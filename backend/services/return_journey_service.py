@@ -27,6 +27,9 @@ QC_ROLES = QC_AREA_ROLES
 # RQC-T3 — tahap pindai yang hanya sah untuk retur qc2; dua yang pertama wajib menyebut pemegang.
 QC2_STAGES = ("picked_up", "handover", "returned")
 HOLDER_STAGES = ("picked_up", "handover")
+#: tahap yang masih sah untuk barang yang harus dikembalikan (retur qc2 ditolak/dibatalkan, roll tertolak): roll dalam
+#: kiriman dicatat tiba dulu, lalu dikembalikan ke pelanggan (`returned` hanya dari pemegang / gudang).
+RETURN_PATH_STAGES = ("arrived", "returned")
 LOC_LABEL = {"with_holder": "dibawa pemegang", "returned_to_customer": "dikembalikan ke pelanggan",
              "lost": "hilang di perjalanan"}
 
@@ -128,7 +131,8 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     `with_holder` + `holder = {type, name, user_id, manifest_id}` tanpa gudang; `received` juga dari `with_holder`;
     `returned` (KMB) → `returned_to_customer`, hanya untuk retur ditolak/dibatalkan atau roll tertolak (kodenya ikut
     dikenali). Gerbang: status terbuka ATAU barang qc2 masih berjalan (`goods_open`); retur qc2 yang ditolak/dibatalkan
-    hanya menerima `returned`. `doc_ref` = dokumen pemicu (mis. nomor kiriman). Sesudah tulisan → `refresh_goods_stage`."""
+    hanya menerima `arrived` (roll dalam kiriman mendarat) dan `returned`; kode roll tertolak dikenali untuk dua tahap itu.
+    `doc_ref` = dokumen pemicu (mis. nomor kiriman). Sesudah tulisan → `refresh_goods_stage`."""
     if stage not in STAGE_LABEL:
         raise ValueError(f"Tahap scan tidak dikenal: {stage}.")
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
@@ -141,16 +145,16 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         raise ValueError("Scan perjalanan hanya untuk retur yang sudah diajukan dan belum diselesaikan. "
                          "Sesudah penyelesaian, pindahkan roll lewat Transfer Gudang.")
     ended = qc2 and ret.get("status") in qflow.END_STATUSES
-    if ended and stage != "returned":
-        raise ValueError(f"Retur {ret.get('number', '')} sudah ditolak/dibatalkan — barangnya hanya bisa dikembalikan "
-                         "ke pelanggan.")
+    if ended and stage not in RETURN_PATH_STAGES:
+        raise ValueError(f"Retur {ret.get('number', '')} sudah ditolak/dibatalkan — barangnya hanya bisa dicatat tiba "
+                         "(bila dalam kiriman) lalu dikembalikan ke pelanggan.")
     if not codes:
         raise ValueError("Scan minimal satu roll.")
     if stage == "returned" and len((note or "").strip()) < 5:
         raise ValueError("Tulis catatan pengembalian ke pelanggan (minimal 5 huruf).")
     who = _holder(holder) if stage in HOLDER_STAGES else None
     rejected = qflow.rejected_roll_ids(ret) if qc2 else []
-    rids = await _resolve_codes(ret, codes, extra=rejected if stage == "returned" else None)
+    rids = await _resolve_codes(ret, codes, extra=rejected if stage in RETURN_PATH_STAGES else None)
     wh = await _wh(warehouse_id) if warehouse_id or stage not in QC2_STAGES else {}
     to = await _wh(to_warehouse_id) if stage == "dispatched" else None
     locs = dict(ret.get("roll_locations") or {})

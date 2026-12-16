@@ -362,3 +362,82 @@ def test_RQC3_U10_aturan_tahap_barang():
     assert q.goods_open({"status": "rejected", "items": [], "goods_stage": "at_warehouse"}) is False
     assert q.GOODS_ORDER == ("at_customer", "with_holder", "at_warehouse", "in_transit", "at_qc", "qc_done", "done")
     assert q.GOODS_TERMINAL == ("done", "lost", "returned_to_customer", "not_returning")
+
+
+# ═══ U11 — roll dalam kiriman saat retur / roll ditolak: dicatat tiba lalu dikembalikan (perbaikan review) ══════════
+async def test_RQC3_U11_ditolak_saat_dalam_kiriman(klien, sesi, kepala_admin, db):
+    from services import return_qc2_flow as qflow
+    d = await dunia_rqc(db)   # dunia baru: roll dunia modul sudah diklaim U9/U6
+    h = await sesi(d["sales"])
+    r1, b1, b2 = d["rolls"]["R1"], d["rolls"]["B1"], d["rolls"]["B2"]
+    kirim = {"to_warehouse_id": d["rcm"], "carrier": "Armada KN"}
+    # (a) retur DITOLAK saat R1 dalam kiriman GDJ → RCM.
+    [ret] = await buat_qc2(klien, h, d, [{"kode": "R1"}])
+    rid = ret["id"]
+    await pindai(klien, kepala_admin, rid, "received", r1["roll_no"], d["gdj"])
+    await pindai(klien, kepala_admin, rid, "dispatched", r1["roll_no"], d["gdj"], **kirim)
+    r = await klien.post(f"/api/sales-returns/{rid}/reject", headers=kepala_admin, json={"notes": "bukan cacat pabrik"})
+    assert r.status_code == 200, r.text
+    doc = await retur(db, rid)
+    assert doc["goods_stage"] == "in_transit" and qflow.goods_open(doc) is True, doc
+    r = await klien.post(url(rid, "return-to-customer"), headers=kepala_admin,
+                         json={"codes": [r1["roll_no"]], "note": "kembalikan ke toko"})
+    assert r.status_code == 409 and galat(r)["code"] == "BARANG_TIDAK_DI_TEMPAT", r.text   # masih di jalan
+    out = await pindai(klien, kepala_admin, rid, "arrived", r1["roll_no"], d["rcm"])   # mendarat dulu
+    assert out["event"]["doc_no"].endswith("/TBA-1") and out["goods_stage"] == "at_qc", out
+    roll = await db.inventory_rolls.find_one({"id": r1["id"]}, {"_id": 0})
+    assert roll["status"] == "delivered", roll   # karantina sudah dibalik saat ditolak — tidak ikut dipindah
+    r = await klien.post(url(rid, "return-to-customer"), headers=kepala_admin,
+                         json={"codes": [r1["roll_no"]], "note": "retur ditolak, kain diantar balik"})
+    assert r.status_code == 200, r.text
+    doc = await retur(db, rid)
+    assert (doc["goods_stage"], doc["goods_counts"]) == ("returned_to_customer", {"returned_to_customer": 1}), doc
+    assert qflow.goods_open(doc) is False
+    # (b) roll DITOLAK PER ROLL saat dalam kiriman (B2); B1 tetap diklaim.
+    [ret] = await buat_qc2(klien, h, d, [{"kode": "B1"}, {"kode": "B2"}])
+    rid = ret["id"]
+    kode = [b1["roll_no"], b2["roll_no"]]
+    await pindai(klien, kepala_admin, rid, "received", kode, d["gdj"])
+    await pindai(klien, kepala_admin, rid, "dispatched", kode, d["gdj"], **kirim)
+    r = await klien.post(f"/api/sales-returns/{rid}/roll-decisions", headers=kepala_admin, json={
+        "decisions": [{"roll_id": b2["id"], "decision": "reject", "reason": "bukan roll dari SJ ini"}]})
+    assert r.status_code == 200, r.text
+    doc = await retur(db, rid)
+    assert doc["goods_stage"] == "in_transit" and qflow.goods_open(doc) is True, doc
+    out = await pindai(klien, kepala_admin, rid, "arrived", b2["roll_no"], d["rcm"])   # kode roll tertolak dikenali
+    assert out["event"]["roll_ids"] == [b2["id"]], out
+    r = await klien.post(url(rid, "return-to-customer"), headers=kepala_admin,
+                         json={"codes": [b2["roll_no"]], "note": "roll ditolak diantar balik"})
+    assert r.status_code == 200, r.text
+    doc = await retur(db, rid)
+    assert doc["roll_locations"][b2["id"]]["stage"] == "returned_to_customer", doc["roll_locations"]
+    assert (doc["goods_stage"], doc["goods_counts"]) == ("in_transit", {"in_transit": 1}), doc   # B1 masih di jalan
+    await pindai(klien, kepala_admin, rid, "arrived", b1["roll_no"], d["rcm"])
+    doc = await retur(db, rid)
+    assert doc["goods_stage"] == "at_qc" and qflow.goods_open(doc) is True, doc
+    assert await vdi().inv_rqc_01(db) == []
+
+
+# ═══ U12 — pagar pemilik retur di endpoint /qc2 (perbaikan review) ══════════════════════════════════════════════════
+async def test_RQC3_U12_sales_lain_tidak_bisa(klien, akun, sesi, db, dunia):
+    rid = BAG["A"]   # retur Toko Sari (milik sales uji), sudah punya kejadian AMB
+    lain = await sesi(await akun("sales"))   # sales lain di PT yang sama, bukan pemilik pesanan
+    nomor = (await retur(db, rid))["number"]
+    langkah = [("get", "receipt", None), ("post", "receipt-log", {"channel": "wa"}),
+               ("post", "pickup", {"codes": [dunia["rolls"]["R1"]["roll_no"]], "holder_type": "sales"}),
+               ("post", "return-to-customer", {"codes": [dunia["rolls"]["R1"]["roll_no"]], "note": "uji sales lain"})]
+    sebelum = await retur(db, rid)
+    for cara, aksi, badan in langkah:
+        r = await (klien.get(url(rid, aksi), headers=lain) if cara == "get"
+                   else klien.post(url(rid, aksi), headers=lain, json=badan))
+        assert r.status_code == 403, (aksi, r.text)
+        assert r.json()["detail"] == f"Retur {nomor} bukan atas pesanan Anda.", (aksi, r.text)
+        assert "Toko Sari" not in r.text and "6281234567890" not in r.text, (aksi, r.text)
+    sesudah = await retur(db, rid)
+    assert sesudah["receipt_log"] == sebelum["receipt_log"] and sesudah["journey_events"] == sebelum["journey_events"]
+    gudang = await sesi(await akun("warehouse"))   # peran gudang: wms.scan, cakupan "semua"
+    r = await klien.get(url(rid, "receipt"), headers=gudang)
+    assert r.status_code == 200 and r.json()["customer_name"] == "Toko Sari", r.text
+    r = await klien.post(url(rid, "receipt-log"), headers=gudang, json={"channel": "cetak"})
+    assert r.status_code == 200, r.text
+    assert (await retur(db, rid))["receipt_log"][-1]["channel"] == "cetak"
