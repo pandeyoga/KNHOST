@@ -84,8 +84,10 @@ kind sesi baru `makloon_loading`; field baru `makloon_orders.steps[].issue_devia
 * Sesudah perbaikan `86b83568`, empat berkas dijalankan ulang (`test_KFT1_izin_pengaturan`, `test_KFT4_registry`,
   `test_G4C_T8_pembaca_hutang`, `test_PMT2_instruksi_bayar`): **51 lulus, 2 gagal** (dua tes jam/tanggal di atas, sebab
   sama). Jadi pada pohon akhir: **0 merah dari GRG**; 25 lama + 2 merah jam/tanggal di luar GRG.
-* Tidak bisa dibuktikan dengan menjalankan kode basis `99eaa924` di kontainer tanpa menimpa salinan kerja; dua tes jam/tanggal
-  dinilai dari kodenya: GRG tidak menyentuh `vendor_bill_service`, `ap_*`, gerbang kredit, maupun pesanan.
+* **Dibuktikan di kode basis:** pengendali menjalankan kedua tes jam/tanggal itu pada kode `main` `99eaa924` (`git archive
+  99eaa924 backend scripts` → `/tmp/grgbase` di `kn-greige-uji`, 17 Des 2026 05.03 WIB, `-n 0`): **2 gagal** — jadi keduanya
+  terbukti bukan akibat GRG (sejalan dengan kodenya: GRG tidak menyentuh `vendor_bill_service`, `ap_*`, gerbang kredit,
+  maupun pesanan). Tidak diperbaiki di cabang ini (ruling R8, §4.1).
 
 ### 3.3 Jest terkait (sekali)
 
@@ -170,6 +172,7 @@ Penyisiran `backend/tests` lain yang memanggil `/issue`/`issue_step`: kiriman sa
 | R7 (T7) | JANGAN `build-debug.ps1 -Deliver` (menimpa berkas terlacak `delivery/KN-C72-Handheld-0.1.0-lab-debug.apk`); APK disalin ke folder pengendali, tidak di-commit | rencana: APK tidak di-commit | pemilik mengambil APK dari folder pengendali (§8) |
 | T8 | `test_bp_PK14_indeks_wajib.py` diisi **52** (bukan 47 seperti arahan) | angka 46 sudah tertinggal 5 indeks sebelum GRG; 47 tetap merah | konflik baris dengan topik lain yang juga menambah indeks |
 | T8 | dua tes `backend/tests` lain (`test_p05_acceptance_acc31_33_34`, `test_l04_ln043_material_ledger`) ikut disesuaikan | kiriman parsial > 3 % oleh Admin tanpa alasan → kini 409 | tidak dijalankan (butuh server dev + Mongo nyata) |
+| R8 | Dua merah non-GRG (`test_PMT2_instruksi_bayar::test_PMT2_token_rekening_bank_dari_rekening_tujuan`, `test_G4C_T8_pembaca_hutang::test_G4C_T8_U8_rekonsiliasi_per_jenis`) TIDAK diperbaiki di cabang GRG | keduanya gagal juga di kode `main` `99eaa924` saat ini (jam/kalender; dijalankan pengendali di basis, 2 gagal), milik topik lain; menyuntingnya di cabang paralel menambah konflik; dilaporkan ke pengendali | dua tes merah tetap sampai pemiliknya memperbaiki |
 
 ### 4.2 Keputusan pelaksana yang menyimpang dari rencana
 
@@ -241,7 +244,9 @@ Penyisiran `backend/tests` lain yang memanggil `/issue`/`issue_step`: kiriman sa
   selalu `stage="grey"`; docstring U12 GRG5 123 kolom; `safe_lock` cadangan sendiri berjalan sebelum penjaga (perilaku lama,
   idempoten).
 
-### 5.3 Di luar GRG, ditemukan di T8 (tidak diubah)
+### 5.3 Di luar GRG, ditemukan di T8 (tidak diubah, R8)
+
+Kedua tes pertama juga gagal di kode basis `main` `99eaa924` (dijalankan pengendali 17 Des 05.03 WIB, §3.2).
 
 * `test_PMT2_instruksi_bayar::test_PMT2_token_rekening_bank_dari_rekening_tujuan` merah **sejak 17 Des 2026** untuk semua
   cabang: fixture bertanggal tetap (`2026-11-02`, jatuh tempo `2026-12-02`) → gerbang kredit "telat 15 hari (batas 14)".
