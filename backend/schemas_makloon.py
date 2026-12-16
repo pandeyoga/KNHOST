@@ -157,6 +157,7 @@ class MakloonIssueIn(BaseModel):
     # Kosong keduanya = jalur lama berdasarkan jumlah (FEFO). Qty issue = Σ panjang roll terpilih.
     roll_ids: List[str] = Field(default_factory=list, max_length=500)
     roll_codes: List[str] = Field(default_factory=list, max_length=500)
+    deviation_reason: str = Field("", max_length=300)   # GRG — alasan kirim di luar toleransi (pemegang izin)
 
 
 class MakloonReceiveRoll(BaseModel):

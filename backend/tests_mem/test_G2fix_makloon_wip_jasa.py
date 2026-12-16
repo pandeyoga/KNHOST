@@ -35,7 +35,9 @@ async def test_G2fix_M_I3a_kiriman_sebagian_jasa_sebanding(klien, kepala_admin, 
     o = await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0})
     s1 = langkah_ke(o, 1)
     assert (s1["material_value"], s1["service_value"], s1["output_value"]) == (40_000_000.0, 5_000_000.0, 45_000_000.0)
-    await kirim(klien, kepala_admin, d, o["id"], 2, roll_ids=[s1["lots"][0]["roll_id"]])
+    # GRG — 1 roll 2.500 dari 5.000 (−50 %) di luar toleransi kirim 3 %: Admin (pemegang izin) setuju beralasan.
+    await kirim(klien, kepala_admin, d, o["id"], 2, roll_ids=[s1["lots"][0]["roll_id"]],
+                deviation_reason="kirim sebagian")
     (b,) = baris_spk(await posisi(klien, kepala_admin, q=o["mko_number"]), o["id"], 2)
     assert dekat(b["nilai_di_mitra"], 22_500_000.0), b
     assert dekat(b["jasa_diterima"], 2_500_000.0), b

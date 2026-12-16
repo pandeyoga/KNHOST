@@ -258,6 +258,11 @@ TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("supplier_prepayment", set
 for _r, _tambah in _pc.PLB9_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# GRG — setujui kirim bahan makloon di luar toleransi `makloon_order.approve_issue_deviation`: Admin, Manajer, Finance
+# (`permissions_config.GRG_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.GRG_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

@@ -1085,9 +1085,13 @@ async def _assert_source_stock(product_id: str, wh: str, entity_id: str, qty: fl
 async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
                      doc_uom: str = "", doc_qty: Any = 0,
                      roll_ids: Optional[List[str]] = None, roll_codes: Optional[List[str]] = None,
-                     actor_name: str = "system", sent_from: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     actor_name: str = "system", sent_from: Optional[Dict[str, Any]] = None,
+                     can_approve_deviation: bool = False, deviation_reason: str = "",   # GRG — toleransi kirim
+                     pre_approval: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Keluarkan bahan langkah `seq` ke mitra. `roll_ids`/`roll_codes` (nomor roll/EPC) diisi → roll TERTENTU yang
-    keluar dan qty = Σ panjangnya (`makloon_issue_rolls`); kosong → jalur lama berdasarkan jumlah (FEFO)."""
+    keluar dan qty = Σ panjangnya (`makloon_issue_rolls`); kosong → jalur lama berdasarkan jumlah (FEFO).
+    GRG — kiriman dari gudang sendiri dinilai toleransinya (`makloon_kirim_toleransi.periksa`):
+    `can_approve_deviation` + `deviation_reason` = persetujuan langsung, `pre_approval` = persetujuan daftar kirim."""
     order = await _get_order(mko_id)
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — baris Riwayat sesudah potret ini didorong, bukan ditimpa
     if order.get("status") == CANCELLED:
@@ -1147,10 +1151,22 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
             input_qty = round(float(uom_trail["base_qty"]), 3)
         if input_qty <= 0:
             raise HTTPException(status_code=400, detail="Qty bahan hasil konversi harus > 0")
+    # GRG (spec §6.2) — toleransi kirim dari gudang sendiri (terusan mitra tidak dinilai), dinilai terhadap rencana
+    # SPK SEBELUM `apply_issue_qty` mengubahnya dan sebelum klaim saga: ditolak = 409 tanpa tulisan apa pun.
+    persetujuan = None
+    if not sent_from:
+        from services import makloon_kirim_toleransi as _tol
+        persetujuan = await _tol.periksa(
+            order, step, input_qty, roll_ids=[r["id"] for r in (picked or {}).get("rolls", [])], actor_name=actor_name,
+            can_approve=can_approve_deviation, alasan=deviation_reason, persetujuan_daftar=pre_approval)
     if picked or uom_trail:
         # P05 ACC-34 — issue parsial: estimasi hasil ikut diskalakan, kalau tidak hasil wajar
         # dari bahan yang dikirim terbaca "kurang dari estimasi" dan membuka klaim palsu.
         deviation = mir.apply_issue_qty(step, input_qty)
+        if persetujuan and deviation:   # GRG — persetujuan selisih ikut tercatat di penyimpangan + Riwayat
+            deviation["persetujuan"] = persetujuan
+            _tl(order, "issue_deviation_approved",
+                f"Step {seq}: selisih disetujui {persetujuan['oleh']} — {persetujuan['alasan']}")
         if deviation:   # G1-D MK-0 (N10-01) — langkah sesudahnya + estimasi hasil akhir ikut (beruntun)
             await _reestimate_next(order, seq, float(step.get("expected_output_qty") or 0))
             _refresh_forecast(order)

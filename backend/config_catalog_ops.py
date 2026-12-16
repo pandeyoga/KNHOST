@@ -1235,3 +1235,17 @@ E("returns.grade_price_factors", group="retur-koreksi", section="retur", type="t
   example="A 100 %, B 70 % → roll harga daftar Rp 50.000 turun dari A ke B: rugi Rp 15.000 per satuan "
           "(paling banyak nilai buku roll)",
   consumers=("services/return_grade_impairment.py:grade_factors",))
+
+# GRG (keputusan pemilik 16 Des 2026; spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md` §6.1) —
+# batas selisih kirim bahan ke mitra makloon terhadap jumlah SPK. Menyimpang dari standar §2.1 (bawaan = perilaku hari
+# ini, yaitu tanpa batas) karena pemilik memutus 3 %. Tidak bertanggal: dibaca saat aksi (saran, daftar kirim, kirim).
+E("makloon.toleransi_kirim_pct", group="pembelian", section="makloon-kirim", type="pct", default=3, min=0, max=50,
+  step=0.5, unit="%", scopes=G, permission=_MAKLOON_PERM, bertanggal=False, risk="high", requires_reason=True,
+  label="Batas selisih kirim bahan tanpa persetujuan",
+  help="Selisih jumlah bahan yang dikirim ke mitra makloon dibanding jumlah di SPK. Di dalam batas kiriman langsung "
+       "tercatat; di luar batas kiriman ditahan sampai disetujui pemegang izin. 0 = setiap selisih, sekecil apa pun, "
+       "perlu persetujuan.",
+  impact="Kiriman bahan dari gudang di luar batas ini ditolak sampai pemegang izin \"Setujui kirim bahan di luar "
+         "toleransi\" menyetujuinya dengan alasan. Kain yang diteruskan dari mitra ke mitra berikutnya tidak dinilai.",
+  example="3 % · SPK 5.000 yard → 4.850–5.150 yard langsung tercatat; 4.800 yard perlu persetujuan",
+  consumers=("services/makloon_kirim_toleransi.py:toleransi_pct",))

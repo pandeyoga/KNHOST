@@ -193,6 +193,9 @@ _sisip_sub_kft7("pembelian", _S("umur-hutang", "Umur hutang & jatuh tempo"), ses
 # G5-D (MK-5) — rumus hasil makloon: urutan sumber susut & hasil, konversi berat ↔ panjang, jendela hasil nyata
 # (sub-judul "Makloon" sudah 13 kunci).
 _sisip_sub_kft7("pembelian", _S("makloon-hasil", "Makloon: susut & hasil"), sesudah="makloon")
+# GRG — toleransi kirim bahan ke mitra makloon (`makloon.toleransi_kirim_pct`; sub-judul "Makloon" sudah 14 kunci).
+# Ditaruh di sini, bukan di akhir berkas: `SECTION_IDS` di bawah dibentuk sekali saat impor dari `GROUPS`.
+_sisip_sub_kft7("pembelian", _S("makloon-kirim", "Makloon: kirim bahan"), sesudah="makloon-hasil")
 # G4-C (VB-2) — tagihan biaya vendor non-produk (`config_catalog_vendor_biaya.py`): sakelar per PT & lampiran wajib.
 _sisip_sub_kft7("pembelian", _S("tagihan-biaya", "Tagihan biaya (pemasok non-produk)"), sesudah="umur-hutang")
 # G5-B (E7) — uang muka pemasok: potong otomatis saat bayar tagihan (`config_catalog_uang_muka.py`).

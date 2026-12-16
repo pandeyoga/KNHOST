@@ -1193,3 +1193,8 @@ def module_of_link(link: str) -> str:
         if target in m["nav"]:
             return m["id"]
     return ""
+
+
+# GRG (spec greige keluar per yard §6.3) — setujui kiriman bahan makloon di luar toleransi (modul Pemasok & Makloon,
+# sumber daya `makloon_order`; dibaca saat dipakai lewat `ACTION_LABEL`/`labels_dictionary`).
+ACTION_LABEL.update({"makloon_order.approve_issue_deviation": "Setujui kirim bahan di luar toleransi"})

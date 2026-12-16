@@ -1429,3 +1429,16 @@ for _role, _mods in PLB9_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# GRG (spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md` §6.3) — izin menyetujui kiriman bahan
+# makloon di luar toleransi `makloon_order.approve_issue_deviation` (pengaturan `makloon.toleransi_kirim_pct`). Aksi di
+# luar kosakata baku: `makloon_order.approve` akan terbaca "menyetujui SPK" (pola `approve_loss`). Penerima bawaan =
+# Admin, Manajer, dan Finance (K-FIN-01: setara Manajer; ditulis eksplisit karena blok ini sesudah blok K-FIN-01).
+# Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+GRG_DEFAULT_PAIRS = {r: {"makloon_order": ("approve_issue_deviation",)} for r in ("admin", "manager", "finance")}
+for _role, _mods in GRG_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
