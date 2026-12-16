@@ -91,10 +91,11 @@ def tolak_jalur_lama(ret: Dict[str, Any], petunjuk: str) -> None:
 # ─── RQC-T3 — tahap barang `goods_stage` (spec §5.3) ────────────────────────────────────────────────────────────────
 # Turunan dari `roll_locations` (satu penulis: `return_journey_service.scan`), keputusan Finance per roll
 # (`roll_outcomes[rid].outcome == "discount"` = barang tidak kembali), roll tertolak (`items[].rejected_rolls`), status
-# dokumen, dan nasib QC (`return_roll_fates`, Task 8). Disimpan untuk saringan meja; SATU penulis:
-# `refresh_goods_stage` (dipanggil sesudah dibuat, pindai, ambil, kembalikan, tolak, keputusan per roll, buang draf, dan
-# oleh langkah tugas berikut). Invarian `INV-RQC-01` (`scripts/verify_data_integrity.py`) membandingkan simpanan dengan
-# `compute_goods_stage`.
+# dokumen, hasil QC per roll di baris SPK QC retur (RQC-T7, `qc_done_rolls`), dan nasib (`return_roll_fates`, Task 8).
+# Disimpan untuk saringan meja; SATU penulis: `refresh_goods_stage` (dipanggil sesudah dibuat, pindai, ambil,
+# kembalikan, tolak, keputusan per roll, buang draf, isi baris / tutup SPK QC retur, dan oleh langkah tugas berikut).
+# Invarian `INV-RQC-01` (`scripts/verify_data_integrity.py`) membandingkan simpanan dengan `compute_goods_stage` atas
+# masukan yang sama (`goods_inputs`).
 GOODS_ORDER = ("at_customer", "with_holder", "at_warehouse", "in_transit", "at_qc", "qc_done", "done")
 GOODS_TERMINAL = ("done", "lost", "returned_to_customer", "not_returning")
 #: status dokumen yang mengakhiri retur di sisi pelanggan: barang hanya perlu dikembalikan bila KN memegangnya
@@ -127,10 +128,12 @@ def expected_rolls(ret: Dict[str, Any]) -> List[str]:
     return [r for r in _claimed(ret) if r not in ditolak and not _discount(ret, r)]
 
 
-def roll_goods_stage(ret: Dict[str, Any], roll_id: str, fates: Dict[str, Dict[str, Any]]) -> str:
+def roll_goods_stage(ret: Dict[str, Any], roll_id: str, fates: Dict[str, Dict[str, Any]],
+                     qc_rolls: Iterable[str] = ()) -> str:
     """Tahap barang satu roll. Nasib QC `done` → `done`; lokasi `lost`/`returned_to_customer` apa adanya; nasib sedang
-    diterapkan (baris `return_roll_fates` belum `done`) → `qc_done`; lokasi gudang area QC → `at_qc`, gudang lain →
-    `at_warehouse`; tanpa lokasi → `at_customer` (roll Diskon → `not_returning`)."""
+    diterapkan (baris `return_roll_fates` belum `done`) ATAU baris SPK QC retur roll ini sudah ber-`grade_after` tanpa
+    nasib (`qc_rolls`, RQC-T7) → `qc_done`; lokasi gudang area QC → `at_qc`, gudang lain → `at_warehouse`;
+    tanpa lokasi → `at_customer` (roll Diskon → `not_returning`)."""
     fate = (fates or {}).get(roll_id) or {}
     if fate.get("status") == "done":
         return "done"
@@ -138,7 +141,7 @@ def roll_goods_stage(ret: Dict[str, Any], roll_id: str, fates: Dict[str, Dict[st
     stage = loc.get("stage")
     if stage in ("lost", "returned_to_customer"):
         return stage
-    if fate:
+    if fate or roll_id in qc_rolls:
         return "qc_done"
     if stage in ("with_holder", "in_transit"):
         return stage
@@ -155,12 +158,14 @@ def _tracked(ret: Dict[str, Any]) -> List[str]:
     return expected_rolls(ret)
 
 
-def compute_goods_stage(ret: Dict[str, Any], fates: Dict[str, Dict[str, Any]]) -> Tuple[str, Dict[str, int]]:
+def compute_goods_stage(ret: Dict[str, Any], fates: Dict[str, Dict[str, Any]],
+                        qc_rolls: Iterable[str] = ()) -> Tuple[str, Dict[str, int]]:
     """(tahap dokumen, hitungan per tahap) — spec §5.3. Tahap = tahap roll PALING BELAKANG (`GOODS_ORDER`) di antara roll
     yang belum akhir; semua akhir → `done` bila ada yang `done`, selain itu jenis akhir pertama menurut `GOODS_TERMINAL`.
     Tanpa roll yang dihitung: retur ditolak/dibatalkan → `done` (tidak ada barang dipegang KN = selesai); selain itu
-    semua roll Diskon → `not_returning`."""
-    tahap = [roll_goods_stage(ret, r, fates) for r in _tracked(ret)]
+    semua roll Diskon → `not_returning`. `qc_rolls` = roll ber-hasil QC SPK (`goods_inputs`, RQC-T7)."""
+    qc_rolls = frozenset(qc_rolls)
+    tahap = [roll_goods_stage(ret, r, fates, qc_rolls) for r in _tracked(ret)]
     counts: Dict[str, int] = {}
     for s in tahap:
         counts[s] = counts.get(s, 0) + 1
@@ -184,6 +189,24 @@ def goods_open(ret: Optional[Dict[str, Any]]) -> bool:
     return any(_stage_of(ret, r) in HELD_STAGES for r in rejected_roll_ids(ret) + diskon_roll_ids(ret))
 
 
+async def qc_done_rolls(ret: Dict[str, Any], database: Any) -> frozenset:
+    """RQC-T7 — roll yang baris SPK QC returnya sudah ber-`grade_after` (hasil QC Rancamalang, dibaca per roll tanpa
+    menunggu SPK ditutup). SPK = `inspection_id` retur (SPK terbaru yang memeriksanya); cadangan: SPK `return_customer`
+    terbaru retur ini."""
+    q = ({"id": ret["inspection_id"]} if ret.get("inspection_id")
+         else {"kind": "return_customer", "ref_doc_id": ret.get("id")})
+    spk = await database.inspections.find_one(q, {"_id": 0, "lines": 1}, sort=[("created_at", -1)]) or {}
+    return frozenset(ln["roll_id"] for ln in spk.get("lines") or [] if ln.get("roll_id") and ln.get("grade_after"))
+
+
+async def goods_inputs(ret: Dict[str, Any], database: Any) -> Tuple[Dict[str, Dict[str, Any]], frozenset]:
+    """Masukan `compute_goods_stage` di luar dokumen retur: nasib per roll (`return_roll_fates`) dan roll ber-hasil QC
+    SPK (`qc_done_rolls`). Satu definisi untuk penulis tunggal `refresh_goods_stage` dan invarian INV-RQC-01."""
+    fates = {f["roll_id"]: f async for f in database.return_roll_fates.find(
+        {"return_id": ret["id"]}, {"_id": 0, "roll_id": 1, "status": 1}) if f.get("roll_id")}
+    return fates, await qc_done_rolls(ret, database)
+
+
 async def refresh_goods_stage(return_id: str) -> str:
     """SATU-SATUNYA penulis `goods_stage`/`goods_counts`. Retur lama / tidak ada → "" tanpa tulisan.
 
@@ -197,9 +220,8 @@ async def refresh_goods_stage(return_id: str) -> str:
         ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
         if not is_qc2(ret):
             return ""
-        fates = {f["roll_id"]: f async for f in db.return_roll_fates.find(
-            {"return_id": return_id}, {"_id": 0, "roll_id": 1, "status": 1}) if f.get("roll_id")}
-        stage, counts = compute_goods_stage(ret, fates)
+        fates, qc_rolls = await goods_inputs(ret, db)
+        stage, counts = compute_goods_stage(ret, fates, qc_rolls)
         if ret.get("goods_stage") == stage and ret.get("goods_counts") == counts:
             return stage
         rev = ret.get("goods_rev")

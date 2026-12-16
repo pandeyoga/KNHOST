@@ -5406,15 +5406,15 @@ async def layer_party_subledger_invariants(db):
 # ─────────────────────────────────────────────────────────────────────────────
 async def inv_rqc_01(db) -> List[str]:
     """INV-RQC-01 — untuk tiap retur qc2, `goods_stage`/`goods_counts` tersimpan == `compute_goods_stage(...)` (nasib
-    dari `return_roll_fates`). Selisih = ada langkah yang mengubah lokasi/keputusan/status tanpa memanggil penulis
-    tunggalnya `return_qc2_flow.refresh_goods_stage`. → daftar pelanggaran (kosong = valid); bisa dipanggil langsung."""
+    dari `return_roll_fates`, hasil QC dari baris SPK QC retur — `goods_inputs`). Selisih = ada langkah yang mengubah
+    lokasi/keputusan/status/baris SPK tanpa memanggil penulis tunggalnya `return_qc2_flow.refresh_goods_stage`.
+    → daftar pelanggaran (kosong = valid); bisa dipanggil langsung."""
     sys.path.insert(0, str(ROOT / "backend"))
-    from services.return_qc2_flow import compute_goods_stage
+    from services.return_qc2_flow import compute_goods_stage, goods_inputs
     out: List[str] = []
     async for r in db.sales_returns.find({"flow": "qc2"}, {"_id": 0}):
-        fates = {f["roll_id"]: f async for f in db.return_roll_fates.find(
-            {"return_id": r["id"]}, {"_id": 0, "roll_id": 1, "status": 1}) if f.get("roll_id")}
-        stage, counts = compute_goods_stage(r, fates)
+        fates, qc_rolls = await goods_inputs(r, db)   # RQC-T7 — + roll ber-hasil QC SPK (`qc_done`)
+        stage, counts = compute_goods_stage(r, fates, qc_rolls)
         if r.get("goods_stage") != stage or (r.get("goods_counts") or {}) != counts:
             out.append(f"{r.get('number') or r['id']}: tersimpan {r.get('goods_stage')!r} {r.get('goods_counts')}, "
                        f"hitungan {stage!r} {counts}")
