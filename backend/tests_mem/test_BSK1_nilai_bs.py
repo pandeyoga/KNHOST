@@ -160,12 +160,20 @@ async def test_BSK1_U5_periode_tertutup(db, klien, kepala_admin, paksa_jurnal_ga
     async with paksa_jurnal_gagal("periode", entity_id=KSC, period_key=PERIODE):
         with pytest.raises(HTTPException) as ei:
             await _turun([r["id"]], ref=_ref("u5k"))
-        assert ei.value.status_code == 409 and "DITUTUP" in str(ei.value.detail)
+        assert ei.value.status_code == 409 and ei.value.detail["code"] == "PERIODE_ATAU_AKUN"
+        assert "DITUTUP" in ei.value.detail["message"]
         assert await db.bs_penurunan_nilai.count_documents({"roll_id": r["id"]}) == 0
         assert (await _roll(db, r["id"]))["unit_cost"] == 20_000.0
-        (d,) = await _turun([r["id"]], sumber="grade", ref=_ref("u5l"), ketat=False)
+        ref_l = _ref("u5l")
+        (d,) = await _turun([r["id"]], sumber="grade", ref=ref_l, ketat=False)
         assert (d["status"], d["gl_status"], d["selisih"]) == ("pending", "failed", 2_000_000.0)
         assert "DITUTUP" in d["gl_error"] and d["gl_failed_at"]
+        # Kejadian yang sama dikirim ulang lewat mode ketat selagi tertutup → 409 berkode, dokumen tetap satu & gagal.
+        with pytest.raises(HTTPException) as ei:
+            await _turun([r["id"]], sumber="grade", ref=ref_l)
+        assert ei.value.status_code == 409 and ei.value.detail["code"] == "PERIODE_ATAU_AKUN"
+        assert "DITUTUP" in ei.value.detail["message"]
+        assert await db.bs_penurunan_nilai.count_documents({"roll_id": r["id"], "gl_status": "failed"}) == 1
         assert (await _roll(db, r["id"]))["unit_cost"] == 20_000.0 and await _jurnal(db, d["id"]) == []
         p = await klien.get(PANEL, headers=kepala_admin, params={"kind": "bs_penurunan_nilai"})
         assert p.status_code == 200, p.text
@@ -349,6 +357,7 @@ async def test_BSK1_U11_periksa_roll(db):
     with pytest.raises(HTTPException) as ei:
         await bs_nilai.turunkan_nilai([lain["id"]], sumber="manual", ref=ref_g, actor=gudang_ksc, hari_ini=HARI)
     assert ei.value.status_code == 404
+    assert ei.value.detail == {"code": "ROLL_TIDAK_DITEMUKAN", "message": "Roll tidak ditemukan."}
     assert await bs_nilai.turunkan_nilai([lain["id"]], sumber="grade", ref=_ref("u11h"), actor=gudang_ksc,
                                          ketat=False, hari_ini=HARI) == []
     assert (await _roll(db, lain["id"]))["unit_cost"] == 10_000.0
@@ -358,3 +367,40 @@ async def test_BSK1_U11_periksa_roll(db):
     with pytest.raises(HTTPException) as ei:
         await bs_nilai.turunkan_nilai([lain["id"]], sumber="manual", ref=ref_g, actor=gudang_ksc, hari_ini=HARI)
     assert ei.value.status_code == 404
+    assert ei.value.detail == {"code": "ROLL_TIDAK_DITEMUKAN", "message": "Roll tidak ditemukan."}
+
+
+# ═══ U12 — ulang Posting Gagal tidak menurunkan dua kali (temuan review: penanda kejadian lain) ═══════════════════════
+async def test_BSK1_U12_ulang_tidak_menurunkan_dua_kali(db, klien, kepala_admin, paksa_jurnal_gagal):
+    from services import bs_nilai
+    await _pct_ksc(30.0)
+    try:
+        r = await roll(db, KSC, "BS", 100, 20_000.0)   # nilai 2.000.000
+        # (1) Jalur kait saat periode tertutup → dokumen A gagal, roll utuh tanpa penanda (tampil "Masih bernilai").
+        async with paksa_jurnal_gagal("periode", entity_id=KSC, period_key=PERIODE):
+            (a,) = await _turun([r["id"]], sumber="grade", ref=_ref("u12a"), ketat=False)
+        assert a["gl_status"] == "failed" and "bs_nilai" not in await _roll(db, r["id"])
+        # (2) Finance menurunkan manual: 2.000.000 × 30 % = 600.000 → uc 6.000; selisih 1.400.000 (dokumen B).
+        (b,) = await _turun([r["id"]], ref=_ref("u12b"))
+        assert (b["selisih"], b["gl_status"]) == (1_400_000.0, "posted")
+        # (3) Ulang A di Posting Gagal: roll sudah bertanda B → A ditutup tanpa jurnal. Nilai tetap 6.000 (30 %), bukan
+        #     6.000 × 30 % = 1.800 (9 %) dengan jurnal kedua 420.000.
+        u = await klien.post(f"{PANEL}/bs_penurunan_nilai/{a['id']}/retry", headers=kepala_admin)
+        assert u.status_code == 200 and u.json()["gl_status"] == "not_required", u.text
+        da = await db.bs_penurunan_nilai.find_one({"id": a["id"]}, {"_id": 0})
+        assert (da["status"], da["selisih"], da["catatan"]) == ("done", 0.0, bs_nilai.CATATAN_TANPA_TURUN)
+        rr = await _roll(db, r["id"])
+        assert (rr["unit_cost"], rr["bs_nilai"]["doc_id"]) == (6000.0, b["id"])
+        assert await _jurnal(db, a["id"]) == [] and len(await _jurnal(db, b["id"])) == 1
+        assert await db.roll_cost_history.count_documents({"roll_id": r["id"]}) == 1
+        # PERIKSA dengan aturan yang sama: roll bertanda bukan calon penurunan BS lagi — kejadian baru dilewati tanpa
+        # dokumen (ketat dan kait) …
+        assert await _turun([r["id"]], ref=_ref("u12c")) == []
+        assert await _turun([r["id"]], sumber="qc", ref=_ref("u12d"), ketat=False) == []
+        # … kecuali roll jadi karung (`kiloan`, ke 0): sisa nilai 100 × 6.000 = 600.000 diturunkan habis, sekali.
+        (k,) = await _turun([r["id"]], sumber="kiloan", ref=_ref("u12e"), pct=0)
+        assert (k["nilai_sebelum"], k["selisih"], k["gl_status"]) == (600_000.0, 600_000.0, "posted")
+        assert (await _roll(db, r["id"]))["unit_cost"] == 0.0
+        assert await db.bs_penurunan_nilai.count_documents({"roll_id": r["id"]}) == 3   # A (ditutup), B, karung
+    finally:
+        await _pct_ksc(0.0)

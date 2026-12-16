@@ -9,11 +9,13 @@ Pintu turun mutu `turunkan_nilai` (kontrak posting `docs/blueprint/02_STANDAR.md
            penanda `bs_nilai`; jejak `roll_cost_history.record`
   JURNAL   `gl_service.post_durable` → `post_bs_penurunan_mutu` (Dr `persediaan.penurunan_mutu` / Cr persediaan)
   SELESAI  `status: done`
-Mode ketat (layar): galat PERIKSA → 404/409 tanpa tulisan apa pun. Mode kait (`ketat=False`, pemanggil yang perubahan
-grade-nya sudah terjadi): galat periksa jurnal → dokumen `gl_status: failed` tanpa mengubah roll (panel Posting Gagal
-mengulangnya); roll yang tidak memenuhi syarat dilewati dan tetap tampil "Masih bernilai" (§6.2). Roll yang nilainya
-sudah ≤ target selalu dilewati tanpa dokumen. `ulang_penurunan` meneruskan dari langkah tercatat; bila roll belum turun
-dan nilainya berubah sejak dokumen dicatat, hitungan diulang dari roll sekarang (persen & tanggal buku = potret dokumen).
+Mode ketat (layar): galat PERIKSA → 404/409 `detail={code, message}` tanpa tulisan apa pun. Mode kait
+(`ketat=False`, pemanggil yang perubahan grade-nya sudah terjadi): galat periksa jurnal → dokumen `gl_status: failed`
+tanpa mengubah roll (panel Posting Gagal mengulangnya); roll yang tidak memenuhi syarat dilewati dan tetap tampil
+"Masih bernilai" (§6.2).
+Roll yang nilainya sudah ≤ target, atau sudah bertanda `bs_nilai` kejadian lain (kecuali `kiloan`), selalu dilewati
+tanpa dokumen — nilai tidak pernah diturunkan bertumpuk. `ulang_penurunan` meneruskan dari langkah tercatat; bila roll
+belum turun, hitungan diulang dari roll sekarang dengan aturan yang sama (persen & tanggal buku = potret dokumen).
 Akun hanya lewat pemetaan (`persediaan.penurunan_mutu`); modul ini tidak menulis kode akun.
 """
 from __future__ import annotations
@@ -37,11 +39,24 @@ GRADE_BS = "BS"
 SUMBER = ("regrade", "kiloan", "po", "qc", "grade", "manual", "retur")
 #: Alasan jejak `roll_cost_history` untuk penurunan nilai lewat pintu ini.
 ALASAN_JEJAK = "bs_turun_mutu"
+#: Galat berbentuk `detail={"code", "message"}`. Dua kode pertama = spec §14; `ROLL_TIDAK_DITEMUKAN` (404, roll tidak
+#: ada atau di luar PT aktor) dan `PERIODE_ATAU_AKUN` (409, pemeriksaan jurnal ditolak: periode tertutup, akun nonaktif,
+#: pemetaan; pesannya = teks galat buku besar) khusus pintu ini.
 PESAN = {
     "BUKAN_BS": "{nomor} bukan barang BS — turunkan ke BS dulu.",
     "BARANG_BERUBAH": "{nomor} sudah berubah (dijual, dipindah, atau diproses) — muat ulang.",
+    "ROLL_TIDAK_DITEMUKAN": "Roll tidak ditemukan.",
 }
+KODE_JURNAL = "PERIODE_ATAU_AKUN"
 CATATAN_TANPA_TURUN = "Roll sudah berubah sebelum nilainya diturunkan — tidak ada yang dicatat di pembukuan."
+
+
+class GagalTurun(RuntimeError):
+    """Jalur ulang gagal di langkah tercatat; `kode` = `detail.code` bila diteruskan sebagai HTTP 409."""
+
+    def __init__(self, kode: str, pesan: str) -> None:
+        super().__init__(pesan)
+        self.kode = kode
 
 
 # ── Pengaturan (bertanggal, per PT) ──────────────────────────────────────────────────────────────────────────────────
@@ -105,8 +120,9 @@ def saringan_bs_bernilai(entity_ids: List[str]) -> Dict[str, Any]:
             "$or": [{"unit_cost": {"$gt": 0}}, {"base_unit_cost": {"$gt": 0}}]}
 
 
-def _galat(status: int, kode: str, nomor: str) -> HTTPException:
-    return HTTPException(status_code=status, detail={"code": kode, "message": PESAN[kode].format(nomor=nomor)})
+def _galat(status: int, kode: str, nomor: str = "", pesan: str = "") -> HTTPException:
+    return HTTPException(status_code=status,
+                         detail={"code": kode, "message": pesan or PESAN[kode].format(nomor=nomor)})
 
 
 def _tolak(roll: Dict[str, Any], sumber: str) -> str:
@@ -117,6 +133,14 @@ def _tolak(roll: Dict[str, Any], sumber: str) -> str:
     if sumber != "kiloan" and _grade(roll.get("grade")) != GRADE_BS:
         return "BUKAN_BS"
     return ""
+
+
+def _sudah_turun(roll: Dict[str, Any], sumber: str, did: str) -> bool:
+    """Roll sudah bertanda `bs_nilai` dari dokumen/kejadian LAIN (turun mutu, makloon, karung) → bukan calon penurunan
+    BS lagi (§6.2: "BS bernilai = … tanpa `bs_nilai`"), supaya nilai tidak diturunkan bertumpuk. Kecuali `kiloan` (roll
+    jadi karung): sisa nilainya tetap diturunkan habis."""
+    tanda = roll.get("bs_nilai") or {}
+    return sumber != "kiloan" and bool(tanda) and tanda.get("doc_id") != did
 
 
 def _hitung(roll: Dict[str, Any], pct: float) -> Optional[Dict[str, Any]]:
@@ -203,7 +227,7 @@ async def _teruskan(doc: Dict[str, Any], *, ketat: bool, ulang: bool) -> Dict[st
                 raise _galat(409, "BARANG_BERUBAH", doc["roll_no"])
             await _tandai_gagal(doc["id"], pesan)
             if ulang:
-                raise RuntimeError(pesan)
+                raise GagalTurun("BARANG_BERUBAH", pesan)
             return await _ambil(doc["id"]) or doc
     elif not doc.get("efek_pada"):
         await _catat_jejak(doc, roll)
@@ -219,8 +243,10 @@ async def _teruskan(doc: Dict[str, Any], *, ketat: bool, ulang: bool) -> Dict[st
 
 async def _hitung_ulang(doc: Dict[str, Any], roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Roll belum turun: hitung dari roll sekarang (persen dokumen). Tidak ada lagi yang diturunkan (terjual, bukan BS,
-    sudah bernilai ≤ target) → dokumen ditutup tanpa jurnal (`not_required`), None."""
-    hitung = _hitung(roll, float(doc.get("pct") or 0)) if roll and not _tolak(roll, doc["sumber"]) else None
+    sudah diturunkan kejadian lain — penanda `bs_nilai` dokumen lain —, sudah bernilai ≤ target) → dokumen ditutup
+    tanpa jurnal (`not_required`), None."""
+    calon = roll and not _tolak(roll, doc["sumber"]) and not _sudah_turun(roll, doc["sumber"], doc["id"])
+    hitung = _hitung(roll, float(doc.get("pct") or 0)) if calon else None
     if hitung is None:
         await db[COLL].update_one({"id": doc["id"]}, {"$set": {
             "status": "done", "gl_status": "not_required", "gl_error": "", "selisih": 0.0,
@@ -246,7 +272,7 @@ async def ulang_penurunan(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
         galat = await _periksa_jurnal(doc)
         if galat:
             await _tandai_gagal(doc["id"], galat)
-            raise RuntimeError(galat)
+            raise GagalTurun(KODE_JURNAL, galat)
     await _teruskan(doc, ketat=False, ulang=True)
 
 
@@ -255,9 +281,10 @@ async def _kiriman_ulang(doc: Dict[str, Any], actor: Dict[str, Any], ketat: bool
     if doc.get("status") != "done":
         try:
             await ulang_penurunan(doc, actor)
-        except (RuntimeError, ValueError) as exc:
+        except (RuntimeError, ValueError) as exc:   # GagalTurun, galat buku besar (ValueError), jurnal gagal
             if ketat:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
+                raise _galat(409, getattr(exc, "kode", KODE_JURNAL),
+                             pesan=str(exc)[:300] or exc.__class__.__name__) from exc
     return await _ambil(doc["id"]) or doc
 
 
@@ -277,7 +304,8 @@ async def turunkan_nilai(roll_ids: List[str], *, sumber: str, ref: Dict[str, Any
                          hari_ini: Optional[str] = None) -> List[Dict[str, Any]]:
     """Pintu turun mutu (lihat docstring modul). `ref` = `{type, id, number}` kejadian (id wajib). `pct` None =
     `nilai_sisa_pct(PT roll, hari_ini)`. → dokumen `bs_penurunan_nilai` per roll yang nilainya > target (urutan
-    `roll_ids`); roll bernilai ≤ target dilewati tanpa dokumen. `hari_ini` None = `tanggal_buku()`."""
+    `roll_ids`); roll bernilai ≤ target atau bertanda `bs_nilai` lain dilewati tanpa dokumen. `hari_ini` None =
+    `tanggal_buku()`."""
     from entity_scope import allowed_entities_for
     if sumber not in SUMBER:
         raise ValueError(f"sumber turun mutu tidak dikenal: {sumber}")
@@ -300,12 +328,14 @@ async def turunkan_nilai(roll_ids: List[str], *, sumber: str, ref: Dict[str, Any
         roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
         if lama or not roll or roll.get("owner_entity_id") not in boleh:
             if ketat:
-                raise HTTPException(status_code=404, detail="Roll tidak ditemukan.")
+                raise _galat(404, "ROLL_TIDAK_DITEMUKAN")
             continue
         kode = _tolak(roll, sumber)
         if kode:
             if ketat:
                 raise _galat(409, kode, roll.get("roll_no") or rid)
+            continue
+        if _sudah_turun(roll, sumber, did):   # sudah diturunkan/dinilai 0 oleh kejadian lain → seperti nilai ≤ target
             continue
         eid = roll["owner_entity_id"]
         if pct is None and eid not in persen:
@@ -317,7 +347,7 @@ async def turunkan_nilai(roll_ids: List[str], *, sumber: str, ref: Dict[str, Any
         galat = await _periksa_jurnal(doc)
         if galat:
             if ketat:
-                raise HTTPException(status_code=409, detail=galat)
+                raise _galat(409, KODE_JURNAL, pesan=galat)
             doc.update(gl_status="failed", gl_error=galat, gl_failed_at=now_iso())
         rencana.append(("baru", doc))
     # ── NIAT → EFEK → JURNAL → SELESAI per roll ──
