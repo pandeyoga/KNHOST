@@ -2329,6 +2329,7 @@ async def create_inbound_roll(
     parent_lot_ids: Optional[List[str]] = None, supplier_lot: str = "",
     lot_status: str = "",
     roll_id: str = "",
+    grade_paksa: bool = False,   # BSK — True: `grade` pemanggil dipakai, bukan grade master (baris terima makloon BS)
 ) -> Dict[str, Any]:
     """Buat 1 roll `available` (SSOT) + movement + rebuild balance.
     Dipakai inbound manual (/wms/tasks) & surplus cycle-count — MENGGANTIKAN $inc balance.
@@ -2378,7 +2379,8 @@ async def create_inbound_roll(
         "batch": batch or (lot.replace("LOT", "BATCH") if lot else ""),
         "roll_no": roll_no or await next_roll_no(),
         "length_initial": round(float(quantity), 2), "length_remaining": round(float(quantity), 2),
-        "unit": prod.get("base_unit") or unit or "meter", "grade": _norm_grade(prod.get("grade", grade)),
+        "unit": prod.get("base_unit") or unit or "meter",
+        "grade": _norm_grade(grade if grade_paksa else prod.get("grade", grade)),   # BSK grade_paksa
         # Fase A · PS-01/PS-02 — snapshot stage & jenis kain dari master produk
         **_domain_snapshot(prod),
         "status": status, "tracking_mode": "barcode", "earmarked_for": None,

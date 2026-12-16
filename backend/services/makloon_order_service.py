@@ -1865,8 +1865,14 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                          "per_roll": split_t.get("per_roll") or []}
     # W2-001 — basis costing kanonik = panjang roll TERUKUR (yang benar-benar lahir), bukan qty deklarasi;
     # Σ nilai roll = nilai kapitalisasi (residual pembulatan ditaruh di roll terakhir).
-    cost_qty = sum_rolls if sum_rolls > 0 else actual_out
-    out_uc = round(output_value / cost_qty, 4) if cost_qty > 0 else 0.0
+    # BSK (spec §7.1) — pengaturan "roll BS dinilai nol" dipotret sekali di kemajuan; aktif + ada roll non-BS → nilai
+    # hanya ke roll non-BS (basis = panjangnya), roll BS lahir 0. Tanpa roll BS-nol = rumus lama (`bagi_nilai_hasil`).
+    from services import bs_nilai as _bsn
+    if await _bsn.potret_nilai_nol(prog, entity_id, sudah_ada_roll=bool(prog.get("lots"))):
+        await _save_prog()
+    _bagi = _bsn.bagi_nilai_hasil(rolls_in, output_value, nol_bs=bool(prog["bs_nilai_nol"]))
+    cost_qty = _bagi["basis"] or actual_out
+    out_uc = _bagi["unit_cost"] if _bagi["basis"] > 0 else (round(output_value / cost_qty, 4) if cost_qty > 0 else 0.0)
 
     created_lots: List[Dict[str, Any]] = list(prog.get("lots") or [])
     # FASE C (D-10) — genealogi makloon: lot bahan (input) menjadi INDUK lot output,
@@ -1883,10 +1889,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         if _rid in _done_ids or (prog.get("lots") and not prog.get("lots_partial")):
             continue
         _len = round(float(r["length"]), 2)
-        _uc = out_uc
-        if _i == _last and _len > 0:
-            _prior = sum(round(round(float(x["length"]), 2) * out_uc, 2) for x in rolls_in[:_last])
-            _uc = round((output_value - _prior) / _len, 6)
+        _uc = _bagi["unit_costs"][_i]   # BSK — sisa pembulatan di roll penanggung terakhir; roll BS-nol = 0.0
         roll = await create_inbound_roll(
             out_pid, r.get("warehouse_id") or out_wh, entity_id, _len,
             lot=str(r["lot"]).strip(), unit=out_unit,
@@ -1895,7 +1898,10 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             lot_source="makloon", lot_source_ref=_mko_ref,
             parent_lot_ids=_input_lot_ids,
             dye_lot=(r.get("dye_lot") or "").strip(), roll_id=_rid,
-            status=rq["roll_status"], lot_status=rq["lot_status"])
+            status=rq["roll_status"], lot_status=rq["lot_status"],
+            grade_paksa=_bsn.adalah_bs(r.get("grade")))   # BSK — grade BS baris terima dihormati (R14)
+        if _bagi["bs_nol"][_i]:   # BSK — lahir bernilai 0 dengan sengaja (spec §6.2)
+            await _bsn.tandai_nol_makloon(roll["id"], mko_id, seq)
         await mqc.mark_roll(roll, rq, mko_id, seq)
         wkg = round(float(r.get("weight_kg") or 0), 3)
         if wkg > 0:
@@ -1959,7 +1965,12 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             f"digabung ke penerimaan akhir {final_ref} — total {actual_out} {step.get('output_unit') or ''}.")
     total_q = round(actual_out + kir_q, 2)
     total_nilai = round(output_value + kir_nilai, 2)
-    uc_total = round(total_nilai / (cost_qty + kir_q), 4) if kir and (cost_qty + kir_q) > 0 else out_uc
+    # BSK — roll BS bernilai 0 langkah ini (kiriman per kiriman + penerimaan ini); panjangnya bukan basis HPP per unit.
+    _nol_kir = _bsn.gabung_nol([x.get("bs_nilai_nol") for x in kir])
+    _bs_nol = _bsn.gabung_nol([_nol_kir, _bsn.catatan_nol(
+        [f"roll_mko_{mko_id}_{seq}_{i}" for i in range(len(rolls_in))], rolls_in, _bagi)])
+    _q_hpp = cost_qty + kir_q - _nol_kir["panjang"]
+    uc_total = round(total_nilai / _q_hpp, 4) if kir and _q_hpp > 0 else out_uc
     step.update({
         "status": "received", "actual_output_qty": total_q, "actual_byproduct_qty": actual_by,
         # FASE U — DUA SATUAN pada hasil langkah: jumlah roll yang BENAR-BENAR lahir
@@ -1971,6 +1982,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         "tariff_actual": tariff_trace,
         "receive_uom_trail": receive_trail,
         "output_value": total_nilai, "output_unit_cost": uc_total,
+        "bs_nilai_nol": _bs_nol,   # BSK — {roll_ids, panjang} roll BS yang lahir bernilai 0 (spec §7.1)
         "byproduct_value": sisa_value, "byproduct_lot": byproduct_lot,
         "byproduct_product_id": by_pid, "byproduct_value_cap_pct": batas_sisa, "received_at": now_iso(),
         "lots": [lt for x in kir for lt in x.get("lots") or []] + created_lots, "output_warehouse_id": out_wh,

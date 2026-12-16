@@ -120,6 +120,46 @@ def saringan_bs_bernilai(entity_ids: List[str]) -> Dict[str, Any]:
             "$or": [{"unit_cost": {"$gt": 0}}, {"base_unit_cost": {"$gt": 0}}]}
 
 
+# ── Hasil makloon (§7.1) — dipakai `makloon_order_service.receive_step` dan `makloon_kiriman_service` ───────────────
+def adalah_bs(grade: Any) -> bool:
+    """Grade baris terima = BS (grade lama dinormalkan) → roll lahir ber-grade BS walau master produk punya grade
+    (`create_inbound_roll(grade_paksa=True)`, R14)."""
+    return _grade(grade) == GRADE_BS
+
+
+async def potret_nilai_nol(wadah: Dict[str, Any], entity_id: str, *, sudah_ada_roll: bool = False) -> bool:
+    """Potret `inventory.bs_makloon_nilai_nol` sekali di kemajuan terima/kiriman (`wadah["bs_nilai_nol"]`), supaya ulang
+    sesudah proses mati memakai angka yang sama walau pengaturan berubah di sela. Kemajuan lama (sebelum fitur ini) yang
+    sudah melahirkan roll → False (cara lama, roll yang sudah lahir dinilai rata). → True bila baru dipotret (simpan)."""
+    if "bs_nilai_nol" in wadah:
+        return False
+    wadah["bs_nilai_nol"] = False if sudah_ada_roll else await makloon_nilai_nol(entity_id)
+    return True
+
+
+def catatan_nol(roll_ids: List[str], rolls: List[Dict[str, Any]], bagi: Dict[str, Any]) -> Dict[str, Any]:
+    """`bs_nilai_nol` satu penerimaan/kiriman: roll BS yang lahir bernilai 0 (`bagi_nilai_hasil(...)["bs_nol"]`; urutan
+    `rolls` = urutan `roll_ids`) dan Σ panjangnya. Tidak ada → `{"roll_ids": [], "panjang": 0.0}`."""
+    pilih = [i for i, nol in enumerate(bagi["bs_nol"]) if nol]
+    return {"roll_ids": [roll_ids[i] for i in pilih],
+            "panjang": round(sum(round(float(rolls[i].get("length") or 0), 2) for i in pilih), 2)}
+
+
+def gabung_nol(catatan: List[Optional[Dict[str, Any]]]) -> Dict[str, Any]:
+    """Gabungan beberapa `bs_nilai_nol` (kiriman per kiriman + penerimaan akhir satu langkah)."""
+    return {"roll_ids": [rid for c in catatan for rid in (c or {}).get("roll_ids") or []],
+            "panjang": round(sum(float((c or {}).get("panjang") or 0) for c in catatan), 2)}
+
+
+async def tandai_nol_makloon(roll_id: str, mko_id: str, seq: int) -> None:
+    """Penanda `bs_nilai` (alasan `makloon`) pada roll BS hasil makloon yang lahir bernilai 0. Sekali: ulang sesudah
+    proses mati tidak menimpa penanda yang sudah ada."""
+    await db.inventory_rolls.update_one(
+        {"id": roll_id, "bs_nilai": {"$exists": False}},
+        {"$set": {"bs_nilai": penanda_bs("makloon", ref={"type": "makloon_order", "id": mko_id, "seq": int(seq)}),
+                  "updated_at": now_iso()}})
+
+
 def _galat(status: int, kode: str, nomor: str = "", pesan: str = "") -> HTTPException:
     return HTTPException(status_code=status,
                          detail={"code": kode, "message": pesan or PESAN[kode].format(nomor=nomor)})
