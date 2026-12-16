@@ -324,6 +324,98 @@ async def test_BSK6_U11_isi_kekurangan(klien, db, siap):
     assert await saring_alokasi([krg, n_bs2], "BS") == [n_bs2]
 
 
+async def test_BSK6_U12_jumlah_karung(klien, db, siap):
+    """Perbaikan review 1: jumlah baris kiloan = Σ berat karung terpilih (± 0,005 kg), saat buat dan saat Ganti Roll.
+    Hitungan: karung K1 25,5 kg. Pesan 10 kg / 100 kg → ditolak (tagihan 40.000 untuk 25,5 kg; backorder 74,5 yang tidak
+    pernah terisi). Ganti Roll K1 → K2 20 kg (Σ 20 ≠ 25,5) atau K1 + K3 30 kg (Σ 55,5) → ditolak; K1 → K4 25,5 kg → boleh."""
+    h, cus = siap["h"], siap["cus"]
+    k1, k2, k3, k4 = await karung(db, KSC, berat=(25.5, 20.0, 30.0, 25.5))
+    nomor, jumlah = await _nomor(db), await db.sales_orders.count_documents({})
+    teks = "Jumlah BS Kiloan Campur harus sama dengan total berat karung terpilih (25,5 kg)."
+    for qty in (10, 100, 25.49):
+        r = await _pesan(klien, h, _isi(cus, [{**_baris_karung([k1]), "quantity": qty}], quality_class="bs",
+                                        allow_backorder=True))
+        assert _galat(r, 422, "JUMLAH_KARUNG_BEDA") == teks
+    assert await _nomor(db) == nomor and await db.sales_orders.count_documents({}) == jumlah
+    assert (await _roll(db, [k1]))[0]["status"] == "available"
+    r = await _pesan(klien, h, _isi(cus, [{**_baris_karung([k1]), "quantity": 25.504}], quality_class="bs"))
+    assert r.status_code == 200, r.text                               # dalam toleransi 0,005 kg
+    so_id, pid = r.json()["id"], k1["product_id"]
+    url = f"/api/sales-orders/{so_id}/items/{pid}/reallocate"
+    sebelum = await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "items": 1, "backorders": 1, "allocations": 1})
+    for lines, baru in (([k2], "20"), ([k1, k3], "55,5")):
+        r = await klien.post(url, headers=h, json={"roll_lines": [{"roll_id": k["id"], "take_qty": 0} for k in lines]})
+        assert _galat(r, 422, "JUMLAH_KARUNG_BEDA") == (
+            f"Total berat karung pengganti ({baru} kg) harus sama dengan baris (25,5 kg) — buat Pesanan BS baru untuk "
+            "karung lain.")
+    assert await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "items": 1, "backorders": 1,
+                                                          "allocations": 1}) == sebelum
+    n1, n2, n3 = await _roll(db, [k1, k2, k3])
+    assert (n1["status"], n1["reserved_ref"]["id"], n2["status"], n3["status"]) == (
+        "reserved", so_id, "available", "available")
+    r = await klien.post(url, headers=h, json={"roll_lines": [{"roll_id": k4["id"], "take_qty": 0}]})
+    assert r.status_code == 200, r.text
+    n1, n4 = await _roll(db, [k1, k4])
+    assert (n1["status"], n4["status"], n4["reserved_ref"]["id"]) == ("available", "reserved", so_id)
+    so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0})
+    assert (so["items"][0]["reserved_qty"], so["items"][0]["backorder_qty"], so["backorders"]) == (25.5, 0.0, [])
+
+
+async def test_BSK6_U13_pengganti_retur_bs(klien, db, siap):
+    """Perbaikan review 2: baris pengganti retur ber-`required_grade "BS"` di pesanan reguler (dibentuk seperti
+    `return_replacement_service`, di sini fixture) tidak terkunci — kandidat, Ganti Roll, dan isi kekurangan memakai roll
+    BS; roll A tetap ditolak. Hitungan: baris 60 yd = BS2 20 (dipegang) + kurang 40. Ganti Roll BS2 → BS3 20 → kurang
+    40. Isi kekurangan: pilih BS2 20 → kurang 20; FIFO 20 dari BS1 (50) → kurang 0. Roll A 50 tidak tersentuh."""
+    from fastapi import HTTPException
+    from pembantu_bsk import roll
+    from services import backorder_service as bos
+    h, cus = siap["h"], siap["cus"]
+    x = await produk_dua_grade(db, KSC)                               # A 50, BS1 50
+    pid, a, bs1 = x["product_id"], x["a"], x["bs"]
+    so_id = uid("so")
+    bs2 = await roll(db, KSC, "BS", 20.0, product_id=pid, status="reserved",
+                     reserved_ref={"type": "sales_order", "id": so_id})
+    bs3 = await roll(db, KSC, "BS", 20.0, product_id=pid)
+    await db.sales_orders.insert_one({
+        "id": so_id, "number": f"SO-BSK6-{so_id[-6:].upper()}", "entity_id": KSC, "customer_id": cus["id"],
+        "customer_name": cus["name"], "customer_city": "Bandung", "status": "reserved", "order_type": "regular",
+        "items": [{"product_id": pid, "sku": f"SKU-{pid}", "product_name": "Kain X BSK", "quantity": 60.0,
+                   "unit": "yard", "base_quantity": 60.0, "base_unit": "yard", "price": 30_000.0,
+                   "subtotal": 1_800_000.0, "required_grade": "BS", "reserved_qty": 20.0, "backorder_qty": 40.0}],
+        "allocations": [{"id": uid("alloc"), "product_id": pid, "warehouse_id": bs2["warehouse_id"],
+                         "owner_entity_id": KSC, "quantity": 20.0, "lot": bs2["lot"], "lots": [bs2["lot"]],
+                         "rolls": [{"roll_id": bs2["id"], "roll_no": bs2["roll_no"], "lot": bs2["lot"], "length": 20.0}],
+                         "status": "allocated"}],
+        "backorders": [{"id": uid("bo"), "product_id": pid, "entity_id": KSC, "customer_city": "Bandung",
+                        "requested_qty": 60.0, "reserved_qty": 20.0, "backorder_qty": 40.0, "status": "waiting_stock",
+                        "created_at": now_iso(), "updated_at": now_iso()}],
+        "has_backorder": True, "total_amount": 1_800_000.0, "grand_total": 1_800_000.0, "ppn_amount": 0.0,
+        "payment_term_code": "NET30", "created_at": now_iso(), "updated_at": now_iso()})
+    r = await klien.get(f"/api/sales-orders/{so_id}/items/{pid}/roll-candidates", headers=h)
+    assert r.status_code == 200, r.text
+    rows = {row["id"]: row for row in r.json()["items"]}
+    assert r.json()["line_is_bs"] is True
+    assert (rows[bs1["id"]]["eligible"], rows[bs3["id"]]["eligible"], rows[bs2["id"]]["current"]) == (True, True, True)
+    assert rows[a["id"]]["eligible"] is False
+    r = await klien.post(f"/api/sales-orders/{so_id}/items/{pid}/reallocate", headers=h,
+                         json={"roll_lines": [{"roll_id": bs3["id"], "take_qty": 0}]})
+    assert r.status_code == 200, r.text
+    n2, n3 = await _roll(db, [bs2, bs3])
+    assert (n2["status"], n3["status"], n3["reserved_ref"]["id"]) == ("available", "reserved", so_id)
+    with pytest.raises(HTTPException) as e:
+        await bos.fulfill_from_stock(so_id, pid, 20, "Admin Uji", roll_ids=[a["id"]])
+    assert e.value.status_code == 409 and e.value.detail == {
+        "code": "GRADE_DITOLAK", "message": f"Roll {a['roll_no']}: Baris ini pilihan BS — hanya roll BS."}
+    assert await bos.fulfill_from_stock(so_id, pid, 20, "Admin Uji", roll_ids=[bs2["id"]]) == 20.0
+    assert await bos.fulfill_from_stock(so_id, pid, 20, "Admin Uji") == 20.0     # FIFO: hanya roll BS
+    na, n1, n2, n3 = await _roll(db, [a, bs1, bs2, bs3])
+    assert (_dipesan(na, so_id), _dipesan(n1, so_id), _dipesan(n2, so_id), _dipesan(n3, so_id)) == (
+        0.0, 20.0, 20.0, 20.0)
+    assert na["status"] == "available" and not na.get("length_reservations")
+    so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0})
+    assert (so["items"][0]["reserved_qty"], so["items"][0]["backorder_qty"]) == (60.0, 0.0)
+
+
 async def test_BSK6_U10_pesanan_lama(klien, db, siap):
     """Pesanan reguler lama (sebelum aturan ini, fixture) yang sudah memegang roll BS: aturan baru hanya pada alokasi
     baru — kandidat & Ganti Roll mempertahankan roll itu, konfirmasi, ambil, dan kirim berjalan seperti biasa."""

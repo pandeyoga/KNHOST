@@ -8,8 +8,12 @@ SEBELUM nomor diambil dan sebelum reservasi, jadi penolakan tidak memakai nomor 
   `periksa_pesanan`          pintu pemasangan: `quality_class` selain "" / "bs" → 400; lalu salah satu di bawah.
   `periksa_pesanan_bs`       pelanggan `accept_bs` (409 `PELANGGAN_BELUM_TERIMA_BS`); baris BS kiloan wajib karung
                              terpilih (400 `KARUNG_WAJIB_DIPILIH`) — karung PT ini, tersedia (409 `BARANG_BERUBAH`), dijual
-                             utuh (422 `KARUNG_DIJUAL_UTUH`); roll pilihan lain wajib grade BS (409 `GRADE_DITOLAK`, teks
+                             utuh (422 `KARUNG_DIJUAL_UTUH`), jumlah baris = Σ berat karung (422 `JUMLAH_KARUNG_BEDA`);
+                             roll pilihan lain wajib grade BS (409 `GRADE_DITOLAK`, teks
                              `sales_p04_service.grade_block_reason`) dan tersedia (409 `BARANG_BERUBAH`); tanpa sample.
+  `periksa_ganti_roll`       Ganti Roll: karung utuh; baris kiloan hanya boleh berganti karung dengan Σ berat sama.
+  `baris_bs`                 baris yang memegang roll BS: Pesanan BS, `quality_class`/`grade` BS, atau pengganti retur
+                             ber-`required_grade "BS"` (dipakai `sales_p04_service` dan dua pemeriksa di bawah).
   `periksa_pesanan_reguler`  produk BS kiloan → 409 `BS_HANYA_PESANAN_BS`; roll BS pilihan checkout → 409
                              `GRADE_DITOLAK` "BS dijual lewat Pesanan BS" (R8, walau pelanggan `accept_bs`).
   `periksa_harga`            harga baris ≤ 0 pada Pesanan BS → 409 `HARGA_BS_KOSONG` (sesudah harga dihitung).
@@ -43,11 +47,18 @@ PESAN = {
     "MUTU_PESANAN_TIDAK_DIKENAL": "Jenis pesanan tidak dikenal — kosongkan untuk pesanan biasa atau isi \"bs\" untuk "
                                   "Pesanan BS.",
     "SAMPLE_PESANAN_BS": "Pesanan BS tidak bisa berisi sample — buat Pesanan Sample terpisah.",
+    # Perbaikan review T6 (keputusan pengendali): satu kode `JUMLAH_KARUNG_BEDA`, dua teks (buat pesanan / Ganti Roll).
+    "JUMLAH_KARUNG_BEDA": "Jumlah {produk} harus sama dengan total berat karung terpilih ({berat} kg).",
+    "JUMLAH_KARUNG_BEDA_GANTI": ("Total berat karung pengganti ({baru} kg) harus sama dengan baris ({lama} kg) — buat "
+                                 "Pesanan BS baru untuk karung lain."),
 }
+#: Toleransi jumlah baris kiloan vs Σ berat karung (kg).
+TOLERANSI_KG = 0.005
 
 
-def _galat(status: int, kode: str, **isi: Any) -> HTTPException:
-    return HTTPException(status_code=status, detail={"code": kode, "message": PESAN[kode].format(**isi)})
+def _galat(status: int, kode: str, teks: str = "", **isi: Any) -> HTTPException:
+    """`teks` = kunci `PESAN` bila berbeda dari `kode` (satu kode, beberapa teks)."""
+    return HTTPException(status_code=status, detail={"code": kode, "message": PESAN[teks or kode].format(**isi)})
 
 
 def _grade_ditolak(nomor: str, alasan: str) -> HTTPException:
@@ -63,6 +74,23 @@ def _berat(nilai: Any) -> str:
 def pesanan_bs(order: Dict[str, Any]) -> bool:
     """Pesanan BS = `quality_class == "bs"` di dokumen pesanan; tanpa field = pesanan reguler."""
     return (order or {}).get("quality_class") == MUTU_BS
+
+
+def baris_bs(order: Dict[str, Any], item: Dict[str, Any]) -> bool:
+    """Baris yang boleh (dan hanya boleh) memegang roll BS: Pesanan BS, baris ber-`quality_class "bs"`, baris lama
+    ber-`grade "BS"`, atau baris pengganti retur ber-`required_grade "BS"` (penjualan BS lama yang diretur — alur yang
+    sedang berjalan tidak boleh terkunci, spec §3)."""
+    item = item or {}
+    return (pesanan_bs(order) or item.get("quality_class") == MUTU_BS or item.get("grade") == GRADE_BS
+            or (item.get("required_grade") or "").strip() == GRADE_BS)
+
+
+async def _baris_tersimpan(order_id: str, product_id: str) -> bool:
+    """`baris_bs` untuk baris `product_id` pesanan tersimpan `order_id` (False bila pesanan belum ada)."""
+    o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "quality_class": 1, "items": 1}) if order_id else None
+    if not o:
+        return False
+    return baris_bs(o, next((i for i in o.get("items") or [] if i.get("product_id") == product_id), {}))
 
 
 def _baris_roll(item: Any) -> List[Any]:
@@ -104,6 +132,36 @@ def tolak_potong_karung(lines: List[Dict[str, Any]], rolls: Dict[str, Dict[str, 
             raise _galat(422, "KARUNG_DIJUAL_UTUH", nomor=r.get("roll_no") or r.get("id"), berat=_berat(sisa))
 
 
+def _jumlah_sama_berat(item: Any, prod: Dict[str, Any], karung: List[Dict[str, Any]],
+                       faktor: Dict[str, float]) -> None:
+    """Baris BS kiloan: jumlah yang disimpan pesanan (`base_quantity` = `to_base(quantity, unit)`, sama dengan
+    `create_order`) wajib = Σ berat karung terpilih (± `TOLERANSI_KG`) — karung dijual utuh, tanpa kekurangan
+    (backorder) dan tanpa tagihan yang lebih kecil dari barang yang dipesan. Selain itu 422 `JUMLAH_KARUNG_BEDA`."""
+    from services.uom_service import to_base
+    berat = round(sum(float(r.get("length_remaining") or 0) for r in karung), 2)
+    jumlah = to_base(prod, float(getattr(item, "quantity", 0) or 0), getattr(item, "unit", "") or "", faktor)
+    if abs(float(jumlah) - berat) > TOLERANSI_KG:
+        raise _galat(422, "JUMLAH_KARUNG_BEDA", produk=_nama_produk(prod, item.product_id), berat=_berat(berat))
+
+
+async def periksa_ganti_roll(item: Dict[str, Any], new_lines: List[Dict[str, Any]],
+                             kept_rolls: List[Dict[str, Any]]) -> None:
+    """Ganti Roll (`reallocate_line_rolls`), sebelum reservasi: karung dijual utuh (422 `KARUNG_DIJUAL_UTUH`); baris BS
+    kiloan — Σ berat karung sesudah ganti (yang dipertahankan + baru) wajib = jumlah baris (± `TOLERANSI_KG`), selain
+    itu 422 `JUMLAH_KARUNG_BEDA` (karung lain = Pesanan BS baru; tanpa kekurangan yang tidak pernah terisi)."""
+    rolls = await peta_roll(ln.get("roll_id") for ln in new_lines or [])
+    tolak_potong_karung(new_lines, rolls)
+    prod = await db.products.find_one({"id": (item or {}).get("product_id")}, {"_id": 0, "bs_kiloan": 1}) or {}
+    if not prod.get("bs_kiloan"):
+        return
+    ids = dict.fromkeys(ln.get("roll_id") for ln in new_lines or [])
+    baru = round(sum(float(r.get("length_remaining") or 0) for r in kept_rolls or [])
+                 + sum(float((rolls.get(i) or {}).get("length_remaining") or 0) for i in ids), 2)
+    lama = round(float(item.get("base_quantity") or item.get("quantity") or 0), 2)
+    if abs(baru - lama) > TOLERANSI_KG:
+        raise _galat(422, "JUMLAH_KARUNG_BEDA", "JUMLAH_KARUNG_BEDA_GANTI", baru=_berat(baru), lama=_berat(lama))
+
+
 async def periksa_pesanan(payload: Any, customer: Dict[str, Any], entity_id: str,
                           products: Dict[str, Dict[str, Any]]) -> bool:
     """Pintu pemasangan `create_order` → apakah pesanan ini Pesanan BS (sesudah lolos pemeriksaannya)."""
@@ -129,7 +187,8 @@ async def periksa_pesanan_bs(payload: Any, customer: Dict[str, Any], entity_id: 
     rolls = await peta_roll(ln.roll_id for it in items for ln in _baris_roll(it))
     kiloan = [it for it in items if (products.get(it.product_id) or {}).get("bs_kiloan")]
     lain = [it for it in items if not (products.get(it.product_id) or {}).get("bs_kiloan")]
-    for it in kiloan:   # 2 — karung terpilih, milik PT ini, tersedia, dijual utuh
+    faktor = None
+    for it in kiloan:   # 2 — karung terpilih, milik PT ini, tersedia, dijual utuh; jumlah baris = Σ berat karung
         lines = _baris_roll(it)
         if not lines:
             raise _galat(400, "KARUNG_WAJIB_DIPILIH")
@@ -139,6 +198,11 @@ async def periksa_pesanan_bs(payload: Any, customer: Dict[str, Any], entity_id: 
                     or r.get("status") != "available"):
                 raise _galat(409, "BARANG_BERUBAH", nomor=(r or {}).get("roll_no") or ln.roll_id)
         tolak_potong_karung([ln.model_dump() for ln in lines], rolls)
+        if faktor is None:
+            from services.uom_service import load_fixed_factors
+            faktor = await load_fixed_factors()
+        _jumlah_sama_berat(it, products.get(it.product_id) or {}, [rolls[i] for i in dict.fromkeys(
+            ln.roll_id for ln in lines)], faktor)
     for it in lain:     # 3 — roll pilihan non-karung wajib grade BS
         for ln in _baris_roll(it):
             r = rolls.get(ln.roll_id)
@@ -181,24 +245,25 @@ def periksa_harga(raw_items: List[Dict[str, Any]], products: Dict[str, Dict[str,
                          produk=_nama_produk(products.get(pid) or {}, it.get("product_name") or pid))
 
 
-async def saring_alokasi(rolls: List[Dict[str, Any]], required_grade: str = "",
-                         order_id: str = "") -> List[Dict[str, Any]]:
-    """Kolam alokasi otomatis (spec §8, F6): Pesanan BS (`required_grade == "BS"`, atau pesanan tersimpan ber-
-    `quality_class "bs"` — isi backorder, ubah qty Admin Sales) hanya roll grade BS; pesanan lain tanpa roll grade BS.
-    Karung tidak pernah dialokasikan otomatis (wajib dipilih, dijual utuh — alokasi otomatis bisa memotong).
-    `required_grade` lain (pengganti retur) tetap disaring pemanggil sesudah ini."""
+async def saring_alokasi(rolls: List[Dict[str, Any]], required_grade: str = "", order_id: str = "",
+                         product_id: str = "") -> List[Dict[str, Any]]:
+    """Kolam alokasi otomatis (spec §8, F6): baris BS (`required_grade == "BS"` dari pemanggil, atau baris `product_id`
+    pesanan tersimpan yang `baris_bs` — isi backorder, ubah qty Admin Sales, termasuk pengganti retur ber-grade BS) hanya
+    roll grade BS; baris lain tanpa roll grade BS. Karung tidak pernah dialokasikan otomatis (wajib dipilih, dijual utuh —
+    alokasi otomatis bisa memotong). `required_grade` lain (pengganti retur) tetap disaring pemanggil sesudah ini."""
     bs = required_grade == GRADE_BS
     if not required_grade and order_id:
-        bs = pesanan_bs(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "quality_class": 1}) or {})
+        bs = await _baris_tersimpan(order_id, product_id or next((r.get("product_id") for r in rolls), ""))
     return [r for r in rolls if ((r.get("grade") or "") == GRADE_BS) == bs and r.get("bentuk") != BENTUK_KARUNG]
 
 
-async def periksa_roll_pilihan(order_id: str, lines: List[Dict[str, Any]],
+async def periksa_roll_pilihan(order_id: str, product_id: str, lines: List[Dict[str, Any]],
                                rolls: Dict[str, Dict[str, Any]]) -> None:
-    """Roll pilihan Admin Sales untuk mengisi kekurangan pesanan (`backorder_service`): aturan yang sama dengan Ganti Roll
-    — roll BS hanya ke Pesanan BS, Pesanan BS hanya roll BS (409 `GRADE_DITOLAK`), karung dijual utuh (422)."""
+    """Roll pilihan Admin Sales untuk mengisi kekurangan baris `product_id` (`backorder_service`): aturan yang sama dengan
+    Ganti Roll — roll BS hanya ke baris BS (`baris_bs`: Pesanan BS, pengganti retur ber-grade BS), baris BS hanya roll BS
+    (409 `GRADE_DITOLAK`), karung dijual utuh (422)."""
     from services import sales_p04_service as p04
-    bs = pesanan_bs(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "quality_class": 1}) or {})
+    bs = await _baris_tersimpan(order_id, product_id)
     for ln in lines or []:
         r = rolls.get(ln.get("roll_id") or "") or {}
         grade = r.get("grade") or ""

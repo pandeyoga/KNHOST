@@ -284,9 +284,10 @@ def recommend(rule: Optional[Dict[str, Any]], stock_by_grade: Dict[str, float]) 
 
 async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -> Dict[str, Any]:
     from services.roll_service import PHYSICAL_ROLL_STATUSES
-    from services.bs_penjualan import pesanan_bs   # BSK — Pesanan BS: seluruh barisnya BS (R7)
+    from services.bs_penjualan import baris_bs   # BSK — Pesanan BS (R7) / pengganti retur grade BS
     item = next((i for i in order.get("items") or [] if i.get("product_id") == product_id), {}) or {}
-    line_is_bs = pesanan_bs(order) or (item.get("quality_class") == "bs") or (item.get("grade") == "BS")   # BSK
+    # BSK — pesanan_bs(order) or quality_class == "bs" or grade == "BS" or required_grade == "BS"
+    line_is_bs = baris_bs(order, item)
     rule = await get_rule(order.get("customer_id") or "")
     statuses = list(PHYSICAL_ROLL_STATUSES) + ["in_transit_transfer"]
     rolls = await db.inventory_rolls.find(
@@ -332,9 +333,10 @@ async def assert_rolls_allowed(order: Dict[str, Any], product_id: str, roll_ids:
     """Revalidasi server untuk Ganti Roll: grade vs aturan pelanggan & BS terpisah."""
     if not roll_ids:
         return
-    from services.bs_penjualan import pesanan_bs   # BSK — Pesanan BS: seluruh barisnya BS (R7)
+    from services.bs_penjualan import baris_bs   # BSK — Pesanan BS (R7) / pengganti retur grade BS
     item = next((i for i in order.get("items") or [] if i.get("product_id") == product_id), {}) or {}
-    line_is_bs = pesanan_bs(order) or (item.get("quality_class") == "bs") or (item.get("grade") == "BS")   # BSK
+    # BSK — pesanan_bs(order) or quality_class == "bs" or grade == "BS" or required_grade == "BS"
+    line_is_bs = baris_bs(order, item)
     rule = await get_rule(order.get("customer_id") or "")
     async for r in db.inventory_rolls.find({"id": {"$in": roll_ids}}, {"_id": 0, "roll_no": 1, "grade": 1}):
         why = required_grade_reason(item, r.get("grade") or "") or grade_block_reason(rule, r.get("grade") or "", line_is_bs)
