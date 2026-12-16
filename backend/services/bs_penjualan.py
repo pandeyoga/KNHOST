@@ -24,6 +24,14 @@ SEBELUM nomor diambil dan sebelum reservasi, jadi penolakan tidak memakai nomor 
   `periksa_roll_pilihan`     roll pilihan Admin Sales saat mengisi kekurangan (`backorder_service`): aturan Ganti Roll.
   `harga_bs`                 harga jual efektif per produk untuk layar Jual BS (`customer_price_service.resolve_many`).
 
+BSK-T8 (spec §11; keputusan pemilik 2) — Pesanan BS tidak menambah komisi, omzet, dan uang masuk sales (pengaturan
+`insentif.hitung_penjualan_bs`, bawaan mati, per PT pesanan). Fakta insentif TIDAK diubah (INV-KM-1 tetap cocok dengan
+buku); pengecualian hanya di mesin komisi dan pengumpul Capaian:
+  `hitung_penjualan_bs`   pengaturan satu PT.
+  `saring_pesanan_bs`     id pesanan → yang Pesanan BS (satu kueri per 1.000 id).
+  `buang_pesanan_bs`      daftar pesanan utuh → tanpa Pesanan BS PT yang pengaturannya mati (mesin komisi).
+  `buang_baris_bs`        baris fakta (`so_id`) satu PT → tanpa baris Pesanan BS bila pengaturan PT itu mati (Capaian).
+
 BSK-T7 (spec §8, §10; keputusan pemilik 2; R10) — pendapatan Pesanan BS ke akun terpisah lewat pemetaan
 `penjualan.pendapatan_bs` (bawaan 4-1100), tanpa kode akun tertanam:
   `baris_pendapatan`           baris kredit pendapatan `gl_service.post_shipment_revenue` / `post_sales_order`.
@@ -335,3 +343,43 @@ async def harga_bs(entity_id: str, customer_id: str, product_ids: List[str]) -> 
                       "satuan": p.get("base_unit") or "", "bs_kiloan": bool(p.get("bs_kiloan")), "harga": nilai,
                       "sumber": h.get("source") or "global", "kosong": nilai <= 0}
     return {"entity_id": entity_id, "customer_id": customer_id, "harga": harga}
+
+
+# ── BSK-T8 — insentif ────────────────────────────────────────────────────────────────────────────────────────────────
+KUNCI_INSENTIF_BS = "insentif.hitung_penjualan_bs"
+_KELOMPOK_ID = 1000
+
+
+async def hitung_penjualan_bs(entity_id: str) -> bool:
+    """`insentif.hitung_penjualan_bs` PT `entity_id` (global → PT): Pesanan BS ikut komisi, omzet, dan uang masuk sales."""
+    from services.config_resolver import value_of
+    return bool(await value_of(KUNCI_INSENTIF_BS, {"entity_id": entity_id or ""}))
+
+
+async def saring_pesanan_bs(so_ids: Iterable[str]) -> Set[str]:
+    """Himpunan id pesanan yang Pesanan BS (`quality_class: "bs"`) di antara `so_ids`; satu kueri per 1.000 id."""
+    ids = sorted({i for i in so_ids if i})
+    out: Set[str] = set()
+    for a in range(0, len(ids), _KELOMPOK_ID):
+        out |= {d["id"] async for d in db.sales_orders.find(
+            {"id": {"$in": ids[a:a + _KELOMPOK_ID]}, "quality_class": MUTU_BS}, {"_id": 0, "id": 1})}
+    return out
+
+
+async def buang_pesanan_bs(orders: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Pesanan tanpa Pesanan BS dari PT yang pengaturannya mati (dibaca per PT pesanan, tidak bocor antar PT)."""
+    ada = {o.get("entity_id") or "" for o in orders if pesanan_bs(o)}
+    if not ada:
+        return orders
+    ikut = {ent: await hitung_penjualan_bs(ent) for ent in ada}
+    return [o for o in orders if not pesanan_bs(o) or ikut[o.get("entity_id") or ""]]
+
+
+async def buang_baris_bs(entity_id: str, *kumpulan: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """Baris fakta (berkunci `so_id`) satu PT tanpa baris Pesanan BS, kecuali pengaturan PT itu hidup."""
+    if await hitung_penjualan_bs(entity_id):
+        return list(kumpulan)
+    bs = await saring_pesanan_bs(r.get("so_id") for rows in kumpulan for r in rows)
+    if not bs:
+        return list(kumpulan)
+    return [[r for r in rows if r.get("so_id") not in bs] for rows in kumpulan]

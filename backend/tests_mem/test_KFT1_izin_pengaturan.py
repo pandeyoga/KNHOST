@@ -277,6 +277,7 @@ PLB9_KUNCI_KONTROL = 1
 # `accounting.manage`: hanya U04 (tidak bisa diubah pemegang `settings.manage` saja); tab "settings-cfg-warehouse" kini
 # juga terbuka bagi pemegang izin `accounting` (U14, `VIEW_RESOURCE_OVERRIDES`).
 BSK1_KUNCI = 2
+BSK8_KUNCI = 1   # BSK-T8 — `insentif.hitung_penjualan_bs` (izin `incentive.configure`)
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -364,7 +365,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + G2C1_KUNCI_KONTROL + G2A_KUNCI + G2B_KUNCI + G2D_KUNCI_SETTINGS + G2D_KUNCI_LAIN \
         + G3E2_KUNCI + G3E1_KUNCI + G4E_KUNCI + G4B_KUNCI_KONTROL + G5D_KUNCI + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6C_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
-        + BSK1_KUNCI
+        + BSK1_KUNCI + BSK8_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

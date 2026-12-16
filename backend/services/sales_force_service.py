@@ -821,6 +821,8 @@ async def _compute_commission_per_sku(
         order_filter["entity_id"] = entity_id
     orders = [o async for o in db.sales_orders.find(order_filter, {"_id": 0})]
     live = [o for o in orders if _ikut_komisi(o)]   # BTP-5 — + pesanan mati yang uang mukanya sudah jadi titipan
+    from services import bs_penjualan as _bs   # BSK-T8 — Pesanan BS tidak berkomisi bila pengaturan PT-nya mati
+    live = await _bs.buang_pesanan_bs(live)
     retur_map = await _retur_pesanan([o["id"] for o in live if o.get("id")])   # G2-B (KB-0, D-15) — retur jual
 
     breakdown: Dict[tuple, Dict[str, Any]] = {}

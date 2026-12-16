@@ -32,3 +32,16 @@ E("inventory.bs_nilai_sisa_pct", group="stok", section="bs", type="pct", default
           "sudah diturunkan tidak berubah."),
   example="30 → roll senilai Rp 2.000.000 turun ke BS → nilai roll Rp 600.000, beban penurunan mutu Rp 1.400.000",
   consumers=("services/bs_nilai.py:nilai_sisa_pct",), risk="high", requires_reason=True)
+
+# BSK-T8 (spec §11, keputusan pemilik 2) — Pesanan BS tidak menambah komisi, omzet, dan uang masuk sales. Bukan bagian
+# sub-judul "bs": kunci ini milik sub-judul "Komisi sales" kelompok "Penjualan & harga" (sama dengan kunci `insentif.*`;
+# izin `incentive.configure`, tab pengaturan Penjualan sudah terbuka bagi sumber daya `incentive`).
+E("insentif.hitung_penjualan_bs", group="penjualan", section="komisi", type="bool", default=False,
+  scopes=_GE, permission=("incentive", "configure"), bertanggal=False,
+  label="Penjualan BS ikut dihitung insentif",
+  help=("Bila tidak, Pesanan BS tidak menambah komisi, omzet, maupun uang masuk sales; angka dasar insentif di "
+        "pembukuan tetap lengkap. Bila ya, Pesanan BS dihitung seperti pesanan biasa."),
+  impact=("Mengubah angka komisi dan Capaian sales PT ini untuk semua bulan yang dihitung ulang; lembar insentif yang "
+          "sudah disahkan memakai angka potretnya dan tidak berubah."),
+  example="Tidak · Pesanan BS Rp 222.000 dan pesanan biasa Rp 1.000.000 → omzet sales Rp 1.000.000",
+  consumers=("services/bs_penjualan.py:hitung_penjualan_bs",), risk="high", requires_reason=True)
