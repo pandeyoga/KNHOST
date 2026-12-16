@@ -125,6 +125,22 @@ def _bulat_berat(nilai: Any) -> float:
     return round(v, 2) if math.isfinite(v) else 0.0
 
 
+async def periksa_isian(karung: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Isian karung `[{"berat_kg", "product_id"}]` → baris `[{berat, product_id}]` (berat dibulatkan 2 desimal), tanpa
+    menulis apa pun. Berat kosong/≤ 0/tidak wajar → 400 `BERAT_WAJIB`; produk bukan jenis BS kiloan → 400
+    `JENIS_BS_TIDAK_DIKENAL`. Dipakai juga `bs_regrade` di langkah PERIKSA (sebelum roll dikonsumsi)."""
+    baris = [{"berat": _bulat_berat(k.get("berat_kg")), "product_id": str(k.get("product_id") or "")}
+             for k in (karung or [])]
+    if not baris or any(b["berat"] <= 0 for b in baris):
+        raise galat(400, "BERAT_WAJIB")
+    pids = {b["product_id"] for b in baris}
+    jenis = {p["id"] for p in await db.products.find({"id": {"$in": list(pids)}, "bs_kiloan": True},
+                                                      {"_id": 0, "id": 1}).to_list(len(pids) + 1)}
+    if pids - jenis:
+        raise galat(400, "JENIS_BS_TIDAK_DIKENAL")
+    return baris
+
+
 async def terima_karung(*, entity_id: str, sumber: str, karung: List[Dict[str, Any]], warehouse_id: str,
                         bin_id: str = "", mko_id: str = "", step_seq: Optional[int] = None,
                         roll_asal: Optional[List[str]] = None, catatan: str = "", actor: Dict[str, Any],
@@ -140,15 +156,7 @@ async def terima_karung(*, entity_id: str, sumber: str, karung: List[Dict[str, A
     kunci = str(kunci or "").strip()
     if not kunci:
         raise HTTPException(status_code=400, detail={"code": "KUNCI_WAJIB", "message": "Kunci kirim wajib diisi."})
-    baris = [{"berat": _bulat_berat(k.get("berat_kg")), "product_id": str(k.get("product_id") or "")}
-             for k in (karung or [])]
-    if not baris or any(b["berat"] <= 0 for b in baris):
-        raise galat(400, "BERAT_WAJIB")
-    pids = {b["product_id"] for b in baris}
-    jenis = {p["id"] for p in await db.products.find({"id": {"$in": list(pids)}, "bs_kiloan": True},
-                                                      {"_id": 0, "id": 1}).to_list(len(pids) + 1)}
-    if pids - jenis:
-        raise galat(400, "JENIS_BS_TIDAK_DIKENAL")
+    baris = await periksa_isian(karung)
     spk = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "mko_number": 1}) if mko_id else None
     asal = {"sumber": sumber, "ref_type": "makloon_order" if mko_id else "", "ref_id": mko_id or "",
             "ref_number": (spk or {}).get("mko_number", ""), "step_seq": step_seq,

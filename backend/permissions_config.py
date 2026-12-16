@@ -1449,3 +1449,15 @@ for _role, _mods in BSK3_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# BSK-T4 (spec §12) — `bs.approve`: menurunkan nilai BS yang masih bernilai (`POST /api/bs/turunkan-nilai`); kelak juga
+# menerima BS dari PO dan memutus penghapusan BS. Datang bersama endpoint pemeriksanya. Finance ditulis eksplisit
+# (K-FIN-01: setara Manajer). Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules`
+# (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+BSK4_DEFAULT_PAIRS = {r: {"bs": ("approve",)} for r in ("admin", "manager", "finance")}
+for _role, _mods in BSK4_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

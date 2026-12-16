@@ -12,7 +12,9 @@ Pintu turun mutu `turunkan_nilai` (kontrak posting `docs/blueprint/02_STANDAR.md
 Mode ketat (layar): galat PERIKSA → 404/409 `detail={code, message}` tanpa tulisan apa pun. Mode kait
 (`ketat=False`, pemanggil yang perubahan grade-nya sudah terjadi): galat periksa jurnal → dokumen `gl_status: failed`
 tanpa mengubah roll (panel Posting Gagal mengulangnya); roll yang tidak memenuhi syarat dilewati dan tetap tampil
-"Masih bernilai" (§6.2).
+"Masih bernilai" (§6.2). Kait pintu grade/QC (`bs_regrade`) memanggil `cek_akses=False`: perubahan pemicunya sudah lolos
+otorisasinya sendiri, jadi roll PT mana pun diproses (aktor QC/sistem bisa tidak memegang PT roll).
+`periksa_jurnal` = langkah PERIKSA jurnal saja, untuk pemanggil yang harus menolak sebelum menulis hal lain dulu.
 Roll yang nilainya sudah ≤ target, atau sudah bertanda `bs_nilai` kejadian lain (kecuali `kiloan`), selalu dilewati
 tanpa dokumen — nilai tidak pernah diturunkan bertumpuk. `ulang_penurunan` meneruskan dari langkah tercatat; bila roll
 belum turun, hitungan diulang dari roll sekarang dengan aturan yang sama (persen & tanggal buku = potret dokumen).
@@ -339,13 +341,37 @@ def _dokumen(did: str, roll: Dict[str, Any], hitung: Dict[str, Any], *, sumber: 
             "created_at": now_iso(), "updated_at": now_iso()}
 
 
+async def periksa_jurnal(rolls: List[Dict[str, Any]], *, sumber: str, ref_id: str, pct: Optional[float] = None,
+                         hari_ini: Optional[str] = None) -> None:
+    """PERIKSA jurnal turun mutu TANPA menulis apa pun, untuk pemanggil yang mengubah roll lebih dulu (`bs_regrade`:
+    grade/konsumsi terjadi sebelum `turunkan_nilai`). Hitungan sama dengan `turunkan_nilai`: roll yang dokumen
+    kejadiannya sudah ada, bertanda `bs_nilai` kejadian lain, atau bernilai ≤ target dilewati. Grade tidak diperiksa
+    (roll baru menjadi BS sesudah ini). Galat → 409 `PERIODE_ATAU_AKUN`."""
+    tanggal = (hari_ini or "")[:10] or tanggal_buku()
+    persen: Dict[str, float] = {}
+    for roll in rolls:
+        did = id_penurunan(roll["id"], sumber, str(ref_id))
+        if await _ambil(did) or _sudah_turun(roll, sumber, did):
+            continue
+        eid = roll.get("owner_entity_id") or ""
+        if pct is None and eid not in persen:
+            persen[eid] = await nilai_sisa_pct(eid, tanggal)
+        hitung = _hitung(roll, float(pct) if pct is not None else persen[eid])
+        if hitung is None:
+            continue
+        galat = await _periksa_jurnal({"selisih": hitung["selisih"], "roll_no": roll.get("roll_no") or roll["id"],
+                                       "entity_id": eid, "tanggal": tanggal})
+        if galat:
+            raise _galat(409, KODE_JURNAL, pesan=galat)
+
+
 async def turunkan_nilai(roll_ids: List[str], *, sumber: str, ref: Dict[str, Any], actor: Dict[str, Any],
-                         alasan: str = "", pct: Optional[float] = None, ketat: bool = True,
+                         alasan: str = "", pct: Optional[float] = None, ketat: bool = True, cek_akses: bool = True,
                          hari_ini: Optional[str] = None) -> List[Dict[str, Any]]:
     """Pintu turun mutu (lihat docstring modul). `ref` = `{type, id, number}` kejadian (id wajib). `pct` None =
     `nilai_sisa_pct(PT roll, hari_ini)`. → dokumen `bs_penurunan_nilai` per roll yang nilainya > target (urutan
     `roll_ids`); roll bernilai ≤ target atau bertanda `bs_nilai` lain dilewati tanpa dokumen. `hari_ini` None =
-    `tanggal_buku()`."""
+    `tanggal_buku()`. `cek_akses=False` (kait): PT roll tidak dicocokkan dengan PT aktor."""
     from entity_scope import allowed_entities_for
     if sumber not in SUMBER:
         raise ValueError(f"sumber turun mutu tidak dikenal: {sumber}")
@@ -355,18 +381,21 @@ async def turunkan_nilai(roll_ids: List[str], *, sumber: str, ref: Dict[str, Any
         raise ValueError("pct harus 0–100")
     actor = actor or {}
     tanggal = (hari_ini or "")[:10] or tanggal_buku()
-    boleh = set(await allowed_entities_for(actor))
+    boleh = set(await allowed_entities_for(actor)) if cek_akses else None
+
+    def _boleh(eid: Any) -> bool:
+        return boleh is None or eid in boleh
     persen: Dict[str, float] = {}
     rencana: List[tuple] = []
     # ── PERIKSA semua roll dulu: mode ketat menolak sebelum ada tulisan apa pun ──
     for rid in dict.fromkeys(roll_ids):
         did = id_penurunan(rid, sumber, str(ref["id"]))
         lama = await _ambil(did)
-        if lama and lama.get("entity_id") in boleh:
+        if lama and _boleh(lama.get("entity_id")):
             rencana.append(("lama", lama))
             continue
         roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
-        if lama or not roll or roll.get("owner_entity_id") not in boleh:
+        if lama or not roll or not _boleh(roll.get("owner_entity_id")):
             if ketat:
                 raise _galat(404, "ROLL_TIDAK_DITEMUKAN")
             continue

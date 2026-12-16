@@ -3,7 +3,9 @@ kiloan, terima karung. Router tipis; aturannya di `services/bs_karung.py` dan `s
 
 Izin: `bs.view` (Stok BS, jenis, karung per SPK) · `bs.create` (terima karung) · `bs.configure` (jenis baru). Izin diperiksa
 di pernyataan pertama tiap handler. PT (N1): terima karung dari SPK → PT milik SPK (SPK di luar PT pengguna = 404);
-stok lama → `resolve_requested_entity`."""
+stok lama → `resolve_requested_entity`.
+BSK-T4 (§7.2) — `bs.create` Turunkan ke BS, `bs.approve` Turunkan nilai (`services/bs_regrade.py`; PT = PT roll, roll di
+luar PT pengguna = 404). Nilai buku di jawaban hanya untuk pemegang `costing.view`."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -14,7 +16,7 @@ from pydantic import BaseModel, Field
 from db import db
 from dependencies import audit, has_permission, require_permission
 from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
-from services import bs_karung, bs_stok
+from services import bs_karung, bs_regrade, bs_stok
 from services import warehouse_scope_service as whscope
 
 router = APIRouter(prefix="/api/bs", tags=["bs"])
@@ -40,6 +42,34 @@ class TerimaKarungIn(BaseModel):
     karung: List[KarungIn] = Field(default_factory=list)
     catatan: str = Field("", max_length=500)
     kunci: str = Field(..., min_length=1, max_length=120)
+
+
+class TurunkanIn(BaseModel):
+    roll_ids: List[str] = Field(default_factory=list, max_length=500)
+    hasil: str = "roll"
+    alasan: str = Field("", max_length=1000)
+    karung: List[KarungIn] = Field(default_factory=list)
+    warehouse_id: str = ""
+    kunci: str = Field(..., min_length=1, max_length=120)
+
+
+class TurunkanNilaiIn(BaseModel):
+    roll_ids: List[str] = Field(default_factory=list, max_length=500)
+    alasan: str = Field("", max_length=1000)
+    kunci: str = Field(..., min_length=1, max_length=120)
+
+
+#: Field nilai buku di dokumen penurunan nilai — hanya untuk pemegang `costing.view`.
+_NILAI = ("unit_cost_sebelum", "base_unit_cost_sebelum", "nilai_sebelum", "nilai_sesudah", "selisih",
+          "unit_cost_sesudah", "base_unit_cost_sesudah")
+
+
+def _penurunan(d: Dict[str, Any], lihat_nilai: bool) -> Dict[str, Any]:
+    out = {k: d.get(k) for k in ("id", "roll_id", "roll_no", "sumber", "pct", "qty", "unit", "status", "gl_status",
+                                 "gl_error", "tanggal", "entity_id")}
+    if lihat_nilai:
+        out.update({k: d.get(k) for k in _NILAI})
+    return out
 
 
 @router.get("/stok")
@@ -109,3 +139,37 @@ async def terima_karung(payload: TerimaKarungIn, request: Request) -> Dict[str, 
     return {"karung": [{"id": r["id"], "nomor": r["roll_no"], "product_id": r["product_id"],
                         "berat_kg": r["weight_kg"], "status": r["status"]} for r in rows],
             "jumlah": len(rows), "total_kg": round(sum(float(r.get("weight_kg") or 0) for r in rows), 2)}
+
+
+@router.post("/turunkan")
+async def turunkan_ke_bs(payload: TurunkanIn, request: Request) -> Dict[str, Any]:
+    """Turunkan ke BS: hasil `roll` (tetap roll, grade BS) atau `karung` (roll habis menjadi karung kiloan)."""
+    actor = await require_permission(request, "bs", "create")
+    hasil = await bs_regrade.turunkan_ke_bs(
+        roll_ids=payload.roll_ids, hasil=payload.hasil, alasan=payload.alasan, actor=actor, kunci=payload.kunci,
+        karung=[k.model_dump() for k in payload.karung], warehouse_id=payload.warehouse_id)
+    rolls = hasil["rolls"]
+    await audit(actor.get("name", ""), "bs_turun_mutu", "inventory_roll", rolls[0]["id"] if rolls else "",
+                {"hasil": payload.hasil, "roll": [r.get("roll_no") for r in rolls],
+                 "karung": [k.get("roll_no") for k in hasil["karung"]], "kunci": payload.kunci},
+                reason=payload.alasan, scope_entity_id=(rolls[0].get("owner_entity_id") if rolls else "") or "")
+    lihat = await has_permission(actor, "costing", "view")
+    return {"rolls": [{"id": r["id"], "nomor": r.get("roll_no"), "grade": r.get("grade"), "status": r.get("status"),
+                       "length_remaining": r.get("length_remaining"), "unit": r.get("unit")} for r in rolls],
+            "karung": [{"id": k["id"], "nomor": k.get("roll_no"), "product_id": k.get("product_id"),
+                        "berat_kg": k.get("weight_kg"), "status": k.get("status")} for k in hasil["karung"]],
+            "penurunan": [_penurunan(d, lihat) for d in hasil["penurunan"]]}
+
+
+@router.post("/turunkan-nilai")
+async def turunkan_nilai(payload: TurunkanNilaiIn, request: Request) -> Dict[str, Any]:
+    """Turunkan nilai roll BS yang masih bernilai (saringan "Masih bernilai")."""
+    actor = await require_permission(request, "bs", "approve")
+    docs = await bs_regrade.turunkan_nilai_manual(payload.roll_ids, alasan=payload.alasan, actor=actor,
+                                                  kunci=payload.kunci)
+    await audit(actor.get("name", ""), "bs_turun_nilai", "inventory_roll", docs[0]["roll_id"] if docs else "",
+                {"roll": [d.get("roll_no") for d in docs], "kunci": payload.kunci,
+                 "total": round(sum(float(d.get("selisih") or 0) for d in docs), 2)},
+                reason=payload.alasan, scope_entity_id=(docs[0].get("entity_id") if docs else "") or "")
+    lihat = await has_permission(actor, "costing", "view")
+    return {"penurunan": [_penurunan(d, lihat) for d in docs], "jumlah": len(docs)}

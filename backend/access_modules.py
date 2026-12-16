@@ -759,6 +759,9 @@ ACTION_LABEL.update({"customer.verify": "Putuskan verifikasi toko (foto depan to
 # CR-T1 — profil kredit pelanggan (modul Uang Masuk, Piutang & Faktur Pajak).
 RESOURCE_LABEL["credit_profile"] = "Profil Kredit Pelanggan"
 RESOURCE_LABEL["bs"] = "Barang BS"   # BSK
+# BSK-T4 (spec §12) — aksi berisiko `bs.approve`.
+SENSITIVE_ACTIONS[("bs", "approve")] = ("menyetujui penghapusan BS, menerima BS dari PO, dan menurunkan nilai barang — "
+                                        "membebankan nilai persediaan")
 ACTION_LABEL.update({"credit_profile.view": "Lihat plafon, status kredit & riwayatnya",
                      "credit_profile.update": "Ajukan perubahan kredit",
                      "credit_profile.approve": "Putuskan pengajuan kredit & ubah plafon bawaan PT"})

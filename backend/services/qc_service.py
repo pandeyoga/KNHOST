@@ -504,6 +504,11 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
                     _before, _g, "qc_inspection",
                     f"Keputusan QC {doc_ref}: diterima {acc['moved_qty']}",
                     actor, {"lot": _r.get("lot", "")})}})
+        # BSK (spec §7.2/§7.3) — roll yang diterima dengan grade akhir BS → nilai diturunkan (mode kait, sesudah grade
+        # terima tersimpan; tidak pernah menggagalkan keputusan QC). Gerbang izin BS dari PO: Task BSK-T5.
+        from services import bs_regrade
+        await bs_regrade.kait_qc(task_id, [r.get("roll_id") for r in acc.get("rolls", []) or []], actor,
+                                 nomor=doc_ref)
 
     # 2) REJECT → damaged | returned_supplier (+ Nota Debit)
     if reject_qty > 0.01:

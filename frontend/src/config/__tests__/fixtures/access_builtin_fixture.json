@@ -76,7 +76,8 @@
    "bs": [
     "view",
     "create",
-    "configure"
+    "configure",
+    "approve"
    ],
    "budget": [
     "view",
@@ -910,7 +911,8 @@
    "bs": [
     "view",
     "create",
-    "configure"
+    "configure",
+    "approve"
    ],
    "budget": [
     "view",
@@ -1575,7 +1577,8 @@
    "bs": [
     "view",
     "create",
-    "configure"
+    "configure",
+    "approve"
    ],
    "budget": [
     "view",
