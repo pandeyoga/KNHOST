@@ -617,6 +617,14 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("status", A), ("created_at", D)],
         [("rolls.return_id", A)],
     ],
+    # ── RQC-T8 — nasib barang retur qc2 per roll (unik (retur, roll): REQUIRED_UNIQUE_INDEXES) dan temuan QC retur per
+    #    toko untuk kartu pelanggan (terbaru dulu; unik (retur, roll): REQUIRED_UNIQUE_INDEXES) ──
+    "return_roll_fates": [
+        [("entity_id", A), ("status", A)],
+    ],
+    "customer_return_findings": [
+        [("customer_id", A), ("at", D)],
+    ],
 }
 
 
@@ -1395,6 +1403,15 @@ REQUIRED_UNIQUE_INDEXES += [
      "keys": [("return_id", 1), ("roll_id", 1), ("settlement_id", 1)], "partial": {"return_id": dict(_NONEMPTY)},
      "finder": _finder_dup("return_transit_values", '{return_id:{$type:"string",$gt:""}}',
                            '{r:"$return_id",o:"$roll_id",s:"$settlement_id"}', "$id")},
+]
+# RQC-T8 (spec §6.2) — satu nasib barang per (retur, roll) (dua penerap bersamaan tidak menulis dua nasib) dan satu temuan
+# pelanggan per (retur, roll). Koleksi baru → data lama tidak kembar.
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": c, "name": n, "label": lbl, "keys": [("return_id", 1), ("roll_id", 1)],
+     "partial": {"return_id": dict(_NONEMPTY)},
+     "finder": _finder_dup(c, '{return_id:{$type:"string",$gt:""}}', '{r:"$return_id",o:"$roll_id"}', "$id")}
+    for c, n, lbl in (("return_roll_fates", "uq_fate_return_roll", "satu nasib barang per retur dan roll"),
+                      ("customer_return_findings", "uq_finding_return_roll", "satu temuan pelanggan per retur dan roll"))
 ]
 
 

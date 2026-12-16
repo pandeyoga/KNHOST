@@ -13,6 +13,12 @@
     POST /api/sales-returns/{id}/qc2/receipt-log         {channel: cetak|wa}
     RQC-T5 (spec §5.4, §5.5(5), P8) — `sales_return.post` + pagar PT dokumen. Logika di `services/return_qc2_transit.py`.
     POST /api/sales-returns/{id}/qc2/rolls/{roll_id}/lost  {reason} → nilai dalam perjalanan roll itu dihapus ke beban
+    RQC-T8 (spec §5.4, §5.5(7)) — pagar PT dokumen; nilai uang hanya untuk `costing.view`. Logika di
+    `services/return_qc2_nasib.py` (tulis) dan `services/return_qc2_nasib_baca.py` (baca).
+    GET  /api/sales-returns/{id}/qc2/fates                 sales_return.view / treat_cutloss / inspection / qc .view
+                                                           → per roll: hasil QC SPK, usulan, status nasib
+    POST /api/sales-returns/{id}/qc2/rolls/{roll_id}/fate  sales_return.treat_cutloss {override?} → terapkan nasib
+    GET  /api/sales-returns-findings?customer_id=          customer.view + akses toko → temuan QC retur (kartu toko)
 
 Awalan koleksi `/api/sales-returns-…` (P15): ikut `IDEMPOTENT_PREFIXES` dan tidak tertangkap rute `/sales-returns/{id}`.
 Foto per roll lewat `POST /sales-returns/{id}/attachments` (`roll_id`), ajukan lewat `POST /sales-returns/{id}/submit`
@@ -178,3 +184,64 @@ async def qc2_mark_lost(return_id: str, roll_id: str, payload: LostIn, request: 
                 {"roll_id": res["transit"]["roll_id"], "roll_no": res["transit"]["roll_no"],
                  "reason": payload.reason.strip(), "loss_gl_status": res["loss_gl_status"]})
     return res
+
+
+# ─── RQC-T8 — nasib barang per roll & temuan pelanggan (spec §5.4, §5.5(7)) ─────────────────────────────────────────
+FATE_VIEW_PERMS = [("sales_return", "view"), ("sales_return", "treat_cutloss"), ("inspection", "view"), ("qc", "view")]
+LUAR_CAKUPAN = "Pelanggan ini di luar cakupan Anda."
+
+
+class FateIn(BaseModel):
+    #: koreksi usulan baris SPK oleh Admin/QC: fate, grade, cut_from, cut_to, cut_treatment, cause, finding
+    override: Optional[Dict[str, Any]] = None
+
+
+async def _retur_qc2(request: Request, return_id: str) -> Dict[str, Any]:
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
+    if not ret:
+        raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
+    assert_entity_access(ret, "sales_returns", await entity_ctx(request))
+    qflow.wajib_qc2(ret)
+    return ret
+
+
+@router.get("/sales-returns/{return_id}/qc2/fates")
+async def qc2_fates(return_id: str, request: Request) -> Dict[str, Any]:
+    """Panel Nasib barang: per roll yang ditunggu — hasil QC baris SPK, usulan, status nasib, penahan (§12)."""
+    from dependencies import has_permission
+    from services import return_qc2_nasib_baca as baca
+    user = await require_any_permission(request, FATE_VIEW_PERMS)
+    ret = await _retur_qc2(request, return_id)
+    return await baca.list_fates(ret, await has_permission(user, "costing", "view"))
+
+
+@router.post("/sales-returns/{return_id}/qc2/rolls/{roll_id}/fate")
+async def qc2_apply_fate(return_id: str, roll_id: str, payload: FateIn, request: Request) -> Dict[str, Any]:
+    """Terapkan nasib QC satu roll (koreksi panjang, stok + penurunan nilai, potong, buang, temuan pelanggan): klaim
+    retur + langkah idempoten; jurnal tahan-gagal (panel Posting Gagal)."""
+    from dependencies import has_permission
+    from services import return_qc2_nasib as nasib
+    from services import return_qc2_nasib_baca as baca
+    user = await require_permission(request, "sales_return", "treat_cutloss")
+    await _retur_qc2(request, return_id)
+    fate = await nasib.apply_fate(return_id, roll_id, user, override=payload.override)
+    await audit(user.get("name", ""), "sales_return_qc2_fate", "sales_return", return_id,
+                {"roll_id": fate["roll_id"], "roll_no": fate["roll_no"], "fate": fate["fate"], "grade": fate["grade"],
+                 "cause": fate["cause"], "override": fate.get("override", False), "status": fate["status"],
+                 "adjust_gl_status": fate.get("adjust_gl_status", ""),
+                 "writeoff_gl_status": fate.get("writeoff_gl_status", "")})
+    return baca.ringkas(fate, await has_permission(user, "costing", "view"))
+
+
+@router.get("/sales-returns-findings")
+async def return_findings(request: Request, customer_id: str = Query(..., min_length=1)) -> Dict[str, Any]:
+    """Temuan QC retur (penyebab kesalahan pelanggan) untuk kartu pelanggan — `customer.view` + akses toko."""
+    from services import return_qc2_nasib_baca as baca
+    from services.customer_service import can_access_customer
+    actor = await require_permission(request, "customer", "view")
+    customer = await db.customers.find_one({"id": customer_id}, {"_id": 0})
+    if not customer:
+        raise HTTPException(status_code=404, detail="Pelanggan tidak ditemukan.")
+    if not await can_access_customer(actor, customer):
+        raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
+    return {"items": await baca.findings_for(customer_id)}

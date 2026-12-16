@@ -4288,6 +4288,33 @@ async def post_return_manifest_cost(*, manifest: Dict[str, Any], rev: int) -> Op
         source_label=f"Kiriman retur {nomor}", ref=ref)
 
 
+# RQC-T8 (retur QC dua tahap, spec §5.5(7), §7, P4) ───────────────────────────────────────────────────────────────────
+async def post_return_qc_qty_adjust(*, fate: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Koreksi panjang hasil QC Rancamalang saat nasib roll retur qc2 diterapkan (`return_roll_fates`): selisih qty QC −
+    qty dinilai × biaya satuan roll (biaya satuan tetap, P4). Kurang: Dr `persediaan.penghapusan` / Cr
+    `persediaan.persediaan`; lebih: sebaliknya. Nominal = `fate.adjust_amount`, arah = tanda `fate.adjust_qty`.
+    Idempoten per id nasib (`source_type="return_qc_qty_adjust"`); nominal 0 → tanpa jurnal. Dipanggil HANYA di dalam
+    `post_durable` (`return_qc2_nasib.post_adjust`)."""
+    fid = fate.get("id") or ""
+    amount = round(float(fate.get("adjust_amount") or 0), 2)
+    if not fid or amount <= EPS or await _already_posted("return_qc_qty_adjust", fid):
+        return None
+    await seed_default_coa()
+    kurang = float(fate.get("adjust_qty") or 0) < 0
+    label = f"{fate.get('return_number', '')} · roll {fate.get('roll_no', '')}"
+    beban, stok = "persediaan.penghapusan", "persediaan.persediaan"
+    dr, cr = (beban, stok) if kurang else (stok, beban)
+    arah = "kurang" if kurang else "lebih"
+    lines = [{"account_key": dr, "debit": amount, "credit": 0.0, "description": f"Panjang hasil QC {arah} {label}"},
+             {"account_key": cr, "debit": 0.0, "credit": amount, "description": f"Koreksi panjang hasil QC {label}"}]
+    return await _insert_entry(
+        lines=lines, description=f"Koreksi panjang hasil QC retur ({arah} {abs(float(fate.get('adjust_qty') or 0)):g} "
+                                 f"{fate.get('unit', '')}) {label}", date=now_iso(),
+        source_type="return_qc_qty_adjust", source_id=fid, entity_id=fate.get("entity_id", ""), created_by="system",
+        source_label=label, ref={"return_id": fate.get("return_id", ""), "return_number": fate.get("return_number", ""),
+                                 "roll_id": fate.get("roll_id", "")})
+
+
 async def post_amendment_credit_note(note: Dict[str, Any], *, ar_part: float,
                                      store_credit_part: float) -> Optional[Dict[str, Any]]:
     """L02 LN-022-T03 — Nota Kredit amandemen (harga/qty turun setelah terbit).
@@ -5761,6 +5788,8 @@ JOURNAL_SOURCE_LABEL["return_transit_loss_reversal"] = "Pembalik Retur Hilang di
 # RQC-T6 — biaya kiriman retur ke Rancamalang (manifes) + pembaliknya saat biaya diubah
 JOURNAL_SOURCE_LABEL["return_manifest"] = "Biaya Kiriman Retur"
 JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur"
+# RQC-T8 — koreksi panjang hasil QC saat nasib barang retur qc2 diterapkan
+JOURNAL_SOURCE_LABEL["return_qc_qty_adjust"] = "Koreksi Panjang Hasil QC Retur"
 
 
 def _human_code(code: Any) -> str:

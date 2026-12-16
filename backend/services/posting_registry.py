@@ -817,6 +817,20 @@ async def _retry_return_manifest(doc: Dict[str, Any], actor: Dict[str, Any]) -> 
     await rmc.retry_cost(doc, actor)
 
 
+async def _retry_return_roll_fate_adjust(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC-T8 — ulang jurnal koreksi panjang hasil QC nasib roll retur qc2 (`return_qc2_nasib.post_adjust`, idempoten
+    per id nasib)."""
+    from services import return_qc2_nasib as nasib
+    await nasib.post_adjust(doc, raise_on_fail=True)
+
+
+async def _retry_return_roll_fate_writeoff(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC-T8 — ulang jurnal hapus-buku roll retur qc2 yang dibuang (`return_qc2_nasib.post_writeoff`, idempoten per
+    roll)."""
+    from services import return_qc2_nasib as nasib
+    await nasib.post_writeoff(doc, raise_on_fail=True)
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -1194,6 +1208,23 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "failed_at_field": "gl_failed_at", "doc_type": "",
         "link": {"view": "returns", "tab": "kiriman", "focus_type": "return_manifest"},
         "posters": ("post_return_manifest_cost",), "retry": _retry_return_manifest},
+    # ── RQC-T8 (spec §5.5(7), §7) — nasib barang retur qc2 (`return_roll_fates`): jurnal koreksi panjang hasil QC
+    #    (`adjust_gl_status`) / hapus-buku roll yang dibuang (`writeoff_gl_status`) gagal → baris panel. Ulang =
+    #    `return_qc2_nasib.post_adjust` / `post_writeoff` (idempoten per id nasib / roll). Tautan = retur asalnya. ──
+    "return_roll_fate_adjust": {
+        "label": "Koreksi Panjang Hasil QC Retur", "collection": "return_roll_fates",
+        "failed_query": {"adjust_gl_status": "failed"}, "entity_field": "entity_id", "number_field": "label",
+        "amount_field": "adjust_amount", "status_field": "adjust_gl_status", "error_field": "adjust_gl_error",
+        "failed_at_field": "adjust_gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
+        "posters": ("post_return_qc_qty_adjust",), "retry": _retry_return_roll_fate_adjust},
+    "return_roll_fate_writeoff": {
+        "label": "Hapus-Buku Roll Retur Dibuang (Nasib QC)", "collection": "return_roll_fates",
+        "failed_query": {"writeoff_gl_status": "failed"}, "entity_field": "entity_id", "number_field": "label",
+        "amount_field": "writeoff_amount", "status_field": "writeoff_gl_status", "error_field": "writeoff_gl_error",
+        "failed_at_field": "writeoff_gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
+        "posters": ("post_inventory_writeoff",), "retry": _retry_return_roll_fate_writeoff},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}
