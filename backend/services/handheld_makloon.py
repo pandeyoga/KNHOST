@@ -10,8 +10,11 @@
   Selesaikan — jadi SPK yang dibatalkan / langkah yang dikirim lewat jalur lain menutup daftar & sesinya SEBELUM bukti
   dinilai (Review Focus 4: batch berikutnya = konflik `DOC_CLOSED`, tidak ada stok bergerak).
 * Tugas ini hanya merekam bukti; kirim bahan tetap dari web (`makloon_order.issue`).
+* APK lama (spec §11): daftar `kinds` yang dikirim ke klien yang versinya DIKETAHUI < `MAKLOON_MIN_APP` tidak memuat
+  jenis ini (`saring`) — APK 0.2.0-lab memilih tab Tugas dari ringkasan tanpa memeriksa jenis yang dikenalnya.
 """
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import qty_num_id, safe_doc
 from db import db
@@ -26,6 +29,49 @@ STATUS_LABEL = {"draft": "Siap muat", "loading": "Sedang dicek", "checked": "Sud
                 "issued": "Sudah dikirim", "cancelled": "Dibatalkan"}
 TUGAS = ("draft", "loading")   # `checked` tinggal menunggu Kirim bahan di ERP — bukan pekerjaan C5 lagi
 _PROYEKSI = {"_id": 0, "history": 0, "checks_riwayat": 0, "saran": 0}
+MAKLOON_MIN_APP = "0.3.0"   # APK pertama yang mengenal jenis ini (Task 7: versionName 0.3.0-lab)
+_VERSI = re.compile(r"^\s*[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
+
+
+# ─── Kompatibilitas APK lama ──────────────────────────────────────────────────
+def versi(v: Any) -> Optional[Tuple[int, int, int]]:
+    """Awalan angka versi ("0.2.0-lab" → (0, 2, 0), "0.3" → (0, 3, 0)); tak terbaca / kosong → None (tidak
+    diketahui)."""
+    m = _VERSI.match(str(v or ""))
+    return tuple(int(x or 0) for x in m.groups()) if m else None   # type: ignore[return-value]
+
+
+def apk_lama(app_version: Any) -> bool:
+    """True hanya bila versi DIKETAHUI dan < `MAKLOON_MIN_APP`; versi tidak diketahui (klien non-APK, uji) → False."""
+    v = versi(app_version)
+    return v is not None and v < versi(MAKLOON_MIN_APP)
+
+
+async def versi_app(ctx: HandheldCtx, op: Optional[Dict[str, Any]] = None) -> str:
+    """Versi APK klien: yang dilaporkan permintaan ini (`op` dari /session/start) → laporan terakhir alat
+    (`handheld_app_version`, ditulis /device/config yang dipanggil APK setiap aplikasi mulai — tetap benar sesudah APK
+    diperbarui tanpa login ulang) → sesi operator terbuka alat + pengguna ini."""
+    if op and op.get("app_version"):
+        return str(op["app_version"])
+    if ctx.device.get("handheld_app_version"):
+        return str(ctx.device["handheld_app_version"])
+    from services.handheld_core import OPS
+    s = await db[OPS].find({"device_id": ctx.device["id"], "user_id": ctx.user["id"], "ended_at": None},
+                           {"_id": 0, "app_version": 1}).sort("started_at", -1).limit(1).to_list(1)
+    return str((s[0] if s else {}).get("app_version") or "")
+
+
+def saring_jenis(kinds: List[Dict[str, Any]], app_version: Any) -> List[Dict[str, Any]]:
+    """Daftar `kinds` untuk klien: tanpa jenis ini bila APK lama; selain itu apa adanya (isi & urutan jenis lama
+    tetap)."""
+    return [k for k in kinds if k.get("code") != KIND] if apk_lama(app_version) else kinds
+
+
+def saring(out: Dict[str, Any], app_version: Any) -> Dict[str, Any]:
+    """Jawaban ber-`kinds` (`/device/config`, `/me`, `/session/start`) → `kinds` disaring `saring_jenis`."""
+    if isinstance(out.get("kinds"), list):
+        out["kinds"] = saring_jenis(out["kinds"], app_version)
+    return out
 
 
 def _judul(plan: Dict[str, Any]) -> str:

@@ -459,3 +459,49 @@ async def test_GRG5_U11_sinyal_dan_pt_dokumen(klien, kepala_admin, db, dunia_grg
     assert await handheld_tasks.doc_entities(ctx, KIND, plan["id"]) == [KSC]
     assert await handheld_tasks.doc_entities(ctx, KIND, "mip_tidak_ada") == []
     assert await handheld_tasks.doc_entities(ctx, KIND, "") == []
+
+
+async def test_GRG5_U12_apk_lama_tanpa_makloon(klien, kepala_admin, db, dunia_grg):
+    """Spec §11 (ulasan T5, Important 1) — APK 0.2.0-lab memilih tab Tugas dari ringkasan tanpa memeriksa jenis yang
+    dikenalnya. Klien yang versinya DIKETAHUI < 0.3.0 tidak menerima `outbound_makloon` di `kinds` (`/device/config`,
+    `/me`, `/session/start`, `/tasks/summary`); delapan jenis lama tetap sama (isi & urutan). Versi tidak diketahui →
+    tetap tampil. Sumber versi: laporan permintaan itu → laporan terakhir alat (/device/config) → sesi operator terbuka."""
+    from services import handheld_makloon as hm
+    assert [hm.apk_lama(v) for v in ("0.2.0-lab", "0.2", "0.1.9", "v0.2.5", " 0.2.0")] == [True] * 5
+    assert [hm.apk_lama(v) for v in ("0.3.0-lab", "0.3.0", "0.10.0", "1", "", None, "lab-build")] == [False] * 7
+    lama = [k for k, _, _ in LAMA]
+    d, rr, o, plan = await _siapkan(db, klien, kepala_admin, dunia_grg)   # satu daftar draft → open_count 1 bila tampil
+    key = d["perangkat"]["key"]
+
+    async def jenis(app_version=None):
+        q = {} if app_version is None else {"app_version": app_version}
+        cfg = (await klien.get("/api/handheld/device/config", headers={"X-Device-Key": key}, params=q)).json()
+        me = (await klien.get("/api/handheld/me", headers=d["kepala_c5"])).json()
+        s = (await klien.get("/api/handheld/tasks/summary", headers=d["kepala_c5"])).json()
+        return cfg["kinds"], [k["code"] for k in me["kinds"]], s["kinds"]
+
+    cfg, me, ring = await jenis("0.2.0-lab")
+    assert [(k["code"], k["label"], k["complete"]) for k in cfg] == LAMA, cfg
+    assert me == lama and [k["code"] for k in ring] == lama, (me, ring)
+    cfg, me, ring_baru = await jenis("0.3.0-lab")
+    assert [(k["code"], k["label"], k["complete"]) for k in cfg] == LAMA + [(KIND, "Keluar · Makloon", True)]
+    assert me == lama + [KIND] and ring_baru[-1]["code"] == KIND and ring_baru[-1]["open_count"] == 1, ring_baru
+    assert ring == ring_baru[:-1], "jenis lama tidak berubah (izin, open_count, urutan)"
+    cfg, me, _ = await jenis()   # tanpa app_version → laporan terakhir alat (0.3.0-lab)
+    assert cfg[-1]["code"] == KIND and me[-1] == KIND
+
+    # Alat tanpa laporan versi: sesi operator /session/start menjadi sumbernya; lalu APK diperbarui tanpa login ulang →
+    # /device/config (dipanggil APK tiap aplikasi mulai) melaporkan 0.3.0-lab → jenis tampil lagi.
+    d2 = await _gudang(db, klien, kepala_admin, dunia_grg)
+    r = await klien.post("/api/handheld/session/start", headers=d2["kepala_c5"], json={"app_version": "0.2.0-lab"})
+    assert r.status_code == 200, r.text
+    assert [k["code"] for k in r.json()["kinds"]] == lama
+    s = (await klien.get("/api/handheld/tasks/summary", headers=d2["kepala_c5"])).json()
+    assert [k["code"] for k in s["kinds"]] == lama
+    r = await klien.get("/api/handheld/device/config", headers={"X-Device-Key": d2["perangkat"]["key"]},
+                        params={"app_version": "0.3.0-lab"})
+    assert r.json()["kinds"][-1]["code"] == KIND
+    s = (await klien.get("/api/handheld/tasks/summary", headers=d2["kepala_c5"])).json()
+    assert [k["code"] for k in s["kinds"]] == lama + [KIND]
+    r = await klien.post("/api/handheld/session/start", headers=d2["kepala_c5"], json={"app_version": "0.3.0-lab"})
+    assert [k["code"] for k in r.json()["kinds"]] == lama + [KIND]
