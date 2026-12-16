@@ -143,22 +143,39 @@ describe("BSK-T11 — Jual BS (Pesanan BS)", () => {
     expect(onDone).toHaveBeenCalledWith({ id: "so1", number: "SO-1" });
   });
 
-  test("U2 roll BS: utuh = take_qty 0 dan jumlah sisa; yard sebagian = take_qty yard", async () => {
+  const IZIN_POTONG = { order: ["create", "exact_cut"] };
+  test("U2 roll BS dengan order.exact_cut: utuh = exact_whole take_qty 0; yard sebagian = exact_cut take_qty yard", async () => {
     mockPost.mockResolvedValue({ data: { id: "so2", number: "SO-2" } });
-    await mount(<BsJualModal open onClose={() => {}} entityId="ent_ksc" items={[ROLL]} onDone={() => {}} />);
+    await mount(<BsJualModal open onClose={() => {}} entityId="ent_ksc" items={[ROLL]} perms={IZIN_POTONG} onDone={() => {}} />);
     await pilihToko();
     // utuh: 100 yard × 12.000 = 1.200.000; 40 yard × 12.000 = 480.000
     expect(teks(q("bs-jual-total"))).toContain("1.200.000");
+    await klik(q("bs-jual-simpan"));
+    const utuh = mockPost.mock.calls.find((c) => c[0] === "/api/sales-orders")[1].items[0];
+    expect(utuh).toMatchObject({ quantity: 100, rounding_choice: "exact_whole", target_quantity: 100 });
+    expect(utuh.roll_lines).toEqual([{ roll_id: "r2", take_qty: 0 }]);
+    mockPost.mockClear();
     await ketik(q("bs-jual-yard-r2"), "40");
     expect(teks(q("bs-jual-total"))).toContain("480.000");
     await klik(q("bs-jual-simpan"));
     const body = mockPost.mock.calls.find((c) => c[0] === "/api/sales-orders")[1];
-    expect(body.items[0]).toMatchObject({ product_id: "p_katun", quantity: 40, unit: "yard", target_quantity: 40 });
+    expect(body.items[0]).toMatchObject({ product_id: "p_katun", quantity: 40, unit: "yard", target_quantity: 40, rounding_choice: "exact_cut" });
     expect(body.items[0].roll_lines).toEqual([{ roll_id: "r2", take_qty: 40 }]);
   });
 
+  test("U2b tanpa order.exact_cut: tanpa kolom yard, roll dijual utuh (exact_whole)", async () => {
+    mockPost.mockResolvedValue({ data: { id: "so3", number: "SO-3" } });
+    await mount(<BsJualModal open onClose={() => {}} entityId="ent_ksc" items={[ROLL]} perms={{ order: ["create"] }} onDone={() => {}} />);
+    await pilihToko();
+    expect(q("bs-jual-yard-r2")).toBeNull();
+    await klik(q("bs-jual-simpan"));
+    const it = mockPost.mock.calls.find((c) => c[0] === "/api/sales-orders")[1].items[0];
+    expect(it).toMatchObject({ quantity: 100, rounding_choice: "exact_whole" });
+    expect(it.roll_lines).toEqual([{ roll_id: "r2", take_qty: 0 }]);
+  });
+
   test("U3 yard melebihi sisa roll ditolak tanpa mengirim", async () => {
-    await mount(<BsJualModal open onClose={() => {}} entityId="ent_ksc" items={[ROLL]} onDone={() => {}} />);
+    await mount(<BsJualModal open onClose={() => {}} entityId="ent_ksc" items={[ROLL]} perms={IZIN_POTONG} onDone={() => {}} />);
     await pilihToko();
     await ketik(q("bs-jual-yard-r2"), "150");
     await klik(q("bs-jual-simpan"));

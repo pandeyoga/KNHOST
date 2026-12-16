@@ -6,7 +6,9 @@
  * `GET /bs/harga`, total, cara bayar (daftar yang dipakai checkout), kirim/ambil + tanggal.
  * Simpan → konfirmasi "Buat Pesanan BS Rp {total} untuk {pelanggan} di {PT}?" (N5) → `POST /sales-orders`
  * (`quality_class: "bs"`, baris `purchase_mode: "roll"`, `rounding_choice: "exact_whole"`, `Idempotency-Key` per niat).
- * Tombol Simpan bukan `submit` form: Enter di kotak cari toko tidak boleh membuat pesanan. Aturan lain (pelanggan menerima BS, harga > 0, jumlah = Σ berat karung) dijaga server; galatnya `{code, message}` tampil
+ * Yard sebagian = potong roll: hanya pemegang `order.exact_cut` (input yard tersembunyi tanpanya; roll dijual utuh); baris itu memakai
+ * `rounding_choice: "exact_cut"` (karung/roll utuh tetap `exact_whole`). Batas yard = `qty` baris Stok BS (tanpa jumlah dipesan; server
+ * tetap memeriksa sisa bebas). Tombol Simpan bukan `submit` form: Enter di kotak cari toko tidak boleh membuat pesanan. Aturan lain (pelanggan menerima BS, harga > 0, jumlah = Σ berat karung) dijaga server; galatnya `{code, message}` tampil
  * apa adanya lewat `apiErrorText`. Harga kosong memblokir Simpan di layar (server juga 409 `HARGA_BS_KOSONG`).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +22,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import { askConfirm } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty, todayWib } from "../../../utils/formatters";
+import { can } from "../../../config/roles";
 import { TEKS_BEDA_PT, buatPesananBs, hargaBs, ptTunggal } from "./bsApi";
 
 const CARA = [{ key: "kirim", label: "Kirim" }, { key: "ambil", label: "Ambil sendiri" }];
@@ -42,7 +45,8 @@ export function kelompokkan(items, yard) {
   return [...per.values()];
 }
 
-export default function BsJualModal({ open, onClose, entityId = "", items = [], onDone }) {
+export default function BsJualModal({ open, onClose, entityId = "", items = [], perms = {}, onDone }) {
+  const bolehPotong = can(perms, "order", "exact_cut");   // yard sebagian = potong roll (server: `order.exact_cut` + `exact_cut`)
   const pt = ptTunggal(items, entityId);
   const namaPt = items[0]?.pt || "PT aktif";
   const [toko, setToko] = useState(null);
@@ -80,7 +84,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
     setAlamat(utama?.id || "");
   }, [toko?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const grup = useMemo(() => kelompokkan(items, yard), [items, yard]);
+  const grup = useMemo(() => kelompokkan(items, bolehPotong ? yard : {}), [items, yard, bolehPotong]);
   const hargaSiap = Boolean(kunciHarga) && harga.key === kunciHarga && !harga.galat;
   const hargaDari = (pid) => (hargaSiap ? harga.peta[pid] : null);
   const kosong = (pid) => hargaSiap && (!hargaDari(pid) || hargaDari(pid).kosong || !(Number(hargaDari(pid).harga) > 0));
@@ -111,7 +115,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
       items: grup.map((g) => ({
         product_id: g.product_id, quantity: g.jumlah, unit: g.unit, discount_percent: 0,
         purchase_mode: "roll", roll_lines: g.rows.map((x) => ({ roll_id: x.r.id, take_qty: x.take })),
-        rounding_choice: "exact_whole", target_quantity: g.jumlah,
+        rounding_choice: g.rows.some((x) => x.sebagian) ? "exact_cut" : "exact_whole", target_quantity: g.jumlah,
       })),
     };
     jalan.current = true; setSibuk(true);
@@ -158,7 +162,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
                   {g.rows.map(({ r, salah }) => (
                     <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 text-fs-12" data-testid={`bs-jual-barang-${r.id}`}>
                       <span><b>{r.nomor}</b> · {formatQty(r.qty)} {r.unit}{r.bentuk === "karung" ? " · karung utuh" : ""}</span>
-                      {r.bentuk !== "karung" && (
+                      {r.bentuk !== "karung" && bolehPotong && (
                         <label className="flex items-center gap-1">Yard
                           <input className="field !w-24" inputMode="decimal" placeholder="utuh" value={yard[r.id] ?? ""} aria-invalid={salah}
                             data-testid={`bs-jual-yard-${r.id}`} onChange={(e) => ubahYard(r.id, e.target.value)} />

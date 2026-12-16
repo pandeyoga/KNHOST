@@ -102,7 +102,7 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
         <BsPenghapusanView entityId={selectedEntity} perms={perms} refreshKey={segar} awal={awalHapus} fokus={fokusHapus} />)}
       <BsTerimaKarungModal open={modal === "karung"} onClose={() => setModal("")} entityId={selectedEntity} onDone={muatUlang} />
       <BsTurunkanModal open={modal === "turun"} onClose={() => setModal("")} entityId={selectedEntity} perms={perms} onDone={muatUlang} />
-      <BsJualModal open={modal === "jual"} onClose={() => setModal("")} entityId={selectedEntity} items={barang} onDone={pesananJadi} />
+      <BsJualModal open={modal === "jual"} onClose={() => setModal("")} entityId={selectedEntity} items={barang} perms={perms} onDone={pesananJadi} />
       <BsAjukanHapusModal open={modal === "hapus"} onClose={() => setModal("")} entityId={selectedEntity} items={barang} onDone={muatUlang} />
     </div>
   );
