@@ -41,12 +41,13 @@ def _kosong(kandidat: List[Dict[str, Any]], target: float, bawah: float, atas: f
 
 
 def pilih_roll_utuh(kandidat: List[Dict[str, Any]], target: float, toleransi_pct: float, *,
-                    maks_kandidat: int = MAKS_KANDIDAT) -> Dict[str, Any]:
+                    maks_kandidat: int = MAKS_KANDIDAT, terpotong: bool = False) -> Dict[str, Any]:
     """Himpunan roll utuh berjumlah paling dekat `target` (spec §5.2). `kandidat` sudah urut preferensi, item
-    `{id, length, …}`. `roll_ids` mengikuti urutan KANDIDAT (bukan urutan tampil)."""
+    `{id, length, …}`. `roll_ids` mengikuti urutan KANDIDAT (bukan urutan tampil). `terpotong` = bacaan roll sudah
+    dipotong sebelum sampai sini (GRG-T3) → ikut `kandidat_dibatasi` (dan tidak pernah `stok_kurang`)."""
     bawah, atas = _tol.batas(target, toleransi_pct)
     dipakai = list(kandidat[:maks_kandidat])
-    dibatasi = len(kandidat) > maks_kandidat
+    dibatasi = len(kandidat) > maks_kandidat or bool(terpotong)
     if not dipakai:
         return _kosong(kandidat, target, bawah, atas, "tanpa_kandidat", 0, dibatasi)
     skala = 100.0                                    # grid = 1/skala: 0,01 → 0,1 → 1 → 10
@@ -146,14 +147,18 @@ async def saran_untuk_langkah(mko_id: str, seq: int, warehouse_id: str = "") -> 
     pid = step.get("input_product_id") or ""
     from services import material_reservation_service as _mres
     own = await _mres.own_lock_ids(order["id"], pid) if int(step.get("seq") or 0) == 1 else []
+    # GRG-T3 — bacaan dibatasi MAKS_BACA_ROLL: urut FIFO (`_fifo_key`) SEBELUM dipotong, supaya yang terpotong roll
+    # termuda (bukan acak); terpotong → `kandidat_dibatasi` (saran tidak pernah mengaku `stok_kurang`).
     rows = await db.inventory_rolls.find(
         {"product_id": pid, "warehouse_id": wh, "owner_entity_id": order.get("entity_id"),
-         "status": {"$nin": STATUS_TAK_TAMPIL}}, {"_id": 0}).to_list(MAKS_BACA_ROLL)
-    layak, ditolak = await pilah_roll(order, step, wh, rows, own)
+         "status": {"$nin": STATUS_TAK_TAMPIL}}, {"_id": 0}).sort(
+        [("received_date", 1), ("created_at", 1), ("roll_no", 1)]).to_list(MAKS_BACA_ROLL + 1)
+    terpotong = len(rows) > MAKS_BACA_ROLL
+    layak, ditolak = await pilah_roll(order, step, wh, rows[:MAKS_BACA_ROLL], own)
     pct = await _tol.toleransi_pct(order.get("entity_id") or "")
-    h = pilih_roll_utuh(layak, target, pct)
+    h = pilih_roll_utuh(layak, target, pct, terpotong=terpotong)
     pilih = set(h["roll_ids"])
-    tampil = sorted((x for x in layak if x["id"] in pilih), key=lambda x: (x["bin_code"], x["roll_no"]))
+    tampil = sorted((x for x in layak if x["id"] in pilih), key=lambda x: (x["bin_code"] or "", x["roll_no"] or ""))
     return {"mko_id": order["id"], "seq": int(step.get("seq") or 0), "warehouse_id": wh, "product_id": pid,
             "unit": step.get("input_unit") or "", "target_qty": target, "toleransi_pct": pct, "bawah": h["bawah"],
             "atas": h["atas"], "status": h["status"], "rolls": tampil, "total_qty": h["total"],

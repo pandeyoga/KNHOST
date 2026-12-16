@@ -267,3 +267,53 @@ async def test_GRG1_U11_persetujuan_daftar(dunia_grg):
             await tol.periksa(order, step, qty, roll_ids=roll_ids, actor_name="a", can_approve=False,
                               persetujuan_daftar=daftar)
         assert ei.value.status_code == 409 and ei.value.detail["code"] == "DI_LUAR_TOLERANSI"
+
+
+async def test_GRG1_U12_satuan_dokumen_ditolak(klien, kepala_admin, db, dunia_grg, gudang_admin):
+    """Jalur jumlah dengan satuan dokumen (tanpa pilih roll): 500 meter = 500 ÷ 0,9144 = 546,81 yard < bawah 582 →
+    admin gudang (tanpa izin setujui) 409 `DI_LUAR_TOLERANSI`, tanpa tulisan apa pun."""
+    d = dunia_grg
+    rr = await _roll(db, d, 250, 240, 180)
+    o = await spk(klien, kepala_admin, d, 600)
+    jurnal = await db.journal_entries.count_documents({})
+    r = await klien.post(f"/api/makloon-orders/{o['id']}/issue", headers=gudang_admin[KSC], json={
+        "step_seq": 1, "from_warehouse_id": d["wh"], "doc_uom": "meter", "doc_qty": 500})
+    assert r.status_code == 409, r.text
+    det = r.json()["detail"]
+    assert (det["code"], det["bisa_setujui"], det["bawah"], det["atas"]) == ("DI_LUAR_TOLERANSI", False, 582, 618), det
+    assert abs(det["qty"] - 546.81) <= 0.01 and "di luar toleransi 3% (582–618 yard)" in det["message"], det
+    simpan = await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0})
+    assert simpan["steps"][0]["status"] == "pending" and not simpan.get("saga_lock")
+    for x in rr:
+        assert (await db.inventory_rolls.find_one({"id": x["id"]}, {"_id": 0}))["status"] == "available"
+    assert await db.journal_entries.count_documents({}) == jurnal
+
+
+async def test_GRG1_U13_kirim_lebih_ditolak(klien, kepala_admin, db, dunia_grg, gudang_admin):
+    """Kirim LEBIH: 250 + 240 + 160 = 650 → selisih +50 = +50 ÷ 600 × 100 = +8,33 % > atas 618 → 409 untuk admin gudang."""
+    d = dunia_grg
+    rr = await _roll(db, d, 250, 240, 160)
+    o = await spk(klien, kepala_admin, d, 600)
+    r = await _kirim(klien, gudang_admin[KSC], d, o["id"], rr)
+    assert r.status_code == 409, r.text
+    det = r.json()["detail"]
+    assert (det["code"], det["qty"], det["bisa_setujui"]) == ("DI_LUAR_TOLERANSI", 650, False), det
+    assert det["message"].startswith("Kiriman 650 yard selisih +8,33% dari SPK 600 yard — di luar toleransi 3% "
+                                     "(582–618 yard)."), det["message"]
+    assert (await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0}))["steps"][0]["status"] == "pending"
+
+
+async def test_GRG1_U14_potret_persetujuan_daftar(dunia_grg):
+    """Persetujuan daftar kirim disetujui saat toleransi 5 % (600 × 0,95 = 570 s.d. 600 × 1,05 = 630) untuk 640 roll yang
+    sama; kini pengaturan 3 % (582–618). Persetujuan tetap sah (roll & qty sama) dan `persetujuan` memotret toleransi &
+    batas SAAT DISETUJUI; qty, rencana, selisih (640 − 600 = 40 → 6,67 %) = angka saat kirim."""
+    from services import makloon_kirim_toleransi as tol
+    order = {"id": "mko_x", "entity_id": KSC}
+    step = {"seq": 1, "input_qty": 600, "input_unit": "yard"}
+    daftar = {"by": "Bu Rina", "alasan": "mitra minta lebih", "at": "2026-12-01T03:00:00+00:00", "qty": 640,
+              "roll_ids": ["r1", "r2"], "toleransi_pct": 5, "bawah": 570, "atas": 630}
+    p = await tol.periksa(order, step, 640, roll_ids=["r2", "r1"], actor_name="a", can_approve=False,
+                          persetujuan_daftar=daftar)
+    assert (p["sumber"], p["toleransi_pct"], p["bawah"], p["atas"]) == ("daftar_kirim", 5, 570, 630), p
+    assert (p["qty"], p["rencana"], p["selisih_pct"], p["oleh"]) == (640, 600, 6.67, "Bu Rina"), p
+    assert tol.cocok_daftar(daftar, ["r1", "r2"], 640) and not tol.cocok_daftar(daftar, ["r1"], 640)

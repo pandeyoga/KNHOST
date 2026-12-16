@@ -173,3 +173,24 @@ async def test_GRG2_U10_izin_pt(db, klien, kepala_admin, dunia_grg, akun, sesi, 
     assert r.status_code == 403, r.text
     r = await klien.get(url, headers=kepala_admin)
     assert r.status_code == 200 and r.json()["total_qty"] == 100.0, r.text
+
+
+async def test_GRG2_U11_bacaan_terpotong_fifo(db, klien, kepala_admin, dunia_grg, monkeypatch):
+    """Bacaan roll dibatasi `MAKS_BACA_ROLL` (di sini 2): yang dibaca = dua roll TERTUA menurut `received_date` (bukan
+    urutan sisip), `kandidat_dibatasi` menyala. Roll ber-`bin_code` kosong (None) tetap bisa diurutkan untuk tampilan."""
+    d = await produk_baru(db, dunia_grg)
+    muda = await roll(db, d, 150, received="2026-11-05")    # disisip pertama, tetapi termuda
+    tua = await roll(db, d, 150, received="2026-11-01")
+    tengah = await roll(db, d, 150, received="2026-11-02")
+    await db.inventory_rolls.update_one({"id": tua["id"]}, {"$set": {"bin_code": None}})
+    o = await spk(klien, kepala_admin, d, 300)
+    monkeypatch.setattr(saran, "MAKS_BACA_ROLL", 2)
+    r = await klien.get(f"/api/makloon-orders/{o['id']}/steps/1/roll-suggestion", headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["kandidat_total"] == 2 and j["kandidat_dibatasi"] is True, j
+    assert [x["id"] for x in j["rolls"]] == [tua["id"], tengah["id"]], j["rolls"]   # rak "" < "A-01"
+    assert muda["id"] not in {x["id"] for x in j["rolls"]} and (j["total_qty"], j["status"]) == (300.0, "pas")
+    # stok kurang tidak diakui saat bacaan terpotong: 150 + 150 = 300 < bawah 1.000 × 0,97 = 970
+    h = saran.pilih_roll_utuh([{"id": "a", "length": 150.0}, {"id": "b", "length": 150.0}], 1000, P, terpotong=True)
+    assert (h["status"], h["kandidat_dibatasi"]) == ("di_luar_toleransi", True), h

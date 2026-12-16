@@ -66,6 +66,10 @@ def _cocok_daftar(persetujuan_daftar: Optional[Dict[str, Any]], roll_ids: List[s
             and abs(float(qty) - qty_setuju) <= EPS_PERSETUJUAN)
 
 
+#: GRG-T3 — dipakai tampilan daftar kirim (`perlu_persetujuan`): aturan cocok yang SAMA dengan penjaga.
+cocok_daftar = _cocok_daftar
+
+
 def _tanda(pct: float) -> str:
     return ("+" if pct > 0 else "-" if pct < 0 else "") + qty_num_id(abs(pct))
 
@@ -86,8 +90,13 @@ async def periksa(order: Dict[str, Any], step: Dict[str, Any], qty: float, *, ro
     potret = {"toleransi_pct": pct, "bawah": bawah, "atas": atas, "qty": round(qty, 3), "rencana": round(target, 3),
               "selisih_pct": sel_pct}
     if _cocok_daftar(persetujuan_daftar, roll_ids, qty):
+        # GRG-T3 (spec §6.1 "Persetujuan menyimpan potret angkanya", §7.3) — toleransi & batas SAAT DISETUJUI dari
+        # potret persetujuan daftar; potret lama tanpa angka itu → angka saat kirim.
+        saat_setuju = {k: persetujuan_daftar[k] for k in ("toleransi_pct", "bawah", "atas")
+                       if persetujuan_daftar.get(k) is not None}
         return {"sumber": "daftar_kirim", "oleh": persetujuan_daftar.get("by") or "",
-                "alasan": persetujuan_daftar.get("alasan") or "", "pada": persetujuan_daftar.get("at") or "", **potret}
+                "alasan": persetujuan_daftar.get("alasan") or "", "pada": persetujuan_daftar.get("at") or "", **potret,
+                **saat_setuju}
     teks = str(alasan or "").strip()
     if can_approve and reason_problem(teks) is None:
         return {"sumber": "langsung", "oleh": actor_name, "alasan": teks, "pada": now_iso(), **potret}

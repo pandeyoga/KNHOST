@@ -1478,3 +1478,17 @@ async def assert_required_indexes() -> None:
         logger.error(msg)
         return
     raise RequiredIndexError(msg)
+
+
+# GRG (greige keluar per yard, spec §7.1/§11) — daftar kirim bahan makloon `makloon_issue_plans`. Ketiga struktur dibaca
+# SAAT JALAN (`ensure_performance_indexes`, `ensure_id_indexes`, `ensure_required_indexes`/`diff_required`), jadi blok di
+# akhir berkas ikut terpasang. Indeks unik wajib: satu daftar AKTIF per (SPK, langkah) — field `aktif` dihapus saat daftar
+# `issued`/`cancelled`. Koleksi baru → data lama tidak kembar; filter parsial harus persis `{aktif: True}`.
+INDEX_SPECS["makloon_issue_plans"] = [[("entity_id", A), ("status", A), ("warehouse_id", A)],
+                                      [("mko_id", A), ("step_seq", A)]]
+ID_INDEX_COLLECTIONS_MORE.append("makloon_issue_plans")
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "makloon_issue_plans", "name": "uq_mip_active", "label": "satu daftar kirim aktif per langkah SPK",
+     "keys": [("mko_id", 1), ("step_seq", 1)], "partial": {"aktif": True},
+     "finder": _finder_dup("makloon_issue_plans", '{aktif:true}', '{m:"$mko_id",s:"$step_seq"}', "$id")},
+]
