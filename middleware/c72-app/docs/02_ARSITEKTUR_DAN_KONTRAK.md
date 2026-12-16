@@ -100,7 +100,8 @@ Cek muat daftar kirim roll utuh ke mitra makloon (spec `docs/superpowers/specs/2
   `rows[].qty` = panjang TERKINI roll (float), `unit`, `lot`, `bin_code`. Tanpa sesi (`draft`/`checked`) → `needs_start`,
   baris = roll daftar ber-tag aktif `pending`; sesi terbuka → `open` + `pending`/`done`; `issued`/`cancelled` → `closed`,
   tanpa baris. `last_check` (hasil cek yang berlaku) = `{session_id, result, shipped_qty, shipped_count, kembalikan_count,
-  tidak_dimuat_count, dalam_toleransi, selisih_pct, checked_at}` → banner hasil & tombol *Ulang cek muat* saat dibuka ulang.
+  tidak_dimuat_count, dalam_toleransi, selisih_pct, checked_at}` → banner hasil, angka kartu target (selama sesi belum
+  dibuka lagi; juga di alat lain), dan tombol *Ulang cek muat* saat dibuka ulang.
   `gerbang_out` = gudang punya gerbang OUT terkonfigurasi → hasil bersih menambah kalimat urutan gerbang.
 - **Batch:** bentuk sama dengan cek muat SO (bacaan + `excluded_reads`/`nearby_reads` + preset/daya, K-RFID-12/14). Label
   ditolak (`labels_allowed: false`). Alasan Keluarkan `removed` tampil **"Sudah dikembalikan / dikeluarkan dari truk"** di

@@ -93,7 +93,8 @@ Handheld **tidak** mengirim bahan — sesudah cek muat, admin menekan *Kirim bah
 2. Buka daftar → **Mulai sesi** (perlu sinyal). Jangkauan bawaan **Dekat** (cek muat ±2 m, K-RFID-13).
 3. **Kartu target** di atas penghitung: `Terpindai 4.980 / 5.000 yard · 32 roll · batas 4.850–5.150`.
    Abu-abu = belum mencapai batas bawah · **hijau** = di dalam toleransi · **merah** = melebihi batas atas. Total = jumlah
-   panjang roll daftar yang sudah terbaca alat (atau sudah tercatat di ERP).
+   panjang roll daftar yang sudah terbaca alat (atau sudah tercatat di ERP). Daftar yang *Sudah dicek* menampilkan angka
+   hasil cek terakhir dari ERP sampai *Ulang cek muat* ditekan.
 4. Tahan tombol picu, pindai **semua roll di truk**.
 5. Roll **MERAH** = sinyal kuat tetapi **bukan daftar kirim** → baris bertuliskan **"Bukan daftar kirim · KEMBALIKAN ke
    rak"** (rak asalnya tampil di baris). Turunkan dari truk, kembalikan ke rak, lalu tekan **Keluarkan** di barisnya dengan

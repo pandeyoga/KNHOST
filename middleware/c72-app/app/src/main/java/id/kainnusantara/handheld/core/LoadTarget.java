@@ -100,6 +100,27 @@ public final class LoadTarget {
         return "Belum mencapai batas bawah";
     }
 
+    /** Isi kartu target yang siap ditampilkan (tampilan tidak menghitung apa pun). */
+    public static final class Card {
+        public final Status status;
+        public final String line, hint;
+
+        Card(Status status, String line, String hint) { this.status = status; this.line = line; this.hint = hint; }
+    }
+
+    /**
+     * Isi kartu. Sesi berjalan = hitungan alat ({@link #total}); sudah dicek dan sesi belum dibuka lagi ({@code needs_start}
+     * + {@code last_check}) = angka ERP {@code shipped_qty / shipped_count} — sama dengan banner hasil, juga di alat lain
+     * yang tidak punya bacaan sesi itu.
+     */
+    public Card card(Snapshot s, Set<String> seenEpcs) {
+        boolean erp = s != null && s.needsStart && lastCheck != null && lastCheck.has("shipped_qty") && !lastCheck.isNull("shipped_qty");
+        double t = erp ? num(lastCheck, "shipped_qty", 0) : s == null ? 0 : total(s, seenEpcs);
+        int n = erp ? lastCheck.optInt("shipped_count") : s == null ? 0 : count(s, seenEpcs);
+        Status st = status(t);
+        return new Card(st, line(t, n), statusText(st) + (erp ? " · hasil cek terakhir di ERP" : ""));
+    }
+
     /** Kode yang terlihat di alat: baris terbaca, antre kirim, atau diterima ERP (bukan Belum / Bermasalah / asing). */
     public static Set<String> seen(DocMatcher.Result r) {
         Set<String> out = new LinkedHashSet<>();

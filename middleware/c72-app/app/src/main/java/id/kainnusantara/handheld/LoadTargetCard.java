@@ -50,9 +50,9 @@ final class LoadTargetCard {
     /** @param t null = dokumen tanpa blok {@code makloon} → kartu disembunyikan. */
     void show(LoadTarget t, Snapshot s, Set<String> seenEpcs) {
         if (t == null || s == null) { view.setVisibility(View.GONE); shown = ""; return; }
-        double total = t.total(s, seenEpcs);
-        LoadTarget.Status st = t.status(total);
-        String text = t.line(total, t.count(s, seenEpcs)), sub = t.statusText(st);
+        LoadTarget.Card card = t.card(s, seenEpcs);
+        LoadTarget.Status st = card.status;
+        String text = card.line, sub = card.hint;
         view.setVisibility(View.VISIBLE);
         String key = st + "|" + text + "|" + sub;
         if (key.equals(shown)) return;

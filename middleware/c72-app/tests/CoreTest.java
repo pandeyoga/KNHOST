@@ -654,6 +654,19 @@ public final class CoreTest {
                         "plan_status", "checked", "last_check", lastCheck)));
         check(LoadTarget.of(checked.raw).lastCheck != null && "clean".equals(Json.str(LoadTarget.of(checked.raw).lastCheck, "result")),
                 "hasil: last_check tersimpan di target (tombol Ulang cek muat)");
+        // Kartu: sesi berjalan = hitungan alat; sudah dicek (needs_start + last_check) = angka ERP (alat lain / dibuka ulang).
+        LoadTarget.Card live = t.card(p, set(E1, E2, E3));
+        check(live.status == LoadTarget.Status.PAS && live.line.equals(t.line(600, 3)) && live.hint.equals(t.statusText(LoadTarget.Status.PAS)),
+                "kartu: sesi berjalan → hitungan alat");
+        LoadTarget ct = LoadTarget.of(checked.raw);
+        LoadTarget.Card after = ct.card(checked, set());
+        check(after.status == LoadTarget.Status.LEBIH && "Terpindai 4.980,5 / 600 yard · 32 roll · batas 582–618".equals(after.line)
+                && after.hint.endsWith("· hasil cek terakhir di ERP"), "kartu: sudah dicek → angka last_check ERP, bukan nol di alat lain");
+        Snapshot draft = new Snapshot(Json.obj("kind", "outbound_makloon", "doc_id", "mip_1", "needs_start", true, "rows", new JSONArray(),
+                "makloon", Json.obj("target_qty", 600.0, "unit", "yard", "toleransi_pct", 3.0, "last_check", null)));
+        LoadTarget.Card none = LoadTarget.of(draft.raw).card(draft, set());
+        check(none.status == LoadTarget.Status.KURANG && none.line.startsWith("Terpindai 0 / 600 yard · 0 roll") && !none.hint.contains("hasil cek"),
+                "kartu: belum pernah dicek → nol (bukan hasil terakhir)");
 
         // Dialog Selesaikan: roll daftar yang tidak terbaca TIDAK membuat hasil kotor (KP-10); roll bukan daftar = kotor.
         String ok = t.completeText(p, set(E1, E2, E3), 1, 0, 0);
