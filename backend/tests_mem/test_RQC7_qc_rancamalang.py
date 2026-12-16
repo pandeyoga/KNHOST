@@ -9,12 +9,19 @@ Keadaan bersambung:
   * `retur_r1` (U1 → U2 → U3): retur R1 (utuh 100 yd) disetujui, SPK lahir otomatis dan ditugaskan, R1 diambil sales.
   * `retur_r2` (U4 → U7 → U9): retur R2 (dipotong, perkiraan 50 yd) disetujui, diambil sales, diterima langsung di RCM;
     uang BELUM diproses (P7: QC boleh mendahului Finance).
-  * U5 (dunia kedua: R1 + R2), U6 (B1 + B2 dunia pertama), U8 (retur lama RX) berdiri sendiri.
+  * `retur_b` (U6 → U12): retur B1 + B2 dunia pertama, B2 diputus Diskon, B1 diterima di RCM; U12 menerbitkan SPK kedua
+    sesudah SPK pertama diputus.
+  * U5 (dunia kedua: R1 + R2), U8 (retur lama RX), U10/U11 (dunia ketiga: B1 hilang / B2 Diskon) berdiri sendiri.
+  * Isian MD Quality (warna/handfeel) retur qc2 kena gerbang yang sama: U1 (belum tiba), U3 (sudah tiba → boleh), U6
+    (Diskon), U9 (nasib berjalan); retur lama tetap bebas (U8).
 
 Hitung tangan:
   U5  roll ditunggu = {R1, R2}; R2 ditandai hilang → roll wajib diperiksa = {R1} → `rolls_done` 1; tahap barang
       R1 `qc_done`, R2 `lost` (akhir, diabaikan) → `qc_done`; hitungan {qc_done: 1, lost: 1}.
   U6  roll klaim {B1, B2}, B2 diputus Diskon → roll ditunggu {B1} → `rolls_done` 1.
+  U10 roll ditunggu {B1}, B1 hilang → roll wajib ∅, tidak ada baris ber-grade → SPK `closed`, `rolls_done` 0.
+  U11 roll klaim {B2}, B2 Diskon → roll ditunggu ∅ → SPK (masih draf) `closed`, `rolls_done` 0, tahap `not_returning`.
+  U12 SPK kedua menunjuk baris kosong → B1 (di RCM) kembali `at_qc`.
 """
 from typing import Any, Dict
 
@@ -31,6 +38,10 @@ POTONG = {"grade": "A", "actual_qty": 48, "fate": "potong", "cause": "pemasok"}
 RENTANG_WAJIB = "Usulan Potong bagian cacat butuh rentang cacat dari–sampai (yard)."
 TEMUAN_WAJIB = ("Penyebab Kesalahan pelanggan wajib disertai catatan temuan (minimal 5 huruf) — dicatat di kartu "
                 "pelanggan.")
+#: isian MD Quality (warna/handfeel) satu baris
+MDQ = {"part": "md_quality", "color_result": "sesuai", "handfeel_result": "sesuai"}
+TANPA_ROLL = ("Tidak ada roll retur yang ditunggu di Rancamalang (diputus Diskon, hilang, dikembalikan ke pelanggan, "
+              "atau retur ditolak/dibatalkan).")
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -91,6 +102,8 @@ async def test_RQC7_U1_belum_tiba_ditolak(klien, kepala_admin, db, dunia, retur_
     assert (await retur(db, retur_r1["id"]))["roll_locations"][r1["id"]]["stage"] == "with_holder"
     r = await isi_baris(klien, kepala_admin, retur_r1["spk"], r1["id"], **STOK_B)
     galat(r, "BELUM_TIBA_DI_QC", BELUM_TIBA.format(roll=r1["roll_no"]))
+    r = await isi_baris(klien, kepala_admin, retur_r1["spk"], r1["id"], **MDQ)   # MD Quality: gerbang yang sama
+    galat(r, "BELUM_TIBA_DI_QC", BELUM_TIBA.format(roll=r1["roll_no"]))
     doc = await retur(db, retur_r1["id"])
     assert doc["status"] == "approved", doc["status"]   # tanpa `mark_inspecting`
     ln = await baris_spk(retur_r1["spk"], r1["id"])
@@ -127,6 +140,9 @@ async def test_RQC7_U3_isi_baris_qc2(klien, kepala_admin, db, dunia, retur_r1):
     assert (ln["grade_after"], ln["actual_qty"]) == ("B", 100), ln
     assert ln["qc2"] == {"fate": "stok", "grade": "B", "cut_from": None, "cut_to": None, "cut_treatment": "",
                          "cause": "pemasok", "finding": ""}, ln["qc2"]
+    r = await isi_baris(klien, kepala_admin, retur_r1["spk"], r1["id"], **MDQ)   # roll sudah di area QC → boleh
+    assert r.status_code == 200, r.text
+    assert (await baris_spk(retur_r1["spk"], r1["id"]))["color_result"] == "sesuai"
     doc = await retur(db, retur_r1["id"])
     assert doc["status"] == "credit_settled" and doc["status_history"] == awal["status_history"], doc["status"]
     assert (doc["goods_stage"], doc["goods_counts"]) == ("qc_done", {"qc_done": 1}), doc["goods_counts"]
@@ -190,32 +206,46 @@ async def test_RQC7_U5_tutup_spk_tanpa_roll_hilang(klien, sesi, kepala_admin, db
     assert await vdi().inv_rqc_01(db) == []
 
 
-# ═══ U6 — roll diputus Diskon: baris ditolak, SPK tidak menuntutnya ════════════════════════════════════════════════
-async def test_RQC7_U6_roll_diskon_dikecualikan(klien, h_sales, kepala_admin, db, dunia):
+async def diskon(db, rid: str, roll_id: str) -> None:
+    """Penyelesaian memutus roll ini "Diskon" (barang tetap di pelanggan; pola test_RQC4_U9) + tahap barang."""
     from services import return_qc2_flow as qflow
-    b1, b2 = dunia["rolls"]["B1"], dunia["rolls"]["B2"]
+    await db.sales_returns.update_one({"id": rid}, {"$set": {f"roll_outcomes.{roll_id}": {
+        "settlement_id": "rst_uji", "seq": 1, "outcome": "discount", "outcome_label": "Diskon",
+        "credit_amount": 100_000, "qty_stock": 0.0, "qty_cut": 0.0, "qty_back": 0.0, "back_pending": False}}})
+    await qflow.refresh_goods_stage(rid)
+
+
+@pytest.fixture(scope="module")
+async def retur_b(klien, h_sales, kepala_admin, db, dunia):
+    """Retur B1 + B2 disetujui (SPK ditugaskan), B2 diputus Diskon, B1 diambil sales lalu diterima di RCM."""
+    b1 = dunia["rolls"]["B1"]
     [ret] = await buat_qc2(klien, h_sales, dunia, [{"kode": "B1"}, {"kode": "B2"}])
     rid = ret["id"]
     await setujui(klien, kepala_admin, rid)
     spk = await tugaskan(klien, kepala_admin, (await spk_retur(rid))["id"])
-    # Penyelesaian pertama memutus B2 "Diskon" (barang tetap di pelanggan; pola test_RQC4_U9); B1 belum diputus.
-    await db.sales_returns.update_one({"id": rid}, {"$set": {f"roll_outcomes.{b2['id']}": {
-        "settlement_id": "rst_uji", "seq": 1, "outcome": "discount", "outcome_label": "Diskon",
-        "credit_amount": 100_000, "qty_stock": 0.0, "qty_cut": 0.0, "qty_back": 0.0, "back_pending": False}}})
-    await qflow.refresh_goods_stage(rid)
+    await diskon(db, rid, dunia["rolls"]["B2"]["id"])
     await ambil(klien, h_sales, rid, b1["roll_no"])
     await pindai(klien, kepala_admin, rid, "received", b1["roll_no"], dunia["rcm"])
-    galat(await isi_baris(klien, kepala_admin, spk["id"], b2["id"], grade="A", actual_qty=10, fate="stok",
+    return {"id": rid, "spk": spk["id"]}
+
+
+# ═══ U6 — roll diputus Diskon: baris ditolak, SPK tidak menuntutnya ════════════════════════════════════════════════
+async def test_RQC7_U6_roll_diskon_dikecualikan(klien, kepala_admin, db, dunia, retur_b):
+    b1, b2 = dunia["rolls"]["B1"], dunia["rolls"]["B2"]
+    rid, spk = retur_b["id"], retur_b["spk"]
+    galat(await isi_baris(klien, kepala_admin, spk, b2["id"], grade="A", actual_qty=10, fate="stok",
                           cause="tidak_cacat"), "ROLL_TIDAK_KEMBALI", TIDAK_KEMBALI.format(roll=b2["roll_no"]))
-    r = await isi_baris(klien, kepala_admin, spk["id"], b1["id"], grade="A", actual_qty=10, fate="stok",
+    galat(await isi_baris(klien, kepala_admin, spk, b2["id"], **MDQ), "ROLL_TIDAK_KEMBALI",
+          TIDAK_KEMBALI.format(roll=b2["roll_no"]))
+    r = await isi_baris(klien, kepala_admin, spk, b1["id"], grade="A", actual_qty=10, fate="stok",
                         cause="tidak_cacat")
     assert r.status_code == 200, r.text
-    r = await tutup_spk(klien, kepala_admin, spk["id"])
+    r = await tutup_spk(klien, kepala_admin, spk)
     assert r.status_code == 200, r.text
     doc = await retur(db, rid)
     assert doc["status"] == "approved" and doc["qc2_summary"]["rolls_done"] == 1, doc.get("qc2_summary")
     assert (doc["goods_stage"], doc["goods_counts"]) == ("qc_done", {"qc_done": 1}), doc["goods_counts"]
-    assert not (await baris_spk(spk["id"], b2["id"]))["grade_after"]
+    assert not (await baris_spk(spk, b2["id"]))["grade_after"]
     assert await vdi().inv_rqc_01(db) == []
 
 
@@ -255,6 +285,8 @@ async def test_RQC7_U8_retur_lama_tetap(klien, kepala_admin, db, dunia):
     assert r.status_code == 200, r.text
     assert "qc2" not in await baris_spk(spk["id"], rx["id"])
     assert (await retur(db, sr))["status"] == "inspecting"   # `mark_inspecting` jalur lama
+    r = await isi_baris(klien, kepala_admin, spk["id"], rx["id"], **MDQ)   # MD Quality retur lama: tanpa gerbang qc2
+    assert r.status_code == 200, r.text
     r = await tutup_spk(klien, kepala_admin, spk["id"])
     assert r.status_code == 200, r.text
     doc = await retur(db, sr)
@@ -271,8 +303,76 @@ async def test_RQC7_U9_baris_terkunci_sesudah_nasib(klien, kepala_admin, db, dun
     await db.return_roll_fates.insert_one({"id": fid, "return_id": retur_r2["id"], "roll_id": r2["id"],
                                            "fate": "potong", "status": "pending"})
     try:
+        pesan = f"Nasib roll {r2['roll_no']} sudah diterapkan (Potong bagian cacat)."
         r = await isi_baris(klien, kepala_admin, retur_r2["spk"], r2["id"], **{**STOK_B, "actual_qty": 48})
-        galat(r, "NASIB_SUDAH_DITERAPKAN", f"Nasib roll {r2['roll_no']} sudah diterapkan (Potong bagian cacat).")
+        galat(r, "NASIB_SUDAH_DITERAPKAN", pesan)
+        galat(await isi_baris(klien, kepala_admin, retur_r2["spk"], r2["id"], **MDQ), "NASIB_SUDAH_DITERAPKAN", pesan)
     finally:
         await db.return_roll_fates.delete_one({"id": fid})
         await qflow.refresh_goods_stage(retur_r2["id"])
+
+
+@pytest.fixture(scope="module")
+async def dunia3(db):
+    d = await dunia_rqc(db)
+    await nyalakan_qc2(KSC)
+    return d
+
+
+# ═══ U10 — semua roll hilang sesudah nota kredit → SPK ditutup "QC tidak diperlukan" (review focus #3) ═════════════
+async def test_RQC7_U10_semua_roll_hilang_spk_ditutup(klien, sesi, kepala_admin, db, dunia3):
+    b1 = dunia3["rolls"]["B1"]
+    h3 = await sesi(dunia3["sales"])
+    [ret] = await buat_qc2(klien, h3, dunia3, [{"kode": "B1"}])
+    rid = ret["id"]
+    await setujui(klien, kepala_admin, rid)
+    spk = await tugaskan(klien, kepala_admin, (await spk_retur(rid))["id"])
+    await ambil(klien, h3, rid, b1["roll_no"], holder_type="ekspedisi", holder_name="JNE")
+    r = await proses_uang(klien, kepala_admin, rid, {b1["id"]: "store_credit"})
+    assert r.status_code == 200, r.text
+    r = await tutup_spk(klien, kepala_admin, spk["id"])   # B1 masih ditunggu → belum bisa ditutup
+    assert r.status_code == 400 and "Belum ada satu baris pun" in r.json()["detail"], r.text
+    r = await tandai_hilang(klien, kepala_admin, rid, b1["id"])
+    assert r.status_code == 200, r.text
+    awal = await retur(db, rid)
+    r = await tutup_spk(klien, kepala_admin, spk["id"])
+    assert r.status_code == 200, r.text
+    tutup = await spk_retur(rid)
+    assert (tutup["status"], tutup["closed_reason"], tutup["decision"]) == ("closed", TANPA_ROLL, ""), tutup
+    doc = await retur(db, rid)
+    assert doc["status"] == "credit_settled" and doc["status_history"] == awal["status_history"], doc["status"]
+    assert doc["qc2_summary"] == {"inspection_number": tutup["number"], "rolls_done": 0, "at": tutup["closed_at"]}
+    assert (doc["goods_stage"], doc["goods_counts"]) == ("lost", {"lost": 1}), doc["goods_counts"]
+    assert await vdi().inv_rqc_01(db) == []
+
+
+# ═══ U11 — semua roll diputus Diskon → SPK (masih draf) ditutup "QC tidak diperlukan" ══════════════════════════════
+async def test_RQC7_U11_semua_roll_diskon_spk_ditutup(klien, sesi, kepala_admin, db, dunia3):
+    b2 = dunia3["rolls"]["B2"]
+    [ret] = await buat_qc2(klien, await sesi(dunia3["sales"]), dunia3, [{"kode": "B2"}])
+    rid = ret["id"]
+    await setujui(klien, kepala_admin, rid)
+    await diskon(db, rid, b2["id"])
+    spk = await spk_retur(rid)
+    assert spk["status"] == "draft", spk["status"]   # belum ditugaskan: tidak perlu ditugaskan hanya untuk ditutup
+    r = await tutup_spk(klien, kepala_admin, spk["id"])
+    assert r.status_code == 200, r.text
+    tutup = await spk_retur(rid)
+    assert (tutup["status"], tutup["closed_reason"]) == ("closed", TANPA_ROLL), tutup
+    doc = await retur(db, rid)
+    assert doc["status"] == "approved", doc["status"]
+    assert doc["qc2_summary"] == {"inspection_number": tutup["number"], "rolls_done": 0, "at": tutup["closed_at"]}
+    assert doc["goods_stage"] == "not_returning", doc["goods_stage"]
+    assert await vdi().inv_rqc_01(db) == []
+
+
+# ═══ U12 — SPK kedua untuk retur qc2 memindah `inspection_id` → tahap barang dihitung ulang (INV-RQC-01) ═══════════
+async def test_RQC7_U12_spk_kedua_tahap_barang(klien, kepala_admin, db, dunia, retur_b):
+    rid = retur_b["id"]
+    assert (await retur(db, rid))["goods_stage"] == "qc_done"   # SPK pertama (U6): B1 ber-grade
+    r = await klien.post(f"/api/sales-returns/{rid}/spk", headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    doc = await retur(db, rid)
+    assert doc["inspection_id"] not in ("", retur_b["spk"]), doc["inspection_id"]
+    assert (doc["goods_stage"], doc["goods_counts"]) == ("at_qc", {"at_qc": 1}), doc["goods_counts"]
+    assert await vdi().inv_rqc_01(db) == []

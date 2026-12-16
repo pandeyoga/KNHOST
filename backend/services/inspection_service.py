@@ -907,6 +907,8 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
     if kind == KIND_RETURN_CUSTOMER and ref_type == "sales_return" and ref_id:
         from services import return_service as _ret
         await _ret.attach_inspection(ref_id, doc["id"], doc.get("number", ""))
+        from services.return_qc2_flow import refresh_goods_stage   # RQC-T7 — qc2: `qc_done` dari SPK yang ditunjuk
+        await refresh_goods_stage(ref_id)   # retur lama: tanpa tulisan
     return doc
 
 
@@ -1160,6 +1162,9 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
         # mengubah roll (masih milik pelanggan sampai restock karantina); MD Quality hanya warna/handfeel.
         if doc.get("kind") == KIND_RETURN_CUSTOMER and part != "md_quality":
             patch.update(await _inspect_return_roll(doc, line, payload, actor, part))
+        elif doc.get("kind") == KIND_RETURN_CUSTOMER:   # RQC-T7 — MD Quality baris retur qc2: gerbang area QC & kunci
+            from services import return_qc2_bandung as _rqb
+            await _rqb.gate_md_quality(doc, line)
         if patch["color_result"] not in ("", "sesuai") and pol["color"] == "tahan":
             patch["hold"] = True
             patch["hold_reason"] = ("Warna beda dari sample yang di-ACC — barang ditahan "
@@ -1408,6 +1413,14 @@ async def finish(ins_id: str, decision: str, remark: str,
     """Tutup inspeksi dengan KEPUTUSAN. `tolak` wajib ber-alasan (tersimpan di dokumen).
     F-14 — SPK penerimaan PO: keputusan ini sekaligus memutus karantina (`_release_quarantine`)."""
     doc = await _load(ins_id)
+    from services import return_qc2_bandung as _rqb   # RQC-T7 — SPK retur qc2: tutup tanpa mengubah status retur
+    qc2_ret = await _rqb.spk_return(doc)
+    if qc2_ret and _rqb.nothing_to_qc(qc2_ret, doc.get("lines") or []):   # tak ada roll tersisa → "tidak diperlukan"
+        _assert_status(doc, OPEN_STATUSES, "ditutup")
+        out = await _save(doc, "closed", "Ditutup — QC tidak diperlukan", actor, _rqb.ALASAN_TANPA_ROLL,
+                          status=STATUS_CLOSED, closed_reason=_rqb.ALASAN_TANPA_ROLL, closed_at=now_iso())
+        out["qc2_summary"] = await _rqb.after_spk_finish(qc2_ret, out, actor)
+        return out
     _assert_status(doc, (STATUS_ASSIGNED, STATUS_IN_PROGRESS), "ditutup")
     dec = str(decision or "").strip().lower()
     if dec not in DECISIONS:
@@ -1462,9 +1475,7 @@ async def finish(ins_id: str, decision: str, remark: str,
         doc = {**doc, "lines": keep}
         lines = keep
     ret_live = None
-    from services import return_qc2_bandung as _rqb   # RQC-T7 — SPK retur qc2: tutup tanpa mengubah status retur
-    qc2_ret = await _rqb.spk_return(doc)
-    if qc2_ret:   # roll wajib = roll ditunggu − hilang/dikembalikan; `ret_live` tetap None → tanpa tulis balik lama
+    if qc2_ret:   # RQC-T7 — roll wajib = ditunggu − hilang/dikembalikan; `ret_live` tetap None → tanpa tulis balik lama
         _rqb.assert_finish_ready(qc2_ret, lines)
     elif doc.get("kind") == KIND_RETURN_CUSTOMER and doc.get("ref_doc_id"):
         ret_live = await db.sales_returns.find_one({"id": doc["ref_doc_id"]}, {"_id": 0, "status": 1, "items": 1})

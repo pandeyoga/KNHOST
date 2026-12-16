@@ -189,14 +189,19 @@ def goods_open(ret: Optional[Dict[str, Any]]) -> bool:
     return any(_stage_of(ret, r) in HELD_STAGES for r in rejected_roll_ids(ret) + diskon_roll_ids(ret))
 
 
-async def qc_done_rolls(ret: Dict[str, Any], database: Any) -> frozenset:
-    """RQC-T7 — roll yang baris SPK QC returnya sudah ber-`grade_after` (hasil QC Rancamalang, dibaca per roll tanpa
-    menunggu SPK ditutup). SPK = `inspection_id` retur (SPK terbaru yang memeriksanya); cadangan: SPK `return_customer`
-    terbaru retur ini."""
+async def spk_lines(ret: Dict[str, Any], database: Any) -> Dict[str, Dict[str, Any]]:
+    """RQC-T7 — baris SPK QC retur per roll (hasil QC Rancamalang, dibaca per roll tanpa menunggu SPK ditutup) dari SPK
+    yang DITUNJUK retur: `inspection_id` (SPK terbaru yang memeriksanya — SPK baru memindahnya); cadangan: SPK
+    `return_customer` terbaru retur ini. Satu definisi "hasil QC roll" untuk tahap barang dan langkah nasib."""
     q = ({"id": ret["inspection_id"]} if ret.get("inspection_id")
          else {"kind": "return_customer", "ref_doc_id": ret.get("id")})
     spk = await database.inspections.find_one(q, {"_id": 0, "lines": 1}, sort=[("created_at", -1)]) or {}
-    return frozenset(ln["roll_id"] for ln in spk.get("lines") or [] if ln.get("roll_id") and ln.get("grade_after"))
+    return {ln["roll_id"]: ln for ln in spk.get("lines") or [] if ln.get("roll_id")}
+
+
+async def qc_done_rolls(ret: Dict[str, Any], database: Any) -> frozenset:
+    """RQC-T7 — roll yang baris SPK QC returnya (`spk_lines`) sudah ber-`grade_after`."""
+    return frozenset(r for r, ln in (await spk_lines(ret, database)).items() if ln.get("grade_after"))
 
 
 async def goods_inputs(ret: Dict[str, Any], database: Any) -> Tuple[Dict[str, Dict[str, Any]], frozenset]:

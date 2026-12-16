@@ -16,9 +16,14 @@ tersentuh.
   5).
 * Status retur TIDAK berubah (tanpa `mark_inspecting` / `complete_inspection_from_spk`): QC tercatat di baris SPK dan
   tahap barang `qc_done` (`return_qc2_flow.roll_goods_stage`, dihitung ulang sesudah baris ditulis).
+* Isian MD Quality (warna/handfeel) baris roll qc2 kena gerbang yang sama (`gate_md_quality`).
 * Tutup SPK: roll wajib diperiksa = `expected_rolls` − roll hilang/dikembalikan (`required_rolls`,
   `assert_finish_ready`); sesudah ditutup → `qc2_summary {inspection_number, rolls_done, at}` + `refresh_goods_stage`
-  (`after_spk_finish`).
+  (`after_spk_finish`). Tidak ada roll tersisa dan belum ada baris ber-grade (`nothing_to_qc`: semua roll Diskon /
+  hilang / dikembalikan, retur ditolak/dibatalkan) → SPK ditutup `closed` "QC tidak diperlukan" (`ALASAN_TANPA_ROLL`,
+  semantik `close_unneeded_return_spk`) dengan `qc2_summary.rolls_done = 0` — bukan tertahan di papan QC selamanya.
+* SPK `return_customer` baru untuk retur ini (`inspection_service.create` → `attach_inspection`) memindah
+  `inspection_id`; `qc_done` dibaca dari SPK yang ditunjuk itu, jadi tahap barang dihitung ulang saat itu juga.
 """
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -47,6 +52,9 @@ PESAN_RENTANG = "Usulan Potong bagian cacat butuh rentang cacat dari–sampai (y
 PESAN_BATAS = "Rentang cacat harus 0 ≤ dari < sampai ≤ panjang aktual ({maks:g})."
 PESAN_TEMUAN = ("Penyebab Kesalahan pelanggan wajib disertai catatan temuan (minimal 5 huruf) — dicatat di kartu "
                 "pelanggan.")
+#: alasan SPK qc2 ditutup "QC tidak diperlukan" (`nothing_to_qc`)
+ALASAN_TANPA_ROLL = ("Tidak ada roll retur yang ditunggu di Rancamalang (diputus Diskon, hilang, dikembalikan ke "
+                     "pelanggan, atau retur ditolak/dibatalkan).")
 
 
 def _pilihan(label: Dict[str, str]) -> str:
@@ -100,6 +108,14 @@ async def gate_line(ret: Dict[str, Any], line: Dict[str, Any]) -> None:
     if fate:
         raise qflow.galat(409, "NASIB_SUDAH_DITERAPKAN", PESAN_SUDAH_NASIB.format(
             roll=no, nasib=FATES.get(fate.get("fate") or "", fate.get("fate") or "-")))
+
+
+async def gate_md_quality(doc: Dict[str, Any], line: Dict[str, Any]) -> None:
+    """Isian MD Quality (warna/handfeel) baris SPK retur: retur qc2 kena gerbang yang SAMA dengan isian QC (`gate_line`
+    — status, area QC, Diskon, kunci nasib); retur lama tidak tersentuh."""
+    ret = await db.sales_returns.find_one({"id": doc.get("ref_doc_id")}, {"_id": 0})
+    if is_qc2(ret):
+        await gate_line(ret, line)
 
 
 def validate_line_extras(payload: Dict[str, Any], actual_qty: float) -> Dict[str, Any]:
@@ -162,6 +178,12 @@ def assert_finish_ready(ret: Dict[str, Any], lines: Iterable[Dict[str, Any]]) ->
             "ditandai hilang oleh Finance.")
 
 
+def nothing_to_qc(ret: Dict[str, Any], lines: Iterable[Dict[str, Any]]) -> bool:
+    """Tidak ada roll tersisa untuk QC (semua roll Diskon / hilang / dikembalikan, atau retur ditolak/dibatalkan) dan
+    belum ada baris ber-grade → SPK qc2 ditutup "QC tidak diperlukan" (bukan menunggu baris yang tidak bisa diisi)."""
+    return not required_rolls(ret) and not any(ln.get("grade_after") for ln in lines)
+
+
 async def spk_return(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Retur qc2 yang diperiksa SPK ini (None = bukan SPK retur pelanggan / retur lama)."""
     if (doc.get("kind") != KIND_RETURN_CUSTOMER or doc.get("ref_doc_type") != "sales_return"
@@ -173,14 +195,14 @@ async def spk_return(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 async def after_spk_finish(ret: Dict[str, Any], spk: Dict[str, Any], actor: Dict[str, Any], *,
                            sekarang: Optional[str] = None) -> Dict[str, Any]:
-    """SPK qc2 ditutup → `qc2_summary = {inspection_number, rolls_done, at}` (roll wajib yang ber-grade; `at` = waktu
-    SPK ditutup) + `refresh_goods_stage`. Status retur TIDAK berubah. `actor` = penutup SPK (jejaknya di riwayat
-    SPK)."""
+    """SPK qc2 diputus (`done`) atau ditutup "tidak diperlukan" (`closed`) → `qc2_summary = {inspection_number,
+    rolls_done, at}` (roll wajib yang ber-grade; `at` = waktu SPK ditutup) + `refresh_goods_stage`. Status retur TIDAK
+    berubah. `actor` = penutup SPK (jejaknya di riwayat SPK)."""
     fresh = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0}) or ret
     graded = {ln["roll_id"] for ln in spk.get("lines") or [] if ln.get("roll_id") and ln.get("grade_after")}
     summary = {"inspection_number": spk.get("number", ""),
                "rolls_done": sum(1 for r in required_rolls(fresh) if r in graded),
-               "at": sekarang or spk.get("finished_at") or now_iso()}
+               "at": sekarang or spk.get("finished_at") or spk.get("closed_at") or now_iso()}
     await db.sales_returns.update_one({"id": ret["id"]}, {"$set": {"qc2_summary": summary}})
     await qflow.refresh_goods_stage(ret["id"])
     return summary
