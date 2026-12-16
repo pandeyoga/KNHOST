@@ -3,10 +3,13 @@
 * `parse_kode` — isi QR label = nomor roll; teks tercetak "Roll <nomor>" boleh diketik (awalan "Roll" dan spasi
   dibuang, huruf besar).
 * `lookup_roll` — roll dicari dari id / nomor roll / tag RFID, lalu Surat Jalan TIDAK batal berisi roll itu yang
-  pesanannya milik toko PILIHAN. Roll toko lain ditolak tanpa menyebut pemiliknya (pesan menyebut toko pilihan).
+  pesanannya milik toko PILIHAN dan berada di PT penugasan pelaku (pagar `entity_scope.assert_entity_access`, sama dengan
+  `POST /sales-returns`). Roll toko lain / pesanan PT lain ditolak tanpa menyebut pemilik, nomor pesanan, atau Surat
+  Jalannya (pesan menyebut toko pilihan).
 * `create_from_precheck` — satu retur per pesanan (aturan lama: retur per SO), semuanya `flow="qc2"` dan berbagi
-  `precheck.session_id`. Klaim per roll = panjang Surat Jalan (utuh) atau perkiraan sisa (dipotong, 0 < x ≤ panjang SJ),
-  divalidasi `return_rolls_service.assert_shipped_items` yang sama; dibuat lewat `return_service.create_return` di bawah
+  `precheck.session_id`. Gerbang per SO sama dengan form web: PT penugasan pelaku + status pesanan `SO_BOLEH_RETUR`.
+  Klaim per roll = panjang Surat Jalan (utuh) atau perkiraan sisa (dipotong, 0 < x ≤ panjang SJ), divalidasi
+  `return_rolls_service.assert_shipped_items` yang sama; dibuat lewat `return_service.create_return` di bawah
   `return_rolls_service.order_lock`.
 * `tandai_roll` — tanda per roll retur qc2 dari form web (tanpa data pemeriksaan): dipilih manual = label hilang.
 * `assert_precheck_complete` — gerbang ajukan: tiap roll dipindai/dipilih → foto per roll ≥ minimal → perkiraan bila
@@ -20,12 +23,15 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso
 from db import db
+from entity_scope import EntityContext, allowed_entities_for, assert_entity_access
 from services import return_qc2_flow as qflow
 from services.return_qc2_flow import galat
 from services.return_rolls_service import ACTIVE, EPS, assert_shipped_items, order_lock, returnable
 
 CARA_PINDAI = ("qr", "ketik", "pilih")
 TEMPAT = ("toko", "gudang")
+#: status pesanan yang boleh diretur — sama dengan `POST /sales-returns` (`routers/sales_returns.py:create_return`)
+SO_BOLEH_RETUR = ("confirmed", "partially_picked", "picked", "partially_shipped", "shipped", "done")
 _AWALAN = re.compile(r"^roll(?=[\s:])[\s:]*", re.I)
 _SPASI = re.compile(r"\s+")
 
@@ -35,6 +41,8 @@ PESAN_SUDAH_DIKLAIM = "Roll {roll} sudah diklaim di retur {nomor}."
 PESAN_PERKIRAAN = ("Perkiraan panjang {roll} harus lebih dari 0 dan tidak lebih dari {maks} {satuan} "
                    "(panjang di Surat Jalan).")
 PESAN_BELUM_LENGKAP = "Roll {roll}: {kurang}. Lengkapi pemeriksaan awal dulu."
+#: tanpa nama toko — pelaku tidak berhak atas toko itu, namanya pun tidak boleh bocor (spec §3 anti-sasaran)
+PESAN_BUKAN_TOKO_ANDA = "Toko ini bukan toko Anda — pilih toko pelanggan Anda sendiri."
 
 
 def _tanpa_awalan(code: str) -> str:
@@ -56,9 +64,23 @@ async def _toko(customer_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     if not toko:
         raise HTTPException(status_code=404, detail="Toko tidak ditemukan.")
     if not await can_access_customer(actor, toko):
-        raise HTTPException(status_code=403, detail=f"Toko {toko.get('name') or ''} bukan toko Anda — pilih toko "
-                                                    "pelanggan Anda sendiri.")
+        raise HTTPException(status_code=403, detail=PESAN_BUKAN_TOKO_ANDA)
     return toko
+
+
+async def _konteks(actor: Dict[str, Any], ctx: Optional[EntityContext]) -> EntityContext:
+    """Konteks PT pelaku: dari router (`entity_ctx`), atau — pemanggil layanan langsung — PT penugasan akunnya."""
+    if ctx is not None:
+        return ctx
+    return EntityContext(user=actor, active_entity_id="", allowed_entity_ids=await allowed_entities_for(actor))
+
+
+def _pesanan_terjangkau(order: Dict[str, Any], ctx: EntityContext) -> bool:
+    try:
+        assert_entity_access(order, "sales_orders", ctx)
+    except HTTPException:
+        return False
+    return True
 
 
 async def _roll_dikenal(code: str) -> Tuple[str, List[Dict[str, Any]]]:
@@ -79,15 +101,17 @@ async def _roll_dikenal(code: str) -> Tuple[str, List[Dict[str, Any]]]:
     return kode, rolls
 
 
-async def _cari(code: str, toko: Dict[str, Any]) -> Dict[str, Any]:
+async def _cari(code: str, toko: Dict[str, Any], ctx: EntityContext) -> Dict[str, Any]:
     _kode, rolls = await _roll_dikenal(code)
     by_id = {r["id"]: r for r in rolls}
     nomor = rolls[0].get("roll_no") or rolls[0]["id"]
     ships = await db.shipments.find({"rolls.roll_id": {"$in": list(by_id)}, "status": {"$ne": "cancelled"}},
                                     {"_id": 0, "id": 1, "order_id": 1, "rolls": 1, "created_at": 1}).to_list(50)
     oids = list(dict.fromkeys(s["order_id"] for s in ships if s.get("order_id")))
+    # Pesanan di PT yang tidak ditugaskan ke pelaku (mis. toko pindah PT, PLG-T10) terbaca "tidak pernah dikirim".
     orders = {o["id"]: o async for o in db.sales_orders.find(
-        {"id": {"$in": oids}, "customer_id": toko["id"]}, {"_id": 0, "id": 1, "number": 1})}
+        {"id": {"$in": oids}, "customer_id": toko["id"]}, {"_id": 0, "id": 1, "number": 1, "entity_id": 1})
+        if _pesanan_terjangkau(o, ctx)}
     milik = sorted((s for s in ships if s.get("order_id") in orders),
                    key=lambda s: str(s.get("created_at") or ""), reverse=True)   # Surat Jalan terbaru dulu
     if not milik:
@@ -114,9 +138,10 @@ async def _cari(code: str, toko: Dict[str, Any]) -> Dict[str, Any]:
                                                                        nomor=(ret or {}).get("number", "")))
 
 
-async def lookup_roll(code: str, customer_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+async def lookup_roll(code: str, customer_id: str, actor: Dict[str, Any],
+                      ctx: Optional[EntityContext] = None) -> Dict[str, Any]:
     """Roll hasil pindai/ketik yang masih bisa diklaim toko ini (spec §5.5(1))."""
-    return await _cari(code, await _toko(customer_id, actor))
+    return await _cari(code, await _toko(customer_id, actor), await _konteks(actor, ctx))
 
 
 def _baris_roll(info: Dict[str, Any], x: Dict[str, Any]) -> Tuple[float, Dict[str, Any]]:
@@ -153,11 +178,12 @@ def _baris_retur(rows: List[Tuple[Dict[str, Any], float, Dict[str, Any]]]) -> Li
     return list(per_prod.values())
 
 
-async def create_from_precheck(payload: Dict[str, Any], actor: Dict[str, Any], *,
+async def create_from_precheck(payload: Dict[str, Any], actor: Dict[str, Any], *, ctx: Optional[EntityContext] = None,
                                sekarang: Optional[str] = None) -> List[Dict[str, Any]]:
     """Retur qc2 (draf) per pesanan dari satu sesi pemeriksaan awal. → `[{id, number, order_number, roll_nos}]`."""
     from services import return_service
     toko = await _toko(payload.get("customer_id") or "", actor)
+    ctx = await _konteks(actor, ctx)
     place = payload.get("place")
     if place not in TEMPAT:
         raise HTTPException(status_code=400, detail="Tempat pemeriksaan harus di toko atau di gudang.")
@@ -169,17 +195,23 @@ async def create_from_precheck(payload: Dict[str, Any], actor: Dict[str, Any], *
     kelompok: Dict[str, List[Tuple[Dict[str, Any], float, Dict[str, Any]]]] = {}
     seen = set()
     for x in payload["rolls"]:
-        info = await _cari(x.get("roll_id") or "", toko)
+        info = await _cari(x.get("roll_id") or "", toko, ctx)
         if info["roll_id"] in seen:
             raise HTTPException(status_code=400, detail=f"Roll {info['roll_no']} tercantum dua kali.")
         seen.add(info["roll_id"])
         klaim, detail = _baris_roll(info, x)
         kelompok.setdefault(info["order_id"], []).append((info, klaim, detail))
     orders = {o["id"]: o async for o in db.sales_orders.find(
-        {"id": {"$in": list(kelompok)}}, {"_id": 0, "id": 1, "entity_id": 1})}
+        {"id": {"$in": list(kelompok)}}, {"_id": 0, "id": 1, "number": 1, "entity_id": 1, "status": 1})}
     items = {oid: _baris_retur(rows) for oid, rows in kelompok.items()}
     for oid in kelompok:   # semua diperiksa dulu — satu kelompok gagal = tidak ada retur yang lahir
-        await qflow.wajib_alur_nyala(orders[oid].get("entity_id", ""))
+        order = orders.get(oid) or {}
+        assert_entity_access(order, "sales_orders", ctx)   # gerbang yang sama dengan POST /sales-returns
+        if order.get("status") not in SO_BOLEH_RETUR:
+            raise HTTPException(status_code=400, detail=(
+                f"Retur hanya bisa dibuat dari pesanan yang sudah dikonfirmasi. Pesanan {order.get('number') or oid} "
+                f"berstatus {order.get('status') or '-'}."))
+        await qflow.wajib_alur_nyala(order.get("entity_id", ""))
         await assert_shipped_items(oid, copy.deepcopy(items[oid]))
     precheck = {"session_id": new_id("rqcs"), "place": place, "warehouse_id": wid, "by_id": actor.get("id", ""),
                 "by_name": actor.get("name", ""), "at": sekarang or now_iso()}

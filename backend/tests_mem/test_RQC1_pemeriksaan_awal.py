@@ -99,9 +99,10 @@ async def test_RQC1_U3_lookup_roll_toko_lain_tanpa_bocor(klien, h_sales, dunia):
                         "message": f"Roll {rx['roll_no']} tidak pernah dikirim ke Toko Sari. Periksa labelnya atau "
                                    "pilih toko yang benar."}
     assert "Toko Lain" not in json.dumps(r.json())
-    # Toko yang bukan milik sales ini tidak bisa dipakai untuk mencari roll.
+    # Toko yang bukan milik sales ini tidak bisa dipakai untuk mencari roll — namanya pun tidak disebut (spec §3).
     r = await klien.get(LOOKUP, headers=h_sales, params={"code": rx["roll_no"], "customer_id": dunia["lain"]["id"]})
     assert r.status_code == 403, r.text
+    assert "Toko Lain" not in r.text and "Toko ini bukan toko Anda" in r.text, r.text
 
 
 # ═══ U4–U7 — buat dari pemeriksaan awal, ajukan ═════════════════════════════════════════════════════════════════════
@@ -257,3 +258,47 @@ async def test_RQC1_U11_form_web_qc2_bertanda(klien, kepala_admin, db, dunia):
         "items": [{"product_id": dw["produk"], "quantity_returned": 10, "unit": "yard", "roll_ids": [b1["id"]]}]})
     assert r.status_code == 400 and galat(r)["code"] == "PERIKSA_AWAL_BELUM_LENGKAP", r.text
     assert await db.sales_returns.count_documents({"items.roll_ids": b1["id"]}) == 0
+
+
+# ═══ U12–U13 — gerbang PT & status pesanan sama dengan form web (`POST /sales-returns`) ══════════════════════════════
+async def test_RQC1_U12_pesanan_pt_lain_tidak_bocor(klien, h_sales, db, dunia):
+    """Toko pindah PT (PLG-T10): kini dikelola ent_ksc dan dipegang sales uji (bertugas di ent_ksc saja), pesanan
+    lamanya di PT lain → roll pesanan itu terbaca "tidak pernah dikirim ke toko ini"; nomor pesanan & Surat Jalan PT
+    lain tidak bocor; tidak ada retur yang ditulis."""
+    from fastapi import HTTPException
+    from services import return_qc2_precheck as rqp
+    ey = await pt_uji("RQC12")
+    dy = await dunia_rqc(db, entity_id=ey)
+    await nyalakan_qc2(ey)   # penolakan bukan karena sakelar PT pesanan
+    sales = dunia["sales"]
+    await db.customers.update_one({"id": dy["sari"]["id"]}, {"$set": {
+        "entity_id": KSC, "assigned_sales_id": sales["id"], "assigned_sales_name": sales["name"],
+        "sales_team": [{"sales_id": sales["id"], "name": sales["name"], "role": "pic", "split_pct": 100.0}]}})
+    r1, so = dy["rolls"]["R1"], dy["so"]["A"]
+    pesan = {"code": "ROLL_BUKAN_PELANGGAN_INI",
+             "message": f"Roll {r1['roll_no']} tidak pernah dikirim ke Toko Sari. Periksa labelnya atau pilih toko "
+                        "yang benar."}
+    r = await klien.get(LOOKUP, headers=h_sales, params={"code": r1["roll_no"], "customer_id": dy["sari"]["id"]})
+    assert r.status_code == 409 and galat(r) == pesan, r.text
+    assert so["number"] not in r.text and so["shipment_no"] not in r.text, r.text
+    r = await klien.post(PRECHECK, headers=h_sales, json=badan(dy, [roll_pemeriksaan(dy, "R1")]))
+    assert r.status_code == 409 and galat(r) == pesan, r.text
+    assert await db.sales_returns.count_documents({"items.roll_ids": r1["id"]}) == 0
+    # Pemanggil layanan langsung (tanpa konteks router) dipagari PT penugasan akunnya.
+    with pytest.raises(HTTPException) as e:
+        await rqp.lookup_roll(r1["roll_no"], dy["sari"]["id"], sales)
+    assert e.value.status_code == 409 and e.value.detail == pesan
+
+
+async def test_RQC1_U13_status_pesanan_belum_boleh_retur(klien, kepala_admin, db, dunia):
+    so, rx = dunia["so"]["lain"], dunia["rolls"]["RX"]
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"status": "cancelled"}})
+    try:
+        r = await klien.post(PRECHECK, headers=kepala_admin,
+                             json=badan(dunia, [roll_pemeriksaan(dunia, "RX")], toko="lain"))
+        assert r.status_code == 400 and r.json()["detail"] == (
+            f"Retur hanya bisa dibuat dari pesanan yang sudah dikonfirmasi. Pesanan {so['number']} berstatus "
+            "cancelled."), r.text
+        assert await db.sales_returns.count_documents({"items.roll_ids": rx["id"]}) == 0
+    finally:
+        await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"status": "shipped"}})

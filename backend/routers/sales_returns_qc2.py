@@ -2,8 +2,9 @@
 §5.5(1), §10.1, §12).
 
     GET  /api/sales-returns-precheck/meta     sales_return.create  → {aktif, foto_min, alasan: [{value, label}]}
-    GET  /api/sales-returns-precheck/lookup   sales_return.create + akses toko → roll yang bisa diklaim toko itu
-    POST /api/sales-returns-precheck          sales_return.create + akses toko → retur qc2 (draf) per pesanan
+    GET  /api/sales-returns-precheck/lookup   sales_return.create + akses toko + PT pesanan → roll yang bisa diklaim
+    POST /api/sales-returns-precheck          sales_return.create + akses toko + PT & status pesanan → retur qc2 (draf)
+                                              per pesanan
 
 Awalan koleksi `/api/sales-returns-…` (P15): ikut `IDEMPOTENT_PREFIXES` dan tidak tertangkap rute `/sales-returns/{id}`.
 Foto per roll lewat `POST /sales-returns/{id}/attachments` (`roll_id`), ajukan lewat `POST /sales-returns/{id}/submit`
@@ -57,14 +58,15 @@ async def precheck_meta(request: Request) -> Dict[str, Any]:
 async def precheck_lookup(request: Request, code: str = Query(..., min_length=1),
                           customer_id: str = Query(..., min_length=1)) -> Dict[str, Any]:
     user = await require_permission(request, "sales_return", "create")
-    return await precheck.lookup_roll(code, customer_id, user)
+    return await precheck.lookup_roll(code, customer_id, user, await entity_ctx(request))
 
 
 @router.post("/sales-returns-precheck")
 async def precheck_create(payload: PrecheckIn, request: Request) -> Dict[str, Any]:
     user = await require_permission(request, "sales_return", "create")
+    ctx = await entity_ctx(request)   # PT penugasan pelaku — pagar pesanan sama dengan POST /sales-returns
     try:
-        rows = await precheck.create_from_precheck(payload.model_dump(), user)
+        rows = await precheck.create_from_precheck(payload.model_dump(), user, ctx=ctx)
     except ValueError as e:   # batas klaim per roll / kunci pesanan / alasan keluhan (pesan lama apa adanya)
         raise HTTPException(status_code=400, detail=str(e))
     for x in rows:
