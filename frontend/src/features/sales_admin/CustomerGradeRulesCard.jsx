@@ -72,7 +72,7 @@ export default function CustomerGradeRulesCard({ selectedEntity = "all" }) {
                 options={[{ value: "", label: "— tanpa minimum —" }, ...GRADES.map((g) => ({ value: g, label: `${g} ke atas` }))]} /></div>
             <div><p className="mb-1 font-semibold">Prioritas rekomendasi</p>
               <div className="flex flex-wrap gap-1.5">{GRADES.filter(meetsMin).map((g) => chip("preferred_grades", g))}</div></div>
-            <label className="flex items-center gap-2"><input type="checkbox" data-testid="grade-rule-accept-bs" checked={rule.accept_bs} onChange={(e) => setRule((r) => ({ ...r, accept_bs: e.target.checked }))} /> Pelanggan menerima BS</label>
+            <label className="flex items-center gap-2"><input type="checkbox" data-testid="grade-rule-accept-bs" checked={rule.accept_bs} onChange={(e) => setRule((r) => ({ ...r, accept_bs: e.target.checked }))} /> Pelanggan menerima BS — boleh membeli lewat Pesanan BS</label>
             <input data-testid="grade-rule-note" className="input" placeholder="Catatan (opsional)" value={rule.note} onChange={(e) => setRule((r) => ({ ...r, note: e.target.value }))} />
             <button type="button" data-testid="grade-rule-save" disabled={busy} onClick={save} className="primary-button justify-center py-1.5 text-fs-12 disabled:opacity-50">
               {busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Simpan Aturan

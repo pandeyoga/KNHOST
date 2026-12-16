@@ -1,0 +1,191 @@
+/**
+ * BsJualModal (BSK-T11, spec §8) — Jual BS: membuat **Pesanan BS** dari barang BS terpilih di Stok BS.
+ *
+ * Pop-up baku (`FormModal`), tiga bagian: (1) pelanggan (pemilih toko `GET /customer-picker`), (2) barang terpilih
+ * dikelompokkan per produk — karung selalu utuh (qty tetap), roll BS utuh atau jumlah yard, (3) harga per kg/yard dari
+ * `GET /bs/harga`, total, cara bayar (daftar yang dipakai checkout), kirim/ambil + tanggal.
+ * Simpan → konfirmasi "Buat Pesanan BS Rp {total} untuk {pelanggan} di {PT}?" (N5) → `POST /sales-orders`
+ * (`quality_class: "bs"`, baris `purchase_mode: "roll"`, `rounding_choice: "exact_whole"`, `Idempotency-Key` per niat).
+ * Tombol Simpan bukan `submit` form: Enter di kotak cari toko tidak boleh membuat pesanan. Aturan lain (pelanggan menerima BS, harga > 0, jumlah = Σ berat karung) dijaga server; galatnya `{code, message}` tampil
+ * apa adanya lewat `apiErrorText`. Harga kosong memblokir Simpan di layar (server juga 409 `HARGA_BS_KOSONG`).
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ShoppingCart } from "lucide-react";
+import FormModal from "../../../components/FormModal";
+import FilterChips from "../../../components/FilterChips";
+import KNSelect from "../../../components/KNSelect";
+import TokoPicker from "../../crm/picker/TokoPicker";
+import CheckoutPaymentDestination from "../../pos/CheckoutPaymentDestination";
+import useIntentKey from "../../../hooks/useIntentKey";
+import { askConfirm } from "../../../services/confirmService";
+import { apiErrorText } from "../../../utils/apiError";
+import { formatQty, todayWib } from "../../../utils/formatters";
+import { TEKS_BEDA_PT, buatPesananBs, hargaBs, ptTunggal } from "./bsApi";
+
+const CARA = [{ key: "kirim", label: "Kirim" }, { key: "ambil", label: "Ambil sendiri" }];
+const angka = (v) => Number(String(v).replace(",", "."));
+const bulat2 = (n) => Math.round(Number(n) * 100) / 100;
+
+/** Barang → baris per produk: `{product_id, nama, unit, rows: [{r, ambil, take}], jumlah}`. Roll BS tanpa yard = utuh (take 0). */
+export function kelompokkan(items, yard) {
+  const per = new Map();
+  for (const r of items) {
+    if (!per.has(r.product_id)) per.set(r.product_id, { product_id: r.product_id, nama: r.produk || "", unit: r.unit, rows: [], jumlah: 0 });
+    const g = per.get(r.product_id);
+    const isi = r.bentuk !== "karung" ? String(yard[r.id] ?? "").trim() : "";
+    const sebagian = isi !== "";
+    const take = sebagian ? angka(isi) : 0;
+    const ambil = sebagian ? take : Number(r.qty || 0);
+    g.rows.push({ r, ambil, take, sebagian, salah: sebagian && (!Number.isFinite(take) || !(take > 0) || take > Number(r.qty || 0)) });
+    g.jumlah = bulat2(g.jumlah + (Number.isFinite(ambil) ? ambil : 0));
+  }
+  return [...per.values()];
+}
+
+export default function BsJualModal({ open, onClose, entityId = "", items = [], onDone }) {
+  const pt = ptTunggal(items, entityId);
+  const namaPt = items[0]?.pt || "PT aktif";
+  const [toko, setToko] = useState(null);
+  const [alamat, setAlamat] = useState("");
+  const [yard, setYard] = useState({});
+  const [harga, setHarga] = useState({ key: "", peta: {}, galat: "" });
+  const [bayar, setBayar] = useState({ method: "", account: "" });
+  const [cara, setCara] = useState("kirim");
+  const [tgl, setTgl] = useState("");
+  const [galat, setGalat] = useState("");
+  const [sibuk, setSibuk] = useState(false);
+  const kunci = useIntentKey("bsjual");
+  const jalan = useRef(false);
+
+  const idsKey = items.map((r) => r.id).join(",");
+  const pidKey = [...new Set(items.map((r) => r.product_id))].join(",");
+  useEffect(() => {
+    if (open) { setToko(null); setAlamat(""); setYard({}); setBayar({ method: "", account: "" }); setCara("kirim"); setTgl(""); setGalat(""); }
+  }, [open, idsKey]);
+
+  // Harga muat ulang tiap pelanggan/barang berganti (harga per pelanggan → Daftar Harga PT).
+  const kunciHarga = toko && pt ? `${toko.id}|${pt}|${pidKey}` : "";
+  useEffect(() => {
+    if (!open || !kunciHarga) return undefined;
+    let batal = false;
+    hargaBs(toko.id, pidKey.split(","), pt).then((d) => { if (!batal) setHarga({ key: kunciHarga, peta: d?.harga || {}, galat: "" }); })
+      .catch((e) => { if (!batal) setHarga({ key: kunciHarga, peta: {}, galat: apiErrorText(e, "Harga BS belum bisa dimuat.") }); });
+    return () => { batal = true; };
+  }, [open, kunciHarga]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const alamatToko = toko?.addresses || [];
+  useEffect(() => {
+    if (!toko) { setAlamat(""); return; }
+    const utama = alamatToko.find((a) => a.is_primary || a.is_default) || alamatToko[0];
+    setAlamat(utama?.id || "");
+  }, [toko?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const grup = useMemo(() => kelompokkan(items, yard), [items, yard]);
+  const hargaSiap = Boolean(kunciHarga) && harga.key === kunciHarga && !harga.galat;
+  const hargaDari = (pid) => (hargaSiap ? harga.peta[pid] : null);
+  const kosong = (pid) => hargaSiap && (!hargaDari(pid) || hargaDari(pid).kosong || !(Number(hargaDari(pid).harga) > 0));
+  const total = grup.reduce((s, g) => s + g.jumlah * Number(hargaDari(g.product_id)?.harga || 0), 0);
+  const salahYard = grup.some((g) => g.rows.some((x) => x.salah));
+  const adaKosong = grup.some((g) => kosong(g.product_id));
+  const tglLalu = cara === "kirim" && tgl && tgl < todayWib();
+  const bisa = Boolean(pt) && items.length > 0 && Boolean(toko) && hargaSiap && !adaKosong && !salahYard && (cara === "kirim" || Boolean(tgl)) && !tglLalu;
+
+  async function simpan() {
+    if (jalan.current) return;
+    setGalat("");
+    if (!pt) { setGalat(TEKS_BEDA_PT); return; }
+    if (!toko) { setGalat("Pilih pelanggan dulu."); return; }
+    if (grup.some((g) => g.rows.some((x) => x.salah))) { setGalat("Jumlah yard roll tidak sah atau melebihi sisa roll."); return; }
+    if (cara === "ambil" && !tgl) { setGalat("Isi tanggal ambil."); return; }
+    if (!bisa) return;
+    const ya = await askConfirm({
+      title: "Buat Pesanan BS?", confirmLabel: "Buat Pesanan BS", testId: "bs-jual-confirm",
+      message: `Buat Pesanan BS Rp ${formatQty(total)} untuk ${toko.name} di ${namaPt}?`,
+    });
+    if (!ya) return;
+    const payload = {
+      customer_id: toko.id, shipping_address_id: alamat, shipment_policy: "allow_partial_shipment", entity_id: pt,
+      order_discount_percent: 0, quality_class: "bs", order_type: "regular",
+      fulfillment_method: cara, pickup_date: cara === "ambil" ? tgl : "", delivery_date: cara === "kirim" ? tgl : "",
+      payment_method_code: bayar.method, receiving_account_id: bayar.method ? bayar.account : "",
+      items: grup.map((g) => ({
+        product_id: g.product_id, quantity: g.jumlah, unit: g.unit, discount_percent: 0,
+        purchase_mode: "roll", roll_lines: g.rows.map((x) => ({ roll_id: x.r.id, take_qty: x.take })),
+        rounding_choice: "exact_whole", target_quantity: g.jumlah,
+      })),
+    };
+    jalan.current = true; setSibuk(true);
+    try {
+      const o = await kunci.send(payload, (k) => buatPesananBs(payload, k));
+      onDone?.(o);
+    } catch (e) { setGalat(apiErrorText(e, "Pesanan BS belum bisa dibuat.")); } finally { jalan.current = false; setSibuk(false); }
+  }
+
+  const ubahYard = (id, v) => setYard((y) => ({ ...y, [id]: v }));
+  return (
+    <FormModal open={open} onClose={onClose} title="Jual BS (Pesanan BS)" icon={ShoppingCart} testId="bs-jual-modal" size="md"
+      subtitle="Barang BS dijual lewat Pesanan BS, terpisah dari pesanan reguler."
+      busy={sibuk} error={galat || harga.galat}
+      footer={(
+        <div className="flex items-center justify-end gap-2">
+          <button type="button" className="secondary-button" onClick={onClose} disabled={sibuk} data-testid="bs-jual-batal">Batal</button>
+          <button type="button" className="primary-button" onClick={simpan} disabled={sibuk || !bisa} data-testid="bs-jual-simpan">Buat Pesanan BS</button>
+        </div>)}>
+      <div className="grid gap-3">
+        {!pt && <p className="notice-bar" role="alert" data-testid="bs-jual-beda-pt"><span>{TEKS_BEDA_PT}</span></p>}
+        <section className="grid gap-1" data-testid="bs-jual-langkah-1">
+          <h3 className="text-fs-13 font-bold">1. Pelanggan</h3>
+          {pt ? <TokoPicker entityId={pt} value={toko} onPick={setToko} onClear={() => setToko(null)} testId="bs-jual-toko" />
+            : <p className="text-fs-12 text-kn-text-2">Pelanggan dipilih setelah barang berasal dari satu PT.</p>}
+          {toko && alamatToko.length > 1 && (
+            <label className="grid gap-1 text-fs-12">Alamat kirim
+              <KNSelect value={alamat} onValueChange={setAlamat} data-testid="bs-jual-alamat"
+                options={alamatToko.map((a) => ({ value: a.id, label: `${a.label || "Alamat"} — ${a.address ? `${a.address}, ` : ""}${a.city || ""}` }))} />
+            </label>)}
+        </section>
+
+        <section className="grid gap-1.5" data-testid="bs-jual-langkah-2">
+          <h3 className="text-fs-13 font-bold">2. Barang</h3>
+          {grup.map((g) => {
+            const h = hargaDari(g.product_id);
+            return (
+              <div key={g.product_id} className="rounded-md border border-kn-divider p-2" data-testid={`bs-jual-grup-${g.product_id}`}>
+                <p className="flex flex-wrap items-center justify-between gap-2 text-fs-13">
+                  <b>{g.nama || "—"}</b>
+                  <span data-testid={`bs-jual-jumlah-${g.product_id}`}>{formatQty(g.jumlah)} {g.unit}</span>
+                </p>
+                <ul className="mt-1 grid gap-1">
+                  {g.rows.map(({ r, salah }) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 text-fs-12" data-testid={`bs-jual-barang-${r.id}`}>
+                      <span><b>{r.nomor}</b> · {formatQty(r.qty)} {r.unit}{r.bentuk === "karung" ? " · karung utuh" : ""}</span>
+                      {r.bentuk !== "karung" && (
+                        <label className="flex items-center gap-1">Yard
+                          <input className="field !w-24" inputMode="decimal" placeholder="utuh" value={yard[r.id] ?? ""} aria-invalid={salah}
+                            data-testid={`bs-jual-yard-${r.id}`} onChange={(e) => ubahYard(r.id, e.target.value)} />
+                        </label>)}
+                    </li>))}
+                </ul>
+                {g.rows.some((x) => x.salah) && <p className="mt-1 text-fs-12 text-[#B91C1C]" role="alert">Jumlah yard harus lebih dari 0 dan tidak melebihi sisa roll (melebihi sisa roll ditolak).</p>}
+                {toko && hargaSiap && (kosong(g.product_id)
+                  ? <p className="mt-1 text-fs-12 text-[#B91C1C]" data-testid={`bs-jual-harga-kosong-${g.product_id}`}>Harga belum ada untuk pelanggan ini — isi dulu di Daftar Harga PT.</p>
+                  : <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`bs-jual-harga-${g.product_id}`}>Rp {formatQty(h.harga)} per {h.satuan || g.unit} · subtotal Rp {formatQty(g.jumlah * h.harga)}</p>)}
+              </div>);
+          })}
+        </section>
+
+        <section className="grid gap-2" data-testid="bs-jual-langkah-3">
+          <h3 className="text-fs-13 font-bold">3. Harga dan pembayaran</h3>
+          <p className="rounded-md bg-[#F6F8FB] px-2.5 py-1.5 text-fs-13" data-testid="bs-jual-total">
+            Total <b>Rp {formatQty(total)}</b> <span className="text-fs-12 text-kn-text-2">(sebelum pajak; angka akhir ada di pesanan)</span>
+          </p>
+          {pt && <CheckoutPaymentDestination entityId={pt} value={bayar} onChange={setBayar} />}
+          <FilterChips testId="bs-jual-cara" ariaLabel="Cara serah" value={cara} onChange={(k) => { setCara(k || "kirim"); setTgl(""); }} options={CARA} />
+          <label className="grid gap-1 text-fs-12">{cara === "ambil" ? "Tanggal ambil (wajib)" : "Tanggal kirim (boleh kosong)"}
+            <input type="date" className="field" value={tgl} min={cara === "kirim" ? todayWib() : undefined} data-testid="bs-jual-tgl" onChange={(e) => setTgl(e.target.value)} />
+          </label>
+          {tglLalu && <p className="text-fs-12 text-[#B91C1C]" role="alert">Tanggal kirim tidak boleh di masa lalu.</p>}
+        </section>
+      </div>
+    </FormModal>
+  );
+}

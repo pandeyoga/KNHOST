@@ -3,7 +3,7 @@ import { PackageSearch } from "lucide-react";
 import { grnApi } from "../wms/grn/grnApi";
 import { formatQty } from "../../utils/formatters";
 
-const RES_LABEL = { accept_note: "diterima dgn catatan", claim_supplier: "klaim supplier", claim_makloon: "klaim makloon", reject_goods: "barang ditolak" };
+export const RES_LABEL = { accept_note: "diterima dgn catatan", claim_supplier: "klaim supplier", claim_makloon: "klaim makloon", reject_goods: "barang ditolak", accept_bs: "diterima sebagai BS" };
 
 /** Pencocokan tagihan (baca-saja): qty surat jalan vs hitung fisik per baris PO / langkah MKO dari kedatangan tertutup. */
 export default function GrnDocVariance({ poId, mkoId, stepSeq, testId = "grn-doc-variance" }) {

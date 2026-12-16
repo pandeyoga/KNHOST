@@ -5,7 +5,7 @@
  * (Tersedia · Dipesan · Menunggu hapus · Diklaim ke pemasok · Masih bernilai). Kolom `Nilai` hanya untuk pemegang
  * `costing.view` (server juga tidak mengirimnya). Aksi atas baris terpilih: `Cetak label` (antrean printer gudang),
  * `Turunkan nilai` (`bs.approve`, konfirmasi menyebut total nilai dan PT), serta `Jual`/`Ajukan hapus` yang hanya
- * muncul bila layar pemanggil mengisi `onJual` / `onAjukanHapus` (diisi Task 11).
+ * muncul bila layar pemanggil mengisi `onJual` (izin `order.create`) / `onAjukanHapus` (izin `bs.create`), diisi BarangBsView (BSK-T11).
  */
 import { useEffect, useMemo, useState } from "react";
 import { Printer, TrendingDown, ShoppingCart, Trash2 } from "lucide-react";
@@ -47,7 +47,7 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
   }, [bentuk, keadaan, entityId]);
   const paged = usePagedList(STOK_ENDPOINT, { pageSize: 50, params, search: q });
   const { refresh } = paged;
-  useEffect(() => { if (refreshKey) refresh(); }, [refreshKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (refreshKey) { setPilih({}); refresh(); } }, [refreshKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setPilih({}); }, [bentuk, keadaan, q, entityId, paged.page]);
   useEffect(() => { if (awalQ) setQ(awalQ); }, [awalQ]);
 
