@@ -162,10 +162,11 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1})}
     if qc2 and stage in qflow.STAGES_DISKON_DITOLAK:   # RQC-T4 — roll Diskon: barang tetap di pelanggan (409)
         qflow.tolak_roll_diskon(ret, rids, nos)
+    diskon = qflow.diskon_roll_ids(ret) if qc2 else []   # RQC-T4 — roll Diskon yang dipegang KN boleh dikembalikan
     for rid in rids:
         if stage in QC2_STAGES:
             _transition_qc2(stage, (locs.get(rid) or {}).get("stage"), nos.get(rid, rid), ret.get("customer_name", ""),
-                            ended or rid in rejected)
+                            ended or rid in rejected or rid in diskon)
         else:
             _transition(stage, locs.get(rid), warehouse_id, to_warehouse_id, nos.get(rid, rid), qc2)
     rev = int(ret.get("journey_rev") or 0)

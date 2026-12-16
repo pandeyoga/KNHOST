@@ -5,11 +5,13 @@ Finance memproses uang pelanggan sebelum QC Rancamalang. Di langkah stok penyele
 (potret biaya Surat Jalan `return_service.return_unit_cost`, PK-27 — dibawa baris rencana `unit_cost`/`base_unit_cost`):
 
 * roll yang SUDAH di gudang KN (karantina retur terbuka hasil pindai, `return_intake_service.find_open`) → dinilai
-  langsung lewat `_restock_returned_items(..., cost_override=…)` → `cogs_stock` (Dr Persediaan / Cr HPP);
+  langsung lewat `_restock_returned_items(..., cost_override=…, only_intake=…)` (hanya roll karantina itu, CAS
+  `finalize`, tanpa roll cadangan) → `cogs_stock` (Dr Persediaan / Cr HPP);
 * roll yang BELUM di gudang KN → satu baris `return_transit_values` (buku pembantu akun 1-1320, status `open`, id tetap
   `rtv_<retur>_<roll>_<penyelesaian>`) → `cogs_transit` (Dr Persediaan retur dalam perjalanan / Cr HPP). Sesudah baris
   disisip karantina retur dicek ULANG: roll yang dipindai diterima di sela itu langsung didaratkan (`land_transit`,
-  keputusan pelaksanaan 4); CAS `open → landed` dan CAS karantina `received → valued` menjamin sekali.
+  keputusan pelaksanaan 4); CAS `open → landed` (+ klaim penilaian `value_state`) dan CAS karantina
+  `received → valued` pada roll `landed_roll_id` menjamin sekali.
 
 Pembagian akun ditetapkan DI SINI (pratinjau hanya memperkirakan, `estimate_split`) dan disimpan ke rencana penyelesaian
 sebelum nota kredit dijurnal (`apply_valuation`), sehingga jurnal (`journal_kwargs`) dan Ulang Posting memakai angka yang
@@ -86,14 +88,21 @@ def _item(ret: Dict[str, Any], row: Dict[str, Any], qty: float, intake: Optional
                            "roll_actuals": {rid: qty}}}
 
 
-async def _restock(ret: Dict[str, Any], row: Dict[str, Any], qty: float, intake: Dict[str, Any],
-                   uc: float, base: float) -> None:
-    """Nilai karantina retur roll ini pada biaya nota (`finalize`, CAS `received → valued`). Dokumen retur dibaca ulang:
-    lokasi pindai terbaru (roll yang baru diterima) dipakai jalur restock."""
+async def _value_intake(ret: Dict[str, Any], row: Dict[str, Any], qty: float, intake_id: str, uc: float,
+                        base: float, sekarang: Optional[str] = None) -> bool:
+    """Nilai SATU roll karantina retur tertentu (`intake_id`) pada biaya nota: `_restock_returned_items(...,
+    cost_override, only_intake)` → `return_intake_service.finalize` (CAS `received → valued`) TANPA jalur roll utuh /
+    anak cadangan — penilai yang kalah CAS tidak membuat roll kedua. Dokumen retur dibaca ulang (lokasi pindai terbaru).
+    → True bila roll itu kini bernilai (oleh panggilan ini atau penilai lain)."""
     from services import return_service as rs
-    ret = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0}) or ret
-    await rs._restock_returned_items(ret, [_item(ret, row, qty, intake)], now_iso(),
-                                     owner_entity_id=ret.get("entity_id", ""), cost_override=(uc, base))
+    intake = await db.inventory_rolls.find_one({"id": intake_id}, {"_id": 0})
+    if intake and _intake.state_of(intake) == "received":
+        ret = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0}) or ret
+        await rs._restock_returned_items(ret, [_item(ret, row, qty, intake)], sekarang or now_iso(),
+                                         owner_entity_id=ret.get("entity_id", ""), cost_override=(uc, base),
+                                         only_intake=intake_id)
+    roll = await db.inventory_rolls.find_one({"id": intake_id}, {"_id": 0, _intake.KEY: 1})
+    return _intake.state_of(roll) == "valued"
 
 
 async def _valued(return_id: str, roll_id: str) -> bool:
@@ -111,7 +120,7 @@ async def _insert_transit(ret: Dict[str, Any], settlement_id: str, row: Dict[str
            "roll_no": row.get("roll_no", ""), "item_index": int(row.get("item_index") or 0),
            "product_id": row.get("product_id", ""), "qty": round(qty, 4), "unit": row.get("unit", ""),
            "unit_cost": round(uc, 4), "base_unit_cost": round(base, 4), "amount": round(qty * uc, 2),
-           "condition": row.get("condition") or "ok", "status": "open", "landed_roll_id": "",
+           "condition": row.get("condition") or "ok", "status": "open", "value_state": "pending", "landed_roll_id": "",
            "landed_warehouse_id": "", "landed_at": "", "gl_status": "", "gl_error": "", "journal_entry_id": "",
            "loss_gl_status": "", "loss_gl_error": "", "loss_journal_entry_id": "", "created_by": actor,
            "created_at": now, "updated_at": now}
@@ -141,11 +150,13 @@ async def value_at_credit(ret: Dict[str, Any], settlement_id: str, rows: List[Di
         if tr is None and rid not in done and not await _valued(ret["id"], rid):
             intake = await _intake.find_open(ret["id"], rid)
             if intake:   # sudah di gudang KN → dinilai sekarang
-                await _restock(ret, row, qty, intake, uc, base)
+                if not await _value_intake(ret, row, qty, intake["id"], uc, base, now):
+                    raise ValueError(f"Roll {row.get('roll_no') or rid} berubah bersamaan sehingga nilainya belum "
+                                     "tertulis — tekan Lengkapi untuk meneruskan penyelesaian.")
             else:        # belum di gudang KN → nilai dalam perjalanan
                 tr = await _insert_transit(ret, settlement_id, row, qty, uc, base, who, now)
         if tr is not None and tr.get("status") == "open" and await _intake.find_open(ret["id"], rid):
-            await land_transit(ret, tr, who)   # dipindai diterima di sela langkah ini (keputusan pelaksanaan 4)
+            await land_transit(ret, tr, who, sekarang=now)   # diterima di sela langkah ini (keputusan pelaksanaan 4)
         if tr is not None:
             transit += to_cents(round(qty * uc, 2))
         else:
@@ -159,10 +170,10 @@ async def value_at_credit(ret: Dict[str, Any], settlement_id: str, rows: List[Di
 
 
 async def apply_valuation(ret: Dict[str, Any], settlement_id: str, plan: Dict[str, Any],
-                          actor: Dict[str, Any]) -> Dict[str, Any]:
+                          actor: Dict[str, Any], *, sekarang: Optional[str] = None) -> Dict[str, Any]:
     """`value_at_credit` lalu pembagian HPP disimpan ke rencana penyelesaian SEBELUM nota kredit dijurnal. → rencana."""
-    figs = await value_at_credit(ret, settlement_id, plan["rolls"], actor)
-    at = now_iso()
+    at = sekarang or now_iso()
+    figs = await value_at_credit(ret, settlement_id, plan["rolls"], actor, sekarang=at)
     await db.sales_returns.update_one(
         {"id": ret["id"], "settlements.id": settlement_id},
         {"$set": {"settlements.$.plan.cogs_stock": figs["cogs_stock"],
@@ -171,42 +182,74 @@ async def apply_valuation(ret: Dict[str, Any], settlement_id: str, plan: Dict[st
 
 
 # ─── Pendaratan ─────────────────────────────────────────────────────────────────────────────────────────────────────
-async def land_transit(ret: Dict[str, Any], transit: Dict[str, Any], actor: str, *,
-                       raise_on_fail: bool = False) -> Optional[Dict[str, Any]]:
-    """Roll bernilai transit masuk karantina retur → CAS `open → landed`, roll dinilai pada biaya transitnya
-    (`cost_override`), jurnal Dr persediaan / Cr persediaan retur dalam perjalanan lewat `post_durable`.
-    Baris yang sudah `landed` (percobaan ulang / Ulang Posting): nilai roll yang belum tertulis diteruskan lalu jurnal
-    (idempoten). Roll belum tiba / kalah balapan / status lain → None. Periode diperiksa pemanggil."""
+#: `value_state` baris transit (penilaian roll saat mendarat): pending → valuing (diklaim CAS) → done | failed;
+#: failed → valuing (ulang, diklaim CAS). Hanya pemegang klaim `valuing` yang menilai roll `landed_roll_id`.
+VALUE_PENDING, VALUE_CLAIMED, VALUE_DONE, VALUE_FAILED = "pending", "valuing", "done", "failed"
+
+
+async def _claim(flt: Dict[str, Any], upd: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    return await db[COLL].find_one_and_update(flt, {"$set": upd}, projection={"_id": 0},
+                                              return_document=ReturnDocument.AFTER)
+
+
+async def _value_landed(ret: Dict[str, Any], cur: Dict[str, Any], at: str, raise_on_fail: bool) -> Dict[str, Any]:
+    """Pemegang klaim `valuing`: nilai roll `landed_roll_id` pada biaya transit → `done`; gagal / roll tidak lagi
+    menunggu nilai → `failed` + `gl_status failed` (panel Posting Gagal; ulang = `land_transit`)."""
+    tid = cur["id"]
+    try:
+        ok = await _value_intake(ret, cur, float(cur.get("qty") or 0), cur.get("landed_roll_id") or "",
+                                 float(cur.get("unit_cost") or 0), float(cur.get("base_unit_cost") or 0), at)
+        why = "" if ok else f"roll karantina retur {cur.get('landed_roll_id')} tidak lagi menunggu nilai"
+    except Exception as exc:  # noqa: BLE001 — terlihat di panel Posting Gagal; ulang = pendaratan ulang
+        _log.error("[rqc] nilai roll transit %s gagal: %s", tid, exc)
+        ok, why = False, str(exc)
+    if ok:
+        done = await _claim({"id": tid, "value_state": VALUE_CLAIMED},
+                            {"value_state": VALUE_DONE, "valued_at": at, "updated_at": at})
+        return done or await db[COLL].find_one({"id": tid}, {"_id": 0}) or cur
+    await _gagal_nilai(tid, why, at)
+    if raise_on_fail:
+        raise RuntimeError(f"Nilai roll gagal ditulis: {why}")
+    return await db[COLL].find_one({"id": tid}, {"_id": 0}) or cur
+
+
+async def _gagal_nilai(tid: str, why: str, at: str) -> None:
+    await db[COLL].update_one({"id": tid, "value_state": VALUE_CLAIMED}, {"$set": {
+        "value_state": VALUE_FAILED, "gl_status": "failed", "gl_error": f"Nilai roll gagal ditulis: {why}"[:300],
+        "gl_failed_at": at, "updated_at": at}})
+
+
+async def land_transit(ret: Dict[str, Any], transit: Dict[str, Any], actor: str, *, raise_on_fail: bool = False,
+                       sekarang: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Roll bernilai transit masuk karantina retur → CAS `open → landed` (+ klaim penilaian `valuing`, roll
+    `landed_roll_id` = karantina saat itu); HANYA pemenang klaim menilai roll itu pada biaya transitnya (`finalize`, tanpa
+    roll cadangan), lalu jurnal Dr persediaan / Cr persediaan retur dalam perjalanan lewat `post_durable` — jurnal hanya
+    sesudah roll bernilai (`value_state done`). Ulang (`landed` + `failed`): klaim CAS `failed → valuing` lebih dulu;
+    kalah → tidak berbuat apa-apa. `landed` + `done` → jurnal saja (idempoten). Roll belum tiba / kalah klaim / sedang
+    dinilai / status lain → None. Periode diperiksa pemanggil."""
     from services import gl_service as gl
-    tid = transit["id"]
+    tid, at = transit["id"], sekarang or now_iso()
     cur = await db[COLL].find_one({"id": tid}, {"_id": 0}) or {}
     if cur.get("status") == "open":
         intake = await _intake.find_open(ret["id"], cur["roll_id"])
         if not intake:
             return None
-        at = now_iso()
-        cur = await db[COLL].find_one_and_update(
-            {"id": tid, "status": "open"},
-            {"$set": {"status": "landed", "landed_roll_id": intake["id"], "landed_at": at, "landed_by": actor,
-                      "landed_warehouse_id": intake.get("warehouse_id", ""), "updated_at": at}},
-            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        cur = await _claim({"id": tid, "status": "open"}, {
+            "status": "landed", "value_state": VALUE_CLAIMED, "landed_roll_id": intake["id"], "landed_at": at,
+            "landed_by": actor, "landed_warehouse_id": intake.get("warehouse_id", ""), "updated_at": at})
         if not cur:
             return None   # pendarat lain menang: dia yang menilai & menjurnal
+        cur = await _value_landed(ret, cur, at, raise_on_fail)
+    elif cur.get("status") == "landed" and cur.get("value_state") == VALUE_FAILED:
+        cur = await _claim({"id": tid, "status": "landed", "value_state": VALUE_FAILED},
+                           {"value_state": VALUE_CLAIMED, "updated_at": at})
+        if not cur:
+            return None   # pengulang lain memegang klaim
+        cur = await _value_landed(ret, cur, at, raise_on_fail)
     elif cur.get("status") != "landed":
         return None
-    intake = await _intake.find_open(ret["id"], cur["roll_id"])
-    if intake:
-        try:
-            await _restock(ret, cur, float(cur.get("qty") or 0), intake, float(cur.get("unit_cost") or 0),
-                           float(cur.get("base_unit_cost") or 0))
-        except Exception as exc:  # noqa: BLE001 — terlihat di panel Posting Gagal; ulang = pendaratan ulang
-            _log.error("[rqc] nilai roll transit %s gagal: %s", tid, exc)
-            await db[COLL].update_one({"id": tid}, {"$set": {
-                "gl_status": "failed", "gl_error": f"Nilai roll gagal ditulis: {exc}"[:300], "gl_failed_at": now_iso(),
-                "updated_at": now_iso()}})
-            if raise_on_fail:
-                raise
-            return cur
+    if cur.get("value_state") != VALUE_DONE:
+        return None   # sedang dinilai pemegang klaim lain / gagal (baris panel)
     await gl.post_durable(COLL, tid, lambda: gl.post_return_transit_landing(transit=cur),
                           source_type=SOURCE_LANDING, source_id=tid, raise_on_fail=raise_on_fail)
     return await db[COLL].find_one({"id": tid}, {"_id": 0})

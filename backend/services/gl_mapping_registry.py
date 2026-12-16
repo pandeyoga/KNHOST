@@ -370,7 +370,7 @@ for _g, _lbl, _kode in ASSET_GROUPS:
 ENTRIES += [
     _e("retur.persediaan_perjalanan", "1-1320", "Persediaan retur dalam perjalanan",
        "nota kredit retur pemeriksaan dua tahap untuk roll yang belum tiba di gudang KN",
-       ("Persediaan retur dalam perjalanan", "HPP"), ["Retur penjualan"], remap=False,
+       ("Persediaan retur dalam perjalanan", "HPP"), ["Retur penjualan"], remap=False, types=["asset"],
        control="persediaan_retur_perjalanan"),
 ]
 
@@ -387,6 +387,9 @@ AKUN_TERPISAH: List[tuple] = [("kas_bank.uang_muka_karyawan", "hutang.uang_muka_
                                # produk dan dari uang muka karyawan (konflik 2: 1-1420 tidak boleh menyatu dengan 1-1410).
                                ("hutang.uang_muka_pemasok", "hutang.uang_muka_vendor_biaya"),
                                ("kas_bank.uang_muka_karyawan", "hutang.uang_muka_vendor_biaya")]
+# RQC — persediaan retur dalam perjalanan terpisah dari persediaan: menyatu = nilai transit ikut rekonsiliasi persediaan
+# (buku besar > nilai roll) dan Σ transit `open` tidak lagi bisa dicocokkan dengan saldo akunnya.
+AKUN_TERPISAH.append(("persediaan.persediaan", "retur.persediaan_perjalanan"))
 REMAP_BY_DEFAULT: Dict[str, str] = {e["default"]: e["key"] for e in ENTRIES if e["remap"]}
 assert len(REMAP_BY_DEFAULT) == sum(1 for e in ENTRIES if e["remap"]), "default remap harus unik"
 

@@ -1211,7 +1211,7 @@ async def _source_roll_provenance(order_id: str, product_id: str) -> Dict[str, A
 
 async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: str,
                                   warehouse_id: str = "", owner_entity_id: str = "",
-                                  cost_override: Optional[Tuple[float, float]] = None) -> None:
+                                  cost_override: Optional[Tuple[float, float]] = None, only_intake: str = "") -> None:
     """R2 — buat rolls masuk **QUARANTINE** (bukan langsung available) + movement + rebuild.
     Roll retur harus disetujui/di-release dulu (keputusan #4). Grade dari hasil inspeksi.
     R3 — `warehouse_id` (lokasi fisik) & `owner_entity_id` (kepemilikan) TERPISAH (SSOT).
@@ -1291,7 +1291,7 @@ async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: s
         # potongan = child bernomor induk). Baris lama tanpa roll_ids tetap membuat roll RTN baru.
         if item.get("roll_ids"):
             from services import return_identity_service as _rid
-            placed = await _rid.restock_identity(ret, item, roll, qty, now)
+            placed = await _rid.restock_identity(ret, item, roll, qty, now, only_intake=only_intake)   # RQC-T4
         else:
             await db.inventory_rolls.insert_one(roll)
             placed = [(roll, qty, None)]

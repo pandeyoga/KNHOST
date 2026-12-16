@@ -22,6 +22,8 @@ Fungsi biasa, bukan fixture. Spesifikasi `docs/superpowers/specs/2026-12-16-retu
 * `ambil(klien, h, ret_id, kode, holder_type="sales", holder_name="")` — roll diambil dari pelanggan (RQC-T3).
 * `proses_uang(klien, h, ret_id, keputusan, payout="")` — Finance memproses uang retur per roll (RQC-T4); mengembalikan
   respons mentah (uji izin memeriksa 403).
+* `akun_jurnal(je)`, `transit_terbuka(entity_id)`, `vdi()` — jumlah jurnal per akun, Σ transit `open` satu PT, modul
+  invarian data (RQC-T4).
 * `larik_bertapis()` — penyesuai database tiruan untuk `update_one(..., array_filters=…)` dan penanda posisi `$` di luar
   `$set` (dipakai `_apply` penyelesaian per roll; mongomock belum mendukung keduanya) (RQC-T4).
 """
@@ -230,6 +232,30 @@ async def ambil(klien, h, ret_id: str, kode: Any, holder_type: str = "sales", ho
                                "note": note})
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def akun_jurnal(je: Dict[str, Any]) -> Dict[str, tuple]:
+    """RQC-T4 — baris jurnal dijumlah per akun → {kode: (debit, kredit)}."""
+    out: Dict[str, list] = {}
+    for ln in je["lines"]:
+        d = out.setdefault(ln["account_code"], [0.0, 0.0])
+        d[0], d[1] = round(d[0] + float(ln["debit"] or 0), 2), round(d[1] + float(ln["credit"] or 0), 2)
+    return {k: tuple(v) for k, v in out.items()}
+
+
+async def transit_terbuka(entity_id: str = KSC) -> float:
+    """RQC-T4 — Σ nilai dalam perjalanan berstatus `open` satu PT (pembanding saldo akun 1-1320)."""
+    return round(sum([float(t["amount"]) async for t in _db.return_transit_values.find(
+        {"entity_id": entity_id, "status": "open"}, {"_id": 0, "amount": 1})]), 2)
+
+
+def vdi():
+    """`scripts/verify_data_integrity.py` sebagai modul (invarian INV-RQC-*)."""
+    import importlib
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    return importlib.import_module("verify_data_integrity")
 
 
 async def proses_uang(klien, h, ret_id: str, keputusan: Dict[str, str], payout: str = "", **kw: Any):

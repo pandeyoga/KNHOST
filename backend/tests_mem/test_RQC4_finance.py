@@ -20,18 +20,20 @@ Hitung tangan (spec §7):
       transit (satu baris 300.000).
   U8  retur lama RX 50 yd (diperiksa, diterima): Store Credit 50 × 50.000 × 1,11 = 2.775.000; HPP balik 1.500.000 ke
       1-1300 (perilaku lama, tanpa baris transit).
+Perbaikan review (penilaian transit sekali, roll Diskon dikembalikan, akun transit terpisah): `test_RQC4_transit_sekali.py`.
 """
 from typing import Any, Dict
 
 import pytest
 
 from pembantu import buka_periode, jurnal_dari, saldo_akun, tutup_periode
-from pembantu_rqc import (KSC, ambil, buat_qc2, dunia_rqc, larik_bertapis, nyalakan_qc2, pindai, proses_uang,
-                          setujui, uid)
+from pembantu_rqc import (KSC, akun_jurnal, ambil, buat_qc2, dunia_rqc, larik_bertapis, nyalakan_qc2, pindai,
+                          proses_uang, setujui, transit_terbuka, uid, vdi)
 
 #: id yang dipakai uji lanjutan
 BAG: Dict[str, Any] = {}
 TRANSIT = "1-1320"
+JAM = "2026-12-17T03:00:00+00:00"   # waktu tersuntik (`sekarang=`)
 WHY_CUTLOSS = "Tidak dipakai di alur pemeriksaan dua tahap — potongan cacat ditentukan QC Rancamalang."
 WHY_TOLAK = "Penolakan roll diputus sebelum persetujuan (Terima/tolak per roll)."
 
@@ -73,27 +75,6 @@ async def retur(db, rid: str) -> Dict[str, Any]:
     return await db.sales_returns.find_one({"id": rid}, {"_id": 0})
 
 
-def akun_jurnal(je: Dict[str, Any]) -> Dict[str, tuple]:
-    out: Dict[str, list] = {}
-    for ln in je["lines"]:
-        d, c = out.setdefault(ln["account_code"], [0.0, 0.0]), ln
-        d[0], d[1] = round(d[0] + float(c["debit"] or 0), 2), round(d[1] + float(c["credit"] or 0), 2)
-    return {k: tuple(v) for k, v in out.items()}
-
-
-async def transit_terbuka_ksc(db) -> float:
-    return round(sum([float(t["amount"]) async for t in db.return_transit_values.find(
-        {"entity_id": KSC, "status": "open"}, {"_id": 0, "amount": 1})]), 2)
-
-
-def vdi():
-    import importlib
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    return importlib.import_module("verify_data_integrity")
-
-
 # ═══ U1 — izin `sales_return.post` untuk retur qc2 ══════════════════════════════════════════════════════════════════
 async def test_RQC4_U1_izin_post(klien, akun, sesi, kepala_admin, peran_tanpa_acuan, peran_manajer_kosong, db, dunia):
     from dependencies import DENIED_HEADER
@@ -115,6 +96,10 @@ async def test_RQC4_U1_izin_post(klien, akun, sesi, kepala_admin, peran_tanpa_ac
         assert r.status_code == 403, (jalur, r.text)
         assert r.headers.get(DENIED_HEADER) == "sales_return.post", r.headers
         assert "memproses uang retur ke pelanggan" in r.json()["detail"] and "sales_return" not in r.json()["detail"]
+    lihat = await sesi(await akun(await peran_tanpa_acuan({"sales_return": ["view"]}, label="RQC4 lihat saja")))
+    r = await klien.post(url(ret["id"]), headers=lihat, json=keputusan)   # tanpa kedua izin → kalimat alur qc2
+    assert r.status_code == 403 and r.headers.get(DENIED_HEADER) == "sales_return.post", r.text
+    assert "memproses uang retur ke pelanggan" in r.json()["detail"], r.text
     assert await db.credit_notes.count_documents({"return_id": ret["id"]}) == 0
     assert await db.return_transit_values.count_documents({"return_id": ret["id"]}) == 0
     assert (await retur(db, ret["id"]))["status"] == "approved"
@@ -233,7 +218,7 @@ async def test_RQC4_U4_hpp_terbagi_menurut_lokasi(db, dunia, retur_a):
     assert round(rekon["subledger_value"] - awal["subledger_value"], 2) == 3_000_000, (awal, rekon)
     assert round(rekon["gl_balance"] - awal["gl_balance"], 2) == 3_000_000, (awal, rekon)
     assert rekon["difference"] == awal["difference"], (awal, rekon)
-    assert round(await saldo_akun(TRANSIT, KSC), 2) == await transit_terbuka_ksc(db)   # Σ transit open = saldo 1-1320
+    assert round(await saldo_akun(TRANSIT, KSC), 2) == await transit_terbuka()   # Σ transit open = saldo 1-1320
     assert await ins.spk_for_ref(ins.KIND_RETURN_CUSTOMER, retur_a, ins.OPEN_STATUSES)   # SPK tetap untuk Rancamalang
     assert await vdi().inv_rqc_01(db) == []
 
@@ -276,7 +261,7 @@ async def test_RQC4_U7_kontrak_posting(klien, h_sales, kepala_admin, db, dunia, 
     assert (await db.credit_notes.find_one({"id": cn["id"]}, {"_id": 0}))["gl_status"] == "posted"
     [tv] = await db.return_transit_values.find({"return_id": rid}, {"_id": 0}).to_list(5)
     assert (tv["roll_id"], tv["amount"], tv["status"]) == (b1["id"], 300_000, "open"), tv
-    assert round(await saldo_akun(TRANSIT, KSC), 2) == await transit_terbuka_ksc(db)
+    assert round(await saldo_akun(TRANSIT, KSC), 2) == await transit_terbuka()
     BAG["ret_b"], BAG["sid_b"] = rid, sid
 
 
@@ -295,10 +280,12 @@ async def test_RQC4_U10_pendaratan_transit_ulang(klien, kepala_admin, db, dunia,
     ret = await retur(db, rid)
     rolls = ret["settlements"][0]["plan"]["rolls"]
     async with paksa_jurnal_gagal("sisip", entity_id=KSC, source_type="return_transit_landing") as gagal:
-        figs = await rq2.value_at_credit(ret, sid, rolls, {"name": "uji"})
+        figs = await rq2.value_at_credit(ret, sid, rolls, {"name": "uji"}, sekarang=JAM)
     assert len(gagal) == 1 and figs == {"cogs_stock": 0.0, "cogs_transit": 300_000}, figs   # pembagian tetap
     tv = await db.return_transit_values.find_one({"return_id": rid}, {"_id": 0})
-    assert (tv["status"], tv["gl_status"], tv["landed_warehouse_id"]) == ("landed", "failed", dunia["gdj"]), tv
+    assert (tv["status"], tv["value_state"], tv["gl_status"], tv["landed_warehouse_id"]) == (
+        "landed", "done", "failed", dunia["gdj"]), tv
+    assert tv["landed_at"] == tv["valued_at"] == JAM, tv   # waktu tersuntik
     roll = await db.inventory_rolls.find_one({"id": b1["id"]}, {"_id": 0})
     assert (roll["return_intake"]["state"], roll["unit_cost"], roll["length_remaining"]) == ("valued", 30_000, 10), roll
     panel = (await klien.get("/api/finance/posting-failures", headers=kepala_admin,
@@ -315,7 +302,7 @@ async def test_RQC4_U10_pendaratan_transit_ulang(klien, kepala_admin, db, dunia,
     tv = await db.return_transit_values.find_one({"return_id": rid}, {"_id": 0})
     assert (tv["status"], tv["gl_status"], tv["journal_entry_id"]) == ("landed", "posted", je["id"]), tv
     assert await db.inventory_rolls.count_documents({"return_intake.source_roll_id": b1["id"]}) == 1
-    assert round(await saldo_akun(TRANSIT, KSC), 2) == await transit_terbuka_ksc(db)
+    assert round(await saldo_akun(TRANSIT, KSC), 2) == await transit_terbuka()
 
 
 # ═══ U8 — retur lama tetap izin `approve` (M6) ═════════════════════════════════════════════════════════════════════
@@ -335,9 +322,12 @@ async def test_RQC4_U8_retur_lama_izin_approve(klien, akun, sesi, peran_tanpa_ac
                    "roll_qtys": {rx["id"]: 50}, "inspection": {"grade": "A", "roll_results": {
                        rx["id"]: {"grade": "A", "actual_qty": 50, "condition": "ok"}}}}]})
     h_post = await sesi(await akun(await peran_tanpa_acuan({"sales_return": ["view", "post"]}, label="RQC4 post")))
-    r = await proses_uang(klien, h_post, sr, {rx["id"]: "store_credit"})
-    assert r.status_code == 403 and r.headers.get(DENIED_HEADER) == "sales_return.approve", r.text
-    assert r.json()["detail"] == denied_message([("sales_return", "approve")]), r.text
+    h_lihat = await sesi(await akun(await peran_tanpa_acuan({"sales_return": ["view"]}, label="RQC4 lihat")))
+    for h in (h_post, h_lihat):   # tanpa `approve` (dengan / tanpa `post`) → kalimat & header 403 lama persis
+        for jalur in (url(sr), url(sr, "preview"), url(sr, "rst_x/complete")):
+            r = await klien.post(jalur, headers=h, json={"rolls": [{"roll_id": rx["id"], "outcome": "store_credit"}]})
+            assert r.status_code == 403 and r.headers.get(DENIED_HEADER) == "sales_return.approve", (jalur, r.text)
+            assert r.json()["detail"] == denied_message([("sales_return", "approve")]), (jalur, r.text)
     assert (await retur(db, sr))["status"] == "inspected"
     h_apv = await sesi(await akun(await peran_tanpa_acuan({"sales_return": ["view", "approve"]}, label="RQC4 apv")))
     r = await proses_uang(klien, h_apv, sr, {rx["id"]: "store_credit"})
@@ -354,7 +344,7 @@ async def test_RQC4_U8_retur_lama_izin_approve(klien, akun, sesi, peran_tanpa_ac
 
 
 # ═══ U9 — roll Diskon tidak bisa diambil/diterima (carry Task 3) ═══════════════════════════════════════════════════
-async def test_RQC4_U9_roll_diskon_tidak_dipindai(klien, sesi, kepala_admin, db):
+async def test_RQC4_U9_roll_diskon_tidak_dipindai(klien, sesi, kepala_admin, db, dunia):
     from services import return_qc2_flow as qflow
     d3 = await dunia_rqc(db)
     b1, b2 = d3["rolls"]["B1"], d3["rolls"]["B2"]

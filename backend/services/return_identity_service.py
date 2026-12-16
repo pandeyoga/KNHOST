@@ -79,7 +79,7 @@ async def _insert_return_child(child: Dict[str, Any], parent_no: str) -> Dict[st
 
 
 async def restock_identity(ret: Dict[str, Any], item: Dict[str, Any], template: Dict[str, Any],
-                           qty: float, now: str) -> List[Tuple[Dict[str, Any], float, Optional[float]]]:
+                           qty: float, now: str, only_intake: str = "") -> List[Tuple[Dict[str, Any], float, Optional[float]]]:
     """Masukkan roll terkirim yang kembali ke karantina TANPA membuat identitas baru.
 
     Roll utuh (status `delivered`, qty aktual ≈ panjang terkirim) diaktifkan lagi dengan id,
@@ -121,6 +121,12 @@ async def restock_identity(ret: Dict[str, Any], item: Dict[str, Any], template: 
         from services.return_journey_service import physical_warehouse
         live["warehouse_id"] = physical_warehouse(ret, rid) or live.get("warehouse_id")   # LN-081 lokasi scan
         intake = await _intake.find_open(ret["id"], rid)
+        if only_intake:   # RQC-T4 — nilai HANYA karantina retur ini (CAS `finalize`); kalah/berubah → tanpa roll cadangan
+            done = (await _intake.finalize(ret, intake, live, template, hist, actual, now)
+                    if intake and intake["id"] == only_intake else None)
+            if done:
+                out.append(done)
+            continue
         if intake:
             done = await _intake.finalize(ret, intake, live, template, hist, actual, now)
             if done:

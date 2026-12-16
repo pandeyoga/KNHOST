@@ -787,7 +787,8 @@ async def _retry_return_transit_value(doc: Dict[str, Any], actor: Dict[str, Any]
     if not ret:
         raise RuntimeError("Retur asal nilai dalam perjalanan ini tidak ditemukan.")
     if not await rq2.land_transit(ret, doc, (actor or {}).get("name", ""), raise_on_fail=True):
-        raise RuntimeError("Roll belum tiba di gudang KN — nilai dalam perjalanan belum bisa didaratkan.")
+        raise RuntimeError("Nilai dalam perjalanan belum bisa didaratkan: roll belum tiba di gudang KN atau sedang "
+                           "dinilai pengguna lain.")
 
 
 KINDS: Dict[str, Dict[str, Any]] = {

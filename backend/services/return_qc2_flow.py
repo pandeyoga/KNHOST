@@ -180,7 +180,8 @@ def goods_open(ret: Optional[Dict[str, Any]]) -> bool:
     stage = ret.get("goods_stage") or compute_goods_stage(ret, {})[0]
     if stage not in GOODS_TERMINAL:
         return True
-    return any(_stage_of(ret, r) in HELD_STAGES for r in rejected_roll_ids(ret))
+    # RQC-T4 — juga roll berputusan Diskon yang sudah dipegang KN (barang tetap milik pelanggan → dikembalikan)
+    return any(_stage_of(ret, r) in HELD_STAGES for r in rejected_roll_ids(ret) + diskon_roll_ids(ret))
 
 
 async def refresh_goods_stage(return_id: str) -> str:
@@ -221,17 +222,24 @@ STAGES_DISKON_DITOLAK = ("picked_up", "handover", "received")
 PESAN_TIDAK_KEMBALI = "Roll {roll} diputus Diskon — barangnya tidak kembali, tidak di-QC."
 
 
+def tolak_izin_uang(ret: Optional[Dict[str, Any]]) -> HTTPException:
+    """403 penyelesaian per roll menurut alur dokumen: qc2 → kalimat Z6 "memproses uang retur" + header
+    `sales_return.post`; retur lama / tidak ada → kalimat & header `sales_return.approve` PERSIS seperti sebelum RQC."""
+    from access_modules import module_label_of
+    from dependencies import denied
+    if is_qc2(ret):
+        return denied([("sales_return", "post")], detail=(
+            "Anda belum punya akses untuk memproses uang retur ke pelanggan. "
+            f"Minta Admin menambahkan akses '{module_label_of('sales_return')}'."))
+    return denied([("sales_return", "approve")])
+
+
 async def wajib_izin_uang(ret: Dict[str, Any], user: Dict[str, Any]) -> None:
     """Retur qc2 → `sales_return.post`; retur lama → `sales_return.approve` (perilaku & pesan lama). 403 kalimat Z6."""
-    from access_modules import module_label_of
-    from dependencies import denied, has_permission
-    if is_qc2(ret):
-        if not await has_permission(user, "sales_return", "post"):
-            raise denied([("sales_return", "post")], detail=(
-                "Anda belum punya akses untuk memproses uang retur ke pelanggan. "
-                f"Minta Admin menambahkan akses '{module_label_of('sales_return')}'."))
-    elif not await has_permission(user, "sales_return", "approve"):
-        raise denied([("sales_return", "approve")])
+    from dependencies import has_permission
+    pair = ("sales_return", "post") if is_qc2(ret) else ("sales_return", "approve")
+    if not await has_permission(user, *pair):
+        raise tolak_izin_uang(ret)
 
 
 def kondisi_dari_ack(ret: Dict[str, Any]) -> Dict[str, Any]:
@@ -243,6 +251,12 @@ def kondisi_dari_ack(ret: Dict[str, Any]) -> Dict[str, Any]:
     return {"checklist": ret.get("condition_flags") or {}, "flags": ack.get("flags") or [], "note": ack.get("note", ""),
             "decided_by": ack.get("by", ""), "decided_by_id": ack.get("by_id", ""), "decided_at": ack.get("at", ""),
             "source": "approval_ack"}
+
+
+def diskon_roll_ids(ret: Dict[str, Any]) -> List[str]:
+    """Roll klaim yang diputus Finance "Diskon" (barang tetap milik pelanggan): bila sempat dipegang KN, roll itu boleh
+    dipindai `returned` (dikembalikan ke pelanggan) dan menjaga `goods_open` sampai dikembalikan."""
+    return [r for r in _claimed(ret) if _discount(ret, r)]
 
 
 def tolak_roll_diskon(ret: Dict[str, Any], roll_ids: Iterable[str], nos: Dict[str, str]) -> None:

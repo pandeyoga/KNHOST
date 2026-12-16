@@ -766,6 +766,17 @@ def _hide_cost(out: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+async def _izin_uang(request: Request, return_id: str) -> Dict[str, Any]:
+    """RQC-T4 — gerbang pertama penyelesaian per roll: salah satu izin (`approve` retur lama, `post` retur qc2). Ditolak →
+    kalimat & header izin alur retur itu (retur lama: persis seperti sebelum RQC; spec §11 M6)."""
+    try:
+        return await require_any_permission(request, qflow.IZIN_UANG)
+    except HTTPException as e:
+        if e.status_code != 403:
+            raise
+        raise qflow.tolak_izin_uang(await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "flow": 1}))
+
+
 async def _roll_ret(return_id: str, request: Request) -> Dict[str, Any]:
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
@@ -792,7 +803,7 @@ async def roll_settlement_state(return_id: str, request: Request) -> Dict[str, A
 
 @router.post("/sales-returns/{return_id}/roll-settlement/preview")
 async def roll_settlement_preview(return_id: str, payload: RollSettleIn, request: Request) -> Dict[str, Any]:
-    user = await require_any_permission(request, qflow.IZIN_UANG)   # RQC-T4 — qc2: post · alur lama: approve
+    user = await _izin_uang(request, return_id)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     ret = await _roll_ret(return_id, request)
     await qflow.wajib_izin_uang(ret, user)   # RQC-T4
@@ -812,7 +823,7 @@ async def roll_settlement_preview(return_id: str, payload: RollSettleIn, request
 
 @router.post("/sales-returns/{return_id}/roll-settlement")
 async def roll_settlement_execute(return_id: str, payload: RollSettleIn, request: Request) -> Dict[str, Any]:
-    user = await require_any_permission(request, qflow.IZIN_UANG)   # RQC-T4 — qc2: post · alur lama: approve
+    user = await _izin_uang(request, return_id)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     from services import return_exception_service as rex
     ret = await _roll_ret(return_id, request)
@@ -845,7 +856,7 @@ async def roll_settlement_execute(return_id: str, payload: RollSettleIn, request
 
 @router.post("/sales-returns/{return_id}/roll-settlement/{settlement_id}/complete")
 async def roll_settlement_complete(return_id: str, settlement_id: str, request: Request) -> Dict[str, Any]:
-    user = await require_any_permission(request, qflow.IZIN_UANG)   # RQC-T4 — qc2: post · alur lama: approve
+    user = await _izin_uang(request, return_id)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     _r = await _roll_ret(return_id, request)
     await qflow.wajib_izin_uang(_r, user)   # RQC-T4
