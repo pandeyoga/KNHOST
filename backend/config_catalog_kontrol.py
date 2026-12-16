@@ -97,6 +97,7 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     # PLB-T9 — keputusan verifikasi toko menolak pengambil fotonya.
     "customer_verify": ("services/customer_verification.py:putuskan",),
 }
+_TITIK["hapus_bs"] = ("services/bs_penghapusan.py:putuskan",)   # BSK — putusan penghapusan BS menolak pengajunya
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
 
@@ -159,6 +160,7 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "uang_muka_pemasok_langsung": ("supplier_prepayment.approve", "expense_bill.approve"),
     "customer_verify": ("customer.verify",),             # PLB-T9 — pintu `POST /customers/{id}/verification/decide`
 }
+_IZIN["hapus_bs"] = ("bs.approve",)   # BSK — pintu `POST /api/bs/penghapusan/{id}/putuskan`
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
     # sebagai PEMERIKSA izin, padahal katalog ini hanya menyebut siapa pemegangnya.
@@ -355,6 +357,7 @@ _BERTANGGAL: Dict[str, bool] = {
     "uang_muka_pemasok_langsung": False,   # G5-B — dinilai saat diajukan (potret), bukan pada tanggal dokumen
     "customer_verify": False,   # PLB-T9 — dinilai saat keputusan verifikasi, bukan pada tanggal toko didaftarkan
 }
+_BERTANGGAL["hapus_bs"] = False   # BSK — dinilai saat diajukan (potret) dan saat diputus, bukan pada tanggal dokumen
 
 
 def _konvensi(aksi: str) -> Dict[str, Any]:

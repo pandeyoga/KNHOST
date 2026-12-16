@@ -191,6 +191,8 @@ CANONICAL_COLLECTIONS = {
     # ── BSK (Barang BS, spec §6.4) — penurunan nilai roll BS (jenis registri posting `bs_penurunan_nilai`); di dalam
     #    literal karena `verify_posting_coverage` membaca himpunan ini secara statik ──
     "bs_penurunan_nilai",
+    # ── BSK-T10 (spec §6.5) — penghapusan barang BS (jenis registri posting `bs_penghapusan`) ──
+    "bs_penghapusan",
 }
 
 # ── Alias TERLARANG → koleksi kanonik (dari bagian FORBIDDEN ENTITY_REGISTRY) ──

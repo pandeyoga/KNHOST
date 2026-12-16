@@ -4,7 +4,7 @@
 
 Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu edit dokumen?": **semua jenis yang terdaftar di registri cetak** bisa diatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi-nya di Desainer PDF (keputusan O2-1, tahap 1; kolom tabel tahap berikut). Jenis lain tercantum di bawah dengan alasannya.
 
-* Jenis nomor di katalog: **83** · dicetak lewat registri: **35** · tidak dicetak: **31** · ditunda: **17**.
+* Jenis nomor di katalog: **84** · dicetak lewat registri: **35** · tidak dicetak: **32** · ditunda: **17**.
 * Jenis cetak di registri (`DOC_REGISTRY`): **35**.
 
 ## 1. Jenis nomor × cetakan
@@ -76,6 +76,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `btg` | Kedatangan barang RFID | Gudang | `putaway_orders` | — | Tidak dicetak: Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat editor label RFID sendiri. |
 | `pa` | Perintah simpan barang | Gudang | `putaway_orders` | — | Tidak dicetak: Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat editor label RFID sendiri. |
 | `pj` | Tugas cetak label RFID | Gudang | `rfid_print_jobs` | — | Tidak dicetak: Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat editor label RFID sendiri. |
+| `hbs` | Penghapusan barang BS | Gudang | `bs_penghapusan` | — | Tidak dicetak: Penghapusan barang BS: catatan persetujuan internal; barangnya dibuang, bukan dikirim. |
 | `ic` | Transaksi antar-PT | Antar-PT | `interco_transactions` | — | Ditunda (akan dicetak): Transaksi antar-PT: faktur antar-PT sudah lewat Faktur Pajak/Retur Antar-PT; lembar transaksi sendiri belum dirancang. (N3 tahap lanjut) |
 | `ics` | Pelunasan antar-PT | Antar-PT | `interco_settlements` | — | Ditunda (akan dicetak): Pelunasan antar-PT: bukti pelunasan belum dirancang. (N3 tahap lanjut) |
 | `icl` | Pinjaman antar-PT | Antar-PT | `interco_loans` | — | Ditunda (akan dicetak): Pinjaman antar-PT: perjanjian pinjaman belum dirancang. (N3 tahap lanjut) |

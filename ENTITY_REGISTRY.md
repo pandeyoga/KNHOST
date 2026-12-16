@@ -2076,6 +2076,29 @@ Aturan:      PERIKSA (akses PT, roll stok bersisa, grade BS kecuali sumber kiloa
 ⚠️ JANGAN tulis koleksi ini atau menurunkan nilai roll BS dari tempat lain — pakai bs_nilai.turunkan_nilai.
 ```
 
+### bs_penghapusan  [BSK-T10 — pengajuan penghapusan barang BS, BS kiloan]
+```
+Collection:  bs_penghapusan   Prefix: hbs_ (id = "hbs_" + kunci kirim layar; nomor "{KODE PT}/HBS-00001", deret per PT `hbs`)
+Service:     services/bs_penghapusan.py (`ajukan`, `putuskan`, `lanjutkan`, `daftar`) · jurnal gl_service.post_bs_penghapusan lewat
+             post_durable (source_type `bs_penghapusan`, source_id = id dokumen) · panel Posting Gagal: posting_registry.KINDS
+             `bs_penghapusan` (status disetujui + gl_status failed/pending) · antrean Pusat Persetujuan `bs_hapus` (jenis `bs_penghapusan`)
+Router:      routers/bs.py (`POST /api/bs/penghapusan` bs.create · `GET /api/bs/penghapusan[/{id}]` bs.view ·
+             `POST /api/bs/penghapusan/{id}/putuskan` bs.approve)
+Fields:      id · kunci · number · entity_id · status menunggu | disetujui | ditolak | selesai · alasan · items [{roll_id, roll_no, bentuk,
+             product_id, qty, unit, nilai, unit_cost, base_unit_cost, status_sebelum, hasil "" | dihapus | berubah}] · total_nilai ·
+             nilai_dihapus · kontrol_potret (dual_control `hapus_bs`) · diajukan_oleh {id, name} · diajukan_pada · tanggal_ajukan ·
+             diputus_oleh {id, name} · diputus_pada · alasan_putusan · tanggal (tanggal buku putusan) · gl_status pending | posted |
+             failed | not_required · gl_error · gl_failed_at · journal_entry_id · journal_entry_ids · selesai_pada · created_at · updated_at
+Index:       uq_hbs_id — UNIK SEBAGIAN (id) · uq_hbs_number — UNIK SEBAGIAN (entity_id, number) (REQUIRED_UNIQUE_INDEXES) ·
+             ix_hbs_status (entity_id, status, created_at)
+Aturan:      Ajukan: barang BS satu PT, status available/damaged, tidak dipesan → roll `hold` + `bs_hapus_id` (tidak bisa dijual).
+             Setujui: PERIKSA semua barang (masih hold dengan id ini, sisa & nilai sama) + preflight jurnal bila bernilai → CAS dokumen
+             menunggu→disetujui → per barang mutasi `bs_dihapus` + `hold → consumed` (sisa 0) + tag RFID pensiun (`bs_dihapus`) →
+             JURNAL Dr `persediaan.penghapusan` 5-9500 / Cr persediaan (Σ nilai barang yang dihapus; 0 → tanpa jurnal) → selesai.
+             Tolak (alasan wajib): barang kembali ke `status_sebelum`. Kontrol dua orang `kontrol.hapus_bs.*` (potret saat diajukan).
+⚠️ JANGAN tulis koleksi ini atau menghapus barang BS dari tempat lain — pakai bs_penghapusan.ajukan / putuskan.
+```
+
 ### warehouses
 ```
 Collection:  warehouses

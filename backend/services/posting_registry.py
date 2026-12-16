@@ -786,6 +786,13 @@ async def _retry_bs_penurunan_nilai(doc: Dict[str, Any], actor: Dict[str, Any]) 
     await bs_nilai.ulang_penurunan(doc, actor)
 
 
+async def _retry_bs_penghapusan(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:   # BSK
+    """BSK — penghapusan BS yang sudah disetujui tetapi belum selesai (jurnal gagal, atau proses mati sesudah Setujui):
+    barang yang belum dikonsumsi diteruskan, lalu satu jurnal per dokumen. Masih gagal → melempar."""
+    from services import bs_penghapusan
+    await bs_penghapusan.lanjutkan(doc["id"], actor)
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -1130,6 +1137,15 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "roll_no", "amount_field": "selisih",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "bs_penurunan_nilai", "posters": ("post_bs_penurunan_mutu",), "retry": _retry_bs_penurunan_nilai},
+    # ── BSK (spec §9/§10) — penghapusan BS disetujui yang belum selesai (`services/bs_penghapusan.py`): jurnal
+    #    gagal, atau proses mati di antara Setujui dan selesai (`pending`, pola `vendor_bill_aset`); ulang = teruskan
+    #    sisa barang lalu satu jurnal per dokumen. ──
+    "bs_penghapusan": {
+        "label": "Penghapusan BS", "collection": "bs_penghapusan",
+        "failed_query": {"status": "disetujui", "gl_status": {"$in": ["failed", "pending"]}},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "total_nilai",
+        "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
+        "doc_type": "bs_penghapusan", "posters": ("post_bs_penghapusan",), "retry": _retry_bs_penghapusan},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}

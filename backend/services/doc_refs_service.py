@@ -281,6 +281,10 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
     # Stok & ATP › Barang BS (`stock-bs`, PK-44 U01/U13: dirender & menerima fokus).
     _T("bs_penurunan_nilai", "bs_penurunan_nilai", "roll_no", "Penurunan nilai BS", "stock-bs",
        perm=("accounting", "view")),
+    # BSK (spec §6.5/§10) — penghapusan barang BS (jurnal `bs_penghapusan`, source_id = id dokumen). Layar: Barang BS ›
+    # Penghapusan.
+    _T("bs_penghapusan", "bs_penghapusan", "number", "Penghapusan BS", "stock-bs", tab="penghapusan",
+       perm=("bs", "view")),
 ]}
 
 # source_type jurnal → doc_type sumbernya (selain yang namanya sudah sama dengan doc_type). Semua `source_id` di

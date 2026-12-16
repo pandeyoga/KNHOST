@@ -7,7 +7,9 @@ stok lama → `resolve_requested_entity`.
 BSK-T4 (§7.2) — `bs.create` Turunkan ke BS, `bs.approve` Turunkan nilai (`services/bs_regrade.py`; PT = PT roll, roll di
 luar PT pengguna = 404). Nilai buku di jawaban hanya untuk pemegang `costing.view`.
 BSK-T6 (§8) — `order.create` (jual BS): harga jual BS dari Daftar Harga PT untuk layar Jual BS (`services/bs_penjualan`);
-Pesanan BS sendiri dibuat lewat `POST /api/sales-orders` ber-`quality_class: "bs"`."""
+Pesanan BS sendiri dibuat lewat `POST /api/sales-orders` ber-`quality_class: "bs"`.
+BSK-T10 (§9) — Penghapusan BS (`services/bs_penghapusan.py`): `bs.create` ajukan (PT = PT aktif / `entity_id`),
+`bs.view` daftar & rincian (PT pengguna; di luar PT = 404), `bs.approve` putuskan. Nilai buku hanya untuk `costing.view`."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -18,7 +20,7 @@ from pydantic import BaseModel, Field
 from db import db
 from dependencies import audit, has_permission, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope, resolve_requested_entity
-from services import bs_karung, bs_penjualan, bs_regrade, bs_stok
+from services import bs_karung, bs_penghapusan, bs_penjualan, bs_regrade, bs_stok
 from services import warehouse_scope_service as whscope
 
 router = APIRouter(prefix="/api/bs", tags=["bs"])
@@ -192,3 +194,89 @@ async def turunkan_nilai(payload: TurunkanNilaiIn, request: Request) -> Dict[str
                 reason=payload.alasan, scope_entity_id=(docs[0].get("entity_id") if docs else "") or "")
     lihat = await has_permission(actor, "costing", "view")
     return {"penurunan": [_penurunan(d, lihat) for d in docs], "jumlah": len(docs)}
+
+
+# ── BSK-T10 — Penghapusan BS ─────────────────────────────────────────────────────────────────────────────────────────
+class AjukanHapusIn(BaseModel):
+    roll_ids: List[str] = Field(default_factory=list, max_length=500)
+    alasan: str = Field("", max_length=1000)
+    entity_id: str = ""
+    kunci: str = Field(..., min_length=1, max_length=120)
+
+
+class PutuskanHapusIn(BaseModel):
+    setuju: bool
+    alasan: str = Field("", max_length=1000)
+
+
+_BARANG_HAPUS = ("roll_id", "roll_no", "bentuk", "product_id", "qty", "unit", "status_sebelum", "hasil")
+
+
+def _hapus(d: Dict[str, Any], lihat_nilai: bool, pt: Dict[str, str],
+           produk: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Dokumen penghapusan untuk layar (`pt` = nama PT per id). `produk` (rincian) = nama produk per id → baris `items`
+    ikut dikirim."""
+    out = {k: d.get(k) for k in ("id", "number", "entity_id", "status", "alasan", "diajukan_oleh", "diajukan_pada",
+                                 "diputus_oleh", "diputus_pada", "alasan_putusan", "tanggal", "gl_status", "gl_error")}
+    out.update({"pt": pt.get(d.get("entity_id"), ""), "jumlah_barang": len(d.get("items") or []),
+                "dua_orang": bool((d.get("kontrol_potret") or {}).get("dua_orang")),
+                "total_nilai": d.get("total_nilai") if lihat_nilai else None,
+                "nilai_dihapus": d.get("nilai_dihapus") if lihat_nilai else None})
+    if produk is not None:
+        out["items"] = [{**{k: it.get(k) for k in _BARANG_HAPUS}, "produk": produk.get(it.get("product_id"), ""),
+                         **({"nilai": it.get("nilai")} if lihat_nilai else {})} for it in d.get("items") or []]
+    return out
+
+
+async def _hapus_rinci(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    pids = list({it.get("product_id") for it in d.get("items") or [] if it.get("product_id")})
+    produk = {p["id"]: p.get("name", "") for p in await db.products.find(
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(pids) + 1)}
+    return _hapus(d, await has_permission(actor, "costing", "view"), await whscope.entity_name_map(), produk)
+
+
+@router.post("/penghapusan")
+async def ajukan_hapus(payload: AjukanHapusIn, request: Request) -> Dict[str, Any]:
+    """Ajukan hapus barang BS (status `available`/`damaged`, tidak dipesan); barang ditahan sampai diputus."""
+    actor = await require_permission(request, "bs", "create")
+    ctx = await entity_ctx(request)
+    eid = resolve_requested_entity(ctx, payload.entity_id)
+    doc = await bs_penghapusan.ajukan(entity_id=eid, roll_ids=payload.roll_ids, alasan=payload.alasan, actor=actor,
+                                      kunci=payload.kunci)
+    await audit(actor.get("name", ""), "bs_hapus_diajukan", "bs_penghapusan", doc["id"],
+                {"number": doc.get("number"), "barang": [it.get("roll_no") for it in doc.get("items") or []],
+                 "kunci": payload.kunci}, reason=doc.get("alasan") or "", scope_entity_id=eid)
+    return await _hapus_rinci(doc, actor)
+
+
+@router.get("/penghapusan")
+async def daftar_hapus(request: Request, status: str = "", page: int = 1, page_size: int = 50,
+                       entity_id: Optional[str] = None) -> Dict[str, Any]:
+    actor = await require_permission(request, "bs", "view")
+    ctx = await entity_ctx(request)
+    flt = resolve_list_scope("bs_penghapusan", {}, ctx, entity_id)
+    hasil = await bs_penghapusan.daftar(flt, status=status, page=page, page_size=page_size)
+    lihat, pt = await has_permission(actor, "costing", "view"), await whscope.entity_name_map()
+    return {**hasil, "items": [_hapus(d, lihat, pt) for d in hasil["items"]]}
+
+
+@router.get("/penghapusan/{doc_id}")
+async def rinci_hapus(doc_id: str, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "bs", "view")
+    ctx = await entity_ctx(request)
+    doc = await bs_penghapusan.ambil(doc_id)
+    if not doc:
+        raise bs_penghapusan.galat(404, "PENGHAPUSAN_TIDAK_DITEMUKAN")
+    assert_entity_access(doc, "bs_penghapusan", ctx)
+    return await _hapus_rinci(doc, actor)
+
+
+@router.post("/penghapusan/{doc_id}/putuskan")
+async def putuskan_hapus(doc_id: str, payload: PutuskanHapusIn, request: Request) -> Dict[str, Any]:
+    """Setujui (barang habis, beban penghapusan bila bernilai) atau tolak (alasan wajib, barang kembali)."""
+    actor = await require_permission(request, "bs", "approve")
+    doc = await bs_penghapusan.putuskan(doc_id, setuju=payload.setuju, alasan=payload.alasan, actor=actor)
+    await audit(actor.get("name", ""), "bs_hapus_disetujui" if payload.setuju else "bs_hapus_ditolak", "bs_penghapusan",
+                doc_id, {"number": doc.get("number"), "status": doc.get("status"), "gl_status": doc.get("gl_status")},
+                reason=payload.alasan, scope_entity_id=doc.get("entity_id") or "")
+    return await _hapus_rinci(doc, actor)

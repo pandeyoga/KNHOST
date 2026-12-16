@@ -81,6 +81,8 @@ PLB5_INDEKS = 1
 PLB8_INDEKS = 1
 # BSK-T1 — satu dokumen penurunan nilai BS per roll dan kejadian (`bs_penurunan_nilai.uq_bpn_id`).
 BSK1_INDEKS = 1
+# BSK-T10 — satu pengajuan penghapusan BS per kunci kirim + nomor HBS- unik per PT (`uq_hbs_id`, `uq_hbs_number`).
+BSK10_INDEKS = 2
 
 
 def _info_lengkap() -> dict:
@@ -139,13 +141,14 @@ def test_U12_pembanding_indeks():
     # PLB-T5 — + satu kasus toko tanpa belanja terbuka per toko: + PLB5_INDEKS.
     # PLB-T8 — + satu permintaan pegang terbuka per toko: + PLB8_INDEKS.
     # BSK-T1 — + satu penurunan nilai BS per roll dan kejadian: + BSK1_INDEKS.
+    # BSK-T10 — + satu pengajuan penghapusan BS per kunci, nomor HBS- unik per PT: + BSK10_INDEKS.
     assert len(indexes.REQUIRED_UNIQUE_INDEXES) == (9 + PK40_INDEKS + 1 + PMT1_INDEKS + CRT1_INDEKS + PK31_INDEKS
                                                     + PMT2_INDEKS + PK39_INDEKS + AGT3_INDEKS + KMT1_INDEKS
                                                     + PYT1_INDEKS + PYT2_INDEKS + CRT2_INDEKS + PMT4_INDEKS + PYT3_INDEKS
                                                     + KMT3_INDEKS + KMT4_INDEKS + KA2_INDEKS + KA6_INDEKS + BTP5_INDEKS
                                                     + LB4_INDEKS + F11_INDEKS + KB22_INDEKS + G5B_INDEKS
                                                     + G6A_INDEKS + PLG2_INDEKS + PLB5_INDEKS + PLB8_INDEKS
-                                                    + BSK1_INDEKS)
+                                                    + BSK1_INDEKS + BSK10_INDEKS)
 
 
 async def test_U13_mode_enforce_dan_warn(aplikasi, monkeypatch):

@@ -316,6 +316,8 @@ SCOPED_COLLECTIONS = {
 }
 # BSK (Barang BS, spec §6.4) — penurunan nilai roll BS: dokumen satu PT (`entity_id` = PT pemilik roll).
 SCOPED_COLLECTIONS |= {"bs_penurunan_nilai"}
+# BSK-T10 (spec §6.5) — pengajuan penghapusan barang BS: dokumen satu PT (`entity_id` = PT pemilik barang).
+SCOPED_COLLECTIONS |= {"bs_penghapusan"}
 
 # Temuan lama #19 — koleksi Tanya KN (ai_*) TIDAK disaring per entitas melainkan per PENGGUNA
 # (setiap baca wajib memakai `user_id` pemilik; admin boleh lintas pengguna). Hasil kueri sudah

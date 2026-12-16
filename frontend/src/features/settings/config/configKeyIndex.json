@@ -2626,6 +2626,14 @@
    "persetujuan",
    "dua-orang-penjualan"
   ],
+  "kontrol.hapus_bs.min_orang": [
+   "persetujuan",
+   "dua-orang-gudang"
+  ],
+  "kontrol.hapus_bs.batas_nominal": [
+   "persetujuan",
+   "dua-orang-gudang"
+  ],
   "kontrol.kas_keluar_manual.batas_harian": [
    "persetujuan",
    "dua-orang-kas"

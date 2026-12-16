@@ -106,6 +106,10 @@ DOOR_EXPLICIT: Dict[str, str] = {
     "supplier_advance_cutover.py::/api/uang-muka-pemasok/pindah/{usulan_id}/tolak":
         "Menolak usulan pindah saldo uang muka pemasok dengan alasan (izin accounting.manage) — keputusan orang atas "
         "`supplier_advance_cutovers` berstatus `menunggu`.",
+    # BSK-T10 — Penghapusan BS: pintu berbahasa Indonesia (`putuskan` = setujui/tolak dengan `setuju`).
+    "bs.py::/api/bs/penghapusan/{doc_id}/putuskan":
+        "Setujui/tolak pengajuan penghapusan barang BS (izin bs.approve; pengaju ≠ pemutus dijaga "
+        "`kontrol.hapus_bs`) — keputusan orang atas `bs_penghapusan` berstatus `menunggu`.",
 }
 
 #: pintu → kunci antrean MEJA KERJA (`backend/services/work_desk_service.py`, `_queue("<kunci>", …)`) yang memuat
@@ -247,6 +251,9 @@ DOOR_QUEUE: Dict[str, str] = {
     # Reimbursement) + jenis `approval_kinds` `reimbursement` + `guard_door`.
     "reimbursements.py::/api/kas-kecil/reimbursement/{doc_id}/approve": "reimbursement",
     "reimbursements.py::/api/kas-kecil/reimbursement/{doc_id}/reject": "reimbursement",
+    # BSK-T10 — pengajuan penghapusan barang BS menunggu persetujuan: baris QUEUES `bs_hapus` (layar Stok & ATP › Barang
+    # BS › Penghapusan) + jenis `approval_kinds` `bs_penghapusan` + `guard_door` (pintu di `DOOR_EXPLICIT`).
+    "bs.py::/api/bs/penghapusan/{doc_id}/putuskan": "bs_hapus",
 }
 
 #: pintu yang SENGAJA tak punya antrean — alasannya WAJIB ditulis (dan diperiksa).

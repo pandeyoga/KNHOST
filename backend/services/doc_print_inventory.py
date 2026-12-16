@@ -93,6 +93,7 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     "btg": _tdc(_RFID),
     "pa": _tdc(_RFID),
     "pj": _tdc(_RFID),
+    "hbs": _tdc("Penghapusan barang BS: catatan persetujuan internal; barangnya dibuang, bukan dikirim."),   # BSK-T10
     # Antar-PT
     "ic": _tunda("Transaksi antar-PT: faktur antar-PT sudah lewat Faktur Pajak/Retur Antar-PT; lembar transaksi sendiri belum dirancang.", "N3 tahap lanjut"),
     "ics": _tunda("Pelunasan antar-PT: bukti pelunasan belum dirancang.", "N3 tahap lanjut"),

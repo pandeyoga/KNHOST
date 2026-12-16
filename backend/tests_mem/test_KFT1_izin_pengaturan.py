@@ -278,6 +278,9 @@ PLB9_KUNCI_KONTROL = 1
 # juga terbuka bagi pemegang izin `accounting` (U14, `VIEW_RESOURCE_OVERRIDES`).
 BSK1_KUNCI = 2
 BSK8_KUNCI = 1   # BSK-T8 — `insentif.hitung_penjualan_bs` (izin `incentive.configure`)
+# BSK-T10 — aksi kontrol dua orang `hapus_bs` (penghapusan barang BS, bernominal) menambah
+# `kontrol.hapus_bs.min_orang` dan `kontrol.hapus_bs.batas_nominal`, berizin `settings.manage`.
+BSK10_KUNCI_KONTROL = 2
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -321,7 +324,8 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + KA1_KUNCI + BTP_KUNCI + LBT1_KUNCI + LB_R18_KUNCI + F1_KUNCI + KB13_KUNCI_KONTROL + KB14_KUNCI_KONTROL \
         + KB22_KUNCI_KONTROL + KB31_KUNCI + KB33_KUNCI_KONTROL + KB43_KUNCI_KONTROL + G2C1_KUNCI_KONTROL + G2A_KUNCI \
         + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL + G4E_KUNCI + G4B_KUNCI_KONTROL + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
-        + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL
+        + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
+        + BSK10_KUNCI_KONTROL
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -365,7 +369,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + G2C1_KUNCI_KONTROL + G2A_KUNCI + G2B_KUNCI + G2D_KUNCI_SETTINGS + G2D_KUNCI_LAIN \
         + G3E2_KUNCI + G3E1_KUNCI + G4E_KUNCI + G4B_KUNCI_KONTROL + G5D_KUNCI + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6C_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
-        + BSK1_KUNCI + BSK8_KUNCI
+        + BSK1_KUNCI + BSK8_KUNCI + BSK10_KUNCI_KONTROL
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

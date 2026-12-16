@@ -1379,6 +1379,15 @@ REQUIRED_UNIQUE_INDEXES += [
     {"collection": "bs_penurunan_nilai", "name": "uq_bpn_id", "label": "satu penurunan nilai BS per roll dan kejadian",
      "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
      "finder": _finder_dup("bs_penurunan_nilai", '{id:{$gt:""}}', '"$id"', "$_id")},
+    # BSK-T10 (spec §15) — satu pengajuan penghapusan BS per `kunci` (`id = hbs_{kunci}`: kirim ulang / klik ganda jatuh
+    # ke dokumen yang sama) dan nomor HBS- unik per PT. Koleksi baru → data lama tidak kembar.
+    {"collection": "bs_penghapusan", "name": "uq_hbs_id", "label": "satu pengajuan penghapusan BS per kunci kirim",
+     "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
+     "finder": _finder_dup("bs_penghapusan", '{id:{$gt:""}}', '"$id"', "$_id")},
+    {"collection": "bs_penghapusan", "name": "uq_hbs_number", "label": "nomor penghapusan BS per PT",
+     "keys": [("entity_id", 1), ("number", 1)], "partial": {"number": dict(_NONEMPTY)},
+     "finder": _finder_dup("bs_penghapusan", '{number:{$type:"string",$gt:""}}', '{e:"$entity_id",n:"$number"}',
+                           "$id")},
 ]
 
 # BSK (spec §15) — indeks non-unik bernama tetap untuk Barang BS (bukan nama `kn_…` otomatis): `collection`, `name`,
@@ -1390,6 +1399,9 @@ BSK_INDEXES: List[Dict[str, Any]] = [
      "keys": [("owner_entity_id", A), ("grade", A), ("status", A)]},
     {"collection": "inventory_rolls", "name": "ix_bs_asal_ref", "keys": [("bs_asal.ref_id", A)],
      "partial": {"bs_asal.ref_id": {"$exists": True}}},
+    # BSK-T10 — daftar Penghapusan BS (saringan status, terbaru dulu) dan antrean `bs_hapus`.
+    {"collection": "bs_penghapusan", "name": "ix_hbs_status",
+     "keys": [("entity_id", A), ("status", A), ("created_at", A)]},
 ]
 
 

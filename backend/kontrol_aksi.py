@@ -143,3 +143,6 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # di PT boleh memutus sendiri, tercatat.
     _a("customer_verify", "Verifikasi toko", "B", "2", False, _PJ),
 ]
+# BSK (BS kiloan, spec §11) — memutus pengajuan penghapusan barang BS; pembanding = PENGAJU (`diajukan_oleh`);
+# bernominal = nilai buku barang yang dihapus (`total_nilai`). Kelompok C, bawaan SATU orang.
+KONTROL_AKSI.append(_a("hapus_bs", "Penghapusan barang BS", "C", "1", True, _GD))

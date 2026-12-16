@@ -3342,6 +3342,30 @@ async def post_bs_penurunan_mutu(*, doc_id: str, entity_id: str, amount: float, 
         created_by="system", source_label=label)
 
 
+# ── BSK (Barang BS, spec §9/§10) — penghapusan barang BS yang masih bernilai; dipanggil `services/bs_penghapusan.py`
+#    lewat `post_durable` (jenis registri `bs_penghapusan`). Barisnya dipakai juga langkah PERIKSA. ──
+def baris_bs_penghapusan(amount: float, label: str) -> List[Dict[str, Any]]:
+    return [{"account_key": "persediaan.penghapusan", "debit": amount, "credit": 0.0,
+             "description": f"Beban penghapusan BS {label}"},
+            {"account_code": ACC_PERSEDIAAN, "debit": 0.0, "credit": amount,
+             "description": f"Penghapusan persediaan BS {label}"}]
+
+
+async def post_bs_penghapusan(*, doc_id: str, entity_id: str, amount: float, label: str,
+                              date: str = "") -> Optional[Dict[str, Any]]:
+    """BSK — Dr Beban penghapusan persediaan (`persediaan.penghapusan`) / Cr Persediaan sebesar `amount` (Σ nilai buku
+    barang yang dihapus). Satu jurnal per dokumen penghapusan (`source_type="bs_penghapusan"`, `source_id=doc_id`);
+    nominal 0 → None (tanpa jurnal)."""
+    amount = round(float(amount or 0), 2)
+    if not doc_id or amount <= EPS or await _already_posted("bs_penghapusan", doc_id):
+        return None
+    await seed_default_coa()
+    return await _insert_entry(
+        lines=baris_bs_penghapusan(amount, label), description=f"Penghapusan BS {label}",
+        date=date or now_iso(), source_type="bs_penghapusan", source_id=doc_id, entity_id=entity_id or "",
+        created_by="system", source_label=label)
+
+
 async def post_sample_material_issue(*, movement_id: str, entity_id: str, amount: float,
                                      label: str = "", note: str = "",
                                      date: str = "",

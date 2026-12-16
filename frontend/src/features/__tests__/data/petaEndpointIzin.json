@@ -52,6 +52,8 @@
 "GET /bs/harga": {"salah_satu": [], "semua": [["order", "create"]]},
 "GET /bs/jenis": {"salah_satu": [], "semua": [["bs", "view"]]},
 "GET /bs/karung": {"salah_satu": [], "semua": [["bs", "view"]]},
+"GET /bs/penghapusan": {"salah_satu": [], "semua": [["bs", "view"]]},
+"GET /bs/penghapusan/*": {"salah_satu": [], "semua": [["bs", "view"]]},
 "GET /bs/stok": {"salah_satu": [], "semua": [["bs", "view"]]},
 "GET /bukti-kas/*": {"salah_satu": [], "semua": [["cash_voucher", "view"]]},
 "GET /bukti-kas/calon": {"salah_satu": [], "semua": [["cash_voucher", "create"]]},

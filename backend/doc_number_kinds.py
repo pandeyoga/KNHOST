@@ -135,6 +135,8 @@ KINDS_LIST: List[Dict[str, Any]] = [
     _k("btg", "Kedatangan barang RFID", "Gudang", "putaway_orders", "btg_number", "BTG", scope=_B, locked=True),
     _k("pa", "Perintah simpan barang", "Gudang", "putaway_orders", "pa_number", "PA", scope=_B, locked=True),
     _k("pj", "Tugas cetak label RFID", "Gudang", "rfid_print_jobs", "job_number", "PJ", scope=_B, locked=True),
+    # BSK-T10 — pengajuan penghapusan barang BS (per PT).
+    _k("hbs", "Penghapusan barang BS", "Gudang", "bs_penghapusan", "number", "HBS-"),
     # ── Antar-PT ───────────────────────────────────────────────────────────────────────────────────────────────────
     _k("ic", "Transaksi antar-PT", "Antar-PT", "interco_transactions", "number", "IC-"),
     _k("ics", "Pelunasan antar-PT", "Antar-PT", "interco_settlements", "number", "ICS-"),

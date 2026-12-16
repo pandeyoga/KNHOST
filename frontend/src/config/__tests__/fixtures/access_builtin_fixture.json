@@ -576,7 +576,8 @@
     "pengeluaran_kas_kecil",
     "reimbursement",
     "uang_muka_pemasok_langsung",
-    "customer_verify"
+    "customer_verify",
+    "hapus_bs"
    ],
    "qc": [
     "view",

@@ -186,6 +186,8 @@ EXPECT = {
     "customer_claim": ("customer_claim_requests", {"status": "diajukan"}),
     # PLB-T9 — verifikasi toko menunggu keputusan Admin Sales.
     "customer_verification": ("customers", {"verification.status": "menunggu"}),
+    # BSK-T10 — pengajuan penghapusan barang BS menunggu persetujuan.
+    "bs_hapus": ("bs_penghapusan", {"status": "menunggu"}),
 }
 
 

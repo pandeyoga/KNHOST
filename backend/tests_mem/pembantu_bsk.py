@@ -195,6 +195,16 @@ async def ambil_kirim(klien, h: Dict[str, str], db, so_id: str, krg: List[Dict[s
     return await shs.dispatch_order_batch(so_id, t["warehouse_id"], "Uji BSK")
 
 
+# ── BSK-T10 — penghapusan BS ─────────────────────────────────────────────────────────────────────────────────────────
+async def tag_aktif(db, r: Dict[str, Any]) -> str:
+    """Tag RFID `active` yang menunjuk roll/karung `r` (`rfid_tags` + `inventory_rolls.rfid_tag_id`). → id tag."""
+    tid = uid("tag")
+    await db.rfid_tags.insert_one({"id": tid, "epc": f"E2BSK{uuid.uuid4().hex[:19].upper()}", "status": "active",
+                                   "roll_id": r["id"], "created_at": now_iso()})
+    await db.inventory_rolls.update_one({"id": r["id"]}, {"$set": {"rfid_tag_id": tid}})
+    return tid
+
+
 @contextmanager
 def baris_grn_tiruan():
     """Penyesuai database tiruan: mongomock tidak mendukung `array_filters`, yang dipakai
