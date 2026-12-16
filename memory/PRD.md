@@ -684,6 +684,17 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   **laporan pergerakan** `/api/customer-movement/*` + tab di hub CRM; Tanya KN diselaraskan. Pengaturan baru `pelanggan.hari_tanpa_belanja`,
   `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`, `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` — **semua bawaan mati / "Hanya laporan"**.
   Pintu `pindah_pengelola` + `harap_sales_id` (penjaga atomik). Langkah pemilik & yang ditunda ada di berkas hasil.
+- 2026-12-17 GRG **greige keluar per yard** (spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md`, hasil
+  `docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`, commit `c4b65a5d..` `[GRG-T1…T8]`, belum di-push/produksi):
+  **toleransi kirim bahan makloon** per PT `makloon.toleransi_kirim_pct` (bawaan **3 %**, Pembelian › Makloon: kirim bahan) —
+  semua kiriman dari gudang sendiri (jumlah, pilih roll, daftar kirim) di luar batas → 409 `DI_LUAR_TOLERANSI` kecuali disetujui
+  pemegang izin baru `makloon_order.approve_issue_deviation` (bawaan admin/manager/finance) dengan alasan; persetujuan dipotret di
+  `issue_deviation.persetujuan`. **Saran roll utuh** (subset-sum terdekat jumlah SPK, cadangan SPK ini → FIFO, greige tidak dipotong,
+  roll tanpa tag/panjang tidak disarankan). **Daftar kirim** `makloon_issue_plans` (satu aktif per langkah, `rev`, setujui selisih,
+  kirim idempoten, sinkron saat dibaca; tidak mengunci roll). **Cek muat C5** jenis tugas `outbound_makloon` (sesi
+  `rfid_verify_sessions` kind `makloon_loading`): hanya roll daftar yang terbaca alat yang dicatat keluar, roll bukan daftar =
+  KEMBALIKAN, roll tak terbaca = tidak dimuat; APK **0.3.0-lab** (kartu target), APK < 0.3.0 tidak melihat jenis baru. Layar web di
+  kartu langkah Order Makloon + baris Radio C5 "Cek muat makloon". Perubahan perilaku sejak rilis + langkah uji alat pemilik di berkas hasil.
 
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.

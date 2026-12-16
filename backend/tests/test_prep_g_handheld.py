@@ -259,7 +259,9 @@ def test_device_identity_and_binding(world, device, op):
     cfg = r.json()
     whs = {w["id"] for w in cfg["device"]["warehouses"]}
     assert {WH_A, WH_B, WH_R} <= whs and WH_X not in whs, "cakupan perangkat = site gudangnya"
-    assert cfg["profile"]["commissioned"] is False and cfg["server_time"] and len(cfg["kinds"]) == 8
+    # GRG-T5 — jenis ke-9 `outbound_makloon` (Keluar · Makloon); tampil karena alat baru belum melaporkan versi APK
+    # (versi yang diketahui < 0.3.0 menyembunyikannya, `handheld_makloon.saring`).
+    assert cfg["profile"]["commissioned"] is False and cfg["server_time"] and len(cfg["kinds"]) == 9
     assert code_of(requests.get(f"{HH}/device/config", timeout=30)) == "DEVICE_KEY_REQUIRED"
     assert code_of(requests.get(f"{HH}/device/config", headers={"X-Device-Key": "dk_salah"}, timeout=30)) == "DEVICE_KEY_INVALID"
     g = requests.get(f"{HH}/device/config", headers={"X-Device-Key": KEY_GATE}, timeout=30)

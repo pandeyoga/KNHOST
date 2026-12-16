@@ -2,7 +2,9 @@
 
 Untuk operator gudang, supervisor, dan admin gudang. Istilah layar mengikuti ERP (Putaway Order, Final Loading Check,
 Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app bar biru "Halo, nama", kartu, tab bawah).
-**LAB:** sudah diuji di Chainway C5 ke ERP lokal (7 Des 2026); commissioning lengkap per unit tetap lewat dokumen 03.
+**LAB:** versi **0.2.0-lab** sudah diuji di Chainway C5 ke ERP lokal (7 Des 2026); **0.3.0-lab** (Kirim makloon, §4a)
+**belum diuji di alat** — uji alat = langkah pemilik (`docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`).
+Commissioning lengkap per unit tetap lewat dokumen 03.
 
 ## 1. Sekali per unit — admin ERP (provisioning)
 1. ERP → perangkat handheld: buat perangkat (`POST /api/handheld/devices`, admin) — nama, **gudang induk**, cakupan:

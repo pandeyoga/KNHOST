@@ -131,7 +131,10 @@ def _http_error(coro):
 def test_issue_by_picked_rolls_qty_is_sum_and_estimate_scaled():
     r1, r2, r3 = _roll(P_BLUE, WH_SRC, 40), _roll(P_BLUE, WH_SRC, 35.5), _roll(P_BLUE, WH_SRC, 30)
     oid = _order([(P_BLUE, P_BLACK, 100)])
-    order = run(mko.issue_step(oid, 1, from_warehouse_id=WH_SRC, roll_ids=[r1["id"], r2["id"]], actor_name="uji"))
+    # GRG (toleransi kirim 3 %): 75,5 dari 100 = −24,5 % di luar batas 97–103 → wajib persetujuan pemegang izin
+    # `makloon_order.approve_issue_deviation` + alasan ≥ 5 huruf (tanpa itu 409 `DI_LUAR_TOLERANSI`).
+    order = run(mko.issue_step(oid, 1, from_warehouse_id=WH_SRC, roll_ids=[r1["id"], r2["id"]], actor_name="uji",
+                               can_approve_deviation=True, deviation_reason="Uji kiriman parsial"))
     st = order["steps"][0]
     assert st["status"] == "issued" and st["issue_mode"] == "rolls"
     assert st["input_qty"] == 75.5                                    # Σ panjang roll terpilih, satuan dasar

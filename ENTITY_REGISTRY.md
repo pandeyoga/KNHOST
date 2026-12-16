@@ -42,6 +42,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Rute Produk (MP-T1) | `product_routes` | `routers/product_routes.py` | — (dict, divalidasi `product_route_service.validate`) | `FamilyRoutesTab` (Master Produk › induk › Rute) |
 | Order Makloon (Subkontrak) | `makloon_orders` | `routers/makloon_orders.py`, `services/makloon_order_service.py` | — | `MakloonOrdersView`, `MakloonOrderCreateModal` (Pembelian → PO → tab Order Makloon) |
 | Aturan Hasil Makloon (G5-D) | `makloon_yield_rules` | `routers/makloon_hasil.py`, `services/makloon_hasil_service.py` | `AturanIn` (router) | `MakloonYieldRulesView` (Pembelian → Master Pembelian → Aturan Hasil Makloon) |
+| Daftar Kirim Bahan Makloon (GRG) | `makloon_issue_plans` | `routers/makloon_daftar_kirim.py`, `services/makloon_daftar_kirim.py`, `services/makloon_cek_muat.py`, `services/handheld_makloon.py` | model di router (`DaftarKirimIn`, `AlasanIn`, `SetujuiIn`, `KirimDaftarIn`) | `MkoDaftarKirimSlot`/`Panel`/`Modal` (kartu langkah Order Makloon); C5 jenis tugas `outbound_makloon` |
 | Document Template | `document_templates` | `routers/documents.py` | `TemplatePayload` | `DocumentsView`, `AdminView` (tab Templates) |
 | Generated Document | `generated_documents` | `routers/documents.py` | `DocumentGenerate` | `DocumentsView` |
 | Permission Settings | `permission_settings` | `routers/admin.py` | `PermissionUpdate` | `AdminView` (tab Permissions) |
@@ -5798,3 +5799,94 @@ Cadangan bahan (produk × PT) untuk PR/MKO makloon (`services/material_reservati
 
 ⚠️ **JANGAN** mengunci cadangan makloon di field roll lain (`reserved_ref`, `makloon_hold`, …) — pakai
 `makloon_roll_lock` (CAS per roll + cermin). Pengurang angka stok tetap satu: `stock_figures`.
+
+## GRG — Greige keluar per yard: daftar kirim bahan makloon, toleransi kirim, cek muat C5 (16–17 Des 2026)
+
+Spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md` (§6–§8), hasil
+`docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`.
+
+### makloon_issue_plans  [GRG-T3 IMPLEMENTED — daftar kirim roll utuh per langkah SPK]
+```
+Collection:  makloon_issue_plans         Prefix: mip_    Nomor: "<mko_number>/L<seq>" (tampilan, tidak unik)
+Scope:       SCOPED (entity_id = PT SPK)
+Service:     services/makloon_daftar_kirim.py (simpan/ganti ber-rev, batal, setujui selisih, kirim dari daftar, sinkron
+             saat dibaca) · services/makloon_cek_muat.py (sesi cek muat C5) · services/handheld_makloon.py (jenis tugas
+             C5 `outbound_makloon`) · services/makloon_roll_saran.py (saran roll utuh, dipotret ke `saran`)
+Router:      routers/makloon_daftar_kirim.py (prefix /api):
+             GET  /makloon-orders/{id}/steps/{seq}/roll-suggestion        (makloon_order.view)
+             GET  /makloon-orders/{id}/steps/{seq}/issue-plan             (makloon_order.view)  → {plan|null}
+             POST /makloon-orders/{id}/steps/{seq}/issue-plan             (makloon_order.issue) {warehouse_id, roll_ids, rev?}
+             POST …/issue-plan/cancel {alasan}                            (makloon_order.issue)
+             POST …/issue-plan/check/cancel {alasan}                      (makloon_order.issue)
+             POST …/issue-plan/approve {alasan, rev?}                     (makloon_order.approve_issue_deviation)
+             POST …/issue-plan/issue {alasan_selisih?, rev?}              (makloon_order.issue; idempoten Idempotency-Key)
+Key Fields:  id, nomor, mko_id, mko_number, step_seq (int), entity_id, warehouse_id, product_id, product_name, unit,
+             makloon_id, makloon_name,
+             rolls[{roll_id, roll_no, epc, length, lot, bin_code, asal: saran|tambahan}] (urut rak lalu nomor roll),
+             saran{roll_ids, total_qty, status, dibuat_pada}|null (potret saran asli),
+             status draft|loading|checked|issued|cancelled, aktif: true (field DIHAPUS saat issued/cancelled),
+             rev (int; naik tiap simpan), session_id|null, check{…}|null, checks_riwayat[≤ 20],
+             approval{by, by_id, at, alasan, qty, rencana, bawah, atas, toleransi_pct, selisih_pct, roll_ids,
+               session_id}|null,
+             issued{at, by, qty, roll_ids, lanjut_aman?}|null, cancel{at, by, alasan, otomatis?}|null,
+             created_at, created_by, created_by_id, updated_at, history[{at, event, by, note}] (≤ 100)
+  check (hasil cek muat C5, spec §8.1): {session_id, result clean|with_issues|simulated, shipped_roll_ids, shipped_qty,
+             shipped_count, tidak_dimuat[{roll_id, roll_no, length, alasan tidak_terbaca|manual|tanpa_tag}],
+             kembalikan[{epc, roll_no, sumber asing|ditolak, …}], excluded_count, nearby_count,
+             manifest[{roll_id, length}], dalam_toleransi, selisih_qty, selisih_pct, checked_at, checked_by, device}
+Index:       uq_mip_active — UNIK WAJIB (mko_id, step_seq) parsial {aktif: true} (REQUIRED_UNIQUE_INDEXES, mode enforce
+             aman: koleksi baru) · (entity_id, status, warehouse_id) · (mko_id, step_seq) · id unik-parsial
+Aturan:      target & batas TIDAK disimpan — dihitung saat dibaca dari step.input_qty + `makloon.toleransi_kirim_pct`;
+             hanya `approval` dan `check` memotret angka. Daftar TIDAK mengunci roll (KP-3): kirim memvalidasi ulang
+             (`block_reason`) dan 409 menyebut nomor roll. Kirim dari `checked` = hanya roll terbaca (`shipped_roll_ids`),
+             manifest panjang dibandingkan (ROLL_BERUBAH_SESUDAH_CEK). Langkah dikirim lewat jalur lama / SPK batal →
+             daftar `cancelled` otomatis saat dibaca (`sinkron`; roll identik → `issued` lanjut aman).
+Audit:       makloon_issue_plan_saved|_cancelled|_approved|_issued|_check_started|_checked|_check_cancelled
+             (entity_type makloon_issue_plan), makloon_issue_check_completed (C5, entity makloon_order).
+⚠️ JANGAN BUAT: koleksi kunci roll daftar kirim kedua (pakai `length_reservations`/`makloon_roll_lock` bila kelak perlu),
+   makloon_loading_lists, issue_lists, palet_* (keputusan pemilik: per roll, tanpa entitas palet).
+```
+
+### rfid_verify_sessions — kind `makloon_loading`  [GRG-T4/T5]
+```
+Kind baru di koleksi sesi verifikasi RFID yang sama dengan cek muat SO (`rfid_print_service.scan_session` generik per kind).
+Writer:      services/makloon_cek_muat.py (mulai / selesai / batal_cek / segarkan_harapan); pindaian C5 lewat
+             handheld_sync (SESSION_KIND["outbound_makloon"] = "makloon_loading") + handheld_range (LOADING_KINDS).
+Fields:      id rvs_…, kind "makloon_loading", plan_id (= makloon_issue_plans.id), nomor, mko_id, mko_number, step_seq,
+             owner_entity_id (= PT daftar), warehouse_id, print_job_id null,
+             expected[{epc, roll_id, roll_no, sku, product_name}] (roll daftar bertag AKTIF), untagged[], untagged_count,
+             scanned_epcs, scan_sources, proof_epcs?, manual_epcs?, simulated_epcs?, excluded_reads?, nearby_reads?,
+             rejected_exclusions?, scan_ranges?, expected_refreshed_at?, missing[], extra[],
+             status open|completed|cancelled, result, completed_by, device_name, cancel_reason, cancelled_by
+             TANPA order_id (audit radio → makloon_order/mko_id lewat handheld_range._sasaran_audit).
+Aturan:      bukti = pindaian perangkat; manual bukan bukti; roll daftar tak terbaca = `tidak_dimuat` (tidak mengotori
+             hasil, KP-10); asing kuat tak dikeluarkan + pengecualian ditolak ERP = `kembalikan` (kotor).
+```
+
+### makloon_orders.steps[].issue_deviation.persetujuan  [GRG-T1]
+```
+Field baru (hanya tulisan baru) bila kiriman dari gudang sendiri di luar toleransi lolos karena persetujuan:
+  {sumber: "daftar_kirim"|"langsung", oleh, alasan, pada, toleransi_pct, bawah, atas, qty, rencana, selisih_pct}
+  daftar_kirim = approval daftar kirim cocok roll & qty (|Δ| ≤ 0,01; batas dari potret persetujuan);
+  langsung = pelaku ber-izin `makloon_order.approve_issue_deviation` + `deviation_reason` (MakloonIssueIn, ≥ 5 huruf).
+  Riwayat SPK: event `issue_deviation_approved`. Terusan dari mitra (`sent_from`) tidak dinilai.
+Pengaturan:  `makloon.toleransi_kirim_pct` (pct, bawaan 3, 0–50, global/PT, Pusat Pengaturan › Pembelian › Makloon: kirim bahan).
+Izin:        `makloon_order.approve_issue_deviation` "Setujui kirim bahan di luar toleransi" (bawaan admin, manager, finance).
+```
+
+### Kode galat GRG (detail `{code, message, …}`, dibaca layar lewat `apiErrorText`)
+```
+Penjaga & saran:  DI_LUAR_TOLERANSI (409; + qty, rencana, bawah, atas, toleransi_pct, satuan, bisa_setujui),
+                  JUMLAH_SPK_KOSONG (400)
+Simpan daftar:    ROLL_TANPA_TAG, PANJANG_BELUM_TERVERIFIKASI (juga panjang kosong), SATUAN_ROLL_BERBEDA (400),
+                  ROLL_TIDAK_BISA_DIKIRIM (kode HTTP dari block_reason / 400), DAFTAR_KIRIM_BERUBAH (409),
+                  LANGKAH_SUDAH_DIKIRIM (409), SPK_DIBATALKAN (409, di luar spec)
+Aksi daftar:      DAFTAR_KIRIM_TIDAK_ADA (404), CEK_MUAT_BERJALAN (409), PERSETUJUAN_TIDAK_PERLU (409)
+Kirim dari cek:   CEK_MUAT_TIDAK_BERSIH, CEK_MUAT_SIMULASI, ROLL_BERUBAH_SESUDAH_CEK, TIDAK_ADA_ROLL_TERBACA (409)
+Sesi cek muat:    CEK_MUAT_TIDAK_BERLAKU, CEK_MUAT_TIDAK_BERJALAN, CEK_MUAT_SEDANG_DISELESAIKAN (409),
+                  SESI_CEK_TIDAK_ADA (404), DI_LUAR_ENTITAS (403)  — di luar daftar spec, pola sama
+C5 (handheld):    pola jenis lain: DOC_CLOSED (konflik batch/complete), DOC_NOT_FOUND, SESSION_REQUIRED,
+                  SESSION_NOT_FOUND, SESSION_MISMATCH
+Kode alasan saran (`tidak_disarankan[].kode`, bukan galat HTTP): TANPA_TAG, PANJANG_BELUM_TERVERIFIKASI, PANJANG_KOSONG,
+                  SATUAN_BERBEDA, TERTAHAN
+```
