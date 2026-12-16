@@ -4257,10 +4257,12 @@ async def post_return_manifest_cost(*, manifest: Dict[str, Any], rev: int) -> Op
     `retur.ongkir_ppn_masukan` bila ada PPN) / Cr akun bayar pilihan Finance (`cost.pay_account_code`, akun tetap) atau
     `retur.ongkir_pembayaran`. Bagian pelanggan dipotong di nota kredit (Cr `retur.ongkir_pendapatan`), bukan di sini.
     Idempoten per (`return_manifest`, `<kiriman>:<rev>`); ubah biaya = `reverse_document` revisi lama + revisi baru
-    (`return_manifest_cost.set_cost`). Revisi bukan revisi biaya terkini → ditolak. Dipanggil HANYA di dalam
-    `post_durable`."""
+    (`return_manifest_cost.set_cost`). Revisi bukan revisi biaya terkini di basis data → ditolak. Dipanggil HANYA di
+    dalam `post_durable`."""
     mid, cost = manifest.get("id") or "", manifest.get("cost") or {}
-    if int(cost.get("rev") or 0) != int(rev):
+    tersimpan = ((await db.return_manifests.find_one({"id": mid}, {"_id": 0, "cost.rev": 1}) or {}).get("cost")
+                 or {}).get("rev")   # revisi TERKINI di basis data (salinan pemanggil bisa basi)
+    if int(cost.get("rev") or 0) != int(rev) or int(tersimpan or 0) != int(rev):
         raise ValueError(f"Biaya kiriman {manifest.get('number', '')} sudah diubah (revisi {cost.get('rev')}); jurnal "
                          f"revisi {rev} tidak diterbitkan.")
     sid = f"{mid}:{int(rev)}"

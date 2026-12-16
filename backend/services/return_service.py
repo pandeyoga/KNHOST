@@ -524,6 +524,7 @@ async def set_complaint(return_id: str, code: str, note: str,
                   "complaint_claimable": bool(meta.get("claimable")),
                   "complaint_set_by": actor, "complaint_set_at": now_iso(),
                   "updated_at": now_iso()}})
+    await _ong.after_bearer_patch(ret, ongkir)   # RQC-T6 — penanggung berubah → ongkir kiriman berbiaya disesuaikan
     out = await db.sales_returns.find_one({"id": return_id})
     out.pop("_id", None)
     return out

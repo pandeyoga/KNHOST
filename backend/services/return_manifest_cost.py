@@ -72,13 +72,23 @@ async def post_cost(m: Dict[str, Any], *, raise_on_fail: bool = False) -> Dict[s
                                  source_type=SOURCE, source_id=f"{m['id']}:{rev}", raise_on_fail=raise_on_fail)
 
 
-async def retry_cost(doc: Dict[str, Any]) -> None:
-    """Ulang panel Posting Gagal: PERIKSA periode dulu (tertutup → galat tanpa tulisan), lalu jurnal revisi terkini."""
+async def retry_cost(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> None:
+    """Ulang panel Posting Gagal: PERIKSA periode dulu (tertutup → galat tanpa tulisan); klaim kiriman (serentak dengan
+    `set_cost` → 409, bukan jurnal revisi basi); revisi TERKINI dibaca ulang dari basis data (salinan panel bisa basi) dan
+    dijurnal hanya bila belum terbit."""
+    from services import atomic_claim
     from services.return_qc2_transit import periode_tertutup
     tutup = await periode_tertutup(doc.get("entity_id", ""), JENIS)
     if tutup:
         raise RuntimeError(tutup)
-    await post_cost(await rms.get(doc["id"]), raise_on_fail=True)
+    await atomic_claim.claim(rms.COLL, doc["id"], "return_manifest_cost_retry",
+                             actor=(actor or {}).get("name") or "Ulang posting")
+    try:
+        m = await rms.get(doc["id"])
+        if m.get("gl_status") != "posted":
+            await post_cost(m, raise_on_fail=True)
+    finally:
+        await atomic_claim.release(rms.COLL, doc["id"])
 
 
 def _nominal(v: Any, nama: str) -> float:
@@ -125,21 +135,19 @@ async def set_cost(manifest_id: str, amount: float, vat_amount: float, pay_accou
                                                                reason=f"Biaya kiriman {m['number']} diubah"),
                 source_type=f"{SOURCE}_reversal", source_id=f"{m['id']}:{old}", field="reversal_gl_status",
                 raise_on_fail=True)
+        alok = await allocations(m, amount)   # selalu dihitung ulang: penanggung retur bisa berubah sejak biaya lalu
+        ops: Dict[str, Any] = {"$set": {"allocations": alok, "updated_at": at}}
         if not sama:
             cost = {"amount": amount, "vat_amount": vat, "pay_account_code": code, "rev": rev, "set_by": who,
                     "set_by_id": actor.get("id", ""), "set_at": at}
-            await db[rms.COLL].update_one({"id": m["id"]}, {
-                "$set": {"cost": cost, "allocations": await allocations(m, amount), "gl_status": "pending",
-                         "updated_at": at},
-                "$push": {"cost_history": cost}})
+            ops["$set"].update(cost=cost, gl_status="pending")
+            ops["$push"] = {"cost_history": cost}
+        await db[rms.COLL].update_one({"id": m["id"]}, ops)
         m = await rms.get(m["id"])
         if m.get("gl_status") != "posted":
             await post_cost(m)   # gagal → `gl_status=failed` + panel; biaya & bagian pelanggan tetap ditulis
-        alok = []
-        for a in m.get("allocations") or []:
-            if a.get("bearer") == "pelanggan":
-                a = {**a, **await ong.sync_share(m, a["return_id"], a["amount"], rev=rev, sekarang=at)}
-            alok.append(a)
+        for a in alok:   # SEMUA retur: penanggung KN → bagian pelanggan 0 (entri yang masih bisa diubah dihapus)
+            a.update(await ong.sync_share(m, a["return_id"], a["amount"], rev=rev, sekarang=at))
         return await db[rms.COLL].find_one_and_update(
             {"id": m["id"]}, saga.finish_set({"allocations": alok, "updated_at": at}), projection={"_id": 0},
             return_document=ReturnDocument.AFTER)

@@ -14,9 +14,9 @@ Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §5
   berikutnya → kunci yang sudah diambil dilepas. Hanya `draft` (409 `KIRIMAN_TIDAK_BISA_DIUBAH`).
 * `remove_roll`, `cancel` (alasan ≥ 5 huruf) — hanya `draft` dan belum ada roll yang berangkat; kunci roll dilepas.
 * `dispatch` / `receive` — berangkat (pindai `dispatched` dari gudang / `handover` ke ekspedisi-armada) dan tiba
-  (`arrived` / `received` di gudang tujuan, kunci roll dilepas per roll tiba) di `return_manifest_trip` (berkas
-  terpisah supaya ≤ 400 baris). Lokasi hanya lewat `return_journey_service.scan`; roll yang terkunci kiriman lain ditolak
-  di sana (`tolak_roll_dikunci`).
+  (`arrived` / `received` di gudang tujuan; roll yang tidak akan tiba ditutup tanpa pindai; kunci roll dilepas per
+  baris selesai) di `return_manifest_trip` (berkas terpisah supaya ≤ 400 baris). Lokasi hanya lewat
+  `return_journey_service.scan`; roll yang terkunci kiriman lain ditolak di sana (`tolak_roll_dikunci`).
 * Biaya (`set_cost`) di `return_manifest_cost` (urusan uang, izin `post_logistics`); tandai ongkir pelanggan ditagih
   (`mark_billed`) di `return_qc2_ongkir`. Keempatnya diteruskan dari sini sebagai antarmuka kiriman.
 

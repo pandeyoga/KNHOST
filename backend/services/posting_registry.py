@@ -814,7 +814,7 @@ async def _retry_return_manifest(doc: Dict[str, Any], actor: Dict[str, Any]) -> 
     """RQC-T6 — ulang jurnal biaya kiriman retur ke Rancamalang revisi terkini (`return_manifest_cost.post_cost`,
     idempoten per `<kiriman>:<rev>`); periode diperiksa dulu."""
     from services import return_manifest_cost as rmc
-    await rmc.retry_cost(doc)
+    await rmc.retry_cost(doc, actor)
 
 
 KINDS: Dict[str, Dict[str, Any]] = {

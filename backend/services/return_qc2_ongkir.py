@@ -6,7 +6,8 @@
   retur qc2 dibuat (`return_service.create_return`) dan saat alasan diubah (`set_complaint` → `bearer_patch`) selama
   belum dikunci. Kunci (`ongkir_bearer_locked`, ditulis `return_qc2_approval.before_approve`) BERLAKU hanya bila status
   retur sudah lewat persetujuan (∉ draf / menunggu persetujuan): persetujuan yang gagal sesudah kunci ditulis tidak
-  membekukan penanggung (CARRY T2).
+  membekukan penanggung (CARRY T2). Penanggung berubah → entri kiriman yang sudah berbiaya disesuaikan
+  (`after_bearer_patch` → `resync_bearer`); `sync_share` dan `plan_deduction` selalu membaca penanggung terkini.
 * Entri `ongkir_pelanggan[]` (`{id, manifest_id, manifest_number, amount, status, settlement_id, billed_ref, at}`; satu
   per (kiriman, retur), id `"<kiriman>:<retur>"`) ditulis biaya kiriman (`sync_share`): `terbuka` bila uang pelanggan
   belum diproses penuh, sakelar `returns.ongkir_pelanggan_potong_retur` nyala, dan retur tidak sedang dikunci langkah
@@ -108,17 +109,18 @@ async def plan_deduction(ret: Dict[str, Any], cash: float, saldo: float,
                          bill: float) -> Tuple[float, float, float, Dict[str, Any]]:
     """→ (tunai, saldo, potong piutang) sesudah potongan + tambahan rencana: `ongkir_potong`, `ongkir_sisa`,
     `ongkir_entries` [{id, manifest_id, manifest_number, amount, taken}], `_split`, `_credits` (dibuang pemanggil
-    sebelum disimpan). Tanpa entri `terbuka` / sakelar mati → angka apa adanya, {}."""
+    sebelum disimpan). Tanpa entri `terbuka` / penanggung bukan pelanggan / sakelar mati → angka apa adanya, {}."""
     ent = sorted((e for e in ret.get("ongkir_pelanggan") or [] if e.get("status") == TERBUKA),
                  key=lambda e: (str(e.get("at") or ""), str(e.get("id") or "")))
-    if not ent or not await potong_aktif(ret.get("entity_id", "")):
+    if not ent or bearer_of(ret) != "pelanggan" or not await potong_aktif(ret.get("entity_id", "")):
         return cash, saldo, bill, {}
     d = deduct(cash, saldo, bill, from_cents(sum(to_cents(e.get("amount") or 0) for e in ent)))
     sisa, rows = to_cents(d["potong"]), []
     for e in ent:
         ambil = min(to_cents(e.get("amount") or 0), sisa)
         sisa -= ambil
-        rows.append({"id": e["id"], "manifest_id": e.get("manifest_id", ""), "manifest_number": e.get("manifest_number", ""),
+        rows.append({"id": e["id"], "manifest_id": e.get("manifest_id", ""),
+                     "manifest_number": e.get("manifest_number", ""),
                      "amount": e.get("amount", 0.0), "taken": from_cents(ambil)})
     extra = {"ongkir_potong": d["potong"], "ongkir_sisa": d["sisa"], "ongkir_entries": rows}
     extra["_split"] = [{"kind": "ongkir", "label": LABEL_SPLIT, "amount": d["potong"]}] if d["potong"] > 0 else []
@@ -208,15 +210,17 @@ async def undo_deductions(return_id: str, settlement_ids: List[str]) -> None:
 # ─── Biaya kiriman & antrean tagih ──────────────────────────────────────────────────────────────────────────────────
 async def sync_share(manifest: Dict[str, Any], return_id: str, share: float, *, rev: int,
                      sekarang: Optional[str] = None) -> Dict[str, Any]:
-    """Bagian pelanggan satu retur dari biaya kiriman `manifest` → entri `ongkir_pelanggan` (lihat docstring modul).
-    → `{"kelebihan": nominal yang sudah dipotong/ditagih melebihi bagian baru}`."""
+    """Bagian biaya kiriman `manifest` satu retur (`share` = alokasi per roll) → entri `ongkir_pelanggan` (lihat docstring
+    modul). Penanggung dibaca dari dokumen retur TERKINI di dalam CAS: bukan `pelanggan` → bagian pelanggan 0 (entri yang
+    masih bisa diubah dihapus). → `{"kelebihan": nominal yang sudah dipotong/ditagih melebihi bagian pelanggan}`."""
     mid, at = manifest["id"], sekarang or now_iso()
     potong = await potong_aktif(manifest.get("entity_id", ""))
     info = {"kelebihan": 0.0}
 
     def ubah(ret: Dict[str, Any], entries: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
         milik = [e for e in entries if e.get("manifest_id") == mid]
-        target = to_cents(share) - sum(to_cents(e.get("amount") or 0) for e in milik if e.get("status") in TETAP)
+        bagian = to_cents(share) if bearer_of(ret) == "pelanggan" else 0
+        target = bagian - sum(to_cents(e.get("amount") or 0) for e in milik if e.get("status") in TETAP)
         info["kelebihan"] = from_cents(max(-target, 0))
         ubahan = [e for e in milik if e.get("status") in UBAH]
         buang = {id(e) for e in ubahan}
@@ -239,6 +243,27 @@ async def sync_share(manifest: Dict[str, Any], return_id: str, share: float, *, 
 
     await _tulis(return_id, ubah)
     return info
+
+
+async def resync_bearer(return_id: str, *, sekarang: Optional[str] = None) -> None:
+    """Penanggung retur berubah (alasan diubah sebelum dikunci): entri ongkir tiap kiriman berbiaya yang memuat retur ini
+    disesuaikan ke penanggung terkini (`sync_share`), alokasi kiriman diperbarui (`bearer`, `kelebihan`)."""
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "ongkir_bearer": 1}) or {}
+    async for m in db.return_manifests.find({"rolls.return_id": return_id, "status": {"$ne": "cancelled"},
+                                             "cost.rev": {"$gt": 0}}, {"_id": 0}):
+        a = next((x for x in m.get("allocations") or [] if x.get("return_id") == return_id), None)
+        if not a:
+            continue
+        info = await sync_share(m, return_id, float(a.get("amount") or 0), rev=int(m["cost"]["rev"]), sekarang=sekarang)
+        await db.return_manifests.update_one(
+            {"id": m["id"], "allocations.return_id": return_id},
+            {"$set": {"allocations.$.bearer": bearer_of(ret), "allocations.$.kelebihan": info["kelebihan"]}})
+
+
+async def after_bearer_patch(ret: Dict[str, Any], patch: Dict[str, Any]) -> None:
+    """Dipasang di `return_service.set_complaint` SESUDAH penanggung ditulis: berubah → `resync_bearer`."""
+    if patch.get("ongkir_bearer") and patch["ongkir_bearer"] != bearer_of(ret):
+        await resync_bearer(ret["id"])
 
 
 async def mark_billed(return_id: str, entry_id: str, reference: str, actor: Dict[str, Any], *,
