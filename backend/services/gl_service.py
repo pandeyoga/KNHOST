@@ -160,6 +160,8 @@ DEFAULT_COA: List = [
     ("6-9200", "Selisih Kas", "expense", "6-0000", True),  # Kas & Bank 3 (C3) — selisih opname kas, satu akun dua arah
     ("6-9500", "Rugi Pelepasan Aset Tetap", "expense", "6-0000", True),  # R6.2 — loss on disposal
 ]
+# BSK (Barang BS, spec §10) — beban penurunan mutu (roll bernilai turun ke BS); dipetakan `persediaan.penurunan_mutu`.
+DEFAULT_COA += [("5-9600", "Beban Penurunan Mutu Persediaan", "expense", "5-0000", True)]
 
 # Akun kunci untuk auto-posting
 ACC_KAS_BESAR = "1-1100"
@@ -3303,6 +3305,29 @@ async def post_return_grade_impairment(*, source_id: str, entity_id: str, amount
         created_by="system", source_label=label)
 
 
+# ── BSK (Barang BS, spec §7.2/§10) — penurunan nilai roll yang turun mutu; dipanggil `services/bs_nilai.py` lewat
+#    `post_durable` (jenis registri `bs_penurunan_nilai`). Barisnya dipakai juga langkah PERIKSA (`preflight_entry`). ──
+def baris_bs_penurunan_mutu(amount: float, label: str) -> List[Dict[str, Any]]:
+    return [{"account_key": "persediaan.penurunan_mutu", "debit": amount, "credit": 0.0,
+             "description": f"Beban penurunan mutu {label}"},
+            {"account_code": ACC_PERSEDIAAN, "debit": 0.0, "credit": amount,
+             "description": f"Penurunan nilai persediaan {label}"}]
+
+
+async def post_bs_penurunan_mutu(*, doc_id: str, entity_id: str, amount: float, label: str,
+                                 date: str = "") -> Optional[Dict[str, Any]]:
+    """BSK — Dr Beban penurunan mutu (`persediaan.penurunan_mutu`) / Cr Persediaan sebesar `amount`. Idempoten per
+    dokumen penurunan nilai (`source_type="bs_penurunan_mutu"`, `source_id=doc_id`)."""
+    amount = round(float(amount or 0), 2)
+    if not doc_id or amount <= EPS or await _already_posted("bs_penurunan_mutu", doc_id):
+        return None
+    await seed_default_coa()
+    return await _insert_entry(
+        lines=baris_bs_penurunan_mutu(amount, label), description=f"Penurunan nilai BS {label}",
+        date=date or now_iso(), source_type="bs_penurunan_mutu", source_id=doc_id, entity_id=entity_id or "",
+        created_by="system", source_label=label)
+
+
 async def post_sample_material_issue(*, movement_id: str, entity_id: str, amount: float,
                                      label: str = "", note: str = "",
                                      date: str = "",
@@ -5560,6 +5585,7 @@ async def zero_cost_rolls(entity_ids: List[str], *, page: int = 1, page_size: in
         {"owner_entity_id": {"$in": ids}, "status": {"$in": OWNED_ROLL_STATUSES}, "length_remaining": {"$gt": 0},
          **ZERO_COST},
         {"$nor": [WRITEOFF_ACTIVE]}]}
+    q_roll["$and"].append({"bs_nilai": {"$exists": False}})   # BSK — roll BS yang sengaja bernilai 0 (spec §6.2)
     cari = re.escape((q or "").strip())
     if cari:
         pids = [p["id"] async for p in db.products.find({"name": {"$regex": cari, "$options": "i"}}, {"_id": 0, "id": 1})]

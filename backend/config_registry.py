@@ -207,6 +207,8 @@ GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
 # ── akhir blok KF-T7 ──
+# BSK (Barang BS, spec §11) — nilai barang BS: makloon dinilai nol & persen nilai sesudah turun mutu (`config_catalog_bs.py`).
+_sisip_sub_kft7("stok", _S("bs", "Barang BS (sortir)"))
 GROUP_IDS = {g["id"] for g in GROUPS}
 SECTION_IDS: Dict[str, Dict[str, Dict[str, Any]]] = {g["id"]: {x["id"]: x for x in g["sections"]} for g in GROUPS}
 
@@ -1083,3 +1085,4 @@ import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan bi
 import config_catalog_uang_muka  # noqa: E402,F401  (G5-B — uang muka pemasok: potong otomatis)
 import config_catalog_pihak  # noqa: E402,F401  (G6-D — ID pihak di baris jurnal & cek harian buku pembantu)
 import config_catalog_pelanggan  # noqa: E402,F401  (PLG-T4 — pelanggan kembar: HP & NPWP)
+import config_catalog_bs  # noqa: E402,F401  (BSK — nilai barang BS: makloon dinilai nol, nilai sesudah turun mutu)

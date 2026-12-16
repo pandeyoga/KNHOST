@@ -188,6 +188,9 @@ CANONICAL_COLLECTIONS = {
     # ── KM-T4 — tagihan insentif antar-PT menjurnal lewat pembantu jurnal kembar (jenis registri
     #    `interco_incentive_charge`) ──
     "interco_charges",
+    # ── BSK (Barang BS, spec §6.4) — penurunan nilai roll BS (jenis registri posting `bs_penurunan_nilai`); di dalam
+    #    literal karena `verify_posting_coverage` membaca himpunan ini secara statik ──
+    "bs_penurunan_nilai",
 }
 
 # ── Alias TERLARANG → koleksi kanonik (dari bagian FORBIDDEN ENTITY_REGISTRY) ──

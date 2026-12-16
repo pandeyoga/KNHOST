@@ -779,6 +779,13 @@ async def _retry_uang_muka_pemakaian(doc: Dict[str, Any], actor: Dict[str, Any])
     await ump.retry(doc, actor)
 
 
+async def _retry_bs_penurunan_nilai(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:   # BSK
+    """BSK — penurunan nilai barang BS yang jurnalnya gagal: diteruskan dari langkah tercatat (EFEK bila roll belum
+    turun, lalu JURNAL; satu jurnal per dokumen). Masih gagal → melempar."""
+    from services import bs_nilai
+    await bs_nilai.ulang_penurunan(doc, actor)
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -1116,6 +1123,13 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "number_field": "number", "amount_field": "selisih_nominal", "status_field": "batal_gl_status",
         "error_field": "batal_gl_error", "failed_at_field": "batal_gl_failed_at", "doc_type": "cash_count",
         "posters": (), "retry": _retry_cash_count_cancel},
+    # ── BSK (Barang BS, spec §7.2/§10) — penurunan nilai roll yang turun mutu (`services/bs_nilai.py`): jurnal gagal
+    #    (periode tertutup pada jalur kait, akun nonaktif) → ulang meneruskan dari langkah tercatat. ──
+    "bs_penurunan_nilai": {
+        "label": "Penurunan nilai BS", "collection": "bs_penurunan_nilai", "failed_query": {"gl_status": "failed"},
+        "entity_field": "entity_id", "number_field": "roll_no", "amount_field": "selisih",
+        "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
+        "doc_type": "bs_penurunan_nilai", "posters": ("post_bs_penurunan_mutu",), "retry": _retry_bs_penurunan_nilai},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}

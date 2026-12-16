@@ -314,6 +314,8 @@ SCOPED_COLLECTIONS = {
     # G5-B (E7 + VB-4) — uang muka pemasok (UMP) dan pemakaiannya (potongan tagihan, kembali, hangus): uang satu PT.
     "supplier_prepayments", "uang_muka_pemakaian",
 }
+# BSK (Barang BS, spec §6.4) — penurunan nilai roll BS: dokumen satu PT (`entity_id` = PT pemilik roll).
+SCOPED_COLLECTIONS |= {"bs_penurunan_nilai"}
 
 # Temuan lama #19 — koleksi Tanya KN (ai_*) TIDAK disaring per entitas melainkan per PENGGUNA
 # (setiap baca wajib memakai `user_id` pemilik; admin boleh lintas pengguna). Hasil kueri sudah

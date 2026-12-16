@@ -200,6 +200,11 @@
      "id": "kerja-gudang",
      "label": "Kerja gudang",
      "advanced": false
+    },
+    {
+     "id": "bs",
+     "label": "Barang BS (sortir)",
+     "advanced": false
     }
    ]
   },
@@ -2964,6 +2969,14 @@
   "pelanggan.verifikasi_sebelum_order": [
    "penjualan",
    "pelanggan"
+  ],
+  "inventory.bs_makloon_nilai_nol": [
+   "stok",
+   "bs"
+  ],
+  "inventory.bs_nilai_sisa_pct": [
+   "stok",
+   "bs"
   ]
  }
 }

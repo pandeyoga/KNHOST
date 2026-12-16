@@ -5618,6 +5618,7 @@
    "settings"
   ],
   "settings-cfg-warehouse": [
+   "accounting",
    "goods_receipt",
    "inventory",
    "settings",

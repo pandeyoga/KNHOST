@@ -2057,6 +2057,25 @@ Aturan:      sales hanya mengajukan untuk toko tanpa pemegang di PT yang boleh i
 ⚠️ JANGAN tulis koleksi ini dari tempat lain.
 ```
 
+### bs_penurunan_nilai  [BSK-T1 — penurunan nilai barang BS (turun mutu), BS kiloan]
+```
+Collection:  bs_penurunan_nilai   Prefix: bpn_ (id = kunci = "bpn_" + sha1(roll_id|sumber|ref_id)[:16], satu per roll × kejadian)
+Service:     services/bs_nilai.py (`turunkan_nilai` — satu pintu turun mutu, `ulang_penurunan`) · jurnal gl_service.post_bs_penurunan_mutu
+             lewat post_durable (source_type `bs_penurunan_mutu`, source_id = id dokumen) · panel Posting Gagal: posting_registry.KINDS
+             `bs_penurunan_nilai`
+Fields:      id · kunci · entity_id (PT roll) · roll_id · roll_no · product_id · qty · unit · unit_cost_sebelum · base_unit_cost_sebelum ·
+             nilai_sebelum · pct · nilai_sesudah · selisih · unit_cost_sesudah · base_unit_cost_sesudah · sumber regrade | kiloan | po | qc |
+             grade | manual | retur · ref {type, id, number} · alasan · tanggal (tanggal buku) · status pending | done · gl_status pending |
+             posted | failed | not_required · gl_error · gl_failed_at · journal_entry_id · efek_pada · catatan · created_by {id, name} ·
+             created_at · updated_at
+Index:       uq_bpn_id — UNIK SEBAGIAN (id) (REQUIRED_UNIQUE_INDEXES) · ix_bpn_status (entity_id, gl_status)
+Aturan:      PERIKSA (akses PT, roll stok bersisa, grade BS kecuali sumber kiloan, preflight jurnal) → NIAT → EFEK (nilai roll turun dengan
+             CAS atas unit_cost/base_unit_cost/sisa lama + penanda roll `bs_nilai {alasan: turun_mutu, doc_id}` + roll_cost_history) →
+             JURNAL (Dr `persediaan.penurunan_mutu` 5-9600 / Cr persediaan) → SELESAI. Persen sisa = pengaturan bertanggal
+             `inventory.bs_nilai_sisa_pct` (bawaan 0). Mode kait (`ketat=False`): galat preflight → dokumen `failed`, roll utuh.
+⚠️ JANGAN tulis koleksi ini atau menurunkan nilai roll BS dari tempat lain — pakai bs_nilai.turunkan_nilai.
+```
+
 ### warehouses
 ```
 Collection:  warehouses

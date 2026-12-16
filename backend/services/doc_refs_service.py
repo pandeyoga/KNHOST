@@ -277,6 +277,10 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
     # Ujung rantai akuntansi — jurnal otomatis tiap dokumen (tautan diturunkan dari source_id).
     _T("journal_entry", "journal_entries", "number", "Jurnal", "general-ledger", order=90,
        perm=("accounting", "view")),
+    # BSK (Barang BS, spec §6.4/§10) — penurunan nilai roll yang turun mutu (jurnal `bs_penurunan_mutu`). Layar sementara
+    # Buku Besar (PK-44 U01/U13: tiap view wajib dirender & menerima fokus); BSK-T9 menggantinya dengan `stock-bs`.
+    _T("bs_penurunan_nilai", "bs_penurunan_nilai", "roll_no", "Penurunan nilai BS", "general-ledger",
+       perm=("accounting", "view")),
 ]}
 
 # source_type jurnal → doc_type sumbernya (selain yang namanya sudah sama dengan doc_type). Semua `source_id` di
@@ -296,6 +300,7 @@ JOURNAL_SOURCE_TYPE: Dict[str, str] = {
     "payment_variance_writeoff": "payment_variance", "payment_variance_alloc": "payment_variance",
     "payment_variance_reversal": "payment_variance", "ap_variance_writeoff": "payment_variance",
     "cash_transaction_void": "cash_transaction", "vendor_bill_reversal": "vendor_bill",
+    "bs_penurunan_mutu": "bs_penurunan_nilai",   # BSK — jurnal penurunan nilai BS → dokumennya
 }
 # PK-44 — jurnal gaji: `source_id` = "{entity_id}:{period}" (satu penggajian aktif per PT per bulan), bukan id run.
 PAYROLL_SOURCE_TYPES = ("payroll_run", "payroll_pay")
