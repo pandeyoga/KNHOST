@@ -190,6 +190,8 @@ CANONICAL_COLLECTIONS = {
     "interco_charges",
     # ── RQC-T4 — buku pembantu akun Persediaan Retur Dalam Perjalanan (jenis registri `return_transit_value`) ──
     "return_transit_values",
+    # ── RQC-T6 — kiriman retur ke Rancamalang (manifes `KRT-`; jenis registri `return_manifest`) ──
+    "return_manifests",
 }
 
 # ── Alias TERLARANG → koleksi kanonik (dari bagian FORBIDDEN ENTITY_REGISTRY) ──

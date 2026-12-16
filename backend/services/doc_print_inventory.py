@@ -56,6 +56,9 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     "scr": _tdc("Pemakaian saldo kredit pelanggan: catatan internal, tampil di rekening koran."),
     "cf": _tdc("Masukan pelanggan: catatan internal CRM."),
     "pin": _tdc("Permintaan internal antar-PT: catatan internal; dokumen cetaknya adalah transaksi antar-PT."),
+    # RQC-T6 — kiriman retur ke Rancamalang: daftar roll tampil di layar Kiriman (Task 12); naskah manifes belum dirancang.
+    "krt": _tunda("Kiriman retur ke Rancamalang (manifes): daftar roll per retur tampil di layar Kiriman; naskah surat "
+                  "jalan manifes belum dirancang.", "belum dijadwalkan"),
     # Pembelian & produksi
     "sct": _tunda("Kontrak pemasok berisi pasal bebas; butuh rancangan naskah sebelum didaftarkan.", "N3 tahap lanjut"),
     "wo": _tunda("Perintah kerja produksi: belum ada layar produksi yang mencetak (modul manufaktur belum aktif).", "belum dijadwalkan"),

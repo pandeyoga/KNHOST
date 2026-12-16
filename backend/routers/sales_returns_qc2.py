@@ -61,7 +61,9 @@ async def precheck_meta(request: Request) -> Dict[str, Any]:
     eid = ctx.active_entity_id or ""
     from services import master_registry as mr
     return {"aktif": bool(await qflow.flow_for_new(eid)), "foto_min": await precheck.foto_minimal(eid),
-            "alasan": [{"value": a["value"], "label": a["label"]} for a in await mr.complaint_reason_options(eid)]}
+            "alasan": [{"value": a["value"], "label": a["label"],
+                        "ongkir_ditanggung": a["ongkir_ditanggung"]}   # RQC-T6 — label "Ongkir ditanggung KN/pelanggan"
+                       for a in await mr.complaint_reason_options(eid)]}
 
 
 @router.get("/sales-returns-precheck/lookup")

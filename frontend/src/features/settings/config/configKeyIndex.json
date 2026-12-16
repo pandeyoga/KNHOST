@@ -1550,6 +1550,10 @@
    "retur-koreksi",
    "retur-qc"
   ],
+  "returns.ongkir_pelanggan_potong_retur": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
   "amendment.approval_threshold_amount": [
    "retur-koreksi",
    "koreksi"

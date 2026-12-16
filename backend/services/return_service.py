@@ -514,9 +514,11 @@ async def set_complaint(return_id: str, code: str, note: str,
     if not ret:
         raise ValueError(f"Return {return_id} tidak ditemukan")
     want, label, meta = await _resolve_complaint(code, ret.get("entity_id", "") or "")
+    from services import return_qc2_ongkir as _ong   # RQC-T6 — penanggung ongkir dipotret ulang selama belum dikunci
+    ongkir = await _ong.bearer_patch(ret, want)
     await db.sales_returns.update_one(
         {"id": return_id},
-        {"$set": {"complaint_code": want, "complaint_label": label,
+        {"$set": {**ongkir, "complaint_code": want, "complaint_label": label,
                   "complaint_note": str(note or "").strip(),
                   "complaint_needs_inspection": bool(meta.get("needs_inspection")),
                   "complaint_claimable": bool(meta.get("claimable")),
@@ -590,6 +592,8 @@ async def create_return(
     # ── FASE I — SEBAB keluhan (master `complaint_reasons`) ───────────────────
     complaint, complaint_label, complaint_meta = await _resolve_complaint(
         complaint_code, entity_id)
+    from services import return_qc2_ongkir as _ong   # RQC-T6 — penanggung ongkir dipotret dari master alasan (qc2)
+    ongkir = {"ongkir_bearer": await _ong.bearer_for(complaint, entity_id)} if flow else {}
 
     # R0 — snapshot kebijakan retur jual + deadline (auditable; best-effort, tak menggagalkan create).
     policy_snapshot: Dict[str, Any] = {}
@@ -713,6 +717,7 @@ async def create_return(
         "reject_reason":None,
         "created_at":   now,
         "updated_at":   now,
+        **ongkir,          # RQC-T6
         **(extra or {}),   # RQC
     }
     await db.sales_returns.insert_one(doc)

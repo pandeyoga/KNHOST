@@ -7,7 +7,8 @@
   `POST /sales-returns`). Roll toko lain / pesanan PT lain ditolak tanpa menyebut pemilik, nomor pesanan, atau Surat
   Jalannya (pesan menyebut toko pilihan).
 * `create_from_precheck` — satu retur per pesanan (aturan lama: retur per SO), semuanya `flow="qc2"` dan berbagi
-  `precheck.session_id`. Gerbang per SO sama dengan form web: PT penugasan pelaku + status pesanan `SO_BOLEH_RETUR`.
+  `precheck.session_id` + satu alasan keluhan (P12) → penanggung ongkir `ongkir_bearer` dipotret `create_return`
+  (RQC-T6) dan disebut di ringkasan hasil. Gerbang per SO sama dengan form web: PT penugasan pelaku + status pesanan `SO_BOLEH_RETUR`.
   Klaim per roll = panjang Surat Jalan (utuh) atau perkiraan sisa (dipotong, 0 < x ≤ panjang SJ), divalidasi
   `return_rolls_service.assert_shipped_items` yang sama; dibuat lewat `return_service.create_return` di bawah
   `return_rolls_service.order_lock`.
@@ -224,7 +225,8 @@ async def create_from_precheck(payload: Dict[str, Any], actor: Dict[str, Any], *
                 submit_now=False, complaint_code=payload.get("complaint_code") or "",
                 extra={"precheck": dict(precheck), "created_by_id": actor.get("id", "")})
         out.append({"id": doc["id"], "number": doc["number"], "order_number": doc.get("order_number", ""),
-                    "roll_nos": [info["roll_no"] for info, _, _ in rows]})
+                    "roll_nos": [info["roll_no"] for info, _, _ in rows],
+                    "ongkir_bearer": doc.get("ongkir_bearer", "kn")})   # RQC-T6 — dipotret dari alasan sesi (P12)
     return out
 
 

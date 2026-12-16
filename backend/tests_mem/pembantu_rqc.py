@@ -2,33 +2,24 @@
 
 Fungsi biasa, bukan fixture. Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` (contoh angka §7).
 
-* `dunia_rqc(db, entity_id="ent_ksc")` — satu dunia uji lengkap di satu PT (aman dipanggil berulang dalam satu modul:
-  semua nomor diberi tanda unik `tag`):
+* `dunia_rqc(db, entity_id="ent_ksc")` — satu dunia uji lengkap di satu PT (aman dipanggil berulang: nomor bertanda `tag`):
     - produk "Kain Uji RQC" (satuan dasar yard, harga 50.000, harga pokok 30.000);
     - akun sales uji (peran `sales`) pemilik toko "Toko Sari" (HP 6281234567890); toko "Toko Lain" tanpa pemilik;
     - gudang GDJ (peran `storage`) dan RCM (peran `inspection` + `return` = area QC retur);
-    - SO A Toko Sari: roll R1 100 yd (asal PO "Pemasok Uji" harga baris 32.000/yd → `supplier_id`, `po_id` di roll) dan
-      R2 80 yd (asal lot `source="makloon"`, order makloon bermitra "Mitra Uji");
-    - SO Lain Toko Lain: roll RX 50 yd; SO B Toko Sari: roll B1 dan B2 masing-masing 10 yd.
-  Tiap SO: PPN efektif 11 % (harga 50.000/yd), satu Surat Jalan dari GDJ berpotret biaya 30.000/yd, pendapatan & HPP
-  dijurnal lewat `gl_service.post_order_revenue_and_cogs` (roll fixture diberi saldo awal Dr 1-1300 / Cr 3-2900 lebih
-  dulu, pola PK-27 — selisih rekonsiliasi persediaan tidak bergeser), roll `delivered`, LUNAS lewat kwitansi
-  (`ar_receipt_service.create_receipt`). Nomor roll = `<nama>-<tag>` (mis. `R1-3FA2`).
-* `nyalakan_qc2(entity_id)` — sakelar `returns.alur_dua_tahap` nyala untuk PT itu.
-* `roll_pemeriksaan(dunia, kode, …)` — satu baris `rolls` untuk `POST /api/sales-returns-precheck`.
+    - SO A Toko Sari: R1 100 yd (asal PO "Pemasok Uji" 32.000/yd → `supplier_id`, `po_id` di roll), R2 80 yd (lot
+      `source="makloon"`, mitra "Mitra Uji"); SO Lain Toko Lain: RX 50 yd; SO B Toko Sari: B1 dan B2 @ 10 yd.
+  Tiap SO: PPN efektif 11 % (50.000/yd), satu Surat Jalan GDJ berpotret biaya 30.000/yd, pendapatan & HPP lewat
+  `gl_service.post_order_revenue_and_cogs` (saldo awal roll Dr 1-1300 / Cr 3-2900 dulu, pola PK-27), roll `delivered`,
+  LUNAS lewat kwitansi (`ar_receipt_service.create_receipt`). Nomor roll = `<nama>-<tag>` (mis. `R1-3FA2`).
+* `nyalakan_qc2(entity_id)` — sakelar `returns.alur_dua_tahap` nyala; `roll_pemeriksaan` — satu baris `rolls` precheck.
 * `buat_qc2(klien, h_sales, dunia, rolls)` — pemeriksaan awal lewat API + satu foto per roll + ajukan.
-* `setujui(klien, h, ret_id, **kw)` — `POST /api/sales-returns/{id}/approve` (harus 200).
-* `pindai(klien, h, ret_id, stage, kode, gudang, **kw)` — pindai perjalanan `journey/scan` (harus 200) (RQC-T3).
-* `ambil(klien, h, ret_id, kode, holder_type="sales", holder_name="")` — roll diambil dari pelanggan (RQC-T3).
-* `proses_uang(klien, h, ret_id, keputusan, payout="")` — Finance memproses uang retur per roll (RQC-T4); mengembalikan
-  respons mentah (uji izin memeriksa 403).
-* `akun_jurnal(je)`, `transit_terbuka(entity_id)`, `vdi()` — jumlah jurnal per akun, Σ transit `open` satu PT, modul
-  invarian data (RQC-T4).
-* `larik_bertapis()` — penyesuai database tiruan untuk `update_one(..., array_filters=…)` dan penanda posisi `$` di luar
-  `$set` (dipakai `_apply` penyelesaian per roll; mongomock belum mendukung keduanya) (RQC-T4).
-* RQC-T5: `tandai_hilang`, `balik` (respons mentah `…/qc2/rolls/{roll}/lost`, `…/reverse`); `retur_lama_diperiksa`
-  (retur alur lama `inspected` siap diselesaikan); `disetujui_dibawa` (retur qc2 satu roll disetujui, dibawa
-  ekspedisi); `roll_retur` (roll karantina retur); `baris_panel` (baris panel Posting Gagal).
+* Harus 200: `setujui` (approve), `pindai` (`journey/scan`, RQC-T3), `ambil` (`qc2/pickup`, RQC-T3).
+* Respons mentah (uji izin memeriksa 403): `proses_uang` (penyelesaian per roll, RQC-T4), `tandai_hilang`, `balik` (T5).
+* `akun_jurnal(je)`, `transit_terbuka(entity_id)`, `vdi()` — jurnal per akun, Σ transit `open` satu PT, modul invarian.
+* `larik_bertapis()` — penyesuai mongomock: `array_filters` dan posisi `$` di luar `$set` (`_apply`, RQC-T4).
+* RQC-T5: `retur_lama_diperiksa` (retur alur lama `inspected`), `disetujui_dibawa` (retur qc2 satu roll disetujui, dibawa
+  ekspedisi), `roll_retur` (roll karantina retur), `baris_panel` (baris panel Posting Gagal).
+* RQC-T6: `KIRIMAN` (awalan API kiriman), `buat_kiriman` (kiriman draf ke RCM + isi roll, harus 200).
 """
 import itertools
 import re
@@ -219,8 +210,7 @@ def _kode(kode: Any) -> List[str]:
 
 
 async def pindai(klien, h, ret_id: str, stage: str, kode: Any, gudang: str, **kw: Any) -> Dict[str, Any]:
-    """RQC-T3 — `POST /api/sales-returns/{id}/journey/scan` (harus 200). `kode` = nomor roll atau daftar nomor;
-    `gudang` = id gudang pindai; `kw` = `to_warehouse_id`, `carrier`, `note`."""
+    """RQC-T3 — `journey/scan`; `kode` = nomor roll / daftar nomor; `kw` = `to_warehouse_id`, `carrier`, `note`."""
     r = await klien.post(f"/api/sales-returns/{ret_id}/journey/scan", headers=h,
                          json={"stage": stage, "codes": _kode(kode), "warehouse_id": gudang, **kw})
     assert r.status_code == 200, r.text
@@ -285,8 +275,7 @@ async def retur_lama_diperiksa(db, dunia: Dict[str, Any], kode: str = "RX", qty:
 
 
 async def disetujui_dibawa(klien, sesi, h, dunia: Dict[str, Any], kode: str, **kw: Any) -> str:
-    """RQC-T5 — retur qc2 satu roll `kode` (`kw` = `cut`, `est`, …), disetujui `h`, rollnya dibawa ekspedisi "JNE" (belum
-    di gudang KN). → id retur."""
+    """RQC-T5 — retur qc2 satu roll `kode` (`kw` = `cut`, `est`, …) disetujui `h`, dibawa ekspedisi "JNE". → id retur."""
     h_sales = await sesi(dunia["sales"])
     [ret] = await buat_qc2(klien, h_sales, dunia, [{"kode": kode, **kw}])
     await setujui(klien, h, ret["id"])
@@ -316,14 +305,30 @@ async def balik(klien, h, ret_id: str, notes: str = "koreksi Finance uji RQC"):
     return await klien.post(f"/api/sales-returns/{ret_id}/reverse", headers=h, json={"notes": notes})
 
 
+KIRIMAN = "/api/sales-returns-manifests"
+
+
+async def buat_kiriman(klien, h, dunia: Dict[str, Any], kode: Sequence[str], *, asal: str = "gudang",
+                       **kw: Any) -> Dict[str, Any]:
+    """RQC-T6 — kiriman draf GDJ / Toko Sari (`asal="toko"`) → RCM, ekspedisi JNE (`kw` menimpa) + roll dunia `kode`."""
+    origin = ({"kind": "gudang", "warehouse_id": dunia["gdj"]} if asal == "gudang"
+              else {"kind": "toko", "customer_id": dunia["sari"]["id"]})
+    r = await klien.post(KIRIMAN, headers=h, json={"origin": origin, "destination_warehouse_id": dunia["rcm"],
+                                                   "mode": "third_party", "carrier": "JNE", **kw})
+    assert r.status_code == 200, r.text
+    if kode:
+        r = await klien.post(f"{KIRIMAN}/{r.json()['id']}/rolls", headers=h,
+                             json={"codes": [dunia["rolls"][k]["roll_no"] for k in kode]})
+        assert r.status_code == 200, r.text
+    return r.json()
+
+
 @contextmanager
 def larik_bertapis():
-    """RQC-T4 — penyesuai database tiruan untuk penyelesaian per roll lewat API. mongomock belum mendukung
-    (a) `array_filters` (tulisan akhir `_apply`: `settlements.$[ev].…`) dan (b) penanda posisi `$` selain di `$set`
-    (`$addToSet: {"settlements.$.restocked": …}`). (a) tiap penanda `$[x]` bersaringan kesetaraan satu medan → INDEKS
-    unsur yang cocok pada dokumen yang disaring (pola `test_G6B_T5_kiriman_sebagian`); (b) `larik.$.x` → indeks unsur
-    PERTAMA yang cocok dengan syarat kesetaraan `larik.<medan>` di saringan (semantik MongoDB). Unsur cocok tidak sah atau
-    dokumen tidak ada → `NotImplementedError` (bukan tebakan)."""
+    """RQC-T4 — mongomock belum mendukung (a) `array_filters` (`settlements.$[ev].…` di `_apply`) dan (b) posisi `$`
+    selain di `$set` (`$addToSet: {"settlements.$.restocked": …}`). (a) penanda `$[x]` bersaringan satu medan → INDEKS
+    unsur cocok (pola `test_G6B_T5_kiriman_sebagian`); (b) `larik.$.x` → indeks unsur PERTAMA yang cocok dengan syarat
+    `larik.<medan>` di saringan. Unsur cocok tidak sah / dokumen tidak ada → `NotImplementedError` (bukan tebakan)."""
     import mongomock.collection as mc
     asli = mc.Collection.update_one
 

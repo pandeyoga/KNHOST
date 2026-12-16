@@ -220,6 +220,11 @@ async def plan_event(ret: Dict[str, Any], decisions: List[Dict[str, Any]], payou
     saldo = rest["store_credit"] + rest["exchange"] + (rest["nego"] if nego_dest == "store_credit" else 0.0)
     ar_rest = rest["nego"] if nego_dest == "ar" else 0.0
     bill_total = round(sum(bill.values()), 2)
+    q6: Dict[str, Any] = {}
+    if qflow.is_qc2(ret):   # RQC-T6 — ongkir tanggungan pelanggan dipotong: tunai → saldo → potong piutang (RQ-3d)
+        from services import return_qc2_ongkir as _ong
+        cash, saldo, bill_total, q6 = await _ong.plan_deduction(ret, cash, saldo, bill_total)
+        rest["exchange"] = min(rest["exchange"], round(saldo, 2))
     problem = ""
     if ar_rest > 0.01:
         problem = (f"Sisa tagihan {ret.get('order_number') or 'SO asal'} hanya {rupiah(max(open_amt, 0))} — kompensasi "
@@ -233,10 +238,10 @@ async def plan_event(ret: Dict[str, Any], decisions: List[Dict[str, Any]], payou
         {"kind": "cash", "label": "Refund tunai ke pelanggan", "amount": round(cash, 2)},
         {"kind": "store_credit", "label": "Jadi saldo pelanggan" + (" (termasuk saldo tukar barang)" if rest["exchange"] > 0 else ""),
          "amount": round(saldo, 2)},
-    ) if x["amount"] > 0]
+    ) if x["amount"] > 0] + q6.pop("_split", [])   # RQC-T6 — "Dipotong ongkir retur (ditanggung pelanggan)"
     credits = [(gl_service.ACC_PIUTANG, bill_total + ar_rest, "Pengurang piutang"),
                (cash_acc, cash, "Refund tunai"),
-               (gl_service.ACC_STORE_CREDIT, saldo, "Saldo kredit pelanggan (store credit)")]
+               (gl_service.ACC_STORE_CREDIT, saldo, "Saldo kredit pelanggan (store credit)")] + q6.pop("_credits", [])
     qc2 = qflow.is_qc2(ret)
     hpp: Dict[str, Any] = {"cogs": cogs}
     if qc2:   # RQC-T4 — perkiraan pratinjau: roll di karantina retur → persediaan, belum di gudang KN → transit
@@ -283,7 +288,7 @@ async def plan_event(ret: Dict[str, Any], decisions: List[Dict[str, Any]], payou
             "exchange_credit": rest["exchange"], "order_number": ret.get("order_number", ""), "source_open": max(open_amt, 0.0),
             "source_bill_checked": True, "post_stock": any(r["qty_stock"] > 0 for r in per_roll),
             "basis": "Harga transaksi neto efektif SO asal × qty aktual QC (stok) · qty cacat (cutloss) · nominal Finance (diskon)",
-            **q2}   # RQC-T4
+            **q2, **q6}   # RQC-T4 · RQC-T6 (`ongkir_potong`, `ongkir_sisa`, `ongkir_entries`)
 
 
 def _final_status(ret: Dict[str, Any], outcomes: Dict[str, Dict[str, Any]]) -> Tuple[Optional[str], str]:
@@ -364,9 +369,11 @@ async def _settlement_credits(ret: Dict[str, Any], plan: Dict[str, Any]) -> List
     from services import cash_ledger as _cl
     kas = (await _cl.akun_refund(ret.get("entity_id", ""), plan.get("refund_account_id", ""),
                                  plan.get("refund_account_code", "")))["account_code"]
+    from services import return_qc2_ongkir as _ong   # RQC-T6 — Cr pendapatan penggantian ongkir (potongan rencana qc2)
     return [(gl_service.ACC_PIUTANG, plan["bill_total"] + plan["ar_rest"], "Pengurang piutang"),
             (kas, plan["cash_total"], "Refund tunai"),
-            (gl_service.ACC_STORE_CREDIT, plan["saldo_total"], "Saldo kredit pelanggan (store credit)")]
+            (gl_service.ACC_STORE_CREDIT, plan["saldo_total"], "Saldo kredit pelanggan (store credit)")] + \
+        (_ong.credit_lines(plan) if qflow.is_qc2(ret) else [])
 
 
 async def post_settlement_gl(ret: Dict[str, Any], cn: Dict[str, Any], *, plan: Optional[Dict[str, Any]] = None,
@@ -420,7 +427,8 @@ async def issue_settlement_note(ret: Dict[str, Any], settlement_id: str, plan: D
                   "return_type": ret.get("return_type", "retur"), "settlement_id": settlement_id, "settlement_seq": seq},
             extra={"ppn_rate": plan["ppn_rate"], "cogs_source": plan.get("cogs_source", ""),   # PK-27
                    "settlement": "per_roll", "split": plan["split"], "bill_scope": "source_order", "ar_applied": 0,
-                   "excess_amount": round(plan["gross_amount"] - plan["bill_total"], 2),
+                   "excess_amount": round(plan["gross_amount"] - plan["bill_total"]
+                                          - float(plan.get("ongkir_potong") or 0), 2),   # RQC-T6 — − potongan ongkir
                    "refund_account_code": plan["refund_account_code"], "outcome": "per_roll",
                    "allocation_amount": plan["bill_total"]})
         try:
@@ -450,6 +458,8 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
         from services.return_qc2_stock import apply_valuation
         plan = await apply_valuation(ret, settlement_id, plan, actor)
         done_rolls |= {r["roll_id"] for r in plan["rolls"]}
+        from services import return_qc2_ongkir as _ong   # RQC-T6 — ongkir rencana ini: terbuka → dipotong (idempoten)
+        await _ong.apply_deduction(return_id, settlement_id, plan)
     for r in plan["rolls"]:
         if r["qty_stock"] <= 0 or r["roll_id"] in done_rolls:
             continue
@@ -587,6 +597,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
         try:  # balapan/jurnal gagal. Galat tak terduga → kunci dilepas: langkah uang di atas idempoten, ulang meneruskan.
             for e in events:
                 await _rq2t.reverse_settlement_stock(ret, e["id"], actor, reason)
+            from services import return_qc2_ongkir as _ong   # RQC-T6 — potongan ongkir penyelesaian ini → terbuka
+            await _ong.undo_deductions(rid, [e["id"] for e in events])
         except Exception:
             await saga.release("sales_returns", rid)
             raise

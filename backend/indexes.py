@@ -611,6 +611,12 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("status", A)],
         [("return_id", A)],
     ],
+    # ── RQC-T6 — kiriman retur ke Rancamalang (manifes `KRT-`): daftar per PT & status; roll per retur. Unik `number`:
+    #    UNIQUE_DOC_NUMBER_FIELDS ──
+    "return_manifests": [
+        [("entity_id", A), ("status", A), ("created_at", D)],
+        [("rolls.return_id", A)],
+    ],
 }
 
 
@@ -639,6 +645,8 @@ UNIQUE_DOC_NUMBER_FIELDS = [
     ("petty_expenses", "number"),   # G5-C (KK-1) — pengeluaran kas kecil (`EXP-` per PT; id turunan PT + Idempotency-Key)
     ("supplier_prepayments", "number"),   # G5-B — uang muka pemasok (`UMP-` per PT)
 ]
+# RQC-T6 — kiriman retur ke Rancamalang (`KRT-` per PT; koleksi baru → data lama tidak kembar)
+UNIQUE_DOC_NUMBER_FIELDS += [("return_manifests", "number")]
 
 
 # ── FIX-5 (B3a SCH-9, PREP-H §9) — kunci aplikasi `id` ────────────────────────────────────────────────────────

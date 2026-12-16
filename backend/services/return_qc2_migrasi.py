@@ -7,6 +7,11 @@
   meneruskannya lagi: pencabutan Admin sesudahnya bertahan. Penanda `rqc:izin-proses-uang-retur` di
   `permission_settings.migrations_applied`. Pola `custom_role_service.migrate_g5c_kas_kecil_permission`; dipanggil
   SEBELUM `sync_permission_modules`.
+* `migrate_rqc_salah_pesan` (M4 b, RQC-T6) — alasan keluhan `salah_pesan` (ongkir ditanggung pelanggan, spec §6.3) disisip
+  SEKALI ke lapisan global master `complaint_reasons` bila belum ada; baris lain tidak diubah (tanpa `ongkir_ditanggung`
+  = `kn`). Hanya bila lapisan global master sudah HIDUP (ada baris global): master kosong dilayani benih
+  `domain_registry.COMPLAINT_REASONS` yang sudah memuat `salah_pesan` — menyisip satu baris global ke master kosong
+  justru menutup semua benih. Penanda `rqc:alasan-salah-pesan` di `migrations` (dihapus Admin → tidak disisip lagi).
 """
 from typing import Any, Dict, List
 
@@ -70,3 +75,31 @@ async def migrate_rqc_post_permission() -> Dict[str, Any]:
                     reason="Retur QC dua tahap — proses uang retur kini izin sendiri (sales_return.post); pemegang "
                            "izin putus retur (sales_return.approve) mendapatkannya")
     return {"diberi": granted}
+
+
+# ─── RQC-T6 — alasan keluhan `salah_pesan` (spec §6.3, §11 M4 b) ───────────────────────────────────────────────────
+MIGRATION_ALASAN = "rqc:alasan-salah-pesan"
+KODE_SALAH_PESAN = "salah_pesan"
+
+
+async def migrate_rqc_salah_pesan() -> Dict[str, Any]:
+    """Sisip `salah_pesan` ke lapisan global `complaint_reasons` (lihat docstring modul). → `{"disisip": bool}`."""
+    import domain_registry as dr
+    from services import master_registry as mr
+    from services.entity_master_service import GLOBAL_VALUES
+    if await db.migrations.find_one({"id": MIGRATION_ALASAN}, {"_id": 1}):
+        return {"disisip": False}
+    glob = {"entity_id": {"$in": list(GLOBAL_VALUES)}}
+    if not await db.complaint_reasons.find_one(glob, {"_id": 1}):
+        return {"disisip": False}   # master global belum hidup → benih (sudah memuat salah_pesan) yang berlaku
+    ada = await db.complaint_reasons.find_one({**glob, "code": KODE_SALAH_PESAN}, {"_id": 1})
+    if not ada:
+        benih = next(r for r in dr.enum_items("complaint_reason") if r["value"] == KODE_SALAH_PESAN)
+        await db.complaint_reasons.insert_one({
+            "id": f"creas_{KODE_SALAH_PESAN}", "code": KODE_SALAH_PESAN, "name": benih["name"], "entity_id": "all",
+            "seq": benih["seq"], "active": True, "needs_inspection": False, "claimable": False,
+            "applies_to_lines": [], "ongkir_ditanggung": "pelanggan", "notes": benih["notes"],
+            "created_by": "Sistem (migrasi RQC)", "created_at": now_iso(), "updated_at": now_iso()})
+        mr.invalidate("complaint-reasons")
+    await db.migrations.insert_one({"id": MIGRATION_ALASAN, "applied_at": now_iso(), "inserted": not ada})
+    return {"disisip": not ada}

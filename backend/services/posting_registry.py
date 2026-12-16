@@ -810,6 +810,13 @@ async def _retry_return_transit_reversal(doc: Dict[str, Any], actor: Dict[str, A
                             doc.get("reversal_reason") or "Koreksi penyelesaian retur", raise_on_fail=True)
 
 
+async def _retry_return_manifest(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC-T6 — ulang jurnal biaya kiriman retur ke Rancamalang revisi terkini (`return_manifest_cost.post_cost`,
+    idempoten per `<kiriman>:<rev>`); periode diperiksa dulu."""
+    from services import return_manifest_cost as rmc
+    await rmc.retry_cost(doc)
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -1178,6 +1185,15 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "error_field": "reversal_gl_error", "failed_at_field": "reversal_gl_failed_at", "doc_type": "",
         "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
         "posters": (), "retry": _retry_return_transit_reversal},
+    # ── RQC-T6 (spec §5.5(4), §7) — biaya kiriman retur ke Rancamalang (manifes `KRT-`): jurnal revisi biaya terkini gagal →
+    #    baris panel. Ulang = `return_manifest_cost.retry_cost` (idempoten per `<kiriman>:<rev>`). ──
+    "return_manifest": {
+        "label": "Biaya Kiriman Retur ke Rancamalang", "collection": "return_manifests",
+        "failed_query": {"gl_status": "failed"}, "entity_field": "entity_id", "number_field": "number",
+        "amount_field": "cost.amount", "status_field": "gl_status", "error_field": "gl_error",
+        "failed_at_field": "gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "kiriman", "focus_type": "return_manifest"},
+        "posters": ("post_return_manifest_cost",), "retry": _retry_return_manifest},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}

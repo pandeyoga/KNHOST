@@ -175,6 +175,9 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1})}
     if qc2 and stage in qflow.STAGES_DISKON_DITOLAK:   # RQC-T4 — roll Diskon: barang tetap di pelanggan (409)
         qflow.tolak_roll_diskon(ret, rids, nos)
+    if qc2 and stage in ("dispatched", "handover"):   # RQC-T6 — roll di kiriman terbuka hanya berangkat lewat kirimannya
+        from services.return_manifest_service import tolak_roll_dikunci
+        tolak_roll_dikunci(ret, rids, nos, doc_ref)
     diskon = qflow.diskon_roll_ids(ret) if qc2 else []   # RQC-T4 — roll Diskon yang dipegang KN boleh dikembalikan
     for rid in rids:
         if stage in QC2_STAGES:

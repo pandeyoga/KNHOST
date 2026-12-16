@@ -66,10 +66,12 @@ def holder_label(holder: Optional[Dict[str, Any]]) -> str:
     return " · ".join(x for x in (jenis, h.get("name") or "") if x)
 
 
-async def _pindai(return_id: str, stage: str, codes: List[str], actor: Dict[str, Any], **kw: Any) -> Dict[str, Any]:
-    """`journey.scan` dengan galat dipetakan ke HTTP (409 tempat / balapan, 404, 400)."""
+async def _pindai(return_id: str, stage: str, codes: List[str], actor: Dict[str, Any], warehouse_id: str = "",
+                  **kw: Any) -> Dict[str, Any]:
+    """`journey.scan` dengan galat dipetakan ke HTTP (409 tempat / balapan, 404, 400). `warehouse_id` = gudang pindai
+    (RQC-T6: kiriman ke Rancamalang memindai berangkat/tiba di gudang)."""
     try:
-        return await journey.scan(return_id, stage, list(codes or []), "", _who(actor), **kw)
+        return await journey.scan(return_id, stage, list(codes or []), warehouse_id, _who(actor), **kw)
     except journey.BarangTidakDiTempat as e:
         raise galat(409, "BARANG_TIDAK_DI_TEMPAT", PESAN_TIDAK_DI_TEMPAT.format(roll=e.roll, tempat=e.tempat))
     except journey.JourneyConflict as e:

@@ -2144,6 +2144,8 @@ async def run_bootstrap() -> None:
     await _g5c_izin()
     from services.return_qc2_migrasi import migrate_rqc_post_permission as _rqc_izin   # RQC — sales_return.post
     await _rqc_izin()
+    from services.return_qc2_migrasi import migrate_rqc_salah_pesan as _rqc_alasan   # RQC-T6 — alasan salah_pesan (M4 b)
+    await _rqc_alasan()
     await sync_permission_modules()
     await sync_permission_revocations()
     await ensure_locked_role_defaults()   # M41 — Admin (terkunci) selalu memegang seluruh izin bawaannya

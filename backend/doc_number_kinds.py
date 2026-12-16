@@ -160,6 +160,11 @@ KINDS_LIST: List[Dict[str, Any]] = [
     _k("cust", "Kode pelanggan", "Master", "customers", "code", "CUST-", width=4, scope=_B, locked=True),
 ]
 
+# RQC (retur QC dua tahap, spec §6.3) — kiriman retur ke Rancamalang (manifes; per PT dokumen).
+KINDS_LIST += [
+    _k("krt", "Kiriman retur ke Rancamalang", "Penjualan", "return_manifests", "number", "KRT-"),
+]
+
 KINDS: Dict[str, Dict[str, Any]] = {k["kind"]: k for k in KINDS_LIST}
 assert len(KINDS) == len(KINDS_LIST), "kind kembar di katalog nomor"
 

@@ -313,6 +313,19 @@ COMPLAINT_REASONS: List[Dict[str, Any]] = [
               "membiarkan sebabnya tak terbaca."},
 ]
 
+# RQC (retur QC dua tahap, spec §6.3, RQ-3c) — penanggung ongkir retur menurut alasan keluhan: `ongkir_ditanggung`
+# `kn` (cacat / salah kirim dari kita) atau `pelanggan` (alasan pelanggan). Baris master tanpa field = `kn`
+# (`return_qc2_ongkir.bearer_for`). Kode baru `salah_pesan` = alasan pelanggan; disisip sekali ke lapisan global master
+# yang sudah hidup oleh `return_qc2_migrasi.migrate_rqc_salah_pesan` (M4 b).
+for _alasan in COMPLAINT_REASONS:
+    _alasan.setdefault("ongkir_ditanggung", "kn")
+COMPLAINT_REASONS.append(
+    {"value": "salah_pesan", "label": "Salah pesan (alasan pelanggan)", "code": "salah_pesan",
+     "name": "Salah pesan (alasan pelanggan)", "seq": 80, "active": True,
+     "needs_inspection": False, "claimable": False, "applies_to_lines": [], "ongkir_ditanggung": "pelanggan",
+     "notes": "Pelanggan salah memesan (artikel/warna/jumlah) — bukan cacat dan bukan salah kirim kita: ongkir retur "
+              "ditanggung pelanggan (dipotong dari pengembalian) dan tidak diklaim ke pemasok."})
+
 # ── FASE S — KAMUS HASIL UKUR SAMPLE ────────────────────────────────────────
 # `sample_types.measurement_fields` hanya menyebut NAMA field. Bentuknya (label
 # manusia, satuan, batas wajar) hidup di sini supaya SATU sumber melayani tiga

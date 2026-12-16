@@ -4167,8 +4167,9 @@ def sales_return_settlement_lines(*, net: float, ppn: float, cogs: float, credit
         lines.append({"account_code": ACC_PPN_OUT, "debit": ppn, "credit": 0.0, "description": f"Reversal PPN Keluaran {label}"})
     for acc, amount, desc in credits:
         amount = round(float(amount or 0), 2)
-        if amount > EPS:
-            lines.append({"account_code": acc, "debit": 0.0, "credit": amount, "description": f"{desc} {label}"})
+        if amount > EPS:   # RQC-T6 — `acc` boleh baris akun `{"account_key": …}` (potongan ongkir, tanpa remap kode)
+            lines.append({**(acc if isinstance(acc, dict) else {"account_code": acc}), "debit": 0.0, "credit": amount,
+                          "description": f"{desc} {label}"})
     if cogs > EPS:
         lines += _balanced_pair(ACC_PERSEDIAAN, ACC_HPP, cogs, f"Barang retur masuk stok {label}")
     cogs_transit = round(float(cogs_transit or 0), 2)   # RQC — roll retur qc2 belum di gudang KN
@@ -4248,6 +4249,41 @@ async def post_return_transit_loss(*, transit: Dict[str, Any]) -> Optional[Dict[
         created_by="system", source_label=label,
         ref={"return_id": transit.get("return_id", ""), "return_number": transit.get("return_number", ""),
              "settlement_id": transit.get("settlement_id", ""), "roll_id": transit.get("roll_id", "")})
+
+
+# RQC-T6 (retur QC dua tahap, spec §5.5(4), §7) ───────────────────────────────────────────────────────────────────────
+async def post_return_manifest_cost(*, manifest: Dict[str, Any], rev: int) -> Optional[Dict[str, Any]]:
+    """Biaya satu kiriman retur ke Rancamalang (manifes `KRT-`), revisi `rev`: Dr `retur.ongkir_perusahaan` (+ Dr
+    `retur.ongkir_ppn_masukan` bila ada PPN) / Cr akun bayar pilihan Finance (`cost.pay_account_code`, akun tetap) atau
+    `retur.ongkir_pembayaran`. Bagian pelanggan dipotong di nota kredit (Cr `retur.ongkir_pendapatan`), bukan di sini.
+    Idempoten per (`return_manifest`, `<kiriman>:<rev>`); ubah biaya = `reverse_document` revisi lama + revisi baru
+    (`return_manifest_cost.set_cost`). Revisi bukan revisi biaya terkini → ditolak. Dipanggil HANYA di dalam
+    `post_durable`."""
+    mid, cost = manifest.get("id") or "", manifest.get("cost") or {}
+    if int(cost.get("rev") or 0) != int(rev):
+        raise ValueError(f"Biaya kiriman {manifest.get('number', '')} sudah diubah (revisi {cost.get('rev')}); jurnal "
+                         f"revisi {rev} tidak diterbitkan.")
+    sid = f"{mid}:{int(rev)}"
+    amount, vat = round(float(cost.get("amount") or 0), 2), round(float(cost.get("vat_amount") or 0), 2)
+    if not mid or amount <= EPS or await _already_posted("return_manifest", sid):
+        return None
+    await seed_default_coa()
+    eid, nomor = manifest.get("entity_id") or "", manifest.get("number", "")
+    desc = f"Ongkir kiriman retur {nomor}"
+    code = str(cost.get("pay_account_code") or "").strip()
+    pay = {"account_code": code, "fixed_account": True} if code else {"account_key": "retur.ongkir_pembayaran"}
+    lines = [{"account_key": "retur.ongkir_perusahaan", "debit": amount, "credit": 0.0, "description": desc}]
+    if vat > EPS:
+        lines.append({"account_key": "retur.ongkir_ppn_masukan", "debit": vat, "credit": 0.0,
+                      "description": f"PPN masukan {desc}"})
+    lines.append({**pay, "debit": 0.0, "credit": round(amount + vat, 2), "description": f"Pembayaran {desc}"})
+    ref = {"manifest_id": mid, "manifest_number": nomor, "rev": int(rev)}
+    if await menyentuh_kas_lama(eid, [code or await account_for("retur.ongkir_pembayaran", eid or None)]):
+        ref["kas_belum_tertaut"] = True   # Kas & Bank 1 (R7) — dibayar dari akun kas lama tanpa dokumen kas
+    return await _insert_entry(
+        lines=lines, description=f"Biaya kiriman retur ke Rancamalang {nomor} (revisi {int(rev)})", date=now_iso(),
+        source_type="return_manifest", source_id=sid, entity_id=eid, created_by=cost.get("set_by") or "system",
+        source_label=f"Kiriman retur {nomor}", ref=ref)
 
 
 async def post_amendment_credit_note(note: Dict[str, Any], *, ar_part: float,
@@ -5720,6 +5756,9 @@ JOURNAL_SOURCE_LABEL["return_transit_landing"] = "Retur Tiba di Gudang (Persedia
 JOURNAL_SOURCE_LABEL["return_transit_loss"] = "Retur Hilang di Perjalanan (Penghapusan Persediaan)"
 JOURNAL_SOURCE_LABEL["return_transit_landing_reversal"] = "Pembalik Retur Tiba di Gudang"
 JOURNAL_SOURCE_LABEL["return_transit_loss_reversal"] = "Pembalik Retur Hilang di Perjalanan"
+# RQC-T6 — biaya kiriman retur ke Rancamalang (manifes) + pembaliknya saat biaya diubah
+JOURNAL_SOURCE_LABEL["return_manifest"] = "Biaya Kiriman Retur"
+JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur"
 
 
 def _human_code(code: Any) -> str:

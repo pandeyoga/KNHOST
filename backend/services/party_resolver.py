@@ -553,6 +553,8 @@ KLASIFIKASI: Dict[str, str] = {
     "return_transit_landing": "tanpa",
     # RQC-T5 — roll retur qc2 hilang di perjalanan (Dr beban penghapusan / Cr persediaan retur dalam perjalanan).
     "return_transit_loss": "tanpa",
+    # RQC-T6 — biaya kiriman retur ke Rancamalang (Dr beban ongkir / Cr kas-bank-hutang non-kontrol): tanpa akun pihak.
+    "return_manifest": "tanpa",
 }
 _AKHIRAN_PEMBALIK = ("_reversal", "_void")
 #: Jenis jurnal yang pihaknya dibaca dari rujukan jurnal itu sendiri (cadangan `ref.*` di pemeta), bukan dari tabel

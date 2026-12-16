@@ -1263,3 +1263,14 @@ E("returns.pemeriksaan_foto_min_per_roll", group="retur-koreksi", section="retur
   impact="Retur dengan roll yang fotonya kurang dari angka ini tidak bisa diajukan untuk persetujuan.",
   example="1 → tiap roll retur wajib punya minimal satu foto sebelum diajukan",
   consumers=("services/return_qc2_precheck.py:foto_minimal",))
+
+# RQC-T6 — ongkir kiriman retur tanggungan pelanggan (alasan pelanggan, RQ-3c) dipotong dari pengembalian (RQ-3d); bawaan
+# nyala = keputusan pemilik 16 Des (P16).
+E("returns.ongkir_pelanggan_potong_retur", group="retur-koreksi", section="retur-qc", type="bool", default=True,
+  scopes=("global", "entity"), permission=("sales_return", "policy"), bertanggal=False, risk="medium",
+  label="Ongkir pelanggan dipotong dari nilai retur",
+  help="Mati = ongkir tanggungan pelanggan langsung masuk antrean ditagih terpisah.",
+  impact="Nyala: bagian ongkir kiriman retur yang ditanggung pelanggan dipotong saat Finance memproses uangnya "
+         "(pengembalian tunai dulu, lalu saldo, lalu potong piutang); yang tidak tertutup masuk antrean perlu ditagih.",
+  example="Nyala → retur Rp 1.110.000 dengan ongkir pelanggan Rp 200.000: saldo pelanggan Rp 910.000",
+  consumers=("services/return_qc2_ongkir.py:potong_aktif",))
