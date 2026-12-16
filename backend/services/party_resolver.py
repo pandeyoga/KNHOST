@@ -549,6 +549,7 @@ KLASIFIKASI: Dict[str, str] = {
     "fixed_asset_transfer": "tanpa", "fixed_asset_transfer_settlement": "tanpa", "incentive_accrual": "tanpa",
     "incentive_accrual_adj": "tanpa", "incentive_sheet": "tanpa", "payroll_run": "tanpa", "pindah_saldo_kas": "tanpa",
     "bank_opening_balance": "tanpa", "bank_opening_adjustment": "tanpa", "tanpa sumber": "manual",
+    "bs_penurunan_mutu": "tanpa",   # BSK — turun mutu ke BS: Dr beban penurunan mutu / Cr persediaan, tanpa pihak
 }
 _AKHIRAN_PEMBALIK = ("_reversal", "_void")
 #: Jenis jurnal yang pihaknya dibaca dari rujukan jurnal itu sendiri (cadangan `ref.*` di pemeta), bukan dari tabel
