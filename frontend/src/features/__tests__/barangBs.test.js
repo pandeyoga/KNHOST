@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import BarangBsView from "../inventory/bs/BarangBsView";
 import BsStokList from "../inventory/bs/BsStokList";
+import { printInboundRollLabels } from "../../utils/rollLabels";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -278,5 +279,104 @@ describe("BSK-T9 — Cetak label dan Turunkan nilai", () => {
     expect(opsi.message).toContain("1.500.000");
     expect(opsi.message).toContain("PT KSC");
     expect(mockPost).toHaveBeenCalledWith("/api/bs/turunkan-nilai", { roll_ids: ["r2"], alasan: "nilai sisa sudah tidak laku", kunci: expect.any(String) });
+  });
+});
+
+describe("BSK-T9 fix 1 — label karung", () => {
+  const ambilHtml = async (task, rolls) => {
+    let html = "";
+    const w = { document: { open() {}, write(h) { html += h; }, close() {} } };
+    const asli = window.open;
+    window.open = () => w;
+    try { await printInboundRollLabels(task, rolls); } finally { window.open = asli; }
+    return html;
+  };
+  const teksHtml = (h) => h.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+
+  test("U14 label karung: 'Karung KRG-… · 25,5 kg · produk', tanpa Grade/Lot; berat bulat tanpa ,0", async () => {
+    const html = await ambilHtml({ product_name: "BS Kiloan Campur", warehouse_id: "wh1" },
+      [{ roll_no: "KRG-00001", length: 25.5, unit: "kg", grade: "BS", bentuk: "karung" },
+        { roll_no: "KRG-00002", length: 12, unit: "kg", grade: "BS", bentuk: "karung" }]);
+    expect(html).toContain("Karung KRG-00001 · 25,5 kg · BS Kiloan Campur");
+    expect(html).toContain("Karung KRG-00002 · 12 kg · BS Kiloan Campur");
+    expect(html).not.toContain("Lot ");
+    expect(html).not.toContain("Grade");
+    expect(html).not.toContain("25.5");
+  });
+
+  test("U15 label roll biasa tidak berubah (tetap Grade, Lot, panjang titik desimal)", async () => {
+    const html = await ambilHtml({ product_name: "Katun", warehouse_id: "wh1" },
+      [{ roll_no: "R-1", length: 25.5, unit: "yard", grade: "A", lot: "L1" }]);
+    expect(html).toContain('<div class="row"><span class="b">25.5 yard</span> · Grade A</div>');
+    expect(html).toContain('<div class="row">Lot L1</div>');
+    expect(html).not.toContain("Karung");
+    expect(html).toContain('<div class="row b">Katun</div>');
+  });
+});
+
+describe("BSK-T9 fix 2 — fokus dokumen penurunan nilai", () => {
+  const fd = (extra) => ({ focus_type: "bs_penurunan_nilai", focus_id: "bspn_1", nonce: "n1", ...extra });
+
+  test("U16 dengan nomor roll: daftar disaring ke nomor itu (q=)", async () => {
+    await mount(lihatView(IZIN_BUAT, { focusDoc: fd({ number: "R-0042" }), onClearFocus: () => {} }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 450)); });   // cari ditunda 350 ms (usePagedList)
+    await flush(6);
+    expect(paramsStok().some((p) => p.q === "R-0042")).toBe(true);
+    expect(q("bs-focus-notice")).toBeNull();
+    expect(q("bs-focus-catatan")).toBeNull();
+  });
+
+  test("U17 tanpa nomor: daftar utuh + catatan netral, bukan 'tidak ditemukan'", async () => {
+    await mount(lihatView(IZIN_BUAT, { focusDoc: fd({}), onClearFocus: () => {} }));
+    await flush(6);
+    expect(paramsStok().every((p) => p.q === undefined)).toBe(true);
+    expect(q("bs-focus-notice")).toBeNull();
+    expect(teks(q("bs-focus-catatan"))).toContain("menampilkan seluruh Stok BS");
+    expect(q("bs-row-r1")).not.toBeNull();
+  });
+});
+
+describe("BSK-T9 fix 3 — Turunkan ke BS: daftar jenis gagal dimuat", () => {
+  test("U18 galat muat tampil, Simpan karung nonaktif; baris tanpa jenis ditolak di layar", async () => {
+    mockGet.mockImplementation((url) => {
+      if (url === "/api/bs/stok") return Promise.resolve(amplop([KARUNG]));
+      if (url === "/api/bs/jenis") return Promise.reject({ response: { status: 500, data: { detail: "boom" } } });
+      if (url === "/api/warehouses") return Promise.resolve({ data: [{ id: "wh1", name: "Gudang A" }] });
+      if (url === "/api/rfid/lookup") return Promise.resolve({ data: { roll: { id: "r2", roll_no: "R-0042", length_remaining: 100, unit: "yard", grade: "A" }, product_name: "Katun" } });
+      return Promise.resolve({ data: {} });
+    });
+    await mount(lihatView(IZIN_BUAT));
+    await klik(q("bs-turunkan"));
+    expect(teks(q("bs-turun-modal-error"))).toBe("boom");
+    await ketik(q("bs-turun-kode"), "R-0042");
+    await klik(q("bs-turun-tambah"));
+    await ketik(q("bs-turun-alasan"), "sisa potongan");
+    await klik(q("bs-turun-hasil-pilih-karung"));
+    await ketik(q("bs-turun-berat-0"), "12");
+    expect(q("bs-turun-modal-submit").disabled).toBe(true);
+    await klik(q("bs-turun-modal-submit"));
+    expect(mockPost).not.toHaveBeenCalled();
+    await klik(q("bs-turun-hasil-pilih-roll"));
+    expect(q("bs-turun-modal-submit").disabled).toBe(false);   // hasil roll tidak butuh daftar jenis
+  });
+
+  test("U19 baris karung tanpa jenis ditolak sebelum POST (daftar jenis kosong tanpa galat)", async () => {
+    mockGet.mockImplementation((url) => {
+      if (url === "/api/bs/stok") return Promise.resolve(amplop([KARUNG]));
+      if (url === "/api/bs/jenis") return Promise.resolve({ data: [] });
+      if (url === "/api/warehouses") return Promise.resolve({ data: [] });
+      if (url === "/api/rfid/lookup") return Promise.resolve({ data: { roll: { id: "r2", roll_no: "R-0042", length_remaining: 100, unit: "yard", grade: "A" }, product_name: "Katun" } });
+      return Promise.resolve({ data: {} });
+    });
+    await mount(lihatView(IZIN_BUAT));
+    await klik(q("bs-turunkan"));
+    await ketik(q("bs-turun-kode"), "R-0042");
+    await klik(q("bs-turun-tambah"));
+    await ketik(q("bs-turun-alasan"), "sisa potongan");
+    await klik(q("bs-turun-hasil-pilih-karung"));
+    await ketik(q("bs-turun-berat-0"), "12");
+    await klik(q("bs-turun-modal-submit"));
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(teks(q("bs-turun-modal-error"))).toBe("Pilih jenis BS untuk setiap karung.");
   });
 });

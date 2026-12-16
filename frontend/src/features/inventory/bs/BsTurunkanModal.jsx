@@ -35,6 +35,7 @@ export default function BsTurunkanModal({ open, onClose, entityId = "", perms = 
   const [karung, setKarung] = useState([{ berat: "", product_id: "" }]);
   const [galat, setGalat] = useState("");
   const [cariGalat, setCariGalat] = useState("");
+  const [muatGalat, setMuatGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
   const [selesai, setSelesai] = useState(null);
   const kunci = useIntentKey("bsturun");
@@ -43,11 +44,11 @@ export default function BsTurunkanModal({ open, onClose, entityId = "", perms = 
   useEffect(() => {
     if (!open) return undefined;
     let batal = false;
-    setKode(""); setRolls([]); setAlasan(""); setHasil("roll"); setWh(""); setGalat(""); setCariGalat(""); setSelesai(null);
+    setKode(""); setRolls([]); setAlasan(""); setHasil("roll"); setWh(""); setGalat(""); setCariGalat(""); setMuatGalat(""); setSelesai(null);
     Promise.all([daftarJenis(), daftarGudang()]).then(([j, g]) => {
       if (batal) return;
       setJenis(j); setGudang(g); setKarung([{ berat: "", product_id: j[0]?.id || "" }]);
-    }).catch(() => {});
+    }).catch((e) => { if (!batal) setMuatGalat(apiErrorText(e, "Daftar jenis BS dan gudang belum bisa dimuat.")); });
     return () => { batal = true; };
   }, [open, entityId]);
 
@@ -73,6 +74,7 @@ export default function BsTurunkanModal({ open, onClose, entityId = "", perms = 
     if (hasil === "karung") {
       body.karung = karung.map((k) => ({ berat_kg: angka(k.berat), product_id: k.product_id }));
       if (!body.karung.length || body.karung.some((k) => !(k.berat_kg > 0) || !Number.isFinite(k.berat_kg))) { setGalat(TEKS_BERAT); return; }
+      if (body.karung.some((k) => !k.product_id)) { setGalat("Pilih jenis BS untuk setiap karung."); return; }
       if (wh) body.warehouse_id = wh;
     }
     jalan.current = true; setSibuk(true); setGalat("");
@@ -93,7 +95,7 @@ export default function BsTurunkanModal({ open, onClose, entityId = "", perms = 
   return (
     <FormModal open={open} onClose={onClose} title="Turunkan ke BS" icon={ArrowDownWideNarrow} testId="bs-turun-modal" size="md"
       subtitle="Roll yang mutunya turun dicatat sebagai BS (barang sortir)."
-      onSubmit={selesai ? null : simpan} submitLabel="Turunkan ke BS" busy={sibuk} error={galat}
+      onSubmit={selesai ? null : simpan} submitLabel="Turunkan ke BS" busy={sibuk} error={galat || muatGalat} submitDisabled={hasil === "karung" && Boolean(muatGalat)}
       footer={selesai ? <button type="button" className="primary-button" onClick={onClose} data-testid="bs-turun-selesai">Selesai</button> : null}>
       {selesai ? (
         <div className="grid gap-2" data-testid="bs-turun-hasil">

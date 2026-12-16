@@ -49,12 +49,23 @@ export async function printSampleLabels(list) {
 /** BSK-T9 — kata benda label: "Karung" bila `bentuk === "karung"` (BS kiloan), selain itu "Roll". */
 export const kataBentuk = (r) => (r && r.bentuk === "karung" ? "Karung" : "Roll");
 
+/** Berat karung (kg) berformat id-ID: koma desimal, tanpa ",0" di belakang (25,5 · 12). */
+const beratKg = (v) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(Number(v) || 0);
+/** Halaman label KARUNG BS kiloan: `Karung {nomor} · {berat} kg · {produk}` (spec §13); tanpa Grade/Lot (tak bermakna). */
+function halamanKarung(task, r, qr, opts) {
+  const nama = task.product_name || task.product_id || r.product_name || "";
+  return `<section>${qr ? `<img class="qr" src="${qr}" alt="QR ${esc(r.roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.roll_no)}</div>
+<div class="row b">${esc(kataBentuk(r))} ${esc(r.roll_no)} · ${beratKg(r.length)} kg · ${esc(nama)}</div>
+${r.note ? `<div class="small b">${esc(r.note)}</div>` : ""}
+<div class="small">${esc(task.po_number || "")} · ${esc(task.warehouse_name || task.warehouse_id || "")} · ${printedToday()}</div>
+${opts.barcode ? barcodeFor(r.roll_no) : ""}</div></section>`;
+}
+
 /** Label roll (58×40 mm per roll): QR nomor roll, produk, panjang, grade, lot. Dipakai inbound & cetak ulang.
  *  `opts.barcode` → tambah barcode Code128 nomor roll; `r.note` → baris keterangan (mis. asal potong). */
 export async function printInboundRollLabels(task, rolls, opts = {}) {
   const qrs = await Promise.all((rolls || []).map((r) => qrFor(r.roll_no)));
-  const pages = (rolls || []).map((r, i) => `<section>${qrs[i] ? `<img class="qr" src="${qrs[i]}" alt="QR ${esc(kataBentuk(r))} ${esc(r.roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.roll_no)}</div>
-${r.bentuk === "karung" ? `<div class="small b">${kataBentuk(r)}</div>` : ""}
+  const pages = (rolls || []).map((r, i) => (r.bentuk === "karung" ? halamanKarung(task, r, qrs[i], opts) : `<section>${qrs[i] ? `<img class="qr" src="${qrs[i]}" alt="QR ${esc(r.roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.roll_no)}</div>
 <div class="row b">${esc(task.product_name || task.product_id)}</div>
 <div class="row"><span class="b">${esc(r.length)} ${esc(r.unit || task.unit || "")}</span> · Grade ${esc(r.grade || "A")}</div>
 <div class="row">Lot ${esc(r.lot || "-")}${r.dye_lot ? ` · Dye ${esc(r.dye_lot)}` : ""}</div>
@@ -64,7 +75,7 @@ ${r.supplier_sku || r.supplier_item_name ? `<div class="small">Versi supplier: $
 ${r.supplier_roll_no || r.rfid_epc ? `<div class="small">${r.supplier_roll_no ? `Roll sup ${esc(r.supplier_roll_no)}` : ""}${r.rfid_epc ? ` · EPC ${esc(r.rfid_epc)}` : ""}</div>` : ""}
 ${r.note ? `<div class="small b">${esc(r.note)}</div>` : ""}
 <div class="small">${esc(task.po_number || "")} · ${esc(task.warehouse_name || task.warehouse_id || "")} · ${printedToday()}</div>
-${opts.barcode ? barcodeFor(r.roll_no) : ""}</div></section>`).join("");
+${opts.barcode ? barcodeFor(r.roll_no) : ""}</div></section>`)).join("");
   openPrint(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Label roll</title><style>${LABEL_CSS}</style></head>
 <body>${pages}<script>window.onload=function(){window.print();}</script></body></html>`);
 }

@@ -33,9 +33,13 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
   const [segar, setSegar] = useState(0);
   const [awalQ, setAwalQ] = useState("");
 
+  // `focusDoc.number` = nomor roll dokumen penurunan nilai (doc_refs `number_field` = roll_no); `focus_id` = id dokumennya.
+  // Ada nomor → daftar disaring ke roll itu. Tanpa nomor → daftar utuh + catatan netral (bukan "tidak ditemukan").
+  const [catatan, setCatatan] = useState("");
   const fokus = useFocusDoc(focusDoc, "bs_penurunan_nilai", (_id, fd) => {
-    if (!fd?.number) return false;
-    setBagian("stok"); setAwalQ(fd.number); return true;
+    setBagian("stok");
+    if (fd?.number) { setAwalQ(fd.number); setCatatan(""); } else { setAwalQ(""); setCatatan("Nomor roll untuk dokumen ini tidak diketahui; menampilkan seluruh Stok BS."); }
+    return true;
   }, onClearFocus);
 
   if (!bolehLihat) return <div className="empty-state" data-testid="bs-no-access">{TEKS_TANPA_AKSES}</div>;
@@ -45,6 +49,7 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
     <div className="grid gap-3" data-testid="barang-bs-view">
       <FilterChips testId="bs-bagian" ariaLabel="Bagian barang BS" value={bagian} onChange={setBagian} options={BAGIAN} />
       <FocusNotice {...fokus} testId="bs-focus-notice" />
+      {catatan && <div className="notice-bar" role="status" data-testid="bs-focus-catatan"><span>{catatan}</span></div>}
       <EntityScopeBanner testId="bs-scope" />
       <div className="flex flex-wrap items-center gap-2" data-testid="bs-toolbar">
         <button type="button" className="icon-button" onClick={muatUlang} aria-label="Muat ulang" data-testid="bs-refresh">
