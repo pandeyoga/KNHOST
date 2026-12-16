@@ -60,6 +60,11 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
                      "dokumen": "Retur Penjualan, Nota Kredit, atau Penyesuaian Saldo Kredit"},
     "piutang_denda": {"label": "piutang denda", "dokumen": "Nota Denda"},
 }
+# RQC (retur QC dua tahap, spec §6.3, P10) — barang retur qc2 yang sudah dinota-kredit tetapi belum tiba di gudang KN.
+# Buku pembantu = `return_transit_values` (modul retur pemiliknya): naik lewat nota kredit, turun saat roll tiba / ditandai
+# hilang. Jurnal manual ke akun ini ditolak.
+CONTROL_LEDGERS["persediaan_retur_perjalanan"] = {"label": "persediaan retur dalam perjalanan",
+                                                  "dokumen": "Retur Penjualan"}
 
 
 #: G6-D (kartu pihak Bagian 4, E8) — jenis pihak yang bisa dicap pada baris jurnal akun pihak (`party_type`). Mitra makloon
@@ -359,6 +364,15 @@ for _g, _lbl, _kode in ASSET_GROUPS:
            ("Beban penyusutan", "Akumulasi penyusutan"), ["Aset tetap"], remap=False, types=["expense"],
            required=False, ikut="aset.beban_penyusutan"),
     ]
+
+# RQC (retur QC dua tahap, spec §6.3/§7, P3) — HPP balik roll retur qc2 yang belum tiba di gudang KN saat nota kredit
+# terbit; dikreditkan saat roll tiba (pendaratan) atau ditandai hilang. Dipanggil eksplisit (`return_qc2_stock.TRANSIT_KEY`).
+ENTRIES += [
+    _e("retur.persediaan_perjalanan", "1-1320", "Persediaan retur dalam perjalanan",
+       "nota kredit retur pemeriksaan dua tahap untuk roll yang belum tiba di gudang KN",
+       ("Persediaan retur dalam perjalanan", "HPP"), ["Retur penjualan"], remap=False,
+       control="persediaan_retur_perjalanan"),
+]
 
 BY_KEY: Dict[str, Dict[str, Any]] = {e["key"]: e for e in ENTRIES}
 

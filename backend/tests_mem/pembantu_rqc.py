@@ -20,9 +20,15 @@ Fungsi biasa, bukan fixture. Spesifikasi `docs/superpowers/specs/2026-12-16-retu
 * `setujui(klien, h, ret_id, **kw)` — `POST /api/sales-returns/{id}/approve` (harus 200).
 * `pindai(klien, h, ret_id, stage, kode, gudang, **kw)` — pindai perjalanan `journey/scan` (harus 200) (RQC-T3).
 * `ambil(klien, h, ret_id, kode, holder_type="sales", holder_name="")` — roll diambil dari pelanggan (RQC-T3).
+* `proses_uang(klien, h, ret_id, keputusan, payout="")` — Finance memproses uang retur per roll (RQC-T4); mengembalikan
+  respons mentah (uji izin memeriksa 403).
+* `larik_bertapis()` — penyesuai database tiruan untuk `update_one(..., array_filters=…)` dan penanda posisi `$` di luar
+  `$set` (dipakai `_apply` penyelesaian per roll; mongomock belum mendukung keduanya) (RQC-T4).
 """
 import itertools
+import re
 import uuid
+from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core_utils import now_iso
@@ -224,3 +230,88 @@ async def ambil(klien, h, ret_id: str, kode: Any, holder_type: str = "sales", ho
                                "note": note})
     assert r.status_code == 200, r.text
     return r.json()
+
+
+async def proses_uang(klien, h, ret_id: str, keputusan: Dict[str, str], payout: str = "", **kw: Any):
+    """RQC-T4 — `POST /api/sales-returns/{id}/roll-settlement`; `keputusan` = {roll_id: outcome}. → respons mentah."""
+    return await klien.post(f"/api/sales-returns/{ret_id}/roll-settlement", headers=h, json={
+        "rolls": [{"roll_id": r, "outcome": o} for r, o in keputusan.items()], "payout": payout, **kw})
+
+
+@contextmanager
+def larik_bertapis():
+    """RQC-T4 — penyesuai database tiruan untuk penyelesaian per roll lewat API. mongomock belum mendukung
+    (a) `array_filters` (tulisan akhir `_apply`: `settlements.$[ev].…`) dan (b) penanda posisi `$` selain di `$set`
+    (`$addToSet: {"settlements.$.restocked": …}`). (a) tiap penanda `$[x]` bersaringan kesetaraan satu medan → INDEKS
+    unsur yang cocok pada dokumen yang disaring (pola `test_G6B_T5_kiriman_sebagian`); (b) `larik.$.x` → indeks unsur
+    PERTAMA yang cocok dengan syarat kesetaraan `larik.<medan>` di saringan (semantik MongoDB). Unsur cocok tidak sah atau
+    dokumen tidak ada → `NotImplementedError` (bukan tebakan)."""
+    import mongomock.collection as mc
+    asli = mc.Collection.update_one
+
+    def _larik(doc, jalur):
+        cur = doc
+        for bag in jalur.split("."):
+            cur = cur[int(bag)] if isinstance(cur, list) else (cur or {}).get(bag)
+        return cur or []
+
+    def _posisi(doc, filter, jalur_larik):
+        syarat = [(k[len(jalur_larik) + 1:], v) for k, v in filter.items()
+                  if k.startswith(jalur_larik + ".") and not isinstance(v, dict)]
+        if len(syarat) != 1:
+            raise NotImplementedError(f"penyesuai uji: syarat posisi untuk {jalur_larik} di {filter}")
+        medan, nilai = syarat[0]
+        cocok = [i for i, e in enumerate(_larik(doc, jalur_larik)) if e.get(medan) == nilai]
+        if not cocok:
+            raise NotImplementedError(f"penyesuai uji: tidak ada unsur {jalur_larik} yang cocok")
+        return cocok[0]
+
+    def update_one(self, filter, update, upsert=False, bypass_document_validation=False, collation=None,
+                   array_filters=None, hint=None, session=None, let=None):
+        posisi = any(".$." in j for op, isi in update.items() if op != "$set" for j in isi)
+        doc = self.find_one(filter) if (array_filters or posisi) else None
+        if array_filters or (posisi and doc is not None):
+            if doc is None:
+                raise NotImplementedError(f"penyesuai uji: dokumen tidak ditemukan untuk {filter}")
+            syarat = {}
+            for af in array_filters or []:
+                if len(af) != 1:
+                    raise NotImplementedError(f"penyesuai uji hanya saringan satu medan: {af}")
+                (kunci, nilai), = af.items()
+                penanda, medan = kunci.split(".", 1)
+                syarat[penanda] = (medan, nilai)
+
+            def ganti(op, jalur):
+                while (m := re.search(r"\.\$\[(\w+)\]", jalur)):
+                    medan, nilai = syarat[m.group(1)]
+                    cocok = [i for i, e in enumerate(_larik(doc, jalur[:m.start()])) if e.get(medan) == nilai]
+                    if len(cocok) != 1:
+                        raise NotImplementedError(f"penyesuai uji: {len(cocok)} unsur cocok untuk {jalur}")
+                    jalur = f"{jalur[:m.start()]}.{cocok[0]}{jalur[m.end():]}"
+                if op != "$set" and ".$." in jalur:
+                    larik = jalur.split(".$.", 1)[0]
+                    jalur = jalur.replace(".$.", f".{_posisi(doc, filter, larik)}.", 1)
+                return jalur
+            update = {op: {ganti(op, j): v for j, v in isi.items()} for op, isi in update.items()}
+            # mongomock juga belum mendukung `$addToSet` pada jalur berindeks → `$set` daftar gabungan (semantik sama)
+            tambah = {j: v for j, v in (update.get("$addToSet") or {}).items() if re.search(r"\.\d+(\.|$)", j)}
+            if tambah:
+                update = {**update, "$addToSet": {j: v for j, v in update["$addToSet"].items() if j not in tambah}}
+                if not update["$addToSet"]:
+                    update.pop("$addToSet")
+                setel = dict(update.get("$set") or {})
+                for jalur, v in tambah.items():
+                    cur = list(_larik(doc, jalur))
+                    for x in (v["$each"] if isinstance(v, dict) and "$each" in v else [v]):
+                        if x not in cur:
+                            cur.append(x)
+                    setel[jalur] = cur
+                update["$set"] = setel
+        return asli(self, filter, update, upsert=upsert, bypass_document_validation=bypass_document_validation,
+                    collation=collation, hint=hint, session=session, let=let)
+
+    mc.Collection.update_one = update_one
+    try:
+        yield
+    finally:
+        mc.Collection.update_one = asli

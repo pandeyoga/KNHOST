@@ -759,6 +759,9 @@ def _hide_cost(out: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
     out.pop("cogs_amount", None)
     for key in ("rolls", "lines"):
         out[key] = [{k: v for k, v in r.items() if k != "cogs"} for r in out.get(key) or []]
+    for k in ("cogs_stock", "cogs_transit"):   # RQC-T4 — pembagian HPP & biaya nota per roll retur qc2
+        out.pop(k, None)
+    out["rolls"] = [{k: v for k, v in r.items() if k not in ("unit_cost", "base_unit_cost")} for r in out["rolls"]]
     out["cost_hidden"] = True
     return out
 
@@ -789,9 +792,10 @@ async def roll_settlement_state(return_id: str, request: Request) -> Dict[str, A
 
 @router.post("/sales-returns/{return_id}/roll-settlement/preview")
 async def roll_settlement_preview(return_id: str, payload: RollSettleIn, request: Request) -> Dict[str, Any]:
-    user = await require_permission(request, "sales_return", "approve")
+    user = await require_any_permission(request, qflow.IZIN_UANG)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     ret = await _roll_ret(return_id, request)
+    await qflow.wajib_izin_uang(ret, user)   # RQC-T4
     try:
         out = await rrs.plan_event(ret, [d.dict() for d in payload.rolls], (payload.payout or "").strip(),
                                    payload.refund_account_code)
@@ -808,17 +812,19 @@ async def roll_settlement_preview(return_id: str, payload: RollSettleIn, request
 
 @router.post("/sales-returns/{return_id}/roll-settlement")
 async def roll_settlement_execute(return_id: str, payload: RollSettleIn, request: Request) -> Dict[str, Any]:
-    user = await require_permission(request, "sales_return", "approve")
+    user = await require_any_permission(request, qflow.IZIN_UANG)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     from services import return_exception_service as rex
     ret = await _roll_ret(return_id, request)
+    await qflow.wajib_izin_uang(ret, user)   # RQC-T4
     await _need_evidence(ret, "settle")
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum penyelesaian per roll dicatat.
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(ret.get("entity_id") or "", None, jenis="nota kredit retur")
     try:
         await rex.assert_settle_allowed(ret, st.OUTCOME_REFUND)
-        cond = rex.condition_decision(ret, payload.decision_note, user)
+        cond = (qflow.kondisi_dari_ack(ret) if qflow.is_qc2(ret)   # RQC-T4 — qc2: kondisi sudah diputus saat ACC
+                else rex.condition_decision(ret, payload.decision_note, user))
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
     try:
@@ -839,9 +845,10 @@ async def roll_settlement_execute(return_id: str, payload: RollSettleIn, request
 
 @router.post("/sales-returns/{return_id}/roll-settlement/{settlement_id}/complete")
 async def roll_settlement_complete(return_id: str, settlement_id: str, request: Request) -> Dict[str, Any]:
-    user = await require_permission(request, "sales_return", "approve")
+    user = await require_any_permission(request, qflow.IZIN_UANG)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     _r = await _roll_ret(return_id, request)
+    await qflow.wajib_izin_uang(_r, user)   # RQC-T4
     from services.book_date import periksa_periode_dokumen_409   # PK-37 (K-03) — melengkapi = jurnal yang tertunda
     await periksa_periode_dokumen_409(_r.get("entity_id") or "", None, jenis="nota kredit retur")
     try:

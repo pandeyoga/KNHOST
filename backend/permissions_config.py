@@ -1429,3 +1429,18 @@ for _role, _mods in PLB9_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# RQC (retur QC dua tahap, spec §9; keputusan pemilik RQ-2/RQ-3, P5) — izin `sales_return.post`: memproses uang retur ke
+# pelanggan (nota kredit, refund, saldo) untuk retur alur pemeriksaan dua tahap (`flow="qc2"`) sebelum QC Rancamalang,
+# menandai roll hilang, dan memeriksa draf klaim pemasok. Retur alur lama tetap memakai `sales_return.approve`.
+# Penerima bawaan = Admin, Manajer, dan Finance (K-FIN-01: setara Manajer — ditulis eksplisit, pola PLB-T9). Peran
+# tersimpan (bawaan yang diubah maupun kustom) pemegang `sales_return.approve` menerimanya sekali lewat migrasi
+# `rqc:izin-proses-uang-retur` (`services/return_qc2_migrasi.py`, dipanggil bootstrap sebelum
+# `sync_permission_modules`; hari pertama sama).
+# ═══════════════════════════════════════════════════════════════════════════
+RQC_DEFAULT_PAIRS = {r: {"sales_return": ("post",)} for r in ("admin", "manager", "finance")}
+for _role, _mods in RQC_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

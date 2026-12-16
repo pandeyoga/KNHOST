@@ -209,3 +209,44 @@ async def refresh_goods_stage(return_id: str) -> str:
             return stage
     logging.getLogger(__name__).error("[rqc] tahap barang %s gagal ditulis (5× kalah balapan) — INV-RQC-01", return_id)
     return stage
+
+
+# ─── RQC-T4 — Finance memproses uang pelanggan (spec §5.4, §5.5(3), §9) ─────────────────────────────────────────────
+#: endpoint penyelesaian per roll (`/sales-returns/{id}/roll-settlement*`): gerbang pertama = salah satu izin; sesudah
+#: dokumen dibaca, retur qc2 wajib `post` dan retur lama wajib `approve` (`wajib_izin_uang`, spec §11 M6).
+IZIN_UANG = [("sales_return", "approve"), ("sales_return", "post")]
+#: pindai yang membawa barang dari pelanggan ke tangan KN: roll yang diputus Finance "Diskon" (barang tetap di
+#: pelanggan) ditolak 409 `ROLL_TIDAK_KEMBALI`.
+STAGES_DISKON_DITOLAK = ("picked_up", "handover", "received")
+PESAN_TIDAK_KEMBALI = "Roll {roll} diputus Diskon — barangnya tidak kembali, tidak di-QC."
+
+
+async def wajib_izin_uang(ret: Dict[str, Any], user: Dict[str, Any]) -> None:
+    """Retur qc2 → `sales_return.post`; retur lama → `sales_return.approve` (perilaku & pesan lama). 403 kalimat Z6."""
+    from access_modules import module_label_of
+    from dependencies import denied, has_permission
+    if is_qc2(ret):
+        if not await has_permission(user, "sales_return", "post"):
+            raise denied([("sales_return", "post")], detail=(
+                "Anda belum punya akses untuk memproses uang retur ke pelanggan. "
+                f"Minta Admin menambahkan akses '{module_label_of('sales_return')}'."))
+    elif not await has_permission(user, "sales_return", "approve"):
+        raise denied([("sales_return", "approve")])
+
+
+def kondisi_dari_ack(ret: Dict[str, Any]) -> Dict[str, Any]:
+    """Retur qc2: catatan kondisi hangtag/potong (KLR-08) TIDAK diminta lagi di Finance — sudah diputus pemutus di
+    langkah persetujuan (`approval_ack`). Salinannya dicatat sebagai `decision.condition_decision`; tanpa tanda → {}."""
+    ack = ret.get("approval_ack") or {}
+    if not ack:
+        return {}
+    return {"checklist": ret.get("condition_flags") or {}, "flags": ack.get("flags") or [], "note": ack.get("note", ""),
+            "decided_by": ack.get("by", ""), "decided_by_id": ack.get("by_id", ""), "decided_at": ack.get("at", ""),
+            "source": "approval_ack"}
+
+
+def tolak_roll_diskon(ret: Dict[str, Any], roll_ids: Iterable[str], nos: Dict[str, str]) -> None:
+    """Retur qc2: roll yang diputus "Diskon" tidak diambil/diterima (barangnya tetap di pelanggan, spec §5.5(3))."""
+    for rid in roll_ids:
+        if _discount(ret, rid):
+            raise galat(409, "ROLL_TIDAK_KEMBALI", PESAN_TIDAK_KEMBALI.format(roll=nos.get(rid, rid)))

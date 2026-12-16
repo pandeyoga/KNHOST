@@ -73,6 +73,9 @@ DEFAULT_COA: List = [
     # BELUM diterima gudang pembeli. Tanpa akun ini, persediaan pembeli membengkak
     # sebelum barangnya ada (GL 1-1300 selalu drift dari subledger roll).
     ("1-1310", "Persediaan Dalam Perjalanan (Antar-PT)", "asset", "1-1000", True),
+    # RQC (retur QC dua tahap, spec §6.3/P3) — barang retur yang SUDAH dinota-kredit tetapi belum tiba di gudang KN.
+    # Dipakai hanya lewat pemetaan `retur.persediaan_perjalanan`; buku pembantu = `return_transit_values`.
+    ("1-1320", "Persediaan Retur Dalam Perjalanan", "asset", "1-1000", True),
     ("1-1350", "Persediaan Dalam Proses (Makloon/WIP)", "asset", "1-1000", True),
     ("1-1400", "Uang Muka & Biaya Dibayar Dimuka", "asset", "1-1000", True),
     # Kas & Bank 4 (C8) — uang muka ke pemasok, akun sendiri (dulu satu akun 1-1400 bersama uang muka karyawan). Diisi
@@ -4148,10 +4151,14 @@ def sales_return_lines(*, return_net: float, return_ppn: float, return_cogs: flo
 
 
 def sales_return_settlement_lines(*, net: float, ppn: float, cogs: float, credits: List[Any],
-                                  label: str = "") -> List[Dict[str, Any]]:
+                                  label: str = "", cogs_transit: float = 0.0,
+                                  transit_account: str = "") -> List[Dict[str, Any]]:
     """UAT 23 Okt — Nota Kredit penyelesaian retur PER ROLL: Dr Pendapatan (DPP) + Dr PPN Keluaran / beberapa sisi
     kredit sekaligus (potong tagihan SO asal 1-1200 · refund kas · saldo pelanggan 2-1450) + Dr Persediaan / Cr HPP
-    untuk roll yang kembali ke stok. `credits` = [(kode akun, nominal, keterangan)]."""
+    untuk roll yang kembali ke stok. `credits` = [(kode akun, nominal, keterangan)].
+
+    RQC (retur qc2, spec §7) — `cogs_transit` > 0: HPP balik roll yang BELUM di gudang KN → pasangan tambahan
+    Dr `transit_account` (pemetaan `retur.persediaan_perjalanan`, dari pemanggil) / Cr HPP. Tanpa argumen = baris lama."""
     net, ppn, cogs = round(float(net or 0), 2), round(float(ppn or 0), 2), round(float(cogs or 0), 2)
     lines: List[Dict[str, Any]] = []
     if net > EPS:
@@ -4164,18 +4171,28 @@ def sales_return_settlement_lines(*, net: float, ppn: float, cogs: float, credit
             lines.append({"account_code": acc, "debit": 0.0, "credit": amount, "description": f"{desc} {label}"})
     if cogs > EPS:
         lines += _balanced_pair(ACC_PERSEDIAAN, ACC_HPP, cogs, f"Barang retur masuk stok {label}")
+    cogs_transit = round(float(cogs_transit or 0), 2)   # RQC — roll retur qc2 belum di gudang KN
+    if cogs_transit > EPS:
+        if not transit_account:
+            raise ValueError("Akun persediaan retur dalam perjalanan belum ditentukan (pemetaan "
+                             "retur.persediaan_perjalanan).")
+        lines += _balanced_pair(transit_account, ACC_HPP, cogs_transit,
+                                f"Barang retur dalam perjalanan (belum di gudang) {label}")
     return lines
 
 
 async def post_sales_return_settlement(ret: Dict[str, Any], settlement_id: str, *, net: float, ppn: float, cogs: float,
-                                       credits: List[Any], label: str) -> Optional[Dict[str, Any]]:
+                                       credits: List[Any], label: str, cogs_transit: float = 0.0,
+                                       transit_account: str = "") -> Optional[Dict[str, Any]]:
     """Jurnal satu penyelesaian per roll. Idempoten per (sales_return, `<retur>:<penyelesaian>`) — bisa dibalik per
-    penyelesaian lewat `reverse_document("sales_return", "<retur>:<penyelesaian>")`."""
+    penyelesaian lewat `reverse_document("sales_return", "<retur>:<penyelesaian>")`. RQC — `cogs_transit` /
+    `transit_account`: lihat `sales_return_settlement_lines`."""
     sid = f"{ret['id']}:{settlement_id}"
     if await _already_posted("sales_return", sid):
         return await db.journal_entries.find_one({"source_type": "sales_return", "source_id": sid, "status": {"$ne": "void"}},
                                                  {"_id": 0})
-    lines = sales_return_settlement_lines(net=net, ppn=ppn, cogs=cogs, credits=credits, label=label)
+    lines = sales_return_settlement_lines(net=net, ppn=ppn, cogs=cogs, credits=credits, label=label,
+                                          cogs_transit=cogs_transit, transit_account=transit_account)
     if not lines:
         return None
     return await _insert_entry(
@@ -4183,6 +4200,30 @@ async def post_sales_return_settlement(ret: Dict[str, Any], settlement_id: str, 
         source_type="sales_return", source_id=sid, entity_id=ret.get("entity_id", ""),
         created_by="system", source_label=label,
         ref={"return_id": ret["id"], "return_number": ret.get("number", ""), "settlement_id": settlement_id})
+
+
+# RQC (retur QC dua tahap, spec §7) ───────────────────────────────────────────────────────────────────────────────────
+async def post_return_transit_landing(*, transit: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Roll retur qc2 yang dinota-kredit SEBELUM tiba di gudang KN akhirnya masuk karantina retur: nilai transitnya
+    pindah ke persediaan. Dr `persediaan.persediaan` / Cr `retur.persediaan_perjalanan` sebesar `transit.amount` (baris
+    `account_key`). Idempoten per id transit (`source_type="return_transit_landing"`); nominal 0 → tanpa jurnal.
+    Dipanggil HANYA di dalam `post_durable` (`return_qc2_stock.land_transit`)."""
+    tid = transit.get("id") or ""
+    amount = round(float(transit.get("amount") or 0), 2)
+    if not tid or amount <= EPS or await _already_posted("return_transit_landing", tid):
+        return None
+    await seed_default_coa()
+    label = f"{transit.get('return_number', '')} · roll {transit.get('roll_no', '')}"
+    lines = [{"account_key": "persediaan.persediaan", "debit": amount, "credit": 0.0,
+              "description": f"Barang retur tiba di gudang {label}"},
+             {"account_key": "retur.persediaan_perjalanan", "debit": 0.0, "credit": amount,
+              "description": f"Persediaan retur dalam perjalanan mendarat {label}"}]
+    return await _insert_entry(
+        lines=lines, description=f"Retur tiba di gudang (nilai sejak nota kredit) {label}", date=now_iso(),
+        source_type="return_transit_landing", source_id=tid, entity_id=transit.get("entity_id", ""),
+        created_by="system", source_label=label,
+        ref={"return_id": transit.get("return_id", ""), "return_number": transit.get("return_number", ""),
+             "settlement_id": transit.get("settlement_id", ""), "roll_id": transit.get("roll_id", "")})
 
 
 async def post_amendment_credit_note(note: Dict[str, Any], *, ar_part: float,
@@ -5650,6 +5691,7 @@ JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "uang_muka_pemakaian": "Pemakaian Uang Muka Pemasok",   # G5-B — potongan tagihan/faktur jasa, jaminan hangus
     "uang_muka_pemakaian_reversal": "Pembalik Pemakaian Uang Muka Pemasok",   # G5-B putaran 1 — potongan dibatalkan
 }
+JOURNAL_SOURCE_LABEL["return_transit_landing"] = "Retur Tiba di Gudang (Persediaan Dalam Perjalanan)"   # RQC
 
 
 def _human_code(code: Any) -> str:

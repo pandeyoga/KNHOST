@@ -160,6 +160,8 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     locs = dict(ret.get("roll_locations") or {})
     nos = {r["id"]: r.get("roll_no") or r["id"] async for r in db.inventory_rolls.find(
         {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1})}
+    if qc2 and stage in qflow.STAGES_DISKON_DITOLAK:   # RQC-T4 — roll Diskon: barang tetap di pelanggan (409)
+        qflow.tolak_roll_diskon(ret, rids, nos)
     for rid in rids:
         if stage in QC2_STAGES:
             _transition_qc2(stage, (locs.get(rid) or {}).get("stage"), nos.get(rid, rid), ret.get("customer_name", ""),

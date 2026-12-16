@@ -2142,6 +2142,8 @@ async def run_bootstrap() -> None:
     await _g3e1_izin()
     from services.custom_role_service import migrate_g5c_kas_kecil_permission as _g5c_izin   # G5-C — kas kecil
     await _g5c_izin()
+    from services.return_qc2_migrasi import migrate_rqc_post_permission as _rqc_izin   # RQC — sales_return.post
+    await _rqc_izin()
     await sync_permission_modules()
     await sync_permission_revocations()
     await ensure_locked_role_defaults()   # M41 — Admin (terkunci) selalu memegang seluruh izin bawaannya

@@ -779,6 +779,17 @@ async def _retry_uang_muka_pemakaian(doc: Dict[str, Any], actor: Dict[str, Any])
     await ump.retry(doc, actor)
 
 
+async def _retry_return_transit_value(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC — ulang pendaratan nilai transit roll retur qc2 (`return_qc2_stock.land_transit`): nilai roll yang belum
+    tertulis diteruskan lalu jurnal Dr persediaan / Cr persediaan retur dalam perjalanan; idempoten per id transit."""
+    from services import return_qc2_stock as rq2
+    ret = await db.sales_returns.find_one({"id": doc.get("return_id")}, {"_id": 0})
+    if not ret:
+        raise RuntimeError("Retur asal nilai dalam perjalanan ini tidak ditemukan.")
+    if not await rq2.land_transit(ret, doc, (actor or {}).get("name", ""), raise_on_fail=True):
+        raise RuntimeError("Roll belum tiba di gudang KN — nilai dalam perjalanan belum bisa didaratkan.")
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -1116,6 +1127,16 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "number_field": "number", "amount_field": "selisih_nominal", "status_field": "batal_gl_status",
         "error_field": "batal_gl_error", "failed_at_field": "batal_gl_failed_at", "doc_type": "cash_count",
         "posters": (), "retry": _retry_cash_count_cancel},
+    # ── RQC (retur QC dua tahap, spec §6.2/§7) — buku pembantu akun Persediaan Retur Dalam Perjalanan: roll retur qc2 yang
+    #    dinota-kredit sebelum tiba di gudang KN; jurnal pendaratan saat roll tiba gagal → baris panel. Ulang =
+    #    `return_qc2_stock.land_transit` (idempoten per id transit). Tautan = retur asalnya. ──
+    "return_transit_value": {
+        "label": "Retur Tiba di Gudang (Persediaan Dalam Perjalanan)", "collection": "return_transit_values",
+        "failed_query": {"gl_status": "failed"}, "entity_field": "entity_id", "number_field": "return_number",
+        "amount_field": "amount", "status_field": "gl_status", "error_field": "gl_error",
+        "failed_at_field": "gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
+        "posters": ("post_return_transit_landing",), "retry": _retry_return_transit_value},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}

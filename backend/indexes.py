@@ -605,6 +605,12 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("list_key", A), ("owner_user_id", A)],
         [("id", A)],
     ],
+    # ── RQC-T4 — buku pembantu akun Persediaan Retur Dalam Perjalanan: baris terbuka per PT (invarian & meja Finance);
+    #    unik (retur, roll, penyelesaian) di REQUIRED_UNIQUE_INDEXES ──
+    "return_transit_values": [
+        [("entity_id", A), ("status", A)],
+        [("return_id", A)],
+    ],
 }
 
 
@@ -1371,6 +1377,16 @@ REQUIRED_UNIQUE_INDEXES += [
     {"collection": "customer_claim_requests", "name": "uq_claim_open",
      "label": "satu permintaan pegang terbuka per toko", "keys": [("customer_id", 1)], "partial": {"status": "diajukan"},
      "finder": _finder_dup("customer_claim_requests", '{status:"diajukan"}', '"$customer_id"', "$id")},
+]
+
+# RQC-T4 (spec §6.2) — satu nilai dalam perjalanan per (retur, roll, penyelesaian): langkah stok penyelesaian per roll yang
+# diulang ("Lengkapi") tidak menggandakan baris transit (id turunan + indeks ini). Koleksi baru → data lama tidak kembar.
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "return_transit_values", "name": "uq_transit_roll_settlement",
+     "label": "satu nilai dalam perjalanan per retur, roll, dan penyelesaian",
+     "keys": [("return_id", 1), ("roll_id", 1), ("settlement_id", 1)], "partial": {"return_id": dict(_NONEMPTY)},
+     "finder": _finder_dup("return_transit_values", '{return_id:{$type:"string",$gt:""}}',
+                           '{r:"$return_id",o:"$roll_id",s:"$settlement_id"}', "$id")},
 ]
 
 

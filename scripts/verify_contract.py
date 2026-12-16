@@ -188,6 +188,8 @@ CANONICAL_COLLECTIONS = {
     # ── KM-T4 — tagihan insentif antar-PT menjurnal lewat pembantu jurnal kembar (jenis registri
     #    `interco_incentive_charge`) ──
     "interco_charges",
+    # ── RQC-T4 — buku pembantu akun Persediaan Retur Dalam Perjalanan (jenis registri `return_transit_value`) ──
+    "return_transit_values",
 }
 
 # ── Alias TERLARANG → koleksi kanonik (dari bagian FORBIDDEN ENTITY_REGISTRY) ──

@@ -1210,7 +1210,8 @@ async def _source_roll_provenance(order_id: str, product_id: str) -> Dict[str, A
 
 
 async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: str,
-                                  warehouse_id: str = "", owner_entity_id: str = "") -> None:
+                                  warehouse_id: str = "", owner_entity_id: str = "",
+                                  cost_override: Optional[Tuple[float, float]] = None) -> None:
     """R2 — buat rolls masuk **QUARANTINE** (bukan langsung available) + movement + rebuild.
     Roll retur harus disetujui/di-release dulu (keputusan #4). Grade dari hasil inspeksi.
     R3 — `warehouse_id` (lokasi fisik) & `owner_entity_id` (kepemilikan) TERPISAH (SSOT).
@@ -1236,7 +1237,9 @@ async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: s
         #   (`return_unit_cost`, fungsi yang sama dengan `_cn_figures`), cadangan rata-rata produk.
         # R5.5 — simpan pecahan basis: unit_cost = biaya penuh (base+landed), base_unit_cost = komponen
         #   dasar → memungkinkan audit/label "incl. landed" tanpa mengubah nilai total (GL-safe).
-        if condition == "damaged":
+        if cost_override is not None:   # RQC — biaya nota kredit (retur qc2: nilai sejak nota, bukan dihitung ulang)
+            avg_cost, base_cost = float(cost_override[0] or 0), float(cost_override[1] or 0)
+        elif condition == "damaged":
             avg_cost, base_cost = 0.0, 0.0
         else:
             avg_cost, base_cost, _src = await return_unit_cost(ret, item)
