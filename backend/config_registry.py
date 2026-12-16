@@ -206,6 +206,9 @@ _sisip_sub_kft7("pajak-pembukuan", _S("buku-pembantu", "Buku pembantu & pihak ju
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
+# RQC — retur QC dua tahap: pemeriksaan awal di HP sales, kiriman ke Rancamalang, ongkir (sub-judul `retur` sudah 12
+# kunci; batas 14).
+_sisip_sub_kft7("retur-koreksi", _S("retur-qc", "Retur: pemeriksaan & kiriman"), sesudah="retur")
 # ── akhir blok KF-T7 ──
 GROUP_IDS = {g["id"] for g in GROUPS}
 SECTION_IDS: Dict[str, Dict[str, Dict[str, Any]]] = {g["id"]: {x["id"]: x for x in g["sections"]} for g in GROUPS}

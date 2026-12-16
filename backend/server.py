@@ -449,6 +449,9 @@ from routers import supplier_prepayments as _supplier_prepayments  # noqa: E402 
 app.include_router(_supplier_prepayments.router)
 from routers import subledger_check as _subledger_check  # noqa: E402 — G6-D cek harian buku pembantu (E8)
 app.include_router(_subledger_check.router)
+# RQC — retur QC dua tahap
+from routers import sales_returns_qc2 as _sales_returns_qc2  # noqa: E402 — RQC-T1 pemeriksaan awal retur (HP sales)
+app.include_router(_sales_returns_qc2.router)
 
 
 @app.get("/api/")

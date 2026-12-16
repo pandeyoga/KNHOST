@@ -88,6 +88,11 @@
      "advanced": false
     },
     {
+     "id": "retur-qc",
+     "label": "Retur: pemeriksaan & kiriman",
+     "advanced": false
+    },
+    {
      "id": "koreksi",
      "label": "Koreksi dokumen",
      "advanced": false
@@ -1536,6 +1541,14 @@
   "returns.grade_price_factors": [
    "retur-koreksi",
    "retur"
+  ],
+  "returns.alur_dua_tahap": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
+  "returns.pemeriksaan_foto_min_per_roll": [
+   "retur-koreksi",
+   "retur-qc"
   ],
   "amendment.approval_threshold_amount": [
    "retur-koreksi",

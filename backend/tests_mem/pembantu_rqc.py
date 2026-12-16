@@ -1,0 +1,201 @@
+"""RQC — pembantu fixture bersama retur QC dua tahap (dibuat Task 1, DITAMBAH tugas lain; jangan disalin ke berkas uji).
+
+Fungsi biasa, bukan fixture. Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` (contoh angka §7).
+
+* `dunia_rqc(db, entity_id="ent_ksc")` — satu dunia uji lengkap di satu PT (aman dipanggil berulang dalam satu modul:
+  semua nomor diberi tanda unik `tag`):
+    - produk "Kain Uji RQC" (satuan dasar yard, harga 50.000, harga pokok 30.000);
+    - akun sales uji (peran `sales`) pemilik toko "Toko Sari" (HP 6281234567890); toko "Toko Lain" tanpa pemilik;
+    - gudang GDJ (peran `storage`) dan RCM (peran `inspection` + `return` = area QC retur);
+    - SO A Toko Sari: roll R1 100 yd (asal PO "Pemasok Uji" harga baris 32.000/yd → `supplier_id`, `po_id` di roll) dan
+      R2 80 yd (asal lot `source="makloon"`, order makloon bermitra "Mitra Uji");
+    - SO Lain Toko Lain: roll RX 50 yd; SO B Toko Sari: roll B1 dan B2 masing-masing 10 yd.
+  Tiap SO: PPN efektif 11 % (harga 50.000/yd), satu Surat Jalan dari GDJ berpotret biaya 30.000/yd, pendapatan & HPP
+  dijurnal lewat `gl_service.post_order_revenue_and_cogs` (roll fixture diberi saldo awal Dr 1-1300 / Cr 3-2900 lebih
+  dulu, pola PK-27 — selisih rekonsiliasi persediaan tidak bergeser), roll `delivered`, LUNAS lewat kwitansi
+  (`ar_receipt_service.create_receipt`). Nomor roll = `<nama>-<tag>` (mis. `R1-3FA2`).
+* `nyalakan_qc2(entity_id)` — sakelar `returns.alur_dua_tahap` nyala untuk PT itu.
+* `roll_pemeriksaan(dunia, kode, …)` — satu baris `rolls` untuk `POST /api/sales-returns-precheck`.
+* `buat_qc2(klien, h_sales, dunia, rolls)` — pemeriksaan awal lewat API + satu foto per roll + ajukan.
+* `setujui(klien, h, ret_id, **kw)` — `POST /api/sales-returns/{id}/approve` (harus 200).
+"""
+import itertools
+import uuid
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from core_utils import now_iso
+from db import db as _db
+from pembantu import AKTOR_UJI, jurnal
+from pembantu_plg import pelanggan
+from services.book_date import tanggal_buku
+
+KSC = "ent_ksc"
+HARGA, BIAYA, HARGA_PO = 50_000.0, 30_000.0, 32_000.0
+PERSEDIAAN, MODAL_AWAL = "1-1300", "3-2900"
+PRECHECK = "/api/sales-returns-precheck"
+#: foto uji (tanda tangan isi PNG sah untuk `storage_service.validate_upload`)
+PNG = b"\x89PNG\r\n\x1a\n" + b"foto uji rqc"
+_N = itertools.count(1)
+
+
+def uid(awal: str) -> str:
+    return f"{awal}_rqc_{uuid.uuid4().hex[:8]}"
+
+
+async def _gudang(db, kode: str, nama: str, roles: List[str], entity_id: str, site: str) -> str:
+    wid = uid("wh")
+    await db.warehouses.insert_one({"id": wid, "code": kode, "name": nama, "site_id": site, "roles": roles,
+                                    "sharing_mode": "shared", "entity_id": entity_id, "entity_ids": [entity_id],
+                                    "active": True, "is_active": True, "zones": [], "created_at": now_iso()})
+    return wid
+
+
+async def _so_terkirim(db, w: Dict[str, Any], toko: Dict[str, Any],
+                       rolls: Sequence[Tuple[str, float, Dict[str, Any]]]) -> Dict[str, Any]:
+    """SO lunas PPN 11 % + satu Surat Jalan GDJ berpotret biaya; roll `delivered`. → {id, number, …, rolls{nama}}."""
+    from services import ar_receipt_service, config_service, gl_service
+    eid, tag = w["entity_id"], w["tag"]
+    qty = sum(p for _, p, _ in rolls)
+    pr = await config_service.compute_order_pricing(
+        [{"product_id": w["produk"], "product_name": "Kain Uji RQC", "sku": w["sku"], "quantity": qty,
+          "base_quantity": qty, "unit": "yard", "price": HARGA}], entity_id=eid, tax_override="ppn")
+    assert round(pr["ppn_amount"], 2) == round(qty * HARGA * 0.11, 2), pr   # PPN efektif 11 % (spec §7)
+    so_id = uid("so")
+    so = {"id": so_id, "number": f"SO/RQC/{tag}-{next(_N)}", "entity_id": eid, "customer_id": toko["id"],
+          "customer_name": toko["name"], "status": "shipped", "order_type": "regular", "payment_term_code": "NET30",
+          "payment_method": "kredit", "tax_override": "ppn", "payments": [], "paid_total": 0.0,
+          "payment_status": "unpaid", "allocations": [{"warehouse_id": w["gdj"], "product_id": w["produk"], "qty": qty}],
+          "sales_id": toko.get("assigned_sales_id") or "", "sales_name": toko.get("assigned_sales_name") or "",
+          "sales_team": [dict(m) for m in (toko.get("sales_team") or [])], "created_at": now_iso(),
+          **{k: pr[k] for k in ("items", "total_amount", "net_subtotal", "dpp", "ppn_rate", "ppn_mode", "ppn_amount",
+                                "grand_total", "order_discount_percent", "tax_snapshot")}}
+    await db.sales_orders.insert_one(dict(so))
+    out_rolls: Dict[str, Dict[str, Any]] = {}
+    snap: List[Dict[str, Any]] = []
+    for nama, panjang, lain in rolls:
+        rid = uid(f"roll_{nama.lower()}")
+        rno = f"{nama}-{tag}"
+        await db.inventory_rolls.insert_one({
+            "id": rid, "roll_no": rno, "product_id": w["produk"], "warehouse_id": w["gdj"], "owner_entity_id": eid,
+            "entity_id": eid, "unit": "yard", "status": "delivered", "length": panjang, "length_initial": panjang,
+            "length_remaining": panjang, "unit_cost": BIAYA, "base_unit_cost": BIAYA, "grade": "A", "lot": "",
+            "reserved_ref": {"type": "sales_order", "id": so_id}, "delivered_at": now_iso(), "created_at": now_iso(),
+            **lain})
+        snap.append({"roll_id": rid, "lot": lain.get("lot", ""), "length": panjang, "unit": "yard",
+                     "unit_cost": BIAYA, "extended_cost": round(panjang * BIAYA, 2)})
+        out_rolls[nama] = {"id": rid, "roll_no": rno, "length": panjang, "order_id": so_id}
+    nilai = round(qty * BIAYA, 2)
+    await jurnal(eid, tanggal_buku(), [(PERSEDIAAN, nilai, 0), (MODAL_AWAL, 0, nilai)],
+                 f"saldo awal roll uji RQC {so['number']}", uid("sa"))
+    shp = {"id": uid("shp"), "shipment_no": f"SJ/RQC/{tag}-{next(_N)}", "entity_id": eid, "order_id": so_id,
+           "order_number": so["number"], "product_id": w["produk"], "warehouse_id": w["gdj"], "qty": qty,
+           "unit": "yard", "rolls": snap, "status": "dispatched", "created_at": now_iso(), "gl_status": "pending"}
+    await db.shipments.insert_one(dict(shp))
+    await gl_service.post_order_revenue_and_cogs(so_id)
+    await ar_receipt_service.create_receipt({
+        "customer_id": toko["id"], "amount": so["grand_total"], "method": "transfer", "entity_id": eid,
+        "use_deposit_amount": 0, "account_id": w["rekening"], "reference_no": f"UJI-RQC-{so_id[-8:]}",
+        "allocations": [{"order_id": so_id, "amount": so["grand_total"]}]}, AKTOR_UJI)
+    fresh = await db.sales_orders.find_one({"id": so_id}, {"_id": 0})
+    assert fresh["payment_status"] == "paid", fresh.get("payment_status")   # SO lunas
+    return {"id": so_id, "number": so["number"], "grand_total": so["grand_total"], "customer_id": toko["id"],
+            "shipment_id": shp["id"], "shipment_no": shp["shipment_no"], "rolls": out_rolls}
+
+
+async def dunia_rqc(db, entity_id: str = KSC) -> Dict[str, Any]:
+    tag = uuid.uuid4().hex[:4].upper()
+    pid = uid("prd")
+    await db.products.insert_one({"id": pid, "sku": f"RQC-{tag}", "name": "Kain Uji RQC", "base_unit": "yard",
+                                  "price": HARGA, "harga_pokok": BIAYA, "status": "active", "stage": "finished",
+                                  "grade": "A", "category": "Kain", "is_active": True, "created_at": now_iso()})
+    dasar = await db.users.find_one({"email": "sales@kainnusantara.id"}, {"_id": 0}) or {}
+    sales = {**dasar, "id": uid("usr"), "name": f"Sales Uji RQC {tag}", "email": f"sales.rqc.{tag.lower()}@uji.id",
+             "role": "sales", "status": "active", "home_entity_id": entity_id, "allowed_entity_ids": [entity_id],
+             "created_at": now_iso()}
+    sales.pop("hr_employee_id", None)
+    await db.users.insert_one(dict(sales))
+    sari = await pelanggan(db, nama="Toko Sari", ent=entity_id, sales_id=sales["id"], phone="6281234567890")
+    lain = await pelanggan(db, nama="Toko Lain", ent=entity_id, phone="6281298765432")
+    site = uid("site")
+    await db.warehouse_sites.insert_one({"id": site, "name": f"Site Uji RQC {tag}"})
+    gdj = await _gudang(db, f"GDJ-{tag}", f"Gudang Jakarta Uji RQC {tag}", ["storage"], entity_id, site)
+    rcm = await _gudang(db, f"RCM-{tag}", f"Gedung Retur Rancamalang Uji RQC {tag}", ["inspection", "return"],
+                        entity_id, site)
+    rek = uid("rek")
+    await db.bank_accounts.insert_one({"id": rek, "name": f"Bank Uji RQC {tag}", "entity_id": entity_id,
+                                       "account_type": "bank", "cash_type": "kas_besar", "is_active": True,
+                                       "opening_balance": 0})
+    # Asal roll R1: PO pemasok (harga baris 32.000/yd).
+    sup, po = uid("sup"), uid("po")
+    await db.suppliers.insert_one({"id": sup, "name": "Pemasok Uji", "code": f"SRQC{tag}", "status": "active",
+                                   "is_active": True, "entity_id": entity_id, "created_at": now_iso()})
+    await db.purchase_orders.insert_one({
+        "id": po, "po_number": f"PO-RQC-{tag}", "entity_id": entity_id, "supplier_id": sup,
+        "supplier_name": "Pemasok Uji", "status": "completed", "warehouse_id": gdj, "po_type": "standard",
+        "tax_mode": "non_ppn", "items": [{"line_id": "L1", "product_id": pid, "sku": f"RQC-{tag}",
+                                          "product_name": "Kain Uji RQC", "quantity": 100.0, "received_qty": 100.0,
+                                          "price": HARGA_PO, "unit": "yard"}],
+        "total_amount": 100 * HARGA_PO, "grand_total": 100 * HARGA_PO, "created_at": now_iso()})
+    # Asal roll R2: lot hasil makloon (mitra tahap terakhir "Mitra Uji").
+    mitra, mko, lot = uid("mkl"), uid("mko"), uid("lot")
+    await db.makloons.insert_one({"id": mitra, "name": "Mitra Uji", "code": f"MRQC{tag}", "entity_id": entity_id,
+                                  "status": "active", "is_active": True, "created_at": now_iso()})
+    await db.makloon_orders.insert_one({
+        "id": mko, "mko_number": f"MKO-RQC-{tag}", "entity_id": entity_id, "status": "completed",
+        "steps": [{"seq": 1, "makloon_id": mitra, "makloon_name": "Mitra Uji", "output_lot_ids": [lot]}],
+        "created_at": now_iso()})
+    await db.inventory_lots.insert_one({
+        "id": lot, "lot_number": f"LOT-RQC-{tag}", "product_id": pid, "owner_entity_id": entity_id,
+        "source": "makloon", "source_ref": {"type": "makloon_order", "id": mko, "number": f"MKO-RQC-{tag} step1"},
+        "status": "aktif", "created_at": now_iso()})
+    w = {"entity_id": entity_id, "tag": tag, "produk": pid, "sku": f"RQC-{tag}", "gdj": gdj, "rekening": rek}
+    so_a = await _so_terkirim(db, w, sari, [
+        ("R1", 100.0, {"supplier_id": sup, "po_id": po, "acquired": {"via": "purchase_receipt", "ref_id": po}}),
+        ("R2", 80.0, {"lot_id": lot, "lot": f"LOT-RQC-{tag}", "acquired": {"via": "subcon_receipt", "ref_id": mko}})])
+    so_lain = await _so_terkirim(db, w, lain, [("RX", 50.0, {})])
+    so_b = await _so_terkirim(db, w, sari, [("B1", 10.0, {}), ("B2", 10.0, {})])
+    rolls = {**so_a["rolls"], **so_lain["rolls"], **so_b["rolls"]}
+    return {"entity_id": entity_id, "tag": tag, "produk": pid, "sales": sales, "sari": sari, "lain": lain,
+            "gdj": gdj, "rcm": rcm, "rekening": rek, "pemasok": sup, "po": po, "mitra": mitra, "mko": mko,
+            "lot_makloon": lot, "so": {"A": so_a, "lain": so_lain, "B": so_b}, "rolls": rolls}
+
+
+async def nyalakan_qc2(entity_id: str = KSC) -> None:
+    from services import config_resolver
+    await config_resolver.set_value("returns.alur_dua_tahap", True, scope_type="entity", scope_id=entity_id,
+                                    reason="uji RQC")
+
+
+def roll_pemeriksaan(dunia: Dict[str, Any], kode: str, *, cut: bool = False, est: Optional[float] = None,
+                     hangtag_ok: bool = True, label_ok: bool = True, scan_method: str = "qr", reason: str = "",
+                     note: str = "") -> Dict[str, Any]:
+    return {"roll_id": dunia["rolls"][kode]["id"], "scan_method": scan_method, "hangtag_ok": hangtag_ok,
+            "label_ok": label_ok, "cut": cut, "est_length": est, "reason": reason, "note": note}
+
+
+async def buat_qc2(klien, h_sales, dunia: Dict[str, Any], rolls: Sequence[Dict[str, Any]], *, toko: str = "sari",
+                   place: str = "toko", warehouse_id: str = "", complaint_code: str = "warna_beda") -> List[Dict[str, Any]]:
+    """Pemeriksaan awal lewat API; `rolls` = `{kode, cut=False, est=None, hangtag_ok=True, label_ok=True}`. Tiap roll
+    diberi satu foto lalu tiap retur diajukan. → dokumen retur sesudah diajukan (`pending_approval`)."""
+    body = {"customer_id": dunia[toko]["id"], "place": place, "warehouse_id": warehouse_id,
+            "complaint_code": complaint_code, "notes": "uji RQC",
+            "rolls": [roll_pemeriksaan(dunia, x["kode"], **{k: v for k, v in x.items() if k != "kode"}) for x in rolls]}
+    r = await klien.post(PRECHECK, headers=h_sales, json=body)
+    assert r.status_code == 200, r.text
+    out: List[Dict[str, Any]] = []
+    for ringkas in r.json()["returns"]:
+        doc = await _db.sales_returns.find_one({"id": ringkas["id"]}, {"_id": 0})
+        for rid in [x for it in doc["items"] for x in it.get("roll_ids") or []]:
+            f = await klien.post(f"/api/sales-returns/{doc['id']}/attachments", headers=h_sales,
+                                 files={"file": (f"{rid}.png", PNG, "image/png")}, data={"roll_id": rid})
+            assert f.status_code == 200, f.text
+        s = await klien.post(f"/api/sales-returns/{doc['id']}/submit", headers=h_sales)
+        assert s.status_code == 200, s.text
+        out.append(s.json())
+    return out
+
+
+async def setujui(klien, h, ret_id: str, **kw: Any) -> Dict[str, Any]:
+    r = await klien.post(f"/api/sales-returns/{ret_id}/approve", headers=h, json={"notes": "uji RQC", **kw})
+    assert r.status_code == 200, r.text
+    return r.json()

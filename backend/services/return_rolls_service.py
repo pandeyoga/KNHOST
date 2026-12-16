@@ -131,6 +131,9 @@ async def assert_shipped_items(order_id: str, items: List[Dict[str, Any]]) -> No
 # punya roll yang dipotong dan yang utuh. Pemegang izin `sales_return.decide_rolls` (bawaan Manajer & Admin Sales,
 # dapat diatur di matriks akses) boleh menolak roll tertentu (mis. yang sudah dipotong) dan menerima sisanya.
 ROLL_FLAGS = ("hangtag_missing", "cut_by_customer")
+# RQC — field pemeriksaan awal retur qc2 (spec retur QC dua tahap §6.1) ikut dipertahankan HANYA bila ada: retur lama
+# tanpa field itu tidak berubah bentuk.
+QC2_ROLL_FIELDS = ("scan_method", "label_missing", "est_length", "shipped_qty")
 
 
 def normalize_roll_details(item: Dict[str, Any], summarize_reason: bool = True,
@@ -148,7 +151,8 @@ def normalize_roll_details(item: Dict[str, Any], summarize_reason: bool = True,
         out[rid] = {"reason": str(d.get("reason") or "").strip()[:300],
                     "condition": "damaged" if cond == "damaged" else "ok",
                     "hangtag_missing": bool(d.get("hangtag_missing")), "cut_by_customer": bool(d.get("cut_by_customer")),
-                    "note": str(d.get("note") or "").strip()[:300], "decision": "", "decision_reason": ""}
+                    "note": str(d.get("note") or "").strip()[:300], "decision": "", "decision_reason": "",
+                    **{k: d[k] for k in QC2_ROLL_FIELDS if k in d}}   # RQC
     item["roll_details"] = out
     if out and raw:
         item["condition"] = "damaged" if any(v["condition"] == "damaged" for v in out.values()) else "ok"

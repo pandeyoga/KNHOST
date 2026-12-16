@@ -540,10 +540,12 @@ async def create_return(
     hangtag_missing: bool = False,
     cut_by_customer: bool = False,
     replacement_proof: bool = False,
+    extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Buat dokumen sales_return.
     items: [{product_id, product_name, quantity_returned, unit, reason, condition}]
+    RQC — `flow` dipotret dari `returns.alur_dua_tahap` PT ini; `extra` digabung ke dokumen (mis. `precheck`).
     """
     order = await db.sales_orders.find_one({"id": order_id})
     if not order:
@@ -557,6 +559,10 @@ async def create_return(
     # Resolve entity from order bila tidak diberikan
     if not entity_id:
         entity_id = order.get("entity_id", "")
+    from services import return_qc2_flow as _qc2, return_qc2_precheck as _rqp   # RQC — penanda alur (pemasangan)
+    flow = await _qc2.flow_for_new(entity_id)
+    if flow:
+        _qc2.wajib_roll(items)
 
     # KN-B22 — SATU satuan untuk retur: kuantitas retur disimpan dalam SATUAN DASAR produk
     # (stok/roll/COGS memakai basis), dan harga nota kredit dihitung per satuan dasar.
@@ -569,6 +575,10 @@ async def create_return(
     # Detail PER ROLL (alasan/kondisi/checklist) — checklist dokumen = kepala ATAU salah satu roll.
     for it in items:
         normalize_roll_details(it)
+    if flow:   # RQC — tanda per roll (form web = dipilih manual); langsung diajukan = gerbang yang sama dengan /submit
+        await _rqp.tandai_roll(order_id, items, dari_pemeriksaan=bool((extra or {}).get("precheck")))
+        if submit_now:
+            await _qc2.gerbang_ajukan({"flow": flow, "entity_id": entity_id, "items": items, "attachments": []})
     _flags = condition_flags_of(items, {"hangtag_missing": hangtag_missing, "cut_by_customer": cut_by_customer,
                                         "replacement_proof": replacement_proof})
     hangtag_missing, cut_by_customer = _flags["hangtag_missing"], _flags["cut_by_customer"]
@@ -653,6 +663,7 @@ async def create_return(
         "entity_id":    entity_id,
         "return_type":  return_type,    # retur | bs | penggantian | komplain | garansi
         "status":       status,
+        **({"flow": flow} if flow else {}),   # RQC — retur lama: tanpa field (M1)
         # Cek UI UAT v3 (S14) — "langsung ajukan" dulu tanpa jejak pengajuan: riwayat memakai updated_at yang berubah tiap aksi.
         **({"submitted_at": now_iso(), "submitted_by": created_by} if submit_now else {}),
         "items":        norm_items,
@@ -702,6 +713,7 @@ async def create_return(
         "reject_reason":None,
         "created_at":   now,
         "updated_at":   now,
+        **(extra or {}),   # RQC
     }
     await db.sales_returns.insert_one(doc)
     doc.pop("_id", None)

@@ -339,6 +339,8 @@ async def submit_return(return_id: str, request: Request) -> Dict[str, Any]:
     if doc["status"] != "draft":
         raise HTTPException(status_code=400, detail="Hanya draft yang bisa disubmit")
     await _need_evidence(doc, "submit")
+    from services.return_qc2_flow import gerbang_ajukan   # RQC — retur qc2: pemeriksaan awal lengkap dulu
+    await gerbang_ajukan(doc)
     # FIX-6 — CAS draft → pending_approval + jejak status_history (tabel `return_state`).
     from services import sales_return_transition as _srt
     _who = user.get("name", user.get("email", ""))
