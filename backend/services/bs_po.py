@@ -21,6 +21,9 @@ QC kedatangan PO (`qc_service.process_qc_decision`):
   `gerbang_qc`       terima ber-grade BS (grade terima atau grade per roll) pada tugas ber-PO → izin `bs.approve` +
                      alasan, selain itu 403 `BS_PO_PERLU_PERSETUJUAN` — sebelum tulisan apa pun. Tolak (rusak / retur)
                      tidak terkena gerbang.
+  `gerbang_spk`      gerbang yang sama untuk penutupan SPK penerimaan (`inspection_service.finish`), sebelum tulisan
+                     apa pun. Alasannya hanya catatan pengguna — bukan teks keputusan otomatis "SPK …: Diterima…" yang
+                     diteruskan SPK ke `process_qc_decision`.
   `tandai_qc`        sesudah keputusan: roll BS yang diterima ditandai `bs_po.keputusan = "terima"` (turun mutu oleh
                      `kait_qc`).
 Penanda roll (§6.2): `bs_po = {keputusan, grn_id, po_id, oleh, pada, alasan}`.
@@ -166,6 +169,28 @@ async def gerbang_qc(task: Dict[str, Any], *, accept_qty: float, accept_grade: A
         raise HTTPException(status_code=403, detail={"code": "BS_PO_PERLU_PERSETUJUAN", "message": PESAN_QC})
     _alasan(alasan)
     return True
+
+
+async def gerbang_spk(doc: Dict[str, Any], keputusan: str, catatan: Any, rejected_roll_ids: Optional[List[str]],
+                      actor: Dict[str, Any]) -> None:
+    """`gerbang_qc` untuk penutupan SPK penerimaan (`doc` = SPK ber-`task_id`, `keputusan` = keputusan SPK), dengan
+    `catatan` pengguna sebagai alasan. Roll yang diterima = roll karantina tugas itu selain yang ditolak (`tolak` =
+    semua; selain itu baris bertanda tolak, + `rejected_roll_ids` untuk `terima_sebagian`), grade = `grade_after` baris
+    SPK, kosong → grade roll — pembagian yang sama dengan `inspection_service._release_quarantine`."""
+    if keputusan == "tolak" or not doc.get("task_id"):
+        return
+    task = await db.wms_tasks.find_one({"id": doc["task_id"]}, {"_id": 0})
+    if not task or not task.get("po_id") or task.get("status") != "qc_pending":
+        return
+    from services.qc_service import get_quarantine_rolls
+    baris = {ln["roll_id"]: ln for ln in doc.get("lines") or [] if ln.get("roll_id")}
+    tolak = {rid for rid, ln in baris.items() if ln.get("decision") == "tolak"}
+    if keputusan == "terima_sebagian":
+        tolak |= set(rejected_roll_ids or [])
+    terima = [r for r in await get_quarantine_rolls(task["id"]) if r["id"] not in tolak]
+    await gerbang_qc(task, accept_qty=sum(float(r.get("length_remaining") or 0) for r in terima), accept_grade="A",
+                     roll_grades={r["id"]: (baris.get(r["id"]) or {}).get("grade_after") or r.get("grade") or "A"
+                                  for r in terima}, alasan=catatan, actor=actor)
 
 
 async def tandai_qc(task: Dict[str, Any], roll_ids: List[str], actor: Dict[str, Any], alasan: str) -> None:

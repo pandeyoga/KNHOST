@@ -402,3 +402,54 @@ async def test_BSK5_U9_turun_mutu_gagal_tidak_menggagalkan_tutup(db, klien, kepa
     assert (await _roll(db, bs["id"]))["unit_cost"] == 0.0
     (je,) = await _jurnal(db, d["id"])
     assert _baris(je) == {("5-9600", 600_000.0, 0.0), ("1-1300", 0.0, 600_000.0)}
+
+
+# ═══ U10 — gerbang BS dari PO di jalur SPK penerimaan (temuan review Task 5) ═════════════════════════════════════════
+async def test_BSK5_U10_spk_qc_alasan_pengguna(db, klien, kepala_admin, akun, sesi):
+    from core_utils import now_iso
+    from services import inspection_service as ins
+    g = await grn_po(klien, kepala_admin, db, KSC, ROLLS)
+    grn, (a1, bs, a2) = g["grn"], g["rolls"]
+    assert (await _putus(klien, kepala_admin, db, grn["id"], "claim_supplier", KLAIM)).status_code == 200
+    assert (await _tutup(klien, kepala_admin, db, grn["id"])).status_code == 200
+    spk = await db.inspections.find_one({"task_id": g["task_id"]}, {"_id": 0})
+    assert (spk["kind"], spk["status"]) == ("po_receipt", "draft")   # SPK lahir otomatis saat barang masuk antrean QC
+    # Pemeriksaan selesai: semua baris dicek MD Quality, grade tidak diubah (roll BS tetap BS).
+    await db.inspections.update_one({"id": spk["id"]}, {"$set": {"status": "in_progress", "lines": [
+        {**ln, "inspected_at": now_iso(), "inspected_by": "Uji BSK5", "md_quality_at": now_iso()}
+        for ln in spk["lines"]]}})
+    awal = await db.inspections.find_one({"id": spk["id"]}, {"_id": 0})
+    url = f"/api/inspections/{spk['id']}/finish"
+    # Admin Gudang (boleh memutus SPK, tanpa `bs.approve`) → 403; gudang lewat layanan → 403
+    adm_gdg = await sesi(await akun("warehouse_admin"))
+    r = await klien.post(url, headers=adm_gdg, json={"decision": "terima", "remark": "Semua roll sesuai pesanan"})
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == {"code": "BS_PO_PERLU_PERSETUJUAN", "message": PESAN_QC}
+    with pytest.raises(HTTPException) as ei:
+        await ins.finish(spk["id"], "terima", "Semua roll sesuai pesanan", GUDANG)
+    assert (ei.value.status_code, ei.value.detail["code"]) == (403, "BS_PO_PERLU_PERSETUJUAN")
+    # Manajer tanpa catatan → 400 ALASAN_WAJIB (teks keputusan otomatis "SPK …: Diterima…" bukan alasan)
+    mgr = await sesi(await akun("manager"))
+    r = await klien.post(url, headers=mgr, json={"decision": "terima", "remark": ""})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "ALASAN_WAJIB", r.text
+    # tanpa tulisan apa pun: SPK, tugas, roll, dokumen turun mutu
+    assert await db.inspections.find_one({"id": spk["id"]}, {"_id": 0}) == awal
+    t = await db.wms_tasks.find_one({"id": g["task_id"]}, {"_id": 0})
+    assert t["status"] == "qc_pending" and not t.get("saga_lock") and not t.get("qc_decisions")
+    for x in g["rolls"]:
+        rr = await _roll(db, x["id"])
+        assert (rr["status"], rr["grade"], rr["unit_cost"]) == ("quarantine", x["grade"], 20_000.0)
+    assert (await _roll(db, bs["id"]))["bs_po"]["keputusan"] == "klaim"
+    assert await db.bs_penurunan_nilai.count_documents({"roll_id": {"$in": [x["id"] for x in g["rolls"]]}}) == 0
+    # Manajer + catatan → diterima; roll BS bertanda terima dengan catatan pengguna; turun mutu qc 30 × 20.000
+    catatan = "Roll belang tetap diterima sebagai BS, harga disepakati"
+    r = await klien.post(url, headers=mgr, json={"decision": "terima", "remark": catatan})
+    assert r.status_code == 200 and r.json()["status"] == "done", r.text
+    rb = await _roll(db, bs["id"])
+    assert (rb["status"], rb["grade"], rb["unit_cost"]) == ("available", "BS", 0.0)
+    assert (rb["bs_po"]["keputusan"], rb["bs_po"]["alasan"]) == ("terima", catatan)
+    (d,) = await _bpn(db, roll_id=bs["id"])
+    assert (d["sumber"], d["selisih"], d["gl_status"], d["ref"]["id"]) == ("qc", 600_000.0, "posted", g["task_id"])
+    for x in (a1, a2):
+        ra = await _roll(db, x["id"])
+        assert (ra["status"], ra["grade"], ra["unit_cost"]) == ("available", "A", 20_000.0) and "bs_po" not in ra
