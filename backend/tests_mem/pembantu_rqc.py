@@ -18,6 +18,8 @@ Fungsi biasa, bukan fixture. Spesifikasi `docs/superpowers/specs/2026-12-16-retu
 * `roll_pemeriksaan(dunia, kode, …)` — satu baris `rolls` untuk `POST /api/sales-returns-precheck`.
 * `buat_qc2(klien, h_sales, dunia, rolls)` — pemeriksaan awal lewat API + satu foto per roll + ajukan.
 * `setujui(klien, h, ret_id, **kw)` — `POST /api/sales-returns/{id}/approve` (harus 200).
+* `pindai(klien, h, ret_id, stage, kode, gudang, **kw)` — pindai perjalanan `journey/scan` (harus 200) (RQC-T3).
+* `ambil(klien, h, ret_id, kode, holder_type="sales", holder_name="")` — roll diambil dari pelanggan (RQC-T3).
 """
 import itertools
 import uuid
@@ -197,5 +199,28 @@ async def buat_qc2(klien, h_sales, dunia: Dict[str, Any], rolls: Sequence[Dict[s
 
 async def setujui(klien, h, ret_id: str, **kw: Any) -> Dict[str, Any]:
     r = await klien.post(f"/api/sales-returns/{ret_id}/approve", headers=h, json={"notes": "uji RQC", **kw})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _kode(kode: Any) -> List[str]:
+    return [kode] if isinstance(kode, str) else list(kode)
+
+
+async def pindai(klien, h, ret_id: str, stage: str, kode: Any, gudang: str, **kw: Any) -> Dict[str, Any]:
+    """RQC-T3 — `POST /api/sales-returns/{id}/journey/scan` (harus 200). `kode` = nomor roll atau daftar nomor;
+    `gudang` = id gudang pindai; `kw` = `to_warehouse_id`, `carrier`, `note`."""
+    r = await klien.post(f"/api/sales-returns/{ret_id}/journey/scan", headers=h,
+                         json={"stage": stage, "codes": _kode(kode), "warehouse_id": gudang, **kw})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def ambil(klien, h, ret_id: str, kode: Any, holder_type: str = "sales", holder_name: str = "",
+                note: str = "") -> Dict[str, Any]:
+    """RQC-T3 — `POST /api/sales-returns/{id}/qc2/pickup` (harus 200): roll diambil dari pelanggan oleh pemegang."""
+    r = await klien.post(f"/api/sales-returns/{ret_id}/qc2/pickup", headers=h,
+                         json={"codes": _kode(kode), "holder_type": holder_type, "holder_name": holder_name,
+                               "note": note})
     assert r.status_code == 200, r.text
     return r.json()

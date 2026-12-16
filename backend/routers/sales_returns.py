@@ -1151,6 +1151,8 @@ async def cancel_draft_return(return_id: str, request: Request) -> Dict[str, Any
                                 set_fields={"cancelled_at": now, "cancelled_by": _who})
     if not res:
         raise HTTPException(status_code=400, detail="Hanya retur berstatus draf yang bisa dibuang.")
+    if qflow.is_qc2(res):   # RQC-T3 — draf dibuang: tahap barang ditulis ulang (penulis tunggal)
+        await qflow.refresh_goods_stage(return_id)
     await audit(user.get("name", ""), "sales_return_draft_cancelled", "sales_return", return_id, {})
     return await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
 

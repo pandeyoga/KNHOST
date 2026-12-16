@@ -717,6 +717,8 @@ async def create_return(
     }
     await db.sales_returns.insert_one(doc)
     doc.pop("_id", None)
+    if flow:   # RQC-T3 — tahap barang awal ditulis penulis tunggalnya (invarian INV-RQC-01 berlaku sejak lahir)
+        doc["goods_stage"] = await _qc2.refresh_goods_stage(doc["id"])
     # FASE G-4 — retur menaut ke pesanan yang dibaliknya (dua arah).
     from services import doc_refs_service as _refs
     if doc.get("order_id"):
@@ -2214,6 +2216,9 @@ async def reject_return(return_id: str, rejected_by: str, reason: str) -> Dict[s
     rev = await _intake.reverse(ret, None, rejected_by, f"Retur {ret.get('number', '')} ditolak: {reason}")
     if rev.get("reversed"):
         ret["_intake_reversed"] = rev
+    from services import return_qc2_flow as _qc2   # RQC-T3 — barang yang dipegang KN menunggu dikembalikan
+    if _qc2.is_qc2(ret):
+        ret["goods_stage"] = await _qc2.refresh_goods_stage(return_id)
     return ret
 
 

@@ -15,8 +15,10 @@ Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §4
 * `tolak_jalur_lama()` — endpoint alur lama yang maknanya berbeda untuk qc2 (`/settle`, `/settle-preview`,
   `/inspect/start|complete`, `/quarantine/release`, `/return-shipment`, `/milestone`) menolak retur qc2 dengan 409
   `ALUR_QC2_JALUR_LAIN` + petunjuk langkah pengganti (spec §11 M3); retur lama tidak tersentuh.
+* Tahap barang (RQC-T3, spec §5.3): `expected_rolls`, `roll_goods_stage`, `compute_goods_stage`, `goods_open`, dan
+  penulis tunggal `refresh_goods_stage` — lihat blok di bawah.
 """
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -84,3 +86,126 @@ def tolak_jalur_lama(ret: Dict[str, Any], petunjuk: str) -> None:
     """Retur qc2 → 409 `ALUR_QC2_JALUR_LAIN` (teks menunjuk langkah pengganti); retur lama → tidak berbuat apa-apa."""
     if is_qc2(ret):
         raise galat(409, "ALUR_QC2_JALUR_LAIN", pesan_jalur_lain(ret, petunjuk))
+
+
+# ─── RQC-T3 — tahap barang `goods_stage` (spec §5.3) ────────────────────────────────────────────────────────────────
+# Turunan dari `roll_locations` (satu penulis: `return_journey_service.scan`), keputusan Finance per roll
+# (`roll_outcomes[rid].outcome == "discount"` = barang tidak kembali), roll tertolak (`items[].rejected_rolls`), status
+# dokumen, dan nasib QC (`return_roll_fates`, Task 8). Disimpan untuk saringan meja; SATU penulis:
+# `refresh_goods_stage` (dipanggil sesudah dibuat, pindai, ambil, kembalikan, tolak, keputusan per roll, buang draf, dan
+# oleh langkah tugas berikut). Invarian `INV-RQC-01` (`scripts/verify_data_integrity.py`) membandingkan simpanan dengan
+# `compute_goods_stage`.
+GOODS_ORDER = ("at_customer", "with_holder", "at_warehouse", "in_transit", "at_qc", "qc_done", "done")
+GOODS_TERMINAL = ("done", "lost", "returned_to_customer", "not_returning")
+#: status dokumen yang mengakhiri retur di sisi pelanggan: barang hanya perlu dikembalikan bila KN memegangnya
+END_STATUSES = (st.REJECTED, st.CANCELLED)
+#: lokasi roll yang berarti barang dipegang KN (pemegang / gudang / dalam kiriman)
+HELD_STAGES = ("with_holder", "received", "arrived", "in_transit")
+
+
+def _claimed(ret: Dict[str, Any]) -> List[str]:
+    return list(dict.fromkeys(r for it in ret.get("items") or [] for r in (it.get("roll_ids") or [])))
+
+
+def rejected_roll_ids(ret: Dict[str, Any]) -> List[str]:
+    """Roll yang ditolak per roll sebelum ACC (`decide_rolls` → keluar dari `roll_ids`, jejak di `rejected_rolls`)."""
+    return list(dict.fromkeys(e.get("roll_id") for it in ret.get("items") or []
+                              for e in (it.get("rejected_rolls") or []) if e.get("roll_id")))
+
+
+def _stage_of(ret: Dict[str, Any], roll_id: str) -> Optional[str]:
+    return ((ret.get("roll_locations") or {}).get(roll_id) or {}).get("stage")
+
+
+def _discount(ret: Dict[str, Any], roll_id: str) -> bool:
+    return ((ret.get("roll_outcomes") or {}).get(roll_id) or {}).get("outcome") == "discount"
+
+
+def expected_rolls(ret: Dict[str, Any]) -> List[str]:
+    """Roll yang DITUNGGU kembali: roll klaim − roll diputus Finance "Diskon" (barang tetap di pelanggan) − roll tertolak."""
+    ditolak = set(rejected_roll_ids(ret))
+    return [r for r in _claimed(ret) if r not in ditolak and not _discount(ret, r)]
+
+
+def roll_goods_stage(ret: Dict[str, Any], roll_id: str, fates: Dict[str, Dict[str, Any]]) -> str:
+    """Tahap barang satu roll. Nasib QC `done` → `done`; lokasi `lost`/`returned_to_customer` apa adanya; nasib sedang
+    diterapkan (baris `return_roll_fates` belum `done`) → `qc_done`; lokasi gudang area QC → `at_qc`, gudang lain →
+    `at_warehouse`; tanpa lokasi → `at_customer` (roll Diskon → `not_returning`)."""
+    fate = (fates or {}).get(roll_id) or {}
+    if fate.get("status") == "done":
+        return "done"
+    loc = (ret.get("roll_locations") or {}).get(roll_id) or {}
+    stage = loc.get("stage")
+    if stage in ("lost", "returned_to_customer"):
+        return stage
+    if fate:
+        return "qc_done"
+    if stage in ("with_holder", "in_transit"):
+        return stage
+    if stage in ("received", "arrived"):
+        return "at_qc" if loc.get("is_qc_area") else "at_warehouse"
+    return "not_returning" if _discount(ret, roll_id) else "at_customer"
+
+
+def _tracked(ret: Dict[str, Any]) -> List[str]:
+    """Roll yang dihitung tahapnya. Retur ditolak/dibatalkan: hanya roll (klaim atau tertolak) yang pernah dipindai —
+    roll yang tidak pernah meninggalkan pelanggan tidak perlu dikembalikan. Selain itu: `expected_rolls`."""
+    if ret.get("status") in END_STATUSES:
+        return [r for r in dict.fromkeys(_claimed(ret) + rejected_roll_ids(ret)) if _stage_of(ret, r)]
+    return expected_rolls(ret)
+
+
+def compute_goods_stage(ret: Dict[str, Any], fates: Dict[str, Dict[str, Any]]) -> Tuple[str, Dict[str, int]]:
+    """(tahap dokumen, hitungan per tahap) — spec §5.3. Tahap = tahap roll PALING BELAKANG (`GOODS_ORDER`) di antara roll
+    yang belum akhir; semua akhir → `done` bila ada yang `done`, selain itu jenis akhir pertama menurut `GOODS_TERMINAL`.
+    Tanpa roll yang dihitung: retur ditolak/dibatalkan → `done` (tidak ada barang dipegang KN = selesai); selain itu
+    semua roll Diskon → `not_returning`."""
+    tahap = [roll_goods_stage(ret, r, fates) for r in _tracked(ret)]
+    counts: Dict[str, int] = {}
+    for s in tahap:
+        counts[s] = counts.get(s, 0) + 1
+    if not tahap:
+        return ("done" if ret.get("status") in END_STATUSES else "not_returning"), counts
+    jalan = [s for s in tahap if s not in GOODS_TERMINAL]
+    if jalan:
+        return min(jalan, key=GOODS_ORDER.index), counts
+    return next(s for s in GOODS_TERMINAL if s in counts), counts
+
+
+def goods_open(ret: Optional[Dict[str, Any]]) -> bool:
+    """Barang retur qc2 masih berjalan (pindai perjalanan boleh walau status dokumen sudah akhir): tahap tersimpan belum
+    akhir, ATAU ada roll tertolak yang masih dipegang KN (harus dikembalikan). Draf / retur lama → False."""
+    if not is_qc2(ret) or (ret or {}).get("status") == st.DRAFT:
+        return False
+    stage = ret.get("goods_stage") or compute_goods_stage(ret, {})[0]
+    if stage not in GOODS_TERMINAL:
+        return True
+    return any(_stage_of(ret, r) in HELD_STAGES for r in rejected_roll_ids(ret))
+
+
+async def refresh_goods_stage(return_id: str) -> str:
+    """SATU-SATUNYA penulis `goods_stage`/`goods_counts`. Retur lama / tidak ada → "" tanpa tulisan.
+
+    CAS pada `goods_rev`: penyegar yang membaca dokumen/nasib sebelum penyegar lain menulis kalah lalu membaca ulang,
+    jadi simpanan terakhir selalu dihitung dari data sesudah perubahan terakhir. `updated_at` sengaja tidak disentuh
+    (CAS langkah lain — mis. putusan T2 — memakainya)."""
+    import logging
+    from db import db
+    stage = ""
+    for _ in range(5):
+        ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
+        if not is_qc2(ret):
+            return ""
+        fates = {f["roll_id"]: f async for f in db.return_roll_fates.find(
+            {"return_id": return_id}, {"_id": 0, "roll_id": 1, "status": 1}) if f.get("roll_id")}
+        stage, counts = compute_goods_stage(ret, fates)
+        if ret.get("goods_stage") == stage and ret.get("goods_counts") == counts:
+            return stage
+        rev = ret.get("goods_rev")
+        res = await db.sales_returns.update_one(
+            {"id": return_id, "goods_rev": rev if rev is not None else {"$exists": False}},
+            {"$set": {"goods_stage": stage, "goods_counts": counts, "goods_rev": int(rev or 0) + 1}})
+        if res.matched_count:
+            return stage
+    logging.getLogger(__name__).error("[rqc] tahap barang %s gagal ditulis (5× kalah balapan) — INV-RQC-01", return_id)
+    return stage

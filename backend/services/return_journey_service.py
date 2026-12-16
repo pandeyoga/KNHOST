@@ -1,32 +1,56 @@
 """L08 LN-081 — perjalanan fisik barang retur per roll (terima → kirim/dalam perjalanan → tiba),
 terpisah dari izin, QC, disposisi stok dan penyelesaian uang. Lokasi berubah hanya lewat scan
-berdokumen; tidak ada tombol "ubah gudang" instan."""
+berdokumen; tidak ada tombol "ubah gudang" instan.
+
+RQC-T3 — retur pemeriksaan dua tahap (`flow="qc2"`, spec §5.3) menambah tahap pemegang barang (`picked_up` AMB,
+`handover` SRH → lokasi `with_holder`) dan pengembalian ke pelanggan (`returned` KMB → `returned_to_customer`); tahap
+barang dokumen (`goods_stage`) ditulis ulang `return_qc2_flow.refresh_goods_stage` sesudah tiap pindai qc2. Retur lama
+tidak tersentuh (tahap baru ditolak, gerbang & aturan lama apa adanya)."""
 from typing import Any, Dict, List, Optional
 
 from core_utils import new_id, now_iso
 from db import db
+from services import return_qc2_flow as qflow
 from services.warehouse_profile_service import QC_AREA_ROLES
 
 STAGE_LABEL = {"received": "Diterima di gudang", "dispatched": "Dikirim · dalam perjalanan",
-               "arrived": "Tiba di gudang tujuan"}
-DOC_PREFIX = {"received": "TRM", "dispatched": "SJ", "arrived": "TBA"}
+               "arrived": "Tiba di gudang tujuan",
+               # RQC-T3 — tahap khusus retur qc2 (spec §5.3): pemegang barang & pengembalian ke pelanggan
+               "picked_up": "Diambil dari pelanggan", "handover": "Pindah pemegang",
+               "returned": "Dikembalikan ke pelanggan"}
+DOC_PREFIX = {"received": "TRM", "dispatched": "SJ", "arrived": "TBA", "picked_up": "AMB", "handover": "SRH",
+              "returned": "KMB"}
 OPEN_STATES = {"pending_approval", "approved", "inspecting", "inspected"}
 # PREP-C (K-GDG-04) — area QC barang retur = gedung ber-peran `inspection` (tempat inspeksi; kini Gedung Retur RCM)
 # atau `return` lama. Dulu {"return", "qc"}: "qc" bukan peran gedung yang sah sehingga tidak pernah cocok.
 QC_ROLES = QC_AREA_ROLES
+# RQC-T3 — tahap pindai yang hanya sah untuk retur qc2; dua yang pertama wajib menyebut pemegang.
+QC2_STAGES = ("picked_up", "handover", "returned")
+HOLDER_STAGES = ("picked_up", "handover")
+LOC_LABEL = {"with_holder": "dibawa pemegang", "returned_to_customer": "dikembalikan ke pelanggan",
+             "lost": "hilang di perjalanan"}
 
 
 class JourneyConflict(Exception):
     pass
 
 
+class BarangTidakDiTempat(ValueError):
+    """RQC-T3 — roll tidak berada di lokasi asal pindai (dipetakan ke 409 `BARANG_TIDAK_DI_TEMPAT`, spec §12)."""
+
+    def __init__(self, roll: str, tempat: str):
+        self.roll, self.tempat = roll, tempat
+        super().__init__(f"Roll {roll} tidak berada di {tempat} — pindai di lokasi asal.")
+
+
 def _claimed_rolls(ret: Dict[str, Any]) -> List[str]:
     return [r for it in ret.get("items", []) for r in (it.get("roll_ids") or [])]
 
 
-async def _resolve_codes(ret: Dict[str, Any], codes: List[str]) -> List[str]:
-    """Kode hasil scan → roll_id milik retur ini (id, nomor roll, atau tag RFID/EPC)."""
-    claimed = _claimed_rolls(ret)
+async def _resolve_codes(ret: Dict[str, Any], codes: List[str], extra: Optional[List[str]] = None) -> List[str]:
+    """Kode hasil scan → roll_id milik retur ini (id, nomor roll, atau tag RFID/EPC). `extra` = roll lain milik retur
+    yang juga dikenali (RQC-T3: roll tertolak saat dikembalikan ke pelanggan)."""
+    claimed = _claimed_rolls(ret) + list(extra or [])
     rolls = await db.inventory_rolls.find({"id": {"$in": claimed}},
                                           {"_id": 0, "id": 1, "roll_no": 1, "rfid_tag_id": 1}).to_list(500)
     index: Dict[str, str] = {}
@@ -55,10 +79,26 @@ async def _wh(wid: str) -> Dict[str, Any]:
     return w
 
 
-def _transition(stage: str, cur: Optional[Dict[str, Any]], wid: str, to_wid: str, no: str) -> None:
+def _transition_qc2(stage: str, where: Optional[str], no: str, toko: str, may_return: bool) -> None:
+    """RQC-T3 — aturan tahap qc2 (spec §5.3): ambil dari lokasi kosong; pindah pemegang dari pelanggan/pemegang;
+    kembalikan dari pemegang/gudang hanya bila retur ditolak/dibatalkan atau roll tertolak."""
+    if stage == "picked_up" and where is not None:
+        raise BarangTidakDiTempat(no, toko or "pelanggan")
+    if stage == "handover" and where not in (None, "with_holder"):
+        raise BarangTidakDiTempat(no, f"{toko or 'pelanggan'} atau pemegang barang")
+    if stage == "returned":
+        if not may_return:
+            raise ValueError(f"Roll {no} tidak bisa dikembalikan ke pelanggan: hanya untuk retur yang ditolak/"
+                             "dibatalkan atau roll yang ditolak.")
+        if where not in ("with_holder", "received", "arrived"):
+            raise BarangTidakDiTempat(no, "pemegang barang atau gudang KN")
+
+
+def _transition(stage: str, cur: Optional[Dict[str, Any]], wid: str, to_wid: str, no: str,
+                qc2: bool = False) -> None:
     where = (cur or {}).get("stage")
-    if stage == "received" and where is not None:
-        raise ValueError(f"Roll {no} sudah diterima ({STAGE_LABEL.get(where, where)}). "
+    if stage == "received" and where is not None and not (qc2 and where == "with_holder"):
+        raise ValueError(f"Roll {no} sudah diterima ({STAGE_LABEL.get(where) or LOC_LABEL.get(where, where)}). "
                          "Pindah gudang dilakukan lewat scan kirim → tiba.")
     if stage == "dispatched":
         if where not in ("received", "arrived"):
@@ -72,44 +112,85 @@ def _transition(stage: str, cur: Optional[Dict[str, Any]], wid: str, to_wid: str
             raise ValueError(f"Roll {no} dikirim ke {cur.get('to_warehouse_name')}, bukan ke gudang ini.")
 
 
+def _holder(holder: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    h = holder or {}
+    if not h.get("type") or not str(h.get("name") or "").strip():
+        raise ValueError("Sebutkan pemegang barang (jenis dan nama).")
+    return {"type": h["type"], "name": str(h["name"]).strip(), "user_id": h.get("user_id") or "",
+            "manifest_id": h.get("manifest_id") or ""}
+
+
 async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, actor: str,
-               to_warehouse_id: str = "", carrier: str = "", note: str = "") -> Dict[str, Any]:
+               to_warehouse_id: str = "", carrier: str = "", note: str = "", *,
+               holder: Optional[Dict[str, Any]] = None, doc_ref: str = "",
+               sekarang: Optional[str] = None) -> Dict[str, Any]:
+    """Satu pindai berdokumen. RQC-T3 (retur qc2 saja): tahap `picked_up` (AMB) / `handover` (SRH) → lokasi
+    `with_holder` + `holder = {type, name, user_id, manifest_id}` tanpa gudang; `received` juga dari `with_holder`;
+    `returned` (KMB) → `returned_to_customer`, hanya untuk retur ditolak/dibatalkan atau roll tertolak (kodenya ikut
+    dikenali). Gerbang: status terbuka ATAU barang qc2 masih berjalan (`goods_open`); retur qc2 yang ditolak/dibatalkan
+    hanya menerima `returned`. `doc_ref` = dokumen pemicu (mis. nomor kiriman). Sesudah tulisan → `refresh_goods_stage`."""
     if stage not in STAGE_LABEL:
         raise ValueError(f"Tahap scan tidak dikenal: {stage}.")
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise LookupError("Retur tidak ditemukan")
-    if ret.get("status") not in OPEN_STATES:
+    qc2 = qflow.is_qc2(ret)
+    if stage in QC2_STAGES and not qc2:
+        raise ValueError(f"Tahap '{STAGE_LABEL[stage]}' hanya untuk retur pemeriksaan dua tahap.")
+    if not (ret.get("status") in OPEN_STATES or (qc2 and qflow.goods_open(ret))):
         raise ValueError("Scan perjalanan hanya untuk retur yang sudah diajukan dan belum diselesaikan. "
                          "Sesudah penyelesaian, pindahkan roll lewat Transfer Gudang.")
+    ended = qc2 and ret.get("status") in qflow.END_STATUSES
+    if ended and stage != "returned":
+        raise ValueError(f"Retur {ret.get('number', '')} sudah ditolak/dibatalkan — barangnya hanya bisa dikembalikan "
+                         "ke pelanggan.")
     if not codes:
         raise ValueError("Scan minimal satu roll.")
-    rids = await _resolve_codes(ret, codes)
-    wh = await _wh(warehouse_id)
+    if stage == "returned" and len((note or "").strip()) < 5:
+        raise ValueError("Tulis catatan pengembalian ke pelanggan (minimal 5 huruf).")
+    who = _holder(holder) if stage in HOLDER_STAGES else None
+    rejected = qflow.rejected_roll_ids(ret) if qc2 else []
+    rids = await _resolve_codes(ret, codes, extra=rejected if stage == "returned" else None)
+    wh = await _wh(warehouse_id) if warehouse_id or stage not in QC2_STAGES else {}
     to = await _wh(to_warehouse_id) if stage == "dispatched" else None
     locs = dict(ret.get("roll_locations") or {})
     nos = {r["id"]: r.get("roll_no") or r["id"] async for r in db.inventory_rolls.find(
         {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1})}
     for rid in rids:
-        _transition(stage, locs.get(rid), warehouse_id, to_warehouse_id, nos.get(rid, rid))
+        if stage in QC2_STAGES:
+            _transition_qc2(stage, (locs.get(rid) or {}).get("stage"), nos.get(rid, rid), ret.get("customer_name", ""),
+                            ended or rid in rejected)
+        else:
+            _transition(stage, locs.get(rid), warehouse_id, to_warehouse_id, nos.get(rid, rid), qc2)
     rev = int(ret.get("journey_rev") or 0)
     n = sum(1 for e in (ret.get("journey_events") or []) if e.get("stage") == stage) + 1
-    now = now_iso()
+    now = sekarang or now_iso()
     doc_no = f"{ret.get('number', return_id)}/{DOC_PREFIX[stage]}-{n}"
     event = {"id": new_id("rjev"), "stage": stage, "label": STAGE_LABEL[stage], "doc_no": doc_no,
              "roll_ids": rids, "roll_nos": [nos.get(r, r) for r in rids],
-             "warehouse_id": warehouse_id, "warehouse_name": wh.get("name", ""),
+             "warehouse_id": warehouse_id if wh else "", "warehouse_name": wh.get("name", ""),
              "to_warehouse_id": to_warehouse_id if to else "", "to_warehouse_name": (to or {}).get("name", ""),
              "carrier": (carrier or "").strip(), "note": (note or "").strip(), "by": actor, "at": now}
+    if who:
+        event["holder"] = who
+    if doc_ref:
+        event["doc_ref"] = doc_ref
     for rid in rids:
         if stage == "dispatched":
             locs[rid] = {"stage": "in_transit", "from_warehouse_id": warehouse_id,
                          "from_warehouse_name": wh.get("name", ""), "to_warehouse_id": to_warehouse_id,
                          "to_warehouse_name": to.get("name", ""), "doc_no": doc_no, "at": now}
+        elif who:   # RQC-T3 — dipegang orang (sales / armada / ekspedisi), tanpa gudang
+            locs[rid] = {"stage": "with_holder", "holder": who, "doc_no": doc_no, "at": now}
+        elif stage == "returned":
+            locs[rid] = {"stage": "returned_to_customer", "from_stage": (locs.get(rid) or {}).get("stage"),
+                         "doc_no": doc_no, "at": now}
         else:
             locs[rid] = {"stage": stage, "warehouse_id": warehouse_id, "warehouse_name": wh.get("name", ""),
                          "is_qc_area": bool(QC_ROLES & set(wh.get("roles") or [])), "doc_no": doc_no, "at": now}
-    upd: Dict[str, Any] = {"roll_locations": locs, "updated_at": now}
+        if doc_ref:
+            locs[rid]["doc_ref"] = doc_ref
+    upd: Dict[str, Any] = {"roll_locations": locs, "updated_at": now if sekarang is None else now_iso()}
     if stage in ("received", "arrived") and not ret.get("goods_arrived_at"):
         upd["goods_arrived_at"] = now
     res = await db.sales_returns.find_one_and_update(
@@ -133,6 +214,16 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
             import logging
             logging.getLogger(__name__).error("[return-intake] %s %s gagal: %s", ret.get("number"), stage, exc)
             out["stock_intake_error"] = str(exc)[:300]
+    if stage == "returned":   # RQC-T3 — karantina retur roll ini (bila masih ada) dibalik: barang milik pelanggan lagi
+        from services import return_intake_service as _intake
+        try:   # idempoten (hanya karantina `received`); gagal terlihat di hasil, pindai sudah tercatat
+            out["stock_intake"] = await _intake.reverse(res, rids, actor, f"dikembalikan ke pelanggan ({doc_no})")
+        except Exception as exc:  # noqa: BLE001
+            import logging
+            logging.getLogger(__name__).error("[return-intake] %s returned gagal: %s", ret.get("number"), exc)
+            out["stock_intake_error"] = str(exc)[:300]
+    if qc2:   # RQC-T3 — penulis tunggal tahap barang
+        out["goods_stage"] = await qflow.refresh_goods_stage(return_id)
     return out
 
 

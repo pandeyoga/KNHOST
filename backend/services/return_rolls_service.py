@@ -282,4 +282,7 @@ async def decide_rolls(ret: Dict[str, Any], decisions: List[Dict[str, Any]], act
     if rejected_ids:
         from services import return_intake_service as _intake
         await _intake.reverse(fresh, rejected_ids, who, "Roll klaim ditolak sebelum retur disetujui")
+    from services import return_qc2_flow as _qc2   # RQC-T3 — roll tertolak keluar dari roll yang ditunggu
+    if _qc2.is_qc2(fresh):
+        fresh["goods_stage"] = await _qc2.refresh_goods_stage(fresh["id"])
     return fresh

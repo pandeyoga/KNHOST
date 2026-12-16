@@ -480,6 +480,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("customer_id", A)],
         [("order_id", A)],
         [("number", A)],
+        [("flow", A), ("goods_stage", A), ("entity_id", A)],   # RQC-T3 — saringan meja retur qc2 per tahap barang
     ],
     "purchase_requisitions": [
         [("entity_id", A), ("status", A), ("created_at", D)],

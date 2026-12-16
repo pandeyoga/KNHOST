@@ -5401,6 +5401,37 @@ async def layer_party_subledger_invariants(db):
         line("PASS", G, f"INV-SUB-03: {sum(len(v) for v in pihak.values())} ID pihak di baris jurnal semuanya terdaftar")
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# RQC — retur QC dua tahap (spec docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md §5.3)
+# ─────────────────────────────────────────────────────────────────────────────
+async def inv_rqc_01(db) -> List[str]:
+    """INV-RQC-01 — untuk tiap retur qc2, `goods_stage`/`goods_counts` tersimpan == `compute_goods_stage(...)` (nasib
+    dari `return_roll_fates`). Selisih = ada langkah yang mengubah lokasi/keputusan/status tanpa memanggil penulis
+    tunggalnya `return_qc2_flow.refresh_goods_stage`. → daftar pelanggaran (kosong = valid); bisa dipanggil langsung."""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from services.return_qc2_flow import compute_goods_stage
+    out: List[str] = []
+    async for r in db.sales_returns.find({"flow": "qc2"}, {"_id": 0}):
+        fates = {f["roll_id"]: f async for f in db.return_roll_fates.find(
+            {"return_id": r["id"]}, {"_id": 0, "roll_id": 1, "status": 1}) if f.get("roll_id")}
+        stage, counts = compute_goods_stage(r, fates)
+        if r.get("goods_stage") != stage or (r.get("goods_counts") or {}) != counts:
+            out.append(f"{r.get('number') or r['id']}: tersimpan {r.get('goods_stage')!r} {r.get('goods_counts')}, "
+                       f"hitungan {stage!r} {counts}")
+    return out
+
+
+async def layer_rqc_invariants(db):
+    print(f"\n{C}{B}L4-RQC — Invarian Retur QC Dua Tahap (tahap barang){X}")
+    v = await inv_rqc_01(db)
+    if v:
+        results["fail"] += 1
+        line("FAIL", R, f"INV-RQC-01: {len(v)} retur qc2 tahap barang tersimpan ≠ hitungan", str(v[:5]))
+    else:
+        results["pass"] += 1
+        line("PASS", G, "INV-RQC-01: tahap barang retur qc2 tersimpan sama dengan hitungannya")
+
+
 def _layer_registry():
     return [
         ("self",        layer0_self_check,                False, ()),
@@ -5417,6 +5448,7 @@ def _layer_registry():
         ("tax",         layer_tax_invoice_invariants,     True,  ("INV-TAX",)),
         ("pr",          layer_pr_invariants,              True,  ("INV-PR",)),
         ("return",      layer_return_invariants,          True,  ("INV-RET",)),
+        ("rqc",         layer_rqc_invariants,             True,  ("INV-RQC",)),   # RQC-T3
         ("inspection",  layer_inspection_invariants,      True,  ("INV-QC",)),
         ("asset",       layer_fixed_asset_invariants,     True,  ("INV-FA",)),
         ("budget",      layer_budget_invariants,          True,  ("INV-BUD",)),
