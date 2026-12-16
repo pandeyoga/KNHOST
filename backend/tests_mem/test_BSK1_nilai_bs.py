@@ -108,6 +108,7 @@ async def test_BSK1_U2_turun_pct0(db):
         "turun_mutu", d["id"], ref["id"])
     hist = await db.roll_cost_history.find({"roll_id": r["id"]}, {"_id": 0}).to_list(10)
     assert len(hist) == 1 and (hist[0]["delta_value"], hist[0]["ref_id"]) == (-2_000_000.0, d["id"])
+    assert (hist[0]["reason"], hist[0]["reason_label"]) == ("bs_turun_mutu", "Turun mutu ke BS")
 
 
 # ═══ U3 — persen sisa per PT ══════════════════════════════════════════════════════════════════════════════════════════
@@ -260,7 +261,7 @@ async def test_BSK1_U8_laporan_roll_biaya_nol(db):
 
 
 # ═══ U9 — dua kunci pengaturan ═══════════════════════════════════════════════════════════════════════════════════════
-async def test_BSK1_U9_pengaturan(klien, kepala_admin):
+async def test_BSK1_U9_pengaturan(klien, kepala_admin, akun, sesi, peran_tanpa_acuan):
     import config_registry as registry
     from services import bs_nilai
     from services import config_resolver as resolver
@@ -268,7 +269,7 @@ async def test_BSK1_U9_pengaturan(klien, kepala_admin):
     nol, pct = registry.require(K_NOL), registry.require(K_PCT)
     for e in (nol, pct):
         assert (e["group"], e["section"], e["permission"], e["scopes"]) == (
-            "stok", "bs", ["accounting", "configure"], ["global", "entity"])
+            "stok", "bs", ["accounting", "manage"], ["global", "entity"])
         assert (e["bertanggal"], e["risk"], e["requires_reason"], e["status"]) == (True, "high", True, "active")
         assert registry.eksplisit(e["key"]) == frozenset({"permission", "scopes", "bertanggal"})
     assert (nol["type"], nol["default"], nol["label"]) == ("bool", True, "Roll BS hasil makloon dinilai nol")
@@ -291,6 +292,16 @@ async def test_BSK1_U9_pengaturan(klien, kepala_admin):
         {"key": K_PCT, "value": 120, "scope_type": "entity", "scope_id": KSC, "reason": "uji BSK1 U9 di luar batas"}]})
     assert r.status_code == 400, r.text
     assert await bs_nilai.nilai_sisa_pct(KSC, HARI) == 0.0
+    # Izin pengubah = `accounting.manage` (bukan `settings.manage`): pemegangnya boleh, pemegang lihat saja ditolak.
+    def isi(v):
+        return {"items": [{"key": K_PCT, "value": v, "scope_type": "entity", "scope_id": KSC,
+                           "reason": "uji BSK1 U9 izin"}]}
+    h_lihat = await sesi(await akun(await peran_tanpa_acuan({"accounting": ["view"], "settings": ["view"]})))
+    assert (await klien.put("/api/config/values", headers=h_lihat, json=isi(25))).status_code == 403
+    h_kelola = await sesi(await akun(await peran_tanpa_acuan({"accounting": ["view", "manage"]})))
+    for v in (25, 0):   # berlaku sejak sekarang (sesudah HARI) lalu dipulihkan ke 0
+        r = await klien.put("/api/config/values", headers=h_kelola, json=isi(v))
+        assert r.status_code == 200, r.text
 
 
 # ═══ U10 — akun templat & kebutuhan pemetaan ═════════════════════════════════════════════════════════════════════════

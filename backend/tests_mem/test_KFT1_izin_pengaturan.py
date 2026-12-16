@@ -274,7 +274,7 @@ PLB5_KUNCI = 3
 PLB9_KUNCI = 2
 PLB9_KUNCI_KONTROL = 1
 # BSK-T1 — `inventory.bs_makloon_nilai_nol`, `inventory.bs_nilai_sisa_pct` (nilai barang BS), berizin
-# `accounting.configure`: hanya U04 (tidak bisa diubah pemegang `settings.manage` saja); tab "settings-cfg-warehouse" kini
+# `accounting.manage`: hanya U04 (tidak bisa diubah pemegang `settings.manage` saja); tab "settings-cfg-warehouse" kini
 # juga terbuka bagi pemegang izin `accounting` (U14, `VIEW_RESOURCE_OVERRIDES`).
 BSK1_KUNCI = 2
 

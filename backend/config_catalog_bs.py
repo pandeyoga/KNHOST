@@ -10,7 +10,7 @@ kejadian lewat `nilai_pada`) dan per PT; pembacanya `services/bs_nilai.py`.
 from config_registry import E
 
 _GE = ("global", "entity")
-_IZIN = ("accounting", "configure")
+_IZIN = ("accounting", "manage")   # izin pengaturan nilai persediaan (pola PK-37); `accounting.configure` tidak ada
 
 E("inventory.bs_makloon_nilai_nol", group="stok", section="bs", type="bool", default=True,
   scopes=_GE, permission=_IZIN, bertanggal=True,
