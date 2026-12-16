@@ -38,7 +38,10 @@ function alasanCekTidakSah(cek) {
 }
 
 export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, onReload, onChanged, onGalat }) {
-  const [aksi, setAksi] = useState(null);           // null | kirim | setujui | batal | batal_cek
+  // Potret saat dialog DIBUKA: {aksi: kirim|setujui|batal|batal_cek, rev, title, message, …}. Sinyal seketika boleh
+  // mengganti `plan` selama dialog terbuka; yang dikirim & ditampilkan tetap `rev` dan angka yang dilihat pengguna,
+  // jadi daftar yang diubah orang lain di sela itu → server 409 `DAFTAR_KIRIM_BERUBAH` (bukan menyetujui angka baru).
+  const [dialog, setDialog] = useState(null);
   const [errKonf, setErrKonf] = useState("");
   const [tolakToleransi, setTolakToleransi] = useState(false);   // server menjawab DI_LUAR_TOLERANSI saat kirim
   const intent = useIntentKey("mkoplan");
@@ -66,58 +69,62 @@ export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, o
     petunjuk = "Kiriman di luar toleransi — tunggu persetujuan pemegang izin “Setujui kirim bahan di luar toleransi”.";
   }
 
-  const konf = {
-    kirim: {
-      title: st === "checked" ? "Kirim bahan sesuai cek muat?" : "Kirim bahan sesuai daftar?",
-      message: `Kirim ${qtyKirim} ${plan.product_name || "bahan"} ke ${plan.makloon_name || "mitra"}.`
-        + (st === "checked" ? " Hanya roll daftar yang terbaca di cek muat yang dicatat keluar." : ""),
-      confirmLabel: "Kirim bahan", withReason: canApprove && (butuhSetuju || tolakToleransi),
-      reasonLabel: "Alasan selisih (wajib bila kiriman di luar toleransi)",
-    },
-    setujui: {
-      title: "Setujui selisih kirim bahan?",
-      message: `Kiriman ${qtyKirim} ${teksSelisih(plan.selisih_qty, plan.selisih_pct, unit)} di luar batas `
-        + `${formatQty(plan.bawah)}–${formatQty(plan.atas)} ${unit} (${formatQty(plan.toleransi_pct)}%). `
-        + "Persetujuan berlaku untuk roll dan jumlah ini saja.",
-      confirmLabel: "Setujui selisih", withReason: true, reasonLabel: "Alasan menyetujui selisih",
-    },
-    batal: {
-      title: `Batalkan daftar kirim ${plan.nomor || ""}?`,
-      message: "Roll tidak berpindah. Sesi cek muat yang masih terbuka di handheld ikut dibatalkan.",
-      confirmLabel: "Batalkan daftar", danger: true, withReason: true, reasonLabel: "Alasan membatalkan daftar",
-    },
-    batal_cek: {
-      title: "Batalkan cek muat yang berjalan?",
+  /** Isi dialog dari daftar SAAT INI — dipanggil sekali, saat dialog dibuka (`buka`). */
+  function potret(aksi) {
+    const dasar = { aksi, rev: plan.rev };
+    if (aksi === "kirim") {
+      return { ...dasar, title: st === "checked" ? "Kirim bahan sesuai cek muat?" : "Kirim bahan sesuai daftar?",
+        message: `Kirim ${qtyKirim} ${plan.product_name || "bahan"} ke ${plan.makloon_name || "mitra"}.`
+          + (st === "checked" ? " Hanya roll daftar yang terbaca di cek muat yang dicatat keluar." : ""),
+        confirmLabel: "Kirim bahan", withReason: canApprove && butuhSetuju,
+        reasonLabel: "Alasan selisih (wajib bila kiriman di luar toleransi)" };
+    }
+    if (aksi === "setujui") {
+      return { ...dasar, title: "Setujui selisih kirim bahan?",
+        message: `Kiriman ${qtyKirim} ${teksSelisih(plan.selisih_qty, plan.selisih_pct, unit)} di luar batas `
+          + `${formatQty(plan.bawah)}–${formatQty(plan.atas)} ${unit} (${formatQty(plan.toleransi_pct)}%). `
+          + "Persetujuan berlaku untuk roll dan jumlah ini saja.",
+        confirmLabel: "Setujui selisih", withReason: true, reasonLabel: "Alasan menyetujui selisih" };
+    }
+    if (aksi === "batal") {
+      return { ...dasar, title: `Batalkan daftar kirim ${plan.nomor || ""}?`,
+        message: "Roll tidak berpindah. Sesi cek muat yang masih terbuka di handheld ikut dibatalkan.",
+        confirmLabel: "Batalkan daftar", danger: true, withReason: true, reasonLabel: "Alasan membatalkan daftar" };
+    }
+    return { ...dasar, title: "Batalkan cek muat yang berjalan?",
       message: "Sesi cek muat di handheld ditutup; daftar kembali siap dicek ulang.",
-      confirmLabel: "Batalkan cek muat", danger: true, withReason: true, reasonLabel: "Alasan membatalkan cek muat",
-    },
-  }[aksi] || {};
+      confirmLabel: "Batalkan cek muat", danger: true, withReason: true, reasonLabel: "Alasan membatalkan cek muat" };
+  }
 
-  const buka = (a) => { setErrKonf(""); onGalat?.(""); setAksi(a); };
+  const buka = (a) => { setErrKonf(""); setTolakToleransi(false); onGalat?.(""); setDialog(potret(a)); };
+  const tutup = () => { setDialog(null); setTolakToleransi(false); };
 
   async function jalankan(alasan) {
+    if (!dialog) return;
+    const { aksi, rev } = dialog;                    // rev yang DILIHAT saat dialog dibuka, bukan `plan.rev` terkini
     setErrKonf("");
     try {
       let d;
       if (aksi === "kirim") {
-        const body = { alasan_selisih: alasan || "", rev: plan.rev };
+        const body = { alasan_selisih: alasan || "", rev };
         d = await intent.send({ mkoId, seq, ...body }, (k) => issueFromPlan(mkoId, seq, body, k));
-      } else if (aksi === "setujui") d = await approveIssuePlan(mkoId, seq, alasan, plan.rev);
+      } else if (aksi === "setujui") d = await approveIssuePlan(mkoId, seq, alasan, rev);
       else if (aksi === "batal") d = await cancelIssuePlan(mkoId, seq, alasan);
       else if (aksi === "batal_cek") d = await cancelIssueCheck(mkoId, seq, alasan);
-      const selesai = aksi;
-      setAksi(null); setTolakToleransi(false);
+      tutup();
       onReload?.(d?.plan);
-      if (selesai === "kirim") onChanged?.();
+      if (aksi === "kirim") onChanged?.();
     } catch (e) {
       const teks = apiErrorText(e, "Aksi daftar kirim gagal.");
       if (!perluMuatUlang(e)) { setErrKonf(teks); return; }
       onReload?.(); onChanged?.();
       // Di luar toleransi: dialog tetap terbuka — pemegang izin bisa mengisi alasan selisih lalu kirim lagi.
       if (e?.response?.data?.detail?.code === "DI_LUAR_TOLERANSI") { setTolakToleransi(true); setErrKonf(teks); return; }
-      setAksi(null); onGalat?.(teks);
+      tutup(); onGalat?.(teks);
     }
   }
+  const konf = dialog || {};
+  const minta = Boolean(konf.withReason) || (konf.aksi === "kirim" && canApprove && tolakToleransi);
 
   const ap = plan.approval;
   return (
@@ -211,10 +218,10 @@ export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, o
           )}
         </div>
       )}
-      <ConfirmModal open={Boolean(aksi)} testId="mko-dk-konfirmasi" title={konf.title || ""} message={konf.message}
-        confirmLabel={konf.confirmLabel} danger={Boolean(konf.danger)} withReason={Boolean(konf.withReason)}
+      <ConfirmModal open={Boolean(dialog)} testId="mko-dk-konfirmasi" title={konf.title || ""} message={konf.message}
+        confirmLabel={konf.confirmLabel} danger={Boolean(konf.danger)} withReason={minta}
         reasonMinLength={5} reasonLabel={konf.reasonLabel} error={errKonf}
-        onConfirm={jalankan} onCancel={() => { setAksi(null); setTolakToleransi(false); }} />
+        onConfirm={jalankan} onCancel={tutup} />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import { ringkasan, labelStatusDaftar, LABEL_STATUS_TOLERANSI } from "../purchasing/makloon/daftarKirim";
 import MkoDaftarKirimSlot from "../purchasing/makloon/MkoDaftarKirimSlot";
+import MkoDaftarKirimPanel from "../purchasing/makloon/MkoDaftarKirimPanel";
 import { IssueModal } from "../purchasing/makloon/MkoStepModals";
 
 jest.mock("../../services/apiClient", () => {
@@ -290,6 +291,51 @@ describe("Panel daftar kirim", () => {
     expect(q("mko-dk-galat").textContent).toContain("baru saja diubah orang lain");
     expect(axios.get.mock.calls.filter(([u]) => String(u).endsWith("/issue-plan")).length).toBeGreaterThan(muatAwal);
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  // Review T6 (Important 1): sinyal seketika mengganti `plan` saat dialog terbuka. Yang dikirim & ditampilkan harus tetap
+  // `rev` dan angka yang DILIHAT saat dialog dibuka → server menjawab 409 (bukan menyetujui/mengirim angka baru).
+  test("U10_rev_dialog_dibekukan: setujui & kirim membawa rev saat dialog dibuka walau daftar berganti", async () => {
+    const BERUBAH = { response: { status: 409, data: { detail: { code: "DAFTAR_KIRIM_BERUBAH",
+      message: "Daftar kirim langkah ini baru saja diubah orang lain — muat ulang." } } } };
+    const onReload = jest.fn(); const onGalat = jest.fn();
+    const panel = (plan) => (<MkoDaftarKirimPanel mkoId="mko1" seq={1} plan={plan} perms={PERM_SETUJU}
+      onEdit={() => {}} onReload={onReload} onChanged={() => {}} onGalat={onGalat} />);
+
+    // (a) Setujui: dibuka pada rev 2 = 4 roll · 730 yard; admin lain menyimpan 6 roll · 1.000 yard (rev 3).
+    axios.post.mockRejectedValue(BERUBAH);
+    await mount(panel(PLAN()));
+    await klik("mko-dk-setujui");
+    await ketik(q("mko-dk-konfirmasi-reason"), "Mitra minta lebih");
+    await act(async () => { root.render(panel(PLAN({ rev: 3, roll_count: 6, total_qty: 1000, selisih_qty: 400,
+      selisih_pct: 66.67, kirim: { roll_count: 6, qty: 1000 } }))); });
+    await flush();
+    expect(q("mko-dk-jumlah").textContent).toContain("1.000 yard");          // panel sudah memuat daftar rev 3
+    const pesan = q("mko-dk-konfirmasi-message").textContent;
+    expect(pesan).toContain("4 roll · 730 yard");                            // dialog tetap angka rev 2
+    expect(pesan).not.toContain("1.000");
+    expect(q("mko-dk-konfirmasi-reason").value).toBe("Mitra minta lebih");
+    await klik("mko-dk-konfirmasi-confirm");
+    expect(axios.post).toHaveBeenCalledWith("/api/makloon-orders/mko1/steps/1/issue-plan/approve",
+      { alasan: "Mitra minta lebih", rev: 2 });
+    expect(onGalat).toHaveBeenLastCalledWith(expect.stringContaining("baru saja diubah orang lain"));
+    expect(onReload).toHaveBeenCalled();
+    await act(async () => { root.unmount(); }); host.remove(); root = null;
+    axios.post.mockReset();
+
+    // (b) Kirim sesuai cek muat: dibuka pada rev 2 = 3 roll · 600 yard; daftar diganti (rev 3) sebelum dikonfirmasi.
+    axios.post.mockRejectedValue(BERUBAH);
+    await mount(panel(PLAN_CEK(CEK())));
+    await klik("mko-dk-kirim-plan");
+    await act(async () => { root.render(panel({ ...PLAN_CEK(CEK({ shipped_qty: 730, shipped_count: 4 })), rev: 3,
+      kirim: { roll_count: 4, qty: 730 } })); });
+    await flush();
+    expect(q("mko-dk-konfirmasi-message").textContent).toContain("3 roll · 600 yard");
+    await klik("mko-dk-konfirmasi-confirm");
+    const [url, body, cfg] = axios.post.mock.calls[0];
+    expect(url).toBe("/api/makloon-orders/mko1/steps/1/issue-plan/issue");
+    expect(body).toEqual({ alasan_selisih: "", rev: 2 });
+    expect(cfg.headers["Idempotency-Key"]).toMatch(/^mkoplan-/);
   });
 
   test("langkah jasa murni atau bukan menunggu kirim: slot tidak tampil", async () => {
