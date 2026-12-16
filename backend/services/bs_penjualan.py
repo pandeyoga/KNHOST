@@ -23,10 +23,18 @@ SEBELUM nomor diambil dan sebelum reservasi, jadi penolakan tidak memakai nomor 
                              (aturan baru hanya pada alokasi baru).
   `periksa_roll_pilihan`     roll pilihan Admin Sales saat mengisi kekurangan (`backorder_service`): aturan Ganti Roll.
   `harga_bs`                 harga jual efektif per produk untuk layar Jual BS (`customer_price_service.resolve_many`).
+
+BSK-T7 (spec §8, §10; keputusan pemilik 2; R10) — pendapatan Pesanan BS ke akun terpisah lewat pemetaan
+`penjualan.pendapatan_bs` (bawaan 4-1100), tanpa kode akun tertanam:
+  `baris_pendapatan`           baris kredit pendapatan `gl_service.post_shipment_revenue` / `post_sales_order`.
+  `kode_pendapatan_pesanan`    akun pendapatan satu pesanan — dasar sisa surat jalan penutup
+                               (`gl_service.order_revenue_recognized`).
+  `kode_pendapatan_penjualan`  semua akun pendapatan penjualan barang satu PT (reguler ∪ BS) — pembaca F10: INV-KM-1
+                               insentif, pencocokan profitabilitas, faktur pajak per surat jalan.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from fastapi import HTTPException
 
@@ -74,6 +82,44 @@ def _berat(nilai: Any) -> str:
 def pesanan_bs(order: Dict[str, Any]) -> bool:
     """Pesanan BS = `quality_class == "bs"` di dokumen pesanan; tanpa field = pesanan reguler."""
     return (order or {}).get("quality_class") == MUTU_BS
+
+
+# ── BSK-T7 — pendapatan Pesanan BS (akun lewat pemetaan) ─────────────────────────────────────────────────────────────
+KUNCI_PENDAPATAN = "penjualan.pendapatan"
+KUNCI_PENDAPATAN_BS = "penjualan.pendapatan_bs"
+
+
+async def baris_pendapatan(order: Dict[str, Any], amount: float, desc: str) -> Dict[str, Any]:
+    """Baris kredit pendapatan jurnal penjualan. Pesanan BS → kebutuhan `penjualan.pendapatan_bs` (akun dari Pemetaan
+    Akun PT saat jurnal dibuat, `gl_mapping_service.remap_lines`; jurnal membawa `mapping_key`). Pesanan lain → baris
+    lama `ACC_PENDAPATAN` persis (dialihkan pemetaan `penjualan.pendapatan` seperti dulu)."""
+    if pesanan_bs(order):
+        return {"account_key": KUNCI_PENDAPATAN_BS, "account_code": "", "debit": 0.0, "credit": amount,
+                "description": desc}
+    from services.gl_service import ACC_PENDAPATAN
+    return {"account_code": ACC_PENDAPATAN, "debit": 0.0, "credit": amount, "description": desc}
+
+
+async def kode_pendapatan_pesanan(order: Optional[Dict[str, Any]], order_id: str = "") -> List[str]:
+    """Akun pendapatan yang dikredit jurnal penjualan pesanan ini (dasar sisa surat jalan penutup). Pesanan BS → semua
+    kode `penjualan.pendapatan_bs` PT pesanan (bawaan, pemetaan kini, riwayat pemetaan — pemetaan yang berubah di antara
+    dua surat jalan tetap terbaca, `known_codes`); pesanan lain → `[ACC_PENDAPATAN]` (perilaku lama). `order` None →
+    dibaca dari pesanan tersimpan `order_id`."""
+    if order is None and order_id:
+        order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "quality_class": 1, "entity_id": 1})
+    if pesanan_bs(order or {}):
+        from services.gl_mapping_service import known_codes
+        return await known_codes(KUNCI_PENDAPATAN_BS, (order or {}).get("entity_id") or None)
+    from services.gl_service import ACC_PENDAPATAN
+    return [ACC_PENDAPATAN]
+
+
+async def kode_pendapatan_penjualan(entity_id: Optional[str]) -> Set[str]:
+    """Semua akun pendapatan penjualan barang PT `entity_id` = `known_codes(penjualan.pendapatan)` ∪
+    `known_codes(penjualan.pendapatan_bs)` (bawaan + pemetaan + riwayat; tanpa PT = semua lapisan)."""
+    from services.gl_mapping_service import known_codes
+    return (set(await known_codes(KUNCI_PENDAPATAN, entity_id))
+            | set(await known_codes(KUNCI_PENDAPATAN_BS, entity_id)))
 
 
 def baris_bs(order: Dict[str, Any], item: Dict[str, Any]) -> bool:

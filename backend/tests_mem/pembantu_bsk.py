@@ -160,6 +160,41 @@ async def produk_dua_grade(db, ent: str, harga: float = 30_000.0, panjang: float
             "bs": await roll(db, ent, "BS", panjang, product_id=pid)}
 
 
+# ── BSK-T7 — Pesanan BS sampai surat jalan lewat API ─────────────────────────────────────────────────────────────────
+def baris_karung(krg: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Baris BS kiloan "Beli per Roll": karung utuh (`take_qty` 0), jumlah = Σ berat karung (aturan Task 6)."""
+    return {"product_id": krg[0]["product_id"], "quantity": round(sum(k["length_remaining"] for k in krg), 2),
+            "unit": "kg", "purchase_mode": "roll", "roll_lines": [{"roll_id": k["id"], "take_qty": 0} for k in krg]}
+
+
+async def pesanan_bs_api(klien, h: Dict[str, str], db, ent: str, cus: Dict[str, Any],
+                         krg: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Pesanan BS berisi karung `krg` lewat `POST /api/sales-orders`, lalu dikonfirmasi lewat API. Verifikasi Admin
+    Sales dan persetujuan manajer = fixture (bukan pokok uji BSK). → dokumen pesanan sesudah konfirmasi."""
+    r = await klien.post("/api/sales-orders", headers=h, json={
+        "customer_id": cus["id"], "shipping_address_id": f"addr_{cus['id']}", "entity_id": ent, "quality_class": "bs",
+        "items": [baris_karung(krg)]})
+    assert r.status_code == 200, r.text
+    so_id = r.json()["id"]
+    await db.sales_orders.update_one({"id": so_id}, {"$set": {
+        "status": "approved", "verification": {"status": "verified"}, "admin_verified": True,
+        "approval_required": False, "pending_approvals": []}})
+    r = await klien.post(f"/api/sales-orders/{so_id}/confirm", headers=h)
+    assert r.status_code == 200, r.text
+    return await db.sales_orders.find_one({"id": so_id}, {"_id": 0})
+
+
+async def ambil_kirim(klien, h: Dict[str, str], db, so_id: str, krg: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Ambil karung `krg` (`scan-pick` per nomor karung) lalu kirim satu muatan (`dispatch_order_batch`, jurnal lewat
+    `post_durable`). → hasil muatan."""
+    from services import shipment_service as shs
+    t = await db.wms_tasks.find_one({"order_id": so_id, "flow_type": "outbound"}, {"_id": 0})
+    for k in krg:
+        r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=h, params={"roll_id": k["roll_no"]})
+        assert r.status_code == 200, r.text
+    return await shs.dispatch_order_batch(so_id, t["warehouse_id"], "Uji BSK")
+
+
 @contextmanager
 def baris_grn_tiruan():
     """Penyesuai database tiruan: mongomock tidak mendukung `array_filters`, yang dipakai
