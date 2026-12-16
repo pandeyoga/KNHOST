@@ -24,6 +24,8 @@ BEARER_LABEL = {
 }
 VAT_KEY = "returns.logistics_vat_enabled"
 SOURCE = "return_logistics"
+#: RQC — retur qc2: ongkir barang retur ke gudang / ke Rancamalang dicatat di biaya Kiriman ke Rancamalang (spec §11 M3)
+QC2_LEWAT_KIRIMAN = ("customer_return", "qc_trip")
 
 
 async def vat_enabled(entity_id: str) -> bool:
@@ -157,6 +159,10 @@ async def save(ret: Dict[str, Any], costs: List[Dict[str, Any]], actor: Dict[str
     vat_on = await vat_enabled(ret.get("entity_id", ""))
     for c in costs:
         r = _norm(c, ret)
+        if r["type"] in QC2_LEWAT_KIRIMAN:   # RQC — `replacement_shipping` tetap per retur
+            from services import return_qc2_flow as qflow
+            if qflow.is_qc2(ret):
+                raise ValueError(qflow.pesan_jalur_lain(ret, qflow.PETUNJUK_ONGKIR))
         if r["type"] in seen:
             raise ValueError(f"{r['label']} diisi dua kali")
         seen.add(r["type"])

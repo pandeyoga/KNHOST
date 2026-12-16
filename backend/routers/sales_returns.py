@@ -24,6 +24,7 @@ from services import return_journey_service as journey        # L08 LN-081
 from services import line_scope                # FASE L — pagar & penyaring lini produk
 from services import return_state as st
 from services import return_operator_view as opv   # F-11-layar — Gudang/QC membuka retur tanpa uang
+from services import return_qc2_flow as qflow   # RQC — retur qc2 menolak langkah alur lama (spec §11 M3)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope, parse_sort
 logger = logging.getLogger(__name__)
 
@@ -400,6 +401,9 @@ async def approve_return(
                     {"rolls": [d.dict() for d in payload.roll_decisions]})
         if existing.get("status") == st.REJECTED:   # semua roll ditolak → tidak ada yang disetujui
             return existing
+    from services.return_qc2_approval import before_approve   # RQC — tanda & perkiraan qc2 (retur lama: tetap)
+    existing = await before_approve(existing, ack_flags=payload.ack_flags, ack_note=payload.ack_note,
+                                    roll_qty_overrides=payload.roll_qty_overrides, actor=user)
     try:
         doc = await return_service.approve_return(
             return_id=return_id,
@@ -470,6 +474,7 @@ async def start_inspection(return_id: str, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
     try:
         doc = await return_service.start_inspection(return_id, user.get("name", user.get("email", "")))
     except ValueError as e:
@@ -489,6 +494,7 @@ async def complete_inspection(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
     await _need_evidence(existing, "inspect")
     try:   # F-12 — gerbang penerimaan barang dijaga di service (mulai & selesai QC)
         doc = await return_service.complete_inspection(
@@ -524,6 +530,7 @@ async def put_return_shipment(return_id: str, payload: ReturnShipmentIn, request
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_KIRIM)   # RQC
     try:
         doc = await return_service.record_return_shipment(return_id, payload.dict(), user.get("name", user.get("email", "")))
     except ValueError as e:
@@ -548,6 +555,7 @@ async def mark_return_milestone(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_KIRIM)   # RQC
     try:
         doc = await return_service.mark_milestone(
             return_id, payload.milestone, user.get("name", user.get("email", "")),
@@ -631,6 +639,7 @@ async def settle_return(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_UANG)   # RQC
     await _need_evidence(existing, "settle")
     # L08 LN-081-T02 — keputusan final (refund/kompensasi) hanya sesudah QC; percobaan yang
     # ditolak tetap terekam (siapa, izin apa, bukti keputusan apa).
@@ -873,6 +882,7 @@ async def settle_preview(return_id: str, request: Request, payload: SalesReturnS
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     assert_entity_access(existing, "sales_returns", await entity_ctx(request))
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_UANG)   # RQC
     if existing.get("status") in st.TERMINAL_STATES:
         raise HTTPException(status_code=400, detail="Retur sudah selesai — angka resminya ada di Nota Kredit.")
     try:
@@ -990,6 +1000,7 @@ async def release_quarantine(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_NASIB)   # RQC
     try:
         doc = await return_service.release_quarantine(
             return_id, user.get("name", user.get("email", "")),

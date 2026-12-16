@@ -910,6 +910,12 @@ class SalesReturnDecision(BaseModel):
     notes: str = ""
     # Keputusan per roll ikut ACC (butuh izin `sales_return.decide_rolls`) — roll ditolak keluar dari retur.
     roll_decisions: List[ReturnRollDecisionIn] = []
+    # RQC — putusan retur qc2 (`services/return_qc2_approval.before_approve`; retur lama mengabaikannya): centang
+    # "Sudah saya periksa" + catatan untuk roll bertanda hangtag/label, dan perkiraan panjang roll dipotong yang diubah
+    # pemutus {roll_id: qty}.
+    ack_flags: bool = False
+    ack_note: str = ""
+    roll_qty_overrides: Dict[str, float] = {}
 
 
 # ─── R1 — Inspeksi & Settle (state machine + 4 outcome + partial) ────────────

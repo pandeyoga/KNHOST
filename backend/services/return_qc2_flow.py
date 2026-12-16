@@ -12,6 +12,9 @@ Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §4
 * `wajib_roll()` — retur qc2 wajib menunjuk roll Surat Jalan (400 `QC2_BUTUH_ROLL`).
 * `gerbang_ajukan()` — retur qc2 yang diajukan (tombol Ajukan / `submit_now`) menuntut pemeriksaan awal lengkap
   (`return_qc2_precheck.assert_precheck_complete`); retur lama tidak tersentuh.
+* `tolak_jalur_lama()` — endpoint alur lama yang maknanya berbeda untuk qc2 (`/settle`, `/settle-preview`,
+  `/inspect/start|complete`, `/quarantine/release`, `/return-shipment`, `/milestone`) menolak retur qc2 dengan 409
+  `ALUR_QC2_JALUR_LAIN` + petunjuk langkah pengganti (spec §11 M3); retur lama tidak tersentuh.
 """
 from typing import Any, Dict, Iterable, Optional
 
@@ -24,6 +27,13 @@ QC2 = st.FLOW_QC2
 PESAN_BUKAN_QC2 = "Retur {nomor} memakai alur lama — langkah ini hanya untuk retur pemeriksaan dua tahap."
 PESAN_ALUR_MATI = "Pemeriksaan dua tahap belum dinyalakan untuk PT ini. Pakai form retur biasa."
 PESAN_BUTUH_ROLL = "Retur alur baru harus menunjuk roll yang dikirim. Pilih roll dari Surat Jalan."
+PESAN_JALUR_LAIN = "Retur {nomor} memakai alur pemeriksaan dua tahap: {petunjuk}"
+#: petunjuk langkah pengganti untuk `tolak_jalur_lama` (spec §11 M3)
+PETUNJUK_UANG = "uang diproses di Penyelesaian per roll (Finance)"
+PETUNJUK_QC = "QC diisi di SPK QC retur Rancamalang"
+PETUNJUK_KIRIM = "pengiriman lewat Kiriman ke Rancamalang"
+PETUNJUK_NASIB = "lepas karantina lewat Terapkan nasib di panel Nasib barang sesudah QC Rancamalang"
+PETUNJUK_ONGKIR = "ongkir retur dicatat di biaya Kiriman ke Rancamalang"
 
 
 def galat(status: int, kode: str, pesan: str, **data: Any) -> HTTPException:
@@ -64,3 +74,13 @@ async def gerbang_ajukan(ret: Dict[str, Any]) -> None:
     if is_qc2(ret):
         from services.return_qc2_precheck import assert_precheck_complete
         await assert_precheck_complete(ret)
+
+
+def pesan_jalur_lain(ret: Dict[str, Any], petunjuk: str) -> str:
+    return PESAN_JALUR_LAIN.format(nomor=ret.get("number") or ret.get("id") or "", petunjuk=petunjuk)
+
+
+def tolak_jalur_lama(ret: Dict[str, Any], petunjuk: str) -> None:
+    """Retur qc2 → 409 `ALUR_QC2_JALUR_LAIN` (teks menunjuk langkah pengganti); retur lama → tidak berbuat apa-apa."""
+    if is_qc2(ret):
+        raise galat(409, "ALUR_QC2_JALUR_LAIN", pesan_jalur_lain(ret, petunjuk))
