@@ -132,5 +132,5 @@ class GRNCountRollIn(BaseModel):
 
 
 class GRNResolveIn(GRNVersionIn):
-    action: Literal["accept_note", "claim_supplier", "claim_makloon", "reject_goods"]
+    action: Literal["accept_note", "claim_supplier", "claim_makloon", "reject_goods", "accept_bs"]   # BSK-T5 accept_bs
     reason: ReasonStr   # K-14 — FIX-3a: dihitung HURUF (5 spasi/"....." ditolak), satu validator bersama

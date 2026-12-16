@@ -2,7 +2,8 @@
 (jangan disalin ke berkas uji). Semua fungsi menulis langsung ke `db` aplikasi uji yang sedang aktif.
 """
 import uuid
-from typing import Any, Dict
+from contextlib import contextmanager
+from typing import Any, Dict, List, Tuple
 
 from core_utils import now_iso
 
@@ -48,3 +49,92 @@ async def roll(db, ent: str, grade: str = "A", length: float = 100.0, unit_cost:
     doc.update(lain)
     await db.inventory_rolls.insert_one(dict(doc))
     return doc
+
+
+# ── BSK-T5 — kedatangan barang (GRN) PO lewat API ────────────────────────────────────────────────────────────────────
+async def pemasok(db, ent: str) -> str:
+    sid = uid("sup")
+    await db.suppliers.insert_one({"id": sid, "code": sid[-8:].upper(), "name": f"Pemasok Uji BSK {sid[-4:]}",
+                                   "entity_id": ent, "status": "active", "is_active": True, "created_at": now_iso()})
+    return sid
+
+
+async def grn_api(klien, h: Dict[str, str], db, buat: Dict[str, Any], baris: Dict[str, Any],
+                  rolls: List[Dict[str, Any]], dn: str) -> Dict[str, Any]:
+    """Kedatangan barang lewat API sampai `reconcile`: buat (`buat` = isi `POST /goods-receipts`) → isi manual →
+    kepala SJ `dn` → satu baris (`baris` = isi `POST …/lines` tanpa versi) → mulai hitung → roll dihitung `rolls` (isi
+    `POST …/lines/1/rolls` tanpa versi) → selesai hitung. → `{grn, roll_ids}` (urut hitung)."""
+    async def _ok(r):
+        assert r.status_code == 200, r.text
+        return r.json()
+    g = await _ok(await klien.post("/api/goods-receipts", headers=h, json=buat))
+    url = f"/api/goods-receipts/{g['id']}"
+    g = await _ok(await klien.post(f"{url}/manual-entry", headers=h, json={"expected_version": g["version"]}))
+    g = await _ok(await klien.patch(f"{url}/dn", headers=h, json={"expected_version": g["version"], "number": dn,
+                                                                  "date": HARI}))
+    g = await _ok(await klien.post(f"{url}/lines", headers=h, json={"expected_version": g["version"], **baris}))
+    g = await _ok(await klien.post(f"{url}/start-count", headers=h, json={"expected_version": g["version"]}))
+    ids = []
+    for isi in rolls:
+        res = await _ok(await klien.post(f"{url}/lines/1/rolls", headers=h,
+                                         json={**isi, "expected_version": g["version"]}))
+        g = res["grn"]
+        ids.append(res["roll"]["id"])
+    await _ok(await klien.post(f"{url}/finish-count", headers=h, json={"expected_version": g["version"]}))
+    return {"grn": await db.goods_receipts.find_one({"id": g["id"]}, {"_id": 0}), "roll_ids": ids}
+
+
+async def grn_po(klien, h: Dict[str, str], db, ent: str, rolls: List[Tuple[float, str]],
+                 harga: float = 20_000.0) -> Dict[str, Any]:
+    """PO satu baris (satuan yard, `harga`/yd, non-PPN) + tugas terima, lalu GRN lewat API sampai `reconcile`
+    (`grn_api`): satu baris SJ ber-target tugas PO (qty SJ = Σ panjang, jumlah roll = len(rolls)), roll dihitung
+    `rolls` = [(panjang yd, grade)] berurutan. → `{grn, po, task_id, rolls}` (`rolls` = dokumen roll urut hitung,
+    status `receiving`)."""
+    wid, sid = await gudang(db, ent), await pemasok(db, ent)
+    pid = await produk(db, f"Kain PO BSK {uid('x')[-4:]}")
+    qty = round(sum(p for p, _ in rolls), 2)
+    po = {"id": uid("po"), "entity_id": ent, "status": "approved", "supplier_id": sid,
+          "supplier_name": "Pemasok Uji BSK", "warehouse_id": wid, "tax_mode": "non_ppn",
+          "items": [{"line_id": "L1", "product_id": pid, "sku": f"SKU-{pid}", "product_name": "Kain PO BSK",
+                     "unit": "yard", "quantity": qty, "price": harga, "discount_percent": 0.0,
+                     "subtotal": round(qty * harga, 2), "line_total": round(qty * harga, 2), "received_qty": 0.0}],
+          "total_amount": round(qty * harga, 2), "net_subtotal": round(qty * harga, 2), "ppn_amount": 0.0,
+          "grand_total": round(qty * harga, 2), "timeline": [], "created_at": now_iso()}
+    po["po_number"] = f"PO/BSK/{po['id'][-8:]}"
+    await db.purchase_orders.insert_one(dict(po))
+    tid = uid("tsk")
+    await db.wms_tasks.insert_one({
+        "id": tid, "flow_type": "inbound", "status": "waiting_goods", "po_id": po["id"], "po_number": po["po_number"],
+        "product_id": pid, "product_name": "Kain PO BSK", "sku": f"SKU-{pid}", "warehouse_id": wid, "entity_id": ent,
+        "unit": "yard", "expected_qty": qty, "quantity": 0.0, "received_qty": 0.0, "created_at": now_iso()})
+    g = await grn_api(
+        klien, h, db, {"partner_type": "supplier", "partner_id": sid, "po_ids": [po["id"]]},
+        {"declared": {"qty": qty, "unit": "yard", "rolls": len(rolls)}, "target": {"type": "po_task", "task_id": tid},
+         "description": "Kain PO BSK"},
+        [{"length": p, "length_unit": "yard", "lot": f"LOT-{tid[-6:]}", "grade": gr} for p, gr in rolls],
+        dn=f"SJ-{tid[-6:]}")
+    ids = g["roll_ids"]
+    rr = {r["id"]: r for r in await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}).to_list(len(ids))}
+    return {"grn": g["grn"], "po": po, "task_id": tid, "rolls": [rr[i] for i in ids]}
+
+
+@contextmanager
+def baris_grn_tiruan():
+    """Penyesuai database tiruan: mongomock tidak mendukung `array_filters`, yang dipakai
+    `goods_receipt_close_service._mark_lines` (`lines.$[l].posted` + `{"l.line_no": {"$in": nos},
+    "l.posted.status": {"$ne": "done"}}`). Diganti tulisan setara: baris ber-`line_no` ∈ `nos` yang `posted.status`-nya
+    bukan `done` mendapat `posted` baru (baca → ubah → tulis seluruh `lines`, satu proses uji)."""
+    from db import db
+    from services import goods_receipt_close_service as gc
+    asli = gc._mark_lines
+
+    async def _mark_lines(grn_id: str, nos, posted) -> None:
+        doc = await db.goods_receipts.find_one({"id": grn_id}, {"_id": 0, "lines": 1}) or {}
+        lines = [({**ln, "posted": posted} if ln.get("line_no") in nos
+                  and (ln.get("posted") or {}).get("status") != "done" else ln) for ln in doc.get("lines") or []]
+        await db.goods_receipts.update_one({"id": grn_id}, {"$set": {"lines": lines}})
+    gc._mark_lines = _mark_lines
+    try:
+        yield
+    finally:
+        gc._mark_lines = asli

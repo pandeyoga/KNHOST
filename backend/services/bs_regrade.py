@@ -3,10 +3,11 @@ ke BS (regrading di gudang) dan jalur grade lain.
 
 `turunkan_ke_bs` (layar Barang BS › Turunkan ke BS, izin `bs.create`; kontrak posting `02_STANDAR.md` §1):
   PERIKSA  seluruh roll SEBELUM tulisan pertama: ada & di PT aktor (404), satu PT, tidak menunggu hapus / diklaim ke
-           pemasok (`BARANG_BERUBAH`), tidak dipesan / dipindah (`ROLL_DIPESAN`), status asal sah (`ASAL_SAH`) dan
-           sisa > 0 (`BARANG_BERUBAH`), belum BS untuk hasil roll (`SUDAH_BS`); hasil karung: isian karung, gudang, dan
-           kunci; lalu baris jurnal penurunan nilai (`bs_nilai.periksa_jurnal`: periode buku terbuka, akun aktif → 409
-           `PERIODE_ATAU_AKUN`). Galat = tanpa tulisan apa pun (grade tidak berubah, tanpa dokumen).
+           pemasok / menunggu keputusan QC kedatangan (`qc_task_id`, BSK-T5) (`BARANG_BERUBAH`), tidak dipesan /
+           dipindah (`ROLL_DIPESAN`), status asal sah (`ASAL_SAH`) dan sisa > 0 (`BARANG_BERUBAH`), belum BS untuk
+           hasil roll (`SUDAH_BS`); hasil karung: isian karung, gudang, dan kunci; lalu baris jurnal penurunan nilai
+           (`bs_nilai.periksa_jurnal`: periode buku terbuka, akun aktif → 409 `PERIODE_ATAU_AKUN`). Galat = tanpa
+           tulisan apa pun (grade tidak berubah, tanpa dokumen).
   roll     grade → BS lewat `grade_service.set_roll_grade(source="regrade_bs")` (riwayat membawa `bs_regrade_kunci`),
            lalu `bs_nilai.turunkan_nilai(sumber="regrade")` ke `inventory.bs_nilai_sisa_pct` % nilai buku.
   karung   `turunkan_nilai(sumber="kiloan", pct=0)` (karung selalu bernilai 0, §7.2) → per roll mutasi `bs_jadi_kiloan`
@@ -113,6 +114,8 @@ def _tolak(roll: Dict[str, Any], hasil: str) -> str:
     """Kode galat PERIKSA satu roll ("" = lolos)."""
     if roll.get("bs_hapus_id") or (roll.get("bs_po") or {}).get("keputusan") == "klaim":
         return "BARANG_BERUBAH"
+    if roll.get("qc_task_id"):   # BSK-T5 — menunggu keputusan QC kedatangan: grade final diputus QC (`kait_qc`);
+        return "BARANG_BERUBAH"  # turun nilai di sini lalu QC tolak + retur beli = persediaan dikredit dua kali
     if (roll.get("status") in DIPESAN or float(roll.get("length_reserved") or 0) > 0
             or (roll.get("active_movement") or {}).get("id")):
         return "ROLL_DIPESAN"
