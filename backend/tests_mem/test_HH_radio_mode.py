@@ -17,7 +17,8 @@ GUDANG = "wh_uji_hhr"
 _MUAT = {"near": 8, "normal": 10, "far": 14, "default_preset": "near", "strong_rssi_dbm": -60}
 RANGE_BAWAAN = {"default": {"near": 14, "normal": 20, "far": 30, "default_preset": "normal"},
                 "outbound_so": _MUAT, "outbound_sample": _MUAT,
-                "cycle_count": {"near": 14, "normal": 20, "far": 30, "default_preset": "far"}}
+                "cycle_count": {"near": 14, "normal": 20, "far": 30, "default_preset": "far"},
+                "outbound_makloon": _MUAT}   # GRG-T5 — cek muat daftar kirim makloon = baris muat (disengaja)
 KUNCI_HASIL_LAMA = {"kind", "doc_id", "snapshot_stale", "current_version", "status", "items", "summary", "session_id", "doc",
                     "client_request_id", "server_time", "replay"}
 RADIO = ("scan_ranges", "excluded_reads", "nearby_reads")

@@ -340,12 +340,22 @@ async def batal_cek(mko_id: str, seq: int, *, alasan: str, actor_name: str) -> D
         cur = await db.rfid_verify_sessions.find_one({"id": sid}, {"_id": 0, "status": 1}) if sid else None
         if (cur or {}).get("status") == "open":   # diklaim `selesai` (sedang diselesaikan)
             _galat(409, "CEK_MUAT_SEDANG_DISELESAIKAN", T_SEDANG_SELESAI)
-    upd = await db.makloon_issue_plans.update_one(
-        {"id": plan["id"], "aktif": True, "status": "loading", "session_id": plan.get("session_id")},
-        {"$set": {"status": "draft", "session_id": None, "updated_at": now},
-         "$push": {"history": dk._riwayat("batal_cek", by, alasan)}})
-    if not upd.modified_count and ((await dk._baca(plan["id"])) or {}).get("status") not in dk.AKTIF:
-        await dk._galat_tidak_aktif(mko_id, seq)
+    for _ in range(2):
+        upd = await db.makloon_issue_plans.update_one(
+            {"id": plan["id"], "aktif": True, "status": "loading", "session_id": plan.get("session_id")},
+            {"$set": {"status": "draft", "session_id": None, "updated_at": now},
+             "$push": {"history": dk._riwayat("batal_cek", by, alasan)}})
+        if upd.modified_count:
+            break
+        kini = await dk._baca(plan["id"])
+        if (kini or {}).get("status") not in dk.AKTIF:
+            await dk._galat_tidak_aktif(mko_id, seq)
+        # GRG-T5 — CAS meleset, daftar masih aktif tetapi bukan `loading` dengan sesi ini (C5 baru saja
+        # menyelesaikan cek, atau klik ganda): tidak ada cek muat yang dibatalkan → 409 tanpa audit.
+        if not _milik(kini, plan.get("session_id") or ""):
+            _galat(409, "CEK_MUAT_TIDAK_BERJALAN", T_TIDAK_BERJALAN)
+    else:
+        _galat(409, "CEK_MUAT_TIDAK_BERJALAN", T_TIDAK_BERJALAN)
     await audit(by, "makloon_issue_plan_check_cancelled", dk.SUMBER_AUDIT, plan["id"], {
         "nomor": plan.get("nomor"), "session_id": sid, "alasan": alasan},
         reason=alasan, scope_entity_id=plan.get("entity_id") or "")

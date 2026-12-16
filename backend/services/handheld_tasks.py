@@ -70,7 +70,8 @@ async def list_tasks(ctx: HandheldCtx, kind: str, q: str = "", limit: int = 100)
     limit = max(1, min(int(limit or 100), 300))
     fn = {"putaway_in": _list_pa, "transfer_in": _list_transfer, "outbound_so": _list_outbound,
           "outbound_sample": _list_outbound, "cycle_count": _list_cycle, "print_verify": _list_print,
-          "cutting": _list_cutting, "registration": _list_registration}[kind]
+          "cutting": _list_cutting, "registration": _list_registration,
+          "outbound_makloon": _list_makloon}[kind]   # GRG
     from services import handheld_presence as presence
     rows = await fn(ctx, kind, limit)
     term = (q or "").strip().lower()
@@ -82,6 +83,11 @@ async def list_tasks(ctx: HandheldCtx, kind: str, q: str = "", limit: int = 100)
         r["working"] = who.get(r["doc_id"], [])   # "sedang dikerjakan" — keputusan pemilik 7 Des (cegah kerja dobel)
         r.setdefault("counts_as_task", True)
     return rows
+
+
+async def _list_makloon(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:   # GRG — daftar kirim makloon
+    from services import handheld_makloon
+    return await handheld_makloon.list_tasks(ctx, kind, limit)
 
 
 async def _list_pa(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
@@ -265,7 +271,10 @@ def _page(rows: List[Dict[str, Any]], offset: int, limit: int) -> List[Dict[str,
 async def expected(ctx: HandheldCtx, kind: str, doc_id: str, offset: int = 0, limit: int = PAGE_MAX,
                    start: bool = False) -> Dict[str, Any]:
     """`start=True` (sesi cek muat/opname/verifikasi) = mulai sesi bila belum ada — aksi eksplisit operator."""
-    if kind in SESSION_KINDS:
+    if kind == "outbound_makloon":   # GRG — cek muat daftar kirim makloon (sebelum cabang SESSION_KINDS)
+        from services import handheld_makloon
+        snap = await handheld_makloon.expected_snapshot(ctx, doc_id, start)
+    elif kind in SESSION_KINDS:
         snap = await _exp_session(ctx, kind, doc_id, start)
     else:
         fn = {"putaway_in": _exp_pa, "transfer_in": _exp_transfer, "cutting": _exp_cutting,
@@ -570,6 +579,9 @@ async def doc_entities(ctx: HandheldCtx, kind: str, doc_id: str) -> List[str]:
     entitas aktif yang berarti, jadi PT diambil dari dokumennya (transfer antar-PT → kedua PT; opname → `cycle_entities`).
     Tidak memeriksa cakupan dan tidak melempar: jenis tak dikenal, id cek muat tanpa `~`, atau dokumen tidak ada → `[]`."""
     doc_id = doc_id or ""
+    if kind == "outbound_makloon":   # GRG — PT daftar kirim makloon
+        from services import handheld_makloon
+        return await handheld_makloon.doc_entities(doc_id)
     if kind == "cycle_count":
         return await cycle_entities(ctx, doc_id) if await db.warehouses.find_one({"id": doc_id}, {"_id": 1}) else []
     spec = _OWNER_FIELDS.get(kind)
