@@ -1138,11 +1138,11 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "bs_penurunan_nilai", "posters": ("post_bs_penurunan_mutu",), "retry": _retry_bs_penurunan_nilai},
     # ── BSK (spec §9/§10) — penghapusan BS disetujui yang belum selesai (`services/bs_penghapusan.py`): jurnal
-    #    gagal, atau proses mati di antara Setujui dan selesai (`pending`, pola `vendor_bill_aset`); ulang = teruskan
-    #    sisa barang lalu satu jurnal per dokumen. ──
+    #    gagal, atau proses mati di langkah mana pun sesudah Setujui (juga sesudah jurnal terbit, `posted` tetapi
+    #    belum `selesai`); ulang = teruskan sisa barang lalu satu jurnal per dokumen, lalu selesai. ──
     "bs_penghapusan": {
         "label": "Penghapusan BS", "collection": "bs_penghapusan",
-        "failed_query": {"status": "disetujui", "gl_status": {"$in": ["failed", "pending"]}},
+        "failed_query": {"status": "disetujui"},
         "entity_field": "entity_id", "number_field": "number", "amount_field": "total_nilai",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "bs_penghapusan", "posters": ("post_bs_penghapusan",), "retry": _retry_bs_penghapusan},

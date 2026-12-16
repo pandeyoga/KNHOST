@@ -116,7 +116,8 @@ async def daftar(scope_ids: List[str], *, bentuk: str = "", keadaan: str = "", p
             "warehouse_id": r.get("warehouse_id"), "gudang": gud.get(r.get("warehouse_id"), ""),
             "owner_entity_id": r.get("owner_entity_id"), "pt": pt.get(r.get("owner_entity_id"), ""),
             "status": r.get("status"), "keadaan": keadaan_roll(r),
-            "bernilai": bool(nilai > 0 and not r.get("bs_nilai") and (r.get("bs_po") or {}).get("keputusan") != "klaim"),
+            "bernilai": bool(nilai > 0 and not r.get("bs_nilai") and (r.get("bs_po") or {}).get("keputusan") != "klaim"
+                             and not r.get("bs_hapus_id")),   # BSK-T10 — sama dengan `saringan_bs_bernilai`
             "nilai": nilai if lihat_nilai else None,
             "asal": {"sumber": a.get("sumber", ""), "label": label.get(a.get("sumber"), ""),
                      "ref_type": a.get("ref_type", ""), "ref_id": a.get("ref_id", ""),

@@ -1,16 +1,20 @@
 """BSK-T10 (BS kiloan; spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §6.5, §9, §10, §11, §14) —
-penghapusan barang BS yang tidak laku: ajukan, putuskan (setujui / tolak), beban penghapusan bila barangnya masih bernilai.
+penghapusan barang BS yang tidak laku: ajukan, putuskan (setujui / tolak), beban penghapusan bila barangnya masih
+bernilai.
 
 `ajukan` (izin `bs.create`):
   PERIKSA  semua barang ada dan milik PT itu (404), grade BS (`BUKAN_BS`), tidak dipesan / dipindah (`ROLL_DIPESAN`),
            status `available`/`damaged` dengan sisa > 0 dan tidak menunggu hapus / diklaim ke pemasok / menunggu QC
            (`BARANG_BERUBAH`). Satu barang ditolak = tanpa tulisan apa pun.
   NIAT     dokumen `bs_penghapusan` ber-id tetap `hbs_{kunci}` (nomor `HBS-`, `menunggu`): per barang
-           `status_sebelum` dan nilai buku (`roll_service.roll_value_cents`), `total_nilai`, potret kontrol dua orang `hapus_bs`.
-  EFEK     tiap barang `→ hold` + `bs_hapus_id` (CAS status asal, sisa, nilai) — tidak bisa dijual. Kalah CAS (barang
-           berubah di sela) → barang yang sudah ditahan dilepas lagi, niat dicabut, 409 `BARANG_BERUBAH`.
-  Kirim ulang `kunci` sama = dokumen yang sama (barang yang belum ditahan diteruskan); `kunci` sama untuk PT/barang lain
-  → 409 `KUNCI_BENTROK`.
+           `status_sebelum` dan nilai buku (`roll_service.roll_value_cents`), `total_nilai`, potret kontrol dua orang
+           `hapus_bs`.
+  EFEK     tiap barang `→ hold` + `bs_hapus_id` (CAS status asal, sisa, nilai, tidak dipesan / dipindah) — tidak bisa
+           dijual. Kalah CAS (barang berubah di sela) → barang yang sudah ditahan dilepas lagi, niat yang lahir di
+           panggilan ini dicabut, 409 `BARANG_BERUBAH`.
+  Kirim ulang `kunci` sama = dokumen yang sama (barang yang belum ditahan diteruskan; kalah CAS = 409 tanpa melepas atau
+  menghapus apa pun — dokumennya sudah bernomor dan mungkin sudah di antrean); `kunci` sama untuk PT/barang lain → 409
+  `KUNCI_BENTROK`.
 `putuskan` (izin `bs.approve`; pengaju ≠ pemutus menurut potret `kontrol.hapus_bs.*` saat diajukan):
   setujui  PERIKSA (baca saja) semua barang masih `hold` dengan id ini, sisa dan nilai sama (`BARANG_BERUBAH`); bila
            bernilai, baris jurnal lolos `gl_service.preflight_entry` (`PERIODE_ATAU_AKUN`) → CAS dokumen
@@ -20,7 +24,9 @@ penghapusan barang BS yang tidak laku: ajukan, putuskan (setujui / tolak), beban
 `bs_dihapus` ber-id tetap → `hold → consumed` (sisa 0, CAS `bs_hapus_id`/sisa/nilai) → tag RFID hidup dipensiunkan
 (`bs_dihapus`); hasil per barang dicatat (`items[].hasil` = dihapus | berubah) → JURNAL `post_durable` →
 `post_bs_penghapusan` (Dr `persediaan.penghapusan` / Cr persediaan = Σ nilai barang yang dihapus; 0 → tanpa jurnal,
-`not_required`) → SELESAI. Akun hanya lewat pemetaan; modul ini tidak menulis kode akun.
+`not_required`) → SELESAI. Dokumen `disetujui` yang belum `selesai` (jurnal gagal, proses mati di langkah mana pun —
+juga sesudah jurnal terbit) tampil di panel Posting Gagal. Akun hanya lewat pemetaan; modul ini tidak menulis kode
+akun.
 """
 from __future__ import annotations
 
@@ -129,20 +135,26 @@ async def _lepas_satu(doc: Dict[str, Any], it: Dict[str, Any], nama: str, alasan
                                              "status": {"$ne": "consumed"}}, {"$unset": {"bs_hapus_id": ""}})
 
 
-async def _tahan(doc: Dict[str, Any], nama: str) -> None:
-    """EFEK ajukan: tiap barang `→ hold` + `bs_hapus_id`. Kalah CAS → lepas semua, cabut niat, 409."""
+async def _tahan(doc: Dict[str, Any], nama: str, *, baru: bool) -> None:
+    """EFEK ajukan: tiap barang `→ hold` + `bs_hapus_id`. Kalah CAS → 409; hanya dokumen yang lahir di panggilan ini
+    (`baru`) yang dilepas semua barangnya dan dicabut — kirim ulang tidak menghapus dokumen bernomor yang sudah ada."""
     for it in doc["items"]:
         ok = await roll_state.transition(
             it["roll_id"], "hold", from_=it["status_sebelum"],
-            reason=f"Diajukan hapus {doc['number']} — {doc['alasan']}", actor=nama, action="bs_hapus_diajukan", ref={"type": COLL, "id": doc["id"]},
+            reason=f"Diajukan hapus {doc['number']} — {doc['alasan']}", actor=nama, action="bs_hapus_diajukan",
+            ref={"type": COLL, "id": doc["id"]},
             extra_filter={"length_remaining": it["qty"], "unit_cost": it["unit_cost"],
-                          "base_unit_cost": it["base_unit_cost"], "bs_hapus_id": {"$exists": False}},
+                          "base_unit_cost": it["base_unit_cost"], "bs_hapus_id": {"$exists": False},
+                          # tidak dipesan / dipindah di sela PERIKSA (sama dengan `_tolak_ajukan`)
+                          "length_reserved": {"$not": {"$gt": 0}}, "active_movement.id": {"$in": [None, ""]}},
             extra_set={"bs_hapus_id": doc["id"]})
         if ok:
             continue
         kini = await db.inventory_rolls.find_one({"id": it["roll_id"]}, {"_id": 0, "status": 1, "bs_hapus_id": 1}) or {}
         if kini.get("status") == "hold" and kini.get("bs_hapus_id") == doc["id"]:
             continue   # sudah ditahan dokumen ini (kirim ulang / panggilan bersamaan)
+        if not baru:   # kirim ulang: dokumen tetap; yang sudah ditahan ikut dokumennya (Tolak melepas semua)
+            raise galat(409, "BARANG_BERUBAH", it["roll_no"])
         for lain in doc["items"]:
             await _lepas_satu(doc, lain, nama, f"Pengajuan hapus {doc['number']} dibatalkan: barang berubah")
         await db[COLL].delete_one({"id": doc["id"], "status": "menunggu"})
@@ -153,7 +165,7 @@ async def _kirim_ulang(lama: Dict[str, Any], entity_id: str, ids: List[str], nam
     if lama.get("entity_id") != entity_id or sorted(i["roll_id"] for i in lama.get("items") or []) != sorted(ids):
         raise galat(409, "KUNCI_BENTROK")
     if lama.get("status") == "menunggu":
-        await _tahan(lama, nama)
+        await _tahan(lama, nama, baru=False)
     return await _ambil(lama["id"]) or lama
 
 
@@ -201,7 +213,7 @@ async def ajukan(*, entity_id: str, roll_ids: List[str], alasan: str, actor: Dic
         if not lama:
             raise
         return await _kirim_ulang(lama, entity_id, ids, nama)
-    await _tahan(doc, nama)
+    await _tahan(doc, nama, baru=True)
     return await _ambil(did) or doc
 
 
@@ -346,15 +358,34 @@ async def _selesaikan(did: str, *, ulang: bool) -> Dict[str, Any]:
             await db[COLL].update_one({"id": did}, {"$set": {f"items.{i}.hasil": hasil, "updated_at": now_iso()}})
     doc = await _ambil(did) or doc
     nilai = sum(to_cents(it.get("nilai")) for it in doc["items"] if it.get("hasil") == "dihapus") / 100
-    res = await gl.post_durable(
-        COLL, did, lambda: gl.post_bs_penghapusan(doc_id=did, entity_id=doc["entity_id"], amount=nilai,
-                                                  label=doc["number"], date=doc.get("tanggal") or ""),
-        source_type=SOURCE_TYPE, source_id=did, raise_on_fail=ulang)
-    if res["gl_status"] in ("posted", "not_required"):
-        await db[COLL].update_one({"id": did, "status": "disetujui"}, {"$set": {
-            "status": "selesai", "nilai_dihapus": nilai, "selesai_pada": now_iso(), "updated_at": now_iso(),
-            "journal_entry_ids": [res["journal_entry_id"]] if res["journal_entry_id"] else []}})
+    # Penanda jurnal hanya ditulis selama dokumen masih `disetujui` (`match`): putaran bersamaan (ulang dari panel
+    # sementara Setujui masih berjalan) yang kalah sisip jurnal tidak menandai gagal dokumen yang sudah `selesai`.
+    try:
+        res = await gl.post_durable(
+            COLL, did, lambda: gl.post_bs_penghapusan(doc_id=did, entity_id=doc["entity_id"], amount=nilai,
+                                                      label=doc["number"], date=doc.get("tanggal") or ""),
+            source_type=SOURCE_TYPE, source_id=did, match={"status": "disetujui"}, raise_on_fail=ulang)
+    except Exception:   # noqa: BLE001 — jalur ulang: gagal sungguhan dilempar; kalah balapan (jurnal sudah ada) tidak
+        if not await _jurnal(did):
+            raise
+        res = {"gl_status": "failed"}
+    if res["gl_status"] == "failed":
+        je = await _jurnal(did)   # jurnalnya sudah terbit lewat putaran lain (kalah sisip `uq_je_source_active`)
+        if not je:
+            return await _ambil(did) or doc
+        res = {"gl_status": "posted", "journal_entry_id": je["id"]}
+    jid = res.get("journal_entry_id") or ""
+    await db[COLL].update_one({"id": did, "status": "disetujui"}, {"$set": {
+        "status": "selesai", "gl_status": res["gl_status"], "gl_error": "", "journal_entry_id": jid,
+        "journal_entry_ids": [jid] if jid else [], "nilai_dihapus": nilai, "selesai_pada": now_iso(),
+        "updated_at": now_iso()}})
     return await _ambil(did) or doc
+
+
+async def _jurnal(did: str) -> Optional[Dict[str, Any]]:
+    """Jurnal hidup dokumen ini (satu per dokumen, `uq_je_source_active`)."""
+    return await db.journal_entries.find_one({"source_type": SOURCE_TYPE, "source_id": did, "status": {"$ne": "void"}},
+                                             {"_id": 0, "id": 1})
 
 
 async def lanjutkan(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:

@@ -462,3 +462,140 @@ async def test_BSK10_U12_jurnal_gagal_lalu_ulang(db, klien, kepala_admin, paksa_
     (je,) = await _jurnal(db, doc["id"])
     assert _baris(je) == {("5-9500", 100_000.0, 0.0), ("1-1300", 0.0, 100_000.0)}
     assert len(await _mutasi(db, doc["id"])) == 1
+
+
+# ═══ Putaran susulan (ketetapan pengendali) ═════════════════════════════════════════════════════════════════════════
+async def test_BSK10_U13_macet_sesudah_jurnal(db, klien, kepala_admin, monkeypatch):
+    """Proses mati SESUDAH jurnal terbit, sebelum dokumen `selesai`: dokumen `disetujui` + `posted` tetap tampil di
+    Posting Gagal; ulang = `selesai` tanpa jurnal kedua."""
+    from services import gl_service
+    x = await roll(db, KSC, "BS", 10, 10_000.0)   # 100.000
+    doc = await _ajukan([x])
+    asli = gl_service.post_durable
+
+    class ProsesMati(BaseException):
+        """Proses berhenti (bukan galat yang ditangkap kode aplikasi)."""
+
+    async def _mati_sesudah(*a, **kw):
+        await asli(*a, **kw)
+        raise ProsesMati("uji BSK10: proses mati sesudah jurnal")
+    monkeypatch.setattr(gl_service, "post_durable", _mati_sesudah)
+    with pytest.raises(ProsesMati):
+        await _putuskan(doc["id"])
+    monkeypatch.setattr(gl_service, "post_durable", asli)
+    d = await _dok(db, doc["id"])
+    assert (d["status"], d["gl_status"]) == ("disetujui", "posted") and "nilai_dihapus" not in d
+    assert len(await _jurnal(db, doc["id"])) == 1
+    p = await klien.get(PANEL, headers=kepala_admin, params={"kind": "bs_penghapusan"})
+    assert p.status_code == 200 and doc["id"] in [r["id"] for r in p.json()["items"]], p.text
+    u = await klien.post(f"{PANEL}/bs_penghapusan/{doc['id']}/retry", headers=kepala_admin)
+    assert u.status_code == 200 and u.json()["gl_status"] == "posted", u.text
+    d = await _dok(db, doc["id"])
+    (je,) = await _jurnal(db, doc["id"])
+    assert (d["status"], d["nilai_dihapus"], d["journal_entry_ids"]) == ("selesai", 100_000.0, [je["id"]])
+    u = await klien.post(f"{PANEL}/bs_penghapusan/{doc['id']}/retry", headers=kepala_admin)
+    assert u.status_code == 404, u.text
+
+
+async def test_BSK10_U14_ulang_bersamaan_tidak_menandai_gagal(db, monkeypatch):
+    """Ulang dari panel berjalan bersamaan dengan Setujui: putaran yang kalah sisip jurnal (`DuplicateKeyError`) tidak
+    menandai gagal dokumen yang sudah `selesai`, dan tidak melempar."""
+    from pymongo.errors import DuplicateKeyError
+    from services import bs_penghapusan, gl_service
+    x = await roll(db, KSC, "BS", 10, 10_000.0)
+    doc = await _ajukan([x])
+    await _putuskan(doc["id"])   # putaran A: selesai + satu jurnal
+    # Putaran B mulai saat A belum menutup dokumen; A menutupnya di sela, B kalah sisip jurnal.
+    await db.bs_penghapusan.update_one({"id": doc["id"]}, {"$set": {"status": "disetujui", "gl_status": "pending"}})
+
+    async def _kalah(**kw):
+        await db.bs_penghapusan.update_one({"id": doc["id"]}, {"$set": {"status": "selesai", "gl_status": "posted"}})
+        raise DuplicateKeyError("E11000 uq_je_source_active (uji BSK10)")
+    monkeypatch.setattr(gl_service, "post_bs_penghapusan", _kalah)
+    hasil = await bs_penghapusan.lanjutkan(doc["id"], AKTOR_UJI)
+    assert (hasil["status"], hasil["gl_status"], hasil["gl_error"]) == ("selesai", "posted", "")
+    assert len(await _jurnal(db, doc["id"])) == 1
+    # Dokumen masih `disetujui` saat kalah sisip (A belum menutupnya): diselesaikan sebagai `posted`, bukan `failed`.
+    await db.bs_penghapusan.update_one({"id": doc["id"]}, {"$set": {"status": "disetujui", "gl_status": "pending"}})
+
+    async def _kalah_saja(**kw):
+        raise DuplicateKeyError("E11000 uq_je_source_active (uji BSK10)")
+    monkeypatch.setattr(gl_service, "post_bs_penghapusan", _kalah_saja)
+    hasil = await bs_penghapusan.lanjutkan(doc["id"], AKTOR_UJI)
+    assert (hasil["status"], hasil["gl_status"], hasil["gl_error"]) == ("selesai", "posted", "")
+
+
+async def test_BSK10_U15_kirim_ulang_tidak_menghapus(db):
+    """Kirim ulang `kunci` yang sama sesudah satu barang lepas lewat jalur lain: 409, dokumen bernomor tetap ada, barang
+    lain tetap ditahan; Tolak melepas semuanya."""
+    from services import roll_state
+    a = await roll(db, KSC, "BS", 10, 0.0)
+    b = await roll(db, KSC, "BS", 12, 0.0)
+    kunci = uid("k")
+    doc = await _ajukan([a, b], kunci=kunci)
+    await roll_state.transition(b["id"], "available", from_="hold", reason="uji BSK10: dilepas di luar penghapusan")
+    with pytest.raises(HTTPException) as e:
+        await _ajukan([a, b], kunci=kunci)
+    assert (e.value.status_code, e.value.detail) == (409, _berubah(b["roll_no"]))
+    d = await _dok(db, doc["id"])
+    assert (d["status"], d["number"]) == ("menunggu", doc["number"])
+    ra = await _roll(db, a["id"])
+    assert (ra["status"], ra["bs_hapus_id"]) == ("hold", doc["id"])
+    assert (await _roll(db, b["id"]))["status"] == "available"
+    await _putuskan(doc["id"], setuju=False, alasan="Roll B sudah dipakai, ajukan ulang")
+    for x in (a, b):
+        rr = await _roll(db, x["id"])
+        assert rr["status"] == "available" and "bs_hapus_id" not in rr
+
+
+async def test_BSK10_U16_tahan_cek_dipesan_dan_dipindah(db, monkeypatch):
+    """Barang dipesan / dipindah di sela PERIKSA dan tahan: CAS tahan kalah → 409, barang lain dilepas, niat (lahir di
+    panggilan ini) dicabut."""
+    from services import roll_state
+    asli = roll_state.transition
+    for sela in ({"length_reserved": 4.0}, {"active_movement": {"id": "mv_bsk10_u16", "type": "putaway"}}):
+        a = await roll(db, KSC, "BS", 10, 0.0)
+        b = await roll(db, KSC, "BS", 12, 0.0)
+
+        async def _sela(rid, to, sela=sela, b=b, **kw):
+            if to == "hold" and rid == b["id"]:
+                await db.inventory_rolls.update_one({"id": rid}, {"$set": sela})
+            return await asli(rid, to, **kw)
+        monkeypatch.setattr(roll_state, "transition", _sela)
+        kunci = uid("k")
+        with pytest.raises(HTTPException) as e:
+            await _ajukan([a, b], kunci=kunci)
+        monkeypatch.setattr(roll_state, "transition", asli)
+        assert (e.value.status_code, e.value.detail) == (409, _berubah(b["roll_no"])), sela
+        assert await _dok(db, f"hbs_{kunci}") is None
+        for x in (a, b):
+            rr = await _roll(db, x["id"])
+            assert rr["status"] == "available" and "bs_hapus_id" not in rr, (sela, rr)
+
+
+async def test_BSK10_U17_turunkan_nilai_lewati_menunggu_hapus(db):
+    """Barang yang menunggu persetujuan hapus tidak termasuk "Masih bernilai" dan tidak bisa diturunkan nilainya
+    (409 `BARANG_BERUBAH`); sesudah ditolak kembali "Masih bernilai"."""
+    from services import bs_nilai, bs_regrade, bs_stok
+    x = await roll(db, KSC, "BS", 10, 10_000.0)   # 100.000, masih bernilai
+
+    async def _bernilai() -> bool:
+        return await db.inventory_rolls.count_documents({**bs_nilai.saringan_bs_bernilai([KSC]), "id": x["id"]}) == 1
+    assert await _bernilai()
+    doc = await _ajukan([x])
+    assert not await _bernilai()
+    s = await bs_stok.daftar([KSC], q=x["roll_no"], lihat_nilai=True, hari_ini=HARI)
+    assert [(r["id"], r["keadaan"], r["bernilai"]) for r in s["items"]] == [(x["id"], "menunggu_hapus", False)]
+    with pytest.raises(HTTPException) as e:
+        await bs_regrade.turunkan_nilai_manual([x["id"]], alasan="BS lama belum diturunkan nilainya", actor=AKTOR_UJI,
+                                               kunci=uid("k"), hari_ini=HARI)
+    assert (e.value.status_code, e.value.detail) == (409, _berubah(x["roll_no"]))
+    with pytest.raises(HTTPException) as e:
+        await bs_nilai.turunkan_nilai([x["id"]], sumber="manual", ref={"type": "uji", "id": uid("ref")},
+                                      actor=AKTOR_UJI, hari_ini=HARI)
+    assert (e.value.status_code, e.value.detail) == (409, _berubah(x["roll_no"]))
+    rr = await _roll(db, x["id"])
+    assert (rr["unit_cost"], rr["base_unit_cost"]) == (10_000.0, 10_000.0) and "bs_nilai" not in rr
+    assert await db.bs_penurunan_nilai.count_documents({"roll_id": x["id"]}) == 0
+    await _putuskan(doc["id"], setuju=False, alasan="Masih bisa dijual ke pengepul")
+    assert await _bernilai()

@@ -243,6 +243,8 @@ async def turunkan_nilai_manual(roll_ids: List[str], *, alasan: str, actor: Dict
         if rid in bernilai or await db[bs_nilai.COLL].find_one(
                 {"id": bs_nilai.id_penurunan(rid, "manual", kunci)}, {"_id": 1}):
             continue
+        if rolls[rid].get("bs_hapus_id"):   # BSK-T10 — menunggu persetujuan hapus (nilainya dipotret pengajuan)
+            raise _galat(409, "BARANG_BERUBAH", _nomor(rolls[rid]))
         raise _galat(409, "TIDAK_BERNILAI" if bs_nilai.adalah_bs(rolls[rid].get("grade")) else "BUKAN_BS",
                      _nomor(rolls[rid]))
     return await bs_nilai.turunkan_nilai(ids, sumber="manual",

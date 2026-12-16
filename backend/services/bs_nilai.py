@@ -116,9 +116,11 @@ def id_penurunan(roll_id: str, sumber: str, ref_id: str) -> str:
 
 def saringan_bs_bernilai(entity_ids: List[str]) -> Dict[str, Any]:
     """Saringan Mongo "Masih bernilai" (§6.2): grade BS, sisa > 0, nilai > 0 (`unit_cost` atau `base_unit_cost`),
-    tanpa penanda `bs_nilai`, dan bukan BS dari PO yang diklaim ke pemasok."""
+    tanpa penanda `bs_nilai`, dan bukan BS dari PO yang diklaim ke pemasok. BSK-T10 — juga bukan barang yang menunggu
+    persetujuan hapus (`bs_hapus_id`): nilainya dipotret pengajuan hapus dan dibebankan saat disetujui."""
     return {"owner_entity_id": {"$in": [e for e in entity_ids if e]}, "grade": GRADE_BS,
             "length_remaining": {"$gt": 0}, "bs_nilai": {"$exists": False}, "bs_po.keputusan": {"$ne": "klaim"},
+            "bs_hapus_id": {"$exists": False},   # BSK-T10
             "$or": [{"unit_cost": {"$gt": 0}}, {"base_unit_cost": {"$gt": 0}}]}
 
 
@@ -171,6 +173,8 @@ def _tolak(roll: Dict[str, Any], sumber: str) -> str:
     """Kode galat PERIKSA roll ("" = lolos): bukan stok / sisa habis → BARANG_BERUBAH; bukan BS → BUKAN_BS."""
     from services import gl_service as gl
     if roll.get("status") not in gl.OWNED_ROLL_STATUSES or float(roll.get("length_remaining") or 0) <= 0:
+        return "BARANG_BERUBAH"
+    if sumber == "manual" and roll.get("bs_hapus_id"):   # BSK-T10 — menunggu persetujuan hapus (nilai dipotret)
         return "BARANG_BERUBAH"
     if sumber != "kiloan" and _grade(roll.get("grade")) != GRADE_BS:
         return "BUKAN_BS"
