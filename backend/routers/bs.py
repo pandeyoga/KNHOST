@@ -5,7 +5,9 @@ Izin: `bs.view` (Stok BS, jenis, karung per SPK) · `bs.create` (terima karung) 
 di pernyataan pertama tiap handler. PT (N1): terima karung dari SPK → PT milik SPK (SPK di luar PT pengguna = 404);
 stok lama → `resolve_requested_entity`.
 BSK-T4 (§7.2) — `bs.create` Turunkan ke BS, `bs.approve` Turunkan nilai (`services/bs_regrade.py`; PT = PT roll, roll di
-luar PT pengguna = 404). Nilai buku di jawaban hanya untuk pemegang `costing.view`."""
+luar PT pengguna = 404). Nilai buku di jawaban hanya untuk pemegang `costing.view`.
+BSK-T6 (§8) — `order.create` (jual BS): harga jual BS dari Daftar Harga PT untuk layar Jual BS (`services/bs_penjualan`);
+Pesanan BS sendiri dibuat lewat `POST /api/sales-orders` ber-`quality_class: "bs"`."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -15,8 +17,8 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, has_permission, require_permission
-from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
-from services import bs_karung, bs_regrade, bs_stok
+from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope, resolve_requested_entity
+from services import bs_karung, bs_penjualan, bs_regrade, bs_stok
 from services import warehouse_scope_service as whscope
 
 router = APIRouter(prefix="/api/bs", tags=["bs"])
@@ -90,6 +92,23 @@ async def stok_bs(request: Request, bentuk: str = "", keadaan: str = "", product
 async def jenis_bs(request: Request) -> List[Dict[str, Any]]:
     await require_permission(request, "bs", "view")
     return await bs_karung.daftar_jenis()
+
+
+@router.get("/harga")
+async def harga_bs(request: Request, customer_id: str = "", product_ids: str = "",
+                   entity_id: Optional[str] = None) -> Dict[str, Any]:
+    """Harga jual BS (per kg kiloan / per yard roll BS) dari Daftar Harga PT untuk pelanggan ini. `product_ids` =
+    daftar id dipisah koma. Izin `order.create` (jual BS)."""
+    await require_permission(request, "order", "create")
+    ctx = await entity_ctx(request)
+    ent = resolve_requested_entity(ctx, entity_id)
+    cust = await db.customers.find_one({"id": customer_id}, {"_id": 0, "id": 1, "entity_id": 1}) if customer_id else None
+    if not cust:
+        raise HTTPException(status_code=404, detail={"code": "PELANGGAN_TIDAK_DITEMUKAN",
+                                                     "message": "Pelanggan tidak ditemukan."})
+    assert_entity_access(cust, "customers", ctx)
+    ids = [p.strip() for p in (product_ids or "").split(",") if p.strip()][:200]
+    return await bs_penjualan.harga_bs(ent, cust["id"], ids)
 
 
 @router.post("/jenis", status_code=201)

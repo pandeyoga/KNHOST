@@ -118,6 +118,48 @@ async def grn_po(klien, h: Dict[str, str], db, ent: str, rolls: List[Tuple[float
     return {"grn": g["grn"], "po": po, "task_id": tid, "rolls": [rr[i] for i in ids]}
 
 
+# ── BSK-T6 — Pesanan BS ──────────────────────────────────────────────────────────────────────────────────────────────
+async def pelanggan_bs(db, ent: str, accept_bs: bool = True, **kw: Any) -> Dict[str, Any]:
+    """Toko sah (`pembantu_plg.pelanggan`, aturan nama toko Tahap 1–2) + aturan grade pelanggan
+    (`customer_grade_rules`) ber-`accept_bs`."""
+    from pembantu_plg import pelanggan
+    cus = await pelanggan(db, nama=kw.pop("nama", f"Toko BS Sentosa {uid('t')[-6:]}"), ent=ent, **kw)
+    await db.customer_grade_rules.insert_one({"id": uid("cgr"), "customer_id": cus["id"], "customer_name": cus["name"],
+                                              "min_grade": "", "preferred_grades": [], "accept_bs": accept_bs,
+                                              "note": "", "history": [], "created_at": now_iso()})
+    return cus
+
+
+async def harga_pt(db, ent: str, product_id: str, harga: float) -> None:
+    """Harga jual di Daftar Harga PT (`entity_prices`, berlaku sejak 1 Jan 2026)."""
+    await db.entity_prices.insert_one({"id": uid("ep"), "entity_id": ent, "product_id": product_id, "sell_price": harga,
+                                       "status": "active", "is_listed": True, "valid_from": "2026-01-01",
+                                       "created_at": now_iso()})
+
+
+async def jenis_campur() -> str:
+    """Id jenis bawaan "BS Kiloan Campur" (`BSK-CAMPUR`, dipastikan ada seperti saat start)."""
+    from services import bs_karung
+    return (await bs_karung.pastikan_jenis_bawaan())["id"]
+
+
+async def karung(db, ent: str, berat=(25.5, 30.0), product_id: str = "") -> List[Dict[str, Any]]:
+    """Karung BS kiloan lewat pintu terima karung (stok lama, nilai 0, status `available`); bawaan jenis Campur."""
+    from services import bs_karung
+    pid = product_id or await jenis_campur()
+    return await bs_karung.terima_karung(
+        entity_id=ent, sumber="stok_awal", karung=[{"berat_kg": b, "product_id": pid} for b in berat],
+        warehouse_id=await gudang(db, ent), actor={"name": "Uji BSK"}, kunci=uid("krg"))
+
+
+async def produk_dua_grade(db, ent: str, harga: float = 30_000.0, panjang: float = 50.0) -> Dict[str, Any]:
+    """Produk X (yard, harga PT `harga`/yd) dengan roll A dan roll BS masing-masing `panjang` yd (lot berbeda)."""
+    pid = await produk(db, f"Kain X BSK {uid('x')[-4:]}")
+    await harga_pt(db, ent, pid, harga)
+    return {"product_id": pid, "a": await roll(db, ent, "A", panjang, product_id=pid),
+            "bs": await roll(db, ent, "BS", panjang, product_id=pid)}
+
+
 @contextmanager
 def baris_grn_tiruan():
     """Penyesuai database tiruan: mongomock tidak mendukung `array_filters`, yang dipakai

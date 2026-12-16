@@ -1217,10 +1217,13 @@ def _explain_allocation(qty: float, lots: List[str], wh: Dict[str, Any], owner: 
 
 async def preview_line_allocation(product_id: str, quantity: float, city: str,
                                   owner_entity_id: str, policy: Dict[str, Any],
-                                  order_id: str = "", customer_id: str = "") -> Dict[str, Any]:
+                                  order_id: str = "", customer_id: str = "",
+                                  required_grade: str = "") -> Dict[str, Any]:   # BSK — "BS" = Pesanan BS
     """READ-ONLY: rencana alokasi 1 baris (tanpa reservasi) — untuk preview & konfirmasi mixed-lot."""
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
     rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+    from services import bs_penjualan as _bsp   # BSK — kolam sama dengan alokasi: roll BS hanya untuk Pesanan BS
+    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id)
     pol = {**DEFAULT_ALLOCATION_POLICY, **(policy or {}), "_site_id": (policy or {}).get("_site_id") or await _order_site(order_id)}
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol, order_id)
     return {
@@ -1296,6 +1299,8 @@ async def allocate_and_reserve_rolls(
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
 
     rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+    from services import bs_penjualan as _bsp   # BSK — roll grade BS hanya untuk Pesanan BS (R8), dan sebaliknya
+    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id)
     if required_grade:  # LN-090 — pengganti retur: hanya roll grade yang sama dengan yang dijual
         rolls = [r for r in rolls if (r.get("grade") or "") == required_grade]
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
@@ -1307,6 +1312,7 @@ async def allocate_and_reserve_rolls(
         if await _mlk.borrow_for_order(product_id, owner_entity_id, quantity - plan["total_available"], order_id,
                                        actor="Persetujuan manajer (mode approve)"):
             rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+            rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id)   # BSK
             if required_grade:
                 rolls = [r for r in rolls if (r.get("grade") or "") == required_grade]
             plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)

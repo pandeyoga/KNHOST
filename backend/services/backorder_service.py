@@ -206,6 +206,8 @@ async def _reserve_picked(order_id: str, product_id: str, owner_entity_id: str, 
         left = round(left - take, 2)
     if not lines:
         return []
+    from services import bs_penjualan as _bsp   # BSK — BS hanya ke Pesanan BS (R8); karung dijual utuh (R9)
+    await _bsp.periksa_roll_pilihan(order_id, lines, rows)
     reserved = await reserve_specific_rolls(lines, {"type": "sales_order", "id": order_id}, product_id=product_id)
     whs = {w["id"]: w async for w in db.warehouses.find({}, {"_id": 0})}
     await record_reservation_movements(product_id, reserved, order_id, whs)
