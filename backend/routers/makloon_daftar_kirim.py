@@ -23,8 +23,13 @@ class AlasanIn(BaseModel):
     alasan: str = Field("", max_length=500)
 
 
+class SetujuiIn(AlasanIn):
+    rev: Optional[int] = None   # `rev` yang dilihat pengguna; diisi & beda → 409 DAFTAR_KIRIM_BERUBAH
+
+
 class KirimDaftarIn(BaseModel):
     alasan_selisih: str = Field("", max_length=300)
+    rev: Optional[int] = None   # sama dengan SetujuiIn; kosong = perilaku lama (spec §7.4)
 
 
 async def assert_akses_spk(mko_id: str, ctx) -> None:
@@ -85,12 +90,12 @@ async def issue_plan_cancel_ep(mko_id: str, seq: int, payload: AlasanIn, request
 
 
 @router.post("/makloon-orders/{mko_id}/steps/{seq}/issue-plan/approve")
-async def issue_plan_approve_ep(mko_id: str, seq: int, payload: AlasanIn, request: Request) -> Dict[str, Any]:
+async def issue_plan_approve_ep(mko_id: str, seq: int, payload: SetujuiIn, request: Request) -> Dict[str, Any]:
     """Setujui selisih daftar di luar toleransi (izin `makloon_order.approve_issue_deviation`, alasan wajib)."""
     actor = await require_permission(request, "makloon_order", "approve_issue_deviation")
     await assert_akses_spk(mko_id, await entity_ctx(request))
     from services import makloon_daftar_kirim as dk
-    return {"plan": await dk.setujui(mko_id, seq, alasan=payload.alasan, actor=actor)}
+    return {"plan": await dk.setujui(mko_id, seq, alasan=payload.alasan, actor=actor, rev=payload.rev)}
 
 
 @router.post("/makloon-orders/{mko_id}/steps/{seq}/issue-plan/issue")
@@ -107,4 +112,5 @@ async def issue_plan_issue_ep(mko_id: str, seq: int, request: Request,
         await _gudang_boleh(plan["warehouse_id"], ctx)
     return await dk.kirim(mko_id, seq, actor=actor,
                           can_approve=await has_permission(actor, "makloon_order", "approve_issue_deviation"),
-                          alasan_selisih=(payload.alasan_selisih if payload else ""))
+                          alasan_selisih=(payload.alasan_selisih if payload else ""),
+                          rev=(payload.rev if payload else None))

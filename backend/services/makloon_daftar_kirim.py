@@ -118,32 +118,62 @@ async def _tutup_sesi(plan: Dict[str, Any], alasan: str, by: str) -> None:
             "status": "cancelled", "cancel_reason": alasan, "cancelled_by": by, "completed_at": now_iso()}})
 
 
+def _cas(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Saringan tulisan akhir (daftar → `issued`/`cancelled`): keadaan yang DIBACA — aktif, status, sesi, rev. Sesi cek
+    muat yang dimulai (atau daftar yang diubah) sesudah dibaca → tulisan meleset → baca ulang lalu nilai lagi, jadi sesi
+    yang ditutup selalu sesi dokumen yang benar-benar ditulis (tidak ada sesi `open` pada daftar mati)."""
+    return {"id": plan["id"], "aktif": True, "status": plan.get("status"), "session_id": plan.get("session_id"),
+            "rev": plan.get("rev")}
+
+
 async def _tandai_terkirim(plan: Dict[str, Any], step: Dict[str, Any], by: str, *,
                            lanjut_aman: bool = False) -> Optional[Dict[str, Any]]:
-    """Daftar → `issued` (CAS `aktif`), `issued` = roll & qty yang benar-benar tercatat di langkah."""
+    """Daftar → `issued` (CAS `_cas`), `issued` = roll & qty yang benar-benar tercatat di langkah. Bahan SUDAH keluar,
+    jadi bila daftar berubah sejak dibaca (mis. sesi C5 dimulai → `loading`), penanda tetap ditulis atas keadaan terkini
+    — tidak diam-diam: Riwayat & audit mencatat perubahannya, dan sesi terbuka daftar itu ditutup."""
     ids = [x for x in step.get("issued_roll_ids") or [] if x]
     issued: Dict[str, Any] = {"at": now_iso(), "by": by, "qty": round(float(step.get("input_qty") or 0), 2),
                               "roll_ids": ids}
     if lanjut_aman:
         issued["lanjut_aman"] = True
-    catatan = (f"{len(ids)} roll · {qty_num_id(issued['qty'])} {plan.get('unit') or ''}".strip()
-               + (" · lanjut aman (langkah sudah terkirim dengan roll yang sama)" if lanjut_aman else ""))
-    res = await db.makloon_issue_plans.update_one({"id": plan["id"], "aktif": True}, {
-        "$set": {"status": "issued", "issued": issued, "updated_at": issued["at"]}, "$unset": {"aktif": ""},
-        "$push": {"history": _riwayat("lanjut_aman" if lanjut_aman else "kirim", by, catatan)}})
-    if res.modified_count:
-        await audit(by, "makloon_issue_plan_issued", SUMBER_AUDIT, plan["id"], {
-            "nomor": plan.get("nomor"), "mko_id": plan.get("mko_id"), "step_seq": plan.get("step_seq"),
-            "qty": issued["qty"], "roll_count": len(ids), "lanjut_aman": lanjut_aman},
-            scope_entity_id=plan.get("entity_id") or "")
+    awal = plan
+    for _ in range(3):
+        berubah = ""
+        if (awal.get("status"), awal.get("session_id"), awal.get("rev")) != (
+                plan.get("status"), plan.get("session_id"), plan.get("rev")):
+            berubah = (f" · daftar berubah saat kirim (status {awal.get('status')} → {plan.get('status')}, rev "
+                       f"{awal.get('rev')} → {plan.get('rev')})")
+        catatan = (f"{len(ids)} roll · {qty_num_id(issued['qty'])} {plan.get('unit') or ''}".strip()
+                   + (" · lanjut aman (langkah sudah terkirim dengan roll yang sama)" if lanjut_aman else "") + berubah)
+        res = await db.makloon_issue_plans.update_one(_cas(plan), {
+            "$set": {"status": "issued", "issued": issued, "updated_at": issued["at"]}, "$unset": {"aktif": ""},
+            "$push": {"history": _riwayat("lanjut_aman" if lanjut_aman else "kirim", by, catatan)}})
+        if res.modified_count:
+            break
+        baru = await _baca(plan["id"])
+        if not baru or baru.get("status") not in AKTIF:
+            logger.warning("[daftar_kirim] %s tidak lagi aktif saat ditandai terkirim (langkah sudah tercatat)",
+                           plan["id"])
+            return baru
+        plan = baru
     else:
-        logger.warning("[daftar_kirim] %s tidak lagi aktif saat ditandai terkirim (langkah sudah tercatat)", plan["id"])
+        logger.error("[daftar_kirim] %s gagal ditandai terkirim (berubah terus) — langkah sudah tercatat", plan["id"])
+        return await _baca(plan["id"])
+    if berubah:
+        logger.warning("[daftar_kirim] %s%s", plan["id"], berubah)
+    await _tutup_sesi(plan, "Bahan sudah dikirim dari daftar ini — sesi cek muat ditutup.", by)
+    await audit(by, "makloon_issue_plan_issued", SUMBER_AUDIT, plan["id"], {
+        "nomor": plan.get("nomor"), "mko_id": plan.get("mko_id"), "step_seq": plan.get("step_seq"),
+        "qty": issued["qty"], "roll_count": len(ids), "lanjut_aman": lanjut_aman,
+        "status_sebelum": plan.get("status"), "berubah_saat_kirim": bool(berubah)},
+        scope_entity_id=plan.get("entity_id") or "")
     return await _baca(plan["id"])
 
 
-async def sinkron(plan: Optional[Dict[str, Any]], *, oleh: str = SISTEM) -> Optional[Dict[str, Any]]:
+async def sinkron(plan: Optional[Dict[str, Any]], *, oleh: str = SISTEM, _ulang: int = 2) -> Optional[Dict[str, Any]]:
     """Daftar aktif yang basi: lanjut aman (R1) → `issued`; SPK batal / langkah bukan `pending` → `cancelled` dengan
-    alasan `ALASAN_SINKRON` + sesi terbuka `cancelled`. Tulisan CAS `aktif`; kalah balapan → dokumen terkini."""
+    alasan `ALASAN_SINKRON` + sesi terbuka `cancelled`. Tulisan CAS status (`_cas`); meleset → baca ulang dan nilai
+    lagi (paling banyak `_ulang` kali), lalu dokumen terkini."""
     if not plan or plan.get("status") not in AKTIF:
         return plan
     order = await db.makloon_orders.find_one({"id": plan.get("mko_id")}, {"_id": 0, "status": 1, "steps": 1})
@@ -153,15 +183,17 @@ async def sinkron(plan: Optional[Dict[str, Any]], *, oleh: str = SISTEM) -> Opti
     if _sudah_terkirim_sama(plan, step):
         return await _tandai_terkirim(plan, step, oleh, lanjut_aman=True)
     now = now_iso()
-    res = await db.makloon_issue_plans.update_one({"id": plan["id"], "aktif": True}, {
+    res = await db.makloon_issue_plans.update_one(_cas(plan), {
         "$set": {"status": "cancelled", "updated_at": now,
                  "cancel": {"at": now, "by": SISTEM, "alasan": ALASAN_SINKRON, "otomatis": True}},
         "$unset": {"aktif": ""}, "$push": {"history": _riwayat("sinkron_batal", SISTEM, ALASAN_SINKRON)}})
-    if res.modified_count:
-        await _tutup_sesi(plan, ALASAN_SINKRON, SISTEM)
-        await audit(SISTEM, "makloon_issue_plan_cancelled", SUMBER_AUDIT, plan["id"], {
-            "nomor": plan.get("nomor"), "status_sebelum": plan.get("status"), "otomatis": True},
-            reason=ALASAN_SINKRON, scope_entity_id=plan.get("entity_id") or "")
+    if not res.modified_count:
+        baru = await _baca(plan["id"])
+        return await sinkron(baru, oleh=oleh, _ulang=_ulang - 1) if _ulang > 0 else baru
+    await _tutup_sesi(plan, ALASAN_SINKRON, SISTEM)
+    await audit(SISTEM, "makloon_issue_plan_cancelled", SUMBER_AUDIT, plan["id"], {
+        "nomor": plan.get("nomor"), "status_sebelum": plan.get("status"), "otomatis": True},
+        reason=ALASAN_SINKRON, scope_entity_id=plan.get("entity_id") or "")
     return await _baca(plan["id"])
 
 
@@ -356,11 +388,17 @@ async def batal(mko_id: str, seq: int, *, alasan: str, actor: Dict[str, Any]) ->
     alasan = require_reason(alasan, label="Alasan batal daftar kirim")
     by = _nama(actor)
     plan = await _aktif_tersinkron(mko_id, int(seq), by)
-    now = now_iso()
-    res = await db.makloon_issue_plans.update_one({"id": plan["id"], "aktif": True}, {
-        "$set": {"status": "cancelled", "cancel": {"at": now, "by": by, "alasan": alasan}, "updated_at": now},
-        "$unset": {"aktif": ""}, "$push": {"history": _riwayat("batal", by, alasan)}})
-    if not res.modified_count:
+    for _ in range(3):   # CAS status (`_cas`): sesi yang dimulai sesudah dibaca ikut ditutup, bukan tertinggal `open`
+        now = now_iso()
+        res = await db.makloon_issue_plans.update_one(_cas(plan), {
+            "$set": {"status": "cancelled", "cancel": {"at": now, "by": by, "alasan": alasan}, "updated_at": now},
+            "$unset": {"aktif": ""}, "$push": {"history": _riwayat("batal", by, alasan)}})
+        if res.modified_count:
+            break
+        plan = await _baca(plan["id"])
+        if (plan or {}).get("status") not in AKTIF:
+            await _galat_tidak_aktif(mko_id, int(seq))
+    else:
         _berubah()
     await _tutup_sesi(plan, alasan, by)
     await audit(by, "makloon_issue_plan_cancelled", SUMBER_AUDIT, plan["id"], {
@@ -369,12 +407,20 @@ async def batal(mko_id: str, seq: int, *, alasan: str, actor: Dict[str, Any]) ->
     return await tampilan(await _baca(plan["id"]))
 
 
-async def setujui(mko_id: str, seq: int, *, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+def _cocok_rev(plan: Dict[str, Any], rev: Optional[int]) -> None:
+    """`rev` yang dilihat pengguna (opsional; kosong = perilaku lama, spec §7.4) harus sama dengan daftar sekarang."""
+    if rev is not None and int(rev) != int(plan.get("rev") or 0):
+        _berubah()
+
+
+async def setujui(mko_id: str, seq: int, *, alasan: str, actor: Dict[str, Any],
+                  rev: Optional[int] = None) -> Dict[str, Any]:
     """Setujui selisih (spec §7.3): hanya bila qty yang akan dikirim DI LUAR batas. Potret angka disimpan; persetujuan
-    berlaku hanya untuk roll & qty yang sama (`makloon_kirim_toleransi.periksa`)."""
+    berlaku hanya untuk roll & qty yang sama (`makloon_kirim_toleransi.periksa`). `rev` diisi → harus sama."""
     alasan = require_reason(alasan, label="Alasan persetujuan selisih")
     seq, by = int(seq), _nama(actor)
     plan = await _aktif_tersinkron(mko_id, seq, by)
+    _cocok_rev(plan, rev)
     if plan.get("status") == "loading":
         _galat(409, "CEK_MUAT_BERJALAN", T_CEK_BERJALAN)
     _, step = await _spk_langkah(mko_id, seq)
@@ -391,9 +437,8 @@ async def setujui(mko_id: str, seq: int, *, alasan: str, actor: Dict[str, Any]) 
     tanda = "+" if sel_pct > 0 else ""
     catatan = f"{qty_num_id(qty)} {plan.get('unit') or ''} ({tanda}{qty_num_id(sel_pct)}%) — {alasan}"
     res = await db.makloon_issue_plans.update_one(
-        {"id": plan["id"], "aktif": True, "rev": plan.get("rev"), "status": plan.get("status")},
-        {"$set": {"approval": approval, "updated_at": approval["at"]},
-         "$push": {"history": _riwayat("setujui", by, catatan)}})
+        _cas(plan), {"$set": {"approval": approval, "updated_at": approval["at"]},
+                     "$push": {"history": _riwayat("setujui", by, catatan)}})
     if not res.modified_count:
         _berubah()
     await audit(by, "makloon_issue_plan_approved", SUMBER_AUDIT, plan["id"], {
@@ -465,11 +510,12 @@ async def _jawaban_terkirim(plan: Optional[Dict[str, Any]], mko_id: str) -> Dict
             "order": safe_doc(await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0}))}
 
 
-async def kirim(mko_id: str, seq: int, *, actor: Dict[str, Any], can_approve: bool,
-                alasan_selisih: str = "") -> Dict[str, Any]:
+async def kirim(mko_id: str, seq: int, *, actor: Dict[str, Any], can_approve: bool, alasan_selisih: str = "",
+                rev: Optional[int] = None) -> Dict[str, Any]:
     """Kirim bahan dari daftar (spec §7.3) → `{plan, order}`. `draft` = semua roll daftar; `checked` = roll terbaca
     cek muat (hasil sah, roll tidak berubah). Lanjut aman (R1): langkah sudah terkirim dengan roll yang sama → daftar
-    ditandai `issued` tanpa kiriman kedua — dinilai di `sinkron` (sebelum pembatalan) dan sesudah `issue_step` 409."""
+    ditandai `issued` tanpa kiriman kedua — dinilai di `sinkron` (sebelum pembatalan) dan sesudah `issue_step` 409.
+    `rev` diisi (yang dilihat pengguna) → harus sama dengan daftar sekarang, selain itu 409 `DAFTAR_KIRIM_BERUBAH`."""
     seq, by = int(seq), _nama(actor)
     plan = await aktif_untuk(mko_id, seq)
     if not plan:
@@ -479,6 +525,7 @@ async def kirim(mko_id: str, seq: int, *, actor: Dict[str, Any], can_approve: bo
         return await _jawaban_terkirim(plan, mko_id)
     if (plan or {}).get("status") not in AKTIF:
         await _galat_tidak_aktif(mko_id, seq)
+    _cocok_rev(plan, rev)
     if plan["status"] == "loading":
         _galat(409, "CEK_MUAT_BERJALAN", T_CEK_BERJALAN)
     order, step = await _spk_langkah(mko_id, seq)

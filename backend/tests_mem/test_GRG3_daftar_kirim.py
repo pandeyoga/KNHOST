@@ -1,6 +1,6 @@
 """GRG-T3 — daftar kirim bahan makloon `makloon_issue_plans`: simpan/ganti ber-`rev`, batal, setujui selisih, kirim dari
-daftar (idempoten, lanjut aman), sinkron saat dibaca (`docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md`
-§7, §6.2, §12 KP-3/KP-9).
+daftar (idempoten, lanjut aman), sinkron saat dibaca
+(`docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md` §7, §6.2, §12 KP-3/KP-9).
 
 SPK greige 600 yard, toleransi bawaan 3 % → batas 600 × 0,97 = 582 s.d. 600 × 1,03 = 618 yard. Roll 250 / 240 / 180 /
 170 / 130 yard (rak A-01). Saran = 250 + 180 + 170 = 600 (selisih 0). Tiap kasus memakai produk greige sendiri
@@ -70,8 +70,8 @@ async def gudang_admin(akun, sesi) -> Dict[str, str]:
 
 @contextmanager
 def _kembar_sekali(koleksi: str):
-    """Sisipan pertama ke `koleksi` melempar DuplicateKeyError indeks `uq_mip_active` (basis data tiruan tidak menegakkan
-    indeks unik parsial)."""
+    """Sisipan pertama ke `koleksi` melempar DuplicateKeyError indeks `uq_mip_active` (basis data tiruan tidak
+    menegakkan indeks unik parsial)."""
     asli = _mc.Collection.insert_one
     sisa = {"n": 1}
 
@@ -167,7 +167,8 @@ async def test_GRG3_U4_validasi_roll(klien, kepala_admin, db, dunia_grg):
         "reserved_ref": {"type": "sales_order", "id": "so_grg3_u4", "number": "SO-GRG3-U4"}}})
     harapan = [
         (tanpa, 400, "ROLL_TANPA_TAG",
-         f"Roll {tanpa['roll_no']} belum bertag RFID aktif — cetak/tulis tag dulu (daftar kirim dicek dengan handheld)."),
+         f"Roll {tanpa['roll_no']} belum bertag RFID aktif — cetak/tulis tag dulu "
+         "(daftar kirim dicek dengan handheld)."),
         (belum, 400, "PANJANG_BELUM_TERVERIFIKASI",
          f"Roll {belum['roll_no']} panjangnya belum terverifikasi — ukur dulu sebelum masuk daftar kirim."),
         (meter, 400, "SATUAN_ROLL_BERBEDA",
@@ -188,9 +189,9 @@ async def test_GRG3_U4_validasi_roll(klien, kepala_admin, db, dunia_grg):
 
 
 async def test_GRG3_U5_kirim_draft_dalam_batas(klien, kepala_admin, db, dunia_grg, monkeypatch):
-    """Daftar 250 + 180 + 170 = 600 dikirim (kunci idempotensi) → langkah `issued` dengan tepat tiga roll itu; kirim ulang
-    kunci sama = jawaban tersimpan. Lanjut aman: proses mati sesudah `issue_step` sebelum daftar ditandai → panggilan
-    berikut menandai `issued` tanpa kiriman kedua (satu jurnal, satu surat jalan)."""
+    """Daftar 250 + 180 + 170 = 600 dikirim (kunci idempotensi) → langkah `issued` dengan tepat tiga roll itu; kirim
+    ulang kunci sama = jawaban tersimpan. Lanjut aman: proses mati sesudah `issue_step` sebelum daftar ditandai →
+    panggilan berikut menandai `issued` tanpa kiriman kedua (satu jurnal, satu surat jalan)."""
     from services import makloon_daftar_kirim as dk
     d, rr, o = await _siapkan(db, klien, kepala_admin, dunia_grg)
     tiga = [rr[250], rr[180], rr[170]]
@@ -243,8 +244,8 @@ async def test_GRG3_U5_kirim_draft_dalam_batas(klien, kepala_admin, db, dunia_gr
 
 
 async def test_GRG3_U6_di_luar_butuh_setuju(klien, kepala_admin, db, dunia_grg, gudang_admin):
-    """Daftar 250 + 240 + 130 = 620 > 618: admin gudang kirim → 409. Admin menyetujui (potret 3 %, 582–618, 620, +3,33 %)
-    → admin gudang kirim lolos dengan persetujuan sumber `daftar_kirim`."""
+    """Daftar 250 + 240 + 130 = 620 > 618: admin gudang kirim → 409. Admin menyetujui (potret 3 %, 582–618, 620,
+    +3,33 %) → admin gudang kirim lolos dengan persetujuan sumber `daftar_kirim`."""
     d, rr, o = await _siapkan(db, klien, kepala_admin, dunia_grg)
     tiga = [rr[250], rr[240], rr[130]]
     assert (await _simpan(klien, kepala_admin, d, o, tiga)).status_code == 200
@@ -270,8 +271,8 @@ async def test_GRG3_U6_di_luar_butuh_setuju(klien, kepala_admin, db, dunia_grg, 
 
 
 async def test_GRG3_U7_setuju_tidak_perlu_dan_gugur(klien, kepala_admin, db, dunia_grg):
-    """600 di dalam batas → 409 `PERSETUJUAN_TIDAK_PERLU`. 620 disetujui lalu disimpan ulang dengan roll lain → persetujuan
-    gugur. Daftar `checked` disimpan ulang → `draft`, hasil cek pindah ke riwayat."""
+    """600 di dalam batas → 409 `PERSETUJUAN_TIDAK_PERLU`. 620 disetujui lalu disimpan ulang dengan roll lain →
+    persetujuan gugur. Daftar `checked` disimpan ulang → `draft`, hasil cek pindah ke riwayat."""
     d, rr, o = await _siapkan(db, klien, kepala_admin, dunia_grg)
     assert (await _simpan(klien, kepala_admin, d, o, [rr[250], rr[180], rr[170]])).status_code == 200
     r = await klien.post(_url(o, "/approve"), headers=kepala_admin, json={"alasan": "mitra minta lebih"})
@@ -315,7 +316,8 @@ async def test_GRG3_U8_sinkron_basi(klien, kepala_admin, db, dunia_grg):
 
     d2, rr2, o2 = await _siapkan(db, klien, kepala_admin, dunia_grg)
     assert (await _simpan(klien, kepala_admin, d2, o2, [rr2[250], rr2[180], rr2[170]])).status_code == 200
-    r = await klien.post(f"/api/makloon-orders/{o2['id']}/cancel", headers=kepala_admin, json={"reason": "batal uji GRG"})
+    r = await klien.post(f"/api/makloon-orders/{o2['id']}/cancel", headers=kepala_admin,
+                         json={"reason": "batal uji GRG"})
     assert r.status_code == 200, r.text
     p = (await klien.get(_url(o2), headers=kepala_admin)).json()["plan"]
     assert p["status"] == "cancelled" and "jalur lain" in p["cancel"]["alasan"], p
@@ -325,8 +327,8 @@ async def test_GRG3_U8_sinkron_basi(klien, kepala_admin, db, dunia_grg):
 
 
 async def test_GRG3_U9_roll_diambil_dokumen_lain(klien, kepala_admin, db, dunia_grg):
-    """Review Focus 1 — sesudah disimpan, roll 180 dipesan SO: kirim → 409 menyebut nomor roll 180; tidak ada roll pindah,
-    langkah tetap `pending`, daftar tetap `draft`."""
+    """Review Focus 1 — sesudah disimpan, roll 180 dipesan SO: kirim → 409 menyebut nomor roll 180; tidak ada roll
+    pindah, langkah tetap `pending`, daftar tetap `draft`."""
     d, rr, o = await _siapkan(db, klien, kepala_admin, dunia_grg)
     assert (await _simpan(klien, kepala_admin, d, o, [rr[250], rr[180], rr[170]])).status_code == 200
     await db.inventory_rolls.update_one({"id": rr[180]["id"]}, {"$set": {
@@ -415,3 +417,98 @@ async def test_GRG3_U13_registri():
     assert idempotency.is_idempotent_path("/api/makloon-orders/mko_x/steps/1/issue-plan/issue")
     assert not idempotency.is_idempotent_path("/api/makloon-orders/mko_x/steps/1/issue-plan")
     assert not idempotency.is_idempotent_path("/api/makloon-orders/mko_x/steps/1/issue-plan/approve")
+
+
+async def _mulai_sesi_palsu(db, plan_id: str, sid: str) -> None:
+    """Meniru `makloon_cek_muat.mulai` (Task 4): sesi `open` + daftar `loading` ber-`session_id`."""
+    await db.rfid_verify_sessions.insert_one({"id": sid, "kind": "makloon_loading", "status": "open",
+                                              "plan_id": plan_id, "expected": [], "scanned_epcs": []})
+    await db.makloon_issue_plans.update_one({"id": plan_id}, {"$set": {"status": "loading", "session_id": sid}})
+
+
+async def _status_sesi(db, sid: str) -> str:
+    return (await db.rfid_verify_sessions.find_one({"id": sid}, {"_id": 0, "status": 1}))["status"]
+
+
+async def test_GRG3_U14_tulisan_akhir_cas_status(klien, kepala_admin, db, dunia_grg, monkeypatch):
+    """Perbaikan review 1 — sesi C5 dimulai SESUDAH daftar dibaca dan SEBELUM tulisan akhir. Tulisan akhir CAS status
+    + sesi: meleset → baca ulang → sesi yang benar-benar menempel ikut `cancelled` (tidak tertinggal `open` pada daftar
+    mati). (a) sinkron dengan potret basi, (b) batal, (c) kirim (bahan sudah keluar → `issued` + catatan perubahan)."""
+    from services import makloon_daftar_kirim as dk
+    from services import makloon_order_service as mos
+    # (a) sinkron: langkah dikirim lewat /issue lama, potret daftar dibaca (draft, tanpa sesi), lalu sesi dimulai
+    d, rr, o = await _siapkan(db, klien, kepala_admin, dunia_grg)
+    assert (await _simpan(klien, kepala_admin, d, o, [rr[250], rr[180], rr[170]])).status_code == 200
+    r = await klien.post(f"/api/makloon-orders/{o['id']}/issue", headers=kepala_admin, json={
+        "step_seq": 1, "from_warehouse_id": d["wh"], "roll_ids": [rr[240]["id"], rr[180]["id"], rr[170]["id"]]})
+    assert r.status_code == 200, r.text
+    basi = await dk.aktif_untuk(o["id"], 1)
+    assert (basi["status"], basi["session_id"]) == ("draft", None)
+    await _mulai_sesi_palsu(db, basi["id"], "rvs_grg3_u14a")
+    p = await dk.sinkron(basi)
+    assert (p["status"], p["cancel"]["alasan"], p["session_id"]) == ("cancelled", ALASAN_SINKRON, "rvs_grg3_u14a"), p
+    assert await _status_sesi(db, "rvs_grg3_u14a") == "cancelled"
+
+    # (b) batal: sesi dimulai di antara baca (sinkron) dan tulisan batal
+    d2, rr2, o2 = await _siapkan(db, klien, kepala_admin, dunia_grg)
+    assert (await _simpan(klien, kepala_admin, d2, o2, [rr2[250], rr2[180], rr2[170]])).status_code == 200
+    asli_sinkron = dk.sinkron
+
+    async def _sinkron_lalu_mulai(plan, **kw):
+        hasil = await asli_sinkron(plan, **kw)
+        if hasil and hasil.get("status") == "draft" and not hasil.get("session_id"):
+            await _mulai_sesi_palsu(db, hasil["id"], "rvs_grg3_u14b")
+        return hasil
+    monkeypatch.setattr(dk, "sinkron", _sinkron_lalu_mulai)
+    r = await klien.post(_url(o2, "/cancel"), headers=kepala_admin, json={"alasan": "salah pilih roll"})
+    monkeypatch.setattr(dk, "sinkron", asli_sinkron)
+    assert r.status_code == 200, r.text
+    p = r.json()["plan"]
+    assert (p["status"], p["cancel"]["alasan"], p["session_id"]) == ("cancelled", "salah pilih roll", "rvs_grg3_u14b")
+    sesi = await db.rfid_verify_sessions.find_one({"id": "rvs_grg3_u14b"}, {"_id": 0})
+    assert (sesi["status"], sesi["cancel_reason"]) == ("cancelled", "salah pilih roll"), sesi
+
+    # (c) kirim: sesi dimulai saat `issue_step` berjalan (sesudah pemeriksaan awal kirim)
+    d3, rr3, o3 = await _siapkan(db, klien, kepala_admin, dunia_grg)
+    tiga = [rr3[250], rr3[180], rr3[170]]
+    assert (await _simpan(klien, kepala_admin, d3, o3, tiga)).status_code == 200
+    asli_issue = mos.issue_step
+
+    async def _issue_lalu_mulai(*a, **kw):
+        hasil = await asli_issue(*a, **kw)
+        await _mulai_sesi_palsu(db, (await dk.aktif_untuk(o3["id"], 1))["id"], "rvs_grg3_u14c")
+        return hasil
+    monkeypatch.setattr(mos, "issue_step", _issue_lalu_mulai)
+    r = await _kirim(klien, kepala_admin, o3)
+    monkeypatch.setattr(mos, "issue_step", asli_issue)
+    assert r.status_code == 200, r.text
+    p = await db.makloon_issue_plans.find_one({"mko_id": o3["id"]}, {"_id": 0})
+    assert p["status"] == "issued" and "aktif" not in p and sorted(p["issued"]["roll_ids"]) == sorted(
+        x["id"] for x in tiga), p
+    assert "daftar berubah saat kirim (status draft → loading" in p["history"][-1]["note"], p["history"][-1]
+    assert await _status_sesi(db, "rvs_grg3_u14c") == "cancelled"
+    assert (await _langkah(db, o3))["status"] == "issued"
+
+
+async def test_GRG3_U15_rev_setujui_kirim(klien, kepala_admin, db, dunia_grg):
+    """Perbaikan review 2 — `rev` opsional di setujui & kirim: `rev` basi → 409 `DAFTAR_KIRIM_BERUBAH` tanpa tulisan;
+    `rev` sama → lolos. Daftar 620 (rev 1) diganti 250 + 240 + 170 = 660 (rev 2, > atas 618)."""
+    d, rr, o = await _siapkan(db, klien, kepala_admin, dunia_grg)
+    assert (await _simpan(klien, kepala_admin, d, o, [rr[250], rr[240], rr[130]])).status_code == 200
+    r = await _simpan(klien, kepala_admin, d, o, [rr[250], rr[240], rr[170]], rev=1)
+    assert r.status_code == 200 and r.json()["plan"]["rev"] == 2, r.text
+    berubah = {"code": "DAFTAR_KIRIM_BERUBAH",
+               "message": "Daftar kirim langkah ini baru saja diubah orang lain — muat ulang."}
+    r = await klien.post(_url(o, "/approve"), headers=kepala_admin, json={"alasan": "mitra minta lebih", "rev": 1})
+    assert r.status_code == 409 and r.json()["detail"] == berubah, r.text
+    assert (await db.makloon_issue_plans.find_one({"mko_id": o["id"]}, {"_id": 0}))["approval"] is None
+    r = await klien.post(_url(o, "/approve"), headers=kepala_admin, json={"alasan": "mitra minta lebih", "rev": 2})
+    assert r.status_code == 200 and r.json()["plan"]["approval"]["qty"] == 660, r.text
+    r = await _kirim(klien, kepala_admin, o, rev=1)
+    assert r.status_code == 409 and r.json()["detail"] == berubah, r.text
+    assert (await _langkah(db, o))["status"] == "pending"
+    for x in (rr[250], rr[240], rr[170]):
+        assert await _status_roll(db, x) == "available"
+    r = await _kirim(klien, kepala_admin, o, rev=2)
+    assert r.status_code == 200 and r.json()["plan"]["status"] == "issued", r.text
+    assert (await _langkah(db, o))["issue_deviation"]["persetujuan"]["sumber"] == "daftar_kirim"
