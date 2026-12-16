@@ -19,12 +19,16 @@ Buku pembantu akun Persediaan Retur Dalam Perjalanan = `return_transit_values` (
   atau kalah melawan pindai terima) → CAS baris `open → lost` → jurnal lewat `post_durable(field="loss_gl_status")` (gagal →
   panel, ulang `post_loss`) → `refresh_goods_stage` → klaim dilepas. Ulang sesudah henti di tengah meneruskan (lokasi
   yang sudah `lost` tidak dipindai lagi).
-* `reverse_settlement_stock` — cabang qc2 `return_roll_settlement_service.reverse_all`, per penyelesaian: baris diklaim
-  `reversed` LEBIH DULU (pendaratan yang menyusul tidak lagi menjurnal), lalu jurnal pendaratan/penghapusannya dibalik
-  (`reverse_document` di dalam `post_durable(field="reversal_gl_status")`, lempar bila gagal — pembalikan berhenti dengan
-  kunci saga tertahan; ulang meneruskan baris `reversed` yang pembaliknya belum terbit); roll yang sudah mendarat kembali
-  bernilai nol (`return_intake_service.unvalue`; barangnya tetap di gudang KN).
-* `assert_reversible` — sebelum tulisan pertama pembalikan: 409 `PEMBALIKAN_SUDAH_ADA_NASIB` bila ada nasib QC `done`.
+* `reverse_settlement_stock` — cabang qc2 `return_roll_settlement_service.reverse_all`, per penyelesaian, sesudah uang
+  dibalik dan TIDAK PERNAH melempar karena balapan: status baris diklaim `reversed` dengan CAS pada status yang BERLAKU
+  (dibaca ulang tiap percobaan — pendaratan bersamaan `open → landed` tidak menggagalkan pembalikan), lalu jurnal
+  pendaratan/penghapusannya dibalik (`balik_jurnal`: `reverse_document` di dalam
+  `post_durable(field="reversal_gl_status")`; gagal → `failed` + panel Posting Gagal jenis `return_transit_reversal`,
+  pembalikan tetap selesai); roll yang mendarat kembali bernilai nol (`return_qc2_stock.unvalue_landed`; barangnya tetap
+  di gudang KN). Pendaratan yang masih berjalan saat baris dibalik membatalkan nilainya sendiri dan membalik jurnal yang
+  sempat terbit (`return_qc2_stock._value_landed` / `land_transit`).
+* `assert_reversible` — PERIKSA sebelum klaim pembalikan (tanpa tulisan): 409 `PEMBALIKAN_SUDAH_ADA_NASIB` bila ada nasib
+  QC `done`; periode hari ini tertutup → 409.
 * `incoming_settled` — baris stok "akan datang" retur qc2 yang uangnya sudah diproses (spec §11 M5).
 """
 import logging
@@ -50,9 +54,9 @@ PESAN_HILANG_BELUM_BISA = ("Roll {roll} belum punya nilai dalam perjalanan — p
                            "tiba.")
 PESAN_ALASAN_HILANG = "Tulis alasan roll ditandai hilang (minimal 5 huruf)."
 PESAN_SUDAH_NASIB = "Penyelesaian tidak bisa dibalik otomatis: roll {roll} sudah diberi nasib QC. Koreksi lewat jurnal."
-PESAN_SEDANG_DINILAI = "Roll {roll} sedang dinilai karena baru tiba di gudang — ulangi pembalikan sebentar lagi."
 JENIS_PENDARATAN = "nilai barang retur yang tiba"
 JENIS_HILANG = "penghapusan barang retur yang hilang"
+JENIS_PEMBALIKAN = "pembalikan nota kredit retur"
 LABEL_AKAN_DATANG = "Retur sudah dinota-kredit, belum diterima"
 #: lokasi roll yang boleh ditandai hilang: masih di pelanggan / dipegang orang (belum pernah tiba di gudang KN), atau sudah
 #: tercatat `lost` (penyelesaian dibalik lalu diproses ulang, atau henti di tengah → tanpa pindai HLG kedua)
@@ -189,60 +193,78 @@ async def mark_lost(return_id: str, roll_id: str, reason: str, actor: Dict[str, 
 
 # ─── Pembalikan penyelesaian qc2 ────────────────────────────────────────────────────────────────────────────────────
 async def assert_reversible(ret: Dict[str, Any]) -> None:
-    """PERIKSA pembalikan qc2 (tanpa tulisan): roll yang sudah diberi nasib QC → 409 `PEMBALIKAN_SUDAH_ADA_NASIB` (P14);
-    roll yang sedang dinilai karena baru tiba → `ValueError` (ulangi sebentar lagi)."""
+    """PERIKSA pembalikan qc2 (tanpa tulisan, sebelum klaim): roll yang sudah diberi nasib QC → 409
+    `PEMBALIKAN_SUDAH_ADA_NASIB` (P14); periode buku hari ini tertutup untuk PT retur → 409 (`02_STANDAR` §1 P2 — jurnal
+    pembalik bertanggal hari ini)."""
+    from services.book_date import periksa_periode_dokumen_409
     fate = await db.return_roll_fates.find_one({"return_id": ret["id"], "status": "done"},
                                                {"_id": 0, "roll_id": 1, "roll_no": 1})
     if fate:
         no = fate.get("roll_no") or await _roll_no(fate.get("roll_id") or "")
         raise galat(409, "PEMBALIKAN_SUDAH_ADA_NASIB", PESAN_SUDAH_NASIB.format(roll=no))
-    sibuk = await db[COLL].find_one({"return_id": ret["id"], "status": "landed", "value_state": rq2.VALUE_CLAIMED},
-                                    {"_id": 0, "roll_no": 1, "roll_id": 1})
-    if sibuk:
-        raise ValueError(PESAN_SEDANG_DINILAI.format(roll=sibuk.get("roll_no") or sibuk.get("roll_id")))
+    await periksa_periode_dokumen_409(ret.get("entity_id") or "", None, jenis=JENIS_PEMBALIKAN)
 
 
-async def _balik_jurnal(tid: str, dari: str, why: str, actor: str) -> None:
-    """Jurnal pendaratan (`landed`) / penghapusan (`lost`) baris transit dibalik lewat `post_durable`
-    (`reversal_gl_status`); gagal → lempar (pembalikan penyelesaian berhenti, kunci saga tertahan). Belum pernah terbit →
-    `not_required`. Baris `open` tidak punya jurnal sendiri (nilainya ikut jurnal nota kredit yang dibalik)."""
+async def balik_jurnal(tr: Dict[str, Any], actor: str, why: str, *, raise_on_fail: bool = False) -> None:
+    """Jurnal pendaratan (`reversed_from = landed`) / penghapusan (`lost`) baris transit yang sudah `reversed` dibalik lewat
+    `post_durable(field="reversal_gl_status")`; idempoten (`reverse_document` sekali per jurnal). Gagal → `failed` (panel
+    Posting Gagal `return_transit_reversal`; lempar hanya bila `raise_on_fail`, dipakai ulang panel). Jurnal belum pernah
+    terbit → `not_required`. Baris dari `open` tidak punya jurnal sendiri (nilainya ikut jurnal nota kredit)."""
     from services import gl_service as gl
+    tid, dari = tr["id"], tr.get("reversed_from") or ""
     if dari == "landed":
         await gl.post_durable(
             COLL, tid, lambda: gl.reverse_document("return_transit_landing", tid, reason=why, actor_name=actor),
-            source_type="return_transit_landing_reversal", source_id=tid, field="reversal_gl_status", raise_on_fail=True)
+            source_type="return_transit_landing_reversal", source_id=tid, field="reversal_gl_status",
+            raise_on_fail=raise_on_fail)
     elif dari == "lost":
         await gl.post_durable(
             COLL, tid, lambda: gl.reverse_document("return_transit_loss", tid, reason=why, actor_name=actor),
-            source_type="return_transit_loss_reversal", source_id=tid, field="reversal_gl_status", raise_on_fail=True)
+            source_type="return_transit_loss_reversal", source_id=tid, field="reversal_gl_status",
+            raise_on_fail=raise_on_fail)
+
+
+async def _baris_penyelesaian(return_id: str, settlement_id: str) -> List[Dict[str, Any]]:
+    return await db[COLL].find({"return_id": return_id, "settlement_id": settlement_id}, {"_id": 0}).to_list(500)
+
+
+async def _klaim_balik(tr: Dict[str, Any], actor: str, why: str, at: str) -> Optional[Dict[str, Any]]:
+    """CAS status → `reversed` pada status yang BERLAKU (dibaca ulang tiap percobaan): pendaratan bersamaan
+    (`open → landed`) tidak menggagalkan pembalikan. Status hanya maju (`open → landed | lost → reversed`; Tandai hilang
+    tertahan kunci saga pembalikan) → cukup ≤ 3 percobaan. → baris `reversed`, atau None (status lain / tak terduga)."""
+    for _ in range(3):
+        asal = tr.get("status")
+        if asal == "reversed":
+            return tr
+        if asal not in ("open", "landed", "lost"):
+            return None
+        res = await db[COLL].find_one_and_update(
+            {"id": tr["id"], "status": asal},
+            {"$set": {"status": "reversed", "reversed_from": asal, "reversed_at": at, "reversed_by": actor,
+                      "reversal_reason": why, "updated_at": at}},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        if res:
+            return res
+        tr = await db[COLL].find_one({"id": tr["id"]}, {"_id": 0}) or {}
+    _log.error("[rqc] baris transit %s tidak bisa dibalik (status terus berubah) — INV-RQC-02", tr.get("id"))
+    return None
 
 
 async def reverse_settlement_stock(ret: Dict[str, Any], settlement_id: str, actor: str, reason: str) -> Dict[str, Any]:
     """Nilai dalam perjalanan satu penyelesaian ikut dibalik (lihat docstring modul): `open` → `reversed`; `landed` →
     `reversed` + jurnal pendaratan dibalik + roll mendarat kembali bernilai nol; `lost` → `reversed` + jurnal
-    penghapusan dibalik (lokasi `lost` tetap: fakta fisik). → `{"reversed": [...], "unvalued": [roll id]}`."""
-    from services.roll_service import rebuild_balance
+    penghapusan dibalik (lokasi `lost` tetap: fakta fisik). Idempoten (baris `reversed` yang pembaliknya belum terbit
+    diteruskan). Tidak melempar karena balapan atau jurnal gagal. → `{"reversed": [...], "unvalued": [roll id]}`."""
     at, why = now_iso(), reason or "Koreksi penyelesaian retur"
     out: Dict[str, Any] = {"reversed": [], "unvalued": []}
-    for tr in await db[COLL].find({"return_id": ret["id"], "settlement_id": settlement_id}, {"_id": 0}).to_list(500):
-        asal = tr.get("status")
-        if asal in ("open", "landed", "lost"):
-            tr = await db[COLL].find_one_and_update(
-                {"id": tr["id"], "status": asal},
-                {"$set": {"status": "reversed", "reversed_from": asal, "reversed_at": at, "reversed_by": actor,
-                          "reversal_reason": why, "updated_at": at}},
-                projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-            if not tr:
-                raise ValueError("Nilai dalam perjalanan retur ini berubah bersamaan — ulangi pembalikan.")
-        elif asal != "reversed":
+    for tr in await _baris_penyelesaian(ret["id"], settlement_id):
+        tr = await _klaim_balik(tr, actor, why, at)
+        if not tr:
             continue
         if tr.get("reversal_gl_status") not in ("posted", "not_required"):
-            await _balik_jurnal(tr["id"], tr.get("reversed_from") or "", why, actor)
-        roll = await db.inventory_rolls.find_one({"id": tr.get("landed_roll_id") or "__tidak_ada__"}, {"_id": 0}) \
-            if tr.get("reversed_from") == "landed" else None
-        if roll and await _intake.unvalue(roll, actor, why):
-            await rebuild_balance(roll.get("product_id"), roll.get("warehouse_id"), roll.get("owner_entity_id", ""))
-            out["unvalued"].append(roll["id"])
+            await balik_jurnal(tr, actor, why)
+        if tr.get("reversed_from") == "landed" and await rq2.unvalue_landed(tr, actor, why):
+            out["unvalued"].append(tr.get("landed_roll_id"))
         out["reversed"].append(_ringkas(tr))
     return out
 

@@ -583,9 +583,13 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
                                order_id=ret["order_id"])
         await db.credit_notes.update_one({"id": cn["id"]}, {"$set": {"status": "void", "reversed": True, "reversed_at": now,
                                                                   "reversal_reason": reason, "updated_at": now}})
-    if qc2:   # RQC-T5 — nilai dalam perjalanan: open/landed/lost → reversed (+ jurnalnya dibalik)
-        for e in events:
-            await _rq2t.reverse_settlement_stock(ret, e["id"], actor, reason)
+    if qc2:   # RQC-T5 — nilai dalam perjalanan: open/landed/lost → reversed (+ jurnalnya dibalik); tak melempar karena
+        try:  # balapan/jurnal gagal. Galat tak terduga → kunci dilepas: langkah uang di atas idempoten, ulang meneruskan.
+            for e in events:
+                await _rq2t.reverse_settlement_stock(ret, e["id"], actor, reason)
+        except Exception:
+            await saga.release("sales_returns", rid)
+            raise
     combos = set()
     fully = ret.get("status") in st.SETTLED_STATES
     from services import return_intake_service as _intake

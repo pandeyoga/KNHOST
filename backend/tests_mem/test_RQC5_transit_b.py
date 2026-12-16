@@ -20,8 +20,9 @@ from typing import Any, Dict
 import pytest
 
 from pembantu import buka_periode, jurnal_dari, saldo_akun, tutup_periode
-from pembantu_rqc import (KSC, akun_jurnal, ambil, balik, buat_qc2, dunia_rqc, larik_bertapis, nyalakan_qc2,
-                          proses_uang, setujui, tandai_hilang, transit_terbuka, vdi)
+from pembantu_rqc import (KSC, akun_jurnal, balik, baris_panel, dunia_rqc, larik_bertapis, nyalakan_qc2, proses_uang,
+                          roll_retur, tandai_hilang, transit_terbuka, vdi)
+from pembantu_rqc import disetujui_dibawa as disetujui
 
 BAG: Dict[str, Any] = {}
 TRANSIT = "1-1320"
@@ -42,24 +43,6 @@ async def _qc2(aplikasi):
 
 async def retur(db, rid: str) -> Dict[str, Any]:
     return await db.sales_returns.find_one({"id": rid}, {"_id": 0})
-
-
-async def disetujui(klien, sesi, kepala_admin, d, kode: str, **kw) -> str:
-    """Retur qc2 satu roll, disetujui, rollnya dibawa ekspedisi (belum di gudang KN). → id retur."""
-    h = await sesi(d["sales"])
-    [ret] = await buat_qc2(klien, h, d, [{"kode": kode, **kw}])
-    await setujui(klien, kepala_admin, ret["id"])
-    await ambil(klien, h, ret["id"], d["rolls"][kode]["roll_no"], holder_type="ekspedisi", holder_name="JNE")
-    return ret["id"]
-
-
-async def roll_retur(db, rid: str):
-    return await db.inventory_rolls.find({"return_intake.return_id": rid}, {"_id": 0}).to_list(10)
-
-
-async def baris_panel(klien, h, kind: str, tid: str):
-    items = (await klien.get(PANEL, headers=h, params={"kind": kind, "page_size": 200})).json()["items"]
-    return next((x for x in items if x["id"] == tid), None)
 
 
 # ═══ U2 — balapan nota kredit vs pindai terima: tepat satu penilaian, satu jurnal pendaratan ═════════════════════════
@@ -106,7 +89,7 @@ async def test_RQC5_U2_balapan_terima_sebelum_baris_transit(klien, sesi, kepala_
         [tv] = await db.return_transit_values.find({"return_id": rid}, {"_id": 0}).to_list(5)
         # (a) pindai tidak menemukan baris transit; langkah stok mendaratkannya. (b) kait pindai yang mendaratkan.
         assert [x["id"] for x in out["transit_landed"]] == ([tv["id"]] if sela else []), out
-        [roll_kn] = await roll_retur(db, rid)
+        [roll_kn] = await roll_retur(rid)
         assert (roll_kn["return_intake"]["state"], roll_kn["unit_cost"], roll_kn["length_remaining"]) == (
             "valued", 30_000, qty), roll_kn
         assert (tv["status"], tv["value_state"], tv["gl_status"], tv["landed_roll_id"]) == (
@@ -133,7 +116,7 @@ async def test_RQC5_U10_pendaratan_periode_tertutup(klien, sesi, kepala_admin, d
     try:
         out = await journey.scan(rid, "received", [r2["roll_no"]], d["rcm"], "uji", sekarang=JAM)
         assert out["transit_landed"] == [], out   # pindai fisik tetap tercatat
-        [anak] = await roll_retur(db, rid)
+        [anak] = await roll_retur(rid)
         assert (anak["return_intake"]["state"], anak["unit_cost"]) == ("received", 0), anak   # PERIKSA dulu: tanpa nilai
         tv = await db.return_transit_values.find_one({"id": tv["id"]}, {"_id": 0})
         assert (tv["status"], tv["value_state"], tv["gl_status"]) == ("open", "pending", "failed"), tv
@@ -142,7 +125,7 @@ async def test_RQC5_U10_pendaratan_periode_tertutup(klien, sesi, kepala_admin, d
         assert await baris_panel(klien, kepala_admin, "return_transit_value", tv["id"])
         r = await klien.post(f"{PANEL}/return_transit_value/{tv['id']}/retry", headers=kepala_admin)
         assert r.status_code == 409, r.text   # periode masih tertutup → ulang ditolak tanpa tulisan
-        [anak] = await roll_retur(db, rid)
+        [anak] = await roll_retur(rid)
         assert (anak["return_intake"]["state"], anak["unit_cost"]) == ("received", 0), anak
         assert (await db.return_transit_values.find_one({"id": tv["id"]}, {"_id": 0}))["status"] == "open"
     finally:
@@ -150,7 +133,7 @@ async def test_RQC5_U10_pendaratan_periode_tertutup(klien, sesi, kepala_admin, d
     assert await vdi().inv_rqc_02(db) == []   # baris `open` berpenanda gagal tetap dihitung di akun transit
     r = await klien.post(f"{PANEL}/return_transit_value/{tv['id']}/retry", headers=kepala_admin)
     assert r.status_code == 200, r.text
-    [anak] = await roll_retur(db, rid)
+    [anak] = await roll_retur(rid)
     assert (anak["return_intake"]["state"], anak["unit_cost"]) == ("valued", 30_000), anak
     tv = await db.return_transit_values.find_one({"id": tv["id"]}, {"_id": 0})
     assert (tv["status"], tv["value_state"], tv["gl_status"], tv["landed_roll_id"]) == (

@@ -802,6 +802,14 @@ async def _retry_return_transit_loss(doc: Dict[str, Any], actor: Dict[str, Any])
     await rq2t.post_loss(doc, raise_on_fail=True)
 
 
+async def _retry_return_transit_reversal(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC-T5 (perbaikan review) — ulang pembalik jurnal pendaratan / penghapusan baris transit yang ikut dibalik bersama
+    penyelesaian qc2 (`return_qc2_transit.balik_jurnal`, idempoten: `reverse_document` sekali per jurnal)."""
+    from services import return_qc2_transit as rq2t
+    await rq2t.balik_jurnal(doc, (actor or {}).get("name", ""),
+                            doc.get("reversal_reason") or "Koreksi penyelesaian retur", raise_on_fail=True)
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -1161,6 +1169,15 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "error_field": "loss_gl_error", "failed_at_field": "loss_gl_failed_at", "doc_type": "",
         "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
         "posters": ("post_return_transit_loss",), "retry": _retry_return_transit_loss},
+    # ── RQC-T5 (perbaikan review) — penyelesaian qc2 dibalik: pembalik jurnal pendaratan / penghapusan baris transitnya
+    #    gagal → baris panel (`reversal_gl_status`); pembalikan penyelesaian tetap selesai (kunci saga dilepas). ──
+    "return_transit_reversal": {
+        "label": "Pembalik Retur Dalam Perjalanan (Penyelesaian Dibalik)", "collection": "return_transit_values",
+        "failed_query": {"status": "reversed", "reversal_gl_status": "failed"}, "entity_field": "entity_id",
+        "number_field": "return_number", "amount_field": "amount", "status_field": "reversal_gl_status",
+        "error_field": "reversal_gl_error", "failed_at_field": "reversal_gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
+        "posters": (), "retry": _retry_return_transit_reversal},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}

@@ -28,7 +28,7 @@ import pytest
 
 from pembantu import buka_periode, jurnal_dari, saldo_akun, tutup_periode
 from pembantu_rqc import (KSC, akun_jurnal, ambil, buat_qc2, dunia_rqc, larik_bertapis, nyalakan_qc2, pindai,
-                          proses_uang, setujui, transit_terbuka, uid, vdi)
+                          proses_uang, retur_lama_diperiksa, setujui, transit_terbuka, vdi)
 
 #: id yang dipakai uji lanjutan
 BAG: Dict[str, Any] = {}
@@ -308,19 +308,8 @@ async def test_RQC4_U10_pendaratan_transit_ulang(klien, kepala_admin, db, dunia,
 # ═══ U8 — retur lama tetap izin `approve` (M6) ═════════════════════════════════════════════════════════════════════
 async def test_RQC4_U8_retur_lama_izin_approve(klien, akun, sesi, peran_tanpa_acuan, db, dunia):
     from dependencies import DENIED_HEADER, denied_message
-    from core_utils import now_iso
     rx = dunia["rolls"]["RX"]
-    so = dunia["so"]["lain"]
-    sr = uid("sr")
-    await db.sales_returns.insert_one({
-        "id": sr, "number": f"RJ/RQC4/{sr[-6:]}", "entity_id": KSC, "status": "inspected", "order_id": so["id"],
-        "order_number": so["number"], "customer_id": dunia["lain"]["id"], "customer_name": "Toko Lain",
-        "attachments": [{"id": "att_rqc4", "name": "foto.jpg"}], "created_at": now_iso(),
-        "roll_locations": {rx["id"]: {"stage": "received", "warehouse_id": dunia["gdj"]}},
-        "items": [{"product_id": dunia["produk"], "product_name": "Kain Uji RQC", "quantity_returned": 50,
-                   "unit": "yard", "condition": "ok", "reason": "salah warna", "roll_ids": [rx["id"]],
-                   "roll_qtys": {rx["id"]: 50}, "inspection": {"grade": "A", "roll_results": {
-                       rx["id"]: {"grade": "A", "actual_qty": 50, "condition": "ok"}}}}]})
+    sr = await retur_lama_diperiksa(db, dunia)
     h_post = await sesi(await akun(await peran_tanpa_acuan({"sales_return": ["view", "post"]}, label="RQC4 post")))
     h_lihat = await sesi(await akun(await peran_tanpa_acuan({"sales_return": ["view"]}, label="RQC4 lihat")))
     for h in (h_post, h_lihat):   # tanpa `approve` (dengan / tanpa `post`) → kalimat & header 403 lama persis

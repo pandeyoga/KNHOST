@@ -939,9 +939,10 @@ async def reverse_return_settlement(
 ) -> Dict[str, Any]:
     """R5.4 — Batalkan/koreksi retur yang sudah settled: balik JE, hapus roll restock,
     void refund kas & entri store credit, void Credit Note; retur → cancelled (append-only)."""
-    user = await require_permission(request, "sales_return", "approve")
+    user = await _izin_uang(request, return_id)   # RQC-T5 — qc2: koreksi Finance = `post` · alur lama: `approve`
     ctx = await entity_ctx(request)
     existing = await db.sales_returns.find_one({"id": return_id})
+    await qflow.wajib_izin_uang(existing or {}, user)   # RQC-T5 — lama / tidak ada: `approve` + teks 403 lama
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)

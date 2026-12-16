@@ -185,11 +185,24 @@ async def apply_valuation(ret: Dict[str, Any], settlement_id: str, plan: Dict[st
 #: `value_state` baris transit (penilaian roll saat mendarat): pending → valuing (diklaim CAS) → done | failed;
 #: failed → valuing (ulang, diklaim CAS). Hanya pemegang klaim `valuing` yang menilai roll `landed_roll_id`.
 VALUE_PENDING, VALUE_CLAIMED, VALUE_DONE, VALUE_FAILED = "pending", "valuing", "done", "failed"
+#: RQC-T5 — penyelesaian dibalik saat roll sedang dinilai: nilai roll yang baru ditulis dibatalkan (`unvalue_landed`)
+VALUE_CANCELLED = "cancelled"
 
 
 async def _claim(flt: Dict[str, Any], upd: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return await db[COLL].find_one_and_update(flt, {"$set": upd}, projection={"_id": 0},
                                               return_document=ReturnDocument.AFTER)
+
+
+async def unvalue_landed(row: Dict[str, Any], actor: str, why: str) -> bool:
+    """RQC-T5 — roll yang mendarat dari baris transit `row` kembali bernilai nol (`return_intake_service.unvalue`, CAS
+    `valued → received`; barang tetap di gudang KN) + saldo gudang dibangun ulang. Idempoten. → True bila diubah."""
+    from services.roll_service import rebuild_balance
+    roll = await db.inventory_rolls.find_one({"id": row.get("landed_roll_id") or "__tidak_ada__"}, {"_id": 0})
+    if not roll or not await _intake.unvalue(roll, actor, why):
+        return False
+    await rebuild_balance(roll.get("product_id"), roll.get("warehouse_id"), roll.get("owner_entity_id", ""))
+    return True
 
 
 async def _value_landed(ret: Dict[str, Any], cur: Dict[str, Any], at: str, raise_on_fail: bool) -> Dict[str, Any]:
@@ -204,9 +217,16 @@ async def _value_landed(ret: Dict[str, Any], cur: Dict[str, Any], at: str, raise
         _log.error("[rqc] nilai roll transit %s gagal: %s", tid, exc)
         ok, why = False, str(exc)
     if ok:
-        done = await _claim({"id": tid, "value_state": VALUE_CLAIMED},
+        done = await _claim({"id": tid, "status": "landed", "value_state": VALUE_CLAIMED},
                             {"value_state": VALUE_DONE, "valued_at": at, "updated_at": at})
-        return done or await db[COLL].find_one({"id": tid}, {"_id": 0}) or cur
+        if done:
+            return done
+        now_row = await db[COLL].find_one({"id": tid}, {"_id": 0}) or cur
+        if now_row.get("status") == "reversed":   # RQC-T5 — penyelesaian dibalik selagi dinilai: nilai ikut batal
+            await unvalue_landed(now_row, cur.get("landed_by") or "", "Penyelesaian retur dibalik saat roll dinilai")
+            await db[COLL].update_one({"id": tid, "value_state": VALUE_CLAIMED},
+                                      {"$set": {"value_state": VALUE_CANCELLED, "updated_at": at}})
+        return await db[COLL].find_one({"id": tid}, {"_id": 0}) or now_row
     await _gagal_nilai(tid, why, at)
     if raise_on_fail:
         raise RuntimeError(f"Nilai roll gagal ditulis: {why}")
@@ -254,4 +274,9 @@ async def land_transit(ret: Dict[str, Any], transit: Dict[str, Any], actor: str,
         return None   # RQC-T5 — dibalik bersamaan (pembalikan penyelesaian, `return_qc2_transit`): tidak dijurnal
     await gl.post_durable(COLL, tid, lambda: gl.post_return_transit_landing(transit=cur),
                           source_type=SOURCE_LANDING, source_id=tid, raise_on_fail=raise_on_fail)
-    return await db[COLL].find_one({"id": tid}, {"_id": 0})
+    akhir = await db[COLL].find_one({"id": tid}, {"_id": 0}) or {}
+    if akhir.get("status") == "reversed":   # RQC-T5 — dibalik di sela cek & jurnal: jurnal yang sempat terbit dibalik
+        from services import return_qc2_transit as rq2t
+        await rq2t.balik_jurnal(akhir, actor, akhir.get("reversal_reason") or "Penyelesaian retur dibalik bersamaan")
+        return None
+    return akhir

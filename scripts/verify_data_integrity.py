@@ -5421,31 +5421,38 @@ async def inv_rqc_01(db) -> List[str]:
     return out
 
 
-def _transit_masih_di_akun(t: Dict[str, Any]) -> bool:
-    """RQC-T5 — nilai baris `return_transit_values` MASIH di akun Persediaan Retur Dalam Perjalanan: `open`; `landed` yang
-    jurnal pendaratannya belum terbit (nilai roll belum `done` atau `gl_status` bukan `posted`); `lost` yang jurnal
-    penghapusannya belum terbit. `reversed` = nol (jurnal nota kredit + jurnal turunannya sudah dibalik)."""
-    st_ = t.get("status")
-    return (st_ == "open"
-            or (st_ == "landed" and (t.get("value_state") != "done" or t.get("gl_status") != "posted"))
-            or (st_ == "lost" and t.get("loss_gl_status") != "posted"))
+def _transit_di_akun_sen(t: Dict[str, Any]) -> int:
+    """RQC-T5 — sisa nilai baris `return_transit_values` di akun Persediaan Retur Dalam Perjalanan (sen, bertanda): `open`
+    = +nilai; `landed` yang jurnal pendaratannya belum terbit (nilai roll belum `done` atau `gl_status` bukan `posted`) =
+    +nilai; `lost` yang jurnal penghapusannya belum terbit = +nilai; `reversed` = nol (jurnal nota kredit dan jurnal
+    turunannya sudah dibalik) KECUALI pembalik jurnal pendaratan/penghapusan yang sudah terbit belum terbit
+    (`reversal_gl_status` gagal/kosong — panel Posting Gagal) = −nilai (kreditnya masih di akun)."""
+    from core_utils import to_cents
+    st_, nilai = t.get("status"), to_cents(float(t.get("amount") or 0))
+    if st_ == "open" or (st_ == "landed" and (t.get("value_state") != "done" or t.get("gl_status") != "posted")) \
+            or (st_ == "lost" and t.get("loss_gl_status") != "posted"):
+        return nilai
+    if st_ == "reversed" and t.get("reversal_gl_status") not in ("posted", "not_required"):
+        asal = t.get("reversed_from")
+        if (asal == "landed" and t.get("gl_status") == "posted") or (asal == "lost" and t.get("loss_gl_status") == "posted"):
+            return -nilai
+    return 0
 
 
 async def inv_rqc_02(db) -> List[str]:
     """INV-RQC-02 (RQC-T5, spec §6.2/§7/§13) — buku pembantu akun Persediaan Retur Dalam Perjalanan: per PT, Σ `amount`
-    baris `return_transit_values` yang nilainya masih di akun itu (`_transit_masih_di_akun`) = saldo akun pemetaan
+    baris `return_transit_values` yang nilainya masih di akun itu (`_transit_di_akun_sen`) = saldo akun pemetaan
     `retur.persediaan_perjalanan` (semua kode pemetaannya, `report_basis.saldo_akun_sen`), dalam sen. Juga pelanggaran:
     baris `landed` yang tertahan `value_state = valuing` (proses mati di tengah penilaian — tidak tampil di panel Posting
     Gagal) dan baris `open` yang rollnya sudah di karantina retur tanpa penanda gagal (pendaratan terlewat).
     → daftar pelanggaran (kosong = valid); bisa dipanggil langsung."""
     sys.path.insert(0, str(ROOT / "backend"))
-    from core_utils import to_cents
     from services import report_basis as rb
     out: List[str] = []
     per_pt: Dict[str, int] = {}
     async for t in db.return_transit_values.find({}, {"_id": 0}):
         eid = t.get("entity_id") or ""
-        per_pt[eid] = per_pt.get(eid, 0) + (to_cents(float(t.get("amount") or 0)) if _transit_masih_di_akun(t) else 0)
+        per_pt[eid] = per_pt.get(eid, 0) + _transit_di_akun_sen(t)
         label = f"{t.get('return_number') or t.get('return_id')} roll {t.get('roll_no') or t.get('roll_id')}"
         if t.get("status") == "landed" and t.get("value_state") == "valuing":
             out.append(f"{label}: tertahan 'sedang dinilai' — nilai roll {t.get('landed_roll_id')} belum tuntas")

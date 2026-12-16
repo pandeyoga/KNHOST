@@ -26,10 +26,9 @@ Fungsi biasa, bukan fixture. Spesifikasi `docs/superpowers/specs/2026-12-16-retu
   invarian data (RQC-T4).
 * `larik_bertapis()` — penyesuai database tiruan untuk `update_one(..., array_filters=…)` dan penanda posisi `$` di luar
   `$set` (dipakai `_apply` penyelesaian per roll; mongomock belum mendukung keduanya) (RQC-T4).
-* `retur_a_dinota(klien, h_sales, h, dunia)` — keadaan U4 Task 4: retur A diproses Finance, R1 bernilai di GDJ, R2 transit
-  `open` (RQC-T5).
-* `tandai_hilang(klien, h, ret_id, roll_id, reason)`, `balik(klien, h, ret_id)` — respons mentah `POST …/qc2/rolls/{roll}/lost`
-  dan `POST …/reverse` (RQC-T5).
+* RQC-T5: `tandai_hilang`, `balik` (respons mentah `…/qc2/rolls/{roll}/lost`, `…/reverse`); `retur_lama_diperiksa`
+  (retur alur lama `inspected` siap diselesaikan); `disetujui_dibawa` (retur qc2 satu roll disetujui, dibawa
+  ekspedisi); `roll_retur` (roll karantina retur); `baris_panel` (baris panel Posting Gagal).
 """
 import itertools
 import re
@@ -268,18 +267,43 @@ async def proses_uang(klien, h, ret_id: str, keputusan: Dict[str, str], payout: 
         "rolls": [{"roll_id": r, "outcome": o} for r, o in keputusan.items()], "payout": payout, **kw})
 
 
-async def retur_a_dinota(klien, h_sales, h, dunia: Dict[str, Any]) -> str:
-    """RQC-T5 — keadaan U4 Task 4 (contoh §7, Ruling R2): retur A (R1 utuh 100 yd + R2 dipotong perkiraan 50 yd)
-    disetujui, kedua roll diambil sales, R1 diterima di GDJ, Finance Store Credit untuk keduanya → R1 bernilai di GDJ
-    (3.000.000), R2 masih dibawa sales → nilai dalam perjalanan 1.500.000 `open`. → id retur."""
-    r1, r2 = dunia["rolls"]["R1"], dunia["rolls"]["R2"]
-    [ret] = await buat_qc2(klien, h_sales, dunia, [{"kode": "R1"}, {"kode": "R2", "cut": True, "est": 50}])
+async def retur_lama_diperiksa(db, dunia: Dict[str, Any], kode: str = "RX", qty: float = 50) -> str:
+    """RQC-T4/T5 — retur ALUR LAMA (tanpa `flow`) berstatus `inspected` atas roll `kode` (Toko Lain), sudah diterima di
+    GDJ dan lulus QC grade A (siap diselesaikan per roll dengan izin `approve`). → id retur."""
+    roll, so = dunia["rolls"][kode], dunia["so"]["lain"]
+    sr = uid("sr")
+    await db.sales_returns.insert_one({
+        "id": sr, "number": f"RJ/RQC/{sr[-6:]}", "entity_id": dunia["entity_id"], "status": "inspected",
+        "order_id": so["id"], "order_number": so["number"], "customer_id": dunia["lain"]["id"],
+        "customer_name": "Toko Lain", "attachments": [{"id": "att_rqc4", "name": "foto.jpg"}], "created_at": now_iso(),
+        "roll_locations": {roll["id"]: {"stage": "received", "warehouse_id": dunia["gdj"]}},
+        "items": [{"product_id": dunia["produk"], "product_name": "Kain Uji RQC", "quantity_returned": qty,
+                   "unit": "yard", "condition": "ok", "reason": "salah warna", "roll_ids": [roll["id"]],
+                   "roll_qtys": {roll["id"]: qty}, "inspection": {"grade": "A", "roll_results": {
+                       roll["id"]: {"grade": "A", "actual_qty": qty, "condition": "ok"}}}}]})
+    return sr
+
+
+async def disetujui_dibawa(klien, sesi, h, dunia: Dict[str, Any], kode: str, **kw: Any) -> str:
+    """RQC-T5 — retur qc2 satu roll `kode` (`kw` = `cut`, `est`, …), disetujui `h`, rollnya dibawa ekspedisi "JNE" (belum
+    di gudang KN). → id retur."""
+    h_sales = await sesi(dunia["sales"])
+    [ret] = await buat_qc2(klien, h_sales, dunia, [{"kode": kode, **kw}])
     await setujui(klien, h, ret["id"])
-    await ambil(klien, h_sales, ret["id"], [r1["roll_no"], r2["roll_no"]])
-    await pindai(klien, h, ret["id"], "received", r1["roll_no"], dunia["gdj"])
-    r = await proses_uang(klien, h, ret["id"], {r1["id"]: "store_credit", r2["id"]: "store_credit"})
-    assert r.status_code == 200, r.text
+    await ambil(klien, h_sales, ret["id"], dunia["rolls"][kode]["roll_no"], holder_type="ekspedisi", holder_name="JNE")
     return ret["id"]
+
+
+async def roll_retur(ret_id: str) -> List[Dict[str, Any]]:
+    """RQC-T5 — roll karantina retur (diterima / bernilai) milik retur ini."""
+    return await _db.inventory_rolls.find({"return_intake.return_id": ret_id}, {"_id": 0}).to_list(10)
+
+
+async def baris_panel(klien, h, kind: str, doc_id: str) -> Optional[Dict[str, Any]]:
+    """RQC-T5 — baris panel Posting Gagal jenis `kind` untuk dokumen `doc_id` (None bila tidak ada)."""
+    r = await klien.get("/api/finance/posting-failures", headers=h, params={"kind": kind, "page_size": 200})
+    assert r.status_code == 200, r.text
+    return next((x for x in r.json()["items"] if x["id"] == doc_id), None)
 
 
 async def tandai_hilang(klien, h, ret_id: str, roll_id: str, reason: str = "hilang di ekspedisi JNE"):

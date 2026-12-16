@@ -5,7 +5,7 @@ Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §5
 §11 M5, §12 (`HILANG_BELUM_BISA`, `PEMBALIKAN_SUDAH_ADA_NASIB`), §14 P8/P14. Dunia uji `pembantu_rqc.dunia_rqc` (ent_ksc,
 sakelar `returns.alur_dua_tahap` nyala; SO lunas PPN 11 %, harga neto 50.000/yd, potret HPP Surat Jalan 30.000/yd).
 
-Keadaan awal = keadaan U4 Task 4 (`pembantu_rqc.retur_a_dinota`, Ruling R2): retur A (R1 utuh 100 yd + R2 dipotong
+Keadaan awal = keadaan U4 Task 4 (fixture `retur_a`, Ruling R2): retur A (R1 utuh 100 yd + R2 dipotong
 perkiraan 50 yd) disetujui, kedua roll diambil sales, R1 diterima di GDJ, Finance Store Credit → R1 bernilai di GDJ
 (Dr 1-1300 3.000.000), R2 masih dibawa sales → transit 1.500.000 `open` (Dr 1-1320 1.500.000). Urutan berkas: U9, U1, U3,
 U4, U7, U6, U5, U8 (U9 sebelum R2 tiba; U7 sebelum ada transit lain sehingga saldo 1-1320 PT = 0).
@@ -30,7 +30,7 @@ import pytest
 
 from pembantu import jurnal_dari, saldo_akun
 from pembantu_rqc import (KSC, akun_jurnal, ambil, balik, buat_qc2, dunia_rqc, larik_bertapis, nyalakan_qc2, pindai,
-                          proses_uang, retur_a_dinota, setujui, tandai_hilang, transit_terbuka, uid, vdi)
+                          proses_uang, setujui, tandai_hilang, transit_terbuka, uid, vdi)
 
 #: id yang dipakai uji lanjutan
 BAG: Dict[str, Any] = {}
@@ -59,7 +59,16 @@ async def h_sales(sesi, dunia):
 
 @pytest.fixture(scope="module")
 async def retur_a(klien, h_sales, kepala_admin, dunia):
-    return await retur_a_dinota(klien, h_sales, kepala_admin, dunia)
+    """Keadaan U4 Task 4: retur A (R1 utuh + R2 dipotong perkiraan 50) disetujui, kedua roll diambil sales, R1 diterima
+    di GDJ, Finance Store Credit → R1 bernilai di GDJ, R2 transit 1.500.000 `open`."""
+    r1, r2 = dunia["rolls"]["R1"], dunia["rolls"]["R2"]
+    [ret] = await buat_qc2(klien, h_sales, dunia, [{"kode": "R1"}, {"kode": "R2", "cut": True, "est": 50}])
+    await setujui(klien, kepala_admin, ret["id"])
+    await ambil(klien, h_sales, ret["id"], [r1["roll_no"], r2["roll_no"]])
+    await pindai(klien, kepala_admin, ret["id"], "received", r1["roll_no"], dunia["gdj"])
+    r = await proses_uang(klien, kepala_admin, ret["id"], {r1["id"]: "store_credit", r2["id"]: "store_credit"})
+    assert r.status_code == 200, r.text
+    return ret["id"]
 
 
 async def retur(db, rid: str) -> Dict[str, Any]:
