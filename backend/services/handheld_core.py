@@ -77,6 +77,13 @@ DEFAULT_PROFILE: Dict[str, Any] = {
 PROFILE_LIMITS = {"power_dbm": (5, 30), "write_power_dbm": (5, 30), "locate_power_dbm": (5, 30), "session": (0, 3),
                   "locate_hold_ms": (500, 10000)}
 
+# GRG — jenis tugas C5 "Keluar · Makloon" (cek muat daftar kirim bahan makloon, spec greige-keluar-per-yard §8.1) +
+# bawaan radio = baris muat (K-RFID-13: cek muat ±2 m). Ditambahkan ke dict yang SAMA (KINDS & profil dibaca saat
+# dipakai, tidak ada turunan yang dibentuk saat impor); urutan 9 → delapan jenis lama tetap di urutannya (APK lama).
+KINDS["outbound_makloon"] = {"label": "Keluar · Makloon", "hint": "Cek muat kirim bahan ke mitra makloon",
+                             "perm": ("wms", "update"), "complete": True, "order": 9}
+DEFAULT_PROFILE["rfid"]["range"]["outbound_makloon"] = dict(_RANGE_MUAT)
+
 
 def err(status: int, code: str, message: str, retryable: bool = False, **details: Any) -> HTTPException:
     """Galat terstruktur (pola kontrak V2): {detail: {code, message, retryable, details}}."""

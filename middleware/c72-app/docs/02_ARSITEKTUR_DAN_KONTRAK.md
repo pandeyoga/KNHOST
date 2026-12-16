@@ -70,11 +70,58 @@ Izin jenis tugas = izin endpoint web asal: `putaway_in`/`outbound_*` → `wms.up
 `cutting`/`cycle_count`/`print_verify` → `wms.scan`; `registration` → `inventory.cycle_count`.
 
 `doc_id`: PA id · transfer id · `<order_id>~<warehouse_id>` (cek muat) · warehouse id (opname) · print job id · task id
-(potong) · sesi pendaftaran id.
+(potong) · sesi pendaftaran id · id daftar kirim `mip_…` (kirim makloon, §4a).
 
 **Snapshot** (`expected`): `version` = sidik STRUKTUR (anggota + dokumen terbuka/tertutup + sesi), bukan progres;
 `rows[] {roll_id, roll_no, epc, state: pending|done|exception|returned, sku, product_name, qty, unit, lot, bin_code}`,
 `untagged[]`, `counts`, `qty_by_unit`, `closed`, `needs_start`, `session_id`, `labels_allowed`, `registration{}`/`task{}`.
+
+## 4a. Jenis `outbound_makloon` — Kirim makloon (APK 0.3.0-lab, GRG)
+Cek muat daftar kirim roll utuh ke mitra makloon (spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md`
+§8). Tugas ini **hanya merekam bukti**; kirim bahan tetap dari web (`makloon_order.issue`).
+- **Jenis** (`kinds[]`): `{"code": "outbound_makloon", "label": "Keluar · Makloon", "hint": "Cek muat kirim bahan ke mitra
+  makloon", "complete": true}`, urutan 9, izin `wms.update` (sama dengan cek muat SO). Di aplikasi: `TaskKind.OUTBOUND_MAKLOON`
+  (alur BULK, butuh Selesaikan, tidak memutasi saat kirim), ubin **Kirim makloon** (ikon truk).
+- **Kompatibilitas:** server **tidak mengirim** jenis ini (`/device/config`, `/session/start`, `/me`, `/tasks/summary`)
+  bila versi APK yang dilaporkan **di bawah 0.3.0** (APK 0.2.0-lab tidak pernah melihatnya). Versi = `app_version`
+  permintaan itu → laporan terakhir alat → sesi operator; tanpa versi (web, uji) = tampil. Aplikasi melaporkan
+  `BuildConfig.VERSION_NAME` (`0.3.0-lab`) lewat `/device/config?app_version=` dan `/session/start`, jadi sesudah APK
+  dipasang cukup membuka aplikasi (tidak perlu login ulang). `MIN_APP_VERSION` server tetap `0.1.0`; jenis lama dan
+  bentuk jawaban batch/complete jenis lama tidak berubah.
+- **Dokumen** = daftar kirim (`doc_id` = `mip_…`). Baris daftar tugas menambah `subtitle` (`{n} roll · target {T} {unit}
+  (±{p}%)`), `status` `draft | loading | checked` (`Siap muat` / `Sedang dicek` / `Sudah dicek · tunggu kirim di ERP`),
+  `counts_as_task` (hanya `draft`/`loading`), `order {mko_id, step_seq}`, `mko_number`, `target_qty`, `unit`, `toleransi_pct`.
+- **Snapshot** (`expected`): bentuk umum §4 + `labels_allowed: false` dan blok **`makloon`**:
+  ```json
+  "makloon": {"target_qty": 600.0, "unit": "yard", "toleransi_pct": 3.0, "batas_bawah": 582.0, "batas_atas": 618.0,
+              "mitra": "…", "mko_number": "KSC/MKO-00001", "step_seq": 1, "plan_status": "loading",
+              "gerbang_out": false, "last_check": null}
+  ```
+  `rows[].qty` = panjang TERKINI roll (float), `unit`, `lot`, `bin_code`. Tanpa sesi (`draft`/`checked`) → `needs_start`,
+  baris = roll daftar ber-tag aktif `pending`; sesi terbuka → `open` + `pending`/`done`; `issued`/`cancelled` → `closed`,
+  tanpa baris. `last_check` (hasil cek yang berlaku) = `{session_id, result, shipped_qty, shipped_count, kembalikan_count,
+  tidak_dimuat_count, dalam_toleransi, selisih_pct, checked_at}` → banner hasil, angka kartu target (selama sesi belum
+  dibuka lagi; juga di alat lain), dan tombol *Ulang cek muat* saat dibuka ulang.
+  `gerbang_out` = gudang punya gerbang OUT terkonfigurasi → hasil bersih menambah kalimat urutan gerbang.
+- **Batch:** bentuk sama dengan cek muat SO (bacaan + `excluded_reads`/`nearby_reads` + preset/daya, K-RFID-12/14). Label
+  ditolak (`labels_allowed: false`). Alasan Keluarkan `removed` tampil **"Sudah dikembalikan / dikeluarkan dari truk"** di
+  jenis ini (kode server sama dengan SO). Daftar/SPK dibatalkan atau langkah sudah dikirim → `DOC_CLOSED`.
+- **Selesaikan** → `{"status": "accepted", "result": "clean|with_issues|simulated", "session": {…, "matched", "missing",
+  "extra"}, "makloon": {"shipped_qty", "shipped_count", "dalam_toleransi", "selisih_pct", "kembalikan_count"}}`.
+  `matched` = roll daftar terbaca (dicatat keluar), `missing` = tidak dimuat (**tidak** membuat hasil kotor), `extra` =
+  kembalikan (asing kuat yang tidak dikeluarkan + pengecualian yang ditolak ERP). Sesi yang sudah dibatalkan di web →
+  `conflict` `DOC_CLOSED`.
+- **Radio:** baris profil `rfid.range.outbound_makloon` = baris muat (Dekat 8 · Normal 10 · Jauh 14 dBm, preset Dekat,
+  `strong_rssi_dbm` −60); bawaan yang sama di `RangeMode.BUILTIN` bila profil ERP lama tanpa `range`.
+- **Seketika:** topik `makloon-orders` (`TaskKind.liveTopic`), ikut di `LiveClient.HANDHELD_TOPICS`. Layar pindai jenis
+  ini memuat ulang saat ada tulisan web Order Makloon (topik `makloon-orders` tanpa `handheld`, mis. daftar diubah/dibatalkan,
+  cek dibatalkan, bahan dikirim); tulisan C5 dicocokkan per id dokumen/sesi seperti jenis lain.
+- **Logika layar** (`core/LoadTarget`, diuji host): total kartu target = Σ `qty` baris daftar yang terbaca / antre /
+  diterima ERP di alat atau `done` di server; status `KURANG` (abu-abu) / `PAS` (hijau) / `LEBIH` (merah) terhadap
+  `batas_bawah`–`batas_atas` dengan ε 0,005 (sama dengan server); angka tanpa locale (ribuan titik, satu desimal koma).
+  Teks: kartu `Terpindai {total} / {T} {unit} · {n} roll · batas {bawah}–{atas}`; baris asing kuat `Bukan daftar kirim ·
+  KEMBALIKAN ke rak` (yang lemah tetap abu-abu "Roll di sekitar"); hasil spec §8.2. `LoadTargetCard` hanya tampilan;
+  `ScanActivity` hanya kait (bertanda `GRG`, semuanya dijaga `target != null` / jenis ini).
 
 ## 5. Batch pindai (`POST /batches`)
 ```json

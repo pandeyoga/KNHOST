@@ -318,7 +318,10 @@ async def issue_order_step(mko_id: str, payload: MakloonIssueIn, request: Reques
                              from_warehouse_id=payload.from_warehouse_id,
                              doc_uom=payload.doc_uom, doc_qty=payload.doc_qty,
                              roll_ids=payload.roll_ids, roll_codes=payload.roll_codes,
-                             actor_name=actor.get("name", ""))
+                             actor_name=actor.get("name", ""),
+                             can_approve_deviation=await has_permission(   # GRG — penjaga toleransi kirim
+                                 actor, "makloon_order", "approve_issue_deviation"),
+                             deviation_reason=payload.deviation_reason)
     await audit(actor.get("name", ""), "makloon_order_issued", "makloon_order", mko_id,
                 {"step_seq": payload.step_seq, "doc_uom": payload.doc_uom,
                  "doc_qty": payload.doc_qty, "roll_count": len(payload.roll_ids) + len(payload.roll_codes)})

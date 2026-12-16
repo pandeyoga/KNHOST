@@ -284,7 +284,9 @@ def test_issue_roll_terkunci_sendiri_lepas_atomik_dan_roll_lain_menggantikan_kun
     mko = _mko(60)
     rid = _res(mko["id"])["id"]
     # issue parsial dengan roll yang TIDAK dikunci (r3 50): menggantikan kunci → kunci lama dilepas 50 (terbaru dulu)
-    run(mko_svc.issue_step(mko["id"], 1, from_warehouse_id=WH_A, roll_ids=[r3["id"]], actor_name="uji"))
+    # GRG (toleransi kirim 3 %): 50 dari 60 = −16,67 % di luar batas 58,2–61,8 → kirim dengan persetujuan langsung.
+    run(mko_svc.issue_step(mko["id"], 1, from_warehouse_id=WH_A, roll_ids=[r3["id"]], actor_name="uji",
+                           can_approve_deviation=True, deviation_reason="Uji kiriman parsial"))
     res = DB.material_reservations.find_one({"id": rid}, {"_id": 0})
     assert res["status"] == "active" and res["qty"] == 10 and res["consumed_qty"] == 50
     assert res["locked_qty"] == 10
@@ -310,7 +312,9 @@ def test_issue_pilih_roll_terkunci_sendiri_boleh_dan_mko_lain_ditolak_menyebut_n
     e = _err(mko_svc.issue_step(mko_b["id"], 1, from_warehouse_id=WH_A, roll_ids=[r1["id"]], actor_name="uji"))
     assert e.status_code == 409 and mko_a["mko_number"] in _text(e)
     # MKO A sendiri: roll terkunci boleh dikirim, kuncinya lepas di tulisan yang sama
-    run(mko_svc.issue_step(mko_a["id"], 1, from_warehouse_id=WH_A, roll_ids=[r1["id"]], actor_name="uji"))
+    # GRG (toleransi kirim 3 %): 40 dari 60 = −33,33 % di luar batas 58,2–61,8 → kirim dengan persetujuan langsung.
+    run(mko_svc.issue_step(mko_a["id"], 1, from_warehouse_id=WH_A, roll_ids=[r1["id"]], actor_name="uji",
+                           can_approve_deviation=True, deviation_reason="Uji kiriman parsial"))
     assert _r(r1["id"])["status"] == "subcon" and _locked(_r(r1["id"])) == 0
     res = _res(mko_a["id"])
     assert res["qty"] == 20 and res["locked_qty"] == 20 and _locked(_r(r2["id"])) == 20

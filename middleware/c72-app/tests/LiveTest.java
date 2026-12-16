@@ -231,7 +231,7 @@ public final class LiveTest {
 
         // ── konstanta bernama ───────────────────────────────────────────────
         check(LiveClient.STALL_MS == 45000 && ApiClient.HttpTransport.DEFAULT_STREAM_READ_MS == LiveClient.STALL_MS, "konstanta STALL_MS 45000 dipakai ApiClient");
-        check("wms,outbound,inbound,transfers,putaway-orders,cycle-count,rfid,handheld,presence".equals(LiveClient.HANDHELD_TOPICS), "konstanta HANDHELD_TOPICS");
+        check("wms,outbound,inbound,transfers,putaway-orders,cycle-count,rfid,handheld,makloon-orders,presence".equals(LiveClient.HANDHELD_TOPICS), "konstanta HANDHELD_TOPICS (GRG: + makloon-orders)");
 
         // ── bisa dinyalakan ulang setelah mati sendiri (LOGIN_REQUIRED) ─────
         Fixture[] fa = new Fixture[1];

@@ -114,6 +114,11 @@
      "advanced": false
     },
     {
+     "id": "makloon-kirim",
+     "label": "Makloon: kirim bahan",
+     "advanced": false
+    },
+    {
      "id": "tagihan",
      "label": "Tagihan pemasok & kontrabon",
      "advanced": false
@@ -1536,6 +1541,10 @@
   "returns.grade_price_factors": [
    "retur-koreksi",
    "retur"
+  ],
+  "makloon.toleransi_kirim_pct": [
+   "pembelian",
+   "makloon-kirim"
   ],
   "amendment.approval_threshold_amount": [
    "retur-koreksi",

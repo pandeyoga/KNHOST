@@ -1,8 +1,10 @@
-# 01 — Panduan operasional KN Handheld (0.2.0-lab)
+# 01 — Panduan operasional KN Handheld (0.3.0-lab)
 
 Untuk operator gudang, supervisor, dan admin gudang. Istilah layar mengikuti ERP (Putaway Order, Final Loading Check,
 Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app bar biru "Halo, nama", kartu, tab bawah).
-**LAB:** sudah diuji di Chainway C5 ke ERP lokal (7 Des 2026); commissioning lengkap per unit tetap lewat dokumen 03.
+**LAB:** versi **0.2.0-lab** sudah diuji di Chainway C5 ke ERP lokal (7 Des 2026); **0.3.0-lab** (Kirim makloon, §4a)
+**belum diuji di alat** — uji alat = langkah pemilik (`docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`).
+Commissioning lengkap per unit tetap lewat dokumen 03.
 
 ## 1. Sekali per unit — admin ERP (provisioning)
 1. ERP → perangkat handheld: buat perangkat (`POST /api/handheld/devices`, admin) — nama, **gudang induk**, cakupan:
@@ -77,10 +79,43 @@ Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app b
 |---|---|
 | Terima barang (Putaway) | Roll tanpa tag (label QR) boleh dipindai labelnya. Sisa yang tak pernah terbaca diputuskan supervisor di ERP (kembali ke transit / pengecualian). |
 | Cek muat SO / Kirim sampel | Sesi cek muat dibuka dengan **Mulai sesi**. Roll tanpa tag hanya lolos lewat pengecualian supervisor (izin `wms.untagged_override` + alasan). |
+| Kirim makloon (sejak 0.3.0-lab) | Cek muat **daftar kirim** roll utuh ke mitra makloon — lihat §4a. Roll daftar yang tidak terbaca = tidak dimuat (tidak membuat hasil kotor); roll bukan daftar = merah, KEMBALIKAN ke rak. |
 | Transfer masuk | Hanya roll transfer itu yang diterima; aturan gudang tujuan dievaluasi ulang ERP (ditolak → konflik per roll). |
 | Potong sampel | Pindai roll induk (tag terkuat / label), isi panjang (+ alasan bila bukan saran FIFO), *Potong sekarang* (butuh sambungan). Roll potongan lahir **tanpa tag** → aplikasi menawarkan *Tulis tag*. |
 | Stock opname | Sapu seluruh gudang; *Tag lain* = salah lokasi / EPC asing. Opname tidak mengubah stok otomatis. |
 | Cek label cetak | Cocokkan EPC chip label tercetak dengan print job. Teks label yang benar ≠ chip benar. |
+
+## 4a. Kirim makloon (sejak 0.3.0-lab)
+Bahan (greige) dikirim ke mitra makloon per **roll utuh**. Admin menyusun **daftar kirim** di web (Order Makloon › langkah ›
+*Daftar kirim roll utuh* › *Simpan daftar (cek muat di handheld)*); handheld mengecek muatan truk terhadap daftar itu.
+Handheld **tidak** mengirim bahan — sesudah cek muat, admin menekan *Kirim bahan* di ERP.
+1. Beranda › ubin **Kirim makloon** (atau tab Tugas › chip *Kirim makloon*). Kartu daftar: nomor daftar, mitra · produk,
+   `N roll · target T yard (±3%)`, label **Siap muat** / **Sedang dicek** / **Sudah dicek · tunggu kirim di ERP**.
+   Ubin tidak muncul di APK lama (0.2.0-lab) — pasang 0.3.0-lab lalu buka aplikasi (tidak perlu login ulang).
+2. Buka daftar → **Mulai sesi** (perlu sinyal). Jangkauan bawaan **Dekat** (cek muat ±2 m, K-RFID-13).
+3. **Kartu target** di atas penghitung: `Terpindai 4.980 / 5.000 yard · 32 roll · batas 4.850–5.150`.
+   Abu-abu = belum mencapai batas bawah · **hijau** = di dalam toleransi · **merah** = melebihi batas atas. Total = jumlah
+   panjang roll daftar yang sudah terbaca alat (atau sudah tercatat di ERP). Daftar yang *Sudah dicek* menampilkan angka
+   hasil cek terakhir dari ERP sampai *Ulang cek muat* ditekan.
+4. Tahan tombol picu, pindai **semua roll di truk**.
+5. Roll **MERAH** = sinyal kuat tetapi **bukan daftar kirim** → baris bertuliskan **"Bukan daftar kirim · KEMBALIKAN ke
+   rak"** (rak asalnya tampil di baris). Turunkan dari truk, kembalikan ke rak, lalu tekan **Keluarkan** di barisnya dengan
+   alasan **"Sudah dikembalikan / dikeluarkan dari truk"** (atau "Bacaan nyasar" bila roll itu memang tidak dimuat).
+   Keluarkan hanya bisa sebelum bacaan itu terkirim; bila sudah terkirim, hasil akan TIDAK BERSIH → *Ulang cek muat*.
+   Roll **abu-abu "Roll di sekitar"** = sinyal lemah — tidak dihitung, tidak memblokir.
+6. Roll daftar yang **tidak terbaca** = dianggap **tidak dimuat**: tidak membuat hasil kotor, tetapi **tidak ikut dicatat
+   keluar** (total turun). Bila roll itu sebenarnya ada di truk, pindai lagi sebelum Selesaikan.
+7. **Kirim** → **Selesaikan dokumen**. Dialog Selesaikan menyebut total terpindai vs batas, roll daftar yang belum terbaca,
+   dan roll bukan daftar.
+8. Hasil:
+   - **BERSIH** — `Cek muat BERSIH — {n} roll · {qty} yard. Admin menekan Kirim bahan di ERP.` Di gedung bergerbang OUT
+     ditambah `Truk lewat gerbang SESUDAH kiriman tercatat di ERP.` (truk yang lewat sebelum kiriman tercatat = merah di
+     gerbang).
+   - **TIDAK BERSIH** — `Cek muat TIDAK BERSIH: kembalikan roll merah ke rak, keluarkan dengan alasan, lalu Ulang cek muat.`
+   - Total di luar batas toleransi tidak membuat hasil kotor, tetapi *Kirim bahan* di web butuh **persetujuan selisih**
+     oleh pemegang izin (admin / manajer / finance).
+9. Daftar diubah / dibatalkan atau cek muat dibatalkan di web saat dokumen terbuka → layar menyegar sendiri; pindaian yang
+   sudah dikirim ke sesi lama ditolak ERP ("dokumen ditutup") — muat ulang dan *Ulang cek muat*.
 
 **Nada kerja** (volume media — tetap terdengar walau mode senyap; getar menyertai): *tit* = roll dokumen terbaca ·
 *tet-tet* = peringatan (roll asing, operator lain di dokumen ini) · nada naik = semua roll lengkap / dokumen bersih ·
@@ -138,6 +173,8 @@ Sejak versi 0.2.0-lab, layar ikut berubah **dalam 1–2 detik** saat ada perubah
   *Sedang dikerjakan …* saat operator lain membuka dokumen yang sama.
 - **Layar pindai** — daftar roll yang diharapkan dan label *Sedang dikerjakan*. Bacaan yang belum terkirim dan draf
   pindaian **tidak disentuh**; bila sedang memindai, pembaruan menunggu sampai pemindaian berhenti.
+- **Kirim makloon** (0.3.0-lab) — alat juga mendengar perubahan Order Makloon di web (topik `makloon-orders`): daftar
+  kirim baru/diubah/dibatalkan muncul di Beranda, daftar tugas, dan layar pindai.
 
 Yang perlu diketahui:
 - Sambungan seketika **hanya berjalan selama aplikasi tampil di layar**. Layar dimatikan atau aplikasi di latar =

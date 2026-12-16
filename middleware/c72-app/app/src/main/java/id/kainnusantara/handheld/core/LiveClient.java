@@ -31,7 +31,7 @@ public final class LiveClient {
     /** Klien memutus aliran bila selama ini tanpa byte (detak server tiap 20 dtk). */
     public static final int STALL_MS = 45000;
     /** Topik langganan handheld (diteruskan ke konstruktor). */
-    public static final String HANDHELD_TOPICS = "wms,outbound,inbound,transfers,putaway-orders,cycle-count,rfid,handheld,presence";
+    public static final String HANDHELD_TOPICS = "wms,outbound,inbound,transfers,putaway-orders,cycle-count,rfid,handheld,makloon-orders,presence";
 
     private final Opener opener;
     private final ApiClient api;

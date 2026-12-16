@@ -28,6 +28,11 @@ final class KindLook {
             case OUTBOUND_SAMPLE: return new KindLook("Kirim sampel", "Cek muat pesanan sampel", "Cek muat", R.drawable.ic_tag, Ui.INDIGO, Ui.INDIGO_SOFT,
                     "Di web: Final Loading Check (sampel).\n1. Mulai sesi, pindai sampel yang akan dikirim.\n"
                     + "2. Tag asing = keluarkan, tekan Ulangi pindai.\n3. Kirim, lalu Selesaikan.");
+            // GRG — teks spec greige keluar per yard §8.2 (baris baru hanya pemisah langkah).
+            case OUTBOUND_MAKLOON: return new KindLook("Kirim makloon", "Cek muat bahan ke mitra makloon", "Cek muat", R.drawable.ic_truck, Ui.WARN, Ui.WARN_SOFT,
+                    "Di web: Order Makloon › Daftar kirim.\n1. Pilih daftar, tekan Mulai sesi, pindai semua roll di truk.\n"
+                    + "2. Roll MERAH = bukan daftar: KEMBALIKAN ke rak, lalu keluarkan dengan alasan.\n"
+                    + "3. Selesaikan. Hanya roll daftar yang terbaca yang dicatat keluar — admin menekan Kirim bahan di ERP.");
             case TRANSFER_IN: return new KindLook("Transfer masuk", "Terima roll dari gudang lain", "Terima", R.drawable.ic_transfer, Ui.BRAND, Ui.BRAND_SOFT,
                     "Di web: Transfer (TRF).\n1. Pilih rak tujuan (otomatis dari saran ERP, atau pindai label rak). Rak penuh tidak bisa dipilih.\n"
                     + "2. Tahan tombol picu di dekat roll transfer.\n3. Tekan Konfirmasi N roll diterima.");

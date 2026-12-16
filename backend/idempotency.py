@@ -187,3 +187,8 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
 
 async def ensure_indexes() -> None:
     await db.idempotency_keys.create_index("expires_at", expireAfterSeconds=0)
+
+
+# GRG (spec §7.4) — kirim bahan dari daftar kirim makloon: klik ganda / kirim ulang = satu kiriman (jalur ber-id di
+# tengah, jadi pola, bukan awalan). `is_idempotent_path` membaca `IDEMPOTENT_PATTERNS` saat jalan.
+IDEMPOTENT_PATTERNS += (re.compile(r"^/api/makloon-orders/[^/]+/steps/\d+/issue-plan/issue/?$"),)

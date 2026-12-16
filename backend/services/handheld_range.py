@@ -24,7 +24,7 @@ Daftar penuh (`REJECTED_MAX`) → sesi ditandai `rejected_exclusions_overflow` (
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from core_utils import now_iso
 from db import db
@@ -32,6 +32,7 @@ from dependencies import audit
 from services.handheld_core import profile_of
 
 LOADING_KINDS = ("outbound_so", "outbound_sample")
+LOADING_KINDS += ("outbound_makloon",)   # GRG — cek muat daftar kirim makloon (sesi `makloon_loading`, spec §8.1)
 NEARBY_MAX = 200
 EXCLUDED_MAX = 500
 REJECTED_MAX = 500
@@ -43,6 +44,13 @@ REASON_LABEL = {"removed": "Sudah dikeluarkan dari truk", "nearby": "Bacaan nyas
 
 def _rssi(v: Any) -> Optional[float]:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _sasaran_audit(sess: Dict[str, Any]) -> Tuple[str, str]:   # GRG
+    """Sumber daya jejak audit radio: cek muat makloon (sesi tanpa `order_id`) → SPK; selain itu SO (perilaku lama)."""
+    if sess.get("kind") == "makloon_loading":
+        return "makloon_order", sess.get("mko_id") or ""
+    return "sales_order", sess.get("order_id") or ""
 
 
 def strong_threshold(device: Dict[str, Any], kind: str) -> Optional[float]:
@@ -168,7 +176,7 @@ async def record(sess: Dict[str, Any], plan: Dict[str, Any], body: Dict[str, Any
         res = await coll.update_one({"id": sid, "$nor": [{"excluded_reads": {"$elemMatch": {"epc": e["epc"], "reason": e["reason"]}}}]},
                                     {"$push": {"excluded_reads": {"$each": [row], "$slice": EXCLUDED_MAX}}})
         if res.modified_count:
-            await audit(by, "loading_check_read_excluded", "sales_order", sess.get("order_id") or "",
+            await audit(by, "loading_check_read_excluded", *_sasaran_audit(sess),   # GRG
                         {"check_id": sid, "epc": e["epc"], "roll_no": row["roll_no"], "rssi": e.get("rssi"),
                          "reason": e["reason"], "note": e.get("note") or "", "device": device_name, "via": "handheld_c72"},
                         reason=REASON_LABEL.get(e["reason"], e["reason"]) + (f": {e['note']}" if e.get("note") else ""),
@@ -207,7 +215,7 @@ async def _rejected(sess: Dict[str, Any], plan: Dict[str, Any], by: str, device_
                                     {"$push": {"rejected_exclusions": row}})
         if res.modified_count:
             room -= 1
-            await audit(by, "loading_check_exclusion_rejected", "sales_order", sess.get("order_id") or "",
+            await audit(by, "loading_check_exclusion_rejected", *_sasaran_audit(sess),   # GRG
                         {"check_id": sid, "epc": r["epc"], "roll_no": row["roll_no"], "reason": r["reason"], "note": r["note"],
                          "error": r["error"], "device": device_name, "via": "handheld_c72"},
                         reason=f"Pengecualian ditolak ERP (dihitung roll asing): {r['error']}", source=source)

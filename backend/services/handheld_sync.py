@@ -314,10 +314,14 @@ async def _batch_transfer(ctx: HandheldCtx, body: Dict[str, Any], reads: List[st
 
 SESSION_KIND = {"outbound_so": "loading_check", "outbound_sample": "loading_check", "cycle_count": "cycle_count",
                 "print_verify": "print_verify"}
+SESSION_KIND["outbound_makloon"] = "makloon_loading"   # GRG — cek muat daftar kirim makloon (sesi `makloon_cek_muat`)
 
 
 async def _session_for(ctx: HandheldCtx, kind: str, doc_id: str, session_id: Optional[str]) -> Dict[str, Any]:
     """Sesi yang DIPAKAI perangkat (dari snapshot) — tidak pernah membuat sesi baru diam-diam."""
+    if kind == "outbound_makloon":   # GRG — daftar disinkronkan dulu: SPK batal menutup sesi sebelum batch dinilai
+        from services import handheld_makloon
+        return await handheld_makloon.session_for(ctx, doc_id, session_id)
     await tasks.doc_guard(ctx, kind, doc_id)
     if not session_id:
         raise err(400, "SESSION_REQUIRED", "Batch sesi wajib membawa session_id dari snapshot dokumen.")
@@ -399,6 +403,9 @@ async def complete(ctx: HandheldCtx, kind: str, doc_id: str, body: Dict[str, Any
         from services import loading_check_service as lc
         from services import rfid_print_service as rps
         sess = await _session_for(ctx, kind, doc_id, body.get("session_id"))
+        if kind == "outbound_makloon":   # GRG — sebelum cabang sesi tertutup & SO: selesai = putar ulang, batal = konflik
+            from services import handheld_makloon
+            return await handheld_makloon.complete(ctx, sess)
         if sess.get("status") != "open":
             prog = safe_doc(await rps._verify_progress(sess["id"]))
             return {"status": "accepted", "already_completed": True, "result": prog.get("result"), "session": _brief(prog)}

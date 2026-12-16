@@ -1,5 +1,19 @@
 # SESSION HANDOFF — Kain Nusantara (WMS/ERP)
 
+> **17 Des 2026 — Greige keluar per yard (GRG) selesai di kode** (worktree cabang `worktree-agent-a164b18bd27aa68d3`, basis `main` `99eaa924`,
+> commit `c4b65a5d..` `[GRG-T1…T8]`; **belum di-rebase/merge, belum di-push, belum di produksi**). Spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md`;
+> rencana `docs/superpowers/plans/2026-12-16-greige-keluar-per-yard.md`; **hasil, angka uji, gate, ruling, langkah pemilik, yang ditunda:
+> `docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`**. Dibangun: toleransi kirim bahan makloon per PT (`makloon.toleransi_kirim_pct`, bawaan **3 %**;
+> di luar batas → 409 `DI_LUAR_TOLERANSI` kecuali disetujui pemegang izin baru `makloon_order.approve_issue_deviation` — Admin/Manajer/Finance — dengan alasan;
+> berlaku juga untuk "Issue ke Makloon" lama = **perubahan perilaku sejak rilis**), saran roll utuh terdekat jumlah SPK, daftar kirim `makloon_issue_plans`
+> (satu aktif per langkah, `rev`, setujui selisih, kirim idempoten), cek muat C5 jenis `outbound_makloon` (sesi `makloon_loading`; hanya roll daftar terbaca yang dicatat
+> keluar, roll bukan daftar = KEMBALIKAN, tak terbaca = tidak dimuat), layar web di kartu langkah Order Makloon, APK **0.3.0-lab** (APK < 0.3.0 tidak melihat jenis baru;
+> APK di folder pengendali `.superpowers/sdd/2026-12-16-retur-greige-bs/`, SHA256 `A66A6799…762406`, tidak di-commit). Bukti: `tests_mem` 5772 lulus / 30 gagal = 25 lama
+> + 3 GRG (hitungan kunci pengaturan, diperbaiki `86b83568`) + 2 jam/tanggal di luar GRG (`PMT2` fixture tanggal tetap merah sejak 17 Des; `G4C_T8` U8 bila 00–07 WIB);
+> jest terkait 15/127 lulus; gate `--quick` 0 pelanggaran baru sesudah perbaikan pagar gudang E4.1 (`156161d7`); `verify_contract` OK; host C5 343/0.
+> **Belum diuji di C5 fisik dan belum dilihat di peramban** (langkah pemilik §8 berkas hasil, termasuk regresi cek muat SO di 0.3.0 **dan** 0.2.0).
+> Merge: rebase ke `main` (topik retur/BS menyentuh berkas makloon yang sama), lalu bangkitkan ulang `CODEBASE_MAP.md` + `petaEndpointIzin.json`. Deploy hanya atas perintah pemilik.
+
 > **13 Des 2026 — Pelanggan = toko jelas, Tahap 2 (fitur klien T1–T5) selesai di kode** (langsung di `main`, commit `e31a05d4..` `[PLB-T0…T13]`,
 > **belum di-push, belum di produksi**). Spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md` §6; rencana
 > `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2.md`; **hasil, angka uji, gate, ruling, langkah pemilik, yang ditunda:

@@ -29,6 +29,8 @@ import SelisihFakturPutus from "./makloon/MkoSelisihFakturPutus";   // G6-B (O9-
 import StatusBadge from "../../components/StatusBadge";
 import { recordService } from "./makloon/makloonApi";
 import { IssueModal, ReceiveModal, RecordServiceModal } from "./makloon/MkoStepModals";   // Fase 4 · R3 (L-03)
+import MkoDaftarKirimSlot from "./makloon/MkoDaftarKirimSlot";   // GRG-T6 — daftar kirim roll utuh + cek muat C5
+import { apiErrorText } from "../../utils/apiError";   // GRG-T6 — `detail` galat kirim bisa objek {code, message}
 import { JournalStatusBar, hasJournalBadge } from "../../components/JournalStatusBadge";   // PK-18 — jurnal langkah
 import { MKO_STATUS } from "./mkoStatus";
 import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
@@ -107,15 +109,15 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
     finally { setBusy(false); }
   }
 
-  async function doIssue(step, whId, docUom, docQty, rollIds) {
+  async function doIssue(step, whId, docUom, docQty, rollIds, reason) {
     setBusy(true);
     try {
-      const body = { step_seq: step.seq, from_warehouse_id: whId };
+      const body = { step_seq: step.seq, from_warehouse_id: whId, ...(reason ? { deviation_reason: reason } : {}) };
       if (docUom && parseFloat(docQty) > 0) { body.doc_uom = docUom; body.doc_qty = parseFloat(docQty); }
       if (rollIds?.length) body.roll_ids = rollIds;   // issue per roll (pilih/pindai)
       await axios.post(`${API}/makloon-orders/${mkoId}/issue`, body);
       setIssueStep(null); await load();
-    } catch (e) { throw new Error(e.response?.data?.detail || "Gagal issue ke makloon."); }   // 23 Okt — tampil di modal
+    } catch (e) { throw new Error(apiErrorText(e, "Gagal issue ke makloon.")); }   // 23 Okt — tampil di modal
     finally { setBusy(false); }
   }
   async function doReceive(step, body) {
@@ -416,6 +418,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
                   {canIssue && s.status === "pending" && prevReceived && !serviceOnly && !!s.makloon_id && (
                     <button data-testid={`issue-step-${s.seq}`} onClick={() => setIssueStep(s)} className="primary-button mt-2 !py-1.5 text-[11.5px]"><Send size={12} /> Issue ke Makloon</button>
                   )}
+                  {orderLive && prevReceived && !!s.makloon_id && <MkoDaftarKirimSlot mkoId={mkoId} step={s} warehouses={warehouses} defaultWh={data.from_warehouse_id} perms={currentUser?.permissions} onChanged={load} />}
                   {/* FASE T — langkah jasa murni: kain TIDAK boleh bergerak, jadi tombolnya
                       "Catat Jasa". Dulu petugas hanya melihat "Issue ke Makloon", menekannya,
                       lalu ditolak 409 tanpa jalan keluar. */}
@@ -468,8 +471,8 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
         onDone={() => { setInvoiceBill(null); load(); }} />}
       {fwdStep && <ForwardModal mkoId={mkoId} step={fwdStep.step} next={fwdStep.next} onClose={() => setFwdStep(null)}
         onDone={async () => { setFwdStep(null); await load(); }} />}
-      {issueStep && <IssueModal step={issueStep} warehouses={warehouses} defaultWh={data.from_warehouse_id} busy={busy} mkoId={mkoId}
-        onClose={() => setIssueStep(null)} onConfirm={(wh, docUom, docQty, rollIds) => doIssue(issueStep, wh, docUom, docQty, rollIds)} />}
+      {issueStep && <IssueModal step={issueStep} warehouses={warehouses} defaultWh={data.from_warehouse_id} busy={busy} mkoId={mkoId} canApproveDeviation={can(currentUser?.permissions, "makloon_order", "approve_issue_deviation")}
+        onClose={() => setIssueStep(null)} onConfirm={(...arg) => doIssue(issueStep, ...arg)} />}
       {receiveStep && <ReceiveModal step={receiveStep} warehouses={warehouses} defaultWh={data.target_warehouse_id || data.from_warehouse_id}
         mkoNumber={data.mko_number} busy={busy} onClose={() => setReceiveStep(null)} onConfirm={(body) => doReceive(receiveStep, body)} />}
       {serviceStep && <RecordServiceModal step={serviceStep} mkoNumber={data.mko_number} busy={busy}

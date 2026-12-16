@@ -259,7 +259,9 @@ async def _tandai(ctx: core.HandheldCtx, kind: str, doc_id: str, out: Dict[str, 
 # ─── Perangkat ────────────────────────────────────────────────────────────────
 @router.get("/device/config")
 async def device_config(request: Request, app_version: str = "") -> Dict[str, Any]:
-    return await core.device_config(await core.device_from(request), app_version)
+    from services import handheld_makloon as hm   # GRG — APK < 0.3.0 tidak menerima jenis Keluar · Makloon
+    dev = await core.device_from(request)
+    return hm.saring(await core.device_config(dev, app_version), app_version or dev.get("handheld_app_version"))
 
 
 # ─── Sesi operator ────────────────────────────────────────────────────────────
@@ -273,7 +275,8 @@ async def session_start(payload: AppVersionIn, request: Request) -> Dict[str, An
     op = await core.start_operator(ctx, payload.app_version)
     await audit(ctx.actor_name, "handheld_operator_login", "rfid_device", ctx.device["id"],
                 {"device": ctx.device.get("code"), "operator_session_id": op["id"]}, source=ctx.source)
-    return await core.me(ctx, op)
+    from services import handheld_makloon as hm   # GRG — APK < 0.3.0 tidak menerima jenis Keluar · Makloon
+    return hm.saring(await core.me(ctx, op), await hm.versi_app(ctx, op))
 
 
 @router.post("/session/end")
@@ -287,7 +290,9 @@ async def session_end(payload: SessionEndIn, request: Request) -> Dict[str, Any]
 
 @router.get("/me")
 async def me(request: Request) -> Dict[str, Any]:
-    return await core.me(await core.context(request))
+    from services import handheld_makloon as hm   # GRG — APK < 0.3.0 tidak menerima jenis Keluar · Makloon
+    ctx = await core.context(request)
+    return hm.saring(await core.me(ctx), await hm.versi_app(ctx))
 
 
 # ─── Tugas & yang diharapkan ──────────────────────────────────────────────────
@@ -295,6 +300,8 @@ async def me(request: Request) -> Dict[str, Any]:
 async def tasks_summary(request: Request) -> Dict[str, Any]:
     ctx = await core.context(request)
     kinds = await core.allowed_kinds(ctx.user)
+    from services import handheld_makloon as hm   # GRG — APK < 0.3.0: tanpa Keluar · Makloon (tab Tugas APK lama)
+    kinds = hm.saring_jenis(kinds, await hm.versi_app(ctx))
     for k in kinds:
         # Hanya dokumen yang benar-benar tugas (opname: sesi berjalan, bukan setiap gedung — 7 Des 2026).
         k["open_count"] = sum(1 for r in await tasks.list_tasks(ctx, k["code"], "", 300) if r.get("counts_as_task", True)) \

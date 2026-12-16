@@ -48,8 +48,10 @@ def test_t01_commit_600_then_partial_issue(adm):  # noqa: F811
     assert _free(pid, wh) == pytest.approx(free0)                              # komitmen ≠ fisik keluar
     assert led["stock_now"]["free_for_new_commitment"] == pytest.approx(led["stock_now"]["available_physical"] - led["stock_now"]["reserved_all_orders"], abs=0.01)
     assert any(x.startswith("Dicadangkan") and "fisik tidak berkurang" in x for x in led["explain"])
+    # GRG (toleransi kirim 3 %): 300 dari 600 = −50 % → Admin (pemegang `approve_issue_deviation`) wajib beralasan.
     r = requests.post(f"{BASE}/api/makloon-orders/{mko['id']}/issue",
-                      json={"step_seq": 1, "doc_uom": "yard", "doc_qty": 300}, headers=adm, timeout=60)
+                      json={"step_seq": 1, "doc_uom": "yard", "doc_qty": 300,
+                            "deviation_reason": "Uji kiriman parsial"}, headers=adm, timeout=60)
     assert r.status_code == 200, r.text[:300]
     led = _ledger(adm, mko["id"])
     assert led["material"]["issued"] == pytest.approx(300) and led["material"]["at_partner"] == pytest.approx(300)

@@ -1,5 +1,11 @@
 # SESSION HANDOFF — Kain Nusantara (KN10)
 
+## ▶ MULAI DI SINI — 2026-12-17 — Greige keluar per yard (GRG) (worktree, belum di-merge/push/produksi)
+> Toleransi kirim bahan makloon per PT (bawaan 3 %, di luar batas butuh persetujuan Admin/Manajer/Finance — juga jalur "Issue ke Makloon" lama),
+> saran roll utuh, daftar kirim `makloon_issue_plans`, cek muat C5 `outbound_makloon` (APK 0.3.0-lab; APK lama tidak melihatnya). Cabang
+> `worktree-agent-a164b18bd27aa68d3` di atas `99eaa924`, commit `[GRG-T1…T8]`. Hasil/angka/langkah pemilik (uji C5 fisik + layar di peramban)/yang ditunda:
+> `docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`. Rincian: catatan 17 Des di `SESSION_HANDOFF.md` root.
+
 ## ▶ MULAI DI SINI — 2026-12-13 — Pelanggan = toko jelas, Tahap 2 (di `main`, belum di-push/produksi)
 > Fitur klien T1–T5 selesai di kode: pemilih toko di server, toko tanpa belanja (pengaturan per PT, tugas harian, keputusan manajer), pindah sales/PT dari layar,
 > permintaan pegang toko lepas, verifikasi toko foto + lokasi (`customer.verify`), tab Pergerakan Pelanggan. Semua pengaturan baru bawaan mati / "Hanya laporan".

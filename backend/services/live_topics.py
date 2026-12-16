@@ -48,6 +48,9 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/rfid/roll-scans", ["roll-scans"], True),
     ("/api/rfid/", ["wms", "inventory"], False),
 ]
+# GRG — C5 "Keluar · Makloon" menulis daftar kirim & sesi cek muat makloon → panel daftar kirim web (`makloon-orders`)
+# ikut seketika. `/api/handheld/presence` tetap hanya `presence` (baris `ganti` di atas berhenti lebih dulu).
+IMPACT += [("/api/handheld/", ["makloon-orders"], False)]
 
 _EXCLUDE_PREFIX = ("/api/auth/", "/api/live", "/api/ai/", "/api/telemetry", "/api/handheld/identify",
                    "/api/handheld/session/", "/api/handheld/live")

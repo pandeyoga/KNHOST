@@ -148,6 +148,7 @@ CANONICAL_COLLECTIONS = {
     # ── M3 (Transaksi Makloon / Subkontrak — SCOPED) ──
     "makloon_orders",
     "makloon_yield_rules",   # G5-D — Aturan Hasil makloon bertanggal (susut/sisa/hasil per tahap × artikel × mitra)
+    "makloon_issue_plans",   # GRG — daftar kirim bahan makloon (satu aktif per langkah SPK, `uq_mip_active`)
     # ── FASE D/E (Kontrak Mitra Makloon & Supplier — SCOPED) ──
     "supplier_contracts",
     # ── FASE E (Barang Supplier / katalog versi supplier — SCOPED) ──

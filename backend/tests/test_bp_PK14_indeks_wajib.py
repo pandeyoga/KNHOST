@@ -140,7 +140,11 @@ def test_U02_pemeriksa_hijau():
     # Kas & Bank 2 (C6) menambah `cash_out_requests.uq_cor_idem_key` (satu pengajuan kas keluar manual per PT dan kunci
     # kiriman): + 1.
     # G5-B (putaran 1, butir 1) menambah `uang_muka_kunci.uq_id` dan `uang_muka_pemakaian.uq_id`: + 2.
-    assert out.count(": terpasang · 0 kelompok kembar") == len(REQUIRED_UNIQUE_INDEXES) == 46
+    # Angka 46 di atas tertinggal dari `tests_mem/test_PK14_indeks_wajib.py` (rumus per unit): G6-A + 2
+    # (`uq_recurring_key` ×2), PLG-T2 + 1 (`uq_owner_history_open`), PLB-T5 + 1 (`uq_dormancy_open`), PLB-T8 + 1
+    # (`uq_claim_open`) → 51 di `main` 99eaa924; GRG-T3 menambah `makloon_issue_plans.uq_mip_active` (satu daftar kirim
+    # bahan makloon aktif per langkah SPK): + 1 → 52 (dicek 17 Des 2026: `len(indexes.REQUIRED_UNIQUE_INDEXES)`).
+    assert out.count(": terpasang · 0 kelompok kembar") == len(REQUIRED_UNIQUE_INDEXES) == 52
 
 
 def test_U03_U04_U05_indeks_tak_terpasang_menolak_mulai():

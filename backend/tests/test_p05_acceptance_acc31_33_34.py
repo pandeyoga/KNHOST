@@ -110,8 +110,10 @@ class TestACC34PartialCompleteCancel:
         res = DB.material_reservations.find_one({"ref_id": mko["id"]}, {"_id": 0})
         assert res and res["status"] == "active" and res["qty"] + res["shortage_qty"] == pytest.approx(100)
         assert _free(pid, wh) == pytest.approx(S["free0"])          # cadangan tidak memindah fisik
+        # GRG (toleransi kirim 3 %): 60 dari 100 = −40 % → Admin (pemegang `approve_issue_deviation`) wajib beralasan.
         r = requests.post(f"{BASE}/api/makloon-orders/{mko['id']}/issue",
-                          json={"step_seq": 1, "doc_uom": "yard", "doc_qty": 60}, headers=adm, timeout=60)
+                          json={"step_seq": 1, "doc_uom": "yard", "doc_qty": 60,
+                                "deviation_reason": "Uji kiriman parsial"}, headers=adm, timeout=60)
         assert r.status_code == 200, r.text[:400]
         S["value_a"] = float(r.json()["steps"][0]["material_value"])
         res = DB.material_reservations.find_one({"ref_id": mko["id"]}, {"_id": 0})
