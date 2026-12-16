@@ -303,8 +303,12 @@ async def _baris_capaian(klien, f8, sales_id, ent=KANDA, **params):
     return rows[0] if rows else {}
 
 
-async def test_BSK8_R1_piutang_pesanan_bs(klien, f8, g8):
-    # Desember: posisi piutang = hari ini (> jatuh tempo 9 Nov). BS belum dibayar 100.000 → sisa & lewat tempo 100.000
+async def test_BSK8_R1_piutang_pesanan_bs(klien, f8, g8, monkeypatch):
+    from datetime import datetime, timezone
+    from services import book_date
+    # Jam dibekukan 1 Des 2026 (WIB 07.00): posisi piutang periode Desember = 1 Des (> jatuh tempo 9 Nov).
+    monkeypatch.setattr(book_date, "_sekarang", lambda: datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc))
+    # Desember: posisi piutang = hari ini (beku). BS belum dibayar 100.000 → sisa & lewat tempo 100.000
     # hanya bila pengaturan hidup; mati → baris S2 tidak punya angka piutang.
     des = {"period_type": "month", "period": "2026-12"}
     mati = await _baris_capaian(klien, f8, g8["s2"]["id"], **des)
