@@ -30,6 +30,7 @@ buku); pengecualian hanya di mesin komisi dan pengumpul Capaian:
   `hitung_penjualan_bs`   pengaturan satu PT.
   `saring_pesanan_bs`     id pesanan → yang Pesanan BS (satu kueri per 1.000 id).
   `buang_pesanan_bs`      daftar pesanan utuh → tanpa Pesanan BS PT yang pengaturannya mati (mesin komisi).
+  `buang_baris_piutang`   baris piutang per pesanan (`order_id`, `entity_id`) → tanpa Pesanan BS PT yang pengaturannya mati.
   `buang_baris_bs`        baris fakta (`so_id`) satu PT → tanpa baris Pesanan BS bila pengaturan PT itu mati (Capaian).
 
 BSK-T7 (spec §8, §10; keputusan pemilik 2; R10) — pendapatan Pesanan BS ke akun terpisah lewat pemetaan
@@ -383,3 +384,21 @@ async def buang_baris_bs(entity_id: str, *kumpulan: List[Dict[str, Any]]) -> Lis
     if not bs:
         return list(kumpulan)
     return [[r for r in rows if r.get("so_id") not in bs] for rows in kumpulan]
+
+
+async def buang_baris_piutang(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Baris `piutang_per_pesanan` (berkunci `order_id`, `entity_id`) tanpa Pesanan BS dari PT yang pengaturannya mati."""
+    bs = await saring_pesanan_bs(r.get("order_id") for r in rows)
+    if not bs:
+        return rows
+    ikut: Dict[str, bool] = {}
+    keluar = []
+    for r in rows:
+        if r.get("order_id") in bs:
+            ent = r.get("entity_id") or ""
+            if ent not in ikut:
+                ikut[ent] = await hitung_penjualan_bs(ent)
+            if not ikut[ent]:
+                continue
+        keluar.append(r)
+    return keluar

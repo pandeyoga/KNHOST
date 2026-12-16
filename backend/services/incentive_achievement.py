@@ -481,6 +481,8 @@ async def _piutang(entity_id: str, per: Periode, flt: Saringan,
     from services.ar_aging_service import piutang_per_pesanan
     rows = [p for p in await piutang_per_pesanan(entity_id, piutang_per(per))
             if not flt.customer_id or p["customer_id"] == flt.customer_id]
+    from services import bs_penjualan as _bs   # BSK-T8 — piutang Pesanan BS ikut pencairan: keluar bila pengaturan mati
+    rows = await _bs.buang_baris_piutang(rows)
     ganti = await atr.atribusi_pemilik_toko(rows) if pemilik_pelanggan else None
     return {k: (v["outstanding"], v["overdue"]) for k, v in atr.per_sales(atr.porsi_piutang(rows, ganti)).items()}
 

@@ -246,3 +246,94 @@ async def test_BSK8_U6_saring_pesanan_bs_per_seribu(db, f8, monkeypatch):
     assert await bs_penjualan.saring_pesanan_bs(ids) == {f8["bs"]["id"]}
     assert panggilan == [1000, 1000, 502], panggilan   # 2.502 id unik (yang kosong dibuang)
     assert await bs_penjualan.saring_pesanan_bs([]) == set()
+
+
+# ═══ Perbaikan review 1 — piutang (sisa & lewat tempo) dan dua PT ═══════════════════════════════════════════════════
+async def _pesanan_bs_tambahan(db, ent, cus, sales, nomor, *, bayar: bool, rek: str = REK):
+    """Pesanan BS satu karung 25 kg × 4.000 = 100.000, terkirim 10 Okt (NET30 → jatuh tempo 9 Nov); lunas 20 Okt bila `bayar`."""
+    from services import ar_receipt_service as ars
+    from services import gl_service as gl
+    krg = await karung(db, ent, berat=(25.0,))
+    so = await _pesanan(db, ent, cus, sales, krg[0]["product_id"], 25.0, 4_000.0, "kg", nomor, bs=True)
+    await _kirim(db, so, [(k, k["length_remaining"], 0.0) for k in krg])
+    await gl.post_order_revenue_and_cogs(so["id"])
+    if bayar:
+        await ars.create_receipt({"customer_id": cus["id"], "entity_id": ent, "amount": so["grand_total"],
+                                  "method": "transfer", "account_id": rek, "receipt_date": "2026-10-20",
+                                  "allocations": [{"order_id": so["id"], "amount": so["grand_total"]}]}, AKTOR_UJI)
+    return so
+
+
+async def _sales_baru(db, akun, ent_list, nama):
+    s = await akun("sales", entitas=tuple(ent_list))
+    await db.users.update_one({"id": s["id"]}, {"$set": {"name": nama}})
+    s["name"] = nama
+    return s
+
+
+async def _toko(db, ent, s):
+    cus = await pelanggan_bs(db, ent)
+    await db.customers.update_one({"id": cus["id"]}, {"$set": {
+        "assigned_sales_id": s["id"], "sales_team": [{"sales_id": s["id"], "role": "pic", "split_pct": 100.0}]}})
+    return cus
+
+
+@pytest.fixture(scope="module")
+async def g8(db, akun, f8):
+    """S2 (hanya `ent_kanda`): satu Pesanan BS BELUM dibayar 100.000. S3 (dua PT): Pesanan BS lunas 100.000 di tiap PT."""
+    from services import incentive_facts
+    await db.bank_accounts.insert_one({"id": "rek_bsk8_ksc", "name": "BCA KSC BSK8", "entity_id": KSC,
+                                       "account_type": "bank", "cash_type": "kas_besar", "is_active": True,
+                                       "opening_balance": 0})
+    s2 = await _sales_baru(db, akun, (KANDA,), "Sales Piutang BSK8")
+    so2 = await _pesanan_bs_tambahan(db, KANDA, await _toko(db, KANDA, s2), s2, "SO/BSK8/PIU", bayar=False)
+    s3 = await _sales_baru(db, akun, (KANDA, KSC), "Sales Dua PT BSK8")
+    so3k = await _pesanan_bs_tambahan(db, KANDA, await _toko(db, KANDA, s3), s3, "SO/BSK8/DUA-K", bayar=True)
+    so3s = await _pesanan_bs_tambahan(db, KSC, await _toko(db, KSC, s3), s3, "SO/BSK8/DUA-S", bayar=True,
+                                      rek="rek_bsk8_ksc")
+    await incentive_facts.rebuild()
+    return {"s2": s2, "so2": so2, "s3": s3, "so3k": so3k, "so3s": so3s}
+
+
+async def _baris_capaian(klien, f8, sales_id, ent=KANDA, **params):
+    r = await klien.get("/api/incentive/achievement", headers={**f8["h"], "X-Entity-Id": ent},
+                        params={**OKT, **params})
+    assert r.status_code == 200, r.text
+    rows = [x for x in r.json()["rows"] if x.get("sales_id") == sales_id]
+    return rows[0] if rows else {}
+
+
+async def test_BSK8_R1_piutang_pesanan_bs(klien, f8, g8):
+    # Desember: posisi piutang = hari ini (> jatuh tempo 9 Nov). BS belum dibayar 100.000 → sisa & lewat tempo 100.000
+    # hanya bila pengaturan hidup; mati → baris S2 tidak punya angka piutang.
+    des = {"period_type": "month", "period": "2026-12"}
+    mati = await _baris_capaian(klien, f8, g8["s2"]["id"], **des)
+    assert (mati.get("sisa_piutang", 0), mati.get("lewat_tempo", 0)) == (0, 0), mati
+    await _hidup(True)
+    try:
+        hidup = await _baris_capaian(klien, f8, g8["s2"]["id"], **des)
+        assert (hidup["sisa_piutang"], hidup["lewat_tempo"]) == (100_000, 100_000), hidup
+    finally:
+        await _hidup(False)
+    assert (await _baris_capaian(klien, f8, g8["s2"]["id"], **des)).get("sisa_piutang", 0) == 0
+
+
+async def test_BSK8_R1_dua_pt_pengaturan_satu_pt(klien, f8, g8):
+    from services import sales_force_service as sfs
+    s3 = g8["s3"]["id"]
+    # Mati di keduanya: tidak ada angka dari Pesanan BS di PT mana pun.
+    for ent in (KANDA, KSC):
+        a = await _baris_capaian(klien, f8, s3, ent)
+        assert (a.get("omzet", 0), a.get("uang_masuk", 0)) == (0, 0), (ent, a)
+        assert (await sfs.compute_commission(s3, "2026-10", ent))["total_incentive"] == 0
+    # Hidup hanya di ent_kanda: hanya Pesanan BS ent_kanda (100.000; komisi 25 × 3.500 = 87.500) yang dihitung.
+    await _hidup(True)
+    try:
+        k = await _baris_capaian(klien, f8, s3, KANDA)
+        s = await _baris_capaian(klien, f8, s3, KSC)
+        assert (k["omzet"], k["uang_masuk"]) == (100_000, 100_000), k
+        assert (s.get("omzet", 0), s.get("uang_masuk", 0)) == (0, 0), s
+        assert (await sfs.compute_commission(s3, "2026-10", KANDA))["total_incentive"] == 87_500
+        assert (await sfs.compute_commission(s3, "2026-10", KSC))["total_incentive"] == 0
+    finally:
+        await _hidup(False)
