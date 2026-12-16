@@ -143,3 +143,15 @@ async def spk(klien, h: Dict[str, str], d: Dict[str, Any], qty: float, *, entity
     s1 = o["steps"][0]
     assert (s1["input_product_id"], float(s1["input_qty"]), s1["makloon_id"]) == (d["g"], float(qty), d["mitra"]), s1
     return o
+
+
+async def produk_baru(db, d: Dict[str, Any]) -> Dict[str, Any]:
+    """Salinan dunia `d` dengan produk greige BARU (`g`, `g_sku`) — mengisolasi satu kasus dari roll kasus lain di modul
+    yang sama (kueri saran roll mencakup SEMUA roll produk × gudang × PT). Produk hasil, mitra, kontrak, gudang tetap."""
+    pid = uid("prod")
+    sku = pid.upper().replace("_", "-")
+    await db.products.insert_one({"id": pid, "sku": sku, "name": f"Greige {pid}", "stage": "grey", "fabric_type": "woven",
+                                  "gramasi": 120, "lebar": 1.5, "base_unit": "yard", "status": "active",
+                                  "lifecycle": "produksi", "created_at": _waktu("2026-11-01", 0)})
+    return {**d, "g": pid, "g_sku": sku}
+
