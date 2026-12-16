@@ -250,6 +250,8 @@ async def land_transit(ret: Dict[str, Any], transit: Dict[str, Any], actor: str,
         return None
     if cur.get("value_state") != VALUE_DONE:
         return None   # sedang dinilai pemegang klaim lain / gagal (baris panel)
+    if (await db[COLL].find_one({"id": tid}, {"_id": 0, "status": 1}) or {}).get("status") != "landed":
+        return None   # RQC-T5 — dibalik bersamaan (pembalikan penyelesaian, `return_qc2_transit`): tidak dijurnal
     await gl.post_durable(COLL, tid, lambda: gl.post_return_transit_landing(transit=cur),
                           source_type=SOURCE_LANDING, source_id=tid, raise_on_fail=raise_on_fail)
     return await db[COLL].find_one({"id": tid}, {"_id": 0})

@@ -26,6 +26,10 @@ Fungsi biasa, bukan fixture. Spesifikasi `docs/superpowers/specs/2026-12-16-retu
   invarian data (RQC-T4).
 * `larik_bertapis()` — penyesuai database tiruan untuk `update_one(..., array_filters=…)` dan penanda posisi `$` di luar
   `$set` (dipakai `_apply` penyelesaian per roll; mongomock belum mendukung keduanya) (RQC-T4).
+* `retur_a_dinota(klien, h_sales, h, dunia)` — keadaan U4 Task 4: retur A diproses Finance, R1 bernilai di GDJ, R2 transit
+  `open` (RQC-T5).
+* `tandai_hilang(klien, h, ret_id, roll_id, reason)`, `balik(klien, h, ret_id)` — respons mentah `POST …/qc2/rolls/{roll}/lost`
+  dan `POST …/reverse` (RQC-T5).
 """
 import itertools
 import re
@@ -262,6 +266,30 @@ async def proses_uang(klien, h, ret_id: str, keputusan: Dict[str, str], payout: 
     """RQC-T4 — `POST /api/sales-returns/{id}/roll-settlement`; `keputusan` = {roll_id: outcome}. → respons mentah."""
     return await klien.post(f"/api/sales-returns/{ret_id}/roll-settlement", headers=h, json={
         "rolls": [{"roll_id": r, "outcome": o} for r, o in keputusan.items()], "payout": payout, **kw})
+
+
+async def retur_a_dinota(klien, h_sales, h, dunia: Dict[str, Any]) -> str:
+    """RQC-T5 — keadaan U4 Task 4 (contoh §7, Ruling R2): retur A (R1 utuh 100 yd + R2 dipotong perkiraan 50 yd)
+    disetujui, kedua roll diambil sales, R1 diterima di GDJ, Finance Store Credit untuk keduanya → R1 bernilai di GDJ
+    (3.000.000), R2 masih dibawa sales → nilai dalam perjalanan 1.500.000 `open`. → id retur."""
+    r1, r2 = dunia["rolls"]["R1"], dunia["rolls"]["R2"]
+    [ret] = await buat_qc2(klien, h_sales, dunia, [{"kode": "R1"}, {"kode": "R2", "cut": True, "est": 50}])
+    await setujui(klien, h, ret["id"])
+    await ambil(klien, h_sales, ret["id"], [r1["roll_no"], r2["roll_no"]])
+    await pindai(klien, h, ret["id"], "received", r1["roll_no"], dunia["gdj"])
+    r = await proses_uang(klien, h, ret["id"], {r1["id"]: "store_credit", r2["id"]: "store_credit"})
+    assert r.status_code == 200, r.text
+    return ret["id"]
+
+
+async def tandai_hilang(klien, h, ret_id: str, roll_id: str, reason: str = "hilang di ekspedisi JNE"):
+    """RQC-T5 — `POST /api/sales-returns/{id}/qc2/rolls/{roll_id}/lost`. → respons mentah."""
+    return await klien.post(f"/api/sales-returns/{ret_id}/qc2/rolls/{roll_id}/lost", headers=h, json={"reason": reason})
+
+
+async def balik(klien, h, ret_id: str, notes: str = "koreksi Finance uji RQC"):
+    """RQC-T5 — pembalikan penyelesaian `POST /api/sales-returns/{id}/reverse`. → respons mentah."""
+    return await klien.post(f"/api/sales-returns/{ret_id}/reverse", headers=h, json={"notes": notes})
 
 
 @contextmanager

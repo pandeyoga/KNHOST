@@ -267,20 +267,20 @@ async def test_RQC4_U7_kontrak_posting(klien, h_sales, kepala_admin, db, dunia, 
 
 # ═══ U10 — pendaratan nilai transit: jurnal tahan-gagal, ulang dari panel, langkah stok diulang tidak menggandakan ════
 async def test_RQC4_U10_pendaratan_transit_ulang(klien, kepala_admin, db, dunia, paksa_jurnal_gagal):
-    """B1 (transit 300.000 dari U7) dipindai diterima di GDJ sesudah nota kredit. Langkah stok penyelesaian diulang
-    (pola "Lengkapi") → baris transit `open` + karantina terbuka → didaratkan: roll dinilai 10 × 30.000, jurnal
+    """B1 (transit 300.000 dari U7) dipindai diterima di GDJ sesudah nota kredit → kait pindai terima (RQC-T5
+    `return_qc2_transit.land_after_receive`) mendaratkan baris transit `open`: roll dinilai 10 × 30.000, jurnal
     Dr 1-1300 300.000 / Cr 1-1320 300.000. Jurnal pendaratan dipaksa gagal → `gl_status failed` di baris transit → panel
-    Posting Gagal → ulang → satu jurnal; ulang langkah stok lagi → tidak ada jurnal / nilai baru."""
+    Posting Gagal → ulang → satu jurnal; ulang langkah stok (pola "Lengkapi") / pendaratan → tidak ada jurnal / nilai
+    baru; pembagian HPP penyelesaian tetap."""
+    from services import return_journey_service as journey
     from services import return_qc2_stock as rq2
     b1 = dunia["rolls"]["B1"]
     rid, sid = BAG["ret_b"], BAG["sid_b"]
-    await pindai(klien, kepala_admin, rid, "received", b1["roll_no"], dunia["gdj"])
-    roll = await db.inventory_rolls.find_one({"id": b1["id"]}, {"_id": 0})
-    assert (roll["return_intake"]["state"], roll["unit_cost"]) == ("received", 0), roll   # Task 5 memasang kaitnya
+    async with paksa_jurnal_gagal("sisip", entity_id=KSC, source_type="return_transit_landing") as gagal:
+        await journey.scan(rid, "received", [b1["roll_no"]], dunia["gdj"], "uji", sekarang=JAM)
     ret = await retur(db, rid)
     rolls = ret["settlements"][0]["plan"]["rolls"]
-    async with paksa_jurnal_gagal("sisip", entity_id=KSC, source_type="return_transit_landing") as gagal:
-        figs = await rq2.value_at_credit(ret, sid, rolls, {"name": "uji"}, sekarang=JAM)
+    figs = await rq2.value_at_credit(ret, sid, rolls, {"name": "uji"}, sekarang=JAM)   # langkah stok diulang
     assert len(gagal) == 1 and figs == {"cogs_stock": 0.0, "cogs_transit": 300_000}, figs   # pembagian tetap
     tv = await db.return_transit_values.find_one({"return_id": rid}, {"_id": 0})
     assert (tv["status"], tv["value_state"], tv["gl_status"], tv["landed_warehouse_id"]) == (

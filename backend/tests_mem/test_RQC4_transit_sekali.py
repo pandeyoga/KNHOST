@@ -15,8 +15,8 @@ import asyncio
 import pytest
 
 from pembantu import jurnal_dari, saldo_akun
-from pembantu_rqc import (KSC, akun_jurnal, ambil, buat_qc2, dunia_rqc, larik_bertapis, nyalakan_qc2, pindai,
-                          proses_uang, setujui, transit_terbuka, vdi)
+from pembantu_rqc import (KSC, akun_jurnal, ambil, buat_qc2, dunia_rqc, larik_bertapis, nyalakan_qc2, proses_uang,
+                          setujui, transit_terbuka, vdi)
 
 TRANSIT = "1-1320"
 JAM = "2026-12-17T03:00:00+00:00"   # waktu tersuntik (`sekarang=`)
@@ -40,10 +40,12 @@ async def retur(db, rid: str):
 # ═══ U11 — penilaian transit sekali: penilai yang kalah tidak membuat roll kedua ═════════════════════════════════════
 async def test_RQC4_U11_penilaian_transit_sekali(klien, sesi, kepala_admin, db, monkeypatch):
     """R2 dinota-kredit saat masih di pelanggan, lalu dipindai diterima → roll anak karantina 50 yd. (a) CAS `finalize`
-    pendaratan pertama kalah (penilai lain menang) → TIDAK ada roll anak cadangan, tanpa jurnal; baris transit `landed` +
-    `value_state failed` (panel Posting Gagal). (b) dua pengulang bersamaan → satu klaim `failed → valuing` menilai roll
-    `landed_roll_id`: satu roll bernilai, satu jurnal pendaratan; ulang lagi → tetap satu."""
+    pendaratan pertama (kait pindai terima, RQC-T5) kalah (penilai lain menang) → TIDAK ada roll anak cadangan, tanpa
+    jurnal; baris transit `landed` + `value_state failed` (panel Posting Gagal). (b) dua pengulang bersamaan → satu klaim
+    `failed → valuing` menilai roll `landed_roll_id`: satu roll bernilai, satu jurnal pendaratan; ulang lagi → tetap
+    satu."""
     from services import return_intake_service as ri
+    from services import return_journey_service as journey
     from services import return_qc2_stock as rq2
     d = await dunia_rqc(db)
     r2 = d["rolls"]["R2"]
@@ -54,17 +56,16 @@ async def test_RQC4_U11_penilaian_transit_sekali(klien, sesi, kepala_admin, db, 
     assert r.status_code == 200, r.text
     [tv] = await db.return_transit_values.find({"return_id": rid}, {"_id": 0}).to_list(5)
     assert (tv["status"], tv["amount"]) == ("open", 1_500_000), tv
-    await pindai(klien, kepala_admin, rid, "received", r2["roll_no"], d["gdj"])
-    [anak] = await db.inventory_rolls.find({"return_id": rid, "origin_type": "return"}, {"_id": 0}).to_list(5)
-    assert (anak["return_intake"]["state"], anak["length_remaining"], anak["unit_cost"]) == ("received", 50, 0), anak
 
     async def kalah(*a, **kw):   # penilai lain memenangkan CAS `received → valued` lebih dulu
         return None
     monkeypatch.setattr(ri, "finalize", kalah)
-    hasil = await rq2.land_transit(await retur(db, rid), tv, "uji", sekarang=JAM)
+    out = await journey.scan(rid, "received", [r2["roll_no"]], d["gdj"], "uji", sekarang=JAM)   # kait pendaratan
     monkeypatch.undo()
+    [anak] = await db.inventory_rolls.find({"return_id": rid, "origin_type": "return"}, {"_id": 0}).to_list(5)
+    assert (anak["return_intake"]["state"], anak["length_remaining"], anak["unit_cost"]) == ("received", 50, 0), anak
     assert await db.inventory_rolls.count_documents({"return_id": rid, "origin_type": "return"}) == 1   # tanpa cadangan
-    assert hasil is None and await jurnal_dari("return_transit_landing", tv["id"]) == []
+    assert out["transit_landed"] == [] and await jurnal_dari("return_transit_landing", tv["id"]) == []
     tv = await db.return_transit_values.find_one({"id": tv["id"]}, {"_id": 0})
     assert (tv["status"], tv["value_state"], tv["gl_status"], tv["landed_roll_id"], tv["landed_at"]) == (
         "landed", "failed", "failed", anak["id"], JAM), tv

@@ -4226,6 +4226,30 @@ async def post_return_transit_landing(*, transit: Dict[str, Any]) -> Optional[Di
              "settlement_id": transit.get("settlement_id", ""), "roll_id": transit.get("roll_id", "")})
 
 
+# RQC-T5 (retur QC dua tahap, spec §5.5(5), §7) ───────────────────────────────────────────────────────────────────────
+async def post_return_transit_loss(*, transit: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Roll retur qc2 yang dinota-kredit tetapi tidak pernah tiba ditandai hilang: nilai transitnya dihapus ke beban.
+    Dr `persediaan.penghapusan` / Cr `retur.persediaan_perjalanan` sebesar `transit.amount` (baris `account_key`).
+    Idempoten per id transit (`source_type="return_transit_loss"`); nominal 0 → tanpa jurnal. Dipanggil HANYA di dalam
+    `post_durable` (`return_qc2_transit.post_loss`)."""
+    tid = transit.get("id") or ""
+    amount = round(float(transit.get("amount") or 0), 2)
+    if not tid or amount <= EPS or await _already_posted("return_transit_loss", tid):
+        return None
+    await seed_default_coa()
+    label = f"{transit.get('return_number', '')} · roll {transit.get('roll_no', '')}"
+    lines = [{"account_key": "persediaan.penghapusan", "debit": amount, "credit": 0.0,
+              "description": f"Barang retur hilang di perjalanan {label}"},
+             {"account_key": "retur.persediaan_perjalanan", "debit": 0.0, "credit": amount,
+              "description": f"Persediaan retur dalam perjalanan dihapus {label}"}]
+    return await _insert_entry(
+        lines=lines, description=f"Retur hilang di perjalanan (nilai sejak nota kredit dihapus) {label}",
+        date=now_iso(), source_type="return_transit_loss", source_id=tid, entity_id=transit.get("entity_id", ""),
+        created_by="system", source_label=label,
+        ref={"return_id": transit.get("return_id", ""), "return_number": transit.get("return_number", ""),
+             "settlement_id": transit.get("settlement_id", ""), "roll_id": transit.get("roll_id", "")})
+
+
 async def post_amendment_credit_note(note: Dict[str, Any], *, ar_part: float,
                                      store_credit_part: float) -> Optional[Dict[str, Any]]:
     """L02 LN-022-T03 — Nota Kredit amandemen (harga/qty turun setelah terbit).
@@ -5692,6 +5716,10 @@ JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "uang_muka_pemakaian_reversal": "Pembalik Pemakaian Uang Muka Pemasok",   # G5-B putaran 1 — potongan dibatalkan
 }
 JOURNAL_SOURCE_LABEL["return_transit_landing"] = "Retur Tiba di Gudang (Persediaan Dalam Perjalanan)"   # RQC
+# RQC-T5 — roll retur qc2 hilang di perjalanan + pembalik jurnal transit saat penyelesaian qc2 dibalik
+JOURNAL_SOURCE_LABEL["return_transit_loss"] = "Retur Hilang di Perjalanan (Penghapusan Persediaan)"
+JOURNAL_SOURCE_LABEL["return_transit_landing_reversal"] = "Pembalik Retur Tiba di Gudang"
+JOURNAL_SOURCE_LABEL["return_transit_loss_reversal"] = "Pembalik Retur Hilang di Perjalanan"
 
 
 def _human_code(code: Any) -> str:

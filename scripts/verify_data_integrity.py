@@ -5421,8 +5421,49 @@ async def inv_rqc_01(db) -> List[str]:
     return out
 
 
+def _transit_masih_di_akun(t: Dict[str, Any]) -> bool:
+    """RQC-T5 — nilai baris `return_transit_values` MASIH di akun Persediaan Retur Dalam Perjalanan: `open`; `landed` yang
+    jurnal pendaratannya belum terbit (nilai roll belum `done` atau `gl_status` bukan `posted`); `lost` yang jurnal
+    penghapusannya belum terbit. `reversed` = nol (jurnal nota kredit + jurnal turunannya sudah dibalik)."""
+    st_ = t.get("status")
+    return (st_ == "open"
+            or (st_ == "landed" and (t.get("value_state") != "done" or t.get("gl_status") != "posted"))
+            or (st_ == "lost" and t.get("loss_gl_status") != "posted"))
+
+
+async def inv_rqc_02(db) -> List[str]:
+    """INV-RQC-02 (RQC-T5, spec §6.2/§7/§13) — buku pembantu akun Persediaan Retur Dalam Perjalanan: per PT, Σ `amount`
+    baris `return_transit_values` yang nilainya masih di akun itu (`_transit_masih_di_akun`) = saldo akun pemetaan
+    `retur.persediaan_perjalanan` (semua kode pemetaannya, `report_basis.saldo_akun_sen`), dalam sen. Juga pelanggaran:
+    baris `landed` yang tertahan `value_state = valuing` (proses mati di tengah penilaian — tidak tampil di panel Posting
+    Gagal) dan baris `open` yang rollnya sudah di karantina retur tanpa penanda gagal (pendaratan terlewat).
+    → daftar pelanggaran (kosong = valid); bisa dipanggil langsung."""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from core_utils import to_cents
+    from services import report_basis as rb
+    out: List[str] = []
+    per_pt: Dict[str, int] = {}
+    async for t in db.return_transit_values.find({}, {"_id": 0}):
+        eid = t.get("entity_id") or ""
+        per_pt[eid] = per_pt.get(eid, 0) + (to_cents(float(t.get("amount") or 0)) if _transit_masih_di_akun(t) else 0)
+        label = f"{t.get('return_number') or t.get('return_id')} roll {t.get('roll_no') or t.get('roll_id')}"
+        if t.get("status") == "landed" and t.get("value_state") == "valuing":
+            out.append(f"{label}: tertahan 'sedang dinilai' — nilai roll {t.get('landed_roll_id')} belum tuntas")
+        if t.get("status") == "open" and t.get("gl_status") != "failed" and await db.inventory_rolls.find_one(
+                {"return_intake.return_id": t.get("return_id"), "return_intake.source_roll_id": t.get("roll_id"),
+                 "return_intake.state": "received", "status": "quarantine"}, {"_id": 0, "id": 1}):
+            out.append(f"{label}: roll sudah di karantina retur tetapi nilai dalam perjalanan belum didaratkan")
+    ents = set(per_pt) | {e["id"] async for e in db.business_entities.find({}, {"_id": 0, "id": 1}) if e.get("id")}
+    for eid in sorted(ents):
+        gl = await rb.saldo_akun_sen("retur.persediaan_perjalanan", [eid] if eid else None, None)
+        if gl != per_pt.get(eid, 0):
+            out.append(f"{eid or '(tanpa PT)'}: Σ nilai dalam perjalanan Rp {per_pt.get(eid, 0) / 100:,.2f} ≠ saldo akun "
+                       f"Rp {gl / 100:,.2f}")
+    return out
+
+
 async def layer_rqc_invariants(db):
-    print(f"\n{C}{B}L4-RQC — Invarian Retur QC Dua Tahap (tahap barang){X}")
+    print(f"\n{C}{B}L4-RQC — Invarian Retur QC Dua Tahap (tahap barang, nilai dalam perjalanan){X}")
     v = await inv_rqc_01(db)
     if v:
         results["fail"] += 1
@@ -5430,6 +5471,13 @@ async def layer_rqc_invariants(db):
     else:
         results["pass"] += 1
         line("PASS", G, "INV-RQC-01: tahap barang retur qc2 tersimpan sama dengan hitungannya")
+    v = await inv_rqc_02(db)   # RQC-T5
+    if v:
+        results["fail"] += 1
+        line("FAIL", R, f"INV-RQC-02: {len(v)} pelanggaran buku pembantu persediaan retur dalam perjalanan", str(v[:5]))
+    else:
+        results["pass"] += 1
+        line("PASS", G, "INV-RQC-02: Σ nilai dalam perjalanan = saldo akun Persediaan Retur Dalam Perjalanan per PT")
 
 
 def _layer_registry():

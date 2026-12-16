@@ -11,6 +11,8 @@
     POST /api/sales-returns/{id}/qc2/return-to-customer  {codes, note} → pindai KMB
     GET  /api/sales-returns/{id}/qc2/receipt             tanda terima kejadian AMB terakhir
     POST /api/sales-returns/{id}/qc2/receipt-log         {channel: cetak|wa}
+    RQC-T5 (spec §5.4, §5.5(5), P8) — `sales_return.post` + pagar PT dokumen. Logika di `services/return_qc2_transit.py`.
+    POST /api/sales-returns/{id}/qc2/rolls/{roll_id}/lost  {reason} → nilai dalam perjalanan roll itu dihapus ke beban
 
 Awalan koleksi `/api/sales-returns-…` (P15): ikut `IDEMPOTENT_PREFIXES` dan tidak tertangkap rute `/sales-returns/{id}`.
 Foto per roll lewat `POST /sales-returns/{id}/attachments` (`roll_id`), ajukan lewat `POST /sales-returns/{id}/submit`
@@ -152,3 +154,25 @@ async def qc2_receipt_log(return_id: str, payload: ReceiptLogIn, request: Reques
     user = await _pintu(request, return_id)
     await custody.log_receipt(return_id, payload.channel, user)
     return {"ok": True}
+
+
+# ─── RQC-T5 — tandai roll hilang di perjalanan (spec §5.4: `sales_return.post`, P8) ─────────────────────────────────
+class LostIn(BaseModel):
+    reason: str = Field("", max_length=500)
+
+
+@router.post("/sales-returns/{return_id}/qc2/rolls/{roll_id}/lost")
+async def qc2_mark_lost(return_id: str, roll_id: str, payload: LostIn, request: Request) -> Dict[str, Any]:
+    """Roll yang tidak pernah tiba sesudah nota kredit → nilai dalam perjalanannya dihapus ke beban penghapusan
+    (klaim retur + CAS baris transit, jurnal tahan-gagal). Hanya baris transit `open` (409 `HILANG_BELUM_BISA`)."""
+    from services import return_qc2_transit as transit
+    user = await require_permission(request, "sales_return", "post")
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
+    if not ret:
+        raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
+    assert_entity_access(ret, "sales_returns", await entity_ctx(request))
+    res = await transit.mark_lost(return_id, roll_id, payload.reason, user)
+    await audit(user.get("name", ""), "sales_return_qc2_lost", "sales_return", return_id,
+                {"roll_id": res["transit"]["roll_id"], "roll_no": res["transit"]["roll_no"],
+                 "reason": payload.reason.strip(), "loss_gl_status": res["loss_gl_status"]})
+    return res

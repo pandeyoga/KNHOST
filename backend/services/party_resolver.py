@@ -551,6 +551,8 @@ KLASIFIKASI: Dict[str, str] = {
     "bank_opening_balance": "tanpa", "bank_opening_adjustment": "tanpa", "tanpa sumber": "manual",
     # RQC — pendaratan nilai roll retur qc2 (Dr persediaan / Cr persediaan retur dalam perjalanan): tanpa akun pihak.
     "return_transit_landing": "tanpa",
+    # RQC-T5 — roll retur qc2 hilang di perjalanan (Dr beban penghapusan / Cr persediaan retur dalam perjalanan).
+    "return_transit_loss": "tanpa",
 }
 _AKHIRAN_PEMBALIK = ("_reversal", "_void")
 #: Jenis jurnal yang pihaknya dibaca dari rujukan jurnal itu sendiri (cadangan `ref.*` di pemeta), bukan dari tabel

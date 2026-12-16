@@ -545,6 +545,10 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
     from services import store_credit_service as _sc
     from services.roll_service import rebuild_balance
     rid = ret["id"]
+    qc2 = qflow.is_qc2(ret)   # RQC-T5 — P14: diblokir sesudah nasib QC; status kembali `approved`; transit ikut dibalik
+    if qc2:
+        from services import return_qc2_transit as _rq2t
+        await _rq2t.assert_reversible(ret)
     if ret.get("quarantine_released"):
         raise RollSettlementError("Roll retur sudah dilepas dari karantina — koreksi otomatis tidak aman.")
     rolls = await db.inventory_rolls.find({"return_id": rid, "origin_type": "return"}, {"_id": 0}).to_list(500)
@@ -579,11 +583,14 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
                                order_id=ret["order_id"])
         await db.credit_notes.update_one({"id": cn["id"]}, {"$set": {"status": "void", "reversed": True, "reversed_at": now,
                                                                   "reversal_reason": reason, "updated_at": now}})
+    if qc2:   # RQC-T5 — nilai dalam perjalanan: open/landed/lost → reversed (+ jurnalnya dibalik)
+        for e in events:
+            await _rq2t.reverse_settlement_stock(ret, e["id"], actor, reason)
     combos = set()
     fully = ret.get("status") in st.SETTLED_STATES
     from services import return_intake_service as _intake
     for r in rolls:
-        if not fully and _intake.state_of(r) == "valued":
+        if (qc2 or not fully) and _intake.state_of(r) == "valued":   # RQC-T5 — qc2: barang tetap di gudang KN
             # FIX-6 (D5) — retur tetap terbuka & barangnya MASIH di gudang (dipindai diterima): roll kembali karantina
             # retur bernilai nol (jurnal Nota Kredit di atas sudah dibalik), bukan dihapus/kembali "di pelanggan".
             if await _intake.unvalue(r, actor, reason or "Koreksi penyelesaian retur"):
@@ -615,12 +622,20 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
     if comp.get("lines"):
         upd["compensation.lines"] = [{k: v for k, v in x.items() if k != "used_by"} for x in comp["lines"]]
     _fin = saga.finish_set(upd)
-    if fully:
+    if fully and qc2:   # RQC-T5 — P14: uang dibatalkan, retur tetap disetujui (Finance mengulang), `TRANSITIONS_QC2`
+        from services import sales_return_transition as _srt
+        st.assert_transition(ret["status"], st.APPROVED, st.FLOW_QC2)
+        upd.update({"status": st.APPROVED, "outcome": ""})
+        _fin["$unset"].update({"settlement": "", "settled_by": "", "settled_at": ""})
+        _fin["$push"] = {"status_history": _srt.history_entry(st.APPROVED, actor, reason, "roll_reverse")}
+    elif fully:
         st.assert_transition(ret["status"], st.CANCELLED)
         upd.update({"status": st.CANCELLED, "reversed": True, "reversed_by": actor, "reversed_at": now, "reversal_reason": reason})
         from services import sales_return_transition as _srt
         _fin["$push"] = {"status_history": _srt.history_entry(st.CANCELLED, actor, reason, "roll_reverse")}
     await db.sales_returns.update_one({"id": rid}, _fin)
+    if qc2:   # RQC-T5 — keputusan "Diskon" terhapus → roll yang ditunggu berubah (penulis tunggal, INV-RQC-01)
+        await qflow.refresh_goods_stage(rid)
     out = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
     out["_reversal_summary"] = {"reversal_jes": len(rev_jes), "rolls_removed": len(rolls), "outcome": ret.get("outcome", ""),
                                 "settlements": len(events)}
