@@ -238,3 +238,45 @@ async def test_BSK3_U13_berat_tidak_wajar(db):
             await bs_karung.terima_karung(entity_id=KSC, sumber="stok_awal", warehouse_id=wh, actor={}, kunci=uid("k"),
                                           karung=[{"berat_kg": berat, "product_id": pid}])
         assert e.value.detail["code"] == "BERAT_WAJIB"
+
+
+async def test_BSK3_U14_lanjut_sesudah_henti_di_antara_karung(db, monkeypatch):
+    """Proses mati sesudah karung pertama (stok lama, 2 karung): kirim ulang kunci sama meneruskan — karung yang ada
+    harus berupa awalan `krg_{kunci}_0..k-1` yang cocok; nomor tidak kembar/bolong."""
+    from services import bs_karung
+    from services.roll_service import create_inbound_roll
+    wh, pid, kunci = await gudang(db, KSC), await _jenis(db), uid("k")
+    kw = dict(entity_id=KSC, sumber="stok_awal", warehouse_id=wh, actor={"name": "Uji"}, kunci=kunci,
+              karung=[{"berat_kg": 11, "product_id": pid}, {"berat_kg": 12.5, "product_id": pid}])
+    asli, n = bs_karung.nomor_karung, {"panggil": 0}
+
+    async def _mati():
+        n["panggil"] += 1
+        if n["panggil"] == 2:
+            raise RuntimeError("uji: proses mati sebelum karung kedua")
+        return await asli()
+    monkeypatch.setattr(bs_karung, "nomor_karung", _mati)
+    with pytest.raises(RuntimeError):
+        await bs_karung.terima_karung(**kw)
+    monkeypatch.setattr(bs_karung, "nomor_karung", asli)
+    k0 = await db.inventory_rolls.find_one({"id": f"krg_{kunci}_0"}, {"_id": 0})
+    assert k0["bentuk"] == "karung" and not await db.inventory_rolls.find_one({"id": f"krg_{kunci}_1"})
+    hasil = await bs_karung.terima_karung(**kw)
+    assert [k["id"] for k in hasil] == [f"krg_{kunci}_0", f"krg_{kunci}_1"] and hasil[0] == k0   # utuh: tidak ditulis
+    assert hasil[1]["roll_no"] == f"KRG-{int(k0['roll_no'].split('-')[1]) + 1:05d}" and hasil[1]["weight_kg"] == 12.5
+    assert await bs_karung.terima_karung(**kw) == hasil                                           # kirim ulang ketiga
+    # Isian lain dengan kunci yang sama (berat karung kedua beda) → 409, tidak ada yang berubah.
+    with pytest.raises(Exception) as e:
+        await bs_karung.terima_karung(**{**kw, "karung": [{"berat_kg": 11, "product_id": pid},
+                                                          {"berat_kg": 13, "product_id": pid}]})
+    assert e.value.detail["code"] == "KUNCI_BENTROK"
+    assert await db.inventory_rolls.count_documents({"id": {"$regex": f"^krg_{kunci}_"}}) == 2
+    # Karung yang ada bukan awalan (hanya indeks 1) → 409, karung indeks 0 tidak dibuat.
+    k2 = uid("k")
+    await create_inbound_roll(pid, wh, KSC, 12.5, unit="kg", grade="BS", grade_paksa=True, unit_cost=0.0,
+                              acquired_via="bs_karung", ref_id=k2, roll_id=f"krg_{k2}_1",
+                              roll_no=await bs_karung.nomor_karung())
+    with pytest.raises(Exception) as e:
+        await bs_karung.terima_karung(**{**kw, "kunci": k2})
+    assert e.value.detail["code"] == "KUNCI_BENTROK"
+    assert not await db.inventory_rolls.find_one({"id": f"krg_{k2}_0"})

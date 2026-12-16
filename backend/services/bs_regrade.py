@@ -14,7 +14,8 @@ ke BS (regrading di gudang) dan jalur grade lain.
            `bs_karung.terima_karung(sumber="regrade", roll_asal=[nomor roll])` (id `krg_{kunci}_{i}`).
 Kirim ulang dengan `kunci` yang sama meneruskan dari langkah tercatat: roll yang sudah diproses kunci ini dikenali
 (riwayat grade / `bs_jadi_karung`) dan tidak diperiksa ulang; dokumen penurunan ber-id tetap (roll|sumber|kunci),
-mutasi dan karung ber-id tetap — tidak ada konsumsi, karung, atau jurnal ganda.
+mutasi dan karung ber-id tetap — tidak ada konsumsi, karung, atau jurnal ganda. Proses yang mati di tengah
+pembuatan karung juga diteruskan (karung yang ada = awalan `krg_{kunci}_0..k-1`, `bs_karung.karung_kunci`).
 
 `turunkan_nilai_manual` (tombol Turunkan nilai, izin `bs.approve`): hanya roll "Masih bernilai" (§6.2).
 
@@ -30,7 +31,6 @@ Keduanya `ketat=False, cek_akses=False`: galat jurnal → dokumen `gl_status: fa
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
@@ -123,19 +123,20 @@ def _tolak(roll: Dict[str, Any], hasil: str) -> str:
     return ""
 
 
-async def _periksa_kunci_karung(kunci: str, ids: List[str], rolls: Dict[str, Dict[str, Any]], selesai: set,
-                                jumlah: int) -> None:
-    """Karung kunci ini sudah ada (langkah terakhir) → hanya sah sebagai kirim ulang permintaan yang SAMA: semua roll
-    sudah dikonsumsi kunci ini, jumlah karung sama, dan `roll_asal` = roll permintaan. Selain itu 409 `KUNCI_BENTROK`
-    sebelum ada tulisan (berat/jenis diperiksa ulang `terima_karung`)."""
-    ada = await db.inventory_rolls.find({"id": {"$regex": f"^krg_{re.escape(kunci)}_[0-9]+$"}},
-                                        {"_id": 0, "bs_asal": 1}).to_list(jumlah + 1)
+async def _periksa_kunci_karung(kunci: str, eid: str, ids: List[str], rolls: Dict[str, Dict[str, Any]],
+                                selesai: set, baris: List[Dict[str, Any]]) -> None:
+    """Karung kunci ini sudah ada (langkah terakhir; boleh sebagian / setengah jadi bila proses mati di tengah
+    pembuatannya) → hanya sah sebagai kirim ulang permintaan yang SAMA: awalan `krg_{kunci}_0..k-1` yang cocok dengan
+    isian (`bs_karung.karung_kunci`: PT, jenis, berat awal), semua roll sudah dikonsumsi kunci ini, dan karung yang
+    sudah utuh berasal dari roll permintaan (`bs_asal.roll_asal`). Selain itu 409 `KUNCI_BENTROK` sebelum ada
+    tulisan."""
+    ada = await bs_karung.karung_kunci(kunci, eid, baris)
     if not ada:
         return
     nomor = sorted(_nomor(rolls[r]) for r in ids)
-    if len(ada) != jumlah or len(selesai) != len(ids) or any(
-            (k.get("bs_asal") or {}).get("sumber") != "regrade"
-            or sorted((k.get("bs_asal") or {}).get("roll_asal") or []) != nomor for k in ada):
+    utuh = [k.get("bs_asal") or {} for k in ada.values() if k.get("bentuk") == bs_karung.BENTUK_KARUNG]
+    if len(selesai) != len(ids) or any(
+            a.get("sumber") != "regrade" or sorted(a.get("roll_asal") or []) != nomor for a in utuh):
         raise _galat(409, "KUNCI_BENTROK")
 
 
@@ -167,7 +168,7 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
         baris = await bs_karung.periksa_isian(karung or [])
         wid = warehouse_id or rolls[ids[0]].get("warehouse_id") or ""
         await whscope.assert_usable(wid, eid, action="menyimpan karung BS")
-        await _periksa_kunci_karung(kunci, ids, rolls, selesai, len(baris))
+        await _periksa_kunci_karung(kunci, eid, ids, rolls, selesai, baris)
     await bs_nilai.periksa_jurnal([rolls[r] for r in ids if r not in selesai], sumber=sumber, ref_id=kunci, pct=pct,
                                   hari_ini=tanggal)
     ref = {"type": REF_TYPE, "id": kunci, "number": ""}

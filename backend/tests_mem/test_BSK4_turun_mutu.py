@@ -393,3 +393,91 @@ async def test_BSK4_U11_periode_tertutup_ketat(db, paksa_jurnal_gagal):
             assert ei.value.status_code == 409 and ei.value.detail["code"] == "PERIODE_ATAU_AKUN"
             assert "DITUTUP" in ei.value.detail["message"]
     await _tanpa_tulisan(db, [r], kunci)
+
+
+async def _lengkap_sekali(db, rolls, kunci: str, berat: list) -> list:
+    """Sesudah kirim ulang: roll dikonsumsi sekali, satu mutasi dan satu dokumen penurunan berjurnal tunggal per roll;
+    karung lengkap (urut indeks, berat sesuai isian) dengan nomor yang tidak kembar."""
+    for x in rolls:
+        rr = await _roll(db, x["id"])
+        assert rr["status"] == "consumed" and [s["status"] for s in rr["status_history"]].count("consumed") == 1
+        assert await db.inventory_movements.count_documents({"roll_id": x["id"]}) == 1
+        (d,) = await _bpn(db, roll_id=x["id"])
+        assert d["gl_status"] == "posted" and len(await _jurnal(db, d["id"])) == 1
+    ks = sorted(await db.inventory_rolls.find({"id": {"$regex": f"^krg_{kunci}_"}}, {"_id": 0}).to_list(10),
+                key=lambda k: k["id"])
+    assert [(k["id"], k["bentuk"], k["weight_kg"]) for k in ks] == [
+        (f"krg_{kunci}_{i}", "karung", float(b)) for i, b in enumerate(berat)]
+    assert len({k["roll_no"] for k in ks}) == len(berat)
+    assert all(k["bs_asal"]["roll_asal"] == [x["roll_no"] for x in rolls] for k in ks)
+    return ks
+
+
+# ═══ U12 — proses mati di tengah pembuatan karung: satu karung setengah jadi (temuan review, kasus A) ═══════════════
+async def test_BSK4_U12_henti_karung_setengah_jadi(db, monkeypatch):
+    from services import bs_nilai
+    jenis = await _jenis(db)
+    a = await roll(db, KSC, "A", 60, 10_000.0)
+    b = await roll(db, KSC, "A", 40, 5_000.0)
+    kunci = uid("k")
+    isi = {"roll_ids": [a["id"], b["id"]], "hasil": "karung", "kunci": kunci,
+           "karung": [{"berat_kg": 38, "product_id": jenis}]}
+    asli = bs_nilai.penanda_bs
+
+    def _mati(alasan, **kw):   # roll karung sudah lahir, proses mati sebelum penanda karung ditulis
+        if alasan == "karung":
+            raise RuntimeError("uji: proses mati sebelum karung lengkap")
+        return asli(alasan, **kw)
+    monkeypatch.setattr(bs_nilai, "penanda_bs", _mati)
+    with pytest.raises(RuntimeError):
+        await _turun(**isi)
+    monkeypatch.setattr(bs_nilai, "penanda_bs", asli)
+    setengah = await _roll(db, f"krg_{kunci}_0")
+    assert setengah and "bentuk" not in setengah and "bs_asal" not in setengah
+    assert (await _roll(db, a["id"]))["status"] == "consumed"
+    # Kirim ulang kunci sama → karung setengah jadi disembuhkan (nomor sama), bukan KUNCI_BENTROK.
+    h = await _turun(**isi)
+    assert [(k["id"], k["roll_no"]) for k in h["karung"]] == [(f"krg_{kunci}_0", setengah["roll_no"])]
+    await _lengkap_sekali(db, [a, b], kunci, [38])
+    # A 600.000 + B 200.000 → dua jurnal saja.
+    assert sorted(d["selisih"] for d in h["penurunan"]) == [200_000.0, 600_000.0]
+
+
+# ═══ U13 — proses mati di antara dua karung (temuan review, kasus B) ════════════════════════════════════════════════
+async def test_BSK4_U13_henti_di_antara_karung(db, klien, kepala_admin, monkeypatch):
+    from services import bs_karung
+    jenis = await _jenis(db)
+    a = await roll(db, KSC, "A", 30, 10_000.0)   # 300.000
+    b = await roll(db, KSC, "B", 20, 5_000.0)    # 100.000
+    kunci = uid("k")
+    isi = {"roll_ids": [a["id"], b["id"]], "hasil": "karung", "kunci": kunci,
+           "karung": [{"berat_kg": 20, "product_id": jenis}, {"berat_kg": 18.5, "product_id": jenis}]}
+    asli, n = bs_karung.nomor_karung, {"panggil": 0}
+
+    async def _mati():   # karung pertama utuh, proses mati saat menomori karung kedua
+        n["panggil"] += 1
+        if n["panggil"] == 2:
+            raise RuntimeError("uji: proses mati sebelum karung kedua")
+        return await asli()
+    monkeypatch.setattr(bs_karung, "nomor_karung", _mati)
+    with pytest.raises(RuntimeError):
+        await _turun(**isi)
+    monkeypatch.setattr(bs_karung, "nomor_karung", asli)
+    k0 = await _roll(db, f"krg_{kunci}_0")
+    assert k0["bentuk"] == "karung" and await _roll(db, f"krg_{kunci}_1") is None
+    # Kirim ulang kunci sama → karung pertama dikembalikan apa adanya, karung kedua dibuat dengan nomor berikutnya.
+    h = await _turun(**isi)
+    assert [k["id"] for k in h["karung"]] == [f"krg_{kunci}_0", f"krg_{kunci}_1"] and h["karung"][0] == k0
+    assert h["karung"][1]["roll_no"] == f"KRG-{int(k0['roll_no'].split('-')[1]) + 1:05d}"
+    ks = await _lengkap_sekali(db, [a, b], kunci, [20, 18.5])
+    # Klik ganda lewat layar → tidak ada tulisan baru.
+    r = await klien.post("/api/bs/turunkan", headers=kepala_admin, json={**isi, "alasan": ALASAN})
+    assert r.status_code == 200, r.text
+    assert [k["nomor"] for k in r.json()["karung"]] == [k["roll_no"] for k in ks]
+    assert await _lengkap_sekali(db, [a, b], kunci, [20, 18.5]) == ks
+    # Kunci sama, isian lain (berat karung kedua beda) → KUNCI_BENTROK, tidak ada yang berubah.
+    with pytest.raises(HTTPException) as ei:
+        await _turun(**{**isi, "karung": [{"berat_kg": 20, "product_id": jenis},
+                                          {"berat_kg": 19, "product_id": jenis}]})
+    assert ei.value.status_code == 409 and ei.value.detail["code"] == "KUNCI_BENTROK"
+    assert await _lengkap_sekali(db, [a, b], kunci, [20, 18.5]) == ks

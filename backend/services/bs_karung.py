@@ -6,7 +6,9 @@ pindai, stok, alokasi, surat jalan, dan HPP yang ada langsung berlaku. Menerima 
 (nilai hasil makloon sudah dipikul roll non-BS, spec §7.1) dan stok lama dicatat tanpa nilai (§7.5).
 
 Idempotensi (02_STANDAR §1): id karung `krg_{kunci}_{i}`. Karung yang sudah ada tidak membakar nomor lagi (nomor
-`KRG-nnnnn` tidak bolong bila kirim ulang); tulisan penanda diulang tiap panggilan sehingga hasil akhirnya sama.
+`KRG-nnnnn` tidak bolong bila kirim ulang). Kirim ulang sesudah proses mati di tengah pembuatan karung diteruskan:
+karung yang sudah ada harus berupa awalan `krg_{kunci}_0..k-1` yang cocok dengan isian (`karung_kunci`); karung utuh
+dikembalikan apa adanya, karung setengah jadi (tanpa `bentuk`) disembuhkan sekali, sisanya dibuat.
 """
 from __future__ import annotations
 
@@ -141,6 +143,23 @@ async def periksa_isian(karung: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return baris
 
 
+async def karung_kunci(kunci: str, entity_id: str, baris: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Karung yang sudah ada untuk `kunci` (kirim ulang / lanjutan sesudah proses mati), tanpa menulis apa pun. Id
+    turunan `kunci` tidak memuat PT, jadi karung yang ada hanya dikenali bila berupa awalan `krg_{kunci}_0..k-1`
+    (k ≤ jumlah isian) dengan PT, jenis, dan berat awal sama per indeks — utuh maupun setengah jadi. Selain itu 409
+    `KUNCI_BENTROK`. `baris` = keluaran `periksa_isian`."""
+    ada = {r["id"]: r for r in await db.inventory_rolls.find(
+        {"id": {"$regex": f"^krg_{re.escape(kunci)}_[0-9]+$"}}, {"_id": 0}).to_list(len(baris) + 1)}
+    awalan = [f"krg_{kunci}_{i}" for i in range(len(ada))]
+    if len(ada) > len(baris) or set(ada) != set(awalan) or any(
+            ada[rid].get("owner_entity_id") != entity_id or ada[rid].get("product_id") != baris[i]["product_id"]
+            or round(float(ada[rid].get("length_initial") or 0), 2) != baris[i]["berat"]
+            for i, rid in enumerate(awalan)):
+        raise galat(409, "KUNCI_BENTROK", "Permintaan ini sudah dipakai untuk karung lain — muat ulang layar lalu "
+                                          "simpan lagi.")
+    return ada
+
+
 async def terima_karung(*, entity_id: str, sumber: str, karung: List[Dict[str, Any]], warehouse_id: str,
                         bin_id: str = "", mko_id: str = "", step_seq: Optional[int] = None,
                         roll_asal: Optional[List[str]] = None, catatan: str = "", actor: Dict[str, Any],
@@ -162,19 +181,7 @@ async def terima_karung(*, entity_id: str, sumber: str, karung: List[Dict[str, A
             "ref_number": (spk or {}).get("mko_number", ""), "step_seq": step_seq,
             "roll_asal": list(roll_asal or [])}
     nama = (actor or {}).get("name") or "System"
-    # Id turunan `kunci` tidak memuat PT: karung yang sudah ada hanya boleh dikenali bila PT, jenis, dan berat awalnya
-    # sama (kirim ulang sungguhan). Seluruh permintaan diperiksa SEBELUM satu karung pun dibuat/ditulis.
-    ada = {r["id"]: r for r in await db.inventory_rolls.find(
-        {"id": {"$regex": f"^krg_{re.escape(kunci)}_[0-9]+$"}}, {"_id": 0}).to_list(2000)}
-    bentrok = (bool(ada) and len(ada) != len(baris)) or any(
-        f"krg_{kunci}_{i}" in ada and (
-            ada[f"krg_{kunci}_{i}"].get("owner_entity_id") != entity_id
-            or ada[f"krg_{kunci}_{i}"].get("product_id") != b["product_id"]
-            or round(float(ada[f"krg_{kunci}_{i}"].get("length_initial") or 0), 2) != b["berat"])
-        for i, b in enumerate(baris))
-    if bentrok:
-        raise galat(409, "KUNCI_BENTROK", "Permintaan ini sudah dipakai untuk karung lain — muat ulang layar lalu "
-                                          "simpan lagi.")
+    ada = await karung_kunci(kunci, entity_id, baris)   # diperiksa SEBELUM satu karung pun dibuat/ditulis
     out: List[Dict[str, Any]] = []
     for i, b in enumerate(baris):
         rid = f"krg_{kunci}_{i}"
