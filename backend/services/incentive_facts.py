@@ -531,8 +531,8 @@ def _month_bounds(period: str) -> Tuple[str, str]:
 
 
 async def _revenue_codes(entity_id: str) -> Set[str]:
-    from services.gl_mapping_service import known_codes
-    return set(await known_codes(REVENUE_KEY, entity_id))
+    from services.bs_penjualan import kode_pendapatan_penjualan   # BSK — `REVENUE_KEY` ∪ Penjualan BS (spec §8)
+    return await kode_pendapatan_penjualan(entity_id)
 
 
 async def book_revenue_by_order(entity_id: str, period: str) -> Dict[str, float]:

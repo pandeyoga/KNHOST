@@ -263,6 +263,15 @@ for _r, _tambah in _pc.PLB9_DEFAULT_PAIRS.items():
 for _r, _tambah in _pc.GRG_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# BSK-T3 (spec §12) — sumber daya baru `bs` (Barang BS) `view/create/configure` per peran (`BSK3_DEFAULT_PAIRS`; Finance
+# ditulis eksplisit).
+for _r, _tambah in _pc.BSK3_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# BSK-T4 (spec §12) — `bs.approve` (turunkan nilai BS bernilai): Admin, Manajer, Finance (`BSK4_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.BSK4_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

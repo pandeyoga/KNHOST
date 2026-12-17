@@ -285,7 +285,8 @@ async def test_KPT4_U1_baris_bawaan_semua_antrean(db):
     # PLB-T6 menambah `customer_dormancy` (toko tanpa belanja menunggu keputusan manajer) = 52.
     # PLB-T8 menambah `customer_claim` (permintaan pegang toko lepas menunggu keputusan Admin Sales) = 53.
     # PLB-T9 menambah `customer_verification` (verifikasi toko menunggu keputusan Admin Sales) = 54.
-    assert len(antrean) == 54
+    # BSK-T10 menambah `bs_hapus` (penghapusan barang BS menunggu persetujuan) = 55.
+    assert len(antrean) == 55
     assert antrean <= tercakup, sorted(antrean - tercakup)
     po = sorted([r for r in rows if r["doc_kind"] == "purchase_order"], key=lambda r: (r["level"], r["min_amount"]))
     j1 = [r for r in po if r["level"] == 1 and r["roles"]]

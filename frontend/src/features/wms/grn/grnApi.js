@@ -12,18 +12,19 @@ export const STEPS = ["draft", "review", "counting", "reconcile", "closed"];
 
 export const KIND_LABEL = {
   match: "Cocok", short_vs_dn: "Kurang dari SJ", over_vs_dn: "Lebih dari SJ", rolls_mismatch: "Jumlah roll beda",
-  weight_mismatch: "Berat beda", over_remaining: "Melebihi sisa PO", not_arrived: "Tidak datang",
+  weight_mismatch: "Berat beda", bs_po: "Roll BS dari pemasok", over_remaining: "Melebihi sisa PO", not_arrived: "Tidak datang",
   not_on_dn: "Tidak ada di SJ", non_stock: "Non-stok", rejected: "Ditolak", packing_list_mismatch: "Packing list beda",
 };
 
 export const ACTION_LABEL = {
   accept_note: "Terima dengan catatan", claim_supplier: "Klaim ke supplier", claim_makloon: "Klaim ke makloon",
-  reject_goods: "Tolak barang",
+  reject_goods: "Tolak barang", accept_bs: "Terima sebagai BS (butuh persetujuan)",
 };
 
 export function allowedActions(kind, partnerType) {
   const claim = partnerType === "supplier" ? "claim_supplier" : "claim_makloon";
   if (["short_vs_dn", "rolls_mismatch", "not_arrived"].includes(kind)) return ["accept_note", claim];
+  if (kind === "bs_po") return [claim, "accept_bs"];   // BSK-T11 — roll BS dari pemasok: klaim, atau terima sebagai BS (bs.approve + alasan)
   if (["over_remaining", "not_on_dn"].includes(kind)) return ["accept_note", "reject_goods"];
   return [];
 }

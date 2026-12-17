@@ -121,7 +121,8 @@ def generate_qr_zpl(roll: Dict[str, Any], product_name: str = "") -> str:
 def _snapshot(roll: Dict[str, Any], product_name: str, sku: str, epc: Optional[str]) -> Dict[str, Any]:
     return {"product_name": product_name or "", "sku": sku or roll.get("sku", ""), "roll_no": roll.get("roll_no", ""),
             "lot": roll.get("lot") or roll.get("supplier_lot") or "", "qty": float(roll.get("length_remaining") or 0),
-            "unit": roll.get("unit", "meter"), "grade": roll.get("grade") or "", "epc": epc or ""}
+            "unit": roll.get("unit", "meter"), "grade": roll.get("grade") or "", "epc": epc or "",
+            "kata": "Karung" if roll.get("bentuk") == "karung" else "Roll"}   # BSK — kata di label ("Roll" bawaan)
 
 
 def _item_snapshot(it: Dict[str, Any]) -> Dict[str, Any]:

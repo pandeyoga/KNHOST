@@ -587,6 +587,7 @@ PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "customer_dormancy": None,   # PLB-T6 — kasus toko tanpa belanja, tanpa nominal
     "customer_claim": None,      # PLB-T8 — permintaan pegang toko lepas, tanpa nominal
     "customer_verification": None,   # PLB-T9 — verifikasi toko, tanpa nominal
+    "bs_hapus": ("harga_pokok",),    # BSK-T10 — penghapusan BS: nominal = nilai buku barang (costing.view)
     "sales_order": ("harga_jual",), "so_cancel": ("harga_jual",), "price": ("harga_jual",),
     "sales_return": ("harga_jual",), "special_order": ("harga_jual",), "so_verify": ("harga_jual",),
     "payment_variance": ("harga_jual", "piutang"), "credit_override": ("harga_jual", "piutang"),
@@ -644,6 +645,8 @@ JEJAK: Dict[str, Optional[Tuple[str, ...]]] = {
     "repair_order": ("harga_beli",), "payroll_run": ("komisi_gaji",), "cash_advance": ("kas_bank",),
     "cash_settlement": ("kas_bank",), "fixed_asset": ("laporan_keuangan",),
 }
+# BSK — dokumen Barang BS bernilai buku (`costing.view`): penurunan nilai (BSK-T1, susulan T10), penghapusan (T10).
+JEJAK.update({"bs_penurunan_nilai": ("harga_pokok",), "bs_penghapusan": ("harga_pokok",)})
 #: Jenis Jejak terdaftar yang BELUM disamarkan (harga antar-PT, keputusan pemilik M41 c terbuka).
 JEJAK_TUNDA: Dict[str, str] = {"interco_transaction": "menunggu M41 c (harga antar-PT belum diputus)",
                                "interco_settlement": "menunggu M41 c (harga antar-PT belum diputus)"}

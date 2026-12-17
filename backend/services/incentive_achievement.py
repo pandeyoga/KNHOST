@@ -322,6 +322,8 @@ async def _kumpulkan(entity_id: str, per: Periode, defn: Dict[str, Any], flt: Sa
     ship = [r async for r in db.fact_shipment_sales.find(rng, _PROJ_SHIP)]
     coll = [r async for r in db.fact_collections.find(rng, _PROJ_COLL)]
     lines = await _baris_pesanan(entity_id, a, z, dasar) if dasar in ("pesanan", "lunas") else []
+    from services import bs_penjualan as _bs   # BSK-T8 — Pesanan BS keluar dari omzet/uang masuk bila pengaturan mati
+    ship, coll, lines = await _bs.buang_baris_bs(entity_id, ship, coll, lines)
     cust = await _owner_map({r.get("customer_id") or "" for r in (*ship, *coll, *lines)}) if (
         group_by == "customer") else {}
     from services.atribusi_sales import pemilik_baris_fakta   # PLG-T9 (KP-6) — pemilik toko pada TANGGAL PESANAN
@@ -479,6 +481,8 @@ async def _piutang(entity_id: str, per: Periode, flt: Saringan,
     from services.ar_aging_service import piutang_per_pesanan
     rows = [p for p in await piutang_per_pesanan(entity_id, piutang_per(per))
             if not flt.customer_id or p["customer_id"] == flt.customer_id]
+    from services import bs_penjualan as _bs   # BSK-T8 — piutang Pesanan BS ikut pencairan: keluar bila pengaturan mati
+    rows = await _bs.buang_baris_piutang(rows)
     ganti = await atr.atribusi_pemilik_toko(rows) if pemilik_pelanggan else None
     return {k: (v["outstanding"], v["overdue"]) for k, v in atr.per_sales(atr.porsi_piutang(rows, ganti)).items()}
 

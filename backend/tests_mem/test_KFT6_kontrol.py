@@ -41,7 +41,8 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
               "tagihan_biaya",   # G4-C (VB-2, F6) — nominal = total tagihan biaya
               "pengeluaran_kas_kecil",   # G5-C (O7-2) — nominal = nominal pengeluaran kas kecil
               "reimbursement",   # G5-C (O7-5) — nominal = total klaim reimbursement
-              "uang_muka_pemasok_langsung"}   # G5-B (E7) — nominal = nominal uang muka pemasok
+              "uang_muka_pemasok_langsung",   # G5-B (E7) — nominal = nominal uang muka pemasok
+              "hapus_bs"}   # BSK-T10 — nominal = nilai buku barang BS yang dihapus
 # PK-38 — aksi ke-36 `bayar_hutang` (bayar kontrabon; bawaan satu orang, bernominal) → 36 aksi, 21 bernominal,
 # 59 kunci `kontrol.*`. Batas pengurang piutang: bawaan Rp 1.000.000, maksimum Rp 1.000.000.000 (K-11).
 # PM-T1 — aksi ke-37 `ubah_rekening` (ubah/buat rekening kas-bank; bawaan satu orang, TANPA nominal) → 37 aksi,
@@ -72,11 +73,13 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
 # (kelompok B, bawaan DUA orang, bernominal, batas 0) → 52 aksi, 34 bernominal.
 # PLB-T9 — aksi ke-53 `customer_verify` (verifikasi toko; kelompok B, bawaan DUA orang, TANPA nominal) → 53 aksi, 34
 # bernominal, +1 kunci `kontrol.customer_verify.min_orang` → 91 kunci `kontrol.*`/pendamping.
-N_AKSI = 53   # Kas & Bank 4 — ke-46 `pindah_uang_muka_pemasok`; G3-E1, G4-B T2, G4-C, G5-C × 2, G5-B
+# BSK-T10 — aksi ke-54 `hapus_bs` (penghapusan barang BS; kelompok C, bawaan SATU orang, bernominal) → 54 aksi, 35
+# bernominal, +2 kunci `kontrol.hapus_bs.min_orang`/`batas_nominal` → 93 kunci `kontrol.*`/pendamping.
+N_AKSI = 54   # Kas & Bank 4 — ke-46 `pindah_uang_muka_pemasok`; G3-E1, G4-B T2, G4-C, G5-C × 2, G5-B, PLB-T9, BSK-T10
 # G2-C1 (M7 c) — `selisih_kas` bernominal → kunci ke-77 `kontrol.selisih_kas.batas_nominal` (toleransi Rp 5.000).
-N_KUNCI = 91   # G2-C1 + 2; G2-D batas harian; G3-E1 + 2; G4-B T2 + 2; G4-C + 2 (`kontrol.tagihan_biaya.*`);
+N_KUNCI = 93   # G2-C1 + 2; G2-D batas harian; G3-E1 + 2; G4-B T2 + 2; G4-C + 2 (`kontrol.tagihan_biaya.*`);
 #                G5-C + 4 (`kontrol.pengeluaran_kas_kecil.*`, `kontrol.reimbursement.*`); G5-B + 2
-#                (`kontrol.uang_muka_pemasok_langsung.*`)
+#                (`kontrol.uang_muka_pemasok_langsung.*`); PLB-T9 + 1; BSK-T10 + 2 (`kontrol.hapus_bs.*`)
 BATAS_KHUSUS = {"pengurang_piutang": (1000000, 1000000000),
                 "kas_keluar_manual": (1000000, 1000000000000),   # Kas & Bank 2 (C6) — batas bawaan Rp 1.000.000
                 "selisih_kas": (5000, 1000000000),   # G2-C1 (M7 c) — toleransi selisih opname Rp 5.000

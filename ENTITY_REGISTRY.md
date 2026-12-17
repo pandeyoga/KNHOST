@@ -210,6 +210,9 @@ Key Fields:
    (mis. GET /products?view=sales vs ?view=inventory). Cegah data ganda/konflik.
 ⚠️ JANGAN BUAT: items, goods, materials, kain, fabric, accessories, products_sales, products_inventory
 ⚠️ Stok ADA DI inventory_balances/inventory_rolls, BUKAN di products
+  # BSK (BS kiloan, 17 Des 2026):
+  bs_kiloan   bool    true = jenis BS kiloan (satuan kg, grade BS, stage remnant, kategori "BS Kiloan"); "BS Kiloan Campur" (SKU BSK-CAMPUR)
+              dipastikan ada saat start (bs_karung.pastikan_jenis_bawaan). Harga per kg = Daftar Harga PT yang ada
 ```
 
 ### product_categories  [EPIC2 IMPLEMENTED — Master Kategori Produk]
@@ -2058,6 +2061,48 @@ Aturan:      sales hanya mengajukan untuk toko tanpa pemegang di PT yang boleh i
 ⚠️ JANGAN tulis koleksi ini dari tempat lain.
 ```
 
+### bs_penurunan_nilai  [BSK-T1 — penurunan nilai barang BS (turun mutu), BS kiloan]
+```
+Collection:  bs_penurunan_nilai   Prefix: bpn_ (id = kunci = "bpn_" + sha1(roll_id|sumber|ref_id)[:16], satu per roll × kejadian)
+Service:     services/bs_nilai.py (`turunkan_nilai` — satu pintu turun mutu, `ulang_penurunan`) · jurnal gl_service.post_bs_penurunan_mutu
+             lewat post_durable (source_type `bs_penurunan_mutu`, source_id = id dokumen) · panel Posting Gagal: posting_registry.KINDS
+             `bs_penurunan_nilai`
+Fields:      id · kunci · entity_id (PT roll) · roll_id · roll_no · product_id · qty · unit · unit_cost_sebelum · base_unit_cost_sebelum ·
+             nilai_sebelum · pct · nilai_sesudah · selisih · unit_cost_sesudah · base_unit_cost_sesudah · sumber regrade | kiloan | po | qc |
+             grade | manual | retur · ref {type, id, number} · alasan · tanggal (tanggal buku) · status pending | done · gl_status pending |
+             posted | failed | not_required · gl_error · gl_failed_at · journal_entry_id · efek_pada · catatan · created_by {id, name} ·
+             created_at · updated_at
+Index:       uq_bpn_id — UNIK SEBAGIAN (id) (REQUIRED_UNIQUE_INDEXES) · ix_bpn_status (entity_id, gl_status)
+Aturan:      PERIKSA (akses PT, roll stok bersisa, grade BS kecuali sumber kiloan, preflight jurnal) → NIAT → EFEK (nilai roll turun dengan
+             CAS atas unit_cost/base_unit_cost/sisa lama + penanda roll `bs_nilai {alasan: turun_mutu, doc_id}` + roll_cost_history) →
+             JURNAL (Dr `persediaan.penurunan_mutu` 5-9600 / Cr persediaan) → SELESAI. Persen sisa = pengaturan bertanggal
+             `inventory.bs_nilai_sisa_pct` (bawaan 0). Mode kait (`ketat=False`): galat preflight → dokumen `failed`, roll utuh.
+⚠️ JANGAN tulis koleksi ini atau menurunkan nilai roll BS dari tempat lain — pakai bs_nilai.turunkan_nilai.
+```
+
+### bs_penghapusan  [BSK-T10 — pengajuan penghapusan barang BS, BS kiloan]
+```
+Collection:  bs_penghapusan   Prefix: hbs_ (id = "hbs_" + kunci kirim layar; nomor "{KODE PT}/HBS-00001", deret per PT `hbs`)
+Service:     services/bs_penghapusan.py (`ajukan`, `putuskan`, `lanjutkan`, `daftar`) · jurnal gl_service.post_bs_penghapusan lewat
+             post_durable (source_type `bs_penghapusan`, source_id = id dokumen) · panel Posting Gagal: posting_registry.KINDS
+             `bs_penghapusan` (status disetujui + gl_status failed/pending) · antrean Pusat Persetujuan `bs_hapus` (jenis `bs_penghapusan`)
+Router:      routers/bs.py (`POST /api/bs/penghapusan` bs.create · `GET /api/bs/penghapusan[/{id}]` bs.view ·
+             `POST /api/bs/penghapusan/{id}/putuskan` bs.approve)
+Fields:      id · kunci · number · entity_id · status menunggu | disetujui | ditolak | selesai · alasan · items [{roll_id, roll_no, bentuk,
+             product_id, qty, unit, nilai, unit_cost, base_unit_cost, status_sebelum, hasil "" | dihapus | berubah}] · total_nilai ·
+             nilai_dihapus · kontrol_potret (dual_control `hapus_bs`) · diajukan_oleh {id, name} · diajukan_pada · tanggal_ajukan ·
+             diputus_oleh {id, name} · diputus_pada · alasan_putusan · tanggal (tanggal buku putusan) · gl_status pending | posted |
+             failed | not_required · gl_error · gl_failed_at · journal_entry_id · journal_entry_ids · selesai_pada · created_at · updated_at
+Index:       uq_hbs_id — UNIK SEBAGIAN (id) · uq_hbs_number — UNIK SEBAGIAN (entity_id, number) (REQUIRED_UNIQUE_INDEXES) ·
+             ix_hbs_status (entity_id, status, created_at)
+Aturan:      Ajukan: barang BS satu PT, status available/damaged, tidak dipesan → roll `hold` + `bs_hapus_id` (tidak bisa dijual).
+             Setujui: PERIKSA semua barang (masih hold dengan id ini, sisa & nilai sama) + preflight jurnal bila bernilai → CAS dokumen
+             menunggu→disetujui → per barang mutasi `bs_dihapus` + `hold → consumed` (sisa 0) + tag RFID pensiun (`bs_dihapus`) →
+             JURNAL Dr `persediaan.penghapusan` 5-9500 / Cr persediaan (Σ nilai barang yang dihapus; 0 → tanpa jurnal) → selesai.
+             Tolak (alasan wajib): barang kembali ke `status_sebelum`. Kontrol dua orang `kontrol.hapus_bs.*` (potret saat diajukan).
+⚠️ JANGAN tulis koleksi ini atau menghapus barang BS dari tempat lain — pakai bs_penghapusan.ajukan / putuskan.
+```
+
 ### warehouses
 ```
 Collection:  warehouses
@@ -2203,6 +2248,9 @@ Key Fields:
 ⚠️ Dispatch flow: sales_orders.confirm → wms.outbound_from_order → outbound_picking.dispatch
 ⚠️ Fase 1B: pricing dihitung services/config_service.compute_order_pricing (PPN ikut PKP entitas);
    approval via evaluate_approval + role_satisfies. INVARIAN: total_amount & item.subtotal tetap GROSS.
+  # BSK (BS kiloan, 17 Des 2026):
+  quality_class string  "bs" = Pesanan BS (juga di setiap baris items[].quality_class); tanpa field = pesanan reguler. Pendapatan ke akun
+                        penjualan.pendapatan_bs (4-1100), tanpa insentif (insentif.hitung_penjualan_bs). Pintu: services/bs_penjualan.py
 ```
 
 ### inventory_lots  [FASE C IMPLEMENTED — Lot KELAS SATU + Genealogi + Recall (D-10/D-26/D-27)]
@@ -2409,13 +2457,22 @@ Key Fields:
   defects          list     profil cacat; P0-4 free-text atau 6.2 [{point_value 1..4, count, note}]
   inspection       object?  Fase 6.2 — {points, grade, defects[], gsm_actual?, width_actual?, thresholds, inspected_by, inspected_at}
   rfid_tag_id      string?  FK → rfid_tags (Fase 5)
-  is_remnant       bool     true bila roll = sisa potongan (BS)
+  is_remnant       bool     true bila roll = sisa potongan (barang sisa; BUKAN BS = barang sortir)
   created_at, updated_at, created_by, created_by_name
 
 ⚠️ SSOT fisik stok. inventory_balances = PROYEKSI yang di-rebuild dari sini.
 ⚠️ Reservasi terjadi di LEVEL ROLL (atomic find_one_and_update status available→reserved).
 ⚠️ Penjualan owner-scoped: roll hanya boleh dijual entitas pemiliknya (owner_entity_id == SO.entity_id).
 ⚠️ JANGAN BUAT: stock_units, rolls (lepas), stock — gunakan inventory_rolls (namespace inventory_*).
+  # BSK (BS kiloan, 17 Des 2026) — field tambahan, semua opsional (tanpa field = roll biasa):
+  bentuk        string  "karung" (BS kiloan: satuan kg, nomor KRG-…, tidak pernah dipotong) | tanpa field = roll. Enum BENTUK_STOK
+  bs_asal       object  {sumber makloon|regrade|stok_awal, ref_type, ref_id, ref_number, step_seq, roll_asal[]} — asal karung (BS_SUMBER)
+  bs_nilai      object  {alasan makloon|karung|turun_mutu, pada, ref, doc_id} — penanda "bernilai 0 dengan sengaja" / sudah diturunkan nilainya
+  bs_po         object  {keputusan klaim|terima, grn_id, po_id, oleh, pada, alasan} — keputusan BS dari PO (penerimaan barang)
+  bs_hapus_id   string  id bs_penghapusan yang menahan roll/karung (status hold) sampai disetujui/ditolak
+  bs_jadi_karung string kunci kirim Turunkan ke BS (hasil karung) — penanda roll sudah dikonsumsi jadi karung (idempotensi)
+⚠️ BSK: roll BS & karung TIDAK ikut alokasi pesanan reguler; hanya Pesanan BS (sales_orders.quality_class "bs"). Nilai roll diubah hanya lewat
+   bs_nilai.turunkan_nilai; karung dibuat hanya lewat services/bs_karung.py.
 ```
 
 ### inventory_movements

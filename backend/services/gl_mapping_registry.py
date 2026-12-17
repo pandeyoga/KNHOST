@@ -360,6 +360,19 @@ for _g, _lbl, _kode in ASSET_GROUPS:
            required=False, ikut="aset.beban_penyusutan"),
     ]
 
+# BSK (Barang BS, spec §10) — beban penurunan mutu: roll bernilai yang turun mutu menjadi BS (`services/bs_nilai.py`).
+# Dipanggil eksplisit lewat `account_key`; bukan akun kontrol.
+ENTRIES += [
+    _e("persediaan.penurunan_mutu", "5-9600", "Beban penurunan mutu persediaan", "barang bernilai turun mutu menjadi BS",
+       ("Beban penurunan mutu", "Persediaan"), ["Barang BS"], remap=False),
+]
+# BSK (Barang BS, spec §8/§10; keputusan pemilik 2 "akun Penjualan BS terpisah") — pendapatan Pesanan BS
+# (`services/bs_penjualan.baris_pendapatan`). Dipanggil eksplisit lewat `account_key`; bukan akun kontrol.
+ENTRIES += [
+    _e("penjualan.pendapatan_bs", "4-1100", "Penjualan BS", "Pesanan BS dikirim / dibayar tunai",
+       ("Piutang", "Penjualan BS"), ["Barang BS", "Surat Jalan"], remap=False, types=["income"]),
+]
+
 BY_KEY: Dict[str, Dict[str, Any]] = {e["key"]: e for e in ENTRIES}
 
 #: Kas & Bank 4 (C8, putaran 1) — pasangan kebutuhan yang TIDAK boleh memakai akun yang sama (bawaan, pemetaan, atau

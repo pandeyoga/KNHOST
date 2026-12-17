@@ -197,6 +197,9 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
     "transfer": _k("Transfer gudang", "Gudang", "transfer", ("transfer.approve",)),
     "inspection_hold": _k("Lepas tahanan inspeksi", "Gudang", "inspection_hold",
                           ("inspection.decide", "md_quality.decide")),
+    # BSK (spec §9/§12) — pengajuan penghapusan barang BS (`POST /api/bs/penghapusan/{id}/putuskan` = `bs.approve`,
+    # `guard_door`; pengaju ≠ pemutus dijaga `kontrol.hapus_bs`). Nominal = nilai buku barang yang dihapus.
+    "bs_penghapusan": _k("Penghapusan BS", "Gudang", "bs_hapus", ("bs.approve",), amount_field="total_nilai"),
     # ── R&D ────────────────────────────────────────────────────────────────────────────────────────────────────────
     "rnd_spec": _k("ACC spesifikasi desain (SKU lahir)", "R&D", "rnd_spec", ("rnd.assess",)),
     "rnd_spec.rilis": _k("Rilis produk ke produksi", "R&D", "rnd_spec", ("rnd.decide",),

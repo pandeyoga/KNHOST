@@ -1443,6 +1443,9 @@ async def finish(ins_id: str, decision: str, remark: str,
             raise InspectionError(
                 f"{len(held)} roll masih ditahan/gagal QC ({nos}) — keputusan 'Diterima seluruhnya' diblokir "
                 "pengaturan QC. Pilih 'Diterima sebagian' atau 'Ditolak', atau lepas/tolak tahanannya dulu.")
+    if doc.get("kind") in RECEIPT_QC_KINDS and doc.get("task_id"):   # BSK-T5 — gerbang BS dari PO (spec §7.3) SEBELUM
+        from services import bs_po                                     # tulisan apa pun; alasan = catatan pengguna
+        await bs_po.gerbang_spk(doc, dec, note, rejected_roll_ids, actor)
     if doc.get("kind") == KIND_QC_4POINT and rule["checked"] < rule["total"]:
         # Roll yang TIDAK diperiksa dikeluarkan dari SPK (tetap "belum 4-point"), bukan diluluskan.
         keep = [ln for ln in lines if ln.get("qc_at") or not ln.get("roll_id")]

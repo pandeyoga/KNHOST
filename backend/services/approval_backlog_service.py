@@ -283,6 +283,9 @@ QUEUES: List[tuple] = [
     # PLB-T9 — verifikasi toko (foto + lokasi) menunggu keputusan Admin Sales (dialog di meja Admin Sales).
     ("customer_verification", "Verifikasi toko menunggu keputusan", "sales-admin-desk", "customers",
      {"verification.status": "menunggu", "status": {"$nin": ["merged", "inactive"]}}),   # review akhir M5
+    # BSK (spec §9/§12) — pengajuan penghapusan barang BS menunggu `bs.approve` (layar Stok & ATP › Barang BS ›
+    # Penghapusan). Yang sudah disetujui tetapi belum selesai tampil di Posting Gagal, bukan di sini.
+    ("bs_hapus", "Penghapusan BS menunggu persetujuan", "stock-bs", "bs_penghapusan", {"status": "menunggu"}),
 ]
 
 
@@ -301,6 +304,7 @@ QUEUE_PRESETS: Dict[str, Dict[str, str]] = {"ai_card_second": {"tab": "actions",
                                             "petty_expense": {"bagian": "pengeluaran",
                                                               "status": "menunggu_persetujuan"},
                                             "reimbursement": {"bagian": "reimbursement", "status": "diajukan"}}
+QUEUE_PRESETS["bs_hapus"] = {"bagian": "penghapusan", "status": "menunggu"}   # BSK — Barang BS › Penghapusan, menunggu
 
 
 def _preset(key: str) -> Dict[str, Any]:
@@ -476,6 +480,7 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
     "customer_claim": {"since": ["created_at"], "number": ["requested_by_name"], "title": ["customer_name"]},   # PLB-T8
     "customer_verification": {"since": ["verification.submitted_at", "created_at"], "number": ["code"],
                               "title": ["name"]},   # PLB-T9
+    "bs_hapus": {"since": ["diajukan_pada"], "number": ["number"], "title": ["alasan"]},   # BSK
 }
 
 

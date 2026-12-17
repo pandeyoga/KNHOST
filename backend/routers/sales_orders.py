@@ -242,6 +242,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # `DEFAULT_ENTITY_ID` hanya cadangan terakhir (skrip/seed di luar request).
     entity_id = (payload.entity_id or customer.get("entity_id")
                  or active_entity_or(DEFAULT_ENTITY_ID))
+    from services import bs_penjualan as _bsp   # BSK — Pesanan BS / pesanan reguler diperiksa sebelum nomor & reservasi
+    _pesanan_bs = await _bsp.periksa_pesanan(payload, customer, entity_id, products)   # BSK
     # PM-T2 — cara bayar & rekening tujuan (daftar induk PM-T1): diperiksa SEBELUM harga dihitung, nomor diambil, dan roll
     # direservasi — rekening PT lain / bukan penerimaan pelanggan → 400 tanpa pesanan dan tanpa reservasi. "Wajib cara
     # bayar" hanya untuk pesanan lewat checkout (`POST /api/sales-orders`); pesanan buatan sistem yang memanggil fungsi ini
@@ -367,6 +369,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             **(await _price_refs(entity_id, product, entity_price_map.get(product["id"]) or {}, sell_factor)),
             **special_meta,
         })
+    if _pesanan_bs:   # BSK — harga 0 pada Pesanan BS ditolak sebelum nomor diambil
+        _bsp.periksa_harga(raw_items, products, await _bsp.nama_pt(entity_id))
     number = await next_doc_number("sales_orders", "number", "SOS-" if is_sample_order else "SO-", entity_id=entity_id)
     customer_city = address.get("city", customer.get("city", ""))
     # Fase 1B — pricing engine (diskon item/order + PPN, ikut PKP entitas). INVARIAN-SAFE.
@@ -384,6 +388,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         # master saat dibaca: kalau lini produk dipindah besok, riwayat pesanan hari
         # ini tidak boleh ikut berpindah (POC L5).
         it["line_code"] = str(prod.get("line_code") or "").strip().lower()
+        if _pesanan_bs:   # BSK — penanda mutu di setiap baris Pesanan BS (spec §6.6)
+            it["quality_class"] = "bs"
         # P2-3 — snapshot cost-at-sale (per base unit) agar margin insentif STABIL
         # walau WAC/stok berubah kemudian. Prioritas: WAC saat ini → harga_pokok.
         try:
@@ -480,7 +486,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # KONFIG `allocation.roll_pick_sales` — bila dimatikan, role SALES tidak boleh memilih
     # roll saat checkout (mode qty tetap jalan, FEFO otomatis); pemilihan roll menjadi hak
     # Admin Sales lewat "Ganti Roll" di detail pesanan. Pagar SERVER, bukan hanya UI.
-    if roll_mode_map and category_of(actor.get("role")) == "sales" and not alloc_policy.get("roll_pick_sales", True):
+    if (roll_mode_map and not _pesanan_bs   # BSK — Pesanan BS: karung wajib dipilih, pengaturan ini tidak berlaku
+            and category_of(actor.get("role")) == "sales" and not alloc_policy.get("roll_pick_sales", True)):
         raise HTTPException(
             status_code=400,
             detail="Pemilihan roll saat checkout sedang dinonaktifkan untuk sales. "
@@ -496,7 +503,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 continue
             prev = await preview_line_allocation(
                 item["product_id"], item["base_quantity"], customer_city, entity_id, alloc_policy,
-                customer_id=payload.customer_id)
+                customer_id=payload.customer_id, required_grade="BS" if _pesanan_bs else "")   # BSK
             if prev.get("requires_confirmation"):
                 mixed_items.append({
                     "product_id": item["product_id"],
@@ -595,7 +602,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 allow_partial=payload.allow_backorder and item["product_id"] not in stock_only_pids,
                 policy=alloc_policy, customer_id=payload.customer_id,
                 makloon_override=payload.confirm_makloon_override, makloon_prompt=True,
-                required_grade=item.get("required_grade", ""),
+                required_grade="BS" if _pesanan_bs else item.get("required_grade", ""),   # BSK — Pesanan BS: roll BS
             )
             reserved_qty = round(sum(float(a.get("quantity", 0) or 0) for a in allocs), 2)
             mk_overlap = round(sum(float(a.get("makloon_overlap_qty", 0) or 0) for a in allocs), 2)
@@ -810,6 +817,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # sales pelanggan = "Tanpa sales" (house account: tidak berkomisi, tidak masuk omzet siapa pun).
     order["sales_attribution"] = [{"sales_id": sid, "split": round(sp, 6)} for sid, sp in _attribute_sales(
         order, customer, {actor.get("id") or "": actor} if _penerima_komisi else {}, "team_split")]
+    if _pesanan_bs:   # BSK — penanda Pesanan BS (spec §6.6); tanpa field = pesanan reguler
+        order["quality_class"] = "bs"
     await db.sales_orders.insert_one(order)
     await customer_balance_service.refresh_safe(order["customer_id"], order["entity_id"])   # PLG-T6
     if any(it.get("sample_cut_status") == "awaiting_internal" for it in order["items"]):

@@ -928,6 +928,7 @@ async def ensure_performance_indexes() -> dict:
                 failed += 1
                 logger.warning("[indexes] %s.%s gagal: %s", collection, name, exc)
     summary = {"created": created, "existed": existed, "failed": failed}
+    summary["bsk"] = await _ensure_bsk_indexes()   # BSK — indeks bernama Barang BS (`BSK_INDEXES`)
     try:   # FIX-5 — index `id` & rujukan roll (juga dipanggil di awal bootstrap; idempoten)
         summary["id_index"] = await ensure_id_indexes()
     except Exception as exc:  # noqa: BLE001
@@ -1371,6 +1372,49 @@ REQUIRED_UNIQUE_INDEXES += [
      "label": "satu permintaan pegang terbuka per toko", "keys": [("customer_id", 1)], "partial": {"status": "diajukan"},
      "finder": _finder_dup("customer_claim_requests", '{status:"diajukan"}', '"$customer_id"', "$id")},
 ]
+
+# BSK (Barang BS, spec §15) — satu dokumen penurunan nilai per (roll × kejadian): `id` turunan `bs_nilai.id_penurunan`;
+# kirim ulang / klik ganda = upsert ke dokumen yang sama. Koleksi baru → data lama tidak kembar. Bentuk `uq_id` FIX-5.
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "bs_penurunan_nilai", "name": "uq_bpn_id", "label": "satu penurunan nilai BS per roll dan kejadian",
+     "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
+     "finder": _finder_dup("bs_penurunan_nilai", '{id:{$gt:""}}', '"$id"', "$_id")},
+    # BSK-T10 (spec §15) — satu pengajuan penghapusan BS per `kunci` (`id = hbs_{kunci}`: kirim ulang / klik ganda jatuh
+    # ke dokumen yang sama) dan nomor HBS- unik per PT. Koleksi baru → data lama tidak kembar.
+    {"collection": "bs_penghapusan", "name": "uq_hbs_id", "label": "satu pengajuan penghapusan BS per kunci kirim",
+     "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
+     "finder": _finder_dup("bs_penghapusan", '{id:{$gt:""}}', '"$id"', "$_id")},
+    {"collection": "bs_penghapusan", "name": "uq_hbs_number", "label": "nomor penghapusan BS per PT",
+     "keys": [("entity_id", 1), ("number", 1)], "partial": {"number": dict(_NONEMPTY)},
+     "finder": _finder_dup("bs_penghapusan", '{number:{$type:"string",$gt:""}}', '{e:"$entity_id",n:"$number"}',
+                           "$id")},
+]
+
+# BSK (spec §15) — indeks non-unik bernama tetap untuk Barang BS (bukan nama `kn_…` otomatis): `collection`, `name`,
+# `keys`, `partial` (opsional). Dibuat `ensure_performance_indexes` (idempoten, non-fatal, online).
+BSK_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "bs_penurunan_nilai", "name": "ix_bpn_status", "keys": [("entity_id", A), ("gl_status", A)]},
+    # BSK-T3 — Stok BS (basis daftar) dan karung per SPK / asal.
+    {"collection": "inventory_rolls", "name": "ix_bs_stok",
+     "keys": [("owner_entity_id", A), ("grade", A), ("status", A)]},
+    {"collection": "inventory_rolls", "name": "ix_bs_asal_ref", "keys": [("bs_asal.ref_id", A)],
+     "partial": {"bs_asal.ref_id": {"$exists": True}}},
+    # BSK-T10 — daftar Penghapusan BS (saringan status, terbaru dulu) dan antrean `bs_hapus`.
+    {"collection": "bs_penghapusan", "name": "ix_hbs_status",
+     "keys": [("entity_id", A), ("status", A), ("created_at", A)]},
+]
+
+
+async def _ensure_bsk_indexes() -> int:
+    dibuat = 0
+    for it in BSK_INDEXES:
+        try:
+            kw = {"partialFilterExpression": it["partial"]} if it.get("partial") else {}
+            await db[it["collection"]].create_index(list(it["keys"]), name=it["name"], background=True, **kw)
+            dibuat += 1
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[indexes] %s.%s gagal: %s", it["collection"], it["name"], exc)
+    return dibuat
 
 
 class RequiredIndexError(RuntimeError):

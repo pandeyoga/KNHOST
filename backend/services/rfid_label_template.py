@@ -137,6 +137,7 @@ def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
         "title": snapshot.get("product_name") or snapshot.get("sku") or "",
         "sku": snapshot.get("sku") or "",
         "roll_no": snapshot.get("roll_no") or "",
+        "kata": snapshot.get("kata") or "Roll",   # BSK — "Karung" untuk karung BS; bawaan "Roll"
         "lot": snapshot.get("lot") or "-",
         "qty": _fmt_qty(snapshot.get("qty"), snapshot.get("unit") or ""),
         "grade": snapshot.get("grade") or "",
@@ -170,7 +171,7 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
     rows = [  # (teks, tinggi, lebar, y dasar 203 dpi, peran)
         (c["title"], 26, 22, 10, "title"),
         (c["sku"], 22, 18, 40, "sku"),
-        (f"Roll {c['roll_no']}", 26, 24, 66, "roll_no"),
+        (f"{c['kata']} {c['roll_no']}", 26, 24, 66, "roll_no"),
         (f"Lot {c['lot']} | {c['qty']}", 22, 18, 98, "lot_qty"),
         (epc_line, 20, 16, 126, "epc"),
     ]

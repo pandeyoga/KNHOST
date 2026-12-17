@@ -565,6 +565,7 @@ class SalesOrderCreate(BaseModel):
     order_type: str = "regular"
     sample_billing: str = ""               # "free" | "paid" — wajib bila order_type=="sample"
     catalogue: Optional[CatalogueSpecIn] = None   # L06 LN-060 — server menyusun baris dari komponen catalogue
+    quality_class: str = ""   # BSK — "" = pesanan reguler | "bs" = Pesanan BS (services/bs_penjualan.py)
 
 
 class AllocationPreviewItem(BaseModel):

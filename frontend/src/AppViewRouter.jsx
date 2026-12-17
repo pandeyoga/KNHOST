@@ -31,7 +31,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView,
   InterCompanyTransfers, EscalationManagement, TaxInvoices, SalesReturns, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
-  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, MakloonYieldRulesView, MakloonEstimateView, PenjualanSayaView, TodoView, ClientDatasetImportView,
+  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, PenjualanSayaView, TodoView, ClientDatasetImportView,
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
   ProcessRecipesView, MakloonOrdersView, MakloonClaimsView, ContractsView, InternalPricesView,
   AmendmentReasonsPanel, IncentiveSetupView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
@@ -269,6 +269,7 @@ export default function AppViewRouter(props) {
       {activeView === "inventory-board" && <InventoryStatusBoard currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "stock-buckets" && <StockBucketsView entities={entities} currentUser={user} />}
       {activeView === "makloon-wip" && <MakloonWipView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "stock-bs" && <BarangBsView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "makloon-estimate" && <MakloonEstimateView currentUser={user} selectedEntity={selectedEntity} />}
       {/* Fase C (D-10/D-26/D-27) — Lot kelas satu: silsilah, recall, label */}
       {activeView === "inventory-lots" && (

@@ -160,6 +160,10 @@ DEFAULT_COA: List = [
     ("6-9200", "Selisih Kas", "expense", "6-0000", True),  # Kas & Bank 3 (C3) — selisih opname kas, satu akun dua arah
     ("6-9500", "Rugi Pelepasan Aset Tetap", "expense", "6-0000", True),  # R6.2 — loss on disposal
 ]
+# BSK (Barang BS, spec §10) — beban penurunan mutu (roll bernilai turun ke BS); dipetakan `persediaan.penurunan_mutu`.
+DEFAULT_COA += [("5-9600", "Beban Penurunan Mutu Persediaan", "expense", "5-0000", True)]
+# BSK (Barang BS, spec §8/§10) — pendapatan Pesanan BS; dipetakan `penjualan.pendapatan_bs` (`bs_penjualan`).
+DEFAULT_COA += [("4-1100", "Penjualan BS", "income", "4-0000", True)]
 
 # Akun kunci untuk auto-posting
 ACC_KAS_BESAR = "1-1100"
@@ -1900,6 +1904,15 @@ async def _sum_lines(flt: Dict[str, Any], account: str, side: str) -> float:
     return round(total, 2)
 
 
+async def _sum_lines_any(flt: Dict[str, Any], codes: Sequence[str], side: str) -> float:   # BSK
+    """BSK — `_sum_lines` untuk sekumpulan akun (mis. semua kode satu kebutuhan pemetaan, `known_codes`)."""
+    kode = set(codes)
+    total = 0.0
+    async for je in db.journal_entries.find({**flt, "status": {"$ne": "void"}}, {"_id": 0, "lines": 1}):
+        total += sum(float(l.get(side) or 0) for l in je.get("lines") or [] if l.get("account_code") in kode)
+    return round(total, 2)
+
+
 async def kode_akun_rekening(entity_id: str) -> set:
     """Kas & Bank 1 — kode akun rekening (akun bagan PT ber-`bank_account_id`) PT `entity_id`."""
     if not entity_id:
@@ -1931,14 +1944,17 @@ async def order_amendment_recognized(order_id: str) -> Dict[str, float]:
     return {"revenue": round(rev, 2), "ppn": round(ppn, 2), "ar": round(ar, 2)}
 
 
-async def order_revenue_recognized(order_id: str) -> Dict[str, float]:
+async def order_revenue_recognized(order_id: str, order: Optional[Dict[str, Any]] = None) -> Dict[str, float]:
     """{revenue, ppn, ar} yang sudah diakui untuk pesanan (legacy + per surat jalan + PK-32 nota koreksi pesanan
     `amendment_credit_note`/`amendment_debit_note`), sehingga surat jalan penutup mengambil sisa terhadap nilai efektif.
     Piutang yang dikurangi nota kredit amandemen dihitung dari jurnalnya di sini — baris `payments[]` nota itu
-    (`nota_koreksi`/`nota_tangguh`) tidak dihitung `order_direct_ar_paid`."""
+    (`nota_koreksi`/`nota_tangguh`) tidak dihitung `order_direct_ar_paid`.
+    BSK — pendapatan = kredit akun pendapatan pesanan itu (`bs_penjualan.kode_pendapatan_pesanan`; `order` None =
+    dibaca dari pesanan tersimpan)."""
     flt = {"$or": [{"source_type": "sales_order", "source_id": order_id},
                    {"source_type": "shipment_revenue", "ref.order_id": order_id}]}
-    rev = await _sum_lines(flt, ACC_PENDAPATAN, "credit")
+    from services import bs_penjualan as _bsp   # BSK
+    rev = await _sum_lines_any(flt, await _bsp.kode_pendapatan_pesanan(order, order_id), "credit")   # BSK
     ppn = await _sum_lines(flt, ACC_PPN_OUT, "credit")
     ar = await _sum_lines(flt, ACC_PIUTANG, "debit") + await _sum_lines(flt, ACC_KAS_BESAR, "debit")
     amd = await order_amendment_recognized(order_id)
@@ -2150,7 +2166,7 @@ async def post_shipment_revenue(shipment: Dict[str, Any],
     rev_total = round(grand - ppn_total, 2)
     if grand <= EPS:
         return None
-    done = await order_revenue_recognized(oid)
+    done = await order_revenue_recognized(oid, order)   # BSK — akun pendapatan pesanan ini
     if await _is_closing_shipment(order, shipment):
         rev = round(rev_total - done["revenue"], 2)
         ppn = round(ppn_total - done["ppn"], 2)
@@ -2162,10 +2178,10 @@ async def post_shipment_revenue(shipment: Dict[str, Any],
         return None
     num, sj = order.get("number", oid), shipment.get("shipment_no", shid)
     ar = round(rev + max(ppn, 0.0), 2)
+    from services import bs_penjualan as _bsp   # BSK
     lines = [{"account_code": ACC_PIUTANG, "debit": ar, "credit": 0.0,
               "description": f"Piutang {num} · {sj}"},
-             {"account_code": ACC_PENDAPATAN, "debit": 0.0, "credit": rev,
-              "description": f"Penjualan {num} · {sj}"}]
+             await _bsp.baris_pendapatan(order, rev, f"Penjualan {num} · {sj}")]   # BSK — Pesanan BS: Penjualan BS
     if ppn > EPS:
         lines.append({"account_code": ACC_PPN_OUT, "debit": 0.0, "credit": ppn,
                       "description": f"PPN Keluaran {num} · {sj}"})
@@ -2265,8 +2281,8 @@ async def post_sales_order(order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     # F-10 — basis pendapatan = HARGA JUAL (grand − PPN), BUKAN DPP Nilai Lain (11/12).
     # DPP nilai lain hanya representasi Faktur Pajak; akuntansi memakai harga jual.
     rev = round(grand - ppn, 2)
-    lines.append({"account_code": ACC_PENDAPATAN, "debit": 0.0, "credit": rev,
-                  "description": f"Penjualan {num}"})
+    from services import bs_penjualan as _bsp   # BSK
+    lines.append(await _bsp.baris_pendapatan(order, rev, f"Penjualan {num}"))   # BSK — Pesanan BS: Penjualan BS
     if ppn > EPS:
         lines.append({"account_code": ACC_PPN_OUT, "debit": 0.0, "credit": ppn,
                       "description": f"PPN Keluaran {num}"})
@@ -3300,6 +3316,53 @@ async def post_return_grade_impairment(*, source_id: str, entity_id: str, amount
     return await _insert_entry(
         lines=lines, description=f"Kerugian turun grade {label}", date=date or now_iso(),
         source_type="return_grade_impairment", source_id=source_id, entity_id=entity_id or "",
+        created_by="system", source_label=label)
+
+
+# ── BSK (Barang BS, spec §7.2/§10) — penurunan nilai roll yang turun mutu; dipanggil `services/bs_nilai.py` lewat
+#    `post_durable` (jenis registri `bs_penurunan_nilai`). Barisnya dipakai juga langkah PERIKSA (`preflight_entry`). ──
+def baris_bs_penurunan_mutu(amount: float, label: str) -> List[Dict[str, Any]]:
+    return [{"account_key": "persediaan.penurunan_mutu", "debit": amount, "credit": 0.0,
+             "description": f"Beban penurunan mutu {label}"},
+            {"account_code": ACC_PERSEDIAAN, "debit": 0.0, "credit": amount,
+             "description": f"Penurunan nilai persediaan {label}"}]
+
+
+async def post_bs_penurunan_mutu(*, doc_id: str, entity_id: str, amount: float, label: str,
+                                 date: str = "") -> Optional[Dict[str, Any]]:
+    """BSK — Dr Beban penurunan mutu (`persediaan.penurunan_mutu`) / Cr Persediaan sebesar `amount`. Idempoten per
+    dokumen penurunan nilai (`source_type="bs_penurunan_mutu"`, `source_id=doc_id`)."""
+    amount = round(float(amount or 0), 2)
+    if not doc_id or amount <= EPS or await _already_posted("bs_penurunan_mutu", doc_id):
+        return None
+    await seed_default_coa()
+    return await _insert_entry(
+        lines=baris_bs_penurunan_mutu(amount, label), description=f"Penurunan nilai BS {label}",
+        date=date or now_iso(), source_type="bs_penurunan_mutu", source_id=doc_id, entity_id=entity_id or "",
+        created_by="system", source_label=label)
+
+
+# ── BSK (Barang BS, spec §9/§10) — penghapusan barang BS yang masih bernilai; dipanggil `services/bs_penghapusan.py`
+#    lewat `post_durable` (jenis registri `bs_penghapusan`). Barisnya dipakai juga langkah PERIKSA. ──
+def baris_bs_penghapusan(amount: float, label: str) -> List[Dict[str, Any]]:
+    return [{"account_key": "persediaan.penghapusan", "debit": amount, "credit": 0.0,
+             "description": f"Beban penghapusan BS {label}"},
+            {"account_code": ACC_PERSEDIAAN, "debit": 0.0, "credit": amount,
+             "description": f"Penghapusan persediaan BS {label}"}]
+
+
+async def post_bs_penghapusan(*, doc_id: str, entity_id: str, amount: float, label: str,
+                              date: str = "") -> Optional[Dict[str, Any]]:
+    """BSK — Dr Beban penghapusan persediaan (`persediaan.penghapusan`) / Cr Persediaan sebesar `amount` (Σ nilai buku
+    barang yang dihapus). Satu jurnal per dokumen penghapusan (`source_type="bs_penghapusan"`, `source_id=doc_id`);
+    nominal 0 → None (tanpa jurnal)."""
+    amount = round(float(amount or 0), 2)
+    if not doc_id or amount <= EPS or await _already_posted("bs_penghapusan", doc_id):
+        return None
+    await seed_default_coa()
+    return await _insert_entry(
+        lines=baris_bs_penghapusan(amount, label), description=f"Penghapusan BS {label}",
+        date=date or now_iso(), source_type="bs_penghapusan", source_id=doc_id, entity_id=entity_id or "",
         created_by="system", source_label=label)
 
 
@@ -5560,6 +5623,7 @@ async def zero_cost_rolls(entity_ids: List[str], *, page: int = 1, page_size: in
         {"owner_entity_id": {"$in": ids}, "status": {"$in": OWNED_ROLL_STATUSES}, "length_remaining": {"$gt": 0},
          **ZERO_COST},
         {"$nor": [WRITEOFF_ACTIVE]}]}
+    q_roll["$and"].append({"bs_nilai": {"$exists": False}})   # BSK — roll BS yang sengaja bernilai 0 (spec §6.2)
     cari = re.escape((q or "").strip())
     if cari:
         pids = [p["id"] async for p in db.products.find({"name": {"$regex": cari, "$options": "i"}}, {"_id": 0, "id": 1})]
@@ -5576,6 +5640,8 @@ async def zero_cost_rolls(entity_ids: List[str], *, page: int = 1, page_size: in
     base = [{"$match": {"entity_id": {"$in": ids}, "status": {"$nin": list(SHIPMENT_DEAD)},
                         "rolls.unit_cost": {"$in": [0, None]}}},
             {"$unwind": "$rolls"}, {"$match": {"rolls.unit_cost": {"$in": [0, None]}}}]
+    base += [{"$lookup": {"from": "inventory_rolls", "localField": "rolls.roll_id", "foreignField": "id", "as": "_bs"}},
+             {"$match": {"_bs.bs_nilai": {"$exists": False}}}]   # BSK — karung/roll BS terjual sengaja bernilai 0
     if cari:
         rids = [x["id"] async for x in db.inventory_rolls.find({"roll_no": {"$regex": cari, "$options": "i"}},
                                                                 {"_id": 0, "id": 1})]

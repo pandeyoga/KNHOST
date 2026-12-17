@@ -1217,10 +1217,13 @@ def _explain_allocation(qty: float, lots: List[str], wh: Dict[str, Any], owner: 
 
 async def preview_line_allocation(product_id: str, quantity: float, city: str,
                                   owner_entity_id: str, policy: Dict[str, Any],
-                                  order_id: str = "", customer_id: str = "") -> Dict[str, Any]:
+                                  order_id: str = "", customer_id: str = "",
+                                  required_grade: str = "") -> Dict[str, Any]:   # BSK — "BS" = Pesanan BS
     """READ-ONLY: rencana alokasi 1 baris (tanpa reservasi) — untuk preview & konfirmasi mixed-lot."""
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
     rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+    from services import bs_penjualan as _bsp   # BSK — kolam sama dengan alokasi: roll BS hanya untuk Pesanan BS
+    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)
     pol = {**DEFAULT_ALLOCATION_POLICY, **(policy or {}), "_site_id": (policy or {}).get("_site_id") or await _order_site(order_id)}
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol, order_id)
     return {
@@ -1296,6 +1299,8 @@ async def allocate_and_reserve_rolls(
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
 
     rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+    from services import bs_penjualan as _bsp   # BSK — roll grade BS hanya untuk Pesanan BS (R8), dan sebaliknya
+    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)
     if required_grade:  # LN-090 — pengganti retur: hanya roll grade yang sama dengan yang dijual
         rolls = [r for r in rolls if (r.get("grade") or "") == required_grade]
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
@@ -1307,6 +1312,7 @@ async def allocate_and_reserve_rolls(
         if await _mlk.borrow_for_order(product_id, owner_entity_id, quantity - plan["total_available"], order_id,
                                        actor="Persetujuan manajer (mode approve)"):
             rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+            rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)   # BSK
             if required_grade:
                 rolls = [r for r in rolls if (r.get("grade") or "") == required_grade]
             plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
@@ -2329,6 +2335,7 @@ async def create_inbound_roll(
     parent_lot_ids: Optional[List[str]] = None, supplier_lot: str = "",
     lot_status: str = "",
     roll_id: str = "",
+    grade_paksa: bool = False,   # BSK — True: `grade` pemanggil dipakai, bukan grade master (baris terima makloon BS)
 ) -> Dict[str, Any]:
     """Buat 1 roll `available` (SSOT) + movement + rebuild balance.
     Dipakai inbound manual (/wms/tasks) & surplus cycle-count — MENGGANTIKAN $inc balance.
@@ -2378,7 +2385,8 @@ async def create_inbound_roll(
         "batch": batch or (lot.replace("LOT", "BATCH") if lot else ""),
         "roll_no": roll_no or await next_roll_no(),
         "length_initial": round(float(quantity), 2), "length_remaining": round(float(quantity), 2),
-        "unit": prod.get("base_unit") or unit or "meter", "grade": _norm_grade(prod.get("grade", grade)),
+        "unit": prod.get("base_unit") or unit or "meter",
+        "grade": _norm_grade(grade if grade_paksa else prod.get("grade", grade)),   # BSK grade_paksa
         # Fase A · PS-01/PS-02 — snapshot stage & jenis kain dari master produk
         **_domain_snapshot(prod),
         "status": status, "tracking_mode": "barcode", "earmarked_for": None,

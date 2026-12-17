@@ -376,6 +376,11 @@ async def process_qc_decision(
     # Snapshot grade sebelum konsumsi (untuk riwayat before → after, PS-09).
     _grade_before = {r["id"]: (r.get("grade") or "") for r in qrolls if r.get("id")}
 
+    # BSK-T5 (spec §7.3) — tugas ber-PO yang menerima grade BS (grade terima / per roll): bawaan diklaim ke pemasok;
+    # terima sebagai BS butuh `bs.approve` + alasan (403 `BS_PO_PERLU_PERSETUJUAN` / 400), sebelum tulisan apa pun.
+    from services import bs_po
+    bs_po_terima = await bs_po.gerbang_qc(task, accept_qty=accept_qty, accept_grade=accept_grade,
+                                          roll_grades=roll_grades, alasan=reason, actor=actor)
     # Sesi 12 — klaim saga SESUDAH semua validasi, SEBELUM roll karantina dikonsumsi/retur/balance.
     from services import atomic_claim as _saga
     await _saga.claim("wms_tasks", task_id, "qc_decision", actor=actor.get("name", ""),
@@ -448,6 +453,11 @@ async def process_qc_decision(
     if set_fields.get("status") != "qc_pending":
         _fin["$push"]["status_history"] = _its.history_entry(set_fields["status"], actor.get("name", ""), "qc_decision")
     await db.wms_tasks.update_one({"id": task_id}, _fin)
+    if bs_po_terima:   # BSK-T5 — roll BS yang diterima → `bs_po.keputusan = "terima"` (keputusan sudah tersimpan)
+        try:
+            await bs_po.tandai_qc(task, result.get("roll_ids") or [], actor, reason)
+        except Exception:  # noqa: BLE001
+            logger.exception("[process_qc_decision] penanda bs_po tugas %s gagal", task_id)
     # MP-T4a — hasil makloon ditolak QC → klaim langkah itu terbuka ke mitra (dulu tidak tersambung sama sekali).
     if task.get("source_type") == "makloon_order" and task.get("mko_id") and float(result.get("rejected_qty") or 0) > 0.01:
         try:
@@ -504,6 +514,11 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
                     _before, _g, "qc_inspection",
                     f"Keputusan QC {doc_ref}: diterima {acc['moved_qty']}",
                     actor, {"lot": _r.get("lot", "")})}})
+        # BSK (spec §7.2/§7.3) — roll yang diterima dengan grade akhir BS → nilai diturunkan (mode kait, sesudah grade
+        # terima tersimpan; tidak pernah menggagalkan keputusan QC). Gerbang izin BS dari PO: Task BSK-T5.
+        from services import bs_regrade
+        await bs_regrade.kait_qc(task_id, [r.get("roll_id") for r in acc.get("rolls", []) or []], actor,
+                                 nomor=doc_ref)
 
     # 2) REJECT → damaged | returned_supplier (+ Nota Debit)
     if reject_qty > 0.01:

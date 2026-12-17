@@ -189,6 +189,8 @@ export const HUB_TABS = {
     // G5-D (N12, O12-2) — perkiraan jadi A dari stok, kain di mitra, dan PO bahan (terpisah). Server `makloon_estimate.view`;
     // HPP perkiraan disamarkan tanpa izin nominal harga pokok.
     { view: "makloon-estimate",  label: "Perkiraan Hasil Jadi",  roles: ["admin", "warehouse", "manager", "sales", "md"] },
+    // BSK-T9 — BS (barang sortir): stok per roll/karung, terima karung, turunkan ke BS. Server `bs.view`; nilai `costing.view`.
+    { view: "stock-bs",          label: "Barang BS",             roles: ["admin", "warehouse", "manager", "sales"] },
   ],
   "cash-bank": [
     { view: "bank-accounts",     label: "Rekening & Saldo",      roles: ["admin", "manager"] },

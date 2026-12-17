@@ -491,6 +491,12 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
     "resources": ["vendor_biaya", "expense_bill"], "nav": ["keuangan", "accounts-payable", "expense-vendors",
                                                            "vendor-bills", "recurring-bills"]})
 
+# BSK (Barang BS, spec §12) — modul "Barang BS": Stok BS, karung kiloan, jenis BS (sumber daya `bs`).
+MODULE_CATALOG.append({"id": "barang_bs", "group": "Gudang", "label": "Barang BS",
+                       "description": "Stok barang sortir (BS) per roll dan per karung kiloan, terima karung dari SPK "
+                                      "makloon atau stok lama, dan jenis BS kiloan.",
+                       # Menu "Barang BS" = tab `stock-bs` di hub `stock-atp` (sumber izin layar: VIEW_RESOURCE_OVERRIDES).
+                       "resources": ["bs"], "nav": ["gudang", "stock-atp", "stock-bs"]})
 MODULE_BY_ID = {m["id"]: m for m in MODULE_CATALOG}
 #: PR-T5 — id modul lama → id modul penggantinya. `apply_levels`/`nav_for_levels` menerima id lama (permintaan, uji, dan
 #: `custom_roles.levels` lama); jawaban selalu memakai id baru.
@@ -751,6 +757,10 @@ ACTION_LABEL.update({"tax_override": "Buat pesanan tanpa PPN"})
 ACTION_LABEL.update({"customer.verify": "Putuskan verifikasi toko (foto depan toko + lokasi)"})   # PLB-T9
 # CR-T1 — profil kredit pelanggan (modul Uang Masuk, Piutang & Faktur Pajak).
 RESOURCE_LABEL["credit_profile"] = "Profil Kredit Pelanggan"
+RESOURCE_LABEL["bs"] = "Barang BS"   # BSK
+# BSK-T4 (spec §12) — aksi berisiko `bs.approve`.
+SENSITIVE_ACTIONS[("bs", "approve")] = ("menyetujui penghapusan BS, menerima BS dari PO, dan menurunkan nilai barang — "
+                                        "membebankan nilai persediaan")
 ACTION_LABEL.update({"credit_profile.view": "Lihat plafon, status kredit & riwayatnya",
                      "credit_profile.update": "Ajukan perubahan kredit",
                      "credit_profile.approve": "Putuskan pengajuan kredit & ubah plafon bawaan PT"})
@@ -1012,6 +1022,9 @@ VIEW_RESOURCE_OVERRIDES["settings-cfg-sales"] = [*VIEW_RESOURCE_OVERRIDES["setti
 # PK-26 — kunci `inventory.landed_cost_porsi_terjual` (kelompok "Pembelian, makloon & tagihan pemasok") diubah pemegang
 # `accounting.manage`; aturan KF-T1 (U14): tab kelompok itu juga terbuka bagi pemegang izin pengubah kuncinya.
 VIEW_RESOURCE_OVERRIDES["settings-cfg-purchasing"] = [*VIEW_RESOURCE_OVERRIDES["settings-cfg-purchasing"], "accounting"]
+# BSK (Barang BS, spec §11) — kunci `inventory.bs_*` (kelompok "Stok, alokasi & potong") diubah pemegang
+# `accounting.manage`; aturan KF-T1 (U14): tab kelompok itu juga terbuka bagi pemegang izin pengubah kuncinya.
+VIEW_RESOURCE_OVERRIDES["settings-cfg-warehouse"] = [*VIEW_RESOURCE_OVERRIDES["settings-cfg-warehouse"], "accounting"]
 # CR-T1 — menu Pelanggan (`customers-crm`) kini juga di `nav` modul piutang (tab Kredit di kartu pelanggan), tetapi
 # daftarnya tetap menuntut `customer.view` (`GET /api/customers`): sumber izin menu tetap `customer`, supaya pemegang
 # izin piutang tanpa izin pelanggan tidak mendapat menu yang langsung menolak.
@@ -1022,6 +1035,8 @@ VIEW_RESOURCE_OVERRIDES["gr-ir"] = ["vendor_bill"]
 # G2-F — tab Stok & ATP › Stok di Mitra dibuka izin `makloon_order` (GET /api/makloon-wip = `makloon_order.view`), bukan
 # seluruh modul Pemasok & Makloon (pemegang izin pemasok/kontrak saja tidak mendapat tab yang langsung menolak).
 VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
+# BSK-T9 — tab Stok & ATP › Barang BS dibuka izin `bs` (GET /api/bs/stok = `bs.view`).
+VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"]
 # G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
 # Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
 VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]

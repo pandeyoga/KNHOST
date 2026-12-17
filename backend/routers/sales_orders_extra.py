@@ -657,6 +657,8 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
         await _p04.assert_rolls_allowed(order, product_id, [ln["roll_id"] for ln in new_lines])
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+    from services import bs_penjualan as _bsp   # BSK — karung utuh; baris kiloan: Σ berat = jumlah baris (422)
+    await _bsp.periksa_ganti_roll(item, new_lines, [cur_by_id[i] for i in keep_ids])
 
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll baru direservasi/roll lama dilepas;
     # dua "Ganti Roll" bersamaan pada baris yang sama tidak saling menimpa. Kunci dicabut finish_set.

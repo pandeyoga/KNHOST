@@ -110,6 +110,12 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
                      "source": source, "reason": entry["reason"],
                      "roll_no": roll.get("roll_no", ""), "product_id": roll.get("product_id", "")})
 
+    # BSK (spec §7.2, R15) — roll menjadi BS lewat pintu ini → nilai bukunya diturunkan (mode kait; sesudah grade
+    # tersimpan, tidak pernah menggagalkannya). Aturan sumber & roll yang dilewati: `services/bs_regrade.kait_grade`.
+    from services import bs_regrade
+    await bs_regrade.kait_grade(roll_id, grade_before, grade_after, source=source, actor=actor,
+                                changed_at=entry["changed_at"], alasan=entry["reason"])
+
     return {"roll": safe_doc(updated), "grade_before": grade_before,
             "grade_after": grade_after, "history_entry": entry}
 

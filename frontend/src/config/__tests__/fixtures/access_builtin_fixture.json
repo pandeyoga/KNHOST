@@ -73,6 +73,12 @@
     "post",
     "approve"
    ],
+   "bs": [
+    "view",
+    "create",
+    "configure",
+    "approve"
+   ],
    "budget": [
     "view",
     "create",
@@ -570,7 +576,8 @@
     "pengeluaran_kas_kecil",
     "reimbursement",
     "uang_muka_pemasok_langsung",
-    "customer_verify"
+    "customer_verify",
+    "hapus_bs"
    ],
    "qc": [
     "view",
@@ -900,6 +907,12 @@
    ],
    "bank_line": [
     "post",
+    "approve"
+   ],
+   "bs": [
+    "view",
+    "create",
+    "configure",
     "approve"
    ],
    "budget": [
@@ -1560,6 +1573,12 @@
    ],
    "bank_line": [
     "post",
+    "approve"
+   ],
+   "bs": [
+    "view",
+    "create",
+    "configure",
     "approve"
    ],
    "budget": [
@@ -2466,6 +2485,9 @@
     "view",
     "create"
    ],
+   "bs": [
+    "view"
+   ],
    "cash_advance": [
     "view",
     "create",
@@ -2659,6 +2681,9 @@
     "view"
    ],
    "ar_receipt": [
+    "view"
+   ],
+   "bs": [
     "view"
    ],
    "cash_advance": [
@@ -2944,6 +2969,10 @@
    ]
   },
   "warehouse": {
+   "bs": [
+    "view",
+    "create"
+   ],
    "color": [
     "view"
    ],
@@ -3117,6 +3146,10 @@
     "stock_by_dyelot",
     "po_overdue",
     "incoming_week"
+   ],
+   "bs": [
+    "view",
+    "create"
    ],
    "color": [
     "view"
@@ -4826,6 +4859,7 @@
    "grade_master"
   ],
   "gudang": [
+   "bs",
    "goods_receipt",
    "inventory",
    "label",
@@ -5618,6 +5652,7 @@
    "settings"
   ],
   "settings-cfg-warehouse": [
+   "accounting",
    "goods_receipt",
    "inventory",
    "settings",
@@ -5851,6 +5886,7 @@
    "sales_return"
   ],
   "stock-atp": [
+   "bs",
    "inventory",
    "makloon",
    "makloon_estimate",
@@ -5860,6 +5896,9 @@
    "supplier_contract",
    "supplier_item",
    "transfer"
+  ],
+  "stock-bs": [
+   "bs"
   ],
   "stock-buckets": [
    "inventory",

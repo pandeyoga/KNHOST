@@ -1329,3 +1329,23 @@ def registry_snapshot() -> Dict[str, Any]:
             "D-23": "Grade berubah via inspeksi QC atau override manager/admin beralasan",
         },
     }
+
+
+# ─── BSK (BS kiloan, spec §6.7) — asal BS & bentuk stok; terdaftar di katalog enum (`GET /api/enums`) ─────────────────
+BS_SUMBER: List[Dict[str, Any]] = [
+    {"value": "makloon", "label": "Hasil makloon"},
+    {"value": "regrade", "label": "Turun mutu di gudang"},
+    {"value": "po", "label": "Dari PO pemasok"},
+    {"value": "retur", "label": "Dari retur pelanggan"},
+    {"value": "stok_awal", "label": "Stok BS lama"},
+]
+BENTUK_STOK: List[Dict[str, Any]] = [
+    {"value": "roll", "label": "Roll"},
+    {"value": "karung", "label": "Karung (kiloan)"},
+]
+ENUMS["bs_sumber"] = {"label": "Asal Barang BS", "ps": "BSK", "decision": "2026-12-16", "values": BS_SUMBER,
+                      "in_use": True}
+ENUMS["bentuk_stok"] = {"label": "Bentuk Stok", "ps": "BSK", "decision": "2026-12-16",
+                        "note": "Tanpa field `bentuk` pada roll = roll", "values": BENTUK_STOK, "in_use": True}
+# BSK-T4 (spec §6.7, §7.2) — sumber perubahan grade "Turun ke BS di gudang" (`services/bs_regrade.turunkan_ke_bs`).
+GRADE_CHANGE_SOURCES.append({"value": "regrade_bs", "label": "Turun ke BS di gudang", "requires_reason": True})

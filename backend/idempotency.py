@@ -85,7 +85,8 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/tax/remittances",
                        # G5-C (BK-1) — bukti kas BKK/BKM: buat (per transaksi / gabung / dari mutasi) & batal dikirim
                        # ulang = satu bukti (id tetap dari kas / kunci; kas diklaim bersyarat).
-                       "/api/bukti-kas")
+                       "/api/bukti-kas",
+                       "/api/bs/")   # BSK — terima karung / jenis BS: kirim ulang = satu set karung
 #: CR-T1 — jalur ber-id di tengah yang tidak bisa dinyatakan sebagai awalan (`/api/customers/{id}/credit-profile-requests`:
 #: mengajukan perubahan kredit). Dicocokkan penuh terhadap jalur permintaan.
 IDEMPOTENT_PATTERNS = (re.compile(r"^/api/customers/[^/]+/credit-profile-requests/?$"),

@@ -312,7 +312,8 @@ async def _reconciliation(start: Optional[str], end: Optional[str], scope: Optio
     # 4-9300, bunga/lain 4-9000, klaim makloon 4-9200, laba pelepasan aset 4-9100 …) tidak pernah ada di layar ini;
     # dulu jatuh ke "Selisih belum dijelaskan" (mis. denda Rp 42.739 di data latihan). Jurnal antar-PT sudah di baris
     # antar-PT, jadi dikecualikan di sini.
-    jual = set(await known_codes("penjualan.pendapatan", fs.scope_entity(scope)))
+    from services.bs_penjualan import kode_pendapatan_penjualan   # BSK — penjualan barang = reguler ∪ Penjualan BS
+    jual = await kode_pendapatan_penjualan(fs.scope_entity(scope))   # BSK
     oq: Dict[str, Any] = {"status": {"$ne": "void"}, "lines.account_code": {"$regex": "^4"}, **(scope or {})}
     if df:
         oq["date"] = df

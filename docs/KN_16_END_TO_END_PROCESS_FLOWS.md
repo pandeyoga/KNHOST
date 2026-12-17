@@ -87,7 +87,7 @@ graph TD
 - **DP / uang muka:** field `down_payment` di SO — **opsional per kasus** (tidak wajib). [RESOLVED S20]
 - **Alokasi (KN_15 §6):** owner-aware + lot-aware + multi-mode; hasil punya `allocation_explanation` + bisa manual override.
 - **Approval:** berdasarkan **matriks approval** (role/limit nominal per entitas). *(butuh info §10-I4)*
-- **Pick & Cut:** pemotongan roll → `length_remaining` turun + remnant (BS).
+- **Pick & Cut:** pemotongan roll → `length_remaining` turun + remnant (barang sisa; BS = barang sortir, lihat KN_32 §9.44).
 - **Partial shipment:** boleh kirim sebagian → sisa jadi backorder. *(konfirmasi §10-I8)*
 - **Invoice & Pajak:** entitas PKP terbit Faktur Pajak; non-PKP tidak. (Fase 4)
 - **Retur:** SO → retur → disposisi **manual** (layak jual/BS/scrap) + credit note (Fase 4).
@@ -140,7 +140,7 @@ graph TD
     LABEL --> PUT[Putaway\n(strategi bin: fixed/chaotic/by-lot)]
     PUT --> AVL[available di bin]
     AVL --> PICKL[Pick List dari SO\n(FEFO + lot-constraint dari alokasi)]
-    PICKL --> CUT[Cut/Potong\nremnant→BS]
+    PICKL --> CUT[Cut/Potong\nremnant (barang sisa)]
     CUT --> STG[Staging/Pack]
     STG --> GATE[Gate-out\nRFID read = validasi]
     AVL --> CC[Cycle Count / Opname\nper owner×lot]
