@@ -26,7 +26,7 @@ export function Qc2RollLocations({ ret, warehouses }) {
         {rows.map((r) => (
           <li key={r.rid} className="flex justify-between gap-3" data-testid={`return-roll-location-${r.no}`}>
             <span className="font-mono">{r.no}</span>
-            <span>{rollLocationText(r.loc, warehouses)}</span>
+            <span>{rollLocationText(r.loc, warehouses, ret, r.rid)}</span>
           </li>
         ))}
       </ul>

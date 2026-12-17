@@ -104,13 +104,13 @@ export const PERLU_TINDAKAN = [
     queues: ["sample_acc_bayar"], hint: "Pastikan pembayaran atau kesepakatan bayar ada, lalu setujui." },
   { key: "retur_nilai", label: "Retur selesai QC — putuskan nilai", izin: [["sales_return", "decide_compensation"]],
     queues: ["retur_putus_nilai"], hint: "Barang retur sudah diperiksa QC: putuskan kompensasi atau lanjutkan penyelesaian." },
-  // RQC-T12 — tiga antrean Finance retur qc2 (`return_qc2_desk`); baris membuka retur (klaim: retur asalnya).
-  { key: "retur_qc2_uang", label: "Retur qc2 — proses uang pelanggan", izin: [["sales_return", "post"]], queues: ["retur_qc2_proses_uang"],
-    hint: "Retur sudah disetujui: putuskan uang tiap roll (refund, saldo, tukar, cutloss, diskon). QC Rancamalang jalan terus, tetapi roll tertahan karantina sampai ini selesai." },
+  // RQC-T12 — tiga antrean Finance retur alur dua tahap (`return_qc2_desk`; label & petunjuk = teks server); baris membuka retur (klaim: retur asalnya).
+  { key: "retur_qc2_uang", label: "Retur disetujui — proses uang pelanggan", izin: [["sales_return", "post"]], queues: ["retur_qc2_proses_uang"],
+    hint: "Retur sudah diputus boleh. Proses uang pelanggan per roll (pengembalian dana, store credit, tukar, diskon); barang boleh diperiksa QC Rancamalang lebih dulu, tetapi nasibnya menunggu uang diproses." },
   { key: "retur_ongkir", label: "Ongkir retur perlu ditagih", izin: [["sales_return", "post"]], queues: ["retur_ongkir_tagih"],
-    hint: "Ongkir tanggungan pelanggan yang melebihi pengembalian: buat nota debit lalu tandai ditagih." },
+    hint: "Ongkir kiriman retur yang ditanggung pelanggan tidak bisa dipotong dari pengembaliannya. Buat nota debit ke pelanggan, lalu tandai ditagih dengan nomor nota debitnya." },
   { key: "retur_klaim", label: "Draf klaim pemasok menunggu diperiksa", izin: [["sales_return", "post"]], queues: ["retur_klaim_periksa"],
-    hint: "Draf klaim dari hasil QC retur: periksa nilainya lalu teruskan atau batalkan." },
+    hint: "Hasil QC menunjuk cacat dari pemasok/makloon. Periksa nilai klaim per roll dan ongkir, lalu teruskan (buat retur beli atau tandai diteruskan manual) atau batalkan." },
   // Kas & Bank 3 (Tugas 4b) — penghitung = pemegang `cash.create` (pintu `POST /api/cash-counts`).
   { key: "opname_kas", label: "Opname kas jatuh tempo", izin: [["cash", "create"]], queues: ["opname_kas_jatuh_tempo"],
     valueLabel: "Saldo buku",   // nilai baris = saldo buku rekening (server `value_label`), bukan nominal dokumen

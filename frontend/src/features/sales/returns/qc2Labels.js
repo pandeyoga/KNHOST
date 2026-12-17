@@ -31,8 +31,8 @@ export const goodsStageTone = (stage) => GOODS_TONE[stage] || "pill-muted";
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
 
 /** Nama pemegang / gudang dari `roll_locations` (sebelum pindai `warehouses` terisi nama, daftar gudang jadi cadangan). */
-function namesAt(ret, stages, pick) {
-  return uniq(Object.values(ret?.roll_locations || {}).filter((l) => stages.includes(l?.stage)).map(pick));
+function namesAt(ret, stages, pick, only = () => true) {
+  return uniq(Object.values(ret?.roll_locations || {}).filter((l) => stages.includes(l?.stage) && only(l)).map(pick));
 }
 
 export function goodsStageText(ret, warehouses = []) {
@@ -42,17 +42,22 @@ export function goodsStageText(ret, warehouses = []) {
   const gudang = (l) => l?.warehouse_name || (warehouses || []).find((w) => w.id === l?.warehouse_id)?.name || "";
   return tpl
     .replace("{pemegang}", namesAt(ret, ["with_holder"], (l) => l?.holder?.name).join(", ") || "pemegang")
-    .replace("{nama}", namesAt(ret, ["received", "arrived"], gudang).join(", ") || "KN");
+    .replace("{nama}", namesAt(ret, ["received", "arrived"], gudang, (l) => !l?.is_qc_area).join(", ") || "KN");   // gudang QC (Rancamalang) bukan "gudang"
 }
 
-/** Teks tahap satu roll (kolom "Lokasi" di detail): sama dengan tahap dokumen, tetapi dari lokasi roll itu. */
-export function rollLocationText(loc, warehouses = []) {
-  if (!loc?.stage) return GOODS_STAGE_LABEL.at_customer;
+/** Teks satu roll (kolom "Lokasi" di detail), urutan sama dengan server (`roll_goods_stage`): hilang/dikembalikan →
+ *  lokasi lain → tanpa lokasi: roll diputus "Diskon" = barang tidak kembali, selain itu masih di pelanggan. Roll di area QC
+ *  hanya "Di Rancamalang" (hasil QC/nasib per roll ada di panel Nasib barang, bukan di lokasi). */
+export function rollLocationText(loc, warehouses = [], ret = null, rollId = "") {
+  if (!loc?.stage) {
+    return ((ret?.roll_outcomes || {})[rollId] || {}).outcome === "discount"
+      ? GOODS_STAGE_LABEL.not_returning : GOODS_STAGE_LABEL.at_customer;
+  }
   const wh = loc.warehouse_name || (warehouses || []).find((w) => w.id === loc.warehouse_id)?.name || "";
   switch (loc.stage) {
     case "with_holder": return GOODS_STAGE_LABEL.with_holder.replace("{pemegang}", loc.holder?.name || "pemegang");
     case "received": case "arrived":
-      return loc.is_qc_area ? GOODS_STAGE_LABEL.at_qc : GOODS_STAGE_LABEL.at_warehouse.replace("{nama}", wh || "KN");
+      return loc.is_qc_area ? "Di Rancamalang" : GOODS_STAGE_LABEL.at_warehouse.replace("{nama}", wh || "KN");
     case "in_transit": return GOODS_STAGE_LABEL.in_transit;
     case "returned_to_customer": return GOODS_STAGE_LABEL.returned_to_customer;
     case "lost": return GOODS_STAGE_LABEL.lost;

@@ -5,6 +5,9 @@
  *
  *  `value = {ack_flags, ack_note, roll_qty_overrides: {roll_id: qty}}`. Pemakai: dialog Pusat Persetujuan & detail retur. */
 import { useState } from "react";
+import { AttachmentThumb } from "../../../components/AttachmentThumb";
+import MediaLightbox from "../../../components/MediaLightbox";
+import { API } from "../../../services/apiClient";
 import { isQc2 } from "./qc2Labels";
 
 export const CATATAN_MIN = 5;
@@ -59,12 +62,46 @@ export function useQc2Approval(ret) {
   return { active, value, setValue, block: active ? qc2ApproveBlock(ret, value) : "", payload: () => qc2Payload(value) };
 }
 
+/** Foto pemeriksaan awal per roll (`attachments[]` ber-`roll_id`, belum dihapus) — bukti di samping tanda & perkiraan. */
+export function rollPhotos(ret) {
+  const per = {};
+  for (const a of ret?.attachments || []) {
+    if (a.is_deleted || !a.roll_id) continue;
+    (per[a.roll_id] = per[a.roll_id] || []).push({ id: a.id, filename: a.filename, content_type: a.content_type,
+      url: `${API}/sales-returns/${ret.id}/attachments/${a.id}/download` });
+  }
+  return per;
+}
+
+function RollPhotos({ rolls, photos }) {
+  const [open, setOpen] = useState(null);   // {items, index}
+  const rows = rolls.filter((r) => (photos[r.rid] || []).length);
+  if (!rows.length) return null;
+  return (
+    <div data-testid="qc2-photos" className="space-y-1">
+      <p className="text-kn-text-2">Foto dari toko</p>
+      {rows.map((r) => (
+        <div key={r.rid} className="flex flex-wrap items-center gap-2" data-testid={`qc2-photos-${r.no}`}>
+          <span className="w-24 font-mono font-semibold">{r.no}</span>
+          {photos[r.rid].map((p, i) => (
+            <AttachmentThumb key={p.id} item={p} size={48} testId={`qc2-photo-${p.id}`}
+              onOpen={() => setOpen({ items: photos[r.rid], index: i })} />
+          ))}
+        </div>
+      ))}
+      {open && <MediaLightbox items={open.items} index={open.index} onClose={() => setOpen(null)} testId="qc2-photo-lightbox" />}
+    </div>
+  );
+}
+
 export default function Qc2ApprovalFields({ ret, value, onChange }) {
   const [drafts, setDrafts] = useState({});
   if (!isQc2(ret)) return null;
   const flags = flaggedRolls(ret);
   const cuts = cutRolls(ret);
-  if (!flags.length && !cuts.length) return null;
+  const photos = rollPhotos(ret);
+  const rolls = claimed(ret);
+  if (!flags.length && !cuts.length && !Object.keys(photos).length) return null;
   const errs = batasErrors(ret, value);
   const set = (patch) => onChange({ ...EMPTY_QC2, ...value, ...patch });
   const draftOf = (r) => (drafts[r.rid] !== undefined ? drafts[r.rid] : String(r.est ?? ""));
@@ -103,6 +140,7 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
             placeholder={`Catatan pemeriksaan (minimal ${CATATAN_MIN} huruf)…`} />
         </div>
       )}
+      <RollPhotos rolls={rolls} photos={photos} />
       {cuts.length > 0 && (
         <div data-testid="qc2-estimates" className="space-y-1">
           <p className="text-kn-text-2">Perkiraan panjang roll yang dipotong pelanggan — boleh diubah, paling panjang sama dengan Surat Jalan.</p>
