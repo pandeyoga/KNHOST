@@ -28,9 +28,12 @@ dilewati atas instruksi pengendali). Yang merah ditulis merah.
      yang ada atau manual.
 * Retur lama (dibuat sebelum sakelar menyala) **tetap alur lama sampai selesai** (M1/M6, diuji); endpoint lama menolak retur qc2
   dengan `ALUR_QC2_JALUR_LAIN` dan menunjuk langkah penggantinya.
-* Uji: lihat §3 (`tests_mem` penuh sekali, jest terkait sekali) dan §4 (gate sekali). Ringkas: `tests_mem` 5830 lulus / 31 gagal = 25 lama + 5 suku hitungan uji akibat RQC (diperbaiki T14) + 1 uji
-  bergantung tanggal yang juga gagal di dasar; **0 merah baru dari cabang ini** sesudah perbaikan; RQC 123/123; jest terkait 194/194;
-  gate: 5 pelanggaran baru dari cabang (1 terdeteksi pembanding + 4 dari pemeriksaan manual) **diperbaiki**, sisa merah lama/lingkungan.
+* Uji: lihat §3 (`tests_mem` penuh sekali, jest terkait sekali) dan §4 (gate sekali). Ringkas: `tests_mem` penuh dijalankan **sekali,
+  sebelum** commit perbaikan `39c5c6c5`: 5830 lulus / 31 gagal = 25 lama + 5 suku hitungan uji akibat RQC + 1 uji bergantung tanggal
+  yang juga gagal di dasar; RQC 123/123. Kelima suku hitungan diperbaiki di `39c5c6c5` dan **hanya berkasnya** (`test_KPT5b`,
+  `test_PRT9`) serta berkas RQC terdampak (`test_RQC1/3/6/9`) yang diulang — lulus; `tests_mem` penuh **tidak diulang** sesudah
+  perbaikan, jadi "0 merah baru dari cabang" belum dibuktikan oleh satu jalan penuh (lihat §13). Jest terkait 194/194; gate: 5
+  pelanggaran baru dari cabang (1 terdeteksi pembanding + 4 dari pemeriksaan manual) **diperbaiki**, sisa merah lama/lingkungan.
 * **Sebelum deploy, baca §7 (langkah rilis wajib) dan §10 (titik keputusan pemilik).**
 
 ## 2. Commit per tugas
@@ -89,9 +92,10 @@ berurutan (tidak bersamaan).
   * Merah baru yang diketahui sebelum uji penuh dan sudah diperbaiki di T14 sebelum uji penuh: `test_KFT1_izin_pengaturan::test_U04`
     (+3 kunci pengaturan RQC, `RQC_KUNCI`), `test_G2C2_T5_sapuan_alat::test_SW06…` dan `test_G3A_T6_panel_403::test_peta_endpoint_izin_tidak_basi`
     (peta endpoint dibangkitkan ulang) — ketiganya **lulus** di uji penuh.
-* Kesimpulan: sesudah perbaikan T14 (commit `39c5c6c5`), **0 kegagalan baru dari cabang ini**; satu kegagalan baru bergantung
-  tanggal (bukan dari cabang). Commit itu juga memuat perbaikan pelanggaran gate baru (§4); berkas uji yang tersentuh diulang:
-  `test_RQC1` + `test_RQC3` + `test_RQC6_*` + `test_RQC9` **52 lulus**. `tests_mem` penuh **tidak** diulang (sekali, sesuai aturan).
+* Kesimpulan: uji penuh (sebelum `39c5c6c5`) menemukan 5 merah dari cabang, semuanya suku hitungan uji; sesudah perbaikan di
+  `39c5c6c5` hanya berkas itu yang diulang dan lulus, ditambah berkas uji yang tersentuh perbaikan gate (§4): `test_RQC1` +
+  `test_RQC3` + `test_RQC6_*` + `test_RQC9` **52 lulus**. Satu kegagalan baru bergantung tanggal (bukan dari cabang). `tests_mem`
+  penuh **tidak** diulang sesudah perbaikan (aturan uji hemat: sekali); satu jalan penuh dijadwalkan sesudah penggabungan (§13).
 
 ### 3.2 Jest terkait (sekali)
 
@@ -349,7 +353,9 @@ BS dari PO/makloon (topik BS); kirim makloon, `makloon_issue_rolls`, tugas handh
   bruto baris PO; forward pada `draf` → 409 tanpa kode; pesan `saga_lock` basi; nomor `KRP-` terpakai per ulang DuplicateKey;
   `ongkir_amount` vs `ongkir_share` bisa bergeser; `_rp` duplikat `core_utils.rupiah`; sales berizin lihat melihat `party_name`/`po_number`.
 * **T10:** konstanta terduplikasi; "qc2" tertulis di `role_desk_service`; urutan baris `updated_at` vs umur; `TURN_MAP_QC2` tidak di
-  `turn_map_public`/`_turn_alerts`; tanpa indeks untuk kueri meja `flow`/`goods_stage`/`ongkir_pelanggan.status`; uji U5/U9 rapuh;
+  `turn_map_public`/`_turn_alerts`; indeks `sales_returns (flow, goods_stage, entity_id)` ada (RQC-T3), tetapi field yang disaring
+  antrean meja `ongkir_pelanggan.status` (ongkir perlu ditagih), `goods_return_pending` (kembalikan ke pelanggan) dan
+  `goods_counts.<tahap>` (cabang `$or` antrean gudang) tidak berindeks — kueri itu hanya memakai awalan `flow`; uji U5/U9 rapuh;
   pesan 403 qc2 tanpa kasus dipegang KN; `operator_timeline` tanpa penanda qc2; Meja Saya (gudang) tanpa pekerjaan qc2.
 * **T11:** meta tidak termuat → form lama diam-diam; `initialOrder` selalu form lama; layar hasil menawarkan "Bawa barang sekarang"
   sesudah ambil (409); galat daftar gudang ditelan; teks foto "Foto roll (n)" vs "1/1 foto"; nomor SJ tak tampil; PhotoPicker menerima
@@ -370,3 +376,25 @@ temuan QC retur, draf klaim pemasok) · `ENTITY_REGISTRY.md` (field baru `sales_
 Rancamalang", "Klaim Pemasok", izin `sales_return.post`) · `memory/PRD.md` · `SESSION_HANDOFF.md` · `memory/SESSION_HANDOFF.md` ·
 `CODEBASE_MAP.md`, `petaEndpointIzin.json`, `access_builtin_fixture.json`, `access_nav_fixture.json` (dibangkitkan ulang) · berkas ini.
 `docs/reviews/**` dan `docs/pelatihan/**` tidak disentuh.
+
+## 13. Catatan penggabungan ke `main`
+
+`main` sudah maju sejak dasar cabang ini (`0fca9768`): kini `5cf0cdd4` (GRG + BSK, sudah ter-deploy). Sesudah cabang ini digabung,
+**ulangi / periksa ulang** di pohon gabungan (berkas turunan dibangkitkan ulang, bukan diselesaikan konflik dengan tangan):
+1. `CODEBASE_MAP.md` — `PYTHONUTF8=1 python scripts/gen_codebase_map.py` (pastikan LF).
+2. `frontend/src/features/settings/config/configKeyIndex.json` — `python scripts/gen_config_key_index.py` (RQC-T1 menambah tiga
+   kunci `returns.*`; GRG/BSK menambah kuncinya sendiri).
+3. `frontend/src/features/__tests__/data/petaEndpointIzin.json` — `python scripts/audit_sales_roles_ux.py --ekspor-peta …`, lalu
+   `test_G3A_T6_panel_403` + `test_G2C2_T5_sapuan_alat`.
+4. `frontend/src/config/__tests__/fixtures/access_builtin_fixture.json` + `access_nav_fixture.json` —
+   `cd backend && python tests/fe03_access_fixture.py`, lalu jest `serverAccessReach` + `navAccess`.
+5. Suku hitungan uji per topik (jumlahkan suku tiap topik, jangan timpa): `test_KFT1_izin_pengaturan` U04 (`RQC_KUNCI = 3`),
+   `test_KPT5b_pengaturan` (`RQC_JENIS = 2`: `krt`, `krp`), `test_PRT9_izin_bawaan` (`RQC_DEFAULT_PAIRS`, `JUMLAH_MIGRASI += 1`
+   untuk `rqc:izin-proses-uang-retur`), `test_PK14_indeks_wajib` (`RQC4_INDEKS` 1 + `RQC8_INDEKS` 2 + `RQC9_INDEKS` 1 = empat indeks unik wajib RQC: transit, nasib,
+   temuan, klaim).
+6. Interaksi dengan BS (ruling R4): tulisan grade nasib `stok`/`potong` memakai sumber `quarantine_release` (semantik pelepasan
+   karantina, tanpa `grade_service.set_roll_grade`) supaya kait turun mutu topik BS di `set_roll_grade` tidak menurunkan nilai dua
+   kali; impairment hanya lewat `return_grade_impairment.record`. Periksa kait BS di `main` masih melewati sumber
+   `quarantine_release` dan uji `test_RQC8_nasib_barang*` tetap lulus.
+7. **Satu jalan `tests_mem` penuh** di pohon gabungan (ini juga menutup celah §3.1: uji penuh cabang ini dijalankan sebelum
+   perbaikan `39c5c6c5`), dibandingkan per tes dengan garis dasar `main` terbaru.
