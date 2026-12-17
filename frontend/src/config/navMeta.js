@@ -36,6 +36,8 @@ export const PAGE_META = {
   "tax-invoices":         { kicker: "Keuangan \u00b7 Pajak", title: "Faktur Pajak Keluaran" },
   "returns":              { kicker: "Retur",          title: "Retur Pelanggan & Barang Sisa" },
   "returns-hub":          { kicker: "Retur",          title: "Retur \u00b7 Pelanggan \u00b7 Antar-PT \u00b7 Supplier" },
+  "return-manifests":     { kicker: "Retur",          title: "Kiriman Retur ke Rancamalang" },   // RQC-T13
+  "return-claims":        { kicker: "Retur",          title: "Klaim Retur ke Pemasok & Makloon" },   // RQC-T13
   "interco-returns":      { kicker: "Retur",          title: "Retur Antar-PT \u00b7 Keluar & Masuk" },
   "return-policies":      { kicker: "Pengaturan · Penjualan", title: "Kebijakan Retur Jual" },
   "special-orders":       { kicker: "Penjualan",      title: "Pesanan Khusus (OD)" },

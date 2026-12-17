@@ -102,17 +102,21 @@ const G6A_BERULANG = ["recurring-bills", "recurring-journals"];
 // PLB-T12 (pelanggan/toko Tahap 2, spec §6.8) — tab BARU CRM & Pelanggan › Pergerakan Pelanggan (`customer.view`; sales
 // hanya cakupannya sendiri): admin, manajer (Finance mewarisi), sales (Admin Sales mewarisi sales).
 const PLB12_PERGERAKAN = ["customers-movement"];
+// RQC-T13 — tab BARU hub Retur: Kiriman ke Rancamalang (`wms.scan` / `sales_return.update`: admin, manajer, sales, Admin Sales,
+// gudang + Admin Gudang) dan Klaim Pemasok (`sales_return.view`: admin, manajer, sales, Admin Sales; Finance mewarisi manajer).
+const RQC13_KIRIMAN = ["return-manifests"];
+const RQC13_KLAIM = ["return-claims"];
 export const ROLE_REACH_ADDITIONS = {
   admin: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
     ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
-    ...PLB12_PERGERAKAN],
+    ...PLB12_PERGERAKAN, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
   manager: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
     ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
-    ...PLB12_PERGERAKAN,
+    ...PLB12_PERGERAKAN, ...RQC13_KIRIMAN, ...RQC13_KLAIM,
     "finance-desk",       // MN-T1 — Beranda Keuangan › Perlu Tindakan (Meja Finance; manajer memegang payment_variance.decide)
     "approval-rules",     // D-04 — manajer membaca aturan (dulu lewat Master per Badan Usaha), tulis tetap settings.manage
     "pdf-templates",      // D-01 — tab "Kop & tata letak dasar" (dulu Master per BU kind document-templates); Desainer PDF tetap admin
@@ -125,8 +129,8 @@ export const ROLE_REACH_ADDITIONS = {
   // mewarisi menu gudang (ROLE_NAV inherit "warehouse"), jadi ikut — bukan keputusan terpisah.
   // FIX-4 (K-B4-07 · K-B3b-04, 9 Nov) — petugas gudang boleh mengunduh daftar gudang; unduhan > 50.000 baris
   // menjadi job yang diambil di Pusat Export (dataset dibatasi daftar putih gudang di server).
-  warehouse: ["makloon-claim-recap", "export-center", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN],
-  warehouse_admin: ["makloon-claim-recap", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN],
+  warehouse: ["makloon-claim-recap", "export-center", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...RQC13_KIRIMAN],
+  warehouse_admin: ["makloon-claim-recap", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...RQC13_KIRIMAN],
   // MN-T1 (IA-06) — "Kasus Keuangan" mencantumkan sales (izin finance_case.view/create) tetapi grup induknya hanya admin &
   // manajer → sales tidak pernah melihatnya; kini grup Keuangan memuat sales. + Penagihan & Penerimaan dan Kinerja Sales
   // (dulu sub-tab CRM; Admin Sales mewarisi menu sales).
@@ -134,9 +138,9 @@ export const ROLE_REACH_ADDITIONS = {
   // MP-T5c (K-77) MD membeli bahan: tab Pembelian › Order Makloon untuk MD (layar sudah ada; izin baca sudah dipegang).
   md: ["makloon-orders", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN],
   sales: ["finance-cases", "collection-worklist", "sales-performance", ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN,
-    ...PLB12_PERGERAKAN],
+    ...PLB12_PERGERAKAN, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
   sales_admin: ["finance-cases", "collection-worklist", "sales-performance", ...KMT3_LEMBAR, ...G4E_PENJUALAN_SAYA,
-    ...G5D_PERKIRAAN, ...PLB12_PERGERAKAN],
+    ...G5D_PERKIRAAN, ...PLB12_PERGERAKAN, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
   // MN-T1 — menu Finance mengikuti izin bawaannya (UX-17): Rekening & Saldo dan Rekonsiliasi (K-09: ya; izin `cash`),
   // Kas Kecil (izin `cash_advance` sudah dipegang), Buku Besar lihat saja (K-09; `accounting.view`), Hutang lihat &
   // bayar (K-17), Analisis/BI Keuangan (`accounting.view`), Pemetaan Akun (IA-06; `gl_mapping.view/update`), dan dua tab

@@ -4,6 +4,7 @@ import axios, { API } from "../../../../services/apiClient";
 import { apiErrorText } from "../../../../utils/apiError";
 import MobileTokoPicker from "../MobileTokoPicker";
 import QrCameraScan from "./QrCameraScan";
+import FilterChips from "../../../../components/FilterChips";
 import PrecheckRollCard from "./PrecheckRollCard";
 import PrecheckResult from "./PrecheckResult";
 import { estBatasText, rollIssues } from "./qc2Text";
@@ -27,10 +28,10 @@ export default function MobileReturnPrecheck({ meta: metaProp = null, entityId =
   const [result, setResult] = useState(null);
   const upDone = useRef(new Set());
   const subDone = useRef(new Set());
-  useEffect(() => { if (!meta) axios.get(`${API}/sales-returns-precheck/meta`).then((r) => setMeta(r.data)).catch((e) => setErr(apiErrorText(e))); }, []); // eslint-disable-line
+  useEffect(() => { if (!meta) axios.get(`${API}/sales-returns-precheck/meta`).then((r) => setMeta(r.data)).catch((e) => setErr(apiErrorText(e))); }, []);
   useEffect(() => {
     if (place === "gudang" && !whs.length) axios.get(`${API}/warehouses`).then((r) => setWhs(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => {});
-  }, [place]); // eslint-disable-line
+  }, [place]);
   const foto = meta?.foto_min ?? 0;
   const locked = !!created;
 
@@ -83,12 +84,8 @@ export default function MobileReturnPrecheck({ meta: metaProp = null, entityId =
         <p className="text-[13px] font-bold">1. Toko dan tempat pemeriksaan</p>
         {locked ? <p className="text-[12.5px]" data-testid="m-rqc-cust">{cust?.name}</p>
           : <MobileTokoPicker entityId={entityId} value={cust} onPick={(c) => { setCust(c); setRolls([]); }} onClear={() => { setCust(null); setRolls([]); }} testId="m-rqc-toko" />}
-        <div className="flex gap-2" role="radiogroup" aria-label="Tempat pemeriksaan">
-          {[["toko", "Di toko"], ["gudang", "Di gudang terdekat"]].map(([v, l]) => (
-            <button key={v} type="button" role="radio" aria-checked={place === v} disabled={locked} onClick={() => setPlace(v)} data-testid={`m-rqc-place-${v}`}
-              className={`${place === v ? "primary-button" : "secondary-button"} flex-1 py-2 text-[12.5px]`}>{l}</button>
-          ))}
-        </div>
+        <FilterChips testId="m-rqc-place" ariaLabel="Tempat pemeriksaan" value={place} onChange={setPlace}
+          options={[["toko", "Di toko"], ["gudang", "Di gudang terdekat"]].map(([key, label]) => ({ key, label, disabled: locked }))} />
         {place === "gudang" && (
           <select className="form-select w-full" value={wh} disabled={locked} onChange={(e) => setWh(e.target.value)} data-testid="m-rqc-warehouse">
             <option value="">Pilih gudang…</option>

@@ -28,7 +28,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView,
   PostingFailuresView, BiFinanceView, FinanceTowerView, ProfitabilityView, CashFlowForecastView, BudgetView,
   TaxCenterView, ManagerDashboard, SalesHome, AdminHome, ManagerHome, ReturnDeskSummaryCard,
   PurchaseOrderManagement, BlanketPOView, PoBoardView, InventoryStatusBoard, StockBucketsView, LotsView,
-  InterCompanyTransfers, EscalationManagement, TaxInvoices, SalesReturns, ReturnPoliciesView, SpecialOrders,
+  InterCompanyTransfers, EscalationManagement, TaxInvoices, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
   AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, MakloonYieldRulesView, MakloonEstimateView, PenjualanSayaView, TodoView, ClientDatasetImportView,
@@ -307,6 +307,10 @@ export default function AppViewRouter(props) {
           onNavigate={(navId, view, tab) => onNavSelect(navId, view, tab)} onOpenDocument={openDocument}
           focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />
       )}
+      {/* RQC-T13 — tab hub Retur: kiriman roll ke Rancamalang & klaim pemasok (alur retur dua tahap). */}
+      {activeView === "return-manifests" && <ReturnManifestsTab currentUser={user} />}
+      {activeView === "return-claims" && <ReturnClaimsTab currentUser={user}
+        onOpenReturn={(id, number) => openDocument({ view: "returns", focus_type: "sales_return", focus_id: id, number })} />}
       {activeView === "return-policies" && <ReturnPoliciesView currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "amendments" && <AmendmentCenterView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "special-orders" && <SpecialOrders currentUser={user} focusDoc={focusDoc?.focus_type === "special_order" ? focusDoc : null} onClearFocus={() => setFocusDoc(null)} />}

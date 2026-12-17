@@ -44,9 +44,12 @@ export default function ReturnClaimModal({ open, claimId, currentUser, onClose, 
     if (!open || !claimId) return;
     axios.get(`${API}/sales-returns-claims/${claimId}`).then((r) => terapkan(r.data)).catch((e) => setErr(apiErrorText(e)));
   }, [open, claimId]);
+  const perluGudang = open && canPost;
   useEffect(() => {
-    if (open && canPost && warehouses.length === 0) axios.get(`${API}/warehouses`).then((r) => setWarehouses(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => {});
-  }, [open, canPost]);
+    if (!perluGudang) return;
+    axios.get(`${API}/warehouses`).then((r) => setWarehouses(Array.isArray(r.data) ? r.data : r.data?.items || []))
+      .catch((e) => setErr(apiErrorText(e)));
+  }, [perluGudang]);
 
   async function aksi(kind, body, pre) {
     if (lock.current) return;
@@ -85,7 +88,7 @@ export default function ReturnClaimModal({ open, claimId, currentUser, onClose, 
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
             <span className="status-pill pill-info" data-testid="krp-status">{CLAIM_STATUS_LABEL[k.status] || k.status}</span>
             {money && <span className="font-semibold" data-testid="krp-total">Total {formatCurrency(k.total)}</span>}
-            {onOpenReturn && <button type="button" className="link-button" data-testid="krp-open-return" onClick={() => { onClose?.(); onOpenReturn(k.return_id); }}>Buka retur {k.return_number} →</button>}
+            {onOpenReturn && <button type="button" className="link-button" data-testid="krp-open-return" onClick={() => { onClose?.(); onOpenReturn(k.return_id, k.return_number); }}>Buka retur {k.return_number} →</button>}
           </div>
           <div className="table-wrap"><table className="data-table" data-testid="krp-lines">
             <thead><tr><th>Roll</th><th className="text-right">Qty</th>{money && <><th>Dasar harga</th><th className="text-right">Harga satuan</th><th className="text-right">Jumlah</th></>}</tr></thead>

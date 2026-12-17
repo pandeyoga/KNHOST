@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import axios, { API } from "../../../../services/apiClient";
 import { apiErrorText } from "../../../../utils/apiError";
+import FilterChips from "../../../../components/FilterChips";
 import QrCameraScan from "./QrCameraScan";
 import ReturnReceiptSlip from "./ReturnReceiptSlip";
 import { HOLDERS } from "./qc2Text";
@@ -50,12 +51,8 @@ export default function MobileReturnPickup({ ret, mode = "pickup", onBack, onDon
         {pickup && (
           <>
             <p className="text-[12px] font-semibold m-muted">Siapa yang membawa barang?</p>
-            <div className="flex gap-2" role="radiogroup" aria-label="Pemegang barang">
-              {HOLDERS.map(([v, l]) => (
-                <button key={v} type="button" role="radio" aria-checked={holder === v} onClick={() => setHolder(v)} data-testid={`m-rqc-holder-${v}`}
-                  className={`${holder === v ? "primary-button" : "secondary-button"} flex-1 py-2 text-[12px]`}>{l}</button>
-              ))}
-            </div>
+            <FilterChips testId="m-rqc-holder" ariaLabel="Pemegang barang" value={holder} onChange={setHolder}
+              options={HOLDERS.map(([key, label]) => ({ key, label }))} />
             {perluNama && <input className="form-input w-full" placeholder={holder === "armada" ? "Nama sopir armada" : "Nama ekspedisi"} value={name} onChange={(e) => setName(e.target.value)} data-testid="m-rqc-holder-name" />}
           </>
         )}

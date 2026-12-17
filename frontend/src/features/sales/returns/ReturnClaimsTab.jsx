@@ -36,7 +36,7 @@ export default function ReturnClaimsTab({ currentUser, onOpenReturn }) {
   ], [showMoney]);
 
   return (
-    <div data-testid="return-claims-tab">
+    <div className="view-container" data-testid="return-claims-tab">
       <ListToolbar testId="krp-toolbar" count={`${paged.total ?? 0} klaim`}>
         <SearchInput testId="krp-search" placeholder="Cari nomor / retur / pihak / roll…" value={search} onChange={setSearch} className="min-w-[220px] flex-1 sm:max-w-[320px]" />
         <KNSelect data-testid="krp-status-filter" aria-label="Status klaim" searchable={false} value={status} onValueChange={(v) => setStatus(v || "")}

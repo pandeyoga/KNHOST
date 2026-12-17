@@ -35,19 +35,25 @@ export const qc2Payload = (v) => ({ fate: v.fate, cause: v.cause, finding: v.fin
   ...(v.fate === "potong" ? { cut_from: Number(v.cut_from), cut_to: Number(v.cut_to), cut_treatment: v.cut_treatment } : {}) });
 
 /** SPK retur pelanggan atas retur qc2? Dokumen SPK tidak membawa `flow`, jadi layar bertanya ke `…/qc2/fates` (izin
- *  `inspection.view`/`qc.view` cukup): 200 = qc2; galat/409 = retur lama → tanpa isian nasib. */
-export function useQc2Spk(doc, open = true) {
-  const [qc2, setQc2] = useState(false);
+ *  `inspection.view`/`qc.view`): 200 = qc2; HANYA 409 `BUKAN_ALUR_QC2` = retur lama (tanpa isian nasib). Galat lain (403
+ *  peran tanpa izin baca itu, 5xx sesaat) TIDAK menyembunyikan isian — server tetap menuntutnya untuk retur qc2 dan
+ *  mengabaikannya untuk retur lama. Baris yang sudah punya `qc2` tersimpan = pasti qc2. Sebelum probe selesai: tersembunyi. */
+export function useQc2Spk(doc, open = true, line = null) {
+  const [hasil, setHasil] = useState("");   // "" belum tahu · "qc2" · "lama"
   const rid = doc?.kind === "return_customer" && doc?.ref_doc_type === "sales_return" ? doc.ref_doc_id : "";
   useEffect(() => {
-    setQc2(false);
+    setHasil("");
     if (!open || !rid) return undefined;
     let aktif = true;
     Promise.resolve().then(() => axios.get(`${API}/sales-returns/${rid}/qc2/fates`))
-      .then((r) => { if (aktif && r?.data) setQc2(true); }).catch(() => {});
+      .then((r) => { if (aktif) setHasil(r?.data ? "qc2" : "lama"); })
+      .catch((e) => {
+        const d = e?.response?.data?.detail;
+        if (aktif) setHasil(e?.response?.status === 409 && d?.code === "BUKAN_ALUR_QC2" ? "lama" : "qc2");
+      });
     return () => { aktif = false; };
   }, [open, rid]);
-  return qc2 || doc?.flow === "qc2";
+  return Boolean(rid) && (hasil === "qc2" || (hasil === "" && !!line?.qc2));
 }
 
 export default function Qc2FateFields({ value, onChange, actualQty = 0 }) {

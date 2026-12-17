@@ -43,7 +43,7 @@ export default function ReturnManifestsTab({ currentUser }) {
   ], [canCost]);
 
   return (
-    <div data-testid="return-manifests-tab">
+    <div className="view-container" data-testid="return-manifests-tab">
       <ListToolbar testId="krt-toolbar" count={`${paged.total ?? 0} kiriman`}
         actions={<button type="button" className="primary-button" data-testid="krt-new" onClick={() => setOpen("")}><Plus size={14} /> Kiriman baru</button>}>
         <SearchInput testId="krt-search" placeholder="Cari nomor / resi / roll…" value={search} onChange={setSearch} className="min-w-[220px] flex-1 sm:max-w-[320px]" />

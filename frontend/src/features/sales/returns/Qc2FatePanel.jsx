@@ -19,6 +19,17 @@ const TAHAN = {
   HASIL_QC_BELUM_ADA: "Belum diperiksa di SPK QC retur.",
   NASIB_SUDAH_DITERAPKAN: "Sudah diterapkan.",
 };
+/** Teks status nasib satu roll. `UANG_PELANGGAN_BELUM_DIPROSES` dari server berarti "belum ada roll karantina bernilai";
+ *  sesudah uang pelanggan selesai artinya roll BELUM TIBA (atau hilang), bukan menunggu Finance. Nasib `failed`/`pending`
+ *  bisa dilanjutkan dengan menekan Terapkan nasib lagi. */
+function statusText(it, ret) {
+  if (it.fate_status === "done") return `Diterapkan: ${FATE_LABEL[it.fate?.fate] || it.fate?.fate || ""}`;
+  if (it.fate_status) return "Belum tuntas — tekan Terapkan nasib lagi untuk meneruskan";
+  if (it.blocked === "UANG_PELANGGAN_BELUM_DIPROSES" && MONEY_SETTLED.includes(ret?.status)) {
+    return it.location?.stage === "lost" ? "Hilang di perjalanan" : "Belum tiba di gudang KN";
+  }
+  return TAHAN[it.blocked] || "Siap diterapkan";
+}
 const SUDAH_DI_GUDANG = ["received", "arrived", "lost", "returned_to_customer"];
 
 export default function Qc2FatePanel({ ret, currentUser, onChanged }) {
@@ -82,9 +93,9 @@ export default function Qc2FatePanel({ ret, currentUser, onChanged }) {
                     <td>{rollLocationText(it.location, [], ret, it.roll_id)}</td>
                     <td>{it.qc ? `Grade ${it.qc.grade_after}${it.qc.actual_qty != null ? ` · ${it.qc.actual_qty} yd` : ""}` : "—"}</td>
                     <td>{it.proposal ? `${FATE_LABEL[it.proposal.fate] || it.proposal.fate} · ${CAUSE_LABEL[it.proposal.cause] || it.proposal.cause}` : "—"}</td>
-                    <td data-testid={`qc2-fate-status-${it.roll_no}`}>{done ? `Diterapkan: ${FATE_LABEL[it.fate?.fate] || it.fate?.fate || ""}` : (TAHAN[it.blocked] || "Siap diterapkan")}</td>
+                    <td data-testid={`qc2-fate-status-${it.roll_no}`}>{statusText(it, ret)}</td>
                     <td className="space-x-2 text-right">
-                      {canTreat && !it.fate_status && !it.blocked && (
+                      {canTreat && !done && !it.blocked && (
                         <button type="button" className="primary-button !py-1" disabled={!!busy} data-testid={`qc2-fate-apply-${it.roll_no}`} onClick={() => terapkan(it)}>Terapkan nasib</button>)}
                       {bisaHilang(it) && (
                         <button type="button" className="secondary-button !py-1" disabled={!!busy} data-testid={`qc2-fate-lost-${it.roll_no}`} onClick={() => hilang(it)}>Tandai hilang</button>)}

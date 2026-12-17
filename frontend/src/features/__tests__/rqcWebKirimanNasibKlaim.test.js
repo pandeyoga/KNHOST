@@ -1,11 +1,11 @@
 // RQC-T13 — layar web: tab Kiriman ke Rancamalang, nasib barang (isian SPK + panel detail), tab Klaim pemasok.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import ReturnsPageTabs, { returnsTabs } from "../sales/returns/ReturnsPageTabs";
+import { HUB_TABS, hubTabsForRole } from "../../config/navigationConfig";
 import ReturnManifestsTab from "../sales/returns/ReturnManifestsTab";
 import ReturnManifestModal from "../sales/returns/ReturnManifestModal";
 import Qc2FatePanel from "../sales/returns/Qc2FatePanel";
-import Qc2FateFields, { qc2Problem } from "../inspections/Qc2FateFields";
+import Qc2FateFields, { qc2Problem, useQc2Spk } from "../inspections/Qc2FateFields";
 import ReturnClaimsTab from "../sales/returns/ReturnClaimsTab";
 
 const mockGet = jest.fn();
@@ -60,22 +60,40 @@ const SALES = { permissions: { sales_return: ["view", "update"] } };
 const FIN = { permissions: { sales_return: ["view", "update", "post", "post_logistics"], purchase_return: ["create"] } };
 const galat = (status, code, message) => Object.assign(new Error("x"), { response: { status, data: { detail: { code, message } } } });
 
-test("tab: Kiriman bagi wms.scan / sales_return.update, Klaim hanya bagi sales_return.view, hub <= 6 tab", async () => {
-  const lihat = (perms) => returnsTabs(perms).filter((t) => !t.hidden).map((t) => t.key);
-  expect(lihat({ wms: ["scan"] })).toEqual(["retur", "kiriman"]);
-  expect(lihat({ sales_return: ["view"] })).toEqual(["retur", "klaim"]);
-  expect(lihat({ sales_return: ["view", "update"] })).toEqual(["retur", "kiriman", "klaim"]);
-  expect(lihat({ sales_return: ["view", "update"] }).length).toBeLessThanOrEqual(6);
-  await mount(<ReturnsPageTabs currentUser={GUDANG} value="retur" onChange={() => {}} />);
-  expect(teks(q("returns-tabs-kiriman"))).toBe("Kiriman ke Rancamalang");
-  expect(q("returns-tabs-klaim")).toBeNull();
-  const onChange = jest.fn();
-  await mount(<ReturnsPageTabs currentUser={SALES} value="retur" onChange={onChange} />);
-  expect(teks(q("returns-tabs-klaim"))).toBe("Klaim pemasok");
-  await klik(q("returns-tabs-klaim"));
-  expect(onChange).toHaveBeenCalledWith("klaim");
-  await mount(<ReturnsPageTabs currentUser={{ permissions: {} }} value="retur" onChange={() => {}} />);
-  expect(document.body.querySelectorAll('[data-testid="returns-tabs"]').length).toBe(2);   // tanpa izin tambahan: bilah tidak digambar
+test("tab hub Retur: Kiriman & Klaim jadi tab hub (bukan PageTabs), menurut peran, hub <= 6 tab", () => {
+  const views = (role) => hubTabsForRole("returns-hub", role).map((t) => t.view);
+  expect(views("warehouse")).toEqual(expect.arrayContaining(["returns", "return-manifests"]));
+  expect(views("warehouse")).not.toContain("return-claims");
+  expect(views("finance")).toContain("return-claims");
+  expect(views("sales")).toEqual(expect.arrayContaining(["return-manifests", "return-claims"]));
+  expect(views("qc")).not.toContain("return-manifests");
+  const tampak = HUB_TABS["returns-hub"].filter((t) => !t.hidden);
+  expect(tampak.map((t) => t.view)).toEqual(["returns", "return-manifests", "return-claims", "interco-returns", "purchase-returns"]);
+  expect(tampak.length).toBeLessThanOrEqual(6);
+});
+
+function Probe({ doc, line }) { return <span data-testid="probe">{String(useQc2Spk(doc, true, line))}</span>; }
+const SPK = { kind: "return_customer", ref_doc_type: "sales_return", ref_doc_id: "sr1" };
+
+test("deteksi SPK qc2: hanya 409 BUKAN_ALUR_QC2 = retur lama; 403/5xx tetap menampilkan isian; 200 = qc2", async () => {
+  mockGet.mockRejectedValueOnce(galat(409, "BUKAN_ALUR_QC2", "Retur SRET-1 bukan alur pemeriksaan dua tahap."));
+  await mount(<Probe doc={SPK} />);
+  expect(teks(q("probe"))).toBe("false");
+  mockGet.mockRejectedValueOnce(galat(403, "", "Izin ditolak"));
+  document.body.innerHTML = "";
+  await mount(<Probe doc={SPK} />);
+  expect(teks(q("probe"))).toBe("true");
+  mockGet.mockRejectedValueOnce(galat(503, "", "Server sibuk"));
+  document.body.innerHTML = "";
+  await mount(<Probe doc={SPK} />);
+  expect(teks(q("probe"))).toBe("true");
+  mockGet.mockResolvedValueOnce({ data: { items: [] } });
+  document.body.innerHTML = "";
+  await mount(<Probe doc={SPK} />);
+  expect(teks(q("probe"))).toBe("true");
+  document.body.innerHTML = "";
+  await mount(<Probe doc={{ kind: "inbound" }} />);                 // bukan SPK retur pelanggan
+  expect(teks(q("probe"))).toBe("false");
 });
 
 const KIRIMAN = { id: "k1", number: "KRT-00001", entity_id: "e1", status: "dispatched", mode: "third_party", mode_label: "Ekspedisi pihak ketiga",
@@ -159,6 +177,9 @@ const FATES = { goods_stage: "qc_done", items: [
   { roll_id: "R1", roll_no: "RL-1", location: { stage: "arrived", is_qc_area: true, warehouse_name: "Rancamalang" },
     qc: { grade_after: "A", actual_qty: 98 }, proposal: { fate: "stok", cause: "tidak_cacat" }, fate_status: "", fate: null, blocked: "" },
   { roll_id: "R2", roll_no: "RL-2", location: { stage: "in_transit" }, qc: null, proposal: null, fate_status: "", fate: null, blocked: "UANG_PELANGGAN_BELUM_DIPROSES" },
+  { roll_id: "R3", roll_no: "RL-3", location: { stage: "arrived", is_qc_area: true }, qc: { grade_after: "B", actual_qty: 40 },
+    proposal: { fate: "buang", cause: "pemasok" }, fate_status: "failed", fate: { fate: "buang", status: "failed" }, blocked: "" },
+  { roll_id: "R4", roll_no: "RL-4", location: { stage: "lost" }, qc: null, proposal: null, fate_status: "", fate: null, blocked: "UANG_PELANGGAN_BELUM_DIPROSES" },
 ] };
 
 test("Qc2FatePanel: Terapkan nasib hanya dengan treat_cutloss (konfirmasi menyebut nasib & roll); Tandai hilang minta alasan", async () => {
@@ -172,6 +193,11 @@ test("Qc2FatePanel: Terapkan nasib hanya dengan treat_cutloss (konfirmasi menyeb
   await mount(<Qc2FatePanel ret={RET} currentUser={{ permissions: { sales_return: ["view", "treat_cutloss", "post"] } }} />);
   expect(q("qc2-fate-apply-RL-2")).toBeNull();                    // belum ada hasil QC / uang
   expect(q("qc2-fate-lost-RL-1")).toBeNull();                     // sudah tiba di Rancamalang
+  expect(teks(q("qc2-fate-status-RL-2"))).toBe("Belum tiba di gudang KN");   // uang selesai: bukan "menunggu Finance"
+  expect(teks(q("qc2-fate-status-RL-4"))).toBe("Hilang di perjalanan");
+  expect(q("qc2-fate-lost-RL-4")).toBeNull();                     // sudah hilang: tidak ditandai dua kali
+  expect(teks(q("qc2-fate-status-RL-3"))).toContain("Belum tuntas");
+  expect(q("qc2-fate-apply-RL-3")).not.toBeNull();                // nasib `failed` bisa dilanjutkan
   mockAskConfirm.mockResolvedValue(true);
   await klik(q("qc2-fate-apply-RL-1"));
   expect(mockAskConfirm.mock.calls[0][0].title).toBe('Terapkan nasib "Masuk stok" untuk roll RL-1?');

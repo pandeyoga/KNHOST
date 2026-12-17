@@ -53,7 +53,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
   const { grades, error: gradesError } = useGrades();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const qc2 = useQc2Spk(doc, open) && isReturn;   // RQC-T13 — SPK retur pemeriksaan dua tahap
+  const qc2 = useQc2Spk(doc, open, line) && isReturn;   // RQC-T13 — SPK retur pemeriksaan dua tahap
   const [qc2v, setQc2v] = useState(QC2_KOSONG);
 
   // Isi ulang setiap kali baris berganti — tanpa ini hasil roll sebelumnya
