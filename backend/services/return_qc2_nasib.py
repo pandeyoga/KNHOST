@@ -1,31 +1,26 @@
 """RQC-T8 — "Terapkan nasib" barang retur pemeriksaan dua tahap (`flow="qc2"`) per roll, sesudah QC Rancamalang.
 
 Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §5.5(7), §6.2 (`return_roll_fates`,
-`customer_return_findings`), §7, §12, §14 P4/P7/P17. Bagian SPK (usulan nasib di baris SPK) ada di `return_qc2_bandung`;
-modul ini menerapkannya ke roll; bacaan (panel, temuan) di `return_qc2_nasib_baca` (tiap berkas ≤ 400 baris).
+`customer_return_findings`), §7, §12, §14 P4/P7/P17. Usulan nasib di baris SPK: `return_qc2_bandung`; bacaan (panel,
+temuan): `return_qc2_nasib_baca` (tiap berkas ≤ 400 baris).
 
-Syarat (PERIKSA, tanpa tulisan): retur qc2; roll klaim; nasib roll belum `done` (409 `NASIB_SUDAH_DITERAPKAN`); roll
-karantina retur sudah BERNILAI = uang pelanggan sudah diproses Finance (409 `UANG_PELANGGAN_BELUM_DIPROSES`, P7); baris
-SPK roll ber-`grade_after` (409 `HASIL_QC_BELUM_ADA`, dibaca per roll lewat `return_qc2_flow.spk_lines`); usulan baris
-(atau koreksi `override` Admin/QC) lolos `return_qc2_bandung.validate_line_extras`; periode buku PT terbuka.
-Lalu klaim retur (`atomic_claim`), dokumen `return_roll_fates` (`id = "<retur>:<roll>"`) ditulis `pending` lebih dulu
-dan langkah idempoten (`steps`):
-
-1. `adjust` — selisih qty QC − qty dinilai ≠ 0 → panjang roll + mutasi `return_qc_adjust` + jurnal
-   `gl_service.post_return_qc_qty_adjust` lewat `post_durable(field="adjust_gl_status")` (biaya satuan tetap, P4).
-2. `value` — `stok`: lepas karantina roll ini (`roll_state` quarantine → available, grade QC dengan semantik pelepasan
-   karantina `grade_source="quarantine_release"` + `grade_history`; TANPA `grade_service.set_roll_grade`), penurunan
-   nilai HANYA lewat `return_grade_impairment.record` (grade saat dijual → grade QC), mutasi `quarantine_release`,
-   pengarahan gudang `return_service.route_released_return_rolls`. `buang`: quarantine → damaged + biaya 0 (pola scrap
-   `release_quarantine`) + `post_inventory_writeoff` lewat `post_durable(field="writeoff_gl_status")`.
-   `split` — `potong`: entri cutloss sintetis `qc2_<roll>` lalu `return_cutloss_split_service.execute(...,
-   good_to_stock=True)` (potongan baik masuk stok grade QC, potongan BS + penurunan nilai, dibuang = jalur lama).
-3. Penyebab `pelanggan` → `customer_return_findings` (satu per retur × roll; uang pelanggan tidak berubah).
-4. (Task 9) penyebab `pemasok`/`makloon` → draf klaim — belum dipasang di sini.
-5. `status = "done"` + `refresh_goods_stage`. Langkah yang melempar → `status = "failed"` + galat; "Terapkan nasib" lagi
-   meneruskan dari langkah yang belum selesai (keputusan tersimpan dipakai bila sudah ada langkah selesai).
-Grade saat dijual = `grade_before` entri `return_history` retur ini di roll (cadangan: grade roll saat dinilai Finance —
-penilaian qc2 tidak mengubah grade).
+PERIKSA tanpa tulisan: retur qc2 & roll klaim; nasib belum `done` (409 `NASIB_SUDAH_DITERAPKAN`); roll karantina retur
+BERNILAI = uang pelanggan sudah diproses (409 `UANG_PELANGGAN_BELUM_DIPROSES`, P7); baris SPK ber-`grade_after` (409
+`HASIL_QC_BELUM_ADA`, `return_qc2_flow.spk_lines`); usulan + koreksi `override` lolos `validate_line_extras`; periode
+terbuka. Lalu klaim retur (`atomic_claim`) → dokumen `return_roll_fates` (`id = "<retur>:<roll>"`) `pending` dengan
+potret qty dinilai / biaya / grade jual yang TIDAK PERNAH dipotret ulang → langkah idempoten `steps` (`started` ditulis
+SEBELUM tulisan fisik pertama, `done` sesudahnya; keputusan terkunci begitu ada langkah `started`/`done`):
+1. `adjust` — selisih qty QC − qty dinilai → panjang roll (CAS) + mutasi `return_qc_adjust` + jurnal
+   `post_return_qc_qty_adjust` lewat `post_durable(field="adjust_gl_status")` (biaya satuan tetap, P4).
+2. `value` — `stok`: `roll_state` quarantine → available dengan grade QC (semantik pelepasan karantina, sumber
+   `quarantine_release` + `grade_history`; TANPA `grade_service.set_roll_grade`), penurunan nilai HANYA lewat
+   `return_grade_impairment.record` (grade jual → grade QC), mutasi `quarantine_release`, pengarahan gudang.
+   `buang`: quarantine → damaged + biaya 0 (pola scrap `release_quarantine`) + `post_inventory_writeoff` lewat
+   `post_durable(field="writeoff_gl_status")`. `split` — `potong`: entri cutloss sintetis `qc2_<roll>` →
+   `return_cutloss_split_service.execute(..., good_to_stock=True)`; pecah sudah `done` → `post_split_values` diulang.
+3. Penyebab `pelanggan` → `customer_return_findings`. 4. (Task 9) penyebab pemasok/makloon → draf klaim.
+5. `done` + `refresh_goods_stage`. Langkah yang melempar → `failed`; "Terapkan nasib" lagi meneruskan.
+Grade jual = `grade_before` entri `return_history` retur ini di roll (cadangan: grade roll saat dinilai Finance).
 """
 import logging
 from typing import Any, Dict, List, Optional
@@ -38,11 +33,10 @@ from db import db
 from services import return_qc2_flow as qflow
 from services import roll_state as _rs
 from services.return_qc2_flow import galat
+from services.return_qc2_nasib_baca import COLL, FINDINGS, QC_KEYS, roll_no_of, stock_roll
 
 _log = logging.getLogger(__name__)
 
-COLL = "return_roll_fates"
-FINDINGS = "customer_return_findings"
 SOURCE_ADJUST = "return_qc_qty_adjust"
 JENIS = "nasib barang retur"
 PESAN_BELUM_DIPROSES = "Nasib barang baru bisa diterapkan sesudah Finance memproses uang pelanggan untuk roll {roll}."
@@ -51,11 +45,10 @@ PESAN_SUDAH = "Nasib roll {roll} sudah diterapkan ({nasib})."
 PESAN_BUKAN_KLAIM = "Roll {roll} bukan roll klaim retur {nomor}."
 PESAN_BUKAN_KARANTINA = "Roll {roll} tidak lagi di karantina retur (status {status}) — nasib tidak bisa diterapkan."
 PESAN_BERHENTI = "Nasib roll {roll} berhenti di tengah: {galat} Tekan Terapkan nasib lagi untuk meneruskan."
+PESAN_TERKUNCI = ("Nasib roll {roll} sudah mulai diterapkan ({nasib}) — usulan tidak bisa diubah lagi. Tekan Terapkan "
+                  "nasib tanpa koreksi untuk meneruskan.")
 #: isian usulan yang boleh dikoreksi Admin/QC saat menerapkan (`override`)
 OVERRIDE_KEYS = ("fate", "grade", "cut_from", "cut_to", "cut_treatment", "cause", "finding")
-#: hasil QC baris SPK yang dipotret di dokumen nasib / ditampilkan panel
-QC_KEYS = ("grade_after", "actual_qty", "points_snapshot", "defects", "condition", "qc_by", "qc_at", "inspected_by",
-           "inspected_at")
 EPS = 0.005
 
 
@@ -66,18 +59,6 @@ def fate_id(return_id: str, roll_id: str) -> str:
 def _claims(ret: Dict[str, Any]) -> Dict[str, float]:
     return {r: float((it.get("roll_qtys") or {}).get(r) or 0) for it in ret.get("items") or []
             for r in it.get("roll_ids") or []}
-
-
-async def roll_no_of(roll_id: str) -> str:
-    r = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "roll_no": 1})
-    return (r or {}).get("roll_no") or roll_id
-
-
-async def stock_roll(return_id: str, roll_id: str) -> Optional[Dict[str, Any]]:
-    """Roll karantina retur yang SUDAH dinilai (sejak nota kredit) untuk roll klaim ini (bukan potongan cutloss)."""
-    return await db.inventory_rolls.find_one(
-        {"return_intake.return_id": return_id, "return_intake.source_roll_id": roll_id,
-         "return_intake.state": "valued", "cutloss_piece": {"$exists": False}}, {"_id": 0})
 
 
 def _sold_grade(ret: Dict[str, Any], roll: Dict[str, Any]) -> str:
@@ -99,7 +80,7 @@ def _decide(line: Dict[str, Any], override: Optional[Dict[str, Any]]) -> Dict[st
 
 
 def _steps_started(fate: Optional[Dict[str, Any]]) -> bool:
-    return any(v == "done" for v in ((fate or {}).get("steps") or {}).values())
+    return any(v in ("started", "done") for v in ((fate or {}).get("steps") or {}).values())
 
 
 async def _set(fid: str, at: str, **fields: Any) -> Dict[str, Any]:
@@ -158,7 +139,7 @@ async def _adjust(fate: Dict[str, Any], who: str, at: str) -> Dict[str, Any]:
     delta = round(float(fate["qty_qc"]) - float(fate["qty_valued"]), 2)
     if abs(delta) <= EPS:
         return await _set(fate["id"], at, **{"steps.adjust": "skip"})
-    fate = await _set(fate["id"], at, adjust_qty=delta,
+    fate = await _set(fate["id"], at, adjust_qty=delta, **{"steps.adjust": "started"},
                       adjust_amount=round(abs(delta) * float(fate.get("unit_cost") or 0), 2))
     roll = await db.inventory_rolls.find_one({"id": fate["stock_roll_id"]}, {"_id": 0}) or {}
     qc = float(fate["qty_qc"])
@@ -194,6 +175,7 @@ async def _stok(ret: Dict[str, Any], fate: Dict[str, Any], who: str, at: str) ->
             hist = grade_service.history_entry(old, grade, "quarantine_release",
                                                f"Nasib QC retur {fate.get('return_number', '')}: masuk stok",
                                                {"name": who}, {"roll_no": roll.get("roll_no", "")})
+        await _set(fate["id"], at, **{"steps.value": "started"})
         if not await _rs.transition(roll["id"], "available", from_="quarantine", actor=who,
                                     action="return_qc2_fate_stock", ref=_ref(fate), extra_set=extra,
                                     reason=f"nasib QC retur {fate.get('return_number', '')}: masuk stok grade {grade}",
@@ -216,7 +198,7 @@ async def _buang(fate: Dict[str, Any], who: str, at: str) -> Dict[str, Any]:
     if roll.get("status") == "quarantine":
         uc, base = float(roll.get("unit_cost") or 0), float(roll.get("base_unit_cost") or 0)
         amount = round(float(roll.get("length_remaining") or 0) * uc, 2)
-        fate = await _set(fate["id"], at, writeoff_amount=amount)
+        fate = await _set(fate["id"], at, writeoff_amount=amount, **{"steps.value": "started"})
         # PK-27 (IV-02) — nilai roll keluar dari 1-1300 lewat jurnal hapus-buku → roll bernilai 0 di tulisan yang sama
         extra = {"qc_status": "released", "released_by": who, "released_at": at, "return_fate_id": fate["id"],
                  "writeoff_amount": amount, "writeoff_at": at, "writeoff_unit_cost": uc,
@@ -251,11 +233,14 @@ async def _potong(ret: Dict[str, Any], fate: Dict[str, Any], actor: Dict[str, An
              "treatment": fate["cut_treatment"], "good_grade": fate["grade"], "sold_grade": fate["sold_grade"],
              "note": "Nasib QC retur: potong bagian cacat", "recorded_by": actor.get("name", ""),
              "recorded_by_id": actor.get("id", ""), "recorded_at": at}
+    await _set(fate["id"], at, **{"steps.split": "started"})
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": {"$ne": ctl}}, {"$push": {"cutloss": entry}})
     ret = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0}) or ret
     split = next((c.get("split") or {} for c in ret.get("cutloss") or [] if c.get("id") == ctl), {})
     if split.get("status") != "done":
         split = await split_svc.execute(ret, ctl, actor, good_to_stock=True)
+    else:   # pecah sudah tertulis, nilai potongan belum tuntas (percobaan sebelumnya berhenti) → diulang idempoten
+        split = await split_svc.post_split_values(ret, ctl, actor)
     pieces = [{k: p.get(k) for k in ("kind", "treatment", "from", "to", "qty", "unit", "grade", "value",
                                      "impairment_amount", "roll_id", "roll_no", "status")} for p in split["pieces"]]
     fate = await _set(fate["id"], at, split={"ctl_id": ctl, "pieces": pieces, "summary": split.get("summary", "")},
@@ -304,9 +289,9 @@ async def _start(ret: Dict[str, Any], roll_id: str, stock: Dict[str, Any], line:
             "sold_grade": _sold_grade(ret, stock), "line_id": line.get("id", ""),
             "qc": {k: line.get(k) for k in QC_KEYS}}
     cur = await db[COLL].find_one({"id": fid}, {"_id": 0})
-    if cur:
+    if cur:   # potret (qty dinilai, biaya, grade jual) TIDAK dipotret ulang; keputusan hanya sebelum langkah dimulai
         if decision and not _steps_started(cur) and cur.get("status") != "done":
-            return await _set(fid, at, **snap, **decision, steps=_steps(decision["fate"]), status="pending", error="")
+            return await _set(fid, at, **decision, steps=_steps(decision["fate"]), status="pending", error="")
         return cur
     doc = {"id": fid, "return_id": ret["id"], "return_number": num, "entity_id": ret.get("entity_id", ""),
            "customer_id": ret.get("customer_id", ""), "roll_id": roll_id, "roll_no": no,
@@ -377,6 +362,12 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
     if not line.get("grade_after"):
         raise galat(409, "HASIL_QC_BELUM_ADA", PESAN_BELUM_QC.format(roll=no))
     decision = None if _steps_started(fate) else _decide(line, override)
+    if decision is None and override:   # langkah sudah dimulai: keputusan tersimpan terkunci
+        ov = [k for k, v in override.items() if k in OVERRIDE_KEYS and v is not None]
+        baru = _decide(line, override)
+        if any(baru.get(k) != fate.get(k) for k in ov):
+            raise HTTPException(status_code=409,
+                                detail=PESAN_TERKUNCI.format(roll=no, nasib=FATES.get(fate["fate"], "-")))
     await periksa_periode_dokumen_409(ret.get("entity_id") or "", None, jenis=JENIS)
     await saga.claim("sales_returns", return_id, "sales_return_qc2_fate", precondition={"status": ret["status"]},
                      actor=who)

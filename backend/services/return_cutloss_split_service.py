@@ -11,8 +11,10 @@ dari "Terapkan nasib" (`return_qc2_nasib`, entri cutloss sintetis `source="qc2"`
 yang masuk stok diturunkan nilainya lewat `return_grade_impairment.record` bila grade-nya di bawah grade saat dijual
 (`sold_grade` entri → BS / grade QC), potongan dibuang = jalur lama. Grade
 ditulis dengan semantik pelepasan karantina (`grade_source="quarantine_release"`, tanpa `grade_service.set_roll_grade`).
-Status retur qc2 yang boleh dipecah = status uang selesai (`SPLIT_STATUSES_QC2`). Retur lama: perilaku persis seperti
-sebelumnya (bawaan `good_to_stock=False`); retur qc2 lewat pintu lama (`good_to_stock=False`) ditolak.
+Status retur qc2 yang boleh dipecah = status uang selesai (`SPLIT_STATUSES_QC2`). Jurnal (potongan dibuang, reklas BS)
+dan penurunan nilai potongan qc2 ditulis SESUDAH semua potongan tertulis dan pecah `done` (`post_split_values`,
+idempoten — gagal di tengah diulang tanpa pecah ulang). Retur lama: perilaku persis seperti sebelumnya (bawaan
+`good_to_stock=False`); retur qc2 lewat pintu lama (`good_to_stock=False`) ditolak.
 """
 from typing import Any, Dict, List
 
@@ -259,7 +261,7 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
             doc = await insert_child_roll(child, parent, basis)
         pc.update(roll_id=doc["id"], roll_no=doc.get("roll_no", ""), status=status)
         lbl = f"Cutloss {num} · {doc.get('roll_no', '')}"
-        if pc["treatment"] == "dispose" and pc["value"] > 0:
+        if pc["treatment"] == "dispose" and pc["value"] > 0 and not good_to_stock:   # qc2: `post_split_values`
             je = await _post(("retur.cutloss_dibuang", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:dispose",
                              entity, f"Potongan cacat dibuang · {lbl}")
             pc["journal_entry_number"] = je.get("number", "")
@@ -276,11 +278,9 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
                 "quantity": pc["qty"], "unit": pc["unit"], "roll_id": doc["id"], "qty_rolls": 1, "ref_type": "sales_return",
                 "ref_id": ret["id"], "source_document": ret["id"], "timestamp": now_iso(),
                 "notes": f"Potongan cacat cutloss dibuang (retur {num})"})
-        # RQC-T8 — potongan qc2 masuk stok: penurunan nilai DULU (keluar dari 1-1300), reklas BS hanya sisa nilainya
-        reklas = round(pc["value"] - (await _impair_piece(ret, e, doc, pc, who) if rel else 0.0), 2)
-        if pc["treatment"] == "bs" and reklas > 0 and \
+        if pc["treatment"] == "bs" and pc["value"] > 0 and not good_to_stock and \
                 await gl_service.account_for("retur.cutloss_bs", entity) != await gl_service.account_for("persediaan.persediaan", entity):
-            je = await _post(("retur.cutloss_bs", "persediaan.persediaan"), reklas, f"{ctl_id}:{doc['id']}:bs",
+            je = await _post(("retur.cutloss_bs", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:bs",
                              entity, f"Reklas potongan BS · {lbl}")
             pc["journal_entry_number"] = je.get("number", "")
         out.append(pc)
@@ -289,6 +289,48 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
     split = {"status": "done", "pieces": out, "summary": plan["summary"], "by": actor.get("name", ""), "at": now_iso()}
     if good_to_stock:   # RQC-T8 — potongan baik sudah masuk stok (tanpa Surat Jalan kirim balik)
         split.update(good_to_stock=True, source="qc2")
+    await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id},
+                                      {"$set": {"cutloss.$.split": split, "updated_at": now_iso()}})
+    if good_to_stock:   # RQC-T8 — nilai potongan SESUDAH semua potongan tertulis (bisa diulang bila gagal)
+        return await post_split_values(ret, ctl_id, actor)
+    return split
+
+
+async def _post_once(keys: tuple, amount: float, sid: str, entity: str, label: str) -> Dict[str, Any]:
+    prior = await db.journal_entries.find_one({"source_type": "return_cutloss", "source_id": sid,
+                                               "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "number": 1})
+    return prior or await _post(keys, amount, sid, entity, label)
+
+
+async def post_split_values(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """RQC-T8 — langkah nilai pecah qc2 (`good_to_stock`) SESUDAH semua potongan tertulis dan pecah `done`: jurnal
+    potongan dibuang, penurunan nilai tiap potongan yang masuk stok (`_impair_piece`; `record` idempoten per (retur,
+    roll)), reklas BS sisa nilainya bila `retur.cutloss_bs` ≠ persediaan. Tiap jurnal idempoten per sumbernya, jadi
+    gagal di tengah → diulang ("Terapkan nasib" lagi) tanpa pecah ulang dan tanpa jurnal ganda. → pecah (potongan)."""
+    ret = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0}) or ret
+    e = _entry(ret, ctl_id)
+    split = dict(e.get("split") or {})
+    if split.get("status") != "done":
+        raise ValueError("Pecah roll dulu sebelum menilai potongannya.")
+    num, who, pieces = ret.get("number", ""), actor.get("name", ""), [dict(p) for p in split.get("pieces") or []]
+    for pc in pieces:
+        doc = await db.inventory_rolls.find_one({"id": pc["roll_id"]}, {"_id": 0}) or {"id": pc["roll_id"]}
+        entity, lbl = doc.get("owner_entity_id") or ret.get("entity_id", ""), f"Cutloss {num} · {pc.get('roll_no', '')}"
+        if pc["treatment"] == "dispose" and pc["value"] > 0:
+            je = await _post_once(("retur.cutloss_dibuang", "persediaan.persediaan"), pc["value"],
+                                  f"{ctl_id}:{pc['roll_id']}:dispose", entity, f"Potongan cacat dibuang · {lbl}")
+            pc["journal_entry_number"] = je.get("number", "")
+        if pc.get("status") != "available":
+            continue
+        # penurunan nilai DULU (keluar dari 1-1300), reklas BS hanya sisa nilainya
+        reklas = round(pc["value"] - await _impair_piece(ret, e, doc, pc, who), 2)
+        beda = (await gl_service.account_for("retur.cutloss_bs", entity)
+                != await gl_service.account_for("persediaan.persediaan", entity))
+        if pc["treatment"] == "bs" and reklas > 0 and beda:
+            je = await _post_once(("retur.cutloss_bs", "persediaan.persediaan"), reklas, f"{ctl_id}:{pc['roll_id']}:bs",
+                                  entity, f"Reklas potongan BS · {lbl}")
+            pc["journal_entry_number"] = je.get("number", "")
+    split.update(pieces=pieces, values_at=now_iso())
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id},
                                       {"$set": {"cutloss.$.split": split, "updated_at": now_iso()}})
     return split

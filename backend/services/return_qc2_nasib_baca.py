@@ -1,15 +1,32 @@
 """RQC-T8 — bacaan nasib barang retur qc2: panel Nasib barang per roll (`GET /sales-returns/{id}/qc2/fates`), temuan QC
 retur di kartu pelanggan (`GET /sales-returns-findings`), dan ringkasan dokumen nasib tanpa nilai uang untuk pengguna
-tanpa `costing.view` (S-10). Penulisnya `return_qc2_nasib` (dipisah supaya tiap berkas ≤ 400 baris).
+tanpa `costing.view` (S-10), plus pembantu bersama penulisnya `return_qc2_nasib` (nama koleksi, roll
+bernilai, nomor roll) — dipisah supaya tiap berkas ≤ 400 baris.
 """
 from typing import Any, Dict, List, Optional
 
 from db import db
 from services import return_qc2_flow as qflow
-from services import return_qc2_nasib as nasib
 
+COLL = "return_roll_fates"
+FINDINGS = "customer_return_findings"
+#: hasil QC baris SPK yang dipotret di dokumen nasib / ditampilkan panel
+QC_KEYS = ("grade_after", "actual_qty", "points_snapshot", "defects", "condition", "qc_by", "qc_at", "inspected_by",
+           "inspected_at")
 #: nilai uang di dokumen nasib — hanya untuk pemegang `costing.view` (S-10)
 MONEY_KEYS = ("unit_cost", "base_unit_cost", "adjust_amount", "impairment_amount", "writeoff_amount")
+
+
+async def roll_no_of(roll_id: str) -> str:
+    r = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "roll_no": 1})
+    return (r or {}).get("roll_no") or roll_id
+
+
+async def stock_roll(return_id: str, roll_id: str) -> Optional[Dict[str, Any]]:
+    """Roll karantina retur yang SUDAH dinilai (sejak nota kredit) untuk roll klaim ini (bukan potongan cutloss)."""
+    return await db.inventory_rolls.find_one(
+        {"return_intake.return_id": return_id, "return_intake.source_roll_id": roll_id,
+         "return_intake.state": "valued", "cutloss_piece": {"$exists": False}}, {"_id": 0})
 
 
 def ringkas(fate: Optional[Dict[str, Any]], nilai_terlihat: bool) -> Optional[Dict[str, Any]]:
@@ -28,19 +45,19 @@ async def list_fates(ret: Dict[str, Any], nilai_terlihat: bool) -> Dict[str, Any
     """Panel Nasib barang: per roll yang ditunggu — lokasi, hasil QC baris SPK, usulan, status nasib, dan galat §12 yang
     sekarang menahan "Terapkan nasib" (`blocked`, "" = siap)."""
     lines = await qflow.spk_lines(ret, db)
-    fates = {f["roll_id"]: f async for f in db[nasib.COLL].find({"return_id": ret["id"]}, {"_id": 0})}
+    fates = {f["roll_id"]: f async for f in db[COLL].find({"return_id": ret["id"]}, {"_id": 0})}
     items = []
     for rid in qflow.expected_rolls(ret):
         ln, f = lines.get(rid) or {}, fates.get(rid)
         if f and f.get("status") == "done":
             blocked = "NASIB_SUDAH_DITERAPKAN"
-        elif not f and not await nasib.stock_roll(ret["id"], rid):
+        elif not f and not await stock_roll(ret["id"], rid):
             blocked = "UANG_PELANGGAN_BELUM_DIPROSES"
         else:
             blocked = "" if ln.get("grade_after") else "HASIL_QC_BELUM_ADA"
-        no = ln.get("roll_no") or (f or {}).get("roll_no") or await nasib.roll_no_of(rid)
+        no = ln.get("roll_no") or (f or {}).get("roll_no") or await roll_no_of(rid)
         items.append({"roll_id": rid, "roll_no": no, "location": (ret.get("roll_locations") or {}).get(rid) or {},
-                      "qc": {k: ln.get(k) for k in nasib.QC_KEYS} if ln.get("grade_after") else None,
+                      "qc": {k: ln.get(k) for k in QC_KEYS} if ln.get("grade_after") else None,
                       "proposal": ln.get("qc2") or None, "fate_status": (f or {}).get("status", ""),
                       "fate": ringkas(f, nilai_terlihat), "blocked": blocked})
     return {"items": items, "goods_stage": ret.get("goods_stage", "")}
@@ -48,4 +65,4 @@ async def list_fates(ret: Dict[str, Any], nilai_terlihat: bool) -> Dict[str, Any
 
 async def findings_for(customer_id: str, limit: int = 100) -> List[Dict[str, Any]]:
     """Temuan QC retur (penyebab pelanggan) untuk kartu pelanggan, terbaru dulu."""
-    return await db[nasib.FINDINGS].find({"customer_id": customer_id}, {"_id": 0}).sort("at", -1).to_list(limit)
+    return await db[FINDINGS].find({"customer_id": customer_id}, {"_id": 0}).sort("at", -1).to_list(limit)

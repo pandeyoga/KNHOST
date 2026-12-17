@@ -28,7 +28,8 @@ Buku pembantu akun Persediaan Retur Dalam Perjalanan = `return_transit_values` (
   di gudang KN). Pendaratan yang masih berjalan saat baris dibalik membatalkan nilainya sendiri dan membalik jurnal yang
   sempat terbit (`return_qc2_stock._value_landed` / `land_transit`).
 * `assert_reversible` — PERIKSA sebelum klaim pembalikan (tanpa tulisan): 409 `PEMBALIKAN_SUDAH_ADA_NASIB` bila ada nasib
-  QC `done`; periode hari ini tertutup → 409.
+  QC untuk retur ini dalam status apa pun (RQC-T8: nasib yang berhenti di tengah sudah bisa mengubah roll/jurnal);
+  periode hari ini tertutup → 409.
 * `incoming_settled` — baris stok "akan datang" retur qc2 yang uangnya sudah diproses (spec §11 M5).
 """
 import logging
@@ -194,11 +195,11 @@ async def mark_lost(return_id: str, roll_id: str, reason: str, actor: Dict[str, 
 # ─── Pembalikan penyelesaian qc2 ────────────────────────────────────────────────────────────────────────────────────
 async def assert_reversible(ret: Dict[str, Any]) -> None:
     """PERIKSA pembalikan qc2 (tanpa tulisan, sebelum klaim): roll yang sudah diberi nasib QC → 409
-    `PEMBALIKAN_SUDAH_ADA_NASIB` (P14); periode buku hari ini tertutup untuk PT retur → 409 (`02_STANDAR` §1 P2 — jurnal
-    pembalik bertanggal hari ini)."""
+    `PEMBALIKAN_SUDAH_ADA_NASIB` (P14) — RQC-T8: dokumen nasib status APA PUN (`pending`/`failed` bisa sudah menulis
+    koreksi panjang, pelepasan, atau pecah roll yang tidak ikut dibalik); periode buku hari ini tertutup untuk PT
+    retur → 409 (`02_STANDAR` §1 P2 — jurnal pembalik bertanggal hari ini)."""
     from services.book_date import periksa_periode_dokumen_409
-    fate = await db.return_roll_fates.find_one({"return_id": ret["id"], "status": "done"},
-                                               {"_id": 0, "roll_id": 1, "roll_no": 1})
+    fate = await db.return_roll_fates.find_one({"return_id": ret["id"]}, {"_id": 0, "roll_id": 1, "roll_no": 1})
     if fate:
         no = fate.get("roll_no") or await _roll_no(fate.get("roll_id") or "")
         raise galat(409, "PEMBALIKAN_SUDAH_ADA_NASIB", PESAN_SUDAH_NASIB.format(roll=no))
