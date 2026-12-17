@@ -184,7 +184,11 @@ async def dispatch_manifest(manifest_id: str, payload: DispatchIn, request: Requ
 
 @router.post("/sales-returns-manifests/{manifest_id}/receive")
 async def receive_manifest(manifest_id: str, payload: ReceiveIn, request: Request) -> Dict[str, Any]:
-    user, _ = await _pintu(request, manifest_id)
+    user, m = await _pintu(request, manifest_id)
+    from services import warehouse_scope_service as whscope
+    # RQC-T14 — pagar E4.1: gudang penerima (= tujuan kiriman, dicek di layanan) masih boleh dipakai PT kiriman saat ini.
+    await whscope.assert_usable(payload.warehouse_id, m.get("entity_id"), action="menerima kiriman retur",
+                                field_label="Gudang tujuan")
     m = await rms.receive(manifest_id, payload.codes, payload.warehouse_id, user)
     await _jejak(user, "received", m, {"codes": payload.codes})
     return await _tampil(m, user)

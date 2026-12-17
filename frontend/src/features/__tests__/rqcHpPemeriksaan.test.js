@@ -9,6 +9,12 @@ jest.mock("../../services/apiClient", () => ({
   default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
   API: "/api",
 }));
+// KNSelect (Radix) diganti <select> polos di uji — pola uji layar lain (`rqcWebKirimanNasibKlaim`).
+jest.mock("../../components/KNSelect", () => (props) => (
+  <select data-testid={props["data-testid"]} value={props.value} disabled={props.disabled} onChange={(e) => props.onValueChange(e.target.value)}>
+    {(props.options || []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+  </select>
+));
 jest.mock("../sales/mobile/MobileTokoPicker", () => ({ __esModule: true, default: ({ onPick }) => <button data-testid="pilih-toko" onClick={() => onPick({ id: "c2", name: "Toko Sari" })}>pilih</button> }));
 jest.mock("../sales/CreateReturnForm", () => ({ __esModule: true, default: () => <div data-testid="form-lama" /> }));
 jest.mock("../sales/CreateSpecialOrderForm", () => ({ __esModule: true, default: () => null }));

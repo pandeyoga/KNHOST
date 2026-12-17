@@ -7,19 +7,23 @@ import { formatDate } from "../../utils/formatters";
 
 export default function CustomerReturnFindings({ customerId }) {
   const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
   useEffect(() => {
     let on = true;
     setRows([]);
-    if (!customerId) return undefined;
+    if (!customerId) { setLoading(false); return undefined; }
+    setLoading(true);
     (async () => {
       try {
         const res = await axios.get(`${API}/sales-returns-findings`, { params: { customer_id: customerId } });
         const items = res?.data?.items;
         if (on) setRows(Array.isArray(items) ? items : []);
-      } catch (_) { /* izin / jaringan: kartu tetap terbaca tanpa daftar ini */ }
+      } catch (_) { /* izin / jaringan: kartu tetap terbaca tanpa daftar ini */ } finally { if (on) setLoading(false); }
     })();
     return () => { on = false; };
   }, [customerId]);
+  // RQC-T14 (INV-UX-01) — kerangka tipis selama memuat, supaya daftar tidak muncul tiba-tiba di kartu.
+  if (loading) return <div className="mb-3 h-4 w-40 animate-pulse rounded bg-[#EFF0F2]" data-testid="customer-return-findings-loading" />;
   if (!rows.length) return null;
   return (
     <div className="section-card mb-3" data-testid="customer-return-findings">

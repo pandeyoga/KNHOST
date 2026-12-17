@@ -60,6 +60,7 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
           <KNSelect searchable data-testid="krt-cost-pay" className="field mt-1 text-xs" value={pay} onValueChange={(v) => setPay(v || "")}
             options={[{ value: "", label: "Bawaan (Pemetaan Akun)" }, ...accounts.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} /></label>
       </div>
+      {!accounts.length && <p className="mt-1 text-[11px] text-[#6B6B73]" data-testid="krt-cost-pay-hint">Belum ada daftar akun bayar — biaya memakai akun bawaan di Pemetaan Akun.</p>}
       {err && <p className="mt-2 text-[11.5px] text-[#A8221A]" role="alert" data-testid="krt-cost-error">{err}</p>}
       <button type="button" className="primary-button mt-2" disabled={busy} data-testid="krt-cost-save" onClick={simpan}>{cost.amount ? "Ubah biaya" : "Catat biaya"}</button>
     </div>

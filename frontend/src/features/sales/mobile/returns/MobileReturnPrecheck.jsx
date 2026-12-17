@@ -5,6 +5,7 @@ import { apiErrorText } from "../../../../utils/apiError";
 import MobileTokoPicker from "../MobileTokoPicker";
 import QrCameraScan from "./QrCameraScan";
 import FilterChips from "../../../../components/FilterChips";
+import KNSelect from "../../../../components/KNSelect";
 import PrecheckRollCard from "./PrecheckRollCard";
 import PrecheckResult from "./PrecheckResult";
 import { estBatasText, rollIssues } from "./qc2Text";
@@ -87,15 +88,12 @@ export default function MobileReturnPrecheck({ meta: metaProp = null, entityId =
         <FilterChips testId="m-rqc-place" ariaLabel="Tempat pemeriksaan" value={place} onChange={setPlace}
           options={[["toko", "Di toko"], ["gudang", "Di gudang terdekat"]].map(([key, label]) => ({ key, label, disabled: locked }))} />
         {place === "gudang" && (
-          <select className="form-select w-full" value={wh} disabled={locked} onChange={(e) => setWh(e.target.value)} data-testid="m-rqc-warehouse">
-            <option value="">Pilih gudang…</option>
-            {whs.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select>
+          <KNSelect className="field w-full" value={wh} disabled={locked} onValueChange={(v) => setWh(v || "")} data-testid="m-rqc-warehouse"
+            placeholder="Pilih gudang…" options={[{ value: "", label: "Pilih gudang…" }, ...whs.map((w) => ({ value: w.id, label: w.name }))]} />
         )}
-        <select className="form-select w-full" value={reason} disabled={locked} onChange={(e) => setReason(e.target.value)} data-testid="m-rqc-reason">
-          <option value="">Alasan retur…</option>
-          {(meta?.alasan || []).map((a) => <option key={a.value} value={a.value}>{a.label} · Ongkir ditanggung {a.ongkir_ditanggung === "pelanggan" ? "pelanggan" : "KN"}</option>)}
-        </select>
+        <KNSelect className="field w-full" value={reason} disabled={locked} onValueChange={(v) => setReason(v || "")} data-testid="m-rqc-reason"
+          placeholder="Alasan retur…" options={[{ value: "", label: "Alasan retur…" }, ...(meta?.alasan || []).map((a) => (
+            { value: a.value, label: `${a.label} · Ongkir ditanggung ${a.ongkir_ditanggung === "pelanggan" ? "pelanggan" : "KN"}` }))]} />
         <textarea className="form-input w-full" rows={2} placeholder="Catatan (boleh kosong)" value={notes} disabled={locked} onChange={(e) => setNotes(e.target.value)} data-testid="m-rqc-notes" />
       </div>
       <div className="m-card space-y-2 p-3">

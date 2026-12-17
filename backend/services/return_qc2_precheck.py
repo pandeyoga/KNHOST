@@ -55,8 +55,11 @@ def parse_kode(code: str) -> str:
 
 
 async def foto_minimal(entity_id: str) -> int:
+    from config_registry import default_of
     from services import config_resolver
-    return int(await config_resolver.value_of("returns.pemeriksaan_foto_min_per_roll", qflow.ctx_pt(entity_id)) or 0)
+    nilai = await config_resolver.value_of("returns.pemeriksaan_foto_min_per_roll", qflow.ctx_pt(entity_id))
+    # 0 = foto tidak wajib (sah, jadi bukan `or`); kosong → bawaan registry (INV-CFG-09)
+    return int(default_of("returns.pemeriksaan_foto_min_per_roll") if nilai is None else nilai)
 
 
 async def _toko(customer_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
