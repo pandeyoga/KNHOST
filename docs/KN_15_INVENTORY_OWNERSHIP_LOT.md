@@ -552,7 +552,7 @@ SO baris from_incoming:
 |---|---|
 | **Reservasi/Alokasi** (`inventory_service.allocate_stock/atomic_reserve/rollback/expire`) | Tambah `owner_entity_id` (= entitas penjual) + lot-aware; reservasi pindah ke **level roll**; rebuild balance proyeksi. |
 | **Inbound/Receiving** | Penerimaan **per roll**: catat owner (= entitas pembeli PO), lot, panjang aktual (catch weight), grade; buat dokumen `inventory_rolls`. |
-| **Outbound/Picking** | Pick **per roll**; pemotongan sebagian → `length_remaining` turun + `remnant_created` (BS). |
+| **Outbound/Picking** | Pick **per roll**; pemotongan sebagian → `length_remaining` turun + `remnant_created` (barang sisa). |
 | **Transfer** (`warehouse_transfers`) | Tambah `transfer_kind`, `source/dest_entity_id`, dukung ownership_transfer (§7). |
 | **Cycle Count** | Variansi dihitung **per (product, warehouse, owner, lot)**; adjustment owner-aware. |
 | **Reservation expiry (3 hari)** | Lepas **roll** (status→available) + rebuild balance (bukan hanya $inc balance). |
