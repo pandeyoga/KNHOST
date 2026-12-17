@@ -44,7 +44,8 @@ menerapkan tema.
 
 ## Temuan yang perlu keputusan pemilik
 
-Rincian dan bukti ada di `uji/temuan_*.md`.
+Daftar lengkap ada di **`docs/audit/uji-jalan-sales-2026-12-17/README.md`**: 34 butir bernomor IZ/TX/UI/RT/CF/DT/DK/LG,
+letak kode, bukti, dan pertanyaan untuk pemilik P1–P7. Rincian per agen uji ada di `uji/temuan_*.md`.
 
 | Kode | Bobot | Ringkas |
 |---|---|---|
@@ -53,7 +54,7 @@ Rincian dan bukti ada di `uji/temuan_*.md`.
 | A-2 | Tinggi | [Tetapkan sales] di Meja Admin Sales buntu (403) untuk Admin Sales bawaan. |
 | A-3 | Sedang | Pindah Sales tidak menutup permintaan pegang yang masih terbuka. |
 | B-2 | Sedang | Teks checkout CBD ("gudang boleh menyiapkan barang") bertentangan dengan perilaku sebenarnya: pesanan ditahan sebelum gudang sampai Finance menerima pembayaran. |
-| B-11 | Sedang | Jalur QC retur lama (`inspect/start` + `inspect/complete`) tidak menulis hasil per roll, sehingga retur macet. Sisa uji **SRET-00001** berstatus "Diinspeksi" di data acuan. |
+| B-11 | Sedang | Jalur QC retur lama (`inspect/start` + `inspect/complete`) tidak menulis hasil per roll, sehingga retur macet. Sisa uji **SRET-00001** macet "Diinspeksi" di DB lokal sesi uji (bukan VPS). |
 | B-1 | Data | Rekening "BCA Operasional KSC" belum berisi Atas nama dan belum ditandai Tampil di dokumen pelanggan, sehingga instruksi bayar kosong. Finance perlu mengisinya sebelum kelas. |
 | A-8 | Data | Toko demo CUST-0001…0003 berstatus "Lepas", sehingga seed `penjualan_sukacita` gagal `TOKO_LEPAS`. |
 | C-2…C-9, A-4…A-7, B-3…B-10 | Rendah / info | Teks dan tata letak: label "DIBATALKAN — BARIS DIHAPUS", setengah rupiah, "Reminded" mentah, format persen, lencana tahap, toast bertumpuk, dan lain-lain. |

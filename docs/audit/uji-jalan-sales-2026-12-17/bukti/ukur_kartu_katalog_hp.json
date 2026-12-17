@@ -1,0 +1,1856 @@
+[
+  {
+    "lebar_layar": 360,
+    "kartu_diukur": 40,
+    "kartu_angka_terpotong": 40,
+    "kartu": [
+      {
+        "nama": "Hasil Samping Waste Benang",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "20 roll · 501,18 kg",
+            "lebar_teks": 132,
+            "terpotong_px": 96,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "88 roll · 2.202,35 kg",
+            "lebar_teks": 146,
+            "terpotong_px": 96,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Batik Mega Mendung Premium",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "5 roll · 550 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 60,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "5 roll · 550 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 60,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Tenun Ikat Garuda Premium",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "2 roll · 270 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 60,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "2 roll · 270 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 60,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Lurik Klasik Solo",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "6 roll · 800 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 60,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "6 roll · 800 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 60,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Songket Palembang Benang Emas",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1 roll · 80 yard",
+            "lebar_teks": 103,
+            "terpotong_px": 60,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1 roll · 80 yard",
+            "lebar_teks": 103,
+            "terpotong_px": 60,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Ulos Batak Ragidup",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1 roll · 60 yard",
+            "lebar_teks": 103,
+            "terpotong_px": 60,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1 roll · 60 yard",
+            "lebar_teks": 103,
+            "terpotong_px": 60,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "ALICE KNIT (94139 - 45)",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.824 roll · 36.363,53 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "AUDIA KNIT",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.528 roll · 38.200,57 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "BAMBU KNIT",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.508 roll · 37.699,47 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CHIKITA KNIT",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "919 roll · 23.004,45 kg",
+            "lebar_teks": 166,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.852 roll · 46.102,48 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CLARYN KNIT",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 96,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.353 roll · 33.832,3 kg",
+            "lebar_teks": 170,
+            "terpotong_px": 96,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "HIKARI",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.011 roll · 25.302,52 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "LYFLEX ACTIVE",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.284 roll · 31.901,57 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "MICROFLEX",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "985 roll · 24.613,97 kg",
+            "lebar_teks": 166,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.982 roll · 49.522,91 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "MODURA ACTIVE",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.547 roll · 38.660,44 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "RIVERA RIB",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "380 roll · 9.476,9 kg",
+            "lebar_teks": 146,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.164 roll · 29.089,78 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "ATHENA STRETCH",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.684 roll · 101.139,95 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.684 roll · 101.139,95 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "BANGKOK TWILL",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 116,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.247 roll · 149.580,89 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CLOVERTEA",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.580 roll · 205.674,71 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.580 roll · 205.674,71 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "DENIM TENCEL",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.944 roll · 233.218,71 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.944 roll · 233.218,71 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "FINE SUMMERCOTTON",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.177 roll · 70.610,22 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "LINEN OAT",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 116,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.040 roll · 145.623,03 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "PARISIAN",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 116,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.438 roll · 172.465,55 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "ROSE CREPE",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 116,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.602 roll · 192.184,79 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "SAPPORO LINEN",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 116,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.964 roll · 255.386,42 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "SHAKILA LAK",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 116,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.253 roll · 150.509,03 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 116,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "BABY CRUSH 1922",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.397 roll · 69.862,23 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.397 roll · 69.862,23 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "BUBBLE CRINKLE 1880",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.276 roll · 63.750,47 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.276 roll · 63.750,47 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CERUTY PREMIUM 18353",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.250 roll · 62.374,16 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.250 roll · 62.374,16 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CHARITY EMBRO PRINT 18398 / ST 04",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.432 roll · 71.623,03 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.432 roll · 71.623,03 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "DOBBY 630561",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.801 roll · 89.958,14 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.801 roll · 89.958,14 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "HANAMI 12986",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.747 roll · 87.365,31 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.747 roll · 87.365,31 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "LABUBU 1825 / EPN 1871 BGA",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.501 roll · 75.123,53 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.501 roll · 75.123,53 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "LINEN STRIPE DENIM PREMIUM 6036",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.220 roll · 61.046,07 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.220 roll · 61.046,07 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "MAXMARA 19853 / RDZ 085",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.949 roll · 97.475,59 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.949 roll · 97.475,59 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "RAYON MILANO 3876",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.844 roll · 92.184,02 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.844 roll · 92.184,02 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 106,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "PFD Woven Katun Poplin (siap celup)",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "28 roll · 1.393,96 yard",
+            "lebar_teks": 160,
+            "terpotong_px": 96,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "97 roll · 4.841,89 yard",
+            "lebar_teks": 160,
+            "terpotong_px": 96,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "PFD Knit Single Jersey (siap celup)",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "29 roll · 727,49 kg",
+            "lebar_teks": 132,
+            "terpotong_px": 96,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "108 roll · 2.700,63 kg",
+            "lebar_teks": 156,
+            "terpotong_px": 96,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "PFP Woven Katun Poplin (siap print)",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "11 roll · 547,91 yard",
+            "lebar_teks": 146,
+            "terpotong_px": 96,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "88 roll · 4.381,93 yard",
+            "lebar_teks": 160,
+            "terpotong_px": 96,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Sisa Potongan / Perca Woven Campur",
+        "lebar_kartu": 163,
+        "lebar_kotak_stok": 141,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "25 roll · 623,15 kg",
+            "lebar_teks": 132,
+            "terpotong_px": 96,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "133 roll · 3.331,83 kg",
+            "lebar_teks": 156,
+            "terpotong_px": 96,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "lebar_layar": 412,
+    "kartu_diukur": 40,
+    "kartu_angka_terpotong": 40,
+    "kartu": [
+      {
+        "nama": "Hasil Samping Waste Benang",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "20 roll · 501,18 kg",
+            "lebar_teks": 132,
+            "terpotong_px": 70,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "88 roll · 2.202,35 kg",
+            "lebar_teks": 146,
+            "terpotong_px": 70,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Batik Mega Mendung Premium",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "5 roll · 550 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 34,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "5 roll · 550 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 34,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Tenun Ikat Garuda Premium",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "2 roll · 270 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 34,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "2 roll · 270 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 34,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Lurik Klasik Solo",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "6 roll · 800 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 34,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "6 roll · 800 yard",
+            "lebar_teks": 112,
+            "terpotong_px": 34,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Songket Palembang Benang Emas",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1 roll · 80 yard",
+            "lebar_teks": 103,
+            "terpotong_px": 34,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1 roll · 80 yard",
+            "lebar_teks": 103,
+            "terpotong_px": 34,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Ulos Batak Ragidup",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1 roll · 60 yard",
+            "lebar_teks": 103,
+            "terpotong_px": 34,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1 roll · 60 yard",
+            "lebar_teks": 103,
+            "terpotong_px": 34,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "ALICE KNIT (94139 - 45)",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.824 roll · 36.363,53 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "AUDIA KNIT",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.528 roll · 38.200,57 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "BAMBU KNIT",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.508 roll · 37.699,47 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CHIKITA KNIT",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "919 roll · 23.004,45 kg",
+            "lebar_teks": 166,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.852 roll · 46.102,48 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CLARYN KNIT",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 70,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.353 roll · 33.832,3 kg",
+            "lebar_teks": 170,
+            "terpotong_px": 70,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "HIKARI",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.011 roll · 25.302,52 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "LYFLEX ACTIVE",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.284 roll · 31.901,57 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "MICROFLEX",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "985 roll · 24.613,97 kg",
+            "lebar_teks": 166,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.982 roll · 49.522,91 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "MODURA ACTIVE",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 kg",
+            "lebar_teks": 78,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.547 roll · 38.660,44 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "RIVERA RIB",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "380 roll · 9.476,9 kg",
+            "lebar_teks": 146,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.164 roll · 29.089,78 kg",
+            "lebar_teks": 180,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "ATHENA STRETCH",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.684 roll · 101.139,95 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.684 roll · 101.139,95 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "BANGKOK TWILL",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 90,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.247 roll · 149.580,89 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CLOVERTEA",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.580 roll · 205.674,71 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.580 roll · 205.674,71 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "DENIM TENCEL",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.944 roll · 233.218,71 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.944 roll · 233.218,71 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "FINE SUMMERCOTTON",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.177 roll · 70.610,22 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "LINEN OAT",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 90,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.040 roll · 145.623,03 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "PARISIAN",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 90,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.438 roll · 172.465,55 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "ROSE CREPE",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 90,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.602 roll · 192.184,79 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "SAPPORO LINEN",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 90,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.964 roll · 255.386,42 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "SHAKILA LAK",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "0 roll · 0 yard",
+            "lebar_teks": 93,
+            "terpotong_px": 90,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": false
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.253 roll · 150.509,03 yard",
+            "lebar_teks": 205,
+            "terpotong_px": 90,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "BABY CRUSH 1922",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.397 roll · 69.862,23 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.397 roll · 69.862,23 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "BUBBLE CRINKLE 1880",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.276 roll · 63.750,47 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.276 roll · 63.750,47 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CERUTY PREMIUM 18353",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.250 roll · 62.374,16 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.250 roll · 62.374,16 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "CHARITY EMBRO PRINT 18398 / ST 04",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.432 roll · 71.623,03 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.432 roll · 71.623,03 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "DOBBY 630561",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.801 roll · 89.958,14 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.801 roll · 89.958,14 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "HANAMI 12986",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.747 roll · 87.365,31 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.747 roll · 87.365,31 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "LABUBU 1825 / EPN 1871 BGA",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.501 roll · 75.123,53 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.501 roll · 75.123,53 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "LINEN STRIPE DENIM PREMIUM 6036",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.220 roll · 61.046,07 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.220 roll · 61.046,07 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "MAXMARA 19853 / RDZ 085",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.949 roll · 97.475,59 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.949 roll · 97.475,59 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "RAYON MILANO 3876",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "1.844 roll · 92.184,02 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "1.844 roll · 92.184,02 yard",
+            "lebar_teks": 195,
+            "terpotong_px": 80,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "PFD Woven Katun Poplin (siap celup)",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "28 roll · 1.393,96 yard",
+            "lebar_teks": 160,
+            "terpotong_px": 70,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "97 roll · 4.841,89 yard",
+            "lebar_teks": 160,
+            "terpotong_px": 70,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "PFD Knit Single Jersey (siap celup)",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "29 roll · 727,49 kg",
+            "lebar_teks": 132,
+            "terpotong_px": 70,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "108 roll · 2.700,63 kg",
+            "lebar_teks": 156,
+            "terpotong_px": 70,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "PFP Woven Katun Poplin (siap print)",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "11 roll · 547,91 yard",
+            "lebar_teks": 146,
+            "terpotong_px": 70,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "88 roll · 4.381,93 yard",
+            "lebar_teks": 160,
+            "terpotong_px": 70,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      },
+      {
+        "nama": "Sisa Potongan / Perca Woven Campur",
+        "lebar_kartu": 189,
+        "lebar_kotak_stok": 167,
+        "baris": [
+          {
+            "jenis": "lokal",
+            "teks": "25 roll · 623,15 kg",
+            "lebar_teks": 132,
+            "terpotong_px": 70,
+            "label": "Jakarta · Sukacita",
+            "label_terpotong": true
+          },
+          {
+            "jenis": "grup",
+            "teks": "133 roll · 3.331,83 kg",
+            "lebar_teks": 156,
+            "terpotong_px": 70,
+            "label": "Total grup (semua PT)",
+            "label_terpotong": true
+          }
+        ]
+      }
+    ]
+  }
+]
