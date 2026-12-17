@@ -1,5 +1,11 @@
 # SESSION HANDOFF — Kain Nusantara (KN10)
 
+## ▶ MULAI DI SINI — 2026-12-17 — Retur QC dua tahap (cabang `worktree-agent-a81b8354cd2254eb9`, belum digabung/di-push/produksi)
+> Retur baru: pemeriksaan awal sales di HP → putusan berizin → Finance memproses uang sebelum QC (`sales_return.post`) → pemegang barang &
+> tanda terima → kiriman ke Rancamalang `KRT-` → QC lewat SPK QC retur → nasib barang → draf klaim pemasok `KRP-`. Barang bernilai sejak nota
+> kredit (akun 1-1320 Persediaan Retur Dalam Perjalanan). **Sakelar `returns.alur_dua_tahap` bawaan mati** — menyalakannya adalah langkah rilis.
+> Hasil/angka/LANGKAH RILIS WAJIB/keputusan pemilik/yang ditunda: `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md`. Rincian: catatan 17 Des di `SESSION_HANDOFF.md` root.
+
 ## ▶ MULAI DI SINI — 2026-12-13 — Pelanggan = toko jelas, Tahap 2 (di `main`, belum di-push/produksi)
 > Fitur klien T1–T5 selesai di kode: pemilih toko di server, toko tanpa belanja (pengaturan per PT, tugas harian, keputusan manajer), pindah sales/PT dari layar,
 > permintaan pegang toko lepas, verifikasi toko foto + lokasi (`customer.verify`), tab Pergerakan Pelanggan. Semua pengaturan baru bawaan mati / "Hanya laporan".

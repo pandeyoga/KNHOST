@@ -3605,6 +3605,131 @@ sampai") · `milestones[]` {id, milestone, label, at, by, note, replaced, record
   TIDAK hilang: setiap penandaan menambah baris `milestones[]` ber-`replaced`.
 * Layar: `features/sales/ReturnJourneyPanel.jsx` (di dalam `ReturnDetail`).
 
+### sales_returns — alur pemeriksaan dua tahap `flow = "qc2"`  [RQC — retur QC dua tahap, 17 Des 2026]
+Spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §6 · hasil `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md`.
+Penanda dipotret saat retur dibuat bila pengaturan `returns.alur_dua_tahap` (bawaan **mati**) nyala untuk PT-nya; retur tanpa
+`flow` = alur lama dan tidak menyentuh kode qc2 (`return_qc2_flow.is_qc2`). Status dokumen = sisi uang pelanggan
+(`return_state.TRANSITIONS_QC2`; `*_settled` = "Uang pelanggan selesai", pembalikan → `approved`); urusan barang di field terpisah.
+```
+Field baru (qc2 saja):
+  flow                 "qc2" | kosong (alur lama) — tidak pernah diubah
+  precheck             {session_id (rqcs_…), place toko|gudang, warehouse_id, by_id, by_name, at}
+  items[].roll_details[rid]  + scan_method qr|ketik|pilih · label_missing · est_length (null = utuh) · shipped_qty
+                       (potret panjang SJ); hangtag_missing / cut_by_customer yang ada dipakai
+  ongkir_bearer        kn | pelanggan (potret master alasan) · ongkir_bearer_locked (sejak disetujui)
+  approval_ack         {flags[{roll_id, roll_no, hangtag_missing, label_missing}], note, by, by_id, at}
+  estimate_history[]   {roll_id, from, to, by, at, note}
+  roll_locations[rid]  tahap baru with_holder (+ holder {type sales|armada|ekspedisi, name, user_id, manifest_id}),
+                       returned_to_customer, lost — satu penulis `return_journey_service.scan`
+  manifest_rolls[rid]  {manifest_id, number} selama roll di kiriman terbuka (CAS satu roll satu kiriman)
+  goods_stage · goods_counts · goods_rev   turunan; SATU penulis `return_qc2_flow.refresh_goods_stage` (INV-RQC-01)
+                       at_customer < with_holder < at_warehouse < in_transit < at_qc < qc_done < done
+                       (+ returned_to_customer · not_returning · lost)
+  ongkir_pelanggan[]   {id, manifest_id, manifest_number, amount, status terbuka|dipotong|perlu_ditagih|ditagih,
+                       settlement_id, billed_ref, at}
+  receipt_log[]        {receipt_no, channel cetak|wa, by, at}
+  qc2_summary          {inspection_number, rolls_done, at} saat SPK QC retur ditutup
+Index:     (flow, goods_stage, entity_id)
+Router:    routers/sales_returns_qc2.py — /api/sales-returns-precheck{,/meta,/lookup} · /api/sales-returns/{id}/qc2/
+           {pickup, return-to-customer, receipt, receipt-log, rolls/{roll}/lost, fates, rolls/{roll}/fate} ·
+           /api/sales-returns-findings
+Service:   return_qc2_flow (penanda, tahap barang) · return_qc2_precheck · return_qc2_approval · return_custody_service ·
+           return_qc2_stock / return_qc2_transit (nilai sejak nota kredit) · return_qc2_ongkir · return_qc2_bandung (SPK) ·
+           return_qc2_nasib{,_baca} · return_qc2_desk (meja) · return_qc2_migrasi (bootstrap)
+```
+
+### return_transit_values  [RQC-T4/T5 — buku pembantu akun Persediaan Retur Dalam Perjalanan]
+```
+Collection:  return_transit_values      ID: rtv_<retur>_<roll>_<penyelesaian> (tetap, idempoten)
+Service:     services/return_qc2_stock.py (tulis saat langkah stok penyelesaian per roll qc2; `land_transit`) ·
+             services/return_qc2_transit.py (tandai hilang, pembalikan qc2, ulang posting)
+Fields:      id · return_id · return_number · entity_id · settlement_id · roll_id · roll_no · item_index · product_id · qty · unit
+             · unit_cost · base_unit_cost · amount · condition · status open | landed | lost | reversed · value_state pending |
+             valuing | done | failed · landed_roll_id · landed_warehouse_id · landed_at · gl_status · gl_error ·
+             journal_entry_id · loss_gl_status · loss_gl_error · loss_journal_entry_id · reversal_gl_status · created_by ·
+             created_at · updated_at
+Index:       uq_transit_roll_settlement — UNIK WAJIB (return_id, roll_id, settlement_id) · (entity_id, status) · (return_id)
+Jurnal:      nota kredit Dr 1-1320 / Cr HPP (roll belum di gudang KN) · tiba `return_transit_landing` Dr 1-1300 / Cr 1-1320 ·
+             hilang `return_transit_loss` Dr 5-9500 / Cr 1-1320 · pembalikan qc2 membalik pendaratan
+Registri:    posting_registry `return_transit_value`, `return_transit_loss`, `return_transit_reversal`
+Invarian:    INV-RQC-02 — per PT Σ amount baris open (+ landed yang jurnal pendaratannya belum terposting) = saldo akun
+             pemetaan `retur.persediaan_perjalanan` (bawaan 1-1320; buku pembantu kontrol `persediaan_retur_perjalanan`,
+             jurnal manual ke akun ini ditolak, P10)
+⚠️ JANGAN tulis koleksi ini dari luar return_qc2_stock / return_qc2_transit.
+```
+
+### return_manifests  [RQC-T6 — kiriman retur ke Rancamalang (manifes `KRT-`)]
+```
+Collection:  return_manifests           Prefix: krt_   Nomor: KRT- per PT (jenis `krt`, doc_number_kinds)
+Router:      routers/return_manifests.py — /api/sales-returns-manifests (GET daftar+CSV, GET /{id}, POST, POST /{id}/rolls,
+             DELETE /{id}/rolls/{roll}, POST /{id}/dispatch, /receive, /cancel, PUT /{id}/cost) ·
+             POST /api/sales-returns/{id}/qc2/ongkir/{entry}/billed
+Service:     services/return_manifest_service.py · return_manifest_trip.py (berangkat/tiba) · return_manifest_cost.py (biaya,
+             jurnal, pembagian per roll) · return_qc2_ongkir.py (ongkir pelanggan)
+Fields:      id · number · entity_id · status draft | dispatched | partially_arrived | arrived | cancelled · origin {kind,
+             warehouse_id, customer_id} · destination_warehouse_id (wajib gudang area QC) · mode own_fleet | third_party ·
+             carrier · tracking_no · driver · vehicle · rolls[{roll_id, roll_no, return_id, return_number, customer_id,
+             arrived_at}] · cost {amount, vat_amount, pay_account_code, rev, set_by, set_at} · allocations[{return_id,
+             return_number, rolls, amount, bearer}] · gl_status · gl_error · journal_entry_id · …
+Index:       number unik (UNIQUE_DOC_NUMBER_FIELDS) · (entity_id, status, created_at) · (rolls.return_id)
+Jurnal:      `return_manifest` / `<kiriman>:<rev>` Dr 6-4500 (+ PPN masukan) / Cr akun bayar; ubah biaya = balik + baru
+Izin:        isi/berangkat/terima = sales_return.update atau wms.scan · biaya = sales_return.post_logistics
+⚠️ Satu roll hanya di satu kiriman terbuka (sales_returns.manifest_rolls, 409 ROLL_SUDAH_DI_KIRIMAN).
+```
+
+### return_roll_fates + customer_return_findings  [RQC-T8 — nasib barang per roll & temuan QC retur]
+```
+Collection:  return_roll_fates          ID: <retur>:<roll>
+Service:     services/return_qc2_nasib.py (tulis; "Terapkan nasib") · return_qc2_nasib_baca.py (panel, temuan)
+Fields:      id · return_id · return_number · entity_id · customer_id · roll_id · roll_no · product_id · unit · line_id · qc
+             (potret baris SPK) · fate stok | potong | buang · grade · cut_from · cut_to · cut_treatment bs | dispose · cause ·
+             finding · qty_claim · qty_valued ·
+             qty_qc · unit_cost · base_unit_cost · sold_grade · adjust_qty · adjust_amount · impairment_amount ·
+             writeoff_amount · stock_roll_id · stock_roll_no · steps {adjust, value, split} · adjust_gl_status ·
+             writeoff_gl_status · status pending | done | failed · error · by · by_id · created_at · updated_at
+Index:       uq_fate_return_roll — UNIK WAJIB (return_id, roll_id) · (entity_id, status)
+Jurnal:      `return_qc_qty_adjust` / id nasib (kurang Dr 5-9500 / Cr 1-1300; lebih kebalikannya) · `inventory_writeoff` / roll
+             (buang) · impairment & cutloss lewat jalur yang ada (`return_grade_impairment`, `return_cutloss`)
+
+Collection:  customer_return_findings   ID: = id nasib
+Fields:      id · customer_id · customer_name · entity_id · return_id · return_number · roll_id · roll_no · product_id · note ·
+             qty_claim · qty_qc · unit · fate · by · by_id · at
+Index:       uq_finding_return_roll — UNIK WAJIB (return_id, roll_id) · (customer_id, at)
+Pemakai:     kartu pelanggan "Temuan QC retur" (GET /api/sales-returns-findings, `customer.view` + akses toko). Uang tidak berubah.
+```
+
+### return_supplier_claims  [RQC-T9 — draf klaim retur ke pemasok/makloon (`KRP-`)]
+```
+Collection:  return_supplier_claims     Prefix: krp_   Nomor: KRP- per PT (jenis `krp`)
+Router:      routers/return_claims.py — /api/sales-returns-claims (GET daftar, GET /{id}, POST /{id}/check, /forward, /cancel)
+Service:     services/return_supplier_claim_service.py (lahir dari nasib `step_from_fate`; periksa; teruskan)
+Fields:      id · number · entity_id · return_id · return_number · party_type pemasok | makloon | belum_diketahui ·
+             party_id · party_name · po_id · po_number · makloon_order_id · lines[{roll_id, roll_no, product_id, qty, unit,
+             unit_price, amount, basis, defect_summary, fate, ongkir_share}] · ongkir_amount · total · status draf |
+             diperiksa | diteruskan | dibatalkan · aktif · checked_by/at · forwarded {kind retur_beli | manual,
+             purchase_return_id, reference, by, at} · cancel_reason
+Index:       uq_claim_return_party — UNIK WAJIB (return_id, party_type, party_id) parsial {aktif: true} · number unik ·
+             (entity_id, status) · (return_id)
+Izin:        periksa/teruskan/batal = sales_return.post (+ purchase_return.create untuk "Buat retur beli")
+⚠️ Tanpa jurnal sendiri: retur beli yang dibuat dari klaim memakai `purchase_return_service.create_from_sales_return`.
+```
+
+**Master `complaint_reasons` (RQC):** field baru `ongkir_ditanggung` `kn` | `pelanggan` (baris tanpa field = `kn`,
+`return_qc2_ongkir.bearer_for`) — kolom "Ongkir ditanggung" di Master Data. Kode baru `salah_pesan` "Salah pesan (alasan
+pelanggan)" → `pelanggan`, `claimable=False`, `needs_inspection=False` (benih `domain_registry.COMPLAINT_REASONS`; disisip sekali
+ke lapisan global master yang sudah berisi oleh `return_qc2_migrasi.migrate_rqc_salah_pesan`).
+
+**Kode galat RQC** (bentuk `HTTPException(status, detail={"code", "message", …})`, teks persis spec §12):
+`ROLL_TIDAK_DIKENAL` 404 · `ROLL_BUKAN_PELANGGAN_INI` 409 · `ROLL_SUDAH_DIKLAIM` 409 · `QC2_BUTUH_ROLL` 400 · `ALUR_QC2_MATI` 409 ·
+`PERIKSA_AWAL_BELUM_LENGKAP` 400 · `PERKIRAAN_DI_LUAR_BATAS` 400 · `TANDA_BELUM_DIPERIKSA` 400 · `ALUR_QC2_JALUR_LAIN` 409
+(endpoint lama `/settle`, `/settle-preview`, `/inspect/start`, `/inspect/complete`, `/quarantine/release`, `/return-shipment`,
+`/milestone`, biaya logistik `customer_return`/`qc_trip`) · `BUKAN_ALUR_QC2` 409 · `BARANG_TIDAK_DI_TEMPAT` 409 ·
+`ROLL_SUDAH_DI_KIRIMAN` 409 · `TUJUAN_BUKAN_AREA_QC` 400 · `KIRIMAN_TIDAK_BISA_DIUBAH` 409 · `BELUM_TIBA_DI_QC` 409 ·
+`ROLL_TIDAK_KEMBALI` 409 · `UANG_PELANGGAN_BELUM_DIPROSES` 409 · `HASIL_QC_BELUM_ADA` 409 · `NASIB_SUDAH_DITERAPKAN` 409 ·
+`HILANG_BELUM_BISA` 409 · `PEMBALIKAN_SUDAH_ADA_NASIB` 409 · `KLAIM_SUDAH_DIPUTUS` 409 · `ALASAN_WAJIB` 400.
+
+⚠️ JANGAN BUAT koleksi `return_shipments_qc`, `return_qc_results`, `supplier_claims`, `return_findings` — pakai lima koleksi di atas.
+
 ### approval_policies  [KP-T4 — satu tabel kebijakan persetujuan untuk semua antrean]
 Satu baris = satu rentang nominal pada satu jenjang satu jenis dokumen (`approval_kinds.APPROVAL_KINDS`: tiap kunci
 `approval_backlog_service.QUEUES` punya ≥ 1 jenis, dijaga INV-APPR-01 aturan G). Yang boleh memutus = pemegang izin

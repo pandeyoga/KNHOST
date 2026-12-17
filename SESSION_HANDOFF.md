@@ -1,5 +1,19 @@
 # SESSION HANDOFF — Kain Nusantara (WMS/ERP)
 
+> **17 Des 2026 — Retur QC dua tahap (RQC) selesai di kode** (cabang `worktree-agent-a81b8354cd2254eb9`, dasar `0fca9768`, commit
+> `d3fb09c5..` `[RQC-T1…T14]`, **belum digabung ke `main`, belum di-push, belum di produksi**; review lintas topik sesudah gabung).
+> Spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` (keputusan pemilik 16 Des RQ-1…RQ-6); rencana
+> `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap.md`; **hasil, angka uji, gate, ruling, LANGKAH RILIS WAJIB, titik keputusan pemilik,
+> yang ditunda: `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md`**. Dibangun: penanda `sales_returns.flow="qc2"` (sakelar
+> `returns.alur_dua_tahap`, **bawaan mati** — menyalakan global = langkah rilis 2), pemeriksaan awal di HP sales (pindai QR, foto, hangtag/label,
+> perkiraan), putusan berizin ("Sudah saya periksa"), Finance memproses uang sebelum QC (izin baru `sales_return.post`), nilai barang sejak nota kredit
+> (akun baru 1-1320 + `return_transit_values`, pendaratan, Tandai hilang, pembalikan qc2), pemegang barang + tanda terima, kiriman ke Rancamalang `KRT-`
+> (biaya per roll, ongkir pelanggan dipotong / antre ditagih, kode `salah_pesan`), QC lewat SPK QC retur, Terapkan nasib (`return_roll_fates`), temuan
+> pelanggan, draf klaim pemasok `KRP-`; tab hub Retur "Kiriman ke Rancamalang" & "Klaim Pemasok"; tiga antrean Finance; INV-RQC-01/02. Retur lama tetap
+> alur lama (M1/M6). Bukti: `tests_mem` 5830 lulus / 31 gagal (25 lama + 5 suku hitungan uji akibat RQC yang **diperbaiki di T14** + 1 PMT2 bergantung tanggal,
+> gagal juga di dasar) → 0 merah baru dari cabang; RQC 123/123; jest terkait 19/19 suite, 194/194; gate `--quick` sekali: 5 pelanggaran baru dari cabang (pembanding 1 + pemeriksaan manual 4: pagar gudang terima kiriman, cadangan pengaturan foto, 3 baseline UX) **diperbaiki** di `39c5c6c5`, sisa merah lama/artefak kontainer. **Deploy hanya atas perintah pemilik**
+> (izin per tindakan) dan sesudah langkah rilis §7 berkas hasil.
+
 > **13 Des 2026 — Pelanggan = toko jelas, Tahap 2 (fitur klien T1–T5) selesai di kode** (langsung di `main`, commit `e31a05d4..` `[PLB-T0…T13]`,
 > **belum di-push, belum di produksi**). Spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md` §6; rencana
 > `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2.md`; **hasil, angka uji, gate, ruling, langkah pemilik, yang ditunda:

@@ -684,6 +684,21 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   **laporan pergerakan** `/api/customer-movement/*` + tab di hub CRM; Tanya KN diselaraskan. Pengaturan baru `pelanggan.hari_tanpa_belanja`,
   `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`, `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` — **semua bawaan mati / "Hanya laporan"**.
   Pintu `pindah_pengelola` + `harap_sales_id` (penjaga atomik). Langkah pemilik & yang ditunda ada di berkas hasil.
+- 2026-12-17 RQC (**retur QC dua tahap**, spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md`, keputusan pemilik
+  16 Des RQ-1…RQ-6, hasil `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md`, cabang `worktree-agent-a81b8354cd2254eb9`
+  commit `d3fb09c5..` `[RQC-T1…T14]`, belum digabung/di-push/produksi): penanda `sales_returns.flow = "qc2"` dipotret saat retur dibuat
+  bila `returns.alur_dua_tahap` nyala (bawaan **mati**; menyalakan global = langkah rilis). Alur: **pemeriksaan awal** sales di HP
+  (pindai QR roll, foto wajib, hangtag/label, perkiraan sisa panjang roll dipotong; roll toko lain ditolak tanpa nama) → **putusan**
+  pemegang `sales_return.approve` ("Sudah saya periksa" untuk roll bertanda, ubah perkiraan) → **Finance** (izin baru
+  `sales_return.post`) memproses uang pelanggan per roll SEBELUM QC; barang **bernilai sejak nota kredit** (roll di gudang KN →
+  1-1300, belum tiba → akun baru 1-1320 "Persediaan Retur Dalam Perjalanan" + buku pembantu `return_transit_values`; tiba = pendaratan,
+  "Tandai hilang" = beban) → **pemegang barang** & tanda terima (cetak/WA) → **kiriman ke Rancamalang** `KRT-` (`return_manifests`,
+  biaya dibagi per roll, ongkir alasan pelanggan dipotong dari pengembalian atau antre ditagih; kode keluhan `salah_pesan`, kolom
+  `ongkir_ditanggung`) → **QC Rancamalang** lewat SPK QC retur (gerbang area QC, usulan nasib & penyebab) → **nasib barang** per roll
+  (`return_roll_fates`: koreksi panjang, stok + penurunan nilai, potong, buang; `customer_return_findings` di kartu pelanggan; uang
+  pelanggan tidak berubah) → **draf klaim pemasok/makloon** `KRP-` (`return_supplier_claims`, + bagian ongkir KN; Buat retur beli /
+  teruskan manual). Retur lama (tanpa `flow`) tetap alur lama (M1/M6; endpoint lama menolak qc2 dengan `ALUR_QC2_JALUR_LAIN`).
+  Tab hub Retur baru "Kiriman ke Rancamalang", "Klaim Pemasok"; tiga antrean Perlu Tindakan Finance; invarian INV-RQC-01/02.
 
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.

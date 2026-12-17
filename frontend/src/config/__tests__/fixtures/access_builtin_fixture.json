@@ -644,7 +644,8 @@
     "post_logistics",
     "split_cutloss",
     "decide_rolls",
-    "treat_cutloss"
+    "treat_cutloss",
+    "post"
    ],
    "sample_order": [
     "view",
@@ -1374,7 +1375,8 @@
     "record_cutloss",
     "split_cutloss",
     "decide_rolls",
-    "treat_cutloss"
+    "treat_cutloss",
+    "post"
    ],
    "sample_order": [
     "view",
@@ -2029,7 +2031,8 @@
     "post_logistics",
     "split_cutloss",
     "decide_rolls",
-    "treat_cutloss"
+    "treat_cutloss",
+    "post"
    ],
    "sample_order": [
     "view",
@@ -3408,6 +3411,10 @@
    [
     "cash_advance",
     "view"
+   ],
+   [
+    "sales_return",
+    "post"
    ]
   ],
   "finance-desk-pantau": [
@@ -3462,6 +3469,10 @@
    [
     "cash_advance",
     "view"
+   ],
+   [
+    "sales_return",
+    "post"
    ]
   ],
   "finance-posisi": [
@@ -4202,6 +4213,22 @@
    [
     "design_request",
     "view"
+   ]
+  ],
+  "return-claims": [
+   [
+    "sales_return",
+    "view"
+   ]
+  ],
+  "return-manifests": [
+   [
+    "wms",
+    "scan"
+   ],
+   [
+    "sales_return",
+    "update"
    ]
   ],
   "sales-admin-desk": [
@@ -5436,6 +5463,26 @@
   "reports": [
    "audit",
    "reports"
+  ],
+  "return-claims": [
+   "internal_request",
+   "od_fulfillment",
+   "od_pricing",
+   "order",
+   "sales_return"
+  ],
+  "return-manifests": [
+   "goods_receipt",
+   "internal_request",
+   "label",
+   "od_fulfillment",
+   "od_pricing",
+   "order",
+   "production",
+   "repair_order",
+   "sales_return",
+   "warehouse",
+   "wms"
   ],
   "return-policies": [
    "internal_request",

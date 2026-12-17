@@ -935,6 +935,31 @@ di meja butuh `order.confirm` + `customer.verify`; antrean `toko_tanpa_belanja` 
 (peran Admin Sales bawaan tanpa `sales_force.assign` tidak melihat dua antrean itu; izin bisa diberikan di Pusat Pengaturan). Memutus kasus dan permintaan pegang = `sales_force.assign`;
 pemilih, ajukan pegang, kirim bukti, dan laporan pergerakan = `customer.view`/`customer.update`.
 
+## RQC — Retur QC dua tahap (17 Des 2026)
+
+Dua tab baru di hub **Retur** (`returns-hub`; kini 5 tab dari maksimum 6, `hubTabs.js`), tanpa menu baru. Hanya berisi data
+retur `flow = "qc2"` (pengaturan `returns.alur_dua_tahap` nyala); retur lama tetap di tab **Retur Pelanggan**.
+- **Kiriman ke Rancamalang** (`return-manifests`; peran admin, manager, sales, sales_admin, warehouse; modul akses Penjualan +
+  Operasi Gudang, syarat aksi `wms.scan` ATAU `sales_return.update`): daftar kiriman `KRT-` berhalaman + CSV, dialog buat / isi
+  roll (pindai) / berangkat / terima di gudang area QC / biaya (biaya = `sales_return.post_logistics`, konfirmasi menyebut
+  nominal & PT).
+- **Klaim Pemasok** (`return-claims`; peran admin, manager, sales, sales_admin, finance; syarat `sales_return.view`): daftar
+  draf klaim `KRP-`, dialog periksa / Buat retur beli / Tandai diteruskan manual / batal (aksi = `sales_return.post`).
+- Di dalam layar yang ada: **HP sales** › Retur › Buat retur = pemeriksaan awal (pindai QR, foto, hangtag/label, perkiraan),
+  Ambil barang + tanda terima (Cetak / Kirim WA), Kembalikan ke pelanggan; **Pusat Persetujuan** & detail retur: ringkasan
+  pemeriksaan awal, centang "Sudah saya periksa", perkiraan per roll; **detail retur qc2**: pil tahap barang, lokasi &
+  pemegang per roll, panel Nasib barang (Terapkan nasib, Tandai hilang); **SPK QC retur**: isian usulan nasib & penyebab;
+  **kartu pelanggan**: "Temuan QC retur"; **Beranda Keuangan › Perlu Tindakan**: kelompok "Retur disetujui — proses uang
+  pelanggan", "Ongkir retur perlu ditagih", "Draf klaim pemasok menunggu diperiksa"; **Meja Gudang**: antrean barang retur qc2.
+- **Pengaturan › Penjualan › Retur & koreksi dokumen** (`settings-sales`, kelompok `retur-koreksi`, sub-judul baru "Retur: pemeriksaan & kiriman"):
+  `returns.alur_dua_tahap` (bawaan **mati**), `returns.pemeriksaan_foto_min_per_roll` (1), `returns.ongkir_pelanggan_potong_retur`
+  (nyala); ubah = `sales_return.policy`.
+
+**Izin baru `sales_return.post`** ("Proses uang retur ke pelanggan (nota kredit, refund, saldo) dan periksa klaim pemasok"):
+bawaan `admin`, `manager`, `finance` (K-FIN-01, ditulis eksplisit); migrasi sekali jalan `rqc:izin-proses-uang-retur` memberi
+`post` ke setiap peran tersimpan pemegang `sales_return.approve`. Dipakai untuk penyelesaian per roll, pembalikan, dan tandai hilang
+**retur qc2** serta periksa/teruskan/batal klaim; retur lama tetap `sales_return.approve`.
+
 ---
 
 **Maintained by:** Development Team  
