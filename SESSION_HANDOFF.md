@@ -11,7 +11,9 @@
 > (biaya per roll, ongkir pelanggan dipotong / antre ditagih, kode `salah_pesan`), QC lewat SPK QC retur, Terapkan nasib (`return_roll_fates`), temuan
 > pelanggan, draf klaim pemasok `KRP-`; tab hub Retur "Kiriman ke Rancamalang" & "Klaim Pemasok"; tiga antrean Finance; INV-RQC-01/02. Retur lama tetap
 > alur lama (M1/M6). Bukti: `tests_mem` 5830 lulus / 31 gagal (25 lama + 5 suku hitungan uji akibat RQC yang **diperbaiki di T14** + 1 PMT2 bergantung tanggal,
-> gagal juga di dasar) → 0 merah baru dari cabang; RQC 123/123; jest terkait 19/19 suite, 194/194; gate `--quick` sekali: 5 pelanggaran baru dari cabang (pembanding 1 + pemeriksaan manual 4: pagar gudang terima kiriman, cadangan pengaturan foto, 3 baseline UX) **diperbaiki** di `39c5c6c5`, sisa merah lama/artefak kontainer. **Deploy hanya atas perintah pemilik**
+> gagal juga di dasar) — angka itu dari jalan suite penuh SEBELUM perbaikan T14 `39c5c6c5`; suite penuh **belum dijalankan ulang**
+> sesudah `39c5c6c5` maupun sesudah gabung ke `integrasi-rgb`, jadi "0 merah baru" belum terbukti untuk pohon rilis — bukti sahnya =
+> satu jalan `tests_mem` penuh pohon gabungan (tugas pengendali); RQC 123/123; jest terkait 19/19 suite, 194/194; gate `--quick` sekali: 5 pelanggaran baru dari cabang (pembanding 1 + pemeriksaan manual 4: pagar gudang terima kiriman, cadangan pengaturan foto, 3 baseline UX) **diperbaiki** di `39c5c6c5`, sisa merah lama/artefak kontainer. **Deploy hanya atas perintah pemilik**
 > (izin per tindakan) dan sesudah langkah rilis §7 berkas hasil.
 > **Gabung 17 Des:** RQC digabung ke cabang `integrasi-rgb` di atas GRG + BSK + `[GRG-BSK-FIX]` + `[LATIH-SALES]` (commit `[RQC] Gabung: retur QC dua tahap …`); glosarium RQC dinomori ulang menjadi KN_32 §9.45; satu jalan `tests_mem` penuh pohon gabungan belum dijalankan saat gabung (tugas pengendali). Belum di-push/produksi.
 

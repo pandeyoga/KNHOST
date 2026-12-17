@@ -209,7 +209,9 @@ Urutan; masing-masing **atas izin pemilik per tindakan** (produksi = titik henti
    Perjalanan" (`seed_default_coa`, hanya tambah), alasan keluhan `salah_pesan` ke master global yang sudah berisi
    (`rqc:alasan-salah-pesan`), izin `sales_return.post` ke setiap peran tersimpan pemegang `sales_return.approve`
    (`rqc:izin-proses-uang-retur`, penanda di `permission_settings.migrations_applied`), dan indeks baru (empat indeks unik wajib
-   di koleksi baru + nomor `KRT-`/`KRP-` + `sales_returns (flow, goods_stage, entity_id)`).
+   di koleksi baru + nomor `KRT-`/`KRP-` + `sales_returns (flow, goods_stage, entity_id)`; perbaikan review akhir `[RQC-FIX]`
+   menambah empat indeks biasa `sales_returns (flow, ongkir_pelanggan.status | goods_return_pending | goods_counts.with_holder |
+   goods_counts.at_warehouse, entity_id)` — bukan indeks unik wajib).
 2. **Pusat Pengaturan → `returns.alur_dua_tahap` = nyala (lingkup global)** — Pengaturan › Penjualan › Retur & koreksi dokumen ›
    "Retur: pemeriksaan & kiriman", label "Retur baru memakai pemeriksaan dua tahap" (izin `sales_return.policy`). **Tanpa langkah
    ini retur baru tetap alur lama.** Bisa juga per PT (lingkup PT) bila ingin bertahap. Dua pengaturan lain sudah berbawaan
@@ -222,9 +224,21 @@ Urutan; masing-masing **atas izin pemilik per tindakan** (produksi = titik henti
    ada dan kolom **"Ongkir ditanggung"** = Pelanggan untuk kode itu; kode lain (cacat, salah kirim, kurang yard, …) = KN. Baris tanpa
    kolom dibaca KN. Sesuaikan bila ada alasan pelanggan lain.
 5. **Daftar periksa pasca-deploy** (`python scripts/verify_data_integrity.py --only INV-RQC,INV-GL,INV-BAL` di kontainer
-   produksi, baca-saja): **INV-RQC-01** (tahap barang tersimpan = hitungan) dan **INV-RQC-02** (Σ nilai dalam perjalanan `open`
-   = saldo akun 1-1320 per PT) hijau; **rekonsiliasi persediaan** (Tutup Buku › Persediaan vs buku besar) hijau; lalu satu retur
-   uji qc2 ujung ke ujung di PT percobaan bila pemilik setuju.
+   produksi, baca-saja).
+   * **Kosongkan Posting Gagal dulu** (Keuangan › Posting Gagal) sebelum membaca INV-RQC-02: ulang baris jenis Nota Kredit retur,
+     "Retur Tiba di Gudang (Persediaan Dalam Perjalanan)", "Retur Hilang di Perjalanan", "Pembalik Retur Dalam Perjalanan",
+     "Biaya Kiriman Retur ke Rancamalang", "Koreksi Panjang Hasil QC Retur" dan "Hapus-Buku Roll Retur Dibuang" sampai panel
+     kosong. Selama jurnal nota kredit / pendaratan / penghapusan masih menunggu di panel, INV-RQC-02 **wajar merah** (saldo
+     akun belum bergerak, buku pembantunya sudah) — itu bukan temuan rilis.
+   * INV-RQC-02 juga menandai **setiap** baris transit `landed` ber-`value_state = valuing` (sedang dinilai). Sesaat sesudah
+     pindai diterima itu normal; **baca ulang ±10 menit kemudian** — baris `valuing` yang masih ada = proses mati di tengah
+     penilaian (tidak tampil di panel Posting Gagal): catat nomor retur/roll dan laporkan ke pengembang, jangan diubah tangan.
+   * Sesudah dua butir di atas: **INV-RQC-01** (tahap barang tersimpan = hitungan) dan **INV-RQC-02** (Σ nilai dalam perjalanan
+     `open` = saldo akun 1-1320 per PT) hijau; **rekonsiliasi persediaan** (Tutup Buku › Persediaan vs buku besar) hijau; lalu
+     satu retur uji qc2 ujung ke ujung di PT percobaan bila pemilik setuju.
+   * Roll qc2 yang tercatat **diterima tetapi gagal masuk stok karantina** (panel Nasib barang: "Tercatat diterima tetapi belum
+     masuk stok karantina") diperbaiki dengan **pindai terima ulang roll itu di gudang yang sama** (`[RQC-FIX]` T4) — nilai dalam
+     perjalanannya mendarat saat itu juga.
 
 Catatan izin: `sales_return.post` bawaan Admin, Manajer, **Finance** (K-FIN-01); migrasi memberi juga ke peran tersimpan pemegang
 `approve` (hari pertama sama). Bila pemilik ingin "boleh retur" dan "Finance" benar-benar terpisah, cabut `post` dari Manajer /
