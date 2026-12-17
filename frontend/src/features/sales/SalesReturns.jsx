@@ -21,6 +21,9 @@ import { CheckCircle2, Loader2, Plus, RotateCcw, X, AlertCircle } from "lucide-r
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
 import { ReturnStatusPill, ReturnTypeBadge, fmtDate } from "./ReturnShared";
 import { Qc2GoodsStagePill } from "./returns/Qc2GoodsStage";   // RQC-T12 — kolom "Barang"
+import ReturnsPageTabs, { RETURNS_TAB_RETUR, RETURNS_TAB_KIRIMAN, RETURNS_TAB_KLAIM } from "./returns/ReturnsPageTabs";   // RQC-T13
+import ReturnManifestsTab from "./returns/ReturnManifestsTab";
+import ReturnClaimsTab from "./returns/ReturnClaimsTab";
 import { formatCurrency } from "../../utils/formatters";
 import ReturnDetail from "./ReturnDetail";
 import CreateReturnForm from "./CreateReturnForm";
@@ -64,6 +67,7 @@ const CSV_COLUMNS = [
 
 // ─── Main component ─────────────────────────────────────────────────────────
 export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, focusDoc, onClearFocus }) {
+  const [pageTab, setPageTab] = useState(RETURNS_TAB_RETUR);   // RQC-T13 — Retur · Kiriman ke Rancamalang · Klaim pemasok
   const [filterStatus, setFilterStatus] = useState("all");
   const [returnType, setReturnType]   = useState("all");   // UI/UX 2026-06 — saring per tipe
   const [search, setSearch]         = useState("");
@@ -259,8 +263,17 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
     );
   }
 
+  if (pageTab !== RETURNS_TAB_RETUR) return (   // RQC-T13 — tab selain daftar retur
+    <div data-testid="sales-returns-view" className="view-container">
+      <ReturnsPageTabs currentUser={currentUser} value={pageTab} onChange={setPageTab} />
+      {pageTab === RETURNS_TAB_KIRIMAN ? <ReturnManifestsTab currentUser={currentUser} />
+        : pageTab === RETURNS_TAB_KLAIM ? <ReturnClaimsTab currentUser={currentUser} onOpenReturn={(id) => { setPageTab(RETURNS_TAB_RETUR); axios.get(`${API}/sales-returns/${id}`).then((r) => setSelected(r.data)).catch(() => {}); }} /> : null}
+    </div>
+  );
+
   return (
     <div data-testid="sales-returns-view" className="view-container">
+      <ReturnsPageTabs currentUser={currentUser} value={pageTab} onChange={setPageTab} />
       {/* FASE P4 — form retur jual menjadi POP-UP. Sebelumnya tombol "Buat Return"
           MENUKAR seluruh halaman (daftar retur & ringkasan hilang), jadi pengguna
           kehilangan konteks dan harus menekan "kembali" untuk melihat datanya lagi. */}

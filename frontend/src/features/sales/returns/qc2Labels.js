@@ -64,3 +64,27 @@ export function rollLocationText(loc, warehouses = [], ret = null, rollId = "") 
     default: return loc.stage;
   }
 }
+
+// ─── RQC-T13 — kiriman ke Rancamalang, nasib barang, klaim pemasok (spec §5.5(4)-(7), §10.2, §12) ─────────────────────
+/** Rupiah utuh untuk kalimat konfirmasi (tanpa spasi tak-pecah, supaya teks persis dan bisa diuji). */
+export const rp = (n) => `Rp ${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(Number(n) || 0)}`;
+
+export const MANIFEST_STATUS_LABEL = { draft: "Draf", dispatched: "Berangkat", partially_arrived: "Tiba sebagian",
+  arrived: "Tiba", cancelled: "Dibatalkan" };
+export const MANIFEST_STATUS_TONE = { draft: "pill-muted", dispatched: "pill-info", partially_arrived: "pill-warning",
+  arrived: "pill-success", cancelled: "pill-danger" };
+export const MANIFEST_MODES = { own_fleet: "Armada KN", third_party: "Ekspedisi pihak ketiga" };
+
+/** Padanan `FATES`/`CAUSES`/`CUT_TREATMENTS` di `backend/services/return_qc2_bandung.py`. */
+export const FATE_LABEL = { stok: "Masuk stok", potong: "Potong bagian cacat", buang: "Dibuang" };
+export const CAUSE_LABEL = { pemasok: "Cacat dari pemasok", makloon: "Cacat dari makloon", pelanggan: "Kesalahan pelanggan",
+  pengiriman: "Rusak di pengiriman", tidak_cacat: "Tidak cacat", tidak_diketahui: "Belum diketahui" };
+export const CUT_TREATMENT_LABEL = { bs: "Potongan jadi BS", dispose: "Potongan dibuang" };
+export const MIN_FINDING = 5;
+/** Kalimat galat isian nasib — sama dengan server (`PESAN_RENTANG`, `PESAN_BATAS`, `PESAN_TEMUAN`). */
+export const PESAN_RENTANG = "Usulan Potong bagian cacat butuh rentang cacat dari–sampai (yard).";
+export const PESAN_TEMUAN = "Penyebab Kesalahan pelanggan wajib disertai catatan temuan (minimal 5 huruf) — dicatat di kartu pelanggan.";
+export const pesanBatas = (maks) => `Rentang cacat harus 0 ≤ dari < sampai ≤ panjang aktual (${Number(maks) || 0}).`;
+
+export const CLAIM_STATUS_LABEL = { draf: "Draf", diperiksa: "Diperiksa", diteruskan: "Diteruskan", dibatalkan: "Dibatalkan" };
+export const CLAIM_PARTY_LABEL = { pemasok: "Pemasok", makloon: "Makloon", belum_diketahui: "Belum diketahui" };
