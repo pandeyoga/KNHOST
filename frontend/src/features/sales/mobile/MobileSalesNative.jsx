@@ -11,6 +11,8 @@ import { odPhaseOf } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
 import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
+import MobileReturnPrecheck from "./returns/MobileReturnPrecheck";   // RQC-T11
+import MobileReturnQc2Bar from "./returns/MobileReturnQc2Bar";
 
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }) : "-");
 
@@ -31,14 +33,17 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
   const [create, setCreate] = useState(!!initialOrder);
   const [sel, setSel] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
+  const [meta, setMeta] = useState(null);   // RQC-T11 — sakelar alur dua tahap
+  const [precheck, setPrecheck] = useState(false);
   const load = () => axios.get(`${API}/sales-returns`).then((r) => {
     const list = Array.isArray(r.data) ? r.data : r.data.items || [];
     setRows(list);
     if (focusId) setSel((cur) => cur || list.find((x) => x.id === focusId) || null);
     setSel((cur) => (cur ? list.find((x) => x.id === cur.id) || cur : cur));
   }).catch((e) => { setRows([]); setLoadErr(e); });
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); axios.get(`${API}/sales-returns-precheck/meta`).then((r) => setMeta(r.data)).catch(() => setMeta(null)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const headerBack = useSubpageBack(() => setSel(null), !!sel && !create);   // satu tombol kembali
+  if (precheck) return <MobileReturnPrecheck meta={meta} entityId={user?.entity_id || ""} onBack={() => setPrecheck(false)} onDone={() => { setPrecheck(false); load(); }} />;
   if (create) {
     return <MobileReturnCreate initialOrder={initialOrder} onBack={() => setCreate(false)} onDone={() => { setCreate(false); load(); }} />;
   }
@@ -53,12 +58,13 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
         {(sel.items || []).map((it, i) => <div key={i} className="flex justify-between border-t border-[#EFF0F2] pt-1"><span>{it.product_name}</span><span className="tabular-nums">{it.quantity_returned ?? it.quantity} {it.unit}{it.reason ? ` · ${it.reason}` : ""}</span></div>)}
         <div className="flex justify-between border-t border-[#EFF0F2] pt-1 font-bold"><span>Total</span><span className="tabular-nums">{returnValueText(sel)}</span></div>
       </div>
+      {sel.flow === "qc2" && <MobileReturnQc2Bar ret={sel} onChanged={load} />}
       <MobileReturnActions ret={sel} onChanged={load} />
     </div>);
   return (
     <div className="space-y-2 p-3" data-testid="m-returns">
       {loadErr && <ErrorNotice message={loadErr} onRetry={() => { setLoadErr(""); load(); }} testId="m-returns-load-error" />}
-      <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => setCreate(true)} data-testid="m-return-new"><Plus size={16} /> Buat retur jual</button>
+      <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => (meta?.aktif ? setPrecheck(true) : setCreate(true))} data-testid="m-return-new"><Plus size={16} /> Buat retur jual</button>
       {rows === null && <LoadingLine text="Memuat retur…" />}
       {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-returns-empty">Belum ada retur.</p>}
       {(rows || []).map((r) => (
