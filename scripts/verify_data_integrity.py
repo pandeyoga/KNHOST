@@ -5406,18 +5406,21 @@ async def layer_party_subledger_invariants(db):
 # ─────────────────────────────────────────────────────────────────────────────
 async def inv_rqc_01(db) -> List[str]:
     """INV-RQC-01 — untuk tiap retur qc2, `goods_stage`/`goods_counts` tersimpan == `compute_goods_stage(...)` (nasib
-    dari `return_roll_fates`, hasil QC dari baris SPK QC retur — `goods_inputs`). Selisih = ada langkah yang mengubah
+    dari `return_roll_fates`, hasil QC dari baris SPK QC retur — `goods_inputs`) dan `goods_return_pending` (RQC-T10) ==
+    jumlah `return_pending_rolls`. Selisih = ada langkah yang mengubah
     lokasi/keputusan/status/baris SPK tanpa memanggil penulis tunggalnya `return_qc2_flow.refresh_goods_stage`.
     → daftar pelanggaran (kosong = valid); bisa dipanggil langsung."""
     sys.path.insert(0, str(ROOT / "backend"))
-    from services.return_qc2_flow import compute_goods_stage, goods_inputs
+    from services.return_qc2_flow import compute_goods_stage, goods_inputs, return_pending_rolls
     out: List[str] = []
     async for r in db.sales_returns.find({"flow": "qc2"}, {"_id": 0}):
         fates, qc_rolls = await goods_inputs(r, db)   # RQC-T7 — + roll ber-hasil QC SPK (`qc_done`)
         stage, counts = compute_goods_stage(r, fates, qc_rolls)
-        if r.get("goods_stage") != stage or (r.get("goods_counts") or {}) != counts:
-            out.append(f"{r.get('number') or r['id']}: tersimpan {r.get('goods_stage')!r} {r.get('goods_counts')}, "
-                       f"hitungan {stage!r} {counts}")
+        kembali = len(return_pending_rolls(r))   # RQC-T10 — `goods_return_pending` (saringan meja & operator)
+        if r.get("goods_stage") != stage or (r.get("goods_counts") or {}) != counts \
+                or int(r.get("goods_return_pending") or 0) != kembali:
+            out.append(f"{r.get('number') or r['id']}: tersimpan {r.get('goods_stage')!r} {r.get('goods_counts')} "
+                       f"kembali {r.get('goods_return_pending')!r}, hitungan {stage!r} {counts} kembali {kembali}")
     return out
 
 

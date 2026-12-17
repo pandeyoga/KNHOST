@@ -2,9 +2,10 @@
 
 Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §5.3 (tahap barang), §5.4 (izin per langkah),
 §5.5(2)–(4), §9, §14 P7/P9. Dunia uji `pembantu_rqc.dunia_rqc` (ent_ksc, sakelar nyala; harga neto baris SO 50.000/yd,
-PPN 11 %) + SO C (`pembantu_rqc_klaim.so_pemasok`: S1 60 yd, S2 40 yd, S3 20 yd, asal PO "Pemasok Uji" 32.000/yd).
+PPN 11 %) + SO C (`pembantu_rqc_klaim.so_pemasok`: S1 60 yd, S2 40 yd, S3–S6 @ 20 yd, asal PO "Pemasok Uji" 32.000/yd).
 
-Pemakaian roll: U1 R1 · U2 R2 · U3 B1 + B2 (ongkir) dan S1 (klaim) · U5 S2 · U7 S3. U4 dan U6 memakai dokumen tiruan.
+Pemakaian roll: U1 R1 · U2 R2 · U3 B1 + B2 (ongkir) dan S1 (klaim) · U5 S2 · U7 S3 · U8 S4 + S5 · U9 S6. U4 dan U6
+memakai dokumen tiruan.
 
 Hitung tangan:
   U1  nilai antrean = Σ qty klaim × harga neto baris SO (sebelum PPN, `return_claim_values`) = 100 × 50.000 = 5.000.000.
@@ -19,13 +20,15 @@ from typing import Any, Dict, List
 
 import pytest
 
-from pembantu_rqc import (KIRIMAN, KSC, ambil, buat_kiriman, buat_qc2, dunia_rqc, larik_bertapis, nyalakan_qc2, pindai,
-                          proses_uang, setujui)
+from pembantu_rqc import (KIRIMAN, KSC, ambil, balik, buat_kiriman, buat_qc2, dunia_rqc, larik_bertapis, nyalakan_qc2,
+                          pindai, proses_uang, setujui, vdi)
 from pembantu_rqc_klaim import klaim_retur, sampai_qc, so_pemasok
 from pembantu_rqc_nasib import terapkan
 
 FINANCE_QC2 = ("retur_qc2_proses_uang", "retur_ongkir_tagih", "retur_klaim_periksa")
 GUDANG_QC2 = ("retur_qc2_menunggu_kiriman", "retur_qc2_kembalikan")
+IZIN_POST_VIEW = [[["sales_return", "post"], ["sales_return", "view"]]]
+UANG_QC2 = {"settlements", "settlements_reversed", "roll_outcomes", "outcome", "ongkir_pelanggan", "compensation"}
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -38,7 +41,7 @@ def _larik():
 async def dunia(db):
     d = await dunia_rqc(db)
     await nyalakan_qc2(KSC)
-    await so_pemasok(db, d, [("S1", 60.0), ("S2", 40.0), ("S3", 20.0)])
+    await so_pemasok(db, d, [("S1", 60.0), ("S2", 40.0), ("S3", 20.0), ("S4", 20.0), ("S5", 20.0), ("S6", 20.0)])
     return d
 
 
@@ -72,7 +75,7 @@ async def test_RQC10_U1_meja_finance(klien, kepala_admin, h_sales, akun, sesi, d
     h_fin = await sesi(await akun("finance"))
     q = await antrean(klien, h_fin, "/api/finance/desk", "retur_qc2_proses_uang")
     assert q["label"] == "Retur disetujui — proses uang pelanggan" and q["owner"] == "finance", q
-    assert q["izin"] == [[["sales_return", "post"], ["sales_return", "view"]]], q["izin"]
+    assert q["izin"] == IZIN_POST_VIEW, q["izin"]
     [row] = baris(q, rid)
     doc = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
     assert (row["ref_type"], row["number"], row["title"], row["value"]) == (
@@ -130,7 +133,7 @@ async def test_RQC10_U3_antrean_tagih_dan_klaim(klien, kepala_admin, h_sales, db
     [e] = (await db.sales_returns.find_one({"id": rb}, {"_id": 0}))["ongkir_pelanggan"]
     assert (e["amount"], e["status"]) == (200_000, "perlu_ditagih"), e
     q = await antrean(klien, kepala_admin, "/api/finance/desk", "retur_ongkir_tagih")
-    assert q["label"] == "Ongkir retur perlu ditagih" and q["izin"] == [[["sales_return", "post"]]], q
+    assert q["label"] == "Ongkir retur perlu ditagih" and q["izin"] == IZIN_POST_VIEW, q
     [row] = baris(q, rb)
     assert (row["ref_type"], row["value"], row["title"]) == ("sales_return", 200_000, "Toko Sari"), row
     assert [x["id"] for x in row["ongkir_entries"]] == [e["id"]] and m["number"] in row["subtitle"], row
@@ -145,7 +148,7 @@ async def test_RQC10_U3_antrean_tagih_dan_klaim(klien, kepala_admin, h_sales, db
     assert r.status_code == 200, r.text
     [k] = await klaim_retur(rc)
     q = await antrean(klien, kepala_admin, "/api/finance/desk", "retur_klaim_periksa")
-    assert q["label"] == "Draf klaim pemasok menunggu diperiksa" and q["izin"] == [[["sales_return", "post"]]], q
+    assert q["label"] == "Draf klaim pemasok menunggu diperiksa" and q["izin"] == IZIN_POST_VIEW, q
     [row] = baris(q, k["id"])
     assert (row["ref_type"], row["number"], row["title"], row["value"]) == (
         "return_supplier_claim", k["number"], "Pemasok Uji", 1_920_000), row
@@ -230,13 +233,23 @@ async def test_RQC10_U5_operator_lihat_qc2_tanpa_uang(klien, kepala_admin, h_sal
     assert r.status_code == 200, r.text
     det = r.json()
     assert "credit_note_amount" not in det and det["goods_stage"] == "at_qc" and det["status"] == "credit_settled", det
-    assert not {"settlements", "roll_outcomes", "outcome", "ongkir_pelanggan"} & set(det), sorted(det)   # keputusan uang
+    assert not UANG_QC2 & set(det), sorted(det)   # keputusan uang
     assert "source_open" not in r.text and "price" not in str(det.get("items")), det
     for k in ("qc2_di_toko", "lama_selesai"):
         r = await klien.get(f"/api/sales-returns/sr_rqc10_{k}", headers=h_gd)
         assert r.status_code == 403, (k, r.text)
     r = await klien.get(f"/api/sales-returns/{rid}", headers=kepala_admin)   # pemegang `view`: tidak tersentuh
     assert r.status_code == 200 and r.json()["credit_note_amount"] == doc["credit_note_amount"], r.text
+    # pembalikan penyelesaian (P14): rencana lama disalin ke `settlements_reversed` — tetap tidak terbaca operator
+    r = await balik(klien, kepala_admin, rid)
+    assert r.status_code == 200, r.text
+    doc = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
+    assert doc["status"] == "approved" and "source_open" in str(doc["settlements_reversed"]), doc.get("settlements_reversed")
+    for url in (f"/api/sales-returns/{rid}", "/api/sales-returns"):
+        r = await klien.get(url, headers=h_gd)
+        assert r.status_code == 200 and rid in r.text, r.text
+        for kata in ("settlements_reversed", "source_open", "outcome", "ongkir", "credit_note_amount"):
+            assert kata not in r.text, (url, kata)
 
 
 # ═══ U6 — antrean qc2 mengikuti tabel izin `desk_queue_access` (gagal-tertutup, pintu meja tetap) ═════════════════
@@ -251,10 +264,19 @@ async def test_RQC10_U6_izin_antrean(klien, akun, sesi, peran_tanpa_acuan):
     r = await klien.get("/api/finance/desk", headers=await sesi(await akun(rid)))
     assert r.status_code == 200, r.text   # `post` = salah satu pintu Meja Keuangan (M43 b)
     assert sorted(q["id"] for q in r.json()["queues"]) == sorted(FINANCE_QC2), r.json()["queues"]
+    # izin kerja tanpa izin baca layar tujuan = baris yang 403 → antrean tidak dikirim (editor peran menyiratkan `view` dari
+    # aksi apa pun, jadi kasus ini hanya bisa terjadi lewat matriks mentah — diperiksa di tabel)
+    for q in FINANCE_QC2:
+        assert dqa.boleh_antrean("finance", q, {"sales_return": ["post"]}) is False, q
+        assert dqa.boleh_antrean("finance", q, {"sales_return": ["view", "post"]}) is True, q
+    for q in GUDANG_QC2:   # baris membuka detail retur: `wms.scan` = izin baca operator; `update` butuh `view`
+        assert dqa.boleh_antrean("warehouse_admin", q, {"wms": ["view"], "sales_return": ["update"]}) is False, q
+        assert dqa.boleh_antrean("warehouse_admin", q, {"wms": ["view"], "sales_return": ["view", "update"]}) is True, q
+        assert dqa.boleh_antrean("warehouse_admin", q, {"wms": ["view", "scan"]}) is True, q
     assert ("sales_return", "post") in dqa.pintu("finance")
     assert dqa.pintu("warehouse_admin") == [("wms", "view")]   # pintu Meja Gudang tidak berubah
     for izin, harap in (({"wms": ["view"]}, set()), ({"wms": ["view", "scan"]}, set(GUDANG_QC2)),
-                        ({"wms": ["view"], "sales_return": ["update"]}, set(GUDANG_QC2))):
+                        ({"wms": ["view"], "sales_return": ["update"]}, set(GUDANG_QC2))):   # editor: + `view`
         rid = await peran_tanpa_acuan(izin, label=f"RQC10 Gudang {uuid.uuid4().hex[:4]}")
         r = await klien.get("/api/warehouse-admin/desk", headers=await sesi(await akun(rid)))
         assert r.status_code == 200, r.text
@@ -283,3 +305,68 @@ async def test_RQC10_U7_meja_gudang_kembalikan(klien, kepala_admin, h_sales, db,
                          json={"codes": [s3["roll_no"]], "note": "retur ditolak, kain diantar balik ke toko"})
     assert r.status_code == 200, r.text
     assert not baris(await antrean(klien, kepala_admin, url, "retur_qc2_kembalikan"), rid)
+
+
+# ═══ U8 — Meja Admin Sales: qc2 `approved` bukan "proses dokumen"; ambil sebagian roll → baris Gudang bisa dibuka ═════
+async def test_RQC10_U8_admin_sales_dan_ambil_sebagian(klien, kepala_admin, h_sales, akun, sesi, db, dunia):
+    s4, s5 = dunia["rolls"]["S4"], dunia["rolls"]["S5"]
+    [ret] = await buat_qc2(klien, h_sales, dunia, [{"kode": "S4"}, {"kode": "S5"}])
+    rid = ret["id"]
+    url_sa = "/api/sales-admin/desk"
+    assert baris(await antrean(klien, kepala_admin, url_sa, "retur"), rid)   # menunggu putusan: tetap di antrean lama
+    await setujui(klien, kepala_admin, rid)
+    assert not baris(await antrean(klien, kepala_admin, url_sa, "retur"), rid)   # disetujui = menunggu Finance
+    await ambil(klien, h_sales, rid, s4["roll_no"])   # S5 masih di pelanggan
+    doc = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
+    assert (doc["goods_stage"], doc["goods_counts"]) == ("at_customer", {"with_holder": 1, "at_customer": 1}), doc
+    gd = await akun("warehouse")
+    h_gd = await sesi(gd)
+    [row] = baris(await antrean(klien, h_gd, "/api/warehouse-admin/desk", "retur_qc2_menunggu_kiriman"), rid)
+    assert "1 roll menunggu kiriman" in row["subtitle"], row
+    r = await klien.get("/api/sales-returns", headers=h_gd)
+    assert r.status_code == 200 and rid in {x["id"] for x in r.json()["items"]}, r.text
+    r = await klien.get(f"/api/sales-returns/{rid}", headers=h_gd)
+    assert r.status_code == 200 and r.json()["goods_counts"] == {"with_holder": 1, "at_customer": 1}, r.text
+    assert s5["id"] in r.text   # roll yang masih di pelanggan tetap terlihat (klaim retur)
+
+
+# ═══ U9 — "Kembalikan" disaring di DB (retur lama yang tuntas tidak memakan batas); roll Diskon dipegang KN ═════════
+async def test_RQC10_U9_kembalikan_diskon_di_db(klien, kepala_admin, h_sales, akun, sesi, db, dunia, monkeypatch):
+    from services import return_qc2_desk as rqd
+    monkeypatch.setattr(rqd, "LIMIT", 2)
+    s6 = dunia["rolls"]["S6"]
+    for i in range(3):   # retur qc2 lama yang tuntas & lebih tua: cocok dengan saringan longgar, bukan pekerjaan
+        await db.sales_returns.insert_one({
+            "id": f"sr_rqc10_tua{i}", "number": f"RJ/RQC10/tua{i}", "flow": "qc2", "entity_id": KSC,
+            "status": "credit_settled" if i else "rejected", "customer_name": "Toko Tua", "goods_stage": "done",
+            "goods_counts": {"done": 1}, "goods_return_pending": 0, "roll_outcomes": {"x": {"outcome": "store_credit"}},
+            "roll_locations": {"x": {"stage": "received", "is_qc_area": True}}, "items": [{"roll_ids": ["x"]}],
+            "created_at": f"2026-01-0{i + 1}T00:00:00+00:00", "updated_at": f"2026-01-0{i + 1}T00:00:00+00:00"})
+    rid = await retur_baru(klien, h_sales, kepala_admin, dunia, ["S6"])
+    await ambil(klien, h_sales, rid, s6["roll_no"])
+    foto = ((await db.sales_returns.find_one({"id": rid}, {"_id": 0})).get("attachments") or [{}])[0].get("id") or "foto"
+    r = await klien.post(f"/api/sales-returns/{rid}/compensation", headers=kepala_admin, json={
+        "lines": [{"kind": "discount", "product_id": dunia["produk"], "qty": 20, "amount": 100_000,
+                   "evidence_ids": [foto]}], "note": "diskon dari foto, kain tetap di toko"})
+    assert r.status_code == 200, r.text
+    r = await proses_uang(klien, kepala_admin, rid, {s6["id"]: "discount"}, payout="store_credit")
+    assert r.status_code == 200, r.text
+    doc = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
+    assert (doc["status"], doc["goods_stage"], doc["goods_return_pending"]) == ("nego_settled", "not_returning", 1), doc
+    url = "/api/warehouse-admin/desk"
+    q = await antrean(klien, kepala_admin, url, "retur_qc2_kembalikan")
+    [row] = baris(q, rid)
+    assert row["badge"] == "roll diskon" and not [x for x in q["rows"] if x["ref_id"].startswith("sr_rqc10_tua")], q
+    h_gd = await sesi(await akun("warehouse"))
+    r = await klien.get("/api/sales-returns", headers=h_gd)
+    assert r.status_code == 200 and rid in {x["id"] for x in r.json()["items"]}, r.text
+    r = await klien.get(f"/api/sales-returns/{rid}", headers=h_gd)
+    assert r.status_code == 200 and r.json()["goods_return_pending"] == 1 and "discount" not in r.text, r.text
+    r = await klien.post(f"/api/sales-returns/{rid}/qc2/return-to-customer", headers=kepala_admin,
+                         json={"codes": [s6["roll_no"]], "note": "diskon — kain diantar balik ke toko"})
+    assert r.status_code == 200, r.text
+    assert (await db.sales_returns.find_one({"id": rid}, {"_id": 0}))["goods_return_pending"] == 0
+    assert not baris(await antrean(klien, kepala_admin, url, "retur_qc2_kembalikan"), rid)
+    assert (await klien.get(f"/api/sales-returns/{rid}", headers=h_gd)).status_code == 403   # tuntas: bukan pekerjaan
+    # INV-RQC-01 (+ `goods_return_pending`) pada semua retur sungguhan modul ini (dokumen tiruan `RJ/RQC10/…` dilewati)
+    assert [v for v in await vdi().inv_rqc_01(db) if not v.startswith("RJ/RQC10/")] == []

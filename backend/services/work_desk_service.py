@@ -450,8 +450,8 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         action_label="Tetapkan sales", value_kind="qty", value_label="Pelanggan"))
 
     # 7 — retur menunggu proses dokumen (diajukan sales, diproses Admin Sales)
-    ret = await db.sales_returns.find(
-        _q(scope, {"status": {"$in": list(RETUR_ANTREAN)}}),
+    ret = await db.sales_returns.find(   # RQC-T10 — retur qc2 `approved` = menunggu Finance (Meja Keuangan), bukan dokumen
+        _q(scope, {"status": {"$in": list(RETUR_ANTREAN)}, "$nor": [{"flow": "qc2", "status": "approved"}]}),
         {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "order_number": 1,
          "status": 1, "created_at": 1, "total_refund": 1, "items": 1, "return_type": 1, "order_id": 1, "entity_id": 1}
     ).sort("created_at", 1).to_list(200)

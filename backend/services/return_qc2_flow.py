@@ -15,8 +15,8 @@ Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §4
 * `tolak_jalur_lama()` — endpoint alur lama yang maknanya berbeda untuk qc2 (`/settle`, `/settle-preview`,
   `/inspect/start|complete`, `/quarantine/release`, `/return-shipment`, `/milestone`) menolak retur qc2 dengan 409
   `ALUR_QC2_JALUR_LAIN` + petunjuk langkah pengganti (spec §11 M3); retur lama tidak tersentuh.
-* Tahap barang (RQC-T3, spec §5.3): `expected_rolls`, `roll_goods_stage`, `compute_goods_stage`, `goods_open`, dan
-  penulis tunggal `refresh_goods_stage` — lihat blok di bawah.
+* Tahap barang (RQC-T3, spec §5.3): `expected_rolls`, `roll_goods_stage`, `compute_goods_stage`, `goods_open`,
+  `return_pending_rolls` (RQC-T10), dan penulis tunggal `refresh_goods_stage` — lihat blok di bawah.
 """
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -189,6 +189,19 @@ def goods_open(ret: Optional[Dict[str, Any]]) -> bool:
     return any(_stage_of(ret, r) in HELD_STAGES for r in rejected_roll_ids(ret) + diskon_roll_ids(ret))
 
 
+def return_pending_rolls(ret: Optional[Dict[str, Any]]) -> List[str]:
+    """RQC-T10 — roll yang dipegang KN (`HELD_STAGES`) dan harus kembali ke pelanggan: retur ditolak/dibatalkan → semua roll
+    (klaim + tertolak); selain itu roll tertolak per roll + roll berputusan Diskon. Draf / retur lama → []. Jumlahnya
+    disimpan `refresh_goods_stage` sebagai `goods_return_pending` (saringan meja & tampilan operator di DB)."""
+    if not is_qc2(ret) or (ret or {}).get("status") == st.DRAFT:
+        return []
+    if ret.get("status") in END_STATUSES:
+        kandidat = _claimed(ret) + rejected_roll_ids(ret)
+    else:
+        kandidat = rejected_roll_ids(ret) + diskon_roll_ids(ret)
+    return [r for r in dict.fromkeys(kandidat) if _stage_of(ret, r) in HELD_STAGES]
+
+
 async def spk_lines(ret: Dict[str, Any], database: Any) -> Dict[str, Dict[str, Any]]:
     """RQC-T7 — baris SPK QC retur per roll (hasil QC Rancamalang, dibaca per roll tanpa menunggu SPK ditutup) dari SPK
     yang DITUNJUK retur: `inspection_id` (SPK terbaru yang memeriksanya — SPK baru memindahnya); cadangan: SPK
@@ -213,7 +226,8 @@ async def goods_inputs(ret: Dict[str, Any], database: Any) -> Tuple[Dict[str, Di
 
 
 async def refresh_goods_stage(return_id: str) -> str:
-    """SATU-SATUNYA penulis `goods_stage`/`goods_counts`. Retur lama / tidak ada → "" tanpa tulisan.
+    """SATU-SATUNYA penulis `goods_stage`/`goods_counts`/`goods_return_pending` (RQC-T10). Retur lama / tidak ada → ""
+    tanpa tulisan.
 
     CAS pada `goods_rev`: penyegar yang membaca dokumen/nasib sebelum penyegar lain menulis kalah lalu membaca ulang,
     jadi simpanan terakhir selalu dihitung dari data sesudah perubahan terakhir. `updated_at` sengaja tidak disentuh
@@ -227,12 +241,15 @@ async def refresh_goods_stage(return_id: str) -> str:
             return ""
         fates, qc_rolls = await goods_inputs(ret, db)
         stage, counts = compute_goods_stage(ret, fates, qc_rolls)
-        if ret.get("goods_stage") == stage and ret.get("goods_counts") == counts:
+        kembali = len(return_pending_rolls(ret))   # RQC-T10 — roll dipegang KN yang harus kembali ke pelanggan
+        if ret.get("goods_stage") == stage and ret.get("goods_counts") == counts \
+                and int(ret.get("goods_return_pending") or 0) == kembali:
             return stage
         rev = ret.get("goods_rev")
         res = await db.sales_returns.update_one(
             {"id": return_id, "goods_rev": rev if rev is not None else {"$exists": False}},
-            {"$set": {"goods_stage": stage, "goods_counts": counts, "goods_rev": int(rev or 0) + 1}})
+            {"$set": {"goods_stage": stage, "goods_counts": counts, "goods_return_pending": kembali,
+                      "goods_rev": int(rev or 0) + 1}})
         if res.matched_count:
             return stage
     logging.getLogger(__name__).error("[rqc] tahap barang %s gagal ditulis (5× kalah balapan) — INV-RQC-01", return_id)

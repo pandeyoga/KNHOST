@@ -24,8 +24,8 @@ Meja Admin Gudang (`work_desk_service.warehouse_admin_desk`) — antrean JUMLAH,
   ditolak/dibatalkan tidak di sini (barangnya dikembalikan, bukan dikirim).
 * `retur_qc2_kembalikan` — `return_back_rows`: barang yang masih dipegang KN (`HELD_STAGES`) dan harus kembali ke
   pelanggan — retur ditolak/dibatalkan (semua roll yang pernah dipindai), atau roll yang ditolak per roll / diputus
-  Finance "Diskon" (barang tetap milik pelanggan). Himpunan yang sama dengan `return_qc2_flow.goods_open`; hilang sesudah
-  pindai `returned` (dikembalikan).
+  Finance "Diskon" (barang tetap milik pelanggan) = `return_qc2_flow.return_pending_rolls`. Disaring di DB lewat
+  `goods_return_pending > 0` (jumlahnya, ditulis `refresh_goods_stage`); hilang sesudah pindai `returned`.
 
 Ruang lingkup PT: `entity_ids` pembangun meja (`{"entity_id": {"$in": …}}`; daftar kosong = tidak ada baris).
 """
@@ -184,15 +184,9 @@ def rolls_waiting_shipment(ret: Dict[str, Any]) -> List[str]:
 
 
 def rolls_to_return(ret: Dict[str, Any]) -> List[str]:
-    """Roll yang dipegang KN (`HELD_STAGES`) dan harus kembali ke pelanggan (himpunan `goods_open`): retur
-    ditolak/dibatalkan → semua roll (klaim + tertolak); selain itu roll tertolak per roll + roll berputusan Diskon."""
-    if not qflow.is_qc2(ret) or ret.get("status") == st.DRAFT:
-        return []
-    if ret.get("status") in qflow.END_STATUSES:
-        kandidat = _rolls(ret) + qflow.rejected_roll_ids(ret)
-    else:
-        kandidat = qflow.rejected_roll_ids(ret) + qflow.diskon_roll_ids(ret)
-    return [r for r in dict.fromkeys(kandidat) if _loc(ret, r).get("stage") in qflow.HELD_STAGES]
+    """Roll yang dipegang KN dan harus kembali ke pelanggan — `return_qc2_flow.return_pending_rolls` (jumlahnya disimpan
+    penulis tunggal tahap barang sebagai `goods_return_pending`)."""
+    return qflow.return_pending_rolls(ret)
 
 
 async def shipment_wait_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
@@ -218,9 +212,9 @@ async def shipment_wait_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
 async def return_back_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
     """Retur qc2 dengan barang dipegang KN yang harus dikembalikan ke pelanggan (`rolls_to_return`); tanpa nilai uang."""
     from services.work_desk_service import _age_days, _row
-    q = {**_pt(entity_ids), "flow": qflow.QC2, "status": {"$ne": st.DRAFT}, "roll_locations": {"$exists": True},
-         "$or": [{"status": {"$in": list(qflow.END_STATUSES)}}, {"items.rejected_rolls.roll_id": {"$exists": True}},
-                 {"roll_outcomes": {"$exists": True}}]}
+    # disaring di DB lewat `goods_return_pending` (ditulis `refresh_goods_stage`): retur lama yang sudah tuntas tidak ikut
+    # terbaca, jadi batas `LIMIT` hanya memotong pekerjaan yang benar-benar terbuka
+    q = {**_pt(entity_ids), "flow": qflow.QC2, "goods_return_pending": {"$gt": 0}}
     out = []
     for r in await db.sales_returns.find(q, PROJ_RETUR).sort("updated_at", 1).to_list(LIMIT):
         kembali = rolls_to_return(r)
