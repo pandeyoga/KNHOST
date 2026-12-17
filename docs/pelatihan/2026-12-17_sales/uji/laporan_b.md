@@ -11,7 +11,7 @@ commit/push.
 |---|---|---|---|---|
 | S4 Bayar dulu (CBD/DP) | `uji/S4_bayar_dulu.js` | **9/9** (LULUS, 0 galat 5xx) | 6 | `src/skenario/S4.json` |
 | S5 Periksa & lepas → kirim per muatan → diterima | `uji/S5_lepas_kirim.js` | **11/11** (LULUS, 0 galat 5xx) | 6 | `src/skenario/S5.json` |
-| S7 Batal · tutup sisa · retur | `uji/S7_batal_retur.js` | (lihat bawah) | | `src/skenario/S7.json` |
+| S7 Batal · tutup sisa · retur | `uji/S7_batal_retur.js` | **10/10** (LULUS, 0 galat 5xx) | 6 | `src/skenario/S7.json` |
 
 Bukti: `uji/hasil/S4|S5|S7/hasil.json` + PNG. Semua PNG layar kunci dibuka dan diperiksa (bukan layar kosong/galat).
 
@@ -36,8 +36,23 @@ Bukti: `uji/hasil/S4|S5|S7/hasil.json` + PNG. Semua PNG layar kunci dibuka dan d
 
 ## Sisa data uji
 
-SO latihan B yang tertinggal dari jalan uji yang gagal di tengah: KSC/SO-00001 (dibatalkan), KSC/SO-00002 & SO-00003
-(CBD sudah dibayar, Terkonfirmasi — belum dikirim), SO dari jalan S7 persiapan (lihat bawah). Toko & SO tidak dihapus.
+Jalan LULUS terakhir: S4 = KSC/SO-00012 (LB-00003, AR-00003); S5 = KSC/SO-00004 (SJ-00001 + SJ-00002, Selesai);
+S7 = SO-A KSC/SO-00021 (tutup sisa, retur SRET-00002 → CN-00001), SO-B KSC/SO-00022 (dibatalkan).
+Sisa jalan uji yang gagal di tengah (tidak dihapus): KSC/SO-00001 (dibatalkan), KSC/SO-00002 & SO-00003 (CBD sudah
+dibayar, Terkonfirmasi, belum dikirim — muncul di antrean Faktur pajak/Siap cetak), KSC/SO-00016 (Dikirim, sisa ditutup)
+dengan retur **SRET-00001 berstatus Diinspeksi yang hanya bisa "Tolak klaim"** (temuan B-11), KSC/SO-00018 (dibatalkan).
+Toko latihan B dan SO tidak dihapus.
+
+## Catatan skrip
+
+- Produk DENIM TENCEL TAUPE A juga dipakai agen lain; satu jalan S4 gagal 409 karena roll yang sama — pemilih roll kini
+  mulai dari urutan acak (`lib_b.js` › `tambahRoll`).
+- S4 dan S7 punya mode lanjut khusus penyusunan (`KN_LANJUT_SO`/`KN_LANJUT_DARI`, `KN_S7_SOA`/`KN_S7_SOB`); hasil yang
+  dilaporkan berasal dari jalan PENUH tanpa mode itu.
+- Langkah gudang & QC retur S7 (scan terima, SPK QC ditugaskan ke qc@/Mulyadi, periksa, tutup) lewat API resmi, bukan
+  layar; persiapan SO S7 (lepas, ambil roll, pengecualian muat, kirim muatan 1) juga lewat API.
+- Teks langkah 8 S5 (muatan kedua) di `hasil.json` mengutip toast lama "KSC/SJ-00001" (dua toast bertumpuk); data &
+  layar benar (SJ-00002). Pembantu `kirim` sudah diperbaiki untuk jalan berikutnya; S5 tidak dijalankan ulang.
 
 ## Temuan (ringkas — rinci di `temuan_b.md`)
 
@@ -45,4 +60,4 @@ B-1 rekening demo belum tampil di dokumen → kode bayar tak tampil · B-2 teks 
 bertentangan dengan tahan-sebelum-gudang · B-3 setengah rupiah di pemberitahuan SO & nominal Lapor bayar · B-4 tombol
 Terima tunai di samping Lapor bayar · B-6 "TAHAP SEKARANG Diterima pelanggan" saat masih Dikirim · B-7/B-8 kosmetik
 pemberitahuan · B-9 bentrok roll (409) tanpa pesan yang tersisa · B-10 lencana "Sudah diperiksa · siap dilepas" pada
-pesanan yang menunggu bayar.
+pesanan yang menunggu bayar · B-11 jalur QC retur lama membuat retur per roll tak bisa diselesaikan.

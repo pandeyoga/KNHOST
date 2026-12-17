@@ -1,0 +1,102 @@
+{
+  "kode": "S7",
+  "judul": "Kalau berubah pikiran: batal, tutup sisa, retur",
+  "pengantar": "Tiga pintu keluar dengan aturan berbeda — batal (barang belum berangkat), tutup sisa (sebagian sudah dikirim), retur (barang sudah di pelanggan) — dan begitu uang masuk atau gudang sudah menyiapkan barang, Sales hanya bisa mengajukan; yang memutus orang lain.",
+  "peran": "Sales · Manajer · Admin Sales · Gudang · Finance",
+  "konsep": [
+    "Batal & tutup sisa diajukan dengan izin Pesanan Penjualan › Batalkan. Perlu persetujuan bila pesanan sudah dibayar atau barang sudah disiapkan gudang (pengaturan bawaan: dibayar_atau_disiapkan); selain itu langsung jalan.",
+    "Yang memutus: pemegang izin Pesanan Penjualan › Setujui pembatalan & tutup sisa pesanan (bawaan Manajer, Finance, Admin) — bukan sales pesanan dan bukan pengaju. Selama menunggu, stok tetap dipesan dan pesanan tidak dikirim; pengaju bisa [[Tarik]].",
+    "Tutup sisa hanya untuk pesanan Dikirim sebagian: sisa roll dilepas, nilai pesanan turun ke nilai yang sudah terkirim; tidak ada jurnal baru. Uang yang sudah masuk melebihi nilai baru menjadi titipan pelanggan.",
+    "Retur: dari barang yang sudah terkirim (per roll, per Surat Jalan), paling lambat 21 hari sejak Surat Jalan. Sales membuat (Retur Penjualan › Buat), Admin Sales [[Terima]]/[[Tolak]] per roll (› Terima / tolak per roll), Manajer [[Setujui (Manager)]], gudang scan terima, QC per roll, Finance/Manajer [[Selesaikan]] (› Setujui).",
+    "Hasil retur: Pengembalian Dana · Store Credit · Tukar Barang · Tolak klaim. Kebijakan bawaan: nilai retur memotong sisa tagihan pesanan asal dulu. Buku berubah HANYA saat retur diselesaikan (Nota Kredit)."
+  ],
+  "alur": [
+    {"peran": "Sales", "label": "Batal SO (roll sudah disiapkan)", "cabang": "Belum dibayar & belum disiapkan → langsung batal"},
+    {"peran": "Manajer", "label": "Setujui pembatalan", "cabang": "Tolak → pesanan lanjut"},
+    {"peran": "Sales", "label": "Tutup sisa SO dikirim sebagian"},
+    {"peran": "Manajer", "label": "Setujui tutup sisa → nilai turun"},
+    {"peran": "Sales", "label": "Buat retur roll terkirim (≤ 21 hari)"},
+    {"peran": "Admin Sales", "label": "Terima / tolak per roll"},
+    {"peran": "Manajer", "label": "Setujui retur → SPK QC lahir"},
+    {"peran": "Gudang", "label": "Scan terima roll retur"},
+    {"peran": "Sistem", "label": "QC per roll (SPK) → Diinspeksi"},
+    {"peran": "Finance", "label": "Selesaikan → Nota Kredit + jurnal"}
+  ],
+  "dokumen_per_tahap": [
+    {"tahap": "Ajukan batal / tutup sisa", "dokumen": "Permintaan batal / tutup sisa (bilah 'Menunggu persetujuan')", "buku": "Tidak ada jurnal"},
+    {"tahap": "Batal disetujui", "dokumen": "SO Dibatalkan; reservasi & tugas gudang dilepas", "buku": "Tidak ada jurnal (uang muka, bila ada, jadi titipan)"},
+    {"tahap": "Tutup sisa disetujui", "dokumen": "Ringkasan 'Sisa pesanan ditutup oleh …'", "buku": "Tidak ada jurnal — nilai SO = nilai yang sudah dijurnal per Surat Jalan"},
+    {"tahap": "Retur dibuat & disetujui", "dokumen": "Retur SRET-… + SPK QC KSC/INS-…", "buku": "Tidak ada jurnal"},
+    {"tahap": "Retur diselesaikan", "dokumen": "Nota Kredit CN-…", "buku": "Pendapatan (D) + PPN Keluaran (D) = Piutang (K); Persediaan (D) = HPP (K)"}
+  ],
+  "titik_kontrol": [
+    "Pesanan yang sudah dibayar/disiapkan: tombol berubah jadi [[Ajukan pembatalan]] / [[Ajukan tutup sisa]] — Sales tidak bisa mengeksekusi sendiri.",
+    "Pemutus = izin Setujui pembatalan & tutup sisa pesanan; bukan sales pesanan, bukan pengaju; catatan keputusan tercatat.",
+    "Retur hanya dari roll yang sudah terkirim dan masih dalam batas 21 hari sejak Surat Jalan.",
+    "Admin Sales memutus per roll tetapi tidak melihat [[Setujui (Manager)]]; ACC retur = Retur Penjualan › Setujui.",
+    "QC tidak bisa mendahului barang: roll wajib discan terima gudang dulu; penyelesaian menunggu QC per roll."
+  ],
+  "kesalahan_umum": [
+    "Menjanjikan pembatalan ke pelanggan padahal masih menunggu persetujuan — stok tetap dipesan sampai diputus.",
+    "Memakai Batal untuk pesanan yang sebagian sudah dikirim — gunakan Tutup sisa.",
+    "Mengajukan retur lewat chat/WA tanpa dokumen retur, atau melewati batas 21 hari.",
+    "Tidak mengisi alasan per roll sehingga Admin Sales/Manajer tidak bisa memutus."
+  ],
+  "catatan_pelatih": "Data: siapkan_b.js (toko Latihan B · Toko Tekstil Mawar, NET 30, pemegang sales2@). Persiapan skrip (bukan materi kelas): sales2@ membuat SO-A 2 roll & SO-B 1 roll di POS; lewat API resmi Admin Sales melepas, Gudang mengambil roll, Manajer memberi pengecualian muat (roll tanpa RFID), dan muatan 1 SO-A dikirim (SO-A Dikirim sebagian; SO-B roll sudah diambil). Langkah gudang & QC retur (scan terima, SPK QC ditugaskan ke qc@ lalu diperiksa & ditutup) juga lewat API. Pengaturan dipakai apa adanya (batal perlu persetujuan bila dibayar/disiapkan; jendela retur 21 hari). JANGAN memakai jalur QC lama inspect/complete untuk retur per roll — retur jadi tak bisa diselesaikan (temuan B-11). Uji: uji/S7_batal_retur.js (10/10 lulus).",
+  "langkah": [
+    {
+      "no": 1,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan › [[Lihat detail & aksi]]",
+      "aksi": "Buka SO yang rollnya sudah diambil gudang, klik [[Batal]], tulis alasan, klik [[Ajukan pembatalan]].",
+      "isi": "Alasan: Pelanggan membatalkan: modelnya diganti, kain belum dibutuhkan",
+      "hasil": "Jendela 'Batalkan KSC/SO-00022?' dengan kotak kuning 'Perlu persetujuan karena barang sudah disiapkan gudang. Permintaan dikirim ke penyetuju; stok tetap dipesan sampai diputus.'; tombol berlabel 'Ajukan pembatalan'. SO tetap Sudah Diambil, permintaan batal menunggu.",
+      "gambar": "uji/hasil/S7/01-sales-ajukan-batal.png"
+    },
+    {
+      "no": 2,
+      "peran": "Manajer",
+      "menu": "Penjualan › Pesanan › [[Lihat detail & aksi]]",
+      "aksi": "Buka SO yang sama, baca bilah 'Menunggu persetujuan pembatalan', isi catatan, klik [[Setujui]].",
+      "isi": "Catatan: Disetujui: pelanggan batal, roll dikembalikan ke rak",
+      "hasil": "Bilah: 'Diajukan Bima Saputra, 17 Des 2026, 10.10 WIB · nilai Rp 3.230.378. Alasan: … Perlu persetujuan karena barang sudah disiapkan gudang. Stok tetap dipesan dan pengiriman ditahan sampai diputus.' Sesudah Setujui: 'KSC/SO-00022: permintaan pembatalan disetujui dan dijalankan.' — SO Dibatalkan, roll kembali tersedia.",
+      "gambar": "uji/hasil/S7/02-mgr-setujui-batal.png"
+    },
+    {
+      "no": 3,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan › [[Lihat detail & aksi]]",
+      "aksi": "Pesanan 2 roll baru terkirim 1 roll (Dikirim sebagian): klik [[Tutup sisa]], baca tabel dan nilai, tulis alasan, klik [[Ajukan tutup sisa]]. Manajer lalu menyetujuinya dari bilah yang sama.",
+      "isi": "Alasan: Pelanggan cukup satu roll, sisa tidak jadi diambil",
+      "hasil": "Jendela 'Tutup sisa KSC/SO-00021?': DENIM TENCEL TAUPE dipesan → terkirim; 'Nilai pesanan: Rp 6.532.628 → Rp 3.300.863 (sisa dibatalkan Rp 3.231.765)'; 'Perlu persetujuan karena barang sudah disiapkan gudang. Stok sisa tetap dipesan sampai diputus.' Sesudah Manajer setuju: 'Sisa pesanan ditutup oleh Dewi Manager: nilai Rp 6.532.628 → Rp 3.300.863.' — SO Dikirim, tanpa jurnal baru.",
+      "gambar": "uji/hasil/S7/04-sales-ajukan-tutup-sisa.png"
+    },
+    {
+      "no": 5,
+      "peran": "Sales",
+      "menu": "Retur › Retur Pelanggan › [[Buat Retur]]",
+      "aksi": "Cari & pilih pesanan, centang roll yang dikembalikan, pilih *Kondisi*, isi *Alasan roll ini*, biarkan 'Langsung kirim untuk persetujuan (lewati draf)' tercentang, klik [[Buat Retur]].",
+      "isi": "Pesanan: KSC/SO-00021 · Roll RL-36318 (KSC/SJ-00006) · Kondisi: Baik · Alasan: Warna beda dengan sampel yang dijanjikan",
+      "hasil": "Banner 'Kebijakan: Default (sistem) · Deadline retur: 07 Jan 2027 (20 hari lagi) · Inspeksi Wajib Setelah Disetujui'. Retur SRET-00002 dibuat berstatus Menunggu Persetujuan.",
+      "gambar": "uji/hasil/S7/06-sales-buat-retur.png"
+    },
+    {
+      "no": 6,
+      "peran": "Admin Sales",
+      "menu": "Retur › Retur Pelanggan › rincian retur",
+      "aksi": "Buka SRET-00002, di kolom KEPUTUSAN klik [[Terima]] pada roll, lalu [[Simpan keputusan roll (1)]].",
+      "isi": "",
+      "hasil": "Tahapan 'Draf → 2 Persetujuan → Pengembalian barang → QC per roll → Penyelesaian'; 'Langkah berikutnya: putuskan per roll (Terima/Tolak) lalu Setujui / Tolak.' Keputusan roll RL-36318 = diterima; retur tetap Menunggu Persetujuan — Admin Sales tidak melihat [[Setujui (Manager)]]. Manajer kemudian menyetujui; SPK QC KSC/INS-00002 lahir otomatis.",
+      "gambar": "uji/hasil/S7/07-admin-terima-roll.png"
+    },
+    {
+      "no": 9,
+      "peran": "Finance",
+      "menu": "Retur › Retur Pelanggan › rincian retur",
+      "aksi": "Sesudah gudang scan terima dan QC per roll selesai: klik [[Selesaikan (Pilih Outcome)]], pilih OUTCOME 'Store Credit', isi bukti keputusan, klik [[Simpan penyelesaian (1 roll)]].",
+      "isi": "Bukti keputusan: Keputusan Manajer: roll diterima utuh, nilai mengurangi tagihan pesanan asal",
+      "hasil": "Pop-up 'Selesaikan Retur SRET-00002 — per roll': QC AKTUAL 118,95 yard · A; Nilai Nota Kredit Rp 3.300.863; 'Ke mana nilainya: Potong sisa tagihan KSC/SO-00021'. Sesudah simpan: 'Selesai: Store Credit (potong bon) · oleh Sri Mulyani' dan 'Nota Kredit: CN-00001'. Buku (KSC/JE-00029): Pendapatan D Rp 2.973.750 + PPN Keluaran D Rp 327.112,50 = Piutang K Rp 3.300.862,50; Persediaan D = HPP K Rp 2.141.100.",
+      "gambar": "uji/hasil/S7/10-fin-retur-selesai.png"
+    }
+  ]
+}

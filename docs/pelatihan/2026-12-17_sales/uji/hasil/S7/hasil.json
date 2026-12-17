@@ -1,0 +1,106 @@
+{
+  "code": "S7",
+  "title": "Batal & tutup sisa yang perlu persetujuan · retur penjualan sampai selesai",
+  "ok": true,
+  "at": "2026-12-17T03:16:22.249Z",
+  "base": "http://localhost:3000",
+  "steps": [
+    {
+      "no": 0,
+      "role": "Pelatih",
+      "action": "Persiapan: sales2@ membuat SO-A (2 roll) & SO-B (1 roll) di POS; Admin Sales melepas; Gudang mengambil roll; Manajer memberi pengecualian muat; muatan 1 SO-A dikirim (API resmi)",
+      "expect": "SO-B Terkonfirmasi & roll sudah diambil; SO-A Dikirim sebagian (1 Surat Jalan), roll sisa sudah diambil",
+      "ok": true,
+      "ms": 298215,
+      "info": "SO-A KSC/SO-00021 partially_shipped (SJ KSC/SJ-00006, roll RL-36318, RL-36319) · SO-B KSC/SO-00022 picked (roll diambil)"
+    },
+    {
+      "no": 1,
+      "role": "Sales",
+      "action": "Penjualan › Pesanan → SO-B → [Lihat detail & aksi] → [Batal] → isi alasan → [Ajukan pembatalan]",
+      "expect": "Jendela 'Batalkan KSC/SO-…?': kotak kuning 'Perlu persetujuan karena barang sudah disiapkan gudang. Permintaan dikirim ke penyetuju; stok tetap dipesan sampai diputus.'; tombol berlabel 'Ajukan pembatalan'",
+      "ok": true,
+      "ms": 78740,
+      "info": "Perlu persetujuan karena barang sudah disiapkan gudang. Permintaan dikirim ke penyetuju; stok tetap dipesan sampai diputus. · tombol 'Ajukan pembatalan' · SO-B tetap picked, permintaan batal menunggu"
+    },
+    {
+      "no": 2,
+      "role": "Manajer",
+      "action": "Manajer: Penjualan › Pesanan → SO-B → [Lihat detail & aksi] → bilah 'menunggu persetujuan' → isi catatan → [Setujui]",
+      "expect": "SO-B Dibatalkan; reservasi & tugas gudang dilepas (roll kembali ke stok)",
+      "ok": true,
+      "ms": 29293,
+      "info": "Menunggu persetujuan pembatalan Diajukan Bima Saputra, 17 Des 2026, 10.10 WIB · nilai Rp 3.230.378. Alasan: Pelanggan membatalkan: modelnya diganti, kain belum dibutuhkan. Perlu persetujuan karena bar → SO-B cancelled · roll available"
+    },
+    {
+      "no": 3,
+      "role": "Sales",
+      "action": "Sales: Penjualan › Pesanan → SO-A (Dikirim sebagian) → [Lihat detail & aksi] → [Tutup sisa] → baca tabel & nilai → isi alasan → [Ajukan tutup sisa]",
+      "expect": "Jendela 'Tutup sisa KSC/SO-…?': tabel baris (dipesan · terkirim · ditutup), 'Nilai pesanan Rp … → Rp …', kotak 'Perlu persetujuan …'",
+      "ok": true,
+      "ms": 79898,
+      "info": "Nilai pesanan: Rp 6.532.628 → Rp 3.300.863 (sisa dibatalkan Rp 3.231.765) · Perlu persetujuan karena barang sudah disiapkan gudang. Stok sisa tetap dipesan sampai diputus. · tombol 'Ajukan tutup sisa'"
+    },
+    {
+      "no": 4,
+      "role": "Manajer",
+      "action": "Manajer: SO-A → [Lihat detail & aksi] → bilah menunggu → [Setujui]",
+      "expect": "SO-A berstatus Dikirim; ringkasan 'Sisa pesanan ditutup oleh …' dengan nilai lama → baru; roll sisa dilepas. Buku: tidak ada jurnal baru",
+      "ok": true,
+      "ms": 28717,
+      "info": "Sisa pesanan ditutup oleh Dewi Manager: nilai Rp 6.532.628 → Rp 3.300.863. Alasan: Pelanggan cukup satu roll, sisa tidak jadi diambil. · status shipped · grand Rp 3.300.863"
+    },
+    {
+      "no": 5,
+      "role": "Sales",
+      "action": "Sales: menu Retur › tab Retur Pelanggan → [Buat Retur] → cari & pilih SO-A → centang roll yang terkirim → isi kondisi & alasan → biarkan 'Langsung kirim untuk persetujuan' tercentang → [Buat Retur]",
+      "expect": "Banner kelayakan (batas retur 21 hari sejak Surat Jalan); retur KSC/RT-… dibuat berstatus 'Menunggu Persetujuan'",
+      "ok": true,
+      "ms": 66943,
+      "info": "Kebijakan: Default (sistem) Deadline retur: 07 Jan 2027 (20 hari lagi) Inspeksi Wajib Setelah Disetujui Asal barang tidak terlacak sampai receiving — batas klaim supplier tidak dapat dihitung; batas c · SRET-00002 pending_approval"
+    },
+    {
+      "no": 6,
+      "role": "Admin Sales",
+      "action": "Admin Sales: Retur › Retur Pelanggan → buka retur → bagian roll: [Terima] pada roll → [Simpan keputusan]",
+      "expect": "Roll berlabel diterima; retur tetap Menunggu Persetujuan (ACC tetap di Manajer)",
+      "ok": true,
+      "ms": 40262,
+      "info": "retur pending_approval · keputusan roll [{\"by\":\"Rina Kartika\",\"role\":\"sales_admin\",\"at\":\"2026-12-17T03:14:25.910069+00:00\",\"rolls\":[{\"roll_id\":\"roll_4dce506a9757\",\"roll_no\":\"RL-36318\",\"decision\":\"accept\",\"reason\":\"\"}]}] · tombol Setujui untuk Admin Sales: tidak ada"
+    },
+    {
+      "no": 7,
+      "role": "Manajer",
+      "action": "Manajer: Retur › Retur Pelanggan → buka retur → [Setujui (Manager)]",
+      "expect": "Retur Disetujui; SPK QC retur lahir otomatis",
+      "ok": true,
+      "ms": 68417,
+      "info": "retur approved · SPK KSC/INS-00002"
+    },
+    {
+      "no": 8,
+      "role": "Gudang · QC",
+      "action": "(API resmi) Gudang memindai terima roll retur di gudang Jakarta; Manajer menugaskan SPK QC retur ke QC; QC memeriksa roll (grade A, kondisi baik) lalu menutup SPK",
+      "expect": "Retur 'Diinspeksi' — hasil QC per roll tercatat, siap diselesaikan",
+      "ok": true,
+      "ms": 2325,
+      "info": "terima gudang · SPK KSC/INS-00002 oleh Mulyadi (QC) → retur inspected"
+    },
+    {
+      "no": 9,
+      "role": "Finance",
+      "action": "Finance: Retur › Retur Pelanggan → buka retur → [Selesaikan (Pilih Outcome)] → pilih hasil (potong tagihan / store credit) → konfirmasi",
+      "expect": "Retur Selesai; Nota Kredit terbit. Buku: pendapatan & PPN dibalik (piutang/saldo pelanggan turun), persediaan kembali",
+      "ok": true,
+      "ms": 43994,
+      "info": "opsi [Pengembalian Dana | Store Credit | Tukar Barang | Tolak klaim] → 'Store Credit' · retur credit_settled · nota kredit CN-00001 Rp 3.300.863 · jurnal -"
+    }
+  ],
+  "http_5xx": [],
+  "console_errors": [
+    "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING"
+  ],
+  "notes": [
+    "SO-A KSC/SO-00021 · SO-B KSC/SO-00022 · retur SRET-00002"
+  ]
+}

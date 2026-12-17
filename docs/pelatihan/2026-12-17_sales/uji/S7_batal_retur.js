@@ -196,10 +196,10 @@ async function rincianSo(r, so) {
         await L.potret(r, "admin-terima-roll", [r.tid(`roll-accept-${rid}`), r.tid("roll-decisions-save")]);
         await r.tid("roll-decisions-save").click();
         await r.idle(1200);
-        const ret = mongo(`return db.sales_returns.findOne({id:"${ctx.ret.id}"},{_id:0,status:1,roll_decisions:1,roll_claims:1})`);
+        const ret = mongo(`return db.sales_returns.findOne({id:"${ctx.ret.id}"},{_id:0,status:1,roll_decision_log:1})`);
         const approve = await r.tid("approve-return-btn").count();
         assert(approve === 0, "Admin Sales melihat tombol Setujui (Manager)");
-        return `retur ${ret.status} · keputusan roll ${JSON.stringify(ret.roll_decisions || ret.roll_claims || {}).slice(0, 160)} · tombol Setujui untuk Admin Sales: tidak ada`;
+        return `retur ${ret.status} · keputusan roll ${JSON.stringify(ret.roll_decision_log || []).slice(0, 200)} · tombol Setujui untuk Admin Sales: tidak ada`;
       });
 
     await step(7, "Manajer", "Manajer: Retur › Retur Pelanggan → buka retur → [Setujui (Manager)]",
@@ -221,17 +221,28 @@ async function rincianSo(r, so) {
         return `retur ${ret.status} · SPK ${ret.inspection_number || "-"}`;
       });
 
-    await step(8, "Gudang · QC", "(API resmi) Gudang memindai terima roll retur di gudang Jakarta; QC memulai & menyelesaikan inspeksi",
-      "Retur 'Sudah diinspeksi' — siap diselesaikan Finance", async () => {
+    await step(8, "Gudang · QC", "(API resmi) Gudang memindai terima roll retur di gudang Jakarta; Manajer menugaskan SPK QC retur ke QC; QC memeriksa roll (grade A, kondisi baik) lalu menutup SPK",
+      "Retur 'Diinspeksi' — hasil QC per roll tercatat, siap diselesaikan", async () => {
+        const rid = ctx.rollsA[0].roll_id;
         const wh = await L.api("warehouse");
-        await wh.post(`/sales-returns/${ctx.ret.id}/journey/scan`, { stage: "received", codes: [ctx.rollsA[0].roll_no], warehouse_id: "wh_jakarta", note: "Latihan B: roll retur diterima" }, L.KSC);
-        const qcAkun = mongo(`const u=db.users.findOne({role:"qc",is_active:{$ne:false}},{_id:0,email:1}); return u&&u.email`);
-        const qc = await L.api(qcAkun || "manager");
-        await qc.post(`/sales-returns/${ctx.ret.id}/inspect/start`, {}, L.KSC);
-        await qc.post(`/sales-returns/${ctx.ret.id}/inspect/complete`, { inspections: [{ index: 0, grade: "A", condition: "ok", disposition: "restock", accepted_qty: ctx.rollsA[0].length }], notes: "Latihan B: kain utuh, layak dijual lagi" }, L.KSC);
+        const loc = mongo(`return ((db.sales_returns.findOne({id:"${ctx.ret.id}"},{_id:0,roll_locations:1})||{}).roll_locations||{})["${rid}"]||null`);
+        if (!loc || !loc.stage) await wh.post(`/sales-returns/${ctx.ret.id}/journey/scan`, { stage: "received", codes: [ctx.rollsA[0].roll_no], warehouse_id: "wh_jakarta", note: "Latihan B: roll retur diterima" }, L.KSC);
+        const spk = mongo(`return db.inspections.find({kind:"return_customer",ref_doc_id:"${ctx.ret.id}"},{_id:0,id:1,number:1,status:1,assigned_to:1,lines:1}).sort({created_at:-1}).limit(1).toArray()[0]`);
+        assert(spk, "SPK QC retur tidak ada");
+        const qcUser = mongo(`return db.users.findOne({email:"qc@kainnusantara.id"},{_id:0,id:1,name:1})`);
+        const mgr = await L.api("manager");
+        const qc = await L.api("qc");
+        if (!spk.assigned_to) await mgr.post(`/inspections/${spk.id}/assign`, { assigned_to: qcUser.id, bagian: "QC" }, L.KSC);
+        if (["draft", "assigned"].includes(spk.status) || !spk.status) await qc.post(`/inspections/${spk.id}/start`, {}, L.KSC).catch((e) => r.note(`SPK start: ${e.message}`));
+        for (const ln of spk.lines || []) {
+          if (ln.grade_after) continue;
+          await qc.post(`/inspections/${spk.id}/lines/${ln.id}/inspect`, { part: "qc", grade: "A", condition: "ok",
+            actual_qty: ln.quantity, decision: "terima", remark: "Latihan B: kain utuh, layak dijual lagi" }, L.KSC);
+        }
+        await qc.post(`/inspections/${spk.id}/finish`, { decision: "terima", remark: "Latihan B: roll retur diterima QC" }, L.KSC);
         const ret = mongo(`return db.sales_returns.findOne({id:"${ctx.ret.id}"},{_id:0,status:1})`);
         assert(ret.status === "inspected", `retur ${ret.status}`);
-        return `terima gudang + QC oleh ${qcAkun || "manager"} → ${ret.status}`;
+        return `terima gudang · SPK ${spk.number} oleh ${qcUser.name} (QC) → retur ${ret.status}`;
       });
 
     await step(9, "Finance", "Finance: Retur › Retur Pelanggan → buka retur → [Selesaikan (Pilih Outcome)] → pilih hasil (potong tagihan / store credit) → konfirmasi",
@@ -267,7 +278,8 @@ async function rincianSo(r, so) {
         }
         assert(/settled/.test(ret.status), `retur ${ret.status}`);
         await r.idle(1200);
-        const je = mongo(`return db.journal_entries.find({status:{$ne:"void"},$or:[{source_id:"${ctx.ret.id}"},{source_id:"${ret.credit_note_id || "-"}"}]},{_id:0,number:1,lines:1}).toArray()`);
+        const je = mongo(`const cn=db.credit_notes.findOne({id:"${ret.credit_note_id || "-"}"},{_id:0,journal_entry_id:1})||{};
+          return db.journal_entries.find({status:{$ne:"void"},$or:[{id:cn.journal_entry_id||"-"},{source_id:{$in:["${ctx.ret.id}","${ret.credit_note_id || "-"}"]}}]},{_id:0,number:1,lines:1}).toArray()`);
         ctx.jeRetur = je.map(teksJe);
         await L.potret(r, "fin-retur-selesai", [r.tid("return-outcome-chip"), r.tid("return-credit-note-chip")]);
         return `opsi [${opsi.join(" | ")}] → '${pilih}' · retur ${ret.status} · nota kredit ${ret.credit_note_number || "-"} ${rp(ret.credit_note_amount || 0)} · jurnal ${ctx.jeRetur.join(" | ") || "-"}`;
