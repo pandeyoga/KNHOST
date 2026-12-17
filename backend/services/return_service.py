@@ -2211,7 +2211,8 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
 #: RQC-FIX I1 — penyelesaian per roll yang sudah memindahkan uang (atau terhenti di tengah) mengunci tombol Tolak
 UANG_DIPROSES = ("posting", "done")
 PESAN_UANG_DIPROSES = ("Uang retur {nomor} sudah diproses Finance ({n} roll). Batalkan penyelesaian uangnya dulu lewat "
-                       "Batal / Pembalikan, lalu tolak retur.")
+                       "Batal / Pembalikan. Retur alur lama selesai sebagai Dibatalkan; retur dua tahap kembali ke "
+                       "Disetujui dan sesudah itu bisa ditolak.")
 PESAN_UANG_TERHENTI = ("Penyelesaian uang retur {nomor} terhenti di tengah. Tekan Lengkapi, lalu Batal / Pembalikan, "
                        "sebelum menolak retur.")
 
