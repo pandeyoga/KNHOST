@@ -35,7 +35,7 @@ export default function MobileReturnPrecheck({ meta: metaProp = null, entityId =
   const locked = !!created;
 
   const scan = async (code, cara) => {
-    if (!cust) return;
+    if (!cust || locked) return;
     setScanMsg(null);
     try {
       const { data } = await axios.get(`${API}/sales-returns-precheck/lookup`, { params: { code, customer_id: cust.id } });
@@ -97,7 +97,7 @@ export default function MobileReturnPrecheck({ meta: metaProp = null, entityId =
         )}
         <select className="form-select w-full" value={reason} disabled={locked} onChange={(e) => setReason(e.target.value)} data-testid="m-rqc-reason">
           <option value="">Alasan retur…</option>
-          {(meta?.alasan || []).map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+          {(meta?.alasan || []).map((a) => <option key={a.value} value={a.value}>{a.label} · Ongkir ditanggung {a.ongkir_ditanggung === "pelanggan" ? "pelanggan" : "KN"}</option>)}
         </select>
         <textarea className="form-input w-full" rows={2} placeholder="Catatan (boleh kosong)" value={notes} disabled={locked} onChange={(e) => setNotes(e.target.value)} data-testid="m-rqc-notes" />
       </div>

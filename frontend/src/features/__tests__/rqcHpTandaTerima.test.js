@@ -13,6 +13,7 @@ jest.mock("../../services/apiClient", () => ({
 /* eslint-disable import/first */
 import { receiptText, waLink } from "../sales/mobile/returns/qc2Text";
 import MobileReturnPickup from "../sales/mobile/returns/MobileReturnPickup";
+import MobileReturnQc2Bar from "../sales/mobile/returns/MobileReturnQc2Bar";
 /* eslint-enable import/first */
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -91,4 +92,25 @@ test("Kembalikan ke pelanggan: catatan minimal 5 huruf, memanggil return-to-cust
   await klik("m-rqc-pickup-go"); await flush();
   expect(mockPost.mock.calls[0][0]).toBe("/api/sales-returns/ret1/qc2/return-to-customer");
   expect(q("m-rqc-pickup-error").textContent).toContain("Roll R1 tidak berada di gudang.");
+});
+
+test("ketik 'Roll R1' / 'roll: R2' di layar ambil → kode bersih R1 dan R2", async () => {
+  host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+  await act(async () => { root.render(<MobileReturnPickup ret={{ id: "ret1", number: "RTN-1" }} mode="pickup" onBack={() => {}} onDone={() => {}} />); });
+  await ketik(q("m-rqc-pickup-scan-input"), "Roll R1"); await klik("m-rqc-pickup-scan-go");
+  await ketik(q("m-rqc-pickup-scan-input"), "roll: R2"); await klik("m-rqc-pickup-scan-go");
+  expect(q("m-rqc-code-R1")).not.toBeNull();
+  expect(q("m-rqc-code-R2")).not.toBeNull();
+});
+
+test("tombol Kembalikan ke pelanggan menurut goods_return_pending, bukan tahap barang", async () => {
+  host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+  const tampil = async (ret) => { await act(async () => { root.render(<MobileReturnQc2Bar ret={{ id: "r", number: "RTN", status: "approved", flow: "qc2", ...ret }} />); }); };
+  await tampil({ goods_stage: "with_holder", goods_return_pending: 0 });   // retur normal dibawa pemegang
+  expect(q("m-rqc-return")).toBeNull();
+  await tampil({ goods_stage: "at_warehouse" });
+  expect(q("m-rqc-return")).toBeNull();
+  await tampil({ goods_stage: "at_customer", goods_return_pending: 1 });   // roll tertolak tertahan, roll lain masih di pelanggan
+  expect(q("m-rqc-return")).not.toBeNull();
+  expect(q("m-rqc-pickup")).not.toBeNull();
 });

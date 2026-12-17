@@ -4,7 +4,8 @@ import { Camera, Search } from "lucide-react";
 const bisaKamera = () => typeof window !== "undefined" && "BarcodeDetector" in window && !!navigator.mediaDevices?.getUserMedia;
 
 /** Pindai QR roll: kamera (BarcodeDetector `qr_code`) bila didukung; selalu ada isian "Ketik nomor roll" + "Cari".
- *  `onCode(kodeMentah, cara)` — cara "qr" | "ketik"; server yang mem-parsing "Roll …". Dipakai ulang Task 13. */
+ *  `onCode(kode, cara)` — cara "qr" | "ketik". Kode kamera dikirim mentah (server mem-parsing "Roll …"); ketikan
+ *  dibersihkan dari awalan "Roll" (aturan `parse_kode` server) karena layar pindai lain tidak mem-parsing. Dipakai ulang Task 13. */
 export default function QrCameraScan({ onCode, testId = "m-rqc-scan", disabled = false }) {
   const [text, setText] = useState("");
   const [cam, setCam] = useState(false);
@@ -45,10 +46,10 @@ export default function QrCameraScan({ onCode, testId = "m-rqc-scan", disabled =
     return () => { stop = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };
   }, [cam]);
 
-  const cari = () => { const c = text.trim(); if (!c || disabled) return; setText(""); cb.current(c, "ketik"); };
+  const cari = () => { const c = text.trim().replace(/^roll(?=[\s:])[\s:]*/i, "").trim(); if (!c || disabled) return; setText(""); cb.current(c, "ketik"); };
   return (
     <div className="space-y-2" data-testid={testId}>
-      {bisaKamera() && (
+      {bisaKamera() && !disabled && (
         <button type="button" className="secondary-button flex w-full items-center justify-center gap-1.5 py-2.5" onClick={() => { setCamErr(""); setCam((v) => !v); }} data-testid={`${testId}-cam`}>
           <Camera size={15} /> {cam ? "Tutup kamera" : "Pindai QR roll"}
         </button>

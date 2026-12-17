@@ -32,7 +32,7 @@ async function pilih(el, value) {   // <select> terkendali React
 }
 const klik = (id) => act(async () => { q(id).click(); });
 
-const META = { aktif: true, foto_min: 1, alasan: [{ value: "cacat", label: "Kain cacat" }] };
+const META = { aktif: true, foto_min: 1, alasan: [{ value: "cacat", label: "Kain cacat", ongkir_ditanggung: "kn" }, { value: "salah", label: "Salah warna", ongkir_ditanggung: "pelanggan" }] };
 const R1 = { roll_id: "r1", roll_no: "R1", product_id: "p1", product_name: "Kain Uji RQC", unit: "yard", order_id: "o1", order_number: "KSC/SO-1", shipment_no: "SJ-1", shipped_qty: 80, remaining: 80, grade: "A" };
 
 let root; let host;
@@ -52,7 +52,7 @@ test("pindai kode: kartu roll tampil dengan panjang SJ; pindai sama lagi = sudah
   const kartu = q("m-rqc-roll-r1");
   expect(kartu.textContent).toContain("Roll R1");
   expect(kartu.textContent).toContain("80 yard di Surat Jalan");
-  expect(mockGet.mock.calls.find(([u]) => u.includes("lookup"))[1].params).toEqual({ code: "Roll R1", customer_id: "c2" });   // kode mentah
+  expect(mockGet.mock.calls.find(([u]) => u.includes("lookup"))[1].params).toEqual({ code: "R1", customer_id: "c2" });   // "Roll " dibuang dari ketikan
   await cari("Roll R1");
   expect(q("m-rqc-scan-msg").textContent).toContain("sudah dipindai");
   expect(document.querySelectorAll('[data-testid^="m-rqc-roll-r"]').length).toBe(1);
@@ -140,4 +140,29 @@ test("sakelar alur: meta.aktif=false → 'Buat retur' membuka form lama; aktif �
   await klik("m-return-new");
   expect(q("m-rqc-precheck")).not.toBeNull();
   expect(q("form-lama")).toBeNull();
+});
+
+test("alasan menyebut penanggung ongkir (KN / pelanggan)", async () => {
+  await sampaiScan();
+  const teks = [...q("m-rqc-reason").options].map((o) => o.textContent);
+  expect(teks).toContain("Kain cacat · Ongkir ditanggung KN");
+  expect(teks).toContain("Salah warna · Ongkir ditanggung pelanggan");
+});
+
+test("sesudah retur terbuat (unggah gagal), pindai roll lain diabaikan dan tidak menambah kartu", async () => {
+  await sampaiScan();
+  await cari("R1");
+  await pilih(q("m-rqc-reason"), "cacat");
+  mockPost.mockImplementation((url) => (url.endsWith("/sales-returns-precheck")
+    ? Promise.resolve({ data: { returns: [{ id: "ret1", number: "RTN-1", order_number: "O", roll_nos: ["R1"] }] } })
+    : Promise.reject({ response: { status: 400, data: { detail: "Unggah gagal." } } })));
+  const file = new File(["x"], "f.jpg", { type: "image/jpeg" });
+  await act(async () => { const inp = q("m-rqc-photo-r1-camera"); Object.defineProperty(inp, "files", { value: [file], configurable: true }); inp.dispatchEvent(new Event("change", { bubbles: true })); });
+  await klik("m-rqc-submit"); await flush();
+  expect(q("m-rqc-error")).not.toBeNull();
+  const lookups = mockGet.mock.calls.filter(([u]) => u.includes("lookup")).length;
+  expect(q("m-rqc-scan-input").disabled || q("m-rqc-scan-go").disabled).toBe(true);
+  await cari("R2");
+  expect(mockGet.mock.calls.filter(([u]) => u.includes("lookup")).length).toBe(lookups);
+  expect(document.querySelectorAll('[data-testid^="m-rqc-roll-r"]').length).toBe(1);
 });
