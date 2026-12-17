@@ -59,6 +59,9 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     # RQC-T6 — kiriman retur ke Rancamalang: daftar roll tampil di layar Kiriman (Task 12); naskah manifes belum dirancang.
     "krt": _tunda("Kiriman retur ke Rancamalang (manifes): daftar roll per retur tampil di layar Kiriman; naskah surat "
                   "jalan manifes belum dirancang.", "belum dijadwalkan"),
+    # RQC-T9 — draf klaim retur ke pemasok/makloon: rincian tampil di tab Klaim pemasok (Task 13); surat klaim belum ada.
+    "krp": _tunda("Klaim retur ke pemasok/makloon: rincian baris & ongkir tampil di layar Klaim pemasok; naskah surat "
+                  "klaim ke pemasok/makloon belum dirancang.", "belum dijadwalkan"),
     # Pembelian & produksi
     "sct": _tunda("Kontrak pemasok berisi pasal bebas; butuh rancangan naskah sebelum didaftarkan.", "N3 tahap lanjut"),
     "wo": _tunda("Perintah kerja produksi: belum ada layar produksi yang mencetak (modul manufaktur belum aktif).", "belum dijadwalkan"),

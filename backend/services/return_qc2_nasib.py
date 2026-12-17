@@ -18,7 +18,8 @@ SEBELUM tulisan fisik pertama, `done` sesudahnya; keputusan terkunci begitu ada 
    `buang`: quarantine → damaged + biaya 0 (pola scrap `release_quarantine`) + `post_inventory_writeoff` lewat
    `post_durable(field="writeoff_gl_status")`. `split` — `potong`: entri cutloss sintetis `qc2_<roll>` →
    `return_cutloss_split_service.execute(..., good_to_stock=True)`; pecah sudah `done` → `post_split_values` diulang.
-3. Penyebab `pelanggan` → `customer_return_findings`. 4. (Task 9) penyebab pemasok/makloon → draf klaim.
+3. Penyebab `pelanggan` → `customer_return_findings`. 4. `claim` — penyebab pemasok/makloon → baris draf klaim
+   (`return_supplier_claim_service.step_from_fate`, idempoten per nasib).
 5. `done` + `refresh_goods_stage`. Langkah yang melempar → `failed`; "Terapkan nasib" lagi meneruskan.
 Grade jual = `grade_before` entri `return_history` retur ini di roll (cadangan: grade roll saat dinilai Finance).
 """
@@ -327,7 +328,9 @@ async def _run(ret: Dict[str, Any], fate: Dict[str, Any], actor: Dict[str, Any],
         fate = await _potong(ret, fate, actor, at)
     if fate.get("cause") == "pelanggan":
         await _finding(ret, fate, who, actor.get("id", ""), at)
-    # Task 9 — penyebab pemasok/makloon → draf klaim (`return_supplier_claim_service.upsert_from_fate`)
+    if fate.get("cause") in ("pemasok", "makloon") and steps.get("claim") != "done":   # RQC-T9 — draf klaim pihak
+        from services import return_supplier_claim_service as klaim
+        fate = await klaim.step_from_fate(ret, fate, actor, at)
     return await _set(fate["id"], at, status="done", done_at=at, error="")
 
 

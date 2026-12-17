@@ -195,6 +195,8 @@ CANONICAL_COLLECTIONS = {
     # ── RQC-T8 — nasib barang retur qc2 per roll (jenis registri `return_roll_fate_adjust`/`_writeoff`) dan temuan QC
     #    retur penyebab pelanggan (kartu pelanggan) ──
     "return_roll_fates", "customer_return_findings",
+    # ── RQC-T9 — draf klaim retur ke pemasok/makloon (`KRP-`; tanpa jurnal — retur beli memakai jurnalnya sendiri) ──
+    "return_supplier_claims",
 }
 
 # ── Alias TERLARANG → koleksi kanonik (dari bagian FORBIDDEN ENTITY_REGISTRY) ──

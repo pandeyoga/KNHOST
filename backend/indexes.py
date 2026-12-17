@@ -625,6 +625,12 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "customer_return_findings": [
         [("customer_id", A), ("at", D)],
     ],
+    # ── RQC-T9 — draf klaim retur ke pemasok/makloon (`KRP-`): daftar per PT & status, klaim per retur. Unik `number`:
+    #    UNIQUE_DOC_NUMBER_FIELDS; satu draf aktif per (retur, pihak): REQUIRED_UNIQUE_INDEXES ──
+    "return_supplier_claims": [
+        [("entity_id", A), ("status", A)],
+        [("return_id", A)],
+    ],
 }
 
 
@@ -655,6 +661,8 @@ UNIQUE_DOC_NUMBER_FIELDS = [
 ]
 # RQC-T6 — kiriman retur ke Rancamalang (`KRT-` per PT; koleksi baru → data lama tidak kembar)
 UNIQUE_DOC_NUMBER_FIELDS += [("return_manifests", "number")]
+# RQC-T9 — draf klaim retur ke pemasok/makloon (`KRP-` per PT; koleksi baru → data lama tidak kembar)
+UNIQUE_DOC_NUMBER_FIELDS += [("return_supplier_claims", "number")]
 
 
 # ── FIX-5 (B3a SCH-9, PREP-H §9) — kunci aplikasi `id` ────────────────────────────────────────────────────────
@@ -1412,6 +1420,14 @@ REQUIRED_UNIQUE_INDEXES += [
      "finder": _finder_dup(c, '{return_id:{$type:"string",$gt:""}}', '{r:"$return_id",o:"$roll_id"}', "$id")}
     for c, n, lbl in (("return_roll_fates", "uq_fate_return_roll", "satu nasib barang per retur dan roll"),
                       ("customer_return_findings", "uq_finding_return_roll", "satu temuan pelanggan per retur dan roll"))
+]
+# RQC-T9 (spec §6.2) — satu draf klaim AKTIF per (retur, jenis pihak, pihak): nasib dua roll pihak yang sama masuk satu
+# draf; diteruskan/dibatalkan → `aktif=False` (draf baru boleh lahir). Koleksi baru → data lama tidak kembar.
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "return_supplier_claims", "name": "uq_claim_return_party",
+     "label": "satu draf klaim aktif per retur dan pihak",
+     "keys": [("return_id", 1), ("party_type", 1), ("party_id", 1)], "partial": {"aktif": True},
+     "finder": _finder_dup("return_supplier_claims", '{aktif:true}', '{r:"$return_id",t:"$party_type",p:"$party_id"}')},
 ]
 
 
