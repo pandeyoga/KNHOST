@@ -222,6 +222,30 @@ describe("Pop-up Daftar kirim roll utuh", () => {
     expect(axios.post).toHaveBeenCalledWith("/api/makloon-orders/mko1/steps/1/issue-plan",
       { warehouse_id: "w1", roll_ids: ["r250", "r180", "r170"], rev: 2 });
   });
+
+  // GRG-BSK-FIX (review akhir, I1) — kolom Grade: roll BS terlihat; alasan GRADE_BS di kotak "Tidak disarankan".
+  test("grade_bs: kolom Grade (lencana BS untuk roll tambahan BS) dan alasan GRADE_BS di Tidak disarankan", async () => {
+    const saran = {
+      ...SARAN,
+      rolls: SARAN.rolls.map((r) => ({ ...r, grade: "A" })),
+      tidak_disarankan: [...SARAN.tidak_disarankan, { roll_id: "r130", roll_no: "RG-0004", length: 130, kode: "GRADE_BS",
+        alasan: "Grade BS (barang sortir) — dijual lewat Pesanan BS" }],
+      tidak_disarankan_total: 3,
+    };
+    const rolls = ROLL_PLAN.map((r) => ({ ...r, grade: r.roll_id === "r130" ? "BS" : "A" }));
+    apiGet({ plan: PLAN({ rolls }), saran });
+    await slot();
+    await klik("mko-dk-ubah");
+    const kepala = [...q("mko-dk-rolls").querySelectorAll("th")].map((th) => th.textContent);
+    expect(kepala).toEqual(["Pilih", "No. roll", "Grade", "Panjang", "Lot", "Rak"]);
+    expect(q("mko-dk-grade-r250").textContent).toBe("A");
+    expect(q("mko-dk-grade-r130").textContent).toBe("BS");
+    expect(q("mko-dk-grade-r130").querySelector("[data-tone='warning']")).not.toBeNull();
+    expect(q("mko-dk-roll-r130").checked).toBe(true);   // roll BS tambahan daftar tetap tercentang (tidak diblokir)
+    const kotak = q("mko-dk-tidak-disarankan").textContent;
+    expect(kotak).toContain("Tidak disarankan (3)");
+    expect(kotak).toContain("RG-0004 · 130 yard — Grade BS (barang sortir) — dijual lewat Pesanan BS");
+  });
 });
 
 describe("Panel daftar kirim", () => {

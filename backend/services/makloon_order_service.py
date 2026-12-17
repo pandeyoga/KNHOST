@@ -1303,7 +1303,8 @@ async def _reestimate_step(nxt: Dict[str, Any], input_qty: float, entity_id: str
     nxt["expected_byproduct_qty"] = est_next["expected_byproduct_qty"]
 
 
-async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -> None:
+async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float, *, bs_keluar: float = 0.0,
+                           unit: str = "") -> None:
     """Set input langkah berikutnya = hasil aktual langkah `seq`, lalu estimasi ulang — BERUNTUN sampai langkah
     terakhir yang belum dikirim (G1-D MK-0, N10-01: dulu hanya `seq + 1`, sehingga estimasi hasil akhir dan "barang
     akan datang" tetap angka saat SPK dibuat). Berhenti di langkah pertama yang sudah dikirim/diterima.
@@ -1311,13 +1312,34 @@ async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -
     Dipakai jalur penyelesaian langkah (terima kain & catat jasa) dan kirim bahan dengan qty ≠ rencana, supaya semuanya
     memakai rumus yang sama. Sebelum FASE T logika ini hanya ada di `receive_step`; menyalinnya akan melahirkan dua versi
     estimasi yang perlahan berbeda.
+
+    GRG-BSK-FIX (I1) — `bs_keluar` (satuan `unit`) = Σ panjang roll BS hasil langkah `seq` yang TIDAK ikut ke langkah
+    berikutnya (pengaturan `makloon.bs_lanjut_langkah` mati): bahan langkah berikutnya = `actual_out − bs_keluar`, dan
+    penjelasan estimasinya menyebut roll BS itu.
     """
     carried = float(actual_out or 0)
+    catatan_bs = ""
+    if float(bs_keluar or 0) > 0:   # GRG-BSK-FIX (I1)
+        carried = max(0.0, round(carried - float(bs_keluar), 2))
+        catatan_bs = (f"Roll BS hasil langkah {int(seq)} ({float(bs_keluar):g} {unit}".rstrip()
+                      + ") tidak ikut ke langkah ini — dijual lewat Pesanan BS (pengaturan \"Roll BS ikut ke langkah "
+                      "makloon berikutnya\" mati).")
     for nxt in sorted((s for s in order["steps"] if int(s["seq"]) > int(seq)), key=lambda s: int(s["seq"])):
         if nxt.get("status") != "pending":
             break
         await _reestimate_step(nxt, carried, order.get("entity_id") or "")
+        if catatan_bs:   # GRG-BSK-FIX (I1) — hanya langkah tepat sesudahnya
+            nxt["estimate"].setdefault("explain", []).insert(0, catatan_bs)
+            catatan_bs = ""
         carried = float(nxt.get("expected_output_qty") or 0)
+
+
+def _panjang_bs_langkah(rolls_in: List[Dict[str, Any]], kir: List[Dict[str, Any]]) -> float:
+    """GRG-BSK-FIX (I1) — Σ panjang roll grade BS hasil satu langkah: baris terima akhir (termasuk kiriman sebagian
+    yang digabung) + baris kiriman per kiriman yang sudah jadi stok. Grade dinormalkan seperti `bs_nilai.adalah_bs`."""
+    from services.bs_nilai import adalah_bs
+    baris = list(rolls_in or []) + [r for x in kir or [] for r in x.get("rolls") or []]
+    return round(sum(round(float(r.get("length") or 0), 2) for r in baris if adalah_bs(r.get("grade"))), 2)
 
 
 def _refresh_forecast(order: Dict[str, Any]) -> None:
@@ -2043,7 +2065,12 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         _tl(order, "variance", f"Step {seq}: {variance['message']}")
 
     # Rantai: set input step berikutnya = output aktual step ini (estimasi ulang berbasis GSM)
-    await _reestimate_next(order, seq, total_q)
+    # GRG-BSK-FIX (I1) — roll BS hasil langkah ini tidak ikut ke langkah berikutnya bila pengaturan PT
+    # `makloon.bs_lanjut_langkah` mati (bawaan): bahan langkah berikutnya tanpa panjang roll BS, supaya toleransi kirim
+    # 3 % tidak memblok kiriman tanpa roll BS.
+    from services import makloon_roll_saran as _saran
+    _bs_keluar = 0.0 if await _saran.bs_lanjut_langkah(entity_id) else _panjang_bs_langkah(rolls_in, kir)
+    await _reestimate_next(order, seq, total_q, bs_keluar=_bs_keluar, unit=step.get("output_unit") or "")
 
     _recompute_status_and_costing(order)
     order["claim_summary"] = mclaim.summarize(order)

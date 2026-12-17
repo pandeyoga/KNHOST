@@ -5879,7 +5879,8 @@ Router:      routers/makloon_daftar_kirim.py (prefix /api):
              POST …/issue-plan/issue {alasan_selisih?, rev?}              (makloon_order.issue; idempoten Idempotency-Key)
 Key Fields:  id, nomor, mko_id, mko_number, step_seq (int), entity_id, warehouse_id, product_id, product_name, unit,
              makloon_id, makloon_name,
-             rolls[{roll_id, roll_no, epc, length, lot, bin_code, asal: saran|tambahan}] (urut rak lalu nomor roll),
+             rolls[{roll_id, roll_no, epc, length, lot, bin_code, grade, asal: saran|tambahan}] (urut rak lalu nomor
+               roll; `grade` sejak GRG-BSK-FIX — kolom Grade layar, roll BS terlihat),
              saran{roll_ids, total_qty, status, dibuat_pada}|null (potret saran asli),
              status draft|loading|checked|issued|cancelled, aktif: true (field DIHAPUS saat issued/cancelled),
              rev (int; naik tiap simpan), session_id|null, check{…}|null, checks_riwayat[≤ 20],
@@ -5928,6 +5929,10 @@ Field baru (hanya tulisan baru) bila kiriman dari gudang sendiri di luar toleran
   langsung = pelaku ber-izin `makloon_order.approve_issue_deviation` + `deviation_reason` (MakloonIssueIn, ≥ 5 huruf).
   Riwayat SPK: event `issue_deviation_approved`. Terusan dari mitra (`sent_from`) tidak dinilai.
 Pengaturan:  `makloon.toleransi_kirim_pct` (pct, bawaan 3, 0–50, global/PT, Pusat Pengaturan › Pembelian › Makloon: kirim bahan).
+             GRG-BSK-FIX — `makloon.bs_lanjut_langkah` (bool, bawaan MATI, global/PT, sub-judul sama, izin `makloon.configure`):
+             mati = roll grade BS tidak disarankan (kode `GRADE_BS` di "Tidak disarankan"; tetap boleh ditambah manual) dan
+             bahan langkah berikutnya = hasil langkah − Σ panjang roll BS (`_reestimate_next`, penjelasan estimasi
+             menyebutnya); hidup = cara lama (BS ikut disarankan & dihitung).
 Izin:        `makloon_order.approve_issue_deviation` "Setujui kirim bahan di luar toleransi" (bawaan admin, manager, finance).
 ```
 

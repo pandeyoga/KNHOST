@@ -1551,6 +1551,10 @@
    "pembelian",
    "makloon-kirim"
   ],
+  "makloon.bs_lanjut_langkah": [
+   "pembelian",
+   "makloon-kirim"
+  ],
   "amendment.approval_threshold_amount": [
    "retur-koreksi",
    "koreksi"

@@ -12,6 +12,10 @@
  *
  * Mengubah daftar yang sudah ada membawa `rev` yang dilihat saat pop-up dibuka; daftar yang berubah di tempat lain →
  * 409 "muat ulang", dan layar induk memuat ulang daftar & SPK (`onStale`).
+ *
+ * GRG-BSK-FIX (review akhir, I1) — kolom Grade: roll BS (barang sortir) tampil dengan lencana "BS". Bila pengaturan PT
+ * "Roll BS ikut ke langkah makloon berikutnya" mati, server tidak menyarankan roll BS (kotak "Tidak
+ * disarankan", alasan GRADE_BS); roll BS tetap bisa ditambah manual (lencana "tambahan").
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ListChecks, ScanLine, Send } from "lucide-react";
@@ -96,11 +100,12 @@ export default function MkoDaftarKirimModal({
     const isi = (r) => m.set(r.id, { ...m.get(r.id), ...r });
     if (daftar && daftar.warehouse_id === wh) {
       (daftar.rolls || []).forEach((r) => isi({ id: r.roll_id, roll_no: r.roll_no, length: Number(r.length) || 0,
-        lot: r.lot, bin_code: r.bin_code, tetap: true }));
+        lot: r.lot, bin_code: r.bin_code, grade: r.grade, tetap: true }));
     }
-    pool.forEach((r) => isi({ id: r.id, roll_no: r.roll_no, length: Number(r.length_remaining) || 0, lot: r.lot }));
+    pool.forEach((r) => isi({ id: r.id, roll_no: r.roll_no, length: Number(r.length_remaining) || 0, lot: r.lot,
+      grade: r.grade }));
     (saran?.rolls || []).forEach((r) => isi({ id: r.id, roll_no: r.roll_no, length: Number(r.length) || 0, lot: r.lot,
-      bin_code: r.bin_code, tetap: true }));
+      bin_code: r.bin_code, grade: r.grade, tetap: true }));
     return m;
   }, [daftar, wh, pool, saran]);
   const selSet = new Set(sel);
@@ -216,6 +221,7 @@ export default function MkoDaftarKirimModal({
                 <tr className="text-left text-kn-text-2">
                   <th className="px-2 py-1"><span className="sr-only">Pilih</span></th>
                   <th className="px-2 py-1">No. roll</th>
+                  <th className="px-2 py-1">Grade</th>
                   <th className="px-2 py-1 text-right">Panjang</th>
                   <th className="px-2 py-1">Lot</th>
                   <th className="px-2 py-1">Rak</th>
@@ -231,6 +237,11 @@ export default function MkoDaftarKirimModal({
                     <td className="px-2 py-1 font-semibold">
                       {b.roll_no || "—"}
                       {!b.tetap && <StatusBadge className="ml-1" tone="info" icon="tag" label="tambahan" />}
+                    </td>
+                    <td className="px-2 py-1" data-testid={`mko-dk-grade-${b.id}`}>
+                      {String(b.grade || "").toUpperCase() === "BS"
+                        ? <StatusBadge tone="warning" icon="alert" label="BS" title="Barang sortir — biasanya dijual lewat Pesanan BS" />
+                        : (b.grade || "—")}
                     </td>
                     <td className="px-2 py-1 text-right tabular-nums">{formatQty(b.length)} {unit}</td>
                     <td className="px-2 py-1">{b.lot || "—"}</td>

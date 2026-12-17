@@ -281,6 +281,9 @@ GRG1_KUNCI = 1
 # juga terbuka bagi pemegang izin `accounting` (U14, `VIEW_RESOURCE_OVERRIDES`).
 BSK1_KUNCI = 2
 BSK8_KUNCI = 1   # BSK-T8 — `insentif.hitung_penjualan_bs` (izin `incentive.configure`)
+# GRG-BSK-FIX (review akhir, I1) — `makloon.bs_lanjut_langkah` (roll BS ikut ke langkah makloon berikutnya), berizin
+# `makloon.configure` (bukan `settings.manage`): hanya U04 (jumlah registri).
+GRGBSK_FIX_KUNCI = 1
 # BSK-T10 — aksi kontrol dua orang `hapus_bs` (penghapusan barang BS, bernominal) menambah
 # `kontrol.hapus_bs.min_orang` dan `kontrol.hapus_bs.batas_nominal`, berizin `settings.manage`.
 BSK10_KUNCI_KONTROL = 2
@@ -373,7 +376,8 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + G3E2_KUNCI + G3E1_KUNCI + G4E_KUNCI + G4B_KUNCI_KONTROL + G5D_KUNCI + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6C_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
         + GRG1_KUNCI \
-        + BSK1_KUNCI + BSK8_KUNCI + BSK10_KUNCI_KONTROL
+        + BSK1_KUNCI + BSK8_KUNCI + BSK10_KUNCI_KONTROL \
+        + GRGBSK_FIX_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

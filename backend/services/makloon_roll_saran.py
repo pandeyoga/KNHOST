@@ -7,6 +7,8 @@ Greige tidak dipotong: dari roll yang layak dipilih himpunan roll utuh yang juml
 * `pilah_roll` — SATU-SATUNYA pemilah roll layak/ditolak (saran dan validasi simpan daftar kirim memakainya).
 * `pilih_roll_utuh` — hitungan murni tanpa I/O.
 * `saran_untuk_langkah` — jawaban `GET /makloon-orders/{id}/steps/{seq}/roll-suggestion`.
+* `bs_lanjut_langkah` — GRG-BSK-FIX (I1): pengaturan PT `makloon.bs_lanjut_langkah` (bawaan mati = roll grade BS tidak
+  disarankan dan tidak dihitung ke bahan langkah berikutnya; dijual lewat Pesanan BS).
 """
 import math
 from typing import Any, Dict, List, Optional, Tuple
@@ -30,7 +32,17 @@ ALASAN = {
     "PANJANG_BELUM_TERVERIFIKASI": "panjang belum terverifikasi — ukur dulu",
     "PANJANG_KOSONG": "panjang kosong — ukur dulu",
     "SATUAN_BERBEDA": "satuan roll {unit} berbeda dari satuan bahan {base}",
+    # GRG-BSK-FIX (I1) — bukan penolakan: roll BS tidak disarankan, tetapi boleh ditambahkan manual ke daftar kirim.
+    "GRADE_BS": "Grade BS (barang sortir) — dijual lewat Pesanan BS",
 }
+# GRG-BSK-FIX (I1) — pengaturan per PT: roll BS ikut ke langkah makloon berikutnya (bawaan mati).
+K_BS_LANJUT = "makloon.bs_lanjut_langkah"
+
+
+async def bs_lanjut_langkah(entity_id: str) -> bool:
+    """`makloon.bs_lanjut_langkah` PT `entity_id`, dibaca SAAT AKSI. Galat baca → bawaan registri (mati)."""
+    from services.nilai_pengaturan import nilai
+    return bool(await nilai(K_BS_LANJUT, entity_id or ""))
 
 
 def _kosong(kandidat: List[Dict[str, Any]], target: float, bawah: float, atas: float, status: str,
@@ -88,12 +100,17 @@ def _urut_preferensi(rolls: List[Dict[str, Any]], own_ids: List[str]) -> List[Di
 
 
 async def pilah_roll(order: Dict[str, Any], step: Dict[str, Any], warehouse_id: str, rolls: List[Dict[str, Any]],
-                     own_ids: List[str]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+                     own_ids: List[str], *, kecualikan_bs: bool = False
+                     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """`(layak, ditolak)` — dokumen roll mentah → daftar urut preferensi. Pemeriksaan pertama yang gagal menentukan
     `kode`: PANJANG_KOSONG, PANJANG_BELUM_TERVERIFIKASI, SATUAN_BERBEDA, TANPA_TAG, TERTAHAN (`block_reason`).
+    GRG-BSK-FIX (I1) — `kecualikan_bs` (saran, pengaturan `makloon.bs_lanjut_langkah` mati): roll grade BS yang lolos
+    semua pemeriksaan di atas → `GRADE_BS` (tidak disarankan). Validasi simpan daftar kirim memanggil tanpa
+    `kecualikan_bs`: roll BS tetap boleh ditambahkan manual.
 
     `layak` item = `{id, roll_no, length, unit, epc, lot, dye_lot, grade, bin_code, cadangan_spk_ini}`;
     `ditolak` item = `{roll_id, roll_no, length, kode, alasan, http}`."""
+    from services.bs_nilai import adalah_bs
     from services.handheld_tasks import epc_map
     rolls = _urut_preferensi(list(rolls), own_ids)
     epc = await epc_map([r["id"] for r in rolls])
@@ -117,6 +134,8 @@ async def pilah_roll(order: Dict[str, Any], step: Dict[str, Any], warehouse_id: 
                                owner_entity_id=order.get("entity_id"), own_lock_ids=own_ids)
             if bad:
                 kode, alasan, http = "TERTAHAN", bad[1], bad[0]
+            elif kecualikan_bs and adalah_bs(r.get("grade")):   # GRG-BSK-FIX (I1)
+                kode, alasan, http = "GRADE_BS", ALASAN["GRADE_BS"], 409
         if kode:
             ditolak.append({"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "length": panjang, "kode": kode,
                             "alasan": alasan, "http": http})
@@ -154,7 +173,9 @@ async def saran_untuk_langkah(mko_id: str, seq: int, warehouse_id: str = "") -> 
          "status": {"$nin": STATUS_TAK_TAMPIL}}, {"_id": 0}).sort(
         [("received_date", 1), ("created_at", 1), ("roll_no", 1)]).to_list(MAKS_BACA_ROLL + 1)
     terpotong = len(rows) > MAKS_BACA_ROLL
-    layak, ditolak = await pilah_roll(order, step, wh, rows[:MAKS_BACA_ROLL], own)
+    # GRG-BSK-FIX (I1) — pengaturan mati: roll BS tidak disarankan (kotak "Tidak disarankan", kode GRADE_BS).
+    kecualikan_bs = not await bs_lanjut_langkah(order.get("entity_id") or "")
+    layak, ditolak = await pilah_roll(order, step, wh, rows[:MAKS_BACA_ROLL], own, kecualikan_bs=kecualikan_bs)
     pct = await _tol.toleransi_pct(order.get("entity_id") or "")
     h = pilih_roll_utuh(layak, target, pct, terpotong=terpotong)
     pilih = set(h["roll_ids"])

@@ -335,6 +335,7 @@ async def simpan(mko_id: str, seq: int, *, warehouse_id: str, roll_ids: List[str
     dari_saran = set((saran or {}).get("roll_ids") or [])
     rolls = sorted(({"roll_id": x["id"], "roll_no": x["roll_no"], "epc": x["epc"], "length": x["length"],
                      "lot": x.get("lot") or "", "bin_code": x.get("bin_code") or "",
+                     "grade": x.get("grade") or "",   # GRG-BSK-FIX (I1) — kolom grade layar (roll BS terlihat)
                      "asal": "saran" if x["id"] in dari_saran else "tambahan"} for x in layak),
                    key=lambda r: (r["bin_code"] or "", r["roll_no"] or ""))
     by, now = _nama(actor), now_iso()

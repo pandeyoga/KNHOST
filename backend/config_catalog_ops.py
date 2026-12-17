@@ -1249,3 +1249,18 @@ E("makloon.toleransi_kirim_pct", group="pembelian", section="makloon-kirim", typ
          "toleransi\" menyetujuinya dengan alasan. Kain yang diteruskan dari mitra ke mitra berikutnya tidak dinilai.",
   example="3 % · SPK 5.000 yard → 4.850–5.150 yard langsung tercatat; 4.800 yard perlu persetujuan",
   consumers=("services/makloon_kirim_toleransi.py:toleransi_pct",))
+# GRG-BSK-FIX (review akhir GRG × BSK, I1) — roll BS hasil langkah makloon ikut ke langkah berikutnya atau tidak.
+# Menyimpang dari standar §2.1 (bawaan = perilaku hari ini, yaitu ikut): keputusan pengendali 17 Des 2026 mengikuti
+# keputusan pemilik 11–14 (16 Des) — BS dari makloon bernilai 0 dan dijual lewat Pesanan BS. Pemilik bisa membaliknya per
+# PT. Tidak bertanggal: dibaca saat aksi (saran roll daftar kirim, target langkah berikutnya saat hasil diterima).
+E("makloon.bs_lanjut_langkah", group="pembelian", section="makloon-kirim", type="bool", default=False,
+  scopes=G, permission=_MAKLOON_PERM, bertanggal=False, risk="medium",
+  label="Roll BS ikut ke langkah makloon berikutnya",   # penjaga teks T1: label ≤ 45 huruf; kalimat lengkap di help
+  help="Roll BS (barang sortir) ikut dikirim ke langkah makloon berikutnya. "
+       "Mati = roll grade BS hasil langkah makloon tidak diteruskan ke mitra berikutnya: roll BS tidak disarankan di "
+       "daftar kirim roll utuh dan panjangnya tidak dihitung ke jumlah bahan langkah berikutnya — roll BS dijual lewat "
+       "Pesanan BS. Roll BS tetap bisa ditambahkan manual ke daftar kirim.",
+  impact="Mengubah saran roll daftar kirim dan jumlah bahan (target toleransi kirim) langkah makloon berikutnya yang "
+         "dihitung saat hasil langkah sebelumnya diterima. Langkah yang sudah dikirim tidak berubah.",
+  example="Mati · hasil tenun 950 yard (900 A + 50 BS) → bahan langkah celup 900 yard; hidup → 950 yard",
+  consumers=("services/makloon_roll_saran.py:bs_lanjut_langkah",))
