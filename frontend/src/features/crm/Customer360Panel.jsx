@@ -35,6 +35,7 @@ import { useEntityScope } from "../../context/EntityScopeContext";
 import DormancyBadge from "./dormancy/DormancyBadge";
 import VerificationCardSlot from "./verification/VerificationCardSlot";   // PLB-T10
 import { entityShortById } from "../../utils/entityLabel";
+import CustomerReturnFindings from "./CustomerReturnFindings";   // RQC-T12 — temuan QC retur
 
 /** MN-T3 — bagian kartu (urutan tampil). `sec` = kunci `sections_allowed` server (izin sumber, K-18).
  *  G4-A (E2) — "Pesanan & Surat Jalan" pertama dan bawaan saat kartu dibuka. */
@@ -222,6 +223,8 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
           </div>
         )}
       </div>
+
+      {can(perms, "customer", "view") && <CustomerReturnFindings customerId={data.id} />}
 
       {isCard ? body : (
         /* CR-T5 — dua kolom mulai 1280 px; di 1024 px ditumpuk supaya tabel bagian memakai lebar penuh. */

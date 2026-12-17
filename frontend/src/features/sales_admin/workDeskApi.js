@@ -312,6 +312,10 @@ export const FINANCE_QUEUE_TARGET = {
   nota_batal_item: { view: "orders", nav_id: "sales-orders", focus_type: "sales_order", number_key: "order_number" },
   // Cek UI UAT v3 (S14) — retur selesai QC: buka detail retur (panel Kompensasi) di menu Retur.
   retur_putus_nilai: { view: "returns", nav_id: "returns-hub", focus_type: "sales_return" },
+  // RQC-T12 — antrean Finance retur qc2: membuka retur (klaim membuka retur asalnya; tab Klaim = pekerjaan Task 13).
+  retur_qc2_proses_uang: { view: "returns", nav_id: "returns-hub", focus_type: "sales_return" },
+  retur_ongkir_tagih:    { view: "returns", nav_id: "returns-hub", focus_type: "sales_return" },
+  retur_klaim_periksa:   { view: "returns", nav_id: "returns-hub", focus_type: "sales_return", focus_key: "return_id" },
   // Cek UI UAT v3 (S12) — sample berbayar menunggu ACC bayar → detail di Pesanan Sample ([Setujui Pembayaran]).
   sample_acc_bayar: { view: "sample-orders", nav_id: "sample-orders", focus_type: "sample_order" },
   // Kas & Bank 3 (Tugas 4b) — rekening tunai jatuh tempo opname: "Buka layar penuh" → Opname Kas tersaring ke rekening

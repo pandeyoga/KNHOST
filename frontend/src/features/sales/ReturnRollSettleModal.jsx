@@ -12,11 +12,18 @@ import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { SettleValuePanel } from "./ReturnSettleModal";
 import CashAccountField from "../../components/CashAccountField";   // PK-20 — rekening kas refund tunai
+import useIntentKey from "../../hooks/useIntentKey";
+import { moneyPost } from "../../utils/moneyRequest";
+import { can } from "../../config/roles";
+import { isQc2 } from "./returns/qc2Labels";   // RQC-T12
 
 const NEGO = ["cutloss", "discount"];
 const qty = (v, unit) => (v ? `${formatQty(v)} ${unit || ""}` : "—");
 
-export default function ReturnRollSettleModal({ ret, open, onClose, onDone }) {
+export default function ReturnRollSettleModal({ ret, currentUser, open, onClose, onDone }) {
+  // RQC-T12 — retur qc2: Finance (`sales_return.post`) yang menyimpan; tanpa izin dialog hanya bisa dibaca.
+  const readOnly = isQc2(ret) && !can(currentUser?.permissions, "sales_return", "post");
+  const intent = useIntentKey("retur-roll");
   const [state, setState] = useState(null);
   const [loadErr, setLoadErr] = useState("");
   const [dec, setDec] = useState({});
@@ -76,13 +83,15 @@ export default function ReturnRollSettleModal({ ret, open, onClose, onDone }) {
   const openRows = rows.filter((r) => !r.settled?.outcome);
 
   async function confirm() {
+    if (busy || readOnly) return;   // klik ganda / tanpa izin
     setBusy(true); setErr("");
     try {
-      await axios.post(`${API}/sales-returns/${ret.id}/roll-settlement`, {
+      const body = {
         rolls: chosen, payout: hasNego ? payout : "", refund_account_code: hasRefund ? refundAccount : "",
         ...(hasRefund && refundAccountId ? { refund_account_id: refundAccountId } : {}),
         decision_note: decisionNote, notes,
-      });
+      };
+      await intent.send(body, (k) => moneyPost(`${API}/sales-returns/${ret.id}/roll-settlement`, body, k));
       if (onDone) await onDone();
       onClose();
     } catch (e) {
@@ -101,10 +110,11 @@ export default function ReturnRollSettleModal({ ret, open, onClose, onDone }) {
           {err && <p role="alert" className="mb-2 rounded-md bg-[#FDECEC] px-2.5 py-1.5 text-[12px] text-[#A8221A]" data-testid="roll-settle-error">{err}</p>}
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button>
-            <button type="button" data-testid="roll-settle-confirm" className="primary-button" disabled={busy || !chosen.length || !!pv?.blocked || pvBusy || !pv}
+            {readOnly && <span className="mr-auto text-[12px] text-[#6B6B73]" data-testid="roll-settle-readonly">Hanya Finance (izin posting retur) yang dapat menyimpan penyelesaian.</span>}
+            {!readOnly && <button type="button" data-testid="roll-settle-confirm" className="primary-button" disabled={busy || !chosen.length || !!pv?.blocked || pvBusy || !pv}
               onClick={confirm}>
               {busy ? <Loader2 size={13} className="spin" /> : <CheckCircle2 size={13} />} Simpan penyelesaian ({chosen.length} roll)
-            </button>
+            </button>}
           </div>
         </>
       )}>
