@@ -1,0 +1,125 @@
+{
+  "judul": "Flow Krusial Sales",
+  "subjudul": "Toko · Pesanan & kredit · Harga khusus · Bayar dulu · Kirim · Menagih · Batal & retur",
+  "dasar_kode": "main db0c7fd7 (15 Des 2026)",
+  "catatan_akses": "Yang bisa Anda kerjakan ditentukan IZIN pada peran akun Anda, bukan nama perannya. Peran bisa kustom: Admin mengatur izin di Pengaturan › Pengguna & Hak Akses › Peran & Hak Akses. Tombol yang tidak tampil berarti izinnya tidak ada di peran Anda — minta Admin. Peran bawaan Sales hanya melihat toko dan pesanan miliknya sendiri; Admin Sales melihat semua pesanan di PT penugasannya. Kontrol dua orang tetap: yang mengajukan harga khusus tidak bisa memutusnya sendiri.",
+  "izin": [
+    [
+      "Buat pesanan (SO) di POS",
+      "Pesanan Penjualan (SO) › Buat"
+    ],
+    [
+      "Ajukan harga khusus · catat tindak lanjut tagih",
+      "Pesanan Penjualan (SO) › Ubah"
+    ],
+    [
+      "Putuskan harga khusus pada SO",
+      "Pesanan Penjualan (SO) › Setujui"
+    ],
+    [
+      "Ajukan izin kredit",
+      "Izin Kredit › Buat"
+    ],
+    [
+      "Putuskan izin kredit",
+      "Izin Kredit › Setujui"
+    ],
+    [
+      "Periksa SO & lepas ke gudang",
+      "Pesanan Penjualan (SO) › Verifikasi · Konfirmasi"
+    ],
+    [
+      "Lapor bayar CBD/DP",
+      "Lapor Bayar Pelanggan › Buat"
+    ],
+    [
+      "Terima / tolak lapor bayar",
+      "Lapor Bayar Pelanggan › Putuskan"
+    ],
+    [
+      "Tandai pesanan diterima",
+      "Pesanan Penjualan (SO) › Serahkan / kirim"
+    ],
+    [
+      "Ajukan batal / tutup sisa",
+      "Pesanan Penjualan (SO) › Batalkan"
+    ],
+    [
+      "Putuskan batal / tutup sisa",
+      "Pesanan Penjualan (SO) › Setujui pembatalan & tutup sisa pesanan"
+    ],
+    [
+      "Buat retur penjualan",
+      "Retur Penjualan › Buat"
+    ],
+    [
+      "Buat / ubah toko",
+      "Pelanggan › Buat · Ubah"
+    ],
+    [
+      "Putuskan verifikasi toko",
+      "Pelanggan › Putuskan verifikasi toko"
+    ],
+    [
+      "Pindah sales · putuskan pegang toko lepas",
+      "Tim Sales: Target, Insentif & Penugasan › Tugaskan"
+    ]
+  ],
+  "rutinitas": [
+    [
+      "Sales · pagi",
+      "Meja Saya: Giliran saya · Pesanan saya menunggu · Disetujui — konfirmasi ke pelanggan · Ditolak / dibatalkan. Lalu Keuangan › Piutang › Penagihan & Penerimaan: siapa yang perlu diingatkan hari ini."
+    ],
+    [
+      "Sales · siang",
+      "POS → pesanan baru. Pelanggan tanya barangnya: buka SO → panel Perjalanan Pesanan. Pelanggan kirim bukti transfer CBD/DP → Lapor bayar di SO."
+    ],
+    [
+      "Sales · sore",
+      "Penagihan & Penerimaan: janji bayar hari ini ditepati? Catat tindak lanjut. Meja Saya › Ditolak / dibatalkan: hubungi pelanggan."
+    ],
+    [
+      "Admin Sales · pagi",
+      "Meja Admin Sales › Perlu diperiksa & dilepas ke gudang (tertua dulu) → Periksa & lepas. Lalu Ditahan — siap dilepas."
+    ],
+    [
+      "Admin Sales · siang",
+      "Perlu dipenuhi (kurang stok) → Atur pemenuhan. Harga khusus ditolak → kejar sales. Verifikasi toko. Siap cetak Surat Jalan / Invoice."
+    ],
+    [
+      "Admin Sales · sore",
+      "Jatuh tempo & pengingat · Retur · pesanan Dikirim yang belum ada bukti terima · tidak ada pesanan Menunggu bayar yang batasnya hari ini tanpa laporan."
+    ]
+  ],
+  "perubahan": [
+    [
+      "Pelanggan = toko yang jelas",
+      "Nama toko/brand wajib dan berbeda dari nama PIC. Tanpa nama toko yang sah, toko tidak bisa dipesankan."
+    ],
+    [
+      "Satu toko, satu sales pemegang",
+      "Sales hanya bisa memesan untuk toko yang ia pegang. Toko milik sales lain atau toko lepas terkunci di pemilih — pakai Ajukan pegang."
+    ],
+    [
+      "Pemilih toko baru",
+      "Cari nama toko, kode, kota, atau HP. Tiap baris menampilkan Dipegang: … dan Belanja terakhir."
+    ],
+    [
+      "Verifikasi toko",
+      "Kirim foto depan toko + lokasi dari kartu pelanggan; diputus Admin Sales (orang lain). Wajib atau tidak = pengaturan PT (bawaan tidak wajib)."
+    ],
+    [
+      "Pergerakan Pelanggan",
+      "Penjualan › Pelanggan › Pergerakan Pelanggan: toko dipegang, belanja, tanpa belanja, pindah masuk/keluar per sales."
+    ],
+    [
+      "Angka lama tetap milik pembuat pesanan",
+      "Toko dipindah ke sales lain: capaian, komisi, dan piutang pesanan lama tetap milik sales yang membuat pesanan."
+    ],
+    [
+      "Lonceng langsung",
+      "Notifikasi masuk tanpa muat ulang (penanda Langsung di bilah atas). Daftar Pesanan dan Meja masih perlu dimuat ulang."
+    ]
+  ],
+  "alur": []
+}

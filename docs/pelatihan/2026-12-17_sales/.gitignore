@@ -1,0 +1,5 @@
+# PNG asli uji jalan (salinan JPEG ringan ada di gambar/)
+uji/hasil/**/*.png
+# berkas antara pembangun deck
+src/ppt/data.json
+src/ppt/alur/*.html
