@@ -40,6 +40,18 @@ memakai `roll_service.rebuild_balance` (jalur kode yang sama dengan aplikasi).
 TETAP: produk, roll/stok, gudang, akun & pemetaan, pengaturan, pengguna & izin, pembelian, makloon, antar-PT,
 kas kecil & kas non-penjualan, penggajian, audit log, nomor urut.
 
+RQC (retur QC dua tahap, `flow="qc2"`; perbaikan review akhir I3) — ikut dihapus bersama returnya: nilai dalam perjalanan
+(`return_transit_values`, buku pembantu akun 1-1320), kiriman ke Rancamalang yang semua rollnya milik retur terhapus
+(`return_manifests`), nasib barang (`return_roll_fates`), temuan QC pelanggan (`customer_return_findings`), draf klaim
+pemasok (`return_supplier_claims`), penurunan nilai grade (`return_grade_impairments`), beserta jurnalnya (pendaratan /
+penghapusan transit + pembaliknya, biaya kiriman, koreksi panjang QC, penurunan nilai, hapus-buku, ongkir retur lama).
+Roll anak karantina retur (pelanggan memotong sendiri) DIHAPUS — induknya kembali utuh dari jalur pesanan; dulu anak ikut
+"dipulihkan" sebagai stok bernilai padahal jurnal nilainya dihapus. PERIKSA MANUAL (mode terapkan DITOLAK sampai
+dibereskan): retur beli yang lahir dari retur jual, potongan cutloss retur, kiriman yang mencampur roll retur terhapus
+dan retur yang tetap, roll retur yang sudah dipesan/dijual lagi ke pesanan yang TIDAK dihapus.
+Sesudah `--terapkan` skrip membandingkan selisih per PT (nilai roll − saldo persediaan; Σ nilai dalam perjalanan −
+saldo 1-1320) sebelum dan sesudah: pembersihan tidak boleh menggeser keduanya (keluar kode 1 bila bergeser).
+
 Mode bawaan = CEK. Perubahan hanya dengan `--terapkan`. Idempoten.
 """
 import argparse
@@ -68,7 +80,19 @@ MUTASI_TETAP = {"initial_stock", "inbound_receiving", "qc_accept", "transfer_in"
 # Jurnal yang boleh dihapus (awalan source_type). Pembelian/makloon/gaji/saldo awal/antar-PT tidak termasuk.
 JURNAL_BOLEH = ("shipment_", "sales_", "credit_note", "cash_transaction", "cash_holding", "cash_deposit",
                 "payment_variance", "incentive", "penalty", "ar_", "store_credit", "sample_", "so_", "delivery",
-                "customer_", "deposit", "roll_cut", "cut_waste")
+                "customer_", "deposit", "roll_cut", "cut_waste",
+                # RQC (I3) — jurnal turunan retur jual (hanya yang menunjuk dokumen terhapus yang menjadi calon):
+                # pendaratan/penghapusan transit 1-1320 (+ `_reversal`), biaya kiriman ke Rancamalang, koreksi panjang
+                # hasil QC, penurunan nilai grade, hapus-buku roll retur dibuang, ongkir retur alur lama.
+                "return_transit", "return_manifest", "return_qc_qty_adjust", "return_grade_impairment",
+                "inventory_writeoff", "return_logistics")
+#: RQC (I3) — field roll yang ditulis langkah retur/nasib QC; dicabut saat roll dipulihkan ke keadaan sebelum dijual.
+FIELD_RETUR_ROLL = ("return_id", "return_intake", "return_restore", "return_history", "returned_identity",
+                    "returned_from_customer_ids", "released_at", "released_by", "return_fate_id", "writeoff_amount",
+                    "writeoff_at", "writeoff_unit_cost", "writeoff_base_unit_cost", "grade_impairment_amount",
+                    "regraded_from", "regraded_at")
+#: status retur beli yang tidak lagi memegang barang/jurnal (retur beli lain dari retur jual = periksa manual)
+PR_TUTUP = ("cancelled", "rejected", "void")
 # Koleksi antrean/notifikasi yang dipindai token (id/nomor dokumen terhapus).
 KOLEKSI_PINDAI = ("notifications", "ai_insights", "todo_tasks", "sys_wa_outbox", "document_deliveries",
                   "esign_requests", "ai_action_proposals", "finance_cases", "handheld_requests")
@@ -130,6 +154,8 @@ class Rencana:
         self.roll_pulih: List[Dict[str, Any]] = []
         self.roll_anak: List[Dict[str, Any]] = []
         self.roll_resv: List[Dict[str, Any]] = []
+        self.roll_hapus: List[Dict[str, Any]] = []   # RQC (I3) — roll anak karantina retur (dihapus, bukan dipulihkan)
+        self.periksa: List[str] = []                 # RQC (I3) — keadaan yang tidak aman dibersihkan otomatis
         self.pindai: Dict[str, List[Any]] = {}
         self.bank_lines: List[str] = []
 
@@ -143,6 +169,37 @@ class Rencana:
         self.del_ids |= _ids(docs, id_key)
         self.del_nums |= _nums(docs, *num_keys)
         return docs
+
+
+async def rqc(r: Rencana, ret_ids: Set[str], cust: Set[str]) -> None:
+    """RQC (I3) — dokumen turunan retur jual pemeriksaan dua tahap (dan retur beli dari retur jual) untuk retur terhapus.
+    Jurnalnya ikut lewat jalur calon jurnal (`source_id` = id dokumen, `<id>:<sufiks>`, atau id jurnal di dokumen)."""
+    ret_in = {"$in": list(ret_ids)}
+    c_in = {"$in": list(cust)}
+    await r.tambah("return_transit_values", {"return_id": ret_in}, num_keys=())
+    await r.tambah("return_roll_fates", {"return_id": ret_in}, num_keys=())
+    await r.tambah("customer_return_findings", {"$or": [{"return_id": ret_in}, {"customer_id": c_in}]}, num_keys=())
+    await r.tambah("return_supplier_claims", {"return_id": ret_in})
+    await r.tambah("return_grade_impairments", {"return_id": ret_in}, num_keys=())
+    kiriman = []
+    for m in await _find("return_manifests", {}, {"id": 1, "number": 1, "rolls": 1, "origin": 1}):
+        asal = {x.get("return_id") for x in m.get("rolls") or [] if x.get("return_id")}
+        if asal and asal <= ret_ids:
+            kiriman.append(m["id"])
+        elif asal & ret_ids:
+            r.periksa.append(f"kiriman retur {m.get('number') or m['id']} memuat roll retur yang dihapus DAN roll retur "
+                             "yang tetap — keluarkan roll retur terhapus dari kiriman itu dulu")
+        elif not asal and (m.get("origin") or {}).get("customer_id") in cust:
+            kiriman.append(m["id"])   # draf kosong dari toko pelanggan terhapus
+    await r.tambah("return_manifests", {"id": {"$in": kiriman}})
+    for p in await _find("purchase_returns", {"origin_sales_return_id": ret_in, "status": {"$nin": list(PR_TUTUP)}},
+                         {"id": 1, "number": 1, "status": 1, "origin_sales_return_id": 1}):
+        r.periksa.append(f"retur beli {p.get('number') or p['id']} ({p.get('status')}) lahir dari retur jual "
+                         f"{p.get('origin_sales_return_id')} — barang & jurnalnya milik pembelian; batalkan/bereskan dulu")
+    for x in await _find("inventory_rolls", {"cutloss_piece.return_id": ret_in},
+                         {"id": 1, "roll_no": 1, "cutloss_piece": 1}):
+        r.periksa.append(f"potongan cutloss retur {x.get('roll_no') or x['id']} (retur "
+                         f"{(x.get('cutloss_piece') or {}).get('return_id')}) — pemecahan roll tidak dibalik otomatis")
 
 
 async def susun(lindungi_sejak: str) -> Rencana:
@@ -168,6 +225,7 @@ async def susun(lindungi_sejak: str) -> Rencana:
     ret = await r.tambah("sales_returns", {"$or": [{"order_id": so_in}, {"customer_id": c_in}]})
     ret_ids = _ids(ret)
     ret_in = {"$in": list(ret_ids)}
+    await rqc(r, ret_ids, cust)
     await r.tambah("wms_tasks", {"$or": [{"order_id": so_in}, {"source_id": ret_in}, {"return_id": ret_in}]},
                    num_keys=())
     await r.tambah("rfid_verify_sessions", {"order_id": so_in}, num_keys=())
@@ -312,10 +370,18 @@ async def susun(lindungi_sejak: str) -> Rencana:
                             {"roll_id": 1})
     anak_ids = {m["roll_id"] for m in cut_moves}
     for x in rolls:
-        if x["id"] in anak_ids and x.get("parent_roll_id"):
+        intake = x.get("return_intake") or {}
+        if intake.get("mode") == "child" and intake.get("return_id") in ret_ids:
+            r.roll_hapus.append(x)   # RQC (I3) — anak karantina retur: induknya kembali utuh lewat jalur pesanan
+        elif x["id"] in anak_ids and x.get("parent_roll_id"):
             r.roll_anak.append(x)
         else:
             r.roll_pulih.append(x)
+    for x in r.roll_pulih + r.roll_hapus:   # RQC (I3) — roll retur yang sudah dipesan/dijual lagi ke pesanan yang tetap
+        ref = x.get("reserved_ref") or x.get("committed_to") or {}
+        if isinstance(ref, dict) and ref.get("type") == "sales_order" and ref.get("id") not in so_ids:
+            r.periksa.append(f"roll {x.get('roll_no') or x['id']} sudah dipesan pesanan {ref.get('id')} yang TIDAK "
+                             "dihapus — lepaskan dulu")
     r.roll_resv = await _find("inventory_rolls", {"length_reservations.ref.id": so_in},
                               {"id": 1, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1,
                                "length_reservations": 1})
@@ -323,11 +389,12 @@ async def susun(lindungi_sejak: str) -> Rencana:
     r.mutasi = await _find("inventory_movements", {
         "movement_type": {"$nin": list(MUTASI_TETAP)},
         "$or": [{"source_document": {"$in": toks_mov}}, {"reference_id": so_in}, {"ref_id": {"$in": list(so_ids | ret_ids)}},
-                {"roll_id": {"$in": [x["id"] for x in r.roll_anak]}}]},
+                {"roll_id": {"$in": [x["id"] for x in r.roll_anak + r.roll_hapus]}}]},
         {"id": 1, "movement_type": 1, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1})
     # mutasi child (termasuk yang tipe-nya tetap) ikut hilang bersama roll child
     r.mutasi_anak_tetap = await _find("inventory_movements", {
-        "roll_id": {"$in": [x["id"] for x in r.roll_anak]}, "movement_type": {"$in": list(MUTASI_TETAP)}}, {"id": 1})
+        "roll_id": {"$in": [x["id"] for x in r.roll_anak + r.roll_hapus]}, "movement_type": {"$in": list(MUTASI_TETAP)}},
+        {"id": 1})
 
     # ── antrean/notifikasi yang menunjuk dokumen terhapus ────────────────────
     toks = sorted({t for t in (r.del_ids | r.del_nums | cust) if t and len(t) >= 6}, key=len, reverse=True)
@@ -399,11 +466,17 @@ async def hitung(r: Rencana) -> int:
     print(f"  potongan digabung ke induk     {len(r.roll_anak):6d}  "
           f"{[(x.get('roll_no'), x.get('parent_roll_no'), x.get('length_initial')) for x in r.roll_anak]}")
     print(f"  roll dengan reservasi panjang  {len(r.roll_resv):6d}")
+    print(f"  roll anak karantina retur      {len(r.roll_hapus):6d}  (dihapus; induk kembali utuh lewat pesanan)")
     print(f"  mutasi stok dihapus            {len(r.mutasi) + len(r.mutasi_anak_tetap):6d}  "
           f"{dict(Counter(m.get('movement_type') for m in r.mutasi))}")
     print(f"  roll jejak QC pesanan dicabut  {len(r.qc_rolls):6d}")
     print(f"  lot karantina retur            {len(r.lot_retur):6d}  (dihapus bila kosong sesudah roll dipulihkan)")
     total += len(r.roll_pulih) + len(r.roll_anak) + len(r.roll_resv) + len(r.mutasi) + len(r.qc_rolls) + len(r.lot_retur)
+    total += len(r.roll_hapus)
+    if r.periksa:
+        print("\n!! PERIKSA MANUAL — mode terapkan DITOLAK sampai ini dibereskan:")
+        for p in r.periksa:
+            print(f"   - {p}")
     print(f"\nTOTAL perubahan: {total}")
     return total
 
@@ -414,8 +487,11 @@ async def pulihkan_roll(r: Rencana) -> Set[Tuple[str, str, str]]:
     hist = {"status": "available", "timestamp": now, "user": "Sistem", "note": CATATAN, "action": "latih_sales_reset"}
     unset_kirim = {k: "" for k in ("shipped_at", "delivered_at", "picked_at", "packed_at", "shipment_id",
                                    "shipment_no", "delivery_id", "dispatched_at", "committed_at", "reserved_at")}
-    ret_fields = ("return_id", "return_intake", "return_restore", "return_history", "returned_identity",
-                  "returned_from_customer_ids", "released_at", "released_by")
+    ret_fields = FIELD_RETUR_ROLL
+    # 0) RQC (I3) — roll anak karantina retur dihapus (nilainya lahir dari jurnal retur yang ikut dihapus)
+    for c in r.roll_hapus:
+        await db.inventory_rolls.delete_one({"id": c["id"]})
+        seg.add((c["product_id"], c["warehouse_id"], c.get("owner_entity_id") or ""))
     # 1) potongan pesanan → panjang kembali ke induk, child dihapus
     for c in r.roll_anak:
         take = round(float(c.get("length_initial") or 0), 2)
@@ -567,18 +643,69 @@ async def ringkasan_akhir() -> None:
     print(f"Pesanan: {await db.sales_orders.count_documents({})} · pelanggan: {await db.customers.count_documents({})}")
 
 
-async def main() -> int:
+def _transit_sen(t: Dict[str, Any]) -> int:
+    """Sisa nilai baris `return_transit_values` di akun 1-1320 (sen; rumus INV-RQC-02 `_transit_di_akun_sen`)."""
+    from core_utils import to_cents
+    st_, nilai = t.get("status"), to_cents(float(t.get("amount") or 0))
+    if st_ == "open" or (st_ == "landed" and (t.get("value_state") != "done" or t.get("gl_status") != "posted")) \
+            or (st_ == "lost" and t.get("loss_gl_status") != "posted"):
+        return nilai
+    if st_ == "reversed" and t.get("reversal_gl_status") not in ("posted", "not_required"):
+        asal = t.get("reversed_from")
+        if (asal == "landed" and t.get("gl_status") == "posted") or (asal == "lost" and t.get("loss_gl_status") == "posted"):
+            return -nilai
+    return 0
+
+
+async def cek_akun() -> Dict[str, Tuple[int, int]]:
+    """RQC (I3) — per PT dalam sen: (nilai roll − saldo akun persediaan, Σ nilai dalam perjalanan − saldo 1-1320).
+    Pembersihan menghapus dokumen DAN jurnalnya berpasangan, jadi kedua selisih tidak boleh bergeser. Gagal dihitung →
+    {} + pesan (pembanding sesudah terapkan dilewati)."""
+    try:
+        return await _cek_akun()
+    except Exception as exc:  # noqa: BLE001 — cek tambahan; pembersihan tidak bergantung padanya
+        print(f"  !! selisih akun tidak bisa dihitung: {exc.__class__.__name__}: {exc}")
+        return {}
+
+
+async def _cek_akun() -> Dict[str, Tuple[int, int]]:
+    from core_utils import to_cents
+    from services import gl_service, report_basis
+    out: Dict[str, List[int]] = {}
+    for row in (await gl_service.inventory_reconciliation())["rows"]:
+        out[row["entity_id"]] = [to_cents(row["difference"]), 0]
+    transit: Dict[str, int] = defaultdict(int)
+    async for t in db.return_transit_values.find({}, {"_id": 0}):
+        transit[t.get("entity_id") or ""] += _transit_sen(t)
+    for eid in set(out) | set(transit):
+        gl = await report_basis.saldo_akun_sen("retur.persediaan_perjalanan", [eid] if eid else None, None)
+        out.setdefault(eid, [0, 0])[1] = transit.get(eid, 0) - gl
+    return {k: (v[0], v[1]) for k, v in out.items()}
+
+
+def cetak_akun(judul: str, akun: Dict[str, Tuple[int, int]]) -> None:
+    print(f"\n{judul} (selisih per PT: nilai roll − saldo persediaan · Σ dalam perjalanan − saldo 1-1320)")
+    for eid, (inv, tr) in sorted(akun.items()):
+        print(f"  {eid or '(tanpa PT)':20s} {inv / 100:>18,.2f} · {tr / 100:>14,.2f}")
+
+
+async def main(argv: List[str] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--terapkan", action="store_true", help="benar-benar menghapus/mengubah (bawaan: cek saja)")
     ap.add_argument("--lindungi-sejak", default="", help="ISO waktu: pelanggan dibuat sejak ini TIDAK disentuh")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     r = await susun(a.lindungi_sejak)
     total = await hitung(r)
+    akun0 = await cek_akun()
+    cetak_akun("== Selisih akun sekarang ==", akun0)
     if not a.terapkan:
         print("\nMode CEK — tidak ada yang diubah. Jalankan dengan --terapkan untuk menerapkan."
               if total else "\nMode CEK — tidak ada yang perlu diubah.")
         await ringkasan_akhir()
         return 0
+    if r.periksa:
+        print("\nDITOLAK — ada keadaan PERIKSA MANUAL (lihat di atas). Tidak ada yang diubah.")
+        return 2
     if not total:
         print("\nTidak ada yang perlu diubah.")
         await ringkasan_akhir()
@@ -586,6 +713,19 @@ async def main() -> int:
     print("\n== MENERAPKAN ==")
     await terapkan(r)
     await ringkasan_akhir()
+    akun1 = await cek_akun()
+    cetak_akun("== Selisih akun sesudah ==", akun1)
+    if not akun0 or not akun1:
+        print("\n!! Pembanding selisih akun dilewati (tidak bisa dihitung) — jalankan verify_data_integrity.")
+        return 0
+    geser = {e: (akun0.get(e, (0, 0)), v) for e, v in akun1.items() if v != akun0.get(e, (0, 0))}
+    if geser:
+        print("\n!! PERHATIAN — selisih akun BERGESER oleh pembersihan (periksa jurnal yang dilewati di atas):")
+        for e, (a0, a1) in sorted(geser.items()):
+            print(f"   {e}: persediaan {a0[0] / 100:,.2f} → {a1[0] / 100:,.2f} · "
+                  f"dalam perjalanan {a0[1] / 100:,.2f} → {a1[1] / 100:,.2f}")
+        return 1
+    print("\nSelisih akun per PT tidak bergeser (persediaan & dalam perjalanan konsisten).")
     return 0
 
 
