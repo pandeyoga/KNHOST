@@ -386,6 +386,9 @@ AKUN_TERPISAH: List[tuple] = [("kas_bank.uang_muka_karyawan", "hutang.uang_muka_
                                # produk dan dari uang muka karyawan (konflik 2: 1-1420 tidak boleh menyatu dengan 1-1410).
                                ("hutang.uang_muka_pemasok", "hutang.uang_muka_vendor_biaya"),
                                ("kas_bank.uang_muka_karyawan", "hutang.uang_muka_vendor_biaya")]
+# GRG-BSK-FIX (review akhir, M8) — keputusan pemilik BSK 2 "akun Penjualan BS terpisah": menyatu = pendapatan BS kembali
+# bercampur dengan pendapatan penjualan reguler (4-1100 vs 4-1000 bawaan).
+AKUN_TERPISAH += [("penjualan.pendapatan", "penjualan.pendapatan_bs")]
 REMAP_BY_DEFAULT: Dict[str, str] = {e["default"]: e["key"] for e in ENTRIES if e["remap"]}
 assert len(REMAP_BY_DEFAULT) == sum(1 for e in ENTRIES if e["remap"]), "default remap harus unik"
 

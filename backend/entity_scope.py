@@ -318,6 +318,9 @@ SCOPED_COLLECTIONS = {
 SCOPED_COLLECTIONS |= {"bs_penurunan_nilai"}
 # BSK-T10 (spec §6.5) — pengajuan penghapusan barang BS: dokumen satu PT (`entity_id` = PT pemilik barang).
 SCOPED_COLLECTIONS |= {"bs_penghapusan"}
+# GRG-BSK-FIX (review akhir, M3) — daftar kirim bahan makloon (GRG-T3): dokumen satu PT (`entity_id` = PT SPK). Akses tetap
+# lewat SPK (`routers/makloon_daftar_kirim.assert_akses_spk`); terdaftar supaya gerbang isolasi tidak menandainya.
+SCOPED_COLLECTIONS |= {"makloon_issue_plans"}
 
 # Temuan lama #19 — koleksi Tanya KN (ai_*) TIDAK disaring per entitas melainkan per PENGGUNA
 # (setiap baca wajib memakai `user_id` pemilik; admin boleh lintas pengguna). Hasil kueri sudah

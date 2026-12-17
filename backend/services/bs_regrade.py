@@ -190,6 +190,14 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
                                       hari_ini=tanggal)
     for rid in sisa:
         await _konsumsi(rolls[rid], kunci, alasan, (actor or {}).get("name") or "Sistem")
+    # GRG-BSK-FIX (review akhir, M1) — roll yang jadi karung tidak boleh meninggalkan tag RFID aktif (label ikut ke
+    # karung → gerbang OUT membaca "roll habis bertag hidup" = merah). Pola penghapusan BS (`retire_roll_tag`); untuk SEMUA
+    # roll permintaan ini (juga yang dikonsumsi kiriman sebelumnya yang mati sebelum langkah ini) — idempoten.
+    from services.receiving_roll_service import retire_roll_tag
+    for rid in ids:
+        kini = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "rfid_tag_id": 1, "bs_jadi_karung": 1}) or {}
+        if kini.get("bs_jadi_karung") == kunci:
+            await retire_roll_tag(kini, MUTASI)
     hasil_karung = await bs_karung.terima_karung(
         entity_id=eid, sumber="regrade", karung=karung or [], warehouse_id=wid,
         roll_asal=[_nomor(rolls[r]) for r in ids], catatan=alasan, actor=actor, kunci=kunci)
