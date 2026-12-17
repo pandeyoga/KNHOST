@@ -287,6 +287,9 @@ GRGBSK_FIX_KUNCI = 1
 # BSK-T10 — aksi kontrol dua orang `hapus_bs` (penghapusan barang BS, bernominal) menambah
 # `kontrol.hapus_bs.min_orang` dan `kontrol.hapus_bs.batas_nominal`, berizin `settings.manage`.
 BSK10_KUNCI_KONTROL = 2
+# RQC — `returns.alur_dua_tahap`, `returns.pemeriksaan_foto_min_per_roll`, `returns.ongkir_pelanggan_potong_retur`
+# (retur QC dua tahap), berizin `sales_return.policy` — hanya U04 (bukan `settings.manage`, U02 tetap).
+RQC_KUNCI = 3
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -377,7 +380,8 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6C_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
         + GRG1_KUNCI \
         + BSK1_KUNCI + BSK8_KUNCI + BSK10_KUNCI_KONTROL \
-        + GRGBSK_FIX_KUNCI
+        + GRGBSK_FIX_KUNCI \
+        + RQC_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

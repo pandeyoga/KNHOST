@@ -755,6 +755,9 @@ ACTION_LABEL = {
 # PK-45 — pesanan tanpa PPN (modul Pesanan Penjualan). CR-T1 — label `manage_credit` dicabut bersama izinnya.
 ACTION_LABEL.update({"tax_override": "Buat pesanan tanpa PPN"})
 ACTION_LABEL.update({"customer.verify": "Putuskan verifikasi toko (foto depan toko + lokasi)"})   # PLB-T9
+# RQC (spec §9) — proses uang retur alur pemeriksaan dua tahap (Finance sebelum QC Rancamalang).
+ACTION_LABEL.update({"sales_return.post": "Proses uang retur ke pelanggan (nota kredit, refund, saldo) dan periksa "
+                                          "klaim pemasok"})
 # CR-T1 — profil kredit pelanggan (modul Uang Masuk, Piutang & Faktur Pajak).
 RESOURCE_LABEL["credit_profile"] = "Profil Kredit Pelanggan"
 RESOURCE_LABEL["bs"] = "Barang BS"   # BSK
@@ -1121,6 +1124,18 @@ for _m in MODULE_CATALOG:
 del _m
 VIEW_RESOURCE_OVERRIDES["credit-overrides"] = ["credit_profile", "credit_override"]
 VIEW_ACTION_REQUIREMENTS["credit-overrides"] = [("credit_profile", "view"), ("credit_override", "view")]
+
+# RQC-T13 — tab hub Retur "Kiriman ke Rancamalang" (`return-manifests`: `wms.scan` ATAU `sales_return.update`, izin endpoint
+# `routers/return_manifests.py`) dan "Klaim Pemasok" (`return-claims`: `sales_return.view`, `routers/return_claims.py`).
+# Kiriman dibuka modul Penjualan (retur) dan Operasi Gudang (WMS); syaratnya menyaring ke dua pasangan izin itu saja.
+for _m in MODULE_CATALOG:
+    if _m["id"] == "penjualan":
+        _m["nav"] += [v for v in ("return-manifests", "return-claims") if v not in _m["nav"]]
+    elif _m["id"] == "warehouse_ops" and "return-manifests" not in _m["nav"]:
+        _m["nav"].append("return-manifests")
+del _m
+VIEW_ACTION_REQUIREMENTS["return-manifests"] = [("wms", "scan"), ("sales_return", "update")]
+VIEW_ACTION_REQUIREMENTS["return-claims"] = [("sales_return", "view")]
 
 
 # PY-T4 (PY-11, K-41) — modul "SDM & Penggajian" memuat dua sumber daya (`hr`, `payroll`); Finance bawaan kini memegang

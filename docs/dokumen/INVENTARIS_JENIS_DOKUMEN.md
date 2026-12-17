@@ -4,7 +4,7 @@
 
 Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu edit dokumen?": **semua jenis yang terdaftar di registri cetak** bisa diatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi-nya di Desainer PDF (keputusan O2-1, tahap 1; kolom tabel tahap berikut). Jenis lain tercantum di bawah dengan alasannya.
 
-* Jenis nomor di katalog: **84** · dicetak lewat registri: **35** · tidak dicetak: **32** · ditunda: **17**.
+* Jenis nomor di katalog: **86** · dicetak lewat registri: **35** · tidak dicetak: **32** · ditunda: **19**.
 * Jenis cetak di registri (`DOC_REGISTRY`): **35**.
 
 ## 1. Jenis nomor × cetakan
@@ -95,6 +95,8 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `sup` | Kode pemasok | Master | `suppliers` | — | Tidak dicetak: Kode master/identitas (bukan dokumen kertas). |
 | `mak` | Kode makloon | Master | `makloons` | — | Tidak dicetak: Kode master/identitas (bukan dokumen kertas). |
 | `cust` | Kode pelanggan | Master | `customers` | — | Tidak dicetak: Kode master/identitas (bukan dokumen kertas). |
+| `krt` | Kiriman retur ke Rancamalang | Penjualan | `return_manifests` | — | Ditunda (akan dicetak): Kiriman retur ke Rancamalang (manifes): daftar roll per retur tampil di layar Kiriman; naskah surat jalan manifes belum dirancang. (belum dijadwalkan) |
+| `krp` | Klaim retur ke pemasok/makloon | Penjualan | `return_supplier_claims` | — | Ditunda (akan dicetak): Klaim retur ke pemasok/makloon: rincian baris & ongkir tampil di layar Klaim pemasok; naskah surat klaim ke pemasok/makloon belum dirancang. (belum dijadwalkan) |
 
 ## 2. Jenis cetak registri
 

@@ -209,7 +209,8 @@ MASTERS: Dict[str, MasterSpec] = {
                 # keluhan yang WAJIB dibuktikan lewat inspeksi fisik
                 "needs_inspection",
                 # wajar diteruskan sebagai klaim ke supplier/makloon
-                "claimable"),
+                "claimable",
+                "ongkir_ditanggung"),   # RQC — penanggung ongkir retur: kn / pelanggan (kosong = kn)
         sort=(("seq", 1), ("code", 1)),
         hint="Sebab keluhan yang bisa dipilih saat mencatat retur pelanggan. “Wajib diperiksa "
              "fisik?” memaksa retur diperiksa lewat SPK Inspeksi sebelum kredit/ganti diberikan; "

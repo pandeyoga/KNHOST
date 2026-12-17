@@ -793,6 +793,58 @@ async def _retry_bs_penghapusan(doc: Dict[str, Any], actor: Dict[str, Any]) -> N
     await bs_penghapusan.lanjutkan(doc["id"], actor)
 
 
+async def _retry_return_transit_value(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC — ulang pendaratan nilai transit roll retur qc2 (`return_qc2_stock.land_transit`): nilai roll yang belum
+    tertulis diteruskan lalu jurnal Dr persediaan / Cr persediaan retur dalam perjalanan; idempoten per id transit."""
+    from services import return_qc2_stock as rq2
+    from services import return_qc2_transit as rq2t
+    ret = await db.sales_returns.find_one({"id": doc.get("return_id")}, {"_id": 0})
+    if not ret:
+        raise RuntimeError("Retur asal nilai dalam perjalanan ini tidak ditemukan.")
+    tutup = await rq2t.periode_tertutup(doc.get("entity_id", ""), rq2t.JENIS_PENDARATAN)   # RQC-T5 — PERIKSA dulu
+    if tutup:
+        raise RuntimeError(tutup)
+    if not await rq2.land_transit(ret, doc, (actor or {}).get("name", ""), raise_on_fail=True):
+        raise RuntimeError("Nilai dalam perjalanan belum bisa didaratkan: roll belum tiba di gudang KN atau sedang "
+                           "dinilai pengguna lain.")
+
+
+async def _retry_return_transit_loss(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC-T5 — ulang jurnal penghapusan nilai dalam perjalanan roll retur qc2 yang ditandai hilang
+    (`return_qc2_transit.post_loss`, idempoten per id transit; baris yang sudah dibalik tidak dijurnal)."""
+    from services import return_qc2_transit as rq2t
+    await rq2t.post_loss(doc, raise_on_fail=True)
+
+
+async def _retry_return_transit_reversal(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC-T5 (perbaikan review) — ulang pembalik jurnal pendaratan / penghapusan baris transit yang ikut dibalik bersama
+    penyelesaian qc2 (`return_qc2_transit.balik_jurnal`, idempoten: `reverse_document` sekali per jurnal)."""
+    from services import return_qc2_transit as rq2t
+    await rq2t.balik_jurnal(doc, (actor or {}).get("name", ""),
+                            doc.get("reversal_reason") or "Koreksi penyelesaian retur", raise_on_fail=True)
+
+
+async def _retry_return_manifest(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC-T6 — ulang jurnal biaya kiriman retur ke Rancamalang revisi terkini (`return_manifest_cost.post_cost`,
+    idempoten per `<kiriman>:<rev>`); periode diperiksa dulu."""
+    from services import return_manifest_cost as rmc
+    await rmc.retry_cost(doc, actor)
+
+
+async def _retry_return_roll_fate_adjust(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC-T8 — ulang jurnal koreksi panjang hasil QC nasib roll retur qc2 (`return_qc2_nasib.post_adjust`, idempoten
+    per id nasib)."""
+    from services import return_qc2_nasib as nasib
+    await nasib.post_adjust(doc, raise_on_fail=True)
+
+
+async def _retry_return_roll_fate_writeoff(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """RQC-T8 — ulang jurnal hapus-buku roll retur qc2 yang dibuang (`return_qc2_nasib.post_writeoff`, idempoten per
+    roll)."""
+    from services import return_qc2_nasib as nasib
+    await nasib.post_writeoff(doc, raise_on_fail=True)
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -1149,6 +1201,63 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "number", "amount_field": "total_nilai",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "bs_penghapusan", "posters": ("post_bs_penghapusan",), "retry": _retry_bs_penghapusan},
+    # ── RQC (retur QC dua tahap, spec §6.2/§7) — buku pembantu akun Persediaan Retur Dalam Perjalanan: roll retur qc2 yang
+    #    dinota-kredit sebelum tiba di gudang KN; jurnal pendaratan saat roll tiba gagal → baris panel. Ulang =
+    #    `return_qc2_stock.land_transit` (idempoten per id transit). Tautan = retur asalnya. ──
+    # RQC-T5 — juga baris `open` berpenanda gagal (roll diterima saat periode tertutup: nilai & jurnal ditunda); baris yang
+    #    sudah dibalik (`reversed`) / hilang bukan lagi urusan pendaratan.
+    "return_transit_value": {
+        "label": "Retur Tiba di Gudang (Persediaan Dalam Perjalanan)", "collection": "return_transit_values",
+        "failed_query": {"gl_status": "failed", "status": {"$in": ["open", "landed"]}}, "entity_field": "entity_id",
+        "number_field": "return_number",
+        "amount_field": "amount", "status_field": "gl_status", "error_field": "gl_error",
+        "failed_at_field": "gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
+        "posters": ("post_return_transit_landing",), "retry": _retry_return_transit_value},
+    # ── RQC-T5 (spec §5.5(5), §7) — roll retur qc2 ditandai hilang: jurnal penghapusan nilai dalam perjalanan gagal →
+    #    baris panel (`loss_gl_status`). Ulang = `return_qc2_transit.post_loss` (idempoten per id transit). ──
+    "return_transit_loss": {
+        "label": "Retur Hilang di Perjalanan (Penghapusan Persediaan)", "collection": "return_transit_values",
+        "failed_query": {"status": "lost", "loss_gl_status": "failed"}, "entity_field": "entity_id",
+        "number_field": "return_number", "amount_field": "amount", "status_field": "loss_gl_status",
+        "error_field": "loss_gl_error", "failed_at_field": "loss_gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
+        "posters": ("post_return_transit_loss",), "retry": _retry_return_transit_loss},
+    # ── RQC-T5 (perbaikan review) — penyelesaian qc2 dibalik: pembalik jurnal pendaratan / penghapusan baris transitnya
+    #    gagal → baris panel (`reversal_gl_status`); pembalikan penyelesaian tetap selesai (kunci saga dilepas). ──
+    "return_transit_reversal": {
+        "label": "Pembalik Retur Dalam Perjalanan (Penyelesaian Dibalik)", "collection": "return_transit_values",
+        "failed_query": {"status": "reversed", "reversal_gl_status": "failed"}, "entity_field": "entity_id",
+        "number_field": "return_number", "amount_field": "amount", "status_field": "reversal_gl_status",
+        "error_field": "reversal_gl_error", "failed_at_field": "reversal_gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
+        "posters": (), "retry": _retry_return_transit_reversal},
+    # ── RQC-T6 (spec §5.5(4), §7) — biaya kiriman retur ke Rancamalang (manifes `KRT-`): jurnal revisi biaya terkini gagal →
+    #    baris panel. Ulang = `return_manifest_cost.retry_cost` (idempoten per `<kiriman>:<rev>`). ──
+    "return_manifest": {
+        "label": "Biaya Kiriman Retur ke Rancamalang", "collection": "return_manifests",
+        "failed_query": {"gl_status": "failed"}, "entity_field": "entity_id", "number_field": "number",
+        "amount_field": "cost.amount", "status_field": "gl_status", "error_field": "gl_error",
+        "failed_at_field": "gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "kiriman", "focus_type": "return_manifest"},
+        "posters": ("post_return_manifest_cost",), "retry": _retry_return_manifest},
+    # ── RQC-T8 (spec §5.5(7), §7) — nasib barang retur qc2 (`return_roll_fates`): jurnal koreksi panjang hasil QC
+    #    (`adjust_gl_status`) / hapus-buku roll yang dibuang (`writeoff_gl_status`) gagal → baris panel. Ulang =
+    #    `return_qc2_nasib.post_adjust` / `post_writeoff` (idempoten per id nasib / roll). Tautan = retur asalnya. ──
+    "return_roll_fate_adjust": {
+        "label": "Koreksi Panjang Hasil QC Retur", "collection": "return_roll_fates",
+        "failed_query": {"adjust_gl_status": "failed"}, "entity_field": "entity_id", "number_field": "label",
+        "amount_field": "adjust_amount", "status_field": "adjust_gl_status", "error_field": "adjust_gl_error",
+        "failed_at_field": "adjust_gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
+        "posters": ("post_return_qc_qty_adjust",), "retry": _retry_return_roll_fate_adjust},
+    "return_roll_fate_writeoff": {
+        "label": "Hapus-Buku Roll Retur Dibuang (Nasib QC)", "collection": "return_roll_fates",
+        "failed_query": {"writeoff_gl_status": "failed"}, "entity_field": "entity_id", "number_field": "label",
+        "amount_field": "writeoff_amount", "status_field": "writeoff_gl_status", "error_field": "writeoff_gl_error",
+        "failed_at_field": "writeoff_gl_failed_at", "doc_type": "",
+        "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
+        "posters": ("post_inventory_writeoff",), "retry": _retry_return_roll_fate_writeoff},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}

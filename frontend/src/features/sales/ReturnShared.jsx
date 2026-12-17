@@ -1,5 +1,6 @@
 /** Shared components for the Returns feature. */
 import { docStatusLabel } from "../../utils/docStatus";
+import { MONEY_SETTLED, UANG_SELESAI_LABEL } from "./returns/qc2Labels";   // RQC-T12
 export const RETURN_TYPE_LABEL = {
   retur:       "Retur",
   bs:          "Barang Sisa (BS)",
@@ -33,8 +34,10 @@ export function fmtNum(n, d = 1) {
 }
 // 23 Okt — tanggal retur memakai formatter baku berzona WIB (dulu zona perangkat → tenggat beda sehari antar-layar).
 export { formatDate as fmtDate, formatDateTime as fmtDateTime } from "../../utils/formatters";
-export function ReturnStatusPill({ status }) {
-  const s = STATUS_STYLE[status] || { cls: "pill-muted", label: docStatusLabel(status) };
+export function ReturnStatusPill({ status, flow }) {
+  const base = STATUS_STYLE[status] || { cls: "pill-muted", label: docStatusLabel(status) };
+  // RQC-T12 — retur qc2: "selesai" = uang pelanggan; barangnya bisa masih berjalan (pil tahap barang di sebelahnya).
+  const s = flow === "qc2" && MONEY_SETTLED.includes(status) ? { ...base, label: UANG_SELESAI_LABEL, kind: undefined } : base;
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <span className={`status-pill ${s.cls}`} data-testid={`return-status-pill-${status}`}>{s.label}</span>

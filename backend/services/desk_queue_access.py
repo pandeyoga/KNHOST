@@ -216,6 +216,21 @@ WAREHOUSE_ADMIN: Dict[str, List[Alternatif]] = {
     "logistik": semua(_PINTU_GUDANG, ("logistics", "view")),              # GET /logistics/deliveries/{id}
 }
 
+# RQC-T10 — antrean retur alur qc2 (`services/return_qc2_desk.py`, spec §5.4, §9). Pasangan pertama = izin kerja, pasangan
+# berikut = izin BACA layar yang dibuka baris itu (aturan berkas ini di atas: kerja tanpa baca = layar 403).
+# Meja Keuangan: proses uang pelanggan — POST /sales-returns/{id}/roll-settlement (`sales_return.post` untuk qc2); ongkir perlu
+# ditagih — POST /sales-returns/{id}/qc2/ongkir/{e}/billed (`post`); draf klaim — POST /sales-returns-claims/{id}/check
+# (`post`). Ketiganya membuka detail retur / klaim (GET …, `sales_return.view`). `post` ikut menjadi pintu Meja Keuangan
+# (M43 b).
+FINANCE.update({q: semua(("sales_return", "post"), ("sales_return", "view"))
+                for q in ("retur_qc2_proses_uang", "retur_ongkir_tagih", "retur_klaim_periksa")})
+# Meja Gudang: kiriman ke Rancamalang & kembalikan ke pelanggan = `wms.scan` ATAU `sales_return.update` (spec §5.4); pasangan
+# pertama tetap pintu meja (`wms.view`, pola G3-A) sehingga `pintu("warehouse_admin")` tidak berubah. Baris membuka detail
+# retur: `wms.scan` sudah izin baca operator (`return_operator_view.READ_PERMS`); jalur `sales_return.update` butuh `view`.
+_QC2_GUDANG: List[Alternatif] = [(_PINTU_GUDANG, ("wms", "scan")),
+                                 (_PINTU_GUDANG, ("sales_return", "update"), ("sales_return", "view"))]
+WAREHOUSE_ADMIN.update({"retur_qc2_menunggu_kiriman": _QC2_GUDANG, "retur_qc2_kembalikan": _QC2_GUDANG})
+
 QUEUE_PERMISSIONS: Dict[str, Dict[str, List[Alternatif]]] = {"finance": FINANCE, "sales_admin": SALES_ADMIN, "me": ME,
                                                              "md": MD, "warehouse_admin": WAREHOUSE_ADMIN}
 

@@ -19,6 +19,8 @@ TABEL TRANSISI `return_intake.state` (daftar-izin; tulisan CAS pada state asal):
 
     —/delivered ─pindai terima─▶ received   (karantina retur, nilai 0, mutasi `return_quarantine_in`)
     received    ─tiba di gudang lain─▶ received   (pindah gudang: mutasi keluar/masuk, saldo kedua gudang)
+    valued      ─tiba di gudang lain (retur qc2 saja, `move(include_valued=True)`)─▶ valued   (RQC-T5: nilai sejak
+                 nota kredit; nilai & biaya tetap, mutasi keluar/masuk, tanpa jurnal — PT pemilik sama)
     received    ─settle masuk stok─▶ valued     (nilai WAC + jurnal Nota Kredit; qty = hasil QC)
     received    ─retur ditolak / roll ditolak / outcome tanpa stok / dipecah cutloss─▶ reversed
                  (roll utuh kembali "di pelanggan", anak dihapus; mutasi `return_reversal_out`)
@@ -42,6 +44,7 @@ QC_STATUS = "return_received"
 TRANSITIONS: Dict[str, Dict[str, tuple]] = {
     "receive": {"from": ("",), "to": "received"},
     "move": {"from": ("received",), "to": "received"},
+    "move_valued": {"from": ("valued",), "to": "valued"},   # RQC-T5 — retur qc2 saja (`move(include_valued=True)`)
     "value": {"from": ("received",), "to": "valued"},
     "reverse": {"from": ("received",), "to": "reversed"},
     "unvalue": {"from": ("valued",), "to": "received"},
@@ -187,17 +190,28 @@ async def receive(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, a
     return {"received": done}
 
 
-async def move(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, actor: str, doc_no: str = "") -> Dict[str, Any]:
-    """Pindai TIBA di gudang lain (kirim → tiba sebelum settle) → roll karantina retur ikut pindah gudang."""
+async def _find_held(return_id: str, source_roll_id: str) -> Optional[Dict[str, Any]]:
+    """RQC-T5 — roll karantina retur milik retur ini untuk roll klaim `source_roll_id`, belum atau SUDAH bernilai."""
+    return await db.inventory_rolls.find_one(
+        {f"{KEY}.return_id": return_id, f"{KEY}.source_roll_id": source_roll_id,
+         f"{KEY}.state": {"$in": ["received", "valued"]}, "status": "quarantine"}, {"_id": 0})
+
+
+async def move(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, actor: str, doc_no: str = "",
+               include_valued: bool = False) -> Dict[str, Any]:
+    """Pindai TIBA di gudang lain (kirim → tiba sebelum settle) → roll karantina retur ikut pindah gudang.
+    RQC-T5 — `include_valued=True` (retur qc2 saja, spec §5.5(5)): roll yang SUDAH bernilai sejak nota kredit juga
+    pindah (`move_valued`); nilai & biaya roll tetap, tanpa jurnal. Bawaan `False` = perilaku lama persis."""
     stage = await _stage_for(warehouse_id)
     moved, segs = [], set()
     for rid in dict.fromkeys(roll_ids or []):
-        r = await find_open(ret["id"], rid)
+        r = await (_find_held(ret["id"], rid) if include_valued else find_open(ret["id"], rid))
         if not r or r.get("warehouse_id") == warehouse_id:
             continue
-        _assert("move", state_of(r))
+        cur = state_of(r)
+        _assert("move_valued" if cur == "valued" else "move", cur)
         res = await db.inventory_rolls.find_one_and_update(
-            {"id": r["id"], "status": "quarantine", f"{KEY}.state": "received", "warehouse_id": r.get("warehouse_id")},
+            {"id": r["id"], "status": "quarantine", f"{KEY}.state": cur, "warehouse_id": r.get("warehouse_id")},
             {"$set": {"warehouse_id": warehouse_id, "bin_id": None, f"{KEY}.warehouse_id": warehouse_id,
                       "journey": {"stage": stage, "routing": "store", "updated_at": now_iso()}, "updated_at": now_iso()}},
             projection={"_id": 0}, return_document=True)

@@ -61,6 +61,8 @@ export const InterCompanyTransfers = lazy(() => import("./features/transfers/Int
 export const EscalationManagement = lazy(() => import("./features/manager/EscalationManagement"));
 export const TaxInvoices = lazy(() => import("./features/finance/TaxInvoices"));
 export const SalesReturns = lazy(() => import("./features/sales/SalesReturns"));
+export const ReturnManifestsTab = lazy(() => import("./features/sales/returns/ReturnManifestsTab"));   // RQC-T13
+export const ReturnClaimsTab = lazy(() => import("./features/sales/returns/ReturnClaimsTab"));
 export const ReturnPoliciesView = lazy(() => import("./features/sales/ReturnPoliciesView"));
 export const SpecialOrders = lazy(() => import("./features/sales/SpecialOrders"));
 export const SamplePriceMaster = lazy(() => import("./features/samples/SamplePriceMaster"));

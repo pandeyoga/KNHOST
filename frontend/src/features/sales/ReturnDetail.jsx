@@ -40,6 +40,10 @@ import JournalStatusBadge from "../../components/JournalStatusBadge";       // P
 import ReturnRollsPanel from "./ReturnRollsPanel";
 import { AttachmentThumb } from "../../components/AttachmentThumb";   // UAT 24 Okt (P17) — pratinjau tanpa unduh
 import MediaLightbox from "../../components/MediaLightbox";   // 23 Okt — detail & keputusan PER ROLL
+import Qc2ApprovalFields, { useQc2Approval } from "./returns/Qc2ApprovalFields";   // RQC-T12 — tanda & perkiraan ikut ACC
+import { Qc2GoodsStagePill, Qc2RollLocations } from "./returns/Qc2GoodsStage";
+import { isQc2 } from "./returns/qc2Labels";
+import Qc2FatePanel from "./returns/Qc2FatePanel";   // RQC-T13 — nasib barang per roll
 
 const TERMINAL = ["refund_settled", "credit_settled", "nego_settled", "settled", "rejected", "cancelled"];
 
@@ -79,6 +83,10 @@ export default function ReturnDetail({
   const canUpdate = can(perms, "sales_return", "update");
   const canScan = canUpdate || can(perms, "wms", "scan");
   const canInspect = canUpdate || can(perms, "qc", "inspect");
+  // RQC-T12 — retur qc2: uang diproses Finance (`sales_return.post`); retur lama tetap `approve`.
+  const qc2 = isQc2(ret);
+  const canFin = qc2 ? can(perms, "sales_return", "post") : canApprove;
+  const qc2Appr = useQc2Approval(ret);
 
   // F3 — ambil detail Nota Kredit bila retur sudah menghasilkan credit note.
   useEffect(() => {
@@ -191,7 +199,7 @@ export default function ReturnDetail({
 
       <DetailHeader onBack={onBack} backLabel="Kembali ke Daftar Retur" backTestId="return-back-btn"
         icon={RotateCcw} title={ret.number} titleTestId="return-number"
-        badges={<><ReturnTypeBadge type={ret.return_type} /><ReturnStatusPill status={ret.status} /></>}
+        badges={<><ReturnTypeBadge type={ret.return_type} /><ReturnStatusPill status={ret.status} flow={ret.flow} /><Qc2GoodsStagePill ret={ret} /></>}
         subtitle={<>
           Pesanan: <strong>{ret.order_number}</strong>
           {ret.customer_name && <> · Pelanggan: <strong>{ret.customer_name}</strong></>}
@@ -210,11 +218,12 @@ export default function ReturnDetail({
             </button>
           )}
           {ret.status === "pending_approval" && canApprove && (
-            <button data-testid="approve-return-btn" className="primary-button" disabled={!!busyAction} onClick={() => onApprove(ret)}>
+            <button data-testid="approve-return-btn" className="primary-button" disabled={!!busyAction || !!qc2Appr.block} title={qc2Appr.block}
+              onClick={() => onApprove(ret, qc2Appr.active ? qc2Appr.payload() : undefined)}>
               <Check size={13} /> Setujui (Manager)
             </button>
           )}
-          {ret.status === "inspected" && canApprove && (
+          {((qc2 ? ret.status === "approved" : ret.status === "inspected") && canFin) && (   // RQC-T12 — qc2: Finance sesudah ACC
             <button data-testid="open-settle-btn" className="primary-button" disabled={!!busyAction} onClick={() => setShowSettleModal(true)}>
               <Receipt size={13} /> {rollMode && settledRolls ? `Selesaikan roll berikutnya (${settledRolls}/${claimRolls} sudah)` : "Selesaikan (Pilih Outcome)"}
             </button>
@@ -235,7 +244,7 @@ export default function ReturnDetail({
               {ret.settled_by ? ` · oleh ${ret.settled_by}` : ""}
             </div>
           )}
-          {isSettled && canApprove && (
+          {isSettled && canFin && (
             <button data-testid="reverse-return-btn" className="danger-button" onClick={() => { setReverseErr(""); setShowReverseModal(true); }}>
               <RotateCcw size={13} /> Batal / Pembalikan
             </button>
@@ -277,6 +286,9 @@ export default function ReturnDetail({
 
       {/* ── RINGKASAN: roll yang diretur + langkah yang sedang berjalan ── */}
       <div hidden={tab !== "ringkasan"} className="mt-3 space-y-3" data-testid="return-tabpanel-ringkasan">
+        {qc2Appr.active && canApprove && <Qc2ApprovalFields ret={detailRet} value={qc2Appr.value} onChange={qc2Appr.setValue} />}
+        <Qc2RollLocations ret={detailRet} />
+        {qc2 && (fullView || canInspect) && <Qc2FatePanel ret={detailRet} currentUser={currentUser} onChanged={refetchReturn} />}
         {showShipment && <ReturnShipmentPanel ret={detailRet} canEdit={canScan && !isTerminal} onChanged={refetchReturn} />}
 
         {/* R2 — QC retur lewat SPK per roll: layar ini menugaskan & melihat; pemeriksaan diisi di menu Kualitas. */}
@@ -381,7 +393,7 @@ export default function ReturnDetail({
         <div hidden={tab !== "keputusan"} className="mt-3 space-y-3" data-testid="return-tabpanel-keputusan">
           <ReturnEligibilityPanel ret={ret} />
           <ReturnExceptionsPanel ret={ret} canApprove={canApprove} onChanged={refetchReturn} />
-          <ReturnRollSettlementsPanel ret={ret} canApprove={canApprove} canShip={canApprove || canScan} onChanged={refetchReturn} />
+          <ReturnRollSettlementsPanel ret={ret} canApprove={canFin} canShip={canFin || canScan} onChanged={refetchReturn} />
           <ReturnCompensationPanel ret={ret} canApprove={canApprove} onChanged={refetchReturn} />
           <ReturnReplacementPanel ret={ret} onChanged={refetchReturn} onNavigate={onNavigate} />
           <ReturnDispositionPanel ret={ret} canApprove={canApprove} onChanged={refetchReturn} />
@@ -403,7 +415,7 @@ export default function ReturnDetail({
       </div>
 
       {rollMode ? (
-        <ReturnRollSettleModal ret={ret} open={showSettleModal} onClose={() => setShowSettleModal(false)} onDone={refetchReturn} />
+        <ReturnRollSettleModal ret={ret} currentUser={currentUser} open={showSettleModal} onClose={() => setShowSettleModal(false)} onDone={refetchReturn} />
       ) : (
         <ReturnSettleModal ret={ret} open={showSettleModal}
           onClose={() => setShowSettleModal(false)} onSettle={onSettle} />

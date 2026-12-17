@@ -453,6 +453,13 @@ from routers import subledger_check as _subledger_check  # noqa: E402 — G6-D c
 app.include_router(_subledger_check.router)
 from routers import bs as _bs  # noqa: E402 — BSK-T3 Barang BS: Stok BS, karung kiloan, jenis
 app.include_router(_bs.router)
+# RQC — retur QC dua tahap
+from routers import sales_returns_qc2 as _sales_returns_qc2  # noqa: E402 — RQC-T1 pemeriksaan awal retur (HP sales)
+app.include_router(_sales_returns_qc2.router)
+from routers import return_manifests as _return_manifests  # noqa: E402 — RQC-T6 kiriman retur ke Rancamalang
+app.include_router(_return_manifests.router)
+from routers import return_claims as _return_claims  # noqa: E402 — RQC-T9 draf klaim retur ke pemasok/makloon
+app.include_router(_return_claims.router)
 
 
 @app.get("/api/")

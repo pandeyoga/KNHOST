@@ -1264,3 +1264,41 @@ E("makloon.bs_lanjut_langkah", group="pembelian", section="makloon-kirim", type=
          "dihitung saat hasil langkah sebelumnya diterima. Langkah yang sudah dikirim tidak berubah.",
   example="Mati · hasil tenun 950 yard (900 A + 50 BS) → bahan langkah celup 900 yard; hidup → 950 yard",
   consumers=("services/makloon_roll_saran.py:bs_lanjut_langkah",))
+
+# ═══════════════════════════════════════════════════════════════════════════
+# RQC — retur QC dua tahap (spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §8; keputusan
+# pemilik 16 Des 2026 RQ-1…RQ-6). Sub-judul sendiri "Retur: pemeriksaan & kiriman" (sub-judul `retur` sudah 12 kunci).
+# `returns.alur_dua_tahap` dipotret ke dokumen saat retur dibuat (`sales_returns.flow`); bawaan mati = perilaku hari ini,
+# menyalakannya (global) = langkah rilis. Foto minimal bawaan 1 = keputusan pemilik RQ-1.
+# ═══════════════════════════════════════════════════════════════════════════
+E("returns.alur_dua_tahap", group="retur-koreksi", section="retur-qc", type="bool", default=False,
+  scopes=("global", "entity"), permission=("sales_return", "policy"), bertanggal=False, risk="high",
+  requires_reason=True,
+  label="Retur baru memakai pemeriksaan dua tahap",
+  help="Nyala: retur baru diperiksa sales di HP (pindai QR, foto, hangtag), diputus pemegang izin, uangnya diproses "
+       "Finance sebelum QC Rancamalang. Mati: alur lama (uang sesudah QC).",
+  impact="Berlaku untuk retur yang dibuat sesudah diubah; retur yang sudah ada tetap selesai di alurnya sendiri.",
+  example="Nyala untuk satu PT → retur baru PT itu dimulai dari pemeriksaan awal di HP sales; retur lama tidak "
+          "berpindah",
+  consumers=("services/return_qc2_flow.py:flow_for_new",))
+
+E("returns.pemeriksaan_foto_min_per_roll", group="retur-koreksi", section="retur-qc", type="int", default=1,
+  min=0, max=10, step=1, unit="foto", scopes=("global", "entity"), permission=("sales_return", "policy"),
+  bertanggal=False, risk="medium",
+  label="Foto minimal per roll saat pemeriksaan awal",
+  help="Jumlah foto tiap roll yang wajib diunggah sales sebelum retur diajukan. 0 = foto tidak wajib (tidak "
+       "disarankan; keputusan pemilik 16 Des: foto wajib).",
+  impact="Retur dengan roll yang fotonya kurang dari angka ini tidak bisa diajukan untuk persetujuan.",
+  example="1 → tiap roll retur wajib punya minimal satu foto sebelum diajukan",
+  consumers=("services/return_qc2_precheck.py:foto_minimal",))
+
+# RQC-T6 — ongkir kiriman retur tanggungan pelanggan (alasan pelanggan, RQ-3c) dipotong dari pengembalian (RQ-3d); bawaan
+# nyala = keputusan pemilik 16 Des (P16).
+E("returns.ongkir_pelanggan_potong_retur", group="retur-koreksi", section="retur-qc", type="bool", default=True,
+  scopes=("global", "entity"), permission=("sales_return", "policy"), bertanggal=False, risk="medium",
+  label="Ongkir pelanggan dipotong dari nilai retur",
+  help="Mati = ongkir tanggungan pelanggan langsung masuk antrean ditagih terpisah.",
+  impact="Nyala: bagian ongkir kiriman retur yang ditanggung pelanggan dipotong saat Finance memproses uangnya "
+         "(pengembalian tunai dulu, lalu saldo, lalu potong piutang); yang tidak tertutup masuk antrean perlu ditagih.",
+  example="Nyala → retur Rp 1.110.000 dengan ongkir pelanggan Rp 200.000: saldo pelanggan Rp 910.000",
+  consumers=("services/return_qc2_ongkir.py:potong_aktif",))

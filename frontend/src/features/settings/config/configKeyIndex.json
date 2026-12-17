@@ -88,6 +88,11 @@
      "advanced": false
     },
     {
+     "id": "retur-qc",
+     "label": "Retur: pemeriksaan & kiriman",
+     "advanced": false
+    },
+    {
      "id": "koreksi",
      "label": "Koreksi dokumen",
      "advanced": false
@@ -1554,6 +1559,18 @@
   "makloon.bs_lanjut_langkah": [
    "pembelian",
    "makloon-kirim"
+  ],
+  "returns.alur_dua_tahap": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
+  "returns.pemeriksaan_foto_min_per_roll": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
+  "returns.ongkir_pelanggan_potong_retur": [
+   "retur-koreksi",
+   "retur-qc"
   ],
   "amendment.approval_threshold_amount": [
    "retur-koreksi",

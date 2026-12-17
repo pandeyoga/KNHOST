@@ -119,6 +119,10 @@ export const HUB_TABS = {
     // 23 Okt — Admin Sales = pemutus bawaan terima/tolak per roll (`sales_return.decide_rolls`).
     // UAT 23 Okt — + MD & MD Quality: cutloss (catat qty cacat, pecah roll) dikerjakan di detail retur.
     { view: "returns",           label: "Retur Pelanggan",       roles: ["admin", "sales", "sales_admin", "manager", "warehouse", "qc", "md", "md_quality"] },
+    // RQC-T13 — alur retur dua tahap: kiriman roll ke Rancamalang (`wms.scan` / `sales_return.update`) dan draf klaim ke
+    // pemasok/makloon (`sales_return.view`). Syarat izin untuk peran kustom: `VIEW_ACTION_REQUIREMENTS` di access_modules.py.
+    { view: "return-manifests",  label: "Kiriman ke Rancamalang", roles: ["admin", "manager", "sales", "sales_admin", "warehouse"] },
+    { view: "return-claims",     label: "Klaim Pemasok",         roles: ["admin", "manager", "sales", "sales_admin", "finance"] },
     { view: "interco-returns",   label: "Retur Antar-PT",        roles: ["admin", "manager", "warehouse", "finance", "sales_admin"] },
     { view: "purchase-returns",  label: "Retur ke Supplier (Nota Debit)", roles: ["admin", "manager", "warehouse"] },
     // Fase 3 · P2 (P16-K1) — "Kebijakan Retur" pindah ke Pengaturan › Penjualan (view id sama).

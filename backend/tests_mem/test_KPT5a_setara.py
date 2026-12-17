@@ -58,7 +58,9 @@ AWALAN_SESUDAH_KPT5 = {"PKR-", "STR-", "TTP-", "STT-", "LIN-", "ICC-", "SJM-", "
                        "EXP-", "RMB-",   # G5-C — pengeluaran kas kecil (`EXP-`), klaim reimbursement (`RMB-`), per PT
                        "BKK-", "BKM-",   # G5-C — bukti kas keluar/masuk (per PT, sisipan YYMM dari titik panggil)
                        "UMP-",   # G5-B — uang muka pemasok
-                       "HBS-"}   # BSK-T10 — pengajuan penghapusan barang BS (per PT)
+                       "HBS-",   # BSK-T10 — pengajuan penghapusan barang BS (per PT)
+                       "KRT-",   # RQC-T6 — kiriman retur ke Rancamalang (manifes, per PT)
+                       "KRP-"}   # RQC-T9 — draf klaim retur ke pemasok/makloon (per PT)
 
 
 # ── Fungsi LAMA (salinan utuh `backend/core_utils.py` di 1392969; oracle setara) ──────────────────────────────────

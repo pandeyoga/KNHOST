@@ -9,6 +9,9 @@ menambahkan sisi TULIS yang dulu hilang: banyak jalur memeriksa status di Python
 * `history_entry()` — untuk jalur yang statusnya ditulis lewat klaim saga (`atomic_claim.finish_set`: settle,
   reverse, penyelesaian per roll) supaya riwayatnya berbentuk sama.
 
+RQC — retur alur pemeriksaan dua tahap (`flow="qc2"`) memakai tabel kedua `return_state.TRANSITIONS_QC2`; pemanggil
+meneruskan `flow` dokumen (kosong = tabel lama, perilaku tidak berubah).
+
 Efek balik saat BATAL/TOLAK sebelum settle (D5, keputusan pemilik 10 Nov): roll karantina retur yang lahir saat pindai
 diterima dibalik oleh `return_intake_service.reverse` (dipanggil penolak/pembatal), bukan di sini.
 """
@@ -31,11 +34,12 @@ def history_entry(to: str, actor_name: str = "", note: str = "", action: str = "
 async def transition(return_id: str, frm: Union[str, Iterable[str]], to: str, *, actor_name: str,
                      set_fields: Optional[Dict[str, Any]] = None, note: str = "", action: str = "",
                      extra_filter: Optional[Dict[str, Any]] = None,
-                     unset: Optional[Iterable[str]] = None) -> Optional[Dict[str, Any]]:
-    """CAS `frm → to`. ValueError bila transisi tidak sah; None bila status berubah bersamaan (CAS kalah)."""
+                     unset: Optional[Iterable[str]] = None, flow: str = "") -> Optional[Dict[str, Any]]:
+    """CAS `frm → to`. ValueError bila transisi tidak sah; None bila status berubah bersamaan (CAS kalah).
+    RQC — `flow` = penanda alur dokumen (`"qc2"` → `return_state.TRANSITIONS_QC2`; kosong = tabel lama)."""
     froms = [frm] if isinstance(frm, str) else list(frm)
     for f in froms:
-        st.assert_transition(f, to)
+        st.assert_transition(f, to, flow)
     upd: Dict[str, Any] = {"$set": {**(set_fields or {}), "status": to, "updated_at": now_iso()},
                            "$push": {"status_history": history_entry(to, actor_name, note, action)}}
     if unset:

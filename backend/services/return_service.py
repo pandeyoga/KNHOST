@@ -514,14 +514,17 @@ async def set_complaint(return_id: str, code: str, note: str,
     if not ret:
         raise ValueError(f"Return {return_id} tidak ditemukan")
     want, label, meta = await _resolve_complaint(code, ret.get("entity_id", "") or "")
+    from services import return_qc2_ongkir as _ong   # RQC-T6 — penanggung ongkir dipotret ulang selama belum dikunci
+    ongkir = await _ong.bearer_patch(ret, want)
     await db.sales_returns.update_one(
         {"id": return_id},
-        {"$set": {"complaint_code": want, "complaint_label": label,
+        {"$set": {**ongkir, "complaint_code": want, "complaint_label": label,
                   "complaint_note": str(note or "").strip(),
                   "complaint_needs_inspection": bool(meta.get("needs_inspection")),
                   "complaint_claimable": bool(meta.get("claimable")),
                   "complaint_set_by": actor, "complaint_set_at": now_iso(),
                   "updated_at": now_iso()}})
+    await _ong.after_bearer_patch(ret, ongkir)   # RQC-T6 — penanggung berubah → ongkir kiriman berbiaya disesuaikan
     out = await db.sales_returns.find_one({"id": return_id})
     out.pop("_id", None)
     return out
@@ -540,10 +543,12 @@ async def create_return(
     hangtag_missing: bool = False,
     cut_by_customer: bool = False,
     replacement_proof: bool = False,
+    extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Buat dokumen sales_return.
     items: [{product_id, product_name, quantity_returned, unit, reason, condition}]
+    RQC — `flow` dipotret dari `returns.alur_dua_tahap` PT ini; `extra` digabung ke dokumen (mis. `precheck`).
     """
     order = await db.sales_orders.find_one({"id": order_id})
     if not order:
@@ -557,6 +562,10 @@ async def create_return(
     # Resolve entity from order bila tidak diberikan
     if not entity_id:
         entity_id = order.get("entity_id", "")
+    from services import return_qc2_flow as _qc2, return_qc2_precheck as _rqp   # RQC — penanda alur (pemasangan)
+    flow = await _qc2.flow_for_new(entity_id)
+    if flow:
+        _qc2.wajib_roll(items)
 
     # KN-B22 — SATU satuan untuk retur: kuantitas retur disimpan dalam SATUAN DASAR produk
     # (stok/roll/COGS memakai basis), dan harga nota kredit dihitung per satuan dasar.
@@ -569,6 +578,10 @@ async def create_return(
     # Detail PER ROLL (alasan/kondisi/checklist) — checklist dokumen = kepala ATAU salah satu roll.
     for it in items:
         normalize_roll_details(it)
+    if flow:   # RQC — tanda per roll (form web = dipilih manual); langsung diajukan = gerbang yang sama dengan /submit
+        await _rqp.tandai_roll(order_id, items, dari_pemeriksaan=bool((extra or {}).get("precheck")))
+        if submit_now:
+            await _qc2.gerbang_ajukan({"flow": flow, "entity_id": entity_id, "items": items, "attachments": []})
     _flags = condition_flags_of(items, {"hangtag_missing": hangtag_missing, "cut_by_customer": cut_by_customer,
                                         "replacement_proof": replacement_proof})
     hangtag_missing, cut_by_customer = _flags["hangtag_missing"], _flags["cut_by_customer"]
@@ -580,6 +593,8 @@ async def create_return(
     # ── FASE I — SEBAB keluhan (master `complaint_reasons`) ───────────────────
     complaint, complaint_label, complaint_meta = await _resolve_complaint(
         complaint_code, entity_id)
+    from services import return_qc2_ongkir as _ong   # RQC-T6 — penanggung ongkir dipotret dari master alasan (qc2)
+    ongkir = {"ongkir_bearer": await _ong.bearer_for(complaint, entity_id)} if flow else {}
 
     # R0 — snapshot kebijakan retur jual + deadline (auditable; best-effort, tak menggagalkan create).
     policy_snapshot: Dict[str, Any] = {}
@@ -653,6 +668,7 @@ async def create_return(
         "entity_id":    entity_id,
         "return_type":  return_type,    # retur | bs | penggantian | komplain | garansi
         "status":       status,
+        **({"flow": flow} if flow else {}),   # RQC — retur lama: tanpa field (M1)
         # Cek UI UAT v3 (S14) — "langsung ajukan" dulu tanpa jejak pengajuan: riwayat memakai updated_at yang berubah tiap aksi.
         **({"submitted_at": now_iso(), "submitted_by": created_by} if submit_now else {}),
         "items":        norm_items,
@@ -702,9 +718,13 @@ async def create_return(
         "reject_reason":None,
         "created_at":   now,
         "updated_at":   now,
+        **ongkir,          # RQC-T6
+        **(extra or {}),   # RQC
     }
     await db.sales_returns.insert_one(doc)
     doc.pop("_id", None)
+    if flow:   # RQC-T3 — tahap barang awal ditulis penulis tunggalnya (invarian INV-RQC-01 berlaku sejak lahir)
+        doc["goods_stage"] = await _qc2.refresh_goods_stage(doc["id"])
     # FASE G-4 — retur menaut ke pesanan yang dibaliknya (dua arah).
     from services import doc_refs_service as _refs
     if doc.get("order_id"):
@@ -1196,7 +1216,8 @@ async def _source_roll_provenance(order_id: str, product_id: str) -> Dict[str, A
 
 
 async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: str,
-                                  warehouse_id: str = "", owner_entity_id: str = "") -> None:
+                                  warehouse_id: str = "", owner_entity_id: str = "",
+                                  cost_override: Optional[Tuple[float, float]] = None, only_intake: str = "") -> None:
     """R2 — buat rolls masuk **QUARANTINE** (bukan langsung available) + movement + rebuild.
     Roll retur harus disetujui/di-release dulu (keputusan #4). Grade dari hasil inspeksi.
     R3 — `warehouse_id` (lokasi fisik) & `owner_entity_id` (kepemilikan) TERPISAH (SSOT).
@@ -1222,7 +1243,9 @@ async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: s
         #   (`return_unit_cost`, fungsi yang sama dengan `_cn_figures`), cadangan rata-rata produk.
         # R5.5 — simpan pecahan basis: unit_cost = biaya penuh (base+landed), base_unit_cost = komponen
         #   dasar → memungkinkan audit/label "incl. landed" tanpa mengubah nilai total (GL-safe).
-        if condition == "damaged":
+        if cost_override is not None:   # RQC — biaya nota kredit (retur qc2: nilai sejak nota, bukan dihitung ulang)
+            avg_cost, base_cost = float(cost_override[0] or 0), float(cost_override[1] or 0)
+        elif condition == "damaged":
             avg_cost, base_cost = 0.0, 0.0
         else:
             avg_cost, base_cost, _src = await return_unit_cost(ret, item)
@@ -1274,7 +1297,7 @@ async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: s
         # potongan = child bernomor induk). Baris lama tanpa roll_ids tetap membuat roll RTN baru.
         if item.get("roll_ids"):
             from services import return_identity_service as _rid
-            placed = await _rid.restock_identity(ret, item, roll, qty, now)
+            placed = await _rid.restock_identity(ret, item, roll, qty, now, only_intake=only_intake)   # RQC-T4
         else:
             await db.inventory_rolls.insert_one(roll)
             placed = [(roll, qty, None)]
@@ -2202,6 +2225,9 @@ async def reject_return(return_id: str, rejected_by: str, reason: str) -> Dict[s
     rev = await _intake.reverse(ret, None, rejected_by, f"Retur {ret.get('number', '')} ditolak: {reason}")
     if rev.get("reversed"):
         ret["_intake_reversed"] = rev
+    from services import return_qc2_flow as _qc2   # RQC-T3 — barang yang dipegang KN menunggu dikembalikan
+    if _qc2.is_qc2(ret):
+        ret["goods_stage"] = await _qc2.refresh_goods_stage(return_id)
     return ret
 
 

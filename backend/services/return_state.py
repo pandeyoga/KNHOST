@@ -73,15 +73,36 @@ TRANSITIONS: Dict[str, Set[str]] = {
     CANCELLED:        set(),
 }
 
+# RQC — tabel transisi alur `flow="qc2"` (spec retur QC dua tahap §5.2). Status = sisi PELANGGAN: Finance memproses uang
+# langsung sesudah disetujui (tanpa `inspecting`/`inspected` — QC tercatat di `goods_stage` + SPK); pembalikan
+# penyelesaian kembali ke `approved` (P14). Tabel lama `TRANSITIONS` di atas TIDAK berubah.
+FLOW_QC2 = "qc2"
+TRANSITIONS_QC2: Dict[str, Set[str]] = {
+    DRAFT:            {PENDING_APPROVAL, CANCELLED},
+    PENDING_APPROVAL: {APPROVED, REJECTED, DRAFT, CANCELLED},
+    APPROVED:         {REFUND_SETTLED, CREDIT_SETTLED, NEGO_SETTLED, SETTLED_MIXED, REJECTED, CANCELLED},
+    REFUND_SETTLED:   {APPROVED},
+    CREDIT_SETTLED:   {APPROVED},
+    NEGO_SETTLED:     {APPROVED},
+    SETTLED_MIXED:    {APPROVED},
+    REJECTED:         set(),
+    CANCELLED:        set(),
+}
 
-def can_transition(current: str, target: str) -> bool:
-    return target in TRANSITIONS.get(current, set())
+
+def transitions_for(flow: str = "") -> Dict[str, Set[str]]:
+    """Tabel transisi untuk penanda alur dokumen (`sales_returns.flow`); kosong = tabel lama."""
+    return TRANSITIONS_QC2 if flow == FLOW_QC2 else TRANSITIONS
 
 
-def assert_transition(current: str, target: str) -> None:
-    """Raise ValueError bila transisi tidak diizinkan oleh state machine."""
-    if not can_transition(current, target):
-        allowed = ", ".join(sorted(TRANSITIONS.get(current, set()))) or "(tidak ada)"
+def can_transition(current: str, target: str, flow: str = "") -> bool:
+    return target in transitions_for(flow).get(current, set())
+
+
+def assert_transition(current: str, target: str, flow: str = "") -> None:
+    """Raise ValueError bila transisi tidak diizinkan oleh state machine (tabel menurut `flow`)."""
+    if not can_transition(current, target, flow):
+        allowed = ", ".join(sorted(transitions_for(flow).get(current, set()))) or "(tidak ada)"
         raise ValueError(
             f"Transisi status tidak valid: '{current}' → '{target}'. "
             f"Dari '{current}' hanya boleh ke: {allowed}.")

@@ -209,6 +209,9 @@ _sisip_sub_kft7("pajak-pembukuan", _S("buku-pembantu", "Buku pembantu & pihak ju
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
+# RQC — retur QC dua tahap: pemeriksaan awal di HP sales, kiriman ke Rancamalang, ongkir (sub-judul `retur` sudah 12
+# kunci; batas 14).
+_sisip_sub_kft7("retur-koreksi", _S("retur-qc", "Retur: pemeriksaan & kiriman"), sesudah="retur")
 # ── akhir blok KF-T7 ──
 # BSK (Barang BS, spec §11) — nilai barang BS: makloon dinilai nol & persen nilai sesudah turun mutu (`config_catalog_bs.py`).
 _sisip_sub_kft7("stok", _S("bs", "Barang BS (sortir)"))

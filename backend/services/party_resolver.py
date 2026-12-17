@@ -551,6 +551,14 @@ KLASIFIKASI: Dict[str, str] = {
     "bank_opening_balance": "tanpa", "bank_opening_adjustment": "tanpa", "tanpa sumber": "manual",
     "bs_penurunan_mutu": "tanpa",   # BSK — turun mutu ke BS: Dr beban penurunan mutu / Cr persediaan, tanpa pihak
     "bs_penghapusan": "tanpa",   # BSK — hapus BS bernilai: Dr beban penghapusan / Cr persediaan, tanpa pihak
+    # RQC — pendaratan nilai roll retur qc2 (Dr persediaan / Cr persediaan retur dalam perjalanan): tanpa akun pihak.
+    "return_transit_landing": "tanpa",
+    # RQC-T5 — roll retur qc2 hilang di perjalanan (Dr beban penghapusan / Cr persediaan retur dalam perjalanan).
+    "return_transit_loss": "tanpa",
+    # RQC-T6 — biaya kiriman retur ke Rancamalang (Dr beban ongkir / Cr kas-bank-hutang non-kontrol): tanpa akun pihak.
+    "return_manifest": "tanpa",
+    # RQC-T8 — koreksi panjang hasil QC retur qc2 (Dr/Cr beban penghapusan ↔ persediaan): tanpa akun pihak.
+    "return_qc_qty_adjust": "tanpa",
 }
 _AKHIRAN_PEMBALIK = ("_reversal", "_void")
 #: Jenis jurnal yang pihaknya dibaca dari rujukan jurnal itu sendiri (cadangan `ref.*` di pemeta), bukan dari tabel

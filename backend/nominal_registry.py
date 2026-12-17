@@ -147,6 +147,14 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("sample", "di_gudang"): ("harga_jual",), ("sample", "kirim_ambil"): ("harga_jual",),
     ("sample", "selesai"): ("harga_jual",),
 }
+# RQC-T10 — antrean retur alur qc2 (`services/return_qc2_desk.py`): perkiraan nilai klaim (harga neto SO asal), ongkir yang
+# ditagih ke pelanggan (nota debit), draf klaim pemasok (harga PO / nilai buku + ongkir KN); antrean Gudang = jumlah.
+ANTREAN.update({
+    ("finance", "retur_qc2_proses_uang"): ("harga_jual",),
+    ("finance", "retur_ongkir_tagih"): ("harga_jual", "piutang"),
+    ("finance", "retur_klaim_periksa"): ("harga_beli", "harga_pokok"),
+    ("warehouse_admin", "retur_qc2_menunggu_kiriman"): None, ("warehouse_admin", "retur_qc2_kembalikan"): None,
+})
 #: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
     ("me", "retur_acc"): {"sales_return": ("harga_jual",), "purchase_return": ("harga_beli",)},

@@ -19,6 +19,7 @@ import QtyDual from "../../components/QtyDual";
 import MdqCutBox from "./MdqCutBox";
 import { apiText, inspectLine, INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "./inspectionsApi";
 import IntervalDefectGrid from "./IntervalDefectGrid";
+import Qc2FateFields, { qc2FromLine, qc2Payload, qc2Problem, QC2_KOSONG, useQc2Spk } from "./Qc2FateFields";   // RQC-T13
 import { roleLabel } from "../../config/roles";
 import useGrades, { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI-49) — galat grade terlihat
 
@@ -52,6 +53,8 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
   const { grades, error: gradesError } = useGrades();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const qc2 = useQc2Spk(doc, open, line) && isReturn;   // RQC-T13 — SPK retur pemeriksaan dua tahap
+  const [qc2v, setQc2v] = useState(QC2_KOSONG);
 
   // Isi ulang setiap kali baris berganti — tanpa ini hasil roll sebelumnya
   // “menempel” di form roll berikutnya (kelas bug yang paling mudah lolos uji).
@@ -78,6 +81,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
       condition: line.condition || line.claim?.condition || "ok",
       actual_qty: line.actual_qty ?? line.quantity ?? "",
     });
+    setQc2v(qc2FromLine(line));
     setErr("");
   }, [open, line, part]);
 
@@ -107,6 +111,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
   async function simpan() {
     if (!line) return;
     if ((line.roll_id || isReturn) && showQc && !gradeAuto && !form.grade) { setErr("Pilih grade roll — grade ditentukan petugas QC dari total poin."); return; }
+    if (qc2 && showQc) { const m = qc2Problem(qc2v, form.actual_qty); if (m) { setErr(m); return; } }   // RQC-T13
     setBusy(true); setErr("");
     try {
       const defects = POINT_ROWS
@@ -126,6 +131,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
         grade: form.grade || "",
         remark: form.remark,
         ...(isReturn && showQc ? { condition: form.condition, actual_qty: form.actual_qty === "" ? null : Number(form.actual_qty) } : {}),
+        ...(qc2 && showQc ? qc2Payload(qc2v) : {}),   // RQC-T13
       });
       onSaved?.(fresh);
     } catch (e) {
@@ -230,6 +236,8 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
             </label>
           </div>
         )}
+
+        {qc2 && showQc && <Qc2FateFields value={qc2v} onChange={setQc2v} actualQty={form.actual_qty} />}
 
         <div className="grid gap-3 sm:grid-cols-2">
           {showQuality && (<>

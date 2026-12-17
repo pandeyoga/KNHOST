@@ -20,6 +20,7 @@ import { usePagedList } from "../../hooks/usePagedList";
 import { CheckCircle2, Loader2, Plus, RotateCcw, X, AlertCircle } from "lucide-react";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
 import { ReturnStatusPill, ReturnTypeBadge, fmtDate } from "./ReturnShared";
+import { Qc2GoodsStagePill } from "./returns/Qc2GoodsStage";   // RQC-T12 — kolom "Barang"
 import { formatCurrency } from "../../utils/formatters";
 import ReturnDetail from "./ReturnDetail";
 import CreateReturnForm from "./CreateReturnForm";
@@ -169,10 +170,10 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
     try { const r = await axios.get(`${API}/sales-returns/${doc.id}`); setSelected(r.data); } catch { /* respons aksi tetap tampil */ }
   }
 
-  function handleApprove(ret) {
+  function handleApprove(ret, qc2) {   // RQC-T12 — `qc2` = {ack_flags, ack_note, roll_qty_overrides} (retur lama: kosong)
     return runAction("approve", "Gagal menyetujui", async () => {
-      const res = await axios.post(`${API}/sales-returns/${ret.id}/approve`, { notes: "" });
-      setNotice(`${ret.number} disetujui. Lanjut ke inspeksi.`);
+      const res = await axios.post(`${API}/sales-returns/${ret.id}/approve`, { notes: "", ...(qc2 || {}) });
+      setNotice(`${ret.number} disetujui.${qc2 ? "" : " Lanjut ke inspeksi."}`);
       showFresh(res.data); load();
     });
   }
@@ -361,6 +362,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
                 <th>Pelanggan</th>
                 <th>Tipe</th>
                 <th>Status</th>
+                <th>Barang</th>
                 <th className="text-right">Item</th>
                 {!operator && <th className="text-right">Nilai (CN)</th>}
                 {!operator && <th>Nota Kredit</th>}
@@ -377,7 +379,8 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
                   <td className="font-mono text-xs text-muted">{r.order_number}</td>
                   <td>{r.customer_name || "-"}</td>
                   <td><ReturnTypeBadge type={r.return_type} /></td>
-                  <td><ReturnStatusPill status={r.status} /></td>
+                  <td><ReturnStatusPill status={r.status} flow={r.flow} /></td>
+                  <td data-testid={`return-goods-${r.id}`}>{r.flow === "qc2" ? <Qc2GoodsStagePill ret={r} /> : <span className="text-muted text-sm">—</span>}</td>
                   <td className="text-right tabular-nums">{r.items?.length || 0} item</td>
                   {!operator && <>
                     <td className="text-right tabular-nums">

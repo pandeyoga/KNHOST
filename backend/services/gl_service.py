@@ -73,6 +73,9 @@ DEFAULT_COA: List = [
     # BELUM diterima gudang pembeli. Tanpa akun ini, persediaan pembeli membengkak
     # sebelum barangnya ada (GL 1-1300 selalu drift dari subledger roll).
     ("1-1310", "Persediaan Dalam Perjalanan (Antar-PT)", "asset", "1-1000", True),
+    # RQC (retur QC dua tahap, spec §6.3/P3) — barang retur yang SUDAH dinota-kredit tetapi belum tiba di gudang KN.
+    # Dipakai hanya lewat pemetaan `retur.persediaan_perjalanan`; buku pembantu = `return_transit_values`.
+    ("1-1320", "Persediaan Retur Dalam Perjalanan", "asset", "1-1000", True),
     ("1-1350", "Persediaan Dalam Proses (Makloon/WIP)", "asset", "1-1000", True),
     ("1-1400", "Uang Muka & Biaya Dibayar Dimuka", "asset", "1-1000", True),
     # Kas & Bank 4 (C8) — uang muka ke pemasok, akun sendiri (dulu satu akun 1-1400 bersama uang muka karyawan). Diisi
@@ -4211,10 +4214,14 @@ def sales_return_lines(*, return_net: float, return_ppn: float, return_cogs: flo
 
 
 def sales_return_settlement_lines(*, net: float, ppn: float, cogs: float, credits: List[Any],
-                                  label: str = "") -> List[Dict[str, Any]]:
+                                  label: str = "", cogs_transit: float = 0.0,
+                                  transit_account: str = "") -> List[Dict[str, Any]]:
     """UAT 23 Okt — Nota Kredit penyelesaian retur PER ROLL: Dr Pendapatan (DPP) + Dr PPN Keluaran / beberapa sisi
     kredit sekaligus (potong tagihan SO asal 1-1200 · refund kas · saldo pelanggan 2-1450) + Dr Persediaan / Cr HPP
-    untuk roll yang kembali ke stok. `credits` = [(kode akun, nominal, keterangan)]."""
+    untuk roll yang kembali ke stok. `credits` = [(kode akun, nominal, keterangan)].
+
+    RQC (retur qc2, spec §7) — `cogs_transit` > 0: HPP balik roll yang BELUM di gudang KN → pasangan tambahan
+    Dr `transit_account` (pemetaan `retur.persediaan_perjalanan`, dari pemanggil) / Cr HPP. Tanpa argumen = baris lama."""
     net, ppn, cogs = round(float(net or 0), 2), round(float(ppn or 0), 2), round(float(cogs or 0), 2)
     lines: List[Dict[str, Any]] = []
     if net > EPS:
@@ -4223,22 +4230,33 @@ def sales_return_settlement_lines(*, net: float, ppn: float, cogs: float, credit
         lines.append({"account_code": ACC_PPN_OUT, "debit": ppn, "credit": 0.0, "description": f"Reversal PPN Keluaran {label}"})
     for acc, amount, desc in credits:
         amount = round(float(amount or 0), 2)
-        if amount > EPS:
-            lines.append({"account_code": acc, "debit": 0.0, "credit": amount, "description": f"{desc} {label}"})
+        if amount > EPS:   # RQC-T6 — `acc` boleh baris akun `{"account_key": …}` (potongan ongkir, tanpa remap kode)
+            lines.append({**(acc if isinstance(acc, dict) else {"account_code": acc}), "debit": 0.0, "credit": amount,
+                          "description": f"{desc} {label}"})
     if cogs > EPS:
         lines += _balanced_pair(ACC_PERSEDIAAN, ACC_HPP, cogs, f"Barang retur masuk stok {label}")
+    cogs_transit = round(float(cogs_transit or 0), 2)   # RQC — roll retur qc2 belum di gudang KN
+    if cogs_transit > EPS:
+        if not transit_account:
+            raise ValueError("Akun persediaan retur dalam perjalanan belum ditentukan (pemetaan "
+                             "retur.persediaan_perjalanan).")
+        lines += _balanced_pair(transit_account, ACC_HPP, cogs_transit,
+                                f"Barang retur dalam perjalanan (belum di gudang) {label}")
     return lines
 
 
 async def post_sales_return_settlement(ret: Dict[str, Any], settlement_id: str, *, net: float, ppn: float, cogs: float,
-                                       credits: List[Any], label: str) -> Optional[Dict[str, Any]]:
+                                       credits: List[Any], label: str, cogs_transit: float = 0.0,
+                                       transit_account: str = "") -> Optional[Dict[str, Any]]:
     """Jurnal satu penyelesaian per roll. Idempoten per (sales_return, `<retur>:<penyelesaian>`) — bisa dibalik per
-    penyelesaian lewat `reverse_document("sales_return", "<retur>:<penyelesaian>")`."""
+    penyelesaian lewat `reverse_document("sales_return", "<retur>:<penyelesaian>")`. RQC — `cogs_transit` /
+    `transit_account`: lihat `sales_return_settlement_lines`."""
     sid = f"{ret['id']}:{settlement_id}"
     if await _already_posted("sales_return", sid):
         return await db.journal_entries.find_one({"source_type": "sales_return", "source_id": sid, "status": {"$ne": "void"}},
                                                  {"_id": 0})
-    lines = sales_return_settlement_lines(net=net, ppn=ppn, cogs=cogs, credits=credits, label=label)
+    lines = sales_return_settlement_lines(net=net, ppn=ppn, cogs=cogs, credits=credits, label=label,
+                                          cogs_transit=cogs_transit, transit_account=transit_account)
     if not lines:
         return None
     return await _insert_entry(
@@ -4246,6 +4264,118 @@ async def post_sales_return_settlement(ret: Dict[str, Any], settlement_id: str, 
         source_type="sales_return", source_id=sid, entity_id=ret.get("entity_id", ""),
         created_by="system", source_label=label,
         ref={"return_id": ret["id"], "return_number": ret.get("number", ""), "settlement_id": settlement_id})
+
+
+# RQC (retur QC dua tahap, spec §7) ───────────────────────────────────────────────────────────────────────────────────
+async def post_return_transit_landing(*, transit: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Roll retur qc2 yang dinota-kredit SEBELUM tiba di gudang KN akhirnya masuk karantina retur: nilai transitnya
+    pindah ke persediaan. Dr `persediaan.persediaan` / Cr `retur.persediaan_perjalanan` sebesar `transit.amount` (baris
+    `account_key`). Idempoten per id transit (`source_type="return_transit_landing"`); nominal 0 → tanpa jurnal.
+    Dipanggil HANYA di dalam `post_durable` (`return_qc2_stock.land_transit`)."""
+    tid = transit.get("id") or ""
+    amount = round(float(transit.get("amount") or 0), 2)
+    if not tid or amount <= EPS or await _already_posted("return_transit_landing", tid):
+        return None
+    await seed_default_coa()
+    label = f"{transit.get('return_number', '')} · roll {transit.get('roll_no', '')}"
+    lines = [{"account_key": "persediaan.persediaan", "debit": amount, "credit": 0.0,
+              "description": f"Barang retur tiba di gudang {label}"},
+             {"account_key": "retur.persediaan_perjalanan", "debit": 0.0, "credit": amount,
+              "description": f"Persediaan retur dalam perjalanan mendarat {label}"}]
+    return await _insert_entry(
+        lines=lines, description=f"Retur tiba di gudang (nilai sejak nota kredit) {label}", date=now_iso(),
+        source_type="return_transit_landing", source_id=tid, entity_id=transit.get("entity_id", ""),
+        created_by="system", source_label=label,
+        ref={"return_id": transit.get("return_id", ""), "return_number": transit.get("return_number", ""),
+             "settlement_id": transit.get("settlement_id", ""), "roll_id": transit.get("roll_id", "")})
+
+
+# RQC-T5 (retur QC dua tahap, spec §5.5(5), §7) ───────────────────────────────────────────────────────────────────────
+async def post_return_transit_loss(*, transit: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Roll retur qc2 yang dinota-kredit tetapi tidak pernah tiba ditandai hilang: nilai transitnya dihapus ke beban.
+    Dr `persediaan.penghapusan` / Cr `retur.persediaan_perjalanan` sebesar `transit.amount` (baris `account_key`).
+    Idempoten per id transit (`source_type="return_transit_loss"`); nominal 0 → tanpa jurnal. Dipanggil HANYA di dalam
+    `post_durable` (`return_qc2_transit.post_loss`)."""
+    tid = transit.get("id") or ""
+    amount = round(float(transit.get("amount") or 0), 2)
+    if not tid or amount <= EPS or await _already_posted("return_transit_loss", tid):
+        return None
+    await seed_default_coa()
+    label = f"{transit.get('return_number', '')} · roll {transit.get('roll_no', '')}"
+    lines = [{"account_key": "persediaan.penghapusan", "debit": amount, "credit": 0.0,
+              "description": f"Barang retur hilang di perjalanan {label}"},
+             {"account_key": "retur.persediaan_perjalanan", "debit": 0.0, "credit": amount,
+              "description": f"Persediaan retur dalam perjalanan dihapus {label}"}]
+    return await _insert_entry(
+        lines=lines, description=f"Retur hilang di perjalanan (nilai sejak nota kredit dihapus) {label}",
+        date=now_iso(), source_type="return_transit_loss", source_id=tid, entity_id=transit.get("entity_id", ""),
+        created_by="system", source_label=label,
+        ref={"return_id": transit.get("return_id", ""), "return_number": transit.get("return_number", ""),
+             "settlement_id": transit.get("settlement_id", ""), "roll_id": transit.get("roll_id", "")})
+
+
+# RQC-T6 (retur QC dua tahap, spec §5.5(4), §7) ───────────────────────────────────────────────────────────────────────
+async def post_return_manifest_cost(*, manifest: Dict[str, Any], rev: int) -> Optional[Dict[str, Any]]:
+    """Biaya satu kiriman retur ke Rancamalang (manifes `KRT-`), revisi `rev`: Dr `retur.ongkir_perusahaan` (+ Dr
+    `retur.ongkir_ppn_masukan` bila ada PPN) / Cr akun bayar pilihan Finance (`cost.pay_account_code`, akun tetap) atau
+    `retur.ongkir_pembayaran`. Bagian pelanggan dipotong di nota kredit (Cr `retur.ongkir_pendapatan`), bukan di sini.
+    Idempoten per (`return_manifest`, `<kiriman>:<rev>`); ubah biaya = `reverse_document` revisi lama + revisi baru
+    (`return_manifest_cost.set_cost`). Revisi bukan revisi biaya terkini di basis data → ditolak. Dipanggil HANYA di
+    dalam `post_durable`."""
+    mid, cost = manifest.get("id") or "", manifest.get("cost") or {}
+    tersimpan = ((await db.return_manifests.find_one({"id": mid}, {"_id": 0, "cost.rev": 1}) or {}).get("cost")
+                 or {}).get("rev")   # revisi TERKINI di basis data (salinan pemanggil bisa basi)
+    if int(cost.get("rev") or 0) != int(rev) or int(tersimpan or 0) != int(rev):
+        raise ValueError(f"Biaya kiriman {manifest.get('number', '')} sudah diubah (revisi {cost.get('rev')}); jurnal "
+                         f"revisi {rev} tidak diterbitkan.")
+    sid = f"{mid}:{int(rev)}"
+    amount, vat = round(float(cost.get("amount") or 0), 2), round(float(cost.get("vat_amount") or 0), 2)
+    if not mid or amount <= EPS or await _already_posted("return_manifest", sid):
+        return None
+    await seed_default_coa()
+    eid, nomor = manifest.get("entity_id") or "", manifest.get("number", "")
+    desc = f"Ongkir kiriman retur {nomor}"
+    code = str(cost.get("pay_account_code") or "").strip()
+    pay = {"account_code": code, "fixed_account": True} if code else {"account_key": "retur.ongkir_pembayaran"}
+    lines = [{"account_key": "retur.ongkir_perusahaan", "debit": amount, "credit": 0.0, "description": desc}]
+    if vat > EPS:
+        lines.append({"account_key": "retur.ongkir_ppn_masukan", "debit": vat, "credit": 0.0,
+                      "description": f"PPN masukan {desc}"})
+    lines.append({**pay, "debit": 0.0, "credit": round(amount + vat, 2), "description": f"Pembayaran {desc}"})
+    ref = {"manifest_id": mid, "manifest_number": nomor, "rev": int(rev)}
+    if await menyentuh_kas_lama(eid, [code or await account_for("retur.ongkir_pembayaran", eid or None)]):
+        ref["kas_belum_tertaut"] = True   # Kas & Bank 1 (R7) — dibayar dari akun kas lama tanpa dokumen kas
+    return await _insert_entry(
+        lines=lines, description=f"Biaya kiriman retur ke Rancamalang {nomor} (revisi {int(rev)})", date=now_iso(),
+        source_type="return_manifest", source_id=sid, entity_id=eid, created_by=cost.get("set_by") or "system",
+        source_label=f"Kiriman retur {nomor}", ref=ref)
+
+
+# RQC-T8 (retur QC dua tahap, spec §5.5(7), §7, P4) ───────────────────────────────────────────────────────────────────
+async def post_return_qc_qty_adjust(*, fate: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Koreksi panjang hasil QC Rancamalang saat nasib roll retur qc2 diterapkan (`return_roll_fates`): selisih qty QC −
+    qty dinilai × biaya satuan roll (biaya satuan tetap, P4). Kurang: Dr `persediaan.penghapusan` / Cr
+    `persediaan.persediaan`; lebih: sebaliknya. Nominal = `fate.adjust_amount`, arah = tanda `fate.adjust_qty`.
+    Idempoten per id nasib (`source_type="return_qc_qty_adjust"`); nominal 0 → tanpa jurnal. Dipanggil HANYA di dalam
+    `post_durable` (`return_qc2_nasib.post_adjust`)."""
+    fid = fate.get("id") or ""
+    amount = round(float(fate.get("adjust_amount") or 0), 2)
+    if not fid or amount <= EPS or await _already_posted("return_qc_qty_adjust", fid):
+        return None
+    await seed_default_coa()
+    kurang = float(fate.get("adjust_qty") or 0) < 0
+    label = f"{fate.get('return_number', '')} · roll {fate.get('roll_no', '')}"
+    beban, stok = "persediaan.penghapusan", "persediaan.persediaan"
+    dr, cr = (beban, stok) if kurang else (stok, beban)
+    arah = "kurang" if kurang else "lebih"
+    lines = [{"account_key": dr, "debit": amount, "credit": 0.0, "description": f"Panjang hasil QC {arah} {label}"},
+             {"account_key": cr, "debit": 0.0, "credit": amount, "description": f"Koreksi panjang hasil QC {label}"}]
+    return await _insert_entry(
+        lines=lines, description=f"Koreksi panjang hasil QC retur ({arah} {abs(float(fate.get('adjust_qty') or 0)):g} "
+                                 f"{fate.get('unit', '')}) {label}", date=now_iso(),
+        source_type="return_qc_qty_adjust", source_id=fid, entity_id=fate.get("entity_id", ""), created_by="system",
+        source_label=label, ref={"return_id": fate.get("return_id", ""), "return_number": fate.get("return_number", ""),
+                                 "roll_id": fate.get("roll_id", "")})
 
 
 async def post_amendment_credit_note(note: Dict[str, Any], *, ar_part: float,
@@ -5716,6 +5846,16 @@ JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "uang_muka_pemakaian": "Pemakaian Uang Muka Pemasok",   # G5-B — potongan tagihan/faktur jasa, jaminan hangus
     "uang_muka_pemakaian_reversal": "Pembalik Pemakaian Uang Muka Pemasok",   # G5-B putaran 1 — potongan dibatalkan
 }
+JOURNAL_SOURCE_LABEL["return_transit_landing"] = "Retur Tiba di Gudang (Persediaan Dalam Perjalanan)"   # RQC
+# RQC-T5 — roll retur qc2 hilang di perjalanan + pembalik jurnal transit saat penyelesaian qc2 dibalik
+JOURNAL_SOURCE_LABEL["return_transit_loss"] = "Retur Hilang di Perjalanan (Penghapusan Persediaan)"
+JOURNAL_SOURCE_LABEL["return_transit_landing_reversal"] = "Pembalik Retur Tiba di Gudang"
+JOURNAL_SOURCE_LABEL["return_transit_loss_reversal"] = "Pembalik Retur Hilang di Perjalanan"
+# RQC-T6 — biaya kiriman retur ke Rancamalang (manifes) + pembaliknya saat biaya diubah
+JOURNAL_SOURCE_LABEL["return_manifest"] = "Biaya Kiriman Retur"
+JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur"
+# RQC-T8 — koreksi panjang hasil QC saat nasib barang retur qc2 diterapkan
+JOURNAL_SOURCE_LABEL["return_qc_qty_adjust"] = "Koreksi Panjang Hasil QC Retur"
 
 
 def _human_code(code: Any) -> str:
