@@ -1,7 +1,7 @@
 """RQC-FIX — gelombang perbaikan review akhir retur QC dua tahap (laporan `review-final-rqc.md`, brief
 `perbaikan-rqc-brief.md`): I1 tolak sesudah uang diproses, I2 jalur lama "Buat SJ kirim balik" roll Diskon qc2, T4 penerimaan
-stok gagal → pindai terima ulang, 6a HPP per roll disembunyikan dari pengguna tanpa `costing.view`, 6b peta giliran qc2
-tampil, 6c indeks meja retur qc2.
+stok gagal → pindai terima ulang, Minor 3 "Teruskan ke Supplier" lama ditolak untuk qc2, 6a HPP per roll disembunyikan dari
+pengguna tanpa `costing.view`, 6b peta giliran qc2 tampil, 6c indeks meja retur qc2.
 
 Spesifikasi `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §5.2 (`approved → rejected` hanya sebelum
 Finance), §5.3/§5.5(2) (roll Diskon yang dipegang KN dikembalikan lewat pindai `returned`), §5.5(5) (pendaratan nilai
@@ -227,6 +227,36 @@ async def test_RQCFIX_T4_terima_ulang_memperbaiki_penerimaan_stok_gagal(klien, s
     r = await klien.post(f"/api/sales-returns/{rid}/journey/scan", headers=kepala_admin,
                          json={"stage": "received", "codes": [b1["roll_no"]], "warehouse_id": d["gdj"]})
     assert r.status_code == 400 and "sudah diterima" in r.text, r.text
+
+
+# ═══ Minor 3 — "Teruskan ke Supplier" (buat retur beli dari retur jual) ditolak untuk retur qc2 ═════════════════════
+async def test_RQCFIX_M3_retur_beli_lama_ditolak_qc2(klien, sesi, kepala_admin, db):
+    from pembantu_rqc import retur_lama_diperiksa
+    d = await dunia_rqc(db)
+    r1 = d["rolls"]["R1"]
+    h = await sesi(d["sales"])
+    [ret] = await buat_qc2(klien, h, d, [{"kode": "R1"}])
+    rid = ret["id"]
+    await setujui(klien, kepala_admin, rid)
+    await ambil(klien, h, rid, r1["roll_no"])
+    await pindai(klien, kepala_admin, rid, "received", r1["roll_no"], d["rcm"])
+    r = await proses_uang(klien, kepala_admin, rid, {r1["id"]: "store_credit"})
+    assert r.status_code == 200, r.text
+    roll = await db.inventory_rolls.find_one({"id": r1["id"]}, {"_id": 0})
+    assert (roll["status"], roll["return_intake"]["state"]) == ("quarantine", "valued"), roll   # dulu lolos ke pemasok
+    n_pr = await db.purchase_returns.count_documents({})
+    r = await klien.post(f"/api/sales-returns/{rid}/create-purchase-return", headers=kepala_admin,
+                         json={"roll_ids": [r1["id"]], "supplier_id": d["pemasok"], "reason": "cacat"})
+    assert r.status_code == 409 and kode_galat(r) == "ALUR_QC2_JALUR_LAIN", r.text
+    assert "Klaim Pemasok" in r.json()["detail"]["message"], r.text
+    assert await db.purchase_returns.count_documents({}) == n_pr
+    doc = await retur(db, rid)
+    assert "saga_lock" not in doc and not doc.get("linked_purchase_return_id"), doc
+    # retur lama: pintu lama tidak tersentuh penjaga qc2
+    sr = await retur_lama_diperiksa(db, d)
+    r = await klien.post(f"/api/sales-returns/{sr}/create-purchase-return", headers=kepala_admin,
+                         json={"roll_ids": [d["rolls"]["RX"]["id"]], "reason": "cacat"})
+    assert kode_galat(r) != "ALUR_QC2_JALUR_LAIN", r.text
 
 
 # ═══ 6a — GET penyelesaian per roll: HPP per roll hanya untuk `costing.view` (S-10) ══════════════════════════════════

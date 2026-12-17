@@ -6,6 +6,7 @@ import KNSelect from "../../components/KNSelect";
 import ReturnRollClaims, { CONDITION_OPTIONS, PhotoPicker, claimErrors, claimsToItem } from "./ReturnRollClaims";
 import { getStage, stageMeta } from "../../utils/soStatus";
 import { formatDate } from "../../utils/formatters";   // 23 Okt — tenggat berzona WIB (dulu potong UTC)
+import { apiErrorText } from "../../utils/apiError";   // RQC-FIX Minor 1 — galat berkode `{code, message}` terbaca
 
 
 export default function CreateReturnForm({ orders = [], token, onCreated, onCancel,
@@ -57,7 +58,7 @@ export default function CreateReturnForm({ orders = [], token, onCreated, onCanc
       setOrderMeta({ total: r.data?.total || 0, page, has_more: !!r.data?.has_more, loading: false, error: "" });
     } catch (e) {
       if (seq !== searchSeq.current) return;
-      setOrderMeta((m) => ({ ...m, loading: false, error: e.response?.data?.detail || "Gagal mencari pesanan." }));
+      setOrderMeta((m) => ({ ...m, loading: false, error: apiErrorText(e, "Gagal mencari pesanan.") }));
     }
   }
   useEffect(() => {
@@ -113,7 +114,7 @@ export default function CreateReturnForm({ orders = [], token, onCreated, onCanc
         product_id: p.product_id, product_name: p.product_name, sku: p.sku, color: p.color,
         quantity_returned: "", unit: p.unit, reason: "", condition: "ok", roll_ids: [], max: p.remaining,
       })));
-    }).catch((e) => { if (activeOrderRef.current === id) setError(e.response?.data?.detail || "Gagal memuat barang terkirim."); });
+    }).catch((e) => { if (activeOrderRef.current === id) setError(apiErrorText(e, "Gagal memuat barang terkirim.")); });
   }
 
   const rollsOf = (pid) => (shipped?.rolls || []).filter((r) => r.product_id === pid && r.remaining > 0);
@@ -156,7 +157,9 @@ export default function CreateReturnForm({ orders = [], token, onCreated, onCanc
       }
       onCreated(doc);
     } catch (err) {
-      setError("Gagal membuat retur: " + (err.response?.data?.detail || err.message));
+      // RQC-FIX Minor 1 — galat retur qc2 berbentuk `{code, message}` (mis. `QC2_BUTUH_ROLL`,
+      // `PERIKSA_AWAL_BELUM_LENGKAP`) dulu tampil "[object Object]"
+      setError("Gagal membuat retur: " + apiErrorText(err));
     } finally { setSaving(false); }
   }
 

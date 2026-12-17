@@ -1120,6 +1120,9 @@ async def create_purchase_return_from_sales_return(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    # RQC-FIX Minor 3 — retur qc2: barang ke pemasok hanya lewat nasib QC → Klaim Pemasok (meneruskan klaim memanggil
+    # layanan yang sama langsung). Pintu lama ini dulu meloloskan roll bernilai sebelum QC/nasib → nasib & pembalikan buntu.
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_KLAIM)
     from services import purchase_return_service as pr_svc
     if payload.warehouse_id:   # E4.1 — roll cacat keluar dari gudang yang sah
         from services import warehouse_scope_service as whscope

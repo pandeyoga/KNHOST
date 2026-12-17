@@ -38,6 +38,9 @@ PETUNJUK_NASIB = "lepas karantina lewat Terapkan nasib di panel Nasib barang ses
 PETUNJUK_ONGKIR = "ongkir retur dicatat di biaya Kiriman ke Rancamalang"
 #: RQC-FIX I2 — pengganti "Buat SJ kirim balik" (penyelesaian per roll) untuk roll Diskon yang dipegang KN
 PETUNJUK_KEMBALI = "roll Diskon yang dipegang KN dikembalikan lewat Kembalikan ke pelanggan (Meja Gudang)"
+#: RQC-FIX Minor 3 — pengganti "Teruskan ke Supplier" (buat retur beli dari retur jual) untuk retur qc2
+PETUNJUK_KLAIM = ("barang ke pemasok lewat Terapkan nasib (penyebab pemasok/makloon) sesudah QC Rancamalang, lalu "
+                  "diteruskan dari tab Klaim Pemasok")
 
 
 def galat(status: int, kode: str, pesan: str, **data: Any) -> HTTPException:
