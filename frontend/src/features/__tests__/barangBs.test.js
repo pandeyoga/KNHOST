@@ -380,3 +380,15 @@ describe("BSK-T9 fix 3 — Turunkan ke BS: daftar jenis gagal dimuat", () => {
     expect(teks(q("bs-turun-modal-error"))).toBe("Pilih jenis BS untuk setiap karung.");
   });
 });
+
+// GRG-BSK-FIX (review akhir, M11) — produk BS kiloan ("BS Kiloan Campur", harga 0) tidak ditawarkan di katalog pesanan
+// reguler/POS: server menolaknya (409 BS_HANYA_PESANAN_BS), penjualannya lewat Pesanan BS.
+describe("katalog pesanan reguler tanpa produk BS kiloan", () => {
+  test("jualReguler: bs_kiloan disaring, produk biasa tetap", () => {
+    const { jualReguler } = require("../../utils/variants");
+    const katalog = [{ id: "p1", name: "Katun Jepang" }, { id: "bsk", name: "BS Kiloan Campur", bs_kiloan: true, price: 0 },
+      { id: "p2", name: "Rayon", bs_kiloan: false }];
+    expect(katalog.filter(jualReguler).map((p) => p.id)).toEqual(["p1", "p2"]);
+    expect(jualReguler(undefined)).toBe(true);
+  });
+});

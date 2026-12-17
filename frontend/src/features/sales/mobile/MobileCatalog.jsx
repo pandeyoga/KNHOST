@@ -4,7 +4,7 @@ import axios, { API } from "../../../services/apiClient";
 import { MobileProductCard } from "../../pos/mobile/MobileProductCard";
 import { PosBestSellers } from "../../pos/PosBestSellers";
 import { PosFeatured, PosRecommended } from "../../pos/PosHighlightStrips";   // UAT 24 Okt (P12)
-import { designSearchText, groupByTemplate, visibleToCustomer } from "../../../utils/variants";
+import { designSearchText, groupByTemplate, jualReguler, visibleToCustomer } from "../../../utils/variants";
 import MobileQuickView from "./MobileQuickView";
 import { formatCurrency } from "../../../utils/formatters";
 import { useEffectivePrices, pickPrice } from "../../../hooks/useEffectivePrices";
@@ -34,6 +34,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
   const q = (search || "").toLowerCase().trim();
   const filtered = useMemo(() => products.filter((p) => {
     if (!visibleToCustomer(p, selectedCustomer?.id)) return false;   // UAT 24 Okt (P1.3)
+    if (!jualReguler(p)) return false;   // GRG-BSK-FIX (M11) — BS kiloan hanya lewat Pesanan BS
     if (cat !== "all" && p.category !== cat) return false;
     if (!q) return true;
     return [p.name, p.sku, p.color, p.motif, p.category, designSearchText(p)].filter(Boolean).join(" ").toLowerCase().includes(q);

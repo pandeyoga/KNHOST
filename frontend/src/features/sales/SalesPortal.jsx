@@ -4,7 +4,7 @@ import axios, { API } from "../../services/apiClient";
 import { isSampleCart } from "../../utils/sampleOrder";
 import { convFactor } from "../../utils/uom";
 import { formatCurrency } from "../../utils/formatters";
-import { designSearchText, groupByTemplate, visibleToCustomer } from "../../utils/variants";
+import { designSearchText, groupByTemplate, jualReguler, visibleToCustomer } from "../../utils/variants";
 import { entityFullById } from "../../utils/entityLabel";
 import TokoPicker from "../crm/picker/TokoPicker";
 import { FacetRail, DEFAULT_FACETS } from "../pos/FacetRail";
@@ -104,7 +104,8 @@ export function SalesPortal({
   const products = useMemo(() => {
     const q = search.toLowerCase();
     // PREP-A (K-OPN-06) — SKU "digantikan oleh" tidak ditawarkan untuk pesanan BARU (tetap ada di data untuk riwayat).
-    let list = allProducts.filter((p) => !p.superseded_by && visibleToCustomer(p, selectedCustomer?.id)
+    // GRG-BSK-FIX (M11) — produk BS kiloan hanya lewat Pesanan BS (`jualReguler`).
+    let list = allProducts.filter((p) => !p.superseded_by && jualReguler(p) && visibleToCustomer(p, selectedCustomer?.id)
       && `${p.name} ${p.sku} ${p.category} ${p.color} ${p.motif} ${designSearchText(p)}`.toLowerCase().includes(q));
     if (facets.categories.length) list = list.filter((p) => facets.categories.includes(p.category));
     if (facets.grades.length) list = list.filter((p) => facets.grades.includes(p.grade));
