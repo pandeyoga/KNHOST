@@ -156,6 +156,12 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     from services.customer_order_guard import lanjutan_berjalan, periksa_pelanggan_pesanan   # PLG-T10 (KP-5)
     await periksa_pelanggan_pesanan(customer, actor, payload.entity_id or customer.get("entity_id") or "",
                                     pengganti_retur=lanjutan_berjalan())   # gabung/nonaktif, PT pengelola, pemegang
+    # GRG-BSK-FIX (review akhir, M5) — `required_grade` (LN-090) hanya disetel server untuk pesanan pengganti retur;
+    # isian klien dibuang, supaya `required_grade: "BS"` tidak melompati aturan R8 (roll BS hanya lewat Pesanan BS).
+    from services.customer_order_guard import pengganti_retur_berjalan
+    if not pengganti_retur_berjalan():
+        for _it in payload.items:
+            _it.required_grade = ""
     # FASE E-7 (E7.2/E7.7) — badan usaha grup diperlakukan sebagai PEMASOK di sisi
     # pembeli, BUKAN pelanggan. SO biasa ke badan usaha grup melewati dokumen kembar &
     # eliminasi margin, jadi laba grup akan terlihat lebih besar dari kenyataan.

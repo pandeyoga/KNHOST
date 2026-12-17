@@ -241,6 +241,39 @@ def _explain(mode, qty, fs, fi, ic, bo, own_av, own_inc, cross) -> str:
             f"+ entitas lain belum cukup) → backorder / menunggu stok.")
 
 
+async def _kurangi_roll_bs(supply: Dict[str, Any], product_ids: List[str], products: Dict[str, Any]) -> None:
+    """GRG-BSK-FIX (review akhir, M4) — pratinjau POS (`preview-allocation`) melayani pesanan REGULER, padahal roll grade
+    BS tidak dialokasikan ke pesanan reguler (BSK R8, `bs_penjualan.saring_alokasi`). Panjang bebas roll BS — `available`,
+    tanpa perpindahan, dikurangi cadangan panjang, di gudang yang dihitung (aturan `rebuild_balance`) — dikurangkan dari
+    "tersedia" PT pemiliknya, supaya sales tidak melihat "dari stok" lalu mendapat backorder/409 saat checkout."""
+    from services.bs_nilai import GRADE_BS
+    from services.roll_service import to_base_qty
+    from services.stock_figures import counted_warehouse_ids
+    ids = [p for p in product_ids or [] if p]
+    if not ids:
+        return
+    dihitung = await counted_warehouse_ids()
+    async for r in db.inventory_rolls.find(
+            {"product_id": {"$in": ids}, "grade": GRADE_BS, "status": "available"},
+            {"_id": 0, "product_id": 1, "owner_entity_id": 1, "warehouse_id": 1, "unit": 1, "length_remaining": 1,
+             "length_reserved": 1, "active_movement": 1}):
+        if r.get("warehouse_id") not in dihitung or (r.get("active_movement") or {}).get("id"):
+            continue
+        bebas = float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0)
+        if bebas <= EPS:
+            continue
+        prod = products.get(r["product_id"]) or {}
+        dasar = (prod.get("base_unit") or "meter").lower()
+        if (r.get("unit") or dasar).lower() != dasar:
+            try:
+                bebas = await to_base_qty(prod, bebas, r.get("unit"))
+            except Exception:  # noqa: BLE001 — pratinjau read-only; satuan tak terkonversi juga dilewati saldo
+                continue
+        ent = (supply.get(r["product_id"]) or {}).get(r.get("owner_entity_id") or DEFAULT_ENTITY_ID)
+        if ent is not None:
+            ent["available"] = round(max(0.0, float(ent.get("available") or 0) - bebas), 2)
+
+
 async def classify_lines(items: List[Dict[str, Any]], entity_id: str) -> Dict[str, Any]:
     """Klasifikasi daftar baris order untuk preview-allocation (READ-ONLY)."""
     entity_id = entity_id or DEFAULT_ENTITY_ID
@@ -249,6 +282,7 @@ async def classify_lines(items: List[Dict[str, Any]], entity_id: str) -> Dict[st
         {"id": {"$in": product_ids}} if product_ids else {}, {"_id": 0}).to_list(2000)}
     entities = await _entity_map()
     supply = await build_supply_index(product_ids or None)
+    await _kurangi_roll_bs(supply, product_ids, products)   # GRG-BSK-FIX (M4) — pesanan reguler tanpa roll BS
 
     lines: List[Dict[str, Any]] = []
     for it in items:

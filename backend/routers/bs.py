@@ -9,7 +9,9 @@ luar PT pengguna = 404). Nilai buku di jawaban hanya untuk pemegang `costing.vie
 BSK-T6 (§8) — `order.create` (jual BS): harga jual BS dari Daftar Harga PT untuk layar Jual BS (`services/bs_penjualan`);
 Pesanan BS sendiri dibuat lewat `POST /api/sales-orders` ber-`quality_class: "bs"`.
 BSK-T10 (§9) — Penghapusan BS (`services/bs_penghapusan.py`): `bs.create` ajukan (PT = PT aktif / `entity_id`),
-`bs.view` daftar & rincian (PT pengguna; di luar PT = 404), `bs.approve` putuskan. Nilai buku hanya untuk `costing.view`."""
+`bs.view` daftar & rincian (PT pengguna; di luar PT = 404), `bs.approve` putuskan. Nilai buku hanya untuk `costing.view`.
+GRG-BSK-FIX (review akhir, M9) — Turunkan ke BS, Turunkan nilai, Ajukan hapus: barang (dan gudang karung) di luar lokasi
+kerja pengguna = 403 sebelum tulisan apa pun (`_pagar_lokasi`, pola `location_scope.assert_warehouse`)."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -61,6 +63,22 @@ class TurunkanNilaiIn(BaseModel):
     roll_ids: List[str] = Field(default_factory=list, max_length=500)
     alasan: str = Field("", max_length=1000)
     kunci: str = Field(..., min_length=1, max_length=120)
+
+
+async def _pagar_lokasi(actor: Dict[str, Any], roll_ids: List[str], aksi: str, gudang: tuple = ()) -> None:
+    """GRG-BSK-FIX (M9) — gudang tiap barang `roll_ids` (dan `gudang` tujuan) wajib di lokasi kerja pengguna (pagar
+    keras `location_scope`, sama dengan daftar Stok BS & endpoint GRG); di luar → 403 tanpa tulisan apa pun. Pengguna
+    tanpa batas lokasi (None) tidak dibaca apa pun. Barang di luar PT pengguna tidak dibaca (layanan menjawab 404)."""
+    from entity_scope import allowed_entities_for
+    from services import location_scope
+    if await location_scope.warehouse_ids_for(actor) is None:
+        return
+    ids = [str(x) for x in (roll_ids or []) if x][:500]
+    pt = list(await allowed_entities_for(actor))
+    wids = {r.get("warehouse_id") or "" async for r in db.inventory_rolls.find(
+        {"id": {"$in": ids}, "owner_entity_id": {"$in": pt}}, {"_id": 0, "warehouse_id": 1})} if ids else set()
+    for wid in sorted((wids | {str(g or "") for g in gudang}) - {""}):
+        await location_scope.assert_warehouse(actor, wid, aksi)
 
 
 #: Field nilai buku di dokumen penurunan nilai — hanya untuk pemegang `costing.view`.
@@ -166,6 +184,16 @@ async def terima_karung(payload: TerimaKarungIn, request: Request) -> Dict[str, 
 async def turunkan_ke_bs(payload: TurunkanIn, request: Request) -> Dict[str, Any]:
     """Turunkan ke BS: hasil `roll` (tetap roll, grade BS) atau `karung` (roll habis menjadi karung kiloan)."""
     actor = await require_permission(request, "bs", "create")
+    await _pagar_lokasi(actor, payload.roll_ids, "menurunkan barang di gudang ini ke BS",
+                        (payload.warehouse_id,) if payload.hasil == "karung" else ())   # GRG-BSK-FIX (M9)
+    if payload.hasil == "karung" and payload.warehouse_id.strip():
+        # GRG-BSK-FIX — gudang karung pilihan wajib boleh dipakai PT barangnya (penjaga statik E4.1
+        # `audit_warehouse_scope` membaca badan endpoint; layanan memeriksa hal yang sama sebelum menulis).
+        pertama = await db.inventory_rolls.find_one({"id": (payload.roll_ids or [""])[0]},
+                                                    {"_id": 0, "owner_entity_id": 1}) or {}
+        if pertama.get("owner_entity_id") in (await entity_ctx(request)).allowed_entity_ids:   # di luar PT → 404 layanan
+            await whscope.assert_usable(payload.warehouse_id.strip(), pertama["owner_entity_id"],
+                                        action="menyimpan karung BS")
     hasil = await bs_regrade.turunkan_ke_bs(
         roll_ids=payload.roll_ids, hasil=payload.hasil, alasan=payload.alasan, actor=actor, kunci=payload.kunci,
         karung=[k.model_dump() for k in payload.karung], warehouse_id=payload.warehouse_id)
@@ -186,6 +214,7 @@ async def turunkan_ke_bs(payload: TurunkanIn, request: Request) -> Dict[str, Any
 async def turunkan_nilai(payload: TurunkanNilaiIn, request: Request) -> Dict[str, Any]:
     """Turunkan nilai roll BS yang masih bernilai (saringan "Masih bernilai")."""
     actor = await require_permission(request, "bs", "approve")
+    await _pagar_lokasi(actor, payload.roll_ids, "menurunkan nilai barang BS di gudang ini")   # GRG-BSK-FIX (M9)
     docs = await bs_regrade.turunkan_nilai_manual(payload.roll_ids, alasan=payload.alasan, actor=actor,
                                                   kunci=payload.kunci)
     await audit(actor.get("name", ""), "bs_turun_nilai", "inventory_roll", docs[0]["roll_id"] if docs else "",
@@ -241,6 +270,7 @@ async def ajukan_hapus(payload: AjukanHapusIn, request: Request) -> Dict[str, An
     actor = await require_permission(request, "bs", "create")
     ctx = await entity_ctx(request)
     eid = resolve_requested_entity(ctx, payload.entity_id)
+    await _pagar_lokasi(actor, payload.roll_ids, "mengajukan hapus barang BS di gudang ini")   # GRG-BSK-FIX (M9)
     doc = await bs_penghapusan.ajukan(entity_id=eid, roll_ids=payload.roll_ids, alasan=payload.alasan, actor=actor,
                                       kunci=payload.kunci)
     await audit(actor.get("name", ""), "bs_hapus_diajukan", "bs_penghapusan", doc["id"],

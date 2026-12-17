@@ -50,6 +50,12 @@ def lanjutan_berjalan() -> bool:
     return bool(_LANJUTAN.get())
 
 
+def pengganti_retur_berjalan() -> bool:
+    """GRG-BSK-FIX (review akhir, M5) — benar hanya di dalam `pesanan_lanjutan(PENGGANTI_RETUR)` (pesanan pengganti
+    retur yang dibuat server). Dipakai `create_order`: `required_grade` baris hanya sah dari jalur ini."""
+    return _LANJUTAN.get() == PENGGANTI_RETUR
+
+
 def _galat(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "message": message})
 
