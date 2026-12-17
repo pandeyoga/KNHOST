@@ -2208,16 +2208,50 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
 
 # ─── REJECT : (pending_approval|approved|inspecting|inspected) → rejected ────
 
+#: RQC-FIX I1 — penyelesaian per roll yang sudah memindahkan uang (atau terhenti di tengah) mengunci tombol Tolak
+UANG_DIPROSES = ("posting", "done")
+PESAN_UANG_DIPROSES = ("Uang retur {nomor} sudah diproses Finance ({n} roll). Batalkan penyelesaian uangnya dulu lewat "
+                       "Batal / Pembalikan, lalu tolak retur.")
+PESAN_UANG_TERHENTI = ("Penyelesaian uang retur {nomor} terhenti di tengah. Tekan Lengkapi, lalu Batal / Pembalikan, "
+                       "sebelum menolak retur.")
+
+
+def assert_belum_ada_uang(ret: Dict[str, Any]) -> None:
+    """RQC-FIX I1 (spec §5.2: `approved → rejected` hanya sebelum Finance) — retur yang uangnya sudah diproses per roll
+    (nota kredit / refund / saldo, nilai transit) tidak boleh ditolak begitu saja: nota & uangnya tetap, gudang disuruh
+    mengembalikan barang, nilai tertahan di 1-1300/1-1320. Berlaku untuk DUA alur (retur lama `inspected` dengan
+    penyelesaian sebagian punya celah yang sama). → 409 `UANG_RETUR_SUDAH_DIPROSES`, tanpa tulisan."""
+    from services.return_qc2_flow import galat
+    events = [e for e in ret.get("settlements") or [] if e.get("status") in UANG_DIPROSES]
+    if not events and not (ret.get("roll_outcomes") or {}):
+        return
+    nomor = ret.get("number") or ret.get("id") or ""
+    if any(e.get("status") == "posting" for e in events):
+        raise galat(409, "UANG_RETUR_SUDAH_DIPROSES", PESAN_UANG_TERHENTI.format(nomor=nomor))
+    raise galat(409, "UANG_RETUR_SUDAH_DIPROSES",
+                PESAN_UANG_DIPROSES.format(nomor=nomor, n=len(ret.get("roll_outcomes") or {}) or len(events)))
+
+
 async def reject_return(return_id: str, rejected_by: str, reason: str) -> Dict[str, Any]:
     ret = await db.sales_returns.find_one({"id": return_id})
     if not ret:
         raise ValueError(f"Return {return_id} tidak ditemukan")
-    st.assert_transition(ret["status"], st.REJECTED)
+    flow = ret.get("flow") or ""   # RQC-FIX I1 — tabel transisi menurut alur dokumen
+    st.assert_transition(ret["status"], st.REJECTED, flow)
+    assert_belum_ada_uang(ret)
     now = now_iso()
+    # CAS juga pada `settlement_seq` dan kunci saga penyelesaian: Finance yang mulai memproses uang di sela pembacaan
+    # dan tulisan ini membuat penolakan kalah (dibaca ulang → 409 di atas), bukan menolak retur yang uangnya berjalan.
     ret = await _srt.transition(return_id, ret["status"], st.REJECTED, actor_name=rejected_by, note=reason,
                                 action="reject", set_fields={"outcome": st.OUTCOME_REJECT, "rejected_by": rejected_by,
-                                                             "rejected_at": now, "reject_reason": reason})
+                                                             "rejected_at": now, "reject_reason": reason},
+                                extra_filter={"settlement_seq": ret.get("settlement_seq"),
+                                              "saga_lock.action": {"$nin": ["sales_return_roll_settle",
+                                                                            "sales_return_roll_settle_complete"]}},
+                                flow=flow)
     if not ret:
+        cur = await db.sales_returns.find_one({"id": return_id}, {"_id": 0}) or {}
+        assert_belum_ada_uang(cur)
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang lalu ulangi.")
     # FIX-6 (D5) — retur DITOLAK sebelum settle: roll karantina retur hasil pindai diterima dibalik (roll utuh kembali
     # "di pelanggan", potongan dihapus) — barangnya bukan stok perusahaan.

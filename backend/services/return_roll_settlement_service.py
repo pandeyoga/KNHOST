@@ -505,11 +505,15 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
     # 7) Tandai roll, status retur, tukar barang, diskon terpakai.
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     outcomes = dict(ret.get("roll_outcomes") or {})
+    # RQC-FIX I2 — retur qc2: roll Diskon yang dipegang KN kembali lewat pindai `returned` (Meja Gudang "kembalikan",
+    # `return_qc2_flow.return_pending_rolls`); tanpa penanda SJ kirim balik (jalur lama menulis `roll_locations` di luar
+    # penulis tunggalnya dan menerbitkan dokumen kirim kedua).
+    sj_balik = not qflow.is_qc2(ret)
     for r in plan["rolls"]:
         outcomes[r["roll_id"]] = {"settlement_id": settlement_id, "seq": seq, "outcome": r["outcome"],
                                   "outcome_label": r["outcome_label"], "credit_amount": r["credit_amount"],
                                   "qty_stock": r["qty_stock"], "qty_cut": r["qty_cut"], "qty_back": r["qty_back"],
-                                  "back_pending": r["qty_back"] > 0 and r["outcome"] in ("discount", "reject")}
+                                  "back_pending": sj_balik and r["qty_back"] > 0 and r["outcome"] in ("discount", "reject")}
     final, outcome = _final_status(ret, outcomes)
     cns = [c async for c in db.credit_notes.find({"return_id": return_id, "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "number": 1, "gross_amount": 1})]
     upd: Dict[str, Any] = {

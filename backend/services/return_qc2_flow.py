@@ -36,6 +36,8 @@ PETUNJUK_QC = "QC diisi di SPK QC retur Rancamalang"
 PETUNJUK_KIRIM = "pengiriman lewat Kiriman ke Rancamalang"
 PETUNJUK_NASIB = "lepas karantina lewat Terapkan nasib di panel Nasib barang sesudah QC Rancamalang"
 PETUNJUK_ONGKIR = "ongkir retur dicatat di biaya Kiriman ke Rancamalang"
+#: RQC-FIX I2 — pengganti "Buat SJ kirim balik" (penyelesaian per roll) untuk roll Diskon yang dipegang KN
+PETUNJUK_KEMBALI = "roll Diskon yang dipegang KN dikembalikan lewat Kembalikan ke pelanggan (Meja Gudang)"
 
 
 def galat(status: int, kode: str, pesan: str, **data: Any) -> HTTPException:

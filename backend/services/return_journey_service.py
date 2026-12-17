@@ -179,12 +179,21 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
         from services.return_manifest_service import tolak_roll_dikunci
         tolak_roll_dikunci(ret, rids, nos, doc_ref)
     diskon = qflow.diskon_roll_ids(ret) if qc2 else []   # RQC-T4 — roll Diskon yang dipegang KN boleh dikembalikan
+    ulang: List[str] = []   # RQC-FIX T4 — terima ulang: lokasi sudah "diterima" tetapi stok karantina retur gagal
     for rid in rids:
         if stage in QC2_STAGES:
             _transition_qc2(stage, (locs.get(rid) or {}).get("stage"), nos.get(rid, rid), ret.get("customer_name", ""),
                             ended or rid in rejected or rid in diskon)
+        elif qc2 and stage == "received" and await _perlu_terima_ulang(ret, locs.get(rid), warehouse_id, rid):
+            ulang.append(rid)
         else:
             _transition(stage, locs.get(rid), warehouse_id, to_warehouse_id, nos.get(rid, rid), qc2)
+    if ulang:
+        rids = [r for r in rids if r not in ulang]
+        if not rids:   # hanya perbaikan: lokasi & jejak pindai tetap, penerimaan stok diulang
+            out = await _terima_ulang(ret, ulang, locs, warehouse_id, actor, nos, sekarang)
+            out["goods_stage"] = await qflow.refresh_goods_stage(return_id)
+            return out
     rev = int(ret.get("journey_rev") or 0)
     n = sum(1 for e in (ret.get("journey_events") or []) if e.get("stage") == stage) + 1
     now = sekarang or now_iso()
@@ -250,8 +259,74 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
             import logging
             logging.getLogger(__name__).error("[return-intake] %s returned gagal: %s", ret.get("number"), exc)
             out["stock_intake_error"] = str(exc)[:300]
+    if ulang:   # RQC-FIX T4 — roll lain di pindai yang sama yang penerimaan stoknya dulu gagal
+        perbaikan = await _terima_ulang(res, ulang, locs, warehouse_id, actor, nos, sekarang)
+        out["intake_repaired"] = perbaikan["intake_repaired"]
+        out["transit_landed"] = list(out.get("transit_landed") or []) + perbaikan["transit_landed"]
+        if perbaikan.get("stock_intake_error"):
+            out["stock_intake_error"] = perbaikan["stock_intake_error"]
     if qc2:   # RQC-T3 — penulis tunggal tahap barang
         out["goods_stage"] = await qflow.refresh_goods_stage(return_id)
+    return out
+
+
+#: RQC-FIX T4 — teks perbaikan penerimaan stok yang gagal (layar pindai, panel Nasib barang, langkah nasib)
+PESAN_STOK_GAGAL = ("Roll {roll} tercatat diterima di {gudang} tetapi belum masuk stok karantina retur. Pindai terima "
+                    "ulang roll ini di gudang itu untuk memperbaikinya.")
+PESAN_TERIMA_ULANG_GAGAL = "Penerimaan stok roll {roll} masih gagal: {galat}"
+
+
+async def _perlu_terima_ulang(ret: Dict[str, Any], cur: Optional[Dict[str, Any]], wid: str, rid: str) -> bool:
+    """RQC-FIX T4 — retur qc2: pindai DITERIMA ulang atas roll yang lokasinya sudah diterima/tiba DI GUDANG INI tetapi
+    tidak punya roll karantina retur (`stock_intake_error` / CAS `_intake.receive` terlewat) = perbaikan, bukan galat
+    "sudah diterima". Tanpa itu nilai dalam perjalanan tidak bisa mendarat/dihapus dan nasib tertahan selamanya."""
+    from services import return_intake_service as _intake
+    cur = cur or {}
+    if cur.get("stage") not in ("received", "arrived") or not wid or cur.get("warehouse_id") != wid:
+        return False
+    return not await _intake.has_intake(ret["id"], rid)
+
+
+async def _terima_ulang(ret: Dict[str, Any], rids: List[str], locs: Dict[str, Any], wid: str, actor: str,
+                        nos: Dict[str, str], sekarang: Optional[str]) -> Dict[str, Any]:
+    """RQC-FIX T4 — ulang penerimaan stok (karantina retur, nomor dokumen = pindai asal lokasi itu) lalu pendaratan nilai
+    dalam perjalanan. Lokasi roll dan jejak pindai tidak berubah. Roll yang tetap tanpa karantina → `stock_intake_error`
+    (status roll tidak lagi `delivered`, dsb. — tampil di layar pindai)."""
+    import logging
+    from services import atomic_claim as saga
+    from services import return_intake_service as _intake
+    from services import return_qc2_transit as _rq2t
+    diterima: List[Dict[str, Any]] = []
+    galat: List[str] = []
+    # Tanpa CAS dokumen (lokasi tidak berubah): dua pindai ulang bersamaan diserialkan kunci saga — yang kalah 409, bukan
+    # dua roll anak karantina untuk roll klaim yang sama. Kunci dilepas sesudah penerimaan (berhasil atau gagal).
+    kunci = (await saga.claim("sales_returns", ret["id"], "sales_return_intake_repair", actor=actor))[saga.LOCK]["token"]
+    try:
+        for rid in rids:
+            doc_no = (locs.get(rid) or {}).get("doc_no") or ""
+            try:
+                diterima += (await _intake.receive(ret, [rid], wid, actor, doc_no)).get("received") or []
+            except Exception as exc:  # noqa: BLE001 — dicatat & dikembalikan, sama dengan pindai pertama
+                logging.getLogger(__name__).error("[return-intake] %s terima ulang %s gagal: %s", ret.get("number"),
+                                                  rid, exc)
+                galat.append(PESAN_TERIMA_ULANG_GAGAL.format(roll=nos.get(rid, rid), galat=str(exc)[:200]))
+                continue
+            if not await _intake.has_intake(ret["id"], rid):
+                roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "status": 1}) or {}
+                galat.append(PESAN_TERIMA_ULANG_GAGAL.format(
+                    roll=nos.get(rid, rid), galat=f"status roll '{roll.get('status') or '-'}' (bukan 'delivered')"))
+    finally:
+        await saga.release("sales_returns", ret["id"], kunci)
+    landed = await _rq2t.land_after_receive(ret, diterima, actor, sekarang=sekarang)
+    loc0 = locs.get(rids[0]) or {}
+    out: Dict[str, Any] = {
+        "event": {"stage": "received", "label": "Terima ulang (perbaikan stok karantina)", "doc_no": loc0.get("doc_no", ""),
+                  "roll_ids": rids, "roll_nos": [nos.get(r, r) for r in rids], "warehouse_id": wid,
+                  "warehouse_name": loc0.get("warehouse_name", ""), "repair": True},
+        "roll_locations": locs, "stock_intake": {"received": diterima}, "intake_repaired": diterima,
+        "transit_landed": landed}
+    if galat:
+        out["stock_intake_error"] = " · ".join(galat)[:300]
     return out
 
 

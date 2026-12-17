@@ -18,6 +18,8 @@ const TAHAN = {
   UANG_PELANGGAN_BELUM_DIPROSES: "Menunggu Finance memproses uang pelanggan untuk roll ini.",
   HASIL_QC_BELUM_ADA: "Belum diperiksa di SPK QC retur.",
   NASIB_SUDAH_DITERAPKAN: "Sudah diterapkan.",
+  // RQC-FIX T4 — pindai diterima tercatat tetapi stok karantina retur gagal dibuat
+  PENERIMAAN_STOK_GAGAL: "Tercatat diterima tetapi belum masuk stok karantina — pindai terima ulang roll ini di gudang yang sama.",
 };
 /** Teks status nasib satu roll. `UANG_PELANGGAN_BELUM_DIPROSES` dari server berarti "belum ada roll karantina bernilai";
  *  sesudah uang pelanggan selesai artinya roll BELUM TIBA (atau hilang), bukan menunggu Finance. Nasib `failed`/`pending`

@@ -240,6 +240,12 @@ async def job_turn_scan() -> Dict[str, Any]:
 
 
 def turn_map_public() -> List[Dict[str, Any]]:
-    return [{"collection": c, "status": s, "roles": list(r.get("roles") or ()),
+    lama = [{"collection": c, "status": s, "roles": list(r.get("roles") or ()),
              "permission": list(r.get("permission") or ()), "owner": bool(r.get("owner")), "title": r["title"]}
             for c, m in TURN_MAP.items() for s, r in m.items()]
+    # RQC-FIX 6b — peta giliran retur qc2 ikut tampil (koleksi asal + penanda `flow`); baris lama tidak berubah
+    asal = {v: k for k, v in QC2_MAP_KEY.items()}
+    qc2 = [{"collection": asal.get(c, c), "flow": "qc2", "status": s, "roles": list(r.get("roles") or ()),
+            "permission": list(r.get("permission") or ()), "owner": bool(r.get("owner")), "title": r["title"]}
+           for c, m in TURN_MAP_QC2.items() for s, r in m.items()]
+    return lama + qc2

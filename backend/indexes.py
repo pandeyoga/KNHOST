@@ -481,6 +481,11 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("order_id", A)],
         [("number", A)],
         [("flow", A), ("goods_stage", A), ("entity_id", A)],   # RQC-T3 — saringan meja retur qc2 per tahap barang
+        # RQC-FIX 6c — kueri meja retur qc2 (`return_qc2_desk`) yang tidak lagi selektif begitu semua retur qc2:
+        [("flow", A), ("ongkir_pelanggan.status", A), ("entity_id", A)],    # Finance: ongkir perlu ditagih
+        [("flow", A), ("goods_return_pending", A), ("entity_id", A)],       # Gudang: kembalikan ke pelanggan
+        [("flow", A), ("goods_counts.with_holder", A), ("entity_id", A)],   # Gudang: menunggu kiriman ($or)
+        [("flow", A), ("goods_counts.at_warehouse", A), ("entity_id", A)],
     ],
     "purchase_requisitions": [
         [("entity_id", A), ("status", A), ("created_at", D)],

@@ -90,6 +90,14 @@ def _claims(ret: Dict[str, Any]) -> Dict[str, Tuple[int, Dict[str, Any], float]]
     return out
 
 
+async def has_intake(return_id: str, source_roll_id: str) -> bool:
+    """RQC-FIX T4 — roll klaim ini sudah punya roll karantina retur (diterima / bernilai; status roll apa pun, sama dengan
+    pemeriksaan idempoten `receive`). False sesudah pindai diterima = penerimaan stok gagal / CAS terlewat."""
+    return bool(await db.inventory_rolls.find_one(
+        {f"{KEY}.return_id": return_id, f"{KEY}.source_roll_id": source_roll_id,
+         f"{KEY}.state": {"$in": ["received", "valued"]}}, {"_id": 0, "id": 1}))
+
+
 async def _stage_for(warehouse_id: str) -> str:
     from services import inbound_qc_common as _iqc
     return await _iqc.initial_journey_stage(warehouse_id)

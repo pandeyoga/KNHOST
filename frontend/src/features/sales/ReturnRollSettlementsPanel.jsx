@@ -8,6 +8,7 @@ import { Panel } from "../../components/DetailParts";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { fmtDateTime } from "./ReturnShared";
+import { isQc2 } from "./returns/qc2Labels";
 
 export default function ReturnRollSettlementsPanel({ ret, canApprove, canShip, onChanged }) {
   const [busy, setBusy] = useState("");
@@ -15,7 +16,9 @@ export default function ReturnRollSettlementsPanel({ ret, canApprove, canShip, o
   const events = ret.settlements || [];
   if (!events.length) return null;
   const rollNo = Object.fromEntries(events.flatMap((e) => (e.plan?.rolls || []).map((r) => [r.roll_id, r])));
-  const back = Object.entries(ret.roll_outcomes || {}).filter(([, o]) => o.back_pending).map(([id]) => id);
+  // RQC-FIX I2 — retur qc2: roll Diskon yang dipegang KN kembali lewat "Kembalikan ke pelanggan" (Meja Gudang), bukan SJ.
+  const back = isQc2(ret) ? []
+    : Object.entries(ret.roll_outcomes || {}).filter(([, o]) => o.back_pending).map(([id]) => id);
   const run = async (key, fn) => {
     setBusy(key); setMsg("");
     try { await fn(); if (onChanged) await onChanged(); } catch (e) { setMsg(apiErrorText(e, "Gagal.")); } finally { setBusy(""); }

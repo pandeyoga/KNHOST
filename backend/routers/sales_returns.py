@@ -753,6 +753,10 @@ class RollBackShipmentIn(BaseModel):
     roll_ids: List[str] = []
 
 
+#: RQC-FIX 6a — field biaya per roll di rencana penyelesaian (HPP, biaya satuan nota kredit qc2)
+ROLL_COST_KEYS = ("cogs", "unit_cost", "base_unit_cost")
+
+
 def _hide_cost(out: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
     if (user.get("role") or "") in COST_SAFE_ROLES:   # S-10 — HPP hanya untuk pemegang `costing.view` (PR-T2)
         return out
@@ -790,17 +794,24 @@ async def _roll_ret(return_id: str, request: Request) -> Dict[str, Any]:
 @router.get("/sales-returns/{return_id}/roll-settlement")
 async def roll_settlement_state(return_id: str, request: Request) -> Dict[str, Any]:
     """Roll klaim + outcome yang sah saat ini + riwayat penyelesaian per roll."""
-    await require_permission(request, "sales_return", "view")
+    user = await require_permission(request, "sales_return", "view")
     from services import return_roll_settlement_service as rrs
     ret = await _roll_ret(return_id, request)
+    # RQC-FIX 6a (S-10) — HPP per roll (`cogs`, biaya satuan nota qc2) hanya untuk pemegang `costing.view`
+    biaya = (user.get("role") or "") in COST_SAFE_ROLES
     events = [{k: e.get(k) for k in ("id", "seq", "status", "at", "by", "decision_note", "payout",
                                      "credit_note_id", "credit_note_number")}
-              | {"rolls": (e.get("plan") or {}).get("rolls", []), "gross_amount": (e.get("plan") or {}).get("gross_amount", 0),
+              | {"rolls": [r if biaya else {k: v for k, v in r.items() if k not in ROLL_COST_KEYS}
+                           for r in (e.get("plan") or {}).get("rolls", [])],
+                 "gross_amount": (e.get("plan") or {}).get("gross_amount", 0),
                  "split": (e.get("plan") or {}).get("split", [])}
               for e in ret.get("settlements") or []]
-    return {"mode": rrs.is_roll_mode(ret), "status": ret.get("status"), "rows": await rrs.roll_rows(ret),
-            "settlements": events, "exchange_pending": bool(ret.get("exchange_pending")),
-            "outcomes": [{"value": k, "label": v["label"]} for k, v in rrs.OUTCOMES.items()]}
+    out = {"mode": rrs.is_roll_mode(ret), "status": ret.get("status"), "rows": await rrs.roll_rows(ret),
+           "settlements": events, "exchange_pending": bool(ret.get("exchange_pending")),
+           "outcomes": [{"value": k, "label": v["label"]} for k, v in rrs.OUTCOMES.items()]}
+    if not biaya:
+        out["cost_hidden"] = True
+    return out
 
 
 @router.post("/sales-returns/{return_id}/roll-settlement/preview")
@@ -878,6 +889,9 @@ async def roll_settlement_back_shipment(return_id: str, payload: RollBackShipmen
     user = await require_any_permission(request, [("sales_return", "update"), ("wms", "scan")])
     from services import return_roll_settlement_service as rrs
     ret = await _roll_ret(return_id, request)
+    # RQC-FIX I2 — retur qc2: roll Diskon yang dipegang KN kembali lewat pindai `returned` (penulis tunggal
+    # `roll_locations` + tahap barang), bukan surat jalan kedua.
+    qflow.tolak_jalur_lama(ret, qflow.PETUNJUK_KEMBALI)
     try:
         out = await rrs.back_shipment(ret, payload.roll_ids, user)
     except ValueError as e:

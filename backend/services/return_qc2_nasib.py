@@ -358,6 +358,10 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
     stock = (await db.inventory_rolls.find_one({"id": fate["stock_roll_id"]}, {"_id": 0}) if fate
              else await stock_roll(return_id, roll_id))
     if not stock:
+        from services.return_qc2_nasib_baca import stok_gagal   # RQC-FIX T4 — jalan perbaikan yang tampil
+        pesan = "" if fate else await stok_gagal(ret, roll_id, no)
+        if pesan:
+            raise galat(409, "PENERIMAAN_STOK_GAGAL", pesan)
         raise galat(409, "UANG_PELANGGAN_BELUM_DIPROSES", PESAN_BELUM_DIPROSES.format(roll=no))
     if not fate and stock.get("status") != "quarantine":
         raise HTTPException(status_code=409, detail=PESAN_BUKAN_KARANTINA.format(roll=no, status=stock.get("status")))

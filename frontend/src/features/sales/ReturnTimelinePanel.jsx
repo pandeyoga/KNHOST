@@ -50,8 +50,14 @@ function ScanForm({ ret, warehouses, onDone }) {
       const r = await axios.post(`${API}/sales-returns/${ret.id}/journey/scan`, {
         stage, codes: list, warehouse_id: wh, to_warehouse_id: stage === "dispatched" ? toWh : "", carrier,
       });
-      notifySuccess("Scan tercatat", `${r.data.event.doc_no} · ${r.data.event.roll_ids.length} roll`);
+      notifySuccess(r.data.event.repair ? "Penerimaan stok diulang" : "Scan tercatat",
+        `${r.data.event.doc_no} · ${r.data.event.roll_ids.length} roll`);
       setCodes(""); onDone();
+      // RQC-FIX T4 — penerimaan stok karantina yang gagal tidak lagi diam: pindai terima ulang di gudang yang sama
+      if (r.data.stock_intake_error) {
+        setErr(`Pindai tercatat, tetapi barang belum masuk stok karantina retur (${r.data.stock_intake_error}). `
+          + "Pindai terima ulang roll ini di gudang yang sama untuk mengulang.");
+      }
     } catch (e2) { setErr(apiErrorText(e2, "Scan gagal.")); } finally { setBusy(false); }
   }
   return (

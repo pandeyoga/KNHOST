@@ -29,6 +29,21 @@ async def stock_roll(return_id: str, roll_id: str) -> Optional[Dict[str, Any]]:
          "return_intake.state": "valued", "cutloss_piece": {"$exists": False}}, {"_id": 0})
 
 
+async def stok_gagal(ret: Dict[str, Any], roll_id: str, roll_no: str = "") -> str:
+    """RQC-FIX T4 — teks perbaikan bila roll tercatat diterima/tiba di gudang KN tetapi tidak punya roll karantina retur
+    (penerimaan stok gagal saat dipindai). Jalan perbaikannya: pindai terima ulang di gudang itu
+    (`return_journey_service.scan`). "" = bukan kasus itu."""
+    loc = (ret.get("roll_locations") or {}).get(roll_id) or {}
+    if loc.get("stage") not in ("received", "arrived"):
+        return ""
+    from services import return_intake_service as _intake
+    if await _intake.has_intake(ret["id"], roll_id):
+        return ""
+    from services.return_journey_service import PESAN_STOK_GAGAL
+    return PESAN_STOK_GAGAL.format(roll=roll_no or await roll_no_of(roll_id),
+                                   gudang=loc.get("warehouse_name") or "gudang itu")
+
+
 def ringkas(fate: Optional[Dict[str, Any]], nilai_terlihat: bool) -> Optional[Dict[str, Any]]:
     """Dokumen nasib untuk layar; nilai uang hanya bila `nilai_terlihat` (`costing.view`)."""
     if not fate or nilai_terlihat:
@@ -51,8 +66,8 @@ async def list_fates(ret: Dict[str, Any], nilai_terlihat: bool) -> Dict[str, Any
         ln, f = lines.get(rid) or {}, fates.get(rid)
         if f and f.get("status") == "done":
             blocked = "NASIB_SUDAH_DITERAPKAN"
-        elif not f and not await stock_roll(ret["id"], rid):
-            blocked = "UANG_PELANGGAN_BELUM_DIPROSES"
+        elif not f and not await stock_roll(ret["id"], rid):   # RQC-FIX T4 — penerimaan stok gagal: pindai ulang
+            blocked = "PENERIMAAN_STOK_GAGAL" if await stok_gagal(ret, rid) else "UANG_PELANGGAN_BELUM_DIPROSES"
         else:
             blocked = "" if ln.get("grade_after") else "HASIL_QC_BELUM_ADA"
         no = ln.get("roll_no") or (f or {}).get("roll_no") or await roll_no_of(rid)

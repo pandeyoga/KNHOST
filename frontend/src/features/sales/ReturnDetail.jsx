@@ -67,10 +67,15 @@ export default function ReturnDetail({
   const [enriched, setEnriched]               = useState(null);
   const fileRef = useRef(null);
   const isTerminal = TERMINAL.includes(ret.status);
+  // RQC-FIX I1 — uang yang sudah diproses per roll (atau terhenti di tengah) mengunci Tolak; jalan keluarnya
+  // Batal / Pembalikan dulu (server menolak 409 `UANG_RETUR_SUDAH_DIPROSES`).
+  const moneyEvents = (ret.settlements || []).filter((e) => ["posting", "done"].includes(e.status));
+  const moneyProcessed = moneyEvents.length > 0 || Object.keys(ret.roll_outcomes || {}).length > 0;
   // FE-04 — dulu hanya status (semua pengguna melihat Tolak); POST /reject → sales_return.reject.
   const canReject = ["pending_approval", "approved", "inspecting", "inspected"].includes(ret.status)
-    && can(currentUser?.permissions, "sales_return", "reject");
+    && !moneyProcessed && can(currentUser?.permissions, "sales_return", "reject");
   const isSettled = ["refund_settled", "credit_settled", "nego_settled", "settled"].includes(ret.status);
+  const partlySettled = !isSettled && moneyEvents.some((e) => e.status === "done");
   // UAT 23 Okt — penyelesaian PER ROLL bila semua baris menunjuk roll klaim (retur lama tanpa roll = per barang).
   const rollMode = (ret.items || []).length > 0 && (ret.items || []).every((it) => (it.roll_ids || []).length > 0);
   const claimRolls = (ret.items || []).reduce((a, it) => a + (it.roll_ids || []).length, 0);
@@ -244,7 +249,7 @@ export default function ReturnDetail({
               {ret.settled_by ? ` · oleh ${ret.settled_by}` : ""}
             </div>
           )}
-          {isSettled && canFin && (
+          {(isSettled || partlySettled) && canFin && (   // RQC-FIX I1 — juga penyelesaian sebagian
             <button data-testid="reverse-return-btn" className="danger-button" onClick={() => { setReverseErr(""); setShowReverseModal(true); }}>
               <RotateCcw size={13} /> Batal / Pembalikan
             </button>
