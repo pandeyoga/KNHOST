@@ -1132,8 +1132,11 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "posters": (), "retry": _retry_cash_count_cancel},
     # ── BSK (Barang BS, spec §7.2/§10) — penurunan nilai roll yang turun mutu (`services/bs_nilai.py`): jurnal gagal
     #    (periode tertutup pada jalur kait, akun nonaktif) → ulang meneruskan dari langkah tercatat. ──
+    # GRG-BSK-FIX (review akhir, I2) — juga dokumen yang berhenti SESUDAH EFEK (nilai roll sudah turun, `efek_pada`
+    # tercatat) tetapi belum selesai (proses mati sebelum/di jurnal): tanpa ini persediaan ≠ buku besar diam-diam.
     "bs_penurunan_nilai": {
-        "label": "Penurunan nilai BS", "collection": "bs_penurunan_nilai", "failed_query": {"gl_status": "failed"},
+        "label": "Penurunan nilai BS", "collection": "bs_penurunan_nilai",
+        "failed_query": {"$or": [{"gl_status": "failed"}, {"status": "pending", "efek_pada": {"$exists": True}}]},
         "entity_field": "entity_id", "number_field": "roll_no", "amount_field": "selisih",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "bs_penurunan_nilai", "posters": ("post_bs_penurunan_mutu",), "retry": _retry_bs_penurunan_nilai},
