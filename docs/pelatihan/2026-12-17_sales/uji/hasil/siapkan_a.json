@@ -1,0 +1,55 @@
+{
+  "at": "2026-12-17T01:56:22.984Z",
+  "pt": "ent_ksc",
+  "sales": {
+    "email": "sales@kainnusantara.id",
+    "id": "user_sales_01"
+  },
+  "toko": {
+    "kredit": {
+      "id": "cust_803f1ebe2703",
+      "kode": "CUST-0011",
+      "nama": "Latihan A · Toko Kain Sinar",
+      "pic": "Bu Ratna Dewi",
+      "pemegang": "user_sales_01",
+      "alamat": "Jl. Kebon Kacang Raya No. 21, Tanah Abang",
+      "catatan": "sudah ada"
+    },
+    "harga": {
+      "id": "cust_bf3945a67b24",
+      "kode": "CUST-0012",
+      "nama": "Latihan A · Butik Melati",
+      "pic": "Pak Joko Susilo",
+      "pemegang": "user_sales_01",
+      "alamat": "Jl. Pintu Kecil No. 8, Tambora",
+      "catatan": "sudah ada"
+    },
+    "tagih": {
+      "id": "cust_13228232205e",
+      "kode": "CUST-0013",
+      "nama": "Latihan A · Toko Tagih Makmur",
+      "pic": "Ibu Sari Wulandari",
+      "pemegang": "user_sales_01",
+      "alamat": "Jl. Cideng Barat No. 45, Gambir",
+      "catatan": "sudah ada"
+    },
+    "lepas": {
+      "id": "cust_6008614db48c",
+      "kode": "CUST-0014",
+      "nama": "Latihan A · Toko Lepas Cempaka",
+      "pic": "Pak Hasan Basri",
+      "pemegang": "(lepas)",
+      "alamat": "Jl. Pancoran Glodok No. 3, Tambora",
+      "catatan": "sudah ada"
+    }
+  },
+  "produk": {
+    "id": "prod_81ad0cefe53a",
+    "nama": "DENIM TENCEL TAUPE A",
+    "sku": "KNWVN0015-L-TAUX-XA-XX-XX",
+    "harga": 25000,
+    "satuan": "yard",
+    "roll_bebas_jakarta": 667
+  },
+  "foto": "/home/user/KNHOST/docs/pelatihan/2026-12-17_sales/uji/bahan/foto_toko_michi.jpg"
+}

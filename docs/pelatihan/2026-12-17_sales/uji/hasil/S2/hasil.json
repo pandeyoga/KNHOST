@@ -1,0 +1,87 @@
+{
+  "code": "S2",
+  "title": "Buat pesanan di POS & gerbang kredit",
+  "ok": true,
+  "at": "2026-12-17T02:38:51.322Z",
+  "base": "http://localhost:3000",
+  "steps": [
+    {
+      "no": 0,
+      "role": "Pelatih",
+      "action": "Persiapan: toko 'Latihan A · Toko Kain Sinar' dipegang Ayu, plafon khusus Rp 5.000.000; pesanan S2 jalan sebelumnya dibatalkan (eksposur kembali 0)",
+      "expect": "Plafon khusus berlaku; tidak ada SO terbuka / izin kredit sisa untuk toko ini",
+      "ok": true,
+      "ms": 3694,
+      "info": "CUST-0011 · plafon Rp 5.000.000 · eksposur awal Rp 0 · DENIM TENCEL TAUPE A Rp 25.000/yard"
+    },
+    {
+      "no": 1,
+      "role": "Sales",
+      "action": "Masuk sebagai Sales → Penjualan › POS → kotak 'Mulai jualan': *Lokasi gudang* Jakarta, *Pelanggan* ketik 'Toko Kain Sinar' → [Pilih] → [Buka katalog]",
+      "expect": "Katalog terbuka; bilah pelanggan menyebut toko + 'Plafon Rp 5.000.000 · terpakai Rp 0 · sisa Rp 5.000.000'",
+      "ok": true,
+      "ms": 53249,
+      "info": "Plafon Rp 5.000.000 · terpakai Rp 0 · sisa Rp 5.000.000"
+    },
+    {
+      "no": 2,
+      "role": "Sales",
+      "action": "Cari 'DENIM TENCEL TAUPE' → klik gambar produk → [Beli per Roll] → centang 2 roll teratas (FEFO) → [Tambah ke Keranjang]",
+      "expect": "Pemilih roll: '2 roll' dan subtotal = panjang × Rp 25.000; tombol Keranjang melayang berisi barang",
+      "ok": true,
+      "ms": 39955,
+      "info": "2 roll · subtotal Rp 6.031.000"
+    },
+    {
+      "no": 3,
+      "role": "Sales",
+      "action": "Klik [Keranjang] → Checkout langkah 1 (pelanggan & alamat) [Lanjut] → langkah 2 termin 'NET 30' [Lanjut] → langkah 3 Tinjau: baca kotak Kredit",
+      "expect": "Kotak Kredit 'Kredit Tertahan': eksposur (piutang terkirim + pesanan belum dikirim + pesanan ini) melewati plafon Rp 5.000.000; 'Pesanan belum bisa dibuat: kredit tertahan.'; tombol bawah 'Kredit Tertahan' mati",
+      "ok": true,
+      "ms": 25703,
+      "info": "termin Kredit NET 30 Hari · grand Rp 6.694.410 · Kredit Tertahan Piutang barang terkirim Rp 0 Pesanan belum dikirim Rp 0 Giro belum cair Rp 0 Titipan pelanggan(mengurangi) − Rp 0 Pesanan ini Rp 6.694.410 Eksposur Rp 6.694.410 Plafon Rp 5.000.000 Sisa plafon Rp 0 Eksposur Rp 6.694.410 melewati plafon Rp 5.000.000. Pesanan belum bisa dibuat: kredit tertahan. Ajukan izin kredit (Rp 6.694.410) Periksa ulang kredit · tombol 'Kredit Tertahan'"
+    },
+    {
+      "no": 4,
+      "role": "Sales",
+      "action": "Klik [Ajukan izin kredit (Rp …)] → *Alasan* 'Riwayat bayar baik', *Catatan* → [Ajukan izin]",
+      "expect": "Pesan hijau 'Izin kredit Rp … diajukan — menunggu keputusan …'; isi keranjang tetap di layar",
+      "ok": true,
+      "ms": 15379,
+      "info": "Izin kredit Rp 6.694.410 untuk Latihan A · Toko Kain Sinar diajukan — menunggu keputusan. Isi keranjang tetap di layar ini; setelah izin disetujui, tekan Periksa ulang kredit lalu Buat Sales Order. · nominal di form Rp 6.694.410 · lingkup pelanggan"
+    },
+    {
+      "no": 5,
+      "role": "Manajer",
+      "action": "(jendela Manajer) Keuangan › Piutang › tab Kredit & Plafon → cari toko → baris 'Izin Kredit Rp …' → [Setujui] → isi catatan → [Setujui]",
+      "expect": "Pesan 'Izin kredit Latihan A · Toko Kain Sinar … disetujui.'; baris keluar dari antrean",
+      "ok": true,
+      "ms": 40328,
+      "info": "Izin Kredit Latihan A · Toko Kain Sinar Buka kartu pelanggan Rp 6.694.410 Ayu Marketing hari ini Riwayat bayar baik — Pesanan musim ramai; toko selalu bayar tep → Izin kredit Latihan A · Toko Kain Sinar disetujui. ×"
+    },
+    {
+      "no": 6,
+      "role": "Sales",
+      "action": "Kembali ke layar Sales (keranjang masih terbuka) → [Periksa ulang kredit]",
+      "expect": "Kotak Kredit 'Kredit Aman' + 'Izin kredit disetujui dipakai pesanan ini (sisa Rp …)'; tombol bawah kembali [Buat Sales Order]",
+      "ok": true,
+      "ms": 822,
+      "info": "Kredit Aman · Izin kredit disetujui dipakai pesanan ini (sisa Rp 6.694.410)."
+    },
+    {
+      "no": 7,
+      "role": "Sales",
+      "action": "Klik [Buat Sales Order] → di Penjualan › Pesanan ketik nomor SO di kotak cari",
+      "expect": "Pesan 'KSC/SO-… dibuat (Dipesan · Siap disahkan) · PPN … Grand total Rp …'; layar pindah ke Penjualan › Pesanan (dicari nomor SO): tahap 'Dipesan · Siap disahkan', 'Belum bayar'; SO memakai izin kredit, roll dicadangkan, tanpa jurnal",
+      "ok": true,
+      "ms": 29768,
+      "info": "KSC/SO-00011 dibuat (Dipesan · Siap disahkan) · PPN 663.410. Grand total Rp 6.694.410. · kartu: KSC/SO-00011 Sukacita 1 item · Belum bayar Latihan A · Toko Kain Sinar 241,24 yard (2 roll) 1 item Rp 6.694.410 DPP Rp 6.031.000 17 Des Dipesan Siap disahkan"
+    }
+  ],
+  "http_5xx": [],
+  "console_errors": [],
+  "notes": [
+    "SO latihan lama KSC/SO-00008 dibatalkan",
+    "SO KSC/SO-00011: 241.24 yard × Rp 25.000 · DPP Rp 6.031.000 · PPN Rp 663.410 · total Rp 6.694.410 · izin cro_318cb1617b09"
+  ]
+}

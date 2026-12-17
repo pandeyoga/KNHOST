@@ -206,7 +206,7 @@ if (fs.existsSync(peta)) {
   s = pres.addSlide({ masterName: "ISI", sectionTitle: SECP });
   s.addText("Alur penjualan — di mana tiap alur terjadi", { placeholder: "title" });
   gambar(s, path.relative(ROOT, peta), pngSize(peta), { x: 0.6, y: 1.35, w: 12.1, h: 4.45 }, "kj-peta");
-  s.addText("Nomor di kotak = nomor alur di deck ini. Buku (jurnal) hanya berubah saat barang keluar dengan Surat Jalan dan saat uang " +
+  s.addText("Kotak bernomor = urutan kerja dari toko sampai uang masuk; batal, tutup sisa, dan retur bisa terjadi kapan saja. Buku (jurnal) hanya berubah saat barang keluar dengan Surat Jalan dan saat uang " +
     "masuk dicatat — pesanan, izin kredit, harga khusus, dan pelepasan ke gudang tidak membuat jurnal.", { x: 0.6, y: 6.0, w: 12.1,
     h: 0.8, fontSize: 14, color: HEX.slate, margin: 0, isTextBox: true, objectName: "kj-peta-teks" });
 }

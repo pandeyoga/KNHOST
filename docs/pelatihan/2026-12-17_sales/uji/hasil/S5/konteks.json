@@ -1,0 +1,40 @@
+{
+  "so": {
+    "id": "so_fc5e0344caf6",
+    "number": "KSC/SO-00004"
+  },
+  "rolls": [
+    {
+      "roll_id": "roll_e83702752953",
+      "roll_no": "RL-36306",
+      "lot": "KSC/LOT-2612-0109",
+      "dye_lot": "KSC/LOT-2612-0109",
+      "length": 120.74
+    },
+    {
+      "roll_id": "roll_e60ecd89bc57",
+      "roll_no": "RL-36307",
+      "lot": "KSC/LOT-2612-0109",
+      "dye_lot": "KSC/LOT-2612-0109",
+      "length": 117.37
+    }
+  ],
+  "sj": [
+    {
+      "id": "shp_6f69e1af3ef4",
+      "shipment_no": "KSC/SJ-00001",
+      "status": "dispatched"
+    },
+    {
+      "id": "shp_4040959c2ab9",
+      "shipment_no": "KSC/SJ-00002",
+      "status": "dispatched"
+    }
+  ],
+  "jurnal": [
+    "KSC/JE-00014 1-1200 D Rp 3.350.535 · 4-1000 K Rp 3.018.500 · 2-1200 K Rp 332.035",
+    "KSC/JE-00015 5-1000 D Rp 2.173.320 · 1-1300 K Rp 2.173.320",
+    "KSC/JE-00016 1-1200 D Rp 3.257.018 · 4-1000 K Rp 2.934.250 · 2-1200 K Rp 322.768",
+    "KSC/JE-00017 5-1000 D Rp 2.112.660 · 1-1300 K Rp 2.112.660"
+  ]
+}

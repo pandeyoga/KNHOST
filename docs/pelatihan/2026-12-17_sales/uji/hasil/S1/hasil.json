@@ -1,0 +1,132 @@
+{
+  "code": "S1",
+  "title": "Toko dulu, baru pesan — identitas toko, pemegang, verifikasi, ajukan pegang",
+  "ok": true,
+  "at": "2026-12-17T02:25:58.603Z",
+  "base": "http://localhost:3000",
+  "steps": [
+    {
+      "no": 0,
+      "role": "Pelatih",
+      "action": "Persiapan: toko lepas latihan benar-benar lepas, toko 'Toko Michi' jalan sebelumnya diarsipkan",
+      "expect": "Toko Lepas Cempaka tanpa pemegang & tanpa permintaan pegang; nama Toko Michi bebas dipakai",
+      "ok": true,
+      "ms": 2211,
+      "info": "lepas CUST-0014 · HP toko baru 081374073010"
+    },
+    {
+      "no": 1,
+      "role": "Sales",
+      "action": "Masuk sebagai Sales → Penjualan › Pelanggan → [Pelanggan Baru] → isi *Nama toko / brand* = nama orang (Christine), *Nama PIC toko* = Christine, HP, kode pos, alamat → [Buat Pelanggan]",
+      "expect": "Ditolak di dalam pop-up: 'Nama toko tidak boleh sama dengan nama PIC — isi nama toko/brand, misalnya Toko Michi, PIC Christine.'",
+      "ok": true,
+      "ms": 27110,
+      "info": "Nama toko tidak boleh sama dengan nama PIC — isi nama toko/brand, misalnya Toko Michi, PIC Christine."
+    },
+    {
+      "no": 2,
+      "role": "Sales",
+      "action": "Betulkan *Nama toko / brand* = 'Latihan A · Toko Michi' (PIC tetap Christine) → [Buat Pelanggan] → klik baris toko baru",
+      "expect": "Pesan 'Pelanggan Latihan A · Toko Michi dibuat.'; kartu toko: pemegang otomatis = sales pembuat (Ayu)",
+      "ok": true,
+      "ms": 42642,
+      "info": "Pelanggan Latihan A · Toko Michi dibuat. × · CUST-0019 · Kembali ke daftar Latihan A · Toko Michi Retail Sehat Kirim foto toko CUST-0019 · Kota Administrasi Jakarta Barat · PT Sukacita · Sales: Ayu Marketing Terima pembayaran Terima titipan Ubah Tanya KN EKSPOSUR Rp 0 PLAFON t"
+    },
+    {
+      "no": 3,
+      "role": "Sales",
+      "action": "Di kartu toko: [Kirim foto toko] → [Ambil foto depan toko] (lokasi HP terbaca otomatis) → [Kirim]",
+      "expect": "Pesan 'Foto Latihan A · Toko Michi terkirim, menunggu persetujuan Admin Sales.'; lencana 'Menunggu verifikasi'",
+      "ok": true,
+      "ms": 1300,
+      "info": "Lokasi: akurasi ±12 m · Foto toko terkirim, menunggu persetujuan Admin Sales. · lencana Menunggu verifikasi"
+    },
+    {
+      "no": 4,
+      "role": "Admin Sales",
+      "action": "Masuk sebagai Admin Sales → Meja Admin Sales › Antrean → kartu 'Verifikasi toko' → baris toko → [Putuskan] → lihat foto & lokasi → [Terverifikasi]",
+      "expect": "Pesan 'Latihan A · Toko Michi terverifikasi.'; status toko Terverifikasi (pemutus ≠ pengirim foto)",
+      "ok": true,
+      "ms": 25450,
+      "info": "Latihan A · Toko Michi terverifikasi. · antrean meja Admin Sales: pelanggan_tanpa_sales, siap_cetak_dokumen, verifikasi_toko, perlu_verifikasi, siap_dikonfirmasi, perlu_dipenuhi, jatuh_tempo, retur, retur_tukar, permintaan_internal, od_acc_pelanggan, od_kunci_harga, harga_ditolak"
+    },
+    {
+      "no": 5,
+      "role": "Sales",
+      "action": "Masuk sebagai Sales → Penjualan › POS → kotak 'Mulai jualan' → ketik 'Latihan' di *Cari nama toko, kode, kota, atau HP*",
+      "expect": "Tiap baris menyebut pemegang & belanja terakhir: 'Milik Anda · Belum pernah belanja' [Pilih]; 'Lepas' [Ajukan pegang]; 'Dipegang: Bima Saputra' terkunci",
+      "ok": true,
+      "ms": 39323,
+      "info": "Latihan A · Butik Melati · Kota Administrasi Jakarta Barat Milik Anda · Belum pernah belanja Pilih Latihan A · Toko Kain Sinar · Kota Administrasi Jakarta Pusat Milik Anda · Belum pernah belanja Pilih Latihan A · Toko Michi · Kota Administrasi Jakarta BaratTerverifikasi Milik Anda · Belum pernah belanja Pilih Latihan A · Toko Tagih Makmur · Kota Administrasi Jakarta Pusat Milik Anda · Belum pernah belanja Pilih Latihan A · Toko Lepas Cempaka · Kota Administrasi Jakarta Barat Lepas · Belum pernah belanja Ajukan pegang Latihan B · Toko Kain Cahaya · Kota Bandung Dipegang: Bima Saputra · Belanja "
+    },
+    {
+      "no": 6,
+      "role": "Sales",
+      "action": "Pada baris 'Latihan A · Toko Lepas Cempaka' klik [Ajukan pegang] → isi *Alasan ingin memegang toko ini* → [Kirim permintaan]",
+      "expect": "Pesan 'Permintaan pegang Latihan A · Toko Lepas Cempaka dikirim. Tunggu keputusan Admin Sales/manajer.'; tombol baris berganti [Batalkan permintaan]",
+      "ok": true,
+      "ms": 1676,
+      "info": "Permintaan pegang Latihan A · Toko Lepas Cempaka dikirim. Tunggu keputusan Admin Sales/manajer. · ccr_dc27ac46f5ed"
+    },
+    {
+      "no": 7,
+      "role": "Admin Sales",
+      "action": "Masuk sebagai Admin Sales → Meja Admin Sales › Antrean: cari kartu 'Permintaan pegang toko lepas'; pada kartu 'Pelanggan tanpa sales aktif' coba [Tetapkan sales] untuk toko yang sama → [Tetapkan sales ↗]",
+      "expect": "Kartu Permintaan pegang TIDAK tampil; [Tetapkan sales] hanya membuka kartu toko yang TIDAK punya tombol [Pindah Sales] (izin `sales_force.assign` tidak ada di Admin Sales bawaan; server menolak 403) — temuan",
+      "ok": true,
+      "ms": 27496,
+      "info": "kartu permintaan_pegang tidak tampil · API daftar permintaan: 403 · [Tetapkan sales] hanya membuka kartu toko (tanpa [Pindah Sales]) · API pindah 403 Anda belum punya akses untuk melakukan “Pindahkan pelanggan ke sales lain” pada Tim Sales: Target, Insentif & Penugasan. Minta Admin menambahkan akses 'Pengawas"
+    },
+    {
+      "no": 8,
+      "role": "Manajer",
+      "action": "Masuk sebagai Manajer → Pusat Persetujuan → 'Menunggu di layar lain' → [Lihat semua] → baris 'Permintaan pegang toko lepas'",
+      "expect": "Permintaan tampil ('Ayu Marketing · PERMINTAAN PEGANG TOKO LEPAS · Latihan A · Toko Lepas Cempaka') tetapi [Buka layarnya] mati: layar keputusannya (Meja Admin Sales) bukan menu Manajer — temuan",
+      "ok": true,
+      "ms": 51345,
+      "info": "Ayu Marketing PERMINTAAN PEGANG TOKO LEPAS Latihan A · Toko Lepas Cempaka menunggu < 1 hari Buka layarnya · Buka layarnya: mati · ?view=sales-admin-desk: meja tidak tampil"
+    },
+    {
+      "no": 9,
+      "role": "Manajer",
+      "action": "Jalan yang tersedia bagi Manajer: Penjualan › Pelanggan → cari 'Cempaka' → klik baris → [Pindah Sales] → *Sales tujuan* Ayu Marketing, *Alasan pindah* → [Tetapkan]",
+      "expect": "Pesan 'Latihan A · Toko Lepas Cempaka ditetapkan ke Ayu Marketing.'; riwayat pemegang tercatat",
+      "ok": true,
+      "ms": 41340,
+      "info": "Latihan A · Toko Lepas Cempaka ditetapkan ke Ayu Marketing. × · permintaan pegang tetap 'diajukan'"
+    },
+    {
+      "no": 10,
+      "role": "Sales",
+      "action": "Masuk sebagai Sales → POS → cari 'Cempaka' → [Pilih] → Lokasi gudang Jakarta → [Buka katalog]",
+      "expect": "Baris toko kini 'Milik Anda' dengan tombol [Pilih]; katalog terbuka dengan bilah pelanggan Latihan A · Toko Lepas Cempaka",
+      "ok": true,
+      "ms": 26769,
+      "info": "Latihan A · Toko Lepas Cempaka · Kota Administrasi Jakarta Barat Milik Anda · Belum pernah belanja Pilih → PELANGGAN Latihan A · Toko Lepas Cempaka · Kota Administrasi Jakarta Barat Ganti Jakarta Ganti lokasi / pelanggan Hanya yang ada di Jakarta Latihan A · Toko Lep"
+    },
+    {
+      "no": 11,
+      "role": "Pelatih",
+      "action": "Rapikan: permintaan pegang yang tertinggal (masih 'diajukan' sesudah Pindah Sales) dibatalkan pengajunya lewat API",
+      "expect": "Tidak ada permintaan pegang terbuka untuk toko latihan",
+      "ok": true,
+      "ms": 731,
+      "info": "permintaan ccr_dc27ac46f5ed → dibatalkan"
+    }
+  ],
+  "http_5xx": [],
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING"
+  ],
+  "notes": [
+    "toko jalan sebelumnya CUST-0018 diarsipkan sebagai \"Latihan A · arsip 12170221 Toko Michi\"",
+    "SO toko lepas ditolak: 403 {\"code\":\"TOKO_LEPAS\",\"message\":\"Toko ini belum dipegang sales. Minta Admin Sales/manajer menetapkan pemegang dulu.\"}",
+    "Admin Sales: kartu Permintaan pegang tidak tampil; API daftar permintaan: 403",
+    "Admin Sales [Tetapkan sales] → kartu toko tanpa tombol Pindah Sales; API pindah: 403 Anda belum punya akses untuk melakukan “Pindahkan pelanggan ke sales lain” pada Tim Sales: Target, Insentif & Penugasan. Minta Admin menambahkan akses 'Pengawas",
+    "Manajer: [Buka layarnya] mati; buka ?view=sales-admin-desk → kembali ke beranda (meja tidak tampil)",
+    "sesudah Pindah Sales, permintaan pegang ccr_dc27ac46f5ed berstatus 'diajukan' (tidak ditutup otomatis)",
+    "respons 4xx di layar: 400 POST /api/customers (sales@kainnusantara.id) · 403 GET /api/config/effective (sales@kainnusantara.id) · 403 GET /api/config/effective (salesadmin@kainnusantara.id)"
+  ]
+}

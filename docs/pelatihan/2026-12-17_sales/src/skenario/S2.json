@@ -1,0 +1,110 @@
+{
+  "kode": "S2",
+  "judul": "Buat pesanan di POS & gerbang kredit",
+  "pengantar": "Dari 'Mulai jualan' sampai [Buat Sales Order]: roll, harga, termin dan gerbang kredit — pesanan tempo yang membuat eksposur toko melewati plafon tertahan sampai Manajer memberi izin kredit.",
+  "peran": "Sales · Manajer",
+  "konsep": [
+    "Mulai jualan = pilih Lokasi gudang dan Pelanggan dulu; harga, stok dan kredit mengikuti pilihan ini. Hanya toko 'Milik Anda' yang bisa dipilih (lihat S1). Bilah pelanggan menunjukkan 'Plafon · terpakai · sisa'.",
+    "Beli per Roll: centang roll di 'Pilih Roll (FEFO — tertua dulu)'; roll itu dicadangkan untuk pesanan. Harga belum PPN; PPN 12% atas DPP 11/12 (efektif 11%). Tidak ada diskon manual — potongan hanya lewat Harga Khusus.",
+    "Eksposur = piutang barang terkirim + pesanan belum dikirim + giro belum cair − titipan pelanggan + pesanan ini. Bila melewati plafon: 'Kredit Tertahan', tombol bawah mati.",
+    "Izin kredit diajukan dari checkout (izin Izin Kredit › Buat — Sales punya) dan diputus pemegang Izin Kredit › Setujui (Manajer, Finance, Admin) di Keuangan › Piutang › Kredit & Plafon. Lingkup bawaan 'Pelanggan ini' sampai nominalnya habis.",
+    "Keranjang tetap di layar selama menunggu: [Periksa ulang kredit] → 'Kredit Aman' → [Buat Sales Order]. SO lahir 'Dipesan · Siap disahkan' dan menunggu diperiksa Admin Sales; belum ada jurnal."
+  ],
+  "alur": [
+    {"peran": "Sales", "label": "Mulai jualan: lokasi + toko"},
+    {"peran": "Sales", "label": "Pilih roll (FEFO) → keranjang"},
+    {"peran": "Sales", "label": "Checkout: alamat & termin"},
+    {"peran": "Sistem", "label": "Cek kredit: eksposur vs plafon", "cabang": "Lewat plafon → Kredit Tertahan"},
+    {"peran": "Sales", "label": "Ajukan izin kredit"},
+    {"peran": "Manajer", "label": "Setujui izin kredit"},
+    {"peran": "Sales", "label": "Periksa ulang kredit → Kredit Aman"},
+    {"peran": "Sales", "label": "Buat Sales Order"},
+    {"peran": "Sistem", "label": "SO Dipesan, roll dicadangkan"}
+  ],
+  "dokumen_per_tahap": [
+    {"tahap": "Roll masuk keranjang", "dokumen": "Belum ada dokumen", "buku": "Tidak ada jurnal"},
+    {"tahap": "Kredit tertahan", "dokumen": "Belum ada SO — keranjang tetap di layar", "buku": "Tidak ada jurnal"},
+    {"tahap": "Izin kredit diajukan", "dokumen": "Izin kredit Rp 6.694.410 (menunggu keputusan) — alasan + catatan pengaju", "buku": "Tidak ada jurnal"},
+    {"tahap": "Izin kredit disetujui", "dokumen": "Izin kredit disetujui + catatan keputusan Manajer", "buku": "Tidak ada jurnal"},
+    {"tahap": "SO dibuat", "dokumen": "Pesanan penjualan KSC/SO-… 'Dipesan · Siap disahkan', 2 roll dicadangkan, memakai izin kredit", "buku": "Tidak ada jurnal — piutang & pendapatan lahir saat surat jalan"}
+  ],
+  "titik_kontrol": [
+    "Eksposur > plafon → 'Kredit Tertahan'; tombol [Kredit Tertahan] mati, pesanan belum bisa dibuat.",
+    "Ajukan izin = Izin Kredit › Buat; memutus = Izin Kredit › Setujui (Manajer, Finance, Admin).",
+    "Izin dipakai saat SO dibuat dan sisanya berkurang; SO mencatat izin yang dipakai.",
+    "Hanya toko yang dipegang sales ('Milik Anda') yang bisa dipilih di Mulai jualan.",
+    "SO baru 'Dipesan · Siap disahkan' — belum ke gudang sebelum diperiksa & dilepas Admin Sales."
+  ],
+  "kesalahan_umum": [
+    "Menjanjikan tanggal kirim sebelum kotak Kredit 'Kredit Aman' — pesanan belum ada.",
+    "Mengajukan izin kredit lalu lupa [Periksa ulang kredit] dan [Buat Sales Order] — izin saja tidak membuat pesanan.",
+    "Memilih toko atau lokasi gudang yang salah di Mulai jualan — plafon, harga dan stok ikut pilihan itu; ganti lewat [Ganti lokasi / pelanggan].",
+    "Mengira baris merah 'Eksposur … melewati plafon …' sesudah izin disetujui berarti masih tertahan — yang menentukan label 'Kredit Aman'."
+  ],
+  "catatan_pelatih": "Persiapan: jalankan uji/siapkan_a.js — 'Latihan A · Toko Kain Sinar' (PT Sukacita, dipegang Ayu/sales@, termin tempo 30 hari) mendapat plafon KHUSUS Rp 5.000.000 lewat pengajuan Finance + persetujuan Manajer (bukan pengaturan global). Produk 'DENIM TENCEL TAUPE A' Rp 25.000/yard, stok Jakarta ratusan roll; 2 roll ≈ 241,24 yard → DPP Rp 6.031.000 + PPN Rp 663.410 = Rp 6.694.410 (melewati plafon). Langkah 0 skrip membatalkan SO latihan S2 sebelumnya agar eksposur kembali Rp 0. Peragaan Manajer di jendela/peramban kedua supaya keranjang Sales tetap terbuka. Izin lingkup 'Pelanggan ini' bernominal = grand total sehingga habis dipakai satu SO. Sesudah kelas: batalkan SO latihan (Sales boleh membatalkan SO 'Dipesan') agar roll lepas — bila tidak, reservasi kedaluwarsa sendiri. Uji terakhir meninggalkan KSC/SO-00011 berstatus Dipesan.",
+  "langkah": [
+    {
+      "no": 1,
+      "peran": "Sales",
+      "menu": "Penjualan › POS › Mulai jualan",
+      "aksi": "Pilih *Lokasi gudang*, ketik nama toko di *Pelanggan* → [[Pilih]] → [[Buka katalog]].",
+      "isi": "Lokasi gudang: Jakarta · Pelanggan: Latihan A · Toko Kain Sinar",
+      "hasil": "Katalog terbuka; bilah pelanggan 'Latihan A · Toko Kain Sinar' dengan 'Plafon Rp 5.000.000 · terpakai Rp 0 · sisa Rp 5.000.000'.",
+      "gambar": "uji/hasil/S2/01-mulai-jualan.png"
+    },
+    {
+      "no": 2,
+      "peran": "Sales",
+      "menu": "Penjualan › POS › katalog",
+      "aksi": "Cari produk → klik kartunya → [[Beli per Roll]] → centang 2 roll teratas di 'Pilih Roll (FEFO — tertua dulu)' → [[Tambah 2 Roll ke Keranjang]].",
+      "isi": "Cari: DENIM TENCEL TAUPE",
+      "hasil": "'2 roll dipilih · 241,24 yd' dan subtotal 'Rp 6.031.000' (241,24 yard × Rp 25.000); tombol Keranjang melayang berisi barang.",
+      "gambar": "uji/hasil/S2/02-pilih-roll.png"
+    },
+    {
+      "no": 3,
+      "peran": "Sales",
+      "menu": "Keranjang › Checkout (Pelanggan & Alamat → Termin & Lot → Review)",
+      "aksi": "Klik Keranjang → periksa pelanggan & alamat → [[Lanjut]] → termin bawaan toko → [[Lanjut]] → baca kotak Kredit di langkah Review.",
+      "isi": "Termin: Kredit NET 30 Hari",
+      "hasil": "Ringkasan: Subtotal Rp 6.031.000 · PPN 12% (DPP 11/12) Rp 663.410 · Grand total Rp 6.694.410. Kotak 'Kredit Tertahan': Pesanan ini Rp 6.694.410 · Eksposur Rp 6.694.410 · Plafon Rp 5.000.000 · Sisa plafon Rp 0 — 'Eksposur Rp 6.694.410 melewati plafon Rp 5.000.000.' 'Pesanan belum bisa dibuat: kredit tertahan.' Tombol bawah [[Kredit Tertahan]] mati.",
+      "gambar": "uji/hasil/S2/03-kredit-tertahan.png"
+    },
+    {
+      "no": 4,
+      "peran": "Sales",
+      "menu": "Checkout › kotak Kredit",
+      "aksi": "Klik [[Ajukan izin kredit (Rp 6.694.410)]] → *Lingkup* tetap 'Pelanggan ini', *Nominal* terisi otomatis → pilih *Alasan*, isi *Catatan* → [[Ajukan izin]].",
+      "isi": "Alasan: Riwayat bayar baik · Catatan: Pesanan musim ramai; toko selalu bayar tepat waktu",
+      "hasil": "Pesan hijau 'Izin kredit Rp 6.694.410 untuk Latihan A · Toko Kain Sinar diajukan — menunggu keputusan. Isi keranjang tetap di layar ini; setelah izin disetujui, tekan Periksa ulang kredit lalu Buat Sales Order.'",
+      "gambar": "uji/hasil/S2/04-ajukan-izin.png"
+    },
+    {
+      "no": 5,
+      "peran": "Manajer",
+      "menu": "Keuangan › Piutang › Kredit & Plafon",
+      "aksi": "Cari nama toko → pada baris 'Izin Kredit' klik [[Setujui]] → isi *Catatan keputusan* → [[Setujui]].",
+      "isi": "Catatan keputusan: Disetujui: riwayat bayar baik, nilai dalam wewenang manajer",
+      "hasil": "Baris 'Izin Kredit · Latihan A · Toko Kain Sinar · Rp 6.694.410 · Ayu Marketing · Riwayat bayar baik — Pesanan musim ramai…'; sesudah disetujui muncul 'Izin kredit Latihan A · Toko Kain Sinar disetujui.'",
+      "gambar": "uji/hasil/S2/05-mgr-izin-kredit.png"
+    },
+    {
+      "no": 6,
+      "peran": "Sales",
+      "menu": "Checkout › kotak Kredit",
+      "aksi": "Kembali ke keranjang yang masih terbuka → [[Periksa ulang kredit]].",
+      "isi": "",
+      "hasil": "Kotak berubah 'Kredit Aman' + 'Izin kredit disetujui dipakai pesanan ini (sisa Rp 6.694.410).'; tombol bawah kembali [[Buat Sales Order]].",
+      "gambar": "uji/hasil/S2/06-izin-dipakai.png"
+    },
+    {
+      "no": 7,
+      "peran": "Sales",
+      "menu": "Checkout → Penjualan › Pesanan › Daftar Pesanan",
+      "aksi": "Klik [[Buat Sales Order]]; di daftar Pesanan ketik nomor SO di kotak cari.",
+      "isi": "Cari: KSC/SO-00011",
+      "hasil": "Pesan 'KSC/SO-00011 dibuat (Dipesan · Siap disahkan) · PPN 663.410. Grand total Rp 6.694.410.' Baris SO: 'Latihan A · Toko Kain Sinar · 241,24 yard (2 roll) · Rp 6.694.410 · Belum bayar · Dipesan · Siap disahkan'.",
+      "gambar": "uji/hasil/S2/07-so-dibuat.png"
+    }
+  ]
+}

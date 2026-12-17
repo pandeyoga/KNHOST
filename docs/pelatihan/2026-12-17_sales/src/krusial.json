@@ -121,5 +121,54 @@
       "Notifikasi masuk tanpa muat ulang (penanda Langsung di bilah atas). Daftar Pesanan dan Meja masih perlu dimuat ulang."
     ]
   ],
-  "alur": []
+  "alur": [
+    {
+      "kode": "S1"
+    },
+    {
+      "kode": "S2"
+    },
+    {
+      "kode": "S3"
+    },
+    {
+      "kode": "S4"
+    },
+    {
+      "kode": "S5"
+    },
+    {
+      "kode": "S6"
+    },
+    {
+      "kode": "S7"
+    }
+  ],
+  "nav": [
+    {
+      "gambar": "uji/hasil/NAV/01-menu-penjualan.png",
+      "keterangan": [
+        [
+          "①",
+          "Klik nama grup di menu kiri",
+          "Mis. PENJUALAN."
+        ],
+        [
+          "②",
+          "Klik menunya",
+          "Mis. POS atau Pesanan."
+        ],
+        [
+          "③",
+          "Pilih tab di atas layar",
+          "Mis. Pesanan › Penjualan Saya."
+        ],
+        [
+          "⌕",
+          "Atau Cari menu… (Ctrl+K)",
+          "Ketik nama layar, Enter."
+        ]
+      ]
+    }
+  ]
 }

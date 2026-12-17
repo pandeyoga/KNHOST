@@ -1,0 +1,101 @@
+{
+  "kode": "S5",
+  "judul": "Periksa & lepas ke gudang → kirim per muatan → diterima",
+  "pengantar": "Sesudah SO dibuat, Admin Sales memeriksa dan melepasnya ke gudang dengan satu tombol; gudang mengirim per muatan dengan Surat Jalan sendiri, dan Sales cukup memantau Perjalanan Pesanan tanpa membuka layar gudang.",
+  "peran": "Sales · Admin Sales · Gudang · Manajer",
+  "konsep": [
+    "Satu tombol [[Periksa & lepas]] di Meja Admin Sales: kelengkapan diperiksa (alamat & penerima, syarat bayar, isi pesanan, PPN, NPWP, kredit), lalu pesanan langsung dilepas — tugas ambil gudang lahir. Izin: Pesanan Penjualan › Verifikasi · Konfirmasi.",
+    "Bila masih ada penghalang (ACC Manajer, harga khusus, stok, wajib bayar dulu, sedang diajukan batal) pesanan menunggu dan dilepas OTOMATIS begitu penghalangnya beres — Admin Sales tidak perlu menekan ulang.",
+    "Satu muatan = satu Surat Jalan (KSC/SJ-…). Pesanan 2 roll bisa berangkat dua kali: SO berstatus Dikirim sebagian lalu Dikirim.",
+    "Piutang dan pendapatan lahir saat Surat Jalan terbit (per muatan), bukan saat SO dibuat, dilepas, atau ditandai diterima. Jatuh tempo NET dihitung dari tanggal Surat Jalan.",
+    "Sales memantau lewat tab [[Perjalanan Pesanan]] (tahap, nilai, sudah dibayar, sisa tagihan, Surat Jalan). Menandai diterima butuh izin Pesanan Penjualan › Serahkan / kirim — bawaan Admin Sales & Gudang, bukan Sales."
+  ],
+  "alur": [
+    {"peran": "Sales", "label": "Buat SO 2 roll di POS (NET 30)"},
+    {"peran": "Admin Sales", "label": "Periksa & lepas ke gudang", "cabang": "Ada penghalang → menunggu, lepas otomatis"},
+    {"peran": "Sistem", "label": "Tugas ambil gudang lahir"},
+    {"peran": "Gudang", "label": "Pindai & ambil 2 roll"},
+    {"peran": "Sistem", "label": "Pemeriksaan Muat Akhir (RFID)", "cabang": "Roll tanpa tag → pengecualian Manajer"},
+    {"peran": "Gudang", "label": "Kirim muatan 1 → Surat Jalan 1"},
+    {"peran": "Sistem", "label": "Jurnal piutang, pendapatan, HPP (muatan 1)"},
+    {"peran": "Gudang", "label": "Kirim muatan 2 → Surat Jalan 2"},
+    {"peran": "Sales", "label": "Pantau Perjalanan Pesanan"},
+    {"peran": "Admin Sales", "label": "Tandai Diterima (Selesai)"}
+  ],
+  "dokumen_per_tahap": [
+    {"tahap": "SO dibuat", "dokumen": "Pesanan penjualan KSC/SO-…", "buku": "Tidak ada jurnal — roll dicadangkan"},
+    {"tahap": "Periksa & lepas", "dokumen": "Tugas ambil gudang", "buku": "Tidak ada jurnal"},
+    {"tahap": "Ambil roll & cek muat", "dokumen": "Catatan pengambilan · pengecualian muat (audit)", "buku": "Tidak ada jurnal"},
+    {"tahap": "Kirim muatan 1", "dokumen": "Surat Jalan KSC/SJ-00001 (1 roll)", "buku": "Piutang (D) = Pendapatan (K) + PPN Keluaran (K); HPP (D) = Persediaan (K)"},
+    {"tahap": "Kirim muatan 2", "dokumen": "Surat Jalan KSC/SJ-00002 (1 roll)", "buku": "Jurnal yang sama untuk roll kedua"},
+    {"tahap": "Diterima", "dokumen": "SO Selesai", "buku": "Tidak ada jurnal baru"}
+  ],
+  "titik_kontrol": [
+    "Daftar Periksa wajib lolos sebelum lepas (pengaturan: verifikasi sebelum konfirmasi = ya); cacat penghalang menolak lepas.",
+    "Gudang hanya mengambil roll yang dicadangkan untuk SO itu (Roll yang harus diambil).",
+    "Roll tanpa tag RFID menolak kirim; pengecualian hanya oleh pemegang izin (Manajer) dengan alasan, tercatat di audit.",
+    "Tombol [[Tandai Diterima (Selesai)]] hanya untuk izin Pesanan Penjualan › Serahkan / kirim — Sales tidak melihatnya."
+  ],
+  "kesalahan_umum": [
+    "Menjanjikan tanggal kirim ke pelanggan sebelum SO dilepas ke gudang.",
+    "Menelepon gudang untuk tanya posisi barang — cukup buka Perjalanan Pesanan.",
+    "Menganggap piutang baru ada setelah pelanggan menerima barang — piutang lahir saat Surat Jalan."
+  ],
+  "catatan_pelatih": "Data: node docs/pelatihan/2026-12-17_sales/uji/siapkan_b.js (toko Latihan B · Toko Tekstil Mawar, NET 30, pemegang sales2@; produk DENIM TENCEL TAUPE A di Jakarta). Peragaan: sales2@ buat SO 2 roll → salesadmin@ Meja Admin Sales → warehouse@ Operasi Gudang › Barang Keluar (ketik nomor roll + Enter) → kirim ditolak RFID → manager@ [Override] di Pemeriksaan Muat Akhir → warehouse@ isi jumlah = panjang roll 1 → [Kirim Sebagian], lalu [Kirim Semua] → sales2@ Perjalanan Pesanan → salesadmin@ Tandai Diterima. Tahap Perjalanan 'Diterima pelanggan' berarti tahap yang SEDANG ditunggu. Uji: uji/S5_lepas_kirim.js (11/11 lulus).",
+  "langkah": [
+    {
+      "no": 2,
+      "peran": "Admin Sales",
+      "menu": "Meja Admin Sales › Antrean",
+      "aksi": "Di kartu 'Perlu diperiksa & dilepas ke gudang' ketik nomor SO di kotak cari, lalu klik [[Periksa & lepas]].",
+      "isi": "Cari: KSC/SO-00004",
+      "hasil": "Baris KSC/SO-00004 · Latihan B · Toko Tekstil Mawar · Dipesan · Rp 6.607.553. Jendela 'Periksa & lepas ke gudang · KSC/SO-00004' terbuka: Data Pesanan (kiri) dan Daftar Periksa (kanan).",
+      "gambar": "uji/hasil/S5/02-admin-antrean-periksa.png"
+    },
+    {
+      "no": 3,
+      "peran": "Admin Sales",
+      "menu": "Jendela Periksa & lepas ke gudang",
+      "aksi": "Isi *Catatan pemeriksaan*, lalu klik [[Periksa & lepas ke gudang]].",
+      "isi": "Catatan pemeriksaan: Alamat & termin dicek, pelanggan minta kirim dua kali",
+      "hasil": "Notifikasi 'KSC/SO-00004 diperiksa & dilepas ke gudang — tugas ambil sudah lahir.' SO pindah ke kartu 'Siap cetak Surat Jalan / Invoice' (Dikonfirmasi). Belum ada jurnal.",
+      "gambar": "uji/hasil/S5/03-admin-dilepas.png"
+    },
+    {
+      "no": 7,
+      "peran": "Gudang",
+      "menu": "Gudang & Logistik › Operasi Gudang › Barang Keluar",
+      "aksi": "Sesudah 2 roll diambil dan Manajer memberi pengecualian muat (roll belum bertag RFID): isi jumlah = panjang roll pertama, klik [[Kirim Sebagian]] → [[Kirim Sekarang]].",
+      "isi": "Jumlah kirim: 120,74 (yard)",
+      "hasil": "Notifikasi 'Barang terkirim · No. Surat Jalan: KSC/SJ-00001'. Panel 'Terkirim Sebagian · 120,74 / 238,11 yard terkirim'; kotak 'OVERRIDE oleh Dewi Manager … berlaku untuk 2 roll saat ini.' Buku: Piutang D Rp 3.350.535 = Pendapatan K Rp 3.018.500 + PPN Keluaran K Rp 332.035; HPP D = Persediaan K Rp 2.173.320.",
+      "gambar": "uji/hasil/S5/06-gudang-muatan-1.png"
+    },
+    {
+      "no": 8,
+      "peran": "Gudang",
+      "menu": "Gudang & Logistik › Operasi Gudang › Barang Keluar",
+      "aksi": "Muatan kedua: klik [[Kirim Semua (117,37)]] → [[Kirim Sekarang]].",
+      "isi": "",
+      "hasil": "Panel 'Terkirim Penuh! 238,11 / 238,11 yard terkirim'. Daftar Surat Jalan: KSC/SJ-00001 · Pengiriman ke-1 · 1 roll · 120,74 yard dan KSC/SJ-00002 · Pengiriman ke-2 · 1 roll · 117,37 yard — 'Satu Surat Jalan per muatan'. SO berstatus Dikirim.",
+      "gambar": "uji/hasil/S5/07-gudang-muatan-2.png"
+    },
+    {
+      "no": 9,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan › Pesanan (SO)",
+      "aksi": "Cari nomor SO, klik barisnya, lalu buka tab [[Perjalanan Pesanan]] di panel kanan.",
+      "isi": "Cari: KSC/SO-00004",
+      "hasil": "Tahap SO 'Dikirim'. Perjalanan KSC/SO-00004 — TAHAP SEKARANG 'Diterima pelanggan' (7/9 tahap); NILAI PESANAN Rp 6.607.553 · SUDAH DIBAYAR Rp 0 · SISA TAGIHAN Rp 6.607.553; 'Piutang ledger Rp 6.607.553'. Kedua Surat Jalan tercantum. Di rincian SO, Sales tidak punya tombol Tandai Diterima.",
+      "gambar": "uji/hasil/S5/08-sales-perjalanan.png"
+    },
+    {
+      "no": 10,
+      "peran": "Admin Sales",
+      "menu": "Penjualan › Pesanan › [[Lihat detail & aksi]]",
+      "aksi": "Pelanggan konfirmasi barang sampai: buka SO, klik [[Tandai Diterima (Selesai)]].",
+      "isi": "",
+      "hasil": "Pemberitahuan 'Order KSC/SO-00004 ditandai DITERIMA (Selesai).' SO Selesai. Jurnal tetap 4 (tidak ada jurnal baru).",
+      "gambar": "uji/hasil/S5/09-admin-diterima.png"
+    }
+  ]
+}

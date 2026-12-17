@@ -71,16 +71,16 @@ def svg_html(svg: str) -> str:
 
 # Peta alur penjualan: di mana tiap alur (1–7) terjadi, lintas peran.
 PETA = [
-    {"peran": "Sales", "label": "① Toko siap dipesan"},
-    {"peran": "Sales", "label": "② Pesanan di POS"},
-    {"peran": "Manajer", "label": "②③ Izin kredit · harga khusus", "cabang": "Hanya bila lewat plafon / minta harga khusus"},
-    {"peran": "Finance", "label": "④ Terima lapor bayar CBD/DP"},
-    {"peran": "Admin Sales", "label": "⑤ Periksa & lepas ke gudang"},
-    {"peran": "Gudang", "label": "⑤ Ambil, muat, Surat Jalan"},
-    {"peran": "Admin Sales", "label": "⑤ Tandai diterima"},
-    {"peran": "Sales", "label": "⑥ Tagih · janji bayar"},
-    {"peran": "Finance", "label": "⑥ Uang masuk (kwitansi)"},
-    {"peran": "Sales", "label": "⑦ Batal · tutup sisa · retur", "cabang": "Kapan saja ada perubahan; diputus Manajer"},
+    {"peran": "Sales", "label": "Toko siap dipesan"},
+    {"peran": "Sales", "label": "Pesanan di POS"},
+    {"peran": "Manajer", "label": "Izin kredit · harga khusus", "cabang": "Hanya bila lewat plafon / minta harga khusus"},
+    {"peran": "Finance", "label": "Terima lapor bayar CBD/DP"},
+    {"peran": "Admin Sales", "label": "Periksa & lepas ke gudang"},
+    {"peran": "Gudang", "label": "Ambil, muat, Surat Jalan"},
+    {"peran": "Admin Sales", "label": "Tandai diterima"},
+    {"peran": "Sales", "label": "Tagih · janji bayar"},
+    {"peran": "Finance", "label": "Uang masuk (kwitansi)"},
+    {"peran": "Sales", "label": "Batal · tutup sisa · retur", "cabang": "Kapan saja ada perubahan; diputus Manajer"},
 ]
 
 

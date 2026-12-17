@@ -1,0 +1,137 @@
+{
+  "kode": "S1",
+  "judul": "Toko dulu, baru pesan",
+  "pengantar": "Satu pelanggan = satu toko dengan nama toko yang sah dan satu sales pemegang; Sales hanya bisa memesan untuk toko yang ia pegang, jadi toko harus beres dulu sebelum pesanan dibuat.",
+  "peran": "Sales · Admin Sales · Manajer",
+  "konsep": [
+    "Nama toko / brand wajib diisi dan TIDAK boleh sama dengan nama PIC (contoh di layar: Toko Michi, PIC Christine). Toko tanpa nama toko yang sah tidak bisa dipesan.",
+    "Satu toko = satu sales pemegang, tercatat bertanggal di Riwayat pemegang. Toko yang Anda daftarkan otomatis Anda pegang (Tim Sales: Penanggung Jawab · 100%).",
+    "Pemilih toko di POS menandai tiap baris: 'Milik Anda' (bisa [Pilih]), 'Lepas' (tanpa pemegang → [Ajukan pegang]), 'Dipegang: {nama sales}' (terkunci). Toko lepas atau milik sales lain ditolak saat membuat pesanan.",
+    "Tetapkan/pindah pemegang & putus permintaan pegang = izin Tim Sales › Pindahkan pelanggan ke sales lain (sales_force.assign): Manajer, Finance, Admin — Admin Sales TIDAK. Angka lama tetap milik sales lama.",
+    "Verifikasi toko: Sales [Kirim foto toko] (foto depan + lokasi HP); diputus orang lain pemegang izin Pelanggan › Putuskan verifikasi toko (Admin Sales, Manajer, Finance). Wajib sebelum pesanan = pengaturan PT (bawaan mati)."
+  ],
+  "alur": [
+    {"peran": "Sales", "label": "Daftar toko baru"},
+    {"peran": "Sistem", "label": "Cek nama toko", "cabang": "Sama dengan nama PIC → ditolak"},
+    {"peran": "Sistem", "label": "Pemegang = sales pendaftar"},
+    {"peran": "Sales", "label": "Kirim foto toko + lokasi"},
+    {"peran": "Admin Sales", "label": "Putuskan verifikasi toko"},
+    {"peran": "Sales", "label": "Cari toko di POS", "cabang": "Lepas / milik sales lain → terkunci"},
+    {"peran": "Sales", "label": "Ajukan pegang toko lepas"},
+    {"peran": "Manajer", "label": "Tetapkan sales (Pindah Sales)", "cabang": "Admin Sales bawaan tanpa izin → buntu"},
+    {"peran": "Sales", "label": "Toko 'Milik Anda' → Buka katalog"}
+  ],
+  "dokumen_per_tahap": [
+    {"tahap": "Toko didaftarkan", "dokumen": "Data pelanggan (kode CUST-…) + Riwayat pemegang jenis 'Dibuat'", "buku": "Tidak ada jurnal"},
+    {"tahap": "Foto toko dikirim", "dokumen": "Bukti verifikasi (foto + titik lokasi), status 'Menunggu verifikasi'", "buku": "Tidak ada jurnal"},
+    {"tahap": "Verifikasi diputus", "dokumen": "Status 'Terverifikasi' + nama pemutus", "buku": "Tidak ada jurnal"},
+    {"tahap": "Ajukan pegang", "dokumen": "Permintaan pegang toko lepas (diajukan) — tampil di Pusat Persetujuan Manajer", "buku": "Tidak ada jurnal"},
+    {"tahap": "Pindah / tetapkan sales", "dokumen": "Baris baru Riwayat pemegang (alasan wajib)", "buku": "Tidak ada jurnal — angka pesanan lama tidak pindah"}
+  ],
+  "titik_kontrol": [
+    "Nama toko sama dengan nama PIC → ditolak di dalam pop-up Pelanggan Baru.",
+    "Toko lepas / milik sales lain → baris pemilih terkunci; pesanan ditolak 'Toko ini belum dipegang sales…'.",
+    "Verifikasi toko diputus orang lain dari pengirim foto (izin Pelanggan › Putuskan verifikasi toko).",
+    "Tetapkan/pindah sales & putus permintaan pegang: izin Pindahkan pelanggan (sales_force.assign), alasan ≥ 5 huruf.",
+    "Admin Sales bawaan tanpa izin itu: kartu Permintaan pegang tidak tampil, [Tetapkan sales] buntu (temuan)."
+  ],
+  "kesalahan_umum": [
+    "Mengisi nama pemilik/PIC di kolom Nama toko / brand — ditolak; isi nama toko atau merek dagangnya.",
+    "Mendaftar ulang toko yang sudah ada tanpa mencari dulu — sistem memberi peringatan 'mungkin kembar' (HP, NPWP, nama + kota).",
+    "Mengira kirim foto = toko langsung terverifikasi; statusnya 'Menunggu verifikasi' sampai diputus orang lain.",
+    "Menunggu Admin Sales memutus permintaan pegang — di peran bawaan izinnya tidak ada; hubungi Manajer agar menetapkan lewat [Pindah Sales]."
+  ],
+  "catatan_pelatih": "Persiapan: jalankan uji/siapkan_a.js (toko latihan PT Sukacita berawalan 'Latihan A · ', dipegang Ayu/sales@; 'Latihan A · Toko Lepas Cempaka' dibuat tanpa pemegang). Langkah 0 skrip S1 mengembalikan toko itu menjadi lepas, membatalkan permintaan pegang lama, dan mengarsipkan 'Latihan A · Toko Michi' jalan sebelumnya (nama arsip + nonaktif) supaya toko baru bisa didaftarkan ulang. Urutan peragaan: Sales (langkah 1–3) → Admin Sales (4) → Sales (5–6) → Admin Sales (7, tunjukkan keterbatasan izin) → Manajer (8–9) → Sales (10). Di akun demo bawaan, layar keputusan 'Permintaan pegang toko lepas' (Meja Admin Sales) hanya bisa dipakai pengguna yang punya menu Meja Admin Sales DAN izin Pindahkan pelanggan — saat uji hanya Admin. Manajer memakai Kartu pelanggan › [Pindah Sales]; sesudahnya permintaan pegang tetap 'diajukan' di Pusat Persetujuan, jadi batalkan (Sales) atau putuskan agar tidak basi. Pengaturan pelanggan.wajib_foto_lokasi dan pelanggan.verifikasi_sebelum_order bawaan mati (tidak diubah). Nama akun demo: sales@ = Ayu Marketing, salesadmin@ = Rina Kartika, manager@ = Dewi Manager.",
+  "langkah": [
+    {
+      "no": 1,
+      "peran": "Sales",
+      "menu": "Penjualan › Pelanggan › CRM & Pelanggan",
+      "aksi": "Klik [[Pelanggan Baru]]. Isi *Nama toko / brand* dan *Nama PIC toko* sama-sama 'Christine', lalu *Kode pos*, *Alamat toko*, *No. HP / WhatsApp PIC toko* → [[Buat Pelanggan]].",
+      "isi": "Nama toko / brand: Christine · Nama PIC toko: Christine · Kode pos: 11220 · Alamat toko: Jl. Pinangsia Raya No. 17, Tambora",
+      "hasil": "Pop-up tetap terbuka dengan pesan merah: 'Nama toko tidak boleh sama dengan nama PIC — isi nama toko/brand, misalnya Toko Michi, PIC Christine.' Kode pos 11220 mengisi otomatis Provinsi, Kota (Jakarta Barat) dan Kecamatan (Tambora).",
+      "gambar": "uji/hasil/S1/01-nama-sama-pic.png"
+    },
+    {
+      "no": 2,
+      "peran": "Sales",
+      "menu": "Penjualan › Pelanggan › CRM & Pelanggan",
+      "aksi": "Ganti *Nama toko / brand* menjadi nama toko, PIC tetap Christine → [[Buat Pelanggan]] → klik baris toko baru di daftar.",
+      "isi": "Nama toko / brand: Latihan A · Toko Michi",
+      "hasil": "Pesan 'Pelanggan Latihan A · Toko Michi dibuat.' Kartu toko: 'CUST-… · Kota Administrasi Jakarta Barat · PT Sukacita · Sales: Ayu Marketing'; Tim Sales 'Penanggung Jawab · Ayu Marketing · 100%'; Riwayat pemegang jenis 'Dibuat'.",
+      "gambar": ""
+    },
+    {
+      "no": 3,
+      "peran": "Sales",
+      "menu": "Kartu toko (Penjualan › Pelanggan)",
+      "aksi": "Klik [[Kirim foto toko]] → [[Ambil foto depan toko]] (lokasi HP terbaca otomatis, 'Lokasi: akurasi ±12 m') → [[Kirim]].",
+      "isi": "",
+      "hasil": "Pesan 'Foto toko terkirim, menunggu persetujuan Admin Sales.'; lencana kuning 'Menunggu verifikasi' di samping nama toko.",
+      "gambar": "uji/hasil/S1/04-foto-terkirim.png"
+    },
+    {
+      "no": 4,
+      "peran": "Admin Sales",
+      "menu": "Meja Admin Sales › Antrean › Verifikasi toko",
+      "aksi": "Klik [[Putuskan]] pada baris toko → periksa foto, 'Diambil Ayu Marketing · 17 Des 2026', [[Buka peta]] → [[Terverifikasi]]. (Bila ditolak, *Catatan* wajib.)",
+      "isi": "",
+      "hasil": "Pesan 'Latihan A · Toko Michi terverifikasi.'; lencana hijau 'Terverifikasi' tampil di pemilih toko POS.",
+      "gambar": "uji/hasil/S1/05-admin-verifikasi.png"
+    },
+    {
+      "no": 5,
+      "peran": "Sales",
+      "menu": "Penjualan › POS › Mulai jualan",
+      "aksi": "Ketik nama toko di kotak *Cari nama toko, kode, kota, atau HP* dan baca keterangan tiap baris.",
+      "isi": "Cari: Latihan",
+      "hasil": "'Milik Anda · Belum pernah belanja' + [[Pilih]]; 'Latihan A · Toko Lepas Cempaka … Lepas · Belum pernah belanja' + [[Ajukan pegang]]; 'Latihan B · Toko Kain Cahaya … Dipegang: Bima Saputra · Belanja terakhir 17 Des 2026 (0 hr)' + 'terkunci'.",
+      "gambar": "uji/hasil/S1/06-pemilih-toko.png"
+    },
+    {
+      "no": 6,
+      "peran": "Sales",
+      "menu": "Penjualan › POS › Mulai jualan",
+      "aksi": "Pada toko lepas klik [[Ajukan pegang]] → isi *Alasan ingin memegang toko ini* (≥ 5 huruf) → [[Kirim permintaan]].",
+      "isi": "Alasan: Toko dekat wilayah kunjungan saya di Glodok",
+      "hasil": "Pesan hijau 'Permintaan pegang Latihan A · Toko Lepas Cempaka dikirim. Tunggu keputusan Admin Sales/manajer.'; tombol baris berganti [[Batalkan permintaan]]. Pesanan untuk toko ini masih ditolak: 'Toko ini belum dipegang sales. Minta Admin Sales/manajer menetapkan pemegang dulu.'",
+      "gambar": "uji/hasil/S1/08-pegang-diajukan.png"
+    },
+    {
+      "no": 7,
+      "peran": "Admin Sales",
+      "menu": "Meja Admin Sales › Antrean",
+      "aksi": "Cari kartu 'Permintaan pegang toko lepas'. Pada kartu 'Pelanggan tanpa sales aktif' klik [[Tetapkan sales]] untuk toko yang sama → [[Tetapkan sales ↗]].",
+      "isi": "",
+      "hasil": "Kartu 'Permintaan pegang toko lepas' tidak ada; [[Tetapkan sales]] hanya membuka kartu toko yang tidak punya tombol [[Pindah Sales]] — Admin Sales bawaan tidak punya izin Pindahkan pelanggan ke sales lain (temuan).",
+      "gambar": ""
+    },
+    {
+      "no": 8,
+      "peran": "Manajer",
+      "menu": "Pusat Persetujuan › Menunggu di layar lain",
+      "aksi": "Klik [[Lihat semua]] dan cari baris permintaan pegang.",
+      "isi": "",
+      "hasil": "Baris 'Ayu Marketing · PERMINTAAN PEGANG TOKO LEPAS · Latihan A · Toko Lepas Cempaka · menunggu < 1 hari' tampil, tetapi [[Buka layarnya]] abu-abu: layar keputusannya (Meja Admin Sales) bukan menu Manajer (temuan).",
+      "gambar": "uji/hasil/S1/11-mgr-pusat-persetujuan.png"
+    },
+    {
+      "no": 9,
+      "peran": "Manajer",
+      "menu": "Penjualan › Pelanggan › kartu toko",
+      "aksi": "Cari 'Cempaka' → klik baris toko → [[Pindah Sales]] → pilih *Sales tujuan* → isi *Alasan pindah* → [[Tetapkan]].",
+      "isi": "Sales tujuan: Ayu Marketing · Alasan pindah: Permintaan pegang Ayu: wilayah Glodok sesuai",
+      "hasil": "Jendela 'Tetapkan sales' mengingatkan 'Angka lama (komisi, capaian, piutang pesanan lama) tetap milik sales lama.'; lalu pesan 'Latihan A · Toko Lepas Cempaka ditetapkan ke Ayu Marketing.'",
+      "gambar": "uji/hasil/S1/12-mgr-pindah-sales.png"
+    },
+    {
+      "no": 10,
+      "peran": "Sales",
+      "menu": "Penjualan › POS › Mulai jualan",
+      "aksi": "Cari 'Cempaka' → [[Pilih]] → *Lokasi gudang* Jakarta → [[Buka katalog]].",
+      "isi": "Cari: Cempaka · Lokasi gudang: Jakarta",
+      "hasil": "Baris toko kini 'Milik Anda · Belum pernah belanja' dengan tombol [[Pilih]]; katalog terbuka dengan bilah PELANGGAN 'Latihan A · Toko Lepas Cempaka'.",
+      "gambar": "uji/hasil/S1/13-pegang-disetujui.png"
+    }
+  ]
+}

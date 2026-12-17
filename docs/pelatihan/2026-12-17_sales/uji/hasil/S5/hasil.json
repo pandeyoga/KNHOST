@@ -1,0 +1,117 @@
+{
+  "code": "S5",
+  "title": "Periksa & lepas ke gudang → kirim per muatan → diterima",
+  "ok": true,
+  "at": "2026-12-17T02:32:33.421Z",
+  "base": "http://localhost:3000",
+  "steps": [
+    {
+      "no": 0,
+      "role": "Pelatih",
+      "action": "Persiapan (API): toko kredit latihan milik sales2@ + produk ber-stok",
+      "expect": "Toko 'Latihan B · Toko Tekstil Mawar' (NET 30); produk punya ≥ 2 roll bebas di Jakarta",
+      "ok": true,
+      "ms": 2730,
+      "info": "CUST-0010 Latihan B · Toko Tekstil Mawar · DENIM TENCEL TAUPE A"
+    },
+    {
+      "no": 1,
+      "role": "Sales",
+      "action": "Penjualan › POS: toko Latihan B · Toko Tekstil Mawar → 2 roll → Checkout (termin NET 30) → [Buat Sales Order]",
+      "expect": "Pemberitahuan 'KSC/SO-… dibuat (Dipesan · Siap disahkan)'; SO masuk antrean Admin Sales",
+      "ok": true,
+      "ms": 144115,
+      "info": "KSC/SO-00004 dibuat (Dipesan · Siap disahkan) · PPN 654.802,5. Grand total Rp 6.607.552,5. · Kredit NET 30 Hari · roll RL-36306 (120.74), RL-36307 (117.37) · subtotal Rp 5.952.750"
+    },
+    {
+      "no": 2,
+      "role": "Admin Sales",
+      "action": "Meja Admin Sales › tab Antrean → kartu 'Perlu diperiksa & dilepas ke gudang': cari nomor SO → [Periksa & lepas]",
+      "expect": "Jendela 'Periksa & lepas ke gudang · KSC/SO-…': Data Pesanan (kiri) + Daftar Periksa (kanan) semuanya hijau",
+      "ok": true,
+      "ms": 39382,
+      "info": "Periksa & lepas ke gudang · KSC/SO-00004 Latihan B · Toko Tekstil Mawar · cocokkan data pesanan (kiri) dengan daftar periksa (kanan). Harga khusus & nilai tetap diputus manajer — bila masih menunggu, pesanan dilepas otomatis sesudah ACC. Buka Pesanan Lengkap Data Pesanan Pelanggan Latihan B · Toko Tekstil Mawar · Kota Bandung Penerima Pak Hadi Susanto · 6281277001102 Alamat kirim Jl. Pasar Baru No"
+    },
+    {
+      "no": 3,
+      "role": "Admin Sales",
+      "action": "Isi *Catatan pemeriksaan* → klik [Periksa & lepas ke gudang]",
+      "expect": "Notifikasi 'KSC/SO-… diperiksa & dilepas ke gudang — tugas ambil sudah lahir.'; SO Terkonfirmasi. Buku: belum ada jurnal",
+      "ok": true,
+      "ms": 2191,
+      "info": "KSC/SO-00004 diperiksa & dilepas ke gudang — tugas ambil sudah lahir. · status confirmed · tugas wms_608376936119 238.11"
+    },
+    {
+      "no": 4,
+      "role": "Gudang",
+      "action": "Gudang & Logistik › Operasi Gudang › tab Barang Keluar → cari nomor SO → tugasnya → ketik nomor roll 1 → Enter → [Kirim Pengambilan]; ulangi untuk roll 2",
+      "expect": "Notifikasi 'Pengambilan tercatat · Terkumpul … dari …'; tugas berstatus Pengemasan (siap kirim)",
+      "ok": true,
+      "ms": 92136,
+      "info": "tugas packing 238.11/238.11"
+    },
+    {
+      "no": 5,
+      "role": "Gudang",
+      "action": "Coba kirim: isi jumlah = panjang roll 1 → [Kirim Sebagian] → [Kirim Sekarang]",
+      "expect": "Ditolak: roll belum bertag RFID aktif — jalankan Final Loading Check dengan pengecualian berizin",
+      "ok": true,
+      "ms": 1288,
+      "info": "2 roll belum bertag RFID aktif (RL-36306, RL-36307) — cetak/verifikasi tag, atau jalankan Final Loading Check dengan pengecualian berizin. Coba lagi ×"
+    },
+    {
+      "no": 6,
+      "role": "Manajer",
+      "action": "Manajer membuka tugas yang sama → Pemeriksaan Muat Akhir: isi alasan → [Override]",
+      "expect": "Kotak 'OVERRIDE oleh …' tercatat (pengecualian berizin, beralasan)",
+      "ok": true,
+      "ms": 64904,
+      "info": "OVERRIDE oleh Dewi Manager: Roll latihan belum bertag RFID, muatan dicek manual oleh supervisor — berlaku untuk 2 roll saat ini."
+    },
+    {
+      "no": 7,
+      "role": "Gudang",
+      "action": "Gudang lagi → tugas SO → isi jumlah = panjang roll 1 → [Kirim Sebagian] → [Kirim Sekarang] (muatan pertama)",
+      "expect": "Notifikasi 'Barang terkirim · No. Surat Jalan KSC/SJ-…'; panel 'Terkirim Sebagian'; SO Dikirim sebagian. Buku: jurnal pendapatan & HPP untuk muatan ini",
+      "ok": true,
+      "ms": 27931,
+      "info": "Barang terkirim No. Surat Jalan: KSC/SJ-00001 · status SO partially_shipped · KSC/JE-00014 1-1200 D Rp 3.350.535 · 4-1000 K Rp 3.018.500 · 2-1200 K Rp 332.035 | KSC/JE-00015 5-1000 D Rp 2.173.320 · 1-1300 K Rp 2.173.320"
+    },
+    {
+      "no": 8,
+      "role": "Gudang",
+      "action": "Muatan kedua: [Kirim Semua] → [Kirim Sekarang]",
+      "expect": "Surat Jalan kedua KSC/SJ-…; panel 'Terkirim Penuh!' dengan daftar Surat Jalan per muatan; SO Dikirim",
+      "ok": true,
+      "ms": 3652,
+      "info": "Barang terkirim No. Surat Jalan: KSC/SJ-00001 · KSC/SJ-00001 + KSC/SJ-00002 · status shipped · jurnal 4 · panel: Ambil & Kirim Terkirim SO KSC/SO-00004 GUDANG Jakarta · Gudang Sukacita PROGRESS 238,11/238,11 DENIM TENCEL TAUPE A SKU: KNWVN0015-L-TAUX-XA-XX-XX · Customer: Latihan B · Toko Tekstil Mawar Terkirim P"
+    },
+    {
+      "no": 9,
+      "role": "Sales",
+      "action": "Sales: Penjualan › Pesanan → cari nomor SO → klik barisnya → tab 'Perjalanan Pesanan'",
+      "expect": "Perjalanan pesanan: tahap Dikirim, dua Surat Jalan, progres gudang — tanpa membuka layar gudang; Sales tidak punya tombol Tandai Diterima",
+      "ok": true,
+      "ms": 91735,
+      "info": "Diterima pelanggan · SJ di panel: KSC/SJ-00001, KSC/SJ-00002 · tombol Tandai Diterima untuk Sales: tidak ada · Perjalanan KSC/SO-00004 TAHAP SEKARANG Diterima pelanggan Latihan B · Toko Tekstil Mawar · sales Bima Saputra 7/9 tahap NILAI PESANAN Rp 6.607.553 SUDAH DIBAYAR Rp 0 SISA TAGIHAN Rp 6.607.553 Piutang ledger Rp 6.607.553 · Eksposur (belum dikirim) Rp 0 Dipesan "
+    },
+    {
+      "no": 10,
+      "role": "Admin Sales",
+      "action": "Pelanggan konfirmasi barang sampai → Admin Sales: Penjualan › Pesanan → SO → [Lihat detail & aksi] → [Tandai Diterima (Selesai)]",
+      "expect": "Pemberitahuan 'Order KSC/SO-… ditandai DITERIMA (Selesai).'; SO Selesai. Buku: tidak ada jurnal baru",
+      "ok": true,
+      "ms": 16260,
+      "info": "Order KSC/SO-00004 ditandai DITERIMA (Selesai). · status done · jurnal tetap 4"
+    }
+  ],
+  "http_5xx": [],
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "notes": [
+    "SO KSC/SO-00004 (so_fc5e0344caf6) · SJ KSC/SJ-00001, KSC/SJ-00002 · jurnal: KSC/JE-00014 1-1200 D Rp 3.350.535 · 4-1000 K Rp 3.018.500 · 2-1200 K Rp 332.035 | KSC/JE-00015 5-1000 D Rp 2.173.320 · 1-1300 K Rp 2.173.320 | KSC/JE-00016 1-1200 D Rp 3.257.018 · 4-1000 K Rp 2.934.250 · 2-1200 K Rp 322.768 | KSC/JE-00017 5-1000 D Rp 2.112.660 · 1-1300 K Rp 2.112.660"
+  ]
+}

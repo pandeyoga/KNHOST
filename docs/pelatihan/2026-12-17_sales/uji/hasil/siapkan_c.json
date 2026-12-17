@@ -1,0 +1,36 @@
+{
+  "at": "2026-12-17T02:38:58.065Z",
+  "pt": "ent_ksc",
+  "sales": {
+    "email": "sales@kainnusantara.id",
+    "id": "user_sales_01"
+  },
+  "toko": {
+    "harga": {
+      "id": "cust_70b5558e8435",
+      "kode": "CUST-0020",
+      "nama": "Latihan C · Toko Kain Permata",
+      "pic": "Ibu Lestari Handayani",
+      "pemegang": "user_sales_01",
+      "alamat": "Jl. Kebon Jati No. 17, Tanah Abang",
+      "catatan": "sudah ada"
+    },
+    "tagih": {
+      "id": "cust_df50c18bdbcf",
+      "kode": "CUST-0021",
+      "nama": "Latihan C · Toko Tekstil Berkah",
+      "pic": "Pak Rudi Hartono",
+      "pemegang": "user_sales_01",
+      "alamat": "Jl. Pancoran No. 12, Tambora",
+      "catatan": "sudah ada"
+    }
+  },
+  "produk": {
+    "id": "prod_779184fbda5a",
+    "name": "HANAMI 12986 COKSU A",
+    "sku": "KNPRT0113-X-CKSX-XA-XX-XX",
+    "harga": 20000,
+    "base_unit": "yard",
+    "roll_bebas_jakarta": 575
+  }
+}
