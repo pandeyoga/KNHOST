@@ -68,7 +68,9 @@ async def list_returns(
     q: Dict = {}
     if status:      # pola UI 16 Nov — kartu angka = saringan cepat kelompok status ("a,b,c")
         q["status"] = {"$in": [x for x in status.split(",") if x]} if "," in status else status
-    if operator:    q["status"]      = opv.list_status(status or "")   # F-11-layar — tahap terima/QC saja
+    if operator:    # F-11-layar — tahap terima/QC saja · RQC-T10: retur qc2 menurut tahap barang
+        q.pop("status", None)
+        q.update(opv.list_filter(status or ""))
     if order_id:    q["order_id"]    = order_id
     if return_type: q["return_type"] = return_type
     q = resolve_list_scope("sales_returns", q, ctx, entity_id)
@@ -113,7 +115,7 @@ async def sales_return_status_counts(request: Request,
     # supaya kartu total tidak berbeda dari isi daftar tanpa label cakupan.
     base: Dict[str, Any] = {"return_type": return_type} if return_type else {}
     if operator:
-        base["status"] = opv.list_status("")   # F-11-layar — sama dengan daftar operator
+        base.update(opv.list_filter(""))   # F-11-layar — sama dengan daftar operator (RQC-T10: + qc2 per tahap barang)
     base = resolve_list_scope("sales_returns", base, ctx, entity_id)
     base = line_scope.narrow(base, user, line, field=line_scope.LINES_FIELD)
     base = await _own_returns(base, user, mine)

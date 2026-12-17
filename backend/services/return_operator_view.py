@@ -12,12 +12,18 @@ bukan dokumen ber-uang:
 * keputusan owner 2026-10-21: foto/video bukti keluhan boleh DIUNDUH (lampiran lain, mis. PDF, tidak).
 
 Pemegang `sales_return.view` tidak tersentuh modul ini sama sekali.
+
+RQC-T10 — retur alur pemeriksaan dua tahap (`flow = "qc2"`, spec §5.3/§5.4): Gudang/QC mengerjakan BARANG (ambil,
+terima, kiriman ke Rancamalang, QC) lepas dari status uangnya (`approved` = menunggu Finance; `*_settled` = uang selesai
+padahal barang masih berjalan). Retur qc2 tampil di daftar, hitungan, dan detail menurut tahap barang `goods_stage` ∈
+`QC2_STAGES`, apa pun statusnya (`list_filter`, `detail_allowed`); uang tetap dibuang. Retur lama: perilaku di atas.
 """
 from typing import Any, Dict, Tuple
 
 from fastapi import HTTPException, Request
 
 from dependencies import has_permission, require_any_permission
+from services import return_qc2_flow as qflow
 
 READ_PERMS = [("sales_return", "view"), ("wms", "scan"), ("qc", "inspect")]
 LIST_STATES = ("approved", "inspecting")
@@ -40,9 +46,16 @@ def is_money_key(key: Any) -> bool:
     return k not in SAFE_KEYS and any(t in MONEY_TOKENS for t in k.split("_"))
 
 
+#: RQC-T10 — field keputusan uang retur qc2 yang namanya tidak memuat kata uang: rencana penyelesaian Finance (sisa tagihan
+#: SO asal, pilihan per roll), keputusan per roll, ongkir yang ditagih ke pelanggan. Hanya dibuang dari dokumen qc2
+#: (`flow == "qc2"` di tingkat dokumen); dokumen retur lama tidak berubah.
+QC2_MONEY_KEYS = frozenset({"settlements", "roll_outcomes", "outcome", "ongkir_pelanggan", "ongkir_rev"})
+
+
 def strip_money(obj: Any) -> Any:
     if isinstance(obj, dict):
-        return {k: strip_money(v) for k, v in obj.items() if not is_money_key(k)}
+        buang = QC2_MONEY_KEYS if qflow.is_qc2(obj) else ()
+        return {k: strip_money(v) for k, v in obj.items() if not is_money_key(k) and k not in buang}
     if isinstance(obj, list):
         return [strip_money(v) for v in obj]
     return obj
@@ -63,10 +76,36 @@ def list_status(status: str) -> Dict[str, Any]:
     return {"$in": [s for s in LIST_STATES if not status or s == status]}
 
 
+# RQC-T10 — tahap barang retur qc2 yang dikerjakan Gudang/QC (dipegang, di gudang, dalam kiriman, di area QC, sudah QC).
+QC2_STAGES = ("with_holder", "at_warehouse", "in_transit", "at_qc", "qc_done")
+
+
+def list_filter(status: str) -> Dict[str, Any]:
+    """Saringan daftar & hitungan operator (menggantikan saringan `status`, digabung ke kueri). Retur lama: status tahap
+    kerja (`list_status`, perilaku lama). Retur qc2: `goods_stage` ∈ `QC2_STAGES` apa pun statusnya; status yang
+    diminta (`a` atau `a,b`) tetap menyaring."""
+    qc2: Dict[str, Any] = {"flow": qflow.QC2, "goods_stage": {"$in": list(QC2_STAGES)}}
+    diminta = [s for s in str(status or "").split(",") if s]
+    if diminta:
+        qc2["status"] = {"$in": diminta}
+    return {"$or": [{"flow": {"$ne": qflow.QC2}, "status": list_status(status)}, qc2]}
+
+
+def detail_allowed(doc: Dict[str, Any]) -> bool:
+    """Operator boleh membuka detail/timeline/lampiran: qc2 → tahap barang `QC2_STAGES`; lama → `DETAIL_STATES`."""
+    if qflow.is_qc2(doc):
+        return doc.get("goods_stage") in QC2_STAGES
+    return doc.get("status") in DETAIL_STATES
+
+
 def assert_open_for_operator(doc: Dict[str, Any]) -> None:
-    if doc.get("status") not in DETAIL_STATES:
+    if detail_allowed(doc):
+        return
+    if qflow.is_qc2(doc):   # RQC-T10
         raise HTTPException(status_code=403, detail=(
-            "Gudang/QC hanya membuka retur yang sedang menunggu terima barang atau diperiksa QC."))
+            "Gudang/QC hanya membuka retur yang barangnya sedang dibawa, di gudang, dalam kiriman, atau di QC."))
+    raise HTTPException(status_code=403, detail=(
+        "Gudang/QC hanya membuka retur yang sedang menunggu terima barang atau diperiksa QC."))
 
 
 MEDIA_PREFIXES = ("image/", "video/")

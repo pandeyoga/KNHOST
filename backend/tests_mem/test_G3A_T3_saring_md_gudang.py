@@ -24,8 +24,9 @@ import pytest
 pytestmark = pytest.mark.anyio
 
 MD_SEMUA = ["desain", "sample", "od_pemenuhan", "pr", "makloon_jalan", "makloon_faktur", "po_bahan", "acuan"]
-GUDANG_SEMUA = ["sj_belum_diangkut", "outbound", "retur_terima_qc", "inbound", "qc_pesanan", "spk", "persetujuan_gudang",
-                "logistik"]
+GUDANG_SEMUA = ["sj_belum_diangkut", "outbound", "retur_terima_qc",
+                "retur_qc2_menunggu_kiriman", "retur_qc2_kembalikan",   # RQC-T10 — antrean retur qc2 (wms.scan)
+                "inbound", "qc_pesanan", "spk", "persetujuan_gudang", "logistik"]
 
 
 def _queue_ids_in(fn) -> set:

@@ -412,7 +412,8 @@ async def return_receipt_qc_queue(scope, owner: str = "warehouse") -> Dict[str, 
     yang sudah disetujui (`approved`) atau sedang QC (`inspecting`) — himpunan yang SAMA dengan daftar
     retur Gudang/QC (F-11-layar). Tanpa nilai uang; terlama di atas."""
     from services.return_operator_view import LIST_STATES
-    docs = await _find("sales_returns", {**_scope_q(scope, []), "status": {"$in": list(LIST_STATES)}})
+    # RQC-T10 — retur qc2: `approved` = menunggu Finance, QC di Rancamalang → antrean qc2 Meja Gudang (`return_qc2_desk`)
+    docs = await _find("sales_returns", {**_scope_q(scope, []), "status": {"$in": list(LIST_STATES)}, "flow": {"$ne": "qc2"}})
     rows = []
     for r in docs:
         step, act = _return_step(r)
