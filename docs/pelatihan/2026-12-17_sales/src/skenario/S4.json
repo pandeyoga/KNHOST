@@ -1,0 +1,102 @@
+{
+  "kode": "S4",
+  "judul": "Bayar dulu (CBD / DP): instruksi bayar → Lapor bayar → Finance terima",
+  "pengantar": "Pesanan bertermin CBD atau DP tidak masuk gudang sebelum uangnya tercatat: Sales mengirim instruksi bayar, melaporkan bukti transfer, Finance menerima — lalu pesanan lepas ke gudang sendiri.",
+  "peran": "Sales · Admin Sales · Finance",
+  "konsep": [
+    "Yang ditahan: termin ber-DP — CBD (wajib bayar 100%) dan DP50 (50%) — serta toko yang ditahan kredit. Termin tunai/NET tidak ditahan. Termin toko diatur di profil kredit toko (Termin yang diizinkan & Termin bawaan).",
+    "Tahan SEBELUM gudang: [[Periksa & lepas]] tidak melepas pesanan; SO 'Disetujui · Menunggu bayar', batas bayar 3 hari (pengaturan Batas bayar), kode bayar KN-… lahir. Tugas gudang baru lahir sesudah Finance menerima pembayaran.",
+    "Sales melapor bayar dengan bukti transfer (izin Uang Masuk, Piutang & Faktur Pajak › Buat). Yang menerima/menolak hanya pemegang izin › Putuskan (bawaan Finance, Manajer, Admin) — Sales tidak bisa menerima laporannya sendiri.",
+    "Finance [[Terima]] = kwitansi terbit + uang dicatat sebagai Uang Muka Pelanggan (barang belum keluar) + pesanan dilepas ke gudang otomatis. [[Tolak]] wajib beralasan; sales diberi tahu lalu lapor ulang.",
+    "Transfer → [[Lapor bayar]]. Uang tunai yang dipegang sales → [[Terima tunai]] (bila PT mengizinkan). Sales tidak boleh mencatat kwitansi transfer sendiri untuk pesanan tertahan."
+  ],
+  "alur": [
+    {"peran": "Sales", "label": "SO di POS, termin CBD"},
+    {"peran": "Admin Sales", "label": "Periksa & lepas", "cabang": "Wajib bayar dulu → Menunggu bayar"},
+    {"peran": "Sistem", "label": "Tahan bayar + kode bayar + batas 3 hari"},
+    {"peran": "Sales", "label": "Salin instruksi bayar → kirim ke pelanggan"},
+    {"peran": "Sales", "label": "Lapor bayar + bukti transfer"},
+    {"peran": "Finance", "label": "Periksa bukti → Terima", "cabang": "Tidak cocok → Tolak + alasan → lapor ulang"},
+    {"peran": "Sistem", "label": "Kwitansi terbit · jurnal uang muka"},
+    {"peran": "Sistem", "label": "Pesanan lepas ke gudang otomatis"},
+    {"peran": "Sales", "label": "Pantau Perjalanan Pesanan"}
+  ],
+  "dokumen_per_tahap": [
+    {"tahap": "SO dibuat (CBD)", "dokumen": "Pesanan penjualan KSC/SO-…", "buku": "Tidak ada jurnal — roll dicadangkan"},
+    {"tahap": "Periksa & lepas", "dokumen": "Tahan bayar + kode bayar KN-…", "buku": "Tidak ada jurnal"},
+    {"tahap": "Lapor bayar", "dokumen": "Laporan bayar KSC/LB-… + bukti", "buku": "Tidak ada jurnal (belum diterima Finance)"},
+    {"tahap": "Finance terima", "dokumen": "Kwitansi KSC/AR-…", "buku": "Kas Besar / Bank (D) = Uang Muka Pelanggan 2-1400 (K)"},
+    {"tahap": "Lepas ke gudang", "dokumen": "Tugas ambil gudang", "buku": "Tidak ada jurnal"},
+    {"tahap": "Surat Jalan (alur S5)", "dokumen": "Surat Jalan KSC/SJ-…", "buku": "Pendapatan diakui; uang muka menutup piutang"}
+  ],
+  "titik_kontrol": [
+    "Pesanan wajib bayar dulu tidak dilepas ke gudang sebelum pembayaran tercatat; tugas gudang belum lahir.",
+    "Lapor bayar wajib bukti (foto/PDF ≤ 10 MB), nominal > 0, rekening PT pesanan; rekening beda dari instruksi wajib alasan.",
+    "Terima/Tolak hanya untuk izin Uang Masuk, Piutang & Faktur Pajak › Putuskan; pelapor tidak menerima laporannya sendiri.",
+    "Batas bayar lewat tanpa laporan → pesanan kedaluwarsa dan stok dilepas; laporan yang menunggu menahan kedaluwarsa.",
+    "Kirim tanpa lunas hanya lewat pengecualian berizin Pesanan Penjualan › Kirim tanpa lunas (Finance/Manajer) dengan alasan."
+  ],
+  "kesalahan_umum": [
+    "Menjanjikan barang disiapkan sebelum pelanggan bayar — pesanan CBD/DP tidak masuk gudang sebelum Finance menerima.",
+    "Lapor bayar tanpa bukti atau dengan nominal salah ketik; Finance akan menolak.",
+    "Mencatat transfer lewat 'Terima tunai' — tunai dan transfer jalurnya berbeda.",
+    "Lupa mengirim instruksi bayar (kode bayar) ke pelanggan sehingga transfer sulit dicocokkan."
+  ],
+  "catatan_pelatih": "Data: node docs/pelatihan/2026-12-17_sales/uji/siapkan_b.js — toko Latihan B · Toko Kain Cahaya (PIC Ibu Ratna Dewi, pemegang sales2@) dengan profil kredit termin CBD/DP50 (bawaan CBD) diajukan finance@ & disetujui manager@. PENTING: di data acuan rekening BCA Operasional KSC belum berisi Atas nama dan belum 'Tampil di dokumen pelanggan', sehingga kartu Instruksi Pembayaran hanya menulis 'Rekening tujuan belum ditandai tampil di dokumen pelanggan — minta Finance mengaturnya di Kas & Bank.' Sebelum kelas minta Finance mengisinya di Kas & Bank (uji menandainya sementara lalu mengembalikannya). Teks checkout 'gudang boleh menyiapkan barang' sudah tidak sesuai — tekankan bahwa pesanan ditahan sebelum gudang. Bukti transfer contoh: uji/hasil/S4/bukti-transfer-contoh.png. Uji: uji/S4_bayar_dulu.js (9/9 lulus).",
+  "langkah": [
+    {
+      "no": 1,
+      "peran": "Sales",
+      "menu": "Penjualan › POS › Checkout",
+      "aksi": "Pilih toko di [[Cari toko]] → [[Pilih]] → [[Buka katalog]]; tambah 1 roll; buka keranjang → [[Lanjut]]. Termin terisi CBD; pilih *Cara bayar* Transfer bank → [[Lanjut]] ke Review.",
+      "isi": "Toko: Latihan B · Toko Kain Cahaya · Cara bayar: Transfer bank",
+      "hasil": "Ringkasan: Termin 'CBD — Bayar Sebelum Kirim', GRAND TOTAL Rp 3.336.105. Kotak Pemenuhan: 'Termin CBD — Bayar Sebelum Kirim wajib dibayar 100% (Rp 3.336.105) sebelum kirim …'.",
+      "gambar": "uji/hasil/S4/01-checkout-review-cbd.png"
+    },
+    {
+      "no": 3,
+      "peran": "Admin Sales",
+      "menu": "Meja Admin Sales › Antrean",
+      "aksi": "Sesudah Sales klik [[Buat Sales Order]] (KSC/SO-00012 Dipesan): di kartu 'Perlu diperiksa & dilepas ke gudang' klik [[Periksa & lepas]] → [[Periksa & lepas ke gudang]].",
+      "isi": "Cari: KSC/SO-00012",
+      "hasil": "Notifikasi 'KSC/SO-00012 diperiksa — menunggu pembayaran dicek Finance; dilepas ke gudang otomatis sesudah bayar diterima.' SO Disetujui · Menunggu bayar; tugas gudang belum lahir.",
+      "gambar": "uji/hasil/S4/04-admin-menunggu-bayar.png"
+    },
+    {
+      "no": 5,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan › [[Lihat detail & aksi]]",
+      "aksi": "Buka SO; panel 'Bayar sebelum gudang' menulis 'Tertahan — belum dibayar sesuai termin' dan 'Batas bayar 20 Des 2026 · sisa 3 hari'. Gulir ke kartu Instruksi Pembayaran → [[Salin instruksi bayar]] → tempel di WA pelanggan.",
+      "isi": "",
+      "hasil": "Cara bayar Transfer bank · Rekening tujuan BCA 7415595554 · 'Pembayaran sebelum kirim Rp 3.336.105 · Jatuh tempo: sebelum barang dikirim · Kode bayar: KN-SQQZV'; pesan hijau 'Instruksi bayar disalin.'",
+      "gambar": "uji/hasil/S4/06-sales-instruksi-bayar.png"
+    },
+    {
+      "no": 6,
+      "peran": "Sales",
+      "menu": "Rincian SO › panel Bayar sebelum gudang",
+      "aksi": "Pelanggan sudah transfer: klik [[Lapor bayar]], periksa *Nominal ditransfer* (terisi kekurangan), *Tanggal transfer*, *Cara bayar*, *Rekening tujuan*; isi *No. referensi*, unggah *Bukti bayar* → [[Kirim ke Finance]].",
+      "isi": "No. referensi: LATIHB-00012 · Catatan: Pelanggan kirim bukti lewat WA · Bukti: foto transfer",
+      "hasil": "Notifikasi 'Laporan bayar dikirim ke Finance · KSC/LB-00003 · Rp 3.336.105'. Baris laporan 'KSC/LB-00003 · Rp 3.336.105 · Menunggu dicek' dengan foto bukti — Sales tidak melihat tombol Terima/Tolak.",
+      "gambar": "uji/hasil/S4/08-sales-laporan-terkirim.png"
+    },
+    {
+      "no": 7,
+      "peran": "Finance",
+      "menu": "Keuangan › Beranda Keuangan › Meja Keuangan",
+      "aksi": "Kartu 'Uang masuk perlu dicatat': baris KSC/LB-00003 'Menunggu dicek' → [[Putuskan]] → cocokkan bukti dengan mutasi → [[Terima]] → [[Ya, terbitkan kwitansi]].",
+      "isi": "",
+      "hasil": "Konfirmasi 'Kwitansi Rp 3.336.105 ke rekening BCA Operasional KSC akan diterbitkan untuk pesanan KSC/SO-00012.' → notifikasi 'Kwitansi KSC/AR-00003 terbit · Pesanan dilepas ke gudang.' Buku: Kas Besar / Bank D Rp 3.336.105 = Uang Muka Pelanggan 2-1400 K Rp 3.336.105.",
+      "gambar": "uji/hasil/S4/11-fin-kwitansi-terbit.png"
+    },
+    {
+      "no": 8,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan › tab Perjalanan Pesanan",
+      "aksi": "Cari SO, klik barisnya, buka tab [[Perjalanan Pesanan]].",
+      "isi": "Cari: KSC/SO-00012",
+      "hasil": "Tahap SO 'Terkonfirmasi'. Perjalanan: TAHAP SEKARANG 'Disiapkan gudang' (6/10 tahap); NILAI PESANAN Rp 3.336.105 · SUDAH DIBAYAR Rp 3.336.105 · SISA TAGIHAN Rp 0; 'Uang muka … tertahan sebagai kewajiban (2-1400 Uang Muka Pelanggan) — pendapatan diakui saat barang dikirim'; tahap 'Dikonfirmasi (tugas gudang lahir) … otomatis sesudah kwitansi KSC/AR-00003'.",
+      "gambar": "uji/hasil/S4/12-sales-perjalanan-lepas.png"
+    }
+  ]
+}

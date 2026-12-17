@@ -1,0 +1,173 @@
+{
+  "kode": "S6",
+  "judul": "Menagih: pengingat, janji bayar, uang masuk, capaian",
+  "pengantar": "Sales yang menjual juga mengejar tagihannya: daftar Penagihan menunjukkan yang akan & sudah jatuh tempo, janji bayar dicatat bertanggal & bernominal, uang masuk dicatat Finance — dan uang masuk itulah yang masuk capaian Sales.",
+  "peran": "Sales · Finance",
+  "konsep": [
+    "Daftar tagih Sales = pesanan terkirim yang belum lunas milik Sales itu (lewat tempo + jatuh tempo ≤ 60 hari). Menu Sales: Keuangan › Piutang › Penagihan & Penerimaan (tab Saldo & Umur hanya untuk Admin/Manajer).",
+    "Jatuh tempo dihitung dari Surat Jalan + termin (NET 14 → 14 hari). Telat lebih dari 14 hari membuat toko Tahan kredit: pesanan tempo baru tertahan.",
+    "[[Tandai sudah diingatkan]] dan [[Catat tindak lanjut]] butuh izin Pesanan Penjualan (SO) › Ubah. Janji bayar wajib bertanggal (tidak boleh lampau) dan bernominal; statusnya dihitung sistem: Menunggu · Ditepati · Ingkar.",
+    "Uang masuk dicatat Finance dengan kwitansi (izin Kwitansi / Uang Masuk (AR) › Buat); Sales tidak memutus selisih bayar. Transfer untuk pesanan bayar-dulu lewat Lapor bayar (S4).",
+    "Capaian di Beranda: omzet dihitung saat barang terkirim, uang masuk saat kwitansi tercatat, angka milik sales pembuat pesanan. Komisi berjalan dihitung dari tarif komisi per artikel yang diatur pemilik."
+  ],
+  "alur": [
+    {
+      "peran": "Gudang",
+      "label": "Surat Jalan terbit → piutang lahir (S5)"
+    },
+    {
+      "peran": "Sistem",
+      "label": "Tagihan masuk daftar Penagihan Sales",
+      "cabang": "Telat > 14 hari → toko Tahan kredit"
+    },
+    {
+      "peran": "Sales",
+      "label": "Hubungi toko → Tandai sudah diingatkan"
+    },
+    {
+      "peran": "Sales",
+      "label": "Catat tindak lanjut: janji bayar (tanggal + nominal)"
+    },
+    {
+      "peran": "Finance",
+      "label": "Terima pembayaran → kwitansi KSC/AR-…"
+    },
+    {
+      "peran": "Sistem",
+      "label": "SO Lunas · janji Ditepati",
+      "cabang": "Lewat tanggal janji tanpa uang → Ingkar"
+    },
+    {
+      "peran": "Sales",
+      "label": "Cek Pesanan Lunas & kartu toko"
+    },
+    {
+      "peran": "Sales",
+      "label": "Beranda: Capaian & Insentif Saya"
+    }
+  ],
+  "dokumen_per_tahap": [
+    {
+      "tahap": "Surat Jalan (S5)",
+      "dokumen": "Surat Jalan KSC/SJ-… · tagihan jatuh tempo SJ + termin",
+      "buku": "Piutang (D) = Pendapatan + PPN Keluaran (K)"
+    },
+    {
+      "tahap": "Tandai sudah diingatkan",
+      "dokumen": "Catatan tindak lanjut 'Pengingat penagihan …'",
+      "buku": "Tidak ada jurnal"
+    },
+    {
+      "tahap": "Janji bayar",
+      "dokumen": "Catatan tindak lanjut 'Dijanjikan' + tanggal & nominal janji",
+      "buku": "Tidak ada jurnal"
+    },
+    {
+      "tahap": "Uang masuk",
+      "dokumen": "Kwitansi KSC/AR-… dialokasikan ke SO",
+      "buku": "Kas/Bank (D) = Piutang Usaha (K)"
+    },
+    {
+      "tahap": "Capaian bulan",
+      "dokumen": "Kartu Capaian & Insentif Saya",
+      "buku": "Komisi diakru oleh Keuangan/SDM, bukan Sales"
+    }
+  ],
+  "titik_kontrol": [
+    "Sales hanya melihat & menagih pesanan miliknya; toko milik sales lain ditolak 'Customer ini bukan milik Anda'.",
+    "Janji bayar tanpa tanggal/nominal atau bertanggal lampau ditolak dengan pesan yang sama di layar dan server.",
+    "Ikon dompet [[Terima pembayaran]] hanya tampil bagi pemegang izin Kwitansi / Uang Masuk (AR) › Buat (bawaan Finance).",
+    "Kwitansi tidak bisa melebihi sisa tagihan pesanan; konfirmasi menyebut nominal, toko, rekening penerima, dan PT.",
+    "Membatalkan kwitansi (void) hanya Finance; Sales tidak bisa menghapus uang masuk."
+  ],
+  "kesalahan_umum": [
+    "Mengingatkan toko lewat WA tetapi tidak menekan [[Tandai sudah diingatkan]] — antrean 'Perlu Diingatkan' tetap menghitungnya.",
+    "Mencatat janji tanpa nominal pasti ('minggu depan dibayar') — sistem tidak bisa menilai ditepati/ingkar.",
+    "Menerima transfer dan menganggap lunas sebelum Finance mencatat kwitansi — SO baru Lunas setelah kwitansi tercatat.",
+    "Bingung angka Beranda: 'Penjualan MTD' memuat semua pesanan, 'Omzet' di kartu Capaian hanya yang sudah terkirim."
+  ],
+  "catatan_pelatih": "Persiapan (skrip, tidak dipotret): node uji/S6_menagih.js membuat SO 1 roll HANAMI 12986 COKSU A termin NET 14 untuk 'Latihan C · Toko Tekstil Berkah' (PIC Pak Rudi Hartono, pemegang sales@) lewat API resmi lalu memajukannya sampai Surat Jalan terbit (salesadmin@ periksa & lepas, warehouse@ ambil & kirim, manager@ pengecualian muat akhir karena roll latihan tanpa tag RFID). Tagihan baru jatuh tempo 14 hari lagi, jadi tab 'Lewat Jatuh Tempo' kosong untuk toko ini — jelaskan Tahan kredit secara lisan. Daftar Riwayat Pembayaran (AR) di layar Sales ikut menampilkan kwitansi toko sales lain (temuan C-1) — jangan dibahas sebagai fitur. Angka Omzet/Uang masuk di kartu Capaian ikut memuat SO latihan S6 dari jalan uji sebelumnya (KSC/SO-00015). Komisi berjalan Rp 0 karena tarif komisi artikel HANAMI 12986 belum diisi di data demo. Tidak ada pengaturan global yang diubah.",
+  "langkah": [
+    {
+      "no": 1,
+      "peran": "Sales",
+      "menu": "Keuangan › Piutang › Penagihan & Penerimaan",
+      "aksi": "Buka menu [[Piutang]] di grup Keuangan; tab Penagihan & Penerimaan terbuka.",
+      "isi": "",
+      "hasil": "KPI 'TOTAL TAGIHAN (AR) Rp 1.157.286 · JATUH TEMPO (LEWAT TEMPO) Rp 0 · PERLU DIINGATKAN 1 (1 tagihan aktif)'. Tabel Reminder Penagihan: 'Latihan C · Toko Tekstil Berkah · KSC/SO-00017 · Rp 1.157.286 · 31 Des 2026 · 14h Lagi'.",
+      "gambar": "uji/hasil/S6/01-sales-daftar-tagih.png"
+    },
+    {
+      "no": 2,
+      "peran": "Sales",
+      "menu": "Keuangan › Piutang › Penagihan & Penerimaan",
+      "aksi": "Setelah menghubungi toko (WA/telepon), klik ikon lonceng [[Tandai sudah diingatkan]] di baris itu.",
+      "isi": "",
+      "hasil": "Pesan hijau 'Latihan C · Toko Tekstil Berkah ditandai sudah diingatkan.'; baris bertanda '· diingatkan' dengan ikon centang; Perlu Diingatkan menjadi 0.",
+      "gambar": "uji/hasil/S6/02-sales-sudah-diingatkan.png"
+    },
+    {
+      "no": 3,
+      "peran": "Sales",
+      "menu": "Jendela Tindak Lanjut Penagihan",
+      "aksi": "Klik ikon telepon [[Catat tindak lanjut]]. Isi catatan, pilih Hasil 'Dijanjikan bayar', pilih tanggal janji; nominal janji terisi sisa tagihan.",
+      "isi": "*Catatan*: Pak Rudi janji transfer penuh besok pagi lewat BCA · *Hasil*: Dijanjikan bayar · *Tanggal janji*: Jum, 18 Des 2026 · *Nominal janji*: Rp 1.157.286",
+      "hasil": "Jendela 'Tindak Lanjut Penagihan — Latihan C · Toko Tekstil Berkah · Pesanan KSC/SO-00017 · Rp 1.157.286' dengan isian wajib TANGGAL JANJI * dan NOMINAL JANJI *.",
+      "gambar": "uji/hasil/S6/03-sales-catat-janji-bayar.png"
+    },
+    {
+      "no": 4,
+      "peran": "Sales",
+      "menu": "Jendela Tindak Lanjut Penagihan",
+      "aksi": "Klik [[Simpan]].",
+      "isi": "",
+      "hasil": "Pesan 'Tindak lanjut untuk Latihan C · Toko Tekstil Berkah dicatat.' Janji Rp 1.157.286 tanggal 18 Des 2026 tersimpan (status Menunggu).",
+      "gambar": ""
+    },
+    {
+      "no": 5,
+      "peran": "Finance",
+      "menu": "Keuangan › Piutang › Penagihan & Penerimaan",
+      "aksi": "Uang masuk di rekening: klik ikon dompet [[Terima pembayaran]] di baris SO, isi alokasi = sisa tagihan dan nomor referensi mutasi.",
+      "isi": "*Alokasi KSC/SO-00017*: 1157286 · *No. referensi*: TRF-LATIHAN-C-S6",
+      "hasil": "Form 'Terima pembayaran · Latihan C · Toko Tekstil Berkah': PT Sukacita, Transfer bank, rekening penerima 'BCA Operasional KSC · BCA 7415595554', 'Nominal sesuai tagihan — tidak ada selisih yang perlu diputuskan', Total diterima Rp 1.157.286.",
+      "gambar": "uji/hasil/S6/04-finance-terima-pembayaran.png"
+    },
+    {
+      "no": 6,
+      "peran": "Finance",
+      "menu": "Jendela Terima pembayaran",
+      "aksi": "Klik [[Simpan kwitansi]], baca konfirmasi, klik [[Ya, simpan]].",
+      "isi": "",
+      "hasil": "Konfirmasi 'Catat penerimaan Rp 1.157.286 dari Latihan C · Toko Tekstil Berkah ke BCA Operasional KSC · BCA 7415595554 untuk Sukacita?' lalu 'Kwitansi KSC/AR-00005 (Rp 1.157.286) dicatat untuk Latihan C · Toko Tekstil Berkah.' Baris SO hilang dari daftar tagih.",
+      "gambar": ""
+    },
+    {
+      "no": 7,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan",
+      "aksi": "Cari nomor SO di daftar Pesanan.",
+      "isi": "Cari: KSC/SO-00017",
+      "hasil": "Baris 'KSC/SO-00017 · Latihan C · Toko Tekstil Berkah · 52,13 yard (1 roll) · Rp 1.157.286' berlencana '✓ Lunas', tahap Dikirim.",
+      "gambar": "uji/hasil/S6/05-sales-so-lunas.png"
+    },
+    {
+      "no": 8,
+      "peran": "Sales",
+      "menu": "Penjualan › Pelanggan › kartu toko › Tindak Lanjut",
+      "aksi": "Cari toko di Pelanggan, buka kartunya, klik bagian [[Tindak Lanjut]].",
+      "isi": "Cari: Latihan C · Toko Tekstil Berkah",
+      "hasil": "Catatan 'Pak Rudi janji transfer penuh besok pagi lewat BCA · Janji Rp 1.157.286 · 18 Des 2026' berlencana 'Dijanjikan' dan 'Ditepati'; catatan 'Pengingat penagihan KSC/SO-00017' di bawahnya.",
+      "gambar": "uji/hasil/S6/06-sales-janji-ditepati.png"
+    },
+    {
+      "no": 9,
+      "peran": "Sales",
+      "menu": "Beranda (Performa Saya)",
+      "aksi": "Buka [[Beranda]] dan lihat kartu 'Capaian & Insentif Saya' bulan berjalan.",
+      "isi": "",
+      "hasil": "'Capaian & Insentif Saya — Desember 2026': Omzet Rp 2.060.800 dari target Rp 500.000.000 (0,4 %) · Uang masuk Rp 2.287.488 dari target Rp 350.000.000 (0,7 %) · Realisasi harga 100,0 % · Komisi berjalan (hitungan otomatis) Rp 0 · 'Belum ada insentif yang disahkan untuk Anda.'",
+      "gambar": "uji/hasil/S6/07-sales-capaian-insentif.png"
+    }
+  ]
+}

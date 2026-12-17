@@ -26,6 +26,7 @@ async function bukaPenagihan(r, grup = "keuangan") {
 (async () => {
   L.bersihkanHasil("S6");
   const r = await new Run("S6", "Menagih: pengingat, janji bayar, uang masuk, capaian").start();
+  L.percepat(r);
   const ctx = {};
   const step = async (...a) => { if (!(await r.step(...a))) throw new Error(`langkah ${a[0]} gagal — alur dihentikan`); };
   try {
@@ -151,7 +152,7 @@ async function bukaPenagihan(r, grup = "keuangan") {
         await r.tid("customer-search").fill(ctx.toko.nama);
         await r.idle(1000);
         await r.tid(`customer-row-${ctx.toko.id}`).click();
-        const chip = r.tid("customer-360-section-tindak_lanjut");
+        const chip = r.tid("customer-360-tab-tindak_lanjut");
         await chip.waitFor({ timeout: 20000 });
         await chip.click();
         await r.idle(800);

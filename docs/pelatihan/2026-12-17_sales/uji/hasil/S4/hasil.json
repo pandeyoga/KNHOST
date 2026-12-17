@@ -1,0 +1,99 @@
+{
+  "code": "S4",
+  "title": "Bayar dulu (CBD/DP): instruksi bayar → Lapor bayar → Finance terima",
+  "ok": true,
+  "at": "2026-12-17T02:44:01.229Z",
+  "base": "http://localhost:3000",
+  "steps": [
+    {
+      "no": 0,
+      "role": "Pelatih",
+      "action": "Persiapan (API): toko latihan bayar-dulu milik sales2@ + produk ber-stok",
+      "expect": "Toko 'Latihan B · Toko Kain Cahaya' termin CBD/DP50 (bawaan CBD); produk punya roll bebas di Jakarta",
+      "ok": true,
+      "ms": 2901,
+      "info": "CUST-0009 Latihan B · Toko Kain Cahaya · termin CBD/DP50 · DENIM TENCEL TAUPE A Rp 25.000/yard"
+    },
+    {
+      "no": 1,
+      "role": "Sales",
+      "action": "Penjualan › POS: Lokasi Jakarta, cari toko → [Pilih] → [Buka katalog]; produk → [Beli per Roll] 1 roll → keranjang → Checkout: [Lanjut] → termin terisi CBD, *Cara bayar* Transfer bank → [Lanjut] (Review)",
+      "expect": "Review: Termin 'CBD — Bayar Sebelum Kirim' dan kotak merah 'Termin CBD … wajib dibayar 100% (Rp …) sebelum kirim'",
+      "ok": true,
+      "ms": 143128,
+      "info": "1 roll · subtotal Rp 3.005.500 · CBD — Bayar Sebelum Kirim · Termin CBD — Bayar Sebelum Kirim wajib dibayar 100% (Rp 3.336.105) sebelum kirim — gudang boleh menyiapkan barang, tetapi pengiriman tertahan sampai Finance mencatat pembayaran (atau memberi pengecualian berizin)."
+    },
+    {
+      "no": 2,
+      "role": "Sales",
+      "action": "Klik [Buat Sales Order]",
+      "expect": "Pemberitahuan 'KSC/SO-… dibuat …'; SO berstatus Dipesan (stok dicadangkan, belum ada jurnal)",
+      "ok": true,
+      "ms": 1769,
+      "info": "KSC/SO-00012 dibuat (Dipesan · Siap disahkan) · PPN 330.605. Grand total Rp 3.336.105. · status reserved · grand Rp 3.336.105"
+    },
+    {
+      "no": 3,
+      "role": "Admin Sales",
+      "action": "Meja Admin Sales › Antrean 'Perlu diperiksa & dilepas ke gudang' → cari nomor SO → [Periksa & lepas] → [Periksa & lepas ke gudang]",
+      "expect": "Notifikasi '… menunggu pembayaran dicek Finance; dilepas ke gudang otomatis sesudah bayar diterima.' — SO tidak dilepas, tertahan bayar",
+      "ok": true,
+      "ms": 24784,
+      "info": "KSC/SO-00012 diperiksa — menunggu pembayaran dicek Finance; dilepas ke gudang otomatis sesudah bayar diterima. · status approved/menunggu_bayar · batas bayar 2026-12-20 · wajib Rp 3.336.105"
+    },
+    {
+      "no": 4,
+      "role": "Sales",
+      "action": "Penjualan › Pesanan → cari nomor SO → klik barisnya → [Lihat detail & aksi]",
+      "expect": "Status 'Disetujui · Menunggu bayar'; panel 'Bayar sebelum gudang': 'Tertahan — belum dibayar sesuai termin', wajib/sudah/kurang, 'Batas bayar … · sisa 3 hari', tombol [Lapor bayar]",
+      "ok": true,
+      "ms": 66742,
+      "info": "Bayar sebelum gudang · Tertahan — belum dibayar sesuai termin Termin CBD — Bayar Sebelum Kirim: wajib dibayar Rp 3.336.105 (100%) sebelum kirim · sudah dibayar Rp 0 · kurang Rp 3.336.105 Sales: Lapor bayar dengan bukti transfer — Finance mengecek lalu menerima. Atau pemegang izin “Kirim tanpa lunas” memberi pengecualian dengan alasan. · Batas bayar 20 Des 2026 · sisa 3 hari"
+    },
+    {
+      "no": 5,
+      "role": "Sales",
+      "action": "Gulir ke kartu 'Instruksi Pembayaran' → [Salin instruksi bayar] → tempel di WA pelanggan",
+      "expect": "Cara bayar Transfer bank · Rekening tujuan BCA 7415595554 · 'Pembayaran sebelum kirim Rp …' · Kode bayar KN-…; pesan 'Instruksi bayar disalin.'",
+      "ok": true,
+      "ms": 1527,
+      "info": "Cara bayar Transfer bank Rekening tujuan BCA 7415595554 INSTRUKSI PEMBAYARAN Pembayaran sebelum kirim Rp 3.336.105 Jatuh tempo: sebelum barang dikirim Kode bayar: KN-SQQZV Salin instruksi bayar · Instruksi bayar disalin."
+    },
+    {
+      "no": 6,
+      "role": "Sales",
+      "action": "Pelanggan sudah transfer → klik [Lapor bayar] → isi *Nominal ditransfer*, *Tanggal transfer*, *Cara bayar*, *Rekening tujuan*, *No. referensi*, unggah *Bukti bayar* → [Kirim ke Finance]",
+      "expect": "Pemberitahuan 'Laporan bayar dikirim ke Finance'; baris laporan berstatus menunggu — Sales TIDAK melihat tombol Terima",
+      "ok": true,
+      "ms": 15722,
+      "info": "Laporan bayar dikirim ke Finance KSC/LB-00003 · Rp 3.336.105 · KSC/LB-00003 Rp 3.336.105 · status layar 'Menunggu dicek' · tombol Terima untuk Sales: tidak ada"
+    },
+    {
+      "no": 7,
+      "role": "Finance",
+      "action": "Keuangan › Beranda Keuangan › tab Meja Keuangan → kartu 'Uang masuk perlu dicatat': baris KSC/LB-… 'Menunggu dicek' → [Putuskan] → periksa bukti → [Terima] → [Ya, terbitkan kwitansi]",
+      "expect": "Pemberitahuan 'Kwitansi KSC/AR-… terbit · Pesanan dilepas ke gudang.' Buku: Bank (D) / Uang Muka Pelanggan 2-1400 (K)",
+      "ok": true,
+      "ms": 29529,
+      "info": "Terima laporan bayar Kwitansi Rp 3.336.105 ke rekening BCA Operasional KSC akan diterbitkan untuk pesanan KSC/SO-00012. Lanjutkan? Batal Ya, terbitkan kwitansi → Kwitansi KSC/AR-00003 terbit Pesanan dilepas ke gudang. · jurnal KSC/JE-00018: 1-1100 D Rp 3.336.105 · 2-1400 K Rp 3.336.105"
+    },
+    {
+      "no": 8,
+      "role": "Sales",
+      "action": "Kembali ke Penjualan › Pesanan → SO yang sama → tab 'Perjalanan Pesanan'",
+      "expect": "Tahan bayar terbuka: SO 'Terkonfirmasi' (dilepas ke gudang), tugas ambil gudang lahir; kwitansi tercatat di pesanan",
+      "ok": true,
+      "ms": 67260,
+      "info": "status confirmed/siap_pick · tugas gudang 1 · panel: KSC/SO-00012 Latihan B · Toko Kain Cahaya Detail & Aksi Perjalanan Pesanan Perjalanan KSC/SO-00012 TAHAP SEKARANG Disiapkan gudang Latihan B · Toko Kain Cahaya · sales Bima Saputra 6/10 tahap NILAI PESANAN Rp 3.336.105 SUDAH DIBAYAR Rp 3.336.105 SISA TAGIHAN Rp 0 Uang muka Rp 3.336.105 tertahan seba"
+    }
+  ],
+  "http_5xx": [],
+  "console_errors": [
+    "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING"
+  ],
+  "notes": [
+    "Rekening bank_5d384c1ddb6a sementara: {\"holder_name\":\"\",\"show_on_documents\":false} → {\"holder_name\":\"PT Sukacita\",\"show_on_documents\":true}",
+    "Rekening dikembalikan: {\"holder_name\":\"\",\"show_on_documents\":false}",
+    "SO KSC/SO-00012 · so_2d7abf2fdd1a · kode bayar KN-SQQZV · laporan KSC/LB-00003 · kwitansi KSC/AR-00003 · jurnal KSC/JE-00018: 1-1100 D Rp 3.336.105 · 2-1400 K Rp 3.336.105"
+  ]
+}

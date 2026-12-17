@@ -29,31 +29,49 @@ async function rincianSo(r, so) {
   L.bersihkanHasil("S7");
   const r = await new Run("S7", "Batal & tutup sisa yang perlu persetujuan · retur penjualan sampai selesai").start();
   const ctx = {};
-  const step = async (...a) => { if (!(await r.step(...a))) throw new Error(`langkah ${a[0]} gagal — alur dihentikan`); };
+  // Saat menyusun uji: KN_LANJUT_DARI=n (dengan KN_S7_SOA/SOB) → lewati langkah 1…n-1.
+  const DARI = Number(process.env.KN_LANJUT_DARI || 0);
+  const step = async (...a) => {
+    if (DARI && a[0] >= 1 && a[0] < DARI) {
+      if (!ctx.ret) ctx.ret = mongo(`return db.sales_returns.find({order_id:"${ctx.soA.id}"},{_id:0}).sort({created_at:-1}).limit(1).toArray()[0]`);
+      return;
+    }
+    if (!(await r.step(...a))) throw new Error(`langkah ${a[0]} gagal — alur dihentikan`);
+  };
   try {
     await step(0, "Pelatih", "Persiapan: sales2@ membuat SO-A (2 roll) & SO-B (1 roll) di POS; Admin Sales melepas; Gudang mengambil roll; Manajer memberi pengecualian muat; muatan 1 SO-A dikirim (API resmi)",
       "SO-B Terkonfirmasi & roll sudah diambil; SO-A Dikirim sebagian (1 Surat Jalan), roll sisa sudah diambil", async () => {
         Object.assign(ctx, await siapkan());
-        await L.masuk(r, "sales2");
-        ctx.soA = await L.buatSoPos(r, ctx.mawar, ctx.produk, 2);
-        ctx.soB = await L.buatSoPos(r, ctx.mawar, ctx.produk, 1);
-        for (const so of [ctx.soA, ctx.soB]) {
-          await L.apiLepas(so.id);
-          const t = await L.apiAmbil(so.id);
-          assert(t.status === "packing", `${so.number} tugas ${t.status}`);
+        // Saat menyusun uji: KN_S7_SOA / KN_S7_SOB = id SO yang sudah dibuat (persiapan dilanjutkan, tidak diulang).
+        if (process.env.KN_S7_SOA) ctx.soA = L.soDoc(process.env.KN_S7_SOA);
+        if (process.env.KN_S7_SOB) ctx.soB = L.soDoc(process.env.KN_S7_SOB);
+        if (!ctx.soA || !ctx.soB) {
+          await L.masuk(r, "sales2");
+          if (!ctx.soA) ctx.soA = await L.buatSoPos(r, ctx.mawar, ctx.produk, 2);
+          if (!ctx.soB) ctx.soB = await L.buatSoPos(r, ctx.mawar, ctx.produk, 1);
         }
-        await L.apiOverrideMuat(ctx.soA.id);
+        for (const so of [ctx.soA, ctx.soB]) {
+          if (L.soDoc(so.id).status === "reserved") await L.apiLepas(so.id);
+          const t0 = L.tugasGudang(so.id);
+          const t = t0 && Number(t0.picked_qty || 0) >= Number(t0.quantity) - 0.01 ? t0 : await L.apiAmbil(so.id);
+          assert(t.status === "packing" || Number(t.shipped_qty) > 0, `${so.number} tugas ${t.status}`);
+        }
         ctx.rollsA = ctx.soA.allocations.flatMap((a) => a.rolls || []);
-        ctx.sj1 = await L.apiKirim(ctx.soA.id, ctx.rollsA[0].length);
+        if (L.soDoc(ctx.soA.id).status !== "partially_shipped") {
+          await L.apiOverrideMuat(ctx.soA.id);
+          await L.apiKirim(ctx.soA.id, ctx.rollsA[0].length);
+        }
+        ctx.sj1 = mongo(`return db.shipments.findOne({order_id:"${ctx.soA.id}"},{_id:0,id:1,shipment_no:1})`);
         ctx.soA = L.soDoc(ctx.soA.id); ctx.soB = L.soDoc(ctx.soB.id);
         assert(ctx.soA.status === "partially_shipped", `SO-A ${ctx.soA.status}`);
-        assert(ctx.soB.status === "confirmed", `SO-B ${ctx.soB.status}`);
+        assert(["confirmed", "picked"].includes(ctx.soB.status), `SO-B ${ctx.soB.status}`);
         return `SO-A ${ctx.soA.number} ${ctx.soA.status} (SJ ${ctx.sj1.shipment_no}, roll ${ctx.rollsA.map((x) => x.roll_no).join(", ")}) · SO-B ${ctx.soB.number} ${ctx.soB.status} (roll diambil)`;
       });
 
     // ── BATAL yang perlu persetujuan ──────────────────────────────────────────────────────────────────────────────
     await step(1, "Sales", "Penjualan › Pesanan → SO-B → [Lihat detail & aksi] → [Batal] → isi alasan → [Ajukan pembatalan]",
       "Jendela 'Batalkan KSC/SO-…?': kotak kuning 'Perlu persetujuan karena barang sudah disiapkan gudang. Permintaan dikirim ke penyetuju; stok tetap dipesan sampai diputus.'; tombol berlabel 'Ajukan pembatalan'", async () => {
+        if (r.who !== "sales2@kainnusantara.id") await L.masuk(r, "sales2");
         await rincianSo(r, ctx.soB);
         await r.tid(`cancel-order-button-${ctx.soB.id}`).click();
         await r.tid("cancel-order-dialog").waitFor();
@@ -66,7 +84,7 @@ async function rincianSo(r, so) {
         await r.page.waitForFunction(() => !document.querySelector('[data-testid="cancel-order-dialog"]'), null, { timeout: 15000 });
         await r.idle(800);
         const so = L.soDoc(ctx.soB.id);
-        assert((so.cancel_request || {}).status === "pending" && so.status === "confirmed", `SO-B ${so.status} cancel_request=${JSON.stringify(so.cancel_request || {}).slice(0, 120)}`);
+        assert((so.cancel_request || {}).status === "pending" && ["confirmed", "picked"].includes(so.status), `SO-B ${so.status} cancel_request=${JSON.stringify(so.cancel_request || {}).slice(0, 120)}`);
         return `${note} · tombol '${label}' · SO-B tetap ${so.status}, permintaan batal menunggu`;
       });
 

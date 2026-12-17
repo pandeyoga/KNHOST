@@ -1,0 +1,128 @@
+{
+  "kode": "S3",
+  "judul": "Harga khusus untuk satu pesanan",
+  "pengantar": "Diskon manual tidak ada: satu-satunya jalan menurunkan harga adalah minta Harga Khusus yang diputus Manajer — berlaku hanya untuk pesanan itu, dan pesanan menunggu keputusan sebelum masuk gudang.",
+  "peran": "Sales · Manajer",
+  "konsep": [
+    "Minta harga khusus langsung di Checkout lewat [[Minta Harga Khusus]] pada kartu barang: isi harga per satuan dan alasan (wajib, minimal 5 huruf). Berlaku hanya untuk pesanan ini — bukan harga langganan toko.",
+    "Pesanan lahir dengan harga NORMAL dan stok dibooking; tahap 'Dipesan · Menunggu approval harga khusus'. Pesanan belum masuk gudang sampai Manajer memutuskan.",
+    "Pengaju ≠ pemutus (kontrol dua orang harga khusus). Sales tidak punya tombol Setujui/Tolak; memutus butuh izin Pesanan Penjualan (SO) › Setujui (bawaan Manajer & Finance).",
+    "Disetujui → harga baris berubah ke harga yang disetujui (sumber harga 'Harga khusus') dan total turun. Ditolak → Sales memilih: [[Ajukan harga lain]] · [[Lanjut harga normal (Rp …)]] · [[Batalkan pesanan]].",
+    "Diskon besar mengurangi komisi (pengaturan komisi PT); harga khusus tidak membuat jurnal — harga akhir baru terbukukan saat Surat Jalan."
+  ],
+  "alur": [
+    {"peran": "Sales", "label": "POS: pilih toko, masukkan roll"},
+    {"peran": "Sales", "label": "Checkout: Minta Harga Khusus (harga + alasan)"},
+    {"peran": "Sales", "label": "Buat Sales Order"},
+    {"peran": "Sistem", "label": "SO harga normal, stok dibooking, menunggu ACC harga"},
+    {"peran": "Manajer", "label": "Pusat Persetujuan: Tinjau & Putuskan", "cabang": "Tolak (wajib alasan) → Sales memilih"},
+    {"peran": "Sistem", "label": "Setuju → harga baris diganti, SO Disetujui"},
+    {"peran": "Sales", "label": "Ditolak: ajukan harga lain / lanjut harga normal / batalkan"},
+    {"peran": "Sistem", "label": "Lanjut ke Periksa & lepas Admin Sales (S5)"}
+  ],
+  "dokumen_per_tahap": [
+    {"tahap": "SO dibuat + minta harga khusus", "dokumen": "Pesanan KSC/SO-… (harga normal) + entri 'Persetujuan Harga Khusus' (Menunggu)", "buku": "Tidak ada jurnal — roll dibooking"},
+    {"tahap": "Manajer setuju", "dokumen": "Entri Disetujui · harga baris = harga khusus · SO Disetujui", "buku": "Tidak ada jurnal"},
+    {"tahap": "Manajer tolak", "dokumen": "Entri Ditolak + catatan pemutus", "buku": "Tidak ada jurnal"},
+    {"tahap": "Sales lanjut harga normal", "dokumen": "Entri ditutup ('Sales lanjut dengan harga normal') · SO lanjut harga normal", "buku": "Tidak ada jurnal"},
+    {"tahap": "Surat Jalan (S5)", "dokumen": "Surat Jalan KSC/SJ-…", "buku": "Piutang & pendapatan memakai harga akhir pesanan"}
+  ],
+  "titik_kontrol": [
+    "Tombol [[Simpan]] permintaan harga aktif hanya bila harga > 0 dan alasan ≥ 5 huruf; server menolak alasan kosong.",
+    "SO tidak naik ke tahap berikut sebelum entri harga khusus diputus; tidak masuk gudang selama menunggu.",
+    "Pemutus = izin Pesanan Penjualan (SO) › Setujui + Aturan Persetujuan; Sales yang mencoba memutus ditolak 403.",
+    "Pengaju tidak bisa memutus permintaannya sendiri (kontrol dua orang harga khusus).",
+    "Menolak wajib isi catatan keputusan — tombol [[Tolak]] mati sebelum catatan diisi; catatan tampil ke Sales.",
+    "Harga khusus hanya bisa diajukan sebelum pesanan disetujui (tahap Dipesan)."
+  ],
+  "kesalahan_umum": [
+    "Menjanjikan harga ke toko sebelum Manajer memutuskan — pesanan bisa ditolak.",
+    "Alasan diisi asal ('ok', '-'): Manajer menolak karena tidak tahu dasar tawarannya. Tulis harga pesaing / volume / kebiasaan order.",
+    "Mencari kolom diskon di Checkout — diskon manual sudah dihapus; potongan hanya lewat Harga Khusus.",
+    "Membiarkan pesanan berstatus ditolak tanpa memilih jalan keluar sampai booking stok habis."
+  ],
+  "catatan_pelatih": "Persiapan: node uji/siapkan_c.js (toko 'Latihan C · Toko Kain Permata', PIC Ibu Lestari Handayani, pemegang sales@, tempo 30 hari; produk HANAMI 12986 COKSU A Rp 20.000/yard). Peragaan: sales@ minta Rp 18.500/yard di Checkout → manager@ setujui di Pusat Persetujuan → sales@ lihat Disetujui. Jalur tolak: SO kedua minta Rp 16.000 → manager@ tolak dengan catatan → sales@ pilih [[Lanjut harga normal]]. Skrip uji membatalkan SO latihan S3 lama milik toko ini di awal (booking dilepas). Catatan layar: lencana entri sesudah 'Lanjut harga normal' tertulis 'DIBATALKAN — BARIS DIHAPUS' padahal baris tidak dihapus (lihat temuan C-2) — jelaskan ke peserta. Tidak ada pengaturan global yang diubah.",
+  "langkah": [
+    {
+      "no": 1,
+      "peran": "Sales",
+      "menu": "Penjualan › POS › Checkout (Termin & Lot)",
+      "aksi": "Pilih toko di POS, masukkan 1 roll ke keranjang, buka Checkout dan klik [[Lanjut]]. Di kartu barang klik [[Minta Harga Khusus]], isi harga dan alasan.",
+      "isi": "*Harga diminta (per yard)*: 18500 · *Alasan (wajib)*: Order rutin 1 roll; toko sebelah menawar Rp 18.500/yard",
+      "hasil": "Jendela 'Minta harga khusus untuk pesanan ini': 'Harga normal Rp 20.000 / yard · 50.03 yard', '-7.5% dari harga normal · selisih -Rp 75.045', kalimat 'Berlaku hanya untuk pesanan ini…'.",
+      "gambar": "uji/hasil/S3/01-sales-minta-harga-khusus.png"
+    },
+    {
+      "no": 2,
+      "peran": "Sales",
+      "menu": "Penjualan › POS › Checkout",
+      "aksi": "Klik [[Simpan]], [[Lanjut]] ke Tinjau, lalu [[Buat Sales Order]].",
+      "isi": "",
+      "hasil": "Pemberitahuan 'KSC/SO-00019 dibuat (Dipesan · Menunggu approval harga khusus) · PPN 110.066. Grand total Rp 1.110.666 (harga normal) — harga khusus diminta untuk pesanan ini; belum masuk gudang sampai Manajer memutuskan.' Di daftar Pesanan: tahap Dipesan · Menunggu approval harga khusus.",
+      "gambar": "uji/hasil/S3/02-sales-so-dibuat-menunggu-harga.png"
+    },
+    {
+      "no": 3,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan",
+      "aksi": "Cari nomor SO, buka kartunya, klik [[Lihat detail & aksi]] dan lihat kartu Persetujuan.",
+      "isi": "Cari: KSC/SO-00019",
+      "hasil": "Entri 'Persetujuan Harga Khusus · HANAMI 12986 COKSU · Rp 20.000 → Rp 18.500' berlencana MENUNGGU, 'Diminta oleh Ayu Marketing · butuh peran MANAGER'. Sales hanya punya [[Unggah Bukti]] — tidak ada Setujui/Tolak.",
+      "gambar": "uji/hasil/S3/03-sales-detail-menunggu.png"
+    },
+    {
+      "no": 4,
+      "peran": "Manajer",
+      "menu": "Pusat Persetujuan",
+      "aksi": "Cari nomor SO di Pusat Persetujuan, lalu klik [[Tinjau & Putuskan]] pada baris 'SO · Harga Khusus'.",
+      "isi": "Cari: KSC/SO-00019",
+      "hasil": "Jendela keputusan: 'HANAMI 12986 COKSU A · 50,03 yard · harga normal Rp 20.000 → diminta Rp 18.500 (-7.5%)', 'Selisih total: -Rp 75.045 (sebelum PPN)', 'Booking stok berakhir …', alasan pengajuan, tombol [[Setujui]] / [[Tolak]].",
+      "gambar": "uji/hasil/S3/04-manajer-tinjau-harga-khusus.png"
+    },
+    {
+      "no": 5,
+      "peran": "Manajer",
+      "menu": "Pusat Persetujuan › jendela keputusan",
+      "aksi": "Klik [[Setujui]].",
+      "isi": "",
+      "hasil": "Notifikasi 'KSC/SO-00019 disetujui.' Harga baris SO menjadi Rp 18.500; SO naik ke Disetujui.",
+      "gambar": ""
+    },
+    {
+      "no": 6,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan › detail SO",
+      "aksi": "Buka lagi detail SO.",
+      "isi": "",
+      "hasil": "Entri 'Persetujuan Harga Khusus' DISETUJUI ('· diputuskan Dewi Manager'); 'Harga khusus · disetujui'; TOTAL (TERMASUK PPN) turun dari Rp 1.110.666 ke Rp 1.027.366; masih 'Menunggu diperiksa Admin Sales'.",
+      "gambar": "uji/hasil/S3/05-sales-detail-disetujui.png"
+    },
+    {
+      "no": 8,
+      "peran": "Manajer",
+      "menu": "Pusat Persetujuan › jendela keputusan",
+      "aksi": "(SO kedua minta Rp 16.000/yard) Klik [[Tinjau & Putuskan]], isi catatan keputusan, klik [[Tolak]].",
+      "isi": "*Catatan keputusan*: Di bawah batas harga PT — tawarkan Rp 18.500 atau lanjut harga normal",
+      "hasil": "Notifikasi 'KSC/SO-00020 ditolak.' Entri berstatus Ditolak dengan catatan pemutus.",
+      "gambar": ""
+    },
+    {
+      "no": 9,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan › detail SO",
+      "aksi": "Buka detail SO kedua dan baca kartu Persetujuan.",
+      "isi": "Cari: KSC/SO-00020",
+      "hasil": "Entri DITOLAK, 'Catatan pemutus: “Di bawah batas harga PT — tawarkan Rp 18.500 atau lanjut harga normal”'; tiga pilihan [[Ajukan harga lain]] · [[Lanjut harga normal (Rp 20.000)]] · [[Batalkan pesanan]]; 'Harga ditolak · pilih langkah'.",
+      "gambar": "uji/hasil/S3/06-sales-ditolak-tiga-pilihan.png"
+    },
+    {
+      "no": 10,
+      "peran": "Sales",
+      "menu": "Penjualan › Pesanan › detail SO",
+      "aksi": "Toko setuju harga normal: klik [[Lanjut harga normal (Rp 20.000)]].",
+      "isi": "",
+      "hasil": "Pesan hijau 'Lanjut dengan harga normal — pesanan lanjut (dilepas ke gudang otomatis bila sudah diperiksa Admin Sales).' Harga baris tetap Rp 20.000; SO kembali menunggu diperiksa Admin Sales.",
+      "gambar": "uji/hasil/S3/07-sales-lanjut-harga-normal.png"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-17T02:38:58.065Z",
+  "at": "2026-12-17T02:49:59.724Z",
   "pt": "ent_ksc",
   "sales": {
     "email": "sales@kainnusantara.id",
@@ -31,6 +31,6 @@
     "sku": "KNPRT0113-X-CKSX-XA-XX-XX",
     "harga": 20000,
     "base_unit": "yard",
-    "roll_bebas_jakarta": 575
+    "roll_bebas_jakarta": 573
   }
 }

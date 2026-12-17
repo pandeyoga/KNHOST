@@ -37,6 +37,7 @@ async function tinjau(r, so, entry) {
 (async () => {
   L.bersihkanHasil("S3");
   const r = await new Run("S3", "Harga khusus untuk satu pesanan").start();
+  L.percepat(r);
   const ctx = {};
   const step = async (...a) => { if (!(await r.step(...a))) throw new Error(`langkah ${a[0]} gagal — alur dihentikan`); };
   try {
@@ -93,7 +94,7 @@ async function tinjau(r, so, entry) {
           `status SO ${so.status} · sub ${so.sub_status}`);
         L.assert(Number(so.items[0].price) === Number(ctx.prod.harga), `harga baris ${so.items[0].price} (harus normal)`);
         ctx.so = so; ctx.entry = e;
-        await L.potret(r, "sales-so-dibuat-menunggu-harga", [r.tid("system-notice-text")], { tanpaGulir: true });
+        await L.potret(r, "sales-so-dibuat-menunggu-harga", [r.tid("system-notice-text"), r.tid(`order-card-${so.id}`)], { tanpaGulir: true });
         return `${notice} → ${msg} · status ${so.status} (${(so.sub_status || []).join(",")}) · harga baris ${rp(so.items[0].price)}`;
       });
 

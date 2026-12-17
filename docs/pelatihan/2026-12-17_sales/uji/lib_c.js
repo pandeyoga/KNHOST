@@ -52,7 +52,7 @@ async function sorot(...locs) {
   for (const loc of locs) {
     const l = loc.first();
     if (!(await l.count().catch(() => 0))) continue;
-    await l.evaluate((e) => { e.style.outline = "3px solid #DC2626"; e.style.outlineOffset = "2px"; e.dataset.knSorot = "1"; }).catch(() => {});
+    await l.evaluate((e) => { e.style.outline = "3px solid #DC2626"; e.style.outlineOffset = "-3px"; e.dataset.knSorot = "1"; }).catch(() => {});
   }
 }
 async function lepasSorot(r) {
@@ -145,6 +145,16 @@ async function masuk(r, akun) {
     r.note(`login ${akun} lambat (${String(e.message || e).split("\n")[0].slice(0, 80)}) — diulang`);
     await r.login(akun);
   }
+}
+
+/** Layar Sales/Manajer punya sambungan data seketika yang tak pernah "network idle" → `Run.idle` bawaan selalu menunggu
+ *  12 dtk. Untuk uji agen C batas tunggu diperpendek (3 dtk) supaya satu jalan tidak memakan > 6 menit. */
+function percepat(r) {
+  r.idle = async (ms = 600) => {
+    try { await r.page.waitForLoadState("networkidle", { timeout: 3000 }); } catch (_) { /* layar polling */ }
+    await sleep(ms);
+  };
+  return r;
 }
 
 function bersihkanHasil(kode) {
@@ -275,5 +285,5 @@ async function kirimSoApi(soId) {
 }
 
 module.exports = { KSC, AWALAN, SALES, PRODUK, TOKO, custByName, soDoc, soByNumber, userId, produk, sisaSo, isi, sorot,
-  lepasSorot, potret, bukaMenu, tungguTeksId, toastLoc, tungguToast, pilihTeks, pilihTanggal, masuk, bersihkanHasil,
+  lepasSorot, potret, bukaMenu, tungguTeksId, toastLoc, tungguToast, pilihTeks, pilihTanggal, masuk, percepat, bersihkanHasil,
   mulaiPos, tambahRoll, bukaSo, buatSoApi, batalkanSoLama, tugasGudang, kirimSoApi, rp, num, mongo, api, assert, sleep };

@@ -227,6 +227,7 @@ async function overrideMuat(r, alasan) {
 
 /** [Kirim Sebagian] (qty) atau [Kirim Semua] → [Kirim Sekarang]; tunggu "Barang terkirim". → teks toast */
 async function kirim(r, task, qty = null) {
+  const lama = new Set((await r.page.locator('li[role="status"]').allInnerTexts().catch(() => [])).map((t) => t.replace(/\s+/g, " ").trim()));
   if (qty) {
     await r.tid("dispatch-qty-input").fill(String(qty));
     await r.tid(`dispatch-partial-${task.id}`).click();
@@ -235,7 +236,14 @@ async function kirim(r, task, qty = null) {
   }
   await r.tid("outbound-dispatch-confirm").waitFor();
   await r.tid("outbound-dispatch-confirm-confirm").click();
-  const t = await tungguToast(r, /Barang terkirim/, 30000);
+  // Toast muatan sebelumnya bisa masih tampil: tunggu toast "Barang terkirim" yang BARU.
+  let t = "";
+  for (let i = 0; i < 100 && !t; i += 1) {
+    const semua = (await r.page.locator('li[role="status"]').allInnerTexts().catch(() => [])).map((x) => x.replace(/\s+/g, " ").trim());
+    t = semua.find((x) => /Barang terkirim/.test(x) && !lama.has(x)) || "";
+    if (!t) await sleep(300);
+  }
+  assert(t, "toast 'Barang terkirim' baru tidak muncul");
   await sleep(800);
   return t;
 }

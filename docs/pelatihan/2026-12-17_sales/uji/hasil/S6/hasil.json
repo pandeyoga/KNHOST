@@ -1,0 +1,107 @@
+{
+  "code": "S6",
+  "title": "Menagih: pengingat, janji bayar, uang masuk, capaian",
+  "ok": true,
+  "at": "2026-12-17T02:49:39.730Z",
+  "base": "http://localhost:3000",
+  "steps": [
+    {
+      "no": 0,
+      "role": "Pelatih",
+      "action": "Persiapan (API): SO 1 roll termin NET 14 untuk 'Latihan C · Toko Tekstil Berkah' → periksa & lepas → ambil → kirim",
+      "expect": "Surat Jalan terbit; SO Dikirim, belum dibayar; piutang jatuh tempo 14 hari lagi",
+      "ok": true,
+      "ms": 9493,
+      "info": "KSC/SO-00017 · status shipped · SJ KSC/SJ-00004 · sisa Rp 1.157.286"
+    },
+    {
+      "no": 1,
+      "role": "Sales",
+      "action": "Keuangan › Piutang › tab Penagihan & Penerimaan",
+      "expect": "KPI Total Tagihan (AR) · Jatuh Tempo (Lewat Tempo) · Perlu Diingatkan; tabel 'Reminder Penagihan' memuat baris toko: Belum Lunas, Jatuh Tempo, '14h lagi'",
+      "ok": true,
+      "ms": 15973,
+      "info": "TOTAL TAGIHAN (AR) Rp 1.157.286 · JATUH TEMPO (LEWAT TEMPO) Rp 0 · PERLU DIINGATKAN 1 1 tagihan aktif || Latihan C · Toko Tekstil Berkah Ayu Marketing KSC/SO-00017 Rp 1.157.286 31 Des 2026 14h Lagi"
+    },
+    {
+      "no": 2,
+      "role": "Sales",
+      "action": "Hubungi toko (WA/telepon), lalu klik ikon lonceng [Tandai sudah diingatkan] di baris itu",
+      "expect": "Pesan hijau '<toko> ditandai sudah diingatkan.'; baris bertanda '· diingatkan' dan ikon centang hijau",
+      "ok": true,
+      "ms": 436,
+      "info": "Latihan C · Toko Tekstil Berkah ditandai sudah diingatkan. × · Latihan C · Toko Tekstil Berkah Ayu Marketing· diingatkan KSC/SO-00017 Rp 1.157.286 31 Des 2026 14h Lagi"
+    },
+    {
+      "no": 3,
+      "role": "Sales",
+      "action": "Klik ikon telepon [Catat tindak lanjut] → *Catatan* → *Hasil* = Dijanjikan bayar → *Tanggal janji* (besok) → *Nominal janji* (terisi sisa tagihan)",
+      "expect": "Jendela 'Tindak Lanjut Penagihan — <toko>' dengan isian Tanggal janji & Nominal janji (wajib)",
+      "ok": true,
+      "ms": 2039,
+      "info": "Tindak Lanjut Penagihan — Latihan C · Toko Tekstil Berkah Pesanan KSC/SO-00017 · Rp 1.157.286 CATATAN * HASIL Dijanjikan bayar Dihubungi Dijanjikan bayar Sudah bayar Tak respon Eskalasi TANGGAL JANJI * Jum, 18 Des 2026 NOMINAL JANJI * Rp Rp 1.157.286 Batal Simpan"
+    },
+    {
+      "no": 4,
+      "role": "Sales",
+      "action": "Klik [Simpan]",
+      "expect": "Pesan 'Tindak lanjut untuk <toko> dicatat.'; janji tersimpan bertanggal & bernominal, status Menunggu",
+      "ok": true,
+      "ms": 807,
+      "info": "Tindak lanjut untuk Latihan C · Toko Tekstil Berkah dicatat. × · janji Rp 1.157.286 · 2026-12-18"
+    },
+    {
+      "no": 5,
+      "role": "Finance",
+      "action": "Keuangan › Piutang › Penagihan & Penerimaan → baris SO → ikon dompet [Terima pembayaran] → alokasi = sisa, *No. referensi* mutasi bank",
+      "expect": "Form 'Terima pembayaran': pelanggan, rekening penerima, alokasi ke SO = sisa tagihan, total diterima",
+      "ok": true,
+      "ms": 17422,
+      "info": "alokasi 1157286 · total Rp 1.157.286 · rekening REKENING PENERIMA BCA Operasional KSC · BCA 7415595554 Satu-satunya rekening penerimaan PT ini untuk cara bayar ini."
+    },
+    {
+      "no": 6,
+      "role": "Finance",
+      "action": "Klik [Simpan kwitansi] → periksa kalimat konfirmasi → [Ya, simpan]",
+      "expect": "Pesan hijau 'Kwitansi KSC/AR-… (Rp …) dicatat …'; baris SO hilang dari daftar tagih; SO Lunas",
+      "ok": true,
+      "ms": 2675,
+      "info": "Catat penerimaan Rp 1.157.286 dari Latihan C · Toko Tekstil Berkah ke BCA Operasional KSC · BCA 7415595554 untuk Sukacita? → Kwitansi KSC/AR-00005 (Rp 1.157.286) dicatat untuk Latihan C · Toko Tekstil Berkah. × · status bayar paid"
+    },
+    {
+      "no": 7,
+      "role": "Sales",
+      "action": "Penjualan › Pesanan → cari nomor SO",
+      "expect": "Kartu SO berlencana 'Lunas'; tahap Dikirim",
+      "ok": true,
+      "ms": 12947,
+      "info": "KSC/SO-00017 Sukacita 1 item · Lunas Latihan C · Toko Tekstil Berkah 52,13 yard (1 roll) 1 item Rp 1.157.286 DPP Rp 1.042.600 17 Des Dikirim"
+    },
+    {
+      "no": 8,
+      "role": "Sales",
+      "action": "Penjualan › Pelanggan → cari toko → kartu pelanggan → bagian [Tindak lanjut]",
+      "expect": "Janji 'Janji Rp … · <tanggal>' berlencana 'Ditepati' (uang masuk sebelum tanggal janji); juga catatan 'diingatkan'",
+      "ok": true,
+      "ms": 12077,
+      "info": "Janji Rp 1.157.286 · 18 Des 2026 · Ditepati"
+    },
+    {
+      "no": 9,
+      "role": "Sales",
+      "action": "Beranda → kartu 'Capaian & Insentif Saya' (bulan berjalan)",
+      "expect": "Omzet bersih, uang masuk, % target, 'Komisi berjalan (hitungan otomatis)' bulan ini — termasuk SO yang baru dilunasi",
+      "ok": true,
+      "ms": 5526,
+      "info": "Capaian & Insentif Saya — Desember 2026 PERIODE Desember 2026 Data per pukul 09.49 WIB Omzet Rp 2.060.800 dari target Rp 500.000.000 (0,4 %) Uang masuk Rp 2.287.488 dari target Rp 350.000.000 (0,7 %) Realisasi harga 100,0 % Komisi berjalan (hitungan otomatis) Rp 0 Insentif yang sudah disahkan Belum ada insentif yang disahkan untuk Anda. Nominal di lembar insentif diputuskan pimpinan dengan melihat capaian. Komisi berjalan dihitung otomatis dari tarif komisi PT ini."
+    }
+  ],
+  "http_5xx": [],
+  "console_errors": [
+    "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  "notes": [
+    "konteks: SO KSC/SO-00017 · toko Latihan C · Toko Tekstil Berkah"
+  ]
+}
