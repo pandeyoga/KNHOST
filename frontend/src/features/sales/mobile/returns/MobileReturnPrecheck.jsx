@@ -28,10 +28,10 @@ export default function MobileReturnPrecheck({ meta: metaProp = null, entityId =
   const [result, setResult] = useState(null);
   const upDone = useRef(new Set());
   const subDone = useRef(new Set());
-  useEffect(() => { if (!meta) axios.get(`${API}/sales-returns-precheck/meta`).then((r) => setMeta(r.data)).catch((e) => setErr(apiErrorText(e))); }, []);
+  useEffect(() => { if (!meta) axios.get(`${API}/sales-returns-precheck/meta`).then((r) => setMeta(r.data)).catch((e) => setErr(apiErrorText(e))); }, [meta]);
   useEffect(() => {
     if (place === "gudang" && !whs.length) axios.get(`${API}/warehouses`).then((r) => setWhs(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => {});
-  }, [place]);
+  }, [place, whs.length]);
   const foto = meta?.foto_min ?? 0;
   const locked = !!created;
 
