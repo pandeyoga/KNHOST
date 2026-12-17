@@ -144,7 +144,9 @@ def test_U02_pemeriksa_hijau():
     # (`uq_recurring_key` ×2), PLG-T2 + 1 (`uq_owner_history_open`), PLB-T5 + 1 (`uq_dormancy_open`), PLB-T8 + 1
     # (`uq_claim_open`) → 51 di `main` 99eaa924; GRG-T3 menambah `makloon_issue_plans.uq_mip_active` (satu daftar kirim
     # bahan makloon aktif per langkah SPK): + 1 → 52 (dicek 17 Des 2026: `len(indexes.REQUIRED_UNIQUE_INDEXES)`).
-    assert out.count(": terpasang · 0 kelompok kembar") == len(REQUIRED_UNIQUE_INDEXES) == 52
+    # GRG-BSK-FIX (review akhir, I3) — pohon gabungan GRG + BSK: BSK-T1 `bs_penurunan_nilai.uq_bpn_id` + 1, BSK-T10
+    # `bs_penghapusan.uq_hbs_id` dan `uq_hbs_number` + 2 → 52 (GRG +1 sudah di atas) + 3 (BSK) = 55.
+    assert out.count(": terpasang · 0 kelompok kembar") == len(REQUIRED_UNIQUE_INDEXES) == 55
 
 
 def test_U03_U04_U05_indeks_tak_terpasang_menolak_mulai():
