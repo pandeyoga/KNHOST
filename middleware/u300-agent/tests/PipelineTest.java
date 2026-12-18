@@ -10,8 +10,9 @@ import java.util.*;
 /**
  * Uji ujung-ke-ujung agent 0.5 di host (tanpa perangkat): profil simulasi 2.1 → debounce photo-eye → GatePipeline →
  * TagSummary → multi-batch (seq/boot_id) → simulator ERP → close 2.1 → keputusan (hijau trip parsial, kuning, batal,
- * cadangan RF) → aturan hijau/kuning agent. Payload hasilnya ditambahkan ke tests/contract-fixtures.json untuk divalidasi
- * terhadap kontrak 2.1 oleh validate_contract.py.
+ * cadangan RF) → aturan hijau/kuning agent. Payload hasilnya ditambahkan ke berkas fixture argumen pertama (test-host.ps1:
+ * tests/build/contract-fixtures.json, diabaikan git — bukan berkas ter-commit) untuk divalidasi terhadap kontrak 2.1 oleh
+ * validate_contract.py.
  */
 public final class PipelineTest {
     static int checks;

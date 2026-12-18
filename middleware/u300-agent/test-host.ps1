@@ -19,7 +19,9 @@ $tests=@('SafetyTest.java','CoreTest.java','BenchCoreTest.java','LabPathTest.jav
 & "$JavaHome/bin/javac.exe" -encoding UTF-8 -cp $JsonJar -d $classes @core @main @tests
 if ($LASTEXITCODE -ne 0) { throw 'Kompilasi tes gagal.' }
 $cp="$classes;$JsonJar"
-$fixtures=Join-Path $root 'tests/contract-fixtures.json'
+# K7 (audit 18 Des): fixture hasil uji ditulis ke tests/build/ (diabaikan git), BUKAN ke tests/contract-fixtures.json yang
+# ter-commit (salinan serah-terima 0.5.0, hash di SHA256SUMS.txt) — pohon kerja tetap bersih sesudah uji.
+$fixtures=Join-Path $classes 'contract-fixtures.json'
 foreach ($t in @(@('SafetyTest'),@('CoreTest'),@('BenchCoreTest'),@('id.kubusteknologi.kn.u300.LabPathTest'),@('PassageMachineTest'),@('id.kubusteknologi.kn.u300.HostTest',$fixtures),@('id.kubusteknologi.kn.u300.PipelineTest',$fixtures),@('id.kubusteknologi.kn.u300.DecisionPolicyTest'))) {
     & "$JavaHome/bin/java.exe" -cp $cp @t
     if ($LASTEXITCODE -ne 0) { throw "$($t[0]) gagal." }
@@ -32,7 +34,7 @@ if ($LASTEXITCODE -ne 0) { throw 'HTTPS loopback test gagal.' }
 $oldPython=$env:PYTHONPATH
 try {
     $env:PYTHONPATH=Join-Path $ToolRoot 'test-python'
-    python "$root/tests/validate_contract.py" $Contract
+    python "$root/tests/validate_contract.py" $Contract $fixtures
     if ($LASTEXITCODE -ne 0) { throw 'Schema test gagal.' }
     python "$root/tests/test_snapshot.py"
     if ($LASTEXITCODE -ne 0) { throw 'Snapshot test gagal.' }
