@@ -43,44 +43,132 @@ async def _tag(db, tid):
     return await db.rfid_tags.find_one({"id": tid}, {"_id": 0}) or {}
 
 
-# ═══ Label — judul tidak kehilangan ujung (permintaan pemilik) ═══════════════════════════════════════════════════════
-NAMA = ["CHARITY EMBRO PRINT 18398 / ST 04 BIRU A", "CHARITY EMBRO PRINT 18398 / ST 04 KHAKI A",
-        "CHARITY EMBRO PRINT 18398 / ST 04 CREAM A", "CHARITY EMBRO PRINT 18398 / ST 04 PINK A"]
+# ═══ Label 70 × 22 — susunan "6 baris terpisah" (pemilik 18 Des) ══════════════════════════════════════════════════
+# Data nyata dari salinan produksi (kn_salin_prod_b): template_name / warna / kode warna / kode lama / grade terisi.
+def _snap(**kw):
+    from services import rfid_label_template as tpl
+    return {**tpl.sample_snapshot(), **kw}
+
+
+VARIAN = [("001", "BIRU", "WP7243"), ("005", "KHAKI", "WP7246"), ("002", "CREAM", "WP7244"), ("004", "PINK", "WP7245")]
+KASUS = {   # nama kasus → (snapshot, judul yang diharapkan @203 dpi, baris warna yang diharapkan)
+    "charity": (_snap(), "CHARITY EMBRO PRINT 18398 / ST 04", "Warna 001 BIRU"),
+    "jacquard_warna_berspasi": (_snap(template_name="JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B", color="   ",
+                                      color_code=""), "JACQUARD ALEEZA..13523 / RGL KSMR 02 B", "Warna -"),
+    "ceruty_warna_bergaris": (_snap(template_name="CERUTY DIGITAL PRINT 1278 / 1248 / ER 778",
+                                    color="1 / A / BIRU DENIM", color_code=""),
+                              "CERUTY DIGITAL PRINT 1278..1248 / ER 778", "Warna 1 / A / BIRU DENIM"),
+    "kode_warna_tanpa_warna": (_snap(color="", color_code="003"), "CHARITY EMBRO PRINT 18398 / ST 04", "Warna 003 -"),
+}
+
+
+def _baris(lay):
+    return [e for e in lay["elements"] if e["type"] == "text"]
+
+
+def _periksa_tata_letak(lay, s):
+    """Tidak tumpang-tindih, dalam media, huruf ≥ batas terbaca, teks muat lebarnya."""
+    teks = sorted(_baris(lay), key=lambda e: (e["y"], e["x"]))
+    W, H, m = lay["width_dots"], lay["height_dots"], round(8 * s)
+    for a, b in zip(teks, teks[1:]):
+        if b["y"] == a["y"]:                                             # warna & grade satu baris: tidak beririsan
+            assert a["x"] + len(a["text"]) * a["w"] * 0.62 <= b["x"], (a, b)
+        else:
+            assert b["y"] >= a["y"] + a["h"], (a, b)
+    for e in teks:
+        assert e["h"] >= round(20 * s) and e["w"] >= round(16 * s), e
+        assert len(e["text"]) * e["w"] * 0.62 <= e["width"] + 1, e
+        assert e["x"] + len(e["text"]) * e["w"] * 0.62 <= W - m + 1, e
+        assert e["y"] + e["h"] <= H - m // 2, e
+    qr = lay["elements"][0]
+    assert all(e["x"] >= qr["x"] + qr["size"] for e in teks)            # kolom teks di kanan QR
 
 
 @pytest.mark.parametrize("dpi", [203, 300])
-def test_PRN_label_judul_menyusut_lalu_potong_tengah(dpi):
-    """Dulu keempat produk tercetak "CHARITY EMBRO PRINT 18398 / S" (29 huruf @ w22). Kolom teks 405 dot @203 dpi
-    (596 @300): w16 → 405 // (16 × 0,62) = 40 huruf. BIRU A & PINK A (40 huruf) muat utuh di huruf terkecil; KHAKI A &
-    CREAM A (41) dipotong TENGAH: ekor varian "ST 04 KHAKI A" (13) utuh, kepala 40 − 2 − 13 = 25 huruf."""
+def test_PRN_label_6_baris_tanpa_tumpang_tindih(dpi):
+    """203 dpi: slot 8 + 26 + 20 + 20 + 22 + 20 + 20 + 5 × 5 = 161 ≤ 176 dot; 300 dpi ×300/203 → 238 ≤ 260. Kolom teks
+    405 dot (596 @300) → w16: 405 // 9,92 = 40 huruf; baris warna = 405 − "Grade A" 70 − jeda 20 = 315 → 31 huruf."""
     from services import rfid_label_template as tpl
+    from services.zpl_text import zpl_field
+    s = dpi / 203
     prof = tpl.normalize_profile({"dpi": dpi})
-    teks, ukuran = [], []
-    for n in NAMA:
-        lay = tpl.layout({**tpl.sample_snapshot(), "product_name": n}, prof)
-        t = next(e for e in lay["elements"] if e.get("role") == "title")
-        teks.append(t["text"])
-        ukuran.append((t["h"], t["w"]))
-        assert len(t["text"]) * t["w"] * 0.62 <= t["width"] + 1, t       # muat di kolom teks
-        z = tpl.render_zpl({**tpl.sample_snapshot(), "product_name": n}, prof)
-        assert f"^A0N,{t['h']},{t['w']}^FH_^FD{t['text']}^FS" in z           # ZPL = tata letak = pratinjau
-    min_h, min_w = (20, 16) if dpi == 203 else (30, 24)                     # h20/w16 × 300/203 → 30/24
-    assert ukuran == [(min_h, min_w)] * 4
-    assert teks == ["CHARITY EMBRO PRINT 18398 / ST 04 BIRU A", "CHARITY EMBRO PRINT 18398..ST 04 KHAKI A",
-                    "CHARITY EMBRO PRINT 18398..ST 04 CREAM A", "CHARITY EMBRO PRINT 18398 / ST 04 PINK A"]
-    assert len(set(teks)) == 4 and all(x.isascii() for x in teks)
-    lay = tpl.layout({**tpl.sample_snapshot(), "product_name": NAMA[1]}, prof)
-    assert "title" in lay["truncated"] and any("tengah" in w for w in lay["warnings"])
-    biasa = tpl.layout(tpl.sample_snapshot(), prof)                          # nama pendek: ukuran PREP-F, tanpa tanda
-    t0 = next(e for e in biasa["elements"] if e.get("role") == "title")
-    assert (t0["h"], t0["w"]) == ((26, 22) if dpi == 203 else (38, 33)) and not biasa["truncated"] and not biasa["warnings"]
+    for nama, (snap, judul, warna) in KASUS.items():
+        lay = tpl.layout(snap, prof)
+        _periksa_tata_letak(lay, s)
+        b = {e["role"]: e for e in _baris(lay)}
+        assert list(b) == ["title", "grade", "color", "codes", "roll_no", "lot_qty", "epc"], nama
+        assert (b["title"]["text"], b["color"]["text"], b["grade"]["text"]) == (judul, warna, "Grade A"), nama
+        assert b["codes"]["text"] == "KSC \u00b7 WP7243 \u00b7 KNPRT0085-X-BIRX-XA-XX-XX"
+        assert (b["roll_no"]["text"], b["lot_qty"]["text"], b["epc"]["text"]) == (
+            "Roll RL-2611-000123", "Lot LOT-2611-0042 | 52,5 yard", "EPC ..12345678")
+        assert b["grade"]["y"] == b["color"]["y"] and b["grade"]["align"] == "right"
+        assert b["grade"]["x"] + b["grade"]["width"] <= lay["width_dots"] - round(8 * s) + 1   # di ujung kanan
+        assert [e["y"] for e in _baris(lay) if e["role"] != "grade"] == sorted({e["y"] for e in _baris(lay)})
+        z = tpl.render_zpl(snap, prof)
+        for e in _baris(lay):                                            # ZPL = tata letak = pratinjau, lewat ^FH_
+            assert f"^FO{e['x']},{e['y']}^A0N,{e['h']},{e['w']}^FH_^FD{zpl_field(e['text'], e['max_chars'])}^FS" in z
+        assert "_C2_B7" in z and "\u00b7" not in z                     # "·" dikirim ter-escape (^CI28 UTF-8)
+    # varian warna produk yang sama: baris 1 sama, baris 2/3 membedakan
+    labels = [tpl.layout(_snap(color_code=k, color=c, legacy_sku=l, sku=f"KNPRT0085-X-{c[:3]}X-XA-XX-XX"), prof)
+              for k, c, l in VARIAN]
+    assert len({next(e["text"] for e in _baris(x) if e["role"] == "title") for x in labels}) == 1
+    assert len({next(e["text"] for e in _baris(x) if e["role"] == "color") for x in labels}) == 4
+    jac = tpl.layout(KASUS["jacquard_warna_berspasi"][0], prof)
+    assert "title" in jac["truncated"] and any("dipotong" in w for w in jac["warnings"])
+    assert not tpl.layout(KASUS["charity"][0], prof)["warnings"]
+
+
+def test_PRN_label_kode_pt_dan_kode_lama():
+    """Kode lama hanya unik per PT → hanya dicetak bersama kode PT; tanpa kode lama "PT · SKU"; terlalu panjang → SKU
+    dipotong di UJUNG (awal SKU tetap). Data nyata terpanjang: KANDA · KI0193 · KNKNT0005-I-10XX-XA-XX-XX (41 > 40)."""
+    from services import rfid_label_template as tpl
+    prof = tpl.normalize_profile(None)
+
+    def kode(**kw):
+        return next(e for e in _baris(tpl.layout(_snap(**kw), prof)) if e["role"] == "codes")
+    assert kode(legacy_sku="")["text"] == "KSC \u00b7 KNPRT0085-X-BIRX-XA-XX-XX"
+    assert kode(pt_code="")["text"] == "KNPRT0085-X-BIRX-XA-XX-XX"                 # tanpa PT: kode lama TIDAK dicetak
+    k = kode(pt_code="KANDA", legacy_sku="KI0193", sku="KNKNT0005-I-10XX-XA-XX-XX")
+    assert k["cut"] and len(k["text"]) <= 40 and k["text"].endswith("..")
+    assert k["text"].startswith("KANDA \u00b7 KI0193 \u00b7 KNKNT0005-I-10XX")
+    w = next(e for e in _baris(tpl.layout(_snap(color="BLUE BLACK GARMENT", color_code="11 - 832/428"), prof))
+             if e["role"] == "color")
+    assert w["cut"] and w["text"].startswith("Warna 11") and w["text"].endswith("GARMENT") and len(w["text"]) <= 31
+
+
+def test_PRN_label_snapshot_lama_tetap_rapi():
+    """Item job sebelum susunan 6 baris (`label` tanpa `label_v`): judul = nama produk (potong tengah menjaga varian),
+    baris 2 hanya grade, baris 3 hanya SKU; baris yang datanya tidak ada dilewati — tidak ada celah kosong."""
+    from services import rfid_label_template as tpl
+    from services import rfid_print_service as rps
+    for dpi in (203, 300):
+        s = dpi / 203
+        prof = tpl.normalize_profile({"dpi": dpi})
+        lama = {"product_name": "CHARITY EMBRO PRINT 18398 / ST 04 KHAKI A", "sku": "KNPRT0085-X-KHKX-XA-XX-XX",
+                "roll_no": "RL-2611-000123", "lot": "LOT-1", "qty": 12, "unit": "yard", "grade": "A",
+                "epc": "E2" + "0" * 14 + "12345678"}
+        lay = tpl.layout(lama, prof)
+        _periksa_tata_letak(lay, s)
+        b = {e["role"]: e for e in _baris(lay)}
+        assert list(b) == ["title", "grade", "codes", "roll_no", "lot_qty", "epc"]       # tanpa "Warna -" palsu
+        assert b["title"]["text"].endswith("ST 04 KHAKI A") and "18398" in b["title"]["text"]
+        assert b["codes"]["text"] == "KNPRT0085-X-KHKX-XA-XX-XX"
+        kosong = tpl.layout({"product_name": "Kain lama", "roll_no": "RL-9", "qty": 1, "unit": "m"}, prof)
+        _periksa_tata_letak(kosong, s)
+        ys = [e["y"] for e in _baris(kosong)]
+        assert [e["role"] for e in _baris(kosong)] == ["title", "roll_no", "lot_qty", "epc"]
+        assert ys[1] == ys[0] + round(26 * s) + round(5 * s)                        # dirapatkan, bukan celah
+        legacy_item = {"product_name": "Kain lama", "sku": "SKU-L", "roll_no": "RL-8", "qty": 3, "unit": "m",
+                       "epc": "E2" + "0" * 22}                                # item tanpa `label` sama sekali
+        assert "^FDSKU-L^FS" in rps.render_item("rfid_tag", legacy_item, prof)
 
 
 def test_PRN_label_potong_tengah_tanpa_varian_dan_angka_koma():
     from services import rfid_label_template as tpl
     t, cut = tpl.cut_middle("Kain Batik Tulis Mega Mendung Premium Super Panjang Sekali Warna Biru Laut", 40)
-    assert cut and len(t) == 40 and t.startswith("Kain Batik Tulis Me") and t.endswith("Warna Biru Laut") and ".." in t
+    assert cut and len(t) <= 40 and t.startswith("Kain Batik Tulis") and t.endswith("Warna Biru Laut") and ".." in t
     assert tpl.cut_middle("pendek", 40) == ("pendek", False)
+    assert tpl.cut_end("KNPRT0085-X-BIRX-XA-XX-XX", 12) == ("KNPRT0085-..", True)
     assert [tpl.format_qty_id(q) for q in (52.5, 50, 1234.5, 0.25, 0)] == ["52,5", "50", "1.234,5", "0,25", "0"]
     snap = {**tpl.sample_snapshot(), "qty": 52.5, "unit": "yard"}
     z = tpl.render_zpl(snap, tpl.normalize_profile(None))
@@ -91,23 +179,63 @@ def test_PRN_label_potong_tengah_tanpa_varian_dan_angka_koma():
     assert lq["text"].endswith("52,5 yard") and lq["cut"]
 
 
-def test_PRN_label_qr_58x40_menyusut_dan_ekor_tetap():
+def test_PRN_label_qr_58x40_menyusut_warna_dan_kode_lama():
     """58 × 40: kolom teks x 200..448 = 248 dot. Dulu nomor roll @34 (≈21 dot/huruf → 11 huruf) & nama (18 huruf @22)
-    meluber melewati tepi label → ujung hilang."""
+    meluber melewati tepi label → ujung hilang. Susunan 6 baris: + "Warna …" (y 160) + "PT · kode lama" (y 192),
+    ukuran label tetap 464 × 320."""
     from services import rfid_print_service as rps
     r = {"roll_no": "RL-2612-000123", "length_remaining": 52.5, "unit": "yard", "grade": "A", "lot": "LOT-2612-0042"}
-    lines = {ln["role"]: ln for ln in rps.qr_label_lines(r, NAMA[1])}
+    snap = _snap(color_code="005", color="KHAKI", legacy_sku="WP7246")
+    lines = {ln["role"]: ln for ln in rps.qr_label_lines(r, "CHARITY EMBRO PRINT 18398 / ST 04 KHAKI A", snap)}
+    assert list(lines) == ["roll_no", "name", "qty", "lot", "color", "codes"]
+    prev = None
     for ln in lines.values():
         assert len(ln["text"]) * ln["w"] * 0.62 <= 248 + 1, ln
+        assert ln["y"] + ln["h"] <= 320 and (prev is None or ln["y"] >= prev["y"] + prev["h"]), ln
+        prev = ln
     assert lines["roll_no"]["text"] == "RL-2612-000123" and lines["roll_no"]["h"] < 34      # utuh, huruf diperkecil
-    assert lines["name"]["text"].endswith("KHAKI A") and ".." in lines["name"]["text"]
-    assert lines["qty"]["text"] == "52,5 yard Grade A"
-    z = rps.generate_qr_zpl(r, NAMA[1])
-    assert "^PW464" in z and "^FDQA,RL-2612-000123^FS" in z and "52,5 yard Grade A" in z and "^RFW" not in z
+    assert lines["name"]["text"].endswith("18398 / ST 04") and ".." in lines["name"]["text"]
+    assert (lines["qty"]["text"], lines["color"]["text"], lines["codes"]["text"]) == (
+        "52,5 yard Grade A", "Warna 005 KHAKI", "KSC \u00b7 WP7246")
+    z = rps.generate_qr_zpl(r, "", snap)
+    assert "^PW464" in z and "^LL320" in z and "^FDQA,RL-2612-000123^FS" in z and "^RFW" not in z
+    assert "Warna 005 KHAKI" in z and "KSC _C2_B7 WP7246" in z
+    lama = {ln["role"] for ln in rps.qr_label_lines(r, "CHARITY EMBRO PRINT 18398 / ST 04 KHAKI A")}
+    assert lama == {"roll_no", "name", "qty", "lot"}                    # snapshot lama: tanpa baris baru
+
+
+async def test_PRN_label_data_dibekukan_saat_job_dibuat(db):
+    """Job baru mengambil produk lewat `roll.product_id` (template_name, warna, kode warna, kode lama, grade) + kode PT
+    pemilik roll, lalu menyimpannya di `items[].label`; mengubah produk SESUDAHNYA tidak mengubah label."""
+    from services import rfid_print_service as rps
+    pid = uid("prd")
+    await db.products.insert_one({"id": pid, "name": "JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B MERAH A",
+                                  "template_name": "JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B",
+                                  "source_name": "SUMBER", "color": "MERAH", "color_code": "007",
+                                  "legacy_sku": "WJ1352", "grade": "A", "sku": "KNJCQ0013-X-MRHX-XA-XX-XX"})
+    wh = await gudang(db)
+    r = await roll(db, wh, KSC, product_id=pid, grade="")
+    job = await job_rfid(db, wh, KSC, rolls=[r])
+    lab = (await item(db, job["id"]))["label"]
+    assert lab["label_v"] == 2 and lab["pt_code"] == "KSC" and lab["grade"] == "A"          # grade roll kosong → produk
+    assert (lab["template_name"], lab["color"], lab["color_code"], lab["legacy_sku"]) == (
+        "JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B", "MERAH", "007", "WJ1352")
+    z = (await item(db, job["id"]))["zpl"]
+    assert "Warna 007 MERAH" in z and "KSC _C2_B7 WJ1352 _C2_B7 KNJCQ0013" in z and "Grade A" in z
+    await db.products.update_one({"id": pid}, {"$set": {"color": "BIRU", "template_name": "LAIN"}})
+    from services import rfid_label_template as tpl
+    again = rps.render_item("rfid_tag", await item(db, job["id"]), tpl.normalize_profile({"dpi": 300}))
+    assert "Warna 007 MERAH" in again and "LAIN" not in again                # render ulang (300 dpi) dari snapshot
+    qr = await rps.create_qr_label_job([r["id"]], [KSC], "Uji PRN")      # job BARU = data produk saat itu
+    assert "Warna 007 BIRU" in qr["items"][0]["zpl"] and "KSC _C2_B7 WJ1352" in qr["items"][0]["zpl"]
+    assert "^FDLAIN^FS" in qr["items"][0]["zpl"]
+    tanpa = await roll(db, wh, KSC, product_id="prod_tidak_ada")           # produk hilang → bentuk lama, tetap tercetak
+    lab2 = (await item(db, (await job_rfid(db, wh, KSC, rolls=[tanpa]))["id"]))["label"]
+    assert "label_v" not in lab2
 
 
 # ═══ K5 orientasi · P9 "anggap chip tertulis" ═══════════════════════════════════════════════════════════════════════
-def test_PRN_K5_orientasi_dan_P9_anggap_tertulis_butuh_mode_P_E():
+def test_PRN_K5_orientasi_M5_tanpa_anggap_tertulis_I1_tanpa_rv_saja():
     from services import rfid_label_template as tpl
     from services import rfid_printer_protocol as prn
     snap = tpl.sample_snapshot()
@@ -115,24 +243,37 @@ def test_PRN_K5_orientasi_dan_P9_anggap_tertulis_butuh_mode_P_E():
     assert "^POI" in tpl.render_zpl(snap, tpl.normalize_profile({"orientation": "i"}))
     with pytest.raises(ValueError):
         tpl.normalize_profile({"orientation": "R"})
-    with pytest.raises(ValueError, match="mode galat RFID P"):
-        tpl.normalize_profile({"confirm_without_readback": True, "encode_report": "none"})   # bawaan N
-    for mode in ("P", "E"):
-        assert tpl.normalize_profile({"confirm_without_readback": True, "rfid_error_mode": mode})["confirm_without_readback"]
-    # profil lama tersimpan dengan kombinasi berbahaya: opsi dimatikan, sisa profil (300 dpi) TETAP — bukan bawaan 203
-    p = prn.device_profile({"printer_profile": {"dpi": 300, "confirm_without_readback": True, "rfid_error_mode": "N"}})
-    assert (p["dpi"], p["confirm_without_readback"]) == (300, False)
+    for mode in ("N", "P", "E"):   # M5 — "anggap chip tertulis" ditolak untuk label RFID, mode galat apa pun
+        with pytest.raises(ValueError, match="tidak tersedia untuk label RFID"):
+            tpl.normalize_profile({"confirm_without_readback": True, "rfid_error_mode": mode})
+    with pytest.raises(ValueError, match="RVE saja"):                     # I1 — ^RVE tanpa EPC bukan bukti chip
+        tpl.normalize_profile({"encode_report": "rv"})
+    for ok in ("hv", "hv+rv", "none"):
+        assert tpl.normalize_profile({"encode_report": ok})["encode_report"] == ok
+    assert tpl.expected_responses(tpl.normalize_profile({"encode_report": "none"}), True)["confirm_without_readback"] is False
+    # profil lama tersimpan dengan opsi yang kini ditolak: dimatikan / ^HV ditambahkan, sisa profil (300 dpi) TETAP
+    p = prn.device_profile({"printer_profile": {"dpi": 300, "confirm_without_readback": True, "rfid_error_mode": "E",
+                                                "encode_report": "rv"}})
+    assert (p["dpi"], p["confirm_without_readback"], p["encode_report"]) == (300, False, "hv+rv")
+    # M13 — geser kiri ^LS (negatif = kanan), darkness/kecepatan
+    z = tpl.render_zpl(snap, tpl.normalize_profile({"label_shift_dots": -12, "darkness": 5, "print_speed": 3}))
+    assert "^LS-12" in z and "^MD5" in z and "^PR3" in z
+    assert tpl.layout(snap, tpl.normalize_profile({"label_shift_dots": 20}))["label_shift_dots"] == 20
+    with pytest.raises(ValueError):
+        tpl.normalize_profile({"label_shift_dots": 300})
 
 
 async def test_PRN_P9_profil_ditolak_lewat_layar(db, klien, kepala_admin):
     wh = await gudang(db)
     dev = await printer(db, wh)
     url = f"/api/rfid/printers/{dev['id']}/profile"
-    r = await klien.put(url, headers=kepala_admin, json={"profile": {"confirm_without_readback": True}})
-    assert r.status_code == 400 and "mode galat" in r.text
-    r = await klien.put(url, headers=kepala_admin, json={"profile": {"confirm_without_readback": True,
-                                                                     "rfid_error_mode": "E", "orientation": "I"}})
-    assert r.status_code == 200 and r.json()["profile"]["orientation"] == "I"
+    for prof in ({"confirm_without_readback": True}, {"confirm_without_readback": True, "rfid_error_mode": "E"},
+                 {"encode_report": "rv"}):
+        r = await klien.put(url, headers=kepala_admin, json={"profile": prof})
+        assert r.status_code == 400 and "label RFID" in r.text, (prof, r.text)
+    r = await klien.put(url, headers=kepala_admin, json={"profile": {"orientation": "I", "encode_report": "hv+rv",
+                                                                     "darkness": 4, "label_shift_dots": -8}})
+    assert r.status_code == 200 and r.json()["profile"]["orientation"] == "I" and r.json()["profile"]["darkness"] == 4
 
 
 # ═══ P6 — ZPL yang keluar ke layar/unduhan tanpa blok chip ═══════════════════════════════════════════════════════════
@@ -347,8 +488,13 @@ async def test_PRN_KD_instance_kedua_tidak_diberi_job_dan_konflik_hilang(db):
     await db.rfid_print_jobs.update_many({"id": {"$in": [j1["id"], j2["id"]]}}, {"$unset": {"lease": ""}})
     j3 = await job_rfid(db, wh, KSC, 1)
     assert (await _klaim(db, dev, "inst-B"))["instance_blocked"] is True
-    t = await prn.telemetry(await _dev(db, dev), {"instance_id": "inst-B", "connector": {}, "printer": {"state": "ready"}})
+    await prn.telemetry(await _dev(db, dev), {"instance_id": "inst-A", "connector": {"host": "PC-A"},
+                                              "printer": {"state": "printing"}})
+    t = await prn.telemetry(await _dev(db, dev), {"instance_id": "inst-B", "connector": {"host": "PC-B"},
+                                                  "printer": {"state": "paper_out"}})
     assert t["conflict"] and t["instance_blocked"]
+    d = await _dev(db, dev)                                               # M2 — kesehatan milik pemilik tidak ditimpa
+    assert (d["connector_health"]["host"], d["printer_health"]["state"]) == ("PC-A", "printing")
     # A berhenti (terakhir terlihat > 120 dtk) → B mengambil alih
     await db.rfid_devices.update_one({"id": dev["id"]}, {"$set": {"connector_owner.seen_at": _jam(300)}})
     b2 = await _klaim(db, dev, "inst-B")
@@ -463,7 +609,7 @@ async def test_PRN_KE_daftar_c5_dan_sesi_periksa(db):
     s3 = await rps.start_verify(campur["id"], [KSC], "Admin")
     main = [e["epc"] for e in s3["expected"] if not e.get("check")]
     assert len(main) == 1 and s3["check_count"] == 1
-    await rps.scan_session(s3["id"], main, [KSC], ["print_verify"], "manual", "Admin")
+    await rps.scan_session(s3["id"], main, [KSC], ["print_verify"], "device", "Operator", dev["id"])
     assert (await rps.complete_verify(s3["id"], [KSC]))["result"] == "clean"
     assert (await db.rfid_print_jobs.find_one({"id": campur["id"]}))["status"] == "needs_review"   # label ragu tetap
 
@@ -570,3 +716,180 @@ async def test_PRN_K11_ack_lama_printer_kontrak_baru_tanpa_bukti_chip(db):
         it = await item(db, job["id"])
         assert (it["status"], it["encode_status"]) == ("confirmed", harap_enc)
         assert (await _tag(db, it["tag_id"]))["status"] == harap_tag
+
+
+# ═══ Putaran review independen (18 Des) — I2, M2, M4, M7–M11, M14, M17 ═════════════════════════════════════════════
+async def _tandai_tercetak(db, wh, n=1):
+    from services import rfid_print_service as rps
+    job = await job_rfid(db, wh, KSC, n)
+    await rps.mark_printed(job["id"], [KSC], "Admin Uji")
+    return job, (await db.rfid_print_jobs.find_one({"id": job["id"]}, {"_id": 0}))["items"]
+
+
+async def test_PRN_I2_epc_tempel_bukan_bukti_verifikasi_cetak(db):
+    """Ruling pengendali (PREP-F §9.3 + K-E): EPC ditempel/diketik = catatan. "Tandai Tercetak" → tempel EPC → hasil
+    bermasalah, `manual_only`, tag TETAP pending_print, roll TIDAK "Tag Terverifikasi", identitas potong tidak ditandai.
+    Bacaan perangkat → bersih, tag aktif, journey tag_verified."""
+    from services import rfid_print_service as rps
+    wh = await gudang(db)
+    job, items = await _tandai_tercetak(db, wh, 2)
+    epcs = [i["epc"] for i in items]
+    s = await rps.start_verify(job["id"], [KSC], "Admin")
+    prog = await rps.scan_session(s["id"], epcs, [KSC], ["print_verify"], "manual", "Admin")
+    assert (prog["matched_count"], prog["missing"], prog["manual_only"]) == (0, sorted(epcs), sorted(epcs))
+    done = await rps.complete_verify(s["id"], [KSC])
+    assert done["result"] == "with_issues" and done["manual_only"] == sorted(epcs)
+    for it in items:
+        assert (await _tag(db, it["tag_id"]))["status"] == "pending_print"
+        r = await db.inventory_rolls.find_one({"id": it["roll_id"]}, {"_id": 0})
+        assert (r.get("journey") or {}).get("stage") != "tag_verified" and not (r.get("journey") or {}).get("verified_tag_id")
+    j = await db.rfid_print_jobs.find_one({"id": job["id"]}, {"_id": 0})
+    assert all(i["encode_status"] == "unverified" for i in j["items"]) and j["status"] == "verified_with_issues"
+    # ulang dengan bacaan perangkat (satu label) → hanya label itu yang aktif; sisanya tetap kurang
+    s2 = await rps.start_verify(job["id"], [KSC], "Admin")
+    await rps.scan_session(s2["id"], epcs[:1], [KSC], ["print_verify"], "device", "Operator", "rdev_uji")
+    await rps.scan_session(s2["id"], epcs[1:], [KSC], ["print_verify"], "manual", "Admin")
+    d2 = await rps.complete_verify(s2["id"], [KSC])
+    assert (d2["result"], d2["missing"], d2["manual_only"]) == ("with_issues", [epcs[1]], [epcs[1]])
+    assert [(await _tag(db, i["tag_id"]))["status"] for i in items] == ["active", "pending_print"]
+    r0 = await db.inventory_rolls.find_one({"id": items[0]["roll_id"]}, {"_id": 0})
+    assert r0["journey"]["stage"] == "tag_verified" and r0["journey"]["verified_tag_id"] == items[0]["tag_id"]
+
+
+async def test_PRN_M4_selesai_verifikasi_tidak_menutup_job_yang_masih_dicetak(db, monkeypatch):
+    """Sesi dibuka saat lease habis (label 1 started basi, label 2 terkonfirmasi, label 3 pending); connector kembali.
+    Status yang ditulis `complete_verify` SENDIRI (sebelum `refresh_job`) tidak boleh terminal — dulu sesaat `verified`
+    → start/renew connector dijawab JOB_CLOSED. `refresh_job` dimatikan supaya tulisan itu yang teramati."""
+    from services import rfid_print_service as rps
+    from services import rfid_printer_protocol as prn
+    wh = await gudang(db)
+    dev = await printer(db, wh)
+    job = await job_rfid(db, wh, KSC, 3)
+    jd = (await _klaim(db, dev))["jobs"][0]
+    att, d = jd["lease"]["attempt_id"], await _dev(db, dev)
+    i0, i1, i2 = jd["items"]
+    await prn.start_items(d, job["id"], att, [i0["item_id"], i1["item_id"]])
+    await prn.report_results(d, job["id"], att, [{"result_event_id": uid("r"), "item_id": i1["item_id"],
+                                                  "print_status": "confirmed", "encode_status": "confirmed"}])
+    await db.rfid_print_jobs.update_one({"id": job["id"]}, {"$set": {"lease.expires_at": LEWAT}})
+    s = await rps.start_verify(job["id"], [KSC], "Admin")
+    await rps.scan_session(s["id"], [i1["epc"], i0["epc"]], [KSC], ["print_verify"], "device", "Op", dev["id"])
+
+    async def diam(job_id):
+        return await db.rfid_print_jobs.find_one({"id": job_id}, {"_id": 0})
+    monkeypatch.setattr(rps, "refresh_job", diam)
+    done = await rps.complete_verify(s["id"], [KSC])
+    assert done["result"] == "clean"
+    j = await db.rfid_print_jobs.find_one({"id": job["id"]}, {"_id": 0})
+    assert j["status"] == "printing" and j["last_verify"]["result"] == "clean", j["status"]
+
+
+async def test_PRN_M8_batal_dengan_label_gagal_belum_diputus_tetap_perlu_ditinjau(db):
+    from services import rfid_print_service as rps
+    from services import rfid_printer_protocol as prn
+    wh = await gudang(db)
+    dev = await printer(db, wh)
+    job = await job_rfid(db, wh, KSC, 2)
+    jd = (await _klaim(db, dev))["jobs"][0]
+    att, d, (i0, i1) = jd["lease"]["attempt_id"], await _dev(db, dev), jd["items"]
+    await prn.start_items(d, job["id"], att, [i0["item_id"]])
+    await prn.report_results(d, job["id"], att, [{"result_event_id": uid("r"), "item_id": i0["item_id"],
+                                                  "print_status": "confirmed", "encode_status": "failed"}])
+    res = await rps.cancel_items(job["id"], actor="Admin", note="sisa job dibatalkan", scope_ids=[KSC])
+    assert res["job_status"] == "failed"                                 # bukan "cancelled" yang tersembunyi
+    j = await db.rfid_print_jobs.find_one({"id": job["id"]}, {"_id": 0})
+    assert j["review_open"] == 1
+    await rps.resolve_item(job["id"], i0["item_id"], [KSC], "Admin", "close", "label VOID dimusnahkan")
+    assert (await db.rfid_print_jobs.find_one({"id": job["id"]}))["status"] == "cancelled"
+
+
+async def test_PRN_M7_M9_job_lama_dibatalkan_dan_rincian_tanpa_zpl_chip(db, klien, kepala_admin):
+    wh = await gudang(db)
+    jid = uid("rpj")
+    await db.rfid_print_jobs.insert_one({   # job sebelum PREP-F: item tanpa item_id / status
+        "id": jid, "job_number": "PJ-LAMA-1", "kind": "rfid_tag", "status": "queued", "warehouse_id": wh,
+        "owner_entity_id": KSC, "created_at": now_iso_(),
+        "items": [{"roll_id": "r_lama_1", "roll_no": "RL-LAMA-1", "epc": "E2" + "1" * 22, "zpl": "^XA^RFW,H^FDX^FS^XZ"}]})
+    g = await klien.get(f"/api/rfid/print-jobs/{jid}", headers=kepala_admin)
+    assert g.status_code == 200 and all("zpl" not in i for i in g.json()["items"])          # M9
+    r = await klien.post(f"/api/rfid/print-jobs/{jid}/cancel", headers=kepala_admin,
+                         json={"reason": "job uji lama sisa UAT", "item_ids": None})
+    assert r.status_code == 200 and len(r.json()["cancelled"]) == 1 and r.json()["job_status"] == "cancelled", r.text
+    job = await job_rfid(db, wh, KSC, 1)
+    c = await klien.get(f"/api/rfid/print-jobs/{job['id']}", headers=kepala_admin)
+    assert "zpl" not in c.json()["items"][0] and "^RFW" in (await item(db, job["id"]))["zpl"]
+
+
+def now_iso_():
+    from core_utils import now_iso
+    return now_iso()
+
+
+async def test_PRN_M10_bukti_perangkat_per_epc_tidak_terdorong_bacaan_lain(db):
+    from services import rfid_print_service as rps
+    ramai, sepi = "E2" + "A" * 22, "E2" + "B" * 22
+    await db.rfid_reads.insert_many([{"id": uid("rr"), "epc": ramai, "timestamp": _jam(i), "source": "device"}
+                                     for i in range(1100)])
+    await db.rfid_reads.insert_one({"id": uid("rr"), "epc": sepi, "timestamp": _jam(5000), "source": "device"})
+    out = await rps._device_reads({ramai: _jam(100000), sepi: _jam(100000)})
+    assert set(out) == {ramai, sepi} and out[sepi]["source"] == "rfid_read"
+    idx = await db.rfid_verify_sessions.index_information()
+    assert "prep_f_proof_epcs" in idx and "prn_reads_epc_ts" in await db.rfid_reads.index_information()
+
+
+def test_PRN_M11_ekor_warna_grade_dan_presisi_kg():
+    from services import rfid_label_template as tpl
+    t, cut = tpl.cut_middle("KATUN TOYOBO SUPER HALUS PREMIUM IMPOR / MERAH MAROON TUA SEKALI / A", 40)
+    assert cut and t.endswith("MERAH MAROON TUA SEKALI / A") and len(t) <= 40      # dulu "…IMPO..A" (warna hilang)
+    assert tpl._fmt_qty(12.345, "kg") == "12,345 kg" and tpl._fmt_qty(52.5, "yard") == "52,5 yard"
+    assert tpl._fmt_qty(1234.5678, "m") == "1.234,57 m" and tpl._fmt_qty(3, "roll") == "3 roll"
+    lay = tpl.layout({**tpl.sample_snapshot(), "qty": 12.345, "unit": "kg", "kata": "Karung"}, tpl.normalize_profile(None))
+    assert next(e for e in lay["elements"] if e.get("role") == "lot_qty")["text"].endswith("12,345 kg")
+
+
+async def test_PRN_M14_job_label_qr_tanpa_printer_qr_diberi_peringatan(db):
+    from services import rfid_print_service as rps
+    wh = await gudang(db)
+    await printer(db, wh, capabilities=["rfid"])
+    j = await rps.create_qr_label_job([(await roll(db, wh, KSC))["id"]], [KSC], "Uji PRN")
+    assert "Label QR 58" in j["printer_warning"]
+    await printer(db, wh, capabilities=["rfid", "qr"])
+    j2 = await rps.create_qr_label_job([(await roll(db, wh, KSC))["id"]], [KSC], "Uji PRN")
+    assert "printer_warning" not in j2
+
+
+async def test_PRN_M17_daftar_c5_disaring_di_kueri_dan_progres_dari_bukti_perangkat(db):
+    from services import handheld_tasks as ht
+    from services import rfid_print_service as rps
+    from services.handheld_core import HandheldCtx
+    wh = await gudang(db)
+    tua, items = await _tandai_tercetak(db, wh, 2)                        # layak (printed), dibuat lebih dulu
+    for k in range(12):   # job BARU berstatus `printing` dengan lease hidup = belum layak (dulu memenuhi kueri status,
+        j = await job_rfid(db, wh, KSC, 1)          # 9 terbaru diambil lalu semua dibuang → job lama tidak tampil)
+        await db.rfid_print_jobs.update_one({"id": j["id"]}, {"$set": {
+            "status": "printing", "lease": {"device_id": "x", "attempt_id": "a", "expires_at": "2999-01-01T00:00:00+00:00"}}})
+    ctx = HandheldCtx(device={"id": "dev_c5"}, user={"id": "u_prn2", "name": "Op"}, entity_ids=[KSC],
+                      warehouses=[{"id": wh, "name": "G"}], user_warehouse_ids=None)
+    tugas = {t["doc_id"]: t for t in await ht._list_print(ctx, "print_verify", 3)}   # limit 3 × 3 = 9 < 12
+    assert tua["id"] in tugas
+    s = await rps.start_verify(tua["id"], [KSC], "Admin")
+    await rps.scan_session(s["id"], [items[0]["epc"]], [KSC], ["print_verify"], "manual", "Admin")
+    await rps.scan_session(s["id"], [items[1]["epc"]], [KSC], ["print_verify"], "device", "Op", "dev_c5")
+    tugas = {t["doc_id"]: t for t in await ht._list_print(ctx, "print_verify", 3)}
+    assert tugas[tua["id"]]["done_count"] == 1                           # EPC tempel tidak dihitung
+    rows = {r["epc"]: r["state"] for r in (await ht.expected(ctx, "print_verify", tua["id"]))["rows"]}
+    assert rows == {items[0]["epc"]: "pending", items[1]["epc"]: "done"}
+
+
+async def test_PRN_M2_pemilik_connector_diambil_alih_atomik(db):
+    """Dua instance baru bersamaan tanpa pemilik: hanya SATU yang menjadi pemilik (update bersyarat)."""
+    import asyncio
+    from datetime import datetime, timezone
+    from services import rfid_printer_protocol as prn
+    wh = await gudang(db)
+    dev = await printer(db, wh)
+    now = datetime.now(timezone.utc)
+    hasil = await asyncio.gather(*[prn._seen_instance(dev["id"], f"inst-{k}", now) for k in range(4)])
+    assert sum(1 for h in hasil if h is None) == 1
+    pemilik = (await _dev(db, dev))["connector_owner"]["instance_id"]
+    assert all(h["instance_id"] == pemilik for h in hasil if h is not None)

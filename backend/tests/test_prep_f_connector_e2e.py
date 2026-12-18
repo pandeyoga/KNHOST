@@ -298,7 +298,10 @@ def test_offline_erp_holds_then_resumes_and_verify_after_print(tmp_path, sim):
     w.close()
     # tercetak ≠ terverifikasi: verifikasi handheld memakai EPC yang benar-benar tertulis di chip simulator
     s = requests.post(f"{API}/rfid/print-jobs/{job['id']}/verify/start", headers=STATE["h"], timeout=60).json()
-    requests.post(f"{API}/rfid/verify-sessions/{s['id']}/scan", headers=STATE["h"], json={"epcs": sim.printed_epcs()},
-                  timeout=60)
+    # PRN-ERP I2 — bukti verifikasi cetak = bacaan PERANGKAT (EPC tempel hanya catatan): fixed reader uji menyetor
+    # EPC yang benar-benar tertulis di chip simulator lewat /rfid/ingest.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from _device_scan import device_scan
+    assert device_scan(API, DB, s["id"], sim.printed_epcs()).status_code == 200
     c = requests.post(f"{API}/rfid/verify-sessions/{s['id']}/complete", headers=STATE["h"], timeout=60).json()
     assert c["result"] == "clean" and job_doc(job["id"])["status"] == "verified"

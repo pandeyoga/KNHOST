@@ -581,8 +581,8 @@ class TestR5ReturnPipeline:
         assert v.status_code == 200, v.text[:300]
         sess = v.json()
         epcs = [e["epc"] for e in sess["expected"]]
-        s = api.post(f"{BASE}/api/rfid/verify-sessions/{sess['id']}/scan",
-                     json={"epcs": epcs}, timeout=60)
+        from _device_scan import device_scan   # PRN-ERP I2 — bacaan PERANGKAT, bukan EPC tempel
+        s = device_scan(f"{BASE}/api", MDB, sess["id"], epcs)
         assert s.status_code == 200, s.text[:300]
         c = api.post(f"{BASE}/api/rfid/verify-sessions/{sess['id']}/complete", timeout=60)
         assert c.status_code == 200, c.text[:300]

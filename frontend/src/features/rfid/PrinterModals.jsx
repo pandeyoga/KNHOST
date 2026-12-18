@@ -15,7 +15,7 @@ import axios, { API } from "../../services/apiClient";
 import { canCurrent } from "../../config/roles";
 import LabelPreview from "./LabelPreview";
 import {
-  CONFIRM_WITHOUT_READBACK_MODES, EVIDENCE_TYPES, FOLLOW_UP_REASON, PRINTER_CAPABILITIES, REPLACE_REASONS,
+  EVIDENCE_TYPES, FOLLOW_UP_REASON, PRINTER_CAPABILITIES, REPLACE_REASONS,
   REPRINT_REASONS, RESOLVE_ACTIONS, RESULT_TEXT, actionsFor, cancellableItems, deviceReadText, epcTail, evidenceRequired,
 } from "./printerLabels";
 
@@ -147,7 +147,9 @@ export function RollTagActionModal({ roll, mode: initialMode = "reprint", onClos
 
 export function CancelPrintItemsModal({ job, onClose, onDone }) {
   const pending = cancellableItems(job);
-  const [picked, setPicked] = useState(() => pending.map((i) => i.item_id));
+  // PRN-ERP M7 — job lama (item tanpa id/status) dibatalkan utuh: server melengkapi item lalu membatalkan semua yang menunggu.
+  const legacy = pending.some((i) => !i.item_id);
+  const [picked, setPicked] = useState(() => pending.map((i, n) => i.item_id || `lama-${n}`));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -161,7 +163,7 @@ export function CancelPrintItemsModal({ job, onClose, onDone }) {
     setBusy(true); setErr("");
     try {
       const { data } = await axios.post(`${API}/rfid/print-jobs/${job.id}/cancel`,
-        { reason: reason.trim(), item_ids: all ? null : picked });
+        { reason: reason.trim(), item_ids: all || legacy ? null : picked });
       const skip = (data.rejected || []).length;
       setResult(`${(data.cancelled || []).length} label dibatalkan${(data.retired_epcs || []).length ? ` · ${data.retired_epcs.length} EPC baru dipensiunkan (tidak dipakai lagi)` : ""}${skip ? ` · ${skip} label tidak bisa dibatalkan (sudah mulai dicetak)` : ""}.`);
       onDone?.(data);
@@ -178,10 +180,12 @@ export function CancelPrintItemsModal({ job, onClose, onDone }) {
           dibatalkan — putuskan lewat Tinjau. EPC baru yang dibuat untuk job ini dipensiunkan dan tidak pernah dipakai lagi;
           roll kembali tanpa tag dan bisa dicetak ulang lewat job baru.</p>
         <div className="max-h-48 space-y-1 overflow-y-auto" data-testid="print-cancel-items">
-          {pending.map((i) => (
-            <label key={i.item_id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1">
-              <input type="checkbox" checked={picked.includes(i.item_id)} onChange={() => toggle(i.item_id)}
-                data-testid={`print-cancel-item-${i.item_id}`} />
+          {legacy && <p className="text-[11px] text-[#8C4A00]" data-testid="print-cancel-legacy">Job lama — semua label
+            yang menunggu dibatalkan sekaligus.</p>}
+          {pending.map((i, n) => (
+            <label key={i.item_id || `lama-${n}`} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1">
+              <input type="checkbox" checked={picked.includes(i.item_id || `lama-${n}`)} disabled={legacy}
+                onChange={() => toggle(i.item_id || `lama-${n}`)} data-testid={`print-cancel-item-${i.item_id || `lama-${n}`}`} />
               <span className="font-semibold">{i.roll_no}</span>
               <span className="font-mono text-[10.5px] text-[#6B6B73]">{epcTail(i.epc)}</span>
             </label>))}
@@ -199,8 +203,10 @@ export function CancelPrintItemsModal({ job, onClose, onDone }) {
 const DPI = [{ value: "203", label: "203 dpi (8 dot/mm)" }, { value: "300", label: "300 dpi (11,8 dot/mm)" }];
 const ERROR_MODES = [{ value: "N", label: "Lanjut ke label berikut (N)" }, { value: "P", label: "Jeda printer (P)" },
   { value: "E", label: "Mode galat (E)" }];
-const REPORTS = [{ value: "hv", label: "Baca balik EPC (^RFR + ^HV)" }, { value: "rv", label: "Laporan hasil encode (^RVE)" },
-  { value: "hv+rv", label: "Keduanya" }, { value: "none", label: "Tanpa laporan (hanya status printer)" }];
+// PRN-ERP I1 — "^RVE saja" tidak tersedia: tanpa EPC, balasan basi label sebelumnya bisa "mengonfirmasi" label VOID.
+const REPORTS = [{ value: "hv", label: "Baca balik EPC (^RFR + ^HV)" },
+  { value: "hv+rv", label: "Baca balik EPC + laporan encode (^HV + ^RVE)" },
+  { value: "none", label: "Tanpa laporan (chip selalu 'tidak pasti')" }];
 // PRN-ERP K5 — ^PO (riset: CP30 bawaan rotasi 180°); kosong = setelan printer, tanpa ^PO di ZPL.
 const ORIENTATIONS = [{ value: "", label: "Bawaan printer (tanpa ^PO)" }, { value: "N", label: "Normal (^PON)" },
   { value: "I", label: "Terbalik 180° (^POI)" }];
@@ -208,6 +214,9 @@ const NUM_FIELDS = [
   ["label_width_mm", "Lebar label (mm)"], ["label_height_mm", "Tinggi label (mm)"],
   ["offset_x_dots", "Geser kanan (dot, ^LH)"], ["offset_y_dots", "Geser bawah (dot, ^LH)"],
   ["label_top", "Label top (−120..120, ^LT)"], ["rfid_tries", "Percobaan encode (1–10)"],
+  // PRN-ERP M13 — kalibrasi di layar (kosong = setelan printer); geser kiri negatif = ke kanan
+  ["darkness", "Kehitaman (−30..30, ^MD; kosong = printer)"], ["print_speed", "Kecepatan (1–14, ^PR; kosong = printer)"],
+  ["label_shift_dots", "Geser kiri (dot, ^LS −200..200)"],
 ];
 
 export function PrinterProfileModal({ deviceId, canConfigure = false, onClose, onSaved }) {
@@ -234,20 +243,18 @@ export function PrinterProfileModal({ deviceId, canConfigure = false, onClose, o
     return () => clearTimeout(t);
   }, [p]);
   const set = (k, v) => setP((x) => ({ ...x, [k]: v }));
-  // PRN-ERP P9 — mode galat N mematikan "anggap chip tertulis" (server juga menolak kombinasi itu).
-  const setErrorMode = (v) => setP((x) => ({ ...x, rfid_error_mode: v,
-    confirm_without_readback: CONFIRM_WITHOUT_READBACK_MODES.includes(v) ? x.confirm_without_readback : false }));
+  const setErrorMode = (v) => setP((x) => ({ ...x, rfid_error_mode: v, confirm_without_readback: false }));
   const toggleCap = (c) => setCaps((x) => (x.includes(c) ? x.filter((y) => y !== c) : [...x, c]));
   const save = async () => {
     if (!caps.length) { setErr("Pilih minimal satu jenis label yang dicetak printer ini."); return; }
     setBusy(true); setErr("");
     try {
       const { data: d } = await axios.put(`${API}/rfid/printers/${deviceId}/profile`,
-        { profile: p, connection: { ...conn, port: Number(conn.port) || 9100 }, capabilities: caps });
+        { profile: { ...p, confirm_without_readback: false }, connection: { ...conn, port: Number(conn.port) || 9100 },
+          capabilities: caps });
       setData(d); onSaved?.(d);
     } catch (e) { setErr(errText(e, "Gagal menyimpan profil.")); } finally { setBusy(false); }
   };
-  const cwrAllowed = p && CONFIRM_WITHOUT_READBACK_MODES.includes(p.rfid_error_mode);
   return (
     <FormModal open onClose={onClose} size="lg" icon={Settings2} testId="printer-profile"
       title={`Profil printer ${data?.name || ""}`} subtitle={data ? `Sidik profil ${data.profile_key} · kalibrasi saat uji meja` : "Memuat…"}
@@ -292,19 +299,10 @@ export function PrinterProfileModal({ deviceId, canConfigure = false, onClose, o
             <KNSelect data-testid="printer-profile-orientation" value={p.orientation || ""} disabled={!canConfigure}
               onValueChange={(v) => set("orientation", v)} options={ORIENTATIONS} />
           </label>
-          <div className="sm:col-span-2 rounded-lg border border-[#F5C2BA] bg-[#FBE9E7] p-2" data-testid="printer-profile-cwr-box">
-            <label className="flex items-center gap-2 font-semibold text-[#C0341D]">
-              <input type="checkbox" data-testid="printer-profile-confirm-without" checked={!!p.confirm_without_readback}
-                disabled={!canConfigure || (!cwrAllowed && !p.confirm_without_readback)}
-                onChange={(e) => set("confirm_without_readback", e.target.checked)} />
-              Tanpa laporan encode: anggap chip tertulis bila printer tidak melapor galat
-            </label>
-            <p className="mt-1 text-[10.5px] text-[#C0341D]" data-testid="printer-profile-cwr-warning">
-              BERBAHAYA — biarkan MATI. Tanpa baca balik ERP tidak bisa membuktikan chip tertulis: label VOID / chip kosong
-              bisa tercatat sukses. Hanya boleh bila mode galat P atau E (printer berhenti saat encode gagal) dan sudah
-              dibuktikan di uji meja; jangan dinyalakan pada uji pertama.
-              {!cwrAllowed && " Saat ini mode galat N — opsi dikunci."}</p>
-          </div>
+          {/* PRN-ERP M5 — "anggap chip tertulis tanpa laporan encode" DIHAPUS untuk label RFID (mode galat apa pun). */}
+          <p className="sm:col-span-2 rounded-lg bg-[#F7F7F9] p-2 text-[11px] text-[#3C3C43]" data-testid="printer-profile-chip-rule">
+            Chip baru dianggap tertulis bila printer membaca balik EPC yang sama (^HV). Tanpa baca balik, label tercatat
+            "tidak pasti" dan diputuskan lewat Tinjau dengan pindaian C5 — tidak ada pilihan "anggap tertulis".</p>
           <label className="flex items-center gap-2">
             <input type="checkbox" data-testid="printer-profile-media-rfid" checked={!!p.media_rfid} disabled={!canConfigure}
               onChange={(e) => set("media_rfid", e.target.checked)} />

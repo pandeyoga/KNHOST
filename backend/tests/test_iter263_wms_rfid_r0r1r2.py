@@ -227,7 +227,10 @@ class TestR1PrintVerify:
         assert "^RFW" not in body and "^FXTANPA CHIP" in body, f"unduhan masih menulis chip: {body[:200]}"
         assert body.count("^XA") >= len(STATE["rolls"]), "ZPL harus 1 label per item"
         detail = admin.get(f"{BASE}/api/rfid/print-jobs/{STATE['job']['id']}", timeout=90).json()
-        assert all("^RFW,H" in i.get("zpl", "") for i in detail["items"]), "payload connector tanpa ^RFW,H"
+        assert all("zpl" not in i for i in detail["items"]), "PRN-ERP M9 — rincian job pengguna tanpa ZPL ber-^RFW"
+        import _pa_seed
+        doc = _pa_seed._db().rfid_print_jobs.find_one({"id": STATE["job"]["id"]}, {"_id": 0, "items.zpl": 1})
+        assert all("^RFW,H" in i.get("zpl", "") for i in doc["items"]), "payload connector tanpa ^RFW,H"
 
     def test_mark_printed(self, admin):
         if "job" not in STATE:
@@ -249,10 +252,17 @@ class TestR1PrintVerify:
         sid = sess["id"]
         STATE["sess"] = sid
 
+        # PRN-ERP I2 — kecocokan verifikasi cetak hanya dari bacaan PERANGKAT; pindaian disetor fixed reader uji
+        # (/rfid/ingest). EPC yang ditempel di layar = catatan (manual_only), tidak mencocokkan.
+        import _pa_seed
+        from _device_scan import device_scan
+        mdb = _pa_seed._db()
+        t = admin.post(f"{BASE}/api/rfid/verify-sessions/{sid}/scan", json={"epcs": STATE["epcs"][:1]}, timeout=90).json()
+        assert t["matched_count"] == 0 and t["manual_only"] == [STATE["epcs"][0].upper()], t
+
         # partial scan (hanya bila job punya >1 item)
         if n > 1:
-            p = admin.post(f"{BASE}/api/rfid/verify-sessions/{sid}/scan",
-                           json={"epcs": [STATE["epcs"][0]]}, timeout=90)
+            p = device_scan(f"{BASE}/api", mdb, sid, [STATE["epcs"][0]])
             assert p.status_code == 200, p.text[:300]
             prog = p.json()
             assert prog["matched_count"] == 1, prog
@@ -261,13 +271,11 @@ class TestR1PrintVerify:
             assert prog["extra"] == []
 
         # unknown EPC → extra
-        e = admin.post(f"{BASE}/api/rfid/verify-sessions/{sid}/scan",
-                       json={"epcs": ["DEADBEEFDEADBEEFDEADBEEF"]}, timeout=90).json()
+        e = device_scan(f"{BASE}/api", mdb, sid, ["DEADBEEFDEADBEEFDEADBEEF"]).json()
         assert e["extra"] == ["DEADBEEFDEADBEEFDEADBEEF"], e["extra"]
 
         # scan semua EPC yang diharapkan
-        f = admin.post(f"{BASE}/api/rfid/verify-sessions/{sid}/scan",
-                       json={"epcs": STATE["epcs"]}, timeout=90).json()
+        f = device_scan(f"{BASE}/api", mdb, sid, STATE["epcs"]).json()
         assert f["missing"] == [] and f["matched_count"] == n
 
         c = admin.post(f"{BASE}/api/rfid/verify-sessions/{sid}/complete", timeout=90)

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FileText, CheckCircle, XCircle, AlertCircle, Receipt, Ban, FileEdit, PackageCheck, Printer, ListOrdered } from "lucide-react";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { taxBreakdownRows } from "../../../utils/taxBreakdown";
+import { queuedLabelText } from "../../../utils/labelQueue";
 import { can, roleLabel } from "../../../config/roles";
 import { useCanDecideMap } from "../../../hooks/useCanDecide";
 import { ownBlocked, poDecideParams } from "./poDecide";
@@ -49,7 +50,7 @@ function PrintPoLabelsButton({ po, tp }) {
       setRolls(data);
       if (!data.count) { setInfo("Belum ada roll yang diterima dari PO ini."); return; }
       const r = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: data.rolls.map((x) => x.id), kind: "qr_label", source: `po:${po.id}` });
-      setInfo(`Antrean ${r.data.job_number} · ${r.data.item_count} label menunggu printer gudang.`);
+      setInfo(queuedLabelText(r.data));   // PRN-ERP M14
     } catch (e) { const d = e.response?.data?.detail; setInfo((d && (d.message || d)) || "Gagal mengantrekan label."); } finally { setBusy(false); }
   };
   return (

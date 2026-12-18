@@ -11,6 +11,7 @@ import { formatDateTime, formatQty } from "../../../utils/formatters";
 import { entityShortFromCtx } from "../../../utils/entityLabel";
 import { RollStatusBadge } from "../../wms/inventory/inventoryConstants";
 import { reprintRollLabel, printRollLabelsBulk } from "../../../utils/rollLabels";
+import { queuedLabelText } from "../../../utils/labelQueue";
 import LotGenealogyTree from "./LotGenealogyTree";
 import LotRecallPanel from "./LotRecallPanel";
 import { LotSourcePill, LotStatusPill } from "./LotParts";
@@ -64,7 +65,7 @@ export default function LotDetailPanel({
     setQueueBusy(true); setQueueInfo("");
     try {
       const { data } = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: (lot?.rolls || []).map((r) => r.id), kind: "qr_label", source: `lot:${lot?.id}` });
-      setQueueInfo(`Antrean ${data.job_number} · ${data.item_count} label.`);
+      setQueueInfo(queuedLabelText(data, "."));   // PRN-ERP M14
     } catch (e) { const d = e.response?.data?.detail; setQueueInfo((d && (d.message || d)) || "Gagal mengantrekan."); }
     finally { setQueueBusy(false); }
   };
