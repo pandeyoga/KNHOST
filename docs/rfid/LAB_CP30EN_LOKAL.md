@@ -1,0 +1,300 @@
+# Uji meja & uji lab printer label RFID Chainway CP30EN dengan ERP lokal (runbook)
+
+Berlaku untuk **KN Printer Connector 0.2.0-kesiapan** (`middleware/printer-connector/`) dan ERP lokal
+(`docker-compose.dev.yml`). Disusun 18 Des 2026 dari audit pra-perangkat (`audit-printer.md` §3 & §5) dan riset
+CP30EN. Latar: `docs/rfid/hasil/PREP-F-PRINTER-CP30EN.md` (§8 asumsi A1–A6, §11 daftar uji meja) dan README connector.
+Keputusan pemilik yang mengikat: `docs/rfid/KEPUTUSAN_GATE_RFID.md` §1 (CP30EN × 2, label 70 × 22 mm, LAN ke PC
+gudang, EPC dibuat sistem lalu ditulis ke chip).
+
+**Belum ada yang terbukti di unit ini.** Tidak ada sumber yang menyebut CP30EN menjawab `~HS/~HQES/~HI` berformat
+Zebra atau mengembalikan `^HV` lewat TCP. Karena itu tiga tahap, jangan dibalik:
+1. **Probe mentah** (§3) — perintah satu per satu ke printer dengan `probe`, tanpa connector dan tanpa ERP. Menjawab
+   A1–A3 dan menentukan `status_mode`.
+2. **Gladi dengan simulator** (§5, opsional) — alur ERP lokal ↔ connector tanpa printer.
+3. **Uji lab ERP** (§6–§8) — connector ↔ ERP lokal ↔ CP30EN, satu label per job.
+
+Semua perintah laptop di bawah dijalankan di **PowerShell** dari **root repo** kecuali disebut lain. Fungsi `PRB` dan
+variabel `$env:KN_PRN_LAB_KEY` hanya berlaku di jendela tempat dibuat — jendela baru: jalankan lagi barisnya.
+`-B` di setiap `python` supaya tidak ada `__pycache__` di repo.
+
+## 0. Yang disiapkan & yang tidak boleh
+
+| Barang | Catatan |
+|---|---|
+| CP30EN + adaptor daya | Catat model, serial, firmware, dpi (203/300), modul RFID dan **varian frekuensi** (Indonesia: 920–925 MHz) dari label/menu. |
+| Gulungan label 70 × 22 mm berinlay + ribbon | Label berinlay umumnya *thermal transfer* (ber-ribbon). 22 mm hanya 2 mm di atas panjang minimum printer — kalibrasi gap bisa rewel. |
+| Kabel LAN | Laptop ↔ printer langsung. CP30EN unit kita tanpa WiFi. |
+| Laptop | Port Ethernet (atau adaptor USB-LAN), Docker (ERP lokal), **Python 3.11+** (`python --version`). |
+| Chainway C5 | Aplikasi KN terpasang & login ke ERP lokal — untuk membaca chip dan verifikasi. |
+| 3–5 roll uji tanpa tag | Di gudang lab ERP lokal. |
+| Daftar EPC uji | 24 hex, **unik**, awalan `FFFF` (ERP selalu membuat `E2…`, jadi tidak pernah bentrok): `FFFF261218` + 14 digit urut, mis. `FFFF26121800000000000001`, `…02`, … Satu EPC = satu label, jangan dipakai ulang. |
+
+**Jangan:**
+- **"Unduh ZPL"** job ERP lalu mengirimnya manual — job yang sama juga akan dicetak connector → EPC sama di dua chip.
+  Jangan pula mengirim "ZPL contoh" profil (EPC contoh `E2000…12345678`) berkali-kali. Untuk blok RFID pakai EPC uji
+  `FFFF…` di atas.
+- Menyalakan **"Tanpa laporan encode: anggap chip tertulis"** di profil printer — label VOID dinyatakan sukses.
+- Menjalankan `probe`/`check` ke printer saat `run` sedang mencetak. Connector menolaknya sendiri bila memakai
+  `--config`; jangan memaksa lewat `--host`.
+- Menonaktifkan perangkat di ERP untuk menghentikan cetak — **hentikan connector** (Ctrl+C). Hasil yang belum terkirim
+  tetap disimpan, tetapi label baru tidak dimulai sampai perangkat aktif lagi.
+- Menghapus ledger / mengganti `data_dir` / memakai config lain di tengah uji: itu instance connector baru, dan ERP
+  menolak klaim instance baru selama instance lama masih terlihat (≤ 2 menit, `instance_blocked`). Pakai **satu config
+  yang sama** untuk `check`, `run`, `ledger`, `probe`.
+- Dua jendela `run` untuk printer yang sama, atau `run` manual bersamaan dengan layanan NSSM.
+- Lebih dari satu perangkat ERP untuk satu printer fisik. Key hilang = **Ganti Kunci**, bukan perangkat baru.
+- Membawa label uji ke gudang. Semua label uji (teks, `FFFF…`, VOID, tidak pasti) dimusnahkan sesudah dicatat.
+
+## 1. Jaringan laptop ↔ printer (LAN langsung, IP statis)
+
+Kabel langsung tidak punya DHCP, jadi kedua sisi diberi IP statis jaringan lokal.
+
+Laptop (**PowerShell Administrator**):
+```powershell
+Get-NetAdapter                                     # nama adaptor kabel, mis. "Ethernet" atau "Ethernet 2"
+New-NetIPAddress -InterfaceAlias "Ethernet" -IPAddress 192.168.50.1 -PrefixLength 24
+```
+Printer (layar sentuh): menu antarmuka/jaringan → Ethernet → IP statis **192.168.50.2**, mask **255.255.255.0**,
+gateway kosong atau 192.168.50.1. Nama menu persis belum diketahui (utilitas Chainway menyebut
+*Printer Interface → ETH → Config*) — catat jalurnya di lembar §9.
+
+Cek dari laptop:
+```powershell
+Test-NetConnection 192.168.50.2 -Port 9100        # TcpTestSucceeded : True
+```
+**STOP S1:** `False` → periksa kabel, IP kedua sisi, antarmuka ETH di menu printer. Jangan lanjut.
+
+## 2. Kalibrasi di menu printer (label + RFID)
+
+Menurut panduan pihak ketiga (belum dicek di unit ini), urutannya:
+1. *Settings → Printer Setup*: metode cetak **TT** (ber-ribbon) atau DT sesuai media. Catat rotasi bawaan (panduan
+   menyebut **180°** — bisa membalik tata letak).
+2. Bila ada pilihan bahasa/emulasi: **ZPL** (catat nilai asal).
+3. *Settings → Label Setup*: tipe **GAP LABEL** → **Label Calibration**.
+4. *Settings → RFID Setup → Calibration* — **ulangi setiap ganti gulungan tag**.
+5. Cetak halaman uji mandiri dari menu (identitas, firmware, IP).
+
+## 3. Probe mentah (sebelum connector)
+
+Dari folder connector, satu perintah per langkah, jangan digabung. Salin keluaran `repr` dan heksa **apa adanya** ke
+lembar §9 (tafsiran "format Zebra" di bawahnya hanya bantuan — yang mengikat adalah bita mentahnya).
+```powershell
+cd middleware\printer-connector
+function PRB { python -B -m kn_printer_connector probe --host 192.168.50.2 @args }
+New-Item -ItemType Directory -Force C:\KN\printer-lab | Out-Null
+```
+
+| # | Perintah | Yang dicari |
+|---|---|---|
+| 3.1 | `PRB --perintah "~HI"` | Zebra: satu bingkai STX…ETX `model,versi,dpi,memori` |
+| 3.2 | `PRB --perintah "~HS"` | Zebra: **tiga** bingkai STX…ETX (kertas habis, jeda, format di buffer, kepala terbuka, sisa label) |
+| 3.3 | `PRB --perintah "~HQES"` | `PRINTER STATUS … ERRORS: … WARNINGS: …` (boleh tidak ada bila 3.2 menjawab) |
+| 3.4 | label teks **tanpa RFID** (berkas di bawah) | label keluar; ukuran 70 mm, arah (rotasi?), posisi, QR terbaca HP & C5 |
+| 3.5 | label teks + `~HS` dalam satu kiriman | apakah `~HS` langsung menunjukkan format di buffer / sisa label ≠ 0 (A3) |
+| 3.6 | blok RFID dengan EPC uji, `--tunggu 10` | label keluar, chip berisi EPC uji (cek C5), `EPC[…]` kembali di soket? |
+| 3.7 | (A6) dua koneksi bersamaan | koneksi kedua diterima? koneksi pertama diputus? |
+
+Berkas untuk 3.4 dan 3.5 (203 dpi; 300 dpi: `^PW827^LL260`):
+```powershell
+Set-Content -Encoding ascii -Path C:\KN\printer-lab\uji_teks.zpl -Value '^XA^CI28^PW559^LL176^FO20,20^A0N,30,24^FDUJI TEKS 1^FS^FO20,70^BQN,2,4^FDMA,RL-UJI-0001^FS^PQ1^XZ'
+Set-Content -Encoding ascii -Path C:\KN\printer-lab\uji_teks_hs.zpl -Value '^XA^CI28^PW559^LL176^FO20,20^A0N,30,24^FDUJI TEKS 2^FS^PQ1^XZ~HS'
+PRB --berkas C:\KN\printer-lab\uji_teks.zpl --tunggu 5
+PRB --berkas C:\KN\printer-lab\uji_teks_hs.zpl --tunggu 5
+```
+Varian tata letak penuh: salin **ZPL contoh** dari *Profil & kalibrasi* ke berkas, **hapus** baris `^RS…`, `^RFW…`,
+`^RFR…`, `^HV…`, lalu kirim dengan `--berkas`. `probe` menolak berkas yang masih berisi `^RFW` (tulis chip).
+
+Berkas untuk 3.6 — ganti `<EPC uji>` dengan EPC `FFFF…` berikutnya dari daftar, **satu label baru tiap kali**:
+```powershell
+$EPC = "FFFF26121800000000000001"
+Set-Content -Encoding ascii -Path C:\KN\printer-lab\uji_rfid.zpl -Value "^XA^CI28^PW559^LL176^RS8,,,1,N^RFW,H^FD$EPC^FS^RFR,H^FN9^FS^FH_^HV9,24,EPC[,]_0D_0A,L^FS^FO20,20^A0N,30,24^FDRFID $($EPC.Substring(16))^FS^PQ1^XZ"
+PRB --berkas C:\KN\printer-lab\uji_rfid.zpl --tunggu 10 --izinkan-tulis-chip
+```
+Baca chip label itu dengan C5 (mis. sesi *Stock Opname RFID* di gudang lab — EPC uji muncul sebagai tak dikenal —
+atau alat baca bawaan C5) dan catat EPC yang terbaca **persis** (24 hex? ada PC bits di depan? terpotong?). Uji juga
+satu label **tanpa chip / inlay rusak** (bila ada) untuk melihat VOID dan balasannya.
+
+Untuk 3.7: jendela 1 `PRB --perintah "~HS" --tunggu 20` (koneksi dibiarkan terbuka), segera jendela 2
+`PRB --perintah "~HS"`. Catat apakah jendela 2 tersambung & dijawab, dan apakah jendela 1 terputus.
+
+**Titik STOP:**
+- **S2 — `~HS` tidak dijawab / bukan 2–3 bingkai STX…ETX** (3.2): connector bawaan (`status_mode: "hs"`) **tidak
+  akan pernah mencetak** dan tidak mengklaim job (aman, tetapi buntu). Lanjut dengan `"status_mode": "none"` di config
+  §6 — **jangan mengubah kode**. Pada mode `none` printer tidak ditanya status apa pun, cetak dinilai hanya dari
+  balasan `^HV`, label teks selalu "tidak pasti".
+- **S3 — label teks 3.4 tidak keluar / isi berupa teks ZPL mentah / sampah**: printer tidak memakai emulasi ZPL.
+  **STOP & ASK** (arsitektur TSPL/driver Windows = keputusan pemilik).
+- **S4 — 3.6: label keluar tetapi C5 tidak membaca EPC uji** (EPC pabrik / kosong): perintah RFID ZPL tidak berlaku.
+  Ulangi sekali sesudah RFID Calibration; tetap gagal → **STOP & ASK**.
+- **S5 — 3.6: `EPC[…]` tidak pernah kembali dalam 10 dtk** (tetapi C5 membaca EPC uji dengan benar): connector tetap
+  bisa dipakai, tetapi **setiap label RFID akan "tidak pasti"** (chip tidak terbukti oleh printer). Label diverifikasi
+  dengan C5 lewat jalur tindak lanjut ERP (§8). Catat; **jangan** menyalakan "anggap tertulis".
+- **S6 — EPC yang dibaca C5 / balasan `EPC[…]` berbeda dari EPC uji** (PC bits, terpotong, terbalik): connector akan
+  menilai **semua** label "gagal". **STOP & ASK**.
+
+## 4. ERP lokal & perangkat printer
+
+```powershell
+docker compose -f docker-compose.dev.yml up -d
+```
+Backend dev terikat **`127.0.0.1:8001`** (`docker-compose.dev.yml`) → **connector harus jalan di laptop yang sama**,
+`erp_url` `http://localhost:8001/api` (connector menerima `http://` hanya untuk localhost/IP LAN). Login web
+`http://localhost:3000` sebagai admin (sandi akun demo: `docs/LOCAL_DEV.md`).
+
+1. **Antrean bersih dulu.** Begitu `run` jalan dengan ledger kosong, connector langsung mengklaim job terbuka
+   **tertua** di gudang printer — termasuk job lama sisa uji. Pilih gudang lab tanpa job terbuka (*Tag RFID →
+   Antrean Printer*, saringan "Sedang berjalan" = 0), atau batalkan job/label yang masih menunggu dengan tombol
+   **Batalkan** di Antrean Printer, atau pulihkan data acuan (`bash scripts/dev_restore_demo.sh` di Git Bash —
+   **menghapus DB lokal**, keputusan pemilik).
+2. **Daftarkan printer**: *Pengaturan → Perangkat RFID → Perangkat Baru* → tipe *Printer RFID (cetak tag)*, gudang
+   lab → **Buat Kunci** → salin key (tampil sekali) ke pengelola sandi.
+3. **Kemampuan RFID saja**: *Tag RFID → Antrean Printer → kartu printer → Profil & kalibrasi* → **Kemampuan**: centang
+   hanya **RFID** (tanpa QR — job Label QR 58 × 40 tidak boleh ke media 70 × 22). Bila ERP lokal belum punya kotak
+   centang itu, pakai API (PowerShell; tambah header `X-Entity-Id` bila ditolak karena entitas):
+   ```powershell
+   $api = "http://localhost:8001/api"
+   $tok = (Invoke-RestMethod -Method Post "$api/auth/login" -ContentType "application/json" -Body (@{email="admin@kainnusantara.id"; password="<sandi akun demo>"} | ConvertTo-Json)).token
+   $h = @{ Authorization = "Bearer $tok" }
+   (Invoke-RestMethod "$api/rfid/devices" -Headers $h).devices | ? type -eq printer | select id, code, name, warehouse_id
+   $dev = "<id printer>"; $cur = Invoke-RestMethod "$api/rfid/printers/$dev/profile" -Headers $h
+   $body = @{ profile = $cur.profile; connection = $cur.connection; capabilities = @("rfid") } | ConvertTo-Json -Depth 6
+   Invoke-RestMethod -Method Put "$api/rfid/printers/$dev/profile" -Headers $h -ContentType "application/json" -Body $body
+   ```
+4. **Profil & kalibrasi**: dpi sesuai unit; laporan encode **`hv`** bila 3.6 mengembalikan `EPC[…]`, selain itu tetap
+   `hv` (hasil = tidak pasti, aman); percobaan encode **1**; mode galat **N**; posisi inlay kosong (bawaan printer)
+   sampai RFID Calibration terbukti; "anggap tertulis" **mati**. Perubahan profil hanya berlaku untuk job yang belum
+   diklaim.
+
+## 5. Gladi dengan simulator (opsional, tanpa printer)
+
+Jendela 1 (dari `middleware\printer-connector`):
+```powershell
+python -B simulator\zpl_printer_sim.py --port 9101            # tambah --status-mute untuk gladi mode none
+```
+Config gladi = config §6 dengan `"host": "127.0.0.1", "port": 9101` (dan `"status_mode": "none"` bila
+`--status-mute`), `data_dir` **terpisah** (mis. `C:\KN\printer-lab\gladi`). Membuktikan alur ERP lokal ↔ connector
+sebelum perangkat. Simulator bukan bukti perilaku CP30EN. Hapus folder gladi sesudahnya; jangan dipakai untuk §6.
+
+## 6. Connector di laptop
+
+Config di luar repo, `C:\KN\printer-lab\config.json` (`status_mode` dari hasil §3: `"hs"` bila 3.2 menjawab tiga
+bingkai, selain itu `"none"`):
+```json
+{"erp_url": "http://localhost:8001/api", "data_dir": "C:\\KN\\printer-lab\\data", "log_level": "INFO",
+ "http_timeout_s": 15,
+ "printers": [{"name": "CP30EN-LAB-1", "host": "192.168.50.2", "port": 9100, "status_mode": "hs",
+               "device_key_env": "KN_PRN_LAB_KEY"}]}
+```
+```powershell
+cd middleware\printer-connector
+$env:KN_PRN_LAB_KEY = "<key>"
+python -B -m kn_printer_connector check  --config C:\KN\printer-lab\config.json
+python -B -m kn_printer_connector run    --config C:\KN\printer-lab\config.json     # jendela sendiri; Ctrl+C berhenti
+```
+`check` harus menulis `ERP ok — device … kemampuan ['rfid']`, `ERP telemetri (POST) ok`, lalu `printer: ready`
+(mode `hs`) atau `printer: unknown status_mode none …` (mode `none`). `printer: unknown … tidak menjawab ~HS` pada mode
+`hs` = S2 → ganti ke `none`.
+
+Jendela lain (jangan `check`/`probe` ke printer selama `run` mencetak — `check` otomatis melewati printer):
+```powershell
+python -B -m kn_printer_connector ledger --config C:\KN\printer-lab\config.json
+Get-Content C:\KN\printer-lab\data\logs\connector.log -Tail 50 -Wait
+```
+Ledger: `C:\KN\printer-lab\data\CP30EN-LAB-1\ledger.sqlite3`. Perilaku yang wajar:
+- Printer tidak siap (mode `hs`) → tidak mengklaim job (log `status printer: …`); job tetap "Antre".
+- Peringatan `Instance lain memakai key printer ini …` → ada `run` lain / config lain untuk key ini: hentikan.
+- `Perangkat printer ditolak ERP (401/403 …)` → key salah atau perangkat nonaktif: label baru tidak dimulai, hasil
+  disimpan; perbaiki key / aktifkan perangkat, connector lanjut sendiri.
+
+## 7. Job uji — satu label per job selama kalibrasi
+
+*Tag RFID → Cetak & Verifikasi* → gudang lab → centang **1 roll** → **Print Job (1)**. Satu label per job supaya tiap
+perubahan profil diuji di job baru. Amati di *Antrean Printer*: status job, bukti per label (sumber, EPC baca balik,
+detail), kartu kesehatan printer/connector; di log connector: `klaim job …`, `label …: cetak=… encode=…`. Catat waktu
+dari klaim sampai hasil (mode `hs` dengan `^HV`: ± 1–3 dtk; tanpa `^HV`: ± 3,5 dtk "tidak pasti"; mode `none`:
+`settle_s` 4 dtk).
+
+Hasil yang mungkin per label RFID:
+
+| Keadaan printer | Hasil di ERP |
+|---|---|
+| `^HV` kembali dengan EPC label itu | **Tercetak & chip terkonfirmasi** |
+| `^HV` kembali kosong / EPC lain | **Gagal** (VOID) — musnahkan |
+| `^HV` tidak pernah kembali (S5) | **Tidak pasti** → verifikasi C5 (§8) |
+| Hanya balasan basi label sebelumnya | **Tidak pasti** (ditandai "basi" di bukti), bukan gagal |
+| Koneksi putus / connector dihentikan paksa / galat connector sesudah kirim | **Tidak pasti**, tidak pernah dicetak ulang otomatis |
+| Mode `hs`: printer tidak pernah terlihat sibuk dan tanpa balasan | cetak **tidak pasti** |
+
+## 8. Tindak lanjut & verifikasi C5
+
+- Job yang semua labelnya terkonfirmasi → C5 *Verifikasi cetak* → pilih job → pindai label → selesai.
+- Label **tidak pasti** (S5 atau gangguan): dengan perbaikan ERP kesiapan-printer, job ber-label tindak lanjut RFID
+  juga muncul di C5 *Verifikasi cetak*; label itu tampil sebagai **periksa**. Pindai dengan C5 → EPC yang terbaca
+  perangkat menjadi bukti → di web *Antrean Printer → Perlu tindak lanjut → Tinjau* → **Tercetak & chip terbaca**
+  (keputusan operator, tidak otomatis). EPC yang diketik/ditempel manual **bukan** bukti.
+- Label **gagal** / VOID → musnahkan; di ERP *Cetak ulang dengan EPC baru* bila roll masih butuh label.
+
+## 9. Lembar catat per asumsi
+
+Isi satu baris per pengamatan; lampirkan keluaran `probe` (repr + heksa) dan potongan `connector.log`.
+
+| # | Asumsi | Diuji di | Hasil mentah | Kesimpulan |
+|---|---|---|---|---|
+| A1 | ZPL lewat TCP 9100; `~HS`/`~HQES`/`~HI` berformat Zebra | §1, 3.1–3.3 | | `status_mode` = hs / none |
+| A2 | `^RS8`, `^RFW,H`, `^RFR,H`+`^HV` (balasan `EPC[…]` di soket yang sama); gagal encode = VOID | 3.6, §7 | | `encode_report` = hv / tidak pasti |
+| A3 | `~HS` langsung menunjukkan format yang baru diterima | 3.5, §7 (bukti `busy_observed`) | | |
+| A4 | Lebar huruf font 0 ≈ 0,62 × lebar; QR v1–2 terbaca di 15–16 mm; `^CI28` & `^FDMA,` diterima | 3.4, §7 | | |
+| A5 | Media 70 × 22 berinlay, satu label per item; posisi inlay `^RS p`; rotasi | §2, 3.4, 3.6 | | |
+| A6 | Satu koneksi TCP sekaligus cukup; perilaku koneksi kedua | 3.7 | | |
+
+Catat juga: identitas unit (model, serial, firmware, dpi, varian frekuensi, modul RFID), jalur menu IP & kalibrasi,
+waktu per label, label VOID, EPC terbaca C5 per label uji, keterbacaan QR/teks, dan butir PREP-F §11. Bandingkan
+dengan tabel perilaku di audit (`audit-printer.md` §3).
+
+## 10. Berhenti & bersih
+
+1. **Ctrl+C** di jendela `run`. Label yang sedang dicetak ditunggu selesai dan dicatat (≤ 45 dtk) — tunggu sampai log
+   menulis `selesai`. Menutup jendela paksa di tengah label = label itu "tidak pasti" saat start berikut.
+2. `ledger` → `pending_results` harus **0** (bila belum: jalankan `run` lagi sebentar sampai terkirim).
+3. Job/label lab yang masih menunggu: **Batalkan** di Antrean Printer.
+4. Musnahkan semua label uji. Simpan `C:\KN\printer-lab\` (ledger + log = bukti uji) sampai lembar §9 selesai.
+5. Kembalikan adaptor laptop ke DHCP (PowerShell Administrator):
+   ```powershell
+   Remove-NetIPAddress -InterfaceAlias "Ethernet" -IPAddress 192.168.50.1 -Confirm:$false
+   Set-NetIPInterface -InterfaceAlias "Ethernet" -Dhcp Enabled
+   ```
+
+## 11. Produksi (PC gudang) — ringkas
+
+- **Python 3.11+ "Install for all users"** (`C:\Program Files\Python311\python.exe`); folder kode mis.
+  `C:\KN\printer-connector`; config `C:\ProgramData\KN-Printer-Connector\config.json`.
+- `erp_url` **`https://<domain VPS>/api`** — `http://` ke domain ditolak connector (Caddy mengalihkan dan semua POST
+  gagal); `verify_tls: true`; **jam Windows tersinkron** (`w32tm /query /status` — TLS gagal bila jam meleset); bila
+  ada proksi: `HTTPS_PROXY` di lingkungan layanan.
+- IP printer lewat DHCP reservation di router gudang; `status_mode` sesuai hasil uji meja.
+- Pasang layanan (PowerShell Administrator, dari folder kode):
+  ```powershell
+  .\install\install-service-nssm.ps1 -Python "C:\Program Files\Python311\python.exe" -Nssm "C:\Tools\nssm.exe"
+  C:\Tools\nssm.exe set KNPrinterConnector AppEnvironmentExtra KN_PRN_RCM1_KEY=<key-1> KN_PRN_SOR1_KEY=<key-2>
+  Start-Service KNPrinterConnector
+  ```
+  Skrip membuat folder `<data_dir>\logs` sendiri. **Semua key dalam satu perintah** `AppEnvironmentExtra` (perintah
+  kedua menimpa yang pertama).
+- `check`/`ledger` dari **PowerShell Administrator** (isi `$env:<variabel key>` di jendela itu untuk `check`).
+- **Jangan pernah** menjalankan `run` manual bersamaan dengan layanan. Menghentikan printer = `Stop-Service`, bukan
+  menonaktifkan perangkat. Update = hentikan layanan, ganti folder kode, `data_dir` dibiarkan, jalankan lagi.
+
+## 12. Gangguan
+
+| Gejala | Tindakan |
+|---|---|
+| `check`: `ERP GAGAL … REDIRECT … mengalihkan` | `erp_url` salah skema/alamat — pakai alamat akhir `https://…/api` |
+| `check`: `ERP GAGAL (POST telemetri)` padahal GET ok | proksi/firewall menolak POST — periksa proksi, `HTTPS_PROXY` |
+| `check`: `printer: offline … tidak tersambung` | §1 (kabel, IP, `Test-NetConnection … -Port 9100`) |
+| `check` (mode hs): `printer: unknown … tidak menjawab ~HS` | S2 → `"status_mode": "none"` |
+| `run` tidak pernah mengklaim job | printer tidak siap (mode hs), kemampuan printer tidak cocok jenis job, atau gudang printer ≠ gudang job |
+| Log: `Instance lain memakai key printer ini` | ada connector lain dengan key sama (jendela lain / layanan / config lain) — hentikan salah satu |
+| Log: `Perangkat printer ditolak ERP (401 …)` / `(403 …)` | key salah (Ganti Kunci → perbarui `$env:…`) / perangkat nonaktif (Aktifkan) |
+| Semua label "tidak pasti" | S5 (`^HV` tidak kembali) atau printer tidak pernah terlihat sibuk — verifikasi C5 (§8) |
+| Semua label "gagal" | S6 (EPC baca balik berbeda) — STOP & ASK |
+| `ledger`/`check`: ledger tidak terbuka | jalankan PowerShell sebagai Administrator (ledger layanan milik SYSTEM) |
