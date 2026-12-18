@@ -94,8 +94,9 @@ def _check(cfg: ConnectorConfig) -> int:
                 ok = ok and st.reachable
             if erp_ok and not running:
                 # K12: POST juga dicoba — pengalihan http→https / proksi yang menolak POST terlihat di sini
-                body = {"connector": {"version": VERSION, "host": socket.gethostname(), "instance_id": led.instance_id(),
-                                      "mode": "check", "status_mode": p.status_mode, "ledger": led.counts()},
+                body = {"connector": {"version": VERSION, "host": socket.gethostname(),
+                                      "instance_id": led.instance_id(), "mode": "check",
+                                      "status_mode": p.status_mode, "ledger": led.counts()},
                         "printer": {**st.as_telemetry(), "status_mode": p.status_mode}}
                 try:
                     erp.telemetry(body)

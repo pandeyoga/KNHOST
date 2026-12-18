@@ -317,7 +317,8 @@ class PrinterWorker(threading.Thread):
                         return sent
                     if e.code in RESULT_FINAL:
                         for r in chunk:
-                            self.ledger.transition(job_id, r["item_id"], attempt_id, L.REPORTED, from_states=[L.OUTCOME],
+                            self.ledger.transition(job_id, r["item_id"], attempt_id, L.REPORTED,
+                                                   from_states=[L.OUTCOME],
                                                    last_error=f"ditolak ERP {e.status} {e.code}: {e.message}"[:300])
                         self.ledger.log("ERROR", f"hasil ditolak final oleh ERP: {e}", job_id)
                         self.log.error("hasil job %s ditolak final (%s) — bukti tetap di ledger", job_id, e.code)

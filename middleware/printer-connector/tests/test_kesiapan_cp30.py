@@ -358,7 +358,8 @@ def test_lease_renewed_during_long_pause(tmp_path, sim):
     def watch():
         while not stop.is_set():
             ls = job.get("lease")
-            if ls and any(i["status"] == "started" for i in job["items"]) and ls["expires"] < datetime.now(timezone.utc):
+            started = any(i["status"] == "started" for i in job["items"])
+            if ls and started and ls["expires"] < datetime.now(timezone.utc):
                 expired.append(time.monotonic())
             time.sleep(0.05)
 
@@ -440,7 +441,8 @@ def test_stop_lets_inflight_label_finish(tmp_path):
         w.stop()
         t.join(15)
         assert not t.is_alive()
-        assert erp.statuses(job["id"]) == ["confirmed", "pending", "pending"]   # label berjalan selesai, bukan "tidak pasti"
+        # label yang sedang berjalan selesai dan dicatat terkonfirmasi, bukan "tidak pasti"
+        assert erp.statuses(job["id"]) == ["confirmed", "pending", "pending"]
         assert sim.received == 1
         w.close()
     finally:

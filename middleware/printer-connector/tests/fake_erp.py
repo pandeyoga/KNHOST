@@ -215,7 +215,8 @@ class FakeErp:
                 it = next(i for i in j["items"] if i["item_id"] == r["item_id"])
                 prev = next((x for x in it["results"] if x["result_event_id"] == r["result_event_id"]), None)
                 if prev:
-                    acks.append({"item_id": it["item_id"], "result_event_id": r["result_event_id"], "status": "duplicate"})
+                    acks.append({"item_id": it["item_id"], "result_event_id": r["result_event_id"],
+                                 "status": "duplicate"})
                     continue
                 if it["attempt_id"] != attempt_id:
                     acks.append({"item_id": it["item_id"], "status": "rejected", "error": {"code": "ATTEMPT_MISMATCH"}})
