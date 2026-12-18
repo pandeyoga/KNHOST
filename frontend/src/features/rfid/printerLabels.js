@@ -164,3 +164,9 @@ export const FOLLOW_UP_CSV_COLUMNS = [
   { key: "warehouse_name", header: "Gudang" },
   { key: "started_at", header: "Mulai dicetak", type: "datetime" },
 ];
+
+/** PRN-LABEL3 — jangkar teks pratinjau = ZPL: elemen rata kanan (`align: "right"`, `block_w`) dirender printer dengan
+ *  `^FB<block_w>,1,0,R` → di SVG jangkar `end` pada tepi kanan blok; selain itu `start` di `x`. */
+export function previewAnchor(e) {
+  return e?.align === "right" && e?.block_w ? { x: e.x + e.block_w, anchor: "end" } : { x: e?.x, anchor: "start" };
+}

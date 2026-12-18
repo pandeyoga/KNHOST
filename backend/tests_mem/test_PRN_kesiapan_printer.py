@@ -46,8 +46,9 @@ async def _tag(db, tid):
 # ═══ Label 70 × 22 — susunan "6 baris terpisah" (pemilik 18 Des) ══════════════════════════════════════════════════
 # Data nyata dari salinan produksi (kn_salin_prod_b): template_name / warna / kode warna / kode lama / grade terisi.
 def _snap(**kw):
+    """Contoh data nyata; asal dikosongkan supaya harapan judul 6 baris tetap (asal diuji terpisah, PRN-LABEL3)."""
     from services import rfid_label_template as tpl
-    return {**tpl.sample_snapshot(), **kw}
+    return {**tpl.sample_snapshot(), "origin_text": "", **kw}
 
 
 VARIAN = [("001", "BIRU", "WP7243"), ("005", "KHAKI", "WP7246"), ("002", "CREAM", "WP7244"), ("004", "PINK", "WP7245")]
@@ -67,21 +68,22 @@ def _baris(lay):
 
 
 def _periksa_tata_letak(lay, s):
-    """Tidak tumpang-tindih, dalam media, huruf ≥ batas terbaca, teks muat lebarnya."""
-    teks = sorted(_baris(lay), key=lambda e: (e["y"], e["x"]))
+    """Tidak tumpang-tindih (kotak perkiraan semua teks, termasuk rata kanan & angka besar), dalam media, huruf ≥ batas
+    terbaca (EPC boleh 18/14), teks muat lebarnya, kolom teks di kanan QR."""
+    from services import rfid_label_template as tpl
+    teks = _baris(lay)
     W, H, m = lay["width_dots"], lay["height_dots"], round(8 * s)
-    for a, b in zip(teks, teks[1:]):
-        if b["y"] == a["y"]:                                             # warna & grade satu baris: tidak beririsan
-            assert a["x"] + len(a["text"]) * a["w"] * 0.62 <= b["x"], (a, b)
-        else:
-            assert b["y"] >= a["y"] + a["h"], (a, b)
-    for e in teks:
-        assert e["h"] >= round(20 * s) and e["w"] >= round(16 * s), e
+    boxes = [(e, tpl.text_box(e)) for e in teks]
+    for i, (ea, a) in enumerate(boxes):
+        for eb, b in boxes[i + 1:]:
+            assert not (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]), (ea, eb)
+    for e, (x1, y1, x2, y2) in boxes:
+        lim = (18, 14) if e["role"] == "epc" else (20, 16)
+        assert e["h"] >= round(lim[0] * s) and e["w"] >= round(lim[1] * s), e
         assert len(e["text"]) * e["w"] * 0.62 <= e["width"] + 1, e
-        assert e["x"] + len(e["text"]) * e["w"] * 0.62 <= W - m + 1, e
-        assert e["y"] + e["h"] <= H - m // 2, e
+        assert x2 <= W - m + 1 and y2 <= H - m // 2, e
     qr = lay["elements"][0]
-    assert all(e["x"] >= qr["x"] + qr["size"] for e in teks)            # kolom teks di kanan QR
+    assert all(b[0] >= qr["x"] + qr["size"] for _, b in boxes)          # kolom teks di kanan QR
 
 
 @pytest.mark.parametrize("dpi", [203, 300])
@@ -96,17 +98,20 @@ def test_PRN_label_6_baris_tanpa_tumpang_tindih(dpi):
         lay = tpl.layout(snap, prof)
         _periksa_tata_letak(lay, s)
         b = {e["role"]: e for e in _baris(lay)}
-        assert list(b) == ["title", "grade", "color", "codes", "roll_no", "lot_qty", "epc"], nama
+        assert list(b) == ["title", "grade", "color", "codes", "roll_no", "qty_big", "lot", "epc"], nama
         assert (b["title"]["text"], b["color"]["text"], b["grade"]["text"]) == (judul, warna, "Grade A"), nama
         assert b["codes"]["text"] == "KSC \u00b7 WP7243 \u00b7 KNPRT0085-X-BIRX-XA-XX-XX"
-        assert (b["roll_no"]["text"], b["lot_qty"]["text"], b["epc"]["text"]) == (
-            "Roll RL-2611-000123", "Lot LOT-2611-0042 | 52,5 yard", "EPC ..12345678")
+        assert (b["roll_no"]["text"], b["lot"]["text"], b["qty_big"]["text"], b["epc"]["text"]) == (
+            "Roll RL-2611-000123", "LOT 7", "52,5 yd", "EPC ..12345678")
         assert b["grade"]["y"] == b["color"]["y"] and b["grade"]["align"] == "right"
-        assert b["grade"]["x"] + b["grade"]["width"] <= lay["width_dots"] - round(8 * s) + 1   # di ujung kanan
-        assert [e["y"] for e in _baris(lay) if e["role"] != "grade"] == sorted({e["y"] for e in _baris(lay)})
+        assert b["qty_big"]["y"] == b["lot"]["y"] and b["qty_big"]["align"] == "right"
+        for k in ("grade", "qty_big"):                                   # rata ke tepi kanan area cetak
+            assert b[k]["x"] + b[k]["block_w"] == lay["width_dots"] - round(8 * s)
+        assert b["qty_big"]["h"] == (56 if dpi == 203 else 83)            # ±7 mm: 176−4−116 / 260−6−171
         z = tpl.render_zpl(snap, prof)
         for e in _baris(lay):                                            # ZPL = tata letak = pratinjau, lewat ^FH_
-            assert f"^FO{e['x']},{e['y']}^A0N,{e['h']},{e['w']}^FH_^FD{zpl_field(e['text'], e['max_chars'])}^FS" in z
+            fb = f"^FB{e['block_w']},1,0,R,0" if e.get("align") == "right" else ""
+            assert f"^FO{e['x']},{e['y']}^A0N,{e['h']},{e['w']}{fb}^FH_^FD{zpl_field(e['text'], e['max_chars'])}^FS" in z
         assert "_C2_B7" in z and "\u00b7" not in z                     # "·" dikirim ter-escape (^CI28 UTF-8)
     # varian warna produk yang sama: baris 1 sama, baris 2/3 membedakan
     labels = [tpl.layout(_snap(color_code=k, color=c, legacy_sku=l, sku=f"KNPRT0085-X-{c[:3]}X-XA-XX-XX"), prof)
@@ -150,13 +155,18 @@ def test_PRN_label_snapshot_lama_tetap_rapi():
         lay = tpl.layout(lama, prof)
         _periksa_tata_letak(lay, s)
         b = {e["role"]: e for e in _baris(lay)}
-        assert list(b) == ["title", "grade", "codes", "roll_no", "lot_qty", "epc"]       # tanpa "Warna -" palsu
+        assert list(b) == ["title", "grade", "codes", "roll_no", "qty_big", "lot", "epc"]   # tanpa "Warna -" palsu
+        assert (b["lot"]["text"], b["qty_big"]["text"]) == ("LOT-1", "12 yd")
         assert b["title"]["text"].endswith("ST 04 KHAKI A") and "18398" in b["title"]["text"]
         assert b["codes"]["text"] == "KNPRT0085-X-KHKX-XA-XX-XX"
         kosong = tpl.layout({"product_name": "Kain lama", "roll_no": "RL-9", "qty": 1, "unit": "m"}, prof)
         _periksa_tata_letak(kosong, s)
         ys = [e["y"] for e in _baris(kosong)]
-        assert [e["role"] for e in _baris(kosong)] == ["title", "roll_no", "lot_qty", "epc"]
+        assert [e["role"] for e in _baris(kosong)] == ["title", "roll_no", "qty_big", "lot", "epc"]
+        assert next(e["text"] for e in _baris(kosong) if e["role"] == "lot") == "LOT-000000"
+        erp = tpl.layout({"product_name": "Kain", "roll_no": "RL-7", "lot": "KANDA/LOT-2612-0007", "qty": 2, "unit": "m"},
+                         prof)                                           # snapshot lama berisi nomor lot ERP: tidak dicetak
+        assert next(e["text"] for e in _baris(erp) if e["role"] == "lot") == "LOT-000000"
         assert ys[1] == ys[0] + round(26 * s) + round(5 * s)                        # dirapatkan, bukan celah
         legacy_item = {"product_name": "Kain lama", "sku": "SKU-L", "roll_no": "RL-8", "qty": 3, "unit": "m",
                        "epc": "E2" + "0" * 22}                                # item tanpa `label` sama sekali
@@ -172,11 +182,12 @@ def test_PRN_label_potong_tengah_tanpa_varian_dan_angka_koma():
     assert [tpl.format_qty_id(q) for q in (52.5, 50, 1234.5, 0.25, 0)] == ["52,5", "50", "1.234,5", "0,25", "0"]
     snap = {**tpl.sample_snapshot(), "qty": 52.5, "unit": "yard"}
     z = tpl.render_zpl(snap, tpl.normalize_profile(None))
-    assert "| 52,5 yard^FS" in z and "52.5" not in z
-    # lot panjang: jumlah (ekor) tetap tercetak
-    lay = tpl.layout({**snap, "lot": "LOT-SUPPLIER-SANGAT-PANJANG-2026-12-0001"}, tpl.normalize_profile(None))
-    lq = next(e for e in lay["elements"] if e.get("role") == "lot_qty")
-    assert lq["text"].endswith("52,5 yard") and lq["cut"]
+    assert ",1,0,R,0^FH_^FD52,5 yd^FS" in z and "52.5" not in z and "yard" not in z
+    # lot panjang: dipotong di kolom kirinya, angka besar tetap utuh dan tidak tertimpa
+    lay = tpl.layout({**snap, "lot_text": "LOT-SUPPLIER-SANGAT-PANJANG-2026-12-0001"}, tpl.normalize_profile(None))
+    lq = next(e for e in lay["elements"] if e.get("role") == "lot")
+    big = next(e for e in lay["elements"] if e.get("role") == "qty_big")
+    assert lq["cut"] and big["text"] == "52,5 yd" and tpl.text_box(lq)[2] < tpl.text_box(big)[0]
 
 
 def test_PRN_label_qr_58x40_menyusut_warna_dan_kode_lama():
@@ -217,7 +228,8 @@ async def test_PRN_label_data_dibekukan_saat_job_dibuat(db):
     r = await roll(db, wh, KSC, product_id=pid, grade="")
     job = await job_rfid(db, wh, KSC, rolls=[r])
     lab = (await item(db, job["id"]))["label"]
-    assert lab["label_v"] == 2 and lab["pt_code"] == "KSC" and lab["grade"] == "A"          # grade roll kosong → produk
+    assert lab["label_v"] == 3 and lab["pt_code"] == "KSC" and lab["grade"] == "A"          # grade roll kosong → produk
+    assert (lab["lot_text"], lab["qty_big"], lab["origin_text"]) == ("LOT-000000", "25,5 yd", "")   # lot ERP tidak
     assert (lab["template_name"], lab["color"], lab["color_code"], lab["legacy_sku"]) == (
         "JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B", "MERAH", "007", "WJ1352")
     z = (await item(db, job["id"]))["zpl"]
@@ -843,8 +855,9 @@ def test_PRN_M11_ekor_warna_grade_dan_presisi_kg():
     assert cut and t.endswith("MERAH MAROON TUA SEKALI / A") and len(t) <= 40      # dulu "…IMPO..A" (warna hilang)
     assert tpl._fmt_qty(12.345, "kg") == "12,345 kg" and tpl._fmt_qty(52.5, "yard") == "52,5 yard"
     assert tpl._fmt_qty(1234.5678, "m") == "1.234,57 m" and tpl._fmt_qty(3, "roll") == "3 roll"
-    lay = tpl.layout({**tpl.sample_snapshot(), "qty": 12.345, "unit": "kg", "kata": "Karung"}, tpl.normalize_profile(None))
-    assert next(e for e in lay["elements"] if e.get("role") == "lot_qty")["text"].endswith("12,345 kg")
+    lay = tpl.layout({**tpl.sample_snapshot(), "qty": 12.345, "unit": "kg", "kata": "Karung", "qty_big": ""},
+                     tpl.normalize_profile(None))                          # tanpa qty_big beku → dihitung dari qty
+    assert next(e for e in lay["elements"] if e.get("role") == "qty_big")["text"] == "12,345 kg"
 
 
 async def test_PRN_M14_job_label_qr_tanpa_printer_qr_diberi_peringatan(db):
@@ -914,3 +927,75 @@ async def test_PRN_salinan_epc_roll_ikut_tag(db):
     doc = await db.inventory_rolls.find_one({"id": r["id"]})
     baru = await db.rfid_tags.find_one({"id": doc["rfid_tag_id"]})
     assert baru and baru["epc"] != tag2["epc"] and doc["rfid_epc"] == baru["epc"]
+
+
+
+# ═══ PRN-LABEL3 — angka besar kanan bawah, LOT persis, asal terpisah (pemilik, label v3) ═══════════════════════════
+def test_PRN_LABEL3_lot_persis_cadangan():
+    """dye_lot (Excel/opname, persis) → registration.lot → supplier_lot → "LOT-000000"; nomor lot ERP (dan salinan
+    backfill `dye_lot = lot`) tidak pernah dicetak."""
+    from services import rfid_print_service as rps
+    erp = "KANDA/LOT-2612-0007"
+    assert rps.roll_lot_text({"lot": erp, "dye_lot": "LOT 7"}) == "LOT 7"
+    assert rps.roll_lot_text({"lot": erp, "dye_lot": "  lot   7b "}) == "lot 7b"                # persis, spasi dirapikan
+    assert rps.roll_lot_text({"lot": erp, "dye_lot": erp, "registration": {"lot": "LOT 9"}}) == "LOT 9"
+    assert rps.roll_lot_text({"lot": erp, "dye_lot": erp, "supplier_lot": "SL-889"}) == "SL-889"
+    assert rps.roll_lot_text({"lot": erp, "dye_lot": "CST/LOT-2609-0001"}) == "LOT-000000"    # pola lot ERP
+    assert rps.roll_lot_text({"lot": "", "dye_lot": "", "supplier_lot": ""}) == "LOT-000000"
+
+
+@pytest.mark.parametrize("dpi", [203, 300])
+def test_PRN_LABEL3_angka_besar_ekstrem_dan_asal_tidak_bertumpuk(dpi):
+    """Contoh terpanjang pemilik "83,5 yd", "25,345 kg", "1.234,5 m" + judul panjang + asal + lot panjang: tidak ada
+    kotak teks yang beririsan, angka besar ±7 mm rata kanan (^FB R), teks kiri baris LOT/EPC berhenti sebelum angka."""
+    from services import rfid_label_template as tpl
+    s = dpi / 203
+    prof = tpl.normalize_profile({"dpi": dpi})
+    for q, u, big in ((83.5, "yard", "83,5 yd"), (25.345, "kg", "25,345 kg"), (1234.5, "meter", "1.234,5 m"),
+                      (55, "yard", "55 yd")):
+        assert tpl.qty_big_text(q, u) == big
+        for lot in ("LOT 7", "LOT-SUPPLIER-SANGAT-PANJANG-2026-12-0001"):
+            snap = {**tpl.sample_snapshot(), "template_name": "JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B",
+                    "origin_text": "IMPORT", "qty": q, "unit": u, "qty_big": big, "lot_text": lot}
+            lay = tpl.layout(snap, prof)
+            _periksa_tata_letak(lay, s)
+            b = {e["role"]: e for e in _baris(lay)}
+            assert b["qty_big"]["text"] == big and b["origin"]["text"] == "IMPORT"
+            assert b["qty_big"]["h"] >= round(50 * s)                         # tetap besar (bukan disusutkan habis)
+            assert tpl.text_box(b["title"])[2] < tpl.text_box(b["origin"])[0]  # judul berhenti sebelum asal
+            for k in ("lot", "epc"):
+                assert tpl.text_box(b[k])[2] < tpl.text_box(b["qty_big"])[0], (k, b[k])
+            z = tpl.render_zpl(snap, prof)
+            assert f"^FB{b['qty_big']['block_w']},1,0,R,0^FH_^FD{big}^FS" in z
+            assert f"^FB{b['origin']['block_w']},1,0,R,0^FH_^FDIMPORT^FS" in z
+    tanpa = tpl.layout({**tpl.sample_snapshot(), "origin_text": ""}, prof)      # asal tidak diketahui → tidak dicetak
+    assert "origin" not in {e["role"] for e in _baris(tanpa)}
+    assert [tpl.origin_text(v) for v in ("Lokal", "lokal", "Impor", "IMPORT", "Belum diketahui", "")] == [
+        "LOKAL", "LOKAL", "IMPORT", "IMPORT", "", ""]
+
+
+async def test_PRN_LABEL3_snapshot_job_baru_lot_angka_asal_dari_induk(db):
+    """Job baru: nama induk & asal dibaca dari INDUK (nama induk yang diganti tercetak walau salinan `template_name`
+    produk belum diperbarui); asal produk didahulukan; lot persis dari dye_lot; angka besar satuan singkat."""
+    from services import rfid_print_service as rps
+    tid, pid = uid("ptpl"), uid("prd")
+    await db.product_templates.insert_one({"id": tid, "name": "LILYSA", "origin": "lokal", "status": "active"})
+    await db.products.insert_one({"id": pid, "name": "LILYSA LOKAL 2 HITAM A", "template_id": tid,
+                                  "template_name": "LILYSA LOKAL", "color": "HITAM", "color_code": "2", "grade": "A",
+                                  "sku": "TMP-SY6T-2HITAM-A", "variant_attrs": {"origin": "Lokal"}})
+    wh = await gudang(db)
+    r = await roll(db, wh, KSC, product_id=pid, qty=55, dye_lot="LOT 7", lot="KANDA/LOT-2612-0007")
+    job = await job_rfid(db, wh, KSC, rolls=[r])
+    it = await item(db, job["id"])
+    lab = it["label"]
+    assert (lab["label_v"], lab["template_name"], lab["origin_text"], lab["lot_text"], lab["qty_big"]) == (
+        3, "LILYSA", "LOKAL", "LOT 7", "55 yd")
+    z = it["zpl"]
+    assert "^FDLILYSA^FS" in z and ",1,0,R,0^FH_^FDLOKAL^FS" in z and ",1,0,R,0^FH_^FD55 yd^FS" in z
+    assert "^FDLOT 7^FS" in z and "KANDA/LOT" not in z and "LOT-2612" not in z
+    tanpa_asal = uid("prd")                                              # asal tidak diketahui → tidak dicetak
+    await db.products.insert_one({"id": tanpa_asal, "name": "KAIN X", "template_name": "KAIN X", "sku": "X-1",
+                                  "origin": "belum diketahui"})
+    r2 = await roll(db, wh, KSC, product_id=tanpa_asal, supplier_lot="SL-1")
+    lab2 = (await item(db, (await job_rfid(db, wh, KSC, rolls=[r2]))["id"]))["label"]
+    assert (lab2["origin_text"], lab2["lot_text"]) == ("", "SL-1")

@@ -120,7 +120,16 @@ QR_ROWS = (("roll_no", 20, ((34, 34), (30, 28), (26, 24), (24, 20))),
            ("color", 160, ((22, 22), (20, 18), (20, 16))),
            ("codes", 192, ((22, 22), (20, 18), (20, 16))))
 LABEL_PRODUCT_FIELDS = {"_id": 0, "id": 1, "name": 1, "sku": 1, "template_name": 1, "source_name": 1, "color": 1,
-                        "color_code": 1, "legacy_sku": 1, "grade": 1}
+                        "color_code": 1, "legacy_sku": 1, "grade": 1, "template_id": 1, "origin": 1,
+                        "variant_attrs.origin": 1}
+
+
+def roll_lot_text(roll: Dict[str, Any]) -> str:
+    """PRN-LABEL3 (pemilik) — baris LOT = lot dari Excel/opname PERSIS (`dye_lot`, juga `registration.lot`), lalu lot
+    pemasok (`supplier_lot`), lalu "LOT-000000". Nomor lot ERP (`lot`, dan salinannya di `dye_lot` dari backfill
+    `dye_lot = lot`) tidak dicetak."""
+    return tpl.lot_text_of(roll.get("dye_lot"), (roll.get("registration") or {}).get("lot"), roll.get("supplier_lot"),
+                           erp_lot=roll.get("lot"))
 
 
 def qr_label_lines(roll: Dict[str, Any], product_name: str = "",
@@ -128,13 +137,14 @@ def qr_label_lines(roll: Dict[str, Any], product_name: str = "",
     """Baris teks label QR 58 × 40 (dot @203 dpi) sesudah menyusut/potong — dipakai ZPL & uji. `snap` = snapshot label
     (6 baris): nama = template_name, + baris warna & "PT · kode lama" (kode lama hanya bersama PT)."""
     c = tpl.label_content(snap or {})
-    v2 = c["label_v"] >= tpl.LABEL_V
+    v2 = c["label_v"] >= 2
     grade = c["grade"] or roll.get("grade") or "A"
     texts = {"roll_no": roll.get("roll_no") or "",
              "name": (c["title"] if v2 else "") or product_name or roll.get("product_name") or "",
              "qty": f"{tpl._fmt_qty(roll.get('length_remaining') or roll.get('length') or 0, roll.get('unit', 'm'))}"
                     f"  Grade {grade}",
-             "lot": f"Lot {roll.get('lot') or roll.get('supplier_lot') or '-'}",
+             # PRN-LABEL3 — lot persis (snapshot v3 `lot_text`); snapshot lama: cara lama
+             "lot": (snap or {}).get("lot_text") or f"Lot {roll.get('lot') or roll.get('supplier_lot') or '-'}",
              "color": c["color"] if v2 else "",
              "codes": (c["codes_lead"] if c["sku_legacy"] and c["codes_lead"] else c["codes"]) if v2 else ""}
     out = []
@@ -162,6 +172,14 @@ async def label_context(rolls: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str
     from core_utils import entity_code
     pids = sorted({r.get("product_id") for r in rolls if r.get("product_id")})
     prods = {p["id"]: p async for p in db.products.find({"id": {"$in": pids}}, LABEL_PRODUCT_FIELDS)} if pids else {}
+    # PRN-LABEL3 — nama induk & asal dibaca dari INDUK saat job dibuat (nama induk yang diganti langsung tercetak walau
+    # `products.template_name` salinan belum diperbarui).
+    tids = sorted({p.get("template_id") for p in prods.values() if p.get("template_id")})
+    tpls = {t["id"]: t async for t in db.product_templates.find({"id": {"$in": tids}},
+                                                                {"_id": 0, "id": 1, "name": 1, "origin": 1})} if tids else {}
+    for p in prods.values():
+        t = tpls.get(p.get("template_id")) or {}
+        p["_template"] = {"name": t.get("name") or "", "origin": t.get("origin") or ""}
     pts = {e: await entity_code(e) for e in sorted({r.get("owner_entity_id") for r in rolls if r.get("owner_entity_id")})}
     return prods, pts
 
@@ -176,11 +194,16 @@ def _snapshot(roll: Dict[str, Any], product_name: str, sku: str, epc: Optional[s
             "qty": float(roll.get("length_remaining") or 0), "unit": roll.get("unit", "meter"),
             "grade": roll.get("grade") or p.get("grade") or "", "epc": epc or "",
             "kata": "Karung" if roll.get("bentuk") == "karung" else "Roll"}   # BSK — kata di label ("Roll" bawaan)
+    # PRN-LABEL3 — lot persis + angka besar (satuan singkat) dibekukan untuk SEMUA snapshot baru
+    snap["lot_text"] = roll_lot_text(roll)
+    snap["qty_big"] = tpl.qty_big_text(snap["qty"], snap["unit"])
     if product is not None:
-        snap.update({"label_v": tpl.LABEL_V, "template_name": tpl._c(p.get("template_name")),
+        t = p.get("_template") or {}
+        origin = (p.get("origin") or (p.get("variant_attrs") or {}).get("origin") or t.get("origin") or "")
+        snap.update({"label_v": tpl.LABEL_V, "template_name": tpl._c(t.get("name") or p.get("template_name")),
                      "source_name": tpl._c(p.get("source_name")), "color": tpl._c(p.get("color")),
                      "color_code": tpl._c(p.get("color_code")), "legacy_sku": tpl._c(p.get("legacy_sku")),
-                     "pt_code": tpl._c(pt_code)})
+                     "pt_code": tpl._c(pt_code), "origin_text": tpl.origin_text(origin)})
     return snap
 
 

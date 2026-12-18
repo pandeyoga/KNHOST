@@ -406,3 +406,24 @@ test("PRN I2 — sesi verifikasi web: EPC tempel hanya catatan, label ditempel d
   expect($("[data-testid='rfid-verify-manual-v2']").textContent).toContain("bukan bukti");
   expect($("[data-testid='rfid-verify-manual-v1']")).toBeNull();          // dibaca perangkat → centang
 });
+
+test("PRN-LABEL3 — pratinjau elemen rata kanan (^FB R): angka besar, grade & asal berjangkar di tepi kanan blok", async () => {
+  const { previewAnchor } = require("../rfid/printerLabels");
+  // Bentuk = keluaran `rfid_label_template.layout` (300 dpi, roll RL-46609).
+  const layout = { width_dots: 827, height_dots: 260, width_mm: 70, height_mm: 22, dpi: 300, rfid: true, warnings: [],
+    elements: [{ type: "qr", x: 12, y: 35, size: 189, mag: 9 },
+      { type: "text", x: 219, y: 12, h: 30, w: 24, text: "LOKAL", role: "origin", align: "right", block_w: 596 },
+      { type: "text", x: 219, y: 12, h: 38, w: 33, text: "LILYSA", role: "title" },
+      { type: "text", x: 219, y: 171, h: 83, w: 58, text: "55 yd", role: "qty_big", align: "right", block_w: 596 },
+      { type: "text", x: 219, y: 171, h: 30, w: 24, text: "LOT 7", role: "lot" }] };
+  await mount(<LabelPreview layout={layout} />);
+  const big = $("[data-testid='label-preview-qty_big']");
+  expect(big.textContent).toBe("55 yd");
+  expect(big.getAttribute("x")).toBe("815");                         // 219 + 596 = tepi kanan area cetak
+  expect(big.getAttribute("text-anchor")).toBe("end");
+  expect(big.getAttribute("font-size")).toBe("83");
+  expect($("[data-testid='label-preview-origin']").getAttribute("text-anchor")).toBe("end");
+  expect($("[data-testid='label-preview-lot']").getAttribute("text-anchor")).toBe("start");
+  expect(previewAnchor({ x: 10, align: "right", block_w: 100 })).toEqual({ x: 110, anchor: "end" });
+  expect(previewAnchor({ x: 10 })).toEqual({ x: 10, anchor: "start" });
+});

@@ -27,7 +27,7 @@ from services.epc import canonical_epc, display_epc
 from services.zpl_text import zpl_field
 
 TEMPLATE_ID = "rfid_70x22"
-TEMPLATE_VERSION = 4   # PRN-ERP — 2: huruf/potong/koma/^PO · 3: 6 baris (pemilik) · 4: ^LS, ekor grade, presisi kg
+TEMPLATE_VERSION = 5   # … 4: ^LS, ekor grade, presisi kg · 5 (PRN-LABEL3): angka besar kanan bawah, LOT persis, asal
 BASE_DPI = 203
 
 DEFAULT_PROFILE: Dict[str, Any] = {
@@ -237,19 +237,53 @@ def _fmt_qty(qty: Any, unit: str) -> str:
     return f"{format_qty_id(qty, qty_decimals(unit))} {unit or ''}".strip()
 
 
-LABEL_V = 2          # PRN-ERP — snapshot `label` berisi field susunan 6 baris (template_name, warna, kode lama, PT)
+LABEL_V = 3          # PRN-LABEL3 — v2: 6 baris (template_name, warna, kode lama, PT) · v3: + lot_text, qty_big, origin_text
 SEP = " \u00b7 "     # pemisah baris kode: "KSC · WP7243 · KNPRT…" (UTF-8 lewat ^CI28 + ^FH)
+LOT_NONE = "LOT-000000"
+# Nomor lot ERP ("KANDA/LOT-2612-0007") tidak dicetak lagi (pemilik, label v3).
+ERP_LOT_RE = re.compile(r"^[A-Z0-9]{2,12}/LOT-\d{4}-\d+$")
+# PRN-LABEL3 — satuan SINGKAT untuk angka besar kanan bawah (pemilik): yard → yd, meter → m, kg → kg.
+UNIT_SHORT = {"yard": "yd", "yards": "yd", "yd": "yd", "yrd": "yd", "meter": "m", "m": "m", "mtr": "m", "metre": "m",
+              "kg": "kg", "kilogram": "kg", "kilo": "kg"}
+# PRN-LABEL3 — asal barang dicetak terpisah dari nama (ujung kanan baris 1); tidak diketahui → tidak dicetak.
+ORIGIN_TEXT = {"lokal": "LOKAL", "local": "LOKAL", "impor": "IMPORT", "import": "IMPORT"}
 
 
 def _c(v: Any) -> str:
     return " ".join(str(v or "").split())
 
 
+def unit_short(unit: str) -> str:
+    u = _c(unit)
+    return UNIT_SHORT.get(u.lower(), u)
+
+
+def qty_big_text(qty: Any, unit: str) -> str:
+    """Angka besar kanan bawah: koma desimal + presisi satuan + satuan singkat ("83,5 yd", "25,345 kg", "1.234,5 m")."""
+    return f"{format_qty_id(qty, qty_decimals(unit_short(unit) or unit))} {unit_short(unit)}".strip()
+
+
+def origin_text(value: Any) -> str:
+    return ORIGIN_TEXT.get(_c(value).lower(), "")
+
+
+def lot_text_of(*candidates: Any, erp_lot: Any = "") -> str:
+    """Lot PERSIS seperti tertulis (Excel/opname, lalu lot pemasok); nomor lot ERP (atau salinannya di `dye_lot` dari
+    backfill) dilewati; semua kosong → "LOT-000000"."""
+    erp = _c(erp_lot)
+    for v in candidates:
+        t = _c(v)
+        if t and t != erp and not ERP_LOT_RE.match(t.upper()):
+            return t
+    return LOT_NONE
+
+
 def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
     """Isi terbaca manusia dari snapshot item (dibekukan saat job dibuat). Snapshot lama (tanpa `label_v`): judul =
-    nama produk, baris warna hanya grade, baris kode hanya SKU — tidak ada baris kosong."""
+    nama produk, baris warna hanya grade, baris kode hanya SKU — tidak ada baris kosong. Snapshot sebelum v3: lot dari
+    field `lot` bila bukan nomor lot ERP (selain itu "LOT-000000"), angka besar dihitung dari qty/satuan, tanpa asal."""
     epc = snapshot.get("epc") or ""
-    v2 = int(snapshot.get("label_v") or 0) >= LABEL_V
+    v2 = int(snapshot.get("label_v") or 0) >= 2
     sku = _c(snapshot.get("sku"))
     color = ""
     if v2:
@@ -257,9 +291,11 @@ def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
         color = f"Warna {warna}"
     pt, legacy = _c(snapshot.get("pt_code")), _c(snapshot.get("legacy_sku"))
     lead = [x for x in ((pt, legacy) if pt else ()) if x]   # kode lama hanya unik per PT → hanya bersama kode PT
+    lot_text = _c(snapshot.get("lot_text")) or lot_text_of(snapshot.get("lot"))
     return {
         "title": (_c(snapshot.get("template_name")) or _c(snapshot.get("source_name"))
                   or _c(snapshot.get("product_name")) or sku),
+        "origin": _c(snapshot.get("origin_text")),
         "color": color,
         "codes_lead": SEP.join(lead), "sku": sku,
         "codes": SEP.join(lead + ([sku] if sku else [])),
@@ -267,11 +303,13 @@ def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
         "roll_no": snapshot.get("roll_no") or "",
         "kata": snapshot.get("kata") or "Roll",   # BSK — "Karung" untuk karung BS; bawaan "Roll"
         "lot": snapshot.get("lot") or "-",
+        "lot_text": lot_text,
         "qty": _fmt_qty(snapshot.get("qty"), snapshot.get("unit") or ""),
+        "qty_big": _c(snapshot.get("qty_big")) or qty_big_text(snapshot.get("qty"), snapshot.get("unit") or ""),
         "grade": _c(snapshot.get("grade")),
         "epc": epc,
         "epc_tail": (epc[-8:] if epc else ""),
-        "label_v": LABEL_V if v2 else 1,
+        "label_v": int(snapshot.get("label_v") or 1),
     }
 
 
@@ -280,16 +318,25 @@ _GLYPH = 0.62
 
 # PRN-ERP (pemilik 18 Des: "6 baris terpisah") — ukuran font per baris (tinggi, lebar dot @203 dpi) dari besar ke
 # kecil; ukuran terakhir = batas terbaca (h20/w16 ≈ 2,5 mm). Tinggi slot = ukuran pertama; jarak antarbaris 5 dot.
-# 203 dpi: 8 + 26 + 20 + 20 + 22 + 20 + 20 + 5 × 5 = 161 ≤ 176 dot; 300 dpi diskalakan 300/203 (238 ≤ 260 dot).
+# PRN-LABEL3: baris 5 = LOT (teks lot persis), baris 6 = EPC sedikit lebih kecil (18/14); angka panjang/berat BESAR
+# rata kanan di kanan bawah dari puncak baris LOT sampai batas bawah: 176 − 4 − 116 = 56 dot (7 mm) @203 dpi,
+# 260 − 6 − 171 = 83 dot (7 mm) @300 dpi.
 ROW_SIZES: Dict[str, Tuple[Tuple[int, int], ...]] = {
     "title": ((26, 22), (24, 20), (22, 18), (20, 16)),
     "color": ((20, 16),),
     "codes": ((20, 16),),
     "roll_no": ((22, 20), (20, 16)),
-    "lot_qty": ((20, 16),),
-    "epc": ((20, 16),),
+    "lot": ((20, 16),),
+    "epc": ((18, 14),),
 }
 ROW_GAP = 5
+BIG_W_RATIO = 0.7        # lebar font angka besar = 0,7 × tinggi (font 0 dipadatkan supaya "1.234,5 m" muat)
+BIG_MIN_H = 30           # batas bawah tinggi angka besar @203 dpi (diskalakan) bila teks sangat panjang
+EPC_SAMPLE = "EPC ..XXXXXXXX"
+
+
+def _est(text: str, w: int) -> int:
+    return int(len(text) * w * _GLYPH) + 1
 
 
 def _codes_line(c: Dict[str, Any], width: float, size: Tuple[int, int]) -> Dict[str, Any]:
@@ -308,8 +355,10 @@ def _codes_line(c: Dict[str, Any], width: float, size: Tuple[int, int]) -> Dict[
 
 
 def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = True) -> Dict[str, Any]:
-    """Tata letak label (dot) — dasar 203 dpi, diskalakan untuk 300 dpi. Enam baris di kanan QR: (1) nama + design,
-    (2) warna … grade (rata kanan), (3) PT · kode lama · SKU, (4) Roll/Karung, (5) Lot | jumlah, (6) EPC ekor."""
+    """Tata letak label (dot) — dasar 203 dpi, diskalakan untuk 300 dpi. Kolom teks di kanan QR:
+    (1) nama + design … ASAL rata kanan, (2) warna … grade rata kanan, (3) PT · kode lama · SKU, (4) Roll/Karung,
+    (5) LOT persis, (6) EPC ekor; angka panjang/berat BESAR rata kanan di kanan bawah (baris 5–6 kiri dibatasi lebarnya).
+    Elemen rata kanan (`align: right`, `block_w`) dirender `^FB<block_w>,1,0,R,0` — pratinjau memakai tepi kanan sama."""
     W, H = label_dims(profile)
     s = profile["dpi"] / BASE_DPI
     m = round(8 * s)
@@ -324,6 +373,7 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
     x0 = m + qr + round(12 * s)
     tw = W - x0 - m
     gap = round(ROW_GAP * s)
+    bottom_limit = H - m // 2
     truncated: List[str] = []
     shrunk: List[str] = []
 
@@ -339,39 +389,60 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
                          "max_chars": max(f["max_chars"], len(f["text"])), "role": role, "width": width,
                          "cut": f["cut"], **extra})
 
+    def put_right(role: str, text: str, y: int, h: int, w: int) -> int:
+        """Teks rata kanan ke tepi kanan kolom (`^FB`); → perkiraan lebarnya (untuk membatasi teks kiri)."""
+        ew = _est(text, w)
+        put(role, {"text": text, "h": h, "w": w, "max_chars": len(text), "cut": False, "shrunk": False},
+            x0, y, ew, align="right", block_w=tw, text_x=x0 + tw - ew)
+        return ew
+
+    # Angka besar: lebar disisakan untuk teks EPC (14 huruf) di kirinya; tinggi menyusut bila tidak muat.
+    epc_sz = sizes("epc")[0]
+    big_room = tw - _est(EPC_SAMPLE, epc_sz[1]) - gap
     rows: List[Tuple[str, str]] = [("title", c["title"]), ("color", c["color"]), ("codes", c["codes"]),
                                    ("roll_no", f"{c['kata']} {c['roll_no']}".strip()),
-                                   ("lot_qty", f"Lot {c['lot']} | {c['qty']}"),
+                                   ("lot", c["lot_text"]),
                                    ("epc", f"EPC ..{c['epc_tail']}" if c["epc_tail"] else "EPC -")]
     y = m
+    big = None
     for role, text in rows:
         if role == "color" and not (text or c["grade"]):
             continue                                     # tidak ada baris kosong
-        if role != "color" and not text:
+        if role not in ("color", "title") and not text:
             continue
         sz = sizes(role)
-        if role == "color":
-            gw = 0
-            if c["grade"]:                               # "Grade A" rata kanan di baris warna
-                h, w = sz[-1]
-                gtxt = f"Grade {c['grade']}"
-                gw = int(len(gtxt) * w * _GLYPH) + 1
-                put("grade", {"text": gtxt, "h": h, "w": w, "max_chars": len(gtxt), "cut": False, "shrunk": False},
-                    x0 + tw - gw, y, gw, align="right")
+        if role == "title":
+            ow = put_right("origin", c["origin"], y, sz[-1][0], sz[-1][1]) + gap * 2 if c["origin"] else 0
+            put("title", fit_line(text, tw - ow, sz, _GLYPH), x0, y, tw - ow)
+        elif role == "color":
+            gw = put_right("grade", f"Grade {c['grade']}", y, sz[-1][0], sz[-1][1]) + gap * 2 if c["grade"] else 0
             if text:
-                left_w = tw - gw - (round(2 * sz[-1][1] * _GLYPH) if gw else 0)
-                put("color", fit_line(text, left_w, sz, _GLYPH), x0, y, left_w)
+                put("color", fit_line(text, tw - gw, sz, _GLYPH), x0, y, tw - gw)
         elif role == "codes":
             put("codes", _codes_line(c, tw, sz[-1]), x0, y, tw)
+        elif role in ("lot", "epc"):
+            if big is None:                              # angka besar mulai sejajar puncak baris LOT
+                bh = bottom_limit - y
+                bh_min = round(BIG_MIN_H * s)
+                h_big = bh
+                while h_big > bh_min and _est(c["qty_big"], round(h_big * BIG_W_RATIO)) > big_room:
+                    h_big -= max(1, round(h_big * 0.06))
+                w_big = round(h_big * BIG_W_RATIO)
+                bw = put_right("qty_big", c["qty_big"], y, h_big, w_big)
+                if bw > big_room:
+                    truncated.append("qty_big")
+                big = {"w": bw}
+            left = tw - big["w"] - gap * 2
+            put(role, fit_line(text, left, sz, _GLYPH), x0, y, left)
         else:
             put(role, fit_line(text, tw, sz, _GLYPH), x0, y, tw)
         y += sz[0][0] + gap
     texts = sorted((e for e in elements if e["type"] == "text"), key=lambda e: (e["y"], e["x"]))
     bottom = max(e["y"] + (e.get("h") or e.get("size") or 0) for e in elements)
     warnings = []
-    if bottom > H - m // 2:
+    if bottom > bottom_limit:
         warnings.append(f"Isi label melewati tinggi media ({bottom} > {H} dot) — periksa profil/ukuran label.")
-    if any(b["y"] < a["y"] + a["h"] for a, b in zip(texts, texts[1:]) if b["y"] != a["y"]):
+    if _overlaps(texts):
         warnings.append("Baris teks bertumpuk — periksa ukuran label/huruf.")
     if x0 + 40 > W:
         warnings.append("Kolom teks terlalu sempit — kecilkan QR (pembesaran) atau perlebar label.")
@@ -384,6 +455,21 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
             "truncated": truncated, "shrunk": shrunk, "warnings": warnings, "label_v": c["label_v"],
             "orientation": profile.get("orientation") or "", "label_shift_dots": profile.get("label_shift_dots") or 0,
             "epc_display": display_epc(c["epc"]) if c["epc"] else ""}
+
+
+def text_box(e: Dict[str, Any]) -> Tuple[int, int, int, int]:
+    """Kotak (x1, y1, x2, y2) perkiraan sebuah elemen teks — rata kanan memakai tepi kanan blok."""
+    x1 = e.get("text_x", e["x"])
+    return x1, e["y"], x1 + _est(e["text"], e["w"]), e["y"] + e["h"]
+
+
+def _overlaps(texts: List[Dict[str, Any]]) -> bool:
+    boxes = [text_box(e) for e in texts]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
+                return True
+    return False
 
 
 def _rfid_block(epc_hex: str, profile: Dict[str, Any]) -> List[str]:
@@ -421,7 +507,8 @@ def render_zpl(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool 
         if e["type"] == "qr":
             lines.append(f"^FO{e['x']},{e['y']}^BQN,2,{e['mag']}^FH_^FDMA,{zpl_field(e['data'], 60)}^FS")
         else:
-            lines.append(f"^FO{e['x']},{e['y']}^A0N,{e['h']},{e['w']}^FH_^FD{zpl_field(e['text'], e['max_chars'])}^FS")
+            fb = f"^FB{e['block_w']},1,0,R,0" if e.get("align") == "right" and e.get("block_w") else ""
+            lines.append(f"^FO{e['x']},{e['y']}^A0N,{e['h']},{e['w']}{fb}^FH_^FD{zpl_field(e['text'], e['max_chars'])}^FS")
     lines.append("^PQ1")
     lines.append("^XZ")
     return "\n".join(lines)
@@ -464,7 +551,8 @@ def expected_responses(profile: Dict[str, Any], rfid: bool) -> Dict[str, Any]:
 
 
 def sample_snapshot() -> Dict[str, Any]:
-    return {"label_v": LABEL_V, "product_name": "CHARITY EMBRO PRINT 18398 / ST 04 BIRU A",
+    return {"label_v": LABEL_V, "lot_text": "LOT 7", "qty_big": "52,5 yd", "origin_text": "LOKAL",
+            "product_name": "CHARITY EMBRO PRINT 18398 / ST 04 BIRU A",
             "template_name": "CHARITY EMBRO PRINT 18398 / ST 04", "source_name": "CHARITY EMBRO PRINT 18398 / ST 04",
             "color": "BIRU", "color_code": "001", "legacy_sku": "WP7243", "pt_code": "KSC",
             "sku": "KNPRT0085-X-BIRX-XA-XX-XX", "roll_no": "RL-2611-000123",
@@ -483,4 +571,5 @@ def dot_budget(profile: Dict[str, Any]) -> Dict[str, Any]:
 
 __all__ = ["DEFAULT_PROFILE", "normalize_profile", "profile_key", "layout", "render_zpl", "payload_sha256",
            "expected_responses", "sample_snapshot", "dot_budget", "label_dims", "fit_line", "cut_middle",
-           "cut_end", "format_qty_id", "strip_rfid", "LABEL_V", "SEP"]
+           "cut_end", "format_qty_id", "strip_rfid", "LABEL_V", "SEP", "qty_big_text", "origin_text", "lot_text_of",
+           "unit_short", "text_box"]

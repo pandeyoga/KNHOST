@@ -3,6 +3,8 @@
  * Bukan render printer: font printer & posisi inlay sebenarnya dibuktikan saat uji meja CP30EN.
  * QR digambar sebagai kotak bertanda (bukan kode QR asli) — ukurannya sama dengan perhitungan modul × pembesaran.
  */
+import { previewAnchor } from "./printerLabels";
+
 export default function LabelPreview({ layout, testId = "label-preview", maxWidth = 420 }) {
   if (!layout) return null;
   const W = layout.width_dots || 560;
@@ -25,8 +27,10 @@ export default function LabelPreview({ layout, testId = "label-preview", maxWidt
                 fill="#6B6B73">QR</text>
             </g>
           ) : (
-            <text key={i} x={e.x} y={e.y + e.h * 0.82} fontSize={e.h}
-              fontFamily="Arial Narrow, Arial, sans-serif" fontWeight={e.role === "roll_no" || e.role === "title" ? 700 : 500}
+            // PRN-LABEL3 — elemen rata kanan (`^FB<block_w>,1,0,R`): jangkar di tepi kanan blok, sama dengan printer.
+            <text key={i} x={previewAnchor(e).x} y={e.y + e.h * 0.82} fontSize={e.h} textAnchor={previewAnchor(e).anchor}
+              fontFamily="Arial Narrow, Arial, sans-serif"
+              fontWeight={["roll_no", "title", "qty_big"].includes(e.role) ? 700 : 500}
               fill="#1C1C1E" data-testid={`${testId}-${e.role}`}>{e.text}</text>
           )))}
         </g>
