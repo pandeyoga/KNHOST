@@ -401,6 +401,44 @@ def validate_agent_profile(cfg: Dict[str, Any]) -> None:
             used.add(out)
 
 
+def radio_safety_summary(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """P3 (audit kesiapan U300 18 Des) — ringkasan setelan pengaman radio profil untuk baris `audit_logs` saat profil
+    diterbitkan lewat `PUT …/ops/devices/{id}/config`. Hanya MEMBACA profil (validasi tidak berubah; tidak melempar).
+
+    Kunci mengikuti ringkasan telemetry agent (`Config.summary`): nilai mentah profil (`None` = kunci tidak diisi) dan
+    nilai yang dipakai agent bila kosong (`max_conducted_dbm` bawaan 16, `antenna_connect_check`/`builtin_action`
+    bawaan block)."""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    hp = cfg.get('hardware_profile') if isinstance(cfg.get('hardware_profile'), dict) else {}
+    prm = hp.get('parameters') if isinstance(hp.get('parameters'), dict) else {}
+    radio = prm.get('radio') if isinstance(prm.get('radio'), dict) else None
+    if radio is None:   # profil 0.4: expected_* (agent hanya memverifikasi, tanpa batas sendiri → batas bawaan)
+        region, power, cap = prm.get('expected_region_code'), prm.get('expected_antenna_power_dbm'), None
+    else:
+        region, power, cap = radio.get('region_code'), radio.get('antenna_power_dbm'), radio.get('max_conducted_dbm')
+    tuning = prm.get('agent_tuning') if isinstance(prm.get('agent_tuning'), dict) else {}
+    builtin = tuning.get('builtin_service') if isinstance(tuning.get('builtin_service'), dict) else {}
+    gates = cfg.get('logical_gates') if isinstance(cfg.get('logical_gates'), list) else []
+    first = gates[0] if gates and isinstance(gates[0], dict) else {}
+    ants = first.get('antenna_ids') if isinstance(first.get('antenna_ids'), list) else []
+    return {
+        'config_version': cfg.get('config_version'),
+        'agent_profile': prm.get('agent_profile'),
+        'commissioned': prm.get('commissioned'),
+        'radio_apply': bool(radio and radio.get('apply')),
+        'region_code': region,
+        'max_conducted_dbm': cap,
+        'max_conducted_dbm_effective': cap if cap is not None else DEFAULT_MAX_CONDUCTED_DBM,
+        'max_conducted_source': 'profil' if cap is not None else 'bawaan',
+        'antenna_ids': list(ants),
+        'antenna_power_dbm': copy.deepcopy(power) if isinstance(power, dict) else None,
+        'antenna_connect_check': tuning.get('antenna_connect_check'),
+        'antenna_connect_check_effective': tuning.get('antenna_connect_check') or 'block',
+        'builtin_action': builtin.get('action'),
+        'builtin_action_effective': builtin.get('action') or 'block',
+    }
+
+
 async def publish_config(device: Dict[str, Any], cfg: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     validate('DeviceConfig', cfg)
     if cfg['device_id'] != device['id'] or cfg['warehouse_id'] != device.get('warehouse_id') or cfg['device_type'] != 'fixed_reader':
