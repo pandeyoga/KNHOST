@@ -29,7 +29,12 @@ STATUS_LABEL = {
     "picking": "Pengambilan", "packing": "Pengemasan", "packed": "Sudah Dikemas", "staging": "Siap muat",
     "completed": "Selesai", "completed_with_exception": "Selesai dengan pengecualian", "exception": "Pengecualian",
     "returned": "Kembali ke transit", "verified": "Terverifikasi", "cancelled": "Dibatalkan",
+    # PRN-ERP K-E — job cetak yang kini ikut daftar Verifikasi cetak C5
+    "partial": "Tercetak sebagian", "needs_review": "Perlu diperiksa", "printing": "Printer berhenti",
 }
+# PRN-ERP K-E (B3, K9) — job yang bisa diverifikasi/diperiksa dari C5: hanya tag RFID (bukan label QR / cetak ulang
+# teks), status di bawah, dan punya ≥1 label terkonfirmasi atau label tindak lanjut ber-RFID ("periksa").
+PRINT_VERIFY_STATUSES = ["printed", "verified_with_issues", "partial", "needs_review", "printing"]
 PAGE_MAX = 5000
 SESSION_KINDS = ("outbound_so", "outbound_sample", "cycle_count", "print_verify")
 
@@ -216,17 +221,27 @@ async def _list_cycle(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str,
 
 
 async def _list_print(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
+    from services import rfid_print_service as rps
     rows = await db.rfid_print_jobs.find(
-        {"status": {"$in": ["printed", "verified_with_issues"]}, "kind": {"$ne": "qr_label"},
+        {"status": {"$in": PRINT_VERIFY_STATUSES}, "kind": {"$nin": ["qr_label", "text_reprint"]},
          "warehouse_id": {"$in": ctx.warehouse_ids}, "owner_entity_id": {"$in": ctx.entity_ids}},
-        {"_id": 0, "items.zpl": 0}).sort("created_at", -1).to_list(limit)
+        {"_id": 0, "items.zpl": 0, "items.results": 0}).sort("created_at", -1).to_list(limit * 3)
     out = []
     for j in rows:
+        if j.get("status") == "printing" and rps._lease_live(j):
+            continue                                   # printer masih bekerja — belum waktunya diverifikasi
+        legacy = not all(i.get("item_id") for i in j.get("items") or [])
+        confirmed, check = rps.verify_targets(j) if not legacy else (j.get("items") or [], [])
+        if not confirmed and not check:
+            continue
         sess = await db.rfid_verify_sessions.find_one({"print_job_id": j["id"], "status": "open"},
                                                       {"_id": 0, "expected": 1, "scanned_epcs": 1})
         done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("scanned_epcs") or []))
-        out.append(_task(kind, j["id"], j.get("job_number"), j.get("source") or "Label RFID", j.get("warehouse_id"), j.get("status"),
-                         ctx, len(j.get("items") or []), done, subtitle=f"{len(j.get('items') or [])} label"))
+        sub = f"{len(confirmed)} label" + (f" · {len(check)} perlu diperiksa" if check else "")
+        out.append(_task(kind, j["id"], j.get("job_number"), j.get("source") or "Label RFID", j.get("warehouse_id"),
+                         j.get("status"), ctx, len(confirmed) + len(check), done, subtitle=sub, check_count=len(check)))
+        if len(out) >= limit:
+            break
     return out
 
 
@@ -453,9 +468,20 @@ async def doc_guard(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, Any]:
 
 
 def _session_rows(sess: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """PRN-ERP K-E — baris `check` (label tindak lanjut "periksa"): selesai hanya bila terbaca PERANGKAT (`proof_epcs`);
+    nama produk diawali "Periksa · " supaya APK lama (yang tidak mengenal `check`) tetap menandainya di daftar."""
     scanned = set(sess.get("scanned_epcs") or [])
-    return [_row(e["roll_id"], e.get("roll_no"), e["epc"], "done" if e["epc"] in scanned else "pending", sku=e.get("sku"),
-                 product_name=e.get("product_name")) for e in sess.get("expected") or []]
+    proof = set(sess.get("proof_epcs") or [])
+    out = []
+    for e in sess.get("expected") or []:
+        if e.get("check"):
+            out.append(_row(e["roll_id"], e.get("roll_no"), e["epc"], "done" if e["epc"] in proof else "pending",
+                            sku=e.get("sku"), product_name=f"Periksa · {e.get('product_name') or ''}".strip(" ·"),
+                            check=True, check_reason=e.get("check_reason"), check_label=e.get("check_label")))
+        else:
+            out.append(_row(e["roll_id"], e.get("roll_no"), e["epc"], "done" if e["epc"] in scanned else "pending",
+                            sku=e.get("sku"), product_name=e.get("product_name")))
+    return out
 
 
 async def _exp_session(ctx: HandheldCtx, kind: str, doc_id: str, start: bool = False) -> Dict[str, Any]:

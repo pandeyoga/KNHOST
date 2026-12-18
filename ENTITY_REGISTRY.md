@@ -5260,6 +5260,16 @@ Key Fields:  id, code (unik), name, type (gate|fixed_reader|handheld), direction
              warehouse_id, warehouse_name, location, status (online|offline), last_heartbeat,
              created_at, created_by
 ℹ️ SHARED (infra fisik per-gudang, bukan per-PT). Write = role admin.
+PRN-ERP (18 Des 2026) — field printer (type=printer): capabilities ["rfid"] bawaan | ["rfid","qr"] (jenis label
+             yang boleh diklaim; migrasi `prn_erp_printer_caps_rfid_2026_12_18`), connector_owner {instance_id,
+             seen_at, since} (satu instance connector per printer), connector_conflict {at, instance_id, instances,
+             jobs, message} (hilang sendiri 10 mnt tanpa konflik baru), printer_contract "kn-printer-1" +
+             printer_contract_at (perangkat yang memakai kontrak per label; ACK job lama = bukan bukti chip).
+rfid_print_jobs (PRN-ERP) — status job + `cancelled`; items[].status + `cancelled` (resolution.action "cancel",
+             reason operator | roll_retired | roll_not_physical), items[].tag_born (tag lahir di job ini),
+             items[].check_read (EPC label tindak lanjut terbaca perangkat di sesi verifikasi), items[].reprint_error.
+rfid_verify_sessions (PRN-ERP) — expected[].check / check_reason / check_label: label tindak lanjut "periksa"
+             (tidak ikut hasil bersih/bermasalah); result `checked` = sesi periksa saja.
 ```
 
 #### rfid_reads  [FASE 5 IMPLEMENTED — Log pembacaan RFID (event)]

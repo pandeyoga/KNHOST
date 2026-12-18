@@ -10,18 +10,24 @@ posisi inlay (`^RS` p), jumlah percobaan encode, mode galat, dan cara printer me
 PERINGATAN (asumsi bertanda): seluruh perintah RFID — `^RS`, `^RFW,H`, `^RFR`+`^HV` (baca balik), `^RVE`
 (laporan hasil encode) — diambil dari bahasa ZPL Zebra dan BELUM TERBUKTI di firmware CP30EN. Lebar huruf font 0
 juga perkiraan konservatif. Semua masuk daftar uji meja di `docs/rfid/hasil/PREP-F-PRINTER-CP30EN.md`.
+
+PRN-ERP (18 Des 2026, permintaan pemilik) — teks yang terlalu panjang TIDAK lagi kehilangan ujungnya: huruf diperkecil
+bertahap sampai batas terbaca (judul ±h20/w16 dot @203 dpi, diskalakan untuk 300 dpi), dan bila masih terlalu panjang
+yang dipotong BAGIAN TENGAH ("..", ASCII) supaya ekor (warna + grade) tetap tercetak. Jumlah memakai koma desimal
+Indonesia ("52,5 yard").
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Dict, List, Optional, Tuple
+import re
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from services.epc import canonical_epc, display_epc
 from services.zpl_text import zpl_field
 
 TEMPLATE_ID = "rfid_70x22"
-TEMPLATE_VERSION = 1
+TEMPLATE_VERSION = 2   # PRN-ERP — 2: huruf menyusut + potong tengah + koma desimal + ^PO (render ulang saat klaim)
 BASE_DPI = 203
 
 DEFAULT_PROFILE: Dict[str, Any] = {
@@ -40,12 +46,18 @@ DEFAULT_PROFILE: Dict[str, Any] = {
     "void_length_dots": None,      # ^RS v — panjang cetakan VOID (None = bawaan)
     "encode_report": "hv",         # none | hv (^RFR+^HV baca balik EPC) | rv (^RVE _+,n_/_-,n_) | hv+rv
     "confirm_without_readback": False,  # encode_report=none: True → tanpa galat dianggap encode terkonfirmasi
+    #                                     PRN-ERP P9 — hanya sah bersama mode galat P/E (mode N: VOID = "sukses")
     "qr_magnification": None,      # None = otomatis dari tinggi label
     "media_rfid": True,            # media berinlay: label cetak ulang teks membawa chip kosong (lihat laporan)
+    "orientation": "",             # PRN-ERP K5 — ^PO: "" = bawaan printer (tanpa ^PO) | N normal | I terbalik 180°
 }
 
 ENCODE_REPORTS = ("none", "hv", "rv", "hv+rv")
 ERROR_MODES = ("N", "P", "E")
+ORIENTATIONS = ("", "N", "I")
+# PRN-ERP P9 — "anggap chip tertulis tanpa laporan encode" hanya boleh bila printer BERHENTI saat encode gagal
+# (P jeda / E mode galat). Dengan N printer mencetak VOID lalu lanjut → connector menyatakan chip kosong "tertulis".
+CONFIRM_WITHOUT_READBACK_MODES = ("P", "E")
 _HV_FIELD = 9
 HV_HEADER = "EPC["
 HV_TERM = "]"
@@ -93,6 +105,13 @@ def normalize_profile(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     p["rfid_position"] = pos
     p["confirm_without_readback"] = bool(p["confirm_without_readback"])
     p["media_rfid"] = bool(p["media_rfid"])
+    p["orientation"] = str(p.get("orientation") or "").strip().upper()
+    if p["orientation"] not in ORIENTATIONS:
+        raise ValueError("Profil printer tidak valid: orientasi cetak kosong (bawaan printer), N (normal) atau I (terbalik)")
+    if p["confirm_without_readback"] and p["rfid_error_mode"] not in CONFIRM_WITHOUT_READBACK_MODES:
+        raise ValueError("Profil printer tidak valid: 'anggap chip tertulis tanpa laporan encode' hanya boleh bila mode "
+                         "galat RFID P (jeda) atau E (mode galat) — dengan N printer mencetak VOID lalu lanjut, sehingga "
+                         "label tanpa chip tertulis dianggap sukses.")
     p["template"] = TEMPLATE_ID
     return p
 
@@ -117,17 +136,56 @@ def _qr_modules(data: str) -> int:
     return 17 + 4 * 6
 
 
-def _fit(text: str, max_chars: int) -> Tuple[str, bool]:
+ELLIPSIS = ".."   # ASCII — aman di semua font/emulasi printer (bukan "…")
+
+
+def cut_middle(text: str, max_chars: int) -> Tuple[str, bool]:
+    """PRN-ERP — teks > `max_chars` dipotong di TENGAH ("..") supaya ujungnya tetap: nama produk berakhiran varian
+    (warna + grade, sesudah " / " terakhir) mempertahankan varian utuh; teks lain berbagi kepala/ekor sama panjang."""
     t = " ".join(str(text or "").split())
-    return (t, False) if len(t) <= max_chars else (t[:max(1, max_chars)].rstrip(), True)
+    if len(t) <= max_chars:
+        return t, False
+    room = max_chars - len(ELLIPSIS)
+    if room < 4:
+        return t[:max(1, max_chars)].rstrip(), True
+    tail = ""
+    if " / " in t:
+        seg = t.rsplit(" / ", 1)[1].strip()
+        if seg and len(seg) <= room - 4:      # kepala minimal 4 huruf (nama produk tetap dikenali)
+            tail = seg
+    if not tail:
+        tail = t[-((room + 1) // 2):].lstrip()
+    head = t[:room - len(tail)].rstrip()
+    return f"{head}{ELLIPSIS}{tail}", True
 
 
-def _fmt_qty(qty: Any, unit: str) -> str:
+def fit_line(text: str, width_dots: float, sizes: Sequence[Tuple[int, int]],
+             glyph: float = 0.62) -> Dict[str, Any]:
+    """Pilih ukuran font (tinggi, lebar dot) TERBESAR yang membuat teks muat di `width_dots`; bila ukuran terkecil pun
+    tidak muat, potong tengah. → {text, h, w, max_chars, cut, shrunk}."""
+    t = " ".join(str(text or "").split())
+    for i, (h, w) in enumerate(sizes):
+        max_chars = max(4, int(width_dots // (w * glyph)))
+        if len(t) <= max_chars:
+            return {"text": t, "h": h, "w": w, "max_chars": max_chars, "cut": False, "shrunk": i > 0}
+    h, w = sizes[-1]
+    max_chars = max(4, int(width_dots // (w * glyph)))
+    out, cut = cut_middle(t, max_chars)
+    return {"text": out, "h": h, "w": w, "max_chars": max_chars, "cut": cut, "shrunk": len(sizes) > 1}
+
+
+def format_qty_id(qty: Any) -> str:
+    """Angka jumlah gaya Indonesia: koma desimal, titik ribuan, maks 2 desimal tanpa nol di belakang ("52,5")."""
     try:
         q = float(qty or 0)
     except (TypeError, ValueError):
         q = 0.0
-    return f"{q:g} {unit or ''}".strip()
+    s = f"{q:,.2f}".rstrip("0").rstrip(".")
+    return s.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+
+
+def _fmt_qty(qty: Any, unit: str) -> str:
+    return f"{format_qty_id(qty)} {unit or ''}".strip()
 
 
 def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
@@ -149,6 +207,16 @@ def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
 # Lebar rata-rata glif font 0 ≈ 0,62 × parameter lebar (perkiraan konservatif — wajib dicek di uji meja).
 _GLYPH = 0.62
 
+# PRN-ERP — ukuran font per baris (tinggi, lebar dalam dot @203 dpi), dari besar ke kecil. Ukuran pertama = tata letak
+# PREP-F; ukuran terakhir = batas terbaca (h20/w16 ≈ 2,5 mm). Di 300 dpi semua diskalakan 300/203.
+ROW_SIZES: Dict[str, Tuple[Tuple[int, int], ...]] = {
+    "title": ((26, 22), (24, 20), (22, 18), (20, 16)),
+    "sku": ((22, 18), (20, 16)),
+    "roll_no": ((26, 24), (24, 22), (22, 20)),
+    "lot_qty": ((22, 18), (20, 16)),
+    "epc": ((20, 16),),
+}
+
 
 def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = True) -> Dict[str, Any]:
     """Tata letak label (dot) — dasar 203 dpi, diskalakan untuk 300 dpi."""
@@ -168,22 +236,24 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
     epc_line = f"EPC ..{c['epc_tail']}" if c["epc_tail"] else "EPC -"
     if c["grade"]:
         epc_line += f"  G {c['grade']}"
-    rows = [  # (teks, tinggi, lebar, y dasar 203 dpi, peran)
-        (c["title"], 26, 22, 10, "title"),
-        (c["sku"], 22, 18, 40, "sku"),
-        (f"{c['kata']} {c['roll_no']}", 26, 24, 66, "roll_no"),
-        (f"Lot {c['lot']} | {c['qty']}", 22, 18, 98, "lot_qty"),
-        (epc_line, 20, 16, 126, "epc"),
+    rows = [  # (teks, y dasar 203 dpi, peran) — ukuran font per peran di ROW_SIZES
+        (c["title"], 10, "title"),
+        (c["sku"], 40, "sku"),
+        (f"{c['kata']} {c['roll_no']}", 66, "roll_no"),
+        (f"Lot {c['lot']} | {c['qty']}", 98, "lot_qty"),
+        (epc_line, 126, "epc"),
     ]
     truncated: List[str] = []
-    for text, fh, fw, y, role in rows:
-        fh_s, fw_s = round(fh * s), round(fw * s)
-        max_chars = max(4, int(tw // (fw_s * _GLYPH)))
-        t, cut = _fit(text, max_chars)
-        if cut:
+    shrunk: List[str] = []
+    for text, y, role in rows:
+        sizes = [(round(h * s), round(w * s)) for h, w in ROW_SIZES[role]]
+        f = fit_line(text, tw, sizes, _GLYPH)
+        if f["cut"]:
             truncated.append(role)
-        elements.append({"type": "text", "x": x0, "y": round(y * s), "h": fh_s, "w": fw_s, "text": t,
-                         "max_chars": max_chars, "role": role, "width": tw})
+        elif f["shrunk"]:
+            shrunk.append(role)
+        elements.append({"type": "text", "x": x0, "y": round(y * s), "h": f["h"], "w": f["w"], "text": f["text"],
+                         "max_chars": f["max_chars"], "role": role, "width": tw, "cut": f["cut"]})
     bottom = max(e["y"] + (e.get("h") or e.get("size") or 0) for e in elements)
     warnings = []
     if bottom > H - m // 2:
@@ -191,12 +261,14 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
     if x0 + 40 > W:
         warnings.append("Kolom teks terlalu sempit — kecilkan QR (pembesaran) atau perlebar label.")
     if truncated:
-        warnings.append("Teks terpotong agar muat: " + ", ".join(truncated))
+        warnings.append("Teks terpotong di tengah (..) agar muat: " + ", ".join(truncated))
     return {"template": TEMPLATE_ID, "template_version": TEMPLATE_VERSION, "dpi": profile["dpi"],
             "width_dots": W, "height_dots": H, "width_mm": profile["label_width_mm"],
             "height_mm": profile["label_height_mm"], "offset_x_dots": profile["offset_x_dots"],
             "offset_y_dots": profile["offset_y_dots"], "rfid": rfid, "elements": elements,
-            "truncated": truncated, "warnings": warnings, "epc_display": display_epc(c["epc"]) if c["epc"] else ""}
+            "truncated": truncated, "shrunk": shrunk, "warnings": warnings,
+            "orientation": profile.get("orientation") or "",
+            "epc_display": display_epc(c["epc"]) if c["epc"] else ""}
 
 
 def _rfid_block(epc_hex: str, profile: Dict[str, Any]) -> List[str]:
@@ -224,6 +296,8 @@ def render_zpl(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool 
         lines.append(f"^MD{profile['darkness']}")
     if profile["print_speed"] is not None:
         lines.append(f"^PR{profile['print_speed']}")
+    if profile.get("orientation"):
+        lines.append(f"^PO{profile['orientation']}")
     if rfid:
         lines += _rfid_block(canonical_epc(snapshot.get("epc")), profile)
     for e in lay["elements"]:
@@ -238,6 +312,29 @@ def render_zpl(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool 
 
 def payload_sha256(zpl: str) -> str:
     return hashlib.sha256(zpl.encode("utf-8")).hexdigest()
+
+
+# PRN-ERP P6 — perintah chip RFID (tulis/baca/laporan) yang TIDAK boleh ada di ZPL yang keluar dari ERP ke tangan orang
+# (unduhan, pratinjau): mengirimnya manual di samping connector = dua chip ber-EPC sama.
+_RFID_CMD = re.compile(r"\^RS[^\^\n]*|\^RVE[^\^\n]*|\^RFW[^\^]*\^FD[^\^]*\^FS|\^RFR[^\^]*\^FN\d+\^FS"
+                       r"|(?:\^FH[^\^]?)?\^HV[^\^]*\^FS")
+_RFID_LEFT = re.compile(r"\^(RS|RFW|RFR|HV|RVE|WT|RB|RW)")
+NO_CHIP_NOTE = ("TANPA CHIP - perintah tulis dan baca RFID dihapus oleh ERP, hanya untuk uji tata letak. "
+                "Label sungguhan dicetak connector.")
+
+
+def strip_rfid(zpl: str, *, note: bool = True) -> str:
+    """ZPL tanpa blok chip (`^RS`, `^RVE`, `^RFW…^FS`, `^RFR…^FS`, `^HV…^FS`); `note` = sisipkan komentar `^FX` sesudah
+    setiap `^XA` supaya berkasnya sendiri menyatakan tidak menulis chip. Baris yang masih memuat perintah RFID lain
+    (format lama tak dikenal) dibuang utuh — lebih baik label tanpa satu baris daripada chip tertulis."""
+    out = []
+    for line in _RFID_CMD.sub("", zpl or "").split("\n"):
+        if not line.strip() or _RFID_LEFT.search(line):
+            continue
+        out.append(line)
+        if note and line.strip().startswith("^XA"):
+            out.append(f"^FX{NO_CHIP_NOTE}^FS")
+    return "\n".join(out)
 
 
 def expected_responses(profile: Dict[str, Any], rfid: bool) -> Dict[str, Any]:
@@ -265,4 +362,5 @@ def dot_budget(profile: Dict[str, Any]) -> Dict[str, Any]:
 
 
 __all__ = ["DEFAULT_PROFILE", "normalize_profile", "profile_key", "layout", "render_zpl", "payload_sha256",
-           "expected_responses", "sample_snapshot", "dot_budget", "label_dims"]
+           "expected_responses", "sample_snapshot", "dot_budget", "label_dims", "fit_line", "cut_middle",
+           "format_qty_id", "strip_rfid"]

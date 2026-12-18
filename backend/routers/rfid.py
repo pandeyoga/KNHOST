@@ -285,7 +285,7 @@ async def printer_status(request: Request, warehouse_id: Optional[str] = None) -
         q_job["warehouse_id"] = warehouse_id
     open_jobs = await db.rfid_print_jobs.find(q_job, {"_id": 0, "id": 1, "job_number": 1, "kind": 1, "item_count": 1,
                                                       "warehouse_id": 1, "warehouse_name": 1, "created_at": 1, "status": 1,
-                                                      "review_open": 1}).sort("created_at", 1).to_list(1000)
+                                                      "review_open": 1, "counts.pending": 1}).sort("created_at", 1).to_list(1000)
     queued = [j for j in open_jobs if j.get("status") == "queued"]
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(minutes=5)).isoformat()
@@ -304,11 +304,14 @@ async def printer_status(request: Request, warehouse_id: Optional[str] = None) -
                               "printer_checked_at": ph.get("checked_at"), "printer_detail": ph.get("detail"),
                               "printer_ready": ph_fresh and ph.get("state") in ("ready", "printing"),
                               "last_confirmed_output_at": ph.get("last_confirmed_output_at"),
-                              "connector_conflict": d.get("connector_conflict")})
+                              "connector_conflict": d.get("connector_conflict"),
+                              # PRN-ERP B1 — jenis label yang diklaim printer ini (bawaan hanya tag RFID 70 × 22)
+                              "capabilities": d.get("capabilities") or ["rfid"]})
     for j in queued:
         w = by_wh.setdefault(j.get("warehouse_id") or "-", {"warehouse_id": j.get("warehouse_id"), "printers": [], "queued_jobs": 0, "queued_labels": 0, "oldest_queued_at": None})
         w["queued_jobs"] += 1
-        w["queued_labels"] += int(j.get("item_count") or 0)
+        # PRN-ERP K-A — label yang benar-benar menunggu (item dibatalkan tidak dihitung)
+        w["queued_labels"] += int((j.get("counts") or {}).get("pending", j.get("item_count")) or 0)
         if not w["oldest_queued_at"] or j["created_at"] < w["oldest_queued_at"]:
             w["oldest_queued_at"] = j["created_at"]
     for j in open_jobs:  # PREP-F — job sedang dicetak & butir tindak lanjut per gudang
@@ -595,8 +598,13 @@ async def get_print_job_zpl(job_id: str, request: Request):
     from services import rfid_print_service as rps
     await _assert_doc_wh(ctx, "rfid_print_jobs", job_id, "mengunduh job cetak gudang ini")   # FIX-1
     job = await rps.get_print_job(job_id, resolve_scope_ids(ctx, None))
+    # PRN-ERP P6 — job RFID diunduh TANPA blok chip (^RS/^RFW/^RFR/^HV): kirim manual di samping connector = dua chip
+    # ber-EPC sama. Nama berkas & header ikut menyatakannya.
+    no_chip = rps.zpl_without_chip(job)
+    name = f"{job.get('job_number', job_id)}{'-tanpa-chip' if no_chip else ''}.zpl"
     return PlainTextResponse(rps.job_zpl(job), headers={
-        "Content-Disposition": f"attachment; filename={job.get('job_number', job_id)}.zpl"})
+        "Content-Disposition": f"attachment; filename={name}",
+        "X-KN-ZPL-Chip": "removed" if no_chip else "none"})
 
 
 @router.post("/rfid/print-jobs/{job_id}/mark-printed")

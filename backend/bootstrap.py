@@ -2170,6 +2170,12 @@ async def run_bootstrap() -> None:
     # RF-12 — API key device plaintext lama → hash + wajib rotasi (idempotent)
     from services.rfid_ingest_service import migrate_plaintext_keys
     await migrate_plaintext_keys()
+    try:   # PRN-ERP B1 — printer lama tanpa `capabilities` → ["rfid"] (sekali jalan; nilai eksplisit tidak disentuh)
+        from services.rfid_printer_protocol import migrate_printer_capabilities
+        await migrate_printer_capabilities()
+    except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
+        import logging
+        logging.getLogger("bootstrap").warning("[PRN-ERP] migrasi kemampuan printer dilewati: %s", exc)
     from services.cycle_count_service import backfill_scope as _cc_backfill  # RF-08
     await _cc_backfill()
     # RF-10 — sesi verifikasi cetak lama tanpa kind; RF-01 — EPC kanonik + indeks unik; IX-12 — tag yatim

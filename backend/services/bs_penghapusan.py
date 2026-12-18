@@ -344,7 +344,7 @@ async def _selesaikan(did: str, *, ulang: bool) -> Dict[str, Any]:
     """Teruskan dokumen `disetujui` dari langkah tercatat (lihat docstring modul). `ulang` = jalur Posting Gagal: jurnal
     yang masih gagal melempar."""
     from services import gl_service as gl
-    from services.receiving_roll_service import retire_roll_tag
+    from services.rfid_print_service import retire_roll_identity   # PRN-ERP P8 — tag hidup + item cetak antre roll itu
     doc = await _ambil(did)
     if not doc or doc.get("status") != "disetujui":
         return doc or {}
@@ -353,9 +353,9 @@ async def _selesaikan(did: str, *, ulang: bool) -> Dict[str, Any]:
         if it.get("hasil") == "berubah":
             continue
         hasil = it.get("hasil") or await _hapus_satu(doc, it, nama)
-        if hasil == "dihapus":   # tag hidup saja; tanpa tag tidak apa-apa (idempoten)
-            roll = await db.inventory_rolls.find_one({"id": it["roll_id"]}, {"_id": 0, "rfid_tag_id": 1}) or {}
-            await retire_roll_tag(roll, ALASAN_TAG)
+        if hasil == "dihapus":   # tag hidup (active + pending_print); tanpa tag tidak apa-apa (idempoten)
+            await retire_roll_identity(it["roll_id"], ALASAN_TAG, nama,
+                                       note=f"Penghapusan BS {doc.get('number') or did} disetujui")
         if it.get("hasil") != hasil:
             await db[COLL].update_one({"id": did}, {"$set": {f"items.{i}.hasil": hasil, "updated_at": now_iso()}})
     doc = await _ambil(did) or doc

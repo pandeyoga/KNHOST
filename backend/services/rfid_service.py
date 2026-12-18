@@ -220,6 +220,7 @@ DEVICE_PUBLIC_FIELDS = (
     "disabled_at", "api_key_at", "api_key_hint",
     "protocol", "v2_config_version",   # PREP-D2 — monitor/kios memilih status V2 (kuning) untuk reader V2
     "test_device",                     # FIX-3b (K-B2b-09) — perangkat uji: satu-satunya tempat simulator boleh jalan
+    "capabilities",                    # PRN-ERP B1 — printer: jenis label yang boleh diklaim (rfid / qr)
 )
 DEVICE_SECRET_PROJECTION = {"_id": 0, "api_key": 0, "api_key_hash": 0}
 
@@ -293,6 +294,8 @@ async def create_device(payload: Dict[str, Any], actor_name: str = "System", *, 
         "last_heartbeat": now_iso() if sim else None, **({"heartbeat_source": "simulated"} if sim else {}),
         "created_at": now_iso(), "created_by": actor_name,
     }
+    if dtype == "printer":   # PRN-ERP B1 — printer baru hanya tag RFID 70 × 22; Label QR 58 × 40 dinyalakan di profil
+        dev["capabilities"] = ["rfid"]
     await db.rfid_devices.insert_one(dev)
     return public_device(dev)
 
@@ -320,6 +323,8 @@ async def update_device(device_id: str, patch: Dict[str, Any], *, sim_entity: Op
                 "hanya tersedia saat Mode simulasi RFID aktif."))
         allowed["last_heartbeat"] = now_iso()
         allowed["heartbeat_source"] = "simulated"
+    if allowed.get("type") == "printer" and dev.get("type") != "printer" and not dev.get("capabilities"):
+        allowed["capabilities"] = ["rfid"]   # PRN-ERP B1 — sama dengan printer baru
     allowed["updated_at"] = now_iso()
     await db.rfid_devices.update_one({"id": device_id}, {"$set": allowed})
     return public_device(await db.rfid_devices.find_one({"id": device_id}, {"_id": 0}))

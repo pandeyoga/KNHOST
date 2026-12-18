@@ -223,8 +223,11 @@ class TestR1PrintVerify:
         r = admin.get(f"{BASE}/api/rfid/print-jobs/{STATE['job']['id']}/zpl", timeout=90)
         assert r.status_code == 200, r.text[:300]
         body = r.text if "^XA" in r.text else str(r.json())
-        assert "^RFW,H" in body, f"ZPL tanpa ^RFW,H: {body[:200]}"
+        # PRN-ERP P6 — unduhan TANPA blok chip; perintah tulis chip tetap ada di payload connector (rincian job)
+        assert "^RFW" not in body and "^FXTANPA CHIP" in body, f"unduhan masih menulis chip: {body[:200]}"
         assert body.count("^XA") >= len(STATE["rolls"]), "ZPL harus 1 label per item"
+        detail = admin.get(f"{BASE}/api/rfid/print-jobs/{STATE['job']['id']}", timeout=90).json()
+        assert all("^RFW,H" in i.get("zpl", "") for i in detail["items"]), "payload connector tanpa ^RFW,H"
 
     def test_mark_printed(self, admin):
         if "job" not in STATE:
