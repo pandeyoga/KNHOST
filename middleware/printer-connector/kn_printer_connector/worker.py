@@ -138,6 +138,10 @@ class PrinterWorker(threading.Thread):
         self._tick_next = 0.0
         self._warned: Dict[str, float] = {}
         self._step_probe: Optional[PrinterStatus] = None
+        self.instance_blocked = False              # M1: instance lain memegang key → printer TIDAK dihubungi
+        self.halted: Optional[str] = None          # I3: pemutus mode none — tidak mengirim apa pun sampai restart
+        self._silent_rfid = 0
+        self.policies["none_max_silent"] = int(getattr(pcfg, "none_max_silent", 2) or 2)
 
     # ── siklus hidup ──
     def stop(self) -> None:
@@ -225,8 +229,8 @@ class PrinterWorker(threading.Thread):
                 self._load_config()
             except ErpUnavailable:
                 self.erp_reachable = False
-        try:
-            self._maybe_telemetry(force=bool(self.erp_blocked))   # saat ditolak: telemetri = tes "sudah aktif?"
+        try:   # saat ditolak: telemetri = tes "sudah aktif?"; instance terblokir: tanpa probe printer (M1)
+            self._maybe_telemetry(force=bool(self.erp_blocked), probe=not self.instance_blocked)
         except ErpUnavailable:
             self.erp_reachable = False
         except ErpError as e:
@@ -239,6 +243,9 @@ class PrinterWorker(threading.Thread):
             self.erp_reachable = False         # hasil tetap di ledger; label yang sudah "started" boleh lanjut
         if self.erp_blocked:
             return "erp_blocked"
+        if self.halted:                        # I3: hasil tetap dilaporkan, tetapi tidak ada label/klaim baru
+            self._warn_once("halted", "%s", self.halted, every_s=300.0)
+            return "halted"
         job = self.ledger.active_job()
         if job:
             return self._process(job)
@@ -270,15 +277,23 @@ class PrinterWorker(threading.Thread):
         return st
 
     def _telemetry_body(self, st: PrinterStatus) -> Dict[str, Any]:
+        printer = {**st.as_telemetry(), "model": self.model, "status_mode": self.status_mode,
+                   "last_confirmed_output_at": self.last_confirmed_output_at}
+        if self.halted:                        # I3: alasan berhenti tampil di kartu printer ERP
+            printer["detail"] = self.halted[:300]
         return {"connector": {"version": VERSION, "host": socket.gethostname(), "instance_id": self.instance_id,
                               "uptime_s": int(time.monotonic() - self.started), "ledger": self.ledger.counts(),
-                              "last_error": self.last_error, "status_mode": self.status_mode},
-                "printer": {**st.as_telemetry(), "model": self.model, "status_mode": self.status_mode,
-                            "last_confirmed_output_at": self.last_confirmed_output_at}}
+                              "last_error": self.halted or self.last_error, "status_mode": self.status_mode,
+                              "halted": bool(self.halted), "instance_blocked": self.instance_blocked},
+                "printer": printer}
 
     def _maybe_telemetry(self, force: bool = False, probe: bool = True) -> None:
-        """Heartbeat connector + status printer. `probe=False` saat label sedang dicetak (satu koneksi printer)."""
+        """Heartbeat connector + status printer. `probe=False` saat label sedang dicetak (satu koneksi printer) dan
+        saat instance ini diblokir ERP (M1: jangan membuka koneksi kedua ke printer yang dipakai instance lain;
+        telemetri instance terblokir dijarangkan ke 5 menit — cukup untuk menjaga tanda konflik di ERP)."""
         interval = float(self.policies["telemetry_interval_s"])
+        if self.instance_blocked:
+            interval = max(interval, 300.0)
         if not force and time.monotonic() - self.last_telemetry < interval:
             return
         st = self.last_status
@@ -286,9 +301,11 @@ class PrinterWorker(threading.Thread):
             st = self._probe()
         if st is None:
             st = PrinterStatus(reachable=False, state="unknown", detail="belum dicek", mode=self.status_mode)
-        self.erp.telemetry(self._telemetry_body(st))
+        res = self.erp.telemetry(self._telemetry_body(st))
         self._unblock()
         self.last_telemetry = time.monotonic()
+        if isinstance(res, dict) and "instance_blocked" in res:
+            self.instance_blocked = bool(res.get("instance_blocked"))
 
     # ── hasil ──
     def report_pending(self) -> int:
@@ -346,20 +363,29 @@ class PrinterWorker(threading.Thread):
     # ── klaim ──
     def _claim(self) -> str:
         # P10: printer tidak siap → jangan klaim (job tetap tersedia untuk printer lain). Probe telemetri di langkah
-        # yang sama dipakai ulang (satu probe per langkah).
-        st = self._step_probe or self._probe()
-        if not st.ready:
-            self._telemetry_quiet()
-            return "printer_not_ready"
+        # yang sama dipakai ulang (satu probe per langkah). M1: instance yang diblokir ERP TIDAK mem-probe printer
+        # (printer sedang dipakai instance lain); klaim ERP sendiri yang menjadi tes "masih diblokir?" — tanpa efek
+        # samping di ERP. Begitu blokir lepas, job yang diklaim tetap diprobe sebelum label pertama (_process).
+        if not self.instance_blocked:
+            st = self._step_probe or self._probe()
+            if not st.ready:
+                self._telemetry_quiet()
+                return "printer_not_ready"
         res = self.erp.claim(1)
         self._unblock()
         if res.get("instance_blocked"):        # K-D: instance lain memakai key ini
+            self.instance_blocked = True
             others = ", ".join(str(c.get("instance_id") or c.get("job_id") or "?") for c in res.get("conflicts") or [])
             self.last_error = "instance lain memakai key printer ini"
             self._warn_once("instance_blocked", "Instance lain memakai key printer ini (%s) — connector ini TIDAK "
-                                                "mencetak. Hentikan salah satu (jangan jalankan `run` bersamaan "
-                                                "dengan layanan).", others or "?", every_s=300.0)
+                                                "mencetak dan tidak menghubungi printer. Hentikan salah satu (jangan "
+                                                "jalankan `run` bersamaan dengan layanan).", others or "?",
+                            every_s=300.0)
             return "instance_blocked"
+        if self.instance_blocked:
+            self.instance_blocked = False
+            self.last_error = None
+            self.log.info("blokir instance lepas — connector ini boleh mencetak lagi")
         stime = _parse(res.get("server_time"))
         offset = (stime - _utc()).total_seconds() if stime else 0.0
         for c in res.get("conflicts") or []:
@@ -408,18 +434,44 @@ class PrinterWorker(threading.Thread):
     def _ensure_lease(self, job: Dict[str, Any]) -> str:
         left = self._lease_remaining(job)
         if left > float(self.policies["renew_before_s"]):
-            return "ok"
+            return self._attempt_check(job)
+        if left <= 0 and not job.get("needs_check"):
+            # lease sempat habis: operator mungkin sudah memutus item (mis. STARTED belum terkirim). Tanda DURABLE
+            # dulu, baru renew — tanda hanya dihapus sesudah status attempt berhasil diterapkan (M3).
+            self.ledger.set_needs_check(job["job_id"], job["attempt_id"], True)
+            job["needs_check"] = 1
         try:
             self._renew(job)
         except ErpUnavailable:
-            return "ok" if left > 5 else "lease_wait"
+            return "ok" if left > 5 and not job.get("needs_check") else "lease_wait"
         except ErpError as e:
             if _gone(e):
                 return "lost"
             raise                                    # 401/403 → run_forever: perangkat ditolak (bukan lease hilang)
         self._unblock()
-        if left <= 0:  # lease sempat habis: pastikan item belum diputuskan operator sebelum mencetak lagi
-            self._apply_attempt_state(job, self.erp.attempt(job["job_id"], job["attempt_id"]))
+        return self._attempt_check(job)
+
+    def _attempt_check(self, job: Dict[str, Any]) -> str:
+        """M3 — selama tanda `needs_check` ada, tidak ada label job ini yang dikirim; status attempt dicoba lagi tiap
+        langkah sampai berhasil diterapkan."""
+        if not job.get("needs_check"):
+            return "ok"
+        try:
+            state = self.erp.attempt(job["job_id"], job["attempt_id"])
+        except ErpUnavailable:
+            return "lease_wait"
+        except ErpError as e:
+            if _gone(e):
+                return "lost"
+            raise
+        if state.get("lease_owned") is False:
+            return "lost"
+        if state.get("revision") is not None:
+            self.ledger.set_revision(job["job_id"], job["attempt_id"], int(state["revision"]))
+            job["revision"] = int(state["revision"])
+        self._apply_attempt_state(job, state)
+        self.ledger.set_needs_check(job["job_id"], job["attempt_id"], False)
+        job["needs_check"] = 0
         return "ok"
 
     def _apply_attempt_state(self, job: Dict[str, Any], state: Dict[str, Any]) -> int:
@@ -452,15 +504,16 @@ class PrinterWorker(threading.Thread):
             state = self.erp.attempt(job["job_id"], att)
         except ErpError as e:
             if _gone(e):
-                self.ledger.finish_job(job["job_id"], att, "aborted", f"{why}; status attempt {e.code}")
+                self._stop_job(job, "aborted", f"{why}; status attempt {e.code}")
                 return "aborted"
             raise
         if state.get("lease_owned") is False:
-            self.ledger.finish_job(job["job_id"], att, "lease_lost", f"{why}; lease bukan milik attempt ini")
+            self._stop_job(job, "lease_lost", f"{why}; lease bukan milik attempt ini")
             self.log.warning("job %s: lease bukan milik attempt ini lagi — job dihentikan", job.get("job_number"))
             return "lease_lost"
-        if state.get("lease_live") is False:
-            job["lease_expires_at"] = None            # perpanjang dulu pada langkah berikut
+        if state.get("lease_live") is False:      # perpanjang (dan cek status attempt) dulu pada langkah berikut
+            job["lease_expires_at"] = None
+            self.ledger.set_lease(job["job_id"], att, None)
         rev = state.get("revision")
         if rev is not None:
             self.ledger.set_revision(job["job_id"], att, int(rev))
@@ -469,7 +522,7 @@ class PrinterWorker(threading.Thread):
         self.log.warning("job %s: %s — revisi diperbarui ke %s, %d item non-pending dilewati, lanjut",
                          job.get("job_number"), why, rev, skipped)
         if n > MAX_VERSION_RESYNC:
-            self.ledger.finish_job(job["job_id"], att, "aborted", f"{why} berulang {n}× — job dilepas")
+            self._stop_job(job, "aborted", f"{why} berulang {n}× — job dilepas")
             self.log.error("job %s: VERSION_CONFLICT berulang %d× — job dilepas (tidak diperpanjang)",
                            job.get("job_number"), n)
             return "aborted"
@@ -551,9 +604,54 @@ class PrinterWorker(threading.Thread):
         return "progress"
 
     def _lost(self, job: Dict[str, Any]) -> str:
-        self.ledger.finish_job(job["job_id"], job["attempt_id"], "lease_lost", "lease diambil alih / job ditutup ERP")
+        self._stop_job(job, "lease_lost", "lease diambil alih / job ditutup ERP")
         self.log.warning("lease job %s hilang — label yang belum dimulai dilepas ke ERP", job.get("job_number"))
         return "lease_lost"
+
+    def _stop_job(self, job: Dict[str, Any], state: str, note: str) -> None:
+        """Job dihentikan lokal (lease hilang, job hilang/ditutup, dilepas, pemutus). M17: item `STARTED` yang BELUM
+        mulai dikirim (SENDING ditulis durable sebelum byte pertama, jadi STARTED = pasti belum menyentuh printer)
+        dilaporkan cetak `failed` dengan bukti `never_sent` — ERP tidak menampilkannya sebagai "klaim habis saat
+        mencetak" dan operator tahu chip tidak ditulis."""
+        jid, att = job["job_id"], job["attempt_id"]
+        rfid = job.get("kind") == "rfid_tag"
+        n = 0
+        for it in self.ledger.items(jid, att):
+            if it["state"] != L.STARTED:
+                continue
+            self.ledger.record_outcome(jid, it["item_id"], att, "failed", "failed" if rfid else "not_applicable", {
+                "source": "connector", "error_code": "never_sent", "printer_state": (
+                    self.last_status.state if self.last_status else "unknown"),
+                "detail": f"label TIDAK dikirim ke printer (job dihentikan: {note})"[:200]
+                          + " — chip tidak ditulis; aman dicetak ulang dengan EPC baru"})
+            n += 1
+        self.ledger.finish_job(jid, att, state, note)
+        if n:
+            self.log.warning("job %s dihentikan (%s): %d label sudah di-start tetapi TIDAK dikirim → dilaporkan "
+                             "gagal (never_sent)", job.get("job_number"), note, n)
+            try:
+                self.report_pending()
+            except ErpUnavailable:
+                pass
+
+    def _count_silence(self, job: Dict[str, Any], out: Any, rfid: bool) -> None:
+        """I3 — pemutus mode none: tanpa ~HS connector tidak melihat jeda/kertas habis. K label RFID berturut tanpa
+        balasan APA PUN dari printer → job dihentikan lokal dan TIDAK ada label/klaim baru sampai connector
+        di-restart (operator memeriksa printer dan mengosongkan buffer dulu)."""
+        if self.status_mode != "none" or not rfid:
+            return
+        self._silent_rfid = self._silent_rfid + 1 if out.evidence.get("no_reply") else 0
+        k = int(self.policies["none_max_silent"])
+        if self._silent_rfid < k:
+            return
+        self.halted = (f"mode status none: {self._silent_rfid} label RFID berturut tanpa balasan apa pun dari printer "
+                       "— pengiriman DIHENTIKAN (printer jeda/kertas/ribbon habis?). Periksa printer, kosongkan buffer "
+                       "printer (matikan-nyalakan), lalu restart connector.")
+        self.last_error = self.halted
+        self.last_telemetry = 0.0              # telemetri segera: alasan tampil di ERP
+        self.log.error("%s", self.halted)
+        self.ledger.log("ERROR", self.halted, job["job_id"])
+        self._stop_job(job, "released", "pemutus mode none")
 
     def _label(self, job: Dict[str, Any], it: Dict[str, Any], expected: Dict[str, Any], rfid: bool) -> str:
         jid, iid, att = job["job_id"], it["item_id"], job["attempt_id"]
@@ -563,13 +661,14 @@ class PrinterWorker(threading.Thread):
             try:
                 res = self.erp.start(jid, att, [iid], job.get("revision"))
             except ErpError as e:
-                if e.code == "LEASE_EXPIRED":
+                if e.code == "LEASE_EXPIRED":     # perpanjang + cek status attempt dulu (M3)
                     job["lease_expires_at"] = None
+                    self.ledger.set_lease(jid, att, None)
                     return "lease_wait"
                 if e.code == "VERSION_CONFLICT":
                     return self._resync(job, "VERSION_CONFLICT")
                 if _gone(e):
-                    self.ledger.finish_job(jid, att, "aborted", e.code)
+                    self._stop_job(job, "aborted", e.code)
                     self.log.warning("job %s dihentikan: %s", job.get("job_number"), e)
                     return "aborted"
                 raise                                # 401/403 → perangkat ditolak; lainnya → galat ERP (jeda)
@@ -612,6 +711,7 @@ class PrinterWorker(threading.Thread):
                         f"label {it.get('roll_no')}: cetak={out.print_status} encode={out.encode_status}", jid, iid)
         if out.result == "confirmed":
             self.last_confirmed_output_at = _utc().isoformat()
+        self._count_silence(job, out, rfid)
         try:
             self.report_pending()
         except ErpUnavailable:

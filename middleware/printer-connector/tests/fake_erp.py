@@ -24,18 +24,18 @@ EXPECTED = {"readback": True, "readback_header": "EPC[", "readback_term": "]", "
 HV_BLOCK = "^RFR,H^FN9^FS^FH_^HV9,24,EPC[,]_0D_0A,L^FS"
 
 
-def zpl_for(epc: str, n: int, readback: bool = True) -> str:
-    return (f"^XA^CI28^PW560^LL176^RS8,,,1,N^RFW,H^FD{epc}^FS{HV_BLOCK if readback else ''}"
+def zpl_for(epc: str, n: int, readback: bool = True, rve: bool = False) -> str:
+    return (f"^XA^CI28^PW560^LL176{'^RVE' if rve else ''}^RS8,,,1,N^RFW,H^FD{epc}^FS{HV_BLOCK if readback else ''}"
             f"^FO10,10^A0N,26,22^FH_^FDRoll R{n:04d}^FS^PQ1^XZ")
 
 
 def make_job(n_items: int, kind: str = "rfid_tag", job_id: Optional[str] = None,
-             readback: bool = True) -> Dict[str, Any]:
+             readback: bool = True, rve: bool = False) -> Dict[str, Any]:
     jid = job_id or f"rpj_{uuid.uuid4().hex[:8]}"
     items = []
     for i in range(n_items):
         epc = ("E2" + uuid.uuid4().hex[:22]).upper()
-        z = zpl_for(epc, i + 1, readback) if kind == "rfid_tag" else z_text(i + 1)
+        z = zpl_for(epc, i + 1, readback, rve) if kind == "rfid_tag" else z_text(i + 1)
         items.append({"item_id": f"rpi_{jid[-6:]}_{i}", "roll_no": f"R{i + 1:04d}", "epc": epc if kind == "rfid_tag" else None,
                       "zpl": z, "payload_sha256": hashlib.sha256(z.encode()).hexdigest(), "status": "pending",
                       "attempt_id": None, "results": [], "resolution": None})
@@ -66,6 +66,7 @@ class FakeErp:
         self.disabled = False                 # "Nonaktifkan" perangkat: SEMUA endpoint 403 (autentikasi)
         self.instance_blocked = False         # K-D: instance lain memegang lease / telemetri < 120 dtk
         self.inject: Dict[str, Exception] = {}          # galat per endpoint (mis. {"telemetry": ErpError(403…)})
+        self.inject_once: Dict[str, Exception] = {}     # galat SEKALI per endpoint
         self.results_fail_jobs: Dict[str, Exception] = {}   # galat hasil per job (K8: 4xx job A, job B tetap jalan)
         self.drop_results_response = 0       # >0: proses hasil lalu "hilangkan" respons (ACK hilang) sebanyak n kali
         self.calls: List[str] = []
@@ -87,6 +88,8 @@ class FakeErp:
             raise ErpError(403, "HTTP_403", "Device dinonaktifkan — hubungi admin")
         if name in self.inject:
             raise self.inject[name]
+        if name in self.inject_once:
+            raise self.inject_once.pop(name)
 
     def config(self) -> Dict[str, Any]:
         self._gate("config")

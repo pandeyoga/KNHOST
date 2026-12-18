@@ -51,6 +51,9 @@ class Ledger:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")   # durable: tulisan SENDING selamat dari mati listrik
         self.db.executescript(SCHEMA)
+        cols = {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}
+        if "needs_check" not in cols:                # ledger lama (0.1.x) → tambah kolom, isi bawaan 0
+            self.db.execute("ALTER TABLE jobs ADD COLUMN needs_check INTEGER NOT NULL DEFAULT 0")
 
     def close(self) -> None:
         with self._lock:
@@ -130,6 +133,13 @@ class Ledger:
             cur = self.db.execute("UPDATE jobs SET state='active', done_at=NULL, note=? WHERE job_id=? AND "
                                   "attempt_id=? AND state='released'", ("diaktifkan lagi", job_id, attempt_id))
             return cur.rowcount == 1
+
+    def set_needs_check(self, job_id: str, attempt_id: str, on: bool) -> None:
+        """M3 — tanda durable "status attempt belum dicek sesudah lease sempat habis": selama ada, tidak ada label
+        job ini yang dikirim (operator mungkin sudah memutus item STARTED selama lease habis)."""
+        with self._lock:
+            self.db.execute("UPDATE jobs SET needs_check=? WHERE job_id=? AND attempt_id=?",
+                            (1 if on else 0, job_id, attempt_id))
 
     def set_revision(self, job_id: str, attempt_id: str, revision: int) -> None:
         with self._lock:

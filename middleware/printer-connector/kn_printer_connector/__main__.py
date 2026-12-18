@@ -26,8 +26,11 @@ from .erp import ErpClient, ErpError, ErpUnavailable
 from .printer import classify
 from .worker import SingleInstanceLock, lock_path, make_printer
 
-# Perintah tulis chip: ^RFW (prefiks ^ bisa diganti ^CC/~CC → cari "RFW" di mana pun) dan ^WT (tulis tag Zebra lama)
-_WRITE_CHIP = re.compile(r"RFW|[\^]WT", re.I)
+# Perintah yang menulis/mengubah chip atau setelan RFID printer — ditolak tanpa --izinkan-tulis-chip (M12):
+#   ^RFW tulis data (prefiks ^ bisa diganti ^CC/~CC → "RFW" dicari di mana pun), ^WT tulis tag (Zebra lama),
+#   ^RZ password / ^RL kunci memori chip (bisa PERMANEN), ^RB struktur data EPC, ^RW daya baca/tulis RFID.
+_WRITE_CHIP = re.compile(r"RFW|[\^~](?:WT|RZ|RL|RB|RW)", re.I)
+_WRITE_NAMES = "^RFW / ^WT / ^RZ / ^RL / ^RB / ^RW"
 ADMIN_HINT = ("— jalankan PowerShell sebagai Administrator (ledger layanan milik SYSTEM) atau periksa data_dir")
 
 
@@ -70,7 +73,7 @@ def _check(cfg: ConnectorConfig) -> int:
             led = _open_ledger(cfg, p)
             erp = ErpClient(cfg.erp_url, p.device_key, led.instance_id(), verify_tls=cfg.verify_tls,
                             timeout_s=cfg.http_timeout_s)
-            erp_ok = True
+            erp_ok, prof = True, {}
             try:
                 c = erp.config()
                 prof = c.get("printer_profile") or {}
@@ -91,6 +94,8 @@ def _check(cfg: ConnectorConfig) -> int:
                 if p.status_mode == "hs":
                     ident = pr.identify() if st.reachable else None
                     print(f"   ~HI: {ident or '(tidak ada jawaban)'}")
+                    for w in _profile_warnings(prof, ident, st):
+                        print(f"   {w}")
                 ok = ok and st.reachable
             if erp_ok and not running:
                 # K12: POST juga dicoba — pengalihan http→https / proksi yang menolak POST terlihat di sini
@@ -137,6 +142,29 @@ def _ledger(cfg: ConnectorConfig) -> int:
     return rc
 
 
+def hi_dpi(ident: Optional[str]) -> Optional[int]:
+    """~HI Zebra `model,versi,titik/mm,memori` (CP30EN nyata: "CP30,V20.00.17,12,63552KB") → dpi."""
+    parts = [x.strip() for x in (ident or "").split(",")]
+    return {"8": 203, "12": 300, "24": 600}.get(parts[2]) if len(parts) > 2 else None
+
+
+def _profile_warnings(prof: dict, ident: Optional[str], st) -> List[str]:
+    """Bandingkan profil ERP dengan printer: dpi (~HI) dan panjang label terukur (~HS kolom ke-4)."""
+    out = []
+    dpi = hi_dpi(ident)
+    if dpi and prof.get("dpi") and int(prof["dpi"]) != dpi:
+        out.append(f"PERINGATAN: printer {dpi} dpi (~HI), profil ERP {prof['dpi']} dpi — ubah dpi di "
+                   "Profil & kalibrasi")
+    hs = getattr(st, "hs", None)
+    use_dpi = dpi or prof.get("dpi")
+    if hs and hs.label_length and use_dpi and prof.get("label_height_mm"):
+        mm = hs.label_length / (float(use_dpi) / 25.4)
+        if abs(mm - float(prof["label_height_mm"])) > 1.0:
+            out.append(f"PERINGATAN: panjang label terukur printer {hs.label_length} titik ≈ {mm:.1f} mm, profil "
+                       f"{prof['label_height_mm']} mm — kalibrasi gap (Label Calibration) atau periksa gulungan")
+    return out
+
+
 def _hexdump(data: bytes) -> List[str]:
     out = []
     for i in range(0, len(data), 16):
@@ -160,6 +188,11 @@ def _interpret(text: str) -> List[str]:
     fr = zs.frames(text)
     if fr and not hs and not q:
         lines.append(f"bingkai STX…ETX: {len(fr)} → {fr[:3]}  (~HI: {zs.parse_hi(text)!r})")
+        dpi = hi_dpi(zs.parse_hi(text))
+        if dpi:
+            lines.append(f"~HI: resolusi {dpi} dpi (kolom ke-3 = titik/mm)")
+    if hs and hs.label_length:
+        lines.append(f"~HS: panjang label terukur {hs.label_length} titik")
     hv = zs.parse_hv(text)
     if hv:
         lines.append(f"^HV: {['EPC[' + x + ']' for x in hv]}")
@@ -183,10 +216,16 @@ def _probe(a: argparse.Namespace) -> int:
     else:
         data = a.perintah.encode("utf-8")
     if _WRITE_CHIP.search(data.decode("utf-8", "replace")) and not a.izinkan_tulis_chip:
-        print("DITOLAK: isi berisi perintah tulis chip (^RFW / ^WT). Kirim hanya dengan EPC uji UNIK (bukan EPC "
-              "contoh, bukan EPC job ERP) dan tambahkan --izinkan-tulis-chip.", file=sys.stderr)
+        print(f"DITOLAK: isi berisi perintah yang menulis/mengubah chip atau setelan RFID ({_WRITE_NAMES}). Kirim "
+              "hanya dengan EPC uji UNIK (bukan EPC contoh, bukan EPC job ERP; ^RZ/^RL bisa mengunci chip permanen) "
+              "dan tambahkan --izinkan-tulis-chip.", file=sys.stderr)
         return 2
     host, port, lk = a.host, a.port, None
+    if host:
+        # M12: --host tetap memeriksa kunci connector bila config ada dan memuat printer dengan host itu
+        lk, refused = _host_lock(a, host)
+        if refused:
+            return 2
     if not host:
         try:
             cfg = load(a.config, need_keys=False)
@@ -215,6 +254,33 @@ def _probe(a: argparse.Namespace) -> int:
     finally:
         if lk:
             lk.release()
+
+
+def _host_lock(a: argparse.Namespace, host: str):
+    """(kunci, ditolak). Config tidak ada / printer tidak ada di config → peringatan jelas, probe tetap jalan."""
+    cfg = None
+    if os.path.exists(a.config):
+        try:
+            cfg = load(a.config, need_keys=False)
+        except ConfigError as e:
+            print(f"PERINGATAN: config {a.config} tidak terbaca ({e})", file=sys.stderr)
+    p = next((x for x in cfg.printers if x.host == host and (a.port is None or a.port == x.port)), None) \
+        if cfg else None
+    if not p:
+        print(f"PERINGATAN: --host {host} tanpa printer yang cocok di config ({a.config}) — probe TIDAK bisa "
+              "memastikan connector/layanan tidak sedang memakai printer ini. Hentikan connector dulu (Ctrl+C / "
+              "Stop-Service).", file=sys.stderr)
+        return None, False
+    try:
+        lk = _try_lock(cfg, p)
+    except RuntimeError as e:
+        print(str(e), file=sys.stderr)
+        return None, True
+    if lk is None:
+        print(f"DITOLAK: connector sedang berjalan untuk {p.name} ({host}) — hentikan dulu (`run`/layanan); probe "
+              "membuka koneksi kedua ke printer (A6).", file=sys.stderr)
+        return None, True
+    return lk, False
 
 
 def _probe_send(host: str, port: int, data: bytes, a: argparse.Namespace) -> int:
