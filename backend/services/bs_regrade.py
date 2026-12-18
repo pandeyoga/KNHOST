@@ -193,11 +193,14 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
     # GRG-BSK-FIX (review akhir, M1) — roll yang jadi karung tidak boleh meninggalkan tag RFID aktif (label ikut ke
     # karung → gerbang OUT membaca "roll habis bertag hidup" = merah). Pola penghapusan BS (`retire_roll_tag`); untuk SEMUA
     # roll permintaan ini (juga yang dikonsumsi kiriman sebelumnya yang mati sebelum langkah ini) — idempoten.
-    from services.receiving_roll_service import retire_roll_tag
+    # PRN-ERP P8 — juga tag `pending_print` (job cetak yang masih antre), dilepas dari roll + riwayat tag, dan item cetak
+    # `pending` roll itu dibatalkan (dulu printer tetap mencetak labelnya dan ERP mengaktifkan tagnya).
+    from services.rfid_print_service import retire_roll_identity
     for rid in ids:
         kini = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "rfid_tag_id": 1, "bs_jadi_karung": 1}) or {}
         if kini.get("bs_jadi_karung") == kunci:
-            await retire_roll_tag(kini, MUTASI)
+            await retire_roll_identity(rid, MUTASI, (actor or {}).get("name") or "Sistem",
+                                       note=f"Roll jadi karung BS — {alasan}")
     hasil_karung = await bs_karung.terima_karung(
         entity_id=eid, sumber="regrade", karung=karung or [], warehouse_id=wid,
         roll_asal=[_nomor(rolls[r]) for r in ids], catatan=alasan, actor=actor, kunci=kunci)
