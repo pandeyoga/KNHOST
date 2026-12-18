@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
         error.post(()->{View form=(View)error.getParent();if(form!=null&&form.getParent() instanceof ScrollView)((ScrollView)form.getParent()).smoothScrollTo(0,error.getTop());});
     }
     private CheckBox checkbox(LinearLayout parent,int text){CheckBox c=new CheckBox(this);c.setText(text);parent.addView(c);return c;}
+    private CheckBox checkbox(LinearLayout parent,CharSequence text){CheckBox c=new CheckBox(this);c.setText(text);parent.addView(c);return c;}
     /** Isian angka: bisa diketik (keyboard fisik/layar) atau diisi papan angka; maks panjang disimpan di tag untuk papan angka. */
     private EditText numberField(LinearLayout parent,String hint,String value,int maxLen){
         addText(parent,hint);EditText e=new EditText(this);e.setHint(hint);e.setText(value);e.setSingleLine(true);
@@ -287,7 +288,7 @@ public final class MainActivity extends Activity {
         boolean usesPorts=BenchPlan.usesPorts(item);
         if(usesPorts&&item!=6){
             // B1: status bukti region untuk mode + sesi + boot ini (butir pemancar selain bukti pita butir 5 menolak tanpa bukti).
-            TextView rs=addText(form,proven>=0?getString(R.string.bench_region_proven,proven):getString(item==5?R.string.bench_region_unproven_item5:R.string.bench_region_unproven));
+            TextView rs=addText(form,proven>=0?getString(R.string.bench_region_proven,proven):(item==5?getString(R.string.bench_region_unproven_item5,BenchRegion.PROOF_MS/1000):getString(R.string.bench_region_unproven)));
             rs.setTypeface(Typeface.DEFAULT_BOLD);if(proven<0&&item!=5)rs.setTextColor(Color.rgb(176,0,32));
         }
         Map<Integer,Boolean> connected=new TreeMap<>();Map<Integer,CheckBox> boxes=new TreeMap<>();
@@ -312,13 +313,20 @@ public final class MainActivity extends Activity {
             if(item!=6){ignore=checkbox(form,R.string.bench_ignore_connect);power=numberField(form,getString(R.string.bench_power_hint),String.valueOf(BenchPower.DEFAULT_DBM),2);}
         }
         if(item==4)option=checkbox(form,R.string.bench_apply_profile);
-        if(item==5){option=checkbox(form,R.string.bench_allow_region);region=numberField(form,getString(R.string.bench_region_hint),String.valueOf(BenchPlan.DEFAULT_REGION),3);}
+        CheckBox override=null;EditText overrideReason=null;
+        if(item==5){
+            // C1: ambang bukti dari BenchRegion (satu tempat); M15: kode di luar kandidat hanya dengan sakelar sadar + alasan.
+            option=checkbox(form,getString(R.string.bench_allow_region,BenchRegion.PROOF_MS/1000,BenchRegion.MIN_READS,BenchRegion.MIN_DISTINCT,String.valueOf(BenchRegion.MIN_SPAN_KHZ/1000.0).replace('.',',')));
+            region=numberField(form,getString(R.string.bench_region_hint,BenchRegion.candidatesText()),String.valueOf(BenchPlan.DEFAULT_REGION),3);
+            override=checkbox(form,R.string.bench_region_override);
+            overrideReason=field(form,getString(R.string.bench_region_override_reason,BenchRegion.MIN_OVERRIDE_REASON),"",false);
+        }
         if(item==7)tags=numberField(form,getString(R.string.bench_tags_hint),"",5);
         if(item==8)option=checkbox(form,R.string.bench_cycle_gpo);
         List<EditText> numbers=new ArrayList<>();for(EditText e:new EditText[]{power,region,tags})if(e!=null)numbers.add(e);
         if(!numbers.isEmpty())pad(form,numbers.toArray(new EditText[0]));
         TextView error=errorText(form);
-        final CheckBox fIgnore=ignore,fOption=option,fConfirm=confirm;final EditText fPower=power,fRegion=region,fTags=tags;
+        final CheckBox fIgnore=ignore,fOption=option,fConfirm=confirm,fOverride=override;final EditText fPower=power,fRegion=region,fTags=tags,fReason=overrideReason;
         AlertDialog d=new AlertDialog.Builder(this).setCustomTitle(banner(device,Bench.TITLES[item-1])).setView(scroll(form)).setPositiveButton("Jalankan",null).setNegativeButton("Batal",null).show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
@@ -340,7 +348,12 @@ public final class MainActivity extends Activity {
                     options.put(BenchRegion.OPTION,proven);
                 }
                 if(fPower!=null)options.put("bench_power_dbm",BenchPower.parse(fPower.getText().toString()));
-                if(item==5)options.put("allow_region",allowRegion).put("region_code",BenchPlan.parseRegion(fRegion.getText().toString()));
+                if(item==5){
+                    int code=BenchPlan.parseRegion(fRegion.getText().toString());boolean ov=fOverride!=null&&fOverride.isChecked();String why=fReason==null?"":fReason.getText().toString().trim();
+                    // M15: dicek di dialog DAN lagi di Bench sebelum apa pun disetel (baca saja tidak menyetel kode).
+                    if(allowRegion){String bad=BenchRegion.codeRefusal(code,ov,why);if(bad!=null)throw new IllegalArgumentException(bad);}
+                    options.put("allow_region",allowRegion).put("region_code",code).put(BenchRegion.OPTION_OVERRIDE,ov).put(BenchRegion.OPTION_OVERRIDE_REASON,why);
+                }
                 if(item==7)options.put("tags_present",BenchStats.parseTags(fTags.getText().toString()));
                 if(item==4&&fOption.isChecked())options.put("apply_profile",true);
                 if(item==8&&fOption.isChecked())options.put("cycle_gpo",true);

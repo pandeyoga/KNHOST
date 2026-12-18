@@ -57,7 +57,7 @@ final class Bench {
         "Pakai locale perangkat yang akan dipakai operasional (Pengaturan › Bahasa). Uji membaca 5 dtk pada port terpilih (daya uji) dan mencatat string RSSI mentah, jumlah \"N/A\", desimal koma, dan hasil parse; min/maks hanya dari bacaan sah (tanpa bacaan sah = kosong).",
         "Taruh tag di depan antena port terpilih. Session 0 / target A disetel + dibaca balik (dikembalikan sesudahnya). Uji membaca 5 dtk (bawaan) lalu 5 dtk dengan InventoryParameter phase+frequency, menunggu callback sunyi di antaranya. Dicatat sebaran getCount() (SDK tidak mengisinya: selalu 1), phase/frekuensi min–maks per putaran, dan selisih getTimestamp() (jam Android saat parse SDK, BUKAN jam reader) vs jam callback.",
         "Tidak memancar. Jalankan SEBELUM dan SESUDAH aplikasi demo vendor dipakai. Uji membaca getGen2/getTagFocus/getFastId/getRFLink/region, lalu free()+init() dan membaca ulang. Centang 'terapkan profil' untuk menguji set + baca-balik setelan radio profil tersimpan (TIDAK dikembalikan; butuh profil dari ERP).",
-        "Selalu: getVersion/getHardwareVersion/getFrequencyMode (tidak memancar) — jalankan dulu TANPA izin (baca saja). Bila 'izinkan set region' dicentang: set kode region isian (bawaan 63) + baca-balik, daya & antena aktif dibaca ULANG (berubah karena ganti region → tidak memancar), lalu inventory 2 dtk di SATU port terpilih (port terkecil) pada daya uji dengan frequency point → frekuensi min/maks/distinct MHz sebagai bukti pita. Frekuensi SELURUHNYA 920–923 MHz → region DIBIARKAN terpasang dan tercatat terbukti untuk mode + sesi + boot ini (syarat butir pemancar 1/2/3/7/8). Tanpa bacaan atau ada frekuensi di luar 920–923 → region asal DIKEMBALIKAN, STOP (jangan lanjut butir pemancar; catat di KEPUTUSAN K-RFID-05). 'accepted' saja tidak membuktikan pita. Butuh tag di depan antena.",
+        "Selalu: getVersion/getHardwareVersion/getFrequencyMode (tidak memancar) — jalankan dulu TANPA izin (baca saja). Bila 'izinkan set region' dicentang: kode region isian hanya kandidat tercatat ("+BenchRegion.candidatesText()+"; kode lain hanya dengan centang 'kode di luar daftar kandidat' + alasan ≥ "+BenchRegion.MIN_OVERRIDE_REASON+" huruf, tercatat) diset + baca-balik, daya & antena aktif dibaca ULANG (berubah karena ganti region → tidak memancar), lalu inventory "+BenchRegion.PROOF_MS/1000+" dtk di SATU port terpilih (port terkecil) pada daya uji dengan frequency point. TERBUKTI hanya bila ≥ "+BenchRegion.MIN_READS+" bacaan berfrekuensi, ≥ "+BenchRegion.MIN_DISTINCT+" frekuensi berbeda, sebaran ≥ "+BenchRegion.MIN_SPAN_KHZ/1000.0+" MHz, DAN semuanya 920–923 MHz → region DIBIARKAN terpasang dan tercatat terbukti untuk mode + sesi + boot ini (syarat butir pemancar 1/2/3/7/8). Cakupan kurang (ulangi dengan tag tepat di depan antena) atau ada frekuensi di luar 920–923 → region asal DIKEMBALIKAN, STOP (jangan lanjut butir pemancar; catat di KEPUTUSAN K-RFID-05). 'accepted' saja tidak membuktikan pita; kesimpulan pita = keputusan tim. Butuh tag di depan antena.",
         "Tidak memancar. Hanya port terpilih yang daya asalnya terbaca: set 5/10/15/16/20/25/26/30/33 dBm per langkah + baca-balik, lalu nilai asal dikembalikan (juga bila gagal di tengah). Port yang dayanya tidak terbaca dilewati.",
         "HANYA port yang terpasang antena atau terminator 50 Ω. Isi jumlah tag di depan antena: < 20 = uji asap saja (ditandai tidak representatif). Session 0 / target A disetel + dibaca balik lalu dikembalikan. Tiga putaran 10 dtk — (a) callback kosong, (b) callback menulis SQLite per bacaan (pola 0.4), (c) callback → antrean RAM agent 0.5 — dengan jeda sampai callback sunyi di antaranya. Dicatat bacaan/s, tag unik, bacaan terbuang.",
         "Sambungkan photo-eye/relay sesuai wiring (input GPI maks 12 V / 50 mA). Uji: level idle GPI1–4, lama panggilan inputStatus() saat inventory mati, lalu saat inventory menyala HANYA bila ada port terpilih (tanpa port = dilewati, tidak memancar), lalu 15 dtk merekam tepi — potong sinar A lalu B. Centang 'uji GPO' untuk menyalakan output 1–4 bergantian (1,5 dtk).",
@@ -436,6 +436,7 @@ final class Bench {
             put(data,"region_wanted",want);
             // B1: bawaan = tidak terbukti (juga bila butir ditolak/gagal di tengah) — ditimpa hanya oleh Outcome di bawah.
             put(data,"region_proven",false);put(data,"region_kept",false);
+            regionCode(o,want,data);   // M15: kandidat tercatat atau sakelar sadar + alasan — sebelum apa pun disetel
             if(before<0){put(data,"region_set_skipped","region asal tidak terbaca ("+before+") — set dilewati agar pemulihan tidak menulis nilai rusak; tidak memancar");BenchRegion.Outcome.skipped(before,want).write(data);}
             else{
                 int port=BenchPorts.first(selection(o));
@@ -458,20 +459,37 @@ final class Bench {
                     else put(data,"readback_after_region",rr);
                     String refusal=BenchPower.afterRegionChange(pw,mask,one,cap(o));
                     if(refusal!=null)throw new Refused(refusal);
-                    p.update("Bukti pita: inventory 2 dtk di port "+port+" ("+cap(o)+" dBm) dengan frequency point…");
+                    p.update("Bukti pita: inventory "+BenchRegion.PROOF_MS/1000+" dtk di port "+port+" ("+cap(o)+" dBm) dengan frequency point…");
                     InventoryParameter param=new InventoryParameter();param.setResultData(new InventoryParameter.ResultData().setNeedFrequencyPoint(true));
-                    JSONObject round=new JSONObject();List<Read> reads=inventory(s,2000,param,round);
+                    JSONObject round=new JSONObject();List<Read> reads=inventory(s,BenchRegion.PROOF_MS,param,round);
                     float[] f=new float[reads.size()];for(int i=0;i<f.length;i++)f[i]=reads.get(i).freq;
                     JSONObject band=BenchStats.phaseFrequency(null,f);put(band,"round",round);
-                    Boolean within=BenchStats.withinBand(f,BenchStats.BAND_LOW_MHZ,BenchStats.BAND_HIGH_MHZ);
-                    put(data,"band",band);put(data,"band_reference_mhz",new JSONArray().put(BenchStats.BAND_LOW_MHZ).put(BenchStats.BAND_HIGH_MHZ));put(data,"band_within_920_923",within);
-                    if(within==null)put(data,"band_note","Tidak ada frekuensi terbaca (tanpa tag/bacaan) — region "+want+" BELUM terbukti; ulangi dengan tag di depan antena.");
-                    regionOutcome(BenchRegion.Outcome.of(before,want,true,within),data);
+                    regionOutcome(bandProof(before,want,f,band,data),data);
                 }else{put(data,"band_skipped","region "+want+" tidak diterima (baca-balik "+after+") — inventory tidak dijalankan");regionOutcome(BenchRegion.Outcome.of(before,want,false,null),data);}
             }
         }
         put(data,"needs_operator",true);
         put(data,"question","Region "+want+": frekuensi terukur seluruhnya di 920–923 MHz? ('accepted' saja tidak membuktikan pita.) Bukan 0x02 China2 920–925.");
+    }
+    /**
+     * C1: penilaian cakupan bukti pita ({@link BenchRegion.BandProof}) — dicatat di {@code band_proof} (jumlah bacaan,
+     * frekuensi berbeda, min/maks, daftar frekuensi, frekuensi di luar pita, kekurangan cakupan, ambang). Dipakai PERANGKAT
+     * dan SIMULASI. {@code band_within_920_923} = vonis bukti (true = terbukti; null = cakupan kurang; false = di luar pita).
+     */
+    private static BenchRegion.Outcome bandProof(int before,int want,float[] f,JSONObject band,JSONObject data){
+        BenchRegion.BandProof proof=BenchRegion.BandProof.of(f);
+        put(data,"band",band);put(data,"band_reference_mhz",new JSONArray().put((Object)BenchStats.BAND_LOW_MHZ).put((Object)BenchStats.BAND_HIGH_MHZ));
+        put(data,"band_proof",proof.json());put(data,"band_within_920_923",proof.verdict);
+        if(proof.verdict==null)put(data,"band_note","Cakupan bukti pita belum cukup ("+String.join(", ",proof.shortfalls)+") — region "+want+" BELUM terbukti; ulangi dengan tag tepat di depan antena.");
+        return BenchRegion.Outcome.of(before,want,true,proof);
+    }
+    /** M15: kode region di luar kandidat tercatat → ditolak (tidak memancar) kecuali sakelar sadar + alasan; dicatat di hasil. */
+    private static void regionCode(JSONObject o,int want,JSONObject data) throws Refused{
+        boolean override=o.optBoolean(BenchRegion.OPTION_OVERRIDE);String reason=o.optString(BenchRegion.OPTION_OVERRIDE_REASON,"").trim();
+        put(data,"region_candidate",BenchRegion.candidate(want));put(data,"region_candidates",BenchRegion.candidatesText());
+        if(!BenchRegion.candidate(want))put(data,"region_code_override",Json.obj("override",override,"reason",reason.isEmpty()?null:Parse.clip(reason,500)));
+        String refusal=BenchRegion.codeRefusal(want,override,reason);
+        if(refusal!=null)throw new Refused(refusal);
     }
     /** B1: terbukti → region dibiarkan (tidak dikembalikan) + cakupan bukti dicatat; tidak terbukti → dikembalikan, STOP. */
     private void regionOutcome(BenchRegion.Outcome out,JSONObject data){
@@ -594,6 +612,7 @@ final class Bench {
         Set<Integer> sel=selection(o);boolean allowRegion=o.optBoolean("allow_region");boolean tx=BenchPlan.transmits(item,allowRegion,!sel.isEmpty());
         // B1 tiruan: region "aktif" = region terbukti (dibiarkan terpasang oleh butir 5) atau region pabrik tiruan 2.
         int simRegion=provenRegion>=0?provenRegion:BenchRegion.SIM_FACTORY_REGION;
+        if(item==5&&allowRegion){put(d,"region_proven",false);put(d,"region_kept",false);regionCode(o,o.optInt("region_code",BenchPlan.DEFAULT_REGION),d);}
         if(BenchPlan.usesPorts(item)&&(tx||item==6)){
             Set<Integer> use=sel;if(item==5){use=new TreeSet<>();int first=BenchPorts.first(sel);if(first>0)use.add(first);}
             put(d,"connect_state",BenchPorts.json(simConnected()));put(d,"ports_selected",BenchPorts.array(use));
@@ -614,13 +633,11 @@ final class Bench {
             case 5:{
                 put(d,"region_before",simRegion);
                 if(allowRegion){
-                    // Tiruan: kode 63 menghasilkan frekuensi di 920–923 MHz (jalur "terbukti"); kode lain ada yang di luar
-                    // pita (jalur STOP) — supaya kedua alur layar bisa dicoba tanpa perangkat.
+                    // Tiruan, syarat bukti sama dengan PERANGKAT (C1) — BenchRegion.simulatedFrequencies (teruji host).
                     int want=o.optInt("region_code",BenchPlan.DEFAULT_REGION);
-                    float[] f=want==BenchPlan.DEFAULT_REGION?new float[]{920.25f,920.75f,922.25f}:new float[]{920.25f,922.75f,924.375f};
-                    Boolean within=BenchStats.withinBand(f,BenchStats.BAND_LOW_MHZ,BenchStats.BAND_HIGH_MHZ);
-                    put(d,"region_wanted",want);put(d,"accepted",true);put(d,"band",BenchStats.phaseFrequency(null,f));put(d,"band_within_920_923",within);
-                    BenchRegion.Outcome out=BenchRegion.Outcome.of(simRegion,want,true,within);out.write(d);
+                    float[] f=BenchRegion.simulatedFrequencies(want);
+                    put(d,"region_wanted",want);put(d,"accepted",true);
+                    BenchRegion.Outcome out=bandProof(simRegion,want,f,BenchStats.phaseFrequency(null,f),d);out.write(d);
                     if(out.proven)put(d,"region_proof_scope",Json.obj("mode",mode(sim),"run",run,"boot_id",bootId(ctx)));
                 }
                 break;}

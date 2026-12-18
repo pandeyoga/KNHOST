@@ -3,10 +3,10 @@
     <string name="simulation_mode">Mode simulasi</string>
     <string name="start_on_boot">Mulai otomatis setelah reboot</string>
     <string name="bench_apply_profile">Terapkan setelan radio profil tersimpan lalu baca ulang (TIDAK dikembalikan; butuh profil dari ERP)</string>
-    <string name="bench_allow_region">Izinkan set region (kode di bawah) + bukti pita: inventory 2 dtk di SATU port terpilih pada daya uji (taruh tag di depan antena). Frekuensi seluruhnya 920–923 MHz → region DIBIARKAN terpasang dan tercatat terbukti untuk mode, sesi dan boot ini; tidak terbukti → region asal dikembalikan, STOP</string>
+    <string name="bench_allow_region">Izinkan set region (kode di bawah) + bukti pita: inventory %1$d dtk di SATU port terpilih pada daya uji (taruh tag tepat di depan antena). Terbukti hanya bila ≥ %2$d bacaan berfrekuensi, ≥ %3$d frekuensi berbeda, sebaran ≥ %4$s MHz dan SEMUA di 920–923 MHz → region DIBIARKAN terpasang dan tercatat terbukti untuk mode, sesi dan boot ini; tidak terbukti → region asal dikembalikan, STOP</string>
     <string name="bench_region_proven">Region terbukti 920–923 MHz di mode, sesi dan boot ini: %1$d (butir 5). Butir pemancar hanya jalan bila region aktif yang dibaca dari SDK = %1$d.</string>
     <string name="bench_region_unproven">Region BELUM terbukti 920–923 MHz di mode, sesi dan boot ini — butir pemancar ditolak (tidak memancar). Jalankan dulu butir 5 dengan izin set region dan tag di depan antena.</string>
-    <string name="bench_region_unproven_item5">Region belum terbukti di mode, sesi dan boot ini. Jalankan butir ini dulu TANPA izin (baca saja), lalu dengan izin set region + tag di depan antena: bukti pita 2 dtk ini satu-satunya pancaran sebelum region terbukti.</string>
+    <string name="bench_region_unproven_item5">Region belum terbukti di mode, sesi dan boot ini. Jalankan butir ini dulu TANPA izin (baca saja), lalu dengan izin set region + tag di depan antena: bukti pita %1$d dtk ini satu-satunya pancaran sebelum region terbukti.</string>
     <string name="bench_cycle_gpo">Uji GPO 1–4 bergantian (pastikan wiring lampu aman)</string>
     <string name="bench_running">Uji meja berjalan…</string>
     <string name="bench_probe">Membaca status port antena (init SDK, tidak memancar)…</string>
@@ -37,7 +37,9 @@
     <string name="bench_port_unknown">status tak diketahui</string>
     <string name="bench_ignore_connect">Abaikan status sambungan SDK — saya sudah memastikan setiap port yang dicentang terpasang antena atau terminator 50 Ω</string>
     <string name="bench_power_hint">Daya uji dBm (5–16, bawaan 15)</string>
-    <string name="bench_region_hint">Kode region (0–255, bawaan 63)</string>
+    <string name="bench_region_hint">Kode region (kandidat tercatat: %1$s; bawaan 63)</string>
+    <string name="bench_region_override">Kode di luar daftar kandidat (keputusan sadar: salah ketik memancar di luar pita) — wajib alasan di bawah, tercatat di hasil</string>
+    <string name="bench_region_override_reason">Alasan kode di luar kandidat (≥ %1$d huruf; tanpa keyboard: klik isian lalu adb shell input text)</string>
     <string name="bench_tags_hint">Jumlah tag di depan antena (kurang dari 20 = tidak representatif)</string>
     <string name="bench_gpio_skip">Kosongkan pilihan port untuk melewati pengukuran saat inventory menyala.</string>
     <string name="bench_result_title">Hasil butir %1$d (tersimpan)</string>

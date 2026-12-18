@@ -86,24 +86,35 @@ Layanan agent **berhenti** selama uji meja. Menu: **Uji meja K-RFID-03 (mode dia
 3. Urutan anjuran (tertulis di menu): **9 → 5 baca saja → 5 dengan izin + tag → 6 → 4 → 1 → 2 → 3 → 8 → 7**.
    - **5 baca saja** (tanpa centang "izinkan set region"; tidak memancar): catat `region_before` (= region pabrik), versi
      firmware & hardware.
-   - **5 dengan izin + tag** — satu tag tepat di depan antena port terkecil yang dicentang, kode region **63** (bawaan isian).
-     Ini **satu-satunya pancaran sebelum region terbukti**: 2 dtk, satu port, daya uji. Aplikasi menyetel region, membaca
-     balik, lalu mencatat **frekuensi nyata (MHz)** — bukti pita ada di situ, bukan di `accepted`.
-     - Frekuensi **seluruhnya 920–923 MHz** (`band_within_920_923: true`) → layar: *"Region 63 terbukti 920–923 MHz dan
-       dibiarkan terpasang"*. Region **tetap terpasang** ke kode itu sesudahnya (tidak dikembalikan ke region pabrik) dan
+   - **5 dengan izin + tag** — satu tag tepat di depan antena port terkecil yang dicentang, kode region **63** (bawaan
+     isian). Isian kode hanya menerima **kandidat tercatat** (sekarang: 63); kode lain ditolak (tidak memancar) kecuali
+     dicentang *Kode di luar daftar kandidat* + alasan ≥ 10 huruf (tercatat di hasil `region_code_override`) — keputusan
+     tim, bukan coba-coba: salah ketik (2 = China2, 8 = FCC) memancar di luar pita. Ini **satu-satunya pancaran sebelum
+     region terbukti**: **15 dtk**, satu port, daya uji. Aplikasi menyetel region, membaca balik, lalu mencatat
+     **frekuensi nyata (MHz)** setiap bacaan — bukti pita ada di situ, bukan di `accepted`.
+     - **Terbukti hanya bila cakupan cukup**: ≥ 30 bacaan berfrekuensi, ≥ 5 frekuensi berbeda, sebaran maks − min
+       ≥ 1,0 MHz, **dan** semuanya 920–923 MHz (ambang di `core/BenchRegion.java`, dicatat di hasil `band_proof.thresholds`).
+       Layar: *"Region 63 terbukti 920–923 MHz dan dibiarkan terpasang (N bacaan berfrekuensi, D frekuensi berbeda,
+       min–maks MHz; …)"*. Region **tetap terpasang** ke kode itu sesudahnya (tidak dikembalikan ke region pabrik) dan
        tercatat terbukti untuk **mode + sesi + boot ini**. Butir pemancar berikutnya hanya jalan selama region aktif = kode
        itu; `profil-lab --region` (§4.1) memakai kode yang sama.
-     - **Tidak terbukti** — tanpa bacaan (`null`), ada frekuensi di luar 920–923 (`false`), atau region tidak diterima →
-       region asal dikembalikan, layar: *"Pita belum terbukti / di luar 920–923 MHz — STOP …"*. **STOP**: jangan jalankan
-       butir 1/2/3/7/8, jangan `profil-lab`. Tanpa bacaan: pastikan tag tepat di depan antena lalu ulangi butir 5 dengan
-       izin. Di luar pita: catat region pabrik, kode yang dicoba, dan frekuensi terukur (min/maks/distinct) di
+     - **Tidak terbukti** — cakupan kurang (`band_within_920_923: null`, termasuk tanpa bacaan; layar menyebut kekurangannya),
+       ada frekuensi di luar 920–923 (`false`; layar menyebut frekuensinya), atau region tidak diterima → region asal
+       dikembalikan, layar: *"Pita belum terbukti / di luar 920–923 MHz — STOP …"*. **STOP**: jangan jalankan butir
+       1/2/3/7/8, jangan `profil-lab`. Cakupan kurang: pastikan tag tepat di depan antena (± 30 cm, tidak tertutup logam) lalu
+       ulangi butir 5 dengan izin; bila jumlah frekuensi berbeda tetap < 5 walau bacaan banyak, firmware mungkin memakai
+       tabel kanal lebih sempit — catat dan putuskan bersama tim (ambang hanya diubah di kode dengan alasan). Di luar pita:
+       catat region pabrik, kode yang dicoba, dan `band_proof` (bacaan, frekuensi berbeda, min/maks, daftar, di luar pita) di
        `KEPUTUSAN_GATE_RFID.md` K-RFID-05, lalu tanya pemilik/PT Kubus (kode region lain, atau setel lewat aplikasi demo
        vendor = keputusan teknis yang dicatat di KEPUTUSAN). Butir 5 dengan izin yang tidak terbukti juga **menghapus**
        bukti sebelumnya.
+     - **Kesimpulan pita = keputusan tim**, bukan kelulusan otomatis: walau layar *terbukti*, catat di K-RFID-05 — kode
+       region, `band_proof.reads_with_frequency`, `distinct`, `min_mhz`–`max_mhz`, `frequencies_mhz`, nama penguji, berkas
+       hasil — **sebelum §4**.
    - Butir pemancar tanpa bukti di mode + sesi + boot ini **ditolak sebelum memancar** (pesan menyuruh menjalankan butir 5
      dengan izin + tag). Tidak ada sakelar pengecualian. **Ganti mode, *Mulai sesi baru*, atau reboot U300 membatalkan
      bukti** (walau region 63 mungkin masih terpasang) → jalankan lagi butir 5 dengan izin + tag (sesudah reboot: butir 9
-     dulu). Mode SIMULASI meniru alur ini (kode 63 = terbukti, kode lain = STOP).
+     dulu). Mode SIMULASI memakai syarat yang sama (kode 63 = terbukti; kode lain hanya dengan sakelar + alasan = STOP).
 4. Di dialog setiap butir pemancar: daftar port + status "antena terdeteksi / TIDAK terdeteksi" dari SDK. Status SDK
    **belum terbukti** di unit ini: cocokkan dengan kabel nyata, lalu centang **konfirmasi pencocokan kabel** (berlaku hanya
    untuk mode + sesi + boot ini). Centang **hanya port yang berantena**. Setelah memindahkan antena (pemetaan port butir 1):
@@ -113,7 +124,8 @@ Layanan agent **berhenti** selama uji meja. Menu: **Uji meja K-RFID-03 (mode dia
    memancar bila baca-balik di atas isian. Setelan asal (antena, daya, Gen2, region) dipulihkan sesudah butir — RF
    dimatikan (`free`) dulu sebelum pemulihan — kecuali region yang baru terbukti di butir 5 (dibiarkan, lihat langkah 3).
 6. Catatan per butir (1 antena, 2 tag):
-   - **5 Region:** lihat langkah 3 (baca saja dulu, lalu dengan izin + tag; STOP bila tidak terbukti).
+   - **5 Region:** lihat langkah 3 (baca saja dulu, lalu dengan izin + tag 15 dtk; STOP bila tidak terbukti; kesimpulan
+     dicatat di K-RFID-05).
    - **6 Daya:** tidak memancar; menyapu 5…33 dBm per port lalu memulihkan. Catat batas & langkah nyata.
    - **4 Gen2:** tanpa "terapkan profil" (belum ada profil ERP). Catat apakah TagFocus/FastID terbaca 0/1.
    - **1/2/3:** pemetaan port, keandalan status "antena terdeteksi", format RSSI/antena/fase/frekuensi. Catat rentang RSSI
@@ -142,7 +154,8 @@ layanan bawaan) = keputusan tim, dicatat di `KEPUTUSAN_GATE_RFID.md` dengan berk
 ## 4. Uji lab ERP
 
 ### 4.1 ERP lokal & data uji
-Syarat: butir 5 uji meja sudah **membuktikan** kode region 920–923 MHz (§3 langkah 3); belum terbukti = STOP, jangan
+Syarat: butir 5 uji meja sudah **membuktikan** kode region 920–923 MHz (§3 langkah 3) **dan** kesimpulan pita tim
+(jumlah bacaan, frekuensi berbeda, min–maks) sudah dicatat di `KEPUTUSAN_GATE_RFID.md` K-RFID-05; belum = STOP, jangan
 lanjut §4. PowerShell (folder checkout yang diuji, lihat atas):
 ```powershell
 docker compose -f docker-compose.dev.yml up -d
