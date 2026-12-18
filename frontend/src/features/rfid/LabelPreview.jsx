@@ -5,6 +5,9 @@
  */
 import { previewAnchor } from "./printerLabels";
 
+// `role` di sini = peran ELEMEN tata letak (judul, nomor roll, angka besar), bukan peran pengguna.
+const BOLD_ELEMENTS = new Set(["roll_no", "title", "qty_big"]);
+
 export default function LabelPreview({ layout, testId = "label-preview", maxWidth = 420 }) {
   if (!layout) return null;
   const W = layout.width_dots || 560;
@@ -30,7 +33,7 @@ export default function LabelPreview({ layout, testId = "label-preview", maxWidt
             // PRN-LABEL3 — elemen rata kanan (`^FB<block_w>,1,0,R`): jangkar di tepi kanan blok, sama dengan printer.
             <text key={i} x={previewAnchor(e).x} y={e.y + e.h * 0.82} fontSize={e.h} textAnchor={previewAnchor(e).anchor}
               fontFamily="Arial Narrow, Arial, sans-serif"
-              fontWeight={["roll_no", "title", "qty_big"].includes(e.role) ? 700 : 500}
+              fontWeight={BOLD_ELEMENTS.has(e.role) ? 700 : 500}
               fill="#1C1C1E" data-testid={`${testId}-${e.role}`}>{e.text}</text>
           )))}
         </g>
