@@ -140,15 +140,19 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   };
 
   // UX-02 — unduh lewat apiClient (membawa X-Entity-Id terpilih), bukan href mentah
+  // PRN-ERP P6 — job tag RFID diunduh TANPA perintah tulis/baca chip: mengirimnya manual di samping connector dulu
+  // menghasilkan dua chip ber-EPC sama. Berkasnya hanya untuk uji tata letak.
+  const isRfidJob = (activeJob?.kind || "rfid_tag") === "rfid_tag";
   const downloadZpl = async () => {
     setBusy(true);
     try {
       const r = await axios.get(`${API}/rfid/print-jobs/${activeJob.id}/zpl`, { responseType: "blob" });
       const url = URL.createObjectURL(r.data);
       const a = document.createElement("a");
-      a.href = url; a.download = `${activeJob.job_number || "job-cetak"}.zpl`;
+      a.href = url; a.download = `${activeJob.job_number || "job-cetak"}${isRfidJob ? "-tanpa-chip" : ""}.zpl`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (isRfidJob) flash("ZPL diunduh TANPA perintah tulis chip — hanya untuk uji tata letak. Label sungguhan dicetak connector.");
     } catch (e) { fail(e, "Gagal mengunduh ZPL"); } finally { setBusy(false); }
   };
 
@@ -164,7 +168,8 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
       const r = await axios.post(`${API}/rfid/verify-sessions/${session.id}/complete`);
       flash(r.data.result === "clean" ? "Verifikasi BERSIH — semua tag cocok."
         : r.data.result === "simulated" ? "Verifikasi SIMULASI — tidak dihitung sebagai bukti; status job & roll tidak berubah."
-          : "Verifikasi selesai DENGAN MASALAH — cek missing/extra lalu ulangi verifikasi.");
+          : r.data.result === "checked" ? "Pemeriksaan selesai — putuskan label 'periksa' di Antrean Printer → Tinjau."
+            : "Verifikasi selesai DENGAN MASALAH — cek missing/extra lalu ulangi verifikasi.");
       await openJob(activeJob.id, true); await load(); onChanged && onChanged();
       setSession(r.data);
     } catch (e) { fail(e, "Gagal selesaikan verifikasi"); } finally { setBusy(false); }
@@ -181,6 +186,12 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   };
 
   const scannedSet = new Set(session?.scanned_epcs || []);
+  // PRN-ERP K-E — label tindak lanjut ikut sesi sebagai "periksa": bukti hanya baca PERANGKAT (C5/reader).
+  const checkSet = new Set((session?.expected || []).filter((e) => e.check).map((e) => e.epc));
+  const checkReadSet = new Set(session?.check_read || []);
+  const canVerify = activeJob && (activeJob.kind || "rfid_tag") === "rfid_tag" && session?.status !== "open"
+    && (["printed", "partial", "needs_review", "verified_with_issues"].includes(activeJob.status)
+      || (activeJob.status === "printing" && !activeJob.lease_live && (activeJob.stale_items || 0) > 0));
   // Klaim printer (RF-15) — printer mana yang sedang mengerjakan job + sisa waktu klaim
   const [nowTs, setNowTs] = useState(Date.now());
   const anyLease = jobs.some((j) => j.lease && j.status === "queued");
@@ -284,14 +295,15 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
             <button data-testid="rfid-job-close" onClick={() => { setActiveJob(null); setSession(null); }}
               className="secondary-button text-[11px]"><X size={12} /> Tutup</button>
             <button data-testid="rfid-job-zpl" disabled={busy} onClick={downloadZpl}
-              className="secondary-button text-[11px]"><Download size={12} /> Unduh ZPL</button>
+              title={isRfidJob ? "ZPL tanpa perintah tulis chip — hanya untuk uji tata letak; label sungguhan dicetak connector" : undefined}
+              className="secondary-button text-[11px]"><Download size={12} /> {isRfidJob ? "Unduh ZPL (tanpa chip)" : "Unduh ZPL"}</button>
             {activeJob.status === "queued" && (
               <button data-testid="rfid-job-printed" disabled={busy} onClick={markPrinted}
                 className="flex items-center gap-1 rounded-lg bg-[#FF9500] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40">
                 <Printer size={12} /> Tandai Tercetak
               </button>
             )}
-            {["printed", "partial", "needs_review", "verified_with_issues"].includes(activeJob.status) && session?.status !== "open" && (activeJob.kind || "rfid_tag") === "rfid_tag" && (
+            {canVerify && (
               <button data-testid="rfid-job-verify" disabled={busy} onClick={startVerify}
                 className="flex items-center gap-1 rounded-lg bg-[#0058CC] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40">
                 <ScanLine size={12} /> {activeJob.status === "printed" && !session ? "Mulai Verifikasi" : "Ulangi Verifikasi"}
@@ -326,10 +338,11 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                     <td className="py-1.5 pr-2 font-mono text-[11px] font-semibold">{i.epc}</td>
                     <td className="pr-2">{i.roll_no}</td>
                     <td className="pr-2 text-[#6B6B73]">{i.sku} · {i.product_name}</td>
-                    <td className="pr-2">{i.status ? <Pill color={(ITEM_STATUS[i.status] || ["gray"])[0]}>{(ITEM_STATUS[i.status] || [null, i.status])[1]}</Pill> : "—"}</td>
+                    <td className="pr-2">{i.status ? <Pill color={(ITEM_STATUS[i.status] || ["gray"])[0]}>{(ITEM_STATUS[i.status] || [null, i.status])[1]}</Pill> : "—"}
+                      {checkSet.has(i.epc) && <span className="ml-1 rounded bg-[#FFF4E5] px-1 text-[9.5px] font-bold text-[#8C4A00]" data-testid={`rfid-verify-check-${i.item_id}`}>periksa</span>}</td>
                     {session && (
                       <td className="pr-2 text-center">
-                        {scannedSet.has(i.epc)
+                        {(checkSet.has(i.epc) ? checkReadSet.has(i.epc) : scannedSet.has(i.epc))
                           ? <CheckCircle2 size={14} className="mx-auto text-[#1B7F4B]" />
                           : <span className="text-[10px] text-[#8E8E93]">belum</span>}
                       </td>
@@ -344,6 +357,10 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
             <div className="mt-3 rounded-lg border border-[#DCE6F5] bg-[#F7FAFF] p-3" data-testid="rfid-verify-session">
               <p className="text-[12px] font-bold">Sesi Verifikasi Handheld — {session.matched_count ?? 0}/{session.expected_count ?? session.expected?.length} cocok</p>
               <p className="mb-2 text-[11px] text-[#6B6B73]">Tempel EPC hasil baca handheld Chainway (satu per baris), atau simulasi.</p>
+              {(session.check_count || 0) > 0 && (
+                <p className="mb-2 rounded bg-[#FFF4E5] px-2 py-1 text-[11px] text-[#8C4A00]" data-testid="rfid-verify-check-note">
+                  {session.check_count} label perlu diperiksa (hasil cetak tidak pasti) · terbaca perangkat {(session.check_read || []).length}.
+                  Untuk label periksa hanya bacaan C5/reader yang dihitung — EPC yang ditempel di sini tidak. Keputusannya di Antrean Printer → Tinjau.</p>)}
               <textarea data-testid="rfid-verify-input" className="field h-16 w-full font-mono text-[11px]"
                 placeholder="E2XX-XXXX-…" value={scanInput} onChange={(e) => setScanInput(e.target.value)} />
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -368,7 +385,8 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
             <div className={`mt-3 rounded-lg p-3 text-[12px] ${session.result === "clean" ? "bg-[#E6F6EC] text-[#1B7F4B]" : "bg-[#FFF4E5] text-[#8C4A00]"}`}
               data-testid="rfid-verify-result">
               <p className="font-bold" data-testid="rfid-verify-result-label">{session.result === "clean" ? "✓ BERSIH — semua tag cocok dengan job"
-                : session.result === "simulated" ? "⚠ SIMULASI — bukan bukti fisik, job & roll tidak berubah" : "⚠ Selesai dengan masalah"}</p>
+                : session.result === "simulated" ? "⚠ SIMULASI — bukan bukti fisik, job & roll tidak berubah"
+                  : session.result === "checked" ? "Pemeriksaan selesai — putuskan label di Antrean Printer → Tinjau" : "⚠ Selesai dengan masalah"}</p>
               {session.missing?.length > 0 && <p className="mt-1">Missing ({session.missing.length}): <span className="font-mono text-[11px]">{session.missing.join(", ")}</span></p>}
               {session.extra?.length > 0 && <p className="mt-1">Extra ({session.extra.length}): <span className="font-mono text-[11px]">{session.extra.join(", ")}</span></p>}
             </div>

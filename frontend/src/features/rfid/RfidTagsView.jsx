@@ -183,7 +183,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
       {tab === "print" ? (
         <RfidPrintVerifyPanel whId={whId} selectedEntity={selectedEntity} onChanged={load} />
       ) : tab === "printers" ? (
-        <PrinterQueuePanel whId={whId} isAdmin={currentUser?.role === "admin"} />
+        <PrinterQueuePanel whId={whId} />
       ) : tab === "tags" ? (
         <SectionCard title="Daftar Tag RFID Aktif" right={
           <ExportMenu dataset="rfid_tags" label="tag-rfid-aktif" testId="rfid-tags-export" search={srch.q}

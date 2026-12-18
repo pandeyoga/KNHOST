@@ -88,10 +88,11 @@ export const DOMAIN_LABELS = {
   print_job: {
     queued: "Antre Cetak", printing: "Sedang Dicetak", printed: "Tercetak", partial: "Tercetak Sebagian",
     failed: "Gagal Cetak", needs_review: "Perlu Ditinjau", verified: "Terverifikasi",
-    verified_with_issues: "Verif. Bermasalah",
+    verified_with_issues: "Verif. Bermasalah", cancelled: "Dibatalkan",
   },
   print_item: {
     pending: "Menunggu", started: "Sedang dicetak", confirmed: "Tercetak", failed: "Gagal", unknown: "Tidak pasti",
+    cancelled: "Dibatalkan",
   },
   /** label pengiriman = `features/logistics/logisticsApi.js` STATUS_LABEL (server juga mengirim `status_label`) */
   delivery: {

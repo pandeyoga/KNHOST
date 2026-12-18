@@ -5,7 +5,7 @@
  * berizin dengan bukti — tidak ada cetak ulang otomatis.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ClipboardCheck, Printer, RefreshCw, Settings2 } from "lucide-react";
+import { AlertTriangle, Ban, ClipboardCheck, Printer, RefreshCw, Settings2 } from "lucide-react";
 import DetailModal from "../../components/DetailModal";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
@@ -14,11 +14,11 @@ import axios, { API } from "../../services/apiClient";
 import { canCurrent } from "../../config/roles";
 import LabelPreview from "./LabelPreview";
 import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17 — data seketika
-import { PrinterProfileModal, ResolvePrintItemModal } from "./PrinterModals";
+import { CancelPrintItemsModal, PrinterProfileModal, ResolvePrintItemModal } from "./PrinterModals";
 import { EmptyBox, Pill, SectionCard, fmtTime } from "./rfidShared";
 import {
   EVIDENCE_SOURCE, FOLLOW_UP_CSV_COLUMNS, FOLLOW_UP_REASON, ITEM_STATUS, JOB_CSV_COLUMNS, JOB_STATUS, KIND_LABEL,
-  RESULT_TEXT, ageText, epcTail, jobProgress, printerHealth,
+  RESULT_TEXT, ageText, cancellableItems, capabilityText, epcTail, jobProgress, printerHealth,
 } from "./printerLabels";
 
 const PAGE = 20;
@@ -26,6 +26,7 @@ const FILTERS = [
   { key: "open", label: "Sedang berjalan", statuses: ["queued", "printing"] },
   { key: "review", label: "Perlu ditinjau", statuses: ["needs_review", "partial", "failed"] },
   { key: "done", label: "Tercetak", statuses: ["printed", "verified", "verified_with_issues"] },
+  { key: "cancelled", label: "Dibatalkan", statuses: ["cancelled"] },
   { key: "all", label: "Semua", statuses: null },
 ];
 
@@ -36,7 +37,7 @@ function usePaged(rows) {
   return { page, setPage, pages, pageRows: rows.slice((page - 1) * PAGE, page * PAGE) };
 }
 
-export function PrinterHealthCards({ warehouses = [], isAdmin, onProfile }) {
+export function PrinterHealthCards({ warehouses = [], canConfigure, onProfile }) {
   const printers = warehouses.flatMap((w) => (w.printers || []).map((p) => ({ ...p, warehouse_name: w.warehouse_name })));
   if (!printers.length) return <EmptyBox icon={Printer} text="Belum ada printer label terdaftar di gudang ini." />;
   return (
@@ -57,13 +58,14 @@ export function PrinterHealthCards({ warehouses = [], isAdmin, onProfile }) {
             <div className="text-[11px] text-[#6B6B73]">Printer dicek {ageText(p.printer_checked_at)}
               {p.printer_detail ? ` · ${p.printer_detail}` : ""}</div>
             <div className="text-[11px] text-[#6B6B73]">Label terakhir terkonfirmasi {ageText(p.last_confirmed_output_at)}</div>
+            <div className="text-[11px] text-[#6B6B73]" data-testid={`printer-health-caps-${p.id}`}>Mencetak: {capabilityText(p.capabilities)}</div>
             {p.connector?.ledger?.pending_results > 0 && (
               <div className="text-[11px] font-semibold text-[#8C4A00]">{p.connector.ledger.pending_results} hasil menunggu terkirim ke ERP</div>)}
             {p.connector_conflict && (
               <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-[#C0341D]" data-testid={`printer-health-conflict-${p.id}`}>
-                <AlertTriangle size={12} /> Dua connector memakai key printer yang sama — matikan salah satu.</div>)}
+                <AlertTriangle size={12} /> Dua connector memakai key printer yang sama — connector kedua tidak diberi job; matikan salah satu.</div>)}
             <button type="button" className="secondary-button mt-2 !py-1 text-[11px]" data-testid={`printer-profile-open-${p.id}`}
-              onClick={() => onProfile(p.id)}><Settings2 size={12} /> {isAdmin ? "Profil & kalibrasi" : "Lihat profil"}</button>
+              onClick={() => onProfile(p.id)}><Settings2 size={12} /> {canConfigure ? "Profil & kalibrasi" : "Lihat profil"}</button>
           </div>
         );
       })}
@@ -77,6 +79,7 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
   const [aksiErr, setAksiErr] = useState("");   // ulasan akhir I3 — pratinjau gagal: sampai ditutup/diulang
   const [preview, setPreview] = useState(null);
   const [resolveRow, setResolveRow] = useState(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const canApprove = canCurrent("wms", "approve");
   // DS-T17 — `{quiet}` (sinyal `rfid`): rincian dimuat ulang diam hanya bila id job ada di sinyal (atau sinyal tanpa ids);
   // galatnya tidak menimpa rincian yang sudah tampil. Ulasan akhir M3 — juga sesi verifikasi terakhir job ini
@@ -107,7 +110,12 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
   };
   return (
     <SectionCard testId="print-job-detail" title={`${job.job_number} — ${KIND_LABEL[job.kind] || job.kind} · ${job.item_count} label`}
-      right={<button type="button" className="secondary-button !py-1 text-[11px]" onClick={onClose} data-testid="print-job-detail-close">Tutup</button>}>
+      right={<div className="flex gap-1.5">
+        {canApprove && cancellableItems(job).length > 0 && (
+          <button type="button" className="secondary-button !py-1 text-[11px] text-[#C0341D]" data-testid="print-job-cancel"
+            onClick={() => setCancelOpen(true)}><Ban size={12} /> Batalkan label menunggu ({cancellableItems(job).length})</button>)}
+        <button type="button" className="secondary-button !py-1 text-[11px]" onClick={onClose} data-testid="print-job-detail-close">Tutup</button>
+      </div>}>
       {err && <ErrorNotice message={err} onRetry={load} />}
       {aksiErr && <ErrorNotice message={aksiErr} onDismiss={() => setAksiErr("")} testId="print-job-action-error" />}
       <div className="grid gap-2 text-[12px] sm:grid-cols-3" data-testid="print-job-dims">
@@ -140,7 +148,10 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
                   <td className="pr-2 font-mono text-[11px]" title={it.epc || ""}>{epcTail(it.epc)}</td>
                   <td className="pr-2"><Pill color={ic}>{il}</Pill>
                     {fr && <div className="text-[10.5px] font-semibold text-[#C0341D]">{FOLLOW_UP_REASON[fr]}</div>}
-                    {it.resolution && <div className="text-[10.5px] text-[#6B6B73]">Diputuskan {it.resolution.by}</div>}
+                    {it.resolution && <div className="text-[10.5px] text-[#6B6B73]">{it.status === "cancelled"
+                      ? `Dibatalkan ${it.resolution.by}${it.resolution.note ? ` — ${it.resolution.note}` : ""}` : `Diputuskan ${it.resolution.by}`}</div>}
+                    {it.reprint_error && <div className="text-[10.5px] font-semibold text-[#C0341D]">Job cetak ulang gagal dibuat — buat job baru untuk roll ini</div>}
+                    {it.check_read && <div className="text-[10.5px] text-[#1B7E3B]">Terbaca C5 saat diperiksa</div>}
                     {it.superseded_by && <div className="text-[10.5px] text-[#6B6B73]">Diganti job {it.superseded_by.job_number}</div>}</td>
                   <td className="pr-2 text-[11px]">{RESULT_TEXT[it.print_status] || "—"} · {RESULT_TEXT[it.encode_status] || "—"}</td>
                   <td className="pr-2 text-[11px] text-[#6B6B73]">{EVIDENCE_SOURCE[it.evidence?.source] || it.evidence?.source || "—"}
@@ -151,7 +162,8 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
                     {fr && canApprove && (
                       <button type="button" className="secondary-button ml-1 !px-2 !py-0.5 text-[10.5px]" data-testid={`print-item-resolve-${it.item_id}`}
                         onClick={() => setResolveRow({ ...it, reason: fr, job_id: job.id, job_number: job.job_number, kind: job.kind,
-                          chip_written: it.encode_status === "confirmed" && it.print_status === "failed" })}>Tinjau</button>)}
+                          chip_written: it.encode_status === "confirmed" && it.print_status === "failed",
+                          ...(it.check_read ? { device_read: { source: "verify_session", at: it.check_read.at } } : {}) })}>Tinjau</button>)}
                   </td>
                 </tr>
               );
@@ -168,11 +180,13 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
         </div>)}
       {resolveRow && <ResolvePrintItemModal row={resolveRow} onClose={() => setResolveRow(null)}
         onDone={async () => { setResolveRow(null); await load(); onChanged?.(); }} />}
+      {cancelOpen && <CancelPrintItemsModal job={job} onClose={() => setCancelOpen(false)}
+        onDone={async () => { await load(); onChanged?.(); }} />}
     </SectionCard>
   );
 }
 
-export default function PrinterQueuePanel({ whId, isAdmin = false }) {
+export default function PrinterQueuePanel({ whId }) {
   const [filter, setFilter] = useState("open");
   const [jobs, setJobs] = useState([]);
   const [follow, setFollow] = useState([]);
@@ -183,6 +197,7 @@ export default function PrinterQueuePanel({ whId, isAdmin = false }) {
   const [resolveRow, setResolveRow] = useState(null);
   const [profileId, setProfileId] = useState(null);
   const canApprove = canCurrent("wms", "approve");
+  const canConfigure = canCurrent("rfid_device", "configure");   // PRN-ERP K6 — izin, bukan nama peran
   // DS-T17 — sinyal `rfid` (job dibuat/diklaim/dicetak, hasil label, tindak lanjut): antrean, tindak lanjut & status printer
   // dimuat ulang diam (halaman & saringan tetap, tanpa spinner, data lama tetap bila gagal).
   const ambil = useCallback(async () => {
@@ -209,7 +224,7 @@ export default function PrinterQueuePanel({ whId, isAdmin = false }) {
       <SectionCard testId="printer-queue-health" title="Kesehatan printer & connector"
         right={<button type="button" className="secondary-button !py-1 text-[12px]" onClick={load} disabled={loading} data-testid="printer-queue-refresh">
           <RefreshCw size={12} className={loading ? "animate-spin" : ""} /> Muat ulang</button>}>
-        <PrinterHealthCards warehouses={status?.warehouses || []} isAdmin={isAdmin} onProfile={setProfileId} />
+        <PrinterHealthCards warehouses={status?.warehouses || []} canConfigure={canConfigure} onProfile={setProfileId} />
         <p className="mt-2 text-[10.5px] text-[#6B6B73]">Connector aktif ≠ printer siap: connector berjalan di PC gudang dan
           melaporkan status printer secara terpisah. Bila internet putus, antrean tertahan dan hasil cetak disimpan di PC lalu dikirim saat tersambung.</p>
       </SectionCard>
@@ -295,7 +310,7 @@ export default function PrinterQueuePanel({ whId, isAdmin = false }) {
       )}
       {resolveRow && <ResolvePrintItemModal row={resolveRow} onClose={() => setResolveRow(null)}
         onDone={async () => { setResolveRow(null); await load(); }} />}
-      {profileId && <PrinterProfileModal deviceId={profileId} isAdmin={isAdmin} onClose={() => setProfileId(null)} onSaved={load} />}
+      {profileId && <PrinterProfileModal deviceId={profileId} canConfigure={canConfigure} onClose={() => setProfileId(null)} onSaved={load} />}
     </div>
   );
 }

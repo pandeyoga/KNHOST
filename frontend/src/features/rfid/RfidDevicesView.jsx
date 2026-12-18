@@ -65,7 +65,8 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
     });
     return out;
   })();
-  const isAdmin = currentUser?.role === "admin";
+  // PRN-ERP K6 — wewenang dari izin `rfid_device.configure` (sama dengan backend), bukan nama peran (02_STANDAR §3 Z2).
+  const isAdmin = canCurrent("rfid_device", "configure");
 
   // DS-T17 — `{quiet}` (sinyal `rfid`/`handheld`): tanpa spinner/banner galat; daftar lama tetap bila gagal.
   const loadTurn = useLoadTurn();
@@ -189,7 +190,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
 
       {error && <ErrorNotice message={error} onRetry={load} />}
       {msg && <div className="rounded-lg bg-[#E7F7EC] text-[#1B7E3B] text-[12px] font-semibold px-3 py-2">{msg}</div>}
-      {!isAdmin && <div className="rounded-lg bg-[#FFF6E5] text-[#8A5A00] text-[11px] px-3 py-2">Mode baca-saja. Perubahan perangkat memerlukan peran admin.</div>}
+      {!isAdmin && <div className="rounded-lg bg-[#FFF6E5] text-[#8A5A00] text-[11px] px-3 py-2">Mode baca-saja. Perubahan perangkat memerlukan izin konfigurasi perangkat RFID.</div>}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat icon={Cpu} label="Total Perangkat" value={devMeta?.total ?? devices.length} color="#0058CC" loading={loading} />

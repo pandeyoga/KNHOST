@@ -4,10 +4,12 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import PrinterQueuePanel from "../rfid/PrinterQueuePanel";
+import PrinterQueuePanel, { PrintJobDetail } from "../rfid/PrinterQueuePanel";
 import LabelPreview from "../rfid/LabelPreview";
-import { RollTagActionModal } from "../rfid/PrinterModals";
-import { actionsFor, evidenceRequired, jobProgress, printerHealth, JOB_STATUS, ITEM_STATUS } from "../rfid/printerLabels";
+import { PrinterProfileModal, RollTagActionModal } from "../rfid/PrinterModals";
+import {
+  actionsFor, cancellableItems, capabilityText, evidenceRequired, jobProgress, printerHealth, JOB_STATUS, ITEM_STATUS,
+} from "../rfid/printerLabels";
 
 jest.mock("../../services/apiClient", () => {
   const fn = { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() };
@@ -212,4 +214,130 @@ test("pratinjau 70 × 22 mm memakai dot dari server dan menandai tulis chip", as
   expect($("[data-testid='label-preview-caption']").textContent).toContain("menulis EPC ke chip");
   expect($("[data-testid='label-preview-roll_no']").textContent).toBe("Roll RL-0001");
   expect($("[data-testid='label-preview-warnings']").textContent).toContain("terpotong");
+});
+
+
+// ─── PRN-ERP (18 Des 2026) — kesiapan CP30EN sebelum dicolok ──────────────────────────────────────────────────────
+const wait = (ms) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const PROFILE = { template: "rfid_70x22", dpi: 203, label_width_mm: 70, label_height_mm: 22, offset_x_dots: 0,
+  offset_y_dots: 0, label_top: 0, darkness: null, print_speed: null, rfid_position: "", rfid_tries: 1,
+  rfid_error_mode: "N", void_length_dots: null, encode_report: "hv", confirm_without_readback: false,
+  qr_magnification: null, media_rfid: true, orientation: "" };
+
+function mockProfileApi() {
+  axios.get.mockImplementation((url) => (url.endsWith("/rfid/printers/p1/profile")
+    ? Promise.resolve({ data: { name: "CP30EN-1", profile_key: "abc123", profile: PROFILE, capabilities: ["rfid"],
+      connection: {} } }) : Promise.reject(new Error(url))));
+  axios.post.mockResolvedValue({ data: { layout: null, zpl: "^XA\n^FXTANPA CHIP^FS\n^XZ",
+    zpl_note: "ZPL tanpa blok chip RFID (^RS/^RFW/^RFR/^HV dihapus)" } });
+  axios.put.mockImplementation((url, body) => Promise.resolve({ data: { name: "CP30EN-1", profile_key: "x",
+    profile: body.profile, capabilities: body.capabilities, connection: body.connection } }));
+}
+
+test("PRN — label status batal, ringkasan, kemampuan bawaan hanya RFID", () => {
+  expect(JOB_STATUS.cancelled[1]).toBe("Dibatalkan");
+  expect(ITEM_STATUS.cancelled[1]).toBe("Dibatalkan");
+  expect(jobProgress({ counts: { confirmed: 1, cancelled: 2 } })).toBe("1 tercetak · 2 dibatalkan");
+  expect(capabilityText(undefined)).toBe("Tag RFID 70 × 22 mm");
+  expect(capabilityText(["rfid", "qr"])).toBe("Tag RFID 70 × 22 mm + Label QR 58 × 40 mm");
+  expect(cancellableItems({ items: [{ status: "pending" }, { status: "started" }, { status: "cancelled" }] })).toHaveLength(1);
+});
+
+test("PRN B1/P9/K5 — profil: pilihan jenis label, 'anggap tertulis' terkunci di mode N + peringatan merah, IP = catatan", async () => {
+  mockProfileApi();
+  await mount(<PrinterProfileModal deviceId="p1" canConfigure />);
+  await wait(350);
+  expect($("[data-testid='printer-profile-cap-rfid']").checked).toBe(true);
+  expect($("[data-testid='printer-profile-cap-qr']").checked).toBe(false);
+  expect($("[data-testid='printer-profile-caps']").textContent).toContain("TANPA inlay");
+  const cwr = () => $("[data-testid='printer-profile-confirm-without']");
+  expect(cwr().checked).toBe(false);
+  expect(cwr().disabled).toBe(true);                                    // mode galat N → dikunci
+  expect($("[data-testid='printer-profile-cwr-warning']").textContent).toContain("BERBAHAYA");
+  await choose($("[data-testid='printer-profile-error-mode']"), "P");
+  expect(cwr().disabled).toBe(false);
+  await click(cwr());
+  expect(cwr().checked).toBe(true);
+  await choose($("[data-testid='printer-profile-error-mode']"), "N");   // kembali ke N → opsi dimatikan
+  expect(cwr().checked).toBe(false);
+  expect(cwr().disabled).toBe(true);
+  await choose($("[data-testid='printer-profile-orientation']"), "I");
+  await click($("[data-testid='printer-profile-cap-qr']"));
+  expect(document.body.textContent).toContain("IP printer — hanya catatan, connector memakai host di config");
+  expect(document.body.textContent).toContain("ZPL contoh (tanpa blok chip RFID)");
+  expect($("[data-testid='printer-profile-zpl-note']").textContent).toContain("tanpa blok chip");
+  await click($("[data-testid='printer-profile-save']"));
+  const [url, body] = axios.put.mock.calls[0];
+  expect(url).toBe("/api/rfid/printers/p1/profile");
+  expect(body.capabilities).toEqual(["rfid", "qr"]);
+  expect(body.profile).toMatchObject({ rfid_error_mode: "N", confirm_without_readback: false, orientation: "I" });
+});
+
+test("PRN K6 — tanpa izin konfigurasi perangkat: profil hanya dilihat (izin, bukan nama peran)", async () => {
+  mockProfileApi();
+  await mount(<PrinterProfileModal deviceId="p1" canConfigure={false} />);
+  await flush();
+  expect($("[data-testid='printer-profile-readonly']").textContent).toContain("izin konfigurasi perangkat RFID");
+  expect($("[data-testid='printer-profile-save']")).toBeNull();
+  expect($("[data-testid='printer-profile-cap-qr']").disabled).toBe(true);
+});
+
+const JOB3 = { id: "j3", job_number: "PJ-0003", kind: "rfid_tag", status: "printing", item_count: 3,
+  counts: { pending: 2, started: 1 }, lease_live: true, lease: { device_name: "CP30EN-1", expires_at: "2999-01-01T00:00:00Z" },
+  items: [
+    { item_id: "a1", roll_no: "R-101", epc: "E2000000000000000000A101", status: "started" },
+    { item_id: "a2", roll_no: "R-102", epc: "E2000000000000000000A102", status: "pending" },
+    { item_id: "a3", roll_no: "R-103", epc: "E2000000000000000000A103", status: "pending" }] };
+
+test("PRN K-A — batalkan label menunggu: hanya label pending, alasan wajib, item pilihan dikirim", async () => {
+  axios.get.mockImplementation((url) => (url.endsWith("/rfid/print-jobs/j3") ? Promise.resolve({ data: JOB3 })
+    : Promise.reject(new Error(url))));
+  axios.post.mockResolvedValue({ data: { cancelled: ["a3"], rejected: [], retired_epcs: ["E2000000000000000000A103"] } });
+  await mount(<PrintJobDetail jobId="j3" onClose={() => {}} />);
+  expect($("[data-testid='print-job-cancel']").textContent).toContain("(2)");
+  await click($("[data-testid='print-job-cancel']"));
+  expect($("[data-testid='print-cancel-item-a1']")).toBeNull();          // label yang sedang dicetak tidak bisa
+  expect($("[data-testid='print-cancel-submit']").disabled).toBe(true);
+  expect($("[data-testid='print-cancel-hint']").textContent).toContain("dipensiunkan");
+  await click($("[data-testid='print-cancel-item-a2']"));               // hanya a3
+  await typeText($("[data-testid='print-cancel-reason']"), "salah pilih roll");
+  await click($("[data-testid='print-cancel-submit']"));
+  expect(axios.post).toHaveBeenCalledWith("/api/rfid/print-jobs/j3/cancel", { reason: "salah pilih roll", item_ids: ["a3"] });
+  expect($("[data-testid='print-cancel-result']").textContent).toContain("1 label dibatalkan");
+  expect($("[data-testid='print-cancel-result']").textContent).toContain("1 EPC baru dipensiunkan");
+});
+
+test("PRN K-A — tanpa izin persetujuan tombol batal tidak tampil", async () => {
+  roles.canCurrent.mockImplementation((m, a) => !(m === "wms" && a === "approve"));
+  axios.get.mockImplementation(() => Promise.resolve({ data: JOB3 }));
+  await mount(<PrintJobDetail jobId="j3" onClose={() => {}} />);
+  expect($("[data-testid='print-job-detail']")).not.toBeNull();
+  expect($("[data-testid='print-job-cancel']")).toBeNull();
+});
+
+test("PRN P7 — Tinjau menyatakan apakah EPC sudah terbaca PERANGKAT; kartu printer menyebut jenis label", async () => {
+  mockApi();
+  const follow = [{ ...FOLLOW[0], device_read: null }];
+  axios.get.mockImplementation((url) => {
+    if (url.endsWith("/rfid/printers/follow-up")) return Promise.resolve({ data: { items: follow } });
+    if (url.endsWith("/rfid/printers/queue")) return Promise.resolve({ data: { jobs: JOBS } });
+    if (url.endsWith("/rfid/printer-status")) return Promise.resolve({ data: STATUS });
+    return Promise.reject(new Error(url));
+  });
+  await mount(<PrinterQueuePanel whId="wh1" />);
+  expect($("[data-testid='printer-health-caps-rdev1']").textContent).toContain("Tag RFID 70 × 22 mm");
+  await click($("[data-testid='printer-follow-up-resolve-i3']"));
+  expect($("[data-testid='print-resolve-device-read']").textContent).toContain("belum terbaca perangkat");
+  expect($("[data-testid='print-resolve-hint']").textContent).toContain("diketik/ditempel tidak dihitung");
+});
+
+test("PRN label — judul dipotong tengah & huruf diperkecil tampil sama di pratinjau", async () => {
+  const layout = { width_dots: 559, height_dots: 176, width_mm: 70, height_mm: 22, dpi: 203, rfid: true, warnings: [],
+    elements: [{ type: "text", x: 146, y: 10, h: 20, w: 16, text: "CHARITY EMBRO PRINT 18398..ST 04 KHAKI A", role: "title" },
+      { type: "text", x: 146, y: 98, h: 22, w: 18, text: "Lot LOT-1 | 52,5 yard", role: "lot_qty" }] };
+  await mount(<LabelPreview layout={layout} />);
+  const t = $("[data-testid='label-preview-title']");
+  expect(t.textContent).toBe("CHARITY EMBRO PRINT 18398..ST 04 KHAKI A");
+  expect(t.getAttribute("font-size")).toBe("20");
+  expect($("[data-testid='label-preview-lot_qty']").textContent).toContain("52,5 yard");
 });
