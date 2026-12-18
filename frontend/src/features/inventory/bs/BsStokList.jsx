@@ -18,6 +18,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import { SearchBox } from "../../../components/ListControls";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
+import { queuedLabelText } from "../../../utils/labelQueue";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { can } from "../../../config/roles";
 import { BENTUK_OPSI, KEADAAN_LABEL, KEADAAN_OPSI, STOK_ENDPOINT, cetakLabel, turunkanNilai } from "./bsApi";
@@ -90,7 +91,7 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
     setGalat(""); setInfo(""); setSibuk(true);
     try {
       const j = await cetakLabel(terpilih.map((r) => r.id));
-      setInfo(`Antrean ${j.job_number} · ${j.item_count} label menunggu printer gudang.`);
+      setInfo(queuedLabelText(j));   // PRN-ERP M14
     } catch (e) { setGalat(apiErrorText(e, "Label belum bisa dikirim ke antrean printer.")); } finally { setSibuk(false); }
   }
 

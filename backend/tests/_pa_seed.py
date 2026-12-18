@@ -49,7 +49,9 @@ def seed(base_url: str, headers: dict, n: int = 3):
     epcs = [i["epc"] for i in job.get("items") or []]
     requests.post(f"{base_url}/api/rfid/print-jobs/{job['id']}/mark-printed", headers=headers, timeout=90)
     sess = requests.post(f"{base_url}/api/rfid/print-jobs/{job['id']}/verify/start", headers=headers, timeout=90).json()
-    requests.post(f"{base_url}/api/rfid/verify-sessions/{sess['id']}/scan", headers=headers, json={"epcs": epcs}, timeout=90)
+    # PRN-ERP I2 — roll "Tag Terverifikasi" hanya dari bacaan PERANGKAT (EPC tempel = catatan)
+    from _device_scan import device_scan
+    device_scan(f"{base_url}/api", db, sess["id"], epcs)
     requests.post(f"{base_url}/api/rfid/verify-sessions/{sess['id']}/complete", headers=headers, timeout=90)
     return tr["id"], ids
 

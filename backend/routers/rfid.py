@@ -578,7 +578,7 @@ async def post_print_job(payload: PrintJobPayload, request: Request) -> Dict[str
         job = await rps.create_print_job(payload.roll_ids, resolve_scope_ids(ctx, None), actor["name"])
     await audit(actor["name"], "rfid_print_job_created", "rfid_print_job", job["id"],
                 {"job_number": job["job_number"], "items": job["item_count"], "kind": job.get("kind")})
-    return job
+    return rps.public_job(job)   # PRN-ERP M9 — tanpa ZPL ber-^RFW di jawaban pengguna
 
 
 @router.get("/rfid/print-jobs/{job_id}")
@@ -587,7 +587,7 @@ async def get_print_job(job_id: str, request: Request) -> Dict[str, Any]:
     ctx = await entity_ctx(request)
     from services import rfid_print_service as rps
     await _assert_doc_wh(ctx, "rfid_print_jobs", job_id, "membuka job cetak gudang ini")   # FIX-1
-    return await rps.get_print_job(job_id, resolve_scope_ids(ctx, None))
+    return rps.public_job(await rps.get_print_job(job_id, resolve_scope_ids(ctx, None)))   # PRN-ERP M9
 
 
 @router.get("/rfid/print-jobs/{job_id}/zpl")
@@ -615,7 +615,7 @@ async def post_mark_printed(job_id: str, request: Request) -> Dict[str, Any]:
     await _assert_doc_wh(ctx, "rfid_print_jobs", job_id, "menandai cetak job gudang ini")   # FIX-1
     job = await rps.mark_printed(job_id, resolve_scope_ids(ctx, None), actor["name"])
     await audit(actor["name"], "rfid_print_job_printed", "rfid_print_job", job_id, {"via": "manual"})
-    return job
+    return rps.public_job(job)   # PRN-ERP M9
 
 
 @router.post("/rfid/print-jobs/{job_id}/verify/start")

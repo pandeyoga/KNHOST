@@ -101,8 +101,9 @@ def _seed_ready_rolls(admin):
     epcs = [i["epc"] for i in job["items"]]
     admin.post(f"{BASE}/api/rfid/print-jobs/{job['id']}/mark-printed", timeout=90)
     sess = admin.post(f"{BASE}/api/rfid/print-jobs/{job['id']}/verify/start", timeout=90).json()
-    admin.post(f"{BASE}/api/rfid/verify-sessions/{sess['id']}/scan",
-               json={"epcs": epcs}, timeout=90)
+    # PRN-ERP I2 — bukti verifikasi = bacaan PERANGKAT (fixed reader uji → /rfid/ingest), bukan EPC tempel
+    from _device_scan import device_scan
+    device_scan(f"{BASE}/api", MongoClient(MONGO_URL)[DB_NAME], sess["id"], epcs)
     admin.post(f"{BASE}/api/rfid/verify-sessions/{sess['id']}/complete", timeout=90)
     return wid
 

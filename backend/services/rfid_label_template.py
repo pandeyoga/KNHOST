@@ -27,7 +27,7 @@ from services.epc import canonical_epc, display_epc
 from services.zpl_text import zpl_field
 
 TEMPLATE_ID = "rfid_70x22"
-TEMPLATE_VERSION = 3   # PRN-ERP — 2: huruf menyusut/potong tengah/koma/^PO · 3: susunan 6 baris (pemilik 18 Des)
+TEMPLATE_VERSION = 4   # PRN-ERP — 2: huruf/potong/koma/^PO · 3: 6 baris (pemilik) · 4: ^LS, ekor grade, presisi kg
 BASE_DPI = 203
 
 DEFAULT_PROFILE: Dict[str, Any] = {
@@ -37,6 +37,7 @@ DEFAULT_PROFILE: Dict[str, Any] = {
     "label_height_mm": 22.0,
     "offset_x_dots": 0,            # ^LH x — geser seluruh isi ke kanan (0..200)
     "offset_y_dots": 0,            # ^LH y — geser ke bawah (0..200)
+    "label_shift_dots": 0,         # PRN-ERP M13 — ^LS −200..200: positif = seluruh isi bergeser ke KIRI (Zebra)
     "label_top": 0,                # ^LT −120..120 — penyetelan halus vertikal
     "darkness": None,              # ^MD −30..30 (None = setelan printer)
     "print_speed": None,           # ^PR 1..14 (None = setelan printer)
@@ -44,20 +45,18 @@ DEFAULT_PROFILE: Dict[str, Any] = {
     "rfid_tries": 1,               # ^RS n 1..10 — 1 = satu label per item (hasil per item jelas)
     "rfid_error_mode": "N",        # ^RS e: N lanjut | P jeda | E mode galat
     "void_length_dots": None,      # ^RS v — panjang cetakan VOID (None = bawaan)
-    "encode_report": "hv",         # none | hv (^RFR+^HV baca balik EPC) | rv (^RVE _+,n_/_-,n_) | hv+rv
-    "confirm_without_readback": False,  # encode_report=none: True → tanpa galat dianggap encode terkonfirmasi
-    #                                     PRN-ERP P9 — hanya sah bersama mode galat P/E (mode N: VOID = "sukses")
+    "encode_report": "hv",         # none | hv (^RFR+^HV baca balik EPC) | hv+rv (+ ^RVE); "rv" saja DITOLAK (I1)
+    "confirm_without_readback": False,  # PRN-ERP M5 — untuk label RFID SELALU False (tanpa baca balik ≠ chip tertulis)
     "qr_magnification": None,      # None = otomatis dari tinggi label
     "media_rfid": True,            # media berinlay: label cetak ulang teks membawa chip kosong (lihat laporan)
     "orientation": "",             # PRN-ERP K5 — ^PO: "" = bawaan printer (tanpa ^PO) | N normal | I terbalik 180°
 }
 
-ENCODE_REPORTS = ("none", "hv", "rv", "hv+rv")
+# PRN-ERP I1 — `rv` saja (^RVE) tidak membawa EPC: balasan basi label sebelumnya bisa "mengonfirmasi" label VOID.
+# Bukti chip tertulis hanya dari baca balik ^HV yang cocok EPC (kontrak K-F); `hv+rv` boleh (^RVE hanya penurun).
+ENCODE_REPORTS = ("none", "hv", "hv+rv")
 ERROR_MODES = ("N", "P", "E")
 ORIENTATIONS = ("", "N", "I")
-# PRN-ERP P9 — "anggap chip tertulis tanpa laporan encode" hanya boleh bila printer BERHENTI saat encode gagal
-# (P jeda / E mode galat). Dengan N printer mencetak VOID lalu lanjut → connector menyatakan chip kosong "tertulis".
-CONFIRM_WITHOUT_READBACK_MODES = ("P", "E")
 _HV_FIELD = 9
 HV_HEADER = "EPC["
 HV_TERM = "]"
@@ -75,6 +74,7 @@ def normalize_profile(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         p["label_height_mm"] = float(p["label_height_mm"])
         p["offset_x_dots"] = int(p["offset_x_dots"] or 0)
         p["offset_y_dots"] = int(p["offset_y_dots"] or 0)
+        p["label_shift_dots"] = int(p["label_shift_dots"] or 0)
         p["label_top"] = int(p["label_top"] or 0)
         p["rfid_tries"] = int(p["rfid_tries"] or 1)
         p["darkness"] = None if p["darkness"] in (None, "") else int(p["darkness"])
@@ -88,9 +88,12 @@ def normalize_profile(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         (20 <= p["label_width_mm"] <= 110, "lebar label 20–110 mm"),
         (10 <= p["label_height_mm"] <= 100, "tinggi label 10–100 mm"),
         (0 <= p["offset_x_dots"] <= 200 and 0 <= p["offset_y_dots"] <= 200, "offset 0–200 dot"),
+        (-200 <= p["label_shift_dots"] <= 200, "geser kiri (^LS) −200..200 dot"),
         (-120 <= p["label_top"] <= 120, "label top −120..120"),
         (1 <= p["rfid_tries"] <= 10, "jumlah percobaan encode 1–10"),
         (p["rfid_error_mode"] in ERROR_MODES, "mode galat RFID N/P/E"),
+        (p["encode_report"] != "rv", "laporan encode ^RVE saja tidak sah untuk label RFID (tidak membawa EPC — balasan "
+                                     "basi bisa mengonfirmasi label VOID); pakai baca balik ^HV atau ^HV + ^RVE"),
         (p["encode_report"] in ENCODE_REPORTS, f"laporan encode salah satu {', '.join(ENCODE_REPORTS)}"),
         (p["darkness"] is None or -30 <= p["darkness"] <= 30, "darkness −30..30"),
         (p["print_speed"] is None or 1 <= p["print_speed"] <= 14, "kecepatan 1–14"),
@@ -108,10 +111,10 @@ def normalize_profile(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     p["orientation"] = str(p.get("orientation") or "").strip().upper()
     if p["orientation"] not in ORIENTATIONS:
         raise ValueError("Profil printer tidak valid: orientasi cetak kosong (bawaan printer), N (normal) atau I (terbalik)")
-    if p["confirm_without_readback"] and p["rfid_error_mode"] not in CONFIRM_WITHOUT_READBACK_MODES:
-        raise ValueError("Profil printer tidak valid: 'anggap chip tertulis tanpa laporan encode' hanya boleh bila mode "
-                         "galat RFID P (jeda) atau E (mode galat) — dengan N printer mencetak VOID lalu lanjut, sehingga "
-                         "label tanpa chip tertulis dianggap sukses.")
+    if p["confirm_without_readback"]:
+        raise ValueError("Profil printer tidak valid: 'anggap chip tertulis tanpa laporan encode' tidak tersedia untuk "
+                         "label RFID — tanpa baca balik EPC, label VOID / chip kosong bisa tercatat sukses (mode galat "
+                         "apa pun).")
     p["template"] = TEMPLATE_ID
     return p
 
@@ -152,8 +155,9 @@ def _head_words(t: str, n: int) -> str:
 def cut_middle(text: str, max_chars: int) -> Tuple[str, bool]:
     """PRN-ERP — teks > `max_chars` dipotong di TENGAH ("..") supaya ujungnya tetap. Nama berpola
     "<nama> <nomor design> / <varian>": nomor design + varian dipertahankan utuh, yang dipotong kata-kata nama di
-    tengah (mis. "JACQUARD ALEEZA..13523 / RGL KSMR 02 B"); bila tidak muat, hanya varian. Teks lain: kepala & ekor
-    berbagi tempat, dipotong di batas kata."""
+    tengah (mis. "JACQUARD ALEEZA..13523 / RGL KSMR 02 B"); bila tidak muat, hanya varian. M11 — segmen terakhir
+    ≤ 3 huruf (grade, mis. "/ A") ikut membawa segmen sebelumnya (warna). Teks lain: kepala & ekor berbagi tempat,
+    dipotong di batas kata."""
     t = " ".join(str(text or "").split())
     if len(t) <= max_chars:
         return t, False
@@ -161,12 +165,17 @@ def cut_middle(text: str, max_chars: int) -> Tuple[str, bool]:
     if room < 8:
         return t[:max(1, max_chars)].rstrip(), True
     if " / " in t:
-        base, seg = t.rsplit(" / ", 1)
-        words = base.split(" ")
+        segs = t.split(" / ")
+        splits = []                                   # (dasar, ekor) dari yang paling banyak membawa konteks
+        if len(segs) >= 3 and len(segs[-1]) <= 3:
+            splits.append((" / ".join(segs[:-2]), " / ".join(segs[-2:])))
+        splits.append((" / ".join(segs[:-1]), segs[-1]))
         cands = []
-        if len(words) > 1:   # nomor design (kata terakhir sebelum " / ") ikut ekor
-            cands.append((" ".join(words[:-1]), f"{words[-1]} / {seg}"))
-        cands.append((base, seg))
+        for base, seg in splits:
+            words = base.split(" ")
+            if len(words) > 1:   # nomor design (kata terakhir sebelum " / ") ikut ekor
+                cands.append((" ".join(words[:-1]), f"{words[-1]} / {seg}"))
+            cands.append((base, seg))
         for head_src, tail in cands:
             if tail and len(tail) <= room - 4:
                 head = _head_words(head_src, room - len(tail))
@@ -202,18 +211,30 @@ def fit_line(text: str, width_dots: float, sizes: Sequence[Tuple[int, int]],
     return {"text": out, "h": h, "w": w, "max_chars": max_chars, "cut": cut, "shrunk": len(sizes) > 1}
 
 
-def format_qty_id(qty: Any) -> str:
-    """Angka jumlah gaya Indonesia: koma desimal, titik ribuan, maks 2 desimal tanpa nol di belakang ("52,5")."""
+# PRN-ERP M11 — jumlah di label memakai presisi satuannya: berat (kg) 3 desimal (12,345 kg tidak jadi 12,35);
+# panjang 2; satuan hitungan 0. Satuan tak dikenal → 2.
+QTY_DECIMALS = {"kg": 3, "kilogram": 3, "kilo": 3, "gram": 0, "g": 0, "roll": 0, "rol": 0, "pcs": 0, "pc": 0,
+                "buah": 0, "panel": 0}
+
+
+def qty_decimals(unit: str) -> int:
+    return QTY_DECIMALS.get(str(unit or "").strip().lower(), 2)
+
+
+def format_qty_id(qty: Any, decimals: int = 2) -> str:
+    """Angka jumlah gaya Indonesia: koma desimal, titik ribuan, maks `decimals` desimal tanpa nol di belakang."""
     try:
         q = float(qty or 0)
     except (TypeError, ValueError):
         q = 0.0
-    s = f"{q:,.2f}".rstrip("0").rstrip(".")
+    s = f"{q:,.{max(0, int(decimals))}f}"
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
     return s.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
 
 
 def _fmt_qty(qty: Any, unit: str) -> str:
-    return f"{format_qty_id(qty)} {unit or ''}".strip()
+    return f"{format_qty_id(qty, qty_decimals(unit))} {unit or ''}".strip()
 
 
 LABEL_V = 2          # PRN-ERP — snapshot `label` berisi field susunan 6 baris (template_name, warna, kode lama, PT)
@@ -361,7 +382,7 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
             "height_mm": profile["label_height_mm"], "offset_x_dots": profile["offset_x_dots"],
             "offset_y_dots": profile["offset_y_dots"], "rfid": rfid, "elements": elements,
             "truncated": truncated, "shrunk": shrunk, "warnings": warnings, "label_v": c["label_v"],
-            "orientation": profile.get("orientation") or "",
+            "orientation": profile.get("orientation") or "", "label_shift_dots": profile.get("label_shift_dots") or 0,
             "epc_display": display_epc(c["epc"]) if c["epc"] else ""}
 
 
@@ -392,6 +413,8 @@ def render_zpl(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool 
         lines.append(f"^PR{profile['print_speed']}")
     if profile.get("orientation"):
         lines.append(f"^PO{profile['orientation']}")
+    if profile.get("label_shift_dots"):
+        lines.append(f"^LS{profile['label_shift_dots']}")
     if rfid:
         lines += _rfid_block(canonical_epc(snapshot.get("epc")), profile)
     for e in lay["elements"]:

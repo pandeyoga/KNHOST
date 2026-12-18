@@ -43,13 +43,14 @@ export function capabilityText(caps) {
   return PRINTER_CAPABILITIES.filter((x) => c.includes(x.value)).map((x) => x.label.split(" (")[0]).join(" + ");
 }
 
-// PRN-ERP P9 — "anggap chip tertulis tanpa laporan encode" hanya sah bila printer BERHENTI saat encode gagal.
-export const CONFIRM_WITHOUT_READBACK_MODES = ["P", "E"];
-
-/** Label `pending` (belum dimulai printer) — yang boleh dibatalkan (PRN-ERP K-A). */
+/** Label `pending` (belum dimulai printer) — yang boleh dibatalkan (PRN-ERP K-A). M7 — job lama tanpa status item:
+ *  label dianggap menunggu selama job masih antre/dicetak (server melengkapi item saat membatalkan). */
 export function cancellableItems(job) {
-  return (job?.items || []).filter((i) => i.status === "pending");
+  const open = ["queued", "printing"].includes(job?.status);
+  return (job?.items || []).filter((i) => i.status === "pending" || (!i.status && open));
 }
+
+export { queuedLabelText } from "../../utils/labelQueue";   // PRN-ERP M14
 
 /** Bukti baca PERANGKAT untuk label tindak lanjut (PRN-ERP P7/K-E) → kalimat untuk layar Tinjau. */
 export function deviceReadText(row) {

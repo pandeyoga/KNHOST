@@ -216,7 +216,7 @@ async def post_replace_tag(roll_id: str, payload: RetagPayload, request: Request
     await audit(actor["name"], "rfid_tag_replaced", "inventory_roll", roll_id,
                 {"reason_code": payload.reason_code, "old_epc": (res.get("old_tag") or {}).get("epc"),
                  "new_epc": res["new_tag"]["epc"], "job_number": res["job"].get("job_number")}, reason=payload.note)
-    return res
+    return {**res, "job": rps.public_job(res["job"])}   # PRN-ERP M9 — tanpa ZPL ber-^RFW
 
 
 @router.post("/rfid/rolls/{roll_id}/reprint-label")

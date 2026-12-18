@@ -87,8 +87,13 @@ def device_profile(device: Dict[str, Any]) -> Dict[str, Any]:
         return tpl.normalize_profile(raw)
     except ValueError:
         pass
-    try:   # PRN-ERP P9 — profil lama dengan "anggap chip tertulis" + mode N: opsi berbahaya dimatikan, sisa profil tetap
-        return tpl.normalize_profile({**(raw or {}), "confirm_without_readback": False})
+    # PRN-ERP P9/M5/I1 — profil tersimpan dengan opsi yang kini ditolak ("anggap chip tertulis", laporan ^RVE saja):
+    # opsi berbahaya dimatikan / ^HV ditambahkan, sisa profil (mis. 300 dpi) TETAP — tidak jatuh ke bawaan 203.
+    fixed = {**(raw or {}), "confirm_without_readback": False}
+    if fixed.get("encode_report") == "rv":
+        fixed["encode_report"] = "hv+rv"
+    try:
+        return tpl.normalize_profile(fixed)
     except ValueError:
         return tpl.normalize_profile(None)
 
@@ -164,16 +169,27 @@ def _owner_fresh(owner: Dict[str, Any], now: datetime) -> bool:
 
 async def _seen_instance(device_id: str, instance_id: Optional[str], now: datetime) -> Optional[Dict[str, Any]]:
     """K-D — catat instance ini terlihat. Pemilik (`connector_owner`) = instance pertama yang terlihat dan masih hidup
-    (< 120 dtk); instance lain tidak mengambil alih sampai pemilik basi. → pemilik LAIN yang masih hidup, atau None."""
+    (< 120 dtk); instance lain tidak mengambil alih sampai pemilik basi. → pemilik LAIN yang masih hidup, atau None.
+    PRN-ERP M2 — atomik: perpanjang milik sendiri ATAU ambil alih pemilik kosong/basi lewat satu update bersyarat;
+    dua instance yang mulai bersamaan tidak bisa sama-sama menjadi pemilik."""
     now_s = now.isoformat()
+    mine = await db.rfid_devices.update_one(
+        {"id": device_id, "connector_owner.instance_id": instance_id, "connector_owner.seen_at": {"$exists": True}},
+        {"$set": {"connector_owner.seen_at": now_s}})
+    if mine.matched_count:
+        return None
+    cutoff = (now - timedelta(seconds=OWNER_FRESH_S)).isoformat()
+    won = await db.rfid_devices.find_one_and_update(
+        {"id": device_id, "$or": [{"connector_owner": {"$exists": False}}, {"connector_owner": None},
+                                  {"connector_owner.seen_at": {"$exists": False}},
+                                  {"connector_owner.seen_at": {"$lt": cutoff}}]},
+        {"$set": {"connector_owner": {"instance_id": instance_id, "seen_at": now_s, "since": now_s}}},
+        projection={"_id": 0, "id": 1})
+    if won:
+        return None
     dev = await db.rfid_devices.find_one({"id": device_id}, {"_id": 0, "connector_owner": 1}) or {}
     owner = dev.get("connector_owner") or {}
-    if owner and (owner.get("instance_id") or None) != instance_id and _owner_fresh(owner, now):
-        return owner
-    since = owner.get("since") if owner and (owner.get("instance_id") or None) == instance_id else now_s
-    await db.rfid_devices.update_one({"id": device_id}, {"$set": {"connector_owner": {
-        "instance_id": instance_id, "seen_at": now_s, "since": since or now_s}}})
-    return None
+    return owner if owner and (owner.get("instance_id") or None) != instance_id else None
 
 
 async def claim_jobs(device: Dict[str, Any], limit: int = 5, instance_id: Optional[str] = None,
@@ -611,16 +627,16 @@ async def telemetry(device: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, A
     owner = None
     if (prev or {}).get("enabled") is not False:
         owner = await _seen_instance(device["id"], inst, now_dt)
-    pinst = ((prev or {}).get("connector_health") or {}).get("instance_id")
-    pat = ((prev or {}).get("connector_health") or {}).get("at") or ""
-    if owner or (pinst and inst and pinst != inst and pat >= (now_dt - timedelta(seconds=OWNER_FRESH_S)).isoformat()):
-        other = (owner or {}).get("instance_id") or pinst
-        upd["connector_conflict"] = {"at": now, "instance_id": inst, "instances": [other, inst],
-                                     "message": "Dua connector memakai key printer yang sama"}
+    if owner:
+        # K-D/M2 — konflik = ada PEMILIK lain yang masih hidup (bukan lagi "telemetri terakhir dari instance lain":
+        # telemetri instance terblokir tidak lagi menimpa kesehatan, jadi pembanding itu basi). Instance terblokir
+        # hanya menulis tanda konflik — kesehatan connector/printer tetap milik pemilik.
+        upd = {"connector_conflict": {"at": now, "instance_id": inst, "instances": [owner.get("instance_id"), inst],
+                                      "message": "Dua connector memakai key printer yang sama"}}
     res = await db.rfid_devices.update_one({"id": device["id"], "enabled": {"$ne": False}}, {"$set": upd})
     if res.matched_count and not upd.get("connector_conflict"):
         await _clear_stale_conflict(device["id"], now_dt)
-    if res.matched_count:   # DS-T16 + ulasan M6 — sinyal hanya pada transisi: basi/offline → online, atau state berubah
+    if res.matched_count and not owner:   # DS-T16 + ulasan M6 — sinyal hanya pada transisi (basi → online, state berubah)
         rfid_live.telemetri_printer(prev, state)
     return {"ok": True, "server_time": now, "device_id": device["id"],
             "conflict": bool(upd.get("connector_conflict")), "instance_blocked": bool(owner)}

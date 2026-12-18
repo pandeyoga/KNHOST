@@ -221,27 +221,31 @@ async def _list_cycle(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str,
 
 
 async def _list_print(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
+    """PRN-ERP M17 — syarat daftar ada DI KUERI (dulu disaring sesudah `limit × 3`, job lama yang layak bisa hilang):
+    tercetak / verif. bermasalah; tercetak sebagian / perlu ditinjau yang punya label terkonfirmasi atau tidak pasti;
+    "printer berhenti" (printing tanpa lease hidup) yang punya label started/terkonfirmasi. Progres: bacaan PERANGKAT."""
     from services import rfid_print_service as rps
-    rows = await db.rfid_print_jobs.find(
-        {"status": {"$in": PRINT_VERIFY_STATUSES}, "kind": {"$nin": ["qr_label", "text_reprint"]},
-         "warehouse_id": {"$in": ctx.warehouse_ids}, "owner_entity_id": {"$in": ctx.entity_ids}},
-        {"_id": 0, "items.zpl": 0, "items.results": 0}).sort("created_at", -1).to_list(limit * 3)
+    now = now_iso()
+    q = {"kind": {"$nin": ["qr_label", "text_reprint"]}, "warehouse_id": {"$in": ctx.warehouse_ids},
+         "owner_entity_id": {"$in": ctx.entity_ids},
+         "$or": [{"status": {"$in": ["printed", "verified_with_issues"]}},
+                 {"status": {"$in": ["partial", "needs_review"]}, "items.status": {"$in": ["confirmed", "unknown"]}},
+                 {"status": "printing", "items.status": {"$in": ["started", "confirmed"]},
+                  "$and": [{"$or": [{"lease": {"$exists": False}}, {"lease": None}, {"lease.expires_at": {"$lt": now}}]}]}]}
+    rows = await db.rfid_print_jobs.find(q, {"_id": 0, "items.zpl": 0, "items.results": 0}) \
+        .sort("created_at", -1).to_list(limit)
     out = []
     for j in rows:
-        if j.get("status") == "printing" and rps._lease_live(j):
-            continue                                   # printer masih bekerja — belum waktunya diverifikasi
         legacy = not all(i.get("item_id") for i in j.get("items") or [])
         confirmed, check = rps.verify_targets(j) if not legacy else (j.get("items") or [], [])
         if not confirmed and not check:
-            continue
+            continue                                   # pengaman (mis. label started tanpa EPC)
         sess = await db.rfid_verify_sessions.find_one({"print_job_id": j["id"], "status": "open"},
-                                                      {"_id": 0, "expected": 1, "scanned_epcs": 1})
-        done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("scanned_epcs") or []))
+                                                      {"_id": 0, "expected": 1, "proof_epcs": 1})
+        done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("proof_epcs") or []))
         sub = f"{len(confirmed)} label" + (f" · {len(check)} perlu diperiksa" if check else "")
         out.append(_task(kind, j["id"], j.get("job_number"), j.get("source") or "Label RFID", j.get("warehouse_id"),
                          j.get("status"), ctx, len(confirmed) + len(check), done, subtitle=sub, check_count=len(check)))
-        if len(out) >= limit:
-            break
     return out
 
 
@@ -478,8 +482,9 @@ def _session_rows(sess: Dict[str, Any]) -> List[Dict[str, Any]]:
             out.append(_row(e["roll_id"], e.get("roll_no"), e["epc"], "done" if e["epc"] in proof else "pending",
                             sku=e.get("sku"), product_name=f"Periksa · {e.get('product_name') or ''}".strip(" ·"),
                             check=True, check_reason=e.get("check_reason"), check_label=e.get("check_label")))
-        else:
-            out.append(_row(e["roll_id"], e.get("roll_no"), e["epc"], "done" if e["epc"] in scanned else "pending",
+        else:   # PRN-ERP I2 — verifikasi cetak: selesai hanya oleh bacaan perangkat (opname/cek muat: semua pindaian)
+            done = e["epc"] in (proof if sess.get("kind") == "print_verify" or sess.get("print_job_id") else scanned)
+            out.append(_row(e["roll_id"], e.get("roll_no"), e["epc"], "done" if done else "pending",
                             sku=e.get("sku"), product_name=e.get("product_name")))
     return out
 

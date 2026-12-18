@@ -169,7 +169,8 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
       flash(r.data.result === "clean" ? "Verifikasi BERSIH — semua tag cocok."
         : r.data.result === "simulated" ? "Verifikasi SIMULASI — tidak dihitung sebagai bukti; status job & roll tidak berubah."
           : r.data.result === "checked" ? "Pemeriksaan selesai — putuskan label 'periksa' di Antrean Printer → Tinjau."
-            : "Verifikasi selesai DENGAN MASALAH — cek missing/extra lalu ulangi verifikasi.");
+            : (r.data.manual_only || []).length ? `Verifikasi BERMASALAH — ${r.data.manual_only.length} label hanya ditempel, bukan dibaca perangkat. Ulangi dengan C5.`
+              : "Verifikasi selesai DENGAN MASALAH — cek missing/extra lalu ulangi verifikasi.");
       await openJob(activeJob.id, true); await load(); onChanged && onChanged();
       setSession(r.data);
     } catch (e) { fail(e, "Gagal selesaikan verifikasi"); } finally { setBusy(false); }
@@ -185,7 +186,9 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
     } catch (e) { fail(e, "Gagal set routing"); } finally { setBusy(false); }
   };
 
-  const scannedSet = new Set(session?.scanned_epcs || []);
+  // PRN-ERP I2 — hanya bacaan PERANGKAT (C5/reader) yang mencocokkan label; EPC tempel = catatan (`manual_only`).
+  const scannedSet = new Set(session?.proof_epcs || []);
+  const manualSet = new Set(session?.manual_epcs || []);
   // PRN-ERP K-E — label tindak lanjut ikut sesi sebagai "periksa": bukti hanya baca PERANGKAT (C5/reader).
   const checkSet = new Set((session?.expected || []).filter((e) => e.check).map((e) => e.epc));
   const checkReadSet = new Set(session?.check_read || []);
@@ -344,7 +347,9 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                       <td className="pr-2 text-center">
                         {(checkSet.has(i.epc) ? checkReadSet.has(i.epc) : scannedSet.has(i.epc))
                           ? <CheckCircle2 size={14} className="mx-auto text-[#1B7F4B]" />
-                          : <span className="text-[10px] text-[#8E8E93]">belum</span>}
+                          : manualSet.has(i.epc)
+                            ? <span className="text-[10px] font-semibold text-[#8C4A00]" data-testid={`rfid-verify-manual-${i.item_id}`}>ditempel (bukan bukti)</span>
+                            : <span className="text-[10px] text-[#8E8E93]">belum</span>}
                       </td>
                     )}
                   </tr>
@@ -356,7 +361,9 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
           {session && session.status === "open" && (
             <div className="mt-3 rounded-lg border border-[#DCE6F5] bg-[#F7FAFF] p-3" data-testid="rfid-verify-session">
               <p className="text-[12px] font-bold">Sesi Verifikasi Handheld — {session.matched_count ?? 0}/{session.expected_count ?? session.expected?.length} cocok</p>
-              <p className="mb-2 text-[11px] text-[#6B6B73]">Tempel EPC hasil baca handheld Chainway (satu per baris), atau simulasi.</p>
+              <p className="mb-2 text-[11px] text-[#8C4A00]" data-testid="rfid-verify-proof-note">Bukti chip hanya dari pindaian
+                perangkat: buka C5 → "Verifikasi cetak" lalu pindai labelnya. EPC yang ditempel di sini hanya CATATAN — tidak
+                mengaktifkan tag dan tidak membuat verifikasi bersih.</p>
               {(session.check_count || 0) > 0 && (
                 <p className="mb-2 rounded bg-[#FFF4E5] px-2 py-1 text-[11px] text-[#8C4A00]" data-testid="rfid-verify-check-note">
                   {session.check_count} label perlu diperiksa (hasil cetak tidak pasti) · terbaca perangkat {(session.check_read || []).length}.
@@ -367,7 +374,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                 <button data-testid="rfid-verify-send" disabled={busy || !scanInput.trim()}
                   onClick={() => sendScan(scanInput.split(/[\s,;]+/).filter(Boolean))}
                   className="rounded-lg bg-[#0058CC] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40">
-                  Kirim Hasil Scan
+                  Catat EPC (bukan bukti)
                 </button>
                 <button data-testid="rfid-verify-simulate" disabled={busy}
                   onClick={() => sendScan((session.expected || []).map((e) => e.epc), "simulated")}
@@ -387,6 +394,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
               <p className="font-bold" data-testid="rfid-verify-result-label">{session.result === "clean" ? "✓ BERSIH — semua tag cocok dengan job"
                 : session.result === "simulated" ? "⚠ SIMULASI — bukan bukti fisik, job & roll tidak berubah"
                   : session.result === "checked" ? "Pemeriksaan selesai — putuskan label di Antrean Printer → Tinjau" : "⚠ Selesai dengan masalah"}</p>
+              {session.manual_only?.length > 0 && <p className="mt-1" data-testid="rfid-verify-result-manual">Hanya ditempel, belum dibaca perangkat ({session.manual_only.length}) — tag tidak diaktifkan.</p>}
               {session.missing?.length > 0 && <p className="mt-1">Missing ({session.missing.length}): <span className="font-mono text-[11px]">{session.missing.join(", ")}</span></p>}
               {session.extra?.length > 0 && <p className="mt-1">Extra ({session.extra.length}): <span className="font-mono text-[11px]">{session.extra.join(", ")}</span></p>}
             </div>

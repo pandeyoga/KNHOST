@@ -500,7 +500,9 @@ def test_mark_printed_rfid_needs_chip_proof(adm):
     v = requests.post(f"{BASE}/rfid/print-jobs/{job['id']}/verify/start", headers=adm)
     assert v.status_code == 200, v.text
     MISC["sess"].append(v.json()["id"])
-    s = requests.post(f"{BASE}/rfid/verify-sessions/{v.json()['id']}/scan", headers=adm, json={"epcs": [tag["epc"]]})
+    # PRN-ERP I2 — bukti chip = bacaan PERANGKAT (EPC tempel hanya catatan): fixed reader uji lewat /rfid/ingest
+    from _device_scan import device_scan
+    s = device_scan(BASE, DB, v.json()["id"], [tag["epc"]])
     assert s.status_code == 200, s.text
     c = requests.post(f"{BASE}/rfid/verify-sessions/{v.json()['id']}/complete", headers=adm)
     assert c.status_code == 200, c.text

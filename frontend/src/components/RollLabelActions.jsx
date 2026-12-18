@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Printer, ListOrdered } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import { printRollLabelsBulk } from "../utils/rollLabels";
+import { queuedLabelText } from "../utils/labelQueue";
 
 /** Dua jalur cetak label QR roll: popup browser ATAU antrean printer gudang (job kind=qr_label). */
 export default function RollLabelActions({ rolls, ctx = {}, source = "", testPrefix = "roll-labels", compact = false }) {
@@ -18,7 +19,7 @@ export default function RollLabelActions({ rolls, ctx = {}, source = "", testPre
     setBusy(true); setInfo("");
     try {
       const { data } = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: rolls.map((r) => r.id), kind: "qr_label", source });
-      setInfo(`Antrean ${data.job_number} · ${data.item_count} label menunggu printer gudang.`);
+      setInfo(queuedLabelText(data));   // PRN-ERP M14 — + peringatan bila gudang tanpa printer Label QR
     } catch (e) { const d = e.response?.data?.detail; setInfo((d && (d.message || d)) || "Gagal mengantrekan label."); }
     finally { setBusy(false); }
   };

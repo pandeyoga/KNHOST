@@ -18,6 +18,7 @@ from pymongo import MongoClient
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _shared_loop import run  # noqa: E402
+from _device_scan import device_scan  # noqa: E402  — PRN-ERP I2: bukti verifikasi cetak = bacaan perangkat
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services import rfid_label_template as tpl  # noqa: E402
@@ -194,8 +195,10 @@ def test_template_70x22_dots_and_zpl():
         tpl.normalize_profile({"dpi": 600})
     with pytest.raises(ValueError):
         tpl.normalize_profile({"rfid_position": "X9"})
-    rv = tpl.render_zpl(snap, tpl.normalize_profile({"encode_report": "rv", "rfid_position": "F4", "rfid_tries": 2}))
-    assert "^RS8,F4,,2,N" in rv and "^RVE" in rv and "^HV" not in rv
+    with pytest.raises(ValueError):          # PRN-ERP I1 — ^RVE saja tidak sah untuk label RFID (tanpa EPC)
+        tpl.normalize_profile({"encode_report": "rv"})
+    rv = tpl.render_zpl(snap, tpl.normalize_profile({"encode_report": "hv+rv", "rfid_position": "F4", "rfid_tries": 2}))
+    assert "^RS8,F4,,2,N" in rv and "^RVE" in rv and "^HV" in rv
 
 
 def test_allocate_epc_never_reuses_any_status(monkeypatch):
@@ -210,7 +213,8 @@ def test_allocate_epc_never_reuses_any_status(monkeypatch):
 def test_job_items_have_ids_digest_and_pending_tags():
     job = create_job(2)
     assert job["status"] == "queued" and job["revision"] == 1
-    for it in job["items"]:
+    assert all("zpl" not in i for i in job["items"])      # PRN-ERP M9 — jawaban pengguna tanpa ZPL ber-^RFW
+    for it in db_job(job["id"])["items"]:
         assert it["item_id"].startswith("rpi_") and it["status"] == "pending"
         assert it["payload_sha256"] == hashlib.sha256(it["zpl"].encode()).hexdigest()
         assert len(it["epc"]) == 24 and f"^RFW,H^FD{it['epc']}" in it["zpl"] and "^PW559" in it["zpl"]
@@ -461,7 +465,7 @@ def test_verify_partial_job_expects_only_confirmed_labels():
     sess = s.json()
     expected = {e["epc"] for e in sess["expected"]}
     assert expected == {items[0]["epc"], items[2]["epc"], items[3]["epc"]}          # gagal (#2) tidak diharapkan
-    requests.post(f"{API}/rfid/verify-sessions/{sess['id']}/scan", headers=adm, json={"epcs": list(expected)}, timeout=60)
+    assert device_scan(API, DB, sess["id"], list(expected)).status_code == 200      # PRN-ERP I2 — bacaan perangkat
     c = requests.post(f"{API}/rfid/verify-sessions/{sess['id']}/complete", headers=adm, timeout=60)
     assert c.status_code == 200 and c.json()["result"] == "clean"
     assert db_job(job["id"])["status"] == "verified"
@@ -536,20 +540,32 @@ def test_mark_printed_manual_marks_items():
     # FIX-3b (B2b RFID-3, keputusan K-B2b-13) — tandai tercetak manual = bukti CETAK, bukan bukti CHIP: tag tetap
     # `pending_print` sampai EPC-nya terbaca di sesi verifikasi.
     assert it["encode_status"] == "unverified" and tag_status(it["tag_id"]) == "pending_print"
-    _verify_epcs(job["id"], [it["epc"]])
+    # PRN-ERP I2 — EPC yang hanya DITEMPEL: verifikasi bermasalah, tag TIDAK aktif, roll tidak "Tag Terverifikasi"
+    v = _verify_epcs(job["id"], [it["epc"]], device=False)
+    assert v["result"] == "with_issues" and v["manual_only"] == [it["epc"]] and v["missing"] == [it["epc"]]
+    assert tag_status(it["tag_id"]) == "pending_print"
+    assert (DB.inventory_rolls.find_one({"id": it["roll_id"]}).get("journey") or {}).get("stage") != "tag_verified"
+    assert db_job(job["id"])["items"][0]["encode_status"] == "unverified"
+    _verify_epcs(job["id"], [it["epc"]])                                          # dibaca perangkat → aktif
     assert tag_status(it["tag_id"]) == "active"
+    assert DB.inventory_rolls.find_one({"id": it["roll_id"]})["journey"]["stage"] == "tag_verified"
 
 
 # ─── Cetak ulang teks vs ganti tag ───────────────────────────────────────────
-def _verify_epcs(job_id, epcs):
-    """FIX-3b (RFID-3) — bukti chip: sesi verifikasi membaca EPC → tag `pending_print` menjadi `active`."""
+def _verify_epcs(job_id, epcs, device=True):
+    """FIX-3b (RFID-3) — bukti chip: sesi verifikasi membaca EPC → tag `pending_print` menjadi `active`.
+    PRN-ERP I2 — `device=True`: EPC disetor PERANGKAT (fixed reader uji → /rfid/ingest); `False`: ditempel di layar."""
     v = requests.post(f"{API}/rfid/print-jobs/{job_id}/verify/start", headers=_h(STATE["admin"]), timeout=60)
     assert v.status_code == 200, v.text
-    s = requests.post(f"{API}/rfid/verify-sessions/{v.json()['id']}/scan", headers=_h(STATE["admin"]),
-                      json={"epcs": epcs}, timeout=60)
+    if device:
+        s = device_scan(API, DB, v.json()["id"], epcs)
+    else:
+        s = requests.post(f"{API}/rfid/verify-sessions/{v.json()['id']}/scan", headers=_h(STATE["admin"]),
+                          json={"epcs": epcs}, timeout=60)
     assert s.status_code == 200, s.text
     c = requests.post(f"{API}/rfid/verify-sessions/{v.json()['id']}/complete", headers=_h(STATE["admin"]), timeout=60)
     assert c.status_code == 200, c.text
+    return c.json()
 
 
 def _active_roll(stage="stored"):

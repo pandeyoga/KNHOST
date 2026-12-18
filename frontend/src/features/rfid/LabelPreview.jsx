@@ -7,7 +7,7 @@ export default function LabelPreview({ layout, testId = "label-preview", maxWidt
   if (!layout) return null;
   const W = layout.width_dots || 560;
   const H = layout.height_dots || 176;
-  const ox = layout.offset_x_dots || 0;
+  const ox = (layout.offset_x_dots || 0) - (layout.label_shift_dots || 0);   // ^LS positif = geser kiri (PRN-ERP M13)
   const oy = layout.offset_y_dots || 0;
   return (
     <figure className="space-y-1" data-testid={testId}>
