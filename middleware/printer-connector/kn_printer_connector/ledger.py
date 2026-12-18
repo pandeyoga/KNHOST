@@ -118,6 +118,31 @@ class Ledger:
             self.db.execute("UPDATE jobs SET state=?, done_at=?, note=? WHERE job_id=? AND attempt_id=?",
                             (state, now(), note[:300], job_id, attempt_id))
 
+    def job_state(self, job_id: str, attempt_id: str) -> Optional[str]:
+        with self._lock:
+            r = self.db.execute("SELECT state FROM jobs WHERE job_id=? AND attempt_id=?",
+                                (job_id, attempt_id)).fetchone()
+            return r["state"] if r else None
+
+    def reactivate_job(self, job_id: str, attempt_id: str) -> bool:
+        """Klaim yang dilepas karena printer tidak siap (P10) diaktifkan lagi bila ERP masih memberi attempt SAMA."""
+        with self._lock:
+            cur = self.db.execute("UPDATE jobs SET state='active', done_at=NULL, note=? WHERE job_id=? AND "
+                                  "attempt_id=? AND state='released'", ("diaktifkan lagi", job_id, attempt_id))
+            return cur.rowcount == 1
+
+    def set_revision(self, job_id: str, attempt_id: str, revision: int) -> None:
+        with self._lock:
+            self.db.execute("UPDATE jobs SET revision=? WHERE job_id=? AND attempt_id=?",
+                            (int(revision), job_id, attempt_id))
+
+    def recent_epcs(self, n: int = 20) -> List[str]:
+        """EPC label yang terakhir dikirim ke printer ini — untuk mengenali balasan ^HV basi (K3)."""
+        with self._lock:
+            return [r["epc"] for r in self.db.execute(
+                "SELECT epc FROM items WHERE epc IS NOT NULL AND epc != '' AND sending_at IS NOT NULL "
+                "ORDER BY sending_at DESC LIMIT ?", (n,))]
+
     # ── item ──
     def items(self, job_id: str, attempt_id: str) -> List[Dict[str, Any]]:
         with self._lock:
@@ -172,14 +197,24 @@ class Ledger:
             return [dict(r) for r in self.db.execute(
                 "SELECT * FROM items WHERE state=? ORDER BY outcome_at", (OUTCOME,))]
 
-    def recover_after_crash(self) -> List[Dict[str, Any]]:
-        """Item yang sedang/selesai dikirim tanpa hasil → unknown (bukan dikirim ulang)."""
+    def recover_after_crash(self, job_id: Optional[str] = None, attempt_id: Optional[str] = None,
+                            runtime: bool = False) -> List[Dict[str, Any]]:
+        """Item yang sedang/selesai dikirim tanpa hasil → unknown (bukan dikirim ulang). Dipanggil saat start proses
+        dan (P1) saat berjalan untuk job aktif — item SENDING/SENT tanpa hasil di tengah jalan = galat connector."""
+        sql, args = "SELECT * FROM items WHERE state IN (?,?)", [SENDING, SENT]
+        if job_id:
+            sql += " AND job_id=? AND attempt_id=?"
+            args += [job_id, attempt_id]
         with self._lock:
-            rows = [dict(r) for r in self.db.execute(
-                "SELECT * FROM items WHERE state IN (?,?)", (SENDING, SENT))]
+            rows = [dict(r) for r in self.db.execute(sql, args)]
         for r in rows:
-            detail = ("Connector berhenti saat payload sedang dikirim" if r["state"] == SENDING
-                      else "Connector berhenti setelah payload terkirim, sebelum hasil diketahui")
+            if runtime:
+                detail = ("Label sudah mulai dikirim tetapi hasilnya tidak tercatat (galat connector saat berjalan)"
+                          if r["state"] == SENDING else
+                          "Label terkirim tetapi hasilnya tidak tercatat (galat connector saat berjalan)")
+            else:
+                detail = ("Connector berhenti saat payload sedang dikirim" if r["state"] == SENDING
+                          else "Connector berhenti setelah payload terkirim, sebelum hasil diketahui")
             self.record_outcome(r["job_id"], r["item_id"], r["attempt_id"], "unknown",
                                 "unknown" if r.get("epc") else "not_applicable",
                                 {"source": "connector_recovery", "detail": detail + " — TIDAK dicetak ulang otomatis."})

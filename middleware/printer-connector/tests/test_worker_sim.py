@@ -217,10 +217,12 @@ def test_printer_silent_or_head_open_never_starts(tmp_path, sim):
     for _ in range(4):
         w.step()
     assert erp.statuses(job["id"]) == ["pending", "pending"] and sim.received == 0
+    assert "claim" not in erp.calls and job["lease"] is None     # P10: printer tidak siap → tidak mengklaim
     sim.set_fault(status_mute=False, head_open=True)
     for _ in range(3):
         w.step()
     assert erp.statuses(job["id"]) == ["pending", "pending"] and "start" not in erp.calls
+    assert "claim" not in erp.calls
     sim.set_fault(head_open=False)
     _drain(w, erp, job["id"])
     assert erp.statuses(job["id"]) == ["confirmed", "confirmed"]

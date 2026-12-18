@@ -4,5 +4,5 @@ Berjalan di PC gudang (Windows, Python 3.11, hanya pustaka standar). Satu worker
 SQLite lokal per printer, offline-first: hasil cetak tersimpan lokal dan dikirim saat ERP terjangkau; tidak ada
 cetak ulang otomatis untuk label yang hasilnya tidak pasti.
 """
-VERSION = "0.1.0-prep-f"
+VERSION = "0.2.0-kesiapan"
 CONTRACT = "kn-printer-1"
