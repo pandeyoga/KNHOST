@@ -162,6 +162,7 @@ public class LabPathTest {
         Config p15 = new Config(device(15), "SIM-GATE", false);
         check(p15.maxConductedDbm == Config.DEFAULT_MAX_CONDUCTED_DBM && Config.DEFAULT_MAX_CONDUCTED_DBM == 16 && !p15.maxConductedFromProfile
                 && "bawaan".equals(p15.summary().getString("max_conducted_source")), "bawaan 16 dBm; profil lab 15 dBm lolos");
+        check(id.kubusteknologi.kn.u300.core.BenchPower.MAX_DBM == Config.DEFAULT_MAX_CONDUCTED_DBM, "K10: batas atas daya uji meja = batas konduksi bawaan agent");
         check(new Config(device(16), "SIM-GATE", false).maxConductedDbm == 16, "tepat di batas bawaan lolos");
         String over = error(() -> new Config(device(17), "SIM-GATE", false));
         check(over != null && over.contains("batas konduksi") && over.contains("bawaan"), "17 dBm tanpa batas profil → ditolak (fail-closed)");

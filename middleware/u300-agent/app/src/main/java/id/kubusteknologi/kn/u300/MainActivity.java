@@ -20,6 +20,7 @@ import java.util.TreeSet;
 import id.kubusteknologi.kn.u300.core.BenchPlan;
 import id.kubusteknologi.kn.u300.core.BenchPorts;
 import id.kubusteknologi.kn.u300.core.BenchPower;
+import id.kubusteknologi.kn.u300.core.BenchRegion;
 import id.kubusteknologi.kn.u300.core.BenchStats;
 import id.kubusteknologi.kn.u300.core.Digits;
 import id.kubusteknologi.kn.u300.core.MaintenanceSession;
@@ -246,43 +247,49 @@ public final class MainActivity extends Activity {
         labels.add(getString(R.string.bench_unconfirm));actions.add(this::benchUnconfirm);
         new AlertDialog.Builder(this).setCustomTitle(banner(device,getString(R.string.bench_menu_title,run))).setItems(labels.toArray(new String[0]),(d,w)->actions.get(w).run()).setNegativeButton("Tutup",null).show();
     }
-    /** Ganti mode uji meja; konfirmasi pencocokan kabel selalu dibatalkan (review N-1). */
+    /** Ganti mode uji meja; konfirmasi pencocokan kabel dan bukti region (B1) selalu dibatalkan (review N-1). */
     private void benchMode(boolean device){
-        if(device){background("kn-bench-mode",()->{localSet("bench_mode","simulasi");localSet("bench_connect_confirmed","");return Boolean.TRUE;},x->bench());return;}
+        if(device){background("kn-bench-mode",()->{localSet("bench_mode","simulasi");localSet("bench_connect_confirmed","");localSet(BenchRegion.STATE_KEY,"");return Boolean.TRUE;},x->bench());return;}
         new AlertDialog.Builder(this).setCustomTitle(banner(true,"Ganti uji meja ke mode PERANGKAT?")).setMessage(R.string.bench_mode_confirm)
-            .setPositiveButton("Ya, PERANGKAT",(d,w)->background("kn-bench-mode",()->{localSet("bench_mode","perangkat");localSet("bench_connect_confirmed","");return Boolean.TRUE;},x->bench())).setNegativeButton("Batal",null).show();
+            .setPositiveButton("Ya, PERANGKAT",(d,w)->background("kn-bench-mode",()->{localSet("bench_mode","perangkat");localSet("bench_connect_confirmed","");localSet(BenchRegion.STATE_KEY,"");return Boolean.TRUE;},x->bench())).setNegativeButton("Batal",null).show();
     }
     /** Setelah memindahkan antena antar-port (pemetaan butir 1): batalkan konfirmasi tanpa memulai sesi baru. */
     private void benchUnconfirm(){
         background("kn-bench-unconfirm",()->{localSet("bench_connect_confirmed","");return Boolean.TRUE;},x->message(getString(R.string.bench_unconfirmed)));
     }
     private void benchNewRun(){
-        new AlertDialog.Builder(this).setMessage("Mulai sesi uji meja baru? Hasil lama tetap tersimpan; butir berikutnya memakai run id baru. Status port 'terdeteksi' harus dicocokkan ulang dengan kabel di sesi baru.")
-            .setPositiveButton("Mulai sesi baru",(d,w)->{String run=newRunId();background("kn-bench-run",()->{localSet("bench_run",run);localSet("bench_connect_confirmed","");return run;},r->message("Sesi uji meja baru: "+r));}).setNegativeButton("Batal",null).show();
+        new AlertDialog.Builder(this).setMessage("Mulai sesi uji meja baru? Hasil lama tetap tersimpan; butir berikutnya memakai run id baru. Status port 'terdeteksi' harus dicocokkan ulang dengan kabel, dan region dibuktikan ulang (butir 5 dengan izin + tag), di sesi baru.")
+            .setPositiveButton("Mulai sesi baru",(d,w)->{String run=newRunId();background("kn-bench-run",()->{localSet("bench_run",run);localSet("bench_connect_confirmed","");localSet(BenchRegion.STATE_KEY,"");return run;},r->message("Sesi uji meja baru: "+r));}).setNegativeButton("Batal",null).show();
     }
     /**
      * Butir dengan pilihan port: status port dibaca dulu (init SDK, tidak memancar) + apakah status "terdeteksi" sudah
-     * dicocokkan dengan kabel nyata di sesi ini (review I-1: sebelum itu tidak ada port yang dicentang otomatis).
+     * dicocokkan dengan kabel nyata di sesi ini (review I-1: sebelum itu tidak ada port yang dicentang otomatis), dan
+     * region yang terbukti 920–923 MHz di butir 5 untuk mode + sesi + boot ini (B1).
      */
     private void benchItem(int item,String run,boolean device){
-        if(!BenchPlan.usesPorts(item)){benchItemDialog(item,run,device,null,false);return;}
+        if(!BenchPlan.usesPorts(item)){benchItemDialog(item,run,device,null,false,-1);return;}
         if(AgentService.radioBusy()||benchRunning){message(getString(R.string.bench_busy));return;}
         benchRunning=true;
         ProgressDialogLite progress=new ProgressDialogLite(this,banner(device,Bench.TITLES[item-1]),getString(R.string.bench_probe));
-        new Thread(()->{org.json.JSONObject probe;boolean confirmed=false;
-            // Konfirmasi berlaku hanya untuk mode + sesi + boot ini (review N-1/N-2).
-            try{confirmed=BenchPorts.confirmed(localGet("bench_connect_confirmed",""),device,run,Bench.bootId(getApplicationContext()));}catch(Throwable ignored){/* belum dikonfirmasi */}
+        new Thread(()->{org.json.JSONObject probe;boolean confirmed=false;int proven=-1;
+            // Konfirmasi kabel & bukti region berlaku hanya untuk mode + sesi + boot ini (review N-1/N-2; B1).
+            try{String boot=Bench.bootId(getApplicationContext());confirmed=BenchPorts.confirmed(localGet("bench_connect_confirmed",""),device,run,boot);proven=BenchRegion.proven(localGet(BenchRegion.STATE_KEY,""),device,run,boot);}catch(Throwable ignored){/* belum dikonfirmasi / belum terbukti */}
             try(Journal j=new Journal(getApplicationContext(),!device)){probe=new Bench(getApplicationContext(),j,!device,run).probe();}
             catch(Throwable e){probe=Json.obj("error",e.getClass().getSimpleName()+": "+e.getMessage());}
             finally{benchRunning=false;}
-            final org.json.JSONObject result=probe;final boolean ok=confirmed;
-            runOnUiThread(()->{progress.dismiss();if(!isDestroyed())benchItemDialog(item,run,device,result,ok);});
+            final org.json.JSONObject result=probe;final boolean ok=confirmed;final int region=proven;
+            runOnUiThread(()->{progress.dismiss();if(!isDestroyed())benchItemDialog(item,run,device,result,ok,region);});
         },"kn-bench").start();
     }
-    private void benchItemDialog(int item,String run,boolean device,org.json.JSONObject probe,boolean confirmed){
+    private void benchItemDialog(int item,String run,boolean device,org.json.JSONObject probe,boolean confirmed,int proven){
         LinearLayout form=vertical();
         addText(form,Bench.INSTRUCTIONS[item-1]);
         boolean usesPorts=BenchPlan.usesPorts(item);
+        if(usesPorts&&item!=6){
+            // B1: status bukti region untuk mode + sesi + boot ini (butir pemancar selain bukti pita butir 5 menolak tanpa bukti).
+            TextView rs=addText(form,proven>=0?getString(R.string.bench_region_proven,proven):getString(item==5?R.string.bench_region_unproven_item5:R.string.bench_region_unproven));
+            rs.setTypeface(Typeface.DEFAULT_BOLD);if(proven<0&&item!=5)rs.setTextColor(Color.rgb(176,0,32));
+        }
         Map<Integer,Boolean> connected=new TreeMap<>();Map<Integer,CheckBox> boxes=new TreeMap<>();
         CheckBox ignore=null,option=null,confirm=null;EditText power=null,region=null,tags=null;
         if(usesPorts){
@@ -326,8 +333,11 @@ public final class MainActivity extends Activity {
                     if(transmits||item==6){
                         Set<Integer> use=selected;if(item==5){use=new TreeSet<>();int first=BenchPorts.first(selected);if(first>0)use.add(first);}
                         String refusal=BenchPorts.refusal(use,connected,ignoreConnect,transmits,confirmedNow);
+                        // B1: tanpa bukti region di mode + sesi + boot ini → butir pemancar (kecuali bukti pita butir 5) ditolak.
+                        if(refusal==null&&BenchRegion.requiresProof(item,allowRegion,!selected.isEmpty()))refusal=BenchRegion.missingProof(proven);
                         if(refusal!=null)throw new IllegalArgumentException(item==8?refusal+" "+getString(R.string.bench_gpio_skip):refusal);
                     }
+                    options.put(BenchRegion.OPTION,proven);
                 }
                 if(fPower!=null)options.put("bench_power_dbm",BenchPower.parse(fPower.getText().toString()));
                 if(item==5)options.put("allow_region",allowRegion).put("region_code",BenchPlan.parseRegion(fRegion.getText().toString()));
@@ -347,6 +357,8 @@ public final class MainActivity extends Activity {
             try(Journal j=new Journal(getApplicationContext(),!device)){Bench b=new Bench(getApplicationContext(),j,!device,run);row=b.runItem(item,options,t->runOnUiThread(()->progress.set(t)));file=b.writeRunFile();}
             catch(Throwable e){row=Json.obj("item",item,"run",run,"mode",Bench.mode(!device),"status","gagal","error",e.getClass().getSimpleName()+": "+e.getMessage());}
             finally{benchRunning=false;}
+            // B1: butir 5 dengan izin → simpan bukti region (terbukti & dibiarkan) atau hapus bukti lama (tidak terbukti/ditolak/gagal).
+            if(item==5)try{String token=BenchRegion.afterItem5(options,row.optJSONObject("data"),device,run,Bench.bootId(getApplicationContext()));if(token!=null)localSet(BenchRegion.STATE_KEY,token);}catch(Throwable ignored){/* tanpa bukti tersimpan → butir pemancar ditolak (fail-closed) */}
             final org.json.JSONObject result=row;final String path=file;
             runOnUiThread(()->{progress.dismiss();if(!isDestroyed())showBenchRow(result,device,path);});
         },"kn-bench").start();
@@ -356,6 +368,8 @@ public final class MainActivity extends Activity {
         StringBuilder head=new StringBuilder();
         if("catatan_operator".equals(row.optString("kind")))head.append("Catatan operator: ").append(row.optString("verdict")).append('\n').append(row.optString("note"));
         else head.append("Status: ").append(status);
+        org.json.JSONObject data=row.optJSONObject("data");
+        if(data!=null&&data.has("region_message"))head.append('\n').append(data.optString("region_message"));   // B1: terbukti & dibiarkan / STOP
         if(row.has("error"))head.append('\n').append("ditolak".equals(status)?"DITOLAK — tidak memancar: ":"Galat: ").append(row.optString("error"));
         if(row.has("restore_ok"))head.append('\n').append(getString(row.optBoolean("restore_ok")?R.string.bench_restore_ok:R.string.bench_restore_bad));
         if(file!=null)head.append('\n').append(getString(R.string.bench_file,file));
