@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 1f5dcefc pada 2026-12-18 -->
+<!-- Dihasilkan dari commit: 8aea0e56 pada 2026-12-18 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -781,9 +781,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `rfid_ingest_service.py` | 354 | FASE R3 — Device Ingest API (kontrak hardware: gate Chainway UR300 / handheld / |
 | `rfid_label_template.py` | 486 | PREP-F — templat label RFID 70 × 22 mm untuk printer Chainway CP30EN (+ pratinjau). |
 | `rfid_live.py` | 207 | DS-T16 — sinyal "data seketika" untuk kejadian RFID (spec §13; inventaris RFID G1–G5, G7, G11, G14, G16). |
-| `rfid_print_service.py` | 1465 | FASE R1 — Print job tag RFID (bulk dari GR/roll transit) + sesi verifikasi handheld. |
+| `rfid_print_service.py` | 1466 | FASE R1 — Print job tag RFID (bulk dari GR/roll transit) + sesi verifikasi handheld. |
 | `rfid_printer_protocol.py` | 642 | PREP-F — protokol perangkat printer label RFID (connector PC gudang ↔ ERP), kontrak `kn-printer-1`. |
-| `rfid_service.py` | 598 | RFID service (Fase 5 — SIMULATOR). |
+| `rfid_service.py` | 599 | RFID service (Fase 5 — SIMULATOR). |
 | `rfid_v2_common.py` | 47 | Utilitas bersama protokol gate U300 V2 (dipakai rfid_v2_service & modul pendukungnya). |
 | `rfid_v2_core.py` | 529 | Inti protokol gate U300 V2: kontrak 2.1, profil commissioning berversi, gate, lintasan, binding manual, protok |
 | `rfid_v2_envelope.py` | 113 | PREP-D1 — pembangun envelope kontrak 2.1 (MURNI: tanpa DB/HTTP) untuk simulator lintasan, skrip |
