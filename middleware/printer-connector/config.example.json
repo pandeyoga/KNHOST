@@ -9,12 +9,14 @@
       "name": "CP30EN-RCM-1",
       "host": "192.168.10.21",
       "port": 9100,
+      "status_mode": "hs",
       "device_key_env": "KN_PRN_RCM1_KEY"
     },
     {
       "name": "CP30EN-SOR-1",
       "host": "192.168.20.21",
       "port": 9100,
+      "status_mode": "hs",
       "device_key_file": "keys\\CP30EN-SOR-1.key"
     }
   ]

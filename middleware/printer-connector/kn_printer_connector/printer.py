@@ -1,8 +1,14 @@
-"""Adapter printer ZPL lewat TCP (port 9100) — readiness (~HS/~HQES), kirim satu label, tunggu hasil.
+"""Adapter printer ZPL lewat TCP (port 9100) — kesiapan, kirim satu label, tunggu hasil.
 
-Prinsip: penyerahan byte ke socket hanya berarti TERKIRIM, bukan tercetak. Hasil dinilai dari status printer
-(buffer kosong, tanpa galat) dan balasan RFID (^HV baca balik EPC / ^RVE). Timeout atau balasan tak dikenal =
-`unknown` — tidak pernah dianggap sukses. Semua perintah & format balasan BELUM TERBUKTI di CP30EN.
+Prinsip: penyerahan byte ke socket hanya berarti TERKIRIM, bukan tercetak. Hasil dinilai dari status printer dan
+balasan RFID (^HV baca balik EPC / ^RVE). Timeout, balasan tak dikenal, atau galat apa pun sesudah payload mulai
+dikirim = `unknown` — tidak pernah dianggap sukses. Semua perintah & format balasan BELUM TERBUKTI di CP30EN.
+
+Dua mode status per printer (K-F):
+  · `hs`   — `~HS` (+`~HQES`) sebelum label dan berulang selama menunggu; cetak terkonfirmasi hanya bila printer
+             pernah terlihat sibuk atau balasan RFID datang, lalu kembali diam (K4).
+  · `none` — TANPA `~HS/~HQES/~HI`: kesiapan = port TCP terbuka; kirim label, baca balasan selama `settle_s`. Chip
+             terkonfirmasi hanya bila balasan ^HV/^RVE cocok; tanpa balasan apa pun → cetak & chip `unknown`.
 """
 from __future__ import annotations
 
@@ -11,7 +17,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from . import zpl_status as zs
 
@@ -27,14 +33,18 @@ class PrinterStatus:
     detail: str = ""
     hs: Optional[zs.HostStatus] = None
     hqes: Optional[Dict[str, Any]] = None
+    mode: str = "hs"
     checked_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    stray: str = field(default="", repr=False)   # teks di luar bingkai status (mis. balasan ^HV basi)
 
     @property
     def ready(self) -> bool:
+        if self.mode == "none":       # tanpa pertanyaan status: port terbuka = boleh mengirim (bukan bukti siap)
+            return self.reachable
         return self.reachable and self.state == "ready"
 
     def as_telemetry(self) -> Dict[str, Any]:
-        flags = {}
+        flags: Dict[str, Any] = {}
         if self.hs:
             flags = {"paper_out": self.hs.paper_out, "paused": self.hs.paused, "head_up": self.hs.head_up,
                      "ribbon_out": self.hs.ribbon_out, "formats_in_buffer": self.hs.formats_in_buffer,
@@ -43,7 +53,7 @@ class PrinterStatus:
             flags["error_flags"] = self.hqes.get("error_flags")
             flags["errors"] = self.hqes.get("errors")
         return {"state": self.state, "reachable": self.reachable, "detail": self.detail, "flags": flags,
-                "checked_at": self.checked_at}
+                "checked_at": self.checked_at, "status_mode": self.mode}
 
 
 @dataclass
@@ -74,10 +84,60 @@ def classify(hs: Optional[zs.HostStatus], hqes: Optional[Dict[str, Any]]) -> str
     return "ready" if hs.idle else "printing"
 
 
+def _safe(cb: Optional[Callable[..., Any]], *args: Any) -> Optional[str]:
+    """Panggil callback worker (telemetri, perpanjang lease) — galatnya TIDAK boleh memutus penantian label (P1)."""
+    if not cb:
+        return None
+    try:
+        cb(*args)
+    except Exception as e:  # noqa: BLE001
+        return f"{type(e).__name__}: {e}"[:200]
+    return None
+
+
+def judge_readback(hv: List[str], rv: List[Dict[str, Any]], epc: Optional[str], *, want_hv: bool, want_rv: bool,
+                   recent_epcs: Optional[List[str]] = None) -> Dict[str, Any]:
+    """K3 — nilai SEMUA balasan di jendela label, bukan hanya yang pertama.
+
+    · EPC yang diharapkan ada di daftar ^HV → chip terkonfirmasi; balasan lain dicatat sebagai asing.
+    · Tidak ada yang cocok: balasan yang sama dengan EPC label sebelumnya (`recent_epcs`) = basi → tidak dinilai;
+      sisanya (kosong / EPC lain) = chip gagal / berisi EPC lain.
+    Kembalian: {"parts": [...], "foreign": [...], "stale": [...], "matched": bool, "any": bool}
+    """
+    want = (epc or "").upper()
+    recent = {e.upper() for e in (recent_epcs or []) if e and e.upper() != want}
+    parts: List[str] = []
+    foreign: List[str] = []
+    stale: List[str] = []
+    matched = False
+    if want_hv:
+        others = [x for x in hv if x != want]
+        stale = [x for x in others if x in recent]
+        foreign = [x for x in others if x not in recent]
+        if want and want in hv:
+            matched = True
+            parts.append("confirmed")
+        else:
+            parts.append("failed" if foreign else "unknown")
+    if want_rv:   # ^RVE tidak membawa EPC → balasan basi tidak bisa dibedakan; yang terakhir dinilai
+        parts.append(("confirmed" if rv[-1].get("ok") else "failed") if rv else "unknown")
+    return {"parts": parts, "foreign": foreign, "stale": stale, "matched": matched,
+            "any": bool(hv or rv)}
+
+
+def _encode(parts: List[str]) -> str:
+    if not parts:
+        return "unknown"
+    return "failed" if "failed" in parts else "confirmed" if all(p == "confirmed" for p in parts) else "unknown"
+
+
 class ZplTcpPrinter:
-    def __init__(self, host: str, port: int = 9100, connect_timeout_s: float = 3.0, io_timeout_s: float = 5.0):
+    def __init__(self, host: str, port: int = 9100, connect_timeout_s: float = 3.0, io_timeout_s: float = 5.0,
+                 status_mode: str = "hs", settle_s: float = 4.0):
         self.host, self.port = host, port
         self.connect_timeout, self.io_timeout = connect_timeout_s, io_timeout_s
+        self.status_mode = status_mode if status_mode in ("hs", "none") else "hs"
+        self.settle_s = float(settle_s)
 
     def _connect(self) -> socket.socket:
         try:
@@ -89,6 +149,8 @@ class ZplTcpPrinter:
 
     @staticmethod
     def _read_for(sock: socket.socket, seconds: float, until: Optional[Callable[[str], bool]] = None) -> str:
+        """Baca sampai `seconds` habis / `until` terpenuhi. Printer menutup koneksi → ConnectionResetError (OSError),
+        supaya pemanggil tahu koneksi putus (bukan berputar tanpa jeda di atas soket mati)."""
         buf, end = "", time.monotonic() + seconds
         while time.monotonic() < end:
             try:
@@ -98,7 +160,9 @@ class ZplTcpPrinter:
                     break
                 continue
             if not chunk:
-                break
+                if buf:
+                    return buf
+                raise ConnectionResetError("printer menutup koneksi")
             buf += chunk.decode("utf-8", "replace")
             if until and until(buf):
                 break
@@ -114,21 +178,28 @@ class ZplTcpPrinter:
             hqes = zs.parse_hqes(self._read_for(sock, min(timeout, 1.5), lambda b: zs.ETX in b))
         state = classify(hs, hqes)
         return PrinterStatus(reachable=True, state=state, hs=hs, hqes=hqes,
-                             detail="" if hs else "printer tidak menjawab ~HS (format status tidak dikenal/timeout)")
+                             detail="" if hs else "printer tidak menjawab ~HS (format status tidak dikenal/timeout)",
+                             stray=zs._FRAME.sub("", raw).strip())  # noqa: SLF001
 
     def status(self, timeout: float = 3.0) -> PrinterStatus:
         try:
             sock = self._connect()
         except PrinterUnavailable as e:
-            return PrinterStatus(reachable=False, state="offline", detail=str(e))
+            return PrinterStatus(reachable=False, state="offline", detail=str(e), mode=self.status_mode)
         try:
+            if self.status_mode == "none":
+                return PrinterStatus(reachable=True, state="unknown", mode="none",
+                                     detail="status_mode none — ~HS tidak dikirim; hanya port TCP diperiksa")
             return self._probe(sock, timeout)
         except OSError as e:
-            return PrinterStatus(reachable=False, state="offline", detail=f"putus saat cek status ({e})")
+            return PrinterStatus(reachable=False, state="offline", detail=f"putus saat cek status ({e})",
+                                 mode=self.status_mode)
         finally:
             sock.close()
 
     def identify(self, timeout: float = 2.0) -> Optional[str]:
+        if self.status_mode == "none":
+            return None              # mode tanpa status: tidak ada perintah ~ apa pun ke printer
         try:
             sock = self._connect()
         except PrinterUnavailable:
@@ -145,45 +216,165 @@ class ZplTcpPrinter:
                    on_sending: Callable[[], Any], on_sent: Callable[[], Any], outcome_timeout_s: float = 45.0,
                    pause_wait_s: float = 600.0, probe_timeout_s: float = 3.0,
                    stop: Optional[threading.Event] = None,
-                   on_state: Optional[Callable[[PrinterStatus], Any]] = None) -> Outcome:
-        """Kirim SATU label lalu tunggu hasilnya. `on_sending` dipanggil (dan harus durable) SEBELUM byte pertama."""
+                   on_state: Optional[Callable[[PrinterStatus], Any]] = None,
+                   on_tick: Optional[Callable[[], Any]] = None,
+                   recent_epcs: Optional[List[str]] = None) -> Outcome:
+        """Kirim SATU label lalu tunggu hasilnya. `on_sending` dipanggil (dan harus durable) SEBELUM byte pertama;
+        bila mengembalikan False label tidak dikirim. Sesudah itu galat apa pun → hasil `unknown` (P1)."""
         sock = self._connect()  # gagal → PrinterUnavailable (belum terkirim)
         try:
-            pre = self._probe(sock, probe_timeout_s)
-            if not pre.ready:
-                raise PrinterUnavailable(f"printer belum siap ({pre.state}) {pre.detail}".strip())
-            on_sending()
+            stale_pre = ""
+            if self.status_mode == "hs":
+                try:
+                    pre = self._probe(sock, probe_timeout_s)
+                except OSError as e:
+                    raise PrinterUnavailable(f"putus saat cek status sebelum kirim ({e})")
+                if not pre.ready:
+                    raise PrinterUnavailable(f"printer belum siap ({pre.state}) {pre.detail}".strip())
+                stale_pre = pre.stray
+            if on_sending() is False:
+                raise PrinterUnavailable("status ledger berubah — label tidak dikirim")
+            na = "unknown" if rfid else "not_applicable"
             try:
                 sock.sendall(zpl.encode("utf-8"))
             except OSError as e:
-                return Outcome("unknown", "unknown" if rfid else "not_applicable",
-                               {"source": "connector", "detail": f"putus saat mengirim payload ({e})",
-                                "printer_state": "offline"})
-            on_sent()
-            return self._await_outcome(sock, rfid=rfid, epc=epc, expected=expected, timeout=outcome_timeout_s,
-                                       pause_wait=pause_wait_s, probe_timeout=probe_timeout_s, stop=stop,
-                                       on_state=on_state)
+                return Outcome("unknown", na, {"source": "connector", "detail": f"putus saat mengirim payload ({e})",
+                                               "printer_state": "offline", "status_mode": self.status_mode})
+            primed = False
+            if self.status_mode == "hs":
+                try:   # ~HS langsung sesudah format: peluang terbesar melihat printer sibuk (K4)
+                    sock.sendall(b"~HS")
+                    primed = True
+                except OSError:
+                    pass
+            try:
+                on_sent()
+                if self.status_mode == "none":
+                    return self._await_none(sock, rfid=rfid, epc=epc, expected=expected, recent_epcs=recent_epcs,
+                                            on_tick=on_tick)
+                return self._await_outcome(sock, rfid=rfid, epc=epc, expected=expected, timeout=outcome_timeout_s,
+                                           pause_wait=pause_wait_s, probe_timeout=probe_timeout_s, stop=stop,
+                                           on_state=on_state, on_tick=on_tick, recent_epcs=recent_epcs,
+                                           stale_pre=stale_pre, primed=primed)
+            except Exception as e:  # noqa: BLE001 — payload sudah (mungkin) di printer: jangan pernah kirim ulang
+                return Outcome("unknown", na, {
+                    "source": "connector_error", "status_mode": self.status_mode,
+                    "detail": f"galat connector sesudah payload dikirim ({type(e).__name__}: {e})"[:250]
+                              + " — hasil fisik tidak diketahui, TIDAK dicetak ulang"})
         finally:
             try:
                 sock.close()
             except OSError:
                 pass
 
+    # ── mode none ──
+    def _await_none(self, sock: socket.socket, *, rfid: bool, epc: Optional[str], expected: Dict[str, Any],
+                    recent_epcs: Optional[List[str]], on_tick: Optional[Callable[[], Any]]) -> Outcome:
+        """Tanpa ~HS: baca balasan selama `settle_s` (jeda tetap; stop TIDAK memotongnya — paling lama settle_s).
+        Berhenti lebih awal hanya bila EPC yang diharapkan sudah kembali (dan ≥ 1 dtk sejak kirim)."""
+        want_hv = rfid and bool(expected.get("readback"))
+        want_rv = rfid and bool(expected.get("encode_result"))
+        replies, disconnected = "", False
+        sent_at = time.monotonic()
+        end = sent_at + self.settle_s
+        cb_errors: List[str] = []
+        while time.monotonic() < end:
+            try:
+                chunk = self._read_for(sock, min(0.3, max(0.05, end - time.monotonic())))
+            except OSError:
+                disconnected = True
+                break
+            replies += chunk
+            err = _safe(on_tick)
+            if err:
+                cb_errors.append(err)
+            if want_hv and epc and epc.upper() in zs.parse_hv(replies) and time.monotonic() - sent_at >= 1.0:
+                if not want_rv or zs.parse_rv(replies):
+                    break
+        hv, rv = zs.parse_hv(replies), zs.parse_rv(replies)
+        ev: Dict[str, Any] = {"source": "status_mode_none", "status_mode": "none", "printer_state": "unknown",
+                              "busy_observed": None, "duplicate_replies": len(hv) > 1 or len(rv) > 1,
+                              "waited_s": round(time.monotonic() - sent_at, 2)}
+        if cb_errors:
+            ev["callback_errors"] = cb_errors[:3]
+        if disconnected:
+            ev["disconnected"] = True
+        if not rfid:
+            ev["detail"] = ("mode status none: label teks/QR tanpa bukti apa pun dari printer — cetak TIDAK "
+                            "terkonfirmasi; periksa label fisik")
+            return Outcome("unknown", "not_applicable", ev)
+        j = judge_readback(hv, rv, epc, want_hv=want_hv, want_rv=want_rv, recent_epcs=recent_epcs)
+        self._attach_readback(ev, epc, rv, j)
+        enc = _encode(j["parts"])
+        fresh = bool(j["matched"] or j["foreign"] or (rv and want_rv))
+        # cetak terkonfirmasi hanya dengan bukti dari printer untuk label INI (balasan RFID yang bukan basi)
+        print_status = "confirmed" if fresh else "unknown"
+        if not j["parts"]:
+            note = "laporan encode tidak diminta profil" if not (want_hv or want_rv) else ""
+            ev["detail"] = ("mode status none: tanpa balasan ^HV/^RVE — cetak & chip TIDAK terkonfirmasi"
+                            + (f" ({note})" if note else "") + "; verifikasi dengan C5")
+            if expected.get("confirm_without_readback"):
+                ev["detail"] += " | 'anggap tertulis' diabaikan pada mode none"
+        elif enc == "unknown":
+            ev["detail"] = ("mode status none: tidak ada balasan ^HV untuk EPC label ini dalam "
+                            f"{self.settle_s:g} dtk — cetak & chip TIDAK terkonfirmasi; verifikasi dengan C5")
+        elif enc == "failed":
+            ev["detail"] = "encode gagal / EPC baca balik berbeda — label VOID, musnahkan sesuai SOP"
+        return Outcome(print_status, enc, ev)
+
+    @staticmethod
+    def _attach_readback(ev: Dict[str, Any], epc: Optional[str], rv: List[Dict[str, Any]], j: Dict[str, Any]) -> None:
+        if j["matched"]:
+            ev["readback_epc"] = (epc or "").upper()
+            ev["source"] = "printer_readback"
+        elif j["foreign"]:
+            ev["readback_epc"] = j["foreign"][-1]
+            ev["source"] = "printer_readback"
+        if rv:
+            ev["encode_result"] = rv[-1]
+        if j["foreign"] and j["matched"]:
+            ev["foreign_replies"] = j["foreign"][:5]
+        if j["stale"]:
+            ev["stale_replies"] = j["stale"][:5]
+        if j["matched"] and (j["foreign"] or j["stale"]):
+            # ERP hanya menyimpan source/detail/readback_epc/... — tanda K3 juga ditulis di detail supaya terlihat
+            short = lambda xs: ", ".join(".." + x[-8:] if x else "kosong" for x in xs[:3])  # noqa: E731
+            ev["detail"] = "balasan ^HV lain di jendela label ini diabaikan" + (
+                f" · basi (label sebelumnya): {short(j['stale'])}" if j["stale"] else "") + (
+                f" · asing: {short(j['foreign'])}" if j["foreign"] else "")
+
+    # ── mode hs ──
     def _await_outcome(self, sock: socket.socket, *, rfid: bool, epc: Optional[str], expected: Dict[str, Any],
                        timeout: float, pause_wait: float, probe_timeout: float, stop: Optional[threading.Event],
-                       on_state: Optional[Callable[[PrinterStatus], Any]]) -> Outcome:
+                       on_state: Optional[Callable[[PrinterStatus], Any]], on_tick: Optional[Callable[[], Any]] = None,
+                       recent_epcs: Optional[List[str]] = None, stale_pre: str = "", primed: bool = False) -> Outcome:
         want_hv = rfid and bool(expected.get("readback"))
         want_rv = rfid and bool(expected.get("encode_result"))
         replies = ""
-        deadline = time.monotonic() + timeout
+        start = time.monotonic()
+        deadline = start + timeout
+        stop_cap: Optional[float] = None
         paused_since: Optional[float] = None
         done, last_state, disconnected, seen_busy = False, "printing", False, False
+        never_busy_idle = False
         idle_seen_at: Optional[float] = None
-        sent_at = time.monotonic()
-        while time.monotonic() < deadline and not (stop and stop.is_set()):
+        sent_at = start
+        cb_errors: List[str] = []
+        first = True
+        want = (epc or "").upper()
+        pre_hv = zs.parse_hv(stale_pre or "")
+        recent = {e.upper() for e in (recent_epcs or []) + pre_hv if e and e.upper() != want}
+        while time.monotonic() < deadline:
+            if stop is not None and stop.is_set() and stop_cap is None:
+                # K1 — berhenti rapi: label yang sedang berjalan diberi waktu selesai, paling lama `timeout` lagi
+                stop_cap = time.monotonic() + timeout
+                deadline = min(deadline, stop_cap)
             try:
-                replies += self._read_for(sock, 0.4)
-                sock.sendall(b"~HS")
+                if not first:
+                    replies += self._read_for(sock, 0.4)
+                if not (first and primed):
+                    sock.sendall(b"~HS")
+                first = False
                 raw = self._read_for(sock, probe_timeout, lambda b: b.count(zs.ETX) >= 3)
             except OSError:
                 disconnected = True
@@ -194,60 +385,79 @@ class ZplTcpPrinter:
             st = PrinterStatus(reachable=True, state=classify(hs, None), hs=hs,
                                detail="" if hs else "tidak ada jawaban ~HS")
             last_state = st.state
-            if on_state:
-                on_state(st)
+            for cb, arg in ((on_state, (st,)), (on_tick, ())):
+                err = _safe(cb, *arg)
+                if err and len(cb_errors) < 3:
+                    cb_errors.append(err)
             if hs is None:
                 continue
             if hs.blocking_reason:
                 if paused_since is None:
                     paused_since = time.monotonic()
                     deadline = max(deadline, paused_since + pause_wait)   # tunggu operator memasang kertas, dll.
+                    if stop_cap is not None:
+                        deadline = min(deadline, stop_cap)
                 continue
             paused_since = None
-            got = (bool(zs.parse_hv(replies)) or not want_hv) and (bool(zs.parse_rv(replies)) or not want_rv)
+            # balasan basi (EPC label sebelumnya) tidak menghentikan penantian balasan label ini (K3)
+            got_hv = any(x == want or x not in recent for x in zs.parse_hv(replies))
+            got = (got_hv or not want_hv) and (bool(zs.parse_rv(replies)) or not want_rv)
             t = time.monotonic()
             if not hs.idle:
                 seen_busy, idle_seen_at = True, None
                 continue
-            # ~HS bisa dijawab SEBELUM format selesai diterima printer → "idle" palsu. Selesai hanya bila printer
-            # pernah terlihat sibuk / balasan RFID datang, atau sesudah jeda minimum (uji meja: cek perilaku CP30EN).
+            # ~HS bisa dijawab SEBELUM format diterima printer → "diam" palsu (A3). Selesai hanya bila printer pernah
+            # terlihat sibuk atau balasan RFID datang (K4); diam tanpa keduanya → cetak TIDAK terkonfirmasi.
             idle_seen_at = idle_seen_at or t
             if (want_hv or want_rv) and got and (seen_busy or t - sent_at > 1.0):
                 done = True
                 break
-            if not (want_hv or want_rv) and (seen_busy or t - sent_at > 1.5):
+            if not (want_hv or want_rv) and seen_busy:
                 done = True
                 break
-            if t - idle_seen_at > 2.5:   # diam tanpa balasan RFID: cetak dianggap selesai, encode tidak pasti
-                done = True
+            if t - idle_seen_at > 2.5:
+                if seen_busy:            # diam tanpa balasan RFID: cetak selesai, encode tidak pasti
+                    done = True
+                else:
+                    never_busy_idle = True
                 break
         try:
             replies += self._read_for(sock, 0.3)
         except OSError:
             pass
         hv, rv = zs.parse_hv(replies), zs.parse_rv(replies)
-        ev: Dict[str, Any] = {"source": "printer_status", "printer_state": last_state, "busy_observed": seen_busy,
-                              "duplicate_replies": len(hv) > 1 or len(rv) > 1}
-        if hv:
-            ev["readback_epc"] = hv[0]
-            ev["source"] = "printer_readback"
-        if rv:
-            ev["encode_result"] = rv[0]
+        ev: Dict[str, Any] = {"source": "printer_status", "status_mode": "hs", "printer_state": last_state,
+                              "busy_observed": seen_busy, "duplicate_replies": len(hv) > 1 or len(rv) > 1}
+        if cb_errors:
+            ev["callback_errors"] = cb_errors
+        if pre_hv:
+            ev["stale_before_send"] = pre_hv[:5]
+        j = judge_readback(hv, rv, epc, want_hv=want_hv, want_rv=want_rv, recent_epcs=sorted(recent))
+        if rfid:
+            self._attach_readback(ev, epc, rv, j)
+        if never_busy_idle and j["any"] and (j["matched"] or j["foreign"]):
+            done, never_busy_idle = True, False   # balasan RFID label ini = bukti printer memproses format
         print_status = "confirmed" if done else "unknown"
         if not done:
-            ev["detail"] = ("koneksi printer putus sebelum hasil diketahui" if disconnected else
-                            f"hasil tidak diketahui dalam batas waktu (status terakhir: {last_state})")
+            if never_busy_idle:
+                why = ("printer tidak pernah terlihat sibuk dan tidak ada balasan — cetak TIDAK terbukti "
+                       "(periksa label fisik)")
+            else:
+                why = ("koneksi printer putus sebelum hasil diketahui" if disconnected else
+                       "berhenti (connector dimatikan) sebelum hasil diketahui"
+                       if stop_cap is not None and time.monotonic() >= stop_cap - 0.05 else
+                       f"hasil tidak diketahui dalam batas waktu (status terakhir: {last_state})")
+            ev["detail"] = why + (f" | {ev['detail']}" if ev.get("detail") else "")
         if not rfid:
             return Outcome(print_status, "not_applicable", ev)
-        parts = []
-        if want_rv:
-            parts.append(("confirmed" if rv[0]["ok"] else "failed") if rv else "unknown")
-        if want_hv:
-            parts.append(("confirmed" if hv[0] == (epc or "").upper() else "failed") if hv else "unknown")
+        parts = list(j["parts"])
         if not parts:
             parts.append("confirmed" if done and expected.get("confirm_without_readback") else "unknown")
-        enc = "failed" if "failed" in parts else "confirmed" if all(p == "confirmed" for p in parts) else "unknown"
+        enc = _encode(parts)
         if enc == "failed":
             ev["detail"] = (ev.get("detail", "") + " | encode gagal / EPC baca balik berbeda — label VOID, musnahkan "
                             "sesuai SOP").strip(" |")
+        elif enc == "unknown" and j["stale"]:
+            ev["detail"] = (ev.get("detail", "") + " | hanya balasan basi label sebelumnya — chip label ini tidak "
+                            "pasti").strip(" |")
         return Outcome(print_status, enc, ev)
