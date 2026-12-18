@@ -6,10 +6,23 @@ CP30EN. Latar: `docs/rfid/hasil/PREP-F-PRINTER-CP30EN.md` (§8 asumsi A1–A6, �
 Keputusan pemilik yang mengikat: `docs/rfid/KEPUTUSAN_GATE_RFID.md` §1 (CP30EN × 2, label 70 × 22 mm, LAN ke PC
 gudang, EPC dibuat sistem lalu ditulis ke chip).
 
-**Belum ada yang terbukti di unit ini.** Tidak ada sumber yang menyebut CP30EN menjawab `~HS/~HQES/~HI` berformat
-Zebra atau mengembalikan `^HV` lewat TCP. Karena itu tiga tahap, jangan dibalik:
-1. **Probe mentah** (§3) — perintah satu per satu ke printer dengan `probe`, tanpa connector dan tanpa ERP. Menjawab
-   A1–A3 dan menentukan `status_mode`.
+**Sudah terbukti (uji alat pemilik 18 Des 2026)** — CP30EN firmware **V20.00.17**, **300 dpi**, lewat TCP 9100:
+
+| Perintah | Balasan nyata (bingkai STX…ETX) | Arti |
+|---|---|---|
+| `~HI` | `CP30,V20.00.17,12,63552KB` | model CP30, firmware V20.00.17, **12 titik/mm = 300 dpi**, memori 63552 KB |
+| `~HS` | `412,0,0,0241,000,0,0,0,000,0,0,0` · `001,0,0,0,1,2,6,0,00000000,1,000` · `0000,0` | tiga bingkai format Zebra: kertas ada, tidak jeda, **panjang label terukur 241 titik (≈ 20,4 mm @300 dpi)**, 0 format di buffer, kepala tertutup, ribbon ada, sisa label 0 |
+| `~HQES` | `PRINTER STATUS` / `ERRORS: 0 00000000 00000000` / `WARNINGS: 0 00000000 00000000` | tanpa galat/peringatan |
+
+Connector menafsirkan balasan ini `ready` dengan benar (uji `test_parse_real_cp30en_replies`) → **`status_mode: "hs"`
+adalah jalur utama**; `"none"` hanya cadangan. **Belum terbukti:** balasan `^HV` (`EPC[…]`) lewat soket, penulisan chip
+`^RFW`, VOID, posisi inlay — itu isi uji meja di bawah. Manual SDK Chainway resmi memuat padanan `^RFW`, `^RFR`+`^HV`
+(baca balik dikirim ke host lewat koneksi yang sama), `^RS`, `^RW`, `^HR` (lihat §13), jadi A2 kemungkinan besar
+berlaku — tetap dibuktikan di meja.
+
+Tiga tahap, jangan dibalik:
+1. **Probe mentah** (§3) — perintah satu per satu ke printer dengan `probe`, tanpa connector dan tanpa ERP. Mengulang
+   `~HI/~HS/~HQES` di unit ini (bandingkan dengan tabel di atas) lalu menguji label teks dan blok RFID.
 2. **Gladi dengan simulator** (§5, opsional) — alur ERP lokal ↔ connector tanpa printer.
 3. **Uji lab ERP** (§6–§8) — connector ↔ ERP lokal ↔ CP30EN, satu label per job.
 
@@ -21,8 +34,8 @@ variabel `$env:KN_PRN_LAB_KEY` hanya berlaku di jendela tempat dibuat — jendel
 
 | Barang | Catatan |
 |---|---|
-| CP30EN + adaptor daya | Catat model, serial, firmware, dpi (203/300), modul RFID dan **varian frekuensi** (Indonesia: 920–925 MHz) dari label/menu. |
-| Gulungan label 70 × 22 mm berinlay + ribbon | Label berinlay umumnya *thermal transfer* (ber-ribbon). 22 mm hanya 2 mm di atas panjang minimum printer — kalibrasi gap bisa rewel. |
+| CP30EN + adaptor daya | Unit uji: firmware V20.00.17, **300 dpi**. Catat juga serial, modul RFID dan **varian frekuensi** (Indonesia: 920–925 MHz) dari label/menu. |
+| Gulungan label 70 × 22 mm berinlay + ribbon | Label berinlay umumnya *thermal transfer* (ber-ribbon). 22 mm hanya 2 mm di atas panjang minimum printer — kalibrasi gap bisa rewel. Uji 18 Des: printer mengukur **241 titik ≈ 20,4 mm** — bila gulungan memang 22 mm, kalibrasi gap ulang (§2) sampai `~HS` kolom ke-4 ≈ **260** titik; bila gulungan ternyata 20 mm, STOP & ASK (templat 70 × 22). |
 | Kabel LAN | Laptop ↔ printer langsung. CP30EN unit kita tanpa WiFi. |
 | Laptop | Port Ethernet (atau adaptor USB-LAN), Docker (ERP lokal), **Python 3.11+** (`python --version`). |
 | Chainway C5 | Aplikasi KN terpasang & login ke ERP lokal — untuk membaca chip dan verifikasi. |
@@ -73,6 +86,9 @@ Menurut panduan pihak ketiga (belum dicek di unit ini), urutannya:
 3. *Settings → Label Setup*: tipe **GAP LABEL** → **Label Calibration**.
 4. *Settings → RFID Setup → Calibration* — **ulangi setiap ganti gulungan tag**.
 5. Cetak halaman uji mandiri dari menu (identitas, firmware, IP).
+6. Cek panjang label terukur: `PRB --perintah "~HS"` (§3) → bingkai pertama kolom ke-4 (`0241` pada uji 18 Des).
+   Media 22 mm @300 dpi ≈ **260** titik (@203 dpi ≈ 176). Selisih > ±12 titik (±1 mm) → ulangi Label Calibration
+   / periksa sensor gap; `check` connector juga memperingatkannya.
 
 ## 3. Probe mentah (sebelum connector)
 
@@ -94,10 +110,10 @@ New-Item -ItemType Directory -Force C:\KN\printer-lab | Out-Null
 | 3.6 | blok RFID dengan EPC uji, `--tunggu 10` | label keluar, chip berisi EPC uji (cek C5), `EPC[…]` kembali di soket? |
 | 3.7 | (A6) dua koneksi bersamaan | koneksi kedua diterima? koneksi pertama diputus? |
 
-Berkas untuk 3.4 dan 3.5 (203 dpi; 300 dpi: `^PW827^LL260`):
+Berkas untuk 3.4 dan 3.5 (**300 dpi** = unit uji; 203 dpi: `^PW559^LL176`):
 ```powershell
-Set-Content -Encoding ascii -Path C:\KN\printer-lab\uji_teks.zpl -Value '^XA^CI28^PW559^LL176^FO20,20^A0N,30,24^FDUJI TEKS 1^FS^FO20,70^BQN,2,4^FDMA,RL-UJI-0001^FS^PQ1^XZ'
-Set-Content -Encoding ascii -Path C:\KN\printer-lab\uji_teks_hs.zpl -Value '^XA^CI28^PW559^LL176^FO20,20^A0N,30,24^FDUJI TEKS 2^FS^PQ1^XZ~HS'
+Set-Content -Encoding ascii -Path C:\KN\printer-lab\uji_teks.zpl -Value '^XA^CI28^PW827^LL260^FO30,30^A0N,44,36^FDUJI TEKS 1^FS^FO30,100^BQN,2,6^FDMA,RL-UJI-0001^FS^PQ1^XZ'
+Set-Content -Encoding ascii -Path C:\KN\printer-lab\uji_teks_hs.zpl -Value '^XA^CI28^PW827^LL260^FO30,30^A0N,44,36^FDUJI TEKS 2^FS^PQ1^XZ~HS'
 PRB --berkas C:\KN\printer-lab\uji_teks.zpl --tunggu 5
 PRB --berkas C:\KN\printer-lab\uji_teks_hs.zpl --tunggu 5
 ```
@@ -107,21 +123,25 @@ Varian tata letak penuh: salin **ZPL contoh** dari *Profil & kalibrasi* ke berka
 Berkas untuk 3.6 — ganti `<EPC uji>` dengan EPC `FFFF…` berikutnya dari daftar, **satu label baru tiap kali**:
 ```powershell
 $EPC = "FFFF26121800000000000001"
-Set-Content -Encoding ascii -Path C:\KN\printer-lab\uji_rfid.zpl -Value "^XA^CI28^PW559^LL176^RS8,,,1,N^RFW,H^FD$EPC^FS^RFR,H^FN9^FS^FH_^HV9,24,EPC[,]_0D_0A,L^FS^FO20,20^A0N,30,24^FDRFID $($EPC.Substring(16))^FS^PQ1^XZ"
+Set-Content -Encoding ascii -Path C:\KN\printer-lab\uji_rfid.zpl -Value "^XA^CI28^PW827^LL260^RS8,,,1,N^RFW,H^FD$EPC^FS^RFR,H^FN9^FS^FH_^HV9,24,EPC[,]_0D_0A,L^FS^FO30,30^A0N,44,36^FDRFID $($EPC.Substring(16))^FS^PQ1^XZ"
 PRB --berkas C:\KN\printer-lab\uji_rfid.zpl --tunggu 10 --izinkan-tulis-chip
 ```
 Baca chip label itu dengan C5 (mis. sesi *Stock Opname RFID* di gudang lab — EPC uji muncul sebagai tak dikenal —
 atau alat baca bawaan C5) dan catat EPC yang terbaca **persis** (24 hex? ada PC bits di depan? terpotong?). Uji juga
-satu label **tanpa chip / inlay rusak** (bila ada) untuk melihat VOID dan balasannya.
+satu label **tanpa chip / inlay rusak** (bila ada) untuk melihat VOID dan balasannya. Menurut manual SDK, `^RS` mode
+**N** *membuang* format yang gagal encode lalu lanjut ke label berikut — label gagal bisa **tidak keluar sama sekali**
+(bukan pasti tercetak VOID); catat yang terjadi.
 
 Untuk 3.7: jendela 1 `PRB --perintah "~HS" --tunggu 20` (koneksi dibiarkan terbuka), segera jendela 2
 `PRB --perintah "~HS"`. Catat apakah jendela 2 tersambung & dijawab, dan apakah jendela 1 terputus.
 
 **Titik STOP:**
-- **S2 — `~HS` tidak dijawab / bukan 2–3 bingkai STX…ETX** (3.2): connector bawaan (`status_mode: "hs"`) **tidak
-  akan pernah mencetak** dan tidak mengklaim job (aman, tetapi buntu). Lanjut dengan `"status_mode": "none"` di config
-  §6 — **jangan mengubah kode**. Pada mode `none` printer tidak ditanya status apa pun, cetak dinilai hanya dari
-  balasan `^HV`, label teks selalu "tidak pasti".
+- **S2 — `~HS` tidak dijawab / bukan 2–3 bingkai STX…ETX** (3.2) — **tidak terjadi pada unit uji 18 Des** (lihat tabel
+  di atas). Bila terjadi pada unit lain / firmware lain: connector bawaan (`status_mode: "hs"`) **tidak akan pernah
+  mencetak** dan tidak mengklaim job (aman, tetapi buntu). Lanjut dengan `"status_mode": "none"` di config §6 —
+  **jangan mengubah kode**. Pada mode `none` printer tidak ditanya status apa pun, cetak hanya **disimpulkan** dari
+  balasan `^HV` (label fisik belum tentu keluar), label teks selalu "tidak pasti", dan connector berhenti sendiri
+  sesudah 2 label RFID berturut tanpa balasan apa pun (§12).
 - **S3 — label teks 3.4 tidak keluar / isi berupa teks ZPL mentah / sampah**: printer tidak memakai emulasi ZPL.
   **STOP & ASK** (arsitektur TSPL/driver Windows = keputusan pemilik).
 - **S4 — 3.6: label keluar tetapi C5 tidak membaca EPC uji** (EPC pabrik / kosong): perintah RFID ZPL tidak berlaku.
@@ -160,10 +180,11 @@ Backend dev terikat **`127.0.0.1:8001`** (`docker-compose.dev.yml`) → **connec
    $body = @{ profile = $cur.profile; connection = $cur.connection; capabilities = @("rfid") } | ConvertTo-Json -Depth 6
    Invoke-RestMethod -Method Put "$api/rfid/printers/$dev/profile" -Headers $h -ContentType "application/json" -Body $body
    ```
-4. **Profil & kalibrasi**: dpi sesuai unit; laporan encode **`hv`** bila 3.6 mengembalikan `EPC[…]`, selain itu tetap
-   `hv` (hasil = tidak pasti, aman); percobaan encode **1**; mode galat **N**; posisi inlay kosong (bawaan printer)
-   sampai RFID Calibration terbukti; "anggap tertulis" **mati**. Perubahan profil hanya berlaku untuk job yang belum
-   diklaim.
+4. **Profil & kalibrasi**: dpi **300** (unit uji 18 Des; `check` memperingatkan bila profil ≠ `~HI`); tinggi label
+   22 mm; laporan encode **`hv`** (satu-satunya jalur yang bisa mengonfirmasi chip — `rv` saja selalu "tidak pasti");
+   percobaan encode **1**; mode galat **N**; posisi inlay kosong (bawaan printer) sampai RFID Calibration terbukti;
+   "anggap tertulis" **mati** (connector juga mengabaikannya untuk label RFID). Perubahan profil hanya berlaku untuk
+   job yang belum diklaim.
 
 ## 5. Gladi dengan simulator (opsional, tanpa printer)
 
@@ -177,8 +198,8 @@ sebelum perangkat. Simulator bukan bukti perilaku CP30EN. Hapus folder gladi ses
 
 ## 6. Connector di laptop
 
-Config di luar repo, `C:\KN\printer-lab\config.json` (`status_mode` dari hasil §3: `"hs"` bila 3.2 menjawab tiga
-bingkai, selain itu `"none"`):
+Config di luar repo, `C:\KN\printer-lab\config.json` (`status_mode` **`"hs"`** — terbukti pada unit uji; `"none"` hanya
+bila 3.2 pada unit lain tidak menjawab tiga bingkai):
 ```json
 {"erp_url": "http://localhost:8001/api", "data_dir": "C:\\KN\\printer-lab\\data", "log_level": "INFO",
  "http_timeout_s": 15,
@@ -192,8 +213,10 @@ python -B -m kn_printer_connector check  --config C:\KN\printer-lab\config.json
 python -B -m kn_printer_connector run    --config C:\KN\printer-lab\config.json     # jendela sendiri; Ctrl+C berhenti
 ```
 `check` harus menulis `ERP ok — device … kemampuan ['rfid']`, `ERP telemetri (POST) ok`, lalu `printer: ready`
-(mode `hs`) atau `printer: unknown status_mode none …` (mode `none`). `printer: unknown … tidak menjawab ~HS` pada mode
-`hs` = S2 → ganti ke `none`.
+(mode `hs`) atau `printer: unknown status_mode none …` (mode `none`), dan `~HI: CP30,V20.00.17,12,63552KB`. Baris
+`PERINGATAN: printer 300 dpi (~HI), profil ERP 203 dpi` atau `PERINGATAN: panjang label terukur … ≈ 20.4 mm, profil
+22.0 mm` → perbaiki profil / kalibrasi gap dulu. `printer: unknown … tidak menjawab ~HS` pada mode `hs` = S2 → ganti
+ke `none`.
 
 Jendela lain (jangan `check`/`probe` ke printer selama `run` mencetak — `check` otomatis melewati printer):
 ```powershell
@@ -219,7 +242,9 @@ Hasil yang mungkin per label RFID:
 | Keadaan printer | Hasil di ERP |
 |---|---|
 | `^HV` kembali dengan EPC label itu | **Tercetak & chip terkonfirmasi** |
-| `^HV` kembali kosong / EPC lain | **Gagal** (VOID) — musnahkan |
+| `^HV` kembali kosong / EPC lain, atau `^RVE` melaporkan `-` | **Gagal** (VOID / tidak keluar) — musnahkan |
+| Hanya `^RVE` `+` (tanpa `^HV`) | **Tidak pasti** — `^RVE` tidak membawa EPC, bukan bukti chip |
+| Mode `none`: `^HV` cocok | chip terkonfirmasi; cetak **disimpulkan** dari baca balik (periksa label fisik) |
 | `^HV` tidak pernah kembali (S5) | **Tidak pasti** → verifikasi C5 (§8) |
 | Hanya balasan basi label sebelumnya | **Tidak pasti** (ditandai "basi" di bukti), bukan gagal |
 | Koneksi putus / connector dihentikan paksa / galat connector sesudah kirim | **Tidak pasti**, tidak pernah dicetak ulang otomatis |
@@ -232,7 +257,12 @@ Hasil yang mungkin per label RFID:
   juga muncul di C5 *Verifikasi cetak*; label itu tampil sebagai **periksa**. Pindai dengan C5 → EPC yang terbaca
   perangkat menjadi bukti → di web *Antrean Printer → Perlu tindak lanjut → Tinjau* → **Tercetak & chip terbaca**
   (keputusan operator, tidak otomatis). EPC yang diketik/ditempel manual **bukan** bukti.
-- Label **gagal** / VOID → musnahkan; di ERP *Cetak ulang dengan EPC baru* bila roll masih butuh label.
+- Label **gagal** / VOID → musnahkan; di ERP *Cetak ulang dengan EPC baru* bila roll masih butuh label. Label yang
+  buktinya `never_sent` ("label TIDAK dikirim ke printer") memang tidak pernah sampai ke printer — chip tidak ditulis.
+- **Mode `none`: sebelum "Cetak ulang dengan EPC baru", kosongkan buffer printer** (matikan-nyalakan printer, atau
+  batalkan semua format dari panel). Tanpa itu format lama yang masih antre di printer ikut tercetak begitu kertas
+  dipasang → label ber-EPC pensiun + label pengganti (merah `UNKNOWN_EPC` di gerbang bila tertempel). `~JA` (Zebra:
+  batalkan semua format) boleh dicoba lewat `PRB --perintah "~JA"` — belum terbukti di CP30EN.
 
 ## 9. Lembar catat per asumsi
 
@@ -240,7 +270,7 @@ Isi satu baris per pengamatan; lampirkan keluaran `probe` (repr + heksa) dan pot
 
 | # | Asumsi | Diuji di | Hasil mentah | Kesimpulan |
 |---|---|---|---|---|
-| A1 | ZPL lewat TCP 9100; `~HS`/`~HQES`/`~HI` berformat Zebra | §1, 3.1–3.3 | | `status_mode` = hs / none |
+| A1 | ZPL lewat TCP 9100; `~HS`/`~HQES`/`~HI` berformat Zebra | §1, 3.1–3.3 | **18 Des: terbukti** (tabel di awal) | `status_mode` = **hs** |
 | A2 | `^RS8`, `^RFW,H`, `^RFR,H`+`^HV` (balasan `EPC[…]` di soket yang sama); gagal encode = VOID | 3.6, §7 | | `encode_report` = hv / tidak pasti |
 | A3 | `~HS` langsung menunjukkan format yang baru diterima | 3.5, §7 (bukti `busy_observed`) | | |
 | A4 | Lebar huruf font 0 ≈ 0,62 × lebar; QR v1–2 terbaca di 15–16 mm; `^CI28` & `^FDMA,` diterima | 3.4, §7 | | |
@@ -266,6 +296,10 @@ dengan tabel perilaku di audit (`audit-printer.md` §3).
 
 ## 11. Produksi (PC gudang) — ringkas
 
+- **Urutan deploy: ERP baru (perbaikan kesiapan printer) DULU, baru connector 0.2.0.** Connector ini mengikuti kontrak
+  ERP baru (404 `JOB_NOT_FOUND`, `revision` di status attempt, `instance_blocked`). Terhadap ERP lama: hasil job yang
+  dijawab 403 "bukan milik gudang" dianggap perangkat ditolak (semua label baru tertahan) dan status attempt tanpa
+  `revision` membuat job dilepas sesudah 5× `VERSION_CONFLICT`.
 - **Python 3.11+ "Install for all users"** (`C:\Program Files\Python311\python.exe`); folder kode mis.
   `C:\KN\printer-connector`; config `C:\ProgramData\KN-Printer-Connector\config.json`.
 - `erp_url` **`https://<domain VPS>/api`** — `http://` ke domain ditolak connector (Caddy mengalihkan dan semua POST
@@ -295,6 +329,26 @@ dengan tabel perilaku di audit (`audit-printer.md` §3).
 | `run` tidak pernah mengklaim job | printer tidak siap (mode hs), kemampuan printer tidak cocok jenis job, atau gudang printer ≠ gudang job |
 | Log: `Instance lain memakai key printer ini` | ada connector lain dengan key sama (jendela lain / layanan / config lain) — hentikan salah satu |
 | Log: `Perangkat printer ditolak ERP (401 …)` / `(403 …)` | key salah (Ganti Kunci → perbarui `$env:…`) / perangkat nonaktif (Aktifkan) |
-| Semua label "tidak pasti" | S5 (`^HV` tidak kembali) atau printer tidak pernah terlihat sibuk — verifikasi C5 (§8) |
+| Semua label "tidak pasti" | S5 (`^HV` tidak kembali), profil laporan encode hanya `rv`, atau printer tidak pernah terlihat sibuk — verifikasi C5 (§8) |
+| Log: `mode status none: 2 label RFID berturut tanpa balasan … pengiriman DIHENTIKAN` | printer jeda / kertas / ribbon habis (mode none tidak melihatnya). Periksa printer, **kosongkan buffer** (matikan-nyalakan), lalu restart connector (Ctrl+C → `run` lagi / `Restart-Service`) |
+| `check`: `PERINGATAN: printer 300 dpi … profil ERP 203 dpi` | ubah dpi di *Profil & kalibrasi* |
+| `check`: `PERINGATAN: panjang label terukur …` | kalibrasi gap (§2 langkah 3 & 6) atau periksa ukuran gulungan |
 | Semua label "gagal" | S6 (EPC baca balik berbeda) — STOP & ASK |
 | `ledger`/`check`: ledger tidak terbuka | jalankan PowerShell sebagai Administrator (ledger layanan milik SYSTEM) |
+
+## 13. Catatan dari manual "ZPL Windows SDK" Chainway (v1.4.2.4)
+
+Dibaca 18 Des 2026 (hanya `Doc/ZPL Windows SDK Manual.pdf`; DLL/contoh tidak dijalankan). Manual disusun dari ZPL
+Programming Guide Zebra; perintah mentahnya tidak selalu disebut.
+- Koneksi `NET,<ip>,9100` (port bawaan 9100) — sesuai connector.
+- Tulis chip `ZPL_RfidWrite` ≈ `^RFW,<A/H/E>,…` (blok 1 = EPC, `A` = EPC + atur PC bits); baca `ZPL_RfidRead` ≈ `^RFR`
+  + `^HV`, dan hasil baca **dikirim ke host lewat koneksi yang sama** sesudah format selesai → `encode_report: hv`
+  paling mungkin bekerja (A2).
+- `ZPL_RfidSetParameters(jumlah tag 1–10, aksi galat N/P/E)` ≈ `^RS`: **N = format yang gagal dibuang, lanjut label
+  berikut** (label gagal bisa tidak keluar), P = jeda, E = mode galat.
+- `^RR` jumlah percobaan, **`^RW` daya baca/tulis** (antena 1/2), **`^HR` kalibrasi posisi transponder** (F0…/B0…B30,
+  otomatis/manual), `^HL` log ke host, `^RB` struktur data, `^RZ`/`^RL` password/kunci chip. `probe` menolak `^RW`,
+  `^RB`, `^RZ`, `^RL` (dan `^RFW`, `^WT`) tanpa `--izinkan-tulis-chip`; kalibrasi tetap lewat menu layar (§2) kecuali
+  diputus lain.
+- `ZPL_GetPrinterStatus` memakai kode SDK sendiri (0 siaga, 1 kertas habis, 2 tutup terbuka, 4 timeout, 8 suhu tinggi,
+  16 ribbon habis) — connector tidak memakainya; connector memakai `~HS`/`~HQES` yang terbukti dijawab unit ini.
