@@ -43,44 +43,132 @@ async def _tag(db, tid):
     return await db.rfid_tags.find_one({"id": tid}, {"_id": 0}) or {}
 
 
-# ═══ Label — judul tidak kehilangan ujung (permintaan pemilik) ═══════════════════════════════════════════════════════
-NAMA = ["CHARITY EMBRO PRINT 18398 / ST 04 BIRU A", "CHARITY EMBRO PRINT 18398 / ST 04 KHAKI A",
-        "CHARITY EMBRO PRINT 18398 / ST 04 CREAM A", "CHARITY EMBRO PRINT 18398 / ST 04 PINK A"]
+# ═══ Label 70 × 22 — susunan "6 baris terpisah" (pemilik 18 Des) ══════════════════════════════════════════════════
+# Data nyata dari salinan produksi (kn_salin_prod_b): template_name / warna / kode warna / kode lama / grade terisi.
+def _snap(**kw):
+    from services import rfid_label_template as tpl
+    return {**tpl.sample_snapshot(), **kw}
+
+
+VARIAN = [("001", "BIRU", "WP7243"), ("005", "KHAKI", "WP7246"), ("002", "CREAM", "WP7244"), ("004", "PINK", "WP7245")]
+KASUS = {   # nama kasus → (snapshot, judul yang diharapkan @203 dpi, baris warna yang diharapkan)
+    "charity": (_snap(), "CHARITY EMBRO PRINT 18398 / ST 04", "Warna 001 BIRU"),
+    "jacquard_warna_berspasi": (_snap(template_name="JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B", color="   ",
+                                      color_code=""), "JACQUARD ALEEZA..13523 / RGL KSMR 02 B", "Warna -"),
+    "ceruty_warna_bergaris": (_snap(template_name="CERUTY DIGITAL PRINT 1278 / 1248 / ER 778",
+                                    color="1 / A / BIRU DENIM", color_code=""),
+                              "CERUTY DIGITAL PRINT 1278..1248 / ER 778", "Warna 1 / A / BIRU DENIM"),
+    "kode_warna_tanpa_warna": (_snap(color="", color_code="003"), "CHARITY EMBRO PRINT 18398 / ST 04", "Warna 003 -"),
+}
+
+
+def _baris(lay):
+    return [e for e in lay["elements"] if e["type"] == "text"]
+
+
+def _periksa_tata_letak(lay, s):
+    """Tidak tumpang-tindih, dalam media, huruf ≥ batas terbaca, teks muat lebarnya."""
+    teks = sorted(_baris(lay), key=lambda e: (e["y"], e["x"]))
+    W, H, m = lay["width_dots"], lay["height_dots"], round(8 * s)
+    for a, b in zip(teks, teks[1:]):
+        if b["y"] == a["y"]:                                             # warna & grade satu baris: tidak beririsan
+            assert a["x"] + len(a["text"]) * a["w"] * 0.62 <= b["x"], (a, b)
+        else:
+            assert b["y"] >= a["y"] + a["h"], (a, b)
+    for e in teks:
+        assert e["h"] >= round(20 * s) and e["w"] >= round(16 * s), e
+        assert len(e["text"]) * e["w"] * 0.62 <= e["width"] + 1, e
+        assert e["x"] + len(e["text"]) * e["w"] * 0.62 <= W - m + 1, e
+        assert e["y"] + e["h"] <= H - m // 2, e
+    qr = lay["elements"][0]
+    assert all(e["x"] >= qr["x"] + qr["size"] for e in teks)            # kolom teks di kanan QR
 
 
 @pytest.mark.parametrize("dpi", [203, 300])
-def test_PRN_label_judul_menyusut_lalu_potong_tengah(dpi):
-    """Dulu keempat produk tercetak "CHARITY EMBRO PRINT 18398 / S" (29 huruf @ w22). Kolom teks 405 dot @203 dpi
-    (596 @300): w16 → 405 // (16 × 0,62) = 40 huruf. BIRU A & PINK A (40 huruf) muat utuh di huruf terkecil; KHAKI A &
-    CREAM A (41) dipotong TENGAH: ekor varian "ST 04 KHAKI A" (13) utuh, kepala 40 − 2 − 13 = 25 huruf."""
+def test_PRN_label_6_baris_tanpa_tumpang_tindih(dpi):
+    """203 dpi: slot 8 + 26 + 20 + 20 + 22 + 20 + 20 + 5 × 5 = 161 ≤ 176 dot; 300 dpi ×300/203 → 238 ≤ 260. Kolom teks
+    405 dot (596 @300) → w16: 405 // 9,92 = 40 huruf; baris warna = 405 − "Grade A" 70 − jeda 20 = 315 → 31 huruf."""
     from services import rfid_label_template as tpl
+    from services.zpl_text import zpl_field
+    s = dpi / 203
     prof = tpl.normalize_profile({"dpi": dpi})
-    teks, ukuran = [], []
-    for n in NAMA:
-        lay = tpl.layout({**tpl.sample_snapshot(), "product_name": n}, prof)
-        t = next(e for e in lay["elements"] if e.get("role") == "title")
-        teks.append(t["text"])
-        ukuran.append((t["h"], t["w"]))
-        assert len(t["text"]) * t["w"] * 0.62 <= t["width"] + 1, t       # muat di kolom teks
-        z = tpl.render_zpl({**tpl.sample_snapshot(), "product_name": n}, prof)
-        assert f"^A0N,{t['h']},{t['w']}^FH_^FD{t['text']}^FS" in z           # ZPL = tata letak = pratinjau
-    min_h, min_w = (20, 16) if dpi == 203 else (30, 24)                     # h20/w16 × 300/203 → 30/24
-    assert ukuran == [(min_h, min_w)] * 4
-    assert teks == ["CHARITY EMBRO PRINT 18398 / ST 04 BIRU A", "CHARITY EMBRO PRINT 18398..ST 04 KHAKI A",
-                    "CHARITY EMBRO PRINT 18398..ST 04 CREAM A", "CHARITY EMBRO PRINT 18398 / ST 04 PINK A"]
-    assert len(set(teks)) == 4 and all(x.isascii() for x in teks)
-    lay = tpl.layout({**tpl.sample_snapshot(), "product_name": NAMA[1]}, prof)
-    assert "title" in lay["truncated"] and any("tengah" in w for w in lay["warnings"])
-    biasa = tpl.layout(tpl.sample_snapshot(), prof)                          # nama pendek: ukuran PREP-F, tanpa tanda
-    t0 = next(e for e in biasa["elements"] if e.get("role") == "title")
-    assert (t0["h"], t0["w"]) == ((26, 22) if dpi == 203 else (38, 33)) and not biasa["truncated"] and not biasa["warnings"]
+    for nama, (snap, judul, warna) in KASUS.items():
+        lay = tpl.layout(snap, prof)
+        _periksa_tata_letak(lay, s)
+        b = {e["role"]: e for e in _baris(lay)}
+        assert list(b) == ["title", "grade", "color", "codes", "roll_no", "lot_qty", "epc"], nama
+        assert (b["title"]["text"], b["color"]["text"], b["grade"]["text"]) == (judul, warna, "Grade A"), nama
+        assert b["codes"]["text"] == "KSC \u00b7 WP7243 \u00b7 KNPRT0085-X-BIRX-XA-XX-XX"
+        assert (b["roll_no"]["text"], b["lot_qty"]["text"], b["epc"]["text"]) == (
+            "Roll RL-2611-000123", "Lot LOT-2611-0042 | 52,5 yard", "EPC ..12345678")
+        assert b["grade"]["y"] == b["color"]["y"] and b["grade"]["align"] == "right"
+        assert b["grade"]["x"] + b["grade"]["width"] <= lay["width_dots"] - round(8 * s) + 1   # di ujung kanan
+        assert [e["y"] for e in _baris(lay) if e["role"] != "grade"] == sorted({e["y"] for e in _baris(lay)})
+        z = tpl.render_zpl(snap, prof)
+        for e in _baris(lay):                                            # ZPL = tata letak = pratinjau, lewat ^FH_
+            assert f"^FO{e['x']},{e['y']}^A0N,{e['h']},{e['w']}^FH_^FD{zpl_field(e['text'], e['max_chars'])}^FS" in z
+        assert "_C2_B7" in z and "\u00b7" not in z                     # "·" dikirim ter-escape (^CI28 UTF-8)
+    # varian warna produk yang sama: baris 1 sama, baris 2/3 membedakan
+    labels = [tpl.layout(_snap(color_code=k, color=c, legacy_sku=l, sku=f"KNPRT0085-X-{c[:3]}X-XA-XX-XX"), prof)
+              for k, c, l in VARIAN]
+    assert len({next(e["text"] for e in _baris(x) if e["role"] == "title") for x in labels}) == 1
+    assert len({next(e["text"] for e in _baris(x) if e["role"] == "color") for x in labels}) == 4
+    jac = tpl.layout(KASUS["jacquard_warna_berspasi"][0], prof)
+    assert "title" in jac["truncated"] and any("dipotong" in w for w in jac["warnings"])
+    assert not tpl.layout(KASUS["charity"][0], prof)["warnings"]
+
+
+def test_PRN_label_kode_pt_dan_kode_lama():
+    """Kode lama hanya unik per PT → hanya dicetak bersama kode PT; tanpa kode lama "PT · SKU"; terlalu panjang → SKU
+    dipotong di UJUNG (awal SKU tetap). Data nyata terpanjang: KANDA · KI0193 · KNKNT0005-I-10XX-XA-XX-XX (41 > 40)."""
+    from services import rfid_label_template as tpl
+    prof = tpl.normalize_profile(None)
+
+    def kode(**kw):
+        return next(e for e in _baris(tpl.layout(_snap(**kw), prof)) if e["role"] == "codes")
+    assert kode(legacy_sku="")["text"] == "KSC \u00b7 KNPRT0085-X-BIRX-XA-XX-XX"
+    assert kode(pt_code="")["text"] == "KNPRT0085-X-BIRX-XA-XX-XX"                 # tanpa PT: kode lama TIDAK dicetak
+    k = kode(pt_code="KANDA", legacy_sku="KI0193", sku="KNKNT0005-I-10XX-XA-XX-XX")
+    assert k["cut"] and len(k["text"]) <= 40 and k["text"].endswith("..")
+    assert k["text"].startswith("KANDA \u00b7 KI0193 \u00b7 KNKNT0005-I-10XX")
+    w = next(e for e in _baris(tpl.layout(_snap(color="BLUE BLACK GARMENT", color_code="11 - 832/428"), prof))
+             if e["role"] == "color")
+    assert w["cut"] and w["text"].startswith("Warna 11") and w["text"].endswith("GARMENT") and len(w["text"]) <= 31
+
+
+def test_PRN_label_snapshot_lama_tetap_rapi():
+    """Item job sebelum susunan 6 baris (`label` tanpa `label_v`): judul = nama produk (potong tengah menjaga varian),
+    baris 2 hanya grade, baris 3 hanya SKU; baris yang datanya tidak ada dilewati — tidak ada celah kosong."""
+    from services import rfid_label_template as tpl
+    from services import rfid_print_service as rps
+    for dpi in (203, 300):
+        s = dpi / 203
+        prof = tpl.normalize_profile({"dpi": dpi})
+        lama = {"product_name": "CHARITY EMBRO PRINT 18398 / ST 04 KHAKI A", "sku": "KNPRT0085-X-KHKX-XA-XX-XX",
+                "roll_no": "RL-2611-000123", "lot": "LOT-1", "qty": 12, "unit": "yard", "grade": "A",
+                "epc": "E2" + "0" * 14 + "12345678"}
+        lay = tpl.layout(lama, prof)
+        _periksa_tata_letak(lay, s)
+        b = {e["role"]: e for e in _baris(lay)}
+        assert list(b) == ["title", "grade", "codes", "roll_no", "lot_qty", "epc"]       # tanpa "Warna -" palsu
+        assert b["title"]["text"].endswith("ST 04 KHAKI A") and "18398" in b["title"]["text"]
+        assert b["codes"]["text"] == "KNPRT0085-X-KHKX-XA-XX-XX"
+        kosong = tpl.layout({"product_name": "Kain lama", "roll_no": "RL-9", "qty": 1, "unit": "m"}, prof)
+        _periksa_tata_letak(kosong, s)
+        ys = [e["y"] for e in _baris(kosong)]
+        assert [e["role"] for e in _baris(kosong)] == ["title", "roll_no", "lot_qty", "epc"]
+        assert ys[1] == ys[0] + round(26 * s) + round(5 * s)                        # dirapatkan, bukan celah
+        legacy_item = {"product_name": "Kain lama", "sku": "SKU-L", "roll_no": "RL-8", "qty": 3, "unit": "m",
+                       "epc": "E2" + "0" * 22}                                # item tanpa `label` sama sekali
+        assert "^FDSKU-L^FS" in rps.render_item("rfid_tag", legacy_item, prof)
 
 
 def test_PRN_label_potong_tengah_tanpa_varian_dan_angka_koma():
     from services import rfid_label_template as tpl
     t, cut = tpl.cut_middle("Kain Batik Tulis Mega Mendung Premium Super Panjang Sekali Warna Biru Laut", 40)
-    assert cut and len(t) == 40 and t.startswith("Kain Batik Tulis Me") and t.endswith("Warna Biru Laut") and ".." in t
+    assert cut and len(t) <= 40 and t.startswith("Kain Batik Tulis") and t.endswith("Warna Biru Laut") and ".." in t
     assert tpl.cut_middle("pendek", 40) == ("pendek", False)
+    assert tpl.cut_end("KNPRT0085-X-BIRX-XA-XX-XX", 12) == ("KNPRT0085-..", True)
     assert [tpl.format_qty_id(q) for q in (52.5, 50, 1234.5, 0.25, 0)] == ["52,5", "50", "1.234,5", "0,25", "0"]
     snap = {**tpl.sample_snapshot(), "qty": 52.5, "unit": "yard"}
     z = tpl.render_zpl(snap, tpl.normalize_profile(None))
@@ -91,19 +179,59 @@ def test_PRN_label_potong_tengah_tanpa_varian_dan_angka_koma():
     assert lq["text"].endswith("52,5 yard") and lq["cut"]
 
 
-def test_PRN_label_qr_58x40_menyusut_dan_ekor_tetap():
+def test_PRN_label_qr_58x40_menyusut_warna_dan_kode_lama():
     """58 × 40: kolom teks x 200..448 = 248 dot. Dulu nomor roll @34 (≈21 dot/huruf → 11 huruf) & nama (18 huruf @22)
-    meluber melewati tepi label → ujung hilang."""
+    meluber melewati tepi label → ujung hilang. Susunan 6 baris: + "Warna …" (y 160) + "PT · kode lama" (y 192),
+    ukuran label tetap 464 × 320."""
     from services import rfid_print_service as rps
     r = {"roll_no": "RL-2612-000123", "length_remaining": 52.5, "unit": "yard", "grade": "A", "lot": "LOT-2612-0042"}
-    lines = {ln["role"]: ln for ln in rps.qr_label_lines(r, NAMA[1])}
+    snap = _snap(color_code="005", color="KHAKI", legacy_sku="WP7246")
+    lines = {ln["role"]: ln for ln in rps.qr_label_lines(r, "CHARITY EMBRO PRINT 18398 / ST 04 KHAKI A", snap)}
+    assert list(lines) == ["roll_no", "name", "qty", "lot", "color", "codes"]
+    prev = None
     for ln in lines.values():
         assert len(ln["text"]) * ln["w"] * 0.62 <= 248 + 1, ln
+        assert ln["y"] + ln["h"] <= 320 and (prev is None or ln["y"] >= prev["y"] + prev["h"]), ln
+        prev = ln
     assert lines["roll_no"]["text"] == "RL-2612-000123" and lines["roll_no"]["h"] < 34      # utuh, huruf diperkecil
-    assert lines["name"]["text"].endswith("KHAKI A") and ".." in lines["name"]["text"]
-    assert lines["qty"]["text"] == "52,5 yard Grade A"
-    z = rps.generate_qr_zpl(r, NAMA[1])
-    assert "^PW464" in z and "^FDQA,RL-2612-000123^FS" in z and "52,5 yard Grade A" in z and "^RFW" not in z
+    assert lines["name"]["text"].endswith("18398 / ST 04") and ".." in lines["name"]["text"]
+    assert (lines["qty"]["text"], lines["color"]["text"], lines["codes"]["text"]) == (
+        "52,5 yard Grade A", "Warna 005 KHAKI", "KSC \u00b7 WP7246")
+    z = rps.generate_qr_zpl(r, "", snap)
+    assert "^PW464" in z and "^LL320" in z and "^FDQA,RL-2612-000123^FS" in z and "^RFW" not in z
+    assert "Warna 005 KHAKI" in z and "KSC _C2_B7 WP7246" in z
+    lama = {ln["role"] for ln in rps.qr_label_lines(r, "CHARITY EMBRO PRINT 18398 / ST 04 KHAKI A")}
+    assert lama == {"roll_no", "name", "qty", "lot"}                    # snapshot lama: tanpa baris baru
+
+
+async def test_PRN_label_data_dibekukan_saat_job_dibuat(db):
+    """Job baru mengambil produk lewat `roll.product_id` (template_name, warna, kode warna, kode lama, grade) + kode PT
+    pemilik roll, lalu menyimpannya di `items[].label`; mengubah produk SESUDAHNYA tidak mengubah label."""
+    from services import rfid_print_service as rps
+    pid = uid("prd")
+    await db.products.insert_one({"id": pid, "name": "JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B MERAH A",
+                                  "template_name": "JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B",
+                                  "source_name": "SUMBER", "color": "MERAH", "color_code": "007",
+                                  "legacy_sku": "WJ1352", "grade": "A", "sku": "KNJCQ0013-X-MRHX-XA-XX-XX"})
+    wh = await gudang(db)
+    r = await roll(db, wh, KSC, product_id=pid, grade="")
+    job = await job_rfid(db, wh, KSC, rolls=[r])
+    lab = (await item(db, job["id"]))["label"]
+    assert lab["label_v"] == 2 and lab["pt_code"] == "KSC" and lab["grade"] == "A"          # grade roll kosong → produk
+    assert (lab["template_name"], lab["color"], lab["color_code"], lab["legacy_sku"]) == (
+        "JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B", "MERAH", "007", "WJ1352")
+    z = (await item(db, job["id"]))["zpl"]
+    assert "Warna 007 MERAH" in z and "KSC _C2_B7 WJ1352 _C2_B7 KNJCQ0013" in z and "Grade A" in z
+    await db.products.update_one({"id": pid}, {"$set": {"color": "BIRU", "template_name": "LAIN"}})
+    from services import rfid_label_template as tpl
+    again = rps.render_item("rfid_tag", await item(db, job["id"]), tpl.normalize_profile({"dpi": 300}))
+    assert "Warna 007 MERAH" in again and "LAIN" not in again                # render ulang (300 dpi) dari snapshot
+    qr = await rps.create_qr_label_job([r["id"]], [KSC], "Uji PRN")      # job BARU = data produk saat itu
+    assert "Warna 007 BIRU" in qr["items"][0]["zpl"] and "KSC _C2_B7 WJ1352" in qr["items"][0]["zpl"]
+    assert "^FDLAIN^FS" in qr["items"][0]["zpl"]
+    tanpa = await roll(db, wh, KSC, product_id="prod_tidak_ada")           # produk hilang → bentuk lama, tetap tercetak
+    lab2 = (await item(db, (await job_rfid(db, wh, KSC, rolls=[tanpa]))["id"]))["label"]
+    assert "label_v" not in lab2
 
 
 # ═══ K5 orientasi · P9 "anggap chip tertulis" ═══════════════════════════════════════════════════════════════════════

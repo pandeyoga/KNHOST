@@ -187,7 +187,7 @@ def test_template_70x22_dots_and_zpl():
     assert "^RFW" not in tpl.render_zpl(snap, p203, rfid=False)
     z300 = tpl.render_zpl(snap, p300)
     assert "^PW827" in z300 and "^LL260" in z300
-    long = {**snap, "product_name": "Kain Batik Tulis Mega Mendung Premium Super Panjang Sekali Warna Biru Laut"}
+    long = {**snap, "template_name": "Kain Batik Tulis Mega Mendung Premium Super Panjang Sekali Warna Biru Laut"}
     lay2 = tpl.layout(long, p203)
     assert "title" in lay2["truncated"]
     with pytest.raises(ValueError):

@@ -341,3 +341,26 @@ test("PRN label — judul dipotong tengah & huruf diperkecil tampil sama di prat
   expect(t.getAttribute("font-size")).toBe("20");
   expect($("[data-testid='label-preview-lot_qty']").textContent).toContain("52,5 yard");
 });
+
+test("PRN label 6 baris — pratinjau menggambar warna & grade (rata kanan) di baris yang sama, sesuai tata letak server", async () => {
+  // Bentuk elemen = keluaran `rfid_label_template.layout` (203 dpi, data nyata CHARITY … / ST 04 BIRU).
+  const layout = { width_dots: 559, height_dots: 176, width_mm: 70, height_mm: 22, dpi: 203, rfid: true, warnings: [],
+    elements: [{ type: "qr", x: 8, y: 25, size: 126, mag: 6 },
+      { type: "text", x: 146, y: 8, h: 22, w: 18, text: "CHARITY EMBRO PRINT 18398 / ST 04", role: "title" },
+      { type: "text", x: 481, y: 39, h: 20, w: 16, text: "Grade A", role: "grade", align: "right" },
+      { type: "text", x: 146, y: 39, h: 20, w: 16, text: "Warna 001 BIRU", role: "color" },
+      { type: "text", x: 146, y: 64, h: 20, w: 16, text: "KSC · WP7243 · KNPRT0085-X-BIRX-XA-XX-XX", role: "codes" },
+      { type: "text", x: 146, y: 89, h: 22, w: 20, text: "Roll RL-2611-000123", role: "roll_no" },
+      { type: "text", x: 146, y: 116, h: 20, w: 16, text: "Lot LOT-2611-0042 | 52,5 yard", role: "lot_qty" },
+      { type: "text", x: 146, y: 141, h: 20, w: 16, text: "EPC ..12345678", role: "epc" }] };
+  await mount(<LabelPreview layout={layout} />);
+  const g = $("[data-testid='label-preview-grade']");
+  const w = $("[data-testid='label-preview-color']");
+  expect(g.textContent).toBe("Grade A");
+  expect(w.textContent).toBe("Warna 001 BIRU");
+  expect(Number(g.getAttribute("x"))).toBeGreaterThan(Number(w.getAttribute("x")));
+  expect(g.getAttribute("y")).toBe(w.getAttribute("y"));
+  expect($("[data-testid='label-preview-codes']").textContent).toBe("KSC · WP7243 · KNPRT0085-X-BIRX-XA-XX-XX");
+  expect($("[data-testid='label-preview-epc']").textContent).toBe("EPC ..12345678");
+  expect(document.querySelectorAll("[data-testid^='label-preview-'] text, svg text").length).toBeGreaterThanOrEqual(7);
+});

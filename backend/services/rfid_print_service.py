@@ -106,42 +106,78 @@ def generate_rfid_zpl(epc: str, roll: Dict[str, Any], tag: Dict[str, Any],
 
 # PRN-ERP — label QR 58 × 40: kolom teks x 200..448 (248 dot). Ukuran font per baris dari besar ke kecil (batas terbaca
 # ±h20/w16); teks yang masih terlalu panjang dipotong TENGAH — dulu nama/nomor roll meluber melewati tepi label
-# sehingga ujungnya (varian warna, digit akhir nomor roll) hilang.
+# sehingga ujungnya (varian warna, digit akhir nomor roll) hilang. Susunan 6 baris (pemilik 18 Des): baris warna dan
+# "PT · kode lama" ditambahkan di bawah (label 320 dot tinggi masih lega; ukuran label tidak berubah).
 QR_TEXT_X, QR_TEXT_W = 200, 464 - 200 - 16
 QR_ROWS = (("roll_no", 20, ((34, 34), (30, 28), (26, 24), (24, 20))),
            ("name", 64, ((22, 22), (20, 18), (20, 16))),
            ("qty", 96, ((24, 24), (22, 20), (20, 16))),
-           ("lot", 128, ((22, 22), (20, 18), (20, 16))))
+           ("lot", 128, ((22, 22), (20, 18), (20, 16))),
+           ("color", 160, ((22, 22), (20, 18), (20, 16))),
+           ("codes", 192, ((22, 22), (20, 18), (20, 16))))
+LABEL_PRODUCT_FIELDS = {"_id": 0, "id": 1, "name": 1, "sku": 1, "template_name": 1, "source_name": 1, "color": 1,
+                        "color_code": 1, "legacy_sku": 1, "grade": 1}
 
 
-def qr_label_lines(roll: Dict[str, Any], product_name: str = "") -> List[Dict[str, Any]]:
-    """Baris teks label QR 58 × 40 (dot @203 dpi) sesudah menyusut/potong tengah — dipakai ZPL & uji."""
-    texts = {"roll_no": roll.get("roll_no") or "", "name": product_name or roll.get("product_name") or "",
+def qr_label_lines(roll: Dict[str, Any], product_name: str = "",
+                   snap: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Baris teks label QR 58 × 40 (dot @203 dpi) sesudah menyusut/potong — dipakai ZPL & uji. `snap` = snapshot label
+    (6 baris): nama = template_name, + baris warna & "PT · kode lama" (kode lama hanya bersama PT)."""
+    c = tpl.label_content(snap or {})
+    v2 = c["label_v"] >= tpl.LABEL_V
+    grade = c["grade"] or roll.get("grade") or "A"
+    texts = {"roll_no": roll.get("roll_no") or "",
+             "name": (c["title"] if v2 else "") or product_name or roll.get("product_name") or "",
              "qty": f"{tpl._fmt_qty(roll.get('length_remaining') or roll.get('length') or 0, roll.get('unit', 'm'))}"
-                    f"  Grade {roll.get('grade') or 'A'}",
-             "lot": f"Lot {roll.get('lot') or roll.get('supplier_lot') or '-'}"}
+                    f"  Grade {grade}",
+             "lot": f"Lot {roll.get('lot') or roll.get('supplier_lot') or '-'}",
+             "color": c["color"] if v2 else "",
+             "codes": (c["codes_lead"] if c["sku_legacy"] and c["codes_lead"] else c["codes"]) if v2 else ""}
     out = []
     for role, y, sizes in QR_ROWS:
-        f = tpl.fit_line(texts[role], QR_TEXT_W, sizes)
+        if role in ("color", "codes") and not texts[role]:
+            continue
+        f = tpl.fit_line(texts[role], QR_TEXT_W, sizes, mode="end" if role == "codes" else "middle")
         out.append({"role": role, "x": QR_TEXT_X, "y": y, **f})
     return out
 
 
-def generate_qr_zpl(roll: Dict[str, Any], product_name: str = "") -> str:
+def generate_qr_zpl(roll: Dict[str, Any], product_name: str = "", snap: Optional[Dict[str, Any]] = None) -> str:
     """ZPL label 58×40 mm (203dpi ≈ 464×320 dot) dengan QR NOMOR ROLL (tanpa encode RFID) —
     isi QR sama dengan label browser, jadi HP gudang memindainya lewat GET /rfid/lookup."""
     lines = ["^XA", "^CI28", "^PW464", "^LL320", f"^FO16,16^BQN,2,6^FH_^FDQA,{zpl_field(roll.get('roll_no'), 30)}^FS"]
-    for ln in qr_label_lines(roll, product_name):
+    for ln in qr_label_lines(roll, product_name, snap):
         lines.append(f"^FO{ln['x']},{ln['y']}^A0N,{ln['h']},{ln['w']}^FH_^FD{zpl_field(ln['text'], ln['max_chars'])}^FS")
     lines.append("^XZ")
     return "\n".join(lines)
 
 
-def _snapshot(roll: Dict[str, Any], product_name: str, sku: str, epc: Optional[str]) -> Dict[str, Any]:
-    return {"product_name": product_name or "", "sku": sku or roll.get("sku", ""), "roll_no": roll.get("roll_no", ""),
-            "lot": roll.get("lot") or roll.get("supplier_lot") or "", "qty": float(roll.get("length_remaining") or 0),
-            "unit": roll.get("unit", "meter"), "grade": roll.get("grade") or "", "epc": epc or "",
+async def label_context(rolls: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, str]]:
+    """PRN-ERP — data label 6 baris SAAT JOB DIBUAT: produk per `roll.product_id` (template_name, source_name, warna,
+    kode warna, kode lama, grade) + kode singkat PT pemilik roll (`core_utils.entity_code`, mis. "KSC")."""
+    from core_utils import entity_code
+    pids = sorted({r.get("product_id") for r in rolls if r.get("product_id")})
+    prods = {p["id"]: p async for p in db.products.find({"id": {"$in": pids}}, LABEL_PRODUCT_FIELDS)} if pids else {}
+    pts = {e: await entity_code(e) for e in sorted({r.get("owner_entity_id") for r in rolls if r.get("owner_entity_id")})}
+    return prods, pts
+
+
+def _snapshot(roll: Dict[str, Any], product_name: str, sku: str, epc: Optional[str],
+              product: Optional[Dict[str, Any]] = None, pt_code: str = "") -> Dict[str, Any]:
+    """Isi label yang DIBEKUKAN di item job (`label`). `product` diberi → susunan 6 baris (`label_v` 2); tanpa produk
+    → bentuk lama (judul = nama produk). Grade: roll dulu, lalu produk."""
+    p = product or {}
+    snap = {"product_name": product_name or p.get("name") or "", "sku": sku or roll.get("sku") or p.get("sku") or "",
+            "roll_no": roll.get("roll_no", ""), "lot": roll.get("lot") or roll.get("supplier_lot") or "",
+            "qty": float(roll.get("length_remaining") or 0), "unit": roll.get("unit", "meter"),
+            "grade": roll.get("grade") or p.get("grade") or "", "epc": epc or "",
             "kata": "Karung" if roll.get("bentuk") == "karung" else "Roll"}   # BSK — kata di label ("Roll" bawaan)
+    if product is not None:
+        snap.update({"label_v": tpl.LABEL_V, "template_name": tpl._c(p.get("template_name")),
+                     "source_name": tpl._c(p.get("source_name")), "color": tpl._c(p.get("color")),
+                     "color_code": tpl._c(p.get("color_code")), "legacy_sku": tpl._c(p.get("legacy_sku")),
+                     "pt_code": tpl._c(pt_code)})
+    return snap
 
 
 def _item_snapshot(it: Dict[str, Any]) -> Dict[str, Any]:
@@ -157,12 +193,13 @@ def render_item(kind: str, it: Dict[str, Any], profile: Dict[str, Any]) -> str:
 
 
 def _new_item(kind: str, roll: Dict[str, Any], *, tag: Optional[Dict[str, Any]], product_name: str, sku: str,
-              zpl: Optional[str] = None) -> Dict[str, Any]:
+              zpl: Optional[str] = None, product: Optional[Dict[str, Any]] = None, pt_code: str = "") -> Dict[str, Any]:
     epc = (tag or {}).get("epc")
-    snap = _snapshot(roll, product_name, sku, epc)
+    snap = _snapshot(roll, product_name, sku, epc, product, pt_code)
     profile = tpl.normalize_profile(None)
     if zpl is None:
-        zpl = tpl.render_zpl(snap, profile, rfid=kind in RFID_WRITE_KINDS)
+        zpl = generate_qr_zpl(roll, product_name, snap) if kind == "qr_label" \
+            else tpl.render_zpl(snap, profile, rfid=kind in RFID_WRITE_KINDS)
     return {
         "item_id": new_id("rpi"), "roll_id": roll["id"], "roll_no": roll.get("roll_no", ""),
         "tag_id": (tag or {}).get("id"), "epc": epc, "sku": snap["sku"], "product_name": product_name,
@@ -216,14 +253,13 @@ async def create_qr_label_job(roll_ids: List[str], scope_ids: List[str], actor_n
             raise HTTPException(status_code=403, detail=f"Roll {roll.get('roll_no')} di luar entitas Anda")
         if roll.get("warehouse_id") != wh_id:
             raise HTTPException(status_code=400, detail="Semua roll dalam satu job harus di gudang yang sama")
-    pids = list({r.get("product_id") for r in rolls})
-    prods = {p["id"]: p for p in await db.products.find({"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1})
-             .to_list(len(pids) or 1)}
+    prods, pts = await label_context(rolls)
     items = []
     for r in rolls:
-        p = prods.get(r.get("product_id")) or {}
-        items.append(_new_item("qr_label", r, tag=None, product_name=p.get("name", ""), sku=r.get("sku") or p.get("sku", ""),
-                               zpl=generate_qr_zpl(r, p.get("name", ""))))
+        p = prods.get(r.get("product_id"))
+        items.append(_new_item("qr_label", r, tag=None, product_name=(p or {}).get("name", ""),
+                               sku=r.get("sku") or (p or {}).get("sku", ""), product=p,
+                               pt_code=pts.get(r.get("owner_entity_id"), "")))
     job = await _new_job("qr_label", items, wh_id, rolls[0].get("owner_entity_id"), actor_name, source)
     return safe_doc(job)
 
@@ -253,6 +289,7 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
     if len({r.get("warehouse_id") for r in rolls}) > 1:
         raise HTTPException(status_code=400, detail="Semua roll dalam satu job harus di gudang yang sama")
     items, wh_id, owner = [], rolls[0].get("warehouse_id"), rolls[0].get("owner_entity_id")
+    prods, pts = await label_context(rolls)   # PRN-ERP — isi label 6 baris dibekukan saat job dibuat
     born: List[str] = []
     try:
         for roll in rolls:
@@ -278,7 +315,8 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
             except ValueError as e:
                 raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no')}: {e} Retire & encode ulang tag ini.")
             items.append(_new_item("rfid_tag", roll, tag=tag, product_name=tag.get("product_name", ""),
-                                   sku=tag.get("sku", "")))
+                                   sku=tag.get("sku", ""), product=prods.get(roll.get("product_id")),
+                                   pt_code=pts.get(roll.get("owner_entity_id"), "")))
             # PRN-ERP K-A — tag lahir DI job ini? Pembatalan hanya memensiunkan tag yang lahir di job itu (tag lama roll
             # yang dipakai ulang mungkin sudah tertempel fisik dari cetak sebelumnya).
             items[-1]["tag_born"] = tag["id"] in born
@@ -1308,9 +1346,11 @@ async def create_text_reprint_job(roll_id: str, scope_ids: List[str], actor: str
         raise HTTPException(status_code=400, detail=(
             "Roll belum punya tag RFID aktif — cetak ulang teks hanya untuk roll yang chip-nya masih baik. "
             "Gunakan Cetak tag / Ganti tag."))
-    p = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0, "name": 1, "sku": 1}) or {}
-    item = _new_item("text_reprint", roll, tag=tag, product_name=p.get("name", "") or tag.get("product_name", ""),
-                     sku=tag.get("sku") or p.get("sku", ""))
+    prods, pts = await label_context([roll])
+    p = prods.get(roll.get("product_id"))
+    item = _new_item("text_reprint", roll, tag=tag, product_name=(p or {}).get("name", "") or tag.get("product_name", ""),
+                     sku=tag.get("sku") or (p or {}).get("sku", ""), product=p,
+                     pt_code=pts.get(roll.get("owner_entity_id"), ""))
     item["tag_id"] = None   # tidak menulis/mengaktifkan tag apa pun
     item["display_tag_id"] = tag["id"]
     job = await _new_job("text_reprint", [item], roll.get("warehouse_id"), roll.get("owner_entity_id"), actor,

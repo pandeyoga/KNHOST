@@ -27,7 +27,7 @@ from services.epc import canonical_epc, display_epc
 from services.zpl_text import zpl_field
 
 TEMPLATE_ID = "rfid_70x22"
-TEMPLATE_VERSION = 2   # PRN-ERP — 2: huruf menyusut + potong tengah + koma desimal + ^PO (render ulang saat klaim)
+TEMPLATE_VERSION = 3   # PRN-ERP — 2: huruf menyusut/potong tengah/koma/^PO · 3: susunan 6 baris (pemilik 18 Des)
 BASE_DPI = 203
 
 DEFAULT_PROFILE: Dict[str, Any] = {
@@ -139,30 +139,58 @@ def _qr_modules(data: str) -> int:
 ELLIPSIS = ".."   # ASCII — aman di semua font/emulasi printer (bukan "…")
 
 
+def _head_words(t: str, n: int) -> str:
+    """Awal `t` maks `n` huruf, dipotong di batas kata bila bisa (kepala minimal 4 huruf)."""
+    head = t[:max(0, n)]
+    if len(t) > n and head and not t[n:n + 1].isspace() and " " in head:
+        cut = head.rsplit(" ", 1)[0]
+        if len(cut) >= 4:
+            head = cut
+    return head.rstrip(" /-|·")
+
+
 def cut_middle(text: str, max_chars: int) -> Tuple[str, bool]:
-    """PRN-ERP — teks > `max_chars` dipotong di TENGAH ("..") supaya ujungnya tetap: nama produk berakhiran varian
-    (warna + grade, sesudah " / " terakhir) mempertahankan varian utuh; teks lain berbagi kepala/ekor sama panjang."""
+    """PRN-ERP — teks > `max_chars` dipotong di TENGAH ("..") supaya ujungnya tetap. Nama berpola
+    "<nama> <nomor design> / <varian>": nomor design + varian dipertahankan utuh, yang dipotong kata-kata nama di
+    tengah (mis. "JACQUARD ALEEZA..13523 / RGL KSMR 02 B"); bila tidak muat, hanya varian. Teks lain: kepala & ekor
+    berbagi tempat, dipotong di batas kata."""
     t = " ".join(str(text or "").split())
     if len(t) <= max_chars:
         return t, False
     room = max_chars - len(ELLIPSIS)
-    if room < 4:
+    if room < 8:
         return t[:max(1, max_chars)].rstrip(), True
-    tail = ""
     if " / " in t:
-        seg = t.rsplit(" / ", 1)[1].strip()
-        if seg and len(seg) <= room - 4:      # kepala minimal 4 huruf (nama produk tetap dikenali)
-            tail = seg
-    if not tail:
-        tail = t[-((room + 1) // 2):].lstrip()
-    head = t[:room - len(tail)].rstrip()
-    return f"{head}{ELLIPSIS}{tail}", True
+        base, seg = t.rsplit(" / ", 1)
+        words = base.split(" ")
+        cands = []
+        if len(words) > 1:   # nomor design (kata terakhir sebelum " / ") ikut ekor
+            cands.append((" ".join(words[:-1]), f"{words[-1]} / {seg}"))
+        cands.append((base, seg))
+        for head_src, tail in cands:
+            if tail and len(tail) <= room - 4:
+                head = _head_words(head_src, room - len(tail))
+                if len(head) >= 4:
+                    return f"{head}{ELLIPSIS}{tail}", True
+    tail = t[-((room + 1) // 2):]
+    if " " in tail and not t[-len(tail) - 1:-len(tail)].isspace():
+        tail = tail.split(" ", 1)[1]                      # ekor mulai di awal kata
+    tail = tail.lstrip()
+    return f"{_head_words(t, room - len(tail))}{ELLIPSIS}{tail}", True
+
+
+def cut_end(text: str, max_chars: int) -> Tuple[str, bool]:
+    """Potong di UJUNG ("..") — awal teks tetap (kode SKU: awalnya yang membedakan produk)."""
+    t = " ".join(str(text or "").split())
+    if len(t) <= max_chars:
+        return t, False
+    return t[:max(1, max_chars - len(ELLIPSIS))].rstrip() + ELLIPSIS, True
 
 
 def fit_line(text: str, width_dots: float, sizes: Sequence[Tuple[int, int]],
-             glyph: float = 0.62) -> Dict[str, Any]:
+             glyph: float = 0.62, mode: str = "middle") -> Dict[str, Any]:
     """Pilih ukuran font (tinggi, lebar dot) TERBESAR yang membuat teks muat di `width_dots`; bila ukuran terkecil pun
-    tidak muat, potong tengah. → {text, h, w, max_chars, cut, shrunk}."""
+    tidak muat, potong (`middle` tengah / `end` ujung). → {text, h, w, max_chars, cut, shrunk}."""
     t = " ".join(str(text or "").split())
     for i, (h, w) in enumerate(sizes):
         max_chars = max(4, int(width_dots // (w * glyph)))
@@ -170,7 +198,7 @@ def fit_line(text: str, width_dots: float, sizes: Sequence[Tuple[int, int]],
             return {"text": t, "h": h, "w": w, "max_chars": max_chars, "cut": False, "shrunk": i > 0}
     h, w = sizes[-1]
     max_chars = max(4, int(width_dots // (w * glyph)))
-    out, cut = cut_middle(t, max_chars)
+    out, cut = (cut_end if mode == "end" else cut_middle)(t, max_chars)
     return {"text": out, "h": h, "w": w, "max_chars": max_chars, "cut": cut, "shrunk": len(sizes) > 1}
 
 
@@ -188,38 +216,79 @@ def _fmt_qty(qty: Any, unit: str) -> str:
     return f"{format_qty_id(qty)} {unit or ''}".strip()
 
 
+LABEL_V = 2          # PRN-ERP — snapshot `label` berisi field susunan 6 baris (template_name, warna, kode lama, PT)
+SEP = " \u00b7 "     # pemisah baris kode: "KSC · WP7243 · KNPRT…" (UTF-8 lewat ^CI28 + ^FH)
+
+
+def _c(v: Any) -> str:
+    return " ".join(str(v or "").split())
+
+
 def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
-    """Isi terbaca manusia dari snapshot item (dibekukan saat job dibuat)."""
+    """Isi terbaca manusia dari snapshot item (dibekukan saat job dibuat). Snapshot lama (tanpa `label_v`): judul =
+    nama produk, baris warna hanya grade, baris kode hanya SKU — tidak ada baris kosong."""
     epc = snapshot.get("epc") or ""
+    v2 = int(snapshot.get("label_v") or 0) >= LABEL_V
+    sku = _c(snapshot.get("sku"))
+    color = ""
+    if v2:
+        warna = " ".join(x for x in (_c(snapshot.get("color_code")), _c(snapshot.get("color")) or "-") if x)
+        color = f"Warna {warna}"
+    pt, legacy = _c(snapshot.get("pt_code")), _c(snapshot.get("legacy_sku"))
+    lead = [x for x in ((pt, legacy) if pt else ()) if x]   # kode lama hanya unik per PT → hanya bersama kode PT
     return {
-        "title": snapshot.get("product_name") or snapshot.get("sku") or "",
-        "sku": snapshot.get("sku") or "",
+        "title": (_c(snapshot.get("template_name")) or _c(snapshot.get("source_name"))
+                  or _c(snapshot.get("product_name")) or sku),
+        "color": color,
+        "codes_lead": SEP.join(lead), "sku": sku,
+        "codes": SEP.join(lead + ([sku] if sku else [])),
+        "sku_legacy": legacy,
         "roll_no": snapshot.get("roll_no") or "",
         "kata": snapshot.get("kata") or "Roll",   # BSK — "Karung" untuk karung BS; bawaan "Roll"
         "lot": snapshot.get("lot") or "-",
         "qty": _fmt_qty(snapshot.get("qty"), snapshot.get("unit") or ""),
-        "grade": snapshot.get("grade") or "",
+        "grade": _c(snapshot.get("grade")),
         "epc": epc,
         "epc_tail": (epc[-8:] if epc else ""),
+        "label_v": LABEL_V if v2 else 1,
     }
 
 
 # Lebar rata-rata glif font 0 ≈ 0,62 × parameter lebar (perkiraan konservatif — wajib dicek di uji meja).
 _GLYPH = 0.62
 
-# PRN-ERP — ukuran font per baris (tinggi, lebar dalam dot @203 dpi), dari besar ke kecil. Ukuran pertama = tata letak
-# PREP-F; ukuran terakhir = batas terbaca (h20/w16 ≈ 2,5 mm). Di 300 dpi semua diskalakan 300/203.
+# PRN-ERP (pemilik 18 Des: "6 baris terpisah") — ukuran font per baris (tinggi, lebar dot @203 dpi) dari besar ke
+# kecil; ukuran terakhir = batas terbaca (h20/w16 ≈ 2,5 mm). Tinggi slot = ukuran pertama; jarak antarbaris 5 dot.
+# 203 dpi: 8 + 26 + 20 + 20 + 22 + 20 + 20 + 5 × 5 = 161 ≤ 176 dot; 300 dpi diskalakan 300/203 (238 ≤ 260 dot).
 ROW_SIZES: Dict[str, Tuple[Tuple[int, int], ...]] = {
     "title": ((26, 22), (24, 20), (22, 18), (20, 16)),
-    "sku": ((22, 18), (20, 16)),
-    "roll_no": ((26, 24), (24, 22), (22, 20)),
-    "lot_qty": ((22, 18), (20, 16)),
+    "color": ((20, 16),),
+    "codes": ((20, 16),),
+    "roll_no": ((22, 20), (20, 16)),
+    "lot_qty": ((20, 16),),
     "epc": ((20, 16),),
 }
+ROW_GAP = 5
+
+
+def _codes_line(c: Dict[str, Any], width: float, size: Tuple[int, int]) -> Dict[str, Any]:
+    """Baris 3 "PT · kode lama · SKU": terlalu panjang → SKU dipotong di UJUNG (awal SKU & PT · kode lama tetap)."""
+    h, w = size
+    max_chars = max(4, int(width // (w * _GLYPH)))
+    full = c["codes"]
+    if len(full) <= max_chars:
+        return {"text": full, "h": h, "w": w, "max_chars": max_chars, "cut": False, "shrunk": False}
+    lead = c["codes_lead"] + SEP if c["codes_lead"] else ""
+    if c["sku"] and max_chars - len(lead) >= 6:
+        sku, _ = cut_end(c["sku"], max_chars - len(lead))
+        return {"text": lead + sku, "h": h, "w": w, "max_chars": max_chars, "cut": True, "shrunk": False}
+    t, _ = cut_end(full, max_chars)
+    return {"text": t, "h": h, "w": w, "max_chars": max_chars, "cut": True, "shrunk": False}
 
 
 def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = True) -> Dict[str, Any]:
-    """Tata letak label (dot) — dasar 203 dpi, diskalakan untuk 300 dpi."""
+    """Tata letak label (dot) — dasar 203 dpi, diskalakan untuk 300 dpi. Enam baris di kanan QR: (1) nama + design,
+    (2) warna … grade (rata kanan), (3) PT · kode lama · SKU, (4) Roll/Karung, (5) Lot | jumlah, (6) EPC ekor."""
     W, H = label_dims(profile)
     s = profile["dpi"] / BASE_DPI
     m = round(8 * s)
@@ -233,40 +302,65 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
         "label": "QR nomor roll"}]
     x0 = m + qr + round(12 * s)
     tw = W - x0 - m
-    epc_line = f"EPC ..{c['epc_tail']}" if c["epc_tail"] else "EPC -"
-    if c["grade"]:
-        epc_line += f"  G {c['grade']}"
-    rows = [  # (teks, y dasar 203 dpi, peran) — ukuran font per peran di ROW_SIZES
-        (c["title"], 10, "title"),
-        (c["sku"], 40, "sku"),
-        (f"{c['kata']} {c['roll_no']}", 66, "roll_no"),
-        (f"Lot {c['lot']} | {c['qty']}", 98, "lot_qty"),
-        (epc_line, 126, "epc"),
-    ]
+    gap = round(ROW_GAP * s)
     truncated: List[str] = []
     shrunk: List[str] = []
-    for text, y, role in rows:
-        sizes = [(round(h * s), round(w * s)) for h, w in ROW_SIZES[role]]
-        f = fit_line(text, tw, sizes, _GLYPH)
+
+    def sizes(role: str) -> List[Tuple[int, int]]:
+        return [(round(h * s), round(w * s)) for h, w in ROW_SIZES[role]]
+
+    def put(role: str, f: Dict[str, Any], x: int, y: int, width: float, **extra: Any) -> None:
         if f["cut"]:
             truncated.append(role)
         elif f["shrunk"]:
             shrunk.append(role)
-        elements.append({"type": "text", "x": x0, "y": round(y * s), "h": f["h"], "w": f["w"], "text": f["text"],
-                         "max_chars": f["max_chars"], "role": role, "width": tw, "cut": f["cut"]})
+        elements.append({"type": "text", "x": x, "y": y, "h": f["h"], "w": f["w"], "text": f["text"],
+                         "max_chars": max(f["max_chars"], len(f["text"])), "role": role, "width": width,
+                         "cut": f["cut"], **extra})
+
+    rows: List[Tuple[str, str]] = [("title", c["title"]), ("color", c["color"]), ("codes", c["codes"]),
+                                   ("roll_no", f"{c['kata']} {c['roll_no']}".strip()),
+                                   ("lot_qty", f"Lot {c['lot']} | {c['qty']}"),
+                                   ("epc", f"EPC ..{c['epc_tail']}" if c["epc_tail"] else "EPC -")]
+    y = m
+    for role, text in rows:
+        if role == "color" and not (text or c["grade"]):
+            continue                                     # tidak ada baris kosong
+        if role != "color" and not text:
+            continue
+        sz = sizes(role)
+        if role == "color":
+            gw = 0
+            if c["grade"]:                               # "Grade A" rata kanan di baris warna
+                h, w = sz[-1]
+                gtxt = f"Grade {c['grade']}"
+                gw = int(len(gtxt) * w * _GLYPH) + 1
+                put("grade", {"text": gtxt, "h": h, "w": w, "max_chars": len(gtxt), "cut": False, "shrunk": False},
+                    x0 + tw - gw, y, gw, align="right")
+            if text:
+                left_w = tw - gw - (round(2 * sz[-1][1] * _GLYPH) if gw else 0)
+                put("color", fit_line(text, left_w, sz, _GLYPH), x0, y, left_w)
+        elif role == "codes":
+            put("codes", _codes_line(c, tw, sz[-1]), x0, y, tw)
+        else:
+            put(role, fit_line(text, tw, sz, _GLYPH), x0, y, tw)
+        y += sz[0][0] + gap
+    texts = sorted((e for e in elements if e["type"] == "text"), key=lambda e: (e["y"], e["x"]))
     bottom = max(e["y"] + (e.get("h") or e.get("size") or 0) for e in elements)
     warnings = []
     if bottom > H - m // 2:
         warnings.append(f"Isi label melewati tinggi media ({bottom} > {H} dot) — periksa profil/ukuran label.")
+    if any(b["y"] < a["y"] + a["h"] for a, b in zip(texts, texts[1:]) if b["y"] != a["y"]):
+        warnings.append("Baris teks bertumpuk — periksa ukuran label/huruf.")
     if x0 + 40 > W:
         warnings.append("Kolom teks terlalu sempit — kecilkan QR (pembesaran) atau perlebar label.")
     if truncated:
-        warnings.append("Teks terpotong di tengah (..) agar muat: " + ", ".join(truncated))
+        warnings.append("Teks dipotong agar muat: " + ", ".join(truncated))
     return {"template": TEMPLATE_ID, "template_version": TEMPLATE_VERSION, "dpi": profile["dpi"],
             "width_dots": W, "height_dots": H, "width_mm": profile["label_width_mm"],
             "height_mm": profile["label_height_mm"], "offset_x_dots": profile["offset_x_dots"],
             "offset_y_dots": profile["offset_y_dots"], "rfid": rfid, "elements": elements,
-            "truncated": truncated, "shrunk": shrunk, "warnings": warnings,
+            "truncated": truncated, "shrunk": shrunk, "warnings": warnings, "label_v": c["label_v"],
             "orientation": profile.get("orientation") or "",
             "epc_display": display_epc(c["epc"]) if c["epc"] else ""}
 
@@ -347,7 +441,10 @@ def expected_responses(profile: Dict[str, Any], rfid: bool) -> Dict[str, Any]:
 
 
 def sample_snapshot() -> Dict[str, Any]:
-    return {"product_name": "Batik Mega Mendung Premium", "sku": "BTK-MEGA-001", "roll_no": "RL-2611-000123",
+    return {"label_v": LABEL_V, "product_name": "CHARITY EMBRO PRINT 18398 / ST 04 BIRU A",
+            "template_name": "CHARITY EMBRO PRINT 18398 / ST 04", "source_name": "CHARITY EMBRO PRINT 18398 / ST 04",
+            "color": "BIRU", "color_code": "001", "legacy_sku": "WP7243", "pt_code": "KSC",
+            "sku": "KNPRT0085-X-BIRX-XA-XX-XX", "roll_no": "RL-2611-000123",
             "lot": "LOT-2611-0042", "qty": 52.5, "unit": "yard", "grade": "A",
             "epc": "E2" + "0" * 14 + "12345678"}
 
@@ -363,4 +460,4 @@ def dot_budget(profile: Dict[str, Any]) -> Dict[str, Any]:
 
 __all__ = ["DEFAULT_PROFILE", "normalize_profile", "profile_key", "layout", "render_zpl", "payload_sha256",
            "expected_responses", "sample_snapshot", "dot_budget", "label_dims", "fit_line", "cut_middle",
-           "format_qty_id", "strip_rfid"]
+           "cut_end", "format_qty_id", "strip_rfid", "LABEL_V", "SEP"]
