@@ -13,6 +13,8 @@ public class BenchCoreTest {
     static void check(boolean v, String label) { checks++; if (!v) throw new AssertionError("check " + checks + ": " + label); }
     static Set<Integer> set(Integer... v) { return new TreeSet<>(Arrays.asList(v)); }
     static Map<Integer, Boolean> connected(int... ports) { Map<Integer, Boolean> m = new TreeMap<>(); for (int p = 1; p <= 16; p++) m.put(p, false); for (int p : ports) m.put(p, true); return m; }
+    /** {@code n} bacaan berfrekuensi, kanal diulang bergiliran (meniru lompatan kanal). */
+    static float[] band(int n, float... channels) { float[] f = new float[n]; for (int i = 0; i < n; i++) f[i] = channels[i % channels.length]; return f; }
     static boolean throwsIae(Runnable r) { try { r.run(); return false; } catch (IllegalArgumentException e) { return e.getMessage() != null && !e.getMessage().isEmpty(); } }
 
     public static void main(String[] args) throws Exception {
@@ -44,19 +46,61 @@ public class BenchCoreTest {
         check(!BenchPorts.confirmed(null, true, runA, null) && !BenchPorts.confirmed(devTok, true, null, bootA), "run/boot tak diketahui → tidak pernah dikonfirmasi");
 
         // ---- B1 (audit 18 Des): butir pemancar hanya pada region terbukti 920–923 MHz di mode + sesi + boot ini
+        // (a0) C1 (review 18 Des): bukti pita mensyaratkan CAKUPAN — ambang konstanta bernama di BenchRegion
+        check(BenchRegion.PROOF_MS == 15_000 && BenchRegion.MIN_READS == 30 && BenchRegion.MIN_DISTINCT == 5 && BenchRegion.MIN_SPAN_KHZ == 1_000, "ambang bukti pita: 15 dtk, 30 bacaan, 5 frekuensi, 1,0 MHz");
+        check(BenchRegion.BAND_LOW_KHZ == 920_000 && BenchRegion.BAND_HIGH_KHZ == 923_000, "pita 920–923 MHz (kHz)");
+        float[] edge = band(30, 920.5f, 920.75f, 921.0f, 921.25f, 921.5f);          // tepat di semua ambang
+        BenchRegion.BandProof pEdge = BenchRegion.BandProof.of(edge);
+        check(Boolean.TRUE.equals(pEdge.verdict) && pEdge.readsWithFrequency == 30 && pEdge.distinct == 5 && pEdge.spanKhz == 1000 && pEdge.shortfalls.isEmpty(), "tepat di ambang (30 bacaan, 5 frekuensi, sebaran 1,0 MHz) → terbukti");
+        BenchRegion.BandProof p29 = BenchRegion.BandProof.of(band(29, 920.5f, 920.75f, 921.0f, 921.25f, 921.5f));
+        check(p29.verdict == null && p29.shortfalls.size() == 1 && p29.shortfalls.get(0).contains("29 bacaan"), "kurang satu bacaan (29) → null (belum terbukti), bukan true");
+        BenchRegion.BandProof p4 = BenchRegion.BandProof.of(band(40, 920.5f, 921.0f, 921.25f, 921.5f));
+        check(p4.verdict == null && p4.distinct == 4 && String.join(";", p4.shortfalls).contains("4 frekuensi berbeda"), "kurang satu frekuensi berbeda (4) → null");
+        BenchRegion.BandProof pSpan = BenchRegion.BandProof.of(band(40, 920.5f, 920.75f, 921.0f, 921.25f, 921.499f));
+        check(pSpan.verdict == null && pSpan.spanKhz == 999 && String.join(";", pSpan.shortfalls).contains("sebaran 0,999 MHz"), "sebaran kurang 1 kHz (0,999 MHz) → null");
+        float[] oneOut = band(60, 920.25f, 920.75f, 921.25f, 921.75f, 922.25f, 922.75f); oneOut[17] = 923.125f;
+        BenchRegion.BandProof pOut = BenchRegion.BandProof.of(oneOut);
+        check(Boolean.FALSE.equals(pOut.verdict) && pOut.outsideKhz.equals(Collections.singletonList(923_125L)), "SATU frekuensi di luar pita di antara 60 bacaan → false");
+        check(Boolean.FALSE.equals(BenchRegion.BandProof.of(new float[]{924.375f}).verdict), "di luar pita walau cakupan kurang → false (bukti negatif menang)");
+        check(Boolean.FALSE.equals(BenchRegion.BandProof.of(band(40, 919.999f, 920.5f, 921.0f, 921.5f, 922.0f)).verdict), "919,999 MHz → di luar pita");
+        check(Boolean.TRUE.equals(BenchRegion.BandProof.of(band(40, 920.0f, 920.75f, 921.5f, 922.25f, 923.0f)).verdict), "batas 920,000 & 923,000 MHz inklusif");
+        BenchRegion.BandProof p0 = BenchRegion.BandProof.of(new float[0]);
+        check(p0.verdict == null && p0.reads == 0 && p0.distinct == 0 && p0.shortfalls.size() == 3, "nol bacaan → null, ketiga ambang kurang");
+        BenchRegion.BandProof pZero = BenchRegion.BandProof.of(new float[100]);
+        check(pZero.verdict == null && pZero.reads == 100 && pZero.readsWithFrequency == 0, "100 bacaan tanpa frequency point (0) → null");
+        check(BenchRegion.BandProof.of(null).verdict == null, "null aman");
+        check(BenchRegion.BandProof.of(new float[]{920.25f, 920.25f, 920.25f}).verdict == null, "C1 lama: beberapa bacaan satu kanal di pita (dulu 'terbukti') → kini null");
+        JSONObject proofJson = pEdge.json();
+        check(proofJson.getInt("reads_with_frequency") == 30 && proofJson.getInt("distinct") == 5 && proofJson.getDouble("min_mhz") == 920.5 && proofJson.getDouble("max_mhz") == 921.5
+                && proofJson.getJSONArray("frequencies_mhz").length() == 5 && proofJson.getJSONObject("thresholds").getInt("min_distinct") == 5
+                && proofJson.getJSONObject("thresholds").getInt("proof_ms") == 15000 && proofJson.getBoolean("verdict"), "hasil mencatat jumlah, frekuensi berbeda, min/maks, daftar frekuensi, ambang");
+        check(p0.json().isNull("verdict") && p0.json().isNull("min_mhz") && pOut.json().getJSONArray("outside_mhz").getDouble(0) == 923.125, "json: null & frekuensi di luar pita");
+        check(Boolean.TRUE.equals(BenchRegion.BandProof.of(BenchRegion.simulatedFrequencies(63)).verdict), "SIMULASI kode 63: tiruan memenuhi syarat cakupan baru → terbukti");
+        check(Boolean.FALSE.equals(BenchRegion.BandProof.of(BenchRegion.simulatedFrequencies(2)).verdict), "SIMULASI kode lain: tiruan di luar pita → STOP");
+        check(BenchRegion.BandProof.of(new float[]{920.25f, 920.75f, 922.25f}).verdict == null, "tiruan SIMULASI lama (3 frekuensi) kini tidak cukup → null");
         // (a) bukti pita butir 5 → keputusan simpan/kembalikan region
-        BenchRegion.Outcome ok63 = BenchRegion.Outcome.of(2, 63, true, Boolean.TRUE);
-        check(ok63.proven && !ok63.restore && ok63.wanted == 63, "pita seluruhnya 920–923 → terbukti, region TIDAK dikembalikan");
-        check(ok63.message.contains("Region 63 terbukti 920–923 MHz dan dibiarkan terpasang"), "pesan layar: terbukti & dibiarkan terpasang");
-        BenchRegion.Outcome nil63 = BenchRegion.Outcome.of(2, 63, true, null);
-        check(!nil63.proven && nil63.restore && nil63.message.contains("STOP") && nil63.message.contains("K-RFID-05") && nil63.message.contains("tidak ada frekuensi"), "tanpa bacaan (null) → tidak terbukti, region asal dikembalikan, STOP");
-        BenchRegion.Outcome out63 = BenchRegion.Outcome.of(2, 63, true, Boolean.FALSE);
-        check(!out63.proven && out63.restore && out63.message.startsWith("Pita belum terbukti / di luar 920–923 MHz — STOP, jangan lanjut butir pemancar, catat di KEPUTUSAN K-RFID-05") && out63.message.contains("di luar 920–923"), "frekuensi di luar pita (false) → dikembalikan, STOP");
-        BenchRegion.Outcome rej63 = BenchRegion.Outcome.of(2, 63, false, Boolean.TRUE);
-        check(!rej63.proven && rej63.restore && rej63.message.contains("tidak diterima"), "region tidak diterima firmware → tidak terbukti walau pita true, dikembalikan");
+        BenchRegion.Outcome ok63 = BenchRegion.Outcome.of(2, 63, true, pEdge);
+        check(ok63.proven && !ok63.restore && ok63.wanted == 63, "cakupan cukup & seluruhnya 920–923 → terbukti, region TIDAK dikembalikan");
+        check(ok63.message.contains("Region 63 terbukti 920–923 MHz dan dibiarkan terpasang") && ok63.message.contains("30 bacaan berfrekuensi, 5 frekuensi berbeda, 920,500–921,500 MHz") && ok63.message.contains("K-RFID-05"), "pesan layar: terbukti, dibiarkan, angka cakupan, catat K-RFID-05");
+        BenchRegion.Outcome nil63 = BenchRegion.Outcome.of(2, 63, true, p0);
+        check(!nil63.proven && nil63.restore && nil63.message.contains("STOP") && nil63.message.contains("K-RFID-05") && nil63.message.contains("cakupan belum cukup") && nil63.message.contains("0 bacaan"), "tanpa bacaan (null) → tidak terbukti, region asal dikembalikan, STOP");
+        BenchRegion.Outcome few63 = BenchRegion.Outcome.of(2, 63, true, p29);
+        check(!few63.proven && few63.restore && few63.message.contains("29 bacaan berfrekuensi (min 30)") && few63.message.contains("tag tepat di depan antena"), "cakupan kurang → STOP + angka kekurangan");
+        BenchRegion.Outcome out63 = BenchRegion.Outcome.of(2, 63, true, pOut);
+        check(!out63.proven && out63.restore && out63.message.startsWith("Pita belum terbukti / di luar 920–923 MHz — STOP, jangan lanjut butir pemancar, catat di KEPUTUSAN K-RFID-05") && out63.message.contains("923,125"), "frekuensi di luar pita (false) → dikembalikan, STOP, frekuensinya disebut");
+        BenchRegion.Outcome rej63 = BenchRegion.Outcome.of(2, 63, false, pEdge);
+        check(!rej63.proven && rej63.restore && rej63.message.contains("tidak diterima"), "region tidak diterima firmware → tidak terbukti walau pita terbukti, dikembalikan");
+        check(!BenchRegion.Outcome.of(2, 63, true, null).proven, "bukti pita tidak dijalankan → tidak terbukti");
         BenchRegion.Outcome skip63 = BenchRegion.Outcome.skipped(-1, 63);
         check(!skip63.proven && !skip63.restore && skip63.message.contains("STOP"), "region asal tak terbaca → set dilewati: tidak terbukti, tidak ada yang dikembalikan");
-        check(BenchRegion.bandProven(true, Boolean.TRUE) && !BenchRegion.bandProven(true, null) && !BenchRegion.bandProven(true, Boolean.FALSE) && !BenchRegion.bandProven(false, Boolean.TRUE), "pemulihan dilewati HANYA bila diterima & pita true");
+        check(BenchRegion.bandProven(true, pEdge) && !BenchRegion.bandProven(true, p29) && !BenchRegion.bandProven(true, pOut) && !BenchRegion.bandProven(false, pEdge) && !BenchRegion.bandProven(true, null), "pemulihan dilewati HANYA bila diterima & bukti cakupan terbukti");
+        // (a2) M15 (review 18 Des): kode region butir 5 dibatasi ke kandidat tercatat
+        check(BenchRegion.candidate(63) && !BenchRegion.candidate(2) && !BenchRegion.candidate(8) && "63".equals(BenchRegion.candidatesText()) && BenchPlan.DEFAULT_REGION == 63, "kandidat tercatat = 63 (bawaan isian)");
+        check(BenchRegion.codeRefusal(63, false, "") == null && BenchRegion.codeRefusal(63, true, "") == null, "kandidat → boleh tanpa sakelar");
+        String c2 = BenchRegion.codeRefusal(2, false, "alasan panjang sekali");
+        check(c2 != null && c2.contains("bukan kandidat") && c2.contains("tidak memancar"), "kode 2 tanpa sakelar → ditolak (alasan saja tidak cukup)");
+        check(BenchRegion.codeRefusal(8, true, "pendek") != null && BenchRegion.codeRefusal(8, true, "         ").contains("≥ 10"), "sakelar tanpa alasan ≥ 10 huruf → ditolak");
+        check(BenchRegion.codeRefusal(8, true, " uji tabel FCC atas arahan PT Kubus ") == null && BenchRegion.codeRefusal(8, true, "0123456789") == null, "sakelar sadar + alasan ≥ 10 huruf → boleh");
         JSONObject d5 = new JSONObject(); ok63.write(d5);
         check(d5.getBoolean("region_proven") && d5.getBoolean("region_kept") && d5.getInt("region_proven_code") == 63 && d5.getString("region_message").contains("dibiarkan terpasang"), "data hasil eksplisit: region_proven/region_kept/kode/pesan");
         JSONObject d5b = new JSONObject(); out63.write(d5b);

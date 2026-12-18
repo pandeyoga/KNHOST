@@ -6,9 +6,11 @@ Status: **implementasi untuk pengujian laboratorium; belum diuji di U300 fisik m
 untuk operasional gate.**
 
 **0.5.2-lab (18 Des 2026, KNHOST, dibangun dari sumber):** perbaikan audit kesiapan U300 18 Des sebelum unit nyata
-disambung. **Uji meja hanya memancar pada pita yang terbukti** (B1): butir 5 dengan *izinkan set region* + tag — bila
-frekuensi terukur seluruhnya 920–923 MHz region **dibiarkan terpasang** dan tercatat terbukti untuk mode + sesi + boot
-itu; tanpa bacaan / ada frekuensi di luar pita → region asal dikembalikan, STOP. Butir pemancar lain (1/2/3/7, 8 bila
+disambung. **Uji meja hanya memancar pada pita yang terbukti** (B1): butir 5 dengan *izinkan set region* + tag pada kode
+kandidat tercatat (63; lain hanya dengan sakelar sadar + alasan, M15) — bukti 15 dtk dengan cakupan cukup (≥ 30 bacaan
+berfrekuensi, ≥ 5 frekuensi berbeda, sebaran ≥ 1,0 MHz, semuanya 920–923 MHz; C1) → region **dibiarkan terpasang** dan
+tercatat terbukti untuk mode + sesi + boot itu; cakupan kurang / ada frekuensi di luar pita → region asal dikembalikan,
+STOP. Kesimpulan pita tetap keputusan tim (K-RFID-05). Butir pemancar lain (1/2/3/7, 8 bila
 port dicentang) **ditolak sebelum inventory** bila region aktif ≠ region terbukti (tanpa sakelar pengecualian; bukti pita
 butir 5 = satu-satunya pancaran sebelum bukti). Daya uji meja maks **16 dBm** = batas konduksi bawaan agent (K10, dulu
 20). Uji host menulis fixture ke `tests/build/` (K7). Runbook lab: `docs/rfid/LAB_U300_LOKAL.md` (urutan baru & titik
