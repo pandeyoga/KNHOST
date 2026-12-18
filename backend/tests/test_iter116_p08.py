@@ -179,10 +179,13 @@ class TestRf11Rf14Rf15Print:
         assert "^FH_" in zpl, "label teks tidak pakai ^FH_"
         # Injeksi tidak boleh lolos verbatim (jika ada, pasti sudah di-escape)
         assert "^FS^FO0,0^FDINJECTED" not in zpl, "nama produk disuntik lolos tanpa escape!"
-        # Validasi ^RFW,H^FD<epc> cocok dgn tag.epc dari DB
+        # Validasi ^RFW,H^FD<epc> cocok dgn tag.epc dari DB — di payload connector (item job). PRN-ERP P6: UNDUHAN
+        # sengaja tanpa blok chip (kirim manual di samping connector = dua chip ber-EPC sama).
         tag = _run(DB.rfid_tags.find_one({"roll_id": roll_ids[0]}, {"_id": 0, "epc": 1}))
-        assert tag and tag["epc"] in zpl
-        assert f"^RFW,H^FD{tag['epc']}" in zpl, "EPC chip tidak persis sama di ^RFW,H"
+        jdoc = _run(DB.rfid_print_jobs.find_one({"id": job["id"]}, {"_id": 0, "items": 1}))
+        item_zpl = "\n".join(i.get("zpl", "") for i in jdoc["items"])
+        assert tag and f"^RFW,H^FD{tag['epc']}" in item_zpl, "EPC chip tidak persis sama di ^RFW,H"
+        assert "^RFW" not in zpl and "^FXTANPA CHIP" in zpl, "unduhan ZPL masih memuat perintah tulis chip"
 
         # RF-14: tag baru = pending_print; roll journey BUKAN tag_printed
         for rid in roll_ids:
