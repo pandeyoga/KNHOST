@@ -480,6 +480,7 @@ def test_stale_readback_is_flagged_and_never_fails_next_label(tmp_path, sim):
     assert ev2["stale_replies"] == [e1] and "basi" in ev2["detail"]
     assert job["items"][1]["results"][-1]["encode_status"] == "unknown"     # bukan "failed"
     assert ev3["stale_replies"] == [e2] and ev3["readback_epc"] == job["items"][2]["epc"]
+    assert "diabaikan" in ev3["detail"] and e2[-8:] in ev3["detail"]          # terlihat juga di ERP (detail)
     w.close()
 
 

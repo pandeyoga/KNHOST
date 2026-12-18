@@ -336,6 +336,12 @@ class ZplTcpPrinter:
             ev["foreign_replies"] = j["foreign"][:5]
         if j["stale"]:
             ev["stale_replies"] = j["stale"][:5]
+        if j["matched"] and (j["foreign"] or j["stale"]):
+            # ERP hanya menyimpan source/detail/readback_epc/... — tanda K3 juga ditulis di detail supaya terlihat
+            short = lambda xs: ", ".join(".." + x[-8:] if x else "kosong" for x in xs[:3])  # noqa: E731
+            ev["detail"] = "balasan ^HV lain di jendela label ini diabaikan" + (
+                f" · basi (label sebelumnya): {short(j['stale'])}" if j["stale"] else "") + (
+                f" · asing: {short(j['foreign'])}" if j["foreign"] else "")
 
     # ── mode hs ──
     def _await_outcome(self, sock: socket.socket, *, rfid: bool, epc: Optional[str], expected: Dict[str, Any],
@@ -434,13 +440,14 @@ class ZplTcpPrinter:
         print_status = "confirmed" if done else "unknown"
         if not done:
             if never_busy_idle:
-                ev["detail"] = ("printer tidak pernah terlihat sibuk dan tidak ada balasan — cetak TIDAK terbukti "
-                                "(periksa label fisik)")
+                why = ("printer tidak pernah terlihat sibuk dan tidak ada balasan — cetak TIDAK terbukti "
+                       "(periksa label fisik)")
             else:
-                ev["detail"] = ("koneksi printer putus sebelum hasil diketahui" if disconnected else
-                                "berhenti (connector dimatikan) sebelum hasil diketahui"
-                                if stop_cap is not None and time.monotonic() >= stop_cap - 0.05 else
-                                f"hasil tidak diketahui dalam batas waktu (status terakhir: {last_state})")
+                why = ("koneksi printer putus sebelum hasil diketahui" if disconnected else
+                       "berhenti (connector dimatikan) sebelum hasil diketahui"
+                       if stop_cap is not None and time.monotonic() >= stop_cap - 0.05 else
+                       f"hasil tidak diketahui dalam batas waktu (status terakhir: {last_state})")
+            ev["detail"] = why + (f" | {ev['detail']}" if ev.get("detail") else "")
         if not rfid:
             return Outcome(print_status, "not_applicable", ev)
         parts = list(j["parts"])
