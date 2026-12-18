@@ -188,7 +188,7 @@ def _probe(a: argparse.Namespace) -> int:
     host, port, lk = a.host, a.port, None
     if not host:
         try:
-            cfg = load(a.config)
+            cfg = load(a.config, need_keys=False)
         except ConfigError as e:
             print(f"Konfigurasi salah: {e} (atau pakai --host IP)", file=sys.stderr)
             return 2
@@ -309,7 +309,7 @@ def main(argv=None) -> int:
             return 2
         return _probe(a)
     try:
-        cfg = load(a.config)
+        cfg = load(a.config, need_keys=a.command != "ledger")
     except ConfigError as e:
         print(f"Konfigurasi salah: {e}", file=sys.stderr)
         return 2

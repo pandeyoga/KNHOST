@@ -117,7 +117,7 @@ def _num(p: dict, key: str, default: float, lo: float, hi: float) -> float:
     return v
 
 
-def _printer(p: dict, name: str, base_dir: str) -> PrinterConfig:
+def _printer(p: dict, name: str, base_dir: str, need_key: bool = True) -> PrinterConfig:
     if not p.get("host"):
         raise ConfigError("host (IP printer) wajib")
     try:
@@ -129,14 +129,20 @@ def _printer(p: dict, name: str, base_dir: str) -> PrinterConfig:
     mode = str(p.get("status_mode") or "hs").strip().lower()
     if mode not in STATUS_MODES:
         raise ConfigError(f"status_mode {mode!r} tidak dikenal (pilih: hs / none)")
-    return PrinterConfig(name=name, host=str(p["host"]), port=port, device_key=_read_key(p, base_dir),
+    try:
+        key = _read_key(p, base_dir)
+    except ConfigError:
+        if need_key:
+            raise
+        key = ""                      # `ledger`/`probe` tidak memakai key
+    return PrinterConfig(name=name, host=str(p["host"]), port=port, device_key=key,
                          connect_timeout_s=_num(p, "connect_timeout_s", 3.0, 0.2, 60),
                          io_timeout_s=_num(p, "io_timeout_s", 5.0, 0.2, 120),
                          status_mode=mode, settle_s=_num(p, "settle_s", 4.0, 0.5, 60),
                          not_ready_release_s=_num(p, "not_ready_release_s", 300.0, 30, 86400))
 
 
-def load(path: str) -> ConnectorConfig:
+def load(path: str, need_keys: bool = True) -> ConnectorConfig:
     try:
         with open(path, encoding="utf-8-sig") as fh:
             raw = json.load(fh)
@@ -144,14 +150,14 @@ def load(path: str) -> ConnectorConfig:
         raise ConfigError(f"Konfigurasi tidak terbaca: {e}")
     if not isinstance(raw, dict):
         raise ConfigError("Konfigurasi harus objek JSON")
-    return from_dict(raw, os.path.dirname(os.path.abspath(path)))
+    return from_dict(raw, os.path.dirname(os.path.abspath(path)), need_keys=need_keys)
 
 
 def data_dir_of(raw: dict, base_dir: str) -> str:
     return str(raw.get("data_dir") or os.path.join(base_dir, "data"))
 
 
-def from_dict(raw: dict, base_dir: str = ".") -> ConnectorConfig:
+def from_dict(raw: dict, base_dir: str = ".", need_keys: bool = True) -> ConnectorConfig:
     url = check_erp_url(raw.get("erp_url") or "")
     printers: List[PrinterConfig] = []
     errors: List[str] = []
@@ -172,7 +178,7 @@ def from_dict(raw: dict, base_dir: str = ".") -> ConnectorConfig:
             continue
         names.add(name.lower())
         try:
-            printers.append(_printer(p, name, base_dir))
+            printers.append(_printer(p, name, base_dir, need_keys))
         except ConfigError as e:
             errors.append(f"printer {name}: {e}")
     if not printers:

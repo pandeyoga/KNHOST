@@ -532,8 +532,11 @@ def test_config_http_only_for_lab_and_bad_printer_does_not_stop_others(monkeypat
     assert [p.name for p in cfg.printers] == ["B"]
     assert cfg.printers[0].status_mode == "none" and cfg.printers[0].settle_s == 3
     assert len(cfg.printer_errors) == 3 and "KN_KOSONG_UJI" in cfg.printer_errors[0]
+    only_a = {"erp_url": "https://x.id", "printers": [{"name": "A", "host": "h", "device_key_env": "KN_KOSONG_UJI"}]}
     with pytest.raises(ConfigError):
-        from_dict({"erp_url": "https://x.id", "printers": [{"name": "A", "host": "h", "device_key_env": "KN_KOSONG_UJI"}]})
+        from_dict(only_a)
+    # `ledger`/`probe` tidak butuh key: jendela PowerShell tanpa variabel key tetap bisa membaca ledger
+    assert from_dict(only_a, need_keys=False).printers[0].device_key == ""
 
 
 class _ErpHandler(BaseHTTPRequestHandler):
