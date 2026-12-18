@@ -133,6 +133,7 @@ def test_status_mode_none_confirms_only_matching_readback(tmp_path):
         ev = _ev(job, 0)
         assert ev["source"] == "printer_readback" and ev["readback_epc"] == job["items"][0]["epc"]
         assert ev["waited_s"] < 1.5                      # berhenti lebih awal begitu EPC label ini kembali
+        assert "DISIMPULKAN dari baca balik" in ev["detail"] and ev["print_inferred_from"] == "readback"   # M6
         assert erp.statuses(tjob["id"]) == ["unknown"]    # label teks tanpa bukti apa pun = tidak pasti
         assert sim.received == 4
         w.close()
@@ -566,7 +567,8 @@ class _ErpHandler(BaseHTTPRequestHandler):
             return self._send(200, "<html>portal</html>", "text/html")
         if self.path.endswith("/printer-agent/config"):
             return self._send(200, json.dumps({"device_code": "PRN-UJI", "warehouse_id": "wh_uji",
-                                               "capabilities": ["rfid"], "printer_profile": {"dpi": 203}}))
+                                               "capabilities": ["rfid"],
+                                               "printer_profile": {"dpi": 203, "label_height_mm": 22.0}}))
         return self._send(200, json.dumps({"ok": True}))
 
     def do_GET(self):  # noqa: N802
@@ -629,3 +631,172 @@ def test_erp_non_json_2xx_is_unavailable(http_erp):
     with pytest.raises(ErpError) as ei:
         c.claim(1)
     assert ei.value.status == 308 and ei.value.code == "REDIRECT"
+
+
+# ── Putaran ulasan independen 18 Des (review-kesiapan-alat.md): I1, I3, M1, M3, M5, M12, M17 ─────────────────────
+@pytest.mark.parametrize("mode", ["hs", "none"])
+def test_i1_rve_only_never_confirms_chip(tmp_path, mode):
+    """Profil hanya ^RVE: `_+,n_` tidak membawa EPC (balasan basi label lain tidak bisa dibedakan) → chip TIDAK pernah
+    terkonfirmasi; `_-,n_` hanya menurunkan ke gagal."""
+    sim = SimPrinter(print_delay_s=0.05, faults={"encode_fail": {2}, "status_mute": mode == "none"}).start()
+    try:
+        job = make_job(3, readback=False, rve=True)
+        erp = FakeErp([job], expected={"readback": False, "encode_result": True, "confirm_without_readback": False})
+        w = _worker(tmp_path, sim, erp, status_mode=mode, settle_s=1.0)
+        _drain(w, erp, job["id"])
+        assert erp.statuses(job["id"]) == ["unknown", "failed", "unknown"]
+        assert "^RVE tidak membawa EPC" in _ev(job, 0)["detail"]
+        assert job["items"][0]["results"][-1]["encode_status"] == "unknown"
+        w.close()
+    finally:
+        sim.stop()
+
+
+def test_i1_hv_plus_rve_confirms_only_through_matching_hv(tmp_path, sim):
+    sim.set_fault(encode_fail={2})
+    job = make_job(2, rve=True)
+    erp = FakeErp([job], expected={"readback": True, "encode_result": True, "confirm_without_readback": False})
+    w = _worker(tmp_path, sim, erp)
+    _drain(w, erp, job["id"])
+    assert erp.statuses(job["id"]) == ["confirmed", "failed"]
+    assert "^RVE melaporkan gagal" in _ev(job, 1)["detail"]
+    w.close()
+
+
+def test_m5_assume_written_ignored_for_rfid_in_hs_mode(tmp_path):
+    """E3 dulu: encode_report none + "anggap tertulis" → ketiganya confirmed termasuk VOID. Sekarang: tidak pasti."""
+    sim = SimPrinter(print_delay_s=0.05, faults={"encode_fail": {2}}).start()
+    try:
+        job = make_job(2, readback=False)
+        erp = FakeErp([job], expected={"readback": False, "encode_result": False, "confirm_without_readback": True})
+        w = _worker(tmp_path, sim, erp)
+        _drain(w, erp, job["id"])
+        assert erp.statuses(job["id"]) == ["unknown", "unknown"]
+        assert job["items"][0]["results"][-1]["print_status"] == "confirmed"     # cetak tetap dinilai dari ~HS
+        assert "anggap tertulis' diabaikan" in _ev(job, 1)["detail"]
+        w.close()
+    finally:
+        sim.stop()
+
+
+def test_i3_none_mode_breaker_halts_until_restart(tmp_path):
+    """Mode none, printer diam total (kertas habis / jeda): sesudah 2 label RFID tanpa balasan apa pun pengiriman
+    berhenti — tidak ada format menumpuk di buffer printer; alasan tampil di telemetri; restart = lanjut."""
+    sim = SimPrinter(print_delay_s=0.05, faults={"status_mute": True, "readback_mute": True}).start()
+    try:
+        job = make_job(4)
+        erp = FakeErp([job])
+        w = _worker(tmp_path, sim, erp, status_mode="none", settle_s=0.5)
+        out = _steps(w, 8)
+        assert out[:3] == ["claimed", "printed", "printed"] and out[3:] == ["halted"] * 5
+        assert sim.received == 2 and erp.calls.count("start") == 2
+        assert erp.statuses(job["id"]) == ["unknown", "unknown", "pending", "pending"]
+        assert w.ledger.job_state(job["id"], job["items"][0]["attempt_id"]) == "released"
+        last = erp.telemetry_log[-1]
+        assert last["connector"]["halted"] and "tanpa balasan" in last["connector"]["last_error"]
+        assert "tanpa balasan" in last["printer"]["detail"]
+        w.close()
+        sim.set_fault(readback_mute=False)       # operator memeriksa printer, lalu restart connector
+        w2 = _worker(tmp_path, sim, erp, status_mode="none", settle_s=1.5)
+        _drain(w2, erp, job["id"])
+        assert erp.statuses(job["id"]) == ["unknown", "unknown", "confirmed", "confirmed"] and sim.received == 4
+        w2.close()
+    finally:
+        sim.stop()
+
+
+def test_m1_blocked_instance_never_touches_printer_then_resumes(tmp_path, sim):
+    job = make_job(1)
+    erp = FakeErp([job])
+    erp.instance_blocked = True
+    w = _worker(tmp_path, sim, erp)
+    assert w.step() == "instance_blocked" and w.instance_blocked
+    conns = sim.connections
+    time.sleep(0.4)                                   # interval telemetri uji (0,3 dtk) terlewati
+    assert _steps(w, 5, sleep=0.1) == ["instance_blocked"] * 5
+    assert sim.connections == conns                    # tidak ada probe ~HS/~HQES ke printer instance lain
+    erp.instance_blocked = False
+    _drain(w, erp, job["id"])
+    assert erp.statuses(job["id"]) == ["confirmed"] and not w.instance_blocked
+    w.close()
+
+
+def _started_not_sent(w, erp, job):
+    """Item 1: start diterima ERP, ledger STARTED (belum SENDING), lease lokal sempat habis."""
+    att, iid = job["lease"]["attempt_id"], job["items"][0]["item_id"]
+    w.ledger.transition(job["id"], iid, att, L.INTENT)
+    erp.start(job["id"], att, [iid], 1)
+    w.ledger.transition(job["id"], iid, att, L.STARTED)
+    w.ledger.set_lease(job["id"], att, "2020-01-01T00:00:00+00:00")
+    return att, iid
+
+
+def test_m3_attempt_check_flag_blocks_started_item_until_check_succeeds(tmp_path, sim):
+    """ERP putus > lease, operator memutus item STARTED (belum terkirim). Renew berhasil tetapi GET status attempt
+    gagal: tanda `needs_check` (durable) menahan semua label sampai status attempt diterapkan — label itu tidak
+    pernah dicetak."""
+    job = make_job(2)
+    erp = FakeErp([job])
+    w = _worker(tmp_path, sim, erp)
+    assert w.step() == "claimed"
+    att, iid = _started_not_sent(w, erp, job)
+    erp.resolve(job["id"], iid, "failed")
+    erp.inject_once["attempt"] = ErpUnavailable("timeout baca status attempt")
+    assert w.step() == "lease_wait"
+    assert w.ledger.active_job()["needs_check"] == 1 and sim.received == 0
+    _drain(w, erp, job["id"])
+    assert sim.received == 1 and job["items"][0]["epc"] not in sim.printed_epcs()
+    assert w.ledger.item(job["id"], iid, att)["state"] == L.SKIPPED
+    assert erp.statuses(job["id"]) == ["failed", "confirmed"]
+    w.close()
+
+
+def test_m17_started_not_sent_item_reported_never_sent_when_job_stops(tmp_path, sim):
+    job = make_job(2)
+    erp = FakeErp([job])
+    w = _worker(tmp_path, sim, erp)
+    assert w.step() == "claimed"
+    _started_not_sent(w, erp, job)
+    erp.inject_once["renew"] = ErpError(409, "JOB_CLOSED", "Job sudah ditutup")
+    assert w.step() == "lease_lost"
+    r = job["items"][0]["results"][-1]
+    assert (r["print_status"], r["encode_status"]) == ("failed", "failed")
+    assert r["evidence"]["error_code"] == "never_sent" and "TIDAK dikirim" in r["evidence"]["detail"]
+    assert erp.statuses(job["id"]) == ["failed", "pending"] and sim.received == 0
+    assert not w.ledger.pending_results()
+    w.close()
+
+
+def test_m12_probe_refuses_chip_lock_and_power_commands_and_host_checks_lock(tmp_path, sim, capsys):
+    base = ["probe", "--host", "127.0.0.1", "--port", str(sim.port)]
+    for cmd in ("^XA^RZ1234ABCD^XZ", "^XA^RL,L,E^XZ", "^XA^RB96,8,3,3,24,20,38^XZ", "^XA^rw25,25^XZ"):
+        assert main(base + ["--perintah", cmd]) == 2, cmd
+        assert "DITOLAK" in capsys.readouterr().err
+    assert sim.received == 0
+    cfgp = tmp_path / "config.json"
+    cfgp.write_text(json.dumps({"erp_url": "http://localhost:8001", "data_dir": str(tmp_path / "data"), "printers": [
+        {"name": "P1", "host": "127.0.0.1", "port": sim.port, "device_key": "dk_x"}]}), encoding="utf-8")
+    lk = SingleInstanceLock(str(tmp_path / "data" / "P1" / "connector.lock"))
+    lk.acquire()
+    try:
+        assert main(["probe", "--config", str(cfgp), "--host", "127.0.0.1", "--perintah", "~HS"]) == 2
+        assert "connector sedang berjalan" in capsys.readouterr().err
+    finally:
+        lk.release()
+    no_cfg = ["probe", "--config", str(tmp_path / "tidak-ada.json")] + base[1:]
+    assert main(no_cfg + ["--perintah", "~HS", "--tunggu", "0.4"]) == 0
+    cap = capsys.readouterr()
+    assert "PERINGATAN" in cap.err and "repr:" in cap.out
+
+
+def test_check_warns_dpi_and_label_length_like_real_cp30en(tmp_path, http_erp, capsys):
+    """CP30EN nyata: ~HI "CP30,V20.00.17,12,…" (300 dpi), ~HS panjang 241 titik ≈ 20,4 mm; profil 203 dpi 22 mm."""
+    sim = SimPrinter(print_delay_s=0.05, dpi=300, label_dots=241).start()
+    try:
+        cfg = _cfg_file(tmp_path, sim, http_erp.server_address[1])
+        assert main(["check", "--config", cfg]) == 0
+        out = capsys.readouterr().out
+        assert "printer 300 dpi (~HI), profil ERP 203 dpi" in out
+        assert "241 titik ≈ 20.4 mm, profil 22.0 mm" in out
+    finally:
+        sim.stop()

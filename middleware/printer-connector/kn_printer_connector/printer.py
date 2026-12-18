@@ -95,6 +95,12 @@ def _safe(cb: Optional[Callable[..., Any]], *args: Any) -> Optional[str]:
     return None
 
 
+def _note(ev: Dict[str, Any], msg: str, first: bool = False) -> None:
+    """Tambah keterangan ke `detail` bukti tanpa menimpa yang sudah ada (ERP menyimpan `detail` ≤ 300 huruf)."""
+    cur = ev.get("detail")
+    ev["detail"] = msg if not cur else (f"{msg} | {cur}" if first else f"{cur} | {msg}")
+
+
 def judge_readback(hv: List[str], rv: List[Dict[str, Any]], epc: Optional[str], *, want_hv: bool, want_rv: bool,
                    recent_epcs: Optional[List[str]] = None) -> Dict[str, Any]:
     """K3 — nilai SEMUA balasan di jendela label, bukan hanya yang pertama.
@@ -102,7 +108,9 @@ def judge_readback(hv: List[str], rv: List[Dict[str, Any]], epc: Optional[str], 
     · EPC yang diharapkan ada di daftar ^HV → chip terkonfirmasi; balasan lain dicatat sebagai asing.
     · Tidak ada yang cocok: balasan yang sama dengan EPC label sebelumnya (`recent_epcs`) = basi → tidak dinilai;
       sisanya (kosong / EPC lain) = chip gagal / berisi EPC lain.
-    Kembalian: {"parts": [...], "foreign": [...], "stale": [...], "matched": bool, "any": bool}
+    · I1 — `^RVE` (`_+,n_`/`_-,n_`) TIDAK membawa EPC, jadi balasan basi label lain tidak bisa dibedakan: ia hanya boleh
+      MENURUNKAN hasil ke `failed` (ada `-` di jendela), tidak pernah mengonfirmasi chip. Profil `rv` saja = `unknown`.
+    Kembalian: {"parts": [...], "foreign": [...], "stale": [...], "matched": bool, "any": bool, "rv_failed": bool}
     """
     want = (epc or "").upper()
     recent = {e.upper() for e in (recent_epcs or []) if e and e.upper() != want}
@@ -119,10 +127,11 @@ def judge_readback(hv: List[str], rv: List[Dict[str, Any]], epc: Optional[str], 
             parts.append("confirmed")
         else:
             parts.append("failed" if foreign else "unknown")
-    if want_rv:   # ^RVE tidak membawa EPC → balasan basi tidak bisa dibedakan; yang terakhir dinilai
-        parts.append(("confirmed" if rv[-1].get("ok") else "failed") if rv else "unknown")
+    rv_failed = bool(want_rv and any(not r.get("ok") for r in rv))
+    if rv_failed:
+        parts.append("failed")
     return {"parts": parts, "foreign": foreign, "stale": stale, "matched": matched,
-            "any": bool(hv or rv)}
+            "any": bool(hv or rv), "rv_failed": rv_failed}
 
 
 def _encode(parts: List[str]) -> str:
@@ -294,32 +303,39 @@ class ZplTcpPrinter:
         hv, rv = zs.parse_hv(replies), zs.parse_rv(replies)
         ev: Dict[str, Any] = {"source": "status_mode_none", "status_mode": "none", "printer_state": "unknown",
                               "busy_observed": None, "duplicate_replies": len(hv) > 1 or len(rv) > 1,
-                              "waited_s": round(time.monotonic() - sent_at, 2)}
+                              "waited_s": round(time.monotonic() - sent_at, 2),
+                              "no_reply": not (hv or rv)}       # I3: pemutus menghitung label tanpa balasan apa pun
         if cb_errors:
             ev["callback_errors"] = cb_errors[:3]
         if disconnected:
             ev["disconnected"] = True
         if not rfid:
-            ev["detail"] = ("mode status none: label teks/QR tanpa bukti apa pun dari printer — cetak TIDAK "
-                            "terkonfirmasi; periksa label fisik")
+            _note(ev, "mode status none: label teks/QR tanpa bukti apa pun dari printer — cetak TIDAK "
+                      "terkonfirmasi; periksa label fisik", first=True)
             return Outcome("unknown", "not_applicable", ev)
         j = judge_readback(hv, rv, epc, want_hv=want_hv, want_rv=want_rv, recent_epcs=recent_epcs)
         self._attach_readback(ev, epc, rv, j)
         enc = _encode(j["parts"])
-        fresh = bool(j["matched"] or j["foreign"] or (rv and want_rv))
-        # cetak terkonfirmasi hanya dengan bukti dari printer untuk label INI (balasan RFID yang bukan basi)
+        # cetak terkonfirmasi hanya dengan balasan ^HV label INI (cocok / asing, bukan basi). ^RVE bukan bukti cetak.
+        fresh = bool(j["matched"] or j["foreign"])
         print_status = "confirmed" if fresh else "unknown"
-        if not j["parts"]:
-            note = "laporan encode tidak diminta profil" if not (want_hv or want_rv) else ""
-            ev["detail"] = ("mode status none: tanpa balasan ^HV/^RVE — cetak & chip TIDAK terkonfirmasi"
-                            + (f" ({note})" if note else "") + "; verifikasi dengan C5")
-            if expected.get("confirm_without_readback"):
-                ev["detail"] += " | 'anggap tertulis' diabaikan pada mode none"
+        if fresh:
+            ev["print_inferred_from"] = "readback"
+            _note(ev, "mode status none: cetak DISIMPULKAN dari baca balik ^HV (printer tidak ditanya status) — label "
+                      "fisik belum tentu keluar (mis. ribbon habis); periksa label", first=True)
+        if enc == "failed":
+            _note(ev, "encode gagal / EPC baca balik berbeda — label VOID atau tidak keluar, musnahkan sesuai SOP",
+                  first=True)
         elif enc == "unknown":
-            ev["detail"] = ("mode status none: tidak ada balasan ^HV untuk EPC label ini dalam "
-                            f"{self.settle_s:g} dtk — cetak & chip TIDAK terkonfirmasi; verifikasi dengan C5")
-        elif enc == "failed":
-            ev["detail"] = "encode gagal / EPC baca balik berbeda — label VOID, musnahkan sesuai SOP"
+            if want_hv:
+                why = f"tidak ada balasan ^HV untuk EPC label ini dalam {self.settle_s:g} dtk"
+            elif want_rv:
+                why = "profil hanya ^RVE — ^RVE tidak membawa EPC, chip hanya terkonfirmasi lewat ^HV"
+            else:
+                why = "laporan encode tidak diminta profil"
+            _note(ev, f"mode status none: {why} — cetak & chip TIDAK terkonfirmasi; verifikasi dengan C5", first=True)
+        if expected.get("confirm_without_readback"):
+            _note(ev, "'anggap tertulis' diabaikan untuk label RFID")
         return Outcome(print_status, enc, ev)
 
     @staticmethod
@@ -339,9 +355,9 @@ class ZplTcpPrinter:
         if j["matched"] and (j["foreign"] or j["stale"]):
             # ERP hanya menyimpan source/detail/readback_epc/... — tanda K3 juga ditulis di detail supaya terlihat
             short = lambda xs: ", ".join(".." + x[-8:] if x else "kosong" for x in xs[:3])  # noqa: E731
-            ev["detail"] = "balasan ^HV lain di jendela label ini diabaikan" + (
+            _note(ev, "balasan ^HV lain di jendela label ini diabaikan" + (
                 f" · basi (label sebelumnya): {short(j['stale'])}" if j["stale"] else "") + (
-                f" · asing: {short(j['foreign'])}" if j["foreign"] else "")
+                f" · asing: {short(j['foreign'])}" if j["foreign"] else ""))
 
     # ── mode hs ──
     def _await_outcome(self, sock: socket.socket, *, rfid: bool, epc: Optional[str], expected: Dict[str, Any],
@@ -407,9 +423,10 @@ class ZplTcpPrinter:
                 seen_busy, idle_seen_at = True, None
                 continue
             # ~HS bisa dijawab SEBELUM format diterima printer → "diam" palsu (A3). Selesai hanya bila printer pernah
-            # terlihat sibuk atau balasan RFID datang (K4); diam tanpa keduanya → cetak TIDAK terkonfirmasi.
+            # terlihat sibuk atau balasan ^HV label ini datang (K4); diam tanpa keduanya → cetak TIDAK terkonfirmasi.
+            # ^RVE tidak membawa EPC → tidak pernah dipakai sebagai bukti cetak (I1).
             idle_seen_at = idle_seen_at or t
-            if (want_hv or want_rv) and got and (seen_busy or t - sent_at > 1.0):
+            if (want_hv or want_rv) and got and (seen_busy or (want_hv and got_hv and t - sent_at > 1.0)):
                 done = True
                 break
             if not (want_hv or want_rv) and seen_busy:
@@ -447,17 +464,20 @@ class ZplTcpPrinter:
                        "berhenti (connector dimatikan) sebelum hasil diketahui"
                        if stop_cap is not None and time.monotonic() >= stop_cap - 0.05 else
                        f"hasil tidak diketahui dalam batas waktu (status terakhir: {last_state})")
-            ev["detail"] = why + (f" | {ev['detail']}" if ev.get("detail") else "")
+            _note(ev, why, first=True)
         if not rfid:
             return Outcome(print_status, "not_applicable", ev)
-        parts = list(j["parts"])
-        if not parts:
-            parts.append("confirmed" if done and expected.get("confirm_without_readback") else "unknown")
-        enc = _encode(parts)
+        # M5 — chip label RFID hanya terkonfirmasi lewat ^HV yang cocok EPC; "anggap tertulis" diabaikan (pertahanan
+        # berlapis: dengan mode galat P/E printer bisa jeda lalu diam lagi sesudah VOID → bukan bukti chip).
+        enc = _encode(list(j["parts"]))
+        if expected.get("confirm_without_readback"):
+            _note(ev, "'anggap tertulis' diabaikan untuk label RFID")
+        if want_rv and not want_hv and enc == "unknown":
+            _note(ev, "profil hanya ^RVE — ^RVE tidak membawa EPC, chip hanya terkonfirmasi lewat ^HV")
         if enc == "failed":
-            ev["detail"] = (ev.get("detail", "") + " | encode gagal / EPC baca balik berbeda — label VOID, musnahkan "
-                            "sesuai SOP").strip(" |")
+            _note(ev, "encode gagal / EPC baca balik berbeda" + (" / ^RVE melaporkan gagal" if j["rv_failed"] else "")
+                  + " — label VOID atau tidak keluar, musnahkan sesuai SOP")
         elif enc == "unknown" and j["stale"]:
-            ev["detail"] = (ev.get("detail", "") + " | hanya balasan basi label sebelumnya — chip label ini tidak "
-                            "pasti").strip(" |")
+            _note(ev, "hanya balasan basi label sebelumnya — chip label ini tidak pasti")
+        ev["no_reply"] = not (hv or rv)
         return Outcome(print_status, enc, ev)

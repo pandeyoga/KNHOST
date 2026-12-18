@@ -5,11 +5,13 @@ Layanan kecil di **PC gudang** (Windows) yang menghubungkan ERP Kain Nusantara (
 ZPL ke printer lewat **TCP 9100**, membaca status/hasil printer, mencatat semuanya di **ledger SQLite lokal**, lalu
 melaporkan **hasil per label** ke ERP.
 
-> **Status: disiapkan TANPA perangkat (versi `0.2.0-kesiapan`).** Semua perintah RFID ZPL (`^RS`, `^RFW,H`,
-> `^RFR`+`^HV`, `^RVE`) dan format balasan status (`~HS`, `~HQES`, `~HI`) diambil dari bahasa ZPL Zebra dan **belum
-> terbukti di CP30EN**. Uji meja pertama: ikuti **`docs/rfid/LAB_CP30EN_LOKAL.md`** (probe mentah dulu, baru
-> connector). Bila printer tidak menjawab `~HS`, pakai `status_mode: "none"` (lihat di bawah) — connector tetap
-> mencetak, tetapi tidak pernah menyatakan sukses tanpa bukti.
+> **Status (versi `0.2.0-kesiapan`).** Uji alat 18 Des 2026: CP30EN (firmware V20.00.17, 300 dpi) **menjawab `~HI`,
+> `~HS` (tiga bingkai Zebra) dan `~HQES`** lewat TCP 9100, dan connector menafsirkannya `ready` dengan benar → mode
+> **`status_mode: "hs"` = jalur utama**. Perintah RFID ZPL (`^RS`, `^RFW,H`, `^RFR`+`^HV`) didukung SDK resmi Chainway
+> tetapi **balasan `^HV` di unit ini belum terbukti**. Uji meja: **`docs/rfid/LAB_CP30EN_LOKAL.md`**. Mode
+> `"none"` hanya cadangan. **Urutan produksi: deploy ERP baru dulu, baru connector 0.2.0** (connector ini mengikuti
+> kontrak ERP baru: 404 `JOB_NOT_FOUND`, revisi di status attempt; terhadap ERP lama hasil job gudang lain dianggap
+> "perangkat ditolak" dan antrean tertahan).
 
 ## Cara kerja (singkat)
 
@@ -30,9 +32,10 @@ Prinsip keselamatan:
 - **Tanpa izin ERP, tidak ada label baru dimulai** (start barrier). Internet putus atau perangkat ditolak ERP
   (key salah / dinonaktifkan) → antrean **tertahan**; hasil yang sudah ada **tetap disimpan** di ledger dan dikirim
   ulang (id hasil sama) saat tersambung / aktif lagi.
-- **Socket terkirim ≠ tercetak.** Cetak terkonfirmasi hanya bila printer terlihat sibuk lalu diam (atau balasan RFID
-  label itu datang); chip terkonfirmasi hanya bila baca balik EPC sama dengan ERP (atau laporan encode `+`). Selain itu
-  → gagal / tidak pasti.
+- **Socket terkirim ≠ tercetak.** Cetak terkonfirmasi hanya bila printer terlihat sibuk lalu diam (atau balasan `^HV`
+  label itu datang). **Chip terkonfirmasi HANYA bila baca balik `^HV` sama dengan EPC ERP** — `^RVE` (`_+,n_`) tidak
+  membawa EPC sehingga tidak pernah mengonfirmasi (hanya `_-,n_` yang menurunkan ke gagal), dan "anggap tertulis" di
+  profil diabaikan untuk label RFID. Selain itu → gagal / tidak pasti.
 - **Printer tidak siap → tidak mengklaim job** (job tetap tersedia untuk printer lain). Tidak siap lebih dari
   `not_ready_release_s` (bawaan 5 menit) sebelum label pertama job dimulai → klaim dilepas.
 - **Satu instance per printer**: kunci berkas lokal + ERP menolak klaim baru dari instance kedua dengan key sama
@@ -59,8 +62,9 @@ Prinsip keselamatan:
 | `printers[].name` | nama unik (huruf/angka `. _ -`, maks 40) — juga nama folder ledger |
 | `printers[].host`, `port` | IP printer, 9100 |
 | `printers[].device_key_env` / `device_key_file` | key printer dari variabel lingkungan / berkas ber-ACL (`device_key` langsung hanya untuk uji) |
-| `printers[].status_mode` | `"hs"` (bawaan): `~HS`/`~HQES` sebelum & selama cetak. `"none"`: printer TIDAK ditanya status apa pun (`~HS/~HQES/~HI`); kesiapan = port TCP terbuka; sesudah kirim, balasan dibaca selama `settle_s`; **chip terkonfirmasi hanya bila balasan `^HV` cocok EPC**, tanpa bukti apa pun → cetak & chip **tidak pasti**. Label teks/QR pada mode `none` selalu tidak pasti. Pakai `none` hanya bila probe membuktikan printer tidak menjawab `~HS` |
+| `printers[].status_mode` | `"hs"` (bawaan, **jalur utama** — CP30EN terbukti menjawab): `~HS`/`~HQES` sebelum & selama cetak. `"none"` (cadangan): printer TIDAK ditanya status apa pun (`~HS/~HQES/~HI`); kesiapan = port TCP terbuka; sesudah kirim, balasan dibaca selama `settle_s`; **chip terkonfirmasi hanya bila balasan `^HV` cocok EPC**, dan **cetak hanya DISIMPULKAN dari baca balik itu** (label fisik belum tentu keluar, mis. ribbon habis); tanpa bukti apa pun → cetak & chip **tidak pasti**. Label teks/QR pada mode `none` selalu tidak pasti. Connector tidak melihat jeda/kertas habis — lihat `none_max_silent` |
 | `printers[].settle_s` | jeda tetap per label pada mode `none` (bawaan 4 dtk) |
+| `printers[].none_max_silent` | pemutus mode `none`: sesudah sekian label RFID berturut **tanpa balasan apa pun** (bawaan 2) job dihentikan lokal dan **tidak ada label/klaim baru sampai connector di-restart**; alasannya tampil di log, `last_error` dan kartu printer ERP. Sebelum restart: periksa printer dan kosongkan buffernya (matikan-nyalakan) |
 | `printers[].not_ready_release_s` | lepas klaim bila printer tidak siap selama ini dan belum ada label job itu dimulai (bawaan 300 dtk) |
 | `printers[].connect_timeout_s`, `io_timeout_s` | batas waktu TCP (bawaan 3 / 5 dtk) |
 
@@ -76,7 +80,7 @@ Dari folder `printer-connector` (di repo tambahkan `-B` supaya tidak ada `__pyca
 | `python -m kn_printer_connector check --config …` | ERP (GET config **dan** POST telemetri), status tiap printer, `~HI` — tanpa mencetak. Bila connector sedang jalan untuk printer itu, printer **tidak** dihubungi (satu koneksi saja) |
 | `python -m kn_printer_connector run --config …` | jalankan connector (dipakai layanan). **Jangan** dijalankan manual bersamaan dengan layanan |
 | `python -m kn_printer_connector ledger --config …` | ringkasan ledger + 30 kejadian terakhir per printer (tidak butuh key) |
-| `python -m kn_printer_connector probe --config … --perintah "~HS"` | kirim SATU perintah ke printer, cetak balasan mentah (`repr` + heksa) + tafsiran format Zebra. `--berkas uji.zpl` mengirim berkas ZPL; berkas berisi `^RFW` (tulis chip) **ditolak** kecuali `--izinkan-tulis-chip`. `--tunggu 10` untuk balasan RFID. `--host IP` tanpa config. Ditolak bila connector sedang memegang printer itu |
+| `python -m kn_printer_connector probe --config … --perintah "~HS"` | kirim SATU perintah ke printer, cetak balasan mentah (`repr` + heksa) + tafsiran format Zebra (termasuk dpi dari `~HI` dan panjang label terukur dari `~HS`). `--berkas uji.zpl` mengirim berkas ZPL; isi yang menulis/mengubah chip atau setelan RFID (`^RFW`, `^WT`, `^RZ`/`^RL` password & kunci memori — bisa permanen, `^RB`, `^RW`) **ditolak** kecuali `--izinkan-tulis-chip`. `--tunggu 10` untuk balasan RFID. Ditolak bila connector sedang memegang printer itu — juga dengan `--host IP` bila config memuat printer ber-IP itu; tanpa config yang cocok `--host` memberi peringatan |
 | `python -m kn_printer_connector version` | versi |
 
 `check`/`ledger` terhadap ledger layanan (milik SYSTEM di ProgramData) dijalankan dari **PowerShell Administrator**.
@@ -100,7 +104,8 @@ Variabel key NSSM hanya berlaku untuk layanan: untuk `check` di jendela PowerShe
    python -m kn_printer_connector check --config C:\ProgramData\KN-Printer-Connector\config.json
    ```
    Harus: `ERP ok — device …`, `ERP telemetri (POST) ok`, `printer: ready` (mode `hs`) atau `printer: unknown
-   status_mode none …` (mode `none`).
+   status_mode none …` (mode `none`). `check` juga memperingatkan bila dpi printer (`~HI`) atau panjang label terukur
+   (`~HS`) tidak cocok dengan profil ERP.
 6. Atur **profil printer** di ERP (*Tag RFID → Antrean Printer → Profil & kalibrasi*, admin): dpi, geser, posisi
    inlay (`^RS`), laporan encode. Jangan menyalakan "tanpa laporan encode, anggap tertulis".
 
@@ -151,7 +156,9 @@ di variabel lingkungan sistem). Skrip mengulang connector bila berhenti.
 | Operator membatalkan label yang belum dicetak (**Batalkan** di ERP) | connector menerima perubahan revisi, label yang dibatalkan dilewati, sisa job lanjut | — |
 | PC mati/restart di tengah cetak | saat hidup lagi: label yang terkirim tanpa hasil → "tidak pasti", **tidak dicetak ulang** | tinjau di ERP (pindai label dengan C5) |
 | Encode gagal (VOID) | label dilaporkan **gagal** | musnahkan label VOID; di ERP pilih *Cetak ulang dengan EPC baru* |
-| Dua connector memakai key sama | instance kedua mendapat `instance_blocked`: peringatan "Instance lain memakai key printer ini …", tidak mencetak | hentikan salah satu |
+| Dua connector memakai key sama | instance kedua mendapat `instance_blocked`: peringatan "Instance lain memakai key printer ini …", tidak mencetak dan **tidak menghubungi printer** | hentikan salah satu |
+| Mode `none`: printer tidak membalas apa pun (2 label RFID berturut) | job dihentikan, tidak ada label baru sampai restart; kartu printer ERP menulis alasannya | periksa printer (kertas/ribbon/jeda), **kosongkan buffer printer** (matikan-nyalakan) **sebelum** memilih "Cetak ulang EPC baru" di ERP, lalu restart connector |
+| Job dihentikan saat label sudah di-start tetapi belum dikirim | label itu dilaporkan **gagal, `never_sent`** (chip tidak ditulis) | cetak ulang dengan EPC baru |
 
 **Cetak ulang teks** (teks rusak, chip baik) dan **ganti tag** (EPC baru) dibuat di ERP; connector hanya menjalankan
 job yang diterbitkan ERP — ia tidak pernah membuat EPC atau memutuskan cetak ulang sendiri.

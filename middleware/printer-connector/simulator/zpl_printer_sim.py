@@ -38,8 +38,10 @@ _TILDE = ("~HQES", "~HS", "~HI", "~JA")
 
 class SimPrinter:
     def __init__(self, host: str = "127.0.0.1", port: int = 0, dpi: int = 203, print_delay_s: float = 0.15,
-                 faults: Optional[Dict[str, Any]] = None, model: str = "CP30-SIM"):
+                 faults: Optional[Dict[str, Any]] = None, model: str = "CP30-SIM", label_dots: Optional[int] = None):
         self.host, self.port, self.dpi, self.delay, self.model = host, port, dpi, print_delay_s, model
+        # panjang label terukur (~HS kolom ke-4). CP30EN nyata 18 Des: 241 titik @300 dpi (≈ 20,4 mm)
+        self.label_dots = label_dots or (176 if dpi == 203 else 260)
         self.faults: Dict[str, Any] = dict(faults or {})
         self.cv = threading.Condition()
         self.queue: Deque[Tuple[int, str, Any]] = deque()
@@ -121,7 +123,7 @@ class SimPrinter:
             if self.faults.get("never_busy"):
                 in_buf = remaining = 0
             paused = 1 if (self.paused or self.paper_out) else 0
-            f1 = f"030,{1 if self.paper_out else 0},{paused},0176,{in_buf:03d},0,0,0,000,0,0,0"
+            f1 = f"030,{1 if self.paper_out else 0},{paused},{self.label_dots:04d},{in_buf:03d},0,0,0,000,0,0,0"
             f2 = f"000,0,{1 if self.head_open else 0},0,0,2,6,0,{remaining:08d},1,000"
         return f"{STX}{f1}{ETX}\r\n{STX}{f2}{ETX}\r\n{STX}1234,0{ETX}\r\n"
 
@@ -182,7 +184,8 @@ class SimPrinter:
                 elif cmd == "~HQES":
                     self._send(conn, alive, self._hqes())
                 elif cmd == "~HI":
-                    self._send(conn, alive, f"{STX}{self.model},V0.1-SIM,{self.dpi},8192KB{ETX}\r\n")
+                    dpmm = {203: 8, 300: 12, 600: 24}.get(self.dpi, 8)   # seperti Zebra/CP30EN: titik per mm
+                    self._send(conn, alive, f"{STX}{self.model},V0.1-SIM,{dpmm},8192KB{ETX}\r\n")
                 elif cmd == "~JA":
                     with self.cv:
                         self.queue.clear()

@@ -36,6 +36,8 @@ class PrinterConfig:
     settle_s: float = 4.0
     # P10: printer tidak siap lebih lama dari ini dan belum ada label job itu yang dimulai → klaim dilepas
     not_ready_release_s: float = 300.0
+    # I3: mode none — label RFID berturut tanpa balasan APA PUN dari printer sebelum pengiriman dihentikan
+    none_max_silent: int = 2
 
     def masked_key(self) -> str:
         return ("…" + self.device_key[-4:]) if self.device_key else "(kosong)"
@@ -139,7 +141,8 @@ def _printer(p: dict, name: str, base_dir: str, need_key: bool = True) -> Printe
                          connect_timeout_s=_num(p, "connect_timeout_s", 3.0, 0.2, 60),
                          io_timeout_s=_num(p, "io_timeout_s", 5.0, 0.2, 120),
                          status_mode=mode, settle_s=_num(p, "settle_s", 4.0, 0.5, 60),
-                         not_ready_release_s=_num(p, "not_ready_release_s", 300.0, 30, 86400))
+                         not_ready_release_s=_num(p, "not_ready_release_s", 300.0, 30, 86400),
+                         none_max_silent=int(_num(p, "none_max_silent", 2, 1, 50)))
 
 
 def load(path: str, need_keys: bool = True) -> ConnectorConfig:
