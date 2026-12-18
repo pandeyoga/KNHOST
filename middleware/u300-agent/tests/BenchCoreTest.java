@@ -43,6 +43,57 @@ public class BenchCoreTest {
         check(BenchPorts.confirmationToken(true, "", bootA) == null && BenchPorts.confirmationToken(true, runA, null) == null && BenchPorts.confirmationToken(true, null, "") == null, "run/boot kosong → tanpa token");
         check(!BenchPorts.confirmed(null, true, runA, null) && !BenchPorts.confirmed(devTok, true, null, bootA), "run/boot tak diketahui → tidak pernah dikonfirmasi");
 
+        // ---- B1 (audit 18 Des): butir pemancar hanya pada region terbukti 920–923 MHz di mode + sesi + boot ini
+        // (a) bukti pita butir 5 → keputusan simpan/kembalikan region
+        BenchRegion.Outcome ok63 = BenchRegion.Outcome.of(2, 63, true, Boolean.TRUE);
+        check(ok63.proven && !ok63.restore && ok63.wanted == 63, "pita seluruhnya 920–923 → terbukti, region TIDAK dikembalikan");
+        check(ok63.message.contains("Region 63 terbukti 920–923 MHz dan dibiarkan terpasang"), "pesan layar: terbukti & dibiarkan terpasang");
+        BenchRegion.Outcome nil63 = BenchRegion.Outcome.of(2, 63, true, null);
+        check(!nil63.proven && nil63.restore && nil63.message.contains("STOP") && nil63.message.contains("K-RFID-05") && nil63.message.contains("tidak ada frekuensi"), "tanpa bacaan (null) → tidak terbukti, region asal dikembalikan, STOP");
+        BenchRegion.Outcome out63 = BenchRegion.Outcome.of(2, 63, true, Boolean.FALSE);
+        check(!out63.proven && out63.restore && out63.message.startsWith("Pita belum terbukti / di luar 920–923 MHz — STOP, jangan lanjut butir pemancar, catat di KEPUTUSAN K-RFID-05") && out63.message.contains("di luar 920–923"), "frekuensi di luar pita (false) → dikembalikan, STOP");
+        BenchRegion.Outcome rej63 = BenchRegion.Outcome.of(2, 63, false, Boolean.TRUE);
+        check(!rej63.proven && rej63.restore && rej63.message.contains("tidak diterima"), "region tidak diterima firmware → tidak terbukti walau pita true, dikembalikan");
+        BenchRegion.Outcome skip63 = BenchRegion.Outcome.skipped(-1, 63);
+        check(!skip63.proven && !skip63.restore && skip63.message.contains("STOP"), "region asal tak terbaca → set dilewati: tidak terbukti, tidak ada yang dikembalikan");
+        check(BenchRegion.bandProven(true, Boolean.TRUE) && !BenchRegion.bandProven(true, null) && !BenchRegion.bandProven(true, Boolean.FALSE) && !BenchRegion.bandProven(false, Boolean.TRUE), "pemulihan dilewati HANYA bila diterima & pita true");
+        JSONObject d5 = new JSONObject(); ok63.write(d5);
+        check(d5.getBoolean("region_proven") && d5.getBoolean("region_kept") && d5.getInt("region_proven_code") == 63 && d5.getString("region_message").contains("dibiarkan terpasang"), "data hasil eksplisit: region_proven/region_kept/kode/pesan");
+        JSONObject d5b = new JSONObject(); out63.write(d5b);
+        check(!d5b.getBoolean("region_proven") && !d5b.getBoolean("region_kept") && !d5b.has("region_proven_code") && d5b.getString("region_message").contains("STOP"), "data hasil tidak terbukti: tanpa kode, pesan STOP");
+        // (b) token bukti tersimpan sesudah butir 5 (pola konfirmasi kabel: mode + sesi + boot)
+        JSONObject allow = new JSONObject().put("allow_region", true), readOnly = new JSONObject().put("allow_region", false);
+        String tok = BenchRegion.afterItem5(allow, d5, true, runA, bootA);
+        check(tok != null && tok.equals(BenchRegion.proofToken(true, runA, bootA, 63)) && BenchRegion.proven(tok, true, runA, bootA) == 63, "butir 5 terbukti → token bukti region 63 untuk mode+sesi+boot ini");
+        check(BenchRegion.afterItem5(readOnly, d5, true, runA, bootA) == null && BenchRegion.afterItem5(new JSONObject(), null, true, runA, bootA) == null, "butir 5 baca saja → bukti lama dibiarkan");
+        check("".equals(BenchRegion.afterItem5(allow, d5b, true, runA, bootA)), "butir 5 dengan izin tidak terbukti → bukti lama DIHAPUS");
+        check("".equals(BenchRegion.afterItem5(allow, null, true, runA, bootA)) && "".equals(BenchRegion.afterItem5(allow, new JSONObject(), true, runA, bootA)), "butir 5 dengan izin ditolak/gagal (tanpa data bukti) → bukti dihapus");
+        JSONObject provenNotKept = new JSONObject().put("region_proven", true).put("region_kept", false).put("region_proven_code", 63);
+        check("".equals(BenchRegion.afterItem5(allow, provenNotKept, true, runA, bootA)), "terbukti tapi tidak dibiarkan → tidak ada bukti");
+        check("".equals(BenchRegion.afterItem5(allow, d5, true, "", bootA)), "run kosong → tidak ada token (fail-closed)");
+        check(BenchRegion.proven(tok, true, runB, bootA) == -1, "sesi baru → bukti batal");
+        check(BenchRegion.proven(tok, true, runA, bootB) == -1, "reboot (boot id berubah) → bukti batal");
+        check(BenchRegion.proven(tok, false, runA, bootA) == -1 && BenchRegion.proven(BenchRegion.proofToken(false, runA, bootA, 63), true, runA, bootA) == -1, "ganti mode PERANGKAT↔SIMULASI → bukti batal");
+        check(BenchRegion.proven("", true, runA, bootA) == -1 && BenchRegion.proven(null, true, runA, bootA) == -1 && BenchRegion.proven(devTok, true, runA, bootA) == -1, "kosong/dihapus/token kabel → belum terbukti");
+        check(BenchRegion.proven(devTok + "|region:x", true, runA, bootA) == -1 && BenchRegion.proven(devTok + "|region:999", true, runA, bootA) == -1 && BenchRegion.proven(devTok + "|region:", true, runA, bootA) == -1, "token rusak → belum terbukti");
+        check(BenchRegion.proofToken(true, runA, bootA, -1) == null && BenchRegion.proofToken(true, runA, bootA, 256) == null && BenchRegion.proofToken(true, null, bootA, 63) == null, "kode/run tidak sah → tanpa token");
+        // (c) butir pemancar lain: wajib region aktif (baca SDK) = region terbukti; tanpa sakelar pengecualian
+        for (int it : new int[]{1, 2, 3, 7}) check(BenchRegion.requiresProof(it, false, true) && BenchRegion.requiresProof(it, true, false), "butir " + it + " wajib region terbukti");
+        check(BenchRegion.requiresProof(8, false, true) && !BenchRegion.requiresProof(8, false, false), "butir 8 wajib bukti hanya bila port dicentang (inventory menyala)");
+        check(!BenchRegion.requiresProof(5, true, true) && !BenchRegion.requiresProof(5, false, true), "bukti pita butir 5 sendiri = satu-satunya pancaran sebelum bukti");
+        check(!BenchRegion.requiresProof(4, true, true) && !BenchRegion.requiresProof(6, true, true) && !BenchRegion.requiresProof(9, true, true), "4/6/9 tidak memancar → tanpa syarat bukti");
+        check(BenchRegion.refusal(63, 63) == null, "terbukti 63 & region aktif 63 → butir lain boleh memancar");
+        String unproven = BenchRegion.refusal(-1, 2);
+        check(unproven != null && unproven.contains("belum terbukti") && unproven.contains("butir 5") && unproven.contains("tag di depan antena") && unproven.contains("tidak memancar"), "belum terbukti → ditolak, operator disuruh butir 5 dengan izin + tag");
+        String changed = BenchRegion.refusal(63, 2);
+        check(changed != null && changed.contains("≠") && changed.contains("63") && changed.contains("butir 5"), "region aktif berubah sesudah bukti → ditolak");
+        check(BenchRegion.refusal(63, -1) != null && BenchRegion.refusal(63, -1).contains("tidak terbaca"), "region aktif tak terbaca → ditolak");
+        check(BenchRegion.refusal(BenchRegion.proven(tok, true, runA, bootB), 63) != null && BenchRegion.refusal(BenchRegion.proven(tok, true, runB, bootA), 63) != null, "sesudah reboot / sesi baru, region 63 masih terpasang tetap ditolak sampai dibuktikan ulang");
+        check(BenchRegion.refusal(BenchRegion.proven(tok, true, runA, bootA), 63) == null, "alur lengkap: butir 5 terbukti → token → butir 1 dengan region 63 boleh");
+        check(BenchRegion.refusal(BenchRegion.proven(BenchRegion.afterItem5(allow, d5b, true, runA, bootA), true, runA, bootA), 63) != null, "alur lengkap: butir 5 tidak terbukti → token dihapus → butir 1 ditolak");
+        check(BenchRegion.missingProof(-1) != null && BenchRegion.missingProof(-1).contains("butir 5") && BenchRegion.missingProof(63) == null, "dialog: tanpa bukti → pesan tolak");
+        check(BenchRegion.SIM_FACTORY_REGION == 2 && BenchRegion.refusal(-1, BenchRegion.SIM_FACTORY_REGION) != null, "SIMULASI: region pabrik tiruan 2 tanpa bukti → ditolak juga");
+
         // ---- RB-01: penolakan
         check(BenchPorts.refusal(set(), one, false, true, true).contains("ditolak"), "tanpa port → butir pemancar ditolak");
         check(BenchPorts.refusal(set(), one, true, false, true) != null, "tanpa port → butir 6 ditolak juga");
@@ -92,10 +143,14 @@ public class BenchCoreTest {
 
         // ---- RB-02: daya uji
         check(BenchPower.parse("") == 15 && BenchPower.parse(null) == 15 && BenchPower.parse(" 12 ") == 12, "isian daya: bawaan 15");
-        check(BenchPower.parse("5") == 5 && BenchPower.parse("20") == 20, "isian daya: batas 5..20");
-        check(throwsIae(() -> BenchPower.parse("21")) && throwsIae(() -> BenchPower.parse("4")) && throwsIae(() -> BenchPower.parse("30")), "isian daya di luar 5..20 ditolak");
+        // K10 (audit 18 Des): batas atas = batas daya konduksi bawaan agent 16 dBm (bukan 20)
+        check(BenchPower.MAX_DBM == 16 && BenchPower.MAX_DBM == RadioSetup.DEFAULT_MAX_CONDUCTED_DBM, "batas atas daya uji = batas konduksi bawaan agent 16 dBm");
+        check(BenchPower.parse("5") == 5 && BenchPower.parse("16") == 16, "isian daya: batas 5..16");
+        check(throwsIae(() -> BenchPower.parse("17")) && throwsIae(() -> BenchPower.parse("20")) && throwsIae(() -> BenchPower.parse("21")) && throwsIae(() -> BenchPower.parse("4")) && throwsIae(() -> BenchPower.parse("30")), "isian daya di luar 5..16 ditolak (17/20 juga)");
+        boolean msg16 = false; try { BenchPower.parse("20"); } catch (IllegalArgumentException e) { msg16 = e.getMessage().contains("5–16") && e.getMessage().contains("bawaan 15"); }
+        check(msg16, "pesan tolak daya menyebut 5–16 dan bawaan 15");
         check(throwsIae(() -> BenchPower.parse("1a")) && throwsIae(() -> BenchPower.parse("-5")) && throwsIae(() -> BenchPower.parse("150")), "isian daya bukan angka ditolak");
-        check(BenchPower.sanitize(33) == 15 && BenchPower.sanitize(0) == 15 && BenchPower.sanitize(10) == 10, "opsi tersimpan rusak → 15");
+        check(BenchPower.sanitize(33) == 15 && BenchPower.sanitize(20) == 15 && BenchPower.sanitize(17) == 15 && BenchPower.sanitize(0) == 15 && BenchPower.sanitize(10) == 10 && BenchPower.sanitize(16) == 16, "opsi tersimpan rusak / di atas 16 → 15");
         Map<Integer, Integer> rb = new TreeMap<>(); rb.put(1, 15); rb.put(2, 30); rb.put(3, -1);
         Map<Integer, Integer> v = BenchPower.violations(rb, set(1, 2, 3, 4), 15);
         check(v.size() == 3 && v.get(2) == 30 && v.get(3) == -1 && v.get(4) == -1 && !v.containsKey(1), "pelanggaran: > batas, tak terbaca, tidak ada");

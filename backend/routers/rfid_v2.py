@@ -10,7 +10,7 @@ import json
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from db import db
-from dependencies import require_permission
+from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
 from services import rfid_v2_health as health
 from services import rfid_v2_latch as latch
@@ -126,7 +126,15 @@ async def post_close(passage_id: str, request: Request):
 async def put_config(device_id: str, request: Request):
     await require_permission(request, 'rfid_device', 'configure')  # kebijakan perangkat/key infrastruktur yang ada
     actor, dev, _ = await _operator_device(request, device_id, True)
-    return await service.publish_config(dev, await _payload(request), actor)
+    cfg = await _payload(request)
+    res = await service.publish_config(dev, cfg, actor)
+    # P3 (audit kesiapan U300 18 Des): profil terbit = jejak `audit_logs` dengan ringkasan pengaman radio (region, batas
+    # daya, daya per port, cek antena, layanan bawaan, versi, pelaku) — pola `rfid_v2_gate_parameters_published` dan
+    # `profil-lab`. Validasi tidak berubah; profil yang ditolak tidak sampai ke sini (tidak ada baris audit).
+    await audit(actor['name'], 'rfid_v2_config_published', 'rfid_device', device_id,
+                {**service.radio_safety_summary(cfg), 'actor_id': actor.get('id'), 'actor_name': actor.get('name')},
+                source='rfid_v2_put_config')
+    return res
 
 
 @router.post('/rfid/v2/ops/devices/{device_id}/manifest')

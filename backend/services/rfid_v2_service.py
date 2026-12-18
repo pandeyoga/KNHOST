@@ -27,7 +27,8 @@ from services import rfid_v2_sources as sources
 from services.rfid_v2_common import collection, digest, fail, now, parse_ts  # noqa: F401 — API publik modul
 from services import rfid_v2_core as _core
 from services.rfid_v2_core import (CONTRACT, CONTRACT_VERSION, binding_sources, config, gate,  # noqa: F401
-                                   gate_params, load_evidence, passage, publish_config, set_protocol, validate)
+                                   gate_params, load_evidence, passage, publish_config, radio_safety_summary,
+                                   set_protocol, validate)
 from services.rfid_v2_ingest import events as _ingest_events
 
 logger = logging.getLogger(__name__)

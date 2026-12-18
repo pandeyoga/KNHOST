@@ -1,7 +1,7 @@
 """DS-T19 — data uji "data seketika" RFID di DB dev, dibuat dan dibersihkan PER ID (spec §13; rencana Task 19).
 
 Semua id/nama memuat penanda `UJI_DS_RFID`. Tidak ada dokumen nyata yang diikat ke lintasan: gudang uji sendiri (situs
-Rancamalang, gudang bersama), perangkat gerbang OUT bertanda uji (profil V2 + kunci perangkat), satu roll uji untuk job
+Rancamalang — dicari per nama di `warehouse_sites`, gudang bersama), perangkat gerbang OUT bertanda uji (profil V2 + kunci perangkat), satu roll uji untuk job
 cetak, dan — untuk lintasan OUT ber-SJ — SO + SJ + roll bertag uji. Dijalankan di kontainer backend dev (repo = /app):
 
     python /app/scripts/uji_seketika/rfid_data_uji.py siapkan   --data /app/.work/uji_seketika/rfid_data_uji.json
@@ -22,7 +22,7 @@ Uji LAB reader U300 nyata (rencana 2026-12-10 kesiapan U300, Tugas 3; ERP lokal 
         [--layanan-bawaan block|block_after_init|warn] [--cek-antena block|warn --alasan-cek-antena "..."]
         [--tag-focus true|false] [--fast-id true|false] [--oleh <email>]
     python /app/scripts/uji_seketika/rfid_data_uji.py reset      --data $D [--alasan "..."] [--oleh <email>]  # antar-ulangan
-    python /app/scripts/uji_seketika/rfid_data_uji.py bersihkan  --data $D
+    python /app/scripts/uji_seketika/rfid_data_uji.py bersihkan  --data $D [--paksa]
     python /app/scripts/uji_seketika/rfid_data_uji.py jejak      --data $D
 
 * `sj --epc`: roll SJ uji memakai EPC tag NYATA (satu roll per `--epc`, 96-bit = 24 hex). EPC yang PERNAH terbit (status
@@ -51,11 +51,16 @@ Uji LAB reader U300 nyata (rencana 2026-12-10 kesiapan U300, Tugas 3; ERP lokal 
   `profil-lab` — agent mengunci device/site/gudang antarversi, jadi U300 yang sudah diprovision tidak terkunci.
   Identitas yang dipakai ulang dibuat TANPA profil awal (agent menunggu `CONFIG_REQUIRED`, tidak terkunci) sampai
   `profil-lab` diterbitkan. `bersihkan` = akhir sesi: tunggu antrean U300 terkirim semua dulu (bukti lintasan lama dihapus).
+  `bersihkan` MENOLAK bila telemetry terakhir perangkat lab melaporkan antrean > 0 (`pending_event_count`/`pending_bytes`;
+  profil terhapus saat antrean belum habis = agent buntu di 409 CONFIG_REQUIRED); `--paksa` hanya bila layar U300 sudah
+  menunjukkan antrean 0 tetapi telemetry belum terbarui.
   `--identitas-baru` membuat identitas baru (U300 lama wajib dihapus data aplikasinya lalu diprovision ulang).
 * `reset`: lepas klaim lintasan roll uji SJ ini + akui (buka) kunci gate perangkat uji — fungsi layanan yang sama dengan
   `POST /api/rfid/v2/ops/crossings/release` dan `…/gate-latch/acknowledge`, beralasan, tercatat `audit_logs`. Keputusan
   lintasan & bukti lama tidak diubah; kasus antrean periksa tetap ada (dihapus `bersihkan`). `--oleh <email>` (juga untuk
   `profil-lab`) mencatat pengguna aktif itu sebagai pelaku di audit; bawaan = label skrip.
+* Roll uji (`siapkan`, `sj`) memakai produk kain reguler aktif pertama menurut id: satuan meter/yard, bukan jenis BS kiloan,
+  bukan greige/benang/sisa, bukan grade BS (`PRODUK_REGULER`); satuan roll = satuan produk.
 """
 import argparse
 import asyncio
@@ -80,7 +85,7 @@ from services.epc import canonical_epc  # noqa: E402
 
 TANDA = "UJI_DS_RFID"
 PT = "ent_ksc"                       # PT pemilik roll/SJ uji (pelaku A bekerja di PT ini)
-SITUS = "site_c54ddeed285c"          # Rancamalang — gudang bersama semua PT
+SITUS_NAMA = "Rancamalang"           # situs gudang bersama semua PT — dicari per NAMA (K2: id situs acak tiap seed)
 VERSI = "uji-ds-rfid-v1"
 FIXTURE = Path("/app/backend/tests/fixtures/u300_contract.json")
 DB = MongoClient(os.environ.get("MONGO_URL", "mongodb://mongo:27017"))[os.environ.get("DB_NAME", "test_database")]
@@ -121,11 +126,30 @@ def tulis(path: str, data: dict) -> None:
     Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def produk() -> str:
-    p = DB.products.find_one({"status": "active"}, {"_id": 0, "id": 1}, sort=[("id", 1)])
+def situs() -> str:
+    """K2 (audit U300 18 Des): id situs Rancamalang dicari per nama di `warehouse_sites` — id situs dibuat acak tiap
+    seed (`warehouse_profile_service.seed_blueprint`), jadi id tertanam basi sesudah `dev_restore_demo.sh` dan gudang uji
+    hilang dari tampilan bersaring lokasi kerja Rancamalang."""
+    s = DB.warehouse_sites.find_one({"name": {"$regex": f"^{re.escape(SITUS_NAMA)}$", "$options": "i"}},
+                                    {"_id": 0, "id": 1}, sort=[("id", 1)])
+    if not s or not s.get("id"):
+        raise SystemExit(f"situs '{SITUS_NAMA}' tidak ada di warehouse_sites — pulihkan data acuan dulu "
+                         "(dari host: bash scripts/dev_restore_demo.sh); skrip tidak membuat situs sendiri")
+    return s["id"]
+
+
+# K4 (audit U300 18 Des): roll uji = kain reguler bersatuan panjang — bukan jenis BS kiloan (kg, `bs_kiloan`), bukan
+# greige/benang/sisa (`stage`), bukan grade BS. Produk lama tanpa `stage`/`grade` tetap boleh (kain jadi lama).
+PRODUK_REGULER = {"status": "active", "bs_kiloan": {"$ne": True}, "base_unit": {"$in": ["meter", "yard"]},
+                  "stage": {"$nin": ["grey", "yarn", "remnant", "byproduct"]}, "grade": {"$nin": ["BS", "bs"]}}
+
+
+def produk() -> tuple:
+    """(id produk, satuan roll) — produk kain reguler aktif pertama menurut id (K4)."""
+    p = DB.products.find_one(PRODUK_REGULER, {"_id": 0, "id": 1, "base_unit": 1}, sort=[("id", 1)])
     if not p:
-        raise SystemExit("data acuan tanpa produk aktif")
-    return p["id"]
+        raise SystemExit("data acuan tanpa produk kain reguler aktif (satuan meter/yard, bukan BS kiloan/greige)")
+    return p["id"], p["base_unit"]
 
 
 def _identitas_lab_lama(path: str):
@@ -152,8 +176,9 @@ def siapkan(path: str, identitas_baru: bool = False) -> None:
     wh, dev = f"wh_{TANDA}_{t}", f"rdev_{TANDA}_{t}_out"
     if DB.rfid_devices.find_one({"id": dev}, {"_id": 1}) or DB.warehouses.find_one({"id": wh}, {"_id": 1}):
         raise SystemExit(f"identitas {dev} / {wh} masih ada di DB — jalankan `bersihkan` untuk berkas data {sumber} dulu")
-    roll, prod = f"roll_{TANDA}_{t}_cetak", produk()
-    data = {"tanda": TANDA, "t": t, "pt": PT, "dibuat": sekarang(), "warehouse_id": wh, "site_id": SITUS,
+    site = situs()
+    roll, (prod, satuan) = f"roll_{TANDA}_{t}_cetak", produk()
+    data = {"tanda": TANDA, "t": t, "pt": PT, "dibuat": sekarang(), "warehouse_id": wh, "site_id": site,
             "device": {"id": dev, "key": key, "gate": "G1", "versi": VERSI, "hw": None, "arah": "out",
                        "antena": ["1", "2", "3"]},
             "roll_cetak": roll, "sj": None, "lain": {}}
@@ -162,7 +187,7 @@ def siapkan(path: str, identitas_baru: bool = False) -> None:
                        "versi": [], "dipakai_ulang_dari": sumber.name}
     tulis(path, data)   # catat id DULU: kegagalan di tengah tetap bisa dibersihkan per id oleh `bersihkan`
     DB.warehouses.insert_one({
-        "id": wh, "code": f"UJI-DS-RFID-{t}", "name": f"Uji DS RFID {t} ({TANDA})", "city": "Bandung", "site_id": SITUS,
+        "id": wh, "code": f"UJI-DS-RFID-{t}", "name": f"Uji DS RFID {t} ({TANDA})", "city": "Bandung", "site_id": site,
         "roles": ["storage"], "storage_rules": {"mode": "none", "categories": [], "grades": []},
         "gate_config": {"has_gate": False, "physical_gate": False, "confirm_mode": "handheld", "pairs": []},
         "stock_mode": "roll_tagged", "storage_form": "rack", "sharing_mode": "shared", "entity_ids": [], "zones": [],
@@ -181,7 +206,7 @@ def siapkan(path: str, identitas_baru: bool = False) -> None:
                               antena=(lama["lab"].get("versi") or [{}])[-1].get("antena") or ["1"])
     DB.inventory_rolls.insert_one({
         "id": roll, "roll_no": f"UJI-DS-RFID-{t}-C", "product_id": prod, "warehouse_id": wh, "owner_entity_id": PT,
-        "status": "available", "length_remaining": 30.0, "length_initial": 30.0, "unit": "meter", "grade": "A",
+        "status": "available", "length_remaining": 30.0, "length_initial": 30.0, "unit": satuan, "grade": "A",
         "lot": TANDA, "rfid_tag_id": None, "tracking_mode": "barcode", "bin_id": None, "active_movement": None,
         "reserved_ref": None, "length_reserved": 0, "length_reservations": [], "uji_tanda": TANDA,
         "created_at": sekarang()})
@@ -199,6 +224,9 @@ def siapkan(path: str, identitas_baru: bool = False) -> None:
         print(f"Identitas perangkat lab DIPAKAI ULANG dari {sumber.name} (perangkat, gudang, situs, device key, gate sama): "
               "U300 yang sudah diprovision tidak perlu provision ulang. Perangkat belum berprofil (agent menunggu, tidak "
               "terkunci) — jalankan `profil-lab` sekarang.")
+        if data["lab"]["site_id"] != site:
+            print(f"Catatan: profil tetap memakai situs identitas lab lama {data['lab']['site_id']} (agent mengunci "
+                  f"identitas antarversi); gudang uji ditempatkan di situs {SITUS_NAMA} sekarang ({site}).")
     elif lama:
         print(f"Identitas BARU (lab terdahulu: {sumber.name}): U300 yang pernah diprovision ke identitas lama akan "
               "contract_block — hapus data aplikasi U300 lalu provision ulang dengan key baru.")
@@ -207,10 +235,10 @@ def siapkan(path: str, identitas_baru: bool = False) -> None:
 def _profil_awal(dev: str, wh: str, data: dict) -> None:
     """Profil awal DS-T19 (simulator/uji kering, gate G1, 3 antena) disisipkan langsung dari fixture kontrak."""
     cfg = copy.deepcopy(json.loads(FIXTURE.read_text())["DeviceConfig"])
-    cfg.update(device_id=dev, warehouse_id=wh, site_id=SITUS, config_version=VERSI,
+    cfg.update(device_id=dev, warehouse_id=wh, site_id=data["site_id"], config_version=VERSI,
                limits={"max_events": 100, "max_body_bytes": 512000, "max_queue_bytes": 64000000})
     g = cfg["logical_gates"][0]
-    g.update(logical_gate_id="G1", warehouse_id=wh, site_id=SITUS, direction="out", antenna_ids=["1", "2", "3"],
+    g.update(logical_gate_id="G1", warehouse_id=wh, site_id=data["site_id"], direction="out", antenna_ids=["1", "2", "3"],
              completion_basis="document_session")
     cfg.pop("server_time", None)
     # Profil awal DS-T19 (jalur simulator/uji kering) sengaja BELUM terkomisi: U300 nyata yang terlanjur diprovision ke
@@ -260,7 +288,7 @@ def buat_sj(path: str, raw_epcs: list = None) -> None:
                          "untuk mulai ulang")
     t, wh = data["t"], data["warehouse_id"]
     nyata = epc_nyata(raw_epcs) if raw_epcs else None
-    prod = produk()
+    prod, satuan = produk()
     so, sj = f"so_{TANDA}_{t}", f"shp_{TANDA}_{t}"
     n = len(nyata) if nyata else 2
     rolls = [f"roll_{TANDA}_{t}_sj{i}" for i in range(1, n + 1)]
@@ -277,7 +305,7 @@ def buat_sj(path: str, raw_epcs: list = None) -> None:
         DB.inventory_rolls.insert_one({
             "id": rid, "roll_no": f"UJI-DS-RFID-{t}-S{i}", "product_id": prod, "warehouse_id": wh,
             "owner_entity_id": PT, "status": "in_transit_sales", "length_remaining": 30.0, "length_initial": 30.0,
-            "unit": "meter", "grade": "A", "lot": TANDA, "rfid_tag_id": tid, "tracking_mode": "rfid", "bin_id": None,
+            "unit": satuan, "grade": "A", "lot": TANDA, "rfid_tag_id": tid, "tracking_mode": "rfid", "bin_id": None,
             "active_movement": None, "length_reserved": 0, "length_reservations": [],
             "reserved_ref": {"type": "sales_order", "id": so}, "uji_tanda": TANDA, "created_at": sekarang(),
             "journey": {"stage": "tag_verified", "verified_tag_id": tid, "routing": "store", "updated_at": sekarang()}})
@@ -522,9 +550,39 @@ def _hapus(coll: str, q: dict, catat: dict) -> None:
         catat[coll] = catat.get(coll, 0) + n
 
 
-def bersihkan(path: str) -> None:
+def antrean_u300(perangkat: dict) -> dict:
+    """K3 (audit U300 18 Des): antrean agent menurut telemetry TERAKHIR perangkat (`rfid_devices.v2_telemetry`, skema
+    Telemetry 2.1: `pending_event_count` = event belum di-ACK ERP, `pending_bytes` termasuk draf lintasan terbuka)."""
+    tel = (perangkat or {}).get("v2_telemetry") or {}
+    return {"pending_event_count": int(tel.get("pending_event_count") or 0), "pending_bytes": int(tel.get("pending_bytes") or 0),
+            "oldest_pending_at": tel.get("oldest_pending_at"), "telemetry_at": (perangkat or {}).get("v2_telemetry_at")}
+
+
+def tolak_bersihkan(antrean: dict) -> str:
+    """Alasan menolak `bersihkan` ("" = boleh). Profil `rfid_v2_configs` yang dihapus saat antrean U300 belum habis =
+    jalan buntu: batch lama membawa versi profil yang sudah tidak ada → 409 CONFIG_REQUIRED berulang, lintasan baru tidak
+    pernah terkirim, profil baru tidak pernah diterapkan."""
+    n, b = antrean["pending_event_count"], antrean["pending_bytes"]
+    if n <= 0 and b <= 0:
+        return ""
+    return (f"bersihkan DITOLAK: telemetry terakhir U300 ({antrean['telemetry_at'] or 'waktu tidak tercatat'}) melaporkan "
+            f"antrean belum terkirim — {n} event, {b} byte (tertua {antrean['oldest_pending_at'] or '—'}). Menghapus profil "
+            "sekarang membuat agent mengulang batch lama dengan versi profil yang sudah dihapus (409 CONFIG_REQUIRED) tanpa "
+            "akhir. Biarkan layanan U300 berjalan tersambung ke ERP sampai antrean 0 (telemetry ±30 dtk sekali), lalu "
+            "Hentikan layanan dan ulangi `bersihkan`. Antrean di layar U300 sudah 0 tetapi telemetry belum terbarui → "
+            "`bersihkan --paksa`. Sudah terlanjur buntu → runbook LAB_U300_LOKAL §5 (adb shell pm clear …).")
+
+
+def bersihkan(path: str, paksa: bool = False) -> None:
     data = baca(path)
     dev, wh = data["device"]["id"], data["warehouse_id"]
+    antrean = antrean_u300(DB.rfid_devices.find_one({"id": dev}, {"_id": 0, "v2_telemetry": 1, "v2_telemetry_at": 1}))
+    alasan = tolak_bersihkan(antrean)
+    if alasan and not paksa:
+        raise SystemExit(alasan)
+    if alasan:
+        print(f"PERINGATAN --paksa: telemetry terakhir U300 melaporkan {antrean['pending_event_count']} event / "
+              f"{antrean['pending_bytes']} byte belum terkirim — tetap dibersihkan (operator menyatakan antrean U300 = 0).")
     catat: dict = {}
     pids = [p["_id"] for p in DB.rfid_v2_passages.find({"device_id": dev}, {"_id": 1})]
     kasus = [c["_id"] for c in DB.rfid_v2_reviews.find({"$or": [{"device_id": dev}, {"warehouse_id": wh}]}, {"_id": 1})]
@@ -562,7 +620,8 @@ def bersihkan(path: str) -> None:
         _hapus("sales_orders", {**milik, "id": sj["so"]}, catat)
     _hapus("rfid_devices", {**milik, "id": dev}, catat)
     _hapus("warehouses", {**milik, "id": wh}, catat)
-    data["dibersihkan"] = {"at": sekarang(), "lintasan": pids, "kasus": kasus, "job_cetak": jobs, "dihapus": catat}
+    data["dibersihkan"] = {"at": sekarang(), "lintasan": pids, "kasus": kasus, "job_cetak": jobs, "dihapus": catat,
+                           "antrean_u300": antrean, "paksa": bool(alasan and paksa)}
     tulis(path, data)
     tujuan, n = Path(path + f".selesai-{data['t']}"), 1
     while tujuan.exists():   # identitas lab dipakai ulang → t sama; catatan pembersihan lama tidak ditimpa
@@ -624,6 +683,9 @@ def main() -> None:
     p.add_argument("--oleh", default="", help="reset/profil-lab: email pengguna aktif yang dicatat sebagai pelaku audit")
     p.add_argument("--identitas-baru", action="store_true",
                    help="siapkan: jangan pakai ulang identitas lab terdahulu (U300 lama wajib provision ulang)")
+    p.add_argument("--paksa", action="store_true",
+                   help="bersihkan: tetap hapus walau telemetry terakhir U300 melaporkan antrean belum kosong (hanya bila "
+                        "layar U300 sudah menunjukkan antrean 0)")
     a = p.parse_args()
     if a.aksi == "sj":
         buat_sj(a.data, a.epc)
@@ -633,8 +695,10 @@ def main() -> None:
         reset(a.data, a.alasan, a.oleh)
     elif a.aksi == "siapkan":
         siapkan(a.data, a.identitas_baru)
+    elif a.aksi == "bersihkan":
+        bersihkan(a.data, a.paksa)
     else:
-        {"bersihkan": bersihkan, "jejak": jejak}[a.aksi](a.data)
+        jejak(a.data)
 
 
 if __name__ == "__main__":

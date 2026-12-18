@@ -20,7 +20,7 @@ final class Config {
      * ±15–16 dBm konduksi (KEPUTUSAN_GATE_RFID §2). Daya port di atas batas → profil ditolak (fail-closed). Antena ber-gain
      * lebih rendah → profil mengisi batas sendiri (0–33).
      */
-    static final int DEFAULT_MAX_CONDUCTED_DBM=16;
+    static final int DEFAULT_MAX_CONDUCTED_DBM=id.kubusteknologi.kn.u300.core.RadioSetup.DEFAULT_MAX_CONDUCTED_DBM;
     final JSONObject raw,gate,policy,parameters,passageParameters,tuning,radio,sensors,indicators;
     final String version,gateId,direction,basis,sensorMode,pinA,pinB;
     final Set<String> antennas=new LinkedHashSet<>();

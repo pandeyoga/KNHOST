@@ -120,12 +120,21 @@ Pengaman uji meja diperbaiki 10 Des 2026 (audit pra-perangkat RB-01…RB-11, RL-
      andal**. Jangan centang port terbuka, tulis "status SDK tidak andal" di pengamatan butir 1, dan sejak itu centang
      port secara manual di setiap dialog (pakai *Abaikan status sambungan SDK* hanya untuk port yang sudah dipastikan
      terpasang).
-   Isi **daya uji** (5–20 dBm, bawaan **15**; ±15–16 dBm untuk antena 12 dBi agar ≤ ±26 dBm EIRP) → **Jalankan**.
+   Isi **daya uji** (5–16 dBm, bawaan **15**; maks 16 = batas konduksi bawaan agent untuk antena 12 dBi agar ≤ ±26 dBm
+   EIRP — 0.5.2-lab, dulu 20) → **Jalankan**.
 5. Baca dialog hasil (status, `DITOLAK` beserta alasan, pemulihan setelan asal, lokasi berkas). **Catat pengamatan
    operator** (verdict + catatan + nama penguji) untuk butir itu.
 
 ### 5.3 Pengaman butir pemancar (1, 2, 3, 7; 5 bila set region; 8 bila port dicentang)
 
+- **Region terbukti dulu (0.5.2-lab, B1 audit 18 Des).** Butir pemancar 1/2/3/7 (8 bila port dicentang) **ditolak sebelum
+  inventory apa pun** bila region aktif yang dibaca dari SDK di awal butir ≠ region yang **terbukti 920–923 MHz** oleh butir 5
+  di mode + sesi + boot ini (`region_check`). Bukti = butir 5 dengan *izinkan set region* + tag di depan antena: frekuensi
+  terukur seluruhnya 920–923 MHz → region **dibiarkan terpasang** (`region_proven`/`region_kept` = true, `restore.region.kept`).
+  Tanpa bacaan (`band_within_920_923` null), ada frekuensi di luar pita (false) atau region tidak diterima → region asal
+  dikembalikan, bukti lama dihapus, layar menampilkan **STOP** (catat di KEPUTUSAN K-RFID-05). Ganti mode, sesi baru atau
+  reboot membatalkan bukti (pola konfirmasi kabel). Bukti pita butir 5 sendiri = satu-satunya pancaran sebelum bukti (2 dtk,
+  satu port, daya uji). Tidak ada sakelar pengecualian. Mode SIMULASI meniru alur ini (kode 63 = terbukti, kode lain = STOP).
 - Tanpa port dicentang → **ditolak**. Status *terdeteksi* belum dikonfirmasi cocok dengan kabel di sesi ini →
   **ditolak** (`connect_state_confirmed`). Port yang tidak terdeteksi tersambung → **ditolak**, kecuali kotak *Abaikan status
   sambungan SDK* dicentang — hanya bila port itu sudah dipastikan terpasang antena/terminator dan status SDK terbukti
@@ -145,7 +154,8 @@ Pengaman uji meja diperbaiki 10 Des 2026 (audit pra-perangkat RB-01…RB-11, RL-
   (`rf_off_before_restore`), lalu `init()` ulang hanya untuk memulihkan (`reinit_for_restore`) — setelan asal (bisa 30 dBm,
   semua port aktif) tidak pernah ditulis saat RF mungkin menyala.
 - Sesudah butir (juga bila gagal/ditolak) status antena, daya, Gen2 dan region asal **dikembalikan** + dibaca balik
-  (`restore`, `restore_ok`). `restore_ok=false` → periksa tanpa memancar (§5.7).
+  (`restore`, `restore_ok`) — kecuali region yang baru terbukti di butir 5 (dibiarkan; dibaca ulang sesudah `free()`+`init()`,
+  `region_persisted_after_reinit`). `restore_ok=false` → periksa tanpa memancar (§5.7).
 - Butir 4 dengan *terapkan profil* sengaja **tidak** dikembalikan (setelan profil ERP).
 
 ### 5.4 Urutan anjuran
@@ -153,7 +163,7 @@ Pengaman uji meja diperbaiki 10 Des 2026 (audit pra-perangkat RB-01…RB-11, RL-
 | Langkah | Butir | Memancar? | Catatan |
 |---|---|---|---|
 | 1 | 9 Layanan bawaan | tidak | **WAJIB pertama setelah reboot**: setiap `init()` (butir lain, agent) ikut mematikan layanan bawaan. Hasil mencatat `bench_inits_since_boot` / `contaminated` |
-| 2 | 5 Region & firmware | tidak, kecuali *izinkan set region* | jalankan dulu **tanpa** set: catat `region_before` & versi |
+| 2 | 5 Region & firmware | tidak, kecuali *izinkan set region* | jalankan dulu **tanpa** set: catat `region_before` & versi; lalu **dengan** izin + tag (bukti pita 2 dtk, satu port, daya uji): terbukti 920–923 MHz → region dibiarkan; tidak terbukti → **STOP**, jangan lanjut butir pemancar |
 | 3 | 6 Daya per port | tidak | **centang semua port yang ingin dicatat**; menyapu daya sampai **33 dBm** per port terpilih (tidak memancar) lalu mengembalikan nilai asal (`antennas[].original`) |
 | 4 | 4 Gen2 / TagFocus / FastID | tidak | pertama kali **tanpa** *terapkan profil* |
 | 5 | 1 Format `getAnt()` | ya | pemetaan port: pindahkan antena antar-port hanya saat butir berhenti, ulangi per port |
@@ -162,8 +172,8 @@ Pengaman uji meja diperbaiki 10 Des 2026 (audit pra-perangkat RB-01…RB-11, RL-
 | 8 | 8 GPI/GPO | hanya bila port dicentang | tanpa sensor/lampu: level idle & latensi saja; *uji GPO* hanya dengan meter + pull-up |
 | 9 | 7 Laju callback | ya | < 20 tag di depan antena = **uji asap** (`representative=false`) |
 
-Set region 63 (butir 5 dengan centang) baru dijalankan setelah daya diketahui; buktinya adalah frekuensi terukur, bukan
-`accepted`.
+Butir pemancar (langkah 5–9) hanya jalan pada region yang terbukti di langkah 2 (mode + sesi + boot yang sama); buktinya
+adalah frekuensi terukur, bukan `accepted`.
 
 ### 5.5 Yang dicatat
 
@@ -173,7 +183,7 @@ Set region 63 (butir 5 dengan centang) baru dijalankan setelah daya diketahui; b
 | 2 Format `getRssi()` | locale, string mentah, jumlah N/A, desimal koma, rusak; min/maks **hanya dari bacaan sah** (tanpa bacaan sah = `null`, `no_reads`) | nilai selalu negatif dBm? |
 | 3 `getCount()`, phase, frequency, timestamp | per putaran: count min/maks/rata-rata, phase & frekuensi min/maks/distinct, selisih jam callback − `getTimestamp()`; `timestamp_source` (jam Android saat parse SDK — **bukan jam reader**), `count_note` (SDK selalu 1) | jangan mencatat "waktu reader tersedia" di K-RFID-03 |
 | 4 Gen2 / TagFocus / FastID | `getGen2` (14 field), TagFocus, FastID, RF link, FastInventory, region — sebelum & sesudah `free()/init()`; opsi terapkan profil + baca-balik | jalankan sebelum & sesudah aplikasi demo vendor |
-| 5 Region & firmware | `getVersion`, `getHardwareVersion`, `region_before`; opsi: set kode isian (bawaan 63) → baca-balik → inventory 2 dtk di SATU port (port terkecil yang dicentang) dengan frequency point → `band` (min/maks/distinct MHz), `band_within_920_923` → region asal dikembalikan. Region asal tak terbaca (< 0) → set dilewati | frekuensi seluruhnya 920–923 MHz? (`null` = tanpa bacaan, belum bukti) |
+| 5 Region & firmware | `getVersion`, `getHardwareVersion`, `region_before`; opsi: set kode isian (bawaan 63) → baca-balik → inventory 2 dtk di SATU port (port terkecil yang dicentang) dengan frequency point → `band` (min/maks/distinct MHz), `band_within_920_923` → terbukti: region dibiarkan (`region_proven`, `region_kept`, `region_proven_code`, `region_proof_scope`); tidak terbukti: region asal dikembalikan + `region_message` STOP. Region asal tak terbaca (< 0) → set dilewati | frekuensi seluruhnya 920–923 MHz? (`null` = tanpa bacaan, belum bukti) |
 | 6 Daya per port | hanya port terpilih yang daya asalnya terbaca: set 5/10/15/16/20/25/26/30/33 → baca-balik; nilai asal dikembalikan di `restore` (juga bila gagal di tengah); port tak terbaca di `skipped` | langkah & batas nyata |
 | 7 Laju callback | `tags_present`, `representative`; 3 × 10 dtk: callback kosong / SQLite per bacaan / antrean 0.5 → bacaan/s, unik, terbuang, lama INSERT, jeda sunyi per putaran | jumlah & posisi tag |
 | 8 GPI/GPO | level idle GPI1–4, latensi `inputStatus()` p50/p95/maks (inventory mati; menyala hanya bila port dicentang), tepi 15 dtk; opsi siklus GPO 1–4 | terminal ↔ GPI/GPO, lampu yang menyala, level saat sinar terhalang |

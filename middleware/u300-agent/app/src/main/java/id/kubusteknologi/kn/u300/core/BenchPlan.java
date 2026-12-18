@@ -11,8 +11,10 @@ public final class BenchPlan {
 
     public static final int ITEMS = 9;
     /**
-     * Urutan anjuran: 9 (layanan bawaan, WAJIB pertama setelah reboot — init() butir lain mematikannya) → 5 (region,
-     * baca saja dulu) → 6 (daya, tidak memancar) → 4 (Gen2) → 1 → 2 → 3 → 8 → 7 (pemancar, setelah region & daya diketahui).
+     * Urutan anjuran: 9 (layanan bawaan, WAJIB pertama setelah reboot — init() butir lain mematikannya) → 5 (region:
+     * baca saja dulu, lalu dengan izin set region + tag = bukti pita; terbukti 920–923 MHz → region dibiarkan terpasang,
+     * {@link BenchRegion}) → 6 (daya, tidak memancar) → 4 (Gen2) → 1 → 2 → 3 → 8 → 7 (pemancar: hanya pada region
+     * terbukti di mode + sesi + boot ini).
      */
     public static final int[] ORDER = {9, 5, 6, 4, 1, 2, 3, 8, 7};
     /** Kode region bawaan isian butir 5: kandidat 63 (0x3F) — arti pita WAJIB dibuktikan (bukti frekuensi). */
