@@ -163,7 +163,8 @@ async def encode_tag(roll_id: str, scope_ids: List[str], epc: Optional[str] = No
     # Sesi 13 — CAS: roll harus MASIH tanpa tag saat ditulis; kalah → tag yang baru lahir dihapus (kompensasi).
     upd = await db.inventory_rolls.find_one_and_update(
         {"id": roll_id, "rfid_tag_id": {"$in": [None, ""]}},
-        {"$set": {"rfid_tag_id": tag["id"], "tracking_mode": "rfid", "updated_at": now_iso()}}, projection={"_id": 0})
+        {"$set": {"rfid_tag_id": tag["id"], "rfid_epc": tag["epc"],   # salinan EPC di roll ikut tag yang ditautkan
+                  "tracking_mode": "rfid", "updated_at": now_iso()}}, projection={"_id": 0})
     if not upd:
         await db.rfid_tags.delete_one({"id": tag["id"]})
         raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED",
@@ -208,7 +209,7 @@ async def retire_tag(tag_id: str, scope_ids: List[str]) -> Dict[str, Any]:
     if tag.get("roll_id"):
         await db.inventory_rolls.update_one(
             {"id": tag["roll_id"], "rfid_tag_id": tag_id},
-            {"$set": {"rfid_tag_id": None, "tracking_mode": "barcode", "updated_at": now_iso()},
+            {"$set": {"rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode", "updated_at": now_iso()},
              "$unset": {"journey.verified_tag_id": ""}})  # G3 D4-TAG-01 — bukti verifikasi gugur
     return {"ok": True, "tag_id": tag_id}
 

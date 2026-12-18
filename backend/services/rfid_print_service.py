@@ -282,7 +282,7 @@ async def _rollback_new_tags(tag_ids: List[str]) -> None:
         t = await db.rfid_tags.find_one_and_delete({"id": tid, "status": "pending_print"}, projection={"_id": 0})
         if t:
             await db.inventory_rolls.update_one({"id": t["roll_id"], "rfid_tag_id": tid}, {"$set": {
-                "rfid_tag_id": None, "tracking_mode": "barcode", "updated_at": now_iso()}})
+                "rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode", "updated_at": now_iso()}})
 
 
 async def create_print_job(roll_ids: List[str], scope_ids: List[str],
@@ -1091,7 +1091,7 @@ async def _retire_live_tag(tag_id: str, reason: str, actor: str, *, note: str = 
     if t.get("roll_id"):
         await db.inventory_rolls.update_one(
             {"id": t["roll_id"], "rfid_tag_id": tag_id},
-            {"$set": {"rfid_tag_id": None, "tracking_mode": "barcode", "updated_at": now_iso()},
+            {"$set": {"rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode", "updated_at": now_iso()},
              "$unset": {"journey.verified_tag_id": ""}})  # G3 D4-TAG-01 — bukti verifikasi gugur
         await tag_event(t["roll_id"], tag_id, t.get("epc"), "retired", by=actor, reason=reason, note=note,
                         job_id=job_id, item_id=item_id)
@@ -1435,7 +1435,8 @@ async def replace_tag(roll_id: str, scope_ids: List[str], actor: str, reason_cod
                                                          "$unset": {"retired_at": "", "retire_reason": "", "retired_by": ""}})
             if restored.modified_count:
                 await db.inventory_rolls.update_one({"id": roll_id, "rfid_tag_id": None}, {"$set": {
-                    "rfid_tag_id": old["id"], "tracking_mode": "rfid", "updated_at": now_iso()}})
+                    "rfid_tag_id": old["id"], "rfid_epc": old.get("epc") or "", "tracking_mode": "rfid",
+                    "updated_at": now_iso()}})
                 await tag_event(roll_id, old["id"], old.get("epc"), "retire_reverted", by=actor,
                                 note="Ganti tag gagal — tag lama dipulihkan")
         raise

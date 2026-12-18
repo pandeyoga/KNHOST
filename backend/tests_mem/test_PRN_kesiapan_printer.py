@@ -893,3 +893,24 @@ async def test_PRN_M2_pemilik_connector_diambil_alih_atomik(db):
     assert sum(1 for h in hasil if h is None) == 1
     pemilik = (await _dev(db, dev))["connector_owner"]["instance_id"]
     assert all(h["instance_id"] == pemilik for h in hasil if h is not None)
+
+
+# ═══ Salinan EPC di roll (`inventory_rolls.rfid_epc`) ikut tag yang tertaut — temuan gladi opname 18 Des ═════════════
+async def test_PRN_salinan_epc_roll_ikut_tag(db):
+    """Tautan tag ↔ roll menyalin EPC ke `rfid_epc` roll; tag dipensiunkan → salinan dikosongkan; ganti tag (EPC baru)
+    → salinan = EPC tag baru, bukan EPC lama yang sudah pensiun (dulu tertinggal sesudah cetak ulang EPC baru)."""
+    from services import rfid_print_service as rps
+    from services import rfid_service
+    wh = await gudang(db)
+    r = await roll(db, wh, KSC)
+    tag = await rfid_service.encode_tag(r["id"], [KSC], epc=await rps.allocate_epc(), actor_name="Uji PRN")
+    assert (await db.inventory_rolls.find_one({"id": r["id"]}))["rfid_epc"] == tag["epc"]
+    await rfid_service.retire_tag(tag["id"], [KSC])
+    doc = await db.inventory_rolls.find_one({"id": r["id"]})
+    assert doc["rfid_tag_id"] is None and doc["rfid_epc"] == ""
+    tag2 = await rfid_service.encode_tag(r["id"], [KSC], epc=await rps.allocate_epc(), actor_name="Uji PRN")
+    with larik_tapis():
+        await rps.replace_tag(r["id"], [KSC], "Uji PRN", sorted(rps.REPLACE_REASONS)[0], "label rusak saat uji")
+    doc = await db.inventory_rolls.find_one({"id": r["id"]})
+    baru = await db.rfid_tags.find_one({"id": doc["rfid_tag_id"]})
+    assert baru and baru["epc"] != tag2["epc"] and doc["rfid_epc"] == baru["epc"]
