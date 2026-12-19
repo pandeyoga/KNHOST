@@ -4,17 +4,22 @@
  * terkunci hanya pelanggaran, kuning tanpa kunci), dokumen gate & sesi bertahap (K-RFID-10), riwayat lintasan dengan
  * daftar alasan, parameter gate (titik awal kalibrasi), dan simulator lintasan (admin). PREP-D2: antrean periksa
  * lengkap (bukti per roll + tindakan) di Monitor Gerbang › Antrean periksa; membuka kunci gate butuh izin approve.
+ * RFID-D: seksi "Radio & antena" (nilai diterbitkan vs nilai aktual dari alat) + form "Pengaturan reader" (ubah →
+ * pratinjau → terbit), riwayat versi + pulihkan; unggah JSON teknisi lewat pratinjau yang sama.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, Lock, RefreshCw, Upload } from "lucide-react";
+import { Activity, Lock, RadioTower, RefreshCw } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
 import { askConfirm } from "../../services/confirmService";
 import { canCurrent } from "../../config/roles";
 import { Pill, SectionCard, fmtTime } from "./rfidShared";
+import U300ConfigHistory from "./U300ConfigHistory";
 import U300DocSession from "./U300DocSession";
 import U300PassageList from "./U300PassageList";
+import U300RadioForm from "./U300RadioForm";
+import U300RadioStatus from "./U300RadioStatus";
 import usePolling from "./usePolling";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
@@ -87,6 +92,10 @@ export default function U300Operations({ device, isAdmin }) {
   const [cursor, setCursor] = useState(null);
   const [previous, setPrevious] = useState([]);
   const [scenario, setScenario] = useState("full_load");
+  // RFID-D — sumber form pengaturan reader: {mode: form|config|restore, …}; null = tertutup. Versi dasar dibekukan saat
+  // dibuka (polling 10 dtk tidak menggeser pembanding; versi aktif berubah → server 409 CONFIG_CHANGED).
+  const [radioSource, setRadioSource] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const seq = useRef(0);
   const base = `${API}/rfid/v2/ops/devices/${encodeURIComponent(device.id)}`;
   const load = useCallback(async (opts) => {
@@ -124,16 +133,23 @@ export default function U300Operations({ device, isAdmin }) {
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+  // RFID-D — unggah JSON teknisi TIDAK langsung terbit: dibaca di sini, lalu pratinjau perbedaan + peringatan radio di
+  // form yang sama sebelum "Terbitkan versi baru" (server memberi nama versi baru).
   const upload = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    await act(async () => {
-      if (file.size > 1000000) throw new Error("Profil maksimal 1 MB.");
-      let body;
-      try { body = JSON.parse(await file.text()); } catch { throw new Error("Berkas profil bukan JSON yang valid."); }
-      await axios.put(`${base}/config`, body);
-    }, "Profil commissioning diterbitkan.");
+    setAksiError(""); setMsg("");
+    if (file.size > 1000000) { setAksiError("Profil maksimal 1 MB."); return; }
+    let config;
+    try { config = JSON.parse(await file.text()); } catch { setAksiError("Berkas profil bukan JSON yang valid."); return; }
+    if (!config || typeof config !== "object" || Array.isArray(config)) { setAksiError("Berkas profil wajib objek JSON."); return; }
+    setRadioSource({ mode: "config", config, base: data?.config_version || null });
+  };
+  const openRadio = (source) => { setAksiError(""); setMsg(""); setRadioSource({ ...source, base: data?.config_version || null }); };
+  const published = async (res) => {
+    setMsg(`Versi ${res.config_version} diterbitkan${res.restored_from ? ` (isi dari ${res.restored_from})` : ""} — menunggu alat mengambil profil; periksa nilai aktual dari alat di seksi Radio & antena.`);
+    await load();
   };
   const simulate = async () => {
     const label = SCENARIOS.find((s) => s.value === scenario)?.label || scenario;
@@ -171,16 +187,23 @@ export default function U300Operations({ device, isAdmin }) {
       {error && <ErrorNotice message={error} onRetry={load} />}
       {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="u300-action-error" />}
       {msg && <div className="rounded-lg bg-[#E7F7EC] px-3 py-2 text-[12px] font-semibold text-[#1B7E3B]" data-testid="u300-msg">{msg}</div>}
+      {data && (
+        <SectionCard title="Radio & antena" right={<RadioTower size={14} className="text-kn-text-2" />} testId="u300-radio-card">
+          <U300RadioStatus radio={data.radio} isAdmin={isAdmin} busy={busy} onUpload={upload}
+            onEdit={() => openRadio({ mode: "form" })} onHistory={() => setHistoryOpen(true)} />
+        </SectionCard>
+      )}
       <SectionCard title="Kesehatan reader" right={<Activity size={14} className="text-[#6B6B73]" />}>
         <Health rules={data?.health} />
         <p className="mt-1 text-[11px] text-[#6B6B73]">Antrean reader: {data?.telemetry?.pending_event_count ?? "belum ada laporan"} · radio {data?.telemetry?.radio_state || "—"} · laporan {fmtTime(data?.telemetry_at)}</p>
-        {isAdmin && (
-          <label className="mt-2 inline-flex cursor-pointer items-center gap-1 text-[12px] text-[#0058CC]">
-            <Upload size={12} /> Unggah profil commissioning (JSON)
-            <input type="file" accept=".json,application/json" disabled={busy} onChange={upload} className="hidden" data-testid="u300-upload" />
-          </label>
-        )}
       </SectionCard>
+      {radioSource && (
+        <U300RadioForm device={device} radio={data?.radio} baseVersion={radioSource.base} source={radioSource}
+          open={!!radioSource} onClose={() => setRadioSource(null)} onPublished={published} />
+      )}
+      <U300ConfigHistory device={device} open={historyOpen} onClose={() => setHistoryOpen(false)} isAdmin={isAdmin}
+        onRestore={(version) => { setHistoryOpen(false); openRadio({ mode: "restore", version }); }} />
+
       {gate ? (
         <>
           <SectionCard title="Kunci gate"><LatchPanel latch={data?.gate_latch} busy={busy} onAck={ackLatch} /></SectionCard>
