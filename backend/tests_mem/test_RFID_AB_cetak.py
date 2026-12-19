@@ -160,7 +160,7 @@ async def test_A_preview_dokumen_tanpa_efek_printer_dan_pratinjau(db, klien, kep
     assert p["print_count"] == 2 and p["new_epc"] == 2 and p["write_epc"] == 0 and p["can_create"] is True
     assert p["skip_groups"][0]["code"] == "chip_terbukti" and p["skip_groups"][0]["roll_nos"] == ["RL-AB-002"]
     assert p["printer"]["state"] == "no_printer" and "Belum ada printer RFID" in p["printer"]["warning"]
-    assert p["queue"] == {"ahead_jobs": 0, "ahead_labels": 0} and "ditulis ke chip" in p["note"].replace("DITULIS", "ditulis")
+    assert p["queue"] == {"ahead_jobs": 0, "ahead_labels": 0} and "DITULIS ke chip" in p["note"]
     assert p["label_preview"]["roll_no"] == "RL-AB-001" and p["label_preview"]["layout"]["rfid"] is True
     assert p["label_preview"]["epc_pending"] is True and p["label_preview"]["dpi"] == 203
     dev = await _printer_aktif(db, wh, printer_profile={"dpi": 300})

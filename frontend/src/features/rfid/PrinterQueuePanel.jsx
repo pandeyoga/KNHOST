@@ -13,6 +13,7 @@ import PaginationBar from "../../components/PaginationBar";
 import axios, { API } from "../../services/apiClient";
 import { canCurrent } from "../../config/roles";
 import LabelPreview from "./LabelPreview";
+import JobProgressHeader from "./JobProgressHeader";   // Paket A — panel progres (bilah, printer, antrean, C5)
 import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17 — data seketika
 import { CancelPrintItemsModal, PrinterProfileModal, ResolvePrintItemModal } from "./PrinterModals";
 import { EmptyBox, Pill, SectionCard, fmtTime } from "./rfidShared";
@@ -118,6 +119,7 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
       </div>}>
       {err && <ErrorNotice message={err} onRetry={load} />}
       {aksiErr && <ErrorNotice message={aksiErr} onDismiss={() => setAksiErr("")} testId="print-job-action-error" />}
+      <JobProgressHeader job={job} testId="print-job-progress" />
       <div className="grid gap-2 text-[12px] sm:grid-cols-3" data-testid="print-job-dims">
         <div className="rounded-lg bg-[#F7F7F9] p-2"><div className="text-[10.5px] text-[#6B6B73]">Status job</div>
           <Pill color={jc} testId="print-job-status">{jl}</Pill><div className="mt-1 text-[11px]">{jobProgress(job)}</div></div>
@@ -136,7 +138,7 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-[12px]" data-testid="print-job-items">
           <thead><tr className="border-b border-[#EFF0F2] text-left text-[10.5px] text-[#8E8E93]">
-            <th className="py-1.5 pr-2">Roll</th><th className="pr-2">EPC</th><th className="pr-2">Status label</th>
+            <th className="py-1.5 pr-2">#</th><th className="pr-2">Roll</th><th className="pr-2">EPC</th><th className="pr-2">Status label</th>
             <th className="pr-2">Cetak · chip</th><th className="pr-2">Bukti</th><th className="pr-2" /></tr></thead>
           <tbody>
             {(job.items || []).map((it) => {
@@ -144,7 +146,8 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
               const fr = followReason(it);
               return (
                 <tr key={it.item_id || it.roll_id} className="border-b border-[#F5F5F7] align-top" data-testid={`print-item-${it.item_id}`}>
-                  <td className="py-1.5 pr-2 font-semibold">{it.roll_no}<div className="text-[10.5px] font-normal text-[#6B6B73]">{it.sku}</div></td>
+                  <td className="py-1.5 pr-2 tabular-nums text-[#6B6B73]" data-testid={`print-item-seq-${it.item_id}`}>{it.seq || ""}</td>
+                  <td className="pr-2 font-semibold">{it.roll_no}<div className="text-[10.5px] font-normal text-[#6B6B73]">{it.sku}</div></td>
                   <td className="pr-2 font-mono text-[11px]" title={it.epc || ""}>{epcTail(it.epc)}</td>
                   <td className="pr-2"><Pill color={ic}>{il}</Pill>
                     {fr && <div className="text-[10.5px] font-semibold text-[#C0341D]">{FOLLOW_UP_REASON[fr]}</div>}
@@ -183,6 +186,16 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
       {cancelOpen && <CancelPrintItemsModal job={job} onClose={() => setCancelOpen(false)}
         onDone={async () => { await load(); onChanged?.(); }} />}
     </SectionCard>
+  );
+}
+
+/** Paket A — panel progres job sebagai pop-up, bisa dibuka dari mana pun job dibuat (dokumen, Cetak & Verifikasi). */
+export function PrintJobModal({ jobId, onClose, onChanged }) {
+  if (!jobId) return null;
+  return (
+    <DetailModal open onClose={onClose} size="xl" label="Rincian job cetak" testId="print-job-modal" showClose={false}>
+      <PrintJobDetail jobId={jobId} onClose={onClose} onChanged={onChanged} />
+    </DetailModal>
   );
 }
 
@@ -284,8 +297,11 @@ export default function PrinterQueuePanel({ whId }) {
                     return (
                       <tr key={j.id} className="cursor-pointer border-b border-[#F5F5F7] hover:bg-[#FAFAFB]" data-testid={`printer-job-${j.id}`}
                         onClick={() => setOpenJob(j.id)}>
-                        <td className="py-1.5 pr-2 font-semibold">{j.job_number}<div className="text-[10.5px] font-normal text-[#6B6B73]">{KIND_LABEL[j.kind] || j.kind} · {j.warehouse_name}</div></td>
-                        <td className="pr-2"><Pill color={c}>{l}</Pill>{j.review_open > 0 && <div className="text-[10.5px] font-semibold text-[#C0341D]">{j.review_open} perlu tindak lanjut</div>}</td>
+                        <td className="py-1.5 pr-2 font-semibold">{j.job_number}<div className="text-[10.5px] font-normal text-[#6B6B73]">{KIND_LABEL[j.kind] || j.kind} · {j.warehouse_name}</div>
+                          {j.source_label && <div className="text-[10.5px] font-semibold text-[#0058CC]" data-testid={`printer-job-source-${j.id}`}>{j.source_label}</div>}</td>
+                        <td className="pr-2"><Pill color={c}>{l}</Pill>{j.review_open > 0 && <div className="text-[10.5px] font-semibold text-[#C0341D]">{j.review_open} perlu tindak lanjut</div>}
+                          {j.printer_warning && <div className="max-w-[260px] text-[10.5px] font-semibold text-[#8C4A00]" title={j.printer_warning}
+                            data-testid={`printer-job-warning-${j.id}`}>⚠ {j.printer_warning}</div>}</td>
                         <td className="pr-2 text-[11px]">{jobProgress(j)}</td>
                         <td className="pr-2 text-[11px]">{j.lease ? `${j.lease.device_name || "perangkat tanpa nama"}${j.lease_live ? "" : " (klaim habis)"}` : j.printed_by_device || "—"}</td>
                         <td className="pr-2 text-[11px]">{fmtTime(j.created_at)}<div className="text-[10.5px] text-[#6B6B73]">{j.created_by}</div></td>
@@ -303,11 +319,7 @@ export default function PrinterQueuePanel({ whId }) {
         )}
       </SectionCard>
 
-      {openJob && (
-        <DetailModal open onClose={() => setOpenJob(null)} size="xl" label="Rincian job cetak" testId="print-job-modal" showClose={false}>
-          <PrintJobDetail jobId={openJob} onClose={() => setOpenJob(null)} onChanged={load} />
-        </DetailModal>
-      )}
+      {openJob && <PrintJobModal jobId={openJob} onClose={() => setOpenJob(null)} onChanged={load} />}
       {resolveRow && <ResolvePrintItemModal row={resolveRow} onClose={() => setResolveRow(null)}
         onDone={async () => { setResolveRow(null); await load(); }} />}
       {profileId && <PrinterProfileModal deviceId={profileId} canConfigure={canConfigure} onClose={() => setProfileId(null)} onSaved={load} />}

@@ -2,6 +2,9 @@
  * RfidPrintVerifyPanel (FASE R1) — cetak tag RFID massal + sesi verifikasi handheld.
  * Alur: pilih roll belum-ber-tag → Print Job (ZPL utk printer Chainway) → tandai
  * tercetak → verifikasi (expected vs scanned) → routing SIMPAN / CROSS-DOCK.
+ * Paket A/B (20 Des 2026): "Cetak label RFID (N)" membuka dialog KONFIRMASI (`PrintRfidDialog`, urutan pilihan dipakai
+ * sebagai urutan cetak) lalu panel progres; daftar memuat juga roll ber-tag yang label RFID-nya belum dicetak;
+ * "Tandai Tercetak" = konfirmasi + alasan, job tag RFID hanya tanpa printer aktif & dengan izin persetujuan.
  */
 import { useEffect, useRef, useState } from "react";
 import { Printer, CheckCircle2, Download, ScanLine, PackageCheck, Zap, ArrowRight, X } from "lucide-react";
@@ -15,9 +18,15 @@ import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 import { liveLimit, useLoadTurn } from "../../hooks/useLiveList";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
+import PrintRfidDialog from "./PrintRfidDialog";   // Paket A — konfirmasi sebelum job dibuat
+import JobProgressHeader from "./JobProgressHeader";
+import { askReason } from "../../services/confirmService";
+import { canCurrent } from "../../config/roles";
 
 export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }) {
   const [candidates, setCandidates] = useState([]);
+  const [tagged, setTagged] = useState([]);   // Paket B — roll ber-tag yang label RFID-nya belum dicetak
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [selected, setSelected] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [candMeta, setCandMeta] = useState(null);   // FIX-7 — jumlah sungguhan (badan respons server)
@@ -40,12 +49,14 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
     if (!turn.quiet) { setListSt((x) => ({ ...x, loading: true })); setError(""); }
     try {
       const params = whId ? { warehouse_id: whId } : {};
-      const [u, j] = await Promise.all([
+      const [u, j, t] = await Promise.all([
         axios.get(`${API}/rfid/untagged-rolls`, { params: { ...params, ...(turn.quiet ? liveLimit(candidates.length, 500, 2000) : {}) } }),
         axios.get(`${API}/rfid/print-jobs`, { params: { ...params, ...(turn.quiet ? liveLimit(jobs.length, 100, 500) : {}) } }),
+        axios.get(`${API}/rfid/print-candidates`, { params }).catch(() => ({ data: { rolls: [] } })),
       ]);
       if (!turn.current()) return;
       setCandidates(u.data.rolls || []);
+      setTagged(t.data.rolls || []);
       setJobs(j.data.jobs || []);
       setCandMeta(metaOf(u.data, (u.data.rolls || []).length));   // FIX-7 — jumlah sungguhan
       setJobMeta(metaOf(j.data, (j.data.jobs || []).length));
@@ -100,17 +111,17 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   };
   const fail = (e, f) => setError(e.response?.data?.detail || f);
 
+  const allCand = [...candidates, ...tagged];
+  const canMark = (j) => !!j?.manual_mark?.allowed && canCurrent("wms", j.manual_mark.permission || "scan");
   const toggleSel = (id) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
-  const createJob = async () => {
-    setBusy(true); setError("");
-    try {
-      const r = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: selected });
-      flash(`Print job ${r.data.job_number} dibuat — ${r.data.item_count} tag siap cetak.`);
-      setSelected([]); await load(); openJob(r.data.id);
-      onChanged && onChanged();
-    } catch (e) { fail(e, "Gagal membuat print job"); } finally { setBusy(false); }
+  // Paket A — tidak langsung membuat job: dialog konfirmasi (simulasi server) → "Cetak N label RFID" → panel progres.
+  const createJob = () => { setError(""); setConfirmOpen(true); };
+  const onJobCreated = async (job) => {
+    flash(`Job ${job.job_number} dibuat — ${job.item_count} label RFID menunggu printer.`);
+    setSelected([]); await load();
+    onChanged && onChanged();
   };
 
   const openJob = async (jobId, keepSession = false) => {
@@ -125,9 +136,16 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
     } catch (e) { fail(e, "Gagal memuat job"); }
   };
 
+  // Paket A — "Tandai Tercetak": konfirmasi + alasan; job tag RFID hanya tanpa printer RFID aktif (server `manual_mark`).
   const markPrinted = async () => {
+    const rfidJob = (activeJob.kind || "rfid_tag") === "rfid_tag";
+    const reason = await askReason({ title: `Tandai ${activeJob.job_number} tercetak tanpa printer?`, danger: true,
+      message: rfidJob ? "Semua label ditandai tercetak TANPA bukti chip; tag baru aktif sesudah EPC-nya terbaca C5. Printer tidak akan mencetak job ini lagi."
+        : "Semua label ditandai tercetak; printer tidak akan mencetak job ini lagi.",
+      reasonLabel: "Alasan (mis. dicetak di printer lain)", reasonRequired: rfidJob });
+    if (reason === null) return;
     setBusy(true);
-    try { await axios.post(`${API}/rfid/print-jobs/${activeJob.id}/mark-printed`); flash(activeJob.kind === "rfid_tag"
+    try { await axios.post(`${API}/rfid/print-jobs/${activeJob.id}/mark-printed`, { reason }); flash(rfidJob
       ? "Job ditandai tercetak — tempel tag ke roll, lalu jalankan Verifikasi: tag RFID baru aktif setelah EPC-nya terbaca (bukti chip)."
       : "Job ditandai tercetak — tempel label ke roll fisik."); await openJob(activeJob.id); await load(); }
     catch (e) { fail(e, "Gagal tandai tercetak"); } finally { setBusy(false); }
@@ -224,25 +242,28 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
 
       <div className="grid gap-3 lg:grid-cols-2">
         {/* Kandidat cetak */}
-        <SectionCard title={`Roll Siap Cetak Tag (${candidates.length})`} right={
+        <SectionCard title={`Roll Siap Cetak Tag (${allCand.length})`} right={
           <div className="flex gap-1.5">
             <button data-testid="rfid-print-selectall" className="secondary-button text-[11px]"
-              onClick={() => setSelected(selected.length === candidates.length ? [] : candidates.map((r) => r.id))}>
-              {selected.length === candidates.length && candidates.length ? "Batal semua" : "Pilih semua"}
+              onClick={() => setSelected(selected.length === allCand.length ? [] : allCand.map((r) => r.id))}>
+              {selected.length === allCand.length && allCand.length ? "Batal semua" : "Pilih semua"}
             </button>
             <button data-testid="rfid-print-create" disabled={busy || selected.length === 0} onClick={createJob}
               className="flex items-center gap-1 rounded-lg bg-[#0058CC] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40">
-              <Printer size={13} /> Print Job ({selected.length})
+              <Printer size={13} /> Cetak label RFID ({selected.length})
             </button>
           </div>}>
-          {candidates.length === 0 ? <EmptyBox icon={PackageCheck} loading={listSt.loading} error={listSt.error} onRetry={load} what="roll tanpa tag" text="Tidak ada roll tanpa tag di gudang ini." /> : (
+          {allCand.length === 0 ? <EmptyBox icon={PackageCheck} loading={listSt.loading} error={listSt.error} onRetry={load} what="roll tanpa tag" text="Tidak ada roll tanpa tag di gudang ini." /> : (
             <div className="max-h-72 space-y-1 overflow-y-auto">
-              {candidates.map((r) => (
+              {allCand.map((r) => (
                 <label key={r.id} data-testid={`rfid-print-cand-${r.id}`}
                   className="flex cursor-pointer items-center gap-2 rounded-lg bg-[#FAFAFB] px-2 py-1.5 hover:bg-[#F0F4FA]">
                   <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggleSel(r.id)} />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[12px] font-semibold">{r.roll_no} · {r.sku || "—"}</span>
+                    <span className="block text-[12px] font-semibold">{r.roll_no} · {r.sku || "—"}
+                      {r.print_state === "tag_belum_chip" && <span className="ml-1 rounded bg-[#FFF4E5] px-1 text-[9.5px] font-bold text-[#8C4A00]"
+                        data-testid={`rfid-print-cand-tagged-${r.id}`} title="Roll sudah ber-tag tetapi label RFID-nya belum pernah dicetak — EPC yang ada ditulis ke chip">tag belum dicetak</span>}
+                      {selected.includes(r.id) && <span className="ml-1 text-[10px] font-normal text-[#0058CC]">#{selected.indexOf(r.id) + 1}</span>}</span>
                     <span className="block truncate text-[11px] text-[#6B6B73]">{r.product_name} — {q(r.length_remaining)} {r.unit} · Lot {r.lot || "—"}</span>
                   </span>
                 </label>
@@ -289,6 +310,9 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
         </SectionCard>
       </div>
 
+      {confirmOpen && <PrintRfidDialog rollIds={selected} source="rfid_screen" onClose={() => setConfirmOpen(false)}
+        onCreated={onJobCreated} />}
+
       {/* Detail job aktif + verifikasi — pop-up (INV-UI-08), bukan saudara di bawah daftar. */}
       {activeJob && (
         <DetailModal onClose={() => { setActiveJob(null); setSession(null); }} size="lg"
@@ -300,7 +324,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
             <button data-testid="rfid-job-zpl" disabled={busy} onClick={downloadZpl}
               title={isRfidJob ? "ZPL tanpa perintah tulis chip — hanya untuk uji tata letak; label sungguhan dicetak connector" : undefined}
               className="secondary-button text-[11px]"><Download size={12} /> {isRfidJob ? "Unduh ZPL (tanpa chip)" : "Unduh ZPL"}</button>
-            {activeJob.status === "queued" && (
+            {activeJob.status === "queued" && canMark(activeJob) && (
               <button data-testid="rfid-job-printed" disabled={busy} onClick={markPrinted}
                 className="flex items-center gap-1 rounded-lg bg-[#FF9500] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40">
                 <Printer size={12} /> Tandai Tercetak
@@ -325,6 +349,9 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
               </>
             )}
           </div>}>
+          <JobProgressHeader job={activeJob} testId="rfid-job-progress" />
+          {activeJob.status === "queued" && !canMark(activeJob) && activeJob.manual_mark?.reason && (
+            <p className="mb-2 text-[11px] text-[#6B6B73]" data-testid="rfid-job-printed-hint">{activeJob.manual_mark.reason}</p>)}
           {(() => { const li = leaseInfo(jobs.find((j) => j.id === activeJob.id) || activeJob); return li && (
             <p data-testid="rfid-job-detail-lease" className={`mb-2 rounded-lg px-3 py-1.5 text-[11.5px] font-semibold ${leaseCls(li)}`}>
               <Printer size={12} className="mr-1 inline" />{li.text} · percobaan ke-{activeJob.print_attempts || 1}
@@ -332,13 +359,14 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
           <div className="overflow-x-auto">
             <table className="w-full text-[12px]">
               <thead><tr className="border-b border-[#EFF0F2] text-left text-[10.5px] text-[#8E8E93]">
-                <th className="py-1.5 pr-2">EPC</th><th className="pr-2">Roll</th><th className="pr-2">Produk</th><th className="pr-2">Label</th>
+                <th className="py-1.5 pr-2">#</th><th className="pr-2">EPC</th><th className="pr-2">Roll</th><th className="pr-2">Produk</th><th className="pr-2">Label</th>
                 {session && <th className="pr-2 text-center">Scan</th>}
               </tr></thead>
               <tbody>
                 {(activeJob.items || []).map((i) => (
                   <tr key={i.roll_id} className="border-b border-[#F5F5F7]">
-                    <td className="py-1.5 pr-2 font-mono text-[11px] font-semibold">{i.epc}</td>
+                    <td className="py-1.5 pr-2 tabular-nums text-[#6B6B73]">{i.seq || ""}</td>
+                    <td className="pr-2 font-mono text-[11px] font-semibold">{i.epc}</td>
                     <td className="pr-2">{i.roll_no}</td>
                     <td className="pr-2 text-[#6B6B73]">{i.sku} · {i.product_name}</td>
                     <td className="pr-2">{i.status ? <Pill color={(ITEM_STATUS[i.status] || ["gray"])[0]}>{(ITEM_STATUS[i.status] || [null, i.status])[1]}</Pill> : "—"}

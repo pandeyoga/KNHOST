@@ -117,6 +117,44 @@ export function jobProgress(job) {
   return parts.join(" · ");
 }
 
+/** Paket A (20 Des) — progres job untuk panel progres: tercetak x/N, gagal, perlu tindak lanjut, persen selesai.
+ *  Label dibatalkan tidak dihitung ke N. */
+export function progressOf(job) {
+  const c = job?.counts || {};
+  const all = job?.item_count ?? (job?.items || []).length;
+  const total = Math.max(0, all - (c.cancelled || 0));
+  const done = c.confirmed || 0;
+  const failed = c.failed || 0;
+  const unknown = c.unknown || 0;
+  const follow = c.follow_up ?? job?.review_open ?? 0;
+  const pct = total ? Math.min(100, Math.round(((done + failed + unknown) / total) * 100)) : 0;
+  return { total, done, failed, unknown, follow, pct,
+    text: `${done} / ${total} tercetak · ${failed} gagal · ${follow} perlu tindak lanjut` };
+}
+
+/** Kesiapan printer gudang (server `printer_readiness.state`) → [warna, label]. */
+export const PRINTER_READINESS = {
+  ready: ["green", "Printer siap"], not_ready: ["orange", "Printer belum siap"],
+  offline: ["red", "Connector tidak aktif"], no_printer: ["red", "Tidak ada printer"],
+};
+
+/** Posisi antrean job yang masih antre (server `ahead_jobs` / `ahead_labels`). */
+export function queueText(job) {
+  if (job?.ahead_jobs === undefined) return "";
+  return job.ahead_jobs > 0 ? `${job.ahead_jobs} job di depan · ${job.ahead_labels} label lagi sebelum job ini`
+    : "Job berikutnya yang diambil printer";
+}
+
+/** Langkah sesudah cetak: tempel urut, lalu cek di C5 (judul tugas C5 = nomor job + asal dokumen). */
+export function c5StepText(job) {
+  const v = job?.verify_open;
+  const name = `${job?.job_number || ""}${job?.source_label ? ` · ${job.source_label}` : ""}`;
+  return `Tempel label sesuai urutan (#1, #2, …), lalu C5 › Cek label cetak › "${name}".`
+    + (v ? ` Progres C5: ${v.read} / ${v.expected} terbaca.` : "");
+}
+
+export const PRINT_ACTION = { new_epc: "EPC baru", write_epc: "EPC yang ada ditulis" };
+
 export function ageText(iso, now = Date.now()) {
   if (!iso) return "belum pernah";
   const m = Math.round((now - new Date(iso).getTime()) / 60000);
