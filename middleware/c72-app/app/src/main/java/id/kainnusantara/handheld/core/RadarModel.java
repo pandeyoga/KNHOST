@@ -15,8 +15,12 @@ import java.util.List;
  * SDK mengirim ulang sudut yang sama ±50×/dtk, jadi sampel sudut & titik jejak baru diambil bila sudut berubah atau
  * tiap {@link #SAMPLE_MS} (jejak: tiap {@link #SAMPLE_MS}). Arah hadap (kompas mentah) dihaluskan rata-rata vektor
  * {@link #HEADING_WINDOW_MS}. Kekuatan = {@link LocateMeter} α 0.4.
- * <p>Ulasan I3: bacaan dengan kekuatan &gt; {@link #CLOSE_VALUE} tidak berarah (SDK menyamakan sudut tag dengan arah hadap
- * saat itu) → tidak dipakai untuk sudut/jejak; kekuatan halus &gt; {@link #CLOSE_VALUE} = {@link #close} (titik di tengah).
+ * <p>Ulasan I3 (+ ulasan ulang): SDK menimpa sudut tag dengan arah hadap SAAT ITU bila nilai lama &gt; 60, jadi dekat roll
+ * sudut tidak berarah — juga untuk bacaan lemah yang datang sesudahnya (mis. staf berbalik menjauh). Karena itu mode
+ * {@link #close} LENGKET: masuk bila kekuatan halus &gt; {@link #CLOSE_VALUE}; keluar HANYA bila tag tidak terbaca
+ * ≥ {@link #CLOSE_EXIT_IDLE_MS} atau kekuatan halus &lt; {@link #CLOSE_EXIT_VALUE}. Selama mode dekat SEMUA sudut diabaikan
+ * (penghalusan, jejak, petunjuk arah); saat keluar sampel & jejak dikosongkan supaya arah berikutnya berasal dari bacaan
+ * jauh yang baru. Bacaan tunggal &gt; {@link #CLOSE_VALUE} di luar mode dekat juga tidak berarah.
  * <p>Ulasan I1: {@link #shouldFallback} hanya bila TIDAK ADA arah hadap sama sekali (alat tanpa kompas/radar) — arah hadap
  * ada tetapi tag belum terbaca = roll belum terjangkau, tetap radar.
  */
@@ -32,6 +36,9 @@ public final class RadarModel {
     public static final long HEADING_WINDOW_MS = 400;
     /** Di atas kekuatan ini sudut tag dari SDK = arah hadap saat itu (tidak berarah). */
     public static final int CLOSE_VALUE = 60;
+    /** Keluar mode dekat: kekuatan halus di bawah ini, atau tag tidak terbaca selama ini. */
+    public static final int CLOSE_EXIT_VALUE = 35;
+    public static final long CLOSE_EXIT_IDLE_MS = 1000;
     public static final int WINDOW_READS = 5, TRAIL_MAX = 8;
     private static final int HEADING_MAX = 64;
 
@@ -49,8 +56,8 @@ public final class RadarModel {
     private LocateMeter meter;
     private final ArrayDeque<Sample> samples = new ArrayDeque<>(), trail = new ArrayDeque<>();
     private final ArrayDeque<double[]> headings = new ArrayDeque<>();
-    private long startMs, lastAngleAt;
-    private boolean anyTag, anyHeading;
+    private long startMs, lastAngleAt, lastTagAt;
+    private boolean anyTag, anyHeading, closeMode;
 
     public RadarModel(long fallbackAfterMs) { this(fallbackAfterMs, LocateMeter.DEFAULT_HOLD_MS); }
 
@@ -64,7 +71,7 @@ public final class RadarModel {
     /** Mulai satu pencarian: jejak, sudut, arah hadap, kekuatan & pewaktu jatuh-ke-cara-lama diatur ulang. */
     public synchronized void start(long nowMs) {
         startMs = nowMs;
-        anyTag = anyHeading = false;
+        anyTag = anyHeading = closeMode = false;
         samples.clear();
         trail.clear();
         headings.clear();
@@ -81,7 +88,14 @@ public final class RadarModel {
         int v = Math.max(0, Math.min(100, value));
         int smooth = meter.offer(v, true, nowMs);
         anyTag = true;
-        if (v > CLOSE_VALUE) return;   // dekat: sudut dari SDK = arah hadap saat ini, bukan arah tag
+        refreshClose(nowMs);   // keluar karena lama tak terbaca dihitung SEBELUM bacaan ini
+        lastTagAt = nowMs;
+        if (closeMode) {
+            if (smooth < CLOSE_EXIT_VALUE) leaveClose();   // sudut bacaan pemicu keluar pun tidak dipakai
+            return;
+        }
+        if (smooth > CLOSE_VALUE) { closeMode = true; return; }
+        if (v > CLOSE_VALUE) return;   // bacaan kuat tunggal: sudut dari SDK = arah hadap saat ini, bukan arah tag
         double a = norm(angleDeg);
         lastAngleAt = nowMs;
         Sample s = samples.peekLast();
@@ -111,8 +125,21 @@ public final class RadarModel {
         return (Math.abs(sx) < 1e-9 && Math.abs(sy) < 1e-9) ? last[0] : norm(Math.toDegrees(Math.atan2(sy, sx)));
     }
 
-    /** Sudut tag relatif arah hadap (0 = depan, searah jarum jam, 0…360), null bila belum ada sudut berarah ≤ 3 dtk. */
+    private void refreshClose(long nowMs) {
+        if (closeMode && nowMs - lastTagAt >= CLOSE_EXIT_IDLE_MS) leaveClose();
+    }
+
+    private void leaveClose() {
+        closeMode = false;
+        samples.clear();
+        trail.clear();
+    }
+
+    /** Sudut tag relatif arah hadap (0 = depan, searah jarum jam, 0…360), null bila belum ada sudut berarah ≤ 3 dtk
+     *  atau selama mode dekat. */
     public synchronized Double relativeBearing(long nowMs) {
+        refreshClose(nowMs);
+        if (closeMode) return null;
         Sample last = samples.peekLast();
         if (last == null || nowMs - lastAngleAt > BEARING_FRESH_MS) return null;
         double sx = 0, sy = 0;
@@ -130,8 +157,8 @@ public final class RadarModel {
     /** Kekuatan halus 0–100 (0 bila tag tidak terbaca lebih lama dari jeda tahan). */
     public synchronized int value(long nowMs) { return meter.value(nowMs); }
 
-    /** Sangat dekat (kekuatan halus &gt; {@link #CLOSE_VALUE}): arah tidak berarti, titik di tengah, ikuti angka. */
-    public synchronized boolean close(long nowMs) { return meter.value(nowMs) > CLOSE_VALUE; }
+    /** Mode dekat (lengket, lihat kelas): arah tidak berarti, titik di tengah, ikuti angka. */
+    public synchronized boolean close(long nowMs) { refreshClose(nowMs); return closeMode; }
 
     /** Arah hadap pernah masuk sejak {@link #start} (kompas/radar alat bekerja). */
     public synchronized boolean hasHeading() { return anyHeading; }
@@ -144,6 +171,8 @@ public final class RadarModel {
     /** Jejak memudar: maks 8 titik {sudut relatif, jarak 0…1, alpha 0…1}, satu per ≥ 250 ms, umur ≤ 2 dtk, terlama dulu. */
     public synchronized List<double[]> trail(long nowMs) {
         List<double[]> out = new ArrayList<>();
+        refreshClose(nowMs);
+        if (closeMode) return out;
         double h = heading();
         for (Sample r : trail) {
             long age = nowMs - r.at;

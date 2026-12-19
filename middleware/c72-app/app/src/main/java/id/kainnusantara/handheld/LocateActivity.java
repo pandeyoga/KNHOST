@@ -6,6 +6,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -40,6 +41,8 @@ public final class LocateActivity extends BaseActivity {
     static final String MSG_NO_RADAR = "Radar arah tidak tersedia di alat ini — memakai kekuatan sinyal saja";
     static final String MSG_TEMP = "Radar belum bisa dimulai — sementara memakai kekuatan sinyal. Tahan picu lagi untuk mencoba radar.";
     static final String MSG_TIP = "Putar C5 pelan-pelan, ikuti titik di radar. Bunyi makin cepat = makin dekat.";
+    static final String MSG_MANUAL = "Memakai kekuatan sinyal saja (dipilih). Ketuk \u201cCoba radar lagi\u201d untuk kembali ke radar.";
+    static final String LINK_OLD = "Pakai kekuatan sinyal saja", LINK_RADAR = "Coba radar lagi";
     private EditText target;
     private TextView trend, tagLine;
     private RadarView radar;
@@ -52,6 +55,9 @@ public final class LocateActivity extends BaseActivity {
     private volatile boolean radarMode;
     /** Alat tidak mendukung radar (start ditolak / tanpa arah hadap) → pencarian berikutnya di layar ini langsung cara lama. */
     private volatile boolean radarSkip;
+    /** Staf memilih cara lama lewat tautan (ulasan ulang N4): radar alat tidak membaca tag → tidak terjebak "Belum ada bacaan". */
+    private volatile boolean manualOld;
+    private TextView modeLink;
     /** Layar sudah dihancurkan: callback radar yang masih datang diabaikan. */
     private volatile boolean destroyed;
     /** Nomor permintaan cari-nomor-roll ke ERP (ulasan M7): jawaban yang datang sesudah picu dilepas/layar dijeda diabaikan. */
@@ -126,7 +132,7 @@ public final class LocateActivity extends BaseActivity {
         frontCap.setGravity(Gravity.CENTER);
         gauge.addView(frontCap, Ui.wrap());
         radar = new RadarView(this);
-        gauge.addView(radar, Ui.lp(Ui.dp(this, 200), Ui.dp(this, 200)));
+        gauge.addView(radar, Ui.lp(Ui.dp(this, 180), Ui.dp(this, 180)));
         radar.render(null, 1, null, 0, true);
         trend = Ui.plain(this, "Belum mencari", 16, Ui.MUTED, 800);
         trend.setGravity(Gravity.CENTER);
@@ -135,6 +141,12 @@ public final class LocateActivity extends BaseActivity {
         tp.setMargins(0, Ui.dp(this, 6), 0, 0);
         gauge.addView(trend, tp);
         trendTone(Ui.MUTED, Ui.GREY_SOFT, 0);
+        // Ulasan ulang N4: pindah manual radar ⇄ kekuatan sinyal saja (target sentuh 44 dp).
+        modeLink = Ui.plain(this, LINK_OLD, 13, Ui.BRAND, 800);
+        modeLink.setGravity(Gravity.CENTER);
+        modeLink.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        modeLink.setOnClickListener(v -> switchMode());
+        gauge.addView(modeLink, Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44)));
         if (tagLine.getParent() == null) {   // ketik manual (tanpa kartu roll): akhir kode tag di bawah petunjuk
             tagLine.setGravity(Gravity.CENTER);
             tagLine.setPadding(0, Ui.dp(this, 6), 0, 0);
@@ -224,12 +236,13 @@ public final class LocateActivity extends BaseActivity {
         ScanController sc = app.scanner;
         active = true;
         final int seq = ++searchSeq;
-        final boolean tryRadar = !radarSkip;
+        final boolean tryRadar = !radarSkip && !manualOld;
         radarMode = tryRadar;
+        paintModeLink();
         java.util.Arrays.fill(history, 0);
         tagLine.setText(tagText(epc));
         run.set(R.drawable.ic_stop, "Berhenti").tone(Ui.BAD, Color.WHITE, 0);
-        tip.show(tryRadar ? Ui.TONE_INFO : Ui.TONE_WARN, tryRadar ? MSG_TIP : MSG_NO_RADAR);
+        tip.show(tryRadar ? Ui.TONE_INFO : Ui.TONE_WARN, tryRadar ? MSG_TIP : manualOld ? MSG_MANUAL : MSG_NO_RADAR);
         app.main.removeCallbacks(tick);
         app.main.post(tick);
         final LocateMeter m = meter;
@@ -252,7 +265,7 @@ public final class LocateActivity extends BaseActivity {
                             @Override public void onHeading(int deg) { if (!destroyed && seq == searchSeq) rm.onHeading(deg, System.currentTimeMillis()); }
                             @Override public void onTag(int angleDeg, int v) { if (!destroyed && seq == searchSeq) rm.onTag(angleDeg, v, System.currentTimeMillis()); }
                         });
-                        if (!radarOn) { radarSkip = true; onUi(() -> tip.show(Ui.TONE_WARN, MSG_NO_RADAR)); }   // SDK menolak: alat
+                        if (!radarOn) { radarSkip = true; onUi(() -> { tip.show(Ui.TONE_WARN, MSG_NO_RADAR); paintModeLink(); }); }   // SDK menolak: alat
                     } catch (RuntimeException ex) {   // sementara (SDK lambat menjawab): tahan-picu berikutnya mencoba radar lagi
                         onUi(() -> tip.show(Ui.TONE_WARN, MSG_TEMP));
                     }
@@ -269,7 +282,7 @@ public final class LocateActivity extends BaseActivity {
                         radio = RADIO_NONE;
                         radarMode = false;
                         radarSkip = true;
-                        onUi(() -> tip.show(Ui.TONE_WARN, MSG_NO_RADAR));
+                        onUi(() -> { tip.show(Ui.TONE_WARN, MSG_NO_RADAR); paintModeLink(); });
                         radio = startOld(hw, epc, m);
                     }
                 }
@@ -302,6 +315,28 @@ public final class LocateActivity extends BaseActivity {
     }
 
     private void stopLocate() { lookupSeq++; active = false; stopUi(); }
+
+    /** Tautan sesuai pencarian BERIKUTNYA: radar → "Pakai kekuatan sinyal saja"; cara lama → "Coba radar lagi". */
+    private void paintModeLink() {
+        if (modeLink == null) return;
+        boolean radarNext = !radarSkip && !manualOld;
+        modeLink.setText(radarNext ? LINK_OLD : LINK_RADAR);
+        modeLink.setContentDescription(radarNext ? "Pakai kekuatan sinyal saja, tanpa radar arah" : "Coba radar arah lagi");
+    }
+
+    /**
+     * Ulasan ulang N4: staf beralih manual. "Pakai kekuatan sinyal saja" → cara lama untuk layar ini; "Coba radar lagi" →
+     * hapus pilihan manual DAN tanda "alat tidak mendukung" (ulasan ulang N3: false sementara dari SDK). Sedang mencari →
+     * pencarian dimulai ulang dengan cara yang baru (nomor pencarian menghentikan tugas radio lama lebih dulu).
+     */
+    private void switchMode() {
+        boolean radarNext = !radarSkip && !manualOld;
+        if (radarNext) manualOld = true;
+        else { manualOld = false; radarSkip = false; }
+        paintModeLink();
+        if (active) { stopLocate(); resolveAndStart(); }
+        else tip.show(manualOld ? Ui.TONE_WARN : Ui.TONE_INFO, manualOld ? MSG_MANUAL : MSG_TIP);
+    }
 
     private void stopUi() {
         active = false;

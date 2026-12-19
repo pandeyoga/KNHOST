@@ -141,22 +141,50 @@ public final class RadarTest {
         check(Math.abs(r.trail(1100).get(0)[0] - 90) < 1e-6, "radar: jejak ikut berputar dengan arah hadap terkini");
     }
 
-    /** Ulasan I3: kekuatan > 60 → SDK menyamakan sudut tag dengan arah hadap; sudut itu tidak dipakai. */
+    /** Ulasan I3 + ulasan ulang: mode dekat lengket — masuk > 60, keluar hanya tak terbaca ≥ 1 dtk atau < 35. */
     static void close() {
         RadarModel m = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
         m.start(0);
         m.onHeading(0, 0);
         m.onTag(90, 50, 100);
-        m.onTag(0, 90, 200);   // dekat: sudut = arah hadap saat itu
-        check(near(m.relativeBearing(300), 90, 1), "radar dekat: bacaan kekuatan > 60 tidak menggeser sudut (tetap 90, bukan 'depan')");
-        check(m.trail(300).size() == 1, "radar dekat: bacaan kekuatan > 60 tidak masuk jejak");
+        check(!m.close(150) && near(m.relativeBearing(150), 90, 1) && m.trail(150).size() == 1, "radar dekat: kekuatan 50 → berarah (90°)");
+        m.onTag(0, 90, 200);   // EMA 50 → 66 > 60: masuk mode dekat; sudut bacaan ini (= arah hadap) tidak dipakai
         check(m.close(300) && RadarModel.HINT_CLOSE.equals(m.hint(300)) && !"Roll di depan".equals(m.hint(300)),
-                "radar dekat: kekuatan halus > 60 → 'Sangat dekat — sapu pelan di sekitar sini' (bukan 'Roll di depan')");
+                "radar dekat: kekuatan halus > 60 → mode dekat 'Sangat dekat — sapu pelan di sekitar sini' (bukan 'Roll di depan')");
+        check(m.relativeBearing(300) == null && m.trail(300).isEmpty(), "radar dekat: selama mode dekat tidak ada sudut & jejak (titik di tengah)");
+        // Staf berbalik MENJAUH: bacaan lemah ber-sudut = arah hadap sekarang (aturan SDK). Tetap mode dekat, sudut diabaikan.
+        m.onHeading(180, 401);
+        m.onTag(180, 45, 401);   // EMA 66 → 57,6 (≥ 35)
+        check(m.close(450) && m.relativeBearing(450) == null && RadarModel.HINT_CLOSE.equals(m.hint(450)),
+                "radar dekat: bacaan lemah ber-sudut selama mode dekat diabaikan (bukan 'Roll di depan' sambil menghadap menjauh)");
+        m.onTag(180, 10, 500);   // 57,6 → 38,6 (masih ≥ 35)
+        check(m.close(550), "radar dekat: kekuatan halus 38,6 (≥ 35) → tetap mode dekat");
+        m.onTag(180, 10, 600);   // 38,6 → 27,2 < 35 → keluar; sudut bacaan pemicu tidak dipakai, sampel lama dikosongkan
+        check(!m.close(650) && m.relativeBearing(650) == null && m.trail(650).isEmpty() && RadarModel.HINT_NO_READ.equals(m.hint(650)),
+                "radar dekat: kekuatan halus < 35 → keluar mode dekat; sampel & jejak lama dikosongkan");
+        m.onTag(270, 20, 700);   // bacaan jauh yang baru → berarah lagi
+        check(near(m.relativeBearing(750), 90, 1) && "Roll di kanan".equals(m.hint(750)), "radar dekat: sesudah keluar, sudut dari bacaan jauh yang baru (270 − 180 = 90)");
+
+        RadarModel t = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
+        t.start(0);
+        t.onHeading(0, 0);
+        t.onTag(30, 50, 100);
+        t.onTag(0, 95, 200);   // 50 → 68: mode dekat
+        check(t.close(1199) && RadarModel.HINT_CLOSE.equals(t.hint(1199)), "radar dekat: tag tak terbaca 999 ms → masih mode dekat");
+        check(!t.close(1200) && t.relativeBearing(1200) == null, "radar dekat: tag tak terbaca ≥ 1 dtk → keluar mode dekat, sampel lama dikosongkan");
+        t.onTag(90, 30, 1300);
+        check(!t.close(1350) && near(t.relativeBearing(1350), 90, 1), "radar dekat: bacaan sesudah keluar karena diam dipakai lagi (tidak langsung masuk lagi)");
+
         RadarModel f = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
         f.start(0);
         f.onHeading(0, 0);
         f.onTag(0, 60, 100);
         check(!f.close(200) && "Roll di depan".equals(f.hint(200)), "radar dekat: kekuatan tepat 60 masih berarah");
+        RadarModel g = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
+        g.start(0);
+        g.onTag(90, 40, 100);
+        g.onTag(0, 70, 200);   // bacaan kuat tunggal (EMA 52, belum mode dekat): sudutnya tetap diabaikan
+        check(!g.close(250) && near(g.relativeBearing(250), 90, 1), "radar dekat: bacaan tunggal > 60 di luar mode dekat tidak menggeser sudut");
     }
 
     static void headingSmooth() {

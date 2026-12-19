@@ -233,21 +233,29 @@ final class ChainwayC72Adapter implements C72HardwareAdapter {
             ok = u.startRadarLocation(context, epc, IUHF.Bank_EPC, 32, cb);
         } else {
             final Object lock = new Object();
-            final boolean[] st = new boolean[3];   // [0] selesai, [1] hasil, [2] ditinggal (utas radio berhenti menunggu)
-            final RuntimeException[] err = new RuntimeException[1];
+            // [0] selesai, [1] hasil, [2] ditinggal (utas radio berhenti menunggu), [3] SDK sudah dipanggil
+            final boolean[] st = new boolean[4];
+            final Throwable[] err = new Throwable[1];
             final CountDownLatch done = new CountDownLatch(1);
             mainHandler.post(() -> {
-                boolean r = false;
-                RuntimeException ex = null;
-                try { r = u.startRadarLocation(context, epc, IUHF.Bank_EPC, 32, cb); }
-                catch (RuntimeException e) { ex = e; }
-                boolean stopHere;
-                synchronized (lock) { st[0] = true; st[1] = r; err[0] = ex; stopHere = st[2] && r; }
-                if (stopHere) {   // utas radio sudah menyerah: jangan biarkan radar jalan tanpa pemilik
-                    tok.live = false;
-                    try { u.stopRadarLocation(); } catch (RuntimeException ignored) { }
+                try {
+                    // Ulasan ulang N1: utas radio sudah menyerah (dan mungkin sudah memakai cara lama) → JANGAN sentuh SDK.
+                    synchronized (lock) { if (st[2]) return; st[3] = true; }
+                    boolean r = false;
+                    Throwable ex = null;
+                    try { r = u.startRadarLocation(context, epc, IUHF.Bank_EPC, 32, cb); }
+                    catch (Throwable e) { ex = e; }   // N2: juga Error (mis. LinkageError) — jangan matikan aplikasi
+                    boolean abandoned;
+                    synchronized (lock) { st[0] = true; st[1] = r; err[0] = ex; abandoned = st[2]; }
+                    if (abandoned) {   // ditinggal SAAT SDK berjalan: jangan biarkan radar jalan tanpa pemilik / filter tertinggal
+                        tok.live = false;
+                        if (r) { try { u.stopRadarLocation(); } catch (Throwable ignored) { } }
+                        else clearFilter(u);
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    done.countDown();   // N2: penunggu selalu dilepas
                 }
-                done.countDown();
             });
             boolean inTime = await(done, RADAR_START_WAIT_MS);
             if (!inTime) await(done, RADAR_START_GRACE_MS);
@@ -258,7 +266,11 @@ final class ChainwayC72Adapter implements C72HardwareAdapter {
                     throw new IllegalStateException("radar: SDK tidak menjawab (utas UI sibuk)");
                 }
             }
-            if (err[0] != null) { tok.live = false; clearFilter(u); throw err[0]; }
+            if (err[0] != null) {
+                tok.live = false;
+                clearFilter(u);
+                throw err[0] instanceof RuntimeException ? (RuntimeException) err[0] : new IllegalStateException("radar: galat SDK", err[0]);
+            }
             ok = st[1];
             if (!inTime) {   // terlambat > batas: gagal SEMENTARA (bukan "alat tidak mendukung"); bereskan lalu lapor
                 tok.live = false;
@@ -279,7 +291,7 @@ final class ChainwayC72Adapter implements C72HardwareAdapter {
 
     /** Ulasan M6: startRadarLocation yang gagal meninggalkan filter EPC → pindai berikutnya hanya membaca EPC itu. */
     private static void clearFilter(RFIDWithUHFUART u) {
-        try { u.setFilter(IUHF.Bank_EPC, 32, 0, "00"); } catch (RuntimeException ignored) { }
+        try { u.setFilter(IUHF.Bank_EPC, 32, 0, "00"); } catch (Throwable ignored) { }
     }
 
     @Override
