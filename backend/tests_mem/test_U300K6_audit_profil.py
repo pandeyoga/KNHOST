@@ -57,7 +57,12 @@ async def test_terbit_profil_menulis_audit_ringkasan_radio(klien, db, kepala_adm
     radio.update(max_conducted_dbm=16, antenna_power_dbm={"1": 15, "2": 14, "3": 16})
     cfg["hardware_profile"]["parameters"]["agent_tuning"] = {
         "antenna_connect_check": "warn", "builtin_service": {"ports": [9160, 9260], "action": "block_after_init"}}
-    r = await klien.put(f"/api/rfid/v2/ops/devices/{dev}/config", headers=kepala_admin, json=cfg)
+    # RFID-D (aturan radio pemilik 20 Des): `warn` cek antena = alasan wajib → pembungkus {config, reason}
+    url = f"/api/rfid/v2/ops/devices/{dev}/config"
+    r = await klien.put(url, headers=kepala_admin, json=cfg)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "REASON_REQUIRED", r.text
+    assert await _audit(db, dev) == []
+    r = await klien.put(url, headers=kepala_admin, json={"config": cfg, "reason": "status sambungan SDK tidak andal"})
     assert r.status_code == 200, r.text
     [row] = await _audit(db, dev)
     admin = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0, "id": 1, "name": 1})
@@ -71,6 +76,7 @@ async def test_terbit_profil_menulis_audit_ringkasan_radio(klien, db, kepala_adm
     assert after["antenna_connect_check"] == "warn" and after["antenna_connect_check_effective"] == "warn"
     assert after["builtin_action"] == "block_after_init" and after["builtin_action_effective"] == "block_after_init"
     assert after["actor_id"] == admin["id"] and row["actor"] == admin["name"] and row["actor_id"] == admin["id"]
+    assert row["reason"] == "status sambungan SDK tidak andal" and after["warnings"] == ["ANTENNA_CHECK_WARN"]
     # profil tetap terbit seperti sebelumnya (validasi & penyimpanan tidak berubah)
     assert (await db.rfid_devices.find_one({"id": dev}))["v2_config_version"] == "u300k6-v1"
 

@@ -427,8 +427,8 @@ def profil_lab(path: str, a) -> None:
     if len(dayas) != len(antena):
         raise SystemExit("--daya: satu nilai untuk semua port, atau tepat satu nilai per port --antena")
     batas = a.batas_daya if a.batas_daya is not None else DEFAULT_MAX_CONDUCTED_DBM
-    if not 0 <= batas <= 33:
-        raise SystemExit("--batas-daya wajib 0–33 dBm")
+    if not 0 <= batas <= 30:   # RFID-D: plafon pemilik 30 dBm (ERP menolak di atasnya)
+        raise SystemExit("--batas-daya wajib 0–30 dBm (batas pemilik)")
     lewat = [f"port {ant} {d} dBm" for ant, d in zip(antena, dayas) if d > batas]
     if lewat:
         raise SystemExit(f"--daya di atas batas daya konduksi {batas} dBm ({'--batas-daya' if a.batas_daya is not None else 'bawaan agent'}"
@@ -661,7 +661,7 @@ def main() -> None:
     p.add_argument("--antena", default="1", help="profil-lab: port antena terpasang, mis. 1 atau 1,2")
     p.add_argument("--daya", default="15", help="profil-lab: dBm konduksi (satu untuk semua port, atau satu per port)")
     p.add_argument("--batas-daya", type=int, default=None,
-                   help=f"profil-lab: radio.max_conducted_dbm 0–33 (kosong = bawaan agent {DEFAULT_MAX_CONDUCTED_DBM} dBm)")
+                   help=f"profil-lab: radio.max_conducted_dbm 0–30 (kosong = bawaan agent {DEFAULT_MAX_CONDUCTED_DBM} dBm)")
     p.add_argument("--region", type=int, default=63, help="profil-lab: kode region (63 = Indonesia 920–923 MHz)")
     p.add_argument("--grup", type=int, default=1, help="profil-lab: rf_fallback_group_size")
     p.add_argument("--review-rf", default="true", help="profil-lab: rf_fallback_review true|false")
