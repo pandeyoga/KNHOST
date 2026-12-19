@@ -28,7 +28,7 @@ public final class CoreTest {
 
     /** C5-RADAR Task 5 — baris roll ringkas layar pindai (≥ 5 roll terlihat). */
     static void rollLine() {
-        check("RL-1 · Lot A · 30 m".equals(RollLine.main("RL-1", E1, "A", 30.0, "m")), "baris ringkas: nomor · Lot · panjang+satuan");
+        check("RL-1 · 30 m · Lot A".equals(RollLine.main("RL-1", E1, "A", 30.0, "m")), "baris ringkas: nomor · panjang+satuan · Lot (panjang tidak terpotong lot panjang)");
         check("RL-UJI-3 · 28,5 kg".equals(RollLine.main(" RL-UJI-3 ", E1, "", 28.5, "kg")), "baris ringkas: lot kosong dilewati, desimal koma");
         check("Roll …00AAA1".equals(RollLine.main("", E1, null, null, null)) && RollLine.headLength("", E1) == "Roll …00AAA1".length(),
                 "baris ringkas: tanpa nomor → Roll …akhir EPC (bagian tebal)");
@@ -671,6 +671,8 @@ public final class CoreTest {
                 "hasil: last_check tersimpan di target (tombol Ulang cek muat)");
         // Kartu: sesi berjalan = hitungan alat; sudah dicek (needs_start + last_check) = angka ERP (alat lain / dibuka ulang).
         LoadTarget.Card live = t.card(p, set(E1, E2, E3));
+        check("Terpindai 600 / 600 yard · 3 roll".equals(live.shortLine) && "batas 582–618".equals(live.bounds)
+                && (live.shortLine + " · " + live.bounds).equals(live.line), "kartu ringkas: baris 1 terpindai/roll, baris 2 batas (C5-RADAR)");
         check(live.status == LoadTarget.Status.PAS && live.line.equals(t.line(600, 3)) && live.hint.equals(t.statusText(LoadTarget.Status.PAS)),
                 "kartu: sesi berjalan → hitungan alat");
         LoadTarget ct = LoadTarget.of(checked.raw);

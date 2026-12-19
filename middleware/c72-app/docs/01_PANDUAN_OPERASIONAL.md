@@ -53,10 +53,15 @@ Commissioning lengkap per unit tetap lewat dokumen 03.
 1. Arahkan alat ke tumpukan roll, **tahan tombol picu** (atau *Mulai pindai* di bawah kartu atas), sapu pelan; lepas =
    berhenti. Mode *toggle* (tekan sekali mulai, sekali berhenti) bisa dipilih di Diagnostik.
    Di samping *Mulai pindai* ada baris **jangkauan** (mis. *Normal · 20 dBm*): ketuk untuk memilih Dekat/Normal/Jauh.
-2. Kartu atas (ringkas sejak 0.4.0-lab): cincin progres kecil (terbaca dari diharapkan) + kalimat **Tinggal N roll lagi**.
-   Tiap roll dokumen yang baru terbaca **berbunyi + bergetar** dan muncul kabar hijau "R-… terbaca".
-   Baris roll ringkas: **nomor roll** · Lot · panjang, di bawahnya kain · rak; status kecil di kanan (Terbaca / Menunggu
-   kirim / Diterima ERP / Bermasalah) — di C5 minimal 5 roll terlihat tanpa menggulir.
+2. Kartu atas (ringkas sejak 0.4.0-lab): cincin progres kecil (terbaca dari diharapkan) + kalimat **Tinggal N roll lagi**
+   + satu baris petunjuk; bila ada kiriman menunggu/bermasalah, baris itu berganti status antrean (biru/merah).
+   **Ketuk kartu atas** untuk membaca petunjuk utuh. Tiap roll dokumen yang baru terbaca **berbunyi + bergetar** dan
+   muncul kabar hijau "R-… terbaca". Kabar dibatasi 2 baris (1 baris di Kirim makloon & Transfer masuk) — **ketuk kabar**
+   untuk teks utuh; kartu target Kirim makloon juga bisa diketuk.
+   Baris roll ringkas: **nomor roll** · panjang · Lot, di bawahnya kain · rak; status kecil di kanan (Terbaca / Menunggu
+   kirim / Diterima ERP / Bermasalah). Di C5 (bilah navigasi 3 tombol) **minimal 5 roll** terlihat tanpa menggulir,
+   juga saat kabar tampil, di Kirim makloon (kartu target) dan Transfer masuk (kartu rak) — perlu dicek dengan
+   tangkapan layar di alat.
 3. Saringan: **Belum** (bawaan) · **Sudah** · **Tag lain** (EPC bukan dokumen ini — rak tetangga/roll lain; dicatat sebagai
    bukti, tidak dihitung roll diterima) · **Bermasalah** (konflik dari ERP). Roll belum bertag diberi tanda
    "Belum bertag — pindai label barcodenya" (tombol barcode kiri bawah).
@@ -130,14 +135,20 @@ nada panjang = galat (ERP menolak, tulis gagal, tidak bersih).
 - Dari tombol *Cari* (roll tampil: nomor, kain, rak) atau tab *Cari roll* (ketik nomor roll / kode tag).
 - **Radar:** garis biru di atas = **depan C5**. Titik = arah roll terhadap depan alat (radar SDK Chainway: arah hadap alat
   + sudut tag); makin kuat sinyal makin ke tengah, makin besar dan terang; titik kecil memudar = jejak bacaan sebelumnya.
-  Putar C5 pelan-pelan, ikuti titik. Petunjuk: *Putar C5 pelan-pelan* (belum ada arah) · *Roll di depan, terus maju* ·
-  *Roll di kiri/kanan/belakang, putar ke sana* · *Sangat dekat — di sini*.
+  Putar C5 pelan-pelan, ikuti titik. Petunjuk: *Putar C5 pelan-pelan* (belum ada arah) · *Belum ada bacaan — dekatkan
+  ke rak / putar C5 pelan-pelan* (kompas jalan, roll belum terjangkau: radar tetap mencari) · *Roll di depan, terus maju* ·
+  *Roll di kiri/kanan/belakang, putar ke sana*.
+- **Sangat dekat** (kekuatan di atas 60, kira-kira 1–3 m pada daya penuh): SDK tidak lagi memberi arah (sudut tag =
+  arah hadap alat saat itu), jadi titik pindah ke **tengah** dan petunjuk menjadi *Sangat dekat — sapu pelan di sekitar
+  sini*; ikuti **angka & bunyi** (*makin kuat, terus ke arah ini* / *melemah, sapu balik pelan*). Di bawah 60 angka dari SDK
+  hanya naik (puncak tertahan) — angka tidak turun saat menjauh kecuali kembali ke arah yang sama.
 - Angka kecil **0–100** di bawah radar = kekuatan sinyal **relatif**, bukan jarak. Bunyi makin rapat = makin dekat.
-  Di bawah radar tampil akhir kode tag yang dicari (*Tag …ABCDEF*).
-- Bila radar ditolak SDK atau tidak ada bacaan tag dalam **4 detik**, alat otomatis memakai **cara lama** (cincin
-  kekuatan saja, tanpa titik arah) dengan pesan *Arah belum terbaca di alat ini — memakai kekuatan sinyal saja*;
-  petunjuk lalu *Makin dekat, terus maju* / *Menjauh, putar arah*. Bila cara lama menemukan roll itu, pencarian
-  berikutnya di layar yang sama langsung memakai cara lama.
+  Akhir kode tag yang dicari (*Tag …ABCDEF*) tampil di kartu roll (atau di bawah petunjuk bila diketik).
+- **Cara lama** (cincin kekuatan saja, tanpa titik arah; petunjuk *Makin dekat, terus maju* / *Menjauh, putar arah*):
+  hanya bila **alat tidak mendukung radar** — SDK menolak radar, atau tidak ada arah hadap (kompas) sama sekali dalam
+  **4 detik** — dengan pesan *Radar arah tidak tersedia di alat ini — memakai kekuatan sinyal saja*; berlaku untuk layar itu.
+  Bila radar gagal mulai karena hal sementara (SDK lambat menjawab), pesan *Radar belum bisa dimulai…* dan tahan picu
+  berikutnya mencoba radar lagi.
 - Tombol picu: tahan = cari, lepas = berhenti (atau tekan untuk mulai/berhenti pada mode toggle). Daya/jarak cari
   mengikuti profil mode Cari (K-RFID-14), tidak berubah.
 

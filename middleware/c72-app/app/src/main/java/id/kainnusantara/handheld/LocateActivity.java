@@ -26,15 +26,20 @@ import id.kainnusantara.handheld.core.ScanController;
  * Cari roll: RADAR (C5-RADAR 0.4.0-lab) — titik roll di arah relatif terhadap depan C5 (radar SDK Chainway
  * {@code startRadarLocation}: arah hadap alat + sudut tag), makin kuat makin ke tengah, + angka kekuatan KECIL + petunjuk
  * "Roll di depan/kiri/kanan" + bunyi makin rapat. Bukan jarak/posisi rak (spesifikasi Kubus 02 §2.1).
- * Radar ditolak SDK / tanpa bacaan tag {@link RadarModel#DEFAULT_FALLBACK_MS} → otomatis cara lama: {@code startLocation}
- * SDK bila profil mengizinkan, cadangan RSSI pindai terfilter; radar tinggal cincin kekuatan (tanpa titik arah).
+ * Radar ditolak SDK / TANPA ARAH HADAP sama sekali {@link RadarModel#DEFAULT_FALLBACK_MS} (alat tidak mendukung radar)
+ * → cara lama untuk layar ini: {@code startLocation} SDK bila profil mengizinkan, cadangan RSSI pindai terfilter; radar
+ * tinggal cincin kekuatan (tanpa titik arah). Arah hadap ada tetapi tag belum terbaca = roll belum terjangkau → tetap
+ * radar ("Belum ada bacaan …"). Gagal mulai SEMENTARA (SDK lambat) → cara lama untuk tahan-picu ini saja (ulasan I1).
+ * Kekuatan &gt; 60: sudut dari SDK tidak berarah → titik di tengah, "Sangat dekat — sapu pelan …" (ulasan I3).
  * Sasaran = roll dari layar Pindai (nomor, kain, rak tampil), atau ketik nomor roll / kode tag.
  * Tombol picu: tahan = cari, lepas = berhenti (profil "tahan"), atau tekan untuk mulai/berhenti.
  * <p>K-RFID-13 (spec §14 butir 4): sepeka mungkin — daya cari {@code locate_power_dbm} profil (bawaan 30 dBm, maks. C5)
  * dan penunjuk ditahan {@code locate_hold_ms} (bawaan 3000 ms). Selesai/keluar/galat → daya normal profil.
  */
 public final class LocateActivity extends BaseActivity {
-    static final String MSG_FALLBACK = "Arah belum terbaca di alat ini — memakai kekuatan sinyal saja";
+    static final String MSG_NO_RADAR = "Radar arah tidak tersedia di alat ini — memakai kekuatan sinyal saja";
+    static final String MSG_TEMP = "Radar belum bisa dimulai — sementara memakai kekuatan sinyal. Tahan picu lagi untuk mencoba radar.";
+    static final String MSG_TIP = "Putar C5 pelan-pelan, ikuti titik di radar. Bunyi makin cepat = makin dekat.";
     private EditText target;
     private TextView trend, tagLine;
     private RadarView radar;
@@ -45,8 +50,12 @@ public final class LocateActivity extends BaseActivity {
     private volatile int searchSeq;
     /** true = radar SDK (titik arah); false = cara lama (kekuatan saja). Ditulis utas radio, dibaca tick (UI). */
     private volatile boolean radarMode;
-    /** Radar ditolak SDK, atau cara lama menemukan roll yang tidak terbaca radar → pencarian berikutnya langsung cara lama. */
+    /** Alat tidak mendukung radar (start ditolak / tanpa arah hadap) → pencarian berikutnya di layar ini langsung cara lama. */
     private volatile boolean radarSkip;
+    /** Layar sudah dihancurkan: callback radar yang masih datang diabaikan. */
+    private volatile boolean destroyed;
+    /** Nomor permintaan cari-nomor-roll ke ERP (ulasan M7): jawaban yang datang sesudah picu dilepas/layar dijeda diabaikan. */
+    private int lookupSeq;
     /** Dibuat di onCreate: jeda tahan dari profil ({@code app} belum ada saat field diinisialisasi). */
     private LocateMeter meter = new LocateMeter(0.35);
     private RadarModel model = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
@@ -59,7 +68,8 @@ public final class LocateActivity extends BaseActivity {
             long now = System.currentTimeMillis();
             boolean rm = radarMode;
             int v = rm ? model.value(now) : meter.value(now);
-            if (rm) radar.render(model.relativeBearing(now), model.radiusFraction(now), model.trail(now), v, true);
+            if (rm && model.close(now)) radar.render(0.0, 0, Collections.<double[]>emptyList(), v, true);   // dekat: titik di tengah
+            else if (rm) radar.render(model.relativeBearing(now), model.radiusFraction(now), model.trail(now), v, true);
             else radar.render(null, 1 - v / 100.0, Collections.<double[]>emptyList(), v, false);
             show(v, rm ? model.hint(now) : null);
             long iv = LocateMeter.beepIntervalMs(v);
@@ -74,6 +84,7 @@ public final class LocateActivity extends BaseActivity {
         meter = new LocateMeter(0.35, app.profile.locateHoldMs);
         model = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS, app.profile.locateHoldMs);
         String from = getIntent().getStringExtra("from"), rollNo = getIntent().getStringExtra("roll_no"), epc0 = getIntent().getStringExtra("epc");
+        tagLine = Ui.plain(this, tagText(Epc.canonical(epc0)), 12, Ui.MUTED, 600);
         LinearLayout root = Ui.screen(this);
         Ui.subHead(this, root, "Cari roll", from == null || from.trim().isEmpty() ? "Arahkan alat ke rak untuk mencari" : "untuk " + from.trim());
         LinearLayout body = Ui.scrollBody(root);
@@ -97,6 +108,7 @@ public final class LocateActivity extends BaseActivity {
                 p.setMaxLines(2);
                 tx.addView(p);
             }
+            tx.addView(tagLine);   // ulasan M8: akhir kode tag di kartu roll (tidak tergeser ke bawah layar)
             r.addView(tx, Ui.weight(1f));
             String bin = getIntent().getStringExtra("bin");
             if (bin != null && !bin.isEmpty()) {
@@ -114,22 +126,23 @@ public final class LocateActivity extends BaseActivity {
         frontCap.setGravity(Gravity.CENTER);
         gauge.addView(frontCap, Ui.wrap());
         radar = new RadarView(this);
-        gauge.addView(radar, Ui.lp(Ui.dp(this, 220), Ui.dp(this, 220)));
+        gauge.addView(radar, Ui.lp(Ui.dp(this, 200), Ui.dp(this, 200)));
         radar.render(null, 1, null, 0, true);
         trend = Ui.plain(this, "Belum mencari", 16, Ui.MUTED, 800);
         trend.setGravity(Gravity.CENTER);
         trend.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
         LinearLayout.LayoutParams tp = Ui.wrap();
-        tp.setMargins(0, Ui.dp(this, 8), 0, 0);
+        tp.setMargins(0, Ui.dp(this, 6), 0, 0);
         gauge.addView(trend, tp);
         trendTone(Ui.MUTED, Ui.GREY_SOFT, 0);
-        tagLine = Ui.plain(this, tagText(Epc.canonical(epc0)), 12, Ui.MUTED, 600);
-        tagLine.setGravity(Gravity.CENTER);
-        tagLine.setPadding(0, Ui.dp(this, 6), 0, 0);
-        gauge.addView(tagLine, Ui.wrap());
+        if (tagLine.getParent() == null) {   // ketik manual (tanpa kartu roll): akhir kode tag di bawah petunjuk
+            tagLine.setGravity(Gravity.CENTER);
+            tagLine.setPadding(0, Ui.dp(this, 6), 0, 0);
+            gauge.addView(tagLine, Ui.wrap());
+        }
 
         tip = Ui.banner(body);
-        tip.show(Ui.TONE_INFO, "Putar C5 pelan-pelan, ikuti titik di radar. Bunyi makin cepat = makin dekat.");
+        tip.show(Ui.TONE_INFO, MSG_TIP);
 
         LinearLayout foot = Ui.footer(root);
         foot.setOrientation(LinearLayout.VERTICAL);
@@ -174,6 +187,7 @@ public final class LocateActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
+        destroyed = true;
         active = false;
         searchSeq++;
         app.main.removeCallbacks(tick);
@@ -189,11 +203,14 @@ public final class LocateActivity extends BaseActivity {
         String epc = Epc.canonical(t);
         if (epc != null) { startLocate(epc); return; }
         if (t.isEmpty()) { target.requestFocus(); toast("Isi nomor roll atau kode tag dulu."); return; }
+        final int req = ++lookupSeq;
         bg(() -> app.api.lookup(t), res -> {
             JSONObject tag = res.optJSONObject("tag");
             String e = tag == null ? null : Epc.canonical(Json.str(tag, "epc"));
             if (e == null) { toast("Roll ini belum punya tag aktif."); return; }
             target.setText(e);
+            // Ulasan M7: picu sudah dilepas / layar dijeda / diminta ulang selama menunggu ERP → jangan mulai radio.
+            if (req != lookupSeq || isDestroyed() || active) return;
             startLocate(e);
         }, ex -> toast("Mencari nomor roll perlu sinyal ke ERP. " + friendly(ex)));
     }
@@ -212,8 +229,7 @@ public final class LocateActivity extends BaseActivity {
         java.util.Arrays.fill(history, 0);
         tagLine.setText(tagText(epc));
         run.set(R.drawable.ic_stop, "Berhenti").tone(Ui.BAD, Color.WHITE, 0);
-        tip.show(Ui.TONE_INFO, tryRadar ? "Putar C5 pelan-pelan, ikuti titik di radar. Bunyi makin cepat = makin dekat."
-                : MSG_FALLBACK);
+        tip.show(tryRadar ? Ui.TONE_INFO : Ui.TONE_WARN, tryRadar ? MSG_TIP : MSG_NO_RADAR);
         app.main.removeCallbacks(tick);
         app.main.post(tick);
         final LocateMeter m = meter;
@@ -227,33 +243,36 @@ public final class LocateActivity extends BaseActivity {
                 // Daya dipasang SEBELUM cari dimulai (tidak pernah saat radio berjalan).
                 hw.setPower(app.profile.locatePowerDbm);
                 rm.start(System.currentTimeMillis());
-                // Callback radar dari utas SDK/sensor: hanya menyalin angka ke model (UI membaca model di tick).
-                if (tryRadar && hw.startRadar(epc, new C72HardwareAdapter.RadarListener() {
-                    @Override public void onHeading(int deg) { rm.onHeading(deg, System.currentTimeMillis()); }
-                    @Override public void onTag(int angleDeg, int v) { rm.onTag(angleDeg, v, System.currentTimeMillis()); }
-                })) {
-                    radio = RADIO_RADAR;
-                } else {
-                    if (tryRadar) { radarSkip = true; onUi(() -> tip.show(Ui.TONE_WARN, MSG_FALLBACK)); }
-                    radarMode = false;
-                    radio = startOld(hw, epc, m);
+                boolean radarOn = false;
+                if (tryRadar) {
+                    // Callback radar dari utas SDK/sensor/UI: hanya menyalin angka ke model (UI membaca model di tick);
+                    // pencarian lama / layar yang sudah ditutup diabaikan.
+                    try {
+                        radarOn = hw.startRadar(epc, new C72HardwareAdapter.RadarListener() {
+                            @Override public void onHeading(int deg) { if (!destroyed && seq == searchSeq) rm.onHeading(deg, System.currentTimeMillis()); }
+                            @Override public void onTag(int angleDeg, int v) { if (!destroyed && seq == searchSeq) rm.onTag(angleDeg, v, System.currentTimeMillis()); }
+                        });
+                        if (!radarOn) { radarSkip = true; onUi(() -> tip.show(Ui.TONE_WARN, MSG_NO_RADAR)); }   // SDK menolak: alat
+                    } catch (RuntimeException ex) {   // sementara (SDK lambat menjawab): tahan-picu berikutnya mencoba radar lagi
+                        onUi(() -> tip.show(Ui.TONE_WARN, MSG_TEMP));
+                    }
                 }
-                boolean fellBack = false, oldFound = false;
+                if (radarOn) radio = RADIO_RADAR;
+                else { radarMode = false; radio = startOld(hw, epc, m); }
                 while (active && seq == searchSeq) {
                     try { Thread.sleep(100); } catch (InterruptedException ie) { break; }
                     long now = System.currentTimeMillis();
-                    if (radio == RADIO_RADAR && rm.shouldFallback(now)) {   // radar tanpa bacaan tag → cara lama
+                    // Tanpa arah hadap sama sekali = radar/kompas alat tidak jalan → cara lama untuk layar ini. Arah hadap ada
+                    // tetapi tag belum terbaca = roll belum terjangkau → TETAP radar (petunjuk "Belum ada bacaan …").
+                    if (radio == RADIO_RADAR && rm.shouldFallback(now)) {
                         try { hw.stopRadar(); } catch (RuntimeException ignored) { }
                         radio = RADIO_NONE;
                         radarMode = false;
-                        fellBack = true;
-                        onUi(() -> tip.show(Ui.TONE_WARN, MSG_FALLBACK));
+                        radarSkip = true;
+                        onUi(() -> tip.show(Ui.TONE_WARN, MSG_NO_RADAR));
                         radio = startOld(hw, epc, m);
                     }
-                    if (fellBack && m.value(now) > 0) oldFound = true;
                 }
-                // Cara lama menemukan roll yang tidak terbaca radar → radar tidak jalan di alat ini; jangan tunggu 4 dtk lagi.
-                if (oldFound) radarSkip = true;
             } catch (RuntimeException ex) {
                 onUi(() -> { toast("Cari roll berhenti: radio galat."); stopUi(); });
             } finally {
@@ -282,7 +301,7 @@ public final class LocateActivity extends BaseActivity {
         return RADIO_INVENTORY;
     }
 
-    private void stopLocate() { active = false; stopUi(); }
+    private void stopLocate() { lookupSeq++; active = false; stopUi(); }
 
     private void stopUi() {
         active = false;
@@ -310,8 +329,12 @@ public final class LocateActivity extends BaseActivity {
         histPos = (histPos + 1) % history.length;
         if (!active) { trend.setText("Belum mencari"); trendTone(Ui.MUTED, Ui.GREY_SOFT, 0); return; }
         if (hint != null) {
-            if (v >= 85) { trend.setText("Sangat dekat — di sini"); trendTone(Ui.OK, Ui.OK_SOFT, R.drawable.ic_check_circle); }
-            else if (hint.startsWith("Putar")) { trend.setText(hint); trendTone(Ui.MUTED, Ui.GREY_SOFT, R.drawable.ic_radio); }
+            if (RadarModel.HINT_CLOSE.equals(hint)) {   // dekat: arah tidak berarti — kekuatan yang memandu
+                if (v - past >= 6) { trend.setText("Sangat dekat — makin kuat, terus ke arah ini"); trendTone(Ui.OK, Ui.OK_SOFT, R.drawable.ic_arrow_up); }
+                else if (past - v >= 6) { trend.setText("Sangat dekat — melemah, sapu balik pelan"); trendTone(Ui.WARN, Ui.WARN_SOFT, R.drawable.ic_arrow_down); }
+                else { trend.setText(hint); trendTone(Ui.OK, Ui.OK_SOFT, R.drawable.ic_check_circle); }
+            }
+            else if (RadarModel.HINT_TURN.equals(hint) || RadarModel.HINT_NO_READ.equals(hint)) { trend.setText(hint); trendTone(Ui.MUTED, Ui.GREY_SOFT, R.drawable.ic_radio); }
             else if (hint.endsWith("depan")) { trend.setText(hint + ", terus maju"); trendTone(Ui.OK, Ui.OK_SOFT, R.drawable.ic_arrow_up); }
             else { trend.setText(hint + ", putar ke sana"); trendTone(Ui.BRAND, Ui.BRAND_SOFT, R.drawable.ic_radio); }
             return;

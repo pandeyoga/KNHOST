@@ -22,7 +22,7 @@ public final class RadarTest {
     static boolean near(Double v, double want, double tol) { return v != null && gap(v, want) <= tol; }
 
     public static void main(String[] a) throws Exception {
-        bearing(); wrap(); radius(); hint(); fallback(); trail(); sim();
+        bearing(); wrap(); radius(); hint(); fallback(); trail(); close(); headingSmooth(); sim();
         System.out.println("RadarTest: " + passed + " PASS");
     }
 
@@ -40,8 +40,8 @@ public final class RadarTest {
         check(near(at(350, 10).relativeBearing(100), 20, 1), "radar: arah hadap 350, tag 10 → relatif ≈ 20 (melintasi 0°)");
         // Alat diputar, tag diam → titik berputar berlawanan arah putar (relatif dihitung dengan arah hadap TERKINI).
         RadarModel m = at(0, 90);
-        m.onHeading(30, 200);
-        check(near(m.relativeBearing(300), 60, 1), "radar: alat diputar 30° ke kanan, tag diam → titik bergeser 30° ke kiri (90 → 60)");
+        m.onHeading(30, 1000);
+        check(near(m.relativeBearing(1100), 60, 1), "radar: alat diputar 30° ke kanan, tag diam → titik bergeser 30° ke kiri (90 → 60)");
         check(m.relativeBearing(4000) == null, "radar: tanpa bacaan tag > 3 dtk → sudut tidak ada (null)");
     }
 
@@ -61,9 +61,9 @@ public final class RadarTest {
         check(near(w.relativeBearing(2600), 90, 1), "radar: bacaan > 2 dtk sebelum yang terbaru dibuang dari penghalusan");
         RadarModel f = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
         f.start(0);
-        for (int i = 0; i < 4; i++) f.onTag(270, 50, 100 + i * 10);
-        for (int i = 0; i < 5; i++) f.onTag(90, 50, 200 + i * 10);
-        check(near(f.relativeBearing(300), 90, 1), "radar: hanya 5 bacaan terakhir dirata-rata");
+        f.onTag(0, 50, 100);
+        for (int i = 0; i < 5; i++) f.onTag(80 + i * 5, 50, 200 + i * 10);
+        check(near(f.relativeBearing(300), 90, 1), "radar: hanya 5 sampel terakhir dirata-rata (0° lama tidak ikut)");
     }
 
     static void radius() {
@@ -100,14 +100,20 @@ public final class RadarTest {
         RadarModel m = new RadarModel(4000);
         m.start(0);
         check(!m.shouldFallback(3999) && m.shouldFallback(4000), "radar: tanpa bacaan tag → cara lama tepat di 4000 ms (bukan 3999)");
+        // Ulasan I1: arah hadap ada tetapi tag belum terbaca = roll belum terjangkau → TETAP radar, terus mencari.
         RadarModel t = new RadarModel(4000);
         t.start(0);
         t.onHeading(45, 500);
-        check(!t.shouldFallback(1000) && t.shouldFallback(4000), "radar: arah hadap saja (tanpa tag) tetap jatuh ke cara lama");
+        check(!t.shouldFallback(9000) && RadarModel.HINT_NO_READ.equals(t.hint(9000)),
+                "radar: arah hadap ada, tag belum terbaca → tetap radar + 'Belum ada bacaan — dekatkan ke rak / putar C5 pelan-pelan'");
+        RadarModel n = new RadarModel(4000);
+        n.start(0);
+        n.onTag(10, 40, 1000);
+        check(n.shouldFallback(4000), "radar: tanpa arah hadap sama sekali (kompas/radar alat tidak jalan) → cara lama walau ada bacaan");
         RadarModel g = new RadarModel(4000);
         g.start(0);
-        g.onTag(10, 40, 1000);
-        check(!g.shouldFallback(9000), "radar: ada bacaan tag di 1000 ms → tidak jatuh ke cara lama (9000 ms)");
+        g.onHeading(10, 1000);
+        check(!g.shouldFallback(9000) && g.hasHeading(), "radar: arah hadap masuk di 1000 ms → tidak jatuh ke cara lama (9000 ms)");
         g.start(10000);
         check(!g.shouldFallback(13999) && g.shouldFallback(14000) && g.relativeBearing(10001) == null, "radar: start ulang mengatur ulang pewaktu & sudut");
     }
@@ -115,19 +121,52 @@ public final class RadarTest {
     static void trail() {
         RadarModel m = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
         m.start(0);
-        for (int i = 0; i < 12; i++) m.onTag(i * 10, 50, 1000 + i * 50);
-        List<double[]> t = m.trail(1600);
+        for (int i = 0; i <= 8; i++) m.onTag(i * 10, 50, i * 250);
+        List<double[]> t = m.trail(2000);
         check(t.size() == 8, "radar: jejak maks 8 titik");
         boolean ok = true;
         for (double[] p : t) ok &= p.length == 3 && p[1] >= 0 && p[1] <= 1 && p[2] >= 0 && p[2] <= 1;
         check(ok && t.get(t.size() - 1)[2] > t.get(0)[2], "radar: titik jejak {sudut, jarak 0…1, alpha 0…1}; terbaru paling terang");
-        check(m.trail(3700).isEmpty(), "radar: titik jejak > 2 dtk dibuang");
+        check(m.trail(4100).isEmpty(), "radar: titik jejak > 2 dtk dibuang");
+        // Ulasan M2: SDK mengirim ulang sudut yang sama ±50×/dtk → satu titik jejak per ≥ 250 ms (jejak terlihat ±2 dtk).
+        RadarModel d = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
+        d.start(0);
+        for (int i = 0; i < 50; i++) d.onTag(40, 50, i * 20);
+        check(d.trail(1000).size() == 4, "radar: 50 bacaan ulang dalam 1 dtk → 4 titik jejak (satu per 250 ms), bukan 8 titik 160 ms");
         RadarModel r = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
         r.start(0);
         r.onHeading(90, 0);
         r.onTag(90, 50, 100);
-        r.onHeading(0, 200);
-        check(Math.abs(r.trail(300).get(0)[0] - 90) < 1e-6, "radar: jejak ikut berputar dengan arah hadap terkini");
+        r.onHeading(0, 1000);
+        check(Math.abs(r.trail(1100).get(0)[0] - 90) < 1e-6, "radar: jejak ikut berputar dengan arah hadap terkini");
+    }
+
+    /** Ulasan I3: kekuatan > 60 → SDK menyamakan sudut tag dengan arah hadap; sudut itu tidak dipakai. */
+    static void close() {
+        RadarModel m = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
+        m.start(0);
+        m.onHeading(0, 0);
+        m.onTag(90, 50, 100);
+        m.onTag(0, 90, 200);   // dekat: sudut = arah hadap saat itu
+        check(near(m.relativeBearing(300), 90, 1), "radar dekat: bacaan kekuatan > 60 tidak menggeser sudut (tetap 90, bukan 'depan')");
+        check(m.trail(300).size() == 1, "radar dekat: bacaan kekuatan > 60 tidak masuk jejak");
+        check(m.close(300) && RadarModel.HINT_CLOSE.equals(m.hint(300)) && !"Roll di depan".equals(m.hint(300)),
+                "radar dekat: kekuatan halus > 60 → 'Sangat dekat — sapu pelan di sekitar sini' (bukan 'Roll di depan')");
+        RadarModel f = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
+        f.start(0);
+        f.onHeading(0, 0);
+        f.onTag(0, 60, 100);
+        check(!f.close(200) && "Roll di depan".equals(f.hint(200)), "radar dekat: kekuatan tepat 60 masih berarah");
+    }
+
+    static void headingSmooth() {
+        RadarModel m = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
+        m.start(0);
+        m.onHeading(350, 0);
+        m.onHeading(10, 100);
+        check(gap(m.heading(), 0) <= 1, "radar: arah hadap dihaluskan rata-rata vektor (350° & 10° → 0°)");
+        m.onHeading(90, 1000);
+        check(gap(m.heading(), 90) <= 1, "radar: arah hadap lebih tua dari 400 ms tidak ikut rata-rata");
     }
 
     static final String KNOWN = "E2000000000000000000BEEF", UNKNOWN = "E2000000000000000000DEAD";
@@ -163,10 +202,11 @@ public final class RadarTest {
         hw.stopRadar();
         check(uh.get() >= 2 && ut.get() == 0, "radar simulasi: EPC tak dikenal → onHeading tanpa onTag");
 
-        // Tanpa onTag ≥ 4 dtk → model meminta cara lama (alur layar Cari roll).
+        // Ulasan I1: EPC tak terjangkau → arah hadap tetap masuk → model TETAP radar (bukan cara lama).
         RadarModel m = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
         m.start(0);
-        check(m.shouldFallback(4000), "radar simulasi: EPC tak dikenal → model jatuh ke cara lama sesudah 4 dtk");
+        m.onHeading(10, 100);
+        check(!m.shouldFallback(9000) && RadarModel.HINT_NO_READ.equals(m.hint(9000)), "radar simulasi: roll tak terjangkau → tetap radar, petunjuk 'Belum ada bacaan'");
 
         hw.radarOk = false;
         check(!hw.startRadar(KNOWN, l), "radar simulasi: SDK menolak radar → startRadar false (layar pakai startLocate)");

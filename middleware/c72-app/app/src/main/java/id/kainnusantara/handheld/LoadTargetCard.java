@@ -16,7 +16,8 @@ import id.kainnusantara.handheld.core.Snapshot;
  * GRG — kartu target cek muat "Kirim makloon" di atas penghitung (spec greige keluar per yard §8.2), mis.
  * "Terpindai 4.980 / 5.000 yard · 32 roll · batas 4.850–5.150". Warna: abu-abu = di bawah batas bawah, hijau = di dalam
  * batas, merah = di atas batas atas; status juga ditulis (bukan warna saja). Hanya tampilan — semua hitungan di
- * {@link LoadTarget} (diuji di host).
+ * {@link LoadTarget} (diuji di host). C5-RADAR (ulasan I2): RINGKAS ±39 dp — baris 1 "Terpindai … · N roll", baris 2
+ * "batas … · status"; diketuk = teks utuh.
  */
 final class LoadTargetCard {
     private final Context c;
@@ -24,35 +25,42 @@ final class LoadTargetCard {
     private final FrameLayout tile;
     private final ImageView icon;
     private final TextView line, hint;
-    private String shown = "";
+    private String shown = "", full = "";
 
     /** Dipasang tersembunyi di {@code parent}; tampil begitu snapshot membawa blok {@code makloon}. */
     LoadTargetCard(Context c, LinearLayout parent) {
         this.c = c;
         view = Ui.row(c);
-        view.setPadding(Ui.dp(c, 12), Ui.dp(c, 8), Ui.dp(c, 12), Ui.dp(c, 8));
-        tile = Ui.iconTile(c, R.drawable.ic_truck, Ui.MUTED, Ui.CARD, 34, 18, 10);
+        view.setPadding(Ui.dp(c, 12), Ui.dp(c, 4), Ui.dp(c, 12), Ui.dp(c, 4));
+        tile = Ui.iconTile(c, R.drawable.ic_truck, Ui.MUTED, Ui.CARD, 28, 16, 9);
         icon = (ImageView) tile.getChildAt(0);
         view.addView(tile);
         LinearLayout tx = Ui.col(c);
         tx.setPadding(Ui.dp(c, 10), 0, 0, 0);
-        line = Ui.plain(c, "", 15, Ui.INK, 800);
-        hint = Ui.plain(c, "", 12, Ui.MUTED, 600);
+        line = Ui.plain(c, "", 12, Ui.INK, 800);
+        line.setSingleLine(true);
+        line.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        hint = Ui.plain(c, "", 11, Ui.MUTED, 600);
+        hint.setSingleLine(true);
+        hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tx.addView(line);
         tx.addView(hint);
         view.addView(tx, Ui.weight(1f));
+        view.setClickable(true);
+        view.setOnClickListener(v -> { if (c instanceof ScanActivity && !full.isEmpty()) ((ScanActivity) c).showFull("Target kirim", full); });
         LinearLayout.LayoutParams p = Ui.fill();
-        p.setMargins(0, 0, 0, Ui.dp(c, 8));
+        p.setMargins(0, 0, 0, Ui.dp(c, 4));
         parent.addView(view, p);
         view.setVisibility(View.GONE);
     }
 
     /** @param t null = dokumen tanpa blok {@code makloon} → kartu disembunyikan. */
     void show(LoadTarget t, Snapshot s, Set<String> seenEpcs) {
-        if (t == null || s == null) { view.setVisibility(View.GONE); shown = ""; return; }
+        if (t == null || s == null) { view.setVisibility(View.GONE); shown = ""; full = ""; return; }
         LoadTarget.Card card = t.card(s, seenEpcs);
         LoadTarget.Status st = card.status;
-        String text = card.line, sub = card.hint;
+        String text = card.shortLine, sub = card.bounds.isEmpty() ? card.hint : card.bounds + " · " + card.hint;
+        full = card.line + "\n" + card.hint;
         view.setVisibility(View.VISIBLE);
         String key = st + "|" + text + "|" + sub;
         if (key.equals(shown)) return;
@@ -65,6 +73,6 @@ final class LoadTargetCard {
         line.setTextColor(st == LoadTarget.Status.KURANG ? Ui.INK : fg);
         hint.setText(sub);
         hint.setTextColor(fg);
-        view.setContentDescription(text + ". " + sub);
+        view.setContentDescription(card.line + ". " + card.hint);
     }
 }

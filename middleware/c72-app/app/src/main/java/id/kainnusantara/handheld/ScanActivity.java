@@ -71,7 +71,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     private final List<JSONObject> looseUntagged = new ArrayList<>();
     private String netKey = "";
     private Ui.Bar bar;
-    private TextView netPill, ringCount, ringOf, heroTitle, heroHint, listHead, listEmpty, sync;
+    private TextView netPill, ringCount, ringOf, heroTitle, heroHint, listHead, listEmpty;
     private RingView ring;
     private Ui.Action scanBtn, mainBtn;
     private Ui.Banner banner;
@@ -154,6 +154,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         whName = getIntent().getStringExtra("wh_name") == null ? "" : getIntent().getStringExtra("wh_name");
         LinearLayout root = Ui.screen(this);
         bar = Ui.subHead(this, root, look.verb + " " + getIntent().getStringExtra("title"), "Memuat dokumen…");
+        bar.view.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 2));   // C5-RADAR: kepala 52 dp
         netPill = Ui.pill(bar.view, "Online", Ui.OK, Ui.OK_SOFT);
         Ui.action(bar, R.drawable.ic_refresh, "Muat ulang dokumen", false, v -> loadSnapshot(false));
 
@@ -167,15 +168,19 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         if (kind == TaskKind.TRANSFER_IN) buildBinCard(body);
         if (kind.flow == TaskKind.Flow.IDENTIFY) buildCutPanel(body);
         buildChips(body);
+        // Ulasan I2: kabar dibatasi 2 baris (1 baris bila ada kartu target/rak) — teks utuh saat diketuk.
         banner = Ui.banner(body);
         banner.text.setTextSize(13);
-        banner.view.setPadding(Ui.dp(this, 12), Ui.dp(this, 7), Ui.dp(this, 12), Ui.dp(this, 7));
-        ((LinearLayout.LayoutParams) banner.view.getLayoutParams()).setMargins(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        banner.text.setMaxLines(targetCard != null || kind == TaskKind.TRANSFER_IN ? 1 : 2);
+        banner.text.setEllipsize(TextUtils.TruncateAt.END);
+        banner.view.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        ((LinearLayout.LayoutParams) banner.view.getLayoutParams()).setMargins(0, Ui.dp(this, 4), 0, 0);
+        banner.view.setOnClickListener(v -> showFull("Kabar", banner.text.getText().toString()));
 
         LinearLayout listCard = Ui.col(this);
         listCard.setBackground(Ui.round(this, Ui.CARD, 14, Ui.LINE, 1));
         LinearLayout.LayoutParams lcp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        lcp.setMargins(0, Ui.dp(this, 5), 0, 0);
+        lcp.setMargins(0, Ui.dp(this, 4), 0, 0);
         body.addView(listCard, lcp);
         LinearLayout lh = Ui.row(this);
         listHead = Ui.plain(this, "Belum terbaca", 14, Ui.INK, 800);
@@ -203,18 +208,17 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         lf.addView(listEmpty, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         list.setEmptyView(listEmpty);
         listCard.addView(lf, new LinearLayout.LayoutParams(-1, 0, 1f));
-        sync = Ui.plain(this, "", 12, Ui.MUTED, 600);
-        sync.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), 0, 0);
-        body.addView(sync);
 
         if (kind.flow != TaskKind.Flow.IDENTIFY) {
             LinearLayout foot = Ui.footer(root);
-            foot.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-            Ui.squareIcon(foot, R.drawable.ic_barcode, "Pindai barcode label roll", v -> scanLabel());
+            foot.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
+            View bc = Ui.squareIcon(foot, R.drawable.ic_barcode, "Pindai barcode label roll", v -> scanLabel());
+            bc.setLayoutParams(Ui.lp(Ui.dp(this, 48), Ui.dp(this, 48)));
             View gap = new View(this);
             foot.addView(gap, Ui.lp(Ui.dp(this, 8), 1));
             mainBtn = Ui.action(foot, R.drawable.ic_send, "Kirim", v -> onMain());
-            mainBtn.view.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f));
+            mainBtn.view.setMinimumHeight(Ui.dp(this, 48));
+            mainBtn.view.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f));
         }
         selectFilter(F_MISSING);
         loadCached();
@@ -222,24 +226,27 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         loadSnapshot(false);
     }
 
-    /** Penghitung ringkas satu baris (C5-RADAR): cincin kecil + judul + petunjuk ≤ 2 baris; tinggi ±64 dp. */
+    /**
+     * Penghitung ringkas satu baris (C5-RADAR): cincin kecil + judul + petunjuk 1 baris; tinggi 56 dp. Baris petunjuk
+     * juga membawa status antrean kirim (dulu garis terpisah di bawah daftar — ulasan I2). Diketuk = teks utuh.
+     */
     private void buildHero(LinearLayout body) {
         LinearLayout hero = Ui.row(this);
         hero.setBackground(Ui.round(this, Ui.CARD, 14, Ui.LINE, 1));
         hero.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
         FrameLayout rf = new FrameLayout(this);
-        ring = new RingView(this, 5);
+        ring = new RingView(this, 4);
         rf.addView(ring, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout mid = Ui.col(this);
         mid.setGravity(Gravity.CENTER);
-        ringCount = Ui.plain(this, "0", 15, Ui.INK, 800);
+        ringCount = Ui.plain(this, "0", 14, Ui.INK, 800);
         ringCount.setGravity(Gravity.CENTER);
-        ringOf = Ui.plain(this, "dari 0", 9, Ui.MUTED, 700);
+        ringOf = Ui.plain(this, "dari 0", 8, Ui.MUTED, 700);
         ringOf.setGravity(Gravity.CENTER);
         mid.addView(ringCount);
         mid.addView(ringOf);
         rf.addView(mid, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        hero.addView(rf, Ui.lp(Ui.dp(this, 52), Ui.dp(this, 52)));
+        hero.addView(rf, Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         LinearLayout tx = Ui.col(this);
         tx.setPadding(Ui.dp(this, 12), 0, 0, 0);
         heroTitle = Ui.plain(this, "Memuat…", 16, Ui.INK, 800);
@@ -247,11 +254,35 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         heroTitle.setEllipsize(TextUtils.TruncateAt.END);
         tx.addView(heroTitle);
         heroHint = Ui.plain(this, "", 12, Ui.MUTED, 500);
-        heroHint.setMaxLines(2);
+        heroHint.setSingleLine(true);
         heroHint.setEllipsize(TextUtils.TruncateAt.END);
         tx.addView(heroHint);
         hero.addView(tx, Ui.weight(1f));
+        hero.setClickable(true);
+        hero.setOnClickListener(v -> showFull(heroTitle.getText().toString(), hintText + (syncText.isEmpty() ? "" : "\n\n" + syncText)));
         body.addView(hero, Ui.fill());
+    }
+
+    /** Petunjuk penghitung & status antrean kirim (satu baris di kartu penghitung; antrean didahulukan). */
+    private String hintText = "", syncText = "";
+    private boolean syncBad;
+
+    private void paintHint() {
+        if (heroHint == null) return;
+        if (!syncText.isEmpty()) { heroHint.setText(syncText); heroHint.setTextColor(syncBad ? Ui.BAD : Ui.BRAND); }
+        else { heroHint.setText(hintText); heroHint.setTextColor(Ui.MUTED); }
+    }
+
+    /** Teks utuh (kabar / penghitung / kartu yang diringkas) dalam dialog; pindai mode tahan dihentikan dulu (picu fisik
+     *  tidak sampai ke layar selama dialog terbuka — ulasan M4). */
+    void showFull(String title, String msg) {
+        if (isFinishing() || msg == null || msg.trim().isEmpty()) return;
+        stopScanForDialog();
+        Ui.alert(this, title, msg);
+    }
+
+    private void stopScanForDialog() {
+        if (scanning && app.profile.triggerHold) { ScanController sc = app.scanner; app.radio.execute(sc::stop); }
     }
 
     /**
@@ -260,12 +291,12 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
      */
     private void buildRange(LinearLayout body) {
         LinearLayout row = Ui.row(this);
-        LinearLayout.LayoutParams rp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
-        rp.setMargins(0, Ui.dp(this, 5), 0, 0);
+        LinearLayout.LayoutParams rp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44));
+        rp.setMargins(0, Ui.dp(this, 4), 0, 0);
         body.addView(row, rp);
         scanBtn = Ui.action(row, R.drawable.ic_play, "Mulai pindai", v -> toggleScan());
-        scanBtn.view.setMinimumHeight(Ui.dp(this, 40));
-        LinearLayout.LayoutParams sp = Ui.lp(-2, Ui.dp(this, 40));
+        scanBtn.view.setMinimumHeight(Ui.dp(this, 44));
+        LinearLayout.LayoutParams sp = Ui.lp(-2, Ui.dp(this, 44));
         sp.setMargins(0, 0, Ui.dp(this, 8), 0);
         scanBtn.view.setLayoutParams(sp);
         scanBtn.label.setTextSize(14);
@@ -297,6 +328,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     /** Pilihan jangkauan Dekat/Normal/Jauh (dBm dari profil ERP saat ini). */
     private void pickRange() {
         if (isFinishing()) return;
+        stopScanForDialog();
         RangeMode.Preset[] all = RangeMode.Preset.values();
         String[] labels = new String[all.length];
         int sel = 0;
@@ -367,7 +399,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     private void buildChips(LinearLayout body) {
         LinearLayout row = Ui.row(this);
         LinearLayout.LayoutParams rp = Ui.fill();
-        rp.setMargins(0, Ui.dp(this, 5), 0, 0);
+        rp.setMargins(0, Ui.dp(this, 4), 0, 0);
         body.addView(row, rp);
         String[] names = {"Belum", "Sudah", isLoading() ? "Roll asing" : "Tag lain", "Bermasalah"};
         int[] fgs = {Ui.BRAND, Ui.OK, isLoading() ? Ui.BAD : Ui.WARN, Ui.BAD};
@@ -630,8 +662,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         long now = SystemClock.elapsedRealtime();
         if (now - lastWarn > 1500) { sound(SOUND_WARN); lastWarn = now; }
         if (target != null) { banner.show(Ui.TONE_BAD, LoadTarget.foreignWarn(sr.evidence())); return; }   // GRG
-        banner.show(Ui.TONE_BAD, "Roll asing terbaca — bukan milik " + (snap == null ? "dokumen ini" : snap.number)
-                + ". Keluarkan dari truk lalu Ulangi pindai" + (sr.evidence() ? ", atau tekan Keluarkan di barisnya bila roll itu memang tidak dimuat." : "."));
+        // Tindakan lebih dulu: kabar dibatasi 2 baris (teks utuh saat diketuk).
+        banner.show(Ui.TONE_BAD, "Roll asing — keluarkan dari truk, lalu Ulangi pindai. Bukan milik " + (snap == null ? "dokumen ini" : snap.number)
+                + (sr.evidence() ? "; atau tekan Keluarkan di barisnya bila roll itu memang tidak dimuat." : "."));
     }
 
     private void scanLabel() {
@@ -690,16 +723,17 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         String how = app.profile.triggerHold ? "Tahan" : "Tekan";
         if (t.finished) {
             heroTitle.setText("Hasil pindaian terakhir");
-            heroHint.setText(t.text() + ". Tekan tombol Ulang di bawah untuk memindai lagi.");
+            hintText = t.text() + ". Tekan tombol Ulang di bawah untuk memindai lagi.";
         } else {
             if (exp == 0) heroTitle.setText("Belum ada roll di dokumen ini");
             else if (miss > 0) heroTitle.setText("Tinggal " + miss + " roll lagi");
             else if (t.conflict > 0) heroTitle.setText(t.conflict + " roll bermasalah");
             else heroTitle.setText("Semua roll sudah terbaca");
-            heroHint.setText(scanning ? "Sedang memindai… " + (app.profile.triggerHold ? "lepas tombol picu untuk berhenti." : "tekan tombol picu lagi untuk berhenti.")
+            hintText = scanning ? "Sedang memindai… " + (app.profile.triggerHold ? "lepas tombol picu untuk berhenti." : "tekan tombol picu lagi untuk berhenti.")
                     : how + " tombol picu di samping alat, lalu dekatkan ke tumpukan roll."
-                    + (snap.untagged.isEmpty() ? "" : " " + snap.untagged.size() + " roll tanpa tag: pindai labelnya."));
+                    + (snap.untagged.isEmpty() ? "" : " " + snap.untagged.size() + " roll tanpa tag: pindai labelnya.");
         }
+        paintHint();
         setChip(F_MISSING, miss + looseUntagged.size());
         setChip(F_DONE, ok);
         setChip(F_EXTRA, t.foreign);
@@ -740,11 +774,10 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         netKey = key;
         Ui.pillTone(netPill, app.online ? Ui.OK : Ui.WARN, app.online ? Ui.OK_SOFT : Ui.WARN_SOFT);
         netPill.setText(app.online ? "Online" : "Offline");
-        if (pending == 0 && bad == 0) { sync.setVisibility(View.GONE); return; }
-        sync.setVisibility(View.VISIBLE);
-        sync.setText((pending > 0 ? "⟳ " + pending + " kiriman menunggu " + (app.online ? "terkirim…" : "sinyal") : "")
-                + (bad > 0 ? (pending > 0 ? " · " : "") + "! " + bad + " kiriman bermasalah — lihat Antrean kirim" : ""));
-        sync.setTextColor(bad > 0 ? Ui.BAD : Ui.MUTED);
+        syncText = pending == 0 && bad == 0 ? "" : (pending > 0 ? "⟳ " + pending + " kiriman menunggu " + (app.online ? "terkirim…" : "sinyal") : "")
+                + (bad > 0 ? (pending > 0 ? " · " : "") + "! " + bad + " kiriman bermasalah — lihat Antrean kirim" : "");
+        syncBad = bad > 0;
+        paintHint();
     }
 
     /** {roll dokumen baru, tag lain baru} yang belum terkirim — tag lain ikut dikirim sebagai bukti, bukan roll diterima.
@@ -1154,25 +1187,31 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
 
     // ── rak tujuan terima transfer (keputusan pemilik 7 Des: wajib, otomatis/manual, tahu penuh/tidak) ──
     private void buildBinCard(LinearLayout body) {
+        // C5-RADAR (ulasan I2): kartu rak ringkas 48 dp (Ganti & pindai label tetap 44 dp).
         binCard = Ui.row(this);
         binCard.setBackground(Ui.round(this, Ui.CARD, 14, Ui.LINE, 1));
-        binCard.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
-        binCard.addView(Ui.iconTile(this, R.drawable.ic_pin, Ui.BRAND, Ui.BRAND_SOFT, 36, 20, 10));
+        binCard.setPadding(Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2));
+        binCard.addView(Ui.iconTile(this, R.drawable.ic_pin, Ui.BRAND, Ui.BRAND_SOFT, 30, 16, 9));
         LinearLayout tx = Ui.col(this);
-        tx.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 4), 0);
-        binText = Ui.plain(this, "Rak tujuan: memuat…", 15, Ui.INK, 800);
-        binSub = Ui.plain(this, "", 12, Ui.MUTED, 600);
+        tx.setPadding(Ui.dp(this, 9), 0, Ui.dp(this, 4), 0);
+        binText = Ui.plain(this, "Rak tujuan: memuat…", 14, Ui.INK, 800);
+        binText.setSingleLine(true);
+        binText.setEllipsize(TextUtils.TruncateAt.END);
+        binSub = Ui.plain(this, "", 11, Ui.MUTED, 600);
+        binSub.setSingleLine(true);
+        binSub.setEllipsize(TextUtils.TruncateAt.END);
         tx.addView(binText);
         tx.addView(binSub);
         binCard.addView(tx, Ui.weight(1f));
         TextView change = Ui.plain(this, "Ganti", 14, Ui.BRAND, 800);
-        change.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10));
+        change.setGravity(Gravity.CENTER);
+        change.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
         change.setOnClickListener(v -> pickBin());
-        binCard.addView(change);
+        binCard.addView(change, Ui.lp(-2, Ui.dp(this, 44)));
         View scan = Ui.squareIcon(binCard, R.drawable.ic_barcode, "Pindai label rak tujuan", v -> scanBinLabel());
         scan.setLayoutParams(Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         LinearLayout.LayoutParams p = Ui.fill();
-        p.setMargins(0, Ui.dp(this, 8), 0, 0);
+        p.setMargins(0, Ui.dp(this, 4), 0, 0);
         body.addView(binCard, p);
     }
 
@@ -1336,6 +1375,12 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     }
 
     // ── daftar baris ────────────────────────────────────────────────────────
+    /** Pil 36 dp di dalam target sentuh 48 dp. */
+    private android.graphics.drawable.Drawable pillBg(int color) {
+        int in = Ui.dp(this, 6);
+        return new android.graphics.drawable.InsetDrawable(Ui.round(this, color, 999, 0, 0), 0, in, 0, in);
+    }
+
     private final class RowsAdapter extends BaseAdapter {
         final List<Object> items = new ArrayList<>();
 
@@ -1394,7 +1439,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
 
         RowHolder(ViewGroup parent) {
             view = Ui.row(ScanActivity.this);
-            view.setPadding(Ui.dp(ScanActivity.this, 10), Ui.dp(ScanActivity.this, 4), Ui.dp(ScanActivity.this, 6), Ui.dp(ScanActivity.this, 4));
+            view.setPadding(Ui.dp(ScanActivity.this, 10), 0, Ui.dp(ScanActivity.this, 4), 0);
             view.setMinimumHeight(Ui.dp(ScanActivity.this, 48));
             tile = Ui.iconTile(ScanActivity.this, R.drawable.ic_radio, Ui.MUTED, Ui.GREY_SOFT, 30, 16, 9);
             icon = (ImageView) tile.getChildAt(0);
@@ -1423,13 +1468,14 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             act.setPadding(Ui.dp(ScanActivity.this, 12), 0, Ui.dp(ScanActivity.this, 12), 0);
             act.setFocusable(false);
             act.setOnClickListener(v -> onRowAction(item));
-            LinearLayout.LayoutParams ap = Ui.lp(-2, Ui.dp(ScanActivity.this, 38));
-            ap.setMargins(0, 0, Ui.dp(ScanActivity.this, 6), 0);
+            // Target sentuh 48 dp = tinggi baris (ulasan M4); pil yang terlihat 36 dp (latar disisipkan 6 dp atas/bawah).
+            LinearLayout.LayoutParams ap = Ui.lp(-2, Ui.dp(ScanActivity.this, 48));
+            ap.setMargins(0, 0, Ui.dp(ScanActivity.this, 4), 0);
             view.addView(act, ap);
             act.setVisibility(View.GONE);
             find = Ui.plain(ScanActivity.this, "Cari", 13, Ui.BRAND, 800);
             find.setGravity(Gravity.CENTER);
-            find.setBackground(Ui.round(ScanActivity.this, Ui.BRAND_SOFT, 999, 0, 0));
+            find.setBackground(pillBg(Ui.BRAND_SOFT));
             find.setPadding(Ui.dp(ScanActivity.this, 14), 0, Ui.dp(ScanActivity.this, 14), 0);
             find.setCompoundDrawablePadding(Ui.dp(ScanActivity.this, 5));
             android.graphics.drawable.Drawable d = getDrawable(R.drawable.ic_locate);
@@ -1441,7 +1487,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             }
             find.setFocusable(false);
             find.setOnClickListener(v -> locate(item));
-            view.addView(find, Ui.lp(-2, Ui.dp(ScanActivity.this, 38)));
+            view.addView(find, Ui.lp(-2, Ui.dp(ScanActivity.this, 48)));
             view.setTag(this);
         }
 
@@ -1476,7 +1522,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         void actTone(String text, int fg, int bg) {
             act.setText(text);
             act.setTextColor(fg);
-            act.setBackground(Ui.round(ScanActivity.this, bg, 999, 0, 0));
+            act.setBackground(pillBg(bg));
             act.setVisibility(View.VISIBLE);
         }
 

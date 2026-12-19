@@ -2,7 +2,7 @@ package id.kainnusantara.handheld.core;
 
 /**
  * Teks baris roll RINGKAS di layar pindai (C5-RADAR, permintaan pemilik 19 Des: ≥ 5 roll terlihat tanpa gulir):
- * baris utama "RL-1 · Lot A · 30 m" (nomor roll tebal = {@link #headLength} karakter pertama), baris kecil
+ * baris utama "RL-1 · 30 m · Lot A" (nomor roll tebal = {@link #headLength} karakter pertama), baris kecil
  * "FIFO · kain · Rak B-01", status kecil di kanan. Logika murni (teruji host); tampilan di {@code ScanActivity}.
  */
 public final class RollLine {
@@ -23,16 +23,19 @@ public final class RollLine {
 
     public static int headLength(String rollNo, String epc) { return head(rollNo, epc).length(); }
 
-    /** Baris utama: nomor roll · Lot … · panjang + satuan (bagian kosong dilewati). */
+    /**
+     * Baris utama: nomor roll · panjang + satuan · Lot … (bagian kosong dilewati). Panjang SEBELUM lot (ulasan M5): lot
+     * panjang yang terpotong "…" tidak lagi memotong panjang/yard (kunci di Kirim makloon).
+     */
     public static String main(String rollNo, String epc, String lot, Double qty, String unit) {
         StringBuilder b = new StringBuilder(head(rollNo, epc));
-        String l = lot == null ? "" : lot.trim();
-        if (!l.isEmpty()) b.append(" · Lot ").append(l);
         if (qty != null) {
             b.append(" · ").append(qty(qty));
             String u = unit == null ? "" : unit.trim();
             if (!u.isEmpty()) b.append(' ').append(u);
         }
+        String l = lot == null ? "" : lot.trim();
+        if (!l.isEmpty()) b.append(" · Lot ").append(l);
         return b.toString();
     }
 

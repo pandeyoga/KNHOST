@@ -90,8 +90,16 @@ public final class LoadTarget {
 
     /** Kartu target, mis. "Terpindai 4.980 / 5.000 yard · 32 roll · batas 4.850–5.150". */
     public String line(double total, int count) {
-        return "Terpindai " + fmt(total) + " / " + fmt(target) + unitSfx() + " · " + count + " roll · batas " + fmt(lo) + "–" + fmt(hi);
+        return shortLine(total, count) + " · " + bounds();
     }
+
+    /** Baris pertama kartu ringkas (C5-RADAR): "Terpindai 4.980 / 5.000 yard · 32 roll". */
+    public String shortLine(double total, int count) {
+        return "Terpindai " + fmt(total) + " / " + fmt(target) + unitSfx() + " · " + count + " roll";
+    }
+
+    /** "batas 4.850–5.150" — pindah ke baris kedua kartu ringkas. */
+    public String bounds() { return "batas " + fmt(lo) + "–" + fmt(hi); }
 
     /** Status kartu dalam kata (bukan warna saja). */
     public String statusText(Status st) {
@@ -104,8 +112,12 @@ public final class LoadTarget {
     public static final class Card {
         public final Status status;
         public final String line, hint;
+        /** Kartu ringkas (C5-RADAR): baris 1 = {@code shortLine}, baris 2 = {@code bounds} · {@code hint}. */
+        public final String shortLine, bounds;
 
-        Card(Status status, String line, String hint) { this.status = status; this.line = line; this.hint = hint; }
+        Card(Status status, String line, String hint, String shortLine, String bounds) {
+            this.status = status; this.line = line; this.hint = hint; this.shortLine = shortLine; this.bounds = bounds;
+        }
     }
 
     /**
@@ -118,7 +130,7 @@ public final class LoadTarget {
         double t = erp ? num(lastCheck, "shipped_qty", 0) : s == null ? 0 : total(s, seenEpcs);
         int n = erp ? lastCheck.optInt("shipped_count") : s == null ? 0 : count(s, seenEpcs);
         Status st = status(t);
-        return new Card(st, line(t, n), statusText(st) + (erp ? " · hasil cek terakhir di ERP" : ""));
+        return new Card(st, line(t, n), statusText(st) + (erp ? " · hasil cek terakhir di ERP" : ""), shortLine(t, n), bounds());
     }
 
     /** Kode yang terlihat di alat: baris terbaca, antre kirim, atau diterima ERP (bukan Belum / Bermasalah / asing). */
@@ -183,7 +195,7 @@ public final class LoadTarget {
 
     /** Banner saat roll bukan daftar bersinyal kuat terbaca. {@code canExclude} = ERP mencatat bukti radio (Keluarkan). */
     public static String foreignWarn(boolean canExclude) {
-        return "Roll bukan daftar kirim terbaca — KEMBALIKAN ke rak" + (canExclude
+        return "KEMBALIKAN ke rak — roll bukan daftar kirim terbaca" + (canExclude
                 ? ", lalu tekan Keluarkan di barisnya dengan alasan \"" + REMOVED_LABEL + "\"." : ", lalu Ulangi pindai.");
     }
 

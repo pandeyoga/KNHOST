@@ -14,8 +14,10 @@ import java.util.List;
 /**
  * Radar Cari roll (C5-RADAR): 3 cincin, garis "depan" C5 selalu di atas, titik roll di sudut RELATIF terhadap arah
  * hadap (0 = depan, searah jarum jam), jarak dari tengah = 100 − kekuatan (makin kuat makin ke tengah, makin besar &
- * terang), jejak titik sebelumnya memudar, angka kekuatan KECIL di tengah bawah. {@code arahAda=false} (cara lama tanpa
- * sudut) → cincin terisi sesuai kekuatan saja, tanpa titik arah. Hanya menggambar; nilai dari {@code core.RadarModel}.
+ * terang), jejak titik sebelumnya memudar, angka kekuatan KECIL di tengah bawah (digambar LEBIH DULU supaya tidak menutupi
+ * titik roll di belakang — ulasan M3). Jarak 0 = titik tepat di tengah (layar memakainya saat "sangat dekat", ulasan I3).
+ * {@code arahAda=false} (cara lama tanpa sudut) → cincin terisi sesuai kekuatan saja, tanpa titik arah. Hanya menggambar;
+ * nilai dari {@code core.RadarModel}.
  */
 final class RadarView extends View {
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG), front = new Paint(Paint.ANTI_ALIAS_FLAG),
@@ -103,12 +105,22 @@ final class RadarView extends View {
         c.drawPath(tri, center);
         c.drawCircle(cx, cy, Ui.dp(getContext(), 4), center);
 
+        // Angka kekuatan KECIL di tengah bawah (pil putih di atas cincin), SEBELUM titik: titik roll selalu di atasnya.
+        String n = String.valueOf(value);
+        float ny = cy + r * 0.70f;
+        float pw = Ui.dp(getContext(), 30), ph = Ui.dp(getContext(), 17);
+        box.set(cx - pw, ny - ph, cx + pw, ny + ph);
+        c.drawRoundRect(box, ph, ph, pill);
+        num.setColor(color);
+        c.drawText(n, cx, ny + Ui.dp(getContext(), 1), num);
+        c.drawText("kekuatan", cx, ny + Ui.dp(getContext(), 12), cap);
+
         if (arahAda) {
-            for (double[] p : trail) {   // jejak memudar
+            for (double[] p : trail) {   // jejak memudar (alpha minimum supaya tetap terlihat)
                 float[] xy = point(cx, cy, r, p[0], p[1]);
                 dot.setColor(color);
-                dot.setAlpha((int) Math.round(150 * Math.max(0, Math.min(1, p[2]))));
-                c.drawCircle(xy[0], xy[1], Ui.dp(getContext(), 4), dot);
+                dot.setAlpha(60 + (int) Math.round(140 * Math.max(0, Math.min(1, p[2]))));
+                c.drawCircle(xy[0], xy[1], Ui.dp(getContext(), 5), dot);
             }
             if (rel != null) {
                 float[] xy = point(cx, cy, r, rel, radius);
@@ -122,21 +134,12 @@ final class RadarView extends View {
             }
         }
 
-        // Angka kekuatan KECIL di tengah bawah (di atas pil putih supaya terbaca di atas cincin).
-        String n = String.valueOf(value);
-        float ny = cy + r * 0.70f;
-        float pw = Ui.dp(getContext(), 30), ph = Ui.dp(getContext(), 17);
-        box.set(cx - pw, ny - ph, cx + pw, ny + ph);
-        c.drawRoundRect(box, ph, ph, pill);
-        num.setColor(color);
-        c.drawText(n, cx, ny + Ui.dp(getContext(), 1), num);
-        c.drawText("kekuatan", cx, ny + Ui.dp(getContext(), 12), cap);
     }
 
     /** Sudut relatif (0 = atas, searah jarum jam) + jarak 0…1 → titik layar. */
     private static float[] point(float cx, float cy, float r, double relDeg, double frac) {
         double rad = Math.toRadians(relDeg);
-        double d = r * Math.max(0.06, Math.min(0.94, frac));
+        double d = r * Math.max(0, Math.min(0.94, frac));
         return new float[]{(float) (cx + d * Math.sin(rad)), (float) (cy - d * Math.cos(rad))};
     }
 }

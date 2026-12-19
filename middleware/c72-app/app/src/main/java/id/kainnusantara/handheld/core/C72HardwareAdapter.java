@@ -63,7 +63,11 @@ public interface C72HardwareAdapter {
     boolean startLocate(String epc, LocateListener listener);
     boolean stopLocate();
 
-    /** Radar: arah tag (sudut) + kekuatan untuk satu EPC. false = SDK menolak (pemanggil memakai {@link #startLocate}). */
+    /**
+     * Radar: arah tag (sudut) + kekuatan untuk satu EPC. false = SDK menolak (alat tidak mendukung radar → pemanggil
+     * memakai {@link #startLocate}); RuntimeException = gagal SEMENTARA (mis. SDK lambat menjawab) → boleh dicoba lagi.
+     * Callback tidak pernah datang lagi sesudah {@link #stopRadar}.
+     */
     boolean startRadar(String epc, RadarListener listener);
     boolean stopRadar();
 
