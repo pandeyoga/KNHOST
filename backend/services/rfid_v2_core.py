@@ -109,6 +109,8 @@ async def ensure_indexes() -> None:
         except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).warning('[rfid_v2] drop index lama doc_sessions dilewati: %s', exc)
     await collection('rfid_v2_health').create_index([('device_id', 1), ('active', 1)])
+    # RFID-D — riwayat versi profil per perangkat (layar "Pengaturan reader", terbaru dulu)
+    await _safe_index(collection('rfid_v2_configs'), [('device_id', 1), ('at', -1)], name='kn_v2_config_history')
     # PREP-D2 — antrean periksa, buku transaksi gate, koreksi klaim
     await collection('rfid_v2_reviews').create_index([('status', 1), ('warehouse_id', 1), ('created_at', -1)])
     await collection('rfid_v2_reviews').create_index([('device_id', 1), ('created_at', -1)])
@@ -196,6 +198,10 @@ _ANTENNA_CHECK = ('block', 'warn')                         # AntennaGuard.mode: 
 # Config.DEFAULT_MAX_CONDUCTED_DBM (RL-02): ±400 mW EIRP ≈ 26 dBm dikurangi antena 12 dBi + rugi kabel → ±15–16 dBm konduksi
 # (KEPUTUSAN_GATE_RFID §2). Profil tanpa `radio.max_conducted_dbm` = batas ini; daya port di atasnya ditolak agent.
 DEFAULT_MAX_CONDUCTED_DBM = 16
+# RFID-D — aturan radio pemilik 20 Des 2026 ("Bebas sampai 30 dBm dengan peringatan"): daya port dan batas daya konduksi
+# profil paling tinggi 30 dBm di ERP (agent sendiri menerima s.d. 33; selisih disengaja, ERP lebih ketat). Di atas batas
+# aman bawaan (16) = peringatan + alasan wajib, ditegakkan di jalur API (`rfid_v2_radio.review`/`require_reason`).
+OWNER_MAX_DBM = 30
 # `JSONArray.getInt` org.json Android (JSON.toInteger): angka apa pun, atau teks yang lolos `Double.parseDouble`
 # (digit ASCII saja; spasi = karakter ≤ U+0020 yang dibuang `String.trim`).
 _JAVA_DOUBLE = re.compile(r'[\x00-\x20]*[+-]?(NaN|Infinity|([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?[fFdD]?)[\x00-\x20]*')
@@ -276,8 +282,9 @@ def validate_agent_profile(cfg: Dict[str, Any]) -> None:
     else:
         radio = {'region_code': prm.get('expected_region_code'), 'antenna_power_dbm': prm.get('expected_antenna_power_dbm')}
         f_region, f_power = f'{hp}.expected_region_code', f'{hp}.expected_antenna_power_dbm'
-    # batas daya konduksi (RL-02, agent Tugas 2): kosong/null = bawaan; selain itu bilangan bulat 0–33
-    cap = _agent_range(radio, 'max_conducted_dbm', DEFAULT_MAX_CONDUCTED_DBM, 0, 33, f'{hp}.radio')
+    # batas daya konduksi (RL-02, agent Tugas 2): kosong/null = bawaan; selain itu bilangan bulat 0–30 (agent 0–33;
+    # RFID-D: plafon pemilik 30 dBm)
+    cap = _agent_range(radio, 'max_conducted_dbm', DEFAULT_MAX_CONDUCTED_DBM, 0, OWNER_MAX_DBM, f'{hp}.radio')
     cap_source = ('radio.max_conducted_dbm' if radio.get('max_conducted_dbm') is not None
                   else 'bawaan agent, radio.max_conducted_dbm tidak diisi')
     region = radio.get('region_code')
@@ -287,8 +294,9 @@ def validate_agent_profile(cfg: Dict[str, Any]) -> None:
     if not isinstance(power, dict):
         _agent_bad(f_power, 'daya per port wajib diisi ({"port": dBm})')
     for ant in ants:
-        if not _whole(power.get(ant)) or not 0 <= power[ant] <= 33:
-            _agent_bad(f'{f_power}.{ant}', 'daya wajib bilangan bulat 0–33 dBm untuk setiap antena gate')
+        if not _whole(power.get(ant)) or not 0 <= power[ant] <= OWNER_MAX_DBM:
+            _agent_bad(f'{f_power}.{ant}', f'daya wajib bilangan bulat 0–{OWNER_MAX_DBM} dBm untuk setiap antena gate '
+                       f'(batas pemilik {OWNER_MAX_DBM} dBm)')
         if power[ant] > cap:
             _agent_bad(f'{f_power}.{ant}', f'{power[ant]} dBm di atas batas daya konduksi {cap} dBm ({cap_source}; '
                        '±400 mW EIRP ≈ 26 dBm dikurangi gain antena) — turunkan daya, atau isi radio.max_conducted_dbm '
@@ -439,7 +447,13 @@ def radio_safety_summary(cfg: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-async def publish_config(device: Dict[str, Any], cfg: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+_ANY_VERSION = object()
+
+
+def check_config(device: Dict[str, Any], cfg: Dict[str, Any]) -> None:
+    """Semua pemeriksaan terbit profil TANPA menyimpan (dipakai `publish_config` dan pratinjau form RFID-D)."""
+    if not isinstance(cfg, dict):
+        fail(400, 'INVALID_DEVICECONFIG', 'Profil wajib objek JSON.')
     validate('DeviceConfig', cfg)
     if cfg['device_id'] != device['id'] or cfg['warehouse_id'] != device.get('warehouse_id') or cfg['device_type'] != 'fixed_reader':
         fail(400, 'IDENTITY_MISMATCH', 'Identitas profil harus mengikuti fixed reader dan gudangnya.')
@@ -456,19 +470,36 @@ async def publish_config(device: Dict[str, Any], cfg: Dict[str, Any], actor: Dic
     if not 1 <= cfg['policies']['gate_decision_validity_seconds'] <= 60:
         fail(400, 'INVALID_VALIDITY', 'Masa berlaku keputusan wajib 1 sampai 60 detik.')
     validate_agent_profile(cfg)        # I1 — profil yang pasti ditolak agent U300 tidak boleh terbit
+
+
+async def publish_config(device: Dict[str, Any], cfg: Dict[str, Any], actor: Dict[str, Any],
+                         meta: Optional[Dict[str, Any]] = None, expect_version: Any = _ANY_VERSION) -> Dict[str, Any]:
+    """Terbitkan profil berversi (immutable). RFID-D: `meta` = catatan riwayat versi di baris `rfid_v2_configs` (nama
+    pelaku, alasan, sumber form/json/pulihkan — tidak ikut dikirim ke agent); `expect_version` = versi aktif yang dilihat
+    pengubah (versi aktif sudah berganti → 409 `CONFIG_CHANGED`, baris yang baru disisipkan dibuang)."""
+    check_config(device, cfg)
     saved = copy.deepcopy(cfg)          # server tidak mengarang profil hardware yang belum dikomisikan
     saved.pop('server_time', None)
     key = digest([device['id'], cfg['config_version']])
+    inserted = False
     try:
-        await collection('rfid_v2_configs').insert_one({'_id': key, 'config': saved, 'actor_id': actor['id'], 'at': now(),
-                                                        'device_id': device['id']})
+        await collection('rfid_v2_configs').insert_one({**(meta or {}), '_id': key, 'config': saved,
+                                                        'actor_id': actor['id'], 'at': now(), 'device_id': device['id']})
+        inserted = True
     except DuplicateKeyError:
         old = await collection('rfid_v2_configs').find_one({'_id': key})
         if old['config'] != saved:
             fail(409, 'IMMUTABLE_CONFIG', 'Versi yang sama tidak boleh diubah; terbitkan versi baru.')
     # AUD-MW-09 — profil V2 terbit = perangkat ber-protokol v2 → jalur lama /api/rfid/ingest ditutup.
-    await collection('rfid_devices').update_one({'id': device['id']}, {'$set': {
+    query: Dict[str, Any] = {'id': device['id']}
+    if expect_version is not _ANY_VERSION:
+        query['v2_config_version'] = expect_version   # None = belum pernah berprofil (kunci kosong/null)
+    res = await collection('rfid_devices').update_one(query, {'$set': {
         'v2_config_version': cfg['config_version'], 'protocol': 'v2', 'protocol_at': now()}})
+    if expect_version is not _ANY_VERSION and res.matched_count == 0:
+        if inserted:
+            await collection('rfid_v2_configs').delete_one({'_id': key})
+        fail(409, 'CONFIG_CHANGED', 'Profil reader baru saja diubah orang lain — muat ulang lalu ulangi perubahan.')
     return {'request_id': str(uuid4()), 'server_time': now(), 'config_version': cfg['config_version']}
 
 
