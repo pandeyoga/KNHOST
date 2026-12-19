@@ -600,6 +600,7 @@
 "GET /rfid/locations": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/lookup": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/passages": {"salah_satu": [], "semua": [["wms", "view"]]},
+"GET /rfid/print-candidates": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/print-jobs": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/print-jobs/*": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/print-jobs/*/zpl": {"salah_satu": [], "semua": [["wms", "view"]]},
