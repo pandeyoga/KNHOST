@@ -48,6 +48,12 @@ export const VIEW_ALIASES = {
     to: "settings-devices", nav: "settings-system", preset: { tab: "rfid" },
     label: "Perangkat RFID", since: "D-29",
   },
+  // RFID-C — layar pemasangan C5 menyebut "menu Perangkat handheld": bagian itu ada di Perangkat RFID (palet Ctrl+K /
+  // `?view=rfid-handheld` menggulir ke bagian "Perangkat handheld (C5)", HandheldDevicesPanel).
+  "rfid-handheld": {
+    to: "settings-devices", nav: "settings-system", preset: { tab: "rfid", section: "handheld" },
+    label: "Perangkat handheld", since: "RFID-C", legacy: true,
+  },
 
   // ── Fase 3 · P8 (tabel §6 rencana) — diaktifkan BERSAMAAN dengan pencabutan tab lamanya di hubTabs.js. Rute cadangan
   // `activeView === "<lama>"` tetap (pembungkus tipis yang merender layar utama): notifikasi/papan backend masih

@@ -465,10 +465,16 @@ async def reg_rack(sid: str, rack_id: str, payload: RackIn, request: Request) ->
 
 # ─── Admin: registri perangkat ────────────────────────────────────────────────
 @router.get("/devices")
-async def list_devices(request: Request) -> Dict[str, Any]:
+async def list_devices(request: Request, warehouse_id: Optional[str] = None) -> Dict[str, Any]:
+    """RFID-C — layar "Perangkat handheld": saringan gudang + cakupan lokasi kerja (sama dengan `GET /rfid/devices`);
+    `server_time` + `stale_after_sec` supaya layar menghitung umur detak tanpa memakai jam peramban."""
     await require_permission(request, "wms", "view")
-    rows = await devs.list_devices()
-    return {"count": len(rows), "devices": rows}
+    from core_utils import now_iso
+    from entity_scope import entity_ctx
+    from services import location_scope
+    ctx = await entity_ctx(request)
+    rows = await devs.list_devices(location_scope.warehouse_filter(await location_scope.view_for(ctx), warehouse_id))
+    return {"count": len(rows), "devices": rows, "server_time": now_iso(), "stale_after_sec": devs.stale_after_sec()}
 
 
 @router.post("/devices")
