@@ -18,6 +18,7 @@ import { formatDateTime } from "../../../utils/formatters";   // FIX-8 (G-OUT-01
 import { entityShortFromCtx } from "../../../utils/entityLabel";   // FIX-8 (UI-33) — PT pemilik, bukan id
 import { useLive, useLoadTurn } from "../../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_REGISTRATION } from "../../wms/liveWmsTopics";
+import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — label RFID tag opname yang belum ditulis
 
 export default function RegistrationDetail({ sessionId, onChanged }) {
   const [s, setS] = useState(null);
@@ -149,6 +150,9 @@ export default function RegistrationDetail({ sessionId, onChanged }) {
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-[13px] font-bold">Progres per rak</h3>
           <span className="text-[11.5px] text-[#6B6B73]">{p.racks_done}/{p.racks_total} rak selesai · {p.lines} roll terdaftar · {p.unmapped} belum dikenali · {p.unverified_length} panjang belum terverifikasi{p.pending_write ? ` · ${p.pending_write} tag belum ditulis` : ""}</span>
+          {["approved", "approved_with_exceptions"].includes(s.status) && p.pending_write > 0 && (
+            <PrintRfidButton source={`reg:${s.id}`} label={`Cetak label RFID (${p.pending_write} tag belum ditulis)`}
+              testId="reg-print-rfid" title={`Cetak label RFID — Opname ${s.number || ""}`.trim()} />)}
         </div>
         <table className="w-full text-[12px]">
           <thead><tr className="text-left text-[#8E8E93]"><th>Rak</th><th>Zona</th><th className="text-right">Bin</th><th className="text-right">Roll terdaftar</th><th className="text-right">Selesai</th></tr></thead>

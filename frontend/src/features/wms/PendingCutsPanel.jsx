@@ -12,6 +12,7 @@ import { askConfirm } from "../../services/confirmService";
 import { formatQty } from "../../utils/formatters";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "../rfid/useRfidLive";   // DS-T17 — data seketika
+import { PrintRfidButton } from "../rfid/PrintRfidDialog";   // Paket B — label RFID roll anak hasil potong
 
 const nf = new Intl.NumberFormat("id-ID");
 
@@ -126,6 +127,9 @@ export default function PendingCutsPanel({ whId }) {
         <div className="flex items-center gap-2 pt-3">
           <h3 className="flex-1 text-[12px] font-bold" data-testid="unverified-kids-title">
             Roll anak menunggu verifikasi identitas ({kids.length})</h3>
+          {kids.length > 1 && <PrintRfidButton source="cut:antrean" rollIds={kids.map((k) => k.id)} testId="cut-print-rfid-all"
+            label={`Label RFID semua (${kids.length})`} className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-[11px] font-semibold"
+            title="Cetak label RFID — roll anak hasil potong" />}
           {kids.length > 1 && (
             <button data-testid="label-print-all-btn" onClick={() => printCutChildLabels(kids)}
               className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-[11px] font-semibold">
@@ -140,6 +144,9 @@ export default function PendingCutsPanel({ whId }) {
             <button data-testid={`label-print-btn-${k.id}`} onClick={() => printCutChildLabels([k])}
               className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1.5 text-[11px] font-semibold">
               <Printer size={12} /> Cetak Label</button>
+            <PrintRfidButton source={`cut:${k.id}`} rollIds={[k.id]} testId={`cut-print-rfid-${k.id}`} label="Label RFID"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1.5 text-[11px] font-semibold"
+              title={`Cetak label RFID — potong ${k.roll_no}`} />
             <input data-testid={`label-scan-input-${k.id}`} className="field w-44" placeholder="scan label / ketik no. roll"
               value={scan[k.id] || ""} onChange={(e) => setScan((s) => ({ ...s, [k.id]: e.target.value }))}
               onKeyDown={(e) => { if (e.key === "Enter") verify(k); }} />

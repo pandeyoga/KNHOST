@@ -12,6 +12,7 @@ import { formatQty } from "../../../utils/formatters";
 import ScannedRollRow from "./ScannedRollRow";
 import UnreadableLabelModal from "./UnreadableLabelModal";
 import RollLabelActions from "../../../components/RollLabelActions";
+import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari penerimaan
 import { Radio } from "lucide-react";
 
 const errDetail = (e) => {
@@ -242,6 +243,9 @@ export default function ScanLabelPanel({ task, onTaskUpdated, onEscalate }) {
           <div className="border-b border-[#EFF0F2] px-2.5 pb-1.5">
             <RollLabelActions rolls={labelRolls} ctx={{ product_name: meta.product_name || task.product_name, po_number: task.po_number, warehouse_id: task.warehouse_id }}
               source={`inbound_scan:${task.id}`} testPrefix="scan-label-print" compact />
+            {/* Paket B — label RFID 70 × 22 roll penerimaan ini, urutan pindai; "Tag RFID N roll" (EPC tanpa chip) tetap */}
+            <div className="mt-1"><PrintRfidButton source={`grn:${task.id}`} testId="scan-label-print-rfid"
+              className="btn-secondary !px-2 !py-1 !text-[10.5px]" title="Cetak label RFID — penerimaan" /></div>
           </div>
         )}
         {rolls.length === 0 ? (

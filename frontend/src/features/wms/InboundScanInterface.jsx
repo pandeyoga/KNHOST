@@ -12,6 +12,7 @@ import { hasRolls, rollsText } from "../../components/QtyDual";
 import useReceivingUom from "../../hooks/useReceivingUom";
 import { formatQty } from "../../utils/formatters";
 import RollLabelActions from "../../components/RollLabelActions";
+import { PrintRfidButton } from "../rfid/PrintRfidDialog";   // Paket B — cetak label RFID hasil penerimaan
 import { kgPerBaseUnit } from "../../utils/uom";
 import { parseDecimal } from "../../utils/decimalInput";
 import ScanLabelStatsCard from "./inbound/ScanLabelStatsCard";
@@ -360,6 +361,10 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
               {(lotResult.rolls || []).length > 0 && (
                 <RollLabelActions rolls={lotResult.rolls} ctx={{ product_name: lotResult.task?.product_name, po_number: lotResult.task?.po_number, warehouse_id: lotResult.task?.warehouse_id }}
                   source={`inbound:${lotResult.task?.id || ""}`} testPrefix="gr-labels" />
+              )}
+              {(lotResult.rolls || []).length > 0 && (
+                <PrintRfidButton source={`grn:${lotResult.task?.id || ""}`} rollIds={lotResult.rolls.map((r) => r.id)}
+                  testId="gr-print-rfid" title="Cetak label RFID — hasil penerimaan" />
               )}
             </div>
             <button data-testid="gr-lot-result-close" className="text-[#6B6B73]"

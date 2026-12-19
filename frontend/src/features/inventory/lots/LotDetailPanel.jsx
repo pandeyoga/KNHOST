@@ -12,6 +12,7 @@ import { entityShortFromCtx } from "../../../utils/entityLabel";
 import { RollStatusBadge } from "../../wms/inventory/inventoryConstants";
 import { reprintRollLabel, printRollLabelsBulk } from "../../../utils/rollLabels";
 import { queuedLabelText } from "../../../utils/labelQueue";
+import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari lot
 import LotGenealogyTree from "./LotGenealogyTree";
 import LotRecallPanel from "./LotRecallPanel";
 import { LotSourcePill, LotStatusPill } from "./LotParts";
@@ -166,6 +167,8 @@ export default function LotDetailPanel({
           <span className="flex items-center gap-1"><ListOrdered size={11} /> {queueBusy ? "Mengantrekan…" : "Antrean printer"}</span>
         </button>
         {queueInfo && <span className="text-[10.5px] text-[#6B6B73]" data-testid="lot-action-queue-info">{queueInfo}</span>}
+        {rolls.length > 0 && <PrintRfidButton source={`lot:${lot.id}`} testId="lot-action-print-rfid"
+          className="btn-secondary !px-2 !py-1 !text-[10.5px]" title={`Cetak label RFID — Lot ${lot.lot_number || ""}`.trim()} />}
       </div>
 
       {/* Fase 4 · R3 (L-01) — tab rincian dulu pil biru bercampur tombol aksi di bilah yang sama; kini PageTabs baku di
