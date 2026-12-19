@@ -6,6 +6,11 @@ hasil (OUTCOME) → dilaporkan (REPORTED). ERP tidak terjangkau / perangkat dito
 dimulai (start barrier), hasil tersimpan lokal dan dikirim ulang dengan id yang sama saat tersambung/aktif lagi.
 
 Langkah yang TIDAK mencetak apa pun selalu diikuti jeda ≥ `poll_interval_s` (tidak ada loop klaim/start tanpa jeda).
+Paket A (20 Des 2026): langkah yang mencetak label, mengklaim job baru, ATAU menutup job yang selesai (`job_done`)
+langsung disusul langkah berikutnya — job berikutnya di antrean diklaim tanpa menunggu `poll_interval_s` (terukur di
+produksi: ±5,4 dtk diam per job satu label). Jeda poll hanya saat antrean kosong ("idle") atau langkah tanpa hasil.
+Tidak berulang tanpa jeda: `job_done` hanya terjadi sekali per job aktif, dan klaim yang tidak memberi job baru
+(antrean kosong / attempt yang sudah dikenal) = "idle" → jeda.
 """
 from __future__ import annotations
 
@@ -28,7 +33,7 @@ DEFAULT_POLICIES = {"lease_seconds": 300, "renew_before_s": 90, "poll_interval_s
                     "status_probe_timeout_s": 3, "outcome_timeout_s": 45, "pause_wait_s": 600}
 JOB_GONE = ("LEASE_CONFLICT", "JOB_CLOSED", "JOB_NOT_FOUND")      # attempt bukan milik kita lagi / job selesai
 RESULT_FINAL = ("JOB_NOT_FOUND", "JOB_CLOSED")                    # hanya ini yang final untuk hasil (K-C)
-NO_WAIT = ("printed", "claimed")                                  # langkah lain: jeda ≥ poll_interval_s
+NO_WAIT = ("printed", "claimed", "job_done")                      # langkah lain: jeda ≥ poll_interval_s
 IN_FLIGHT = (L.INTENT, L.STARTED, L.SENDING, L.SENT, L.OUTCOME)   # item yang membuat klaim TIDAK boleh dilepas
 MAX_RESULTS_PER_CALL = 200
 MAX_VERSION_RESYNC = 5

@@ -173,10 +173,13 @@ def test_version_conflict_resumes_without_claim_storm(tmp_path, sim, operator):
     w = _worker(tmp_path, sim, erp, hooks={"after_results_sent": after_results})
     t = _run(w)
     assert _wait(lambda: _final(erp, job["id"]))
-    claims_at_done = erp.calls.count("claim")
     time.sleep(1.0)
     w.stop()
     t.join(15)
+    # Paket A (0.2.1) — sesudah job selesai klaim berikutnya SEGERA (tanpa jeda poll), jadi hitungan "saat selesai"
+    # diambil dari urutan panggilan: klaim sebelum hasil terakhir terkirim = klaim selama job berjalan.
+    last_results = max(i for i, c in enumerate(erp.calls) if c == "results")
+    claims_at_done = erp.calls[:last_results].count("claim")
     want = ["confirmed", "confirmed", "cancelled", "confirmed"] if operator == "cancel" else ["confirmed"] * 4
     assert erp.statuses(job["id"]) == want
     assert sim.received == (3 if operator == "cancel" else 4)

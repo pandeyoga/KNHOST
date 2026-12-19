@@ -23,6 +23,9 @@ ERP (VPS)  ⇄ HTTPS (X-Device-Key) ⇄  Connector di PC gudang  ⇄ TCP 9100 �
 Per label: **niat dicatat → ERP menerima "mulai" (start) → status "sedang dikirim" ditulis ke disk → ZPL dikirim →
 connector menunggu printer selesai + balasan RFID → hasil dicatat → hasil dilaporkan ke ERP.** Satu label per
 langkah; langkah yang tidak mencetak apa pun selalu diikuti jeda ≥ `poll_interval_s` (tidak ada loop klaim tanpa jeda).
+**0.2.1 (Paket A, 20 Des 2026):** sesudah job selesai, job berikutnya di antrean langsung diklaim (dulu menunggu
+`poll_interval_s` ±5 dtk per job); jeda poll hanya saat antrean kosong. Label dalam satu job dicetak menurut urutan item
+job (= urutan dokumen/pilihan di ERP). Start barrier, ledger, lease dan aturan `^HV` tidak berubah.
 
 Prinsip keselamatan:
 
