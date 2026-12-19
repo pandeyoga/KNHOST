@@ -3,22 +3,52 @@
 Memakai registri yang sudah ada (`rfid_devices`, `rfid_service.create_device`, `rfid_ingest_service.ensure_api_key`) —
 key hanya tampil SEKALI (hash SHA-256 di DB). Field tambahan khusus handheld:
   `handheld_scope_level` ("site" bawaan = semua gudang di site gudang perangkat · "warehouse" = gudangnya saja),
-  `handheld_profile` (penimpa profil bawaan, lihat `handheld_core.DEFAULT_PROFILE`), `revoked_at/by/reason`.
+  `handheld_profile` (penimpa profil bawaan, lihat `handheld_core.DEFAULT_PROFILE`), `revoked_at/by/reason`,
+  `handheld_profile_seen` {version, at} (RFID-C — versi profil yang terakhir diambil alat lewat `GET /device/config`).
+
+RFID-C (layar "Perangkat handheld", rancangan paket C 20 Des 2026): `effective_status` dihitung dari UMUR DETAK
+terakhir (ambang `rfid_incident_service.HEARTBEAT_STALE_SECONDS`, sama dengan panel Keamanan RFID), bukan dari
+`status` tersimpan yang tidak pernah basi (audit-ux-reader H12).
 """
 from __future__ import annotations
 
 import json
 import os
+import re
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from core_utils import now_iso
 from db import db
-from services.handheld_core import OPS, err, profile_of, validate_profile, digest
+from services.handheld_core import KINDS, OPS, err, parse_ts, profile_of, validate_profile, digest
 
 SCOPE_LEVELS = ("site", "warehouse")
+_BASE_URL = re.compile(r"^https?://[^\s/?#]+(?:/[^\s?#]*)?$", re.I)
 
 
-def _public(d: Dict[str, Any]) -> Dict[str, Any]:
+def stale_after_sec() -> int:
+    from services.rfid_incident_service import HEARTBEAT_STALE_SECONDS   # satu ambang untuk semua layar perangkat
+    return int(HEARTBEAT_STALE_SECONDS)
+
+
+def effective_status(d: Dict[str, Any], now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Status yang jujur untuk layar: dicabut / nonaktif / tanpa kunci / belum pernah tersambung / tersambung (detak
+    ≤ ambang) / tidak melapor. `heartbeat_age_sec` = umur detak pada `now` (layar menambah waktu sejak dimuat)."""
+    now = now or datetime.now(timezone.utc)
+    hb = parse_ts(d.get("last_heartbeat"))
+    age = max(0, int((now - hb).total_seconds())) if hb else None
+    if d.get("enabled") is False:
+        code = "revoked" if d.get("revoked_at") else "disabled"
+    elif not (d.get("api_key_hash") or d.get("api_key")):
+        code = "no_key"
+    elif age is None:
+        code = "never"
+    else:
+        code = "online" if age <= stale_after_sec() else "offline"
+    return {"effective_status": code, "heartbeat_age_sec": age}
+
+
+def _public(d: Dict[str, Any], now: Optional[datetime] = None) -> Dict[str, Any]:
     from services.rfid_service import public_device
     out = public_device(d)
     prof = profile_of(d)
@@ -26,8 +56,19 @@ def _public(d: Dict[str, Any]) -> Dict[str, Any]:
     out.update({"scope_level": d.get("handheld_scope_level") or "site", "profile_version": digest(prof)[:16],
                 "profile_overrides": d.get("handheld_profile") or {}, "profile": prof,
                 "app_version": d.get("handheld_app_version"),
-                "revoked_at": d.get("revoked_at"), "revoked_reason": d.get("revoked_reason")})
+                "profile_seen": d.get("handheld_profile_seen") or None,
+                "revoked_at": d.get("revoked_at"), "revoked_by": d.get("revoked_by"),
+                "revoked_reason": d.get("revoked_reason"), **effective_status(d, now)})
     return out
+
+
+def clean_base_url(raw: Optional[str]) -> str:
+    """Alamat server di QR (dipakai C5 apa adanya + `/api/handheld/...`): kosong = bawaan server, selain itu wajib
+    http(s)://host[/jalur] — diperiksa SEBELUM kunci dibuat/diganti (kunci lama tidak mati karena salah ketik alamat)."""
+    url = (raw or "").strip().rstrip("/")
+    if url and not _BASE_URL.match(url):
+        raise err(400, "BASE_URL_INVALID", "Alamat server harus diawali http:// atau https:// (mis. https://erp.contoh.id).")
+    return url
 
 
 async def _get(device_id: str) -> Dict[str, Any]:
@@ -44,17 +85,41 @@ def provisioning_payload(device: Dict[str, Any], key: str, base_url: str = "") -
     return {"qr_text": json.dumps(body, separators=(",", ":")), "url_note": "Periksa alamat server (url) sebelum dipindai."}
 
 
-async def list_devices(warehouse_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+async def _warehouse_info(wid: Optional[str], cache: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    if not wid:
+        return {}
+    if wid not in cache:
+        wh = await db.warehouses.find_one({"id": wid}, {"_id": 0, "code": 1, "name": 1, "site_id": 1}) or {}
+        site = await db.warehouse_sites.find_one({"id": wh["site_id"]}, {"_id": 0, "name": 1}) if wh.get("site_id") else None
+        cache[wid] = {"warehouse_code": wh.get("code"), "site_id": wh.get("site_id"), "site_name": (site or {}).get("name")}
+    return cache[wid]
+
+
+async def list_devices(warehouse_filter: Any = None) -> List[Dict[str, Any]]:
+    """`warehouse_filter` = nilai saringan `warehouse_id` (id tunggal, `{"$in": …}`/`{"$nin": …}` dari cakupan lokasi
+    `location_scope.warehouse_filter`, atau None = semua). RFID-C: tiap baris membawa gudang/area, operator yang sedang
+    masuk, batch terakhir (jenis tugas, preset & dBm yang dipakai alat), versi profil ERP vs yang terakhir diambil alat."""
     q: Dict[str, Any] = {"type": "handheld"}
-    if warehouse_ids is not None:
-        q["warehouse_id"] = {"$in": warehouse_ids}
+    if warehouse_filter is not None:
+        q["warehouse_id"] = warehouse_filter
     rows = await db.rfid_devices.find(q, {"_id": 0}).sort("code", 1).to_list(500)
+    now, cache = datetime.now(timezone.utc), {}
     out = []
     for d in rows:
-        op = await db[OPS].find_one({"device_id": d["id"], "ended_at": None}, {"_id": 0, "user_name": 1, "started_at": 1})
-        last = await db.handheld_requests.find_one({"device_id": d["id"], "scope": "batch"}, {"_id": 0, "created_at": 1},
-                                                   sort=[("created_at", -1)])
-        out.append({**_public(d), "operator": op, "last_batch_at": (last or {}).get("created_at")})
+        op = await db[OPS].find_one({"device_id": d["id"], "ended_at": None},
+                                    {"_id": 0, "user_name": 1, "started_at": 1, "last_seen_at": 1, "app_version": 1})
+        last = await db.handheld_requests.find_one(
+            {"device_id": d["id"], "scope": "batch"},
+            {"_id": 0, "created_at": 1, "kind": 1, "range_preset": 1, "power_dbm": 1, "reads_count": 1},
+            sort=[("created_at", -1)])
+        batch = None
+        if last:
+            batch = {"at": last.get("created_at"), "kind": last.get("kind"),
+                     "kind_label": (KINDS.get(last.get("kind") or "") or {}).get("label"),
+                     "range_preset": last.get("range_preset"), "power_dbm": last.get("power_dbm"),
+                     "reads_count": last.get("reads_count")}
+        out.append({**_public(d, now), **await _warehouse_info(d.get("warehouse_id"), cache), "operator": op,
+                    "last_batch": batch, "last_batch_at": (last or {}).get("created_at")})
     return out
 
 
@@ -64,6 +129,7 @@ async def create(payload: Dict[str, Any], actor: str) -> Dict[str, Any]:
     level = payload.get("scope_level") or "site"
     if level not in SCOPE_LEVELS:
         raise err(400, "SCOPE_LEVEL_INVALID", "scope_level harus 'site' atau 'warehouse'.")
+    base_url = clean_base_url(payload.get("base_url"))
     prof = validate_profile(payload.get("profile") or {})
     dev = await rfid.create_device({"code": payload.get("code"), "name": payload["name"], "type": "handheld",
                                     "warehouse_id": payload["warehouse_id"], "location": payload.get("location")}, actor)
@@ -72,11 +138,12 @@ async def create(payload: Dict[str, Any], actor: str) -> Dict[str, Any]:
     key = await ing.ensure_api_key(dev["id"])
     full = await _get(dev["id"])
     return {"device": _public(full), "api_key": key["api_key"], "shown_once": True,
-            "provisioning": provisioning_payload(full, key["api_key"], payload.get("base_url") or "")}
+            "provisioning": provisioning_payload(full, key["api_key"], base_url)}
 
 
 async def rotate_key(device_id: str, base_url: str = "") -> Dict[str, Any]:
     from services import rfid_ingest_service as ing
+    base_url = clean_base_url(base_url)
     d = await _get(device_id)
     key = await ing.ensure_api_key(device_id, regenerate=True)
     await db.rfid_devices.update_one({"id": device_id}, {"$unset": {"revoked_at": "", "revoked_by": "", "revoked_reason": ""}})

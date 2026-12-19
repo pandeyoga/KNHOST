@@ -198,26 +198,33 @@ def validate_profile(raw: Dict[str, Any]) -> Dict[str, Any]:
     return raw
 
 
-async def touch_device(device: Dict[str, Any], app_version: str = "") -> None:
-    upd: Dict[str, Any] = {"status": "online", "last_heartbeat": now_iso()}
+async def touch_device(device: Dict[str, Any], app_version: str = "", profile_version: str = "") -> None:
+    now = now_iso()
+    upd: Dict[str, Any] = {"status": "online", "last_heartbeat": now}
     if app_version:
         upd["handheld_app_version"] = str(app_version)[:40]
+    if profile_version:
+        # RFID-C — versi profil yang terakhir DIKIRIM ke alat (`GET /device/config`: aplikasi mulai, sesudah login,
+        # layar pindai dibuka > 60 dtk). Bukti alat sudah menerima nilai Radio C5 terbaru; setelan lokal ber-PIN di
+        # alat tidak dilaporkan (audit-ux-reader H11).
+        upd["handheld_profile_seen"] = {"version": profile_version, "at": now}
     await db.rfid_devices.update_one({"id": device["id"], "enabled": {"$ne": False}}, {"$set": upd})
 
 
 async def device_config(device: Dict[str, Any], app_version: str = "") -> Dict[str, Any]:
-    await touch_device(device, app_version)
+    prof = profile_of(device)
+    version = digest(prof)[:16]
+    await touch_device(device, app_version, version)
     whs = await device_warehouses(device)
     home = next((w for w in whs if w["id"] == device.get("warehouse_id")), {})
     site = await db.warehouse_sites.find_one({"id": home.get("site_id")}, {"_id": 0, "id": 1, "name": 1}) if home.get("site_id") else None
-    prof = profile_of(device)
     return {"api_version": API_VERSION, "min_app_version": MIN_APP_VERSION, "server_time": now_iso(),
             "device": {"id": device["id"], "code": device.get("code"), "name": device.get("name"),
                        "warehouse_id": device.get("warehouse_id"), "warehouse_name": home.get("name"),
                        "site_id": home.get("site_id"), "site_name": (site or {}).get("name"),
                        "scope_level": device.get("handheld_scope_level") or "site",
                        "warehouses": [{"id": w["id"], "code": w.get("code"), "name": w.get("name")} for w in whs]},
-            "profile": prof, "profile_version": digest(prof)[:16],
+            "profile": prof, "profile_version": version,
             "kinds": [{"code": k, "label": v["label"], "hint": v["hint"], "complete": v["complete"]}
                       for k, v in sorted(KINDS.items(), key=lambda kv: kv[1]["order"])],
             "limits": {"max_reads_per_batch": 2000, "max_labels_per_batch": 500, "max_lines_per_batch": 50,

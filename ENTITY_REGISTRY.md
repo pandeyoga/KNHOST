@@ -5260,6 +5260,9 @@ Key Fields:  id, code (unik), name, type (gate|fixed_reader|handheld), direction
              warehouse_id, warehouse_name, location, status (online|offline), last_heartbeat,
              created_at, created_by
 ℹ️ SHARED (infra fisik per-gudang, bukan per-PT). Write = role admin.
+RFID-C (20 Des 2026) — field handheld (type=handheld): handheld_profile_seen {version, at} = versi profil (digest 16
+             huruf, sama dengan `profile_version`) yang terakhir DIKIRIM ke alat lewat `GET /api/handheld/device/config`
+             (ditulis `handheld_core.touch_device`); layar Perangkat handheld membandingkannya dengan versi ERP.
 PRN-ERP (18 Des 2026) — field printer (type=printer): capabilities ["rfid"] bawaan | ["rfid","qr"] (jenis label
              yang boleh diklaim; migrasi `prn_erp_printer_caps_rfid_2026_12_18`), connector_owner {instance_id,
              seen_at, since} (satu instance connector per printer), connector_conflict {at, instance_id, instances,
