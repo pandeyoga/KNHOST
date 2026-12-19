@@ -86,6 +86,25 @@
 - [ ] **Step 3: Run** test-host.ps1 + `build-debug.ps1 -Offline` → BUILD SUCCESSFUL, versi 0.4.0-lab.
 - [ ] **Step 4: Commit** `[C5-RADAR] Layar Cari roll: radar + angka kecil, jatuh ke cara lama; versi 0.4.0-lab`
 
+### Task 5: Daftar roll di layar pindai — minimal 5 roll terlihat (permintaan pemilik 19 Des)
+
+Pemilik: di cek muat "hanya 2 roll saja yang muncul di cards, terlalu sedikit, perbanyak misalkan 5 biar mudah cek".
+Sebab: `ScanActivity` memberi daftar (`ListView` di `listCard`, bobot 1) hanya sisa ruang di bawah hero + jangkauan +
+chip + banner; baris adaptor tinggi.
+
+**Files:** Modify `middleware/c72-app/app/src/main/java/id/kainnusantara/handheld/ScanActivity.java` (+ adaptor baris
+di berkas yang sama/terkait, `Ui.java` bila perlu ukuran baru).
+
+- [ ] **Step 1:** Baris roll ringkas: satu baris utama (nomor roll tebal · lot · panjang+satuan) + status kecil di
+  kanan, tombol/ikon Cari tetap; tinggi baris ≤ ±60 dp. Hero (penghitung) dan panel jangkauan/chip dibuat lebih
+  ringkas di layar pindai (mis. hero satu baris angka besar + label, jangkauan jadi baris tipis yang bisa diketuk untuk
+  membuka pilihan). Kartu target makloon (`LoadTargetCard`) tetap tampil.
+- [ ] **Step 2:** Uji host bila ada logika baru (mis. format baris); build `build-debug.ps1 -Offline` lulus.
+- [ ] **Step 3:** Bukti visual: tangkapan layar C5 (adb `exec-out screencap`) layar cek muat / pindai dengan ≥ 6
+  roll di daftar memperlihatkan ≥ 5 baris utuh tanpa gulir (pengendali saat C5 tersambung; bila tidak, hitung tinggi
+  dari tata letak dp pada 1080×2160 @ 3x dan laporkan).
+- [ ] **Step 4: Commit** `[C5-RADAR] Layar pindai: daftar roll ringkas, ≥ 5 roll terlihat`
+
 ### Task 4: Pasang ke C5 (pengendali)
 
 - [ ] `adb devices` → `HC500DA261000114`; `adb install -r app/build/outputs/apk/debug/app-debug.apk` (data aplikasi — provisioning produksi & login — tetap).
