@@ -616,6 +616,7 @@
 "GET /rfid/tags": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/untagged-rolls": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/v2/ops/crossings": {"salah_satu": [], "semua": [["wms", "view"]]},
+"GET /rfid/v2/ops/devices/*/config-versions": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/v2/ops/devices/*/kiosk": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/v2/ops/doc-sessions/*/*": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/v2/ops/gate-parameter-defaults": {"salah_satu": [], "semua": [["wms", "view"]]},
