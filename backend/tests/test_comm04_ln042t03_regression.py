@@ -188,22 +188,23 @@ class TestLn042T03:
         assert db.roll_label_prints.count_documents({"roll_id": roll["id"]}) == 1
 
     def test_second_job_reuses_tag(self, admin, roll_ctx):
+        """Paket RFID A–B (pemilik 20 Des) — label RFID roll ini sudah terkonfirmasi tercetak: job RFID kedua ber-EPC sama
+        = chip kedua ber-EPC sama → DITOLAK dengan alasan ("Ganti tag" = EPC baru). Dulu job kedua memakai ulang EPC.
+        Tidak ada tag/EPC baru dan riwayat cetak tidak bertambah."""
         roll = roll_ctx["roll"]
         n_tags = db.rfid_tags.count_documents({"roll_id": roll["id"]})
-        job = admin.post(f"{BASE}/rfid/print-jobs", json={"roll_ids": [roll["id"]]}).json()
-        roll_ctx["jobs"].append(job["id"])
-        assert job["items"][0]["epc"] == roll_ctx["epc"] and job["items"][0]["reprint"] is True
-        assert admin.post(f"{BASE}/rfid/print-jobs/{job['id']}/mark-printed").status_code == 200
+        r = admin.post(f"{BASE}/rfid/print-jobs", json={"roll_ids": [roll["id"]]})
+        assert r.status_code == 400 and "Chip sudah terbukti" in r.text, r.text
         assert db.rfid_tags.count_documents({"roll_id": roll["id"]}) == n_tags
         last = db.roll_label_prints.find_one({"roll_id": roll["id"]}, sort=[("at", -1)])
-        assert last["print_seq"] == 2 and last["reprint"] is True and last["epc"] == roll_ctx["epc"]
+        assert last["print_seq"] == 1 and last["epc"] == roll_ctx["epc"]
 
     def test_browser_print_then_reprint_after_saldo_change(self, admin, roll_ctx):
         roll = roll_ctx["roll"]
         p1 = admin.post(f"{BASE}/rfid/rolls/{roll['id']}/label-prints", json={})
         assert p1.status_code == 200, p1.text
         p1 = p1.json()
-        assert p1["epc"] == roll_ctx["epc"] and p1["qty"] == roll["length_remaining"] and p1["print_seq"] == 3
+        assert p1["epc"] == roll_ctx["epc"] and p1["qty"] == roll["length_remaining"] and p1["print_seq"] == 2
         db.inventory_rolls.update_one({"id": roll["id"]}, {"$inc": {"length_remaining": -1.5}})
         new_qty = roll["length_remaining"] - 1.5
         lk = admin.get(f"{BASE}/rfid/lookup", params={"code": roll["roll_no"], "record": "false"}).json()
@@ -213,11 +214,11 @@ class TestLn042T03:
         lk2 = admin.get(f"{BASE}/rfid/lookup", params={"code": roll_ctx["epc"], "record": "false"}).json()
         assert lk2["via"] == "rfid" and abs(lk2["roll"]["length_remaining"] - new_qty) < 1e-6
         p2 = admin.post(f"{BASE}/rfid/rolls/{roll['id']}/label-prints", json={}).json()
-        assert p2["reprint"] and p2["print_seq"] == 4 and abs(p2["qty"] - new_qty) < 1e-6
+        assert p2["reprint"] and p2["print_seq"] == 3 and abs(p2["qty"] - new_qty) < 1e-6
         assert p2["epc"] == roll_ctx["epc"] and p2["roll_id"] == roll["id"]
         assert db.inventory_rolls.count_documents({"roll_no": roll["roll_no"]}) == 1
         h = admin.get(f"{BASE}/rfid/rolls/{roll['id']}/print-history").json()
-        assert h["label_outdated"] is False and h["prints_count"] == 4
+        assert h["label_outdated"] is False and h["prints_count"] == 3
         seqs = [p["print_seq"] for p in h["prints"]]
         assert seqs == sorted(seqs, reverse=True), seqs
 
