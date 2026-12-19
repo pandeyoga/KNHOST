@@ -1,6 +1,7 @@
 package id.kainnusantara.handheld.core;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Tes host radar Cari roll (C5-RADAR): sudut relatif, penghalusan melintasi 0°, jarak titik, petunjuk, jatuh ke cara lama. */
 public final class RadarTest {
@@ -21,7 +22,7 @@ public final class RadarTest {
     static boolean near(Double v, double want, double tol) { return v != null && gap(v, want) <= tol; }
 
     public static void main(String[] a) throws Exception {
-        bearing(); wrap(); radius(); hint(); fallback(); trail();
+        bearing(); wrap(); radius(); hint(); fallback(); trail(); sim();
         System.out.println("RadarTest: " + passed + " PASS");
     }
 
@@ -127,5 +128,50 @@ public final class RadarTest {
         r.onTag(90, 50, 100);
         r.onHeading(0, 200);
         check(Math.abs(r.trail(300).get(0)[0] - 90) < 1e-6, "radar: jejak ikut berputar dengan arah hadap terkini");
+    }
+
+    static final String KNOWN = "E2000000000000000000BEEF", UNKNOWN = "E2000000000000000000DEAD";
+
+    static void sim() throws Exception {
+        SimulatedHardware hw = new SimulatedHardware(true);
+        hw.initialize(Profile.defaults());
+        hw.add(KNOWN, -45.0);
+        AtomicInteger headings = new AtomicInteger(), tags = new AtomicInteger(), lastAngle = new AtomicInteger(-1), lastValue = new AtomicInteger(-1);
+        C72HardwareAdapter.RadarListener l = new C72HardwareAdapter.RadarListener() {
+            public void onHeading(int deg) { headings.incrementAndGet(); }
+            public void onTag(int angleDeg, int value) { tags.incrementAndGet(); lastAngle.set(angleDeg); lastValue.set(value); }
+        };
+        check(hw.startRadar(KNOWN, l), "radar simulasi: startRadar EPC dikenal diterima");
+        long until = System.currentTimeMillis() + 1000;
+        while (System.currentTimeMillis() < until && (headings.get() < 2 || tags.get() < 2)) Thread.sleep(20);
+        check(headings.get() >= 2 && tags.get() >= 2 && lastAngle.get() == 120 && lastValue.get() >= 0 && lastValue.get() <= 100,
+                "radar simulasi: dalam 1 dtk onHeading & onTag(sudut 120, kekuatan 0–100)");
+        check(!hw.startRadar(KNOWN, l), "radar simulasi: start kedua saat masih jalan ditolak");
+        check(hw.stopRadar(), "radar simulasi: stopRadar");
+        Thread.sleep(150);
+        int h0 = headings.get(), t0 = tags.get();
+        Thread.sleep(350);
+        check(headings.get() == h0 && tags.get() == t0, "radar simulasi: sesudah stopRadar tidak ada callback lagi");
+
+        AtomicInteger uh = new AtomicInteger(), ut = new AtomicInteger();
+        C72HardwareAdapter.RadarListener u = new C72HardwareAdapter.RadarListener() {
+            public void onHeading(int deg) { uh.incrementAndGet(); }
+            public void onTag(int angleDeg, int value) { ut.incrementAndGet(); }
+        };
+        check(hw.startRadar(UNKNOWN, u), "radar simulasi: startRadar EPC tak dikenal tetap jalan (arah hadap saja)");
+        Thread.sleep(400);
+        hw.stopRadar();
+        check(uh.get() >= 2 && ut.get() == 0, "radar simulasi: EPC tak dikenal → onHeading tanpa onTag");
+
+        // Tanpa onTag ≥ 4 dtk → model meminta cara lama (alur layar Cari roll).
+        RadarModel m = new RadarModel(RadarModel.DEFAULT_FALLBACK_MS);
+        m.start(0);
+        check(m.shouldFallback(4000), "radar simulasi: EPC tak dikenal → model jatuh ke cara lama sesudah 4 dtk");
+
+        hw.radarOk = false;
+        check(!hw.startRadar(KNOWN, l), "radar simulasi: SDK menolak radar → startRadar false (layar pakai startLocate)");
+        hw.radarOk = true;
+        SimulatedHardware off = new SimulatedHardware(false);
+        check(!off.startRadar(KNOWN, l), "radar simulasi: radio belum siap → startRadar false");
     }
 }

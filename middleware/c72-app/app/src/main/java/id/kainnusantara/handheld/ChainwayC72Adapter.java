@@ -12,13 +12,18 @@ import com.rscja.barcode.BarcodeFactory;
 import com.rscja.deviceapi.RFIDWithUHFUART;
 import com.rscja.deviceapi.entity.BarcodeEntity;
 import com.rscja.deviceapi.entity.Gen2Entity;
+import com.rscja.deviceapi.entity.RadarLocationEntity;
 import com.rscja.deviceapi.entity.UHFTAGInfo;
 import com.rscja.deviceapi.interfaces.IUHF;
+import com.rscja.deviceapi.interfaces.IUHFRadarLocationCallback;
 import com.rscja.utility.BatteryUtils;
 
 import org.json.JSONObject;
 
+import java.util.List;
+
 import id.kainnusantara.handheld.core.C72HardwareAdapter;
+import id.kainnusantara.handheld.core.Epc;
 import id.kainnusantara.handheld.core.Json;
 import id.kainnusantara.handheld.core.Parse;
 import id.kainnusantara.handheld.core.Profile;
@@ -33,6 +38,8 @@ import id.kainnusantara.handheld.core.Profile;
  * writeEpc        → writeDataToEpc(pwd, IUHF.Bank_EPC, 32, 96, epcLama, epcBaru)  [filter bit 32 = sesudah CRC+PC]
  * readSingle      → inventorySingleTag() diulang (C5: sekali panggil sering kosong) → RSSI terkuat → getEPC/getTid/getRssi
  * startLocate     → startLocation(ctx, epc, IUHF.Bank_EPC, 32, IUHFLocationCallback) · stopLocation()
+ * startRadar      → startRadarLocation(ctx, epc, IUHF.Bank_EPC, 32, IUHFRadarLocationCallback) · stopRadarLocation()
+ *                   [getAngleValue = arah hadap (sensor alat); getLocationValue = entitas tag — hanya EPC dicari dipakai]
  * barcode         → BarcodeFactory.getInstance().getBarcodeDecoder() · open · setDecodeCallback · startScan/stopScan · close
  * battery         → BatteryManager (sticky ACTION_BATTERY_CHANGED) + com.rscja.utility.BatteryUtils (bila didukung)
  * release         → free()
@@ -172,6 +179,25 @@ final class ChainwayC72Adapter implements C72HardwareAdapter {
     }
 
     @Override public synchronized boolean stopLocate() { return ready && uhf.stopLocation(); }
+
+    @Override
+    public synchronized boolean startRadar(String epc, RadarListener l) {
+        if (!ready || l == null) return false;
+        final String want = Epc.normalizeRead(epc);
+        if (want == null) return false;
+        // Callback dari utas SDK/sensor: hanya menyalin angka (tanpa I/O). Entitas tag LAIN di daftar diabaikan.
+        return uhf.startRadarLocation(context, epc, IUHF.Bank_EPC, 32, new IUHFRadarLocationCallback() {
+            @Override public void getLocationValue(List<RadarLocationEntity> list) {
+                if (list == null) return;
+                for (RadarLocationEntity e : list) {
+                    if (e != null && want.equals(Epc.normalizeRead(e.getTag()))) l.onTag(e.getAngle(), e.getValue());
+                }
+            }
+            @Override public void getAngleValue(int angle) { l.onHeading(angle); }
+        });
+    }
+
+    @Override public synchronized boolean stopRadar() { return ready && uhf.stopRadarLocation(); }
 
     @Override
     public synchronized boolean openBarcode(BarcodeListener l) {
