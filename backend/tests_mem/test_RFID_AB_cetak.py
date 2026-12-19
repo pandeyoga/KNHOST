@@ -25,6 +25,16 @@ def _larik():
         yield
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _indeks_per_modul():
+    """`rfid_print_service._IDX_DONE` = penanda proses: tiap modul tests_mem mulai dari DB kosong, jadi penanda dilepas
+    di awal & akhir modul ini (modul berikutnya — mis. PRN M10 yang memeriksa indeks — membuat indeksnya sendiri)."""
+    from services import rfid_print_service as rps
+    rps._IDX_DONE = False
+    yield
+    rps._IDX_DONE = False
+
+
 def _jam(detik_lalu: int = 0) -> str:
     return (datetime.now(timezone.utc) - timedelta(seconds=detik_lalu)).isoformat()
 
