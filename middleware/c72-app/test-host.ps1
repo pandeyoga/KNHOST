@@ -12,12 +12,12 @@ $classes = Join-Path $root 'tests/build/host'
 if (Test-Path $classes) { Remove-Item -Recurse -Force $classes }
 New-Item -ItemType Directory -Force $classes | Out-Null
 $core = Get-ChildItem (Join-Path $root 'app/src/main/java/id/kainnusantara/handheld/core') -Filter *.java | ForEach-Object { $_.FullName }
-$tests = @('CoreTest.java', 'FlowTest.java', 'SyncTest.java', 'ApiTest.java', 'LiveTest.java') | ForEach-Object { Join-Path $root "tests/$_" }
+$tests = @('CoreTest.java', 'FlowTest.java', 'SyncTest.java', 'ApiTest.java', 'LiveTest.java', 'RadarTest.java') | ForEach-Object { Join-Path $root "tests/$_" }
 & "$JavaHome/bin/javac.exe" -encoding UTF-8 -Xlint:unchecked -cp $JsonJar -d $classes @core @tests
 if ($LASTEXITCODE -ne 0) { throw 'Kompilasi tes gagal.' }
 $cp = "$classes;$JsonJar"
 $total = 0
-foreach ($t in @('CoreTest', 'FlowTest', 'SyncTest', 'ApiTest', 'LiveTest')) {
+foreach ($t in @('CoreTest', 'FlowTest', 'SyncTest', 'ApiTest', 'LiveTest', 'RadarTest')) {
     $out = & "$JavaHome/bin/java.exe" -cp $cp "id.kainnusantara.handheld.core.$t" 2>&1
     $out | ForEach-Object { Write-Output $_ }
     if ($LASTEXITCODE -ne 0) { throw "$t gagal." }
