@@ -22,8 +22,23 @@ public final class CoreTest {
     public static void main(String[] a) throws Exception {
         epc(); rssi(); aggregator(); matcher(); profile(); pin(); form(); locate(); errors(); clock();
         range(); foreign(); batchRadio(); lastScan(); profileRefresh(); scanRange(); evidence(); pausedRejection(); rejectedComplete();
-        makloonKind(); loadTarget();
+        makloonKind(); loadTarget(); rollLine();
         System.out.println("CoreTest: " + passed + " PASS");
+    }
+
+    /** C5-RADAR Task 5 — baris roll ringkas layar pindai (≥ 5 roll terlihat). */
+    static void rollLine() {
+        check("RL-1 · Lot A · 30 m".equals(RollLine.main("RL-1", E1, "A", 30.0, "m")), "baris ringkas: nomor · Lot · panjang+satuan");
+        check("RL-UJI-3 · 28,5 kg".equals(RollLine.main(" RL-UJI-3 ", E1, "", 28.5, "kg")), "baris ringkas: lot kosong dilewati, desimal koma");
+        check("Roll …00AAA1".equals(RollLine.main("", E1, null, null, null)) && RollLine.headLength("", E1) == "Roll …00AAA1".length(),
+                "baris ringkas: tanpa nomor → Roll …akhir EPC (bagian tebal)");
+        check(RollLine.headLength("RL-1", E1) == 4, "baris ringkas: panjang bagian tebal = nomor roll");
+        check("Saran FIFO · Katun · Rak B-01".equals(RollLine.detail(true, "Katun", "SKU1", "B-01"))
+                && "SKU1".equals(RollLine.detail(false, "", "SKU1", "")) && "".equals(RollLine.detail(false, null, null, null)),
+                "baris ringkas: baris kecil FIFO · kain/SKU · Rak");
+        check("Terbaca".equals(RollLine.status(DocMatcher.Status.READ)) && "".equals(RollLine.status(DocMatcher.Status.MISSING))
+                && "Bermasalah".equals(RollLine.status(DocMatcher.Status.CONFLICT)) && "Diterima ERP".equals(RollLine.status(DocMatcher.Status.DONE)),
+                "baris ringkas: status kecil kanan (belum terbaca → kosong, tombol Cari)");
     }
 
     static void epc() {

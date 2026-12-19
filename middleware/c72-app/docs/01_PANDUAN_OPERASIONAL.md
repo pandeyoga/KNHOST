@@ -50,10 +50,13 @@ Commissioning lengkap per unit tetap lewat dokumen 03.
 
 ## 4. Alur kerja per dokumen (inti)
 **Buka dokumen → baca massal → "Tinggal N roll lagi" → kirim sekali.**
-1. Arahkan alat ke tumpukan roll, **tahan tombol picu** (atau *Mulai pindai* di kartu atas), sapu pelan; lepas = berhenti.
-   Mode *toggle* (tekan sekali mulai, sekali berhenti) bisa dipilih di Diagnostik.
-2. Kartu atas: cincin progres (terbaca dari diharapkan) + kalimat **Tinggal N roll lagi**. Tiap roll dokumen yang baru
-   terbaca **berbunyi + bergetar** dan muncul kabar hijau "R-… terbaca".
+1. Arahkan alat ke tumpukan roll, **tahan tombol picu** (atau *Mulai pindai* di bawah kartu atas), sapu pelan; lepas =
+   berhenti. Mode *toggle* (tekan sekali mulai, sekali berhenti) bisa dipilih di Diagnostik.
+   Di samping *Mulai pindai* ada baris **jangkauan** (mis. *Normal · 20 dBm*): ketuk untuk memilih Dekat/Normal/Jauh.
+2. Kartu atas (ringkas sejak 0.4.0-lab): cincin progres kecil (terbaca dari diharapkan) + kalimat **Tinggal N roll lagi**.
+   Tiap roll dokumen yang baru terbaca **berbunyi + bergetar** dan muncul kabar hijau "R-… terbaca".
+   Baris roll ringkas: **nomor roll** · Lot · panjang, di bawahnya kain · rak; status kecil di kanan (Terbaca / Menunggu
+   kirim / Diterima ERP / Bermasalah) — di C5 minimal 5 roll terlihat tanpa menggulir.
 3. Saringan: **Belum** (bawaan) · **Sudah** · **Tag lain** (EPC bukan dokumen ini — rak tetangga/roll lain; dicatat sebagai
    bukti, tidak dihitung roll diterima) · **Bermasalah** (konflik dari ERP). Roll belum bertag diberi tanda
    "Belum bertag — pindai label barcodenya" (tombol barcode kiri bawah).
