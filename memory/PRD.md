@@ -718,6 +718,11 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   pelanggan tidak berubah) → **draf klaim pemasok/makloon** `KRP-` (`return_supplier_claims`, + bagian ongkir KN; Buat retur beli /
   teruskan manual). Retur lama (tanpa `flow`) tetap alur lama (M1/M6; endpoint lama menolak qc2 dengan `ALUR_QC2_JALUR_LAIN`).
   Tab hub Retur baru "Kiriman ke Rancamalang", "Klaim Pemasok"; tiga antrean Perlu Tindakan Finance; invarian INV-RQC-01/02.
+- 2026-12-20 RFID-C (**layar Perangkat handheld C5**, spec `docs/superpowers/specs/2026-12-20-paket-rfid-abcd-design.md` paket C,
+  cabang `rfid-c`, belum digabung/produksi): bagian "Perangkat handheld (C5)" di Pengaturan › Sistem › Perangkat RFID (alias
+  palet `rfid-handheld`): status dari umur detak (ambang 300 dtk), area/gudang, operator, versi aplikasi, batch terakhir (jenis,
+  preset, dBm), versi profil radio ERP vs yang terakhir diambil alat (`rfid_devices.handheld_profile_seen`); Daftarkan C5 /
+  Ganti kunci & QR → QR pemasangan tampil sekali; Cabut (alasan ≥ 5); Aktifkan kembali → QR baru; tombol Radio tetap.
 
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.

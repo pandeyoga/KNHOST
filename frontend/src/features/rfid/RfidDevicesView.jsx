@@ -5,6 +5,8 @@
  * (`settings-devices`, `embedded`; KP-T9); alamat lama `cs-rfid-devices` = alias ke tab itu. L-02: kepala
  * halaman baku (`PageHeader`); L-03: form "Perangkat Baru" yang dulu diselipkan di tengah halaman → `FormModal`.
  * PREP-D1: tombol "Integrasi reader U300" (gerbang/pembaca tetap) membuka panel gate V2 di `DetailModal`.
+ * RFID-C: pembaca genggam C5 pindah ke bagian "Perangkat handheld (C5)" (`HandheldDevicesPanel`: QR pemasangan, ganti
+ * kunci, cabut, aktifkan kembali, Radio) — tidak lagi di kartu umum maupun pilihan tipe "Tambah Perangkat".
  */
 import { useEffect, useState } from "react";
 import { Wifi, RefreshCw, Trash2, Plus, Cpu, Router, Power, RadioTower } from "lucide-react";
@@ -13,7 +15,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
 import DetailModal from "../../components/DetailModal";
 import U300Operations from "./U300Operations";
-import HandheldRadioModal from "./HandheldRadioModal";   // DS-T21 — layar Radio C5
+import HandheldDevicesPanel from "./HandheldDevicesPanel";   // RFID-C — C5 (Radio DS-T21 ikut pindah ke sana)
 import { canCurrent } from "../../config/roles";
 import { PageHeader } from "../../components/ListPageParts";
 import axios, { API } from "../../services/apiClient";
@@ -30,7 +32,6 @@ const TYPE_LABEL = { gate: "Gerbang", fixed_reader: "Pembaca tetap", handheld: "
 const TYPE_OPTS = [
   { value: "gate", label: "Gerbang (pintu masuk/keluar)" },
   { value: "fixed_reader", label: "Pembaca tetap (zona)" },
-  { value: "handheld", label: "Pembaca genggam" },
   { value: "printer", label: "Printer RFID (cetak tag)" },
 ];
 const DIR_OPTS = [{ value: "in", label: "Masuk (in)" }, { value: "out", label: "Keluar (out)" }];
@@ -40,7 +41,6 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
   const [devices, setDevices] = useState([]);
   const [devMeta, setDevMeta] = useState(null);   // FIX-7 — jumlah sungguhan (badan respons server)
   const [simMode, setSimMode] = useState(false);   // FIX-3a (K-B3b-09) — detak manual hanya di mode simulasi RFID
-  const [radioDevice, setRadioDevice] = useState(null);   // DS-T21 — layar Radio C5 (handheld)
   const [readerDevice, setReaderDevice] = useState(null); // PREP-D1 — panel Integrasi U300 (pop-up rincian)
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -165,6 +165,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
   const online = devices.filter((d) => d.status === "online").length;
   const gates = devices.filter((d) => d.type === "gate").length;
   const readers = devices.filter((d) => d.type !== "gate").length;
+  const cards = devices.filter((d) => d.type !== "handheld");   // RFID-C — C5 di bagian Perangkat handheld
   const whFormOpts = warehouses.map((w) => ({ value: w.id, label: w.name }));
   const headActions = (
     <>
@@ -213,7 +214,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
       )}
 
       <FormModal open={showForm && isAdmin} onClose={closeForm} testId="rfid-device-form" icon={Wifi} size="lg"
-        title="Perangkat Baru" subtitle="Gerbang, pembaca tetap/genggam, atau printer RFID di satu gudang."
+        title="Perangkat Baru" subtitle="Gerbang, pembaca tetap, atau printer RFID di satu gudang. Pembaca genggam C5: tombol Daftarkan C5 di bagian Perangkat handheld."
         onSubmit={submit} busy={busy} error={formErr} submitDisabled={!formValid} submitLabel="Simpan"
         submitTestId="rfid-form-submit" cancelTestId="rfid-form-cancel">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -244,18 +245,15 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
         {readerDevice && <U300Operations device={readerDevice} isAdmin={isAdmin} />}
       </DetailModal>
 
-      <HandheldRadioModal device={radioDevice} open={!!radioDevice} onClose={() => setRadioDevice(null)}
-        onSaved={() => { flash("Profil radio disimpan."); load({ quiet: true }); }} />
-
       <SectionCard title="Daftar Perangkat" right={
         <ExportMenu dataset="rfid_devices" label="perangkat-rfid" testId="rfid-devices-export"
           filters={[whId && ["warehouse_id", "eq", whId]]} />}>
         <ListLimitNote meta={devMeta} noun="perangkat" hint="pilih gudang untuk mempersempit." testId="rfid-devices-limit" />
         {loading ? <div className="h-16 bg-[#F5F5F7] rounded animate-pulse" />
-          : devices.length === 0 ? <EmptyBox icon={Wifi} text="Belum ada perangkat. Klik 'Buat Perangkat Bawaan' untuk mulai." />
+          : cards.length === 0 ? <EmptyBox icon={Wifi} text="Belum ada perangkat. Klik 'Buat Perangkat Bawaan' untuk mulai." />
             : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {devices.map((d) => (
+                {cards.map((d) => (
                   <div key={d.id} data-testid={`rfid-device-${d.id}`} className="rounded-lg border border-[#EFF0F2] p-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[12px] font-mono font-semibold">{d.code}</span>
@@ -273,12 +271,6 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
                         className="mt-2 flex items-center gap-1 rounded-lg border border-[#EFF0F2] px-2 py-1 text-[11px] font-semibold text-[#5856D6] hover:bg-[#EEEEFB]">
                         <RadioTower size={12} /> Integrasi reader U300
                         {d.protocol === "v2" && <Pill color="purple">V2</Pill>}
-                      </button>
-                    )}
-                    {d.type === "handheld" && canCurrent("rfid_device", "configure") && (
-                      <button type="button" data-testid={`rfid-radio-${d.id}`} onClick={() => setRadioDevice(d)}
-                        className="secondary-button mt-2 flex items-center gap-1">
-                        <RadioTower size={12} /> Radio
                       </button>
                     )}
                     {isAdmin && (
@@ -331,6 +323,8 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
               </div>
             )}
       </SectionCard>
+
+      <HandheldDevicesPanel whId={whId} warehouses={warehouses} onChanged={() => load({ quiet: true })} />
     </div>
   );
 }
