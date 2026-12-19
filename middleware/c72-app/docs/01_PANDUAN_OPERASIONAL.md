@@ -1,9 +1,11 @@
-# 01 — Panduan operasional KN Handheld (0.3.0-lab)
+# 01 — Panduan operasional KN Handheld (0.4.0-lab)
 
 Untuk operator gudang, supervisor, dan admin gudang. Istilah layar mengikuti ERP (Putaway Order, Final Loading Check,
 Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app bar biru "Halo, nama", kartu, tab bawah).
 **LAB:** versi **0.2.0-lab** sudah diuji di Chainway C5 ke ERP lokal (7 Des 2026); **0.3.0-lab** (Kirim makloon, §4a)
 **belum diuji di alat** — uji alat = langkah pemilik (`docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`).
+**0.4.0-lab** (radar Cari roll §5, daftar roll ringkas di layar pindai) **belum diuji di alat**
+(`docs/superpowers/plans/2026-12-19-c5-radar-cari-roll.md`).
 Commissioning lengkap per unit tetap lewat dokumen 03.
 
 ## 1. Sekali per unit — admin ERP (provisioning)
@@ -121,11 +123,20 @@ Handheld **tidak** mengirim bahan — sesudah cek muat, admin menekan *Kirim bah
 *tet-tet* = peringatan (roll asing, operator lain di dokumen ini) · nada naik = semua roll lengkap / dokumen bersih ·
 nada panjang = galat (ERP menolak, tulis gagal, tidak bersih).
 
-## 5. Cari roll (sinyal)
+## 5. Cari roll (radar, sejak 0.4.0-lab)
 - Dari tombol *Cari* (roll tampil: nomor, kain, rak) atau tab *Cari roll* (ketik nomor roll / kode tag).
-- Cincin + angka **0–100** = kekuatan sinyal **relatif**, bukan jarak. Arah: *Makin dekat, terus maju* / *Menjauh, putar
-  arah* / *Sangat dekat — di sini*. Bunyi makin rapat = makin dekat.
-- Tombol picu: tahan = cari, lepas = berhenti (atau tekan untuk mulai/berhenti pada mode toggle).
+- **Radar:** garis biru di atas = **depan C5**. Titik = arah roll terhadap depan alat (radar SDK Chainway: arah hadap alat
+  + sudut tag); makin kuat sinyal makin ke tengah, makin besar dan terang; titik kecil memudar = jejak bacaan sebelumnya.
+  Putar C5 pelan-pelan, ikuti titik. Petunjuk: *Putar C5 pelan-pelan* (belum ada arah) · *Roll di depan, terus maju* ·
+  *Roll di kiri/kanan/belakang, putar ke sana* · *Sangat dekat — di sini*.
+- Angka kecil **0–100** di bawah radar = kekuatan sinyal **relatif**, bukan jarak. Bunyi makin rapat = makin dekat.
+  Di bawah radar tampil akhir kode tag yang dicari (*Tag …ABCDEF*).
+- Bila radar ditolak SDK atau tidak ada bacaan tag dalam **4 detik**, alat otomatis memakai **cara lama** (cincin
+  kekuatan saja, tanpa titik arah) dengan pesan *Arah belum terbaca di alat ini — memakai kekuatan sinyal saja*;
+  petunjuk lalu *Makin dekat, terus maju* / *Menjauh, putar arah*. Bila cara lama menemukan roll itu, pencarian
+  berikutnya di layar yang sama langsung memakai cara lama.
+- Tombol picu: tahan = cari, lepas = berhenti (atau tekan untuk mulai/berhenti pada mode toggle). Daya/jarak cari
+  mengikuti profil mode Cari (K-RFID-14), tidak berubah.
 
 ## 6. Tulis / ganti tag (EPC dibuat sistem)
 1. Lainnya › *Tulis / ganti tag roll* → pindai label roll, ketik nomor roll, *Baca tag* (tag lama terdekat), atau

@@ -33,12 +33,12 @@ app/src/main/java/id/kainnusantara/handheld/
   core/            logika murni Java (diuji di host, tanpa Android):
                    Epc · Parse · ReadAggregator · Snapshot · DocMatcher · Profile · TaskKind · Outbox/OutboxItem ·
                    SyncEngine · ApiClient (adaptor API ERP) · C72HardwareAdapter (antarmuka) · SimulatedHardware ·
-                   ScanController · WriteFlow · LocateMeter · BenchRunner · Pin · RegistrationForm · ClockSync · ErrorPolicy · Json · Store/MemoryStore ·
+                   ScanController · WriteFlow · LocateMeter · RadarModel (radar Cari roll, 0.4.0-lab) · BenchRunner · Pin · RegistrationForm · ClockSync · ErrorPolicy · Json · Store/MemoryStore ·
                    LoadTarget (kartu target Kirim makloon: terpindai vs target SPK ± toleransi)
   ChainwayC72Adapter.java   satu-satunya kelas yang memanggil SDK vendor (RFIDWithUHFUART, BarcodeDecoder, BatteryUtils)
   SqliteStore / SecureStore antrean & cache tahan-mati (SQLite WAL) · kredensial terenkripsi Android Keystore
   App + *Activity.java      UI programatik (tombol ≥ 56 dp, hasil ikon + teks)
-tests/             CoreTest · FlowTest · SyncTest · ApiTest (host) · ErpLocalTest + seed_erp_local.py + run-erp-local.ps1 (ERP lokal)
+tests/             CoreTest · FlowTest · SyncTest · ApiTest · LiveTest · RadarTest (host) · ErpLocalTest + seed_erp_local.py + run-erp-local.ps1 (ERP lokal)
 docs/              01 panduan operasional · 02 arsitektur & kontrak API · 03 commissioning & uji meja
 delivery/          KN-C72-Handheld-0.1.0-lab-debug.apk + SHA256SUMS.txt
 ```
