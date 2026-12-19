@@ -244,7 +244,9 @@ async def _list_print(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str,
                                                       {"_id": 0, "expected": 1, "proof_epcs": 1})
         done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("proof_epcs") or []))
         sub = f"{len(confirmed)} label" + (f" · {len(check)} perlu diperiksa" if check else "")
-        out.append(_task(kind, j["id"], j.get("job_number"), j.get("source") or "Label RFID", j.get("warehouse_id"),
+        # Paket A (20 Des) — judul = asal dokumen terbaca manusia ("Penerimaan PO-…", "Opname REG-…")
+        out.append(_task(kind, j["id"], j.get("job_number"), j.get("source_label") or j.get("source") or "Label RFID",
+                         j.get("warehouse_id"),
                          j.get("status"), ctx, len(confirmed) + len(check), done, subtitle=sub, check_count=len(check)))
     return out
 

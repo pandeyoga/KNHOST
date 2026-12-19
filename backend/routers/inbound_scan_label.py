@@ -285,8 +285,11 @@ async def tag_scanned_roll(roll_id: str, payload: TagRfidIn, request: Request) -
     ctx = await entity_ctx(request)
     from services import rfid_service as _rfid
     tag = await _rfid.encode_tag(roll_id, resolve_scope_ids(ctx, None), payload.epc or None, actor["name"])
+    # Paket B (20 Des) — asal EPC dicatat: EPC dari handheld = chip lain → label RFID ber-EPC sama tidak pernah dicetak
+    epc_source = "manual" if payload.epc else "system"
+    await db.rfid_tags.update_one({"id": tag["id"]}, {"$set": {"epc_source": epc_source}})
     await audit(actor["name"], "rfid_tag_encoded", "rfid_tag", tag["id"],
-                {"epc": tag["epc"], "roll_id": roll_id, "source": "inbound_scan_label"})
+                {"epc": tag["epc"], "roll_id": roll_id, "source": "inbound_scan_label", "epc_source": epc_source})
     updated = safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
     updated["rfid_epc"] = tag["epc"]
     return {"roll": _roll_view(updated), "tag": tag}

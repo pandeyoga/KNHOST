@@ -531,8 +531,47 @@ def test_legacy_ack_compat_effects_pending_replay():
     assert r2.status_code == 409
 
 
+def _no_active_printer(wh=WH):
+    """Paket A (pemilik 20 Des) — "Tandai Tercetak" job tag RFID hanya bila TIDAK ada printer RFID ber-connector aktif di
+    gudang itu: connector printer uji gudang ini dibuat "mati" (heartbeat lama)."""
+    DB.rfid_devices.update_many({"type": "printer", "warehouse_id": wh},
+                                {"$set": {"last_heartbeat": "2000-01-01T00:00:00+00:00"}})
+
+
+def test_paket_a_urutan_permintaan_disimpan_di_job():
+    """Paket A (20 Des) — MongoDB asli: `find({"id": {"$in": …}})` mengembalikan urutan indeks `id` (dulu = urutan label
+    keluar, acak terhadap dokumen). Job kini menyimpan urutan PERMINTAAN + `seq`; klaim connector membawa urutan sama."""
+    dev = make_printer()
+    isolate_queue(dev)
+    rolls = sorted(make_roll() for _ in range(4))[::-1]          # terbalik terhadap urutan indeks id
+    job = create_job(rolls=rolls)
+    assert [i["roll_id"] for i in job["items"]] == rolls and [i["seq"] for i in job["items"]] == [1, 2, 3, 4]
+    jd = job_of(claim(dev), job["id"])
+    assert [i["roll_id"] for i in jd["items"]] == rolls
+
+
+def test_paket_a_tandai_tercetak_ditolak_bila_printer_rfid_aktif():
+    dev = make_printer()
+    isolate_queue(dev)
+    job = create_job(1)
+    t = requests.post(f"{API}/rfid/printer-agent/telemetry", headers=dh(dev), timeout=60,
+                      json={"instance_id": f"inst-ab-{TAG}", "connector": {"version": "0.2.1"},
+                            "printer": {"state": "ready", "reachable": True}})
+    assert t.status_code == 200, t.text
+    r = requests.post(f"{API}/rfid/print-jobs/{job['id']}/mark-printed", headers=_h(STATE["admin"]),
+                      json={"reason": "uji printer aktif"}, timeout=60)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "PRINTER_ACTIVE", r.text
+    d = requests.get(f"{API}/rfid/print-jobs/{job['id']}", headers=_h(STATE["admin"]), timeout=60).json()
+    assert d["manual_mark"]["allowed"] is False and d["printer"]["state"] == "ready"
+    _no_active_printer()
+    r = requests.post(f"{API}/rfid/print-jobs/{job['id']}/mark-printed", headers=_h(STATE["admin"]),
+                      json={"reason": "connector PC gudang mati"}, timeout=60)
+    assert r.status_code == 200, r.text
+
+
 def test_mark_printed_manual_marks_items():
     job = create_job(1)
+    _no_active_printer()
     r = requests.post(f"{API}/rfid/print-jobs/{job['id']}/mark-printed", headers=_h(STATE["admin"]), timeout=60)
     assert r.status_code == 200 and r.json()["status"] == "printed"
     it = db_job(job["id"])["items"][0]
@@ -571,6 +610,7 @@ def _verify_epcs(job_id, epcs, device=True):
 def _active_roll(stage="stored"):
     rid = make_roll()
     job = create_job(rolls=[rid])
+    _no_active_printer()
     requests.post(f"{API}/rfid/print-jobs/{job['id']}/mark-printed", headers=_h(STATE["admin"]), timeout=60)
     _verify_epcs(job["id"], [DB.rfid_tags.find_one({"roll_id": rid})["epc"]])
     tag = DB.rfid_tags.find_one({"roll_id": rid, "status": "active"})

@@ -80,6 +80,8 @@ async def ensure_indexes() -> None:
         await db.rfid_verify_sessions.create_index([("proof_epcs", 1), ("updated_at", -1)], name="prep_f_proof_epcs",
                                                    sparse=True)
         await db.rfid_reads.create_index([("epc", 1), ("timestamp", -1)], name="prn_reads_epc_ts")
+        # Paket A — job per dokumen asal (panel progres dibuka ulang dari dokumen)
+        await db.rfid_print_jobs.create_index([("source", 1), ("created_at", -1)], name="rfid_ab_source", sparse=True)
         _IDX_DONE = True
     except Exception:  # noqa: BLE001 — indeks hanya optimasi; kegagalan tidak menghentikan alur
         pass
@@ -250,8 +252,12 @@ async def _new_job(kind: str, items: List[Dict[str, Any]], wh_id: str, owner: Op
     for it in items:
         it["reprint"] = bool(await _prints_count(it["roll_id"]))
     wh = await db.warehouses.find_one({"id": wh_id}, {"_id": 0, "name": 1}) or {}
+    from services.rfid_print_plan import source_label
+    source = (source or "").strip()[:160]
     job = {
         "id": new_id("rpj"), "kind": kind, "source": source, "revision": 1,
+        # Paket A — asal dokumen terbaca manusia (Antrean Printer, rincian job, tugas C5 "Cek label cetak")
+        "source_label": await source_label(source),
         "job_number": await next_doc_number("rfid_print_jobs", "job_number", "PJ"),
         "warehouse_id": wh_id, "warehouse_name": wh.get("name", ""),
         "owner_entity_id": owner, "status": "queued",
@@ -271,8 +277,10 @@ async def create_qr_label_job(roll_ids: List[str], scope_ids: List[str], actor_n
     """Antrean label QR (kind=qr_label) — satu antrean printer bersama dengan tag RFID, tanpa encode."""
     if not roll_ids:
         raise HTTPException(status_code=400, detail="Pilih minimal satu roll")
-    rolls = await db.inventory_rolls.find({"id": {"$in": roll_ids}}, {"_id": 0}).to_list(len(roll_ids) + 5)
-    if len(rolls) != len(set(roll_ids)):
+    from services import rfid_print_plan as plan
+    # Paket A (20 Des) — label keluar menurut URUTAN permintaan (urutan dokumen/pilihan), bukan urutan id roll.
+    rolls, missing = await plan.rolls_in_order(roll_ids)
+    if missing:
         raise HTTPException(status_code=404, detail="Sebagian roll tidak ditemukan")
     wh_id = rolls[0].get("warehouse_id")
     for roll in rolls:
@@ -287,15 +295,15 @@ async def create_qr_label_job(roll_ids: List[str], scope_ids: List[str], actor_n
         items.append(_new_item("qr_label", r, tag=None, product_name=(p or {}).get("name", ""),
                                sku=r.get("sku") or (p or {}).get("sku", ""), product=p,
                                pt_code=pts.get(r.get("owner_entity_id"), "")))
+        items[-1]["seq"] = len(items)
     job = await _new_job("qr_label", items, wh_id, rolls[0].get("owner_entity_id"), actor_name, source)
     out = safe_doc(job)
     # PRN-ERP M14 — sejak B1 printer bawaan hanya tag RFID: tanpa printer ber-kemampuan Label QR, job ini menunggu
-    # selamanya. Peringatan ikut jawaban (job tetap dibuat — printer bisa dinyalakan untuk QR kemudian).
-    if not await db.rfid_devices.count_documents({"type": "printer", "warehouse_id": wh_id, "enabled": {"$ne": False},
-                                                  "capabilities": "qr"}):
-        out["printer_warning"] = ("Belum ada printer di gudang ini yang dinyalakan untuk Label QR 58 × 40 — label "
-                                  "menunggu sampai admin mencentang 'Label QR 58 × 40' di Profil printer (media 58 × 40 "
-                                  "tanpa inlay), atau cetak lewat browser.")
+    # selamanya. Peringatan ikut jawaban (job tetap dibuat — printer bisa dinyalakan untuk QR kemudian). Paket B — juga
+    # tampil di rincian job & Antrean Printer (`plan.job_context`), tidak hanya di jawaban pembuatan.
+    pr = await plan.printer_readiness(wh_id, "qr_label")
+    if pr["state"] == "no_printer":
+        out["printer_warning"] = pr["warning"]
     return out
 
 
@@ -310,10 +318,15 @@ async def _rollback_new_tags(tag_ids: List[str]) -> None:
 
 async def create_print_job(roll_ids: List[str], scope_ids: List[str],
                            actor_name: str, source: str = "") -> Dict[str, Any]:
+    """Job tag RFID untuk roll dalam URUTAN permintaan (Paket A, 20 Des): satu permintaan = satu job berisi N label,
+    item ber-`seq` 1…N. Paket B — roll yang tidak boleh dicetak DILEWATI dengan alasan (`skipped`), bukan menggagalkan
+    seluruh job: bukan stok fisik, masih di antrean/tinjauan, chip sudah terbukti / EPC dari chip lain (pengaman EPC:
+    chip kedua ber-EPC sama tidak pernah dibuat — lihat `rfid_print_plan.classify`). Semua dilewati → 409."""
     if not roll_ids:
         raise HTTPException(status_code=400, detail="Pilih minimal satu roll")
-    rolls = await db.inventory_rolls.find({"id": {"$in": roll_ids}}, {"_id": 0}).to_list(len(roll_ids) + 5)
-    if len(rolls) != len(set(roll_ids)):
+    from services import rfid_print_plan as plan
+    rolls, missing = await plan.rolls_in_order(roll_ids)
+    if missing:
         raise HTTPException(status_code=404, detail="Sebagian roll tidak ditemukan")
     # AX-06 — validasi SELURUH roll sebelum efek samping (encode); satu job = satu owner + satu gudang
     for roll in rolls:
@@ -323,6 +336,13 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
         raise HTTPException(status_code=400, detail="Semua roll dalam satu job harus milik badan usaha yang sama")
     if len({r.get("warehouse_id") for r in rolls}) > 1:
         raise HTTPException(status_code=400, detail="Semua roll dalam satu job harus di gudang yang sama")
+    decisions = await plan.classify(rolls)
+    plan_of = {d["roll_id"]: d for d in decisions}
+    skipped = [{k: d[k] for k in ("roll_id", "roll_no", "code", "reason")} for d in decisions if d["action"] == "skip"]
+    rolls = [r for r in rolls if plan_of[r["id"]]["action"] != "skip"]
+    if not rolls:
+        status = 409 if any(s["code"] == "di_antrean" for s in skipped) else 400
+        raise HTTPException(status_code=status, detail=plan.nothing_to_print(decisions))
     items, wh_id, owner = [], rolls[0].get("warehouse_id"), rolls[0].get("owner_entity_id")
     prods, pts = await label_context(rolls)   # PRN-ERP — isi label 6 baris dibekukan saat job dibuat
     born: List[str] = []
@@ -333,7 +353,8 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
                 tag = await db.rfid_tags.find_one({"id": roll["rfid_tag_id"],
                                                    "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)}}, {"_id": 0})
             if tag:
-                # PREP-F — EPC yang sama tidak boleh ada di dua item terbuka (dua printer → dua chip EPC sama)
+                # PREP-F — EPC yang sama tidak boleh ada di dua item terbuka (dua printer → dua chip EPC sama). Sudah
+                # disaring `classify`; diperiksa ulang tepat sebelum job (balapan dua permintaan bersamaan).
                 busy = await _job_items_with_tag(tag["id"], ["pending", "started", "unknown"])
                 if busy:
                     raise HTTPException(status_code=409, detail=(
@@ -345,6 +366,7 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
                 tag = await rfid_service.encode_tag(roll["id"], scope_ids, epc=await allocate_epc(),
                                                     actor_name=actor_name, status="pending_print")
                 born.append(tag["id"])
+                await db.rfid_tags.update_one({"id": tag["id"]}, {"$set": {"epc_source": "system"}})
             try:
                 canonical_epc(tag["epc"])
             except ValueError as e:
@@ -355,7 +377,9 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
             # PRN-ERP K-A — tag lahir DI job ini? Pembatalan hanya memensiunkan tag yang lahir di job itu (tag lama roll
             # yang dipakai ulang mungkin sudah tertempel fisik dari cetak sebelumnya).
             items[-1]["tag_born"] = tag["id"] in born
-        job = await _new_job("rfid_tag", items, wh_id, owner, actor_name, source)
+            items[-1]["seq"] = len(items)     # Paket A — nomor urut cetak (urutan permintaan)
+        job = await _new_job("rfid_tag", items, wh_id, owner, actor_name, source,
+                             extra={"skipped": skipped[:200], "requested_count": len(decisions)})
     except Exception:
         await _rollback_new_tags(born)
         raise
@@ -363,29 +387,40 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
         if it["tag_id"] in born:
             await tag_event(it["roll_id"], it["tag_id"], it["epc"], "encoded", by=actor_name, job_id=job["id"],
                             item_id=it["item_id"], note="EPC dibuat sistem untuk dicetak")
-    return safe_doc(job)
+    out = safe_doc(job)
+    pr = await plan.printer_readiness(wh_id, "rfid_tag")   # Paket A — B5: peringatan juga untuk job RFID
+    if pr["warning"]:
+        out["printer_warning"] = pr["warning"]
+    return out
 
 
-def _jobs_query(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str]) -> Dict[str, Any]:
+def _jobs_query(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str],
+                source: Optional[str] = None, kind: Optional[str] = None) -> Dict[str, Any]:
     q: Dict[str, Any] = {"owner_entity_id": {"$in": scope_ids}}
     if warehouse_id:
         q["warehouse_id"] = warehouse_id
     if status:
         q["status"] = {"$in": status.split(",")} if "," in status else status
+    if source:   # Paket A — job satu dokumen (panel progres dibuka ulang dari dokumen)
+        q["source"] = source[:160]
+    if kind:
+        q["kind"] = kind
     return q
 
 
 async def list_print_jobs(scope_ids: List[str], warehouse_id: Optional[str],
-                          status: Optional[str], limit: int = 100, skip: int = 0) -> List[Dict[str, Any]]:
-    jobs = await db.rfid_print_jobs.find(_jobs_query(scope_ids, warehouse_id, status),
+                          status: Optional[str], limit: int = 100, skip: int = 0,
+                          source: Optional[str] = None, kind: Optional[str] = None) -> List[Dict[str, Any]]:
+    jobs = await db.rfid_print_jobs.find(_jobs_query(scope_ids, warehouse_id, status, source, kind),
                                          {"_id": 0, "items.zpl": 0, "items.results": 0}) \
         .sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).to_list(limit)
     return [safe_doc(_decorate(j)) for j in jobs]
 
 
-async def count_print_jobs(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str]) -> int:
+async def count_print_jobs(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str],
+                           source: Optional[str] = None, kind: Optional[str] = None) -> int:
     """FIX-7 (B3b LST-01) — jumlah sungguhan untuk penanda daftar berbatas."""
-    return await db.rfid_print_jobs.count_documents(_jobs_query(scope_ids, warehouse_id, status))
+    return await db.rfid_print_jobs.count_documents(_jobs_query(scope_ids, warehouse_id, status, source, kind))
 
 
 def _lease_live(job: Dict[str, Any], now: Optional[str] = None) -> bool:
@@ -677,14 +712,19 @@ def _confirm_all_update(evidence: str, extra: Dict[str, Any]) -> Dict[str, Any]:
             "items.$[p].evidence": {"source": evidence, "at": now}, "items.$[p].effects": "pending"}
 
 
-async def mark_printed(job_id: str, scope_ids: List[str], actor_name: str = "") -> Dict[str, Any]:
+async def mark_printed(job_id: str, scope_ids: List[str], actor_name: str = "", reason: str = "") -> Dict[str, Any]:
     job = await get_print_job(job_id, scope_ids)
     if job["status"] != "queued":
         raise HTTPException(status_code=400, detail=f"Job sudah berstatus {job['status']}")
+    from services.rfid_print_plan import manual_mark
+    mm = await manual_mark(job)   # Paket A — job tag RFID: tidak bila printer RFID gudang ini aktif
+    if not mm["allowed"]:
+        raise HTTPException(status_code=409, detail={"code": "PRINTER_ACTIVE", "message": mm["reason"]})
     job = await ensure_item_ids(job)
     st = _confirm_all_update("operator_manual", {"status": "printed", "printed_at": now_iso(), "printed_via": "manual",
                                                  "printed_by": actor_name or job.get("created_by", ""),
-                                                 "updated_at": now_iso(), "effects_pending": True})
+                                                 "updated_at": now_iso(), "effects_pending": True,
+                                                 **({"printed_manual_reason": reason.strip()[:500]} if reason else {})})
     if job.get("kind") not in RFID_WRITE_KINDS:
         st["items.$[p].encode_status"] = "not_applicable"
     else:
@@ -1483,7 +1523,17 @@ async def queue_overview(scope_ids: List[str], warehouse_id: Optional[str], stat
     await ensure_indexes()
     jobs = await list_print_jobs(scope_ids, warehouse_id, status, limit)
     totals: Dict[str, int] = {}
+    from services.rfid_print_plan import printer_readiness
+    ready: Dict[Tuple[Any, Any], str] = {}
     for j in jobs:
         totals[j.get("status") or "-"] = totals.get(j.get("status") or "-", 0) + 1
+        # Paket A/B — job yang menunggu tanpa printer berkemampuan / connector mati / printer jeda: peringatan per baris
+        # (dulu job Label QR tanpa printer QR menunggu diam di antrean).
+        if j.get("status") in OPEN_PRINT_PHASE:
+            key = (j.get("warehouse_id"), j.get("kind") or "rfid_tag")
+            if key not in ready:
+                ready[key] = (await printer_readiness(*key))["warning"]
+            if ready[key]:
+                j["printer_warning"] = ready[key]
     return {"count": len(jobs), "jobs": jobs, "status_counts": totals, "status_labels": JOB_STATUS_LABEL,
             "as_of": now_iso()}
