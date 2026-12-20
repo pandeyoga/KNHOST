@@ -125,7 +125,8 @@ export default function U300RadioStatus({ radio, isAdmin, busy, onEdit, onUpload
       <p className="text-fs-12 text-kn-text-2" data-testid="u300-radio-summary">
         Cek antena: {CHECK_LABEL[form.antenna_connect_check] || "—"} · layanan bawaan: {BUILTIN_LABEL[form.builtin_action] || "—"}
         {" "}· Gen2 {gen2Text(form.gen2)} · photo-eye: {form.photo_eye?.enabled ? `${form.photo_eye.a} → A, ${form.photo_eye.b} → B (aktif ${form.photo_eye.active_state})` : "tidak (cadangan RF)"}
-        {" "}· indikator: {form.indicators?.enabled ? "dipasang" : "tidak"} · dikomisikan: {form.commissioned ? "ya" : "BELUM"}</p>
+        {" "}· indikator: {form.indicators?.enabled ? "dipasang" : "tidak"} · dikomisikan: {form.commissioned ? "ya" : "BELUM"}
+        {" "}· reader menyetel radio: {form.radio_apply ? "ya" : "tidak (hanya memeriksa)"}{form.legacy_04 ? " · profil format 0.4" : ""}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="secondary-button" onClick={onHistory} data-testid="u300-radio-history">
           <History size={12} /> Riwayat versi</button>

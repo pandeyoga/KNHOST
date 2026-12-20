@@ -56,8 +56,8 @@ function Pick({ id, label, value, options, onChange, wide }) {
   );
 }
 
-function EditStep({ st, setSt, limits, errs }) {
-  const lr = localReview(st, limits);
+function EditStep({ st, setSt, limits, errs, initial }) {
+  const lr = localReview(st, limits, initial);
   const set = (key, v) => setSt((s) => ({ ...s, [key]: v }));
   const setPort = (port, key, v) => setSt((s) => ({ ...s, ports: s.ports.map((p) => (p.port === port ? { ...p, [key]: v } : p)) }));
   const region = (limits?.regions || []).find((r) => String(r.code) === st.region);
@@ -74,6 +74,20 @@ function EditStep({ st, setSt, limits, errs }) {
         {region && !region.proven && (
           <p data-testid="u300-radio-region-warning" className="mt-1 text-fs-12 font-semibold text-kn-warning-text">
             Kode ini belum terbukti untuk Indonesia — reader bisa memancar di luar pita 920–923 MHz. Wajib alasan.</p>
+        )}
+      </div>
+      <div className="space-y-1 rounded-lg border border-kn-divider p-2">
+        <Check id="u300-radio-apply" checked={st.apply} onChange={(v) => set("apply", v)}>
+          Reader menyetel radio ke alat (region, daya per port, Gen2) lalu membaca ulang saat mulai</Check>
+        {!st.apply && (
+          <p data-testid="u300-radio-apply-note" className="text-fs-12 text-kn-text-2">
+            Mode hanya memeriksa: reader membandingkan nilai di alat dengan profil dan berhenti bila berbeda. Ubah nilai di
+            sini hanya bila sudah dipasang di alat (mis. lewat aplikasi vendor) — wajib alasan.</p>
+        )}
+        {st.legacy && (
+          <p data-testid="u300-radio-legacy-note" className="text-fs-12 text-kn-warning-text">
+            Profil lama format 0.4 (hanya memeriksa). Terbit dari form menyimpannya sebagai format baru; reader tetap hanya
+            memeriksa kecuali kotak di atas dicentang.</p>
         )}
       </div>
       <div className="overflow-x-auto">
@@ -199,7 +213,7 @@ function PreviewStep({ pv, reason, setReason }) {
   return (
     <div className="space-y-3">
       <p className="text-fs-12" data-testid="u300-radio-version">
-        Versi baru <b>{pv.config_version}</b> menggantikan {pv.base_version || "— (profil pertama)"}
+        Versi baru <b>{pv.config_version}</b> (nama ini dipakai saat terbit) menggantikan {pv.base_version || "— (profil pertama)"}
         {pv.restored_from ? ` · isi dari versi ${pv.restored_from}` : ""}.</p>
       {none ? (
         <p className="text-fs-12 text-kn-text-2" data-testid="u300-radio-no-change">Tidak ada perubahan dibanding versi aktif.</p>
@@ -252,6 +266,7 @@ export default function U300RadioForm({ device, radio, baseVersion, source, open
   const mode = source?.mode || "form";
   const [step, setStep] = useState("edit");
   const [st, setSt] = useState(null);
+  const [init, setInit] = useState(null);   // isian saat dibuka (versi aktif) — dasar peringatan perubahan
   const [pv, setPv] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -266,6 +281,7 @@ export default function U300RadioForm({ device, radio, baseVersion, source, open
     setError(""); setReason(""); setPv(null);
     if (mode === "form") {
       setSt(radio?.form ? stateFromForm(radio.form) : null);
+      setInit(radio?.form ? stateFromForm(radio.form) : null);
       setStep("edit");
       return undefined;
     }
@@ -289,8 +305,9 @@ export default function U300RadioForm({ device, radio, baseVersion, source, open
   const publish = async () => {
     setBusy(true); setError("");
     try {
+      // M-8 — nama versi dari pratinjau ikut dikirim; server memeriksanya ulang (409 bila ada versi lain terbit).
       const r = await axios.post(`${base}/radio`, { ...sourceBody(st), base_version: baseVersion || null,
-        reason: reason.trim() || undefined });
+        config_version: pv?.config_version, reason: reason.trim() || undefined });
       onPublished?.(r.data);
       onClose?.();
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
@@ -321,7 +338,7 @@ export default function U300RadioForm({ device, radio, baseVersion, source, open
     <FormModal open={open} onClose={onClose} testId="u300-radio-form" icon={RadioTower} size="lg" busy={busy}
       title={`${TITLE[mode]} · ${device?.name || ""}`} error={error} footer={footer}
       subtitle={step === "edit" ? "Ubah nilai lalu periksa pratinjau perbedaan sebelum terbit." : "Periksa perbedaan lama → baru sebelum terbit."}>
-      {step === "edit" && st && <EditStep st={st} setSt={setSt} limits={limits} errs={errs} />}
+      {step === "edit" && st && <EditStep st={st} setSt={setSt} limits={limits} errs={errs} initial={init} />}
       {step === "edit" && !st && <p className="text-fs-12 text-kn-text-2">Profil aktif belum bisa dibaca sebagai form.</p>}
       {step === "preview" && !pv && <div className="h-16 animate-pulse rounded bg-kn-neutral-soft" />}
       {step === "preview" && pv && <PreviewStep pv={pv} reason={reason} setReason={setReason} />}

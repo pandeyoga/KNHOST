@@ -38,6 +38,7 @@ const LIMITS = {
 };
 const FORM = {
   supported: true, config_version: "GATE-r1", logical_gate_id: "G1", direction: "out", commissioned: true,
+  radio_apply: true, legacy_04: false,
   region_code: 63, max_conducted_dbm: 16, max_conducted_source: "bawaan", antenna_gain_dbi: 12, cable_loss_db: 2,
   antenna_connect_check: "block", builtin_action: "block",
   gen2: { query_session: 0, query_target: 0, start_q: null },
@@ -165,6 +166,7 @@ describe("alur ubah → pratinjau → terbit", () => {
     expect(body.base_version).toBe("GATE-r2");
     expect(body.form.ports[0]).toEqual({ port: "1", enabled: true, dbm: 20, position: "atas" });
     expect(q("u300-radio-changes").textContent).toContain("Port 1 daya (dBm)");
+    expect(q("u300-radio-version").textContent).toContain("nama ini dipakai saat terbit");
     expect(q("u300-radio-warnings").textContent).toContain("≈ 30 dBm EIRP");
     expect(q("u300-radio-publish").disabled).toBe(true);           // alasan kosong
     await ketik("u300-radio-reason", "pendek", HTMLTextAreaElement);
@@ -176,6 +178,8 @@ describe("alur ubah → pratinjau → terbit", () => {
     expect(url2).toBe("/api/rfid/v2/ops/devices/dev1/radio");
     expect(body2.reason).toBe("Uji jangkauan gate lebar 4 m");
     expect(body2.form.ports[0].dbm).toBe(20);
+    expect(body2.form.radio_apply).toBe(true);
+    expect(body2.config_version).toBe("GATE-r3-20261220");           // M-8: nama pratinjau = nama terbit
     expect(onPublished).toHaveBeenCalledWith({ config_version: "GATE-r3-20261220" });
   });
 
@@ -219,5 +223,40 @@ describe("panel U300: unggah JSON lewat pratinjau", () => {
     expect(url).toBe("/api/rfid/v2/ops/devices/dev1/radio/preview");
     expect(body).toEqual({ config: { schema_version: 2, device_id: "dev1" }, base_version: "GATE-r2" });
     expect(q("u300-radio-technical").textContent).toContain("tail_ms");
+  });
+});
+
+describe("perbaikan review A–D (M-5, M-6)", () => {
+  test("perubahan berisiko terhadap versi aktif = peringatan (cermin server)", () => {
+    const awal = stateFromForm({ ...FORM, radio_apply: false, max_conducted_dbm: 14,
+      ports: FORM.ports.map((p) => (p.enabled ? { ...p, dbm: 12 } : p)),
+      photo_eye: { enabled: true, a: "GPI1", b: "GPI2", active_state: 1 } });
+    const s = { ...awal, ports: awal.ports.map((p) => ({ ...p })) };
+    const kode = () => localReview(s, LIMITS, awal).warnings.map((w) => w.code);
+    expect(kode()).toEqual([]);
+    s.ports[0].dbm = "13";                       // hanya memeriksa + nilai berubah
+    expect(kode()).toEqual(["VERIFY_ONLY_CHANGED"]);
+    s.apply = true;                              // pindah ke menyetel
+    expect(kode()).toEqual(["APPLY_ON"]);
+    s.ports[0].dbm = "15";                       // batas sengaja 14 → otomatis 15
+    expect(kode()).toEqual(["APPLY_ON", "CAP_RAISED"]);
+    s.apply = false; s.ports[0].dbm = "12";
+    s.photo = { ...awal.photo, enabled: false };
+    expect(kode()).toEqual(["PHOTO_EYE_OFF"]);
+    s.photo = { ...awal.photo, active: "0" };
+    expect(kode()).toEqual(["SENSOR_CHANGED"]);
+    expect(toPayload(s).radio_apply).toBe(false);
+  });
+
+  test("profil hanya-memeriksa & profil 0.4: bidang Reader menyetel radio tampil, centang = peringatan", async () => {
+    const radio = { ...RADIO, form: { ...FORM, radio_apply: false, legacy_04: true } };
+    await mount(<U300RadioForm device={{ id: "dev1", name: "Gate A" }} radio={radio} baseVersion="GATE-r2"
+      source={{ mode: "form" }} open onClose={() => {}} />);
+    expect(q("u300-radio-apply").checked).toBe(false);
+    expect(q("u300-radio-apply-note").textContent).toContain("hanya memeriksa");
+    expect(q("u300-radio-legacy-note").textContent).toContain("0.4");
+    expect(q("u300-radio-local-warnings")).toBeNull();
+    await act(async () => { q("u300-radio-apply").click(); });
+    expect(q("u300-radio-local-warnings").textContent).toContain("MENYETEL");
   });
 });
