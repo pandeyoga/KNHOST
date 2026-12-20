@@ -206,7 +206,8 @@ async def retire_tag(tag_id: str, scope_ids: List[str]) -> Dict[str, Any]:
     # Sesi 13 — CAS: hanya tag aktif yang bisa di-retire; kalah (sudah retired) → 409.
     won = await db.rfid_tags.find_one_and_update(
         {"id": tag_id, "status": "active"},
-        {"$set": {"status": "retired", "retired_at": now_iso()}}, projection={"_id": 0})
+        {"$set": {"status": "retired", "retired_at": now_iso(), "label_pending": False}},   # review N2-4
+        projection={"_id": 0})
     if not won:
         raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED",
                             "message": f"Tag sudah berstatus '{tag.get('status')}' — tidak bisa di-retire dua kali."})

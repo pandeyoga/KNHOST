@@ -1470,6 +1470,10 @@ RFID_AB_INDEXES: List[Dict[str, Any]] = [
      "keys": [("owner_entity_id", A), ("warehouse_id", A), ("encoded_at", A)], "partial": {"label_pending": True}},
     {"collection": "rfid_tags", "name": "ix_rfidab_print_job", "keys": [("print_job_id", A)],
      "partial": {"print_job_id": {"$type": "string"}}},
+    # review N2-3 — sapuan pesanan basi `release_stale_reservations`: kunci `print_reserved_at` (rentang + urut) hanya
+    # untuk tag berpesanan
+    {"collection": "rfid_tags", "name": "ix_rfidab_reserved_at", "keys": [("print_reserved_at", A)],
+     "partial": {"print_job_id": {"$type": "string"}}},
     {"collection": "handheld_requests", "name": "ix_rfidab_hh_batch",
      "keys": [("device_id", A), ("scope", A), ("created_at", D)]},
 ]

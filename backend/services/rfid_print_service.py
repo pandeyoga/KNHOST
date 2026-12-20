@@ -53,7 +53,10 @@ JOB_STATUS_LABEL = {
 # PRN-ERP K-A — sebab pembatalan item (tercatat di `resolution.reason`).
 CANCEL_REASONS = {"operator": "Dibatalkan operator",
                   "roll_retired": "Roll tidak lagi stok fisik (jadi karung / dihapus)",
-                  "roll_not_physical": "Roll tidak lagi stok fisik saat printer akan mencetak"}
+                  "roll_not_physical": "Roll tidak lagi stok fisik saat printer akan mencetak",
+                  # review N2-1 — bukti chip lahir di luar job ini selagi label antre ("Tag sudah ditulis", C5, gerbang)
+                  "chip_proven": "Chip EPC ini sudah terbukti di luar job ini — label tidak dicetak (cegah chip kedua "
+                                 "ber-EPC sama)"}
 RESOLVE_ACTIONS = ("confirm_success", "confirm_failed", "reprint", "close")
 EVIDENCE_TYPES = ("c72_scan", "visual_check", "printer_log", "other")
 REPLACE_REASONS = {"damaged": "Tag rusak / tidak terbaca", "lost": "Label/tag hilang",
@@ -360,9 +363,14 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
             if tag:
                 # I-1 (review A–D) — RESERVASI ATOM tag untuk job ini sebelum job disisipkan: dua permintaan bersamaan
                 # tidak pernah sama-sama mengantrekan EPC yang sama (dua chip ber-EPC sama). Kalah → roll dilewati.
-                got, holder, why = await reserve_tag(tag["id"], job_id)
+                got, holder, why, detail = await reserve_tag(tag["id"], job_id)
                 busy = None if got else {"job_number": holder or "lain (sedang dibuat)"}
-                if got:
+                if why == "tautan_basi":   # review N2-6 — tag pensiun di sela: tautan basi dilepas, EPC baru (di bawah)
+                    await db.inventory_rolls.update_one(
+                        {"id": roll["id"], "rfid_tag_id": tag["id"]},
+                        {"$set": {"rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode", "updated_at": now_iso()}})
+                    tag, busy = None, None
+                elif got:
                     # PREP-F — job lama tanpa reservasi (dibuat sebelum I-1) yang masih memuat tag ini → tetap terkunci.
                     old = await _job_items_with_tag(tag["id"], ["pending", "started", "unknown"])
                     # review N-1 — label tag ini terkonfirmasi tercetak di job lain SESUDAH `classify` (pesanan sudah
@@ -371,14 +379,24 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
                     if (old and old.get("id") != job_id) or done:
                         await release_tag_reservations(job_id, [tag["id"]])
                         busy, why = (old, "di_antrean") if old else (done, "chip_terbukti")
-                if busy or why == "chip_terbukti":
-                    skipped.append(_skip_row(roll, why, busy))
+                if tag is not None and (busy or why in ("chip_terbukti", "epc_luar", "epc_simulasi")):
+                    skipped.append(_skip_row(roll, why or "di_antrean", busy, detail))
                     continue
             if not tag:
                 # RF-14 — tag job baru = pending_print: belum dianggap ada sampai printer mengakui cetak.
                 # PREP-F — EPC dibuat sistem & dijamin belum pernah terbit (tag bawaan dianggap tidak unik).
-                tag = await rfid_service.encode_tag(roll["id"], scope_ids, epc=await allocate_epc(),
-                                                    actor_name=actor_name, status="pending_print")
+                try:
+                    tag = await rfid_service.encode_tag(roll["id"], scope_ids, epc=await allocate_epc(),
+                                                        actor_name=actor_name, status="pending_print")
+                except HTTPException as e:
+                    # review N2-5 — roll ini baru saja diberi tag / berubah oleh permintaan lain (400 "sudah memiliki tag",
+                    # 409 STATE_CHANGED): roll dilewati, bukan seluruh job gagal.
+                    if e.status_code not in (400, 409):
+                        raise
+                    skipped.append(_skip_row(roll, "di_antrean", None,
+                                             "Roll ini baru saja diberi tag / diubah proses lain — muat ulang lalu cetak "
+                                             "lagi bila perlu."))
+                    continue
                 born.append(tag["id"])
                 # review N-3 — pesanan tag baru BERSYARAT (CAS kosong): permintaan lain yang memesannya di sela encode
                 # menang; tag itu miliknya (tidak ditimpa, tidak dicabut), roll ini dilewati.
@@ -400,6 +418,30 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
             # yang dipakai ulang mungkin sudah tertempel fisik dari cetak sebelumnya).
             items[-1]["tag_born"] = tag["id"] in born
             items[-1]["seq"] = len(items)     # Paket A — nomor urut cetak (urutan permintaan)
+            if len(items) % 100 == 0:         # review N2-3 — dokumen besar: pesanan diperpanjang berkala
+                await db.rfid_tags.update_many({"print_job_id": job_id, "id": {"$in": [i["tag_id"] for i in items]}},
+                                               {"$set": {"print_reserved_at": now_iso()}})
+        # review N2-3 — pesanan diperpanjang & DIPERIKSA tepat sebelum sisip: tag yang pesanannya hilang (sapuan / ambil
+        # alih saat pembuatan sangat lama) dilewati — tidak pernah dua job memegang tag yang sama.
+        mine = [it["tag_id"] for it in items if it.get("tag_id")]
+        if mine:
+            res = await db.rfid_tags.update_many({"id": {"$in": mine}, "print_job_id": job_id},
+                                                 {"$set": {"print_reserved_at": now_iso()}})
+            if res.matched_count < len(mine):
+                ours = {t["id"] async for t in db.rfid_tags.find({"id": {"$in": mine}, "print_job_id": job_id},
+                                                                 {"_id": 0, "id": 1})}
+                kept = []
+                for it in items:
+                    if it.get("tag_id") and it["tag_id"] not in ours:
+                        if it["tag_id"] in born:
+                            born.remove(it["tag_id"])   # dipegang permintaan lain: tidak dicabut
+                        skipped.append({"roll_id": it["roll_id"], "roll_no": it.get("roll_no", ""), "code": "di_antrean",
+                                        "reason": "Pesanan tag roll ini diambil job lain saat job dibuat — tidak dicetak "
+                                                  "di sini."})
+                        continue
+                    it["seq"] = len(kept) + 1
+                    kept.append(it)
+                items = kept
         if not items:
             raise HTTPException(status_code=409, detail=plan.nothing_to_print(
                 [{"action": "skip", **s} for s in skipped]))
@@ -426,13 +468,35 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
 RESERVATION_ORPHAN_S = 600
 
 
-def _skip_row(roll: Dict[str, Any], code: str, holder: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _skip_row(roll: Dict[str, Any], code: str, holder: Optional[Dict[str, Any]],
+              detail: Optional[str] = None) -> Dict[str, Any]:
+    """Baris "dilewati" dari pembuatan job. Review N2-6 — sebab bukti chip dari `reserve_tag` (`detail`) dipakai apa
+    adanya (bukan selalu "baru saja terkonfirmasi tercetak")."""
     from services.rfid_print_plan import RETAG_HINT
     no = (holder or {}).get("job_number") or (holder or {}).get("id") or "lain (sedang dibuat)"
-    reason = (f"Chip sudah terbukti: label RFID roll ini baru saja terkonfirmasi tercetak ({no}) — chip kedua ber-EPC sama "
-              f"tidak boleh dibuat. {RETAG_HINT}") if code == "chip_terbukti" else (
-        f"Masih di antrean / tinjauan cetak {no} — selesaikan job itu dulu.")
+    if code == "chip_terbukti":
+        why = detail or f"label RFID roll ini baru saja terkonfirmasi tercetak ({no})"
+        reason = f"Chip sudah terbukti: {why} — chip kedua ber-EPC sama tidak boleh dibuat. {RETAG_HINT}"
+    elif code in ("epc_luar", "epc_simulasi"):
+        reason = f"{detail} {RETAG_HINT}"
+    else:
+        reason = detail or f"Masih di antrean / tinjauan cetak {no} — selesaikan job itu dulu."
     return {"roll_id": roll["id"], "roll_no": roll.get("roll_no", ""), "code": code, "reason": reason}
+
+
+def _proof_text(t: Dict[str, Any]) -> Tuple[str, str]:
+    """Sebab tag tidak boleh dicetak lagi, dari penanda tag (urutan sama dengan `rfid_print_plan._chip_proofs`)."""
+    if t.get("simulated"):
+        return "epc_simulasi", "Tag ini lahir dari mode simulasi — EPC simulasi tidak boleh ditulis ke chip nyata."
+    if t.get("epc_source") == "manual":
+        return "epc_luar", "EPC tag ini berasal dari chip lain (dipindai/diketik) — chip kedua ber-EPC sama tidak boleh dibuat."
+    if t.get("label_printed_at"):
+        return "chip_terbukti", f"label RFID pernah terkonfirmasi tercetak ({t.get('label_printed_job_number') or 'job'})"
+    if t.get("activated_at") or t.get("activated_by_job"):
+        return "chip_terbukti", "tag diaktifkan oleh bukti cetak/chip"
+    if t.get("written_via") or t.get("written_by_device_id"):
+        return "chip_terbukti", "chip ditulis handheld"
+    return "chip_terbukti", f"EPC terbaca {t.get('last_seen_device_name') or 'perangkat'}"
 
 
 # Review N-1 — tag hanya boleh dipesan bila BELUM ada penanda bukti chip/label (sama dengan `_tag_unproven`): penanda yang
@@ -443,11 +507,12 @@ _UNPROVEN_CAS = {"activated_at": {"$in": [None, ""]}, "activated_by_job": {"$exi
                  "simulated": {"$ne": True}, "epc_source": {"$ne": "manual"}}
 
 
-async def reserve_tag(tag_id: str, job_id: str) -> Tuple[bool, Optional[str], Optional[str]]:
+async def reserve_tag(tag_id: str, job_id: str) -> Tuple[bool, Optional[str], Optional[str], Optional[str]]:
     """Pesan tag hidup TANPA bukti chip untuk `job_id` secara ATOM (`print_job_id` kosong → job ini). Pesanan basi — job
     pemegangnya tidak lagi punya item terbuka untuk tag itu (selesai/batal/gagal-diputus), atau tidak ada job-nya lebih
     dari `RESERVATION_ORPHAN_S` — diambil alih lewat CAS pada nilai lama. → (milik job ini?, nomor job pemegang,
-    alasan kalah: "chip_terbukti" | "di_antrean" | None)."""
+    alasan kalah: "chip_terbukti" | "epc_luar" | "epc_simulasi" | "di_antrean" | "tautan_basi" (tag tidak hidup
+    lagi) | None, kalimat sebab)."""
     from datetime import datetime, timedelta, timezone
     from services.rfid_print_plan import _tag_unproven, open_item
     live = list(rfid_service.LIVE_TAG_STATUSES)
@@ -457,38 +522,83 @@ async def reserve_tag(tag_id: str, job_id: str) -> Tuple[bool, Optional[str], Op
             {"id": tag_id, "status": {"$in": live}, "print_job_id": {"$in": [None, ""]}, **_UNPROVEN_CAS},
             {"$set": {"print_job_id": job_id, "print_reserved_at": now_iso()}}, projection={"_id": 0, "id": 1})
         if won:
-            return True, None, None
+            return True, None, None, None
         cur = await db.rfid_tags.find_one({"id": tag_id}, {"_id": 0})
         if not cur or cur.get("status") not in live:
-            return False, None, "di_antrean"
+            return False, None, "tautan_basi", None
         if not _tag_unproven({**cur, "print_job_id": None}):
-            return False, (cur.get("label_printed_job_number") or None), "chip_terbukti"
+            code, text = _proof_text(cur)
+            return False, (cur.get("label_printed_job_number") or None), code, text
         holder = cur.get("print_job_id")
         if holder == job_id:
-            return True, None, None
+            return True, None, None, None
         hj = await db.rfid_print_jobs.find_one({"id": holder}, {"_id": 0, "status": 1, "job_number": 1, "items.tag_id": 1,
                                                                 "items.status": 1, "items.resolution": 1,
                                                                 "items.conflict": 1})
         if hj:
             holder_no = hj.get("job_number") or holder
             if any(i.get("tag_id") == tag_id and open_item(i, hj.get("status")) for i in hj.get("items") or []):
-                return False, holder_no, "di_antrean"
+                return False, holder_no, "di_antrean", None
         else:
             cutoff = (datetime.now(timezone.utc) - timedelta(seconds=RESERVATION_ORPHAN_S)).isoformat()
             if (cur.get("print_reserved_at") or "") >= cutoff:
-                return False, None, "di_antrean"          # job pemegang sedang dibuat (belum tersisip)
+                return False, None, "di_antrean", None    # job pemegang sedang dibuat (belum tersisip)
         await db.rfid_tags.update_one({"id": tag_id, "print_job_id": holder}, {"$set": {"print_job_id": None}})
-    return False, holder_no, "di_antrean"
+    return False, holder_no, "di_antrean", None
+
+
+async def outside_chip_proof(job: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Review N2-1 — item tag RFID yang tag-nya KINI punya bukti chip dari LUAR job ini (diaktifkan bukan oleh job ini,
+    ditulis handheld, terbaca perangkat, label terkonfirmasi di job lain, atau item `confirmed` di job lain). Dipakai
+    `start_items` sebelum payload dikirim ke printer. → {item_id: sebab}."""
+    if job.get("kind") != "rfid_tag":
+        return {}
+    by_tag = {it["tag_id"]: it["item_id"] for it in items if it.get("tag_id") and it.get("item_id")}
+    if not by_tag:
+        return {}
+    out: Dict[str, str] = {}
+    async for t in db.rfid_tags.find({"id": {"$in": list(by_tag)}}, {"_id": 0}):
+        jid = job["id"]
+        why = None
+        if (t.get("activated_at") or t.get("activated_by_job")) and t.get("activated_by_job") != jid:
+            why = f"tag diaktifkan di luar job ini ({t.get('activated_by') or t.get('activated_via') or 'bukti chip'})"
+        elif t.get("written_via") or t.get("written_by_device_id"):
+            why = "chip ditulis handheld"
+        elif t.get("last_seen_at"):
+            why = f"EPC terbaca {t.get('last_seen_device_name') or 'perangkat'}"
+        elif t.get("label_printed_job") and t.get("label_printed_job") != jid:
+            why = f"label RFID terkonfirmasi tercetak di {t.get('label_printed_job_number') or 'job lain'}"
+        if why:
+            out[by_tag[t["id"]]] = why
+    rest = [tid for tid, iid in by_tag.items() if iid not in out]
+    if rest:
+        async for j in db.rfid_print_jobs.find(
+                {"id": {"$ne": job["id"]}, "items": {"$elemMatch": {"tag_id": {"$in": rest}, "status": "confirmed"}}},
+                {"_id": 0, "job_number": 1, "items.tag_id": 1, "items.status": 1}):
+            for it in j.get("items") or []:
+                if it.get("tag_id") in rest and it.get("status") == "confirmed" and by_tag[it["tag_id"]] not in out:
+                    out[by_tag[it["tag_id"]]] = f"label RFID terkonfirmasi tercetak di {j.get('job_number') or 'job lain'}"
+    return out
+
+
+_SWEEP: Dict[str, str] = {"after": ""}   # kursor sapuan pesanan (per proses; satu worker)
 
 
 async def release_stale_reservations(limit: int = 200) -> int:
     """Review N-2 — sapuan pesanan basi/yatim (proses mati di tengah pembuatan job, atau galat di antara tulis status
     item dan `refresh_job`): dilepas bila job pemegang tidak ada lebih dari `RESERVATION_ORPHAN_S`, atau tidak lagi punya
     item terbuka untuk tag itu. Pesanan job hidup tidak disentuh. Berindeks `ix_rfidab_print_job` (pesanan saja)."""
+    from datetime import datetime, timedelta, timezone
     from services.rfid_print_plan import held_tags
+    # Review N2-3 — hanya pesanan lebih tua dari ambang, lewat indeks parsial ber-kunci `print_reserved_at`
+    # (`ix_rfidab_reserved_at`), dengan KURSOR antarpemanggilan: pesanan sah tertua (antrean besar, item tak pasti) tidak
+    # membuat pesanan yatim yang lebih baru kelaparan; sesudah sampai ujung, kursor kembali ke awal.
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=RESERVATION_ORPHAN_S)).isoformat()
     tags = {t["id"]: t async for t in db.rfid_tags.find(
-        {"print_job_id": {"$type": "string", "$gt": ""}},
+        {"print_job_id": {"$type": "string", "$gt": ""}, "print_reserved_at": {"$gt": _SWEEP["after"], "$lt": cutoff}},
         {"_id": 0, "id": 1, "print_job_id": 1, "print_reserved_at": 1}).sort("print_reserved_at", 1).limit(limit)}
+    _SWEEP["after"] = max((t.get("print_reserved_at") or "" for t in tags.values()), default="") \
+        if len(tags) >= limit else ""
     if not tags:
         return 0
     held = await held_tags(tags)
@@ -504,7 +614,7 @@ async def release_stale_reservations(limit: int = 200) -> int:
 
 async def release_tag_reservations(job_id: str, tag_ids: Optional[List[str]] = None) -> int:
     """Lepas pesanan tag milik `job_id` (semua, atau `tag_ids` saja). Idempoten."""
-    q: Dict[str, Any] = {"print_job_id": job_id}
+    q: Dict[str, Any] = {"print_job_id": {"$eq": job_id, "$type": "string"}}   # `$type` = indeks parsial terpakai
     if tag_ids is not None:
         if not tag_ids:
             return 0
@@ -1304,7 +1414,8 @@ async def _retire_live_tag(tag_id: str, reason: str, actor: str, *, note: str = 
     tidak pernah dipakai ulang."""
     t = await db.rfid_tags.find_one_and_update(
         {"id": tag_id, "status": {"$in": list(statuses or rfid_service.LIVE_TAG_STATUSES)}},
-        {"$set": {"status": "retired", "retired_at": now_iso(), "retire_reason": reason, "retired_by": actor}},
+        {"$set": {"status": "retired", "retired_at": now_iso(), "retire_reason": reason, "retired_by": actor,
+                  "label_pending": False}},   # review N2-4 — tag pensiun keluar dari indeks "tag belum dicetak"
         projection={"_id": 0})
     if not t:
         return None
@@ -1536,7 +1647,8 @@ async def cancel_items(job_id: str, *, actor: str, note: str, item_ids: Optional
     rfid = job.get("kind") in RFID_WRITE_KINDS
     for it in cancelled:
         tid = it.get("tag_id") if rfid else None
-        born = rfid and await _tag_born_in_job(job, it)
+        # review N2-1 — chip terbukti di luar job: chip ber-EPC itu ADA secara fisik → tag tidak pernah dipensiunkan
+        born = rfid and reason_code != "chip_proven" and await _tag_born_in_job(job, it)
         gone = None
         if born:
             gone = await _retire_live_tag(tid, tag_reason, actor, note=note.strip(), job_id=job_id,
