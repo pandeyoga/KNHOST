@@ -84,10 +84,18 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
 
 ---
 
-### Task 0: Fondasi — katalog jenis mutasi & penulis mutasi (P0)
+### Task 0: Fondasi — katalog jenis mutasi, penulis mutasi & kontrak mode adaptasi (P0)
+
+> Ruling pra-eksekusi (pindahan dari Task 1): izin, pengaturan, aksi kontrol, `adaptasi_service` dan
+> `GET /inventory/adaptasi/status` dipasang di sini karena Task 2/3/6 di worktree paralel memakainya.
 
 **Files:**
-- Create: `backend/services/movement_catalog.py`, `backend/services/movement_service.py`, `frontend/src/features/wms/inventory/useMovementTypes.js`
+- Create: `backend/services/movement_catalog.py`, `backend/services/movement_service.py`, `backend/services/adaptasi_service.py`, `frontend/src/features/wms/inventory/useMovementTypes.js`
+- Modify (kontrak mode adaptasi):
+  - `backend/permissions_config.py`: izin `inventory.manual_in`, `inventory.manual_out`, `inventory.correct_roll`. Diberikan ke peran yang hari ini memegang `inventory.update`, ditambah admin.
+  - Berkas turunan izin yang dijaga skrip repo (`petaEndpointIzin.json`, fixture akses): jalankan generatornya.
+  - `backend/config_catalog_core.py` / `config_catalog_ops.py`: `inventory.mode_adaptasi`, `inventory.tujuan_keluar_manual`, dengan nilai bawaan dari Global Constraints.
+  - `backend/config_catalog_kontrol.py` / `backend/kontrol_aksi.py`: aksi `barang_keluar_manual`, bawaan "1".
 - Modify:
   - `backend/routers/inventory.py` (endpoint katalog);
   - `backend/services/roll_service.py` (`create_inbound_roll`);
@@ -121,6 +129,9 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
   - Mutasi `putaway` ditulis lewat `record_movement` dengan `from_bin_id/to_bin_id/from_bin_code/to_bin_code`, aktor, dan alasan.
   - `source_document` lama (`"putaway:{lama}->{baru}"`) tetap diisi.
 - Frontend: `useMovementTypes() -> {types: Record<code,{label,arah,fisik}>, label(code) -> string, loading}`. Hasilnya di-cache per modul; galat → label = kode.
+- `adaptasi_service.mode_aktif(entity_id: str) -> bool` (async).
+- `adaptasi_service.wajib_aktif(entity_id: str) -> None` (async). Mode mati → HTTP 403 `{"code":"MODE_ADAPTASI_MATI","message":"Mode adaptasi tidak aktif untuk PT ini"}`.
+- `GET /api/inventory/adaptasi/status` → `{"aktif": bool, "entity_id": str, "izin": {"manual_in": bool, "manual_out": bool, "correct_roll": bool}, "tujuan_keluar": [...]}` (PT konteks).
 
 - [ ] **Step 1: Tulis uji yang gagal** (`test_ADP0_katalog_mutasi.py`):
   - `test_katalog_meliputi_semua_jenis_di_kode`: regex `movement_type"\s*:\s*"([a-z_]+)"` dan `movement_type\s*=\s*"([a-z_]+)"` atas `backend/**/*.py` (kecuali `tests*`). Setiap hasil `in MOVEMENT_TYPES`.
@@ -134,6 +145,9 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
   - `test_create_inbound_roll_meta`: `movement_type="manual_receipt"`, `movement_meta={"source_doc_id":"bmm_1","adaptasi":True}` → tepat 1 mutasi `manual_receipt`, `adaptasi is True`.
   - `test_place_roll_asal_tujuan`: pindah rak A → B menghasilkan mutasi `putaway` dengan `from_bin_code=="A"`, `to_bin_code=="B"`, `source_document` lama tetap.
   - `test_endpoint_katalog`: `GET /api/inventory/movement-types` 200, ada kode `manual_receipt` dengan label tidak kosong.
+  - `test_status_adaptasi`: bawaan `aktif False`. Sesudah `inventory.mode_adaptasi=True` untuk `ent_kanda` (API pengaturan) → `aktif True`, `tujuan_keluar` berisi 5 kode bawaan.
+  - `test_izin_baru_terdaftar`: admin memiliki ketiga izin; peran `sales` tidak.
+  - `test_wajib_aktif_403`: mode mati → `HTTPException` 403 `detail.code == "MODE_ADAPTASI_MATI"`.
 
   Jest `useMovementTypes.test.jsx`: `label("manual_receipt")` = label dari respons tiruan; galat → kode mentah.
 - [ ] **Step 2: Jalankan → gagal.** `python -m pytest backend/tests_mem/test_ADP0_katalog_mutasi.py -n 0` → FAIL (modul tidak ada).
@@ -141,18 +155,16 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
   - Label diambil dari peta di `inventoryConstants.jsx` dan `roll_timeline_service` (lalu peta itu dihapus).
   - Jenis tanpa label diberi label Indonesia yang jelas.
   - `LedgerTable`, filter jenis, dan riwayat roll memakai katalog.
-- [ ] **Step 4: Jalankan → lulus**, lalu jalankan juga uji yang menyentuh berkas yang diubah: `grep -l "create_inbound_roll\|place_roll\|journey-timeline\|LedgerTable" backend/tests_mem frontend/src -r`.
-- [ ] **Step 5: Commit** `[ADAPTASI] P0 katalog jenis mutasi + penulis mutasi baku` (path saja).
+- [ ] **Step 4: Jalankan → lulus**, lalu jalankan juga:
+  - uji yang menyentuh berkas yang diubah: `grep -l "create_inbound_roll\|place_roll\|journey-timeline\|LedgerTable" backend/tests_mem frontend/src -r`;
+  - uji izin/pengaturan yang ada: `grep -l "permissions_config\|config_catalog\|kontrol_aksi" backend/tests_mem -r`, pilih yang relevan.
+- [ ] **Step 5: Commit** `[ADAPTASI] P0 katalog jenis mutasi, penulis mutasi baku, kontrak mode adaptasi` (path saja).
 
 ### Task 1: Pengaturan, izin & Barang Masuk Manual — backend (P1a)
 
 **Files:**
-- Create: `backend/services/adaptasi_service.py`, `backend/services/manual_receipt_service.py`, `backend/routers/manual_receipt.py`
+- Create: `backend/services/manual_receipt_service.py`, `backend/routers/manual_receipt.py`
 - Modify:
-  - `backend/permissions_config.py`: tiga izin. Diberikan ke peran yang hari ini memegang `inventory.update`, ditambah admin.
-  - Berkas turunan izin yang dijaga skrip repo (`petaEndpointIzin.json`, fixture akses): jalankan generatornya.
-  - `backend/config_catalog_core.py` atau `config_catalog_ops.py` (dua pengaturan).
-  - `backend/config_catalog_kontrol.py` / `backend/kontrol_aksi.py` (aksi `barang_keluar_manual`, bawaan "1").
   - Registrasi router di `backend/server.py`.
   - Penomoran dokumen (jenis `manual_receipt`, awalan `BMM`, lewat `services/doc_numbering_service` seperti dokumen gudang lain).
   - `backend/services/rfid_print_plan.py` + resolver sumber `print-candidates`/preview (`manual_receipt:<id>`).
@@ -163,11 +175,8 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
 - Test: `backend/tests_mem/test_ADP1_barang_masuk_manual.py`, `backend/tests/test_bp_ADP1_posting_ganda.py`
 
 **Interfaces:**
-- Consumes: Task 0 (`create_inbound_roll(movement_type, movement_meta)`, `record_movement`).
+- Consumes: Task 0 (`create_inbound_roll(movement_type, movement_meta)`, `record_movement`, `adaptasi_service.wajib_aktif`, izin `inventory.manual_in`).
 - Produces:
-  - `adaptasi_service.mode_aktif(entity_id: str) -> bool` (async).
-  - `adaptasi_service.wajib_aktif(entity_id: str) -> None` (async). Mode mati → HTTP 403 `{"code":"MODE_ADAPTASI_MATI","message":"Mode adaptasi tidak aktif untuk PT ini"}`.
-  - `GET /api/inventory/adaptasi/status` → `{"aktif": bool, "entity_id": str, "izin": {"manual_in": bool, "manual_out": bool, "correct_roll": bool}, "tujuan_keluar": [...]}` (PT konteks).
   - **BMM:**
 
     | Endpoint | Izin |
@@ -196,7 +205,6 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
   - `test_hpp_kosong_pakai_master` dan `test_hpp_master_kosong_cost_missing` (`cost_missing is True`). `PATCH /inventory/rolls/{id}/opening-cost` sukses untuk roll BMM.
   - `test_mode_dimatikan_setelah_draft`: draft dibuat → mode dimatikan → post → 403 `MODE_ADAPTASI_MATI`.
   - `test_preview_cetak_sumber_bmm`: `POST /api/rfid/print-jobs/preview {"source": "manual_receipt:<id>"}` → `rows[*].roll_id` sama dengan `roll_ids` (berurutan), `source_label == number`.
-  - `test_status_adaptasi`: `GET /api/inventory/adaptasi/status` → `aktif True` dan `tujuan_keluar` berisi 5 kode bawaan.
   - `test_drift_info_mode_adaptasi`: untuk PT bermode adaptasi, butir `stok_cocok` berstatus info dengan teks "Mode adaptasi — persediaan belum dibukukan".
 
   HTTP Mongo asli `test_bp_ADP1_posting_ganda.py::test_posting_paralel_sekali`: 5 permintaan `post` serentak → tepat satu 200, sisanya 409, roll tepat = jumlah panjang.
@@ -213,8 +221,8 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
   4. Gagal di tengah → hapus roll + mutasi yang sudah dibuat, `rebuild_balance`, status kembali `draft` dengan `error`.
 
   Teks B-1 dikembalikan di respons `GET` sebagai `petunjuk`.
-- [ ] **Step 4: Jalankan → lulus**, ditambah uji izin/pengaturan yang ada: `grep -l "permissions_config\|config_catalog" backend/tests_mem -r`, pilih yang relevan.
-- [ ] **Step 5: Commit** `[ADAPTASI] P1a pengaturan/izin mode adaptasi + Barang Masuk Manual (backend)`.
+- [ ] **Step 4: Jalankan → lulus.**
+- [ ] **Step 5: Commit** `[ADAPTASI] P1a Barang Masuk Manual (backend)`.
 
 ### Task 2: Barang Keluar Manual — backend (P1b)
 
