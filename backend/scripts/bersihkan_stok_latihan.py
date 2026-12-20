@@ -67,6 +67,8 @@ def _cari_teks(nilai: Any, sasaran: Set[str], jalur: str, temu: Dict[str, str]) 
             temu[nilai] = jalur
     elif isinstance(nilai, dict):
         for k, v in nilai.items():
+            if isinstance(k, str) and k in sasaran and k not in temu:   # ID roll sebagai KUNCI dict
+                temu[k] = f"{jalur}.<kunci>" if jalur else "<kunci>"
             _cari_teks(v, sasaran, f"{jalur}.{k}" if jalur else str(k), temu)
     elif isinstance(nilai, (list, tuple)):
         for v in nilai:
@@ -166,6 +168,29 @@ def _kelompok(daftar: List[Dict[str, Any]], mutasi: Dict[str, Counter], tag: Cou
     return [{"kunci": list(k) if isinstance(k, tuple) else k, **g} for k, g in sorted(out.items(), key=lambda x: str(x[0]))]
 
 
+BIDANG_SALDO = ("available_qty", "on_hand_qty", "roll_count", "on_hand_roll_count")
+
+
+def _isi_saldo(g: Dict[str, Any], bal: Optional[Dict[str, Any]], unit_beda: bool) -> None:
+    """Saldo `inventory_balances` segmen ini sekarang, dan PERKIRAAN sesudah roll layak-hapus lenyap (saldo − Σ roll
+    layak, yang semuanya `available`). Perkiraan memakai satuan roll apa adanya; `perkiraan_tak_pasti` bila satuan roll
+    ≠ satuan dasar produk (saldo sebenarnya dihitung `rebuild_balance` dengan konversi)."""
+    now = {k: float((bal or {}).get(k) or 0) for k in BIDANG_SALDO}
+    qty = sum(g["qty_per_satuan"].values())
+    g["saldo_sekarang"] = {k: round(v, 2) for k, v in now.items()}
+    g["saldo_sesudah_perkiraan"] = {
+        "available_qty": round(now["available_qty"] - qty, 2), "on_hand_qty": round(now["on_hand_qty"] - qty, 2),
+        "roll_count": int(now["roll_count"] - g["roll"]), "on_hand_roll_count": int(now["on_hand_roll_count"] - g["roll"])}
+    g["ada_saldo"] = bal is not None
+    g["perkiraan_tak_pasti"] = bool(unit_beda)
+
+
+def _jumlah_saldo(g: Dict[str, Any], anak: List[Dict[str, Any]]) -> None:
+    for kunci in ("saldo_sekarang", "saldo_sesudah_perkiraan"):
+        g[kunci] = {k: round(sum(a[kunci][k] for a in anak), 2) for k in BIDANG_SALDO}
+    g["perkiraan_tak_pasti"] = any(a["perkiraan_tak_pasti"] for a in anak)
+
+
 async def _ringkasan_jurnal() -> List[Dict[str, Any]]:
     """Informasi untuk spec §9: jurnal per PT dan source_type (apa adanya; penentuan mana yang latihan = keputusan pemilik)."""
     g: Dict[Any, Dict[str, Any]] = {}
@@ -204,8 +229,16 @@ async def cek() -> Dict[str, Any]:
     for g in per_gudang_pt:
         g["gudang_nama"], g["pt_nama"] = gudang.get(g["kunci"][0], g["kunci"][0]), pt.get(g["kunci"][1], g["kunci"][1])
     per_produk = _kelompok(layak, a["mutasi"], a["tag"], lot_kosong, seg_produk)
+    saldo = {(b["warehouse_id"], b["owner_entity_id"], b["product_id"]): b
+             async for b in db.inventory_balances.find({}, {"_id": 0})}
+    base_unit = {p["id"]: (p.get("base_unit") or "meter").lower()
+                 async for p in db.products.find({}, {"_id": 0, "id": 1, "base_unit": 1})}
+    unit_beda: Set[tuple] = {seg_produk(r) for r in layak if (r.get("unit") or "").lower() != base_unit.get(r.get("product_id"), "")}
     for g in per_produk:
         g["produk_nama"] = produk.get(g["kunci"][2], g["kunci"][2])
+        _isi_saldo(g, saldo.get(tuple(g["kunci"])), tuple(g["kunci"]) in unit_beda)
+    for g in per_gudang_pt:
+        _jumlah_saldo(g, [p for p in per_produk if tuple(p["kunci"][:2]) == tuple(g["kunci"])])
     dirujuk_per_gudang = Counter(r.get("warehouse_id") or "" for r in dirujuk)
     dijaga_per_gudang = Counter(r.get("warehouse_id") or "" for r in dijaga)
     laporan = {
@@ -254,13 +287,18 @@ def _md(l: Dict[str, Any]) -> str:
          "## Per gudang", "", "| Gudang | Layak hapus | Dirujuk | Dijaga |", "|---|---:|---:|---:|"]
     b += [f"| {g['gudang_nama']} | {g['layak_hapus']} | {g['dirujuk']} | {g['dijaga']} |" for g in l["per_gudang"]]
     b += ["", "## Per gudang dan PT (yang akan dihapus)", "",
-          "| Gudang | PT | Roll | Qty | Mutasi | Tag | Lot kosong |", "|---|---|---:|---|---:|---:|---:|"]
+          "| Gudang | PT | Roll | Qty | Mutasi | Tag | Lot kosong | Saldo tersedia sekarang → sesudah (perkiraan) | "
+          "Saldo fisik sekarang → sesudah |", "|---|---|---:|---|---:|---:|---:|---|---|"]
     b += [f"| {g['gudang_nama']} | {g['pt_nama']} | {g['roll']} | {g['qty_per_satuan']} | {g['mutasi']} | {g['tag']} | "
-          f"{g['lot_kosong']} |" for g in l["per_gudang_pt"]]
+          f"{g['lot_kosong']} | {g['saldo_sekarang']['available_qty']} → {g['saldo_sesudah_perkiraan']['available_qty']}"
+          f"{' (tak pasti: satuan campur)' if g['perkiraan_tak_pasti'] else ''} | "
+          f"{g['saldo_sekarang']['on_hand_qty']} → {g['saldo_sesudah_perkiraan']['on_hand_qty']} |"
+          for g in l["per_gudang_pt"]]
     top = sorted(l["per_produk"], key=lambda g: -g["roll"])[:25]
     b += ["", f"## Per produk (25 terbanyak dari {len(l['per_produk'])} segmen produk; lengkap di laporan.json)", "",
-          "| Produk | Gudang | PT | Roll | Qty |", "|---|---|---|---:|---|"]
-    b += [f"| {g['produk_nama']} | {g['kunci'][0]} | {g['kunci'][1]} | {g['roll']} | {g['qty_per_satuan']} |" for g in top]
+          "| Produk | Gudang | PT | Roll | Qty | Saldo tersedia sekarang → sesudah |", "|---|---|---|---:|---|---|"]
+    b += [f"| {g['produk_nama']} | {g['kunci'][0]} | {g['kunci'][1]} | {g['roll']} | {g['qty_per_satuan']} | "
+          f"{g['saldo_sekarang']['available_qty']} → {g['saldo_sesudah_perkiraan']['available_qty']} |" for g in top]
     b += ["", f"## Dirujuk dokumen / tidak bersih ({len(l['dirujuk_dokumen'])} roll — TIDAK dihapus)", "",
           "| Roll | Gudang | Status | Alasan | Rujukan |", "|---|---|---|---|---|"]
     for r in l["dirujuk_dokumen"][:300]:
@@ -289,11 +327,54 @@ async def tulis_laporan(keluaran: Path) -> Dict[str, Any]:
     return laporan
 
 
+JURNAL = "bersihkan_stok_latihan_jurnal"   # satu dokumen per segmen yang sedang dikerjakan; hilang bila selesai
+
+
+async def _selesaikan_segmen(entri: Dict[str, Any]) -> Dict[str, int]:
+    """Bagian sesudah roll dihapus untuk satu segmen: buang mutasi `initial_stock` dan tag milik roll yang sudah hilang,
+    hitung ulang saldo, bersihkan lot kosong, lalu hapus catatan jurnal. Aman diulang (dipakai juga untuk pemulihan)."""
+    from services import lot_service, roll_service  # noqa: PLC0415
+    ids = list(entri["roll_ids"])
+    ada: Set[str] = set()
+    for bagian in _potong(ids):
+        ada |= {r["id"] async for r in db.inventory_rolls.find({"id": {"$in": bagian}}, {"_id": 0, "id": 1})}
+    hilang = [x for x in ids if x not in ada]
+    n_mut = n_tag = 0
+    for bagian in _potong(hilang):
+        n_mut += (await db.inventory_movements.delete_many(
+            {"roll_id": {"$in": bagian}, "movement_type": MUTASI_LATIHAN})).deleted_count
+        n_tag += (await db.rfid_tags.delete_many({"roll_id": {"$in": bagian}})).deleted_count
+    await roll_service.rebuild_balance(entri["product_id"], entri["warehouse_id"], entri["owner_entity_id"])
+    n_lot = 0
+    for lid in entri.get("lot_ids") or []:
+        if await db.inventory_rolls.count_documents({"lot_id": lid}) == 0:
+            n_lot += (await db.inventory_lots.delete_one({"id": lid})).deleted_count
+        else:
+            await lot_service.recompute(lid)
+    await db[JURNAL].delete_one({"id": entri["id"]})
+    return {"mutasi": n_mut, "tag": n_tag, "lot": n_lot}
+
+
+# Syarat yang bisa dinyatakan sebagai saringan penghapusan (diperiksa ULANG saat menghapus, bukan hanya saat analisis).
+SARINGAN_HAPUS = {
+    "acquired.via": VIA_LATIHAN, "status": "available", "reserved_ref": None,
+    "active_movement.id": {"$in": [None, ""]}, "length_reserved": {"$in": [None, 0, 0.0]},
+}
+
+
 async def terapkan(daftar: Dict[str, Any], backup_ok: bool, aktor: str = "skrip bersihkan_stok_latihan") -> Dict[str, Any]:
-    """Hapus roll latihan yang tercantum DAN masih layak. Tanpa `backup_ok` menolak sebelum membaca/menulis apa pun."""
+    """Hapus roll latihan yang tercantum DAN masih layak. Tanpa `backup_ok` menolak sebelum membaca/menulis apa pun.
+
+    Tahan-mati: tiap segmen dicatat di `JURNAL` sebelum roll dihapus dan baru dibuang setelah saldo/lot beres; pada awal
+    setiap jalan, catatan yang tersisa (proses mati di tengah) diselesaikan dulu."""
     if not backup_ok:
         raise ValueError("Tolak: --terapkan memerlukan --backup-ok (jalankan deploy/backup.sh dulu dan pastikan berhasil).")
-    from services import lot_service, roll_service  # noqa: PLC0415
+    pulih = {"segmen": 0, "mutasi": 0, "tag": 0, "lot": 0}
+    async for entri in db[JURNAL].find({}, {"_id": 0}):
+        h = await _selesaikan_segmen(entri)
+        pulih["segmen"] += 1
+        for k in ("mutasi", "tag", "lot"):
+            pulih[k] += h[k]
     a = await analisis()
     layak = {r["id"]: r for r in a["layak"]}
     ada = {r["id"]: r for r in a["rolls"]}
@@ -312,32 +393,36 @@ async def terapkan(daftar: Dict[str, Any], backup_ok: bool, aktor: str = "skrip 
             ditolak.append({"roll_id": rid, "alasan": dirujuk[rid]["alasan"]})
         else:
             ditolak.append({"roll_id": rid, "alasan": ["dijaga:bukan_initial"]})
-    segmen: Dict[tuple, List[str]] = defaultdict(list)
+    segmen: Dict[tuple, List[Dict[str, Any]]] = defaultdict(list)
     for r in target:
-        segmen[(r["product_id"], r["warehouse_id"], r["owner_entity_id"])].append(r["id"])
-    n_mut = n_tag = n_roll = 0
-    lot_terkena = {r["lot_id"] for r in target if r.get("lot_id")}
-    # Per segmen: mutasi → tag → roll → saldo (jejak kerusakan tengah jalan sekecil mungkin; ulang aman).
-    for (pid, wid, oid), ids in segmen.items():
+        segmen[(r["product_id"], r["warehouse_id"], r["owner_entity_id"])].append(r)
+    n_mut = n_tag = n_roll = n_lot = 0
+    berubah: List[str] = []
+    from core_utils import new_id  # noqa: PLC0415
+    for (pid, wid, oid), rs in segmen.items():
+        ids = [r["id"] for r in rs]
+        entri = {"id": new_id("bsl"), "product_id": pid, "warehouse_id": wid, "owner_entity_id": oid, "roll_ids": ids,
+                 "lot_ids": sorted({r["lot_id"] for r in rs if r.get("lot_id")}), "dibuat": datetime.now(timezone.utc).isoformat()}
+        await db[JURNAL].insert_one(dict(entri))
         for bagian in _potong(ids):
-            n_mut += (await db.inventory_movements.delete_many(
-                {"roll_id": {"$in": bagian}, "movement_type": MUTASI_LATIHAN})).deleted_count
-            n_tag += (await db.rfid_tags.delete_many({"roll_id": {"$in": bagian}})).deleted_count
-            n_roll += (await db.inventory_rolls.delete_many(
-                {"id": {"$in": bagian}, "acquired.via": VIA_LATIHAN})).deleted_count
-        await roll_service.rebuild_balance(pid, wid, oid)
-    n_lot = 0
-    for lid in sorted(lot_terkena):
-        if await db.inventory_rolls.count_documents({"lot_id": lid}) == 0:
-            n_lot += (await db.inventory_lots.delete_one({"id": lid})).deleted_count
-        else:
-            await lot_service.recompute(lid)
+            await db.inventory_rolls.delete_many({"id": {"$in": bagian}, **SARINGAN_HAPUS})
+        masih = set()
+        for bagian in _potong(ids):
+            masih |= {r["id"] async for r in db.inventory_rolls.find({"id": {"$in": bagian}}, {"_id": 0, "id": 1})}
+        berubah += sorted(masih)           # berubah antara analisis dan hapus → dilewati, TIDAK dihapus
+        n_roll += len(ids) - len(masih)
+        entri["roll_ids"] = [x for x in ids if x not in masih]
+        h = await _selesaikan_segmen(entri)
+        n_mut, n_tag, n_lot = n_mut + h["mutasi"], n_tag + h["tag"], n_lot + h["lot"]
     hasil = {"diminta": len(diminta), "dihapus": n_roll, "sudah_tidak_ada": sudah_hilang, "ditolak": ditolak,
-             "mutasi_dihapus": n_mut, "tag_dihapus": n_tag, "lot_dihapus": n_lot, "segmen_dihitung_ulang": len(segmen)}
-    if n_roll:
+             "berubah_saat_hapus": berubah, "mutasi_dihapus": n_mut + pulih["mutasi"], "tag_dihapus": n_tag + pulih["tag"],
+             "lot_dihapus": n_lot + pulih["lot"], "segmen_dihitung_ulang": len(segmen) + pulih["segmen"],
+             "dipulihkan_dari_jalan_sebelumnya": pulih["segmen"]}
+    if n_roll or pulih["segmen"]:
         from dependencies import audit  # noqa: PLC0415
         await audit(aktor, "bersihkan_stok_latihan", "inventory_rolls", "bersihkan_stok_latihan",
-                    {k: v for k, v in hasil.items() if k != "ditolak"} | {"ditolak": len(ditolak)},
+                    {k: v for k, v in hasil.items() if k not in ("ditolak", "berubah_saat_hapus")}
+                    | {"ditolak": len(ditolak), "berubah_saat_hapus": len(berubah)},
                     reason="A-2: pembersihan stok latihan atas persetujuan pemilik", scope_entity_id="")
     return hasil
 

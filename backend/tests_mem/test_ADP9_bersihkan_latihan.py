@@ -22,11 +22,11 @@ def _mutasi(rid, tipe="initial_stock"):
 
 async def _isi(db):
     for k in ("inventory_rolls", "inventory_movements", "inventory_lots", "inventory_balances", "rfid_tags",
-              "sales_orders", "rfid_print_jobs", "audit_logs", "products", "warehouses"):
+              "sales_orders", "rfid_print_jobs", "audit_logs", "products", "warehouses", skrip.JURNAL):
         await db[k].delete_many({})
     await db.products.insert_one({"id": PROD, "name": "Kain Uji", "sku": "ADP9", "base_unit": "meter"})
     await db.warehouses.insert_one({"id": WH, "name": "Gudang Uji ADP9", "code": "G9"})
-    rolls = [_roll(f"r_bersih{i}") for i in range(3)]                       # layak hapus (lot_a: ikut r_so?? tidak)
+    rolls = [_roll(f"r_bersih{i}") for i in range(3)]                       # layak hapus (semua di lot_a)
     rolls += [_roll("r_so", lot="lot_b"), _roll("r_cetak", lot="lot_b"),   # dirujuk dokumen
               _roll("r_cadang", lot="lot_b", reserved_ref={"type": "sales_order", "id": "so_x"}),
               _roll("r_kirim", lot="lot_b", status="delivered"),
@@ -139,3 +139,83 @@ async def test_terapkan_tanpa_backup_ok_ditolak(aplikasi, db, tmp_path, capsys):
     assert skrip.main(["--terapkan", "--daftar", str(f)]) == 2
     assert skrip.main(["--terapkan", "--backup-ok"]) == 2          # tanpa --daftar
     assert await _hitung(db) == sebelum and "r_bersih0" in await _rolls(db)
+
+
+async def test_cek_melaporkan_saldo(aplikasi, db):
+    await _isi(db)
+    await db.inventory_balances.insert_one({"product_id": PROD, "warehouse_id": WH, "owner_entity_id": PT,
+                                            "available_qty": 400.0, "on_hand_qty": 400.0, "roll_count": 4,
+                                            "on_hand_roll_count": 4})
+    laporan = await skrip.cek()
+    p = laporan["per_produk"][0]
+    assert p["saldo_sekarang"]["available_qty"] == 400.0 and p["ada_saldo"]
+    assert p["saldo_sesudah_perkiraan"] == {"available_qty": 100.0, "on_hand_qty": 100.0, "roll_count": 1,
+                                            "on_hand_roll_count": 1}
+    g = laporan["per_gudang_pt"][0]
+    assert g["saldo_sekarang"]["available_qty"] == 400.0 and g["saldo_sesudah_perkiraan"]["available_qty"] == 100.0
+    assert not g["perkiraan_tak_pasti"]
+
+
+async def test_id_roll_sebagai_kunci_dict_dihitung_rujukan(aplikasi, db):
+    await _isi(db)
+    await db.rfid_print_jobs.insert_one({"id": "rpj_kunci", "peta": {"r_bersih2": {"status": "x"}}})
+    laporan = await skrip.cek()
+    assert set(laporan["_usulan"]) == {"r_bersih0", "r_bersih1"}
+    ruj = next(r for r in laporan["dirujuk_dokumen"] if r["roll_id"] == "r_bersih2")["rujukan"][0]
+    assert ruj["koleksi"] == "rfid_print_jobs" and ruj["bidang"] == "peta.<kunci>"
+    hasil = await skrip.terapkan({"roll_ids": ["r_bersih2"]}, True)
+    assert hasil["dihapus"] == 0 and "r_bersih2" in await _rolls(db)
+
+
+async def test_berubah_saat_hapus_dilewati(aplikasi, db, monkeypatch):
+    await _isi(db)
+    asli = skrip.analisis
+
+    async def analisis_lalu_berubah():
+        a = await asli()
+        # sesudah analisis, SO lain mencadangkan r_bersih1 dan r_bersih2 terkirim
+        await db.inventory_rolls.update_one({"id": "r_bersih1"}, {"$set": {"status": "reserved",
+                                            "reserved_ref": {"type": "sales_order", "id": "so_baru"}}})
+        await db.inventory_rolls.update_one({"id": "r_bersih2"}, {"$set": {"status": "delivered"}})
+        return a
+    monkeypatch.setattr(skrip, "analisis", analisis_lalu_berubah)
+    hasil = await skrip.terapkan({"roll_ids": ["r_bersih0", "r_bersih1", "r_bersih2"]}, True)
+    assert hasil["dihapus"] == 1 and hasil["berubah_saat_hapus"] == ["r_bersih1", "r_bersih2"]
+    sisa = await _rolls(db)
+    assert "r_bersih0" not in sisa and {"r_bersih1", "r_bersih2"} <= sisa
+    # mutasi roll yang dilewati tetap ada; mutasi roll yang terhapus hilang
+    assert await db.inventory_movements.count_documents({"roll_id": {"$in": ["r_bersih1", "r_bersih2"]}}) == 2
+    assert await db.inventory_movements.count_documents({"roll_id": "r_bersih0"}) == 0
+    assert await db[skrip.JURNAL].count_documents({}) == 0
+
+
+async def test_terapkan_pulih_setelah_proses_mati(aplikasi, db, monkeypatch):
+    from services import roll_service
+    await _isi(db)
+    await db.inventory_balances.insert_one({"product_id": PROD, "warehouse_id": WH, "owner_entity_id": PT,
+                                            "available_qty": 999.0})   # saldo basi
+    daftar = {"roll_ids": ["r_bersih0", "r_bersih1", "r_bersih2"]}
+    asli = roll_service.rebuild_balance
+
+    async def mati(*a, **k):
+        raise RuntimeError("uji: proses mati sebelum saldo dihitung ulang")
+    monkeypatch.setattr(roll_service, "rebuild_balance", mati)
+    with pytest.raises(RuntimeError):
+        await skrip.terapkan(daftar, True)
+    # keadaan setengah jalan: roll sudah hilang, lot kosong & mutasi masih ada, saldo basi, catatan jurnal tersisa
+    assert not ({"r_bersih0", "r_bersih1", "r_bersih2"} & await _rolls(db))
+    assert await db.inventory_lots.count_documents({"id": "lot_a"}) == 1
+    assert await db[skrip.JURNAL].count_documents({}) == 1
+    monkeypatch.setattr(roll_service, "rebuild_balance", asli)
+    h = await skrip.terapkan(daftar, True)               # ulangi daftar yang sama
+    assert h["sudah_tidak_ada"] == 3 and h["dihapus"] == 0 and h["dipulihkan_dari_jalan_sebelumnya"] == 1
+    assert await db.inventory_lots.count_documents({"id": "lot_a"}) == 0
+    assert await db.inventory_movements.count_documents({"roll_id": {"$regex": "^r_bersih"}}) == 0
+    assert await db.rfid_tags.count_documents({}) == 0
+    assert await db[skrip.JURNAL].count_documents({}) == 0
+    bal = await db.inventory_balances.find_one({"product_id": PROD, "warehouse_id": WH, "owner_entity_id": PT})
+    sisa_avail = sum([r["length_remaining"] async for r in db.inventory_rolls.find({"status": "available"})])
+    assert bal["available_qty"] == pytest.approx(sisa_avail)
+    assert await db.audit_logs.count_documents({"action": "bersihkan_stok_latihan"}) == 1
+    h3 = await skrip.terapkan(daftar, True)               # ketiga kali: tidak ada yang berubah
+    assert (h3["dihapus"], h3["dipulihkan_dari_jalan_sebelumnya"]) == (0, 0)
