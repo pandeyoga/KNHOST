@@ -35,11 +35,17 @@ class FixLocationPayload(BaseModel):
 
 @router.get("/inventory/rolls/{roll_id}/journey-timeline")
 async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any]:
-    """JEJAK BARANG — timeline satu roll lintas semua dokumen (PO→GR→tag→PA→SO→gate)."""
-    await require_permission(request, "inventory", "view")
+    """JEJAK BARANG / INFO ROLL (ADAPTASI P3) — satu fungsi dengan C5 (`roll_timeline_service.roll_info`): kartu roll,
+    dokumen terkait, riwayat. Cakupan PT **dan** gudang lokasi kerja pengguna; di luar cakupan = 404 (tanpa isi)."""
+    actor = await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
-    from services.roll_timeline_service import roll_timeline
-    return await roll_timeline(roll_id, resolve_scope_ids(ctx, None))
+    from services import location_scope
+    from services import roll_timeline_service as rts
+    out = await rts.roll_info(roll_id, entity_ids=resolve_scope_ids(ctx, None),
+                              warehouse_ids=await location_scope.warehouse_ids_for(actor))
+    if out is None:
+        raise HTTPException(status_code=404, detail="Roll tidak ditemukan di PT dan lokasi kerja Anda.")
+    return {**out, **await rts.izin_aksi(actor)}
 
 
 @router.get("/inventory/movement-types")

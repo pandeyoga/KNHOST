@@ -101,6 +101,35 @@ async def _resolve_numbers(ids_by_prefix: Dict[str, set]) -> Dict[str, str]:
     return out
 
 
+#: ADAPTASI P3 — penulis lama yang menulis NOMOR manusia berawalan jenis di `source_document`: `transfer_<kode TRF>`
+#: (kirim/terima transfer gudang; `:kembali` = barang kembali) dan `PO_<nomor PO>` (penyelesaian penerimaan lama).
+#: awalan → (koleksi, field nomor). Data tersimpan tidak diubah; hanya cara membacanya.
+_LEGACY_NUMBER_PREFIX: Dict[str, Tuple[str, str]] = {
+    "transfer_": ("warehouse_transfers", "code"),
+    "PO_": ("purchase_orders", "po_number"),
+}
+
+
+def doc_ref_of(raw: Any) -> Dict[str, str]:
+    """ADAPTASI P3 — rujukan dokumen di balik `source_document` satu mutasi (dipakai info roll
+    `roll_timeline_service.roll_info`; peta awalan tetap SATU di modul ini):
+
+    * id teknis berawalan → `{"collection", "id", "kind", "step"}` (mis. `so_…` → sales_orders);
+    * nomor lama berawalan jenis → `{"collection", "field", "number", "step"}` (mis. `transfer_TRF-0001:kembali`);
+    * selain itu (nomor manusia bebas, teks teknis lain) → `{}`.
+    """
+    if not raw or not isinstance(raw, str):
+        return {}
+    base, step = _split_step(raw)
+    pref = _prefix_of(base)
+    if pref:
+        return {"collection": _PREFIX_MAP[pref][0], "id": base, "kind": _PREFIX_MAP[pref][2], "step": step}
+    for awal, (coll, field) in _LEGACY_NUMBER_PREFIX.items():
+        if base.startswith(awal) and len(base) > len(awal):
+            return {"collection": coll, "field": field, "number": base[len(awal):], "step": step}
+    return {}
+
+
 def _compose(raw: str, number: str, step: str, kind: str) -> str:
     if not number:
         return f"{kind} {DELETED_LABEL}"

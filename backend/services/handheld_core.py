@@ -286,6 +286,18 @@ async def kind_context(request: Request, kind: str) -> HandheldCtx:
     return await context(request, spec["perm"])
 
 
+async def roll_info(ctx: HandheldCtx, roll_id: str) -> Dict[str, Any]:
+    """ADAPTASI P3 — layar Info roll C5: isi SAMA dengan popup ERP (`roll_timeline_service.roll_info`) + izin tombol
+    Ubah data / Cetak ulang label. Cakupan = PT pengguna ∩ gudang perangkat ∩ lokasi kerja (`ctx.warehouse_ids`); di luar
+    cakupan → 404 tanpa isi. Hanya membaca: tidak mencatat pindai (`roll_scans`/`rfid_reads`, `last_scan`) — pencarian
+    dari tag tetap lewat `/lookup`."""
+    from services import roll_timeline_service as rts
+    out = await rts.roll_info(roll_id, entity_ids=ctx.entity_ids, warehouse_ids=ctx.warehouse_ids)
+    if out is None:
+        raise err(404, "ROLL_NOT_FOUND", "Roll tidak ditemukan di PT dan gudang perangkat ini.")
+    return {**out, **await rts.izin_aksi(ctx.user)}
+
+
 async def allowed_kinds(user: Dict[str, Any]) -> List[Dict[str, Any]]:
     from dependencies import has_permission
     out = []

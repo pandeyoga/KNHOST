@@ -433,8 +433,8 @@ async def test_bukti_saja_lalu_selesai_hasil_tersimpan_menyebut_pengecualian(kli
     g = (await klien.get(f"/api/outbound/so/{cm['so']}/loading-check?warehouse_id={GUDANG}", headers=kepala_admin)).json()
     assert g["last_result"]["excluded_count"] == 1 and g["last_result"]["nearby_count"] == 1, g["last_result"]
     assert [(w["warehouse_id"], w["excluded_count"], w["nearby_count"]) for w in g["by_warehouse"]] == [(GUDANG, 1, 1)]
-    from services.roll_timeline_service import roll_timeline
-    muat = [e["label"] for e in (await roll_timeline(cm["roll"], [KSC]))["events"] if e["kind"] == "loading"]
+    from services.roll_timeline_service import roll_info
+    muat = [e["title"] for e in (await roll_info(cm["roll"], entity_ids=[KSC]))["events"] if e["kind"] == "loading"]
     assert muat and "BERSIH · 1 dikeluarkan operator" in muat[0], muat
 
 
@@ -447,8 +447,8 @@ async def test_selesai_tanpa_pengecualian_jumlah_nol(klien, hh, db):
     lc = (await db.sales_orders.find_one({"id": cm["so"]}, {"_id": 0}))["loading_checks"][GUDANG]
     assert (lc["excluded_count"], lc["nearby_count"], lc["excluded"]) == (0, 0, [])
     assert (lc["rejected_exclusion_count"], lc["rejected_exclusions"]) == (0, []) and "rejected_exclusions_overflow" not in lc
-    from services.roll_timeline_service import roll_timeline
-    muat = [e["label"] for e in (await roll_timeline(cm["roll"], [KSC]))["events"] if e["kind"] == "loading"]
+    from services.roll_timeline_service import roll_info
+    muat = [e["title"] for e in (await roll_info(cm["roll"], entity_ids=[KSC]))["events"] if e["kind"] == "loading"]
     assert muat and "dikeluarkan" not in muat[0] and "ditolak" not in muat[0] and "BERSIH" in muat[0], muat
 
 
@@ -500,8 +500,8 @@ async def test_pengecualian_ditolak_lalu_selesai_tidak_bersih(klien, kepala_admi
     assert lc["rejected_exclusions"][0]["error"] and lc["rejected_exclusions"][0]["at"]
     g = (await klien.get(f"/api/outbound/so/{cm['so']}/loading-check?warehouse_id={GUDANG}", headers=kepala_admin)).json()
     assert g["last_result"]["rejected_exclusion_count"] == 1 and g["by_warehouse"][0]["rejected_exclusion_count"] == 1, g
-    from services.roll_timeline_service import roll_timeline
-    muat = [e["label"] for e in (await roll_timeline(cm["roll"], [KSC]))["events"] if e["kind"] == "loading"]
+    from services.roll_timeline_service import roll_info
+    muat = [e["title"] for e in (await roll_info(cm["roll"], entity_ids=[KSC]))["events"] if e["kind"] == "loading"]
     assert muat and "ADA SELISIH · 1 pengecualian ditolak ERP" in muat[0], muat
 
 

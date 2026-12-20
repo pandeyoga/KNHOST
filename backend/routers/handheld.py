@@ -395,6 +395,13 @@ async def lookup(request: Request, code: str = Query(..., min_length=1, max_leng
     return await tags.lookup(ctx, code)
 
 
+@router.get("/rolls/{roll_id}/info")
+async def roll_info(roll_id: str, request: Request) -> Dict[str, Any]:
+    """ADAPTASI P3 — Info roll C5 (kartu + Riwayat + Dokumen + izin tombol); hanya membaca, tidak mencatat pindai."""
+    ctx = await core.context(request, ("wms", "view"))
+    return await core.roll_info(ctx, roll_id)
+
+
 @router.get("/untagged")
 async def untagged(request: Request, warehouse_id: str = "", limit: int = 300) -> Dict[str, Any]:
     ctx = await core.context(request, ("wms", "view"))

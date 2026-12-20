@@ -88,7 +88,7 @@ async def main():
           now_scan.status_code == 200 and ls2.get("bin_id") == "B-07" and old.status_code == 200 and ls3.get("bin_id") == "B-07"
           and db.roll_scans.count_documents({"roll_id": fx["id"]}) == 3, f"{ls2} → {ls3}")
     tl = await admin.get(f"/inventory/rolls/{fx['id']}/journey-timeline")
-    check("timeline memuat 'bin A-01-03' pada event scan", tl.status_code == 200 and any("bin A-01-03" in e.get("label", "") for e in tl.json().get("events", [])))
+    check("timeline memuat 'rak A-01-03' pada event scan", tl.status_code == 200 and any("rak A-01-03" in e.get("to", "") for e in tl.json().get("events", []) if e.get("kind") == "scan"))
     bad = await admin.post("/rfid/roll-scans", json={"code": "TIDAK-ADA-XYZ"})
     check("roll-scans kode tak dikenal → 404 CODE_UNKNOWN", bad.status_code == 404 and "CODE_UNKNOWN" in bad.text)
     db.roll_scans.delete_many({"roll_id": fx["id"]}); db.inventory_rolls.delete_one({"id": fx["id"]}); db.idempotency_keys.delete_many({"key": k})
