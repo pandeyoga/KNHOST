@@ -231,7 +231,8 @@ Ledger: `C:\KN\printer-lab\data\CP30EN-LAB-1\ledger.sqlite3`. Perilaku yang waja
 
 ## 7. Job uji — satu label per job selama kalibrasi
 
-*Tag RFID → Cetak & Verifikasi* → gudang lab → centang **1 roll** → **Print Job (1)**. Satu label per job supaya tiap
+*Tag RFID → Cetak & Verifikasi* → gudang lab → centang **1 roll** → **Cetak label RFID (1)** → periksa dialog konfirmasi
+(printer tujuan & statusnya, pratinjau label) → **Cetak 1 label RFID**. Satu label per job supaya tiap
 perubahan profil diuji di job baru. Amati di *Antrean Printer*: status job, bukti per label (sumber, EPC baca balik,
 detail), kartu kesehatan printer/connector; di log connector: `klaim job …`, `label …: cetak=… encode=…`. Catat waktu
 dari klaim sampai hasil (mode `hs` dengan `^HV`: ± 1–3 dtk; tanpa `^HV`: ± 3,5 dtk "tidak pasti"; mode `none`:
@@ -257,6 +258,11 @@ Hasil yang mungkin per label RFID:
   juga muncul di C5 *Verifikasi cetak*; label itu tampil sebagai **periksa**. Pindai dengan C5 → EPC yang terbaca
   perangkat menjadi bukti → di web *Antrean Printer → Perlu tindak lanjut → Tinjau* → **Tercetak & chip terbaca**
   (keputusan operator, tidak otomatis). EPC yang diketik/ditempel manual **bukan** bukti.
+- **"Tandai Tercetak" (aturan baru, paket RFID A–D 20 Des 2026):** untuk job **tag RFID** hanya dengan izin
+  persetujuan gudang (`wms.approve`), dengan konfirmasi + alasan, dan **ditolak `409 PRINTER_ACTIVE`** selama printer RFID
+  gudang itu ber-connector aktif (terlihat ≤ 5 mnt) — biarkan printer mencetak & membaca balik chip; untuk menghentikan
+  label pakai *Batalkan label menunggu*. Hanya bila connector mati (mis. dicetak di printer lain) tombol muncul; tag tetap
+  `pending_print` sampai EPC terbaca C5. Job Label QR / cetak ulang teks: izin pindai seperti dulu.
 - Label **gagal** / VOID → musnahkan; di ERP *Cetak ulang dengan EPC baru* bila roll masih butuh label. Label yang
   buktinya `never_sent` ("label TIDAK dikirim ke printer") memang tidak pernah sampai ke printer — chip tidak ditulis.
 - **Mode `none`: sebelum "Cetak ulang dengan EPC baru", kosongkan buffer printer** (matikan-nyalakan printer, atau
