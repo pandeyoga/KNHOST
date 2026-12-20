@@ -24,6 +24,7 @@ import { formatQty } from "./inventory/inventoryConstants";
 /** Warna titik linimasa per jenis kejadian (token `kn-*`). */
 const KIND_DOT = {
   acquired: "bg-kn-action", movement: "bg-kn-neutral", correction: "bg-kn-warning-text", status: "bg-kn-action",
+  cut: "bg-kn-warning-text",
   tag: "bg-kn-special-text", print: "bg-kn-special-text", verify: "bg-kn-special-text", putaway: "bg-kn-success-solid",
   gate: "bg-kn-danger", scan: "bg-kn-action", loading: "bg-kn-special-text", qc: "bg-kn-success-solid",
   hold: "bg-kn-warning-text",
@@ -34,7 +35,8 @@ const DOC_DOMAIN = {
   print_job: "print_job", delivery_note: "delivery", parent_roll: "roll", child_roll: "roll",
 };
 
-const signed = (q, unit) => `${q > 0 ? "+" : "−"}${formatQty(Math.abs(q))} ${unit || ""}`.trim();
+/** Qty bertanda: +/− untuk masuk/keluar, tanpa tanda untuk 0 (bukan "−0"). */
+const signed = (q, unit) => `${q > 0 ? "+" : q < 0 ? "−" : ""}${formatQty(Math.abs(q))} ${unit || ""}`.trim();
 const route = (e) => (e.from && e.to ? `${e.from} → ${e.to}` : e.from || e.to || "");
 
 function RollCard({ roll }) {
@@ -89,7 +91,7 @@ function Events({ events, unit }) {
           <div className="flex items-baseline justify-between gap-2">
             <p className="text-fs-13 font-semibold leading-snug">{e.title}</p>
             {e.qty_delta !== null && e.qty_delta !== undefined && (
-              <span className={`shrink-0 text-fs-13 font-semibold tabular-nums ${e.qty_delta < 0 ? "text-kn-danger-text" : "text-kn-success-text"}`}
+              <span className={`shrink-0 text-fs-13 font-semibold tabular-nums ${e.qty_delta < 0 ? "text-kn-danger-text" : e.qty_delta > 0 ? "text-kn-success-text" : "text-kn-text-2"}`}
                 data-testid={`roll-journey-ev-${i}-qty`}>{signed(e.qty_delta, unit)}</span>
             )}
           </div>
@@ -115,7 +117,8 @@ function Documents({ documents }) {
             <p className="text-fs-13 font-semibold">{d.number}</p>
             <p className="text-fs-12 text-kn-text-2">{d.label}</p>
           </div>
-          {d.status && <StatusBadge status={d.status} domain={DOC_DOMAIN[d.type]} />}
+          {/* label status dari server (`status_label`, sama dengan C5); nada & ikon dari kosakata layar */}
+          {d.status && <StatusBadge status={d.status} domain={DOC_DOMAIN[d.type]} label={d.status_label || undefined} />}
         </li>
       ))}
     </ul>

@@ -20,7 +20,8 @@ const INFO = {
     label_outdated: true, parent_roll_no: "", hold: {}, journey_stage_label: "—", last_scan: null,
   },
   documents: [
-    { type: "so", id: "so_1", number: "SO-0007", label: "Pesanan Penjualan (SO)", status: "confirmed" },
+    { type: "so", id: "so_1", number: "SO-0007", label: "Pesanan Penjualan (SO)", status: "confirmed",
+      status_label: "Dikonfirmasi (server)" },
     { type: "transfer", id: "trn_1", number: "TRF-0001", label: "Surat Jalan Transfer", status: "dispatched" },
     { type: "child_roll", id: "roll_2", number: "RL-00026-1", label: "Potongan Roll", status: "delivered" },
   ],
@@ -31,6 +32,8 @@ const INFO = {
       qty_delta: null, from: "Tersedia", to: "Dipesan", actor: "Sistem", note: "roll dipilih untuk dokumen" },
     { at: "2026-12-20T03:00:00+00:00", kind: "movement", title: "Transfer Keluar", doc_number: "TRF-0001",
       qty_delta: -20, from: "", to: "", actor: "", note: "" },
+    { at: "2026-12-20T04:00:00+00:00", kind: "correction", title: "Koreksi Data Roll", doc_number: "",
+      qty_delta: 0, from: "LOT 7", to: "LOT 8", actor: "", note: "salah lot" },
   ],
   can_correct: true, can_reprint: true,
 };
@@ -65,13 +68,15 @@ test("kartu roll + tab Riwayat: judul katalog, nomor dokumen, qty bertanda, labe
   expect(tid("roll-journey-head").textContent).not.toContain("roll_1");
   expect(tid("roll-journey-actions")).not.toBeNull();   // tempat tombol P4
   const ev = tid("roll-journey-events");
-  expect(ev.querySelectorAll("li")).toHaveLength(3);
+  expect(ev.querySelectorAll("li")).toHaveLength(4);
   expect(tid("roll-journey-ev-0").textContent).toContain("Barang Masuk Manual");
   expect(tid("roll-journey-ev-0").textContent).toContain("BMM-2612-0007 · Siti Gudang");
   expect(tid("roll-journey-ev-0-qty").textContent).toBe("+50 yard");
   expect(tid("roll-journey-ev-1").textContent).toContain("Tersedia → Dipesan");
   expect(tid("roll-journey-ev-1-qty")).toBeNull();          // perubahan status: tanpa qty
   expect(tid("roll-journey-ev-2-qty").textContent).toBe("−20 yard");
+  expect(tid("roll-journey-ev-3-qty").textContent).toBe("0 yard");            // qty 0 tanpa tanda (bukan "−0")
+  expect(tid("roll-journey-ev-3").textContent).toContain("LOT 7 → LOT 8");
   expect(tid("roll-journey-tabs-riwayat").getAttribute("aria-selected")).toBe("true");
   expect(tid("roll-journey-docs")).toBeNull();
 });
@@ -84,6 +89,7 @@ test("tab Dokumen: dokumen terkait dengan nomor, jenis, dan status Indonesia", a
   expect(docs.querySelectorAll("li")).toHaveLength(3);
   expect(tid("roll-journey-doc-so").textContent).toContain("SO-0007");
   expect(tid("roll-journey-doc-so").textContent).toContain("Pesanan Penjualan (SO)");
+  expect(tid("roll-journey-doc-so").textContent).toContain("Dikonfirmasi (server)");   // label status dari server
   expect(tid("roll-journey-doc-transfer").textContent).toContain("TRF-0001");
   expect(tid("roll-journey-doc-child_roll").textContent).toContain("Terkirim");   // status roll anak (ranah roll)
   expect(docs.textContent).not.toMatch(/dispatched|confirmed|delivered/);

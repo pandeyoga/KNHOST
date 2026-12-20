@@ -192,6 +192,105 @@ async def test_kueri_berkelompok_tanpa_n_plus_1(db, monkeypatch):
     assert max(hitung.values()) == 1, hitung
 
 
+# ── Tindak lanjut tinjauan Task 5 ────────────────────────────────────────────────────────────────────────────────
+async def test_sumber_mentah_tidak_bocor(db):
+    """`source_document`/rujukan status yang tidak dikenali: id yang sudah teresolusi → nomornya; nomor manusia → apa
+    adanya (PT lain → "dokumen PT lain"); id teknis tanpa awalan terdaftar / kode status / `ref_no` jenis tak dikenal →
+    "dokumen lain" — tidak pernah id teknis. Pasangan `ref_type`/`ref_id` penulis retur dibaca."""
+    import re
+    from services.roll_service import dispatch_wh_transfer_rolls, reserve_rolls_for_wh_transfer
+    asal, tujuan = await _gudang(db), await _gudang(db)
+    roll = await _roll(db, asal)
+    trf = "trf_adp5" + uuid.uuid4().hex[:8]                       # awalan `trf_` tidak ada di peta awalan
+    await db.warehouse_transfers.insert_one({"id": trf, "code": "TRF-ADP5-09", "entity_id": KSC, "status": "dispatched",
+                                             "source_warehouse_id": asal, "dest_warehouse_id": tujuan})
+    await reserve_rolls_for_wh_transfer(roll["product_id"], asal, KSC, 50, trf, roll_ids=[roll["id"]])
+    await dispatch_wh_transfer_rolls(trf)                          # source_document = id transfer mentah
+    pret = _id("pret")
+    await db.purchase_returns.insert_one({"id": pret, "number": "PRET-ADP5-01", "entity_id": KSC, "status": "approved"})
+    base = {"product_id": roll["product_id"], "warehouse_id": asal, "owner_entity_id": KSC, "roll_id": roll["id"],
+            "quantity": 0, "unit": "yard"}
+    await db.inventory_movements.insert_many([
+        {**base, "id": _id("mov"), "movement_type": "repair_send", "source_document": "ro_0123456789ab",
+         "timestamp": "2026-12-21T01:00:00+00:00"},
+        {**base, "id": _id("mov"), "movement_type": "hold", "source_document": "available",
+         "timestamp": "2026-12-21T01:01:00+00:00"},
+        {**base, "id": _id("mov"), "movement_type": "goods_back", "source_document": "PO-LAMA-0001",
+         "timestamp": "2026-12-21T01:02:00+00:00"},
+        {**base, "id": _id("mov"), "movement_type": "goods_back", "source_document": "SO-PT-LAIN-01",
+         "owner_entity_id": "ent_kanda", "timestamp": "2026-12-21T01:03:00+00:00"},
+        {**base, "id": _id("mov"), "movement_type": "return_out", "quantity": -1, "ref_type": "purchase_return",
+         "ref_id": pret, "source_document": "PRET-ADP5-01", "timestamp": "2026-12-21T01:04:00+00:00"},
+    ])
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$push": {"status_history": {
+        "status": "in_transit_transfer", "from": "in_transit_transfer", "timestamp": "2026-12-21T01:05:00+00:00",
+        "user": "Uji", "ref_type": "lot", "ref_id": "lot_0123456789ab", "ref_no": "LOT-PT-LAIN-77"}}})
+    info = await _info(roll["id"])
+    nomor = {e["title"]: e["doc_number"] for e in info["events"] if e["kind"] == "movement"}
+    assert nomor["Transfer Keluar"] == "TRF-ADP5-09", nomor          # id mentah yang sudah teresolusi via status
+    assert nomor["Kirim Perbaikan"] == "dokumen lain" and nomor["Tahan Stok"] == "dokumen lain", nomor
+    lama = [e["doc_number"] for e in info["events"] if e["title"] == "Barang Kembali"]
+    assert lama == ["PO-LAMA-0001", "dokumen PT lain"], lama
+    assert nomor["Retur Keluar"] == "PRET-ADP5-01"
+    assert _docs(info, "return")["PRET-ADP5-01"]["id"] == pret
+    assert [e["doc_number"] for e in info["events"] if e["kind"] == "status"][-1] == "dokumen lain"
+    teks = str(info)
+    assert "LOT-PT-LAIN-77" not in teks and "SO-PT-LAIN-01" not in teks and "ro_0123456789ab" not in teks
+    for e in info["events"]:
+        assert not re.match(r"^[a-z][a-z0-9]*_[0-9a-f]{6,}", e["doc_number"]), e
+
+
+async def test_potong_riwayat_induk_anak(db):
+    """Ambil sebagian (tanpa mutasi di induk): induk "Dipotong → <anak> (20 yard)" −20 sehingga riwayatnya menjelaskan
+    50 → 30; anak "Asal: dipotong dari <induk>" +20 (bukan asal BMM induk)."""
+    from services.roll_service import reserve_specific_rolls
+    induk = await _roll(db)
+    anak = (await reserve_specific_rolls([{"roll_id": induk["id"], "take_qty": 20}],
+                                         {"type": "manual_issue", "id": "bkm_adp5_2", "number": "BKM-2612-0006"}))[0]
+    info = await _info(induk["id"])
+    potong = [e for e in info["events"] if e["kind"] == "cut"]
+    assert [(e["title"], e["qty_delta"], e["to"]) for e in potong] == [
+        (f"Dipotong → {anak['roll_no']} (20 yard)", -20, anak["roll_no"])], potong
+    assert sum(e["qty_delta"] or 0 for e in info["events"]) == info["roll"]["length_remaining"] == 30
+    info_anak = await _info(anak["id"])
+    asal = [e for e in info_anak["events"] if e["kind"] in ("cut", "acquired")]
+    assert [(e["kind"], e["title"], e["qty_delta"]) for e in asal] == [
+        ("cut", f"Asal: dipotong dari {induk['roll_no']}", 20)], asal
+
+
+async def test_mutasi_terbaru_yang_dipakai(db, monkeypatch):
+    """Batas mutasi per roll memakai yang TERBARU (bukan yang tertua), lalu ditampilkan urut naik."""
+    from services import roll_timeline_service as rts
+    monkeypatch.setattr(rts, "MUTASI_MAKS", 3)
+    roll = await _roll(db)
+    await db.inventory_movements.insert_many([
+        {"id": _id("mov"), "movement_type": "hold", "quantity": 0, "roll_id": roll["id"], "product_id": roll["product_id"],
+         "owner_entity_id": KSC, "reason": f"ke-{i}", "timestamp": f"2027-01-0{i}T01:00:00+00:00"} for i in range(1, 7)])
+    catatan = [e["note"] for e in (await _info(roll["id"]))["events"] if e["kind"] == "movement"]
+    assert catatan == ["ke-4", "ke-5", "ke-6"], catatan
+
+
+async def test_status_label_dokumen(db):
+    """Setiap dokumen membawa `status_label` Indonesia dari server (C5 tidak butuh kosakata kedua); `status` tetap."""
+    from services.roll_service import reserve_specific_rolls
+    induk = await _roll(db)
+    so = await _so(db, "SO-ADP5-L")
+    await reserve_specific_rolls([{"roll_id": induk["id"], "take_qty": 10}],
+                                 {"type": "manual_issue", "id": "bkm_adp5_3", "number": "BKM-2612-0007"})
+    await reserve_specific_rolls([{"roll_id": induk["id"], "take_qty": 5}], {"type": "sales_order", "id": so})  # panjang
+    await db.rfid_print_jobs.insert_one({"id": _id("rpj"), "job_number": "PJ-ADP5-L", "owner_entity_id": KSC,
+                                         "status": "printed", "created_at": "2026-12-02T01:00:00+00:00",
+                                         "items": [{"roll_id": induk["id"]}]})
+    info = await _info(induk["id"])
+    for d in info["documents"]:
+        assert "status" in d and "status_label" in d, d
+        if d["status"]:
+            assert d["status_label"] and d["status_label"] != d["status"], d
+    assert _docs(info, "print_job")["PJ-ADP5-L"]["status_label"] == "Tercetak"
+    assert {d["status_label"] for d in info["documents"] if d["type"] == "child_roll"} == {"Dipesan"}
+    assert _docs(info, "so")["SO-ADP5-L"]["status_label"] == "Dikonfirmasi"   # reservasi panjang (length_reservations)
+
+
 async def test_di_luar_cakupan_none(db):
     roll = await _roll(db, entitas="ent_kanda")
     assert await _info(roll["id"]) is None, "PT lain"

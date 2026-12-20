@@ -45,6 +45,7 @@ HOLD_LABEL = {"hold": "Ditahan", "release": "Tahanan dilepas", "release_inspecti
 ACQ_LABEL = {"inbound": "Diterima dari pembelian", "return": "Masuk kembali dari retur penjualan",
              "transfer": "Pindah kepemilikan dari PT lain"}
 PINDAI_MAKS = 15   # gate & pindai HP: tetap dibatasi seperti sebelumnya
+MUTASI_MAKS = 2000   # mutasi per roll: yang TERBARU
 
 # ── Dokumen terkait ─────────────────────────────────────────────────────────────────────────────────────────────────
 #: kunci rujukan (jenis yang DITULIS kode di `ref_type` / `source_doc_type` / `reserved_ref.type`) →
@@ -88,6 +89,18 @@ _EXTRA_PROJ = {"cycle_count_sessions": ("mode",), "warehouse_transfers": ("trans
                "sales_orders": ("loading_check",), "inventory_rolls": ("length_remaining", "unit"),
                "goods_receipts": ("created_at",)}
 PT_LAIN = "dokumen PT lain"
+#: rujukan yang tidak bisa dibaca (id teknis tanpa awalan terdaftar, kode status, jenis rujukan tak dikenal): label
+#: netral — tidak pernah id teknis, dan tidak menyebut nomor yang mungkin milik riwayat PT lain.
+LAIN = "dokumen lain"
+_ID_TEKNIS = re.compile(r"^[a-z][a-z0-9]*_[0-9a-f]{6,}$")
+
+
+def _tampak_nomor(teks: str) -> bool:
+    """Nomor manusia ("PO-00001", "KSC/SMP-00001"), bukan id teknis (`ro_ab12…`) atau kode (`initial_stock`)."""
+    t = (teks or "").strip()
+    if not t or _ID_TEKNIS.match(t):
+        return False
+    return any(c.isupper() for c in t) or (any(c.isdigit() for c in t) and any(c in "-/" for c in t))
 
 
 def _kunci(jenis: Any, doc_id: Any) -> str:
@@ -109,12 +122,14 @@ class _Rujukan:
         self.per_nomor: Dict[Tuple[str, str], Set[str]] = {}            # (koleksi, field) → nomor (data lama)
         self.doc: Dict[Tuple[str, str], Dict[str, Any]] = {}            # (kunci, id) → dokumen tersimpan
         self.nomor_ke: Dict[Tuple[str, str], Tuple[str, str]] = {}      # (koleksi, nomor) → (kunci, id)
+        self.per_id: Dict[str, Tuple[str, str]] = {}                    # id dokumen → kunci pertama
 
     def tambah(self, jenis: Any, doc_id: Any, nomor: Any = "") -> Optional[Tuple[str, str]]:
         k = _kunci(jenis, doc_id)
         if not k:
             return None
         key = (k, str(doc_id))
+        self.per_id.setdefault(key[1], key)
         if nomor and not self.calon.get(key):
             self.calon[key] = str(nomor)
         else:
@@ -123,6 +138,7 @@ class _Rujukan:
 
     def tambah_dok(self, kunci: str, doc: Dict[str, Any]) -> Tuple[str, str]:
         key = (kunci, str(doc.get("id")))
+        self.per_id.setdefault(key[1], key)
         self.calon.setdefault(key, "")
         self.doc[key] = doc
         return key
@@ -131,6 +147,11 @@ class _Rujukan:
         """Rujukan dokumen satu mutasi: field baku (penulis baru) → id teknis → nomor lama berawalan."""
         if m.get("source_doc_type") and m.get("source_doc_id"):
             key = self.tambah(m["source_doc_type"], m["source_doc_id"], m.get("source_document") or "")
+            if key:
+                return key
+        if m.get("ref_type") and m.get("ref_id"):   # penulis retur: `ref_type`/`ref_id` + nomor di `source_document`
+            src = str(m.get("source_document") or "")
+            key = self.tambah(m["ref_type"], m["ref_id"], src if _tampak_nomor(src) else "")
             if key:
                 return key
         ref = mlabel.doc_ref_of(m.get("source_document"))
@@ -190,6 +211,19 @@ class _Rujukan:
             return self.calon[key]
         return f"{self.label(key)} {mlabel.DELETED_LABEL}"
 
+    def nomor_lain(self, raw: Any, pemilik: str = "") -> str:
+        """Nomor tampil untuk rujukan yang TIDAK dikenali jenisnya: id yang sudah teresolusi di rujukan lain roll ini
+        → nomornya; nomor manusia milik PT penonton → apa adanya; selain itu label netral (tidak pernah id teknis)."""
+        teks = str(raw or "").strip()
+        if not teks:
+            return ""
+        key = self.per_id.get(teks.split(":", 1)[0])
+        if key:
+            return self.nomor(key)
+        if pemilik and pemilik not in self.pt:
+            return PT_LAIN
+        return teks if _tampak_nomor(teks) else LAIN
+
     def label(self, key: Tuple[str, str]) -> str:
         if self.jenis(key) == "registration":
             return _SUMBER["initial_registration"][3]
@@ -203,12 +237,37 @@ class _Rujukan:
                 continue
             t, d = self.jenis(key), self.doc.get(key) or {}
             dt = _SUMBER[key[0]][2]
+            status = str(d.get("status") or "")
             row = {"type": t, "id": key[1], "number": self.nomor(key), "label": self.label(key),
-                   "status": str(d.get("status") or ""),
+                   "status": status, "status_label": _status_label(t, _SUMBER[key[0]][1], status),
                    "link": refs.link_of(dt, d) if (dt and d) else None}
             out.setdefault((t, key[1]), row)     # unik per (type, id): kunci rujukan berbeda bisa ke dokumen sama
         urut = {t: i for i, t in enumerate(URUTAN_JENIS)}
         return sorted(out.values(), key=lambda r: (urut.get(r["type"], 99), r["number"]))
+
+
+def _status_label(jenis: str, koleksi: str, status: str) -> str:
+    """Label Indonesia status dokumen (ERP & C5 memakai teks yang sama): peta status modul pemiliknya bila ada, selain
+    itu kosakata status dokumen umum `pdf_engine.status_label` (sejalan `frontend/src/utils/docStatus.js`)."""
+    if not status:
+        return ""
+    if jenis in ("parent_roll", "child_roll"):
+        return roll_state.label(status)
+    peta: Dict[str, str] = {}
+    if jenis == "print_job":
+        from services.rfid_print_service import JOB_STATUS_LABEL as peta
+    elif jenis == "registration":
+        from services.initial_registration_service import STATUS_LABEL as peta
+    elif jenis == "so":
+        from services.so_tracker_service import STATUS_LABEL as peta
+    elif jenis in ("transfer", "putaway_order"):   # kosakata tugas C5 (transfer & Perintah Simpan)
+        from services.handheld_tasks import STATUS_LABEL as peta
+    elif jenis == "interco":
+        from services.interco_service import STATUS_LABEL as peta
+    elif koleksi == "interco_returns":
+        from services.interco_return_service import STATUS_LABEL as peta
+    from services.pdf_engine import status_label
+    return peta.get(status) or status_label(status)
 
 
 def _proyeksi(coll: str, *more: str) -> Dict[str, int]:
@@ -331,8 +390,8 @@ async def _muat_penunjuk(rj: _Rujukan, roll: Dict[str, Any]) -> Dict[str, Any]:
                  # mutasi reservasi lama (`record_reservation_movements`): satu baris → "r1,r2,…"
                  {"product_id": roll.get("product_id"), "movement_type": "reservation",
                   "roll_id": {"$regex": f"(^|,){re.escape(roll_id)}(,|$)"}}]},
-        {"_id": 0}).sort("timestamp", 1).to_list(2000)
-    movs = [m for m in movs if _milik_roll(m, roll_id)]
+        {"_id": 0}).sort("timestamp", -1).limit(MUTASI_MAKS).to_list(MUTASI_MAKS)
+    movs = [m for m in reversed(movs) if _milik_roll(m, roll_id)]   # 2000 TERBARU, ditampilkan urut naik
     mov_keys = [rj.dari_mutasi(m) for m in movs]
     jobs = await db.rfid_print_jobs.find({"items.roll_id": roll_id}, {
         "_id": 0, "id": 1, "job_number": 1, "status": 1, "owner_entity_id": 1, "created_at": 1, "created_by": 1,
@@ -345,9 +404,18 @@ async def _muat_penunjuk(rj: _Rujukan, roll: Dict[str, Any]) -> Dict[str, Any]:
         "created_at": 1, "dispatched_at": 1, "confirmed_at": 1, "items": 1}).to_list(100)
     for pa in pas:
         rj.tambah_dok("putaway_order", {k: v for k, v in pa.items() if k != "items"})
-    async for a in db.inventory_rolls.find({"parent_roll_id": roll_id}, {
-            "_id": 0, "id": 1, "roll_no": 1, "status": 1, "owner_entity_id": 1, "length_remaining": 1, "unit": 1}):
+    anak = await db.inventory_rolls.find({"parent_roll_id": roll_id}, {
+        "_id": 0, "id": 1, "roll_no": 1, "status": 1, "owner_entity_id": 1, "length_remaining": 1, "length_initial": 1,
+        "unit": 1, "created_at": 1}).to_list(500)
+    for a in anak:
         rj.tambah_dok("child_roll", a)
+    # qty saat dipotong = length_initial anak + Σ length_initial cucunya (pola potong: length_initial roll yang dipotong
+    # ikut berkurang — roll_service.reserve_specific_rolls & kawan-kawan)
+    cucu: Dict[str, float] = {}
+    if anak:
+        async for c in db.inventory_rolls.find({"parent_roll_id": {"$in": [a["id"] for a in anak]}},
+                                               {"_id": 0, "parent_roll_id": 1, "length_initial": 1}):
+            cucu[c["parent_roll_id"]] = cucu.get(c["parent_roll_id"], 0.0) + float(c.get("length_initial") or 0)
     await rj.resolusi()
     so_ids = sorted(i for (k, i) in rj.calon if k == "sales_order")
     if so_ids:
@@ -361,18 +429,56 @@ async def _muat_penunjuk(rj: _Rujukan, roll: Dict[str, Any]) -> Dict[str, Any]:
                                                     _proyeksi("interco_transactions", "pair_id")):
             if t.get("entity_id") in rj.pt:     # kembaran milik PT penonton (penjual / pembeli)
                 rj.tambah_dok("interco_transaction", t)
-    return {"movs": movs, "mov_keys": mov_keys, "jobs": jobs, "pas": pas}
+    for a in anak:
+        a["_qty_potong"] = round(float(a.get("length_initial") or 0) + cucu.get(a["id"], 0.0), 4)
+    return {"movs": movs, "mov_keys": mov_keys, "jobs": jobs, "pas": pas, "anak": anak}
+
+
+def _angka(q: Any) -> str:
+    try:
+        return f"{float(q):g}".replace(".", ",")
+    except (TypeError, ValueError):
+        return "0"
+
+
+def _ev_potong(roll: Dict[str, Any], anak: List[Dict[str, Any]], rj: _Rujukan, parent_key: Optional[Tuple[str, str]]):
+    """Potong roll (keluar/pesan sebagian, transfer sebagian, retur sebagian …) tidak selalu menulis mutasi di induk:
+    induk mendapat "Dipotong → <anak> (<qty> <unit>)" (qty berkurang), anak "Asal: dipotong dari <induk>"."""
+    ev = []
+    for a in anak:
+        if not rj.dalam_pt(("child_roll", a["id"])):
+            continue
+        q, no = a.get("_qty_potong") or 0, a.get("roll_no") or "roll anak"
+        ev.append(_ev(a.get("created_at"), "cut", f"Dipotong → {no} ({_angka(q)} {a.get('unit') or roll.get('unit') or ''})"
+                      .replace(" )", ")"), qty_delta=round(-q, 4) if q else None, to=no))
+    if parent_key:
+        induk = rj.nomor(parent_key)
+        q = round(float(roll.get("length_initial") or 0) + sum(a.get("_qty_potong") or 0 for a in anak), 4)
+        ev.append(_ev(roll.get("created_at"), "cut", f"Asal: dipotong dari {induk}", qty_delta=q or None, frm=induk))
+    return ev
 
 
 def _ev_asal(roll: Dict[str, Any], movs: List[Dict[str, Any]], rj: _Rujukan, key: Optional[Tuple[str, str]]):
     acq = roll.get("acquired") or {}
     via = acq.get("via", "")
-    # roll yang lahir lewat `create_inbound_roll` punya mutasi berjenis = asalnya: cukup satu baris (mutasi bernomor)
-    if not acq or any((m.get("movement_type") or "") == via and m.get("roll_id") == roll["id"] for m in movs):
+    # roll yang lahir lewat `create_inbound_roll` punya mutasi berjenis = asalnya: cukup satu baris (mutasi bernomor);
+    # potongan mewarisi `acquired` induknya — asalnya = event potong (`_ev_potong`)
+    if not acq or roll.get("parent_roll_id") or any(
+            (m.get("movement_type") or "") == via and m.get("roll_id") == roll["id"] for m in movs):
         return []
     judul = ACQ_LABEL.get(via) or (movement_catalog.info(via)["label"] if via in movement_catalog.MOVEMENT_TYPES
                                    else "Asal roll lain")
     return [_ev(acq.get("date"), "acquired", f"Asal roll: {judul}", doc_number=rj.nomor(key))]
+
+
+def _nomor_rujukan_lain(h: Dict[str, Any], rj: _Rujukan) -> str:
+    """Entri status berujukan jenis tak dikenal (`lot`, `qc_inspection`, `manual`, teks `ref` …): id yang sudah teresolusi
+    → nomornya; selain itu label netral — `ref_no` tidak ditampilkan (bisa riwayat PT lain)."""
+    rid = h.get("ref_id") or h.get("ref") or ""
+    key = rj.per_id.get(str(rid).split(":", 1)[0]) if rid else None
+    if key:
+        return rj.nomor(key)
+    return LAIN if (rid or h.get("ref_no")) else ""
 
 
 def _ev_status(riwayat: List[Dict[str, Any]], keys: List[Optional[Tuple[str, str]]], rj: _Rujukan):
@@ -382,7 +488,7 @@ def _ev_status(riwayat: List[Dict[str, Any]], keys: List[Optional[Tuple[str, str
         ev.append(_ev(h.get("timestamp"), "status",
                       f"Status {roll_state.label(frm)} → {roll_state.label(to)}" if frm
                       else f"Status awal {roll_state.label(to)}",
-                      doc_number=rj.nomor(key) if key else (h.get("ref_no") or ""),
+                      doc_number=rj.nomor(key) if key else _nomor_rujukan_lain(h, rj),
                       frm=roll_state.label(frm) if frm else "", to=roll_state.label(to),
                       actor=h.get("user") or "", note=h.get("note") or ""))
     return ev
@@ -438,7 +544,8 @@ def _ev_mutasi(movs: List[Dict[str, Any]], keys: List[Optional[Tuple[str, str]]]
             no = rj.nomor(hit) if hit else ref["number"]
         else:
             raw = str(m.get("source_document") or "")
-            no = "" if raw.startswith("putaway:") else raw   # place_roll lama: asal → tujuan di field rak
+            # place_roll lama: asal → tujuan ada di field rak; selain itu nomor manusia / teresolusi / label netral
+            no = "" if raw.startswith("putaway:") else rj.nomor_lain(raw, m.get("owner_entity_id") or "")
         if no and ref.get("step"):   # `mko_…:2` → "MKO-00001 · langkah 2" (pola movement_label_service)
             no = f"{no} · langkah {ref['step']}" if ref.get("id") else f"{no} · {ref['step']}"
         frm = m.get("from_bin_code") or whs.get(m.get("from_warehouse_id") or "", "") or m.get("from_lot") or ""
@@ -497,9 +604,10 @@ async def roll_info(roll_id: str, *, entity_ids: List[str],
 
     prod = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0, "name": 1, "sku": 1}) or {}
     tag = await db.rfid_tags.find_one({"id": roll["rfid_tag_id"]}, {"_id": 0}) if roll.get("rfid_tag_id") else None
-    scans = await db.roll_scans.find({"roll_id": roll_id}, {"_id": 0}).sort("at", -1).to_list(PINDAI_MAKS)
-    reads = await db.rfid_reads.find({"tag_id": tag["id"]}, {"_id": 0}).sort("timestamp", -1).to_list(PINDAI_MAKS) \
-        if tag else []
+    scans = await db.roll_scans.find({"roll_id": roll_id}, {"_id": 0}).sort("at", -1).limit(PINDAI_MAKS) \
+        .to_list(PINDAI_MAKS)
+    reads = await db.rfid_reads.find({"tag_id": tag["id"]}, {"_id": 0}).sort("timestamp", -1).limit(PINDAI_MAKS) \
+        .to_list(PINDAI_MAKS) if tag else []
     ls = roll.get("last_scan") if isinstance(roll.get("last_scan"), dict) else None
     wh_ids = {roll.get("warehouse_id"), (ls or {}).get("warehouse_id")} | {s.get("warehouse_id") for s in scans} \
         | {m.get(f) for m in movs for f in ("from_warehouse_id", "to_warehouse_id")}
@@ -509,7 +617,8 @@ async def roll_info(roll_id: str, *, entity_ids: List[str],
     cetak = await rps.roll_print_history(roll)   # SATU sumber `label_outdated` (sama dengan /rfid/lookup)
 
     grn = rj.doc.get(sendiri["grn"]) if sendiri["grn"] else None
-    ev = (_ev_asal(roll, movs, rj, sendiri["acq"]) + _ev_status(sendiri["riwayat"], sendiri["hist_keys"], rj)
+    ev = (_ev_asal(roll, movs, rj, sendiri["acq"]) + _ev_potong(roll, tunjuk["anak"], rj, sendiri["parent"])
+          + _ev_status(sendiri["riwayat"], sendiri["hist_keys"], rj)
           + _ev_cetak(tag, tunjuk["jobs"], cetak) + _ev_pa(tunjuk["pas"], roll_id)
           + _ev_mutasi(movs, tunjuk["mov_keys"], rj, whs) + _ev_pindai(reads, scans, whs) + _ev_muat(roll, rj)
           + _qc_events(roll, grn, rj.nomor(sendiri["grn"]) if grn else ""))
