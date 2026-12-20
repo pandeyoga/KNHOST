@@ -13,6 +13,9 @@ Aturan radio pemilik (20 Des 2026, "Bebas sampai 30 dBm dengan peringatan"):
   → peringatan dengan perkiraan EIRP = dBm + gain antena − rugi kabel; alasan ≥ 10 huruf WAJIB; audit lama → baru.
 * region hanya dari tabel kode SDK; selain 63 (terbukti uji meja) → peringatan + alasan wajib; kode lain ditolak.
 * cek sambungan antena `warn` / layanan UHF bawaan `warn` → alasan wajib.
+* review A–D (M-5/M-6): perubahan terhadap versi aktif — pindah ke "reader menyetel radio" (`radio.apply`), ubah nilai
+  pada profil hanya-memeriksa, photo-eye dimatikan / input atau keadaan aktif diganti, batas daya yang sengaja < 16
+  dinaikkan → alasan wajib. Profil 0.4 tidak pernah diam-diam menjadi `apply: true`.
 Agent TIDAK diubah (telemetry `platform_health.radio_setup` sudah membawa baca-balik per butir). Logika keputusan gate
 tidak disentuh.
 """
@@ -59,7 +62,9 @@ REGIONS = (
 REGION_BY_CODE = {r['code']: r for r in REGIONS}
 CHECK_LABEL = {'block': 'Blokir (bawaan)', 'warn': 'Peringatan saja'}
 BUILTIN_LABEL = {'block': 'Blokir (bawaan)', 'block_after_init': 'Blokir sesudah init', 'warn': 'Peringatan saja'}
-SOURCE_LABEL = {'form': 'Form pengaturan', 'config': 'Unggah JSON (teknisi)', 'restore': 'Pemulihan versi lama'}
+SOURCE_LABEL = {'form': 'Form pengaturan', 'config': 'Unggah JSON (teknisi)', 'restore': 'Pemulihan versi lama',
+                'gate_parameters': 'Parameter lintasan gate', 'profil_lab': 'Skrip lab (profil-lab)'}
+APPLY_LABEL = {True: 'ya (menyetel lalu baca-balik)', False: 'tidak (hanya memeriksa)'}
 
 
 def _d(value: Any) -> Dict[str, Any]:
@@ -144,6 +149,7 @@ def form_of(cfg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         'direction': g.get('direction'),
         'commissioned': prm.get('commissioned') is True,
         'radio_apply': bool(radio and core._agent_true(radio.get('apply'))),
+        'legacy_04': radio is None,   # profil 0.4 (expected_*): agent hanya memeriksa, tidak menyetel
         'region_code': region if core._whole(region) else None,
         'ports': ports,
         'max_conducted_dbm': cap_raw if core._whole(cap_raw) else SAFE_CAP_DBM,
@@ -249,11 +255,13 @@ def parse_form(raw: Any) -> Dict[str, Any]:
                 _bad(f'indicators.{key}', 'Indikator: keluaran 1–4 dan berbeda satu sama lain (kuning/buzzer 0 = tidak dipasang).')
             used.add(value)
             indicators[key] = value
+    if not isinstance(raw.get('radio_apply'), bool):
+        _bad('radio_apply', 'Pilih apakah reader menyetel radio ke alat (ya) atau hanya memeriksa (tidak).')
     if not isinstance(raw.get('commissioned'), bool):
         _bad('commissioned', 'Centang bila region, daya per port, dan peta antena sudah dibuktikan di unit.')
     return {'ports': ports, 'region_code': region, 'antenna_gain_dbi': gain, 'cable_loss_db': loss,
             'antenna_connect_check': check, 'builtin_action': action, 'gen2': gen2, 'photo_eye': photo,
-            'indicators': indicators, 'commissioned': raw['commissioned']}
+            'indicators': indicators, 'commissioned': raw['commissioned'], 'radio_apply': raw['radio_apply']}
 
 
 # ---------------------------------------------------------------- isian → profil versi baru
@@ -270,11 +278,15 @@ def derive(cfg: Dict[str, Any], form: Dict[str, Any], version: str) -> Dict[str,
     g['antenna_ids'] = [p['port'] for p in active]
     prm['antenna_positions'] = {p['port']: p['position'] for p in active}
     radio = prm.get('radio')
-    if not isinstance(radio, dict):   # profil 0.4 (expected_*, verifikasi saja) → 0.5: agent MENYETEL lalu baca-balik
-        radio = {'apply': True}
+    if not isinstance(radio, dict):   # profil 0.4 (expected_*) → bentuk 0.5; `apply` = PILIHAN form (bawaan tidak)
+        radio = {'apply': form['radio_apply']}   # eksplisit: false = tetap hanya memeriksa (perilaku 0.4)
         prm.pop('expected_region_code', None)
         prm.pop('expected_antenna_power_dbm', None)
         prm['radio'] = radio
+    # M-5 (review A–D) — "Reader menyetel radio" hanya berubah bila dipilih di form (tampil di perbedaan utama +
+    # peringatan APPLY_ON); profil 0.4 tidak lagi diam-diam menjadi `apply: true`.
+    if 'apply' in radio or form['radio_apply'] != core._agent_true(radio.get('apply')):
+        radio['apply'] = form['radio_apply']
     radio['region_code'] = form['region_code']
     radio['antenna_power_dbm'] = {p['port']: p['dbm'] for p in active}
     radio['max_conducted_dbm'] = derived_cap(old_cap, [p['dbm'] for p in active])
@@ -322,8 +334,39 @@ def _item(code: str, field: str, message: str, **extra) -> Dict[str, Any]:
     return {'code': code, 'field': field, 'message': message, **extra}
 
 
-def review(cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """Aturan radio pemilik atas profil (tanpa melempar): `errors` = ditolak, `warnings` = boleh dengan alasan wajib."""
+def _compare(f: Dict[str, Any], fo: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """M-5/M-6 (review A–D) — peringatan dari PERUBAHAN terhadap versi aktif (alasan wajib)."""
+    out: List[Dict[str, Any]] = []
+    if f['radio_apply'] and not fo['radio_apply']:
+        out.append(_item('APPLY_ON', 'radio_apply', 'Reader kini MENYETEL region, daya per port, dan Gen2 ke alat saat mulai '
+                         '(sebelumnya hanya memeriksa) — pastikan nilainya sudah dibuktikan di unit ini.'))
+    if not f['radio_apply']:
+        old_ports = {p['port']: p for p in fo['ports'] if p['enabled']}
+        changed = f['region_code'] != fo['region_code'] or f['gen2'] != fo['gen2'] or any(
+            p['port'] not in old_ports or old_ports[p['port']]['dbm'] != p['dbm'] for p in f['ports'] if p['enabled'])
+        if changed:
+            out.append(_item('VERIFY_ONLY_CHANGED', 'radio_apply', 'Reader hanya MEMERIKSA (tidak menyetel): region/daya/'
+                             'Gen2 baru wajib sudah terpasang di alat (mis. lewat aplikasi vendor) — bila tidak, reader '
+                             'berhenti (fail-closed) saat profil diambil. Pilih "Reader menyetel radio: ya" bila ERP yang '
+                             'harus menyetelnya.'))
+    pa, pb = fo['photo_eye'], f['photo_eye']
+    if pa['enabled'] and not pb['enabled']:
+        out.append(_item('PHOTO_EYE_OFF', 'photo_eye', 'Photo-eye dimatikan: gate memakai mode cadangan RF (lintasan dibuka '
+                         'dari bacaan, bukan sinar) — cara gate memutuskan lintasan berubah.'))
+    elif pa['enabled'] and pb['enabled'] and (pa['a'], pa['b'], pa['active_state']) != (pb['a'], pb['b'], pb['active_state']):
+        out.append(_item('SENSOR_CHANGED', 'photo_eye', f"Photo-eye diubah: A {pa['a']} → {pb['a']}, B {pa['b']} → {pb['b']}, "
+                         f"aktif saat {pa['active_state']} → {pb['active_state']} — salah kabel/polaritas membuat lintasan "
+                         'tidak terbaca atau arah terbalik.'))
+    old_cap, new_cap = fo['max_conducted_dbm'], f['max_conducted_dbm']
+    if old_cap < SAFE_CAP_DBM and new_cap > old_cap:
+        out.append(_item('CAP_RAISED', 'max_conducted_dbm', f'Batas daya konduksi naik dari {old_cap} ke {new_cap} dBm — '
+                         f'batas lama sengaja di bawah {SAFE_CAP_DBM} dBm (mis. antena ber-gain lebih tinggi).'))
+    return out
+
+
+def review(cfg: Dict[str, Any], old: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Aturan radio pemilik atas profil (tanpa melempar): `errors` = ditolak, `warnings` = boleh dengan alasan wajib.
+    `old` = versi aktif (bila ada): perubahan berisiko terhadapnya ikut diperingatkan (M-5/M-6)."""
     f = form_of(cfg)
     gain, loss = f['antenna_gain_dbi'], f['cable_loss_db']
     errors: List[Dict[str, Any]] = []
@@ -377,6 +420,10 @@ def review(cfg: Dict[str, Any]) -> Dict[str, Any]:
     if f['builtin_action'] == 'warn':
         warnings.append(_item('BUILTIN_WARN', 'builtin_action', 'Layanan UHF bawaan = peringatan saja: pembacaan tetap '
                               'dimulai walau layanan bawaan masih memegang modul radio (dua pengendali bisa berebut).'))
+    if old:
+        fo = form_of(old)
+        if fo['supported']:
+            warnings.extend(_compare(f, fo))
     eirps = [p['eirp_dbm'] for p in ports if p['eirp_dbm'] is not None]
     return {'errors': errors, 'warnings': warnings, 'needs_reason': bool(warnings), 'ports': ports,
             'max_conducted_dbm': cap, 'eirp_max_dbm': max(eirps) if eirps else None, 'antenna_gain_dbi': gain,
@@ -406,6 +453,7 @@ _COVERED = (   # jalur profil yang sudah tampil sebagai bidang form (selebihnya 
     'hardware_profile.parameters.radio.region_code', 'hardware_profile.parameters.expected_region_code',
     'hardware_profile.parameters.radio.antenna_power_dbm', 'hardware_profile.parameters.expected_antenna_power_dbm',
     'hardware_profile.parameters.radio.max_conducted_dbm', 'hardware_profile.parameters.antenna_positions',
+    'hardware_profile.parameters.radio.apply',
     'hardware_profile.parameters.agent_tuning.antenna_connect_check',
     'hardware_profile.parameters.agent_tuning.builtin_service.action',
     'hardware_profile.parameters.commissioned', 'hardware_profile.parameters.rf_estimate',
@@ -480,6 +528,8 @@ def diff(old: Optional[Dict[str, Any]], new: Dict[str, Any]) -> Dict[str, Any]:
 
     oa = a or {}
     add('region_code', 'Region', oa.get('region_code'), b['region_code'], region_label)
+    add('radio_apply', 'Reader menyetel radio ke alat', oa.get('radio_apply'), b['radio_apply'],
+        lambda v: APPLY_LABEL.get(bool(v), str(v)))
     ports_a = {p['port']: p for p in oa.get('ports', [])}
     for p in b['ports'] + [q for k, q in ports_a.items() if k not in {x['port'] for x in b['ports']}]:
         port = p['port']
@@ -525,11 +575,23 @@ def diff(old: Optional[Dict[str, Any]], new: Dict[str, Any]) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- pratinjau / terbit / pulihkan
 
-async def next_version(device: Dict[str, Any]) -> str:
-    """Nama versi dibuat server (`<kode>-r<n>-<UTC yyyymmddHHMMSS>`) — admin tidak menaikkan versi sendiri (409)."""
+async def version_prefix(device: Dict[str, Any]) -> str:
     code = re.sub(r'[^A-Za-z0-9]+', '-', str(device.get('code') or device['id'])).strip('-')[:60] or 'u300'
     n = await collection('rfid_v2_configs').count_documents({'device_id': device['id']}) + 1
-    return f"{code}-r{n}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
+    return f'{code}-r{n}'
+
+
+async def next_version(device: Dict[str, Any], wanted: Any = None) -> str:
+    """Nama versi dibuat server (`<kode>-r<n>-<UTC yyyymmddHHMMSS>`) — admin tidak menaikkan versi sendiri (409).
+    M-8 (review A–D): `wanted` = nama dari pratinjau; dipakai bila masih berawalan `<kode>-r<n berikutnya>` + stempel
+    14 digit (nama yang dilihat = nama yang terbit), selain itu 409 `VERSION_NAME_STALE` (buka pratinjau lagi)."""
+    prefix = await version_prefix(device)
+    if wanted is None:
+        return f"{prefix}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
+    if not isinstance(wanted, str) or not re.fullmatch(re.escape(prefix) + r'-\d{14}', wanted):
+        fail(409, 'VERSION_NAME_STALE', 'Nama versi dari pratinjau sudah tidak berlaku (ada versi lain terbit) — buka '
+             'pratinjau lagi.', details={'expected_prefix': prefix})
+    return wanted
 
 
 async def stored_config(device: Dict[str, Any], version: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -577,14 +639,14 @@ async def build(device: Dict[str, Any], body: Any) -> Dict[str, Any]:
         if not row:
             fail(404, 'VERSION_NOT_FOUND', f'Versi {wanted} tidak ditemukan untuk reader ini.')
         new, restored_from = copy.deepcopy(row['config']), wanted
-    new['config_version'] = await next_version(device)
+    new['config_version'] = await next_version(device, body.get('config_version'))
     new['server_time'] = now()   # wajib kontrak; dibuang lagi saat disimpan (`publish_config`)
     if current is not None and new.get('site_id') != current.get('site_id'):
         fail(400, 'IDENTITY_CHANGED', 'Situs profil berbeda dari versi aktif — agent U300 akan terkunci karena identitas '
              'berubah. Pakai identitas versi aktif.', details={'field': 'site_id'})
     core.check_config(device, new)
     return {'mode': mode, 'config': new, 'current': current, 'version': new['config_version'], 'base_version': active,
-            'restored_from': restored_from, 'review': review(new), 'changes': diff(current, new)}
+            'restored_from': restored_from, 'review': review(new, current), 'changes': diff(current, new)}
 
 
 def preview_payload(built: Dict[str, Any]) -> Dict[str, Any]:

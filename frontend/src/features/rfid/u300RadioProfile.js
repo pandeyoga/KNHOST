@@ -94,6 +94,8 @@ export function stateFromForm(f) {
     ind: Object.fromEntries([["enabled", !!f.indicators?.enabled],
       ...OUTPUTS.map(([k]) => [k, text(f.indicators?.[k] ?? 0)])]),
     commissioned: !!f.commissioned,
+    apply: !!f.radio_apply,
+    legacy: !!f.legacy_04,
     oldCap: Number.isInteger(f.max_conducted_dbm) ? f.max_conducted_dbm : 16,
     direction: f.direction,
     gateId: f.logical_gate_id,
@@ -149,14 +151,44 @@ export function toPayload(s) {
       ? { enabled: true, ...Object.fromEntries(OUTPUTS.map(([k]) => [k, whole(s.ind[k])])) }
       : { enabled: false },
     commissioned: s.commissioned,
+    radio_apply: !!s.apply,
   };
+}
+
+/** M-5/M-6 (review A–D) — peringatan dari perubahan terhadap isian awal (versi aktif), cermin `_compare` server. */
+function compareWarnings(s, initial, cap, safe) {
+  const out = [];
+  if (s.apply && !initial.apply) {
+    out.push({ code: "APPLY_ON", message: "Reader kini MENYETEL region, daya per port, dan Gen2 ke alat saat mulai (sebelumnya hanya memeriksa)." });
+  }
+  if (!s.apply) {
+    const old = new Map(initial.ports.filter((p) => p.enabled).map((p) => [p.port, parseWhole(p.dbm)]));
+    const changed = s.region !== initial.region || s.session !== initial.session || s.target !== initial.target
+      || s.startQ !== initial.startQ
+      || s.ports.some((p) => p.enabled && (!old.has(p.port) || old.get(p.port) !== parseWhole(p.dbm)));
+    if (changed) {
+      out.push({ code: "VERIFY_ONLY_CHANGED", message: "Reader hanya memeriksa (tidak menyetel): nilai baru wajib sudah terpasang di alat — bila tidak, reader berhenti saat profil diambil." });
+    }
+  }
+  const a = initial.photo;
+  const b = s.photo;
+  if (a.enabled && !b.enabled) {
+    out.push({ code: "PHOTO_EYE_OFF", message: "Photo-eye dimatikan: gate memakai mode cadangan RF — cara gate memutuskan lintasan berubah." });
+  } else if (a.enabled && b.enabled && (a.a !== b.a || a.b !== b.b || a.active !== b.active)) {
+    out.push({ code: "SENSOR_CHANGED", message: "Input photo-eye atau keadaan aktifnya diubah — salah kabel/polaritas membuat lintasan tidak terbaca." });
+  }
+  if (initial.oldCap < safe && cap > initial.oldCap) {
+    out.push({ code: "CAP_RAISED", message: `Batas daya konduksi naik dari ${initial.oldCap} ke ${cap} dBm — batas lama sengaja di bawah ${safe} dBm.` });
+  }
+  return out;
 }
 
 /**
  * Perkiraan di layar (cermin `review` server): batas daya otomatis, EIRP per port, peringatan yang mewajibkan alasan.
- * Hanya untuk umpan balik seketika — pratinjau server yang menentukan.
+ * `initial` = isian saat form dibuka (versi aktif) untuk peringatan perubahan. Hanya umpan balik seketika — pratinjau
+ * server yang menentukan.
  */
-export function localReview(s, limits) {
+export function localReview(s, limits, initial) {
   const safe = limits?.safe_cap_dbm ?? 16;
   const hint = limits?.eirp_hint_dbm ?? 26;
   const max = limits?.owner_max_dbm ?? 30;
@@ -178,6 +210,7 @@ export function localReview(s, limits) {
   if (s.check === "warn") warnings.push({ code: "ANTENNA_CHECK_WARN", message: "Cek sambungan antena = peringatan saja: reader tetap memancar walau antena tidak terdeteksi." });
   if (s.builtin === "warn") warnings.push({ code: "BUILTIN_WARN", message: "Layanan UHF bawaan = peringatan saja: pembacaan tetap dimulai walau layanan bawaan aktif." });
   const cap = derivedCap(s.oldCap, ports.map((p) => p.dbm), safe);
+  if (initial) warnings.push(...compareWarnings(s, initial, cap, safe));
   return { cap, ports, warnings, needsReason: warnings.length > 0 };
 }
 

@@ -20,7 +20,9 @@ Uji LAB reader U300 nyata (rencana 2026-12-10 kesiapan U300, Tugas 3; ERP lokal 
     python /app/scripts/uji_seketika/rfid_data_uji.py profil-lab --data $D [--antena 1[,2]] [--daya 15[,15]]
         [--batas-daya <dBm>] [--region 63] [--grup 1] [--review-rf true|false] [--rssi-kuat -65]
         [--layanan-bawaan block|block_after_init|warn] [--cek-antena block|warn --alasan-cek-antena "..."]
-        [--tag-focus true|false] [--fast-id true|false] [--oleh <email>]
+        [--tag-focus true|false] [--fast-id true|false] [--oleh <email>] [--alasan "..."]
+        # RFID-D M-7: aturan radio pemilik = layar ERP — region di luar tabel SDK ditolak; > 16 dBm, region selain 63,
+        # warn, photo-eye/sensor/batas berubah = --alasan ≥ 10 huruf (tercatat audit & riwayat versi)
     python /app/scripts/uji_seketika/rfid_data_uji.py reset      --data $D [--alasan "..."] [--oleh <email>]  # antar-ulangan
     python /app/scripts/uji_seketika/rfid_data_uji.py bersihkan  --data $D [--paksa]
     python /app/scripts/uji_seketika/rfid_data_uji.py jejak      --data $D
@@ -395,21 +397,34 @@ def _jadikan_pelaku(oleh: dict) -> None:
         set_actor({"id": oleh["id"], "role": oleh.get("role"), "name": oleh["name"]})
 
 
-async def _terbit(dev_id: str, cfg: dict, catatan: dict, oleh: dict) -> dict:
+async def _terbit(dev_id: str, cfg: dict, catatan: dict, oleh: dict, alasan: str = None) -> dict:
+    """Terbit lewat aturan yang sama dengan layar ERP (RFID-D M-7, review A–D): pemeriksaan profil, aturan radio pemilik
+    (`rfid_v2_radio.review` terhadap versi aktif: region di luar tabel SDK DITOLAK; > 16 dBm, region selain 63, `warn`,
+    photo-eye/sensor/batas berubah = `--alasan` ≥ 10 huruf), versi dasar (`expect_version`), riwayat bersumber."""
     from fastapi import HTTPException
     from db import db
     from dependencies import audit
+    from services import rfid_v2_radio as radio
     from services import rfid_v2_service as svc
     dev = await db.rfid_devices.find_one({"id": dev_id}, {"_id": 0, "api_key_hash": 0, "api_key": 0})
     if not dev:
         raise SystemExit(f"perangkat {dev_id} tidak ada — jalankan `siapkan` dulu")
     try:
-        res = await svc.publish_config(dev, cfg, oleh)
+        svc.check_config(dev, cfg)
+        lama = await radio.stored_config(dev, dev.get("v2_config_version"))
+        rev = radio.review(cfg, lama)
+        alasan = radio.require_reason(rev, alasan)
+        res = await svc.publish_config(dev, cfg, oleh, meta={"actor_name": oleh.get("name"), "reason": alasan or None,
+                                                             "source": "profil_lab",
+                                                             "based_on": dev.get("v2_config_version")},
+                                       expect_version=dev.get("v2_config_version"))
     except HTTPException as exc:
         raise SystemExit(f"profil ditolak ERP ({exc.status_code}): {json.dumps(exc.detail, ensure_ascii=False)}")
     _jadikan_pelaku(oleh)
     await audit(oleh["name"], "rfid_v2_config_published", "rfid_device", dev_id,
-                {"config_version": cfg["config_version"], **catatan}, reason=f"profil lab U300 ({TANDA})")
+                {"config_version": cfg["config_version"], **catatan, "warnings": [w["code"] for w in rev["warnings"]],
+                 "eirp": rev["ports"]},
+                reason=f"profil lab U300 ({TANDA})" + (f": {alasan}" if alasan else ""))
     return res
 
 
@@ -472,7 +487,7 @@ def profil_lab(path: str, a) -> None:
                **({"alasan_cek_antena": alasan_cek} if cek == "warn" else {}),
                "tag_focus": tak_disentuh if tag_focus is None else tag_focus,
                "fast_id": tak_disentuh if fast_id is None else fast_id}
-    res = asyncio.run(_terbit(data["device"]["id"], cfg, catatan, pelaku(a.oleh)))
+    res = asyncio.run(_terbit(data["device"]["id"], cfg, catatan, pelaku(a.oleh), alasan=a.alasan or alasan_cek or None))
     lab["versi"].append({"versi": versi, "at": sekarang(), **catatan})
     # perangkat kini menjalankan profil lab: rfid_lintasan.py (uji kering) memakai versi/antena yang sama
     data["device"].update(versi=versi, hw=lab["hardware_profile_id"], antena=antena)
@@ -653,7 +668,7 @@ def jejak(path: str) -> None:
     print(json.dumps({"cari": cari, "sisa": hasil, "epc_uji_masih_terbit": terbit}, ensure_ascii=False))
 
 
-def main() -> None:
+def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("aksi", choices=["siapkan", "sj", "profil-lab", "reset", "bersihkan", "jejak"])
     p.add_argument("--data", default="/app/.work/uji_seketika/rfid_data_uji.json")
@@ -679,20 +694,27 @@ def main() -> None:
                         "butir 4 membuktikan baca-balik 0/1")
     p.add_argument("--fast-id", default=None,
                    help="profil-lab: radio.fast_id true|false; kosong = tidak disentuh (null) — idem butir 4")
-    p.add_argument("--alasan", default=ALASAN_RESET, help="reset: alasan (≥ 10 huruf, tercatat audit)")
+    p.add_argument("--alasan", default=None,
+                   help=f"reset: alasan (≥ 10 huruf, tercatat audit; kosong = \"{ALASAN_RESET}\") · profil-lab: alasan "
+                        "setelan radio di luar batas aman (> 16 dBm, region selain 63, warn, photo-eye/batas berubah; "
+                        "≥ 10 huruf, tercatat audit) — tanpa bawaan")
     p.add_argument("--oleh", default="", help="reset/profil-lab: email pengguna aktif yang dicatat sebagai pelaku audit")
     p.add_argument("--identitas-baru", action="store_true",
                    help="siapkan: jangan pakai ulang identitas lab terdahulu (U300 lama wajib provision ulang)")
     p.add_argument("--paksa", action="store_true",
                    help="bersihkan: tetap hapus walau telemetry terakhir U300 melaporkan antrean belum kosong (hanya bila "
                         "layar U300 sudah menunjukkan antrean 0)")
-    a = p.parse_args()
+    return p
+
+
+def main() -> None:
+    a = parser().parse_args()
     if a.aksi == "sj":
         buat_sj(a.data, a.epc)
     elif a.aksi == "profil-lab":
         profil_lab(a.data, a)
     elif a.aksi == "reset":
-        reset(a.data, a.alasan, a.oleh)
+        reset(a.data, a.alasan or ALASAN_RESET, a.oleh)
     elif a.aksi == "siapkan":
         siapkan(a.data, a.identitas_baru)
     elif a.aksi == "bersihkan":
