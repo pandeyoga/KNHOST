@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import PrintRfidDialog, { PrintRfidButton } from "../PrintRfidDialog";
 import RfidPrintVerifyPanel from "../RfidPrintVerifyPanel";
+import PendingCutsPanel from "../../wms/PendingCutsPanel";
 import { c5StepText, progressOf, queueText } from "../printerLabels";
 import { setAccessContext } from "../../../config/roles";
 
@@ -174,4 +175,29 @@ test("review I-4 — Tandai Tercetak ditolak 409 berdetail objek: pesan teks, la
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs/rpj1/mark-printed", { reason: "connector PC mati" });
   expect($("rfid-print-error").textContent).toBe("Printer RFID gudang ini aktif — biarkan printer mencetak.");
   expect($("rfid-print-panel")).not.toBeNull();
+});
+
+test("review N-6 — dokumen melewati batas pindai: dialog memberi tanda", async () => {
+  mockPost.mockImplementation(() => ok({ ...PREVIEW, scan_capped: true, scan_cap: 20000 }));
+  await mount(<PrintRfidDialog source="reg:besar" onClose={() => {}} />);
+  expect($("print-rfid-scan-capped").textContent).toContain("20000");
+});
+
+test("review N-5 — layar potong: tautan job terakhir per baris anak = job yang memuat roll itu", async () => {
+  const JOBA = { id: "rpjA", job_number: "PJ00051", source: "cut:P", kind: "rfid_tag", item_count: 1,
+    counts: { confirmed: 1 }, items: [{ roll_id: "kidA" }] };
+  mockGet.mockImplementation((url, cfg) => {
+    if (url === "/api/inventory/pending-cuts") return ok({ items: [] });
+    if (url === "/api/inventory/cut-children-unverified") return ok({ items: [
+      { id: "kidA", roll_no: "RL-A", parent_roll_id: "P", parent_roll_no: "RL-P", length_remaining: 5, unit: "yard" },
+      { id: "kidB", roll_no: "RL-B", parent_roll_id: "P", parent_roll_no: "RL-P", length_remaining: 5, unit: "yard" }] });
+    if (url === "/api/rfid/print-jobs") return ok({ jobs: [JOBA], total: 1 });
+    return ok({});
+  });
+  await mount(<PendingCutsPanel whId="" />);
+  const calls = mockGet.mock.calls.filter(([u]) => u === "/api/rfid/print-jobs");
+  expect(calls.length).toBe(1);                                         // satu kueri untuk semua tombol layar
+  expect(calls[0][1].params.source_in).toBe("cut:P");
+  expect($("cut-print-rfid-kidA-last").textContent).toBe("Label RFID: PJ00051 · 1/1");
+  expect($("cut-print-rfid-kidB-last")).toBeNull();                     // job saudara tidak ditempelkan ke roll lain
 });

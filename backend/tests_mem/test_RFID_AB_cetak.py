@@ -46,6 +46,8 @@ def _epc() -> str:
 async def _tag(db, r, status="active", **extra):
     tid = uid("rtag")
     epc = _epc()
+    # meniru `encode_tag` (review I-3): `label_pending` = EPC sistem (bukan ketikan) atau `pending_print`
+    extra.setdefault("label_pending", extra.get("epc_source") != "manual" or status == "pending_print")
     await db.rfid_tags.insert_one({"id": tid, "epc": epc, "status": status, "roll_id": r["id"], "owner_entity_id": KSC,
                                    "warehouse_id": r["warehouse_id"], "encoded_at": _jam(60), **extra})
     await db.inventory_rolls.update_one({"id": r["id"]}, {"$set": {"rfid_tag_id": tid, "rfid_epc": epc,

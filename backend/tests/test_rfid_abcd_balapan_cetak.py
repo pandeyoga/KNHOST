@@ -1,6 +1,8 @@
 """Review A–D I-1 — balapan cetak di MongoDB ASLI: dua `POST /rfid/print-jobs` bersamaan (dua thread, dimulai serentak
 lewat `threading.Barrier`, tanpa jeda buatan) untuk roll yang sama tidak pernah mengantrekan satu tag di dua job terbuka
 (= dua chip ber-EPC sama). 10 putaran roll ber-tag yang chip-nya belum terbukti + 3 putaran roll tanpa tag.
+Review ulang N-1: job besar dibuat bersamaan dengan job kecil untuk salah satu rollnya yang LANGSUNG ditandai tercetak
+(chip/label terbukti di sela pembuatan job besar) — tag itu tidak pernah ada di job terkonfirmasi DAN job terbuka lain.
 
 HTTP nyata ke backend yang berjalan + Mongo langsung untuk menyiapkan/memeriksa data (pola `test_prep_f_printer.py`).
 Data uji bertanda TEST_RACE_<tag> — dibersihkan di akhir.
@@ -131,3 +133,58 @@ def test_balapan_roll_tanpa_tag_satu_tag_satu_job(putaran):
                                            "id": {"$nin": [DB.inventory_rolls.find_one({"id": r})["rfid_tag_id"]
                                                            for r in rolls]}})
     assert orphan == 0                                                 # tag yatim dari permintaan yang kalah dicabut
+
+
+def _bulk_tagged(n):
+    rows, tags = [], []
+    for _ in range(n):
+        _N["n"] += 1
+        rid, tid = f"roll_TEST_RACE_{TAG}_{_N['n']}", f"rtag_TEST_RACE_{TAG}_{_N['n']}"
+        epc = ("E2" + uuid.uuid4().hex[:22]).upper()
+        rows.append({"id": rid, "roll_no": f"RC{TAG[:4]}-{_N['n']:05d}".upper(), "warehouse_id": WH, "status": "available",
+                     "owner_entity_id": STATE["ent"], "product_id": STATE["product_id"], "length_remaining": 30.0,
+                     "length_initial": 30.0, "unit": "yard", "lot": f"LOT-{TAG[:4]}", "grade": "A", "rfid_tag_id": tid,
+                     "rfid_epc": epc, "tracking_mode": "rfid"})
+        tags.append({"id": tid, "epc": epc, "status": "active", "roll_id": rid, "owner_entity_id": STATE["ent"],
+                     "warehouse_id": WH, "encoded_at": "2026-12-20T00:00:00+00:00", "epc_source": "system",
+                     "label_pending": True})
+    DB.inventory_rolls.insert_many(rows)
+    DB.rfid_tags.insert_many(tags)
+    return [r["id"] for r in rows]
+
+
+@pytest.mark.parametrize("putaran", range(3))
+def test_balapan_n1_job_besar_vs_job_kecil_langsung_terkonfirmasi(putaran):
+    rolls = _bulk_tagged(150)
+    target = rolls[-1]                               # roll terakhir: dipesan job besar paling akhir (jendela terlebar)
+    gate = threading.Barrier(2)
+    out = {}
+    sb, sa = requests.Session(), requests.Session()
+
+    def besar():
+        gate.wait()
+        out["b"] = sb.post(f"{API}/rfid/print-jobs", headers=_h(), json={"roll_ids": rolls, "kind": "rfid_tag"}, timeout=300)
+
+    def kecil():
+        gate.wait()
+        r = sa.post(f"{API}/rfid/print-jobs", headers=_h(), json={"roll_ids": [target], "kind": "rfid_tag"}, timeout=120)
+        out["a"] = r
+        if r.status_code == 200:   # gudang uji tanpa printer → tandai tercetak (izin persetujuan) = label terkonfirmasi
+            out["am"] = sa.post(f"{API}/rfid/print-jobs/{r.json()['id']}/mark-printed", headers=_h(),
+                                json={"reason": "uji balapan N-1"}, timeout=120)
+    ts = [threading.Thread(target=besar), threading.Thread(target=kecil)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(320)
+    assert out["b"].status_code in (200, 409), out["b"].text[:300]
+    tid = DB.inventory_rolls.find_one({"id": target})["rfid_tag_id"]
+    confirmed = DB.rfid_print_jobs.count_documents({"items": {"$elemMatch": {"tag_id": tid, "status": "confirmed"}}})
+    opened = DB.rfid_print_jobs.count_documents({"items": {"$elemMatch": {"tag_id": tid, "status": {"$in": OPEN}}}})
+    assert confirmed + opened == 1, (confirmed, opened, out["a"].status_code, (out.get("am") or out["a"]).text[:200])
+    skip = [x.get("code") for x in (out["b"].json().get("skipped") or [])] if out["b"].status_code == 200 else []
+    print(f"\n[N-1] job kecil {out['a'].status_code} · tandai {getattr(out.get('am'), 'status_code', '-')} · job besar "
+          f"{out['b'].status_code} · dilewati {skip}")
+    for rid in rolls[:-1]:   # roll lain: tepat satu label di antrean
+        t = DB.inventory_rolls.find_one({"id": rid})["rfid_tag_id"]
+        assert len(_open_jobs_with_tag(t)) == 1, rid

@@ -41,7 +41,9 @@ def _epc() -> str:
 
 
 async def _tag(db, r, status="active", **extra):
+    """Tag langsung di DB, meniru `encode_tag`: `label_pending` = EPC sistem (bukan ketikan) atau `pending_print`."""
     tid, epc = uid("rtag"), _epc()
+    extra.setdefault("label_pending", extra.get("epc_source") != "manual" or status == "pending_print")
     await db.rfid_tags.insert_one({"id": tid, "epc": epc, "status": status, "roll_id": r["id"], "owner_entity_id": KSC,
                                    "warehouse_id": r["warehouse_id"], "encoded_at": _jam(60), **extra})
     await db.inventory_rolls.update_one({"id": r["id"]}, {"$set": {"rfid_tag_id": tid, "rfid_epc": epc,
@@ -362,10 +364,189 @@ async def test_M12_kesiapan_sekali_dan_daftar_handheld_berkelompok(db, monkeypat
     ops = {"n": 0}
     asli_fo = type(db[hd.OPS]).find_one
 
+    ops.update(op=0, batch=0)
+
     def _fo(self, *a, **k):
-        if self.name in (hd.OPS, "handheld_requests"):
-            ops["n"] += 1
+        if self.name == hd.OPS:
+            ops["op"] += 1
+        elif self.name == "handheld_requests":
+            ops["batch"] += 1
         return asli_fo(self, *a, **k)
     monkeypatch.setattr(type(db[hd.OPS]), "find_one", _fo)
     rows = await hd.list_devices(wh)
-    assert len(rows) == 3 and ops["n"] == 0                       # operator & batch terakhir lewat satu kueri $in
+    assert len(rows) == 3 and ops["op"] == 0                      # operator lewat satu kueri $in
+    assert ops["batch"] == 3                                      # review N-4: batch terakhir = find_one ber-indeks/perangkat
+
+
+# ═══ Review ulang (review-abcd-perbaikan.md) — N-1 … N-7, I-3 sisa ════════════════════════════════════════════════
+async def _konfirmasi_lewat_printer(db, wh, job_id, epc):
+    from services import rfid_printer_protocol as prn
+    dev = await printer(db, wh)
+    d = await db.rfid_devices.find_one({"id": dev["id"]}, {"_id": 0})
+    v = next(j for j in (await prn.claim_jobs(d, 1, None, contract=True))["jobs"] if j["id"] == job_id)
+    att, iid = v["lease"]["attempt_id"], v["items"][0]["item_id"]
+    await prn.start_items(d, job_id, att, [iid], v["revision"], None)
+    await prn.report_results(d, job_id, att, [{"result_event_id": uid("res"), "item_id": iid, "print_status": "confirmed",
+                                               "encode_status": "confirmed",
+                                               "evidence": {"source": "printer_readback", "readback_epc": epc}}])
+
+
+async def test_N1_tag_terbukti_di_sela_pembuatan_job_besar_dilewati(db, monkeypatch):
+    """Job A untuk R-2 dibuat, dicetak & dikonfirmasi printer DI SELA pembuatan job B (sebelum B memesan tag R-2):
+    B tidak memuat tag itu (`chip_terbukti`) — tidak ada chip kedua ber-EPC sama."""
+    from services import rfid_print_service as rps
+    wh = await gudang(db)
+    r1, r2 = await roll(db, wh, KSC), await roll(db, wh, KSC)
+    t1, t2 = await _tag(db, r1), await _tag(db, r2)
+    asli = rps.reserve_tag
+    sela = {"jalan": False}
+
+    async def _reserve(tag_id, job_id):
+        if tag_id == t2["id"] and not sela["jalan"]:
+            sela["jalan"] = True
+            a = await rps.create_print_job([r2["id"]], [KSC], "Petugas Y")
+            await _konfirmasi_lewat_printer(db, wh, a["id"], t2["epc"])
+        return await asli(tag_id, job_id)
+    monkeypatch.setattr(rps, "reserve_tag", _reserve)
+    b = await rps.create_print_job([r1["id"], r2["id"]], [KSC], "Petugas X")
+    assert sela["jalan"] and [i["roll_id"] for i in b["items"]] == [r1["id"]]
+    assert [(s["roll_id"], s["code"]) for s in b["skipped"]] == [(r2["id"], "chip_terbukti")]
+    n = await db.rfid_print_jobs.count_documents({"items": {"$elemMatch": {"tag_id": t2["id"],
+                                                                         "status": {"$in": ["pending", "confirmed"]}}}})
+    assert n == 1
+
+
+async def test_N1_item_terkonfirmasi_tanpa_penanda_efek_gagal_tetap_dilewati(db, monkeypatch):
+    """Varian: A ditandai tercetak tetapi efeknya gagal (tanpa `label_printed_at`), pesanan tetap dilepas `refresh_job` —
+    cek ulang item `confirmed` sesudah menang reservasi tetap menolak tag itu."""
+    from services import rfid_print_service as rps
+    wh = await gudang(db)
+    r1, r2 = await roll(db, wh, KSC), await roll(db, wh, KSC)
+    await _tag(db, r1)
+    t2 = await _tag(db, r2)
+    asli, asli_eff = rps.reserve_tag, rps._item_effects
+    sela = {"jalan": False}
+
+    async def _efek_gagal(*a, **k):
+        raise RuntimeError("efek gagal (simulasi)")
+
+    async def _reserve(tag_id, job_id):
+        if tag_id == t2["id"] and not sela["jalan"]:
+            sela["jalan"] = True
+            a = await rps.create_print_job([r2["id"]], [KSC], "Petugas Y")
+            monkeypatch.setattr(rps, "_item_effects", _efek_gagal)
+            await rps.mark_printed(a["id"], [KSC], "Petugas Y")
+            monkeypatch.setattr(rps, "_item_effects", asli_eff)
+            t = await db.rfid_tags.find_one({"id": t2["id"]})
+            assert not t.get("label_printed_at") and not t.get("print_job_id")
+        return await asli(tag_id, job_id)
+    monkeypatch.setattr(rps, "reserve_tag", _reserve)
+    b = await rps.create_print_job([r1["id"], r2["id"]], [KSC], "Petugas X")
+    assert [i["roll_id"] for i in b["items"]] == [r1["id"]] and b["skipped"][0]["code"] == "chip_terbukti"
+
+
+async def test_N2_pesanan_yatim_dan_basi_tidak_menyembunyikan_roll(db):
+    from services import rfid_print_plan as plan
+    from services import rfid_print_service as rps
+    wh = await gudang(db)
+    po = uid("po")
+    rolls = [await roll(db, wh, KSC, po_id=po) for _ in range(4)]
+    t_yatim = await _tag(db, rolls[0], print_job_id="rpj_hilang", print_reserved_at=_jam(3600))   # job tak pernah ada
+    t_basi = await _tag(db, rolls[1])
+    tutup = await rps.create_print_job([rolls[1]["id"]], [KSC], "Uji")
+    await rps.cancel_items(tutup["id"], actor="Uji", note="dibatalkan uji", scope_ids=[KSC])
+    await db.rfid_tags.update_one({"id": t_basi["id"]}, {"$set": {"print_job_id": tutup["id"]}})   # tertinggal (galat)
+    await _tag(db, rolls[2], print_job_id="rpj_sedang_dibuat", print_reserved_at=_jam(5))          # baru: dihormati
+    pegang = await rps.create_print_job([rolls[3]["id"]], [KSC], "Uji")                             # dipegang job hidup
+    doc = await plan.document_candidates(f"po:{po}", [KSC])
+    ids = [r["id"] for r in doc["rolls"]]
+    assert rolls[0]["id"] in ids and rolls[1]["id"] in ids
+    assert rolls[2]["id"] not in ids and rolls[3]["id"] not in ids and doc["in_queue"] == 2
+    cand = await plan.tagged_candidates([KSC], wh, 500)
+    assert {x["id"] for x in cand["rolls"]} >= {rolls[0]["id"]}
+    n = await rps.release_stale_reservations()
+    assert n >= 2
+    assert not (await db.rfid_tags.find_one({"id": t_yatim["id"]})).get("print_job_id")
+    assert not (await db.rfid_tags.find_one({"id": t_basi["id"]})).get("print_job_id")
+    t_pegang = await db.rfid_tags.find_one({"roll_id": rolls[3]["id"]})
+    assert t_pegang["print_job_id"] == pegang["id"]                                                 # milik job hidup tetap
+
+
+async def test_N3_pesanan_tag_baru_bersyarat(db, monkeypatch):
+    """Permintaan lain memesan tag yang baru lahir di sela `encode_tag` → reservasi tag baru (CAS) kalah: roll dilewati,
+    tag milik permintaan lain tidak ditimpa atau dicabut."""
+    from services import rfid_print_service as rps
+    from services import rfid_service
+    wh = await gudang(db)
+    r = await roll(db, wh, KSC)
+    asli = rfid_service.encode_tag
+
+    async def _encode(*a, **k):
+        t = await asli(*a, **k)
+        await db.rfid_tags.update_one({"id": t["id"]}, {"$set": {"print_job_id": "rpj_lain", "print_reserved_at": _jam(1)}})
+        return t
+    monkeypatch.setattr(rfid_service, "encode_tag", _encode)
+    with pytest.raises(HTTPException) as e:
+        await rps.create_print_job([r["id"]], [KSC], "Uji")
+    assert e.value.status_code == 409
+    t = await db.rfid_tags.find_one({"roll_id": r["id"]})
+    assert t and t["print_job_id"] == "rpj_lain"                                                    # tidak ditimpa/dicabut
+
+
+async def test_I3_sisa_penanda_label_pending_dan_kandidat_berindeks(db):
+    from services import rfid_print_plan as plan
+    from services import rfid_print_service as rps
+    from services import rfid_service
+    import indexes
+    wh = await gudang(db)
+    r_sys, r_man, r_lama = await roll(db, wh, KSC), await roll(db, wh, KSC), await roll(db, wh, KSC)
+    t_sys = await rfid_service.encode_tag(r_sys["id"], [KSC], actor_name="Uji")                   # EPC sistem
+    t_man = await rfid_service.encode_tag(r_man["id"], [KSC], epc=_epc(), actor_name="Uji")       # EPC ketikan
+    assert (await db.rfid_tags.find_one({"id": t_sys["id"]}))["label_pending"] is True
+    assert (await db.rfid_tags.find_one({"id": t_man["id"]}))["label_pending"] is False
+    await db.rfid_tags.insert_one({"id": uid("rtag"), "epc": _epc(), "status": "active", "roll_id": r_lama["id"],
+                                   "owner_entity_id": KSC, "warehouse_id": wh, "encoded_at": _jam(99)})   # tag lama
+    await db.inventory_rolls.update_one({"id": r_lama["id"]}, {"$set": {"rfid_tag_id": (await db.rfid_tags.find_one(
+        {"roll_id": r_lama["id"]}))["id"]}})
+    await db.migrations.delete_many({"id": plan.LABEL_PENDING_MIGRATION})
+    await plan.migrate_label_pending()
+    assert (await db.rfid_tags.find_one({"roll_id": r_lama["id"]}))["label_pending"] is True
+    cand = await plan.tagged_candidates([KSC], wh, 500)
+    assert {x["id"] for x in cand["rolls"]} == {r_sys["id"], r_lama["id"]}
+    job = await rps.create_print_job([r_sys["id"]], [KSC], "Uji")
+    await rps.mark_printed(job["id"], [KSC], "Uji")
+    assert not (await db.rfid_tags.find_one({"id": t_sys["id"]})).get("label_pending")             # tercetak → padam
+    for coll in ("rfid_tags", "handheld_requests"):
+        await db[coll].insert_one({"id": uid("tmp")})
+    await indexes.ensure_performance_indexes()
+    assert "ix_rfidab_label_pending" in await db.rfid_tags.index_information()
+    assert "ix_rfidab_print_job" in await db.rfid_tags.index_information()
+    assert "ix_rfidab_hh_batch" in await db.handheld_requests.index_information()
+
+
+async def test_N6_dokumen_melewati_batas_pindai_ditandai(db, monkeypatch):
+    from services import rfid_print_plan as plan
+    wh = await gudang(db)
+    po = uid("po")
+    await _po_rolls(db, wh, po, 7, start=70000)
+    monkeypatch.setattr(plan, "DOC_SCAN_CAP", 5)
+    p = await plan.preview([], f"po:{po}", [KSC])
+    assert p["scan_capped"] is True and p["scan_cap"] == 5
+
+
+def test_N7_profil_lab_alasan_cek_antena_hanya_untuk_peringatan_antena(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    import mongomock
+    path = Path(__file__).resolve().parents[2] / "scripts" / "uji_seketika" / "rfid_data_uji.py"
+    spec = importlib.util.spec_from_file_location("rfid_data_uji_n7", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    monkeypatch.setattr(m, "DB", mongomock.MongoClient()["lab_n7"])
+    antena = {"warnings": [{"code": "ANTENNA_CHECK_WARN"}], "needs_reason": True, "errors": []}
+    daya = {"warnings": [{"code": "ANTENNA_CHECK_WARN"}, {"code": "POWER_ABOVE_SAFE"}], "needs_reason": True, "errors": []}
+    assert m.pilih_alasan(antena, None, "antena dummy terpasang") == "antena dummy terpasang"
+    with pytest.raises(SystemExit) as e:
+        m.pilih_alasan(daya, None, "antena dummy terpasang")
+    assert "--alasan" in str(e.value) and "POWER_ABOVE_SAFE" in str(e.value)
+    assert m.pilih_alasan(daya, "uji jangkauan 22 dBm di meja", "antena dummy") == "uji jangkauan 22 dBm di meja"
