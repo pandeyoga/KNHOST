@@ -181,6 +181,10 @@ $U="/app/scripts/uji_seketika"; $D="/app/.work/lab_u300/data.json"   # di laptop
    - `--antena` = port yang **benar-benar** berantena (mis. `"1,2"`); agent menolak start bila port profil tidak terdeteksi
      berantena (`--cek-antena block`, bawaan). Bila butir 1 membuktikan status SDK tidak andal: `--cek-antena warn
      --alasan-cek-antena "<alasan>"` (keputusan sadar).
+   - **`--alasan "<≥ 10 huruf>"`** (aturan radio pemilik, sama dengan form ERP; tercatat di riwayat & audit): wajib bila
+     profil memicu peringatan — daya > 16 dBm, region selain 63, batas daya berubah/naik, photo-eye/sensor berubah
+     (mis. menimpa profil ber-photo-eye dari form ERP atau `run_erp_local_v2.py`), `apply` berubah. Tanpa itu skrip
+     berhenti `REASON_REQUIRED`. `--alasan-cek-antena` hanya menjelaskan cek antena, bukan peringatan lain.
    - `--review-rf true` (bawaan) → tanpa photo-eye semua lintasan **kuning** (`RF_FALLBACK`); `false` → **hijau** — hanya
      untuk menguji jalur hijau di lab, jangan dibawa ke pemakaian nyata.
    - Daya di atas batas konduksi (bawaan 16 dBm, ±15–16 dBm untuk antena 12 dBi) ditolak ERP dan agent. Dengan antena

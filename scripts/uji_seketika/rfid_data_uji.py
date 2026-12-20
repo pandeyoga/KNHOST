@@ -397,7 +397,19 @@ def _jadikan_pelaku(oleh: dict) -> None:
         set_actor({"id": oleh["id"], "role": oleh.get("role"), "name": oleh["name"]})
 
 
-async def _terbit(dev_id: str, cfg: dict, catatan: dict, oleh: dict, alasan: str = None) -> dict:
+def pilih_alasan(rev: dict, alasan: str = None, alasan_cek: str = None) -> str:
+    """Review ulang N-7 — `--alasan-cek-antena` hanya menjelaskan `ANTENNA_CHECK_WARN`. Peringatan lain (daya > 16 dBm,
+    region, photo-eye/sensor, batas daya, apply, …) wajib `--alasan` sendiri, supaya audit mencatat alasan yang benar."""
+    umum = (alasan or "").strip()
+    lain = [w.get("code") for w in rev.get("warnings") or [] if w.get("code") != "ANTENNA_CHECK_WARN"]
+    if lain and not umum:
+        raise SystemExit("profil ditolak ERP (400): REASON_REQUIRED — --alasan \"...\" wajib (≥ 10 huruf, tercatat audit) "
+                         "untuk peringatan: " + ", ".join(lain)
+                         + " — --alasan-cek-antena hanya menjelaskan cek sambungan antena.")
+    return umum or (alasan_cek or "").strip()
+
+
+async def _terbit(dev_id: str, cfg: dict, catatan: dict, oleh: dict, alasan: str = None, alasan_cek: str = None) -> dict:
     """Terbit lewat aturan yang sama dengan layar ERP (RFID-D M-7, review A–D): pemeriksaan profil, aturan radio pemilik
     (`rfid_v2_radio.review` terhadap versi aktif: region di luar tabel SDK DITOLAK; > 16 dBm, region selain 63, `warn`,
     photo-eye/sensor/batas berubah = `--alasan` ≥ 10 huruf), versi dasar (`expect_version`), riwayat bersumber."""
@@ -413,7 +425,7 @@ async def _terbit(dev_id: str, cfg: dict, catatan: dict, oleh: dict, alasan: str
         svc.check_config(dev, cfg)
         lama = await radio.stored_config(dev, dev.get("v2_config_version"))
         rev = radio.review(cfg, lama)
-        alasan = radio.require_reason(rev, alasan)
+        alasan = radio.require_reason(rev, pilih_alasan(rev, alasan, alasan_cek))
         res = await svc.publish_config(dev, cfg, oleh, meta={"actor_name": oleh.get("name"), "reason": alasan or None,
                                                              "source": "profil_lab",
                                                              "based_on": dev.get("v2_config_version")},
@@ -487,7 +499,8 @@ def profil_lab(path: str, a) -> None:
                **({"alasan_cek_antena": alasan_cek} if cek == "warn" else {}),
                "tag_focus": tak_disentuh if tag_focus is None else tag_focus,
                "fast_id": tak_disentuh if fast_id is None else fast_id}
-    res = asyncio.run(_terbit(data["device"]["id"], cfg, catatan, pelaku(a.oleh), alasan=a.alasan or alasan_cek or None))
+    res = asyncio.run(_terbit(data["device"]["id"], cfg, catatan, pelaku(a.oleh), alasan=a.alasan,
+                              alasan_cek=alasan_cek if cek == "warn" else None))
     lab["versi"].append({"versi": versi, "at": sekarang(), **catatan})
     # perangkat kini menjalankan profil lab: rfid_lintasan.py (uji kering) memakai versi/antena yang sama
     data["device"].update(versi=versi, hw=lab["hardware_profile_id"], antena=antena)
