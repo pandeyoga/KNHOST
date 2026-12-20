@@ -197,6 +197,20 @@ $U="/app/scripts/uji_seketika"; $D="/app/.work/lab_u300/data.json"   # di laptop
      (mis. pernah dinyalakan aplikasi demo vendor — FastID membuat bacaan membawa TID sehingga EPC tidak cocok), pakai
      `--tag-focus false --fast-id false`. Bila terbaca −1 (tidak didukung), biarkan bawaan.
    - **Wajib sebelum** U300 diprovision ke perangkat ini. Ubah apa pun = `profil-lab` lagi (versi baru, identitas tetap).
+   - Urutan tolak `profil-lab`: pelanggaran aturan radio (tabel di bawah, 400 berkode aslinya) dilaporkan **lebih dulu**;
+     `REASON_REQUIRED` baru muncul bila profil bebas pelanggaran.
+
+**Kontrak `PUT /api/rfid/v2/ops/devices/{device_id}/config` mentah** (skrip/teknisi tanpa layar; izin
+`rfid_device.configure`). Layar ERP memakai `POST …/radio` (pratinjau dulu); jalur mentah menegakkan aturan yang sama.
+
+| Bagian | Aturan |
+|---|---|
+| Badan | Profil DeviceConfig mentah (ber-`schema_version`, seperti dulu) **atau** pembungkus `{"config": {…profil…}, "reason": "…"}`. Hanya pembungkus yang bisa membawa alasan. |
+| Alasan | Wajib ≥ 10 huruf (maks 500, tercatat di riwayat versi & `audit_logs`) bila profil memicu peringatan: daya > 16 dBm, region selain 63, batas daya berubah/naik, `warn`, photo-eye/sensor/`apply` berubah. Kurang → **400 `REASON_REQUIRED`**. Profil mentah tanpa pembungkus = tanpa alasan → profil berperingatan selalu ditolak. |
+| Region | Harus ada di tabel kode SDK reader (`rfid_v2_radio.REGIONS`; terbukti hanya 63). Di luar tabel → **400 `REGION_UNKNOWN`** (alasan tidak menolong). |
+| Daya | Port > 30 dBm (plafon pemilik) → **400 `POWER_ABOVE_OWNER_MAX`** (alasan tidak menolong). 16 < dBm ≤ 30 = peringatan → alasan wajib. |
+| Versi | Terbit hanya bila versi aktif perangkat masih sama dengan saat dibaca. Berganti di tengah jalan (layar/skrip lain terbit lebih dulu) → **409 `CONFIG_CHANGED`** — muat ulang versi aktif, ulangi. |
+| Pemeriksaan lain | Galat pemeriksaan terbit lama (skema, gudang, identitas) tetap 400 seperti sebelumnya dan diperiksa lebih dulu. |
 
 ### 4.2 Sambung U300 ke ERP
 Jalur disarankan: **`adb reverse`** lewat sambungan adb §1 — U300 memanggil `http://127.0.0.1:8001`, diteruskan ke ERP

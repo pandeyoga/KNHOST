@@ -409,6 +409,14 @@ def pilih_alasan(rev: dict, alasan: str = None, alasan_cek: str = None) -> str:
     return umum or (alasan_cek or "").strip()
 
 
+def alasan_terbit(rev: dict, alasan: str = None, alasan_cek: str = None) -> str:
+    """Review N2-7 — pelanggaran aturan radio (region di luar tabel SDK, dBm > 30) dilaporkan LEBIH DULU lewat
+    `require_reason` (400 kode aslinya); pemilihan alasan (`pilih_alasan`, bisa SystemExit REASON_REQUIRED) hanya bila
+    profil bebas galat."""
+    from services import rfid_v2_radio as radio
+    return radio.require_reason(rev, pilih_alasan(rev, alasan, alasan_cek) if not rev.get("errors") else alasan)
+
+
 async def _terbit(dev_id: str, cfg: dict, catatan: dict, oleh: dict, alasan: str = None, alasan_cek: str = None) -> dict:
     """Terbit lewat aturan yang sama dengan layar ERP (RFID-D M-7, review A–D): pemeriksaan profil, aturan radio pemilik
     (`rfid_v2_radio.review` terhadap versi aktif: region di luar tabel SDK DITOLAK; > 16 dBm, region selain 63, `warn`,
@@ -425,7 +433,7 @@ async def _terbit(dev_id: str, cfg: dict, catatan: dict, oleh: dict, alasan: str
         svc.check_config(dev, cfg)
         lama = await radio.stored_config(dev, dev.get("v2_config_version"))
         rev = radio.review(cfg, lama)
-        alasan = radio.require_reason(rev, pilih_alasan(rev, alasan, alasan_cek))
+        alasan = alasan_terbit(rev, alasan, alasan_cek)
         res = await svc.publish_config(dev, cfg, oleh, meta={"actor_name": oleh.get("name"), "reason": alasan or None,
                                                              "source": "profil_lab",
                                                              "based_on": dev.get("v2_config_version")},
