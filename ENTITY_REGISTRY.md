@@ -2511,13 +2511,18 @@ Fields:      id · number · entity_id (PT pemilik roll) · warehouse_id · date
              bin_id | null, bin_code, lengths [panjang per roll, satuan baris], qty_base [satuan dasar, 4 desimal],
              total_rolls, total_qty}] · line_count · roll_ids (urutan roll = urutan cetak) · total_rolls · total_qty
              (satuan dasar) · total_unit · created_by{id,name} · posted_by{id,name} · posted_at · adaptasi: true ·
-             error (pesan posting gagal terakhir | null) · cancelled_by/at · cancel_reason
+             error (pesan posting gagal terakhir | null) · cancelled_by/at · cancel_reason ·
+             selama `posting`: posting_token · posting_started_at · posting_beat_at (detak per roll) · posting_by ·
+             posting_failed (kompensasi tertahan roll terpakai) · rolls_tertahan · posting_reclaimed {at, by, from_*}
 Roll:        create_inbound_roll(acquired_via="manual_receipt", ref_id=<id>, dye_lot=lot, qty_places=4) → acquired.via
              manual_receipt, acquired.ref_id, manual_receipt{id, number, line_id, date, supplier_*}, cost_missing,
              bin_code. Id roll turunan (dokumen, baris, urutan).
 Mutasi:      manual_receipt (+) lewat record_movement: source_document = nomor, source_doc_type manual_receipt,
              source_doc_id, actor, adaptasi true, book_date = tanggal dokumen, to_warehouse_id/to_bin_id/to_bin_code.
-             Posting gagal sebelum `posted` → roll & mutasi DOKUMEN ITU dihapus (kompensasi, pola initial-stock).
+             Posting gagal sebelum `posted` (juga CancelledError) → roll dokumen itu yang BELUM TERSENTUH dihapus beserta
+             mutasinya (kompensasi, pola initial-stock); roll terpakai dibiarkan → `posting_failed`, posting ulang
+             menyelesaikan. `posting` tanpa detak > KLAIM_BASI_MENIT (10) → post/cancel berikutnya mengambil alih
+             (roll yang sudah lahir dipakai lagi, mutasi `mov_<roll>` yang hilang ditulis).
 Index:       ix_adp_bmm_status (entity_id, status, date) · ix_adp_bmm_number UNIK (number)
 Izin:        tulis = inventory.manual_in (hanya saat inventory.mode_adaptasi PT menyala, 403 MODE_ADAPTASI_MATI) ·
              baca = inventory.view

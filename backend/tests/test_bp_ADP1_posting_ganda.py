@@ -9,6 +9,10 @@ Kasus `test_posting_paralel_sekali`: 3 putaran × satu draf BMM (PT Kanda, 3 pan
 (tanpa kunci idempotensi — yang diuji klaim dokumennya) → tepat satu 200, empat 409; roll lahir tepat 3, mutasi
 `manual_receipt` tepat 3, dokumen `posted` dengan 3 `roll_ids`.
 
+Kasus `test_ambil_alih_paralel_sekali` (perbaikan tinjauan 1): posting yang tertinggal `posting` tanpa detak lebih dari
+`KLAIM_BASI_MENIT` (proses mati) → 5 `POST …/post` serentak → tepat satu mengambil alih (200), empat 409; roll tepat 3.
+Posting yang masih segar tetap 409 untuk semua.
+
 Pembersihan: roll, mutasi, saldo, lot, dokumen, produk, dan gudang uji (bertanda TAG) dihapus; pengaturan mode adaptasi
 PT dikembalikan ke nilai sebelum uji.
 """
@@ -16,6 +20,7 @@ import os
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 import pymongo
 import pytest
@@ -80,6 +85,42 @@ def data_uji():
     DB.manual_receipts.delete_many({"id": {"$in": dok}})
     DB.products.delete_one({"id": pid})
     DB.warehouses.delete_one({"id": wid})
+
+
+def _draf(admin, data_uji, n):
+    r = requests.post(URL, headers=admin, timeout=60, json={
+        "warehouse_id": data_uji["wid"], "supplier_name": f"Pemasok uji {TAG}", "note": f"uji ADP1 {TAG} #{n}",
+        "lines": [{"product_id": data_uji["pid"], "lot": f"LOT {TAG}", "unit": "yard", "lengths": [55, 52.5, 40]}]})
+    assert r.status_code == 200, r.text
+    data_uji["dok"].append(r.json()["id"])
+    return r.json()["id"]
+
+
+def _lampau(menit):
+    return (datetime.now(timezone.utc) - timedelta(minutes=menit)).isoformat()
+
+
+def test_ambil_alih_paralel_sekali(admin, data_uji):
+    # posting masih segar (proses lain sedang jalan) → tidak diambil alih
+    segar = _draf(admin, data_uji, "segar")
+    DB.manual_receipts.update_one({"id": segar}, {"$set": {"status": "posting", "posting_token": f"pst_{TAG}_segar",
+                                                           "posting_started_at": _lampau(1), "posting_beat_at": _lampau(0)}})
+    hasil = _serentak(*[lambda: requests.post(f"{URL}/{segar}/post", headers=admin, timeout=120) for _ in range(SERENTAK)])
+    assert sorted(x.status_code for x in hasil) == [409] * SERENTAK, [x.text[:200] for x in hasil]
+    assert DB.inventory_rolls.count_documents({"acquired.ref_id": segar}) == 0
+    # posting basi (proses mati) → tepat satu pengambil alih
+    basi = _draf(admin, data_uji, "basi")
+    DB.manual_receipts.update_one({"id": basi}, {"$set": {"status": "posting", "posting_token": f"pst_{TAG}_basi",
+                                                          "posting_started_at": _lampau(30), "posting_beat_at": _lampau(20)}})
+    hasil = _serentak(*[lambda: requests.post(f"{URL}/{basi}/post", headers=admin, timeout=120) for _ in range(SERENTAK)])
+    kode = sorted(x.status_code for x in hasil)
+    rolls = DB.inventory_rolls.count_documents({"acquired.via": "manual_receipt", "acquired.ref_id": basi})
+    movs = DB.inventory_movements.count_documents({"movement_type": "manual_receipt", "source_doc_id": basi})
+    doc = DB.manual_receipts.find_one({"id": basi}, {"_id": 0})
+    print("\nADP1 ambil alih serentak (kode, roll, mutasi, status):", kode, rolls, movs, doc["status"])
+    assert kode == [200] + [409] * (SERENTAK - 1), [x.text[:200] for x in hasil]
+    assert rolls == 3 and movs == 3 and doc["status"] == "posted" and len(doc["roll_ids"]) == 3, doc
+    assert doc["posting_reclaimed"]["from_beat_at"] and "posting_token" not in doc
 
 
 def test_posting_paralel_sekali(admin, data_uji):
