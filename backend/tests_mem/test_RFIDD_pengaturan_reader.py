@@ -31,7 +31,8 @@ AKSI = "rfid_v2_config_published"
 ALASAN = "Uji jangkauan gate lebar 4 m, antena terukur"
 
 
-async def _perangkat(db, klien, kepala_admin) -> dict:
+async def _perangkat(db, klien, kepala_admin, ubah=None) -> dict:
+    """Perangkat + profil awal lewat `PUT …/config`; `ubah(cfg)` = variasi profil awal (dikirim dengan alasan)."""
     if not await db.warehouses.find_one({"id": GUDANG}):
         await db.warehouses.insert_one({"id": GUDANG, "code": "UJI-RFIDD", "name": "Gudang Uji RFID-D", "active": True,
                                         "sharing_mode": "shared", "entity_ids": [], "site_id": SITUS,
@@ -44,7 +45,11 @@ async def _perangkat(db, klien, kepala_admin) -> dict:
     cfg.update(device_id=dev, warehouse_id=GUDANG, site_id=SITUS, config_version="rfidd-v1")
     cfg["logical_gates"][0].update(logical_gate_id="G1", warehouse_id=GUDANG, site_id=SITUS, direction="out",
                                    antenna_ids=["1", "2", "3"], completion_basis="document_session")
-    r = await klien.put(f"/api/rfid/v2/ops/devices/{dev}/config", headers=kepala_admin, json=cfg)
+    body = cfg
+    if ubah:
+        ubah(cfg)
+        body = {"config": cfg, "reason": ALASAN}
+    r = await klien.put(f"/api/rfid/v2/ops/devices/{dev}/config", headers=kepala_admin, json=body)
     assert r.status_code == 200, r.text
     return {"id": dev, "version": "rfidd-v1"}
 
@@ -444,3 +449,213 @@ async def test_RFIDD_U13_batas_turunan_dan_eirp():
         assert radio.review(ganjil)["errors"] == [] and radio.review(ganjil)["supported"] is False
     u300 = {"hardware_profile": {"parameters": {"agent_profile": "kn-u300-v1", "radio": {"region_code": None}}}}
     assert radio.review(u300)["errors"][0]["code"] == "REGION_UNKNOWN"
+
+
+# ================================================================ perbaikan review A–D (M-5 … M-8)
+
+def _kode(j) -> list:
+    return [w["code"] for w in j["review"]["warnings"]]
+
+
+def _bidang(j) -> dict:
+    return {c["label"]: (c["old"], c["new"]) for c in j["changes"]["fields"]}
+
+
+async def test_RFIDD_M5a_profil_periksa_saja_ubah_nilai_dan_pindah_menyetel(klien, db, kepala_admin):
+    """M-5 — profil 0.5 `radio.apply: false` (agent hanya MEMERIKSA): bidang "Reader menyetel radio" tampil di form &
+    perbedaan; ubah dBm/region = peringatan VERIFY_ONLY_CHANGED + alasan; pindah ke menyetel = APPLY_ON + alasan."""
+    dev = await _perangkat(db, klien, kepala_admin,
+                           lambda c: c["hardware_profile"]["parameters"]["radio"].update(apply=False))
+    form, base = await _form(klien, kepala_admin, dev["id"])
+    assert form["radio_apply"] is False and form["legacy_04"] is False
+    # tanpa perubahan nilai: tidak ada peringatan
+    j = (await _preview(klien, kepala_admin, dev["id"], {"form": form, "base_version": base})).json()
+    assert _kode(j) == [] and j["changes"]["fields"] == []
+    _port(form, "2")["dbm"] = 14
+    j = (await _preview(klien, kepala_admin, dev["id"], {"form": form, "base_version": base})).json()
+    assert _kode(j) == ["VERIFY_ONLY_CHANGED"] and j["needs_reason"] is True
+    assert "berhenti" in j["review"]["warnings"][0]["message"]
+    r = await _terbit(klien, kepala_admin, dev["id"], {"form": form, "base_version": base})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "REASON_REQUIRED"
+    r = await _terbit(klien, kepala_admin, dev["id"], {"form": form, "base_version": base,
+                                                      "reason": "nilai sudah dipasang lewat aplikasi vendor"})
+    assert r.status_code == 200, r.text
+    assert (await _profil(db, dev["id"]))["config"]["hardware_profile"]["parameters"]["radio"]["apply"] is False
+    form2, base2 = await _form(klien, kepala_admin, dev["id"])
+    form2["radio_apply"] = True
+    j = (await _preview(klien, kepala_admin, dev["id"], {"form": form2, "base_version": base2})).json()
+    assert _kode(j) == ["APPLY_ON"]
+    assert _bidang(j) == {"Reader menyetel radio ke alat": ("tidak (hanya memeriksa)", "ya (menyetel lalu baca-balik)")}
+    r = await _terbit(klien, kepala_admin, dev["id"], {"form": form2, "base_version": base2, "reason": ALASAN})
+    assert r.status_code == 200, r.text
+    assert (await _profil(db, dev["id"]))["config"]["hardware_profile"]["parameters"]["radio"]["apply"] is True
+
+
+async def test_RFIDD_M5b_profil_04_tidak_diam_diam_menjadi_menyetel(klien, db, kepala_admin):
+    """M-5 — profil 0.4 (`expected_region_code`/`expected_antenna_power_dbm`, tanpa `radio`): form membaca "tidak
+    menyetel"; terbit lewat form tetap `apply: false` kecuali dipilih — dan pilihan itu tampil di perbedaan utama."""
+    def jadi_04(c):
+        prm = c["hardware_profile"]["parameters"]
+        r = prm.pop("radio")
+        prm.update(expected_region_code=r["region_code"], expected_antenna_power_dbm=r["antenna_power_dbm"])
+    dev = await _perangkat(db, klien, kepala_admin, jadi_04)
+    form, base = await _form(klien, kepala_admin, dev["id"])
+    assert form["radio_apply"] is False and form["legacy_04"] is True and form["region_code"] == 63
+    _port(form, "1")["dbm"] = 14
+    j = (await _preview(klien, kepala_admin, dev["id"], {"form": form, "base_version": base})).json()
+    assert _kode(j) == ["VERIFY_ONLY_CHANGED"]
+    assert "Reader menyetel radio ke alat" not in _bidang(j)
+    r = await _terbit(klien, kepala_admin, dev["id"], {"form": form, "base_version": base, "reason": ALASAN})
+    assert r.status_code == 200, r.text
+    prm = (await _profil(db, dev["id"]))["config"]["hardware_profile"]["parameters"]
+    assert prm["radio"]["apply"] is False and "expected_region_code" not in prm
+    assert prm["radio"]["antenna_power_dbm"] == {"1": 14, "2": 15, "3": 15}
+    # profil 0.4 lain → pilih menyetel: APPLY_ON di perbedaan utama + alasan wajib
+    dev2 = await _perangkat(db, klien, kepala_admin, jadi_04)
+    form, base = await _form(klien, kepala_admin, dev2["id"])
+    form["radio_apply"] = True
+    j = (await _preview(klien, kepala_admin, dev2["id"], {"form": form, "base_version": base})).json()
+    assert _kode(j) == ["APPLY_ON"] and "Reader menyetel radio ke alat" in _bidang(j)
+    r = await _terbit(klien, kepala_admin, dev2["id"], {"form": form, "base_version": base})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "REASON_REQUIRED"
+
+
+async def test_RFIDD_M6a_photo_eye_mati_ganti_input_balik_aktif_wajib_alasan(klien, db, kepala_admin):
+    dev = await _perangkat(db, klien, kepala_admin, lambda c: c["logical_gates"][0].update(
+        sensor_bindings={"a": "GPI1", "b": "GPI2", "active_state": 1, "mode": "through_beam"}))
+    form, base = await _form(klien, kepala_admin, dev["id"])
+    assert form["photo_eye"] == {"enabled": True, "a": "GPI1", "b": "GPI2", "active_state": 1}
+    kasus = (
+        ({"enabled": False}, "PHOTO_EYE_OFF"),
+        ({"enabled": True, "a": "GPI3", "b": "GPI2", "active_state": 1}, "SENSOR_CHANGED"),
+        ({"enabled": True, "a": "GPI1", "b": "GPI2", "active_state": 0}, "SENSOR_CHANGED"),
+    )
+    for pe, kode in kasus:
+        f = {**copy.deepcopy(form), "photo_eye": pe}
+        j = (await _preview(klien, kepala_admin, dev["id"], {"form": f, "base_version": base})).json()
+        assert _kode(j) == [kode], (pe, j["review"])
+        r = await _terbit(klien, kepala_admin, dev["id"], {"form": f, "base_version": base})
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "REASON_REQUIRED", pe
+    r = await _terbit(klien, kepala_admin, dev["id"], {"form": {**form, "photo_eye": {"enabled": False}},
+                                                      "base_version": base, "reason": ALASAN})
+    assert r.status_code == 200, r.text
+    assert (await _profil(db, dev["id"]))["config"]["logical_gates"][0]["sensor_bindings"].get("a") is None
+
+
+async def test_RFIDD_M6b_batas_sengaja_rendah_dinaikkan_wajib_alasan(klien, db, kepala_admin):
+    # profil awal: batas 14 dBm (antena ber-gain tinggi), daya 12 → form daya 15 → batas otomatis 15 (> 14) = CAP_RAISED
+    def batas_14(c):
+        c["hardware_profile"]["parameters"]["radio"].update(max_conducted_dbm=14,
+                                                            antenna_power_dbm={"1": 12, "2": 12, "3": 12})
+    dev = await _perangkat(db, klien, kepala_admin, batas_14)
+    form, base = await _form(klien, kepala_admin, dev["id"])
+    assert form["max_conducted_dbm"] == 14
+    _port(form, "1")["dbm"] = 13            # ≤ 14 → batas tetap 14, tanpa peringatan
+    j = (await _preview(klien, kepala_admin, dev["id"], {"form": form, "base_version": base})).json()
+    assert _kode(j) == [] and j["review"]["max_conducted_dbm"] == 14
+    _port(form, "1")["dbm"] = 15
+    j = (await _preview(klien, kepala_admin, dev["id"], {"form": form, "base_version": base})).json()
+    assert _kode(j) == ["CAP_RAISED"] and "14" in j["review"]["warnings"][0]["message"]
+    assert _bidang(j)["Batas daya konduksi (dBm)"] == ("14", "15")
+    r = await _terbit(klien, kepala_admin, dev["id"], {"form": form, "base_version": base})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "REASON_REQUIRED"
+
+
+async def test_RFIDD_M8_nama_versi_pratinjau_sama_dengan_yang_terbit(klien, db, kepala_admin):
+    dev = await _perangkat(db, klien, kepala_admin)
+    form, base = await _form(klien, kepala_admin, dev["id"])
+    _port(form, "2")["dbm"] = 14
+    nama = (await _preview(klien, kepala_admin, dev["id"], {"form": form, "base_version": base})).json()["config_version"]
+    # nama dari pratinjau diperiksa ulang: awalan perangkat + nomor urut berikutnya + stempel 14 digit
+    for basi in (nama.replace("-r2-", "-r3-"), "versi-karangan", nama + "x"):
+        r = await _terbit(klien, kepala_admin, dev["id"], {"form": form, "base_version": base, "config_version": basi})
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "VERSION_NAME_STALE", (basi, r.text)
+    r = await _terbit(klien, kepala_admin, dev["id"], {"form": form, "base_version": base, "config_version": nama})
+    assert r.status_code == 200 and r.json()["config_version"] == nama, r.text
+    assert (await db.rfid_devices.find_one({"id": dev["id"]}))["v2_config_version"] == nama
+
+
+async def test_RFIDD_M9_pulihkan_versi_lama_di_atas_30_dbm_atau_region_luar_tabel_ditolak(klien, db, kepala_admin):
+    """Versi lama yang terbit SEBELUM aturan 30 dBm / tabel region (fixture: disisipkan langsung ke `rfid_v2_configs`)
+    tidak bisa dipulihkan: 31–33 dBm ditolak validasi profil, region 99 ditolak aturan pemilik."""
+    dev = await _perangkat(db, klien, kepala_admin)
+    aktif = (await _profil(db, dev["id"]))["config"]
+    lama = {}
+    for nama, ubah in (("lama-31", {"max_conducted_dbm": 31, "antenna_power_dbm": {"1": 31, "2": 15, "3": 15}}),
+                       ("lama-33", {"max_conducted_dbm": 33, "antenna_power_dbm": {"1": 33, "2": 15, "3": 15}}),
+                       ("lama-r99", {"region_code": 99})):
+        c = copy.deepcopy(aktif)
+        c["config_version"] = nama
+        c["hardware_profile"]["parameters"]["radio"].update(ubah)
+        await db.rfid_v2_configs.insert_one({"_id": radio.digest([dev["id"], nama]), "config": c, "actor_id": "lama",
+                                             "at": "2026-12-01T00:00:00Z", "device_id": dev["id"]})
+        lama[nama] = c
+    for nama in ("lama-31", "lama-33"):
+        body = {"restore": nama, "base_version": dev["version"], "reason": ALASAN}
+        for kirim in (_preview, _terbit):
+            r = await kirim(klien, kepala_admin, dev["id"], body)
+            assert r.status_code == 400 and r.json()["detail"]["code"] == "INVALID_AGENT_PROFILE", (nama, r.text)
+            assert "30" in r.json()["detail"]["message"]
+    body = {"restore": "lama-r99", "base_version": dev["version"], "reason": ALASAN}
+    j = (await _preview(klien, kepala_admin, dev["id"], body)).json()
+    assert j["review"]["errors"][0]["code"] == "REGION_UNKNOWN"
+    r = await _terbit(klien, kepala_admin, dev["id"], body)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "REGION_UNKNOWN", r.text
+    assert (await db.rfid_devices.find_one({"id": dev["id"]}))["v2_config_version"] == dev["version"]
+
+
+async def test_RFIDD_M7a_parameter_gate_berversi_dasar_dan_bersumber(klien, db, kepala_admin):
+    from services import rfid_v2_service as svc
+    dev = await _perangkat(db, klien, kepala_admin)
+    r = await klien.post(f"/api/rfid/v2/ops/devices/{dev['id']}/gate-parameters", headers=kepala_admin,
+                         json={"logical_gate_id": "G1", "config_version": "rfidd-param-2", "parameters": {"tail_ms": 1800}})
+    assert r.status_code == 200, r.text
+    row = await _profil(db, dev["id"])
+    assert row["source"] == "gate_parameters" and row["based_on"] == dev["version"] and row["actor_name"]
+    h = (await klien.get(f"/api/rfid/v2/ops/devices/{dev['id']}/config-versions", headers=kepala_admin)).json()
+    assert h["versions"][0]["source_label"] == "Parameter lintasan gate"
+    # balapan: perangkat yang dibaca sebelum versi aktif berganti → 409, versi turunan profil lama tidak menimpa
+    basi = await db.rfid_devices.find_one({"id": dev["id"]}, {"_id": 0})
+    basi["v2_config_version"] = dev["version"]
+    with pytest.raises(Exception) as e:
+        await svc.publish_gate_parameters(basi, "G1", "rfidd-param-3", {"tail_ms": 1700}, {"id": "uji", "name": "Uji"})
+    assert getattr(e.value, "status_code", None) == 409 and e.value.detail["code"] == "CONFIG_CHANGED"
+    assert (await db.rfid_devices.find_one({"id": dev["id"]}))["v2_config_version"] == "rfidd-param-2"
+    assert await db.rfid_v2_configs.count_documents({"device_id": dev["id"], "config.config_version": "rfidd-param-3"}) == 0
+
+
+@pytest.fixture
+def skrip_lab():
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "scripts" / "uji_seketika" / "rfid_data_uji.py"
+    spec = importlib.util.spec_from_file_location("rfid_data_uji_rfidd", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+async def test_RFIDD_M7b_profil_lab_memakai_aturan_pemilik(klien, db, kepala_admin, skrip_lab):
+    dev = await _perangkat(db, klien, kepala_admin)
+    data = {"warehouse_id": GUDANG, "lab": {"site_id": SITUS, "hardware_profile_id": "kn-u300-lab", "logical_gate_id": "G1"},
+            "device": {"id": dev["id"], "arah": "out"}}
+
+    def profil(versi, region=63, daya=15, batas=None):
+        return skrip_lab.profil_lab_cfg(data, versi, ["1"], {"1": daya}, region, 1, True, batas)
+    with pytest.raises(SystemExit) as e:   # region di luar tabel SDK
+        await skrip_lab._terbit(dev["id"], profil("lab-r99", region=99), {}, dict(skrip_lab.PELAKU))
+    assert "REGION_UNKNOWN" in str(e.value)
+    with pytest.raises(SystemExit) as e:   # 20 dBm (> 16) tanpa --alasan
+        await skrip_lab._terbit(dev["id"], profil("lab-20", daya=20, batas=20), {}, dict(skrip_lab.PELAKU))
+    assert "REASON_REQUIRED" in str(e.value)
+    assert (await db.rfid_devices.find_one({"id": dev["id"]}))["v2_config_version"] == dev["version"]
+    res = await skrip_lab._terbit(dev["id"], profil("lab-20b", daya=20, batas=20), {"daya_dbm": {"1": 20}},
+                                  dict(skrip_lab.PELAKU), alasan="uji jarak lab 20 dBm, antena 6 dBi")
+    assert res["config_version"] == "lab-20b"
+    row = await _profil(db, dev["id"])
+    assert row["source"] == "profil_lab" and row["reason"] == "uji jarak lab 20 dBm, antena 6 dBi"
+    [a] = await db.audit_logs.find({"action": AKSI, "entity_id": dev["id"], "after.config_version": "lab-20b"},
+                                   {"_id": 0}).to_list(5)
+    assert "uji jarak lab 20 dBm" in a["reason"] and a["after"]["warnings"] == ["CAP_ABOVE_SAFE", "POWER_ABOVE_SAFE"]
+    # bawaan --alasan kosong (dulu teks reset ALASAN_RESET) → tidak memenuhi syarat alasan profil-lab diam-diam
+    assert skrip_lab.parser().parse_args(["profil-lab"]).alasan is None
+    assert skrip_lab.parser().parse_args(["reset"]).alasan is None   # reset memakai ALASAN_RESET bila kosong

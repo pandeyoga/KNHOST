@@ -136,11 +136,12 @@ async def put_config(device_id: str, request: Request):
     # lalu di atas batas aman / region belum terbukti / `warn` = alasan wajib; di atas 30 dBm / region di luar tabel SDK
     # ditolak. Layar memakai `POST …/radio` (pratinjau lebih dulu); jalur ini untuk skrip/teknisi.
     service.check_config(dev, cfg)
-    rev = radio_mod.review(cfg)
-    reason = radio_mod.require_reason(rev, reason)
     before_cfg = await radio_mod.stored_config(dev, dev.get('v2_config_version'))
+    rev = radio_mod.review(cfg, before_cfg)   # M-5/M-6: perubahan berisiko terhadap versi aktif ikut diperingatkan
+    reason = radio_mod.require_reason(rev, reason)
     res = await service.publish_config(dev, cfg, actor, meta={'actor_name': actor.get('name'), 'reason': reason or None,
-                                                              'source': 'config', 'based_on': dev.get('v2_config_version')})
+                                                              'source': 'config', 'based_on': dev.get('v2_config_version')},
+                                       expect_version=dev.get('v2_config_version'))
     # P3 (audit kesiapan U300 18 Des): profil terbit = jejak `audit_logs` dengan ringkasan pengaman radio (region, batas
     # daya, daya per port, cek antena, layanan bawaan, versi, pelaku) — pola `rfid_v2_gate_parameters_published` dan
     # `profil-lab`. Profil yang ditolak tidak sampai ke sini (tidak ada baris audit). RFID-D: + perubahan lama → baru,
