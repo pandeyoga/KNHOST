@@ -96,8 +96,8 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     ],
     "inventory_movements": [
         # ADAPTASI P2 (Laporan Mutasi & Kartu Stok) memakai dua index berikut untuk {PT, waktu} dan {produk, gudang,
-        # waktu}. Arah kunci terakhir tidak berpengaruh (index dibaca dua arah), jadi `ix_adp_mov_*` ber-arah naik
-        # TIDAK dibuat — index kembar hanya menambah beban tulis koleksi terpanas (dijaga `test_ADP4_laporan_mutasi`).
+        # waktu}. Arah kunci terakhir tidak berpengaruh (index dibaca dua arah), jadi kembaran ber-arah naik TIDAK
+        # dibuat — hanya menambah beban tulis koleksi terpanas. Tanggal buku: `ADP_INDEXES` (dijaga `test_ADP4_…`).
         [("product_id", A), ("warehouse_id", A), ("timestamp", D)],
         [("owner_entity_id", A), ("timestamp", D)],
         [("roll_id", A)],
@@ -969,6 +969,7 @@ async def ensure_performance_indexes() -> dict:
     summary = {"created": created, "existed": existed, "failed": failed}
     summary["bsk"] = await _ensure_bsk_indexes()   # BSK — indeks bernama Barang BS (`BSK_INDEXES`)
     summary["rfid_ab"] = await _ensure_named_indexes(RFID_AB_INDEXES)   # review A–D I-3 — jalur cetak label RFID
+    summary["adp"] = await _ensure_named_indexes(ADP_INDEXES)   # ADAPTASI P2 — tanggal buku mutasi per PT
     try:   # FIX-5 — index `id` & rujukan roll (juga dipanggil di awal bootstrap; idempoten)
         summary["id_index"] = await ensure_id_indexes()
     except Exception as exc:  # noqa: BLE001
@@ -1479,6 +1480,13 @@ RFID_AB_INDEXES: List[Dict[str, Any]] = [
      "partial": {"print_job_id": {"$type": "string"}}},
     {"collection": "handheld_requests", "name": "ix_rfidab_hh_batch",
      "keys": [("device_id", A), ("scope", A), ("created_at", D)]},
+]
+
+
+# ADAPTASI P2 — penyaring periode Laporan Mutasi / Kartu Stok / Pusat Export (`movement_report_service.saring_periode`):
+# cabang `book_date` (tanggal buku WIB) per PT. Belum ada index ber-`book_date` (diperiksa: `INDEX_SPECS`, indeks bernama).
+ADP_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "inventory_movements", "name": "ix_adp_mov_book", "keys": [("owner_entity_id", A), ("book_date", A)]},
 ]
 
 

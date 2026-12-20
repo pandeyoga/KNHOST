@@ -3,8 +3,10 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import MovementReport, { awalBulanWib } from "../MovementReport";
+import StockCardPanel from "../StockCardPanel";
 import { invalidateMovementTypes } from "../useMovementTypes";
 import { todayWib } from "../../../../utils/formatters";
+import { liveClient } from "../../../../services/live/liveClient";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const mockGet = jest.fn();
@@ -13,10 +15,12 @@ jest.mock("../../../../services/apiClient", () => ({
   default: { get: (...a) => mockGet(...a), defaults: { headers: { common: {} } } },
   API: "/api",
 }));
-jest.mock("../../../../services/live/liveClient", () => ({
-  __esModule: true,
-  liveClient: { status: "off", subscribe: () => () => {}, onStatus: () => () => {}, emit: () => {} },
-}));
+jest.mock("../../../../services/live/liveClient", () => {
+  const pelanggan = new Set();
+  return { __esModule: true, liveClient: {
+    status: "off", subscribe: (fn) => { pelanggan.add(fn); return () => { pelanggan.delete(fn); }; },
+    onStatus: () => () => {}, emit: (pesan) => { [...pelanggan].forEach((fn) => fn(pesan)); } } };
+});
 // Pemilih tiruan = isian teks (nilai opsi diketik) — cukup untuk menguji parameter yang dikirim.
 jest.mock("../../../../components/KNSelect", () => ({ value, onValueChange, "data-testid": tid }) => (
   <input data-testid={tid} value={value ?? ""} onChange={(e) => onValueChange?.(e.target.value)} />
@@ -24,7 +28,8 @@ jest.mock("../../../../components/KNSelect", () => ({ value, onValueChange, "dat
 jest.mock("../../../../components/KNDatePicker", () => ({ value, onChange, "data-testid": tid }) => (
   <input data-testid={tid} value={value || ""} onChange={(e) => onChange(e.target.value)} />
 ));
-jest.mock("../../../../components/ExportMenu", () => () => null);
+const mockExport = { props: null };
+jest.mock("../../../../components/ExportMenu", () => (props) => { mockExport.props = props; return null; });
 
 const KATALOG = { types: [
   { code: "manual_receipt", label: "Barang Masuk Manual", arah: "masuk", fisik: true },
@@ -165,4 +170,80 @@ test("unduh ringkasan Excel memakai saringan yang sama + format=xlsx", async () 
   expect(buat).toHaveBeenCalled();
   expect(klikTautan).toHaveBeenCalled();
   klikTautan.mockRestore();
+});
+
+test("unduh rincian (Pusat Export) memakai basis tanggal buku & saringan jenis yang sama dengan layar", async () => {
+  const host = await mount(<MovementReport />);
+  await ketik(q(host, "mutasi-jenis"), "transfer_in");
+  expect(mockExport.props.dateRange).toEqual({ field: "tanggal_buku", from: awalBulanWib(), to: todayWib() });
+  expect(mockExport.props.filters).toContainEqual(["kode_jenis", "eq", "transfer_in"]);
+  expect(mockExport.props.dataset).toBe("inventory_movements");
+});
+
+test("peringatan rincian (kata cari terpotong) ikut tampil sebagai pita", async () => {
+  mockGet.mockImplementation((url, config = {}) => (url === "/api/inventory/movement-report/rows"
+    ? Promise.resolve({ data: { total: 0, rows: [], peringatan: [{ kode: "CARI_TERPOTONG", teks: "Lebih dari 500 roll" }] } })
+    : url === "/api/inventory/movement-report/summary" ? Promise.resolve({ data: { ...RINGKASAN, peringatan: [] } })
+      : Promise.resolve({ data: KATALOG })));
+  const host = await mount(<MovementReport search="CR" />);
+  expect(host.querySelector('[data-testid^="mutasi-peringatan-CARI_TERPOTONG"]').textContent).toContain("500 roll");
+});
+
+test("kartu stok dari ringkasan mengikuti periode laporan yang diganti sesudahnya", async () => {
+  const host = await mount(<MovementReport />);
+  await klik(q(host, "mutasi-kartu-0"));
+  await ketik(q(host, "mutasi-dari"), "2026-12-03");
+  await ketik(q(host, "mutasi-sampai"), "2026-12-15");
+  expect(params("/api/inventory/stock-card").pop()).toMatchObject({ product_id: "p1", dari: "2026-12-03",
+    sampai: "2026-12-15" });
+  expect(q(host, "stock-card-panel")).not.toBeNull();
+});
+
+test("muat ulang diam mempertahankan baris di atas 200 (dipecah per batas server)", async () => {
+  const semua = Array.from({ length: 300 }, (_, i) => baris(`n${i}`));
+  mockGet.mockImplementation((url, config = {}) => {
+    const p = config.params || {};
+    if (url === "/api/inventory/movement-report/rows") {
+      const skip = Number(p.skip) || 0;
+      return Promise.resolve({ data: { total: 300, rows: semua.slice(skip, skip + Number(p.limit)) } });
+    }
+    if (url === "/api/inventory/movement-report/summary") return Promise.resolve({ data: RINGKASAN });
+    return Promise.resolve({ data: KATALOG });
+  });
+  const host = await mount(<MovementReport />);
+  for (let i = 0; i < 4; i += 1) await klik(q(host, "mutasi-muat-berikutnya"));   // 50 + 4×50 = 250 baris
+  expect(q(host, "mutasi-row-n249")).not.toBeNull();
+  mockGet.mockClear();
+  await act(async () => {
+    liveClient.emit({ type: "change", signal: { seq: 1, topics: ["inventory"], entity_ids: [], exact: false } });
+    await new Promise((r) => { setTimeout(r, 700); });
+  });
+  await flush();
+  expect(params("/api/inventory/movement-report/rows").map((x) => [x.skip, x.limit])).toEqual([[0, 200], [200, 50]]);
+  expect(q(host, "mutasi-row-n249")).not.toBeNull();
+  expect(q(host, "mutasi-row-n250")).toBeNull();
+});
+
+describe("StockCardPanel", () => {
+  test("jawaban lama (periode diganti cepat) diabaikan", async () => {
+    const tunda = {};
+    mockGet.mockImplementation((url, config = {}) => new Promise((resolve) => {
+      tunda[config.params.dari] = () => resolve({ data: { ...KARTU, saldo_awal: config.params.dari === "2026-12-01" ? 1 : 2 } });
+    }));
+    const host = await mount(<StockCardPanel productId="p1" dari="2026-12-01" sampai="2026-12-21" onClose={() => {}} />);
+    await ketik(q(host, "stock-card-dari"), "2026-12-05");
+    await act(async () => { tunda["2026-12-05"](); });
+    await flush();
+    await act(async () => { tunda["2026-12-01"](); });   // jawaban permintaan pertama datang paling akhir
+    await flush();
+    expect(q(host, "stock-card-saldo-awal").textContent).toContain("2");
+    expect(q(host, "stock-card-saldo-awal").textContent).not.toContain("1");
+  });
+
+  test("403 tampil sebagai tanpa izin, bukan kosong/galat biasa", async () => {
+    mockGet.mockImplementation(() => Promise.reject(Object.assign(new Error("403"), {
+      response: { status: 403, data: { detail: "Anda tidak punya akses ke stok." } } })));
+    const host = await mount(<StockCardPanel productId="p1" onClose={() => {}} />);
+    expect(q(host, "stock-card-state").getAttribute("data-kind")).toBe("forbidden");
+  });
 });

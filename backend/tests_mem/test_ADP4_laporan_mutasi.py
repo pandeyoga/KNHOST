@@ -207,6 +207,8 @@ async def test_jenis_tak_dikenal(klien, kepala_admin, db, monkeypatch):
     rows = (await klien.get(ROWS, headers=kepala_admin, params={**DES, "product_id": pid})).json()["rows"]
     z = next(x for x in rows if x["movement_type"] == "zzz")
     assert (z["label"], z["arah"], z["quantity"]) == ("Mutasi lain (zzz)", "keluar", -5)
+    k = (await klien.get(CARD, headers=kepala_admin, params={**DES, "product_id": pid})).json()
+    assert [p["kode"] for p in k["peringatan"]].count("JENIS_TAK_DIKENAL") == 1 and k["saldo_akhir"] == 15
 
 
 async def test_keluar_lama_tanpa_tanda(klien, kepala_admin, db, monkeypatch):
@@ -235,16 +237,21 @@ async def test_tanda_mongo_sama_dengan_katalog(db):
              {"movement_type": "return_qc_adjust", "quantity": 3, "direction": "out"},
              {"movement_type": "return_qc_adjust", "quantity": 3, "direction": "IN"},
              {"movement_type": "zzz", "quantity": -2}, {"movement_type": "zzz", "quantity": 7},
-             {"type": "transfer_in", "quantity": 9}, {"movement_type": "", "quantity": -1}, {"quantity": None}]
+             {"type": "transfer_in", "quantity": 9}, {"movement_type": "", "quantity": -1}, {"quantity": None},
+             # qty bukan angka (data rusak): 0, laporan tidak gagal
+             {"movement_type": "zzz", "quantity": "abc"}, {"movement_type": "manual_receipt", "quantity": "5"},
+             {"movement_type": "outbound_ship", "quantity": True}, {"movement_type": "roll_correction"}]
     coll = db[f"adp4_uji_{uuid.uuid4().hex[:6]}"]
     await coll.insert_many([{"_k": i, **k} for i, k in enumerate(kasus)])
     hasil = await coll.aggregate([*svc.tahap_arah(), *svc.tahap_tampil(), {"$sort": {"_k": 1}}]).to_list(100)
+    assert len(hasil) == len(kasus)
     for k, h in zip(kasus, hasil):
-        arah = arah_dari(k)
-        q = abs(float(k.get("quantity") or 0))
-        efek = q if arah == "masuk" else -q if arah == "keluar" else 0
-        assert (h["arah"], h["efek_saldo"]) == (arah, efek), k
+        assert (h["arah"], h["efek_saldo"]) == (svc.arah_baris(k), svc.efek_baris(k)), k   # cermin Python
+        if isinstance(k.get("quantity"), (int, float)) and not isinstance(k.get("quantity"), bool):
+            assert h["arah"] == arah_dari(k), k   # = katalog untuk qty angka
         assert h["label_jenis"] == info(k.get("movement_type") or k.get("type") or "")["label"], k
+        assert h["kode_jenis"] == (k.get("movement_type") or k.get("type") or ""), k
+    assert [svc.efek_baris(k) for k in kasus[-4:]] == [0, 0, 0, 0]
 
 
 # ── Kartu stok ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -394,12 +401,16 @@ async def test_validasi_dan_izin(klien, kepala_admin, akun, sesi, peran_tanpa_ac
     assert bawaan == {"dari": hari_ini[:8] + "01", "sampai": hari_ini}
 
 
-async def test_indeks_laporan_tersedia():
+async def test_indeks_laporan_tersedia(db):
     """Kunci `{owner_entity_id, timestamp}` dan `{product_id, warehouse_id, timestamp}` sudah ada (arah urut tidak
-    berpengaruh untuk satu kunci urut) — tidak ada index kembar `ix_adp_mov_*`."""
-    from indexes import INDEX_SPECS
+    berpengaruh untuk satu kunci urut) — tanpa kembaran; tanggal buku per PT = `ix_adp_mov_book` (dibuat saat boot)."""
+    from indexes import ADP_INDEXES, INDEX_SPECS
     kunci = {tuple(f for f, _a in spec) for spec in INDEX_SPECS["inventory_movements"]}
     assert ("owner_entity_id", "timestamp") in kunci and ("product_id", "warehouse_id", "timestamp") in kunci
+    assert not any("book_date" in k for k in kunci)   # belum ada index setara sebelum ADP_INDEXES
+    assert [(i["name"], i["keys"]) for i in ADP_INDEXES] == [
+        ("ix_adp_mov_book", [("owner_entity_id", 1), ("book_date", 1)])]
+    assert "ix_adp_mov_book" in await db.inventory_movements.index_information()
 
 
 async def test_xlsx(klien, kepala_admin, db, monkeypatch):
@@ -417,21 +428,149 @@ async def test_xlsx(klien, kepala_admin, db, monkeypatch):
     assert "Saldo awal" in sel and pid.upper() in sel and 9 in sel
 
 
+async def _pratinjau(klien, h, pid, dari, sampai, kolom, **x):
+    r = await klien.post("/api/export-center/preview", headers=h, json={
+        "dataset": "inventory_movements", "columns": kolom,
+        "filter": {"op": "and", "items": [{"field": "product_id", "cmp": "eq", "value": pid}]},
+        "date_field": x.pop("date_field", "tanggal_buku"), "date_from": dari, "date_to": sampai,
+        "sort": [{"key": "timestamp", "dir": "asc"}], "limit": 50, **x})
+    assert r.status_code == 200, r.text
+    return r.json()["rows"]
+
+
 async def test_ekspor_dataset_berlabel(klien, kepala_admin, db, monkeypatch):
-    """Pusat Export dataset mutasi: jenis berlabel, asal/tujuan, pelaku, qty bertanda — aturan sama dengan rincian."""
+    """Pusat Export dataset mutasi: jenis berlabel, qty bertanda, asal/tujuan TERBACA (kode rak, nama gudang), nomor
+    roll, dokumen bernomor manusia, pelaku — nilai yang sama dengan rincian layar, tanpa id teknis."""
     pid, wh = await _produk(db), await _gudang(db)
     _jam(monkeypatch, "2026-12-01T03:00:00+00:00")
-    await _roll(pid, wh, 8)
+    roll = await _roll(pid, wh, 8)
     await _mutasi_lama(db, pid, wh, "2026-12-02T03:00:00+00:00", movement_type="putaway", quantity=0,
-                       source_document="putaway:A->B", by="Gita")
-    await _mutasi_lama(db, pid, wh, "2026-12-02T04:00:00+00:00", movement_type="subcon_issue", quantity=3)
-    r = await klien.post("/api/export-center/preview", headers=kepala_admin, json={
-        "dataset": "inventory_movements", "columns": ["timestamp", "jenis", "qty_bertanda", "dari", "ke", "pelaku"],
-        "filter": {"op": "and", "items": [{"field": "product_id", "cmp": "eq", "value": pid}]},
-        "date_field": "timestamp", "date_from": "2026-12-01", "date_to": "2026-12-31",
-        "sort": [{"key": "timestamp", "dir": "asc"}], "limit": 50})
-    assert r.status_code == 200, r.text
-    rows = r.json()["rows"]
+                       source_document=f"putaway:{wh['bins']['A']}->{wh['bins']['B']}", by="Gita", roll_id=roll["id"])
+    await db.sales_orders.insert_one({"id": "so_adp4_ekspor", "number": "SO-ADP4-EKS", "entity_id": "ent_ksc"})
+    await _mutasi_lama(db, pid, wh, "2026-12-02T04:00:00+00:00", movement_type="subcon_issue", quantity=3,
+                       source_document="so_adp4_ekspor")
+    kolom = ["timestamp", "tanggal_buku", "jenis", "dokumen", "sku", "produk", "roll_no", "qty_bertanda", "dari", "ke",
+             "pelaku", "gudang"]
+    rows = await _pratinjau(klien, kepala_admin, pid, "2026-12-01", "2026-12-31", kolom)
     assert [(x["jenis"], x["qty_bertanda"]) for x in rows] == [
         ("Penerimaan Manual (Tugas Gudang)", 8), ("Penempatan Rak", 0), ("Kirim ke Makloon", -3)]
-    assert (rows[1]["dari"], rows[1]["ke"], rows[1]["pelaku"]) == ("A", "B", "Gita")
+    assert (rows[1]["dari"], rows[1]["ke"], rows[1]["pelaku"], rows[1]["roll_no"]) == ("A", "B", "Gita", roll["roll_no"])
+    assert rows[1]["dokumen"] is None and rows[2]["dokumen"] == "SO-ADP4-EKS"   # "putaway:…" bukan dokumen
+    assert {x["sku"] for x in rows} == {pid.upper()} and rows[0]["gudang"].startswith("Gudang Uji ADP4")
+    assert [x["tanggal_buku"] for x in rows] == ["2026-12-01", "2026-12-02", "2026-12-02"]
+    teks = " ".join(str(v) for x in rows for v in x.values())
+    assert "bin_adp4_" not in teks and "so_adp4_" not in teks and "wh_adp4_" not in teks   # tanpa id teknis
+    layar = (await klien.get(ROWS, headers=kepala_admin, params={**DES, "product_id": pid})).json()["rows"]
+    pindah = next(x for x in layar if x["movement_type"] == "putaway")
+    assert (pindah["dari"], pindah["ke"], pindah["roll_no"]) == (rows[1]["dari"], rows[1]["ke"], rows[1]["roll_no"])
+    r = await klien.post("/api/export-center/preview", headers=kepala_admin, json={
+        "dataset": "inventory_movements", "columns": ["timestamp", "dari"],
+        "filter": {"op": "and", "items": [{"field": "dari", "cmp": "eq", "value": "A"}]}, "limit": 5})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "FILTER_HOOK"
+
+
+async def test_ekspor_basis_tanggal_buku_sama_dengan_layar(klien, kepala_admin, db, monkeypatch):
+    """Dokumen bertanggal mundur: `book_date` Des, `timestamp` Jan → masuk unduhan & layar Des, tidak di Jan."""
+    from services.movement_service import record_movement
+    pid, wh = await _produk(db), await _gudang(db)
+    _jam(monkeypatch, "2027-01-05T03:00:00+00:00")
+    mov = await record_movement(movement_type="manual_receipt", quantity=7, unit="yard", product_id=pid,
+                                warehouse_id=wh["id"], owner_entity_id="ent_ksc", tanggal="2026-12-20")
+    assert (mov["book_date"], mov["timestamp"][:10]) == ("2026-12-20", "2027-01-05")
+    jan = {"dari": "2027-01-01", "sampai": "2027-01-31", "product_id": pid}
+    des = await _pratinjau(klien, kepala_admin, pid, "2026-12-01", "2026-12-31", ["timestamp", "tanggal_buku"])
+    assert [x["tanggal_buku"] for x in des] == ["2026-12-20"]
+    assert await _pratinjau(klien, kepala_admin, pid, "2027-01-01", "2027-01-31", ["timestamp"]) == []
+    layar = (await klien.get(ROWS, headers=kepala_admin, params={**DES, "product_id": pid})).json()
+    assert [x["id"] for x in layar["rows"]] == [mov["id"]] and layar["rows"][0]["tanggal"] == "2026-12-20"
+    assert (await klien.get(ROWS, headers=kepala_admin, params=jan)).json()["rows"] == []
+    assert _baris(await _ringkas(klien, kepala_admin, product_id=pid), pid)["masuk"] == 7
+    assert _baris(await _ringkas(klien, kepala_admin, **jan), pid)["masuk"] == 0
+    # basis "Waktu mutasi" tetap ada (stempel sistem) — sengaja dipilih, bukan bawaan
+    assert len(await _pratinjau(klien, kepala_admin, pid, "2027-01-01", "2027-01-31", ["timestamp"],
+                                date_field="timestamp")) == 1
+
+
+async def test_batas_hari_wib(klien, kepala_admin, db, monkeypatch):
+    """Batas hari WIB inklusif — baris ber-`book_date` dan baris lama (hanya `timestamp`) sama: 00.30 WIB hari pertama
+    & 23.30 WIB hari terakhir masuk; 23.30 WIB sehari sebelum & 00.30 WIB sehari sesudah tidak."""
+    from services.movement_service import record_movement
+    pid, wh = await _produk(db), await _gudang(db)
+    # 23.30 WIB = 16.30 UTC hari yang sama; 00.30 WIB = 17.30 UTC hari sebelumnya
+    jam = {"luar_awal": ("2026-11-30T16:30:00+00:00", 1), "dalam_awal": ("2026-11-30T17:30:00+00:00", 10),
+           "dalam_akhir": ("2026-12-31T16:30:00+00:00", 100), "luar_akhir": ("2026-12-31T17:30:00+00:00", 1000)}
+    for nama, (iso, qty) in jam.items():
+        _jam(monkeypatch, iso)
+        baru = await record_movement(movement_type="manual_receipt", quantity=qty, unit="yard", product_id=pid,
+                                     warehouse_id=wh["id"], owner_entity_id="ent_ksc")
+        assert baru["book_date"] == {"luar_awal": "2026-11-30", "dalam_awal": "2026-12-01",
+                                     "dalam_akhir": "2026-12-31", "luar_akhir": "2027-01-01"}[nama]
+        await _mutasi_lama(db, pid, wh, iso, movement_type="manual_inbound", quantity=qty * 2)
+    b = _baris(await _ringkas(klien, kepala_admin, product_id=pid), pid)
+    assert (b["saldo_awal"], b["masuk"]) == (1 + 2, 110 + 220)
+    rows = (await klien.get(ROWS, headers=kepala_admin, params={**DES, "product_id": pid})).json()["rows"]
+    assert sorted(x["quantity"] for x in rows) == [10, 20, 100, 200]
+    assert {x["tanggal"] for x in rows} == {"2026-12-01", "2026-12-31"}
+    k = (await klien.get(CARD, headers=kepala_admin, params={**DES, "product_id": pid})).json()
+    assert (k["saldo_awal"], k["saldo_akhir"]) == (3, 333) and len(k["rows"]) == 4
+    eks = await _pratinjau(klien, kepala_admin, pid, "2026-12-01", "2026-12-31", ["timestamp", "qty_bertanda"])
+    assert sorted(x["qty_bertanda"] for x in eks) == [10, 20, 100, 200]
+
+
+async def test_stempel_tanpa_zona_dibaca_utc(klien, kepala_admin, db, monkeypatch):
+    """Stempel lama tanpa zona = UTC di penyaring periode DAN di tanggal tampil (20.00 UTC 31 Des = 1 Jan WIB)."""
+    pid, wh = await _produk(db), await _gudang(db)
+    mid = await _mutasi_lama(db, pid, wh, "2026-12-31T20:00:00", movement_type="manual_inbound", quantity=4)
+    assert (await klien.get(ROWS, headers=kepala_admin, params={**DES, "product_id": pid})).json()["rows"] == []
+    jan = (await klien.get(ROWS, headers=kepala_admin, params={"dari": "2027-01-01", "sampai": "2027-01-31",
+                                                               "product_id": pid})).json()["rows"]
+    assert [(x["id"], x["tanggal"], x["timestamp"]) for x in jan] == [(mid, "2027-01-01", "2026-12-31T20:00:00+00:00")]
+
+
+async def test_qty_bukan_angka_tidak_menggagalkan(klien, kepala_admin, db, monkeypatch):
+    pid, wh = await _produk(db), await _gudang(db)
+    _jam(monkeypatch, "2026-12-01T03:00:00+00:00")
+    await _roll(pid, wh, 6)
+    await _mutasi_lama(db, pid, wh, "2026-12-02T03:00:00+00:00", movement_type="manual_inbound", quantity="12,5")
+    await _mutasi_lama(db, pid, wh, "2026-12-02T04:00:00+00:00", movement_type="cycle_count_adjustment", quantity=None)
+    b = _baris(await _ringkas(klien, kepala_admin, product_id=pid), pid)
+    assert b["masuk"] == 6 and b["saldo_akhir"] == 6
+    rows = (await klien.get(ROWS, headers=kepala_admin, params={**DES, "product_id": pid})).json()["rows"]
+    assert sorted(x["quantity"] for x in rows) == [0, 0, 6]
+    assert (await klien.get(CARD, headers=kepala_admin, params={**DES, "product_id": pid})).status_code == 200
+
+
+async def test_jumlah_roll_id_dipisah_koma(klien, kepala_admin, db, monkeypatch):
+    """`roll_id` berisi beberapa id (pola reservasi lama) dibelah per roll — juga untuk jumlah roll ringkasan."""
+    pid, wh = await _produk(db), await _gudang(db)
+    await _mutasi_lama(db, pid, wh, "2026-12-02T03:00:00+00:00", movement_type="manual_inbound", quantity=20,
+                       roll_id="roll_adp4_ka,roll_adp4_kb")
+    b = _baris(await _ringkas(klien, kepala_admin, product_id=pid), pid)
+    assert (b["masuk"], b["roll_akhir"]) == (20, 2)
+
+
+async def test_saring_jenis_lama_dan_cari_berpagar(klien, kepala_admin, db, monkeypatch):
+    """Saringan jenis membaca `type` lama (sama dengan tanda & label); cari nomor roll hanya di PT konteks dan memberi
+    peringatan bila terpotong batas (bukan diam-diam)."""
+    from services import movement_report_service as svc
+    pid, wh = await _produk(db), await _gudang(db)
+    mid = await _mutasi_lama(db, pid, wh, "2026-12-03T03:00:00+00:00", type="transfer_in", quantity=9)
+    rows = (await klien.get(ROWS, headers=kepala_admin, params={**DES, "product_id": pid, "jenis": "transfer_in"})).json()
+    assert [x["id"] for x in rows["rows"]] == [mid] and rows["rows"][0]["label"] == "Transfer Masuk"
+    t = uuid.uuid4().hex[:4].upper()
+    await db.inventory_rolls.insert_many(
+        [{"id": f"roll_adp4_c{t}{i}", "roll_no": f"CR{t}-{i:04d}", "owner_entity_id": "ent_ksc", "warehouse_id": wh["id"],
+          "product_id": pid, "status": "consumed", "length_remaining": 0} for i in range(svc.BATAS_CARI_ROLL)]
+        + [{"id": f"roll_adp4_k{t}{i}", "roll_no": f"CR{t}-K{i}", "owner_entity_id": "ent_kanda",
+            "warehouse_id": wh["id"], "product_id": pid, "status": "consumed", "length_remaining": 0} for i in range(3)])
+    await _mutasi_lama(db, pid, wh, "2026-12-04T03:00:00+00:00", movement_type="manual_inbound", quantity=1,
+                       roll_id=f"roll_adp4_k{t}0", owner="ent_kanda")
+    p = {**DES, "product_id": pid, "cari": f"CR{t}"}
+    r = (await klien.get(ROWS, headers=kepala_admin, params=p)).json()
+    assert r["rows"] == [] and r["peringatan"] == []   # roll PT lain tidak ikut dihitung batas maupun hasil
+    await db.inventory_rolls.insert_one({"id": f"roll_adp4_c{t}x", "roll_no": f"CR{t}-9999", "owner_entity_id": "ent_ksc",
+                                         "warehouse_id": wh["id"], "product_id": pid, "status": "consumed"})
+    r = (await klien.get(ROWS, headers=kepala_admin, params=p)).json()
+    assert [w["kode"] for w in r["peringatan"]] == ["CARI_TERPOTONG"]
+    s = (await klien.get(SUMMARY, headers=kepala_admin, params=p)).json()
+    assert "CARI_TERPOTONG" in [w["kode"] for w in s["peringatan"]]

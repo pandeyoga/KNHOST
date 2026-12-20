@@ -288,14 +288,18 @@ def source_doc_ref(movement: Dict[str, Any]) -> Optional[Dict[str, str]]:
     return {"doc_type": dt, "doc_id": base} if dt else None
 
 
-async def source_ids_matching(rx: Dict[str, Any], per_collection: int = 200) -> List[str]:
+async def source_ids_matching(rx: Dict[str, Any], per_collection: int = 50) -> Tuple[List[str], bool]:
     """Id teknis dokumen sumber (koleksi peta awalan) yang NOMOR manusianya cocok dengan `rx` (`{"$regex": …}`) —
-    supaya mencari "SO-0007" menemukan mutasi lama yang hanya menyimpan `so_d29e…`. Dibatasi per koleksi."""
+    supaya mencari "SO-0007" menemukan mutasi lama yang hanya menyimpan `so_d29e…`. Dibatasi per koleksi →
+    `(id, terpotong)`; `terpotong` = ada koleksi dengan lebih dari `per_collection` dokumen cocok."""
     out: List[str] = []
+    terpotong = False
     for coll, fields, _kind in _PREFIX_MAP.values():
         try:
-            rows = await db[coll].find({"$or": [{f: rx} for f in fields]}, {"_id": 0, "id": 1}).to_list(per_collection)
+            rows = await db[coll].find({"$or": [{f: rx} for f in fields]}, {"_id": 0, "id": 1}).to_list(
+                per_collection + 1)
         except Exception:  # noqa: BLE001, S112 — koleksi belum ada di env tertentu; cari tetap jalan
             continue
-        out += [str(r["id"]) for r in rows if r.get("id")]
-    return out
+        terpotong = terpotong or len(rows) > per_collection
+        out += [str(r["id"]) for r in rows[:per_collection] if r.get("id")]
+    return out, terpotong

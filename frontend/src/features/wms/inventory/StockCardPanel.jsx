@@ -5,12 +5,12 @@
  * baris ringkasan Laporan Mutasi. Sumber: `GET /api/inventory/stock-card` (`movement_report_service.kartu_stok`).
  * `balance` (opsional) = baris saldo tab Stok → angka Stok Fisik / Dipesan / Tersedia segmen itu tetap tampil.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, History, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatDate, todayWib } from "../../../utils/formatters";
 import KNDatePicker from "../../../components/KNDatePicker";
-import EmptyState from "../../../components/EmptyState";
+import EmptyState, { listStateKind } from "../../../components/EmptyState";
 import QtyDual from "../../../components/QtyDual";
 import DocLink from "../../documents/preview/DocLink";
 import { formatQty, movTone } from "./inventoryConstants";
@@ -27,8 +27,10 @@ export default function StockCardPanel({
   const [card, setCard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const seq = useRef(0);   // jawaban permintaan lama (periode diganti cepat) diabaikan
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    const my = ++seq.current;
     setLoading(true);
     setError(null);
     try {
@@ -37,20 +39,20 @@ export default function StockCardPanel({
       if (lot) params.lot = lot;
       if (entityId && entityId !== "all") params.entity_id = entityId;
       const { data } = await axios.get(`${API}/inventory/stock-card`, { params });
-      setCard(data);
+      if (my === seq.current) setCard(data);
     } catch (e) {
-      setError(e);
-      setCard(null);
+      if (my === seq.current) { setError(e); setCard(null); }
     } finally {
-      setLoading(false);
+      if (my === seq.current) setLoading(false);
     }
-  };
-  useEffect(() => { if (productId) load(); }, [productId, warehouseId, lot, entityId, dari, sampai]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [productId, warehouseId, lot, entityId, dari, sampai]);
+  useEffect(() => { if (productId) load(); }, [productId, load]);
 
   const unit = card?.unit || balance?.base_unit || balance?.unit || "";
   const rows = card?.rows || [];
   const scope = [warehouseName || balance?.warehouse_name, lot && `lot ${lot}`].filter(Boolean).join(" · ");
-  const stateKind = error ? "error" : loading && !card ? "loading" : !rows.length ? "empty" : null;
+  // Keadaan baku (sama dengan Laporan Mutasi): memuat ≠ kosong ≠ galat ≠ tanpa izin (403 → "forbidden").
+  const stateKind = listStateKind({ loading: loading && !card, error, count: rows.length });
   return (
     <aside className="self-start overflow-hidden rounded-xl border border-kn-divider bg-white" data-testid={`${testId}-panel`}>
       <div className="flex items-start justify-between gap-2 border-b border-kn-divider px-3 py-2">

@@ -28,6 +28,13 @@ EXCEL_MAX_ROWS = 1_000_000
 FORMULA_PREFIX = ("=", "+", "-", "@", "\t", "\r")
 
 
+def _kait(path: str):
+    """ADAPTASI P2 — kait dataset bernama `modul:fungsi` (registry tetap data murni & bisa diserialisasi)."""
+    import importlib
+    mod, _, fn = path.partition(":")
+    return getattr(importlib.import_module(mod), fn)
+
+
 def _err(status: int, code: str, message: str, **extra) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "message": message, **extra})
 
@@ -158,6 +165,8 @@ def compile_filter(node: Optional[Dict[str, Any]], cols: Dict[str, Dict[str, Any
     col = cols.get(key)
     if not col:
         raise _err(403, "FIELD_NOT_ALLOWED", f"Kolom filter “{key}” tidak tersedia untuk Anda", fields=[key])
+    if col.get("hook"):   # ADAPTASI P2 — kolom isian kait baris (tampilan), bukan field kueri
+        raise _err(422, "FILTER_HOOK", f"Kolom tampilan “{col['label']}” tidak bisa disaring — pakai kolom saringannya")
     if not col.get("filterable", True):
         raise _err(422, "FILTER_JOIN", f"Filter hanya untuk kolom dataset utama, bukan relasi ({col['label']})")
     if cmp not in CMP:
@@ -285,12 +294,16 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
         dcol = next((d for d in ds["date_fields"] if d["key"] == dkey), None)
         if not dcol:
             raise _err(422, "DATE_FIELD", "Basis tanggal tidak tersedia pada dataset ini")
-        ands.append({dcol["path"]: _date_bounds(dcol, spec.get("date_from") or "", spec.get("date_to") or "")})
+        bounds = _date_bounds(dcol, spec.get("date_from") or "", spec.get("date_to") or "")   # validasi format & urutan
+        # ADAPTASI P2 — basis tanggal dengan klausa sendiri (`match` = `modul:fungsi(dari, sampai)`), mis. tanggal buku
+        # mutasi = `book_date`, data lama `timestamp` (SATU klausa dengan layar Laporan Mutasi).
+        ands.append(_kait(dcol["match"])(spec.get("date_from") or "", spec.get("date_to") or "") if dcol.get("match")
+                    else {dcol["path"]: bounds})
         date_label = f"{dcol['label']}: {spec.get('date_from') or '…'} s/d {spec.get('date_to') or '…'} (WIB, inklusif)"
     sort = []
     for s in spec.get("sort") or []:
         col = base_cols.get(s.get("key"))
-        if not col:
+        if not col or col.get("hook"):   # kolom isian kait baris tidak ada di kueri → tidak bisa jadi urutan
             raise _err(403, "FIELD_NOT_ALLOWED", f"Kolom urut “{s.get('key')}” tidak tersedia", fields=[s.get("key")])
         sort.append((col["path"], -1 if s.get("dir") == "desc" else 1))
     labels = {c["key"]: c["label"] for c in allowed}
@@ -418,7 +431,7 @@ def _group_plan(ds, group_by, cols, base_cols):
     """LN-111 — ringkasan per kunci: angka diagregasi (sum/avg) dari baris grain yang sama, tanpa join."""
     if len(group_by) > 3:
         raise _err(422, "GROUP_TOO_MANY", "Kelompokkan maksimal 3 kolom")
-    bad = [g for g in group_by if g not in base_cols]
+    bad = [g for g in group_by if g not in base_cols or base_cols[g].get("hook")]   # kolom kait baris: bukan kunci kueri
     if bad:
         raise _err(403, "FIELD_NOT_ALLOWED", "Kolom pengelompokan tidak tersedia", fields=bad)
     if any(c["source"] != "base" for c in cols):
@@ -531,6 +544,8 @@ def _base_proj(plan) -> Dict[str, Any]:
             proj[c["path"]] = 1
     for j in _used_joins(plan).values():
         proj[j["local"]] = 1
+    for path in ds.get("hook_paths") or ():   # ADAPTASI P2 — bahan kait baris (`row_hook`)
+        proj[path] = 1
     return proj
 
 
@@ -549,6 +564,11 @@ async def _lookup_maps(plan, ids_by_join: Dict[str, List[Any]]) -> Dict[str, Dic
 
 async def _shape(plan, docs, lookups) -> List[Dict[str, Any]]:
     joins = _used_joins(plan)
+    hook = plan["ds"].get("row_hook")
+    if hook and docs:
+        # ADAPTASI P2 — kait baris (`modul:fungsi(docs)`): isian tampil yang sama dengan layar sumbernya (mis. asal/tujuan
+        # terbaca, nomor roll, tanggal buku mutasi). Dipakai pratinjau DAN berkas (snapshot) — satu jalur.
+        docs = await _kait(hook)(docs)
     rows = []
     for d in docs:
         row = {}

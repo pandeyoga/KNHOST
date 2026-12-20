@@ -12,7 +12,7 @@
  *    lot, qty bertanda, asal → tujuan, pelaku. Unduh: Excel ringkasan (server) dan Unduh ▾ rincian (Pusat Export).
  * Semua angka & tanda dari server (`movement_report_service`) — layar tidak menjumlah mutasi sendiri.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, FileSpreadsheet, History } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
@@ -28,14 +28,26 @@ import EmptyState, { listStateKind } from "../../../components/EmptyState";
 import QtyDual, { rollsText } from "../../../components/QtyDual";
 import DocLink from "../../documents/preview/DocLink";
 import { useLive, LIVE_HEAVY_MIN_MS } from "../../../hooks/useLive";
-import { useLoadTurn } from "../../../hooks/useLiveList";
+import { liveLimit, useLoadTurn } from "../../../hooks/useLiveList";
 import { LIVE_TOPICS_WMS } from "../liveWmsTopics";
 import useMovementTypes, { movementTypeOptions } from "./useMovementTypes";
 import { formatQty, movTone, CounterpartyBadge } from "./inventoryConstants";
 import StockCardPanel from "./StockCardPanel";
 
 const PAGE = 50;
-const MAX_LIMIT = 200;   // = batas `limit` server
+const MAX_LIMIT = 200;      // = batas `limit` server per permintaan
+const MAX_RELOAD = 2000;    // muat ulang diam: baris "Muat berikutnya" yang sudah tampil dipertahankan s.d. batas ini
+const ROWS_URL = `${API}/inventory/movement-report/rows`;
+
+/** Rincian `jumlah` baris teratas — dipecah per `MAX_LIMIT` (batas server), digabung tanpa baris ganda. */
+async function muatBaris(params, jumlah) {
+  const bagian = [];
+  for (let skip = 0; skip < jumlah; skip += MAX_LIMIT) bagian.push({ skip, limit: Math.min(MAX_LIMIT, jumlah - skip) });
+  const res = await Promise.all(bagian.map((b) => axios.get(ROWS_URL, { params: { ...params, ...b } })));
+  const seen = new Set();
+  const rows = res.flatMap((r) => r.data?.rows || []).filter((m) => (seen.has(m.id) ? false : seen.add(m.id)));
+  return { rows, total: Number(res[0]?.data?.total) || 0, peringatan: res[0]?.data?.peringatan || [] };
+}
 export const ARAH_OPTIONS = [
   { value: "", label: "Semua arah" }, { value: "masuk", label: "Masuk" }, { value: "keluar", label: "Keluar" },
   { value: "pindah", label: "Pindah (saldo tetap)" }, { value: "non_fisik", label: "Pencatatan (reservasi, tahan, QC)" },
@@ -234,6 +246,9 @@ export default function MovementReport({ warehouseId = "", search = "", products
   const [moreBusy, setMoreBusy] = useState(false);
   const [xlsxBusy, setXlsxBusy] = useState(false);
   const [selected, setSelected] = useState(null);
+  const [rowWarnings, setRowWarnings] = useState([]);   // peringatan rincian (mis. kata cari terpotong batas)
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const { types } = useMovementTypes();
   const typeOptions = useMemo(() => movementTypeOptions(types), [types]);
   const turn = useLoadTurn();
@@ -259,32 +274,33 @@ export default function MovementReport({ warehouseId = "", search = "", products
     const t = turn(opts);
     if (!t.quiet) setLoading(true);
     try {
-      // Muat ulang diam mempertahankan baris "Muat berikutnya" yang sudah tampil (maks. batas server).
-      const limit = t.quiet ? Math.min(Math.max(rows.length, PAGE), MAX_LIMIT) : PAGE;
+      // Muat ulang diam mempertahankan baris "Muat berikutnya" yang sudah tampil (pola `liveLimit`), dipecah per batas
+      // server; muat biasa (saringan baru) = halaman pertama.
+      const { limit = PAGE } = t.quiet ? liveLimit(rowsRef.current.length, PAGE, MAX_RELOAD) : {};
       const [s, r] = await Promise.all([
         axios.get(`${API}/inventory/movement-report/summary`, { params: { ...base, per } }),
-        axios.get(`${API}/inventory/movement-report/rows`, { params: { ...base, skip: 0, limit } }),
+        muatBaris(base, limit),
       ]);
       if (!t.current()) return;
       setSummary(s.data);
-      setRows(r.data?.rows || []);
-      setTotal(Number(r.data?.total) || 0);
+      setRows(r.rows);
+      setTotal(r.total);
+      setRowWarnings(r.peringatan);
       setError(null);
     } catch (e) {
       if (t.current() && !t.quiet) setError(e);
     } finally {
       if (t.end()) setLoading(false);
     }
-  }, [base, per, rows.length, turn]);
+  }, [base, per, turn]);
 
-  useEffect(() => { load(); }, [base, per, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [load, refreshKey]);
   useLive(LIVE_TOPICS_WMS.stock, (o) => load(o), { anyEntity: true, minIntervalMs: LIVE_HEAVY_MIN_MS });
 
   const loadMore = async () => {
     setMoreBusy(true);
     try {
-      const r = await axios.get(`${API}/inventory/movement-report/rows`, {
-        params: { ...base, skip: rows.length, limit: PAGE } });
+      const r = await axios.get(ROWS_URL, { params: { ...base, skip: rows.length, limit: PAGE } });
       const seen = new Set(rows.map((m) => m.id));
       setRows([...rows, ...(r.data?.rows || []).filter((m) => !seen.has(m.id))]);
       setTotal(Number(r.data?.total) || 0);
@@ -305,7 +321,9 @@ export default function MovementReport({ warehouseId = "", search = "", products
   [products]);
   const filtered = Boolean(productId || lot.trim() || arah || jenis || cari || warehouseId);
   const resetFilters = () => { setProductId(""); setLot(""); setArah(""); setJenis(""); };
-  const peringatan = summary?.peringatan || [];
+  // Pita peringatan: ringkasan (selisih buku, jenis asing, …) + rincian (kata cari terpotong) tanpa kembar.
+  const peringatan = [...(summary?.peringatan || []), ...rowWarnings]
+    .filter((p, i, all) => all.findIndex((x) => x.kode === p.kode && x.teks === p.teks) === i);
 
   return (
     <div className="flex flex-col gap-3" data-testid="movement-report">
@@ -350,8 +368,8 @@ export default function MovementReport({ warehouseId = "", search = "", products
             </span>
             <ExportMenu dataset="inventory_movements" label="mutasi-persediaan" locationView testId="mutasi-export"
               filters={[warehouseId && ["warehouse_id", "eq", warehouseId], productId && ["product_id", "eq", productId],
-                lot.trim() && ["lot", "eq", lot.trim()], jenis && ["movement_type", "eq", jenis], arah && ["arah", "eq", arah]]}
-              dateRange={{ field: "timestamp", from: dari, to: sampai }} sort={[{ key: "timestamp", dir: "desc" }]}
+                lot.trim() && ["lot", "eq", lot.trim()], jenis && ["kode_jenis", "eq", jenis], arah && ["arah", "eq", arah]]}
+              dateRange={{ field: "tanggal_buku", from: dari, to: sampai }} sort={[{ key: "timestamp", dir: "desc" }]}
               unsupported={cari ? "Kata cari (nomor roll/dokumen) belum bisa diikuti berkas Excel — kosongkan kotak cari atau pakai CSV." : ""}
               legacyCsv={async () => downloadCsv(csvFilename("mutasi-persediaan", "page"), buildCsv(rows, CSV_COLUMNS))} />
           </div>
@@ -359,7 +377,8 @@ export default function MovementReport({ warehouseId = "", search = "", products
             filtered={filtered} onReset={resetFilters} onMore={loadMore} moreBusy={moreBusy} perms={perms} types={types} />
         </div>
         {selected && (
-          <StockCardPanel key={`${selected.product_id}|${selected.warehouse_id || warehouseId}|${selected.lot || lot.trim()}`}
+          <StockCardPanel key={[selected.product_id, selected.warehouse_id || warehouseId, selected.lot || lot.trim(),
+            dari, sampai].join("|")}
             productId={selected.product_id} sku={selected.sku} productName={selected.product_name}
             warehouseId={selected.warehouse_id || warehouseId} warehouseName={selected.warehouse_name || ""}
             lot={selected.lot || lot.trim()} dari={dari} sampai={sampai} perms={perms}

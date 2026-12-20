@@ -6,9 +6,15 @@ Aturan (rencana Task 4, B-6):
     masuk = +|q|, keluar = −|q|, pindah & non_fisik = 0; jenis dua arah / tak dikenal → `direction` lama → tanda qty.
     Penulis lama banyak yang menulis qty keluar TANPA minus — menjumlahkan `quantity` mentah = saldo salah.
     Aturan ini ditulis SEKALI sebagai ekspresi agregasi (`tahap_arah`) dan dipakai ringkasan, rincian, kartu stok,
-    dan dataset Pusat Export; uji `test_tanda_mongo_sama_dengan_katalog` memaku kesamaannya dengan `arah_dari`.
+    dan dataset Pusat Export; cerminnya di Python (`arah_baris`/`efek_baris`) dan uji
+    `test_tanda_mongo_sama_dengan_katalog` memaku kesamaannya dengan `movement_catalog.arah_dari`.
+    Qty yang bukan angka (teks, kosong, boolean) = 0 — laporan tidak pernah gagal karena satu baris rusak.
   * Saldo awal = Σ mutasi fisik sebelum `dari`; saldo akhir = saldo awal + Σ periode. Tanggal = tanggal buku WIB
-    (`book_date`, PK-37), inklusif; baris lama tanpa `book_date` memakai `timestamp` UTC → tanggal WIB.
+    (`book_date`, PK-37), inklusif; baris lama tanpa `book_date` memakai `timestamp`. Stempel waktu tersimpan = ISO
+    UTC (`core_utils.now_iso`; `export_engine._date_bounds` "Kolom datetime tersimpan ISO UTC"); stempel lama TANPA
+    zona juga dibaca UTC (`book_date.tanggal_buku`: datetime tanpa zona dianggap UTC) — penyaring periode (batas UTC
+    hari WIB) dan tanggal tampil (`_tanggal`) memakai anggapan yang sama. Satu klausa periode (`saring_periode`)
+    dipakai layar DAN Pusat Export (basis tanggal "Tanggal buku").
   * Pemeriksaan diri: `selisih_buku` = Σ SELURUH mutasi fisik segmen − Σ `length_remaining` roll segmen berstatus
     fisik (`movement_catalog.status_fisik`). |selisih| > 0,01 → peringatan `SELISIH_BUKU` (angka tidak disembunyikan).
     Barang dalam perjalanan (roll ber-kind `transit`) = kolom info `dalam_perjalanan`, bukan bagian saldo.
@@ -16,9 +22,12 @@ Aturan (rencana Task 4, B-6):
     tanpa mutasi keluar), "celup ulang" ganti SKU tanpa mutasi keluar roll asal.
   * Jenis tak dikenal (data lama) dihitung menurut tanda qty + peringatan `JENIS_TAK_DIKENAL`.
 Agregasi dikerjakan Mongo (`$group` per segmen), bukan loop Python atas semua mutasi; rincian berhalaman di server.
+Operator agregasi dipilih yang jalan di MongoDB asli DAN database tiruan uji (mongomock: tanpa `$convert`/`$toDouble`/
+`$type`/`$unset`) — pola repo yang sama dengan `routers/customer_addresses.py` & `services/makloon_ap_service.py`.
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import re
 from dataclasses import dataclass
@@ -36,11 +45,13 @@ AMBANG = 0.01            # |selisih| di atas ini = buku mutasi tidak lengkap
 BATAS_RINCIAN = 200      # batas `limit` rincian per permintaan
 BATAS_KARTU = 5000       # baris kartu stok per permintaan (lebih → `terpotong`)
 BATAS_SEGMEN = 20000     # segmen ringkasan per permintaan (lebih → peringatan `TERPOTONG`)
+BATAS_CARI_ROLL = 500    # roll yang cocok dengan kata cari (lebih → peringatan `CARI_TERPOTONG`)
 PER = ("produk", "gudang", "lot")
 ARAH = ("masuk", "keluar", "pindah", "non_fisik")
 #: Pelaku baris mutasi: field baku penulis baru, lalu field penulis lama (spec §5 butir 2).
 PELAKU = ("actor_name", "by", "created_by_name", "created_by")
 _TGL = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_TANPA_ZONA = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?$")
 
 
 # ── Ekspresi agregasi (satu aturan untuk semua pembaca) ─────────────────────────────────────────────────────────
@@ -52,9 +63,26 @@ def _ada(path: str) -> Dict[str, Any]:
     return {"$gt": [_teks(path), ""]}
 
 
+def qty_angka(v: Any) -> float:
+    """Cermin Python `_q` di `tahap_arah`: angka (int/float, bukan boolean) apa adanya; selain itu 0."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+
+def arah_baris(mov: Dict[str, Any]) -> str:
+    """Cermin Python ekspresi `arah` di `tahap_arah` (= `movement_catalog.arah_dari` atas qty yang dinormalkan)."""
+    return mc.arah_dari({**mov, "quantity": qty_angka(mov.get("quantity"))})
+
+
+def efek_baris(mov: Dict[str, Any]) -> float:
+    """Cermin Python `efek_saldo`: masuk +|q|, keluar −|q|, selain itu 0."""
+    arah, q = arah_baris(mov), abs(qty_angka(mov.get("quantity")))
+    return q if arah == "masuk" else -q if arah == "keluar" else 0.0
+
+
 def tahap_arah() -> List[Dict[str, Any]]:
-    """Tahap agregasi: `_j` (kode jenis), `_q` (qty mentah), `arah`, `efek_saldo` (efek ke saldo fisik), `qty_bertanda`
-    (qty tampil bertanda: masuk +|q|, keluar −|q|, pindah/non_fisik apa adanya). Cermin `movement_catalog.arah_dari`."""
+    """Tahap agregasi: `_j` (kode jenis; `movement_type`, data lama `type`), `kode_jenis` (= `_j`, untuk saringan
+    Pusat Export), `_q` (qty angka; bukan angka → 0), `arah`, `efek_saldo` (efek ke saldo fisik), `qty_bertanda`
+    (qty tampil bertanda: masuk +|q|, keluar −|q|, pindah/non_fisik apa adanya). Cermin: `arah_baris`/`efek_baris`."""
     per: Dict[str, List[str]] = {a: [] for a in ARAH}
     for kode, v in mc.MOVEMENT_TYPES.items():
         if v["arah"]:
@@ -67,9 +95,11 @@ def tahap_arah() -> List[Dict[str, Any]]:
     bertanda = [{"case": {"$eq": ["$arah", "masuk"]}, "then": mutlak},
                 {"case": {"$eq": ["$arah", "keluar"]}, "then": {"$multiply": [-1, mutlak]}}]
     return [
+        # `$isNumber` (MongoDB ≥ 4.4, juga mongomock) — `$convert … onError: 0` tidak didukung database tiruan uji;
+        # bedanya hanya qty berupa TEKS angka ("5"): di sini 0 (data rusak), bukan 5. Data dev: 100 % double/int.
         {"$addFields": {"_j": {"$cond": [_ada("$movement_type"), "$movement_type", _teks("$type")]},
-                        "_q": {"$ifNull": ["$quantity", 0]}}},
-        {"$addFields": {"arah": {"$switch": {"branches": arah, "default": "pindah"}}}},
+                        "_q": {"$cond": [{"$isNumber": "$quantity"}, "$quantity", 0]}}},
+        {"$addFields": {"arah": {"$switch": {"branches": arah, "default": "pindah"}}, "kode_jenis": "$_j"}},
         {"$addFields": {"efek_saldo": {"$switch": {"branches": bertanda, "default": 0}},
                         "qty_bertanda": {"$switch": {"branches": bertanda, "default": "$_q"}}}},
     ]
@@ -96,10 +126,10 @@ def _gabung(*parts: str) -> Dict[str, Any]:
 
 def tahap_tampil() -> List[Dict[str, Any]]:
     """Tahap agregasi sesudah `tahap_arah`: `label_jenis` (label katalog; asing "Mutasi lain (<kode>)"), `pelaku`,
-    `dari`/`ke` (rak · lot terstruktur; cadangan putaway lama `"putaway:A->B"`). Dipakai rincian, kartu stok, dan
-    dataset Pusat Export (`export_registry`). Sengaja tanpa `$lookup`: tahap ini berjalan atas SEMUA baris ekspor
-    (84 rb mutasi data dev: 0,5 dtk vs 4,3 dtk dengan dua `$lookup` gudang) — nama gudang asal/tujuan
-    (`from_/to_warehouse_id`) dan kode rak untuk id rak lama diterjemahkan layar (`_bentuk`)."""
+    `dari`/`ke` mentah (rak · lot terstruktur; cadangan putaway lama `"putaway:A->B"`). Sengaja tanpa `$lookup`
+    (tahap ini berjalan atas SEMUA baris ekspor: 84 rb mutasi data dev 0,5 dtk vs 4,3 dtk dengan dua `$lookup`
+    gudang). Nama gudang asal/tujuan dan kode rak untuk id rak lama diterjemahkan SATU fungsi Python
+    (`terjemah_tampil`) yang dipakai rincian layar, kartu stok, DAN berkas Pusat Export (`bentuk_ekspor`)."""
     depan, belakang = mc.info("\x00")["label"].split("\x00")
     label = {"$switch": {"branches": [{"case": {"$eq": ["$_j", k]}, "then": v["label"]}
                                       for k, v in mc.MOVEMENT_TYPES.items()],
@@ -129,10 +159,19 @@ def tahap_ekspor() -> List[Dict[str, Any]]:
     return [*tahap_arah(), *tahap_tampil()]
 
 
+def _lo_utc(dari: str) -> str:
+    """Awal hari WIB `dari` dalam UTC: (D−1)T17:00 (WIB = UTC+7, pola `export_engine._date_bounds`)."""
+    return (date.fromisoformat(dari) - timedelta(days=1)).isoformat() + "T17:00:00"
+
+
+def _hi_utc(sampai: str) -> str:
+    """Akhir (eksklusif) hari WIB `sampai` dalam UTC: DT17:00."""
+    return date.fromisoformat(sampai).isoformat() + "T17:00:00"
+
+
 def _tahap_tanggal(dari: str, sampai: str) -> Dict[str, Any]:
-    """`_sbl` (sebelum `dari`), `_ssd` (sesudah `sampai`), `_dlm` (di periode). Tanggal buku WIB; baris tanpa
-    `book_date` → `timestamp` ISO UTC dibandingkan dengan batas UTC hari WIB (WIB = UTC+7)."""
-    lo, hi = _batas_utc(dari, sampai)
+    """`_sbl` (sebelum `dari`), `_ssd` (sesudah `sampai`), `_dlm` (di periode) — aturan `saring_periode`."""
+    lo, hi = _lo_utc(dari), _hi_utc(sampai)
     bd, ts = _teks("$book_date"), _teks("$timestamp")
     sbl = {"$cond": [_ada("$book_date"), {"$lt": [bd, dari]}, {"$lt": [ts, lo]}]}
     ssd = {"$cond": [_ada("$book_date"), {"$gt": [bd, sampai]}, {"$gte": [ts, hi]}]}
@@ -140,16 +179,22 @@ def _tahap_tanggal(dari: str, sampai: str) -> Dict[str, Any]:
                            "_dlm": {"$and": [{"$eq": [sbl, False]}, {"$eq": [ssd, False]}]}}}
 
 
-def _batas_utc(dari: str, sampai: str) -> Tuple[str, str]:
-    """Hari WIB `D` = [ (D−1)T17:00 UTC , DT17:00 UTC ) — pola `export_engine._date_bounds`."""
-    lo = (date.fromisoformat(dari) - timedelta(days=1)).isoformat() + "T17:00:00"
-    return lo, date.fromisoformat(sampai).isoformat() + "T17:00:00"
+def saring_periode(dari: str = "", sampai: str = "") -> Dict[str, Any]:
+    """SATU klausa periode (tanggal buku WIB, inklusif): `book_date` bila ada, selain itu `timestamp` ISO UTC di
+    dalam batas UTC hari WIB. Dipakai rincian, kartu stok, dan basis tanggal "Tanggal buku" dataset Pusat Export
+    (`export_registry` → `export_engine`, kait `match`). Ujung kosong = terbuka."""
+    bd: Dict[str, Any] = {}
+    ts: Dict[str, Any] = {}
+    if dari:
+        bd["$gte"], ts["$gte"] = dari, _lo_utc(dari)
+    if sampai:
+        bd["$lte"], ts["$lt"] = sampai, _hi_utc(sampai)
+    return {"$or": [{"book_date": bd}, {"book_date": {"$in": [None, ""]}, "timestamp": ts}]}
 
 
-def _saring_periode(dari: str, sampai: str) -> Dict[str, Any]:
-    lo, hi = _batas_utc(dari, sampai)
-    return {"$or": [{"book_date": {"$gte": dari, "$lte": sampai}},
-                    {"book_date": {"$in": [None, ""]}, "timestamp": {"$gte": lo, "$lt": hi}}]}
+def saring_jenis(jenis: str) -> Dict[str, Any]:
+    """Saringan jenis yang sama dengan `_j`: `movement_type`, atau `type` lama bila `movement_type` kosong."""
+    return {"$or": [{"movement_type": jenis}, {"movement_type": {"$in": [None, ""]}, "type": jenis}]}
 
 
 # ── Saringan ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -190,46 +235,59 @@ def saringan(dari: str = "", sampai: str = "", **kw: Any) -> Saringan:
     return f
 
 
-async def _cakupan(koleksi: str, ctx: Any, f: Saringan) -> Dict[str, Any]:
-    """Cakupan PT (`entity_ctx`) + pagar lokasi + saringan produk/gudang/lot — sama untuk mutasi dan roll."""
+async def _cakupan(koleksi: str, ctx: Any, f: Saringan, *, segmen: bool = True) -> Dict[str, Any]:
+    """Cakupan PT (`entity_ctx`) + pagar lokasi (+ saringan produk/gudang/lot bila `segmen`) — sama untuk mutasi dan
+    roll."""
     q: Dict[str, Any] = resolve_list_scope(koleksi, {}, ctx, f.entity_id or None)
     if f.location_view and not f.warehouse_id:
         from services import location_scope
         q = location_scope.narrow_view(koleksi, q, await location_scope.view_for(ctx))
-    for kunci in ("product_id", "warehouse_id", "lot"):
+    for kunci in ("product_id", "warehouse_id", "lot") if segmen else ():
         if getattr(f, kunci):
             q[kunci] = getattr(f, kunci)
     return q
 
 
-async def _saring_cari(teks: str) -> Optional[Dict[str, Any]]:
-    """Cari nomor roll / nomor dokumen / lot / batch. Nomor dokumen lama yang tersimpan sebagai id teknis ditemukan
-    lewat nomor manusianya (`movement_label_service.source_ids_matching`)."""
-    teks = (teks or "").strip()[:80]
+async def _saring_cari(ctx: Any, f: Saringan) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Cari nomor roll / nomor dokumen / lot / batch → (klausa, peringatan). Roll dicari di cakupan PT & lokasi yang
+    sama; nomor dokumen lama yang tersimpan sebagai id teknis ditemukan lewat nomor manusianya
+    (`movement_label_service.source_ids_matching`). Hasil yang terpotong batas → peringatan `CARI_TERPOTONG`."""
+    teks = (f.cari or "").strip()[:80]
     if not teks:
-        return None
+        return None, []
     from services.movement_label_service import source_ids_matching
     rx = {"$regex": re.escape(teks), "$options": "i"}
     ors: List[Dict[str, Any]] = [{"source_document": rx}, {"lot": rx}, {"batch": rx}]
-    roll_ids = [r["id"] for r in await db.inventory_rolls.find({"roll_no": rx}, {"_id": 0, "id": 1}).to_list(500)]
-    if roll_ids:
-        ors.append({"roll_id": {"$in": roll_ids}})
-    doc_ids = await source_ids_matching(rx)
+    q_roll = await _cakupan("inventory_rolls", ctx, f, segmen=False)
+    rolls = await db.inventory_rolls.find({"$and": [q_roll, {"roll_no": rx}]}, {"_id": 0, "id": 1}).to_list(
+        BATAS_CARI_ROLL + 1)
+    peringatan: List[Dict[str, Any]] = []
+    if len(rolls) > BATAS_CARI_ROLL:
+        peringatan.append({"kode": "CARI_TERPOTONG", "teks": (
+            f"Lebih dari {BATAS_CARI_ROLL} roll cocok dengan \"{teks}\" — hanya {BATAS_CARI_ROLL} roll pertama yang "
+            "dicari mutasinya. Ketik nomor roll lebih lengkap.")})
+    if rolls:
+        ors.append({"roll_id": {"$in": [r["id"] for r in rolls[:BATAS_CARI_ROLL]]}})
+    doc_ids, doc_terpotong = await source_ids_matching(rx)
+    if doc_terpotong:
+        peringatan.append({"kode": "CARI_TERPOTONG", "teks": (
+            f"Terlalu banyak nomor dokumen cocok dengan \"{teks}\" — sebagian dokumen lama tidak ikut dicari. Ketik "
+            "nomor dokumen lebih lengkap.")})
     if doc_ids:
         ors += [{"source_document": {"$in": doc_ids}}, {"source_doc_id": {"$in": doc_ids}},
-                {"source_document": {"$regex": "^(" + "|".join(re.escape(i) for i in doc_ids[:200]) + "):"}}]
-    return {"$or": ors}
+                {"source_document": {"$regex": "^(" + "|".join(re.escape(i) for i in doc_ids) + "):"}}]
+    return {"$or": ors}, peringatan
 
 
-async def _saring_baris(ctx: Any, f: Saringan) -> Dict[str, Any]:
+async def _saring_baris(ctx: Any, f: Saringan) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """Saringan baris mutasi di periode: cakupan + periode + jenis + cari (arah disaring sesudah `tahap_arah`)."""
-    ands: List[Dict[str, Any]] = [await _cakupan("inventory_movements", ctx, f), _saring_periode(f.dari, f.sampai)]
+    ands: List[Dict[str, Any]] = [await _cakupan("inventory_movements", ctx, f), saring_periode(f.dari, f.sampai)]
     if f.jenis:
-        ands.append({"movement_type": f.jenis})
-    cari = await _saring_cari(f.cari)
+        ands.append(saring_jenis(f.jenis))
+    cari, peringatan = await _saring_cari(ctx, f)
     if cari:
         ands.append(cari)
-    return {"$and": ands}
+    return {"$and": ands}, peringatan
 
 
 def _kunci(per: str) -> Dict[str, Any]:
@@ -246,7 +304,12 @@ def _kt(doc_id: Dict[str, Any]) -> Tuple[str, str, str]:
 
 
 def _r(v: Any) -> float:
-    return round(float(v or 0), 2) + 0.0   # + 0.0 → tidak ada "-0.0"
+    return round(qty_angka(v), 2) + 0.0   # + 0.0 → tidak ada "-0.0"
+
+
+def _id_roll(roll_id: Any) -> List[str]:
+    """Id roll satu baris mutasi — reservasi lama menyimpan beberapa id dipisah koma (`record_reservation_movements`)."""
+    return [r for r in str(roll_id or "").split(",") if r]
 
 
 # ── Pembaca ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -266,12 +329,17 @@ async def _buku(q: Dict[str, Any], f: Saringan, per: str) -> Dict[Tuple[str, str
 
 
 async def _jumlah_roll(q: Dict[str, Any], f: Saringan, per: str) -> Dict[Tuple[str, str, str], Dict[str, int]]:
-    """Jumlah roll ber-saldo buku > 0 di awal dan di akhir periode (per roll, lalu per segmen)."""
+    """Jumlah roll ber-saldo buku > 0 di awal dan di akhir periode (per roll, lalu per segmen). `roll_id` berisi
+    beberapa id dipisah koma dibelah seperti `_id_roll`; efeknya dibagi rata (baris seperti itu hanya reservasi,
+    efek 0)."""
     pipe = [{"$match": {"$and": [q, {"roll_id": {"$nin": [None, ""]}}]}}, *tahap_arah(),
             _tahap_tanggal(f.dari, f.sampai),
-            {"$group": {"_id": {"k": _kunci(per), "r": "$roll_id"},
-                        "a": {"$sum": {"$cond": ["$_sbl", "$efek_saldo", 0]}},
-                        "z": {"$sum": {"$cond": ["$_ssd", 0, "$efek_saldo"]}}}},
+            {"$addFields": {"_rolls": {"$split": [_teks("$roll_id"), ","]}}},
+            {"$addFields": {"_bagian": {"$divide": ["$efek_saldo", {"$size": "$_rolls"}]}}},
+            {"$unwind": "$_rolls"}, {"$match": {"_rolls": {"$ne": ""}}},
+            {"$group": {"_id": {"k": _kunci(per), "r": "$_rolls"},
+                        "a": {"$sum": {"$cond": ["$_sbl", "$_bagian", 0]}},
+                        "z": {"$sum": {"$cond": ["$_ssd", 0, "$_bagian"]}}}},
             {"$group": {"_id": "$_id.k", "roll_awal": {"$sum": {"$cond": [{"$gt": ["$a", AMBANG]}, 1, 0]}},
                         "roll_akhir": {"$sum": {"$cond": [{"$gt": ["$z", AMBANG]}, 1, 0]}}}}]
     rows = await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(BATAS_SEGMEN + 1)
@@ -301,14 +369,26 @@ async def _jenis_asing(q: Dict[str, Any], f: Saringan) -> List[Dict[str, Any]]:
     return await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(1000)
 
 
-async def _segmen_cocok(ctx: Any, f: Saringan, per: str) -> set:
+def _peringatan_jenis(asing: List[Dict[str, Any]], prods: Dict[str, Any]) -> List[Dict[str, Any]]:
+    out = []
+    for a in asing:
+        kode, pid = a["_id"].get("j") or "", a["_id"].get("p") or ""
+        nama = (prods.get(pid) or {}).get("sku") or "produk"
+        out.append({"kode": "JENIS_TAK_DIKENAL", "product_id": pid, "jenis": kode, "jumlah": int(a["n"]),
+                    "teks": (f"{a['n']} mutasi {nama} berjenis tidak dikenal ({mc.info(kode)['label']}) — "
+                             "dihitung menurut tanda qty-nya; periksa asal datanya.")})
+    return out
+
+
+async def _segmen_cocok(ctx: Any, f: Saringan, per: str) -> Tuple[set, List[Dict[str, Any]]]:
     """Saringan arah/jenis/cari pada ringkasan: segmen yang punya ≥1 mutasi cocok di periode (angkanya tetap utuh)."""
-    pipe = [{"$match": await _saring_baris(ctx, f)}, *tahap_arah()]
+    q, peringatan = await _saring_baris(ctx, f)
+    pipe = [{"$match": q}, *tahap_arah()]
     if f.arah:
         pipe.append({"$match": {"arah": f.arah}})
     pipe.append({"$group": {"_id": _kunci(per)}})
-    return {_kt(r["_id"]) for r in await db.inventory_movements.aggregate(pipe, allowDiskUse=True)
-            .to_list(BATAS_SEGMEN + 1)}
+    rows = await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(BATAS_SEGMEN + 1)
+    return {_kt(r["_id"]) for r in rows}, peringatan
 
 
 async def _nama(product_ids: List[str], warehouse_ids: List[str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -337,15 +417,23 @@ def _teks_selisih(row: Dict[str, Any]) -> str:
     return teks
 
 
+async def _kosong_segmen() -> Tuple[set, List[Dict[str, Any]]]:
+    return set(), []
+
+
 async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
     """Ringkasan per segmen (produk | produk×gudang | produk×lot) + peringatan pemeriksaan diri."""
     per = f.per
     q = await _cakupan("inventory_movements", ctx, f)
-    buku, rolls_led, roll_now = await _buku(q, f, per), await _jumlah_roll(q, f, per), await _roll_sekarang(ctx, f, per)
+    saring = bool(f.arah or f.jenis or f.cari)
+    buku, rolls_led, roll_now, asing, (cocok, peringatan_cari), meta = await asyncio.gather(
+        _buku(q, f, per), _jumlah_roll(q, f, per), _roll_sekarang(ctx, f, per), _jenis_asing(q, f),
+        _segmen_cocok(ctx, f, per) if saring else _kosong_segmen(), scope_meta(ctx, f.entity_id or None))
     keys = set(buku) | set(roll_now)
-    if f.arah or f.jenis or f.cari:
-        keys &= await _segmen_cocok(ctx, f, per)
-    prods, whs = await _nama(sorted({k[0] for k in keys if k[0]}), sorted({k[1] for k in keys if k[1]}))
+    if saring:
+        keys &= cocok
+    prods, whs = await _nama(sorted({k[0] for k in keys if k[0]} | {a["_id"].get("p") or "" for a in asing}),
+                             sorted({k[1] for k in keys if k[1]}))
     rows: List[Dict[str, Any]] = []
     for k in keys:
         b, rl, rn = buku.get(k) or {}, rolls_led.get(k) or {}, roll_now.get(k) or {}
@@ -375,16 +463,10 @@ async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
             peringatan.append({"kode": "SELISIH_BUKU", "teks": _teks_selisih(row), "product_id": row["product_id"],
                                "nilai": row["selisih_buku"],
                                **{x: row[x] for x in ("warehouse_id", "lot") if x in row}})
-    for a in await _jenis_asing(q, f):
-        kode, pid = a["_id"].get("j") or "", a["_id"].get("p") or ""
-        nama = (prods.get(pid) or {}).get("sku") or "produk"
-        peringatan.append({"kode": "JENIS_TAK_DIKENAL", "product_id": pid, "jenis": kode, "jumlah": int(a["n"]),
-                           "teks": (f"{a['n']} mutasi {nama} berjenis tidak dikenal ({mc.info(kode)['label']}) — "
-                                    "dihitung menurut tanda qty-nya; periksa asal datanya.")})
+    peringatan += _peringatan_jenis(asing, prods) + peringatan_cari
     if max(len(buku), len(roll_now), len(rolls_led)) > BATAS_SEGMEN:
         peringatan.append({"kode": "TERPOTONG", "teks": f"Lebih dari {BATAS_SEGMEN:,} segmen — persempit saringan; "
                                                          "ringkasan ini tidak lengkap.".replace(",", ".")})
-    meta = await scope_meta(ctx, f.entity_id or None)
     return {"periode": {"dari": f.dari, "sampai": f.sampai}, "per": per, "cakupan": meta.get("label", ""),
             "rows": rows, "peringatan": peringatan}
 
@@ -395,53 +477,99 @@ _PROYEKSI = {"_id": 0, "id": 1, "timestamp": 1, "book_date": 1, "movement_type":
              "roll_id": 1, "qty_rolls": 1, "lot": 1, "source_document": 1, "source_doc_type": 1, "source_doc_id": 1,
              "dari": 1, "ke": 1, "pelaku": 1, "from_owner_entity_id": 1, "to_owner_entity_id": 1, "type": 1,
              "from_warehouse_id": 1, "to_warehouse_id": 1}
+#: Field mentah yang dibutuhkan kait baris Pusat Export (`bentuk_ekspor`; proyeksi `hook_paths` di `export_registry`).
+FIELD_EKSPOR = ("book_date", "timestamp", "roll_id", "warehouse_id", "from_warehouse_id", "to_warehouse_id",
+                "dari", "ke", "source_document", "source_doc_type", "source_doc_id", "product_id", "movement_type",
+                "type", "label_jenis", "arah", "qty_bertanda", "efek_saldo", "unit", "lot", "qty_rolls", "pelaku")
+#: Kolom kait baris Pusat Export ← kunci baris layar (`_bentuk`): nilai yang SAMA dengan rincian layar.
+KOLOM_EKSPOR = {"timestamp": "timestamp", "tanggal_buku": "tanggal", "dokumen": "dokumen", "sku": "sku", "produk": "product_name",
+                "gudang": "warehouse_name", "roll_no": "roll_no", "dari": "dari", "ke": "ke"}
+
+
+def iso_utc(ts: Any) -> str:
+    """Stempel waktu tersimpan → ISO ber-zona. Stempel lama tanpa zona dibaca UTC (konvensi stempel tersimpan,
+    lihat kepala modul) — sama dengan penyaring periode yang membandingkannya dengan batas UTC."""
+    s = str(ts or "").strip()
+    return f"{s}+00:00" if _ISO_TANPA_ZONA.match(s) else s
 
 
 def _tanggal(m: Dict[str, Any]) -> str:
-    """Tanggal buku WIB baris: `book_date` (PK-37); baris lama → `timestamp` ISO UTC → tanggal WIB; tanpa waktu → ""."""
+    """Tanggal buku WIB baris: `book_date` (PK-37); baris lama → `timestamp` (UTC) → tanggal WIB; tanpa waktu → ""."""
     if m.get("book_date"):
         return str(m["book_date"])
-    if not m.get("timestamp"):
+    ts = iso_utc(m.get("timestamp"))
+    if not ts:
         return ""   # `tanggal_buku("")` = hari ini — salah untuk baris tanpa stempel waktu
     try:
-        return tanggal_buku(m["timestamp"])
+        return tanggal_buku(ts)
     except ValueError:
         return ""
 
 
-async def _bentuk(docs: List[Dict[str, Any]], ctx: Any) -> List[Dict[str, Any]]:
-    """Baris tampil: nomor dokumen manusia + tautan, nomor roll, nama produk/gudang, rak lama id → kode."""
+async def _peta_tampil(docs: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, Dict[str, str]], Dict[str, str]]:
+    """Gudang (id → dokumen), rak per gudang (id rak → kode), nomor roll (id → nomor) untuk satu halaman baris."""
+    from services.placement_rules import flatten_nodes
+    roll_ids = sorted({r for d in docs for r in _id_roll(d.get("roll_id"))})
+    nomor = {r["id"]: r.get("roll_no") or "" for r in await db.inventory_rolls.find(
+        {"id": {"$in": roll_ids}}, {"_id": 0, "id": 1, "roll_no": 1}).to_list(len(roll_ids) + 1)}
+    wids = sorted({d.get(k) or "" for d in docs for k in ("warehouse_id", "from_warehouse_id", "to_warehouse_id")} - {""})
+    whs = {w["id"]: w for w in await db.warehouses.find({"id": {"$in": wids}}, {"_id": 0}).to_list(len(wids) + 1)}
+    rak = {wid: {str(n["bin"].get("id")): n["bin"].get("code") or n["bin"].get("name") or "" for n in flatten_nodes(w)}
+           for wid, w in whs.items()}
+    return whs, rak, nomor
+
+
+def _terapkan(d: Dict[str, Any], whs: Dict[str, Any], rak: Dict[str, Dict[str, str]], nomor: Dict[str, str]) -> None:
+    """Isi teks tampil SATU baris (in-place): `dari`/`ke` = nama gudang asal/tujuan · nilai aturan bersama (id rak
+    lama → kode rak gudang baris itu), `roll_no`, `tanggal_buku`, `timestamp` ber-zona."""
+    kode_rak = rak.get(d.get("warehouse_id") or "") or {}
+    for sisi, kunci in (("from", "dari"), ("to", "ke")):
+        nilai = d.get(kunci) or ""
+        gudang = (whs.get(d.get(f"{sisi}_warehouse_id") or "") or {}).get("name") or ""
+        d[kunci] = " · ".join(x for x in (gudang, kode_rak.get(nilai, nilai)) if x)
+    ids = _id_roll(d.get("roll_id"))
+    d["roll_no"] = ", ".join(nomor.get(i) or "" for i in ids[:3]) + (" …" if len(ids) > 3 else "")
+    d["tanggal_buku"] = _tanggal(d)
+    if d.get("timestamp"):
+        d["timestamp"] = iso_utc(d["timestamp"])
+
+
+async def terjemah_tampil(docs: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, Dict[str, str]],
+                                                                 Dict[str, str]]:
+    """SATU penerjemah teks tampil untuk rincian layar, kartu stok, dan berkas Pusat Export (in-place)."""
+    peta = await _peta_tampil(docs)
+    for d in docs:
+        _terapkan(d, *peta)
+    return peta
+
+
+async def bentuk_ekspor(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Kait baris Pusat Export (`export_registry` `row_hook`): baris dibentuk `_bentuk` yang SAMA dengan rincian layar,
+    lalu kolom tampilnya (`KOLOM_EKSPOR`: tanggal buku, dokumen bernomor manusia, SKU/produk/gudang, nomor roll,
+    asal/tujuan terbaca) disalin ke dokumen ekspor — tanpa id teknis."""
+    rows = await _bentuk([dict(d) for d in docs], cross_entity=True)
+    for d, r in zip(docs, rows):
+        d.update({kolom: r.get(kunci, "") for kolom, kunci in KOLOM_EKSPOR.items()})
+    return docs
+
+
+async def _bentuk(docs: List[Dict[str, Any]], cross_entity: bool) -> List[Dict[str, Any]]:
+    """Baris tampil: nomor dokumen manusia + tautan, nomor roll, nama produk/gudang, asal/tujuan terbaca."""
     from services.doc_refs_service import link_of
     from services.movement_label_service import attach_counterparty_labels, attach_source_labels, source_doc_ref
-    from services.placement_rules import flatten_nodes
     if not docs:
         return []
     await attach_source_labels(docs)
-    await attach_counterparty_labels(docs, cross_entity=ctx.is_cross_entity)
-    roll_ids = sorted({r for d in docs for r in str(d.get("roll_id") or "").split(",") if r})
-    nomor = {r["id"]: r.get("roll_no") or "" for r in await db.inventory_rolls.find(
-        {"id": {"$in": roll_ids}}, {"_id": 0, "id": 1, "roll_no": 1}).to_list(len(roll_ids) + 1)}
-    prods, whs = await _nama(sorted({d.get("product_id") or "" for d in docs}),
-                             sorted({d.get(k) or "" for d in docs
-                                     for k in ("warehouse_id", "from_warehouse_id", "to_warehouse_id")}))
-    rak = {wid: {str(n["bin"].get("id")): n["bin"].get("code") or n["bin"].get("name") or "" for n in flatten_nodes(w)}
-           for wid, w in whs.items()}
-
-    def asal(d: Dict[str, Any], sisi: str, kode_rak: Dict[str, str]) -> str:
-        """Teks asal/tujuan aturan bersama (`tahap_tampil`) + nama gudang asal/tujuan; id rak lama → kode rak."""
-        nilai = d.get("dari" if sisi == "from" else "ke") or ""
-        gudang = (whs.get(d.get(f"{sisi}_warehouse_id") or "") or {}).get("name") or ""
-        return " · ".join(x for x in (gudang, kode_rak.get(nilai, nilai)) if x)
-
+    await attach_counterparty_labels(docs, cross_entity=cross_entity)
+    whs, _rak, _nomor = await terjemah_tampil(docs)
+    prods = (await _nama(sorted({d.get("product_id") or "" for d in docs}), []))[0]
     out = []
     for d in docs:
         ref = source_doc_ref(d)
         sd = str(d.get("source_document") or "")
-        ids = [r for r in str(d.get("roll_id") or "").split(",") if r]
         p, wid = prods.get(d.get("product_id") or "") or {}, d.get("warehouse_id") or ""
-        kode_rak = rak.get(wid) or {}
         out.append({
-            "id": d.get("id"), "timestamp": d.get("timestamp") or "", "tanggal": _tanggal(d),
+            "id": d.get("id"), "timestamp": d.get("timestamp") or "", "tanggal": d["tanggal_buku"],
             "movement_type": d.get("movement_type") or d.get("type") or "", "label": d.get("label_jenis", ""),
             "arah": d.get("arah"), "fisik": d.get("arah") != "non_fisik",
             "dokumen": "" if sd.startswith("putaway:") else d.get("source_document_label", "") if sd else "",
@@ -449,11 +577,10 @@ async def _bentuk(docs: List[Dict[str, Any]], ctx: Any) -> List[Dict[str, Any]]:
             "dokumen_link": ({**link_of(ref["doc_type"], {"id": ref["doc_id"]}), **ref,
                               "number": d.get("source_document_label", "")}
                              if ref and not d.get("source_document_missing") else None),
-            "roll_id": d.get("roll_id") or "",
-            "roll_no": ", ".join(nomor.get(i) or "" for i in ids[:3]) + (" …" if len(ids) > 3 else ""),
+            "roll_id": d.get("roll_id") or "", "roll_no": d["roll_no"],
             "lot": d.get("lot") or "", "quantity": _r(d.get("qty_bertanda")), "efek_saldo": _r(d.get("efek_saldo")),
             "unit": d.get("unit") or p.get("base_unit") or "", "qty_rolls": d.get("qty_rolls"),
-            "dari": asal(d, "from", kode_rak), "ke": asal(d, "to", kode_rak), "pelaku": d.get("pelaku") or "",
+            "dari": d["dari"], "ke": d["ke"], "pelaku": d.get("pelaku") or "",
             "product_id": d.get("product_id") or "", "sku": p.get("sku", ""), "product_name": p.get("name", ""),
             "warehouse_id": wid, "warehouse_name": (whs.get(wid) or {}).get("name", ""),
             **{k: d[k] for k in ("counterparty_entity_name", "counterparty_direction", "counterparty_label") if d.get(k)},
@@ -462,16 +589,19 @@ async def _bentuk(docs: List[Dict[str, Any]], ctx: Any) -> List[Dict[str, Any]]:
 
 
 async def rincian(ctx: Any, f: Saringan, skip: int = 0, limit: int = 50) -> Dict[str, Any]:
-    """Rincian berhalaman (terbaru dulu): `{total, skip, limit, rows}`."""
+    """Rincian berhalaman (terbaru dulu): `{total, skip, limit, rows, peringatan}`."""
     skip, limit = max(0, int(skip or 0)), max(1, min(int(limit or 50), BATAS_RINCIAN))
-    pipe: List[Dict[str, Any]] = [{"$match": await _saring_baris(ctx, f)}, *tahap_arah()]
+    q, peringatan = await _saring_baris(ctx, f)
+    pipe: List[Dict[str, Any]] = [{"$match": q}, *tahap_arah()]
     if f.arah:
         pipe.append({"$match": {"arah": f.arah}})
-    hit = await db.inventory_movements.aggregate(pipe + [{"$count": "n"}], allowDiskUse=True).to_list(1)
-    docs = await db.inventory_movements.aggregate(
-        pipe + [{"$sort": {"timestamp": -1, "id": -1}}, {"$skip": skip}, {"$limit": limit}, *tahap_tampil(),
-                {"$project": _PROYEKSI}], allowDiskUse=True).to_list(limit)
-    return {"total": int(hit[0]["n"]) if hit else 0, "skip": skip, "limit": limit, "rows": await _bentuk(docs, ctx)}
+    hit, docs = await asyncio.gather(
+        db.inventory_movements.aggregate(pipe + [{"$count": "n"}], allowDiskUse=True).to_list(1),
+        db.inventory_movements.aggregate(
+            pipe + [{"$sort": {"timestamp": -1, "id": -1}}, {"$skip": skip}, {"$limit": limit}, *tahap_tampil(),
+                    {"$project": _PROYEKSI}], allowDiskUse=True).to_list(limit))
+    return {"total": int(hit[0]["n"]) if hit else 0, "skip": skip, "limit": limit,
+            "rows": await _bentuk(docs, ctx.is_cross_entity), "peringatan": peringatan}
 
 
 async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
@@ -481,14 +611,17 @@ async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="Pilih produk untuk kartu stok.")
     f.per, f.arah, f.jenis, f.cari = "produk", "", "", ""
     q = await _cakupan("inventory_movements", ctx, f)
-    buku = (await _buku(q, f, "produk")).get((f.product_id, "", "")) or {}
-    roll = (await _roll_sekarang(ctx, f, "produk")).get((f.product_id, "", "")) or {}
-    pipe = [{"$match": {"$and": [q, _saring_periode(f.dari, f.sampai)]}}, *tahap_arah(),
+    pipe = [{"$match": {"$and": [q, saring_periode(f.dari, f.sampai)]}}, *tahap_arah(),
             {"$match": {"arah": {"$ne": "non_fisik"}}}, {"$sort": {"timestamp": 1, "id": 1}},
             {"$limit": BATAS_KARTU + 1}, *tahap_tampil(), {"$project": _PROYEKSI}]
-    docs = await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(BATAS_KARTU + 1)
+    buku_semua, roll_semua, asing, docs, nama = await asyncio.gather(
+        _buku(q, f, "produk"), _roll_sekarang(ctx, f, "produk"), _jenis_asing(q, f),
+        db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(BATAS_KARTU + 1),
+        _nama([f.product_id], []))
+    buku = buku_semua.get((f.product_id, "", "")) or {}
+    roll = roll_semua.get((f.product_id, "", "")) or {}
     terpotong = len(docs) > BATAS_KARTU
-    rows = await _bentuk(docs[:BATAS_KARTU], ctx)
+    rows = await _bentuk(docs[:BATAS_KARTU], ctx.is_cross_entity)
     rows.sort(key=lambda r: (r["tanggal"], r["timestamp"]))   # urut tanggal buku (dokumen bertanggal mundur)
     awal = _r(buku.get("awal"))
     berjalan = awal
@@ -496,7 +629,7 @@ async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
         berjalan = _r(berjalan + r["efek_saldo"])
         r["saldo_berjalan"] = berjalan
     akhir = _r(awal + _r(buku.get("masuk")) - _r(buku.get("keluar")))
-    p = (await _nama([f.product_id], []))[0].get(f.product_id) or {}
+    p = nama[0].get(f.product_id) or {}
     seg = {"sku": p.get("sku", ""), "product_name": p.get("name", ""), "unit": p.get("base_unit") or "",
            "dalam_perjalanan": _r(roll.get("transit")), "saldo_buku": _r(buku.get("buku")),
            "saldo_roll": _r(roll.get("fisik"))}
@@ -505,6 +638,7 @@ async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
     if abs(seg["selisih_buku"]) > AMBANG:
         peringatan.append({"kode": "SELISIH_BUKU", "product_id": f.product_id, "nilai": seg["selisih_buku"],
                            "teks": _teks_selisih({**seg, "warehouse_name": "", "lot": f.lot})})
+    peringatan += _peringatan_jenis(asing, nama[0])
     if terpotong:
         peringatan.append({"kode": "TERPOTONG", "teks": f"Lebih dari {BATAS_KARTU:,} baris di periode ini — kartu hanya "
                                                          "menampilkan baris awal; persempit periode.".replace(",", ".")})
