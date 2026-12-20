@@ -49,6 +49,12 @@ SUPPLIER_JOIN = J("supplier", "Pemasok", "suppliers", "supplier_id",
                   [C("code", "Kode pemasok"), C("city", "Kota pemasok"), C("origin_type", "Asal pemasok", vis="origin")],
                   perm=("supplier", "view"))
 
+def _movement_report_stages() -> List[Dict[str, Any]]:
+    """ADAPTASI P2 — tahap kolom turunan mutasi (satu aturan dengan Laporan Mutasi)."""
+    from services.movement_report_service import tahap_ekspor
+    return tahap_ekspor()
+
+
 DATASETS: List[Dict[str, Any]] = [
     {"id": "sales_orders", "label": "Pesanan Penjualan (SO)", "group": "Penjualan", "collection": "sales_orders",
      "grain": "1 baris = 1 pesanan", "key": "id", "perm": ("order", "view"), "owner_scope": "sales_order",
@@ -140,9 +146,17 @@ DATASETS: List[Dict[str, Any]] = [
     {"id": "inventory_movements", "label": "Mutasi Stok", "group": "Gudang & Logistik",
      "collection": "inventory_movements", "grain": "1 baris = 1 mutasi", "key": "id", "perm": ("inventory", "view"),
      "date_fields": [C("timestamp", "Waktu mutasi", "datetime")],
-     "columns": [C("timestamp", "Waktu", "datetime"), C("movement_type", "Jenis mutasi"),
-                 C("quantity", "Qty", "number"), C("unit", "Satuan"), C("lot", "LOT", vis="lot"),
-                 C("source_document", "Dokumen sumber"), C("owner_entity_id", "ID badan usaha pemilik"),
+     # ADAPTASI P2 — kolom turunan dari aturan yang SAMA dengan Laporan Mutasi (`movement_report_service.tahap_ekspor`):
+     # jenis = label katalog, qty bertanda menurut arah katalog (penulis lama menulis qty keluar tanpa minus), asal →
+     # tujuan terstruktur (cadangan putaway lama), pelaku (field baku → field lama).
+     "stages": _movement_report_stages(),
+     "columns": [C("timestamp", "Waktu", "datetime"), C("jenis", "Jenis mutasi", path="label_jenis"),
+                 C("qty_bertanda", "Qty (bertanda)", "number"), C("unit", "Satuan"), C("lot", "LOT", vis="lot"),
+                 C("source_document", "Dokumen sumber"), C("dari", "Dari"), C("ke", "Ke"), C("pelaku", "Pelaku"),
+                 C("owner_entity_id", "ID badan usaha pemilik"),
+                 C("movement_type", "Kode jenis mutasi (saringan)", default=False),
+                 C("arah", "Arah (masuk/keluar/pindah/non_fisik)", default=False),
+                 C("quantity", "Qty tersimpan (data lama bisa tanpa tanda)", "number", default=False),
                  C("warehouse_id", "ID gudang (saringan)", default=False),
                  C("product_id", "ID produk (saringan)", default=False),
                  C("roll_id", "ID roll (saringan)", default=False)],

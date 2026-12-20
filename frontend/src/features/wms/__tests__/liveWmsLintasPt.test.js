@@ -184,7 +184,9 @@ describe("B2 — sinyal exact PT lain tetap memuat ulang layar gudang (tab di en
       "/api/pegging/rolls": () => ok([]),
       "/api/inventory/low-stock-summary": () => ok({ count: 0, threshold: 100 }),
       "/api/inventory/rolls": () => ok({ items: [], total: 0, page: 1, page_size: 100, has_more: false }),
-      "/api/inventory/movements": () => ok({ items: [], total: 0, page: 1, page_size: 20, has_more: false }),
+      // ADAPTASI P2 — tab Mutasi = Laporan Mutasi (ringkasan + rincian berhalaman)
+      "/api/inventory/movement-report/summary": () => ok({ periode: {}, per: "produk", rows: [], peringatan: [] }),
+      "/api/inventory/movement-report/rows": () => ok({ total: 0, skip: 0, limit: 50, rows: [] }),
     });
     const host = await mount(<InventoryStockView warehouses={[]} products={[]} entities={[]} customers={[]}
       selectedEntity="all" user={{ permissions: {} }} />);
@@ -192,7 +194,8 @@ describe("B2 — sinyal exact PT lain tetap memuat ulang layar gudang (tab di en
     await klik(q(host, "inventory-tab-rolls"));
     await harusMuatUlang("/api/inventory/rolls", ["inventory"]);
     await klik(q(host, "inventory-tab-ledger"));
-    await harusMuatUlang("/api/inventory/movements", ["inventory"]);
+    await harusMuatUlang("/api/inventory/movement-report/rows", ["inventory"]);
+    expect(panggilan("/api/inventory/movement-report/summary")).toHaveLength(2);   // ringkasan ikut dimuat ulang
   });
 
   test("HP gudang: tugas keluar & roll belum bertag", async () => {
@@ -212,7 +215,8 @@ describe("B3 — layar stok: hanya tab yang tampil, pemuat berat dijarakkan", ()
     "/api/pegging/rolls": () => ok([]),
     "/api/inventory/low-stock-summary": () => ok({ count: 0, threshold: 100 }),
     "/api/inventory/rolls": () => ok({ items: [], total: 0, page: 1, page_size: 100, has_more: false }),
-    "/api/inventory/movements": () => ok({ items: [], total: 0, page: 1, page_size: 20, has_more: false }),
+    "/api/inventory/movement-report/summary": () => ok({ periode: {}, per: "produk", rows: [], peringatan: [] }),
+    "/api/inventory/movement-report/rows": () => ok({ total: 0, skip: 0, limit: 50, rows: [] }),
   });
   const pasang = () => mount(<InventoryStockView warehouses={[]} products={[]} entities={[]} customers={[]}
     selectedEntity="all" user={{ permissions: {} }} />);
@@ -245,10 +249,11 @@ describe("B3 — layar stok: hanya tab yang tampil, pemuat berat dijarakkan", ()
     rute();
     const host = await pasang();
     await klik(q(host, "inventory-tab-ledger"));
-    expect(panggilan("/api/inventory/movements")).toHaveLength(1);
+    expect(panggilan("/api/inventory/movement-report/rows")).toHaveLength(1);
     await kirim(["inventory"]);
     await maju(600);
-    expect(panggilan("/api/inventory/movements")).toHaveLength(2);
+    expect(panggilan("/api/inventory/movement-report/rows")).toHaveLength(2);
+    expect(panggilan("/api/inventory/movement-report/summary")).toHaveLength(2);
     expect(panggilan("/api/inventory/balances")).toHaveLength(1);
     expect(panggilan("/api/pegging/rolls")).toHaveLength(1);
     await klik(q(host, "inventory-tab-rolls"));
