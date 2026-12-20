@@ -75,14 +75,19 @@ export default function PendingCutsPanel({ whId }) {
   const cutSource = (k) => (k.parent_roll_id ? `cut:${k.parent_roll_id}` : "");
   const parents = [...new Set(kids.map(cutSource).filter(Boolean))];
   const allSource = parents.length === 1 ? parents[0] : "";
-  const [lastJobs, setLastJobs] = useState({});
+  const [lastJobs, setLastJobs] = useState({ bySource: {}, byRoll: {} });
   const srcKey = parents.join(",");
   const loadLastJobs = async () => {
-    if (!srcKey) { setLastJobs({}); return; }
+    if (!srcKey) { setLastJobs({ bySource: {}, byRoll: {} }); return; }
     try {
       const r = await axios.get(`${API}/rfid/print-jobs`, { params: { kind: "rfid_tag", source_in: srcKey, limit: 100 } });
-      const m = {};
-      (r.data.jobs || []).forEach((j) => { if (!m[j.source]) m[j.source] = j; });   // terbaru dulu
+      // Review ulang N-5 — per SUMBER (tombol "semua") dan per ROLL anak (job terbaru yang memuat roll itu, bukan job
+      // saudara satu induk). Daftar job membawa `items.roll_id` (proyeksi hanya membuang ZPL/hasil).
+      const m = { bySource: {}, byRoll: {} };
+      (r.data.jobs || []).forEach((j) => {   // terbaru dulu
+        if (!m.bySource[j.source]) m.bySource[j.source] = j;
+        (j.items || []).forEach((it) => { if (it.roll_id && !m.byRoll[it.roll_id]) m.byRoll[it.roll_id] = j; });
+      });
       setLastJobs(m);
     } catch (_) { /* tautan job terakhir hanya pelengkap */ }
   };
@@ -145,7 +150,7 @@ export default function PendingCutsPanel({ whId }) {
           <h3 className="flex-1 text-[12px] font-bold" data-testid="unverified-kids-title">
             Roll anak menunggu verifikasi identitas ({kids.length})</h3>
           {kids.length > 1 && <PrintRfidButton source={allSource} rollIds={kids.map((k) => k.id)} testId="cut-print-rfid-all"
-            lastJob={allSource ? lastJobs[allSource] || null : null} onCreated={loadLastJobs}
+            lastJob={allSource ? lastJobs.bySource[allSource] || null : null} onCreated={loadLastJobs}
             label={`Label RFID semua (${kids.length})`} className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-[11px] font-semibold"
             title="Cetak label RFID — roll anak hasil potong" />}
           {kids.length > 1 && (
@@ -163,7 +168,7 @@ export default function PendingCutsPanel({ whId }) {
               className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1.5 text-[11px] font-semibold">
               <Printer size={12} /> Cetak Label</button>
             <PrintRfidButton source={cutSource(k)} rollIds={[k.id]} testId={`cut-print-rfid-${k.id}`} label="Label RFID"
-              lastJob={lastJobs[cutSource(k)] || null} onCreated={loadLastJobs}
+              lastJob={lastJobs.byRoll[k.id] || null} onCreated={loadLastJobs}
               className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1.5 text-[11px] font-semibold"
               title={`Cetak label RFID — potong ${k.roll_no}`} />
             <input data-testid={`label-scan-input-${k.id}`} className="field w-44" placeholder="scan label / ketik no. roll"

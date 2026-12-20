@@ -90,6 +90,10 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
                 <p className="font-semibold text-[#8C4A00]" data-testid="print-rfid-truncated">
                   {pv.requested} dari {pv.total} roll yang masih perlu label — cetak bertahap: sesudah job ini dibuat, buka lagi
                   untuk roll berikutnya.</p>)}
+              {pv.scan_capped && (
+                <p className="font-semibold text-[#C0341D]" data-testid="print-rfid-scan-capped">
+                  Dokumen terlalu besar — hanya {pv.scan_cap} roll/baris pertama yang diperiksa; sisanya tidak tampil di
+                  sini. Cetak bertahap atau dari Tag RFID › Cetak & Verifikasi.</p>)}
               {(pv.labelled > 0 || pv.in_queue > 0) && (
                 <p className="text-[#6B6B73]" data-testid="print-rfid-doc-rest">
                   Roll lain dokumen ini tidak ditampilkan: {pv.labelled || 0} sudah berlabel RFID / chip terbukti
