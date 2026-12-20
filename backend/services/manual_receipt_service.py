@@ -397,18 +397,74 @@ async def _terlindung(coro: Any) -> Any:
     tugas terpisah di balik `asyncio.shield` — bila penunggunya dibatalkan, tugasnya tetap berjalan sampai selesai."""
     tugas = asyncio.ensure_future(coro)
     _TUGAS_LATAR.add(tugas)
-    tugas.add_done_callback(_TUGAS_LATAR.discard)
+    tugas.add_done_callback(_kompensasi_selesai)
     return await asyncio.shield(tugas)
 
 
-async def _tak_tersentuh(r: Dict[str, Any]) -> bool:
-    """Roll masih persis seperti saat lahir dari posting ini: `available`, tanpa reservasi/potong tertunda/kunci
-    perpindahan/earmark/tag, panjang utuh, dan tanpa mutasi lain selain `mov_<roll>` miliknya."""
+def _kompensasi_selesai(tugas: "asyncio.Future") -> None:
+    """Lepas rujukan kuat; galat kompensasi SELALU dicatat di sini (juga bila penunggunya sudah dibatalkan — tidak ada
+    lagi yang membaca hasilnya). Membaca `exception()` juga mencegah peringatan "exception was never retrieved"."""
+    _TUGAS_LATAR.discard(tugas)
+    if tugas.cancelled():
+        logger.error("[bmm] kompensasi posting ikut dibatalkan — dokumen tertinggal `posting`, diambil alih sesudah "
+                     "%s menit", KLAIM_BASI_MENIT)
+        return
+    exc = tugas.exception()
+    if exc is not None:
+        logger.error("[bmm] kompensasi posting gagal: %r — dokumen tertinggal `posting`, diambil alih sesudah %s menit",
+                     exc, KLAIM_BASI_MENIT)
+
+
+async def _rencana_qty(doc: Dict[str, Any], isi: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
+    """Rencana per roll turunan: `{roll_id: {qty (satuan dasar, 4 desimal), product_id, unit, line}}` dari isi posting
+    (`isi`), atau — tanpa isi (pembatalan/pengambilalihan) — periksa ulang dokumen; gagal → baris tersimpan. Pembanding
+    KOMPENSASI dan mutasi: field roll yang bisa berubah sah (mis. `length_initial` induk turun saat dipotong) tidak
+    pernah dipakai."""
+    if isi is None:
+        try:
+            isi = await _normalisasi(doc, doc["entity_id"])
+        except Exception:  # noqa: BLE001 — master berubah/hilang: rencana dari baris tersimpan (draf terakhir)
+            isi = {"lines": doc.get("lines") or []}
+    out: Dict[str, Dict[str, Any]] = {}
+    for ln in isi.get("lines") or []:
+        for k, q in enumerate(ln.get("qty_base") or []):
+            out[roll_id_for(doc["id"], ln["line_id"], k)] = {"qty": round(float(q), 4), "product_id": ln["product_id"],
+                                                             "unit": ln.get("base_unit") or "", "line": ln}
+    return out
+
+
+#: Field roll yang menunjuk roll lain (anak potong, akar, asal) — roll yang dirujuk berarti sudah dipakai (dipotong/diturunkan).
+_RUJUKAN_ROLL = ("parent_roll_id", "root_roll_id", "source_roll_id", "split_from", "split_from_roll_id", "origin_roll_id")
+
+
+async def _roll_dirujuk(ids: List[str]) -> set:
+    """Id roll (dari `ids`) yang dirujuk roll LAIN lewat `_RUJUKAN_ROLL` — satu kueri untuk seluruh dokumen."""
+    if not ids:
+        return set()
+    out: set = set()
+    async for r in db.inventory_rolls.find({"$or": [{f: {"$in": ids}} for f in _RUJUKAN_ROLL]},
+                                           {"_id": 0, "id": 1, **{f: 1 for f in _RUJUKAN_ROLL}}):
+        for f in _RUJUKAN_ROLL:
+            v = r.get(f)
+            if v in ids and v != r["id"]:
+                out.add(v)
+    return out
+
+
+async def _tak_tersentuh(r: Dict[str, Any], rencana: Dict[str, Dict[str, Any]], dirujuk: set) -> bool:
+    """Roll masih persis seperti saat lahir dari posting ini: roll turunan rencana dokumen, `available`, tanpa
+    reservasi/potong tertunda/kunci perpindahan/earmark/tag, `length_initial` = `length_remaining` = panjang RENCANA (induk
+    yang dipotong `_split_roll` turun keduanya), tidak dirujuk roll lain (anak potong), dan tanpa mutasi lain selain
+    `mov_<roll>` miliknya."""
+    rc = rencana.get(r["id"])
+    if rc is None or r["id"] in dirujuk:
+        return False
     if r.get("status") != "available" or r.get("reserved_ref") or r.get("rfid_tag_id") or r.get("active_movement") \
             or r.get("earmarked_for") or float(r.get("length_reserved") or 0) > 0 or r.get("length_reservations"):
         return False
-    if abs(float(r.get("length_remaining") or 0) - float(r.get("length_initial") or 0)) > 1e-9:
-        return False
+    for f in ("length_remaining", "length_initial"):
+        if abs(float(r.get(f) or 0) - rc["qty"]) > 1e-9:
+            return False
     return not await db.inventory_movements.count_documents({"roll_id": r["id"], "id": {"$ne": f"mov_{r['id']}"}})
 
 
@@ -424,11 +480,13 @@ async def _hitung_ulang(lot_ids: set, segmen: set) -> None:
         await rebuild_balance(pid, wid, owner)
 
 
-async def _kompensasi(doc: Dict[str, Any], tok: str, *, akhir: Dict[str, Any]) -> Dict[str, Any]:
+async def _kompensasi(doc: Dict[str, Any], tok: str, *, akhir: Dict[str, Any],
+                      isi: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Batalkan posting milik token `tok`. Hanya bila dokumen MASIH `posting` dengan token itu (posting yang sudah selesai
     atau sudah diambil alih proses lain tidak disentuh sama sekali).
 
-    Roll dokumen ini yang belum tersentuh dihapus (hapus bersyarat: status, reservasi, tag, panjang seperti dibaca) beserta
+    Roll dokumen ini yang belum tersentuh (`_tak_tersentuh`, dibanding RENCANA dokumen) dihapus (hapus bersyarat:
+    status, reservasi, tag, panjang awal & sisa = rencana) beserta
     mutasi `manual_receipt`-nya; lot & saldo dihitung ulang. Semua terhapus → dokumen ditutup dengan `akhir` (draf + error,
     atau `cancelled`). Ada roll yang sudah dipakai → roll itu DIBIARKAN, dokumen tetap `posting` + `posting_failed` + `error`
     yang menyebut rollnya (posting ulang menyelesaikannya; id roll turunan → tidak digandakan).
@@ -439,17 +497,20 @@ async def _kompensasi(doc: Dict[str, Any], tok: str, *, akhir: Dict[str, Any]) -
     if not await _masih_milik(doc["id"], tok):
         return {"diabaikan": True, "tertahan": [], "dihapus": 0}
     segmen, lot_ids, tertahan, dihapus = set(), set(), [], 0
+    rencana = await _rencana_qty(doc, isi)
     rolls = await db.inventory_rolls.find({"acquired.via": SOURCE, "acquired.ref_id": doc["id"]},
                                           {"_id": 0}).to_list(MAKS_ROLL * 2)
+    dirujuk = await _roll_dirujuk([r["id"] for r in rolls])
     for r in rolls:
         if not await _masih_milik(doc["id"], tok):
             await _hitung_ulang(lot_ids, segmen)
             return {"diabaikan": True, "tertahan": [], "dihapus": dihapus}
         segmen.add((r.get("product_id"), r.get("warehouse_id"), r.get("owner_entity_id")))
         lot_ids.add(r.get("lot_id"))
-        if await _tak_tersentuh(r):
-            res = await db.inventory_rolls.delete_one({**_SYARAT_UTUH, "id": r["id"],
-                                                       "length_remaining": r.get("length_initial")})
+        if await _tak_tersentuh(r, rencana, dirujuk):
+            qty = rencana[r["id"]]["qty"]
+            res = await db.inventory_rolls.delete_one({**_SYARAT_UTUH, "id": r["id"], "length_remaining": qty,
+                                                       "length_initial": qty})
             if res.deleted_count:
                 await db.inventory_movements.delete_many({"roll_id": r["id"], "movement_type": SOURCE,
                                                           "source_doc_id": doc["id"]})
@@ -463,7 +524,8 @@ async def _kompensasi(doc: Dict[str, Any], tok: str, *, akhir: Dict[str, Any]) -
         nos = [r.get("roll_no") or r["id"] for r in tertahan]
         lagi = f" (+{len(nos) - 10} roll lain)" if len(nos) > 10 else ""
         pesan = (f"Posting terhenti dan tidak bisa dibatalkan otomatis: roll {', '.join(nos[:10])}{lagi} sudah dipakai "
-                 "(dicadangkan, dipindah, diberi label, atau panjangnya berubah) sehingga tidak dihapus — tekan Posting "
+                 "(dicadangkan, dipotong, dipindah, diberi label, atau panjangnya berubah) sehingga tidak dihapus — "
+                 "tekan Posting "
                  "lagi untuk menyelesaikan dokumen ini.")
         await db[COLL].update_one(jaga, {"$set": {"posting_failed": True, "error": pesan, "error_at": now_iso(),
                                                   "rolls_tertahan": [r["id"] for r in tertahan],
@@ -488,23 +550,27 @@ async def _sapu_mutasi_yatim(receipt_id: str) -> int:
 
 
 async def _pastikan_mutasi(roll: Dict[str, Any], doc: Dict[str, Any], isi: Dict[str, Any], ln: Dict[str, Any],
-                           pelaku: Dict[str, str]) -> None:
+                           dasar: float, pelaku: Dict[str, str]) -> None:
     """Posting yang diambil alih (dipanggil untuk SETIAP roll): roll lahir tetapi prosesnya mati sebelum mutasinya
     tertulis → tulis `mov_<roll>` yang hilang lewat penulis baku dengan field yang sama dengan `create_inbound_roll` (id
-    tetap: aman diulang). `mov_<roll>` basi (qty/produk/dokumen tidak cocok dengan roll — mis. ditulis proses lama untuk
-    roll yang sudah dihapus lalu lahir lagi; `$setOnInsert` mempertahankannya) diganti."""
+    tetap: aman diulang). `mov_<roll>` basi (qty/produk/dokumen tidak cocok dengan RENCANA baris — mis. ditulis proses
+    lama untuk roll yang sudah dihapus lalu lahir lagi; `$setOnInsert` mempertahankannya) diganti.
+
+    Pembanding dan nilai tulis = rencana baris (`round(dasar, 4)`, produk baris, satuan dasar baris) — BUKAN field roll yang
+    bisa berubah sah selama dokumen tertahan (`length_initial` induk turun saat dipotong `_split_roll`; mutasi masuk tetap
+    sebesar barang yang datang)."""
     from services.movement_service import record_movement
     mid = f"mov_{roll['id']}"
     m = await db.inventory_movements.find_one({"id": mid}, {"_id": 0, "quantity": 1, "product_id": 1,
                                                             "source_doc_id": 1, "roll_id": 1})
-    if m and (m.get("roll_id"), m.get("product_id"), m.get("source_doc_id")) == (roll["id"], roll["product_id"], doc["id"]) \
-            and abs(float(m.get("quantity") or 0) - float(roll.get("length_initial") or 0)) <= 1e-9:
+    if m and (m.get("roll_id"), m.get("product_id"), m.get("source_doc_id")) == (roll["id"], ln["product_id"], doc["id"]) \
+            and abs(float(m.get("quantity") or 0) - round(float(dasar), 4)) <= 1e-9:
         return
     if m:
         await db.inventory_movements.delete_one({"id": mid, "movement_type": SOURCE, "source_doc_id": doc["id"]})
     await record_movement(
-        movement_type=SOURCE, quantity=float(roll.get("length_initial") or 0), unit=roll.get("unit") or ln["base_unit"],
-        product_id=roll["product_id"], warehouse_id=isi["warehouse_id"], owner_entity_id=doc["entity_id"],
+        movement_type=SOURCE, quantity=round(float(dasar), 4), unit=ln["base_unit"],
+        product_id=ln["product_id"], warehouse_id=isi["warehouse_id"], owner_entity_id=doc["entity_id"],
         roll_id=roll["id"], lot=roll.get("lot") or "", lot_id=roll.get("lot_id") or "",
         source_document=doc["number"], source_doc_type=SOURCE, source_doc_id=doc["id"], actor=pelaku, adaptasi=True,
         tanggal=isi["date"], to_warehouse_id=isi["warehouse_id"], to_bin_id=ln["bin_id"] or "",
@@ -552,6 +618,7 @@ async def post(receipt_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     segmen: set = set()
     lot_ids: set = set()
     roll_ids: List[str] = []
+    isi: Optional[Dict[str, Any]] = None
     try:
         isi = await _rencana(doc)   # ulang atas dokumen yang diklaim (draf bisa berubah di antara baca dan klaim)
         wh = isi["warehouse_id"]
@@ -575,7 +642,7 @@ async def post(receipt_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                                    "tanggal": isi["date"], "to_warehouse_id": wh, "to_bin_id": ln["bin_id"] or "",
                                    "to_bin_code": ln["bin_code"]})
                 if pulih:   # posting diambil alih: mutasi tiap roll diperiksa (hilang → ditulis, basi → diganti)
-                    await _pastikan_mutasi(roll, doc, isi, ln, pelaku)
+                    await _pastikan_mutasi(roll, doc, isi, ln, dasar, pelaku)
                 await _tandai_roll(roll, doc, isi, ln)
                 lot_ids.add(roll.get("lot_id"))
                 roll_ids.append(roll["id"])
@@ -596,12 +663,18 @@ async def post(receipt_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         hasil: Optional[Dict[str, Any]] = None
         try:
             hasil = await _terlindung(_kompensasi(doc, tok, akhir={"status": "draft", "error": pesan,
-                                                                   "error_at": now_iso()}))
-        except BaseException as kexc:  # noqa: BLE001 — dibatalkan lagi / gagal: posting tertinggal diambil alih nanti
-            if not isinstance(kexc, asyncio.CancelledError):
-                logger.error("[bmm] kompensasi %s gagal: %s", doc.get("number"), kexc)
+                                                                   "error_at": now_iso()}, isi=isi))
+        except BaseException:  # noqa: BLE001 — dibatalkan lagi / gagal (dicatat `_kompensasi_selesai`): diambil alih nanti
+            hasil = None
         if not isinstance(exc, Exception):   # CancelledError / KeyboardInterrupt / SystemExit: tidak ada penerima jawaban
             raise
+        if hasil and hasil.get("diabaikan"):   # token hilang (diambil alih proses lain): tidak ada yang dihapus/dikembalikan
+            kode = (exc.detail or {}).get("code") if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) else ""
+            sebab = "" if kode == "POSTING_DIAMBIL_ALIH" else (
+                f" Posting ini berhenti karena: {_pesan(exc)}" if isinstance(exc, HTTPException) else
+                " Posting ini berhenti karena gangguan di tengah.")
+            raise _galat(409, "POSTING_DIAMBIL_ALIH", "Posting dokumen ini sudah diambil alih proses lain (dianggap "
+                                                      f"terputus) — muat ulang untuk melihat hasilnya.{sebab}") from exc
         if hasil and hasil.get("tertahan"):   # roll terpakai dibiarkan → pemanggil diberi tahu, bukan galat asli saja
             sebab = _pesan(exc) if isinstance(exc, HTTPException) else "Posting gagal di tengah."
             raise _galat(exc.status_code if isinstance(exc, HTTPException) else 500, "POSTING_TERHENTI",

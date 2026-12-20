@@ -6,6 +6,7 @@ PT uji `ent_kanda`; mode adaptasi dinyalakan/dimatikan lewat API pengaturan (`PU
     python -m pytest backend/tests_mem/test_ADP1_barang_masuk_manual.py -n 0 -q
 """
 import asyncio
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
@@ -430,6 +431,148 @@ async def test_tugas_dibatalkan_sungguhan_tetap_dikompensasi(db, h, klien, kepal
     doc = await db.manual_receipts.find_one({"id": d["id"]}, {"_id": 0})
     assert doc["status"] == "draft" and doc["error"] and "posting_token" not in doc
     assert (await klien.post(f"{URL}/{d['id']}/post", headers=h)).status_code == 200
+
+
+async def _potong(db, rid: str, ambil: float) -> Dict[str, Any]:
+    """Tiru `roll_service._split_roll` + `insert_child_roll` (alokasi sebagian SO): `length_initial` & `length_remaining`
+    induk turun, anak `reserved` menyalin roll (termasuk `acquired`) + `parent_roll_id`; induk tanpa mutasi baru."""
+    induk = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
+    await db.inventory_rolls.update_one({"id": rid}, {"$set": {
+        "length_remaining": round(induk["length_remaining"] - ambil, 2),
+        "length_initial": round(induk["length_initial"] - ambil, 2)}})
+    anak = {**induk, "id": f"roll_adp1a_{uuid.uuid4().hex[:8]}", "roll_no": f"{induk['roll_no']}-A",
+            "length_initial": ambil, "length_remaining": ambil, "status": "reserved",
+            "reserved_ref": {"type": "sales_order", "id": "so_adp1_potong"}, "parent_roll_id": rid, "root_roll_id": rid}
+    await db.inventory_rolls.insert_one(dict(anak))
+    return anak
+
+
+async def _jumlah_fisik(db, bmm_id: str) -> float:
+    return round(sum([float(r["length_remaining"]) async for r in db.inventory_rolls.find(
+        {"acquired.ref_id": bmm_id}, {"_id": 0, "length_remaining": 1})]), 4)
+
+
+async def _jumlah_mutasi(db, bmm_id: str) -> float:
+    return round(sum([float(m["quantity"]) async for m in db.inventory_movements.find(
+        {"source_doc_id": bmm_id}, {"_id": 0, "quantity": 1})]), 4)
+
+
+async def test_lanjut_mutasi_tetap_rencana_sesudah_dipotong(klien, db, h, kepala_admin, monkeypatch):
+    """Roll yang dipotong (alokasi sebagian) selama dokumen tertahan `posting`: pengambilalihan menilai & menulis mutasi
+    dari RENCANA baris (10), bukan `length_initial` roll yang sudah turun (6)."""
+    await _mode(klien, kepala_admin, True)
+    t = await _posting_mati(klien, db, h, monkeypatch)
+    d, ids = t["d"], t["ids"]
+    await _potong(db, ids[0], 4)
+    await db.manual_receipts.update_one({"id": d["id"]}, {"$set": {"posting_beat_at": _lampau(15)}})
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    assert r.status_code == 200, r.text
+    movs = {m["id"]: m async for m in db.inventory_movements.find({"source_doc_id": d["id"]}, {"_id": 0})}
+    assert sorted(movs) == sorted(f"mov_{i}" for i in ids)
+    assert [movs[f"mov_{i}"]["quantity"] for i in ids] == [10, 20, 30]   # mov_R tetap 10 (rencana)
+    assert (await db.inventory_rolls.find_one({"id": ids[0]}))["length_remaining"] == 6
+    assert await _jumlah_fisik(db, d["id"]) == 60 == await _jumlah_mutasi(db, d["id"])   # 6 + 4 (anak) + 20 + 30
+
+
+async def test_kompensasi_menahan_induk_yang_dipotong(klien, db, h, kepala_admin, monkeypatch):
+    """Induk yang sudah dipotong tetap `available` dengan panjang awal = sisa dan tanpa mutasi baru — kompensasi
+    mengenalinya (panjang ≠ rencana, dirujuk anak) dan TIDAK menghapusnya; lanjutan posting tidak menghitung ganda."""
+    await _mode(klien, kepala_admin, True)
+    t = await _posting_mati(klien, db, h, monkeypatch)
+    d, ids = t["d"], t["ids"]
+    anak = await _potong(db, ids[0], 4)
+    await db.manual_receipts.update_one({"id": d["id"]}, {"$set": {"posting_beat_at": _lampau(15)}})
+    r = await klien.post(f"{URL}/{d['id']}/cancel", headers=h, json={})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ROLL_SUDAH_DIPAKAI", r.text
+    induk = await db.inventory_rolls.find_one({"id": ids[0]}, {"_id": 0})
+    assert induk is not None and induk["length_remaining"] == 6                     # sisa di rak tidak dihapus
+    doc = await db.manual_receipts.find_one({"id": d["id"]}, {"_id": 0})
+    assert ids[0] in doc["rolls_tertahan"] and anak["id"] in doc["rolls_tertahan"] and doc["posting_failed"] is True
+    assert await db.inventory_rolls.find_one({"id": ids[1]}) is None                # yang utuh tetap dihapus
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    assert r.status_code == 200, r.text
+    assert (await db.inventory_rolls.find_one({"id": ids[0]}))["length_remaining"] == 6   # tidak lahir lagi 10 m
+    assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 4
+    assert await _jumlah_fisik(db, d["id"]) == 60 == await _jumlah_mutasi(db, d["id"])   # tanpa hitung ganda potongan
+
+
+async def test_kompensasi_diabaikan_jawaban_diambil_alih(klien, db, h, kepala_admin, monkeypatch):
+    """Kompensasi yang mendapati tokennya hilang di tengah (diambil alih proses lain) berhenti; jawaban `post` menyebut
+    diambil alih — bukan "roll sudah dihapus lagi dan dokumen kembali draf"."""
+    from services import manual_receipt_service as svc
+    from services import roll_service
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    d = await _draf(klien, h, _isi(wh, pid, unit="meter", lengths=[10, 20, 30]))
+    asli, asli_milik, n = roll_service.create_inbound_roll, svc._masih_milik, {"k": 0, "komp": 0, "rusak": False}
+
+    async def _rusak_ketiga(*a, **kw):
+        n["k"] += 1
+        if n["k"] == 3:
+            n["rusak"] = True
+            raise RuntimeError("uji: gangguan")
+        return await asli(*a, **kw)
+
+    async def _milik(receipt_id, tok):
+        if n["rusak"]:
+            n["komp"] += 1
+            if n["komp"] == 3:   # awal kompensasi, roll 1 → lalu proses lain mengambil alih sebelum roll 2
+                await db.manual_receipts.update_one({"id": receipt_id}, {"$set": {"posting_token": "pst_proses_lain"}})
+        return await asli_milik(receipt_id, tok)
+    monkeypatch.setattr(roll_service, "create_inbound_roll", _rusak_ketiga)
+    monkeypatch.setattr(svc, "_masih_milik", _milik)
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    monkeypatch.setattr(roll_service, "create_inbound_roll", asli)
+    monkeypatch.setattr(svc, "_masih_milik", asli_milik)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "POSTING_DIAMBIL_ALIH", r.text
+    assert "dihapus lagi" not in r.json()["detail"]["message"] and "diambil alih" in r.json()["detail"]["message"]
+    doc = await db.manual_receipts.find_one({"id": d["id"]}, {"_id": 0})
+    assert doc["status"] == "posting" and doc["posting_token"] == "pst_proses_lain"   # milik proses lain, tidak disentuh
+    assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 1   # berhenti di tengah
+
+
+async def test_galat_kompensasi_sesudah_batal_dicatat(db, h, klien, kepala_admin, monkeypatch, caplog):
+    """Penunggu kompensasi sudah dibatalkan, lalu kompensasinya gagal: galatnya tetap dicatat (logger.error lewat
+    callback selesai), tidak hilang diam-diam."""
+    from services import manual_receipt_service as svc
+    from services import roll_service
+    await _mode(klien, kepala_admin, True)
+    caplog.set_level(logging.ERROR, logger="services.manual_receipt_service")
+    wh, pid = await _gudang(db), await _produk(db)
+    d = await _draf(klien, h, _isi(wh, pid, lengths=[10, 20, 30]))
+    asli, asli_hitung, n = roll_service.create_inbound_roll, svc._hitung_ulang, {"k": 0}
+    berhenti, komp_mulai, komp_lanjut = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def _gantung_ketiga(*a, **kw):
+        n["k"] += 1
+        if n["k"] == 3:
+            berhenti.set()
+            await asyncio.Event().wait()
+        return await asli(*a, **kw)
+
+    async def _hitung_rusak(*a, **kw):
+        komp_mulai.set()
+        await komp_lanjut.wait()
+        raise RuntimeError("uji: kompensasi rusak")
+    monkeypatch.setattr(roll_service, "create_inbound_roll", _gantung_ketiga)
+    monkeypatch.setattr(svc, "_hitung_ulang", _hitung_rusak)
+    admin = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    tugas = asyncio.create_task(svc.post(d["id"], admin))
+    await asyncio.wait_for(berhenti.wait(), 30)
+    tugas.cancel()
+    await asyncio.wait_for(komp_mulai.wait(), 30)
+    tugas.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tugas
+    latar = list(svc._TUGAS_LATAR)
+    komp_lanjut.set()
+    await asyncio.wait_for(asyncio.gather(*latar, return_exceptions=True), 30)
+    await asyncio.sleep(0)
+    monkeypatch.setattr(roll_service, "create_inbound_roll", asli)
+    monkeypatch.setattr(svc, "_hitung_ulang", asli_hitung)
+    catat = [x.getMessage() for x in caplog.records if x.levelno >= logging.ERROR]
+    assert any("kompensasi posting gagal" in m and "kompensasi rusak" in m for m in catat), catat
+    assert not svc._TUGAS_LATAR or all(x not in svc._TUGAS_LATAR for x in latar)
 
 
 async def test_dibatalkan_di_tengah_tetap_dikompensasi(db, h, klien, kepala_admin, monkeypatch):
