@@ -248,14 +248,14 @@ async def allocate_epc() -> str:
 
 
 async def _new_job(kind: str, items: List[Dict[str, Any]], wh_id: str, owner: Optional[str], actor_name: str,
-                   source: str = "", extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   source: str = "", extra: Optional[Dict[str, Any]] = None, job_id: Optional[str] = None) -> Dict[str, Any]:
     for it in items:
         it["reprint"] = bool(await _prints_count(it["roll_id"]))
     wh = await db.warehouses.find_one({"id": wh_id}, {"_id": 0, "name": 1}) or {}
     from services.rfid_print_plan import source_label
     source = (source or "").strip()[:160]
     job = {
-        "id": new_id("rpj"), "kind": kind, "source": source, "revision": 1,
+        "id": job_id or new_id("rpj"), "kind": kind, "source": source, "revision": 1,
         # Paket A — asal dokumen terbaca manusia (Antrean Printer, rincian job, tugas C5 "Cek label cetak")
         "source_label": await source_label(source),
         "job_number": await next_doc_number("rfid_print_jobs", "job_number", "PJ"),
@@ -345,6 +345,7 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
         raise HTTPException(status_code=status, detail=plan.nothing_to_print(decisions))
     items, wh_id, owner = [], rolls[0].get("warehouse_id"), rolls[0].get("owner_entity_id")
     prods, pts = await label_context(rolls)   # PRN-ERP — isi label 6 baris dibekukan saat job dibuat
+    job_id = new_id("rpj")
     born: List[str] = []
     try:
         for roll in rolls:
@@ -352,21 +353,34 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
             if roll.get("rfid_tag_id"):
                 tag = await db.rfid_tags.find_one({"id": roll["rfid_tag_id"],
                                                    "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)}}, {"_id": 0})
+                if not tag:   # M-4 — tautan tag basi (tag tidak hidup): dilepas atomik, roll mendapat EPC baru
+                    await db.inventory_rolls.update_one(
+                        {"id": roll["id"], "rfid_tag_id": roll["rfid_tag_id"]},
+                        {"$set": {"rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode", "updated_at": now_iso()}})
             if tag:
-                # PREP-F — EPC yang sama tidak boleh ada di dua item terbuka (dua printer → dua chip EPC sama). Sudah
-                # disaring `classify`; diperiksa ulang tepat sebelum job (balapan dua permintaan bersamaan).
-                busy = await _job_items_with_tag(tag["id"], ["pending", "started", "unknown"])
+                # I-1 (review A–D) — RESERVASI ATOM tag untuk job ini sebelum job disisipkan: dua permintaan bersamaan
+                # tidak pernah sama-sama mengantrekan EPC yang sama (dua chip ber-EPC sama). Kalah → roll dilewati.
+                got, holder = await reserve_tag(tag["id"], job_id)
+                busy = None if got else {"job_number": holder or "lain (sedang dibuat)"}
+                if got:
+                    # PREP-F — job lama tanpa reservasi (dibuat sebelum I-1) yang masih memuat tag ini → tetap terkunci.
+                    old = await _job_items_with_tag(tag["id"], ["pending", "started", "unknown"])
+                    if old and old.get("id") != job_id:
+                        await release_tag_reservations(job_id, [tag["id"]])
+                        busy = old
                 if busy:
-                    raise HTTPException(status_code=409, detail=(
-                        f"Roll {roll.get('roll_no')} masih dalam antrean/tinjauan cetak "
-                        f"{busy.get('job_number') or busy['id']} — selesaikan job itu dulu."))
+                    skipped.append({"roll_id": roll["id"], "roll_no": roll.get("roll_no", ""), "code": "di_antrean",
+                                    "reason": f"Masih di antrean / tinjauan cetak {busy.get('job_number') or busy.get('id')} "
+                                              "— selesaikan job itu dulu."})
+                    continue
             if not tag:
                 # RF-14 — tag job baru = pending_print: belum dianggap ada sampai printer mengakui cetak.
                 # PREP-F — EPC dibuat sistem & dijamin belum pernah terbit (tag bawaan dianggap tidak unik).
                 tag = await rfid_service.encode_tag(roll["id"], scope_ids, epc=await allocate_epc(),
                                                     actor_name=actor_name, status="pending_print")
                 born.append(tag["id"])
-                await db.rfid_tags.update_one({"id": tag["id"]}, {"$set": {"epc_source": "system"}})
+                await db.rfid_tags.update_one({"id": tag["id"]}, {"$set": {"epc_source": "system", "print_job_id": job_id,
+                                                                            "print_reserved_at": now_iso()}})
             try:
                 canonical_epc(tag["epc"])
             except ValueError as e:
@@ -378,10 +392,14 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
             # yang dipakai ulang mungkin sudah tertempel fisik dari cetak sebelumnya).
             items[-1]["tag_born"] = tag["id"] in born
             items[-1]["seq"] = len(items)     # Paket A — nomor urut cetak (urutan permintaan)
+        if not items:
+            raise HTTPException(status_code=409, detail=plan.nothing_to_print(
+                [{"action": "skip", **s} for s in skipped]))
         job = await _new_job("rfid_tag", items, wh_id, owner, actor_name, source,
-                             extra={"skipped": skipped[:200], "requested_count": len(decisions)})
+                             extra={"skipped": skipped[:200], "requested_count": len(decisions)}, job_id=job_id)
     except Exception:
         await _rollback_new_tags(born)
+        await release_tag_reservations(job_id)
         raise
     for it in items:
         if it["tag_id"] in born:
@@ -394,14 +412,69 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
     return out
 
 
+# ─── I-1 (review A–D) — reservasi tag per job cetak ─────────────────────────────
+# Pesanan tanpa job sama sekali (proses mati di tengah pembuatan job) dianggap basi sesudah selang ini — batas teknis
+# keselamatan seperti `LEASE_SECONDS` (bukan aturan bisnis): pembuatan job normal selesai dalam hitungan detik.
+RESERVATION_ORPHAN_S = 600
+
+
+async def reserve_tag(tag_id: str, job_id: str) -> Tuple[bool, Optional[str]]:
+    """Pesan tag hidup untuk `job_id` secara ATOM (`print_job_id` kosong → job ini). Pesanan basi — job pemegangnya
+    tidak lagi punya item terbuka untuk tag itu (selesai/batal/gagal-diputus), atau tidak ada job-nya lebih dari
+    `RESERVATION_ORPHAN_S` — diambil alih lewat CAS pada nilai lama. → (milik job ini?, nomor job pemegang)."""
+    from datetime import datetime, timedelta, timezone
+    from services.rfid_print_plan import open_item
+    live = list(rfid_service.LIVE_TAG_STATUSES)
+    holder_no: Optional[str] = None
+    for _ in range(3):
+        won = await db.rfid_tags.find_one_and_update(
+            {"id": tag_id, "status": {"$in": live}, "print_job_id": {"$in": [None, ""]}},
+            {"$set": {"print_job_id": job_id, "print_reserved_at": now_iso()}}, projection={"_id": 0, "id": 1})
+        if won:
+            return True, None
+        cur = await db.rfid_tags.find_one({"id": tag_id}, {"_id": 0, "print_job_id": 1, "print_reserved_at": 1,
+                                                           "status": 1})
+        if not cur or cur.get("status") not in live:
+            return False, None
+        holder = cur.get("print_job_id")
+        if holder == job_id:
+            return True, None
+        hj = await db.rfid_print_jobs.find_one({"id": holder}, {"_id": 0, "status": 1, "job_number": 1, "items.tag_id": 1,
+                                                                "items.status": 1, "items.resolution": 1,
+                                                                "items.conflict": 1})
+        if hj:
+            holder_no = hj.get("job_number") or holder
+            if any(i.get("tag_id") == tag_id and open_item(i, hj.get("status")) for i in hj.get("items") or []):
+                return False, holder_no
+        else:
+            cutoff = (datetime.now(timezone.utc) - timedelta(seconds=RESERVATION_ORPHAN_S)).isoformat()
+            if (cur.get("print_reserved_at") or "") >= cutoff:
+                return False, None          # job pemegang sedang dibuat (belum tersisip)
+        await db.rfid_tags.update_one({"id": tag_id, "print_job_id": holder}, {"$set": {"print_job_id": None}})
+    return False, holder_no
+
+
+async def release_tag_reservations(job_id: str, tag_ids: Optional[List[str]] = None) -> int:
+    """Lepas pesanan tag milik `job_id` (semua, atau `tag_ids` saja). Idempoten."""
+    q: Dict[str, Any] = {"print_job_id": job_id}
+    if tag_ids is not None:
+        if not tag_ids:
+            return 0
+        q["id"] = {"$in": list(tag_ids)}
+    res = await db.rfid_tags.update_many(q, {"$set": {"print_job_id": None}, "$unset": {"print_reserved_at": ""}})
+    return res.modified_count
+
+
 def _jobs_query(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str],
-                source: Optional[str] = None, kind: Optional[str] = None) -> Dict[str, Any]:
+                source: Any = None, kind: Optional[str] = None) -> Dict[str, Any]:
     q: Dict[str, Any] = {"owner_entity_id": {"$in": scope_ids}}
     if warehouse_id:
         q["warehouse_id"] = warehouse_id
     if status:
         q["status"] = {"$in": status.split(",")} if "," in status else status
-    if source:   # Paket A — job satu dokumen (panel progres dibuka ulang dari dokumen)
+    if isinstance(source, list):   # review M-10 — beberapa dokumen dalam satu kueri
+        q["source"] = {"$in": [x[:160] for x in source]}
+    elif source:   # Paket A — job satu dokumen (panel progres dibuka ulang dari dokumen)
         q["source"] = source[:160]
     if kind:
         q["kind"] = kind
@@ -410,7 +483,7 @@ def _jobs_query(scope_ids: List[str], warehouse_id: Optional[str], status: Optio
 
 async def list_print_jobs(scope_ids: List[str], warehouse_id: Optional[str],
                           status: Optional[str], limit: int = 100, skip: int = 0,
-                          source: Optional[str] = None, kind: Optional[str] = None) -> List[Dict[str, Any]]:
+                          source: Any = None, kind: Optional[str] = None) -> List[Dict[str, Any]]:
     jobs = await db.rfid_print_jobs.find(_jobs_query(scope_ids, warehouse_id, status, source, kind),
                                          {"_id": 0, "items.zpl": 0, "items.results": 0}) \
         .sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).to_list(limit)
@@ -418,7 +491,7 @@ async def list_print_jobs(scope_ids: List[str], warehouse_id: Optional[str],
 
 
 async def count_print_jobs(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str],
-                           source: Optional[str] = None, kind: Optional[str] = None) -> int:
+                           source: Any = None, kind: Optional[str] = None) -> int:
     """FIX-7 (B3b LST-01) — jumlah sungguhan untuk penanda daftar berbatas."""
     return await db.rfid_print_jobs.count_documents(_jobs_query(scope_ids, warehouse_id, status, source, kind))
 
@@ -540,6 +613,12 @@ async def refresh_job(job_id: str) -> Dict[str, Any]:
         lease = job.get("lease") or {}
         counts = item_counts(items, _lease_live(job), lease.get("attempt_id"))
         status = compute_status(job, items)
+        # I-1 (review A–D) — pesanan tag dilepas begitu item-nya tidak lagi terbuka (terkonfirmasi, batal, gagal yang
+        # sudah diputus). Semua perubahan status item lewat sini (hasil printer, start, putusan, batal, tandai tercetak).
+        from services.rfid_print_plan import open_item
+        closed = [i["tag_id"] for i in items if i.get("tag_id") and not open_item(i)]
+        if closed:
+            await release_tag_reservations(job_id, closed)
         st: Dict[str, Any] = {"status": status, "counts": counts, "review_open": counts["follow_up"],
                               "effects_pending": any(i.get("effects") == "pending" for i in items),
                               "updated_at": now_iso()}
@@ -627,6 +706,13 @@ async def _item_effects(job: Dict[str, Any], items: List[Dict[str, Any]]) -> Non
     await record_label_prints(items, kind=job.get("kind", "rfid_tag"), channel="print_queue", actor_name=actor, job=job)
     if job.get("kind") not in RFID_WRITE_KINDS:
         return
+    # I-2 (review A–D) — penanda di tag: label RFID tag ini pernah terkonfirmasi tercetak (juga tandai tercetak manual) —
+    # penyaring kandidat dokumen di kueri tanpa membaca job (`rfid_print_plan._tag_unproven`).
+    printed_tags = [i["tag_id"] for i in items if i.get("tag_id")]
+    if printed_tags:
+        await db.rfid_tags.update_many({"id": {"$in": printed_tags}, "label_printed_at": {"$exists": False}},
+                                       {"$set": {"label_printed_at": now_iso(), "label_printed_job": job["id"],
+                                                 "label_printed_job_number": job.get("job_number")}})
     # FIX-3b (RFID-3) — item tanpa bukti chip (tandai tercetak manual) tidak mengaktifkan tag; aktif saat verifikasi.
     unproven = [i for i in items if i.get("encode_status") == "unverified"]
     for it in unproven:
@@ -639,6 +725,7 @@ async def _item_effects(job: Dict[str, Any], items: List[Dict[str, Any]]) -> Non
         await db.rfid_tags.update_many({"id": {"$in": tag_ids}, "status": "pending_print"},
                                        {"$set": {"status": "active", "activated_at": now_iso(),
                                                  "activated_by_job": job["id"]}})
+        await mark_registration_written(tag_ids, job, actor)
     # PRN-ERP P8 — tag yang dipensiunkan selagi labelnya dicetak (roll jadi karung / dihapus) tetap pensiun: tidak ada
     # journey dan tidak ada riwayat "aktif" untuknya.
     live = {t["id"] async for t in db.rfid_tags.find({"id": {"$in": tag_ids}, "status": "active"},
@@ -658,6 +745,19 @@ async def _item_effects(job: Dict[str, Any], items: List[Dict[str, Any]]) -> Non
         await tag_event(it["roll_id"], it.get("tag_id"), it.get("epc"), "activated", by=actor, job_id=job["id"],
                         item_id=it.get("item_id"), key=f"activated:{it.get('tag_id')}:{job['id']}",
                         note="Printer/ operator mengonfirmasi label tercetak & chip tertulis")
+
+
+async def mark_registration_written(tag_ids: List[str], job: Dict[str, Any], actor: str) -> int:
+    """M-9 (review A–D) — baris sesi pendaftaran awal yang tagnya kini TERBUKTI tertulis (printer membaca balik chip /
+    sesi verifikasi C5) → `tag_state: written` (sama dengan "Tandai tertulis" sesi), sehingga hitungan "N tag belum
+    ditulis" turun. Indeks `result.tag_id` (review I-3)."""
+    if not tag_ids:
+        return 0
+    res = await db.initial_registration_lines.update_many(
+        {"result.tag_id": {"$in": list(tag_ids)}, "tag_state": "pending_write"},
+        {"$set": {"tag_state": "written", "tag_written_by": actor or "Printer", "tag_written_at": now_iso(),
+                  "tag_written_via": "print_job", "tag_written_job": job.get("id")}})
+    return res.modified_count
 
 
 async def apply_item_effects(job_id: str, item_ids: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -937,6 +1037,8 @@ async def _activate_proven_tags(prog: Dict[str, Any], job: Dict[str, Any], sessi
             await tag_event(it["roll_id"], it["tag_id"], it.get("epc"), "activated", by=job.get("printed_by", ""),
                             job_id=job["id"], item_id=it.get("item_id"), key=f"activated:{it['tag_id']}:{job['id']}",
                             note="EPC terbaca di sesi verifikasi (bukti chip) — tag aktif")
+    if items:
+        await mark_registration_written([i["tag_id"] for i in items], job, job.get("printed_by", ""))
     return n
 
 
@@ -1476,14 +1578,21 @@ async def replace_tag(roll_id: str, scope_ids: List[str], actor: str, reason_cod
     old = await db.rfid_tags.find_one({"id": roll.get("rfid_tag_id"),
                                        "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)}}, {"_id": 0}) \
         if roll.get("rfid_tag_id") else None
-    if old:
-        busy = await _job_items_with_tag(old["id"], ["pending", "started", "unknown"])
-        if busy:
-            raise HTTPException(status_code=409, detail=(
-                f"Tag roll ini masih dalam antrean/tinjauan cetak {busy.get('job_number') or busy['id']} — "
-                "selesaikan lewat Antrean Printer (tindak lanjut) dulu."))
+    # M-4 (review A–D) — cek antrean SAMA dengan `classify` (pending/started/unknown, gagal belum diputus, bertentangan,
+    # job lama tanpa status item) dan dijalankan SEBELUM tag lama dipensiunkan: dulu gagal belum diputus lolos cek ini,
+    # tag dipensiunkan, lalu job baru ditolak "di antrean" dan `journey.verified_tag_id` hilang.
+    from services.rfid_print_plan import _busy_rolls
+    busy = (await _busy_rolls([roll_id])).get(roll_id)
+    if busy:
+        raise HTTPException(status_code=409, detail=(
+            f"Tag roll ini masih dalam antrean/tinjauan cetak {busy} — selesaikan lewat Antrean Printer (tindak lanjut) "
+            "dulu."))
     if roll.get("status") not in rfid_service.PHYSICAL_STATUSES or (roll.get("length_remaining") or 0) <= 0:
         raise HTTPException(status_code=400, detail="Roll tidak dalam kondisi fisik untuk di-tag")
+    if roll.get("rfid_tag_id") and not old:   # M-4 — tautan tag basi (tag tidak hidup) dilepas; roll mendapat EPC baru
+        await db.inventory_rolls.update_one({"id": roll_id, "rfid_tag_id": roll["rfid_tag_id"]}, {"$set": {
+            "rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode", "updated_at": now_iso()}})
+    verified_before = (roll.get("journey") or {}).get("verified_tag_id")
     full_note = f"{REPLACE_REASONS[reason_code]}: {note.strip()}"[:500]
     if old:
         retired = await _retire_live_tag(old["id"], f"replaced:{reason_code}", actor, note=full_note)
@@ -1497,9 +1606,11 @@ async def replace_tag(roll_id: str, scope_ids: List[str], actor: str, reason_cod
                 {"id": old["id"], "status": "retired"}, {"$set": {"status": old["status"]},
                                                          "$unset": {"retired_at": "", "retire_reason": "", "retired_by": ""}})
             if restored.modified_count:
-                await db.inventory_rolls.update_one({"id": roll_id, "rfid_tag_id": None}, {"$set": {
-                    "rfid_tag_id": old["id"], "rfid_epc": old.get("epc") or "", "tracking_mode": "rfid",
-                    "updated_at": now_iso()}})
+                back = {"rfid_tag_id": old["id"], "rfid_epc": old.get("epc") or "", "tracking_mode": "rfid",
+                        "updated_at": now_iso()}
+                if verified_before == old["id"]:   # M-4 — bukti verifikasi tag lama ikut kembali
+                    back["journey.verified_tag_id"] = old["id"]
+                await db.inventory_rolls.update_one({"id": roll_id, "rfid_tag_id": None}, {"$set": back})
                 await tag_event(roll_id, old["id"], old.get("epc"), "retire_reverted", by=actor,
                                 note="Ganti tag gagal — tag lama dipulihkan")
         raise
