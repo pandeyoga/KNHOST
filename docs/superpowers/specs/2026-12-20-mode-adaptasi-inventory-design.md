@@ -298,7 +298,7 @@ Bukti berupa tangkapan layar di laporan.
 | Pengaturan | `inventory.mode_adaptasi` (bool, PT, False) · `inventory.tujuan_keluar_manual` (daftar) · `kontrol.barang_keluar_manual` ("1") |
 | Transisi roll baru | `reserved → delivered` (posting BKM, B-4) |
 | Izin baru | `inventory.manual_in`, `inventory.manual_out`, `inventory.correct_roll` |
-| Sumber cetak | `manual_receipt:<id>`, `manual_issue:<id>` (sisa potong) |
+| Sumber cetak | `manual_receipt:<id>`. Label sisa roll induk BKM dicetak ulang per roll lewat `POST /rfid/rolls/{id}/reprint-label` (roll sudah ber-tag; job tag baru melewatinya) |
 | API handheld | `GET /api/handheld/rolls/{id}/info` · `POST /api/handheld/rolls/{id}/correct` · `POST /api/handheld/rolls/{id}/reprint-label` |
 | Bentuk info | `{roll:{id, roll_no, product_name, sku, lot, dye_lot, grade, length_remaining, unit, status, status_label, warehouse_name, bin_code, owner_name, epc_tail, label_outdated}, documents:[{type,id,number,label,status}], events:[{at,kind,title,doc_number,qty_delta,from,to,actor,note}], can_correct, can_reprint}` |
 
