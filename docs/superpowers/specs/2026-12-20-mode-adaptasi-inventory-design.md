@@ -153,7 +153,7 @@ Keputusan yang tetap berlaku:
   - sumber ini didaftarkan di `rfid_print_plan` / `print-candidates` dalam urutan dokumen;
   - `source_label` = nomor BMM.
 
-**Barang Keluar Manual (BKM, `BKM-YYMM-####`)**
+**Barang Keluar Manual (BKM, `BKL-YYMM-####` (awalan BKL: "BKM-" sudah dipakai Bukti Kas Masuk))**
 - Kepala dokumen: PT, gudang, tanggal, penerima (teks atau pelanggan master, opsional), tujuan (dari pengaturan), keterangan, kendaraan/sopir (opsional, untuk surat jalan).
 - Baris: roll + qty keluar (kosong = utuh). Roll dipilih dengan pindai QR/barcode nomor roll (pemindai USB di PC) atau ketik, atau dari daftar roll tersedia (filter produk/lot/rak).
 - Status: `draft` → `posted` (keluar) / `cancelled`. Draft **tidak** mereservasi; layar draft memberi tanda bila roll sudah tidak tersedia.

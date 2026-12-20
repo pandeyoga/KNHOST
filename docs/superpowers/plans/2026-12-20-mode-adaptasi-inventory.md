@@ -231,7 +231,7 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
 - Modify:
   - `backend/services/roll_state.py`: `"reserved"` mendapat `"delivered"`, dengan komentar pemilik/pemicu "posting BKM (keluar tanpa SO)".
   - Pagar/uji transisi yang memaku tabel, dan tabel transisi FIX-10 di laporan FIX-10 (cari `ROLL_TRANSITIONS` di `docs/`).
-  - Penomoran (jenis `manual_issue`, awalan `BKM`).
+  - Penomoran (jenis `manual_issue`, awalan `BKL`).
   - Penyaji PDF (`services/pdf_resolvers.py`/`pdf_service.py`): `doc_type="manual_issue"` memakai tata letak templat surat jalan (`delivery_note`) yang sama + packing list.
   - `backend/server.py`, `backend/indexes.py` (`ix_adp_bkm_*`), `ENTITY_REGISTRY.md` (`manual_issues`).
 - Test: `backend/tests_mem/test_ADP2_barang_keluar_manual.py`, `backend/tests/test_bp_ADP2_balapan_keluar.py`
@@ -259,7 +259,7 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
   - Surat jalan: `GET /api/pdf/render/manual_issue/{id}?format=html|pdf`.
 
 - [ ] **Step 1: Tulis uji yang gagal** (`test_ADP2_barang_keluar_manual.py`):
-  - `test_keluar_utuh_dijual_delivered`: tujuan `dijual_luar` → roll `delivered`; `status_history` memuat `reserved → delivered`; mutasi `manual_issue` `quantity == -length`, `adaptasi True`; saldo turun; jurnal tidak bertambah; nomor berawalan `BKM-`.
+  - `test_keluar_utuh_dijual_delivered`: tujuan `dijual_luar` → roll `delivered`; `status_history` memuat `reserved → delivered`; mutasi `manual_issue` `quantity == -length`, `adaptasi True`; saldo turun; jurnal tidak bertambah; nomor berawalan `BKL-`.
   - `test_keluar_internal_consumed`: tujuan `internal` → `consumed`.
   - `test_keluar_sebagian_potong`:
     - roll 50 → `qty=20` → anak 20 `delivered`, induk `length_remaining == 30` dan `available`;
@@ -273,7 +273,7 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
   - `test_kontrol_dua_orang`: aksi `barang_keluar_manual` = "2" → pembuat draft memosting → ditolak (pesan dual control); pengguna lain → 200.
   - `test_tag_rfid_ikut_aturan_kirim`: tag roll yang keluar diperlakukan sama dengan pengiriman SO (cek fungsi yang dipanggil `ship_order_rolls`/`deliver_*` untuk tag, lalu samakan).
   - `test_roll_lookup_qr_dan_nomor`: `roll-lookup` dengan `roll_no` dan dengan EPC → roll sama; roll `delivered` → `tersedia False`.
-  - `test_surat_jalan_html`: `GET /api/pdf/render/manual_issue/{id}?format=html` 200, memuat nomor BKM dan semua `roll_no`.
+  - `test_surat_jalan_html`: `GET /api/pdf/render/manual_issue/{id}?format=html` 200, memuat nomor BKL dan semua `roll_no`.
   - `test_mode_mati_ditolak` (403 `MODE_ADAPTASI_MATI`).
 
   HTTP Mongo asli `test_bp_ADP2_balapan_keluar.py`:
