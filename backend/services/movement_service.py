@@ -37,15 +37,22 @@ async def record_movement(*, movement_type: str, quantity: float, unit: str, pro
     `tanggal` — tanggal kejadian/dokumen (kosong = hari ini WIB) → `book_date`. `extra` — field tambahan khusus
     penulis (mis. `capacity_override`); kunci field baku ditolak. `movement_id` — id tetap untuk tulis ulang yang
     idempoten (percobaan ulang dengan id sama tidak menambah baris; dokumen yang sudah ada dikembalikan).
-    Jenis yang tidak terdaftar di `movement_catalog.MOVEMENT_TYPES` → `ValueError` sebelum ada tulisan apa pun."""
+    Jenis yang tidak terdaftar di `movement_catalog.MOVEMENT_TYPES` → `ValueError` sebelum ada tulisan apa pun.
+    Qty WAJIB bertanda menurut arah katalog: `masuk` ≥ 0, `keluar` ≤ 0 (selain itu `ValueError`); `pindah`, `non_fisik`,
+    dan jenis dua arah (arah `None`, mis. `roll_correction` ±) bebas."""
     if movement_type not in MOVEMENT_TYPES:
         raise ValueError(f"Jenis mutasi '{movement_type}' belum terdaftar di services/movement_catalog.py")
+    qty = float(quantity)
+    arah = MOVEMENT_TYPES[movement_type]["arah"]
+    if (arah == "masuk" and qty < 0) or (arah == "keluar" and qty > 0):
+        raise ValueError(f"Mutasi '{movement_type}' ber-arah {arah}: qty harus "
+                         f"{'≥ 0' if arah == 'masuk' else '≤ 0 (keluar ditulis negatif)'}, bukan {qty:g}")
     bentrok = sorted(set(extra or {}) & set(FIELD_BAKU))
     if bentrok:
         raise ValueError(f"extra tidak boleh menimpa field baku mutasi: {', '.join(bentrok)}")
     actor = actor or {}
     doc: Dict[str, Any] = {
-        "id": movement_id or new_id("mov"), "movement_type": movement_type, "quantity": round(float(quantity), 4),
+        "id": movement_id or new_id("mov"), "movement_type": movement_type, "quantity": round(qty, 4),
         "unit": unit, "product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id,
         "roll_id": roll_id, "qty_rolls": 1 if roll_id else None, "lot": lot, "lot_id": lot_id, "batch": batch,
         "source_document": source_document, "source_doc_type": source_doc_type, "source_doc_id": source_doc_id,

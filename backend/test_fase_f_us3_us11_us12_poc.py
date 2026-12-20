@@ -221,20 +221,19 @@ def us11(warehouse):
               f"wh={s.get('warehouse_id')} ref={s.get('source_document')}")
     types = sorted({m.get("movement_type") for m in movs})
     print(f"    · tipe mutasi tersedia: {types}")
-    # peta label Indonesia WAJIB memuat semua tipe yang muncul di data
-    fe = "/app/frontend/src/features/wms/inventory/inventoryConstants.jsx"
-    try:
-        with open(fe, encoding="utf-8") as fh:
-            src = fh.read()
-    except OSError as exc:
-        src = ""
-        ok("inventoryConstants.jsx terbaca", False, str(exc))
-    missing = [t for t in types if t and f"{t}:" not in src and f'"{t}"' not in src]
-    ok("SEMUA tipe mutasi pada data punya label Indonesia di peta UI", not missing,
+    # Label Indonesia WAJIB ada untuk semua tipe yang muncul di data. ADAPTASI P0 — sumbernya SATU katalog server
+    # (`services/movement_catalog.py` lewat `GET /inventory/movement-types`, dipakai layar `useMovementTypes`); peta
+    # label di `inventoryConstants.jsx` sudah dihapus.
+    rk = get(warehouse, "/inventory/movement-types")
+    ok("GET /inventory/movement-types (warehouse) 200", rk.status_code == 200, rk.text[:200])
+    katalog = {t.get("code"): t.get("label") for t in ((rk.json() or {}).get("types") or [])} \
+        if rk.status_code == 200 else {}
+    missing = [t for t in types if t and not katalog.get(t)]
+    ok("SEMUA tipe mutasi pada data punya label Indonesia di katalog jenis mutasi", not missing,
        f"tanpa label: {missing}")
     for needed in ["Ambil Bahan Sample (R&D)", "Penerimaan Barang", "Pengiriman Keluar",
                    "Hasil Produksi", "Konsumsi Produksi", "Terima dari Makloon"]:
-        ok(f"label Indonesia tersedia: '{needed}'", needed in src)
+        ok(f"label Indonesia tersedia: '{needed}'", needed in katalog.values())
 
 
 # ─────────────────────────────────────────────────────────────── US12

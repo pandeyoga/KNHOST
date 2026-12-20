@@ -7,7 +7,9 @@
  *   label("manual_receipt")  // "Barang Masuk Manual"
  *
  * Hasil di-cache per modul (semua pemakai berbagi satu permintaan). Katalog gagal dimuat → label = kode mentah
- * (tidak pernah kosong); kode yang tidak ada di katalog → "Mutasi lain (<kode>)", sama dengan server.
+ * (tidak pernah kosong); kode yang tidak ada di katalog → "Mutasi lain (<kode>)" dan baris tanpa jenis → "Mutasi
+ * tanpa jenis", sama dengan server. Jenis `tampil_filter: false` (data lama/skrip uji) tetap berlabel tetapi tidak
+ * ditawarkan di penyaring.
  */
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
@@ -18,7 +20,7 @@ let inflight = null;   // permintaan yang sedang berjalan (hindari permintaan ga
 function toMap(data) {
   const rows = Array.isArray(data?.types) ? data.types : [];
   return Object.fromEntries(rows.filter((r) => r && r.code).map((r) => [r.code, {
-    label: r.label || r.code, arah: r.arah ?? null, fisik: r.fisik !== false,
+    label: r.label || r.code, arah: r.arah ?? null, fisik: r.fisik !== false, tampil_filter: r.tampil_filter !== false,
   }]));
 }
 
@@ -35,9 +37,10 @@ function loadCatalog() {
 /** Buang cache (uji, atau sesudah katalog server berubah). */
 export function invalidateMovementTypes() { cache = null; inflight = null; }
 
-/** Pilihan penyaring "Jenis mutasi": "Semua jenis mutasi" lalu semua jenis katalog urut label. */
+/** Pilihan penyaring "Jenis mutasi": "Semua jenis mutasi" lalu jenis katalog yang ditawarkan (urut label). */
 export function movementTypeOptions(types) {
-  const rows = Object.entries(types || {}).map(([value, t]) => ({ value, label: t.label || value }));
+  const rows = Object.entries(types || {}).filter(([, t]) => t.tampil_filter !== false)
+    .map(([value, t]) => ({ value, label: t.label || value }));
   rows.sort((a, b) => a.label.localeCompare(b.label, "id-ID"));
   return [{ value: "", label: "Semua jenis mutasi" }, ...rows];
 }
@@ -53,7 +56,7 @@ export default function useMovementTypes() {
     return () => { live = false; };
   }, []);
   const label = useCallback((code) => {
-    if (!code) return "-";
+    if (!code) return "Mutasi tanpa jenis";
     if (types[code]) return types[code].label;
     return Object.keys(types).length ? `Mutasi lain (${code})` : code;
   }, [types]);

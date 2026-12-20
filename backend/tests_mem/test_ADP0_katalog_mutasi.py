@@ -23,13 +23,15 @@ JENIS_DINAMIS = {
     # return_intake_service · return_qc2_nasib · return_service · bs_penghapusan · bs_regrade
     "return_quarantine_out", "quarantine_release", "quarantine_scrap", "bs_dihapus", "bs_jadi_kiloan",
     # stock_bucket_service (termasuk `<jenis>_rollback` dari move_rolls_by_qty) · makloon_loss_service
-    "subcon_loss", "hold_rollback", "wip_start_rollback", "subcon_issue_rollback",
+    "subcon_loss", "hold_rollback", "wip_start_rollback", "subcon_issue_rollback", "bucket_move_rollback",
 }
 ARAH = {"masuk", "keluar", "pindah", "non_fisik", None}
 
 
 def _literal_di_kode() -> set:
-    pola = (re.compile(r'movement_type"\s*:\s*"([a-z_]+)"'), re.compile(r'movement_type\s*=\s*"([a-z_]+)"'))
+    # `movement_type="x"` · `"movement_type": "x"` · bawaan parameter bertipe `movement_type: str = "x"`
+    pola = (re.compile(r'movement_type"\s*:\s*"([a-z_]+)"'),
+            re.compile(r'movement_type\s*(?::\s*\w+\s*)?=\s*"([a-z_]+)"'))
     hasil = set()
     for f in BACKEND.rglob("*.py"):
         if any(p.startswith("tests") for p in f.relative_to(BACKEND).parts[:-1]):
@@ -43,7 +45,7 @@ def _literal_di_kode() -> set:
 async def test_katalog_meliputi_semua_jenis_di_kode():
     from services.movement_catalog import MOVEMENT_TYPES
     literal = _literal_di_kode()
-    assert {"initial_stock", "putaway", "reservation"} <= literal   # pola benar-benar menemukan sesuatu
+    assert {"initial_stock", "putaway", "reservation", "bucket_move"} <= literal   # pola menemukan sesuatu
     assert sorted(literal - set(MOVEMENT_TYPES)) == []
     assert sorted(JENIS_DINAMIS - set(MOVEMENT_TYPES)) == []
     # create_inbound_roll(acquired_via="…") di kode produksi = jenis mutasi roll yang lahir
@@ -62,6 +64,31 @@ async def test_bentuk_katalog_konsisten():
         assert set(v) == {"label", "arah", "fisik"}, kode
         assert v["label"] and v["arah"] in ARAH, kode
         assert v["fisik"] is (v["arah"] != "non_fisik"), kode   # non_fisik ⇔ tidak masuk saldo
+
+
+#: B-6 — jenis penulis yang mewakili tiap aturan saldo fisik gudang: (arah, fisik).
+B6 = {
+    "initial_stock": ("masuk", True), "inbound_receiving": ("masuk", True), "outbound_ship": ("keluar", True),
+    "transfer_out": ("keluar", True),   # berangkat → roll transit, keluar dari saldo fisik gedung asal
+    "transfer_in": ("masuk", True), "subcon_issue": ("keluar", True),   # ke mitra makloon (offsite)
+    "subcon_consume": ("non_fisik", False),   # terpakai DI mitra: sudah di luar saldo gudang
+    "cycle_count_adjustment": (None, True),   # ± — arah dari tanda qty
+    "roll_cut": ("pindah", True), "putaway": ("pindah", True),
+    "reservation": ("non_fisik", False), "release_reservation": ("non_fisik", False),
+    "qc_accept": ("non_fisik", False),   # karantina → tersedia: dua-duanya fisik
+    "quarantine_scrap": ("non_fisik", False), "hold": ("non_fisik", False),
+    "qc_reject_return": ("keluar", True),   # karantina → retur pemasok (terminal)
+    "manual_receipt": ("masuk", True), "manual_issue": ("keluar", True), "roll_correction": (None, True),
+}
+
+
+async def test_katalog_aturan_saldo_b6():
+    from services.movement_catalog import MOVEMENT_TYPES, arah_dari
+    salah = {k: (MOVEMENT_TYPES[k]["arah"], MOVEMENT_TYPES[k]["fisik"]) for k in B6
+             if (MOVEMENT_TYPES[k]["arah"], MOVEMENT_TYPES[k]["fisik"]) != B6[k]}
+    assert salah == {}
+    assert arah_dari({"movement_type": "cycle_count_adjustment", "quantity": -4}) == "keluar"
+    assert arah_dari({"movement_type": "cycle_count_adjustment", "quantity": 4}) == "masuk"
 
 
 async def test_jenis_baru_ada():
@@ -87,6 +114,8 @@ async def test_jenis_tak_dikenal():
     assert arah_dari({"movement_type": "zzz", "quantity": 3}) == "masuk"
     assert arah_dari({"movement_type": "zzz", "quantity": 0}) == "pindah"
     assert info("manual_receipt")["dikenal"] is True
+    for kosong in ("", None):
+        assert info(kosong) == {"label": "Mutasi tanpa jenis", "arah": None, "fisik": True, "dikenal": False}
 
 
 async def test_arah_dari_katalog_dan_jenis_bertanda():
@@ -144,6 +173,21 @@ async def test_record_movement_field_baku(db):
     assert tanpa_roll["qty_rolls"] is None and tanpa_roll["actor_name"] == ""
 
 
+async def test_record_movement_tanda_qty(db):
+    """Penulis baru wajib bertanda: masuk ≥ 0, keluar ≤ 0; pindah/non_fisik/dua arah bebas. Tolak = tanpa tulisan."""
+    from services.movement_service import record_movement
+    baku = {"unit": "yard", "product_id": "p_tanda", "warehouse_id": "w", "owner_entity_id": "ent_ksc"}
+    sebelum = await db.inventory_movements.count_documents({})
+    for jenis, qty in (("manual_receipt", -1), ("manual_issue", 2.5), ("outbound_ship", 1)):
+        with pytest.raises(ValueError):
+            await record_movement(movement_type=jenis, quantity=qty, **baku)
+    assert await db.inventory_movements.count_documents({}) == sebelum
+    for jenis, qty in (("manual_receipt", 0), ("manual_receipt", 3), ("manual_issue", -2.5), ("manual_issue", 0),
+                       ("roll_correction", -1), ("roll_correction", 1), ("putaway", 0), ("reservation", 4),
+                       ("subcon_issue", -3)):
+        assert (await record_movement(movement_type=jenis, quantity=qty, **baku))["quantity"] == qty, jenis
+
+
 async def test_record_movement_tolak_jenis_asing(db):
     from services.movement_service import record_movement
     sebelum = await db.inventory_movements.count_documents({})
@@ -193,8 +237,12 @@ async def test_create_inbound_roll_meta(db):
         "bmm_1", "manual_receipt", "BMM-2612-0001")
     assert (m["actor_name"], m["reason"]) == ("Uji", "barang datang")
     assert roll["acquired"]["via"] == "manual_receipt" and roll["acquired"]["ref_id"] == "bmm_1"
+    sebelum = await db.inventory_rolls.count_documents({})
     with pytest.raises(ValueError):   # kunci meta asing ditolak sebelum roll lahir
         await create_inbound_roll(pid, wh["id"], "ent_ksc", 1, movement_meta={"by": "x"})
+    with pytest.raises(ValueError):   # roll baru tidak bisa lahir lewat mutasi keluar (tanpa roll yatim)
+        await create_inbound_roll(pid, wh["id"], "ent_ksc", 1, movement_type="manual_issue")
+    assert await db.inventory_rolls.count_documents({}) == sebelum
 
 
 async def test_place_roll_asal_tujuan(db):
@@ -236,7 +284,12 @@ async def test_endpoint_katalog(klien, kepala_admin, peran_tanpa_acuan, peran_ma
     j = r.json()
     jenis = {t["code"]: t for t in j["types"]}
     assert jenis["manual_receipt"]["label"].strip() and jenis["manual_receipt"]["arah"] == "masuk"
-    assert set(jenis["reservation"]) == {"code", "label", "arah", "fisik"} and jenis["reservation"]["fisik"] is False
+    assert set(jenis["reservation"]) == {"code", "label", "arah", "fisik", "tampil_filter"}
+    assert jenis["reservation"]["fisik"] is False and jenis["reservation"]["tampil_filter"] is True
+    # jenis data lama / skrip uji: tetap berlabel (baris lama), tidak ditawarkan di penyaring layar
+    assert {k for k, t in jenis.items() if not t["tampil_filter"]} == {
+        "outbound_dispatch", "cycle_count_adjust", "initial", "poc_seed"}
+    assert jenis["poc_seed"]["label"] == "Data Uji POC"
     assert "available" in j["status_fisik"] and "in_transit_sales" not in j["status_fisik"]
     boleh = await sesi(await akun(await peran_tanpa_acuan({"inventory": ["view"]})))
     assert (await klien.get("/api/inventory/movement-types", headers=boleh)).status_code == 200
@@ -291,6 +344,7 @@ async def test_pengaturan_dan_kontrol_terdaftar():
     import config_registry as reg
     m = reg.require("inventory.mode_adaptasi")
     assert (m["type"], m["default"], m["group"]) == ("bool", False, "stok") and "entity" in m["scopes"]
+    assert "Semua PT" in m["help"] and "SETIAP PT" in m["help"]   # nilai lapisan grup = semua PT tanpa jurnal
     t = reg.require("inventory.tujuan_keluar_manual")
     assert t["default"] == [
         {"kode": "dijual_luar", "label": "Dijual di luar sistem", "status_akhir": "delivered", "keterangan_wajib": False},
@@ -312,6 +366,27 @@ async def test_wajib_aktif_403(aplikasi):
         await adaptasi_service.wajib_aktif("ent_ksc")
     assert e.value.status_code == 403
     assert e.value.detail == {"code": "MODE_ADAPTASI_MATI", "message": "Mode adaptasi tidak aktif untuk PT ini"}
+
+
+async def test_tujuan_keluar_gagal_tertutup(aplikasi, monkeypatch):
+    """Pengaturan tujuan tak terbaca / rusak → 503, bukan bawaan registri (tujuan yang dihapus tidak muncul lagi)."""
+    from services import adaptasi_service, config_resolver
+    assert [t["kode"] for t in await adaptasi_service.tujuan_keluar("ent_ksc")][0] == "dijual_luar"
+
+    async def _rusak(*_a, **_k):
+        raise RuntimeError("penyimpanan pengaturan rusak")
+    monkeypatch.setattr(config_resolver, "value_of", _rusak)
+    with pytest.raises(HTTPException) as e:
+        await adaptasi_service.tujuan_keluar("ent_ksc")
+    assert e.value.status_code == 503 and e.value.detail["code"] == "TUJUAN_KELUAR_TAK_TERBACA"
+    assert await adaptasi_service.mode_aktif("ent_ksc") is False   # mode juga gagal tertutup
+
+    async def _bukan_daftar(*_a, **_k):
+        return "bukan daftar"
+    monkeypatch.setattr(config_resolver, "value_of", _bukan_daftar)
+    with pytest.raises(HTTPException) as e:
+        await adaptasi_service.tujuan_keluar("ent_ksc")
+    assert e.value.status_code == 503
 
 
 async def test_riwayat_roll_label_katalog(klien, kepala_admin, db):

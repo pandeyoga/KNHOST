@@ -7,20 +7,20 @@ dan koreksi roll saat mode aktif tidak berjurnal dan mutasinya bertanda `adaptas
     (pintu tulis BMM/BKM tetap tertutup, tidak pernah diam-diam terbuka).
   * `wajib_aktif(entity_id)` — penjaga endpoint tulis BMM/BKM: mode mati → 403 `MODE_ADAPTASI_MATI`.
   * `tujuan_keluar(entity_id)` — daftar tujuan Barang Keluar Manual `{kode, label, status_akhir, keterangan_wajib}`
-    dari pengaturan `inventory.tujuan_keluar_manual` (gagal dibaca → bawaan registri).
+    dari pengaturan `inventory.tujuan_keluar_manual` (gagal dibaca → 503, bukan bawaan registri).
 """
 import logging
 from typing import Any, Dict, List
 
 from fastapi import HTTPException
 
-import config_registry
-
 logger = logging.getLogger(__name__)
 
 KUNCI_MODE = "inventory.mode_adaptasi"
 KUNCI_TUJUAN = "inventory.tujuan_keluar_manual"
 GALAT_MATI = {"code": "MODE_ADAPTASI_MATI", "message": "Mode adaptasi tidak aktif untuk PT ini"}
+GALAT_TUJUAN = {"code": "TUJUAN_KELUAR_TAK_TERBACA",
+                "message": "Daftar tujuan Barang Keluar Manual tidak bisa dibaca dari pengaturan — coba lagi."}
 
 
 async def mode_aktif(entity_id: str) -> bool:
@@ -42,13 +42,16 @@ async def wajib_aktif(entity_id: str) -> None:
 
 
 async def tujuan_keluar(entity_id: str) -> List[Dict[str, Any]]:
-    """Daftar tujuan Barang Keluar Manual untuk PT ini (urutan pengaturan)."""
+    """Daftar tujuan Barang Keluar Manual untuk PT ini (urutan pengaturan). Pengaturan tak terbaca / rusak → 503
+    `TUJUAN_KELUAR_TAK_TERBACA` (gagal tertutup: tujuan yang sudah dihapus pemilik tidak pernah ditawarkan lagi lewat
+    bawaan registri)."""
     try:
         from services.config_resolver import value_of
         rows = await value_of(KUNCI_TUJUAN, {"entity_id": entity_id or ""})
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[adaptasi] %s tidak terbaca untuk %s: %s — memakai bawaan", KUNCI_TUJUAN, entity_id, exc)
-        rows = None
-    if not isinstance(rows, list):
-        rows = config_registry.require(KUNCI_TUJUAN)["default"]
-    return [dict(r) for r in rows if isinstance(r, dict)]
+    except Exception as exc:  # noqa: BLE001 — penyimpanan pengaturan rusak/tak terbaca
+        logger.warning("[adaptasi] %s tidak terbaca untuk %s: %s", KUNCI_TUJUAN, entity_id, exc)
+        raise HTTPException(status_code=503, detail=dict(GALAT_TUJUAN)) from exc
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        logger.warning("[adaptasi] %s untuk %s bukan daftar baris: %r", KUNCI_TUJUAN, entity_id, rows)
+        raise HTTPException(status_code=503, detail=dict(GALAT_TUJUAN))
+    return [dict(r) for r in rows]

@@ -18,6 +18,7 @@ const KATALOG = {
     { code: "manual_receipt", label: "Barang Masuk Manual", arah: "masuk", fisik: true },
     { code: "reservation", label: "Reservasi", arah: "non_fisik", fisik: false },
     { code: "putaway", label: "Penempatan Rak", arah: "pindah", fisik: true },
+    { code: "poc_seed", label: "Data Uji POC", arah: "masuk", fisik: true, tampil_filter: false },
   ],
   status_fisik: ["available"],
 };
@@ -56,8 +57,10 @@ test("label dari respons katalog; satu permintaan untuk banyak pemakai", async (
   expect(mockGet.mock.calls[0][0]).toBe("/api/inventory/movement-types");
   expect(hasil.loading).toBe(false);
   expect(hasil.label("manual_receipt")).toBe("Barang Masuk Manual");
-  expect(hasil.types.reservation).toEqual({ label: "Reservasi", arah: "non_fisik", fisik: false });
+  expect(hasil.types.reservation).toEqual({ label: "Reservasi", arah: "non_fisik", fisik: false, tampil_filter: true });
   expect(hasil.label("zzz")).toBe("Mutasi lain (zzz)");   // jenis lama tak dikenal: sama dengan server
+  expect(hasil.label("poc_seed")).toBe("Data Uji POC");   // tidak di penyaring, tetapi baris lama tetap berlabel
+  expect(hasil.label("")).toBe("Mutasi tanpa jenis");
   await mount(<Probe />);   // pemakai baru: dari cache, tanpa permintaan lagi
   expect(mockGet).toHaveBeenCalledTimes(1);
   expect(hasil.label("putaway")).toBe("Penempatan Rak");
@@ -68,11 +71,11 @@ test("galat → label = kode mentah", async () => {
   await mount(<Probe />);
   expect(hasil.loading).toBe(false);
   expect(hasil.label("manual_receipt")).toBe("manual_receipt");
-  expect(hasil.label("")).toBe("-");
+  expect(hasil.label("")).toBe("Mutasi tanpa jenis");
 });
 
-test("pilihan penyaring: 'Semua jenis mutasi' lalu urut label", () => {
-  const types = Object.fromEntries(KATALOG.types.map(({ code, ...v }) => [code, v]));
+test("pilihan penyaring: 'Semua jenis mutasi' lalu urut label, tanpa jenis data lama/skrip uji", () => {
+  const types = Object.fromEntries(KATALOG.types.map(({ code, ...v }) => [code, { tampil_filter: true, ...v }]));
   expect(movementTypeOptions(types)).toEqual([
     { value: "", label: "Semua jenis mutasi" },
     { value: "manual_receipt", label: "Barang Masuk Manual" },

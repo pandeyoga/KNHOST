@@ -16,7 +16,10 @@ Arti kolom (B-6 — saldo laporan = stok FISIK di gudang: roll berstatus `roll_s
   * Tanda qty: penulis baru menulis qty BERTANDA (keluar negatif). Sebagian penulis lama menulis qty tanpa tanda
     (mis. `subcon_issue`, `hold`, `return_disposal`, `bs_dihapus`, `repair_loss`, mutasi retur ber-`direction`). Maka
     untuk jenis ber-arah `masuk`/`keluar`, tanda mengikuti ARAH katalog (|qty|); `pindah`/`non_fisik` = 0 terhadap saldo.
-Jenis tak dikenal (data lama) tampil "Mutasi lain (<kode>)", arah menurut tanda qty, dan pembacanya memberi peringatan.
+    Penulis BARU (`movement_service.record_movement`) wajib bertanda: `masuk` qty ≥ 0, `keluar` qty ≤ 0.
+Jenis tak dikenal (data lama) tampil "Mutasi lain (<kode>)", arah menurut tanda qty, dan pembacanya memberi peringatan;
+baris tanpa jenis tampil "Mutasi tanpa jenis". `TANPA_PENYARING` = jenis data lama/skrip uji: labelnya tetap terbaca
+untuk baris yang sudah ada, tetapi tidak ditawarkan di penyaring jenis layar.
 """
 from typing import Any, Dict, Optional, Tuple
 
@@ -88,6 +91,9 @@ MOVEMENT_TYPES: Dict[str, Dict[str, Any]] = {
     "wip_start": _j("Mulai WIP", N),
     "wip_complete": _j("WIP Selesai", N),
     "wip_start_rollback": _j("Batal Mulai WIP", N),
+    # bawaan `stock_bucket_service.*(movement_type="bucket_move")` (hari ini semua pemanggil menyebut jenisnya sendiri)
+    "bucket_move": _j("Pindah Ember Stok", N),
+    "bucket_move_rollback": _j("Batal Pindah Ember Stok", N),
     "repair_send": _j("Kirim Perbaikan", N),
     "repair_cancel": _j("Perbaikan Dibatalkan", N),
     "repair_loss": _j("Susut Perbaikan", K),
@@ -113,12 +119,19 @@ MOVEMENT_TYPES: Dict[str, Dict[str, Any]] = {
 }
 
 
-def info(code: str) -> Dict[str, Any]:
-    """Data katalog satu jenis + `dikenal`. Jenis tak dikenal → label "Mutasi lain (<kode>)", arah `None`, fisik."""
+#: Jenis data lama / skrip uji yang TIDAK ditawarkan di penyaring jenis layar (`tampil_filter: False` di API); label
+#: tetap terbaca untuk baris yang sudah tersimpan.
+TANPA_PENYARING = frozenset({"outbound_dispatch", "cycle_count_adjust", "initial", "poc_seed"})
+
+
+def info(code: Optional[str]) -> Dict[str, Any]:
+    """Data katalog satu jenis + `dikenal`. Jenis tak dikenal → label "Mutasi lain (<kode>)", arah `None`, fisik;
+    jenis kosong → "Mutasi tanpa jenis"."""
     hit = MOVEMENT_TYPES.get(code or "")
     if hit:
         return {**hit, "dikenal": True}
-    return {"label": f"Mutasi lain ({code})", "arah": None, "fisik": True, "dikenal": False}
+    label = f"Mutasi lain ({code})" if code else "Mutasi tanpa jenis"
+    return {"label": label, "arah": None, "fisik": True, "dikenal": False}
 
 
 def arah_dari(mov: Dict[str, Any]) -> str:

@@ -44,11 +44,13 @@ async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any
 
 @router.get("/inventory/movement-types")
 async def movement_types(request: Request) -> Dict[str, Any]:
-    """ADAPTASI P0 — katalog jenis mutasi tunggal (`services/movement_catalog.py`) untuk layar: label, arah, fisik.
+    """ADAPTASI P0 — katalog jenis mutasi tunggal (`services/movement_catalog.py`) untuk layar: label, arah, fisik,
+    `tampil_filter` (False = jenis data lama/skrip uji: label tetap dipakai, tidak ditawarkan di penyaring).
     `status_fisik` = status roll yang dihitung saldo fisik gudang (B-6)."""
     await require_permission(request, "inventory", "view")
     from services import movement_catalog as mc
-    return {"types": [{"code": k, "label": v["label"], "arah": v["arah"], "fisik": v["fisik"]}
+    return {"types": [{"code": k, "label": v["label"], "arah": v["arah"], "fisik": v["fisik"],
+                       "tampil_filter": k not in mc.TANPA_PENYARING}
                       for k, v in mc.MOVEMENT_TYPES.items()],
             "status_fisik": list(mc.status_fisik())}
 

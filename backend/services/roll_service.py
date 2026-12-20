@@ -2370,8 +2370,11 @@ async def create_inbound_roll(
         raise ValueError(f"movement_meta tidak dikenal: {', '.join(asing)}")
     movement_type = movement_type or acquired_via
     from services.movement_catalog import MOVEMENT_TYPES
-    if movement_type not in MOVEMENT_TYPES:   # sama dengan penolakan record_movement, tetapi SEBELUM roll lahir
+    # sama dengan penolakan record_movement (jenis terdaftar, tanda qty), tetapi SEBELUM roll lahir
+    if movement_type not in MOVEMENT_TYPES:
         raise ValueError(f"Jenis mutasi '{movement_type}' belum terdaftar di services/movement_catalog.py")
+    if MOVEMENT_TYPES[movement_type]["arah"] == "keluar" or float(quantity) < 0:
+        raise ValueError(f"Roll baru tidak bisa lahir dengan mutasi keluar/qty negatif ('{movement_type}', {quantity})")
     prod = await db.products.find_one({"id": product_id}, {"_id": 0}) or {}
     lot = lot or await _lot_for_segment(product_id, warehouse_id)
     from services import lot_service as _lots
