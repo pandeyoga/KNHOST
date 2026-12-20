@@ -298,6 +298,76 @@ async def roll_info(ctx: HandheldCtx, roll_id: str) -> Dict[str, Any]:
     return {**out, **await rts.izin_aksi(ctx.user)}
 
 
+async def _roll_in_scope(ctx: HandheldCtx, roll_id: str) -> Dict[str, Any]:
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "id": 1, "roll_no": 1, "owner_entity_id": 1,
+                                                               "warehouse_id": 1})
+    if not roll or roll.get("owner_entity_id") not in ctx.entity_ids or roll.get("warehouse_id") not in ctx.warehouse_ids:
+        raise err(404, "ROLL_NOT_FOUND", "Roll tidak ditemukan di PT dan gudang perangkat ini.")
+    return roll
+
+
+def _http_galat(e: Dict[str, Any], replay: bool) -> HTTPException:
+    """Hasil final `once()` yang ditolak → HTTP sama dengan ERP (409 ROLL_CHANGED membawa data roll terbaru)."""
+    return HTTPException(status_code=int(e.get("http_status") or 409), detail={
+        "code": e.get("code") or "REJECTED", "message": e.get("message") or "", "retryable": False, "details": {},
+        **({"roll": e["roll"]} if e.get("roll") is not None else {}), "replay": replay})
+
+
+async def roll_correct(ctx: HandheldCtx, roll_id: str, body: Dict[str, Any], key: str) -> Dict[str, Any]:
+    """ADAPTASI P4 — Ubah data roll dari C5: `roll_correction_service.correct_roll` (sama dengan ERP), hanya online,
+    idempoten per `Idempotency-Key` (mekanisme `handheld_sync.once`: kirim ulang badan sama → hasil tersimpan)."""
+    from services import handheld_sync as sync
+    from services import roll_correction_service as rcor
+    await assert_operator(ctx, body.get("operator_session_id"), body.get("user_id"))
+    await _roll_in_scope(ctx, roll_id)
+    isi = {"roll_id": roll_id, "changes": body.get("changes") or {}, "reason": body.get("reason") or "",
+           "expected": body.get("expected") or {}}
+
+    async def run() -> Dict[str, Any]:
+        try:
+            return {"status": "applied", **await rcor.correct_roll(
+                roll_id, changes=isi["changes"], reason=isi["reason"], expected=isi["expected"], actor=ctx.user,
+                source=ctx.source)}
+        except HTTPException as exc:
+            d = exc.detail if isinstance(exc.detail, dict) else {}
+            if exc.status_code == 409 and "roll" in d:   # data terbaru ikut tersimpan (putar ulang = jawaban sama)
+                return {"status": "conflict", "items": [], "summary": {},
+                        "error": {"code": d.get("code"), "message": d.get("message"), "roll": d.get("roll"),
+                                  "http_status": 409}}
+            raise
+    out = await sync.once(ctx, "roll_correct", key, isi, run, meta={"roll_id": roll_id})
+    if out.get("status") in ("conflict", "rejected"):
+        raise _http_galat(out.get("error") or {}, bool(out.get("replay")))
+    return out
+
+
+async def roll_reprint(ctx: HandheldCtx, roll_id: str, note: str, key: str = "") -> Dict[str, Any]:
+    """ADAPTASI P4 — Cetak ulang label dari C5: bungkus cetak ulang TEKS yang ada (`rfid_print_service`, EPC tetap,
+    printer RFID gudang roll), alasan `data_changed` → `{job_id, job_number, printer_state, printer_warning}`.
+    `Idempotency-Key` (opsional) mencegah job ganda saat kirim ulang."""
+    from dependencies import audit
+    from services import handheld_sync as sync
+    from services import rfid_print_plan as plan
+    from services import rfid_print_service as rps
+    await _roll_in_scope(ctx, roll_id)
+    catatan = (note or "").strip() or "Data roll dikoreksi — label lama tidak sesuai"
+
+    async def run() -> Dict[str, Any]:
+        job = await rps.create_text_reprint_job(roll_id, ctx.entity_ids, ctx.actor_name, "data_changed", catatan)
+        siap = await plan.printer_readiness(job.get("warehouse_id"), "text_reprint")
+        await audit(ctx.actor_name, "roll_label_text_reprint", "inventory_roll", roll_id,
+                    {"reason_code": "data_changed", "job_number": job.get("job_number"),
+                     "epc": (job.get("items") or [{}])[0].get("epc")}, reason=catatan, source=ctx.source)
+        return {"status": "applied", "job_id": job["id"], "job_number": job.get("job_number"),
+                "printer_state": siap["state"], "printer_warning": siap["warning"]}
+    if not key:
+        return await run()
+    out = await sync.once(ctx, "roll_reprint", key, {"roll_id": roll_id, "note": catatan}, run, meta={"roll_id": roll_id})
+    if out.get("status") in ("conflict", "rejected"):
+        raise _http_galat(out.get("error") or {}, bool(out.get("replay")))
+    return out
+
+
 async def allowed_kinds(user: Dict[str, Any]) -> List[Dict[str, Any]]:
     from dependencies import has_permission
     out = []

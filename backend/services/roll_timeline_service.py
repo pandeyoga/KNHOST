@@ -67,7 +67,7 @@ _SUMBER: Dict[str, Tuple[str, str, str, str, Tuple[str, ...]]] = {
     "purchase_return": ("return", "purchase_returns", "purchase_return", "", ()),
     "interco_return": ("return", "interco_returns", "interco_return", "", ()),
     "makloon_order": ("subcon", "makloon_orders", "makloon_order", "", ()),
-    "roll_correction": ("roll_correction", "", "", "Koreksi Data Roll", ()),
+    "roll_correction": ("roll_correction", "roll_corrections", "", "Koreksi Data Roll", ("number",)),
     "print_job": ("print_job", "rfid_print_jobs", "", "Job Cetak Label", ("job_number",)),
     "parent_roll": ("parent_roll", "inventory_rolls", "", "Roll Induk", ("roll_no",)),
     "child_roll": ("child_roll", "inventory_rolls", "", "Potongan Roll", ("roll_no",)),
@@ -266,6 +266,8 @@ def _status_label(jenis: str, koleksi: str, status: str) -> str:
         from services.interco_service import STATUS_LABEL as peta
     elif koleksi == "interco_returns":
         from services.interco_return_service import STATUS_LABEL as peta
+    elif jenis == "roll_correction":
+        from services.roll_correction_service import STATUS_LABEL as peta
     from services.pdf_engine import status_label
     return peta.get(status) or status_label(status)
 
@@ -635,6 +637,9 @@ async def roll_info(roll_id: str, *, entity_ids: List[str],
         "warehouse_name": whs.get(roll.get("warehouse_id") or "", ""), "bin_code": roll.get("bin_code") or "",
         "owner_name": await mlabel.short_name_of(roll.get("owner_entity_id") or ""),
         "epc_tail": epc[-8:], "label_outdated": bool(cetak.get("label_outdated")),
+        # untuk Ubah data (ERP & C5): isi `expected` + pilihan rak gudang roll
+        "warehouse_id": roll.get("warehouse_id") or "", "bin_id": roll.get("bin_id") or None,
+        "note": roll.get("note") or "",
         # tambahan layar ERP (bukan kontrak C5)
         "length_initial": roll.get("length_initial"),
         "parent_roll_no": rj.nomor(sendiri["parent"]) if sendiri["parent"] else "",
@@ -648,6 +653,16 @@ async def roll_info(roll_id: str, *, entity_ids: List[str],
     }
     return {"roll": safe_doc(kartu), "documents": [safe_doc(d) for d in rj.dokumen()],
             "events": [safe_doc(e) for e in ev]}
+
+
+async def nomor_dokumen(refs: Iterable[Any], entity_ids: List[str]) -> List[str]:
+    """Nomor tampil untuk rujukan `{type, id, number|no}` (mis. pencadang roll: SO, TRF, BKM) — sumber nomor yang sama
+    dengan info roll (berkelompok, PT lain → "dokumen PT lain", tak dikenal → "dokumen lain")."""
+    refs = [r for r in refs if isinstance(r, dict)]
+    rj = _Rujukan(entity_ids)
+    keys = [rj.tambah(r.get("type"), r.get("id"), r.get("number") or r.get("no") or "") for r in refs]
+    await rj.resolusi()
+    return list(dict.fromkeys(rj.nomor(k) if k else LAIN for k in keys))
 
 
 async def izin_aksi(user: Dict[str, Any]) -> Dict[str, bool]:

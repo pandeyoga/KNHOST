@@ -6,11 +6,16 @@ import RollJourneyPopup from "../RollJourneyPopup";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const mockGet = jest.fn();
+const mockPost = jest.fn();
 jest.mock("../../../services/apiClient", () => ({
   __esModule: true,
-  default: { get: (...a) => mockGet(...a), defaults: { headers: { common: {} } } },
+  default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
   API: "/api",
 }));
+jest.mock("../../../hooks/useDomainEnums", () => ({
+  __esModule: true, default: () => ({ options: () => [], labelOf: (_n, v) => v }),
+}));
+jest.mock("../../../components/BinSelect", () => ({ __esModule: true, default: () => <select data-testid="bin" /> }));
 
 const INFO = {
   roll: {
@@ -50,7 +55,7 @@ async function mount(el) {
 }
 const tid = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 
-beforeEach(() => mockGet.mockReset());
+beforeEach(() => { mockGet.mockReset(); mockPost.mockReset(); });
 afterEach(() => {
   mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
   mounted = [];
@@ -105,4 +110,36 @@ test("galat objek dari server tampil sebagai kalimat, bukan [object Object]", as
   expect(err.textContent).toContain("Roll tidak ditemukan di PT dan lokasi kerja Anda.");
   expect(err.textContent).not.toContain("[object Object]");
   expect(tid("roll-journey-head")).toBeNull();
+});
+
+test("P4: Ubah data membuka form di dalam pop-up (tanpa pop-up kedua); Cetak ulang label membuat job", async () => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: INFO }));
+  await mount(<RollJourneyPopup rollId="roll_1" onClose={() => {}} />);
+  expect(tid("roll-journey-edit").disabled).toBe(true);                    // status Dipesan → nonaktif beralasan
+  expect(tid("roll-journey-edit").getAttribute("title")).toContain("Dipesan");
+  mockPost.mockImplementationOnce(() => Promise.resolve({ data: { job_number: "PJ-2612-0001" } }));
+  await act(async () => { tid("roll-journey-reprint").click(); });
+  expect(mockPost.mock.calls[0][0]).toBe("/api/rfid/rolls/roll_1/reprint-label");
+  expect(mockPost.mock.calls[0][1].reason_code).toBe("data_changed");
+  expect(tid("roll-journey-reprint-ok").textContent).toContain("PJ-2612-0001");
+});
+
+test("P4: roll di gudang → Ubah data → form menggantikan tab; Batal kembali", async () => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: { ...INFO, roll: { ...INFO.roll, status: "available",
+    status_label: "Tersedia" } } }));
+  await mount(<RollJourneyPopup rollId="roll_1" onClose={() => {}} />);
+  await act(async () => { tid("roll-journey-edit").click(); });
+  expect(tid("roll-correction")).not.toBeNull();
+  expect(tid("roll-journey-tabs")).toBeNull();
+  expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  await act(async () => { tid("roll-correction-cancel").click(); });
+  expect(tid("roll-correction")).toBeNull();
+  expect(tid("roll-journey-tabs")).not.toBeNull();
+});
+
+test("P4: tanpa izin → tanpa tombol", async () => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: { ...INFO, can_correct: false, can_reprint: false } }));
+  await mount(<RollJourneyPopup rollId="roll_1" onClose={() => {}} />);
+  expect(tid("roll-journey-edit")).toBeNull();
+  expect(tid("roll-journey-reprint")).toBeNull();
 });

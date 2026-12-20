@@ -1362,3 +1362,5 @@ ENUMS["bentuk_stok"] = {"label": "Bentuk Stok", "ps": "BSK", "decision": "2026-1
                         "note": "Tanpa field `bentuk` pada roll = roll", "values": BENTUK_STOK, "in_use": True}
 # BSK-T4 (spec §6.7, §7.2) — sumber perubahan grade "Turun ke BS di gudang" (`services/bs_regrade.turunkan_ke_bs`).
 GRADE_CHANGE_SOURCES.append({"value": "regrade_bs", "label": "Turun ke BS di gudang", "requires_reason": True})
+# ADAPTASI P4 (spec 2026-12-20 §6.5) — Ubah data roll (ERP/C5, izin `inventory.correct_roll`, alasan wajib).
+GRADE_CHANGE_SOURCES.append({"value": "roll_correction", "label": "Koreksi data roll", "requires_reason": True})

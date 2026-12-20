@@ -68,11 +68,13 @@ def history_entry(grade_before: Optional[str], grade_after: str, source: str,
 async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: str = "",
                         actor: Optional[Dict[str, Any]] = None,
                         extra: Optional[Dict[str, Any]] = None,
-                        write_audit: bool = True) -> Dict[str, Any]:
+                        write_audit: bool = True, kait_bs: bool = True) -> Dict[str, Any]:
     """Ubah grade sebuah roll dengan jejak lengkap (PS-09).
 
     `source` WAJIB salah satu enum `grade_change_source`. Untuk
     `manager_override`: aktor wajib pemegang `inventory.override_grade` DAN `reason` wajib diisi (D-23).
+    `kait_bs=False` (ADAPTASI P4 — koreksi roll saat mode adaptasi PT aktif): turun mutu BS berjurnal tidak dipicu
+    (mode adaptasi tanpa jurnal, keputusan A-1); grade & riwayatnya tetap tersimpan.
     """
     if not dr.is_valid("grade_change_source", source):
         raise dr.DomainValidationError(
@@ -112,9 +114,10 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
 
     # BSK (spec §7.2, R15) — roll menjadi BS lewat pintu ini → nilai bukunya diturunkan (mode kait; sesudah grade
     # tersimpan, tidak pernah menggagalkannya). Aturan sumber & roll yang dilewati: `services/bs_regrade.kait_grade`.
-    from services import bs_regrade
-    await bs_regrade.kait_grade(roll_id, grade_before, grade_after, source=source, actor=actor,
-                                changed_at=entry["changed_at"], alasan=entry["reason"])
+    if kait_bs:
+        from services import bs_regrade
+        await bs_regrade.kait_grade(roll_id, grade_before, grade_after, source=source, actor=actor,
+                                    changed_at=entry["changed_at"], alasan=entry["reason"])
 
     return {"roll": safe_doc(updated), "grade_before": grade_before,
             "grade_after": grade_after, "history_entry": entry}

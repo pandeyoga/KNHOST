@@ -6,13 +6,13 @@
  *  · kartu roll — nomor, kain, qty besar, status, grade, lot, gudang/rak, pemilik, tag, tanda label perlu cetak ulang;
  *  · tab **Riwayat** — linimasa `events` (mutasi berlabel katalog + nomor dokumen, status, QC, cetak, pindai, cek muat);
  *  · tab **Dokumen** — dokumen terkait tanpa duplikat (SO, surat jalan, TRF, antar-PT, retur, BMM/BKM, induk/anak …);
- *  · tempat tombol **Ubah data** & **Cetak ulang label** (diisi P4 / Task 6).
+ *  · tombol **Ubah data** (`RollCorrectionDialog`, di dalam pop-up ini) & **Cetak ulang label** (P4).
  *
  * Fase 4 · R3 (L-03) — DetailModal (framed; kepala & × sendiri, Esc berlapis, layar penuh di HP).
  * Testid `roll-journey-popup`, `roll-journey-close`, `roll-journey-head`, `roll-journey-events` tetap.
  */
 import { useCallback, useEffect, useState } from "react";
-import { X, Route } from "lucide-react";
+import { X, Route, Pencil, Printer } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import DetailModal from "../../components/DetailModal";
 import PageTabs from "../../components/PageTabs";
@@ -20,6 +20,11 @@ import StatusBadge from "../../components/StatusBadge";
 import EmptyState from "../../components/EmptyState";
 import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
 import { formatQty } from "./inventory/inventoryConstants";
+import RollCorrectionDialog, { cetakUlangLabel } from "./inventory/RollCorrectionDialog";
+import { apiErrorText } from "../../utils/apiError";
+
+/** Status roll yang boleh diubah datanya (= `roll_correction_service.STATUS_BOLEH`; server tetap memeriksa). */
+const BOLEH_UBAH = ["available", "quarantine", "hold", "blocked", "damaged"];
 
 /** Warna titik linimasa per jenis kejadian (token `kn-*`). */
 const KIND_DOT = {
@@ -129,6 +134,8 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState("riwayat");
+  const [editing, setEditing] = useState(false);
+  const [cetak, setCetak] = useState({ busy: false, text: "", error: "" });
 
   const load = useCallback(() => {
     setError(null);
@@ -137,6 +144,16 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
       .catch((e) => setError(e));
   }, [rollId]);
   useEffect(() => { load(); }, [load]);
+
+  const cetakUlang = async () => {
+    setCetak({ busy: true, text: "", error: "" });
+    try {
+      const job = await cetakUlangLabel(rollId);
+      setCetak({ busy: false, text: `Job cetak ${job.job_number} dibuat — label baru menunggu di printer gudang.`, error: "" });
+    } catch (e) {
+      setCetak({ busy: false, text: "", error: apiErrorText(e, "Gagal membuat job cetak ulang label.") });
+    }
+  };
 
   return (
     <DetailModal onClose={onClose} size="md" framed showClose={false} label="Jejak Barang" testId="roll-journey-popup">
@@ -150,17 +167,42 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
         {data && (
           <>
             <RollCard roll={data.roll} />
-            {/* ── TEMPAT TOMBOL (ADAPTASI P4 / Task 6): "Ubah data" (tampil bila `data.can_correct`) dan "Cetak ulang
-                label" (bila `data.can_reprint`) dipasang DI SINI; sesudah berhasil panggil `load()` untuk memuat ulang.
-                Sengaja kosong sampai fiturnya ada — tidak ada tombol mati. ── */}
-            <div className="mb-2 flex flex-wrap gap-2 empty:hidden" data-testid="roll-journey-actions" />
-            <PageTabs testId="roll-journey-tabs" ariaLabel="Info roll" value={tab} onChange={setTab} tabs={[
-              { key: "riwayat", label: "Riwayat", count: data.events.length },
-              { key: "dokumen", label: "Dokumen", count: data.documents.length },
-            ]} />
-            <div className="pt-2">
-              {tab === "riwayat" ? <Events events={data.events} unit={data.roll.unit} /> : <Documents documents={data.documents} />}
-            </div>
+            {/* ADAPTASI P4 — tombol mengikuti izin dari server (`can_correct`, `can_reprint`); nonaktif = alasan tertulis */}
+            {!editing && (
+              <div className="mb-2 flex flex-wrap items-center gap-2 empty:hidden" data-testid="roll-journey-actions">
+                {data.can_correct && (() => {
+                  const sebab = BOLEH_UBAH.includes(data.roll.status) ? ""
+                    : `Roll berstatus ${data.roll.status_label || data.roll.status} — hanya roll di gudang yang tidak dipesan yang bisa diubah.`;
+                  return (
+                    <button type="button" className="secondary-button" disabled={!!sebab} title={sebab || undefined}
+                      onClick={() => setEditing(true)} data-testid="roll-journey-edit"><Pencil size={13} /> Ubah data</button>
+                  );
+                })()}
+                {data.can_reprint && (
+                  <button type="button" className="secondary-button" disabled={!data.roll.epc_tail || cetak.busy}
+                    title={data.roll.epc_tail ? undefined : "Roll belum punya tag RFID aktif — cetak tag dulu (Cetak & Verifikasi)."}
+                    onClick={cetakUlang} data-testid="roll-journey-reprint">
+                    <Printer size={13} /> {cetak.busy ? "Membuat job…" : "Cetak ulang label"}
+                  </button>
+                )}
+                {cetak.text && <span className="text-fs-12 text-kn-success-text" data-testid="roll-journey-reprint-ok">{cetak.text}</span>}
+                {cetak.error && <span className="text-fs-12 text-kn-danger-text" role="alert" data-testid="roll-journey-reprint-error">{cetak.error}</span>}
+              </div>
+            )}
+            {editing ? (
+              <RollCorrectionDialog roll={data.roll} canReprint={data.can_reprint} onCancel={() => setEditing(false)}
+                onDone={() => { setEditing(false); load(); }} />
+            ) : (
+              <>
+                <PageTabs testId="roll-journey-tabs" ariaLabel="Info roll" value={tab} onChange={setTab} tabs={[
+                  { key: "riwayat", label: "Riwayat", count: data.events.length },
+                  { key: "dokumen", label: "Dokumen", count: data.documents.length },
+                ]} />
+                <div className="pt-2">
+                  {tab === "riwayat" ? <Events events={data.events} unit={data.roll.unit} /> : <Documents documents={data.documents} />}
+                </div>
+              </>
+            )}
           </>
         )}
       </div>

@@ -1,0 +1,287 @@
+"""ADAPTASI P4 — Ubah data roll (ERP + C5) + cetak ulang label (`roll_correction_service.correct_roll`,
+`roll_adjust_service.adjust_roll_qty`; spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §6.5).
+
+    python -m pytest backend/tests_mem/test_ADP6_koreksi_roll.py -n 0 -q
+"""
+import uuid
+from typing import Any, Dict
+
+import pytest
+
+pytestmark = pytest.mark.anyio
+
+KSC, KANDA = "ent_ksc", "ent_kanda"
+ALASAN = "salah ukur saat terima"
+
+
+def _id(awal: str) -> str:
+    return f"{awal}_adp6{uuid.uuid4().hex[:8]}"
+
+
+@pytest.fixture(scope="module")
+async def adaptasi_kanda(aplikasi):
+    from services import config_resolver
+    await config_resolver.set_value("inventory.mode_adaptasi", True, scope_type="entity", scope_id=KANDA,
+                                    reason="uji ADP6 mode adaptasi", actor="uji")
+    return KANDA
+
+
+async def _gudang(db) -> Dict[str, Any]:
+    t = uuid.uuid4().hex[:6]
+    bins = {k: f"bin_adp6_{t}_{k}" for k in ("A", "B")}
+    wh = {"id": f"wh_adp6_{t}", "code": f"A6-{t}", "name": f"Gudang Uji A6 {t}", "roles": ["storage"],
+          "sharing_mode": "shared", "entity_ids": [], "active": True, "is_active": True,
+          "zones": [{"id": f"zone_adp6_{t}", "name": "Zona Z", "code": "Z", "racks": [
+              {"id": f"rack_adp6_{t}", "name": "Rak R", "code": "R",
+               "bins": [{"id": bid, "code": f"{k}-{t}", "name": k} for k, bid in bins.items()]}]}]}
+    await db.warehouses.insert_one(dict(wh))
+    return {"id": wh["id"], "bins": bins, "codes": {k: f"{k}-{t}" for k in bins}}
+
+
+async def _roll(db, *, entitas: str = KSC, panjang: float = 55.0, lot: str = "LOT 7", gudang=None, cetak: bool = True,
+                harga: float = 10000.0) -> Dict[str, Any]:
+    from services import rfid_print_service as rps
+    from services.roll_service import create_inbound_roll
+    pid = _id("prod")
+    await db.products.insert_one({"id": pid, "sku": pid.upper(), "name": f"Kain {pid}", "base_unit": "yard", "grade": "A",
+                                  "harga_pokok": harga, "status": "active"})
+    wh = gudang or await _gudang(db)
+    roll = await create_inbound_roll(pid, wh["id"], entitas, panjang, lot=lot, dye_lot=lot, unit_cost=harga,
+                                     bin_id=wh["bins"]["A"])
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"bin_code": wh["codes"]["A"]}})
+    roll = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    if cetak:   # label sudah pernah dicetak dengan isi saat ini
+        await rps.record_label_prints([{"roll_id": roll["id"], "qty": panjang, "unit": "yard"}], kind="qr_label",
+                                      channel="browser", actor_name="uji")
+    return {**roll, "_wh": wh}
+
+
+def _exp(roll: Dict[str, Any]) -> Dict[str, Any]:
+    return {"length_remaining": roll["length_remaining"], "lot": roll.get("dye_lot") or roll.get("lot"),
+            "grade": roll.get("grade"), "bin_id": roll.get("bin_id")}
+
+
+async def _koreksi(klien, h, roll, changes, *, reason=ALASAN, expected=None):
+    return await klien.post(f"/api/inventory/rolls/{roll['id']}/correct", headers=h,
+                            json={"changes": changes, "reason": reason, "expected": expected or _exp(roll)})
+
+
+async def _saldo(db, roll) -> float:
+    b = await db.inventory_balances.find_one({"product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
+                                              "owner_entity_id": roll["owner_entity_id"]}, {"_id": 0}) or {}
+    return float(b.get("on_hand_qty") or 0)
+
+
+async def test_qty_mode_adaptasi_tanpa_jurnal(klien, sesi, db, adaptasi_kanda):
+    h = await sesi("admin@kainnusantara.id", entitas=KANDA)
+    roll = await _roll(db, entitas=KANDA)
+    saldo, jurnal = await _saldo(db, roll), await db.journal_entries.count_documents({})
+    r = await _koreksi(klien, h, roll, {"qty": "50"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["applied"] == ["qty"] and out["adaptasi"] is True and out["label_outdated"] is True, out
+    assert out["roll"]["length_remaining"] == 50 and out["journal_id"] is None
+    movs = await db.inventory_movements.find({"roll_id": roll["id"], "movement_type": "roll_correction"},
+                                             {"_id": 0}).to_list(10)
+    assert len(movs) == 1 and movs[0]["quantity"] == -5 and movs[0]["adaptasi"] is True, movs
+    assert movs[0]["qty_rolls"] == 0 and movs[0]["source_doc_type"] == "roll_correction" and movs[0]["reason"] == ALASAN
+    assert movs[0]["source_document"] == out["number"] and out["number"].startswith(f"KOR-{roll['roll_no']}-")
+    assert round(saldo - await _saldo(db, roll), 4) == 5
+    assert await db.journal_entries.count_documents({}) == jurnal, "mode adaptasi: tanpa jurnal"
+
+
+async def test_qty_mode_mati_berjurnal_sama_opname(klien, kepala_admin, db):
+    roll = await _roll(db, harga=10000.0)
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["adaptasi"] is False and out["journal_id"], out
+    je = await db.journal_entries.find_one({"id": out["journal_id"]}, {"_id": 0})
+    assert je["source_type"] == "cycle_count_variance", je
+    baris = {(ln["account_code"], ln["debit"], ln["credit"]) for ln in je["lines"]}
+    assert baris == {("5-9500", 50000.0, 0.0), ("1-1300", 0.0, 50000.0)}, baris   # 5 × HPP roll
+    mov = await db.inventory_movements.find_one({"roll_id": roll["id"], "movement_type": "roll_correction"}, {"_id": 0})
+    assert mov["adaptasi"] is False and mov["quantity"] == -5
+    dok = await db.roll_corrections.find_one({"id": out["id"]}, {"_id": 0})
+    assert (dok["status"], dok["gl_status"], dok["journal_entry_id"], out["gl_status"]) == (
+        "applied", "posted", out["journal_id"], "posted"), dok
+    assert dok["before"]["length_remaining"] == 55 and dok["after"]["length_remaining"] == 50 and dok["reason"] == ALASAN
+
+
+async def test_jurnal_gagal_tahan_gagal(klien, kepala_admin, db, paksa_jurnal_gagal):
+    """Jurnal lewat `post_durable`: gagal → koreksi stok tetap berlaku, dokumen koreksi `gl_status: failed` + rencana."""
+    roll = await _roll(db)
+    async with paksa_jurnal_gagal("sisip", entity_id=KSC, source_type="cycle_count_variance"):
+        r = await _koreksi(klien, kepala_admin, roll, {"qty": 50})
+    assert r.status_code == 200 and r.json()["gl_status"] == "failed" and r.json()["journal_id"] is None, r.text
+    dok = await db.roll_corrections.find_one({"id": r.json()["id"]}, {"_id": 0})
+    assert dok["gl_status"] == "failed" and dok["gl_plan"]["amount_signed"] == -50000 and dok["gl_error"], dok
+    assert (await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))["length_remaining"] == 50
+
+
+async def test_qty_nol_consumed_tag_pensiun(klien, kepala_admin, db):
+    roll = await _roll(db)
+    tag = _id("rtag")
+    await db.rfid_tags.insert_one({"id": tag, "epc": f"E2A0ADP6{uuid.uuid4().hex[:16]}".upper(), "status": "active",
+                                   "roll_id": roll["id"]})
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"rfid_tag_id": tag}})
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 0})
+    assert r.status_code == 200, r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["status"] == "consumed" and after["length_remaining"] == 0 and after["rfid_tag_id"] is None
+    assert after["status_history"][-1]["from"] == "available" and after["status_history"][-1]["ref_type"] == "roll_correction"
+    assert (await db.rfid_tags.find_one({"id": tag}, {"_id": 0}))["status"] == "retired"
+    mov = await db.inventory_movements.find_one({"roll_id": roll["id"], "movement_type": "roll_correction"}, {"_id": 0})
+    assert mov["quantity"] == -55 and mov["qty_rolls"] == -1
+    assert "correction_op" not in after, "kunci koreksi dilepas"
+
+
+async def test_expected_basi_409(klien, kepala_admin, db):
+    roll = await _roll(db)
+    basi = _exp(roll)
+    assert (await _koreksi(klien, kepala_admin, roll, {"qty": 54}, expected=basi)).status_code == 200
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 53}, expected=basi)   # staf kedua masih melihat 55
+    assert r.status_code == 409, r.text
+    d = r.json()["detail"]
+    assert d["code"] == "ROLL_CHANGED" and d["roll"]["length_remaining"] == 54 and d["roll"]["lot"] == "LOT 7"
+    assert await db.inventory_movements.count_documents({"roll_id": roll["id"], "movement_type": "roll_correction"}) == 1
+
+
+async def test_roll_dicadangkan_ditolak(klien, kepala_admin, db):
+    from services.roll_service import reserve_specific_rolls
+    roll = await _roll(db)
+    so = _id("so")
+    await db.sales_orders.insert_one({"id": so, "number": "SO-ADP6-R", "entity_id": KSC, "status": "confirmed"})
+    await reserve_specific_rolls([{"roll_id": roll["id"]}], {"type": "sales_order", "id": so})
+    roll = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50})
+    assert r.status_code == 409 and "SO-ADP6-R" in r.json()["detail"]["message"], r.text
+    assert "lepas dulu" in r.json()["detail"]["message"].lower()
+
+
+async def test_lot_pindah(klien, kepala_admin, db):
+    roll = await _roll(db, lot="LOT 7")
+    lama = roll["lot_id"]
+    r = await _koreksi(klien, kepala_admin, roll, {"lot": "LOT 8"})
+    assert r.status_code == 200, r.text
+    assert r.json()["applied"] == ["lot"] and r.json()["label_outdated"] is True, r.json()
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["dye_lot"] == "LOT 8" and after["lot_id"] != lama
+    old = await db.inventory_lots.find_one({"id": lama}, {"_id": 0})
+    new = await db.inventory_lots.find_one({"id": after["lot_id"]}, {"_id": 0})
+    assert (old["roll_count"], old["qty_remaining"]) == (0, 0) and (new["roll_count"], new["qty_remaining"]) == (1, 55)
+    assert "LOT 8" in (new.get("legacy_lot_codes") or []) or new.get("dye_lot") == "LOT 8"
+    mov = await db.inventory_movements.find_one({"roll_id": roll["id"], "movement_type": "roll_correction"}, {"_id": 0})
+    assert (mov["quantity"], mov["from_lot"], mov["to_lot"], mov["lot_id"]) == (0, "LOT 7", "LOT 8", after["lot_id"])
+
+
+async def test_grade_lewat_grade_service(klien, kepala_admin, db):
+    roll = await _roll(db)
+    r = await _koreksi(klien, kepala_admin, roll, {"grade": "B"})
+    assert r.status_code == 200, r.text
+    assert r.json()["label_outdated"] is True and r.json()["label_outdated_fields"] == ["grade"]
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    g = after["grade_history"][-1]
+    assert (after["grade"], g["grade_before"], g["grade_after"], g["source"], g["reason"]) == ("B", "A", "B", "roll_correction", ALASAN)
+
+
+async def test_bin_putaway_asal_tujuan(klien, kepala_admin, db):
+    roll = await _roll(db)
+    wh = roll["_wh"]
+    r = await _koreksi(klien, kepala_admin, roll, {"bin_id": wh["bins"]["B"]})
+    assert r.status_code == 200, r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["bin_id"] == wh["bins"]["B"] and r.json()["label_outdated"] is False   # rak tidak tercetak di label
+    mov = await db.inventory_movements.find_one({"roll_id": roll["id"], "movement_type": "putaway"}, {"_id": 0})
+    assert (mov["from_bin_code"], mov["to_bin_code"], mov["source_doc_type"], mov["reason"]) == (
+        wh["codes"]["A"], wh["codes"]["B"], "roll_correction", ALASAN), mov
+    assert mov["id"] in r.json()["movement_ids"]
+
+
+async def test_produk_tidak_bisa_diubah(klien, kepala_admin, db):
+    roll = await _roll(db)
+    r = await _koreksi(klien, kepala_admin, roll, {"product_id": "prod_lain", "qty": 50})
+    assert r.status_code == 400 and "K-OPN-06" in r.json()["detail"]["message"], r.text
+    assert (await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))["length_remaining"] == 55
+
+
+async def test_alasan_wajib(klien, kepala_admin, db):
+    roll = await _roll(db)
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50}, reason="abc")
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "REASON_REQUIRED", r.text
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 55})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "NO_CHANGE", r.text
+
+
+async def test_izin_correct_roll_wajib(klien, akun, sesi, peran_tanpa_acuan, db):
+    roll = await _roll(db)
+    lihat = await akun(await peran_tanpa_acuan({"inventory": ["view"]}), entitas=(KSC,))
+    r = await _koreksi(klien, await sesi(lihat), roll, {"qty": 50})
+    assert r.status_code == 403, r.text
+
+
+# ── Handheld C5 ─────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+async def hh(klien, kepala_admin, akun, sesi, db):
+    wh = await _gudang(db)
+    r = await klien.post("/api/handheld/devices", headers=kepala_admin,
+                         json={"name": "C5 Uji ADP6", "warehouse_id": wh["id"], "code": "C5-ADP6", "scope_level": "warehouse"})
+    assert r.status_code == 200, r.text
+    operator = await akun("warehouse", entitas=(KSC,))
+    return {"kepala": {"Authorization": (await sesi(operator))["Authorization"], "X-Device-Key": r.json()["api_key"]},
+            "wh": wh}
+
+
+async def test_handheld_correct_idempoten(klien, hh, db):
+    roll = await _roll(db, gudang=hh["wh"])
+    badan = {"changes": {"qty": "52,5"}, "reason": ALASAN, "expected": _exp(roll)}
+    kepala = {**hh["kepala"], "Idempotency-Key": f"adp6-{uuid.uuid4()}"}
+    r1 = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", headers=kepala, json=badan)
+    r2 = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", headers=kepala, json=badan)
+    assert r1.status_code == 200 and r2.status_code == 200, (r1.text, r2.text)
+    a, b = r1.json(), r2.json()
+    assert (a["replay"], b["replay"]) == (False, True) and a["roll"]["length_remaining"] == 52.5
+    assert {k: v for k, v in a.items() if k != "replay"} == {k: v for k, v in b.items() if k != "replay"}
+    assert await db.inventory_movements.count_documents({"roll_id": roll["id"], "movement_type": "roll_correction"}) == 1
+    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", json=badan,
+                         headers={**hh["kepala"], "Idempotency-Key": f"adp6-{uuid.uuid4()}"})   # data lama, kunci baru
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ROLL_CHANGED", r.text
+    assert r.json()["detail"]["roll"]["length_remaining"] == 52.5
+    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", headers=hh["kepala"], json=badan)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+
+
+async def test_handheld_correct_luar_cakupan_404(klien, hh, db):
+    roll = await _roll(db)                                   # gudang di luar cakupan perangkat
+    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", json={"changes": {"qty": 1}, "reason": ALASAN,
+                                                                             "expected": _exp(roll)},
+                         headers={**hh["kepala"], "Idempotency-Key": f"adp6-{uuid.uuid4()}"})
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "ROLL_NOT_FOUND", r.text
+
+
+async def test_handheld_reprint_buat_job(klien, hh, db):
+    roll = await _roll(db, gudang=hh["wh"])
+    tag, epc = _id("rtag"), f"E2A0ADP6{uuid.uuid4().hex[:16]}".upper()
+    await db.rfid_tags.insert_one({"id": tag, "epc": epc, "status": "active", "roll_id": roll["id"],
+                                   "owner_entity_id": KSC, "warehouse_id": roll["warehouse_id"]})
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"rfid_tag_id": tag}})
+    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/reprint-label", headers=hh["kepala"], json={})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["job_number"] and out["printer_state"] == "no_printer" and out["printer_warning"], out
+    job = await db.rfid_print_jobs.find_one({"id": out["job_id"]}, {"_id": 0})
+    assert job["kind"] == "text_reprint" and job["reason_code"] == "data_changed"
+    assert job["items"][0]["epc"] == epc and (await db.rfid_tags.find_one({"id": tag}))["status"] == "active"
+
+
+async def test_info_roll_memuat_koreksi(klien, kepala_admin, db):
+    """Riwayat & dokumen info roll (Task 5) menyebut koreksi; label perlu dicetak ulang."""
+    roll = await _roll(db)
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "grade": "B"})
+    assert r.status_code == 200, r.text
+    info = (await klien.get(f"/api/inventory/rolls/{roll['id']}/journey-timeline", headers=kepala_admin)).json()
+    kor = [e for e in info["events"] if e["kind"] == "correction"]
+    assert kor and kor[0]["qty_delta"] == -5 and kor[0]["doc_number"] == r.json()["number"], kor
+    kor_doc = [d for d in info["documents"] if d["type"] == "roll_correction"]
+    assert [(d["number"], d["status"], d["status_label"]) for d in kor_doc] == [(r.json()["number"], "applied", "Tersimpan")]
+    assert info["roll"]["label_outdated"] is True and info["can_correct"] is True

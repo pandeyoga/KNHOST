@@ -33,6 +33,13 @@ class FixLocationPayload(BaseModel):
     reason: str
 
 
+class RollCorrectPayload(BaseModel):
+    """ADAPTASI P4 — Ubah data roll: `changes` ⊆ {qty, unit, lot, grade, bin_id, note}; `expected` = data yang dilihat."""
+    changes: Dict[str, Any] = {}
+    reason: str = ""
+    expected: Dict[str, Any] = {}
+
+
 @router.get("/inventory/rolls/{roll_id}/journey-timeline")
 async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any]:
     """JEJAK BARANG / INFO ROLL (ADAPTASI P3) — satu fungsi dengan C5 (`roll_timeline_service.roll_info`): kartu roll,
@@ -46,6 +53,23 @@ async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any
     if out is None:
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan di PT dan lokasi kerja Anda.")
     return {**out, **await rts.izin_aksi(actor)}
+
+
+@router.post("/inventory/rolls/{roll_id}/correct")
+async def roll_correct(roll_id: str, payload: RollCorrectPayload, request: Request) -> Dict[str, Any]:
+    """ADAPTASI P4 — Ubah data roll dari ERP (`roll_correction_service.correct_roll`, sama dengan C5). Cakupan PT +
+    lokasi kerja (di luar = 404). Roll berubah sejak dilihat → 409 `{code: ROLL_CHANGED, roll: <terbaru>}`."""
+    actor = await require_permission(request, "inventory", "correct_roll")
+    ctx = await entity_ctx(request)
+    from services import location_scope
+    from services import roll_correction_service as rcor
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1, "warehouse_id": 1})
+    whs = await location_scope.warehouse_ids_for(actor)
+    if not roll or roll.get("owner_entity_id") not in resolve_scope_ids(ctx, None) \
+            or (whs is not None and roll.get("warehouse_id") not in whs):
+        raise HTTPException(status_code=404, detail="Roll tidak ditemukan di PT dan lokasi kerja Anda.")
+    return await rcor.correct_roll(roll_id, changes=payload.changes, reason=payload.reason, expected=payload.expected,
+                                   actor=actor, source="erp")
 
 
 @router.get("/inventory/movement-types")
