@@ -104,7 +104,8 @@ async def list_devices(warehouse_filter: Any = None) -> List[Dict[str, Any]]:
         q["warehouse_id"] = warehouse_filter
     rows = await db.rfid_devices.find(q, {"_id": 0}).sort("code", 1).to_list(500)
     now, cache = datetime.now(timezone.utc), {}
-    # Review A–D M-12 — operator yang masuk & batch terakhir semua perangkat dalam DUA kueri `$in` (dulu 2 per perangkat).
+    # Review A–D M-12 — operator yang masuk semua perangkat dalam SATU kueri `$in`; batch terakhir per perangkat = satu
+    # `find_one` berindeks (lihat bawah).
     ids = [d["id"] for d in rows]
     ops: Dict[str, Dict[str, Any]] = {}
     lasts: Dict[str, Dict[str, Any]] = {}
@@ -113,14 +114,15 @@ async def list_devices(warehouse_filter: Any = None) -> List[Dict[str, Any]]:
                                     {"_id": 0, "device_id": 1, "user_name": 1, "started_at": 1, "last_seen_at": 1,
                                      "app_version": 1}).sort("started_at", -1):
             ops.setdefault(o.pop("device_id"), o)
-        # batch terakhir per perangkat: urut indeks `hh_req_device` (device_id, created_at −1) lalu `$first` per perangkat
-        async for b in db.handheld_requests.aggregate([
-                {"$match": {"device_id": {"$in": ids}, "scope": "batch"}},
-                {"$sort": {"device_id": 1, "created_at": -1}},
-                {"$group": {"_id": "$device_id", "created_at": {"$first": "$created_at"}, "kind": {"$first": "$kind"},
-                            "range_preset": {"$first": "$range_preset"}, "power_dbm": {"$first": "$power_dbm"},
-                            "reads_count": {"$first": "$reads_count"}}}]):
-            lasts[b.pop("_id")] = b
+        # Review ulang N-4 — batch terakhir: `find_one` per perangkat lewat indeks `ix_rfidab_hh_batch`
+        # (device_id, scope, created_at −1) → satu entri indeks per perangkat (agregasi `$group` dulu membaca SEMUA batch).
+        for did in ids:
+            b = await db.handheld_requests.find_one(
+                {"device_id": did, "scope": "batch"},
+                {"_id": 0, "created_at": 1, "kind": 1, "range_preset": 1, "power_dbm": 1, "reads_count": 1},
+                sort=[("created_at", -1)])
+            if b:
+                lasts[did] = b
     out = []
     for d in rows:
         op = ops.get(d["id"])
