@@ -43,6 +43,7 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/inventory/initial-stock", ["rfid"], False),
     ("/api/sales-returns/{}/journey/scan", ["rfid"], False),
     ("/api/repair-orders/{}/receive", ["rfid"], False),
+    ("/api/inventory/manual-receipts/{}/post", ["rfid"], False),   # ADAPTASI P1a — posting BMM melahirkan roll
     # DS-T16 — jejak pindai HP (antrean offline, satu per pindai) hanya `last_scan` roll: topik sempit sendiri, bukan
     # `rfid`/`wms`/`inventory` (dulu memuat ulang semua layar gudang per pindai).
     ("/api/rfid/roll-scans", ["roll-scans"], True),

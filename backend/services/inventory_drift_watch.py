@@ -26,6 +26,10 @@ CARA KERJANYA (menumpang infrastruktur yang SUDAH ADA)
 
 Pesannya SENGAJA menyebut kapan true-up terakhir dilakukan dan atas dasar apa: "GL vs
 fisik berselisih" tanpa riwayat hanya memindahkan kebingungan ke orang berikutnya.
+
+ADAPTASI P1a (B-5) — PT bermode adaptasi (`inventory.mode_adaptasi`) mencatat stok TANPA jurnal (A-1): selisihnya
+memang belum dibukukan. Untuk PT itu tidak ada peringatan harian; hasil job memuat baris `info` "Mode adaptasi —
+persediaan belum dibukukan" sebagai gantinya.
 """
 from typing import Any, Dict, List, Optional
 
@@ -91,10 +95,17 @@ async def scan() -> Dict[str, Any]:
     """Ukur drift tiap buku, beri tahu yang berwenang bila di luar ambang."""
     from services.reminder_policy import per_pt   # KP-T7
     kritis = per_pt("inventory.drift_critical_multiplier")
+    from services import adaptasi_service
     recon = await gl_service.inventory_reconciliation()
     drifting: List[Dict[str, Any]] = []
+    info: List[Dict[str, Any]] = []
     created = 0
     for row in recon.get("rows", []):
+        if await adaptasi_service.mode_aktif(row["entity_id"]):
+            info.append({"entity_id": row["entity_id"], "entity_name": row.get("entity_name"),
+                         "difference": round(float(row.get("difference") or 0), 2),
+                         "info": adaptasi_service.INFO_BELUM_DIBUKUKAN})
+            continue
         amb = await threshold(row["entity_id"])
         diff = float(row.get("difference") or 0)
         if abs(diff) <= amb:
@@ -117,7 +128,7 @@ async def scan() -> Dict[str, Any]:
                          "notified": len(notes),
                          "last_true_up": terakhir.get("number", "")})
     return {"scanned": len(recon.get("rows", [])), "drifting": len(drifting),
-            "created": created, "rows": drifting}
+            "created": created, "rows": drifting, "info": info}
 
 
 async def job_inventory_drift_watch() -> Dict[str, Any]:
@@ -125,5 +136,7 @@ async def job_inventory_drift_watch() -> Dict[str, Any]:
     res = await scan()
     detail = (f"{res['drifting']} buku berselisih di luar ambang"
               if res["drifting"] else "semua buku sinkron dengan subledger")
+    if res["info"]:
+        detail += f" · {len(res['info'])} PT mode adaptasi: persediaan belum dibukukan"
     return {"scanned": res["scanned"], "created": res["created"], "detail": detail,
-            "rows": res["rows"]}
+            "rows": res["rows"], "info": res["info"]}

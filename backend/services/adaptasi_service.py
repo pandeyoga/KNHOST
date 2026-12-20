@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 KUNCI_MODE = "inventory.mode_adaptasi"
 KUNCI_TUJUAN = "inventory.tujuan_keluar_manual"
 GALAT_MATI = {"code": "MODE_ADAPTASI_MATI", "message": "Mode adaptasi tidak aktif untuk PT ini"}
+#: B-5 — pengganti peringatan selisih persediaan (pemantau harian & butir tutup buku `stok_cocok`) untuk PT bermode adaptasi.
+INFO_BELUM_DIBUKUKAN = ("Mode adaptasi — persediaan belum dibukukan: stok dicatat tanpa jurnal, nilainya masuk sekali lewat "
+                        "true-up saldo awal saat keuangan mulai dipakai.")
 GALAT_TUJUAN = {"code": "TUJUAN_KELUAR_TAK_TERBACA",
                 "message": "Daftar tujuan Barang Keluar Manual tidak bisa dibaca dari pengaturan — coba lagi."}
 

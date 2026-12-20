@@ -1,0 +1,447 @@
+"""ADAPTASI P1a — Barang Masuk Manual (BMM), backend
+(`docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §5, §6.2, §6.8 B-1/B-2/B-5/B-7, §7).
+
+PT uji `ent_kanda`; mode adaptasi dinyalakan/dimatikan lewat API pengaturan (`PUT /api/config/values`).
+
+    python -m pytest backend/tests_mem/test_ADP1_barang_masuk_manual.py -n 0 -q
+"""
+import uuid
+from typing import Any, Dict
+
+import pytest
+
+PT = "ent_kanda"
+URL = "/api/inventory/manual-receipts"
+YARD = 0.9144
+
+
+async def _mode(klien, kepala_admin, aktif: bool, pt: str = PT) -> None:
+    r = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [{
+        "key": "inventory.mode_adaptasi", "value": aktif, "scope_type": "entity", "scope_id": pt,
+        "reason": "uji Barang Masuk Manual"}]})
+    assert r.status_code == 200, r.text
+
+
+@pytest.fixture(scope="module")
+async def h(sesi):
+    """Admin berdiri di PT Kanda."""
+    return await sesi("admin@kainnusantara.id", entitas=PT)
+
+
+async def _produk(db, *, base: str = "meter", harga_pokok: float = 0) -> str:
+    pid = f"prod_adp1_{uuid.uuid4().hex[:6]}"
+    await db.products.insert_one({"id": pid, "sku": pid.upper(), "name": f"Kain {pid}", "base_unit": base,
+                                  "grade": "A", "harga_pokok": harga_pokok, "status": "active"})
+    return pid
+
+
+async def _gudang(db) -> Dict[str, Any]:
+    t = uuid.uuid4().hex[:6]
+    bins = {k: f"bin_adp1_{t}_{k}" for k in ("A", "B")}
+    wh = {"id": f"wh_adp1_{t}", "code": f"ADP1-{t}", "name": f"Gudang Uji BMM {t}", "roles": ["storage"],
+          "sharing_mode": "shared", "entity_ids": [], "active": True, "is_active": True,
+          "zones": [{"id": f"zone_adp1_{t}", "name": "Zona Z", "code": "Z", "racks": [
+              {"id": f"rack_adp1_{t}", "name": "Rak R", "code": "R",
+               "bins": [{"id": bid, "code": k, "name": k} for k, bid in bins.items()]}]}]}
+    await db.warehouses.insert_one(dict(wh))
+    return {"id": wh["id"], "bins": bins}
+
+
+def _isi(wh: Dict[str, Any], pid: str, **baris: Any) -> Dict[str, Any]:
+    line = {"product_id": pid, "lot": "LOT 7", "grade": "A", "unit": "yard", "lengths": [55, 52.5], **baris}
+    return {"warehouse_id": wh["id"], "supplier_name": "CV Pemasok Uji", "supplier_dn_number": "SJ-77",
+            "note": "uji BMM", "lines": [line]}
+
+
+async def _draf(klien, h, body) -> Dict[str, Any]:
+    r = await klien.post(URL, headers=h, json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _rolls(db, bmm_id: str):
+    return await db.inventory_rolls.find({"acquired.ref_id": bmm_id}, {"_id": 0}).sort("roll_no", 1).to_list(100)
+
+
+# ── mode & izin ──────────────────────────────────────────────────────────────────────────────────────────────────
+async def test_mode_mati_ditolak(klien, db, h):
+    wh, pid = await _gudang(db), await _produk(db)
+    r = await klien.post(URL, headers=h, json=_isi(wh, pid))
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"]["code"] == "MODE_ADAPTASI_MATI"
+    # draf lama (dibuat saat mode masih menyala) tetap tidak bisa diposting
+    await db.manual_receipts.insert_one({
+        "id": "bmm_adp1_lama", "number": "BMM-2612-9999", "entity_id": PT, "warehouse_id": wh["id"],
+        "date": "2026-12-01", "status": "draft", "adaptasi": True, "roll_ids": [], "error": None,
+        "lines": [{"line_id": "ln_1", "product_id": pid, "lot": "LOT 7", "grade": "A", "unit": "yard",
+                   "unit_cost": None, "bin_id": None, "lengths": [10]}]})
+    r = await klien.post(f"{URL}/bmm_adp1_lama/post", headers=h)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "MODE_ADAPTASI_MATI", r.text
+    assert await db.inventory_rolls.count_documents({"acquired.ref_id": "bmm_adp1_lama"}) == 0
+    assert (await db.manual_receipts.find_one({"id": "bmm_adp1_lama"}))["status"] == "draft"
+    # dokumen lama tetap bisa dibaca
+    r = await klien.get(f"{URL}/bmm_adp1_lama", headers=h)
+    assert r.status_code == 200 and r.json()["number"] == "BMM-2612-9999", r.text
+
+
+async def test_izin_manual_in_wajib(klien, db, h, kepala_admin, akun, sesi, peran_tanpa_acuan):
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    lihat = await sesi(await akun(await peran_tanpa_acuan({"inventory": ["view"]}), entitas=(PT,)), entitas=PT)
+    r = await klien.post(URL, headers=lihat, json=_isi(wh, pid))
+    assert r.status_code == 403, r.text
+    d = await _draf(klien, h, _isi(wh, pid))
+    assert (await klien.post(f"{URL}/{d['id']}/post", headers=lihat)).status_code == 403
+    assert (await klien.put(f"{URL}/{d['id']}", headers=lihat, json=_isi(wh, pid))).status_code == 403
+    assert (await klien.post(f"{URL}/{d['id']}/cancel", headers=lihat, json={})).status_code == 403
+    # inventory.view cukup untuk membaca
+    assert (await klien.get(f"{URL}/{d['id']}", headers=lihat)).status_code == 200
+    assert (await klien.get(URL, headers=lihat)).status_code == 200
+    # pemegang inventory.manual_in boleh mencatat
+    boleh = await sesi(await akun(await peran_tanpa_acuan({"inventory": ["view", "manual_in"]}), entitas=(PT,)),
+                       entitas=PT)
+    assert (await klien.post(URL, headers=boleh, json=_isi(wh, pid))).status_code == 200
+
+
+# ── posting ──────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+async def bmm_diposting(klien, db, h, kepala_admin) -> Dict[str, Any]:
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    jurnal = await db.journal_entries.count_documents({})
+    saldo = await db.inventory_balances.find_one({"product_id": pid, "warehouse_id": wh["id"], "owner_entity_id": PT})
+    d = await _draf(klien, h, _isi(wh, pid, bin_id=wh["bins"]["A"]))
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    assert r.status_code == 200, r.text
+    return {"doc": r.json(), "draft": d, "wh": wh, "pid": pid, "jurnal": jurnal, "saldo_awal": saldo}
+
+
+async def test_posting_membuat_roll_per_panjang(db, bmm_diposting):
+    d, wh, pid = bmm_diposting["doc"], bmm_diposting["wh"], bmm_diposting["pid"]
+    assert bmm_diposting["draft"]["status"] == "draft" and bmm_diposting["draft"]["number"] == d["number"]
+    assert d["status"] == "posted" and d["number"].startswith("BMM-") and d["adaptasi"] is True
+    assert d["posted_by"]["name"] and d["posted_at"] and d["error"] is None
+    rolls = await _rolls(db, d["id"])
+    assert [r["id"] for r in rolls] == d["roll_ids"] and d["total_rolls"] == 2
+    assert [r["length_remaining"] for r in rolls] == [round(55 * YARD, 4), round(52.5 * YARD, 4)]
+    assert d["total_qty"] == round(55 * YARD + 52.5 * YARD, 4)
+    for r in rolls:
+        assert r["status"] == "available" and r["dye_lot"] == "LOT 7" and r["lot"]
+        assert r["acquired"]["via"] == "manual_receipt" and r["acquired"]["ref_id"] == d["id"]
+        assert (r["owner_entity_id"], r["warehouse_id"], r["unit"]) == (PT, wh["id"], "meter")
+        assert r["length_initial"] == r["length_remaining"]
+        assert (r["bin_id"], r["bin_code"]) == (wh["bins"]["A"], "A")
+        assert r["manual_receipt"]["number"] == d["number"] and r["manual_receipt"]["supplier_name"] == "CV Pemasok Uji"
+    lot = await db.inventory_lots.find_one({"id": rolls[0]["lot_id"]}, {"_id": 0})
+    assert lot and lot["product_id"] == pid   # lot ERP lahir dari kode "LOT 7" (B-2)
+    movs = await db.inventory_movements.find({"source_doc_id": d["id"]}, {"_id": 0}).to_list(10)
+    assert len(movs) == 2
+    per_roll = {r["id"]: r for r in rolls}
+    for m in movs:
+        assert m["movement_type"] == "manual_receipt" and m["adaptasi"] is True and m["actor_name"]
+        assert m["source_doc_type"] == "manual_receipt" and m["source_document"] == d["number"]
+        assert m["quantity"] == per_roll[m["roll_id"]]["length_remaining"]
+        assert (m["to_warehouse_id"], m["to_bin_id"], m["to_bin_code"]) == (wh["id"], wh["bins"]["A"], "A")
+        assert m["book_date"] == d["date"]
+    bal = await db.inventory_balances.find_one({"product_id": pid, "warehouse_id": wh["id"], "owner_entity_id": PT},
+                                               {"_id": 0})
+    assert bmm_diposting["saldo_awal"] is None and bal["on_hand_qty"] == round(55 * YARD + 52.5 * YARD, 2)
+    assert bal["on_hand_roll_count"] == 2
+    assert await db.journal_entries.count_documents({}) == bmm_diposting["jurnal"]   # A-1: tanpa jurnal
+
+
+async def test_posting_kedua_409(klien, db, h, bmm_diposting):
+    d = bmm_diposting["doc"]
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    assert r.status_code == 409, r.text
+    assert "diposting" in r.json()["detail"]["message"]
+    assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 2
+    assert await db.inventory_movements.count_documents({"source_doc_id": d["id"]}) == 2
+    # dokumen terposting tidak bisa diubah atau dibatalkan
+    assert (await klien.put(f"{URL}/{d['id']}", headers=h, json=_isi(bmm_diposting["wh"], bmm_diposting["pid"]))
+            ).status_code == 409
+    assert (await klien.post(f"{URL}/{d['id']}/cancel", headers=h, json={})).status_code == 409
+
+
+async def test_gagal_di_tengah_dikompensasi(klien, db, h, kepala_admin, monkeypatch):
+    await _mode(klien, kepala_admin, True)
+    from services import roll_service
+    wh, pid = await _gudang(db), await _produk(db)
+    d = await _draf(klien, h, _isi(wh, pid, lengths=[10, 20, 30]))
+    asli, n = roll_service.create_inbound_roll, {"panggil": 0}
+
+    async def _gagal_ketiga(*a, **kw):
+        n["panggil"] += 1
+        if n["panggil"] == 3:
+            raise RuntimeError("uji: gangguan di tengah posting")
+        return await asli(*a, **kw)
+    monkeypatch.setattr(roll_service, "create_inbound_roll", _gagal_ketiga)
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    assert r.status_code == 500 and r.json()["detail"]["code"] == "BMM_GAGAL_DIPOSTING", r.text
+    assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 0
+    assert await db.inventory_movements.count_documents({"source_doc_id": d["id"]}) == 0
+    bal = await db.inventory_balances.find_one({"product_id": pid, "warehouse_id": wh["id"], "owner_entity_id": PT})
+    assert bal is None or bal["on_hand_qty"] == 0
+    doc = await db.manual_receipts.find_one({"id": d["id"]}, {"_id": 0})
+    assert doc["status"] == "draft" and doc["error"] and doc["roll_ids"] == []
+    monkeypatch.setattr(roll_service, "create_inbound_roll", asli)
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)   # dicoba lagi sesudah gangguan → tepat 3 roll
+    assert r.status_code == 200, r.text
+    assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 3
+    assert r.json()["error"] is None
+
+
+async def test_zona_beku_ditolak(klien, db, h, kepala_admin):
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    await db.cycle_count_sessions.insert_one({
+        "id": f"cc_adp1_{uuid.uuid4().hex[:8]}", "mode": "registration", "status": "counting", "name": "REG uji beku",
+        "warehouse_id": wh["id"], "warehouse_name": "Gudang Uji BMM",
+        "freeze": {"active": True, "mode": "zone", "warehouse_id": wh["id"], "bin_ids": [wh["bins"]["A"]],
+                   "label": "Z-R-A"}})
+    d = await _draf(klien, h, _isi(wh, pid, bin_id=wh["bins"]["A"]))
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["code"] == "REGISTRATION_FREEZE" and "dibekukan" in r.json()["detail"]["message"]
+    assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 0
+    doc = await db.manual_receipts.find_one({"id": d["id"]}, {"_id": 0})
+    assert doc["status"] == "draft" and "dibekukan" in doc["error"]
+    # rak lain di gudang yang sama tidak beku → boleh
+    r = await klien.put(f"{URL}/{d['id']}", headers=h, json=_isi(wh, pid, bin_id=wh["bins"]["B"]))
+    assert r.status_code == 200, r.text
+    assert (await klien.post(f"{URL}/{d['id']}/post", headers=h)).status_code == 200
+
+
+async def test_gedung_pendaftaran_tetap_boleh(klien, db, h, kepala_admin):
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    await db.cycle_count_sessions.insert_one({
+        "id": f"cc_adp1_{uuid.uuid4().hex[:8]}", "mode": "registration", "status": "approved", "name": "REG uji selesai",
+        "warehouse_id": wh["id"], "freeze": {"active": False, "mode": "warehouse", "warehouse_id": wh["id"]}})
+    # "Tambah Stok" (stok awal manual) tertutup untuk gedung berpendaftaran (FIX-3a) …
+    r = await klien.post("/api/inventory/initial-stock", headers=h, json={
+        "product_id": pid, "warehouse_id": wh["id"], "lot": "LOT 7", "quantity": 10})
+    assert r.status_code == 410, r.text
+    # … BMM (barang datang baru) tidak
+    d = await _draf(klien, h, _isi(wh, pid, bin_id=wh["bins"]["A"]))
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "posted" and r.json()["total_rolls"] == 2
+
+
+# ── HPP (B-5) ────────────────────────────────────────────────────────────────────────────────────────────────────
+async def test_hpp_kosong_pakai_master(klien, db, h, kepala_admin):
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db, harga_pokok=12500)
+    d = await _draf(klien, h, _isi(wh, pid))
+    p = (await klien.post(f"{URL}/{d['id']}/post", headers=h)).json()
+    for r in await _rolls(db, p["id"]):
+        assert r["unit_cost"] == 12500 and r["cost_missing"] is False
+    # HPP diisi per satuan baris (yard) → dikonversi ke satuan dasar; NILAI roll tetap = panjang yard × HPP/yard
+    d = await _draf(klien, h, _isi(wh, pid, unit_cost=10000, lengths=[55]))
+    p = (await klien.post(f"{URL}/{d['id']}/post", headers=h)).json()
+    (r,) = await _rolls(db, p["id"])
+    assert r["unit_cost"] == round(10000 * 55 / round(55 * YARD, 4), 4) and r["cost_missing"] is False
+    assert abs(r["length_remaining"] * r["unit_cost"] - 550000) < 1
+
+
+async def test_hpp_master_kosong_cost_missing(klien, db, h, kepala_admin):
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db, harga_pokok=0)
+    d = await _draf(klien, h, _isi(wh, pid, lengths=[30]))
+    p = (await klien.post(f"{URL}/{d['id']}/post", headers=h)).json()
+    (r,) = await _rolls(db, p["id"])
+    assert r["unit_cost"] is None and r["cost_missing"] is True
+    # layar "lengkapi HPP": roll BMM tampil dan bisa dilengkapi
+    daftar = (await klien.get("/api/inventory/rolls-without-cost", headers=h, params={"limit": 200})).json()
+    baris = next(x for x in daftar["rows"] if x["id"] == r["id"])
+    assert baris["acquired_via"] == "manual_receipt"
+    res = await klien.patch(f"/api/inventory/rolls/{r['id']}/opening-cost", headers=h, json={"unit_cost": 15000})
+    assert res.status_code == 200, res.text
+    r2 = await db.inventory_rolls.find_one({"id": r["id"]}, {"_id": 0})
+    assert r2["unit_cost"] == 15000 and r2["cost_missing"] is False
+    res = await klien.patch(f"/api/inventory/rolls/{r['id']}/opening-cost", headers=h, json={"unit_cost": 16000})
+    assert res.status_code == 409, res.text   # sudah terisi
+
+
+# ── mode dimatikan sesudah draf ──────────────────────────────────────────────────────────────────────────────────
+async def test_mode_dimatikan_setelah_draft(klien, db, h, kepala_admin):
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    d = await _draf(klien, h, _isi(wh, pid))
+    await _mode(klien, kepala_admin, False)
+    try:
+        r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+        assert r.status_code == 403 and r.json()["detail"]["code"] == "MODE_ADAPTASI_MATI", r.text
+        assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 0
+        assert (await db.manual_receipts.find_one({"id": d["id"]}))["status"] == "draft"
+        assert (await klien.put(f"{URL}/{d['id']}", headers=h, json=_isi(wh, pid))).status_code == 403
+        assert (await klien.post(f"{URL}/{d['id']}/cancel", headers=h, json={})).status_code == 403
+        assert (await klien.get(f"{URL}/{d['id']}", headers=h)).status_code == 200
+    finally:
+        await _mode(klien, kepala_admin, True)
+    assert (await klien.post(f"{URL}/{d['id']}/post", headers=h)).status_code == 200
+
+
+# ── cetak label (sumber `manual_receipt:<id>`) ───────────────────────────────────────────────────────────────────
+async def test_preview_cetak_sumber_bmm(klien, h, bmm_diposting):
+    d = bmm_diposting["doc"]
+    r = await klien.post("/api/rfid/print-jobs/preview", headers=h, json={"source": f"manual_receipt:{d['id']}"})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert [x["roll_id"] for x in p["rows"]] == d["roll_ids"]
+    assert p["source_label"] == d["number"] and p["doc_rolls"] == 2 and p["print_count"] == 2
+    assert all(x["lot"] == "LOT 7" for x in p["rows"])   # label mencetak lot persis (dye_lot, B-2)
+    r = await klien.post("/api/rfid/print-jobs/preview", headers=h, json={"source": "manual_receipt:bmm_tidak_ada"})
+    assert r.status_code == 200 and r.json()["can_create"] is False
+    # posting melahirkan roll belum bertag → daftar Tulis Tag C5 & web ikut seketika (topik `rfid`)
+    from services.live_topics import topics_for
+    assert topics_for("/api/inventory/manual-receipts/bmm_0123456789ab/post") == ["inventory", "rfid"]
+    assert "rfid" not in topics_for("/api/inventory/manual-receipts/bmm_0123456789ab")
+
+
+# ── draf: ubah, batal, validasi, daftar ──────────────────────────────────────────────────────────────────────────
+async def test_draf_ubah_dan_batal(klien, db, h, kepala_admin):
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    d = await _draf(klien, h, {"warehouse_id": wh["id"], "lines": []})   # draf boleh tanpa baris
+    assert d["status"] == "draft" and d["total_rolls"] == 0 and d["entity_id"] == PT and d["petunjuk"]
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    assert r.status_code == 400, r.text   # posting butuh ≥ 1 roll
+    r = await klien.put(f"{URL}/{d['id']}", headers=h, json=_isi(wh, pid, lengths=["52,5", "10"]))
+    assert r.status_code == 200, r.text
+    u = r.json()
+    assert u["lines"][0]["lengths"] == [52.5, 10] and u["total_rolls"] == 2 and u["lines"][0]["line_id"]
+    assert u["lines"][0]["product_name"] and u["warehouse_name"]
+    r = await klien.post(f"{URL}/{d['id']}/cancel", headers=h, json={"reason": "salah gudang"})
+    assert r.status_code == 200 and r.json()["status"] == "cancelled", r.text
+    assert (await klien.post(f"{URL}/{d['id']}/post", headers=h)).status_code == 409
+    assert (await klien.put(f"{URL}/{d['id']}", headers=h, json=_isi(wh, pid))).status_code == 409
+    assert (await klien.post(f"{URL}/{d['id']}/cancel", headers=h, json={})).status_code == 409
+
+
+async def test_hpp_tersembunyi_dan_kirim_ulang(klien, db, h, kepala_admin, akun, sesi, peran_tanpa_acuan):
+    """HPP baris hanya tampil bagi pemegang izin lihat HPP; draf yang diubah tanpa izin itu tidak menghapus HPP-nya.
+    Kirim ulang ber-Idempotency-Key = satu draf."""
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    gudang = await sesi(await akun(await peran_tanpa_acuan({"inventory": ["view", "manual_in"]}), entitas=(PT,)),
+                        entitas=PT)
+    d = await _draf(klien, gudang, _isi(wh, pid, unit_cost=9000))
+    assert "unit_cost" not in d["lines"][0]
+    assert (await db.manual_receipts.find_one({"id": d["id"]}))["lines"][0]["unit_cost"] == 9000
+    body = _isi(wh, pid, lengths=[40])
+    body["lines"][0]["line_id"] = d["lines"][0]["line_id"]
+    r = await klien.put(f"{URL}/{d['id']}", headers=gudang, json=body)
+    assert r.status_code == 200, r.text
+    doc = await db.manual_receipts.find_one({"id": d["id"]})
+    assert doc["lines"][0]["unit_cost"] == 9000 and doc["lines"][0]["lengths"] == [40]
+    assert (await klien.get(f"{URL}/{d['id']}", headers=h)).json()["lines"][0]["unit_cost"] == 9000
+    kunci = {**h, "Idempotency-Key": f"adp1-{uuid.uuid4().hex}"}
+    a = await klien.post(URL, headers=kunci, json=_isi(wh, pid))
+    b = await klien.post(URL, headers=kunci, json=_isi(wh, pid))
+    assert a.status_code == b.status_code == 200 and a.json()["id"] == b.json()["id"]
+    assert await db.manual_receipts.count_documents({"id": a.json()["id"]}) == 1
+
+
+async def test_grade_baris_dan_bawaan_master(klien, db, h, kepala_admin):
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    await db.products.update_one({"id": pid}, {"$set": {"grade": "B"}})
+    d = await _draf(klien, h, _isi(wh, pid, grade="", lengths=[12]))
+    assert d["lines"][0]["grade"] == "B"   # kosong = grade master
+    body = _isi(wh, pid, grade="A1", lengths=[12])
+    r = await klien.put(f"{URL}/{d['id']}", headers=h, json=body)
+    assert r.status_code == 200 and r.json()["lines"][0]["grade"] == "A1", r.text
+    p = (await klien.post(f"{URL}/{d['id']}/post", headers=h)).json()
+    (roll,) = await _rolls(db, p["id"])
+    assert roll["grade"] == "A1"   # grade baris dipakai, bukan grade master
+
+
+async def test_validasi_draf(klien, db, h, kepala_admin):
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    kasus = [
+        (_isi(wh, pid, unit="hasta"), 400, "Satuan"),
+        (_isi(wh, pid, bin_id="bin_tidak_ada"), 400, "Rak"),
+        (_isi(wh, pid, lengths=[0]), 400, "Panjang"),
+        (_isi(wh, pid, lengths=[-5]), 400, "Panjang"),
+        (_isi(wh, pid, lot="   "), 400, "Lot"),
+        (_isi(wh, "prod_tidak_ada"), 400, "Produk"),
+        (_isi(wh, pid, grade="ZZ"), 400, "Grade"),
+        ({**_isi(wh, pid), "supplier_id": "sup_tidak_ada"}, 400, "Pemasok"),
+        ({**_isi(wh, pid), "date": "2999-01-01"}, 400, "Tanggal"),
+        ({**_isi(wh, pid), "warehouse_id": "wh_tidak_ada"}, 404, "Gudang"),
+    ]
+    for body, kode, kata in kasus:
+        r = await klien.post(URL, headers=h, json=body)
+        assert r.status_code == kode, (body, r.text)
+        assert kata.lower() in r.text.lower(), (kata, r.text)
+    # gudang khusus PT lain ditolak
+    lain = await _gudang(db)
+    await db.warehouses.update_one({"id": lain["id"]}, {"$set": {"sharing_mode": "dedicated", "entity_ids": ["ent_ksc"]}})
+    assert (await klien.post(URL, headers=h, json=_isi(lain, pid))).status_code == 403
+
+
+async def test_periode_tertutup_ditolak(klien, db, h, kepala_admin):
+    from services.book_date import tanggal_buku
+    from tests_mem.pembantu import tutup_periode
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    hari = tanggal_buku()
+    tahun, bulan = int(hari[:4]), int(hari[5:7])
+    lalu = f"{tahun - 1}-12" if bulan == 1 else f"{tahun}-{bulan - 1:02d}"
+    d = await _draf(klien, h, {**_isi(wh, pid), "date": f"{lalu}-15"})
+    assert d["number"].startswith(f"BMM-{lalu[2:4]}{lalu[5:7]}-")   # sisipan YYMM = bulan tanggal dokumen
+    tutup = await tutup_periode(PT, lalu)
+    try:
+        r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+        assert r.status_code == 409, r.text
+        assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 0
+    finally:
+        await db.period_closings.delete_one({"id": tutup["id"]})
+
+
+async def test_daftar_dan_isolasi_pt(klien, db, h, kepala_admin, bmm_diposting):
+    d = bmm_diposting["doc"]
+    r = await klien.get(URL, headers=h, params={"status": "posted", "warehouse_id": d["warehouse_id"]})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert [x["id"] for x in j["items"]] == [d["id"]] and j["total"] == 1 and j["petunjuk"]
+    assert "lines" not in j["items"][0] and j["items"][0]["total_rolls"] == 2
+    j = (await klien.get(URL, headers=h, params={"dari": d["date"], "sampai": d["date"], "limit": 1})).json()
+    assert len(j["items"]) == 1 and j["total"] >= 2 and j["truncated"] is True
+    j = (await klien.get(URL, headers=h, params={"sampai": "2000-01-01"})).json()
+    assert j["items"] == [] and j["total"] == 0
+    # PT lain tidak melihat dan tidak bisa membuka dokumen Kanda
+    assert d["id"] not in [x["id"] for x in (await klien.get(URL, headers=kepala_admin)).json()["items"]]
+    assert (await klien.get(f"{URL}/{d['id']}", headers=kepala_admin)).status_code == 404
+    r = await klien.get(f"{URL}/{d['id']}", headers=h)
+    assert r.status_code == 200 and r.json()["petunjuk"] and r.json()["status_label"]
+
+
+# ── B-5: pemantau selisih persediaan & daftar periksa tutup buku ─────────────────────────────────────────────────
+async def test_drift_info_mode_adaptasi(klien, db, h, kepala_admin, bmm_diposting):
+    from services import inventory_drift_watch
+    from services.book_date import tanggal_buku
+    await _mode(klien, kepala_admin, True)
+    teks = "Mode adaptasi — persediaan belum dibukukan"
+    r = await klien.get("/api/finance/closing/checklist", headers=h,
+                        params={"period_type": "month", "period_key": tanggal_buku()[:7]})
+    assert r.status_code == 200, r.text
+    it = next(x for x in r.json()["items"] if x["key"] == "stok_cocok")
+    assert it["status"] == "info" and it["detail"].startswith(teks), it
+    hasil = await inventory_drift_watch.scan()
+    assert PT not in {x["entity_id"] for x in hasil["rows"]}
+    assert any(x["entity_id"] == PT and x["info"].startswith(teks) for x in hasil["info"])
+    assert await db.notifications.count_documents({"ref": f"inventory_drift:{PT}"}) == 0
+    # pembanding: mode mati → butir kembali membandingkan angka (roll ber-HPP tanpa jurnal = selisih)
+    await _mode(klien, kepala_admin, False)
+    try:
+        it = next(x for x in (await klien.get("/api/finance/closing/checklist", headers=h, params={
+            "period_type": "month", "period_key": tanggal_buku()[:7]})).json()["items"] if x["key"] == "stok_cocok")
+        assert it["status"] in ("ok", "warning") and not it["detail"].startswith(teks)
+        hasil = await inventory_drift_watch.scan()
+        assert PT in {x["entity_id"] for x in hasil["rows"]}
+    finally:
+        await _mode(klien, kepala_admin, True)

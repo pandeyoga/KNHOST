@@ -100,6 +100,9 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     "pa": _tdc(_RFID),
     "pj": _tdc(_RFID),
     "hbs": _tdc("Penghapusan barang BS: catatan persetujuan internal; barangnya dibuang, bukan dikirim."),   # BSK-T10
+    # ADAPTASI P1a — Barang Masuk Manual: yang dicetak label RFID tiap roll (sumber cetak `manual_receipt:<id>`).
+    "bmm": _tdc("Barang Masuk Manual (mode adaptasi): catatan internal gudang; yang dicetak adalah label RFID tiap roll "
+                "(sumber cetak manual_receipt:<id>)."),
     # Antar-PT
     "ic": _tunda("Transaksi antar-PT: faktur antar-PT sudah lewat Faktur Pajak/Retur Antar-PT; lembar transaksi sendiri belum dirancang.", "N3 tahap lanjut"),
     "ics": _tunda("Pelunasan antar-PT: bukti pelunasan belum dirancang.", "N3 tahap lanjut"),

@@ -321,6 +321,8 @@ SCOPED_COLLECTIONS |= {"bs_penghapusan"}
 # GRG-BSK-FIX (review akhir, M3) — daftar kirim bahan makloon (GRG-T3): dokumen satu PT (`entity_id` = PT SPK). Akses tetap
 # lewat SPK (`routers/makloon_daftar_kirim.assert_akses_spk`); terdaftar supaya gerbang isolasi tidak menandainya.
 SCOPED_COLLECTIONS |= {"makloon_issue_plans"}
+# ADAPTASI P1a — Barang Masuk Manual: dokumen satu PT (`entity_id` = PT pemilik roll yang lahir).
+SCOPED_COLLECTIONS |= {"manual_receipts"}
 
 # Temuan lama #19 — koleksi Tanya KN (ai_*) TIDAK disaring per entitas melainkan per PENGGUNA
 # (setiap baca wajib memakai `user_id` pemilik; admin boleh lintas pengguna). Hasil kueri sudah

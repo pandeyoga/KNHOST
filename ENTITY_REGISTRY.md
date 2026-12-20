@@ -31,6 +31,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Inventory Balance | `inventory_balances` | `routers/inventory.py` | — | `InventoryStockView` |
 | Inventory Roll *(IMPLEMENTED Fase 0.5)* | `inventory_rolls` | `routers/inventory.py`, `services/roll_service.py` | `RollPayload` | `InventoryStockView`, `SalesPortal` |
 | Inventory Movement | `inventory_movements` | `routers/inventory.py` | — | `InventoryStockView` (tab Ledger) |
+| Barang Masuk Manual *(ADAPTASI P1a)* | `manual_receipts` | `routers/manual_receipt.py`, `services/manual_receipt_service.py` | `BmmIn`, `BatalIn` | (layar Operasi Gudang › Barang Masuk Manual — ADAPTASI Task 3) |
 | WMS Task | `wms_tasks` | `routers/wms.py` | `WMSTaskCreate` | `ScannerTaskPanel` |
 | Inbound Task | `wms_tasks` *(flow_type=inbound)* | `routers/inbound_receiving.py` | — | `InboundScanInterface` |
 | Outbound Task | `wms_tasks` *(flow_type=outbound)* | `routers/outbound_picking.py` | — | `OutboundScanInterface` |
@@ -2494,6 +2495,35 @@ Key Fields (penulis baku services/movement_service.record_movement, ADAPTASI P0)
 
 ⚠️ APPEND-ONLY — tidak pernah update/delete movement yang sudah ada
 ⚠️ JANGAN BUAT: stock_history, gerakan_stok, stock_log
+```
+
+### manual_receipts  [ADAPTASI P1a — Barang Masuk Manual (`BMM-`), mode adaptasi inventory]
+```
+Collection:  manual_receipts      Prefix: bmm_   Nomor: BMM-YYMM-#### (jenis `bmm`, deret bersama, sisipan = bulan
+             tanggal dokumen, ulang bulanan — Penomoran Dokumen)
+Router:      routers/manual_receipt.py — /api/inventory/manual-receipts (POST buat draf, GET daftar, GET /{id}, PUT /{id},
+             POST /{id}/post, POST /{id}/cancel)
+Service:     services/manual_receipt_service.py (periksa, posting CAS draft → posting → posted, kompensasi)
+Fields:      id · number · entity_id (PT pemilik roll) · warehouse_id · date (tanggal barang datang, ≤ hari ini) ·
+             supplier_name (teks bebas) · supplier_id (pemasok master, opsional) · supplier_dn_number · note ·
+             status draft | posting | posted | cancelled · lines[{line_id, product_id, lot (teks persis kain/Excel → dye_lot
+             + kode lot ERP, B-2), grade, unit (satuan input), base_unit, unit_cost (HPP per satuan baris | null, B-5),
+             bin_id | null, bin_code, lengths [panjang per roll, satuan baris], qty_base [satuan dasar, 4 desimal],
+             total_rolls, total_qty}] · line_count · roll_ids (urutan roll = urutan cetak) · total_rolls · total_qty
+             (satuan dasar) · total_unit · created_by{id,name} · posted_by{id,name} · posted_at · adaptasi: true ·
+             error (pesan posting gagal terakhir | null) · cancelled_by/at · cancel_reason
+Roll:        create_inbound_roll(acquired_via="manual_receipt", ref_id=<id>, dye_lot=lot, qty_places=4) → acquired.via
+             manual_receipt, acquired.ref_id, manual_receipt{id, number, line_id, date, supplier_*}, cost_missing,
+             bin_code. Id roll turunan (dokumen, baris, urutan).
+Mutasi:      manual_receipt (+) lewat record_movement: source_document = nomor, source_doc_type manual_receipt,
+             source_doc_id, actor, adaptasi true, book_date = tanggal dokumen, to_warehouse_id/to_bin_id/to_bin_code.
+             Posting gagal sebelum `posted` → roll & mutasi DOKUMEN ITU dihapus (kompensasi, pola initial-stock).
+Index:       ix_adp_bmm_status (entity_id, status, date) · ix_adp_bmm_number UNIK (number)
+Izin:        tulis = inventory.manual_in (hanya saat inventory.mode_adaptasi PT menyala, 403 MODE_ADAPTASI_MATI) ·
+             baca = inventory.view
+Cetak:       sumber label RFID `manual_receipt:<id>` (rfid_print_plan; urutan roll_ids; source_label = nomor)
+⚠️ Tanpa jurnal (A-1): tidak memanggil gl_service. HPP kosong dilengkapi lewat PATCH /inventory/rolls/{id}/opening-cost.
+⚠️ Hanya barang BARU DATANG (B-1) — stok yang sudah di rak lewat Pendaftaran awal.
 ```
 
 ### system_settings  [Fase 1A IMPLEMENTED — Configuration Foundation]

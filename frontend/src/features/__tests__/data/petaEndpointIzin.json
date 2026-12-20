@@ -370,6 +370,8 @@
 "GET /inventory/balances": {"salah_satu": [], "semua": [["product", "view"]]},
 "GET /inventory/cut-children-unverified": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /inventory/low-stock-summary": {"salah_satu": [], "semua": [["product", "view"]]},
+"GET /inventory/manual-receipts": {"salah_satu": [], "semua": [["inventory", "view"]]},
+"GET /inventory/manual-receipts/*": {"salah_satu": [], "semua": [["inventory", "view"]]},
 "GET /inventory/movement-types": {"salah_satu": [], "semua": [["inventory", "view"]]},
 "GET /inventory/movements": {"salah_satu": [], "semua": [["product", "view"]]},
 "GET /inventory/pending-cuts": {"salah_satu": [], "semua": [["wms", "view"]]},

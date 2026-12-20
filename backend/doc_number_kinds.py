@@ -137,6 +137,10 @@ KINDS_LIST: List[Dict[str, Any]] = [
     _k("pj", "Tugas cetak label RFID", "Gudang", "rfid_print_jobs", "job_number", "PJ", scope=_B, locked=True),
     # BSK-T10 — pengajuan penghapusan barang BS (per PT).
     _k("hbs", "Penghapusan barang BS", "Gudang", "bs_penghapusan", "number", "HBS-"),
+    # ADAPTASI P1a — Barang Masuk Manual (mode adaptasi, tanpa PO): `BMM-YYMM-####` (spec §6.2), satu deret bersama,
+    # sisipan tahun-bulan tanggal dokumen, ulang tiap bulan (pola BKK/BKM). Cara per PT bisa dipilih grup di Penomoran.
+    _k("bmm", "Barang masuk manual", "Gudang", "manual_receipts", "number", "BMM-", width=4, scope=_B,
+       date_token="YYMM", reset="bulanan"),
     # ── Antar-PT ───────────────────────────────────────────────────────────────────────────────────────────────────
     _k("ic", "Transaksi antar-PT", "Antar-PT", "interco_transactions", "number", "IC-"),
     _k("ics", "Pelunasan antar-PT", "Antar-PT", "interco_settlements", "number", "ICS-"),
