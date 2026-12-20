@@ -555,18 +555,21 @@ async def get_locations(request: Request, warehouse_id: Optional[str] = None,
 @router.get("/rfid/print-jobs")
 async def get_print_jobs(request: Request, warehouse_id: Optional[str] = None,
                          status: Optional[str] = None, entity_id: Optional[str] = None, limit: int = 100,
-                         skip: int = 0, source: Optional[str] = None, kind: Optional[str] = None) -> Dict[str, Any]:
+                         skip: int = 0, source: Optional[str] = None, kind: Optional[str] = None,
+                         source_in: Optional[str] = None) -> Dict[str, Any]:
     """FIX-7 (B3b LST-01) — `skip`/`limit` (bawaan 100 = batas lama, maks 500) + `total/truncated` sungguhan.
-    Paket A — `source` (job satu dokumen, panel progres dibuka ulang dari dokumen) & `kind`."""
+    Paket A — `source` (job satu dokumen, panel progres dibuka ulang dari dokumen) & `kind`. Review M-10 — `source_in`
+    (dipisah koma, ≤ 100): job beberapa dokumen dalam SATU kueri (layar berisi banyak tombol dokumen)."""
     await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
     from services import rfid_print_service as rps
     from pagination import clamp_limit, window_meta
     lim, sk = clamp_limit(limit, 100, 500), clamp_limit(skip, 0, 10 ** 7, minimum=0)
     scope, wh = resolve_scope_ids(ctx, entity_id), await _wh_filter(ctx, warehouse_id)
-    jobs = await rps.list_print_jobs(scope, wh, status, limit=lim, skip=sk, source=source, kind=kind)
+    src = [x.strip()[:160] for x in (source_in or "").split(",") if x.strip()][:100] or source
+    jobs = await rps.list_print_jobs(scope, wh, status, limit=lim, skip=sk, source=src, kind=kind)
     return {"count": len(jobs), "jobs": jobs,
-            **window_meta(await rps.count_print_jobs(scope, wh, status, source, kind), len(jobs), sk, lim)}
+            **window_meta(await rps.count_print_jobs(scope, wh, status, src, kind), len(jobs), sk, lim)}
 
 
 @router.post("/rfid/print-jobs/preview")
@@ -574,16 +577,15 @@ async def post_print_job_preview(payload: PrintPreviewPayload, request: Request)
     """Paket A — simulasi TANPA efek untuk dialog konfirmasi "Cetak label RFID": keputusan per roll (EPC baru / EPC
     yang ada / dilewati + alasan) dalam urutan cetak, gudang & printer tujuan + statusnya, antrean di depan, pratinjau
     label pertama (profil printer). Tidak membuat tag, EPC, atau job."""
-    await require_permission(request, "wms", "scan")
+    actor = await require_permission(request, "wms", "scan")
     ctx = await entity_ctx(request)
+    from services import location_scope
     from services import rfid_print_plan as plan
     if not payload.roll_ids and not payload.source.strip():
         raise HTTPException(status_code=400, detail="Sebutkan roll_ids atau dokumen (source)")
-    res = await plan.preview(payload.roll_ids, payload.source, resolve_scope_ids(ctx, None))
-    wh = (res.get("warehouse") or {}).get("id")
-    if wh and ctx.warehouse_ids is not None and wh not in ctx.warehouse_ids and not res.get("blocked"):
-        res["blocked"], res["can_create"] = "Gudang roll ini di luar lokasi tugas Anda.", False   # FIX-1
-    return res
+    # FIX-1 / review M-2 — gudang di luar lokasi tugas (atau roll di luar PT) diblokir TANPA isi roll/EPC/pratinjau.
+    return await plan.preview(payload.roll_ids, payload.source, resolve_scope_ids(ctx, None),
+                              allowed_warehouses=await location_scope.warehouse_ids_for(actor))
 
 
 @router.get("/rfid/print-candidates")
@@ -603,6 +605,13 @@ async def post_print_job(payload: PrintJobPayload, request: Request) -> Dict[str
     actor = await require_permission(request, "wms", "scan")
     ctx = await entity_ctx(request)
     from services import rfid_print_service as rps
+    # FIX-1 / review M-3 — job cetak hanya untuk gudang lokasi tugas petugas berpagar (sama dengan pratinjau).
+    from services import location_scope
+    if await location_scope.warehouse_ids_for(actor) is not None:
+        whs = sorted({r.get("warehouse_id") or "" async for r in db.inventory_rolls.find(
+            {"id": {"$in": list(dict.fromkeys(payload.roll_ids))[:2000]}}, {"_id": 0, "warehouse_id": 1})})
+        for wh in whs:
+            await location_scope.assert_warehouse(actor, wh, "membuat job cetak label di gudang ini")
     if payload.kind == "qr_label":
         job = await rps.create_qr_label_job(payload.roll_ids, resolve_scope_ids(ctx, None), actor["name"], source=payload.source)
     else:   # Paket A — asal dokumen ikut job tag RFID (dulu dibuang)
