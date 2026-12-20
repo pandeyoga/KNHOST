@@ -353,6 +353,12 @@ async def start_items(device: Dict[str, Any], job_id: str, attempt_id: str, item
         {"id": {"$in": roll_ids}}, {"_id": 0, "id": 1, "status": 1, "length_remaining": 1, "roll_no": 1})} \
         if roll_ids else {}
     accepted, rejected, gone = [], [], []
+    # Review N2-1 — pertahanan kedua: tag yang KINI terbukti ber-chip di luar job ini (mis. "Tag sudah ditulis" sesi
+    # pendaftaran, C5, gerbang) tidak dikirim ke printer. Ditolak per item seperti ROLL_NOT_PHYSICAL (kontrak connector
+    # 0.2.x: item ditolak start → dilewati, tidak dicetak) lalu dibatalkan dengan sebab yang tampil di rincian job.
+    proven = await rps.outside_chip_proof(job, [by_id[i] for i in wanted if i in by_id
+                                                and by_id[i].get("status") == "pending"])
+    chip = []
     for iid in wanted:
         it = by_id.get(iid)
         if not it:
@@ -363,6 +369,11 @@ async def start_items(device: Dict[str, Any], job_id: str, attempt_id: str, item
             continue
         if it.get("status") != "pending":
             rejected.append({"item_id": iid, "code": "ITEM_NOT_PENDING", "status": it.get("status")})
+            continue
+        if iid in proven:
+            rejected.append({"item_id": iid, "code": "CHIP_PROVEN", "status": "pending",
+                             "message": f"Chip sudah terbukti ({proven[iid]}) — label tidak dicetak."})
+            chip.append(iid)
             continue
         roll = rolls.get(it.get("roll_id"))
         if it.get("roll_id") and (not roll or roll.get("status") not in rfid_service.PHYSICAL_STATUSES
@@ -384,6 +395,15 @@ async def start_items(device: Dict[str, Any], job_id: str, attempt_id: str, item
             accepted.append({"item_id": iid, "replay": False, "payload_sha256": it.get("payload_sha256")})
         else:
             rejected.append({"item_id": iid, "code": "ITEM_NOT_PENDING", "status": "changed"})
+    if chip:
+        try:   # revisi TIDAK dinaikkan (sama dengan ROLL_NOT_PHYSICAL); tag terbukti TIDAK dipensiunkan (bukan pending_print
+            # lahir di job, atau CAS status pending_print gagal karena sudah aktif)
+            await rps.cancel_items(job_id, actor=f"Printer {device.get('name') or device.get('code') or device['id']}",
+                                   note=("Chip sudah terbukti di luar job ini: " + "; ".join(sorted({proven[i] for i in chip}))
+                                         )[:400] + " — label tidak dicetak",
+                                   item_ids=chip, reason_code="chip_proven", bump_revision=False)
+        except HTTPException:
+            pass
     if gone:
         try:   # revisi TIDAK dinaikkan: printer tahu nasib item ini dari jawaban start (tanpa VERSION_CONFLICT)
             await rps.cancel_items(job_id, actor=f"Printer {device.get('name') or device.get('code') or device['id']}",
