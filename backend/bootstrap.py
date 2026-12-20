@@ -2176,6 +2176,12 @@ async def run_bootstrap() -> None:
     except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
         import logging
         logging.getLogger("bootstrap").warning("[PRN-ERP] migrasi kemampuan printer dilewati: %s", exc)
+    try:   # Review A–D I-3 — penanda `label_pending` untuk tag lama (sekali jalan; hanya menambah field)
+        from services.rfid_print_plan import migrate_label_pending
+        await migrate_label_pending()
+    except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
+        import logging
+        logging.getLogger("bootstrap").warning("[RFID-AB] migrasi label_pending dilewati: %s", exc)
     from services.cycle_count_service import backfill_scope as _cc_backfill  # RF-08
     await _cc_backfill()
     # RF-10 — sesi verifikasi cetak lama tanpa kind; RF-01 — EPC kanonik + indeks unik; IX-12 — tag yatim

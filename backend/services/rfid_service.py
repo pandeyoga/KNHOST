@@ -151,6 +151,10 @@ async def encode_tag(roll_id: str, scope_ids: List[str], epc: Optional[str] = No
         "roll_no": roll.get("roll_no", ""), "lot": roll.get("lot", ""),
         "owner_entity_id": roll.get("owner_entity_id"), "warehouse_id": roll.get("warehouse_id"),
         "status": status,
+        # Review A–D I-3 — penanda positif "label RFID mungkin belum dicetak" (indeks parsial daftar "tag belum dicetak"):
+        # EPC sistem, atau tag `pending_print`. EPC ketikan/pindaian (chip lain) = False. Dipadamkan saat label
+        # terkonfirmasi / chip terbukti. Hanya metadata cetak — keputusan gerbang tidak membacanya.
+        "label_pending": (not manual) or status == "pending_print",
         "last_seen_at": None, "last_seen_device_id": None, "last_seen_device_name": None,
         "last_seen_location": None, "last_seen_warehouse_id": None,
         "encoded_at": now_iso(), "encoded_by": actor_name,

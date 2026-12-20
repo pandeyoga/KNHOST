@@ -131,10 +131,35 @@ async def document_rolls(source: str, scope_ids: List[str], limit: int = MAX_DOC
 
 def _tag_unproven(t: Dict[str, Any]) -> bool:
     """Tag hidup yang label RFID-nya MUNGKIN masih perlu dicetak (penyaring kueri, I-2): tanpa penanda bukti chip,
-    bukan EPC ketikan/simulasi, tidak sedang dipesan job lain. Keputusan akhir tetap `classify`."""
+    bukan EPC ketikan/simulasi. Pesanan job (`print_job_id`) dinilai terpisah (`held_tags`, review N-2). Keputusan akhir
+    tetap `classify`."""
     return not (t.get("activated_at") or t.get("activated_by_job") or t.get("written_via") or t.get("written_by_device_id")
-                or t.get("last_seen_at") or t.get("label_printed_at") or t.get("print_job_id") or t.get("simulated")
+                or t.get("last_seen_at") or t.get("label_printed_at") or t.get("simulated")
                 or t.get("epc_source") == "manual")
+
+
+async def held_tags(tags: Dict[str, Dict[str, Any]]) -> set:
+    """Review N-2 — tag yang pesanannya (`print_job_id`) MASIH dipegang: job pemegang ada dan punya item terbuka untuk
+    tag itu, atau job pemegang belum tersisip tetapi pesanannya < `RESERVATION_ORPHAN_S` (sedang dibuat). Pesanan
+    yatim/basi = tidak dipegang (roll tetap tampil dan bisa dicetak; sapuan `release_stale_reservations` melepasnya)."""
+    from services.rfid_print_service import RESERVATION_ORPHAN_S
+    want = {tid: t["print_job_id"] for tid, t in tags.items() if t.get("print_job_id")}
+    if not want:
+        return set()
+    jobs = {j["id"]: j async for j in db.rfid_print_jobs.find(
+        {"id": {"$in": sorted(set(want.values()))}},
+        {"_id": 0, "id": 1, "status": 1, "items.tag_id": 1, "items.status": 1, "items.resolution": 1,
+         "items.conflict": 1})}
+    cutoff = (_now() - timedelta(seconds=RESERVATION_ORPHAN_S)).isoformat()
+    held = set()
+    for tid, jid in want.items():
+        j = jobs.get(jid)
+        if j is None:
+            if (tags[tid].get("print_reserved_at") or "") >= cutoff:
+                held.add(tid)
+        elif any(i.get("tag_id") == tid and open_item(i, j.get("status")) for i in j.get("items") or []):
+            held.add(tid)
+    return held
 
 
 async def document_candidates(source: str, scope_ids: List[str]) -> Dict[str, Any]:
@@ -145,8 +170,10 @@ async def document_candidates(source: str, scope_ids: List[str]) -> Dict[str, An
     kind, ref, q, sort = _doc_query(source, scope_ids)
     phys = {"status": {"$in": rfid_service.PHYSICAL_STATUSES}, "length_remaining": {"$gt": 0}}
     proj = {"_id": 0, "id": 1, "rfid_tag_id": 1, "roll_no": 1, "created_at": 1, "registration.line_id": 1}
+    lines_capped = False
     if kind == "reg":
         order = await _reg_line_order(ref, pending_only=True)
+        lines_capped = len(order) >= DOC_SCAN_CAP
         light = await db.inventory_rolls.find({**q, **phys}, proj).to_list(DOC_SCAN_CAP)
         doc_n = len(light)
         light = [r for r in light if not r.get("rfid_tag_id") or (r.get("registration") or {}).get("line_id") in order]
@@ -158,21 +185,22 @@ async def document_candidates(source: str, scope_ids: List[str]) -> Dict[str, An
     tag_ids = [r["rfid_tag_id"] for r in light if r.get("rfid_tag_id")]
     tags = {t["id"]: t async for t in db.rfid_tags.find({"id": {"$in": tag_ids}}, {
         "_id": 0, "id": 1, "status": 1, "activated_at": 1, "activated_by_job": 1, "written_via": 1,
-        "written_by_device_id": 1, "last_seen_at": 1, "label_printed_at": 1, "print_job_id": 1, "simulated": 1,
-        "epc_source": 1})} if tag_ids else {}
+        "written_by_device_id": 1, "last_seen_at": 1, "label_printed_at": 1, "print_job_id": 1, "print_reserved_at": 1,
+        "simulated": 1, "epc_source": 1})} if tag_ids else {}
     live = set(rfid_service.LIVE_TAG_STATUSES)
+    held = await held_tags({k: v for k, v in tags.items() if v.get("status") in live})
 
     def _cand(r: Dict[str, Any]) -> bool:
         t = tags.get(r.get("rfid_tag_id") or "")
-        return not r.get("rfid_tag_id") or not t or t.get("status") not in live or _tag_unproven(t)
+        return (not r.get("rfid_tag_id") or not t or t.get("status") not in live
+                or (_tag_unproven(t) and t["id"] not in held))
     cand = [r["id"] for r in light if _cand(r)]
-    in_queue = sum(1 for r in light if (tags.get(r.get("rfid_tag_id") or "") or {}).get("print_job_id")
-                   and (tags[r["rfid_tag_id"]].get("status") in live))
+    in_queue = sum(1 for r in light if (r.get("rfid_tag_id") or "") in held)
     pick = cand[:MAX_DOC_ROLLS]
     full = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": pick}}, {"_id": 0})}
     return {"rolls": [full[i] for i in pick if i in full], "total": len(cand), "truncated": len(cand) > len(pick),
             "doc_rolls": doc_n, "in_queue": in_queue, "labelled": max(0, doc_n - len(cand) - in_queue),
-            "scan_capped": doc_n >= DOC_SCAN_CAP}
+            "scan_capped": doc_n >= DOC_SCAN_CAP or lines_capped, "scan_cap": DOC_SCAN_CAP}
 
 
 async def rolls_in_order(roll_ids: List[str]) -> Tuple[List[Dict[str, Any]], List[str]]:
@@ -494,7 +522,8 @@ async def preview(roll_ids: List[str], source: str, scope_ids: List[str],
                            "requested": len(rolls) + len(missing), "missing": missing, "blocked": None,
                            "total": doc.get("total", len(rolls) + len(missing)), "truncated": bool(doc.get("truncated")),
                            "doc_rolls": doc.get("doc_rolls"), "in_queue": doc.get("in_queue", 0),
-                           "labelled": doc.get("labelled", 0)}
+                           "labelled": doc.get("labelled", 0), "scan_capped": bool(doc.get("scan_capped")),
+                           "scan_cap": doc.get("scan_cap")}
     outside = [r for r in rolls if r.get("owner_entity_id") not in scope_ids]
     if missing:
         return _blocked_only(out, f"{len(missing)} roll tidak ditemukan — muat ulang dokumen.")
@@ -549,22 +578,49 @@ async def preview(roll_ids: List[str], source: str, scope_ids: List[str],
     return out
 
 
+LABEL_PENDING_MIGRATION = "rfid_ab_label_pending_2026_12_20"
+
+
+async def migrate_label_pending() -> Dict[str, Any]:
+    """Review I-3 — sekali jalan (ditandai `migrations`): tag lama tanpa field `label_pending` diberi penanda yang sama
+    dengan `encode_tag` sekarang — True untuk tag hidup tanpa bukti chip/label, bukan EPC ketikan/simulasi; selain itu
+    False. Hanya MENAMBAH field (indeks parsial daftar "tag belum dicetak"); `classify` tetap pemutus akhir."""
+    from services import rfid_service
+    if await db.migrations.find_one({"id": LABEL_PENDING_MIGRATION}, {"_id": 1}):
+        return {"skipped": True}
+    on = await db.rfid_tags.update_many(
+        {"label_pending": {"$exists": False}, "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)},
+         "activated_at": {"$in": [None, ""]}, "activated_by_job": {"$exists": False},
+         "written_via": {"$exists": False}, "written_by_device_id": {"$exists": False},
+         "last_seen_at": {"$in": [None, ""]}, "label_printed_at": {"$exists": False}, "simulated": {"$ne": True},
+         "epc_source": {"$ne": "manual"}}, {"$set": {"label_pending": True}})
+    off = await db.rfid_tags.update_many({"label_pending": {"$exists": False}}, {"$set": {"label_pending": False}})
+    from core_utils import now_iso
+    await db.migrations.insert_one({"id": LABEL_PENDING_MIGRATION, "applied_at": now_iso(),
+                                    "on": on.modified_count, "off": off.modified_count})
+    return {"on": on.modified_count, "off": off.modified_count}
+
+
 async def tagged_candidates(scope_ids: List[str], warehouse_id: Optional[str], limit: int = 500) -> Dict[str, Any]:
     """Tag RFID › Cetak & Verifikasi — roll ber-tag yang LABEL RFID-nya belum pernah dicetak (tag `pending_print`, atau
-    tag aktif ber-EPC sistem tanpa bukti chip). Daftar `untagged-rolls` (roll tanpa tag) tidak berubah."""
+    tag aktif ber-EPC sistem tanpa bukti chip). Daftar `untagged-rolls` (roll tanpa tag) tidak berubah.
+    Review I-3 — kueri BERINDEKS: penanda positif `label_pending: true` (dipasang `encode_tag`, dipadamkan saat label
+    terkonfirmasi / chip terbukti) + indeks parsial `ix_rfidab_label_pending`; penanda bukti lain tetap disaring di kueri
+    yang sama (sisa kecil). Pindai dibatasi `scan × 2` → `truncated`. Pesanan yatim/basi tidak menyembunyikan roll (N-2)."""
     from services import rfid_service
-    # I-3/M-11 — indeks `owner_entity_id+status+encoded_at` (HOT_PATH rfid_tags) sebagai awalan; penanda bukti, EPC
-    # ketikan, simulasi, dan pesanan job disaring di kueri yang sama; pindai dibatasi (`scan × 2`) → `truncated`.
-    q: Dict[str, Any] = {"owner_entity_id": {"$in": scope_ids}, "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)},
+    q: Dict[str, Any] = {"label_pending": True, "owner_entity_id": {"$in": scope_ids},
+                         "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)},
                          "activated_at": {"$in": [None, ""]}, "activated_by_job": {"$exists": False},
                          "written_via": {"$exists": False}, "written_by_device_id": {"$exists": False},
                          "last_seen_at": {"$in": [None, ""]}, "label_printed_at": {"$exists": False},
-                         "print_job_id": {"$in": [None, ""]}, "simulated": {"$ne": True}, "epc_source": {"$ne": "manual"}}
+                         "simulated": {"$ne": True}, "epc_source": {"$ne": "manual"}}
     if warehouse_id:
         q["warehouse_id"] = warehouse_id
     scan = max(1, min(int(limit or 500), 1000))
-    tags = await db.rfid_tags.find(q, {"_id": 0, "id": 1, "roll_id": 1}).sort("encoded_at", 1).to_list(scan * 2)
-    by_roll = {t["roll_id"]: t["id"] for t in tags if t.get("roll_id")}
+    tags = await db.rfid_tags.find(q, {"_id": 0, "id": 1, "roll_id": 1, "print_job_id": 1, "print_reserved_at": 1}) \
+        .sort("encoded_at", 1).to_list(scan * 2)
+    held = await held_tags({t["id"]: t for t in tags})
+    by_roll = {t["roll_id"]: t["id"] for t in tags if t.get("roll_id") and t["id"] not in held}
     rq: Dict[str, Any] = {"id": {"$in": list(by_roll)}, "status": {"$in": rfid_service.PHYSICAL_STATUSES},
                           "length_remaining": {"$gt": 0}}
     if warehouse_id:
