@@ -86,6 +86,14 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" /> {pr.warning} Job tetap boleh dibuat — label menunggu di antrean.</p>)}
             <div data-testid="print-rfid-summary">
               <p className="font-bold">{pv.requested} roll · {pv.print_count} label RFID akan dicetak</p>
+              {pv.truncated && (
+                <p className="font-semibold text-[#8C4A00]" data-testid="print-rfid-truncated">
+                  {pv.requested} dari {pv.total} roll yang masih perlu label — cetak bertahap: sesudah job ini dibuat, buka lagi
+                  untuk roll berikutnya.</p>)}
+              {(pv.labelled > 0 || pv.in_queue > 0) && (
+                <p className="text-[#6B6B73]" data-testid="print-rfid-doc-rest">
+                  Roll lain dokumen ini tidak ditampilkan: {pv.labelled || 0} sudah berlabel RFID / chip terbukti
+                  {pv.in_queue ? ` · ${pv.in_queue} masih di antrean cetak` : ""}.</p>)}
               {pv.print_count > 0 && <p className="text-[#1B7E3B]">✓ {pv.new_epc} EPC baru dibuat sistem · {pv.write_epc} EPC yang sudah ada ditulis ke chip</p>}
               {(pv.skip_groups || []).map((g) => (
                 <p key={g.code} className="text-[#8C4A00]" data-testid={`print-rfid-skip-${g.code}`}>
@@ -127,19 +135,23 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
 }
 
 /** Tombol "Cetak label RFID" di dokumen + tautan job RFID terakhir dokumen itu (buka ulang panel progres). */
+/** `lastJob` diberi (objek / null) = job terakhir sudah dimuat layar induk untuk banyak tombol sekaligus (review M-10:
+ *  satu kueri `source_in` per layar) — tombol tidak memuat sendiri. `onCreated` = layar induk memuat ulang. */
 export function PrintRfidButton({ source = "", rollIds = null, label = "Cetak label RFID", testId = "print-rfid",
-  className = "secondary-button text-[11px]", disabled = false, title = "Cetak label RFID" }) {
+  className = "secondary-button text-[11px]", disabled = false, title = "Cetak label RFID", lastJob, onCreated }) {
   const canScan = canCurrent("wms", "scan");
   const [open, setOpen] = useState(false);
-  const [last, setLast] = useState(null);
+  const [own, setLast] = useState(null);
   const [openJob, setOpenJob] = useState(null);
+  const shared = lastJob !== undefined;
+  const last = shared ? lastJob : own;
   useEffect(() => {
-    if (!source || !canScan || open) return undefined;
+    if (shared || !source || !canScan || open) return undefined;
     let alive = true;
     axios.get(`${API}/rfid/print-jobs`, { params: { source, kind: "rfid_tag", limit: 1 } })
       .then((r) => { if (alive) setLast((r.data.jobs || [])[0] || null); }).catch(() => {});
     return () => { alive = false; };
-  }, [source, canScan, open]);
+  }, [source, canScan, open, shared]);
   if (!canScan) return null;
   const lp = last ? progressOf(last) : null;
   return (
@@ -152,7 +164,7 @@ export function PrintRfidButton({ source = "", rollIds = null, label = "Cetak la
         <button type="button" className="text-[10.5px] font-semibold text-[#0058CC] underline" onClick={() => setOpenJob(last.id)}
           data-testid={`${testId}-last`}>Label RFID: {last.job_number} · {lp.done}/{lp.total}</button>)}
       {open && <PrintRfidDialog source={source} rollIds={rollIds} title={title} onClose={() => setOpen(false)}
-        onCreated={(j) => setLast(j)} />}
+        onCreated={(j) => { setLast(j); onCreated?.(j); }} />}
       {openJob && <PrintJobModal jobId={openJob} onClose={() => setOpenJob(null)} />}
     </>
   );

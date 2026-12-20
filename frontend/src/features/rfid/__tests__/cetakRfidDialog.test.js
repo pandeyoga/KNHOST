@@ -3,6 +3,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import PrintRfidDialog, { PrintRfidButton } from "../PrintRfidDialog";
+import RfidPrintVerifyPanel from "../RfidPrintVerifyPanel";
 import { c5StepText, progressOf, queueText } from "../printerLabels";
 import { setAccessContext } from "../../../config/roles";
 
@@ -21,6 +22,9 @@ jest.mock("../../../services/live/liveClient", () => ({
   __esModule: true,
   liveClient: { status: "off", subscribe: () => () => {}, onStatus: () => () => {}, emit: () => {} },
 }));
+jest.mock("../../../components/ExportMenu", () => () => null);
+jest.mock("../../../services/confirmService", () => ({ __esModule: true, askReason: () => Promise.resolve("connector PC mati"),
+  askConfirm: () => Promise.resolve(true) }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ok = (data) => Promise.resolve({ data, headers: {} });
@@ -140,4 +144,34 @@ test("tombol dokumen: tautan job terakhir dokumen; tersembunyi tanpa izin pindai
   setAccessContext({ role: "staff_gudang", permissions: { wms: ["view"] } });
   await mount(<PrintRfidButton source="lot:lot1" testId="lot-print-rfid" />);
   expect($("lot-print-rfid")).toBeNull();
+});
+
+test("review I-2 — dokumen terpotong: dialog menyebut N dari total + roll lain yang disaring", async () => {
+  mockPost.mockImplementation(() => ok({ ...PREVIEW, requested: 500, total: 1200, truncated: true, doc_rolls: 1700,
+    labelled: 450, in_queue: 50 }));
+  await mount(<PrintRfidDialog source="reg:s1" onClose={() => {}} />);
+  expect($("print-rfid-truncated").textContent).toContain("500 dari 1200 roll");
+  expect($("print-rfid-doc-rest").textContent).toContain("450 sudah berlabel RFID");
+  expect($("print-rfid-doc-rest").textContent).toContain("50 masih di antrean cetak");
+});
+
+test("review I-4 — Tandai Tercetak ditolak 409 berdetail objek: pesan teks, layar tidak runtuh", async () => {
+  const JOBQ = { ...JOB, status: "queued", kind: "rfid_tag", items: [{ item_id: "i1", seq: 1, roll_id: "r1", roll_no: "RL-001",
+    status: "pending", epc: "E2AA" }], manual_mark: { allowed: true, permission: "approve", reason: "" }, counts: { pending: 1 } };
+  mockGet.mockImplementation((url) => {
+    if (url === "/api/rfid/untagged-rolls") return ok({ rolls: [], total: 0 });
+    if (url === "/api/rfid/print-candidates") return ok({ rolls: [], truncated: true, limit: 500 });
+    if (url === "/api/rfid/print-jobs") return ok({ jobs: [JOBQ], total: 1 });
+    return ok(JOBQ);
+  });
+  mockPost.mockImplementation(() => Promise.reject({ response: { status: 409, data: { detail: {
+    code: "PRINTER_ACTIVE", message: "Printer RFID gudang ini aktif — biarkan printer mencetak." } } } }));
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  await act(async () => { $("rfid-job-rpj1").click(); });
+  await flush();
+  await act(async () => { $("rfid-job-printed").click(); });
+  await flush();
+  expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs/rpj1/mark-printed", { reason: "connector PC mati" });
+  expect($("rfid-print-error").textContent).toBe("Printer RFID gudang ini aktif — biarkan printer mencetak.");
+  expect($("rfid-print-panel")).not.toBeNull();
 });

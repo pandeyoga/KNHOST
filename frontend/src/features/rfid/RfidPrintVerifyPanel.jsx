@@ -22,10 +22,12 @@ import PrintRfidDialog from "./PrintRfidDialog";   // Paket A — konfirmasi seb
 import JobProgressHeader from "./JobProgressHeader";
 import { askReason } from "../../services/confirmService";
 import { canCurrent } from "../../config/roles";
+import { apiErrorText } from "../../utils/apiError";   // review I-4 — galat berbentuk objek (409 PRINTER_ACTIVE) jadi teks
 
 export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }) {
   const [candidates, setCandidates] = useState([]);
   const [tagged, setTagged] = useState([]);   // Paket B — roll ber-tag yang label RFID-nya belum dicetak
+  const [taggedMeta, setTaggedMeta] = useState(null);   // review M-11 — batas daftar "tag belum dicetak"
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [selected, setSelected] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -57,13 +59,14 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
       if (!turn.current()) return;
       setCandidates(u.data.rolls || []);
       setTagged(t.data.rolls || []);
+      setTaggedMeta({ truncated: !!t.data.truncated, limit: t.data.limit, count: (t.data.rolls || []).length });
       setJobs(j.data.jobs || []);
       setCandMeta(metaOf(u.data, (u.data.rolls || []).length));   // FIX-7 — jumlah sungguhan
       setJobMeta(metaOf(j.data, (j.data.jobs || []).length));
       setListSt({ loading: false, error: null });   // FIX-8 — keadaan daftar
     } catch (e) {
       if (!turn.current() || turn.quiet) return;
-      setError(e.response?.data?.detail || e.message); setListSt({ loading: false, error: e });
+      setError(apiErrorText(e, "Gagal memuat daftar cetak")); setListSt({ loading: false, error: e });
     } finally { turn.end(); }
   };
   const busyRef = useRef(false);
@@ -99,7 +102,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
         const next = [...jobs, ...(j.data.jobs || []).filter((x) => !seen.has(x.id))];
         setJobs(next); setJobMeta(metaOf(j.data, next.length));
       }
-    } catch (e) { setError(e.response?.data?.detail || e.message); } finally { setMoreBusy(""); }
+    } catch (e) { setError(apiErrorText(e, "Gagal memuat berikutnya")); } finally { setMoreBusy(""); }
   };
   useEffect(() => { load(); setSelected([]); setActiveJob(null); setSession(null); }, [whId, selectedEntity]); // eslint-disable-line
 
@@ -109,7 +112,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
     if (flashT.current) clearTimeout(flashT.current);
     flashT.current = setTimeout(() => setMsg(""), 3000);
   };
-  const fail = (e, f) => setError(e.response?.data?.detail || f);
+  const fail = (e, f) => setError(apiErrorText(e, f));
 
   const allCand = [...candidates, ...tagged];
   const canMark = (j) => !!j?.manual_mark?.allowed && canCurrent("wms", j.manual_mark.permission || "scan");
@@ -270,6 +273,10 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
               ))}
             </div>
           )}
+          {taggedMeta?.truncated && (
+            <p className="mt-1 text-[11px] text-[#8C4A00]" data-testid="rfid-print-tagged-limit">
+              Daftar "tag belum dicetak" dibatasi {taggedMeta.count} roll pertama — cetak bertahap; sisanya tampil sesudah
+              job ini dibuat (atau cetak dari dokumennya).</p>)}
           <ListLimitNote meta={candMeta} noun="roll" onMore={() => loadMore("cand")} loading={moreBusy === "cand"}
             testId="rfid-print-cand-limit" />
         </SectionCard>
