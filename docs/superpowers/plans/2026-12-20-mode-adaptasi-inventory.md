@@ -311,7 +311,7 @@ roll dari ERP dan C5. Semua angka tetap bersumber dari roll.
     - galat 409 berbentuk objek tampil sebagai teks;
     - sesudah posting tampil "Cetak surat jalan" dan daftar "Label sisa perlu dicetak ulang" dengan tombol per roll + "Cetak ulang semua".
 - [ ] **Step 2: Jalankan → gagal.** `CI=true yarn test --watchAll=false src/features/wms/manual` (di kontainer frontend uji).
-- [ ] **Step 3: Implementasi** mengikuti `04_POLA_UI.md`: daftar → formulir → rincian dalam DetailModal. Tujuan dari `adaptasi/status.tujuan_keluar`. Tab hanya untuk izin masing-masing.
+- [ ] **Step 3: Implementasi** mengikuti `04_POLA_UI.md`: daftar → formulir → rincian dalam DetailModal. Tujuan dari `adaptasi/status.tujuan_keluar`. Tab hanya untuk izin masing-masing. Rincian BKM memuat catatan kecil "Gate keluar RFID belum mengenali dokumen ini — bila gate aktif, lapor ke admin" (spec §6.2).
 - [ ] **Step 4: Jalankan → lulus**, ditambah jest berkas hub yang diubah.
 - [ ] **Step 5: Commit** `[ADAPTASI] P1c layar Barang Masuk/Keluar Manual`.
 
