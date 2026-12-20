@@ -171,11 +171,18 @@ def _kelompok(daftar: List[Dict[str, Any]], mutasi: Dict[str, Counter], tag: Cou
 BIDANG_SALDO = ("available_qty", "on_hand_qty", "roll_count", "on_hand_roll_count")
 
 
+def _angka(v: Any) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _isi_saldo(g: Dict[str, Any], bal: Optional[Dict[str, Any]], unit_beda: bool) -> None:
     """Saldo `inventory_balances` segmen ini sekarang, dan PERKIRAAN sesudah roll layak-hapus lenyap (saldo − Σ roll
     layak, yang semuanya `available`). Perkiraan memakai satuan roll apa adanya; `perkiraan_tak_pasti` bila satuan roll
     ≠ satuan dasar produk (saldo sebenarnya dihitung `rebuild_balance` dengan konversi)."""
-    now = {k: float((bal or {}).get(k) or 0) for k in BIDANG_SALDO}
+    now = {k: _angka((bal or {}).get(k)) for k in BIDANG_SALDO}
     qty = sum(g["qty_per_satuan"].values())
     g["saldo_sekarang"] = {k: round(v, 2) for k, v in now.items()}
     g["saldo_sesudah_perkiraan"] = {
@@ -229,7 +236,7 @@ async def cek() -> Dict[str, Any]:
     for g in per_gudang_pt:
         g["gudang_nama"], g["pt_nama"] = gudang.get(g["kunci"][0], g["kunci"][0]), pt.get(g["kunci"][1], g["kunci"][1])
     per_produk = _kelompok(layak, a["mutasi"], a["tag"], lot_kosong, seg_produk)
-    saldo = {(b["warehouse_id"], b["owner_entity_id"], b["product_id"]): b
+    saldo = {(b.get("warehouse_id"), b.get("owner_entity_id"), b.get("product_id")): b
              async for b in db.inventory_balances.find({}, {"_id": 0})}
     base_unit = {p["id"]: (p.get("base_unit") or "meter").lower()
                  async for p in db.products.find({}, {"_id": 0, "id": 1, "base_unit": 1})}
@@ -286,7 +293,7 @@ def _md(l: Dict[str, Any]) -> str:
          f"- Dijaga (bukan `initial`): **{s['dijaga_non_initial']}** — per asal: {s['dijaga_per_via']}", "",
          "## Per gudang", "", "| Gudang | Layak hapus | Dirujuk | Dijaga |", "|---|---:|---:|---:|"]
     b += [f"| {g['gudang_nama']} | {g['layak_hapus']} | {g['dirujuk']} | {g['dijaga']} |" for g in l["per_gudang"]]
-    b += ["", "## Per gudang dan PT (yang akan dihapus)", "",
+    b += ["", "## Per gudang dan PT (yang akan dihapus; saldo = hanya segmen berkandidat)", "",
           "| Gudang | PT | Roll | Qty | Mutasi | Tag | Lot kosong | Saldo tersedia sekarang → sesudah (perkiraan) | "
           "Saldo fisik sekarang → sesudah |", "|---|---|---:|---|---:|---:|---:|---|---|"]
     b += [f"| {g['gudang_nama']} | {g['pt_nama']} | {g['roll']} | {g['qty_per_satuan']} | {g['mutasi']} | {g['tag']} | "
@@ -404,8 +411,9 @@ async def terapkan(daftar: Dict[str, Any], backup_ok: bool, aktor: str = "skrip 
         entri = {"id": new_id("bsl"), "product_id": pid, "warehouse_id": wid, "owner_entity_id": oid, "roll_ids": ids,
                  "lot_ids": sorted({r["lot_id"] for r in rs if r.get("lot_id")}), "dibuat": datetime.now(timezone.utc).isoformat()}
         await db[JURNAL].insert_one(dict(entri))
-        for bagian in _potong(ids):
-            await db.inventory_rolls.delete_many({"id": {"$in": bagian}, **SARINGAN_HAPUS})
+        for bagian in _potong(rs):   # panjang juga diperiksa ulang: roll yang dipotong/berubah sesudah analisis dilewati
+            await db.inventory_rolls.delete_many({"$and": [SARINGAN_HAPUS, {"$or": [
+                {"id": r["id"], "length_remaining": r.get("length_remaining")} for r in bagian]}]})
         masih = set()
         for bagian in _potong(ids):
             masih |= {r["id"] async for r in db.inventory_rolls.find({"id": {"$in": bagian}}, {"_id": 0, "id": 1})}

@@ -219,3 +219,26 @@ async def test_terapkan_pulih_setelah_proses_mati(aplikasi, db, monkeypatch):
     assert await db.audit_logs.count_documents({"action": "bersihkan_stok_latihan"}) == 1
     h3 = await skrip.terapkan(daftar, True)               # ketiga kali: tidak ada yang berubah
     assert (h3["dihapus"], h3["dipulihkan_dari_jalan_sebelumnya"]) == (0, 0)
+
+
+async def test_panjang_berubah_saat_hapus_dilewati(aplikasi, db, monkeypatch):
+    await _isi(db)
+    asli = skrip.analisis
+
+    async def analisis_lalu_dipotong():
+        a = await asli()
+        await db.inventory_rolls.update_one({"id": "r_bersih1"}, {"$set": {"length_remaining": 60.0}})   # dipotong
+        return a
+    monkeypatch.setattr(skrip, "analisis", analisis_lalu_dipotong)
+    hasil = await skrip.terapkan({"roll_ids": ["r_bersih0", "r_bersih1", "r_bersih2"]}, True)
+    assert hasil["dihapus"] == 2 and hasil["berubah_saat_hapus"] == ["r_bersih1"]
+    assert await _rolls(db) >= {"r_bersih1"} and "r_bersih0" not in await _rolls(db)
+    assert await db.inventory_movements.count_documents({"roll_id": "r_bersih1"}) == 1
+
+
+async def test_saldo_rusak_tidak_membuat_cek_gagal(aplikasi, db):
+    await _isi(db)
+    await db.inventory_balances.insert_one({"product_id": PROD, "warehouse_id": WH, "owner_entity_id": PT,
+                                            "available_qty": "bukan angka"})
+    laporan = await skrip.cek()
+    assert laporan["per_produk"][0]["saldo_sekarang"]["available_qty"] == 0.0
