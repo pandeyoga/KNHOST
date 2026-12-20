@@ -159,13 +159,18 @@ async def test_A_preview_dokumen_tanpa_efek_printer_dan_pratinjau(db, klien, kep
     po_id = uid("po")
     await db.purchase_orders.insert_one({"id": po_id, "po_number": "PO-UJI-0456", "entity_id": KSC})
     rolls = [await roll(db, wh, KSC, po_id=po_id, roll_no=f"RL-AB-{n:03d}") for n in (3, 1, 2)]
-    await _tag(db, rolls[2], written_via="handheld_c72")                    # RL-AB-002 chip terbukti → dilewati
+    t2 = await _tag(db, rolls[2])                                           # RL-AB-002 chip terbukti (terbaca reader)
+    await db.rfid_reads.insert_one({"id": uid("rr"), "epc": t2["epc"], "source": "device", "timestamp": _jam(5),
+                                    "device_name": "GATE-IN"})
+    r_label = await roll(db, wh, KSC, po_id=po_id, roll_no="RL-AB-000")     # label RFID sudah tercetak (penanda tag)
+    await _tag(db, r_label, label_printed_at=_jam(60))
     sebelum = await _hitung(db)
     r = await klien.post("/api/rfid/print-jobs/preview", headers=kepala_admin, json={"source": f"po:{po_id}"})
     assert r.status_code == 200, r.text
     p = r.json()
     assert await _hitung(db) == sebelum                                     # tidak ada tag / EPC / job dibuat
     assert p["source_label"] == "PO PO-UJI-0456" and p["requested"] == 3
+    assert (p["doc_rolls"], p["total"], p["truncated"]) == (4, 3, False)   # review I-2: RL-AB-000 disaring di kueri
     assert [x["roll_no"] for x in p["rows"]] == ["RL-AB-001", "RL-AB-002", "RL-AB-003"]   # urutan dokumen (nomor roll)
     assert p["print_count"] == 2 and p["new_epc"] == 2 and p["write_epc"] == 0 and p["can_create"] is True
     assert p["skip_groups"][0]["code"] == "chip_terbukti" and p["skip_groups"][0]["roll_nos"] == ["RL-AB-002"]
