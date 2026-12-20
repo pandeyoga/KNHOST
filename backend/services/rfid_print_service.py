@@ -754,7 +754,7 @@ async def mark_registration_written(tag_ids: List[str], job: Dict[str, Any], act
     if not tag_ids:
         return 0
     res = await db.initial_registration_lines.update_many(
-        {"result.tag_id": {"$in": list(tag_ids)}, "tag_state": "pending_write"},
+        {"result.tag_id": {"$in": list(tag_ids), "$type": "string"}, "tag_state": "pending_write"},   # indeks parsial
         {"$set": {"tag_state": "written", "tag_written_by": actor or "Printer", "tag_written_at": now_iso(),
                   "tag_written_via": "print_job", "tag_written_job": job.get("id")}})
     return res.modified_count

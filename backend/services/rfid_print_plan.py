@@ -263,7 +263,8 @@ async def _chip_proofs(tags: Dict[str, Dict[str, Any]]) -> Tuple[Dict[str, str],
                 for e in set(s.get("proof_epcs") or []) & set(rest):
                     proven.setdefault(by_epc[e], "EPC terbaca C5/reader di sesi verifikasi")
     reg_read = {(ln.get("result") or {}).get("tag_id") async for ln in db.initial_registration_lines.find(
-        {"result.tag_id": {"$in": ids}, "tag_state": {"$ne": "pending_write"}}, {"_id": 0, "result.tag_id": 1})}
+        {"result.tag_id": {"$in": ids, "$type": "string"}, "tag_state": {"$ne": "pending_write"}},   # `$type` = indeks parsial
+        {"_id": 0, "result.tag_id": 1})}
     legacy = [t["id"] for t in tags.values() if t.get("status") == "active" and not t.get("epc_source")]
     audited = {a["entity_id"] async for a in db.audit_logs.find(
         {"action": "rfid_tag_encoded", "entity_id": {"$in": legacy}}, {"_id": 0, "entity_id": 1})} if legacy else set()
