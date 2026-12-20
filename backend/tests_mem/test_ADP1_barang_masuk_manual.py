@@ -293,6 +293,145 @@ async def test_kompensasi_menyisakan_roll_terpakai(klien, db, h, kepala_admin, m
     assert (await db.inventory_rolls.find_one({"id": ids[0]}))["status"] == "reserved"   # tidak ditimpa
 
 
+async def _jadi_gagal(klien, db, h, monkeypatch) -> Dict[str, Any]:
+    """Posting mati (2 dari 3 roll) + roll pertama keburu dicadangkan → batal atas posting basi → `posting_failed`."""
+    t = await _posting_mati(klien, db, h, monkeypatch)
+    d, ids = t["d"], t["ids"]
+    await db.inventory_rolls.update_one({"id": ids[0]}, {"$set": {
+        "status": "reserved", "reserved_ref": {"type": "sales_order", "id": "so_adp1_y", "number": "SO-UJI-2"}}})
+    await db.manual_receipts.update_one({"id": d["id"]}, {"$set": {"posting_beat_at": _lampau(30)}})
+    r = await klien.post(f"{URL}/{d['id']}/cancel", headers=h, json={})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ROLL_SUDAH_DIPAKAI", r.text
+    assert (await db.manual_receipts.find_one({"id": d["id"]}))["posting_failed"] is True
+    return t
+
+
+async def _mutasi_yatim(db, bmm_id: str) -> int:
+    movs = await db.inventory_movements.find({"source_doc_id": bmm_id}, {"_id": 0, "roll_id": 1}).to_list(50)
+    ada = {r["id"] async for r in db.inventory_rolls.find({"id": {"$in": [m["roll_id"] for m in movs]}}, {"id": 1})}
+    return sum(1 for m in movs if m["roll_id"] not in ada)
+
+
+async def test_ambil_alih_gagal_dilindungi_detak(klien, db, h, kepala_admin, monkeypatch):
+    """Posting `posting_failed` yang SEDANG diselesaikan pemanggil A tidak bisa diambil alih pemanggil B (post/cancel →
+    409): pengambilalihan mencabut `posting_failed`, A hanya dilindungi detaknya. A selesai dengan tepat 3 roll & 3 mutasi,
+    tanpa mutasi yatim."""
+    from services import roll_service
+    await _mode(klien, kepala_admin, True)
+    t = await _jadi_gagal(klien, db, h, monkeypatch)
+    d = t["d"]
+    asli, n = roll_service.create_inbound_roll, {"k": 0}
+    berhenti, lanjut = asyncio.Event(), asyncio.Event()
+
+    async def _jeda(*a, **kw):
+        out = await asli(*a, **kw)
+        n["k"] += 1
+        if n["k"] == 2:   # A berhenti di tengah putaran roll
+            berhenti.set()
+            await lanjut.wait()
+        return out
+    monkeypatch.setattr(roll_service, "create_inbound_roll", _jeda)
+    ta = asyncio.create_task(klien.post(f"{URL}/{d['id']}/post", headers=h))
+    try:
+        await asyncio.wait_for(berhenti.wait(), 30)
+        doc = await db.manual_receipts.find_one({"id": d["id"]}, {"_id": 0})
+        assert doc["posting_failed"] is False and "rolls_tertahan" not in doc and doc["posting_reclaimed"]["failed"]
+        rb = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+        assert rb.status_code == 409 and rb.json()["detail"]["code"] == "SUDAH_DIPOSTING", rb.text
+        rc = await klien.post(f"{URL}/{d['id']}/cancel", headers=h, json={})
+        assert rc.status_code == 409, rc.text
+    finally:
+        lanjut.set()
+        ra = await asyncio.wait_for(ta, 30)
+    monkeypatch.setattr(roll_service, "create_inbound_roll", asli)
+    assert ra.status_code == 200, ra.text
+    assert ra.json()["status"] == "posted" and ra.json()["roll_ids"] == t["ids"]
+    assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 3
+    assert await db.inventory_movements.count_documents({"source_doc_id": d["id"]}) == 3
+    assert await _mutasi_yatim(db, d["id"]) == 0
+
+
+async def test_ambil_alih_membetulkan_mutasi_yatim_dan_basi(klien, db, h, kepala_admin, monkeypatch):
+    """Posting tertinggal dengan mutasi `mov_<roll>` basi (qty tidak cocok) dan mutasi yatim (rollnya sudah tidak ada):
+    pengambilalihan mengganti yang basi dan menyapu yang yatim."""
+    await _mode(klien, kepala_admin, True)
+    t = await _posting_mati(klien, db, h, monkeypatch)
+    d, ids = t["d"], t["ids"]
+    await db.inventory_movements.update_one({"id": f"mov_{ids[0]}"}, {"$set": {"quantity": 999.0}})   # basi
+    await db.inventory_movements.insert_one({"id": "mov_roll_adp1_yatim", "movement_type": "manual_receipt",
+                                             "source_doc_id": d["id"], "roll_id": "roll_adp1_yatim", "quantity": 5})
+    await db.manual_receipts.update_one({"id": d["id"]}, {"$set": {"posting_beat_at": _lampau(15)}})
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    assert r.status_code == 200, r.text
+    movs = {m["id"]: m async for m in db.inventory_movements.find({"source_doc_id": d["id"]}, {"_id": 0})}
+    assert sorted(movs) == sorted(f"mov_{i}" for i in ids)
+    assert movs[f"mov_{ids[0]}"]["quantity"] == 10 and movs[f"mov_{ids[0]}"]["actor_name"]
+
+
+async def test_kompensasi_tertahan_diberitahukan_ke_pemanggil(klien, db, h, kepala_admin, monkeypatch):
+    """Posting yang diambil alih lalu gagal sementara ada roll terpakai: jawaban menyebut roll yang dibiarkan."""
+    from services import roll_service
+    await _mode(klien, kepala_admin, True)
+    t = await _jadi_gagal(klien, db, h, monkeypatch)
+    d = t["d"]
+    no1 = (await db.inventory_rolls.find_one({"id": t["ids"][0]}))["roll_no"]
+    asli = roll_service.create_inbound_roll
+
+    async def _rusak(*a, **kw):
+        raise RuntimeError("uji: gangguan saat menyelesaikan")
+    monkeypatch.setattr(roll_service, "create_inbound_roll", _rusak)
+    r = await klien.post(f"{URL}/{d['id']}/post", headers=h)
+    monkeypatch.setattr(roll_service, "create_inbound_roll", asli)
+    assert r.status_code == 500 and r.json()["detail"]["code"] == "POSTING_TERHENTI", r.text
+    assert no1 in r.json()["detail"]["message"] and "Posting lagi" in r.json()["detail"]["message"]
+    assert (await db.manual_receipts.find_one({"id": d["id"]}))["posting_failed"] is True
+    assert (await klien.post(f"{URL}/{d['id']}/post", headers=h)).status_code == 200
+
+
+async def test_tugas_dibatalkan_sungguhan_tetap_dikompensasi(db, h, klien, kepala_admin, monkeypatch):
+    """`task.cancel()` sungguhan di tengah putaran roll, lalu dibatalkan LAGI saat kompensasi berjalan: kompensasi
+    (tugas terpisah di balik shield, dirujuk kuat) tetap selesai."""
+    from services import manual_receipt_service as svc
+    from services import roll_service
+    await _mode(klien, kepala_admin, True)
+    wh, pid = await _gudang(db), await _produk(db)
+    d = await _draf(klien, h, _isi(wh, pid, lengths=[10, 20, 30]))
+    asli, asli_hitung, n = roll_service.create_inbound_roll, svc._hitung_ulang, {"k": 0}
+    berhenti, komp_mulai, komp_lanjut = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def _gantung_ketiga(*a, **kw):
+        n["k"] += 1
+        if n["k"] == 3:
+            berhenti.set()
+            await asyncio.Event().wait()   # menggantung sampai dibatalkan
+        return await asli(*a, **kw)
+
+    async def _hitung_tertahan(*a, **kw):
+        komp_mulai.set()
+        await komp_lanjut.wait()
+        return await asli_hitung(*a, **kw)
+    monkeypatch.setattr(roll_service, "create_inbound_roll", _gantung_ketiga)
+    monkeypatch.setattr(svc, "_hitung_ulang", _hitung_tertahan)
+    admin = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    tugas = asyncio.create_task(svc.post(d["id"], admin))
+    await asyncio.wait_for(berhenti.wait(), 30)
+    tugas.cancel()                                   # klien putus / server berhenti
+    await asyncio.wait_for(komp_mulai.wait(), 30)
+    tugas.cancel()                                   # dibatalkan lagi saat kompensasi berjalan
+    with pytest.raises(asyncio.CancelledError):
+        await tugas
+    assert svc._TUGAS_LATAR, "tugas kompensasi harus tetap dirujuk"
+    komp_lanjut.set()
+    await asyncio.wait_for(asyncio.gather(*list(svc._TUGAS_LATAR)), 30)
+    monkeypatch.setattr(roll_service, "create_inbound_roll", asli)
+    monkeypatch.setattr(svc, "_hitung_ulang", asli_hitung)
+    assert await db.inventory_rolls.count_documents({"acquired.ref_id": d["id"]}) == 0
+    assert await db.inventory_movements.count_documents({"source_doc_id": d["id"]}) == 0
+    doc = await db.manual_receipts.find_one({"id": d["id"]}, {"_id": 0})
+    assert doc["status"] == "draft" and doc["error"] and "posting_token" not in doc
+    assert (await klien.post(f"{URL}/{d['id']}/post", headers=h)).status_code == 200
+
+
 async def test_dibatalkan_di_tengah_tetap_dikompensasi(db, h, klien, kepala_admin, monkeypatch):
     """CancelledError (klien putus, server berhenti/dimuat ulang) = BaseException: kompensasi tetap jalan."""
     from services import manual_receipt_service as svc
