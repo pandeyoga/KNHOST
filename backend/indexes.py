@@ -965,6 +965,7 @@ async def ensure_performance_indexes() -> dict:
                 logger.warning("[indexes] %s.%s gagal: %s", collection, name, exc)
     summary = {"created": created, "existed": existed, "failed": failed}
     summary["bsk"] = await _ensure_bsk_indexes()   # BSK — indeks bernama Barang BS (`BSK_INDEXES`)
+    summary["rfid_ab"] = await _ensure_named_indexes(RFID_AB_INDEXES)   # review A–D I-3 — jalur cetak label RFID
     try:   # FIX-5 — index `id` & rujukan roll (juga dipanggil di awal bootstrap; idempoten)
         summary["id_index"] = await ensure_id_indexes()
     except Exception as exc:  # noqa: BLE001
@@ -1439,6 +1440,46 @@ BSK_INDEXES: List[Dict[str, Any]] = [
     {"collection": "bs_penghapusan", "name": "ix_hbs_status",
      "keys": [("entity_id", A), ("status", A), ("created_at", A)]},
 ]
+
+
+# Review A–D I-3 (20 Des 2026) — jalur cetak label RFID: cek antrean/bukti chip per tag & roll (`rfid_print_plan`),
+# baris pendaftaran per tag, dan roll per dokumen (tombol "Cetak label RFID" di PO/penerimaan/sesi/potong). Belum ada
+# indeks dengan kunci ini (diperiksa: `INDEX_SPECS.inventory_rolls`, `ROLL_REF_FIELDS`, indeks modul pendaftaran).
+# Rujukan roll parsial `$gt ""` (pola `ROLL_REF_FIELDS`): hanya roll yang punya rujukan itu masuk indeks.
+_REF = {"$gt": ""}
+RFID_AB_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "rfid_print_jobs", "name": "ix_rfidab_items_tag", "keys": [("items.tag_id", A)]},
+    {"collection": "rfid_print_jobs", "name": "ix_rfidab_items_roll", "keys": [("items.roll_id", A)]},
+    {"collection": "initial_registration_lines", "name": "ix_rfidab_reg_tag", "keys": [("result.tag_id", A)],
+     "partial": {"result.tag_id": {"$type": "string"}}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_po", "keys": [("po_id", A)], "partial": {"po_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_grn_task", "keys": [("grn_task_id", A)],
+     "partial": {"grn_task_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_inbound_task", "keys": [("inbound_task_id", A)],
+     "partial": {"inbound_task_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_qc_task", "keys": [("qc_task_id", A)],
+     "partial": {"qc_task_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_reg_session", "keys": [("registration.session_id", A)],
+     "partial": {"registration.session_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_parent_roll", "keys": [("parent_roll_id", A)],
+     "partial": {"parent_roll_id": _REF}},
+]
+
+
+async def _ensure_named_indexes(specs: List[Dict[str, Any]]) -> int:
+    """Indeks bernama tetap (non-unik, latar, idempoten): nama yang sudah ada dilewati; galat hanya dicatat."""
+    dibuat = 0
+    for it in specs:
+        coll = db[it["collection"]]
+        try:
+            if it["name"] in await coll.index_information():
+                continue
+            kw = {"partialFilterExpression": it["partial"]} if it.get("partial") else {}
+            await coll.create_index(list(it["keys"]), name=it["name"], background=True, **kw)
+            dibuat += 1
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[indexes] %s.%s gagal: %s", it["collection"], it["name"], exc)
+    return dibuat
 
 
 async def _ensure_bsk_indexes() -> int:
