@@ -922,6 +922,10 @@ ACTION_LABEL.update({f"nominal.{_k}": _NOMINAL_KELOMPOK[_k]["label"] for _k in _
 ACTION_LABEL.update({"inventory.override_grade": "Koreksi grade roll tanpa inspeksi",
                      "logistics.view_pickup_code": "Lihat kode ambil sendiri"})
 ACTION_LABEL.update({f"putus_sendiri.{_a['aksi']}": _a["label"] for _a in _KONTROL_AKSI})
+# ADAPTASI (spec 2026-12-20 mode adaptasi inventory §7) — izin mode adaptasi persediaan (`permissions_config.ADP_IZIN`).
+ACTION_LABEL.update({"inventory.manual_in": "Catat Barang Masuk Manual (mode adaptasi)",
+                     "inventory.manual_out": "Catat Barang Keluar Manual (mode adaptasi)",
+                     "inventory.correct_roll": "Ubah data roll (qty, lot, grade, rak)"})
 
 
 def clean_permissions(perms: Any) -> Dict[str, List[str]]:

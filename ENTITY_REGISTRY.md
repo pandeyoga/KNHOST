@@ -2480,16 +2480,17 @@ Key Fields:
 Collection:  inventory_movements
 Router:      routers/inventory.py
 Component:   InventoryStockView.jsx (tab Ledger)
-Movement Types:
-  initial_stock | inbound_receiving | outbound_dispatch |
-  transfer_out | transfer_in | cycle_count_adjustment | reservation | release_reservation
-  [PROPOSED KN_15] + ownership_transfer_out | ownership_transfer_in (inter-company, owner berubah)
-  [PROPOSED KN_15] + remnant_created | quarantine_in | quarantine_out | scrap
-Key Fields:
-  id, product_id, warehouse_id, movement_type, quantity, unit,
-  batch, lot, roll_id, source_document, timestamp
-  [PROPOSED KN_15] + owner_entity_id (wajib), roll_id (FK inventory_rolls),
-                     from_owner_entity_id & to_owner_entity_id (utk ownership_transfer)
+Movement Types: SATU katalog — backend/services/movement_catalog.py (MOVEMENT_TYPES: label, arah
+  masuk|keluar|pindah|non_fisik, fisik), dibaca layar lewat GET /api/inventory/movement-types
+  (frontend useMovementTypes). Jenis baru WAJIB didaftarkan di katalog (uji test_ADP0_katalog_mutasi).
+  ADAPTASI: manual_receipt (+) · manual_issue (−) · roll_correction (±/0); pindah rak = putaway.
+Key Fields (penulis baku services/movement_service.record_movement, ADAPTASI P0):
+  id, movement_type, quantity (bertanda, satuan dasar), unit, product_id, warehouse_id, owner_entity_id,
+  roll_id, qty_rolls, lot, lot_id, batch, source_document (nomor manusia), source_doc_type, source_doc_id,
+  actor_id, actor_name, from_/to_warehouse_id, from_/to_bin_id, from_/to_bin_code, from_/to_lot,
+  reason, adaptasi, timestamp, book_date (tanggal buku WIB, PK-37)
+  Penulis lama: field lama tetap (by/created_by/notes/direction/ref_type/ref_id; ownership_transfer:
+  from_owner_entity_id & to_owner_entity_id) — laporan menormalkan saat dibaca.
 
 ⚠️ APPEND-ONLY — tidak pernah update/delete movement yang sudah ada
 ⚠️ JANGAN BUAT: stock_history, gerakan_stok, stock_log

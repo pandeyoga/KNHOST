@@ -280,6 +280,11 @@ for _r, _tambah in _pc.BSK4_DEFAULT_PAIRS.items():
 for _r, _tambah in _pc.RQC_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# ADAPTASI P0 (spec 2026-12-20 mode adaptasi inventory §7) — `inventory.manual_in/manual_out/correct_roll`: pemegang
+# `inventory.update` hari ini + Admin, Finance ditulis eksplisit (`permissions_config.ADP_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.ADP_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

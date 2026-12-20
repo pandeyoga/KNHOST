@@ -42,6 +42,32 @@ async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any
     return await roll_timeline(roll_id, resolve_scope_ids(ctx, None))
 
 
+@router.get("/inventory/movement-types")
+async def movement_types(request: Request) -> Dict[str, Any]:
+    """ADAPTASI P0 — katalog jenis mutasi tunggal (`services/movement_catalog.py`) untuk layar: label, arah, fisik.
+    `status_fisik` = status roll yang dihitung saldo fisik gudang (B-6)."""
+    await require_permission(request, "inventory", "view")
+    from services import movement_catalog as mc
+    return {"types": [{"code": k, "label": v["label"], "arah": v["arah"], "fisik": v["fisik"]}
+                      for k, v in mc.MOVEMENT_TYPES.items()],
+            "status_fisik": list(mc.status_fisik())}
+
+
+@router.get("/inventory/adaptasi/status")
+async def adaptasi_status(request: Request) -> Dict[str, Any]:
+    """ADAPTASI — mode adaptasi PT konteks, izin mode adaptasi pengguna, dan tujuan Barang Keluar Manual.
+    Dipakai layar untuk menampilkan menu BMM/BKM dan tombol Ubah data roll (ERP/C5)."""
+    actor = await require_permission(request, "inventory", "view")
+    from dependencies import has_permission
+    from services import adaptasi_service as adp
+    eid = (await entity_ctx(request)).active_entity_id or ""
+    return {"aktif": await adp.mode_aktif(eid), "entity_id": eid,
+            "izin": {"manual_in": await has_permission(actor, "inventory", "manual_in"),
+                     "manual_out": await has_permission(actor, "inventory", "manual_out"),
+                     "correct_roll": await has_permission(actor, "inventory", "correct_roll")},
+            "tujuan_keluar": await adp.tujuan_keluar(eid)}
+
+
 @router.get("/inventory/rolls/{roll_id}/cost-history")
 async def roll_cost_history_endpoint(roll_id: str, request: Request) -> Dict[str, Any]:
     """RIWAYAT NILAI (HPP) satu roll — siapa mengubahnya, kapan, dan atas dasar apa.

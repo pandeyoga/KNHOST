@@ -161,6 +161,7 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "customer_verify": ("customer.verify",),             # PLB-T9 — pintu `POST /customers/{id}/verification/decide`
 }
 _IZIN["hapus_bs"] = ("bs.approve",)   # BSK — pintu `POST /api/bs/penghapusan/{id}/putuskan`
+_IZIN["barang_keluar_manual"] = ("inventory.manual_out",)   # ADAPTASI — pintu posting Barang Keluar Manual
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
     # sebagai PEMERIKSA izin, padahal katalog ini hanya menyebut siapa pemegangnya.
@@ -171,7 +172,11 @@ for _x in KONTROL_AKSI:
 #: jujur (tanpa titik pasang = belum ada pembaca). Tugas yang memasang titiknya (`_TITIK`) menghapus barisnya di sini.
 #: Kas & Bank 3 Tugas 3 — `selisih_kas` dipasang (`services/cash_count_service.py:setujui`).
 #: Kas & Bank 4 Tugas 3 — `pindah_uang_muka_pemasok` dipasang (`services/supplier_advance_cutover_service.py:setujui`).
-_BELUM_DIPASANG: Dict[str, str] = {}
+#: ADAPTASI P0 — `barang_keluar_manual` terdaftar lebih dulu (kontrak antar-paket); tugas posting BKM (rencana Task 2)
+#: memasang titiknya di `_TITIK` lalu menghapus barisnya di sini.
+_BELUM_DIPASANG: Dict[str, str] = {
+    "barang_keluar_manual": "Belum dipakai: pencatatan Barang Keluar Manual (mode adaptasi) sedang dibangun.",
+}
 
 # KF-T4 — sub-judul di Pengaturan (≤ 14 kunci per sub-judul): bagian layar dipecah bila lebih besar.
 _SUB_JUDUL: Dict[str, Tuple[str, ...]] = {
@@ -358,6 +363,7 @@ _BERTANGGAL: Dict[str, bool] = {
     "customer_verify": False,   # PLB-T9 — dinilai saat keputusan verifikasi, bukan pada tanggal toko didaftarkan
 }
 _BERTANGGAL["hapus_bs"] = False   # BSK — dinilai saat diajukan (potret) dan saat diputus, bukan pada tanggal dokumen
+_BERTANGGAL["barang_keluar_manual"] = False   # ADAPTASI — dinilai saat BKM diposting, bukan pada tanggal dokumen
 
 
 def _konvensi(aksi: str) -> Dict[str, Any]:

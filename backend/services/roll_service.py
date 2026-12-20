@@ -2324,6 +2324,11 @@ def _norm_grade(raw: Any) -> str:
     return dr.normalize_grade(raw)["value"] or "A"
 
 # ─── INBOUND ROLL & CYCLE-COUNT ADJUSTMENT (roll-based, SSOT-safe) ────────────
+#: ADAPTASI P0 — kunci `movement_meta` yang diterima `create_inbound_roll` (diteruskan ke `record_movement`).
+_INBOUND_MOVEMENT_META = frozenset({"source_document", "source_doc_type", "source_doc_id", "actor", "reason",
+                                    "adaptasi"})
+
+
 async def create_inbound_roll(
     product_id: str, warehouse_id: str, owner_entity_id: str, quantity: float, *,
     lot: str = "", batch: str = "", bin_id: Optional[str] = None, unit: Optional[str] = None,
@@ -2336,9 +2341,16 @@ async def create_inbound_roll(
     lot_status: str = "",
     roll_id: str = "",
     grade_paksa: bool = False,   # BSK — True: `grade` pemanggil dipakai, bukan grade master (baris terima makloon BS)
+    movement_type: str = "",
+    movement_meta: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Buat 1 roll `available` (SSOT) + movement + rebuild balance.
     Dipakai inbound manual (/wms/tasks) & surplus cycle-count — MENGGANTIKAN $inc balance.
+
+    ADAPTASI P0 (B-7) — mutasinya (tetap SATU per roll) ditulis lewat `movement_service.record_movement`.
+      - `movement_type` kosong = perilaku lama: jenis mutasi = `acquired_via` (bawaan `manual_inbound`).
+      - `movement_meta` (opsional): `source_document` (nomor manusia; kosong = `ref_id`), `source_doc_type`,
+        `source_doc_id`, `actor` ({id, name}), `reason`, `adaptasi`. Kunci lain → `ValueError` sebelum roll lahir.
 
     M2 (Makloon) — parameter opsional additive:
       - is_remnant: tandai roll sebagai barang sisa (byproduct) kembali ke KN.
@@ -2352,6 +2364,14 @@ async def create_inbound_roll(
       - `lot_source`/`lot_source_ref`/`parent_lot_ids` membentuk genealogi (mis.
         output makloon = anak dari lot bahan).
     """
+    meta = dict(movement_meta or {})
+    asing = sorted(set(meta) - _INBOUND_MOVEMENT_META)
+    if asing:
+        raise ValueError(f"movement_meta tidak dikenal: {', '.join(asing)}")
+    movement_type = movement_type or acquired_via
+    from services.movement_catalog import MOVEMENT_TYPES
+    if movement_type not in MOVEMENT_TYPES:   # sama dengan penolakan record_movement, tetapi SEBELUM roll lahir
+        raise ValueError(f"Jenis mutasi '{movement_type}' belum terdaftar di services/movement_catalog.py")
     prod = await db.products.find_one({"id": product_id}, {"_id": 0}) or {}
     lot = lot or await _lot_for_segment(product_id, warehouse_id)
     from services import lot_service as _lots
@@ -2400,17 +2420,17 @@ async def create_inbound_roll(
         "created_by": created_by, "created_by_name": created_by,
     }
     await db.inventory_rolls.insert_one(dict(roll))
-    mov = {
-        "id": f"mov_{roll['id']}" if roll_id else new_id("mov"), "product_id": product_id, "warehouse_id": warehouse_id,
-        "owner_entity_id": owner_entity_id, "movement_type": acquired_via,
-        "quantity": round(float(quantity), 2), "unit": prod.get("base_unit") or unit or "meter",
-        "lot": _lot_doc["lot_number"], "lot_id": _lot_doc["id"],
-        "batch": batch, "roll_id": roll["id"],
- # FASE U — satu baris mutasi menunjuk SATU roll fisik.
- "qty_rolls": (1 if roll["id"] else None),
-        "source_document": ref_id, "timestamp": now_iso(),
-    }
-    await db.inventory_movements.update_one({"id": mov["id"]}, {"$setOnInsert": mov}, upsert=True)
+    # ADAPTASI P0 (B-7) — satu mutasi per roll lewat penulis baku; id tetap bila `roll_id` diberikan (retry idempoten).
+    # FASE U — satu baris mutasi menunjuk SATU roll fisik (`qty_rolls` = 1 diisi penulis baku).
+    from services.movement_service import record_movement
+    await record_movement(
+        movement_type=movement_type, quantity=round(float(quantity), 2),
+        unit=prod.get("base_unit") or unit or "meter", product_id=product_id, warehouse_id=warehouse_id,
+        owner_entity_id=owner_entity_id, roll_id=roll["id"], lot=_lot_doc["lot_number"], lot_id=_lot_doc["id"],
+        batch=batch, source_document=meta.get("source_document") or ref_id,
+        source_doc_type=meta.get("source_doc_type", ""), source_doc_id=meta.get("source_doc_id", ""),
+        actor=meta.get("actor"), reason=meta.get("reason", ""), adaptasi=bool(meta.get("adaptasi")),
+        movement_id=f"mov_{roll['id']}" if roll_id else "")
     await _lots.recompute(_lot_doc["id"])
     await rebuild_balance(product_id, warehouse_id, owner_entity_id)
     return roll

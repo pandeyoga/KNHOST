@@ -1489,3 +1489,18 @@ for _role, _mods in RQC_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# ADAPTASI (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §6.2, §6.5, §7) — tiga izin
+# mode adaptasi persediaan: `inventory.manual_in` (Barang Masuk Manual), `inventory.manual_out` (Barang Keluar Manual),
+# `inventory.correct_roll` (Ubah data roll dari ERP/C5). Penerima bawaan = peran yang hari ini memegang
+# `inventory.update` (Admin, Manajer, Finance lewat K-FIN-01, Gudang, Admin Gudang) — ditulis eksplisit karena blok ini
+# sesudah blok K-FIN-01. Pemeriksa: `GET /api/inventory/adaptasi/status` (bendera izin) dan endpoint BMM/BKM/koreksi.
+# Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+ADP_IZIN = ("manual_in", "manual_out", "correct_roll")
+ADP_DEFAULT_PAIRS = {r: {"inventory": ADP_IZIN} for r in ("admin", "manager", "finance", "warehouse", "warehouse_admin")}
+for _role, _mods in ADP_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

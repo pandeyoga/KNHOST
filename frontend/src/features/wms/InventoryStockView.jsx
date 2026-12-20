@@ -17,7 +17,8 @@ import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import FormModal from "../../components/FormModal";
 import LineFilter from "../../components/LineFilter";   // FASE L
-import { formatQty, MOV_TYPE_OPTIONS, movTypeLabel } from "./inventory/inventoryConstants";
+import { formatQty } from "./inventory/inventoryConstants";
+import useMovementTypes, { movementTypeOptions } from "./inventory/useMovementTypes";   // ADAPTASI P0 — katalog server
 import InventorySummaryCards from "./inventory/InventorySummaryCards";
 import InitialStockForm from "./inventory/InitialStockForm";
 import OpeningCostAlert from "./inventory/OpeningCostAlert";
@@ -93,6 +94,9 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
   const [tab, setTab]                 = useState("balances"); // balances | rolls | ledger
   // FASE F (US11) — penyaring jenis mutasi pada tab Mutasi (label Indonesia, bukan kode).
   const [movTypeFilter, setMovTypeFilter] = useState("");
+  // ADAPTASI P0 — label & pilihan jenis mutasi dari katalog server (`GET /inventory/movement-types`).
+  const { types: movTypes, label: movTypeLabel } = useMovementTypes();
+  const movTypeOptions = useMemo(() => movementTypeOptions(movTypes), [movTypes]);
   // Pegging (Sub-fase 1.7)
   const [pegRoll, setPegRoll]         = useState(null);   // roll yang sedang dibuka di modal
   const [pegBusyId, setPegBusyId]     = useState(null);   // roll yang sedang di-unpeg
@@ -187,7 +191,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
     // (satu baris mutasi = satu roll bila `roll_id` terisi), jadi versi root helper.
     ...qtyDualRootCsvColumns({ measureHeader: "Jumlah" }),
     { header: "Dokumen", get: (m) => m.source_document_label || m.source_document || "" },
-  ], [balances]);
+  ], [balances, movTypeLabel]);
 
   const handleRefresh = () => {
     fetchBalances();
@@ -417,7 +421,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
           <div className="w-[240px]">
             <KNSelect data-testid="ledger-type-filter" className="field !h-8 !text-[11.5px]"
               value={movTypeFilter} onValueChange={setMovTypeFilter}
-              options={MOV_TYPE_OPTIONS} placeholder="Semua jenis mutasi" />
+              options={movTypeOptions} placeholder="Semua jenis mutasi" />
           </div>
           <button type="button" data-testid="ledger-quick-sample"
             onClick={() => setMovTypeFilter(movTypeFilter === "sample_issue" ? "" : "sample_issue")}

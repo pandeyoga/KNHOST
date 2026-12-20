@@ -321,7 +321,10 @@
     "approve_value",
     "pegging",
     "configure",
-    "override_grade"
+    "override_grade",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
@@ -578,7 +581,8 @@
     "reimbursement",
     "uang_muka_pemasok_langsung",
     "customer_verify",
-    "hapus_bs"
+    "hapus_bs",
+    "barang_keluar_manual"
    ],
    "qc": [
     "view",
@@ -1143,7 +1147,10 @@
     "update",
     "pegging",
     "configure",
-    "override_grade"
+    "override_grade",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
@@ -1806,7 +1813,10 @@
     "update",
     "pegging",
     "configure",
-    "override_grade"
+    "override_grade",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
@@ -3025,7 +3035,10 @@
     "view",
     "cycle_count",
     "update",
-    "pegging"
+    "pegging",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
@@ -3214,7 +3227,10 @@
     "cycle_count",
     "approve_count",
     "update",
-    "pegging"
+    "pegging",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
