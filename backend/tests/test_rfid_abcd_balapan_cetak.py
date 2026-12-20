@@ -112,6 +112,13 @@ def _assert_round(roll_ids, res):
         assert roll["rfid_tag_id"] == live[0]["id"]
     total = sum(len(r.json().get("items") or []) for r in res if r.status_code == 200)
     assert total == len(roll_ids), total                               # tiap roll tepat satu label di antrean
+    for r in res:   # review N2-5 — roll yang kalah DILEWATI dengan sebab terlihat (bukan 400 menggagalkan seluruh job)
+        if r.status_code == 200:
+            body = r.json()
+            got = {i["roll_id"] for i in body.get("items") or []} | {s["roll_id"] for s in body.get("skipped") or []
+                                                                     if s.get("roll_id") in roll_ids}
+            assert got == set(roll_ids), body.get("skipped")
+            assert all(s.get("reason") for s in body.get("skipped") or [])
 
 
 @pytest.mark.parametrize("putaran", range(10))
