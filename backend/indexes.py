@@ -1463,6 +1463,15 @@ RFID_AB_INDEXES: List[Dict[str, Any]] = [
      "partial": {"registration.session_id": _REF}},
     {"collection": "inventory_rolls", "name": "ix_rfidab_parent_roll", "keys": [("parent_roll_id", A)],
      "partial": {"parent_roll_id": _REF}},
+    # Review ulang I-3/N-2/N-4 — daftar "tag belum dicetak" (penanda positif `label_pending`, dipasang `encode_tag`),
+    # pesanan tag job cetak (sapuan pesanan basi & pelepasan per job), batch terakhir per handheld (`find_one` per
+    # perangkat berhenti di dokumen pertama; `scope` ada di kunci).
+    {"collection": "rfid_tags", "name": "ix_rfidab_label_pending",
+     "keys": [("owner_entity_id", A), ("warehouse_id", A), ("encoded_at", A)], "partial": {"label_pending": True}},
+    {"collection": "rfid_tags", "name": "ix_rfidab_print_job", "keys": [("print_job_id", A)],
+     "partial": {"print_job_id": {"$type": "string"}}},
+    {"collection": "handheld_requests", "name": "ix_rfidab_hh_batch",
+     "keys": [("device_id", A), ("scope", A), ("created_at", D)]},
 ]
 
 
