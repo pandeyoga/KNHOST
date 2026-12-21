@@ -19,6 +19,17 @@ import { SearchInput } from "../../../components/ListPageParts";
 import { usePagedList } from "../../../hooks/usePagedList";
 import { formatQty } from "../../../utils/formatters";
 
+//: INV-UI-07 — Unduh CSV kolom-layar (selain Excel lewat `exportSpec`): seluruh roll hasil saringan, bukan hanya halaman ini.
+const CSV_KOLOM = [
+  { key: "roll_no", header: "Roll" },
+  { key: "sku", header: "SKU" },
+  { key: "product_name", header: "Barang" },
+  { header: "Lot", get: (r) => r.dye_lot || r.lot || "" },
+  { key: "bin_code", header: "Rak" },
+  { key: "length_remaining", header: "Panjang", type: "num" },
+  { key: "unit", header: "Satuan" },
+];
+
 export default function RollStockPicker({ warehouseId, entityId, products = [], sudahAda, onTambah, onClose }) {
   const [produk, setProduk] = useState("");
   const [rak, setRak] = useState("");
@@ -100,6 +111,7 @@ export default function RollStockPicker({ warehouseId, entityId, products = [], 
       {!paged.error && paged.total > 0 && (
         <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
           loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="bkl-pick-pager" label="roll"
+          exportConfig={{ columns: CSV_KOLOM, rows, fetchAll: paged.fetchAll, filename: "roll-tersedia" }}
           exportSpec={{ dataset: "inventory_rolls", label: "roll-tersedia", search: cari,
             filters: [["status", "eq", "available"], ["warehouse_id", "eq", warehouseId],
               ["product_id", "eq", produk], ["bin_id", "eq", rak]] }} />
