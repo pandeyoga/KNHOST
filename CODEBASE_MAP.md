@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 24f98dda pada 2026-12-21 -->
+<!-- Dihasilkan dari commit: a6fc02b2 pada 2026-12-21 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -203,7 +203,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `goods_receipts.py` | 39 | 333 | `/goods-receipts`, `/goods-receipts/arrival`, `/goods-receipts/arrival-candidates`, `/goods-receipts/dn-profiles`, `/goods-receipts/dn-profiles/{partner_id}`, `/goods-receipts/doc-variance` … |
 | `gr_ir.py` | 2 | 47 | `/finance/gr-ir`, `/finance/gr-ir/{po_id}/clear` |
 | `grade_master.py` | 4 | 62 | `/master/grades`, `/master/grades/{code}`, `/master/grades/{code}/active` |
-| `handheld.py` | 33 | 557 | `/batches`, `/device/config`, `/devices`, `/devices/{device_id}/activity`, `/devices/{device_id}/enable`, `/devices/{device_id}/profile` … |
+| `handheld.py` | 33 | 558 | `/batches`, `/device/config`, `/devices`, `/devices/{device_id}/activity`, `/devices/{device_id}/enable`, `/devices/{device_id}/profile` … |
 | `home.py` | 5 | 122 | `/admin`, `/finance`, `/manager`, `/sales`, `/warehouse` |
 | `hr.py` | 15 | 541 | `/hr/employees`, `/hr/employees/me`, `/hr/employees/{employee_id}`, `/hr/employees/{employee_id}/360`, `/hr/org-units`, `/hr/org-units/tree` … |
 | `hr_analytics.py` | 1 | 23 | `/hr/analytics/summary` |
@@ -241,8 +241,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `makloon_orders.py` | 33 | 597 | `/makloon-orders`, `/makloon-orders/chain-check`, `/makloon-orders/claims`, `/makloon-orders/claims/stats`, `/makloon-orders/estimate`, `/makloon-orders/plan-from-route` … |
 | `makloon_wip.py` | 7 | 133 | `/makloon-wip`, `/makloon-wip/rantai-artikel/{product_id}`, `/makloon-wip/rantai/{mko_id}`, `/makloon-wip/{mko_id}/progress`, `/makloon-wip/{mko_id}/progress/{note_id}/lampiran/{att_id}`, `/makloon-wip/{mko_id}/steps/{seq}/progress` … |
 | `makloons.py` | 6 | 142 | `/makloons`, `/makloons/{makloon_id}`, `/makloons/{makloon_id}/scorecard` |
-| `manual_issue.py` | 7 | 164 | `/inventory/manual-issues`, `/inventory/manual-issues/roll-lookup`, `/inventory/manual-issues/{issue_id}`, `/inventory/manual-issues/{issue_id}/cancel`, `/inventory/manual-issues/{issue_id}/post` |
-| `manual_receipt.py` | 6 | 174 | `/inventory/manual-receipts`, `/inventory/manual-receipts/{receipt_id}`, `/inventory/manual-receipts/{receipt_id}/cancel`, `/inventory/manual-receipts/{receipt_id}/post` |
+| `manual_issue.py` | 7 | 169 | `/inventory/manual-issues`, `/inventory/manual-issues/roll-lookup`, `/inventory/manual-issues/{issue_id}`, `/inventory/manual-issues/{issue_id}/cancel`, `/inventory/manual-issues/{issue_id}/post` |
+| `manual_receipt.py` | 6 | 179 | `/inventory/manual-receipts`, `/inventory/manual-receipts/{receipt_id}`, `/inventory/manual-receipts/{receipt_id}/cancel`, `/inventory/manual-receipts/{receipt_id}/post` |
 | `marketing.py` | 35 | 576 | `/marketing/accounts`, `/marketing/accounts/{aid}`, `/marketing/analytics`, `/marketing/assets`, `/marketing/calendar.pdf`, `/marketing/campaigns` … |
 | `master_governance.py` | 14 | 151 | `/master-governance/batches`, `/master-governance/batches/{batch_id}/rollback`, `/master-governance/cleanup/apply`, `/master-governance/cleanup/batches`, `/master-governance/cleanup/batches/{batch_id}`, `/master-governance/cleanup/batches/{batch_id}/rollback` … |
 | `movement_report.py` | 3 | 68 | `/inventory/movement-report/rows`, `/inventory/movement-report/summary`, `/inventory/stock-card` |
@@ -498,7 +498,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `doc_numbering_service.py` | 466 | doc_numbering_service.py — format nomor dokumen yang berlaku (unit KP-T5, KP-12). |
 | `doc_posting_claim.py` | 310 | ADAPTASI — mesin POSTING DOKUMEN BER-KLAIM yang dipakai bersama Barang Masuk Manual (`manual_receipt_service`) |
 | `doc_print_inventory.py` | 314 | doc_print_inventory.py — INVENTARIS jenis dokumen bernomor × registri cetak × mesin cetak (G3-D, paket N3-a). |
-| `doc_refs_service.py` | 1231 | FASE G-4 — **RELASI DOKUMEN TERSIMPAN** (`refs[]` dua arah) + Jejak Dokumen. |
+| `doc_refs_service.py` | 1241 | FASE G-4 — **RELASI DOKUMEN TERSIMPAN** (`refs[]` dua arah) + Jejak Dokumen. |
 | `document_relations_service.py` | 294 | EPIC 6 — Document Relations / Process Timeline service. |
 | `dual_control.py` | 405 | KF-T6 — satu pembantu untuk kontrol "harus dua orang" (`docs/blueprint/unit/KF-T6.md`, `02_STANDAR.md` §2.3). |
 | `dual_qty_service.py` | 318 | FASE U — DUA SATUAN (jumlah roll + ukuran) · satu pintu untuk semua dokumen. |
@@ -515,7 +515,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `expense_bill_service.py` | 917 | G4-C (VB-2, rancangan vendor biaya §5.4; keputusan F1, F3, F6, M7 a, O0-1) — TAGIHAN BIAYA tanpa PO. |
 | `expense_vendor_service.py` | 265 | G4-C (VB-1, rancangan vendor biaya §5.1, keputusan F2–F4, M17) — master VENDOR NON-PRODUK (pemasok biaya). |
 | `export_engine.py` | 821 | L11 LN-110/LN-113 — mesin Pusat Export: validasi kolom/filter, kueri ber-scope, join to-one, |
-| `export_registry.py` | 470 | L11 LN-110 — registry dataset bisnis untuk Pusat Export. |
+| `export_registry.py` | 473 | L11 LN-110 — registry dataset bisnis untuk Pusat Export. |
 | `export_registry_more.py` | 388 | L11 lanjutan — dataset tambahan: analitik Finance (LN-111), rapor staf (LN-112), dan pemetaan sisa koleksi bis |
 | `export_registry_wms.py` | 81 | FIX-4 (audit WMS-RFID 9 Nov 2026 · EXP-01/EXP-05 · K-B4-07 · K-B3b-04) — dataset Pusat Export untuk dokumen |
 | `export_schedule.py` | 105 | L11 — Export terjadwal: template berjalan mingguan/bulanan dengan identitas & hak PEMILIK saat itu. |
@@ -554,7 +554,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `grir_service.py` | 251 | PK-28 (IV-03) — daftar sisa GR/IR per PO (Hutang › GR/IR) dan kliring sisa yang tidak akan tertagih. |
 | `grn_state.py` | 61 | FIX-6 — TABEL TRANSISI status Kedatangan Barang / GRN (`goods_receipts`). |
 | `group_partner_service.py` | 305 | FASE E-7 (E7.2 + E7.7) — **PAGAR "LAWAN TRANSAKSI TERNYATA PT SENDIRI"**. |
-| `handheld_core.py` | 427 | PREP-G — inti API handheld Chainway C72: identitas perangkat + sesi operator + cakupan lokasi + profil. |
+| `handheld_core.py` | 430 | PREP-G — inti API handheld Chainway C72: identitas perangkat + sesi operator + cakupan lokasi + profil. |
 | `handheld_devices.py` | 213 | PREP-G — registri perangkat handheld C72 (admin): buat, terbitkan/rotasi key, cabut, aktifkan, profil, jejak p |
 | `handheld_makloon.py` | 292 | GRG-T5 — jenis tugas handheld C5 `outbound_makloon` ("Keluar · Makloon"): cek muat daftar kirim bahan makloon |
 | `handheld_presence.py` | 59 | Penanda "sedang dikerjakan" per dokumen handheld. |
@@ -651,8 +651,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `makloon_roll_saran.py` | 190 | GRG-T2 — saran roll UTUH untuk kirim bahan ke mitra makloon |
 | `makloon_service.py` | 185 | M1 — Makloon service: Makloon 360 + scorecard proses (dari data nyata). |
 | `makloon_wip_service.py` | 1042 | G2-F (MK-4 dimajukan) — stok WIP di mitra makloon: tenggat langkah, catatan progres, posisi di mitra, rantai l |
-| `manual_issue_service.py` | 717 | ADAPTASI P1b — Barang Keluar Manual (BKL, `manual_issues`; spec |
-| `manual_receipt_service.py` | 547 | ADAPTASI P1a — Barang Masuk Manual (BMM, `manual_receipts`; spec |
+| `manual_issue_service.py` | 718 | ADAPTASI P1b — Barang Keluar Manual (BKL, `manual_issues`; spec |
+| `manual_receipt_service.py` | 548 | ADAPTASI P1a — Barang Masuk Manual (BMM, `manual_receipts`; spec |
 | `marketing_cost_service.py` | 345 | COMM-04 (keputusan PG04) — realisasi biaya kampanye marketing → jurnal Beban Pemasaran. |
 | `marketing_ext.py` | 314 | marketing_ext.py — Marketing lanjutan: master Akun Sosmed per badan usaha, dashboard analitik |
 | `marketing_service.py` | 387 | marketing_service.py — Sosial Media & Konten: kampanye, kalender/perencana post, lampiran, |
@@ -667,7 +667,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `mdq_cut_service.py` | 114 | L04 LN-042 — POTONG MD QUALITY (default 0,25 yard) sebagai MUTASI PEMAKAIAN tersendiri. |
 | `movement_catalog.py` | 156 | ADAPTASI P0 (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §5 butir 3, §6.1) — |
 | `movement_label_service.py` | 334 | movement_label_service — nomor dokumen yang LAYAK DIBACA pada mutasi stok. |
-| `movement_report_service.py` | 748 | ADAPTASI P2 (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §6.3, §6.8 B-6) — |
+| `movement_report_service.py` | 782 | ADAPTASI P2 (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §6.3, §6.8 B-6) — |
 | `movement_service.py` | 72 | ADAPTASI P0 (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §5 butir 2, §6.1) — |
 | `nilai_pengaturan.py` | 25 | KF-T7 — pembaca SATU nilai pengaturan untuk mesin; galat baca = bawaan registry (`02_STANDAR.md` §2.2, KF-06). |
 | `nominal.py` | 589 | G3-C — REDAKTOR NOMINAL satu pintu (permintaan pemilik 29 Nov; keputusan M36–M42). |
@@ -791,7 +791,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `rfid_ingest_service.py` | 354 | FASE R3 — Device Ingest API (kontrak hardware: gate Chainway UR300 / handheld / |
 | `rfid_label_template.py` | 575 | PREP-F — templat label RFID 70 × 22 mm untuk printer Chainway CP30EN (+ pratinjau). |
 | `rfid_live.py` | 207 | DS-T16 — sinyal "data seketika" untuk kejadian RFID (spec §13; inventaris RFID G1–G5, G7, G11, G14, G16). |
-| `rfid_print_plan.py` | 816 | Paket RFID A–B (20 Des 2026, `docs/superpowers/specs/2026-12-20-paket-rfid-abcd-design.md`) — RENCANA cetak la |
+| `rfid_print_plan.py` | 821 | Paket RFID A–B (20 Des 2026, `docs/superpowers/specs/2026-12-20-paket-rfid-abcd-design.md`) — RENCANA cetak la |
 | `rfid_print_service.py` | 1841 | FASE R1 — Print job tag RFID (bulk dari GR/roll transit) + sesi verifikasi handheld. |
 | `rfid_printer_protocol.py` | 662 | PREP-F — protokol perangkat printer label RFID (connector PC gudang ↔ ERP), kontrak `kn-printer-1`. |
 | `rfid_service.py` | 604 | RFID service (Fase 5 — SIMULATOR). |
@@ -826,7 +826,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `role_insight_service.py` | 240 | PR-T6 — RINGKASAN, POTRET, dan RIWAYAT peran untuk layar "Peran & Hak Akses" dan "Akun & Akses". |
 | `role_reality_service.py` | 691 | **CEK KENYATAAN PERAN** — utang migrasi (ii) FASE E-8/E-6. |
 | `roll_adjust_service.py` | 150 | ADAPTASI P4 — SATU fungsi inti penyesuaian qty roll (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inv |
-| `roll_correction_service.py` | 404 | ADAPTASI P4 — UBAH DATA ROLL (ERP `POST /inventory/rolls/{id}/correct` + C5 `POST /api/handheld/rolls/{id}/cor |
+| `roll_correction_service.py` | 425 | ADAPTASI P4 — UBAH DATA ROLL (ERP `POST /inventory/rolls/{id}/correct` + C5 `POST /api/handheld/rolls/{id}/cor |
 | `roll_cost_history.py` | 104 | services/roll_cost_history.py — JEJAK setiap perubahan HPP satu roll. |
 | `roll_hold_service.py` | 120 | QC-06 — Tahan (HOLD) & Lepas (RELEASE) manual satu roll. |
 | `roll_service.py` | 2868 | Roll service (Fase 0.5) — Roll-as-SSOT inventory engine. |
@@ -934,7 +934,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `design` | 8 | 1586 |
 | `designer` | 8 | 1628 |
 | `desks` | 15 | 1504 |
-| `documents` | 48 | 4619 |
+| `documents` | 48 | 4631 |
 | `export` | 9 | 700 |
 | `finance` | 176 | 39301 |
 | `home` | 6 | 1237 |
@@ -965,7 +965,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `tanya` | 27 | 2500 |
 | `todo` | 6 | 686 |
 | `transfers` | 1 | 20 |
-| `wms` | 127 | 19061 |
+| `wms` | 127 | 19206 |
 
 **Komponen bersama (`src/components/*.jsx`, 116):** `ArchivedReadOnlyBanner.jsx`, `AskKnButton.jsx`, `AttachmentThumb.jsx`, `AuditHistoryPanel.jsx`, `BackToOriginBar.jsx`, `BaseFabricPicker.jsx`, `BinSelect.jsx`, `BudgetCheckNotice.jsx`, `CartPanel.jsx`, `CartPanelBanners.jsx`, `CashAccountField.jsx`, `Collapse.jsx`, `CommandPalette.jsx`, `ConfirmHost.jsx`, `ConfirmModal.jsx`, `CoreWidgets.jsx`, `CustomerPanel.jsx`, `DecimalInput.jsx`, `DesktopOnlyNotice.jsx`, `DetailDrawer.jsx`, `DetailModal.jsx`, `DetailParts.jsx`, `DetailPopup.jsx`, `DocNumber.jsx`, `DualName.jsx`, `EmptyState.jsx`, `EntityBadge.jsx`, `EntityGatedButton.jsx`, `EntityRequiredNotice.jsx`, `EntityScopeBanner.jsx`, `EntitySwitcher.jsx`, `ErrorBoundary.jsx`, `ErrorNotice.jsx`, `ExportMenu.jsx`, `FilterChips.jsx`, `FilterSelect.jsx`, `FocusNotice.jsx`, `FormModal.jsx`, `FormSection.jsx`, `FulfillmentInfo.jsx`, `GroupEntityBadge.jsx`, `GuidedActionPanel.jsx`, `GuidedTour.jsx`, `HubTabs.jsx`, `JournalStatusBadge.jsx`, `KNDatePicker.jsx`, `KNDateTimePicker.jsx`, `KNMonthPicker.jsx`, `KNPager.jsx`, `KNSelect.jsx`, `KNTimePicker.jsx`, `LabelPrinterModal.jsx`, `LineFilter.jsx`, `LinkCard.jsx`, `ListControls.jsx`, `ListPageParts.jsx`, `LiveStatusDot.jsx`, `LoadingLine.jsx`, `LocationFields.jsx`, `LocationScopeBar.jsx`, `LoginScreen.jsx`, `MakloonLockBadge.jsx`, `MakloonSelect.jsx`, `MediaLightbox.jsx`, `MixedLotConfirmModal.jsx`, `MoneyInput.jsx`, `NotificationCenter.jsx`, `OkNotice.jsx`, `OpeningCostBanner.jsx`, `PageTabs.jsx`, `PagedRows.jsx`, `PaginationBar.jsx`, `PantoneFinder.jsx`, `PaymentBadge.jsx`, `PeggingModal.jsx`, `PeriodUnlockBanner.jsx`, `PeriodUnlockCard.jsx`, `PrinterStatusWidget.jsx`, `ProductCard.jsx`, `ProductColorChip.jsx`, `ProductColorTriad.jsx`, `ProductDetail.jsx`, `ProductGallery.jsx`, `ProductQuickView.jsx`, `ProductSelect.jsx`, `QcRequestPicker.jsx`, `QcStatusBadge.jsx`, `QtyDual.jsx`, `ResponsiveTable.jsx`, `ReturnPolicyEditor.jsx`, `ReturnTimeline.jsx`, `RevisionProgress.jsx`, `RollCheckChips.jsx`, `RollLabelActions.jsx`, `RollPicker.jsx`, `RollReconcileSheet.jsx`, `SalesStockSummary.jsx`, `SampleKindChooser.jsx`, `SavedViewsMenu.jsx`, `ScopeReadOnlyBanner.jsx`, `SeeAllModal.jsx`, `SiteSelect.jsx`, `SoStatusBadges.jsx`, `StarRating.jsx`, `StatusBadge.jsx`, `StockFigures.jsx`, `StoreCreditBadge.jsx`, `SupersedeHint.jsx`, `TableFilter.jsx`, `TourMenu.jsx`, `UomConvertHint.jsx`, `UomInputConvert.jsx`, `VariantAxisPicker.jsx`, `WaitingBoardsStrip.jsx`, `WaitingQueueBoard.jsx`, `WarehouseModeBadge.jsx`
 
@@ -1002,6 +1002,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `frontend/src/features/incentive/IncentiveSetupView.jsx` | 582 | 500 |
 | `frontend/src/features/pos/CheckoutDrawer.jsx` | 580 | 500 |
 | `frontend/src/features/internal_requests/InternalRequestsView.jsx` | 561 | 500 |
+| `frontend/src/features/wms/manual/__tests__/ManualIssue.test.jsx` | 544 | 500 |
 | `frontend/src/features/settings/entities/EntityDetailDrawer.jsx` | 537 | 500 |
 | `frontend/src/features/rfid/RfidPrintVerifyPanel.jsx` | 524 | 500 |
 | `frontend/src/features/settings/entities/AccountFormDrawer.jsx` | 521 | 500 |
@@ -1010,9 +1011,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `frontend/src/features/wms/InboundScanInterface.jsx` | 514 | 500 |
 | `frontend/src/features/finance/InventoryReconTab.jsx` | 513 | 500 |
 | `frontend/src/features/finance/interco/IntercoView.jsx` | 512 | 500 |
+| `frontend/src/features/wms/InventoryStockView.jsx` | 511 | 500 |
 | `frontend/src/features/settings/entities/RoleRealityPanel.jsx` | 511 | 500 |
 | `frontend/src/features/wms/warehouses/WarehouseMasterView.jsx` | 503 | 500 |
-| `frontend/src/features/wms/InventoryStockView.jsx` | 502 | 500 |
 | `frontend/src/features/purchasing/contrabon/ContraBonCreateWizard.jsx` | 502 | 500 |
-| `frontend/src/features/wms/manual/__tests__/ManualIssue.test.jsx` | 501 | 500 |
 | `frontend/src/utils/docPrint.js` | 301 | 300 |
