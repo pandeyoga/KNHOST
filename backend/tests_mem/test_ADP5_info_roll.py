@@ -250,8 +250,8 @@ async def test_potong_riwayat_induk_anak(db):
                                          {"type": "manual_issue", "id": "bkm_adp5_2", "number": "BKM-2612-0006"}))[0]
     info = await _info(induk["id"])
     potong = [e for e in info["events"] if e["kind"] == "cut"]
-    assert [(e["title"], e["qty_delta"], e["to"]) for e in potong] == [
-        (f"Dipotong → {anak['roll_no']} (20 yard)", -20, anak["roll_no"])], potong
+    assert [(e["title"], e["qty_delta"], e["to"], e["doc_number"]) for e in potong] == [   # + uji pakai T2: pengambilnya
+        (f"Dipotong → {anak['roll_no']} (20 yard) · BKM-2612-0006", -20, anak["roll_no"], "BKM-2612-0006")], potong
     assert sum(e["qty_delta"] or 0 for e in info["events"]) == info["roll"]["length_remaining"] == 30
     info_anak = await _info(anak["id"])
     asal = [e for e in info_anak["events"] if e["kind"] in ("cut", "acquired")]
@@ -415,3 +415,34 @@ async def test_erp_cakupan_gudang(klien, kepala_admin, akun, sesi, db, monkeypat
     pt_lain = await _roll(db, entitas="ent_kanda")
     r = await klien.get(f"/api/inventory/rolls/{pt_lain['id']}/journey-timeline", headers=kepala_admin)
     assert r.status_code == 404 and pt_lain["roll_no"] not in r.text
+
+
+# ── Uji pakai T2 (21 Des): induk menyebut dokumen yang mengambil potongannya ─────────────────────────────────────────
+async def test_uji_pakai_induk_menyebut_dokumen_pengambil_potongan(db):
+    """Potongan yang keluar lewat BKL: Jejak/Info INDUK mencantumkan BKL itu di `documents` dan di kejadian
+    "Dipotong → <anak> (qty) · BKL-…" (dari `reserved_ref` anak yang tetap tersimpan sesudah keluar). Dokumen pengambil
+    milik PT lain tidak ikut daftar dokumen."""
+    from services import roll_state as rs
+    from services.roll_service import reserve_specific_rolls
+    induk = await _roll(db)
+    bkl = _id("bkl")
+    await db.manual_issues.insert_one({"id": bkl, "number": "BKL-2612-0091", "entity_id": KSC, "status": "posted"})
+    anak = (await reserve_specific_rolls([{"roll_id": induk["id"], "take_qty": 20}],
+                                         {"type": "manual_issue", "id": bkl, "number": "BKL-2612-0091"}))[0]
+    await rs.transition(anak["id"], "delivered", from_="reserved", reason="uji T2",
+                        ref={"type": "manual_issue", "id": bkl, "no": "BKL-2612-0091"})
+    info = await _info(induk["id"])
+    bk = _docs(info, "manual_issue")
+    assert set(bk) == {"BKL-2612-0091"} and bk["BKL-2612-0091"]["id"] == bkl, info["documents"]
+    assert bk["BKL-2612-0091"]["status"] == "posted"
+    potong = [e for e in info["events"] if e["kind"] == "cut"]
+    assert [(e["title"], e["doc_number"]) for e in potong] == [
+        (f"Dipotong → {anak['roll_no']} (20 yard) · BKL-2612-0091", "BKL-2612-0091")], potong
+    # pengambil milik PT lain: tidak ada di dokumen induk; kejadian hanya menyebut "dokumen PT lain"
+    induk2 = await _roll(db)
+    lain = _id("bkl")
+    await db.manual_issues.insert_one({"id": lain, "number": "KANDA-BKL-1", "entity_id": "ent_kanda", "status": "posted"})
+    await reserve_specific_rolls([{"roll_id": induk2["id"], "take_qty": 10}],
+                                 {"type": "manual_issue", "id": lain, "number": "KANDA-BKL-1"})
+    info2 = await _info(induk2["id"])
+    assert _docs(info2, "manual_issue") == {} and "KANDA-BKL-1" not in str(info2), info2["documents"]

@@ -417,9 +417,15 @@ async def _muat_penunjuk(rj: _Rujukan, roll: Dict[str, Any]) -> Dict[str, Any]:
         rj.tambah_dok("putaway_order", {k: v for k, v in pa.items() if k != "items"})
     anak = await db.inventory_rolls.find({"parent_roll_id": roll_id}, {
         "_id": 0, "id": 1, "roll_no": 1, "status": 1, "owner_entity_id": 1, "length_remaining": 1, "length_initial": 1,
-        "unit": 1, "created_at": 1}).to_list(500)
+        "unit": 1, "created_at": 1, "reserved_ref": 1}).to_list(500)
     for a in anak:
         rj.tambah_dok("child_roll", a)
+        # uji pakai T2 — dokumen yang MENGAMBIL potongan (BKL, SO, transfer …: `reserved_ref` anak, yang tetap tersimpan
+        # sesudah keluar) ikut daftar dokumen induk dan kejadian "Dipotong → …"; resolusi berkelompok di bawah.
+        ref = a.pop("reserved_ref", None)
+        if isinstance(ref, dict):
+            a["_ref_key"] = rj.tambah(ref.get("type"), ref.get("id"), ref.get("number") or ref.get("no") or "",
+                                      a.get("owner_entity_id") or None)
     # qty saat dipotong = length_initial anak + Σ length_initial cucunya (pola potong: length_initial roll yang dipotong
     # ikut berkurang — roll_service.reserve_specific_rolls & kawan-kawan)
     cucu: Dict[str, float] = {}
@@ -460,8 +466,10 @@ def _ev_potong(roll: Dict[str, Any], anak: List[Dict[str, Any]], rj: _Rujukan, p
         if not rj.dalam_pt(("child_roll", a["id"])):
             continue
         q, no = a.get("_qty_potong") or 0, a.get("roll_no") or "roll anak"
-        ev.append(_ev(a.get("created_at"), "cut", f"Dipotong → {no} ({_angka(q)} {a.get('unit') or roll.get('unit') or ''})"
-                      .replace(" )", ")"), qty_delta=round(-q, 4) if q else None, to=no))
+        dok = rj.nomor(a["_ref_key"]) if a.get("_ref_key") else ""   # uji pakai T2 — dokumen pengambil potongan
+        judul = f"Dipotong → {no} ({_angka(q)} {a.get('unit') or roll.get('unit') or ''})".replace(" )", ")")
+        ev.append(_ev(a.get("created_at"), "cut", f"{judul} · {dok}" if dok else judul, doc_number=dok,
+                      qty_delta=round(-q, 4) if q else None, to=no))
     if parent_key:
         induk = rj.nomor(parent_key)
         q = round(float(roll.get("length_initial") or 0) + sum(a.get("_qty_potong") or 0 for a in anak), 4)
