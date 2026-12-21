@@ -894,3 +894,54 @@ async def test_token_khusus_sj_terisi_nilai_bkl(klien, db, h, kepala_admin, mode
         assert f"Rujukan {d['number']} untuk Toko Uji." in r.text
     finally:
         assert (await klien.delete("/api/pdf/templates/shipment", headers=kepala_admin)).status_code == 200
+
+
+# ── Tinjauan akhir m2 / m3 ──────────────────────────────────────────────────────────────────────────────────────────
+async def test_m2_rincian_bmm_bkl_ikut_lokasi_kerja(klien, db, akun, sesi, monkeypatch, mode_aktif):
+    """Rincian BMM/BKL di gudang di luar lokasi kerja petugas = 404 (pagar sama dengan daftarnya); di dalam = 200."""
+    from services import location_scope
+
+    async def _nyala():
+        return True
+    monkeypatch.setattr(location_scope, "enforced", _nyala)
+    wh, lain = await _gudang(db), await _gudang(db)
+    await db.manual_receipts.insert_one({"id": f"bmm_m2_{uuid.uuid4().hex[:6]}", "number": "BMM-M2-1", "entity_id": PT,
+                                         "warehouse_id": wh["id"], "status": "draft", "lines": [], "roll_ids": [],
+                                         "date": "2026-12-21"})
+    await db.manual_issues.insert_one({"id": f"bkl_m2_{uuid.uuid4().hex[:6]}", "number": "BKL-M2-1", "entity_id": PT,
+                                       "warehouse_id": wh["id"], "status": "draft", "lines": [], "issued": [],
+                                       "date": "2026-12-21", "tujuan": "dijual_luar"})
+    bmm = await db.manual_receipts.find_one({"number": "BMM-M2-1"}, {"_id": 0})
+    bkl = await db.manual_issues.find_one({"number": "BKL-M2-1"}, {"_id": 0})
+    petugas = await akun("warehouse", entitas=(PT,))
+    for gudang, harap in (([lain["id"]], 404), ([lain["id"], wh["id"]], 200)):
+        await db.users.update_one({"id": petugas["id"]}, {"$set": {"location_warehouse_ids": gudang}})
+        hp = await sesi(await db.users.find_one({"id": petugas["id"]}, {"_id": 0}), entitas=PT)
+        for url, d in (("/api/inventory/manual-receipts", bmm), (URL, bkl)):
+            r = await klien.get(f"{url}/{d['id']}", headers=hp)
+            assert r.status_code == harap, (url, gudang, r.text)
+            if harap == 404:
+                assert d["number"] not in r.text
+            daftar = (await klien.get(url, headers=hp)).json()["items"]
+            assert (d["id"] in {x["id"] for x in daftar}) is (harap == 200), (url, gudang)
+
+
+async def test_m3_nomor_ikut_pilihan_per_pt(klien, db, h, kepala_admin, mode_aktif):
+    """Penomoran Dokumen: format khusus PT untuk BMM/BKL berlaku pada dokumen PT itu (dulu `entity_id` tidak dikirim)."""
+    for kind, awal in (("bmm", "MSK-"), ("bkl", "KLR-")):
+        r = await klien.put(f"/api/doc-numbering/{kind}", headers=kepala_admin, json={
+            "entity_id": PT, "prefix": awal, "width": 4, "date_token": "", "reset": "tidak", "reason": "uji m3"})
+        assert r.status_code == 200, r.text
+    try:
+        wh, pid = await _gudang(db), await _produk(db)
+        roll = await _roll(db, wh, pid)
+        bkl = await _draf(klien, h, _isi(wh, roll["id"]))
+        assert "KLR-" in bkl["number"] and "BKL-" not in bkl["number"], bkl["number"]
+        r = await klien.post("/api/inventory/manual-receipts", headers=h, json={
+            "warehouse_id": wh["id"], "supplier_name": "CV Uji", "lines": [
+                {"product_id": pid, "lot": "LOT 1", "grade": "A", "unit": "yard", "lengths": [10]}]})
+        assert r.status_code == 200, r.text
+        assert "MSK-" in r.json()["number"] and "BMM-" not in r.json()["number"], r.json()["number"]
+    finally:
+        for kind in ("bmm", "bkl"):
+            await klien.delete(f"/api/doc-numbering/{kind}", headers=kepala_admin, params={"entity_id": PT, "reason": "uji"})

@@ -249,7 +249,8 @@ async def create(body: Dict[str, Any], actor: Dict[str, Any], entity_id: str) ->
     isi = await _normalisasi(body, entity_id)
     tgl = isi["date"]
     yymm = tgl[2:4] + tgl[5:7]   # sisipan = bulan TANGGAL DOKUMEN (bukan jam sekarang), pola BKK/BKM
-    number = await next_doc_number(COLL, "number", f"BMM-{yymm}-", width=4, scheme="shared",
+    # tinjauan akhir m3 — PT dokumen ikut: pilihan per PT di Penomoran Dokumen berlaku (tanpa pilihan = deret bersama)
+    number = await next_doc_number(COLL, "number", f"BMM-{yymm}-", width=4, entity_id=entity_id, scheme="shared",
                                    at=datetime.strptime(tgl, "%Y-%m-%d"))
     doc = {"id": new_id("bmm"), "number": number, "entity_id": entity_id, **isi, "status": "draft",
            "roll_ids": [], "adaptasi": True, "error": None, "created_by": _aktor(actor), "created_at": now_iso(),

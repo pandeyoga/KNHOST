@@ -79,7 +79,12 @@ def _tolak_hpp_tanpa_izin(user: Dict[str, Any], payload: "BmmIn") -> None:
 async def _dokumen(request: Request, receipt_id: str) -> Dict[str, Any]:
     """Dokumen ada + milik PT aktif + gudangnya di lokasi kerja pengguna (404 bila tidak)."""
     doc = await svc.get(receipt_id)
-    assert_active_entity_access(doc, svc.COLL, await entity_ctx(request))
+    ctx = await entity_ctx(request)
+    assert_active_entity_access(doc, svc.COLL, ctx)
+    # tinjauan akhir m2 — pagar lokasi kerja (gudang dokumen) sama dengan daftar: di luar lokasi = tidak ada (404)
+    from services import location_scope
+    if not location_scope.doc_in_scope(svc.COLL, doc, getattr(ctx, "warehouse_ids", None)):
+        raise HTTPException(status_code=404, detail="Barang Masuk Manual tidak ditemukan di PT dan lokasi kerja Anda.")
     return doc
 
 
