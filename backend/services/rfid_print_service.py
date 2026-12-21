@@ -63,7 +63,9 @@ REPLACE_REASONS = {"damaged": "Tag rusak / tidak terbaca", "lost": "Label/tag hi
                    "wrong_roll": "Tertempel di roll yang salah", "print_issue": "Masalah hasil cetak",
                    "other": "Lainnya"}
 REPRINT_REASONS = {"text_damaged": "Teks label rusak / pudar", "text_lost": "Label teks hilang (chip masih di roll)",
-                   "qty_changed": "Isi label berubah (qty/lot)", "other": "Lainnya"}
+                   "qty_changed": "Isi label berubah (qty/lot)", "other": "Lainnya",
+                   # ADAPTASI P4 — cetak ulang sesudah Ubah data roll (ERP/C5): qty, lot, atau grade dikoreksi
+                   "data_changed": "Data roll dikoreksi (qty/lot/grade)"}
 _JOURNEY_PRINTABLE = [None, "receiving", "received_transit", "tag_printed", "cut_pending_tag"]
 _IDX_DONE = False
 
@@ -807,10 +809,15 @@ async def record_label_prints(items: List[Dict[str, Any]], *, kind: str, channel
         rid = it["roll_id"]
         if job and await db.roll_label_prints.find_one({"job_id": job["id"], "roll_id": rid}, {"_id": 1}):
             continue
-        roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "owner_entity_id": 1, "roll_no": 1}) or {}
+        roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "owner_entity_id": 1, "roll_no": 1, "grade": 1,
+                                                               "dye_lot": 1, "registration": 1, "supplier_lot": 1,
+                                                               "lot": 1}) or {}
         n = await _prints_count(rid)
+        snap = it.get("label") or {}
         doc = {"id": new_id("rlp"), "roll_id": rid, "roll_no": it.get("roll_no") or roll.get("roll_no", ""),
                "owner_entity_id": roll.get("owner_entity_id"), "epc": it.get("epc"), "qty": float(it.get("qty") or 0),
+               # ADAPTASI P4 — isi label lain yang tercetak (lot persis & grade) untuk `label_outdated`
+               "lot_text": snap.get("lot_text") or roll_lot_text(roll), "grade": snap.get("grade") or roll.get("grade") or "",
                "unit": it.get("unit", ""), "kind": kind, "channel": channel, "reprint": n > 0, "print_seq": n + 1,
                "job_id": (job or {}).get("id"), "job_number": (job or {}).get("job_number"),
                "item_id": it.get("item_id"), "by": actor_name, "at": now_iso()}
@@ -824,10 +831,27 @@ async def roll_print_history(roll: Dict[str, Any]) -> Dict[str, Any]:
     tag = await db.rfid_tags.find_one({"id": roll.get("rfid_tag_id")}, {"_id": 0, "epc": 1, "status": 1})         if roll.get("rfid_tag_id") else None
     current = float(roll.get("length_remaining") or 0)
     last = rows[0] if rows else None
+    beda = label_changes(last, roll)
     return {"roll_id": roll["id"], "roll_no": roll.get("roll_no"), "epc": (tag or {}).get("epc"),
             "current_qty": current, "unit": roll.get("unit", ""), "prints": rows, "prints_count": len(rows),
             "last_printed_qty": (last or {}).get("qty"),
-            "label_outdated": bool(last) and abs(float(last.get("qty") or 0) - current) > 1e-6}
+            "label_outdated": bool(beda), "label_outdated_fields": beda}
+
+
+def label_changes(last: Optional[Dict[str, Any]], roll: Dict[str, Any]) -> List[str]:
+    """SATU penentu "label perlu dicetak ulang": isi yang berbeda antara cetakan terakhir dan data roll sekarang —
+    `qty`, `lot` (baris LOT = `roll_lot_text`), `grade`. Cetakan lama tanpa lot/grade tercatat hanya dibandingkan qty.
+    Belum pernah dicetak → [] (tidak ada label untuk diganti)."""
+    if not last:
+        return []
+    beda = []
+    if abs(float(last.get("qty") or 0) - float(roll.get("length_remaining") or 0)) > 1e-6:
+        beda.append("qty")
+    if last.get("lot_text") and last["lot_text"] != roll_lot_text(roll):
+        beda.append("lot")
+    if last.get("grade") and last["grade"] != (roll.get("grade") or ""):
+        beda.append("grade")
+    return beda
 
 
 # ─── Riwayat tag ↔ roll (append-only) ─────────────────────────────────────────

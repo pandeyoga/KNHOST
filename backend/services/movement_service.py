@@ -31,12 +31,14 @@ async def record_movement(*, movement_type: str, quantity: float, unit: str, pro
                           to_bin_id: str = "", from_bin_code: str = "", to_bin_code: str = "", from_lot: str = "",
                           to_lot: str = "", reason: str = "", actor: Optional[Dict[str, Any]] = None,
                           adaptasi: bool = False, tanggal: Any = None, extra: Optional[Dict[str, Any]] = None,
-                          movement_id: str = "") -> Dict[str, Any]:
+                          movement_id: str = "", qty_rolls: Optional[int] = None) -> Dict[str, Any]:
     """Tulis satu baris mutasi berfield baku; mengembalikan dokumennya (tanpa `_id`).
 
     `tanggal` — tanggal kejadian/dokumen (kosong = hari ini WIB) → `book_date`. `extra` — field tambahan khusus
     penulis (mis. `capacity_override`); kunci field baku ditolak. `movement_id` — id tetap untuk tulis ulang yang
     idempoten (percobaan ulang dengan id sama tidak menambah baris; dokumen yang sudah ada dikembalikan).
+    `qty_rolls` — perubahan JUMLAH roll (ADAPTASI P4): kosong = bawaan lama (1 bila ber-roll); koreksi qty roll yang
+    tetap ada = 0, roll habis = −1 (pola opname `cycle_count_adjustment`/`write_off`).
     Jenis yang tidak terdaftar di `movement_catalog.MOVEMENT_TYPES` → `ValueError` sebelum ada tulisan apa pun.
     Qty WAJIB bertanda menurut arah katalog: `masuk` ≥ 0, `keluar` ≤ 0 (selain itu `ValueError`); `pindah`, `non_fisik`,
     dan jenis dua arah (arah `None`, mis. `roll_correction` ±) bebas."""
@@ -54,7 +56,8 @@ async def record_movement(*, movement_type: str, quantity: float, unit: str, pro
     doc: Dict[str, Any] = {
         "id": movement_id or new_id("mov"), "movement_type": movement_type, "quantity": round(qty, 4),
         "unit": unit, "product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id,
-        "roll_id": roll_id, "qty_rolls": 1 if roll_id else None, "lot": lot, "lot_id": lot_id, "batch": batch,
+        "roll_id": roll_id, "qty_rolls": qty_rolls if qty_rolls is not None else (1 if roll_id else None),
+        "lot": lot, "lot_id": lot_id, "batch": batch,
         "source_document": source_document, "source_doc_type": source_doc_type, "source_doc_id": source_doc_id,
         "actor_id": actor.get("id", "") or "", "actor_name": actor.get("name", "") or "",
         "from_warehouse_id": from_warehouse_id, "to_warehouse_id": to_warehouse_id,

@@ -1,74 +1,208 @@
 /**
- * RollJourneyPopup — JEJAK BARANG: timeline satu roll lintas semua dokumen
- * (PO→GR→tag→print→verify→PA/BTG→SO→gate→loading check). Data dari
- * GET /inventory/rolls/{id}/journey-timeline (read-only, SSOT tersebar disatukan).
+ * RollJourneyPopup — JEJAK BARANG / INFO ROLL (ADAPTASI P3, spec 2026-12-20 §6.4): satu sumber dengan layar Info roll
+ * C5 (`backend/services/roll_timeline_service.roll_info`).
  *
- * Fase 4 · R3 (L-03) — lapisan `fixed inset-0` buatan sendiri → DetailModal (framed; kepala & × sendiri tetap,
- * Esc berlapis, layar penuh di HP). Testid `roll-journey-popup`, `roll-journey-close` tetap.
+ * GET /inventory/rolls/{id}/journey-timeline → `{ roll, documents, events, can_correct, can_reprint }`:
+ *  · kartu roll — nomor, kain, qty besar, status, grade, lot, gudang/rak, pemilik, tag, tanda label perlu cetak ulang;
+ *  · tab **Riwayat** — linimasa `events` (mutasi berlabel katalog + nomor dokumen, status, QC, cetak, pindai, cek muat);
+ *  · tab **Dokumen** — dokumen terkait tanpa duplikat (SO, surat jalan, TRF, antar-PT, retur, BMM/BKM, induk/anak …);
+ *  · tombol **Ubah data** (`RollCorrectionDialog`, di dalam pop-up ini) & **Cetak ulang label** (P4).
+ *
+ * Fase 4 · R3 (L-03) — DetailModal (framed; kepala & × sendiri, Esc berlapis, layar penuh di HP).
+ * Testid `roll-journey-popup`, `roll-journey-close`, `roll-journey-head`, `roll-journey-events` tetap.
  */
-import { useEffect, useState } from "react";
-import { X, Route } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { X, Route, Pencil, Printer } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import DetailModal from "../../components/DetailModal";
+import PageTabs from "../../components/PageTabs";
+import StatusBadge from "../../components/StatusBadge";
+import EmptyState from "../../components/EmptyState";
 import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
+import { formatQty } from "./inventory/inventoryConstants";
+import RollCorrectionDialog, { cetakUlangLabel } from "./inventory/RollCorrectionDialog";
+import { apiErrorText } from "../../utils/apiError";
 
-const KIND_COLOR = {
-  acquired: "#0058CC", tag: "#6B219A", print: "#6B219A", verify: "#6B219A",
-  putaway: "#1B7F4B", movement: "#8E8E93", gate: "#B23B14", so: "#FF9500", loading: "#4B3B9E", scan: "#0A84FF",
-  qc: "#0F766E", hold: "#B45309",
+/** Warna titik linimasa per jenis kejadian (token `kn-*`). */
+const KIND_DOT = {
+  acquired: "bg-kn-action", movement: "bg-kn-neutral", correction: "bg-kn-warning-text", status: "bg-kn-action",
+  cut: "bg-kn-warning-text",
+  tag: "bg-kn-special-text", print: "bg-kn-special-text", verify: "bg-kn-special-text", putaway: "bg-kn-success-solid",
+  gate: "bg-kn-danger", scan: "bg-kn-action", loading: "bg-kn-special-text", qc: "bg-kn-success-solid",
+  hold: "bg-kn-warning-text",
 };
+/** Ranah kosakata status (`utils/statusVocab`) per jenis dokumen; tanpa ranah → peta status dokumen umum. */
+const DOC_DOMAIN = {
+  transfer: "transfer", putaway_order: "putaway", registration: "registration", cycle_count: "cycle_count",
+  print_job: "print_job", delivery_note: "delivery", parent_roll: "roll", child_roll: "roll",
+};
+
+/** Qty bertanda: +/− untuk masuk/keluar, tanpa tanda untuk 0 (bukan "−0"). */
+const signed = (q, unit) => `${q > 0 ? "+" : q < 0 ? "−" : ""}${formatQty(Math.abs(q))} ${unit || ""}`.trim();
+const route = (e) => (e.from && e.to ? `${e.from} → ${e.to}` : e.from || e.to || "");
+
+function RollCard({ roll }) {
+  return (
+    <div className="mb-3 rounded-lg bg-kn-neutral-soft p-3" data-testid="roll-journey-head">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-fs-16 font-bold" data-testid="roll-journey-roll-no">{roll.roll_no}</p>
+          <p className="text-fs-13 text-kn-text-2">{roll.product_name || "Kain tanpa nama"}{roll.sku ? ` · ${roll.sku}` : ""}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-fs-20 font-bold tabular-nums" data-testid="roll-journey-qty">{formatQty(roll.length_remaining)}</p>
+          <p className="text-fs-12 text-kn-text-2">{roll.unit}</p>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <StatusBadge status={roll.status} domain="roll" label={roll.status_label} testId="roll-journey-status" />
+        {roll.label_outdated && (
+          <StatusBadge tone="warning" icon="alert" label="Label perlu dicetak ulang" testId="roll-journey-label-outdated" />
+        )}
+        {roll.hold?.held && (
+          <StatusBadge tone="warning" icon="pause" testId="roll-journey-hold"
+            label={`Ditahan${roll.hold.reason ? `: ${roll.hold.reason}` : ""}${roll.hold.by ? ` (${roll.hold.by})` : ""}`} />
+        )}
+        {roll.routing === "cross_dock" && <StatusBadge tone="info" label="Cross-dock" />}
+      </div>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-fs-12">
+        <dt className="text-kn-text-2">Grade</dt><dd>{roll.grade || "—"}</dd>
+        <dt className="text-kn-text-2">Lot</dt><dd data-testid="roll-journey-lot">{roll.lot || "—"}{roll.dye_lot && roll.dye_lot !== roll.lot ? ` · ${roll.dye_lot}` : ""}</dd>
+        <dt className="text-kn-text-2">Gudang</dt><dd>{roll.warehouse_name || "—"}{roll.bin_code ? ` · rak ${roll.bin_code}` : ""}</dd>
+        <dt className="text-kn-text-2">Pemilik</dt><dd>{roll.owner_name || "—"}</dd>
+        {roll.parent_roll_no && <><dt className="text-kn-text-2">Potongan dari</dt><dd>{roll.parent_roll_no}</dd></>}
+        <dt className="text-kn-text-2">Tag RFID</dt><dd>{roll.epc_tail ? `…${roll.epc_tail}` : "belum ada"}</dd>
+        <dt className="text-kn-text-2">Tahap</dt><dd>{roll.journey_stage_label || "—"}</dd>
+        <dt className="text-kn-text-2">Terakhir dipindai</dt>
+        <dd data-testid="roll-journey-last-scan">{roll.last_scan
+          ? [formatDateTime(roll.last_scan.at), roll.last_scan.by, roll.last_scan.warehouse_name,
+            roll.last_scan.bin_id ? `rak ${roll.last_scan.bin_id}` : ""].filter(Boolean).join(" · ")
+          : "belum pernah"}</dd>
+      </dl>
+    </div>
+  );
+}
+
+function Events({ events, unit }) {
+  if (!events.length) return <EmptyState kind="empty" what="riwayat" compact testId="roll-journey-events-empty" />;
+  return (
+    <ol className="relative ml-2 border-l border-kn-divider" data-testid="roll-journey-events">
+      {events.map((e, i) => (
+        <li key={i} className="relative pb-3 pl-4" data-testid={`roll-journey-ev-${i}`} data-kind={e.kind}>
+          <span className={`absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white ${KIND_DOT[e.kind] || "bg-kn-neutral"}`} />
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="text-fs-13 font-semibold leading-snug">{e.title}</p>
+            {e.qty_delta !== null && e.qty_delta !== undefined && (
+              <span className={`shrink-0 text-fs-13 font-semibold tabular-nums ${e.qty_delta < 0 ? "text-kn-danger-text" : e.qty_delta > 0 ? "text-kn-success-text" : "text-kn-text-2"}`}
+                data-testid={`roll-journey-ev-${i}-qty`}>{signed(e.qty_delta, unit)}</span>
+            )}
+          </div>
+          {(e.doc_number || route(e) || e.actor) && (
+            <p className="text-fs-12 text-kn-text-2">{[e.doc_number, route(e), e.actor].filter(Boolean).join(" · ")}</p>
+          )}
+          {e.note && <p className="text-fs-12 text-kn-text-2">{e.note}</p>}
+          <p className="text-fs-12 text-kn-text-2">{formatDateTime(e.at)}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Documents({ documents }) {
+  if (!documents.length) return <EmptyState kind="empty" what="dokumen terkait" compact testId="roll-journey-docs-empty" />;
+  return (
+    <ul data-testid="roll-journey-docs">
+      {documents.map((d) => (
+        <li key={`${d.type}:${d.id}`} data-testid={`roll-journey-doc-${d.type}`}
+          className="flex items-center justify-between gap-2 border-b border-kn-divider py-2 last:border-b-0">
+          <div className="min-w-0">
+            <p className="text-fs-13 font-semibold">{d.number}</p>
+            <p className="text-fs-12 text-kn-text-2">{d.label}</p>
+          </div>
+          {/* label status dari server (`status_label`, sama dengan C5); nada & ikon dari kosakata layar */}
+          {d.status && <StatusBadge status={d.status} domain={DOC_DOMAIN[d.type]} label={d.status_label || undefined} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export const RollJourneyPopup = ({ rollId, onClose }) => {
   const [data, setData] = useState(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
+  const [tab, setTab] = useState("riwayat");
+  const [editing, setEditing] = useState(false);
+  const [cetak, setCetak] = useState({ busy: false, text: "", error: "" });
 
-  useEffect(() => {
-    axios.get(`${API}/inventory/rolls/${rollId}/journey-timeline`)
+  const load = useCallback(() => {
+    setError(null);
+    return axios.get(`${API}/inventory/rolls/${rollId}/journey-timeline`)
       .then((r) => setData(r.data))
-      .catch((e) => setError(e.response?.data?.detail || e.message));
+      .catch((e) => setError(e));
   }, [rollId]);
+  useEffect(() => { load(); }, [load]);
 
-  const fmt = (iso) => formatDateTime(iso);   // FIX-8 (G-OUT-01) — WIB, dulu zona perangkat tanpa tahun
+  const cetakUlang = async () => {
+    setCetak({ busy: true, text: "", error: "" });
+    try {
+      const job = await cetakUlangLabel(rollId);
+      setCetak({ busy: false, text: `Job cetak ${job.job_number} dibuat — label baru menunggu di printer gudang.`, error: "" });
+    } catch (e) {
+      setCetak({ busy: false, text: "", error: apiErrorText(e, "Gagal membuat job cetak ulang label.") });
+    }
+  };
 
   return (
     <DetailModal onClose={onClose} size="md" framed showClose={false} label="Jejak Barang" testId="roll-journey-popup">
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <p className="flex items-center gap-1.5 text-[13px] font-bold"><Route size={15} className="text-[#0058CC]" /> Jejak Barang</p>
+          <p className="flex items-center gap-1.5 text-fs-14 font-bold"><Route size={15} className="text-kn-action" /> Jejak Barang</p>
           <button type="button" aria-label="Tutup" data-testid="roll-journey-close" className="icon-button" onClick={onClose}><X size={15} /></button>
         </div>
-        {error && <p className="rounded bg-[#FBE9E7] px-2 py-1.5 text-[11.5px] text-[#C0341D]">{error}</p>}
-        {!data && !error && <div className="h-24 animate-pulse rounded bg-[#F5F5F7]" />}
+        {error && <EmptyState kind="error" what="info roll" error={error} onRetry={load} compact testId="roll-journey-error" />}
+        {!data && !error && <EmptyState kind="loading" what="info roll" compact testId="roll-journey-loading" />}
         {data && (
           <>
-            <div className="mb-3 rounded-lg bg-[#FAFBFC] p-2.5 text-[11.5px]" data-testid="roll-journey-head">
-              <p className="font-bold text-[12.5px]">{data.roll.roll_no} <span className="font-normal text-[#6B6B73]">· grade {data.roll.grade || "—"} · {data.roll.qty} {data.roll.unit}</span></p>
-              <p className="text-[#6B6B73]">Gudang: <b>{data.roll.warehouse_name || "—"}</b> · Status stok: <span data-testid="roll-journey-status">{data.roll.status}</span></p>
-              {(data.roll.po_number || data.roll.lot) && (
-                <p className="text-[#6B6B73]" data-testid="roll-journey-origin">PO <b>{data.roll.po_number || "—"}</b> · Lot <b>{data.roll.lot || "—"}</b></p>
-              )}
-              {data.roll.hold?.held && (
-                <p className="mt-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800" data-testid="roll-journey-hold">
-                  DITAHAN: {data.roll.hold.reason} ({data.roll.hold.by})
-                </p>
-              )}
-              <p className="text-[#6B6B73]">Journey: <b>{data.roll.journey_stage_label}</b>
-                {data.roll.routing === "cross_dock" && <span className="ml-1 rounded bg-[#EFF4FF] px-1 text-[10px] font-bold text-[#0058CC]">CROSS-DOCK</span>}
-              </p>
-              {data.roll.epc && <p className="font-mono text-[10px] text-[#8E8E93]">EPC {data.roll.epc}</p>}
-              <p className="text-[#6B6B73]" data-testid="roll-journey-last-scan">Terakhir dipindai HP: <b>{data.roll.last_scan ? `${fmt(data.roll.last_scan.at)} · ${data.roll.last_scan.by || "—"} · ${data.roll.last_scan.warehouse_id || ""}${data.roll.last_scan.bin_id ? ` · bin ${data.roll.last_scan.bin_id}` : ""}` : "belum pernah"}</b></p>
-            </div>
-            <ol className="relative ml-2 space-y-0 border-l border-[#E5E5EA]" data-testid="roll-journey-events">
-              {data.events.length === 0 && <p className="pl-3 text-[11.5px] text-[#8E8E93]">Belum ada jejak.</p>}
-              {data.events.map((e, i) => (
-                <li key={i} className="relative pb-3 pl-4" data-testid={`roll-journey-ev-${i}`}>
-                  <span className="absolute -left-[5px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white"
-                    style={{ background: KIND_COLOR[e.kind] || "#8E8E93" }} />
-                  <p className="text-[11.5px] leading-snug">{e.label}</p>
-                  <p className="text-[10px] text-[#9A9BA3]">{fmt(e.at)}</p>
-                </li>
-              ))}
-            </ol>
+            <RollCard roll={data.roll} />
+            {/* ADAPTASI P4 — tombol mengikuti izin dari server (`can_correct`, `can_reprint`); nonaktif = alasan tertulis */}
+            {!editing && (
+              <div className="mb-2 flex flex-wrap items-center gap-2 empty:hidden" data-testid="roll-journey-actions">
+                {data.can_correct && (() => {
+                  // aturan dari server (`aturan_koreksi.status_boleh`) — layar tidak menyalin daftar status
+                  const boleh = data.aturan_koreksi?.status_boleh;
+                  const sebab = !boleh || boleh.includes(data.roll.status) ? ""
+                    : `Roll berstatus ${data.roll.status_label || data.roll.status} — hanya roll di gudang yang tidak dipesan yang bisa diubah.`;
+                  return (
+                    <button type="button" className="secondary-button" disabled={!!sebab} title={sebab || undefined}
+                      onClick={() => setEditing(true)} data-testid="roll-journey-edit"><Pencil size={13} /> Ubah data</button>
+                  );
+                })()}
+                {data.can_reprint && (
+                  <button type="button" className="secondary-button" disabled={!data.roll.epc_tail || cetak.busy}
+                    title={data.roll.epc_tail ? undefined : "Roll belum punya tag RFID aktif — cetak tag dulu (Cetak & Verifikasi)."}
+                    onClick={cetakUlang} data-testid="roll-journey-reprint">
+                    <Printer size={13} /> {cetak.busy ? "Membuat job…" : "Cetak ulang label"}
+                  </button>
+                )}
+                {cetak.text && <span className="text-fs-12 text-kn-success-text" data-testid="roll-journey-reprint-ok">{cetak.text}</span>}
+                {cetak.error && <span className="text-fs-12 text-kn-danger-text" role="alert" data-testid="roll-journey-reprint-error">{cetak.error}</span>}
+              </div>
+            )}
+            {editing ? (
+              <RollCorrectionDialog roll={data.roll} expected={data.expected} aturan={data.aturan_koreksi}
+                canReprint={data.can_reprint} onCancel={() => setEditing(false)}
+                onDone={() => { setEditing(false); load(); }} />
+            ) : (
+              <>
+                <PageTabs testId="roll-journey-tabs" ariaLabel="Info roll" value={tab} onChange={setTab} tabs={[
+                  { key: "riwayat", label: "Riwayat", count: data.events.length },
+                  { key: "dokumen", label: "Dokumen", count: data.documents.length },
+                ]} />
+                <div className="pt-2">
+                  {tab === "riwayat" ? <Events events={data.events} unit={data.roll.unit} /> : <Documents documents={data.documents} />}
+                </div>
+              </>
+            )}
           </>
         )}
       </div>

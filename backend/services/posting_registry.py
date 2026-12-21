@@ -146,6 +146,20 @@ async def _retry_interco_settlement(doc: Dict[str, Any], actor: Dict[str, Any]) 
 
 
 # ── PK-18 — resep posting yang memanggil BEBERAPA fungsi `post_*` (dipakai aksi dokumen DAN ulang) ─────────────────────
+async def _retry_roll_correction(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """ADAPTASI P4 — jurnal selisih qty Ubah data roll yang gagal: diulang dari `gl_plan` (nilai & label saat koreksi),
+    source_id yang sama → tidak pernah dobel. Masih gagal → melempar (panel: 409)."""
+    from services import gl_service as gl
+    plan = doc.get("gl_plan") or {}
+    sid = plan.get("source_id") or doc["id"]
+    await gl.post_durable(
+        "roll_corrections", doc["id"],
+        lambda: gl.post_cycle_count_variance(source_id=sid, entity_id=plan.get("entity_id") or doc.get("entity_id") or "",
+                                             amount_signed=float(plan.get("amount_signed") or 0),
+                                             label=plan.get("label") or doc.get("number") or sid),
+        source_type="cycle_count_variance", source_id=sid, raise_on_fail=True)
+
+
 def step_of(order: Dict[str, Any], seq: int, field: str = "steps") -> Dict[str, Any]:
     return next((s for s in order.get(field) or [] if int(s.get("seq") or 0) == int(seq)), {})
 
@@ -1258,6 +1272,14 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "failed_at_field": "writeoff_gl_failed_at", "doc_type": "",
         "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",
         "posters": ("post_inventory_writeoff",), "retry": _retry_return_roll_fate_writeoff},
+    # ── ADAPTASI P4 — Ubah data roll (`roll_corrections`) di PT bermode adaptasi MATI: jurnal selisih qty (akun opname)
+    #    lewat `post_durable`; gagal → baris panel, ulang dari rencana tersimpan `gl_plan` (idempoten per source_id).
+    #    `posters` kosong: `post_cycle_count_variance` tetap di garis dasar `fungsi` (pemanggil opname masih telanjang).
+    "roll_correction": {
+        "label": "Koreksi Data Roll", "collection": "roll_corrections", "failed_query": {"gl_status": "failed"},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "gl_plan.amount_signed",
+        "amount_abs": True, "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
+        "doc_type": "", "posters": (), "retry": _retry_roll_correction},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}

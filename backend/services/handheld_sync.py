@@ -31,7 +31,8 @@ from services.handheld_core import KINDS, HandheldCtx, assert_operator, digest, 
 REQ = "handheld_requests"
 STALE_S = 60
 SCAN_CHUNK = 500          # normalize_reads (sesi verifikasi) memotong di 500 per panggilan
-TRANSIENT = {"SAGA_IN_PROGRESS", "REQUEST_IN_PROGRESS"}
+TRANSIENT = {"SAGA_IN_PROGRESS", "REQUEST_IN_PROGRESS",
+             "ROLL_BUSY"}   # ADAPTASI P4 — roll sedang dikunci koreksi lain: ulang dengan kunci sama sesudahnya
 
 
 _IDX = {"ok": False}

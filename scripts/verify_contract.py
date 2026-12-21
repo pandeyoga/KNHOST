@@ -133,6 +133,7 @@ CANONICAL_COLLECTIONS = {
     "tax_pph_records",
     "tax_period_locks",     # PK-40 — masa pajak ditandai dilaporkan (terkunci) per PT
     "roll_label_prints",    # LN-042-T03 — histori cetak label roll
+    "roll_corrections",     # ADAPTASI P4 — dokumen Ubah data roll (sebelum → sesudah, KOR-…, status jurnal)
     "mkt_campaign_costs",   # COMM-04 — realisasi biaya kampanye (jurnal Beban Pemasaran)
     # ── Fase 6.1 P1 (RFQ / Quotation → sourcing) ──
     "rfqs",

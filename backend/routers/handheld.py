@@ -395,6 +395,38 @@ async def lookup(request: Request, code: str = Query(..., min_length=1, max_leng
     return await tags.lookup(ctx, code)
 
 
+@router.get("/rolls/{roll_id}/info")
+async def roll_info(roll_id: str, request: Request) -> Dict[str, Any]:
+    """ADAPTASI P3 — Info roll C5 (kartu + Riwayat + Dokumen + izin tombol); hanya membaca, tidak mencatat pindai."""
+    ctx = await core.context(request, ("wms", "view"))
+    return await core.roll_info(ctx, roll_id)
+
+
+class RollCorrectIn(RequestIn):
+    """ADAPTASI P4 — Ubah data roll C5 (badan sama dengan ERP)."""
+    changes: Dict[str, Any] = Field(default_factory=dict)
+    reason: str = Field("", max_length=500)
+    expected: Dict[str, Any] = Field(default_factory=dict)
+
+
+class RollReprintIn(RequestIn):
+    note: str = Field("", max_length=300)
+
+
+@router.post("/rolls/{roll_id}/correct")
+async def roll_correct(roll_id: str, payload: RollCorrectIn, request: Request) -> Dict[str, Any]:
+    """ADAPTASI P4 — Ubah data roll (izin `inventory.correct_roll`); `Idempotency-Key` wajib; 409 = data terbaru."""
+    ctx = await core.context(request, ("inventory", "correct_roll"))
+    return await core.roll_correct(ctx, roll_id, payload.model_dump(), _key(request, payload.client_request_id))
+
+
+@router.post("/rolls/{roll_id}/reprint-label")
+async def roll_reprint(roll_id: str, payload: RollReprintIn, request: Request) -> Dict[str, Any]:
+    """ADAPTASI P4 — Cetak ulang label teks (izin `wms.print`, EPC tetap) → nomor job + status printer."""
+    ctx = await core.context(request, ("wms", "print"))
+    return await core.roll_reprint(ctx, roll_id, payload.note, _key(request, payload.client_request_id))
+
+
 @router.get("/untagged")
 async def untagged(request: Request, warehouse_id: str = "", limit: int = 300) -> Dict[str, Any]:
     ctx = await core.context(request, ("wms", "view"))

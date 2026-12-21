@@ -401,6 +401,6 @@ async def test_riwayat_roll_label_katalog(klien, kepala_admin, db):
                                              "roll_id": roll["id"], "timestamp": "2099-01-01T00:00:00+00:00"})
     r = await klien.get(f"/api/inventory/rolls/{roll['id']}/journey-timeline", headers=kepala_admin)
     assert r.status_code == 200, r.text
-    label = [e["label"] for e in r.json()["events"] if e["kind"] == "movement"]
+    label = [e["title"] for e in r.json()["events"] if e["kind"] == "movement"]
     assert MOVEMENT_TYPES["manual_inbound"]["label"] in label
     assert "Mutasi lain (zzz_lama)" in label

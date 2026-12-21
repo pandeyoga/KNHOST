@@ -690,7 +690,7 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "products", "warehouses", "warehouse_sites",
     # RFID
     "rfid_tags", "rfid_devices", "rfid_print_jobs", "rfid_verify_sessions", "rfid_incidents", "rfid_cycle_counts",
-    "rfid_reads", "rfid_passages", "roll_label_prints",
+    "rfid_reads", "rfid_passages", "roll_label_prints", "roll_corrections",
     # dokumen WMS
     "putaway_orders", "warehouse_transfers", "shipments", "logistics_deliveries", "goods_receipts", "wms_tasks",
     "cycle_count_sessions", "inspections", "makloon_orders", "repair_orders", "mdq_cuts", "internal_requests",
@@ -812,6 +812,8 @@ HOT_PATH_INDEXES: Dict[str, List[IndexKeys]] = {
     "material_reservations": [[("product_id", A), ("status", A)]],
     "rfid_tags": [[("epc", A)],
                   [("owner_entity_id", A), ("status", A), ("encoded_at", D)]],   # daftar tag (`/rfid/tags`) + jumlahnya
+    # ADAPTASI P4 — dokumen Ubah data roll per roll (info roll / audit)
+    "roll_corrections": [[("roll_id", A), ("created_at", D)]],
 }
 
 
