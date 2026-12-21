@@ -278,6 +278,15 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     if not _sama_expected(roll, exp):
         raise galat_berubah(roll)
     await _periksa_roll(roll)
+    if str(changes.get("bin_id") or "").strip():
+        # C5 mengirim KODE rak, ERP mengirim id: resolusi SEKALI di awal supaya cek zona beku, cek rak, dan tulisan
+        # memakai bin yang sama (semua cek sebelum tulisan pertama).
+        from services import placement_rules as pr
+        wh0 = await db.warehouses.find_one({"id": roll.get("warehouse_id")}, {"_id": 0}) or {}
+        node0 = pr.resolve_bin(wh0, str(changes["bin_id"]).strip()) if wh0 else None
+        if not node0:
+            raise _galat(400, "BIN_INVALID", "Rak tujuan tidak ada di gudang roll ini.")
+        changes["bin_id"] = node0["bin"]["id"]
     baru = await _rapikan(roll, changes)
     # PERIKSA semua isian sebelum tulisan pertama (tidak ada perubahan setengah karena aturan yang bisa diperiksa dulu)
     await rfz.assert_movable(action="ubah data roll", roll=roll, to_bin_id=baru.get("bin_id") or "")

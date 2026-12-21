@@ -585,3 +585,46 @@ async def test_lot_dan_rak_single_lot_dua_arah(klien, kepala_admin, db):
     assert (tetap["dye_lot"], tetap["bin_id"]) == ("LOT 8", wh["bins"]["A"])
     assert await db.roll_corrections.count_documents({"roll_id": kedua["id"]}) == 0
     assert not await db.inventory_lots.find_one({"legacy_lot_codes": "LOT 9", "product_id": isi["product_id"]})
+
+
+async def _beku_bin(db, roll, bin_id):
+    sid = _id("cc")
+    await db.cycle_count_sessions.insert_one({"id": sid, "name": "Daftar uji ADP6 rak", "mode": "registration",
+                                              "warehouse_id": roll["warehouse_id"], "status": "running",
+                                              "freeze": {"active": True, "mode": "bins", "bin_ids": [bin_id]}})
+    return sid
+
+
+async def test_kode_rak_c5_zona_beku_ditolak_sebelum_tulisan(klien, kepala_admin, db):
+    roll = await _roll(db)
+    wh = roll["_wh"]
+    sid = await _beku_bin(db, roll, wh["bins"]["B"])
+    try:
+        r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "bin_id": wh["codes"]["B"]})
+    finally:
+        await db.cycle_count_sessions.delete_one({"id": sid})
+    assert 400 <= r.status_code < 500 and r.json()["detail"]["code"] == "REGISTRATION_FREEZE", r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["length_remaining"] == 55 and after["bin_id"] == wh["bins"]["A"] and "correction_op" not in after
+    assert await db.roll_corrections.count_documents({"roll_id": roll["id"]}) == 0
+    assert await db.inventory_movements.count_documents({"roll_id": roll["id"], "movement_type": {"$in": ["putaway", "roll_correction"]}}) == 0
+
+
+async def test_kode_rak_c5_tanpa_beku_pindah(klien, kepala_admin, db):
+    roll = await _roll(db)
+    wh = roll["_wh"]
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "bin_id": wh["codes"]["B"]})
+    assert r.status_code == 200, r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["bin_id"] == wh["bins"]["B"] and after["length_remaining"] == 50
+    mov = await db.inventory_movements.find_one({"roll_id": roll["id"], "movement_type": "putaway"}, {"_id": 0})
+    assert (mov["from_bin_code"], mov["to_bin_code"]) == (wh["codes"]["A"], wh["codes"]["B"]), mov
+
+
+async def test_kode_rak_tak_dikenal_400_tanpa_tulisan(klien, kepala_admin, db):
+    roll = await _roll(db)
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "bin_id": "TIDAK-ADA-RAK"})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "BIN_INVALID", r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["length_remaining"] == 55 and after["bin_id"] == roll["bin_id"] and "correction_op" not in after
+    assert await db.roll_corrections.count_documents({"roll_id": roll["id"]}) == 0
