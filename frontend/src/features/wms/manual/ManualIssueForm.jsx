@@ -30,7 +30,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { formatQty, todayWib } from "../../../utils/formatters";
 import RollStockPicker from "./RollStockPicker";
-import { denganKunci, kodePindai, teksGalat } from "./manualShared";
+import { denganKunci, kodePindai, teksGalat, useTutupAman } from "./manualShared";
 
 const PESAN_NADA = { ok: "text-kn-success-text", warn: "text-kn-warning-text", bad: "text-kn-danger-text" };
 //: Pemindai USB mengetik satu kode dalam beberapa milidetik per huruf; manusia ≥ ±80 ms. Enter sesudah ≥ 3 huruf
@@ -71,6 +71,7 @@ export default function ManualIssueForm({ doc = null, user, warehouses = [], pro
   const [stok, setStok] = useState(false);    // panel "Pilih dari stok" terbuka
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const tutup = useTutupAman({ kepala, baris }, onClose);   // tinjauan akhir m6
   const scanRef = useRef(null);
   const barisRef = useRef(baris);
   barisRef.current = baris;
@@ -221,13 +222,13 @@ export default function ManualIssueForm({ doc = null, user, warehouses = [], pro
   const alasanStok = !bolehLihatStok ? "Butuh izin lihat produk untuk membuka daftar stok."
     : !kepala.warehouse_id ? "Pilih gudang asal dulu (atau pindai satu roll)." : "";
   return (
-    <FormModal open onClose={onClose} size="lg" icon={PackageMinus} testId="bkl-form"
+    <FormModal open onClose={tutup} size="lg" icon={PackageMinus} testId="bkl-form"
       title={doc ? `Ubah draf ${doc.number}` : "Barang Keluar Manual baru"}
       subtitle="Roll keluar tanpa SO · draf tidak memesan roll · stok keluar saat diposting (tanpa jurnal)"
       busy={busy} error={err}
       footer={(
         <div className="flex items-center justify-end gap-2">
-          <button type="button" className="secondary-button" data-testid="bkl-form-cancel" disabled={busy} onClick={onClose}>
+          <button type="button" className="secondary-button" data-testid="bkl-form-cancel" disabled={busy} onClick={tutup}>
             Batal</button>
           <button type="button" className="primary-button" data-testid="bkl-form-submit" disabled={busy} onClick={simpan}>
             {busy && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} Simpan draf</button>

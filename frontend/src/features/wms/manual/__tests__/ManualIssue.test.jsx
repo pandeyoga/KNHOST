@@ -499,3 +499,46 @@ test("Pilih dari stok tanpa izin lihat produk: tombol nonaktif beralasan", async
   expect(q("bkl-pick-open").disabled).toBe(true);
   expect(teks("bkl-pick-reason")).toContain("Butuh izin lihat produk");
 });
+
+test("tinjauan akhir m7: klik ganda Cetak ulang label (per roll) = SATU job", async () => {
+  rute({
+    "/api/inventory/manual-issues/bkl1": () => ok(POSTED),
+    "/api/inventory/manual-issues": () => ok({ ...DAFTAR, items: [{ ...BARIS_DAFTAR, status: "posted" }] }),
+    "/api/rfid/rolls/r1/print-history": () => ok(RIWAYAT("r1", true)),
+    "/api/rfid/rolls/r3/print-history": () => ok(RIWAYAT("r3", true)),
+  });
+  let selesai;
+  mockPost.mockImplementation(() => new Promise((resolve) => { selesai = () => resolve({ data: { job_number: "PJ00071" } }); }));
+  await tampil();
+  await klik(q("bkl-row-bkl1"));
+  const tombol = q("bkl-reprint-r1");
+  await act(async () => { tombol.click(); tombol.click(); });   // dua klik sebelum layar sempat menggambar ulang
+  await flush();
+  expect(mockPost).toHaveBeenCalledTimes(1);
+  await act(async () => { selesai(); });
+  await flush();
+  expect(teks("bkl-label-sisa-r1")).toContain("Job PJ00071 dibuat");
+  expect(mockPost).toHaveBeenCalledTimes(1);
+});
+
+test("tinjauan akhir m6: tutup formulir BKL berisi → tanya 'Buang perubahan?'; kosong → langsung tertutup", async () => {
+  rute({ "/api/inventory/manual-issues": () => ok(DAFTAR) });
+  await tampil();
+  await klik(q("bkl-create"));
+  await klik(q("bkl-form-cancel"));                       // belum ada isian → tanpa pertanyaan
+  expect(mockConfirm).not.toHaveBeenCalled();
+  expect(q("bkl-form")).toBeNull();
+  await klik(q("bkl-create"));
+  await ketik(q("bkl-form-recipient"), "Toko Sinar");
+  mockConfirm.mockResolvedValueOnce(false);
+  await klik(q("bkl-form-cancel"));
+  expect(mockConfirm).toHaveBeenCalledTimes(1);
+  expect(mockConfirm.mock.calls[0][0].title).toBe("Buang perubahan?");
+  expect(q("bkl-form")).not.toBeNull();                   // "Lanjut mengisi" → isian tetap
+  expect(q("bkl-form-recipient").value).toBe("Toko Sinar");
+  mockConfirm.mockResolvedValueOnce(true);
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await flush();
+  expect(mockConfirm).toHaveBeenCalledTimes(2);           // Esc lewat jalur yang sama
+  expect(q("bkl-form")).toBeNull();
+});

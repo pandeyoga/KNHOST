@@ -332,3 +332,31 @@ test("HPP rupiah \"45.000\" = 45000 (MoneyInput); input cepat \"3 roll x 52,5 yd
     await klik(q("bmm-form-submit"));
     expect(mockPut.mock.calls[1][1]).toMatchObject({ supplier_id: "", supplier_name: "Toko Kain Lain" });
   });
+
+test("tinjauan akhir m6: Esc / ✕ pada formulir BMM berisi → 'Buang perubahan?'; I2: tautan dokumen membuka rinciannya", async () => {
+  rute({
+    "/api/inventory/manual-receipts/bmm1": () => ok(POSTED),
+    "/api/inventory/manual-receipts": () => ok({ items: [BARIS_DAFTAR], total: 1, skip: 0, limit: 50, truncated: false,
+      petunjuk: PETUNJUK }),
+  });
+  await mount(<ManualReceiptList user={USER} selectedEntity="ent_ksc" warehouses={WH} products={PRODUCTS} />);
+  await klik(q("bmm-create"));
+  await ketik(q("bmm-form-supplier"), "CV Maju");
+  mockConfirm.mockResolvedValueOnce(false);
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await flush();
+  expect(mockConfirm).toHaveBeenCalledTimes(1);
+  expect(mockConfirm.mock.calls[0][0].title).toBe("Buang perubahan?");
+  expect(q("bmm-form")).not.toBeNull();
+  mockConfirm.mockResolvedValueOnce(true);
+  await klik(q("bmm-form-close"));
+  expect(q("bmm-form")).toBeNull();
+  mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
+  mounted = [];
+  // I2 — fokus dokumen (tautan Laporan Mutasi / Info roll) → rincian terbuka, fokus dikonsumsi
+  const habis = jest.fn();
+  await mount(<ManualReceiptList user={USER} selectedEntity="ent_ksc" warehouses={WH} products={PRODUCTS}
+    focusDoc={{ focus_type: "manual_receipt", focus_id: "bmm1", number: "BMM-2612-0001", nonce: 1 }} onClearFocus={habis} />);
+  expect(teks("bmm-detail-number")).toBe("BMM-2612-0001");
+  expect(habis).toHaveBeenCalled();
+});
