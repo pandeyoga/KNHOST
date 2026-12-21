@@ -156,11 +156,20 @@ public final class RollInfo {
     /** Tombol Ubah data aktif: izin {@code inventory.correct_roll} + status boleh (server tetap memeriksa ulang). */
     public boolean correctAllowed() { return canCorrect && statusEditable(); }
 
-    /** Alasan tombol Ubah data dimatikan (berizin tetapi status tidak boleh); "" bila aktif atau tanpa izin. */
+    /** Status roll dipesan dokumen (kode status roll ERP, transisi kontrak {@code reserved → delivered}). */
+    public static final String STATUS_RESERVED = "reserved";
+
+    /**
+     * Alasan tombol Ubah data dimatikan; "" bila aktif atau tanpa izin. Disusun dari ATURAN SERVER: status roll (label server)
+     * tidak termasuk {@code aturan_koreksi.status_boleh} — tanpa daftar status buatan aplikasi. {@code status_boleh} hanya
+     * berisi kode (tanpa label), jadi kodenya tidak ditampilkan; roll yang dipesan dokumen mendapat langkah lanjutnya.
+     */
     public String correctBlockedText() {
         if (!canCorrect || statusEditable()) return "";
         String s = statusLabel.isEmpty() ? "ini" : statusLabel;
-        return "Roll berstatus " + s + " — datanya tidak bisa diubah. Hanya roll yang ada di gudang (tidak dipesan / tidak dalam perjalanan) yang bisa diubah.";
+        String base = "Roll berstatus " + s + " — menurut aturan ERP, data roll berstatus ini tidak bisa diubah.";
+        if (STATUS_RESERVED.equals(status)) return base + " Lepas dulu roll dari dokumen pemesannya (lihat tab Dokumen), lalu ubah datanya.";
+        return base + " Ubah statusnya lewat ERP dulu bila datanya memang perlu diperbaiki.";
     }
 
     /** Riwayat untuk layar: terbaru di atas (urutan server naik dibalik; daftar asli tidak diubah). */

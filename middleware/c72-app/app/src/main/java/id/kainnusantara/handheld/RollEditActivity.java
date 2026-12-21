@@ -52,7 +52,8 @@ public final class RollEditActivity extends BaseActivity {
         }
         form = RollEditForm.of(info);
         LinearLayout root = Ui.screen(this);
-        Ui.subHead(this, root, "Ubah data roll", (info.rollNo.isEmpty() ? "Roll tanpa nomor" : info.rollNo) + " · perlu sinyal ke ERP");
+        Ui.subHead(this, root, "Ubah data roll", (info.rollNo.isEmpty() ? "Roll tanpa nomor" : info.rollNo) + " · perlu sinyal ke ERP",
+                v -> leave());
         LinearLayout body = Ui.scrollBody(root);
 
         LinearLayout now = Ui.card(this);
@@ -87,7 +88,7 @@ public final class RollEditActivity extends BaseActivity {
         // Koma DAN titik desimal diterima di locale apa pun (isian awal "52,5"); papan angka tetap tampil.
         qty.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789.,"));
         qty.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        Ui.label(c, "Lot (persis seperti tertulis di kain)");
+        Ui.label(c, "Lot (persis seperti tertulis di kain, maks. " + RollEditForm.LOT_MAX + " huruf)");
         lot = Ui.field(c, "Lot", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         Ui.label(c, "Grade");
         grade = Ui.field(c, "mis. A", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
@@ -97,7 +98,7 @@ public final class RollEditActivity extends BaseActivity {
         bin = Ui.field(br, "mis. A-01", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         bin.setLayoutParams(Ui.margins(this, new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f), 0, 4, 6, 4));
         Ui.squareIcon(br, R.drawable.ic_barcode, "Pindai label rak", v -> scanBin());
-        Ui.label(c, "Catatan (boleh kosong)");
+        Ui.label(c, "Catatan (boleh kosong, maks. " + RollEditForm.NOTE_MAX + " huruf)");
         note = Ui.field(c, "Catatan roll", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
 
         LinearLayout rc = Ui.card(this);
@@ -113,6 +114,19 @@ public final class RollEditActivity extends BaseActivity {
         fill();
         if (!app.online) banner.show(Ui.TONE_WARN, "Tidak tersambung ke ERP. Ubah data hanya bisa saat online — periksa Wi-Fi dulu.");
     }
+
+    /**
+     * Kembali (tombol kepala / tombol kembali alat): DITAHAN selama kiriman ke ERP berjalan, supaya hasil simpan dan tawaran
+     * Cetak ulang label di layar Info tidak hilang.
+     */
+    private void leave() {
+        if (busy) { sound(SOUND_WARN); banner.show(Ui.TONE_INFO, "Sedang menyimpan ke ERP \u2014 tunggu jawabannya dulu, layar ini jangan ditutup."); return; }
+        finish();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() { leave(); }
 
     /** Isi kartu "sekarang" + isian dari data form (awal, atau sesudah data terbaru dimuat). Alasan tidak ditimpa. */
     private void fill() {
@@ -207,7 +221,7 @@ public final class RollEditActivity extends BaseActivity {
         if (!(e instanceof ApiClient.ApiException)) { beep(false); banner.show(Ui.TONE_BAD, friendly(e) + " Tekan Simpan lagi."); return; }
         ApiClient.ApiException a = (ApiClient.ApiException) e;
         JSONObject d = a.detail;
-        String msg = a.getMessage();
+        String msg = a.staffMessage();   // tanpa teks transport mentah (proxy 502 → "Server sedang bermasalah…")
         switch (RollEditForm.classify(a.status, a.code, d)) {
             case LOGIN:
                 return;   // BaseActivity membuka layar Login (antrean lain tetap)

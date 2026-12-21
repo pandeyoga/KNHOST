@@ -58,7 +58,7 @@ public final class RollInfoTest {
     }
 
     public static void main(String[] a) throws Exception {
-        parse(); texts(); events(); buttons(); rules(); numbers(); nearest(); slim(); http();
+        parse(); texts(); events(); buttons(); rules(); numbers(); nearest(); slim(); reprintKeys(); http();
         System.out.println("RollInfoTest: " + passed + " PASS");
     }
 
@@ -115,6 +115,16 @@ public final class RollInfoTest {
         RollInfo res = RollInfo.parse(with(with(sample(), "roll.status", "reserved"), "roll.status_label", "Dipesan"));
         check(res.canCorrect && !res.correctAllowed() && res.correctBlockedText().contains("Dipesan"),
                 "tombol: status di luar aturan_koreksi.status_boleh → Ubah data mati + alasan berbahasa sehari-hari");
+        check(res.correctBlockedText().contains("aturan ERP") && res.correctBlockedText().contains("Lepas dulu")
+                && !res.correctBlockedText().contains("tidak dalam perjalanan"),
+                "tombol: alasan disusun dari aturan server (status tidak di status_boleh) + langkah untuk roll dipesan; tanpa daftar status buatan aplikasi");
+        RollInfo tr = RollInfo.parse(with(with(sample(), "roll.status", "in_transit_sales"), "roll.status_label", "Dalam perjalanan"));
+        check(tr.correctBlockedText().contains("Dalam perjalanan") && !tr.correctBlockedText().contains("Lepas dulu")
+                && !tr.correctBlockedText().contains("in_transit"), "tombol: status lain → label server, kode status tidak tampil");
+        JSONObject wider = with(with(sample(), "roll.status", "in_transit_sales"), "roll.status_label", "Dalam perjalanan");
+        Json.put(wider.getJSONObject("aturan_koreksi"), "status_boleh", new org.json.JSONArray(Arrays.asList("in_transit_sales")));
+        check(RollInfo.parse(wider).correctAllowed() && RollInfo.parse(wider).correctBlockedText().isEmpty(),
+                "tombol: server memperluas status_boleh → tombol ikut aktif tanpa ganti APK");
         check(!RollInfo.parse(with(sample(), "can_correct", false)).correctAllowed(), "tombol: tanpa izin inventory.correct_roll → Ubah data tidak ada");
         check(!RollInfo.parse(with(sample(), "roll.epc_tail", "")).reprintAllowed(), "tombol: roll tanpa tag aktif → Cetak ulang tidak ada");
         check(!RollInfo.parse(with(sample(), "can_reprint", false)).reprintAllowed(), "tombol: tanpa izin wms.print → Cetak ulang tidak ada");
@@ -173,6 +183,25 @@ public final class RollInfoTest {
                 && Json.canonical(back.expected).equals(Json.canonical(i.expected)), "info ringkas untuk layar Ubah data: tanpa riwayat, expected & aturan utuh");
     }
 
+    /** Peninjauan Task 7 #1 — kunci cetak ulang per roll: tetap selama percobaan terakhir sementara; baru sesudah final / roll lain. */
+    static void reprintKeys() {
+        java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.function.Supplier<String> gen = () -> "rpl-uji-" + n.incrementAndGet();
+        ReprintKeys k = new ReprintKeys();
+        String a1 = k.keyFor("roll_7", gen);
+        check(k.failed("roll_7", 0, "NETWORK", true) && a1.equals(k.keyFor("roll_7", gen)), "cetak ulang: jaringan putus → kunci SAMA (tidak dobel walau jawaban hilang)");
+        check(k.failed("roll_7", 502, "", null) && a1.equals(k.keyFor("roll_7", gen)), "cetak ulang: proxy 502 → kunci sama");
+        check(k.failed("roll_7", 409, "REQUEST_IN_PROGRESS", true) && a1.equals(k.keyFor("roll_7", gen)), "cetak ulang: sedang diproses → kunci sama");
+        // Layar memuat ulang / membaca roll yang SAMA lagi (dulu: info dikosongkan → kunci direset → job ganda).
+        String b1 = k.keyFor("roll_8", gen);
+        check(!b1.equals(a1) && a1.equals(k.keyFor("roll_7", gen)), "cetak ulang: roll lain → kunci sendiri; kembali ke roll pertama → kunci tertundanya tetap");
+        k.succeeded("roll_7");
+        String a2 = k.keyFor("roll_7", gen);
+        check(!a2.equals(a1) && k.pending("roll_8"), "cetak ulang: sukses (final tersimpan) → kunci baru roll itu; kunci roll lain tidak terganggu");
+        check(!k.failed("roll_7", 400, "HTTP_400", false) && !k.keyFor("roll_7", gen).equals(a2), "cetak ulang: ditolak final (400) → kunci baru");
+        check(ReprintKeys.generate().startsWith("rpl-") && ReprintKeys.generate().length() <= 80, "cetak ulang: kunci 8–80 huruf");
+    }
+
     static void http() throws Exception {
         HttpServer srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         List<String> log = new ArrayList<>();
@@ -189,7 +218,10 @@ public final class RollInfoTest {
                     + " idem=" + ex.getRequestHeaders().getFirst("Idempotency-Key"));
             int status = 200;
             String body;
-            if (path.endsWith("/info") && path.contains("hilang")) {
+            if (path.endsWith("/info") && path.contains("proxy")) {
+                status = 502;
+                body = "<html><body><h1>502 Bad Gateway</h1></body></html>";
+            } else if (path.endsWith("/info") && path.contains("hilang")) {
                 status = 404;
                 body = "{\"detail\":{\"code\":\"ROLL_NOT_FOUND\",\"message\":\"Roll tidak ditemukan di PT dan gudang perangkat ini.\"}}";
             } else if (path.endsWith("/info")) body = SAMPLE;
@@ -226,10 +258,15 @@ public final class RollInfoTest {
             catch (ApiClient.ApiException e) {
                 check(e.status == 404 && "ROLL_NOT_FOUND".equals(e.code) && e.getMessage().contains("tidak ditemukan"), "HTTP info: 404 ROLL_NOT_FOUND berpesan");
             }
+            try { api.rollInfo("proxy"); check(false, "502 harus melempar"); }
+            catch (ApiClient.ApiException e) {
+                check(e.status == 502 && ErrorPolicy.SERVER_TROUBLE.equals(e.staffMessage()) && !e.staffMessage().contains("HTTP"),
+                        "HTTP info: proxy 502 berisi HTML → staf melihat \"Server sedang bermasalah, coba lagi sebentar.\"");
+            }
             JSONObject body = Json.obj("changes", Json.obj("qty", 52.5), "reason", "Diukur ulang", "expected", i.expected);
             JSONObject ok = api.rollCorrect("roll_7", body, "kor-uji-0001");
-            check("KOR-RL-0007-2".equals(Json.str(ok, "number")) && log.get(2).startsWith("POST /api/handheld/rolls/roll_7/correct")
-                    && log.get(2).contains("idem=kor-uji-0001") && Json.canonical(Json.parse(bodies.get(2))).equals(Json.canonical(body)),
+            check("KOR-RL-0007-2".equals(Json.str(ok, "number")) && log.get(3).startsWith("POST /api/handheld/rolls/roll_7/correct")
+                    && log.get(3).contains("idem=kor-uji-0001") && Json.canonical(Json.parse(bodies.get(3))).equals(Json.canonical(body)),
                     "HTTP ubah data: POST /correct + Idempotency-Key + badan persis");
             try {
                 api.rollCorrect("roll_7", Json.obj("changes", Json.obj("qty", 1), "reason", "lama", "expected", i.expected), "kor-uji-0002");
@@ -242,13 +279,13 @@ public final class RollInfoTest {
             }
             boolean threw = false;
             try { api.rollCorrect("roll_7", body, ""); } catch (IllegalArgumentException e) { threw = true; }
-            check(threw && log.size() == 4, "HTTP ubah data: tanpa Idempotency-Key tidak dikirim sama sekali");
+            check(threw && log.size() == 5, "HTTP ubah data: tanpa Idempotency-Key tidak dikirim sama sekali");
             JSONObject pr = api.rollReprint("roll_7", "rpl-uji-0001");
             check("PJ-0001".equals(Json.str(pr, "job_number")) && "offline".equals(Json.str(pr, "printer_state"))
-                    && log.get(4).startsWith("POST /api/handheld/rolls/roll_7/reprint-label") && log.get(4).contains("idem=rpl-uji-0001"),
+                    && log.get(5).startsWith("POST /api/handheld/rolls/roll_7/reprint-label") && log.get(5).contains("idem=rpl-uji-0001"),
                     "HTTP cetak ulang: POST /reprint-label + kunci → nomor job + status printer");
             api.rollReprint("roll_7");
-            check(log.get(5).contains("idem=null"), "HTTP cetak ulang: kunci opsional");
+            check(log.get(6).contains("idem=null"), "HTTP cetak ulang: kunci opsional");
         } finally {
             srv.stop(0);
         }

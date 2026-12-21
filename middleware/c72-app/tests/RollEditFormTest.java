@@ -24,7 +24,7 @@ public final class RollEditFormTest {
     }
 
     public static void main(String[] a) throws Exception {
-        qty(); reason(); noChange(); body(); fields(); summary(); rebase(); outcome(); key();
+        qty(); reason(); noChange(); body(); fields(); limits(); summary(); rebase(); outcome(); staffText(); key();
         System.out.println("RollEditFormTest: " + passed + " PASS");
     }
 
@@ -106,10 +106,28 @@ public final class RollEditFormTest {
         RollEditForm nc = RollEditForm.of(RollInfo.parse(noCode)).reason("Cek data roll");
         check("".equals(nc.binInput()) && nc.errors().isEmpty() && !nc.hasChanges(),
                 "field: rak tanpa kode → isian kosong (id rak tidak pernah tampil), kosong = tidak berubah");
-        StringBuilder longNote = new StringBuilder();
-        for (int i = 0; i < 600; i++) longNote.append('x');
-        check(form().note(longNote.toString()).reason("Catatan panjang").toBody().getJSONObject("changes").getString("note").length() == 500,
-                "field: catatan dipotong 500 huruf (batas server)");
+    }
+
+    static String rep(char ch, int n) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < n; i++) b.append(ch);
+        return b.toString();
+    }
+
+    /** Peninjauan Task 7 #3 — isian terlalu panjang DITOLAK dengan pesan batasnya, tidak dipotong diam-diam. */
+    static void limits() throws Exception {
+        RollEditForm n = form().note(rep('x', 501)).reason("Catatan panjang");
+        check(n.errors().contains("Catatan paling panjang 500 huruf (sekarang 501)") && !n.canSave(), "batas: catatan 501 huruf → ditolak dengan pesan (bukan dipotong)");
+        boolean threw = false;
+        try { n.changes(); } catch (RollEditForm.Invalid e) { threw = e.getMessage().startsWith("Catatan paling panjang 500"); }
+        check(threw, "batas: changes() juga menolak catatan terlalu panjang");
+        check(form().note(rep('x', 500)).reason("Catatan panjang").toBody().getJSONObject("changes").getString("note").length() == 500,
+                "batas: catatan tepat 500 huruf dikirim utuh");
+        RollEditForm l = form().lot(rep('L', 81)).reason("Lot panjang");
+        check(l.errors().contains("Lot paling panjang 80 huruf (sekarang 81)") && !l.canSave(), "batas: lot 81 huruf → ditolak dengan pesan");
+        check(form().lot(rep('L', 80)).reason("Lot panjang").toBody().getJSONObject("changes").getString("lot").length() == 80, "batas: lot 80 huruf dikirim utuh");
+        check(form().qty("52").reason(rep('a', 501)).errors().contains("Alasan paling panjang 500 huruf (sekarang 501)"),
+                "batas: alasan > 500 huruf ditolak di alat (bukan galat validasi mentah dari ERP)");
     }
 
     static void summary() {
@@ -152,9 +170,29 @@ public final class RollEditFormTest {
                 && RollEditForm.classify(409, "ROLL_RESERVED", null) == RollEditForm.Outcome.REJECTED
                 && RollEditForm.classify(404, "ROLL_NOT_FOUND", null) == RollEditForm.Outcome.REJECTED, "galat: validasi / roll dipegang / tidak ada → tampilkan, kunci baru");
         check(RollEditForm.classify(409, "IDEMPOTENCY_CONFLICT", null) == RollEditForm.Outcome.RELOAD, "galat: IDEMPOTENCY_CONFLICT → muat ulang info, kunci baru");
+        check(RollEditForm.classify(409, "ROLL_MOVING", det("{\"code\":\"ROLL_MOVING\",\"message\":\"Roll RL-1 sedang dalam perpindahan\"}")) == RollEditForm.Outcome.REJECTED,
+                "galat: 409 ROLL_MOVING (roll sedang dipindah) → final, tampilkan pesan, kunci baru (tidak diulang otomatis)");
         check(RollEditForm.classify(401, "", null) == RollEditForm.Outcome.LOGIN, "galat: 401 → login ulang");
         check("Qty, Rak".equals(RollEditForm.fieldList(new JSONArray(Arrays.asList("qty", "bin_id")))) && "".equals(RollEditForm.fieldList(null)),
                 "galat: field yang sudah berlaku dalam bahasa layar");
+        check("Lot, data lain".equals(RollEditForm.fieldList(new JSONArray(Arrays.asList("lot", "dye_lot", "lot_id")))),
+                "galat: kunci field tak dikenal → \"data lain\" (sekali, kode tidak tampil)");
+    }
+
+    /** Peninjauan Task 7 #4 — teks transport mentah tidak pernah tampil ke staf. */
+    static void staffText() {
+        check(ErrorPolicy.SERVER_TROUBLE.equals(ErrorPolicy.staffText(502, "", "ERP HTTP 502"))
+                && ErrorPolicy.SERVER_TROUBLE.equals(ErrorPolicy.staffText(500, "", "Internal Server Error"))
+                && ErrorPolicy.SERVER_TROUBLE.equals(ErrorPolicy.staffText(504, "", "<html>Gateway Time-out</html>")),
+                "teks staf: 5xx tanpa JSON (proxy 502/504, halaman HTML) → \"Server sedang bermasalah, coba lagi sebentar.\"");
+        String pesan = "Ubah data roll terhenti karena galat sistem: x";
+        check(pesan.equals(ErrorPolicy.staffText(500, "CORRECTION_FAILED", pesan)), "teks staf: 5xx berkode KNHOST → pesan server apa adanya");
+        check(ErrorPolicy.staffText(404, "", "Not Found").startsWith("Fitur atau data ini belum ada di ERP")
+                && ErrorPolicy.staffText(400, "VALIDATION", "Isi permintaan tidak valid: [{\"loc\":1}]").startsWith("Isian ditolak ERP")
+                && ErrorPolicy.staffText(0, "NETWORK", "Tidak tersambung ke ERP: timeout").startsWith("Tidak tersambung ke ERP. Periksa Wi-Fi"),
+                "teks staf: \"Not Found\" / JSON validasi / jaringan → kalimat sehari-hari");
+        check("Roll belum punya tag RFID aktif".equals(ErrorPolicy.staffText(400, "", "Roll belum punya tag RFID aktif")),
+                "teks staf: pesan Indonesia tanpa kode (detail teks) tetap tampil");
     }
 
     static void key() {

@@ -159,7 +159,7 @@ abstract class BaseActivity extends Activity {
         if (e instanceof ApiClient.ApiException) {
             ApiClient.ApiException a = (ApiClient.ApiException) e;
             if ("NETWORK".equals(a.code)) return "Tidak tersambung ke ERP. Periksa Wi-Fi lalu coba lagi.";
-            return a.getMessage();
+            return a.staffMessage();   // teks transport mentah (proxy 502, "Not Found", JSON validasi) tidak pernah tampil
         }
         if (e instanceof java.io.IOException) return "Tidak tersambung ke ERP. Periksa Wi-Fi lalu coba lagi.";
         String m = e == null ? null : e.getMessage();

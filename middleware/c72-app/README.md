@@ -35,7 +35,7 @@ app/src/main/java/id/kainnusantara/handheld/
                    SyncEngine · ApiClient (adaptor API ERP) · C72HardwareAdapter (antarmuka) · SimulatedHardware ·
                    ScanController · WriteFlow · LocateMeter · RadarModel (radar Cari roll, 0.4.0-lab) · BenchRunner · Pin · RegistrationForm · ClockSync · ErrorPolicy · Json · Store/MemoryStore ·
                    LoadTarget (kartu target Kirim makloon: terpindai vs target SPK ± toleransi) ·
-                   RollInfo · RollEditForm · NearestTag (Info roll, Ubah data, Cetak ulang label — 0.5.0-lab)
+                   RollInfo · RollEditForm · NearestTag · ReprintKeys (Info roll, Ubah data, Cetak ulang label — 0.5.0-lab)
   ChainwayC72Adapter.java   satu-satunya kelas yang memanggil SDK vendor (RFIDWithUHFUART, BarcodeDecoder, BatteryUtils)
   SqliteStore / SecureStore antrean & cache tahan-mati (SQLite WAL) · kredensial terenkripsi Android Keystore
   App + *Activity.java      UI programatik (tombol ≥ 56 dp, hasil ikon + teks)

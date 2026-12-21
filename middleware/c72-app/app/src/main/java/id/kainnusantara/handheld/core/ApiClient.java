@@ -58,6 +58,9 @@ public final class ApiClient {
             this.action = ErrorPolicy.classify(status, this.code, retryable);
             this.detail = detail;
         }
+
+        /** Pesan untuk staf: tanpa teks transport mentah ({@link ErrorPolicy#staffText}). */
+        public String staffMessage() { return ErrorPolicy.staffText(status, code, getMessage()); }
     }
 
     /** Jawaban HTTP non-2xx saat membuka aliran (mis. 401/403 pada {@code /api/handheld/live}). */

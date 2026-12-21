@@ -48,7 +48,11 @@ public final class RollEditForm {
     }
 
     static final double EPS = 1e-6;
-    static final int NOTE_MAX = 500, LOT_MAX = 80;
+    /**
+     * Batas panjang yang sama dengan server (lot dipotong 80, catatan 500, alasan ≤ 500 di skema permintaan) — server tidak
+     * mengirim batas ini di {@code aturan_koreksi}, jadi C5 MENOLAK isian yang lebih panjang dengan pesan (tidak memotong diam-diam).
+     */
+    public static final int LOT_MAX = 80, NOTE_MAX = 500, REASON_MAX = 500;
     private static final Pattern QTY = Pattern.compile("^-?[0-9]+([.,][0-9]+)?$");
     private static final Set<String> TRANSIENT = new HashSet<>(Arrays.asList(
             "ROLL_BUSY", "REQUEST_IN_PROGRESS", "SAGA_IN_PROGRESS", "MODE_ADAPTASI_TAK_TERBACA"));
@@ -130,10 +134,22 @@ public final class RollEditForm {
         List<String> e = new ArrayList<>();
         try { parseQty(qtyIn); } catch (Invalid x) { e.add(x.getMessage()); }
         if (lotIn.trim().isEmpty() && !lotBefore.isEmpty()) e.add("Lot tidak boleh kosong");
+        String tooLong = tooLong("Lot", lotIn, LOT_MAX);
+        if (tooLong != null) e.add(tooLong);
         if (gradeIn.trim().isEmpty() && !gradeBefore.isEmpty()) e.add("Grade tidak boleh kosong");
         if (binIn.trim().isEmpty() && hadBin()) e.add("Rak tidak boleh kosong — isi atau pindai kode rak");
+        tooLong = tooLong("Catatan", noteIn, NOTE_MAX);
+        if (tooLong != null) e.add(tooLong);
         if (reasonIn.trim().length() < reasonMin) e.add("Alasan minimal " + reasonMin + " huruf");
+        tooLong = tooLong("Alasan", reasonIn, REASON_MAX);
+        if (tooLong != null) e.add(tooLong);
         return e;
+    }
+
+    /** "Lot paling panjang 80 huruf (sekarang 93)" atau null. */
+    static String tooLong(String label, String raw, int max) {
+        int n = raw == null ? 0 : raw.trim().length();
+        return n > max ? label + " paling panjang " + max + " huruf (sekarang " + n + ")" : null;
     }
 
     /** Hanya field yang berubah (sudah dirapikan). @throws Invalid bila isian tidak sah. */
@@ -143,14 +159,17 @@ public final class RollEditForm {
         if (qtyBefore == null || Math.abs(q - qtyBefore) > EPS) Json.put(c, "qty", q);
         String lot = lotIn.trim();
         if (lot.isEmpty()) { if (!lotBefore.isEmpty()) throw new Invalid("Lot tidak boleh kosong"); }
-        else if (!lot.equals(lotBefore.trim())) Json.put(c, "lot", lot.length() > LOT_MAX ? lot.substring(0, LOT_MAX) : lot);
+        else if (lot.length() > LOT_MAX) throw new Invalid(tooLong("Lot", lot, LOT_MAX));
+        else if (!lot.equals(lotBefore.trim())) Json.put(c, "lot", lot);
         String g = gradeIn.trim().toUpperCase(Locale.ROOT);
         if (g.isEmpty()) { if (!gradeBefore.isEmpty()) throw new Invalid("Grade tidak boleh kosong"); }
         else if (!g.equalsIgnoreCase(gradeBefore.trim())) Json.put(c, "grade", g);
         String b = binIn.trim();
         if (b.isEmpty()) { if (hadBin()) throw new Invalid("Rak tidak boleh kosong — isi atau pindai kode rak"); }
         else if (!b.equalsIgnoreCase(binCodeBefore.trim()) && !b.equals(binIdBefore)) Json.put(c, "bin_id", b);
-        String n = Parse.clip(noteIn.trim(), NOTE_MAX);
+        String n = noteIn.trim();
+        if (n.length() > NOTE_MAX) throw new Invalid(tooLong("Catatan", n, NOTE_MAX));
+        n = Parse.clip(n, NOTE_MAX);   // hanya membuang karakter kontrol (panjang sudah diperiksa)
         if (!n.equals(noteBefore.trim())) Json.put(c, "note", n);
         return c;
     }
@@ -206,25 +225,23 @@ public final class RollEditForm {
         return Outcome.REJECTED;
     }
 
-    /** Nama field dalam bahasa layar: ["qty","bin_id"] → "Qty, Rak". */
+    /** Nama field dalam bahasa layar: ["qty","bin_id"] → "Qty, Rak"; kunci tak dikenal → "data lain" (kode tidak tampil). */
     public static String fieldList(JSONArray applied) {
-        StringBuilder b = new StringBuilder();
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
         for (int i = 0; applied != null && i < applied.length(); i++) {
-            String f = applied.optString(i);
-            String l;
+            String f = applied.optString(i, "");
+            if (f.trim().isEmpty()) continue;
             switch (f) {
-                case "qty": l = "Qty"; break;
-                case "unit": l = "Satuan"; break;
-                case "lot": l = "Lot"; break;
-                case "grade": l = "Grade"; break;
-                case "bin_id": l = "Rak"; break;
-                case "note": l = "Catatan"; break;
-                default: l = f; break;
+                case "qty": out.add("Qty"); break;
+                case "unit": out.add("Satuan"); break;
+                case "lot": out.add("Lot"); break;
+                case "grade": out.add("Grade"); break;
+                case "bin_id": out.add("Rak"); break;
+                case "note": out.add("Catatan"); break;
+                default: out.add("data lain"); break;
             }
-            if (l.isEmpty()) continue;
-            b.append(b.length() > 0 ? ", " : "").append(l);
         }
-        return b.toString();
+        return String.join(", ", out);
     }
 
     /**

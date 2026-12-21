@@ -16,11 +16,11 @@ import java.util.List;
 
 import id.kainnusantara.handheld.core.ApiClient;
 import id.kainnusantara.handheld.core.C72HardwareAdapter;
-import id.kainnusantara.handheld.core.ErrorPolicy;
 import id.kainnusantara.handheld.core.Json;
 import id.kainnusantara.handheld.core.NearestTag;
 import id.kainnusantara.handheld.core.RangeMode;
 import id.kainnusantara.handheld.core.ReadAggregator;
+import id.kainnusantara.handheld.core.ReprintKeys;
 import id.kainnusantara.handheld.core.RollInfo;
 import id.kainnusantara.handheld.core.ScanController;
 
@@ -54,7 +54,8 @@ public final class RollInfoActivity extends BaseActivity {
     private RollInfo info;
     private int tab = TAB_HISTORY;
     private int loadSeq;
-    private String reprintKey;
+    /** Kunci cetak ulang per roll: dipertahankan selama percobaan terakhir roll itu berakhir sementara (tidak dobel). */
+    private final ReprintKeys reprintKeys = new ReprintKeys();
     private boolean printing;
     /** Kembali dari Ubah data yang tersimpan: sesudah info dimuat ulang → kabar + tawaran Cetak ulang label. */
     private boolean offerAfterLoad;
@@ -204,7 +205,7 @@ public final class RollInfoActivity extends BaseActivity {
             RollInfo i;
             try { i = RollInfo.parse(res); }
             catch (IllegalArgumentException ex) { banner.show(Ui.TONE_BAD, "Jawaban ERP tidak lengkap — coba muat ulang."); return; }
-            if (info == null || !info.id.equals(i.id)) { reprintKey = null; tab = TAB_HISTORY; }
+            if (info == null || !info.id.equals(i.id)) tab = TAB_HISTORY;   // kunci cetak ulang TIDAK direset (per roll)
             info = i;
             showPicker(false);
             render();
@@ -349,6 +350,7 @@ public final class RollInfoActivity extends BaseActivity {
         } else {
             if (info.documents.isEmpty()) { empty("Tidak ada dokumen terkait."); return; }
             for (int i = 0; i < info.documents.size() && i < MAX_ROWS; i++) docRow(info.documents.get(i), i > 0);
+            if (info.documents.size() > MAX_ROWS) listBox.addView(caption((info.documents.size() - MAX_ROWS) + " dokumen lainnya — lihat di ERP (Info roll)."));
         }
     }
 
@@ -519,28 +521,36 @@ public final class RollInfoActivity extends BaseActivity {
                 "Cetak ulang", this::reprint);
     }
 
-    /** Kunci idempotensi dipakai ulang bila kiriman sebelumnya terputus (tidak tercetak dua kali). */
+    /**
+     * Kunci idempotensi per roll ({@link ReprintKeys}): dipakai ulang bila kiriman terakhir roll ini berakhir sementara
+     * (jawaban hilang di jalan → tidak tercetak dua kali), juga sesudah layar memuat ulang / membaca roll yang sama lagi.
+     */
     private void reprint() {
         if (info == null || printing) return;
-        if (reprintKey == null) reprintKey = "rpl-" + Json.uuid();
-        final String k = reprintKey, id = info.id, no = info.rollNo;
+        final String id = info.id, no = info.rollNo;
+        final String k = reprintKeys.keyFor(id, ReprintKeys::generate);
         printing = true;
         paintFoot();
         banner.show(Ui.TONE_MUTED, "Mengirim label ke printer…");
         bg(() -> app.api.rollReprint(id, k), res -> {
             printing = false;
-            reprintKey = null;
+            reprintKeys.succeeded(id);
             paintFoot();
             String state = Json.str(res, "printer_state"), job = Json.str(res, "job_number"), warn = Json.str(res, "printer_warning");
-            String head = "Label roll " + no + " dikirim ke printer" + (job.isEmpty() ? "" : " (" + job + ")") + ".";
+            String head = res.optBoolean("replay")
+                    ? "Label roll " + no + " sudah terkirim ke printer tadi" + (job.isEmpty() ? "" : " (" + job + ")") + " — tidak dicetak dua kali."
+                    : "Label roll " + no + " dikirim ke printer" + (job.isEmpty() ? "" : " (" + job + ")") + ".";
             if ("ready".equals(state)) { sound(SOUND_DONE); banner.show(Ui.TONE_OK, head); }
             else { sound(SOUND_WARN); banner.show(Ui.TONE_WARN, head + " " + (warn.isEmpty() ? "Printer belum siap — periksa printer di ERP." : warn)); }
             if (info != null && id.equals(info.id)) load(id, true);
         }, e -> {
             printing = false;
             paintFoot();
-            boolean again = e instanceof ApiClient.ApiException && ((ApiClient.ApiException) e).action == ErrorPolicy.Action.RETRY;
-            if (!again) reprintKey = null;
+            boolean again;
+            if (e instanceof ApiClient.ApiException) {
+                ApiClient.ApiException a = (ApiClient.ApiException) e;
+                again = reprintKeys.failed(id, a.status, a.code, a.retryable);
+            } else again = reprintKeys.pending(id);   // galat di alat (bukan jawaban ERP): kunci tetap
             beep(false);
             banner.show(Ui.TONE_BAD, "Cetak ulang belum terkirim: " + netText(e, "Cetak ulang label")
                     + (again ? " Tekan Cetak ulang label lagi — tidak akan tercetak dua kali." : ""));
@@ -552,6 +562,7 @@ public final class RollInfoActivity extends BaseActivity {
 
     @Override
     void onTriggerDown() {
+        if (printing) { banner.show(Ui.TONE_INFO, "Sedang mengirim cetak ulang label… tunggu sebentar, lalu tahan picu lagi."); return; }
         if (app.profile.triggerHold) { if (!reading) startRead(READ_MAX_MS); }
         else if (reading) stopRead();
         else startRead(READ_MAX_MS);
@@ -585,9 +596,12 @@ public final class RollInfoActivity extends BaseActivity {
             String fail = null;
             try {
                 readAgg.clear();   // di utas radio: pembacaan sebelumnya pasti sudah berhenti (satu utas radio)
-                hw.setPower(power);
-                started = hw.beginInventory((e, tid, rssi, mono, wall) -> readAgg.offer(e, tid, rssi, mono, wall));
-                if (!started) fail = "Radio menolak mulai membaca. Coba lagi.";
+                // Seperti WriteFlow: daya dekat WAJIB terpasang — tidak membaca diam-diam dengan daya normal (roll lain ikut terbaca).
+                if (!hw.setPower(power)) fail = "Radio tidak bisa diatur ke jarak dekat — tidak membaca supaya tidak salah roll. Coba lagi, atau buka Lainnya › Diagnostik.";
+                else {
+                    started = hw.beginInventory((e, tid, rssi, mono, wall) -> readAgg.offer(e, tid, rssi, mono, wall));
+                    if (!started) fail = "Radio menolak mulai membaca. Coba lagi.";
+                }
                 while (started && reading && seq == readSeq && !destroyed && System.currentTimeMillis() < until) {
                     try { Thread.sleep(50); } catch (InterruptedException ie) { break; }
                 }
