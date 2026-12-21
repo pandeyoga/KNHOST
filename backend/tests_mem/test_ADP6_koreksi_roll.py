@@ -26,7 +26,7 @@ async def adaptasi_kanda(aplikasi):
     return KANDA
 
 
-async def _gudang(db, kapasitas_b: int = 0) -> Dict[str, Any]:
+async def _gudang(db, kapasitas_b: int = 0, satu_lot_b: bool = False) -> Dict[str, Any]:
     t = uuid.uuid4().hex[:6]
     bins = {k: f"bin_adp6_{t}_{k}" for k in ("A", "B")}
     wh = {"id": f"wh_adp6_{t}", "code": f"A6-{t}", "name": f"Gudang Uji A6 {t}", "roles": ["storage"],
@@ -34,19 +34,21 @@ async def _gudang(db, kapasitas_b: int = 0) -> Dict[str, Any]:
           "zones": [{"id": f"zone_adp6_{t}", "name": "Zona Z", "code": "Z", "racks": [
               {"id": f"rack_adp6_{t}", "name": "Rak R", "code": "R",
                "bins": [{"id": bid, "code": f"{k}-{t}", "name": k,
-                         **({"capacity_rolls": kapasitas_b} if k == "B" and kapasitas_b else {})}
+                         **({"capacity_rolls": kapasitas_b} if k == "B" and kapasitas_b else {}),
+                         **({"rules": {"single_lot": True}} if k == "B" and satu_lot_b else {})}
                         for k, bid in bins.items()]}]}]}
     await db.warehouses.insert_one(dict(wh))
     return {"id": wh["id"], "bins": bins, "codes": {k: f"{k}-{t}" for k in bins}}
 
 
 async def _roll(db, *, entitas: str = KSC, panjang: float = 55.0, lot: str = "LOT 7", gudang=None, cetak: bool = True,
-                harga: float = 10000.0) -> Dict[str, Any]:
+                harga: float = 10000.0, pid: str = "") -> Dict[str, Any]:
     from services import rfid_print_service as rps
     from services.roll_service import create_inbound_roll
-    pid = _id("prod")
-    await db.products.insert_one({"id": pid, "sku": pid.upper(), "name": f"Kain {pid}", "base_unit": "yard", "grade": "A",
-                                  "harga_pokok": harga, "status": "active"})
+    if not pid:
+        pid = _id("prod")
+        await db.products.insert_one({"id": pid, "sku": pid.upper(), "name": f"Kain {pid}", "base_unit": "yard",
+                                      "grade": "A", "harga_pokok": harga, "status": "active"})
     wh = gudang or await _gudang(db)
     roll = await create_inbound_roll(pid, wh["id"], entitas, panjang, lot=lot, dye_lot=lot, unit_cost=harga,
                                      bin_id=wh["bins"]["A"])
@@ -496,3 +498,90 @@ async def test_mode_tak_terbaca_503_tanpa_tulisan(klien, kepala_admin, db, monke
     assert r.status_code == 503 and r.json()["detail"]["code"] == "MODE_ADAPTASI_TAK_TERBACA", r.text
     assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["length_remaining"] == 55
     assert await db.journal_entries.count_documents({}) == jurnal
+
+
+# ══ Perbaikan tinjauan ulang 6292d2e4 ═════════════════════════════════════════════════════════════════════════════
+async def test_handheld_5xx_tidak_disimpan(klien, hh, db, monkeypatch):
+    """Galat sistem (5xx) sesudah kunci = TIDAK disimpan `once()`: kunci sama diulang sesudah gangguan → berhasil."""
+    from services import roll_adjust_service as adj
+    asli, n = adj.adjust_roll_qty, {"k": 0}
+
+    async def _sekali_rusak(*a, **k):
+        n["k"] += 1
+        if n["k"] == 1:
+            raise RuntimeError("gangguan penyimpanan (uji)")
+        return await asli(*a, **k)
+    monkeypatch.setattr(adj, "adjust_roll_qty", _sekali_rusak)
+    roll = await _roll(db, gudang=hh["wh"])
+    badan = {"changes": {"qty": 50}, "reason": ALASAN, "expected": _exp(roll)}
+    kepala = {**hh["kepala"], "Idempotency-Key": f"adp6-{uuid.uuid4()}"}
+    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", headers=kepala, json=badan)
+    assert r.status_code == 500, r.text
+    d = r.json()["detail"]
+    assert (d["code"], d["status"], d["applied"]) == ("CORRECTION_FAILED", "failed", []) and d["number"], d
+    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", headers=kepala, json=badan)
+    assert r.status_code == 200 and r.json()["replay"] is False and r.json()["roll"]["length_remaining"] == 50, r.text
+
+
+async def test_galat_sistem_sesudah_sebagian_500_berjejak(klien, kepala_admin, db, monkeypatch):
+    from services import roll_correction_service as rcor
+
+    async def _rusak(*_a, **_k):
+        raise RuntimeError("galat tak terduga (uji)")
+    monkeypatch.setattr(rcor, "_ubah_lot", _rusak)
+    roll = await _roll(db)
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "lot": "LOT 9"})
+    assert r.status_code == 500, r.text
+    d = r.json()["detail"]
+    assert (d["code"], d["status"], d["applied"]) == ("CORRECTION_FAILED", "partial", ["qty"]), d
+    assert d["number"].startswith("KOR-") and d["correction_id"] and d["roll"]["length_remaining"] == 50
+    dok = await db.roll_corrections.find_one({"id": d["correction_id"]}, {"_id": 0})
+    assert dok["status"] == "partial" and "galat tak terduga" in dok["error"]
+
+
+async def test_batal_di_tengah_tercatat(db, monkeypatch):
+    """Permintaan dibatalkan (task.cancel) sesudah qty berlaku: dokumen koreksi `partial` + audit tetap ditulis, kunci
+    dilepas, lalu pembatalan diteruskan."""
+    import asyncio
+    from services import roll_correction_service as rcor
+    masuk = asyncio.Event()
+
+    async def _lambat(*_a, **_k):
+        masuk.set()
+        await asyncio.sleep(30)
+    monkeypatch.setattr(rcor, "_ubah_lot", _lambat)
+    roll = await _roll(db)
+    task = asyncio.create_task(rcor.correct_roll(
+        roll["id"], changes={"qty": 50, "lot": "LOT 9"}, reason=ALASAN, expected=_exp(roll),
+        actor={"id": "user_admin_01", "name": "Budi Santoso"}, source="erp"))
+    await asyncio.wait_for(masuk.wait(), 10)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    dok = await db.roll_corrections.find_one({"roll_id": roll["id"]}, {"_id": 0})
+    assert (dok["status"], dok["applied"], dok["error"]) == ("partial", ["qty"], rcor.PESAN_PUTUS), dok
+    log = await db.audit_logs.find_one({"action": "roll_corrected", "entity_id": roll["id"]}, {"_id": 0})
+    assert log and log["after"]["status"] == "partial"
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["length_remaining"] == 50 and "correction_op" not in after
+
+
+async def test_lot_dan_rak_single_lot_dua_arah(klien, kepala_admin, db):
+    """Bin `single_lot`: PERIKSA rak memakai lot BARU (diproyeksikan tanpa membuat) — sama dengan penilaian `place_roll`."""
+    wh = await _gudang(db, satu_lot_b=True)
+    isi = await _roll(db, gudang=wh, lot="LOT 8", cetak=False)              # bin B sudah berisi lot "LOT 8"
+    await db.inventory_rolls.update_one({"id": isi["id"]}, {"$set": {"bin_id": wh["bins"]["B"], "bin_code": wh["codes"]["B"]}})
+    roll = await _roll(db, gudang=wh, lot="LOT 7", pid=isi["product_id"])
+    # (1) lot diubah KE lot yang sudah ada di bin → boleh (dulu ditolak karena PERIKSA memakai lot lama)
+    r = await _koreksi(klien, kepala_admin, roll, {"lot": "LOT 8", "bin_id": wh["bins"]["B"]})
+    assert r.status_code == 200 and r.json()["applied"] == ["lot", "bin_id"], r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert (after["lot"], after["bin_id"]) == (isi["lot"], wh["bins"]["B"])
+    # (2) roll lain ber-lot sama dengan isi bin, diubah ke lot BARU + pindah ke bin itu → ditolak SEBELUM tulisan apa pun
+    kedua = await _roll(db, gudang=wh, lot="LOT 8", pid=isi["product_id"])
+    r = await _koreksi(klien, kepala_admin, kedua, {"lot": "LOT 9", "bin_id": wh["bins"]["B"]})
+    assert r.status_code == 400, r.text
+    tetap = await db.inventory_rolls.find_one({"id": kedua["id"]}, {"_id": 0})
+    assert (tetap["dye_lot"], tetap["bin_id"]) == ("LOT 8", wh["bins"]["A"])
+    assert await db.roll_corrections.count_documents({"roll_id": kedua["id"]}) == 0
+    assert not await db.inventory_lots.find_one({"legacy_lot_codes": "LOT 9", "product_id": isi["product_id"]})

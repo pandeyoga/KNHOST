@@ -233,7 +233,8 @@ async def test_sumber_mentah_tidak_bocor(db):
     assert lama == ["PO-LAMA-0001", "dokumen PT lain"], lama
     assert nomor["Retur Keluar"] == "PRET-ADP5-01"
     assert _docs(info, "return")["PRET-ADP5-01"]["id"] == pret
-    assert [e["doc_number"] for e in info["events"] if e["kind"] == "status"][-1] == "dokumen lain"
+    # entri status berujukan `lot` (jenis tak dikenal) — dipilih per pelaku, bukan urutan waktu (uji tak bergantung jam)
+    assert [e["doc_number"] for e in info["events"] if e["kind"] == "status" and e["actor"] == "Uji"] == ["dokumen lain"]
     teks = str(info)
     assert "LOT-PT-LAIN-77" not in teks and "SO-PT-LAIN-01" not in teks and "ro_0123456789ab" not in teks
     for e in info["events"]:
@@ -306,7 +307,7 @@ async def test_petunjuk_pt_lain_tidak_bocor(db):
         "timestamp": "2026-12-01T02:00:00+00:00"})
     info = await _info(roll["id"])
     status = [e for e in info["events"] if e["kind"] == "status"]
-    assert status[-1]["doc_number"] == "dokumen lain", status
+    assert [e["doc_number"] for e in status if e["actor"] == "Uji"] == ["dokumen lain"], status
     kirim = [e for e in info["events"] if e["title"] == "Transfer Keluar"]
     assert kirim[0]["doc_number"] == "dokumen PT lain", kirim
     assert "BKM-PTLAIN-1" not in str(info) and "TRF-LAIN-9" not in str(info)

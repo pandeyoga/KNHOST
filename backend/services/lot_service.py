@@ -227,6 +227,22 @@ async def create_lot(*, product_id: str, owner_entity_id: str = "", warehouse_id
     return await get_lot(doc["id"])
 
 
+async def cari_lot(*, product_id: str, owner_entity_id: str = "", lot_code: str = "") -> Optional[Dict[str, Any]]:
+    """Langkah 1–2 `resolve_or_create` TANPA membuat (sumber bukan penerimaan): lot ber-nomor `lot_code` milik
+    produk+owner, atau lot dengan kode lama `legacy_lot_codes` yang sama. None = `resolve_or_create` akan membuat lot
+    baru. Dipakai PERIKSA sebelum tulis (ADAPTASI P4: aturan bin `single_lot` saat Ubah data lot + rak)."""
+    owner = owner_entity_id or DEFAULT_ENTITY_ID
+    code = (lot_code or "").strip()
+    if not code:
+        return None
+    exist = await find_by_number(code)
+    if exist and exist.get("product_id") == product_id and exist.get("owner_entity_id") == owner:
+        return safe_doc(exist)
+    legacy = await db[COLL].find_one({"legacy_lot_codes": code, "product_id": product_id, "owner_entity_id": owner},
+                                     {"_id": 0})
+    return safe_doc(legacy) if legacy else None
+
+
 async def resolve_or_create(*, product_id: str, owner_entity_id: str = "",
                             warehouse_id: str = "", lot_code: str = "",
                             source: str = "manual",

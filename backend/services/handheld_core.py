@@ -333,7 +333,9 @@ async def roll_correct(ctx: HandheldCtx, roll_id: str, body: Dict[str, Any], key
             d = exc.detail if isinstance(exc.detail, dict) else {}
             if d.get("code") in sync.TRANSIENT:   # ROLL_BUSY (koreksi lain sedang berjalan): sementara, tidak disimpan
                 raise
-            if "roll" in d:   # data terbaru (+ jejak koreksi sebagian) ikut tersimpan: putar ulang = jawaban sama
+            # hanya hasil bisnis FINAL 4xx (ROLL_CHANGED + data terbaru, jejak koreksi sebagian) yang disimpan & diputar
+            # ulang; 5xx (galat sistem) dan kode sementara diteruskan → `once()` tidak menyimpannya (boleh diulang)
+            if "roll" in d and exc.status_code < 500:
                 return {"status": "conflict" if exc.status_code == 409 else "rejected", "items": [], "summary": {},
                         "error": {**d, "http_status": exc.status_code}}
             raise

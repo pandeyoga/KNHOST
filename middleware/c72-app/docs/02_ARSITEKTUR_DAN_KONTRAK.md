@@ -123,6 +123,80 @@ Cek muat daftar kirim roll utuh ke mitra makloon (spec `docs/superpowers/specs/2
   KEMBALIKAN ke rak` (yang lemah tetap abu-abu "Roll di sekitar"); hasil spec §8.2. `LoadTargetCard` hanya tampilan;
   `ScanActivity` hanya kait (bertanda `GRG`, semuanya dijaga `target != null` / jenis ini).
 
+## 4b. Info roll, Ubah data roll, Cetak ulang label (ADAPTASI P3/P4, untuk APK 0.5.0-lab)
+Spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §6.4–§6.5, §7, §8. Satu sumber dengan popup ERP
+(`roll_timeline_service.roll_info`, `roll_correction_service.correct_roll`). Cakupan semua rute = PT operator ∩ gudang
+perangkat ∩ lokasi kerja; roll di luar cakupan / tidak ada → **404 `ROLL_NOT_FOUND`** (tanpa isi, tidak disimpan).
+Cari roll dari tag tetap lewat `GET /lookup?code=` → `roll.id`.
+
+| Method & path | Izin | Fungsi |
+|---|---|---|
+| `GET /rolls/{roll_id}/info` | `wms.view` | kartu + Riwayat + Dokumen + izin tombol. HANYA membaca: tidak mencatat pindai (`roll_scans`/`rfid_reads`/`last_scan`) |
+| `POST /rolls/{roll_id}/correct` | `inventory.correct_roll` | Ubah data roll — hanya online (tanpa antrean offline); `Idempotency-Key` WAJIB |
+| `POST /rolls/{roll_id}/reprint-label` | `wms.print` | cetak ulang label TEKS (EPC tetap, printer RFID gudang roll), alasan `data_changed`; `Idempotency-Key` opsional |
+
+**`GET /rolls/{id}/info` → 200**
+```
+{ roll: {id, roll_no, product_name, sku, lot, dye_lot, grade, length_remaining, unit, status, status_label,
+         warehouse_name, bin_code, owner_name, epc_tail, label_outdated, warehouse_id, bin_id, note, …tambahan ERP},
+  documents: [{type, id, number, label, status, status_label, link}],
+  events: [{at, kind, title, doc_number, qty_delta, from, to, actor, note}],
+  expected: {length_remaining, lot, grade, bin_id},
+  aturan_koreksi: {alasan_min, status_boleh: [..]},
+  can_correct, can_reprint }
+```
+- `roll.lot` = nomor lot ERP (jangan dipakai sebagai isian "Lot"); "Lot" yang dilihat & diubah staf = **`expected.lot`**
+  (teks lot persis di kain = `dye_lot`). `epc_tail` = 8 huruf terakhir EPC (layar: "Tag …ABCD1234", tanpa EPC penuh).
+- `label_outdated` = qty, lot, atau grade berubah sejak label terakhir dicetak → tawarkan Cetak ulang label.
+- `documents[].type` ∈ `po, grn, manual_receipt, registration, cycle_count, so, delivery_note, manual_issue, transfer,
+  putaway_order, interco, return, subcon, roll_correction, print_job, parent_roll, child_roll`; tampilkan `status_label`
+  (Indonesia, dari server — aplikasi tidak butuh kosakata status sendiri); `status` = kode mentah.
+- `events[]` berurut waktu naik; `kind` ∈ `acquired, cut, status, movement, correction, qc, hold, tag, print, verify,
+  putaway, gate, scan, loading`; `qty_delta` bertanda (masuk +, keluar −; `null` = tanpa perubahan qty). Nomor yang
+  tidak bisa dibaca / milik PT lain tampil "dokumen lain" / "dokumen PT lain" (bukan kode teknis).
+- `expected` = **persis** isi `expected` untuk `correct` (salin apa adanya). `aturan_koreksi.alasan_min` = panjang alasan
+  minimal; tombol Ubah data aktif bila `can_correct` dan `roll.status ∈ aturan_koreksi.status_boleh` (server tetap
+  memeriksa). Tombol Cetak ulang label: `can_reprint` dan `epc_tail` terisi (roll bertag aktif).
+
+**`POST /rolls/{id}/correct`** — header `Idempotency-Key` (atau `client_request_id` di badan), 8–80 huruf; badan:
+```
+{ changes: {qty?, unit?, lot?, grade?, bin_id?, note?},   // hanya yang berubah; kunci lain → 400
+  reason: "…",                                           // ≥ aturan_koreksi.alasan_min huruf
+  expected: <info.expected apa adanya>,
+  operator_session_id?, user_id? }
+```
+`qty` angka atau teks ("52,5") dalam satuan roll (`unit` = satuan input lain, dikonversi server); `qty` 0 = roll habis
+(tidak boleh bersama perubahan lain); `bin_id` = rak di gudang roll. Produk/SKU tidak bisa diubah.
+→ **200** `{status: "applied", roll: {id, roll_no, length_remaining, unit, lot, grade, bin_id, bin_code, status,
+status_label, note}, applied: [field], label_outdated, label_outdated_fields, movement_ids, id, number ("KOR-<roll>-<n>"),
+journal_id, gl_status, adaptasi, client_request_id, server_time, replay}`. `roll` sesudah koreksi = `expected` koreksi
+berikutnya (`lot` = lot tampil).
+
+Galat `{"detail": {code, message, …}}` (selalu ada `code` & `message`; hasil yang diputar ulang juga membawa
+`retryable: false`, `details`, `replay`). Kolom "Disimpan" = jawaban yang sama diputar ulang untuk kunci yang sama:
+
+| Kode | HTTP | Disimpan & diputar ulang untuk kunci yang sama? | Tindakan aplikasi |
+|---|---|---|---|
+| `ROLL_CHANGED` + `detail.roll` (data terbaru) | 409 | ya | tampilkan data terbaru, staf isi ulang → kirim dengan **kunci BARU** dan `expected` = `detail.roll` |
+| `ROLL_BUSY` + `detail.roll` | 409 | **tidak** (sementara) | koreksi lain sedang berjalan — ulang dengan **kunci sama** sebentar lagi |
+| `ROLL_RESERVED` (pesan menyebut nomor dokumen), `ROLL_MOVING`, `ROLL_NOT_PHYSICAL`, `REGISTRATION_FREEZE`, `BIN_CAPACITY_FULL`, periode tertutup | 409 | ya | tampilkan pesan; tidak diulang |
+| validasi: `FIELD_NOT_EDITABLE`, `REASON_REQUIRED`, `EXPECTED_REQUIRED`, `NO_CHANGE`, `QTY_INVALID`, `UNIT_WITHOUT_QTY`, `QTY_ZERO_WITH_OTHERS`, `LOT_REQUIRED`, `GRADE_INVALID`, `BIN_REQUIRED`, `BIN_INVALID`, aturan rak (400 berpesan) | 400 | ya | perbaiki isian (kunci baru) |
+| `MODE_ADAPTASI_TAK_TERBACA` | 503 | **tidak** | ulang dengan kunci sama nanti |
+| `CORRECTION_FAILED` (galat sistem) | 500 | **tidak** | bila `detail.status == "partial"` sebagian sudah berlaku → muat ulang `info` (expected baru) sebelum mengulang |
+| `ROLL_NOT_FOUND` / `PERMISSION_DENIED` | 404/403 | tidak (sebelum idempotensi) | tampilkan |
+| `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_CONFLICT` / `REQUEST_IN_PROGRESS` | 400/409/409 | — | lihat §6 |
+
+Galat yang terjadi SESUDAH perubahan pertama membawa jejak koreksi: `detail.correction_id`, `detail.number`,
+`detail.applied` (field yang sudah berlaku), `detail.status` (`partial` / `failed`), `detail.label_outdated`,
+`detail.roll` (data sekarang). Pemeriksaan aturan (status roll, pencadang, zona beku, periode, rak/kapasitas, mode adaptasi)
+dijalankan SEBELUM perubahan pertama, jadi `partial` hanya terjadi bila roll berubah bersamaan atau galat sistem.
+Kirim ulang badan SAMA dengan kunci sama → hasil tersimpan (`replay: true`); badan berbeda → `IDEMPOTENCY_CONFLICT`.
+
+**`POST /rolls/{id}/reprint-label`** `{note?, client_request_id?}` (+ `Idempotency-Key` opsional — dengan kunci, kirim
+ulang tidak membuat job ganda) → **200** `{status: "applied", job_id, job_number, printer_state, printer_warning}`;
+`printer_state` ∈ `ready, not_ready, offline, no_printer` (`printer_warning` = kalimat untuk layar). Roll tanpa tag aktif
+→ 400 berpesan (cetak tag lewat Cetak & Verifikasi).
+
 ## 5. Batch pindai (`POST /batches`)
 ```json
 {"client_batch_id":"b-2f0…","kind":"putaway_in","doc_id":"pa_…","session_id":null,"snapshot_version":"9c1…",
@@ -158,6 +232,7 @@ ini untuk sesi ini; `written=true` → `mark_written`. Kirim ulang baris yang sa
 | `IDEMPOTENCY_CONFLICT` | 409 | tahan, tinjau (PIN) — jangan ganti ID |
 | `REQUEST_IN_PROGRESS`, `SAGA_IN_PROGRESS`, `EPC_GENERATION_FAILED` | 409/503 | ulang dengan ID sama |
 | `SESSION_REQUIRED`/`SESSION_NOT_FOUND`/`SESSION_MISMATCH`, `COMPLETE_NOT_SUPPORTED`, `PROFILE_INVALID` | 400/404/409 | kontrak — perbaiki aplikasi/konfigurasi |
+| Info / Ubah data / Cetak ulang label (`ROLL_CHANGED`, `ROLL_BUSY`, `CORRECTION_FAILED`, …) | 400/409/500/503 | lihat §4b |
 
 ## 7. Pemetaan kriteria modul Kubus (02 §2.12)
 | ID | Status 0.1.0-lab |

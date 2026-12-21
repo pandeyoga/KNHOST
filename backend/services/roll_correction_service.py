@@ -21,6 +21,8 @@ sedang dipindah, status bukan stok fisik di gudang, zona beku, periode buku tert
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -29,6 +31,8 @@ from fastapi import HTTPException
 from core_utils import new_id, now_iso, parse_decimal, safe_doc
 from db import db
 from services import roll_adjust_service as adj
+
+logger = logging.getLogger(__name__)
 
 UBAH = ("qty", "unit", "lot", "grade", "bin_id", "note")
 STATUS_BOLEH = ("available", "quarantine", "hold", "blocked", "damaged")
@@ -40,6 +44,7 @@ STATUS_LABEL = {"processing": "Sedang diproses", "applied": "Tersimpan", "partia
 KUNCI_TTL = 120   # detik
 ALASAN_MIN = 5
 PESAN_BERUBAH = "Data roll sudah berubah (oleh orang lain atau proses lain) — periksa data terbaru lalu ulangi."
+PESAN_PUTUS = "Permintaan terputus di tengah proses."
 #: Aturan layar Ubah data — dikirim server (info roll ERP & C5) supaya layar tidak menyalin aturannya sendiri.
 ATURAN = {"alasan_min": ALASAN_MIN, "status_boleh": list(STATUS_BOLEH)}
 
@@ -211,6 +216,18 @@ async def _ubah_lot(roll: Dict[str, Any], lot: str, src: Dict[str, Any], reason:
     return mov["id"]
 
 
+async def _proyeksi_lot(roll: Dict[str, Any], baru: Dict[str, Any]) -> Dict[str, Any]:
+    """Roll sesudah perubahan lot (tanpa menulis apa pun) — supaya PERIKSA rak memakai lot yang sama dengan yang nanti
+    dinilai `place_roll`. Lot yang belum ada → nomor lot ERP baru (berbeda dari semua lot di bin)."""
+    if "lot" not in baru:
+        return roll
+    from services import lot_service
+    lot = await lot_service.cari_lot(product_id=roll["product_id"], owner_entity_id=roll.get("owner_entity_id") or "",
+                                     lot_code=baru["lot"])
+    return {**roll, "dye_lot": baru["lot"], "lot": (lot or {}).get("lot_number") or f"(lot baru) {baru['lot']}",
+            "lot_id": (lot or {}).get("id") or ""}
+
+
 async def _periksa_rak(roll: Dict[str, Any], bin_id: str, actor: Dict[str, Any]) -> tuple:
     """PERIKSA rak tujuan TANPA menulis (sebelum perubahan pertama): ada di gudang roll, lolos aturan bin & kapasitas
     (`placement_rules.evaluate` + `check_override` tanpa pengecualian) → (gudang, node). Galat → 400/409."""
@@ -264,7 +281,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     baru = await _rapikan(roll, changes)
     # PERIKSA semua isian sebelum tulisan pertama (tidak ada perubahan setengah karena aturan yang bisa diperiksa dulu)
     await rfz.assert_movable(action="ubah data roll", roll=roll, to_bin_id=baru.get("bin_id") or "")
-    rak = await _periksa_rak(roll, baru["bin_id"], actor) if "bin_id" in baru else None
+    rak = await _periksa_rak(await _proyeksi_lot(roll, baru), baru["bin_id"], actor) if "bin_id" in baru else None
     owner = roll.get("owner_entity_id") or ""
     await periksa_periode_dokumen_409(owner, None, jenis="koreksi roll")
     adaptasi = await adaptasi_service.mode_aktif_ketat(owner)   # tak terbaca → 503 (bukan diam-diam berjurnal)
@@ -327,6 +344,8 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
             if res.modified_count != 1:
                 raise adj.RollChanged(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
             applied.append("note")
+    except asyncio.CancelledError as exc:   # permintaan diputus di tengah: catat apa yang SUDAH berlaku, lalu teruskan
+        galat = exc
     except Exception as exc:   # noqa: BLE001 — dicatat lalu diteruskan
         galat = exc
     finally:
@@ -337,6 +356,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     if galat is not None:
         d = getattr(galat, "detail", None)
         pesan = (PESAN_BERUBAH if isinstance(galat, adj.RollChanged)
+                 else PESAN_PUTUS if isinstance(galat, asyncio.CancelledError)
                  else d.get("message") if isinstance(d, dict) else str(d or galat))[:300]
     hist = await rps.roll_print_history(akhir)
     dok = await db[KOLEKSI].find_one_and_update(
@@ -354,6 +374,8 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     if galat is not None:
         jejak = {"correction_id": cor_id, "number": src["number"], "status": status, "applied": applied,
                  "label_outdated": bool(hist.get("label_outdated"))}
+        if isinstance(galat, asyncio.CancelledError):
+            raise galat
         if isinstance(galat, adj.RollChanged):
             ex = galat_berubah(galat.roll)
             ex.detail.update(jejak)
@@ -362,7 +384,11 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
             d = galat.detail if isinstance(galat.detail, dict) else {"code": f"HTTP_{galat.status_code}",
                                                                       "message": str(galat.detail)}
             raise HTTPException(status_code=galat.status_code, detail={**d, **jejak, "roll": bentuk(akhir)}) from galat
-        raise galat
+        # galat sistem (bukan HTTP): tetap dengan jejak koreksi supaya layar tahu apa yang sudah berlaku
+        logger.exception("[koreksi roll] %s %s terhenti: %s", roll_id, src["number"], galat, exc_info=galat)
+        raise HTTPException(status_code=500, detail={
+            "code": "CORRECTION_FAILED", "message": f"Ubah data roll terhenti karena galat sistem: {pesan}"[:300],
+            **jejak, "roll": bentuk(akhir)}) from galat
     return {"roll": safe_doc(bentuk(akhir)), "applied": applied, "label_outdated": bool(hist.get("label_outdated")),
             "label_outdated_fields": hist.get("label_outdated_fields") or [], "movement_ids": movement_ids,
             "id": cor_id, "number": src["number"], "journal_id": journal_id, "gl_status": dok.get("gl_status") or "",
