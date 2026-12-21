@@ -1,5 +1,6 @@
 // ADAPTASI P4 — Ubah data roll (ERP): sebelum → sesudah, simpan mati tanpa perubahan / alasan < 5 huruf, 409 = data
-// terbaru tampil & menjadi `expected` baru, sukses → Cetak ulang label (alasan `data_changed`).
+// terbaru tampil & menjadi `expected` baru, sukses → Cetak ulang label (alasan `data_changed`). `expected` & aturan
+// (alasan minimal) datang dari server (info roll), bukan salinan di layar.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import RollCorrectionDialog from "../RollCorrectionDialog";
@@ -27,13 +28,17 @@ jest.mock("../../../../components/KNSelect", () => ({
 jest.mock("../../../../components/BinSelect", () => ({
   __esModule: true,
   default: ({ value, onChange, "data-testid": tid }) => (
-    <select data-testid={tid} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select data-testid={tid} value={value}
+      onChange={(e) => onChange(e.target.value, { bin_id: e.target.value, code: e.target.selectedOptions[0].text })}>
       <option value="bin_a">A-01</option><option value="bin_b">B-02</option>
     </select>),
 }));
 
 const ROLL = { id: "roll_1", roll_no: "RL-00026", length_remaining: 55, unit: "yard", lot: "KSC/LOT-2612-0001",
   dye_lot: "LOT 7", grade: "A", bin_id: "bin_a", bin_code: "A-01", note: "", warehouse_id: "wh_1", status: "available" };
+const EXP = { length_remaining: 55, lot: "LOT 7", grade: "A", bin_id: "bin_a" };   // blok `expected` info roll
+const ATURAN = { alasan_min: 5, status_boleh: ["available"] };
+const Dialog = (p) => <RollCorrectionDialog roll={ROLL} expected={EXP} aturan={ATURAN} onCancel={() => {}} {...p} />;
 
 let mounted = [];
 async function mount(el) {
@@ -55,7 +60,7 @@ const klik = async (el) => { await act(async () => { el.click(); }); };
 
 beforeEach(() => {
   mockGet.mockReset(); mockPost.mockReset();
-  mockGet.mockImplementation(() => Promise.resolve({ data: { bins: [{ bin_id: "bin_b", code: "B-02" }] } }));
+  mockGet.mockImplementation(() => Promise.reject(new Error("layar ini tidak memuat apa pun sendiri")));
 });
 afterEach(() => {
   mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
@@ -63,7 +68,7 @@ afterEach(() => {
 });
 
 test("simpan mati tanpa perubahan atau alasan < 5 huruf; ringkasan sebelum → sesudah", async () => {
-  await mount(<RollCorrectionDialog roll={ROLL} onCancel={() => {}} />);
+  await mount(<Dialog />);
   expect(tid("roll-correction-qty").value).toBe("55");
   expect(tid("roll-correction-lot").value).toBe("LOT 7");                 // lot persis (dye lot), bukan nomor lot ERP
   expect(tid("roll-correction-next").disabled).toBe(true);                // belum ada perubahan
@@ -77,6 +82,7 @@ test("simpan mati tanpa perubahan atau alasan < 5 huruf; ringkasan sebelum → s
   expect(tid("roll-correction-diff-qty").textContent).toBe("Qty55 yard52,5 yard");
   expect(tid("roll-correction-diff-bin_id").textContent).toBe("RakA-01B-02");
   expect(tid("roll-correction-diff-lot")).toBeNull();
+  expect(mockGet).not.toHaveBeenCalled();                                   // kode rak dari pilihan, bukan /locations
   await klik(tid("roll-correction-save"));
   const [url, body] = mockPost.mock.calls[0];
   expect(url).toBe("/api/inventory/rolls/roll_1/correct");
@@ -88,7 +94,7 @@ test("409: data terbaru tampil dan menjadi dasar (expected) permintaan berikutny
   mockPost.mockImplementationOnce(() => Promise.reject({ response: { status: 409, data: { detail: {
     code: "ROLL_CHANGED", message: "Data roll sudah berubah.",
     roll: { id: "roll_1", length_remaining: 54, unit: "yard", lot: "LOT 7", grade: "A", bin_id: "bin_a", bin_code: "A-01" } } } } }));
-  await mount(<RollCorrectionDialog roll={ROLL} onCancel={() => {}} />);
+  await mount(<Dialog />);
   await setNilai(tid("roll-correction-qty"), "50");
   await setNilai(tid("roll-correction-reason"), "salah ukur");
   await klik(tid("roll-correction-next"));
@@ -107,7 +113,7 @@ test("sukses → label perlu dicetak ulang + tombol Cetak ulang label (alasan da
   const done = jest.fn();
   mockPost.mockImplementationOnce(() => Promise.resolve({ data: { applied: ["lot"], number: "KOR-RL-00026-1",
     label_outdated: true, roll: {} } }));
-  await mount(<RollCorrectionDialog roll={ROLL} canReprint onCancel={() => {}} onDone={done} />);
+  await mount(<Dialog canReprint onDone={done} />);
   await setNilai(tid("roll-correction-lot"), "LOT 8");
   await setNilai(tid("roll-correction-reason"), "lot salah ketik");
   await klik(tid("roll-correction-next"));
@@ -127,11 +133,27 @@ test("sukses → label perlu dicetak ulang + tombol Cetak ulang label (alasan da
 test("galat lain tampil sebagai kalimat (apiErrorText)", async () => {
   mockPost.mockImplementationOnce(() => Promise.reject({ response: { status: 409, data: { detail: {
     code: "ROLL_RESERVED", message: "Roll RL-00026 sedang dipegang dokumen — lepas dulu dari SO-0007." } } } }));
-  await mount(<RollCorrectionDialog roll={ROLL} onCancel={() => {}} />);
+  await mount(<Dialog />);
   await setNilai(tid("roll-correction-qty"), "50");
   await setNilai(tid("roll-correction-reason"), "salah ukur");
   await klik(tid("roll-correction-next"));
   await klik(tid("roll-correction-save"));
   expect(tid("roll-correction-error").textContent).toContain("lepas dulu dari SO-0007");
   expect(tid("roll-correction-error").textContent).not.toContain("[object Object]");
+});
+
+
+test("alasan minimal dari server; galat sebagian (partial) menyebut nomor koreksi & yang sudah berlaku", async () => {
+  await mount(<Dialog aturan={{ alasan_min: 8, status_boleh: [] }} />);
+  await setNilai(tid("roll-correction-qty"), "50");
+  await setNilai(tid("roll-correction-reason"), "lima5");
+  expect(tid("roll-correction-next").disabled).toBe(true);                // 5 huruf < 8 (aturan server)
+  await setNilai(tid("roll-correction-reason"), "salah ukur lama");
+  mockPost.mockImplementationOnce(() => Promise.reject({ response: { status: 409, data: { detail: {
+    code: "BIN_CAPACITY_FULL", message: "Bin penuh.", status: "partial", number: "KOR-RL-00026-3", applied: ["qty"],
+    roll: { id: "roll_1", length_remaining: 50, unit: "yard", lot: "LOT 7", grade: "A", bin_id: "bin_a", bin_code: "A-01" } } } } }));
+  await klik(tid("roll-correction-next"));
+  await klik(tid("roll-correction-save"));
+  expect(tid("roll-correction-error").textContent).toContain("KOR-RL-00026-3: qty");
+  expect(tid("roll-correction-qty").value).toBe("50");
 });

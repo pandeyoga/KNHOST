@@ -269,7 +269,8 @@ def _menunggu_qc(roll: Dict[str, Any]) -> bool:
 
 
 async def kait_grade(roll_id: str, grade_before: Any, grade_after: Any, *, source: str, actor: Optional[Dict[str, Any]],
-                     changed_at: str, alasan: str = "", hari_ini: Optional[str] = None) -> List[Dict[str, Any]]:
+                     changed_at: str, alasan: str = "", hari_ini: Optional[str] = None,
+                     tanpa_jurnal: bool = False) -> List[Dict[str, Any]]:
     """Kait `grade_service.set_roll_grade` (sesudah grade tersimpan): roll menjadi BS → turun mutu sumber `grade`,
     ref `{"type": "grade_change", "id": "{roll_id}:{changed_at}"}`. Tidak pernah melempar."""
     if (not bs_nilai.adalah_bs(grade_after) or bs_nilai.adalah_bs(grade_before) or source in KAIT_GRADE_LEWAT):
@@ -281,7 +282,7 @@ async def kait_grade(roll_id: str, grade_before: Any, grade_after: Any, *, sourc
         return await bs_nilai.turunkan_nilai(
             [roll_id], sumber="grade", ref={"type": "grade_change", "id": f"{roll_id}:{changed_at}", "number": ""},
             actor=actor or {}, alasan=alasan or "Grade dikoreksi menjadi BS", ketat=False, cek_akses=False,
-            hari_ini=hari_ini)
+            hari_ini=hari_ini, tanpa_jurnal=tanpa_jurnal)
     except Exception:  # noqa: BLE001 — grade sudah tersimpan; roll tetap tampil "Masih bernilai" (§6.2)
         logger.exception("[bs_regrade.kait_grade] turun mutu roll %s gagal", roll_id)
         return []

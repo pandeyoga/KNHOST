@@ -123,15 +123,18 @@ class _Rujukan:
         self.doc: Dict[Tuple[str, str], Dict[str, Any]] = {}            # (kunci, id) → dokumen tersimpan
         self.nomor_ke: Dict[Tuple[str, str], Tuple[str, str]] = {}      # (koleksi, nomor) → (kunci, id)
         self.per_id: Dict[str, Tuple[str, str]] = {}                    # id dokumen → kunci pertama
+        #: PT pemilik jejak asal petunjuk nomor (None = tidak diketahui). Petunjuk hanya tampil bila dokumennya tidak
+        #: ditemukan DAN jejaknya milik PT penonton — nomor riwayat PT lain tidak pernah bocor.
+        self.asal: Dict[Tuple[str, str], Optional[str]] = {}
 
-    def tambah(self, jenis: Any, doc_id: Any, nomor: Any = "") -> Optional[Tuple[str, str]]:
+    def tambah(self, jenis: Any, doc_id: Any, nomor: Any = "", pemilik: Optional[str] = None) -> Optional[Tuple[str, str]]:
         k = _kunci(jenis, doc_id)
         if not k:
             return None
         key = (k, str(doc_id))
         self.per_id.setdefault(key[1], key)
-        if nomor and not self.calon.get(key):
-            self.calon[key] = str(nomor)
+        if nomor and (not self.calon.get(key) or (self.asal.get(key) is None and pemilik)):
+            self.calon[key], self.asal[key] = str(nomor), pemilik or None   # petunjuk berasal-jelas didahulukan
         else:
             self.calon.setdefault(key, "")
         return key
@@ -145,13 +148,14 @@ class _Rujukan:
 
     def dari_mutasi(self, m: Dict[str, Any]) -> Optional[Tuple[str, str]]:
         """Rujukan dokumen satu mutasi: field baku (penulis baru) → id teknis → nomor lama berawalan."""
+        pemilik = m.get("owner_entity_id") or None
         if m.get("source_doc_type") and m.get("source_doc_id"):
-            key = self.tambah(m["source_doc_type"], m["source_doc_id"], m.get("source_document") or "")
+            key = self.tambah(m["source_doc_type"], m["source_doc_id"], m.get("source_document") or "", pemilik)
             if key:
                 return key
         if m.get("ref_type") and m.get("ref_id"):   # penulis retur: `ref_type`/`ref_id` + nomor di `source_document`
             src = str(m.get("source_document") or "")
-            key = self.tambah(m["ref_type"], m["ref_id"], src if _tampak_nomor(src) else "")
+            key = self.tambah(m["ref_type"], m["ref_id"], src if _tampak_nomor(src) else "", pemilik)
             if key:
                 return key
         ref = mlabel.doc_ref_of(m.get("source_document"))
@@ -183,8 +187,8 @@ class _Rujukan:
 
     def dalam_pt(self, key: Tuple[str, str]) -> bool:
         d = self.doc.get(key)
-        if not d:
-            return True        # hanya petunjuk dari jejak roll sendiri
+        if not d:   # hanya petunjuk: tampil bila tanpa petunjuk (dokumen dihapus) atau petunjuknya dari jejak PT penonton
+            return not self.calon.get(key) or self.asal.get(key) in self.pt
         pts = {d.get(f) for f in _PT_FIELDS if d.get(f)}
         return not pts or bool(pts & self.pt)
 
@@ -195,11 +199,12 @@ class _Rujukan:
         return t
 
     def nomor(self, key: Optional[Tuple[str, str]]) -> str:
-        """Nomor tampil satu rujukan: dokumen tersimpan → petunjuk jejak → "<jenis> (dokumen sudah dihapus)"."""
+        """Nomor tampil satu rujukan: dokumen tersimpan → petunjuk jejak PT penonton → "<jenis> (dokumen sudah
+        dihapus)". Dokumen PT lain → "dokumen PT lain"; petunjuk berasal PT lain / tak diketahui → "dokumen lain"."""
         if not key:
             return ""
         if not self.dalam_pt(key):
-            return PT_LAIN
+            return PT_LAIN if self.doc.get(key) else LAIN
         d = self.doc.get(key)
         k = key[0]
         _t, _c, dt, label, fields = _SUMBER[k]
@@ -211,7 +216,7 @@ class _Rujukan:
             return self.calon[key]
         return f"{self.label(key)} {mlabel.DELETED_LABEL}"
 
-    def nomor_lain(self, raw: Any, pemilik: str = "") -> str:
+    def nomor_lain(self, raw: Any, pemilik: Optional[str] = None) -> str:
         """Nomor tampil untuk rujukan yang TIDAK dikenali jenisnya: id yang sudah teresolusi di rujukan lain roll ini
         → nomornya; nomor manusia milik PT penonton → apa adanya; selain itu label netral (tidak pernah id teknis)."""
         teks = str(raw or "").strip()
@@ -220,8 +225,8 @@ class _Rujukan:
         key = self.per_id.get(teks.split(":", 1)[0])
         if key:
             return self.nomor(key)
-        if pemilik and pemilik not in self.pt:
-            return PT_LAIN
+        if pemilik not in self.pt:   # nomor manusia hanya dari jejak PT penonton
+            return PT_LAIN if pemilik else LAIN
         return teks if _tampak_nomor(teks) else LAIN
 
     def label(self, key: Tuple[str, str]) -> str:
@@ -365,7 +370,10 @@ def _rujukan_roll(rj: _Rujukan, roll: Dict[str, Any]) -> Dict[str, Any]:
     # penerimaan PO: `po_id` roll; `acquired.ref_id` = id PO, atau id tugas terima bila tanpa PO (bukan dokumen PO)
     po_id = roll.get("po_id") or (acq.get("ref_id") if mlabel.doc_ref_of(acq.get("ref_id")).get("collection")
                                   == "purchase_orders" else "")
-    acq_key = rj.tambah("purchase_order", po_id, roll.get("po_number") or "")
+    owner = roll.get("owner_entity_id") or None
+    # riwayat status milik PT roll sekarang bila roll tidak pernah pindah kepemilikan (antar-PT)
+    pemilik_riwayat = owner if not (roll.get("acquired_history") or acq.get("via") == "transfer") else None
+    acq_key = rj.tambah("purchase_order", po_id, roll.get("po_number") or "", pemilik_riwayat)
     if acq.get("via") and acq.get("via") != "inbound":
         acq_key = rj.tambah(acq["via"], acq.get("ref_id")) or acq_key
     for h in roll.get("acquired_history") or []:
@@ -375,12 +383,13 @@ def _rujukan_roll(rj: _Rujukan, roll: Dict[str, Any]) -> Dict[str, Any]:
     for ref in [roll.get("reserved_ref"), roll.get("transfer_ref")] + [
             x.get("ref") for x in roll.get("length_reservations") or [] if isinstance(x, dict)]:
         if isinstance(ref, dict):
-            rj.tambah(ref.get("type"), ref.get("id"), ref.get("number") or ref.get("no") or "")
+            rj.tambah(ref.get("type"), ref.get("id"), ref.get("number") or ref.get("no") or "", owner)
     rj.tambah("wh_transfer", (roll.get("last_transfer") or {}).get("ref_id"))
     riwayat = [h for h in roll.get("status_history") or [] if isinstance(h, dict)]
     return {"acq": acq_key, "grn": grn_key, "parent": rj.tambah("parent_roll", roll.get("parent_roll_id")),
             "riwayat": riwayat,
-            "hist_keys": [rj.tambah(h.get("ref_type"), h.get("ref_id"), h.get("ref_no") or "") for h in riwayat]}
+            "hist_keys": [rj.tambah(h.get("ref_type"), h.get("ref_id"), h.get("ref_no") or "", pemilik_riwayat)
+                          for h in riwayat]}
 
 
 async def _muat_penunjuk(rj: _Rujukan, roll: Dict[str, Any]) -> Dict[str, Any]:
@@ -543,11 +552,11 @@ def _ev_mutasi(movs: List[Dict[str, Any]], keys: List[Optional[Tuple[str, str]]]
             no = rj.nomor(key)
         elif ref.get("number"):
             hit = rj.nomor_ke.get((ref["collection"], ref["number"]))
-            no = rj.nomor(hit) if hit else ref["number"]
+            no = rj.nomor(hit) if hit else rj.nomor_lain(ref["number"], m.get("owner_entity_id") or None)
         else:
             raw = str(m.get("source_document") or "")
             # place_roll lama: asal → tujuan ada di field rak; selain itu nomor manusia / teresolusi / label netral
-            no = "" if raw.startswith("putaway:") else rj.nomor_lain(raw, m.get("owner_entity_id") or "")
+            no = "" if raw.startswith("putaway:") else rj.nomor_lain(raw, m.get("owner_entity_id") or None)
         if no and ref.get("step"):   # `mko_…:2` → "MKO-00001 · langkah 2" (pola movement_label_service)
             no = f"{no} · langkah {ref['step']}" if ref.get("id") else f"{no} · {ref['step']}"
         frm = m.get("from_bin_code") or whs.get(m.get("from_warehouse_id") or "", "") or m.get("from_lot") or ""
@@ -651,16 +660,18 @@ async def roll_info(roll_id: str, *, entity_ids: List[str],
                        "warehouse_name": whs.get(ls.get("warehouse_id") or "", ""), "bin_id": ls.get("bin_id") or ""}
                       if ls else None),
     }
+    from services import roll_correction_service as rcor   # isi `expected` & aturan layar Ubah data (satu sumber)
     return {"roll": safe_doc(kartu), "documents": [safe_doc(d) for d in rj.dokumen()],
-            "events": [safe_doc(e) for e in ev]}
+            "events": [safe_doc(e) for e in ev], "expected": safe_doc(rcor.harapan(roll)),
+            "aturan_koreksi": dict(rcor.ATURAN)}
 
 
-async def nomor_dokumen(refs: Iterable[Any], entity_ids: List[str]) -> List[str]:
+async def nomor_dokumen(refs: Iterable[Any], entity_ids: List[str], pemilik: Optional[str] = None) -> List[str]:
     """Nomor tampil untuk rujukan `{type, id, number|no}` (mis. pencadang roll: SO, TRF, BKM) — sumber nomor yang sama
     dengan info roll (berkelompok, PT lain → "dokumen PT lain", tak dikenal → "dokumen lain")."""
     refs = [r for r in refs if isinstance(r, dict)]
     rj = _Rujukan(entity_ids)
-    keys = [rj.tambah(r.get("type"), r.get("id"), r.get("number") or r.get("no") or "") for r in refs]
+    keys = [rj.tambah(r.get("type"), r.get("id"), r.get("number") or r.get("no") or "", pemilik) for r in refs]
     await rj.resolusi()
     return list(dict.fromkeys(rj.nomor(k) if k else LAIN for k in keys))
 

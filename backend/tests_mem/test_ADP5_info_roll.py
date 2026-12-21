@@ -291,6 +291,35 @@ async def test_status_label_dokumen(db):
     assert _docs(info, "so")["SO-ADP5-L"]["status_label"] == "Dikonfirmasi"   # reservasi panjang (length_reservations)
 
 
+async def test_petunjuk_pt_lain_tidak_bocor(db):
+    """Roll pernah pindah PT: petunjuk nomor dari jejak yang asalnya tidak pasti / milik PT lain tidak ditampilkan
+    (dokumennya tidak ditemukan) — label netral, dan tidak masuk daftar dokumen."""
+    roll = await _roll(db)
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {
+        "$set": {"acquired_history": [{"via": "inbound", "owner_entity_name": "Kanda", "replaced_by_transfer": "TRF-X"}]},
+        "$push": {"status_history": {"status": "available", "from": "reserved", "timestamp": "2026-12-01T01:00:00+00:00",
+                                     "user": "Uji", "ref_type": "manual_issue", "ref_id": "bkm_lain_adp5",
+                                     "ref_no": "BKM-PTLAIN-1"}}})
+    await db.inventory_movements.insert_one({
+        "id": _id("mov"), "movement_type": "transfer_out", "quantity": -1, "roll_id": roll["id"],
+        "product_id": roll["product_id"], "owner_entity_id": "ent_kanda", "source_document": "transfer_TRF-LAIN-9",
+        "timestamp": "2026-12-01T02:00:00+00:00"})
+    info = await _info(roll["id"])
+    status = [e for e in info["events"] if e["kind"] == "status"]
+    assert status[-1]["doc_number"] == "dokumen lain", status
+    kirim = [e for e in info["events"] if e["title"] == "Transfer Keluar"]
+    assert kirim[0]["doc_number"] == "dokumen PT lain", kirim
+    assert "BKM-PTLAIN-1" not in str(info) and "TRF-LAIN-9" not in str(info)
+    assert not [d for d in info["documents"] if d["type"] == "manual_issue"]
+
+
+async def test_info_expected_dan_aturan_koreksi(db):
+    roll = await _roll(db)
+    info = await _info(roll["id"])
+    assert info["expected"] == {"length_remaining": 50, "lot": roll["dye_lot"], "grade": "A", "bin_id": None}
+    assert info["aturan_koreksi"]["alasan_min"] == 5 and "available" in info["aturan_koreksi"]["status_boleh"]
+
+
 async def test_di_luar_cakupan_none(db):
     roll = await _roll(db, entitas="ent_kanda")
     assert await _info(roll["id"]) is None, "PT lain"

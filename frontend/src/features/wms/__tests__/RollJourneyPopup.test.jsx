@@ -41,6 +41,8 @@ const INFO = {
       qty_delta: 0, from: "LOT 7", to: "LOT 8", actor: "", note: "salah lot" },
   ],
   can_correct: true, can_reprint: true,
+  expected: { length_remaining: 30, lot: "LOT 7", grade: "A", bin_id: "bin_a" },
+  aturan_koreksi: { alasan_min: 5, status_boleh: ["available", "quarantine", "hold", "blocked", "damaged"] },
 };
 
 let mounted = [];

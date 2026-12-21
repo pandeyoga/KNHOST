@@ -3,7 +3,9 @@
 terbaru); tepat SATU mutasi `roll_correction`; qty akhir = koreksi yang menang; jurnal (mode adaptasi mati) tepat satu.
 
 Uji HTTP terhadap backend yang sedang berjalan (`REACT_APP_BACKEND_URL`) di database uji lokal (`MONGO_URL`/`DB_NAME`,
-mis. salinan data acuan sekali pakai). Roll uji disisipkan langsung sebagai FIXTURE lalu dihapus. Tidak untuk data nyata.
+mis. salinan data acuan sekali pakai). Produk & roll uji disisipkan langsung sebagai FIXTURE (produk khusus uji, jadi
+saldo yang dibangun ulang hanya milik produk itu) lalu semuanya dihapus: roll, mutasi, dokumen koreksi, jurnal, audit,
+saldo, produk. Tidak untuk data nyata.
 
     REACT_APP_BACKEND_URL=http://127.0.0.1:8093 MONGO_URL=… DB_NAME=kn_uji_adp34 \\
         python -m pytest backend/tests/test_bp_ADP6_koreksi_balapan.py -n 0 -q
@@ -22,6 +24,7 @@ TAG = uuid.uuid4().hex[:8]
 OWNER = "ent_ksc"
 PUTARAN = 5
 ROLLS = []
+PRODUK = f"prd_TEST_ADP6_{TAG}"
 
 
 def _login():
@@ -32,11 +35,13 @@ def _login():
 
 def _roll(i: int) -> dict:
     wh = DB.warehouses.find_one({"active": {"$ne": False}}, {"_id": 0, "id": 1})
-    prod = DB.products.find_one({"status": "active"}, {"_id": 0, "id": 1, "base_unit": 1})
+    if not DB.products.find_one({"id": PRODUK}, {"_id": 1}):
+        DB.products.insert_one({"id": PRODUK, "sku": PRODUK.upper(), "name": f"Kain Uji ADP6 {TAG}", "base_unit": "meter",
+                                "grade": "A", "status": "active"})
     rid = f"roll_TEST_ADP6_{TAG}_{i}"
-    doc = {"id": rid, "roll_no": f"TA6-{TAG}-{i}", "product_id": prod["id"], "warehouse_id": wh["id"],
+    doc = {"id": rid, "roll_no": f"TA6-{TAG}-{i}", "product_id": PRODUK, "warehouse_id": wh["id"],
            "owner_entity_id": OWNER, "length_remaining": 55.0, "length_initial": 55.0,
-           "unit": prod.get("base_unit") or "meter", "status": "available", "bin_id": None, "bin_code": "", "grade": "A",
+           "unit": "meter", "status": "available", "bin_id": None, "bin_code": "", "grade": "A",
            "lot": f"LOT-A6-{TAG}", "dye_lot": "LOT 7", "unit_cost": 10.0, "reserved_ref": None}
     DB.inventory_rolls.insert_one(dict(doc))
     ROLLS.append(rid)
@@ -51,7 +56,10 @@ def bersih():
                                     "source_id": {"$in": [m["source_doc_id"] for m in movs if m.get("source_doc_id")]}})
     DB.inventory_movements.delete_many({"roll_id": {"$in": ROLLS}})
     DB.audit_logs.delete_many({"entity_type": "inventory_roll", "entity_id": {"$in": ROLLS}})
+    DB.roll_corrections.delete_many({"roll_id": {"$in": ROLLS}})
     DB.inventory_rolls.delete_many({"id": {"$in": ROLLS}})
+    DB.inventory_balances.delete_many({"product_id": PRODUK})
+    DB.products.delete_many({"id": PRODUK})
 
 
 def test_dua_koreksi_serentak():

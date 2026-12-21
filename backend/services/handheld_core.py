@@ -308,9 +308,10 @@ async def _roll_in_scope(ctx: HandheldCtx, roll_id: str) -> Dict[str, Any]:
 
 def _http_galat(e: Dict[str, Any], replay: bool) -> HTTPException:
     """Hasil final `once()` yang ditolak → HTTP sama dengan ERP (409 ROLL_CHANGED membawa data roll terbaru)."""
+    lain = {k: v for k, v in e.items() if k not in ("code", "message", "http_status")}   # roll, number, applied, …
     return HTTPException(status_code=int(e.get("http_status") or 409), detail={
         "code": e.get("code") or "REJECTED", "message": e.get("message") or "", "retryable": False, "details": {},
-        **({"roll": e["roll"]} if e.get("roll") is not None else {}), "replay": replay})
+        **lain, "replay": replay})
 
 
 async def roll_correct(ctx: HandheldCtx, roll_id: str, body: Dict[str, Any], key: str) -> Dict[str, Any]:
@@ -330,10 +331,11 @@ async def roll_correct(ctx: HandheldCtx, roll_id: str, body: Dict[str, Any], key
                 source=ctx.source)}
         except HTTPException as exc:
             d = exc.detail if isinstance(exc.detail, dict) else {}
-            if exc.status_code == 409 and "roll" in d:   # data terbaru ikut tersimpan (putar ulang = jawaban sama)
-                return {"status": "conflict", "items": [], "summary": {},
-                        "error": {"code": d.get("code"), "message": d.get("message"), "roll": d.get("roll"),
-                                  "http_status": 409}}
+            if d.get("code") in sync.TRANSIENT:   # ROLL_BUSY (koreksi lain sedang berjalan): sementara, tidak disimpan
+                raise
+            if "roll" in d:   # data terbaru (+ jejak koreksi sebagian) ikut tersimpan: putar ulang = jawaban sama
+                return {"status": "conflict" if exc.status_code == 409 else "rejected", "items": [], "summary": {},
+                        "error": {**d, "http_status": exc.status_code}}
             raise
     out = await sync.once(ctx, "roll_correct", key, isi, run, meta={"roll_id": roll_id})
     if out.get("status") in ("conflict", "rejected"):

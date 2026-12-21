@@ -26,14 +26,16 @@ async def adaptasi_kanda(aplikasi):
     return KANDA
 
 
-async def _gudang(db) -> Dict[str, Any]:
+async def _gudang(db, kapasitas_b: int = 0) -> Dict[str, Any]:
     t = uuid.uuid4().hex[:6]
     bins = {k: f"bin_adp6_{t}_{k}" for k in ("A", "B")}
     wh = {"id": f"wh_adp6_{t}", "code": f"A6-{t}", "name": f"Gudang Uji A6 {t}", "roles": ["storage"],
           "sharing_mode": "shared", "entity_ids": [], "active": True, "is_active": True,
           "zones": [{"id": f"zone_adp6_{t}", "name": "Zona Z", "code": "Z", "racks": [
               {"id": f"rack_adp6_{t}", "name": "Rak R", "code": "R",
-               "bins": [{"id": bid, "code": f"{k}-{t}", "name": k} for k, bid in bins.items()]}]}]}
+               "bins": [{"id": bid, "code": f"{k}-{t}", "name": k,
+                         **({"capacity_rolls": kapasitas_b} if k == "B" and kapasitas_b else {})}
+                        for k, bid in bins.items()]}]}]}
     await db.warehouses.insert_one(dict(wh))
     return {"id": wh["id"], "bins": bins, "codes": {k: f"{k}-{t}" for k in bins}}
 
@@ -285,3 +287,212 @@ async def test_info_roll_memuat_koreksi(klien, kepala_admin, db):
     kor_doc = [d for d in info["documents"] if d["type"] == "roll_correction"]
     assert [(d["number"], d["status"], d["status_label"]) for d in kor_doc] == [(r.json()["number"], "applied", "Tersimpan")]
     assert info["roll"]["label_outdated"] is True and info["can_correct"] is True
+
+
+# ══ Perbaikan tinjauan 1a2c3ae6 ═══════════════════════════════════════════════════════════════════════════════════
+async def test_jurnal_gagal_diulang_hasil_tunggal(klien, kepala_admin, db, paksa_jurnal_gagal):
+    """02_STANDAR P3: jurnal koreksi yang gagal tampil di panel Posting Gagal, diulang → tepat satu jurnal."""
+    roll = await _roll(db)
+    async with paksa_jurnal_gagal("sisip", entity_id=KSC, source_type="cycle_count_variance"):
+        r = await _koreksi(klien, kepala_admin, roll, {"qty": 50})
+    assert r.status_code == 200 and r.json()["gl_status"] == "failed", r.text
+    cid, nomor = r.json()["id"], r.json()["number"]
+    panel = (await klien.get("/api/finance/posting-failures", params={"kind": "roll_correction"},
+                             headers=kepala_admin)).json()
+    baris = [x for x in panel["items"] if x["id"] == cid]
+    assert baris and baris[0]["number"] == nomor and baris[0]["amount"] == 50000, panel
+    u = await klien.post(f"/api/finance/posting-failures/roll_correction/{cid}/retry", headers=kepala_admin)
+    assert u.status_code == 200, u.text
+    jes = await db.journal_entries.find({"source_type": "cycle_count_variance", "source_id": cid,
+                                         "status": {"$ne": "void"}}, {"_id": 0}).to_list(5)
+    assert len(jes) == 1 and {(ln["account_code"], ln["debit"]) for ln in jes[0]["lines"]} == {
+        ("5-9500", 50000.0), ("1-1300", 0.0)}
+    dok = await db.roll_corrections.find_one({"id": cid}, {"_id": 0})
+    assert dok["gl_status"] == "posted" and dok["journal_entry_id"] == jes[0]["id"]
+    u2 = await klien.post(f"/api/finance/posting-failures/roll_correction/{cid}/retry", headers=kepala_admin)
+    assert u2.status_code == 404, u2.text            # sudah terposting — ulang kedua tidak menggandakan
+    assert await db.journal_entries.count_documents({"source_type": "cycle_count_variance", "source_id": cid}) == 1
+
+
+async def test_rak_penuh_ditolak_sebelum_tulisan_pertama(klien, kepala_admin, db):
+    """Aturan rak (kapasitas penuh) diperiksa SEBELUM qty/jurnal — tidak ada koreksi setengah."""
+    wh = await _gudang(db, kapasitas_b=1)
+    lain = await _roll(db, gudang=wh, cetak=False)
+    await db.inventory_rolls.update_one({"id": lain["id"]}, {"$set": {"bin_id": wh["bins"]["B"], "bin_code": wh["codes"]["B"]}})
+    roll = await _roll(db, gudang=wh)
+    jurnal = await db.journal_entries.count_documents({})
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "bin_id": wh["bins"]["B"]})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "BIN_CAPACITY_FULL", r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["length_remaining"] == 55 and after["bin_id"] == wh["bins"]["A"] and "correction_op" not in after
+    assert await db.inventory_movements.count_documents({"roll_id": roll["id"], "movement_type": "roll_correction"}) == 0
+    assert await db.roll_corrections.count_documents({"roll_id": roll["id"]}) == 0
+    assert await db.journal_entries.count_documents({}) == jurnal
+
+
+async def test_gagal_sesudah_sebagian_detail_dan_audit(klien, kepala_admin, db, monkeypatch):
+    """Langkah sesudah qty gagal (galat tak terduga di langkah lot) → galat membawa nomor koreksi, `applied`,
+    `status: partial`; dokumen koreksi & baris audit tetap ditulis."""
+    from fastapi import HTTPException
+    from services import roll_correction_service as rcor
+
+    async def _gagal(*_a, **_k):
+        raise HTTPException(status_code=409, detail={"code": "UJI_GAGAL", "message": "lot uji gagal"})
+    monkeypatch.setattr(rcor, "_ubah_lot", _gagal)
+    roll = await _roll(db)
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "lot": "LOT 9"})
+    assert r.status_code == 409, r.text
+    d = r.json()["detail"]
+    assert (d["code"], d["status"], d["applied"]) == ("UJI_GAGAL", "partial", ["qty"]) and d["number"].startswith("KOR-"), d
+    assert d["roll"]["length_remaining"] == 50 and d["label_outdated"] is True
+    dok = await db.roll_corrections.find_one({"id": d["correction_id"]}, {"_id": 0})
+    assert (dok["status"], dok["applied"], dok["error"]) == ("partial", ["qty"], "lot uji gagal")
+    log = await db.audit_logs.find_one({"action": "roll_corrected", "entity_id": roll["id"]}, {"_id": 0})
+    assert log and log["after"]["status"] == "partial" and log["after"]["applied"] == ["qty"], log
+    assert "correction_op" not in await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+
+
+async def test_grade_bs_mode_adaptasi_turun_nilai_tanpa_jurnal(klien, sesi, db, adaptasi_kanda):
+    """Mode adaptasi: A → BS menurunkan nilai roll dengan aturan BS yang sama (`inventory.bs_nilai_sisa_pct`) TANPA
+    jurnal; roll bertanda; penurunan manual berikutnya tidak menurunkan dua kali."""
+    from services import bs_nilai
+    h = await sesi("admin@kainnusantara.id", entitas=KANDA)
+    roll = await _roll(db, entitas=KANDA, harga=10000.0)
+    pct = await bs_nilai.nilai_sisa_pct(KANDA)
+    jurnal = await db.journal_entries.count_documents({})
+    r = await _koreksi(klien, h, roll, {"grade": "BS"})
+    assert r.status_code == 200, r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["grade"] == "BS" and after["unit_cost"] == round(10000.0 * pct / 100, 6), after
+    assert after["bs_nilai_turun_tanpa_jurnal"] is True and after["bs_nilai_turun_tanpa_jurnal_pada"]
+    assert after["bs_nilai"]["tanpa_jurnal"] is True
+    doc = await db.bs_penurunan_nilai.find_one({"roll_id": roll["id"]}, {"_id": 0})
+    assert (doc["status"], doc["gl_status"], doc["tanpa_jurnal"]) == ("done", "not_required", True), doc
+    assert await db.journal_entries.count_documents({}) == jurnal, "mode adaptasi: tanpa jurnal"
+    lagi = await bs_nilai.turunkan_nilai([roll["id"]], sumber="manual", ref={"type": "manual", "id": "uji_adp6"},
+                                         actor={"name": "uji"}, cek_akses=False)
+    assert lagi == [] and (await db.inventory_rolls.find_one({"id": roll["id"]}))["unit_cost"] == after["unit_cost"]
+
+
+async def test_grade_bs_mode_mati_berjurnal_seperti_biasa(klien, kepala_admin, db):
+    roll = await _roll(db, harga=10000.0)
+    r = await _koreksi(klien, kepala_admin, roll, {"grade": "BS"})
+    assert r.status_code == 200, r.text
+    doc = await db.bs_penurunan_nilai.find_one({"roll_id": roll["id"]}, {"_id": 0})
+    assert doc and doc["gl_status"] == "posted" and not doc.get("tanpa_jurnal"), doc
+    assert await db.journal_entries.count_documents({"source_type": "bs_penurunan_mutu", "source_id": doc["id"]}) == 1
+    assert not (await db.inventory_rolls.find_one({"id": roll["id"]})).get("bs_nilai_turun_tanpa_jurnal")
+
+
+async def test_handheld_roll_busy_tidak_disimpan(klien, hh, db):
+    """ROLL_BUSY (koreksi lain memegang kunci) = galat sementara: tidak disimpan, kunci sama diulang sesudahnya → sukses."""
+    from core_utils import now_iso
+    roll = await _roll(db, gudang=hh["wh"])
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"correction_op": {"id": "rcor_lain", "at": now_iso()}}})
+    badan = {"changes": {"qty": 50}, "reason": ALASAN, "expected": _exp(roll)}
+    kepala = {**hh["kepala"], "Idempotency-Key": f"adp6-{uuid.uuid4()}"}
+    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", headers=kepala, json=badan)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ROLL_BUSY", r.text
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$unset": {"correction_op": ""}})   # koreksi lain selesai
+    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", headers=kepala, json=badan)
+    assert r.status_code == 200 and r.json()["replay"] is False and r.json()["roll"]["length_remaining"] == 50, r.text
+
+
+async def test_c5_info_lalu_koreksi_pakai_expected(klien, hh, db):
+    """Info roll membawa `expected` PERSIS (lot = teks lot persis, bukan nomor lot ERP) + `aturan_koreksi`."""
+    roll = await _roll(db, gudang=hh["wh"])
+    info = (await klien.get(f"/api/handheld/rolls/{roll['id']}/info", headers=hh["kepala"])).json()
+    assert info["expected"] == {"length_remaining": 55, "lot": "LOT 7", "grade": "A", "bin_id": hh["wh"]["bins"]["A"]}
+    assert info["roll"]["lot"] != "LOT 7", "kartu: nomor lot ERP"
+    assert info["aturan_koreksi"] == {"alasan_min": 5, "status_boleh": ["available", "quarantine", "hold", "blocked",
+                                                                         "damaged"]}
+    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/correct", json={
+        "changes": {"qty": 54}, "reason": ALASAN, "expected": info["expected"]},
+        headers={**hh["kepala"], "Idempotency-Key": f"adp6-{uuid.uuid4()}"})
+    assert r.status_code == 200, r.text
+
+
+async def test_grade_tidak_menimpa_regrade_bersamaan(klien, kepala_admin, db, monkeypatch):
+    """Grade disimpan dengan CAS (kunci + grade yang dilihat): regrade QC di sela tidak ditimpa → 409 + sebagian."""
+    from services import roll_adjust_service as adj
+    asli = adj.adjust_roll_qty
+
+    async def _qty_lalu_regrade(*a, **k):
+        out = await asli(*a, **k)
+        await db.inventory_rolls.update_one({"id": a[0]["id"]}, {"$set": {"grade": "C"}})   # regrade QC bersamaan
+        return out
+    monkeypatch.setattr(adj, "adjust_roll_qty", _qty_lalu_regrade)
+    roll = await _roll(db)
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "grade": "B"})
+    assert r.status_code == 409, r.text
+    d = r.json()["detail"]
+    assert (d["code"], d["status"], d["applied"]) == ("ROLL_CHANGED", "partial", ["qty"]) and d["roll"]["grade"] == "C"
+    assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["grade"] == "C"
+
+
+async def test_catatan_cek_kunci(klien, kepala_admin, db, monkeypatch):
+    from services import roll_adjust_service as adj
+    asli = adj.adjust_roll_qty
+
+    async def _qty_lalu_kunci_hilang(*a, **k):
+        out = await asli(*a, **k)
+        await db.inventory_rolls.update_one({"id": a[0]["id"]}, {"$unset": {"correction_op": ""}})
+        return out
+    monkeypatch.setattr(adj, "adjust_roll_qty", _qty_lalu_kunci_hilang)
+    roll = await _roll(db)
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "note": "catatan baru"})
+    assert r.status_code == 409 and r.json()["detail"]["applied"] == ["qty"], r.text
+    assert not (await db.inventory_rolls.find_one({"id": roll["id"]})).get("note")
+
+
+async def test_zona_beku_ditolak(klien, kepala_admin, db):
+    roll = await _roll(db)
+    sid = _id("cc")
+    await db.cycle_count_sessions.insert_one({"id": sid, "name": "Daftar uji ADP6", "mode": "registration",
+                                              "warehouse_id": roll["warehouse_id"], "status": "running",
+                                              "freeze": {"active": True, "mode": "warehouse"}})
+    try:
+        r = await _koreksi(klien, kepala_admin, roll, {"qty": 50})
+    finally:
+        await db.cycle_count_sessions.delete_one({"id": sid})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "REGISTRATION_FREEZE", r.text
+    assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["length_remaining"] == 55
+
+
+async def test_periode_tertutup_ditolak(klien, kepala_admin, db, paksa_jurnal_gagal):
+    from services.book_date import tanggal_buku
+    roll = await _roll(db)
+    async with paksa_jurnal_gagal("periode", entity_id=KSC, period_key=tanggal_buku()[:7]):
+        r = await _koreksi(klien, kepala_admin, roll, {"qty": 50})
+    assert r.status_code == 409, r.text
+    assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["length_remaining"] == 55
+
+
+async def test_roll_dipindah_dan_status_tidak_boleh(klien, kepala_admin, db):
+    roll = await _roll(db)
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"active_movement": {"id": "pa_uji"}}})
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ROLL_MOVING", r.text
+    roll2 = await _roll(db)
+    await db.inventory_rolls.update_one({"id": roll2["id"]}, {"$set": {"status": "wip"}})
+    r = await _koreksi(klien, kepala_admin, roll2, {"qty": 50})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ROLL_NOT_PHYSICAL", r.text
+    assert "WIP" in r.json()["detail"]["message"]
+
+
+async def test_mode_tak_terbaca_503_tanpa_tulisan(klien, kepala_admin, db, monkeypatch):
+    """Pengaturan mode adaptasi tak terbaca → 503, tidak ada koreksi/jurnal (tidak diam-diam dianggap mati)."""
+    from services import config_resolver
+    asli = config_resolver.value_of
+
+    async def _rusak(key, *a, **k):
+        if key == "inventory.mode_adaptasi":
+            raise RuntimeError("penyimpanan pengaturan rusak (uji)")
+        return await asli(key, *a, **k)
+    monkeypatch.setattr(config_resolver, "value_of", _rusak)
+    roll = await _roll(db)
+    jurnal = await db.journal_entries.count_documents({})
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": 50})
+    assert r.status_code == 503 and r.json()["detail"]["code"] == "MODE_ADAPTASI_TAK_TERBACA", r.text
+    assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["length_remaining"] == 55
+    assert await db.journal_entries.count_documents({}) == jurnal

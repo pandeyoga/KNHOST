@@ -65,16 +65,22 @@ def history_entry(grade_before: Optional[str], grade_after: str, source: str,
     return entry
 
 
+class GradeChanged(LookupError):
+    """`set_roll_grade(cas=…)`: roll sudah berubah (syarat tulis tidak cocok) — grade tidak disimpan."""
+
+
 async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: str = "",
                         actor: Optional[Dict[str, Any]] = None,
                         extra: Optional[Dict[str, Any]] = None,
-                        write_audit: bool = True, kait_bs: bool = True) -> Dict[str, Any]:
+                        write_audit: bool = True, bs_tanpa_jurnal: bool = False,
+                        cas: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Ubah grade sebuah roll dengan jejak lengkap (PS-09).
 
     `source` WAJIB salah satu enum `grade_change_source`. Untuk
     `manager_override`: aktor wajib pemegang `inventory.override_grade` DAN `reason` wajib diisi (D-23).
-    `kait_bs=False` (ADAPTASI P4 — koreksi roll saat mode adaptasi PT aktif): turun mutu BS berjurnal tidak dipicu
-    (mode adaptasi tanpa jurnal, keputusan A-1); grade & riwayatnya tetap tersimpan.
+    ADAPTASI P4 (koreksi roll): `bs_tanpa_jurnal=True` (mode adaptasi PT aktif) — turun ke BS tetap menurunkan nilai
+    dengan aturan yang sama (`bs_nilai.turunkan_nilai`) tetapi tanpa jurnal (A-1). `cas` = syarat tulis tambahan (kunci
+    koreksi + grade yang dilihat); tidak cocok → `GradeChanged`, tanpa tulisan apa pun.
     """
     if not dr.is_valid("grade_change_source", source):
         raise dr.DomainValidationError(
@@ -98,11 +104,13 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     grade_before = roll.get("grade") or ""
     entry = history_entry(grade_before, grade_after, source, reason, actor, extra)
     updated = await db.inventory_rolls.find_one_and_update(
-        {"id": roll_id},
+        {"id": roll_id, **(cas or {})},
         {"$set": {"grade": grade_after, "grade_source": source,
                   "grade_updated_at": entry["changed_at"], "updated_at": now_iso()},
          "$push": {"grade_history": entry}},
         projection={"_id": 0}, return_document=True)
+    if updated is None and cas:
+        raise GradeChanged(f"Roll {roll_id} berubah sebelum grade disimpan")
 
     if write_audit:
         from dependencies import audit
@@ -114,10 +122,9 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
 
     # BSK (spec §7.2, R15) — roll menjadi BS lewat pintu ini → nilai bukunya diturunkan (mode kait; sesudah grade
     # tersimpan, tidak pernah menggagalkannya). Aturan sumber & roll yang dilewati: `services/bs_regrade.kait_grade`.
-    if kait_bs:
-        from services import bs_regrade
-        await bs_regrade.kait_grade(roll_id, grade_before, grade_after, source=source, actor=actor,
-                                    changed_at=entry["changed_at"], alasan=entry["reason"])
+    from services import bs_regrade
+    await bs_regrade.kait_grade(roll_id, grade_before, grade_after, source=source, actor=actor,
+                                changed_at=entry["changed_at"], alasan=entry["reason"], tanpa_jurnal=bs_tanpa_jurnal)
 
     return {"roll": safe_doc(updated), "grade_before": grade_before,
             "grade_after": grade_after, "history_entry": entry}

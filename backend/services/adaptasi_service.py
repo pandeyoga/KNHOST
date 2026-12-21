@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 KUNCI_MODE = "inventory.mode_adaptasi"
 KUNCI_TUJUAN = "inventory.tujuan_keluar_manual"
 GALAT_MATI = {"code": "MODE_ADAPTASI_MATI", "message": "Mode adaptasi tidak aktif untuk PT ini"}
+GALAT_MODE_TAK_TERBACA = {"code": "MODE_ADAPTASI_TAK_TERBACA",
+                          "message": "Pengaturan mode adaptasi PT ini tidak bisa dibaca — coba lagi sebentar lagi."}
 GALAT_TUJUAN = {"code": "TUJUAN_KELUAR_TAK_TERBACA",
                 "message": "Daftar tujuan Barang Keluar Manual tidak bisa dibaca dari pengaturan — coba lagi."}
 
@@ -33,6 +35,20 @@ async def mode_aktif(entity_id: str) -> bool:
     except Exception as exc:  # noqa: BLE001 — penyimpanan pengaturan rusak/tak terbaca: pintu tetap tertutup
         logger.warning("[adaptasi] %s tidak terbaca untuk %s: %s — dianggap mati", KUNCI_MODE, entity_id, exc)
         return False
+
+
+async def mode_aktif_ketat(entity_id: str) -> bool:
+    """Seperti `mode_aktif`, tetapi pengaturan yang TIDAK terbaca → 503 `MODE_ADAPTASI_TAK_TERBACA` (bukan `False`).
+    Dipakai jalur yang menjurnal bila mode mati (koreksi roll): gagal baca tidak boleh diam-diam memposting jurnal di PT
+    bermode adaptasi. PT kosong → `False`."""
+    if not entity_id:
+        return False
+    try:
+        from services.config_resolver import value_of
+        return bool(await value_of(KUNCI_MODE, {"entity_id": entity_id}))
+    except Exception as exc:  # noqa: BLE001 — penyimpanan pengaturan rusak/tak terbaca
+        logger.warning("[adaptasi] %s tidak terbaca untuk %s: %s — koreksi ditolak", KUNCI_MODE, entity_id, exc)
+        raise HTTPException(status_code=503, detail=dict(GALAT_MODE_TAK_TERBACA)) from exc
 
 
 async def wajib_aktif(entity_id: str) -> None:

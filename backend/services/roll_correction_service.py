@@ -40,12 +40,21 @@ STATUS_LABEL = {"processing": "Sedang diproses", "applied": "Tersimpan", "partia
 KUNCI_TTL = 120   # detik
 ALASAN_MIN = 5
 PESAN_BERUBAH = "Data roll sudah berubah (oleh orang lain atau proses lain) — periksa data terbaru lalu ulangi."
+#: Aturan layar Ubah data — dikirim server (info roll ERP & C5) supaya layar tidak menyalin aturannya sendiri.
+ATURAN = {"alasan_min": ALASAN_MIN, "status_boleh": list(STATUS_BOLEH)}
 
 
 def lot_tampil(roll: Dict[str, Any]) -> str:
     """"Lot" yang dilihat & diubah staf = teks lot persis di kain/Excel (`dye_lot`, B-2); data lama tanpa dye lot →
     nomor lot ERP."""
     return str(roll.get("dye_lot") or roll.get("lot") or "")
+
+
+def harapan(roll: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi `expected` yang PERSIS dibandingkan `correct_roll` (info roll ERP & C5 mengirimkannya apa adanya): qty sisa,
+    lot tampil (teks lot persis / dye lot — BUKAN nomor lot ERP `roll.lot`), grade, rak."""
+    return {"length_remaining": roll.get("length_remaining"), "lot": lot_tampil(roll), "grade": roll.get("grade") or "",
+            "bin_id": roll.get("bin_id") or None}
 
 
 def bentuk(roll: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -74,12 +83,14 @@ def _cocok(v: Any) -> Any:
 
 
 def _sama_expected(roll: Dict[str, Any], exp: Dict[str, Any]) -> bool:
+    """`exp` = data yang dilihat staf, dibandingkan dengan `harapan(roll)` (normalisasi yang sama dengan info roll)."""
+    kini = harapan(roll)
     try:
-        sama_qty = abs(float(roll.get("length_remaining") or 0) - float(exp["length_remaining"])) <= 1e-9
+        sama_qty = abs(float(kini["length_remaining"] or 0) - float(exp["length_remaining"])) <= 1e-9
     except (TypeError, ValueError):
         return False
-    return (sama_qty and lot_tampil(roll) == str(exp.get("lot") or "") and (roll.get("grade") or "") == str(exp.get("grade") or "")
-            and (roll.get("bin_id") or None) == (exp.get("bin_id") or None))
+    return (sama_qty and kini["lot"] == str(exp.get("lot") or "") and kini["grade"] == str(exp.get("grade") or "")
+            and kini["bin_id"] == (exp.get("bin_id") or None))
 
 
 def _filter_expected(roll: Dict[str, Any], exp: Dict[str, Any]) -> Dict[str, Any]:
@@ -93,7 +104,8 @@ async def _nomor_pencadang(roll: Dict[str, Any]) -> str:
     """Nomor dokumen yang memegang roll (SO, TRF, BKM, …) — dari sumber nomor info roll (satu tempat)."""
     from services import roll_timeline_service as rts
     refs = [roll.get("reserved_ref")] + [x.get("ref") for x in roll.get("length_reservations") or [] if isinstance(x, dict)]
-    return ", ".join(await rts.nomor_dokumen(refs, [roll.get("owner_entity_id") or ""])) or "dokumen lain"
+    owner = roll.get("owner_entity_id") or ""
+    return ", ".join(await rts.nomor_dokumen(refs, [owner], pemilik=owner)) or "dokumen lain"
 
 
 async def _periksa_roll(roll: Dict[str, Any]) -> None:
@@ -199,13 +211,22 @@ async def _ubah_lot(roll: Dict[str, Any], lot: str, src: Dict[str, Any], reason:
     return mov["id"]
 
 
-async def _ubah_rak(roll: Dict[str, Any], bin_id: str, src: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> str:
+async def _periksa_rak(roll: Dict[str, Any], bin_id: str, actor: Dict[str, Any]) -> tuple:
+    """PERIKSA rak tujuan TANPA menulis (sebelum perubahan pertama): ada di gudang roll, lolos aturan bin & kapasitas
+    (`placement_rules.evaluate` + `check_override` tanpa pengecualian) → (gudang, node). Galat → 400/409."""
     from services import placement_rules as pr
-    from services.location_service import place_roll
     wh = await db.warehouses.find_one({"id": roll.get("warehouse_id")}, {"_id": 0}) or {}
     node = pr.resolve_bin(wh, bin_id) if wh else None
     if not node:
         raise _galat(400, "BIN_INVALID", "Rak tujuan tidak ada di gudang roll ini.")
+    prod = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0}) or {}
+    await pr.check_override(actor, None, await pr.evaluate(wh, node, roll, prod))
+    return wh, node
+
+
+async def _ubah_rak(roll: Dict[str, Any], wh: Dict[str, Any], node: Dict[str, Any], src: Dict[str, Any], reason: str,
+                    actor: Dict[str, Any]) -> str:
+    from services.location_service import place_roll
     out = await place_roll(roll, wh, node, actor=actor, reason=reason,
                            cas={f"{KUNCI}.id": src["id"], "status": roll.get("status")},
                            meta={"source_doc_type": "roll_correction", "source_doc_id": src["id"],
@@ -241,10 +262,12 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
         raise galat_berubah(roll)
     await _periksa_roll(roll)
     baru = await _rapikan(roll, changes)
+    # PERIKSA semua isian sebelum tulisan pertama (tidak ada perubahan setengah karena aturan yang bisa diperiksa dulu)
     await rfz.assert_movable(action="ubah data roll", roll=roll, to_bin_id=baru.get("bin_id") or "")
+    rak = await _periksa_rak(roll, baru["bin_id"], actor) if "bin_id" in baru else None
     owner = roll.get("owner_entity_id") or ""
     await periksa_periode_dokumen_409(owner, None, jenis="koreksi roll")
-    adaptasi = await adaptasi_service.mode_aktif(owner)
+    adaptasi = await adaptasi_service.mode_aktif_ketat(owner)   # tak terbaca → 503 (bukan diam-diam berjurnal)
     cor_id = new_id("rcor")
     kunci = await _kunci(roll, exp, cor_id)
     if not kunci:
@@ -270,6 +293,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     applied: List[str] = []
     movement_ids: List[str] = []
     journal_id = None
+    galat: Optional[BaseException] = None
     try:
         cur = kunci
         if "qty" in baru:
@@ -284,45 +308,61 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
         if "lot" in baru:
             movement_ids.append(await _ubah_lot(cur, baru["lot"], src, reason, actor))
             applied.append("lot")
-            cur = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
         if "grade" in baru:
-            await grade_service.set_roll_grade(roll_id, baru["grade"], source="roll_correction", reason=reason,
-                                               actor=actor, extra={"correction_id": cor_id, "number": src["number"]},
-                                               kait_bs=not adaptasi)
+            try:   # CAS: kunci koreksi + grade yang dilihat — tidak menimpa regrade QC yang terjadi bersamaan
+                await grade_service.set_roll_grade(
+                    roll_id, baru["grade"], source="roll_correction", reason=reason, actor=actor,
+                    extra={"correction_id": cor_id, "number": src["number"]}, bs_tanpa_jurnal=adaptasi,
+                    cas={f"{KUNCI}.id": cor_id, "grade": _cocok(roll.get("grade"))})
+            except grade_service.GradeChanged as exc:
+                raise adj.RollChanged(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})) from exc
             applied.append("grade")
         if "bin_id" in baru:
             cur = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
-            mid = await _ubah_rak(cur, baru["bin_id"], src, reason, actor)
-            movement_ids += [mid] if mid else []
+            movement_ids += [m for m in [await _ubah_rak(cur, rak[0], rak[1], src, reason, actor)] if m]
             applied.append("bin_id")
         if "note" in baru:
-            await db.inventory_rolls.update_one({"id": roll_id, f"{KUNCI}.id": cor_id},
-                                                {"$set": {"note": baru["note"], "updated_at": now_iso()}})
+            res = await db.inventory_rolls.update_one({"id": roll_id, f"{KUNCI}.id": cor_id},
+                                                      {"$set": {"note": baru["note"], "updated_at": now_iso()}})
+            if res.modified_count != 1:
+                raise adj.RollChanged(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
             applied.append("note")
-    except BaseException as exc:
-        # sebagian bisa sudah berlaku (mis. qty tersimpan, rak penuh) — dokumen koreksi mencatatnya apa adanya
-        d = getattr(exc, "detail", None)
-        await db[KOLEKSI].update_one({"id": cor_id}, {"$set": {
-            "status": "partial" if applied else "failed", "applied": applied, "movement_ids": movement_ids,
-            "error": (d.get("message") if isinstance(d, dict) else str(d or exc))[:300], "updated_at": now_iso()}})
-        if isinstance(exc, adj.RollChanged):
-            raise galat_berubah(exc.roll) from exc
-        raise
+    except Exception as exc:   # noqa: BLE001 — dicatat lalu diteruskan
+        galat = exc
     finally:
         await _lepas(roll_id, cor_id)
     akhir = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or {}
-    from dependencies import audit
+    status = "applied" if galat is None else ("partial" if applied else "failed")
+    pesan = ""
+    if galat is not None:
+        d = getattr(galat, "detail", None)
+        pesan = (PESAN_BERUBAH if isinstance(galat, adj.RollChanged)
+                 else d.get("message") if isinstance(d, dict) else str(d or galat))[:300]
+    hist = await rps.roll_print_history(akhir)
+    dok = await db[KOLEKSI].find_one_and_update(
+        {"id": cor_id}, {"$set": {"status": status, "applied": applied, "movement_ids": movement_ids,
+                                  "after": bentuk(akhir), "label_outdated": bool(hist.get("label_outdated")),
+                                  **({"error": pesan} if pesan else {}), "updated_at": now_iso()}},
+        projection={"_id": 0, "gl_status": 1}, return_document=True) or {}
+    from dependencies import audit   # jejak SELALU ditulis, juga bila sebagian gagal
     await audit(actor.get("name") or "system", "roll_corrected", "inventory_roll", roll_id,
-                {"number": src["number"], "roll_no": roll.get("roll_no"), "applied": applied, "source": source,
+                {"number": src["number"], "roll_no": roll.get("roll_no"), "status": status, "applied": applied,
+                 "source": source, "error": pesan,
                  "before": {k: bentuk(roll).get(k) for k in ("length_remaining", "lot", "grade", "bin_code", "note")},
                  "after": {k: bentuk(akhir).get(k) for k in ("length_remaining", "lot", "grade", "bin_code", "note")},
                  "adaptasi": adaptasi, "journal_id": journal_id, "movement_ids": movement_ids}, reason=reason)
-    hist = await rps.roll_print_history(akhir)
-    dok = await db[KOLEKSI].find_one_and_update(
-        {"id": cor_id}, {"$set": {"status": "applied", "applied": applied, "movement_ids": movement_ids,
-                                  "after": bentuk(akhir), "label_outdated": bool(hist.get("label_outdated")),
-                                  "updated_at": now_iso()}},
-        projection={"_id": 0, "gl_status": 1}, return_document=True) or {}
+    if galat is not None:
+        jejak = {"correction_id": cor_id, "number": src["number"], "status": status, "applied": applied,
+                 "label_outdated": bool(hist.get("label_outdated"))}
+        if isinstance(galat, adj.RollChanged):
+            ex = galat_berubah(galat.roll)
+            ex.detail.update(jejak)
+            raise ex from galat
+        if isinstance(galat, HTTPException):
+            d = galat.detail if isinstance(galat.detail, dict) else {"code": f"HTTP_{galat.status_code}",
+                                                                      "message": str(galat.detail)}
+            raise HTTPException(status_code=galat.status_code, detail={**d, **jejak, "roll": bentuk(akhir)}) from galat
+        raise galat
     return {"roll": safe_doc(bentuk(akhir)), "applied": applied, "label_outdated": bool(hist.get("label_outdated")),
             "label_outdated_fields": hist.get("label_outdated_fields") or [], "movement_ids": movement_ids,
             "id": cor_id, "number": src["number"], "journal_id": journal_id, "gl_status": dok.get("gl_status") or "",

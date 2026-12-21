@@ -7,7 +7,9 @@
  * `POST /rfid/rolls/{id}/reprint-label` (alasan `data_changed`). Dipasang DI DALAM popup Jejak Barang (tanpa pop-up
  * kedua di atas pop-up).
  *
- * Props: roll (kartu info roll) · canReprint · onCancel() · onDone(result) — popup memuat ulang.
+ * Props: roll (kartu info roll) · expected (blok `expected` info roll — PERSIS yang dibandingkan server: qty, lot persis,
+ * grade, rak) · aturan (`aturan_koreksi` dari server: `alasan_min`, `status_boleh`) · canReprint · onCancel() ·
+ * onDone(result) — popup memuat ulang. Aturan tidak disalin di layar ini.
  */
 import { useMemo, useState } from "react";
 import { ArrowRight, Pencil, Printer } from "lucide-react";
@@ -19,8 +21,6 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "./inventoryConstants";
 
-export const ALASAN_MIN = 5;
-
 /** Cetak ulang label teks roll (EPC tetap) sesudah data dikoreksi → data job. Galat dilempar ke pemanggil. */
 export async function cetakUlangLabel(rollId, note) {
   const { data } = await axios.post(`${API}/rfid/rolls/${rollId}/reprint-label`,
@@ -28,10 +28,11 @@ export async function cetakUlangLabel(rollId, note) {
   return data;
 }
 
-/** Data dasar yang dilihat staf (kartu info roll atau data terbaru dari 409) → juga isi `expected`. */
-const dasarDari = (r) => ({
-  length_remaining: r.length_remaining, lot: r.dye_lot || r.lot || "", grade: r.grade || "",
-  bin_id: r.bin_id || null, bin_code: r.bin_code || "", note: r.note || "", unit: r.unit || "",
+/** Data dasar yang dilihat staf. `exp` = blok `expected` server (info roll) / data roll terbaru dari 409 (bentuk sama:
+ * `lot` = teks lot persis); `r` = kartu roll untuk satuan, kode rak, catatan. Isi `expected` permintaan = 4 kunci ini. */
+const dasarDari = (exp, r = {}) => ({
+  length_remaining: exp.length_remaining, lot: exp.lot || "", grade: exp.grade || "", bin_id: exp.bin_id || null,
+  bin_code: exp.bin_code ?? r.bin_code ?? "", note: exp.note ?? r.note ?? "", unit: exp.unit || r.unit || "",
 });
 const formDari = (d) => ({ qty: String(d.length_remaining ?? ""), lot: d.lot, grade: d.grade, bin_id: d.bin_id || "", note: d.note });
 /** Qty ketikan ("52,5" / "52.5") → angka; kosong/bukan angka → NaN. */
@@ -41,10 +42,11 @@ const angka = (s) => {
   return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
 };
 
-export default function RollCorrectionDialog({ roll, canReprint = false, onCancel, onDone }) {
+export default function RollCorrectionDialog({ roll, expected, aturan, canReprint = false, onCancel, onDone }) {
   const { options } = useDomainEnums();
-  const [dasar, setDasar] = useState(() => dasarDari(roll));
-  const [form, setForm] = useState(() => formDari(dasarDari(roll)));
+  const alasanMin = Number(aturan?.alasan_min) || 0;
+  const [dasar, setDasar] = useState(() => dasarDari(expected || {}, roll));
+  const [form, setForm] = useState(() => formDari(dasarDari(expected || {}, roll)));
   const [reason, setReason] = useState("");
   const [step, setStep] = useState("isi");          // isi → konfirmasi → selesai
   const [busy, setBusy] = useState(false);
@@ -66,9 +68,9 @@ export default function RollCorrectionDialog({ roll, canReprint = false, onCance
     return c;
   }, [form, q, dasar]);
   const adaUbah = Object.keys(changes).length > 0;
-  const alasanOk = reason.trim().length >= ALASAN_MIN;
+  const alasanOk = reason.trim().length >= alasanMin && reason.trim().length > 0;
   const bisaLanjut = adaUbah && alasanOk && !qtyError && !busy;
-  const alasanTombol = !adaUbah ? "Belum ada data yang diubah" : !alasanOk ? `Alasan minimal ${ALASAN_MIN} huruf` : qtyError;
+  const alasanTombol = !adaUbah ? "Belum ada data yang diubah" : !alasanOk ? `Alasan minimal ${alasanMin} huruf` : qtyError;
 
   const baris = [
     ["qty", "Qty", `${formatQty(dasar.length_remaining)} ${dasar.unit}`, `${formatQty(changes.qty)} ${dasar.unit}`],
@@ -78,16 +80,6 @@ export default function RollCorrectionDialog({ roll, canReprint = false, onCance
     ["note", "Catatan", dasar.note || "—", changes.note || "(dikosongkan)"],
   ].filter(([k]) => k in changes);
 
-  const periksa = async () => {
-    setRakBaru("");
-    if (changes.bin_id) {   // kode rak tujuan untuk ringkasan (sumber sama dengan pilihan rak)
-      try {
-        const { data } = await axios.get(`${API}/warehouses/${roll.warehouse_id}/locations`);
-        setRakBaru(((data?.bins || []).find((b) => b.bin_id === changes.bin_id) || {}).code || "");
-      } catch { /* ringkasan tetap tampil tanpa kode rak */ }
-    }
-    setStep("konfirmasi");
-  };
 
   const simpan = async () => {
     setBusy(true); setError(""); setBerubah("");
@@ -100,8 +92,14 @@ export default function RollCorrectionDialog({ roll, canReprint = false, onCance
       setStep("selesai");
     } catch (e) {
       const d = e?.response?.data?.detail;
-      if (e?.response?.status === 409 && d && typeof d === "object" && d.roll) {
-        const baru = dasarDari(d.roll);
+      if (d && typeof d === "object" && d.status === "partial") {
+        // sebagian sudah tersimpan: tampilkan apa adanya (nomor koreksi + yang berlaku), data roll sekarang jadi dasar
+        if (d.roll) { const baru = dasarDari(d.roll, roll); setDasar(baru); setForm(formDari(baru)); }
+        setError(`${d.message || "Perubahan terhenti."} Sebagian sudah tersimpan (${d.number}: `
+          + `${(d.applied || []).join(", ")}). Periksa data roll lalu ulangi sisanya.`);
+        setStep("isi");
+      } else if (e?.response?.status === 409 && d && typeof d === "object" && d.roll) {
+        const baru = dasarDari(d.roll, roll);
         setDasar(baru);
         setForm(formDari(baru));
         setBerubah(`${d.message || "Data roll sudah berubah."} Data terbaru: qty ${formatQty(baru.length_remaining)} `
@@ -147,7 +145,8 @@ export default function RollCorrectionDialog({ roll, canReprint = false, onCance
                 testId="roll-correction-grade" placeholder="Pilih grade" />
             </div>
             <div className="text-fs-12 font-semibold">Rak
-              <BinSelect warehouseId={roll.warehouse_id} value={form.bin_id} onChange={set("bin_id")} allowEmpty={false}
+              <BinSelect warehouseId={roll.warehouse_id} value={form.bin_id} allowEmpty={false}
+                onChange={(v, bin) => { set("bin_id")(v); setRakBaru(bin?.code || ""); }}
                 className="field mt-0.5" data-testid="roll-correction-bin" />
             </div>
           </div>
@@ -163,7 +162,7 @@ export default function RollCorrectionDialog({ roll, canReprint = false, onCance
           <div className="flex justify-end gap-2">
             <button type="button" className="secondary-button" onClick={onCancel} data-testid="roll-correction-cancel">Batal</button>
             <button type="button" className="primary-button" disabled={!bisaLanjut} title={bisaLanjut ? undefined : alasanTombol}
-              onClick={periksa} data-testid="roll-correction-next">Periksa perubahan</button>
+              onClick={() => setStep("konfirmasi")} data-testid="roll-correction-next">Periksa perubahan</button>
           </div>
         </div>
       )}

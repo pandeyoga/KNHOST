@@ -19,6 +19,10 @@ Roll yang nilainya sudah ≤ target, atau sudah bertanda `bs_nilai` kejadian lai
 tanpa dokumen — nilai tidak pernah diturunkan bertumpuk. `ulang_penurunan` meneruskan dari langkah tercatat; bila roll
 belum turun, hitungan diulang dari roll sekarang dengan aturan yang sama (persen & tanggal buku = potret dokumen).
 Akun hanya lewat pemetaan (`persediaan.penurunan_mutu`); modul ini tidak menulis kode akun.
+ADAPTASI P4 — `tanpa_jurnal=True` (PT bermode adaptasi, keputusan A-1 "tanpa jurnal"): aturan & hitungan SAMA (persen
+`inventory.bs_nilai_sisa_pct`, dokumen `bs_penurunan_nilai`, penanda `bs_nilai`, jejak HPP), tetapi tanpa PERIKSA/JURNAL
+buku besar: dokumen `gl_status: not_required` + `tanpa_jurnal: true`, roll bertanda `bs_nilai_turun_tanpa_jurnal` +
+tanggalnya (keuangan bisa menelusurinya saat true-up; penurunan manual berikutnya dilewati karena penanda `bs_nilai`).
 """
 from __future__ import annotations
 
@@ -51,6 +55,7 @@ PESAN = {
 }
 KODE_JURNAL = "PERIODE_ATAU_AKUN"
 CATATAN_TANPA_TURUN = "Roll sudah berubah sebelum nilainya diturunkan — tidak ada yang dicatat di pembukuan."
+CATATAN_TANPA_JURNAL = "Mode adaptasi — nilai diturunkan tanpa jurnal (persediaan belum dibukukan)."
 
 
 class GagalTurun(RuntimeError):
@@ -246,12 +251,16 @@ async def _catat_jejak(doc: Dict[str, Any], roll: Dict[str, Any]) -> None:
 
 async def _efek(doc: Dict[str, Any], roll: Dict[str, Any]) -> bool:
     """EFEK: turunkan nilai roll bila nilainya masih persis nilai saat dihitung. False = roll sudah berubah."""
+    tanda = penanda_bs("turun_mutu", ref=doc.get("ref"), doc_id=doc["id"])
+    lain: Dict[str, Any] = {}
+    if doc.get("tanpa_jurnal"):   # ADAPTASI P4 — jejak untuk keuangan (true-up)
+        tanda["tanpa_jurnal"] = True
+        lain = {"bs_nilai_turun_tanpa_jurnal": True, "bs_nilai_turun_tanpa_jurnal_pada": doc.get("tanggal") or ""}
     res = await db.inventory_rolls.update_one(
         {"id": doc["roll_id"], "unit_cost": doc["unit_cost_sebelum"],
          "base_unit_cost": doc["base_unit_cost_sebelum"], "length_remaining": doc["qty"]},
         {"$set": {"unit_cost": doc["unit_cost_sesudah"], "base_unit_cost": doc["base_unit_cost_sesudah"],
-                  "bs_nilai": penanda_bs("turun_mutu", ref=doc.get("ref"), doc_id=doc["id"]),
-                  "updated_at": now_iso()}})
+                  "bs_nilai": tanda, **lain, "updated_at": now_iso()}})
     if not res.modified_count:   # kalah CAS — kecuali panggilan bersamaan dengan id yang sama sudah menurunkannya
         kini = await db.inventory_rolls.find_one({"id": doc["roll_id"]}, {"_id": 0, "bs_nilai": 1}) or {}
         if (kini.get("bs_nilai") or {}).get("doc_id") != doc["id"]:
@@ -279,6 +288,11 @@ async def _teruskan(doc: Dict[str, Any], *, ketat: bool, ulang: bool) -> Dict[st
             return await _ambil(doc["id"]) or doc
     elif not doc.get("efek_pada"):
         await _catat_jejak(doc, roll)
+    if doc.get("tanpa_jurnal"):   # ADAPTASI P4 — mode adaptasi: nilai turun, buku besar tidak disentuh
+        await db[COLL].update_one({"id": doc["id"]}, {"$set": {
+            "status": "done", "gl_status": "not_required", "gl_error": "", "catatan": CATATAN_TANPA_JURNAL,
+            "updated_at": now_iso()}})
+        return await _ambil(doc["id"]) or doc
     hasil = await gl.post_durable(
         COLL, doc["id"], lambda: gl.post_bs_penurunan_mutu(doc_id=doc["id"], entity_id=doc["entity_id"],
                                                            amount=doc["selisih"], label=doc["roll_no"],
@@ -317,7 +331,7 @@ async def ulang_penurunan(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
         doc = await _hitung_ulang(doc, roll)
         if doc is None:
             return
-        galat = await _periksa_jurnal(doc)
+        galat = "" if doc.get("tanpa_jurnal") else await _periksa_jurnal(doc)
         if galat:
             await _tandai_gagal(doc["id"], galat)
             raise GagalTurun(KODE_JURNAL, galat)
@@ -337,14 +351,14 @@ async def _kiriman_ulang(doc: Dict[str, Any], actor: Dict[str, Any], ketat: bool
 
 
 def _dokumen(did: str, roll: Dict[str, Any], hitung: Dict[str, Any], *, sumber: str, ref: Dict[str, Any],
-             alasan: str, actor: Dict[str, Any], tanggal: str) -> Dict[str, Any]:
+             alasan: str, actor: Dict[str, Any], tanggal: str, tanpa_jurnal: bool = False) -> Dict[str, Any]:
     return {"id": did, "kunci": did, "entity_id": roll["owner_entity_id"], "roll_id": roll["id"],
             "roll_no": roll.get("roll_no") or roll["id"], "product_id": roll.get("product_id") or "", **hitung,
             "sumber": sumber, "ref": {"type": ref.get("type") or "", "id": str(ref["id"]),
                                       "number": ref.get("number") or ""},
             "alasan": alasan, "tanggal": tanggal, "status": "pending", "gl_status": "pending", "gl_error": "",
             "journal_entry_id": "", "created_by": {"id": actor.get("id") or "", "name": actor.get("name") or ""},
-            "created_at": now_iso(), "updated_at": now_iso()}
+            "created_at": now_iso(), "updated_at": now_iso(), **({"tanpa_jurnal": True} if tanpa_jurnal else {})}
 
 
 async def periksa_jurnal(rolls: List[Dict[str, Any]], *, sumber: str, ref_id: str, pct: Optional[float] = None,
@@ -373,11 +387,12 @@ async def periksa_jurnal(rolls: List[Dict[str, Any]], *, sumber: str, ref_id: st
 
 async def turunkan_nilai(roll_ids: List[str], *, sumber: str, ref: Dict[str, Any], actor: Dict[str, Any],
                          alasan: str = "", pct: Optional[float] = None, ketat: bool = True, cek_akses: bool = True,
-                         hari_ini: Optional[str] = None) -> List[Dict[str, Any]]:
+                         hari_ini: Optional[str] = None, tanpa_jurnal: bool = False) -> List[Dict[str, Any]]:
     """Pintu turun mutu (lihat docstring modul). `ref` = `{type, id, number}` kejadian (id wajib). `pct` None =
     `nilai_sisa_pct(PT roll, hari_ini)`. → dokumen `bs_penurunan_nilai` per roll yang nilainya > target (urutan
     `roll_ids`); roll bernilai ≤ target atau bertanda `bs_nilai` lain dilewati tanpa dokumen. `hari_ini` None =
-    `tanggal_buku()`. `cek_akses=False` (kait): PT roll tidak dicocokkan dengan PT aktor."""
+    `tanggal_buku()`. `cek_akses=False` (kait): PT roll tidak dicocokkan dengan PT aktor. `tanpa_jurnal` (mode adaptasi):
+    lihat docstring modul."""
     from entity_scope import allowed_entities_for
     if sumber not in SUMBER:
         raise ValueError(f"sumber turun mutu tidak dikenal: {sumber}")
@@ -418,8 +433,9 @@ async def turunkan_nilai(roll_ids: List[str], *, sumber: str, ref: Dict[str, Any
         hitung = _hitung(roll, float(pct) if pct is not None else persen[eid])
         if hitung is None:
             continue
-        doc = _dokumen(did, roll, hitung, sumber=sumber, ref=ref, alasan=alasan, actor=actor, tanggal=tanggal)
-        galat = await _periksa_jurnal(doc)
+        doc = _dokumen(did, roll, hitung, sumber=sumber, ref=ref, alasan=alasan, actor=actor, tanggal=tanggal,
+                       tanpa_jurnal=tanpa_jurnal)
+        galat = "" if tanpa_jurnal else await _periksa_jurnal(doc)
         if galat:
             if ketat:
                 raise _galat(409, KODE_JURNAL, pesan=galat)

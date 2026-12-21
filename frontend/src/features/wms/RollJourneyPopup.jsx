@@ -23,9 +23,6 @@ import { formatQty } from "./inventory/inventoryConstants";
 import RollCorrectionDialog, { cetakUlangLabel } from "./inventory/RollCorrectionDialog";
 import { apiErrorText } from "../../utils/apiError";
 
-/** Status roll yang boleh diubah datanya (= `roll_correction_service.STATUS_BOLEH`; server tetap memeriksa). */
-const BOLEH_UBAH = ["available", "quarantine", "hold", "blocked", "damaged"];
-
 /** Warna titik linimasa per jenis kejadian (token `kn-*`). */
 const KIND_DOT = {
   acquired: "bg-kn-action", movement: "bg-kn-neutral", correction: "bg-kn-warning-text", status: "bg-kn-action",
@@ -171,7 +168,9 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
             {!editing && (
               <div className="mb-2 flex flex-wrap items-center gap-2 empty:hidden" data-testid="roll-journey-actions">
                 {data.can_correct && (() => {
-                  const sebab = BOLEH_UBAH.includes(data.roll.status) ? ""
+                  // aturan dari server (`aturan_koreksi.status_boleh`) — layar tidak menyalin daftar status
+                  const boleh = data.aturan_koreksi?.status_boleh;
+                  const sebab = !boleh || boleh.includes(data.roll.status) ? ""
                     : `Roll berstatus ${data.roll.status_label || data.roll.status} — hanya roll di gudang yang tidak dipesan yang bisa diubah.`;
                   return (
                     <button type="button" className="secondary-button" disabled={!!sebab} title={sebab || undefined}
@@ -190,7 +189,8 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
               </div>
             )}
             {editing ? (
-              <RollCorrectionDialog roll={data.roll} canReprint={data.can_reprint} onCancel={() => setEditing(false)}
+              <RollCorrectionDialog roll={data.roll} expected={data.expected} aturan={data.aturan_koreksi}
+                canReprint={data.can_reprint} onCancel={() => setEditing(false)}
                 onDone={() => { setEditing(false); load(); }} />
             ) : (
               <>
