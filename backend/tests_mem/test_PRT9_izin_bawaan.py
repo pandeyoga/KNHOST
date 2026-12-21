@@ -40,6 +40,9 @@ JUMLAH_MIGRASI = 27   # G4-C g4c:izin-bayar-tagihan-biaya + G5-C g5c:izin-kas-ke
 # RQC (retur QC dua tahap, spec §9) — + `rqc:izin-proses-uang-retur` (pemegang `sales_return.approve` tersimpan diberi
 # `sales_return.post`, `services/return_qc2_migrasi.py`).
 JUMLAH_MIGRASI += 1
+# KODE (kode produk baru R-11) — + `kode:visibilitas-pemasok` (pemegang `field_visibility.origin` tersimpan diberi
+# `field_visibility.supplier`, `services/kode_produk_service.migrasi_izin_pemasok`).
+JUMLAH_MIGRASI += 1
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
 DICABUT_SESUDAH = {r: {"vendor_bill": {"view"}, "landed_cost": {"view"}, "input_tax": {"view"}}
                    for r in ("warehouse", "warehouse_admin")}   # PK-17 (IA-02)
@@ -283,6 +286,11 @@ for _r, _tambah in _pc.RQC_DEFAULT_PAIRS.items():
 # ADAPTASI P0 (spec 2026-12-20 mode adaptasi inventory §7) — `inventory.manual_in/manual_out/correct_roll`: pemegang
 # `inventory.update` hari ini + Admin, Finance ditulis eksplisit (`permissions_config.ADP_DEFAULT_PAIRS`).
 for _r, _tambah in _pc.ADP_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# KODE (kode produk baru R-11) — visibilitas pemasok `field_visibility.supplier`: semua pemegang `field_visibility.origin`
+# (`permissions_config.KODE_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.KODE_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 

@@ -972,6 +972,7 @@ async def ensure_performance_indexes() -> dict:
     summary["bsk"] = await _ensure_bsk_indexes()   # BSK — indeks bernama Barang BS (`BSK_INDEXES`)
     summary["rfid_ab"] = await _ensure_named_indexes(RFID_AB_INDEXES)   # review A–D I-3 — jalur cetak label RFID
     summary["adaptasi"] = await _ensure_named_indexes(ADP_INDEXES)   # ADAPTASI — dokumen BMM/BKL + tanggal buku mutasi per PT
+    summary["kode"] = await _ensure_named_indexes(KODE_INDEXES)   # KODE — kode singkat PT/kategori/pemasok unik
     try:   # FIX-5 — index `id` & rujukan roll (juga dipanggil di awal bootstrap; idempoten)
         summary["id_index"] = await ensure_id_indexes()
     except Exception as exc:  # noqa: BLE001
@@ -1502,6 +1503,18 @@ ADP_INDEXES: List[Dict[str, Any]] = [
     # ADAPTASI P2 — penyaring periode Laporan Mutasi / Kartu Stok / Pusat Export (`movement_report_service.saring_periode`):
     # cabang `book_date` (tanggal buku WIB) per PT. Belum ada index ber-`book_date` (diperiksa: `INDEX_SPECS`, indeks bernama).
     {"collection": "inventory_movements", "name": "ix_adp_mov_book", "keys": [("owner_entity_id", A), ("book_date", A)]},
+]
+
+
+# KODE (kode produk baru §5.1) — kode singkat pembentuk kode artikel `KF-WV26000001-L-ABC` unik per master. Parsial: hanya
+# string tak kosong (master yang belum diisi tetap sah). Data lama kembar → indeks gagal tercatat di log, start tidak mati.
+KODE_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "business_entities", "name": "uq_kode_produk", "keys": [("kode_produk", A)], "unique": True,
+     "partial": {"kode_produk": {"$type": "string", "$gt": ""}}},
+    {"collection": "product_categories", "name": "uq_kode2", "keys": [("kode2", A)], "unique": True,
+     "partial": {"kode2": {"$type": "string", "$gt": ""}}},
+    {"collection": "suppliers", "name": "uq_kode_singkat", "keys": [("kode_singkat", A)], "unique": True,
+     "partial": {"kode_singkat": {"$type": "string", "$gt": ""}}},
 ]
 
 

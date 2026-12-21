@@ -138,6 +138,7 @@ class BusinessEntityCreate(BaseModel):
     business_label: str = ""      # E1.1 — nama dagang usaha perorangan
     default_tax_mode: str = "ppn"  # ppn | non_ppn (driver PKP/PPN) — INDEPENDEN dari `type`
     doc_prefix: str = ""          # mis. KSC, KANDA — untuk nomor dokumen per badan usaha
+    kode_produk: str = ""         # KODE — kode PT 2 huruf di kode produk baru (KF/ST/CS); kosong = belum diisi
     logo_url: str = ""
     is_group: bool = False
     # KP-T1 — isian mati (`currency`, `parent_entity_id`, `coa_template`, `fiscal_year_start`, `incentive_payer`,

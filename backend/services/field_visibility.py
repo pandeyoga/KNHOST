@@ -1,6 +1,6 @@
-"""L01 (LN-012) — visibilitas atribut stok per peran: grade · LOT · asal lokal/impor.
+"""L01 (LN-012) — visibilitas atribut stok per peran: grade · LOT · asal lokal/impor · pemasok (KODE, R-11).
 
-Izin: `field_visibility.grade|lot|origin` (boleh melihat) — satu-satunya penentu. (PR-T5: profil "POV Sales komersial"
+Izin: `field_visibility.grade|lot|origin|supplier` (boleh melihat) — satu-satunya penentu. (PR-T5: profil "POV Sales komersial"
 `sales_pov.commercial` dihapus dari katalog; janji "grade selalu tersembunyi" tidak pernah ditegakkan kode mana pun.)
 Penegakan di SATU choke point (middleware respons JSON `services/redaksi_respons.py` + filter query) supaya layar,
 API langsung, detail dan ekspor tidak bisa lupa dipagari. PDF memakai `redact()`.
@@ -9,8 +9,9 @@ import re
 import time
 from typing import Any, Dict, FrozenSet, Optional, Set
 from db import db
+from services import kode_produk_service as _kps
 
-FIELDS = ("grade", "lot", "origin")
+FIELDS = ("grade", "lot", "origin", "supplier")
 KEYS: Dict[str, FrozenSet[str]] = {
     "grade": frozenset({"grade", "grades", "grade_label", "grade_rank", "grade_before", "grade_after",
                         "grade_code", "stock_by_grade", "by_grade", "grade_breakdown", "min_grade",
@@ -18,10 +19,14 @@ KEYS: Dict[str, FrozenSet[str]] = {
     "lot": frozenset({"lot", "lots", "lot_id", "lot_code", "lot_number", "lot_no", "dye_lot", "dye_lots",
                       "supplier_lot", "batch_lot_rolls", "batch", "has_mixed_lot", "lot_label", "by_lot"}),
     "origin": frozenset({"origin", "origin_label", "origin_code", "is_import"}),
+    # KODE (R-11, P-4) — identitas pemasok barang; bawaan terlihat semua peran kecuali sales (sama dengan `origin`).
+    # `supplier_lot` tetap milik `lot`; nama/warna versi pemasok (`supplier_item_name`, `supplier_color`) bukan identitas.
+    "supplier": frozenset({"supplier", "supplier_id", "supplier_name", "supplier_code", "kode_singkat",
+                           "supplier_kode_singkat"}),
 }
 # Parameter penyaring yang bisa membocorkan atribut lewat hitungan hasil.
 QUERY_KEYS = {"grade": {"grade", "grades", "min_grade"}, "lot": {"lot", "lot_id", "dye_lot", "supplier_lot"},
-              "origin": {"origin"}}
+              "origin": {"origin"}, "supplier": {"supplier", "supplier_id"}}
 # Kosakata (bukan data stok) dan layar pengaturan hak akses tidak disaring.
 EXEMPT_PREFIXES = ("/api/enums", "/api/auth", "/api/access", "/api/permissions", "/api/admin/roles",
                    "/api/master/grades")
@@ -68,12 +73,16 @@ async def hidden_for_user(user: Dict[str, Any]) -> Set[str]:
     return hidden_for((await permission_matrix()).get(user.get("role"), {}) or {})
 
 
-# Kode SKU KN: ARTIKEL(9)-ASAL(1)-WARNA(4)-GRADE(2)-CUSTOMER(2)-LOT(2) — segmen yang dirahasiakan disamarkan.
+# Kode SKU KN lama: ARTIKEL(9)-ASAL(1)-WARNA(4)-GRADE(2)-CUSTOMER(2)-LOT(2) — segmen yang dirahasiakan disamarkan.
+# Kode format baru `KF-WV26000001-L-ABC-002[-B]` disamarkan `kode_produk_service.samarkan_teks` (asal •, pemasok •••,
+# grade selalu -••).
 _SKU_RE = re.compile(r"\b([A-Z0-9]{9})-([A-Z])-([A-Z0-9]{4})-([A-Z0-9]{2})-([A-Z0-9]{2})-([A-Z0-9]{2})\b")
 _NAME_KEYS = ("name", "product_name", "variant_name", "variant", "display_name", "label", "title", "item_name", "description")
 
 
 def _mask_sku(text: str, hidden: Set[str]) -> str:
+    text = _kps.samarkan_teks(text, hidden)
+
     def rep(m):
         g = list(m.groups())
         if "origin" in hidden:
@@ -86,6 +95,18 @@ def _mask_sku(text: str, hidden: Set[str]) -> str:
     return _SKU_RE.sub(rep, text)
 
 
+def _grade_sku(v: str) -> str:
+    """Grade dari segmen kode: format lama (segmen ke-4 tanpa X) atau format baru (akhiran grade; varian tanpa akhiran =
+    grade A). "" bila kode tidak membawa grade."""
+    m = _SKU_RE.search(v)
+    if m:
+        return m.group(4).lstrip("X")
+    d = _kps.urai_kode(v)
+    if d and d["warna"]:
+        return d["grade"] or "A"
+    return ""
+
+
 def _grade_of(o: Dict[str, Any]) -> str:
     va = o.get("variant_attrs")
     g = o.get("grade") or (va.get("grade") if isinstance(va, dict) else "")
@@ -93,9 +114,8 @@ def _grade_of(o: Dict[str, Any]) -> str:
         return str(g)
     for k, v in o.items():
         if "sku" in k and isinstance(v, str):
-            m = _SKU_RE.search(v)
-            if m:
-                return m.group(4).lstrip("X") or ""
+            if _SKU_RE.search(v) or _kps.urai_kode(v):
+                return _grade_sku(v)
     return ""
 
 
@@ -165,7 +185,7 @@ def _variant_secrets(o: Dict[str, Any], grades: Set[str]) -> Dict[str, Set[str]]
 
 
 def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any:
-    """L01 LN-012 — buang kunci atribut tersembunyi, samarkan segmen SKU (asal/grade/LOT), akhiran
+    """L01 LN-012 — buang kunci atribut tersembunyi, samarkan segmen SKU (asal/grade/LOT; format baru + pemasok), akhiran
     grade pada nama varian (keputusan owner 2026-10-16: kode & nama ikut disamarkan) dan segmen
     asal/grade/LOT pada `variant_label` (F-03)."""
     keys = frozenset().union(*(KEYS[h] for h in hidden)) if hidden else frozenset()
@@ -181,9 +201,9 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
                 grade = {g for g in (_grade_of(o), _PG.get(str(o.get("product_id") or o.get("id") or ""), "")) if g}
                 for k, v in o.items():   # grade dari segmen SKU (roll ber-grade beda dari nama produk)
                     if "sku" in k and isinstance(v, str):
-                        m = _SKU_RE.search(v)
-                        if m and m.group(4).lstrip("X"):
-                            grade.add(m.group(4).lstrip("X"))
+                        g_sku = _grade_sku(v)
+                        if g_sku:
+                            grade.add(g_sku)
             out = {}
             for k, v in o.items():
                 if k in keys:

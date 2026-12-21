@@ -223,8 +223,8 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
     # PR-T5 — modul sakelar (Mati/Nyala); pindah ke grup Gudang. Modul "Profil POV Sales Komersial" (`sales_pov`) dihapus:
     # tidak dibaca kode mana pun (`services/field_visibility.hidden_for` sengaja mengabaikannya).
     {"id": "field_visibility", "group": "Gudang", "label": "Melihat grade, nomor lot & asal barang",
-     "description": "Boleh melihat grade, LOT (internal/supplier/dye lot) dan asal lokal/impor di layar, API, detail, "
-                    "ekspor dan dokumen cetak. Tanpa izin ini atribut disembunyikan server.",
+     "description": "Boleh melihat grade, LOT (internal/supplier/dye lot), asal lokal/impor dan pemasok barang di layar, "
+                    "API, detail, ekspor dan dokumen cetak. Tanpa izin ini atribut disembunyikan server.",
      "resources": ["field_visibility"], "nav": []},
     # PR-T2 (K-47) — wewenang yang dulu ditentukan nama peran kini modul akses yang terlihat & bisa dicabut.
     {"id": "sales_force", "group": "Penjualan", "label": "Pengawasan Tim Sales & Kredit",
@@ -736,6 +736,7 @@ ACTION_LABEL = {
     "unlock": "Buka kunci", "untagged_override": "Pengecualian roll tanpa tag", "verify": "Verifikasi", "view_pii": "Lihat data pribadi", "void": "Void", "waive": "Bebaskan",
     # Label khusus satu pasangan `<sumber daya>.<aksi>` (didahulukan editor peran atas label aksi umum).
     "cash.configure": "Kelola rekening kas & bank",   # PK-17
+    "field_visibility.supplier": "Lihat pemasok barang",   # KODE R-11 — segmen pemasok kode produk & isian pemasok
     # PR-T2 — aksi baru pengganti gerbang nama peran
     "revoke": "Cabut akses perangkat", "view_margin": "Lihat margin & laba kotor",
     "view_stock_value": "Lihat nilai persediaan", "extend_rounds": "Buka ronde di atas batas",

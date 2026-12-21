@@ -1,0 +1,425 @@
+"""KODE (spec `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md` §5.1–§5.5, ruling R-11/R-14) — SATU pintu kode
+produk biasa format baru.
+
+    artikel (induk)  {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP}        KF-WV26000001-L-ABC
+    varian (produk)  {artikel}-{WWW}[-{GRADE}]                  KF-WV26000001-L-ABC-002, …-002-B
+
+* Kode singkat: PT `business_entities.kode_produk` (2 huruf), kategori `product_categories.kode2` (2 huruf, dicari per
+  NAMA kategori — produk menautkan kategori lewat nama), pemasok `suppliers.kode_singkat` (3 huruf/angka). Ketiganya
+  terkunci sesudah dipakai satu kode (`kunci_bila_dipakai`).
+* `YY` = tahun tanggal buku WIB (`services.book_date.tanggal_buku`) saat induk pertama disimpan. `NNNNNN` = urut per
+  (PT, kategori, tahun) di `number_sequences` (`entity_id` = id PT, `doc_type` = `ARTIKEL:{KAT}{YY}`), `$inc` atomik.
+  Benih sekali = urut terbesar kode format-baru yang sudah ada untuk (PT, KAT, YY) — bukan digit ekor SKU lain.
+* Grade "A" tanpa akhiran; grade lain memakai labelnya (`-A1`, `-B`, `-BS`).
+* Penyamaran: segmen asal → `•`, pemasok → `•••`, grade → selalu `-••` pada kode varian (ada/tidaknya grade tidak bocor).
+  Kode format lama tetap lewat `field_visibility._mask_sku`.
+
+Produk khusus sistem (`MTO-`, `BSK-`) tidak lewat sini (R-6).
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, Optional, Set
+
+from fastapi import HTTPException
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+from core_utils import now_iso
+from db import db
+from services.book_date import tanggal_buku
+
+#: Kode format baru utuh (artikel atau varian). Kelompok: pt, kat, yy, urut, asal, sup, warna, grade.
+KODE_RE = re.compile(r"^(?P<pt>[A-Z]{2})-(?P<kat>[A-Z]{2})(?P<yy>\d{2})(?P<urut>\d{6})-(?P<asal>[LI])-"
+                     r"(?P<sup>[A-Z0-9]{3})(?:-(?P<warna>\d{3})(?:-(?P<grade>[A-Z0-9]{1,3}))?)?$")
+#: Kode format baru di dalam teks (nama, catatan, nomor) — untuk penyamaran respons.
+KODE_TEKS_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2}-[A-Z]{2}\d{8})-([LI])-([A-Z0-9]{3})"
+                          r"(?:-(\d{3})(?:-([A-Z0-9]{1,3}))?)?(?![A-Za-z0-9])")
+KODE_PT_RE = re.compile(r"^[A-Z]{2}$")
+KODE_KATEGORI_RE = re.compile(r"^[A-Z]{2}$")
+KODE_PEMASOK_RE = re.compile(r"^[A-Z0-9]{3}$")
+_GRADE_RE = re.compile(r"^[A-Z0-9]{1,3}$")
+ASAL = {"lokal": "L", "impor": "I"}
+DOC_TYPE_AWALAN = "ARTIKEL:"
+URUT_MAKS = 999_999
+WARNA_MAKS = 999
+MIGRASI_ID = "kode_produk_master_2026_12_22"
+
+#: Isi awal (migrasi `MIGRASI_ID`): potongan nama PT → kode PT (P-1); kode/nama kategori → kode2 (§5.1).
+PT_AWAL = (("Kanda", "KF"), ("Sukacita", "ST"), ("Cipta Sandang", "CS"))
+KATEGORI_AWAL = {"WOVEN": "WV", "KNITTING": "KN", "PRINTING": "PR"}
+
+#: jenis master → (koleksi, field kode, label manusia, pola, teks aturan format)
+MASTER = {
+    "pt": ("business_entities", "kode_produk", "Kode produk PT", KODE_PT_RE, "2 huruf A–Z, mis. KF"),
+    "kategori": ("product_categories", "kode2", "Kode kategori", KODE_KATEGORI_RE, "2 huruf A–Z, mis. WV"),
+    "pemasok": ("suppliers", "kode_singkat", "Kode singkat pemasok", KODE_PEMASOK_RE, "3 huruf/angka A–Z 0–9, mis. ABC"),
+}
+
+
+class KodeBelumLengkap(ValueError):
+    """Kode singkat PT/kategori/pemasok belum diisi (atau masternya tidak ada). `bagian` = pt | kategori | pemasok."""
+
+    def __init__(self, pesan: str, bagian: str = "") -> None:
+        super().__init__(pesan)
+        self.bagian = bagian
+
+
+# ─── master kode singkat ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def normalisasi_kode(jenis: str, nilai: Any) -> str:
+    """Kode singkat dari isian pengguna: dipangkas + huruf besar. Kosong boleh (belum diisi); format salah → HTTP 400."""
+    _, _, label, pola, aturan = MASTER[jenis]
+    kode = str(nilai or "").strip().upper()
+    if kode and not pola.match(kode):
+        raise HTTPException(status_code=400, detail=f"{label} “{kode}” tidak sah: harus {aturan}.")
+    return kode
+
+
+async def tolak_kode_ganda(jenis: str, kode: str, kecuali_id: str = "") -> None:
+    """Kode singkat sudah dipakai master lain sejenis → HTTP 409."""
+    if not kode:
+        return
+    coll, field, label, _, _ = MASTER[jenis]
+    lain = await db[coll].find_one({field: kode, "id": {"$ne": kecuali_id}}, {"_id": 0, "id": 1, "name": 1,
+                                                                             "legal_name": 1})
+    if lain:
+        nama = lain.get("legal_name") or lain.get("name") or lain.get("id")
+        raise HTTPException(status_code=409, detail=f"{label} “{kode}” sudah dipakai “{nama}”. Pilih kode lain.")
+
+
+async def kode_pt(entity_id: str) -> str:
+    pt = await db.business_entities.find_one({"id": entity_id}, {"_id": 0, "kode_produk": 1, "legal_name": 1,
+                                                                 "short_name": 1})
+    if not pt:
+        raise KodeBelumLengkap(f"PT “{entity_id}” tidak ditemukan.", "pt")
+    kode = str(pt.get("kode_produk") or "").strip()
+    if not kode:
+        nama = pt.get("legal_name") or pt.get("short_name") or entity_id
+        raise KodeBelumLengkap(f"Kode produk PT {nama} belum diisi. Isi dulu di Pengaturan › Perusahaan (PT) › "
+                               "Profil PT.", "pt")
+    return kode
+
+
+async def kode_kategori(nama: str) -> str:
+    nama = " ".join(str(nama or "").split())
+    if not nama:
+        raise KodeBelumLengkap("Kategori produk belum dipilih.", "kategori")
+    kat = await db.product_categories.find_one({"name": {"$regex": f"^{re.escape(nama)}$", "$options": "i"}},
+                                               {"_id": 0, "name": 1, "kode2": 1})
+    if not kat:
+        raise KodeBelumLengkap(f"Kategori “{nama}” tidak ada di master kategori produk.", "kategori")
+    kode = str(kat.get("kode2") or "").strip()
+    if not kode:
+        raise KodeBelumLengkap(f"Kode kategori {kat.get('name') or nama} belum diisi. Isi dulu di master Kategori "
+                               "Produk.", "kategori")
+    return kode
+
+
+async def kode_pemasok(supplier_id: str) -> str:
+    if not str(supplier_id or "").strip():
+        raise KodeBelumLengkap("Pemasok artikel belum dipilih.", "pemasok")
+    sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "name": 1, "kode_singkat": 1})
+    if not sup:
+        raise KodeBelumLengkap(f"Pemasok “{supplier_id}” tidak ditemukan.", "pemasok")
+    kode = str(sup.get("kode_singkat") or "").strip()
+    if not kode:
+        raise KodeBelumLengkap(f"Kode singkat pemasok {sup.get('name') or supplier_id} belum diisi. Isi dulu di "
+                               "master Pemasok.", "pemasok")
+    return kode
+
+
+def kode_asal(asal: str) -> str:
+    kode = ASAL.get(str(asal or "").strip().casefold())
+    if not kode:
+        raise ValueError("Asal wajib Lokal atau Impor")
+    return kode
+
+
+# ─── nomor urut artikel ───────────────────────────────────────────────────────────────────────────────────────────────
+
+async def _urut_terbesar(pt: str, kat: str, yy: str) -> int:
+    """Urut terbesar kode format-baru (PT, KAT, YY) yang sudah ada di induk & produk (digit warna tidak dipakai)."""
+    awalan = {"$regex": f"^{pt}-{kat}{yy}\\d{{6}}-"}
+    top = 0
+    for coll, field in (("product_templates", "sku_prefix"), ("products", "sku")):
+        async for d in db[coll].find({field: awalan}, {"_id": 0, field: 1}):
+            m = KODE_RE.match(str(d.get(field) or ""))
+            if m and m["pt"] == pt and m["kat"] == kat and m["yy"] == yy:
+                top = max(top, int(m["urut"]))
+    return top
+
+
+async def _bagian(entity_id: str, kategori: str, asal: str, supplier_id: str, tanggal: Any) -> Dict[str, str]:
+    """Periksa semua isian SEBELUM nomor dikonsumsi (asal dulu: tanpa baca database)."""
+    a = kode_asal(asal)
+    yy = tanggal_buku(tanggal)[2:4]
+    return {"pt": await kode_pt(entity_id), "kat": await kode_kategori(kategori), "asal": a,
+            "sup": await kode_pemasok(supplier_id), "yy": yy}
+
+
+def _kunci_urut(entity_id: str, b: Dict[str, str]) -> Dict[str, str]:
+    return {"entity_id": entity_id, "doc_type": f"{DOC_TYPE_AWALAN}{b['kat']}{b['yy']}"}
+
+
+def _rakit(b: Dict[str, str], urut: int) -> str:
+    if urut > URUT_MAKS:
+        raise ValueError(f"Nomor urut artikel {b['pt']}-{b['kat']}{b['yy']} sudah habis ({URUT_MAKS}).")
+    return f"{b['pt']}-{b['kat']}{b['yy']}{urut:06d}-{b['asal']}-{b['sup']}"
+
+
+async def kode_artikel_baru(*, entity_id: str, kategori: str, asal: str, supplier_id: str, tanggal: Any = None) -> str:
+    """Kode artikel berikutnya — MENGONSUMSI satu nomor (`find_one_and_update` `$inc`). Isian kurang → `KodeBelumLengkap`
+    / `ValueError` tanpa mengonsumsi nomor."""
+    b = await _bagian(entity_id, kategori, asal, supplier_id, tanggal)
+    q = _kunci_urut(entity_id, b)
+    if not await db.number_sequences.find_one(q, {"_id": 1}):
+        top = await _urut_terbesar(b["pt"], b["kat"], b["yy"])
+        try:
+            await db.number_sequences.update_one(q, {"$setOnInsert": {
+                "prefix": f"{b['pt']}-{b['kat']}{b['yy']}", "last_no": top, "created_at": now_iso()}}, upsert=True)
+        except DuplicateKeyError:
+            pass   # inisialisasi paralel: dokumen penghitung sudah dibuat pemanggil lain
+    seq = await db.number_sequences.find_one_and_update(
+        q, {"$inc": {"last_no": 1}, "$set": {"updated_at": now_iso()}}, return_document=ReturnDocument.AFTER)
+    return _rakit(b, int(seq["last_no"]))
+
+
+async def pratinjau_kode_artikel(*, entity_id: str, kategori: str, asal: str, supplier_id: str,
+                                 tanggal: Any = None) -> str:
+    """Seperti `kode_artikel_baru` tanpa menulis apa pun (nomor bisa direbut penyimpan lain sebelum disimpan)."""
+    b = await _bagian(entity_id, kategori, asal, supplier_id, tanggal)
+    seq = await db.number_sequences.find_one(_kunci_urut(entity_id, b), {"_id": 0, "last_no": 1})
+    last = int(seq.get("last_no") or 0) if seq else await _urut_terbesar(b["pt"], b["kat"], b["yy"])
+    return _rakit(b, last + 1)
+
+
+# ─── kode varian ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def kode_varian(kode_artikel: str, nomor_warna: int, grade: str = "A") -> str:
+    m = KODE_RE.match(str(kode_artikel or "").strip())
+    if not m or m["warna"]:
+        raise ValueError(f"“{kode_artikel}” bukan kode artikel format baru (mis. KF-WV26000001-L-ABC).")
+    if isinstance(nomor_warna, bool) or not isinstance(nomor_warna, int) or not 1 <= nomor_warna <= WARNA_MAKS:
+        raise ValueError(f"Nomor warna harus 1–{WARNA_MAKS}.")
+    g = str(grade or "").strip().upper()
+    if g in ("", "A"):
+        g = ""
+    elif not _GRADE_RE.match(g):
+        raise ValueError(f"Grade “{grade}” tidak bisa dipakai di kode varian (1–3 huruf/angka, mis. B atau BS).")
+    return f"{m.group(0)}-{nomor_warna:03d}" + (f"-{g}" if g else "")
+
+
+async def nomor_warna_berikut(template_id: str) -> int:
+    """1 + nomor warna terbesar varian induk itu (varian tertaut `template_id`, atau ber-SKU awalan kode artikelnya).
+    Hanya membaca — penyimpan varian dijaga indeks unik `products.sku`."""
+    tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0, "sku_prefix": 1}) or {}
+    artikel = str(tpl.get("sku_prefix") or "").strip()
+    m_art = KODE_RE.match(artikel)
+    artikel = artikel if m_art and not m_art["warna"] else ""
+    q: Dict[str, Any] = {"template_id": template_id}
+    if artikel:
+        q = {"$or": [q, {"sku": {"$regex": f"^{re.escape(artikel)}-\\d{{3}}"}}]}
+    top = 0
+    async for p in db.products.find(q, {"_id": 0, "sku": 1}):
+        d = urai_kode(str(p.get("sku") or ""))
+        if d and d["warna"] and (not artikel or _artikel_dari(d) == artikel):
+            top = max(top, int(d["warna"]))
+    return top + 1
+
+
+# ─── pengurai & penyamaran ────────────────────────────────────────────────────────────────────────────────────────────
+
+def urai_kode(sku: str) -> Optional[Dict[str, str]]:
+    """Kelompok regex kode format baru (`warna`/`grade` = "" bila tidak ada); None bila bukan format baru."""
+    m = KODE_RE.match(str(sku or "").strip())
+    if not m:
+        return None
+    return {k: (v or "") for k, v in m.groupdict().items()}
+
+
+def _artikel_dari(d: Dict[str, str]) -> str:
+    return f"{d['pt']}-{d['kat']}{d['yy']}{d['urut']}-{d['asal']}-{d['sup']}"
+
+
+def _samarkan_bagian(dasar: str, asal: str, sup: str, warna: Optional[str], grade: Optional[str],
+                     hidden: Set[str]) -> str:
+    out = f"{dasar}-{'•' if 'origin' in hidden else asal}-{'•••' if 'supplier' in hidden else sup}"
+    if warna:
+        out += f"-{warna}"
+        if "grade" in hidden:
+            out += "-••"
+        elif grade:
+            out += f"-{grade}"
+    return out
+
+
+def samarkan_teks(teks: str, hidden: Set[str]) -> str:
+    """Samarkan SEMUA kode format baru di dalam teks (dipakai `field_visibility._mask_sku`)."""
+    if not hidden or "-" not in teks or not hidden & {"origin", "supplier", "grade"}:
+        return teks
+    return KODE_TEKS_RE.sub(lambda m: _samarkan_bagian(m[1], m[2], m[3], m[4], m[5], hidden), teks)
+
+
+def samarkan_kode(sku: str, hidden: Set[str]) -> str:
+    """Kode untuk peran/pelanggan tanpa visibilitas `origin`/`supplier`/`grade`; format lama lewat `_mask_sku` lama."""
+    sku = str(sku or "")
+    if not hidden:
+        return sku
+    m = KODE_RE.match(sku.strip())
+    if m:
+        return _samarkan_bagian(f"{m['pt']}-{m['kat']}{m['yy']}{m['urut']}", m["asal"], m["sup"], m["warna"],
+                                m["grade"], hidden)
+    from services.field_visibility import _mask_sku
+    return _mask_sku(sku, hidden)
+
+
+# ─── kunci kode singkat sesudah dipakai ───────────────────────────────────────────────────────────────────────────────
+
+async def _contoh_kode(rx: str) -> str:
+    for coll, field in (("product_templates", "sku_prefix"), ("products", "sku")):
+        d = await db[coll].find_one({field: {"$regex": rx}}, {"_id": 0, field: 1})
+        if d:
+            return str(d[field])
+    return ""
+
+
+async def contoh_pemakai(jenis: str, id_: str) -> str:
+    """Contoh kode artikel yang memakai kode singkat master ini ("" = belum dipakai). Dipakai = ada kode format-baru
+    berisi kode itu di induk/produk, atau (PT/kategori) penghitung nomor artikelnya sudah pernah mengeluarkan nomor."""
+    coll, field, _, _, _ = MASTER[jenis]
+    doc = await db[coll].find_one({"id": id_}, {"_id": 0, field: 1})
+    kode = str((doc or {}).get(field) or "").strip()
+    if not kode:
+        return ""
+    k = re.escape(kode)
+    if jenis == "pt":
+        rx = f"^{k}-[A-Z]{{2}}\\d{{8}}-[LI]-[A-Z0-9]{{3}}(-|$)"
+        seq_q: Optional[Dict[str, Any]] = {"entity_id": id_, "doc_type": {"$regex": f"^{DOC_TYPE_AWALAN}"}}
+    elif jenis == "kategori":
+        rx = f"^[A-Z]{{2}}-{k}\\d{{8}}-[LI]-[A-Z0-9]{{3}}(-|$)"
+        seq_q = {"doc_type": {"$regex": f"^{DOC_TYPE_AWALAN}{k}\\d{{2}}$"}}
+    else:
+        rx = f"^[A-Z]{{2}}-[A-Z]{{2}}\\d{{8}}-[LI]-{k}(-|$)"
+        seq_q = None
+    contoh = await _contoh_kode(rx)
+    if contoh:
+        return contoh
+    if seq_q is not None:
+        seq = await db.number_sequences.find_one({**seq_q, "last_no": {"$gt": 0}}, {"_id": 0})
+        if seq:
+            return f"{seq.get('prefix') or seq.get('doc_type')}{int(seq.get('last_no') or 0):06d}…"
+    return ""
+
+
+async def kunci_bila_dipakai(jenis: str, id_: str) -> None:
+    """Dipanggil router master SEBELUM mengubah kode singkat: sudah dipakai kode artikel → HTTP 409 `KODE_SUDAH_DIPAKAI`
+    (kode tidak berubah sesudah dibuat, jadi kode singkat pembentuknya ikut terkunci)."""
+    contoh = await contoh_pemakai(jenis, id_)
+    if not contoh:
+        return
+    coll, field, label, _, _ = MASTER[jenis]
+    doc = await db[coll].find_one({"id": id_}, {"_id": 0, field: 1}) or {}
+    raise HTTPException(status_code=409, detail={
+        "code": "KODE_SUDAH_DIPAKAI",
+        "message": (f"{label} “{doc.get(field, '')}” sudah dipakai kode artikel {contoh}, jadi tidak bisa diubah lagi. "
+                    "Kode produk tidak berubah sesudah dibuat.")})
+
+
+# ─── migrasi izin visibilitas pemasok (dipanggil bootstrap SEBELUM sync_permission_modules) ───────────────────────────
+MIGRASI_IZIN_ID = "kode:visibilitas-pemasok"
+
+
+async def migrasi_izin_pemasok() -> Dict[str, Any]:
+    """R-11 — sekali jalan (`permission_settings.migrations_applied` ∋ `kode:visibilitas-pemasok`): kunci visibilitas baru
+    `field_visibility.supplier` mengikuti `field_visibility.origin` — setiap peran TERSIMPAN (bawaan yang matriksnya
+    diubah Admin maupun kustom) yang melihat asal barang diberi hak melihat pemasok; peran tanpa asal (bawaan: sales)
+    tidak. Pasangan bawaan dicatat di `defaults_applied` supaya `sync_permission_modules` tidak menambahkannya ke peran
+    yang asalnya sudah dicabut Admin. Pola `custom_role_service.migrate_g5c_kas_kecil_permission`."""
+    from access_modules import levels_of
+    from permissions_config import KODE_DEFAULT_PAIRS
+    record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
+    if not record or record.get("migrations_applied") is None or \
+            MIGRASI_IZIN_ID in (record.get("migrations_applied") or []):
+        return {"diberi": []}
+    matrix: Dict[str, Any] = record.get("matrix") or {}
+    granted = []
+    for rid, perms in matrix.items():
+        if not isinstance(perms, dict):
+            continue
+        cur = list(perms.get("field_visibility") or [])
+        if "origin" in cur and "supplier" not in cur and "*" not in cur:
+            perms["field_visibility"] = cur + ["supplier"]
+            granted.append(rid)
+    patch: Dict[str, Any] = {}
+    applied = record.get("defaults_applied")
+    if applied is not None:   # None = instalasi sebelum L01: garis dasar dibuat dari bawaan oleh sync_permission_modules
+        for rid, mods in KODE_DEFAULT_PAIRS.items():
+            done = applied.setdefault(rid, {})
+            for res, acts in mods.items():
+                cur = list(done.get(res) or [])
+                done[res] = cur + [a for a in acts if a not in cur]
+        patch["defaults_applied"] = applied
+    if granted:
+        patch.update({"matrix": matrix, "updated_at": now_iso()})
+    update: Dict[str, Any] = {"$addToSet": {"migrations_applied": MIGRASI_IZIN_ID}}
+    if patch:
+        update["$set"] = patch
+    await db.permission_settings.update_one({"id": "default"}, update)
+    customs = {c["id"]: c for c in await db.custom_roles.find({"id": {"$in": granted}}, {"_id": 0}).to_list(500)}
+    for cid in granted:
+        c = customs.get(cid)
+        if not c:
+            continue
+        pending = {k: [a for a in v if not (k == "field_visibility" and a == "supplier")]
+                   for k, v in (c.get("pending_defaults") or {}).items()}
+        await db.custom_roles.update_one({"id": cid}, {"$set": {
+            "levels": {k: v["level"] for k, v in levels_of(matrix.get(cid) or {}).items()},
+            "pending_defaults": {k: v for k, v in pending.items() if v}, "updated_at": now_iso()}})
+    if granted:
+        from dependencies import audit
+        await audit("Sistem (migrasi KODE)", "role_supplier_visibility_migrated", "permission_settings", "default",
+                    {"izin": "field_visibility.supplier", "peran": granted},
+                    reason="Kode produk baru (R-11) — hak melihat pemasok barang mengikuti hak melihat asal barang")
+    from services import field_visibility as _fv
+    _fv.invalidate()
+    return {"diberi": granted}
+
+
+# ─── migrasi isi awal (dipanggil bootstrap) ───────────────────────────────────────────────────────────────────────────
+
+async def isi_awal_master() -> Dict[str, Any]:
+    """Isi kode PT dari nama (KF/ST/CS) dan kode kategori WOVEN/KNITTING/PRINTING bila masih kosong. Tidak menimpa isian
+    yang ada; nama PT yang cocok ke lebih dari satu PT (atau satu PT cocok ke dua kode) dilewati sebagai `ragu`."""
+    hasil: Dict[str, Any] = {"pt": {}, "kategori": {}, "ragu": []}
+    pts = await db.business_entities.find({"is_test": {"$ne": True}}, {"_id": 0}).to_list(1000)
+
+    def cocok(e: Dict[str, Any], potongan: str) -> bool:
+        teks = f"{e.get('legal_name') or ''} {e.get('short_name') or ''}".casefold()
+        return potongan.casefold() in teks
+
+    for potongan, kode in PT_AWAL:
+        calon = [e for e in pts if cocok(e, potongan)]
+        if len(calon) != 1 or sum(cocok(calon[0], p) for p, _ in PT_AWAL) != 1:
+            if calon:
+                hasil["ragu"].append({"kode": kode, "pt": [e["id"] for e in calon]})
+            continue
+        e = calon[0]
+        if str(e.get("kode_produk") or "").strip():
+            continue
+        if await db.business_entities.find_one({"kode_produk": kode}, {"_id": 1}):
+            hasil["ragu"].append({"kode": kode, "pt": [e["id"]], "sebab": "kode sudah dipakai PT lain"})
+            continue
+        await db.business_entities.update_one({"id": e["id"]}, {"$set": {"kode_produk": kode, "updated_at": now_iso()}})
+        hasil["pt"][e["id"]] = kode
+    async for c in db.product_categories.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1, "kode2": 1}):
+        kode = KATEGORI_AWAL.get(str(c.get("code") or "").strip().upper()) or \
+            KATEGORI_AWAL.get(str(c.get("name") or "").strip().upper())
+        if not kode or str(c.get("kode2") or "").strip():
+            continue
+        if await db.product_categories.find_one({"kode2": kode}, {"_id": 1}):
+            hasil["ragu"].append({"kode": kode, "kategori": c["id"], "sebab": "kode sudah dipakai kategori lain"})
+            continue
+        await db.product_categories.update_one({"id": c["id"]}, {"$set": {"kode2": kode, "updated_at": now_iso()}})
+        hasil["kategori"][c["id"]] = kode
+    return hasil

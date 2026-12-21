@@ -164,6 +164,17 @@ async def validate_entity_input(data: Dict[str, Any], *, entity_id: str = "",
             await lifecycle.assert_prefix_change_allowed(
                 entity_id, prev.get("doc_prefix", ""), prefix)
 
+    # ── KODE (kode produk baru §5.1) — kode PT di kode artikel: format → kunci sesudah dipakai → keunikan ──
+    if "kode_produk" in out:
+        from services import kode_produk_service as _kode
+        out["kode_produk"] = _kode.normalisasi_kode("pt", out.get("kode_produk"))
+        if is_patch and out["kode_produk"] == str(prev.get("kode_produk") or ""):
+            out.pop("kode_produk")
+        else:
+            if is_patch:
+                await _kode.kunci_bila_dipakai("pt", entity_id)
+            await lifecycle.assert_unique("kode_produk", out["kode_produk"], exclude_id=entity_id)
+
     # ── lokasi tervalidasi pada PATCH (Fase 4 · R6, G5-25) — POST dinormalisasi `provision_entity`. ──
     if is_patch:
         from services.entity_location_service import normalize_location_patch

@@ -55,6 +55,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | AI Integrations *(FASE H5)* | `system_settings` *(scope=integrations)* | `routers/integrations.py` | `IntegrationsUpdate` | `IntegrationsPanel` (AdminView tab Integrasi AI) |
 | Kebijakan Persetujuan *(KP-T4)* | `approval_policies` | `routers/approval_policies.py`, `services/approval_policy_service.py` (dipanggil semua pintu persetujuan), katalog `approval_kinds.py` | — | `ApprovalPoliciesView` (Pengaturan › Persetujuan › Aturan Persetujuan) |
 | Penomoran Dokumen *(KP-T5)* | `doc_number_formats` (+ penghitung `number_sequences`) | `core_utils.next_doc_number` (satu-satunya pembuat nomor), `services/doc_numbering_service.py`, katalog `doc_number_kinds.py`, `routers/doc_numbering.py` | `DocNumberingPut`, `DocNumberingPreview` | `DocNumberingView` (Pengaturan › Dokumen & Cetak › Penomoran Dokumen) |
+| Kode Produk Baru *(KODE, 22 Des)* | penghitung `number_sequences` (`entity_id`=PT, `doc_type`=`ARTIKEL:{KAT}{YY}`) + kode singkat `business_entities.kode_produk`, `product_categories.kode2`, `suppliers.kode_singkat` | `services/kode_produk_service.py` (satu pintu kode artikel/varian, pengurai, penyamaran, kunci kode singkat) | — | (layar master & formulir induk: KODE Task 3) |
 | Usulan Jurnal Manual *(KF-T6)* | `journal_proposals` | `routers/gl.py` (`POST /gl/journal` → 202, `/gl/journal-proposals*`), `services/journal_proposal_service.py` | `JournalEntryCreate`, `ProposalReject` | `JournalProposalsPanel` (Buku Besar › Jurnal › Menunggu persetujuan) |
 | Cara Bayar *(PM-T1)* | `payment_methods` (master berlapis `payment-methods`) | `routers/payment_methods.py` (`GET /api/payment-methods`), `routers/entity_masters.py` (kelola, `cash.configure`), `services/payment_method_service.py` (`normalize`, `get`, `active_for`, `is_cash` — dipanggil kwitansi, bayar hutang, kontrabon, biaya masuk, uang muka, denda, selisih bayar, antar-PT) | — | `config/paymentMethods.js` (`usePaymentMethods`), `EntityMastersView` (Pengaturan › Keuangan & Pajak › Master per Badan Usaha) |
 | Kode Bayar & Instruksi Bayar *(PM-T2)* | `payment_codes` (+ field pesanan `payment_method_code`, `receiving_account_id`, `receiving_account`, `payment_code`; `payment_plans.lines[].pay_code`) | `services/payment_code_service.py` (`resolve_destination` dipanggil `create_order` & override SO; `ensure_for_order` dari `confirm_core`; `ensure_for_line` untuk jadwal tagihan CR-T2; `find_in_text` untuk PM-T3; `instruction`), `routers/payment_methods.py` (`GET /api/sales-orders/{id}/payment-instruction`), `services/pdf_resolvers.py` (blok "Instruksi Pembayaran" Konfirmasi Pesanan & Faktur) | `SalesOrderCreate`, `SoOverrideIn` | `CheckoutPaymentDestination` (checkout desktop & HP), `OrderPaymentInstructionCard` (detail pesanan), `SalesOrderOverrideDialog` |
@@ -226,6 +227,9 @@ Component:   features/admin/CategoryManager.jsx, AdminView.jsx (tab Kategori + d
 Key Fields:
   id            string   prefix "cat_"
   code          string   UNIQUE — uppercase slug (mis. BATIK)
+  kode2         string   KODE — kode kategori 2 huruf A–Z di kode produk baru (WOVEN→WV, KNITTING→KN, PRINTING→PR; isi
+                         awal migrasi `kode_produk_master_2026_12_22`, lainnya diisi admin). Unik (indeks parsial
+                         `uq_kode2`); terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel. `code` tetap.
   name          string   UNIQUE — nama kategori (mis. Batik) = nilai products.category
   base_unit     string   default UOM kategori (meter|yard|kg|roll|pcs) → default produk baru
   description   string
@@ -4296,6 +4300,10 @@ Key Fields:
   id, code (format: SUP-NNNNN), name, npwp, pic_name, phone, email, address,
   city, goods_type (jenis barang), payment_term_code, lead_time_days (Depth #3),
   entity_id, notes, status, created_by, created_at, updated_at
+  kode_singkat (KODE) — kode pemasok 3 karakter A–Z0–9 di kode produk baru (`KF-WV26000001-L-ABC`); diisi admin, unik
+    (indeks parsial `uq_kode_singkat`), terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel.
+    Visibilitas `field_visibility.supplier` (bawaan semua peran kecuali sales): tanpa izin itu `supplier`, `supplier_id`,
+    `supplier_name`, `supplier_code`, `kode_singkat` disembunyikan dan segmen pemasok kode produk tersamar `•••`.
 Endpoints:   GET/POST /suppliers · GET/PATCH/DELETE /suppliers/{id}
              # Depth #3 — Supplier Intelligence:
              GET /suppliers/{id}/scorecard       (metrik dari PO + penerimaan + retur)
@@ -4847,6 +4855,10 @@ Collection: business_entities            Prefix: ent_    Fase 0  [IMPLEMENTED]
   website             str?    KP-T6 — situs web di kop surat
                               (phone, email, npwp, address + city juga dibaca kop: Profil PT = satu sumber identitas kop,
                               `pdf_service.get_branding`; dulu teks terpisah di document_branding)
+  kode_produk         str?    KODE (kode produk baru §5.1) — kode PT 2 huruf A–Z di kode artikel `KF-WV26000001-L-ABC`
+                              (KF Kanda Fabric, ST Sukacita, CS Cipta Sandang; isi awal migrasi start
+                              `kode_produk_master_2026_12_22`). Unik (indeks parsial `uq_kode_produk`); PATCH /entities
+                              (izin entity.update); terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel.
   ⚠️ default_tax_mode TETAP nilai yang dibaca mesin (K-08); diubah HANYA lewat POST /api/entities/{id}/tax-status
      (PATCH ditolak 400). Tanpa indeks baru.
   ⚠️ KP-T1 — TIDAK DIPAKAI LAGI (tidak dibaca, ditulis, atau dikirim; field lama di dokumen tidak dihapus):

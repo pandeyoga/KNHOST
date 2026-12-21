@@ -2,10 +2,14 @@
 
 Master supplier menggantikan supplier sebagai STRING di purchase_orders.
 Koleksi kanonik: `suppliers` (prefix sup_). Lihat ENTITY_REGISTRY.md.
+
+KODE (spec kode produk baru §5.1) — `kode_singkat` = kode pemasok 3 huruf/angka di kode produk (`KF-WV26000001-L-ABC`),
+unik, terkunci sesudah dipakai satu kode artikel (`kode_produk_service.kunci_bila_dipakai`). `code` (`SUP-NNNNN`) tetap.
 """
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
@@ -103,6 +107,9 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
     ctx = await entity_ctx(request)
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Nama supplier wajib diisi")
+    from services import kode_produk_service as _kode   # KODE §5.1 — diperiksa sebelum nomor SUP- dikonsumsi
+    kode_singkat = _kode.normalisasi_kode("pemasok", payload.kode_singkat)
+    await _kode.tolak_kode_ganda("pemasok", kode_singkat)
     # FASE E-7 (E7.7) — pemasok bertipe "Entitas grup" DISIAPKAN OTOMATIS
     # (`services/group_partner_service.sync_group_entity_suppliers`). Membuat baris kedua
     # secara manual akan memecah hutang antar-PT menjadi dua dan membuat saldo pasangan
@@ -121,6 +128,7 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
     doc = {
         "id": new_id("sup"),
         "code": code,
+        "kode_singkat": kode_singkat,
         "name": nama_usaha(payload.name),          # K-1 — EYD otomatis (dokumen baru)
         "npwp": payload.npwp.strip(),
         "pic_name": nama_orang(payload.pic_name),
@@ -145,7 +153,11 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
         "created_at": now_iso(),
         "updated_at": now_iso(),
     }
-    await db.suppliers.insert_one(doc)
+    try:
+        await db.suppliers.insert_one(doc)
+    except DuplicateKeyError:   # indeks unik `uq_kode_singkat` — balapan dua penyimpan kode yang sama
+        raise HTTPException(status_code=409,
+                            detail=f"Kode singkat pemasok “{kode_singkat}” sudah dipakai pemasok lain.") from None
     await audit(actor["name"], "supplier_created", "supplier", doc["id"],
                 {"code": code, "name": doc["name"], "npwp": doc["npwp"],
                  "origin_type": origin_type})
@@ -181,7 +193,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
     await _tolak_non_produk_tanpa_izin(actor, sup, "update")   # G4-C R1 (T2b)
     allowed = {"name", "npwp", "pic_name", "phone", "email", "address", "city",
                "goods_type", "payment_term_code", "lead_time_days", "entity_id", "notes", "status",
-               "origin_type", "country", "return_policy", "bank", "label_pattern", *LOCATION_KEYS}
+               "origin_type", "country", "return_policy", "bank", "label_pattern", "kode_singkat", *LOCATION_KEYS}
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
     if "name" in updates:
         updates["name"] = nama_usaha(str(updates["name"] or ""))
@@ -192,6 +204,16 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
             updates["phone"] = phone_id(str(updates["phone"] or ""))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+    if "kode_singkat" in updates:   # KODE §5.1 — format → kunci sesudah dipakai → keunikan
+        from services import kode_produk_service as _kode
+        updates["kode_singkat"] = _kode.normalisasi_kode("pemasok", updates["kode_singkat"])
+        if updates["kode_singkat"] == str(sup.get("kode_singkat") or ""):
+            updates.pop("kode_singkat")
+            if not updates:
+                return safe_doc(sup)
+        else:
+            await _kode.kunci_bila_dipakai("pemasok", supplier_id)
+            await _kode.tolak_kode_ganda("pemasok", updates["kode_singkat"], kecuali_id=supplier_id)
     if "bank" in updates:
         updates["bank"] = _clean_bank(updates["bank"])
     if "label_pattern" in updates:
@@ -240,10 +262,14 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
             updates.get("npwp", sup.get("npwp", "")),
             host_entity_id=sup.get("entity_id", ""))
     updates["updated_at"] = now_iso()
-    updated = await db.suppliers.find_one_and_update(
-        {"id": supplier_id}, {"$set": updates},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-    )
+    try:
+        updated = await db.suppliers.find_one_and_update(
+            {"id": supplier_id}, {"$set": updates},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError:   # indeks unik `uq_kode_singkat` — balapan dua penyimpan kode yang sama
+        raise HTTPException(status_code=409, detail=(f"Kode singkat pemasok “{updates.get('kode_singkat', '')}” sudah "
+                                                     "dipakai pemasok lain.")) from None
     await audit(actor["name"], "supplier_updated", "supplier", supplier_id, updates,
                 before={k: sup.get(k) for k in updates})
     return safe_doc(updated)

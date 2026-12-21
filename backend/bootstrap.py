@@ -1037,6 +1037,22 @@ async def seed_product_categories() -> None:
         await db.product_categories.insert_many(docs)
 
 
+async def migrate_kode_produk_master_2026_12_22() -> None:
+    """KODE (spec kode produk baru §5.1, P-1) — sekali jalan (ditandai di `migrations`): isi kode PT (`kode_produk`) dari
+    nama — "Kanda" → KF, "Sukacita" → ST, "Cipta Sandang" → CS — dan kode kategori (`kode2`) WOVEN → WV, KNITTING → KN,
+    PRINTING → PR. Hanya mengisi yang masih kosong; kategori lain dibiarkan kosong (diisi admin). Nama PT yang ragu
+    (cocok ke beberapa PT) dilewati dan dicatat di dokumen migrasi."""
+    from services import kode_produk_service as _kode
+    flag = _kode.MIGRASI_ID
+    if await db.migrations.find_one({"id": flag}):
+        return
+    hasil = await _kode.isi_awal_master()
+    await db.migrations.insert_one({"id": flag, "applied_at": now_iso(), **hasil})
+    if hasil["ragu"]:
+        import logging
+        logging.getLogger("bootstrap").warning("[KODE] kode singkat tidak diisi otomatis (ragu): %s", hasil["ragu"])
+
+
 async def backfill_incentive_rate_key() -> None:
     """KA-2 — isi `rate_key` tarif insentif lama (`kategori:<kategori>`) — idempotent; harus jalan sebelum indeks wajib."""
     from services.commission_rules import rate_key
@@ -2146,6 +2162,8 @@ async def run_bootstrap() -> None:
     await _rqc_izin()
     from services.return_qc2_migrasi import migrate_rqc_salah_pesan as _rqc_alasan   # RQC-T6 — alasan salah_pesan (M4 b)
     await _rqc_alasan()
+    from services.kode_produk_service import migrasi_izin_pemasok as _kode_izin   # KODE R-11 — supplier ikut origin
+    await _kode_izin()
     await sync_permission_modules()
     await sync_permission_revocations()
     await ensure_locked_role_defaults()   # M41 — Admin (terkunci) selalu memegang seluruh izin bawaannya
@@ -2245,6 +2263,11 @@ async def run_bootstrap() -> None:
         logging.getLogger("bootstrap").warning("[receiving] kebijakan satuan dilewati: %s", exc)
     await seed_procurement()
     await seed_product_categories()
+    try:   # KODE — kode singkat PT & kategori untuk kode produk baru (sekali jalan, sesudah PT & kategori ada)
+        await migrate_kode_produk_master_2026_12_22()
+    except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
+        import logging
+        logging.getLogger("bootstrap").warning("[KODE] isi awal kode singkat dilewati: %s", exc)
     await backfill_so_line_category()
     await backfill_incentive_rate_key()   # KA-2 — sebelum `assert_required_indexes` (indeks unik `uq_incentive_rate_key`)
     await backfill_costing_data()

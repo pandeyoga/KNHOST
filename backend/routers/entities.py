@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from access_modules import module_label_of
 from db import db
@@ -233,9 +234,13 @@ async def update_entity(entity_id: str, payload: GenericPatch,
     data = await provisioning.validate_entity_input(raw, entity_id=entity_id,
                                                     existing=existing)
     data["updated_at"] = now_iso()
-    entity = await db.business_entities.find_one_and_update(
-        {"id": entity_id}, {"$set": data},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    try:
+        entity = await db.business_entities.find_one_and_update(
+            {"id": entity_id}, {"$set": data},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    except DuplicateKeyError:   # KODE — indeks unik `uq_kode_produk`: balapan dua penyimpan kode PT yang sama
+        raise HTTPException(status_code=409, detail=(f"Kode produk PT “{data.get('kode_produk', '')}” sudah dipakai "
+                                                     "PT lain. Pilih yang lain.")) from None
     if not entity:
         raise HTTPException(status_code=404, detail="Badan usaha tidak ditemukan")
     invalidate_entity_code(entity_id)   # E1.4 — nomor dokumen berikutnya pakai kode baru
