@@ -12,11 +12,21 @@ Kasus:
    pernah `delivered` sambil tercadang SO; BKL yang kalah 409 menyebut nomor SO dan dokumennya tetap draf tanpa mutasi.
 2. `test_posting_ganda` — 5 `POST …/post` serentak atas satu draf (2 roll, satu sebagian) → tepat satu 200; roll keluar
    sekali, mutasi `manual_issue` tepat 2, potongan tepat 1.
+3. `test_dua_bkl_potong_roll_sama` (tinjauan 1 temuan 1) — dua dokumen BKL memotong SATU roll 50 m (20 dan 10) serentak:
+   dua posting di satu event loop dalam proses uji (layanan sungguhan, MongoDB asli) sehingga baca dan CAS potong saling
+   menyelip. Σ panjang induk + potongan selalu 50; CAS yang membaca panjang basi kalah 409 (dokumen kembali draf, tanpa
+   mutasi) dan berhasil saat diulang.
+4. `test_so_panjang_vs_bkl_potong` (tinjauan 1 temuan 12) — reservasi PANJANG SO lewat jalur alokasi SO sungguhan
+   (`roll_service.reserve_specific_rolls` ref `sales_order` → `_reserve_length`) serentak dengan posting BKL yang memotong
+   roll yang sama, ditunda bertingkat. Tidak muat berdua → tepat satu menang; muat berdua → SO selalu menang. Selalu:
+   Σ panjang tetap, panjang dipesan ≤ sisa fisik induk, BKL yang kalah 409 menyebut SO dan kembali draf tanpa mutasi.
 
 Pembersihan: roll, mutasi, saldo, dokumen, pesanan, produk, dan gudang uji (bertanda TAG) dihapus; mode adaptasi PT
 dikembalikan ke nilai sebelum uji.
 """
+import asyncio
 import os
+import sys
 import threading
 import time
 import uuid
@@ -25,6 +35,10 @@ from concurrent.futures import ThreadPoolExecutor
 import pymongo
 import pytest
 import requests
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _shared_loop import run  # noqa: E402
 
 BASE = os.environ.get("REACT_APP_BACKEND_URL", "http://localhost:8001").rstrip("/") + "/api"
 DB = pymongo.MongoClient(os.environ["MONGO_URL"])[os.environ.get("DB_NAME", "test_database")]
@@ -166,3 +180,99 @@ def test_posting_ganda(admin, data_uji):
     again = requests.post(f"{URL}/{bkl}/post", headers=admin, timeout=60)
     assert again.status_code == 409, again.text
     assert DB.inventory_movements.count_documents({"source_doc_id": bkl}) == 2
+
+
+def _aktor():
+    u = DB.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0, "id": 1, "name": 1, "role": 1})
+    assert u, "akun admin tidak ada di database uji"
+    return u
+
+
+def _kain(rid):
+    """Σ panjang induk + semua potongannya (status apa pun): potong tidak boleh menciptakan / menghilangkan kain."""
+    return round(sum(float(r["length_remaining"]) for r in DB.inventory_rolls.find(
+        {"$or": [{"id": rid}, {"parent_roll_id": rid}]}, {"_id": 0, "length_remaining": 1})), 4)
+
+
+def _kode(x):
+    return 200 if isinstance(x, (dict, list)) else getattr(x, "status_code", repr(x))
+
+
+def test_dua_bkl_potong_roll_sama(admin, data_uji):
+    from services import manual_issue_service as svc
+    aktor, ringkas = _aktor(), []
+    for n in range(10):
+        rid = _roll(data_uji, 50.0)
+        a, b = _draf(admin, data_uji, [(rid, 20)]), _draf(admin, data_uji, [(rid, 10)])
+
+        async def _dua():
+            return await asyncio.gather(svc.post(a, aktor), svc.post(b, aktor), return_exceptions=True)
+        kode = [_kode(x) for x in run(_dua())]
+        sesaat = (DB.inventory_rolls.find_one({"id": rid}, {"_id": 0})["length_remaining"], _kain(rid))
+        assert sesaat[1] == 50, (n, kode, sesaat)   # tidak ada kain yang lahir dua kali
+        for doc_id, k in zip((a, b), kode):
+            doc = DB.manual_issues.find_one({"id": doc_id}, {"_id": 0})
+            movs = DB.inventory_movements.count_documents({"source_doc_id": doc_id})
+            if k == 200:
+                assert doc["status"] == "posted" and movs == 1, doc
+            else:
+                assert k == 409 and doc["status"] == "draft" and movs == 0, (k, doc)
+                assert _kode(run(svc.post(doc_id, aktor))) == 200   # diulang: membaca panjang terbaru
+        induk = DB.inventory_rolls.find_one({"id": rid}, {"_id": 0})
+        anak = sorted(r["length_remaining"] for r in DB.inventory_rolls.find({"parent_roll_id": rid}, {"_id": 0}))
+        assert induk["length_remaining"] == 20 and anak == [10, 20] and _kain(rid) == 50, (induk, anak)
+        ringkas.append((n, kode, sesaat[0]))
+    print("\nADP2 dua BKL potong satu roll (putaran, kode [20 m, 10 m], induk sesudah serentak):", ringkas)
+
+
+def test_so_panjang_vs_bkl_potong(admin, data_uji):
+    from services import manual_issue_service as svc
+    from services import roll_service
+    aktor, ringkas = _aktor(), []
+    # rapat di sekitar titik silang (SO jatuh sebelum periksa BKL, di antara periksa dan CAS potong, dan sesudahnya)
+    tunda = [t for t in (0, 0.03, 0.045, 0.05, 0.055, 0.06, 0.065, 0.07, 0.08, 0.12) for _ in (0, 1)]
+    for n, t in enumerate(tunda):
+        rid = _roll(data_uji, 50.0)
+        so_id, so_no = f"so_adp2p_{TAG}_{n}", f"KND/SO-ADP2P-{TAG}-{n}"
+        DB.sales_orders.insert_one({"id": so_id, "number": so_no, "entity_id": ENT, "status": "confirmed"})
+        data_uji["so"].append(so_id)
+        ambil = 40.0 if n % 2 == 0 else 15.0   # 40: tidak muat bersama potong 20 · 15: muat
+        bkl = _draf(admin, data_uji, [(rid, 20)])
+
+        async def _so():
+            await asyncio.sleep(t)
+            return await roll_service.reserve_specific_rolls([{"roll_id": rid, "take_qty": ambil}],
+                                                              {"type": "sales_order", "id": so_id},
+                                                              product_id=data_uji["pid"])
+
+        async def _dua():
+            return await asyncio.gather(svc.post(bkl, aktor), _so(), return_exceptions=True)
+        h_bkl, h_so = run(_dua())
+        bkl_menang, so_menang = isinstance(h_bkl, dict), isinstance(h_so, list)
+        induk = DB.inventory_rolls.find_one({"id": rid}, {"_id": 0})
+        anak = list(DB.inventory_rolls.find({"parent_roll_id": rid}, {"_id": 0}))
+        doc = DB.manual_issues.find_one({"id": bkl}, {"_id": 0})
+        movs = DB.inventory_movements.count_documents({"source_doc_id": bkl})
+        rsv = [x for x in induk.get("length_reservations") or [] if (x.get("ref") or {}).get("id") == so_id]
+        # kolom akhir: BKL kalah di "periksa" (sebelum klaim, dokumen tak ditulis) atau sesudah "klaim" (CAS potong kalah →
+        # kompensasi → draf + error)
+        ringkas.append((n, ambil, t, _kode(h_bkl), _kode(h_so),
+                        "-" if bkl_menang else "klaim" if doc.get("error") else "periksa"))
+        assert _kain(rid) == 50, (n, induk, anak)
+        assert float(induk.get("length_reserved") or 0) <= float(induk["length_remaining"]) + 1e-6, induk
+        if so_menang:
+            assert [x["qty"] for x in rsv] == [ambil], induk
+        else:
+            assert not rsv, induk
+        if bkl_menang:
+            assert doc["status"] == "posted" and movs == 1 and induk["length_remaining"] == 30
+            assert [(x["status"], x["length_remaining"]) for x in anak] == [("delivered", 20)]
+        else:
+            assert getattr(h_bkl, "status_code", None) == 409 and doc["status"] == "draft" and movs == 0, (h_bkl, doc)
+            assert so_no in str(h_bkl.detail), h_bkl.detail
+            assert not anak and induk["length_remaining"] == 50
+        if ambil == 40.0:
+            assert bkl_menang != so_menang, ringkas[-1]   # tepat satu menang
+        else:
+            assert so_menang, ringkas[-1]                 # muat berdua: SO tidak pernah kalah karena potong BKL
+    print("\nADP2 SO panjang vs BKL potong (putaran, qty SO, tunda SO, kode BKL, kode SO, BKL kalah di):", ringkas)

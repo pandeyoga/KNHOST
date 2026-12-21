@@ -461,3 +461,349 @@ async def test_draf_ubah_batal_dan_daftar(klien, db, h, kepala_admin, mode_aktif
 async def test_topik_live_posting(klien):
     from services.live_topics import topics_for
     assert topics_for("/api/inventory/manual-issues/bkl_0123456789ab/post") == ["inventory", "rfid"]
+
+
+# ── tinjauan putaran 1 ───────────────────────────────────────────────────────────────────────────────────────────────
+class _KoleksiProksi:
+    """`db.inventory_rolls` milik `roll_service` dengan kait SESUDAH `find_one` — meniru penulis lain yang menyelip di
+    antara baca dan CAS (balapan sungguhan di MongoDB asli: `tests/test_bp_ADP2_balapan_keluar.py`)."""
+
+    def __init__(self, asli, kait):
+        self._asli, self._kait = asli, kait
+
+    def __getattr__(self, nama):
+        return getattr(self._asli, nama)
+
+    async def find_one(self, *a, **kw):
+        doc = await self._asli.find_one(*a, **kw)
+        await self._kait(a[0] if a else kw.get("filter"), doc)
+        return doc
+
+
+class _DbProksi:
+    def __init__(self, asli, kait):
+        self._asli, self._kait = asli, kait
+
+    def __getattr__(self, nama):
+        c = getattr(self._asli, nama)
+        return _KoleksiProksi(c, self._kait) if nama == "inventory_rolls" else c
+
+    def __getitem__(self, nama):
+        return getattr(self, nama)
+
+
+async def _semua_panjang(db, rid) -> float:
+    """Σ panjang induk + semua potongannya (status apa pun) — dasar 'potong tidak menciptakan/menghilangkan kain'."""
+    rolls = [r async for r in db.inventory_rolls.find({"$or": [{"id": rid}, {"parent_roll_id": rid}]}, {"_id": 0})]
+    return round(sum(float(r["length_remaining"]) for r in rolls), 4)
+
+
+def _rusak_sekali_sesudah_keluar(monkeypatch, db, issue_id):
+    """Gangguan SEKALI sesudah roll dokumen tercatat keluar (saldo dibangun ulang) → posting `posting_failed`."""
+    from services import roll_service
+    asli, fase = roll_service.rebuild_balance, {"rusak": True}
+
+    async def _rebuild(p, w, o):
+        if fase["rusak"] and await db.inventory_rolls.count_documents({"manual_issue.id": issue_id}):
+            fase["rusak"] = False
+            raise RuntimeError("uji: gangguan sesudah roll keluar")
+        return await asli(p, w, o)
+    monkeypatch.setattr(roll_service, "rebuild_balance", _rebuild)
+    return lambda: monkeypatch.setattr(roll_service, "rebuild_balance", asli)
+
+
+async def test_potong_bersamaan_tidak_menimpa_panjang_induk(klien, db, h, mode_aktif, monkeypatch):
+    """Temuan 1 — CUT `reserve_specific_rolls`: dokumen lain memotong 10 m dari roll 50 m DI ANTARA baca dan CAS posting
+    ini (potong 20). CAS menolak bacaan basi (409, dokumen kembali draf); dulu induk ditulis 50 − 20 = 30 dari bacaan
+    basi sehingga potongan 10 m 'ada dua kali' (Σ kain 60 dari 50)."""
+    from services import roll_service
+    wh, pid = await _gudang(db), await _produk(db)
+    r1 = await _roll(db, wh, pid, 50)
+    d = await _draf(klien, h, _isi(wh, (r1["id"], 20)))
+    asli, sekali = roll_service.db, {"ya": True}
+
+    async def _penyelip(flt, doc):
+        if sekali["ya"] and flt == {"id": r1["id"]} and (doc or {}).get("status") == "available":
+            sekali["ya"] = False
+            await roll_service.reserve_specific_rolls([{"roll_id": r1["id"], "take_qty": 10}],
+                                                      {"type": "manual_issue", "id": "bkl_lain", "number": "BKL-LAIN"},
+                                                      qty_places=4)
+    monkeypatch.setattr(roll_service, "db", _DbProksi(asli, _penyelip))
+    r = await _post(klien, h, d)
+    monkeypatch.setattr(roll_service, "db", asli)
+    assert not sekali["ya"], "penyelip tidak terpanggil"
+    assert r.status_code == 409, r.text
+    assert await _semua_panjang(db, r1["id"]) == 50   # tidak ada kain yang lahir dua kali
+    assert (await db.inventory_rolls.find_one({"id": r1["id"]}))["length_remaining"] == 40
+    doc = await db.manual_issues.find_one({"id": d["id"]}, {"_id": 0})
+    assert doc["status"] == "draft" and doc["error"]
+    assert await db.inventory_movements.count_documents({"source_doc_id": d["id"]}) == 0
+    r = await _post(klien, h, d)   # dicoba lagi: membaca panjang terbaru
+    assert r.status_code == 200, r.text
+    assert (await db.inventory_rolls.find_one({"id": r1["id"]}))["length_remaining"] == 20
+    assert await _semua_panjang(db, r1["id"]) == 50
+
+
+async def test_lanjut_posting_tidak_memeriksa_induk_yang_sudah_dipotong(klien, db, h, mode_aktif, monkeypatch):
+    """Temuan 2 — posting terhenti sesudah potongan & roll utuh keluar; induknya lalu dicadangkan SO dan pindah gudang.
+    Posting ulang menyelesaikan dokumen (baris tercakup roll yang dipegang dokumen ini tidak diperiksa ulang). Dulu:
+    posting 409 (induk) dan batal 409 (roll sudah keluar) → dokumen macet `posting` selamanya."""
+    wh, pid = await _gudang(db), await _produk(db)
+    induk, utuh = await _roll(db, wh, pid, 50), await _roll(db, wh, pid, 40)
+    d = await _draf(klien, h, _isi(wh, (induk["id"], 20), utuh["id"]))
+    pulihkan = _rusak_sekali_sesudah_keluar(monkeypatch, db, d["id"])
+    r = await _post(klien, h, d)
+    pulihkan()
+    assert r.status_code == 500 and r.json()["detail"]["code"] == "POSTING_TERHENTI", r.text
+    so_id, lain = f"so_adp2l_{uuid.uuid4().hex[:8]}", await _gudang(db)
+    await db.sales_orders.insert_one({"id": so_id, "number": "KND/SO-UJI-0042", "entity_id": PT, "status": "confirmed"})
+    await db.inventory_rolls.update_one({"id": induk["id"]}, {"$set": {
+        "status": "reserved", "reserved_ref": {"type": "sales_order", "id": so_id}, "warehouse_id": lain["id"]}})
+    r = await klien.post(f"{URL}/{d['id']}/cancel", headers=h, json={})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ROLL_SUDAH_KELUAR", r.text
+    r = await _post(klien, h, d)
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["status"] == "posted" and len(p["issued"]) == 2 and p["parents_needing_label"] == [induk["id"]]
+    assert sorted(x["qty"] for x in p["issued"]) == [20.0, 40.0]
+    i = await db.inventory_rolls.find_one({"id": induk["id"]}, {"_id": 0})
+    assert (i["status"], i["reserved_ref"]["id"], i["length_remaining"]) == ("reserved", so_id, 30)   # tidak disentuh
+    assert await db.inventory_movements.count_documents({"source_doc_id": d["id"]}) == 2
+    r = await klien.get(f"/api/pdf/render/manual_issue/{d['id']}", headers=h, params={"format": "html"})
+    assert r.status_code == 200, r.text[:300]
+
+
+async def test_lanjut_sesudah_tujuan_diubah_tidak_menghapus_mutasi(klien, db, h, kepala_admin, mode_aktif, monkeypatch):
+    """Temuan 5 — posting terhenti sesudah roll keluar `delivered`; pengaturan tujuan lalu diubah (dijual_luar →
+    consumed). Posting ulang tetap memakai status keluar roll dokumen ini: mutasi tidak dihapus, roll tidak disentuh."""
+    from services import adaptasi_service
+    wh, pid = await _gudang(db), await _produk(db)
+    a = await _roll(db, wh, pid, 40)
+    d = await _draf(klien, h, _isi(wh, a["id"]))
+    pulihkan = _rusak_sekali_sesudah_keluar(monkeypatch, db, d["id"])
+    r = await _post(klien, h, d)
+    pulihkan()
+    assert r.status_code == 500 and r.json()["detail"]["code"] == "POSTING_TERHENTI", r.text
+    mov = await db.inventory_movements.find_one({"source_doc_id": d["id"]}, {"_id": 0})
+    daftar = [{**t, "status_akhir": "consumed"} if t["kode"] == "dijual_luar" else t
+              for t in await adaptasi_service.tujuan_keluar(PT)]
+    kunci = "inventory.tujuan_keluar_manual"
+    r = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [{
+        "key": kunci, "value": daftar, "scope_type": "entity", "scope_id": PT, "reason": "uji BKL tujuan berubah"}]})
+    assert r.status_code == 200, r.text
+    try:
+        r = await _post(klien, h, d)
+        assert r.status_code == 200, r.text
+        assert r.json()["status_akhir"] == "delivered" and r.json()["issued"][0]["status_akhir"] == "delivered"
+        assert (await db.inventory_rolls.find_one({"id": a["id"]}))["status"] == "delivered"
+        assert [m["id"] async for m in db.inventory_movements.find({"source_doc_id": d["id"]})] == [mov["id"]]
+        s = await _sigma(db, wh, pid)
+        assert s["mutasi"] == s["fisik"] == 0
+    finally:
+        r = await klien.post("/api/config/values/clear", headers=kepala_admin, json={
+            "key": kunci, "scope_type": "entity", "scope_id": PT, "reason": "pulihkan uji BKL"})
+        assert r.status_code == 200, r.text
+
+
+async def test_lanjut_baris_yang_dilepas_gagal_keras(klien, db, h, mode_aktif, monkeypatch):
+    """Temuan 6 — posting terputus di tengah transisi (roll A keluar, B masih dipegang); B lalu dilepas proses lain.
+    Posting ulang GAGAL KERAS menyebut B — tidak ada posting pendek (dokumen tidak `posted` dengan A saja) dan mutasi B
+    yang yatim dihapus (Σ mutasi = Σ fisik)."""
+    from services import roll_service, roll_state
+    wh, pid = await _gudang(db), await _produk(db)
+    a, b = await _roll(db, wh, pid, 40), await _roll(db, wh, pid, 30)
+    d = await _draf(klien, h, _isi(wh, a["id"], b["id"]))
+    asli = roll_state.transition
+
+    async def _sebagian(ids, to, **kw):
+        if to == "delivered" and isinstance(ids, list) and len(ids) > 1:
+            await asli(ids[:1], to, **kw)
+            raise RuntimeError("uji: proses mati di tengah transisi")
+        return await asli(ids, to, **kw)
+    monkeypatch.setattr(roll_state, "transition", _sebagian)
+    r = await _post(klien, h, d)
+    monkeypatch.setattr(roll_state, "transition", asli)
+    assert r.status_code == 500 and r.json()["detail"]["code"] == "POSTING_TERHENTI", r.text
+    assert (await db.inventory_rolls.find_one({"id": a["id"]}))["status"] == "delivered"
+    await roll_service._release_rolls_by_ref_id(d["id"])   # proses lain melepas B
+    assert (await db.inventory_rolls.find_one({"id": b["id"]}))["status"] == "available"
+    r = await _post(klien, h, d)
+    assert r.status_code == 409, r.text
+    assert b["roll_no"] in r.json()["detail"]["message"] and "tidak lagi dipegang" in r.json()["detail"]["message"]
+    doc = await db.manual_issues.find_one({"id": d["id"]}, {"_id": 0})
+    assert doc["status"] == "posting" and doc["posting_failed"] is True and not doc.get("issued")
+    assert [m["roll_id"] async for m in db.inventory_movements.find({"source_doc_id": d["id"]})] == [a["id"]]
+    s = await _sigma(db, wh, pid)
+    assert s["mutasi"] == s["fisik"] == 30
+
+
+async def _potongan_dipegang(db, wh, pid, issue_id, **ubah_induk):
+    from services import roll_service
+    induk = await _roll(db, wh, pid, 50, **ubah_induk)
+    (anak,) = await roll_service.reserve_specific_rolls([{"roll_id": induk["id"], "take_qty": 20}],
+                                                        {"type": "manual_issue", "id": issue_id, "number": "BKL-GABUNG"},
+                                                        qty_places=4)
+    return induk, await db.inventory_rolls.find_one({"id": anak["id"]}, {"_id": 0})
+
+
+async def test_gabung_potongan_dipegang_dulu_sebelum_induk_ditambah(db, mode_aktif):
+    """Temuan 4 — anak yang keburu bertag DI ANTARA baca dan gabung: anak dipegang (CAS) LEBIH DULU, jadi induk tidak
+    ditambah dan anak tetap roll sendiri. Dulu induk sudah ditambah 20 sebelum hapus anak gagal (Σ kain 70 dari 50)."""
+    from services import manual_issue_service as svc
+    wh, pid = await _gudang(db), await _produk(db)
+    induk, anak = await _potongan_dipegang(db, wh, pid, "bkl_uji_gabung_1")
+    await db.inventory_rolls.update_one({"id": anak["id"]}, {"$set": {"rfid_tag_id": "tag_menyusul"}})
+    assert await svc._gabung_ke_induk(anak, "bkl_uji_gabung_1") is False   # `anak` = bacaan basi (tanpa tag)
+    assert (await db.inventory_rolls.find_one({"id": induk["id"]}))["length_remaining"] == 30
+    assert await db.inventory_rolls.find_one({"id": anak["id"]})
+    assert await _semua_panjang(db, induk["id"]) == 50
+
+
+async def test_gabung_ditolak_bila_potongan_punya_baris_tag(db, mode_aktif):
+    """Temuan 4 — potongan yang sudah punya baris `rfid_tags` (mis. `pending_print` dari tugas cetak) tidak digabung:
+    menghapusnya meninggalkan tag yatim."""
+    from services import manual_issue_service as svc
+    wh, pid = await _gudang(db), await _produk(db)
+    induk, anak = await _potongan_dipegang(db, wh, pid, "bkl_uji_gabung_2")
+    await db.rfid_tags.insert_one({"id": f"tag_{uuid.uuid4().hex[:8]}", "roll_id": anak["id"], "status": "pending_print",
+                                   "epc": uuid.uuid4().hex[:24].upper()})
+    assert await svc._gabung_ke_induk(anak, "bkl_uji_gabung_2") is False
+    assert await db.inventory_rolls.find_one({"id": anak["id"]})
+    assert (await db.inventory_rolls.find_one({"id": induk["id"]}))["length_remaining"] == 30
+
+
+async def test_gabung_memulihkan_berat_induk(db, mode_aktif):
+    """Temuan 4 — gabung = kebalikan potong: berat, `secondary_measures.kg`, `weight_estimated`, dan
+    `weight_split_children` induk kembali seperti sebelum dipotong; diulang (idempoten) tetap benar."""
+    from services import manual_issue_service as svc
+    wh, pid = await _gudang(db), await _produk(db)
+    induk, anak = await _potongan_dipegang(db, wh, pid, "bkl_uji_gabung_3", weight_kg=10.0,
+                                           secondary_measures={"kg": 10.0})
+    terpotong = await db.inventory_rolls.find_one({"id": induk["id"]}, {"_id": 0})
+    assert terpotong["weight_kg"] == 6 and terpotong["secondary_measures"]["kg"] == 6 and terpotong["weight_estimated"]
+    assert await svc._gabung_ke_induk(anak, "bkl_uji_gabung_3") is True
+    assert await svc._gabung_ke_induk(anak, "bkl_uji_gabung_3") is True   # diulang: tidak menambah dua kali
+    g = await db.inventory_rolls.find_one({"id": induk["id"]}, {"_id": 0})
+    assert (g["length_remaining"], g["length_initial"], g["weight_kg"], g["secondary_measures"]["kg"]) == (50, 50, 10, 10)
+    assert not g.get("weight_estimated") and g.get("weight_split_children") == [] and g["merged_children"] == [anak["id"]]
+    assert not await db.inventory_rolls.find_one({"id": anak["id"]})
+
+
+async def test_tag_rfid_roll_terpakai_dicabut(klien, db, h, mode_aktif):
+    """Temuan 7 — roll keluar `consumed` (pemakaian internal / rusak) mencabut tagnya seperti roll yang habis lewat
+    opname (`stock_count_roll_service.retire_tags_of_roll`); roll `delivered` mengikuti kirim SO (tag tetap,
+    `test_tag_rfid_ikut_aturan_kirim`)."""
+    from services import rfid_service
+    wh, pid = await _gudang(db), await _produk(db)
+    a = await _roll(db, wh, pid, 40)
+    tag = await rfid_service.encode_tag(a["id"], [PT])
+    d = await _draf(klien, h, _isi(wh, a["id"], tujuan="rusak"))
+    r = await _post(klien, h, d)
+    assert r.status_code == 200, r.text
+    t = await db.rfid_tags.find_one({"id": tag["id"]}, {"_id": 0})
+    assert t["status"] == "retired" and d["number"] in t["retire_reason"]
+    roll = await db.inventory_rolls.find_one({"id": a["id"]}, {"_id": 0})
+    assert roll["status"] == "consumed" and roll["rfid_tag_id"] is None
+
+
+async def test_reservasi_sekali_untuk_semua_baris(klien, db, h, mode_aktif, monkeypatch):
+    """Temuan 9 — satu panggilan `reserve_specific_rolls` untuk semua baris: saldo segmen dibangun ulang sekali di
+    reservasi + sekali sesudah keluar (bukan per baris)."""
+    from services import roll_service
+    wh, pid = await _gudang(db), await _produk(db)
+    a, b, c = await _roll(db, wh, pid, 50), await _roll(db, wh, pid, 40), await _roll(db, wh, pid, 30)
+    d = await _draf(klien, h, _isi(wh, (a["id"], 20), b["id"], c["id"]))
+    asli_rsv, asli_rb, n = roll_service.reserve_specific_rolls, roll_service.rebuild_balance, {"rsv": 0, "rb": 0}
+
+    async def _rsv(*a_, **kw):
+        n["rsv"] += 1
+        return await asli_rsv(*a_, **kw)
+
+    async def _rb(p, w, o):
+        n["rb"] += (p, w) == (pid, wh["id"])
+        return await asli_rb(p, w, o)
+    monkeypatch.setattr(roll_service, "reserve_specific_rolls", _rsv)
+    monkeypatch.setattr(roll_service, "rebuild_balance", _rb)
+    r = await _post(klien, h, d)
+    monkeypatch.setattr(roll_service, "reserve_specific_rolls", asli_rsv)
+    monkeypatch.setattr(roll_service, "rebuild_balance", asli_rb)
+    assert r.status_code == 200, r.text
+    assert n == {"rsv": 1, "rb": 2}, n
+    assert len(r.json()["issued"]) == 3
+
+
+async def test_baris_terakhir_kalah_potongan_baris_awal_digabung(klien, db, h, mode_aktif, monkeypatch):
+    """Temuan 9 — dengan SATU panggilan reservasi, roll baris ke-3 keburu dicadangkan SO: potongan baris ke-1 DIGABUNG
+    kembali ke induknya (bukan tertinggal sebagai roll yatim), roll baris ke-2 dilepas, 409 menyebut SO-nya."""
+    from services import dual_control
+    wh, pid = await _gudang(db), await _produk(db)
+    a, b, c = await _roll(db, wh, pid, 50), await _roll(db, wh, pid, 40), await _roll(db, wh, pid, 30)
+    so_id = f"so_adp2r_{uuid.uuid4().hex[:8]}"
+    await db.sales_orders.insert_one({"id": so_id, "number": "KND/SO-UJI-0077", "entity_id": PT, "status": "confirmed"})
+    d = await _draf(klien, h, _isi(wh, (a["id"], 20), b["id"], c["id"]))
+    asli = dual_control.tolak_bila_pelaku_sama
+
+    async def _so_menyelip(*a_, **kw):   # dipanggil `_kerja` tepat sebelum reservasi
+        await db.inventory_rolls.update_one({"id": c["id"]}, {"$set": {
+            "status": "reserved", "reserved_ref": {"type": "sales_order", "id": so_id}}})
+        return await asli(*a_, **kw)
+    monkeypatch.setattr(dual_control, "tolak_bila_pelaku_sama", _so_menyelip)
+    r = await _post(klien, h, d)
+    monkeypatch.setattr(dual_control, "tolak_bila_pelaku_sama", asli)
+    assert r.status_code == 409 and "KND/SO-UJI-0077" in r.json()["detail"]["message"], r.text
+    ia = await db.inventory_rolls.find_one({"id": a["id"]}, {"_id": 0})
+    assert (ia["status"], ia["length_remaining"]) == ("available", 50)
+    assert await db.inventory_rolls.count_documents({"parent_roll_id": a["id"]}) == 0
+    assert (await db.inventory_rolls.find_one({"id": b["id"]}))["status"] == "available"
+    assert (await db.manual_issues.find_one({"id": d["id"]}))["status"] == "draft"
+
+
+async def test_roll_lookup_mode_semua_pt(klien, db, akun, sesi, mode_aktif):
+    """Temuan 10 — tampilan "Semua PT": roll dicari di PT yang boleh diakses pengguna (bukan hanya PT rumah);
+    roll PT di luar penugasannya tetap 404."""
+    wh, pid = await _gudang(db), await _produk(db)
+    a = await _roll(db, wh, pid, 40)
+    asing = await _roll(db, wh, pid, 40, owner_entity_id="ent_uji_lain")
+    u = await akun("manager", entitas=("ent_ksc", PT))
+    semua = await sesi(u, entitas="all")
+    j = await klien.get(f"{URL}/roll-lookup", headers=semua, params={"code": a["roll_no"]})
+    assert j.status_code == 200 and j.json()["roll_id"] == a["id"] and j.json()["tersedia"] is True, j.text
+    assert (await klien.get(f"{URL}/roll-lookup", headers=semua, params={"code": asing["roll_no"]})).status_code == 404
+    ksc = await sesi(u, entitas="ent_ksc")   # PT aktif satu: tetap hanya PT itu
+    assert (await klien.get(f"{URL}/roll-lookup", headers=ksc, params={"code": a["roll_no"]})).status_code == 404
+
+
+def test_jenis_nomor_bkl():
+    """Temuan 11 — jenis nomor berkode pendek `bkl` (pola `bkm`, `bmm`), awalan tetap `BKL-`."""
+    import doc_number_kinds as dnk
+    from services import doc_print_inventory as inv
+    assert dnk.KINDS["bkl"]["identity_prefix"] == "BKL-" and dnk.KINDS["bkl"]["collection"] == "manual_issues"
+    assert "manual_issue" not in dnk.KINDS and inv.KIND_PRINT["bkl"] == "manual_issue"
+
+
+async def test_surat_jalan_memakai_templat_surat_jalan(klien, db, h, kepala_admin, mode_aktif):
+    """Temuan 3 — surat jalan BKL membaca templat Surat Jalan (`shipment`, K-75 "bukan templat baru"): tidak tampil
+    sebagai templat sendiri di Desainer PDF, tidak bisa disimpan sendiri, naskah & token Surat Jalan ikut tercetak;
+    bisa ditandatangani seperti SJ; hanya dokumen `posted` yang dicetak."""
+    from services.pdf_resolvers import DOC_REGISTRY as R
+    assert R["manual_issue"]["esignable"] is True and R["manual_issue"]["template_of"] == "shipment"
+    tpl = {t["doc_type"] for t in (await klien.get("/api/pdf/templates", headers=kepala_admin)).json()["data"]}
+    assert "shipment" in tpl and "manual_issue" not in tpl
+    r = await klien.put("/api/pdf/templates/manual_issue", headers=kepala_admin, json={"config": {"intro_text": "x"}})
+    assert r.status_code == 400 and "Surat Jalan" in r.json()["detail"], r.text
+    assert (await klien.delete("/api/pdf/templates/manual_issue", headers=kepala_admin)).status_code == 400
+    r = await klien.put("/api/pdf/templates/shipment", headers=kepala_admin,
+                        json={"config": {"intro_text": "Naskah SJ uji {{ekspedisi}} dari {{gudang_asal}}."}})
+    assert r.status_code == 200, r.text
+    try:
+        wh, pid = await _gudang(db), await _produk(db)
+        a = await _roll(db, wh, pid, 40)
+        d = await _draf(klien, h, _isi(wh, a["id"]))
+        r = await klien.get(f"/api/pdf/render/manual_issue/{d['id']}", headers=h, params={"format": "html"})
+        assert r.status_code == 409 and "diposting" in r.text, r.text[:300]
+        assert (await _post(klien, h, d)).status_code == 200
+        r = await klien.get(f"/api/pdf/render/manual_issue/{d['id']}", headers=h, params={"format": "html"})
+        assert r.status_code == 200, r.text[:300]
+        assert "Naskah SJ uji B 1234 UJ" in r.text and "Gudang Uji BKL" in r.text and a["roll_no"] in r.text
+    finally:
+        assert (await klien.delete("/api/pdf/templates/shipment", headers=kepala_admin)).status_code == 200

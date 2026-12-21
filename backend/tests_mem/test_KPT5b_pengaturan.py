@@ -31,7 +31,7 @@ G5B_JENIS = 1
 BSK10_JENIS = 1
 # RQC — jenis nomor baru `krt` (kiriman retur ke Rancamalang, KRT-; RQC-T6) dan `krp` (klaim retur ke pemasok/makloon, KRP-; RQC-T9).
 RQC_JENIS = 2
-# ADAPTASI P1a — jenis nomor baru `bmm` (Barang Masuk Manual, BMM-YYMM-####, deret bersama); P1b — `manual_issue`
+# ADAPTASI P1a — jenis nomor baru `bmm` (Barang Masuk Manual, BMM-YYMM-####, deret bersama); P1b — `bkl`
 # (Barang Keluar Manual, BKL-YYMM-####).
 ADP_JENIS = 2
 

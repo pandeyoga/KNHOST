@@ -187,12 +187,7 @@ def petunjuk_posting(doc: Dict[str, Any]) -> str:
                                 ulang="roll yang sudah dibuat dipakai lagi, tidak digandakan")
 
 
-async def _nama_gudang(ids: Any) -> Dict[str, str]:
-    ids = sorted({i for i in ids if i})
-    if not ids:
-        return {}
-    return {w["id"]: w.get("name") or w.get("code") or "" async for w in db.warehouses.find(
-        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "code": 1})}
+_nama_gudang = dpc.nama_gudang   # nama modul tetap (titik uji `test_daftar_nama_gudang_sekali_per_halaman`)
 
 
 def _kepala(doc: Dict[str, Any], gudang: Dict[str, str]) -> Dict[str, Any]:
@@ -259,26 +254,11 @@ async def update(receipt_id: str, body: Dict[str, Any], actor: Dict[str, Any], *
 
 async def cancel(receipt_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Batalkan draf. Posting yang tertinggal (`bisa_diambil_alih`) juga boleh dibatalkan: diambil alih, roll yang belum
-    tersentuh dihapus, lalu `cancelled`; ada roll yang sudah dipakai → 409 (selesaikan dengan Posting)."""
-    akhir = {"status": "cancelled", "cancelled_by": _aktor(actor), "cancelled_at": now_iso(),
-             "cancel_reason": (reason or "").strip(), "updated_at": now_iso()}
-    batal = {"id": receipt_id, "status": "draft"}
-    doc = await db[COLL].find_one_and_update(batal, {"$set": akhir}, projection={"_id": 0},
-                                             return_document=ReturnDocument.AFTER)
-    if doc:
-        return doc
-    cur = await get(receipt_id)
-    if not bisa_diambil_alih(cur):
-        raise _galat(409, "BUKAN_DRAF", "Hanya draf yang bisa dibatalkan — dokumen ini "
-                                        f"{STATUS_LABEL.get(cur.get('status'), cur.get('status'))}. "
-                                        f"{petunjuk_posting(cur)}".strip())
-    klaimed, tok = await _ambil_alih(cur, actor)
-    hasil = await _terlindung(_kompensasi(klaimed, tok, akhir=akhir))
-    if hasil.get("diabaikan"):
-        raise _galat(409, "SUDAH_DIPOSTING", "Dokumen ini baru saja diambil alih / diposting proses lain — muat ulang.")
-    if hasil.get("tertahan"):
-        raise _galat(409, "ROLL_SUDAH_DIPAKAI", hasil["pesan"])
-    return await get(receipt_id)
+    tersentuh dihapus, lalu `cancelled`; ada roll yang sudah dipakai → 409 (selesaikan dengan Posting). Alur bersama
+    `doc_posting_claim.batalkan`."""
+    return await dpc.batalkan(coll=COLL, doc_id=receipt_id, reason=reason, actor=actor, muat=get,
+                              kompensasi=_kompensasi, petunjuk=petunjuk_posting, kode_tertahan="ROLL_SUDAH_DIPAKAI",
+                              ambil=_ambil_alih, log=logger, tag="bmm")
 
 
 # ── Posting ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -321,10 +301,6 @@ async def _detak(receipt_id: str, tok: str) -> None:
 
 
 _TUGAS_LATAR = dpc.TUGAS_LATAR
-
-
-async def _terlindung(coro: Any) -> Any:
-    return await dpc.terlindung(coro, log=logger, tag="bmm")
 
 
 async def _rencana_qty(doc: Dict[str, Any], isi: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, Any]]:

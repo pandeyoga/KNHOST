@@ -142,8 +142,8 @@ KINDS_LIST: List[Dict[str, Any]] = [
     _k("bmm", "Barang masuk manual", "Gudang", "manual_receipts", "number", "BMM-", width=4, scope=_B,
        date_token="YYMM", reset="bulanan"),
     # ADAPTASI P1b — Barang Keluar Manual: `BKL-YYMM-####` (bukan `BKM-`: sudah dipakai Bukti Kas Masuk `bkm`), bentuk
-    # dan cara sama dengan BMM.
-    _k("manual_issue", "Barang keluar manual", "Gudang", "manual_issues", "number", "BKL-", width=4, scope=_B,
+    # dan cara sama dengan BMM; kode jenis pendek `bkl` (pola `bkm`, `bmm`).
+    _k("bkl", "Barang keluar manual", "Gudang", "manual_issues", "number", "BKL-", width=4, scope=_B,
        date_token="YYMM", reset="bulanan"),
     # ── Antar-PT ───────────────────────────────────────────────────────────────────────────────────────────────────
     _k("ic", "Transaksi antar-PT", "Antar-PT", "interco_transactions", "number", "IC-"),

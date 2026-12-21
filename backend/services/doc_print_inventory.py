@@ -33,7 +33,7 @@ KIND_PRINT: Dict[str, str] = {
     "bkk": "cash_voucher_out", "bkm": "cash_voucher_in",   # G5-C (BK-1)
     # Gudang
     "trf": "transfer", "grn": "goods_receipt", "ins": "inspection_spk", "reg": "cycle_count", "lg": "delivery_manifest",
-    "manual_issue": "manual_issue",   # ADAPTASI P1b — surat jalan + daftar kemasan Barang Keluar Manual (BKL)
+    "bkl": "manual_issue",   # ADAPTASI P1b — surat jalan + daftar kemasan Barang Keluar Manual (templat Surat Jalan)
     # Antar-PT, R&D
     "icr": "interco_return", "smp": "md_sample_work_order",
 }
@@ -217,6 +217,10 @@ def pelanggaran() -> List[str]:
     for jenis in REGISTRY_TURUNAN:
         if jenis not in DOC_REGISTRY:
             out.append(f"REGISTRY_TURUNAN memuat '{jenis}' yang tidak ada di DOC_REGISTRY (entri basi).")
+    for jenis, reg in DOC_REGISTRY.items():   # ADAPTASI P1b — peminjam templat menunjuk templat yang sungguh ada
+        milik = reg.get("template_of")
+        if milik and (milik not in DOC_REGISTRY or DOC_REGISTRY[milik].get("template_of")):
+            out.append(f"Jenis cetak '{jenis}' meminjam templat '{milik}' yang tidak ada / juga peminjam.")
     out += _pelanggaran_nominal()
     return out
 
@@ -273,7 +277,9 @@ def render_markdown() -> str:
         if kd in KIND_PRINT:
             jenis = KIND_PRINT[kd]
             ket = f"`{jenis}` — {DOC_REGISTRY[jenis]['label']}"
-            sts = "Dapat diedit"
+            milik = DOC_REGISTRY[jenis].get("template_of")
+            sts = (f"Dapat diedit lewat templat `{milik}` ({DOC_REGISTRY[milik]['label']})" if milik
+                   else "Dapat diedit")
         else:
             e = NOT_PRINTED[kd]
             ket = "—"
@@ -285,7 +291,8 @@ def render_markdown() -> str:
         dari.setdefault(jenis, []).append(kd)
     for jenis, reg in DOC_REGISTRY.items():
         nomor = ", ".join(f"`{x}`" for x in dari.get(jenis, [])) or ("turunan: " + REGISTRY_TURUNAN.get(jenis, "—"))
-        L.append(f"| `{jenis}` | {reg['label']} | `{reg['collection']}` | `{reg['module']}` | "
+        nama = reg["label"] + (f" (memakai templat `{reg['template_of']}`)" if reg.get("template_of") else "")
+        L.append(f"| `{jenis}` | {nama} | `{reg['collection']}` | `{reg['module']}` | "
                  f"{'ya' if reg.get('esignable') else 'tidak'} | {nomor} |")
     L += ["", "## 3. Cetakan di luar Desainer PDF (mesin lain)", "",
           "| Cetakan | Berkas | Mesin | Nominal | Penjaga nominal | Catatan |", "|---|---|---|---|---|---|"]

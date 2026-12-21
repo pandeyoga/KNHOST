@@ -78,7 +78,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `pj` | Tugas cetak label RFID | Gudang | `rfid_print_jobs` | — | Tidak dicetak: Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat editor label RFID sendiri. |
 | `hbs` | Penghapusan barang BS | Gudang | `bs_penghapusan` | — | Tidak dicetak: Penghapusan barang BS: catatan persetujuan internal; barangnya dibuang, bukan dikirim. |
 | `bmm` | Barang masuk manual | Gudang | `manual_receipts` | — | Tidak dicetak: Barang Masuk Manual (mode adaptasi): catatan internal gudang; yang dicetak adalah label RFID tiap roll (sumber cetak manual_receipt:<id>). |
-| `manual_issue` | Barang keluar manual | Gudang | `manual_issues` | `manual_issue` — Surat Jalan Barang Keluar Manual | Dapat diedit |
+| `bkl` | Barang keluar manual | Gudang | `manual_issues` | `manual_issue` — Surat Jalan Barang Keluar Manual | Dapat diedit lewat templat `shipment` (Surat Jalan) |
 | `ic` | Transaksi antar-PT | Antar-PT | `interco_transactions` | — | Ditunda (akan dicetak): Transaksi antar-PT: faktur antar-PT sudah lewat Faktur Pajak/Retur Antar-PT; lembar transaksi sendiri belum dirancang. (N3 tahap lanjut) |
 | `ics` | Pelunasan antar-PT | Antar-PT | `interco_settlements` | — | Ditunda (akan dicetak): Pelunasan antar-PT: bukti pelunasan belum dirancang. (N3 tahap lanjut) |
 | `icl` | Pinjaman antar-PT | Antar-PT | `interco_loans` | — | Ditunda (akan dicetak): Pinjaman antar-PT: perjanjian pinjaman belum dirancang. (N3 tahap lanjut) |
@@ -121,7 +121,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `picking_list` | Surat Pengambilan Barang | `sales_orders` | `wms` | tidak | turunan: Surat Pengambilan Barang: turunan pesanan. |
 | `delivery_note` | Rekap Pengiriman | `sales_orders` | `order` | tidak | turunan: Rekap Pengiriman: turunan pesanan (G1-E). |
 | `shipment` | Surat Jalan | `shipments` | `wms` | ya | `sj` |
-| `manual_issue` | Surat Jalan Barang Keluar Manual | `manual_issues` | `inventory` | tidak | `manual_issue` |
+| `manual_issue` | Surat Jalan Barang Keluar Manual (memakai templat `shipment`) | `manual_issues` | `inventory` | ya | `bkl` |
 | `delivery_manifest` | Manifest Kendaraan | `logistics_deliveries` | `logistics` | ya | `lg` |
 | `put_away` | Daftar Put-Away | `purchase_orders` | `wms` | tidak | turunan: Daftar Put-Away: turunan PO. |
 | `md_sample_work_order` | Surat Perintah Kerja Sampel R&D | `md_samples` | `rnd` | tidak | `smp` |

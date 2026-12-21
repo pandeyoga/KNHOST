@@ -2569,7 +2569,8 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
 
 
 async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str, Any],
-                                 product_id: str = "", qty_places: int = 2) -> List[Dict[str, Any]]:
+                                 product_id: str = "", qty_places: int = 2,
+                                 rollback: bool = True) -> List[Dict[str, Any]]:
     """Reservasi EKSAK roll sesuai daftar [{roll_id, take_qty}] dgn reserved_ref generik.
     - take_qty >= length_remaining → reserve roll UTUH.
     - take_qty < length_remaining  → CUT: split roll, child sebesar take_qty di-reserve.
@@ -2578,7 +2579,11 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
 
     ADAPTASI P1b — `qty_places` = desimal panjang roll untuk pembulatan take/sisa/induk/anak (bawaan 2 = perilaku lama
     semua pemanggil). Barang Keluar Manual memakai 4 (roll BMM disimpan 4 desimal, mis. 50,292 m): induk + anak = panjang
-    asal persis, tanpa susut pembulatan."""
+    asal persis, tanpa susut pembulatan.
+
+    ADAPTASI P1b (tinjauan 1) — `rollback=False`: galat di tengah TIDAK melepas jejak yang sudah dibuat panggilan ini;
+    pemanggil yang memegang jejaknya sendiri (Barang Keluar Manual: potongan digabung kembali ke induk, bukan dilepas
+    sebagai roll tersendiri seperti `_rollback_reserved`) yang membereskannya. Bawaan `True` = perilaku lama."""
     reserved: List[Dict[str, Any]] = []
     segments = set()
     mine: List[Dict[str, Any]] = []   # FIX-3b (POT-05) — jejak yang DIBUAT panggilan ini (untuk rollback sempit)
@@ -2636,8 +2641,13 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 reserved.append(updated)
             else:
                 # CUT: kurangi parent + buat child reserved sebesar take (atomic pada parent)
+                # ADAPTASI P1b (tinjauan 1) — CAS pada panjang SEPERTI DIBACA: `$set` di bawah menulis sisa dari bacaan itu.
+                # Saringan `$gte: take` saja meloloskan dua potong serentak atas bacaan yang sama (50 m dipotong 20 dan 10):
+                # induk tertulis 40 atau 30 padahal dua anak lahir — kain bertambah. Bacaan basi → 409 "Coba lagi".
                 upd = await db.inventory_rolls.find_one_and_update(
-                    {"id": rid, "status": "available", "length_reserved": NO_LENGTH_RESERVED, "active_movement": None, "length_remaining": {"$gte": take}},
+                    {"id": rid, "status": "available", "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
+                     "length_remaining": {"$gte": take, "$eq": roll.get("length_remaining")},
+                     "length_initial": roll.get("length_initial")},
                     {"$set": {"length_remaining": round(rlen - take, qty_places),
                               "length_initial": round(float(roll.get("length_initial", rlen)) - take, qty_places),
                               "updated_at": now_iso()}},
@@ -2653,7 +2663,8 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
     except HTTPException:
         # FIX-3b (POT-05) — rollback HANYA reservasi yang dibuat panggilan ini. Dulu `_release_rolls_by_ref_id`
         # melepas SEMUA roll & reservasi potong milik SO (termasuk yang dipertahankan Ganti Roll / alokasi lama).
-        await _rollback_reserved(mine, ref)
+        if rollback:
+            await _rollback_reserved(mine, ref)
         raise
     for p, w, o in segments:
         await rebuild_balance(p, w, o)

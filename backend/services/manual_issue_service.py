@@ -2,8 +2,8 @@
 `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §5, §6.2, §6.8 B-3/B-4, §7).
 
 Roll keluar TANPA pesanan penjualan selama mode adaptasi PT menyala. Nomor `BKL-YYMM-####` dari Penomoran Dokumen (jenis
-`manual_issue`, sisipan = bulan tanggal dokumen; `BKM-` sudah dipakai Bukti Kas Masuk). Status: `draft` → `posting`
-(klaim) → `posted`; `draft` → `cancelled`. Draf TIDAK memesan roll — baris yang rollnya sudah tidak tersedia ditandai
+`bkl`, sisipan = bulan tanggal dokumen; `BKM-` sudah dipakai Bukti Kas Masuk). Status: `draft` → `posting` (klaim) →
+`posted`; `draft` → `cancelled`. Draf TIDAK memesan roll — baris yang rollnya sudah tidak tersedia ditandai
 (`tersedia`, `alasan_tidak_tersedia`) dan posting menolaknya dengan nama dokumen pemegangnya.
 
 Kepala: PT, gudang, tanggal, tujuan (`inventory.tujuan_keluar_manual`: kode → status akhir `delivered` / `consumed`,
@@ -12,22 +12,25 @@ qty keluar (kosong atau ≥ panjang roll = utuh; sebagian = potong lewat `reserv
 tetap di gudang dan labelnya perlu dicetak ulang — `parents_needing_label`).
 
 Posting = mesin bersama `services/doc_posting_claim.py` (klaim CAS + token, detak, pengambilalihan, kompensasi
-terlindung). Khusus BKL:
+terlindung; batal = `batalkan` bersama BMM). Khusus BKL:
   * periksa (tanpa tulisan, sebelum DAN sesudah klaim): mode adaptasi (403), isi draf, kontrol dua orang
     `barang_keluar_manual` (`dual_control.periksa`; pembuat/pengubah draf ≠ pemosting bila "2", B-3), ketersediaan tiap
     roll (dipegang SO/transfer/dokumen lain → 409 menyebut nomornya; ditahan → "lepas tahan dulu"), pembekuan pendaftaran,
-    periode buku;
-  * kerja: `dual_control.tolak_bila_pelaku_sama` (jejak putus sendiri) → `reserve_specific_rolls(…, ref={type:
-    "manual_issue", id, number}, qty_places=4)` → mutasi `manual_issue` (−qty, `adaptasi: True`, id tetap per roll) →
-    SATU transisi `reserved → <status akhir tujuan>` untuk semua roll dokumen (B-4) → saldo segmen dibangun ulang.
-    Tag RFID roll yang keluar diperlakukan SAMA dengan pengiriman SO: `ship_order_rolls` dan POD (`deliver_*`) tidak
-    mengubah tag, jadi tag tetap melekat pada roll yang `delivered`/`consumed` (gerbang U300 menilai dari status roll;
-    keputusan gerbang untuk keluar BKL = spec §9, gerbang tidak diubah);
+    periode buku. Lanjutan posting yang SUDAH mengeluarkan roll (`_lanjutan`) memakai isi tersimpan dan tidak memeriksa
+    ulang ketersediaan/gudang roll baris (induk potongan boleh sudah dipakai) — hanya bisa diselesaikan;
+  * kerja: `dual_control.tolak_bila_pelaku_sama` (jejak putus sendiri) → SATU `reserve_specific_rolls(semua baris,
+    ref={type: "manual_issue", id, number}, qty_places=4, rollback=False)` → mutasi `manual_issue` (−qty,
+    `adaptasi: True`, id tetap per roll) → SATU transisi `reserved → <status akhir>` untuk semua roll dokumen (B-4) →
+    saldo segmen dibangun ulang. Lanjutan: status akhir = status roll yang sudah keluar; setiap baris wajib tercakup roll
+    yang dipegang (`_pastikan_cakupan`, selain itu gagal keras tanpa posting pendek). Tag RFID: roll `delivered`
+    diperlakukan SAMA dengan kirim SO (`ship_order_rolls`/POD tidak mengubah tag; gerbang U300 menilai status roll,
+    keputusan gerbang untuk keluar BKL = spec §9, gerbang tidak diubah); roll `consumed` (terpakai/rusak) dicabut tagnya
+    seperti roll yang habis lewat opname (`stock_count_roll_service.retire_tags_of_roll`);
   * kompensasi: roll yang SUDAH berstatus akhir tidak dibalik (transisi terminal tidak mundur) → `posting_failed`,
     posting ulang menyelesaikan; selain itu mutasi dokumen dihapus, potongan digabung kembali ke induknya (`_gabung_ke_induk`
-    — repo tidak punya pembatal potong roll: `_rollback_reserved`/`_release_rolls_by_ref_id` hanya melepas, potongan jadi
-    roll tersendiri), sisa reservasi dilepas (`_release_rolls_by_ref_id`), dokumen kembali `draft` + `error` (potongan yang
-    tidak bisa digabung disebut).
+    — kebalikan tanpa mutasi dari potong tanpa mutasi; `_rollback_reserved`/`_release_rolls_by_ref_id` hanya melepas,
+    potongan jadi roll tersendiri), sisa reservasi dilepas (`_release_rolls_by_ref_id`), dokumen kembali `draft` + `error`
+    (potongan yang tidak bisa digabung disebut).
 Tidak memanggil `gl_service` (A-1).
 """
 from __future__ import annotations
@@ -218,14 +221,6 @@ def petunjuk_posting(doc: Dict[str, Any]) -> str:
                                 ulang="roll yang sudah keluar tidak dikeluarkan dua kali")
 
 
-async def _nama_gudang(ids: Any) -> Dict[str, str]:
-    ids = sorted({i for i in ids if i})
-    if not ids:
-        return {}
-    return {w["id"]: w.get("name") or w.get("code") or "" async for w in db.warehouses.find(
-        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "code": 1})}
-
-
 def _kepala(doc: Dict[str, Any], gudang: Dict[str, str]) -> Dict[str, Any]:
     out = dict(doc)
     out["status_label"] = STATUS_LABEL.get(doc.get("status") or "", doc.get("status") or "")
@@ -236,7 +231,7 @@ def _kepala(doc: Dict[str, Any], gudang: Dict[str, str]) -> Dict[str, Any]:
 
 
 async def tampil_daftar(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    gudang = await _nama_gudang(r.get("warehouse_id") for r in rows)
+    gudang = await dpc.nama_gudang(r.get("warehouse_id") for r in rows)
     return [_kepala(r, gudang) for r in rows]
 
 
@@ -253,7 +248,7 @@ async def _info_roll(rolls: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
 
 async def tampil(doc: Dict[str, Any]) -> Dict[str, Any]:
     """Rincian: + nama gudang, label status, petunjuk; baris membawa data roll + `tersedia` / `alasan_tidak_tersedia`."""
-    out = _kepala(doc, await _nama_gudang([doc.get("warehouse_id")]))
+    out = _kepala(doc, await dpc.nama_gudang([doc.get("warehouse_id")]))
     ids = [ln.get("roll_id") for ln in doc.get("lines") or [] if ln.get("roll_id")]
     rolls = [r async for r in db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0})] if ids else []
     by_id = {r["id"]: r for r in rolls}
@@ -268,10 +263,11 @@ async def tampil(doc: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-async def roll_lookup(code: str, *, entity_id: str, warehouse_ids: Optional[List[str]] = None,
+async def roll_lookup(code: str, *, entity_ids: List[str], warehouse_ids: Optional[List[str]] = None,
                       warehouse_id: str = "") -> Dict[str, Any]:
-    """Kode pindai/ketik (nomor roll = isi QR label, EPC tag hidup, atau id) → roll + `tersedia` / `alasan`. Roll di
-    luar PT aktif atau lokasi kerja → 404 (tidak dibocorkan)."""
+    """Kode pindai/ketik (nomor roll = isi QR label, EPC tag hidup, atau id) → roll + `tersedia` / `alasan`.
+    `entity_ids` = PT yang dicari: PT aktif, atau — tampilan "Semua PT" — semua PT penugasan pengguna (tinjauan 1;
+    ketersediaan dinilai terhadap PT pemilik roll itu). Roll di luar PT itu atau lokasi kerja → 404 (tidak dibocorkan)."""
     from services.epc import try_canonical
     from services.rfid_service import LIVE_TAG_STATUSES
     kode = str(code or "").strip()
@@ -284,15 +280,16 @@ async def roll_lookup(code: str, *, entity_id: str, warehouse_ids: Optional[List
         rid = (tag or {}).get("roll_id") or ""
     q = {"id": rid} if rid else {"$or": [{"roll_no": kode}, {"id": kode}]}
     roll = await db.inventory_rolls.find_one(q, {"_id": 0})
-    if not roll or roll.get("owner_entity_id") != entity_id or \
+    if not roll or not roll.get("owner_entity_id") or roll.get("owner_entity_id") not in set(entity_ids or ()) or \
             (warehouse_ids is not None and roll.get("warehouse_id") not in warehouse_ids):
-        raise HTTPException(status_code=404, detail=f"Roll '{kode}' tidak ditemukan di PT ini.")
+        di = "PT yang bisa Anda akses" if len(entity_ids or ()) > 1 else "PT ini"
+        raise HTTPException(status_code=404, detail=f"Roll '{kode}' tidak ditemukan di {di}.")
     info = (await _info_roll([roll]))[roll["id"]]
-    alasan = await alasan_tidak_tersedia(roll, warehouse_id=warehouse_id, entity_id=entity_id)
+    alasan = await alasan_tidak_tersedia(roll, warehouse_id=warehouse_id, entity_id=roll["owner_entity_id"])
     return {"roll_id": roll["id"], "roll_no": info["roll_no"], "product_name": info["product_name"], "sku": info["sku"],
             "lot": info["lot"], "qty": roll.get("length_remaining"), "unit": info["unit"], "status": info["status"],
-            "warehouse_id": roll.get("warehouse_id"), "bin_code": info["bin_code"], "tersedia": not alasan,
-            "alasan": alasan}
+            "warehouse_id": roll.get("warehouse_id"), "bin_code": info["bin_code"],
+            "owner_entity_id": roll["owner_entity_id"], "tersedia": not alasan, "alasan": alasan}
 
 
 # ── Tulis draf ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -325,57 +322,82 @@ async def update(issue_id: str, body: Dict[str, Any], actor: Dict[str, Any]) -> 
 
 async def cancel(issue_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Batalkan draf. Posting tertinggal (`bisa_diambil_alih`) juga boleh: diambil alih, dikompensasi, lalu `cancelled`;
-    ada roll yang sudah tercatat keluar → 409 (selesaikan dengan Posting)."""
-    akhir = {"status": "cancelled", "cancelled_by": _aktor(actor), "cancelled_at": now_iso(),
-             "cancel_reason": (reason or "").strip()}
-    batal = {"id": issue_id, "status": "draft"}
-    doc = await db[COLL].find_one_and_update(batal, {"$set": {**akhir, "updated_at": now_iso()}},
-                                             projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if doc:
-        return doc
-    cur = await get(issue_id)
-    if not dpc.bisa_diambil_alih(cur):
-        raise _galat(409, "BUKAN_DRAF", "Hanya draf yang bisa dibatalkan — dokumen ini "
-                                        f"{STATUS_LABEL.get(cur.get('status'), cur.get('status'))}. "
-                                        f"{petunjuk_posting(cur)}".strip())
-    klaimed, tok = await dpc.ambil_alih(COLL, cur, actor)
-    hasil = await dpc.terlindung(_kompensasi(klaimed, tok, akhir=akhir), log=logger, tag="bkl")
-    if hasil.get("diabaikan"):
-        raise _galat(409, "SUDAH_DIPOSTING", "Dokumen ini baru saja diambil alih / diposting proses lain — muat ulang.")
-    if hasil.get("tertahan"):
-        raise _galat(409, "ROLL_SUDAH_KELUAR", hasil["pesan"])
-    return await get(issue_id)
+    ada roll yang sudah tercatat keluar → 409 `ROLL_SUDAH_KELUAR` (selesaikan dengan Posting). Alur bersama BMM:
+    `doc_posting_claim.batalkan`."""
+    return await dpc.batalkan(coll=COLL, doc_id=issue_id, reason=reason, actor=actor, muat=get,
+                              kompensasi=_kompensasi, petunjuk=petunjuk_posting, kode_tertahan="ROLL_SUDAH_KELUAR",
+                              log=logger, tag="bkl")
 
 
 # ── Posting ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-async def _rencana(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """PERIKSA posting tanpa tulisan apa pun (sebelum dan sesudah klaim)."""
-    from services import adaptasi_service, dual_control, registration_freeze
-    from services.book_date import periksa_periode_dokumen_409
-    eid = doc["entity_id"]
-    await adaptasi_service.wajib_aktif(eid)
-    isi = await _normalisasi(doc, eid)
-    if not isi["lines"]:
-        raise _galat(400, "TANPA_ROLL", "Belum ada roll — pindai/pilih minimal satu roll.")
-    nilai = await dual_control.periksa(AKSI_KONTROL, doc, actor, eid, pengaju=_pengaju(doc))
-    if nilai["ditolak"]:
-        raise HTTPException(status_code=403, detail=nilai["pesan"])
-    rolls = {r["id"]: r async for r in db.inventory_rolls.find(
-        {"id": {"$in": [ln["roll_id"] for ln in isi["lines"]]}}, {"_id": 0})}
-    for ln in isi["lines"]:
-        r = rolls.get(ln["roll_id"])
-        alasan = await alasan_tidak_tersedia(r, warehouse_id=isi["warehouse_id"], entity_id=eid, issue_id=doc["id"])
-        if alasan:
-            raise _galat(409, "ROLL_TIDAK_TERSEDIA", f"Roll {(r or {}).get('roll_no') or ln['roll_id']}: {alasan}")
-    await registration_freeze.assert_rolls_movable(list(rolls.values()), "mengeluarkan Barang Keluar Manual")
-    await periksa_periode_dokumen_409(eid, isi["date"], jenis=JENIS)
-    return isi
+#: Kepala dokumen yang dipakai posting. Lanjutan posting yang sudah mengeluarkan roll memakai nilai TERSIMPAN ini (sudah
+#: diperiksa saat posting dimulai), bukan pengaturan / keadaan roll sekarang.
+_KUNCI_ISI = ("warehouse_id", "date", "tujuan", "tujuan_label", "recipient_name", "customer_id", "vehicle", "driver",
+              "note")
 
 
 async def _milik(issue_id: str) -> List[Dict[str, Any]]:
     """Roll yang dipegang dokumen ini (reservasi / sudah keluar lewat dokumen ini)."""
     return await db.inventory_rolls.find({"reserved_ref.id": issue_id, "reserved_ref.type": SOURCE},
                                          {"_id": 0}).to_list(MAKS_BARIS * 2)
+
+
+async def _lanjutan(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Posting yang SUDAH mengeluarkan roll (dokumen `posting`, ada roll dokumen ini berstatus keluar — tidak bisa
+    dibalik, hanya bisa diselesaikan) → `{"dipegang": roll dokumen ini, "akhir": status keluar roll itu}`; selain itu
+    None. Status akhir diambil dari roll yang SUDAH keluar, bukan dari pengaturan tujuan sekarang (tinjauan 1 temuan 5:
+    tujuan yang diubah sesudahnya tidak boleh membuat lanjutan menganggap belum ada roll keluar lalu menghapus mutasinya)."""
+    if doc.get("status") != "posting":
+        return None
+    dipegang = await _milik(doc["id"])
+    keluar = [r for r in dipegang if r.get("status") in STATUS_KELUAR]
+    if not keluar:
+        return None
+    return {"dipegang": dipegang, "akhir": keluar[0]["status"]}
+
+
+def _isi_tersimpan(doc: Dict[str, Any], akhir: str) -> Dict[str, Any]:
+    lines = [{"line_id": ln.get("line_id"), "roll_id": ln.get("roll_id"), "qty": ln.get("qty")}
+             for ln in doc.get("lines") or []]
+    return {**{k: doc.get(k) or "" for k in _KUNCI_ISI}, "status_akhir": akhir, "lines": lines,
+            "line_count": len(lines)}
+
+
+async def _rencana(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """PERIKSA posting tanpa tulisan apa pun (sebelum dan sesudah klaim).
+
+    Lanjutan posting yang sudah mengeluarkan roll (`_lanjutan`) hanya bisa DISELESAIKAN: baris & tujuan = isi dokumen
+    yang tersimpan, dan ketersediaan / gudang / pembekuan roll baris TIDAK diperiksa ulang — roll baris sebagian (induk
+    potongan) bukan milik dokumen ini lagi dan boleh sudah dicadangkan, dipindah, atau dipakai (tinjauan 1 temuan 2:
+    dulu 409 di sini + batal 409 `ROLL_SUDAH_KELUAR` = dokumen macet `posting` selamanya). Kecocokan baris ↔ roll yang
+    dipegang dinilai `_kerja` (`_pastikan_cakupan`, temuan 6). Mode adaptasi, kontrol dua orang, dan periode tetap
+    diperiksa."""
+    from services import adaptasi_service, dual_control, registration_freeze
+    from services.book_date import periksa_periode_dokumen_409
+    eid = doc["entity_id"]
+    await adaptasi_service.wajib_aktif(eid)
+    lanjut = await _lanjutan(doc)
+    if lanjut:
+        isi = _isi_tersimpan(doc, lanjut["akhir"])
+    else:
+        isi = await _normalisasi(doc, eid)
+        if not isi["lines"]:
+            raise _galat(400, "TANPA_ROLL", "Belum ada roll — pindai/pilih minimal satu roll.")
+    nilai = await dual_control.periksa(AKSI_KONTROL, doc, actor, eid, pengaju=_pengaju(doc))
+    if nilai["ditolak"]:
+        raise HTTPException(status_code=403, detail=nilai["pesan"])
+    if not lanjut:
+        rolls = {r["id"]: r async for r in db.inventory_rolls.find(
+            {"id": {"$in": [ln["roll_id"] for ln in isi["lines"]]}}, {"_id": 0})}
+        for ln in isi["lines"]:
+            r = rolls.get(ln["roll_id"])
+            alasan = await alasan_tidak_tersedia(r, warehouse_id=isi["warehouse_id"], entity_id=eid,
+                                                 issue_id=doc["id"])
+            if alasan:
+                raise _galat(409, "ROLL_TIDAK_TERSEDIA", f"Roll {(r or {}).get('roll_no') or ln['roll_id']}: {alasan}")
+        await registration_freeze.assert_rolls_movable(list(rolls.values()), "mengeluarkan Barang Keluar Manual")
+    await periksa_periode_dokumen_409(eid, isi["date"], jenis=JENIS)
+    return isi
 
 
 async def _masih_milik(issue_id: str, tok: str) -> bool:
@@ -397,6 +419,49 @@ async def _pesan_tolak_reservasi(isi: Dict[str, Any], eid: str, issue_id: str, e
     return exc
 
 
+def _cakupan(lines: List[Dict[str, Any]], dipegang: List[Dict[str, Any]]):
+    """Baris → roll yang dipegang dokumen ini untuknya: roll baris itu sendiri (keluar utuh) atau SATU potongannya
+    (keluar sebagian). → (tercakup {line_id: roll}, baris tanpa / dengan lebih dari satu roll, roll dipegang tanpa baris)."""
+    baris_roll = {ln["roll_id"] for ln in lines}
+    per_id = {r["id"]: r for r in dipegang}
+    anak: Dict[str, List[Dict[str, Any]]] = {}
+    for r in dipegang:
+        if r["id"] not in baris_roll and r.get("parent_roll_id") in baris_roll:
+            anak.setdefault(r["parent_roll_id"], []).append(r)
+    tercakup: Dict[str, Dict[str, Any]] = {}
+    salah: List[Dict[str, Any]] = []
+    for ln in lines:
+        calon = ([per_id[ln["roll_id"]]] if ln["roll_id"] in per_id else []) + anak.get(ln["roll_id"], [])
+        if len(calon) == 1:
+            tercakup[ln["line_id"]] = calon[0]
+        else:
+            salah.append(ln)
+    dipakai = {r["id"] for r in tercakup.values()}
+    return tercakup, salah, [r for r in dipegang if r["id"] not in dipakai]
+
+
+async def _pastikan_cakupan(doc: Dict[str, Any], isi: Dict[str, Any],
+                            dipegang: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Tinjauan 1 temuan 6 — lanjutan wajib menemukan TEPAT satu roll yang dipegang dokumen ini untuk SETIAP baris → roll
+    itu urut baris. Ada baris yang rollnya dilepas proses lain → GAGAL KERAS (409 `BARIS_TIDAK_DIPEGANG`): tidak ada
+    posting pendek, dan mutasi dokumen ini untuk roll yang TIDAK lagi dipegang dihapus (roll itu tidak keluar lewat
+    dokumen ini; mutasinya yatim dari percobaan yang terputus) supaya Σ mutasi = Σ fisik. Dipanggil di bawah token."""
+    tercakup, salah, lebih = _cakupan(isi["lines"], dipegang)
+    if not salah and not lebih:
+        return [tercakup[ln["line_id"]] for ln in isi["lines"]]
+    await db.inventory_movements.delete_many({"movement_type": SOURCE, "source_doc_id": doc["id"],
+                                              "roll_id": {"$nin": [r["id"] for r in dipegang]}})
+    ids = [ln["roll_id"] for ln in salah]
+    nomor = {r["id"]: r.get("roll_no") or r["id"] async for r in db.inventory_rolls.find(
+        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1})} if ids else {}
+    nos = [nomor.get(i, i) for i in ids] + [r.get("roll_no") or r["id"] for r in lebih]
+    lagi = f" (+{len(nos) - 10} roll lain)" if len(nos) > 10 else ""
+    raise _galat(409, "BARIS_TIDAK_DIPEGANG",
+                 f"Posting tidak bisa diselesaikan: roll {', '.join(nos[:10])}{lagi} tidak lagi dipegang dokumen ini "
+                 "(dilepas proses lain sesudah sebagian roll keluar). Dokumen tidak diposting sebagian — hubungi admin "
+                 "gudang untuk memeriksa roll itu.")
+
+
 async def _kode_rak(warehouse_id: str) -> Dict[str, str]:
     """bin_id → kode rak dari struktur gudang (roll lama tanpa `bin_code` tetap tercatat asal raknya di mutasi)."""
     from services import placement_rules
@@ -409,32 +474,37 @@ async def _kerja(doc: Dict[str, Any], isi: Dict[str, Any], tok: str, pulih: bool
     from services import dual_control, roll_service
     from services import roll_state as rs
     from services.movement_service import record_movement
-    eid, akhir = doc["entity_id"], isi["status_akhir"]
+    eid = doc["entity_id"]
     # titik pasang kontrol dua orang (literal aksi: penjaga `test_KFT6_pengalihan` U15 mencari pemanggilnya)
     await dual_control.tolak_bila_pelaku_sama("barang_keluar_manual", doc, actor, eid, pengaju=_pengaju(doc))
     ref = {"type": SOURCE, "id": doc["id"], "number": doc["number"]}
-    dipegang = await _milik(doc["id"]) if pulih else []
-    if pulih and not any(r.get("status") == akhir for r in dipegang):
-        # posting terputus SEBELUM roll keluar: sisa reservasi/potong dibatalkan dulu, lalu diulang dari awal
-        await _urungkan(doc, tok)
-        dipegang = []
-    if not dipegang:
+    lanjut = await _lanjutan(doc) if pulih else None
+    if lanjut:
+        # sebagian roll SUDAH keluar: diselesaikan maju dengan status keluar roll itu; setiap baris wajib tercakup
+        akhir = lanjut["akhir"]
+        try:
+            dipegang = await _pastikan_cakupan(doc, isi, lanjut["dipegang"])
+        except HTTPException as exc:
+            isi["_gagal_keras"] = dpc.pesan_galat(exc)   # kompensasi menulis sebab ini, bukan "Tekan Posting lagi"
+            raise
+    else:
+        if pulih:   # posting terputus SEBELUM roll keluar: sisa reservasi/potong dibatalkan dulu, lalu diulang dari awal
+            await _urungkan(doc, tok)
+        akhir = isi["status_akhir"]
         panjang = {r["id"]: float(r.get("length_remaining") or 0) async for r in db.inventory_rolls.find(
             {"id": {"$in": [ln["roll_id"] for ln in isi["lines"]]}}, {"_id": 0, "id": 1, "length_remaining": 1})}
         # ≥ panjang roll (atau kosong) = utuh (take 0); sebagian = potong dengan presisi 4 desimal (roll BMM)
         baris = [{"roll_id": ln["roll_id"],
                   "take_qty": 0 if ln["qty"] is None or ln["qty"] >= panjang.get(ln["roll_id"], 0) - 1e-9 else ln["qty"]}
                  for ln in isi["lines"]]
-        # SATU panggilan per baris: rollback bawaan `reserve_specific_rolls` (`_rollback_reserved`) melepas potongan
-        # baris lain sebagai roll tersendiri tanpa menggabungkannya lagi; per baris, kegagalan baris k tidak menyentuh
-        # baris sebelumnya — yang sudah dipegang dibereskan kompensasi dokumen ini (`_urungkan` menggabung potongan).
-        dipegang = []
-        for b in baris:
-            try:
-                dipegang += await roll_service.reserve_specific_rolls([b], ref, qty_places=4)
-            except HTTPException as exc:
-                raise await _pesan_tolak_reservasi(isi, eid, doc["id"], exc) from exc
-            await _detak(doc["id"], tok)
+        # Tinjauan 1 temuan 9 — SATU panggilan untuk semua baris: saldo segmen dibangun ulang per segmen, bukan per
+        # baris. `rollback=False`: baris ke-k kalah → jejak baris sebelumnya TETAP dipegang dokumen ini dan dibereskan
+        # kompensasi dokumen (`_urungkan` menggabung potongan ke induknya); `_rollback_reserved` bawaan akan melepas
+        # potongan sebagai roll tersendiri.
+        try:
+            dipegang = await roll_service.reserve_specific_rolls(baris, ref, qty_places=4, rollback=False)
+        except HTTPException as exc:
+            raise await _pesan_tolak_reservasi(isi, eid, doc["id"], exc) from exc
     await _detak(doc["id"], tok)
     baris_roll = {ln["roll_id"] for ln in isi["lines"]}
     pelaku = _aktor(actor)
@@ -462,8 +532,8 @@ async def _kerja(doc: Dict[str, Any], isi: Dict[str, Any], tok: str, pulih: bool
         segmen.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
         await _detak(doc["id"], tok)
     tanda = "delivered_at" if akhir == "delivered" else "consumed_at"
-    belum = [r["id"] for r in dipegang if r.get("status") != akhir]
-    if belum:   # SATU transisi untuk semua roll dokumen (B-4: reserved → status akhir tujuan)
+    belum = [r["id"] for r in dipegang if r.get("status") not in STATUS_KELUAR]
+    if belum:   # SATU transisi untuk semua roll dokumen yang belum keluar (B-4: reserved → status akhir tujuan)
         await rs.transition(
             belum, akhir, from_="reserved", reason=f"Barang Keluar Manual {doc['number']} — {isi['tujuan_label']}",
             actor=pelaku["name"], action=SOURCE, ref=ref, extra_filter={"reserved_ref.id": doc["id"]},
@@ -476,6 +546,13 @@ async def _kerja(doc: Dict[str, Any], isi: Dict[str, Any], tok: str, pulih: bool
                                                       "reserved_ref.id": doc["id"], "status": akhir})
     if keluar != len(dipegang):
         raise _galat(409, "ROLL_BERUBAH", "Sebagian roll berubah bersamaan saat dikeluarkan — muat ulang lalu posting lagi.")
+    if akhir == "consumed":
+        # Tinjauan 1 temuan 7 — roll yang habis TERPAKAI (pemakaian internal / rusak) tidak kembali ke rak: tagnya dicabut
+        # seperti roll yang habis lewat opname. `delivered` mengikuti kirim SO (`ship_order_rolls`/POD: tag tetap pada
+        # roll, gerbang U300 menilai status roll). Idempoten (hanya tag hidup) — aman diulang saat lanjutan.
+        from services.stock_count_roll_service import retire_tags_of_roll
+        for r in dipegang:
+            await retire_tags_of_roll(r["id"], f"Barang Keluar Manual {doc['number']} — {isi['tujuan_label']}")
     for p, w, o in sorted(segmen):
         await roll_service.rebuild_balance(p, w, o)
     return {**isi, "issued": issued, "parents_needing_label": sorted(set(induk)), "total_rolls": len(issued),
@@ -496,35 +573,69 @@ async def post(issue_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
 
 # ── Kompensasi ───────────────────────────────────────────────────────────────────────────────────────────────────────
 async def _gabung_ke_induk(anak: Dict[str, Any], issue_id: str) -> bool:
-    """Batalkan potongan milik posting yang gagal: panjang anak dikembalikan ke induknya lalu anak dihapus. Hanya bila
-    induk masih `available` tanpa pegangan dan anak belum tersentuh (dipegang dokumen ini, tanpa tag, tanpa mutasi lain).
-    Idempoten (`merged_children` di induk); False = tidak bisa digabung (anak dibiarkan, dilepas sebagai roll sendiri)."""
+    """Batalkan SATU potongan milik posting yang gagal sebelum roll keluar: anak dihapus, panjang (dan berat perkiraan)
+    kembali ke induk. → True = tergabung; False = tidak bisa digabung (anak dibiarkan → dilepas sebagai roll tersendiri).
+
+    Ini kebalikan TANPA MUTASI yang DISENGAJA dari potong TANPA MUTASI: CUT `reserve_specific_rolls` menulis induk − q dan
+    anak q tanpa baris mutasi (keduanya fisik di gudang, Σ panjang tetap); gabung menulis anak dihapus dan induk + q, juga
+    tanpa mutasi → Σ panjang dan Σ mutasi = Σ fisik tetap. Mutasi `manual_issue` anak sudah dihapus `_urungkan` lebih dulu.
+
+    Urutan aman (tinjauan 1 temuan 4):
+      1. anak DIPEGANG lebih dulu lewat CAS — masih `reserved` milik dokumen ini, anak induk ini, tanpa tag, belum
+         dipegang penggabung lain (`merge_into`). Anak yang punya baris `rfid_tags` apa pun (mis. `pending_print` dari
+         tugas cetak) atau mutasi lain tidak digabung (menghapusnya meninggalkan tag/mutasi yatim);
+      2. induk ditambah — CAS induk `available` tanpa pegangan, idempoten per anak (`merged_children`); berat, ukuran kg
+         kedua, `weight_split_children`, dan `weight_estimated` dikembalikan bila induk dikurangi untuk anak ini. Induk
+         sudah dipakai → pegangan anak dilepas, tidak ada yang berubah;
+      3. anak dihapus (hanya yang dipegang langkah 1). Proses mati di antara 2 dan 3: diulang → induk sudah memuat anak →
+         tinggal hapus."""
     from services.roll_service import NO_LENGTH_RESERVED
-    if anak.get("rfid_tag_id") or await db.inventory_movements.count_documents({"roll_id": anak["id"]}):
+    induk_id = anak.get("parent_roll_id")
+    if not induk_id:
         return False
-    L, Li = float(anak.get("length_remaining") or 0), float(anak.get("length_initial") or 0)
-    prov = anak.get("weight_provenance") or {}
-    cw = float(anak.get("weight_kg") or 0) if prov.get("from_roll_id") == anak.get("parent_roll_id") else 0.0
+    if await db.inventory_rolls.find_one({"id": induk_id, "merged_children": anak["id"]}, {"_id": 1}):
+        await db.inventory_rolls.delete_one({"id": anak["id"], "merge_into": induk_id})
+        return True
+    if await db.rfid_tags.find_one({"roll_id": anak["id"]}, {"_id": 1}) or \
+            await db.inventory_movements.find_one({"roll_id": anak["id"]}, {"_id": 1}):
+        return False
+    pegang = await db.inventory_rolls.find_one_and_update(
+        {"id": anak["id"], "status": "reserved", "reserved_ref.id": issue_id, "parent_roll_id": induk_id,
+         "rfid_tag_id": None, "merge_into": {"$in": [None, induk_id]}},
+        {"$set": {"merge_into": induk_id, "updated_at": now_iso()}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not pegang:
+        return False
+    L, Li = float(pegang.get("length_remaining") or 0), float(pegang.get("length_initial") or 0)
+    saring: Dict[str, Any] = {"id": induk_id, "status": "available", "reserved_ref": None,
+                              "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
+                              "merged_children": {"$ne": anak["id"]}}
     tahap: Dict[str, Any] = {
         "length_remaining": {"$round": [{"$add": ["$length_remaining", L]}, 4]},
         "length_initial": {"$round": [{"$add": ["$length_initial", Li]}, 4]},
         "merged_children": {"$concatArrays": [{"$ifNull": ["$merged_children", []]}, [anak["id"]]]},
         "updated_at": now_iso()}
-    if cw > 0:
+    prov = pegang.get("weight_provenance") or {}
+    cw = float(pegang.get("weight_kg") or 0) if prov.get("from_roll_id") == induk_id else 0.0
+    ind = await db.inventory_rolls.find_one({"id": induk_id}, {"_id": 0, "secondary_measures": 1,
+                                                                "weight_split_children": 1}) or {}
+    if cw > 0 and anak["id"] in (ind.get("weight_split_children") or []):
+        # kebalikan `roll_service.apply_parent_split_weight` untuk anak ini
+        sisa = {"$filter": {"input": {"$ifNull": ["$weight_split_children", []]}, "as": "c",
+                            "cond": {"$ne": ["$$c", anak["id"]]}}}
+        saring["weight_split_children"] = anak["id"]
         tahap["weight_kg"] = {"$round": [{"$add": [{"$ifNull": ["$weight_kg", 0]}, cw]}, 3]}
-        tahap["weight_split_children"] = {"$filter": {"input": {"$ifNull": ["$weight_split_children", []]},
-                                                      "as": "c", "cond": {"$ne": ["$$c", anak["id"]]}}}
-    sudah = await db.inventory_rolls.find_one({"id": anak.get("parent_roll_id"), "merged_children": anak["id"]},
-                                              {"_id": 1})
-    if not sudah:
-        res = await db.inventory_rolls.update_one(
-            {"id": anak.get("parent_roll_id"), "status": "available", "reserved_ref": None,
-             "length_reserved": NO_LENGTH_RESERVED, "active_movement": None, "merged_children": {"$ne": anak["id"]}},
-            [{"$set": tahap}])
-        if not res.modified_count:
-            return False
-    d = await db.inventory_rolls.delete_one({"id": anak["id"], "status": "reserved", "reserved_ref.id": issue_id,
-                                             "rfid_tag_id": None})
+        tahap["weight_split_children"] = sisa
+        tahap["weight_estimated"] = {"$gt": [{"$size": sisa}, 0]}
+        if isinstance(ind.get("secondary_measures"), dict) and "kg" in ind["secondary_measures"]:
+            tahap["secondary_measures.kg"] = {"$round": [{"$add": [{"$ifNull": ["$secondary_measures.kg", 0]}, cw]}, 3]}
+    res = await db.inventory_rolls.update_one(saring, [{"$set": tahap}])
+    if not res.modified_count:
+        await db.inventory_rolls.update_one({"id": anak["id"], "merge_into": induk_id}, {"$unset": {"merge_into": ""}})
+        return False
+    d = await db.inventory_rolls.delete_one({"id": anak["id"], "merge_into": induk_id})
+    if not d.deleted_count:   # tidak terjadi: hanya langkah 1 yang memasang `merge_into`
+        logger.error("[bkl] potongan %s sudah digabung ke induk %s tetapi tidak terhapus", anak["id"], induk_id)
     return bool(d.deleted_count)
 
 
@@ -553,16 +664,22 @@ async def _urungkan(doc: Dict[str, Any], tok: str) -> List[Dict[str, Any]]:
 async def _kompensasi(doc: Dict[str, Any], tok: str, *, akhir: Dict[str, Any],
                       isi: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Batalkan posting milik token `tok` (dokumen masih `posting` dengan token itu; selain itu tidak disentuh). Roll yang
-    sudah berstatus keluar → tidak dibalik: `posting_failed` + error menyebut rollnya (posting ulang menyelesaikan)."""
+    sudah berstatus keluar → tidak dibalik: `posting_failed` + error menyebut rollnya (posting ulang menyelesaikan;
+    lanjutan yang gagal keras — `_pastikan_cakupan` — menulis sebabnya sebagai error)."""
     if not await _masih_milik(doc["id"], tok):
         return {"diabaikan": True, "tertahan": []}
     keluar = [r for r in await _milik(doc["id"]) if r.get("status") in STATUS_KELUAR]
     if keluar:
         nos = [r.get("roll_no") or r["id"] for r in keluar]
-        lagi = f" (+{len(nos) - 10} roll lain)" if len(nos) > 10 else ""
-        pesan = (f"Posting terhenti sesudah roll {', '.join(nos[:10])}{lagi} tercatat keluar — status keluar tidak bisa "
-                 "dibalik, jadi dokumen tidak dikembalikan ke draf. Tekan Posting lagi untuk menyelesaikan dokumen ini.")
-        await dpc.tandai_tertahan(COLL, doc["id"], tok, pesan=pesan, ids=[r["id"] for r in keluar])
+        daftar = ", ".join(nos[:10]) + (f" (+{len(nos) - 10} roll lain)" if len(nos) > 10 else "")
+        keras = (isi or {}).get("_gagal_keras")
+        if keras:
+            pesan = f"Roll {daftar} sudah tercatat keluar dan tidak dibalik."
+            await dpc.tandai_tertahan(COLL, doc["id"], tok, pesan=f"{keras} {pesan}", ids=[r["id"] for r in keluar])
+        else:
+            pesan = (f"Posting terhenti sesudah roll {daftar} tercatat keluar — status keluar tidak bisa dibalik, jadi "
+                     "dokumen tidak dikembalikan ke draf. Tekan Posting lagi untuk menyelesaikan dokumen ini.")
+            await dpc.tandai_tertahan(COLL, doc["id"], tok, pesan=pesan, ids=[r["id"] for r in keluar])
         return {"tertahan": nos, "pesan": pesan}
     try:
         gagal = await _urungkan(doc, tok)

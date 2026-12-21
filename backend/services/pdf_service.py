@@ -101,10 +101,25 @@ def _token_re():
     return _TOKEN_RE
 
 
+def template_type(doc_type: str) -> str:
+    """ADAPTASI P1b (K-75 "bukan templat baru") — jenis cetak yang MEMINJAM templat jenis lain (`DOC_REGISTRY[jenis]
+    ["template_of"]`, mis. Surat Jalan Barang Keluar Manual → `shipment`): naskah, kop, tanda tangan, tampil/sembunyi, dan
+    token jenisnya dibaca dari jenis itu. Jenis peminjam tidak tampil dan tidak bisa disimpan sendiri di Desainer PDF.
+    Jenis lain → dirinya sendiri."""
+    return (DOC_REGISTRY.get(doc_type or "") or {}).get("template_of") or doc_type
+
+
+def not_printable_reason(doc_type: str, source: dict | None) -> str:
+    """Kalimat penolakan cetak dari kait registri `printable` (mis. BKL hanya `posted`); "" = boleh dicetak."""
+    hook = (DOC_REGISTRY.get(doc_type or "") or {}).get("printable")
+    return (hook(source) or "") if hook and source else ""
+
+
 def jenis_tokens(doc_type: str) -> dict:
     """G3-D (N3 §3.5 butir 3) — token milik SATU jenis dokumen: `{nama: {"label", "meta"}}` dari baris registri. Nilainya diambil dari
-    baris info (`meta`) dokumen yang sama dengan yang tercetak. Jenis tanpa token / `__default__` / kosong → {}."""
-    return dict((DOC_REGISTRY.get(doc_type or "") or {}).get("tokens") or {})
+    baris info (`meta`) dokumen yang sama dengan yang tercetak. Jenis tanpa token / `__default__` / kosong → {}. Jenis peminjam
+    templat (`template_type`) memakai token jenis pemilik templatnya."""
+    return dict((DOC_REGISTRY.get(template_type(doc_type)) or {}).get("tokens") or {})
 
 
 def unknown_tokens(text: str, doc_type: str = "") -> list:
@@ -215,7 +230,8 @@ async def _default_effective() -> dict:
 
 
 async def _group_cfg(doc_type: str) -> dict:
-    """Hasil lapisan grup saja (tanpa PT): bawaan kode → `__default__` → jenis dokumen."""
+    """Hasil lapisan grup saja (tanpa PT): bawaan kode → `__default__` → jenis dokumen (pemilik templat, `template_type`)."""
+    doc_type = template_type(doc_type)
     cfg = await _default_effective()
     if doc_type != DEFAULT_CODE:
         row = await _layer_row(doc_type)
@@ -239,7 +255,8 @@ async def get_template_cfg(doc_type: str, entity_id: str | None = None) -> dict:
     """Konfigurasi EFEKTIF. Tanpa `entity_id` = hasil grup (perilaku sebelum KP-T6).
 
     KP-T6 (`ASUMSI` spesifikasi) — `__default__` PT di atas jenis dokumen grup: PT yang menetapkan kota sekali untuk
-    semua dokumennya tidak tertimpa aturan grup per jenis dokumen."""
+    semua dokumennya tidak tertimpa aturan grup per jenis dokumen. Jenis peminjam templat → templat pemiliknya."""
+    doc_type = template_type(doc_type)
     return await _with_pt_layers(await _group_cfg(doc_type), doc_type, entity_id)
 
 
@@ -251,7 +268,7 @@ async def _with_pt_layers(cfg: dict, doc_type: str, entity_id: str | None) -> di
     """Terapkan lapisan `__default__` PT lalu jenis dokumen PT di atas `cfg` (tanpa PT: `cfg` apa adanya)."""
     if _is_group(entity_id):
         return cfg
-    for dt in _pt_layer_types(doc_type):
+    for dt in _pt_layer_types(template_type(doc_type)):
         row = await _layer_row(dt, entity_id)
         if isinstance(row.get("config"), dict):
             cfg = merge_cfg(cfg, _pt_only(row["config"]))
@@ -261,14 +278,14 @@ async def _with_pt_layers(cfg: dict, doc_type: str, entity_id: str | None) -> di
 async def pt_override_keys(doc_type: str, entity_id: str) -> list:
     """Kunci yang ditimpa PT untuk jenis dokumen ini (lapisan `__default__` PT + jenis PT)."""
     keys: set = set()
-    for dt in _pt_layer_types(doc_type):
+    for dt in _pt_layer_types(template_type(doc_type)):
         row = await _layer_row(dt, entity_id, {"_id": 0, "config": 1})
         keys |= set(_pt_only(row.get("config") or {}))
     return sorted(keys)
 
 
 async def template_meta(doc_type: str, entity_id: str | None = None) -> dict:
-    row = await _layer_row(doc_type, entity_id)
+    row = await _layer_row(template_type(doc_type), entity_id)
     return {"customized": bool(row), "version": row.get("version") or 0,
             "updated_at": row.get("updated_at") or "", "updated_by": row.get("updated_by") or "",
             "override_keys": sorted((row.get("config") or {}).keys())}
@@ -291,6 +308,7 @@ async def save_template_cfg(doc_type: str, config: dict, actor: str = "", entity
     lain yang dikirim dengan nilai SAMA dengan aturan semua PT dibuang diam-diam (layar mengirim konfigurasi penuh);
     yang nilainya BERBEDA → `ValueError` "Bagian ini hanya bisa diatur untuk semua PT: …"."""
     from core_utils import now_iso
+    assert_own_template(doc_type)
     clean = _clean_cfg(config)
     _assert_known_tokens(clean, doc_type)
     group = _is_group(entity_id)
@@ -317,8 +335,17 @@ async def save_template_cfg(doc_type: str, config: dict, actor: str = "", entity
     return await get_template_cfg(doc_type, None if group else scope)
 
 
+def assert_own_template(doc_type: str) -> None:
+    """Jenis peminjam templat tidak punya lapisan sendiri → `ValueError` (400 di layar) yang menunjuk templat pemiliknya."""
+    milik = template_type(doc_type)
+    if milik != doc_type:
+        raise ValueError(f"{(DOC_REGISTRY.get(doc_type) or {}).get('label') or doc_type} memakai templat "
+                         f"{(DOC_REGISTRY.get(milik) or {}).get('label') or milik} — ubah templat itu.")
+
+
 async def reset_template_cfg(doc_type: str, entity_id: str | None = GROUP_SCOPE) -> dict:
     """Buang lapisan itu saja (grup ATAU satu PT); dokumen yang sudah terbit tidak berubah."""
+    assert_own_template(doc_type)
     await db.pdf_templates.delete_many(_layer_filter(doc_type, entity_id))
     return await get_template_cfg(doc_type, None if _is_group(entity_id) else entity_id)
 
@@ -331,6 +358,8 @@ async def list_templates() -> list:
             "module": "__default__", "customized": DEFAULT_CODE in rows,
             **{k: (rows.get(DEFAULT_CODE) or {}).get(k) for k in ("version", "updated_at", "updated_by")}}]
     for k, v in DOC_REGISTRY.items():
+        if template_type(k) != k:   # peminjam templat (mis. SJ Barang Keluar Manual → Surat Jalan): bukan templat sendiri
+            continue
         r = rows.get(k) or {}
         out.append({"doc_type": k, "label": v["label"], "module": v["module"],
                     "esignable": v.get("esignable", False), "customized": k in rows,
@@ -715,6 +744,9 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
     # G1-fix (Z-M2) — SJ dicetak lewat id anggota (kartu Jejak Dokumen) = SJ kepala: blok tanda tangan & rujukan kepala.
     source = await canonical_source(doc_type, source)
     source_id = source.get("id") or source_id
+    alasan = not_printable_reason(doc_type, source)   # ADAPTASI P1b — mis. BKL belum diposting
+    if alasan:
+        raise ValueError(alasan)
     eid = entity_id or source.get("entity_id")
     # FASE G-0 — `finance.base_currency` kini benar-benar dipakai: seluruh nominal pada
     # dokumen cetak (invoice, surat jalan, PO) mengikuti mata uang pembukuan entitas.

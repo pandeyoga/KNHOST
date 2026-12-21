@@ -16,7 +16,8 @@ Urutan `jalankan` (posting satu dokumen di koleksi `coll`):
      tertahan → `POSTING_TERHENTI` (status galat asli / 500) menyebut butir yang dibiarkan; HTTPException → apa adanya;
      lain → 500 `kode_gagal`.
 Posting tanpa detak lebih dari `KLAIM_BASI_MENIT` (proses mati tanpa kompensasi) atau bertanda `posting_failed`
-(kompensasi tertahan) boleh diambil alih `post` / `cancel` berikutnya.
+(kompensasi tertahan) boleh diambil alih `post` / `cancel` berikutnya. `batalkan` = alur batal yang sama untuk kedua
+dokumen (draf langsung; posting tertinggal diambil alih lalu dikompensasi); `nama_gudang` = nama gudang layar daftar/rincian.
 """
 from __future__ import annotations
 
@@ -111,6 +112,15 @@ def petunjuk_posting(doc: Dict[str, Any], *, sebab_tertahan: str, ulang: str) ->
             f"{ulang}.")
 
 
+async def nama_gudang(ids: Any) -> Dict[str, str]:
+    """id gudang → nama (kode bila tanpa nama), satu kueri untuk satu halaman daftar / satu rincian."""
+    ids = sorted({i for i in ids if i})
+    if not ids:
+        return {}
+    return {w["id"]: w.get("name") or w.get("code") or "" async for w in db.warehouses.find(
+        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "code": 1})}
+
+
 # ── Klaim, detak, ambil alih ─────────────────────────────────────────────────────────────────────────────────────────
 async def klaim_draf(coll: str, doc_id: str, actor: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
     """CAS `draft` → `posting` + token baru. → (dokumen sesudah klaim | None bila kalah, token)."""
@@ -196,6 +206,36 @@ async def tandai_tertahan(coll: str, doc_id: str, tok: str, *, pesan: str, ids: 
     await db[coll].update_one({"id": doc_id, "status": "posting", "posting_token": tok},
                               {"$set": {"posting_failed": True, "error": pesan, "error_at": now_iso(),
                                         "rolls_tertahan": list(ids), "updated_at": now_iso()}})
+
+
+# ── Batal (draf, atau posting yang tertinggal) ───────────────────────────────────────────────────────────────────────
+async def batalkan(*, coll: str, doc_id: str, reason: str, actor: Dict[str, Any],
+                   muat: Callable[[str], Awaitable[Dict[str, Any]]],
+                   kompensasi: Callable[..., Awaitable[Dict[str, Any]]],
+                   petunjuk: Callable[[Dict[str, Any]], str], kode_tertahan: str,
+                   ambil: Optional[Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[Tuple[Dict[str, Any], str]]]] = None,
+                   log: Optional[logging.Logger] = None, tag: str = "posting") -> Dict[str, Any]:
+    """Batalkan draf (CAS `draft` → `cancelled`). Posting yang tertinggal (`bisa_diambil_alih`) juga boleh: diambil
+    alih, `kompensasi(doc, tok, akhir=<cancelled>)` terlindung, lalu `cancelled`. Kompensasi tertahan (butir yang sudah
+    dipakai/keluar dibiarkan) → 409 `kode_tertahan` (selesaikan dengan Posting); token hilang → 409 `SUDAH_DIPOSTING`."""
+    akhir = {"status": "cancelled", "cancelled_by": aktor(actor), "cancelled_at": now_iso(),
+             "cancel_reason": (reason or "").strip(), "updated_at": now_iso()}
+    doc = await db[coll].find_one_and_update({"id": doc_id, "status": "draft"}, {"$set": akhir}, projection={"_id": 0},
+                                             return_document=ReturnDocument.AFTER)
+    if doc:
+        return doc
+    cur = await muat(doc_id)
+    if not bisa_diambil_alih(cur):
+        raise galat(409, "BUKAN_DRAF", "Hanya draf yang bisa dibatalkan — dokumen ini "
+                                       f"{STATUS_LABEL.get(cur.get('status'), cur.get('status'))}. "
+                                       f"{petunjuk(cur)}".strip())
+    klaimed, tok = await (ambil(cur, actor) if ambil else ambil_alih(coll, cur, actor))
+    hasil = await terlindung(kompensasi(klaimed, tok, akhir=akhir), log=log, tag=tag)
+    if hasil.get("diabaikan"):
+        raise galat(409, "SUDAH_DIPOSTING", "Dokumen ini baru saja diambil alih / diposting proses lain — muat ulang.")
+    if hasil.get("tertahan"):
+        raise galat(409, kode_tertahan, hasil["pesan"])
+    return await muat(doc_id)
 
 
 # ── Orkestrasi satu posting ──────────────────────────────────────────────────────────────────────────────────────────

@@ -145,6 +145,9 @@ async def render_document(doc_type: str, source_id: str, request: Request,
         raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")
     assert_entity_access(source, reg["collection"], ctx)
     await svc.assert_doc_scope(user, doc_type, source)   # G1-fix Z-I4/Z-I5 — lokasi manifest, "pesanan saya"
+    alasan = svc.not_printable_reason(doc_type, source)   # ADAPTASI P1b — mis. surat jalan BKL hanya sesudah posting
+    if alasan:
+        raise HTTPException(status_code=409, detail=alasan)
     # KP-T6 (N1) — kop = PT pemilik dokumen; `entity_id` permintaan hanya untuk dokumen tanpa PT (koleksi bersama) dan
     # harus dalam penugasan pengguna. Dulu `entity_id` mentah bisa mencetak dokumen PT A dengan kop & tanda tangan PT B.
     eid = source.get("entity_id") if source.get("entity_id") not in (None, "", "all") else None
@@ -206,6 +209,8 @@ async def list_documents(doc_type: str, request: Request,
     rows = await db[coll].find(query, {"_id": 0}).sort("created_at", -1).to_list(int(limit))
     if reg.get("list_rows"):   # G1-E — jenis yang satu barisnya gabungan dokumen (Surat Jalan per nomor SJ)
         rows = await reg["list_rows"](rows, db)
+    if reg.get("printable"):   # ADAPTASI P1b — hanya dokumen yang boleh dicetak (BKL `posted`)
+        rows = [r for r in rows if not svc.not_printable_reason(doc_type, r)]
     ids = [r.get("id") for r in rows if r.get("id")]
 
     sig_rows = await db.document_signatures.find(
@@ -306,7 +311,10 @@ async def reset_template(doc_type: str, request: Request, entity_id: str = Query
     actor = await require_permission(request, "pdf_template", "manage")
     _known(doc_type)
     scope = await _layer_scope(request, entity_id)
-    await svc.reset_template_cfg(doc_type, entity_id=scope)
+    try:
+        await svc.reset_template_cfg(doc_type, entity_id=scope)
+    except ValueError as e:   # ADAPTASI P1b — jenis peminjam templat tidak punya lapisan sendiri
+        raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "pdf_template_reset", "pdf_templates", doc_type, {"scope": scope},
                 scope_entity_id="" if scope == svc.GROUP_SCOPE else scope)
     return await _template_out(doc_type, scope)

@@ -115,10 +115,12 @@ async def list_manual_issues(request: Request, status: str = "", warehouse_id: s
 @router.get("/inventory/manual-issues/roll-lookup")
 async def manual_issue_roll_lookup(request: Request, code: str = Query(..., min_length=1, max_length=200),
                                    warehouse_id: str = "") -> Dict[str, Any]:
-    """Pindai/ketik roll untuk baris BKL (nomor roll = isi QR label, atau EPC tag) → roll + `tersedia`/`alasan`."""
+    """Pindai/ketik roll untuk baris BKL (nomor roll = isi QR label, atau EPC tag) → roll + `tersedia`/`alasan`.
+    Tampilan "Semua PT" mencari di semua PT penugasan pengguna; selain itu PT aktif saja."""
     await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
-    return await svc.roll_lookup(code, entity_id=ctx.active_entity_id, warehouse_ids=ctx.warehouse_ids,
+    pts = list(ctx.allowed_entity_ids) if ctx.view_all else [ctx.active_entity_id]
+    return await svc.roll_lookup(code, entity_ids=pts, warehouse_ids=ctx.warehouse_ids,
                                  warehouse_id=warehouse_id.strip())
 
 
