@@ -704,6 +704,16 @@ async def test_preview_cetak_sumber_bmm(klien, h, bmm_diposting):
     assert all(x["lot"] == "LOT 7" for x in p["rows"])   # label mencetak lot persis (dye_lot, B-2)
     r = await klien.post("/api/rfid/print-jobs/preview", headers=h, json={"source": "manual_receipt:bmm_tidak_ada"})
     assert r.status_code == 200 and r.json()["can_create"] is False
+    # uji pakai T3 — rincian BMM: roll baru "belum dicetak"; sesudah job cetak dibuat → "menunggu cetak (PJ…)", BUKAN
+    # "sudah ada tag" (tag sudah terbentuk tetapi label masih antre) — keputusan cetak yang sama dengan rencana cetak
+    sebelum = (await klien.get(f"{URL}/{d['id']}", headers=h)).json()
+    assert {x["label_state"] for x in sebelum["rolls"]} == {"none"}, sebelum["rolls"]
+    c = await klien.post("/api/rfid/print-jobs", headers=h, json={
+        "roll_ids": d["roll_ids"], "kind": "rfid_tag", "source": f"manual_receipt:{d['id']}"})
+    assert c.status_code == 200, c.text
+    sesudah = (await klien.get(f"{URL}/{d['id']}", headers=h)).json()
+    assert all(x["rfid_tag_id"] for x in sesudah["rolls"]), sesudah["rolls"]
+    assert [(x["label_state"], x["label_job"]) for x in sesudah["rolls"]] == [("queued", c.json()["job_number"])] * 2
     # posting melahirkan roll belum bertag → daftar Tulis Tag C5 & web ikut seketika (topik `rfid`)
     from services.live_topics import topics_for
     assert topics_for("/api/inventory/manual-receipts/bmm_0123456789ab/post") == ["inventory", "rfid"]

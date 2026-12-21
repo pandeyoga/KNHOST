@@ -278,6 +278,24 @@ test("jumlah label = roll fisik, panjang > 0, belum ber-tag; tanpa izin pindai =
   expect(teks("print-rfid-disabled-reason")).toContain("butuh izin pindai gudang");
 });
 
+test("uji pakai T3: label masih antre di job cetak → 'Label menunggu cetak (PJ…)', bukan 'Sudah ada tag'", async () => {
+  const rolls = [{ ...ROLL(1), rfid_tag_id: "tag1", label_state: "queued", label_job: "PJ-2612-0007" },
+    { ...ROLL(2), rfid_tag_id: "tag2", label_state: "tagged" }, { ...ROLL(3), label_state: "none" },
+    { ...ROLL(4), rfid_tag_id: "tag4", label_state: "unprinted" }];
+  rute({
+    "/api/inventory/manual-receipts/bmm1": () => ok({ ...POSTED, rolls }),
+    "/api/inventory/manual-receipts": () => ok({ items: [{ ...BARIS_DAFTAR, status: "posted" }], total: 1, skip: 0, limit: 50,
+      truncated: false, petunjuk: PETUNJUK }),
+  });
+  await mount(<ManualReceiptList user={USER} selectedEntity="ent_ksc" warehouses={WH} products={PRODUCTS} />);
+  await klik(q("bmm-row-bmm1"));
+  expect(teks("bmm-detail-roll-label-r1")).toBe("Label menunggu cetak (PJ-2612-0007)");
+  expect(teks("bmm-detail-roll-label-r1")).not.toContain("Sudah ada tag");
+  expect(teks("bmm-detail-roll-label-r2")).toBe("Sudah ada tag");
+  expect(teks("bmm-detail-roll-label-r3")).toBe("Belum dicetak");
+  expect(teks("bmm-detail-roll-label-r4")).toBe("Tag ada, label belum tercetak");
+});
+
 test("HPP rupiah \"45.000\" = 45000 (MoneyInput); input cepat \"3 roll x 52,5 yd\"; ubah draf mempertahankan supplier_id",
   async () => {
     const PENUH = { ...USER, permissions: { ...USER.permissions, costing: ["view"] } };

@@ -14,7 +14,7 @@ from typing import Any, Dict
 
 import pytest
 
-from pembantu_prn import gudang, larik_tapis, roll, uid
+from pembantu_prn import gudang, larik_tapis, printer, roll, uid
 
 KSC = "ent_ksc"
 PT_BMM = "ent_kanda"
@@ -192,3 +192,18 @@ async def test_roll_bmm_sungguhan_membawa_nomor_bmm(db, klien, kepala_admin, ses
     for rid in doc["roll_ids"]:
         assert rows[rid]["source_key"] == f"manual_receipt:{doc['id']}"
         assert rows[rid]["source_label"] == doc["number"] and doc["number"].startswith("BMM-")
+
+
+# ── Uji pakai T4 (21 Des): jam yang dilihat staf di dialog cetak = WIB, bukan UTC ────────────────────────────────────
+async def test_uji_pakai_printer_mati_terakhir_terlihat_wib(db):
+    """"Connector printer tidak aktif (terakhir terlihat …)" memakai jam WIB berformat layar (`formatDateTime`):
+    detak 12.06 UTC = 19.06 WIB; detak lewat tengah malam UTC tetap tanggal WIB yang benar. Tidak ada kata UTC."""
+    from services import rfid_print_plan as plan
+    wh = await gudang(db)
+    await printer(db, wh, last_heartbeat="2026-12-20T12:06:30+00:00")
+    pr = await plan.printer_readiness(wh)
+    assert pr["state"] == "offline", pr
+    assert "terakhir terlihat 20 Des 2026, 19.06 WIB" in pr["warning"] and "UTC" not in pr["warning"], pr["warning"]
+    assert plan.waktu_wib("2026-12-31T18:30:00Z") == "01 Jan 2027, 01.30 WIB"
+    assert plan.waktu_wib("2026-12-20T12:06:00") == "20 Des 2026, 19.06 WIB"   # tanpa zona = UTC tersimpan
+    assert plan.waktu_wib("bukan waktu") == ""

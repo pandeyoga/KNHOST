@@ -219,9 +219,29 @@ async def tampil(doc: Dict[str, Any]) -> Dict[str, Any]:
             {"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "dye_lot": 1,
                                    "length_remaining": 1, "unit": 1, "status": 1, "bin_code": 1, "rfid_tag_id": 1})}
         out["rolls"] = [found[i] for i in ids if i in found]
+        await _keadaan_label(out["rolls"])
     else:
         out["rolls"] = []
     return out
+
+
+#: uji pakai T3 — keadaan label RFID roll di rincian BMM, dari keputusan cetak yang SAMA dengan rencana cetak
+#: (`rfid_print_plan.classify`): antre di job cetak → "menunggu cetak (PJ…)"; tag ada tapi label belum tercetak →
+#: "belum tercetak"; tanpa tag → "belum dicetak"; selain itu (chip/label terbukti, roll sudah keluar ber-tag) → ber-tag.
+_KEADAAN_LABEL = {"di_antrean": "queued", "tag_belum_chip": "unprinted", "tanpa_tag": "none", "tautan_basi": "none"}
+
+
+async def _keadaan_label(rolls: List[Dict[str, Any]]) -> None:
+    from services import rfid_print_plan as rpp
+    keputusan = {k["roll_id"]: k for k in await rpp.classify(rolls)}
+    for r in rolls:
+        k = keputusan.get(r["id"]) or {}
+        state = _KEADAAN_LABEL.get(k.get("code") or "")
+        if not state:   # bukan stok lagi / chip terbukti / EPC luar …: menurut ada-tidaknya tag
+            state = "tagged" if r.get("rfid_tag_id") else "none"
+        r["label_state"] = state
+        if state == "queued":
+            r["label_job"] = k.get("job_number") or ""
 
 
 # ── Tulis draf ───────────────────────────────────────────────────────────────────────────────────────────────────────

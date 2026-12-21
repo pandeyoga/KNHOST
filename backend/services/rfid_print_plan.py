@@ -58,6 +58,21 @@ SOURCE_FIXED = {"retag": "Ganti tag", "reprint": "Cetak ulang", "text_reprint": 
                 "rfid_screen": "Tag RFID › Cetak & Verifikasi"}
 
 
+#: nama bulan pendek = `utils/formatters.formatDateTime` layar (id-ID)
+_BULAN = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+
+
+def waktu_wib(iso: Any) -> str:
+    """Uji pakai T4 — stempel ISO (UTC tersimpan) → kalimat staf berzona WIB, format sama dengan `formatDateTime` layar:
+    '2026-12-20T12:06:00+00:00' → '20 Des 2026, 19.06 WIB'. Tanpa zona dibaca UTC; tak terbaca → ''."""
+    try:
+        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return ""
+    w = (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone(timedelta(hours=7)))
+    return f"{w:%d} {_BULAN[w.month - 1]} {w.year}, {w:%H.%M} WIB"
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -442,6 +457,7 @@ async def classify(rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             skip("bukan_stok", f"Roll tidak lagi stok fisik (status {r.get('status') or '-'}) — tidak dicetak.")
         elif r["id"] in busy:
             skip("di_antrean", f"Masih di antrean / tinjauan cetak {busy[r['id']]} — selesaikan job itu dulu.")
+            row["job_number"] = busy[r["id"]]   # uji pakai T3 — layar rincian dokumen menyebut job antreannya
         elif not r.get("rfid_tag_id"):
             row.update(action="new_epc", code="tanpa_tag", reason=ACTION_LABEL["new_epc"])
         elif not tag:
@@ -538,7 +554,7 @@ async def printer_readiness(warehouse_id: Optional[str], kind: str = "rfid_tag")
     elif not online:
         last = max((p["last_heartbeat"] or "" for p in capable), default="")
         state = "offline"
-        warning = ("Connector printer tidak aktif" + (f" (terakhir terlihat {last[:16].replace('T', ' ')} UTC)" if last
+        warning = ("Connector printer tidak aktif" + (f" (terakhir terlihat {waktu_wib(last) or 'tidak terbaca'})" if last
                                                       else " (belum pernah terlihat)")
                    + " — label menunggu sampai connector di PC gudang menyala.")
     elif not ready:

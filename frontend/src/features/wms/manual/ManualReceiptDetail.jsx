@@ -42,6 +42,17 @@ export function Bagian({ title, right, testId, children }) {
   );
 }
 
+/** Uji pakai T3 — keadaan label RFID dari server (`label_state`, keputusan cetak yang sama dengan rencana cetak): tag
+ *  yang baru dibuat job cetak BUKAN "sudah ada tag" sampai labelnya tercetak. Server lama tanpa `label_state` →
+ *  ada-tidaknya tag. */
+function LabelRoll({ roll: r }) {
+  const st = r.label_state || (r.rfid_tag_id ? "tagged" : "none");
+  if (st === "queued") return <StatusBadge tone="info" icon="clock" label={`Label menunggu cetak${r.label_job ? ` (${r.label_job})` : ""}`} />;
+  if (st === "unprinted") return <StatusBadge tone="warning" icon="alert" label="Tag ada, label belum tercetak" />;
+  if (st === "tagged") return <StatusBadge tone="success" icon="check" label="Sudah ada tag" />;
+  return <StatusBadge tone="warning" icon="clock" label="Belum dicetak" />;
+}
+
 export default function ManualReceiptDetail({ id, user, onClose, onEdit, onChanged }) {
   const lihatHpp = can(user?.permissions, "costing", "view");
   const [doc, setDoc] = useState(null);
@@ -219,9 +230,7 @@ export default function ManualReceiptDetail({ id, user, onClose, onEdit, onChang
                       <td>{r.dye_lot || r.lot || "—"}</td>
                       <td className="text-right tabular-nums">{formatQty(r.length_remaining)} {r.unit}</td>
                       <td>{r.bin_code || "—"}</td>
-                      <td>{r.rfid_tag_id
-                        ? <StatusBadge tone="success" icon="check" label="Sudah ada tag" />
-                        : <StatusBadge tone="warning" icon="clock" label="Belum dicetak" />}</td>
+                      <td data-testid={`bmm-detail-roll-label-${r.id}`}><LabelRoll roll={r} /></td>
                     </tr>
                   ))}
                 </tbody>
