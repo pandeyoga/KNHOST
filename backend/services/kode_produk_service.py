@@ -517,18 +517,26 @@ async def contoh_pemakai(jenis: str, id_: str) -> str:
     return ""
 
 
+async def info_kunci(jenis: str, id_: str) -> Dict[str, Any]:
+    """Status kunci kode singkat untuk layar master (Task 3): `{terkunci, contoh, alasan}` — isian kode tampil non-aktif
+    beserta alasannya SEBELUM pengguna mencoba mengubahnya. Aturan & kalimat sama dengan `kunci_bila_dipakai` (satu
+    sumber `contoh_pemakai`). Hanya membaca."""
+    contoh = await contoh_pemakai(jenis, id_)
+    if not contoh:
+        return {"terkunci": False, "contoh": "", "alasan": ""}
+    coll, field, label, _, _ = MASTER[jenis]
+    doc = await db[coll].find_one({"id": id_}, {"_id": 0, field: 1}) or {}
+    return {"terkunci": True, "contoh": contoh,
+            "alasan": (f"{label} “{doc.get(field, '')}” sudah dipakai kode artikel {contoh}, jadi tidak bisa diubah "
+                       "lagi. Kode produk tidak berubah sesudah dibuat.")}
+
+
 async def kunci_bila_dipakai(jenis: str, id_: str) -> None:
     """Dipanggil router master SEBELUM mengubah kode singkat: sudah dipakai kode artikel → HTTP 409 `KODE_SUDAH_DIPAKAI`
     (kode tidak berubah sesudah dibuat, jadi kode singkat pembentuknya ikut terkunci)."""
-    contoh = await contoh_pemakai(jenis, id_)
-    if not contoh:
-        return
-    coll, field, label, _, _ = MASTER[jenis]
-    doc = await db[coll].find_one({"id": id_}, {"_id": 0, field: 1}) or {}
-    raise HTTPException(status_code=409, detail={
-        "code": "KODE_SUDAH_DIPAKAI",
-        "message": (f"{label} “{doc.get(field, '')}” sudah dipakai kode artikel {contoh}, jadi tidak bisa diubah lagi. "
-                    "Kode produk tidak berubah sesudah dibuat.")})
+    info = await info_kunci(jenis, id_)
+    if info["terkunci"]:
+        raise HTTPException(status_code=409, detail={"code": "KODE_SUDAH_DIPAKAI", "message": info["alasan"]})
 
 
 # ─── migrasi izin visibilitas pemasok (dipanggil bootstrap SEBELUM sync_permission_modules) ───────────────────────────

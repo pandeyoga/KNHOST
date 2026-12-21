@@ -81,9 +81,20 @@ async def list_suppliers(request: Request, entity_id: str = None, status: str = 
         if q:
             query = merge_query(query, build_search(q, ["name", "code", "pic_name", "city", "npwp", "goods_type"]))
         items, total = await fetch_page(db.suppliers, query, page, page_size, sort_field="created_at", sort_dir=-1)
+        # KODE (Task 3) — layar Master Pemasok (berhalaman) menampilkan kode singkat yang sudah dipakai sebagai terkunci.
+        # Daftar tanpa halaman (±20 pemilih pembelian, s.d. 500 baris) tidak diberi: tidak membutuhkannya.
+        await _dengan_kunci_kode(items)
         return envelope(items, total, page, page_size)
     rows = await db.suppliers.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
     return rows
+
+
+async def _dengan_kunci_kode(rows: List[Dict[str, Any]]) -> None:
+    """KODE §5.1 — `kode_singkat_kunci = {terkunci, contoh, alasan}`: kode singkat sudah dipakai kode artikel → isian di
+    layar non-aktif + alasan (aturan sama dengan penolakan 409 `KODE_SUDAH_DIPAKAI`)."""
+    from services import kode_produk_service as _kode
+    for row in rows:
+        row["kode_singkat_kunci"] = await _kode.info_kunci("pemasok", row.get("id", ""))
 
 
 _BANK_FIELDS = ("bank_name", "branch", "account_no", "account_holder", "swift_code", "currency")
@@ -178,6 +189,7 @@ async def get_supplier(supplier_id: str, request: Request) -> Dict[str, Any]:
         {"supplier_id": supplier_id}, {"_id": 0}
     ).sort("created_at", -1).to_list(50)
     sup["purchase_orders"] = pos
+    await _dengan_kunci_kode([sup])
     sup["po_count"] = len(pos)
     sup["po_total_value"] = round(sum(float(p.get("total_amount", 0) or 0) for p in pos), 2)
     return sup
@@ -273,7 +285,9 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
                                                      "dipakai pemasok lain.")) from None
     await audit(actor["name"], "supplier_updated", "supplier", supplier_id, updates,
                 before={k: sup.get(k) for k in updates})
-    return safe_doc(updated)
+    out = safe_doc(updated)
+    await _dengan_kunci_kode([out])
+    return out
 
 
 @router.delete("/suppliers/{supplier_id}")

@@ -155,7 +155,7 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
     <div className="text-xs font-semibold"><span data-testid="spec-family-label">Induk produk</span>
       <KNSelect data-testid="spec-family-select" aria-label="Induk produk" className="field mt-1" searchable
         value={tid} onValueChange={chooseFamily} disabled={!!initial?.productId || listLoading}
-        options={[{ value: "", label: "Induk baru saat persetujuan (produk konsep mandiri)" }, ...families.map(t => ({ value: t.id, label: t.name }))]} />
+        options={[{ value: "", label: "— pilih induk artikel (wajib sebelum ACC) —" }, ...families.map(t => ({ value: t.id, label: t.name }))]} />
     </div>
     {loading && <p data-testid="spec-family-loading" role="status" className="text-xs text-blue-700">Memuat kombinasi induk…</p>}
     {error && <div role="alert"><p data-testid="spec-family-error" className="text-sm text-red-700">{error}</p>

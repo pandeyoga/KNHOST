@@ -14,10 +14,15 @@
  * peristiwa nyata sudah melewati `<label>` lebih dulu. Satu-satunya perbaikan yang
  * benar secara struktural: modal dirender **di luar** `<label>` lewat portal
  * (`createPortal` ke `document.body`). Dijaga gate `INV-UI-09`.
+ *
+ * KODE (22 Des, spec kode produk baru §5.7) — teks cari dikirim ke server (`GET /api/products?q=`): SKU seperti terlihat
+ * peran (tersamar untuk sales), nama, ATAU kode lama yang sama persis (produk yang kodenya sudah diganti) → baris itu
+ * diberi tanda "ditemukan lewat kode lama". Kecocokan kategori tetap dari daftar yang sudah dimuat. Selama jawaban server
+ * belum datang (atau gagal), daftar disaring di sini seperti dulu.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Package, Search, X, Check, ChevronDown } from "lucide-react";
+import { Package, Search, X, Check, ChevronDown, History } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
@@ -55,6 +60,7 @@ function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
+  const [hits, setHits] = useState(null);   // { q, rows } — jawaban server untuk teks cari `q`
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -65,15 +71,28 @@ function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const s = q.trim();
+    if (!s) { setHits(null); return undefined; }
+    let live = true;
+    const t = setTimeout(() => {
+      axios.get(`${API}/products`, { params: { q: s } })
+        .then((res) => { if (live) setHits({ q: s, rows: Array.isArray(res.data) ? res.data : [] }); })
+        .catch(() => { if (live) setHits(null); });   // gagal → saringan lokal tetap jalan
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [q]);
 
   const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return rows.filter((p) => {
-      if (stage && (p.stage || "finished") !== stage) return false;
-      if (s && !`${p.sku}${p.name}${p.category}`.toLowerCase().includes(s)) return false;
-      return true;
-    });
-  }, [rows, q, stage]);
+    const s = q.trim();
+    const low = s.toLowerCase();
+    const tahap = (p) => !stage || (p.stage || "finished") === stage;
+    if (!s) return rows.filter(tahap);
+    if (!hits || hits.q !== s) return rows.filter((p) => tahap(p) && `${p.sku}${p.name}${p.category}`.toLowerCase().includes(low));
+    const ada = new Set(hits.rows.map((p) => p.id));
+    const perKategori = rows.filter((p) => !ada.has(p.id) && String(p.category || "").toLowerCase().includes(low));
+    return [...hits.rows, ...perKategori].filter(tahap);
+  }, [rows, hits, q, stage]);
 
   return (
     <div data-testid="product-select-modal" className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4" {...overlayDismiss(onClose)}>
@@ -99,6 +118,11 @@ function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "
               <span className="h-6 w-6 shrink-0 rounded border border-[#E5E5EA]" style={{ backgroundColor: p.color_hex || "#F5F5F7" }} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12.5px] font-semibold">{p.name} <span className="text-[10.5px] font-normal text-[#0058CC]">{p.sku}</span></p>
+                {p.ditemukan_lewat === "kode_lama" && (
+                  <p data-testid={`product-select-kode-lama-${p.id}`} className="flex items-center gap-1 text-[10.5px] font-semibold text-[#8C4A00]">
+                    <History size={11} aria-hidden="true" /> ditemukan lewat kode lama <span className="font-mono">{q.trim().toUpperCase()}</span> — kode sekarang {p.sku}
+                  </p>
+                )}
                 <p className="truncate text-[10.5px] text-[#6B6B73]">{p.category} · {STAGE_LABELS[p.stage || "finished"]} · {p.base_unit}</p>
                 <ProductColorChip product={p} supplierId={supplierId} className="mt-0.5" />
               </div>

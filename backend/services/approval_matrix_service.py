@@ -373,10 +373,12 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
     if not want or want == "design_acc":
         for d in await db.md_specs.find({**base, "status": "review"}, {"_id": 0}
                                         ).sort("created_at", -1).to_list(200):
+            from services.rnd_spec_service import kode_sku_acc   # KODE (Task 3) — dialog ACC: SKU otomatis/wajib
             await _add("design_acc", d, title=d.get("title") or "(tanpa judul)",
                        amount=_as_float(d.get("target_price")),
                        requester=d.get("submitted_by") or d.get("created_by") or "",
-                       since=d.get("submitted_at") or d.get("created_at") or "")
+                       since=d.get("submitted_at") or d.get("created_at") or "",
+                       extra={"kode_sku": await kode_sku_acc(d)})
 
     if not want or want == "sample_acc":
         cur = db.md_samples.find({**base, "status": {"$in": ["in_progress", "assessed"]}},

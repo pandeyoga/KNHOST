@@ -7,6 +7,7 @@ import MoneyInput from "../../components/MoneyInput";
 import { CatalogDialog } from "./CatalogDialog";
 import { catalogApi, catalogError } from "./catalogApi";
 import axios, { API } from "../../services/apiClient";
+import { isIndukKodeBaru, kunciPilihan, pratinjauKodeVarian } from "./kodeProduk";
 const TAX_TREATMENTS = [{ value: "kena", label: "Kena PPN" }, { value: "dibebaskan", label: "Dibebaskan" }, { value: "tidak_dipungut", label: "Tidak dipungut" }];
 export const VariantEditor = ({ product, template, onClose, onSaved }) => {
   const [f, setF] = useState({ name: product?.name || template.name, sku: product?.sku || "", price: product?.price ?? template.base_price ?? 0, description: product?.description || template.description || "", status: product?.status || "active", source_name: product?.source_name || "", source_color: product?.source_color || "",
@@ -18,10 +19,19 @@ export const VariantEditor = ({ product, template, onClose, onSaved }) => {
   const [feat, setFeat] = useState(feat0);
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  // KODE (22 Des) — SKU baru di induk berkode baru dibuat sistem (server menolak SKU ketikan 400 KODE_OTOMATIS):
+  // isian SKU diganti pratinjau kode dari pilihan warna & grade.
+  const kodeOtomatis = !product && isIndukKodeBaru(template);
+  const gradeLabel = (template.axes || []).find(a => a.key === "grade")?.options.find(o => o.code === options.grade)?.label || "A";
+  const kombinasiAda = kodeOtomatis && (template.variants || []).find(v => kunciPilihan(v.variant_options) === kunciPilihan(options));
+  const kodePratinjau = kombinasiAda ? `kombinasi ini sudah ada: ${kombinasiAda.sku}`
+    : kodeOtomatis && (!(template.axes || []).some(a => a.key === "color") || options.color)
+      ? pratinjauKodeVarian(template, [{ warna: options.color || "", grade: gradeLabel }])[0] : "";
   const save = async e => {
     e.preventDefault(); setBusy(true); setError("");
     try {
       let body = { ...f };
+      if (kodeOtomatis) delete body.sku;
       if (!product?.id) body = { ...body, template_id: template.id, variant_options: options, variant_attrs: {}, fabric_type: template.fabric_type, stage: template.stage, base_unit: template.base_unit, gramasi: template.gramasi, lebar: template.lebar, category: template.category, yarn_count: template.yarn_count || "", yarn_count_system: template.yarn_count_system || "", line_code: template.line_code || "", exclusivity: template.exclusivity || "umum", owner_sales_ids: template.owner_sales_ids || [] };
       const saved = await catalogApi.product(product?.id, body);
       // G4-29 — form buat = form ubah: status unggulan juga bisa diatur saat SKU baru dibuat.
@@ -34,7 +44,9 @@ export const VariantEditor = ({ product, template, onClose, onSaved }) => {
   };
   return <CatalogDialog title={product ? `Ubah SKU · ${product.sku}` : `SKU baru · ${template.name}`} onClose={onClose} busy={busy} testId="variant-editor-dialog"><form onSubmit={save} className="space-y-4">
     {error && <p data-testid="variant-error" role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{[["sku", "Kode SKU *"], ["name", "Nama varian *"]].map(([k, l]) => <label key={k} className="text-xs font-semibold">{l}<input data-testid={`variant-${k}`} className="field mt-1" value={f[k]} required disabled={k === "sku" && !!product} onChange={e => set(k, e.target.value)} /></label>)}</div>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{[...(kodeOtomatis ? [] : [["sku", "Kode SKU *"]]), ["name", "Nama varian *"]].map(([k, l]) => <label key={k} className="text-xs font-semibold">{l}<input data-testid={`variant-${k}`} className="field mt-1" value={f[k]} required disabled={k === "sku" && !!product} onChange={e => set(k, e.target.value)} /></label>)}
+      {kodeOtomatis && <div className="text-xs font-semibold" data-testid="variant-kode-otomatis">Kode SKU (otomatis)<p className="field mt-1 bg-kn-neutral-soft font-mono font-normal" data-testid="variant-kode-pratinjau">{kodePratinjau || "pilih warna dulu"}</p><span className="block font-normal text-gray-500">Dibuat dari kode artikel {template.sku_prefix}: nomor warna urut, grade A tanpa akhiran. Nomor pasti saat disimpan.</span></div>}
+    </div>
     <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#FFE2B8] bg-[#FFFAF2] p-3 sm:grid-cols-2" data-testid="variant-supplier-alias">
       <p className="text-[11px] font-bold uppercase text-[#8C4A00] sm:col-span-2">Versi supplier (nama &amp; warna asal pabrik)</p>
       <label className="text-xs font-semibold">Nama versi supplier<input data-testid="variant-source-name" className="field mt-1" value={f.source_name} onChange={e => set("source_name", e.target.value)} placeholder="mis. RAYON MILANO 3876" /></label>

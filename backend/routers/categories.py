@@ -48,11 +48,14 @@ def _slug_code(name: str) -> str:
 
 
 async def _with_counts(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Lampirkan product_count (jumlah produk memakai kategori ini, by name)."""
+    """Lampirkan product_count (jumlah produk memakai kategori ini, by name) + `kode2_kunci` (KODE — kode kategori
+    sudah dipakai kode artikel → layar menampilkan isiannya non-aktif beserta alasan)."""
+    from services import kode_produk_service as _kode
     out = []
     for row in rows:
         doc = safe_doc(row)
         doc["product_count"] = await db.products.count_documents({"category": doc.get("name")})
+        doc["kode2_kunci"] = await _kode.info_kunci("kategori", doc.get("id", ""))
         out.append(doc)
     return out
 
@@ -118,9 +121,7 @@ async def create_category(payload: CategoryPayload, request: Request) -> Dict[st
     except DuplicateKeyError:   # indeks unik `uq_kode2` — balapan dua penyimpan kode yang sama
         raise HTTPException(status_code=409, detail=f"Kode kategori “{kode2}” sudah dipakai kategori lain.") from None
     await audit(actor["name"], "category_created", "product", category["id"], category)
-    doc = safe_doc(category)
-    doc["product_count"] = 0
-    return doc
+    return (await _with_counts([category]))[0]
 
 
 @router.delete("/product-categories/{category_id}")
@@ -199,6 +200,4 @@ async def update_category(category_id: str, payload: GenericPatch, request: Requ
         projection={"_id": 0}, return_document=ReturnDocument.AFTER,
     )
     await audit(actor["name"], "category_updated", "product", category_id, category)
-    doc = safe_doc(category)
-    doc["product_count"] = await db.products.count_documents({"category": doc.get("name")})
-    return doc
+    return (await _with_counts([category]))[0]

@@ -378,6 +378,17 @@ export default function AdminView({
                 Hasil Ekspor CSV memakai format yang sama.
               </p>
             )}
+            {currentResource === "products" && (
+              /* KODE (22 Des, Task 1) — impor produk: baris baru tanpa sku → kode dibuat otomatis lewat induk artikel. */
+              <div data-testid="admin-import-product-columns" className="grid gap-1 text-[10.5px] text-[#6B6B73]">
+                <p><b>Produk baru</b> — biarkan kolom <b>sku</b> kosong: kode produk dibuat otomatis (mis. <span className="font-mono">KF-WV26000001-L-ABC-001</span>). Isi kolom
+                  {" "}<b>pt</b> = kode produk PT (mis. KF), <b>category</b> = nama kategori di Master Kategori, <b>asal</b> = lokal atau impor (boleh L / I),
+                  {" "}<b>pemasok</b> = kode singkat pemasok (mis. ABC) atau kode SUP-…, ditambah name, color, grade, price seperti biasa.</p>
+                <p><b>induk</b> (opsional) — baris dengan isi induk yang sama menjadi satu artikel: tiap warna jadi varian, grade selain A menambah varian grade.
+                  Isi kode artikel yang sudah ada (mis. <span className="font-mono">KF-WV26000001-L-ABC</span>) untuk menambah varian ke induk itu — warnanya harus sudah ada di induk.</p>
+                <p><b>Memperbarui produk</b> — isi <b>sku</b> dengan kode produk sekarang atau kode lamanya; kodenya tidak berubah. SKU yang tidak dikenal ditolak (tidak membuat produk baru).</p>
+              </div>
+            )}
             <input data-testid="admin-import-file-input" className="field" type="file" accept=".csv,.xlsx" onChange={(e) => setImportFile(e.target.files?.[0] || null)} />
             <div className="flex flex-wrap gap-1.5">
               <button data-testid="admin-dry-run-button" className="secondary-button" disabled={importLoading || !importFile} onClick={handleDryRunImport}>{importLoading ? "Memeriksa…" : "Pratinjau (dry-run)"}</button>

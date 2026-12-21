@@ -1,6 +1,9 @@
 /**
  * SampleMasterDataPanel — "apa yang lahir dari permintaan ini" dalam satu kotak, urut alurnya:
  * Spesifikasi → ACC sampling (kontrak · barang supplier · warna supplier) → SKU produk (varian induk) → Rilis produksi.
+ *
+ * KODE (22 Des, R-12) — SKU produk selalu lahir sebagai varian induk artikel: isian Kode SKU mengikuti `md.kode_sku`
+ * (induk berkode baru = otomatis tanpa isian; induk format lama = wajib diketik; tanpa induk = arahan memilih induk).
  */
 import { useState } from "react";
 import { Boxes, CheckCircle2, Circle, FileSignature, Package, Palette, Rocket, ClipboardList } from "lucide-react";
@@ -10,6 +13,7 @@ import { approveSpec, releaseProduct } from "./rndApi";
 import { specOverride } from "./requiredTests";
 import { errMsg, fabricLabel, lifecycleMeta, SPEC_STATUS_META, variantText } from "./rndMeta";
 import ProductColorChip from "../../components/ProductColorChip";
+import KodeSkuAcc, { bolehAccSku, skuKirimAcc } from "./KodeSkuAcc";
 
 // PR-T7 — `canApprove` (ACC spesifikasi: `rnd.assess` + `caps.approve_spec`) dan `canRelease` (rilis produk:
 // `rnd.decide` + `caps.approve_spec`) dihitung pemanggil dari izin + bendera server.
@@ -27,7 +31,7 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
   const doApproveSpec = async () => {
     const ov = await specOverride(spec.id, "ACC spesifikasi");
     if (ov === null) return;
-    onAct(async () => { await approveSpec(spec.id, { sku, name: spec.title, price: 0, note: `ACC dari permintaan ${sample.number}`, override_reason: ov }); setShowAcc(false); }, "Spesifikasi di-ACC — SKU produk lahir (belum boleh dijual).");
+    onAct(async () => { await approveSpec(spec.id, { sku: skuKirimAcc(md.kode_sku, sku), name: spec.title, price: 0, note: `ACC dari permintaan ${sample.number}`, override_reason: ov }); setShowAcc(false); }, "Spesifikasi di-ACC — SKU produk lahir (belum boleh dijual).");
   };
   const doRelease = async () => {
     const ov = await specOverride(spec.id, "Rilis produk");
@@ -41,7 +45,7 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
     { key: "spec", icon: ClipboardList, title: "Spesifikasi produk", done: !!spec,
       body: spec ? <>{spec.number} · <span className={`status-pill ${(SPEC_STATUS_META[spec.status] || {}).cls || ""}`}>{(SPEC_STATUS_META[spec.status] || {}).label || spec.status}</span>
         {md.template ? <span className="block text-[10.5px] text-[#6B6B73]">Induk: <b>{md.template.name}</b> → SKU lahir sebagai <b>varian</b></span>
-          : <span className="block text-[10.5px] text-[#6B6B73]">Tanpa induk → SKU lahir sebagai produk mandiri</span>}
+          : <span className="block text-[10.5px] text-[#8C4A00]" data-testid="sample-master-tanpa-induk">Belum ada induk artikel — pilih induk di spesifikasi (Ubah) sebelum ACC; kode produk dibuat dari induk itu</span>}
         {spec.target?.fabric_type && <span className="block text-[10.5px] text-[#6B6B73]">{fabricLabel(spec.target.fabric_type)}{spec.target.gramasi ? ` · ${spec.target.gramasi} gsm` : ""}{spec.target.lebar ? ` · lebar ${spec.target.lebar} cm` : ""}</span>}</>
         : <span className="text-[#9A9BA3]">tidak ada — isi bagian “Spesifikasi produk” saat membuat permintaan</span> },
     { key: "acc", icon: FileSignature, title: "ACC sampling → kontrak & barang supplier", done: decided,
@@ -88,11 +92,10 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
             </button>
           ) : (
             <div className="flex flex-wrap items-end gap-2">
-              <label className="block flex-1 min-w-[160px]">
-                <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">Kode SKU (kosong = otomatis)</span>
-                <input className="field" value={sku} onChange={(e) => setSku(e.target.value.toUpperCase())} data-testid="sample-master-sku-input" />
-              </label>
-              <button className="primary-button !py-1.5 text-[11px]" disabled={busy} data-testid="sample-master-acc-spec-confirm" onClick={doApproveSpec}>Lahirkan SKU</button>
+              <div className="block flex-1 min-w-[160px]">
+                <KodeSkuAcc kodeSku={md.kode_sku} sku={sku} onSku={setSku} inputTestId="sample-master-sku-input" testId="sample-master-kode-sku" />
+              </div>
+              <button className="primary-button !py-1.5 text-[11px]" disabled={busy || !bolehAccSku(md.kode_sku, sku)} data-testid="sample-master-acc-spec-confirm" onClick={doApproveSpec}>Lahirkan SKU</button>
               <button className="secondary-button !py-1.5 text-[11px]" onClick={() => setShowAcc(false)}>Batal</button>
             </div>
           )}

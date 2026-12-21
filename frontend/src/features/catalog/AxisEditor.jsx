@@ -17,10 +17,13 @@ export const presetAxes = (axisConfig) => (axisConfig?.catalog?.length ? axisCon
   .filter(a => a.preset).map(a => ({ key: a.key, label: a.label, options: (a.options || []).map(o => ({ ...o })) }));
 
 // Fase 4 · R4 (L-10) — `embedded`: dipasang di dalam FormSection bernomor (judul & garis atas dari bagian itu).
-export const AxisEditor = ({ axes, onChange, structuralLocked = false, axisConfig = null, embedded = false }) => {
+// KODE (22 Des, R-14) — `onlyKeys` (induk berkode baru: ["color", "grade"]): hanya jenis atribut itu yang bisa ditambah,
+// tanpa atribut ketikan sendiri (lebar/pelanggan/lot/asal dicatat di induk atau roll, bukan sebagai varian).
+export const AxisEditor = ({ axes, onChange, structuralLocked = false, axisConfig = null, embedded = false, onlyKeys = null }) => {
   const [label, setLabel] = useState("");
   const [key, setKey] = useState("");
-  const catalog = axisConfig?.catalog?.length ? axisConfig.catalog : FALLBACK_AXES;
+  const catalog0 = axisConfig?.catalog?.length ? axisConfig.catalog : FALLBACK_AXES;
+  const catalog = onlyKeys ? catalog0.filter(a => onlyKeys.includes(a.key)) : catalog0;
   const update = (idx, patch) => onChange(axes.map((a, i) => i === idx ? { ...a, ...patch } : a));
   const add = (key0, label0, opts = []) => {
     if (axes.some(a => a.key === key0) || !key0 || !label0) return;
@@ -32,8 +35,9 @@ export const AxisEditor = ({ axes, onChange, structuralLocked = false, axisConfi
           "+ Asal/+ Warna…" tetap tampil di samping editor sumbu yang sama sehingga tampak ganda). */}
       {!structuralLocked && catalog.some(a => !axes.some(x => x.key === a.key)) && <div className="flex flex-wrap gap-1">{catalog.filter(a => !axes.some(x => x.key === a.key)).map(a => <button type="button" key={a.key} data-testid={`axis-add-${a.key}`} className="secondary-button" title={a.preset ? "Sumbu bawaan" : "Sumbu tambahan (opsional)"} disabled={axes.length >= 6} onClick={() => add(a.key, a.label, a.options || [])}><Plus size={12} />{a.label}</button>)}</div>}
     </div>
-    {!structuralLocked && <p data-testid="axis-config-hint" className="text-xs text-[#6B6B73]">Sumbu bawaan: {catalog.filter(a => a.preset).map(a => a.label).join(" × ") || "—"}. Material yang berbeda dibuat sebagai induk master data terpisah. Daftar sumbu diatur di Pusat Pengaturan → R&D & Desain.</p>}
-    {!structuralLocked && <div className="flex flex-wrap gap-2">
+    {!structuralLocked && !onlyKeys && <p data-testid="axis-config-hint" className="text-xs text-[#6B6B73]">Sumbu bawaan: {catalog.filter(a => a.preset).map(a => a.label).join(" × ") || "—"}. Material yang berbeda dibuat sebagai induk master data terpisah. Daftar sumbu diatur di Pusat Pengaturan → R&D & Desain.</p>}
+    {onlyKeys && <p data-testid="axis-kode-baru-hint" className="text-xs text-[#6B6B73]">Induk berkode baru hanya memakai atribut {catalog.map(a => a.label).join(" dan ") || "Warna dan Grade"}. Tiap warna mendapat nomor urut di kode varian (…-001, …-002); grade A tanpa akhiran, grade lain memakai labelnya (…-001-B). Lebar, pelanggan, lot, dan asal dicatat di induk atau roll, bukan sebagai varian.</p>}
+    {!structuralLocked && !onlyKeys && <div className="flex flex-wrap gap-2">
       <input data-testid="axis-custom-label" className="field flex-1 min-w-32" value={label} onChange={e => { setLabel(e.target.value); setKey(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/_$/, "")); }} placeholder="Nama atribut lainnya" />
       <input data-testid="axis-custom-key" className="field w-36" value={key} onChange={e => setKey(e.target.value)} placeholder="kode (otomatis)" aria-label="Kode atribut" title="Kode atribut dibuat otomatis dari nama: huruf kecil, angka, garis bawah" />
       <button type="button" data-testid="axis-add-custom" className="secondary-button" disabled={!/^[a-z][a-z0-9_]{0,39}$/.test(key) || !label || axes.length >= 6 || axes.some(a => a.key === key)} onClick={() => add(key, label)}><Plus size={13} />Tambah atribut</button>

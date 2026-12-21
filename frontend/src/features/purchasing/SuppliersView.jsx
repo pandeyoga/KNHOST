@@ -18,10 +18,12 @@ import SupplierLabelPatternEditor, { DEFAULT_LABEL_PATTERN } from "./SupplierLab
 import { usePagedList } from "../../hooks/usePagedList";
 import { can } from "../../config/roles";
 import apiErrorText from "../../utils/apiError";
+import { alasanKunci, usulKodeSingkat } from "../catalog/kodeProduk";
 
 // FASE P6 — kolom Unduh CSV (mengikuti kolom tabel supplier).
 const CSV_COLUMNS = [
   { key: "code", header: "Kode" },
+  { key: "kode_singkat", header: "Kode Singkat" },   // KODE — segmen pemasok di kode produk
   { key: "name", header: "Nama Supplier" },
   { key: "goods_type", header: "Jenis Barang" },
   { header: "Asal", get: (s) => (s.origin_type === "import" ? (s.country || "Impor") : "Lokal") },
@@ -38,6 +40,10 @@ const CSV_COLUMNS = [
  * CRUD supplier: list, search, create, edit, deactivate.
  * Depth #3 — detail panel (price-list + scorecard) + lead_time_days.
  * Koleksi kanonik: suppliers (prefix sup_).
+ *
+ * KODE (22 Des, spec kode produk baru §5.1) — isian **Kode singkat** (3 huruf/angka, mis. ABC) = segmen pemasok di kode
+ * produk `KF-WV26000001-L-ABC`; usulan otomatis dari nama, admin yang menetapkan. Sesudah dipakai satu kode artikel kodenya
+ * terkunci: isian non-aktif beserta alasan (`kode_singkat_kunci` dari daftar berhalaman; server menolak 409).
  */
 const DEFAULT_RETURN_POLICY = {
   window_days: 30, refund_modes: ["ap_credit"], returnable_to_supplier: true,
@@ -48,7 +54,7 @@ const EMPTY_FORM = {
   name: "", npwp: "", pic_name: "", phone: "", email: "",
   address: "", city: "", country_code: "", province: "", province_code: "", city_code: "", district: "", district_code: "", postal_code: "",
   goods_type: "", payment_term_code: "", lead_time_days: "",
-  entity_id: "", notes: "",
+  entity_id: "", notes: "", kode_singkat: "",
   origin_type: "local", country: "", return_policy: { ...DEFAULT_RETURN_POLICY },
   bank: {},
   label_pattern: { ...DEFAULT_LABEL_PATTERN },
@@ -68,6 +74,7 @@ export default function SuppliersView({ currentUser, selectedEntity }) {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState(null);
+  const [kunciKode, setKunciKode] = useState("");   // KODE — alasan kode singkat terkunci ("" = boleh diubah)
   const [form, setForm] = useState(EMPTY_FORM);
   const [tried, setTried] = useState(false);   // G0-08 — galat blok alamat tampil setelah Simpan ditekan
   const [detailId, setDetailId] = useState(null);
@@ -103,6 +110,7 @@ export default function SuppliersView({ currentUser, selectedEntity }) {
 
   function openCreate() {
     setEditId(null);
+    setKunciKode("");
     setForm({ ...EMPTY_FORM, entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : "" });
     setTried(false);
     setShowForm(true);
@@ -111,12 +119,13 @@ export default function SuppliersView({ currentUser, selectedEntity }) {
   function openEdit(s) {
     setTried(false);
     setEditId(s.id);
+    setKunciKode(alasanKunci(s.kode_singkat_kunci));
     setForm({
       name: s.name || "", npwp: s.npwp || "", pic_name: s.pic_name || "", phone: s.phone || "",
       email: s.email || "", address: s.address || "", ...pickLoc(s),
       goods_type: s.goods_type || "", payment_term_code: s.payment_term_code || "",
       lead_time_days: s.lead_time_days != null ? String(s.lead_time_days) : "",
-      entity_id: s.entity_id || "", notes: s.notes || "",
+      entity_id: s.entity_id || "", notes: s.notes || "", kode_singkat: s.kode_singkat || "",
       origin_type: s.origin_type || "local", country: s.country || "",
       return_policy: { ...DEFAULT_RETURN_POLICY, ...(s.return_policy || {}) },
       bank: { ...(s.bank || {}) },
@@ -130,7 +139,13 @@ export default function SuppliersView({ currentUser, selectedEntity }) {
     if (!form.name.trim()) { setError("Nama supplier wajib diisi."); return; }
     const locErr = locationIncomplete(pickLoc(form));
     if (locErr) { setError(`Alamat: ${locErr}`); return; }
-    const payload = { ...form, lead_time_days: parseInt(form.lead_time_days, 10) || 0 };
+    const kodeSingkat = String(form.kode_singkat || "").trim().toUpperCase();
+    if (!kunciKode && kodeSingkat && !/^[A-Z0-9]{3}$/.test(kodeSingkat)) {
+      setError("Kode singkat pemasok harus tepat 3 huruf/angka (mis. ABC).");
+      return;
+    }
+    const payload = { ...form, kode_singkat: kodeSingkat, lead_time_days: parseInt(form.lead_time_days, 10) || 0 };
+    if (kunciKode) delete payload.kode_singkat;   // KODE — kode terkunci tidak dikirim
     try {
       if (editId) {
         await axios.patch(`${API}/suppliers/${editId}`, { data: payload });
@@ -252,6 +267,25 @@ export default function SuppliersView({ currentUser, selectedEntity }) {
                 <input data-testid="supplier-name-input" value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })} className="field" placeholder="PT Pemasok Benang" />
               </Field>
+              <Field label="Kode singkat (di kode produk)">
+                <input data-testid="supplier-kode-singkat-input" value={form.kode_singkat} maxLength={3}
+                  disabled={!!kunciKode} title={kunciKode || undefined}
+                  onChange={(e) => setForm({ ...form, kode_singkat: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })}
+                  className="field font-mono uppercase" placeholder={usulKodeSingkat(form.name) ? `mis. ${usulKodeSingkat(form.name)}` : "mis. ABC"} />
+                {kunciKode ? (
+                  <p data-testid="supplier-kode-singkat-locked" className="mt-1 flex items-start gap-1 text-[10.5px] text-[#8C4A00]">
+                    <Lock size={10} className="mt-0.5 shrink-0" aria-hidden="true" />{kunciKode}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[10.5px] text-[#6B6B73]">
+                    3 huruf/angka di kode produk (KF-WV26000001-L-<b>ABC</b>); terkunci sesudah dipakai.
+                    {!form.kode_singkat && usulKodeSingkat(form.name) && (
+                      <button type="button" className="link-button ml-1" data-testid="supplier-kode-singkat-usul"
+                        onClick={() => setForm({ ...form, kode_singkat: usulKodeSingkat(form.name) })}>Pakai usulan {usulKodeSingkat(form.name)}</button>
+                    )}
+                  </p>
+                )}
+              </Field>
               <Field label="NPWP">
                 <input data-testid="supplier-npwp-input" value={form.npwp}
                   onChange={(e) => setForm({ ...form, npwp: e.target.value })} className="field" placeholder="00.000.000.0-000.000" />
@@ -336,7 +370,7 @@ export default function SuppliersView({ currentUser, selectedEntity }) {
                     <StatusPill status={s.status} />
                   </p>
                   <p className="truncate text-[11px] text-[#6B6B73]">
-                    <span className="font-bold text-[#0058CC]">{s.code}</span> · {s.goods_type || "—"}
+                    <span className="font-bold text-[#0058CC]">{s.code}</span>{s.kode_singkat ? ` · ${s.kode_singkat}` : ""} · {s.goods_type || "—"}
                   </p>
                   <p className="truncate text-[11px] text-[#6B6B73]">
                     {s.city || "—"} · lead time {s.lead_time_days || 0} hari{s.origin_type === "import" ? ` · Impor${s.country ? ` (${s.country})` : ""}` : ""}
@@ -364,7 +398,11 @@ export default function SuppliersView({ currentUser, selectedEntity }) {
               {filtered.map((s) => (
                 <div key={s.id} data-testid={`supplier-row-${s.id}`}
                   className="grid grid-cols-[90px_1.4fr_1fr_120px_90px_120px] items-center px-3 py-2.5 hover:bg-[#FAFBFC]">
-                  <span className="text-[11.5px] font-bold text-[#0058CC]">{s.code}</span>
+                  <span className="text-[11.5px] font-bold text-[#0058CC]">{s.code}
+                    <span data-testid={`supplier-kode-singkat-${s.id}`} className="block font-mono text-[10.5px] font-semibold text-[#6B6B73]" title={alasanKunci(s.kode_singkat_kunci) || undefined}>
+                      {s.kode_singkat || "—"}{alasanKunci(s.kode_singkat_kunci) && <Lock size={9} className="ml-0.5 inline text-[#8C4A00]" aria-label="terkunci" />}
+                    </span>
+                  </span>
                   <div className="min-w-0">
                     <p className="text-[12px] font-semibold truncate">{s.name}</p>
                     <p className="text-[11px] text-[#6B6B73] truncate flex items-center gap-1">

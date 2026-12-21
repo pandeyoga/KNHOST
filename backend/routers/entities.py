@@ -95,6 +95,13 @@ def _entity_query(status: str, type: str, q: str, include_test: bool) -> Dict[st
     return query
 
 
+async def _kunci_kode_pt(entity_id: str) -> Dict[str, Any]:
+    """KODE §5.1 — `{terkunci, contoh, alasan}`: kode produk PT sudah dipakai kode artikel → layar Profil PT menampilkan
+    isiannya non-aktif beserta alasan (aturan sama dengan penolakan 409 `KODE_SUDAH_DIPAKAI`)."""
+    from services import kode_produk_service as _kode
+    return await _kode.info_kunci("pt", entity_id)
+
+
 @router.get("/entities")
 async def list_entities(
     request: Request,
@@ -153,6 +160,7 @@ async def get_entity(entity_id: str, request: Request) -> Dict[str, Any]:
     entity = await lifecycle.get_entity_or_404(entity_id)
     out = await _entity_out(entity)
     out["prefix_lock"] = await lifecycle.prefix_lock_info(entity_id)
+    out["kode_produk_kunci"] = await _kunci_kode_pt(entity_id)   # KODE (Task 3) — isian Kode produk PT terkunci
     out["user_count"] = await db.users.count_documents(
         {"home_entity_id": entity_id, "status": "active"})
     out["tax_status_history"] = entity.get("tax_status_history") or []   # KP-T1 — bagian Pajak di layar detail
@@ -248,6 +256,7 @@ async def update_entity(entity_id: str, payload: GenericPatch,
                 scope_entity_id=entity_id)
     out = await _entity_out(entity)
     out["prefix_lock"] = await lifecycle.prefix_lock_info(entity_id)
+    out["kode_produk_kunci"] = await _kunci_kode_pt(entity_id)
     return out
 
 

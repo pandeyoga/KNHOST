@@ -16,6 +16,10 @@
  *
  * KP-T6 — Profil PT = satu sumber identitas kop surat: isian baru **Nama di kop surat** (kosong = nama legal),
  * **Slogan**, **Situs web** (dulu teks terpisah di perancang dokumen).
+ *
+ * KODE (22 Des, spec kode produk baru §5.1) — bagian **Kode produk**: kode PT 2 huruf (KF/ST/CS) = segmen PT di kode
+ * produk `KF-WV26000001-L-ABC`. Sesudah dipakai satu kode artikel kodenya terkunci: isian non-aktif beserta alasannya
+ * (`kode_produk_kunci` dari server; server menolak 409 `KODE_SUDAH_DIPAKAI`).
  */
 import { useCallback, useEffect, useState } from "react";
 import { X, Save, Loader2, Lock, History, ClipboardCheck,
@@ -58,7 +62,8 @@ const LOC_KEYS = ["country", "country_code", "province", "province_code", "city"
   "district_code", "postal_code"];
 const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
 const GROUP_KEYS = ["is_group", "ownership_pct"];   // KP-T1 — bagian Grup & konsolidasi (ikut tombol Simpan)
-const FORM_KEYS = [...EDITABLE.map(([k]) => k), ...LOC_KEYS, ...GROUP_KEYS];
+const KODE_KEYS = ["kode_produk"];                  // KODE — bagian Kode produk (ikut tombol Simpan)
+const FORM_KEYS = [...EDITABLE.map(([k]) => k), ...LOC_KEYS, ...GROUP_KEYS, ...KODE_KEYS];
 const OWNERSHIP_MESSAGE = "Persen kepemilikan harus lebih dari 0 dan paling banyak 100.";
 
 /** Pelatihan 18 Nov (K03) — riwayat badan usaha butuh izin `audit.view`. Tanpa izin itu drawer dulu tetap memanggil
@@ -120,6 +125,7 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
   useEffect(() => { load(); }, [load]);
 
   const prefixLocked = entity?.prefix_lock?.locked;
+  const kodeKunci = entity?.kode_produk_kunci?.terkunci ? (entity.kode_produk_kunci.alasan || "Sudah dipakai kode artikel.") : "";
   const firstDoc = entity?.prefix_lock?.first_document;
   const canWrite = Boolean(canManage) && entity?.status === "active";
   const taxHistory = entity?.tax_status_history || [];
@@ -156,6 +162,14 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
       const dirty = Object.fromEntries(
         Object.entries(form).filter(([k, v]) => String(entity?.[k] ?? "") !== String(v)));
       if (LOC_KEYS.some((k) => k in dirty)) Object.assign(dirty, pickLoc(form));
+      if (kodeKunci) delete dirty.kode_produk;   // KODE — kode terkunci tidak dikirim
+      if ("kode_produk" in dirty) {
+        dirty.kode_produk = String(dirty.kode_produk || "").trim().toUpperCase();
+        if (dirty.kode_produk && !/^[A-Z]{2}$/.test(dirty.kode_produk)) {
+          setError("Kode produk PT harus tepat 2 huruf A–Z (mis. KF).");
+          return;
+        }
+      }
       if (!Object.keys(dirty).length) {
         setSaved("Tidak ada perubahan untuk disimpan.");
         return;
@@ -391,6 +405,33 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                         Dipakai Konsolidasi Grup: bagian non-pengendali = laba dan ekuitas PT ini × (100 % − persen ini).
                       </p>
                     </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* KODE — kode PT di kode produk baru (terkunci sesudah dipakai satu kode artikel) */}
+              <div className="section-card" data-testid="entity-detail-kode-produk">
+                <div className="section-body py-3">
+                  <p className="kicker mb-2">Kode produk</p>
+                  <div className="grid gap-1 sm:max-w-sm">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]" htmlFor={`kode-produk-${entityId}`}>
+                      Kode PT di kode produk (2 huruf)
+                    </label>
+                    <input id={`kode-produk-${entityId}`} className="field font-mono uppercase" maxLength={2}
+                           data-testid="entity-detail-kode_produk-input"
+                           disabled={!canWrite || !!kodeKunci} title={kodeKunci || undefined}
+                           value={form.kode_produk ?? ""} placeholder="mis. KF"
+                           onChange={(e) => setForm((f) => ({ ...f, kode_produk: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") }))} />
+                    {kodeKunci ? (
+                      <p className="flex items-start gap-1 text-[11px] text-[#8C4A00]" data-testid="entity-detail-kode_produk-locked">
+                        <Lock size={11} className="mt-0.5 shrink-0" aria-hidden="true" />{kodeKunci}
+                      </p>
+                    ) : (
+                      <p className="text-fs-12 text-kn-text-2" data-testid="entity-detail-kode_produk-hint">
+                        Dipakai di kode produk artikel yang didaftarkan PT ini, mis. <span className="font-mono"><b>KF</b>-WV26000001-L-ABC</span>.
+                        {" "}{form.kode_produk ? "Terkunci sesudah dipakai satu kode artikel." : "Belum diisi — induk artikel baru untuk PT ini belum bisa dibuat."}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>

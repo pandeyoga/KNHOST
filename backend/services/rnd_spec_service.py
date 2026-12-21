@@ -45,6 +45,32 @@ class IndukWajib(RndError):
         self.detail = {"code": "INDUK_WAJIB", "message": self.PESAN}
 
 
+async def kode_sku_acc(spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """KODE (R-12, Task 3) — bagaimana SKU produk lahir bila spesifikasi ini di-ACC, untuk layar ACC (Persetujuan Saya,
+    panel Master data, rincian spesifikasi, keputusan pemenang). Hanya membaca; urutan aturannya SAMA dengan
+    `approve_spec`:
+      * `tanpa_induk` — belum ada induk (spesifikasi / SKU konsep) → ACC ditolak `INDUK_WAJIB`;
+      * `konsep`      — SKU konsep yang dipilih dipakai (`sku`);
+      * `otomatis`    — induk berkode baru: kode varian dibuat sistem, isian SKU tidak dipakai;
+      * `wajib`       — induk berkode format lama: SKU wajib diketik."""
+    spec = spec or {}
+    target = None
+    if spec.get("target_product_id"):
+        target = await db.products.find_one({"id": spec["target_product_id"]}, {"_id": 0, "sku": 1, "template_id": 1})
+    tid = str(spec.get("template_id") or (target or {}).get("template_id") or "").strip()
+    tpl = await db.product_templates.find_one({"id": tid}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1}) if tid else None
+    out = {"mode": "tanpa_induk", "induk_id": tid if tpl else "", "induk_nama": (tpl or {}).get("name", ""),
+           "induk_kode": (tpl or {}).get("sku_prefix", ""), "sku": ""}
+    if not tpl:
+        return out
+    from services.product_template_service import induk_kode_baru
+    if target:
+        out.update(mode="konsep", sku=target.get("sku", ""))
+    else:
+        out["mode"] = "otomatis" if induk_kode_baru(tpl) else "wajib"
+    return out
+
+
 # ─── Helper ───────────────────────────────────────────────────────
 async def _color_snapshot(color: Dict[str, Any]) -> Dict[str, str]:
     """PS-13 — warna WAJIB dari pustaka (`color_library`), bukan teks bebas."""

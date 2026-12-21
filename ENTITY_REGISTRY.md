@@ -55,7 +55,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | AI Integrations *(FASE H5)* | `system_settings` *(scope=integrations)* | `routers/integrations.py` | `IntegrationsUpdate` | `IntegrationsPanel` (AdminView tab Integrasi AI) |
 | Kebijakan Persetujuan *(KP-T4)* | `approval_policies` | `routers/approval_policies.py`, `services/approval_policy_service.py` (dipanggil semua pintu persetujuan), katalog `approval_kinds.py` | — | `ApprovalPoliciesView` (Pengaturan › Persetujuan › Aturan Persetujuan) |
 | Penomoran Dokumen *(KP-T5)* | `doc_number_formats` (+ penghitung `number_sequences`) | `core_utils.next_doc_number` (satu-satunya pembuat nomor), `services/doc_numbering_service.py`, katalog `doc_number_kinds.py`, `routers/doc_numbering.py` | `DocNumberingPut`, `DocNumberingPreview` | `DocNumberingView` (Pengaturan › Dokumen & Cetak › Penomoran Dokumen) |
-| Kode Produk Baru *(KODE, 22 Des)* | penghitung `number_sequences` (`entity_id`=PT, `doc_type`=`ARTIKEL:{KAT}{YY}`) + kode singkat `business_entities.kode_produk`, `product_categories.kode2`, `suppliers.kode_singkat` | `services/kode_produk_service.py` (satu pintu kode artikel/varian, pengurai, penyamaran, kunci kode singkat) | — | (layar master & formulir induk: KODE Task 3) |
+| Kode Produk Baru *(KODE, 22 Des)* | penghitung `number_sequences` (`entity_id`=PT, `doc_type`=`ARTIKEL:{KAT}{YY}`) + kode singkat `business_entities.kode_produk`, `product_categories.kode2`, `suppliers.kode_singkat` | `services/kode_produk_service.py` (satu pintu kode artikel/varian, pengurai, penyamaran, kunci kode singkat `info_kunci`/`kunci_bila_dipakai`) | — | Layar (Task 3): Profil PT, Master Kategori, Master Pemasok (isian kode singkat + kunci), formulir Induk Artikel (`features/catalog/FamilyForm.jsx`, pratinjau `kode-pratinjau`, `kodeProduk.js`), generator varian, pemilih produk (kode lama), layar ACC R&D (`features/rnd/KodeSkuAcc.jsx`, `kode_sku` di spesifikasi / master_data sample / antrean Persetujuan Saya) |
 | Usulan Jurnal Manual *(KF-T6)* | `journal_proposals` | `routers/gl.py` (`POST /gl/journal` → 202, `/gl/journal-proposals*`), `services/journal_proposal_service.py` | `JournalEntryCreate`, `ProposalReject` | `JournalProposalsPanel` (Buku Besar › Jurnal › Menunggu persetujuan) |
 | Cara Bayar *(PM-T1)* | `payment_methods` (master berlapis `payment-methods`) | `routers/payment_methods.py` (`GET /api/payment-methods`), `routers/entity_masters.py` (kelola, `cash.configure`), `services/payment_method_service.py` (`normalize`, `get`, `active_for`, `is_cash` — dipanggil kwitansi, bayar hutang, kontrabon, biaya masuk, uang muka, denda, selisih bayar, antar-PT) | — | `config/paymentMethods.js` (`usePaymentMethods`), `EntityMastersView` (Pengaturan › Keuangan & Pajak › Master per Badan Usaha) |
 | Kode Bayar & Instruksi Bayar *(PM-T2)* | `payment_codes` (+ field pesanan `payment_method_code`, `receiving_account_id`, `receiving_account`, `payment_code`; `payment_plans.lines[].pay_code`) | `services/payment_code_service.py` (`resolve_destination` dipanggil `create_order` & override SO; `ensure_for_order` dari `confirm_core`; `ensure_for_line` untuk jadwal tagihan CR-T2; `find_in_text` untuk PM-T3; `instruction`), `routers/payment_methods.py` (`GET /api/sales-orders/{id}/payment-instruction`), `services/pdf_resolvers.py` (blok "Instruksi Pembayaran" Konfirmasi Pesanan & Faktur) | `SalesOrderCreate`, `SoOverrideIn` | `CheckoutPaymentDestination` (checkout desktop & HP), `OrderPaymentInstructionCard` (detail pesanan), `SalesOrderOverrideDialog` |
@@ -241,6 +241,9 @@ Key Fields:
   #   pemasok_artikel, pemasok_artikel_id, pesan}]` bila induk produk ber-supplier_id lain dari pemasok dokumen (tidak
   #   disimpan, tidak memblokir; PO tanpa supplier_id → []; nama/id pemasok artikel hanya untuk visibilitas `supplier`). KODE (R-10) — PDF dokumen pelanggan (`pdf_resolvers.DOKUMEN_PELANGGAN`) mencetak kode format
   #   baru tersamar {origin, supplier, grade}; dokumen internal & label roll lengkap. R&D: ACC tanpa induk → 400 INDUK_WAJIB.
+  #   Layar ACC (Task 3) membaca `kode_sku {mode: otomatis|wajib|konsep|tanpa_induk, induk_id, induk_nama, induk_kode, sku}`
+  #   (`rnd_spec_service.kode_sku_acc`, aturan = approve_spec; dihitung) di GET /rnd/specs/{id}, master_data sample, dan
+  #   baris design_acc GET /approvals/my-queue.
   # product_templates (induk) — KODE: sku_prefix = kode artikel {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP} (kode_artikel_baru, tidak
   #   berubah sesudah dibuat: PATCH → 400 KODE_TETAP); pt_pendaftar (id PT), supplier_id + supplier (nama master),
   #   origin (lokal|impor, dari isian `asal`) — pt_pendaftar/category/asal/supplier_id TERKUNCI sesudah dibuat (PATCH beda →
@@ -276,6 +279,8 @@ Key Fields:
                          awal migrasi `kode_produk_master_2026_12_22`, lainnya diisi admin). WAJIB untuk kategori baru
                          (POST tanpa kode2 → 400; kategori lama yang kosong tetap sah). Unik (indeks parsial `uq_kode2`);
                          terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel. `code` tetap.
+                         Jawaban GET/POST/PATCH memuat `kode2_kunci {terkunci, contoh, alasan}` (dihitung, tidak disimpan;
+                         kalimat = penolakan 409) → layar menampilkan isian non-aktif + alasan (KODE Task 3).
   name          string   UNIQUE — nama kategori (mis. Batik) = nilai products.category
   base_unit     string   default UOM kategori (meter|yard|kg|roll|pcs) → default produk baru
   description   string
@@ -4353,6 +4358,8 @@ Key Fields:
   entity_id, notes, status, created_by, created_at, updated_at
   kode_singkat (KODE) — kode pemasok 3 karakter A–Z0–9 di kode produk baru (`KF-WV26000001-L-ABC`); diisi admin, unik
     (indeks parsial `uq_kode_singkat`), terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel.
+    Daftar berhalaman (`?page=`), GET/PATCH `/suppliers/{id}` memuat `kode_singkat_kunci {terkunci, contoh, alasan}`
+    (dihitung; daftar tanpa halaman untuk pemilih tidak) → layar Master Pemasok (KODE Task 3).
     Visibilitas `field_visibility.supplier` (bawaan semua peran kecuali sales): tanpa izin itu `supplier`, `supplier_id`,
     `supplier_name`, `supplier_code`, `kode_singkat` disembunyikan HANYA di data produk/katalog (produk, induk, varian
     beserta isinya; penyaring `?supplier_id=` dibuang hanya di jalur produk & katalog) dan segmen pemasok kode produk
@@ -4912,6 +4919,8 @@ Collection: business_entities            Prefix: ent_    Fase 0  [IMPLEMENTED]
                               (KF Kanda Fabric, ST Sukacita, CS Cipta Sandang; isi awal migrasi start
                               `kode_produk_master_2026_12_22`). Unik (indeks parsial `uq_kode_produk`); PATCH /entities
                               (izin entity.update); terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel.
+                              GET/PATCH `/entities/{id}` memuat `kode_produk_kunci {terkunci, contoh, alasan}` (dihitung)
+                              → bagian "Kode produk" Profil PT non-aktif + alasan (KODE Task 3).
   ⚠️ default_tax_mode TETAP nilai yang dibaca mesin (K-08); diubah HANYA lewat POST /api/entities/{id}/tax-status
      (PATCH ditolak 400). Tanpa indeks baru.
   ⚠️ KP-T1 — TIDAK DIPAKAI LAGI (tidak dibaca, ditulis, atau dikirim; field lama di dokumen tidak dihapus):
