@@ -68,6 +68,8 @@ class Putaran:
         self.gagal: List[str] = []
         self.pt_ditulis = self.pt_dicabut = self.dipulihkan = False
         self.tersimpan: Any = TAK_ADA       # nilai bersih yang disimpan server pada tulisan terakhir
+        #: kunci khusus PT: lapisan grup tidak pernah tersimpan → pembaca lama yang tidak menemukan nilai = bawaan, sah
+        self.lama_kosong_boleh = False
 
     def catat(self, kode: str, pesan: str) -> None:
         self.gagal.append(f"{kode} {self.key}: {pesan}")
@@ -133,6 +135,8 @@ class Putaran:
         """Tiga jalur harus memberi `harap`; bila ditimpa aturan lain (P8): `stored_value` = `harap`, `value_of` =
         nilai efektif GET = pembaca lama."""
         api, lama, vo = b["api"], b["lama"], b["value_of"]
+        if lama is TAK_ADA and self.lama_kosong_boleh:
+            lama = LEWAT
         if api is None:
             self.catat(kode, f"{tempat}: tidak tampil di GET /api/config/effective")
         if b["ditimpa"]:
@@ -202,9 +206,36 @@ class Putaran:
                 await self.pulihkan()
         return self.gagal
 
+    async def _alur_khusus_pt(self, base: Any) -> None:
+        """ADAPTASI tinjauan akhir m5 — kunci yang hanya bercakupan PT (`scopes` tanpa "global", mis.
+        `inventory.mode_adaptasi`): lapisan grup WAJIB ditolak (P1 = 400), lalu putaran lapisan PT dari nilai bawaan,
+        nilai tak sah (P4) dan tanpa alasan (P5) diuji di lapisan PT. Tidak ada lapisan grup yang perlu dipulihkan."""
+        e = self.e
+        self.lama_kosong_boleh = True
+        calon = calon_lain(e, base, await self.opsi(""))
+        st, _ = await self.tulis(calon[0] if calon else base)
+        if st != 400:
+            self.catat("P1", f"lapisan grup kunci khusus PT tidak ditolak (HTTP {st}, harus 400)")
+        self.periksa(await self.baca(""), base, "P1", "lapisan grup (bawaan, kunci khusus PT)")
+        await self._lapisan_pt(base)
+        for bad in nilai_tak_sah(e):
+            st, _ = await self.tulis(bad, scope_type="entity", scope_id=PT_TULIS)
+            if st != 400:
+                self.pt_ditulis, self.pt_dicabut = True, False
+                self.catat("P4", f"nilai tak sah {ringkas(bad)} tidak ditolak di lapisan PT (HTTP {st}, harus 400)")
+        if e["requires_reason"]:
+            st, _ = await self.tulis(base, scope_type="entity", scope_id=PT_TULIS, reason="")
+            if st != 400:
+                self.pt_ditulis, self.pt_dicabut = True, False
+                self.catat("P5", f"tulisan tanpa alasan diterima di lapisan PT (HTTP {st}, harus 400)")
+        self.dipulihkan = True
+
     async def _alur(self) -> None:
         e = self.e
         base = (await resolver.resolve(self.key))["stored_value"]
+        if "global" not in e["scopes"]:
+            await self._alur_khusus_pt(base)
+            return
         v1 = await self.tulis_lain(base, kode="P1", tempat="lapisan grup")
         if v1 is TAK_ADA:
             return

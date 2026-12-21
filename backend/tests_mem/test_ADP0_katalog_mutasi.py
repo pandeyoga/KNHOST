@@ -441,3 +441,21 @@ async def test_riwayat_roll_label_katalog(klien, kepala_admin, db):
     label = [e["title"] for e in r.json()["events"] if e["kind"] == "movement"]
     assert MOVEMENT_TYPES["manual_inbound"]["label"] in label
     assert "Mutasi lain (zzz_lama)" in label
+
+
+async def test_m5_mode_adaptasi_hanya_per_pt(klien, kepala_admin):
+    """Tinjauan akhir m5 — `inventory.mode_adaptasi` hanya bercakupan PT: nilai "Semua PT" ditolak (tidak tersimpan),
+    nilai per PT tetap bisa; teks bantuan tetap memperingatkan."""
+    import config_registry as reg
+    m = reg.require("inventory.mode_adaptasi")
+    assert list(m["scopes"]) == ["entity"] and "SETIAP PT" in m["help"]
+    r = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [{
+        "key": "inventory.mode_adaptasi", "value": True, "scope_type": "global", "scope_id": "",
+        "reason": "uji m5 semua PT"}]})
+    assert r.status_code in (400, 422), r.text
+    from services import adaptasi_service
+    assert await adaptasi_service.mode_aktif("ent_ksc") is False
+    r = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [{
+        "key": "inventory.mode_adaptasi", "value": False, "scope_type": "entity", "scope_id": "ent_ksc",
+        "reason": "uji m5 per PT"}]})
+    assert r.status_code == 200, r.text

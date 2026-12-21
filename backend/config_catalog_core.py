@@ -831,8 +831,10 @@ E("inventory.default_uom", group="stok", section="kerja-gudang", type="text", de
 # — PT memakai modul persediaan dulu tanpa transaksi beli/jual: Barang Masuk/Keluar Manual (BMM/BKM) dan Ubah data roll
 # tanpa jurnal selama mode menyala. Pembaca satu: `services/adaptasi_service.py`. Pengubah = izin pengaturan modul stok.
 _ADP_IZIN = ("inventory", "configure")
+# Tinjauan akhir m5 — cakupan HANYA per PT: nilai "Semua PT" tidak bisa disimpan (menyalakan dokumen tanpa jurnal di
+# setiap PT sekaligus). Teks bantuan tetap menyebut alasannya.
 E("inventory.mode_adaptasi", group="stok", section="kerja-gudang", type="bool", default=False,
-  scopes=("global", "entity"), permission=_ADP_IZIN, bertanggal=False,
+  scopes=("entity",), permission=_ADP_IZIN, bertanggal=False,
   label="Mode adaptasi persediaan (tanpa PO/SO)",
   help=("Bila ya, PT ini boleh mencatat Barang Masuk Manual dan Barang Keluar Manual tanpa pesanan pembelian atau "
         "penjualan, dan koreksi data roll tidak dibukukan ke jurnal. Dipakai selama masa adaptasi, sebelum pembelian, "
