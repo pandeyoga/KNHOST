@@ -446,3 +446,54 @@ async def test_uji_pakai_induk_menyebut_dokumen_pengambil_potongan(db):
                                  {"type": "manual_issue", "id": lain, "number": "KANDA-BKL-1"})
     info2 = await _info(induk2["id"])
     assert _docs(info2, "manual_issue") == {} and "KANDA-BKL-1" not in str(info2), info2["documents"]
+
+
+# ── Tinjauan akhir I2: BMM/BKL/koreksi roll terdaftar di peta dokumen → nomor + tautan ──────────────────────────────
+async def test_I2_dokumen_adaptasi_bertautan_dari_peta(db):
+    from services import doc_refs_service as refs
+    from services import rfid_print_plan as plan
+    from services import roll_timeline_service as rts
+    from services.roll_service import reserve_specific_rolls
+    bmm, bkl, kor = _id("bmm"), _id("bkl"), _id("rcor")
+    await db.manual_receipts.insert_one({"id": bmm, "number": "BMM-2612-0901", "entity_id": KSC, "status": "posted"})
+    await db.manual_issues.insert_one({"id": bkl, "number": "BKL-2612-0901", "entity_id": KSC, "status": "posted"})
+    roll = await _roll(db)
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"acquired": {"via": "manual_receipt", "ref_id": bmm}}})
+    await db.roll_corrections.insert_one({"id": kor, "number": "KOR-X-1", "entity_id": KSC, "status": "applied",
+                                          "roll_id": roll["id"]})
+    await db.inventory_movements.insert_one({
+        "id": _id("mov"), "movement_type": "roll_correction", "quantity": 0, "product_id": roll["product_id"],
+        "warehouse_id": roll["warehouse_id"], "owner_entity_id": KSC, "roll_id": roll["id"], "source_doc_type":
+        "roll_correction", "source_doc_id": kor, "source_document": "KOR-X-1", "timestamp": "2026-12-21T01:00:00+00:00"})
+    await reserve_specific_rolls([{"roll_id": roll["id"], "take_qty": 10}],
+                                 {"type": "manual_issue", "id": bkl, "number": "BKL-2612-0901"})
+    info = await _info(roll["id"])
+    d = {x["type"]: x for x in info["documents"]}
+    assert d["manual_receipt"]["link"] == {"view": "operations", "tab": "bmm", "focus_type": "manual_receipt",
+                                           "focus_id": bmm, "number": "BMM-2612-0901"}, d
+    assert d["manual_receipt"]["label"] == refs.DOC_TYPES["manual_receipt"]["label"] == "Barang Masuk Manual"
+    assert d["manual_issue"]["link"]["tab"] == "bkl" and d["manual_issue"]["number"] == "BKL-2612-0901"
+    assert d["roll_correction"]["link"] == {"view": "operations", "tab": "stok", "focus_type": "inventory_roll",
+                                            "focus_id": roll["id"], "number": "KOR-X-1"}
+    # satu sumber: tidak ada label/field cadangan untuk jenis yang terdaftar
+    for k in ("manual_receipt", "manual_issue", "roll_correction"):
+        assert rts._SUMBER[k][2] == k and rts._SUMBER[k][3] == "" and rts._SUMBER[k][4] == ()
+    assert plan.SOURCE_NOUN["manual_receipt"] == refs.DOC_TYPES["manual_receipt"]["label"]
+    assert (await plan.source_labels([f"manual_receipt:{bmm}"]))[f"manual_receipt:{bmm}"] == "BMM-2612-0901"
+
+
+async def test_I2_laporan_mutasi_dokumen_bertautan(klien, kepala_admin, db):
+    from services.movement_service import record_movement
+    roll = await _roll(db)
+    bmm = _id("bmm")
+    await db.manual_receipts.insert_one({"id": bmm, "number": "BMM-2612-0902", "entity_id": KSC, "status": "posted"})
+    await record_movement(movement_type="manual_receipt", quantity=5, unit="yard", product_id=roll["product_id"],
+                          warehouse_id=roll["warehouse_id"], owner_entity_id=KSC, roll_id=roll["id"],
+                          source_document="BMM-2612-0902", source_doc_type="manual_receipt", source_doc_id=bmm)
+    from services.book_date import tanggal_buku
+    hari = tanggal_buku(None)
+    rows = (await klien.get("/api/inventory/movement-report/rows", headers=kepala_admin, params={
+        "dari": hari[:8] + "01", "sampai": hari, "product_id": roll["product_id"]})).json()["rows"]
+    bm = next(x for x in rows if x["dokumen"] == "BMM-2612-0902")
+    assert (bm["dokumen_link"]["view"], bm["dokumen_link"]["tab"], bm["dokumen_link"]["focus_type"],
+            bm["dokumen_link"]["focus_id"]) == ("operations", "bmm", "manual_receipt", bmm), bm

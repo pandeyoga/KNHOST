@@ -113,7 +113,7 @@ export default function StockCardPanel({
                   <p className="text-fs-12 text-kn-text-2">
                     {formatDate(m.tanggal)}
                     {m.dokumen && <> · <DocLink docType={m.dokumen_link?.doc_type} docId={m.dokumen_link?.doc_id}
-                      number={m.dokumen} perms={perms} testId={`${testId}-doc-${m.id}`} /></>}
+                      number={m.dokumen} link={m.dokumen_link} perms={perms} testId={`${testId}-doc-${m.id}`} /></>}
                     {m.roll_no && ` · ${m.roll_no}`}
                     {m.lot && ` · lot ${teksLot(m.lot, m.lot_label)}`}
                   </p>

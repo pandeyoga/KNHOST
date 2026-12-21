@@ -9,6 +9,7 @@
  * (server belum punya dataset Pusat Export BKL — mutasinya di Laporan Mutasi).
  */
 import { useMemo, useState } from "react";
+import useFocusDoc from "../../../hooks/useFocusDoc";
 import { PackageMinus, Plus } from "lucide-react";
 import EntityGatedButton from "../../../components/EntityGatedButton";
 import KNSelect from "../../../components/KNSelect";
@@ -43,11 +44,13 @@ const KOLOM = [
   { key: "created_by", header: "Dibuat", priority: 3, render: (d) => d.created_by?.name || "—" },
 ];
 
-export default function ManualIssueList({ user, selectedEntity, warehouses = [], products = [], tujuan = [] }) {
+export default function ManualIssueList({ user, selectedEntity, warehouses = [], products = [], tujuan = [] , focusDoc = null, onClearFocus }) {
   const [status, setStatus] = useState("");
   const [kodeTujuan, setKodeTujuan] = useState("");
   const [cari, setCari] = useState("");
   const [buka, setBuka] = useState("");
+  // tinjauan akhir I2 — tautan dokumen (Laporan Mutasi, Info roll, Jejak Dokumen) → buka rincian dokumen itu
+  useFocusDoc(focusDoc, "manual_issue", (id) => { setBuka(id); }, onClearFocus);
   const [form, setForm] = useState(null);
   const params = useMemo(() => ({ ...(status ? { status } : {}), ...(kodeTujuan ? { tujuan: kodeTujuan } : {}) }),
     [status, kodeTujuan]);

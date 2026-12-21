@@ -10,6 +10,8 @@
  */
 import FilterChips from "../../components/FilterChips";   // saklar tampilan roll baku
 import { useState, useMemo } from "react";
+import useFocusDoc from "../../hooks/useFocusDoc";
+import RollJourneyPopup from "./RollJourneyPopup";
 import { BarChart2, Plus, History, RefreshCw, Layers, Building2, Anchor, PackagePlus } from "lucide-react";
 import { parseDecimal } from "../../utils/decimalInput";
 import axios, { API } from "../../services/apiClient";
@@ -79,7 +81,12 @@ const emptyForm = {
   unit: "", lot: "", grade: "A", batch: "", roll_no: "", bin_id: "",
 };
 
-export default function InventoryStockView({ warehouses = [], products = [], entities = [], customers = [], selectedEntity = "all", user }) {
+export default function InventoryStockView({ warehouses = [], products = [], entities = [], customers = [], selectedEntity = "all", user,
+  focusDoc = null, onClearFocus }) {
+  // ADAPTASI (tinjauan akhir I2) — tautan Koreksi Data Roll (`focus_type` "inventory_roll", id = roll) → Jejak Barang
+  // roll itu (tempat Ubah data & riwayat koreksinya).
+  const [rollFokus, setRollFokus] = useState("");
+  useFocusDoc(focusDoc, "inventory_roll", (id) => { setRollFokus(id); }, onClearFocus);
   const [warehouseFilter, setWarehouseFilter] = useState("all");
   const [lineFilter, setLineFilter] = useState("");   // FASE L — penyaring lini roll
   const [searchQuery, setSearchQuery] = useState("");
@@ -487,6 +494,8 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
       ) : null}
 
       <WarehouseStructure warehouses={warehouses} loading={loading} />
+
+      {rollFokus && <RollJourneyPopup rollId={rollFokus} onClose={() => setRollFokus("")} />}
 
       {/* Pegging modal */}
       {pegRoll && (

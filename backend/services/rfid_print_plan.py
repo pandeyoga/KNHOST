@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 
 from db import db
+from services.doc_refs_service import DOC_TYPES as _DOC_TYPES
 
 OPEN_ITEM = ("pending", "started", "unknown")
 MAX_DOC_ROLLS = 500                     # sama dengan batas `/rfid/labels` (cetak massal per dokumen)
@@ -53,7 +54,11 @@ PRINTER_STATE_LABEL = {
 SOURCE_PREFIX = {"po": "PO", "lot": "Lot", "grn": "Penerimaan", "inbound_scan": "Penerimaan", "inbound": "Penerimaan",
                  "reg": "Opname", "cut": "Potong", "manual_receipt": ""}
 SOURCE_NOUN = {"po": "PO", "lot": "Lot", "grn": "Penerimaan", "inbound_scan": "Penerimaan", "inbound": "Penerimaan",
-               "reg": "Opname", "cut": "Potong roll", "manual_receipt": "Barang Masuk Manual"}
+               "reg": "Opname", "cut": "Potong roll"}
+#: Sumber cetak yang dokumennya terdaftar di peta dokumen (`doc_refs_service.DOC_TYPES`): label jenis, koleksi, dan
+#: field nomor dari sana (satu sumber — tinjauan akhir I2).
+_SOURCE_REG = ("manual_receipt",)
+SOURCE_NOUN.update({k: _DOC_TYPES[k]["label"] for k in _SOURCE_REG})
 SOURCE_FIXED = {"retag": "Ganti tag", "reprint": "Cetak ulang", "text_reprint": "Cetak ulang teks", "stok_bs": "Stok BS",
                 "rfid_screen": "Tag RFID › Cetak & Verifikasi"}
 
@@ -87,7 +92,7 @@ def split_source(source: str) -> Tuple[str, str]:
 # Jenis dokumen → (koleksi, field nomor). Penerimaan (`grn`/`inbound*`) dirangkai dari tugas WMS (`_GRN_KINDS`).
 _SOURCE_DOC = {"po": ("purchase_orders", "po_number"), "lot": ("inventory_lots", "lot_number"),
                "reg": ("cycle_count_sessions", "number"), "cut": ("inventory_rolls", "roll_no"),
-               "manual_receipt": ("manual_receipts", "number")}
+               **{k: (_DOC_TYPES[k]["collection"], _DOC_TYPES[k]["number"]) for k in _SOURCE_REG}}
 _GRN_KINDS = ("grn", "inbound_scan", "inbound")
 
 

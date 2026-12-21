@@ -60,9 +60,13 @@ const PER_OPTIONS = [
 export const awalBulanWib = () => `${todayWib().slice(0, 8)}01`;
 const signed = (v) => `${Number(v) > 0 ? "+" : ""}${formatQty(v)}`;
 /** Saringan lot untuk Unduh (Pusat Export) = kode lot yang SAMA dengan yang dipakai layar: server menerjemahkan teks lot
- *  staf ke kode ERP (`lot_kode`, teks aslinya di depan). Belum ada terjemahan untuk teks ini → kesamaan teks saja. */
-export const lotFilter = (teks, kode) => (Array.isArray(kode) && kode.length > 1 && kode[0] === teks
-  ? ["lot", "in", kode] : ["lot", "eq", teks]);
+ *  staf ke kode ERP (`lot_kode`, teks aslinya di depan). Belum ada terjemahan untuk teks ini → kesamaan teks saja.
+ *  B-8: pindah lot (koreksi roll) tercatat di lot tujuan dan menyimpan kode lot asal → baris yang sama dengan layar =
+ *  `lot` ATAU `from_lot_code`. */
+export const lotFilter = (teks, kode) => {
+  const [cmp, nilai] = Array.isArray(kode) && kode.length > 1 && kode[0] === teks ? ["in", kode] : ["eq", teks];
+  return { op: "or", items: [["lot", cmp, nilai], ["from_lot_code", cmp, nilai]] };
+};
 
 // Unduh CSV kolom-layar (baris yang sudah dimuat) — kolom Roll & Jumlah lewat helper bersama (INV-QTY-01).
 const CSV_COLUMNS = [
@@ -196,7 +200,7 @@ function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, on
                 <td data-testid={`mutasi-row-dok-${m.id}`}>
                   {m.dokumen ? (
                     <DocLink docType={m.dokumen_link?.doc_type} docId={m.dokumen_link?.doc_id} number={m.dokumen}
-                      perms={perms} testId={`mutasi-row-doklink-${m.id}`}
+                      link={m.dokumen_link} perms={perms} testId={`mutasi-row-doklink-${m.id}`}
                       className={m.dokumen_hilang ? "italic text-kn-warning-text" : ""} />
                   ) : <span className="text-kn-text-2">—</span>}
                 </td>

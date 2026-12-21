@@ -213,6 +213,16 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
     _T("input_tax_invoice", "tax_invoices_in", "number",
        "Faktur Pajak Masukan", "input-tax", order=67, perm=("input_tax", "view")),
     _T("cycle_count", "cycle_count_sessions", "number", "Stock Opname", "operations", order=62, tab="cycle"),
+    # ADAPTASI (tinjauan akhir I2) — dokumen mode adaptasi inventory: dibuka di Operasi Gudang pada tabnya (pembaca
+    # fokus `ManualReceiptList` / `ManualIssueList` membuka rinciannya). Koreksi roll tidak punya layar sendiri: dibuka
+    # lewat roll-nya (tab Stok → Jejak Barang roll itu, `focus_from="roll_id"`). Satu sumber label/nomor/tautan untuk
+    # Laporan Mutasi, Info roll (ERP/C5), dan label asal cetak RFID.
+    _T("manual_receipt", "manual_receipts", "number", "Barang Masuk Manual", "operations", order=23, tab="bmm",
+       perm=("inventory", "view")),
+    _T("manual_issue", "manual_issues", "number", "Barang Keluar Manual", "operations", order=45, tab="bkl",
+       perm=("inventory", "view")),
+    _T("roll_correction", "roll_corrections", "number", "Koreksi Data Roll", "operations", order=63, tab="stok",
+       focus_type="inventory_roll", focus_from="roll_id", perm=("inventory", "view")),
     # FASE F — R&D: spesifikasi & permintaan sample adalah DOKUMEN bernomor yang
     # menjadi HULU rantai (spec → sample → kontrak → PO). Tanpa ini kontrak harga
     # tidak bisa menjawab "harga ini dari mana".

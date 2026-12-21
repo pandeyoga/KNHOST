@@ -142,17 +142,21 @@ export default function OperationsView({
           customers={data.customers || []}
           selectedEntity={selectedEntity}
           user={user}
+          focusDoc={focusDoc} onClearFocus={onClearFocus}
         />
       )}
 
-      {/* ADAPTASI P1c — Barang Masuk Manual / Barang Keluar Manual (mode adaptasi) */}
+      {/* ADAPTASI P1c — Barang Masuk Manual / Barang Keluar Manual (mode adaptasi). Tinjauan akhir I2: tautan dokumen
+          (Laporan Mutasi, Info roll) membuka rinciannya lewat pembaca fokus daftar. */}
       {activeTab === "bmm" && (
         <ManualReceiptList user={user} selectedEntity={selectedEntity}
-          warehouses={data.warehouses || []} products={data.products || []} />
+          warehouses={data.warehouses || []} products={data.products || []}
+          focusDoc={focusDoc} onClearFocus={onClearFocus} />
       )}
       {activeTab === "bkl" && (
         <ManualIssueList user={user} selectedEntity={selectedEntity}
-          warehouses={data.warehouses || []} products={data.products || []} tujuan={adaptasi.tujuan} />
+          warehouses={data.warehouses || []} products={data.products || []} tujuan={adaptasi.tujuan}
+          focusDoc={focusDoc} onClearFocus={onClearFocus} />
       )}
 
       {/* TRANSFER TAB — D-16: satu daftar (antar gudang + antar PT) dengan kolom & saringan Jenis.

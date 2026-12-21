@@ -12,7 +12,7 @@
  * onSaved(result) — sesaat sesudah tersimpan (uji pakai T6: kartu roll di atas langsung memuat qty baru, tanpa menunggu
  * "Selesai") · onDone(result) — popup memuat ulang. Aturan tidak disalin di layar ini.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowRight, Pencil, Printer } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
@@ -113,13 +113,16 @@ export default function RollCorrectionDialog({ roll, expected, aturan, canReprin
     } finally { setBusy(false); }
   };
 
+  const jalanCetak = useRef(false);   // tinjauan akhir m7 — klik ganda tidak membuat job kedua
   const cetakUlang = async () => {
+    if (jalanCetak.current) return;
+    jalanCetak.current = true;
     setCetak({ busy: true, job: null, error: "" });
     try {
       setCetak({ busy: false, job: await cetakUlangLabel(roll.id, result?.number ? `Koreksi ${result.number}` : ""), error: "" });
     } catch (e) {
       setCetak({ busy: false, job: null, error: apiErrorText(e, "Gagal membuat job cetak ulang label.") });
-    }
+    } finally { jalanCetak.current = false; }
   };
 
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));

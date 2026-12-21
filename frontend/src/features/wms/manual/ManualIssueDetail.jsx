@@ -13,7 +13,7 @@
  * dicetak ulang tidak ditawarkan lagi; selama "Cetak ulang semua" berjalan tombol per roll nonaktif. Catatan gate keluar
  * (spec §9: logika gate tidak diubah) selalu tampil.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, PackageCheck, Pencil, Printer, XCircle } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import DetailModal from "../../../components/DetailModal";
@@ -137,7 +137,12 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
     }
   }
 
+  // tinjauan akhir m7 — klik ganda tidak membuat job kedua: penjaga sinkron (state React baru berlaku di render berikut)
+  const jalanCetak = useRef(new Set());
+  const jalanSemua = useRef(false);
   async function cetakUlang(rollId) {
+    if (jalanCetak.current.has(rollId)) return;
+    jalanCetak.current.add(rollId);
     setLabel((x) => ({ ...x, [rollId]: { sibuk: true } }));
     try {
       const r = await axios.post(`${API}/rfid/rolls/${rollId}/reprint-label`,
@@ -145,14 +150,16 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
       setLabel((x) => ({ ...x, [rollId]: { job: r.data?.job_number || "dibuat" } }));
     } catch (e) {
       setLabel((x) => ({ ...x, [rollId]: { err: apiErrorText(e, "Cetak ulang label gagal.") } }));
-    }
+    } finally { jalanCetak.current.delete(rollId); }
   }
 
   async function cetakUlangSemua(ids) {
+    if (jalanSemua.current) return;
+    jalanSemua.current = true;
     setSemuaJalan(true);
     try {
       for (const rid of ids) await cetakUlang(rid);   // berurutan: satu job cetak per roll, antrean printer tetap urut
-    } finally { setSemuaJalan(false); }
+    } finally { jalanSemua.current = false; setSemuaJalan(false); }
   }
 
   /** Roll induk yang masih perlu label baru: belum dibuatkan job di sesi ini, dan menurut server labelnya basi (qty cetak

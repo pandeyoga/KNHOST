@@ -201,15 +201,17 @@ test("uji pakai T1: lot label staf tampil di depan kode ERP; Unduh memakai kode 
   expect(q(host, "mutasi-row-m9").textContent).toContain("lot LOT 9 (KANDA/LOT-2612-0005)");
   await ketik(q(host, "mutasi-lot"), "LOT 9");
   expect(params("/api/inventory/movement-report/rows").pop()).toMatchObject({ lot: "LOT 9" });
-  expect(mockExport.props.filters).toContainEqual(["lot", "in", ["LOT 9", "KANDA/LOT-2612-0005"]]);
+  expect(mockExport.props.filters).toContainEqual({ op: "or", items: [["lot", "in", ["LOT 9", "KANDA/LOT-2612-0005"]],
+    ["from_lot_code", "in", ["LOT 9", "KANDA/LOT-2612-0005"]]] });
   await ketik(q(host, "mutasi-per"), "lot");
   expect(q(host, "mutasi-ringkasan-lot-0").textContent).toBe("LOT 9 (KANDA/LOT-2612-0005)");
 });
 
 test("lotFilter: tanpa terjemahan server untuk teks ini → kesamaan teks", () => {
-  expect(lotFilter("LOT 9", ["LOT 8", "X"])).toEqual(["lot", "eq", "LOT 9"]);
-  expect(lotFilter("LOT 9", ["LOT 9"])).toEqual(["lot", "eq", "LOT 9"]);
-  expect(lotFilter("LOT 9", undefined)).toEqual(["lot", "eq", "LOT 9"]);
+  const eq = { op: "or", items: [["lot", "eq", "LOT 9"], ["from_lot_code", "eq", "LOT 9"]] };
+  expect(lotFilter("LOT 9", ["LOT 8", "X"])).toEqual(eq);
+  expect(lotFilter("LOT 9", ["LOT 9"])).toEqual(eq);
+  expect(lotFilter("LOT 9", undefined)).toEqual(eq);
   expect(teksLot("KANDA/LOT-1", "LOT 9")).toBe("LOT 9 (KANDA/LOT-1)");
   expect(teksLot("LOT 9", "")).toBe("LOT 9");
 });

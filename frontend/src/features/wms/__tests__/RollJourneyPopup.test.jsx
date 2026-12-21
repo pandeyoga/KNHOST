@@ -174,3 +174,15 @@ test("uji pakai T6: sesudah Simpan perubahan berhasil, kartu roll di atas langsu
   expect(tid("roll-journey-qty").textContent).toContain("27,5");              // kartu sudah qty baru
   expect(tid("roll-journey-qty").textContent).not.toMatch(/^30\b/);
 });
+
+test("tinjauan akhir m7: klik ganda Cetak ulang label di Info roll = SATU job", async () => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: INFO }));
+  let selesai;
+  mockPost.mockImplementation(() => new Promise((resolve) => { selesai = () => resolve({ data: { job_number: "PJ-2612-0009" } }); }));
+  await mount(<RollJourneyPopup rollId="roll_1" onClose={() => {}} />);
+  const tombol = tid("roll-journey-reprint");
+  await act(async () => { tombol.click(); tombol.click(); });
+  expect(mockPost).toHaveBeenCalledTimes(1);
+  await act(async () => { selesai(); });
+  expect(tid("roll-journey-reprint-ok").textContent).toContain("PJ-2612-0009");
+});

@@ -10,6 +10,7 @@
  * dari Laporan Mutasi.
  */
 import { useMemo, useState } from "react";
+import useFocusDoc from "../../../hooks/useFocusDoc";
 import { PackagePlus, Plus } from "lucide-react";
 import EntityGatedButton from "../../../components/EntityGatedButton";
 import KNSelect from "../../../components/KNSelect";
@@ -44,10 +45,12 @@ const KOLOM = [
   { key: "created_by", header: "Dibuat", priority: 3, render: (d) => d.created_by?.name || "—" },
 ];
 
-export default function ManualReceiptList({ user, selectedEntity, warehouses = [], products = [] }) {
+export default function ManualReceiptList({ user, selectedEntity, warehouses = [], products = [] , focusDoc = null, onClearFocus }) {
   const [status, setStatus] = useState("");
   const [cari, setCari] = useState("");
   const [buka, setBuka] = useState("");      // id dokumen di DetailModal
+  // tinjauan akhir I2 — tautan dokumen (Laporan Mutasi, Info roll, Jejak Dokumen) → buka rincian dokumen itu
+  useFocusDoc(focusDoc, "manual_receipt", (id) => { setBuka(id); }, onClearFocus);
   const [form, setForm] = useState(null);    // { doc } — doc null = draf baru
   const params = useMemo(() => (status ? { status } : {}), [status]);
   const daftar = useDaftarDokumen("/inventory/manual-receipts", { params, search: cari, kunci: selectedEntity });

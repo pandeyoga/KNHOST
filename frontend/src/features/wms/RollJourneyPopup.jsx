@@ -11,13 +11,14 @@
  * Fase 4 · R3 (L-03) — DetailModal (framed; kepala & × sendiri, Esc berlapis, layar penuh di HP).
  * Testid `roll-journey-popup`, `roll-journey-close`, `roll-journey-head`, `roll-journey-events` tetap.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { X, Route, Pencil, Printer } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import DetailModal from "../../components/DetailModal";
 import PageTabs from "../../components/PageTabs";
 import StatusBadge from "../../components/StatusBadge";
 import EmptyState from "../../components/EmptyState";
+import DocLink from "../documents/preview/DocLink";
 import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
 import { formatQty } from "./inventory/inventoryConstants";
 import RollCorrectionDialog, { cetakUlangLabel } from "./inventory/RollCorrectionDialog";
@@ -108,7 +109,7 @@ function Events({ events, unit }) {
   );
 }
 
-function Documents({ documents }) {
+function Documents({ documents, perms }) {
   if (!documents.length) return <EmptyState kind="empty" what="dokumen terkait" compact testId="roll-journey-docs-empty" />;
   return (
     <ul data-testid="roll-journey-docs">
@@ -116,7 +117,9 @@ function Documents({ documents }) {
         <li key={`${d.type}:${d.id}`} data-testid={`roll-journey-doc-${d.type}`}
           className="flex items-center justify-between gap-2 border-b border-kn-divider py-2 last:border-b-0">
           <div className="min-w-0">
-            <p className="text-fs-13 font-semibold">{d.number}</p>
+            {/* tinjauan akhir I2 — nomor + tautan ke layar dokumennya (peta dokumen server `link`) */}
+            <p className="text-fs-13 font-semibold"><DocLink docType={d.type} docId={d.id} number={d.number} link={d.link}
+              perms={perms} testId={`roll-journey-doclink-${d.type}`} /></p>
             <p className="text-fs-12 text-kn-text-2">{d.label}</p>
           </div>
           {/* label status dari server (`status_label`, sama dengan C5); nada & ikon dari kosakata layar */}
@@ -142,14 +145,17 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
   }, [rollId]);
   useEffect(() => { load(); }, [load]);
 
+  const jalanCetak = useRef(false);   // tinjauan akhir m7 — klik ganda tidak membuat job kedua
   const cetakUlang = async () => {
+    if (jalanCetak.current) return;
+    jalanCetak.current = true;
     setCetak({ busy: true, text: "", error: "" });
     try {
       const job = await cetakUlangLabel(rollId);
       setCetak({ busy: false, text: `Job cetak ${job.job_number} dibuat — label baru menunggu di printer gudang.`, error: "" });
     } catch (e) {
       setCetak({ busy: false, text: "", error: apiErrorText(e, "Gagal membuat job cetak ulang label.") });
-    }
+    } finally { jalanCetak.current = false; }
   };
 
   return (
