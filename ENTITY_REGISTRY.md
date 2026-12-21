@@ -213,6 +213,19 @@ Key Fields:
    (mis. GET /products?view=sales vs ?view=inventory). Cegah data ganda/konflik.
 ⚠️ JANGAN BUAT: items, goods, materials, kain, fabric, accessories, products_sales, products_inventory
 ⚠️ Stok ADA DI inventory_balances/inventory_rolls, BUKAN di products
+  # KODE (kode produk baru, 22 Des 2026 — spec docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md §5.2–§5.4):
+  #   produk biasa BARU wajib lahir dari induk artikel (POST /products tanpa template_id → 400 INDUK_WAJIB; MTO/BSK lewat
+  #   jalurnya sendiri). Varian induk berkode baru: sku = {artikel}-{WWW}[-{GRADE}] (KF-WV26000001-L-ABC-002, …-002-B),
+  #   dibuat penyusun kode (product_variant_service.save_product / product_template_service.generate_variants), tidak diketik.
+  nomor_warna int?    KODE — nomor warna urut per artikel (1–999), sama untuk semua grade satu warna, stabil; varian berkode
+                      baru tidak bisa ganti induk/warna/grade (409 IDENTITAS_VARIAN_TETAP)
+  supplier_id string? KODE — pemasok artikel (diwarisi dari induk berkode baru); `supplier` = nama master pemasok
+  origin      string? lokal | impor — asal (induk berkode baru: diwarisi dari induk); tersembunyi tanpa field_visibility.origin
+  # product_templates (induk) — KODE: sku_prefix = kode artikel {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP} (kode_artikel_baru, tidak
+  #   berubah sesudah dibuat: PATCH → 400 KODE_TETAP); pt_pendaftar (id PT, tetap), supplier_id + supplier (nama master),
+  #   origin (lokal|impor, dari isian `asal`), nomor_warna_terakhir (penghitung nomor warna, $inc atomik, tidak dipakai ulang);
+  #   sumbu hanya color & grade (400 SUMBU_TIDAK_DIDUKUNG). Induk format lama (KNWVN…, TMP-…) tetap sampai diganti kodenya.
+  #   GET /api/product-templates/kode-pratinjau?pt=&kategori=&asal=&supplier_id= → {kode, lengkap, kurang[{bagian,pesan}]}.
   # BSK (BS kiloan, 17 Des 2026):
   bs_kiloan   bool    true = jenis BS kiloan (satuan kg, grade BS, stage remnant, kategori "BS Kiloan"); "BS Kiloan Campur" (SKU BSK-CAMPUR)
               dipastikan ada saat start (bs_karung.pastikan_jenis_bawaan). Harga per kg = Daftar Harga PT yang ada

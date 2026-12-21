@@ -114,9 +114,29 @@ def _pajak_produk(data: Dict[str, Any]) -> None:
 @router.post("/products")
 async def create_product(payload: ProductPayload, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "product", "create")
-    if await db.products.find_one({"sku": payload.sku}, {"_id": 0}):
+    # KODE (spec 2026-12-22 §5.4, satu pintu) — produk biasa lahir dari induk artikel; produk khusus sistem (MTO/BSK)
+    # dibuat jalurnya sendiri, tidak lewat endpoint ini. Induk berkode baru: SKU dibuat penyusun kode di
+    # `save_product`; induk format lama: SKU diketik seperti dulu sampai diganti kodenya.
+    tid = (payload.template_id or "").strip()
+    if not tid:
+        raise HTTPException(status_code=400, detail={"code": "INDUK_WAJIB", "message": (
+            "Buat induk artikel dulu (PT, kategori, asal, pemasok), lalu tambahkan varian dari induk itu — kode produk "
+            "dibuat otomatis dari induknya.")})
+    from services.catalog_access import template_for
+    from services.product_template_service import induk_kode_baru
+    parent = await template_for(actor, tid, manage=True)
+    sku = (payload.sku or "").strip()
+    if induk_kode_baru(parent):
+        if sku:
+            raise HTTPException(status_code=400, detail={"code": "KODE_OTOMATIS", "message": (
+                f"Kode SKU dibuat otomatis dari kode artikel {parent.get('sku_prefix')} + nomor warna; kosongkan "
+                "isian Kode SKU.")})
+    elif not sku:
+        raise HTTPException(status_code=400, detail="Kode SKU wajib diisi untuk induk format lama.")
+    elif await db.products.find_one({"sku": sku}, {"_id": 0}):
         raise HTTPException(status_code=409, detail="SKU sudah digunakan")
     product = payload.model_dump()
+    product["sku"] = sku
     product["harga_pokok"] = 0.0   # S#096 — HPP tidak diisi manual; terbentuk dari PO/penerimaan (WAC roll)
     _pajak_produk(product)         # TX-T1 — perlakuan PPN & kode barang pajak (disimpan, belum dipakai mesin)
     # FASE G-0 — `inventory.default_uom` DULU tidak dibaca kode mana pun. Sekarang benar-benar
@@ -154,9 +174,6 @@ async def create_product(payload: ProductPayload, request: Request) -> Dict[str,
                     "needs_review_reasons": check["needs_review_reasons"],
                     "created_at": now_iso(), "updated_at": now_iso()})
     from services import product_variant_service as pvs
-    if product.get('template_id'):
-        from services.catalog_access import template_for
-        await template_for(actor, product['template_id'], manage=True)
     product = await pvs.save_product(product, actor=actor.get('name', 'System'), entity_id=getattr(ctx_l, 'active_entity_id', '') or '')
     await audit(actor["name"], "product_created", "product", product["id"], product)
     out = safe_doc(product)

@@ -203,7 +203,8 @@ class GenericPatch(BaseModel):
 
 
 class ProductPayload(BaseModel):
-    sku: str
+    # KODE — induk berkode baru: SKU dibuat penyusun kode (isian wajib kosong); induk format lama: diketik seperti dulu.
+    sku: str = ""
     name: str
     category: str = "Kain"
     variant: str = "Regular"
@@ -269,9 +270,13 @@ class ProductTemplateCreate(BaseModel):
     lebar: QtyDecimal = Field(0.0, ge=0)
     # G5-D (O12-3, menunggu MD) — angka "yard per kg" yang biasa dipakai untuk artikel ini (opsional; 0 = tidak dipakai).
     yard_per_kg: QtyDecimal = Field(0.0, ge=0)
-    supplier: str = "Internal"
-    sku_prefix: str = ""
-    axes: List[Dict[str, Any]] = []       # [{key,label,options:[{code,label,value}]}]
+    supplier: str = "Internal"            # KODE — induk baru: diisi nama master pemasok (`supplier_id`), isian ini diabaikan
+    sku_prefix: str = ""                  # KODE — dibuat otomatis (`kode_artikel_baru`); isian berbeda dari pratinjau → 400
+    # KODE (spec 2026-12-22 §5.2) — isian WAJIB induk baru pembentuk kode `{PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP}`.
+    pt_pendaftar: str = ""                # id PT pendaftar artikel (`business_entities.kode_produk`)
+    asal: str = ""                        # lokal | impor → disimpan di field `origin` induk & varian
+    supplier_id: str = ""                 # master pemasok (`suppliers.kode_singkat`)
+    axes: List[Dict[str, Any]] = []       # [{key,label,options:[{code,label,value}]}] — induk baru: hanya color & grade
     base_fabric_template_id: str = ""     # kain dasar dari master data (opsional)
     # G2-E (O11-2) — kain dasar pengganti terdaftar (mis. greige pengganti bila greige utama habis); induk lain, aktif.
     base_fabric_alt_template_ids: List[str] = Field(default_factory=list)
@@ -297,7 +302,10 @@ class ProductTemplatePatch(BaseModel):
     lebar: OptQtyDecimal = Field(None, ge=0)
     yard_per_kg: OptQtyDecimal = Field(None, ge=0)   # G5-D (O12-3) — 0 = tidak dipakai
     supplier: Optional[str] = None
-    sku_prefix: Optional[str] = None
+    sku_prefix: Optional[str] = None      # KODE — induk berkode baru: tidak bisa diubah (400 KODE_TETAP)
+    pt_pendaftar: Optional[str] = None    # KODE — induk berkode baru: tidak bisa diubah
+    asal: Optional[str] = None            # KODE — lokal | impor (→ `origin`); kode artikel tetap
+    supplier_id: Optional[str] = None     # KODE — boleh diganti; kode artikel tetap
     status: Optional[str] = None
     axes: Optional[List[Dict[str, Any]]] = None
     base_fabric_template_id: Optional[str] = None

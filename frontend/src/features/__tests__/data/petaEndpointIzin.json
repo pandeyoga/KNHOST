@@ -538,6 +538,7 @@
 "GET /product-templates/*/routes": {"salah_satu": [], "semua": [["product", "view"]]},
 "GET /product-templates/*/routes/suggest": {"salah_satu": [], "semua": [["product_route", "update"]]},
 "GET /product-templates/*/summary": {"salah_satu": [], "semua": [["product", "view"]]},
+"GET /product-templates/kode-pratinjau": {"salah_satu": [], "semua": [["product", "create"]]},
 "GET /production/boms": {"salah_satu": [], "semua": [["production", "view"]]},
 "GET /production/boms/*": {"salah_satu": [], "semua": [["production", "view"]]},
 "GET /production/summary": {"salah_satu": [], "semua": [["production", "view"]]},

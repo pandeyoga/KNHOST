@@ -29,6 +29,15 @@ async def list_templates(request: Request, search: str = Query(""), offset: int 
     return await svc.list_templates(search=search, actor=actor, manage=manage, offset=offset, limit=limit, paginate=paginate, filters=filters)
 
 
+@router.get("/product-templates/kode-pratinjau")
+async def kode_pratinjau(request: Request, pt: str = "", kategori: str = "", asal: str = "",
+                         supplier_id: str = "") -> Dict[str, Any]:
+    """KODE — pratinjau kode artikel induk baru `{kode, lengkap, kurang[]}` TANPA mengonsumsi nomor urut (nomor bisa
+    direbut penyimpan lain sebelum disimpan). Izin sama dengan membuat induk. Didaftarkan sebelum `/{template_id}`."""
+    await require_permission(request, "product", "create")
+    return await svc.pratinjau_kode(pt=pt.strip(), kategori=kategori, asal=asal, supplier_id=supplier_id.strip())
+
+
 @router.get("/product-templates/{template_id}/summary")
 async def template_summary(template_id: str, request: Request) -> Dict[str, Any]:
     """Induk = katalog & agregasi: varian + stok tersedia/dipesan + roll (bertag) per varian."""
@@ -71,6 +80,11 @@ async def create_template(payload: ProductTemplateCreate, request: Request) -> D
     actor = await require_permission(request, "product", "create")
     data = payload.model_dump()
     ctx = await entity_ctx(request)
+    # KODE — PT pendaftar artikel harus PT yang boleh dioperasikan akun ini (bukan sembarang PT).
+    pt = str(data.get("pt_pendaftar") or "").strip()
+    if pt and pt not in ctx.allowed_entity_ids:
+        raise HTTPException(status_code=403, detail={"code": "PT_PENDAFTAR_DI_LUAR_PENUGASAN", "message": (
+            f"PT pendaftar “{pt}” di luar PT yang ditugaskan ke akun Anda. Pilih PT tempat Anda bekerja.")})
     await line_scope.normalize_product(data, entity_id=ctx.active_entity_id)
     line_scope.assert_can_order(actor, data)
     await product_exclusivity.normalize(db, data)
@@ -79,7 +93,8 @@ async def create_template(payload: ProductTemplateCreate, request: Request) -> D
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "product_template_created", "product_template", tpl["id"],
-                {"name": tpl["name"], "axes": len(tpl.get("axes", []))})
+                {"name": tpl["name"], "axes": len(tpl.get("axes", [])), "sku_prefix": tpl.get("sku_prefix", ""),
+                 "pt_pendaftar": tpl.get("pt_pendaftar", ""), "supplier_id": tpl.get("supplier_id", "")})
     return tpl
 
 

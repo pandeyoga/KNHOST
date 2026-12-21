@@ -69,14 +69,20 @@ async def test_KFT3_U10_termin_bawaan_per_pt(klien, kepala_admin):
 
 
 # ── U10b — satuan bawaan produk baru = PT aktif pembuat ─────────────────────────────────────────────────────────────
-async def test_KFT3_U10b_satuan_bawaan_produk_baru_per_pt(klien, kepala_admin, sesi):
+async def test_KFT3_U10b_satuan_bawaan_produk_baru_per_pt(klien, kepala_admin, sesi, db):
     await _simpan(klien, kepala_admin, "inventory.default_uom", "yard")
     hasil = {}
     for pt in ("ent_ksc", "ent_kanda"):
         hdr = await sesi("admin@kainnusantara.id", entitas=pt)
+        # KODE (2026-12-22) — produk biasa wajib lahir dari induk. FIXTURE (sisip langsung): induk format lama tanpa
+        # satuan (SKU masih diketik), satu per PT supaya kombinasi varian tidak bentrok.
+        tid = f"tpl_kft3_uom_{pt[-3:]}"
+        await db.product_templates.update_one({"id": tid}, {"$setOnInsert": {
+            "id": tid, "name": f"Induk uji satuan {pt}", "sku_prefix": f"KFT3UOM{pt[-3:].upper()}", "stage": "byproduct",
+            "status": "active", "axes": [], "created_at": "2026-01-01T00:00:00+00:00"}}, upsert=True)
         r = await klien.post("/api/products", headers=hdr, json={
             "sku": f"KFT3-UOM-{pt[-3:].upper()}", "name": f"Uji satuan bawaan {pt}", "base_unit": "",
-            "stage": "byproduct"})   # tahap tanpa isian wajib
+            "stage": "byproduct", "template_id": tid})   # tahap tanpa isian wajib
         assert r.status_code == 200, r.text
         hasil[pt] = r.json().get("base_unit") or (r.json().get("product") or {}).get("base_unit")
     assert hasil == {"ent_ksc": "yard", "ent_kanda": "meter"}
