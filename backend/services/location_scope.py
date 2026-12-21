@@ -49,6 +49,9 @@ WAREHOUSE_FIELDS: Dict[str, tuple] = {
     "rfid_verify_sessions": ("warehouse_id",),
     "makloon_orders": ("from_warehouse_id", "target_warehouse_id"),
     "purchase_returns": ("warehouse_id",),
+    # ADAPTASI P1a — Barang Masuk Manual: dokumen satu gudang penerima.
+    "manual_receipts": ("warehouse_id",),
+    "manual_issues": ("warehouse_id",),   # ADAPTASI P1b — Barang Keluar Manual: gudang asal
 }
 _CACHE: Dict[str, Any] = {"at": 0.0, "on": False}
 _TEST_CACHE: Dict[str, Any] = {"at": 0.0, "ids": []}

@@ -832,6 +832,14 @@
    "stok",
    "kerja-gudang"
   ],
+  "inventory.mode_adaptasi": [
+   "stok",
+   "kerja-gudang"
+  ],
+  "inventory.tujuan_keluar_manual": [
+   "stok",
+   "kerja-gudang"
+  ],
   "inventory.min_cut_qty": [
    "stok",
    "memilih-stok"
@@ -2661,6 +2669,10 @@
    "dua-orang-gudang"
   ],
   "kontrol.hapus_bs.batas_nominal": [
+   "persetujuan",
+   "dua-orang-gudang"
+  ],
+  "kontrol.barang_keluar_manual.min_orang": [
    "persetujuan",
    "dua-orang-gudang"
   ],

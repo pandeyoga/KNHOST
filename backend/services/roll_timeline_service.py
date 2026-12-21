@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import safe_doc
+from services import movement_catalog
 
 STAGE_LABEL = {
     "received_transit": "Diterima di Transit", "tag_printed": "Tag RFID Dicetak",
@@ -18,12 +19,7 @@ STAGE_LABEL = {
     "putaway_assigned": "Masuk Putaway Order", "putaway_in_transit": "Menuju Gudang Simpan",
     "stored": "Tersimpan di Gudang", "gate_exception": "Exception di Gate",
 }
-MOV_LABEL = {
-    "putaway": "Penempatan ke bin", "putaway_transfer_out": "Keluar gudang (putaway)",
-    "putaway_transfer_in": "Masuk gudang (putaway)",
-    "inbound_receiving": "Diterima ke gudang (karantina/stok)", "qc_accept": "Lolos QC → Tersedia",
-    "qc_reject_damaged": "Ditolak QC → Rusak", "qc_reject_return": "Ditolak QC → Retur ke supplier",
-}
+# ADAPTASI P0 — label jenis mutasi dari katalog tunggal `services/movement_catalog.py` (dulu peta `MOV_LABEL` di sini).
 HOLD_LABEL = {"hold": "DITAHAN", "release": "Tahanan DILEPAS",
               "release_inspection_hold": "Tahanan inspeksi DILEPAS"}
 
@@ -122,7 +118,7 @@ async def roll_timeline(roll_id: str, scope_ids: List[str]) -> Dict[str, Any]:
         mt = m.get("movement_type") or m.get("type") or ""
         if mt in ("putaway_transfer_out",):  # pasangannya (in) sudah cukup mewakili
             continue
-        label = MOV_LABEL.get(mt) or f"Mutasi: {mt}"
+        label = movement_catalog.info(mt)["label"]
         src = m.get("source_document") or ""
         ev.append({"at": m.get("timestamp"), "kind": "movement",
                    "label": f"{label}{f' ({src})' if src else ''}", "ref": src})

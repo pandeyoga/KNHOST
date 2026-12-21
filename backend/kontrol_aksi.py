@@ -146,3 +146,7 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
 # BSK (BS kiloan, spec §11) — memutus pengajuan penghapusan barang BS; pembanding = PENGAJU (`diajukan_oleh`);
 # bernominal = nilai buku barang yang dihapus (`total_nilai`). Kelompok C, bawaan SATU orang.
 KONTROL_AKSI.append(_a("hapus_bs", "Penghapusan barang BS", "C", "1", True, _GD))
+# ADAPTASI (spec 2026-12-20 mode adaptasi inventory §6.2, B-3; keputusan pemilik A-3) — memposting Barang Keluar Manual
+# (BKM); pembanding = PEMBUAT draf; tanpa nominal (mode adaptasi tanpa jurnal). Kelompok C, bawaan SATU orang ("2" =
+# pembuat draf ≠ pemosting). Titik pasangnya dibangun bersama endpoint posting BKM (rencana Task 2).
+KONTROL_AKSI.append(_a("barang_keluar_manual", "Barang keluar manual", "C", "1", False, _GD))

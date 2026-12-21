@@ -1,9 +1,12 @@
-/** LedgerTable — chronological inventory movement history (max 60 rows). DS-T9 — `freshIds`: mutasi baru disorot. */
-import { formatQty, formatDate, MOV_TYPE_MAP, CounterpartyBadge } from "./inventoryConstants";
+/** LedgerTable — chronological inventory movement history (max 60 rows). DS-T9 — `freshIds`: mutasi baru disorot.
+ * ADAPTASI P0 — label jenis dari katalog server (`useMovementTypes`), warna menurut arah katalog. */
+import { formatQty, formatDate, movTone, CounterpartyBadge } from "./inventoryConstants";
 import QtyDual, { rollsText } from "../../../components/QtyDual";      // FASE U — dua satuan
 import { freshClass } from "../../../hooks/useLiveList";
+import useMovementTypes from "./useMovementTypes";
 
 export default function LedgerTable({ movements = [], balances = [], loading = false, freshIds = null }) {
+  const { types, label } = useMovementTypes();
   return (
     <div className="bg-white rounded-xl border border-[#EFF0F2] overflow-hidden">
       <div className="overflow-x-auto">
@@ -27,7 +30,7 @@ export default function LedgerTable({ movements = [], balances = [], loading = f
               <tr><td colSpan={7} className="text-center py-10 text-[12px] text-[#6B6B73]">Tidak ada data pergerakan stok</td></tr>
             )}
             {!loading && movements.slice(0, 60).map((m) => {
-              const mt = MOV_TYPE_MAP[m.movement_type] || { label: m.movement_type, color: "text-gray-600", dot: "bg-gray-400" };
+              const mt = { ...movTone(types[m.movement_type]?.arah), label: label(m.movement_type) };
               const prod = balances.find(b => b.product_id === m.product_id);
               return (
                 <tr key={m.id} data-testid={`movement-row-${m.id}`} className={`hover:bg-[#FAFBFC] transition-colors ${freshClass(freshIds, m.id)}`}>

@@ -1,8 +1,10 @@
 /** ProductHistoryPanel — right-side panel: balance summary + reserved info + movement history. */
 import { X, AlertTriangle } from "lucide-react";
-import { formatQty, formatDate, MOV_TYPE_MAP, CounterpartyBadge } from "./inventoryConstants";
+import { formatQty, formatDate, movTone, CounterpartyBadge } from "./inventoryConstants";
+import useMovementTypes from "./useMovementTypes";   // ADAPTASI P0 — label jenis dari katalog server
 
 export default function ProductHistoryPanel({ selectedRow, history = [], histLoading, onClose }) {
+  const { types, label } = useMovementTypes();
   return (
     <div className="bg-white rounded-xl border border-[#EFF0F2] overflow-hidden self-start">
       <div className="px-3 py-2 border-b border-[#EFF0F2] bg-[#FAFBFC] flex items-center justify-between">
@@ -57,7 +59,7 @@ export default function ProductHistoryPanel({ selectedRow, history = [], histLoa
       ) : (
         <div className="divide-y divide-[#EFF0F2] max-h-[360px] overflow-y-auto">
           {history.map((m) => {
-            const mt = MOV_TYPE_MAP[m.movement_type] || { label: m.movement_type, color: "text-gray-600", dot: "bg-gray-400" };
+            const mt = { ...movTone(types[m.movement_type]?.arah), label: label(m.movement_type) };
             return (
               <div key={m.id} data-testid={`history-row-${m.id}`} className="px-3 py-2 hover:bg-[#FAFBFC]">
                 <div className="flex items-center justify-between">

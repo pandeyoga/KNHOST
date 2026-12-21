@@ -98,6 +98,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "customer_verify": ("services/customer_verification.py:putuskan",),
 }
 _TITIK["hapus_bs"] = ("services/bs_penghapusan.py:putuskan",)   # BSK — putusan penghapusan BS menolak pengajunya
+# ADAPTASI P1b — posting Barang Keluar Manual (BKL) menolak pembuat/pengubah draf bila aksi "2" (B-3).
+_TITIK["barang_keluar_manual"] = ("services/manual_issue_service.py:post",)
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
 
@@ -161,6 +163,7 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "customer_verify": ("customer.verify",),             # PLB-T9 — pintu `POST /customers/{id}/verification/decide`
 }
 _IZIN["hapus_bs"] = ("bs.approve",)   # BSK — pintu `POST /api/bs/penghapusan/{id}/putuskan`
+_IZIN["barang_keluar_manual"] = ("inventory.manual_out",)   # ADAPTASI — pintu posting Barang Keluar Manual (BKL)
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
     # sebagai PEMERIKSA izin, padahal katalog ini hanya menyebut siapa pemegangnya.
@@ -171,6 +174,8 @@ for _x in KONTROL_AKSI:
 #: jujur (tanpa titik pasang = belum ada pembaca). Tugas yang memasang titiknya (`_TITIK`) menghapus barisnya di sini.
 #: Kas & Bank 3 Tugas 3 — `selisih_kas` dipasang (`services/cash_count_service.py:setujui`).
 #: Kas & Bank 4 Tugas 3 — `pindah_uang_muka_pemasok` dipasang (`services/supplier_advance_cutover_service.py:setujui`).
+#: ADAPTASI P0 — `barang_keluar_manual` terdaftar lebih dulu (kontrak antar-paket); ADAPTASI P1b memasang titiknya
+#: (`services/manual_issue_service.py:post`) — `_BELUM_DIPASANG` kosong lagi.
 _BELUM_DIPASANG: Dict[str, str] = {}
 
 # KF-T4 — sub-judul di Pengaturan (≤ 14 kunci per sub-judul): bagian layar dipecah bila lebih besar.
@@ -358,6 +363,7 @@ _BERTANGGAL: Dict[str, bool] = {
     "customer_verify": False,   # PLB-T9 — dinilai saat keputusan verifikasi, bukan pada tanggal toko didaftarkan
 }
 _BERTANGGAL["hapus_bs"] = False   # BSK — dinilai saat diajukan (potret) dan saat diputus, bukan pada tanggal dokumen
+_BERTANGGAL["barang_keluar_manual"] = False   # ADAPTASI — dinilai saat BKL diposting, bukan pada tanggal dokumen
 
 
 def _konvensi(aksi: str) -> Dict[str, Any]:

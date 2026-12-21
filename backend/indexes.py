@@ -966,6 +966,7 @@ async def ensure_performance_indexes() -> dict:
     summary = {"created": created, "existed": existed, "failed": failed}
     summary["bsk"] = await _ensure_bsk_indexes()   # BSK — indeks bernama Barang BS (`BSK_INDEXES`)
     summary["rfid_ab"] = await _ensure_named_indexes(RFID_AB_INDEXES)   # review A–D I-3 — jalur cetak label RFID
+    summary["adaptasi"] = await _ensure_named_indexes(ADP_INDEXES)   # ADAPTASI — dokumen mode adaptasi inventory
     try:   # FIX-5 — index `id` & rujukan roll (juga dipanggil di awal bootstrap; idempoten)
         summary["id_index"] = await ensure_id_indexes()
     except Exception as exc:  # noqa: BLE001
@@ -1478,16 +1479,36 @@ RFID_AB_INDEXES: List[Dict[str, Any]] = [
      "keys": [("device_id", A), ("scope", A), ("created_at", D)]},
 ]
 
+# ADAPTASI P1a (spec 2026-12-20 mode adaptasi inventory §6.2) — Barang Masuk Manual (`manual_receipts`, `BMM-`): daftar per
+# PT/status/tanggal dan nomor UNIK (koleksi baru → data lama tidak kembar); `id` unik lewat `ensure_id_indexes` (dibuka per
+# id di setiap aksi). Roll per dokumen memakai indeks rujukan roll `acquired.ref_id` yang sudah ada (`ROLL_REF_FIELDS`).
+ID_INDEX_COLLECTIONS_MORE.append("manual_receipts")
+ID_INDEX_COLLECTIONS_MORE.append("manual_issues")   # ADAPTASI P1b — Barang Keluar Manual (`BKL-`)
+ADP_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "manual_receipts", "name": "ix_adp_bmm_status",
+     "keys": [("entity_id", A), ("status", A), ("date", D)]},
+    {"collection": "manual_receipts", "name": "ix_adp_bmm_number", "keys": [("number", A)], "unique": True,
+     "partial": {"number": {"$type": "string", "$gt": ""}}},
+    # ADAPTASI P1b — Barang Keluar Manual (`manual_issues`, `BKL-`; awalan nama indeks mengikuti nomornya).
+    {"collection": "manual_issues", "name": "ix_adp_bkl_status",
+     "keys": [("entity_id", A), ("status", A), ("date", D)]},
+    {"collection": "manual_issues", "name": "ix_adp_bkl_number", "keys": [("number", A)], "unique": True,
+     "partial": {"number": {"$type": "string", "$gt": ""}}},
+]
+
 
 async def _ensure_named_indexes(specs: List[Dict[str, Any]]) -> int:
-    """Indeks bernama tetap (non-unik, latar, idempoten): nama yang sudah ada dilewati; galat hanya dicatat."""
+    """Indeks bernama tetap (latar, idempoten): nama yang sudah ada dilewati; galat hanya dicatat. `unique: True` (ADAPTASI)
+    = indeks unik (gagal karena data kembar → tercatat di log, startup tidak mati — pola `UNIQUE_DOC_NUMBER_FIELDS`)."""
     dibuat = 0
     for it in specs:
         coll = db[it["collection"]]
         try:
             if it["name"] in await coll.index_information():
                 continue
-            kw = {"partialFilterExpression": it["partial"]} if it.get("partial") else {}
+            kw: Dict[str, Any] = {"partialFilterExpression": it["partial"]} if it.get("partial") else {}
+            if it.get("unique"):
+                kw["unique"] = True
             await coll.create_index(list(it["keys"]), name=it["name"], background=True, **kw)
             dibuat += 1
         except Exception as exc:  # noqa: BLE001

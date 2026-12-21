@@ -203,6 +203,10 @@ CANONICAL_COLLECTIONS = {
     "return_roll_fates", "customer_return_findings",
     # ── RQC-T9 — draf klaim retur ke pemasok/makloon (`KRP-`; tanpa jurnal — retur beli memakai jurnalnya sendiri) ──
     "return_supplier_claims",
+    # ── ADAPTASI P1a — Barang Masuk Manual (`BMM-`; mode adaptasi, tanpa jurnal — A-1) ──
+    "manual_receipts",
+    # ── ADAPTASI P1b — Barang Keluar Manual (`BKL-`; mode adaptasi, tanpa jurnal — A-1) ──
+    "manual_issues",
 }
 
 # ── Alias TERLARANG → koleksi kanonik (dari bagian FORBIDDEN ENTITY_REGISTRY) ──

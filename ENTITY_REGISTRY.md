@@ -31,6 +31,8 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Inventory Balance | `inventory_balances` | `routers/inventory.py` | — | `InventoryStockView` |
 | Inventory Roll *(IMPLEMENTED Fase 0.5)* | `inventory_rolls` | `routers/inventory.py`, `services/roll_service.py` | `RollPayload` | `InventoryStockView`, `SalesPortal` |
 | Inventory Movement | `inventory_movements` | `routers/inventory.py` | — | `InventoryStockView` (tab Ledger) |
+| Barang Masuk Manual *(ADAPTASI P1a)* | `manual_receipts` | `routers/manual_receipt.py`, `services/manual_receipt_service.py` | `BmmIn`, `BatalIn` | (layar Operasi Gudang › Barang Masuk Manual — ADAPTASI Task 3) |
+| Barang Keluar Manual *(ADAPTASI P1b)* | `manual_issues` | `routers/manual_issue.py`, `services/manual_issue_service.py` (mesin posting bersama `services/doc_posting_claim.py`) | `BklIn`, `BatalIn` | (layar Operasi Gudang › Barang Keluar Manual — ADAPTASI Task 3) |
 | WMS Task | `wms_tasks` | `routers/wms.py` | `WMSTaskCreate` | `ScannerTaskPanel` |
 | Inbound Task | `wms_tasks` *(flow_type=inbound)* | `routers/inbound_receiving.py` | — | `InboundScanInterface` |
 | Outbound Task | `wms_tasks` *(flow_type=outbound)* | `routers/outbound_picking.py` | — | `OutboundScanInterface` |
@@ -2480,19 +2482,92 @@ Key Fields:
 Collection:  inventory_movements
 Router:      routers/inventory.py
 Component:   InventoryStockView.jsx (tab Ledger)
-Movement Types:
-  initial_stock | inbound_receiving | outbound_dispatch |
-  transfer_out | transfer_in | cycle_count_adjustment | reservation | release_reservation
-  [PROPOSED KN_15] + ownership_transfer_out | ownership_transfer_in (inter-company, owner berubah)
-  [PROPOSED KN_15] + remnant_created | quarantine_in | quarantine_out | scrap
-Key Fields:
-  id, product_id, warehouse_id, movement_type, quantity, unit,
-  batch, lot, roll_id, source_document, timestamp
-  [PROPOSED KN_15] + owner_entity_id (wajib), roll_id (FK inventory_rolls),
-                     from_owner_entity_id & to_owner_entity_id (utk ownership_transfer)
+Movement Types: SATU katalog — backend/services/movement_catalog.py (MOVEMENT_TYPES: label, arah
+  masuk|keluar|pindah|non_fisik, fisik), dibaca layar lewat GET /api/inventory/movement-types
+  (frontend useMovementTypes). Jenis baru WAJIB didaftarkan di katalog (uji test_ADP0_katalog_mutasi).
+  ADAPTASI: manual_receipt (+) · manual_issue (−) · roll_correction (±/0); pindah rak = putaway.
+Key Fields (penulis baku services/movement_service.record_movement, ADAPTASI P0):
+  id, movement_type, quantity (bertanda, satuan dasar), unit, product_id, warehouse_id, owner_entity_id,
+  roll_id, qty_rolls, lot, lot_id, batch, source_document (nomor manusia), source_doc_type, source_doc_id,
+  actor_id, actor_name, from_/to_warehouse_id, from_/to_bin_id, from_/to_bin_code, from_/to_lot,
+  reason, adaptasi, timestamp, book_date (tanggal buku WIB, PK-37)
+  Penulis lama: field lama tetap (by/created_by/notes/direction/ref_type/ref_id; ownership_transfer:
+  from_owner_entity_id & to_owner_entity_id) — laporan menormalkan saat dibaca.
 
 ⚠️ APPEND-ONLY — tidak pernah update/delete movement yang sudah ada
 ⚠️ JANGAN BUAT: stock_history, gerakan_stok, stock_log
+```
+
+### manual_receipts  [ADAPTASI P1a — Barang Masuk Manual (`BMM-`), mode adaptasi inventory]
+```
+Collection:  manual_receipts      Prefix: bmm_   Nomor: BMM-YYMM-#### (jenis `bmm`, deret bersama, sisipan = bulan
+             tanggal dokumen, ulang bulanan — Penomoran Dokumen)
+Router:      routers/manual_receipt.py — /api/inventory/manual-receipts (POST buat draf, GET daftar, GET /{id}, PUT /{id},
+             POST /{id}/post, POST /{id}/cancel)
+Service:     services/manual_receipt_service.py (periksa, posting CAS draft → posting → posted, kompensasi)
+Fields:      id · number · entity_id (PT pemilik roll) · warehouse_id · date (tanggal barang datang, ≤ hari ini) ·
+             supplier_name (teks bebas) · supplier_id (pemasok master, opsional) · supplier_dn_number · note ·
+             status draft | posting | posted | cancelled · lines[{line_id, product_id, lot (teks persis kain/Excel → dye_lot
+             + kode lot ERP, B-2), grade, unit (satuan input), base_unit, unit_cost (HPP per satuan baris | null, B-5),
+             bin_id | null, bin_code, lengths [panjang per roll, satuan baris], qty_base [satuan dasar, 4 desimal],
+             total_rolls, total_qty}] · line_count · roll_ids (urutan roll = urutan cetak) · total_rolls · total_qty
+             (satuan dasar) · total_unit · created_by{id,name} · posted_by{id,name} · posted_at · adaptasi: true ·
+             error (pesan posting gagal terakhir | null) · cancelled_by/at · cancel_reason ·
+             selama `posting`: posting_token · posting_started_at · posting_beat_at (detak per roll) · posting_by ·
+             posting_failed (kompensasi tertahan roll terpakai) · rolls_tertahan · posting_reclaimed {at, by, from_*}
+Roll:        create_inbound_roll(acquired_via="manual_receipt", ref_id=<id>, dye_lot=lot, qty_places=4) → acquired.via
+             manual_receipt, acquired.ref_id, manual_receipt{id, number, line_id, date, supplier_*}, cost_missing,
+             bin_code. Id roll turunan (dokumen, baris, urutan).
+Mutasi:      manual_receipt (+) lewat record_movement: source_document = nomor, source_doc_type manual_receipt,
+             source_doc_id, actor, adaptasi true, book_date = tanggal dokumen, to_warehouse_id/to_bin_id/to_bin_code.
+             Posting gagal sebelum `posted` (juga CancelledError) → roll dokumen itu yang BELUM TERSENTUH dihapus beserta
+             mutasinya (kompensasi, pola initial-stock); roll terpakai dibiarkan → `posting_failed`, posting ulang
+             menyelesaikan. `posting` tanpa detak > KLAIM_BASI_MENIT (10) → post/cancel berikutnya mengambil alih
+             (roll yang sudah lahir dipakai lagi, mutasi `mov_<roll>` yang hilang ditulis).
+Index:       ix_adp_bmm_status (entity_id, status, date) · ix_adp_bmm_number UNIK (number)
+Izin:        tulis = inventory.manual_in (hanya saat inventory.mode_adaptasi PT menyala, 403 MODE_ADAPTASI_MATI) ·
+             baca = inventory.view
+Cetak:       sumber label RFID `manual_receipt:<id>` (rfid_print_plan; urutan roll_ids; source_label = nomor)
+⚠️ Tanpa jurnal (A-1): tidak memanggil gl_service. HPP kosong dilengkapi lewat PATCH /inventory/rolls/{id}/opening-cost.
+⚠️ Hanya barang BARU DATANG (B-1) — stok yang sudah di rak lewat Pendaftaran awal.
+```
+
+### manual_issues  [ADAPTASI P1b — Barang Keluar Manual (`BKL-`), mode adaptasi inventory]
+```
+Collection:  manual_issues        Prefix: bkl_   Nomor: BKL-YYMM-#### (jenis `bkl`, deret bersama, sisipan = bulan
+             tanggal dokumen, ulang bulanan — `BKM-` sudah dipakai Bukti Kas Masuk)
+Router:      routers/manual_issue.py — /api/inventory/manual-issues (POST buat draf, GET daftar, GET /roll-lookup?code=,
+             GET /{id}, PUT /{id}, POST /{id}/post, POST /{id}/cancel); surat jalan GET /api/pdf/render/manual_issue/{id}
+             (hanya `posted` — `printable` + `printable_query`, juga Pusat Dokumen & permintaan e-sign; templat Surat Jalan
+             `shipment` — DOC_REGISTRY `template_of`, bukan templat sendiri; token SJ `no_pesanan` = nomor BKL,
+             `pengiriman_ke` = penerima)
+Service:     services/manual_issue_service.py (periksa, kerja keluar, kompensasi) + mesin posting bersama
+             services/doc_posting_claim.py (klaim CAS + token, detak, ambil alih, kompensasi terlindung — juga dipakai BMM)
+Fields:      id · number · entity_id · warehouse_id · date (≤ hari ini) · tujuan (kode `inventory.tujuan_keluar_manual`) ·
+             tujuan_label · status_akhir delivered | consumed · recipient_name · customer_id · vehicle · driver · note
+             (wajib bila tujuan menuntut) · status draft | posting | posted | cancelled · lines[{line_id, roll_id, qty | null
+             (kosong / ≥ panjang = utuh)}] · line_count · issued[{roll_id, roll_no, qty, unit, status_akhir, child_of | null}]
+             · parents_needing_label [roll induk yang dipotong — label perlu cetak ulang] · total_rolls · total_qty ·
+             created_by · updated_by · posted_by · posted_at · adaptasi: true · error · cancelled_* · selama `posting`:
+             posting_token · posting_started_at · posting_beat_at · posting_by · posting_failed · rolls_tertahan ·
+             posting_reclaimed · posting_blocked {code: BARIS_TIDAK_DIPEGANG, rolls} (posting ulang tidak menyelesaikan)
+Roll:        SATU reserve_specific_rolls(semua baris, ref {type manual_issue, id, number}, qty_places=4, rollback=False;
+             potong = anak keluar, induk tetap) → SATU roll_state.transition reserved → delivered | consumed (B-4; extra
+             manual_issue{…}, delivered_at / consumed_at, consumed_ref). Tag RFID: delivered tidak diubah (sama dengan kirim
+             SO); consumed dicabut (retire_tags_of_roll, pola opname). Kompensasi potongan (kebalikan tanpa mutasi dari potong
+             tanpa mutasi): anak dipegang dulu (`merge_into` = id induk), panjang + berat anak kembali ke induk
+             (`merged_children` di induk, idempoten), lalu anak dihapus. Lanjutan posting yang sudah mengeluarkan roll:
+             status akhir = status roll yang sudah keluar; baris tanpa roll dipegang → klien menerima 409
+             `POSTING_TERHENTI` (sebab `BARIS_TIDAK_DIPEGANG` di pesan; dokumen `posting_blocked {code, rolls}`, petunjuk
+             "hubungi admin" — runbook docs/operasional/MODE_ADAPTASI.md › BKL macet).
+Mutasi:      manual_issue (−qty) per roll yang keluar lewat record_movement, id tetap per (dokumen, roll); adaptasi true,
+             from_warehouse_id/from_bin_id/from_bin_code, reason = tujuan · keterangan, extra tujuan/recipient_name. Induk
+             yang dipotong tanpa mutasi (Σ mutasi = Σ roll fisik).
+Index:       ix_adp_bkl_status (entity_id, status, date) · ix_adp_bkl_number UNIK (number) · id unik
+Izin:        tulis = inventory.manual_out (hanya saat inventory.mode_adaptasi PT menyala) · baca = inventory.view ·
+             kontrol dua orang `kontrol.barang_keluar_manual.min_orang` ("2" → pembuat/pengubah draf ≠ pemosting)
+⚠️ Tanpa jurnal (A-1). Roll yang dicadangkan dokumen lain ditolak dengan nama dokumennya. Gerbang U300 tidak diubah:
+   roll `delivered`/`consumed` yang melintas gerbang keluar dinilai "sudah keluar" (keputusan gerbang = spec §9).
 ```
 
 ### system_settings  [Fase 1A IMPLEMENTED — Configuration Foundation]

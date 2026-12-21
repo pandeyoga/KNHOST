@@ -116,6 +116,8 @@ def test_illegal_transition_rejected_before_any_write():
     # in_transit_sales → available dilarang (FIX-3b STM-OUT-1): roll di SJ tidak pernah "dilepas"
     assert not rs.allowed("in_transit_sales", "available")
     assert not rs.allowed("consumed", "reserved") and not rs.allowed("delivered", "available")
+    # ADAPTASI P1b — posting BKL (keluar tanpa SO): `reserved → delivered` sah; tidak ada jalan balik
+    assert rs.allowed("reserved", "delivered") and not rs.allowed("delivered", "reserved")
     # kosakata: status tak dikenal (mis. `allocated`, kode lama registry) tidak bisa menjadi tujuan
     for bad in ("allocated", "sold", "scrapped", "returned"):
         with pytest.raises(rs.IllegalRollTransition):

@@ -73,9 +73,12 @@ async def create_request(doc_type: str, source_id: str, entity_id: Optional[str]
         raise ValueError("Dokumen ini tidak mendukung tanda tangan elektronik")
     if not (signer_name or "").strip():
         raise ValueError("Nama penandatangan wajib diisi")
-    source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0, "id": 1, "entity_id": 1})
+    source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
     if not source:
         raise LookupError("Dokumen sumber tidak ditemukan")
+    alasan = pdfsvc.not_printable_reason(doc_type, source)   # ADAPTASI P1b — aturan cetak yang sama, SEBELUM OTP terbit
+    if alasan:
+        raise ValueError(alasan)
     eid = entity_id or source.get("entity_id")
     from services.nilai_pengaturan import nilai
     ttl_menit = int(await nilai("esign.otp_ttl_minutes"))

@@ -4,8 +4,8 @@
 
 Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu edit dokumen?": **semua jenis yang terdaftar di registri cetak** bisa diatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi-nya di Desainer PDF (keputusan O2-1, tahap 1; kolom tabel tahap berikut). Jenis lain tercantum di bawah dengan alasannya.
 
-* Jenis nomor di katalog: **86** · dicetak lewat registri: **35** · tidak dicetak: **32** · ditunda: **19**.
-* Jenis cetak di registri (`DOC_REGISTRY`): **35**.
+* Jenis nomor di katalog: **88** · dicetak lewat registri: **36** · tidak dicetak: **33** · ditunda: **19**.
+* Jenis cetak di registri (`DOC_REGISTRY`): **36**.
 
 ## 1. Jenis nomor × cetakan
 
@@ -77,6 +77,8 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `pa` | Perintah simpan barang | Gudang | `putaway_orders` | — | Tidak dicetak: Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat editor label RFID sendiri. |
 | `pj` | Tugas cetak label RFID | Gudang | `rfid_print_jobs` | — | Tidak dicetak: Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat editor label RFID sendiri. |
 | `hbs` | Penghapusan barang BS | Gudang | `bs_penghapusan` | — | Tidak dicetak: Penghapusan barang BS: catatan persetujuan internal; barangnya dibuang, bukan dikirim. |
+| `bmm` | Barang masuk manual | Gudang | `manual_receipts` | — | Tidak dicetak: Barang Masuk Manual (mode adaptasi): catatan internal gudang; yang dicetak adalah label RFID tiap roll (sumber cetak manual_receipt:<id>). |
+| `bkl` | Barang keluar manual | Gudang | `manual_issues` | `manual_issue` — Surat Jalan Barang Keluar Manual | Dapat diedit lewat templat `shipment` (Surat Jalan) |
 | `ic` | Transaksi antar-PT | Antar-PT | `interco_transactions` | — | Ditunda (akan dicetak): Transaksi antar-PT: faktur antar-PT sudah lewat Faktur Pajak/Retur Antar-PT; lembar transaksi sendiri belum dirancang. (N3 tahap lanjut) |
 | `ics` | Pelunasan antar-PT | Antar-PT | `interco_settlements` | — | Ditunda (akan dicetak): Pelunasan antar-PT: bukti pelunasan belum dirancang. (N3 tahap lanjut) |
 | `icl` | Pinjaman antar-PT | Antar-PT | `interco_loans` | — | Ditunda (akan dicetak): Pinjaman antar-PT: perjanjian pinjaman belum dirancang. (N3 tahap lanjut) |
@@ -119,6 +121,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `picking_list` | Surat Pengambilan Barang | `sales_orders` | `wms` | tidak | turunan: Surat Pengambilan Barang: turunan pesanan. |
 | `delivery_note` | Rekap Pengiriman | `sales_orders` | `order` | tidak | turunan: Rekap Pengiriman: turunan pesanan (G1-E). |
 | `shipment` | Surat Jalan | `shipments` | `wms` | ya | `sj` |
+| `manual_issue` | Surat Jalan Barang Keluar Manual (memakai templat `shipment`) | `manual_issues` | `inventory` | ya | `bkl` |
 | `delivery_manifest` | Manifest Kendaraan | `logistics_deliveries` | `logistics` | ya | `lg` |
 | `put_away` | Daftar Put-Away | `purchase_orders` | `wms` | tidak | turunan: Daftar Put-Away: turunan PO. |
 | `md_sample_work_order` | Surat Perintah Kerja Sampel R&D | `md_samples` | `rnd` | tidak | `smp` |

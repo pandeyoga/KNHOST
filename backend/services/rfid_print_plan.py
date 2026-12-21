@@ -3,7 +3,8 @@ SEBELUM job dibuat, dan konteks job untuk panel progres.
 
   · `classify`        keputusan per roll dalam URUTAN permintaan: cetak dengan EPC baru / tulis EPC yang sudah ada /
                       dilewati + alasan (bukan stok fisik, masih di antrean, chip sudah terbukti, EPC dari chip lain…).
-  · `document_rolls`  roll satu dokumen (PO, penerimaan, lot, sesi pendaftaran awal, roll potong) dalam urutan dokumen.
+  · `document_rolls`  roll satu dokumen (PO, penerimaan, lot, sesi pendaftaran awal, roll potong, Barang Masuk Manual)
+                      dalam urutan dokumen.
   · `source_label`    asal dokumen yang terbaca manusia ("PO PO-2026-0456", "Penerimaan PO-…", "Opname REG-…").
   · `printer_readiness` / `queue_ahead` / `job_context`  printer gudang (tidak ada / connector mati / jeda / siap),
                       posisi antrean, progres verifikasi C5.
@@ -42,9 +43,10 @@ PRINTER_STATE_LABEL = {
     "head_open": "Kepala printer terbuka", "rfid_error": "Galat RFID", "error": "Galat printer",
     "offline": "Printer tidak terjangkau", "unknown": "Status tidak diketahui",
 }
-# Asal dokumen `source` → awalan label. Kode khusus tanpa dokumen.
+# Asal dokumen `source` → awalan label. Kode khusus tanpa dokumen. ADAPTASI P1a — `manual_receipt:<id>` (Barang Masuk
+# Manual): label = nomor dokumen saja (`BMM-…` sudah menyebut jenisnya), roll dalam urutan `roll_ids` dokumen.
 SOURCE_PREFIX = {"po": "PO", "lot": "Lot", "grn": "Penerimaan", "inbound_scan": "Penerimaan", "inbound": "Penerimaan",
-                 "reg": "Opname", "cut": "Potong"}
+                 "reg": "Opname", "cut": "Potong", "manual_receipt": ""}
 SOURCE_FIXED = {"retag": "Ganti tag", "reprint": "Cetak ulang", "text_reprint": "Cetak ulang teks", "stok_bs": "Stok BS",
                 "rfid_screen": "Tag RFID › Cetak & Verifikasi"}
 
@@ -68,7 +70,7 @@ async def source_label(source: str) -> str:
     if kind in SOURCE_FIXED and not ref:
         return SOURCE_FIXED[kind]
     head = SOURCE_PREFIX.get(kind)
-    if not head:
+    if head is None:
         return ""
     name = ""
     if kind == "po" and ref:
@@ -82,13 +84,16 @@ async def source_label(source: str) -> str:
         name = ((await db.cycle_count_sessions.find_one({"id": ref}, {"_id": 0, "number": 1})) or {}).get("number", "")
     elif kind == "cut" and ref:
         name = ((await db.inventory_rolls.find_one({"id": ref}, {"_id": 0, "roll_no": 1})) or {}).get("roll_no", "")
+    elif kind == "manual_receipt" and ref:
+        name = ((await db.manual_receipts.find_one({"id": ref}, {"_id": 0, "number": 1})) or {}).get("number", "")
     return f"{head} {name}".strip()
 
 
 def _doc_query(source: str, scope_ids: List[str]) -> Tuple[str, str, Dict[str, Any], List[Tuple[str, int]]]:
     kind, ref = split_source(source)
     if not ref or kind not in SOURCE_PREFIX:
-        raise HTTPException(status_code=400, detail="Sebutkan dokumen: po:<id>, lot:<id>, grn:<tugas>, reg:<sesi>, cut:<roll>")
+        raise HTTPException(status_code=400, detail="Sebutkan dokumen: po:<id>, lot:<id>, grn:<tugas>, reg:<sesi>, cut:<roll>, "
+                                                    "manual_receipt:<id>")
     q: Dict[str, Any] = {"owner_entity_id": {"$in": scope_ids}} if scope_ids else {}
     sort: List[Tuple[str, int]] = [("roll_no", 1)]
     if kind == "po":
@@ -103,7 +108,16 @@ def _doc_query(source: str, scope_ids: List[str]) -> Tuple[str, str, Dict[str, A
     elif kind == "cut":
         q["parent_roll_id"] = ref           # M-10 — roll ANAK hasil potong roll induk `ref` (induk tidak ikut)
         sort = [("created_at", 1), ("roll_no", 1)]
+    elif kind == "manual_receipt":          # ADAPTASI P1a — roll yang lahir dari posting BMM `ref` (indeks `acquired.ref_id`)
+        q["acquired.ref_id"] = ref
+        q["acquired.via"] = "manual_receipt"
     return kind, ref, q, sort
+
+
+async def _bmm_order(receipt_id: str) -> Dict[str, int]:
+    """ADAPTASI P1a — urutan roll Barang Masuk Manual = `roll_ids` dokumen (urutan baris & panjang saat posting)."""
+    d = await db.manual_receipts.find_one({"id": receipt_id}, {"_id": 0, "roll_ids": 1}) or {}
+    return {rid: i for i, rid in enumerate(d.get("roll_ids") or [])}
 
 
 async def _reg_line_order(session_id: str, pending_only: bool = False) -> Dict[str, int]:
@@ -119,8 +133,14 @@ async def _reg_line_order(session_id: str, pending_only: bool = False) -> Dict[s
 
 async def document_rolls(source: str, scope_ids: List[str], limit: int = MAX_DOC_ROLLS) -> List[Dict[str, Any]]:
     """Roll satu dokumen dalam URUTAN dokumen: penerimaan = urutan pindai, PO/lot = nomor roll, sesi pendaftaran awal =
-    urutan baris sesi, potong (`cut:<induk>`) = roll anak roll induk itu (urut waktu lahir; induk tidak ikut)."""
+    urutan baris sesi, potong (`cut:<induk>`) = roll anak roll induk itu (urut waktu lahir; induk tidak ikut), Barang Masuk
+    Manual (`manual_receipt:<id>`) = urutan `roll_ids` dokumen."""
     kind, ref, q, sort = _doc_query(source, scope_ids)
+    if kind == "manual_receipt":
+        order = await _bmm_order(ref)
+        rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(DOC_SCAN_CAP)
+        rolls.sort(key=lambda r: (order.get(r["id"], 10 ** 9), r.get("roll_no") or ""))
+        return rolls[:limit]
     if kind == "reg":
         order = await _reg_line_order(ref)
         rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(DOC_SCAN_CAP)
@@ -211,6 +231,9 @@ async def document_candidates(source: str, scope_ids: List[str]) -> Dict[str, An
     else:
         light = await db.inventory_rolls.find({**q, **phys}, proj).sort(sort).to_list(DOC_SCAN_CAP)
         doc_n = len(light)
+        if kind == "manual_receipt":
+            order = await _bmm_order(ref)
+            light.sort(key=lambda r: (order.get(r["id"], 10 ** 9), r.get("roll_no") or ""))
     tag_ids = [r["rfid_tag_id"] for r in light if r.get("rfid_tag_id")]
     tags = {t["id"]: t async for t in db.rfid_tags.find({"id": {"$in": tag_ids}}, {
         "_id": 0, "id": 1, "status": 1, "activated_at": 1, "activated_by_job": 1, "written_via": 1,

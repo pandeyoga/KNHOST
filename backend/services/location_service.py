@@ -294,10 +294,16 @@ async def suggest_for_roll(roll_id: str, limit: int = 8) -> Dict[str, Any]:
     return {"roll_id": roll_id, "held": pr.is_held(roll), **await pr.recommend(wh, roll, prod, limit, extra_status_ok=ok)}
 
 
-async def place_roll(roll: Dict[str, Any], wh: Dict[str, Any], node: Dict[str, Any], *, actor: Optional[Dict[str, Any]],
+async def place_roll(roll: Dict[str, Any], wh: Dict[str, Any], node: Dict[str, Any], *,
+                     actor: Optional[Dict[str, Any]] = None,
                      override: Optional[Dict[str, Any]] = None, cas: Optional[Dict[str, Any]] = None,
-                     extra_set: Optional[Dict[str, Any]] = None, extra_status_ok: tuple = ()) -> Dict[str, Any]:
-    """Jalur TUNGGAL penulisan bin: evaluasi → kunci bin → evaluasi ulang → CAS tulis → mutasi berjejak."""
+                     extra_set: Optional[Dict[str, Any]] = None, extra_status_ok: tuple = (),
+                     reason: str = "") -> Dict[str, Any]:
+    """Jalur TUNGGAL penulisan bin: evaluasi → kunci bin → evaluasi ulang → CAS tulis → mutasi berjejak.
+
+    ADAPTASI P0 (B-7) — mutasi `putaway` (qty 0) ditulis lewat `movement_service.record_movement` dengan asal → tujuan
+    rak terstruktur (`from_bin_id/to_bin_id/from_bin_code/to_bin_code`), aktor, dan `reason`; `source_document` lama
+    (`putaway:<bin lama>-><bin baru>`) dan `by` tetap diisi untuk pembaca lama."""
     prod = await db.products.find_one({"id": roll["product_id"]}, {"_id": 0}) or {}
     bin_id = node["bin"]["id"]
     from services import registration_freeze as _rfz   # PREP-B K-OPN-03 — area beku pendaftaran awal
@@ -313,13 +319,19 @@ async def place_roll(roll: Dict[str, Any], wh: Dict[str, Any], node: Dict[str, A
         if not res.matched_count:
             raise HTTPException(status_code=409, detail="Roll berubah saat ditempatkan (status/gudang) — muat ulang lalu coba lagi.")
         old_bin = roll.get("bin_id")
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
-            "owner_entity_id": roll.get("owner_entity_id"), "movement_type": "putaway",
-            "quantity": 0.0, "unit": roll.get("unit", "meter"), "lot": roll.get("lot", ""), "roll_id": roll["id"],
-            "qty_rolls": 1, "source_document": f"putaway:{old_bin or '-'}->{bin_id}",
-            "capacity_override": exc, "by": (actor or {}).get("name", "System"), "timestamp": now_iso(),
-        })
+        old_code = ""
+        if old_bin:   # kode rak asal dari master gudang; bin yatim → kode yang tercatat di roll
+            old_node = pr.resolve_bin(wh, old_bin)
+            old_code = (old_node["bin"].get("code") if old_node else roll.get("bin_code")) or ""
+        from services.movement_service import record_movement
+        await record_movement(
+            movement_type="putaway", quantity=0.0, unit=roll.get("unit", "meter"), product_id=roll["product_id"],
+            warehouse_id=roll["warehouse_id"], owner_entity_id=roll.get("owner_entity_id"), roll_id=roll["id"],
+            lot=roll.get("lot", ""), lot_id=roll.get("lot_id") or "",
+            source_document=f"putaway:{old_bin or '-'}->{bin_id}",
+            from_bin_id=old_bin or "", to_bin_id=bin_id, from_bin_code=old_code,
+            to_bin_code=node["bin"].get("code", ""), reason=reason, actor=actor,
+            extra={"capacity_override": exc, "by": (actor or {}).get("name", "System")})
     finally:
         await pr.release_bin_lock(bin_id)
     return {"roll_id": roll["id"], "bin_id": bin_id, "bin_code": node["bin"].get("code", ""),

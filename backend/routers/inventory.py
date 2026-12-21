@@ -42,6 +42,34 @@ async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any
     return await roll_timeline(roll_id, resolve_scope_ids(ctx, None))
 
 
+@router.get("/inventory/movement-types")
+async def movement_types(request: Request) -> Dict[str, Any]:
+    """ADAPTASI P0 — katalog jenis mutasi tunggal (`services/movement_catalog.py`) untuk layar: label, arah, fisik,
+    `tampil_filter` (False = jenis data lama/skrip uji: label tetap dipakai, tidak ditawarkan di penyaring).
+    `status_fisik` = status roll yang dihitung saldo fisik gudang (B-6)."""
+    await require_permission(request, "inventory", "view")
+    from services import movement_catalog as mc
+    return {"types": [{"code": k, "label": v["label"], "arah": v["arah"], "fisik": v["fisik"],
+                       "tampil_filter": k not in mc.TANPA_PENYARING}
+                      for k, v in mc.MOVEMENT_TYPES.items()],
+            "status_fisik": list(mc.status_fisik())}
+
+
+@router.get("/inventory/adaptasi/status")
+async def adaptasi_status(request: Request) -> Dict[str, Any]:
+    """ADAPTASI — mode adaptasi PT konteks, izin mode adaptasi pengguna, dan tujuan Barang Keluar Manual.
+    Dipakai layar untuk menampilkan menu BMM/BKM dan tombol Ubah data roll (ERP/C5)."""
+    actor = await require_permission(request, "inventory", "view")
+    from dependencies import has_permission
+    from services import adaptasi_service as adp
+    eid = (await entity_ctx(request)).active_entity_id or ""
+    return {"aktif": await adp.mode_aktif(eid), "entity_id": eid,
+            "izin": {"manual_in": await has_permission(actor, "inventory", "manual_in"),
+                     "manual_out": await has_permission(actor, "inventory", "manual_out"),
+                     "correct_roll": await has_permission(actor, "inventory", "correct_roll")},
+            "tujuan_keluar": await adp.tujuan_keluar(eid)}
+
+
 @router.get("/inventory/rolls/{roll_id}/cost-history")
 async def roll_cost_history_endpoint(roll_id: str, request: Request) -> Dict[str, Any]:
     """RIWAYAT NILAI (HPP) satu roll — siapa mengubahnya, kapan, dan atas dasar apa.
@@ -640,30 +668,39 @@ async def rollback_initial_stock(roll_id: str) -> None:
     await db.inventory_rolls.delete_one({"id": roll_id})
 
 
+#: ADAPTASI P1a (B-5) — asal roll yang HPP-nya boleh dilengkapi di layar "lengkapi HPP": stok awal manual dan Barang Masuk
+#: Manual (HPP baris kosong + HPP master kosong → `cost_missing`; nilai persediaan = Σ roll × HPP saat true-up).
+OPENING_COST_VIA = ("initial", "manual_receipt")
+
+
 @router.get("/inventory/rolls-without-cost")
 async def rolls_without_cost(request: Request, limit: int = 50) -> Dict[str, Any]:
-    """Temuan lama #12 — roll stok awal tanpa HPP (harus dilengkapi sebelum go-live)."""
+    """Temuan lama #12 — roll stok awal (dan Barang Masuk Manual, ADAPTASI B-5) tanpa HPP (harus dilengkapi sebelum
+    go-live). `acquired_via` per baris = asal roll."""
     await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
-    q = {"acquired.via": "initial", "status": {"$nin": ["sold", "retired", "consumed"]},
+    q = {"acquired.via": {"$in": list(OPENING_COST_VIA)}, "status": {"$nin": ["sold", "retired", "consumed"]},
          "$or": [{"unit_cost": None}, {"unit_cost": {"$exists": False}}, {"cost_missing": True}],
          "owner_entity_id": {"$in": list(ctx.allowed_entity_ids or [])}}
     total = await db.inventory_rolls.count_documents(q)
     rows = await db.inventory_rolls.find(q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1,
-                                             "length_remaining": 1, "unit": 1, "owner_entity_id": 1}) \
+                                             "length_remaining": 1, "unit": 1, "owner_entity_id": 1,
+                                             "acquired.via": 1}) \
         .sort("created_at", -1).to_list(max(1, min(limit, 200)))
     prods = {p["id"]: p for p in await db.products.find(
         {"id": {"$in": list({r.get("product_id") for r in rows})}},
         {"_id": 0, "id": 1, "sku": 1, "name": 1}).to_list(len(rows) or 1)}
     for r in rows:
         p = prods.get(r.get("product_id")) or {}
-        r.update(sku=p.get("sku"), product_name=p.get("name"), quantity=r.pop("length_remaining", None))
+        r.update(sku=p.get("sku"), product_name=p.get("name"), quantity=r.pop("length_remaining", None),
+                 acquired_via=(r.pop("acquired", None) or {}).get("via", ""))
     return {"total": total, "rows": rows}
 
 
 @router.patch("/inventory/rolls/{roll_id}/opening-cost")
 async def set_opening_cost(roll_id: str, request: Request) -> Dict[str, Any]:
-    """Temuan lama #12 — lengkapi HPP roll stok awal (hanya roll stok awal yang belum ber-HPP)."""
+    """Temuan lama #12 — lengkapi HPP roll stok awal (hanya roll stok awal yang belum ber-HPP). ADAPTASI P1a (B-5) — juga
+    roll Barang Masuk Manual (`acquired.via` ∈ `OPENING_COST_VIA`)."""
     actor = await require_permission(request, "product", "create")
     body = await request.json()
     cost = parse_decimal(body.get("unit_cost"), 4)
@@ -676,7 +713,8 @@ async def set_opening_cost(roll_id: str, request: Request) -> Dict[str, Any]:
     if not (await entity_ctx(request)).can_access(roll.get("owner_entity_id") or ""):
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
     res = await db.inventory_rolls.update_one(
-        {"id": roll_id, "acquired.via": "initial", "$or": [{"unit_cost": None}, {"cost_missing": True}]},
+        {"id": roll_id, "acquired.via": {"$in": list(OPENING_COST_VIA)},
+         "$or": [{"unit_cost": None}, {"cost_missing": True}]},
         {"$set": {"unit_cost": cost, "base_unit_cost": cost, "cost_missing": False, "updated_at": now_iso()}})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="HPP roll ini sudah terisi — koreksi lewat penyesuaian biaya.")

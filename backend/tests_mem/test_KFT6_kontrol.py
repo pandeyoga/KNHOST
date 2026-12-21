@@ -75,11 +75,13 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
 # bernominal, +1 kunci `kontrol.customer_verify.min_orang` → 91 kunci `kontrol.*`/pendamping.
 # BSK-T10 — aksi ke-54 `hapus_bs` (penghapusan barang BS; kelompok C, bawaan SATU orang, bernominal) → 54 aksi, 35
 # bernominal, +2 kunci `kontrol.hapus_bs.min_orang`/`batas_nominal` → 93 kunci `kontrol.*`/pendamping.
-N_AKSI = 54   # Kas & Bank 4 — ke-46 `pindah_uang_muka_pemasok`; G3-E1, G4-B T2, G4-C, G5-C × 2, G5-B, PLB-T9, BSK-T10
+# ADAPTASI P0 — aksi ke-55 `barang_keluar_manual` (posting Barang Keluar Manual; kelompok C, bawaan SATU orang, TANPA
+# nominal; titik pasangnya dibangun tugas posting BKM — sementara `_BELUM_DIPASANG`) → 55 aksi, +1 kunci → 94.
+N_AKSI = 55   # Kas & Bank 4 — ke-46 `pindah_uang_muka_pemasok`; G3-E1, G4-B T2, G4-C, G5-C × 2, G5-B, PLB-T9, BSK-T10, ADP0
 # G2-C1 (M7 c) — `selisih_kas` bernominal → kunci ke-77 `kontrol.selisih_kas.batas_nominal` (toleransi Rp 5.000).
-N_KUNCI = 93   # G2-C1 + 2; G2-D batas harian; G3-E1 + 2; G4-B T2 + 2; G4-C + 2 (`kontrol.tagihan_biaya.*`);
+N_KUNCI = 94   # G2-C1 + 2; G2-D batas harian; G3-E1 + 2; G4-B T2 + 2; G4-C + 2 (`kontrol.tagihan_biaya.*`);
 #                G5-C + 4 (`kontrol.pengeluaran_kas_kecil.*`, `kontrol.reimbursement.*`); G5-B + 2
-#                (`kontrol.uang_muka_pemasok_langsung.*`); PLB-T9 + 1; BSK-T10 + 2 (`kontrol.hapus_bs.*`)
+#                (`kontrol.uang_muka_pemasok_langsung.*`); PLB-T9 + 1; BSK-T10 + 2 (`kontrol.hapus_bs.*`); ADP0 + 1
 BATAS_KHUSUS = {"pengurang_piutang": (1000000, 1000000000),
                 "kas_keluar_manual": (1000000, 1000000000000),   # Kas & Bank 2 (C6) — batas bawaan Rp 1.000.000
                 "selisih_kas": (5000, 1000000000),   # G2-C1 (M7 c) — toleransi selisih opname Rp 5.000
@@ -235,8 +237,9 @@ async def test_U11_tim_kecil_satu_pt(klien, kepala_admin):
     try:
         for a in dipasang:
             assert await butuh_orang_kedua(a["aksi"], "ent_ksc") is False, a["aksi"]
-        for aksi in _belum_dipasang():   # Kas & Bank 3 — bawaannya tetap terbaca (selisih opname: dua orang)
-            assert await butuh_orang_kedua(aksi, "ent_ksc") is True, aksi
+        for aksi in _belum_dipasang():   # Kas & Bank 3 — bawaannya tetap terbaca (ADP0: barang keluar manual = "1")
+            awal_dua = next(a for a in _kontrol() if a["aksi"] == aksi)["awal"] == "2"
+            assert await butuh_orang_kedua(aksi, "ent_ksc") is awal_dua, aksi
         assert await butuh_orang_kedua("setujui_po", "ent_kanda") is True
         j = (await klien.get("/api/kontrol/aturan", headers=kepala_admin, params={"entity_id": "ent_ksc"})).json()
         assert {(x["min_orang"], x["sumber"]) for x in j["rows"] if x["aksi"] not in _belum_dipasang()} == {
