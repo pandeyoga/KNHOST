@@ -206,11 +206,11 @@ async def list_documents(doc_type: str, request: Request,
     ctx = await entity_ctx(request)
     coll = reg["collection"]
     query = await svc.list_scope(user, doc_type, resolve_list_scope(coll, {}, ctx, entity_id), ctx.warehouse_ids)
-    rows = await db[coll].find(query, {"_id": 0}).sort("created_at", -1).to_list(int(limit))
+    if reg.get("printable_query"):   # ADAPTASI P1b — hanya dokumen yang boleh dicetak (BKL `posted`), DI kueri (bukan
+        query = {"$and": [query, reg["printable_query"]]} if query else dict(reg["printable_query"])   # sesudah limit)
+    rows = await db[coll].find(query, {"_id": 0}).sort("created_at", -1).limit(int(limit)).to_list(int(limit))
     if reg.get("list_rows"):   # G1-E — jenis yang satu barisnya gabungan dokumen (Surat Jalan per nomor SJ)
         rows = await reg["list_rows"](rows, db)
-    if reg.get("printable"):   # ADAPTASI P1b — hanya dokumen yang boleh dicetak (BKL `posted`)
-        rows = [r for r in rows if not svc.not_printable_reason(doc_type, r)]
     ids = [r.get("id") for r in rows if r.get("id")]
 
     sig_rows = await db.document_signatures.find(

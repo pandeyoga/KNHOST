@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 KLAIM_BASI_MENIT = 10
 #: Field keadaan posting (dicabut saat posting selesai / dikembalikan).
 FIELD_POSTING = ("posting_token", "posting_started_at", "posting_beat_at", "posting_by", "posting_failed",
-                 "rolls_tertahan")
+                 "rolls_tertahan", "posting_blocked")
 STATUS_LABEL = {"draft": "Draf", "posting": "Sedang diposting", "posted": "Sudah diposting", "cancelled": "Dibatalkan"}
 #: Tugas kompensasi yang sedang berjalan — rujukan kuat (dokumen asyncio: tugas tanpa rujukan bisa dibuang pengumpul
 #: sampah di tengah jalan), dilepas saat selesai.
@@ -147,7 +147,7 @@ async def ambil_alih(coll: str, cur: Dict[str, Any], actor: Dict[str, Any]) -> T
         "posting_failed": False,
         "posting_reclaimed": {"at": mulai, "by": aktor(actor), "from_started_at": cur.get("posting_started_at"),
                               "from_beat_at": cur.get("posting_beat_at"), "failed": bool(cur.get("posting_failed"))},
-        "updated_at": mulai}, "$unset": {"rolls_tertahan": ""}}, projection={"_id": 0},
+        "updated_at": mulai}, "$unset": {"rolls_tertahan": "", "posting_blocked": ""}}, projection={"_id": 0},
         return_document=ReturnDocument.AFTER)
     if not doc:
         raise galat(409, "SUDAH_DIPOSTING", "Dokumen ini baru saja diambil alih / diposting proses lain — muat ulang.")
@@ -200,12 +200,15 @@ async def tutup(coll: str, doc_id: str, tok: str, akhir: Dict[str, Any]) -> None
                                "$unset": {k: "" for k in FIELD_POSTING}})
 
 
-async def tandai_tertahan(coll: str, doc_id: str, tok: str, *, pesan: str, ids: Iterable[str]) -> None:
+async def tandai_tertahan(coll: str, doc_id: str, tok: str, *, pesan: str, ids: Iterable[str],
+                         blokir: Optional[Dict[str, Any]] = None) -> None:
     """Kompensasi tidak bisa tuntas: dokumen tetap `posting` + `posting_failed` (boleh langsung diambil alih) +
-    `error` yang menyebut butir yang dibiarkan."""
+    `error` yang menyebut butir yang dibiarkan. `blokir` (`posting_blocked`: {code, ...}) = posting ulang TIDAK akan
+    menyelesaikannya (perlu admin) — layar menampilkan petunjuk keadaan itu, bukan "tekan Posting lagi"."""
     await db[coll].update_one({"id": doc_id, "status": "posting", "posting_token": tok},
                               {"$set": {"posting_failed": True, "error": pesan, "error_at": now_iso(),
-                                        "rolls_tertahan": list(ids), "updated_at": now_iso()}})
+                                        "rolls_tertahan": list(ids), "updated_at": now_iso(),
+                                        **({"posting_blocked": dict(blokir)} if blokir else {})}})
 
 
 # ── Batal (draf, atau posting yang tertinggal) ───────────────────────────────────────────────────────────────────────

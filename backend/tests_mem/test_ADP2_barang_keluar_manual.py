@@ -628,13 +628,18 @@ async def test_lanjut_baris_yang_dilepas_gagal_keras(klien, db, h, mode_aktif, m
     await roll_service._release_rolls_by_ref_id(d["id"])   # proses lain melepas B
     assert (await db.inventory_rolls.find_one({"id": b["id"]}))["status"] == "available"
     r = await _post(klien, h, d)
-    assert r.status_code == 409, r.text
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "POSTING_TERHENTI", r.text   # kode yang diterima klien
     assert b["roll_no"] in r.json()["detail"]["message"] and "tidak lagi dipegang" in r.json()["detail"]["message"]
     doc = await db.manual_issues.find_one({"id": d["id"]}, {"_id": 0})
     assert doc["status"] == "posting" and doc["posting_failed"] is True and not doc.get("issued")
+    assert doc["posting_blocked"] == {"code": "BARIS_TIDAK_DIPEGANG", "rolls": [b["roll_no"]]}, doc
     assert [m["roll_id"] async for m in db.inventory_movements.find({"source_doc_id": d["id"]})] == [a["id"]]
     s = await _sigma(db, wh, pid)
     assert s["mutasi"] == s["fisik"] == 30
+    # tinjauan 2 — petunjuk layar sesuai keadaan: bukan "tekan Posting lagi", tetapi hubungi admin + nomor roll
+    g = (await klien.get(f"{URL}/{d['id']}", headers=h)).json()
+    assert "hubungi admin" in g["petunjuk_posting"] and b["roll_no"] in g["petunjuk_posting"], g["petunjuk_posting"]
+    assert "Posting lagi" not in g["petunjuk_posting"] and "MODE_ADAPTASI.md" in g["petunjuk_posting"]
 
 
 async def _potongan_dipegang(db, wh, pid, issue_id, **ubah_induk):
@@ -805,5 +810,87 @@ async def test_surat_jalan_memakai_templat_surat_jalan(klien, db, h, kepala_admi
         r = await klien.get(f"/api/pdf/render/manual_issue/{d['id']}", headers=h, params={"format": "html"})
         assert r.status_code == 200, r.text[:300]
         assert "Naskah SJ uji B 1234 UJ" in r.text and "Gudang Uji BKL" in r.text and a["roll_no"] in r.text
+    finally:
+        assert (await klien.delete("/api/pdf/templates/shipment", headers=kepala_admin)).status_code == 200
+
+
+# ── tinjauan putaran 2 ───────────────────────────────────────────────────────────────────────────────────────────────
+async def test_potongan_tidak_mewarisi_jejak_gabung(db, mode_aktif):
+    """Tinjauan 2 butir 2 — potongan baru tidak mewarisi `merged_children` / `merge_into` induknya (salinan dict induk):
+    cucu yang mewarisinya tidak bisa digabung lagi ke induknya sendiri."""
+    from services import roll_service
+    wh, pid = await _gudang(db), await _produk(db)
+    induk = await _roll(db, wh, pid, 50, merged_children=["roll_lama_1"], merge_into="roll_kakek")
+    (anak,) = await roll_service.reserve_specific_rolls([{"roll_id": induk["id"], "take_qty": 20}],
+                                                        {"type": "manual_issue", "id": "bkl_uji_waris", "number": "BKL-W"},
+                                                        qty_places=4)
+    a = await db.inventory_rolls.find_one({"id": anak["id"]}, {"_id": 0})
+    assert "merged_children" not in a and "merge_into" not in a, a
+    assert (await db.inventory_rolls.find_one({"id": induk["id"]}))["merged_children"] == ["roll_lama_1"]
+
+
+async def test_gabung_batal_melepas_pegangan_basi(db, mode_aktif):
+    """Tinjauan 2 butir 2 — pegangan `merge_into` sisa percobaan terputus dilepas saat gabung batal karena potongan
+    keburu punya baris tag / bertag (tidak terbawa ke roll tersendiri)."""
+    from services import manual_issue_service as svc
+    wh, pid = await _gudang(db), await _produk(db)
+    for k, tandai in enumerate(("baris_tag", "rfid_tag_id")):
+        issue = f"bkl_uji_basi_{k}"
+        induk, anak = await _potongan_dipegang(db, wh, pid, issue)
+        await db.inventory_rolls.update_one({"id": anak["id"]}, {"$set": {"merge_into": induk["id"]}})   # sisa langkah 1
+        if tandai == "baris_tag":
+            await db.rfid_tags.insert_one({"id": f"tag_{uuid.uuid4().hex[:8]}", "roll_id": anak["id"],
+                                           "status": "pending_print", "epc": uuid.uuid4().hex[:24].upper()})
+        else:
+            await db.inventory_rolls.update_one({"id": anak["id"]}, {"$set": {"rfid_tag_id": "tag_menyusul"}})
+        assert await svc._gabung_ke_induk(anak, issue) is False, tandai
+        a = await db.inventory_rolls.find_one({"id": anak["id"]}, {"_id": 0})
+        assert a and "merge_into" not in a, (tandai, a)
+        assert (await db.inventory_rolls.find_one({"id": induk["id"]}))["length_remaining"] == 30
+
+
+async def test_pusat_dokumen_tidak_kekurangan_baris(klien, db, h, mode_aktif):
+    """Tinjauan 2 butir 3 — Pusat Dokumen menyaring draf BKL di kueri MongoDB (bukan sesudah `limit`): draf terbaru tidak
+    membuat daftar ber-`limit` kosong/pendek."""
+    wh, pid = await _gudang(db), await _produk(db)
+    a, b = await _roll(db, wh, pid, 40), await _roll(db, wh, pid, 40)
+    sah = await _draf(klien, h, _isi(wh, a["id"]))
+    assert (await _post(klien, h, sah)).status_code == 200
+    draf = await _draf(klien, h, _isi(wh, b["id"]))   # paling baru, belum diposting
+    j = (await klien.get("/api/pdf/documents/manual_issue", headers=h, params={"limit": 1})).json()
+    assert j["count"] == 1 and j["documents"][0]["source_id"] != draf["id"], j
+    assert (await db.manual_issues.find_one({"id": j["documents"][0]["source_id"]}))["status"] == "posted"
+
+
+async def test_esign_draf_ditolak_sebelum_otp(klien, db, h, mode_aktif):
+    """Tinjauan 2 butir 4 — permintaan tanda tangan elektronik untuk BKL yang belum diposting ditolak SEBELUM OTP terbit
+    (aturan cetak yang sama, `not_printable_reason`); sesudah posting boleh."""
+    wh, pid = await _gudang(db), await _produk(db)
+    a = await _roll(db, wh, pid, 40)
+    d = await _draf(klien, h, _isi(wh, a["id"]))
+    body = {"doc_type": "manual_issue", "source_id": d["id"], "signer_name": "Penerima Uji"}
+    r = await klien.post("/api/esign/request", headers=h, json=body)
+    assert r.status_code == 400 and "diposting" in r.json()["detail"], r.text
+    assert await db.esign_requests.count_documents({"source_id": d["id"]}) == 0
+    assert (await _post(klien, h, d)).status_code == 200
+    r = await klien.post("/api/esign/request", headers=h, json=body)
+    assert r.status_code == 200, r.text
+    assert await db.esign_requests.count_documents({"source_id": d["id"]}) == 1
+
+
+async def test_token_khusus_sj_terisi_nilai_bkl(klien, db, h, kepala_admin, mode_aktif):
+    """Tinjauan 2 butir 5 — token khusus Surat Jalan penjualan di naskah templat Surat Jalan terbaca benar di surat jalan
+    BKL: `{{no_pesanan}}` = nomor BKL, `{{pengiriman_ke}}` = penerima (bukan kosong)."""
+    r = await klien.put("/api/pdf/templates/shipment", headers=kepala_admin,
+                        json={"config": {"intro_text": "Rujukan {{no_pesanan}} untuk {{pengiriman_ke}}."}})
+    assert r.status_code == 200, r.text
+    try:
+        wh, pid = await _gudang(db), await _produk(db)
+        a = await _roll(db, wh, pid, 40)
+        d = await _draf(klien, h, _isi(wh, a["id"]))
+        assert (await _post(klien, h, d)).status_code == 200
+        r = await klien.get(f"/api/pdf/render/manual_issue/{d['id']}", headers=h, params={"format": "html"})
+        assert r.status_code == 200, r.text[:300]
+        assert f"Rujukan {d['number']} untuk Toko Uji." in r.text
     finally:
         assert (await klien.delete("/api/pdf/templates/shipment", headers=kepala_admin)).status_code == 200

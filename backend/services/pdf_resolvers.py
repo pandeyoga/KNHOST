@@ -1101,8 +1101,12 @@ async def resolve_shipment(doc, db):
 # `_daftar_kemasan`, ketentuan SJ, tiga tanda tangan), tanpa harga. Isi = roll yang benar-benar keluar (`issued`); hanya
 # dokumen `posted` yang dicetak (`_manual_issue_printable`). Label baris info "Gudang Asal" & "Kendaraan / Pengangkut"
 # sama dengan SJ penjualan supaya token naskah templat Surat Jalan (`{{gudang_asal}}`, `{{ekspedisi}}`) ikut terisi.
+#: Satu aturan "BKL boleh dicetak": kait per dokumen (`printable`) dan saringan kueri daftar (`printable_query`).
+_MANUAL_ISSUE_DICETAK = "posted"
+
+
 def _manual_issue_printable(doc) -> str:
-    return "" if (doc or {}).get("status") == "posted" else (
+    return "" if (doc or {}).get("status") == _MANUAL_ISSUE_DICETAK else (
         "Surat jalan Barang Keluar Manual baru bisa dicetak sesudah dokumennya diposting.")
 
 
@@ -1941,9 +1945,11 @@ async def resolve_payment_plan(doc, db):
 
 
 # ─── SSOT Registry ───────────────────────────────────────────────────────────
-def _tok(label: str, meta: str) -> dict:
-    """Token naskah milik satu jenis (G3-D): nilai = baris info (`meta`) berlabel `meta` pada dokumen yang tercetak. Tanpa uang."""
-    return {"label": label, "meta": meta}
+def _tok(label: str, meta: str, doc: str = "") -> dict:
+    """Token naskah milik satu jenis (G3-D): nilai = baris info (`meta`) berlabel `meta` pada dokumen yang tercetak. Tanpa uang.
+    ADAPTASI P1b — `doc` (opsional) = jalur field dokumen tercetak (mis. `number`, `party_to.name`) sebagai sumber nilai
+    pengganti baris info: dipakai jenis peminjam templat untuk token jenis pemilik templat yang tidak punya baris infonya."""
+    return {"label": label, "meta": meta, **({"doc": doc} if doc else {})}
 
 
 DOC_REGISTRY = {
@@ -1986,7 +1992,12 @@ DOC_REGISTRY = {
     # lihat = `inventory.view` (pintu rincian BKL).
     "manual_issue":    {"label": "Surat Jalan Barang Keluar Manual", "collection": "manual_issues", "module": "inventory",
                         "esignable": True, "resolver": resolve_manual_issue, "template_of": "shipment",
-                        "printable": _manual_issue_printable},
+                        "printable": _manual_issue_printable, "printable_query": {"status": _MANUAL_ISSUE_DICETAK},
+                        # token khusus SJ penjualan di naskah templat Surat Jalan → nilai BKL (tanpa pesanan/pengiriman ke-n)
+                        "tokens": {"no_pesanan": _tok("Nomor Barang Keluar Manual (di SJ penjualan: nomor pesanan)",
+                                                      "Dokumen", doc="number"),
+                                   "pengiriman_ke": _tok("Penerima barang (di SJ penjualan: pengiriman ke-n)",
+                                                         "Kepada Yth", doc="party_to.name")}},
     "delivery_manifest": {"label": "Manifest Kendaraan", "collection": "logistics_deliveries", "module": "logistics", "esignable": True, "resolver": resolve_delivery_manifest,
                           "tokens": {"ekspedisi": _tok("Ekspedisi (mode ekspedisi)", "Ekspedisi"),
                                      "kendaraan": _tok("Plat kendaraan (mode armada sendiri)", "Kendaraan"),

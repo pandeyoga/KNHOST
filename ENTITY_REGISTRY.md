@@ -2538,7 +2538,9 @@ Collection:  manual_issues        Prefix: bkl_   Nomor: BKL-YYMM-#### (jenis `bk
              tanggal dokumen, ulang bulanan — `BKM-` sudah dipakai Bukti Kas Masuk)
 Router:      routers/manual_issue.py — /api/inventory/manual-issues (POST buat draf, GET daftar, GET /roll-lookup?code=,
              GET /{id}, PUT /{id}, POST /{id}/post, POST /{id}/cancel); surat jalan GET /api/pdf/render/manual_issue/{id}
-             (hanya `posted`; templat Surat Jalan `shipment` — DOC_REGISTRY `template_of`, bukan templat sendiri; e-sign)
+             (hanya `posted` — `printable` + `printable_query`, juga Pusat Dokumen & permintaan e-sign; templat Surat Jalan
+             `shipment` — DOC_REGISTRY `template_of`, bukan templat sendiri; token SJ `no_pesanan` = nomor BKL,
+             `pengiriman_ke` = penerima)
 Service:     services/manual_issue_service.py (periksa, kerja keluar, kompensasi) + mesin posting bersama
              services/doc_posting_claim.py (klaim CAS + token, detak, ambil alih, kompensasi terlindung — juga dipakai BMM)
 Fields:      id · number · entity_id · warehouse_id · date (≤ hari ini) · tujuan (kode `inventory.tujuan_keluar_manual`) ·
@@ -2548,14 +2550,16 @@ Fields:      id · number · entity_id · warehouse_id · date (≤ hari ini) ·
              · parents_needing_label [roll induk yang dipotong — label perlu cetak ulang] · total_rolls · total_qty ·
              created_by · updated_by · posted_by · posted_at · adaptasi: true · error · cancelled_* · selama `posting`:
              posting_token · posting_started_at · posting_beat_at · posting_by · posting_failed · rolls_tertahan ·
-             posting_reclaimed
+             posting_reclaimed · posting_blocked {code: BARIS_TIDAK_DIPEGANG, rolls} (posting ulang tidak menyelesaikan)
 Roll:        SATU reserve_specific_rolls(semua baris, ref {type manual_issue, id, number}, qty_places=4, rollback=False;
              potong = anak keluar, induk tetap) → SATU roll_state.transition reserved → delivered | consumed (B-4; extra
              manual_issue{…}, delivered_at / consumed_at, consumed_ref). Tag RFID: delivered tidak diubah (sama dengan kirim
              SO); consumed dicabut (retire_tags_of_roll, pola opname). Kompensasi potongan (kebalikan tanpa mutasi dari potong
              tanpa mutasi): anak dipegang dulu (`merge_into` = id induk), panjang + berat anak kembali ke induk
              (`merged_children` di induk, idempoten), lalu anak dihapus. Lanjutan posting yang sudah mengeluarkan roll:
-             status akhir = status roll yang sudah keluar; baris tanpa roll dipegang → 409 BARIS_TIDAK_DIPEGANG.
+             status akhir = status roll yang sudah keluar; baris tanpa roll dipegang → klien menerima 409
+             `POSTING_TERHENTI` (sebab `BARIS_TIDAK_DIPEGANG` di pesan; dokumen `posting_blocked {code, rolls}`, petunjuk
+             "hubungi admin" — runbook docs/operasional/MODE_ADAPTASI.md › BKL macet).
 Mutasi:      manual_issue (−qty) per roll yang keluar lewat record_movement, id tetap per (dokumen, roll); adaptasi true,
              from_warehouse_id/from_bin_id/from_bin_code, reason = tujuan · keterangan, extra tujuan/recipient_name. Induk
              yang dipotong tanpa mutasi (Σ mutasi = Σ roll fisik).

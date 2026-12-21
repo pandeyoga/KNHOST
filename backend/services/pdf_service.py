@@ -118,8 +118,19 @@ def not_printable_reason(doc_type: str, source: dict | None) -> str:
 def jenis_tokens(doc_type: str) -> dict:
     """G3-D (N3 §3.5 butir 3) — token milik SATU jenis dokumen: `{nama: {"label", "meta"}}` dari baris registri. Nilainya diambil dari
     baris info (`meta`) dokumen yang sama dengan yang tercetak. Jenis tanpa token / `__default__` / kosong → {}. Jenis peminjam
-    templat (`template_type`) memakai token jenis pemilik templatnya."""
-    return dict((DOC_REGISTRY.get(template_type(doc_type)) or {}).get("tokens") or {})
+    templat (`template_type`) memakai token jenis pemilik templatnya; token bernama sama di baris registri peminjam
+    menimpa SUMBER nilainya (mis. `{{no_pesanan}}` di Surat Jalan BKL = nomor BKL)."""
+    milik = template_type(doc_type)
+    dasar = dict((DOC_REGISTRY.get(milik) or {}).get("tokens") or {}) if milik != doc_type else {}
+    return {**dasar, **((DOC_REGISTRY.get(doc_type or "") or {}).get("tokens") or {})}
+
+
+def _jalur(doc: dict, jalur: str):
+    """Nilai field bersarang `a.b` dokumen tercetak ("" bila tidak ada)."""
+    cur = doc
+    for k in jalur.split("."):
+        cur = cur.get(k) if isinstance(cur, dict) else None
+    return cur
 
 
 def unknown_tokens(text: str, doc_type: str = "") -> list:
@@ -408,7 +419,7 @@ async def token_values(cfg: dict, entity_id: str | None, doc: dict, doc_type: st
     meta = {m.get("label"): m.get("value") for m in (doc.get("meta") or []) if m.get("label")}
     for name, spec in jenis_tokens(doc_type).items():
         if name in used:
-            out[name] = str(meta.get(spec["meta"]) or "")
+            out[name] = str((_jalur(doc, spec["doc"]) if spec.get("doc") else meta.get(spec["meta"])) or "")
     return out
 
 

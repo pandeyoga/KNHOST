@@ -115,7 +115,9 @@ async def insert_child_roll(child: Dict[str, Any], parent: Dict[str, Any],
     doc = dict(child)
     doc.pop("_id", None)
     # WM-02/WM-05 — reservasi panjang & klaim perpindahan milik INDUK, tidak ikut ke potongan.
-    for k in ("length_reservations", "length_reserved", "active_movement", "weight_split_children"):
+    # ADAPTASI P1b (tinjauan 2) — jejak gabung potongan BKL (`merged_children`, pegangan `merge_into`) juga milik induk.
+    for k in ("length_reservations", "length_reserved", "active_movement", "weight_split_children", "merged_children",
+              "merge_into"):
         doc.pop(k, None)
     # FIX-10 — potongan adalah roll baru: jejak status induk tidak diwarisi; status lahir wajib dikenal.
     _rs.assert_known(doc.get("status") or "")

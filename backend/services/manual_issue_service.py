@@ -216,7 +216,18 @@ async def get(issue_id: str) -> Dict[str, Any]:
     return doc
 
 
+#: Panduan admin untuk BKL yang macet (baris dilepas, mode dimatikan / periode ditutup sesudah roll keluar).
+PANDUAN_MACET = "docs/operasional/MODE_ADAPTASI.md › BKL macet"
+
+
 def petunjuk_posting(doc: Dict[str, Any]) -> str:
+    """Keadaan `posting` yang terbaca manusia. Lanjutan yang TERBLOKIR (`posting_blocked`, baris yang rollnya dilepas
+    proses lain) tidak selesai dengan Posting ulang → petunjuknya menyuruh menghubungi admin dengan nomor rollnya."""
+    blok = (doc.get("posting_blocked") or {}) if doc.get("status") == "posting" else {}
+    if blok.get("code") == "BARIS_TIDAK_DIPEGANG":
+        return (f"Posting terhenti: roll {', '.join(blok.get('rolls') or []) or '-'} tidak lagi dipegang dokumen ini "
+                "(dilepas proses lain sesudah sebagian roll keluar). Posting ulang tidak menyelesaikannya dan dokumen "
+                f"tidak bisa dibatalkan — hubungi admin gudang dengan nomor roll itu (panduan: {PANDUAN_MACET}).")
     return dpc.petunjuk_posting(doc, sebab_tertahan="sebagian roll sudah tercatat keluar",
                                 ulang="roll yang sudah keluar tidak dikeluarkan dua kali")
 
@@ -456,10 +467,11 @@ async def _pastikan_cakupan(doc: Dict[str, Any], isi: Dict[str, Any],
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1})} if ids else {}
     nos = [nomor.get(i, i) for i in ids] + [r.get("roll_no") or r["id"] for r in lebih]
     lagi = f" (+{len(nos) - 10} roll lain)" if len(nos) > 10 else ""
+    isi["_blokir"] = {"code": "BARIS_TIDAK_DIPEGANG", "rolls": nos[:50]}   # → `posting_blocked` (petunjuk layar)
     raise _galat(409, "BARIS_TIDAK_DIPEGANG",
                  f"Posting tidak bisa diselesaikan: roll {', '.join(nos[:10])}{lagi} tidak lagi dipegang dokumen ini "
                  "(dilepas proses lain sesudah sebagian roll keluar). Dokumen tidak diposting sebagian — hubungi admin "
-                 "gudang untuk memeriksa roll itu.")
+                 f"gudang untuk memeriksa roll itu (panduan: {PANDUAN_MACET}).")
 
 
 async def _kode_rak(warehouse_id: str) -> Dict[str, str]:
@@ -598,6 +610,7 @@ async def _gabung_ke_induk(anak: Dict[str, Any], issue_id: str) -> bool:
         return True
     if await db.rfid_tags.find_one({"roll_id": anak["id"]}, {"_id": 1}) or \
             await db.inventory_movements.find_one({"roll_id": anak["id"]}, {"_id": 1}):
+        await _lepas_pegangan(anak["id"], induk_id)   # pegangan sisa percobaan terputus tidak terbawa (tinjauan 2)
         return False
     pegang = await db.inventory_rolls.find_one_and_update(
         {"id": anak["id"], "status": "reserved", "reserved_ref.id": issue_id, "parent_roll_id": induk_id,
@@ -605,6 +618,7 @@ async def _gabung_ke_induk(anak: Dict[str, Any], issue_id: str) -> bool:
         {"$set": {"merge_into": induk_id, "updated_at": now_iso()}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not pegang:
+        await _lepas_pegangan(anak["id"], induk_id)
         return False
     L, Li = float(pegang.get("length_remaining") or 0), float(pegang.get("length_initial") or 0)
     saring: Dict[str, Any] = {"id": induk_id, "status": "available", "reserved_ref": None,
@@ -631,12 +645,18 @@ async def _gabung_ke_induk(anak: Dict[str, Any], issue_id: str) -> bool:
             tahap["secondary_measures.kg"] = {"$round": [{"$add": [{"$ifNull": ["$secondary_measures.kg", 0]}, cw]}, 3]}
     res = await db.inventory_rolls.update_one(saring, [{"$set": tahap}])
     if not res.modified_count:
-        await db.inventory_rolls.update_one({"id": anak["id"], "merge_into": induk_id}, {"$unset": {"merge_into": ""}})
+        await _lepas_pegangan(anak["id"], induk_id)
         return False
     d = await db.inventory_rolls.delete_one({"id": anak["id"], "merge_into": induk_id})
     if not d.deleted_count:   # tidak terjadi: hanya langkah 1 yang memasang `merge_into`
         logger.error("[bkl] potongan %s sudah digabung ke induk %s tetapi tidak terhapus", anak["id"], induk_id)
     return bool(d.deleted_count)
+
+
+async def _lepas_pegangan(anak_id: str, induk_id: str) -> None:
+    """Cabut `merge_into` milik penggabung ini (gabung batal): potongan yang dilepas sebagai roll tersendiri tidak
+    membawa pegangan basi."""
+    await db.inventory_rolls.update_one({"id": anak_id, "merge_into": induk_id}, {"$unset": {"merge_into": ""}})
 
 
 async def _urungkan(doc: Dict[str, Any], tok: str) -> List[Dict[str, Any]]:
@@ -675,7 +695,8 @@ async def _kompensasi(doc: Dict[str, Any], tok: str, *, akhir: Dict[str, Any],
         keras = (isi or {}).get("_gagal_keras")
         if keras:
             pesan = f"Roll {daftar} sudah tercatat keluar dan tidak dibalik."
-            await dpc.tandai_tertahan(COLL, doc["id"], tok, pesan=f"{keras} {pesan}", ids=[r["id"] for r in keluar])
+            await dpc.tandai_tertahan(COLL, doc["id"], tok, pesan=f"{keras} {pesan}", ids=[r["id"] for r in keluar],
+                                      blokir=(isi or {}).get("_blokir"))
         else:
             pesan = (f"Posting terhenti sesudah roll {daftar} tercatat keluar — status keluar tidak bisa dibalik, jadi "
                      "dokumen tidak dikembalikan ke draf. Tekan Posting lagi untuk menyelesaikan dokumen ini.")
