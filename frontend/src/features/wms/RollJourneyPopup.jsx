@@ -191,7 +191,7 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
             {editing ? (
               <RollCorrectionDialog roll={data.roll} expected={data.expected} aturan={data.aturan_koreksi}
                 canReprint={data.can_reprint} onCancel={() => setEditing(false)}
-                onDone={() => { setEditing(false); load(); }} />
+                onSaved={() => load()} onDone={() => { setEditing(false); load(); }} />
             ) : (
               <>
                 <PageTabs testId="roll-journey-tabs" ariaLabel="Info roll" value={tab} onChange={setTab} tabs={[

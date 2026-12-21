@@ -145,3 +145,32 @@ test("P4: tanpa izin → tanpa tombol", async () => {
   expect(tid("roll-journey-edit")).toBeNull();
   expect(tid("roll-journey-reprint")).toBeNull();
 });
+
+test("uji pakai T6: sesudah Simpan perubahan berhasil, kartu roll di atas langsung memuat qty baru (sebelum Selesai)", async () => {
+  const TERSEDIA = { ...INFO, roll: { ...INFO.roll, status: "available", status_label: "Tersedia" } };
+  let n = 0;
+  mockGet.mockImplementation(() => {
+    n += 1;
+    return Promise.resolve({ data: n === 1 ? TERSEDIA : { ...TERSEDIA, roll: { ...TERSEDIA.roll, length_remaining: 27.5 },
+      expected: { ...TERSEDIA.expected, length_remaining: 27.5 } } });
+  });
+  await mount(<RollJourneyPopup rollId="roll_1" onClose={() => {}} />);
+  expect(tid("roll-journey-qty").textContent).toContain("30");
+  await act(async () => { tid("roll-journey-edit").click(); });
+  const ketik = async (id, v) => {
+    const el = tid(id);
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set;
+    await act(async () => { setter.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  await ketik("roll-correction-qty", "27,5");
+  await ketik("roll-correction-reason", "salah ukur saat terima");
+  await act(async () => { tid("roll-correction-next").click(); });
+  mockPost.mockImplementationOnce(() => Promise.resolve({ data: { number: "KOR-RL-00026-1", status: "applied", label_outdated: true } }));
+  await act(async () => { tid("roll-correction-save").click(); });
+  for (let i = 0; i < 3; i += 1) await act(async () => {});
+  expect(mockPost.mock.calls[0][0]).toBe("/api/inventory/rolls/roll_1/correct");
+  expect(tid("roll-correction-done")).not.toBeNull();                       // masih di langkah hasil
+  expect(n).toBe(2);                                                          // info roll dimuat ulang seketika
+  expect(tid("roll-journey-qty").textContent).toContain("27,5");              // kartu sudah qty baru
+  expect(tid("roll-journey-qty").textContent).not.toMatch(/^30\b/);
+});

@@ -9,7 +9,8 @@
  *
  * Props: roll (kartu info roll) · expected (blok `expected` info roll — PERSIS yang dibandingkan server: qty, lot persis,
  * grade, rak) · aturan (`aturan_koreksi` dari server: `alasan_min`, `status_boleh`) · canReprint · onCancel() ·
- * onDone(result) — popup memuat ulang. Aturan tidak disalin di layar ini.
+ * onSaved(result) — sesaat sesudah tersimpan (uji pakai T6: kartu roll di atas langsung memuat qty baru, tanpa menunggu
+ * "Selesai") · onDone(result) — popup memuat ulang. Aturan tidak disalin di layar ini.
  */
 import { useMemo, useState } from "react";
 import { ArrowRight, Pencil, Printer } from "lucide-react";
@@ -42,7 +43,7 @@ const angka = (s) => {
   return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
 };
 
-export default function RollCorrectionDialog({ roll, expected, aturan, canReprint = false, onCancel, onDone }) {
+export default function RollCorrectionDialog({ roll, expected, aturan, canReprint = false, onCancel, onSaved, onDone }) {
   const { options } = useDomainEnums();
   const alasanMin = Number(aturan?.alasan_min) || 0;
   const [dasar, setDasar] = useState(() => dasarDari(expected || {}, roll));
@@ -90,6 +91,7 @@ export default function RollCorrectionDialog({ roll, expected, aturan, canReprin
       });
       setResult(data);
       setStep("selesai");
+      onSaved?.(data);
     } catch (e) {
       const d = e?.response?.data?.detail;
       if (d && typeof d === "object" && d.status === "partial") {
