@@ -88,16 +88,19 @@ async def movement_types(request: Request) -> Dict[str, Any]:
 @router.get("/inventory/adaptasi/status")
 async def adaptasi_status(request: Request) -> Dict[str, Any]:
     """ADAPTASI — mode adaptasi PT konteks, izin mode adaptasi pengguna, dan tujuan Barang Keluar Manual.
-    Dipakai layar untuk menampilkan menu BMM/BKM dan tombol Ubah data roll (ERP/C5)."""
+    Dipakai layar untuk menampilkan menu BMM/BKM dan tombol Ubah data roll (ERP/C5).
+    Tujuan hanya dibaca bila mode PT itu MENYALA (tinjauan P1c 7): pengaturan tujuan tak terbaca → 503 gagal tertutup
+    hanya untuk PT yang memakai Barang Keluar Manual; PT bermode mati menerima `tujuan_keluar: []`."""
     actor = await require_permission(request, "inventory", "view")
     from dependencies import has_permission
     from services import adaptasi_service as adp
     eid = (await entity_ctx(request)).active_entity_id or ""
-    return {"aktif": await adp.mode_aktif(eid), "entity_id": eid,
+    aktif = await adp.mode_aktif(eid)
+    return {"aktif": aktif, "entity_id": eid,
             "izin": {"manual_in": await has_permission(actor, "inventory", "manual_in"),
                      "manual_out": await has_permission(actor, "inventory", "manual_out"),
                      "correct_roll": await has_permission(actor, "inventory", "correct_roll")},
-            "tujuan_keluar": await adp.tujuan_keluar(eid)}
+            "tujuan_keluar": await adp.tujuan_keluar(eid) if aktif else []}
 
 
 @router.get("/inventory/rolls/{roll_id}/cost-history")
