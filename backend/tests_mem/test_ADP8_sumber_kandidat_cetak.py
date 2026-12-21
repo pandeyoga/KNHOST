@@ -62,7 +62,7 @@ async def _dokumen(db) -> Dict[str, Any]:
         "cut": await roll(db, wh, KSC, parent_roll_id=induk["id"], po_id=po, acquired={"via": "inbound", "ref_id": po}),
         "tanpa": await roll(db, wh, KSC, acquired={"via": "initial", "ref_id": "seed"}),
     }
-    want = {"po": (f"po:{po}", f"PO {no_po}"), "bmm": (f"manual_receipt:{bmm}", no_bmm),
+    want = {"po": (f"po:{po}", no_po), "bmm": (f"manual_receipt:{bmm}", no_bmm),
             "reg": (f"reg:{ses}", f"Opname {no_reg}"), "grn": (f"grn:{tsk}", "Penerimaan LILYSA LOKAL"),
             "cut": (f"cut:{induk['id']}", f"Potong {induk['roll_no']}"), "tanpa": ("", "")}
     return {"wh": wh, "R": R, "want": want}
@@ -108,6 +108,61 @@ async def test_label_massal_sama_dengan_label_satuan(db):
     massal = await plan.source_labels(keys)
     assert massal == {k: await plan.source_label(k) for k in keys}
     assert massal["rfid_screen"] == "Tag RFID › Cetak & Verifikasi" and massal["tidak_dikenal:1"] == ""
+
+
+async def test_label_tanpa_awalan_ganda_dan_nomor_kosong(db):
+    """Tindak lanjut tinjauan P5 — awalan tidak digandakan ("PO-2026-0456", bukan "PO PO-2026-0456"); nomor tanpa
+    awalan tetap diberi jenisnya ("PO 4500123"); dokumen bernomor kosong / tidak ditemukan TIDAK tampil "PO" polos."""
+    from services import rfid_print_plan as plan
+    n = uuid.uuid4().hex[:4].upper()
+    po_a, po_b, po_c, lot, tsk, bmm = (uid(x) for x in ("po", "po", "po", "lot", "tsk", "bmm"))
+    await db.purchase_orders.insert_one({"id": po_a, "po_number": f"PO-ADP8-{n}"})
+    await db.purchase_orders.insert_one({"id": po_b, "po_number": f"4500{n}"})
+    await db.purchase_orders.insert_one({"id": po_c, "po_number": ""})
+    await db.inventory_lots.insert_one({"id": lot, "lot_number": f"KSC/LOT-2612-{n}"})
+    await db.wms_tasks.insert_one({"id": tsk, "po_number": f"KSC/PO-2612-{n}", "product_name": "LILYSA"})
+    got = await plan.source_labels([f"po:{po_a}", f"po:{po_b}", f"po:{po_c}", f"po:{uid('po')}", f"lot:{lot}",
+                                    f"grn:{tsk}", f"manual_receipt:{bmm}", f"grn:{uid('tsk')}"])
+    assert list(got.values()) == [f"PO-ADP8-{n}", f"PO 4500{n}", "PO tanpa nomor", "PO tanpa nomor",
+                                  f"KSC/LOT-2612-{n}", f"Penerimaan KSC/PO-2612-{n} · LILYSA",
+                                  "Barang Masuk Manual tanpa nomor", "Penerimaan tanpa nomor"]
+
+
+async def test_dua_penerimaan_tanpa_po_produk_sama_dua_kunci(db, klien, kepala_admin):
+    """Dua tugas penerimaan tanpa PO untuk produk yang sama: label sama, KUNCI berbeda → layar tetap dua kelompok."""
+    wh = await gudang(db)
+    t1, t2 = uid("tsk"), uid("tsk")
+    for t in (t1, t2):
+        await db.wms_tasks.insert_one({"id": t, "po_number": "", "product_name": "KATUN SAMA"})
+    a = await roll(db, wh, KSC, grn_task_id=t1, acquired={"via": "inbound", "ref_id": t1})
+    b = await roll(db, wh, KSC, grn_task_id=t2, acquired={"via": "inbound", "ref_id": t2})
+    r = await klien.get("/api/rfid/untagged-rolls", headers=kepala_admin, params={"warehouse_id": wh})
+    got = {x["id"]: x for x in r.json()["rolls"]}
+    assert (got[a["id"]]["source_key"], got[b["id"]]["source_key"]) == (f"grn:{t1}", f"grn:{t2}")
+    assert got[a["id"]]["source_label"] == got[b["id"]]["source_label"] == "Penerimaan KATUN SAMA"
+
+
+async def test_job_dari_layar_cetak_berasal_dokumen(db, klien, kepala_admin):
+    """Layar Cetak & Verifikasi mengirim `source` = kunci dokumen bila semua roll terpilih satu dokumen: pratinjau &
+    job memakai `roll_ids` pilihan (bukan seluruh dokumen, urutan pilihan) dan berlabel nomor dokumen; job ditemukan
+    dari dokumennya (`/rfid/print-jobs?source=` — tombol "Cetak label RFID" di layar BMM)."""
+    wh = await gudang(db)
+    bmm, no = uid("bmm"), f"BMM-2612-{uuid.uuid4().hex[:4].upper()}"
+    await db.manual_receipts.insert_one({"id": bmm, "number": no, "entity_id": KSC, "status": "posted"})
+    rs = [await roll(db, wh, KSC, roll_no=f"RL-ADP8-B{i}", acquired={"via": "manual_receipt", "ref_id": bmm})
+          for i in range(3)]
+    pilih = [rs[2]["id"], rs[0]["id"]]                                    # dua dari tiga, urutan pilihan
+    p = (await klien.post("/api/rfid/print-jobs/preview", headers=kepala_admin,
+                          json={"roll_ids": pilih, "source": f"manual_receipt:{bmm}"})).json()
+    assert p["source_label"] == no and p["print_roll_ids"] == pilih and p["can_create"] is True
+    c = await klien.post("/api/rfid/print-jobs", headers=kepala_admin,
+                         json={"roll_ids": p["print_roll_ids"], "kind": "rfid_tag", "source": f"manual_receipt:{bmm}"})
+    assert c.status_code == 200, c.text
+    job = c.json()
+    assert (job["source"], job["source_label"], job["item_count"]) == (f"manual_receipt:{bmm}", no, 2)
+    lst = (await klien.get("/api/rfid/print-jobs", headers=kepala_admin,
+                           params={"source": f"manual_receipt:{bmm}", "kind": "rfid_tag", "limit": 1})).json()
+    assert [j["id"] for j in lst["jobs"]] == [job["id"]]
 
 
 # ── roll dari posting BMM sungguhan (Task 1) ─────────────────────────────────────────────────────────────────────

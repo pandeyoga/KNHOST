@@ -5,7 +5,8 @@ SEBELUM job dibuat, dan konteks job untuk panel progres.
                       dilewati + alasan (bukan stok fisik, masih di antrean, chip sudah terbukti, EPC dari chip lain…).
   · `document_rolls`  roll satu dokumen (PO, penerimaan, lot, sesi pendaftaran awal, roll potong, Barang Masuk Manual)
                       dalam urutan dokumen.
-  · `source_label`    asal dokumen yang terbaca manusia ("PO PO-2026-0456", "Penerimaan PO-…", "Opname REG-…");
+  · `source_label`    asal dokumen yang terbaca manusia ("PO-2026-0456", "Penerimaan PO-… · produk", "Opname REG-…",
+                      "BMM-…"; nomor kosong → "PO tanpa nomor");
                       `source_labels` versi massal, `roll_source_key`/`attach_sources` dokumen asal per roll kandidat.
   · `printer_readiness` / `queue_ahead` / `job_context`  printer gudang (tidak ada / connector mati / jeda / siap),
                       posisi antrean, progres verifikasi C5.
@@ -20,6 +21,7 @@ opname). Tag aktif lama tanpa catatan asal: EPC sistem HANYA bila tag lahir di j
 (tanpa audit `rfid_tag_encoded`; endpoint yang bisa menerima EPC ketikan selalu mengaudit) — selain itu dilewati
 ("Ganti tag" = EPC baru). Tag otomatis saat penerimaan TIDAK diubah (keputusan pemilik terpisah).
 """
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -46,8 +48,12 @@ PRINTER_STATE_LABEL = {
 }
 # Asal dokumen `source` → awalan label. Kode khusus tanpa dokumen. ADAPTASI P1a — `manual_receipt:<id>` (Barang Masuk
 # Manual): label = nomor dokumen saja (`BMM-…` sudah menyebut jenisnya), roll dalam urutan `roll_ids` dokumen.
+# ADAPTASI P5 — awalan tidak digandakan bila nomornya sudah memuatnya ("PO-2026-0456", bukan "PO PO-2026-0456";
+# "KSC/LOT-2607-0001", bukan "Lot KSC/LOT-…"); nomor kosong / dokumen tak ditemukan → "<jenis> tanpa nomor".
 SOURCE_PREFIX = {"po": "PO", "lot": "Lot", "grn": "Penerimaan", "inbound_scan": "Penerimaan", "inbound": "Penerimaan",
                  "reg": "Opname", "cut": "Potong", "manual_receipt": ""}
+SOURCE_NOUN = {"po": "PO", "lot": "Lot", "grn": "Penerimaan", "inbound_scan": "Penerimaan", "inbound": "Penerimaan",
+               "reg": "Opname", "cut": "Potong roll", "manual_receipt": "Barang Masuk Manual"}
 SOURCE_FIXED = {"retag": "Ganti tag", "reprint": "Cetak ulang", "text_reprint": "Cetak ulang teks", "stok_bs": "Stok BS",
                 "rfid_screen": "Tag RFID › Cetak & Verifikasi"}
 
@@ -70,6 +76,13 @@ _SOURCE_DOC = {"po": ("purchase_orders", "po_number"), "lot": ("inventory_lots",
 _GRN_KINDS = ("grn", "inbound_scan", "inbound")
 
 
+def _with_prefix(head: str, name: str) -> str:
+    """`head name`, kecuali nomor sudah memuat awalan itu sebagai kata ("PO-2026-0456", "KSC/PO-…", "LOT-2607-0001")."""
+    if not head or re.search(rf"(?:^|[/\s]){re.escape(head)}(?![A-Za-z])", name, re.IGNORECASE):
+        return name
+    return f"{head} {name}"
+
+
 async def source_labels(sources: List[str]) -> Dict[str, str]:
     """SATU resolver label asal yang terbaca manusia (disimpan di job; tampil di Antrean Printer, rincian job, C5, dan
     — ADAPTASI P5 — kelompok daftar Cetak & Verifikasi). Banyak `source` sekaligus: satu kueri per jenis dokumen.
@@ -85,7 +98,7 @@ async def source_labels(sources: List[str]) -> Dict[str, str]:
         if kind in _GRN_KINDS:
             async for t in db.wms_tasks.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "po_number": 1, "product_name": 1}):
                 names[(kind, t["id"])] = " · ".join(
-                    x for x in (t.get("po_number") and f"PO {t['po_number']}", t.get("product_name")) if x)
+                    x for x in (t.get("po_number") and _with_prefix("PO", t["po_number"]), t.get("product_name")) if x)
         else:
             coll, field = _SOURCE_DOC[kind]
             async for d in db[coll].find({"id": {"$in": ids}}, {"_id": 0, "id": 1, field: 1}):
@@ -99,7 +112,8 @@ async def source_labels(sources: List[str]) -> Dict[str, str]:
         elif SOURCE_PREFIX.get(kind) is None:
             out[s] = ""
         else:
-            out[s] = f"{SOURCE_PREFIX[kind]} {names.get((kind, ref), '')}".strip()
+            name = (names.get((kind, ref)) or "").strip()
+            out[s] = _with_prefix(SOURCE_PREFIX[kind], name) if name else f"{SOURCE_NOUN[kind]} tanpa nomor"
     return out
 
 

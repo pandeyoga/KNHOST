@@ -29,7 +29,8 @@ import { canCurrent } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";   // review I-4 — galat berbentuk objek (409 PRINTER_ACTIVE) jadi teks
 import { ListToolbar, SearchInput } from "../../components/ListPageParts";
 import FilterSelect from "../../components/FilterSelect";
-import { filterActive, filterOptions, filterRows, groupRows, selectionSummary, toggleAll } from "./printCandidateList";
+import { docTitles, filterActive, filterOptions, filterRows, groupRows, printSource, selectionSummary, toggleAll,
+  SCREEN_SOURCE } from "./printCandidateList";
 
 const NO_FILTER = { text: "", product: "", lot: "", source: "" };
 
@@ -38,6 +39,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   const [tagged, setTagged] = useState([]);   // Paket B — roll ber-tag yang label RFID-nya belum dicetak
   const [taggedMeta, setTaggedMeta] = useState(null);   // review M-11 — batas daftar "tag belum dicetak"
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSource, setConfirmSource] = useState(SCREEN_SOURCE);   // ADAPTASI P5 — asal job, dikunci saat dialog dibuka
   const [selected, setSelected] = useState([]);
   const [filter, setFilter] = useState(NO_FILTER);   // ADAPTASI P5 — cari & saring daftar kandidat (klien)
   const [jobs, setJobs] = useState([]);
@@ -130,8 +132,9 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   // ADAPTASI P5 — saring → kelompok per dokumen asal → urutan layar. "Pilih semua" (baris tampil) dan "Pilih semua di
   // dokumen ini" (baris tampil kelompok itu) menambah di belakang pilihan dalam urutan layar.
-  const opts = useMemo(() => filterOptions(allCand), [allCand]);
-  const groups = useMemo(() => groupRows(filterRows(allCand, filter)), [allCand, filter]);
+  const titles = useMemo(() => docTitles(allCand), [allCand]);   // judul per kunci dokumen (berlabel sama → akhiran)
+  const opts = useMemo(() => filterOptions(allCand, titles), [allCand, titles]);
+  const groups = useMemo(() => groupRows(filterRows(allCand, filter), titles), [allCand, filter, titles]);
   const visibleIds = groups.flatMap((g) => g.rows.map((r) => r.id));
   const filtering = filterActive(filter);
   const selPos = new Map(selected.map((id, i) => [id, i + 1]));   // nomor urut cetak per roll terpilih
@@ -144,7 +147,9 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   const listTruncated = !!(candMeta?.truncated || taggedMeta?.truncated);
 
   // Paket A — tidak langsung membuat job: dialog konfirmasi (simulasi server) → "Cetak N label RFID" → panel progres.
-  const createJob = () => { setError(""); setConfirmOpen(true); };
+  // ADAPTASI P5 — semua roll terpilih dari satu dokumen → `source` = kunci dokumen itu (job, Antrean Printer & C5
+  // berlabel nomor dokumen; `roll_ids` tetap pilihan berurutan); selain itu "rfid_screen".
+  const createJob = () => { setError(""); setConfirmSource(printSource(selected, allCand)); setConfirmOpen(true); };
   const onJobCreated = async (job) => {
     flash(`Job ${job.job_number} dibuat — ${job.item_count} label RFID menunggu printer.`);
     setSelected([]); await load();
@@ -320,7 +325,8 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                 const ids = g.rows.map((r) => r.id);
                 const allSel = ids.every((id) => selPos.has(id));
                 return (
-                  <div key={g.key || "__tanpa_dokumen__"} data-testid={`rfid-print-group-${gi}`} data-source-label={g.label}>
+                  <div key={g.key || "__tanpa_dokumen__"} data-testid={`rfid-print-group-${gi}`} data-source-label={g.label}
+                    data-source-key={g.key}>
                     <div className="sticky top-0 z-[1] flex items-center gap-2 bg-white px-1 py-1">
                       <span className="min-w-0 truncate text-fs-12 font-bold" data-testid={`rfid-print-group-title-${gi}`}>{g.label}</span>
                       <span className="whitespace-nowrap text-fs-12 text-kn-text-2" data-testid={`rfid-print-group-count-${gi}`}>{ids.length} roll</span>
@@ -393,7 +399,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
         </SectionCard>
       </div>
 
-      {confirmOpen && <PrintRfidDialog rollIds={selected} source="rfid_screen" onClose={() => setConfirmOpen(false)}
+      {confirmOpen && <PrintRfidDialog rollIds={selected} source={confirmSource} onClose={() => setConfirmOpen(false)}
         onCreated={onJobCreated} />}
 
       {/* Detail job aktif + verifikasi — pop-up (INV-UI-08), bukan saudara di bawah daftar. */}
