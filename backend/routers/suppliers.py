@@ -212,6 +212,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
             if not updates:
                 return safe_doc(sup)
         else:
+            # Periksa-lalu-tulis tidak atomik (kode bisa lahir di antaranya) — diterima: tindakan admin jarang.
             await _kode.kunci_bila_dipakai("pemasok", supplier_id)
             await _kode.tolak_kode_ganda("pemasok", updates["kode_singkat"], kecuali_id=supplier_id)
     if "bank" in updates:

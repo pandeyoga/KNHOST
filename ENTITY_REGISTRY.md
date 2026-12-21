@@ -228,8 +228,9 @@ Key Fields:
   id            string   prefix "cat_"
   code          string   UNIQUE — uppercase slug (mis. BATIK)
   kode2         string   KODE — kode kategori 2 huruf A–Z di kode produk baru (WOVEN→WV, KNITTING→KN, PRINTING→PR; isi
-                         awal migrasi `kode_produk_master_2026_12_22`, lainnya diisi admin). Unik (indeks parsial
-                         `uq_kode2`); terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel. `code` tetap.
+                         awal migrasi `kode_produk_master_2026_12_22`, lainnya diisi admin). WAJIB untuk kategori baru
+                         (POST tanpa kode2 → 400; kategori lama yang kosong tetap sah). Unik (indeks parsial `uq_kode2`);
+                         terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel. `code` tetap.
   name          string   UNIQUE — nama kategori (mis. Batik) = nilai products.category
   base_unit     string   default UOM kategori (meter|yard|kg|roll|pcs) → default produk baru
   description   string
@@ -4303,7 +4304,9 @@ Key Fields:
   kode_singkat (KODE) — kode pemasok 3 karakter A–Z0–9 di kode produk baru (`KF-WV26000001-L-ABC`); diisi admin, unik
     (indeks parsial `uq_kode_singkat`), terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel.
     Visibilitas `field_visibility.supplier` (bawaan semua peran kecuali sales): tanpa izin itu `supplier`, `supplier_id`,
-    `supplier_name`, `supplier_code`, `kode_singkat` disembunyikan dan segmen pemasok kode produk tersamar `•••`.
+    `supplier_name`, `supplier_code`, `kode_singkat` disembunyikan HANYA di data produk/katalog (produk, induk, varian
+    beserta isinya; penyaring `?supplier_id=` dibuang hanya di jalur produk & katalog) dan segmen pemasok kode produk
+    tersamar `•••`. Dokumen pembelian/keuangan (PO, tagihan, kontrabon, retur pemasok) tetap memuat pemasok.
 Endpoints:   GET/POST /suppliers · GET/PATCH/DELETE /suppliers/{id}
              # Depth #3 — Supplier Intelligence:
              GET /suppliers/{id}/scorecard       (metrik dari PO + penerimaan + retur)

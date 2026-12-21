@@ -1507,14 +1507,14 @@ for _role, _mods in ADP_DEFAULT_PAIRS.items():
 
 # ═══════════════════════════════════════════════════════════════════════════
 # KODE (kode produk baru, spec `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md` §5.5, ruling R-11; P-4) —
-# kunci visibilitas baru `field_visibility.supplier` (pemasok barang: isian `supplier`/`supplier_id` dan segmen pemasok
-# kode produk `KF-WV26000001-L-•••`). Bawaan SAMA dengan `field_visibility.origin`: semua peran yang melihat asal barang,
-# jadi semua kecuali sales. Pemeriksa: `services/field_visibility.hidden_for`. Peran tersimpan (bawaan yang diubah
-# maupun kustom) pemegang `origin` menerimanya sekali lewat migrasi `kode:visibilitas-pemasok`
+# kunci visibilitas baru `field_visibility.supplier` (pemasok barang di data produk/katalog: isian `supplier`/
+# `supplier_id` dan segmen pemasok kode produk `KF-WV26000001-L-•••`). Bawaan: SEMUA peran kecuali sales (tidak
+# bergantung `origin`). Pemeriksa: `services/field_visibility.hidden_for`. Peran tersimpan (bawaan yang diubah maupun
+# kustom, kecuali sales dan peran kustom beracuan sales) menerimanya sekali lewat migrasi `kode:visibilitas-pemasok`
 # (`services/kode_produk_service.migrasi_izin_pemasok`, dipanggil bootstrap sebelum `sync_permission_modules`).
 # ═══════════════════════════════════════════════════════════════════════════
-KODE_DEFAULT_PAIRS = {r: {"field_visibility": ("supplier",)} for r, _m in DEFAULT_PERMISSIONS.items()
-                      if "origin" in (_m.get("field_visibility") or [])}
+KODE_TANPA_PEMASOK = ("sales",)
+KODE_DEFAULT_PAIRS = {r: {"field_visibility": ("supplier",)} for r in DEFAULT_PERMISSIONS if r not in KODE_TANPA_PEMASOK}
 for _role, _mods in KODE_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])

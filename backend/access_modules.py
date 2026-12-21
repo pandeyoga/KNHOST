@@ -222,9 +222,10 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "nav": ["grade-master", "settings-hub", "settings-warehouse"]},   # Pengaturan › Gudang, Pembelian & Produksi
     # PR-T5 — modul sakelar (Mati/Nyala); pindah ke grup Gudang. Modul "Profil POV Sales Komersial" (`sales_pov`) dihapus:
     # tidak dibaca kode mana pun (`services/field_visibility.hidden_for` sengaja mengabaikannya).
-    {"id": "field_visibility", "group": "Gudang", "label": "Melihat grade, nomor lot & asal barang",
-     "description": "Boleh melihat grade, LOT (internal/supplier/dye lot), asal lokal/impor dan pemasok barang di layar, "
-                    "API, detail, ekspor dan dokumen cetak. Tanpa izin ini atribut disembunyikan server.",
+    {"id": "field_visibility", "group": "Gudang", "label": "Melihat grade, nomor lot, asal & pemasok barang",
+     "description": "Boleh melihat grade, LOT (internal/supplier/dye lot), asal lokal/impor dan pemasok barang (di data "
+                    "produk & katalog) di layar, API, detail, ekspor dan dokumen cetak. Tanpa izin ini atribut "
+                    "disembunyikan server.",
      "resources": ["field_visibility"], "nav": []},
     # PR-T2 (K-47) — wewenang yang dulu ditentukan nama peran kini modul akses yang terlihat & bisa dicabut.
     {"id": "sales_force", "group": "Penjualan", "label": "Pengawasan Tim Sales & Kredit",

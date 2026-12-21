@@ -180,7 +180,7 @@ async def test_PRT5_U9b_katalog_tingkat_pengecualian_dan_aksi_berisiko(klien, ke
     assert "manage" in mods["settings"]["sensitive_actions"]["settings"]
     assert j["levels"]["manage"] == "Semua aksi"
     assert mods["field_visibility"]["group"] == "Gudang"
-    assert mods["field_visibility"]["label"] == "Melihat grade, nomor lot & asal barang"
+    assert mods["field_visibility"]["label"] == "Melihat grade, nomor lot, asal & pemasok barang"   # + KODE R-11
     assert [bool(mods[m].get("sensitive")) for m in LIMA] == [True, True, True, True, False]
     assert "pdf-templates" in mods["documents"]["nav"] and "settings-documents" in mods["documents"]["nav"]
 

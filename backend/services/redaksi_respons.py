@@ -62,7 +62,7 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
             if "lot" in hidden_attr and path.startswith("/api/lots"):
                 return Response(content=json.dumps({"detail": "Registri LOT tidak tersedia untuk peran Anda."}).encode(),
                                 status_code=403, media_type="application/json")
-            drop = set().union(*(fv.QUERY_KEYS[h] for h in hidden_attr))
+            drop = fv.query_keys_for(hidden_attr, path)   # KODE — penyaring pemasok hanya di jalur produk & katalog
             qs = parse_qsl(request.scope.get("query_string", b"").decode(), keep_blank_values=True)
             if any(k in drop for k, _ in qs):
                 request.scope["query_string"] = urlencode([(k, v) for k, v in qs if k not in drop]).encode()

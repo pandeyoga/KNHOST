@@ -17,6 +17,7 @@ import re
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
+from pymongo.errors import DuplicateKeyError
 
 from db import db
 from core_utils import invalidate_entity_code, new_id, now_iso
@@ -171,7 +172,7 @@ async def validate_entity_input(data: Dict[str, Any], *, entity_id: str = "",
         if is_patch and out["kode_produk"] == str(prev.get("kode_produk") or ""):
             out.pop("kode_produk")
         else:
-            if is_patch:
+            if is_patch:   # periksa-lalu-tulis tidak atomik — diterima: tindakan admin yang jarang
                 await _kode.kunci_bila_dipakai("pt", entity_id)
             await lifecycle.assert_unique("kode_produk", out["kode_produk"], exclude_id=entity_id)
 
@@ -238,7 +239,13 @@ async def provision_entity(payload: Dict[str, Any], actor_name: str) -> Dict[str
         "updated_at": now_iso(),
         "provisioning": {"coa": True, "config_layer": False, "group_partners": False, "at": now_iso()},
     })
-    await db.business_entities.insert_one(entity)
+    try:
+        await db.business_entities.insert_one(entity)
+    except DuplicateKeyError as exc:   # KODE — indeks unik `uq_kode_produk`: balapan dua PT baru ber-kode produk sama
+        if "kode_produk" not in str(exc):
+            raise
+        raise HTTPException(status_code=409, detail=(f"Kode produk PT “{entity.get('kode_produk', '')}” sudah dipakai "
+                                                     "PT lain. Pilih yang lain.")) from None
     invalidate_entity_code(entity["id"])   # E1.4
     # KP-T2 — PT baru langsung bisa dipilih sebagai PT aktif (langkah "Lengkapi PT"): cache status PT (20 detik) dibuang,
     # kalau tidak permintaan ber-`X-Entity-Id` PT baru ditolak 403 "tidak ada" sampai cache kedaluwarsa.

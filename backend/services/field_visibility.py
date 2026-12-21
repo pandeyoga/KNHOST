@@ -19,14 +19,32 @@ KEYS: Dict[str, FrozenSet[str]] = {
     "lot": frozenset({"lot", "lots", "lot_id", "lot_code", "lot_number", "lot_no", "dye_lot", "dye_lots",
                       "supplier_lot", "batch_lot_rolls", "batch", "has_mixed_lot", "lot_label", "by_lot"}),
     "origin": frozenset({"origin", "origin_label", "origin_code", "is_import"}),
-    # KODE (R-11, P-4) — identitas pemasok barang; bawaan terlihat semua peran kecuali sales (sama dengan `origin`).
-    # `supplier_lot` tetap milik `lot`; nama/warna versi pemasok (`supplier_item_name`, `supplier_color`) bukan identitas.
+    # KODE (R-11, P-4) — identitas pemasok barang; bawaan terlihat semua peran kecuali sales. HANYA di data
+    # produk/katalog (`KATALOG_SAJA`). `supplier_lot` tetap milik `lot`; nama/warna versi pemasok
+    # (`supplier_item_name`, `supplier_color`) bukan identitas.
     "supplier": frozenset({"supplier", "supplier_id", "supplier_name", "supplier_code", "kode_singkat",
                            "supplier_kode_singkat"}),
 }
+#: KODE — kunci yang disembunyikan HANYA di data produk/katalog: dict produk/induk/varian (atau ber-`product_id`/`sku`)
+#: beserta isinya. Dokumen pembelian & keuangan (PO, tagihan, kontrabon, retur pemasok) memakai pemasok sebagai rekanan
+#: dokumen, jadi kepala dokumennya tidak disaring.
+KATALOG_SAJA = frozenset({"supplier"})
 # Parameter penyaring yang bisa membocorkan atribut lewat hitungan hasil.
 QUERY_KEYS = {"grade": {"grade", "grades", "min_grade"}, "lot": {"lot", "lot_id", "dye_lot", "supplier_lot"},
               "origin": {"origin"}, "supplier": {"supplier", "supplier_id"}}
+#: KODE — penyaring `supplier`/`supplier_id` dibuang hanya di jalur produk & katalog (penyaring pemasok di jalur
+#: pembelian/keuangan, mis. `/api/purchase-orders/resolve-sourcing`, `/api/contra-bons/unbilled-receipts`, tetap berlaku).
+QUERY_PATHS = {"supplier": ("/api/products", "/api/product-templates", "/api/catalog", "/api/pos/", "/api/stock/")}
+
+
+def query_keys_for(hidden: Set[str], path: str) -> Set[str]:
+    """Parameter kueri yang dibuang untuk peran dengan atribut tersembunyi `hidden` pada jalur `path`."""
+    out: Set[str] = set()
+    for h in hidden:
+        jalur = QUERY_PATHS.get(h)
+        if jalur is None or path.startswith(jalur):
+            out |= QUERY_KEYS[h]
+    return out
 # Kosakata (bukan data stok) dan layar pengaturan hak akses tidak disaring.
 EXEMPT_PREFIXES = ("/api/enums", "/api/auth", "/api/access", "/api/permissions", "/api/admin/roles",
                    "/api/master/grades")
@@ -188,14 +206,18 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
     """L01 LN-012 — buang kunci atribut tersembunyi, samarkan segmen SKU (asal/grade/LOT; format baru + pemasok), akhiran
     grade pada nama varian (keputusan owner 2026-10-16: kode & nama ikut disamarkan) dan segmen
     asal/grade/LOT pada `variant_label` (F-03)."""
-    keys = frozenset().union(*(KEYS[h] for h in hidden)) if hidden else frozenset()
-    if not keys:
+    keys = frozenset().union(*(KEYS[h] for h in set(hidden or ()) - KATALOG_SAJA))
+    keys_katalog = frozenset().union(*(KEYS[h] for h in set(hidden or ()) & KATALOG_SAJA))
+    if not keys and not keys_katalog:
         return obj
 
-    def walk(o: Any) -> Any:
+    def walk(o: Any, katalog: bool = False) -> Any:
         if isinstance(o, dict):
             product_ctx = any(k in o for k in ("product_id", "sku", "product_sku", "variant_attrs")) or \
                 str(o.get("id", "")).startswith("prod")
+            # KODE — konteks katalog menurun ke isi dict produk/induk (mis. `supplier_codes[]` di produk).
+            katalog = katalog or product_ctx or "sku_prefix" in o or "template_id" in o or \
+                str(o.get("id", "")).startswith("ptpl")
             grade: Set[str] = set()
             if product_ctx and "grade" in hidden:
                 grade = {g for g in (_grade_of(o), _PG.get(str(o.get("product_id") or o.get("id") or ""), "")) if g}
@@ -206,7 +228,7 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
                             grade.add(g_sku)
             out = {}
             for k, v in o.items():
-                if k in keys:
+                if k in keys or (katalog and k in keys_katalog):
                     if placeholder is not None:
                         out[k] = placeholder
                     continue
@@ -217,10 +239,10 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
                         v = _strip_name(v, grade, hidden)
                     out[k] = _mask_sku(v, hidden) if "-" in v else v
                 else:
-                    out[k] = walk(v)
+                    out[k] = walk(v, katalog)
             return out
         if isinstance(o, list):
-            return [walk(v) for v in o]
+            return [walk(v, katalog) for v in o]
         if isinstance(o, str) and "-" in o:
             return _mask_sku(o, hidden)
         return o

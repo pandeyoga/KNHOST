@@ -332,23 +332,26 @@ MIGRASI_IZIN_ID = "kode:visibilitas-pemasok"
 
 async def migrasi_izin_pemasok() -> Dict[str, Any]:
     """R-11 — sekali jalan (`permission_settings.migrations_applied` ∋ `kode:visibilitas-pemasok`): kunci visibilitas baru
-    `field_visibility.supplier` mengikuti `field_visibility.origin` — setiap peran TERSIMPAN (bawaan yang matriksnya
-    diubah Admin maupun kustom) yang melihat asal barang diberi hak melihat pemasok; peran tanpa asal (bawaan: sales)
-    tidak. Pasangan bawaan dicatat di `defaults_applied` supaya `sync_permission_modules` tidak menambahkannya ke peran
-    yang asalnya sudah dicabut Admin. Pola `custom_role_service.migrate_g5c_kas_kecil_permission`."""
+    `field_visibility.supplier` diberikan ke SETIAP peran TERSIMPAN (bawaan yang matriksnya diubah Admin maupun kustom,
+    dengan atau tanpa `origin`) KECUALI sales dan peran kustom beracuan sales (`permissions_config.KODE_TANPA_PEMASOK`)
+    — hari pertama tidak ada layar yang kehilangan pemasok. Pasangan bawaan dicatat di `defaults_applied` supaya
+    pencabutan Admin sesudahnya bertahan (`sync_permission_modules` tidak menambahkannya lagi). Pola
+    `custom_role_service.migrate_g5c_kas_kecil_permission`."""
     from access_modules import levels_of
-    from permissions_config import KODE_DEFAULT_PAIRS
+    from permissions_config import KODE_DEFAULT_PAIRS, KODE_TANPA_PEMASOK
     record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
     if not record or record.get("migrations_applied") is None or \
             MIGRASI_IZIN_ID in (record.get("migrations_applied") or []):
         return {"diberi": []}
     matrix: Dict[str, Any] = record.get("matrix") or {}
+    customs = {c["id"]: c for c in await db.custom_roles.find({}, {"_id": 0}).to_list(1000)}
     granted = []
     for rid, perms in matrix.items():
-        if not isinstance(perms, dict):
+        if not isinstance(perms, dict) or rid in KODE_TANPA_PEMASOK or \
+                (customs.get(rid) or {}).get("base_role") in KODE_TANPA_PEMASOK:
             continue
         cur = list(perms.get("field_visibility") or [])
-        if "origin" in cur and "supplier" not in cur and "*" not in cur:
+        if "supplier" not in cur and "*" not in cur:
             perms["field_visibility"] = cur + ["supplier"]
             granted.append(rid)
     patch: Dict[str, Any] = {}
@@ -366,7 +369,6 @@ async def migrasi_izin_pemasok() -> Dict[str, Any]:
     if patch:
         update["$set"] = patch
     await db.permission_settings.update_one({"id": "default"}, update)
-    customs = {c["id"]: c for c in await db.custom_roles.find({"id": {"$in": granted}}, {"_id": 0}).to_list(500)}
     for cid in granted:
         c = customs.get(cid)
         if not c:
@@ -380,7 +382,7 @@ async def migrasi_izin_pemasok() -> Dict[str, Any]:
         from dependencies import audit
         await audit("Sistem (migrasi KODE)", "role_supplier_visibility_migrated", "permission_settings", "default",
                     {"izin": "field_visibility.supplier", "peran": granted},
-                    reason="Kode produk baru (R-11) — hak melihat pemasok barang mengikuti hak melihat asal barang")
+                    reason="Kode produk baru (R-11) — hak melihat pemasok barang untuk semua peran kecuali sales")
     from services import field_visibility as _fv
     _fv.invalidate()
     return {"diberi": granted}

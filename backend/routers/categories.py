@@ -100,6 +100,9 @@ async def create_category(payload: CategoryPayload, request: Request) -> Dict[st
         raise HTTPException(status_code=409, detail="Kode kategori sudah digunakan")
     from services import kode_produk_service as _kode
     kode2 = _kode.normalisasi_kode("kategori", payload.kode2)
+    if not kode2:   # KODE §5.1 — kategori BARU wajib punya kode kategori (kategori lama yang kosong tetap sah)
+        raise HTTPException(status_code=400, detail=("Kode kategori (2 huruf A–Z, mis. WV) wajib diisi untuk kategori "
+                                                     "baru — dipakai di kode produk."))
     await _kode.tolak_kode_ganda("kategori", kode2)
     category = payload.model_dump()
     category.update({
@@ -165,6 +168,7 @@ async def update_category(category_id: str, payload: GenericPatch, request: Requ
         if data["kode2"] == str(existing.get("kode2") or ""):
             data.pop("kode2")
         else:
+            # Periksa-lalu-tulis tidak atomik (kode bisa lahir di antaranya) — diterima: tindakan admin jarang.
             await _kode.kunci_bila_dipakai("kategori", category_id)
             await _kode.tolak_kode_ganda("kategori", data["kode2"], kecuali_id=category_id)
     # Klaim atomik SESUDAH validasi: rename kategori menyentuh product_categories + products
@@ -172,25 +176,28 @@ async def update_category(category_id: str, payload: GenericPatch, request: Requ
     from services import atomic_claim as _saga
     await _saga.claim("product_categories", category_id, "category_update", actor=actor["name"])
     new_name = data.get("name")
+    data["updated_at"] = now_iso()
+    # KODE — kategori ditulis DULU (indeks unik `uq_kode2` bisa menolak), baru nama produk diganti: kode ganda tidak
+    # pernah meninggalkan produk yang sudah berganti nama kategori.
+    try:
+        await db.product_categories.update_one({"id": category_id}, {"$set": data})
+    except DuplicateKeyError:   # balapan dua penyimpan kode yang sama
+        await _saga.release("product_categories", category_id)
+        raise HTTPException(status_code=409,
+                            detail=f"Kode kategori “{data.get('kode2', '')}” sudah dipakai kategori lain.") from None
+    except Exception:  # noqa: BLE001 — belum ada produk yang diubah: kunci dilepas
+        await _saga.release("product_categories", category_id)
+        raise
     try:
         if new_name and new_name != existing.get("name"):
             await db.products.update_many({"category": existing.get("name")}, {"$set": {"category": new_name}})
     except Exception as e:  # noqa: BLE001
         await _saga.mark_failed("product_categories", category_id, str(e))
         raise
-    data["updated_at"] = now_iso()
-    try:
-        category = await db.product_categories.find_one_and_update(
-            {"id": category_id}, _saga.finish_set(data),
-            projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-        )
-    except DuplicateKeyError:   # indeks unik `uq_kode2` — balapan dua penyimpan kode yang sama
-        if new_name and new_name != existing.get("name"):   # nama produk sudah diganti → saga gagal tercatat (pola lama)
-            await _saga.mark_failed("product_categories", category_id, "kode2 ganda")
-        else:
-            await _saga.release("product_categories", category_id)
-        raise HTTPException(status_code=409,
-                            detail=f"Kode kategori “{data.get('kode2', '')}” sudah dipakai kategori lain.") from None
+    category = await db.product_categories.find_one_and_update(
+        {"id": category_id}, _saga.finish_set({"updated_at": data["updated_at"]}),
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
+    )
     await audit(actor["name"], "category_updated", "product", category_id, category)
     doc = safe_doc(category)
     doc["product_count"] = await db.products.count_documents({"category": doc.get("name")})
