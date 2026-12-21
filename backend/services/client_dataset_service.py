@@ -17,6 +17,7 @@ from fastapi import HTTPException
 import domain_registry as dr
 from core_utils import new_id, now_iso
 from db import db
+from services import product_template_service as pts
 
 COLS = {
     "kode_artikel": ("kode_artikel", "kode artikel", "sku_prefix", "artikel_kode", "article_code"),
@@ -70,12 +71,21 @@ def parse(content: bytes, filename: str) -> List[Dict[str, str]]:
 
 async def _indexes() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     tpls = await db.product_templates.find({}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1, "stage": 1,
-                                                 "fabric_type": 1, "category": 1}).to_list(20000)
+                                                 "fabric_type": 1, "category": 1, "pt_pendaftar": 1, "origin": 1,
+                                                 "supplier_id": 1, "kode_lama": 1}).to_list(20000)
     by_code = {t["sku_prefix"].upper(): t for t in tpls if t.get("sku_prefix")}
     by_name = {t["name"].lower(): t for t in tpls if t.get("name")}
     prods = await db.products.find({}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "template_id": 1, "color": 1,
-                                        "stage": 1, "fabric_type": 1, "customer_color": 1}).to_list(50000)
+                                        "stage": 1, "fabric_type": 1, "customer_color": 1, "kode_lama": 1}).to_list(50000)
     by_sku = {p["sku"].upper(): p for p in prods if p.get("sku")}
+    # KODE (spec §5.7) — file klien lama memakai kode lama: induk/SKU yang sudah diganti kodenya tetap ditemukan lewat
+    # `kode_lama` (kode sekarang menang bila bentrok).
+    for t in tpls:
+        for k in t.get("kode_lama") or []:
+            by_code.setdefault(str(k).upper(), t)
+    for p in prods:
+        for k in p.get("kode_lama") or []:
+            by_sku.setdefault(str(k).upper(), p)
     by_tpl_color: Dict[str, List[Dict[str, Any]]] = {}
     for p in prods:
         by_tpl_color.setdefault(f"{p.get('template_id')}|{str(p.get('color') or '').lower()}", []).append(p)
@@ -129,10 +139,18 @@ async def dry_run(rows: List[Dict[str, str]]) -> Dict[str, Any]:
         elif r.get("supplier") and not s:
             unknown["supplier"][r["supplier"]] = unknown["supplier"].get(r["supplier"], 0) + 1
             res["errors"].append(f"Supplier '{r['supplier']}' tidak ada di master pemasok.")
+        if tpl and tpl.get("name") is not None and r.get("kategori") and \
+                pts.identitas_kode_berubah(tpl, {"category": r["kategori"]}):
+            # KODE — kategori induk berkode baru = isi kode artikelnya → terkunci (sama dengan PATCH induk, 409
+            # `IDENTITAS_KODE_TERKUNCI`); diperiksa lagi saat terapkan (`_apply` menjalankan uji kering ulang).
+            res["errors"].append(f"Kategori induk {tpl.get('sku_prefix')} terkunci ({tpl.get('category') or '—'}): "
+                                 f"{pts.PESAN_IDENTITAS_KODE}.")
         if not res["errors"]:
             if tpl and tpl.get("name") is not None:
                 t = plan["templates"].setdefault(tpl["id"], {})
                 for fld, val in (("stage", stage), ("fabric_type", fabric), ("category", r.get("kategori", ""))):
+                    if fld == "category" and pts.induk_kode_baru(tpl):
+                        continue   # KODE — beda = galat di atas; sama (beda huruf besar) = ejaan master tetap
                     if val and tpl.get(fld) != val:
                         if t.get(fld) not in (None, val):
                             res["warnings"].append(f"Baris lain menetapkan {fld} artikel berbeda ({t[fld]} vs {val}).")
@@ -258,7 +276,9 @@ async def rollback(batch_id: str, actor: str) -> Dict[str, Any]:
         if gone:
             upd["$unset"] = gone
         return upd
+    dilewati: List[Dict[str, Any]] = []
     for tid, prev in (bf.get("templates") or {}).items():
+        prev = await _tanpa_identitas_kode(tid, dict(prev), dilewati)
         await db.product_templates.update_one({"id": tid}, _restore(prev))
     for pid, prev in (bf.get("products") or {}).items():
         await db.products.update_one({"id": pid}, _restore(prev))
@@ -268,8 +288,29 @@ async def rollback(batch_id: str, actor: str) -> Dict[str, Any]:
         else:
             await db.supplier_items.update_one({"id": si["id"]}, {"$set": {**si["prev"], "updated_at": now_iso()}})
     await db.client_dataset_imports.update_one({"id": batch_id}, {"$set": {
-        "status": "rolled_back", "rolled_back_at": now_iso(), "rolled_back_by": actor}})
-    return {"id": batch_id, "status": "rolled_back"}
+        "status": "rolled_back", "rolled_back_at": now_iso(), "rolled_back_by": actor, "identitas_dilewati": dilewati}})
+    return {"id": batch_id, "status": "rolled_back", "identitas_dilewati": dilewati}
+
+
+#: field induk yang menjadi isi kode artikel format baru (asal tersimpan di `origin`)
+_IDENTITAS_FIELD = {"pt_pendaftar": "pt_pendaftar", "category": "category", "origin": "asal", "supplier_id": "supplier_id"}
+
+
+async def _tanpa_identitas_kode(tid: str, prev: Dict[str, Any], dilewati: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """KODE — pembatalan impor tidak menulis ulang PT/kategori/asal/pemasok induk yang SEKARANG berkode baru (mis. diganti
+    kodenya sesudah impor): nilai itu isi kodenya dan terkunci. Field lain tetap dipulihkan; yang dilewati dicatat."""
+    ident = {k: v for k, v in prev.items() if k in _IDENTITAS_FIELD}
+    if not ident:
+        return prev
+    cur = await db.product_templates.find_one({"id": tid}, {"_id": 0, "sku_prefix": 1, "pt_pendaftar": 1, "category": 1,
+                                                            "origin": 1, "supplier_id": 1})
+    beda = pts.identitas_kode_berubah(cur, {_IDENTITAS_FIELD[k]: "" if v is None else v for k, v in ident.items()})
+    if not beda:
+        return prev
+    balik = {v: k for k, v in _IDENTITAS_FIELD.items()}
+    fields = [balik[f] for f in beda]
+    dilewati.append({"template_id": tid, "kode": (cur or {}).get("sku_prefix"), "fields": fields})
+    return {k: v for k, v in prev.items() if k not in fields}
 
 
 async def list_batches(limit: int = 30) -> List[Dict[str, Any]]:

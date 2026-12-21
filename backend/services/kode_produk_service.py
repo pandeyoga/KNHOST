@@ -274,6 +274,75 @@ def samarkan_kode(sku: str, hidden: Set[str]) -> str:
     return _mask_sku(sku, hidden)
 
 
+# ─── kode lama (spec §5.7): produk yang sudah diganti kodenya tetap bisa dicari dengan kode lamanya ──────────────────
+#: Tanda di hasil cari/lookup bila produk ditemukan lewat `products.kode_lama` (bukan SKU/nama sekarang).
+LEWAT_KODE_LAMA = "kode_lama"
+
+
+def kueri_kode_lama(teks: str) -> Optional[Dict[str, Any]]:
+    """Saringan Mongo `products.kode_lama` cocok PERSIS dengan `teks` (apa adanya atau huruf besar — SKU disimpan huruf
+    besar). None bila teks kosong."""
+    t = str(teks or "").strip()
+    if not t:
+        return None
+    return {"kode_lama": {"$in": list(dict.fromkeys([t, t.upper()]))}}
+
+
+def cocok_kode_lama(produk: Optional[Dict[str, Any]], teks: str) -> bool:
+    """Apakah salah satu `kode_lama` produk sama persis dengan `teks` (tanpa peka huruf besar & spasi tepi)?"""
+    t = str(teks or "").strip().casefold()
+    return bool(t) and any(str(k or "").strip().casefold() == t for k in (produk or {}).get("kode_lama") or [])
+
+
+async def produk_lewat_kode(teks: str) -> Optional[Dict[str, Any]]:
+    """Produk yang SKU-nya, atau salah satu kode lamanya, sama persis dengan `teks` → `{produk: {id, sku, name},
+    ditemukan_lewat: "sku"|"kode_lama"}` (SKU menang). None bila tidak ada. Hanya membaca."""
+    t = str(teks or "").strip()
+    if not t:
+        return None
+    proj = {"_id": 0, "id": 1, "sku": 1, "name": 1}
+    p = await db.products.find_one({"sku": {"$in": list(dict.fromkeys([t, t.upper()]))}}, proj)
+    lewat = "sku"
+    if not p:
+        p, lewat = await db.products.find_one(kueri_kode_lama(t), proj), LEWAT_KODE_LAMA
+    if not p:
+        return None
+    return {"produk": {k: p.get(k) for k in ("id", "sku", "name")}, "ditemukan_lewat": lewat}
+
+
+# ─── R-9: pemasok dokumen pembelian ≠ pemasok artikel → peringatan (tidak memblokir) ─────────────────────────────────
+KODE_PEMASOK_BEDA = "PEMASOK_BEDA"
+
+
+async def peringatan_pemasok_beda(supplier_id: str, baris: Any) -> list:
+    """Baris PO/GRN (dict ber-`product_id`) yang produknya ber-induk dengan `supplier_id` LAIN dari pemasok dokumen
+    → `[{kode: "PEMASOK_BEDA", produk, product_id, pemasok_artikel, pemasok_artikel_id, pesan}]` (satu per produk, urut
+    baris). `produk` = SKU; `pemasok_artikel` = nama pemasok induk. Induk tanpa `supplier_id` (format lama) tidak
+    diperiksa. Hanya membaca — pembelian dari pemasok lain tetap boleh (R-9: peringatan, bukan blokir)."""
+    pids = list(dict.fromkeys(str((b or {}).get("product_id") or "") for b in baris or [] if (b or {}).get("product_id")))
+    if not pids:
+        return []
+    prods = {p["id"]: p async for p in db.products.find({"id": {"$in": pids}},
+                                                        {"_id": 0, "id": 1, "sku": 1, "template_id": 1})}
+    tids = sorted({p.get("template_id") for p in prods.values() if p.get("template_id")})
+    tpls = {t["id"]: t async for t in db.product_templates.find(
+        {"id": {"$in": tids}, "supplier_id": {"$nin": [None, ""]}}, {"_id": 0, "id": 1, "supplier_id": 1, "supplier": 1})}
+    sids = sorted({t["supplier_id"] for t in tpls.values()})
+    nama = {s["id"]: s.get("name") or "" async for s in db.suppliers.find({"id": {"$in": sids}}, {"_id": 0, "id": 1, "name": 1})}
+    out = []
+    for pid in pids:
+        p = prods.get(pid) or {}
+        t = tpls.get(p.get("template_id"))
+        if not t or t["supplier_id"] == str(supplier_id or ""):
+            continue
+        pemasok = nama.get(t["supplier_id"]) or t.get("supplier") or t["supplier_id"]
+        out.append({"kode": KODE_PEMASOK_BEDA, "produk": p.get("sku") or pid, "product_id": pid,
+                    "pemasok_artikel": pemasok, "pemasok_artikel_id": t["supplier_id"],
+                    "pesan": (f"{p.get('sku') or pid}: artikel ini dari pemasok {pemasok}, bukan pemasok dokumen ini. "
+                              "Periksa lagi — barang dari pemasok lain biasanya artikel lain (tidak diblokir).")})
+    return out
+
+
 # ─── kunci kode singkat sesudah dipakai ───────────────────────────────────────────────────────────────────────────────
 
 async def _contoh_kode(rx: str) -> str:

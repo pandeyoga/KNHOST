@@ -324,13 +324,23 @@ def _sama_teks(a: Any, b: Any) -> bool:
     return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
 
 
+def identitas_kode_berubah(tpl: Optional[Dict[str, Any]], perubahan: Dict[str, Any]) -> List[str]:
+    """Isian identitas kode (`IDENTITAS_KODE`; asal = kunci `asal`, tersimpan di `origin`) di `perubahan` yang nilainya
+    BERBEDA dari induk berkode baru `tpl` → daftar field (urut `IDENTITAS_KODE`). Nilai sama tanpa peka huruf besar/spasi
+    = bukan perubahan; `None` = tidak dikirim. Induk format lama → [] (isian itu boleh diisi sampai diganti kodenya). Satu
+    aturan untuk PATCH induk dan penulis lain (impor dataset klien & pembatalannya)."""
+    if not induk_kode_baru(tpl):
+        return []
+    lama = {"pt_pendaftar": tpl.get("pt_pendaftar"), "category": tpl.get("category"), "asal": tpl.get("origin"),
+            "supplier_id": tpl.get("supplier_id")}
+    return [k for k in IDENTITAS_KODE if perubahan.get(k) is not None and not _sama_teks(perubahan[k], lama[k])]
+
+
 def _tolak_ganti_identitas(tpl: Dict[str, Any], patch: Dict[str, Any], upd: Dict[str, Any]) -> None:
     """Induk berkode baru: PT pendaftar, kategori, asal, pemasok = isi kodenya → tidak bisa diganti (409
     `IDENTITAS_KODE_TERKUNCI`). Kode tidak pernah berubah, dan barang dari pemasok lain = artikel lain (P-4), jadi varian
     tidak pernah memuat kode yang basi. Nilai yang sama (kategori/asal tanpa peka huruf besar) = bukan perubahan."""
-    lama = {"pt_pendaftar": tpl.get("pt_pendaftar"), "category": tpl.get("category"), "asal": tpl.get("origin"),
-            "supplier_id": tpl.get("supplier_id")}
-    beda = [k for k in IDENTITAS_KODE if patch.get(k) is not None and not _sama_teks(patch[k], lama[k])]
+    beda = identitas_kode_berubah(tpl, patch)
     if beda:
         raise _galat(409, "IDENTITAS_KODE_TERKUNCI", PESAN_IDENTITAS_KODE, fields=beda, kode=tpl.get("sku_prefix"))
     upd.pop("category", None)   # sama dengan yang tersimpan → ejaan master tetap

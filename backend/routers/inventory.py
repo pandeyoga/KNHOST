@@ -420,10 +420,12 @@ async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[
         hit = [v for v in vals if isinstance(v, str) and rx.search(v)]
         if hit:
             branches.append({field: {"$in": hit}})
-    # Cari juga lewat nama/SKU produk (tak tersimpan di roll → resolusi product_id).
+    # Cari juga lewat nama/SKU produk (tak tersimpan di roll → resolusi product_id); KODE §5.7 — atau kode lama
+    # produk (`kode_lama`, cocok persis) sesudah ganti kode.
     ql = text.lower()
     match_pids = [pid for pid, p in products.items()
                   if ql in (p.get("name", "").lower()) or ql in (p.get("sku", "").lower())]
+    match_pids += sorted(_pids_kode_lama(products, text) - set(match_pids))
     if match_pids:
         branches.append({"product_id": {"$in": match_pids}})
     if _EPC_RE.match(text.strip()):
@@ -434,6 +436,13 @@ async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[
     branches = [b for b in branches if not (isinstance(next(iter(b.values())), dict)
                                             and next(iter(b.values())).get("$in") == [])]
     return merge_query(qry, {"$or": branches} if branches else {"id": {"$in": []}})
+
+
+def _pids_kode_lama(products: Dict[str, Dict[str, Any]], text: str) -> set:
+    """KODE (spec §5.7) — produk yang salah satu `kode_lama`-nya sama persis dengan teks cari (tanpa peka huruf besar)."""
+    from services.kode_produk_service import cocok_kode_lama
+    t = (text or "").strip()
+    return {pid for pid, p in products.items() if cocok_kode_lama(p, t)} if t else set()
 
 
 @router.get("/inventory/rolls")
@@ -466,10 +475,11 @@ async def list_rolls(
 
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
     products = {p["id"]: p for p in await db.products.find(
-        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1}).to_list(None)}
+        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "kode_lama": 1}).to_list(None)}
     entities = await _entity_map()
 
-    def _enrich(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _enrich(rows: List[Dict[str, Any]], text: str = "") -> List[Dict[str, Any]]:
+        lewat_lama = _pids_kode_lama(products, text)   # KODE — roll ditemukan lewat kode lama produknya
         for r in rows:
             wh = warehouses.get(r.get("warehouse_id"), {})
             p = products.get(r.get("product_id"), {})
@@ -479,6 +489,8 @@ async def list_rolls(
             r["sku"] = p.get("sku", "")
             r["product_name"] = p.get("name", "")
             r["owner_entity_name"] = ent.get("short_name") or ent.get("legal_name", r.get("owner_entity_id", ""))
+            if r.get("product_id") in lewat_lama:
+                r["ditemukan_lewat"] = "kode_lama"
         return rows
 
     async def _with_search(qry: Dict[str, Any], text: str) -> Dict[str, Any]:
@@ -489,7 +501,7 @@ async def list_rolls(
         query = await _with_search(query, pq)
         items, total = await fetch_page(db.inventory_rolls, query, page, page_size,
                                         sort_field="created_at", sort_dir=-1)
-        _enrich(items)
+        _enrich(items, pq)
         data = envelope(items, total, page, page_size)
         data["items"] = strip_cost_fields(data["items"], actor.get("role"))
         return data
@@ -504,7 +516,7 @@ async def list_rolls(
                    .skip(sk).limit(limit + 1).to_list(limit + 1))
     more = len(rolls) > limit
     rolls = rolls[:limit]
-    _enrich(rolls)
+    _enrich(rolls, (q or "").strip())
     # FIX-5 (B3b LST-01) — array telanjang tetap (kompatibel), batas TIDAK lagi senyap: `X-Truncated` dari baris ke-(n+1)
     # (murah). Jumlah sungguhan saat terpotong hanya bila diminta (`with_total=1`) — menghitung ratusan ribu roll
     # menambah ±0,3 dtk; layar memakai mode berhalaman (`page`/`page_size`) yang sudah membawa `total`.
@@ -564,8 +576,9 @@ async def roll_groups(
     if level == "location":
         query["lot"] = lot if lot else {"$in": [None, ""]}
     products = {p["id"]: p for p in await db.products.find(
-        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}).to_list(None)}
+        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "kode_lama": 1}).to_list(None)}
     query = await _roll_search(query, (q or "").strip(), products)
+    lewat_lama = _pids_kode_lama(products, q)   # KODE — kelompok produk yang ditemukan lewat kode lamanya
     key = {"product": {"p": "$product_id"}, "lot": {"lot": {"$ifNull": ["$lot", ""]}},
            "location": {"w": "$warehouse_id", "b": {"$ifNull": ["$bin_id", ""]}}}[level]
     sort = {"product": {"rolls": -1, "_id.p": 1}, "lot": {"_id.lot": 1},
@@ -607,6 +620,8 @@ async def roll_groups(
             p = products.get(g["_id"]["p"], {})
             row.update({"product_id": g["_id"]["p"], "sku": p.get("sku", ""), "product_name": p.get("name", ""),
                         "base_unit": p.get("base_unit", "")})
+            if g["_id"]["p"] in lewat_lama:
+                row["ditemukan_lewat"] = "kode_lama"
         elif level == "lot":
             row.update({"product_id": product_id, "lot": g["_id"]["lot"],
                         "warehouses": sorted(whs.get(w, {}).get("name") or w for w in g.get("whs") or [] if w)[:5]})

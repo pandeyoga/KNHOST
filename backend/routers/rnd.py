@@ -39,7 +39,8 @@ router = APIRouter(prefix="/api")
 
 
 def _err(exc: Exception, code: int = 400) -> HTTPException:
-    return HTTPException(status_code=getattr(exc, "http_status", code), detail=str(exc))
+    # KODE — galat berkode (mis. `IndukWajib` → {code: "INDUK_WAJIB", message}) membawa `detail` sendiri.
+    return HTTPException(status_code=getattr(exc, "http_status", code), detail=getattr(exc, "detail", None) or str(exc))
 
 
 async def _eligible_performer(user: Dict[str, Any], sample: Dict[str, Any]) -> str:

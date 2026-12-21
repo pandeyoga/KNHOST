@@ -20,7 +20,8 @@ router = APIRouter(prefix="/api")
 
 @router.get("/products")
 async def list_products(request: Request, orderable_only: bool = False,
-                        line: str = "", stage: str = "", include_superseded: bool = False) -> List[Dict[str, Any]]:
+                        line: str = "", stage: str = "", include_superseded: bool = False,
+                        q: str = "") -> List[Dict[str, Any]]:
     # INV-AUTH-01 (KN-076-AUTH-MASTER-LEAK P1): katalog WAJIB login — auth di LUAR try/except.
     actor = await require_permission(request, "product", "view")
     # FIX-3b (STK-11) — kedaluwarsa reservasi dijalankan job penjadwal `reservation_expiry` (GET tidak menulis).
@@ -38,7 +39,19 @@ async def list_products(request: Request, orderable_only: bool = False,
     if not include_superseded:
         from services.product_supersede import exclude_superseded
         query = exclude_superseded(query)
+    # KODE (spec §5.7) — `?q=`: SKU/nama memuat teks, ATAU salah satu kode lama (`kode_lama`, sesudah ganti kode) sama
+    # PERSIS → produk itu ditandai `ditemukan_lewat: "kode_lama"` (pemilih produk menampilkan kode barunya).
+    from services import kode_produk_service as _kps
+    cari = (q or "").strip()
+    if cari:
+        from pagination import search_pattern
+        rx = {"$regex": search_pattern(cari), "$options": "i"}
+        query = {"$and": [query, {"$or": [{"sku": rx}, {"name": rx}, _kps.kueri_kode_lama(cari)]}]}
     products = await db.products.find(query, {"_id": 0}).to_list(500)
+    if cari:
+        for p in products:
+            if _kps.cocok_kode_lama(p, cari):
+                p["ditemukan_lewat"] = _kps.LEWAT_KODE_LAMA
     # FASE F (PS-12) — katalog jual/beli hanya menampilkan produk yang SAH dipesan.
     # Dipakai POS/Sales Portal (`orderable_only=true`); Master Produk tetap melihat semua.
     if orderable_only:

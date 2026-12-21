@@ -111,6 +111,12 @@ async def public_view(grn: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, An
         out["dn"] = {"number": (out.get("dn") or {}).get("number", "")}
         for k in ("files", "discrepancies", "extraction"):
             out.pop(k, None)
+    # KODE (R-9) — baris ke produk yang induknya ber-pemasok lain dari mitra GRN → peringatan `PEMASOK_BEDA` (tidak
+    # memblokir; dihitung ulang tiap jawaban). Mitra makloon tidak diperiksa (pemasok artikel ≠ penjahit/pencelup).
+    from services.kode_produk_service import peringatan_pemasok_beda
+    out["peringatan"] = (await peringatan_pemasok_beda(grn.get("partner_id") or "", [
+        ln.get("target") or {} for ln in grn.get("lines") or [] if isinstance(ln.get("target"), dict)])
+        if grn.get("partner_type") == "supplier" else [])
     return out
 
 

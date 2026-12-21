@@ -582,16 +582,22 @@ async def _exp_registration(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[st
 async def catalog(ctx: HandheldCtx, q: str = "", limit: int = 3000) -> Dict[str, Any]:
     """Daftar produk aktif bersatuan dasar untuk form Daftar Awal (cache offline perangkat). Produk tergantikan disertakan
     dengan penunjuk penggantinya — server tetap mengikuti rantai `superseded_by` saat baris disimpan."""
+    from services import kode_produk_service as kps
     query: Dict[str, Any] = {"base_unit": {"$nin": [None, ""]}, "status": {"$nin": ["inactive", "archived", "deleted"]}}
     if q.strip():
         import re
         rx = re.escape(q.strip())
-        query["$or"] = [{"sku": {"$regex": rx, "$options": "i"}}, {"name": {"$regex": rx, "$options": "i"}}]
+        # KODE (spec §5.7) — kode lama (sesudah ganti kode) cocok PERSIS juga menemukan produknya
+        query["$or"] = [{"sku": {"$regex": rx, "$options": "i"}}, {"name": {"$regex": rx, "$options": "i"}},
+                        kps.kueri_kode_lama(q)]
     rows = await db.products.find(query, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "category": 1,
-                                          "superseded_by": 1}).sort("sku", 1).to_list(max(1, min(int(limit or 3000), 5000)))
+                                          "superseded_by": 1, "kode_lama": 1}).sort("sku", 1).to_list(max(1, min(int(limit or 3000), 5000)))
     return {"server_time": now_iso(), "count": len(rows), "version": digest([(p["id"], p.get("sku"), p.get("base_unit")) for p in rows])[:16],
             "products": [{k: p.get(k) for k in ("id", "sku", "name", "base_unit", "category")} | (
-                {"superseded_by": str(p["superseded_by"])} if p.get("superseded_by") else {}) for p in rows]}
+                {"superseded_by": str(p["superseded_by"])} if p.get("superseded_by") else {}) | (
+                {"kode_lama": list(p["kode_lama"])} if p.get("kode_lama") else {}) | (
+                {"ditemukan_lewat": kps.LEWAT_KODE_LAMA} if q.strip() and kps.cocok_kode_lama(p, q) else {})
+                for p in rows]}
 
 
 # ─── PT pemilik dokumen (sinyal data seketika) ───────────────────────────────

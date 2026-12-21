@@ -813,7 +813,17 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
         from services.notification_service import notify_po_awaiting_approval
         await notify_po_awaiting_approval(po)
 
-    return safe_doc(po)
+    out = safe_doc(po)
+    await _attach_peringatan(out)   # KODE R-9 — pemasok PO ≠ pemasok artikel → peringatan (tidak memblokir)
+    return out
+
+
+async def _attach_peringatan(po: Dict[str, Any]) -> Dict[str, Any]:
+    """KODE (R-9) — `peringatan` = baris yang induk produknya ber-pemasok lain dari pemasok PO (`PEMASOK_BEDA`; tidak
+    disimpan, dihitung ulang tiap jawaban PO)."""
+    from services.kode_produk_service import peringatan_pemasok_beda
+    po["peringatan"] = await peringatan_pemasok_beda(po.get("supplier_id") or "", po.get("items") or [])
+    return po
 
 
 @router.post("/purchase-orders/{po_id}/amend")
@@ -841,9 +851,9 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
         await notify_po_awaiting_approval(updated)
         from services.vendor_bill_service import sync_po_billing
         await sync_po_billing(po_id)   # S2 — ringkasan tagihan mengikuti nilai versi baru
-        return safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
+        return await _attach_peringatan(safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})))
     await _create_inbound_tasks_for_po(updated)
-    return safe_doc(await _settle_after_revision(po_id))
+    return await _attach_peringatan(safe_doc(await _settle_after_revision(po_id)))
 
 
 async def _assert_fresh_decision(po: Dict[str, Any], request: Request, body: Optional[Dict[str, Any]] = None) -> None:
@@ -1076,6 +1086,7 @@ async def get_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     assert_entity_access(po, "purchase_orders", ctx)
     from services.supplier_item_service import attach_line_aliases   # dualisme nama/warna KN ↔ supplier
     await attach_line_aliases(po.get("items") or [], po.get("supplier_id", ""))
+    await _attach_peringatan(po)   # KODE R-9
 
     # P2 — Blanket PO: lampirkan drawdown (called/remaining + daftar call-off).
     if po.get("po_type") == "blanket":

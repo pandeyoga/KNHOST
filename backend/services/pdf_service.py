@@ -16,7 +16,7 @@ import io
 import json
 from db import db
 from services.pdf_engine import render_html, render_pdf
-from services.pdf_resolvers import DOC_REGISTRY
+from services.pdf_resolvers import DOC_REGISTRY, DOKUMEN_PELANGGAN, samarkan_kode_pelanggan
 
 # ─── Default template config per dokumen ─────────────────────────────────────
 # Sesi #086 — konfigurasi BERLAPIS (pola sipro `doc_layout`): bawaan kode → `__default__`
@@ -772,6 +772,8 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
             cfg = merge_cfg(cfg, _clean_cfg(cfg_override))
     branding = await get_branding(eid)
     doc = await reg["resolver"](source, db)
+    if doc_type in DOKUMEN_PELANGGAN:   # KODE (R-10) — kode format baru tersamar di dokumen pelanggan (cetak/WA/e-sign)
+        doc = samarkan_kode_pelanggan(doc)
     chash = content_hash(doc)  # CX-10 — hash isi sebelum template/branding/esign/refs
     snapshot = canonical_content(doc)
     tokens = await token_values(cfg, eid, doc, doc_type)   # KP-T6 — sebelum naskah diisi

@@ -1944,6 +1944,34 @@ async def resolve_payment_plan(doc, db):
     }
 
 
+# ─── KODE (R-10, P-4) — dokumen untuk PELANGGAN: kode produk format baru tersamar ──────────────────────────────────────
+#: Segmen kode yang disamarkan di dokumen pelanggan = tampilan sales (asal •, pemasok •••, grade selalu -••), SIAPA PUN
+#: pencetaknya (admin sales pun mencetak versi pelanggan). Pemasok bukan untuk sales/pelanggan.
+KODE_TERSEMBUNYI_PELANGGAN = frozenset({"origin", "supplier", "grade"})
+#: Jenis dokumen yang diserahkan ke pelanggan/penerima luar: penawaran, SO, faktur komersial & pajak, surat jalan (+ lampiran
+#: daftar kemasan) termasuk SJ Barang Keluar Manual, rekap pengiriman, retur & nota kredit/denda, kwitansi, rencana bayar,
+#: pesanan khusus. Dokumen internal & ke pemasok (PO, GRN, bukti terima PO, transfer, picking, put-away, opname, SPK
+#: makloon, label roll) TIDAK di sini → mencetak kode lengkap.
+DOKUMEN_PELANGGAN = frozenset({"quotation", "sales_order", "invoice", "tax_invoice", "shipment", "manual_issue",
+                               "delivery_note", "sales_return", "credit_note", "penalty", "ar_receipt", "payment_plan",
+                               "special_order"})
+
+
+def samarkan_kode_pelanggan(obj):
+    """Samarkan SEMUA kode produk format baru di isi cetak (kolom SKU/Kode Brg, lampiran, catatan) dengan
+    `KODE_TERSEMBUNYI_PELANGGAN` — penyusun yang sama dengan `kode_produk_service.samarkan_kode`, dipakai pada teks supaya
+    kode di dalam kalimat ikut tersamar. Kode format lama TIDAK diubah (perilaku sekarang: disamarkan menurut peran
+    pencetak saja, `pdf_service.render_document`)."""
+    from services import kode_produk_service as kps
+    if isinstance(obj, str):
+        return kps.samarkan_teks(obj, KODE_TERSEMBUNYI_PELANGGAN) if "-" in obj else obj
+    if isinstance(obj, dict):
+        return {k: samarkan_kode_pelanggan(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [samarkan_kode_pelanggan(v) for v in obj]
+    return obj
+
+
 # ─── SSOT Registry ───────────────────────────────────────────────────────────
 def _tok(label: str, meta: str, doc: str = "") -> dict:
     """Token naskah milik satu jenis (G3-D): nilai = baris info (`meta`) berlabel `meta` pada dokumen yang tercetak. Tanpa uang.

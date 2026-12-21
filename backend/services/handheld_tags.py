@@ -293,7 +293,20 @@ async def mark_written(ctx: HandheldCtx, session_id: str, line_ids: List[str]) -
 
 
 async def lookup(ctx: HandheldCtx, code: str) -> Dict[str, Any]:
-    roll = await _roll_by_code(ctx, code)
+    try:
+        roll = await _roll_by_code(ctx, code)
+    except HTTPException as exc:
+        # KODE (spec §5.7) — kode yang dipindai/diketik ternyata kode PRODUK (SKU atau kode lama dari label lama), bukan
+        # roll: tetap 404 `ROLL_NOT_FOUND` (aplikasi C5 tidak berubah), tetapi pesannya menyebut produk & kode barunya.
+        from services.kode_produk_service import produk_lewat_kode
+        hit = await produk_lewat_kode(code) if exc.status_code == 404 else None
+        if not hit:
+            raise
+        p = hit["produk"]
+        lewat = "kode lama" if hit["ditemukan_lewat"] == "kode_lama" else "kode"
+        raise err(404, "ROLL_NOT_FOUND", f"{(code or '').strip()} adalah {lewat} produk {p.get('sku')} — "
+                                         f"{p.get('name') or ''}, bukan roll. Pindai label QR/tag roll atau isi nomor roll.",
+                  produk=p, ditemukan_lewat=hit["ditemukan_lewat"]) from exc
     tag = await db.rfid_tags.find_one({"id": roll.get("rfid_tag_id")}, {"_id": 0, "id": 1, "epc": 1, "status": 1}) \
         if roll.get("rfid_tag_id") else None
     p = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0, "sku": 1, "name": 1}) or {}
