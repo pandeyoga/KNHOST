@@ -12,15 +12,14 @@ import { useMemo, useState } from "react";
 import { PackagePlus, Plus, Trash2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import BinSelect from "../../../components/BinSelect";
-import DecimalInput from "../../../components/DecimalInput";
 import FormModal from "../../../components/FormModal";
 import KNDatePicker from "../../../components/KNDatePicker";
 import KNSelect from "../../../components/KNSelect";
+import MoneyInput from "../../../components/MoneyInput";
 import { can } from "../../../config/roles";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import useIntentKey from "../../../hooks/useIntentKey";
 import useUomConversions from "../../../hooks/useUomConversions";
-import { parseDecimal } from "../../../utils/decimalInput";
 import { formatQty, todayWib } from "../../../utils/formatters";
 import { unitOptions } from "../../../utils/uom";
 import { denganKunci, ringkasPanjang, teksGalat } from "./manualShared";
@@ -31,7 +30,8 @@ const barisBaru = () => ({ key: `b${(nomorBaris += 1)}`, line_id: "", product_id
   unit_cost: "", bin_id: "", panjang: "" });
 const dariDokumen = (ln) => ({ ...barisBaru(), line_id: ln.line_id || "", product_id: ln.product_id || "",
   lot: ln.lot || "", grade: ln.grade || "", unit: ln.unit || "", bin_id: ln.bin_id || "",
-  unit_cost: ln.unit_cost === null || ln.unit_cost === undefined ? "" : String(ln.unit_cost).replace(".", ","),
+  // MoneyInput memegang teks KANONIK ("45000", "1250.5"): "45.000" yang diketik = Rp 45.000, bukan 45 (tinjauan P1c 3)
+  unit_cost: ln.unit_cost === null || ln.unit_cost === undefined ? "" : String(ln.unit_cost),
   panjang: lengthsText(ln.lengths) });
 
 export default function ManualReceiptForm({ doc = null, user, warehouses = [], products = [], petunjuk, onClose, onSaved }) {
@@ -42,6 +42,8 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
   const [kepala, setKepala] = useState(() => ({
     warehouse_id: doc?.warehouse_id || (warehouses.length === 1 ? warehouses[0].id : ""),
     date: doc?.date || todayWib(), supplier_name: doc?.supplier_name || "",
+    // tinjauan P1c 10 — draf yang terhubung ke pemasok master tetap terhubung selama namanya tidak diubah
+    supplier_id: doc?.supplier_id || "",
     supplier_dn_number: doc?.supplier_dn_number || "", note: doc?.note || "",
   }));
   const [baris, setBaris] = useState(() => (doc?.lines?.length ? doc.lines.map(dariDokumen) : [barisBaru()]));
@@ -53,7 +55,7 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
   const opsiGudang = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.name || w.code || "Gudang tanpa nama" })),
     [warehouses]);
   const opsiGrade = [{ value: "", label: "Ikut master produk" }, ...enumOptions("grade")];
-  const hasil = baris.map((b) => parseLengths(b.panjang));
+  const hasil = baris.map((b) => parseLengths(b.panjang, { unit: b.unit }));
   const total = hasil.reduce((s, h) => s + h.lengths.length, 0);
   const ringkasTotal = ringkasPanjang(baris.flatMap((b, i) => hasil[i].lengths.map((qty) => ({ qty, unit: b.unit }))));
 
@@ -76,9 +78,9 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
       if (!b.lot.trim()) return `${pfx}isi lot (teks persis seperti di kain/Excel, mis. LOT 7).`;
       if (hasil[i].error) return pfx + hasil[i].error;
       if (!hasil[i].lengths.length) return `${pfx}isi panjang per roll.`;
-      if (lihatHpp && b.unit_cost.trim() !== "") {
-        const n = parseDecimal(b.unit_cost);
-        if (Number.isNaN(n) || n < 0) return `${pfx}HPP harus angka 0 atau lebih (kosongkan untuk HPP master produk).`;
+      if (lihatHpp && String(b.unit_cost).trim() !== "") {
+        const n = Number(b.unit_cost);
+        if (!Number.isFinite(n) || n < 0) return `${pfx}HPP harus angka 0 atau lebih (kosongkan untuk HPP master produk).`;
       }
     }
     return "";
@@ -92,7 +94,7 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
       note: kepala.note.trim(),
       lines: baris.map((b, i) => ({
         line_id: b.line_id, product_id: b.product_id, lot: b.lot.trim(), grade: b.grade, unit: b.unit,
-        unit_cost: lihatHpp && b.unit_cost.trim() !== "" ? parseDecimal(b.unit_cost) || null : null,
+        unit_cost: lihatHpp && String(b.unit_cost).trim() !== "" ? Number(b.unit_cost) || null : null,
         bin_id: b.bin_id || null, lengths: hasil[i].lengths,
       })),
     };
@@ -127,7 +129,12 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
           </label>
           <label><span className="field-label">Asal / pemasok</span>
             <input className="field" data-testid="bmm-form-supplier" value={kepala.supplier_name} maxLength={160}
-              placeholder="opsional" onChange={(e) => ubahKepala("supplier_name", e.target.value)} />
+              placeholder="opsional"
+              onChange={(e) => setKepala((x) => ({ ...x, supplier_name: e.target.value, supplier_id: "" }))} />
+            {kepala.supplier_id && (
+              <span className="mt-0.5 block text-fs-12 text-kn-text-2" data-testid="bmm-form-supplier-master">
+                Terhubung ke pemasok master — ubah nama untuk melepasnya.</span>
+            )}
           </label>
           <label><span className="field-label">No. surat jalan pemasok</span>
             <input className="field" data-testid="bmm-form-dn" value={kepala.supplier_dn_number} maxLength={80}
@@ -176,8 +183,8 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
                     emptyLabel="Tanpa rak (tempatkan nanti)" onChange={(v) => ubahBaris(b.key, { bin_id: v || "" })} />
                 </label>
                 {lihatHpp && (
-                  <label className="col-span-2"><span className="field-label">HPP per {b.unit || "satuan"} (Rp)</span>
-                    <DecimalInput data-testid={`bmm-line-${i}-cost`} value={b.unit_cost} min={0}
+                  <label className="col-span-2"><span className="field-label">HPP per {b.unit || "satuan"}</span>
+                    <MoneyInput testId={`bmm-line-${i}-cost`} value={b.unit_cost}
                       placeholder="kosong = HPP master produk" onChange={(v) => ubahBaris(b.key, { unit_cost: v })} />
                   </label>
                 )}

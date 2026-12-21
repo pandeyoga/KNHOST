@@ -8,8 +8,10 @@
  * `POSTING_TERHENTI` = kalimat server + arahan hubungi admin gudang.
  * Sesudah posting: **Cetak surat jalan** (`GET /pdf/render/manual_issue/{id}?format=pdf`, templat Surat Jalan; hanya
  * dokumen `posted`) dan **Label sisa perlu dicetak ulang** — induk roll yang dipotong, cetak ulang per roll atau semua
- * (`POST /rfid/rolls/{id}/reprint-label`, EPC tetap, alasan "Isi label berubah"). Catatan gate keluar (spec §9: logika
- * gate tidak diubah) selalu tampil.
+ * (`POST /rfid/rolls/{id}/reprint-label`, EPC tetap, alasan "Isi label berubah"). Keadaan "perlu cetak ulang" dibaca dari
+ * server saat rincian dibuka (`GET /rfid/rolls/{id}/print-history` → `label_outdated`, tinjauan P1c 6): label yang sudah
+ * dicetak ulang tidak ditawarkan lagi; selama "Cetak ulang semua" berjalan tombol per roll nonaktif. Catatan gate keluar
+ * (spec §9: logika gate tidak diubah) selalu tampil.
  */
 import { useCallback, useEffect, useState } from "react";
 import { FileText, PackageCheck, Pencil, Printer, XCircle } from "lucide-react";
@@ -55,7 +57,9 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
   const [ok, setOk] = useState("");
   const [sibuk, setSibuk] = useState(false);
   const [sj, setSj] = useState({ sibuk: false, err: "" });
-  const [label, setLabel] = useState({});   // roll_id → { sibuk, job, err }
+  const [label, setLabel] = useState({});   // roll_id → { sibuk, job, err } (job cetak ulang yang dibuat di sesi ini)
+  const [riwayat, setRiwayat] = useState({});   // roll_id → { data } | { err } — `print-history` server
+  const [semuaJalan, setSemuaJalan] = useState(false);
   const intent = useIntentKey("bkl-post");
 
   const muat = useCallback(async () => {
@@ -66,6 +70,18 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
     } catch (e) { setMuatErr(e); }
   }, [id]);
   useEffect(() => { muat(); }, [muat]);
+
+  const kunciInduk = doc?.status === "posted" ? (doc.parents_needing_label || []).join(",") : "";
+  useEffect(() => {
+    if (!kunciInduk) return undefined;
+    let hidup = true;
+    kunciInduk.split(",").forEach((rid) => {
+      axios.get(`${API}/rfid/rolls/${rid}/print-history`)
+        .then((r) => { if (hidup) setRiwayat((x) => ({ ...x, [rid]: { data: r.data || {} } })); })
+        .catch((e) => { if (hidup) setRiwayat((x) => ({ ...x, [rid]: { err: apiErrorText(e, "Status label tidak terbaca.") } })); });
+    });
+    return () => { hidup = false; };
+  }, [kunciInduk]);
 
   async function posting() {
     const lines = doc.lines || [];
@@ -133,10 +149,20 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
   }
 
   async function cetakUlangSemua(ids) {
-    for (const rid of ids) {
-      if (!label[rid]?.job) await cetakUlang(rid);   // berurutan: satu job cetak per roll, antrean printer tetap urut
-    }
+    setSemuaJalan(true);
+    try {
+      for (const rid of ids) await cetakUlang(rid);   // berurutan: satu job cetak per roll, antrean printer tetap urut
+    } finally { setSemuaJalan(false); }
   }
+
+  /** Roll induk yang masih perlu label baru: belum dibuatkan job di sesi ini, dan menurut server labelnya basi (qty cetak
+   *  terakhir ≠ sisa) atau belum pernah tercetak. Riwayat tak terbaca → tetap ditawarkan (server yang memutuskan). */
+  const perluCetak = (rid) => {
+    const h = riwayat[rid];
+    if (label[rid]?.job || !h) return false;   // sudah dibuatkan job / riwayat masih dimuat
+    if (h.err) return true;
+    return Boolean(h.data.label_outdated) || !Number(h.data.prints_count);
+  };
 
   const judul = `Barang Keluar Manual ${doc?.number || ""}`.trim();
   if (!doc) {
@@ -153,7 +179,8 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
   const lineById = Object.fromEntries(lines.map((ln) => [ln.roll_id, ln]));
   const takTersedia = doc.status === "draft" ? lines.filter((ln) => ln.tersedia === false).length : 0;
   const induk = doc.parents_needing_label || [];
-  const sisaInduk = induk.filter((rid) => !label[rid]?.job);
+  const sisaInduk = induk.filter(perluCetak);
+  const adaSibuk = semuaJalan || induk.some((rid) => label[rid]?.sibuk);
   return (
     <DetailModal open onClose={onClose} framed size="lg" label={judul} testId="bkl-detail">
       <div className="grid gap-3">
@@ -222,9 +249,9 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
           <Bagian title="Label sisa perlu dicetak ulang" testId="bkl-label-sisa"
             right={(
               <button type="button" className="secondary-button" data-testid="bkl-reprint-all"
-                disabled={!bolehCetakLabel || !sisaInduk.length || induk.some((rid) => label[rid]?.sibuk)}
-                onClick={() => cetakUlangSemua(induk)}>
-                <Printer size={14} aria-hidden="true" /> Cetak ulang semua
+                disabled={!bolehCetakLabel || !sisaInduk.length || adaSibuk}
+                onClick={() => cetakUlangSemua(sisaInduk)}>
+                <Printer size={14} aria-hidden="true" /> {semuaJalan ? "Mencetak ulang…" : `Cetak ulang semua (${formatQty(sisaInduk.length)})`}
               </button>
             )}>
             <p className="mb-2 text-fs-12 text-kn-text-2">
@@ -235,6 +262,8 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
               {induk.map((rid) => {
                 const ln = lineById[rid] || {};
                 const s = label[rid] || {};
+                const h = riwayat[rid] || null;
+                const d = h?.data || null;
                 return (
                   <li key={rid} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid={`bkl-label-sisa-${rid}`}>
                     <span className="min-w-[180px] flex-1">
@@ -242,13 +271,26 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
                       <span className="block text-fs-12 text-kn-text-2">
                         {ln.product_name || ln.sku || ""}{ln.length_remaining !== undefined ? ` · sisa ${formatQty(ln.length_remaining)} ${ln.unit || ""}` : ""}
                       </span>
+                      <span className="block text-fs-12 text-kn-text-2" data-testid={`bkl-label-sisa-${rid}-state`}>
+                        {!h ? "Memeriksa label…"
+                          : h.err ? h.err
+                            : !Number(d.prints_count) ? "Belum ada label tercetak untuk roll ini."
+                              : d.label_outdated
+                                ? `Label tercetak ${formatQty(d.last_printed_qty)} · sisa sekarang ${formatQty(d.current_qty)} ${d.unit || ln.unit || ""}`
+                                : ""}
+                      </span>
                     </span>
-                    {s.job && <StatusBadge tone="success" icon="check" label={`Job ${s.job} dibuat`} />}
+                    {d && Number(d.prints_count) > 0 && !d.label_outdated && !s.job && (
+                      <StatusBadge tone="success" icon="check" label="Label sudah sesuai sisa" />
+                    )}
+                    {s.job && <StatusBadge tone="info" icon="clock" label={`Job ${s.job} dibuat — menunggu printer`} />}
                     {s.err && <span className="text-fs-12 font-semibold text-kn-danger-text" role="alert">{s.err}</span>}
-                    <button type="button" className="secondary-button btn-sm" data-testid={`bkl-reprint-${rid}`}
-                      disabled={!bolehCetakLabel || Boolean(s.sibuk)} onClick={() => cetakUlang(rid)}>
-                      <Printer size={13} aria-hidden="true" /> {s.sibuk ? "Membuat job…" : s.job ? "Cetak lagi" : "Cetak ulang label"}
-                    </button>
+                    {perluCetak(rid) && (
+                      <button type="button" className="secondary-button btn-sm" data-testid={`bkl-reprint-${rid}`}
+                        disabled={!bolehCetakLabel || Boolean(s.sibuk) || semuaJalan} onClick={() => cetakUlang(rid)}>
+                        <Printer size={13} aria-hidden="true" /> {s.sibuk ? "Membuat job…" : "Cetak ulang label"}
+                      </button>
+                    )}
                   </li>
                 );
               })}

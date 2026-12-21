@@ -389,6 +389,43 @@ async def test_tujuan_keluar_gagal_tertutup(aplikasi, monkeypatch):
     assert e.value.status_code == 503
 
 
+async def test_status_tujuan_tak_terbaca_hanya_bila_mode_aktif(klien, kepala_admin, sesi, monkeypatch):
+    """Tinjauan P1c 7 — pengaturan tujuan tak terbaca: PT bermode MATI tetap 200 (`aktif: false`, `tujuan_keluar: []`;
+    layar gudang tidak memajang galat ke setiap pemegang `inventory.view`); 503 `TUJUAN_KELUAR_TAK_TERBACA` hanya bila
+    mode adaptasi PT itu menyala (gagal tertutup tetap berlaku untuk PT yang memakai Barang Keluar Manual)."""
+    from services import adaptasi_service, config_resolver
+    asli = config_resolver.value_of
+    rusak = {"aktif": False}
+
+    async def _tujuan_rusak(key, *a, **k):
+        if rusak["aktif"] and key == adaptasi_service.KUNCI_TUJUAN:
+            raise RuntimeError("penyimpanan pengaturan rusak")
+        return await asli(key, *a, **k)
+    monkeypatch.setattr(config_resolver, "value_of", _tujuan_rusak)
+
+    async def _mode(nilai: bool) -> None:
+        r = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [{
+            "key": "inventory.mode_adaptasi", "value": nilai, "scope_type": "entity", "scope_id": "ent_kanda",
+            "reason": "uji status tujuan tak terbaca"}]})
+        assert r.status_code == 200, r.text
+
+    h = await sesi("admin@kainnusantara.id", entitas="ent_kanda")
+    await _mode(False)
+    rusak["aktif"] = True
+    r = await klien.get("/api/inventory/adaptasi/status", headers=h)
+    assert r.status_code == 200, r.text
+    assert (r.json()["aktif"], r.json()["tujuan_keluar"]) == (False, [])
+    rusak["aktif"] = False
+    await _mode(True)
+    rusak["aktif"] = True
+    r = await klien.get("/api/inventory/adaptasi/status", headers=h)
+    assert r.status_code == 503, r.text
+    assert r.json()["detail"]["code"] == "TUJUAN_KELUAR_TAK_TERBACA"
+    rusak["aktif"] = False
+    j = (await klien.get("/api/inventory/adaptasi/status", headers=h)).json()
+    assert j["aktif"] is True and [t["kode"] for t in j["tujuan_keluar"]][0] == "dijual_luar"
+
+
 async def test_riwayat_roll_label_katalog(klien, kepala_admin, db):
     """Riwayat roll memakai label katalog; jenis lama tak dikenal (ditulis langsung, bukan lewat penulis baku)
     tampil "Mutasi lain (<kode>)"."""

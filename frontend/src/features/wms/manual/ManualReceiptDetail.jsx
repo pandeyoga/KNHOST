@@ -14,13 +14,13 @@ import DetailModal from "../../../components/DetailModal";
 import ErrorNotice from "../../../components/ErrorNotice";
 import OkNotice from "../../../components/OkNotice";
 import StatusBadge from "../../../components/StatusBadge";
-import { can } from "../../../config/roles";
+import { can, canCurrent } from "../../../config/roles";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../../utils/formatters";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
-import { denganKunci, ringkasPanjang, statusDokumen, teksGalat } from "./manualShared";
+import { denganKunci, perluLabelRfid, ringkasPanjang, statusDokumen, teksGalat } from "./manualShared";
 
 const URL_BMM = `${API}/inventory/manual-receipts`;
 
@@ -114,8 +114,11 @@ export default function ManualReceiptDetail({ id, user, onClose, onEdit, onChang
   }
   const st = statusDokumen(doc);
   const rolls = doc.rolls || [];
-  const belumLabel = rolls.filter((r) => !r.rfid_tag_id).length;
-  const nLabel = rolls.length ? belumLabel : Number(doc.total_rolls) || 0;
+  // tinjauan P1c 4 — hanya roll yang masih fisik di gudang, panjang > 0, belum ber-tag (aturan kandidat cetak server)
+  const nLabel = rolls.length ? rolls.filter(perluLabelRfid).length : Number(doc.total_rolls) || 0;
+  // tinjauan P1c 5 — `PrintRfidButton` hilang tanpa `wms.scan`; layar memberi tombol nonaktif beralasan (pola UI §1.6)
+  const bolehCetak = canCurrent("wms", "scan");
+  const labelTombol = nLabel > 0 ? `Cetak ${formatQty(nLabel)} label RFID` : "Cetak label RFID";
   return (
     <DetailModal open onClose={onClose} framed size="lg" label={label} testId="bmm-detail">
       <div className="grid gap-3">
@@ -164,10 +167,18 @@ export default function ManualReceiptDetail({ id, user, onClose, onEdit, onChang
             <p className="mb-2 text-fs-13 text-kn-text" data-testid="bmm-posted-note">
               Stok sudah masuk: {formatQty(doc.total_rolls)} roll · {panjangDokumen(doc)}
               {doc.posted_at ? ` (${formatDateTime(doc.posted_at)}${doc.posted_by?.name ? `, ${doc.posted_by.name}` : ""})` : ""}.
-              {" "}Cetak labelnya lalu tempel di roll.
+              {" "}{nLabel > 0 ? "Cetak labelnya lalu tempel di roll." : "Semua roll yang masih di gudang sudah ber-tag RFID."}
             </p>
-            <PrintRfidButton source={`manual_receipt:${doc.id}`} className="primary-button" onCreated={muat}
-              label={nLabel > 0 ? `Cetak ${formatQty(nLabel)} label RFID` : "Cetak label RFID"} />
+            {bolehCetak ? (
+              <PrintRfidButton source={`manual_receipt:${doc.id}`} className="primary-button" onCreated={muat} label={labelTombol} />
+            ) : (
+              <>
+                <button type="button" className="primary-button" disabled data-testid="print-rfid-disabled"
+                  title="Butuh izin pindai gudang">{labelTombol}</button>
+                <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="print-rfid-disabled-reason">
+                  Cetak label RFID butuh izin pindai gudang — minta petugas gudang yang berizin mencetaknya dari dokumen ini.</p>
+              </>
+            )}
           </Bagian>
         )}
         <Bagian title={`Barang (${(doc.lines || []).length})`} testId="bmm-detail-lines">

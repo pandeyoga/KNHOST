@@ -45,6 +45,19 @@ export function ringkasPanjang(rows = []) {
   return [...per.entries()].map(([u, n]) => `${formatQty(Math.round(n * 10000) / 10000)}${u ? ` ${u}` : ""}`).join(" + ");
 }
 
+//: Status roll yang masih dicetakkan label RFID — salinan `rfid_service.PHYSICAL_STATUSES` server (stok fisik
+//: `roll_service.PHYSICAL_ROLL_STATUSES` + transit + `receiving`), aturan yang sama dengan `rfid_print_plan.document_candidates`.
+export const STATUS_CETAK_RFID = new Set(["available", "reserved", "committed", "picked", "packed", "hold", "wip",
+  "quarantine", "blocked", "damaged", "in_transit_sales", "in_transit_transfer", "receiving"]);
+
+/** Roll BMM yang masih perlu label RFID menurut data rincian (tinjauan P1c 4): masih fisik, panjang > 0, belum ber-tag.
+ *  Tag hidup tanpa bukti chip juga dicetak server — hitungan dialog cetak (pratinjau server) tetap kebenarannya. */
+export const perluLabelRfid = (r) => STATUS_CETAK_RFID.has(r?.status) && Number(r?.length_remaining) > 0 && !r?.rfid_tag_id;
+
+/** Isi pindaian → kode pencarian: spasi dibuang, huruf besar (nomor roll & EPC tersimpan berhuruf besar; pencarian
+ *  server peka huruf — tinjauan P1c 8). */
+export const kodePindai = (teks) => String(teks ?? "").trim().toUpperCase();
+
 /** Kepala permintaan berkunci idempoten (awalan BMM/BKL ada di `IDEMPOTENT_PREFIXES` server). */
 export const denganKunci = (k) => ({ headers: { "Idempotency-Key": k } });
 

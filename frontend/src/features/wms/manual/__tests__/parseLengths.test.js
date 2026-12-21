@@ -14,6 +14,17 @@ test("input cepat N × L", () => {
   expect(parseLengths("2 X 52,5, 48")).toEqual({ lengths: [52.5, 52.5, 48], error: null });
 });
 
+test("input cepat bertulisan roll & satuan (tinjauan P1c 9)", () => {
+  expect(parseLengths("3 roll x 55")).toEqual({ lengths: [55, 55, 55], error: null });
+  expect(parseLengths("3 x 55 yd")).toEqual({ lengths: [55, 55, 55], error: null });
+  expect(parseLengths("2 rolls × 52,5 yard, 48yd")).toEqual({ lengths: [52.5, 52.5, 48], error: null });
+  expect(parseLengths("3 rol x 55 yards", { unit: "yard" })).toEqual({ lengths: [55, 55, 55], error: null });
+  expect(parseLengths("55 m, 40 meter", { unit: "meter" })).toEqual({ lengths: [55, 40], error: null });
+  // satuan yang ditulis harus sama dengan satuan barang — tidak diam-diam dianggap satuan baris
+  expect(parseLengths("3 x 55 yd", { unit: "meter" }).error).toMatch(/ditulis dalam yard, tetapi satuan barang ini meter/);
+  expect(parseLengths("2 roll").error).toMatch(/"roll" bukan panjang yang sah/);
+});
+
 test("kosong = belum ada roll, bukan galat", () => {
   expect(parseLengths("")).toEqual({ lengths: [], error: null });
   expect(parseLengths("  \n ")).toEqual({ lengths: [], error: null });

@@ -108,7 +108,8 @@ export default function OperationsView({
           else if (onNavigate) onNavigate(view);
         }} />
 
-      {adaptasi.errorText && (
+      {/* Tinjauan P1c 7 — galat status hanya untuk pemegang izin BMM/BKL (server kini 503 hanya bila mode PT menyala). */}
+      {adaptasi.errorText && (can(perms, "inventory", "manual_in") || can(perms, "inventory", "manual_out")) && (
         <ErrorNotice testId="wms-adaptasi-error" onRetry={adaptasi.reload}
           message={`Menu Barang Masuk/Keluar Manual belum bisa ditampilkan: ${adaptasi.errorText}`} />
       )}
@@ -151,7 +152,7 @@ export default function OperationsView({
       )}
       {activeTab === "bkl" && (
         <ManualIssueList user={user} selectedEntity={selectedEntity}
-          warehouses={data.warehouses || []} tujuan={adaptasi.tujuan} />
+          warehouses={data.warehouses || []} products={data.products || []} tujuan={adaptasi.tujuan} />
       )}
 
       {/* TRANSFER TAB — D-16: satu daftar (antar gudang + antar PT) dengan kolom & saringan Jenis.

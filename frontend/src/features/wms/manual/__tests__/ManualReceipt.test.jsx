@@ -150,6 +150,14 @@ test("mode aktif: tab per izin masing-masing; tujuan tak terbaca (503) tampil se
   expect(teks("wms-adaptasi-error")).toContain("Daftar tujuan Barang Keluar Manual tidak bisa dibaca");
   expect(teks("wms-adaptasi-error")).not.toContain("[object Object]");
   expect(q("wms-tab-bmm")).toBeNull();
+  mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
+  mounted = [];
+  // tinjauan P1c 7 — pemegang inventory.view tanpa izin BMM/BKL tidak melihat bilah galat itu
+  const LIHAT = { ...USER, permissions: { inventory: ["view"], wms: ["view"] } };
+  await mount(<OperationsView data={{ warehouses: WH, products: PRODUCTS }} user={LIHAT} selectedEntity="ent_ksc" />);
+  expect(mockGet.mock.calls.filter(([u]) => u === "/api/inventory/adaptasi/status").length).toBeGreaterThan(0);
+  expect(q("wms-adaptasi-error")).toBeNull();
+  expect(q("wms-tab-stok")).not.toBeNull();
 });
 
 test("formulir: petunjuk B-1, input cepat N × L, kirim panjang per roll; galat objek tampil sebagai teks", async () => {
@@ -246,3 +254,63 @@ test("posting ditolak 409 berbentuk objek → kalimat server + petunjuk admin; r
   expect(teks("bmm-detail-posting-hint")).toContain("tekan Posting lagi");
   expect(q("bmm-post").textContent).toContain("Posting lagi");
 });
+
+test("jumlah label = roll fisik, panjang > 0, belum ber-tag; tanpa izin pindai = tombol nonaktif beralasan", async () => {
+  const campur = { ...POSTED, rolls: [ROLL(1), { ...ROLL(2), rfid_tag_id: "tag2" }, { ...ROLL(3), status: "delivered" },
+    { ...ROLL(4), length_remaining: 0 }, { ...ROLL(5), status: "in_transit_transfer" }] };
+  rute({
+    "/api/inventory/manual-receipts/bmm1": () => ok(campur),
+    "/api/inventory/manual-receipts": () => ok({ items: [{ ...BARIS_DAFTAR, status: "posted" }], total: 1, skip: 0, limit: 50,
+      truncated: false, petunjuk: PETUNJUK }),
+  });
+  await mount(<ManualReceiptList user={USER} selectedEntity="ent_ksc" warehouses={WH} products={PRODUCTS} />);
+  await klik(q("bmm-row-bmm1"));
+  expect(q("print-rfid").textContent).toContain("Cetak 2 label RFID");   // RL-001 + RL-005 (transit tetap dicetak server)
+  mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
+  mounted = [];
+
+  setAccessContext({ role: "warehouse", permissions: { inventory: ["view", "manual_in"], wms: ["view"] } });
+  await mount(<ManualReceiptList user={USER} selectedEntity="ent_ksc" warehouses={WH} products={PRODUCTS} />);
+  await klik(q("bmm-row-bmm1"));
+  expect(q("print-rfid")).toBeNull();
+  expect(q("print-rfid-disabled").disabled).toBe(true);
+  expect(q("print-rfid-disabled").textContent).toContain("Cetak 2 label RFID");
+  expect(teks("print-rfid-disabled-reason")).toContain("butuh izin pindai gudang");
+});
+
+test("HPP rupiah \"45.000\" = 45000 (MoneyInput); input cepat \"3 roll x 52,5 yd\"; ubah draf mempertahankan supplier_id",
+  async () => {
+    const PENUH = { ...USER, permissions: { ...USER.permissions, costing: ["view"] } };
+    const draf = { ...DRAFT, supplier_id: "sup1", supplier_name: "CV Maju" };
+    rute({
+      "/api/inventory/manual-receipts/bmm1": () => ok(draf),
+      "/api/inventory/manual-receipts": () => ok({ items: [BARIS_DAFTAR], total: 1, skip: 0, limit: 50, truncated: false,
+        petunjuk: PETUNJUK }),
+    });
+    await mount(<ManualReceiptList user={PENUH} selectedEntity="ent_ksc" warehouses={WH} products={PRODUCTS} />);
+    await klik(q("bmm-create"));
+    await ketik(q("bmm-line-0-product"), "p1");
+    await ketik(q("bmm-line-0-lot"), "LOT 7");
+    await ketik(q("bmm-line-0-lengths"), "3 roll x 52,5 yd");
+    expect(teks("bmm-line-0-summary")).toBe("3 roll · 157,5 yard");
+    await ketik(q("bmm-line-0-cost"), "45.000");
+    expect(teks("bmm-line-0-cost-preview")).toMatch(/Rp\s?45\.000/);
+    mockPost.mockImplementationOnce(() => ok(DRAFT));
+    await klik(q("bmm-form-submit"));
+    expect(mockPost.mock.calls[0][1].lines[0]).toMatchObject({ unit_cost: 45000, lengths: [52.5, 52.5, 52.5] });
+
+    // rincian draf → Ubah → simpan tanpa mengubah asal: supplier_id master tetap terkirim
+    await klik(q("bmm-edit"));
+    expect(q("bmm-form-supplier-master")).not.toBeNull();
+    mockPut.mockImplementationOnce(() => ok(draf));
+    await klik(q("bmm-form-submit"));
+    expect(mockPut.mock.calls[0][0]).toBe("/api/inventory/manual-receipts/bmm1");
+    expect(mockPut.mock.calls[0][1]).toMatchObject({ supplier_id: "sup1", supplier_name: "CV Maju" });
+    // nama asal diganti → tautan pemasok master dilepas
+    await klik(q("bmm-edit"));
+    await ketik(q("bmm-form-supplier"), "Toko Kain Lain");
+    expect(q("bmm-form-supplier-master")).toBeNull();
+    mockPut.mockImplementationOnce(() => ok(draf));
+    await klik(q("bmm-form-submit"));
+    expect(mockPut.mock.calls[1][1]).toMatchObject({ supplier_id: "", supplier_name: "Toko Kain Lain" });
+  });
