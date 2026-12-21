@@ -228,8 +228,10 @@ Key Fields:
                       Indeks UNIK multikey parsial `uq_kode_lama` (satu kode lama milik satu produk). Jalur SKU baru
                       (save_product, ACC R&D induk lama, generate induk lama, GANTI_KODE khusus) menolak SKU yang menjadi
                       kode lama produk lain (409 `SKU_KODE_LAMA`).
-  ganti_kode  object? KODE Task 4 — jejak alat ganti kode {batch, at, kode_lama, selesai, selesai_at} (selesai=false = berhenti
-                      di tengah → dilanjutkan jalan berikutnya). Induk: + peta_warna [{warna, nomor}].
+  ganti_kode  object? KODE Task 4 — jejak alat ganti kode {batch, at, kode_lama, selesai, selesai_at, sebelum} (selesai=false =
+                      berhenti di tengah → dilanjutkan dengan identitas induk yang sudah ditulis). `sebelum` = potret field yang
+                      ditulis ulang {nilai, tidak_ada, salinan{"koleksi.field": [{id, nilai}]}} (juga audit `before`) →
+                      `ganti_kode_produk.py --batalkan INDUK_ID --backup-ok` mengembalikan satu artikel. Induk: + peta_warna.
   # KODE (R-11) — cari bebas `q` (produk, roll, katalog C5) dicocokkan pada SKU SEPERTI TERLIHAT pelaku
   #   (`kode_produk_service.cocok_cari_produk`): sales tidak bisa menyaring asal/pemasok lewat `-I-`/`-ABC-`; cabang lot/grade
   #   cari roll dilewati bagi peran tanpa visibilitasnya.
@@ -248,8 +250,11 @@ Key Fields:
   #   (kode artikel lama), pt_pendaftar, category, origin, supplier_id/supplier, sumbu color/grade saja,
   #   nomor_warna_terakhir, ganti_kode; varian sku baru + kode_lama[] + nomor_warna, pilihan varian color/grade saja; salinan
   #   SKU (rfid_tags, inventory_lots, entity_prices, customer_prices, supplier_items, supplier_price_lists,
-  #   special_orders.linked_product_sku, md_specs.product_sku, base_fabric_sku_prefix/base_fabric_alts) ikut; dokumen
-  #   historis tidak. Aturan 8 Nov "SKU tidak diubah" dikecualikan hanya untuk alat ini (P-5). GANTI_KODE lembar perbaikan
+  #   special_orders.linked_product_sku, md_specs.product_sku, md_samples.decision.product_sku,
+  #   supplier_contracts.product_sku, mfg_boms.output_sku + components[].sku, incentive_rates.target_code (varian &
+  #   artikel), base_fabric_sku_prefix/base_fabric_alts) ikut; dokumen historis tidak (kode BOM `code` tetap). Impor
+  #   berbasis kode teks (harga PT, harga pelanggan, tarif komisi, dataset klien) mengenali kode lama
+  #   (`kode_produk_service.cari_per_kode`/`peta_kode`). Aturan 8 Nov "SKU tidak diubah" dikecualikan hanya untuk alat ini (P-5). GANTI_KODE lembar perbaikan
   #   master kini hanya untuk produk khusus MTO-/BSK- (R-5).
   # BSK (BS kiloan, 17 Des 2026):
   bs_kiloan   bool    true = jenis BS kiloan (satuan kg, grade BS, stage remnant, kategori "BS Kiloan"); "BS Kiloan Campur" (SKU BSK-CAMPUR)

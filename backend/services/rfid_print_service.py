@@ -324,7 +324,7 @@ async def _rollback_new_tags(tag_ids: List[str]) -> None:
 
 
 async def create_print_job(roll_ids: List[str], scope_ids: List[str],
-                           actor_name: str, source: str = "") -> Dict[str, Any]:
+                           actor_name: str, source: str = "", cetak_ulang_teks: Optional[bool] = None) -> Dict[str, Any]:
     """Job tag RFID untuk roll dalam URUTAN permintaan (Paket A, 20 Des): satu permintaan = satu job berisi N label,
     item ber-`seq` 1…N. Paket B — roll yang tidak boleh dicetak DILEWATI dengan alasan (`skipped`), bukan menggagalkan
     seluruh job: bukan stok fisik, masih di antrean/tinjauan, chip sudah terbukti / EPC dari chip lain (pengaman EPC:
@@ -344,7 +344,8 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
     if len({r.get("warehouse_id") for r in rolls}) > 1:
         raise HTTPException(status_code=400, detail="Semua roll dalam satu job harus di gudang yang sama")
     decisions = await plan.classify(rolls)
-    kode_ids = await plan.cetak_ulang_kode(rolls, decisions)
+    # KODE (Task 4) — `cetak_ulang_teks` = pelaku berizin wms.print (router); None = pemanggil internal (tidak dialihkan).
+    kode_ids = await plan.cetak_ulang_kode(rolls, decisions, cetak_ulang_teks)
     if kode_ids:   # KODE (Task 4) — label berkode lama di tag aktif: cetak ulang TEKS (EPC tetap), sisanya jalur tag biasa
         return await _cetak_ulang_kode_lalu_sisa(rolls, decisions, kode_ids, scope_ids, actor_name, source)
     plan_of = {d["roll_id"]: d for d in decisions}

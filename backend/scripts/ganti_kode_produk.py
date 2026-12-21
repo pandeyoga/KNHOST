@@ -13,6 +13,10 @@ yang sudah diset menang).
       semua diperiksa ulang). Hasil → DIR/hasil_terapkan_<waktu>.json (bawaan: folder berkas rencana). Idempoten.
       WAJIB sesudah `deploy/backup.sh` — tanda `--backup-ok` adalah pernyataan itu. Produksi HANYA atas perintah pemilik.
 
+  python backend/scripts/ganti_kode_produk.py --batalkan INDUK_ID --backup-ok
+      Kembalikan SATU artikel hasil alat ini dari potret sebelum (`ganti_kode.sebelum`): kode, field induk/varian, kode
+      lama, salinan SKU, tanda label. Nomor artikel yang terbit tidak dipakai ulang. HANYA atas perintah pemilik.
+
 Contoh salinan produksi lokal:  MONGO_URL=mongodb://kn-dev-mongo-1:27017 DB_NAME=kn_salin_kode \\
     python backend/scripts/ganti_kode_produk.py --rencana --keluaran /tmp/rencana_kode
 """
@@ -38,7 +42,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--terapkan", action="store_true", help="terapkan berkas rencana (butuh --rencana FILE --backup-ok)")
     p.add_argument("--backup-ok", action="store_true", help="menyatakan deploy/backup.sh sudah dijalankan & berhasil")
     p.add_argument("--keluaran", default="", help="folder keluaran (rencana.xlsx/json, atau hasil terapkan)")
+    p.add_argument("--batalkan", default="", metavar="INDUK_ID", help="batalkan ganti kode satu artikel (butuh --backup-ok)")
     a = p.parse_args(argv)
+    if a.batalkan:
+        if a.terapkan or a.rencana is not None:
+            p.error("--batalkan berdiri sendiri (tanpa --rencana/--terapkan)")
+        if not a.backup_ok:
+            print("Ditolak: --batalkan memerlukan --backup-ok (jalankan deploy/backup.sh dulu).", file=sys.stderr)
+            return 2
+        print(f"Membatalkan ganti kode induk {a.batalkan} di database {db.name} …")
+        hasil = asyncio.run(kms.batalkan_artikel(a.batalkan, backup_ok=True))
+        print(json.dumps(hasil, ensure_ascii=False, indent=1, default=str))
+        return 0
     if not a.terapkan:
         if a.rencana is None:
             p.error("pilih mode: --rencana --keluaran DIR, atau --terapkan --rencana FILE --backup-ok")

@@ -332,6 +332,35 @@ async def pemilik_kode_lama(skus: Any, kecuali_id: str = "") -> Optional[Dict[st
     return {"id": p["id"], "sku": p.get("sku", ""), "name": p.get("name", ""), "kode": kode}
 
 
+def peta_kode(dokumen: Any, field: str) -> Dict[str, Dict[str, Any]]:
+    """SATU aturan impor berbasis kode teks: peta KODE (HURUF BESAR) → dokumen dari kode sekarang (`field`, mis. `sku` /
+    `sku_prefix`) LALU `kode_lama[]` (kode sekarang menang bila bentrok). Murni — dokumen wajib memuat `field` &
+    `kode_lama`."""
+    docs = list(dokumen or [])
+    out = {str(d.get(field) or "").strip().upper(): d for d in docs if str(d.get(field) or "").strip()}
+    for d in docs:
+        for k in d.get("kode_lama") or []:
+            if str(k or "").strip():
+                out.setdefault(str(k).strip().upper(), d)
+    return out
+
+
+async def cari_per_kode(koleksi: str, field: str, kode: Any, proj: Optional[Dict[str, Any]] = None
+                        ) -> Dict[str, Dict[str, Any]]:
+    """Dokumen `koleksi` yang `field`-nya (apa adanya / huruf besar) ATAU salah satu `kode_lama`-nya ada di `kode` →
+    `peta_kode` (kunci HURUF BESAR). Satu kueri; hanya membaca. Dipakai impor harga, harga pelanggan, tarif komisi."""
+    ks = {str(k or "").strip() for k in ([kode] if isinstance(kode, str) else kode or [])} - {""}
+    if not ks:
+        return {}
+    up = sorted({k.upper() for k in ks})
+    p = {"_id": 0, **(proj or {})}
+    if len(p) > 1:
+        p.update({field: 1, "kode_lama": 1})
+    docs = await db[koleksi].find({"$or": [{field: {"$in": sorted(ks | set(up))}}, {"kode_lama": {"$in": up}}]},
+                                  p).to_list(None)
+    return peta_kode(docs, field)
+
+
 def pesan_kode_lama(sku: str, pemilik: Dict[str, Any]) -> str:
     nama = f" ({pemilik['name']})" if pemilik.get("name") else ""
     return (f"SKU {str(sku).strip().upper()} adalah kode lama produk {pemilik.get('sku')}{nama} yang sudah diganti "

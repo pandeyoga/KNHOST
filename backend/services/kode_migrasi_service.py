@@ -72,17 +72,30 @@ MASALAH: Dict[str, Tuple[str, str]] = {
     "TANPA_INDUK": ("Produk tidak punya induk artikel (atau induknya hilang).", "Tautkan ke induk artikel dulu."),
     "ISIAN_BEDA_INDUK": ("Isian pt/asal/pemasok di baris varian berbeda dengan baris induknya.",
                          "Ubah pt/asal/pemasok di baris INDUK saja (varian selalu mengikuti induk)."),
+    "KODE_LAMA_GANDA": ("Kode lama varian ini sama dengan kode lama produk lain bila huruf besar/kecil diabaikan (kode lama "
+                        "disimpan HURUF BESAR dan harus unik).",
+                        "Rapikan produk kembar itu dulu (mis. NONAKTIFKAN/GABUNG_KE di lembar perbaikan master), lalu "
+                        "jalankan rencana lagi."),
+    "BENTROK_DIGANTIKAN": ("Kombinasi warna & grade varian ini sama dengan produk lain di induk yang sama yang tidak ikut "
+                           "diganti (mis. produk yang sudah digantikan) — indeks kombinasi varian akan menolak.",
+                           "Pindahkan atau rapikan produk lama itu dulu, lalu jalankan rencana lagi."),
 }
 #: Kolom lembar Rencana / baris JSON (urutan tampil). `EDIT` = kolom yang boleh diubah pemilik.
 KOLOM = ("jenis", "id", "induk_id", "nama", "kode_lama", "kode_usulan", "pt", "kategori", "kode_kategori", "asal",
          "pemasok", "pemasok_id", "pemasok_nama", "tahun", "nomor_warna", "warna", "grade", "jumlah_roll",
-         "dokumen_terbuka", "masalah", "keterangan")
+         "dokumen_terbuka", "perubahan", "masalah", "keterangan")
 EDIT = ("pt", "asal", "pemasok")
 #: Salinan operasional SKU (spec §3) yang diperbarui per produk: (koleksi, field kode, field tautan produk).
 SALINAN = (("rfid_tags", "sku", "product_id"), ("inventory_lots", "sku", "product_id"),
            ("entity_prices", "sku", "product_id"), ("customer_prices", "sku", "product_id"),
            ("supplier_items", "sku", "product_id"), ("supplier_price_lists", "sku", "product_id"),
-           ("special_orders", "linked_product_sku", "linked_product_id"), ("md_specs", "product_sku", "product_id"))
+           ("special_orders", "linked_product_sku", "linked_product_id"), ("md_specs", "product_sku", "product_id"),
+           # tinjauan Task 4 — salinan hidup lain (bentuk field diperiksa): sample R&D pemenang (`color_service` menautkan
+           # versi warna pemasok ke produk lewat teks SKU ini), kontrak pemasok/jasa, resep produksi (keluaran; komponen
+           # `components[].sku` ditulis `_perbarui_salinan`), tarif komisi tingkat varian (potret kode sasaran).
+           ("md_samples", "decision.product_sku", "decision.product_id"),
+           ("supplier_contracts", "product_sku", "product_id"), ("mfg_boms", "output_sku", "output_product_id"),
+           ("incentive_rates", "target_code", "product_id"))
 SUMBU_DIBUANG = ("origin", "customer", "lot")   # R-4/R-14: dicatat di induk/roll, bukan varian
 AKSI_AUDIT = "ganti_kode_produk"
 ALASAN_AUDIT = ("P-5 — ganti kode produk lama ke format baru di tempat (product_id tetap); aturan 8 Nov \"SKU tidak "
@@ -261,7 +274,11 @@ async def _susun_artikel(tpl: Dict[str, Any], members: List[Dict[str, Any]], m: 
         if ket:
             art["ket"].append(ket)
 
-    own = _isian_induk(isian, tid) if not lanjut else {}
+    if lanjut:
+        _isian_lanjut(art, tpl, m)
+        _susun_varian(art, members)
+        return art
+    own = _isian_induk(isian, tid)
     # PT pendaftar (R-3)
     derived_pt = _pt_turunan(tpl, members, m)
     art["pt_turunan"] = derived_pt[0] if len(derived_pt) == 1 else ""
@@ -316,9 +333,7 @@ async def _susun_artikel(tpl: Dict[str, Any], members: List[Dict[str, Any]], m: 
     if sup and not str(sup.get("kode_singkat") or "").strip():
         masalah("KODE_PEMASOK_BELUM", f"pemasok {sup.get('name') or sup['id']} belum punya kode singkat")
     art["yy"], art["tanggal"] = _tahun(tpl, members)
-    if lanjut:   # identitas induk yang sudah berkode baru terkunci: bagian kode diambil dari kodenya
-        d = kps.urai_kode(tpl["sku_prefix"]) or {}
-        art["yy"] = d.get("yy") or art["yy"]
+    art["perubahan"] = _perubahan(tpl, art, m)
     # Isian baris varian: varian selalu mengikuti induk. Nilai yang sama dengan isian induk ATAU usulan sistem (berkas
     # yang tidak diedit) diterima; nilai lain = pemilik mengedit baris varian → artikel ditunda (tidak ditebak).
     sah = {   # kolom → (teks tampil yang sah, id yang sah, pencari id dari isian)
@@ -341,6 +356,103 @@ async def _susun_artikel(tpl: Dict[str, Any], members: List[Dict[str, Any]], m: 
             masalah("ISIAN_BEDA_INDUK", f"{p.get('sku')}: {'/'.join(beda)} beda dengan baris induk")
     _susun_varian(art, members)
     return art
+
+
+def _tandai(art: Dict[str, Any], v: Dict[str, Any], kode: str, ket: str) -> None:
+    for d in (art, v):
+        if kode not in d["masalah"]:
+            d["masalah"].append(kode)
+    v["ket"].append(ket)
+    art["ket"].append(f"{v['p'].get('sku')}: {ket}")
+
+
+def _cek_kombinasi(art: Dict[str, Any], semua: List[Dict[str, Any]]) -> None:
+    """Indeks `catalog_combination_v2` (template_id, variant_key; catalog_version 2): kunci kombinasi baru varian yang akan
+    diganti tidak boleh sama dengan produk lain induk ini yang TIDAK ikut diganti (mis. sudah digantikan)."""
+    ganti = {v["p"]["id"]: v for v in art["varian"] if not v["sudah"]}
+    lain = {p.get("variant_key"): p for p in semua if p["id"] not in ganti and p.get("variant_key")
+            and p.get("catalog_version") == 2}
+    for v in ganti.values():
+        kunci = (v.get("varian_baru") or {}).get("variant_key") or v["p"].get("variant_key")
+        p = lain.get(kunci) if kunci else None
+        if p:
+            _tandai(art, v, "BENTROK_DIGANTIKAN", f"kombinasi warna/grade sama dengan {p.get('sku')}"
+                    + (" (sudah digantikan)" if p.get("superseded_by") else ""))
+
+
+def _cek_kode_lama(artikel: List[Dict[str, Any]], prods: List[Dict[str, Any]]) -> None:
+    """Indeks unik `uq_kode_lama`: kode lama varian yang akan diganti (HURUF BESAR) tidak boleh sama dengan kode lama
+    produk lain — termasuk SKU lama yang hanya beda huruf besar/kecil — atau kode lama yang sudah tersimpan."""
+    ada: Dict[str, str] = {}
+    for p in prods:
+        for k in p.get("kode_lama") or []:
+            ada.setdefault(str(k).strip().upper(), p["id"])
+    calon: Dict[str, List[Tuple[Dict[str, Any], Dict[str, Any]]]] = defaultdict(list)
+    for a in artikel:
+        for v in a["varian"]:
+            if not v["sudah"] and v["kode_lama"]:
+                calon[v["kode_lama"].strip().upper()].append((a, v))
+    for k, daftar in calon.items():
+        pemilik = ada.get(k)
+        if len(daftar) < 2 and not (pemilik and pemilik != daftar[0][1]["p"]["id"]):
+            continue
+        skus = ", ".join(v["p"].get("sku") or "" for _, v in daftar)
+        for a, v in daftar:
+            _tandai(a, v, "KODE_LAMA_GANDA", f"kode lama {k} kembar ({skus}" + (", sudah dimiliki produk lain)"
+                                                                                  if pemilik else ")"))
+
+
+def _beda(lama: Any, baru: Any) -> bool:
+    return str(lama if lama is not None else "") != str(baru if baru is not None else "")
+
+
+def _perubahan(tpl: Dict[str, Any], art: Dict[str, Any], m: _Master) -> List[str]:
+    """Isian induk SELAIN kode yang akan ditulis ulang saat diterapkan — tampil eksplisit di kolom `perubahan` (tidak
+    diam-diam): teks kategori (diseragamkan ke nama master), PT pendaftar, asal, pemasok."""
+    out = []
+    if art.get("kat") and _beda(tpl.get("category"), art["kat_nama"]):
+        out.append(f"kategori \"{tpl.get('category') or ''}\" → \"{art['kat_nama']}\"")
+    if art.get("pt_id") and _beda(tpl.get("pt_pendaftar"), art["pt_id"]):
+        out.append(f"PT pendaftar → {m.kode_pt(art['pt_id']) or art['pt_id']}")
+    if art.get("asal") in _KATA_ASAL and _beda(tpl.get("origin"), _KATA_ASAL[art["asal"]]):
+        out.append(f"asal \"{tpl.get('origin') or ''}\" → \"{_KATA_ASAL[art['asal']]}\"")
+    sup = art.get("sup") or {}
+    if sup.get("id") and (_beda(tpl.get("supplier_id"), sup["id"]) or _beda(tpl.get("supplier"), sup.get("name"))):
+        out.append(f"pemasok \"{tpl.get('supplier') or ''}\" → \"{sup.get('name') or sup['id']}\"")
+    return out
+
+
+def _perubahan_varian(art: Dict[str, Any], v: Dict[str, Any]) -> List[str]:
+    """Field varian selain kode yang ditulis ulang (warisan induk + pilihan sumbu yang dibuang) — kolom `perubahan`."""
+    if v["sudah"]:
+        return []
+    p, out = v["p"], []
+    if art.get("kat_nama") and _beda(p.get("category"), art["kat_nama"]):
+        out.append(f"kategori \"{p.get('category') or ''}\" → \"{art['kat_nama']}\"")
+    if art.get("asal") in _KATA_ASAL and _beda(p.get("origin"), _KATA_ASAL[art["asal"]]):
+        out.append(f"asal \"{p.get('origin') or ''}\" → \"{_KATA_ASAL[art['asal']]}\"")
+    sup = art.get("sup") or {}
+    if sup.get("id") and (_beda(p.get("supplier_id"), sup["id"]) or _beda(p.get("supplier"), sup.get("name"))):
+        out.append(f"pemasok \"{p.get('supplier') or ''}\" → \"{sup.get('name') or sup['id']}\"")
+    buang = sorted(set(p.get("variant_options") or {}) - set((v.get("varian_baru") or {}).get("variant_options")
+                                                              or p.get("variant_options") or {}))
+    if buang:
+        out.append("pilihan varian dibuang: " + ", ".join(buang))
+    return out
+
+
+def _isian_lanjut(art: Dict[str, Any], tpl: Dict[str, Any], m: _Master) -> None:
+    """Artikel yang BERHENTI DI TENGAH (induk sudah berkode baru): identitas yang ditulis langkah induk (`pt_pendaftar`,
+    `category`, `origin`, `supplier_id`/`supplier`) TETAP — kodenya sudah terbit. Isian berkas pemilik, pemeriksaan master,
+    konsistensi asal varian (varian yang belum diganti masih membawa asal lamanya), dan pemeriksaan baris varian TIDAK
+    dijalankan lagi; hanya pemeriksaan varian (nomor warna, bentrok) yang tersisa."""
+    d = kps.urai_kode(tpl["sku_prefix"]) or {}
+    sid = str(tpl.get("supplier_id") or "")
+    art.update(pt_id=str(tpl.get("pt_pendaftar") or ""), pt_turunan=str(tpl.get("pt_pendaftar") or ""),
+               kat_nama=str(tpl.get("category") or ""), kat=d.get("kat", ""), asal=d.get("asal", ""),
+               asal_turunan=d.get("asal", ""), sup=m.sup.get(sid) or {"id": sid, "name": tpl.get("supplier") or ""},
+               sup_turunan=sid, sup_mentah=_teks(tpl.get("supplier")), yy=d.get("yy", ""), tanggal=tpl.get("created_at"),
+               perubahan=[])
 
 
 def _kunci_warna(p: Dict[str, Any], ada_warna: bool) -> str:
@@ -370,6 +482,10 @@ def _susun_varian(art: Dict[str, Any], members: List[Dict[str, Any]]) -> None:
             masalah("SUMBU_LAIN", f"jenis atribut \"{k}\" berisi {len(nilai)} pilihan")
     art["axes_baru"] = [a for a in axes if a.get("key") in catalog_rules.SUMBU_KODE_BARU]
     ubah_sumbu = len(art["axes_baru"]) != len(axes)
+    if ubah_sumbu:
+        art.setdefault("perubahan", []).append(
+            "jenis atribut dibuang dari induk: " + ", ".join(a.get("key") or "" for a in axes
+                                                             if a.get("key") not in catalog_rules.SUMBU_KODE_BARU))
     nomor: Dict[str, int] = {}
     # Artikel yang dilanjutkan: peta warna → nomor yang disimpan saat induk diganti kodenya, lalu nomor varian yang sudah
     # berkode baru — warna yang variannya belum sempat diganti tetap mendapat nomor yang sama dengan jalan pertama.
@@ -529,11 +645,13 @@ async def susun_rencana(isian: Optional[Dict[str, Any]] = None,
             continue
         art = await _susun_artikel(tpl, hidup, m, isian)
         art["varian"] = [v for v in art["varian"] if not v["sudah"] or (v["p"].get("ganti_kode") or {}).get("selesai") is False]
+        _cek_kombinasi(art, semua)
         artikel.append(art)
     yatim = [p for p in prods if str(p.get("template_id") or "") not in tpl_ids and not p.get("superseded_by")
              and not kps.kode_khusus(p.get("sku")) and not _baru(p.get("sku"))]
     if induk_ids is not None:
         yatim = []
+    _cek_kode_lama(artikel, prods)
     await _usulkan_nomor(artikel, m)
     pids = [v["p"]["id"] for a in artikel for v in a["varian"]] + [p["id"] for p in yatim]
     from services import master_cleanup_refs as refs
@@ -567,6 +685,7 @@ def _baris(artikel: List[Dict[str, Any]], yatim: List[Dict[str, Any]], m: _Maste
                     "kode_lama": a["kode_lama"], "kode_usulan": a["kode_artikel"], "nomor_warna": "", "warna": "",
                     "grade": "", "jumlah_roll": sum(roll.get(v["p"]["id"], 0) for v in a["varian"]),
                     "dokumen_terbuka": f"{n_dok} dokumen terbuka (info, tidak memblokir)" if n_dok else "",
+                    "perubahan": " · ".join(a.get("perubahan") or []),
                     "masalah": ", ".join(a["masalah"]),
                     "keterangan": " · ".join(dict.fromkeys(
                         a["ket"] + (["melanjutkan ganti kode yang berhenti di tengah"] if a["lanjut"] else [])
@@ -582,6 +701,7 @@ def _baris(artikel: List[Dict[str, Any]], yatim: List[Dict[str, Any]], m: _Maste
                         "kode_lama": v["kode_lama"], "kode_usulan": kode, "nomor_warna": f"{v['nomor']:03d}",
                         "warna": warna, "grade": v["grade"] or "A", "jumlah_roll": roll.get(p["id"], 0),
                         "dokumen_terbuka": refs.docs_text(dok.get(p["id"], [])),
+                        "perubahan": " · ".join(_perubahan_varian(a, v)),
                         "masalah": ", ".join(v["masalah"]),
                         "keterangan": " · ".join(v["ket"] + (["artikel induknya bermasalah — ikut ditunda"]
                                                              if a["masalah"] and not v["masalah"] else []))})
@@ -599,7 +719,7 @@ def _baris(artikel: List[Dict[str, Any]], yatim: List[Dict[str, Any]], m: _Maste
 LEBAR_KOLOM = {"jenis": 8, "id": 22, "induk_id": 22, "nama": 34, "kode_lama": 28, "kode_usulan": 28, "pt": 6,
                "kategori": 14, "kode_kategori": 8, "asal": 6, "pemasok": 12, "pemasok_id": 18, "pemasok_nama": 24,
                "tahun": 7, "nomor_warna": 8, "warna": 20, "grade": 7, "jumlah_roll": 8, "dokumen_terbuka": 36,
-               "masalah": 30, "keterangan": 60}
+               "perubahan": 44, "masalah": 30, "keterangan": 60}
 
 
 def _petunjuk(ringkasan: Dict[str, Any], database: str) -> List[List[str]]:
@@ -737,15 +857,76 @@ def baca_rencana(berkas: Any) -> Dict[str, Any]:
 
 
 # ─── terapkan ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+#: Field yang ditulis ulang di produk / induk — POTRET SEBELUM-nya disimpan (`ganti_kode.sebelum` + audit `before`) supaya
+#: satu artikel bisa dibatalkan tanpa pemulihan penuh (`batalkan_artikel`).
+SEBELUM_PRODUK = ("sku", "nomor_warna", "supplier_id", "supplier", "origin", "category", "variant_options",
+                  "variant_attrs", "variant_key", "variant_label", "kode_lama")
+SEBELUM_INDUK = ("sku_prefix", "pt_pendaftar", "category", "origin", "supplier_id", "supplier", "axes",
+                 "nomor_warna_terakhir", "kode_lama")
+INDEKS_WAJIB = "uq_kode_lama"
+
+
+def potret_sebelum(doc: Dict[str, Any], fields: Tuple[str, ...]) -> Dict[str, Any]:
+    """Nilai field `fields` sebelum diubah: `nilai` (yang ada) + `tidak_ada` (field yang belum ada — dibuang saat batal)."""
+    return {"nilai": {f: copy.deepcopy(doc[f]) for f in fields if f in doc},
+            "tidak_ada": [f for f in fields if f not in doc]}
+
+
+def operasi_pulih(sebelum: Dict[str, Any]) -> Dict[str, Any]:
+    """Update Mongo yang mengembalikan field ke `potret_sebelum` (murni)."""
+    op: Dict[str, Any] = {}
+    if sebelum.get("nilai"):
+        op["$set"] = dict(sebelum["nilai"])
+    if sebelum.get("tidak_ada"):
+        op["$unset"] = {f: "" for f in sebelum["tidak_ada"]}
+    return op
+
 
 async def _pastikan_indeks() -> None:
-    from indexes import KODE_INDEXES, _ensure_named_indexes
-    await _ensure_named_indexes([s for s in KODE_INDEXES if s["name"] in ("uq_kode_lama", "ix_kode_label_cetak_ulang")])
+    """Indeks unik `uq_kode_lama` WAJIB ada sebelum kode lama ditulis (satu kode lama = satu produk). Gagal dibuat (mis.
+    data kode lama kembar) → `--terapkan` dibatalkan dengan pesan jelas SEBELUM menulis apa pun. Mode
+    `KN_REQUIRED_INDEX_MODE=warn` (database tiruan uji, pola PK-14) hanya mencatat peringatan."""
+    import logging
+    from indexes import KODE_INDEXES, _ensure_named_indexes, required_index_mode
+    spek = [x for x in KODE_INDEXES if x["name"] in (INDEKS_WAJIB, "ix_kode_label_cetak_ulang")]
+    await _ensure_named_indexes(spek)
+    info = (await db.products.index_information()).get(INDEKS_WAJIB) or {}
+    if info.get("unique"):
+        return
+    pesan = (f"Indeks unik products.{INDEKS_WAJIB} tidak bisa dibuat — --terapkan dibatalkan, tidak ada yang diubah. "
+             "Kemungkinan ada kode lama kembar; cari dengan: db.products.aggregate([{$unwind:\"$kode_lama\"},"
+             "{$group:{_id:\"$kode_lama\",n:{$sum:1},sku:{$push:\"$sku\"}}},{$match:{n:{$gt:1}}}]). Serahkan hasilnya "
+             "kepada pemilik data; jangan menghapus data sendiri.")
+    if required_index_mode() == "warn":
+        logging.getLogger(__name__).warning("[ganti_kode] %s (mode warn — dilanjutkan)", pesan)
+        return
+    raise RuntimeError(pesan)
 
 
-async def _sudah_diaudit(entity_id: str, kode_baru: str) -> bool:
-    return bool(await db.audit_logs.find_one({"action": AKSI_AUDIT, "entity_id": entity_id, "after.kode_baru": kode_baru},
+async def _sudah_diaudit(entity_id: str, kode_baru: str, aksi: str = AKSI_AUDIT) -> bool:
+    return bool(await db.audit_logs.find_one({"action": aksi, "entity_id": entity_id, "after.kode_baru": kode_baru},
                                              {"_id": 1}))
+
+
+def _ambil(doc: Any, jalur: str) -> Any:
+    for bag in jalur.split("."):
+        doc = doc.get(bag) if isinstance(doc, dict) else None
+    return doc
+
+
+async def _potret_salinan(pid: str, baru: str) -> Dict[str, List[Dict[str, Any]]]:
+    """Nilai salinan SKU produk SEBELUM diperbarui: `{"koleksi.field": [{id, nilai}]}` + komponen BOM."""
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for coll, field, kunci in SALINAN:
+        rows = [{"id": d.get("id"), "nilai": _ambil(d, field)}
+                async for d in db[coll].find({kunci: pid, field: {"$ne": baru}}, {"_id": 0, "id": 1, field: 1})]
+        if rows:
+            out[f"{coll}.{field}"] = rows
+    bom = [{"id": b["id"], "nilai": [c.get("sku") for c in b.get("components") or [] if c.get("material_product_id") == pid]}
+           async for b in db.mfg_boms.find({"components.material_product_id": pid}, {"_id": 0, "id": 1, "components": 1})]
+    if bom:
+        out["mfg_boms.components.sku"] = bom
+    return out
 
 
 async def _perbarui_salinan(pid: str, baru: str) -> Dict[str, int]:
@@ -753,14 +934,46 @@ async def _perbarui_salinan(pid: str, baru: str) -> Dict[str, int]:
     for coll, field, kunci in SALINAN:
         r = await db[coll].update_many({kunci: pid, field: {"$ne": baru}}, {"$set": {field: baru}})
         out[f"{coll}.{field}"] = r.modified_count
+    n = 0   # komponen resep produksi (`mfg_boms.components[]` {material_product_id, sku}) — tulis ulang larik per BOM
+    async for b in db.mfg_boms.find({"components.material_product_id": pid}, {"_id": 0, "id": 1, "components": 1}):
+        komp = [{**c, "sku": baru} if c.get("material_product_id") == pid else c for c in b.get("components") or []]
+        if komp != b.get("components"):
+            await db.mfg_boms.update_one({"id": b["id"]}, {"$set": {"components": komp}})
+            n += 1
+    out["mfg_boms.components.sku"] = n
+    return out
+
+
+_SALINAN_INDUK = (("product_templates", "base_fabric_sku_prefix", {"base_fabric_template_id": "{tid}"}),
+                  ("products", "base_fabric_sku_prefix", {"base_fabric_template_id": "{tid}"}),
+                  ("incentive_rates", "target_code", {"template_id": "{tid}", "product_id": {"$in": ["", None]}}))
+
+
+def _saring_induk(q: Dict[str, Any], tid: str) -> Dict[str, Any]:
+    return {k: (tid if v == "{tid}" else v) for k, v in q.items()}
+
+
+async def _potret_salinan_induk(tid: str, kode: str) -> Dict[str, List[Dict[str, Any]]]:
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for coll, field, q in _SALINAN_INDUK:
+        rows = [{"id": d.get("id"), "nilai": d.get(field)} async for d in db[coll].find(
+            {**_saring_induk(q, tid), field: {"$ne": kode}}, {"_id": 0, "id": 1, field: 1})]
+        if rows:
+            out[f"{coll}.{field}"] = rows
+    alt = [{"id": t["id"], "nilai": copy.deepcopy(t.get("base_fabric_alts"))} async for t in db.product_templates.find(
+        {"base_fabric_alts.template_id": tid}, {"_id": 0, "id": 1, "base_fabric_alts": 1})]
+    if alt:
+        out["product_templates.base_fabric_alts"] = alt
     return out
 
 
 async def _salinan_induk(tid: str, kode: str) -> Dict[str, int]:
-    """`base_fabric_sku_prefix` (induk & produk yang memakai induk ini sebagai kain dasar) + potret kain dasar pengganti."""
-    q = {"base_fabric_template_id": tid, "base_fabric_sku_prefix": {"$ne": kode}}
-    a = await db.product_templates.update_many(q, {"$set": {"base_fabric_sku_prefix": kode}})
-    b = await db.products.update_many(q, {"$set": {"base_fabric_sku_prefix": kode}})
+    """`base_fabric_sku_prefix` (induk & produk yang memakai induk ini sebagai kain dasar), potret kain dasar pengganti, dan
+    `incentive_rates.target_code` tarif tingkat artikel."""
+    out: Dict[str, int] = {}
+    for coll, field, q in _SALINAN_INDUK:
+        r = await db[coll].update_many({**_saring_induk(q, tid), field: {"$ne": kode}}, {"$set": {field: kode}})
+        out[f"{coll}.{field}"] = r.modified_count
     n_alt = 0
     async for t in db.product_templates.find({"base_fabric_alts.template_id": tid}, {"_id": 0, "id": 1,
                                                                                      "base_fabric_alts": 1}):
@@ -768,8 +981,8 @@ async def _salinan_induk(tid: str, kode: str) -> Dict[str, int]:
         if alts != t.get("base_fabric_alts"):
             await db.product_templates.update_one({"id": t["id"]}, {"$set": {"base_fabric_alts": alts}})
             n_alt += 1
-    return {"product_templates.base_fabric_sku_prefix": a.modified_count,
-            "products.base_fabric_sku_prefix": b.modified_count, "product_templates.base_fabric_alts": n_alt}
+    out["product_templates.base_fabric_alts"] = n_alt
+    return out
 
 
 async def _tandai_label(pid: str, lama: str, baru: str, batch: str) -> int:
@@ -795,14 +1008,18 @@ async def _tandai_label(pid: str, lama: str, baru: str, batch: str) -> int:
 async def _terapkan_varian(art: Dict[str, Any], v: Dict[str, Any], kode_artikel: str, batch: str, aktor: str) -> Dict:
     p, tpl = v["p"], art["tpl"]
     sup = art["sup"] or {}
-    if v["sudah"]:
+    if v["sudah"]:   # dilanjutkan: potret sebelum yang disimpan jalan pertama
         baru, lama = p["sku"], v["kode_lama"]
+        sebelum = ((p.get("ganti_kode") or {}).get("sebelum")) or {}
     else:
         lama = p["sku"]
         baru = kps.kode_varian(kode_artikel, v["nomor"], v["grade"] or "A")
+        cur = await db.products.find_one({"id": p["id"], "sku": lama}, {"_id": 0}) or {}
+        sebelum = {**potret_sebelum(cur, SEBELUM_PRODUK), "salinan": await _potret_salinan(p["id"], baru)}
         ubah = {"sku": baru, "nomor_warna": v["nomor"], "supplier_id": sup.get("id", ""), "supplier": sup.get("name", ""),
                 "origin": _KATA_ASAL[art["asal"]], "category": art["kat_nama"], "updated_at": now_iso(),
-                "ganti_kode": {"batch": batch, "at": now_iso(), "kode_lama": lama, "selesai": False}}
+                "ganti_kode": {"batch": batch, "at": now_iso(), "kode_lama": lama, "selesai": False,
+                               "sebelum": sebelum}}
         ubah.update(v.get("varian_baru") or {})
         res = await db.products.update_one({"id": p["id"], "sku": lama, "saga_lock": {"$exists": False}},
                                            {"$set": ubah, "$addToSet": {"kode_lama": lama.strip().upper()}})
@@ -815,7 +1032,7 @@ async def _terapkan_varian(art: Dict[str, Any], v: Dict[str, Any], kode_artikel:
         await audit(aktor, AKSI_AUDIT, "products", p["id"],
                     {"kode_lama": lama, "kode_baru": baru, "induk_id": tpl["id"], "kode_artikel": kode_artikel,
                      "nomor_warna": v["nomor"], "batch": batch, "salinan": salinan, "label_ditandai": label},
-                    reason=ALASAN_AUDIT, before={"sku": lama}, scope_entity_id=art["pt_id"], source=AKSI_AUDIT)
+                    reason=ALASAN_AUDIT, before=sebelum, scope_entity_id=art["pt_id"], source=AKSI_AUDIT)
     await db.products.update_one({"id": p["id"]}, {"$set": {"ganti_kode.selesai": True,
                                                             "ganti_kode.selesai_at": now_iso()}})
     return {"product_id": p["id"], "kode_lama": lama, "kode_baru": baru, "salinan": salinan, "label_ditandai": label}
@@ -829,6 +1046,7 @@ async def _terapkan_artikel(art: Dict[str, Any], batch: str, aktor: str) -> Dict
         cur = await db.product_templates.find_one({"id": tid}, {"_id": 0}) or {}
         if _baru(cur.get("sku_prefix")):
             kode = cur["sku_prefix"]
+            sebelum = (cur.get("ganti_kode") or {}).get("sebelum") or {}
         else:
             if cur.get("sku_prefix") != tpl.get("sku_prefix"):
                 raise RuntimeError("Induk berubah sejak rencana disusun — jalankan rencana lagi.")
@@ -836,12 +1054,13 @@ async def _terapkan_artikel(art: Dict[str, Any], batch: str, aktor: str) -> Dict
             kode = await kps.kode_artikel_baru(entity_id=art["pt_id"], kategori=art["kat_nama"],
                                                asal=_KATA_ASAL[art["asal"]], supplier_id=sup["id"],
                                                tanggal=art["tanggal"])
+            sebelum = {**potret_sebelum(cur, SEBELUM_INDUK), "salinan": await _potret_salinan_induk(tid, kode)}
             ubah: Dict[str, Any] = {
                 "$set": {"sku_prefix": kode, "pt_pendaftar": art["pt_id"], "category": art["kat_nama"],
                          "origin": _KATA_ASAL[art["asal"]], "supplier_id": sup["id"], "supplier": sup.get("name", ""),
                          "axes": art["axes_baru"], "updated_at": now_iso(),
                          "ganti_kode": {"batch": batch, "at": now_iso(), "kode_lama": art["kode_lama"], "selesai": False,
-                                        "peta_warna": art["peta_warna"]}},
+                                        "peta_warna": art["peta_warna"], "sebelum": sebelum}},
                 "$max": {"nomor_warna_terakhir": art["nomor_warna_terakhir"]}}
             if art["kode_lama"]:
                 ubah["$addToSet"] = {"kode_lama": art["kode_lama"].strip().upper()}
@@ -857,8 +1076,7 @@ async def _terapkan_artikel(art: Dict[str, Any], batch: str, aktor: str) -> Dict
                         {"kode_lama": art["kode_lama"], "kode_baru": kode, "batch": batch, "pt_pendaftar": art["pt_id"],
                          "supplier_id": (art["sup"] or {}).get("id", ""), "asal": art["asal"],
                          "varian": len(varian), "salinan": salinan},
-                        reason=ALASAN_AUDIT, before={"sku_prefix": art["kode_lama"]}, scope_entity_id=art["pt_id"],
-                        source=AKSI_AUDIT)
+                        reason=ALASAN_AUDIT, before=sebelum, scope_entity_id=art["pt_id"], source=AKSI_AUDIT)
         await db.product_templates.update_one({"id": tid}, {"$set": {"ganti_kode.selesai": True,
                                                                      "ganti_kode.selesai_at": now_iso()}})
     return {"induk_id": tid, "kode_lama": art["kode_lama"], "kode_baru": kode, "varian": varian, "salinan": salinan}
@@ -866,7 +1084,7 @@ async def _terapkan_artikel(art: Dict[str, Any], batch: str, aktor: str) -> Dict
 
 async def terapkan(berkas: Any, *, backup_ok: bool, aktor: str = "skrip ganti_kode_produk") -> Dict[str, Any]:
     """`--terapkan`: hanya artikel tanpa masalah dari induk yang ada di `berkas`. Tanpa `backup_ok` → ditolak SEBELUM
-    membaca/menulis apa pun."""
+    membaca/menulis apa pun; indeks `uq_kode_lama` tidak bisa dibuat → dibatalkan sebelum menulis data."""
     if not backup_ok:
         raise ValueError("Tolak: --terapkan memerlukan --backup-ok (jalankan deploy/backup.sh dulu dan pastikan berhasil).")
     isian = baca_rencana(berkas)
@@ -891,4 +1109,77 @@ async def terapkan(berkas: Any, *, backup_ok: bool, aktor: str = "skrip ganti_ko
                           "varian_diterapkan": sum(len(x["varian"]) for x in hasil["diterapkan"]),
                           "induk_dilewati": len(hasil["dilewati"]), "induk_gagal": len(hasil["gagal"]),
                           "sudah_kode_baru": r["ringkasan"]["sudah_kode_baru"]}
+    return hasil
+
+
+# ─── batalkan satu artikel (dari potret sebelum) ──────────────────────────────────────────────────────────────────────
+
+async def _pulihkan_salinan(salinan: Dict[str, List[Dict[str, Any]]]) -> int:
+    n = 0
+    for kunci, rows in (salinan or {}).items():
+        coll, _, field = kunci.partition(".")
+        for x in rows:
+            if kunci == "mfg_boms.components.sku":   # komponen berproduk sama dikembalikan berurutan
+                b = await db.mfg_boms.find_one({"id": x["id"]}, {"_id": 0, "components": 1}) or {}
+                lama, pid = iter(x.get("nilai") or []), x.get("product_id")
+                komp = [({**c, "sku": next(lama, c.get("sku"))} if c.get("material_product_id") == pid else c)
+                        for c in b.get("components") or []]
+                if komp:
+                    await db.mfg_boms.update_one({"id": x["id"]}, {"$set": {"components": komp}})
+                    n += 1
+                continue
+            op = {"$set": {field: x["nilai"]}} if x.get("nilai") is not None else {"$unset": {field: ""}}
+            n += (await db[coll].update_one({"id": x["id"]}, op)).modified_count
+    return n
+
+
+async def batalkan_artikel(induk_id: str, *, backup_ok: bool, aktor: str = "skrip ganti_kode_produk") -> Dict[str, Any]:
+    """Kembalikan SATU artikel hasil alat ini ke keadaan sebelum diganti kodenya, dari `ganti_kode.sebelum` (induk &
+    varian) — field produk/induk, kode lama, salinan SKU, tanda label roll. Nomor artikel yang sudah terbit tidak dipakai
+    ulang (celah). Ditolak bila induk punya varian berkode baru yang lahir SESUDAH ganti kode (bukan hasil alat ini)."""
+    if not backup_ok:
+        raise ValueError("Tolak: --batalkan memerlukan --backup-ok (jalankan deploy/backup.sh dulu dan pastikan berhasil).")
+    from services.product_variant_service import family_lock
+    tpl = await db.product_templates.find_one({"id": induk_id}, {"_id": 0})
+    if not tpl or not (tpl.get("ganti_kode") or {}).get("sebelum"):
+        raise ValueError(f"Induk {induk_id} bukan hasil alat ganti kode (tanpa potret sebelum) — tidak ada yang dibatalkan.")
+    async with family_lock(induk_id, action=f"{AKSI_AUDIT}_batal", actor=aktor):
+        prods = [p async for p in db.products.find({"template_id": induk_id}, {"_id": 0})]
+        lahir = [p["sku"] for p in prods if _baru(p.get("sku")) and not (p.get("ganti_kode") or {}).get("sebelum")]
+        if lahir:
+            raise ValueError("Varian berkode baru dibuat sesudah ganti kode (" + ", ".join(lahir[:5]) + ") — artikel tidak "
+                             "bisa dibatalkan otomatis.")
+        hasil = {"induk_id": induk_id, "kode_dibatalkan": tpl["sku_prefix"], "varian": []}
+        for p in prods:
+            sb = (p.get("ganti_kode") or {}).get("sebelum")
+            if not sb or not _baru(p.get("sku")):
+                continue
+            sal = {k: [{**x, "product_id": p["id"]} for x in rows] for k, rows in (sb.get("salinan") or {}).items()}
+            n_sal = await _pulihkan_salinan(sal)
+            op = operasi_pulih(sb)
+            op.setdefault("$unset", {})["ganti_kode"] = ""
+            op.setdefault("$set", {})["updated_at"] = now_iso()
+            res = await db.products.update_one({"id": p["id"], "sku": p["sku"], "saga_lock": {"$exists": False}}, op)
+            if not res.modified_count:
+                raise RuntimeError(f"Produk {p['sku']} berubah saat dibatalkan — ulangi.")
+            n_lbl = (await db.inventory_rolls.update_many({"product_id": p["id"], "label_cetak_ulang.kode_baru": p["sku"]},
+                                                          {"$unset": {"label_cetak_ulang": ""}})).modified_count
+            from dependencies import audit
+            await audit(aktor, f"{AKSI_AUDIT}_batal", "products", p["id"],
+                        {"kode_dikembalikan": (sb.get("nilai") or {}).get("sku"), "kode_dibatalkan": p["sku"],
+                         "salinan_dipulihkan": n_sal, "label_dipadamkan": n_lbl},
+                        before={"sku": p["sku"]}, reason="Batalkan ganti kode satu artikel", source=AKSI_AUDIT)
+            hasil["varian"].append({"product_id": p["id"], "kode_dibatalkan": p["sku"],
+                                    "kode_dikembalikan": (sb.get("nilai") or {}).get("sku")})
+        sb = tpl["ganti_kode"]["sebelum"]
+        await _pulihkan_salinan(sb.get("salinan") or {})
+        op = operasi_pulih(sb)
+        op.setdefault("$unset", {})["ganti_kode"] = ""
+        op.setdefault("$set", {})["updated_at"] = now_iso()
+        await db.product_templates.update_one({"id": induk_id, "sku_prefix": tpl["sku_prefix"]}, op)
+        from dependencies import audit
+        await audit(aktor, f"{AKSI_AUDIT}_batal", "product_templates", induk_id,
+                    {"kode_dikembalikan": (sb.get("nilai") or {}).get("sku_prefix"), "kode_dibatalkan": tpl["sku_prefix"],
+                     "varian": len(hasil["varian"])}, before={"sku_prefix": tpl["sku_prefix"]},
+                    reason="Batalkan ganti kode satu artikel", source=AKSI_AUDIT)
     return hasil

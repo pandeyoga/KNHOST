@@ -427,8 +427,10 @@ async def import_rows(entity_id: str, rows: List[Dict[str, Any]],
     """Terapkan baris impor per SKU. Tidak menghapus apa pun: record lama ditutup
     otomatis oleh `create_price` sehingga riwayat harga tetap utuh."""
     skus = [str(r.get("sku") or "").strip().upper() for r in rows if r.get("sku")]
-    prods = await db.products.find({"sku": {"$in": skus}}, {"_id": 0}).to_list(5000)
-    by_sku = {str(p.get("sku", "")).upper(): p for p in prods}
+    # KODE (Task 4) — SKU berkas lama yang sudah diganti kodenya tetap menemukan produknya lewat `kode_lama` (kode sekarang
+    # menang): satu aturan `kode_produk_service.cari_per_kode`.
+    from services import kode_produk_service as _kps
+    by_sku = await _kps.cari_per_kode("products", "sku", skus)
     applied, errors = 0, []
     for r in rows:
         sku = str(r.get("sku") or "").strip().upper()

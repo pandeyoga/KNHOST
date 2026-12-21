@@ -73,19 +73,14 @@ async def _indexes() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any], Di
     tpls = await db.product_templates.find({}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1, "stage": 1,
                                                  "fabric_type": 1, "category": 1, "pt_pendaftar": 1, "origin": 1,
                                                  "supplier_id": 1, "kode_lama": 1}).to_list(20000)
-    by_code = {t["sku_prefix"].upper(): t for t in tpls if t.get("sku_prefix")}
+    # KODE (spec §5.7) — file klien lama memakai kode lama: `kode_artikel`/SKU yang sudah diganti kodenya tetap ditemukan
+    # lewat `kode_lama` (kode sekarang menang bila bentrok) — satu aturan `kode_produk_service.peta_kode`.
+    from services import kode_produk_service as _kps
+    by_code = _kps.peta_kode(tpls, "sku_prefix")
     by_name = {t["name"].lower(): t for t in tpls if t.get("name")}
     prods = await db.products.find({}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "template_id": 1, "color": 1,
                                         "stage": 1, "fabric_type": 1, "customer_color": 1, "kode_lama": 1}).to_list(50000)
-    by_sku = {p["sku"].upper(): p for p in prods if p.get("sku")}
-    # KODE (spec §5.7) — file klien lama memakai kode lama: induk/SKU yang sudah diganti kodenya tetap ditemukan lewat
-    # `kode_lama` (kode sekarang menang bila bentrok).
-    for t in tpls:
-        for k in t.get("kode_lama") or []:
-            by_code.setdefault(str(k).upper(), t)
-    for p in prods:
-        for k in p.get("kode_lama") or []:
-            by_sku.setdefault(str(k).upper(), p)
+    by_sku = _kps.peta_kode(prods, "sku")
     by_tpl_color: Dict[str, List[Dict[str, Any]]] = {}
     for p in prods:
         by_tpl_color.setdefault(f"{p.get('template_id')}|{str(p.get('color') or '').lower()}", []).append(p)

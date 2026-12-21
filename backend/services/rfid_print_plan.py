@@ -39,6 +39,7 @@ SKIP_LABEL = {
     "chip_terbukti": "Chip sudah terbukti", "epc_luar": "EPC dari chip lain",
     "asal_tidak_jelas": "Asal EPC tidak tercatat", "epc_tidak_sah": "EPC tag tidak sah",
     "epc_simulasi": "Tag simulasi",
+    "butuh_izin_cetak": "Butuh izin cetak ulang label",   # KODE (Task 4) — label teks kode baru = izin wms.print
 }
 ACTION_LABEL = {"new_epc": "EPC baru dibuat sistem", "write_epc": "EPC yang sudah ada ditulis ke chip",
                 # KODE (Task 4) — label tertempel mencetak kode produk lama: label teks berkode baru, EPC & chip tetap
@@ -508,10 +509,17 @@ def perlu_cetak_ulang_kode(roll: Dict[str, Any]) -> bool:
     return bool((roll.get("label_cetak_ulang") or {}).get("kode_baru"))
 
 
-async def cetak_ulang_kode(rolls: List[Dict[str, Any]], decisions: List[Dict[str, Any]]) -> set:
+async def cetak_ulang_kode(rolls: List[Dict[str, Any]], decisions: List[Dict[str, Any]],
+                           boleh_teks: Optional[bool] = True) -> set:
     """Id roll yang labelnya mencetak kode lama DAN tag AKTIF-nya tidak boleh ditulis ulang (`KODE_ULANG_DARI`) → dicetak
     ulang sebagai label TEKS (EPC tetap). Roll yang tagnya belum pernah dicetak tetap lewat jalur tag biasa (label baru
-    mencetak kode baru); roll di antrean/bukan stok tidak ikut. Hanya membaca."""
+    mencetak kode baru); roll di antrean/bukan stok tidak ikut. Hanya membaca.
+
+    `boleh_teks` = pelaku memegang izin cetak ulang label (`wms.print`, sama dengan "Cetak ulang teks"): False → baris itu
+    dilewati `butuh_izin_cetak` (keputusan diubah di tempat); None = pemanggil internal (retag/cetak ulang job) — tidak
+    dialihkan, keputusan lama tetap."""
+    if boleh_teks is None:
+        return set()
     plan_of = {d["roll_id"]: d for d in decisions}
     calon = [r for r in rolls if perlu_cetak_ulang_kode(r) and (plan_of.get(r["id"]) or {}).get("action") == "skip"
              and plan_of[r["id"]].get("code") in KODE_ULANG_DARI and plan_of[r["id"]].get("tag_id")]
@@ -534,7 +542,14 @@ async def cetak_ulang_kode(rolls: List[Dict[str, Any]], decisions: List[Dict[str
             plan_of[r["id"]].update(code="di_antrean", job_number=antre[r["id"]],
                                     reason=f"Label kode baru masih di antrean cetak ulang {antre[r['id']]} — selesaikan "
                                            "job itu dulu.")
-    return {r["id"] for r in calon if plan_of[r["id"]]["tag_id"] in aktif and r["id"] not in antre}
+    ids = {r["id"] for r in calon if plan_of[r["id"]]["tag_id"] in aktif and r["id"] not in antre}
+    if boleh_teks is False:
+        for rid in ids:
+            plan_of[rid].update(code="butuh_izin_cetak", reason=(
+                "Label roll ini masih mencetak kode produk lama — cetak ulang label teks butuh izin Cetak label "
+                "(wms.print). Minta Admin menambahkan aksesnya."))
+        return set()
+    return ids
 
 
 def skip_groups(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -689,7 +704,8 @@ def _blocked_only(out: Dict[str, Any], reason: str) -> Dict[str, Any]:
 
 
 async def preview(roll_ids: List[str], source: str, scope_ids: List[str],
-                  allowed_warehouses: Optional[List[str]] = None) -> Dict[str, Any]:
+                  allowed_warehouses: Optional[List[str]] = None, boleh_cetak_ulang: Optional[bool] = None
+                  ) -> Dict[str, Any]:
     """`allowed_warehouses` = gudang lokasi tugas pengguna (None = tanpa pagar lokasi). Dokumen (`source` tanpa
     `roll_ids`): kandidat disaring di kueri sebelum batas (`document_candidates`) → `total`/`truncated`/`doc_rolls`."""
     from services import rfid_label_template as tpl
@@ -724,7 +740,7 @@ async def preview(roll_ids: List[str], source: str, scope_ids: List[str],
                           f"chip terbukti, {doc.get('in_queue', 0)} roll masih di antrean cetak.")
     rows = await classify(rolls) if rolls else []
     # KODE (Task 4) — label berkode lama di tag aktif: dicetak ulang TEKS saat job dibuat (`create_print_job`), bukan dilewati.
-    kode_ids = await cetak_ulang_kode(rolls, rows) if rows else set()
+    kode_ids = await cetak_ulang_kode(rolls, rows, boleh_cetak_ulang) if rows else set()
     for row in rows:
         if row["roll_id"] in kode_ids:
             row.update(action="text_reprint", code="kode_berubah", reason=ACTION_LABEL["text_reprint"])

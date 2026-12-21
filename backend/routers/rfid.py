@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from core_utils import safe_doc, new_id, now_iso
 from db import db
-from dependencies import require_permission, audit
+from dependencies import audit, has_permission, require_permission
 from entity_scope import entity_ctx, resolve_scope_ids, assert_entity_access
 import services.rfid_service as rfid
 
@@ -587,7 +587,8 @@ async def post_print_job_preview(payload: PrintPreviewPayload, request: Request)
         raise HTTPException(status_code=400, detail="Sebutkan roll_ids atau dokumen (source)")
     # FIX-1 / review M-2 — gudang di luar lokasi tugas (atau roll di luar PT) diblokir TANPA isi roll/EPC/pratinjau.
     return await plan.preview(payload.roll_ids, payload.source, resolve_scope_ids(ctx, None),
-                              allowed_warehouses=await location_scope.warehouse_ids_for(actor))
+                              allowed_warehouses=await location_scope.warehouse_ids_for(actor),
+                              boleh_cetak_ulang=await has_permission(actor, "wms", "print"))   # KODE Task 4
 
 
 @router.get("/rfid/print-candidates")
@@ -620,11 +621,20 @@ async def post_print_job(payload: PrintJobPayload, request: Request) -> Dict[str
     if payload.kind == "qr_label":
         job = await rps.create_qr_label_job(payload.roll_ids, resolve_scope_ids(ctx, None), actor["name"], source=payload.source)
     else:   # Paket A — asal dokumen ikut job tag RFID (dulu dibuang)
+        # KODE (Task 4) — roll berlabel kode lama dicetak ulang TEKS hanya bagi pemegang wms.print (sama dengan
+        # "Cetak ulang teks"); tanpa izin roll itu dilewati `butuh_izin_cetak`.
         job = await rps.create_print_job(payload.roll_ids, resolve_scope_ids(ctx, None), actor["name"],
-                                         source=payload.source)
+                                         source=payload.source,
+                                         cetak_ulang_teks=await has_permission(actor, "wms", "print"))
     await audit(actor["name"], "rfid_print_job_created", "rfid_print_job", job["id"],
                 {"job_number": job["job_number"], "items": job["item_count"], "kind": job.get("kind"),
-                 "source": job.get("source") or "", "skipped": len(job.get("skipped") or [])})
+                 "source": job.get("source") or "", "skipped": len(job.get("skipped") or []),
+                 **({"reason_code": job["reason_code"]} if job.get("reason_code") else {})})
+    teks = job.get("text_reprint_job")
+    if teks:   # KODE (Task 4) — job label teks kode baru yang dibuat bersama job tag RFID juga diaudit
+        await audit(actor["name"], "rfid_print_job_created", "rfid_print_job", teks["id"],
+                    {"job_number": teks.get("job_number"), "items": teks.get("item_count"), "kind": "text_reprint",
+                     "reason_code": "kode_berubah", "source": job.get("source") or "", "with_job": job["id"]})
     return rps.public_job(job)   # PRN-ERP M9 — tanpa ZPL ber-^RFW di jawaban pengguna
 
 

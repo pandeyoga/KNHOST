@@ -29,12 +29,13 @@ NAMA_WARNA = {"NVY": "Navy", "MRH": "Merah", "HJU": "Hijau"}
 #: nama kategori → kode2 (satu ruang nomor per uji); "" = kategori tanpa kode
 KATEGORI = {"K4 Rencana": "QR", "K4 Masalah": "QM", "K4 Terapkan": "QT", "K4 Salinan": "QS", "K4 Cari": "QC",
             "K4 Label": "QL", "K4 Dua Kali": "QD", "K4 Tengah": "QH", "K4 Lewati": "QW", "K4 Excel": "QX",
-            "K4 Tolak": "QK", "K4 Backup": "QB", "K4 Tanpa Kode": ""}
+            "K4 Tolak": "QK", "K4 Backup": "QB", "K4 Lanjut": "QJ", "K4 Batal": "QV", "K4 Ganda": "QG",
+            "K4 Indeks": "QI", "K4 Harga": "QP", "K4 Izin": "QZ", "K4 Tanpa Kode": ""}
 #: koleksi yang isinya dibandingkan utuh (rencana tidak boleh menulis); koleksi lain dibandingkan jumlahnya
 DOMAIN = ("products", "product_templates", "number_sequences", "inventory_rolls", "inventory_lots", "rfid_tags",
           "entity_prices", "customer_prices", "supplier_items", "supplier_price_lists", "special_orders", "md_specs",
           "audit_logs", "roll_label_prints", "suppliers", "product_categories", "business_entities", "inventory_balances",
-          "rfid_print_jobs")
+          "rfid_print_jobs", "md_samples", "supplier_contracts", "mfg_boms", "incentive_rates")
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -143,6 +144,17 @@ async def _produk(db, pid):
     return await db.products.find_one({"id": pid}, {"_id": 0})
 
 
+def _skrip(nama):
+    """Muat `backend/scripts/<nama>.py` dari pohon ini (bukan paket `scripts` lain yang mungkin sudah termuat)."""
+    import importlib.util
+    from pathlib import Path
+    path = Path(kms.__file__).resolve().parents[1] / "scripts" / f"{nama}.py"
+    spec = importlib.util.spec_from_file_location(f"_uji_k4_{nama}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 # ─── rencana ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_rencana_tidak_menulis(db, master, tmp_path):
@@ -213,8 +225,8 @@ async def test_rencana_masalah_internal_dan_bentrok(db, master):
     sumbu = await _induk_lama(db, "K4 Masalah", supplier_id=SUP_ABC, axes=_axes(lain=lebar))
     await _varian(db, sumbu, "NVY", lain={"lebar": "150"}, menit=1)
     await _varian(db, sumbu, "MRH", lain={"lebar": "160"}, menit=2)
-    bersih = await _induk_lama(db, "K4 Masalah", supplier_id=SUP_ABC)
-    await _varian(db, bersih, "NVY")
+    bersih = await _induk_lama(db, "k4  masalah", supplier_id=SUP_ABC)   # teks kategori beda ejaan dengan master
+    p_bersih = await _varian(db, bersih, "NVY")
     r = await kms.susun_rencana()
     baris = r["baris"]
 
@@ -234,6 +246,12 @@ async def test_rencana_masalah_internal_dan_bentrok(db, master):
     assert masalah(asal) == {"ASAL_X"} and _baris_dari(baris, asal["id"])["asal"] == ""
     assert masalah(sumbu) == {"SUMBU_LAIN"}
     assert masalah(bersih) == set()
+    ib, vb = _baris_dari(baris, bersih["id"]), _baris_dari(baris, p_bersih["id"])   # perubahan selain kode: eksplisit
+    assert 'kategori "k4  masalah" → "K4 Masalah"' in ib["perubahan"], ib
+    assert 'pemasok "Internal" → "Pemasok ABC K4"' in ib["perubahan"], ib
+    assert "jenis atribut dibuang dari induk: origin, customer, lot" in ib["perubahan"], ib
+    assert 'kategori "k4  masalah" → "K4 Masalah"' in vb["perubahan"], vb
+    assert "pilihan varian dibuang: customer, lot, origin" in vb["perubahan"], vb
     assert r["ringkasan"]["masalah_per_kode"]["BENTROK_CUSTOMER_LOT"] >= 2
 
 
@@ -303,7 +321,22 @@ async def test_salinan_diperbarui(db, master, tmp_path):
     await db.special_orders.insert_one({"id": "sord_k4_s", "number": "SORD-K4", "linked_product_id": pid,
                                         "linked_product_sku": lama, "status": "approved"})
     await db.md_specs.insert_one({"id": "spec_k4_s", "number": "SPEC-K4", "product_id": pid, "product_sku": lama,
-                                  "status": "approved"})
+                                  "status": "approved", "color_target": {"color_id": "col_k4_s"}})
+    await db.md_samples.insert_one({"id": "smp_k4_s", "number": "SMP-K4", "status": "decided",
+                                    "decision": {"product_id": pid, "product_sku": lama}})
+    await db.color_library.insert_one({"id": "col_k4_s", "code": "K4S", "name": "Navy K4", "status": "active",
+                                       "supplier_variants": [{"supplier_id": SUP_ABC, "sample_id": "smp_k4_s",
+                                                              "at": now_iso()}]})
+    await db.supplier_contracts.insert_one({"id": "sct_k4_s", "contract_number": "KTR-K4", "product_id": pid,
+                                            "product_sku": lama, "status": "active"})
+    await db.mfg_boms.insert_one({"id": "bom_k4_s", "code": f"{lama}-V1", "output_product_id": pid, "output_sku": lama,
+                                  "components": [{"material_product_id": pid, "sku": lama, "qty_per_unit": 1},
+                                                 {"material_product_id": "prod_lain", "sku": "LAIN-1", "qty_per_unit": 2}]})
+    await db.incentive_rates.insert_many([
+        {"id": "irt_k4_v", "entity_id": KANDA, "product_id": pid, "template_id": "", "target_code": lama,
+         "rate_key": f"varian:{pid}"},
+        {"id": "irt_k4_a", "entity_id": KANDA, "product_id": "", "template_id": tpl["id"], "target_code": tpl["sku_prefix"],
+         "rate_key": f"artikel:{tpl['id']}"}])
     await db.product_templates.insert_one({
         "id": "ptpl_k4_print", "name": "Print K4", "sku_prefix": "KNK4PRINT", "category": "K4 Salinan",
         "status": "active", "axes": [], "base_fabric_template_id": tpl["id"], "base_fabric_sku_prefix": tpl["sku_prefix"],
@@ -320,7 +353,7 @@ async def test_salinan_diperbarui(db, master, tmp_path):
     baru = f"{art}-001"
     for coll, field, kunci in kms.SALINAN:
         d = await db[coll].find_one({kunci: pid}, {"_id": 0})
-        assert d[field] == baru, (coll, d)
+        assert kms._ambil(d, field) == baru, (coll, d)
     cetak = await db.product_templates.find_one({"id": "ptpl_k4_print"}, {"_id": 0})
     assert cetak["base_fabric_sku_prefix"] == art
     assert [x["sku_prefix"] for x in cetak["base_fabric_alts"]] == [art, "LAIN"]
@@ -328,6 +361,14 @@ async def test_salinan_diperbarui(db, master, tmp_path):
     assert (await _produk(db, "prod_k4_print"))["base_fabric_sku_prefix"] == art
     salin = hasil["diterapkan"][0]["varian"][0]["salinan"]
     assert all(n == 1 for n in salin.values()), salin
+    bom = await db.mfg_boms.find_one({"id": "bom_k4_s"}, {"_id": 0})
+    assert [c["sku"] for c in bom["components"]] == [baru, "LAIN-1"] and bom["code"] == f"{lama}-V1", bom
+    assert (await db.incentive_rates.find_one({"id": "irt_k4_v"}, {"_id": 0}))["target_code"] == baru
+    assert (await db.incentive_rates.find_one({"id": "irt_k4_a"}, {"_id": 0}))["target_code"] == art
+    # pustaka warna: versi warna pemasok tetap menemukan produknya (join lewat teks SKU sample pemenang)
+    from services import color_service
+    versi = [x for x in await color_service.list_supplier_variants() if x.get("sample_id") == "smp_k4_s"]
+    assert [[q["id"] for q in x["products"]] for x in versi] == [[pid]], versi
 
 
 async def test_kode_lama_bisa_dicari(db, master, tmp_path, klien, kepala_admin):
@@ -534,7 +575,7 @@ async def test_excel_diedit_dibaca_terapkan(db, master, tmp_path):
 
 
 async def test_tanpa_backup_ok_ditolak(db, master, tmp_path):
-    from scripts import ganti_kode_produk as skrip
+    skrip = _skrip("ganti_kode_produk")
     tpl = await _induk_lama(db, "K4 Backup", tahun="2016", supplier_id=SUP_ABC)
     a = await _varian(db, tpl, "NVY")
     f, _ = await _berkas(tmp_path, tpl)
@@ -544,6 +585,9 @@ async def test_tanpa_backup_ok_ditolak(db, master, tmp_path):
     assert skrip.main(["--terapkan", "--rencana", str(f)]) == 2
     assert skrip.main(["--terapkan", "--backup-ok"]) == 2
     assert skrip.main(["--terapkan", "--backup-ok", "--rencana", str(tmp_path / "tidak_ada.json")]) == 2
+    assert skrip.main(["--batalkan", tpl["id"]]) == 2   # batalkan juga wajib --backup-ok
+    with pytest.raises(SystemExit):
+        skrip.main(["--batalkan", tpl["id"], "--terapkan", "--backup-ok"])
     with pytest.raises(SystemExit):
         skrip.main([])
     with pytest.raises(SystemExit):
@@ -640,8 +684,8 @@ async def test_impor_master_kn_ujung_ke_ujung(db, master, tmp_path, klien, kepal
     ber-pemasok "Internal" → rencana menandai PEMASOK_BELUM; pemilik mengisi pemasok/PT/asal di Excel → semua artikel
     diganti kodenya kecuali yang variannya bentrok pelanggan/lot; kode unik, harga PT ikut, jalan kedua tidak mengubah apa pun."""
     from pathlib import Path
-    from scripts import import_master_produk_kn as impor
-    sumber = Path(impor.__file__).resolve().parents[1] / "data" / "import" / "TEST_MIGRASI_MASTER_PRODUK.xlsx"
+    impor = _skrip("import_master_produk_kn")
+    sumber = Path(kms.__file__).resolve().parents[1] / "data" / "import" / "TEST_MIGRASI_MASTER_PRODUK.xlsx"
     await impor.main(sumber, False)
     await kps.isi_awal_master()   # kategori impor (Knitting/Woven/Printing) lahir sesudah migrasi start → KN/WV/PR
     tids = {t["id"] async for t in db.product_templates.find({"import_batch": impor.BATCH}, {"_id": 0, "id": 1})}
@@ -686,3 +730,202 @@ async def test_impor_master_kn_ujung_ke_ujung(db, master, tmp_path, klien, kepal
     tid = sorted(tids - bentrok)[0]
     r = await klien.post(f"/api/product-templates/{tid}/generate-variants", headers=kepala_admin, json={})
     assert r.status_code == 200, r.text   # kombinasi yang ada dikenali (dilewati), tidak 400 SUMBU_TIDAK_DIDUKUNG
+
+
+
+# ─── perbaikan tinjauan Task 4 ────────────────────────────────────────────────────────────────────────────────────────
+
+async def test_lanjut_pakai_isian_induk_dan_asal_campur(db, master, tmp_path, monkeypatch):
+    """Berhenti di tengah sesudah langkah induk: jalan berikutnya memakai identitas yang SUDAH ditulis ke induk (pemasok
+    hasil isian pemilik, asal pilihan pemilik), tidak menilai ulang berkas/varian yang belum diganti → artikel tuntas."""
+    internal = await _induk_lama(db, "K4 Lanjut", tahun="2013")                     # pemasok "Internal"
+    i1 = await _varian(db, internal, "NVY", menit=1)
+    i2 = await _varian(db, internal, "MRH", menit=2)
+    campur = await _induk_lama(db, "K4 Lanjut", tahun="2013", supplier_id=SUP_ABC, origin="", axes=_axes(asal=("L", "I")))
+    c1 = await _varian(db, campur, "NVY", asal="L", menit=1)
+    c2 = await _varian(db, campur, "MRH", asal="I", menit=2)
+    f, baris = await _berkas(tmp_path, internal, campur)
+    assert "PEMASOK_BELUM" in _baris_dari(baris, internal["id"])["masalah"]
+    assert "ASAL_X" in _baris_dari(baris, campur["id"])["masalah"]
+    for b in baris:   # pemilik hanya mengisi baris INDUK
+        if b["id"] == internal["id"]:
+            b["pemasok"] = "ABC"
+        if b["id"] == campur["id"]:
+            b["asal"] = "L"
+    f.write_text(json.dumps({"baris": baris}, ensure_ascii=False), encoding="utf-8")
+    asli = kms._perbarui_salinan
+
+    async def mati(pid, baru):
+        raise RuntimeError("listrik padam (uji)")
+    monkeypatch.setattr(kms, "_perbarui_salinan", mati)
+    satu = await kms.terapkan(f, backup_ok=True)
+    assert sorted(g["induk_id"] for g in satu["gagal"]) == sorted([internal["id"], campur["id"]]), satu
+    # keadaan setengah jalan: induk & varian pertama berkode baru, varian kedua masih kode lama (asal lama "impor")
+    assert kps.urai_kode((await _produk(db, c1["id"]))["sku"]) and (await _produk(db, c2["id"]))["origin"] == "impor"
+    for r in (await kms.susun_rencana(isian=kms.baca_rencana(f), induk_ids={internal["id"], campur["id"]}),
+              await kms.susun_rencana()):   # rencana ulang dengan berkas pemilik (= jalan terapkan) dan rencana baru
+        for t in (internal, campur):
+            ib = _baris_dari(r["baris"], t["id"])
+            assert ib["masalah"] == "" and "melanjutkan" in ib["keterangan"], ib
+    monkeypatch.setattr(kms, "_perbarui_salinan", asli)
+    dua = await kms.terapkan(f, backup_ok=True)
+    assert not dua["gagal"] and not dua["dilewati"] and len(dua["diterapkan"]) == 2, dua
+    a_int, a_cmp = [(await db.product_templates.find_one({"id": t["id"]}, {"_id": 0}))["sku_prefix"]
+                    for t in (internal, campur)]
+    assert sorted([a_int, a_cmp]) == ["KF-QJ13000001-L-ABC", "KF-QJ13000002-L-ABC"]   # tanpa nomor ganda saat lanjut
+    assert [(await _produk(db, p["id"]))["sku"] for p in (i1, i2, c1, c2)] == \
+        [f"{a_int}-001", f"{a_int}-002", f"{a_cmp}-001", f"{a_cmp}-002"]
+    assert (await _produk(db, c2["id"]))["origin"] == "lokal" and (await _produk(db, i2["id"]))["supplier_id"] == SUP_ABC
+    for t in (internal, campur):
+        cur = await db.product_templates.find_one({"id": t["id"]}, {"_id": 0})
+        assert cur["ganti_kode"]["selesai"] is True and "saga_lock" not in cur
+        assert await db.audit_logs.count_documents({"action": "ganti_kode_produk", "entity_id": t["id"]}) == 1
+    for p in (i1, i2, c1, c2):
+        assert await db.audit_logs.count_documents({"action": "ganti_kode_produk", "entity_id": p["id"]}) == 1
+
+
+async def test_potret_sebelum_dan_batalkan_satu_artikel(db, master, tmp_path):
+    tpl = await _induk_lama(db, "K4 Batal", tahun="2012", supplier_id=SUP_ABC, supplier="teks pemasok lama")
+    a = await _varian(db, tpl, "NVY", menit=1)
+    b = await _varian(db, tpl, "MRH", "B", menit=2)
+    await db.entity_prices.insert_one({"id": "epr_k4_b", "entity_id": KANDA, "product_id": a["id"], "sku": a["sku"]})
+    await db.mfg_boms.insert_one({"id": "bom_k4_b", "output_product_id": b["id"], "output_sku": b["sku"],
+                                  "components": [{"material_product_id": a["id"], "sku": a["sku"]}]})
+    await db.incentive_rates.insert_one({"id": "irt_k4_b", "template_id": tpl["id"], "product_id": "",
+                                         "target_code": tpl["sku_prefix"]})
+    await db.inventory_rolls.insert_one({"id": "roll_k4_b", "roll_no": "RL-K4-B", "product_id": a["id"], "warehouse_id": WH,
+                                         "owner_entity_id": KSC, "status": "available", "length_remaining": 10.0,
+                                         "rfid_tag_id": "rtag_k4_b"})
+    asli = {p["id"]: await _produk(db, p["id"]) for p in (a, b)}
+    asli_tpl = await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0})
+    f, _ = await _berkas(tmp_path, tpl)
+    await kms.terapkan(f, backup_ok=True)
+    for pid, o in asli.items():   # potret SEMUA field yang ditulis ulang, juga di audit `before`
+        sb = (await _produk(db, pid))["ganti_kode"]["sebelum"]
+        assert sb["nilai"] == {k: o[k] for k in kms.SEBELUM_PRODUK if k in o}, sb
+        assert sb["tidak_ada"] == [k for k in kms.SEBELUM_PRODUK if k not in o]
+        au = await db.audit_logs.find_one({"action": "ganti_kode_produk", "entity_id": pid}, {"_id": 0})
+        assert au["before"]["nilai"]["sku"] == o["sku"] and au["before"]["nilai"]["variant_options"] == o["variant_options"]
+    sbi = (await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0}))["ganti_kode"]["sebelum"]
+    assert sbi["nilai"] == {k: asli_tpl[k] for k in kms.SEBELUM_INDUK if k in asli_tpl}
+    assert sbi["salinan"]["incentive_rates.target_code"] == [{"id": "irt_k4_b", "nilai": tpl["sku_prefix"]}]
+    sa = (await _produk(db, a["id"]))["ganti_kode"]["sebelum"]["salinan"]
+    assert sa["entity_prices.sku"] == [{"id": "epr_k4_b", "nilai": a["sku"]}]
+    assert sa["mfg_boms.components.sku"] == [{"id": "bom_k4_b", "nilai": [a["sku"]]}]
+    assert (await db.inventory_rolls.find_one({"id": "roll_k4_b"}, {"_id": 0})).get("label_cetak_ulang")
+    with pytest.raises(ValueError, match="backup-ok"):
+        await kms.batalkan_artikel(tpl["id"], backup_ok=False)
+    hasil = await kms.batalkan_artikel(tpl["id"], backup_ok=True)
+    assert sorted(x["kode_dikembalikan"] for x in hasil["varian"]) == sorted([a["sku"], b["sku"]])
+    for pid, o in asli.items():
+        cur = await _produk(db, pid)
+        assert {k: cur.get(k) for k in kms.SEBELUM_PRODUK} == {k: o.get(k) for k in kms.SEBELUM_PRODUK}, cur
+        assert "ganti_kode" not in cur and "kode_lama" not in cur
+    cur_tpl = await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0})
+    assert {k: cur_tpl.get(k) for k in kms.SEBELUM_INDUK} == {k: asli_tpl.get(k) for k in kms.SEBELUM_INDUK}
+    assert "ganti_kode" not in cur_tpl and "saga_lock" not in cur_tpl
+    assert (await db.entity_prices.find_one({"id": "epr_k4_b"}, {"_id": 0}))["sku"] == a["sku"]
+    bom = await db.mfg_boms.find_one({"id": "bom_k4_b"}, {"_id": 0})
+    assert (bom["output_sku"], bom["components"][0]["sku"]) == (b["sku"], a["sku"])
+    assert (await db.incentive_rates.find_one({"id": "irt_k4_b"}, {"_id": 0}))["target_code"] == tpl["sku_prefix"]
+    assert "label_cetak_ulang" not in await db.inventory_rolls.find_one({"id": "roll_k4_b"}, {"_id": 0})
+    assert await db.audit_logs.count_documents({"action": "ganti_kode_produk_batal",
+                                                "entity_id": {"$in": [a["id"], b["id"], tpl["id"]]}}) == 3
+    with pytest.raises(ValueError, match="potret sebelum"):
+        await kms.batalkan_artikel(tpl["id"], backup_ok=True)
+    r = await kms.susun_rencana()   # artikel kembali direncanakan; nomor yang sudah terbit tidak dipakai ulang
+    assert _baris_dari(r["baris"], tpl["id"])["kode_usulan"] == "KF-QV12000002-L-ABC"
+
+
+async def test_rencana_kunci_unik_ganda(db, master):
+    """Kunci unik yang akan dikenai saat diterapkan tampil sebagai masalah di rencana: kode lama kembar beda huruf besar
+    (indeks `uq_kode_lama`) dan kombinasi varian sama dengan produk digantikan (indeks `catalog_combination_v2`)."""
+    t1 = await _induk_lama(db, "K4 Ganda", tahun="2011", supplier_id=SUP_ABC)
+    p1 = await _varian(db, t1, "NVY")
+    t2 = await _induk_lama(db, "K4 Ganda", tahun="2011", supplier_id=SUP_ABC)
+    p2 = await _varian(db, t2, "NVY")
+    await db.products.update_one({"id": p2["id"]}, {"$set": {"sku": p1["sku"].lower()}})   # beda huruf besar saja
+    t3 = await _induk_lama(db, "K4 Ganda", tahun="2011", supplier_id=SUP_ABC)
+    p3 = await _varian(db, t3, "NVY")
+    await db.products.insert_one({"id": "prod_k4_punya", "sku": "KF-QG11009999-L-ABC-001", "name": "Sudah diganti",
+                                  "kode_lama": [p3["sku"].upper()], "template_id": "ptpl_lain"})
+    t4 = await _induk_lama(db, "K4 Ganda", tahun="2011", supplier_id=SUP_ABC)
+    p4 = await _varian(db, t4, "NVY", menit=1)
+    lama = {**p4, "id": "prod_k4_digantikan", "sku": f"{t4['sku_prefix']}-LAMA", "superseded_by": p4["id"],
+            "status": "inactive", "variant_options": {"color": "NVY", "grade": "XA"}, "variant_attrs": {}}
+    catalog_rules.combination({**t4, "axes": [a for a in t4["axes"] if a["key"] in ("color", "grade")]}, lama)
+    lama.pop("_id", None)
+    await db.products.insert_one(dict(lama))
+    bersih = await _induk_lama(db, "K4 Ganda", tahun="2011", supplier_id=SUP_ABC)
+    await _varian(db, bersih, "NVY")
+    r = await kms.susun_rencana()
+
+    def masalah(id_):
+        return set(filter(None, _baris_dari(r["baris"], id_)["masalah"].split(", ")))
+    assert masalah(p1["id"]) == masalah(p2["id"]) == {"KODE_LAMA_GANDA"}
+    assert masalah(t1["id"]) == masalah(t2["id"]) == {"KODE_LAMA_GANDA"}
+    assert masalah(p3["id"]) == {"KODE_LAMA_GANDA"} and "sudah dimiliki" in _baris_dari(r["baris"], p3["id"])["keterangan"]
+    assert masalah(p4["id"]) == masalah(t4["id"]) == {"BENTROK_DIGANTIKAN"}
+    assert "prod_k4_digantikan" not in {b["id"] for b in r["baris"]}
+    assert lama["sku"] in _baris_dari(r["baris"], p4["id"])["keterangan"]
+    assert masalah(bersih["id"]) == set()
+
+
+async def test_indeks_kode_lama_wajib_terapkan_dibatalkan(db, master, tmp_path, monkeypatch):
+    tpl = await _induk_lama(db, "K4 Indeks", tahun="2010", supplier_id=SUP_ABC)
+    a = await _varian(db, tpl, "NVY")
+    f, _ = await _berkas(tmp_path, tpl)
+    sebelum = await _potret(db)
+    monkeypatch.setenv("KN_REQUIRED_INDEX_MODE", "enforce")   # database tiruan tidak bisa membuat indeks unik parsial
+    with pytest.raises(RuntimeError, match="uq_kode_lama") as e:
+        await kms.terapkan(f, backup_ok=True)
+    assert "tidak ada yang diubah" in str(e.value)
+    assert await _potret(db) == sebelum and (await _produk(db, a["id"]))["sku"] == a["sku"]
+
+
+async def test_impor_harga_lewat_kode_lama(db, master, tmp_path):
+    from services import pricelist_service
+    tpl = await _induk_lama(db, "K4 Harga", tahun="2009", supplier_id=SUP_ABC)
+    a = await _varian(db, tpl, "NVY")
+    f, _ = await _berkas(tmp_path, tpl)
+    await kms.terapkan(f, backup_ok=True)
+    hasil = await pricelist_service.import_rows(KANDA, [{"sku": a["sku"].lower(), "sell_price": 31000}], "Uji K4")
+    assert (hasil["applied"], hasil["errors"]) == (1, []), hasil
+    ep = await db.entity_prices.find_one({"product_id": a["id"], "sell_price": 31000.0}, {"_id": 0})
+    assert ep and ep["sku"] == "KF-QP09000001-L-ABC-001", ep
+    hasil = await pricelist_service.import_rows(KANDA, [{"sku": "TIDAK-ADA-K4", "sell_price": 1}], "Uji K4")
+    assert hasil["applied"] == 0 and "TIDAK-ADA-K4" in hasil["errors"][0]
+
+
+async def test_cetak_ulang_teks_butuh_izin_dan_diaudit(db, master, tmp_path, klien, kepala_admin, peran_tanpa_acuan,
+                                                       akun, sesi):
+    from services import rfid_service
+    tpl = await _induk_lama(db, "K4 Izin", tahun="2008", supplier_id=SUP_ABC)
+    a = await _varian(db, tpl, "NVY")
+    epc = rfid_service.generate_epc()
+    for rid, tag in (("roll_k4_iz1", "rtag_k4_iz1"), ("roll_k4_iz2", None)):
+        await db.inventory_rolls.insert_one({"id": rid, "roll_no": f"RL-{rid[-3:].upper()}", "product_id": a["id"],
+                                             "warehouse_id": WH, "owner_entity_id": KSC, "status": "available",
+                                             "length_initial": 20.0, "length_remaining": 20.0, "unit": "meter",
+                                             "grade": "A", **({"rfid_tag_id": tag, "rfid_epc": epc} if tag else {})})
+    await db.rfid_tags.insert_one({"id": "rtag_k4_iz1", "epc": epc, "status": "active", "roll_id": "roll_k4_iz1",
+                                   "product_id": a["id"], "sku": a["sku"], "owner_entity_id": KSC, "warehouse_id": WH,
+                                   "epc_source": "system", "activated_at": now_iso(), "encoded_at": now_iso()})
+    f, _ = await _berkas(tmp_path, tpl)
+    await kms.terapkan(f, backup_ok=True)
+    rid = await peran_tanpa_acuan({"wms": ["view", "scan"]}, label="Gudang Tanpa Cetak K4")
+    hdr = await sesi(await akun(rid))
+    r = await klien.post("/api/rfid/print-jobs/preview", headers=hdr, json={"roll_ids": ["roll_k4_iz1"]})
+    assert r.status_code == 200, r.text
+    pv = r.json()
+    assert (pv["can_create"], pv["rows"][0]["action"], pv["rows"][0]["code"]) == (False, "skip", "butuh_izin_cetak"), pv
+    r = await klien.post("/api/rfid/print-jobs", headers=hdr, json={"roll_ids": ["roll_k4_iz1"]})
+    assert r.status_code == 400 and "wms.print" in r.text, r.text
+    assert await db.rfid_print_jobs.count_documents({"items.roll_id": "roll_k4_iz1"}) == 0
+    r = await klien.post("/api/rfid/print-jobs", headers=kepala_admin, json={"roll_ids": ["roll_k4_iz2", "roll_k4_iz1"]})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    ids = [j["id"], j["text_reprint_job"]["id"]]
+    au = {x["entity_id"]: x["after"] async for x in db.audit_logs.find(
+        {"action": "rfid_print_job_created", "entity_id": {"$in": ids}}, {"_id": 0})}
+    assert set(au) == set(ids) and au[ids[1]]["reason_code"] == "kode_berubah" and au[ids[1]]["kind"] == "text_reprint"
