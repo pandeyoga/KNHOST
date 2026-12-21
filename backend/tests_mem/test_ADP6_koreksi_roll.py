@@ -333,24 +333,24 @@ async def test_rak_penuh_ditolak_sebelum_tulisan_pertama(klien, kepala_admin, db
 
 
 async def test_gagal_sesudah_sebagian_detail_dan_audit(klien, kepala_admin, db, monkeypatch):
-    """Langkah sesudah qty gagal (galat tak terduga di langkah lot) → galat membawa nomor koreksi, `applied`,
-    `status: partial`; dokumen koreksi & baris audit tetap ditulis."""
+    """Langkah sesudah lot gagal (galat tak terduga di langkah qty; B-8: lot lebih dulu) → galat membawa nomor
+    koreksi, `applied`, `status: partial`; dokumen koreksi & baris audit tetap ditulis."""
     from fastapi import HTTPException
-    from services import roll_correction_service as rcor
+    from services import roll_adjust_service as adj
 
     async def _gagal(*_a, **_k):
-        raise HTTPException(status_code=409, detail={"code": "UJI_GAGAL", "message": "lot uji gagal"})
-    monkeypatch.setattr(rcor, "_ubah_lot", _gagal)
+        raise HTTPException(status_code=409, detail={"code": "UJI_GAGAL", "message": "qty uji gagal"})
+    monkeypatch.setattr(adj, "adjust_roll_qty", _gagal)
     roll = await _roll(db)
     r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "lot": "LOT 9"})
     assert r.status_code == 409, r.text
     d = r.json()["detail"]
-    assert (d["code"], d["status"], d["applied"]) == ("UJI_GAGAL", "partial", ["qty"]) and d["number"].startswith("KOR-"), d
-    assert d["roll"]["length_remaining"] == 50 and d["label_outdated"] is True
+    assert (d["code"], d["status"], d["applied"]) == ("UJI_GAGAL", "partial", ["lot"]) and d["number"].startswith("KOR-"), d
+    assert d["roll"]["lot"] == "LOT 9" and d["roll"]["length_remaining"] == 55 and d["label_outdated"] is True
     dok = await db.roll_corrections.find_one({"id": d["correction_id"]}, {"_id": 0})
-    assert (dok["status"], dok["applied"], dok["error"]) == ("partial", ["qty"], "lot uji gagal")
+    assert (dok["status"], dok["applied"], dok["error"]) == ("partial", ["lot"], "qty uji gagal")
     log = await db.audit_logs.find_one({"action": "roll_corrected", "entity_id": roll["id"]}, {"_id": 0})
-    assert log and log["after"]["status"] == "partial" and log["after"]["applied"] == ["qty"], log
+    assert log and log["after"]["status"] == "partial" and log["after"]["applied"] == ["lot"], log
     assert "correction_op" not in await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
 
 
@@ -524,32 +524,33 @@ async def test_handheld_5xx_tidak_disimpan(klien, hh, db, monkeypatch):
 
 
 async def test_galat_sistem_sesudah_sebagian_500_berjejak(klien, kepala_admin, db, monkeypatch):
-    from services import roll_correction_service as rcor
+    from services import roll_adjust_service as adj
 
     async def _rusak(*_a, **_k):
         raise RuntimeError("galat tak terduga (uji)")
-    monkeypatch.setattr(rcor, "_ubah_lot", _rusak)
+    monkeypatch.setattr(adj, "adjust_roll_qty", _rusak)
     roll = await _roll(db)
     r = await _koreksi(klien, kepala_admin, roll, {"qty": 50, "lot": "LOT 9"})
     assert r.status_code == 500, r.text
     d = r.json()["detail"]
-    assert (d["code"], d["status"], d["applied"]) == ("CORRECTION_FAILED", "partial", ["qty"]), d
-    assert d["number"].startswith("KOR-") and d["correction_id"] and d["roll"]["length_remaining"] == 50
+    assert (d["code"], d["status"], d["applied"]) == ("CORRECTION_FAILED", "partial", ["lot"]), d
+    assert d["number"].startswith("KOR-") and d["correction_id"] and d["roll"]["lot"] == "LOT 9"
     dok = await db.roll_corrections.find_one({"id": d["correction_id"]}, {"_id": 0})
     assert dok["status"] == "partial" and "galat tak terduga" in dok["error"]
 
 
 async def test_batal_di_tengah_tercatat(db, monkeypatch):
-    """Permintaan dibatalkan (task.cancel) sesudah qty berlaku: dokumen koreksi `partial` + audit tetap ditulis, kunci
-    dilepas, lalu pembatalan diteruskan."""
+    """Permintaan dibatalkan (task.cancel) sesudah lot berlaku (langkah qty sedang jalan): dokumen koreksi `partial` +
+    audit tetap ditulis, kunci dilepas, lalu pembatalan diteruskan."""
     import asyncio
+    from services import roll_adjust_service as adj
     from services import roll_correction_service as rcor
     masuk = asyncio.Event()
 
     async def _lambat(*_a, **_k):
         masuk.set()
         await asyncio.sleep(30)
-    monkeypatch.setattr(rcor, "_ubah_lot", _lambat)
+    monkeypatch.setattr(adj, "adjust_roll_qty", _lambat)
     roll = await _roll(db)
     task = asyncio.create_task(rcor.correct_roll(
         roll["id"], changes={"qty": 50, "lot": "LOT 9"}, reason=ALASAN, expected=_exp(roll),
@@ -559,11 +560,11 @@ async def test_batal_di_tengah_tercatat(db, monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await task
     dok = await db.roll_corrections.find_one({"roll_id": roll["id"]}, {"_id": 0})
-    assert (dok["status"], dok["applied"], dok["error"]) == ("partial", ["qty"], rcor.PESAN_PUTUS), dok
+    assert (dok["status"], dok["applied"], dok["error"]) == ("partial", ["lot"], rcor.PESAN_PUTUS), dok
     log = await db.audit_logs.find_one({"action": "roll_corrected", "entity_id": roll["id"]}, {"_id": 0})
     assert log and log["after"]["status"] == "partial"
     after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
-    assert after["length_remaining"] == 50 and "correction_op" not in after
+    assert after["dye_lot"] == "LOT 9" and after["length_remaining"] == 55 and "correction_op" not in after
 
 
 async def test_lot_dan_rak_single_lot_dua_arah(klien, kepala_admin, db):
@@ -628,3 +629,123 @@ async def test_kode_rak_tak_dikenal_400_tanpa_tulisan(klien, kepala_admin, db):
     after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
     assert after["length_remaining"] == 55 and after["bin_id"] == roll["bin_id"] and "correction_op" not in after
     assert await db.roll_corrections.count_documents({"roll_id": roll["id"]}) == 0
+
+
+# ── Tinjauan akhir I1 / B-8: pindah lot membelah saldo tingkat lot; qty + lot → qty di lot baru ──────────────────────
+async def _ringkas_lot(klien, h, pid, **x):
+    from services.book_date import tanggal_buku
+    hari = tanggal_buku(None)
+    r = await klien.get("/api/inventory/movement-report/summary", headers=h,
+                        params={"dari": hari[:8] + "01", "sampai": hari, "product_id": pid, **x})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_B8_pindah_lot_saldo_per_lot_tanpa_selisih(klien, kepala_admin, db):
+    """Roll 55 masuk lot "LOT 7" → Ubah data lot → "LOT 8": ringkasan per lot = lot 7: masuk 55, keluar 55, akhir 0,
+    roll akhir 0; lot 8: masuk 55, akhir 55, roll akhir 1; selisih buku 0 keduanya, tanpa peringatan SELISIH_BUKU.
+    Tingkat produk: masuk 55 saja (pindah lot = 0). Saringan lot lama/baru (rincian, kartu stok) ikut membelahnya."""
+    roll = await _roll(db, lot="LOT 7", cetak=False)
+    lama = roll["lot"]
+    r = await _koreksi(klien, kepala_admin, roll, {"lot": "LOT 8"})
+    assert r.status_code == 200, r.text
+    mov = await db.inventory_movements.find_one({"roll_id": roll["id"], "movement_type": "roll_correction"}, {"_id": 0})
+    baru = (await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))["lot"]
+    assert (mov["quantity"], mov["lot_move_qty"], mov["from_lot_code"], mov["to_lot_code"]) == (0, 55, lama, baru), mov
+    pid = roll["product_id"]
+    per_lot = await _ringkas_lot(klien, kepala_admin, pid, per="lot")
+    seg = {x["lot"]: x for x in per_lot["rows"]}
+    assert set(seg) == {lama, baru}, per_lot["rows"]
+    assert (seg[lama]["masuk"], seg[lama]["keluar"], seg[lama]["saldo_akhir"], seg[lama]["roll_akhir"]) == (55, 55, 0, 0)
+    assert (seg[baru]["masuk"], seg[baru]["keluar"], seg[baru]["saldo_akhir"], seg[baru]["roll_akhir"]) == (55, 0, 55, 1)
+    assert seg[lama]["selisih_buku"] == 0 and seg[baru]["selisih_buku"] == 0
+    assert [p for p in per_lot["peringatan"] if p["kode"] == "SELISIH_BUKU" and p.get("product_id") == pid] == []
+    assert (seg[lama]["lot_label"], seg[baru]["lot_label"]) == ("LOT 7", "LOT 8")
+    produk = _baris_produk(await _ringkas_lot(klien, kepala_admin, pid), pid)
+    assert (produk["masuk"], produk["keluar"], produk["saldo_akhir"], produk["selisih_buku"]) == (55, 0, 55, 0)
+    for teks, qty in (("LOT 7", -55), ("LOT 8", 55)):
+        s = _baris_produk(await _ringkas_lot(klien, kepala_admin, pid, lot=teks), pid)
+        assert s["selisih_buku"] == 0 and s["saldo_akhir"] == (0 if teks == "LOT 7" else 55), (teks, s)
+        from services.book_date import tanggal_buku
+        hari = tanggal_buku(None)
+        rows = (await klien.get("/api/inventory/movement-report/rows", headers=kepala_admin, params={
+            "dari": hari[:8] + "01", "sampai": hari, "product_id": pid, "lot": teks})).json()["rows"]
+        koreksi = [x for x in rows if x["movement_type"] == "roll_correction"]
+        assert [x["quantity"] for x in koreksi] == [qty], (teks, rows)
+        kartu = (await klien.get("/api/inventory/stock-card", headers=kepala_admin, params={
+            "dari": hari[:8] + "01", "sampai": hari, "product_id": pid, "lot": teks})).json()
+        assert kartu["saldo_akhir"] == (0 if teks == "LOT 7" else 55) and kartu["selisih_buku"] == 0, kartu
+        assert kartu["rows"][-1]["saldo_berjalan"] == kartu["saldo_akhir"]
+
+
+def _baris_produk(data, pid):
+    hit = [x for x in data["rows"] if x["product_id"] == pid]
+    assert len(hit) == 1, data["rows"]
+    return hit[0]
+
+
+async def test_B8_qty_dan_lot_sekaligus_qty_di_lot_baru(klien, kepala_admin, db):
+    """Qty 55 → 50 DAN lot 7 → 8 dalam satu permintaan: lot pindah dulu (55 ke lot 8), lalu −5 tercatat di lot 8."""
+    roll = await _roll(db, lot="LOT 7", cetak=False)
+    lama = roll["lot"]
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": "50", "lot": "LOT 8"})
+    assert r.status_code == 200, r.text
+    assert r.json()["applied"] == ["lot", "qty"], r.json()
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    movs = {m["id"].rsplit("_", 1)[-1]: m async for m in db.inventory_movements.find(
+        {"roll_id": roll["id"], "movement_type": "roll_correction"}, {"_id": 0})}
+    assert (movs["lot"]["lot_move_qty"], movs["lot"]["from_lot_code"]) == (55, lama)
+    assert (movs["qty"]["quantity"], movs["qty"]["lot"], movs["qty"]["lot_id"]) == (-5, after["lot"], after["lot_id"])
+    seg = {x["lot"]: x for x in (await _ringkas_lot(klien, kepala_admin, roll["product_id"], per="lot"))["rows"]}
+    assert (seg[lama]["saldo_akhir"], seg[lama]["selisih_buku"]) == (0, 0), seg
+    assert (seg[after["lot"]]["masuk"], seg[after["lot"]]["keluar"], seg[after["lot"]]["saldo_akhir"],
+            seg[after["lot"]]["selisih_buku"]) == (55, 5, 50, 0), seg
+
+
+# ── Tinjauan akhir m1: reservasi yang mendarat di tengah koreksi → 409, tidak ada yang ditimpa ───────────────────────
+async def test_m1_reservasi_di_tengah_koreksi_409(klien, kepala_admin, db, monkeypatch):
+    from services import roll_adjust_service as adj
+    roll = await _roll(db, cetak=False)
+    asli = adj.adjust_roll_qty
+
+    async def _sela(cur, *a, **k):   # SO mencadangkan roll sesudah kunci koreksi diambil, sebelum tulisan qty
+        await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {
+            "reserved_ref": {"type": "sales_order", "id": "so_adp6_sela", "number": "SO-SELA"}, "status": "reserved"}})
+        return await asli(cur, *a, **k)
+    monkeypatch.setattr(adj, "adjust_roll_qty", _sela)
+    r = await _koreksi(klien, kepala_admin, roll, {"qty": "50"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ROLL_CHANGED", r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["length_remaining"] == 55 and not after.get("correction_op"), after
+    assert await db.inventory_movements.count_documents({"roll_id": roll["id"], "movement_type": "roll_correction"}) == 0
+
+
+async def test_m1_lot_dan_grade_cas_memeriksa_status(klien, kepala_admin, db, monkeypatch):
+    """Status roll berubah di tengah (mis. ditahan QC) → tulisan lot/grade tidak berlaku (409)."""
+    from services import lot_service
+    roll = await _roll(db, cetak=False)
+    asli = lot_service.resolve_or_create
+
+    async def _sela(*a, **k):
+        await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"status": "hold"}})
+        return await asli(*a, **k)
+    monkeypatch.setattr(lot_service, "resolve_or_create", _sela)
+    r = await _koreksi(klien, kepala_admin, roll, {"lot": "LOT 9"})
+    assert r.status_code == 409, r.text
+    after = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})
+    assert after["dye_lot"] == "LOT 7" and after["status"] == "hold"
+
+
+# ── Tinjauan akhir m4: cetak ulang C5 memeriksa sesi operator seperti Ubah data ─────────────────────────────────────
+async def test_m4_cetak_ulang_c5_operator_lain_409(klien, hh, db):
+    roll = await _roll(db, gudang=hh["wh"])
+    tag = _id("rtag")
+    await db.rfid_tags.insert_one({"id": tag, "epc": "E2A0ADP6000000000000ABCD9999", "status": "active",
+                                   "roll_id": roll["id"], "encoded_at": "2026-12-03T01:00:00+00:00"})
+    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"rfid_tag_id": tag}})
+    url = f"/api/handheld/rolls/{roll['id']}/reprint-label"
+    r = await klien.post(url, headers=hh["kepala"], json={"user_id": "user_orang_lain"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "OPERATOR_MISMATCH", r.text
+    r = await klien.post(url, headers=hh["kepala"], json={"operator_session_id": "hop_bukan_milik"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "OPERATOR_MISMATCH", r.text
+    assert await db.rfid_print_jobs.count_documents({"items.roll_id": roll["id"]}) == 0

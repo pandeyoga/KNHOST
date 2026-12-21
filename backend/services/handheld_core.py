@@ -345,7 +345,8 @@ async def roll_correct(ctx: HandheldCtx, roll_id: str, body: Dict[str, Any], key
     return out
 
 
-async def roll_reprint(ctx: HandheldCtx, roll_id: str, note: str, key: str = "") -> Dict[str, Any]:
+async def roll_reprint(ctx: HandheldCtx, roll_id: str, note: str, key: str = "", *,
+                       operator_session_id: Optional[str] = None, user_id: Optional[str] = None) -> Dict[str, Any]:
     """ADAPTASI P4 — Cetak ulang label dari C5: bungkus cetak ulang TEKS yang ada (`rfid_print_service`, EPC tetap,
     printer RFID gudang roll), alasan `data_changed` → `{job_id, job_number, printer_state, printer_warning}`.
     `Idempotency-Key` (opsional) mencegah job ganda saat kirim ulang."""
@@ -353,6 +354,8 @@ async def roll_reprint(ctx: HandheldCtx, roll_id: str, note: str, key: str = "")
     from services import handheld_sync as sync
     from services import rfid_print_plan as plan
     from services import rfid_print_service as rps
+    # tinjauan akhir m4 — sesi operator milik perangkat + pengguna token ini (sama dengan Ubah data roll)
+    await assert_operator(ctx, operator_session_id, user_id)
     await _roll_in_scope(ctx, roll_id)
     catatan = (note or "").strip() or "Data roll dikoreksi — label lama tidak sesuai"
 

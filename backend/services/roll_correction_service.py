@@ -11,7 +11,10 @@ Per field — semua lewat jalur baku yang sudah ada (tidak ada penulis/rumus ked
                  `roll_correction` ±, qty 0 → `consumed` + tag dipensiunkan; jurnal opname hanya bila mode adaptasi PT
                  MATI (`post_gl = not mode_aktif`).
   * lot          teks lot persis (B-2): `dye_lot` DAN lot ERP pindah ke kode yang sama (`lot_service.resolve_or_create`),
-                 kedua lot dihitung ulang, mutasi `roll_correction` qty 0 `from_lot` → `to_lot`.
+                 kedua lot dihitung ulang, mutasi `roll_correction` qty 0 `from_lot` → `to_lot` (teks lot) yang
+                 menyimpan panjang yang pindah `lot_move_qty` + kode lot ERP `from_lot_code`/`to_lot_code` (B-8: laporan
+                 tingkat lot membelahnya −L lot asal / +L lot tujuan; tingkat produk tetap 0). Qty & lot dalam satu
+                 permintaan: lot DULU, lalu mutasi qty di lot BARU.
   * grade        `grade_service.set_roll_grade` (riwayat grade, sumber `roll_correction`); turun ke BS mengikuti aturan
                  nilai yang ada — kecuali mode adaptasi (tanpa jurnal).
   * bin_id       `location_service.place_roll` (aturan bin, kapasitas, zona beku) → mutasi `putaway` asal → tujuan (B-7).
@@ -189,11 +192,20 @@ async def _kunci(roll: Dict[str, Any], exp: Dict[str, Any], cor_id: str) -> Opti
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
 
 
+def _cas(kunci: Dict[str, Any], cor_id: str) -> Dict[str, Any]:
+    """Syarat CAS tiap tulisan koreksi (tinjauan akhir m1): kunci koreksi ini + status roll saat dikunci + roll belum
+    dipegang dokumen/perpindahan (keadaan yang dibaca saat dikunci) — reservasi/perpindahan yang mendarat di tengah
+    koreksi → tulisan berikutnya gagal → 409, tidak menimpa."""
+    return {f"{KUNCI}.id": cor_id, "status": kunci.get("status"), "reserved_ref": {"$in": [None, {}]},
+            "length_reserved": {"$not": {"$gt": 0}}, "active_movement.id": {"$in": [None, ""]}}
+
+
 async def _lepas(roll_id: str, cor_id: str) -> None:
     await db.inventory_rolls.update_one({"id": roll_id, f"{KUNCI}.id": cor_id}, {"$unset": {KUNCI: ""}})
 
 
-async def _ubah_lot(roll: Dict[str, Any], lot: str, src: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> str:
+async def _ubah_lot(roll: Dict[str, Any], lot: str, src: Dict[str, Any], reason: str, actor: Dict[str, Any],
+                   cas: Dict[str, Any]) -> str:
     from services import lot_service
     from services.movement_service import record_movement
     baru = await lot_service.resolve_or_create(
@@ -202,17 +214,21 @@ async def _ubah_lot(roll: Dict[str, Any], lot: str, src: Dict[str, Any], reason:
         source_ref={"type": "roll_correction", "id": src["id"], "number": src["number"]}, dye_lot=lot,
         supplier_lot=roll.get("supplier_lot") or "", actor=actor.get("name") or "System")
     res = await db.inventory_rolls.update_one(
-        {"id": roll["id"], f"{KUNCI}.id": src["id"], "lot_id": roll.get("lot_id")},
+        {"id": roll["id"], "lot_id": roll.get("lot_id"), "length_remaining": roll.get("length_remaining"), **cas},
         {"$set": {"lot": baru["lot_number"], "lot_id": baru["id"], "dye_lot": lot, "updated_at": now_iso()}})
     if res.modified_count != 1:
-        raise galat_berubah(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))
+        raise adj.RollChanged(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))
     await lot_service.recompute_many([roll.get("lot_id") or "", baru["id"]])
+    # B-8 — panjang yang pindah lot + kode lot ERP asal/tujuan: laporan tingkat lot membelah baris qty-0 ini
+    pindah = round(float(roll.get("length_remaining") or 0), 4)
     mov = await record_movement(
         movement_type="roll_correction", quantity=0.0, unit=roll.get("unit") or "", product_id=roll["product_id"],
         warehouse_id=roll.get("warehouse_id") or "", owner_entity_id=roll.get("owner_entity_id") or "",
         roll_id=roll["id"], lot=baru["lot_number"], lot_id=baru["id"], source_document=src["number"],
         source_doc_type="roll_correction", source_doc_id=src["id"], from_lot=lot_tampil(roll), to_lot=lot,
-        reason=reason, actor=actor, adaptasi=src["adaptasi"], qty_rolls=0, movement_id=f"mov_{src['id']}_lot")
+        reason=reason, actor=actor, adaptasi=src["adaptasi"], qty_rolls=0, movement_id=f"mov_{src['id']}_lot",
+        extra={"lot_move_qty": pindah, "from_lot_code": roll.get("lot") or "", "to_lot_code": baru["lot_number"],
+               "from_lot_id": roll.get("lot_id") or "", "to_lot_id": baru["id"]})
     return mov["id"]
 
 
@@ -320,26 +336,31 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     movement_ids: List[str] = []
     journal_id = None
     galat: Optional[BaseException] = None
+    cas = _cas(kunci, cor_id)
     try:
         cur = kunci
+        if "lot" in baru:   # B-8 — lot DULU: mutasi qty di bawah ditulis di lot BARU
+            movement_ids.append(await _ubah_lot(cur, baru["lot"], src, reason, actor, cas))
+            applied.append("lot")
+            cur = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or cur
         if "qty" in baru:
             hasil = await adj.adjust_roll_qty(
                 cur, baru["qty"], reason=reason, actor=actor, movement_type="roll_correction", source=src,
                 post_gl=not adaptasi, expected_length=float(cur.get("length_remaining") or 0),
-                langkah=adj.Langkah(source=src, reason=reason, actor=actor, cas_extra={f"{KUNCI}.id": cor_id}))
+                # status roll dicek Langkah lewat `from_status`/status saat dibaca (transisi consumed menolak status
+                # di `extra_filter`) — syarat CAS lain sama dengan langkah lain
+                langkah=adj.Langkah(source=src, reason=reason, actor=actor, from_status=(kunci.get("status"),),
+                                    cas_extra={k: v for k, v in cas.items() if k != "status"}))
             applied.append("qty")
             movement_ids += [hasil["movement"]["id"]] if hasil.get("movement") else []
             journal_id = hasil.get("journal_id")
             cur = hasil["roll"]
-        if "lot" in baru:
-            movement_ids.append(await _ubah_lot(cur, baru["lot"], src, reason, actor))
-            applied.append("lot")
         if "grade" in baru:
             try:   # CAS: kunci koreksi + grade yang dilihat — tidak menimpa regrade QC yang terjadi bersamaan
                 await grade_service.set_roll_grade(
                     roll_id, baru["grade"], source="roll_correction", reason=reason, actor=actor,
                     extra={"correction_id": cor_id, "number": src["number"]}, bs_tanpa_jurnal=adaptasi,
-                    cas={f"{KUNCI}.id": cor_id, "grade": _cocok(roll.get("grade"))})
+                    cas={**cas, "grade": _cocok(roll.get("grade"))})
             except grade_service.GradeChanged as exc:
                 raise adj.RollChanged(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})) from exc
             applied.append("grade")
@@ -348,7 +369,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
             movement_ids += [m for m in [await _ubah_rak(cur, rak[0], rak[1], src, reason, actor)] if m]
             applied.append("bin_id")
         if "note" in baru:
-            res = await db.inventory_rolls.update_one({"id": roll_id, f"{KUNCI}.id": cor_id},
+            res = await db.inventory_rolls.update_one({"id": roll_id, **cas},
                                                       {"$set": {"note": baru["note"], "updated_at": now_iso()}})
             if res.modified_count != 1:
                 raise adj.RollChanged(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
