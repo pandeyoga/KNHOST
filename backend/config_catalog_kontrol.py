@@ -98,8 +98,9 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "customer_verify": ("services/customer_verification.py:putuskan",),
 }
 _TITIK["hapus_bs"] = ("services/bs_penghapusan.py:putuskan",)   # BSK — putusan penghapusan BS menolak pengajunya
-# ADAPTASI P1b — posting Barang Keluar Manual (BKL) menolak pembuat/pengubah draf bila aksi "2" (B-3).
-_TITIK["barang_keluar_manual"] = ("services/manual_issue_service.py:post",)
+# ADAPTASI P1b — posting Barang Keluar Manual (BKL) menolak pembuat/pengubah draf bila aksi "2" (B-3). Titiknya `_kerja`
+# (langkah kerja mesin posting bersama `doc_posting_claim.jalankan` yang memanggil `dual_control`), bukan pembungkus `post`.
+_TITIK["barang_keluar_manual"] = ("services/manual_issue_service.py:_kerja",)
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
 
