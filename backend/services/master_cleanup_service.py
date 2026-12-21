@@ -7,7 +7,8 @@ sehingga rollback tetap bisa membalik walau proses mati di tengah (produk "yatim
 
 * GANTI_NAMA → `master_governance_service.rename_product` (riwayat nama).
 * GANTI_KODE → SKU lama TIDAK diubah: produk baru berkode benar (salinan atribut/induk/harga dasar/harga PT),
-  alias supplier dipindah ke produk baru, produk lama nonaktif + `superseded_by` = produk baru.
+  alias supplier dipindah ke produk baru, produk lama nonaktif + `superseded_by` = produk baru. KODE R-5 (22 Des): hanya
+  produk khusus `MTO-`/`BSK-`; produk biasa diganti kodenya di tempat lewat `services/kode_migrasi_service.py`.
 * GABUNG_KE  → produk lama nonaktif + `superseded_by` = produk induk (alias supplier ikut ke induk).
 * NONAKTIFKAN → nonaktif tanpa pengganti.
 Stok TIDAK dipindah (didaftarkan ulang dari fisik — paket opname awal); dokumen lama tidak diubah.
@@ -94,6 +95,9 @@ async def _retire(step: Dict[str, Any], batch_id: str, sets: Dict[str, Any]) -> 
 
 
 async def _recode(step: Dict[str, Any], batch_id: str, actor: Dict[str, Any], note: str) -> Dict[str, Any]:
+    from services import kode_produk_service as kps
+    if not kps.kode_khusus(step.get("sku")):   # KODE R-5 — lapis kedua (validasi menolak lebih dulu)
+        raise CleanupRowError(mv.GANTI_KODE_BIASA)
     nid, code = new_id("prod"), step["kode_benar"]
     why = f"GANTI_KODE → {code}: {step.get('catatan') or note}"
     peek = await db.products.find_one({"id": step["product_id"]}, {"_id": 0, "variant_key": 1}) or {}

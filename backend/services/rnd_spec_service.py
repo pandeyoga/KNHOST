@@ -417,6 +417,10 @@ async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, A
                            "artikel berkode baru (kode produk dibuat otomatis).")
         if await db.products.find_one({"sku": sku}, {"_id": 0, "id": 1}):
             raise RndError(f"SKU '{sku}' sudah dipakai produk lain. Isi kode SKU yang berbeda.")
+        from services import kode_produk_service as _kps   # KODE (Task 4) — kode lama produk lain bukan SKU baru
+        _lama = await _kps.pemilik_kode_lama(sku)
+        if _lama:
+            raise RndError(_kps.pesan_kode_lama(sku, _lama))
     if cur.get("new_axis_values"):
         await add_axis_values(tid, cur["new_axis_values"], actor_name)   # UAT 24 Okt (P5.3)
     prod = _product_draft(cur, sku, name, payload.get("price") or cur.get("target_price") or 0)

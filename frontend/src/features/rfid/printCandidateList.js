@@ -44,11 +44,12 @@ export function docTitles(rows) {
   return out;
 }
 
-/** Cari satu frasa (huruf besar/kecil diabaikan) di nomor roll, kode/nama produk, lot, atau nomor dokumen asal. */
+/** Cari satu frasa (huruf besar/kecil diabaikan) di nomor roll, kode/nama produk, kode lama yang masih tercetak di label
+ *  (roll "kode berubah"), lot, atau nomor dokumen asal. */
 export function matchesSearch(r, text) {
   const t = String(text || "").trim().replace(/\s+/g, " ").toLowerCase();
   if (!t) return true;
-  return [r.roll_no, r.sku, r.product_name, r.lot, r.source_label]
+  return [r.roll_no, r.sku, r.kode_lama, r.product_name, r.lot, r.source_label]
     .some((v) => String(v || "").replace(/\s+/g, " ").toLowerCase().includes(t));
 }
 

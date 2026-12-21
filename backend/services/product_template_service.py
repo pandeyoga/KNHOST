@@ -571,6 +571,9 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
         candidate_skus = [(f"{prefix}-" + "-".join(o["code"] for o in combo)).upper() for combo in combos]
         existing = {p["sku"]: p for p in await db.products.find(
             {"sku": {"$in": candidate_skus}}, {"_id": 0, "sku": 1, "template_id": 1, "variant_options": 1}).to_list(len(candidate_skus))}
+        lama = await kps.pemilik_kode_lama(candidate_skus)   # KODE (Task 4) — kode lama produk lain bukan SKU baru
+        if lama:
+            raise ValueError(kps.pesan_kode_lama(lama["kode"], lama))
     lifecycle = await rnd_gate.default_new_lifecycle(entity_id)
     created: List[Dict[str, Any]] = []
     skipped: List[str] = []

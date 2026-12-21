@@ -98,7 +98,8 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
                 <p className="text-[#6B6B73]" data-testid="print-rfid-doc-rest">
                   Roll lain dokumen ini tidak ditampilkan: {pv.labelled || 0} sudah berlabel RFID / chip terbukti
                   {pv.in_queue ? ` · ${pv.in_queue} masih di antrean cetak` : ""}.</p>)}
-              {pv.print_count > 0 && <p className="text-[#1B7E3B]">✓ {pv.new_epc} EPC baru dibuat sistem · {pv.write_epc} EPC yang sudah ada ditulis ke chip</p>}
+              {pv.print_count > 0 && <p className="text-[#1B7E3B]">✓ {pv.new_epc} EPC baru dibuat sistem · {pv.write_epc} EPC yang sudah ada ditulis ke chip
+                {pv.text_reprint > 0 && <span data-testid="print-rfid-text-reprint"> · {pv.text_reprint} label teks dicetak ulang (kode produk diganti, EPC tetap)</span>}</p>}
               {(pv.skip_groups || []).map((g) => (
                 <p key={g.code} className="text-[#8C4A00]" data-testid={`print-rfid-skip-${g.code}`}>
                   – {g.count} dilewati: {g.label} ({g.roll_nos.join(", ")}{g.count > g.roll_nos.length ? ", …" : ""}) — {g.reason}</p>))}

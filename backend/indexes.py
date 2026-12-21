@@ -1515,6 +1515,13 @@ KODE_INDEXES: List[Dict[str, Any]] = [
      "partial": {"kode2": {"$type": "string", "$gt": ""}}},
     {"collection": "suppliers", "name": "uq_kode_singkat", "keys": [("kode_singkat", A)], "unique": True,
      "partial": {"kode_singkat": {"$type": "string", "$gt": ""}}},
+    # Task 4 — kode lama produk yang diganti kodenya (alat ganti kode, disimpan HURUF BESAR): satu kode lama hanya milik
+    # satu produk (multikey; parsial = hanya larik berisi teks, produk tanpa kode lama / larik kosong tidak diindeks).
+    {"collection": "products", "name": "uq_kode_lama", "keys": [("kode_lama", A)], "unique": True,
+     "partial": {"kode_lama": {"$type": "string", "$gt": ""}}},
+    # Task 4 — roll yang labelnya masih mencetak kode lama (daftar "Cetak & Verifikasi", `print_state: kode_berubah`).
+    {"collection": "inventory_rolls", "name": "ix_kode_label_cetak_ulang", "keys": [("label_cetak_ulang.kode_baru", A)],
+     "partial": {"label_cetak_ulang.kode_baru": {"$type": "string"}}},
 ]
 
 

@@ -209,6 +209,13 @@ async def save_product(product, *, actor="System", existing=None, entity_id="", 
         if kode_baru:
             doc.update(pts.warisan_kode(parent))
             await pts.tetapkan_kode_varian(parent, [doc])
+        if doc.get("sku") and (not existing or existing.get("sku") != doc.get("sku")):
+            # KODE (Task 4) — kode lama produk yang sudah diganti kodenya tetap menunjuk produk itu (cari/lookup/impor):
+            # tidak boleh lahir lagi sebagai SKU produk lain.
+            from services import kode_produk_service as kps
+            lama = await kps.pemilik_kode_lama(doc["sku"], kecuali_id=doc["id"])
+            if lama:
+                raise HTTPException(409, {"code": "SKU_KODE_LAMA", "message": kps.pesan_kode_lama(doc["sku"], lama)})
         for percobaan in range(3):
             try:
                 if existing:

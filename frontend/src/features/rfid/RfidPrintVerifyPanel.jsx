@@ -344,6 +344,8 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                             <span className="block text-[12px] font-semibold">{r.roll_no} · {r.sku || "—"}
                               {r.print_state === "tag_belum_chip" && <span className="ml-1 rounded bg-[#FFF4E5] px-1 text-[9.5px] font-bold text-[#8C4A00]"
                                 data-testid={`rfid-print-cand-tagged-${r.id}`} title="Roll sudah ber-tag tetapi label RFID-nya belum pernah dicetak — EPC yang ada ditulis ke chip">tag belum dicetak</span>}
+                              {r.print_state === "kode_berubah" && <span className="ml-1 rounded bg-[#E8F0FE] px-1 text-[9.5px] font-bold text-[#0B4BA8]"
+                                data-testid={`rfid-print-cand-kode-${r.id}`} title={`Kode produk diganti — label tertempel masih mencetak kode lama ${r.kode_lama || ""}. Dicetak ulang sebagai label teks (EPC tetap, chip tidak ditulis).`}>kode berubah</span>}
                               {selPos.has(r.id) && <span className="ml-1 text-[10px] font-normal text-[#0058CC]">#{selPos.get(r.id)}</span>}</span>
                             <span className="block truncate text-[11px] text-[#6B6B73]">{r.product_name} — {q(r.length_remaining)} {r.unit} · Lot {r.lot || "—"}</span>
                           </span>

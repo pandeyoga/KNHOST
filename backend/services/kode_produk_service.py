@@ -45,6 +45,15 @@ URUT_MAKS = 999_999
 WARNA_MAKS = 999
 MIGRASI_ID = "kode_produk_master_2026_12_22"
 
+#: R-6 — produk khusus sistem tetap berawalan sendiri (pesanan khusus, BS kiloan): tidak diganti ke format baru.
+AWALAN_KHUSUS = ("MTO-", "BSK-")
+
+
+def kode_khusus(sku: Any) -> bool:
+    """SKU/kode artikel produk khusus sistem (`MTO-…`, `BSK-…`, R-6)?"""
+    return str(sku or "").strip().upper().startswith(AWALAN_KHUSUS)
+
+
 #: Isi awal (migrasi `MIGRASI_ID`): potongan nama PT → kode PT (P-1); kode/nama kategori → kode2 (§5.1).
 PT_AWAL = (("Kanda", "KF"), ("Sukacita", "ST"), ("Cipta Sandang", "CS"))
 KATEGORI_AWAL = {"WOVEN": "WV", "KNITTING": "KN", "PRINTING": "PR"}
@@ -168,6 +177,18 @@ def _rakit(b: Dict[str, str], urut: int) -> str:
     return f"{b['pt']}-{b['kat']}{b['yy']}{urut:06d}-{b['asal']}-{b['sup']}"
 
 
+def rakit_artikel(b: Dict[str, str], urut: int) -> str:
+    """Kode artikel dari bagian `{pt, kat, yy, asal, sup}` + nomor urut (tanpa membaca/menulis apa pun)."""
+    return _rakit(b, urut)
+
+
+async def urut_terakhir(entity_id: str, b: Dict[str, str]) -> int:
+    """Nomor urut artikel TERAKHIR (PT, KAT, YY) TANPA menulis apa pun: penghitung `number_sequences` bila sudah ada,
+    selain itu benih yang akan dipakai `kode_artikel_baru` (urut terbesar kode format-baru yang ada)."""
+    seq = await db.number_sequences.find_one(_kunci_urut(entity_id, b), {"_id": 0, "last_no": 1})
+    return int(seq.get("last_no") or 0) if seq else await _urut_terbesar(b["pt"], b["kat"], b["yy"])
+
+
 async def kode_artikel_baru(*, entity_id: str, kategori: str, asal: str, supplier_id: str, tanggal: Any = None) -> str:
     """Kode artikel berikutnya — MENGONSUMSI satu nomor (`find_one_and_update` `$inc`). Isian kurang → `KodeBelumLengkap`
     / `ValueError` tanpa mengonsumsi nomor."""
@@ -189,9 +210,7 @@ async def pratinjau_kode_artikel(*, entity_id: str, kategori: str, asal: str, su
                                  tanggal: Any = None) -> str:
     """Seperti `kode_artikel_baru` tanpa menulis apa pun (nomor bisa direbut penyimpan lain sebelum disimpan)."""
     b = await _bagian(entity_id, kategori, asal, supplier_id, tanggal)
-    seq = await db.number_sequences.find_one(_kunci_urut(entity_id, b), {"_id": 0, "last_no": 1})
-    last = int(seq.get("last_no") or 0) if seq else await _urut_terbesar(b["pt"], b["kat"], b["yy"])
-    return _rakit(b, last + 1)
+    return _rakit(b, await urut_terakhir(entity_id, b) + 1)
 
 
 # ─── kode varian ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -294,6 +313,29 @@ def cocok_kode_lama(produk: Optional[Dict[str, Any]], teks: str) -> bool:
     dibuang)? Aturan yang sama dengan `kueri_kode_lama`."""
     t = str(teks or "").strip().upper()
     return bool(t) and any(str(k or "").strip().upper() == t for k in (produk or {}).get("kode_lama") or [])
+
+
+async def pemilik_kode_lama(skus: Any, kecuali_id: str = "") -> Optional[Dict[str, Any]]:
+    """Produk LAIN (bukan `kecuali_id`) yang salah satu `kode_lama`-nya sama dengan salah satu `skus` → `{id, sku, name,
+    kode}`; None bila tidak ada. Dipakai jalur SKU baru: kode lama produk yang sudah diganti kodenya tetap menunjuk produk
+    itu (cari/lookup/impor), jadi tidak boleh lahir lagi sebagai SKU produk lain. Hanya membaca."""
+    daftar = sorted({str(s or "").strip().upper() for s in ([skus] if isinstance(skus, str) else skus or [])} - {""})
+    if not daftar:
+        return None
+    q: Dict[str, Any] = {"kode_lama": {"$in": daftar}}
+    if kecuali_id:
+        q["id"] = {"$ne": kecuali_id}
+    p = await db.products.find_one(q, {"_id": 0, "id": 1, "sku": 1, "name": 1, "kode_lama": 1})
+    if not p:
+        return None
+    kode = next((k for k in p.get("kode_lama") or [] if str(k).upper() in daftar), daftar[0])
+    return {"id": p["id"], "sku": p.get("sku", ""), "name": p.get("name", ""), "kode": kode}
+
+
+def pesan_kode_lama(sku: str, pemilik: Dict[str, Any]) -> str:
+    nama = f" ({pemilik['name']})" if pemilik.get("name") else ""
+    return (f"SKU {str(sku).strip().upper()} adalah kode lama produk {pemilik.get('sku')}{nama} yang sudah diganti "
+            "kodenya — kode lama tetap menunjuk produk itu. Pakai kode lain.")
 
 
 # ─── cari bebas produk (`q`) tanpa membocorkan segmen kode yang dirahasiakan (R-11) ────────────────────────────────────

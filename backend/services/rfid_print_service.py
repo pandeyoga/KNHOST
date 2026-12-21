@@ -65,7 +65,9 @@ REPLACE_REASONS = {"damaged": "Tag rusak / tidak terbaca", "lost": "Label/tag hi
 REPRINT_REASONS = {"text_damaged": "Teks label rusak / pudar", "text_lost": "Label teks hilang (chip masih di roll)",
                    "qty_changed": "Isi label berubah (qty/lot)", "other": "Lainnya",
                    # ADAPTASI P4 — cetak ulang sesudah Ubah data roll (ERP/C5): qty, lot, atau grade dikoreksi
-                   "data_changed": "Data roll dikoreksi (qty/lot/grade)"}
+                   "data_changed": "Data roll dikoreksi (qty/lot/grade)",
+                   # KODE (Task 4) — kode produk diganti di tempat ke format baru: label lama mencetak kode lama
+                   "kode_berubah": "Kode produk diganti (format baru)"}
 _JOURNEY_PRINTABLE = [None, "receiving", "received_transit", "tag_printed", "cut_pending_tag"]
 _IDX_DONE = False
 
@@ -342,6 +344,9 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
     if len({r.get("warehouse_id") for r in rolls}) > 1:
         raise HTTPException(status_code=400, detail="Semua roll dalam satu job harus di gudang yang sama")
     decisions = await plan.classify(rolls)
+    kode_ids = await plan.cetak_ulang_kode(rolls, decisions)
+    if kode_ids:   # KODE (Task 4) — label berkode lama di tag aktif: cetak ulang TEKS (EPC tetap), sisanya jalur tag biasa
+        return await _cetak_ulang_kode_lalu_sisa(rolls, decisions, kode_ids, scope_ids, actor_name, source)
     plan_of = {d["roll_id"]: d for d in decisions}
     skipped = [{k: d[k] for k in ("roll_id", "roll_no", "code", "reason")} for d in decisions if d["action"] == "skip"]
     rolls = [r for r in rolls if plan_of[r["id"]]["action"] != "skip"]
@@ -462,6 +467,55 @@ async def create_print_job(roll_ids: List[str], scope_ids: List[str],
     if pr["warning"]:
         out["printer_warning"] = pr["warning"]
     return out
+
+
+async def _cetak_ulang_kode_lalu_sisa(rolls: List[Dict[str, Any]], decisions: List[Dict[str, Any]], kode_ids: set,
+                                      scope_ids: List[str], actor_name: str, source: str) -> Dict[str, Any]:
+    """KODE (Task 4) — permintaan cetak dari "Cetak & Verifikasi" yang memuat roll berlabel kode lama (`kode_ids`): satu
+    job label TEKS untuk roll itu (EPC tetap, chip tidak ditulis), roll lain lewat `create_print_job` seperti biasa.
+    Jawaban = job tag RFID (+ `text_reprint_job` ringkas) atau, bila tidak ada roll lain yang bisa dicetak, job teksnya
+    (+ `skipped` roll lain)."""
+    teks = await create_kode_reprint_job([r for r in rolls if r["id"] in kode_ids], actor_name, source)
+    sisa = [r["id"] for r in rolls if r["id"] not in kode_ids]
+    lain = [{k: d[k] for k in ("roll_id", "roll_no", "code", "reason")} for d in decisions
+            if d["action"] == "skip" and d["roll_id"] not in kode_ids]
+    if not sisa:
+        return teks
+    try:
+        out = await create_print_job(sisa, scope_ids, actor_name, source)
+    except HTTPException as exc:
+        if exc.status_code not in (400, 409):
+            raise
+        teks["skipped"] = lain
+        return teks
+    out["text_reprint_job"] = {"id": teks["id"], "job_number": teks.get("job_number"), "item_count": teks["item_count"]}
+    return out
+
+
+async def create_kode_reprint_job(rolls: List[Dict[str, Any]], actor: str, source: str = "") -> Dict[str, Any]:
+    """KODE (Task 4) — label TEKS pengganti (EPC tetap, tanpa tulis chip; pola `create_text_reprint_job`) untuk roll ber-tag
+    AKTIF yang labelnya mencetak kode produk lama. Pemanggil sudah memeriksa cakupan PT, gudang, & tag aktif
+    (`rfid_print_plan.cetak_ulang_kode`). Isi label = kode produk SEKARANG."""
+    tags = {t["id"]: t async for t in db.rfid_tags.find(
+        {"id": {"$in": [r.get("rfid_tag_id") for r in rolls]}, "status": "active"}, {"_id": 0})}
+    prods, pts = await label_context(rolls)
+    items = []
+    for r in rolls:
+        tag, p = tags[r["rfid_tag_id"]], prods.get(r.get("product_id")) or {}
+        it = _new_item("text_reprint", r, tag=tag, product_name=p.get("name", "") or tag.get("product_name", ""),
+                       sku=p.get("sku", "") or tag.get("sku", ""), product=prods.get(r.get("product_id")),
+                       pt_code=pts.get(r.get("owner_entity_id"), ""))
+        it["tag_id"] = None   # tidak menulis/mengaktifkan tag apa pun
+        it["display_tag_id"] = tag["id"]
+        it["seq"] = len(items) + 1
+        items.append(it)
+    catatan = "Kode produk diganti ke format baru — label lama mencetak kode lama"
+    job = await _new_job("text_reprint", items, rolls[0].get("warehouse_id"), rolls[0].get("owner_entity_id"), actor,
+                         source=source or "text_reprint", extra={"reason_code": "kode_berubah", "reason_note": catatan})
+    for it in items:
+        await tag_event(it["roll_id"], it["display_tag_id"], it.get("epc"), "text_reprint_requested", by=actor,
+                        reason="kode_berubah", note=catatan, job_id=job["id"], item_id=it["item_id"])
+    return safe_doc(job)
 
 
 # ─── I-1 (review A–D) — reservasi tag per job cetak ─────────────────────────────
@@ -826,6 +880,20 @@ async def record_label_prints(items: List[Dict[str, Any]], *, kind: str, channel
     return out
 
 
+async def padam_tanda_kode_lama(items: List[Dict[str, Any]]) -> int:
+    """KODE (Task 4) — label TERKONFIRMASI tercetak yang memuat kode produk BARU → tanda roll "label mencetak kode lama"
+    (`inventory_rolls.label_cetak_ulang`) padam. CAS per roll pada kode baru yang sama: label dari job yang dibuat sebelum
+    kode diganti (isi label = kode lama) tidak memadamkan tanda; idempoten."""
+    n = 0
+    for it in items:
+        kode = str((it.get("label") or {}).get("sku") or it.get("sku") or "")
+        if kode and it.get("roll_id"):
+            r = await db.inventory_rolls.update_one({"id": it["roll_id"], "label_cetak_ulang.kode_baru": kode},
+                                                    {"$unset": {"label_cetak_ulang": ""}})
+            n += r.modified_count
+    return n
+
+
 async def roll_print_history(roll: Dict[str, Any]) -> Dict[str, Any]:
     rows = await db.roll_label_prints.find({"roll_id": roll["id"]}, {"_id": 0}).sort("at", -1).to_list(200)
     tag = await db.rfid_tags.find_one({"id": roll.get("rfid_tag_id")}, {"_id": 0, "epc": 1, "status": 1})         if roll.get("rfid_tag_id") else None
@@ -841,10 +909,12 @@ async def roll_print_history(roll: Dict[str, Any]) -> Dict[str, Any]:
 def label_changes(last: Optional[Dict[str, Any]], roll: Dict[str, Any]) -> List[str]:
     """SATU penentu "label perlu dicetak ulang": isi yang berbeda antara cetakan terakhir dan data roll sekarang —
     `qty`, `lot` (baris LOT = `roll_lot_text`), `grade`. Cetakan lama tanpa lot/grade tercatat hanya dibandingkan qty.
-    Belum pernah dicetak → [] (tidak ada label untuk diganti)."""
+    Belum pernah dicetak → [] (tidak ada label untuk diganti). KODE (Task 4) — `kode`: produk roll diganti kodenya di
+    tempat dan label yang tertempel masih mencetak kode lama (`label_cetak_ulang`, dipadamkan saat label berkode baru
+    terkonfirmasi tercetak — `padam_tanda_kode_lama`)."""
+    beda = ["kode"] if (roll.get("label_cetak_ulang") or {}).get("kode_baru") else []
     if not last:
-        return []
-    beda = []
+        return beda
     if abs(float(last.get("qty") or 0) - float(roll.get("length_remaining") or 0)) > 1e-6:
         beda.append("qty")
     if last.get("lot_text") and last["lot_text"] != roll_lot_text(roll):
@@ -886,6 +956,7 @@ async def roll_tag_history(roll: Dict[str, Any]) -> Dict[str, Any]:
 async def _item_effects(job: Dict[str, Any], items: List[Dict[str, Any]]) -> None:
     actor = job.get("printed_by") or job.get("created_by", "")
     await record_label_prints(items, kind=job.get("kind", "rfid_tag"), channel="print_queue", actor_name=actor, job=job)
+    await padam_tanda_kode_lama(items)   # KODE (Task 4) — label berkode baru terkonfirmasi (tag maupun teks)
     if job.get("kind") not in RFID_WRITE_KINDS:
         return
     # I-2 (review A–D) — penanda di tag: label RFID tag ini pernah terkonfirmasi tercetak (juga tandai tercetak manual) —

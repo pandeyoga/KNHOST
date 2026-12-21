@@ -153,7 +153,8 @@ export function c5StepText(job) {
     + (v ? ` Progres C5: ${v.read} / ${v.expected} terbaca.` : "");
 }
 
-export const PRINT_ACTION = { new_epc: "EPC baru", write_epc: "EPC yang ada ditulis" };
+export const PRINT_ACTION = { new_epc: "EPC baru", write_epc: "EPC yang ada ditulis",
+  text_reprint: "Cetak ulang teks (kode baru)" };   // KODE Task 4 — kode produk diganti, EPC tetap
 
 export function ageText(iso, now = Date.now()) {
   if (!iso) return "belum pernah";

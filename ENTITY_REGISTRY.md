@@ -225,6 +225,11 @@ Key Fields:
                       Dicari PERSIS (teks dibandingkan huruf besar; `kode_produk_service.kueri_kode_lama`/`cocok_kode_lama`) oleh GET /products?q=, /inventory/rolls?q=, /inventory/roll-groups?q=, katalog Daftar
                       Awal C5, lookup C5 (404 menyebut produknya), impor barang pemasok & dataset klien → hasil cari memuat
                       `ditemukan_lewat: "kode_lama"` (jawaban saja, tidak disimpan). Kode lama di dokumen historis tetap teks.
+                      Indeks UNIK multikey parsial `uq_kode_lama` (satu kode lama milik satu produk). Jalur SKU baru
+                      (save_product, ACC R&D induk lama, generate induk lama, GANTI_KODE khusus) menolak SKU yang menjadi
+                      kode lama produk lain (409 `SKU_KODE_LAMA`).
+  ganti_kode  object? KODE Task 4 — jejak alat ganti kode {batch, at, kode_lama, selesai, selesai_at} (selesai=false = berhenti
+                      di tengah → dilanjutkan jalan berikutnya). Induk: + peta_warna [{warna, nomor}].
   # KODE (R-11) — cari bebas `q` (produk, roll, katalog C5) dicocokkan pada SKU SEPERTI TERLIHAT pelaku
   #   (`kode_produk_service.cocok_cari_produk`): sales tidak bisa menyaring asal/pemasok lewat `-I-`/`-ABC-`; cabang lot/grade
   #   cari roll dilewati bagi peran tanpa visibilitasnya.
@@ -238,6 +243,14 @@ Key Fields:
   #   409 IDENTITAS_KODE_TERKUNCI; pemasok lain = induk baru); nomor_warna_terakhir (penghitung nomor warna, $inc atomik);
   #   sumbu hanya color & grade (400 SUMBU_TIDAK_DIDUKUNG). Induk format lama (KNWVN…, TMP-…) tetap sampai diganti kodenya.
   #   GET /api/product-templates/kode-pratinjau?pt=&kategori=&asal=&supplier_id= → {kode, lengkap, kurang[{bagian,pesan}]}.
+  #   KODE Task 4 — ganti kode produk LAMA di tempat (services/kode_migrasi_service.py, scripts/ganti_kode_produk.py
+  #   --rencana | --terapkan --rencana FILE --backup-ok): product_id tetap; induk diberi sku_prefix baru, kode_lama[]
+  #   (kode artikel lama), pt_pendaftar, category, origin, supplier_id/supplier, sumbu color/grade saja,
+  #   nomor_warna_terakhir, ganti_kode; varian sku baru + kode_lama[] + nomor_warna, pilihan varian color/grade saja; salinan
+  #   SKU (rfid_tags, inventory_lots, entity_prices, customer_prices, supplier_items, supplier_price_lists,
+  #   special_orders.linked_product_sku, md_specs.product_sku, base_fabric_sku_prefix/base_fabric_alts) ikut; dokumen
+  #   historis tidak. Aturan 8 Nov "SKU tidak diubah" dikecualikan hanya untuk alat ini (P-5). GANTI_KODE lembar perbaikan
+  #   master kini hanya untuk produk khusus MTO-/BSK- (R-5).
   # BSK (BS kiloan, 17 Des 2026):
   bs_kiloan   bool    true = jenis BS kiloan (satuan kg, grade BS, stage remnant, kategori "BS Kiloan"); "BS Kiloan Campur" (SKU BSK-CAMPUR)
               dipastikan ada saat start (bs_karung.pastikan_jenis_bawaan). Harga per kg = Daftar Harga PT yang ada
@@ -2489,6 +2502,11 @@ Key Fields:
   defects          list     profil cacat; P0-4 free-text atau 6.2 [{point_value 1..4, count, note}]
   inspection       object?  Fase 6.2 — {points, grade, defects[], gsm_actual?, width_actual?, thresholds, inspected_by, inspected_at}
   rfid_tag_id      string?  FK → rfid_tags (Fase 5)
+  label_cetak_ulang object? KODE Task 4 — {sebab "kode_produk_diganti", kode_lama, kode_baru, batch, at}: label tertempel masih
+                            mencetak kode produk LAMA (alat ganti kode). Roll ber-tag aktif masuk daftar Cetak & Verifikasi
+                            (`/rfid/print-candidates` `print_state: "kode_berubah"`; cetak → job `text_reprint` alasan
+                            `kode_berubah`, EPC tetap); `label_changes` memuat "kode". Padam saat label berkode baru terkonfirmasi
+                            tercetak (`rfid_print_service.padam_tanda_kode_lama`). Indeks parsial `ix_kode_label_cetak_ulang`.
   is_remnant       bool     true bila roll = sisa potongan (barang sisa; BUKAN BS = barang sortir)
   created_at, updated_at, created_by, created_by_name
 

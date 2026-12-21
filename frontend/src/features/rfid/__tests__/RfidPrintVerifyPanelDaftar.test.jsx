@@ -286,3 +286,17 @@ test("asal job: satu dokumen → kunci dokumen di pratinjau & pembuatan job; cam
   await flush();
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs/preview", { roll_ids: ["r4"], source: "rfid_screen" });
 });
+
+test("KODE Task 4 — roll berlabel kode lama: tanda 'kode berubah' & bisa dicari dengan kode lama di label", async () => {
+  const kode = { id: "k1", roll_no: "RL-020", product_id: "p3", sku: "KF-WV26000001-L-ABC-001", product_name: "KAIN BARU",
+    kode_lama: "KNWVN0012-L-NVYX-XA-XX-XX", lot: "LOT 2", length_remaining: 40, unit: "yard", print_state: "kode_berubah",
+    ...NONE };
+  rute({ tagged: [...TAGGED, kode] });
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  const tanda = $("rfid-print-cand-kode-k1");
+  expect(tanda.textContent).toBe("kode berubah");
+  expect(tanda.getAttribute("title")).toContain("KNWVN0012-L-NVYX-XA-XX-XX");
+  expect($("rfid-print-cand-kode-t1")).toBeNull();
+  await ketik($("rfid-print-search"), "knwvn0012-l-nvyx");
+  expect(shown()).toEqual(["k1"]);
+});
