@@ -141,6 +141,10 @@ KINDS_LIST: List[Dict[str, Any]] = [
     # sisipan tahun-bulan tanggal dokumen, ulang tiap bulan (pola BKK/BKM). Cara per PT bisa dipilih grup di Penomoran.
     _k("bmm", "Barang masuk manual", "Gudang", "manual_receipts", "number", "BMM-", width=4, scope=_B,
        date_token="YYMM", reset="bulanan"),
+    # ADAPTASI P1b — Barang Keluar Manual: `BKL-YYMM-####` (bukan `BKM-`: sudah dipakai Bukti Kas Masuk `bkm`), bentuk
+    # dan cara sama dengan BMM.
+    _k("manual_issue", "Barang keluar manual", "Gudang", "manual_issues", "number", "BKL-", width=4, scope=_B,
+       date_token="YYMM", reset="bulanan"),
     # ── Antar-PT ───────────────────────────────────────────────────────────────────────────────────────────────────
     _k("ic", "Transaksi antar-PT", "Antar-PT", "interco_transactions", "number", "IC-"),
     _k("ics", "Pelunasan antar-PT", "Antar-PT", "interco_settlements", "number", "ICS-"),

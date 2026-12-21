@@ -32,6 +32,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Inventory Roll *(IMPLEMENTED Fase 0.5)* | `inventory_rolls` | `routers/inventory.py`, `services/roll_service.py` | `RollPayload` | `InventoryStockView`, `SalesPortal` |
 | Inventory Movement | `inventory_movements` | `routers/inventory.py` | — | `InventoryStockView` (tab Ledger) |
 | Barang Masuk Manual *(ADAPTASI P1a)* | `manual_receipts` | `routers/manual_receipt.py`, `services/manual_receipt_service.py` | `BmmIn`, `BatalIn` | (layar Operasi Gudang › Barang Masuk Manual — ADAPTASI Task 3) |
+| Barang Keluar Manual *(ADAPTASI P1b)* | `manual_issues` | `routers/manual_issue.py`, `services/manual_issue_service.py` (mesin posting bersama `services/doc_posting_claim.py`) | `BklIn`, `BatalIn` | (layar Operasi Gudang › Barang Keluar Manual — ADAPTASI Task 3) |
 | WMS Task | `wms_tasks` | `routers/wms.py` | `WMSTaskCreate` | `ScannerTaskPanel` |
 | Inbound Task | `wms_tasks` *(flow_type=inbound)* | `routers/inbound_receiving.py` | — | `InboundScanInterface` |
 | Outbound Task | `wms_tasks` *(flow_type=outbound)* | `routers/outbound_picking.py` | — | `OutboundScanInterface` |
@@ -2529,6 +2530,36 @@ Izin:        tulis = inventory.manual_in (hanya saat inventory.mode_adaptasi PT 
 Cetak:       sumber label RFID `manual_receipt:<id>` (rfid_print_plan; urutan roll_ids; source_label = nomor)
 ⚠️ Tanpa jurnal (A-1): tidak memanggil gl_service. HPP kosong dilengkapi lewat PATCH /inventory/rolls/{id}/opening-cost.
 ⚠️ Hanya barang BARU DATANG (B-1) — stok yang sudah di rak lewat Pendaftaran awal.
+```
+
+### manual_issues  [ADAPTASI P1b — Barang Keluar Manual (`BKL-`), mode adaptasi inventory]
+```
+Collection:  manual_issues        Prefix: bkl_   Nomor: BKL-YYMM-#### (jenis `manual_issue`, deret bersama, sisipan = bulan
+             tanggal dokumen, ulang bulanan — `BKM-` sudah dipakai Bukti Kas Masuk)
+Router:      routers/manual_issue.py — /api/inventory/manual-issues (POST buat draf, GET daftar, GET /roll-lookup?code=,
+             GET /{id}, PUT /{id}, POST /{id}/post, POST /{id}/cancel); surat jalan GET /api/pdf/render/manual_issue/{id}
+Service:     services/manual_issue_service.py (periksa, kerja keluar, kompensasi) + mesin posting bersama
+             services/doc_posting_claim.py (klaim CAS + token, detak, ambil alih, kompensasi terlindung — juga dipakai BMM)
+Fields:      id · number · entity_id · warehouse_id · date (≤ hari ini) · tujuan (kode `inventory.tujuan_keluar_manual`) ·
+             tujuan_label · status_akhir delivered | consumed · recipient_name · customer_id · vehicle · driver · note
+             (wajib bila tujuan menuntut) · status draft | posting | posted | cancelled · lines[{line_id, roll_id, qty | null
+             (kosong / ≥ panjang = utuh)}] · line_count · issued[{roll_id, roll_no, qty, unit, status_akhir, child_of | null}]
+             · parents_needing_label [roll induk yang dipotong — label perlu cetak ulang] · total_rolls · total_qty ·
+             created_by · updated_by · posted_by · posted_at · adaptasi: true · error · cancelled_* · selama `posting`:
+             posting_token · posting_started_at · posting_beat_at · posting_by · posting_failed · rolls_tertahan ·
+             posting_reclaimed
+Roll:        reserve_specific_rolls(ref {type manual_issue, id, number}, qty_places=4; potong = anak keluar, induk tetap) →
+             SATU roll_state.transition reserved → delivered | consumed (B-4; extra manual_issue{…}, delivered_at /
+             consumed_at, consumed_ref). Tag RFID tidak diubah (sama dengan kirim SO). Kompensasi potongan: panjang anak
+             kembali ke induk (`merged_children` di induk, idempoten) lalu anak dihapus.
+Mutasi:      manual_issue (−qty) per roll yang keluar lewat record_movement, id tetap per (dokumen, roll); adaptasi true,
+             from_warehouse_id/from_bin_id/from_bin_code, reason = tujuan · keterangan, extra tujuan/recipient_name. Induk
+             yang dipotong tanpa mutasi (Σ mutasi = Σ roll fisik).
+Index:       ix_adp_bkl_status (entity_id, status, date) · ix_adp_bkl_number UNIK (number) · id unik
+Izin:        tulis = inventory.manual_out (hanya saat inventory.mode_adaptasi PT menyala) · baca = inventory.view ·
+             kontrol dua orang `kontrol.barang_keluar_manual.min_orang` ("2" → pembuat/pengubah draf ≠ pemosting)
+⚠️ Tanpa jurnal (A-1). Roll yang dicadangkan dokumen lain ditolak dengan nama dokumennya. Gerbang U300 tidak diubah:
+   roll `delivered`/`consumed` yang melintas gerbang keluar dinilai "sudah keluar" (keputusan gerbang = spec §9).
 ```
 
 ### system_settings  [Fase 1A IMPLEMENTED — Configuration Foundation]

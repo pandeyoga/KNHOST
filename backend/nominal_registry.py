@@ -637,6 +637,7 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
     "credit_note": ("harga_jual", "piutang"), "penalty": ("piutang",), "journal_entry": ("laporan_keuangan",),
     "fund_transfer": ("kas_bank",), "payment_plan": ("harga_jual", "piutang"),
     "cash_voucher_out": ("kas_bank",), "cash_voucher_in": ("kas_bank",),   # G5-C (BK-1) — BKK/BKM
+    "manual_issue": None,   # ADAPTASI P1b — surat jalan Barang Keluar Manual (tanpa harga, seperti `shipment`)
 }
 #: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
 CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}

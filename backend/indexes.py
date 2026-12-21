@@ -1483,10 +1483,16 @@ RFID_AB_INDEXES: List[Dict[str, Any]] = [
 # PT/status/tanggal dan nomor UNIK (koleksi baru → data lama tidak kembar); `id` unik lewat `ensure_id_indexes` (dibuka per
 # id di setiap aksi). Roll per dokumen memakai indeks rujukan roll `acquired.ref_id` yang sudah ada (`ROLL_REF_FIELDS`).
 ID_INDEX_COLLECTIONS_MORE.append("manual_receipts")
+ID_INDEX_COLLECTIONS_MORE.append("manual_issues")   # ADAPTASI P1b — Barang Keluar Manual (`BKL-`)
 ADP_INDEXES: List[Dict[str, Any]] = [
     {"collection": "manual_receipts", "name": "ix_adp_bmm_status",
      "keys": [("entity_id", A), ("status", A), ("date", D)]},
     {"collection": "manual_receipts", "name": "ix_adp_bmm_number", "keys": [("number", A)], "unique": True,
+     "partial": {"number": {"$type": "string", "$gt": ""}}},
+    # ADAPTASI P1b — Barang Keluar Manual (`manual_issues`, `BKL-`; awalan nama indeks mengikuti nomornya).
+    {"collection": "manual_issues", "name": "ix_adp_bkl_status",
+     "keys": [("entity_id", A), ("status", A), ("date", D)]},
+    {"collection": "manual_issues", "name": "ix_adp_bkl_number", "keys": [("number", A)], "unique": True,
      "partial": {"number": {"$type": "string", "$gt": ""}}},
 ]
 

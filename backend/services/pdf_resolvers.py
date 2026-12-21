@@ -1081,6 +1081,92 @@ async def resolve_shipment(doc, db):
     }
 
 
+# ── ADAPTASI P1b — Surat Jalan Barang Keluar Manual (BKL, K-75): tata letak SAMA dengan Surat Jalan per muatan ──────
+# (`resolve_shipment`: ringkasan per barang + lampiran Daftar Kemasan per `LAMPIRAN_BARIS` roll, ketentuan SJ, tiga tanda
+# tangan), tanpa harga. Isi = roll yang benar-benar keluar (`issued`); dokumen belum diposting dicetak bertanda DRAF dari
+# baris rencana supaya tidak dipakai sebagai surat jalan sah.
+async def resolve_manual_issue(doc, db):
+    posted = doc.get("status") == "posted"
+    src = (doc.get("issued") or []) if posted else [{"roll_id": ln.get("roll_id"), "qty": ln.get("qty")}
+                                                    for ln in doc.get("lines") or []]
+    ids = [x.get("roll_id") for x in src if x.get("roll_id")]
+    rolls = {r["id"]: r for r in await db.inventory_rolls.find({"id": {"$in": ids}}, {
+        "_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "dye_lot": 1, "grade": 1, "length_remaining": 1,
+        "unit": 1, "weight_kg": 1}).to_list(len(ids) + 1)} if ids else {}
+    pids = sorted({r.get("product_id") for r in rolls.values() if r.get("product_id")})
+    prods = {p["id"]: p for p in await db.products.find({"id": {"$in": pids}}, {
+        "_id": 0, "id": 1, "name": 1, "sku": 1, "color": 1}).to_list(len(pids) + 1)} if pids else {}
+    rows_src, per_prod = [], {}
+    for x in src:
+        r = rolls.get(x.get("roll_id")) or {}
+        p = prods.get(r.get("product_id")) or {}
+        qty = x.get("qty")
+        length = float(qty) if qty is not None and (posted or float(qty) < float(r.get("length_remaining") or 0)) \
+            else float(r.get("length_remaining") or 0)
+        unit = x.get("unit") or r.get("unit") or ""
+        rows_src.append({"roll_no": x.get("roll_no") or r.get("roll_no") or "-", "sku": p.get("sku") or "",
+                         "product_name": p.get("name") or "", "color": p.get("color") or "",
+                         "lot": r.get("dye_lot") or r.get("lot") or "", "grade": r.get("grade") or "", "length": length,
+                         "unit": unit, "weight_kg": r.get("weight_kg") if x.get("child_of") is None else None})
+        g = per_prod.setdefault(r.get("product_id") or "-", {"product_name": p.get("name") or "-", "sku": p.get("sku") or "",
+                                                             "color": p.get("color") or "", "qty": 0.0, "rolls": 0,
+                                                             "unit": unit})
+        g["qty"] += length
+        g["rolls"] += 1
+    items = [{"no": i, "nama": g["product_name"], "warna": g["color"] or "-", "kode": g["sku"] or "-",
+              "rolls": _rolls_cell(g["rolls"]), "jumlah": f"{fmt_num(g['qty'])} {g['unit']}".strip()}
+             for i, g in enumerate(per_prod.values(), 1)]
+    number = doc.get("number") or doc.get("id")
+    has_grade = any(r["grade"] for r in rows_src)
+    has_kg = any(r["weight_kg"] for r in rows_src)
+    cols = ([_col("no", "No", "num"), _col("roll", "No. Roll", "ctr"), _col("kode", "Kode Brg"), _col("nama", "Nama Kain"),
+             _col("warna", "Warna"), _col("lot", "Lot", "ctr")]
+            + ([_col("grade", "Grade", "ctr")] if has_grade else [])
+            + [_col("panjang", "Panjang", "num")] + ([_col("kg", "Berat (kg)", "num")] if has_kg else []))
+    rows = [{"no": i, "roll": r["roll_no"], "kode": r["sku"] or "-", "nama": r["product_name"] or "-",
+             "warna": r["color"] or "-", "lot": r["lot"] or "-", "grade": r["grade"] or "-",
+             "panjang": f"{fmt_num(r['length'])} {r['unit']}".strip(),
+             "kg": fmt_num(r["weight_kg"]) if r["weight_kg"] else "-"} for i, r in enumerate(rows_src, 1)]
+    pages = max(1, -(-len(rows) // LAMPIRAN_BARIS)) if rows else 0
+    appendix = [{"title": f"Lampiran {k + 1}/{pages} · Daftar Kemasan {number}",
+                 "subtitle": f"Roll {part[0]['no']}–{part[-1]['no']} dari {len(rows)} · {doc.get('tujuan_label') or '-'}",
+                 "columns": cols, "items": part}
+                for k in range(pages) for part in [rows[k * LAMPIRAN_BARIS:(k + 1) * LAMPIRAN_BARIS]]]
+    wh = await db.warehouses.find_one({"id": doc.get("warehouse_id")}, {"_id": 0, "name": 1}) or {}
+    cust = await db.customers.find_one({"id": doc.get("customer_id")}, {"_id": 0, "name": 1, "address": 1, "phone": 1,
+                                                                       "shipping_address": 1}) \
+        if doc.get("customer_id") else None
+    angkut = " · ".join(x for x in (doc.get("vehicle"), doc.get("driver")) if x) or "-"
+    return {
+        "title": "Surat Jalan" if posted else "Surat Jalan (DRAF — belum diposting, bukan surat jalan sah)",
+        "number": number, "date": fmt_date(doc.get("date") or doc.get("posted_at") or doc.get("created_at")),
+        "status": None,   # sama dengan SJ penjualan: isi yang ditandatangani tidak berubah karena status
+        "party_to": {"title": "Kepada Yth", "name": doc.get("recipient_name") or (cust or {}).get("name") or "-",
+                     "address": fmt_address((cust or {}).get("shipping_address") or (cust or {}).get("address")),
+                     "phone": (cust or {}).get("phone", "")},
+        "meta": [{"label": "Dokumen", "value": f"Barang Keluar Manual {number}"},
+                 {"label": "Tujuan", "value": doc.get("tujuan_label") or doc.get("tujuan") or "-"},
+                 {"label": "Gudang Asal", "value": wh.get("name") or "-"},
+                 {"label": "Kendaraan / Sopir", "value": angkut},
+                 {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages else "-")},
+                 {"label": "Keterangan", "value": doc.get("note") or "-"},
+                 {"label": "Dicetak", "value": fmt_now(seconds=True)}],
+        "columns": [_col("no", "No", "num"), _col("nama", "Nama Kain"), _col("warna", "Warna"), _col("kode", "Kode Brg"),
+                    _col_rolls(), _col("jumlah", "Jumlah", "num")],
+        "items": items,
+        "totals": [{"label": "Total Roll", "value": _sum_rolls([g["rolls"] for g in per_prod.values()])},
+                   {"label": "Total Kuantitas", "value": " · ".join(
+                       f"{fmt_num(sum(g['qty'] for g in per_prod.values() if g['unit'] == u))} {u}".strip()
+                       for u in dict.fromkeys(g["unit"] for g in per_prod.values())) or "-", "strong": True}],
+        "notes": _KETENTUAN_SJ,
+        "signatures": [{"label": "Dikirim Oleh", "role": "Gudang", "name": (doc.get("posted_by") or {}).get("name") or ""},
+                       {"label": "Pengemudi", "role": "Sopir", "name": doc.get("driver") or ""},
+                       {"label": "Diterima Oleh", "role": "Penerima", "name": ""}],
+        "appendix": appendix,
+        "_amount": 0,
+    }
+
+
 # ── G1-E (SJ-2) — Manifest Kendaraan: dokumen resmi satu truk (dulu hanya cetak layar peramban, gap G9) ──────────────
 async def resolve_delivery_manifest(doc, db):
     from services.trip_service import manifest
@@ -1888,6 +1974,10 @@ DOC_REGISTRY = {
                                    "gudang_asal": _tok("Gudang asal", "Gudang Asal"),
                                    "ekspedisi": _tok("Kendaraan / ekspedisi pengangkut", "Kendaraan / Pengangkut")}},
     # G1-E (SJ-2) — manifest satu kendaraan (nomor LG, semua SJ + roll), ditandatangani gudang & sopir.
+    # ADAPTASI P1b — surat jalan + daftar kemasan Barang Keluar Manual (BKL; tata letak SJ per muatan, tanpa harga). Izin
+    # lihat = `inventory.view` (pintu rincian BKL).
+    "manual_issue":    {"label": "Surat Jalan Barang Keluar Manual", "collection": "manual_issues", "module": "inventory",
+                        "esignable": False, "resolver": resolve_manual_issue},
     "delivery_manifest": {"label": "Manifest Kendaraan", "collection": "logistics_deliveries", "module": "logistics", "esignable": True, "resolver": resolve_delivery_manifest,
                           "tokens": {"ekspedisi": _tok("Ekspedisi (mode ekspedisi)", "Ekspedisi"),
                                      "kendaraan": _tok("Plat kendaraan (mode armada sendiri)", "Kendaraan"),

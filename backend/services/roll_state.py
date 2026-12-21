@@ -78,8 +78,9 @@ ROLL_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
     # (produksi, sample, opname) · retur beli (keluar / dikunci karantina selama RMA) · potongan cutloss dibuang
     "available": ("reserved", "in_transit_transfer", "hold", "wip", "subcon", "blocked", "consumed",
                   "returned_supplier", "quarantine", "damaged"),
-    # lepas · SO disetujui · kirim SJ · transfer antar-gudang dikirim · opname
-    "reserved": ("available", "committed", "in_transit_sales", "in_transit_transfer", "consumed"),
+    # lepas · SO disetujui · kirim SJ · transfer antar-gudang dikirim · opname · ADAPTASI P1b posting BKL (keluar tanpa
+    # SO: tujuan pihak luar → `delivered`, internal/rusak → `consumed`; `manual_issue_service.post`)
+    "reserved": ("available", "committed", "in_transit_sales", "in_transit_transfer", "consumed", "delivered"),
     "committed": ("available", "in_transit_sales", "in_transit_transfer", "consumed"),
     # `picked`/`packed` = ember saldo yang tidak pernah ditulis kode (data acuan 0) — keluar hanya lewat kirim/lepas/opname
     "picked": ("available", "in_transit_sales", "consumed"),

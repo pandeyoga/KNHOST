@@ -1764,15 +1764,17 @@ async def deliver_order_rolls(order_id: str) -> int:
 
 # ── Inter-company ownership transfer (Sub-fase 1.5, KN_15 §7 + D3) ────────────
 
-def _split_roll_for_ref(roll: Dict[str, Any], take: float, ref: Dict[str, Any]) -> Dict[str, Any]:
+def _split_roll_for_ref(roll: Dict[str, Any], take: float, ref: Dict[str, Any],
+                        qty_places: int = 2) -> Dict[str, Any]:
     """Bangun child-roll reserved sebesar `take` dengan reserved_ref generik (mis. transfer).
-    (Caller wajib meng-update parent length & insert child — lihat reserve_rolls_for_transfer.)"""
+    (Caller wajib meng-update parent length & insert child — lihat reserve_rolls_for_transfer.)
+    ADAPTASI P1b — `qty_places` (bawaan 2 = perilaku lama) mengikuti `reserve_specific_rolls(qty_places=…)`."""
     child = dict(roll)
     child.pop("_id", None)
     child.update({
         "id": new_id("roll"),
-        "length_initial": round(take, 2),
-        "length_remaining": round(take, 2),
+        "length_initial": round(take, qty_places),
+        "length_remaining": round(take, qty_places),
         "status": "reserved",
         "reserved_ref": ref,
         "is_remnant": False,
@@ -2567,12 +2569,16 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
 
 
 async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str, Any],
-                                 product_id: str = "") -> List[Dict[str, Any]]:
+                                 product_id: str = "", qty_places: int = 2) -> List[Dict[str, Any]]:
     """Reservasi EKSAK roll sesuai daftar [{roll_id, take_qty}] dgn reserved_ref generik.
     - take_qty >= length_remaining → reserve roll UTUH.
     - take_qty < length_remaining  → CUT: split roll, child sebesar take_qty di-reserve.
     Atomic per roll; rollback (lepas semua ref ini) bila ada yang gagal. Raise 409/400 jelas.
-    Mengembalikan daftar roll ter-reserve (dokumen child untuk cut)."""
+    Mengembalikan daftar roll ter-reserve (dokumen child untuk cut).
+
+    ADAPTASI P1b — `qty_places` = desimal panjang roll untuk pembulatan take/sisa/induk/anak (bawaan 2 = perilaku lama
+    semua pemanggil). Barang Keluar Manual memakai 4 (roll BMM disimpan 4 desimal, mis. 50,292 m): induk + anak = panjang
+    asal persis, tanpa susut pembulatan."""
     reserved: List[Dict[str, Any]] = []
     segments = set()
     mine: List[Dict[str, Any]] = []   # FIX-3b (POT-05) — jejak yang DIBUAT panggilan ini (untuk rollback sempit)
@@ -2589,8 +2595,8 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no', rid)} bukan milik produk ini.")
             if roll.get("status") != "available":
                 raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no', rid)} sudah tidak tersedia.")
-            rlen = round(float(roll.get("length_remaining", 0) or 0), 2)
-            take = round(float(take_raw or 0), 2)
+            rlen = round(float(roll.get("length_remaining", 0) or 0), qty_places)
+            take = round(float(take_raw or 0), qty_places)
             has_rsv = float(roll.get("length_reserved") or 0) > 0
             if ref.get("type") == "sales_order" and (has_rsv or (0 < take < rlen - 0.01)):
                 # WM-02 — beli sebagian roll (atau roll yang sudah dipesan sebagian) = reservasi
@@ -2632,14 +2638,14 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 # CUT: kurangi parent + buat child reserved sebesar take (atomic pada parent)
                 upd = await db.inventory_rolls.find_one_and_update(
                     {"id": rid, "status": "available", "length_reserved": NO_LENGTH_RESERVED, "active_movement": None, "length_remaining": {"$gte": take}},
-                    {"$set": {"length_remaining": round(rlen - take, 2),
-                              "length_initial": round(float(roll.get("length_initial", rlen)) - take, 2),
+                    {"$set": {"length_remaining": round(rlen - take, qty_places),
+                              "length_initial": round(float(roll.get("length_initial", rlen)) - take, qty_places),
                               "updated_at": now_iso()}},
                     projection={"_id": 0}, return_document=ReturnDocument.AFTER,
                 )
                 if not upd:
                     raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no', rid)} keburu berubah. Coba lagi.")
-                child = _split_roll_for_ref(roll, take, ref)
+                child = _split_roll_for_ref(roll, take, ref, qty_places)
                 child = await insert_child_roll(child, roll)
                 mine.append({"kind": "whole", "roll_id": child["id"]})
                 reserved.append(child)

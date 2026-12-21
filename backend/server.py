@@ -463,6 +463,8 @@ app.include_router(_return_claims.router)
 # ADAPTASI — mode adaptasi inventory (stok tanpa PO/SO)
 from routers import manual_receipt as _manual_receipt  # noqa: E402 — ADAPTASI P1a Barang Masuk Manual (BMM)
 app.include_router(_manual_receipt.router)
+from routers import manual_issue as _manual_issue  # noqa: E402 — ADAPTASI P1b Barang Keluar Manual (BKL)
+app.include_router(_manual_issue.router)
 
 
 @app.get("/api/")
