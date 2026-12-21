@@ -30,7 +30,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Invoice | `invoices` | `routers/invoices.py` | `PaymentSimulationCreate` | `DocumentsView` |
 | Inventory Balance | `inventory_balances` | `routers/inventory.py` | — | `InventoryStockView` |
 | Inventory Roll *(IMPLEMENTED Fase 0.5)* | `inventory_rolls` | `routers/inventory.py`, `services/roll_service.py` | `RollPayload` | `InventoryStockView`, `SalesPortal` |
-| Inventory Movement | `inventory_movements` | `routers/inventory.py` | — | `InventoryStockView` (tab Ledger) |
+| Inventory Movement | `inventory_movements` | `routers/inventory.py`, `routers/movement_report.py` | — | `InventoryStockView` (tab Mutasi = `MovementReport`, Kartu Stok = `StockCardPanel`) |
 | Barang Masuk Manual *(ADAPTASI P1a)* | `manual_receipts` | `routers/manual_receipt.py`, `services/manual_receipt_service.py` | `BmmIn`, `BatalIn` | (layar Operasi Gudang › Barang Masuk Manual — ADAPTASI Task 3) |
 | Barang Keluar Manual *(ADAPTASI P1b)* | `manual_issues` | `routers/manual_issue.py`, `services/manual_issue_service.py` (mesin posting bersama `services/doc_posting_claim.py`) | `BklIn`, `BatalIn` | (layar Operasi Gudang › Barang Keluar Manual — ADAPTASI Task 3) |
 | WMS Task | `wms_tasks` | `routers/wms.py` | `WMSTaskCreate` | `ScannerTaskPanel` |
@@ -2480,8 +2480,9 @@ Key Fields:
 ### inventory_movements
 ```
 Collection:  inventory_movements
-Router:      routers/inventory.py
-Component:   InventoryStockView.jsx (tab Ledger)
+Router:      routers/inventory.py · routers/movement_report.py (ADAPTASI P2: Laporan Mutasi & Kartu Stok —
+             GET /api/inventory/movement-report/summary|rows, GET /api/inventory/stock-card)
+Component:   InventoryStockView.jsx (tab Mutasi → wms/inventory/MovementReport.jsx; panel saldo → StockCardPanel.jsx)
 Movement Types: SATU katalog — backend/services/movement_catalog.py (MOVEMENT_TYPES: label, arah
   masuk|keluar|pindah|non_fisik, fisik), dibaca layar lewat GET /api/inventory/movement-types
   (frontend useMovementTypes). Jenis baru WAJIB didaftarkan di katalog (uji test_ADP0_katalog_mutasi).
@@ -2493,6 +2494,8 @@ Key Fields (penulis baku services/movement_service.record_movement, ADAPTASI P0)
   reason, adaptasi, timestamp, book_date (tanggal buku WIB, PK-37)
   Penulis lama: field lama tetap (by/created_by/notes/direction/ref_type/ref_id; ownership_transfer:
   from_owner_entity_id & to_owner_entity_id) — laporan menormalkan saat dibaca.
+  Pembaca saldo: services/movement_report_service.py — tanda dari ARAH katalog (qty keluar lama tanpa minus),
+  saldo = stok fisik (B-6), pemeriksaan diri selisih_buku vs roll berstatus fisik. JANGAN menjumlah `quantity` mentah.
 
 ⚠️ APPEND-ONLY — tidak pernah update/delete movement yang sudah ada
 ⚠️ JANGAN BUAT: stock_history, gerakan_stok, stock_log

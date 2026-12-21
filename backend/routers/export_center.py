@@ -96,7 +96,7 @@ async def get_coverage(request: Request) -> Any:
 async def preview(payload: PreviewIn, request: Request) -> Any:
     user = await require_permission(request, "data_export", "view")
     ctx = await entity_ctx(request)
-    plan = await eng.build_plan(payload.dict(), user, ctx)
+    plan = await eng.build_plan(payload.model_dump(), user, ctx)
     total = await eng.count(plan)
     rows = await eng.fetch(plan, 0, payload.limit)
     return {"columns": [_public_col(c) for c in plan["columns"]], "rows": rows, "total": total,
@@ -182,7 +182,7 @@ async def create_job_for(user: Dict[str, Any], ctx, spec: Dict[str, Any], fmt: s
 
 @router.post("/jobs")
 async def create_job(payload: JobIn, request: Request) -> Any:
-    spec = payload.dict(exclude={"format", "rows_per_sheet"})
+    spec = payload.model_dump(exclude={"format", "rows_per_sheet"})
     return await _create_job(spec, payload.format, payload.rows_per_sheet, request)
 
 
@@ -195,7 +195,7 @@ async def quick_export(payload: QuickIn, request: Request) -> Any:
     Indonesia `;`); lebih → job latar Pusat Export (202) + notifikasi saat siap, TIDAK dipotong diam-diam."""
     user = await require_permission(request, "data_export", "export")
     ctx = await entity_ctx(request)
-    spec = payload.dict(exclude={"format", "label"})
+    spec = payload.model_dump(exclude={"format", "label"})
     plan = await eng.build_plan(spec, user, ctx)
     total = await eng.count(plan)
     if total > QUICK_MAX_ROWS:
@@ -336,7 +336,7 @@ async def list_templates(request: Request) -> Any:
 async def save_template(payload: TemplateIn, request: Request) -> Any:
     user = await require_permission(request, "data_export", "export")
     ctx = await entity_ctx(request)
-    spec = payload.spec.dict()
+    spec = payload.spec.model_dump()
     plan = await eng.build_plan(spec, user, ctx)   # hanya pilihan yang sah saat ini yang boleh disimpan
     name = payload.name.strip()
     existing = await db.export_templates.find_one({"user_id": user["id"], "name": name}, {"_id": 0, "id": 1})
@@ -344,7 +344,7 @@ async def save_template(payload: TemplateIn, request: Request) -> Any:
            "format": payload.format, "rows_per_sheet": payload.rows_per_sheet, "dataset": plan["ds"]["id"],
            "dataset_label": plan["ds"]["label"], "updated_at": now_iso()}
     if payload.schedule:
-        doc["schedule"] = sched.build(payload.schedule.dict(), ctx)
+        doc["schedule"] = sched.build(payload.schedule.model_dump(), ctx)
     if existing:
         await db.export_templates.update_one({"id": existing["id"]}, {"$set": doc})
     else:
@@ -381,7 +381,7 @@ async def set_schedule(tpl_id: str, payload: ScheduleIn, request: Request) -> An
     user = await require_permission(request, "data_export", "export")
     await _own_tpl(tpl_id, user)
     ctx = await entity_ctx(request)
-    s = sched.build(payload.dict(), ctx)
+    s = sched.build(payload.model_dump(), ctx)
     await db.export_templates.update_one({"id": tpl_id}, {"$set": {"schedule": s, "last_schedule_error": ""}})
     return _tpl_public(await _own_tpl(tpl_id, user))
 

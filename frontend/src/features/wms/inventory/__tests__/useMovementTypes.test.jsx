@@ -1,9 +1,9 @@
 // ADAPTASI P0 — label jenis mutasi dari katalog server (`GET /api/inventory/movement-types`), bukan peta di layar.
 // Hasil di-cache per modul (satu permintaan untuk banyak pemakai); galat → label = kode mentah (tidak kosong).
+// (ADAPTASI P2: uji label di LedgerTable lama dihapus bersama komponennya — Laporan Mutasi memakai label server.)
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import useMovementTypes, { invalidateMovementTypes, movementTypeOptions } from "../useMovementTypes";
-import LedgerTable from "../LedgerTable";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const mockGet = jest.fn();
@@ -82,14 +82,4 @@ test("pilihan penyaring: 'Semua jenis mutasi' lalu urut label, tanpa jenis data 
     { value: "putaway", label: "Penempatan Rak" },
     { value: "reservation", label: "Reservasi" },
   ]);
-});
-
-test("LedgerTable menampilkan label katalog", async () => {
-  mockGet.mockImplementation(() => Promise.resolve({ data: KATALOG }));
-  const host = await mount(<LedgerTable movements={[
-    { id: "m1", movement_type: "manual_receipt", quantity: 52.5, timestamp: "2026-12-20T03:00:00Z" },
-    { id: "m2", movement_type: "zzz", quantity: -2, timestamp: "2026-12-20T04:00:00Z" },
-  ]} />);
-  expect(host.querySelector('[data-testid="movement-type-m1"]').textContent).toBe("Barang Masuk Manual");
-  expect(host.querySelector('[data-testid="movement-type-m2"]').textContent).toBe("Mutasi lain (zzz)");
 });

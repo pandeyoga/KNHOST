@@ -267,3 +267,39 @@ async def attach_counterparty_labels(movements: Iterable[Dict[str, Any]], *,
             for f in _RAW_ENTITY_FIELDS:
                 m.pop(f, None)
     return rows
+
+
+# ─── ADAPTASI P2 — dokumen sumber mutasi untuk Laporan Mutasi (tautan & cari) ─────────────────────────────────────
+def source_doc_ref(movement: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """`{doc_type, doc_id}` dokumen sumber satu mutasi (jenis = `doc_refs_service.DOC_TYPES`), atau `None`.
+
+    Penulis baku (`movement_service.record_movement`) menyimpan `source_doc_type`/`source_doc_id`; penulis lama hanya
+    `source_document` berupa id teknis (`so_…`, `mko_…:1`) yang diterjemahkan lewat peta awalan modul ini. Nomor
+    manusia lama tanpa id (mis. "PO-00001") tidak bisa ditautkan → `None`."""
+    from services.doc_refs_service import DOC_TYPES, type_of_collection
+    dt, did = str(movement.get("source_doc_type") or ""), str(movement.get("source_doc_id") or "")
+    if dt in DOC_TYPES and did:
+        return {"doc_type": dt, "doc_id": did}
+    raw = movement.get("source_document")
+    if not _needs_lookup(raw):
+        return None
+    base, _step = _split_step(str(raw))
+    dt = type_of_collection(_PREFIX_MAP[_prefix_of(base)][0])
+    return {"doc_type": dt, "doc_id": base} if dt else None
+
+
+async def source_ids_matching(rx: Dict[str, Any], per_collection: int = 50) -> Tuple[List[str], bool]:
+    """Id teknis dokumen sumber (koleksi peta awalan) yang NOMOR manusianya cocok dengan `rx` (`{"$regex": …}`) —
+    supaya mencari "SO-0007" menemukan mutasi lama yang hanya menyimpan `so_d29e…`. Dibatasi per koleksi →
+    `(id, terpotong)`; `terpotong` = ada koleksi dengan lebih dari `per_collection` dokumen cocok."""
+    out: List[str] = []
+    terpotong = False
+    for coll, fields, _kind in _PREFIX_MAP.values():
+        try:
+            rows = await db[coll].find({"$or": [{f: rx} for f in fields]}, {"_id": 0, "id": 1}).to_list(
+                per_collection + 1)
+        except Exception:  # noqa: BLE001, S112 — koleksi belum ada di env tertentu; cari tetap jalan
+            continue
+        terpotong = terpotong or len(rows) > per_collection
+        out += [str(r["id"]) for r in rows[:per_collection] if r.get("id")]
+    return out, terpotong

@@ -15,13 +15,15 @@ AUTO_ENUM = {"status": "status", "payment_status": "payment_status", "order_type
 
 def C(key: str, label: str, type: str = "string", path: Optional[str] = None, vis: Optional[str] = None,
       cost: bool = False, perm: Optional[tuple] = None, filterable: bool = True,
-      enum: Optional[str] = None, default: bool = True) -> Dict[str, Any]:
+      enum: Optional[str] = None, default: bool = True, hook: bool = False) -> Dict[str, Any]:
     """`default=False` (FIX-4) — kolom SARINGAN (mis. id gudang untuk mengikuti saringan & cakupan daftar): boleh
-    dipakai filter dan dipilih di Pusat Export, tetapi tidak ikut kolom bawaan berkas (EXP-04: id mentah)."""
+    dipakai filter dan dipilih di Pusat Export, tetapi tidak ikut kolom bawaan berkas (EXP-04: id mentah).
+    `hook=True` (ADAPTASI P2) — kolom diisi kait baris dataset (`row_hook`), bukan field kueri: tidak bisa disaring,
+    diurutkan, atau dikelompokkan."""
     if enum is None and type == "string":
         enum = AUTO_ENUM.get(key)
     return {"key": key, "label": label, "type": type, "path": path or key, "vis": vis, "cost": cost,
-            "perm": perm, "filterable": filterable, "enum": enum, "default": default}
+            "perm": perm, "filterable": filterable and not hook, "enum": enum, "default": default, "hook": hook}
 
 
 def J(id: str, label: str, collection: str, local: str, fields: List[Dict[str, Any]],
@@ -48,6 +50,17 @@ WAREHOUSE_JOIN = J("warehouse", "Gudang", "warehouses", "warehouse_id",
 SUPPLIER_JOIN = J("supplier", "Pemasok", "suppliers", "supplier_id",
                   [C("code", "Kode pemasok"), C("city", "Kota pemasok"), C("origin_type", "Asal pemasok", vis="origin")],
                   perm=("supplier", "view"))
+
+def _movement_report_stages() -> List[Dict[str, Any]]:
+    """ADAPTASI P2 — tahap kolom turunan mutasi (satu aturan dengan Laporan Mutasi)."""
+    from services.movement_report_service import tahap_ekspor
+    return tahap_ekspor()
+
+
+def _movement_report_hook_paths() -> List[str]:
+    from services.movement_report_service import FIELD_EKSPOR
+    return list(FIELD_EKSPOR)
+
 
 DATASETS: List[Dict[str, Any]] = [
     {"id": "sales_orders", "label": "Pesanan Penjualan (SO)", "group": "Penjualan", "collection": "sales_orders",
@@ -139,10 +152,30 @@ DATASETS: List[Dict[str, Any]] = [
      "joins": [PRODUCT_JOIN, WAREHOUSE_JOIN, ENTITY_JOIN("owner_entity_id")]},
     {"id": "inventory_movements", "label": "Mutasi Stok", "group": "Gudang & Logistik",
      "collection": "inventory_movements", "grain": "1 baris = 1 mutasi", "key": "id", "perm": ("inventory", "view"),
-     "date_fields": [C("timestamp", "Waktu mutasi", "datetime")],
-     "columns": [C("timestamp", "Waktu", "datetime"), C("movement_type", "Jenis mutasi"),
-                 C("quantity", "Qty", "number"), C("unit", "Satuan"), C("lot", "LOT", vis="lot"),
-                 C("source_document", "Dokumen sumber"), C("owner_entity_id", "ID badan usaha pemilik"),
+     # ADAPTASI P2 — basis tanggal bawaan = TANGGAL BUKU WIB, klausa yang SAMA dengan layar Laporan Mutasi
+     # (`movement_report_service.saring_periode`: `book_date`, data lama `timestamp`); "Waktu mutasi" tetap tersedia.
+     "date_fields": [{**C("tanggal_buku", "Tanggal buku (WIB)", "date"),
+                      "match": "services.movement_report_service:saring_periode"},
+                     C("timestamp", "Waktu mutasi", "datetime")],
+     # ADAPTASI P2 — kolom turunan dari aturan yang SAMA dengan Laporan Mutasi (`movement_report_service.tahap_ekspor`):
+     # jenis = label katalog, qty bertanda menurut arah katalog (penulis lama menulis qty keluar tanpa minus), pelaku
+     # (field baku → field lama). Kolom `hook` diisi kait baris `bentuk_ekspor` = pembentuk baris rincian layar:
+     # tanggal buku, dokumen bernomor manusia, SKU/produk/gudang, nomor roll, asal → tujuan terbaca (tanpa id teknis).
+     "stages": _movement_report_stages(),
+     "row_hook": "services.movement_report_service:bentuk_ekspor",
+     "hook_paths": _movement_report_hook_paths(),
+     "columns": [C("timestamp", "Waktu", "datetime"), C("tanggal_buku", "Tanggal buku (WIB)", "date", hook=True),
+                 C("jenis", "Jenis mutasi", path="label_jenis"), C("dokumen", "Dokumen", hook=True),
+                 C("sku", "SKU", hook=True), C("produk", "Produk", hook=True), C("roll_no", "No. roll", hook=True),
+                 C("lot", "LOT", vis="lot"), C("qty_bertanda", "Qty (bertanda)", "number"), C("unit", "Satuan"),
+                 C("dari", "Dari", hook=True), C("ke", "Ke", hook=True), C("pelaku", "Pelaku"),
+                 C("gudang", "Gudang", hook=True),
+                 C("source_document", "Dokumen sumber (tersimpan)", default=False),
+                 C("owner_entity_id", "ID badan usaha pemilik", default=False),
+                 C("kode_jenis", "Kode jenis mutasi (saringan)", default=False),
+                 C("movement_type", "Kode jenis mutasi tersimpan", default=False),
+                 C("arah", "Arah (masuk/keluar/pindah/non_fisik)", default=False),
+                 C("quantity", "Qty tersimpan (data lama bisa tanpa tanda)", "number", default=False),
                  C("warehouse_id", "ID gudang (saringan)", default=False),
                  C("product_id", "ID produk (saringan)", default=False),
                  C("roll_id", "ID roll (saringan)", default=False)],

@@ -256,6 +256,8 @@ from routers import product_routes as _product_routes  # noqa: E402 — MP-T1 ru
 app.include_router(_product_routes.router)
 from routers import stock_figures as _stock_figures  # noqa: E402 — FIX-2 dua angka stok (lokal + global) + rincian
 app.include_router(_stock_figures.router)
+from routers import movement_report as _movement_report  # noqa: E402 — ADAPTASI P2 laporan mutasi & kartu stok
+app.include_router(_movement_report.router)
 app.include_router(_so_override.router)
 from routers import gl_mappings as _gl_mappings  # noqa: E402 — GL-01 pemetaan akun terpusat
 app.include_router(_gl_mappings.router)

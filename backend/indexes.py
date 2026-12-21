@@ -95,6 +95,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("barcode", A)],
     ],
     "inventory_movements": [
+        # ADAPTASI P2 (Laporan Mutasi & Kartu Stok) memakai dua index berikut untuk {PT, waktu} dan {produk, gudang,
+        # waktu}. Arah kunci terakhir tidak berpengaruh (index dibaca dua arah), jadi kembaran ber-arah naik TIDAK
+        # dibuat — hanya menambah beban tulis koleksi terpanas. Tanggal buku: `ADP_INDEXES` (dijaga `test_ADP4_…`).
         [("product_id", A), ("warehouse_id", A), ("timestamp", D)],
         [("owner_entity_id", A), ("timestamp", D)],
         [("roll_id", A)],
@@ -966,7 +969,7 @@ async def ensure_performance_indexes() -> dict:
     summary = {"created": created, "existed": existed, "failed": failed}
     summary["bsk"] = await _ensure_bsk_indexes()   # BSK — indeks bernama Barang BS (`BSK_INDEXES`)
     summary["rfid_ab"] = await _ensure_named_indexes(RFID_AB_INDEXES)   # review A–D I-3 — jalur cetak label RFID
-    summary["adaptasi"] = await _ensure_named_indexes(ADP_INDEXES)   # ADAPTASI — dokumen mode adaptasi inventory
+    summary["adaptasi"] = await _ensure_named_indexes(ADP_INDEXES)   # ADAPTASI — dokumen BMM/BKL + tanggal buku mutasi per PT
     try:   # FIX-5 — index `id` & rujukan roll (juga dipanggil di awal bootstrap; idempoten)
         summary["id_index"] = await ensure_id_indexes()
     except Exception as exc:  # noqa: BLE001
@@ -1494,6 +1497,9 @@ ADP_INDEXES: List[Dict[str, Any]] = [
      "keys": [("entity_id", A), ("status", A), ("date", D)]},
     {"collection": "manual_issues", "name": "ix_adp_bkl_number", "keys": [("number", A)], "unique": True,
      "partial": {"number": {"$type": "string", "$gt": ""}}},
+    # ADAPTASI P2 — penyaring periode Laporan Mutasi / Kartu Stok / Pusat Export (`movement_report_service.saring_periode`):
+    # cabang `book_date` (tanggal buku WIB) per PT. Belum ada index ber-`book_date` (diperiksa: `INDEX_SPECS`, indeks bernama).
+    {"collection": "inventory_movements", "name": "ix_adp_mov_book", "keys": [("owner_entity_id", A), ("book_date", A)]},
 ]
 
 
