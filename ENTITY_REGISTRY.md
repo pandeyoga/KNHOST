@@ -221,13 +221,16 @@ Key Fields:
                       baru tidak bisa ganti induk/warna/grade (409 IDENTITAS_VARIAN_TETAP)
   supplier_id string? KODE — pemasok artikel (diwarisi dari induk berkode baru); `supplier` = nama master pemasok
   origin      string? lokal | impor — asal (induk berkode baru: diwarisi dari induk); tersembunyi tanpa field_visibility.origin
-  kode_lama   list[string]? KODE — kode sebelum diganti ke format baru (ditulis alat ganti kode, Task 4). Dicari PERSIS (tanpa
-                      peka huruf besar) oleh GET /products?q=, /inventory/rolls?q=, /inventory/roll-groups?q=, katalog Daftar
+  kode_lama   list[string]? KODE — kode sebelum diganti ke format baru (ditulis alat ganti kode, Task 4) — DISIMPAN HURUF BESAR.
+                      Dicari PERSIS (teks dibandingkan huruf besar; `kode_produk_service.kueri_kode_lama`/`cocok_kode_lama`) oleh GET /products?q=, /inventory/rolls?q=, /inventory/roll-groups?q=, katalog Daftar
                       Awal C5, lookup C5 (404 menyebut produknya), impor barang pemasok & dataset klien → hasil cari memuat
                       `ditemukan_lewat: "kode_lama"` (jawaban saja, tidak disimpan). Kode lama di dokumen historis tetap teks.
+  # KODE (R-11) — cari bebas `q` (produk, roll, katalog C5) dicocokkan pada SKU SEPERTI TERLIHAT pelaku
+  #   (`kode_produk_service.cocok_cari_produk`): sales tidak bisa menyaring asal/pemasok lewat `-I-`/`-ABC-`; cabang lot/grade
+  #   cari roll dilewati bagi peran tanpa visibilitasnya.
   # KODE (R-9) — jawaban PO (buat/rincian/amandemen) & GRN memuat `peringatan: [{kode: "PEMASOK_BEDA", produk, product_id,
   #   pemasok_artikel, pemasok_artikel_id, pesan}]` bila induk produk ber-supplier_id lain dari pemasok dokumen (tidak
-  #   disimpan, tidak memblokir). KODE (R-10) — PDF dokumen pelanggan (`pdf_resolvers.DOKUMEN_PELANGGAN`) mencetak kode format
+  #   disimpan, tidak memblokir; PO tanpa supplier_id → []; nama/id pemasok artikel hanya untuk visibilitas `supplier`). KODE (R-10) — PDF dokumen pelanggan (`pdf_resolvers.DOKUMEN_PELANGGAN`) mencetak kode format
   #   baru tersamar {origin, supplier, grade}; dokumen internal & label roll lengkap. R&D: ACC tanpa induk → 400 INDUK_WAJIB.
   # product_templates (induk) — KODE: sku_prefix = kode artikel {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP} (kode_artikel_baru, tidak
   #   berubah sesudah dibuat: PATCH → 400 KODE_TETAP); pt_pendaftar (id PT), supplier_id + supplier (nama master),

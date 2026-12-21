@@ -395,9 +395,17 @@ _ROLL_NO_IN_MAX = 5000
 _EPC_RE = re.compile(r"^[0-9A-Fa-f]{16,}$")
 
 
-async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[str, Any]],
+                       hidden: Optional[set] = None) -> Dict[str, Any]:
+    """`hidden` = atribut tersembunyi pelaku (`field_visibility.hidden_for_user`). KODE (R-11) — cari bebas tidak boleh
+    menjadi penyaring atribut yang dirahasiakan: SKU dicocokkan dalam bentuk TERSAMAR (`cocok_cari_produk`) dan cabang
+    field roll yang tersembunyi (grade; lot/dye_lot/batch) dilewati — pola `field_visibility.QUERY_KEYS`."""
     if not text:
         return qry
+    from services.field_visibility import KEYS as _VIS_KEYS
+    from services.kode_produk_service import cocok_cari_produk
+    hidden = set(hidden or ())
+    rahasia = frozenset().union(*(_VIS_KEYS[h] for h in hidden if h in _VIS_KEYS))
     from pagination import search_pattern
     pattern = search_pattern(text)
     rx = re.compile(pattern, re.IGNORECASE)
@@ -412,6 +420,8 @@ async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[
     except Exception:  # noqa: BLE001 — index belum ada (DB baru) → regex biasa, hasil sama
         branches.append({"roll_no": mongo_rx})
     for field in _DISTINCT_SEARCH_FIELDS:
+        if field in rahasia:
+            continue
         try:
             vals = await db.inventory_rolls.distinct(field)
         except Exception:  # noqa: BLE001 — distinct > 16 MB / gagal → regex biasa
@@ -420,12 +430,9 @@ async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[
         hit = [v for v in vals if isinstance(v, str) and rx.search(v)]
         if hit:
             branches.append({field: {"$in": hit}})
-    # Cari juga lewat nama/SKU produk (tak tersimpan di roll → resolusi product_id); KODE §5.7 — atau kode lama
-    # produk (`kode_lama`, cocok persis) sesudah ganti kode.
-    ql = text.lower()
-    match_pids = [pid for pid, p in products.items()
-                  if ql in (p.get("name", "").lower()) or ql in (p.get("sku", "").lower())]
-    match_pids += sorted(_pids_kode_lama(products, text) - set(match_pids))
+    # Cari juga lewat nama/SKU produk (tak tersimpan di roll → resolusi product_id); KODE §5.7 — SKU seperti terlihat
+    # pelaku, atau kode lama produk (`kode_lama`, cocok persis) sesudah ganti kode.
+    match_pids = [pid for pid, p in products.items() if cocok_cari_produk(p, text, hidden)]
     if match_pids:
         branches.append({"product_id": {"$in": match_pids}})
     if _EPC_RE.match(text.strip()):
@@ -493,8 +500,11 @@ async def list_rolls(
                 r["ditemukan_lewat"] = "kode_lama"
         return rows
 
+    from services.field_visibility import hidden_for_user
+    tersembunyi = await hidden_for_user(actor)
+
     async def _with_search(qry: Dict[str, Any], text: str) -> Dict[str, Any]:
-        return await _roll_search(qry, text, products)
+        return await _roll_search(qry, text, products, tersembunyi)
 
     if is_paged(request):
         page, page_size, pq, _sort = get_page_params(request)
@@ -577,7 +587,8 @@ async def roll_groups(
         query["lot"] = lot if lot else {"$in": [None, ""]}
     products = {p["id"]: p for p in await db.products.find(
         {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "kode_lama": 1}).to_list(None)}
-    query = await _roll_search(query, (q or "").strip(), products)
+    from services.field_visibility import hidden_for_user
+    query = await _roll_search(query, (q or "").strip(), products, await hidden_for_user(actor))
     lewat_lama = _pids_kode_lama(products, q)   # KODE — kelompok produk yang ditemukan lewat kode lamanya
     key = {"product": {"p": "$product_id"}, "lot": {"lot": {"$ifNull": ["$lot", ""]}},
            "location": {"w": "$warehouse_id", "b": {"$ifNull": ["$bin_id", ""]}}}[level]

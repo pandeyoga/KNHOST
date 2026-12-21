@@ -28,7 +28,7 @@ LENGKAP = "KF-WV26000001-L-ABC-002"
 LAMA = "KNWVN0012-L-NVYX-XA-XX-XX"
 #: nama kategori → kode2 (satu ruang nomor per uji)
 KATEGORI = {"K2 RnD": "RD", "K2 Beli": "BL", "K2 Cari": "CR", "K2 Vis": "VS", "K2 Dataset": "DS",
-            "K2 Dataset Lain": "DL", "K2 RnD Lama": "RL"}
+            "K2 Dataset Lain": "DL", "K2 RnD Lama": "RL", "K2 Cari Sales": "CQ"}
 ALASAN_UJI = "Uji wajib menyusul — uji KODE Task 2"
 
 
@@ -65,10 +65,10 @@ def _warna(*labels):
     return {"key": "color", "label": "Warna", "options": [{"label": x} for x in labels]}
 
 
-async def _induk(klien, hdr, kategori, *, axes=None, supplier_id=SUP_ABC, generate=False):
+async def _induk(klien, hdr, kategori, *, axes=None, supplier_id=SUP_ABC, generate=False, asal="lokal"):
     body = {"name": f"Kain {kategori}", "category": kategori, "fabric_type": "woven", "stage": "finished",
             "gramasi": 120, "lebar": 1.5, "base_unit": "meter", "base_price": 50000, "pt_pendaftar": KANDA,
-            "asal": "lokal", "supplier_id": supplier_id, "axes": axes or [_warna("Merah")]}
+            "asal": asal, "supplier_id": supplier_id, "axes": axes or [_warna("Merah")]}
     r = await klien.post("/api/product-templates", headers=hdr, json=body)
     assert r.status_code == 200, r.text
     tpl = r.json()
@@ -162,18 +162,21 @@ async def test_rnd_dengan_induk_kode_baru(klien, kepala_admin, db, master):
 # ─── R-9: pemasok dokumen pembelian ≠ pemasok artikel ─────────────────────────────────────────────────────────────────
 
 async def _produk_beli(db):
-    await db.product_templates.insert_one({"id": "ptpl_k2_beli", "name": "Induk Beli K2", "category": "K2 Beli",
-                                           "sku_prefix": f"KF-BL{YY}000001-L-ABC", "pt_pendaftar": KANDA,
-                                           "supplier_id": SUP_ABC, "supplier": "Pemasok ABC K2", "origin": "lokal",
-                                           "status": "active", "axes": [], "created_at": now_iso()})
-    await db.product_templates.insert_one({"id": "ptpl_k2_beli_lama", "name": "Induk Beli Lama K2", "category": "K2 Beli",
-                                           "sku_prefix": "KNWVN0097", "supplier": "Internal", "status": "active",
-                                           "axes": [], "created_at": now_iso()})
+    """Idempoten (dipakai beberapa uji): induk berkode baru ber-pemasok ABC + induk format lama tanpa supplier_id."""
+    async def _isi(coll, doc):
+        await db[coll].update_one({"id": doc["id"]}, {"$setOnInsert": doc}, upsert=True)
+    await _isi("product_templates", {"id": "ptpl_k2_beli", "name": "Induk Beli K2", "category": "K2 Beli",
+                                     "sku_prefix": f"KF-BL{YY}000001-L-ABC", "pt_pendaftar": KANDA,
+                                     "supplier_id": SUP_ABC, "supplier": "Pemasok ABC K2", "origin": "lokal",
+                                     "status": "active", "axes": [], "created_at": now_iso()})
+    await _isi("product_templates", {"id": "ptpl_k2_beli_lama", "name": "Induk Beli Lama K2", "category": "K2 Beli",
+                                     "sku_prefix": "KNWVN0097", "supplier": "Internal", "status": "active",
+                                     "axes": [], "created_at": now_iso()})
     for pid, sku, tid in (("prod_k2_beli", f"KF-BL{YY}000001-L-ABC-001", "ptpl_k2_beli"),
                           ("prod_k2_beli_lama", "KNWVN0097-L-HTMX-XA-XX-XX", "ptpl_k2_beli_lama")):
-        await db.products.insert_one({"id": pid, "sku": sku, "name": f"Kain {pid}", "template_id": tid,
-                                      "stage": "finished", "fabric_type": "woven", "base_unit": "meter", "grade": "A",
-                                      "status": "active", "lifecycle": "produksi", "price": 1000, "created_at": now_iso()})
+        await _isi("products", {"id": pid, "sku": sku, "name": f"Kain {pid}", "template_id": tid,
+                                "stage": "finished", "fabric_type": "woven", "base_unit": "meter", "grade": "A",
+                                "status": "active", "lifecycle": "produksi", "price": 1000, "created_at": now_iso()})
 
 
 def _po(supplier_id, *pids):
@@ -209,6 +212,54 @@ async def test_po_pemasok_beda_peringatan(klien, kepala_admin, db, master):
     r = await klien.get(f"/api/goods-receipts/{gid}", headers=kepala_admin)
     assert r.status_code == 200, r.text
     assert [(p["kode"], p["pemasok_artikel"]) for p in r.json()["peringatan"]] == [("PEMASOK_BEDA", "Pemasok ABC K2")]
+
+
+async def test_po_tanpa_supplier_id_tanpa_peringatan(klien, kepala_admin, db, master):
+    """PO pemasok ketik bebas (tanpa `supplier_id`) tidak bisa dibandingkan → tanpa peringatan (dulu setiap baris)."""
+    await _produk_beli(db)
+    body = {**_po("", "prod_k2_beli", "prod_k2_beli_lama"), "supplier_name": "Toko Kain Bebas K2"}
+    r = await klien.post("/api/purchase-orders", headers=kepala_admin, json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["supplier_id"] == "" and r.json()["peringatan"] == [], r.json()["peringatan"]
+    r = await klien.get(f"/api/purchase-orders/{r.json()['id']}", headers=kepala_admin)
+    assert r.status_code == 200 and r.json()["peringatan"] == [], r.text
+
+
+async def test_peringatan_tanpa_nama_pemasok_untuk_peran_tanpa_visibilitas(klien, kepala_admin, akun, sesi, db, master,
+                                                                          peran_tanpa_acuan):
+    """Peran tanpa `field_visibility.supplier` tetap mendapat peringatan PEMASOK_BEDA, tetapi tanpa nama/id pemasok
+    artikel (juga tidak di `pesan`) — di PO maupun GRN."""
+    await _produk_beli(db)
+    po_id, gid = await _po_dan_grn_beda(klien, kepala_admin, db)
+    peran = await peran_tanpa_acuan({"purchase_order": ["view"], "goods_receipt": ["view"], "product": ["view"],
+                                     "field_visibility": ["grade", "lot", "origin"]}, label="Uji K2 Beli Tanpa Pemasok")
+    h = await sesi(await akun(peran))
+    for jalur in (f"/api/purchase-orders/{po_id}", f"/api/goods-receipts/{gid}"):
+        r = await klien.get(jalur, headers=h)
+        assert r.status_code == 200, (jalur, r.text)
+        assert "supplier" in r.headers.get("x-kn-fields-hidden", "").split(",")
+        ada = r.json()["peringatan"]
+        assert [p["kode"] for p in ada] == ["PEMASOK_BEDA"], (jalur, ada)
+        assert not {"pemasok_artikel", "pemasok_artikel_id"} & set(ada[0]), (jalur, ada)
+        assert "pemasok lain" in ada[0]["pesan"] and "Pemasok ABC K2" not in r.text and SUP_ABC not in r.text, jalur
+    # admin tetap melihat nama pemasok artikel
+    r = await klien.get(f"/api/purchase-orders/{po_id}", headers=kepala_admin)
+    assert r.json()["peringatan"][0]["pemasok_artikel"] == "Pemasok ABC K2"
+
+
+async def _po_dan_grn_beda(klien, kepala_admin, db):
+    r = await klien.post("/api/purchase-orders", headers=kepala_admin, json=_po(SUP_XYZ, "prod_k2_beli"))
+    assert r.status_code == 200, r.text
+    po = r.json()
+    r = await klien.post("/api/goods-receipts", headers=kepala_admin,
+                         json={"partner_type": "supplier", "partner_id": SUP_XYZ, "warehouse_id": WH})
+    assert r.status_code == 200, r.text
+    gid = r.json()["id"]
+    await db.goods_receipts.update_one({"id": gid}, {"$set": {"lines": [{
+        "id": "ln_k2b", "line_no": 1, "target": {"type": "po_task", "task_id": "tsk_k2b", "po_id": po["id"],
+                                                 "po_number": po["po_number"], "product_id": "prod_k2_beli",
+                                                 "sku": f"KF-BL{YY}000001-L-ABC-001", "unit": "meter"}}]}})
+    return po["id"], gid
 
 
 # ─── R-10: dokumen pelanggan tersamar, dokumen internal lengkap ───────────────────────────────────────────────────────
@@ -293,6 +344,10 @@ async def _produk_cari(db):
 async def test_cari_kode_lama(klien, kepala_admin, db, master):
     await _produk_cari(db)
     baru = f"KF-CR{YY}000001-L-ABC-001"
+    from services import kode_produk_service as kps   # satu aturan huruf: keduanya dibandingkan HURUF BESAR
+    assert kps.kueri_kode_lama(" tmp-k2-0001 ") == {"kode_lama": "TMP-K2-0001"} and kps.kueri_kode_lama(" ") is None
+    assert kps.cocok_kode_lama({"kode_lama": ["TMP-K2-0001"]}, "tmp-k2-0001 ")
+    assert not kps.cocok_kode_lama({"kode_lama": ["TMP-K2-0001"]}, "TMP-K2-000")
     for q in (LAMA, "tmp-k2-0001", " TMP-K2-0001 "):
         r = await klien.get("/api/products", headers=kepala_admin, params={"q": q})
         assert r.status_code == 200, r.text
@@ -426,3 +481,64 @@ async def test_dataset_klien_tidak_mengubah_identitas_kode(klien, kepala_admin, 
     # file klien lama (kode artikel lama) tetap menemukan induk yang sudah diganti kodenya
     rep = await cds.dry_run([{"kode_artikel": "KNDSB0001", "tahap": "finished"}])
     assert rep["plan"]["templates"] == {"ptpl_k2_ds_b": {"stage": "finished"}}, rep["rows"]
+
+
+# ─── R-11: cari bebas sales tidak menjadi penyaring asal/pemasok/grade/lot ────────────────────────────────────────────
+
+async def test_sales_cari_tidak_membocorkan_asal_pemasok(klien, kepala_admin, akun, sesi, db, master):
+    """`q` sales dicocokkan pada kode TERSAMAR: `-I-` (asal impor) dan `-ABC-` (pemasok) tidak menemukan apa pun di daftar
+    produk, daftar & kelompok roll, dan katalog C5; lot/grade roll juga tidak bisa dicari. Admin sales tetap menemukannya.
+    Sales tetap bisa mencari dengan bagian kode yang terlihat, atau kode tersamar yang disalin dari layarnya."""
+    impor = await _induk(klien, kepala_admin, "K2 Cari Sales", asal="impor", generate=True)
+    await _induk(klien, kepala_admin, "K2 Cari Sales", supplier_id=SUP_XYZ, generate=True)
+    p_impor = await db.products.find_one({"template_id": impor["id"]}, {"_id": 0})
+    kode = f"KF-CQ{YY}000001-I-ABC-001"
+    assert p_impor["sku"] == kode
+    await db.inventory_rolls.insert_one({"id": "roll_k2_cq", "roll_no": "RL-K2-CQ1", "product_id": p_impor["id"],
+                                         "owner_entity_id": KSC, "warehouse_id": WH, "status": "available",
+                                         "length_remaining": 20.0, "length_initial": 20.0, "unit": "meter",
+                                         "lot": "LOT-RAHASIA-K2", "grade": "B", "created_at": now_iso()})
+    sales, sa = await akun("sales"), await akun("sales_admin")
+    h_sales, h_sa = await sesi(sales), await sesi(sa)
+    from services import handheld_tasks as hts
+    from services.handheld_core import HandheldCtx
+
+    def _ctx(user):
+        return HandheldCtx({"id": "dev_k2", "code": "C5-K2"}, user, [KSC], [{"id": WH, "name": "Gudang Uji K2"}], None)
+
+    async def _produk(h, q):
+        r = await klien.get("/api/products", headers=h, params={"q": q})
+        assert r.status_code == 200, r.text
+        return [p["id"] for p in r.json()]
+
+    async def _roll(h, q):
+        r = await klien.get("/api/inventory/rolls", headers=h, params={"q": q})
+        assert r.status_code == 200, r.text
+        return [x["id"] for x in r.json()]
+
+    async def _kelompok(h, q):
+        r = await klien.get("/api/inventory/roll-groups", headers=h, params={"q": q})
+        assert r.status_code == 200, r.text
+        return [g["product_id"] for g in r.json()["groups"]]
+
+    for q in ("-I-", "-ABC-", "I-ABC", "-i-abc-"):
+        assert await _produk(h_sales, q) == [], q
+        assert await _roll(h_sales, q) == [], q
+        assert await _kelompok(h_sales, q) == [], q
+        assert [p["id"] for p in (await hts.catalog(_ctx(sales), q=q))["products"]] == [], q
+    for q in ("LOT-RAHASIA-K2", "rahasia-k2"):   # lot roll tersembunyi dari sales → bukan kunci cari
+        assert await _roll(h_sales, q) == [], q
+    # bagian kode yang terlihat & kode tersamar dari layar sales tetap menemukan produknya
+    for q in (f"KF-CQ{YY}000001", f"KF-CQ{YY}000001-•-•••-001-••", "Kain K2 Cari Sales"):
+        assert p_impor["id"] in await _produk(h_sales, q), q
+        assert "roll_k2_cq" in await _roll(h_sales, q), q
+    assert [p["id"] for p in (await hts.catalog(_ctx(sales), q=f"KF-CQ{YY}000001"))["products"]] == [p_impor["id"]]
+
+    # admin sales (visibilitas asal & pemasok) tetap menemukannya lewat segmen itu
+    for q in ("-I-", "-ABC-", "I-ABC"):
+        assert p_impor["id"] in await _produk(h_sa, q), q
+        assert "roll_k2_cq" in await _roll(h_sa, q), q
+        assert p_impor["id"] in await _kelompok(h_sa, q), q
+        assert p_impor["id"] in [p["id"] for p in (await hts.catalog(_ctx(sa), q=q))["products"]], q
+    assert "roll_k2_cq" in await _roll(h_sa, "LOT-RAHASIA-K2")
+    assert p_impor["id"] not in await _produk(h_sa, "-XYZ-")   # pemasok lain tidak ikut

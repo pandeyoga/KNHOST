@@ -280,18 +280,64 @@ LEWAT_KODE_LAMA = "kode_lama"
 
 
 def kueri_kode_lama(teks: str) -> Optional[Dict[str, Any]]:
-    """Saringan Mongo `products.kode_lama` cocok PERSIS dengan `teks` (apa adanya atau huruf besar — SKU disimpan huruf
-    besar). None bila teks kosong."""
-    t = str(teks or "").strip()
+    """Saringan Mongo `products.kode_lama` sama PERSIS dengan `teks` tanpa peka huruf besar: kode lama DISIMPAN huruf besar
+    (alat ganti kode, Task 4) dan teks dibandingkan dalam huruf besar — aturan yang sama dengan `cocok_kode_lama`. None bila
+    teks kosong."""
+    t = str(teks or "").strip().upper()
     if not t:
         return None
-    return {"kode_lama": {"$in": list(dict.fromkeys([t, t.upper()]))}}
+    return {"kode_lama": t}
 
 
 def cocok_kode_lama(produk: Optional[Dict[str, Any]], teks: str) -> bool:
-    """Apakah salah satu `kode_lama` produk sama persis dengan `teks` (tanpa peka huruf besar & spasi tepi)?"""
-    t = str(teks or "").strip().casefold()
-    return bool(t) and any(str(k or "").strip().casefold() == t for k in (produk or {}).get("kode_lama") or [])
+    """Apakah salah satu `kode_lama` produk sama persis dengan `teks` (keduanya dibandingkan huruf besar, spasi tepi
+    dibuang)? Aturan yang sama dengan `kueri_kode_lama`."""
+    t = str(teks or "").strip().upper()
+    return bool(t) and any(str(k or "").strip().upper() == t for k in (produk or {}).get("kode_lama") or [])
+
+
+# ─── cari bebas produk (`q`) tanpa membocorkan segmen kode yang dirahasiakan (R-11) ────────────────────────────────────
+#: Tanda samar di tampilan kode (asal •, pemasok •••, grade -••) — teks cari yang disalin dari tampilan sales memuatnya.
+_TANDA_SAMAR = re.compile("•+")
+
+
+def sku_terlihat(sku: Any, hidden: Set[str]) -> str:
+    """SKU seperti TERLIHAT peran dengan atribut tersembunyi `hidden` (format baru `samarkan_kode`; format lama
+    `field_visibility._mask_sku` — asal/grade/lot)."""
+    sku = str(sku or "")
+    return samarkan_kode(sku, set(hidden)) if hidden else sku
+
+
+def pola_cari_luas(teks: str) -> str:
+    """Pola regex Mongo untuk saringan PERTAMA (lebar) cari SKU/nama. Hasilnya WAJIB disaring lagi `cocok_cari_produk`
+    (kode tersamar per pelaku). Teks bertanda samar (kode disalin dari tampilan sales) → potongan terpanjang di luar tanda
+    samar, supaya kode tersamar tetap bisa dicari."""
+    from pagination import search_pattern
+    t = str(teks or "").strip()
+    if "•" not in t:
+        return search_pattern(t)
+    potong = max((x.strip(' -"') for x in _TANDA_SAMAR.split(t)), key=len, default="")
+    return re.escape(potong)
+
+
+def cocok_cari_produk(produk: Optional[Dict[str, Any]], teks: str, hidden: Set[str]) -> Optional[str]:
+    """SATU aturan cari bebas produk (daftar produk, cari roll, katalog C5): lewat apa `teks` menemukan produk SEPERTI
+    TERLIHAT pelaku → `"kode_lama"` (sama persis, `cocok_kode_lama`), `"sku"` (memuat, tanpa peka huruf besar; tanda kutip =
+    persis — `pagination.search_pattern`) pada SKU TERSAMAR sesuai `hidden`, `"name"`, atau None. Dengan begitu peran tanpa
+    visibilitas asal/pemasok/grade tidak bisa menyaring lewat `-I-`, `-ABC-`, `-B` (R-11; pola penyaring bernama
+    `field_visibility.QUERY_KEYS`). Kode lama hanya cocok persis (ruling: menebak kode lama utuh tidak bernilai)."""
+    from pagination import search_pattern
+    t = str(teks or "").strip()
+    if not t or not produk:
+        return None
+    if cocok_kode_lama(produk, t):
+        return LEWAT_KODE_LAMA
+    rx = re.compile(search_pattern(t), re.IGNORECASE)
+    if rx.search(sku_terlihat(produk.get("sku"), hidden)):
+        return "sku"
+    if rx.search(str(produk.get("name") or "")):
+        return "name"
+    return None
 
 
 async def produk_lewat_kode(teks: str) -> Optional[Dict[str, Any]]:
@@ -314,11 +360,18 @@ async def produk_lewat_kode(teks: str) -> Optional[Dict[str, Any]]:
 KODE_PEMASOK_BEDA = "PEMASOK_BEDA"
 
 
-async def peringatan_pemasok_beda(supplier_id: str, baris: Any) -> list:
+async def peringatan_pemasok_beda(supplier_id: str, baris: Any, *, tampil_pemasok: bool = True) -> list:
     """Baris PO/GRN (dict ber-`product_id`) yang produknya ber-induk dengan `supplier_id` LAIN dari pemasok dokumen
     → `[{kode: "PEMASOK_BEDA", produk, product_id, pemasok_artikel, pemasok_artikel_id, pesan}]` (satu per produk, urut
-    baris). `produk` = SKU; `pemasok_artikel` = nama pemasok induk. Induk tanpa `supplier_id` (format lama) tidak
-    diperiksa. Hanya membaca — pembelian dari pemasok lain tetap boleh (R-9: peringatan, bukan blokir)."""
+    baris). `produk` = SKU; `pemasok_artikel` = nama pemasok induk. Hanya membaca — pembelian dari pemasok lain tetap boleh
+    (R-9: peringatan, bukan blokir).
+
+    * Dokumen tanpa `supplier_id` (PO pemasok ketik bebas) → [] (tidak bisa dibandingkan; dulu setiap baris diberi peringatan).
+    * Induk tanpa `supplier_id` (format lama) tidak diperiksa.
+    * `tampil_pemasok=False` (pelaku tanpa visibilitas `supplier`) → peringatan tanpa `pemasok_artikel`/`pemasok_artikel_id`
+      dan tanpa nama pemasok di `pesan`."""
+    if not str(supplier_id or "").strip():
+        return []
     pids = list(dict.fromkeys(str((b or {}).get("product_id") or "") for b in baris or [] if (b or {}).get("product_id")))
     if not pids:
         return []
@@ -333,14 +386,26 @@ async def peringatan_pemasok_beda(supplier_id: str, baris: Any) -> list:
     for pid in pids:
         p = prods.get(pid) or {}
         t = tpls.get(p.get("template_id"))
-        if not t or t["supplier_id"] == str(supplier_id or ""):
+        if not t or t["supplier_id"] == str(supplier_id):
+            continue
+        sku = p.get("sku") or pid
+        saran = "Periksa lagi — barang dari pemasok lain biasanya artikel lain (tidak diblokir)."
+        if not tampil_pemasok:
+            out.append({"kode": KODE_PEMASOK_BEDA, "produk": sku, "product_id": pid,
+                        "pesan": f"{sku}: artikel ini dari pemasok lain, bukan pemasok dokumen ini. {saran}"})
             continue
         pemasok = nama.get(t["supplier_id"]) or t.get("supplier") or t["supplier_id"]
-        out.append({"kode": KODE_PEMASOK_BEDA, "produk": p.get("sku") or pid, "product_id": pid,
+        out.append({"kode": KODE_PEMASOK_BEDA, "produk": sku, "product_id": pid,
                     "pemasok_artikel": pemasok, "pemasok_artikel_id": t["supplier_id"],
-                    "pesan": (f"{p.get('sku') or pid}: artikel ini dari pemasok {pemasok}, bukan pemasok dokumen ini. "
-                              "Periksa lagi — barang dari pemasok lain biasanya artikel lain (tidak diblokir).")})
+                    "pesan": f"{sku}: artikel ini dari pemasok {pemasok}, bukan pemasok dokumen ini. {saran}"})
     return out
+
+
+async def peringatan_untuk(user: Optional[Dict[str, Any]], supplier_id: str, baris: Any) -> list:
+    """`peringatan_pemasok_beda` per pelaku: nama/id pemasok artikel hanya untuk pemegang visibilitas `supplier`."""
+    from services.field_visibility import hidden_for_user
+    tampil = "supplier" not in await hidden_for_user(user or {})
+    return await peringatan_pemasok_beda(supplier_id, baris, tampil_pemasok=tampil)
 
 
 # ─── kunci kode singkat sesudah dipakai ───────────────────────────────────────────────────────────────────────────────

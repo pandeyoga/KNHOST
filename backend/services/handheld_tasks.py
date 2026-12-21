@@ -584,19 +584,24 @@ async def catalog(ctx: HandheldCtx, q: str = "", limit: int = 3000) -> Dict[str,
     dengan penunjuk penggantinya — server tetap mengikuti rantai `superseded_by` saat baris disimpan."""
     from services import kode_produk_service as kps
     query: Dict[str, Any] = {"base_unit": {"$nin": [None, ""]}, "status": {"$nin": ["inactive", "archived", "deleted"]}}
-    if q.strip():
+    cari = q.strip()
+    if cari:
         import re
-        rx = re.escape(q.strip())
-        # KODE (spec §5.7) — kode lama (sesudah ganti kode) cocok PERSIS juga menemukan produknya
-        query["$or"] = [{"sku": {"$regex": rx, "$options": "i"}}, {"name": {"$regex": rx, "$options": "i"}},
-                        kps.kueri_kode_lama(q)]
+        # KODE (spec §5.7, R-11) — saringan lebar; keputusan akhir `cocok_cari_produk` (SKU tersamar sesuai pelaku,
+        # kode lama cocok persis)
+        query["$or"] = [{"sku": {"$regex": kps.pola_cari_luas(cari), "$options": "i"}},
+                        {"name": {"$regex": re.escape(cari), "$options": "i"}}, kps.kueri_kode_lama(cari)]
     rows = await db.products.find(query, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "category": 1,
                                           "superseded_by": 1, "kode_lama": 1}).sort("sku", 1).to_list(max(1, min(int(limit or 3000), 5000)))
+    if cari:
+        from services.field_visibility import hidden_for_user
+        tersembunyi = await hidden_for_user(ctx.user or {})
+        rows = [p for p in rows if kps.cocok_cari_produk(p, cari, tersembunyi)]
     return {"server_time": now_iso(), "count": len(rows), "version": digest([(p["id"], p.get("sku"), p.get("base_unit")) for p in rows])[:16],
             "products": [{k: p.get(k) for k in ("id", "sku", "name", "base_unit", "category")} | (
                 {"superseded_by": str(p["superseded_by"])} if p.get("superseded_by") else {}) | (
                 {"kode_lama": list(p["kode_lama"])} if p.get("kode_lama") else {}) | (
-                {"ditemukan_lewat": kps.LEWAT_KODE_LAMA} if q.strip() and kps.cocok_kode_lama(p, q) else {})
+                {"ditemukan_lewat": kps.LEWAT_KODE_LAMA} if cari and kps.cocok_kode_lama(p, cari) else {})
                 for p in rows]}
 
 

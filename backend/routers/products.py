@@ -39,19 +39,25 @@ async def list_products(request: Request, orderable_only: bool = False,
     if not include_superseded:
         from services.product_supersede import exclude_superseded
         query = exclude_superseded(query)
-    # KODE (spec §5.7) — `?q=`: SKU/nama memuat teks, ATAU salah satu kode lama (`kode_lama`, sesudah ganti kode) sama
-    # PERSIS → produk itu ditandai `ditemukan_lewat: "kode_lama"` (pemilih produk menampilkan kode barunya).
+    # KODE (spec §5.7, R-11) — `?q=`: SKU (seperti TERLIHAT pelaku) / nama memuat teks, ATAU salah satu kode lama sama
+    # PERSIS → produk itu, ditandai `ditemukan_lewat: "kode_lama"`. Kueri Mongo hanya saringan lebar; keputusan akhir di
+    # `kode_produk_service.cocok_cari_produk` atas SKU TERSAMAR — sales tidak bisa menyaring asal/pemasok lewat `-I-`/`-ABC-`.
     from services import kode_produk_service as _kps
     cari = (q or "").strip()
     if cari:
         from pagination import search_pattern
-        rx = {"$regex": search_pattern(cari), "$options": "i"}
-        query = {"$and": [query, {"$or": [{"sku": rx}, {"name": rx}, _kps.kueri_kode_lama(cari)]}]}
+        luas = {"$regex": _kps.pola_cari_luas(cari), "$options": "i"}
+        query = {"$and": [query, {"$or": [{"sku": luas}, {"name": {"$regex": search_pattern(cari), "$options": "i"}},
+                                          _kps.kueri_kode_lama(cari)]}]}
     products = await db.products.find(query, {"_id": 0}).to_list(500)
     if cari:
-        for p in products:
-            if _kps.cocok_kode_lama(p, cari):
-                p["ditemukan_lewat"] = _kps.LEWAT_KODE_LAMA
+        from services.field_visibility import hidden_for_user
+        tersembunyi = await hidden_for_user(actor)
+        cocok = [(p, _kps.cocok_cari_produk(p, cari, tersembunyi)) for p in products]
+        products = [p for p, lewat in cocok if lewat]
+        for p, lewat in cocok:
+            if lewat == _kps.LEWAT_KODE_LAMA:
+                p["ditemukan_lewat"] = lewat
     # FASE F (PS-12) — katalog jual/beli hanya menampilkan produk yang SAH dipesan.
     # Dipakai POS/Sales Portal (`orderable_only=true`); Master Produk tetap melihat semua.
     if orderable_only:
