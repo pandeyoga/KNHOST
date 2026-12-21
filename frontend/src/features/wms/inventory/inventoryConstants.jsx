@@ -26,6 +26,9 @@ const MOV_ARAH_TONE = {
 };
 /** Warna titik & teks jenis mutasi menurut `arah` katalog; arah kosong (koreksi ±, jenis lama) → netral. */
 export const movTone = (arah) => MOV_ARAH_TONE[arah] || { color: "text-gray-600", dot: "bg-gray-400" };
+/** Uji pakai T1 — lot yang dikenal staf dulu (label/Excel, `lot_label` dari master lot server), kode lot ERP di
+ *  belakangnya: "LOT 9 (KANDA/LOT-2612-0005)". Tanpa teks label → kode ERP saja. Laporan Mutasi & Kartu Stok. */
+export const teksLot = (lot, label) => (label && lot && label !== lot ? `${label} (${lot})` : label || lot || "");
 
 /**
  * FASE E-5 · E5.3 — **lencana badan usaha lawan** pada mutasi pindah-kepemilikan.

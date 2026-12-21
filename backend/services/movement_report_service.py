@@ -46,6 +46,7 @@ BATAS_RINCIAN = 200      # batas `limit` rincian per permintaan
 BATAS_KARTU = 5000       # baris kartu stok per permintaan (lebih → `terpotong`)
 BATAS_SEGMEN = 20000     # segmen ringkasan per permintaan (lebih → peringatan `TERPOTONG`)
 BATAS_CARI_ROLL = 500    # roll yang cocok dengan kata cari (lebih → peringatan `CARI_TERPOTONG`)
+BATAS_LOT = 200          # kode lot ERP yang cocok dengan saringan lot (teks label / kode lama → lot ERP)
 PER = ("produk", "gudang", "lot")
 ARAH = ("masuk", "keluar", "pindah", "non_fisik")
 #: Pelaku baris mutasi: field baku penulis baru, lalu field penulis lama (spec §5 butir 2).
@@ -211,6 +212,8 @@ class Saringan:
     per: str = "produk"
     entity_id: str = ""
     location_view: bool = False
+    #: Uji pakai T1 — kode lot ERP yang cocok dengan `lot` (dihitung SEKALI per permintaan oleh `_kode_lot`).
+    lot_kode: Optional[List[str]] = None
 
 
 def saringan(dari: str = "", sampai: str = "", **kw: Any) -> Saringan:
@@ -242,10 +245,60 @@ async def _cakupan(koleksi: str, ctx: Any, f: Saringan, *, segmen: bool = True) 
     if f.location_view and not f.warehouse_id:
         from services import location_scope
         q = location_scope.narrow_view(koleksi, q, await location_scope.view_for(ctx))
-    for kunci in ("product_id", "warehouse_id", "lot") if segmen else ():
+    for kunci in ("product_id", "warehouse_id") if segmen else ():
         if getattr(f, kunci):
             q[kunci] = getattr(f, kunci)
+    if segmen and f.lot:
+        kode = await _kode_lot(ctx, f)
+        q["lot"] = kode[0] if len(kode) == 1 else {"$in": kode}
     return q
+
+
+async def _kode_lot(ctx: Any, f: Saringan) -> List[str]:
+    """Uji pakai T1 — saringan lot menerima kode lot ERP ("KANDA/LOT-2612-0005") MAUPUN teks lot yang dikenal staf
+    (label/Excel "LOT 9" = `dye_lot`, lot pemasok, kode lot lama). Mutasi & roll menyimpan kode ERP di `lot`, jadi teks
+    itu diterjemahkan ke kode ERP lewat SATU kueri master lot (`inventory_lots`, cakupan PT yang sama; cocok persis tanpa
+    beda huruf besar/kecil). Teks aslinya selalu ikut (data lama tanpa master lot). Dihitung sekali per permintaan dan
+    dipakai ringkasan, rincian, kartu stok — dan dikembalikan ke layar (`lot_kode`) supaya Unduh memakai kode yang sama."""
+    if f.lot_kode is not None:
+        return f.lot_kode
+    teks = f.lot.strip()
+    rx = {"$regex": f"^{re.escape(teks)}$", "$options": "i"}
+    q: Dict[str, Any] = {"$and": [resolve_list_scope("inventory_lots", {}, ctx, f.entity_id or None),
+                                  {"$or": [{"lot_number": rx}, {"dye_lot": rx}, {"supplier_lot": rx},
+                                           {"legacy_lot_codes": rx}]}]}
+    if f.product_id:
+        q["$and"].append({"product_id": f.product_id})
+    kode = [teks]
+    async for d in db.inventory_lots.find(q, {"_id": 0, "lot_number": 1}).limit(BATAS_LOT):
+        if d.get("lot_number") and d["lot_number"] not in kode:
+            kode.append(d["lot_number"])
+    f.lot_kode = kode
+    return kode
+
+
+async def label_lot(kode: List[str], ctx: Any = None, entity_id: str = "",
+                    pemilik: Optional[List[str]] = None) -> Dict[str, str]:
+    """Uji pakai T1 — teks lot yang dikenal staf (label/Excel: `dye_lot`, cadangan lot pemasok / kode lama) per kode
+    lot ERP, SATU kueri untuk satu halaman/ringkasan (tanpa N+1). Kode tanpa master lot / tanpa teks lain → tidak ada
+    di peta (layar menampilkan kodenya saja)."""
+    kode = sorted({k for k in kode if k})
+    if not kode:
+        return {}
+    q: Dict[str, Any] = {"lot_number": {"$in": kode}}
+    if ctx is not None:
+        q = {"$and": [resolve_list_scope("inventory_lots", {}, ctx, entity_id or None), q]}
+    elif any(pemilik or []):   # baris yang sudah ter-cakup (rincian/kartu/ekspor): master lot PT pemilik baris itu
+        q["owner_entity_id"] = {"$in": sorted({p for p in pemilik or [] if p})}
+    out: Dict[str, str] = {}
+    async for d in db.inventory_lots.find(q, {"_id": 0, "lot_number": 1, "dye_lot": 1, "supplier_lot": 1,
+                                              "legacy_lot_codes": 1}).limit(len(kode) * 4 + 10):
+        no = d.get("lot_number") or ""
+        teks = next((str(t).strip() for t in [d.get("dye_lot"), d.get("supplier_lot"), *(d.get("legacy_lot_codes") or [])]
+                     if t and str(t).strip() and str(t).strip() != no), "")
+        if no and teks and no not in out:
+            out[no] = teks
+    return out
 
 
 async def _saring_cari(ctx: Any, f: Saringan) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -434,6 +487,7 @@ async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
         keys &= cocok
     prods, whs = await _nama(sorted({k[0] for k in keys if k[0]} | {a["_id"].get("p") or "" for a in asing}),
                              sorted({k[1] for k in keys if k[1]}))
+    labels = await label_lot([k[2] for k in keys], ctx, f.entity_id) if per == "lot" else {}
     rows: List[Dict[str, Any]] = []
     for k in keys:
         b, rl, rn = buku.get(k) or {}, rolls_led.get(k) or {}, roll_now.get(k) or {}
@@ -449,7 +503,7 @@ async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
         if per == "gudang":
             row.update(warehouse_id=k[1], warehouse_name=(whs.get(k[1]) or {}).get("name") or "Gudang tanpa nama")
         elif per == "lot":
-            row["lot"] = k[2]
+            row["lot"], row["lot_label"] = k[2], labels.get(k[2], "")
         row["selisih_buku"] = _r(row["saldo_buku"] - row["saldo_roll"])
         kosong = not any((row["saldo_awal"], row["masuk"], row["keluar"], row["pindah"], row["jumlah_mutasi"],
                           row["dalam_perjalanan"], abs(row["selisih_buku"]) > AMBANG))
@@ -468,7 +522,7 @@ async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
         peringatan.append({"kode": "TERPOTONG", "teks": f"Lebih dari {BATAS_SEGMEN:,} segmen — persempit saringan; "
                                                          "ringkasan ini tidak lengkap.".replace(",", ".")})
     return {"periode": {"dari": f.dari, "sampai": f.sampai}, "per": per, "cakupan": meta.get("label", ""),
-            "rows": rows, "peringatan": peringatan}
+            "rows": rows, "peringatan": peringatan, "lot_kode": f.lot_kode or []}
 
 
 # ── Rincian & kartu stok ───────────────────────────────────────────────────────────────────────────────────────
@@ -480,10 +534,11 @@ _PROYEKSI = {"_id": 0, "id": 1, "timestamp": 1, "book_date": 1, "movement_type":
 #: Field mentah yang dibutuhkan kait baris Pusat Export (`bentuk_ekspor`; proyeksi `hook_paths` di `export_registry`).
 FIELD_EKSPOR = ("book_date", "timestamp", "roll_id", "warehouse_id", "from_warehouse_id", "to_warehouse_id",
                 "dari", "ke", "source_document", "source_doc_type", "source_doc_id", "product_id", "movement_type",
-                "type", "label_jenis", "arah", "qty_bertanda", "efek_saldo", "unit", "lot", "qty_rolls", "pelaku")
+                "type", "label_jenis", "arah", "qty_bertanda", "efek_saldo", "unit", "lot", "qty_rolls", "pelaku",
+                "owner_entity_id")
 #: Kolom kait baris Pusat Export ← kunci baris layar (`_bentuk`): nilai yang SAMA dengan rincian layar.
 KOLOM_EKSPOR = {"timestamp": "timestamp", "tanggal_buku": "tanggal", "dokumen": "dokumen", "sku": "sku", "produk": "product_name",
-                "gudang": "warehouse_name", "roll_no": "roll_no", "dari": "dari", "ke": "ke"}
+                "gudang": "warehouse_name", "roll_no": "roll_no", "dari": "dari", "ke": "ke", "lot_label": "lot_label"}
 
 
 def iso_utc(ts: Any) -> str:
@@ -563,6 +618,8 @@ async def _bentuk(docs: List[Dict[str, Any]], cross_entity: bool) -> List[Dict[s
     await attach_counterparty_labels(docs, cross_entity=cross_entity)
     whs, _rak, _nomor = await terjemah_tampil(docs)
     prods = (await _nama(sorted({d.get("product_id") or "" for d in docs}), []))[0]
+    labels = await label_lot([d.get("lot") or "" for d in docs],
+                             pemilik=[d.get("owner_entity_id") or "" for d in docs])
     out = []
     for d in docs:
         ref = source_doc_ref(d)
@@ -578,7 +635,8 @@ async def _bentuk(docs: List[Dict[str, Any]], cross_entity: bool) -> List[Dict[s
                               "number": d.get("source_document_label", "")}
                              if ref and not d.get("source_document_missing") else None),
             "roll_id": d.get("roll_id") or "", "roll_no": d["roll_no"],
-            "lot": d.get("lot") or "", "quantity": _r(d.get("qty_bertanda")), "efek_saldo": _r(d.get("efek_saldo")),
+            "lot": d.get("lot") or "", "lot_label": labels.get(d.get("lot") or "", ""),
+            "quantity": _r(d.get("qty_bertanda")), "efek_saldo": _r(d.get("efek_saldo")),
             "unit": d.get("unit") or p.get("base_unit") or "", "qty_rolls": d.get("qty_rolls"),
             "dari": d["dari"], "ke": d["ke"], "pelaku": d.get("pelaku") or "",
             "product_id": d.get("product_id") or "", "sku": p.get("sku", ""), "product_name": p.get("name", ""),
@@ -601,7 +659,7 @@ async def rincian(ctx: Any, f: Saringan, skip: int = 0, limit: int = 50) -> Dict
             pipe + [{"$sort": {"timestamp": -1, "id": -1}}, {"$skip": skip}, {"$limit": limit}, *tahap_tampil(),
                     {"$project": _PROYEKSI}], allowDiskUse=True).to_list(limit))
     return {"total": int(hit[0]["n"]) if hit else 0, "skip": skip, "limit": limit,
-            "rows": await _bentuk(docs, ctx.is_cross_entity), "peringatan": peringatan}
+            "rows": await _bentuk(docs, ctx.is_cross_entity), "peringatan": peringatan, "lot_kode": f.lot_kode or []}
 
 
 async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
@@ -642,13 +700,17 @@ async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
     if terpotong:
         peringatan.append({"kode": "TERPOTONG", "teks": f"Lebih dari {BATAS_KARTU:,} baris di periode ini — kartu hanya "
                                                          "menampilkan baris awal; persempit periode.".replace(",", ".")})
+    # judul kartu: teks lot staf bila yang disaring kode lot ERP (saringan berupa teks label sudah terbaca apa adanya)
+    lot_label = (await label_lot([f.lot], ctx, f.entity_id)).get(f.lot, "") if f.lot else ""
     return {"periode": {"dari": f.dari, "sampai": f.sampai}, "product_id": f.product_id,
-            "warehouse_id": f.warehouse_id, "lot": f.lot, **seg, "saldo_awal": awal, "rows": rows,
+            "warehouse_id": f.warehouse_id, "lot": f.lot, "lot_label": lot_label, "lot_kode": f.lot_kode or [],
+            **seg, "saldo_awal": awal, "rows": rows,
             "saldo_akhir": akhir, "terpotong": terpotong, "peringatan": peringatan}
 
 
 # ── Excel ringkasan ────────────────────────────────────────────────────────────────────────────────────────────
 _KOLOM_XLSX = (("sku", "SKU"), ("product_name", "Produk"), ("warehouse_name", "Gudang"), ("lot", "Lot"),
+               ("lot_label", "Lot label/Excel"),
                ("unit", "Satuan"), ("saldo_awal", "Saldo awal"), ("masuk", "Masuk"), ("keluar", "Keluar"),
                ("pindah", "Pindah (tidak mengubah saldo)"), ("saldo_akhir", "Saldo akhir"),
                ("roll_awal", "Roll awal"), ("roll_akhir", "Roll akhir"), ("dalam_perjalanan", "Dalam perjalanan"),
@@ -660,7 +722,8 @@ def xlsx_ringkasan(data: Dict[str, Any]) -> bytes:
     from openpyxl.styles import Font
     from services.export_engine import safe_text
     per = data.get("per") or "produk"
-    kolom = [c for c in _KOLOM_XLSX if (c[0] != "warehouse_name" or per == "gudang") and (c[0] != "lot" or per == "lot")]
+    kolom = [c for c in _KOLOM_XLSX if (c[0] != "warehouse_name" or per == "gudang")
+             and (c[0] not in ("lot", "lot_label") or per == "lot")]
     wb = Workbook()
     ws = wb.active
     ws.title = "Ringkasan"

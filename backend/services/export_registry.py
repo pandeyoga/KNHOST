@@ -167,7 +167,10 @@ DATASETS: List[Dict[str, Any]] = [
      "columns": [C("timestamp", "Waktu", "datetime"), C("tanggal_buku", "Tanggal buku (WIB)", "date", hook=True),
                  C("jenis", "Jenis mutasi", path="label_jenis"), C("dokumen", "Dokumen", hook=True),
                  C("sku", "SKU", hook=True), C("produk", "Produk", hook=True), C("roll_no", "No. roll", hook=True),
-                 C("lot", "LOT", vis="lot"), C("qty_bertanda", "Qty (bertanda)", "number"), C("unit", "Satuan"),
+                 C("lot", "LOT", vis="lot"),
+                 # uji pakai T1 — teks lot yang dikenal staf (label/Excel = `dye_lot` master lot), sama dengan layar
+                 C("lot_label", "Lot label/Excel", vis="lot", hook=True),
+                 C("qty_bertanda", "Qty (bertanda)", "number"), C("unit", "Satuan"),
                  C("dari", "Dari", hook=True), C("ke", "Ke", hook=True), C("pelaku", "Pelaku"),
                  C("gudang", "Gudang", hook=True),
                  C("source_document", "Dokumen sumber (tersimpan)", default=False),

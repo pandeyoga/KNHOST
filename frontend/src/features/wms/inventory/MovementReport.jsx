@@ -31,7 +31,7 @@ import { useLive, LIVE_HEAVY_MIN_MS } from "../../../hooks/useLive";
 import { liveLimit, useLoadTurn } from "../../../hooks/useLiveList";
 import { LIVE_TOPICS_WMS } from "../liveWmsTopics";
 import useMovementTypes, { movementTypeOptions } from "./useMovementTypes";
-import { formatQty, movTone, CounterpartyBadge } from "./inventoryConstants";
+import { formatQty, movTone, CounterpartyBadge, teksLot } from "./inventoryConstants";
 import StockCardPanel from "./StockCardPanel";
 
 const PAGE = 50;
@@ -59,6 +59,10 @@ const PER_OPTIONS = [
 /** Awal bulan berjalan WIB (`YYYY-MM-01`). */
 export const awalBulanWib = () => `${todayWib().slice(0, 8)}01`;
 const signed = (v) => `${Number(v) > 0 ? "+" : ""}${formatQty(v)}`;
+/** Saringan lot untuk Unduh (Pusat Export) = kode lot yang SAMA dengan yang dipakai layar: server menerjemahkan teks lot
+ *  staf ke kode ERP (`lot_kode`, teks aslinya di depan). Belum ada terjemahan untuk teks ini → kesamaan teks saja. */
+export const lotFilter = (teks, kode) => (Array.isArray(kode) && kode.length > 1 && kode[0] === teks
+  ? ["lot", "in", kode] : ["lot", "eq", teks]);
 
 // Unduh CSV kolom-layar (baris yang sudah dimuat) — kolom Roll & Jumlah lewat helper bersama (INV-QTY-01).
 const CSV_COLUMNS = [
@@ -67,7 +71,8 @@ const CSV_COLUMNS = [
   { key: "label", header: "Jenis" },
   { key: "dokumen", header: "Dokumen" },
   { key: "roll_no", header: "Roll" },
-  { key: "lot", header: "Lot" },
+  { key: "lot_label", header: "Lot label/Excel" },
+  { key: "lot", header: "Lot ERP" },
   ...qtyDualRootCsvColumns({ rollHeader: "Jumlah roll", measureHeader: "Qty (bertanda)" }),
   { key: "dari", header: "Dari" },
   { key: "ke", header: "Ke" },
@@ -124,7 +129,7 @@ function SummaryTable({ data, loading, error, onRetry, per, selected, onSelect }
                   <p className="text-fs-12 text-kn-text-2">{r.product_name}</p>
                 </td>
                 {per === "gudang" && <td>{r.warehouse_name}</td>}
-                {per === "lot" && <td className="font-mono">{r.lot || "Tanpa lot"}</td>}
+                {per === "lot" && <td className="font-mono" data-testid={`mutasi-ringkasan-lot-${i}`}>{teksLot(r.lot, r.lot_label) || "Tanpa lot"}</td>}
                 <td className="qty text-right"><QtyDual rolls={r.roll_awal} measure={r.saldo_awal} unit={r.unit} /></td>
                 <td className="qty text-right text-kn-success-text">{signed(r.masuk)}</td>
                 <td className="qty text-right text-kn-danger-text">{r.keluar ? `−${formatQty(r.keluar)}` : "0"}</td>
@@ -172,7 +177,7 @@ function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, on
             onReset={onReset} icon={History} testId="mutasi-rincian-state" />}
           {rows.map((m) => {
             const tone = movTone(m.arah || types[m.movement_type]?.arah);
-            const lot = m.lot ? `lot ${m.lot}` : "";
+            const lot = m.lot ? `lot ${teksLot(m.lot, m.lot_label)}` : "";
             return (
               <tr key={m.id} data-testid={`mutasi-row-${m.id}`}>
                 <td className="whitespace-nowrap">
@@ -368,7 +373,7 @@ export default function MovementReport({ warehouseId = "", search = "", products
             </span>
             <ExportMenu dataset="inventory_movements" label="mutasi-persediaan" locationView testId="mutasi-export"
               filters={[warehouseId && ["warehouse_id", "eq", warehouseId], productId && ["product_id", "eq", productId],
-                lot.trim() && ["lot", "eq", lot.trim()], jenis && ["kode_jenis", "eq", jenis], arah && ["arah", "eq", arah]]}
+                lot.trim() && lotFilter(lot.trim(), summary?.lot_kode), jenis && ["kode_jenis", "eq", jenis], arah && ["arah", "eq", arah]]}
               dateRange={{ field: "tanggal_buku", from: dari, to: sampai }} sort={[{ key: "timestamp", dir: "desc" }]}
               unsupported={cari ? "Kata cari (nomor roll/dokumen) belum bisa diikuti berkas Excel — kosongkan kotak cari atau pakai CSV." : ""}
               legacyCsv={async () => downloadCsv(csvFilename("mutasi-persediaan", "page"), buildCsv(rows, CSV_COLUMNS))} />

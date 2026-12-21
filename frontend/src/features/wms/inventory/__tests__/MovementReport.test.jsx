@@ -2,7 +2,8 @@
 // rincian dari server, peringatan selisih buku = pita, "Muat berikutnya" memakai `skip`, baris ringkasan → kartu stok.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import MovementReport, { awalBulanWib } from "../MovementReport";
+import MovementReport, { awalBulanWib, lotFilter } from "../MovementReport";
+import { teksLot } from "../inventoryConstants";
 import StockCardPanel from "../StockCardPanel";
 import { invalidateMovementTypes } from "../useMovementTypes";
 import { todayWib } from "../../../../utils/formatters";
@@ -178,6 +179,39 @@ test("unduh rincian (Pusat Export) memakai basis tanggal buku & saringan jenis y
   expect(mockExport.props.dateRange).toEqual({ field: "tanggal_buku", from: awalBulanWib(), to: todayWib() });
   expect(mockExport.props.filters).toContainEqual(["kode_jenis", "eq", "transfer_in"]);
   expect(mockExport.props.dataset).toBe("inventory_movements");
+});
+
+test("uji pakai T1: lot label staf tampil di depan kode ERP; Unduh memakai kode lot hasil terjemahan server", async () => {
+  mockGet.mockImplementation((url, config = {}) => {
+    const p = config.params || {};
+    if (url === "/api/inventory/movement-types") return Promise.resolve({ data: KATALOG });
+    const kode = p.lot ? [p.lot, "KANDA/LOT-2612-0005"] : [];
+    if (url === "/api/inventory/movement-report/summary") {
+      return Promise.resolve({ data: { ...RINGKASAN, per: p.per, lot_kode: kode, rows: [{ ...RINGKASAN.rows[0],
+        lot: "KANDA/LOT-2612-0005", lot_label: "LOT 9" }] } });
+    }
+    if (url === "/api/inventory/movement-report/rows") {
+      return Promise.resolve({ data: { total: 1, skip: 0, limit: p.limit, lot_kode: kode, rows: [
+        baris("m9", { lot: "KANDA/LOT-2612-0005", lot_label: "LOT 9" })] } });
+    }
+    if (url === "/api/inventory/stock-card") return Promise.resolve({ data: { ...KARTU, lot_label: "LOT 9" } });
+    return Promise.resolve({ data: [] });
+  });
+  const host = await mount(<MovementReport />);
+  expect(q(host, "mutasi-row-m9").textContent).toContain("lot LOT 9 (KANDA/LOT-2612-0005)");
+  await ketik(q(host, "mutasi-lot"), "LOT 9");
+  expect(params("/api/inventory/movement-report/rows").pop()).toMatchObject({ lot: "LOT 9" });
+  expect(mockExport.props.filters).toContainEqual(["lot", "in", ["LOT 9", "KANDA/LOT-2612-0005"]]);
+  await ketik(q(host, "mutasi-per"), "lot");
+  expect(q(host, "mutasi-ringkasan-lot-0").textContent).toBe("LOT 9 (KANDA/LOT-2612-0005)");
+});
+
+test("lotFilter: tanpa terjemahan server untuk teks ini → kesamaan teks", () => {
+  expect(lotFilter("LOT 9", ["LOT 8", "X"])).toEqual(["lot", "eq", "LOT 9"]);
+  expect(lotFilter("LOT 9", ["LOT 9"])).toEqual(["lot", "eq", "LOT 9"]);
+  expect(lotFilter("LOT 9", undefined)).toEqual(["lot", "eq", "LOT 9"]);
+  expect(teksLot("KANDA/LOT-1", "LOT 9")).toBe("LOT 9 (KANDA/LOT-1)");
+  expect(teksLot("LOT 9", "")).toBe("LOT 9");
 });
 
 test("peringatan rincian (kata cari terpotong) ikut tampil sebagai pita", async () => {

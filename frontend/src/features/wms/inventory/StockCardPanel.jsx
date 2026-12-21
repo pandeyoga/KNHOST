@@ -13,7 +13,7 @@ import KNDatePicker from "../../../components/KNDatePicker";
 import EmptyState, { listStateKind } from "../../../components/EmptyState";
 import QtyDual from "../../../components/QtyDual";
 import DocLink from "../../documents/preview/DocLink";
-import { formatQty, movTone } from "./inventoryConstants";
+import { formatQty, movTone, teksLot } from "./inventoryConstants";
 
 const awalBulan = () => `${todayWib().slice(0, 8)}01`;
 const signed = (v) => `${Number(v) > 0 ? "+" : ""}${formatQty(v)}`;
@@ -50,7 +50,9 @@ export default function StockCardPanel({
 
   const unit = card?.unit || balance?.base_unit || balance?.unit || "";
   const rows = card?.rows || [];
-  const scope = [warehouseName || balance?.warehouse_name, lot && `lot ${lot}`].filter(Boolean).join(" · ");
+  // uji pakai T1 — lot staf (label/Excel) + kode ERP: "lot LOT 9 (KANDA/LOT-2612-0005)"
+  const scope = [warehouseName || balance?.warehouse_name, lot && `lot ${teksLot(lot, card?.lot_label)}`]
+    .filter(Boolean).join(" · ");
   // Keadaan baku (sama dengan Laporan Mutasi): memuat ≠ kosong ≠ galat ≠ tanpa izin (403 → "forbidden").
   const stateKind = listStateKind({ loading: loading && !card, error, count: rows.length });
   return (
@@ -113,6 +115,7 @@ export default function StockCardPanel({
                     {m.dokumen && <> · <DocLink docType={m.dokumen_link?.doc_type} docId={m.dokumen_link?.doc_id}
                       number={m.dokumen} perms={perms} testId={`${testId}-doc-${m.id}`} /></>}
                     {m.roll_no && ` · ${m.roll_no}`}
+                    {m.lot && ` · lot ${teksLot(m.lot, m.lot_label)}`}
                   </p>
                   {(m.dari || m.ke) && (
                     <p className="inline-flex items-center gap-1 text-fs-12 text-kn-text-2">

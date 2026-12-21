@@ -575,3 +575,60 @@ async def test_saring_jenis_lama_dan_cari_berpagar(klien, kepala_admin, db, monk
     assert [w["kode"] for w in r["peringatan"]] == ["CARI_TERPOTONG"]
     s = (await klien.get(SUMMARY, headers=kepala_admin, params=p)).json()
     assert "CARI_TERPOTONG" in [w["kode"] for w in s["peringatan"]]
+
+
+# ── Uji pakai T1 (21 Des): lot yang dikenal staf ("LOT 9" label/Excel = `dye_lot`) vs kode lot ERP ──────────────────
+async def test_uji_pakai_saring_lot_teks_label(klien, kepala_admin, db, monkeypatch):
+    """Staf mengetik lot label/Excel ("LOT 9"); mutasi & roll menyimpan kode lot ERP. Saringan lot menerima keduanya
+    (ringkasan, rincian, kartu stok), baris membawa `lot_label`, layar menerima `lot_kode` untuk Unduh — dan Pusat
+    Export dengan kode itu memberi baris yang sama dengan layar, berkolom `lot_label`."""
+    pid, wh = await _produk(db), await _gudang(db)
+    kode = f"KSC/LOT-ADP4-{uuid.uuid4().hex[:4]}"
+    await db.inventory_lots.insert_one({"id": f"lot_adp4_{uuid.uuid4().hex[:6]}", "lot_number": kode, "dye_lot": "LOT 9",
+                                        "entity_id": "ent_ksc", "owner_entity_id": "ent_ksc", "product_id": pid})
+    _jam(monkeypatch, "2026-12-03T03:00:00+00:00")
+    r1 = await _roll(pid, wh, 40, lot=kode)
+    await _roll(pid, wh, 25, lot="LOT LAIN")
+    _jam(monkeypatch, "2026-12-04T03:00:00+00:00")
+    await _kirim(pid, wh, r1)
+    for teks in ("LOT 9", "lot 9", kode):
+        rows = (await klien.get(ROWS, headers=kepala_admin, params={**DES, "product_id": pid, "lot": teks})).json()
+        assert {x["lot"] for x in rows["rows"]} == {kode}, (teks, rows["rows"])
+        assert len(rows["rows"]) == 2 and {x["lot_label"] for x in rows["rows"]} == {"LOT 9"}
+        assert rows["lot_kode"][0] == teks and kode in rows["lot_kode"]
+        s = await _ringkas(klien, kepala_admin, product_id=pid, lot=teks)
+        b = _baris(s, pid)
+        assert (b["saldo_awal"], b["masuk"], b["keluar"], b["saldo_akhir"]) == (0, 40, 40, 0), b
+    per_lot = await _ringkas(klien, kepala_admin, product_id=pid, per="lot")
+    # "LOT LAIN" dibentuk master lot baru oleh penerimaan (kode ERP otomatis) → label = teks yang diketik saat terima
+    assert {x["lot_label"] for x in per_lot["rows"]} == {"LOT 9", "LOT LAIN"}
+    assert next(x["lot"] for x in per_lot["rows"] if x["lot_label"] == "LOT 9") == kode
+    kartu = (await klien.get(CARD, headers=kepala_admin, params={**DES, "product_id": pid, "lot": kode})).json()
+    assert kartu["lot_label"] == "LOT 9" and len(kartu["rows"]) == 2
+    assert {x["lot_label"] for x in kartu["rows"]} == {"LOT 9"}
+    kartu_teks = (await klien.get(CARD, headers=kepala_admin, params={**DES, "product_id": pid, "lot": "LOT 9"})).json()
+    assert len(kartu_teks["rows"]) == 2 and kode in kartu_teks["lot_kode"]
+    # Unduh = kode lot yang sama dengan layar (`lotFilter` layar) → baris sama + kolom lot label
+    r = await klien.post("/api/export-center/preview", headers=kepala_admin, json={
+        "dataset": "inventory_movements", "columns": ["timestamp", "lot", "lot_label", "qty_bertanda"],
+        "filter": {"op": "and", "items": [{"field": "product_id", "cmp": "eq", "value": pid},
+                                          {"field": "lot", "cmp": "in", "value": rows["lot_kode"]}]},
+        "date_field": "tanggal_buku", "date_from": "2026-12-01", "date_to": "2026-12-31",
+        "sort": [{"key": "timestamp", "dir": "asc"}], "limit": 50})
+    assert r.status_code == 200, r.text
+    ek = r.json()["rows"]
+    assert [(x["lot"], x["lot_label"], x["qty_bertanda"]) for x in ek] == [(kode, "LOT 9", 40), (kode, "LOT 9", -40)]
+
+
+async def test_uji_pakai_lot_pt_lain_tidak_ikut(klien, kepala_admin, db, monkeypatch):
+    """Master lot PT lain dengan teks label sama tidak menambah kode lot (cakupan PT `inventory_lots`)."""
+    pid, wh = await _produk(db), await _gudang(db)
+    await db.inventory_lots.insert_one({"id": f"lot_adp4_{uuid.uuid4().hex[:6]}", "lot_number": "KANDA/LOT-X-1",
+                                        "dye_lot": "LOT 77", "entity_id": "ent_kanda", "owner_entity_id": "ent_kanda",
+                                        "product_id": pid})
+    _jam(monkeypatch, "2026-12-03T03:00:00+00:00")
+    await _roll(pid, wh, 5, lot="LOT 77")
+    h = {**kepala_admin, "X-Entity-Id": "ent_ksc"}
+    rows = (await klien.get(ROWS, headers=h, params={**DES, "product_id": pid, "lot": "LOT 77"})).json()
+    assert "KANDA/LOT-X-1" not in rows["lot_kode"] and len(rows["rows"]) == 1
+    assert rows["rows"][0]["lot_label"] == "LOT 77"   # master lot KSC (dibentuk saat terima), bukan milik Kanda
