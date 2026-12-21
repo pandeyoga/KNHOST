@@ -31,7 +31,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const ok = (data) => Promise.resolve({ data, headers: {} });
 const LAYOUT = { width_dots: 827, height_dots: 260, width_mm: 70, height_mm: 22, dpi: 300, rfid: true, elements: [] };
 const PREVIEW = {
-  kind: "rfid_tag", source: "po:po1", source_label: "PO PO-2026-0456", requested: 3, missing: [], blocked: null,
+  kind: "rfid_tag", source: "po:po1", source_label: "PO-2026-0456", requested: 3, missing: [], blocked: null,
   rows: [
     { roll_id: "r1", roll_no: "RL-001", action: "new_epc", code: "tanpa_tag", product_name: "LILYSA", qty: 52.5, unit: "yard", lot: "Lot 7" },
     { roll_id: "r2", roll_no: "RL-002", action: "skip", code: "chip_terbukti", reason: "Chip sudah terbukti" },
@@ -50,7 +50,7 @@ const PREVIEW = {
   label_preview: { roll_no: "RL-001", layout: LAYOUT, dpi: 300, printer_name: "CP30EN-RCM-WOVEN-1", epc_pending: true },
 };
 const JOB = {
-  id: "rpj1", job_number: "PJ00052", kind: "rfid_tag", item_count: 2, status: "printing", source_label: "PO PO-2026-0456",
+  id: "rpj1", job_number: "PJ00052", kind: "rfid_tag", item_count: 2, status: "printing", source_label: "PO-2026-0456",
   counts: { pending: 0, started: 1, confirmed: 1, failed: 0, unknown: 0, follow_up: 0, cancelled: 0 },
   items: [{ item_id: "i1", seq: 1, roll_no: "RL-001", status: "confirmed" }, { item_id: "i2", seq: 2, roll_no: "RL-003", status: "started" }],
   printer: { state: "ready", warning: "" }, now_printing: { item_id: "i2", seq: 2, roll_no: "RL-003" },
@@ -87,8 +87,8 @@ test("progres, antrean & langkah C5 (murni)", () => {
   expect(progressOf({ item_count: 3, counts: { confirmed: 1, cancelled: 1 } }).total).toBe(2);
   expect(queueText({ ahead_jobs: 1, ahead_labels: 6 })).toBe("1 job di depan · 6 label lagi sebelum job ini");
   expect(queueText({ ahead_jobs: 0, ahead_labels: 0 })).toBe("Job berikutnya yang diambil printer");
-  expect(c5StepText({ job_number: "PJ00052", source_label: "PO PO-1", verify_open: { read: 3, expected: 45 } }))
-    .toBe('Tempel label sesuai urutan (#1, #2, …), lalu C5 › Cek label cetak › "PJ00052 · PO PO-1". Progres C5: 3 / 45 terbaca.');
+  expect(c5StepText({ job_number: "PJ00052", source_label: "PO-1", verify_open: { read: 3, expected: 45 } }))
+    .toBe('Tempel label sesuai urutan (#1, #2, …), lalu C5 › Cek label cetak › "PJ00052 · PO-1". Progres C5: 3 / 45 terbaca.');
 });
 
 test("dialog konfirmasi: ringkasan, printer, roll dilewati, pratinjau → Cetak → panel progres", async () => {
@@ -98,7 +98,7 @@ test("dialog konfirmasi: ringkasan, printer, roll dilewati, pratinjau → Cetak 
   const onCreated = jest.fn();
   await mount(<PrintRfidDialog source="po:po1" onClose={() => {}} onCreated={onCreated} />);
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs/preview", { roll_ids: [], source: "po:po1" });
-  expect($("print-rfid-confirm").textContent).toContain("PO PO-2026-0456");
+  expect($("print-rfid-confirm").textContent).toContain("PO-2026-0456");
   expect($("print-rfid-warehouse").textContent).toBe("Rancamalang Gudang Woven (RCM-WOVEN)");
   expect($("print-rfid-printer-state").textContent).toContain("Connector tidak aktif");
   expect($("print-rfid-printer-warning").textContent).toContain("label menunggu");
@@ -121,7 +121,7 @@ test("dialog konfirmasi: ringkasan, printer, roll dilewati, pratinjau → Cetak 
   expect($("print-rfid-progress")).not.toBeNull();                     // dialog berganti menjadi panel progres
   expect($("print-job-progress-counts").textContent).toBe("1 / 2 tercetak · 0 gagal · 0 perlu tindak lanjut");
   expect($("print-job-progress-now").textContent).toBe("Sedang dicetak: #2 RL-003");
-  expect($("print-job-progress-source").textContent).toBe("PO PO-2026-0456");
+  expect($("print-job-progress-source").textContent).toBe("PO-2026-0456");
   expect($("print-item-seq-i1").textContent).toBe("1");
 });
 

@@ -361,14 +361,16 @@ async def labels_for_document(request: Request, po_id: Optional[str] = None, lot
 async def get_untagged(request: Request, warehouse_id: Optional[str] = None,
                        entity_id: Optional[str] = None, limit: int = 500, skip: int = 0) -> Dict[str, Any]:
     """FIX-7 (B3b LST-01) — `skip`/`limit` (bawaan 500 = batas lama, maks 2.000) + `total/truncated/skip/limit`
-    sungguhan (dulu 500 roll tanpa penanda; jumlah layar dari ringkasan)."""
+    sungguhan (dulu 500 roll tanpa penanda; jumlah layar dari ringkasan).
+    ADAPTASI P5 — tiap roll membawa `source_key`/`source_label` (dokumen asal; resolver pratinjau/job cetak)."""
     await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
     scope = resolve_scope_ids(ctx, entity_id)
     from pagination import clamp_limit, window_meta
+    from services import rfid_print_plan as plan
     lim, sk = clamp_limit(limit, 500, 2000), clamp_limit(skip, 0, 10 ** 7, minimum=0)
     wh = await _wh_filter(ctx, warehouse_id)
-    rolls = await rfid.untagged_rolls(scope, wh, limit=lim, skip=sk)
+    rolls = await plan.attach_sources(await rfid.untagged_rolls(scope, wh, limit=lim, skip=sk))
     return {"count": len(rolls), "rolls": rolls,
             **window_meta(await rfid.count_untagged_rolls(scope, wh), len(rolls), sk, lim)}
 
@@ -593,11 +595,14 @@ async def get_print_candidates(request: Request, warehouse_id: Optional[str] = N
                                entity_id: Optional[str] = None,
                                limit: int = Query(500, ge=1, le=2000)) -> Dict[str, Any]:
     """Paket B — roll ber-tag yang label RFID-nya belum pernah dicetak (tag `pending_print`, atau tag aktif ber-EPC
-    sistem tanpa bukti chip). Melengkapi `/rfid/untagged-rolls` di "Cetak & Verifikasi" (kueri roll tanpa tag tetap)."""
+    sistem tanpa bukti chip). Melengkapi `/rfid/untagged-rolls` di "Cetak & Verifikasi" (kueri roll tanpa tag tetap).
+    ADAPTASI P5 — tiap roll membawa `source_key`/`source_label` (dokumen asal; resolver pratinjau/job cetak)."""
     await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
     from services import rfid_print_plan as plan
-    return await plan.tagged_candidates(resolve_scope_ids(ctx, entity_id), await _wh_filter(ctx, warehouse_id), limit)
+    res = await plan.tagged_candidates(resolve_scope_ids(ctx, entity_id), await _wh_filter(ctx, warehouse_id), limit)
+    await plan.attach_sources(res["rolls"])
+    return res
 
 
 @router.post("/rfid/print-jobs")

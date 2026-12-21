@@ -171,7 +171,7 @@ async def test_A_preview_dokumen_tanpa_efek_printer_dan_pratinjau(db, klien, kep
     assert r.status_code == 200, r.text
     p = r.json()
     assert await _hitung(db) == sebelum                                     # tidak ada tag / EPC / job dibuat
-    assert p["source_label"] == "PO PO-UJI-0456" and p["requested"] == 3
+    assert p["source_label"] == "PO-UJI-0456" and p["requested"] == 3       # ADAPTASI P5 — awalan tidak digandakan
     assert (p["doc_rolls"], p["total"], p["truncated"]) == (4, 3, False)   # review I-2: RL-AB-000 disaring di kueri
     assert [x["roll_no"] for x in p["rows"]] == ["RL-AB-001", "RL-AB-002", "RL-AB-003"]   # urutan dokumen (nomor roll)
     assert p["print_count"] == 2 and p["new_epc"] == 2 and p["write_epc"] == 0 and p["can_create"] is True
@@ -188,7 +188,7 @@ async def test_A_preview_dokumen_tanpa_efek_printer_dan_pratinjau(db, klien, kep
                          json={"roll_ids": p2["print_roll_ids"], "kind": "rfid_tag", "source": f"po:{po_id}"})
     assert c.status_code == 200, c.text
     job = c.json()
-    assert job["source"] == f"po:{po_id}" and job["source_label"] == "PO PO-UJI-0456" and job["item_count"] == 2
+    assert job["source"] == f"po:{po_id}" and job["source_label"] == "PO-UJI-0456" and job["item_count"] == 2
     lst = (await klien.get("/api/rfid/print-jobs", headers=kepala_admin,
                            params={"source": f"po:{po_id}", "kind": "rfid_tag"})).json()
     assert lst["total"] == 1 and lst["jobs"][0]["id"] == job["id"]
@@ -266,7 +266,7 @@ async def test_A_asal_dokumen_label_dan_judul_tugas_c5(db):
     task_id = uid("tsk")
     await db.wms_tasks.insert_one({"id": task_id, "po_number": "PO-UJI-9", "product_name": "LILYSA LOKAL"})
     assert await plan.source_label(f"reg:{sid}") == "Opname REG-UJI-0007"
-    assert await plan.source_label(f"grn:{task_id}") == "Penerimaan PO PO-UJI-9 · LILYSA LOKAL"
+    assert await plan.source_label(f"grn:{task_id}") == "Penerimaan PO-UJI-9 · LILYSA LOKAL"
     assert await plan.source_label("retag") == "Ganti tag" and await plan.source_label("") == ""
     job = await rps.create_print_job([(await roll(db, wh, KSC))["id"]], [KSC], "Uji AB", source=f"reg:{sid}")
     assert job["source_label"] == "Opname REG-UJI-0007"

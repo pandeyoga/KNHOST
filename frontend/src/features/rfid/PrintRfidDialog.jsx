@@ -107,7 +107,7 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
             {rows.length > 0 && (
               <div>
                 <button type="button" className="flex items-center gap-1 text-[11.5px] font-semibold text-[#0058CC]" onClick={() => setList((x) => !x)}
-                  data-testid="print-rfid-order-toggle"><ListOrdered size={12} /> Urutan cetak = urutan {source ? "dokumen" : "pilihan"} ({rows.length}) {list ? "▴" : "▾"}</button>
+                  data-testid="print-rfid-order-toggle"><ListOrdered size={12} /> Urutan cetak = urutan {rollIds?.length ? "pilihan" : "dokumen"} ({rows.length}) {list ? "▴" : "▾"}</button>
                 {list && (
                   <ol className="mt-1 max-h-48 space-y-0.5 overflow-y-auto rounded border border-[#EFF0F2] p-1.5 text-[11.5px]" data-testid="print-rfid-order">
                     {rows.map((r, i) => (
