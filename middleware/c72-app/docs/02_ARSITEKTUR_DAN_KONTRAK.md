@@ -197,6 +197,28 @@ ulang tidak membuat job ganda) → **200** `{status: "applied", job_id, job_numb
 `printer_state` ∈ `ready, not_ready, offline, no_printer` (`printer_warning` = kalimat untuk layar). Roll tanpa tag aktif
 → 400 berpesan (cetak tag lewat Cetak & Verifikasi).
 
+**Klien C5 0.5.0-lab** (`RollInfoActivity`, `RollEditActivity`; logika host-teruji `core/RollInfo`, `core/RollEditForm`,
+`core/NearestTag`, `core/ReprintKeys`, `ErrorPolicy.staffText`): Info dibuka dari ubin Beranda *Info roll* (tahan picu → tag
+terkuat dengan daya preset Dekat baris `rfid.range.roll_info`/`default` — daya yang gagal dipasang = tidak membaca; selisih ≥
+`write.min_rssi_gap_db` → `/lookup` → `/info`), ketuk baris layar pindai (`roll_id` snapshot; tag lain lewat `/lookup`), dan
+tombol *Info* di Cari roll.
+- **Ubah data:** hanya field berubah + `expected` info apa adanya; lot > 80 / catatan > 500 / alasan > 500 huruf DITOLAK di alat
+  dengan pesan (tidak dipotong). Kunci `kor-<uuid>` dipakai ulang HANYA untuk badan identik sesudah galat sementara (jaringan,
+  `ROLL_BUSY`, `REQUEST_IN_PROGRESS`, 503, 5xx tanpa `partial`). `ROLL_CHANGED` → isian & `expected` = `detail.roll`, kunci baru;
+  `detail.status == "partial"` → muat ulang `/info`, kunci baru; **`IDEMPOTENCY_CONFLICT` → muat ulang `/info` + kunci baru**
+  (tidak ditahan seperti antrean §6: kiriman online tidak disimpan di alat, dan CAS `expected` mencegah perubahan dobel bila kunci
+  lama ternyata sudah berlaku). Tombol kembali ditahan selama menyimpan.
+- **Rak** dikirim sebagai **kode rak** (ketik/pindai label — API handheld tidak punya daftar id rak). Server mengurai id ATAU kode
+  (`placement_rules.resolve_bin`) **di awal, SEBELUM semua pemeriksaan** (zona beku, aturan/kapasitas rak) dan tulisan pertama;
+  kode yang tidak dikenal → 400 `BIN_INVALID` tanpa perubahan apa pun (perbaikan `e51d2139`, cabang `adaptasi-p34`).
+- Qty 0 (roll habis) tidak dibuka di C5 (dari ERP). Alasan tombol Ubah data mati disusun dari `aturan_koreksi.status_boleh`
+  (status roll tidak termasuk) + label status server; kode status tidak ditampilkan.
+- **Cetak ulang:** kunci `rpl-<uuid>` PER ROLL, dipertahankan selama percobaan terakhir roll itu berakhir sementara (juga sesudah
+  layar memuat ulang / membaca roll yang sama lagi); kunci baru hanya sesudah hasil final (sukses / ditolak) atau untuk roll
+  lain. Jawaban `replay: true` → "sudah terkirim tadi — tidak dicetak dua kali".
+- **Pesan galat:** pesan KNHOST (berkode/teks Indonesia) apa adanya; 5xx tanpa JSON (proxy 502/504, HTML), "Not Found", daftar
+  validasi JSON → kalimat sehari-hari ("Server sedang bermasalah, coba lagi sebentar."); field `applied` tak dikenal → "data lain".
+
 ## 5. Batch pindai (`POST /batches`)
 ```json
 {"client_batch_id":"b-2f0…","kind":"putaway_in","doc_id":"pa_…","session_id":null,"snapshot_version":"9c1…",

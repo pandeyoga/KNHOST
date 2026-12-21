@@ -131,7 +131,10 @@ final class Ui {
     }
 
     /** Kepala sub-layar putih dengan tombol kembali (Pindai, Cari roll). */
-    static Bar subHead(Activity act, LinearLayout root, String title, String sub) {
+    static Bar subHead(Activity act, LinearLayout root, String title, String sub) { return subHead(act, root, title, sub, v -> act.finish()); }
+
+    /** Seperti di atas, dengan aksi tombol kembali sendiri (mis. Ubah data roll: tahan selama menyimpan). */
+    static Bar subHead(Activity act, LinearLayout root, String title, String sub, View.OnClickListener onBack) {
         LinearLayout bar = row(act);
         bar.setBackgroundColor(Color.WHITE);
         bar.setPadding(dp(act, 4), dp(act, 6), dp(act, 12), dp(act, 6));
@@ -139,7 +142,7 @@ final class Ui {
         FrameLayout bf = new FrameLayout(act);
         bf.addView(back, new FrameLayout.LayoutParams(dp(act, 26), dp(act, 26), Gravity.CENTER));
         bf.setContentDescription("Kembali");
-        bf.setOnClickListener(v -> act.finish());
+        bf.setOnClickListener(onBack);
         bar.addView(bf, lp(dp(act, 48), dp(act, 48)));
         LinearLayout t = col(act);
         TextView a = plain(act, title, 16, INK, 800);

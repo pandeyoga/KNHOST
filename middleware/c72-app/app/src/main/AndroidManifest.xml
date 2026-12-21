@@ -22,6 +22,9 @@
     <activity android:name=".RegistrationActivity" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="stateHidden"/>
     <activity android:name=".TagWriteActivity" android:exported="false" android:screenOrientation="portrait"/>
     <activity android:name=".LocateActivity" android:exported="false" android:screenOrientation="portrait"/>
+    <!-- ADAPTASI P3/P4 (0.5.0-lab): Info roll + Ubah data roll (hanya online). -->
+    <activity android:name=".RollInfoActivity" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="stateHidden"/>
+    <activity android:name=".RollEditActivity" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="stateHidden|adjustResize"/>
     <activity android:name=".OutboxActivity" android:exported="false" android:screenOrientation="portrait"/>
     <activity android:name=".DiagnosticsActivity" android:exported="false" android:screenOrientation="portrait"/>
     <provider android:name=".PhotoProvider" android:authorities="${applicationId}.photos" android:exported="false" android:grantUriPermissions="true"/>

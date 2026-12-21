@@ -42,12 +42,25 @@ public final class ApiClient {
         public final Boolean retryable;
         public final long retryAfterMs;
         public final ErrorPolicy.Action action;
+        /**
+         * Objek {@code detail} galat apa adanya (null bila galat jaringan / teks). ADAPTASI P4: Ubah data roll membawa data
+         * di sini — {@code roll} (data terbaru pada 409 ROLL_CHANGED), {@code status} partial/failed, {@code applied}, nomor.
+         */
+        public final JSONObject detail;
 
         public ApiException(int status, String code, String message, Boolean retryable, long retryAfterMs) {
+            this(status, code, message, retryable, retryAfterMs, null);
+        }
+
+        public ApiException(int status, String code, String message, Boolean retryable, long retryAfterMs, JSONObject detail) {
             super(message == null || message.isEmpty() ? ("ERP HTTP " + status) : message);
             this.status = status; this.code = code == null ? "" : code; this.retryable = retryable; this.retryAfterMs = retryAfterMs;
             this.action = ErrorPolicy.classify(status, this.code, retryable);
+            this.detail = detail;
         }
+
+        /** Pesan untuk staf: tanpa teks transport mentah ({@link ErrorPolicy#staffText}). */
+        public String staffMessage() { return ErrorPolicy.staffText(status, code, getMessage()); }
     }
 
     /** Jawaban HTTP non-2xx saat membuka aliran (mis. 401/403 pada {@code /api/handheld/live}). */
@@ -103,7 +116,7 @@ public final class ApiClient {
         if (d instanceof JSONObject) {
             JSONObject o = (JSONObject) d;
             Boolean rt = o.opt("retryable") instanceof Boolean ? o.optBoolean("retryable") : null;
-            return new ApiException(r.status, Json.str(o, "code"), Parse.clip(Json.str(o, "message"), 500), rt, retry);
+            return new ApiException(r.status, Json.str(o, "code"), Parse.clip(Json.str(o, "message"), 500), rt, retry, o);
         }
         if (d instanceof String) return new ApiException(r.status, "", Parse.clip((String) d, 500), null, retry);
         if (d instanceof JSONArray) return new ApiException(r.status, "VALIDATION", "Isi permintaan tidak valid: " + Parse.clip(d.toString(), 300), false, retry);
@@ -243,6 +256,31 @@ public final class ApiClient {
     }
     public JSONObject rackDone(String sessionId, String rackId) throws ApiException {
         return call("POST", "/api/handheld/registration/" + seg(sessionId) + "/racks/" + seg(rackId), Json.obj("done", true), null, true);
+    }
+
+    // ── Info roll · Ubah data · Cetak ulang label (ADAPTASI P3/P4, dok 02 §4b) ─────────
+    // Galat endpoint ini = HTTP 4xx/5xx dengan {@code detail} (BUKAN 200 + status:conflict seperti batch) → ApiException.detail.
+
+    /** Kartu roll + Riwayat + Dokumen + {@code expected} + {@code aturan_koreksi} + izin tombol. Hanya membaca (tidak mencatat pindai). */
+    public JSONObject rollInfo(String rollId) throws ApiException {
+        return call("GET", "/api/handheld/rolls/" + seg(rollId) + "/info", null, null, true);
+    }
+
+    /**
+     * Ubah data roll — hanya online (tanpa antrean). {@code Idempotency-Key} WAJIB: badan sama + kunci sama = hasil tersimpan
+     * diputar ulang (aman diulang sesudah gangguan sementara); tindakan per galat → {@link RollEditForm#classify}.
+     */
+    public JSONObject rollCorrect(String rollId, JSONObject body, String idemKey) throws ApiException {
+        if (idemKey == null || idemKey.trim().isEmpty()) throw new IllegalArgumentException("Idempotency-Key wajib untuk Ubah data roll.");
+        return call("POST", "/api/handheld/rolls/" + seg(rollId) + "/correct", body, idemKey, true);
+    }
+
+    /** Cetak ulang label teks (EPC tetap, printer RFID gudang roll) → {@code job_id, job_number, printer_state, printer_warning}. */
+    public JSONObject rollReprint(String rollId) throws ApiException { return rollReprint(rollId, null); }
+
+    /** Seperti {@link #rollReprint(String)}; dengan kunci, kirim ulang (gangguan jaringan) tidak membuat job ganda. */
+    public JSONObject rollReprint(String rollId, String idemKey) throws ApiException {
+        return call("POST", "/api/handheld/rolls/" + seg(rollId) + "/reprint-label", new JSONObject(), idemKey, true);
     }
 
     // ── Transport HttpURLConnection (Android & JVM) ─────────────────────────

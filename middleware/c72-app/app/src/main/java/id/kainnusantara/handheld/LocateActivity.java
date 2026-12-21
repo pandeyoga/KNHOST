@@ -1,5 +1,6 @@
 package id.kainnusantara.handheld;
 
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.text.InputType;
@@ -92,7 +93,16 @@ public final class LocateActivity extends BaseActivity {
         String from = getIntent().getStringExtra("from"), rollNo = getIntent().getStringExtra("roll_no"), epc0 = getIntent().getStringExtra("epc");
         tagLine = Ui.plain(this, tagText(Epc.canonical(epc0)), 12, Ui.MUTED, 600);
         LinearLayout root = Ui.screen(this);
-        Ui.subHead(this, root, "Cari roll", from == null || from.trim().isEmpty() ? "Arahkan alat ke rak untuk mencari" : "untuk " + from.trim());
+        Ui.Bar head = Ui.subHead(this, root, "Cari roll", from == null || from.trim().isEmpty() ? "Arahkan alat ke rak untuk mencari" : "untuk " + from.trim());
+        // ADAPTASI P3 (0.5.0-lab) — hasil Cari roll → Info roll (data, riwayat, dokumen, ubah data, cetak ulang label).
+        TextView info = Ui.plain(this, "Info", 14, Ui.BRAND, 800);
+        info.setGravity(Gravity.CENTER);
+        info.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        int in = Ui.dp(this, 6);
+        info.setBackground(new android.graphics.drawable.InsetDrawable(Ui.round(this, Ui.BRAND_SOFT, 999, 0, 0), 0, in, 0, in));
+        info.setContentDescription("Info roll");
+        info.setOnClickListener(v -> openInfo());
+        head.view.addView(info, Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 48)));
         LinearLayout body = Ui.scrollBody(root);
 
         LinearLayout card = Ui.card(this);
@@ -207,6 +217,20 @@ public final class LocateActivity extends BaseActivity {
     }
 
     private static String tagText(String epc) { return epc == null ? "" : "Tag " + Epc.tail(epc); }
+
+    /**
+     * ADAPTASI P3 — Info roll untuk sasaran layar ini: id roll dari layar pindai, selain itu nomor roll / kode tag di isian
+     * (lookup ERP di layar Info). Pencarian yang berjalan dihentikan dulu (radio dilepas sebelum layar Info membaca tag).
+     */
+    private void openInfo() {
+        Intent i = new Intent(this, RollInfoActivity.class);
+        String rollId = getIntent().getStringExtra("roll_id"), t = target.getText().toString().trim();
+        if (rollId != null && !rollId.trim().isEmpty()) i.putExtra("roll_id", rollId.trim());
+        else if (!t.isEmpty()) i.putExtra("code", t);
+        else { target.requestFocus(); toast("Isi nomor roll atau kode tag dulu."); return; }
+        if (active) stopLocate();
+        startActivity(i);
+    }
 
     private void toggle() { if (active) stopLocate(); else resolveAndStart(); }
 
