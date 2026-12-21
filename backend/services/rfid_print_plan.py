@@ -5,7 +5,8 @@ SEBELUM job dibuat, dan konteks job untuk panel progres.
                       dilewati + alasan (bukan stok fisik, masih di antrean, chip sudah terbukti, EPC dari chip lain…).
   · `document_rolls`  roll satu dokumen (PO, penerimaan, lot, sesi pendaftaran awal, roll potong, Barang Masuk Manual)
                       dalam urutan dokumen.
-  · `source_label`    asal dokumen yang terbaca manusia ("PO PO-2026-0456", "Penerimaan PO-…", "Opname REG-…").
+  · `source_label`    asal dokumen yang terbaca manusia ("PO PO-2026-0456", "Penerimaan PO-…", "Opname REG-…");
+                      `source_labels` versi massal, `roll_source_key`/`attach_sources` dokumen asal per roll kandidat.
   · `printer_readiness` / `queue_ahead` / `job_context`  printer gudang (tidak ada / connector mati / jeda / siap),
                       posisi antrean, progres verifikasi C5.
   · `preview`         simulasi TANPA efek (dialog konfirmasi): ringkasan, roll dilewati, printer, antrean, pratinjau
@@ -62,31 +63,85 @@ def split_source(source: str) -> Tuple[str, str]:
 
 
 # ─── Asal dokumen ────────────────────────────────────────────────────────────
+# Jenis dokumen → (koleksi, field nomor). Penerimaan (`grn`/`inbound*`) dirangkai dari tugas WMS (`_GRN_KINDS`).
+_SOURCE_DOC = {"po": ("purchase_orders", "po_number"), "lot": ("inventory_lots", "lot_number"),
+               "reg": ("cycle_count_sessions", "number"), "cut": ("inventory_rolls", "roll_no"),
+               "manual_receipt": ("manual_receipts", "number")}
+_GRN_KINDS = ("grn", "inbound_scan", "inbound")
+
+
+async def source_labels(sources: List[str]) -> Dict[str, str]:
+    """SATU resolver label asal yang terbaca manusia (disimpan di job; tampil di Antrean Printer, rincian job, C5, dan
+    — ADAPTASI P5 — kelompok daftar Cetak & Verifikasi). Banyak `source` sekaligus: satu kueri per jenis dokumen.
+    → {source: label}; jenis tak dikenal / kosong = ""."""
+    parsed = {s: split_source(s) for s in dict.fromkeys(x or "" for x in (sources or []))}
+    want: Dict[str, set] = {}
+    for kind, ref in parsed.values():
+        if ref and (kind in _SOURCE_DOC or kind in _GRN_KINDS):
+            want.setdefault(kind, set()).add(ref)
+    names: Dict[Tuple[str, str], str] = {}
+    for kind, refs in want.items():
+        ids = sorted(refs)
+        if kind in _GRN_KINDS:
+            async for t in db.wms_tasks.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "po_number": 1, "product_name": 1}):
+                names[(kind, t["id"])] = " · ".join(
+                    x for x in (t.get("po_number") and f"PO {t['po_number']}", t.get("product_name")) if x)
+        else:
+            coll, field = _SOURCE_DOC[kind]
+            async for d in db[coll].find({"id": {"$in": ids}}, {"_id": 0, "id": 1, field: 1}):
+                names[(kind, d["id"])] = d.get(field) or ""
+    out: Dict[str, str] = {}
+    for s, (kind, ref) in parsed.items():
+        if not kind:
+            out[s] = ""
+        elif kind in SOURCE_FIXED and not ref:
+            out[s] = SOURCE_FIXED[kind]
+        elif SOURCE_PREFIX.get(kind) is None:
+            out[s] = ""
+        else:
+            out[s] = f"{SOURCE_PREFIX[kind]} {names.get((kind, ref), '')}".strip()
+    return out
+
+
 async def source_label(source: str) -> str:
-    """Label asal job yang terbaca manusia (disimpan di job; tampil di Antrean Printer, rincian job, C5)."""
-    kind, ref = split_source(source)
-    if not kind:
-        return ""
-    if kind in SOURCE_FIXED and not ref:
-        return SOURCE_FIXED[kind]
-    head = SOURCE_PREFIX.get(kind)
-    if head is None:
-        return ""
-    name = ""
-    if kind == "po" and ref:
-        name = ((await db.purchase_orders.find_one({"id": ref}, {"_id": 0, "po_number": 1})) or {}).get("po_number", "")
-    elif kind == "lot" and ref:
-        name = ((await db.inventory_lots.find_one({"id": ref}, {"_id": 0, "lot_number": 1})) or {}).get("lot_number", "")
-    elif kind in ("grn", "inbound_scan", "inbound") and ref:
-        t = await db.wms_tasks.find_one({"id": ref}, {"_id": 0, "po_number": 1, "product_name": 1}) or {}
-        name = " · ".join(x for x in (t.get("po_number") and f"PO {t['po_number']}", t.get("product_name")) if x)
-    elif kind == "reg" and ref:
-        name = ((await db.cycle_count_sessions.find_one({"id": ref}, {"_id": 0, "number": 1})) or {}).get("number", "")
-    elif kind == "cut" and ref:
-        name = ((await db.inventory_rolls.find_one({"id": ref}, {"_id": 0, "roll_no": 1})) or {}).get("roll_no", "")
-    elif kind == "manual_receipt" and ref:
-        name = ((await db.manual_receipts.find_one({"id": ref}, {"_id": 0, "number": 1})) or {}).get("number", "")
-    return f"{head} {name}".strip()
+    """Label asal satu job (pratinjau, job cetak) — resolver yang sama dengan `source_labels`."""
+    return (await source_labels([source or ""]))[source or ""]
+
+
+def roll_source_key(r: Dict[str, Any]) -> str:
+    """ADAPTASI P5 — dokumen asal SATU roll dalam bentuk `source` yang dimengerti `_doc_query` (pratinjau/job cetak):
+    roll itu termasuk `document_rolls(kunci)`. Urutan: potongan (`cut:<induk>` — anak menyalin field induk, termasuk
+    po_id) → Barang Masuk Manual → sesi pendaftaran awal → PO → penerimaan tanpa PO → "" (tanpa dokumen). Lot sengaja
+    tidak dipakai: semua roll punya lot (saringan sendiri di layar)."""
+    acq = r.get("acquired") or {}
+    reg = (r.get("registration") or {}).get("session_id")
+    if r.get("parent_roll_id"):
+        return f"cut:{r['parent_roll_id']}"
+    if acq.get("via") == "manual_receipt" and acq.get("ref_id"):
+        return f"manual_receipt:{acq['ref_id']}"
+    if reg:
+        return f"reg:{reg}"
+    if r.get("po_id"):
+        return f"po:{r['po_id']}"
+    if r.get("grn_task_id"):
+        return f"grn:{r['grn_task_id']}"
+    return ""
+
+
+async def attach_sources(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """ADAPTASI P5 — `source_key` + `source_label` per baris kandidat cetak (di tempat). Field asal dibaca ulang dalam
+    satu kueri per id, jadi proyeksi daftar pemanggil (urutan kueri lama `untagged_rolls`) tidak berubah."""
+    ids = [r["id"] for r in rows if r.get("id")]
+    if not ids:
+        return rows
+    proj = {"_id": 0, "id": 1, "parent_roll_id": 1, "acquired.via": 1, "acquired.ref_id": 1,
+            "registration.session_id": 1, "po_id": 1, "grn_task_id": 1}
+    keys = {d["id"]: roll_source_key(d) async for d in db.inventory_rolls.find({"id": {"$in": ids}}, proj)}
+    labels = await source_labels([k for k in keys.values() if k])
+    for r in rows:
+        k = keys.get(r.get("id"), "")
+        r["source_key"], r["source_label"] = k, labels.get(k, "") if k else ""
+    return rows
 
 
 def _doc_query(source: str, scope_ids: List[str]) -> Tuple[str, str, Dict[str, Any], List[Tuple[str, int]]]:

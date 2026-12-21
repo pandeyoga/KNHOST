@@ -5,8 +5,12 @@
  * Paket A/B (20 Des 2026): "Cetak label RFID (N)" membuka dialog KONFIRMASI (`PrintRfidDialog`, urutan pilihan dipakai
  * sebagai urutan cetak) lalu panel progres; daftar memuat juga roll ber-tag yang label RFID-nya belum dicetak;
  * "Tandai Tercetak" = konfirmasi + alasan, job tag RFID hanya tanpa printer aktif & dengan izin persetujuan.
+ * ADAPTASI P5 (spec mode adaptasi §6.6): daftar dicari (nomor roll / produk / lot / dokumen), disaring (produk, lot,
+ * dokumen asal), dikelompokkan per dokumen asal (`source_label` server) dengan "Pilih semua di dokumen ini"; "Pilih
+ * semua" = hasil saring; ringkasan "N roll · X yd"; urutan stabil per nomor roll. Disaring di klien atas daftar yang sudah
+ * dimuat — batas daftar tetap ditandai. Urutan pilihan tetap = urutan cetak.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Printer, CheckCircle2, Download, ScanLine, PackageCheck, Zap, ArrowRight, X } from "lucide-react";
 import DetailModal from "../../components/DetailModal";
 import axios, { API } from "../../services/apiClient";
@@ -23,6 +27,11 @@ import JobProgressHeader from "./JobProgressHeader";
 import { askReason } from "../../services/confirmService";
 import { canCurrent } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";   // review I-4 — galat berbentuk objek (409 PRINTER_ACTIVE) jadi teks
+import { ListToolbar, SearchInput } from "../../components/ListPageParts";
+import FilterSelect from "../../components/FilterSelect";
+import { filterActive, filterOptions, filterRows, groupRows, selectionSummary, toggleAll } from "./printCandidateList";
+
+const NO_FILTER = { text: "", product: "", lot: "", source: "" };
 
 export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }) {
   const [candidates, setCandidates] = useState([]);
@@ -30,6 +39,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   const [taggedMeta, setTaggedMeta] = useState(null);   // review M-11 — batas daftar "tag belum dicetak"
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [selected, setSelected] = useState([]);
+  const [filter, setFilter] = useState(NO_FILTER);   // ADAPTASI P5 — cari & saring daftar kandidat (klien)
   const [jobs, setJobs] = useState([]);
   const [candMeta, setCandMeta] = useState(null);   // FIX-7 — jumlah sungguhan (badan respons server)
   const [jobMeta, setJobMeta] = useState(null);
@@ -104,7 +114,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
       }
     } catch (e) { setError(apiErrorText(e, "Gagal memuat berikutnya")); } finally { setMoreBusy(""); }
   };
-  useEffect(() => { load(); setSelected([]); setActiveJob(null); setSession(null); }, [whId, selectedEntity]); // eslint-disable-line
+  useEffect(() => { load(); setSelected([]); setFilter(NO_FILTER); setActiveJob(null); setSession(null); }, [whId, selectedEntity]); // eslint-disable-line
 
   const flashT = useRef(null);
   const flash = (m) => {
@@ -114,10 +124,24 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   };
   const fail = (e, f) => setError(apiErrorText(e, f));
 
-  const allCand = [...candidates, ...tagged];
+  const allCand = useMemo(() => [...candidates, ...tagged], [candidates, tagged]);
   const canMark = (j) => !!j?.manual_mark?.allowed && canCurrent("wms", j.manual_mark.permission || "scan");
   const toggleSel = (id) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  // ADAPTASI P5 — saring → kelompok per dokumen asal → urutan layar. "Pilih semua" (baris tampil) dan "Pilih semua di
+  // dokumen ini" (baris tampil kelompok itu) menambah di belakang pilihan dalam urutan layar.
+  const opts = useMemo(() => filterOptions(allCand), [allCand]);
+  const groups = useMemo(() => groupRows(filterRows(allCand, filter)), [allCand, filter]);
+  const visibleIds = groups.flatMap((g) => g.rows.map((r) => r.id));
+  const filtering = filterActive(filter);
+  const selPos = new Map(selected.map((id, i) => [id, i + 1]));   // nomor urut cetak per roll terpilih
+  const allVisibleSel = visibleIds.length > 0 && visibleIds.every((id) => selPos.has(id));
+  const visSet = new Set(visibleIds);
+  const loadedIds = new Set(allCand.map((r) => r.id));
+  // pilihan yang tersembunyi saringan TETAP ikut dicetak — disebut agar tidak tercetak tanpa terlihat
+  const hiddenSel = filtering ? selected.filter((id) => loadedIds.has(id) && !visSet.has(id)).length : 0;
+  const setF = (k) => (v) => setFilter((f) => ({ ...f, [k]: v || "" }));
+  const listTruncated = !!(candMeta?.truncated || taggedMeta?.truncated);
 
   // Paket A — tidak langsung membuat job: dialog konfirmasi (simulasi server) → "Cetak N label RFID" → panel progres.
   const createJob = () => { setError(""); setConfirmOpen(true); };
@@ -247,30 +271,82 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
         {/* Kandidat cetak */}
         <SectionCard title={`Roll Siap Cetak Tag (${allCand.length})`} right={
           <div className="flex gap-1.5">
-            <button data-testid="rfid-print-selectall" className="secondary-button text-[11px]"
-              onClick={() => setSelected(selected.length === allCand.length ? [] : allCand.map((r) => r.id))}>
-              {selected.length === allCand.length && allCand.length ? "Batal semua" : "Pilih semua"}
+            <button data-testid="rfid-print-selectall" className="secondary-button text-[11px]" disabled={!visibleIds.length}
+              onClick={() => setSelected((s) => toggleAll(s, visibleIds))}>
+              {allVisibleSel ? "Batal pilih semua" : filtering ? `Pilih semua hasil (${visibleIds.length})` : "Pilih semua"}
             </button>
             <button data-testid="rfid-print-create" disabled={busy || selected.length === 0} onClick={createJob}
               className="flex items-center gap-1 rounded-lg bg-[#0058CC] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40">
               <Printer size={13} /> Cetak label RFID ({selected.length})
             </button>
           </div>}>
-          {allCand.length === 0 ? <EmptyBox icon={PackageCheck} loading={listSt.loading} error={listSt.error} onRetry={load} what="roll tanpa tag" text="Tidak ada roll tanpa tag di gudang ini." /> : (
-            <div className="max-h-72 space-y-1 overflow-y-auto">
-              {allCand.map((r) => (
-                <label key={r.id} data-testid={`rfid-print-cand-${r.id}`}
-                  className="flex cursor-pointer items-center gap-2 rounded-lg bg-[#FAFAFB] px-2 py-1.5 hover:bg-[#F0F4FA]">
-                  <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggleSel(r.id)} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[12px] font-semibold">{r.roll_no} · {r.sku || "—"}
-                      {r.print_state === "tag_belum_chip" && <span className="ml-1 rounded bg-[#FFF4E5] px-1 text-[9.5px] font-bold text-[#8C4A00]"
-                        data-testid={`rfid-print-cand-tagged-${r.id}`} title="Roll sudah ber-tag tetapi label RFID-nya belum pernah dicetak — EPC yang ada ditulis ke chip">tag belum dicetak</span>}
-                      {selected.includes(r.id) && <span className="ml-1 text-[10px] font-normal text-[#0058CC]">#{selected.indexOf(r.id) + 1}</span>}</span>
-                    <span className="block truncate text-[11px] text-[#6B6B73]">{r.product_name} — {q(r.length_remaining)} {r.unit} · Lot {r.lot || "—"}</span>
-                  </span>
-                </label>
-              ))}
+          {allCand.length > 0 && (
+            <>
+              <ListToolbar testId="rfid-print-toolbar"
+                count={filtering ? `${visibleIds.length} dari ${allCand.length} roll` : `${allCand.length} roll`}>
+                <SearchInput value={filter.text} onChange={setF("text")} testId="rfid-print-search"
+                  placeholder="Cari nomor roll, produk, lot, atau dokumen" className="min-w-[200px] flex-1" />
+                <FilterSelect testId="rfid-print-f-product" ariaLabel="Saring produk" clearable allLabel="Semua produk"
+                  value={filter.product} onChange={setF("product")} options={opts.products} />
+                <FilterSelect testId="rfid-print-f-lot" ariaLabel="Saring lot" clearable allLabel="Semua lot"
+                  value={filter.lot} onChange={setF("lot")} options={opts.lots} />
+                <FilterSelect testId="rfid-print-f-source" ariaLabel="Saring dokumen asal" clearable allLabel="Semua dokumen"
+                  value={filter.source} onChange={setF("source")} options={opts.sources} />
+              </ListToolbar>
+              <p className="mb-2 flex flex-wrap items-center gap-x-2 text-fs-12 text-kn-text-2">
+                <span data-testid="rfid-print-summary" className={selected.length ? "font-semibold text-kn-text" : undefined}>
+                  {selectionSummary(selected, allCand)}</span>
+                {hiddenSel > 0 && <span data-testid="rfid-print-summary-hidden" className="text-kn-warning-text">
+                  · {hiddenSel} di luar saringan ikut dicetak</span>}
+                {selected.length > 0 && <button type="button" className="link-button" data-testid="rfid-print-clear-selection"
+                  onClick={() => setSelected([])}>Kosongkan pilihan</button>}
+              </p>
+              {filtering && listTruncated && (
+                <p className="mb-2 text-fs-12 text-kn-warning-text" data-testid="rfid-print-filter-limit">
+                  Pencarian & saringan hanya mencakup {allCand.length} roll yang sudah dimuat — roll lain belum tampil
+                  (lihat catatan batas daftar di bawah).</p>)}
+            </>
+          )}
+          {allCand.length === 0 ? <EmptyBox icon={PackageCheck} loading={listSt.loading} error={listSt.error} onRetry={load} what="roll tanpa tag" text="Tidak ada roll tanpa tag di gudang ini." />
+            : visibleIds.length === 0 ? (
+              <div data-testid="rfid-print-filter-empty" className="rounded-lg bg-[#FAFAFB] px-3 py-4 text-center text-fs-12 text-kn-text-2">
+                Tidak ada roll yang cocok dengan pencarian atau saringan.{" "}
+                <button type="button" className="link-button" data-testid="rfid-print-filter-clear"
+                  onClick={() => setFilter(NO_FILTER)}>Hapus pencarian & saringan</button>
+              </div>
+            ) : (
+            <div className="max-h-72 space-y-2 overflow-y-auto">
+              {groups.map((g, gi) => {
+                const ids = g.rows.map((r) => r.id);
+                const allSel = ids.every((id) => selPos.has(id));
+                return (
+                  <div key={g.key || "__tanpa_dokumen__"} data-testid={`rfid-print-group-${gi}`} data-source-label={g.label}>
+                    <div className="sticky top-0 z-[1] flex items-center gap-2 bg-white px-1 py-1">
+                      <span className="min-w-0 truncate text-fs-12 font-bold" data-testid={`rfid-print-group-title-${gi}`}>{g.label}</span>
+                      <span className="whitespace-nowrap text-fs-12 text-kn-text-2" data-testid={`rfid-print-group-count-${gi}`}>{ids.length} roll</span>
+                      <button type="button" className="link-button ml-auto whitespace-nowrap text-fs-12"
+                        data-testid={`rfid-print-group-selectall-${gi}`} onClick={() => setSelected((s) => toggleAll(s, ids))}
+                        aria-label={`${allSel ? "Batal pilih" : "Pilih semua"} roll ${g.label}`}>
+                        {allSel ? "Batal pilih dokumen ini" : "Pilih semua di dokumen ini"}</button>
+                    </div>
+                    <div className="space-y-1">
+                      {g.rows.map((r) => (
+                        <label key={r.id} data-testid={`rfid-print-cand-${r.id}`}
+                          className="flex cursor-pointer items-center gap-2 rounded-lg bg-[#FAFAFB] px-2 py-1.5 hover:bg-[#F0F4FA]">
+                          <input type="checkbox" checked={selPos.has(r.id)} onChange={() => toggleSel(r.id)} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[12px] font-semibold">{r.roll_no} · {r.sku || "—"}
+                              {r.print_state === "tag_belum_chip" && <span className="ml-1 rounded bg-[#FFF4E5] px-1 text-[9.5px] font-bold text-[#8C4A00]"
+                                data-testid={`rfid-print-cand-tagged-${r.id}`} title="Roll sudah ber-tag tetapi label RFID-nya belum pernah dicetak — EPC yang ada ditulis ke chip">tag belum dicetak</span>}
+                              {selPos.has(r.id) && <span className="ml-1 text-[10px] font-normal text-[#0058CC]">#{selPos.get(r.id)}</span>}</span>
+                            <span className="block truncate text-[11px] text-[#6B6B73]">{r.product_name} — {q(r.length_remaining)} {r.unit} · Lot {r.lot || "—"}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
           {taggedMeta?.truncated && (

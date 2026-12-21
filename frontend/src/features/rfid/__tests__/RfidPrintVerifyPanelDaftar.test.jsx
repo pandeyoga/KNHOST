@@ -1,0 +1,222 @@
+// ADAPTASI P5 (spec mode adaptasi §6.6, rencana Task 8) — daftar "Cetak & Verifikasi": cari (nomor roll / produk / lot),
+// saring produk · lot · dokumen asal, kelompok per dokumen asal + "Pilih semua di dokumen ini", "Pilih semua" pada hasil
+// saring, ringkasan "N roll · X yd", urutan stabil per nomor roll. Urutan pilihan tetap = urutan cetak.
+// Kerangka mount sama dengan `cetakRfidDialog.test.js` (axios & liveClient tiruan; KNSelect = <select> biasa).
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import RfidPrintVerifyPanel from "../RfidPrintVerifyPanel";
+import { setAccessContext } from "../../../config/roles";
+
+const mockGet = jest.fn();
+const mockPost = jest.fn();
+jest.mock("../../../services/apiClient", () => ({
+  __esModule: true,
+  default: {
+    get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), put: jest.fn(), patch: jest.fn(), delete: jest.fn(),
+    defaults: { headers: { common: { "X-Entity-Id": "ent_ksc" } } },
+  },
+  API: "/api",
+  setLocationScope: () => {},
+}));
+jest.mock("../../../services/live/liveClient", () => ({
+  __esModule: true,
+  liveClient: { status: "off", subscribe: () => () => {}, onStatus: () => () => {}, emit: () => {} },
+}));
+jest.mock("../../../components/ExportMenu", () => () => null);
+jest.mock("../../../components/KNSelect", () => {
+  const S = (p) => (
+    <select data-testid={p["data-testid"]} aria-label={p["aria-label"]} value={p.value ?? ""}
+      onChange={(e) => p.onValueChange?.(e.target.value)}>
+      {(p.options || []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+  return { __esModule: true, default: S, KNSelect: S };
+});
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const ok = (data) => Promise.resolve({ data, headers: {} });
+const BMM = { source_key: "manual_receipt:bmm1", source_label: "BMM-2612-0001" };
+const PO = { source_key: "po:po1", source_label: "PO PO-2026-0456" };
+const NONE = { source_key: "", source_label: "" };
+const LIL = { product_id: "p1", sku: "LIL-01", product_name: "LILYSA" };
+const KAT = { product_id: "p2", sku: "KAT-02", product_name: "KATUN" };
+const UNTAGGED = [
+  { id: "r1", roll_no: "RL-010", ...LIL, lot: "LOT 7", length_remaining: 52.5, unit: "yard", ...BMM },
+  { id: "r3", roll_no: "RL-009", ...KAT, lot: "LOT 9", length_remaining: 30, unit: "yard", ...PO },
+  { id: "r2", roll_no: "RL-002", ...LIL, lot: "LOT 7", length_remaining: 50, unit: "yard", ...BMM },
+  { id: "r4", roll_no: "RL-001", ...KAT, lot: "LOT 9", length_remaining: 20, unit: "meter", ...NONE },
+];
+const TAGGED = [
+  { id: "t1", roll_no: "RL-003", ...LIL, lot: "LOT 8", length_remaining: 55, unit: "yard", print_state: "tag_belum_chip", ...BMM },
+];
+
+let mounted = [];
+async function flush(n = 12) { for (let i = 0; i < n; i += 1) await act(async () => {}); }
+async function mount(el) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  await act(async () => { root.render(el); });
+  await flush();
+  mounted.push({ host, root });
+  return host;
+}
+const $ = (tid) => document.querySelector(`[data-testid="${tid}"]`);
+const click = async (el) => { await act(async () => { el.click(); }); await flush(2); };
+async function ketik(el, v) {
+  const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  await act(async () => { set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await flush(2);
+}
+async function pilih(el, v) {
+  const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value").set;
+  await act(async () => { set.call(el, v); el.dispatchEvent(new Event("change", { bubbles: true })); });
+  await flush(2);
+}
+// baris tampil (urutan layar) → id roll
+const shown = () => [...document.querySelectorAll('label[data-testid^="rfid-print-cand-"]')]
+  .map((el) => el.getAttribute("data-testid").replace("rfid-print-cand-", ""));
+const groupTitles = () => [...document.querySelectorAll('[data-testid^="rfid-print-group-title-"]')].map((el) => el.textContent);
+const groupIdx = (label) => [...document.querySelectorAll('[data-testid^="rfid-print-group-"][data-source-label]')]
+  .find((el) => el.getAttribute("data-source-label") === label).getAttribute("data-testid").replace("rfid-print-group-", "");
+const orderBadge = (id) => $(`rfid-print-cand-${id}`).textContent.match(/#(\d+)/)?.[1];
+
+function rute({ untagged = UNTAGGED, tagged = TAGGED, total } = {}) {
+  mockGet.mockImplementation((url) => {
+    if (url === "/api/rfid/untagged-rolls") return ok({ rolls: untagged, total: total ?? untagged.length });
+    if (url === "/api/rfid/print-candidates") return ok({ rolls: tagged, truncated: false, limit: 500 });
+    if (url === "/api/rfid/print-jobs") return ok({ jobs: [], total: 0 });
+    return ok({});
+  });
+}
+
+beforeAll(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); });
+beforeEach(() => {
+  mockGet.mockReset(); mockPost.mockReset();
+  mockPost.mockImplementation(() => ok({ rows: [], print_roll_ids: [], print_count: 0, can_create: false, skip_groups: [],
+    skipped: [], blocked: "uji" }));
+  setAccessContext({ role: "admin" });
+});
+afterEach(() => {
+  mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
+  mounted = [];
+  setAccessContext(null);
+});
+
+test("kelompok per dokumen asal (Tanpa dokumen terakhir), urutan stabil per nomor roll di dalam kelompok", async () => {
+  rute();
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  expect(groupTitles()).toEqual(["BMM-2612-0001", "PO PO-2026-0456", "Tanpa dokumen"]);
+  expect(shown()).toEqual(["r2", "t1", "r1", "r3", "r4"]);           // RL-002, RL-003 (tag belum dicetak), RL-010 | RL-009 | RL-001
+  expect($(`rfid-print-group-count-${groupIdx("BMM-2612-0001")}`).textContent).toBe("3 roll");
+  expect($("rfid-print-toolbar-count").textContent).toBe("5 roll");
+  // muat ulang dengan urutan server lain → urutan layar sama
+  mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
+  mounted = [];
+  rute({ untagged: [...UNTAGGED].reverse() });
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  expect(shown()).toEqual(["r2", "t1", "r1", "r3", "r4"]);
+});
+
+test("kotak cari menyaring per nomor roll / produk / lot", async () => {
+  rute();
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  const cari = $("rfid-print-search");
+  await ketik(cari, "katun");
+  expect(shown()).toEqual(["r3", "r4"]);
+  await ketik(cari, "rl-010");
+  expect(shown()).toEqual(["r1"]);
+  await ketik(cari, "LOT 7");                                          // lot persis — LOT 8 (t1) tidak ikut
+  expect(shown()).toEqual(["r2", "r1"]);
+  expect(groupTitles()).toEqual(["BMM-2612-0001"]);                   // kelompok tanpa baris cocok disembunyikan
+  await ketik(cari, "lil-01");                                         // kode produk
+  expect(shown()).toEqual(["r2", "t1", "r1"]);
+  expect($("rfid-print-toolbar-count").textContent).toBe("3 dari 5 roll");
+});
+
+test("saringan produk, lot, dan dokumen asal (dropdown)", async () => {
+  rute();
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  const opts = (tid) => [...$(tid).querySelectorAll("option")].map((o) => o.textContent);
+  expect(opts("rfid-print-f-source")).toEqual(["Semua dokumen", "BMM-2612-0001 (3)", "PO PO-2026-0456 (1)", "Tanpa dokumen (1)"]);
+  await pilih($("rfid-print-f-product"), "p2");
+  expect(shown()).toEqual(["r3", "r4"]);
+  await pilih($("rfid-print-f-source"), "PO PO-2026-0456");
+  expect(shown()).toEqual(["r3"]);
+  await pilih($("rfid-print-f-product"), "");
+  await pilih($("rfid-print-f-source"), "");
+  await pilih($("rfid-print-f-lot"), "LOT 8");
+  expect(shown()).toEqual(["t1"]);
+});
+
+test("'Pilih semua di dokumen ini' hanya memilih baris tersaring kelompok itu; urutan pilihan = urutan cetak", async () => {
+  rute();
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  await ketik($("rfid-print-search"), "lot 7");
+  const g = groupIdx("BMM-2612-0001");
+  expect($(`rfid-print-group-selectall-${g}`).textContent).toBe("Pilih semua di dokumen ini");
+  await click($(`rfid-print-group-selectall-${g}`));
+  expect([orderBadge("r2"), orderBadge("r1")]).toEqual(["1", "2"]);
+  await ketik($("rfid-print-search"), "");
+  expect(orderBadge("t1")).toBeUndefined();                           // satu dokumen, tetapi di luar saringan → tidak dipilih
+  expect($(`rfid-print-group-selectall-${g}`).textContent).toBe("Pilih semua di dokumen ini");
+  expect($("rfid-print-create").textContent).toContain("Cetak label RFID (2)");
+  await click($("rfid-print-create"));
+  await flush();
+  expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs/preview", { roll_ids: ["r2", "r1"], source: "rfid_screen" });
+});
+
+test("'Pilih semua' bekerja pada hasil saring; tekan lagi = batal pilih hasil itu saja", async () => {
+  rute();
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  await click($(`rfid-print-group-selectall-${groupIdx("BMM-2612-0001")}`));   // r2, t1, r1
+  await pilih($("rfid-print-f-product"), "p2");
+  await click($("rfid-print-selectall"));
+  expect([orderBadge("r3"), orderBadge("r4")]).toEqual(["4", "5"]);  // ditambahkan sesudah pilihan lama, urutan layar
+  expect($("rfid-print-selectall").textContent).toBe("Batal pilih semua");
+  await click($("rfid-print-selectall"));
+  await pilih($("rfid-print-f-product"), "");
+  expect(["r2", "t1", "r1"].map(orderBadge)).toEqual(["1", "2", "3"]); // pilihan di luar saringan tetap
+  expect(orderBadge("r3")).toBeUndefined();
+  await click($("rfid-print-selectall"));                              // tanpa saringan = semua roll
+  expect(shown().map(orderBadge)).toEqual(["1", "2", "3", "4", "5"]);
+  await click($("rfid-print-selectall"));
+  expect(shown().map(orderBadge)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+});
+
+test("ringkasan pilihan 'N roll · X yd', satuan campur per satuan, pilihan di luar saringan disebut", async () => {
+  rute();
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  expect($("rfid-print-summary").textContent).toBe("Belum ada roll dipilih");
+  await click($(`rfid-print-group-selectall-${groupIdx("BMM-2612-0001")}`));
+  expect($("rfid-print-summary").textContent).toBe("Dipilih 3 roll · 157,5 yd");
+  await click($("rfid-print-cand-r4").querySelector("input"));
+  expect($("rfid-print-summary").textContent).toBe("Dipilih 4 roll · 157,5 yd + 20 m");
+  await ketik($("rfid-print-search"), "katun");
+  expect($("rfid-print-summary-hidden").textContent).toContain("3 di luar saringan");
+  await click($("rfid-print-clear-selection"));
+  expect($("rfid-print-summary").textContent).toBe("Belum ada roll dipilih");
+});
+
+test("kosong vs tidak ada hasil saring: dua keadaan berbeda; batas daftar disebut saat menyaring", async () => {
+  rute({ untagged: [], tagged: [] });
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  expect(document.body.textContent).toContain("Tidak ada roll tanpa tag di gudang ini.");
+  expect($("rfid-print-search")).toBeNull();
+  expect($("rfid-print-filter-empty")).toBeNull();
+  mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
+  mounted = [];
+
+  rute({ total: 900 });                                                // server punya 900, baru 4 dimuat
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  expect($("rfid-print-filter-limit")).toBeNull();                     // tanpa saringan: catatan batas biasa saja
+  expect($("rfid-print-cand-limit")).not.toBeNull();
+  await ketik($("rfid-print-search"), "tidak-ada-roll-ini");
+  expect(shown()).toEqual([]);
+  expect($("rfid-print-filter-empty").textContent).toContain("Tidak ada roll yang cocok");
+  expect(document.body.textContent).not.toContain("Tidak ada roll tanpa tag di gudang ini.");
+  expect($("rfid-print-filter-limit").textContent).toContain("5 roll yang sudah dimuat");
+  await click($("rfid-print-filter-clear"));
+  expect(shown()).toHaveLength(5);
+  expect($("rfid-print-search").value).toBe("");
+});
