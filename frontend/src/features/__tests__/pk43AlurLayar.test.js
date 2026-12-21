@@ -373,6 +373,22 @@ test("Daftar periksa — memuat, galat + Coba lagi, kosong dibedakan; belum dimu
   expect(q(r.host, "closing-checklist-summary")).toBeNull();
 });
 
+test("Daftar periksa — ADAPTASI B-5: butir `info` (mode adaptasi) tampil Info + kalimat server, bukan Tidak terbaca", async () => {
+  const INFO = "Mode adaptasi — persediaan belum dibukukan: stok dicatat tanpa jurnal, nilainya masuk sekali lewat "
+    + "true-up saldo awal saat keuangan mulai dipakai.";
+  const data = { items: [CEKLIS.items[0],
+    { key: "stok_cocok", label: "Nilai persediaan sama dengan buku besar", status: "info", value: null, detail: INFO, link: null }] };
+  const r = await mount(<ClosingChecklistPanel state="ok" data={data} load={() => {}} />);
+  const st = q(r.host, "closing-check-stok_cocok-status");
+  expect(st.textContent).toContain("Info");
+  expect(st.textContent).not.toContain("Tidak terbaca");
+  expect(st.querySelector("svg")).not.toBeNull();
+  expect(q(r.host, "closing-check-stok_cocok").textContent).toContain("Mode adaptasi — persediaan belum dibukukan");
+  expect(q(r.host, "closing-check-stok_cocok-value")).toBeNull();   // nilai kosong, bukan "Rp 0"
+  expect(q(r.host, "closing-checklist-summary").textContent).toBe("1 beres · 0 perlu dilihat · 0 harus diselesaikan · 1 info");
+  expect(checklistWarnings(data)).toEqual([]);   // info bukan peringatan dialog tutup buku
+});
+
 
 // ── Laporan Keuangan: klik akun → preset buku besar; kembali → periode yang sama ─────────────────────────────────────
 const IS = { revenue_total: 0, gross_profit: 0, net_income: -70, net_margin: 0, gross_margin: 0,

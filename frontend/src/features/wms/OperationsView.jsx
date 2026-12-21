@@ -1,10 +1,14 @@
 import { useState, useEffect } from "react";
-import { Layers, ArrowLeftRight, ClipboardCheck, Activity } from "lucide-react";
+import { Layers, ArrowLeftRight, ClipboardCheck, Activity, PackagePlus, PackageMinus } from "lucide-react";
 import InventoryStockView from "./InventoryStockView";
 import TransferManagement from "./TransferManagement";
 import StockOpnameTab from "./StockOpnameTab";
 import WmsHealthDashboard from "./WmsHealthDashboard";
 import WaitingBoardsStrip from "../../components/WaitingBoardsStrip";
+import ErrorNotice from "../../components/ErrorNotice";
+import useAdaptasi from "./manual/useAdaptasi";
+import ManualReceiptList from "./manual/ManualReceiptList";
+import ManualIssueList from "./manual/ManualIssueList";
 import { can } from "../../config/roles";
 import useViewPreset from "../../hooks/useViewPreset";
 import { useAppNav } from "../../context/AppNavContext";
@@ -56,6 +60,9 @@ export default function OperationsView({
   const WMS_TABS = [
     // 2026-10 — Barang Masuk (termasuk Scan Terima PO mode lama) & Barang Keluar kini tab hub sendiri.
     { id: "stok",     label: "Stok",        icon: Layers,        desc: "Lihat qty per gudang" },
+    // ADAPTASI P1c (spec 2026-12-20 §6.2) — barang masuk tanpa PO / keluar tanpa SO selama mode adaptasi PT aktif.
+    { id: "bmm",      label: "Barang Masuk Manual",  icon: PackagePlus,  desc: "Barang baru datang tanpa PO (mode adaptasi)" },
+    { id: "bkl",      label: "Barang Keluar Manual", icon: PackageMinus, desc: "Roll keluar tanpa SO (mode adaptasi)" },
     { id: "transfer", label: "Transfer",     icon: ArrowLeftRight, desc: "Pindah antar gudang / antar PT" },
     { id: "cycle",    label: "Stock Opname",  icon: ClipboardCheck, desc: "Hitung fisik stok (atau sapu RFID)" },
     { id: "health",   label: "Kesehatan",  icon: Activity, desc: "Ringkasan insiden, opname & antrean per gudang" },
@@ -69,7 +76,12 @@ export default function OperationsView({
   // yang disaring adalah apa yang DIRENDER.
   const perms = user?.permissions || {};
   const TAB_PERMISSION = { cycle: ["inventory", "cycle_count"] };
+  // ADAPTASI P1c — tab BMM/BKL hanya bila mode adaptasi PT konteks AKTIF dan pengguna punya izinnya
+  // (`inventory.manual_in` / `inventory.manual_out`), keduanya dari `GET /inventory/adaptasi/status` (gagal = tertutup).
+  const adaptasi = useAdaptasi(selectedEntity, can(perms, "inventory", "view"));
+  const TAB_ADAPTASI = { bmm: adaptasi.bolehMasuk, bkl: adaptasi.bolehKeluar };
   const visibleTabs = WMS_TABS.filter((t) => {
+    if (t.id in TAB_ADAPTASI) return TAB_ADAPTASI[t.id];
     const need = TAB_PERMISSION[t.id];
     return !need || can(perms, need[0], need[1]);
   });
@@ -95,6 +107,11 @@ export default function OperationsView({
           else if (key === "inspection_hold") go("inspections", { preset: { hold: true } });
           else if (onNavigate) onNavigate(view);
         }} />
+
+      {adaptasi.errorText && (
+        <ErrorNotice testId="wms-adaptasi-error" onRetry={adaptasi.reload}
+          message={`Menu Barang Masuk/Keluar Manual belum bisa ditampilkan: ${adaptasi.errorText}`} />
+      )}
 
       {/* Tab Bar */}
       <div className="flex items-center gap-0.5 overflow-x-auto pb-0 mb-3 border-b border-[#EFF0F2]">
@@ -125,6 +142,16 @@ export default function OperationsView({
           selectedEntity={selectedEntity}
           user={user}
         />
+      )}
+
+      {/* ADAPTASI P1c — Barang Masuk Manual / Barang Keluar Manual (mode adaptasi) */}
+      {activeTab === "bmm" && (
+        <ManualReceiptList user={user} selectedEntity={selectedEntity}
+          warehouses={data.warehouses || []} products={data.products || []} />
+      )}
+      {activeTab === "bkl" && (
+        <ManualIssueList user={user} selectedEntity={selectedEntity}
+          warehouses={data.warehouses || []} tujuan={adaptasi.tujuan} />
       )}
 
       {/* TRANSFER TAB — D-16: satu daftar (antar gudang + antar PT) dengan kolom & saringan Jenis.
