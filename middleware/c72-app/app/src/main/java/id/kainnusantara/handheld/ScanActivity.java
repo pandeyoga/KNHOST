@@ -201,6 +201,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         list.setDivider(new android.graphics.drawable.ColorDrawable(Ui.LINE));
         list.setDividerHeight(Math.max(1, Ui.dp(this, 1)));
         list.setOnItemLongClickListener((a, v, i, id) -> { locate(adapter.items.get(i)); return true; });
+        list.setOnItemClickListener((a, v, i, id) -> { if (i >= 0 && i < adapter.items.size()) openInfo(adapter.items.get(i)); });   // ADAPTASI P3
         lf.addView(list, new FrameLayout.LayoutParams(-1, -1));
         listEmpty = Ui.plain(this, "", 14, Ui.MUTED, 600);
         listEmpty.setGravity(Gravity.CENTER);
@@ -1038,6 +1039,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             Snapshot.Row r = ((DocMatcher.RowView) o).row;
             epc = r.epc;
             i.putExtra("roll_no", r.rollNo);
+            if (!r.rollId.isEmpty()) i.putExtra("roll_id", r.rollId);   // ADAPTASI P3 — tombol Info di Cari roll
             i.putExtra("product", (r.productName.isEmpty() ? r.sku : r.productName) + (r.qty == null ? "" : " · " + fmtQty(r.qty) + " " + r.unit));
             i.putExtra("bin", r.binCode);
         } else if (o instanceof String) {
@@ -1051,6 +1053,30 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         if (epc == null || epc.isEmpty()) { banner.show(Ui.TONE_INFO, "Roll ini belum punya tag — tidak bisa dicari dengan sinyal."); return; }
         i.putExtra("epc", epc);
         i.putExtra("from", look.verb + " " + (snap == null ? "" : snap.number));
+        startActivity(i);
+    }
+
+    /**
+     * ADAPTASI P3 (0.5.0-lab) — ketuk baris = Info roll: roll dokumen / roll tanpa tag langsung lewat id roll; tag lain
+     * (roll asing, bukan dokumen ini) lewat kode tag (lookup ERP di layar Info). Tahan lama tetap = Cari roll.
+     */
+    private void openInfo(Object o) {
+        if (o instanceof Other) o = ((Other) o).epc;
+        Intent i = new Intent(this, RollInfoActivity.class);
+        if (o instanceof DocMatcher.RowView) {
+            Snapshot.Row r = ((DocMatcher.RowView) o).row;
+            if (!r.rollId.isEmpty()) i.putExtra("roll_id", r.rollId);
+            else i.putExtra("code", !r.epc.isEmpty() ? r.epc : r.rollNo);
+        } else if (o instanceof String) {
+            i.putExtra("code", (String) o);
+        } else if (o instanceof JSONObject) {
+            JSONObject u = (JSONObject) o;
+            String id = Json.str(u, "roll_id");
+            if (!id.isEmpty()) i.putExtra("roll_id", id);
+            else i.putExtra("code", Json.str(u, "roll_no"));
+        } else return;
+        String rid = i.getStringExtra("roll_id"), code = i.getStringExtra("code");
+        if ((rid == null || rid.isEmpty()) && (code == null || code.trim().isEmpty())) { banner.show(Ui.TONE_INFO, "Roll ini belum dikenali ERP — tidak ada info."); return; }
         startActivity(i);
     }
 

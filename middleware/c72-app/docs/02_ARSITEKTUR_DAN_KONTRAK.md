@@ -197,6 +197,16 @@ ulang tidak membuat job ganda) → **200** `{status: "applied", job_id, job_numb
 `printer_state` ∈ `ready, not_ready, offline, no_printer` (`printer_warning` = kalimat untuk layar). Roll tanpa tag aktif
 → 400 berpesan (cetak tag lewat Cetak & Verifikasi).
 
+**Klien C5 0.5.0-lab** (`RollInfoActivity`, `RollEditActivity`; logika host-teruji `core/RollInfo`, `core/RollEditForm`,
+`core/NearestTag`): Info dibuka dari ubin Beranda *Info roll* (tahan picu → tag terkuat dengan daya preset Dekat baris
+`rfid.range.roll_info`/`default`, selisih ≥ `write.min_rssi_gap_db` → `/lookup` → `/info`), ketuk baris layar pindai
+(`roll_id` snapshot; tag lain lewat `/lookup`), dan tombol *Info* di Cari roll. Ubah data: hanya field berubah + `expected`
+info apa adanya; kunci `kor-<uuid>` dipakai ulang HANYA untuk badan identik sesudah galat sementara (jaringan, `ROLL_BUSY`,
+`REQUEST_IN_PROGRESS`, 503, 5xx tanpa `partial`); `ROLL_CHANGED` → isian & `expected` = `detail.roll`; `detail.status ==
+"partial"` → muat ulang `/info`. Rak dikirim sebagai **kode rak** (ketik/pindai label — API handheld tidak punya daftar
+id rak); server mengurai id atau kode (`placement_rules.resolve_bin`). Qty 0 (roll habis) tidak dibuka di C5 (dari ERP).
+Cetak ulang: kunci `rpl-<uuid>`, dipakai ulang sesudah galat sementara.
+
 ## 5. Batch pindai (`POST /batches`)
 ```json
 {"client_batch_id":"b-2f0…","kind":"putaway_in","doc_id":"pa_…","session_id":null,"snapshot_version":"9c1…",

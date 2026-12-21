@@ -1,11 +1,12 @@
-# 01 — Panduan operasional KN Handheld (0.4.0-lab)
+# 01 — Panduan operasional KN Handheld (0.5.0-lab)
 
 Untuk operator gudang, supervisor, dan admin gudang. Istilah layar mengikuti ERP (Putaway Order, Final Loading Check,
 Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app bar biru "Halo, nama", kartu, tab bawah).
 **LAB:** versi **0.2.0-lab** sudah diuji di Chainway C5 ke ERP lokal (7 Des 2026); **0.3.0-lab** (Kirim makloon, §4a)
 **belum diuji di alat** — uji alat = langkah pemilik (`docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`).
 **0.4.0-lab** (radar Cari roll §5, daftar roll ringkas di layar pindai) **belum diuji di alat**
-(`docs/superpowers/plans/2026-12-19-c5-radar-cari-roll.md`).
+(`docs/superpowers/plans/2026-12-19-c5-radar-cari-roll.md`). **0.5.0-lab** (Info roll · Ubah data · Cetak ulang label,
+§5a) **belum diuji di alat** (`docs/superpowers/plans/2026-12-20-mode-adaptasi-inventory.md` Task 7).
 Commissioning lengkap per unit tetap lewat dokumen 03.
 
 ## 1. Sekali per unit — admin ERP (provisioning)
@@ -159,6 +160,32 @@ nada panjang = galat (ERP menolak, tulis gagal, tidak bersih).
   sedang mencari, pencarian langsung dimulai ulang dengan cara yang dipilih.
 - Tombol picu: tahan = cari, lepas = berhenti (atau tekan untuk mulai/berhenti pada mode toggle). Daya/jarak cari
   mengikuti profil mode Cari (K-RFID-14), tidak berubah.
+
+## 5a. Info roll · Ubah data · Cetak ulang label (sejak 0.5.0-lab)
+Data roll sama dengan popup "perjalanan roll" di ERP (satu sumber). Membuka info **tidak** mencatat pindai.
+- **Membuka:** ubin **Info roll** di Beranda → tahan picu di dekat tag roll lalu lepas (atau ketik / pindai nomor roll di
+  label); ketuk baris roll di layar pindai dokumen (tahan lama tetap = Cari roll); tombol **Info** di kepala Cari roll.
+  Di layar Info, tombol picu selalu membaca **roll terdekat** — dekatkan alat ke roll lain untuk melihat roll itu.
+  Daya baca = preset **Dekat** profil (baris `rfid.range.roll_info`, tanpa baris sendiri = baris `default`); tag terkuat
+  dipilih hanya bila jelas lebih kuat (selisih `write.min_rssi_gap_db`, sama dengan tulis tag) — sinyal mirip →
+  *Terbaca N roll dengan sinyal mirip…*: dekatkan alat ke satu roll saja.
+- **Kartu:** nomor roll, kain, **qty besar** (sisa panjang), status, *Label perlu dicetak ulang* (bila qty/lot/grade
+  berubah sejak label dicetak), Lot (teks lot persis di kain), Grade, gudang · rak, pemilik, *Tag …ABCD1234*, catatan.
+- **Tab Riwayat** (terbaru di atas: masuk, potong, status, pindah, koreksi, QC, cetak/tag, gate & pindai, cek muat) dan
+  **tab Dokumen** (PO/GRN, BMM, SO, surat jalan, BKM, transfer, antar-PT, retur, makloon, koreksi, job cetak, induk/anak
+  potong) dengan status dari ERP.
+- **Ubah data** (izin `inventory.correct_roll`; hanya roll di gudang yang tidak dipesan — selain itu tombol mati beserta
+  alasannya): ubah qty (satuan roll, koma boleh: *52,5*), lot, grade, rak (ketik kode / pindai label rak), catatan, lalu
+  **alasan wajib** (panjang minimal dari ERP). *Periksa & simpan* → konfirmasi **sebelum → sesudah** → *Simpan*.
+  **Hanya online** (tidak masuk antrean). Qty 0 (roll habis) dicatat dari ERP, tidak dari C5.
+  - *Data roll sudah berubah…* = orang lain mengubah roll ini lebih dulu: isian otomatis memakai data terbaru — isi ulang
+    perubahan Anda lalu simpan lagi (tidak ada perubahan yang hilang).
+  - *Roll ini sedang diubah staf lain* / *Tidak tersambung ke ERP* → tunggu sebentar lalu tekan Simpan lagi; perubahan
+    yang sama **tidak tercatat dua kali**.
+  - *Sudah tersimpan: …* (sebagian berlaku) → data terbaru dimuat ulang; periksa lalu simpan sisanya bila masih perlu.
+- **Cetak ulang label** (izin `wms.print`, roll bertag aktif): label teks dicetak ulang di printer RFID gudang roll, tag
+  tetap. Sesudah Ubah data tersimpan dan label tidak lagi sesuai, alat langsung menawarkan *Cetak ulang label?*. Kabar
+  menyebut nomor job; printer belum siap/offline → peringatan dari ERP (job tetap tercatat).
 
 ## 6. Tulis / ganti tag (EPC dibuat sistem)
 1. Lainnya › *Tulis / ganti tag roll* → pindai label roll, ketik nomor roll, *Baca tag* (tag lama terdekat), atau

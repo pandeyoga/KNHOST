@@ -93,11 +93,35 @@ public final class HomeActivity extends BaseActivity {
         banner = Ui.banner(body);
         resume = Ui.col(this);
         body.addView(resume, Ui.fill());
+        body.addView(infoTile());   // kartu membawa jarak atas/bawahnya sendiri
         Ui.section(body, "Tugas Saya");
         grid = Ui.col(this);
         body.addView(grid, Ui.fill());
         buildTiles();
         tasksBadge = Ui.tabBar(this, root, Ui.TAB_HOME);
+    }
+
+    /** ADAPTASI P3 (0.5.0-lab) — ubin "Info roll": tahan picu di dekat roll → tag terkuat → data, riwayat & dokumen roll. */
+    private View infoTile() {
+        LinearLayout c = Ui.card(this);
+        c.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        LinearLayout r = Ui.row(this);
+        r.setMinimumHeight(Ui.dp(this, 48));
+        r.addView(Ui.iconTile(this, R.drawable.ic_info, Ui.BRAND, Ui.BRAND_SOFT, 40, 20, 12));
+        LinearLayout tx = Ui.col(this);
+        tx.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
+        tx.addView(Ui.plain(this, "Info roll", 16, Ui.INK, 800));
+        TextView s = Ui.plain(this, "Tahan picu di dekat roll — lihat data, riwayat & dokumennya", 12, Ui.MUTED, 500);
+        s.setMaxLines(2);
+        tx.addView(s);
+        r.addView(tx, Ui.weight(1f));
+        r.addView(Ui.icon(this, R.drawable.ic_chevron, Ui.FAINT, 20));
+        c.addView(r);
+        c.setClickable(true);
+        c.setFocusable(true);
+        c.setContentDescription("Info roll");
+        c.setOnClickListener(v -> startActivity(new Intent(this, RollInfoActivity.class)));
+        return c;
     }
 
     private TextView statTile(LinearLayout row, String label) {

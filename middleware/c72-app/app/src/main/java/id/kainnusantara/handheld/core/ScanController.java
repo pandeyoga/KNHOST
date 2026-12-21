@@ -7,7 +7,8 @@ package id.kainnusantara.handheld.core;
  * {@link ReadAggregator} (tanpa I/O); UI menarik ringkasan dengan laju terbatas.
  */
 public final class ScanController {
-    public enum Mode { IDLE, SCANNING, WRITING, LOCATING, DIAGNOSTIC }
+    /** {@code IDENTIFYING} (ADAPTASI P3, 0.5.0-lab): baca tag terdekat untuk Info roll — radio eksklusif, jendela baca sendiri. */
+    public enum Mode { IDLE, SCANNING, WRITING, LOCATING, DIAGNOSTIC, IDENTIFYING }
 
     public interface Listener { void onState(Mode mode, String message); void onNewTag(String epc); }
 
@@ -166,7 +167,7 @@ public final class ScanController {
         return true;
     }
 
-    /** Pegang radio eksklusif untuk tulis/cari/diagnostik. Pindai berjalan dihentikan dulu. */
+    /** Pegang radio eksklusif untuk tulis/cari/diagnostik/baca tag terdekat. Pindai berjalan dihentikan dulu. */
     public synchronized boolean acquire(Mode m) {
         if (mode == Mode.SCANNING) stop();
         if (mode != Mode.IDLE) return false;
