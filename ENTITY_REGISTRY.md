@@ -230,8 +230,10 @@ Key Fields:
                       kode lama produk lain (409 `SKU_KODE_LAMA`).
   ganti_kode  object? KODE Task 4 — jejak alat ganti kode {batch, at, kode_lama, selesai, selesai_at, sebelum} (selesai=false =
                       berhenti di tengah → dilanjutkan dengan identitas induk yang sudah ditulis). `sebelum` = potret field yang
-                      ditulis ulang {nilai, tidak_ada, salinan{"koleksi.field": [{id, nilai}]}} (juga audit `before`) →
-                      `ganti_kode_produk.py --batalkan INDUK_ID --backup-ok` mengembalikan satu artikel. Induk: + peta_warna.
+                      ditulis ulang {nilai, tidak_ada, salinan{"koleksi:field": [{id, nilai}]}} (juga audit `before`) →
+                      `ganti_kode_produk.py --batalkan INDUK_ID --backup-ok` mengembalikan satu artikel HANYA bila tidak ada yang
+                      terjadi sesudahnya (`sesudah` = nilai yang ditulis; field diubah lagi / salinan, roll, label, job cetak
+                      berkode baru / varian baru → ditolak). Induk: + peta_warna.
   # KODE (R-11) — cari bebas `q` (produk, roll, katalog C5) dicocokkan pada SKU SEPERTI TERLIHAT pelaku
   #   (`kode_produk_service.cocok_cari_produk`): sales tidak bisa menyaring asal/pemasok lewat `-I-`/`-ABC-`; cabang lot/grade
   #   cari roll dilewati bagi peran tanpa visibilitasnya.

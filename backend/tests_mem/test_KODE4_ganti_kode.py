@@ -30,7 +30,7 @@ NAMA_WARNA = {"NVY": "Navy", "MRH": "Merah", "HJU": "Hijau"}
 KATEGORI = {"K4 Rencana": "QR", "K4 Masalah": "QM", "K4 Terapkan": "QT", "K4 Salinan": "QS", "K4 Cari": "QC",
             "K4 Label": "QL", "K4 Dua Kali": "QD", "K4 Tengah": "QH", "K4 Lewati": "QW", "K4 Excel": "QX",
             "K4 Tolak": "QK", "K4 Backup": "QB", "K4 Lanjut": "QJ", "K4 Batal": "QV", "K4 Ganda": "QG",
-            "K4 Indeks": "QI", "K4 Harga": "QP", "K4 Izin": "QZ", "K4 Tanpa Kode": ""}
+            "K4 Indeks": "QI", "K4 Harga": "QP", "K4 Izin": "QZ", "K4 Halang": "QU", "K4 Tanpa Kode": ""}
 #: koleksi yang isinya dibandingkan utuh (rencana tidak boleh menulis); koleksi lain dibandingkan jumlahnya
 DOMAIN = ("products", "product_templates", "number_sequences", "inventory_rolls", "inventory_lots", "rfid_tags",
           "entity_prices", "customer_prices", "supplier_items", "supplier_price_lists", "special_orders", "md_specs",
@@ -808,15 +808,20 @@ async def test_potret_sebelum_dan_batalkan_satu_artikel(db, master, tmp_path):
         assert au["before"]["nilai"]["sku"] == o["sku"] and au["before"]["nilai"]["variant_options"] == o["variant_options"]
     sbi = (await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0}))["ganti_kode"]["sebelum"]
     assert sbi["nilai"] == {k: asli_tpl[k] for k in kms.SEBELUM_INDUK if k in asli_tpl}
-    assert sbi["salinan"]["incentive_rates.target_code"] == [{"id": "irt_k4_b", "nilai": tpl["sku_prefix"]}]
+    assert sbi["salinan"]["incentive_rates:target_code"] == [{"id": "irt_k4_b", "nilai": tpl["sku_prefix"]}]
     sa = (await _produk(db, a["id"]))["ganti_kode"]["sebelum"]["salinan"]
-    assert sa["entity_prices.sku"] == [{"id": "epr_k4_b", "nilai": a["sku"]}]
-    assert sa["mfg_boms.components.sku"] == [{"id": "bom_k4_b", "nilai": [a["sku"]]}]
+    assert sa["entity_prices:sku"] == [{"id": "epr_k4_b", "nilai": a["sku"]}]
+    assert sa["mfg_boms:components/sku"] == [{"id": "bom_k4_b", "nilai": [a["sku"]]}]
     assert (await db.inventory_rolls.find_one({"id": "roll_k4_b"}, {"_id": 0})).get("label_cetak_ulang")
     with pytest.raises(ValueError, match="backup-ok"):
         await kms.batalkan_artikel(tpl["id"], backup_ok=False)
+    baru_a = (await _produk(db, a["id"]))["sku"]
     hasil = await kms.batalkan_artikel(tpl["id"], backup_ok=True)
     assert sorted(x["kode_dikembalikan"] for x in hasil["varian"]) == sorted([a["sku"], b["sku"]])
+    assert tpl["id"] in hasil["pengingat"] and "hapus baris induk" in hasil["pengingat"]
+    au = await db.audit_logs.find_one({"action": "ganti_kode_produk_batal", "entity_id": a["id"]}, {"_id": 0})
+    assert au["before"]["dokumen"]["sku"] == baru_a and au["before"]["dokumen"]["ganti_kode"]["sebelum"]
+    assert au["before"]["salinan"]["entity_prices:sku"] == [{"id": "epr_k4_b", "nilai": baru_a}]   # citra utuh pra-batal
     for pid, o in asli.items():
         cur = await _produk(db, pid)
         assert {k: cur.get(k) for k in kms.SEBELUM_PRODUK} == {k: o.get(k) for k in kms.SEBELUM_PRODUK}, cur
@@ -929,3 +934,93 @@ async def test_cetak_ulang_teks_butuh_izin_dan_diaudit(db, master, tmp_path, kli
     au = {x["entity_id"]: x["after"] async for x in db.audit_logs.find(
         {"action": "rfid_print_job_created", "entity_id": {"$in": ids}}, {"_id": 0})}
     assert set(au) == set(ids) and au[ids[1]]["reason_code"] == "kode_berubah" and au[ids[1]]["kind"] == "text_reprint"
+
+
+
+async def test_batalkan_ditolak_bila_ada_yang_terjadi_sesudahnya(db, master, tmp_path, monkeypatch):
+    """Batal = "tidak ada yang terjadi sejak ganti kode". Tiap penghalang menolak batal (pesan menyebut penyebabnya) tanpa
+    menulis apa pun; sesudah semua penghalang hilang batal berhasil. CAS produk lebih dulu: CAS gagal → salinan tak disentuh."""
+    tpl = await _induk_lama(db, "K4 Halang", tahun="2007", supplier_id=SUP_ABC)
+    a = await _varian(db, tpl, "NVY", menit=1)
+    b = await _varian(db, tpl, "MRH", menit=2)
+    await db.entity_prices.insert_one({"id": "epr_k4_h1", "entity_id": KANDA, "product_id": a["id"], "sku": a["sku"]})
+    await db.product_templates.insert_one({"id": "ptpl_k4_halang_print", "name": "Print Halang", "sku_prefix": "KNK4HP",
+                                           "status": "active", "axes": [], "category": "K4 Halang",
+                                           "base_fabric_alts": [{"template_id": tpl["id"], "sku_prefix": tpl["sku_prefix"]}],
+                                           "created_at": "2007-05-01T00:00:00+00:00"})
+    await db.inventory_rolls.insert_one({"id": "roll_k4_h1", "roll_no": "RL-K4-H1", "product_id": a["id"], "warehouse_id": WH,
+                                         "owner_entity_id": KSC, "status": "available", "length_remaining": 9.0,
+                                         "rfid_tag_id": "rtag_k4_h1", "created_at": "2007-06-01T00:00:00+00:00"})
+    f, _ = await _berkas(tmp_path, tpl)
+    await kms.terapkan(f, backup_ok=True)
+    art = (await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0}))["sku_prefix"]
+    pa = await _produk(db, a["id"])
+    kode_a = pa["sku"]
+
+    async def tolak(cocok):
+        potret = await _potret(db)
+        with pytest.raises(ValueError, match=cocok):
+            await kms.batalkan_artikel(tpl["id"], backup_ok=True)
+        assert await _potret(db) == potret, "penolakan batal tidak boleh menulis"
+
+    # 1. job cetak berkode baru (antre) & label sudah dicetak sesudah ganti kode
+    await db.rfid_print_jobs.insert_one({"id": "rpj_k4_h", "job_number": "PJ-K4-H", "kind": "text_reprint",
+                                         "items": [{"roll_id": "roll_k4_h1", "status": "pending", "label": {"sku": kode_a}}]})
+    await tolak("PJ-K4-H")
+    await db.rfid_print_jobs.update_one({"id": "rpj_k4_h"}, {"$set": {"items.0.status": "cancelled"}})
+    await db.roll_label_prints.insert_one({"id": "rlp_k4_h", "roll_id": "roll_k4_h1", "roll_no": "RL-K4-H1", "at": now_iso()})
+    await tolak("sudah dicetak sesudah ganti kode")
+    await db.roll_label_prints.delete_one({"id": "rlp_k4_h"})
+    # 2. salinan berkode baru yang lahir sesudahnya (harga, komponen BOM, tarif artikel)
+    await db.entity_prices.insert_one({"id": "epr_k4_h2", "entity_id": KSC, "product_id": a["id"], "sku": kode_a})
+    await tolak("entity_prices:sku id epr_k4_h2")
+    await db.entity_prices.delete_one({"id": "epr_k4_h2"})
+    await db.mfg_boms.insert_one({"id": "bom_k4_h", "components": [{"material_product_id": a["id"], "sku": kode_a}]})
+    await tolak("komponen BOM bom_k4_h")
+    await db.mfg_boms.delete_one({"id": "bom_k4_h"})
+    await db.incentive_rates.insert_one({"id": "irt_k4_h", "template_id": tpl["id"], "product_id": "", "target_code": art})
+    await tolak("incentive_rates:target_code id irt_k4_h")
+    await db.incentive_rates.delete_one({"id": "irt_k4_h"})
+    # 3. field yang ditulis alat ini sudah diubah lagi (produk, induk, salinan di potret, kain dasar pengganti induk lain)
+    await db.products.update_one({"id": a["id"]}, {"$set": {"category": "Diubah K4"}})
+    await tolak("category sudah diubah")
+    await db.products.update_one({"id": a["id"]}, {"$set": {"category": pa["category"]}})
+    t_ok = await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0})
+    await db.product_templates.update_one({"id": tpl["id"]}, {"$set": {"axes": t_ok["axes"][:1]}})
+    await tolak("axes sudah diubah")
+    await db.product_templates.update_one({"id": tpl["id"]}, {"$set": {"axes": t_ok["axes"]}})
+    await db.entity_prices.update_one({"id": "epr_k4_h1"}, {"$set": {"sku": "KETIK-LAIN"}})
+    await tolak("epr_k4_h1 sudah diubah lagi")
+    await db.entity_prices.update_one({"id": "epr_k4_h1"}, {"$set": {"sku": kode_a}})
+    alts = (await db.product_templates.find_one({"id": "ptpl_k4_halang_print"}, {"_id": 0}))["base_fabric_alts"]
+    await db.product_templates.update_one({"id": "ptpl_k4_halang_print"},
+                                          {"$set": {"base_fabric_alts": alts + [{"template_id": "lain", "sku_prefix": "X"}]}})
+    await tolak("kain dasar pengganti")
+    await db.product_templates.update_one({"id": "ptpl_k4_halang_print"}, {"$set": {"base_fabric_alts": alts}})
+    # 4. roll yang lahir sesudah ganti kode
+    await db.inventory_rolls.insert_one({"id": "roll_k4_h2", "roll_no": "RL-K4-H2", "product_id": a["id"], "warehouse_id": WH,
+                                         "owner_entity_id": KSC, "status": "available", "length_remaining": 5.0,
+                                         "created_at": now_iso()})
+    await tolak("RL-K4-H2 lahir sesudah ganti kode")
+    await db.inventory_rolls.delete_one({"id": "roll_k4_h2"})
+    # CAS produk lebih dulu: produk berubah di sela (tepat sebelum CAS) → gagal, salinan TIDAK disentuh
+    asli = kms._salinan_sekarang
+
+    async def ubah_di_sela(salinan):
+        await db.products.update_one({"id": a["id"]}, {"$set": {"updated_at": now_iso() + "x"}})
+        return await asli(salinan)
+    monkeypatch.setattr(kms, "_salinan_sekarang", ubah_di_sela)
+    with pytest.raises(RuntimeError, match="salinannya tidak disentuh"):
+        await kms.batalkan_artikel(tpl["id"], backup_ok=True)
+    monkeypatch.setattr(kms, "_salinan_sekarang", asli)
+    assert (await db.entity_prices.find_one({"id": "epr_k4_h1"}, {"_id": 0}))["sku"] == kode_a
+    assert "saga_lock" not in await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0})
+    # potret salinan tanpa id → dilewati & dilaporkan; tanpa penghalang → batal berhasil
+    await db.products.update_one({"id": a["id"]}, {"$push": {"ganti_kode.sebelum.salinan.entity_prices:sku":
+                                                             {"id": None, "nilai": "TANPA-ID"}}})
+    hasil = await kms.batalkan_artikel(tpl["id"], backup_ok=True)
+    assert hasil["salinan_dilewati"] == ["entity_prices:sku"], hasil
+    assert (await _produk(db, a["id"]))["sku"] == a["sku"] and (await _produk(db, b["id"]))["sku"] == b["sku"]
+    assert (await db.entity_prices.find_one({"id": "epr_k4_h1"}, {"_id": 0}))["sku"] == a["sku"]
+    alts = (await db.product_templates.find_one({"id": "ptpl_k4_halang_print"}, {"_id": 0}))["base_fabric_alts"]
+    assert alts == [{"template_id": tpl["id"], "sku_prefix": tpl["sku_prefix"]}]

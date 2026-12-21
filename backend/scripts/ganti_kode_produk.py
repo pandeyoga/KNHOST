@@ -15,7 +15,10 @@ yang sudah diset menang).
 
   python backend/scripts/ganti_kode_produk.py --batalkan INDUK_ID --backup-ok
       Kembalikan SATU artikel hasil alat ini dari potret sebelum (`ganti_kode.sebelum`): kode, field induk/varian, kode
-      lama, salinan SKU, tanda label. Nomor artikel yang terbit tidak dipakai ulang. HANYA atas perintah pemilik.
+      lama, salinan SKU, tanda label — HANYA bila tidak ada yang terjadi sejak ganti kode (field diubah lagi, salinan /
+      roll / label / job cetak berkode baru, varian baru → ditolak, exit 3, tidak ada yang ditulis). Nomor artikel yang
+      terbit tidak dipakai ulang. Sesudahnya hapus baris induk itu dari berkas rencana sebelum --terapkan lagi.
+      HANYA atas perintah pemilik.
 
 Contoh salinan produksi lokal:  MONGO_URL=mongodb://kn-dev-mongo-1:27017 DB_NAME=kn_salin_kode \\
     python backend/scripts/ganti_kode_produk.py --rencana --keluaran /tmp/rencana_kode
@@ -51,8 +54,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("Ditolak: --batalkan memerlukan --backup-ok (jalankan deploy/backup.sh dulu).", file=sys.stderr)
             return 2
         print(f"Membatalkan ganti kode induk {a.batalkan} di database {db.name} …")
-        hasil = asyncio.run(kms.batalkan_artikel(a.batalkan, backup_ok=True))
+        try:
+            hasil = asyncio.run(kms.batalkan_artikel(a.batalkan, backup_ok=True))
+        except ValueError as exc:   # ada penghalang (sudah ada yang terjadi sesudah ganti kode) — tidak ada yang ditulis
+            print(f"Ditolak: {exc}", file=sys.stderr)
+            return 3
         print(json.dumps(hasil, ensure_ascii=False, indent=1, default=str))
+        print(hasil["pengingat"])
         return 0
     if not a.terapkan:
         if a.rencana is None:
