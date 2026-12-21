@@ -187,14 +187,77 @@ async def _isian_kode_baris(row: Dict[str, str], prod: Dict[str, Any], ctx) -> D
     return {"pt_pendaftar": pt, "category": prod["category"], "asal": asal, "supplier_id": sid}
 
 
+def _sumbu_impor(rows: List[Tuple[int, Dict[str, str], Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Sumbu induk baru dari baris impor: warna (opsi per warna) + grade bila ada grade selain A (R-14)."""
+    grades = list(dict.fromkeys(str(p.get("grade") or "A") for _, _, p in rows))
+    axes = [{"key": "color", "label": "Warna", "options": list({p["color"].casefold(): {
+        "label": p["color"], "value": (r.get("color_code") or "").strip()} for _, r, p in rows}.values())}]
+    if grades != ["A"]:
+        axes.append({"key": "grade", "label": "Grade", "options": [{"label": g, "code": g} for g in grades]})
+    return axes
+
+
+def _doc_varian(tpl: Dict[str, Any], prod: Dict[str, Any]) -> Dict[str, Any]:
+    keys = [a["key"] for a in tpl.get("axes") or []]
+    return {**prod, "sku": "", "id": new_id("prod"), "template_id": tpl.get("id", ""), "variant_options": {},
+            "variant_attrs": {k: prod.get(k) for k in keys}, "created_at": now_iso(), "updated_at": now_iso()}
+
+
+async def _baris_sah(tpl: Dict[str, Any], rows, results: Dict[str, Any]):
+    """Pemeriksaan baris varian TANPA menulis — pemeriksaan yang sama dengan `save_product` (field induk, sumbu,
+    kombinasi ganda di induk & di berkas, kunci warna pelanggan). Gagal → galat baris; lolos → `(idx, row, doc)`."""
+    from services import catalog_rules, color_lock_service
+    from services.product_variant_service import variant_attrs
+    ada = set(await db.products.distinct("variant_key", {"template_id": tpl["id"]})) if tpl.get("id") else set()
+    sah = []
+    for idx, row, prod in rows:
+        doc = _doc_varian(tpl, prod)
+        try:
+            for f in ("fabric_type", "base_unit", "stage"):
+                if tpl.get(f) and doc.get(f) and tpl[f] != doc[f]:
+                    raise ValueError(f"{f} varian ({doc[f]}) harus sama dengan induknya ({tpl[f]}).")
+            if not tpl.get("axes"):
+                doc["variant_attrs"], doc["variant_options"] = variant_attrs(doc), {}
+            catalog_rules.combination(tpl, doc)
+            if doc["variant_key"] in ada:
+                raise ValueError(f"kombinasi {doc['variant_label']} ganda — sudah ada di induk ini atau dua kali di berkas.")
+            if doc.get("color_code"):
+                await color_lock_service.assert_can_use(code=doc["color_code"], context=f"impor baris {idx + 2}")
+        except ValueError as exc:
+            results["errors"].append(f"Baris {idx + 2}: {exc}")
+            continue
+        ada.add(doc["variant_key"])
+        sah.append((idx, row, doc))
+    return sah
+
+
+async def _simpan_varian(tpl: Dict[str, Any], sah, actor: Dict[str, Any], results: Dict[str, Any]) -> int:
+    from services.product_variant_service import save_product
+    jumlah = 0
+    for idx, _, doc in sah:
+        doc = {**doc, "id": new_id("prod"), "sku": "", "template_id": tpl["id"]}
+        try:
+            saved = await save_product(doc, actor=actor["name"], strict=False)
+        except HTTPException as exc:
+            results["errors"].append(f"Baris {idx + 2}: {_teks_galat(exc.detail)}")
+            continue
+        jumlah += 1
+        results["created"] += 1
+        results["kode_baru"].append({"baris": idx + 2, "sku": saved["sku"], "induk": tpl["sku_prefix"],
+                                     "name": saved.get("name", "")})
+    return jumlah
+
+
 async def _impor_kelompok(rows: List[Tuple[int, Dict[str, str], Dict[str, Any]]], actor: Dict[str, Any], ctx,
                           dry_run: bool, results: Dict[str, Any]) -> None:
     """KODE — baris baru satu kelompok (kolom `induk` sama; kosong = satu baris satu induk) → satu induk berkode baru
     (atau induk berkode baru yang sudah ada bila `induk` = kode artikelnya) + satu varian per baris. Kode dibuat penyusun
-    kode (`create_template` + `save_product`) — tidak ada SKU yang diketik."""
+    kode (`create_template` + `save_product`) — tidak ada SKU yang diketik. Baris diperiksa DULU (tanpa menulis): induk
+    baru hanya dibuat bila minimal satu baris akan tersimpan (nomor artikel tidak terbakar untuk induk kosong), dan uji
+    kering hanya menghitung baris yang lolos."""
     from services import line_scope, product_exclusivity
     from services import product_template_service as pts
-    from services.product_variant_service import save_product
+    from services.catalog_access import template_for
 
     def gagal(baris, pesan):
         for idx, _, _ in baris:
@@ -203,54 +266,60 @@ async def _impor_kelompok(rows: List[Tuple[int, Dict[str, str], Dict[str, Any]]]
     label = " ".join(str(rows[0][1].get("induk") or "").split())
     tpl = await db.product_templates.find_one({"sku_prefix": label.upper(), "status": "active"}, {"_id": 0}) \
         if label else None
-    if tpl and not pts.induk_kode_baru(tpl):
-        return gagal(rows, f"Induk {label} masih berkode lama; tambah variannya dari layar induk.")
-    if not tpl:
-        try:
-            isian = await _isian_kode_baris(rows[0][1], rows[0][2], ctx)
-            beda = [r for r in rows[1:] if await _isian_kode_baris(r[1], r[2], ctx) != isian]
-        except ValueError as exc:
-            return gagal(rows, str(exc))
-        if beda:
-            return gagal(beda, f"kolom pt/category/asal/pemasok harus sama dengan baris lain induk “{label}”.")
-        p0 = rows[0][2]
-        grades = list(dict.fromkeys(str(p.get("grade") or "A") for _, _, p in rows))
-        axes = [{"key": "color", "label": "Warna", "options": list({p["color"].casefold(): {
-            "label": p["color"], "value": (r.get("color_code") or "").strip()} for _, r, p in rows}.values())}]
-        if grades != ["A"]:
-            axes.append({"key": "grade", "label": "Grade", "options": [{"label": g, "code": g} for g in grades]})
-        data = {"name": label or p0["name"], "fabric_type": p0.get("fabric_type", ""), "stage": p0.get("stage", ""),
-                "yarn_count": p0.get("yarn_count", ""), "yarn_count_system": p0.get("yarn_count_system", ""),
-                "motif": p0.get("motif", "Polos"), "image": p0.get("image", ""), "base_unit": p0.get("base_unit", "meter"),
-                "base_price": p0.get("price", 0), "gramasi": p0.get("gramasi", 0), "lebar": p0.get("lebar", 0),
-                "axes": axes, **isian}
-        try:
-            await line_scope.normalize_product(data, entity_id=ctx.active_entity_id)
-            line_scope.assert_can_order(actor, data)
-            await product_exclusivity.normalize(db, data)
-            if dry_run:   # isian kode sudah diperiksa `_isian_kode_baris` (tanpa mengonsumsi nomor)
-                results["created"] += len(rows)
-                return
-            tpl = await pts.create_template(data, actor.get("name", ""))
+    if tpl:
+        if not pts.induk_kode_baru(tpl):
+            return gagal(rows, f"Induk {label} masih berkode lama; tambah variannya dari layar induk.")
+        try:   # akses sama dengan POST /products: induk terlihat & boleh dikelola akun ini (eksklusivitas, lini)
+            await template_for(actor, tpl["id"], manage=True)
+            line_scope.assert_can_touch(actor, tpl, what=f"Induk {tpl['sku_prefix']}")
         except HTTPException as exc:
             return gagal(rows, _teks_galat(exc.detail))
-        except ValueError as exc:
-            return gagal(rows, str(exc))
-    elif dry_run:
-        results["created"] += len(rows)
+        sah = await _baris_sah(tpl, rows, results)
+        if dry_run:
+            results["created"] += len(sah)
+        else:
+            await _simpan_varian(tpl, sah, actor, results)
         return
-    keys = [a["key"] for a in tpl.get("axes") or []]
-    for idx, _, prod in rows:
-        doc = {**prod, "sku": "", "id": new_id("prod"), "template_id": tpl["id"], "variant_options": {},
-               "variant_attrs": {k: prod.get(k) for k in keys}, "created_at": now_iso(), "updated_at": now_iso()}
-        try:
-            saved = await save_product(doc, actor=actor["name"], strict=False)
-        except HTTPException as exc:
-            results["errors"].append(f"Baris {idx + 2}: {_teks_galat(exc.detail)}")
-            continue
-        results["created"] += 1
-        results["kode_baru"].append({"baris": idx + 2, "sku": saved["sku"], "induk": tpl["sku_prefix"],
-                                     "name": saved.get("name", "")})
+    try:
+        isian = await _isian_kode_baris(rows[0][1], rows[0][2], ctx)
+        beda = [r for r in rows[1:] if await _isian_kode_baris(r[1], r[2], ctx) != isian]
+    except ValueError as exc:
+        return gagal(rows, str(exc))
+    if beda:
+        gagal(beda, f"kolom pt/category/asal/pemasok harus sama dengan baris lain induk “{label}”.")
+        rows = [r for r in rows if r not in beda]
+    p0, sasaran = rows[0][2], rows   # `sasaran` = baris yang galatnya belum tercatat
+    data = {"name": label or p0["name"], "fabric_type": p0.get("fabric_type", ""), "stage": p0.get("stage", ""),
+            "yarn_count": p0.get("yarn_count", ""), "yarn_count_system": p0.get("yarn_count_system", ""),
+            "motif": p0.get("motif", "Polos"), "image": p0.get("image", ""), "base_unit": p0.get("base_unit", "meter"),
+            "base_price": p0.get("price", 0), "gramasi": p0.get("gramasi", 0), "lebar": p0.get("lebar", 0),
+            "axes": _sumbu_impor(rows), **isian}
+    try:
+        await line_scope.normalize_product(data, entity_id=ctx.active_entity_id)
+        line_scope.assert_can_order(actor, data)
+        await product_exclusivity.normalize(db, data)
+        calon = (await pts.susun_induk_baru(data, actor.get("name", "")))["doc"]   # tanpa nomor, tanpa menulis
+        sah = await _baris_sah(calon, rows, results)
+        sasaran = [r for r in rows if r[0] in {i for i, _, _ in sah}]
+        if sah and len(sah) < len(rows):   # sumbu hanya dari baris yang lolos (tanpa opsi warna/grade yatim)
+            data["axes"] = _sumbu_impor(sasaran)
+            calon = (await pts.susun_induk_baru(data, actor.get("name", "")))["doc"]
+            sah = await _baris_sah(calon, sasaran, results)
+        if not sah:
+            return   # tidak ada baris yang akan tersimpan → induk TIDAK dibuat (nomor artikel tidak dikonsumsi)
+        if dry_run:
+            results["created"] += len(sah)
+            return
+        tpl = await pts.create_template(data, actor.get("name", ""))
+    except HTTPException as exc:
+        return gagal(sasaran, _teks_galat(exc.detail))
+    except ValueError as exc:
+        return gagal(sasaran, str(exc))
+    if not await _simpan_varian(tpl, sah, actor, results) and \
+            not await db.products.count_documents({"template_id": tpl["id"]}):
+        # Kompensasi: semua varian gagal disimpan sesudah diperiksa → induk kosong dibatalkan (nomornya jadi celah).
+        await db.product_templates.delete_one({"id": tpl["id"], "sku_prefix": tpl["sku_prefix"]})
+        results.setdefault("induk_dibatalkan", []).append(tpl["sku_prefix"])
 
 
 @router.post("/master-data/import-products")

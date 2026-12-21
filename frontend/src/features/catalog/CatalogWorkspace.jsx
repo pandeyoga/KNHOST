@@ -1,5 +1,5 @@
 import ProductColorTriad from "../../components/ProductColorTriad";
-import { useCallback, useEffect, useState } from "react";
+import { cloneElement, isValidElement, useCallback, useEffect, useState } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Images, Layers3, Link2, MoreHorizontal, Package, Pencil, Plus, Wrench } from "lucide-react";
 import { ListToolbar, PageHeader, SearchInput } from "../../components/ListPageParts";
 import { DetailHeader } from "../../components/DetailParts";
@@ -71,7 +71,9 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
   const stock = summary?.variants.find(v => v.id === selected?.id);
   const pages = Math.max(1, Math.ceil(total / PAGE));
 
-  if (tool && tools.some(t => t.key === tool)) return <MasterDataTools tool={tool} access={toolAccess} legacyView={legacyView} onTool={setTool} onBack={() => { setTool(""); load(); }}
+  // KODE (22 Des) — "Data SKU & impor" tidak membuat produk sendiri: tombolnya membuka formulir Induk Artikel di sini.
+  const legacy = isValidElement(legacyView) ? cloneElement(legacyView, { onCreateFamily: () => { setTool(""); setModal("create"); } }) : legacyView;
+  if (tool && tools.some(t => t.key === tool)) return <MasterDataTools tool={tool} access={toolAccess} legacyView={legacy} onTool={setTool} onBack={() => { setTool(""); load(); }}
     onOpenFamily={(id, nextTab) => { setTab(nextTab || "info"); open(id); }} />;   // G2-E — "Data rantai artikel" → rincian artikel
 
   const alerts = <>

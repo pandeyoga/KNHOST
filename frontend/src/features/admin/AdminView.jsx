@@ -71,7 +71,6 @@ export default function AdminView({
   auditLogs,
   auditFilters,
   setAuditFilters,
-  onAdminCreate,
   onAdminPatch,
   onAdminDelete,
   onImportMaster,
@@ -82,6 +81,7 @@ export default function AdminView({
   onReload,   // FASE F — muat ulang data master setelah produk dirilis ke produksi
   currentUser,
   only,   // opsional: array tab id (mis. ["products"]) untuk embed master data di domain hub
+  onCreateFamily,   // KODE — buka formulir Induk Artikel (produk baru lahir dari induk; dipasang Katalog)
 }) {
   const [tab, setTab] = useState(Array.isArray(only) && only.length ? only[0] : "products");
   // FASE E-3 (user story 7) — di mode "Semua Entitas" pembuatan data DIMATIKAN (pelanggan ber-badan-usaha).
@@ -164,9 +164,8 @@ export default function AdminView({
     if (err) { setProductError(err); return; }
     setProductError(""); setSavingProduct(true);
     // Fase A — form TIDAK direset bila server menolak supaya isian pengguna tidak hilang & pesan validasi terbaca.
-    const res = editingProductId
-      ? await onAdminPatch("products", editingProductId, product)
-      : await onAdminCreate("products", product);
+    // KODE (22 Des) — tab ini hanya MENGUBAH produk; produk baru lahir dari Induk Artikel (kode dibuat otomatis).
+    const res = await onAdminPatch("products", editingProductId, product);
     setSavingProduct(false);
     if (res && res.ok === false) { setProductError(res.error || "Gagal menyimpan produk."); return; }
     resetProductForm();
@@ -289,8 +288,12 @@ export default function AdminView({
       )}
       {tab !== "categories" && tab !== "integrations" && (
       <section className="flex flex-col gap-3">
-        {/* FASE P4 — form master data = POP-UP; tombolnya di ATAS daftar. */}
-        {tab !== "audit" && (
+        {/* FASE P4 — form master data = POP-UP; tombolnya di ATAS daftar. KODE — Produk: tanpa "Buat Produk". */}
+        {tab === "products" && <p data-testid="admin-products-create-note" className="self-start text-fs-12 text-kn-text-2">
+          Produk baru dibuat dari Induk Artikel — kode produk dibuat otomatis dari induknya.{" "}
+          {onCreateFamily && can(currentUser?.permissions, "product", "create") && <button type="button"
+            data-testid="admin-products-create-family" className="link-button" onClick={onCreateFamily}>Buat induk artikel</button>}</p>}
+        {tab !== "audit" && tab !== "products" && (
           <button data-testid="toggle-admin-create-form-button" className="primary-button self-start"
             disabled={tab === "customers" && !canWrite} title={tab === "customers" && !canWrite ? writeBlockHint : undefined}
             onClick={() => setShowCreateForm(true)}>

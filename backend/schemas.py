@@ -303,9 +303,10 @@ class ProductTemplatePatch(BaseModel):
     yard_per_kg: OptQtyDecimal = Field(None, ge=0)   # G5-D (O12-3) — 0 = tidak dipakai
     supplier: Optional[str] = None
     sku_prefix: Optional[str] = None      # KODE — induk berkode baru: tidak bisa diubah (400 KODE_TETAP)
-    pt_pendaftar: Optional[str] = None    # KODE — induk berkode baru: tidak bisa diubah
-    asal: Optional[str] = None            # KODE — lokal | impor (→ `origin`); kode artikel tetap
-    supplier_id: Optional[str] = None     # KODE — boleh diganti; kode artikel tetap
+    # KODE — induk berkode baru: PT/kategori/asal/pemasok terkunci (409 IDENTITAS_KODE_TERKUNCI); induk lama: boleh diisi.
+    pt_pendaftar: Optional[str] = None
+    asal: Optional[str] = None            # lokal | impor (→ `origin`)
+    supplier_id: Optional[str] = None
     status: Optional[str] = None
     axes: Optional[List[Dict[str, Any]]] = None
     base_fabric_template_id: Optional[str] = None

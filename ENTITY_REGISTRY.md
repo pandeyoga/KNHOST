@@ -222,8 +222,9 @@ Key Fields:
   supplier_id string? KODE — pemasok artikel (diwarisi dari induk berkode baru); `supplier` = nama master pemasok
   origin      string? lokal | impor — asal (induk berkode baru: diwarisi dari induk); tersembunyi tanpa field_visibility.origin
   # product_templates (induk) — KODE: sku_prefix = kode artikel {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP} (kode_artikel_baru, tidak
-  #   berubah sesudah dibuat: PATCH → 400 KODE_TETAP); pt_pendaftar (id PT, tetap), supplier_id + supplier (nama master),
-  #   origin (lokal|impor, dari isian `asal`), nomor_warna_terakhir (penghitung nomor warna, $inc atomik, tidak dipakai ulang);
+  #   berubah sesudah dibuat: PATCH → 400 KODE_TETAP); pt_pendaftar (id PT), supplier_id + supplier (nama master),
+  #   origin (lokal|impor, dari isian `asal`) — pt_pendaftar/category/asal/supplier_id TERKUNCI sesudah dibuat (PATCH beda →
+  #   409 IDENTITAS_KODE_TERKUNCI; pemasok lain = induk baru); nomor_warna_terakhir (penghitung nomor warna, $inc atomik);
   #   sumbu hanya color & grade (400 SUMBU_TIDAK_DIDUKUNG). Induk format lama (KNWVN…, TMP-…) tetap sampai diganti kodenya.
   #   GET /api/product-templates/kode-pratinjau?pt=&kategori=&asal=&supplier_id= → {kode, lengkap, kurang[{bagian,pesan}]}.
   # BSK (BS kiloan, 17 Des 2026):

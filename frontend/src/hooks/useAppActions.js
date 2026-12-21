@@ -542,6 +542,11 @@ export function useAppActions(state) {
     }
   };
 
+  // KODE (22 Des) — pesan galat master data SELALU kalimat (string). `detail` server bisa berupa objek
+  // `{code, message}` (mis. 400 INDUK_WAJIB); dulu objek itu diteruskan ke `setNotice` lalu dirender `{notice}` →
+  // React melempar galat ("Objects are not valid as a React child") dan layar runtuh.
+  const adminErrorText = (error, fallback) => (error?.response?.data?.detail ? apiErrorText(error, fallback) : fallback);
+
   // Fase A — mengembalikan {ok, data, error} agar form (mis. master produk) bisa
   // menampilkan pesan validasi domain 400 secara inline, bukan hanya notice global.
   const adminCreate = async (resource, payload) => {
@@ -551,9 +556,9 @@ export function useAppActions(state) {
       await loadAll();
       return { ok: true, data: response.data };
     } catch (error) {
-      const msg = error.response?.data?.detail || `Gagal membuat ${resource}.`;
+      const msg = adminErrorText(error, `Gagal membuat ${resource}.`);
       setNotice(msg);
-      return { ok: false, error: typeof msg === "string" ? msg : JSON.stringify(msg) };
+      return { ok: false, error: msg };
     }
   };
 
@@ -564,9 +569,9 @@ export function useAppActions(state) {
       await loadAll();
       return { ok: true, data: response.data };
     } catch (error) {
-      const msg = error.response?.data?.detail || `Gagal update ${resource}.`;
+      const msg = adminErrorText(error, `Gagal update ${resource}.`);
       setNotice(msg);
-      return { ok: false, error: typeof msg === "string" ? msg : JSON.stringify(msg) };
+      return { ok: false, error: msg };
     }
   };
 
@@ -593,7 +598,7 @@ export function useAppActions(state) {
       setNotice(`${capFirst(subject)} dinonaktifkan.`);
       await loadAll();
     } catch (error) {
-      setNotice(error.response?.data?.detail ? apiErrorText(error) : `Gagal menonaktifkan ${subject}.`);
+      setNotice(adminErrorText(error, `Gagal menonaktifkan ${subject}.`));
     }
   };
 
@@ -618,7 +623,7 @@ export function useAppActions(state) {
       setNotice(`Import ${resource}: ${created} dibuat, ${updated} diupdate, ${errCount} error.${errText}`);
       await loadAll();
     } catch (error) {
-      setNotice(error.response?.data?.detail || `Import ${resource} gagal.`);
+      setNotice(adminErrorText(error, `Import ${resource} gagal.`));
     }
     return null;
   };
@@ -636,7 +641,7 @@ export function useAppActions(state) {
       URL.revokeObjectURL(url);
       setNotice(`${resource} berhasil di-export sebagai CSV.`);
     } catch (error) {
-      setNotice(error.response?.data?.detail || `Export ${resource} gagal.`);
+      setNotice(adminErrorText(error, `Export ${resource} gagal.`));
     }
   };
 

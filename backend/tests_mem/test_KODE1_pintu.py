@@ -23,7 +23,7 @@ YY = tanggal_buku()[2:4]
 KATEGORI = {
     "K1 Induk": "IN", "K1 Prefix": "PF", "K1 Warna": "WR", "K1 Grade": "GR", "K1 Sumbu": "SB", "K1 Kurang": "KR",
     "K1 Pratinjau": "PJ", "K1 Produk": "PD", "K1 Impor": "IM", "K1 Identitas": "ID", "K1 Bentrok": "BT",
-    "K1 Tanpa Kode": "",
+    "K1 Impor Akses": "IA", "K1 Impor Periksa": "IP", "K1 Kunci": "KC", "K1 Tanpa Kode": "",
 }
 
 
@@ -100,14 +100,44 @@ async def test_induk_baru_dapat_kode(klien, kepala_admin, db, master):
     assert tpl2["sku_prefix"] == f"KF-IN{YY}000002-I-XYZ"
     tpl3 = await _buat(klien, kepala_admin, induk("K1 Induk", pt_pendaftar=KSC))
     assert tpl3["sku_prefix"] == f"ST-IN{YY}000001-L-ABC"
-    # Kode tidak berubah sesudah dibuat: pemasok/asal boleh diganti, kode tetap; PT pendaftar & kode terkunci.
-    r = await klien.patch(f"/api/product-templates/{tpl['id']}", headers=kepala_admin,
-                          json={"supplier_id": SUP_XYZ, "asal": "impor", "name": "Kain K1 Induk Ganti"})
+    # Isian lain tetap bisa diubah; isian pembentuk kode terkunci (lihat `test_identitas_kode_induk_terkunci`).
+    r = await klien.patch(f"/api/product-templates/{tpl['id']}", headers=kepala_admin, json={"name": "Kain K1 Induk 2"})
+    assert r.status_code == 200 and r.json()["sku_prefix"] == f"KF-IN{YY}000001-L-ABC", r.text
+
+
+async def test_identitas_kode_induk_terkunci(klien, kepala_admin, db, master):
+    """PT/kategori/asal/pemasok = isi kode artikel → induk berkode baru tidak bisa diganti (pemasok lain = artikel lain);
+    nilai yang sama (beda huruf besar) bukan perubahan; induk format lama tetap boleh diisi."""
+    tpl = await _buat(klien, kepala_admin, induk("K1 Kunci", axes=[_warna("Merah")]))
+    await _generate(klien, kepala_admin, tpl["id"])
+    for isian in ({"pt_pendaftar": KSC}, {"category": "K1 Induk"}, {"asal": "impor"}, {"supplier_id": SUP_XYZ},
+                  {"supplier_id": ""}):
+        r = await klien.patch(f"/api/product-templates/{tpl['id']}", headers=kepala_admin, json={**isian, "name": "X"})
+        assert r.status_code == 409 and _galat(r) == "IDENTITAS_KODE_TERKUNCI", (isian, r.text)
+        assert _pesan(r) == ("Kode artikel memuat PT/kategori/asal/pemasok — buat induk baru untuk barang dari "
+                             "pemasok lain"), _pesan(r)
+    simpan = await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0})
+    assert (simpan["name"], simpan["pt_pendaftar"], simpan["category"], simpan["origin"], simpan["supplier_id"]) == \
+        (tpl["name"], KANDA, "K1 Kunci", "lokal", SUP_ABC), simpan
+    # Formulir mengirim ulang nilai yang sama (kategori beda huruf besar, asal "Lokal") + teks pemasok lama → bukan
+    # perubahan; teks pemasok tetap nama master.
+    r = await klien.patch(f"/api/product-templates/{tpl['id']}", headers=kepala_admin, json={
+        "pt_pendaftar": KANDA, "category": "k1 kunci", "asal": "Lokal", "supplier_id": SUP_ABC, "supplier": "Internal",
+        "sku_prefix": tpl["sku_prefix"], "description": "boleh"})
     assert r.status_code == 200, r.text
-    assert (r.json()["sku_prefix"], r.json()["supplier_id"], r.json()["supplier"], r.json()["origin"]) == \
-        (f"KF-IN{YY}000001-L-ABC", SUP_XYZ, "Pemasok XYZ K1", "impor")
-    r = await klien.patch(f"/api/product-templates/{tpl['id']}", headers=kepala_admin, json={"pt_pendaftar": KSC})
-    assert r.status_code == 400 and _galat(r) == "KODE_TETAP", r.text
+    assert (r.json()["category"], r.json()["origin"], r.json()["supplier"], r.json()["description"]) == \
+        ("K1 Kunci", "lokal", "Pemasok ABC K1", "boleh")
+    var = await db.products.find_one({"template_id": tpl["id"]}, {"_id": 0})
+    assert (var["supplier_id"], var["origin"], var["category"]) == (SUP_ABC, "lokal", "K1 Kunci")
+    # Induk format lama: pemasok/asal/PT boleh diisi (bahan alat ganti kode).
+    await db.product_templates.insert_one({"id": "tpl_k1_lama_kunci", "name": "Lama Kunci", "sku_prefix": "KNWVN0066",
+                                           "stage": "finished", "fabric_type": "woven", "gramasi": 120, "lebar": 1.5,
+                                           "status": "active", "axes": [], "created_at": "2026-01-01T00:00:00+00:00"})
+    r = await klien.patch("/api/product-templates/tpl_k1_lama_kunci", headers=kepala_admin,
+                          json={"supplier_id": SUP_XYZ, "asal": "impor", "pt_pendaftar": KSC})
+    assert r.status_code == 200, r.text
+    assert (r.json()["supplier_id"], r.json()["supplier"], r.json()["origin"], r.json()["pt_pendaftar"]) == \
+        (SUP_XYZ, "Pemasok XYZ K1", "impor", KSC)
 
 
 async def test_sku_prefix_klien_ditolak(klien, kepala_admin, db, master):
@@ -455,3 +485,75 @@ async def test_impor_csv_baris_baru_dapat_kode(klien, kepala_admin, db, master):
     assert (lama["sku"], lama["price"], lama["color"]) == (f"CS-IM{YY}000777-L-ABC-001", 77000, "Hijau"), lama
     assert not await db.products.find_one({"sku": {"$in": ["NGARANG-01", "TMP-K1LAMA-A"]}})
     assert {k["sku"] for k in hasil["kode_baru"]} == {rayon["sku"], biru["sku"], kuning["sku"]}, hasil["kode_baru"]
+
+
+DASAR_IMPOR = {"stage": "finished", "fabric_type": "woven", "gramasi": "120", "lebar": "1.5", "base_unit": "meter",
+               "price": "45000"}
+
+
+async def test_impor_ke_induk_ada_cek_akses(klien, kepala_admin, db, master, akun, sesi):
+    """Baris impor ber-`induk` = kode artikel yang ada → cek akses SAMA dengan POST /products (induk terlihat & boleh
+    dikelola: eksklusivitas, lini). Hanya baris yang lolos pemeriksaan dihitung/dibuat (uji kering = sungguhan)."""
+    tpl = await _buat(klien, kepala_admin, induk("K1 Impor Akses", axes=[_warna("Merah", "Biru")]))
+    art = tpl["sku_prefix"]
+    await db.product_templates.update_one({"id": tpl["id"]}, {"$set": {"line_code": "woven"}})
+    rows = [{**DASAR_IMPOR, "category": "K1 Impor Akses", "name": "Ke induk Merah", "color": "Merah", "induk": art},
+            {**DASAR_IMPOR, "category": "K1 Impor Akses", "name": "Ke induk Hijau", "color": "Hijau", "induk": art}]
+    # Akun pengimpor berpagar lini knit → induk lini woven tidak boleh disentuh: semua baris galat, tidak ada varian.
+    u = await akun("admin", email="k1.lini.knit@uji.id")
+    await db.users.update_one({"id": u["id"]}, {"$set": {"allowed_line_codes": ["knit"]}})
+    hasil = await _impor(klien, await sesi(u), rows)
+    assert hasil["created"] == 0 and len(hasil["errors"]) == 2, hasil
+    assert all("tidak ditemukan" in e or "lini" in e for e in hasil["errors"]), hasil["errors"]
+    assert not await db.products.count_documents({"template_id": tpl["id"]})
+    # Admin tanpa pagar: uji kering menghitung hanya baris yang lolos (Hijau bukan pilihan warna induk).
+    kering = await _impor(klien, kepala_admin, rows, dry_run=True)
+    assert (kering["created"], len(kering["errors"])) == (1, 1), kering
+    assert "Baris 3" in kering["errors"][0] and "Warna" in kering["errors"][0], kering["errors"]
+    hasil = await _impor(klien, kepala_admin, rows)
+    assert hasil["created"] == 1 and [k["sku"] for k in hasil["kode_baru"]] == [f"{art}-001"], hasil
+
+
+async def test_impor_periksa_baris_sebelum_induk_dibuat(klien, kepala_admin, db, master, monkeypatch):
+    """Baris satu kelompok diperiksa SEBELUM induk dibuat: induk baru hanya lahir bila ≥1 baris akan tersimpan (nomor
+    artikel tidak terbakar untuk induk kosong); sumbu induk hanya dari baris yang lolos; uji kering = hasil sungguhan."""
+    await db.color_library.insert_one({"id": "clr_k1_eks", "code": "EXK1", "name": "Merah Eksklusif",
+                                       "exclusive_customer_id": "cust_k1_lain", "exclusive_customer_name": "Toko Lain"})
+    kat = {**DASAR_IMPOR, "category": "K1 Impor Periksa", "pt": "KF", "asal": "lokal", "pemasok": "ABC"}
+    rows = [
+        {**kat, "name": "Grup Merah", "color": "Merah", "induk": "Grup Periksa"},
+        {**kat, "name": "Grup Hijau greige", "color": "Hijau", "induk": "Grup Periksa", "stage": "grey"},
+        {**kat, "name": "Grup Merah lagi", "color": "Merah", "induk": "Grup Periksa"},
+        {**kat, "name": "Grup Ungu B", "color": "Ungu", "grade": "B", "induk": "Grup Periksa"},
+        {**kat, "name": "Hanya terkunci", "color": "Merah Eksklusif", "color_code": "EXK1", "induk": "Grup Gagal"},
+    ]
+    kering = await _impor(klien, kepala_admin, rows, dry_run=True)
+    assert kering["created"] == 2, kering
+    galat = " | ".join(kering["errors"])
+    assert all(f"Baris {n}" in galat for n in (3, 4, 6)) and "Baris 2" not in galat and "Baris 5" not in galat, galat
+    assert await _urut(db, KANDA, "IP") == 0, "uji kering tidak mengonsumsi nomor"
+
+    hasil = await _impor(klien, kepala_admin, rows)
+    assert hasil["created"] == 2 and len(hasil["errors"]) == 3, hasil
+    galat = " | ".join(hasil["errors"])
+    assert "stage" in galat and "ganda" in galat and "eksklusif" in galat, galat
+    # Satu induk saja (Grup Periksa); "Grup Gagal" tidak lahir → hanya satu nomor dikonsumsi.
+    assert await _urut(db, KANDA, "IP") == 1
+    assert not await db.product_templates.find_one({"name": "Grup Gagal"})
+    tpl = await db.product_templates.find_one({"name": "Grup Periksa"}, {"_id": 0})
+    sumbu = {a["key"]: [o["label"] for o in a["options"]] for a in tpl["axes"]}
+    assert sumbu == {"color": ["Merah", "Ungu"], "grade": ["A", "B"]}, sumbu
+    assert sorted(k["sku"] for k in hasil["kode_baru"]) == [f"KF-IP{YY}000001-L-ABC-001",
+                                                             f"KF-IP{YY}000001-L-ABC-002-B"], hasil["kode_baru"]
+
+    # Gagal SESUDAH diperiksa (mis. tulis ditolak) → induk kosong dibatalkan, tidak ditinggal.
+    from fastapi import HTTPException
+    from services import product_variant_service as pvs
+
+    async def tolak(*a, **k):
+        raise HTTPException(409, "uji: simpan ditolak")
+    monkeypatch.setattr(pvs, "save_product", tolak)
+    hasil = await _impor(klien, kepala_admin, [{**kat, "name": "Batal", "color": "Biru"}])
+    assert hasil["created"] == 0 and "uji: simpan ditolak" in hasil["errors"][0], hasil
+    assert hasil["induk_dibatalkan"] == [f"KF-IP{YY}000002-L-ABC"], hasil
+    assert not await db.product_templates.find_one({"sku_prefix": f"KF-IP{YY}000002-L-ABC"})

@@ -217,9 +217,9 @@ def warisan_kode(tpl: Dict[str, Any]) -> Dict[str, Any]:
 
 # ─── CRUD Template ───────────────────────────────────────────────────────────
 
-async def create_template(data: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
-    """Induk BARU = selalu berkode baru (satu pintu kode). Urutan: validasi semua isian & domain → konsumsi nomor urut
-    artikel → simpan. Isian `sku_prefix` dari klien diabaikan bila sama dengan pratinjau, selain itu 400."""
+async def susun_induk_baru(data: Dict[str, Any], actor_name: str = "") -> Dict[str, Any]:
+    """Semua pemeriksaan induk BARU tanpa menulis apa pun dan tanpa mengonsumsi nomor → `{doc, check, arg}` (`doc` belum
+    ber-`sku_prefix`). Dipakai `create_template` dan uji kering impor (hasil uji kering = hasil sungguhan)."""
     name = (data.get("name") or "").strip()
     if not name:
         raise ValueError("Nama template wajib diisi")
@@ -272,6 +272,15 @@ async def create_template(data: Dict[str, Any], actor_name: str) -> Dict[str, An
         raise ValueError(" ".join(check["errors"]))
     doc["needs_review"] = check["needs_review"]
     doc["needs_review_reasons"] = check["needs_review_reasons"]
+    return {"doc": doc, "check": check, "arg": arg}
+
+
+async def create_template(data: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
+    """Induk BARU = selalu berkode baru (satu pintu kode). Urutan: validasi semua isian & domain (`susun_induk_baru`) →
+    konsumsi nomor urut artikel → simpan. Isian `sku_prefix` dari klien diabaikan bila sama dengan pratinjau, selain itu
+    400."""
+    susun = await susun_induk_baru(data, actor_name)
+    doc, check, arg = susun["doc"], susun["check"], susun["arg"]
     try:   # nomor urut artikel dikonsumsi PALING AKHIR (semua penolakan di atas tidak membakar nomor)
         doc["sku_prefix"] = await kps.kode_artikel_baru(**arg)
     except kps.KodeBelumLengkap as exc:   # master berubah di antara pemeriksaan dan konsumsi
@@ -306,42 +315,58 @@ async def _teruskan_kain_dasar(template_id: str, tpl: Dict[str, Any], upd: Dict[
     return int(res.modified_count or 0)
 
 
+#: Isian pembentuk kode artikel (selain nomor urut) — terkunci sesudah induk berkode baru dibuat.
+IDENTITAS_KODE = ("pt_pendaftar", "category", "asal", "supplier_id")
+PESAN_IDENTITAS_KODE = "Kode artikel memuat PT/kategori/asal/pemasok — buat induk baru untuk barang dari pemasok lain"
+
+
+def _sama_teks(a: Any, b: Any) -> bool:
+    return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
+
+
+def _tolak_ganti_identitas(tpl: Dict[str, Any], patch: Dict[str, Any], upd: Dict[str, Any]) -> None:
+    """Induk berkode baru: PT pendaftar, kategori, asal, pemasok = isi kodenya → tidak bisa diganti (409
+    `IDENTITAS_KODE_TERKUNCI`). Kode tidak pernah berubah, dan barang dari pemasok lain = artikel lain (P-4), jadi varian
+    tidak pernah memuat kode yang basi. Nilai yang sama (kategori/asal tanpa peka huruf besar) = bukan perubahan."""
+    lama = {"pt_pendaftar": tpl.get("pt_pendaftar"), "category": tpl.get("category"), "asal": tpl.get("origin"),
+            "supplier_id": tpl.get("supplier_id")}
+    beda = [k for k in IDENTITAS_KODE if patch.get(k) is not None and not _sama_teks(patch[k], lama[k])]
+    if beda:
+        raise _galat(409, "IDENTITAS_KODE_TERKUNCI", PESAN_IDENTITAS_KODE, fields=beda, kode=tpl.get("sku_prefix"))
+    upd.pop("category", None)   # sama dengan yang tersimpan → ejaan master tetap
+    upd.pop("supplier", None)   # teks pemasok induk berkode baru = nama master pemasok (`supplier_id`)
+
+
 async def _patch_kode(tpl: Dict[str, Any], patch: Dict[str, Any], upd: Dict[str, Any]) -> Dict[str, Any]:
-    """KODE — bagian PATCH induk yang menyentuh kode. Kode artikel & PT pendaftar induk berkode baru TIDAK berubah
-    sesudah dibuat (400 `KODE_TETAP`); pemasok/asal boleh diganti (kode tetap, §5.2); sumbu hanya warna & grade. Induk
-    format lama tidak boleh diberi kode format baru lewat ketikan (nomor urut dilewati) → 400 `KODE_OTOMATIS`.
-    Mengubah `upd` di tempat (membuang isian yang dikunci) dan mengembalikan field tambahan."""
-    baru = induk_kode_baru(tpl)
-    out: Dict[str, Any] = {}
-    if "sku_prefix" in upd and upd["sku_prefix"] != tpl.get("sku_prefix"):
-        if baru:
+    """KODE — bagian PATCH induk yang menyentuh kode. Induk berkode baru: kode artikel tidak berubah (400 `KODE_TETAP`),
+    PT pendaftar/kategori/asal/pemasok terkunci (409 `IDENTITAS_KODE_TERKUNCI`), sumbu hanya warna & grade. Induk format
+    lama: perilaku lama (pemasok/asal/PT boleh diisi) kecuali diberi kode format baru lewat ketikan (nomor urut dilewati)
+    → 400 `KODE_OTOMATIS`. Mengubah `upd` di tempat (membuang isian yang dikunci) dan mengembalikan field tambahan."""
+    if induk_kode_baru(tpl):
+        if "sku_prefix" in upd and upd["sku_prefix"] != tpl.get("sku_prefix"):
             raise _galat(400, "KODE_TETAP", f"Kode artikel {tpl.get('sku_prefix')} tidak berubah sesudah dibuat.")
-        if kps.urai_kode(upd["sku_prefix"]):
-            raise _galat(400, "KODE_OTOMATIS", "Kode format baru hanya dibuat sistem (nomor urut artikel). Induk lama "
-                                               "diganti kodenya lewat alat ganti kode produk.")
-    pt = patch.get("pt_pendaftar")
-    if pt is not None and str(pt).strip() != str(tpl.get("pt_pendaftar") or ""):
-        if baru:
-            raise _galat(400, "KODE_TETAP", "PT pendaftar artikel berkode baru tidak bisa diganti (bagian dari kode).")
-        if not await db.business_entities.find_one({"id": str(pt).strip()}, {"_id": 1}):
-            raise ValueError(f"PT “{pt}” tidak ditemukan.")
-        out["pt_pendaftar"] = str(pt).strip()
-    if baru:
-        upd.pop("supplier", None)   # teks pemasok induk berkode baru = nama master pemasok (`supplier_id`)
+        _tolak_ganti_identitas(tpl, patch, upd)
         if "axes" in upd:
             tolak_sumbu_lain(upd["axes"])
+        return {}
+    out: Dict[str, Any] = {}
+    if "sku_prefix" in upd and upd["sku_prefix"] != tpl.get("sku_prefix") and kps.urai_kode(upd["sku_prefix"]):
+        raise _galat(400, "KODE_OTOMATIS", "Kode format baru hanya dibuat sistem (nomor urut artikel). Induk lama "
+                                           "diganti kodenya lewat alat ganti kode produk.")
+    pt = patch.get("pt_pendaftar")
+    if pt is not None and str(pt).strip() != str(tpl.get("pt_pendaftar") or ""):
+        if str(pt).strip() and not await db.business_entities.find_one({"id": str(pt).strip()}, {"_id": 1}):
+            raise ValueError(f"PT “{pt}” tidak ditemukan.")
+        out["pt_pendaftar"] = str(pt).strip()
     sid = patch.get("supplier_id")
     if sid is not None and str(sid).strip() != str(tpl.get("supplier_id") or ""):
         sid = str(sid).strip()
         sup = await _pemasok(sid) if sid else {}
         if sid and not sup:
             raise ValueError(f"Pemasok “{sid}” tidak ditemukan.")
-        if baru and not sid:
-            raise _galat(400, "KODE_BELUM_LENGKAP", "Pemasok artikel berkode baru wajib diisi.",
-                         kurang=[{"bagian": "pemasok", "pesan": "Pemasok artikel belum dipilih."}])
         out.update(supplier_id=sid, supplier=sup.get("name") or upd.get("supplier") or tpl.get("supplier") or "")
     asal = patch.get("asal")
-    if asal is not None and (str(asal).strip() or baru):
+    if asal is not None and str(asal).strip():
         kps.kode_asal(asal)    # ValueError → 400 "Asal wajib Lokal atau Impor"
         out["origin"] = str(asal).strip().casefold()
     return out
