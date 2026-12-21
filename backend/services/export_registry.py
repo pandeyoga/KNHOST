@@ -181,7 +181,10 @@ DATASETS: List[Dict[str, Any]] = [
                  C("quantity", "Qty tersimpan (data lama bisa tanpa tanda)", "number", default=False),
                  C("warehouse_id", "ID gudang (saringan)", default=False),
                  C("product_id", "ID produk (saringan)", default=False),
-                 C("roll_id", "ID roll (saringan)", default=False)],
+                 C("roll_id", "ID roll (saringan)", default=False),
+                 # B-8 — pindah lot (koreksi roll): kode lot ERP asal; saringan lot layar = `lot` ATAU kolom ini
+                 C("from_lot_code", "Kode lot asal pindah lot (saringan)", default=False, vis="lot"),
+                 C("lot_move_qty", "Qty pindah lot", "number", default=False, vis="lot")],
      "search_fields": ["source_document", "movement_type", "notes", "lot", "batch"],   # = /inventory/movements
      "joins": [PRODUCT_JOIN, WAREHOUSE_JOIN, ENTITY_JOIN("owner_entity_id")]},
     {"id": "inventory_lots", "label": "LOT Persediaan", "group": "Gudang & Logistik", "collection": "inventory_lots",

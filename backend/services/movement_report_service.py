@@ -250,7 +250,11 @@ async def _cakupan(koleksi: str, ctx: Any, f: Saringan, *, segmen: bool = True) 
             q[kunci] = getattr(f, kunci)
     if segmen and f.lot:
         kode = await _kode_lot(ctx, f)
-        q["lot"] = kode[0] if len(kode) == 1 else {"$in": kode}
+        cocok = kode[0] if len(kode) == 1 else {"$in": kode}
+        if koleksi == "inventory_movements":   # B-8 — pindah lot ikut lot ASALNYA juga (dibelah `tahap_lot`)
+            q = {"$and": [q, {"$or": [{"lot": cocok}, {"from_lot_code": cocok}]}]}
+        else:
+            q["lot"] = cocok
     return q
 
 
@@ -343,6 +347,34 @@ async def _saring_baris(ctx: Any, f: Saringan) -> Tuple[Dict[str, Any], List[Dic
     return {"$and": ands}, peringatan
 
 
+_PISAH = "\x1f"   # pemisah kode lot di `tahap_lot` (tidak pernah ada di kode lot)
+
+
+def tahap_lot(f: Saringan, per: str) -> List[Dict[str, Any]]:
+    """B-8 — pindah lot (koreksi roll lot X → Y) = SATU baris `roll_correction` qty 0 ber-arah pindah yang menyimpan
+    `lot_move_qty` (panjang yang pindah) + `from_lot_code`/`to_lot_code`. Di tingkat produk/gudang efeknya 0 (tahap ini
+    tidak dipakai); di tingkat LOT (ringkasan per lot, saringan lot: rincian, kartu stok, jumlah roll, selisih buku)
+    baris itu dibelah dua: −L "keluar" dari lot asal dan +L "masuk" ke lot tujuan. Sesudah `tahap_arah`. Tanpa array
+    literal ber-field (database tiruan uji tidak mengevaluasinya): pasangan kode dibentuk `$concat` lalu `$split`."""
+    if not (per == "lot" or f.lot):
+        return []
+    pindah = {"$gt": [{"$ifNull": ["$lot_move_qty", 0]}, 0]}
+    dua = {"$split": [{"$concat": [_teks("$from_lot_code"), _PISAH, _teks("$to_lot_code")]}, _PISAH]}
+    sisi_asal = {"$eq": ["$_li", 0]}
+    tahap: List[Dict[str, Any]] = [
+        {"$addFields": {"_lm": {"$cond": [pindah, dua, {"$split": [_teks("$lot"), _PISAH]}]}}},
+        {"$unwind": {"path": "$_lm", "includeArrayIndex": "_li"}},
+        {"$addFields": {"lot": "$_lm",
+                        "efek_saldo": {"$cond": [pindah, {"$cond": [sisi_asal, {"$multiply": [-1, "$lot_move_qty"]},
+                                                                    "$lot_move_qty"]}, "$efek_saldo"]},
+                        "arah": {"$cond": [pindah, {"$cond": [sisi_asal, "keluar", "masuk"]}, "$arah"]}}},
+        {"$addFields": {"qty_bertanda": {"$cond": [pindah, "$efek_saldo", "$qty_bertanda"]}}},
+    ]
+    if f.lot:   # sisi yang bukan lot saringan dibuang
+        tahap.append({"$match": {"lot": {"$in": f.lot_kode or [f.lot]}}})
+    return tahap
+
+
 def _kunci(per: str) -> Dict[str, Any]:
     k: Dict[str, Any] = {"p": _teks("$product_id")}
     if per == "gudang":
@@ -367,7 +399,7 @@ def _id_roll(roll_id: Any) -> List[str]:
 
 # ── Pembaca ────────────────────────────────────────────────────────────────────────────────────────────────────
 async def _buku(q: Dict[str, Any], f: Saringan, per: str) -> Dict[Tuple[str, str, str], Dict[str, Any]]:
-    pipe = [{"$match": q}, *tahap_arah(), _tahap_tanggal(f.dari, f.sampai), {"$group": {
+    pipe = [{"$match": q}, *tahap_arah(), *tahap_lot(f, per), _tahap_tanggal(f.dari, f.sampai), {"$group": {
         "_id": _kunci(per),
         "awal": {"$sum": {"$cond": ["$_sbl", "$efek_saldo", 0]}},
         "masuk": {"$sum": {"$cond": [{"$and": ["$_dlm", {"$gt": ["$efek_saldo", 0]}]}, "$efek_saldo", 0]}},
@@ -385,7 +417,7 @@ async def _jumlah_roll(q: Dict[str, Any], f: Saringan, per: str) -> Dict[Tuple[s
     """Jumlah roll ber-saldo buku > 0 di awal dan di akhir periode (per roll, lalu per segmen). `roll_id` berisi
     beberapa id dipisah koma dibelah seperti `_id_roll`; efeknya dibagi rata (baris seperti itu hanya reservasi,
     efek 0)."""
-    pipe = [{"$match": {"$and": [q, {"roll_id": {"$nin": [None, ""]}}]}}, *tahap_arah(),
+    pipe = [{"$match": {"$and": [q, {"roll_id": {"$nin": [None, ""]}}]}}, *tahap_arah(), *tahap_lot(f, per),
             _tahap_tanggal(f.dari, f.sampai),
             {"$addFields": {"_rolls": {"$split": [_teks("$roll_id"), ","]}}},
             {"$addFields": {"_bagian": {"$divide": ["$efek_saldo", {"$size": "$_rolls"}]}}},
@@ -436,7 +468,7 @@ def _peringatan_jenis(asing: List[Dict[str, Any]], prods: Dict[str, Any]) -> Lis
 async def _segmen_cocok(ctx: Any, f: Saringan, per: str) -> Tuple[set, List[Dict[str, Any]]]:
     """Saringan arah/jenis/cari pada ringkasan: segmen yang punya ≥1 mutasi cocok di periode (angkanya tetap utuh)."""
     q, peringatan = await _saring_baris(ctx, f)
-    pipe = [{"$match": q}, *tahap_arah()]
+    pipe = [{"$match": q}, *tahap_arah(), *tahap_lot(f, per)]
     if f.arah:
         pipe.append({"$match": {"arah": f.arah}})
     pipe.append({"$group": {"_id": _kunci(per)}})
@@ -530,7 +562,7 @@ _PROYEKSI = {"_id": 0, "id": 1, "timestamp": 1, "book_date": 1, "movement_type":
              "efek_saldo": 1, "qty_bertanda": 1, "unit": 1, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1,
              "roll_id": 1, "qty_rolls": 1, "lot": 1, "source_document": 1, "source_doc_type": 1, "source_doc_id": 1,
              "dari": 1, "ke": 1, "pelaku": 1, "from_owner_entity_id": 1, "to_owner_entity_id": 1, "type": 1,
-             "from_warehouse_id": 1, "to_warehouse_id": 1}
+             "from_warehouse_id": 1, "to_warehouse_id": 1, "_li": 1, "lot_move_qty": 1}
 #: Field mentah yang dibutuhkan kait baris Pusat Export (`bentuk_ekspor`; proyeksi `hook_paths` di `export_registry`).
 FIELD_EKSPOR = ("book_date", "timestamp", "roll_id", "warehouse_id", "from_warehouse_id", "to_warehouse_id",
                 "dari", "ke", "source_document", "source_doc_type", "source_doc_id", "product_id", "movement_type",
@@ -626,7 +658,9 @@ async def _bentuk(docs: List[Dict[str, Any]], cross_entity: bool) -> List[Dict[s
         sd = str(d.get("source_document") or "")
         p, wid = prods.get(d.get("product_id") or "") or {}, d.get("warehouse_id") or ""
         out.append({
-            "id": d.get("id"), "timestamp": d.get("timestamp") or "", "tanggal": d["tanggal_buku"],
+            # B-8: dua belahan pindah lot (lot asal & tujuan sama-sama cocok saringan) → id baris tetap unik
+            "id": f"{d.get('id')}#masuk" if d.get("lot_move_qty") and d.get("_li") else d.get("id"),
+            "timestamp": d.get("timestamp") or "", "tanggal": d["tanggal_buku"],
             "movement_type": d.get("movement_type") or d.get("type") or "", "label": d.get("label_jenis", ""),
             "arah": d.get("arah"), "fisik": d.get("arah") != "non_fisik",
             "dokumen": "" if sd.startswith("putaway:") else d.get("source_document_label", "") if sd else "",
@@ -650,7 +684,7 @@ async def rincian(ctx: Any, f: Saringan, skip: int = 0, limit: int = 50) -> Dict
     """Rincian berhalaman (terbaru dulu): `{total, skip, limit, rows, peringatan}`."""
     skip, limit = max(0, int(skip or 0)), max(1, min(int(limit or 50), BATAS_RINCIAN))
     q, peringatan = await _saring_baris(ctx, f)
-    pipe: List[Dict[str, Any]] = [{"$match": q}, *tahap_arah()]
+    pipe: List[Dict[str, Any]] = [{"$match": q}, *tahap_arah(), *tahap_lot(f, "produk")]
     if f.arah:
         pipe.append({"$match": {"arah": f.arah}})
     hit, docs = await asyncio.gather(
@@ -669,7 +703,7 @@ async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="Pilih produk untuk kartu stok.")
     f.per, f.arah, f.jenis, f.cari = "produk", "", "", ""
     q = await _cakupan("inventory_movements", ctx, f)
-    pipe = [{"$match": {"$and": [q, saring_periode(f.dari, f.sampai)]}}, *tahap_arah(),
+    pipe = [{"$match": {"$and": [q, saring_periode(f.dari, f.sampai)]}}, *tahap_arah(), *tahap_lot(f, "produk"),
             {"$match": {"arah": {"$ne": "non_fisik"}}}, {"$sort": {"timestamp": 1, "id": 1}},
             {"$limit": BATAS_KARTU + 1}, *tahap_tampil(), {"$project": _PROYEKSI}]
     buku_semua, roll_semua, asing, docs, nama = await asyncio.gather(
