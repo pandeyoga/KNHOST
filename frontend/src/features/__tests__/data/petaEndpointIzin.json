@@ -620,6 +620,7 @@
 "GET /rfid/printers/follow-up": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/printers/queue": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/reads": {"salah_satu": [], "semua": [["wms", "view"]]},
+"GET /rfid/retag-candidates": {"salah_satu": [], "semua": [["wms", "approve"]]},
 "GET /rfid/roll-scans/*": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/rolls/*/print-history": {"salah_satu": [], "semua": [["wms", "view"]]},
 "GET /rfid/rolls/*/tag-history": {"salah_satu": [], "semua": [["wms", "view"]]},
