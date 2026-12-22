@@ -55,7 +55,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | AI Integrations *(FASE H5)* | `system_settings` *(scope=integrations)* | `routers/integrations.py` | `IntegrationsUpdate` | `IntegrationsPanel` (AdminView tab Integrasi AI) |
 | Kebijakan Persetujuan *(KP-T4)* | `approval_policies` | `routers/approval_policies.py`, `services/approval_policy_service.py` (dipanggil semua pintu persetujuan), katalog `approval_kinds.py` | — | `ApprovalPoliciesView` (Pengaturan › Persetujuan › Aturan Persetujuan) |
 | Penomoran Dokumen *(KP-T5)* | `doc_number_formats` (+ penghitung `number_sequences`) | `core_utils.next_doc_number` (satu-satunya pembuat nomor), `services/doc_numbering_service.py`, katalog `doc_number_kinds.py`, `routers/doc_numbering.py` | `DocNumberingPut`, `DocNumberingPreview` | `DocNumberingView` (Pengaturan › Dokumen & Cetak › Penomoran Dokumen) |
-| Kode Produk Baru *(KODE, 22 Des)* | penghitung `number_sequences` (`entity_id`=PT, `doc_type`=`ARTIKEL:{KAT}{YY}`) + kode singkat `business_entities.kode_produk`, `product_categories.kode2`, `suppliers.kode_singkat`; Task 6: klaim kode pemasok `klaim_kode_pemasok` (satu kode per IDENTITAS pemasok, P-10/R-15), `makloons.supplier_id` (P-11/R-17); Task 7: mutasi `inventory_movements.movement_type = ganti_varian_grade`, penanda `inventory_rolls.ganti_varian_op` | `services/kode_produk_service.py` (satu pintu kode artikel/varian, pengurai, penyamaran, kunci kode singkat `info_kunci`/`kunci_bila_dipakai`; Task 6: `identitas_pemasok`, `klaim_kode_pemasok`, `siapkan/rampungkan/batalkan_kode_pemasok`, `pemasok_mitra_makloon`, `peringatan_makloon`, `migrasi_kode_pemasok_grup`), `services/kode_migrasi_service.py` (alat ganti kode; Task 6: satu wakil per identitas, lewati induk/produk nonaktif P-9 → ringkasan `nonaktif_dilewati`, `varian_nonaktif_dilewati`; usulan pemasok dari order makloon terakhir), `routers/suppliers.py` (`GET /suppliers?per_identitas=true&pt=`), `routers/makloons.py` (tautan pemasok), `routers/makloon_orders.py` (`peringatan`); Task 7: `services/grade_variant_service.py` (ganti grade roll = PINDAH VARIAN grade, P-12; dipanggil `grade_service.set_roll_grade`, `roll_correction_service`, `bs_regrade`, `qc_service`, `qc_inspection_service`, retur, BMM, GRN, terima makloon langkah terakhir), `rfid_label_template.grade_tampil` (label tanpa "Grade …" bila kode membawanya, P-13; `TEMPLATE_VERSION` 6) | — | Layar (Task 3): Profil PT, Master Kategori, Master Pemasok (isian kode singkat + kunci), formulir Induk Artikel (`features/catalog/FamilyForm.jsx`, pratinjau `kode-pratinjau`, `kodeProduk.js`), generator varian, pemilih produk (kode lama), layar ACC R&D (`features/rnd/KodeSkuAcc.jsx`, `kode_sku` di spesifikasi / master_data sample / antrean Persetujuan Saya). Task 6: Master Pemasok baris grup (formulir kode singkat saja, `SuppliersView.jsx`), pemilih pemasok induk per identitas (`FamilyForm.jsx`, `kodeApi.pemasokPerIdentitas`), Mitra Makloon "Pemasok untuk kode produk" (`MakloonFormModal.jsx`, baris `makloon-pemasok-<id>` di `MakloonsView.jsx`). Task 7: `RollCorrectionDialog.jsx` & `RollGradePanel.jsx` (pesan pindah varian), Laporan Mutasi kolom "Ganti varian" (`MovementReport.jsx`, `StockCardPanel.jsx`), label QR peramban `utils/rollLabels.js` (`gradeTertulis`) |
+| Kode Produk Baru *(KODE, 22 Des)* | penghitung `number_sequences` (`entity_id`=PT, `doc_type`=`ARTIKEL:{KAT}{YY}`) + kode singkat `business_entities.kode_produk`, `product_categories.kode2`, `suppliers.kode_singkat`; Task 6: klaim kode pemasok `klaim_kode_pemasok` (satu kode per IDENTITAS pemasok, P-10/R-15), `makloons.supplier_id` (P-11/R-17); Task 7: mutasi `inventory_movements.movement_type = ganti_varian_grade`, penanda `inventory_rolls.ganti_varian_op` | `services/kode_produk_service.py` (satu pintu kode artikel/varian, pengurai, penyamaran, kunci kode singkat `info_kunci`/`kunci_bila_dipakai`; Task 6: `identitas_pemasok`, `klaim_kode_pemasok`, `siapkan/rampungkan/batalkan_kode_pemasok`, `pemasok_mitra_makloon`, `peringatan_makloon`, `migrasi_kode_pemasok_grup`), `services/kode_migrasi_service.py` (alat ganti kode; Task 6: satu wakil per identitas, lewati induk/produk nonaktif P-9 → ringkasan `nonaktif_dilewati`, `varian_nonaktif_dilewati`; usulan pemasok dari order makloon terakhir), `routers/suppliers.py` (`GET /suppliers?per_identitas=true&pt=`), `routers/makloons.py` (tautan pemasok), `routers/makloon_orders.py` (`peringatan`); Task 7: `services/grade_variant_service.py` (ganti grade roll = PINDAH VARIAN grade, P-12; dipanggil `grade_service.set_roll_grade`, `roll_correction_service`, `bs_regrade`, `qc_service`, `qc_inspection_service`, retur, BMM, GRN, terima makloon langkah terakhir), `rfid_label_template.grade_tampil` (label tanpa "Grade …" bila kode membawanya, P-13; kode format baru tanpa kode lama & tanpa teks asal, `TEMPLATE_VERSION` 7); Task 8: `rfid_print_service.replace_tags` (ganti tag massal = satu job), `rfid_print_plan.retag_candidates`/`preview_retag`/`cetak_ulang_kode`, `routers/rfid_printers.py` (`/rfid/rolls/replace-tag` + `/preview`), `routers/rfid.py` (`/rfid/retag-candidates`), `handheld_tasks._list_print` (tugas C5 bertag mati hilang) | — | Layar (Task 3): Profil PT, Master Kategori, Master Pemasok (isian kode singkat + kunci), formulir Induk Artikel (`features/catalog/FamilyForm.jsx`, pratinjau `kode-pratinjau`, `kodeProduk.js`), generator varian, pemilih produk (kode lama), layar ACC R&D (`features/rnd/KodeSkuAcc.jsx`, `kode_sku` di spesifikasi / master_data sample / antrean Persetujuan Saya). Task 6: Master Pemasok baris grup (formulir kode singkat saja, `SuppliersView.jsx`), pemilih pemasok induk per identitas (`FamilyForm.jsx`, `kodeApi.pemasokPerIdentitas`), Mitra Makloon "Pemasok untuk kode produk" (`MakloonFormModal.jsx`, baris `makloon-pemasok-<id>` di `MakloonsView.jsx`). Task 7: `RollCorrectionDialog.jsx` & `RollGradePanel.jsx` (pesan pindah varian), Laporan Mutasi kolom "Ganti varian" (`MovementReport.jsx`, `StockCardPanel.jsx`), label QR peramban `utils/rollLabels.js` (`gradeTertulis`). Task 8: Tag RFID › "Ganti Tag (EPC baru)" (`features/rfid/RetagRollsPanel.jsx`), tombol massal "Ganti tag (EPC baru)" di Cetak & Verifikasi (`RfidPrintVerifyPanel.jsx`), `PrintRfidDialog.jsx` `mode="retag"`; C5 0.5.1-lab teks Cetak ulang = tag (EPC) baru |
 | Usulan Jurnal Manual *(KF-T6)* | `journal_proposals` | `routers/gl.py` (`POST /gl/journal` → 202, `/gl/journal-proposals*`), `services/journal_proposal_service.py` | `JournalEntryCreate`, `ProposalReject` | `JournalProposalsPanel` (Buku Besar › Jurnal › Menunggu persetujuan) |
 | Cara Bayar *(PM-T1)* | `payment_methods` (master berlapis `payment-methods`) | `routers/payment_methods.py` (`GET /api/payment-methods`), `routers/entity_masters.py` (kelola, `cash.configure`), `services/payment_method_service.py` (`normalize`, `get`, `active_for`, `is_cash` — dipanggil kwitansi, bayar hutang, kontrabon, biaya masuk, uang muka, denda, selisih bayar, antar-PT) | — | `config/paymentMethods.js` (`usePaymentMethods`), `EntityMastersView` (Pengaturan › Keuangan & Pajak › Master per Badan Usaha) |
 | Kode Bayar & Instruksi Bayar *(PM-T2)* | `payment_codes` (+ field pesanan `payment_method_code`, `receiving_account_id`, `receiving_account`, `payment_code`; `payment_plans.lines[].pay_code`) | `services/payment_code_service.py` (`resolve_destination` dipanggil `create_order` & override SO; `ensure_for_order` dari `confirm_core`; `ensure_for_line` untuk jadwal tagihan CR-T2; `find_in_text` untuk PM-T3; `instruction`), `routers/payment_methods.py` (`GET /api/sales-orders/{id}/payment-instruction`), `services/pdf_resolvers.py` (blok "Instruksi Pembayaran" Konfirmasi Pesanan & Faktur) | `SalesOrderCreate`, `SoOverrideIn` | `CheckoutPaymentDestination` (checkout desktop & HP), `OrderPaymentInstructionCard` (detail pesanan), `SalesOrderOverrideDialog` |
@@ -2564,8 +2564,12 @@ Key Fields:
   rfid_tag_id      string?  FK → rfid_tags (Fase 5)
   label_cetak_ulang object? KODE Task 4 — {sebab "kode_produk_diganti", kode_lama, kode_baru, batch, at}: label tertempel masih
                             mencetak kode produk LAMA (alat ganti kode). Roll ber-tag aktif masuk daftar Cetak & Verifikasi
-                            (`/rfid/print-candidates` `print_state: "kode_berubah"`; cetak → job `text_reprint` alasan
-                            `kode_berubah`, EPC tetap); `label_changes` memuat "kode". Padam saat label berkode baru terkonfirmasi
+                            (`/rfid/print-candidates` `print_state: "kode_berubah"`; cetak → GANTI TAG (KODE Task 8, R-T8a):
+                            SATU job `rfid_tag` source `retag` `reason_code kode_berubah` — EPC baru ditulis ke chip, tag
+                            lama pensiun `replaced:kode_berubah`; izin `wms.approve`, tanpa izin → baris dilewati
+                            `butuh_izin_ganti_tag`; job teks lama terbuka / perpindahan → `di_antrean` / `bergerak`. Tidak
+                            ada lagi job `text_reprint` dari jalur ini. Roll tanpa tag → label QR berkode baru `kind
+                            qr_label`); `label_changes` memuat "kode". Padam saat label berkode baru terkonfirmasi
                             tercetak (`rfid_print_service.padam_tanda_kode_lama`). Indeks parsial `ix_kode_label_cetak_ulang`.
                             KODE Task 7 — juga `sebab "grade_varian"` (`batch` = id pindah `gvg_…`, `kode_lama` = kode yang
                             tercetak, `kode_baru`): roll pindah varian grade; kembali ke kode yang tercetak → tanda padam.
@@ -4882,6 +4886,10 @@ Key Fields:
   before, after, reason, timestamp
   KODE Task 6/7 — action `roll_varian_grade` (satu per roll pindah varian grade); `roll_grade_changed` + `product_id_after`,
   `sku_after`; `supplier_updated` + `kode_singkat_salinan_ikut` (salinan pemasok grup yang ikut); `makloon_updated` + `before`.
+  KODE Task 8 — action `rfid_tags_replaced` (entity `rfid_print_job`, SATU per job ganti tag massal / kode berubah / cetak
+  ulang teks: `job_number, reason_code, source, count, rolls[{roll_id, roll_no, old_epc, new_epc}], ditolak[{roll_id,
+  roll_no, code}]` + `with_job` / `channel`). Tidak lagi dihasilkan: `roll_label_text_reprint`, `rfid_print_job_created`
+  ber-`kind text_reprint reason_code kode_berubah`.
 
 ⚠️ APPEND-ONLY — tidak pernah update atau delete
 ⚠️ Gunakan audit() helper dari dependencies.py, BUKAN insert langsung
@@ -5515,6 +5523,11 @@ Key Fields:  id, epc (unik saat active), roll_id (FK inventory_rolls), product_i
 ⚠️ owner_entity_id = SCOPED (per-PT). Roll-as-SSOT: encode hanya set inventory_rolls.rfid_tag_id
    + tracking_mode="rfid" (TIDAK ubah kuantitas / inventory_balances).
 KODE Task 7 — `product_id`, `sku`, `product_name`, `lot` ikut saat roll pindah varian grade (`grade_variant_service.selesaikan`).
+KODE Task 8 — `retire_reason` + `replaced:kode_berubah` dan `replaced:<alasan cetak ulang>` (text_damaged | text_lost |
+             qty_changed | data_changed | other); `REPLACE_REASONS` + `kode_berubah`, `RETAG_REASONS` = alasan ganti tag + alasan
+             cetak ulang. Tautan `replaced_by_tag_id` / `replaces_tag_id`; riwayat `replacement_issued`, kompensasi
+             `retire_reverted` / `retire_revert_skipped` (`current_tag_id`; roll yang sudah memegang tag lain → tag lama TETAP
+             pensiun — satu roll tidak pernah punya dua identitas hidup).
 ```
 
 #### rfid_devices  [FASE 5 IMPLEMENTED — RFID Reader/Gate (infra per-gudang)]
@@ -5537,8 +5550,27 @@ PRN-ERP (18 Des 2026) — field printer (type=printer): capabilities ["rfid"] ba
 rfid_print_jobs (PRN-ERP) — status job + `cancelled`; items[].status + `cancelled` (resolution.action "cancel",
              reason operator | roll_retired | roll_not_physical), items[].tag_born (tag lahir di job ini),
              items[].check_read (EPC label tindak lanjut terbaca perangkat di sesi verifikasi), items[].reprint_error.
+             KODE Task 8 — GANTI TAG MASSAL = SATU job `rfid_tag` source `retag` (`rfid_print_service.replace_tags`; satu PT +
+             satu gudang, batas `RETAG_MAX_ROLLS` 500, roll bermasalah ditolak beralasan, kompensasi memulihkan tag lama bila
+             job gagal): + `replaced_tags [{roll_id, tag_id, epc}]` (tag lama yang diganti), `reason_code` (alasan ganti tag,
+             `kode_berubah`, atau alasan cetak ulang text_damaged|text_lost|qty_changed|data_changed|other), `reason_note`,
+             + `replaces_tag_id`/`replaces_epc` bila satu roll (kompatibel `replace_tag`). + `verify_excluded_items [item_id]`
+             (item bertag mati saat sesi verifikasi dimulai — tidak dituntut tercakup untuk `verified`). Cetak ulang label
+             TEKS roll ber-tag hidup (`POST /rfid/rolls/{id}/reprint-label`, izin tetap `wms.print`; C5
+             `POST /api/handheld/rolls/{id}/reprint-label`, kontrak 0.5.0-lab tetap) = ganti tag (`create_text_reprint_job`);
+             job `text_reprint` BARU tidak dibuat lagi (job lama tetap dibaca/dirender). C5 "Cek label cetak"
+             (`handheld_tasks._list_print`): job yang SEMUA label-nya bertag mati tidak tampil, job campuran hanya label hidup
+             (`dead_tag_ids`, `verify_targets`); data job tidak dihapus.
+             Endpoint KODE Task 8: `POST /api/rfid/rolls/replace-tag` `{roll_ids, reason_code, note}` · `POST
+             /api/rfid/rolls/replace-tag/preview` (`rfid_print_plan.preview_retag`, `mode: "retag"`) · `GET
+             /api/rfid/retag-candidates?warehouse_id=&q=&entity_id=&limit≤500` (roll stok fisik ber-tag hidup, pagar PT &
+             lokasi tugas, `blocked`, `truncated`; layar Tag RFID › "Ganti Tag (EPC baru)" `RetagRollsPanel.jsx`) — semua
+             izin `wms.approve`. `POST /rfid/print-jobs` & `/preview` kini izin `wms.approve` (jalur kode berubah = ganti
+             tag; jawaban + `retag_job`).
 rfid_verify_sessions (PRN-ERP) — expected[].check / check_reason / check_label: label tindak lanjut "periksa"
              (tidak ikut hasil bersih/bermasalah); result `checked` = sesi periksa saja.
+             KODE Task 8 — print_verify + `excluded_items [item_id]` (item bertag mati); job yang semua tag-nya mati →
+             `start_verify` 400.
 ```
 
 #### rfid_reads  [FASE 5 IMPLEMENTED — Log pembacaan RFID (event)]
@@ -6358,7 +6390,7 @@ Kode alasan saran (`tidak_disarankan[].kode`, bukan galat HTTP): TANPA_TAG, PANJ
                   SATUAN_BERBEDA, TERTAHAN
 ```
 
-## KODE — kode produk baru Task 6 & 7: jawaban API, label, migrasi (22 Des 2026)
+## KODE — kode produk baru Task 6, 7 & 8: jawaban API, label, ganti tag, migrasi (22 Des 2026)
 ```
 Spec:        docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md (P-7..P-13, R-15..R-17); runbook
              docs/operasional/GANTI_KODE_PRODUK.md. Field & koleksi: `suppliers.kode_singkat` (per identitas),
@@ -6374,8 +6406,13 @@ Jawaban (dihitung, tidak disimpan kecuali disebut):
   Lepas karantina retur `_release_summary` → + `varian_grade(_peringatan)`; posting BMM → + `varian_grade(_peringatan)`;
   terima makloon langkah terakhir → + `varian_grade(_peringatan)`; GRN `complete_task.created_rolls[]` → + `sku`
   (+ `grade_kode` bila pindah).
-Label:       `rfid_label_template.TEMPLATE_VERSION` 6 — "Grade X" disembunyikan HANYA bila kode yang TERCETAK membawa grade
+Label:       `rfid_label_template.TEMPLATE_VERSION` 7 — "Grade X" disembunyikan HANYA bila kode yang TERCETAK membawa grade
              itu (`grade_tampil`/`kode_tercetak_utuh`; grade A tidak pernah ditulis); kode format baru dipotong di TENGAH
-             (`potong_kode`, ekor nomor warna + grade utuh). Snapshot item cetak membekukan `grade_kode`. Label QR peramban
+             (`potong_kode`, ekor nomor warna + grade utuh). Snapshot item cetak membekukan `grade_kode`. Versi 7 (keputusan
+             pemilik 22 Des): kode format baru TIDAK mencetak kode lama (`legacy_sku`) dan tidak mencetak LOKAL/IMPOR bila kode
+             yang tercetak membawa asal (`asal_tercetak`) — RFID "PT · <kode baru utuh>", QR 58×40 "PT · kode" bila muat, selain
+             itu kode utuh saja, baru dipotong tengah; kode format lama: perilaku lama. Label QR peramban
              `frontend/src/utils/rollLabels.js` (`gradeTertulis`) mencerminkan aturan yang sama dan mencetak kode produk.
+Ganti tag:   KODE Task 8 — lihat `rfid_print_jobs` (PRN-ERP), `rfid_tags`, `inventory_rolls.label_cetak_ulang`, `audit_logs`
+             `rfid_tags_replaced`.
 ```
