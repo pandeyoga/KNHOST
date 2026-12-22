@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 import id.kainnusantara.handheld.core.Json;
+import id.kainnusantara.handheld.core.ManualIssue;
 import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.TaskKind;
 
@@ -29,6 +30,8 @@ public final class HomeActivity extends BaseActivity {
     private TextView queueBadge, tasksBadge, netVal, queueVal, radioVal;
     private Ui.Banner banner;
     private LinearLayout resume, grid;
+    /** C5-BKL (0.5.2-lab): ubin "Barang Keluar" — hanya bila {@code features.manual_issue} (izin BKL + pindai). */
+    private View bklTile;
     private final Map<String, TextView[]> tiles = new HashMap<>();
     private boolean summaryBusy, summaryAgain;
     /** Angka tugas & status menyegar sendiri tiap 60 dtk (5 menit bila aliran seketika tersambung) selama Beranda terbuka. */
@@ -94,6 +97,8 @@ public final class HomeActivity extends BaseActivity {
         resume = Ui.col(this);
         body.addView(resume, Ui.fill());
         body.addView(infoTile());   // kartu membawa jarak atas/bawahnya sendiri
+        bklTile = bklTile();
+        body.addView(bklTile);
         Ui.section(body, "Tugas Saya");
         grid = Ui.col(this);
         body.addView(grid, Ui.fill());
@@ -122,6 +127,36 @@ public final class HomeActivity extends BaseActivity {
         c.setContentDescription("Info roll");
         c.setOnClickListener(v -> startActivity(new Intent(this, RollInfoActivity.class)));
         return c;
+    }
+
+    /** C5-BKL (pemilik 22 Des 2026) — ubin "Barang Keluar": pindai tumpukan roll utuh yang keluar → BKL di ERP. */
+    private View bklTile() {
+        LinearLayout c = Ui.card(this);
+        c.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        LinearLayout r = Ui.row(this);
+        r.setMinimumHeight(Ui.dp(this, 48));
+        r.addView(Ui.iconTile(this, R.drawable.ic_send, Ui.WARN, Ui.WARN_SOFT, 40, 20, 12));
+        LinearLayout tx = Ui.col(this);
+        tx.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
+        tx.addView(Ui.plain(this, "Barang Keluar", 16, Ui.INK, 800));
+        TextView s = Ui.plain(this, "Pindai tumpukan roll yang keluar (roll utuh) — tercatat di ERP", 12, Ui.MUTED, 500);
+        s.setMaxLines(2);
+        tx.addView(s);
+        r.addView(tx, Ui.weight(1f));
+        r.addView(Ui.icon(this, R.drawable.ic_chevron, Ui.FAINT, 20));
+        c.addView(r);
+        c.setClickable(true);
+        c.setFocusable(true);
+        c.setContentDescription("Barang Keluar");
+        c.setOnClickListener(v -> startActivity(new Intent(this, ManualIssueActivity.class)));
+        c.setVisibility(View.GONE);
+        return c;
+    }
+
+    /** Ubin Barang Keluar: {@code features.manual_issue} dari {@code /me} (login) atau ringkasan terakhir. */
+    private void showFeatures() {
+        boolean on = ManualIssue.featureOn(Json.parseOrEmpty(app.store.kv("me", "")), Json.parseOrEmpty(app.store.kv("summary", "")));
+        bklTile.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     private TextView statTile(LinearLayout row, String label) {
@@ -290,6 +325,7 @@ public final class HomeActivity extends BaseActivity {
     }
 
     private void applySummary(JSONObject s) {
+        showFeatures();
         JSONArray ks = s.optJSONArray("kinds");
         int total = 0;
         for (int i = 0; ks != null && i < ks.length(); i++) {

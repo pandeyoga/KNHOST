@@ -286,6 +286,27 @@ public final class ApiClient {
         return call("POST", "/api/handheld/rolls/" + seg(rollId) + "/reprint-label", new JSONObject(), idemKey, true);
     }
 
+    // ── Barang Keluar dari C5 (C5-BKL, APK 0.5.2-lab) ─────────────────────────────────
+    // Galat = HTTP 4xx/5xx dengan {@code detail} (409 ROLL_BERUBAH membawa {@code detail.rolls}) → ApiException.detail.
+
+    /** PT bermode adaptasi + gudang + tujuan (pengaturan ERP) + kontrol dua orang. */
+    public JSONObject manualIssueOptions() throws ApiException { return call("GET", "/api/handheld/manual-issues/options", null, null, true); }
+
+    /** EPC terkumpul (SEMUA, setiap kali) → roll diterima / ditolak + alasan. Hanya membaca, tanpa kunci. */
+    public JSONObject manualIssuePreview(String entityId, String warehouseId, java.util.Collection<String> epcs) throws ApiException {
+        return call("POST", "/api/handheld/manual-issues/preview",
+                Json.obj("entity_id", entityId, "warehouse_id", warehouseId, "epcs", new JSONArray(epcs)), null, true);
+    }
+
+    /**
+     * Keluarkan — roll UTUH → satu BKL (diposting, atau DRAF bila kontrol dua orang). {@code Idempotency-Key} WAJIB: badan
+     * sama + kunci sama = jawaban tersimpan diputar ulang (tidak ada dokumen kedua); tindakan per galat → {@link ManualIssue#classify}.
+     */
+    public JSONObject manualIssueSubmit(JSONObject body, String idemKey) throws ApiException {
+        if (idemKey == null || idemKey.trim().isEmpty()) throw new IllegalArgumentException("Idempotency-Key wajib untuk Barang Keluar.");
+        return call("POST", "/api/handheld/manual-issues", body, idemKey, true);
+    }
+
     // ── Transport HttpURLConnection (Android & JVM) ─────────────────────────
     public static final class HttpTransport implements Transport {
         private final int connectMs, readMs;
