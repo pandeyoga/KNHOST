@@ -24,3 +24,26 @@ docker exec -i -w /app/backend kn-backend python -m scripts.opname_awal.daftar_b
 * Lebar/gramasi induk wajib untuk kain jadi woven tetapi tidak ada di berkas → PERKIRAAN 1,48 m / 160 g/m² (tertulis di
   deskripsi induk; `--lebar`/`--gramasi` bila pemilik memberi angka). Nama "PT. BUDI AGUNG" tersimpan "PT. BUDI Agung"
   (ejaan baku otomatis layar Pemasok).
+
+## Batch 2 (22 Des 2026) — `daftar_barang_baru_cst_batch2_2026_12_22.py`
+
+Sumber: `Opname_Woven_4.xlsx` lembar Woven → `Persiapan_Barang_Baru_CST_Woven_Batch2_2026-12-22.xlsx` (hanya baris BARU;
+5 baris batch 1 — BMM-2612-0001/0002 — dilewati). CERUTY ULTRAFINE L · SURITEX (SRT) · HITAM · 137 roll / 8.202 yd (36 panjang
+di kolom tanpa judul sesudah "Yard Roll 101" ikut terbaca) dan CERUTY · GISTEX (GST) · 29 warna · 213 roll / 11.840 yd;
+total 350 roll / 20.042 yd. Lembar sama dengan batch 1; rencana dibaca dari berkas (diperiksa silang antar-lembar), bukan
+tertanam. Kode singkat pemasok wajib per pemasok lewat `--kode-pemasok`. Pembuatan memakai fungsi skrip batch 1 (jalur
+layanan sama), penanda BMM `[BARANG-BARU-CST-2026-12-22-B2] [SRT|GST]`; tanpa job cetak, tanpa HPP, tanpa jurnal.
+
+```bash
+docker cp /root/barang_baru_cst_b2.xlsx kn-backend:/tmp/barang_baru_cst_b2.xlsx
+docker exec -i -w /app/backend kn-backend python -m scripts.opname_awal.daftar_barang_baru_cst_batch2_2026_12_22 \
+    --cek --berkas /tmp/barang_baru_cst_b2.xlsx --kode-pemasok "SURITEX=SRT" --kode-pemasok "GISTEX=GST" \
+    --harap-roll 350 --harap-yard 20042
+docker exec -i -w /app/backend kn-backend python -m scripts.opname_awal.daftar_barang_baru_cst_batch2_2026_12_22 \
+    --terapkan --berkas /tmp/barang_baru_cst_b2.xlsx --kode-pemasok "SURITEX=SRT" --kode-pemasok "GISTEX=GST" \
+    --harap-roll 350 --harap-yard 20042 --backup-ok
+```
+
+* Opsional `--sha256 <awalan>` mengunci berkas yang disetujui. Kode keluar sama dengan batch 1 (0 / 2 penghalang / 1 gagal).
+* Nama "SURITEX"/"GISTEX" tersimpan "Suritex"/"Gistex" (ejaan baku `nama_usaha`; kata > 4 huruf kapital → huruf judul).
+* Pemeriksaan tambahan: pemasok yang namanya MEMUAT nama berkas (mis. "PT GISTEX …") di buku CS → penghalang; di PT lain → catatan.
