@@ -304,7 +304,10 @@ async def roll_lookup(code: str, *, entity_ids: List[str], warehouse_ids: Option
 
 
 # ── Tulis draf ───────────────────────────────────────────────────────────────────────────────────────────────────────
-async def create(body: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+async def create(body: Dict[str, Any], actor: Dict[str, Any], entity_id: str,
+                 asal: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Buat draf. `asal` (C5-BKL) = penanda saluran pembuat, mis. `{"channel": "c5", "client_ref": "<alat>:<kunci>"}`
+    dari `handheld_manual_issue` — disimpan apa adanya di dokumen (kirim ulang C5 memakai draf yang sama)."""
     isi = await _normalisasi(body, entity_id)
     tgl = isi["date"]
     yymm = tgl[2:4] + tgl[5:7]   # sisipan = bulan TANGGAL DOKUMEN, pola BKK/BKM/BMM
@@ -313,7 +316,8 @@ async def create(body: Dict[str, Any], actor: Dict[str, Any], entity_id: str) ->
                                    at=datetime.strptime(tgl, "%Y-%m-%d"))
     doc = {"id": new_id("bkl"), "number": number, "entity_id": entity_id, **isi, "status": "draft", "issued": [],
            "parents_needing_label": [], "adaptasi": True, "error": None, "created_by": _aktor(actor),
-           "created_at": now_iso(), "updated_at": now_iso(), "posted_by": None, "posted_at": None}
+           "created_at": now_iso(), "updated_at": now_iso(), "posted_by": None, "posted_at": None,
+           **{k: v for k, v in (asal or {}).items() if k in ("channel", "client_ref", "device_code")}}
     await db[COLL].insert_one(dict(doc))
     return doc
 

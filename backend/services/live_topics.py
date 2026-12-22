@@ -15,6 +15,9 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
     # `rfid_devices` — keduanya tampil di layar RFID (Tag & Cetak, Perangkat).
     ("/api/handheld/tag-writes", ["rfid"], False),
     ("/api/handheld/devices", ["rfid"], False),
+    # C5-BKL — BKL dari C5 = posting BKL ERP (roll keluar dari daftar roll belum bertag / cetak, sama dengan baris
+    # `/api/inventory/manual-issues/{}/post`). `preview` dikecualikan `_EXCLUDE_LAST` (hanya membaca).
+    ("/api/handheld/manual-issues", ["rfid"], False),
     ("/api/handheld/", ["wms", "outbound", "inbound", "transfers", "putaway-orders", "cycle-count", "inventory",
                         "sales-orders", "deliveries", "presence"], False),
     ("/api/outbound/", ["wms", "inventory", "sales-orders"], False),

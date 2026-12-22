@@ -306,7 +306,7 @@ async def tasks_summary(request: Request) -> Dict[str, Any]:
         # Hanya dokumen yang benar-benar tugas (opname: sesi berjalan, bukan setiap gedung — 7 Des 2026).
         k["open_count"] = sum(1 for r in await tasks.list_tasks(ctx, k["code"], "", 300) if r.get("counts_as_task", True)) \
             if k["allowed"] else 0
-    return {"kinds": kinds, "warehouses": [w["id"] for w in ctx.warehouses]}
+    return {"kinds": kinds, "warehouses": [w["id"] for w in ctx.warehouses], "features": await core.features(ctx.user)}
 
 
 @router.post("/presence")
@@ -426,6 +426,53 @@ async def roll_reprint(roll_id: str, payload: RollReprintIn, request: Request) -
     ctx = await core.context(request, ("wms", "print"))
     return await core.roll_reprint(ctx, roll_id, payload.note, _key(request, payload.client_request_id),
                                    operator_session_id=payload.operator_session_id, user_id=payload.user_id)
+
+
+# ─── C5-BKL: Barang Keluar Manual dari C5 (pemilik 22 Des 2026) ───────────────
+class BklPreviewIn(BaseModel):
+    """Isian berbawaan semua: badan `{}` lolos validasi lalu ditolak kunci perangkat (sapuan izin PR-T8)."""
+    entity_id: str = Field("", max_length=80)
+    warehouse_id: str = Field("", max_length=80)
+    epcs: List[str] = Field(default_factory=list, max_length=2000)   # = handheld_manual_issue.MAKS_EPC
+
+
+class BklSubmitIn(RequestIn):
+    entity_id: str = Field("", max_length=80)
+    warehouse_id: str = Field("", max_length=80)
+    tujuan: str = Field("", max_length=40)
+    note: str = Field("", max_length=500)
+    recipient_name: str = Field("", max_length=160)
+    roll_ids: List[str] = Field(default_factory=list, max_length=500)
+
+
+@router.get("/manual-issues/options")
+async def bkl_options(request: Request) -> Dict[str, Any]:
+    """PT bermode adaptasi + tujuan (sama dengan form ERP) + gudang + kontrol dua orang. Izin `inventory.manual_out` +
+    `wms.scan`."""
+    from services import handheld_manual_issue as hmi
+    ctx = await core.context(request, hmi.PERM_BKL)
+    return await hmi.opsi(ctx)
+
+
+@router.post("/manual-issues/preview")
+async def bkl_preview(payload: BklPreviewIn, request: Request) -> Dict[str, Any]:
+    """EPC tumpukan → roll diterima / ditolak + alasan, per artikel. Hanya membaca."""
+    from services import handheld_manual_issue as hmi
+    ctx = await core.context(request, hmi.PERM_BKL)
+    return await hmi.pratinjau(ctx, payload.model_dump())
+
+
+@router.post("/manual-issues")
+async def bkl_submit(payload: BklSubmitIn, request: Request) -> Dict[str, Any]:
+    """Roll diterima → BKL roll utuh lewat `manual_issue_service` (posting langsung; kontrol dua orang "2" → draf).
+    `Idempotency-Key` wajib (kirim ulang = BKL yang sama)."""
+    from services import handheld_manual_issue as hmi
+    ctx = await core.context(request, hmi.PERM_BKL)
+    out = await hmi.keluarkan(ctx, payload.model_dump(), _key(request, payload.client_request_id))
+    if live_context.current() is not None and not out.get("replay"):
+        live_context.mark(entity_ids=[payload.entity_id], ids=[(out.get("issue") or {}).get("id") or ""],
+                          kind="manual_issue")
+    return out
 
 
 @router.get("/untagged")

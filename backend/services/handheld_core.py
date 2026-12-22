@@ -429,4 +429,10 @@ async def me(ctx: HandheldCtx, op: Optional[Dict[str, Any]] = None) -> Dict[str,
             "device": {"id": ctx.device["id"], "code": ctx.device.get("code"), "name": ctx.device.get("name")},
             "warehouses": [{"id": w["id"], "code": w.get("code"), "name": w.get("name")} for w in ctx.warehouses],
             "location_restricted": ctx.user_warehouse_ids is not None, "entity_ids": ctx.entity_ids,
-            "kinds": await allowed_kinds(u)}
+            "kinds": await allowed_kinds(u), "features": await features(u)}
+
+
+async def features(user: Dict[str, Any]) -> Dict[str, bool]:
+    """C5-BKL — fitur C5 di luar jenis tugas (ubin Beranda): `manual_issue` = Barang Keluar Manual dari C5."""
+    from services import handheld_manual_issue as hmi
+    return {"manual_issue": await hmi.boleh(user)}
