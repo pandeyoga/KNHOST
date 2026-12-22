@@ -179,9 +179,59 @@ Komponennya sudah ada, tetapi pemakaiannya tidak diwajibkan, sehingga tiap layar
 3. Aturan bahwa pita PT hanya untuk layar yang memuat angka uang atau form uang.
 4. Audit UI menyapu semua layar untuk pola a–f, bukan hanya layar Tugas Saya.
 
+### UI-P04 · Tata letak, posisi, dan latar buruk secara umum; acuan baru: UI Claude
+
+**Masukan pemilik, 22 Des:**
+
+> ui secara general sangat amat buruk penempantanya posisinya background dll. lebih baik anda contohkan saja ui claude sendiri
+
+**Bukti:** `masukan-ui/UI-P04_tanya-kn-tata-letak.png`, layar Tanya KN. Yang terlihat:
+- **Pita aturan mengambang di atas latar gradasi tanpa wadah:** "ARTI "PENJUALAN"", "KREDIT SALES TIM", "CHAT AI Aktif", berlabel HURUF BESAR. Sumbernya `features/tanya/TanyaRulesStrip.jsx`.
+- **Navigasi kiri berupa kisi tombol 3×2** (Laporan, Tindakan, Peringatan, Riwayat, Jadwal, Biaya), di panel abu dengan tombol ciut yang mengambang.
+- **Panel kanan hampir kosong.** Kartu "Belum ada kartu tindakan." (`features/tanya/TanyaActions.jsx:50`) hanya mengisi bagian atas. Sisanya ruang putih besar yang tidak berbatas jelas.
+- **Tiga lapis latar berbeda dalam satu layar:** gradasi biru-hijau, panel abu, dan panel putih.
+- **Bilah atas padat:** pemilih PT, pemilih lokasi yang terpotong, peringatan oranye, dan lima tombol ikon dengan ukuran ikon tidak seragam. Ikon bantuan tampak sangat kecil.
+
+**Ukuran masalah:**
+
+| Ukuran | Hasil | Letak / catatan |
+|---|---|---|
+| Latar aplikasi | Dua gradasi radial biru dan hijau di atas gradasi abu | `styles/layout.css:1–7`, `.app-shell` |
+| Gradasi di seluruh CSS/JSX | 11 | |
+| Warna heksa berbeda di kode antarmuka | **769** | |
+| Warna heksa ditulis langsung di `className` JSX | **13.780** kali | Token warna di `styles/tokens.css` ada, tetapi sebagian besar dilewati |
+| Ukuran huruf bebas `text-[Npx]` | 21 nilai berbeda | |
+| Berkas gaya CSS | 10 | `components`, `config`, `fase0`, `layout`, `live`, `login`, `mobile`, `purchasing`, `standard`, `tokens` |
+
+**Akar masalah:**
+- Tidak ada sistem desain yang ditegakkan: token ada, tetapi warna, ukuran huruf, dan jarak ditulis bebas per layar.
+- Kerangka aplikasi (latar, bilah atas, navigasi, panel) tumbuh per fitur tanpa satu pola tata letak.
+
+**Arah desain yang diminta pemilik: mengikuti UI Claude.**
+
+Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlisensi, atau warna merek yang identik. Usulan prinsip:
+1. **Latar polos netral** satu warna, tanpa gradasi. Satu tingkat permukaan untuk konten, dibedakan dengan garis tipis, bukan lapisan latar yang berbeda.
+2. **Kerangka sederhana.** Bilah sisi kiri berisi daftar menu teks + ikon kecil yang bisa diciutkan. Bilah atas tipis dengan sedikit tombol global; sisanya pindah ke menu akun atau bilah sisi.
+3. **Konten berlebar terbatas dan rata kiri-tengah**, dengan ruang kosong yang lega. Hierarki dibangun dari ukuran dan ketebalan huruf, bukan dari kotak di dalam kotak.
+4. **Satu warna aksen dipakai hemat**, untuk tombol utama, tanda aktif, dan tautan. Status ditandai dengan teks dan ikon kecil, bukan blok warna.
+5. **Tepi tipis 1 px, sudut membulat sedang, bayangan minim.** Kartu tidak bertumpuk di dalam kartu.
+6. **Tipografi terbatas:** 4–5 ukuran huruf dan 2 ketebalan (biasa dan tebal). Label kalimat biasa, bukan HURUF BESAR.
+7. **Keadaan kosong:** satu kalimat di tengah area dan satu tombol ajakan.
+
+**Batas penerapan:** UI Claude adalah antarmuka percakapan. Layar ERP yang padat data (tabel stok, roll, jurnal) tetap butuh pola tabel padat. Prinsip di atas berlaku untuk kerangka, latar, jarak, tipografi, warna, dan keadaan kosong. Tabel mengikuti pola tabel padat yang konsisten.
+
+**Arah perbaikan (usulan):**
+1. Tetapkan token sistem desain baru (warna netral, satu aksen, skala huruf, jarak, radius) di `tokens.css`.
+2. Bangun ulang kerangka aplikasi: latar, bilah sisi, bilah atas, dan kerangka halaman (lihat UI-P03).
+3. Pindahkan komponen bersama ke token: kartu (UI-P01), tab (UI-P02), kotak isian, tombol, dan tampilan kosong.
+4. Pasang pemeriksaan otomatis yang menolak warna heksa dan ukuran huruf bebas yang baru (ratchet: jumlah lama hanya boleh turun).
+5. Pindahkan layar per gelombang, dimulai dari layar yang paling sering dipakai.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
 - Daftar fitur rencana yang ikut diaudit.
 - Metode atau cakupan audit UI/UX bila berbeda dari usulan di atas.
 - Izin commit laporan ke repo, dan cabang tujuannya.
+- Arah desain (UI-P04): warna aksen tetap biru KN atau ikut aksen hangat ala Claude; bilah atas mana yang boleh
+  dipindah ke bilah sisi; urutan gelombang layar yang dipindah lebih dulu.
