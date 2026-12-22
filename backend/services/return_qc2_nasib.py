@@ -189,6 +189,11 @@ async def _stok(ret: Dict[str, Any], fate: Dict[str, Any], who: str, at: str) ->
     imp = await _rgi.record(ret, roll, fate["sold_grade"], grade, who) if grade != fate["sold_grade"] else None
     fate = await _set(fate["id"], at, impairment_amount=float((imp or {}).get("amount") or 0),
                       **{"steps.value": "done"})
+    # KODE Task 7 (P-13) — roll masuk stok ber-grade lain dari grade kode produknya → varian grade-nya (mode kait)
+    from services import grade_variant_service as _gvs
+    await _gvs.selaraskan_roll([roll["id"]], actor={"name": who},
+                               reason=f"Nasib QC retur {fate.get('return_number', '')}: masuk stok",
+                               source="quarantine_release")
     await _route(ret, [roll["id"]], who)
     return fate
 

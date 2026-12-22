@@ -21,6 +21,11 @@ Aturan (rencana Task 4, B-6):
     Celah yang diketahui ikut tampil sebagai selisih: Perintah Simpan (PA) menulis mutasinya saat tiba (roll berangkat
     tanpa mutasi keluar), "celup ulang" ganti SKU tanpa mutasi keluar roll asal.
   * Jenis tak dikenal (data lama) dihitung menurut tanda qty + peringatan `JENIS_TAK_DIKENAL`.
+  * KODE Task 7 — ganti grade roll = pindah varian (`ganti_varian_grade`, SEPASANG baris −/+ di produk lama/baru):
+    saldo PER PRODUK berpindah (pemeriksaan diri tetap cocok), tetapi barang tidak masuk/keluar gudang → baris itu
+    TIDAK dihitung di kolom masuk/keluar (juga saringan arah masuk/keluar), melainkan kolom tersendiri `ganti_varian`
+    (bertanda; Σ seluruh produk satu gudang = 0): saldo akhir = awal + masuk − keluar + ganti_varian. Rincian & kartu
+    stok menandai barisnya `ganti_varian` (asal → tujuan = kode lama → kode baru).
 Agregasi dikerjakan Mongo (`$group` per segmen), bukan loop Python atas semua mutasi; rincian berhalaman di server.
 Operator agregasi dipilih yang jalan di MongoDB asli DAN database tiruan uji (mongomock: tanpa `$convert`/`$toDouble`/
 `$type`/`$unset`) — pola repo yang sama dengan `routers/customer_addresses.py` & `services/makloon_ap_service.py`.
@@ -49,6 +54,16 @@ BATAS_CARI_ROLL = 500    # roll yang cocok dengan kata cari (lebih → peringata
 BATAS_LOT = 200          # kode lot ERP yang cocok dengan saringan lot (teks label / kode lama → lot ERP)
 PER = ("produk", "gudang", "lot")
 ARAH = ("masuk", "keluar", "pindah", "non_fisik")
+#: KODE Task 7 — jenis pindah varian grade: saldo produk berpindah, bukan barang masuk/keluar gudang.
+GANTI_VARIAN = "ganti_varian_grade"
+_GV = {"$eq": ["$_j", GANTI_VARIAN]}
+_BUKAN_GV = {"$ne": ["$_j", GANTI_VARIAN]}   # `$ne` (bukan `$not`): database tiruan uji tidak membuka `$not: [...]`
+
+
+def _saring_arah(arah: str) -> Dict[str, Any]:
+    """Saringan arah baris (sesudah `tahap_arah`): masuk/keluar tidak memuat pindah varian grade (barang tidak
+    masuk/keluar gudang; saring jenis `ganti_varian_grade` untuk melihatnya)."""
+    return {"arah": arah, **({"_j": {"$ne": GANTI_VARIAN}} if arah in ("masuk", "keluar") else {})}
 #: Pelaku baris mutasi: field baku penulis baru, lalu field penulis lama (spec §5 butir 2).
 PELAKU = ("actor_name", "by", "created_by_name", "created_by")
 _TGL = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -402,9 +417,11 @@ async def _buku(q: Dict[str, Any], f: Saringan, per: str) -> Dict[Tuple[str, str
     pipe = [{"$match": q}, *tahap_arah(), *tahap_lot(f, per), _tahap_tanggal(f.dari, f.sampai), {"$group": {
         "_id": _kunci(per),
         "awal": {"$sum": {"$cond": ["$_sbl", "$efek_saldo", 0]}},
-        "masuk": {"$sum": {"$cond": [{"$and": ["$_dlm", {"$gt": ["$efek_saldo", 0]}]}, "$efek_saldo", 0]}},
-        "keluar": {"$sum": {"$cond": [{"$and": ["$_dlm", {"$lt": ["$efek_saldo", 0]}]},
+        "masuk": {"$sum": {"$cond": [{"$and": ["$_dlm", {"$gt": ["$efek_saldo", 0]}, _BUKAN_GV]},
+                                     "$efek_saldo", 0]}},
+        "keluar": {"$sum": {"$cond": [{"$and": ["$_dlm", {"$lt": ["$efek_saldo", 0]}, _BUKAN_GV]},
                                       {"$multiply": [-1, "$efek_saldo"]}, 0]}},
+        "varian": {"$sum": {"$cond": [{"$and": ["$_dlm", _GV]}, "$efek_saldo", 0]}},
         "pindah": {"$sum": {"$cond": [{"$and": ["$_dlm", {"$eq": ["$arah", "pindah"]}]}, {"$abs": "$_q"}, 0]}},
         "buku": {"$sum": "$efek_saldo"},
         "n": {"$sum": {"$cond": ["$_dlm", 1, 0]}},
@@ -470,7 +487,7 @@ async def _segmen_cocok(ctx: Any, f: Saringan, per: str) -> Tuple[set, List[Dict
     q, peringatan = await _saring_baris(ctx, f)
     pipe = [{"$match": q}, *tahap_arah(), *tahap_lot(f, per)]
     if f.arah:
-        pipe.append({"$match": {"arah": f.arah}})
+        pipe.append({"$match": _saring_arah(f.arah)})
     pipe.append({"$group": {"_id": _kunci(per)}})
     rows = await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(BATAS_SEGMEN + 1)
     return {_kt(r["_id"]) for r in rows}, peringatan
@@ -525,10 +542,11 @@ async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
         b, rl, rn = buku.get(k) or {}, rolls_led.get(k) or {}, roll_now.get(k) or {}
         p = prods.get(k[0]) or {}
         awal, masuk, keluar = _r(b.get("awal")), _r(b.get("masuk")), _r(b.get("keluar"))
+        varian = _r(b.get("varian"))
         row: Dict[str, Any] = {"product_id": k[0], "sku": p.get("sku", ""), "product_name": p.get("name", ""),
                                "unit": p.get("base_unit") or b.get("unit") or rn.get("unit") or "",
                                "saldo_awal": awal, "masuk": masuk, "keluar": keluar, "pindah": _r(b.get("pindah")),
-                               "saldo_akhir": _r(awal + masuk - keluar),
+                               "ganti_varian": varian, "saldo_akhir": _r(awal + masuk - keluar + varian),
                                "roll_awal": int(rl.get("roll_awal") or 0), "roll_akhir": int(rl.get("roll_akhir") or 0),
                                "dalam_perjalanan": _r(rn.get("transit")), "saldo_buku": _r(b.get("buku")),
                                "saldo_roll": _r(rn.get("fisik")), "jumlah_mutasi": int(b.get("n") or 0)}
@@ -537,8 +555,8 @@ async def ringkasan(ctx: Any, f: Saringan) -> Dict[str, Any]:
         elif per == "lot":
             row["lot"], row["lot_label"] = k[2], labels.get(k[2], "")
         row["selisih_buku"] = _r(row["saldo_buku"] - row["saldo_roll"])
-        kosong = not any((row["saldo_awal"], row["masuk"], row["keluar"], row["pindah"], row["jumlah_mutasi"],
-                          row["dalam_perjalanan"], abs(row["selisih_buku"]) > AMBANG))
+        kosong = not any((row["saldo_awal"], row["masuk"], row["keluar"], row["pindah"], row["ganti_varian"],
+                          row["jumlah_mutasi"], row["dalam_perjalanan"], abs(row["selisih_buku"]) > AMBANG))
         if not kosong:
             rows.append(row)
     rows.sort(key=lambda r: (r["sku"] or r["product_name"] or r["product_id"], r.get("warehouse_name", ""),
@@ -562,7 +580,7 @@ _PROYEKSI = {"_id": 0, "id": 1, "timestamp": 1, "book_date": 1, "movement_type":
              "efek_saldo": 1, "qty_bertanda": 1, "unit": 1, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1,
              "roll_id": 1, "qty_rolls": 1, "lot": 1, "source_document": 1, "source_doc_type": 1, "source_doc_id": 1,
              "dari": 1, "ke": 1, "pelaku": 1, "from_owner_entity_id": 1, "to_owner_entity_id": 1, "type": 1,
-             "from_warehouse_id": 1, "to_warehouse_id": 1, "_li": 1, "lot_move_qty": 1}
+             "from_warehouse_id": 1, "to_warehouse_id": 1, "_li": 1, "lot_move_qty": 1, "from_sku": 1, "to_sku": 1}
 #: Field mentah yang dibutuhkan kait baris Pusat Export (`bentuk_ekspor`; proyeksi `hook_paths` di `export_registry`).
 FIELD_EKSPOR = ("book_date", "timestamp", "roll_id", "warehouse_id", "from_warehouse_id", "to_warehouse_id",
                 "dari", "ke", "source_document", "source_doc_type", "source_doc_id", "product_id", "movement_type",
@@ -657,12 +675,16 @@ async def _bentuk(docs: List[Dict[str, Any]], cross_entity: bool) -> List[Dict[s
         ref = source_doc_ref(d)
         sd = str(d.get("source_document") or "")
         p, wid = prods.get(d.get("product_id") or "") or {}, d.get("warehouse_id") or ""
+        gv = (d.get("movement_type") or "") == GANTI_VARIAN   # KODE Task 7 — satu peristiwa pindah varian (sepasang)
+        if gv:   # asal → tujuan = kode varian lama → baru (+ lot)
+            d["dari"] = " · ".join(x for x in (d.get("from_sku"), d.get("dari")) if x)
+            d["ke"] = " · ".join(x for x in (d.get("to_sku"), d.get("ke")) if x)
         out.append({
             # B-8: dua belahan pindah lot (lot asal & tujuan sama-sama cocok saringan) → id baris tetap unik
             "id": f"{d.get('id')}#masuk" if d.get("lot_move_qty") and d.get("_li") else d.get("id"),
             "timestamp": d.get("timestamp") or "", "tanggal": d["tanggal_buku"],
             "movement_type": d.get("movement_type") or d.get("type") or "", "label": d.get("label_jenis", ""),
-            "arah": d.get("arah"), "fisik": d.get("arah") != "non_fisik",
+            "arah": d.get("arah"), "fisik": d.get("arah") != "non_fisik", "ganti_varian": gv,
             "dokumen": "" if sd.startswith("putaway:") else d.get("source_document_label", "") if sd else "",
             "dokumen_hilang": bool(d.get("source_document_missing")),
             "dokumen_link": ({**link_of(ref["doc_type"], {"id": ref["doc_id"]}), **ref,
@@ -686,7 +708,7 @@ async def rincian(ctx: Any, f: Saringan, skip: int = 0, limit: int = 50) -> Dict
     q, peringatan = await _saring_baris(ctx, f)
     pipe: List[Dict[str, Any]] = [{"$match": q}, *tahap_arah(), *tahap_lot(f, "produk")]
     if f.arah:
-        pipe.append({"$match": {"arah": f.arah}})
+        pipe.append({"$match": _saring_arah(f.arah)})
     hit, docs = await asyncio.gather(
         db.inventory_movements.aggregate(pipe + [{"$count": "n"}], allowDiskUse=True).to_list(1),
         db.inventory_movements.aggregate(
@@ -720,9 +742,11 @@ async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
     for r in rows:
         berjalan = _r(berjalan + r["efek_saldo"])
         r["saldo_berjalan"] = berjalan
-    akhir = _r(awal + _r(buku.get("masuk")) - _r(buku.get("keluar")))
+    varian = _r(buku.get("varian"))
+    akhir = _r(awal + _r(buku.get("masuk")) - _r(buku.get("keluar")) + varian)
     p = nama[0].get(f.product_id) or {}
     seg = {"sku": p.get("sku", ""), "product_name": p.get("name", ""), "unit": p.get("base_unit") or "",
+           "ganti_varian": varian,
            "dalam_perjalanan": _r(roll.get("transit")), "saldo_buku": _r(buku.get("buku")),
            "saldo_roll": _r(roll.get("fisik"))}
     seg["selisih_buku"] = _r(seg["saldo_buku"] - seg["saldo_roll"])
@@ -746,7 +770,8 @@ async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
 _KOLOM_XLSX = (("sku", "SKU"), ("product_name", "Produk"), ("warehouse_name", "Gudang"), ("lot", "Lot"),
                ("lot_label", "Lot label/Excel"),
                ("unit", "Satuan"), ("saldo_awal", "Saldo awal"), ("masuk", "Masuk"), ("keluar", "Keluar"),
-               ("pindah", "Pindah (tidak mengubah saldo)"), ("saldo_akhir", "Saldo akhir"),
+               ("pindah", "Pindah (tidak mengubah saldo)"),
+               ("ganti_varian", "Ganti varian grade (stok gudang tetap)"), ("saldo_akhir", "Saldo akhir"),
                ("roll_awal", "Roll awal"), ("roll_akhir", "Roll akhir"), ("dalam_perjalanan", "Dalam perjalanan"),
                ("selisih_buku", "Selisih buku"))
 

@@ -5,7 +5,8 @@
  *  · Saringan: periode (tanggal buku WIB, bawaan bulan berjalan), produk, lot, arah, jenis (katalog server), ringkasan
  *    per produk/gudang/lot. Gudang & kata cari (nomor roll / dokumen / lot) = bilah atas layar Stok. PT & lokasi kerja
  *    mengikuti bilah atas aplikasi (server: `entity_ctx` + `location_view`).
- *  · Ringkasan: saldo awal, masuk, keluar, saldo akhir (qty & roll), dalam perjalanan, selisih buku. Klik baris →
+ *  · Ringkasan: saldo awal, masuk, keluar, ganti varian grade (KODE Task 7 — pindah varian: saldo produk berpindah,
+ *    stok gudang tetap; bukan masuk/keluar), saldo akhir (qty & roll), dalam perjalanan, selisih buku. Klik baris →
  *    Kartu Stok (`StockCardPanel`) segmen itu.
  *  · Peringatan server (`SELISIH_BUKU`, `JENIS_TAK_DIKENAL`, …) tampil sebagai pita — angka tidak disembunyikan.
  *  · Rincian berhalaman di server ("Muat berikutnya" = `skip`), terbaru dulu: waktu, jenis, dokumen (pratinjau), roll,
@@ -99,7 +100,7 @@ function saveBlob(blob, name) {
 function SummaryTable({ data, loading, error, onRetry, per, selected, onSelect }) {
   const rows = data?.rows || [];
   const kind = listStateKind({ loading, error, count: rows.length });
-  const cols = 9 + (per === "gudang" || per === "lot" ? 1 : 0);
+  const cols = 10 + (per === "gudang" || per === "lot" ? 1 : 0);
   return (
     <div className="overflow-x-auto rounded-xl border border-kn-divider bg-white" data-testid="mutasi-ringkasan">
       <table className="data-table">
@@ -112,6 +113,7 @@ function SummaryTable({ data, loading, error, onRetry, per, selected, onSelect }
             <th className="text-right">Masuk</th>
             <th className="text-right">Keluar</th>
             <th className="text-right" title="Pindah rak/potong — tidak mengubah saldo">Pindah</th>
+            <th className="text-right" title="Roll pindah ke/dari varian grade lain (ganti grade) — stok gudang tetap">Ganti varian</th>
             <th className="text-right">Saldo akhir</th>
             <th className="text-right" title="Barang di jalan (roll berstatus transit) — tidak termasuk saldo">Dalam perjalanan</th>
             <th className="text-right" title="Saldo menurut seluruh mutasi dikurangi roll fisik sekarang">Selisih buku</th>
@@ -138,6 +140,7 @@ function SummaryTable({ data, loading, error, onRetry, per, selected, onSelect }
                 <td className="qty text-right text-kn-success-text">{signed(r.masuk)}</td>
                 <td className="qty text-right text-kn-danger-text">{r.keluar ? `−${formatQty(r.keluar)}` : "0"}</td>
                 <td className="qty text-right text-kn-text-2">{formatQty(r.pindah)}</td>
+                <td className="qty text-right text-kn-text-2" data-testid={`mutasi-ringkasan-varian-${i}`}>{signed(r.ganti_varian || 0)}</td>
                 <td className="qty text-right font-semibold" data-testid={`mutasi-ringkasan-akhir-${i}`}>
                   <QtyDual rolls={r.roll_akhir} measure={r.saldo_akhir} unit={r.unit} />
                 </td>
@@ -180,7 +183,7 @@ function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, on
           {kind && <EmptyState asRow colSpan={7} kind={kind} what="mutasi" error={error} onRetry={onRetry}
             onReset={onReset} icon={History} testId="mutasi-rincian-state" />}
           {rows.map((m) => {
-            const tone = movTone(m.arah || types[m.movement_type]?.arah);
+            const tone = movTone(m.ganti_varian ? "pindah" : (m.arah || types[m.movement_type]?.arah));
             const lot = m.lot ? `lot ${teksLot(m.lot, m.lot_label)}` : "";
             return (
               <tr key={m.id} data-testid={`mutasi-row-${m.id}`}>
@@ -195,6 +198,8 @@ function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, on
                     {m.label}
                   </span>
                   {!m.fisik && <p className="text-fs-12 text-kn-text-2">tidak mengubah saldo</p>}
+                  {m.ganti_varian && <p className="text-fs-12 text-kn-text-2" data-testid={`mutasi-row-varian-${m.id}`}>
+                    pindah varian grade — stok gudang tetap</p>}
                   <CounterpartyBadge movement={m} className="mt-0.5" />
                 </td>
                 <td data-testid={`mutasi-row-dok-${m.id}`}>

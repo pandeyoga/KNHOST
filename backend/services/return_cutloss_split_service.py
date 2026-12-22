@@ -291,6 +291,11 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
         split.update(good_to_stock=True, source="qc2")
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id},
                                       {"$set": {"cutloss.$.split": split, "updated_at": now_iso()}})
+    # KODE Task 7 (P-13) — potongan yang masuk stok ber-grade lain dari grade kode produknya pindah ke varian grade-nya
+    # (mode kait; potongan karantina/dibuang/habis tidak dipindah — `grade_variant_service.periksa`).
+    from services import grade_variant_service as _gvs
+    await _gvs.selaraskan_roll([pc["roll_id"] for pc in out if pc.get("roll_id")], actor=actor,
+                               reason=f"Pecah cutloss retur {num}", source="quarantine_release")
     if good_to_stock:   # RQC-T8 — nilai potongan SESUDAH semua potongan tertulis (bisa diulang bila gagal)
         return await post_split_values(ret, ctl_id, actor)
     return split

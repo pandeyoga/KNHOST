@@ -8,8 +8,9 @@ tetap menulis grade non-A).
 Satu pintu (`pindah_varian_grade`, dan bagian yang SAMA di dalam tulisan grade `grade_service.set_roll_grade`):
   PERIKSA  (`periksa`, tanpa tulisan) roll ada di gudang (`STATUS_PINDAH`) dan tidak dipegang dokumen (cadangan
            SO/DO/transfer/makloon, perpindahan) → 409 `GRADE_ROLL_DIPEGANG` "lepaskan cadangan dulu"; varian saudara
-           (induk sama, warna & nomor warna sama, grade target) nonaktif → 409 `VARIAN_GRADE_NONAKTIF`; induk format
-           lama tanpa varian grade target → 409 `VARIAN_GRADE_BELUM_ADA`. Roll yang menunggu keputusan QC kedatangan /
+           (induk sama, warna & nomor warna sama, grade target) nonaktif → 409 `VARIAN_GRADE_NONAKTIF`. Induk FORMAT
+           LAMA tanpa varian grade target (atau induk berkode baru yang diarsipkan) → perilaku lama untuk roll itu (tidak
+           pindah, tidak ditolak; label menulis grade-nya). Roll yang menunggu keputusan QC kedatangan /
            karantina TIDAK dipindah di pintu grade: grade finalnya diputus QC → `selaraskan_roll` dari keputusan QC
            (pola `bs_regrade.kait_grade` / `kait_qc`).
   SIAPKAN  (`siapkan`) varian saudara dicari; belum ada (induk berkode baru) → dibuat lewat jalur pembuat varian
@@ -173,7 +174,7 @@ async def periksa(roll: Dict[str, Any], grade: Any) -> Optional[Dict[str, Any]]:
     dengan grade kode, roll karung, atau menunggu keputusan QC). Selain itu `{prod, tpl, grade, saudara}` (`saudara`
     None = varian akan dibuat). Ditolak → HTTPException 409 (lihat docstring modul)."""
     g = _g(grade)
-    if not g or roll.get("bentuk") == "karung":
+    if not g or roll.get("bentuk") == "karung" or float(roll.get("length_remaining") or 0) <= 0:
         return None
     prod = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0})
     if not prod:
@@ -185,14 +186,12 @@ async def periksa(roll: Dict[str, Any], grade: Any) -> Optional[Dict[str, Any]]:
     await _periksa_roll(roll)
     from services.product_template_service import induk_kode_baru
     sib = await _cari_saudara(prod, tpl, g)
-    if sib is None and not (tpl and induk_kode_baru(tpl)):
-        raise _galat(409, "VARIAN_GRADE_BELUM_ADA", (
-            f"Varian grade {g} untuk {prod.get('sku')} belum ada — buat dulu lewat Generate varian di induk "
-            f"{(tpl or {}).get('name') or ''}, lalu ubah grade roll ini.".replace("  ", " ")))
-    if sib is None and (tpl or {}).get("status", "active") != "active":
-        raise _galat(409, "VARIAN_GRADE_BELUM_ADA", (
-            f"Varian grade {g} untuk {prod.get('sku')} belum ada dan induk {tpl.get('sku_prefix') or ''} sudah "
-            "diarsipkan — varian baru tidak bisa dibuat."))
+    if sib is None and not (tpl and induk_kode_baru(tpl) and tpl.get("status", "active") == "active"):
+        # Ruling pengendali (22 Des): induk FORMAT LAMA tanpa varian grade target (produksi masih format lama sampai
+        # ganti kode) — dan induk berkode baru yang sudah diarsipkan (varian tidak bisa dibuat) — TIDAK ditolak:
+        # perilaku lama untuk roll ini (grade per roll, tetap di variannya; label tetap menulis grade-nya karena kodenya
+        # membawa grade lain). Menolak di sini memblokir QC / Ubah data grade.
+        return None
     if sib is not None and not _aktif(sib):
         raise _galat(409, "VARIAN_GRADE_NONAKTIF", (
             f"Varian {sib.get('sku')} (grade {g}) nonaktif — aktifkan dulu di Data SKU, baru ubah grade roll ini."))
@@ -509,7 +508,8 @@ async def _langkah(roll: Dict[str, Any], op: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def ringkas(op: Dict[str, Any], label: bool) -> Dict[str, Any]:
-    return {"op_id": op["id"], "product_id_before": op["dari"], "product_id": op["ke"], "kode_lama": op["kode_lama"],
+    return {"op_id": op["id"], "roll_id": op["roll_id"], "product_id_before": op["dari"], "product_id": op["ke"],
+            "kode_lama": op["kode_lama"],
             "kode_baru": op["kode_baru"], "grade": op["grade"], "varian_dibuat": bool(op.get("varian_dibuat")),
             "label_perlu_cetak_ulang": label, "pesan": pesan(op, label)}
 

@@ -81,8 +81,12 @@ MOVEMENT_TYPES: Dict[str, Dict[str, Any]] = {
     "cycle_count_write_off": _j("Opname: Roll Dihapus", K),
     "cycle_count_relocation": _j("Opname: Pindah Lokasi", P),
     "roll_correction": _j("Koreksi Data Roll", None),                     # ADAPTASI (±/0)
-    # KODE Task 7 (P-13) — ganti grade roll = pindah varian: SEPASANG baris (−qty produk lama, +qty produk baru, id
-    # `mov_<op>_keluar|masuk`); barang tidak bergerak, saldo PER PRODUK yang berpindah (pola alih kepemilikan).
+    # KODE Task 7 (P-13; ruling pengendali 22 Des: pasangan ± diterima) — ganti grade roll = pindah varian: SATU
+    # peristiwa ditulis SEPASANG baris (−qty produk lama, +qty produk baru, id `mov_<op>_keluar|masuk`, dokumen sama,
+    # `qty_rolls` −1/+1). Barang tidak bergerak; saldo PER PRODUK yang berpindah (pola alih kepemilikan) sehingga
+    # pemeriksaan diri laporan mutasi (`SELISIH_BUKU`) tetap cocok dengan roll. Laporan Mutasi TIDAK menghitungnya
+    # sebagai masuk/keluar gudang: kolom tersendiri `ganti_varian` (Σ satu gudang = 0), baris rincian bertanda
+    # `ganti_varian` ("pindah varian grade — stok gudang tetap") — `movement_report_service.GANTI_VARIAN`.
     "ganti_varian_grade": _j("Ganti Varian Grade", None),
     # ── QC & mutu (status di dalam gudang) ────────────────────────────────────────────────────────────────────
     "qc_accept": _j("Diterima QC", N),
