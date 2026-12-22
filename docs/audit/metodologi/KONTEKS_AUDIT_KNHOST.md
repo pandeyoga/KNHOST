@@ -227,6 +227,32 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
 4. Pasang pemeriksaan otomatis yang menolak warna heksa dan ukuran huruf bebas yang baru (ratchet: jumlah lama hanya boleh turun).
 5. Pindahkan layar per gelombang, dimulai dari layar yang paling sering dipakai.
 
+### UI-P05 · Redundan, tidak konsisten, seperti belum selesai (contoh: layar Retur)
+
+**Masukan pemilik, 22 Des:**
+
+> redudansi, tidak konsisten dan seperti tidak selesai
+
+**Bukti:** `masukan-ui/UI-P05_retur-redundan.png`, layar Retur › Retur Pelanggan. Layarnya `features/sales/SalesReturns.jsx`, di hub `returns-hub`.
+
+| # | Yang terlihat | Letak kode | Akar |
+|---|---|---|---|
+| a | **Tiga nama untuk satu layar:** bilah atas "Retur Pelanggan & Barang Sisa", tab "Retur Pelanggan", kepala halaman "Retur & Barang Sisa". | `config/navMeta.js:37`; `config/hubTabs.js`; `SalesReturns.jsx:292` (`PageHeader`) | Judul ditulis di tiga tempat tanpa satu sumber (perluasan UI-P03a) |
+| b | **Tab berada di atas judul halaman.** Di layar Tugas Saya, tab ada di bawah judul. | `AppViewRouter.jsx:143` merender `HubTabs` *sebelum* isi layar, lalu layar merender `PageHeader` sendiri | Dua sistem tab: `HubTabs` di 38 hub dirender di atas, `PageTabs` di dalam layar dirender di bawah judul. Urutannya terbalik antarlayar. |
+| c | Remah roti "BERANDA › RETUR › RETUR PELANGGAN" tertimpa judul bilah atas. | bilah atas aplikasi | Contoh kedua sesudah UI-P03b, jadi kemungkinan besar berlaku umum |
+| d | **Kartu angka berlabel HURUF BESAR dengan ikon polos.** Tiga kartu besar hanya berisi "0". | `MetricRow` di `components/ListPageParts.jsx:78` (gaya `.metric-card`) | sama dengan UI-P01. Kartu tetap tampil besar walau semua angka nol. |
+| e | **Bilah saring tidak seragam:** kotak cari abu tanpa bingkai; "Semua lini" berhuruf abu, sedangkan "Semua status (0)" dan "Semua tipe" berhuruf hitam; lebar ketiganya berbeda; teks "0 retur" mengambang di ujung. | `SalesReturns.jsx:326–333`: `KNSelect` diberi timpaan gaya `!h-auto !w-auto … !px-2 !py-1.5` | Kotak pilihan diberi gaya ulang per layar: **62 dari 971** pemakaian `KNSelect` menimpa gayanya dengan `!`. Perluasan UI-P03e. |
+| f | Tampilan kosong berbingkai putus-putus dengan paragraf panjang di tengah. Bentuknya berbeda dari layar Tugas Saya (teks polos). | `SalesReturns.jsx` | Tidak ada satu pola tampilan kosong (UI-P03f) |
+
+**Akar bersama:** sama dengan UI-P03 (belum ada kerangka halaman baku), ditambah dua sistem tab dengan urutan berbeda dan kontrol yang digaya ulang per layar.
+
+**Arah perbaikan (usulan):**
+1. Satu sumber judul per layar.
+2. Satu tempat tab: hub dan sub-tab dirender di posisi yang sama terhadap judul.
+3. Bilah saring baku tanpa timpaan gaya per layar, dengan jumlah hasil di tempat tetap.
+4. Kartu angka hanya tampil bila ada yang perlu dilihat, atau dibuat ringkas.
+5. Satu pola tampilan kosong.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
