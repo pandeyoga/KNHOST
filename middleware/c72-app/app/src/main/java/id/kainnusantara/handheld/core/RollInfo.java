@@ -150,6 +150,33 @@ public final class RollInfo {
     /** Tombol Cetak ulang label: izin {@code wms.print} dan roll bertag aktif (cetak tag baru lewat Cetak &amp; Verifikasi). */
     public boolean reprintAllowed() { return canReprint && tagged(); }
 
+    /**
+     * 0.5.1-lab (ERP KODE Task 8, ruling R-T8a, 22 Des 2026): Cetak ulang label = label RFID BARU dengan tag (EPC) BARU —
+     * ERP menulis EPC baru ke chip dan memensiunkan tag lama (label teks saja di stok berchip = chip kosong → bacaan nyasar).
+     * Kontrak API tidak berubah; teks staf wajib menyuruh mencabut label lama (dulu: "Tag di roll tetap sama").
+     */
+    public static final String REPRINT_NEW_TAG =
+            "Label baru dengan tag (EPC) baru dicetak — cabut label lama dari roll, lalu tempel label baru.";
+
+    /** Isi konfirmasi "Cetak ulang label?" (tombol kaki layar Info roll). */
+    public static String reprintConfirmText(String rollNo) {
+        return "Label roll " + rollNo + " dicetak ulang di printer gudang roll. " + REPRINT_NEW_TAG
+                + " Tag lama tidak berlaku lagi.";
+    }
+
+    /** Isi tawaran cetak ulang sesudah Ubah data tersimpan (label tidak lagi sesuai data baru). */
+    public static String reprintOfferText(String head) {
+        return head + "\n\nLabel di roll sudah tidak sesuai data baru (qty, lot, atau grade). Cetak ulang label sekarang?\n\n"
+                + REPRINT_NEW_TAG;
+    }
+
+    /** Kabar sesudah ERP menerima cetak ulang ({@code replay} = kiriman ulang yang sudah tercatat, tidak dicetak dua kali). */
+    public static String reprintDoneText(String rollNo, String jobNumber, boolean replay) {
+        String job = jobNumber == null || jobNumber.isEmpty() ? "" : " (" + jobNumber + ")";
+        return (replay ? "Label roll " + rollNo + " sudah terkirim ke printer tadi" + job + " — tidak dicetak dua kali."
+                : "Label roll " + rollNo + " dikirim ke printer" + job + ".") + " " + REPRINT_NEW_TAG;
+    }
+
     /** Status roll termasuk {@code aturan_koreksi.status_boleh} (tanpa aturan dari server → server yang memeriksa). */
     public boolean statusEditable() { return allowedStatuses.isEmpty() || allowedStatuses.contains(status); }
 

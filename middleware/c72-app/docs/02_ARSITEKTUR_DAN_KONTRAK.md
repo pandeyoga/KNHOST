@@ -198,7 +198,8 @@ ulang tidak membuat job ganda) → **200** `{status: "applied", job_id, job_numb
 → 400 berpesan (cetak tag lewat Cetak & Verifikasi). **KODE Task 8 (server, kontrak sama):** job = ganti tag (`rfid_tag`,
 source `retag`, EPC baru; tag lama pensiun saat job dibuat) → muncul sebagai tugas "Cek label cetak"; roll yang tagnya
 masih di antrean/tinjauan cetak atau sedang dipindah → 409 berpesan. Teks konfirmasi APK 0.5.0-lab "Tag di roll tetap
-sama" kini TIDAK tepat — staf wajib mencabut label lama (perbaiki di APK berikutnya).
+sama" tidak tepat lagi — **diperbaiki di 0.5.1-lab** ("Label baru dengan tag (EPC) baru dicetak — cabut label lama dari roll,
+lalu tempel label baru."; `core/RollInfo.reprint*Text`, uji host `RollInfoTest`).
 
 **Klien C5 0.5.0-lab** (`RollInfoActivity`, `RollEditActivity`; logika host-teruji `core/RollInfo`, `core/RollEditForm`,
 `core/NearestTag`, `core/ReprintKeys`, `ErrorPolicy.staffText`): Info dibuka dari ubin Beranda *Info roll* (tahan picu → tag
