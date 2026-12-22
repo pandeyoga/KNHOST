@@ -1,0 +1,137 @@
+keadaan unik 346 | layar unik 185
+
+### KEPALA TABEL (ukuran/tebal/huruf/warna): 5 rupa · 122 tampil · di 72 layar
+    36 layar    59x  12px/700/BESAR/#1f1f25   mis. ar-aging, cash-management, collection-worklist
+    34 layar    58x  12px/700/BESAR/#6b6b73   mis. approval-inbox, bank-recon-rules, bank-reconciliation
+     2 layar     2x  12px/500/BESAR/#6b6b73   mis. interco-returns, interco-transactions
+     1 layar     2x  12px/700/BESAR/#8e8e93   mis. contra-bons
+     1 layar     1x  10px/700/BESAR/#6b6b73   mis. operations
+
+### KEPALA TABEL + jarak: 12 rupa · 122 tampil · di 72 layar
+    36 layar    59x  12px/700/BESAR/#1f1f25 9x12   mis. ar-aging, cash-management, collection-worklist
+    22 layar    29x  12px/700/BESAR/#6b6b73 8x12   mis. bank-recon-rules, bank-reconciliation, bi-finance
+     4 layar     9x  12px/700/BESAR/#6b6b73 6x8   mis. domain-registry, goods-receipts, md-uoms
+     3 layar    10x  12px/700/BESAR/#6b6b73 6x12   mis. approval-inbox, chart-of-accounts, customers-movement
+
+### BARIS TABEL (ukuran huruf + jarak): 15 rupa · 111 tampil · di 64 layar
+    33 layar    52x  12.5px 9x12   mis. ar-aging, cash-management, collection-worklist
+    15 layar    23x  12px 8x12   mis. approval-inbox, bank-recon-rules, bi-finance
+     7 layar     9x  12px 6x12   mis. cashflow-forecast, customers-movement, finance-desk-pantau
+     3 layar     3x  11px 8x12   mis. cs-price-list, general-ledger, pricelist
+     3 layar     3x  11px 9x12   mis. entity-masters, expense-categories, md-categories
+     2 layar     7x  11.5px 6x8   mis. domain-registry, md-uoms
+     1 layar     1x  11px 6x10   mis. inventory-lots
+     1 layar     5x  12.5px 10x4   mis. inventory-board
+     1 layar     1x  12px 6x20   mis. financial-statements
+     1 layar     1x  12px 6x24   mis. financial-statements
+tabel tanpa kepala kolom: 3 dari 125
+
+### KARTU ANGKA: 41 rupa · 669 tampil · di 84 layar
+    24 layar   137x  label 12/600/BESAR · angka 20/700 · ikon polos · label atas   mis. admin-home, ap-by-supplier, ar-aging
+    13 layar   112x  label 11/700/BESAR · angka 17/700 · ikon berlatar · label atas   mis. bank-accounts, budget, cashflow-forecast
+     6 layar    39x  label 12/600/BESAR · angka 20/700 · ikon tanpa · label atas   mis. amendments, designer-kpi, hr-attendance
+     4 layar    31x  label 10/700/BESAR · angka 17/700 · ikon berlatar · label atas   mis. cs-price-list, customers-crm, pricelist
+     4 layar    27x  label 12/600/biasa · angka 19/700 · ikon berlatar · label atas   mis. cs-rfid-gate, cs-rfid-lokasi, cs-rfid-tags
+     3 layar    17x  label 10/700/BESAR · angka 18/700 · ikon berlatar · label atas   mis. color-library, cs-pajak, orders
+     3 layar    52x  label 10.5/700/BESAR · angka 15/700 · ikon tanpa · label atas   mis. design-requests, rnd-revalidation, rnd-samples
+     3 layar    42x  label 12/700/BESAR · angka 19/700 · ikon tanpa · label atas   mis. bank-reconciliation, contra-bons, finance-cases
+     3 layar    12x  label 10/700/BESAR · angka 15/700 · ikon tanpa · label atas   mis. designer-kpi, sample-orders, scheduler
+     2 layar    10x  label 12/600/biasa · angka 24/700 · ikon berlatar · label atas   mis. admin-home, reports
+     2 layar     6x  label 12/600/BESAR · angka 20/700 · ikon berlatar · label atas   mis. reports, sales
+     2 layar     9x  label 10/700/BESAR · angka 18/700 · ikon tanpa · label atas   mis. logistics, mkt-analytics
+     2 layar    15x  label 10.5/600/BESAR · angka 18/700 · ikon tanpa · label atas   mis. collection-worklist, hr-visits
+     2 layar    12x  label 12/600/biasa · angka 22/700 · ikon berlatar · label atas   mis. cs-bi-hrd, cs-stock-analytics
+
+### TAB tidak aktif: 4 rupa · 1857 tampil · di 178 layar
+   165 layar  1097x  13px/700/garis warna #6b6b73 [hub]   mis. admin, amendment-reasons, amendments
+    60 layar   728x  13px/500/garis warna #0b0b0f   mis. admin, approval-inbox, bank-recon-rules
+     1 layar    30x  12px/600/kotak warna #3c3c43   mis. tanya-kn
+     1 layar     2x  13px/500/pil warna #0b0b0f   mis. scheduler
+
+### LENCANA (tanpa warna): 37 rupa · 2691 tampil · di 92 layar
+    31 layar   648x  12px/700/biasa/bulat/tanpa   mis. ar-aging, collection-worklist, cs-price-list
+    21 layar   402x  12px/600/biasa/bulat/ikon   mis. approval-rules, bank-accounts, chart-of-accounts
+    14 layar   533x  12px/600/biasa/bulat/tanpa   mis. approval-rules, incentive-scheme, permission-matrix
+    12 layar    97x  12px/700/biasa/bulat/ikon   mis. collection-worklist, credit-overrides, cs-pajak
+     7 layar   100x  12px/500/biasa/bulat/tanpa   mis. finance-desk, finance-desk-pantau, md-desk
+     5 layar    67x  9px/700/biasa/kotak4/tanpa   mis. cs-price-list, entity-masters, expense-categories
+     5 layar    36x  11px/600/biasa/kotak4/tanpa   mis. cs-kpi, entity-masters, expense-categories
+     4 layar   121x  10px/700/biasa/kotak4/tanpa   mis. color-library, cs-pajak, general-ledger
+     3 layar    30x  10px/600/biasa/bulat/tanpa   mis. approval-inbox, operations, sales
+     3 layar    14x  11px/700/biasa/kotak4/tanpa   mis. md-warehouses, profitability, settings-pt-profile
+     3 layar   118x  11px/600/biasa/bulat/ikon   mis. cs-stock-analytics, financial-statements, hr-live-tracking
+     3 layar     3x  9.5px/600/biasa/kotak4/tanpa   mis. purchasing, settings-cfg-rnd, settings-role-check
+
+### LENCANA jenis: 3 rupa · 2691 tampil · di 92 layar
+    71 layar  1982x  lain   mis. admin-home, approval-inbox, approval-rules
+    33 layar   514x  status-pill   mis. ar-aging, collection-worklist, credit-overrides
+     9 layar   195x  kn-badge   mis. bank-accounts, chart-of-accounts, goods-receipts
+kombinasi warna lencana: 62
+
+### TOMBOL (tinggi/huruf/tebal/sudut): 55 rupa · 1652 tampil · di 172 layar
+    83 layar   135x  t36/13px/700/r10   mis. admin, amendment-reasons, bank-accounts
+    75 layar   195x  t36/13px/600/r10   mis. admin, admin-home, amendment-reasons
+    63 layar   231x  t32/12px/600/r10   mis. ap-by-supplier, approval-rules, bank-accounts
+    33 layar   222x  t28/12px/600/r8   mis. amendment-reasons, cash-management, collection-worklist
+    19 layar    39x  t32/12px/700/r10   mis. cs-pajak, expense-vendors, fixed-assets
+    15 layar    46x  t36/13px/400/r10   mis. bank-reconciliation, consolidation, financial-statements
+    12 layar    81x  t28/12px/600/r99   mis. designer-kpi, export-center, pdf-templates
+    10 layar    76x  t30/13px/600/r10   mis. cs-rfid-gate, cs-rfid-tags, designer-kpi
+     8 layar    22x  t32/13px/700/r10   mis. client-dataset-import, grade-master, hr-leave
+     7 layar    15x  t34/13px/600/r10   mis. client-dataset-import, design-requests, designer-kpi
+
+### TOMBOL UTAMA berwarna: 19 rupa · 306 tampil · di 117 layar
+    83 layar   135x  t36/13px/700/r10 #0058cc   mis. admin, amendment-reasons, bank-accounts
+    19 layar    39x  t32/12px/700/r10 #0058cc   mis. cs-pajak, expense-vendors, fixed-assets
+    17 layar    35x  t28/12px/600/r8 #0058cc   mis. customers-crm, customers-master, customers-movement
+     8 layar    22x  t32/13px/700/r10 #0058cc   mis. client-dataset-import, grade-master, hr-leave
+     3 layar     5x  t25/11px/600/r12 #007aff   mis. md-warehouses, settings-accounts, settings-pt-profile
+     2 layar    13x  t25/11px/700/r10 #0058cc   mis. logistics, md-uoms
+     2 layar    26x  t30/12px/600/r14 #0058cc   mis. cs-rfid-tags, wms-locations
+     2 layar     2x  t24/12px/600/r99 #0058cc   mis. keep-pending, sales-admin-desk
+     2 layar     2x  t30/12px/700/r10 #0058cc   mis. inventory-lots, operations
+     1 layar    13x  t28/13px/700/r10 #0058cc   mis. sales
+
+### ISIAN: 36 rupa · 1480 tampil · di 159 layar
+    89 layar   587x  t36/13px/r10/latar #ffffff/bingkai #8a8a8e   mis. admin, amendment-reasons, amendments
+    73 layar   130x  t36/13px/r10/latar #f5f5f7/bingkai #e5e5ea   mis. amendment-reasons, ap-by-supplier, approval-inbox
+    26 layar    60x  t34/14px/r14/latar #ffffff/bingkai #8a8a8e   mis. ap-by-supplier, chart-of-accounts, design-requests
+    10 layar    28x  t36/13px/r10/latar #ffffff/bingkai #d6d7dc   mis. admin, contra-bons, document-center
+    10 layar    52x  t30/13px/r10/latar #ffffff/bingkai #8a8a8e   mis. amendment-reasons, cs-rfid-gate, cs-rfid-lokasi
+    10 layar    10x  t41/14px/r10/latar #ffffff/bingkai #e5e5ea   mis. return-policies, settings-cfg-approval, settings-cfg-finance
+     9 layar    11x  t32/13px/r14/latar #ffffff/bingkai #8a8a8e   mis. chart-of-accounts, incentive-sheets, interco-transactions
+     8 layar    11x  t34/13px/r10/latar #ffffff/bingkai #8a8a8e   mis. bi-finance, budget, closing
+     6 layar    19x  t32/12px/r14/latar #ffffff/bingkai #8a8a8e   mis. finance-desk, finance-desk-pantau, md-desk
+     6 layar    26x  t32/14px/r14/latar #ffffff/bingkai #8a8a8e   mis. finance-desk, finance-desk-pantau, md-desk
+     6 layar    11x  t28/12px/r10/latar #ffffff/bingkai #8a8a8e   mis. ar-aging, cs-stock-analytics, inventory-lots
+     4 layar    10x  t31/11.5px/r10/latar #ffffff/bingkai #8a8a8e   mis. design-requests, designer-kpi, rnd-revalidation
+
+### KOTAK CARI: 15 rupa · 230 tampil · di 129 layar
+    73 layar   129x  t36/13px/r10/latar #f5f5f7/bingkai #e5e5ea   mis. amendment-reasons, ap-by-supplier, approval-inbox
+    17 layar    33x  t36/13px/r10/latar #ffffff/bingkai #8a8a8e   mis. amendments, color-library, customers-crm
+    10 layar    10x  t41/14px/r10/latar #ffffff/bingkai #e5e5ea   mis. return-policies, settings-cfg-approval, settings-cfg-finance
+     6 layar    18x  t32/12px/r14/latar #ffffff/bingkai #8a8a8e   mis. finance-desk, finance-desk-pantau, md-desk
+     6 layar     7x  t28/12px/r10/latar #ffffff/bingkai #8a8a8e   mis. ar-aging, cs-stock-analytics, inventory-lots
+     4 layar    10x  t31/11.5px/r10/latar #ffffff/bingkai #8a8a8e   mis. design-requests, designer-kpi, rnd-revalidation
+
+### KOTAK PILIH: 17 rupa · 690 tampil · di 123 layar
+    82 layar   515x  t36/13px/r10/latar #ffffff/bingkai #8a8a8e   mis. admin, amendments, approval-rules
+    26 layar    60x  t34/14px/r14/latar #ffffff/bingkai #8a8a8e   mis. ap-by-supplier, chart-of-accounts, design-requests
+     9 layar    11x  t32/13px/r14/latar #ffffff/bingkai #8a8a8e   mis. chart-of-accounts, incentive-sheets, interco-transactions
+     8 layar    21x  t30/13px/r10/latar #ffffff/bingkai #8a8a8e   mis. cs-rfid-gate, cs-rfid-lokasi, cs-rfid-tags
+     6 layar    26x  t32/14px/r14/latar #ffffff/bingkai #8a8a8e   mis. finance-desk, finance-desk-pantau, md-desk
+     6 layar     8x  t34/13px/r10/latar #ffffff/bingkai #8a8a8e   mis. bi-finance, budget, closing
+     3 layar    12x  t36/11px/r10/latar #ffffff/bingkai #8a8a8e   mis. md-uoms, orders, stock-buckets
+     2 layar     2x  t36/13px/r10/latar #ffffff/bingkai #d6d7dc   mis. reorder, supplier-items
+
+### KEADAAN KOSONG: 33 rupa · 461 tampil · di 113 layar
+    49 layar   160x  16/400/start/teks polos   mis. amendments, approval-inbox, budget
+    27 layar    55x  12/400/center/teks polos   mis. approval-inbox, blanket-po, cash-holdings
+    23 layar    39x  13/400/center/teks polos   mis. cash-counts, cash-management, cs-pajak
+    20 layar    41x  12/400/start/teks polos   mis. client-dataset-import, cs-rfid-lokasi, cs-rfid-tags
+    13 layar    24x  11/400/start/teks polos   mis. bank-reconciliation, cs-bi-hrd, domain-registry
+    12 layar    33x  14/600/center/EmptyState   mis. ap-by-supplier, cs-rfid-gate, cs-rfid-lokasi
+     9 layar    25x  12/600/center/teks polos   mis. amendments, approval-inbox, budget
+     7 layar     9x  13/400/start/teks polos   mis. admin-home, incentive-setup, kas-per-rekening
+     7 layar     7x  13/600/center/EmptyState   mis. makloon-claims, makloon-wip, makloon-yield-rules
+     4 layar     5x  10.5/400/start/teks polos   mis. hr-my-profile, logistics, mkt-analytics

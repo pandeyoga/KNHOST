@@ -1,0 +1,29 @@
+layar unik 185 keadaan 346 belum siap 8
+judul ditulis lagi di isi: 45 | di antaranya namanya berbeda: 27 | tanpa kepala halaman di isi: 139
+    ('returns', 'Retur Pelanggan & Barang Sisa', 'Retur & Barang Sisa')
+    ('interco-returns', 'Retur Antar-PT · Keluar & Masuk', 'Retur Antar-PT')
+    ('todo-tasks', 'Tugas Saya · tugas manual & berulang', 'Tugas Saya')
+    ('makloon-claims', 'Klaim Selisih Makloon · Persetujuan & Skor Mitra', 'Klaim Selisih Makloon')
+    ('goods-receipts', 'Barang Masuk · Surat Jalan, OCR & Hitung Fisik', 'Barang Masuk')
+    ('logistics', 'Pengiriman & Pelacakan · Ekspedisi, Armada Sendiri, Foto Muat & POD', 'Pengiriman')
+    ('uang-muka-pemasok', 'Pindah Saldo Uang Muka Pemasok · Pisah dari Uang Muka Karyawan', 'Pindah saldo uang muka pemasok')
+    ('my-sales', 'Penjualan Saya · pesanan, retur & outstanding', 'Penjualan Saya')
+judul bilah atas terpotong: 69
+tab hub ada: 165 | tab hub + tab tingkat dua: 49
+tab membungkus >1 baris: hub [] | dalam layar ['my-approvals', 'payment-plans', 'hr-attendance', 'po-board', 'hr-leave']
+pita PT: 29 tanpa nominal Rp: ['todo-tasks', 'store-credit', 'cash-holdings', 'hr-pay-components', 'sales-performance', 'fund-transfers', 'gr-ir', 'cash-advances', 'incentive-sheets', 'hr-holidays', 'cash-counts']
+isi berhenti <45% tinggi layar: 18 ['sample-admin-desk', 'todo-tasks', 'process-recipes', 'escalations', 'bank-recon-rules', 'settings-attendance-devices', 'price-corrections', 'mkt-accounts', 'makloon-estimate', 'fund-transfers', 'return-manifests', 'makloon-yield-rules', 'hr-attendance-setup', 'return-claims', 'incentive-sheets', 'settings-receiving-ocr', 'hr-overtime', 'cash-counts']
+id mentah: {'admin': ['PICK-B973AD'], 'settings-config': ['emp_f216ad58845d', 'emp_59d0d5ad6d4c'], 'doc-trace': ['pyp_8c1eb7d559ee', 'PICK-B973AD']}
+geser samping: [('settings-cfg-purchasing', 231)]
+layar dgn teks terpotong tanpa petunjuk: 15 [('supplier-contracts', 22), ('doc-trace', 9), ('reports', 8), ('logistics', 6), ('general-ledger', 5), ('finance-desk-pantau', 3)] [['DENIM TENCEL BLITZ SEDANG A', 'MAXMARA 19853 / RDZ 085 TOSCA A'], ['Latihan C · Toko Kain Permata · 17 Des 2026 · belu', 'Latihan B · Toko Tekstil Mawar · 17 Des 2026 · 2 r'], ['Rancamalang · Gudang Printing', 'Rancamalang · Gudang Woven']]
+keadaan dgn >=5 kartu angka: 53 | semua kartu nol: 48 ['interco-returns', 'design-requests', 'design-requests__1', 'makloon-claims', 'rnd-handfeel', 'rnd-handfeel__0', 'rnd-handfeel__1', 'rnd-handfeel__2', 'fixed-assets', 'period-unlock', 'logistics__1', 'sample-orders']
+kartu tidak bisa diklik: 551 / 669
+kartu selebar >900px: ['finance-tower', 'my-sales']
+ukuran huruf dipakai: 21 [(9.0, 10), (9.5, 12), (10.0, 45), (10.5, 52), (11.0, 99), (11.5, 56), (12.0, 178), (12.5, 73), (13.0, 184), (13.5, 11), (14.0, 135), (14.5, 1), (15.0, 8), (16.0, 17), (17.0, 16), (18.0, 25), (19.0, 7), (20.0, 35), (22.0, 4), (24.0, 2), (26.0, 1)]
+rata-rata ukuran huruf per layar: 5.2 maks (10, 'pricelist')
+kepala tabel menurut sumber:
+    59 ('data-table', '12px/700/BESAR/#1f1f25')
+    58 ('mentah', '12px/700/BESAR/#6b6b73')
+    2 ('mentah', '12px/500/BESAR/#6b6b73')
+    2 ('data-table', '12px/700/BESAR/#8e8e93')
+    1 ('mentah', '10px/700/BESAR/#6b6b73')

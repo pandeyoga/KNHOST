@@ -80,6 +80,9 @@ Belum ada metode dari pemilik. Usulan ini menunggu prompt lanjutan.
 
 ## Masukan UI dari pemilik (antrean perbaikan)
 
+> Sebagian angka dan sebab di butir UI-P01, P02, P07, P11, dan P12 dikoreksi di `../ui-2026-12/README.md` (bagian
+> "Koreksi atas catatan sebelumnya").
+
 Masukan pemilik dicatat di sini apa adanya, lalu menjadi temuan pertama audit UI. **Belum ada yang dikerjakan.**
 Perbaikan dijalankan sesudah konteks lengkap. Letak kode dibaca di `origin/main` `302c3e9f`.
 

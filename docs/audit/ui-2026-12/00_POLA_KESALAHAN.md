@@ -1,5 +1,8 @@
 # Pola kesalahan UI KNHOST (dari 13 masukan pemilik, 22 Des 2026)
 
+> **Digantikan.** Kesimpulan dan sebagian angka di berkas ini dikoreksi oleh [`README.md`](README.md) (analisis ulang
+> 22 Des 2026, diukur dari layar). Pakai README sebagai acuan; berkas ini disimpan sebagai riwayat.
+
 **Tujuan pemilik:** mencari *pola* penyebab kesalahan, bukan menambal satu per satu. Setiap pola di bawah punya:
 - daftar masukan yang dijelaskannya;
 - luasnya di seluruh kode (diukur di `origin/main` `302c3e9f`);

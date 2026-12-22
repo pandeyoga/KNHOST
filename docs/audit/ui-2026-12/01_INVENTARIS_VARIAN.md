@@ -1,5 +1,8 @@
 # Inventaris varian komponen UI: berapa gaya yang sebenarnya ada
 
+> **Digantikan.** Kesimpulan dan sebagian angka di berkas ini dikoreksi oleh [`README.md`](README.md) (analisis ulang
+> 22 Des 2026, diukur dari layar). Pakai README sebagai acuan; berkas ini disimpan sebagai riwayat.
+
 **Pertanyaan pemilik (22 Des):** tidak mau mulai ulang. Dari gaya-gaya yang sudah ada, pilih yang paling baik, lalu
 seragamkan. Ketidakkonsistenan ada berapa banyak, dan ada berapa gaya yang sebenarnya hidup?
 
