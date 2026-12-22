@@ -119,6 +119,30 @@ Perbaikan dijalankan sesudah konteks lengkap. Letak kode dibaca di `origin/main`
 4. Tambahkan aturannya ke `docs/blueprint/04_POLA_UI.md`.
 5. Pasang pemeriksaan otomatis yang menolak definisi kartu angka baru di luar komponen bersama.
 
+### UI-P02 · Ketebalan dan warna teks tab tidak seragam
+
+**Masukan pemilik, 22 Des:**
+
+> konsistensi ini ada yang bold ada yang thin saya prefer yang bold
+
+**Acuan (tebal):** `masukan-ui/UI-P02a_tab-tebal-acuan.png`, tab hub Operasi Gudang (Stok, Transfer & Opname · Barang Masuk · …).
+- Komponen: `frontend/src/components/HubTabs.jsx`.
+- Gaya: `.tab-bar.hub-tabs .tab-button { font-weight: 700; color: #6B6B73 }` di `frontend/src/styles/components.css:970`.
+
+**Gaya lain (tipis):** `masukan-ui/UI-P02b_tab-tipis.png`, tab Antrean | Pantau di meja kerja.
+- Komponen: `frontend/src/components/PageTabs.jsx`, dipakai `features/desks/DeskFrame.jsx`.
+- Gaya: `.tab-button` dasar dengan `font-weight: 500`, di `frontend/src/styles/components.css:499`.
+
+**Akar masalah:**
+1. **Tebal ditimpa hanya untuk tab hub.** Ketebalan 700 hanya diberikan kepada tab hub. Bilah tab lain memakai gaya dasar 500, padahal pemakainya jauh lebih banyak: 43 berkas lewat `PageTabs` dan 28 berkas lain yang memakai kelas `tab-button` langsung. Hub sendiri hanya satu pemakai.
+2. **Variabel warna tidak pernah didefinisikan (temuan tambahan).** Warna tab tidak aktif ditulis `color: var(--text-muted)`, tetapi `--text-muted` tidak didefinisikan di mana pun di `frontend/`. Akibatnya warnanya jatuh ke warna induk (hitam), sehingga "Pantau" tampak hitam, bukan abu. Ada 9 pemakaian `var(--text-muted)` lain yang ikut terkena.
+
+**Arah perbaikan (usulan):**
+1. Jadikan gaya hub sebagai gaya dasar `.tab-button`, yaitu ketebalan 700 dan warna tidak aktif `#6B6B73`, lalu hapus timpaan khusus hub.
+2. Definisikan token `--text-muted`, atau ganti ke token yang sudah ada.
+3. Pindahkan 28 pemakai `tab-button` langsung ke `PageTabs`.
+4. Pasang pemeriksaan otomatis yang menolak `var(--…)` tanpa definisi.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
