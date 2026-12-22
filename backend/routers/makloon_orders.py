@@ -33,8 +33,24 @@ async def _dengan_peringatan(order: Dict[str, Any], actor: Dict[str, Any]) -> Di
     terakhir (`PEMASOK_MAKLOON_BEDA`) / mitra belum tertaut (`MITRA_MAKLOON_BELUM_TERTAUT`). Tidak memblokir, tidak
     disimpan (dihitung tiap jawaban); nama pemasok hanya untuk pelaku ber-visibilitas `supplier`."""
     from services.kode_produk_service import peringatan_makloon_untuk
-    if isinstance(order, dict):
+    if not isinstance(order, dict):
+        return order
+    try:
         order["peringatan"] = await peringatan_makloon_untuk(actor, order)
+    except Exception:  # noqa: BLE001 — peringatan tidak boleh menggagalkan jawaban sesudah tulisan tersimpan
+        import logging
+        logging.getLogger(__name__).exception("[KODE] peringatan pemasok makloon gagal dihitung (%s)", order.get("id"))
+        order["peringatan"] = []
+    return order
+
+
+async def _peringatan_langkah_akhir(order: Dict[str, Any], seq: int, actor: Dict[str, Any], *,
+                                    wajib_selesai: bool = False) -> Dict[str, Any]:
+    """`peringatan` hanya bila aksi ini mengenai LANGKAH TERAKHIR (`wajib_selesai`: dan langkah itu kini `received`)."""
+    from services.kode_produk_service import langkah_terakhir
+    akhir = langkah_terakhir(order if isinstance(order, dict) else {}) or {}
+    if int(akhir.get("seq") or 0) == int(seq or 0) and (not wajib_selesai or akhir.get("status") == "received"):
+        await _dengan_peringatan(order, actor)
     return order
 
 
@@ -370,10 +386,7 @@ async def receive_order_step(mko_id: str, payload: MakloonReceiveIn, request: Re
                                can_set_service_value=await has_permission(actor, "vendor_bill", "create"))   # PK-38
     await audit(actor.get("name", ""), "makloon_order_received", "makloon_order", mko_id,
                 {"step_seq": payload.step_seq})
-    from services.kode_produk_service import langkah_terakhir
-    if int((langkah_terakhir(order) or {}).get("seq") or 0) == int(payload.step_seq or 0):   # terima hasil langkah terakhir
-        await _dengan_peringatan(order, actor)
-    return order
+    return await _peringatan_langkah_akhir(order, payload.step_seq, actor)   # KODE R-17 — terima hasil langkah terakhir
 
 
 @router.post("/makloon-orders/{mko_id}/steps/{seq}/tutup-kiriman")
@@ -387,7 +400,7 @@ async def close_step_after_shipments(mko_id: str, seq: int, request: Request) ->
     order = await tutup_langkah_kiriman(mko_id, seq, actor_name=actor.get("name", ""),
                                         can_set_service_value=await has_permission(actor, "vendor_bill", "create"))
     await audit(actor.get("name", ""), "makloon_step_closed_after_shipments", "makloon_order", mko_id, {"step_seq": seq})
-    return order
+    return await _peringatan_langkah_akhir(order, seq, actor, wajib_selesai=True)   # KODE R-17
 
 
 class PartialCancelIn(BaseModel):
@@ -425,7 +438,7 @@ async def record_order_service(mko_id: str, payload: MakloonServiceIn,
     await audit(actor.get("name", ""), "makloon_service_recorded", "makloon_order", mko_id,
                 {"step_seq": payload.step_seq, "tariff": payload.tariff,
                  "aux_cost": payload.aux_cost, "note": payload.note})
-    return order
+    return await _peringatan_langkah_akhir(order, payload.step_seq, actor, wajib_selesai=True)   # KODE R-17
 
 
 @router.post("/makloon-orders/{mko_id}/claim")

@@ -5,7 +5,8 @@
  * KODE P-11 (22 Des, R-17 opsi B) — isian **Pemasok untuk kode produk** (`supplier_id`): pemasok yang mewakili mitra ini
  * di kode produk barang hasil makloon (segmen pemasok = kode singkat pemasok tertaut mitra langkah terakhir). Pilihan =
  * pemasok semua PT yang boleh dibaca, satu baris per identitas; kode singkatnya tampil. Kosong = belum tertaut (order
- * makloon memberi peringatan, tidak memblokir).
+ * makloon memberi peringatan, tidak memblokir). Hanya untuk pemegang "Lihat pemasok barang" (`bolehPemasok`): tanpa hak
+ * itu isiannya tidak tampil, daftar pemasok tidak dimuat, dan `supplier_id` tidak dikirim (server juga menolak/menyembunyikan).
  */
 import { useEffect, useState } from "react";
 import LocationFields, { locationIncomplete } from "../../components/LocationFields";
@@ -26,7 +27,8 @@ const TARIFF_UNITS = [
   { value: "output", label: "per Output" }, { value: "input", label: "per Input" }, { value: "roll", label: "per Roll" },
 ];
 
-export default function MakloonFormModal({ open, editTarget, entities = [], terms = [], selectedEntity, onClose, onSaved, onError }) {
+export default function MakloonFormModal({ open, editTarget, entities = [], terms = [], selectedEntity, onClose, onSaved, onError,
+  bolehPemasok = false }) {
   const isEdit = !!editTarget;
   // FASE T (4a) — daftar kemampuan mitra dari registry hidup. Dulu daftarnya hardcode 5
   // nilai, sehingga mitra ber-kemampuan `screen`/`rajut`/`pre_treatment` tidak bisa
@@ -57,13 +59,13 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
   }));
   const [pemasok, setPemasok] = useState({ rows: [], galat: "" });   // KODE P-11 — pilihan pemasok tertaut
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || !bolehPemasok) return undefined;
     let live = true;
     kodeApi.pemasokPerIdentitas(form.entity_id || (selectedEntity !== "all" ? selectedEntity : ""))
       .then((rows) => { if (live) setPemasok({ rows, galat: "" }); })
       .catch((e) => { if (live) setPemasok({ rows: [], galat: apiErrorText(e, "Daftar pemasok tidak bisa dimuat.") }); });
     return () => { live = false; };
-  }, [open, form.entity_id, selectedEntity]);
+  }, [open, bolehPemasok, form.entity_id, selectedEntity]);
   const [saving, setSaving] = useState(false);
   const [modalErr, setModalErr] = useState("");   // galat tampil di modal ini
   const [tried, setTried] = useState(false);       // G0-08 — galat blok alamat tampil setelah Simpan ditekan
@@ -90,6 +92,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
       default_tariff: parseFloat(form.default_tariff) || 0,
       lead_time_days: parseInt(form.lead_time_days, 10) || 0,
     };
+    if (!bolehPemasok) delete payload.supplier_id;   // KODE P-11 — tanpa hak lihat pemasok: tautan tidak disentuh
     try {
       if (isEdit) await axios.patch(`${API}/makloons/${editTarget.id}`, { data: payload });
       else await axios.post(`${API}/makloons`, payload);
@@ -146,7 +149,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
             </Field>
             <Field label="Alamat"><input data-testid="makloon-address-input" className="field" value={form.address} onChange={set("address")} placeholder="Alamat lengkap" /></Field>
           </div>
-          <Field label="Pemasok untuk kode produk (barang hasil makloon)">
+          {bolehPemasok && <Field label="Pemasok untuk kode produk (barang hasil makloon)">
             <KNSelect data-testid="makloon-supplier-select" className="field" searchable value={form.supplier_id}
               onValueChange={(v) => setForm({ ...form, supplier_id: v })} options={opsiPemasok} />
             <span data-testid="makloon-supplier-kode" className="mt-1 block text-fs-12 font-normal text-kn-text-2">
@@ -157,7 +160,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
                   : "Pemasok ini belum punya kode singkat — isi dulu di Master Pemasok."}
             </span>
             {pemasok.galat && <span data-testid="makloon-supplier-galat" className="mt-1 block text-fs-12 font-normal text-kn-warning-text">{pemasok.galat}</span>}
-          </Field>
+          </Field>}
           <Field label="Catatan / Kapasitas"><textarea data-testid="makloon-notes-input" className="field" rows="2" value={form.notes} onChange={set("notes")} placeholder="Catatan kapasitas / spesialisasi…" /></Field>
         </div>
     </FormModal>

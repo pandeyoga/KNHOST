@@ -87,7 +87,9 @@ async def list_suppliers(request: Request, entity_id: str = None, status: str = 
         from services import kode_produk_service as _kode
         scoped = resolve_list_scope_inherit("suppliers", dict(query), ctx, "all")
         sendiri = {**query, "group_entity_id": {"$in": list(ctx.allowed_entity_ids)}}
-        rows = await db.suppliers.find({"$or": [scoped, sendiri]}, {"_id": 0}).to_list(5000)
+        proj = {"_id": 0, "id": 1, "name": 1, "kode_singkat": 1, "status": 1, "entity_id": 1, "group_entity_id": 1,
+                "partner_kind": 1}   # pemilih lintas PT: hanya isian yang dibutuhkan pilihan
+        rows = await db.suppliers.find({"$or": [scoped, sendiri]}, proj).to_list(5000)
         out = _kode.wakil_per_identitas(rows, pt.strip())
         for r in out:
             r["identitas"] = _kode.identitas_pemasok(r)

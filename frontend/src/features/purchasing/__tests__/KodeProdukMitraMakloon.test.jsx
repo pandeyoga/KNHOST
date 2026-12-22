@@ -56,8 +56,10 @@ async function pasang(el) {
   await act(async () => { root.render(el); });
   await tunggu();
 }
-const modal = (editTarget) => <MakloonFormModal open editTarget={editTarget} entities={[]} terms={[]} selectedEntity="ent_ksc"
-  onClose={() => {}} onSaved={() => {}} onError={() => {}} />;
+const modal = (editTarget, bolehPemasok = true) => <MakloonFormModal open editTarget={editTarget} entities={[]} terms={[]}
+  selectedEntity="ent_ksc" bolehPemasok={bolehPemasok} onClose={() => {}} onSaved={() => {}} onError={() => {}} />;
+const ADMIN = { role: "admin", permissions: { makloon: ["view", "create", "update"], field_visibility: ["supplier"] } };
+const SALES = { role: "sales", permissions: { makloon: ["view", "update"], field_visibility: [] } };
 
 beforeEach(() => {
   mockGet.mockImplementation((url, cfg) => Promise.resolve({ data: url === "/api/suppliers" && cfg?.params?.per_identitas ? PEMASOK
@@ -110,7 +112,30 @@ test("daftar pemasok gagal dimuat (mis. tanpa izin lihat pemasok) → pesan, isi
 });
 
 test("daftar mitra makloon menampilkan pemasok tertaut & kode singkatnya", async () => {
-  await pasang(<MakloonsView currentUser={{ role: "admin", permissions: { makloon: ["view", "create", "update"] } }} selectedEntity="ent_ksc" />);
+  await pasang(<MakloonsView currentUser={ADMIN} selectedEntity="ent_ksc" />);
   expect(q("makloon-pemasok-mak_1").textContent).toBe("Belum tertaut ke pemasok");
   expect(q("makloon-pemasok-mak_2").textContent).toBe("Pemasok kode produk: ABC Textile · ABC");
+  await act(async () => { q("edit-makloon-mak_2").click(); });
+  await tunggu();
+  expect(q("makloon-supplier-select")).not.toBeNull();
+});
+
+test("tanpa hak lihat pemasok (sales): baris pemasok tidak tampil, isian tautan tidak ada & tidak dikirim", async () => {
+  // server tidak mengirim `pemasok_tertaut`/`supplier_id` kepada peran tanpa visibilitas pemasok
+  mockGet.mockImplementation((url) => Promise.resolve({ data: url === "/api/makloons"
+    ? [{ id: "mak_3", code: "MAK-00003", name: "Rajut Sentosa", entity_id: "ent_ksc", status: "active", process_types: [], tertaut: true }]
+    : [] }));
+  await pasang(<MakloonsView currentUser={SALES} selectedEntity="ent_ksc" />);
+  expect(q("makloon-pemasok-mak_3")).toBeNull();
+  expect(document.body.textContent).not.toContain("Pemasok kode produk");
+  for (const r of akar) await act(async () => { r.unmount(); });
+  akar = [];
+  document.body.innerHTML = "";
+  await pasang(modal({ ...MITRA, supplier_id: undefined, pemasok_tertaut: undefined, tertaut: true }, false));
+  expect(q("makloon-supplier-select")).toBeNull();
+  expect(mockGet.mock.calls.some(([u, c]) => u === "/api/suppliers" && c?.params?.per_identitas)).toBe(false);
+  await act(async () => { q("makloon-form-save").click(); });
+  await tunggu();
+  expect(mockPatch).toHaveBeenCalledTimes(1);
+  expect(mockPatch.mock.calls[0][1].data).not.toHaveProperty("supplier_id");
 });

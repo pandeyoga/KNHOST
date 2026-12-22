@@ -440,6 +440,7 @@ async def produk_lewat_kode(teks: str) -> Optional[Dict[str, Any]]:
 #: Pengganti indeks unik per baris `suppliers.uq_kode_singkat`: salinan pemasok grup beridentitas sama kini BERKODE SAMA.
 KOLEKSI_KLAIM = "klaim_kode_pemasok"
 INDEKS_KODE_LAMA = "uq_kode_singkat"
+INDEKS_KODE_CARI = "ix_kode_singkat"
 MIGRASI_GRUP_ID = "kode_singkat_pemasok_grup_2026_12_22"
 #: Klaim yang pemegangnya tidak lagi memakai kodenya dibersihkan migrasi start hanya bila lebih tua dari ini (klaim yang
 #: baru dibuat bisa sedang menunggu tulisan barisnya di proses lain).
@@ -624,6 +625,10 @@ async def migrasi_kode_pemasok_grup() -> Dict[str, Any]:
             hasil["indeks_dibuang"] = True
     except Exception as exc:  # noqa: BLE001 — pembuangan indeks tidak boleh menggagalkan start
         hasil["ragu"].append({"indeks": INDEKS_KODE_LAMA, "sebab": str(exc)[:200]})
+    # Indeks pencarian pengganti dibuat di sini juga (start pertama: `ensure_performance_indexes` berjalan lebih dulu
+    # selagi indeks unik lama masih ada); idempoten — nama yang sudah ada dilewati.
+    from indexes import KODE_INDEXES, _ensure_named_indexes
+    await _ensure_named_indexes([x for x in KODE_INDEXES if x["name"] == INDEKS_KODE_CARI])
     per_ident: Dict[str, list] = {}
     async for s in db.suppliers.find({}, _PROJ_IDENTITAS):
         per_ident.setdefault(identitas_pemasok(s), []).append(s)
@@ -728,6 +733,13 @@ KODE_PEMASOK_MAKLOON_BEDA = "PEMASOK_MAKLOON_BEDA"
 KODE_MITRA_BELUM_TERTAUT = "MITRA_MAKLOON_BELUM_TERTAUT"
 _SARAN_MAKLOON = ("Barang hasil makloon memakai pemasok = mitra makloon langkah terakhir (P-11). Periksa lagi — tidak "
                   "diblokir.")
+
+
+def pemasok_terbaca(sup: Optional[Dict[str, Any]], allowed: Any) -> bool:
+    """Baris pemasok termasuk pilihan `GET /suppliers?per_identitas=true` akun ber-PT `allowed`: di buku PT yang ditugaskan
+    (atau baris grup `entity_id="all"`), atau salinan pemasok grup PT akun itu sendiri (di buku PT mana pun)."""
+    s, ids = sup or {}, set(allowed or [])
+    return s.get("entity_id") == "all" or s.get("entity_id") in ids or str(s.get("group_entity_id") or "") in ids
 
 
 async def pemasok_mitra_makloon(makloon_id: str) -> Dict[str, Any]:
