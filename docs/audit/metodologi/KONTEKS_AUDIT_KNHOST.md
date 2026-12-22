@@ -366,6 +366,51 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
 4. Nomor bisnis untuk semua jenis dokumen yang tampil ke pengguna. Untuk `pyp_` dan `PICK-`, perlu dicek ke modul penomoran.
 5. Keterangan "nominal disembunyikan" cukup satu kali di kepala daftar.
 
+### UI-P09 · Daftar berbentuk tabel tanpa kepala kolom (contoh: Barang Keluar)
+
+**Masukan pemilik, 22 Des:**
+
+> table tidak ada kepalanya
+
+**Bukti:** `masukan-ui/UI-P09_daftar-tugas-tanpa-kepala.png`, layar Barang Keluar · Ambil & Kirim Pesanan. Kodenya
+`features/wms/OutboundScanInterface.jsx:376–400`, memakai `OpsRow` dari `features/wms/OpsListParts.jsx:66`.
+
+| # | Yang terlihat | Letak kode | Akar |
+|---|---|---|---|
+| a | **Tidak ada kepala kolom.** Di layar lebar, daftar terlihat seperti tabel 4 kolom (nomor+PT · toko/SKU/gudang · kemajuan · status), tetapi tidak ada judul kolom. | `OpsRow`: baris kartu (`kn-ops-row`), dipakai 4 berkas | Pola baris kartu untuk HP dipakai apa adanya di layar lebar, lalu dijadikan kisi 4 kolom tanpa kepala |
+| b | **Kolom bergeser antarbaris.** Blok tengah dan batang kemajuan mulai di posisi berbeda pada tiap baris (bandingkan baris "Dibatalkan", "Terkirim", "Pengemasan"). | `features/wms/opsList.css:45–46`: `grid-template-columns: minmax(0,1.1fr) minmax(0,1.8fr) minmax(150px,1fr) auto` | **Setiap baris adalah kisi sendiri**, dan kolom status bernilai `auto`. Lebar lencana status yang berbeda ("Dibatalkan" vs "Terkirim") mengubah sisa ruang kolom `fr` di baris itu, sehingga kolom tidak sejajar. |
+| c | **PT ditulis dua kali per baris:** lencana kode "KSC" / "KANDA" di depan nomor, lalu "• Sukacita" / "• Kanda Fabric". | `DocNumber` (`components/DocNumber.jsx:35`, lencana `[PT] NOMOR`) + `EntityBadge` di `OutboundScanInterface.jsx:385` | Dua komponen penanda PT dipasang berdampingan |
+| d | **Arti warna batang kemajuan kacau.** Pesanan "Dibatalkan" bertanda 100% dengan batang oranye, sama dengan "Pengemasan"; "Terkirim" hijau. | baris tugas | Warna batang tidak mengikuti status |
+| e | Kotak pilih "Semua gudang" berhuruf abu, sedangkan "Semua status" dan "Semua jenis" hitam. | bilah saring | sama dengan UI-P05e |
+
+**Arah perbaikan (usulan):**
+1. Di layar lebar pakai tabel baku (UI-P06) dengan kepala kolom. Baris kartu hanya untuk HP.
+2. Bila baris kartu tetap dipakai di layar lebar, kolomnya dibuat dari satu kisi bersama (misalnya `subgrid` atau lebar kolom status tetap), sehingga sejajar.
+3. Satu penanda PT per baris.
+4. Batang kemajuan disembunyikan untuk pesanan batal, dan warnanya mengikuti peta warna status.
+
+### UI-P10 · Remah roti terpotong di tengah kata
+
+**Masukan pemilik, 22 Des:**
+
+> terpotong
+
+**Bukti:** `masukan-ui/UI-P10_remah-roti-terpotong.png`. Remah roti tertulis "BERANDA › GUDANG & LOGISTIK › OPERASI GUDANG › **B** › SUKACITA": nama tab "Barang Keluar" terpotong menjadi satu huruf "B", tanpa tanda "…".
+
+**Letak kode:** `styles/layout.css:330–337`.
+- `.crumb-trail` memakai `overflow: hidden` dan elemen terakhirnya boleh menyusut habis.
+- Penanda PT (`.kicker-scope`, "SUKACITA") diberi `flex-shrink: 0`, jadi tidak pernah menyusut.
+
+**Akar masalah:**
+- **Yang dikorbankan justru bagian terpenting.** Bagian jejak menu yang paling berguna (nama tab) menyusut lebih dulu, sedangkan nama PT yang sudah tampil di pemilih PT tetap utuh.
+- **Bilah atas terlalu padat.** Lima tombol, dua pemilih, dan satu peringatan menyisakan sedikit ruang untuk judul (UI-P04).
+- **Dugaan terkait:** remah roti yang tampak tertimpa judul (UI-P03b, UI-P05c) berasal dari blok judul yang sama, yaitu `.topbar .breadcrumb { line-height: 1 }` di dalam `.title-block` dengan `line-height: 1.15`. Akan dicek di layar.
+
+**Arah perbaikan (usulan):**
+1. Remah roti cukup memuat grup › menu (tab aktif sudah terlihat sebagai tab), atau elemen tengah diganti "…" utuh.
+2. Nama PT dikeluarkan dari remah roti.
+3. Bilah atas dirampingkan sesuai UI-P04, supaya judul punya ruang.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
