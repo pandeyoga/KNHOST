@@ -342,6 +342,30 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
 4. Pilih produk memakai pencarian, bukan daftar panjang.
 5. Rapikan bilah sisi: satu gaya judul kelompok, label satu baris, dan batang gulir tipis.
 
+### UI-P08 · Jejak Dokumen: tumpang tindih dan daftar panjang
+
+**Masukan pemilik, 22 Des:**
+
+> ada yang tumpang tindih dan kalau dokumenya sangat banyak mau ngescroll sampai infinity ?
+
+**Bukti:** `masukan-ui/UI-P08_jejak-dokumen-tumpang-tindih.png`, layar Pusat Dokumen › Jejak Dokumen. Kodenya `features/documents/trace/`:
+`DocTraceView.jsx`, `TraceSearch.jsx`, `TraceGraph.jsx`, `traceApi.js`.
+
+| # | Yang terlihat | Letak kode | Akar |
+|---|---|---|---|
+| a | **Tumpang tindih.** Lencana jenis dua baris HURUF BESAR ("RENCANA PEMBAYARAN") menimpa teks "Nilai disembunyikan". Nomor dokumen patah ke dua baris ("KSC/CASH-" / "00018"). | `DocTraceView.jsx:163`: kolom daftar dikunci **380 px** (`lg:grid-cols-[380px_1fr]`) | Kolom sempit dikunci, sedangkan isi baris (nomor + PT + jenis + nominal) tidak diatur untuk membungkus |
+| b | **Panel kanan kosong selebar ±2/3 layar** selama belum ada dokumen yang dipilih, sementara daftar kiri memanjang ke bawah. | `DocTraceView.jsx:163–168` | Pola UI-P07: tidak ada isi awal atau petunjuk di panel kanan |
+| c | **Gulir tanpa ujung: tidak.** Daftar dibatasi **20 dokumen terbaru** (backend `routers/documents.py:169–184`, `limit` bawaan 20, maksimum 50). Masalahnya terbalik: layar hanya berlabel "Dokumen terbaru" (`TraceSearch.jsx:59–61`), tanpa jumlah total, tanpa halaman berikutnya, tanpa saringan jenis/tanggal/PT. Dokumen ke-21 dan seterusnya hanya bisa ditemukan lewat ketikan cari. Halaman tetap terasa panjang karena 20 baris tinggi di kolom sempit. | `traceApi.js:70` (`searchDocs(q, entityId, limit = 20)`) | Daftar dibuat sebagai hasil cari, bukan daftar kerja dengan halaman dan saringan |
+| d | **Nomor internal tampil sebagai nomor dokumen:** "pyp_c2f4fda8f600" (rencana pembayaran) dan "PICK-E4D27B" (tugas pengambilan). Dokumen lain memakai nomor bisnis seperti "KSC/SO-00033". | penomoran jenis dokumen | Sebagian jenis dokumen belum punya seri nomor bisnis, sehingga id internal bocor ke layar |
+| e | "Nilai disembunyikan" diulang di setiap baris untuk pengguna yang tidak boleh melihat nominal. | `traceApi.js:41`, `TraceGraph.jsx:34` | Penanda per baris, bukan satu keterangan di kepala daftar |
+
+**Arah perbaikan (usulan):**
+1. Daftar memakai tabel baku (UI-P06) dengan lebar mengikuti isi, halaman bernomor atau "muat lagi", jumlah total, serta saringan jenis, tanggal, dan PT.
+2. Panel kanan berisi petunjuk atau ringkasan selama belum ada pilihan, atau tata letaknya satu kolom sampai dokumen dipilih.
+3. Lencana jenis satu baris dengan huruf kalimat biasa.
+4. Nomor bisnis untuk semua jenis dokumen yang tampil ke pengguna. Untuk `pyp_` dan `PICK-`, perlu dicek ke modul penomoran.
+5. Keterangan "nominal disembunyikan" cukup satu kali di kepala daftar.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
