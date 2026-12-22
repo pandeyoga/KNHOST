@@ -411,6 +411,25 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
 2. Nama PT dikeluarkan dari remah roti.
 3. Bilah atas dirampingkan sesuai UI-P04, supaya judul punya ruang.
 
+### UI-P11 · Ringkasan "Menunggu keputusan" tidak rapi (Pusat Persetujuan)
+
+**Masukan pemilik, 22 Des:**
+
+> tidak rapih
+
+**Bukti:** `masukan-ui/UI-P11_ringkasan-persetujuan-tidak-rapi.png`. Kodenya `features/approvals/ApprovalInbox.jsx:223–262`, blok `approval-inbox-backlog`.
+
+| # | Yang terlihat | Letak kode | Akar |
+|---|---|---|---|
+| a | **Delapan lencana bertombol** dengan panjang berbeda-beda membungkus jadi dua baris tak rata, dan satu baris terakhir tersisa dua lencana. | `ApprovalInbox.jsx:244–262` (`flex flex-wrap gap-1.5`, label dipotong `max-w-[15rem]`) | Daftar antrean ditampilkan sebagai deretan lencana, bukan sebagai daftar atau tabel yang sejajar |
+| b | **Empat ukuran huruf dalam satu kotak:** judul 12 px, keterangan 11 px, lencana 11,5 px, kosong 11,5 px. Warna heksa ditulis langsung. | `ApprovalInbox.jsx:227–241` | Tanpa skala huruf baku (UI-P04) |
+| c | **Pesan membingungkan:** "Menunggu keputusan: 8" diikuti "1 di daftar bawah · 7 ditangani di layar lain". Dari 8 dokumen, hanya 1 yang bisa diputus di Pusat Persetujuan; 7 lainnya harus dibuka di layar masing-masing. | `ApprovalInbox.jsx:32` (catatan desain), `features/approvals/inboxTabs.js:40` | **Masalah desain, bukan hanya tampilan.** Pusat Persetujuan baru berperan sebagai indeks, sedangkan keputusan tersebar di layar modul. Pengguna harus berpindah layar untuk 7 dari 8 keputusan. |
+
+**Arah perbaikan (usulan):**
+1. Ringkasan antrean ditampilkan sebagai daftar atau tabel ringkas yang sejajar: jenis · jumlah · tempat memutus · [Buka].
+2. Satu skala huruf.
+3. **Butuh keputusan pemilik:** Pusat Persetujuan menjadi tempat memutus semua jenis keputusan (minimal setuju/tolak dengan ringkasan dokumen), atau tetap sebagai indeks dengan nama dan penjelasan yang jujur.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
@@ -421,3 +440,4 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
   dipindah ke bilah sisi; urutan gelombang layar yang dipindah lebih dulu.
 - Fitur setengah jadi (UI-P07): lengkapi fiturnya (trip pengiriman, cetak PDF dokumen) atau ganti nama menu sesuai isi
   yang ada sekarang.
+- Pusat Persetujuan (UI-P11): tempat memutus semua jenis keputusan, atau tetap indeks yang mengarahkan ke layar modul.
