@@ -387,3 +387,110 @@ async def test_job_mati_tidak_memakan_batas_daftar_c5(db):
         mati.append(j["items"][0]["roll_id"])
     await rps.replace_tags(mati, [KSC], "Uji K8", "damaged", "label rusak satu batch")
     assert list(await _tugas_c5(wh, limit=1)) == [tua["id"]]
+
+
+# ═══ 9 — pengendali 22 Des (kekhawatiran 4): cetak ulang TEKS roll ber-tag RFID hidup = ganti tag (R-T8a) ═══════════════
+async def test_cetak_ulang_teks_roll_bertag_hidup_jadi_ganti_tag(db, klien, kepala_admin):
+    from services import rfid_print_service as rps
+    wh = await gudang(db)
+    r = await roll(db, wh, KSC)
+    t = await _tag_aktif(db, r)
+    resp = await klien.post(f"/api/rfid/rolls/{r['id']}/reprint-label", headers=kepala_admin,
+                            json={"reason_code": "text_damaged", "note": "teks label pudar kena air"})
+    assert resp.status_code == 200, resp.text
+    job = resp.json()
+    assert (job["kind"], job["source"], job["reason_code"], job["item_count"]) == ("rfid_tag", "retag", "text_damaged", 1)
+    it = job["items"][0]
+    assert it["epc"] != t["epc"] and it["tag_born"] is True and "zpl" not in it          # EPC baru; tanpa ZPL ber-^RFW
+    lama = await db.rfid_tags.find_one({"id": t["id"]}, {"_id": 0})
+    assert (lama["status"], lama["retire_reason"], lama["replaced_by_tag_id"]) == \
+        ("retired", "replaced:text_damaged", it["tag_id"])
+    assert await db.rfid_print_jobs.count_documents({"kind": "text_reprint", "items.roll_id": r["id"]}) == 0
+    au = [a async for a in db.audit_logs.find({"entity_id": job["id"]}, {"_id": 0})]
+    assert [a["action"] for a in au] == ["rfid_tags_replaced"] and au[0]["after"]["rolls"][0]["old_epc"] == t["epc"]
+    # tag baru masih antre → cetak ulang lagi ditolak (pemeriksaan ganti tag), tidak ada job kedua
+    again = await klien.post(f"/api/rfid/rolls/{r['id']}/reprint-label", headers=kepala_admin,
+                             json={"reason_code": "text_damaged", "note": "teks label pudar kena air"})
+    assert again.status_code == 409 and job["job_number"] in again.text, again.text
+    # roll tanpa tag RFID hidup → tidak lewat sini (label QR/teks tanpa chip lewat jalur label QR)
+    bare = await roll(db, wh, KSC)
+    resp = await klien.post(f"/api/rfid/rolls/{bare['id']}/reprint-label", headers=kepala_admin,
+                            json={"reason_code": "text_lost", "note": "label hilang di rak"})
+    assert resp.status_code == 400 and "label QR" in resp.text
+    # layanan langsung (pemanggil lain, mis. putusan "cetak ulang" item job teks lama): sama — ganti tag
+    r2 = await roll(db, wh, KSC)
+    t2 = await _tag_aktif(db, r2)
+    out = await rps.create_text_reprint_job(r2["id"], [KSC], "Uji K8", "other", "cetak ulang label lama")
+    assert out["kind"] == "rfid_tag" and out["replaced"][0]["old_epc"] == t2["epc"]
+
+
+# ═══ 10 — pengendali 22 Des (kekhawatiran 3): daftar roll ber-tag hidup untuk ganti tag massal (cakupan PT & lokasi) ══════
+async def test_retag_candidates_cakupan_saring_dan_lokasi(db, klien, kepala_admin, akun, sesi, monkeypatch):
+    from services import location_scope
+    wh_a, wh_b = await gudang(db), await gudang(db)
+    nama = "LILYSA K8 " + uid("p")[-4:]
+    pid = uid("prod")
+    await db.products.insert_one({"id": pid, "sku": "LIL-K8-" + pid[-4:], "name": nama, "status": "active"})
+    lil = [await roll(db, wh_a, KSC, product_id=pid, dye_lot=f"LOT-K8-{i}") for i in range(3)]   # lot di kain
+    for x in lil:
+        await _tag_aktif(db, x)
+    lain = await roll(db, wh_a, KSC)                                      # produk lain (tidak cocok pencarian)
+    await _tag_aktif(db, lain)
+    tanpa = await roll(db, wh_a, KSC, product_id=pid)                     # tanpa tag → bukan calon
+    basi = await roll(db, wh_a, KSC, product_id=pid, rfid_tag_id="rtag_k8_mati")   # tautan tag tidak hidup
+    jual = await roll(db, wh_a, KSC, product_id=pid, status="sold", length_remaining=0)
+    await _tag_aktif(db, jual)
+    pt_lain = await roll(db, wh_a, KANDA, product_id=pid)
+    await _tag_aktif(db, pt_lain)
+    di_b = await roll(db, wh_b, KSC, product_id=pid)
+    await _tag_aktif(db, di_b)
+    await db.inventory_rolls.update_one({"id": lil[2]["id"]}, {"$set": {"active_movement": {"id": "mv_k8b",
+                                                                                            "number": "TRF-K8B"}}})
+    r = await klien.get("/api/rfid/retag-candidates", headers=kepala_admin, params={"q": nama[:-1].lower()})
+    assert r.status_code == 200, r.text
+    ids = {x["id"]: x for x in r.json()["rolls"]}
+    assert set(ids) == {*(x["id"] for x in lil), di_b["id"]}, ids          # hidup, stok fisik, PT terpilih saja
+    row = ids[lil[0]["id"]]
+    assert (row["product_name"], row["lot"], row["tag_status"], row["blocked"]) == (nama, "LOT-K8-0", "active", None)
+    assert len(row["epc_tail"]) == 8 and row["warehouse_name"]
+    assert ids[lil[2]["id"]]["blocked"]["code"] == "bergerak"
+    r = await klien.get("/api/rfid/retag-candidates", headers=kepala_admin, params={"q": nama, "warehouse_id": wh_b})
+    assert [x["id"] for x in r.json()["rolls"]] == [di_b["id"]]
+    r = await klien.get("/api/rfid/retag-candidates", headers=kepala_admin, params={"q": "LOT-K8-1"})
+    assert [x["id"] for x in r.json()["rolls"]] == [lil[1]["id"]]
+    for x in (tanpa, basi, jual, pt_lain, lain):
+        assert x["id"] not in ids
+    # izin: tanpa wms.approve → 403
+    staf = await sesi(await akun("warehouse"))
+    assert (await klien.get("/api/rfid/retag-candidates", headers=staf)).status_code == 403
+    # lokasi tugas (petugas BERPAGAR — kategori kerja gudang — ber-izin approve): hanya gudang tugasnya; gudang lain → 403;
+    # ganti tag massal roll gudang lain ditolak `di_luar_cakupan`
+
+    async def _nyala():
+        return True
+    monkeypatch.setattr(location_scope, "enforced", _nyala)
+    rr = await klien.post("/api/access/roles", headers=kepala_admin, json={
+        "label": "Petugas Gudang Setuju K8", "base_role": "warehouse", "description": "peran uji",
+        "permissions": {"wms": ["view", "scan", "print", "approve"]}})
+    assert rr.status_code == 200, rr.text
+    adm = await akun((rr.json().get("role") or rr.json())["id"])
+    await db.users.update_one({"id": adm["id"]}, {"$set": {"location_warehouse_ids": [wh_a]}})
+    from role_registry import category_of
+    assert category_of(adm["role"]) == location_scope.SCOPED_CATEGORY
+    h = await sesi(await db.users.find_one({"id": adm["id"]}, {"_id": 0}))
+    r = await klien.get("/api/rfid/retag-candidates", headers=h, params={"q": nama})
+    assert r.status_code == 200 and {x["id"] for x in r.json()["rolls"]} == {x["id"] for x in lil}, r.text
+    assert (await klien.get("/api/rfid/retag-candidates", headers=h, params={"warehouse_id": wh_b})).status_code == 403
+    r = await klien.post("/api/rfid/rolls/replace-tag", headers=h,
+                         json={"roll_ids": [di_b["id"]], "reason_code": "print_issue", "note": "cetak ulang per batch"})
+    assert r.status_code == 403 and "lokasi tugas" in r.text, r.text
+    r = await klien.post("/api/rfid/rolls/replace-tag/preview", headers=h, json={"roll_ids": [di_b["id"]]})
+    assert r.json()["can_create"] is False and di_b["roll_no"] not in r.text
+    # satu permintaan dari daftar = SATU job untuk semua roll pilihan (yang bergerak ditolak beralasan)
+    r = await klien.post("/api/rfid/rolls/replace-tag", headers=h,
+                         json={"roll_ids": [x["id"] for x in lil], "reason_code": "print_issue",
+                               "note": "LILYSA dicetak ulang per batch"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert [i["roll_id"] for i in out["job"]["items"]] == [lil[0]["id"], lil[1]["id"]]
+    assert [(d["roll_id"], d["code"]) for d in out["ditolak"]] == [(lil[2]["id"], "bergerak")]

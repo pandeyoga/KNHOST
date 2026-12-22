@@ -6,6 +6,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import PrintRfidDialog from "../PrintRfidDialog";
 import RfidPrintVerifyPanel from "../RfidPrintVerifyPanel";
+import RetagRollsPanel, { filterRetagRows, retagFilterOptions } from "../RetagRollsPanel";
 import { setAccessContext } from "../../../config/roles";
 
 const mockGet = jest.fn();
@@ -199,4 +200,72 @@ test("tanpa izin persetujuan gudang (wms.approve) tombol 'Ganti tag (EPC baru)' 
   await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
   expect($("rfid-print-create")).not.toBeNull();
   expect($("rfid-print-retag")).toBeNull();
+});
+
+// ═══ pengendali 22 Des (kekhawatiran 3) — panel "Ganti Tag (EPC baru)": cari roll BERTAG hidup, saring, pilih semua hasil ═══
+const LIL = { product_id: "pL", product_name: "LILYSA 01", sku: "LIL-01", template_id: "tL", template_name: "LILYSA" };
+const BERTAG = [
+  { id: "a1", roll_no: "RL-201", ...LIL, lot: "LOT 7", length_remaining: 50, unit: "yard", warehouse_id: "wh1", warehouse_name: "Gudang Woven", epc_tail: "AAAA0001", tag_status: "active", blocked: null },
+  { id: "a2", roll_no: "RL-202", ...LIL, lot: "LOT 8", length_remaining: 45, unit: "yard", warehouse_id: "wh1", warehouse_name: "Gudang Woven", epc_tail: "AAAA0002", tag_status: "active", blocked: null },
+  { id: "a3", roll_no: "RL-203", ...LIL, lot: "LOT 7", length_remaining: 40, unit: "yard", warehouse_id: "wh1", warehouse_name: "Gudang Woven", epc_tail: "AAAA0003", tag_status: "active",
+    blocked: { code: "di_antrean", reason: "Masih di antrean / tinjauan cetak PJ00077" } },
+  { id: "b1", roll_no: "RL-301", product_id: "pK", product_name: "KATUN 02", sku: "KAT-02", template_id: "tK", template_name: "KATUN",
+    lot: "LOT 9", length_remaining: 30, unit: "yard", warehouse_id: "wh1", warehouse_name: "Gudang Woven", epc_tail: "BBBB0001", tag_status: "active", blocked: null },
+];
+
+test("saringan panel Ganti Tag (murni): artikel · produk · lot · gudang dengan jumlah", () => {
+  const o = retagFilterOptions(BERTAG);
+  expect(o.artikel.map((x) => [x.label, x.count])).toEqual([["KATUN", 1], ["LILYSA", 3]]);
+  expect(o.lot.map((x) => x.label)).toEqual(["LOT 7", "LOT 8", "LOT 9"]);
+  expect(filterRetagRows(BERTAG, { artikel: "tL", product: "", lot: "", warehouse: "" }).map((r) => r.id)).toEqual(["a1", "a2", "a3"]);
+  expect(filterRetagRows(BERTAG, { artikel: "LILYSA", product: "", lot: "LOT 7", warehouse: "" }).map((r) => r.id)).toEqual([]);
+});
+
+test("panel Ganti Tag: cari di server, saring artikel, pilih semua hasil (tanpa roll terhalang) → satu job", async () => {
+  mockGet.mockImplementation((url, cfg) => (url === "/api/rfid/retag-candidates"
+    ? ok({ rolls: cfg?.params?.q ? BERTAG.filter((r) => r.template_name === "LILYSA") : BERTAG, truncated: false, limit: 500 })
+    : ok(JOB)));
+  mockPost.mockImplementation((url, body) => (url === "/api/rfid/rolls/replace-tag/preview"
+    ? ok({ ...PV, rows: body.roll_ids.map((id, i) => ({ roll_id: id, roll_no: `RL-${i}`, action: "retag", code: "ganti_tag", epc_tail: "X" })),
+      print_roll_ids: body.roll_ids, print_count: body.roll_ids.length, retag: body.roll_ids.length, skipped: [], skip_groups: [] })
+    : ok({ job: { ...JOB, item_count: body.roll_ids.length }, replaced: [], ditolak: [] })));
+  await mount(<RetagRollsPanel whId="wh1" />);
+  expect(mockGet).toHaveBeenCalledWith("/api/rfid/retag-candidates", { params: { warehouse_id: "wh1" } });
+  expect($("rfid-retag-card").textContent).toContain("(4)");
+  expect($("rfid-retag-row-a3").querySelector("input").disabled).toBe(true);           // masih di antrean
+  expect($("rfid-retag-blocked-a3").textContent).toContain("PJ00077");
+  await act(async () => {
+    const el = $("rfid-retag-search");
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(el, "lilysa");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click($("rfid-retag-search-btn"));
+  await flush();
+  expect(mockGet).toHaveBeenLastCalledWith("/api/rfid/retag-candidates", { params: { warehouse_id: "wh1", q: "lilysa" } });
+  expect($("rfid-retag-row-b1")).toBeNull();
+  await pilih($("rfid-retag-f-lot"), "LOT 7");
+  expect($("rfid-retag-selectall").textContent).toBe("Pilih semua hasil (1)");          // a1 (a3 terhalang)
+  await pilih($("rfid-retag-f-lot"), "");
+  await click($("rfid-retag-row-a2").querySelector("input"));                            // urutan pilihan = urutan cetak
+  await click($("rfid-retag-selectall"));
+  expect($("rfid-retag-summary").textContent).toContain("Dipilih 2 roll");
+  expect($("rfid-retag-open").textContent).toContain("Ganti tag (EPC baru) (2)");
+  await click($("rfid-retag-open"));
+  await flush();
+  expect(mockPost).toHaveBeenCalledWith("/api/rfid/rolls/replace-tag/preview", { roll_ids: ["a2", "a1"] });
+  expect($("print-rfid-retag-reason").value).toBe("print_issue");
+  await isi($("print-rfid-retag-note"), "LILYSA dicetak ulang sesudah deploy");
+  await click($("print-rfid-confirm-btn"));
+  await flush();
+  const kirim = mockPost.mock.calls.filter(([u]) => u === "/api/rfid/rolls/replace-tag");
+  expect(kirim).toEqual([["/api/rfid/rolls/replace-tag",
+    { roll_ids: ["a2", "a1"], reason_code: "print_issue", note: "LILYSA dicetak ulang sesudah deploy" }]]);   // SATU job
+  expect($("rfid-retag-msg").textContent).toContain("Job PJ00099 dibuat — 2 label EPC baru");
+});
+
+test("panel Ganti Tag tidak tampil tanpa izin persetujuan gudang (wms.approve)", async () => {
+  setAccessContext({ role: "staff_gudang", permissions: { wms: ["view", "scan", "print"] } });
+  await mount(<RetagRollsPanel whId="wh1" />);
+  expect($("rfid-retag-panel")).toBeNull();
+  expect(mockGet).not.toHaveBeenCalled();
 });

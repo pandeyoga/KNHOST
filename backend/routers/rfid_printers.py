@@ -14,7 +14,8 @@ Pengguna (sesi ERP):
   POST /rfid/print-jobs/{job_id}/cancel                             PRN-ERP K-A — batalkan item/job `pending` (wms:approve)
   POST /rfid/rolls/{roll_id}/replace-tag                            ganti tag: EPC baru (wms:approve)
   POST /rfid/rolls/replace-tag (+ /preview)                         KODE Task 8 — ganti tag MASSAL = satu job (wms:approve)
-  POST /rfid/rolls/{roll_id}/reprint-label                          cetak ulang TEKS (wms:print)
+  POST /rfid/rolls/{roll_id}/reprint-label                          cetak ulang label (wms:print) — KODE Task 8: roll ber-tag
+                                                                    hidup = ganti tag (EPC baru), bukan teks saja
   GET  /rfid/rolls/{roll_id}/tag-history                            riwayat tag ↔ roll (wms:view)
   GET/PUT /rfid/printers/{device_id}/profile                        profil printer (lihat: wms:view; ubah: rfid_device:configure)
   POST /rfid/printers/label-preview                                 pratinjau tata letak + ZPL (wms:view)
@@ -264,12 +265,14 @@ async def post_reprint_label(roll_id: str, payload: RetagPayload, request: Reque
     actor = await require_permission(request, "wms", "print")
     await _roll(roll_id, request)
     from services import rfid_print_service as rps
+    # KODE Task 8 (R-T8a) — roll ber-tag RFID hidup dicetak ulang lewat GANTI TAG (EPC baru ditulis & diverifikasi, tag
+    # lama pensiun; label teks saja di stok berchip = chip tak tertulis). Izin tetap wms.print (kontrak tombol lama).
     job = await rps.create_text_reprint_job(roll_id, resolve_scope_ids(await entity_ctx(request), None),
                                             actor["name"], payload.reason_code, payload.note)
-    await audit(actor["name"], "roll_label_text_reprint", "inventory_roll", roll_id,
-                {"reason_code": payload.reason_code, "job_number": job.get("job_number"),
-                 "epc": (job.get("items") or [{}])[0].get("epc")}, reason=payload.note)
-    return job
+    await audit(actor["name"], "rfid_tags_replaced", "rfid_print_job", job["id"],
+                {**rps.retag_audit(job, job.get("replaced") or [], job.get("ditolak") or []), "channel": "reprint_label"},
+                reason=payload.note)
+    return rps.public_job(job)   # PRN-ERP M9 — tanpa ZPL ber-^RFW
 
 
 @router.get("/rfid/rolls/{roll_id}/tag-history")

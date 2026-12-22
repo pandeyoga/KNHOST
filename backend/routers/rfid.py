@@ -607,6 +607,18 @@ async def get_print_candidates(request: Request, warehouse_id: Optional[str] = N
     return res
 
 
+@router.get("/rfid/retag-candidates")
+async def get_retag_candidates(request: Request, warehouse_id: Optional[str] = None, entity_id: Optional[str] = None,
+                               q: str = Query("", max_length=80),
+                               limit: int = Query(500, ge=1, le=500)) -> Dict[str, Any]:
+    """KODE Task 8 (pengendali 22 Des) — panel "Ganti tag (EPC baru)": roll yang PUNYA tag RFID hidup, dicari per nomor
+    roll / lot / produk / artikel, di cakupan PT & lokasi tugas (`_wh_filter`). Izin sama dengan ganti tag (wms.approve)."""
+    await require_permission(request, "wms", "approve")
+    ctx = await entity_ctx(request)
+    from services import rfid_print_plan as plan
+    return await plan.retag_candidates(resolve_scope_ids(ctx, entity_id), await _wh_filter(ctx, warehouse_id), q, limit)
+
+
 @router.post("/rfid/print-jobs")
 async def post_print_job(payload: PrintJobPayload, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "wms", "scan")

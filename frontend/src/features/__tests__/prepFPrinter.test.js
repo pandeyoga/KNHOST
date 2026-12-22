@@ -193,15 +193,19 @@ test("ganti tag vs cetak ulang teks: endpoint berbeda, alasan wajib, ganti tag b
   expect($("[data-testid='roll-tag-action-result']").textContent).toContain("E2OLD dipensiunkan");
   await act(async () => { root.unmount(); }); root = null; document.body.innerHTML = "";
   roles.canCurrent.mockImplementation((m, a) => !(m === "wms" && a === "approve"));
-  axios.post.mockResolvedValue({ data: { job_number: "PJ-0010", items: [{ epc: "E2000000000000000000BEEF" }] } });
+  // KODE Task 8 (R-T8a) — cetak ulang label roll ber-tag = ganti tag: jawaban job EPC baru + EPC lama yang dipensiunkan
+  axios.post.mockResolvedValue({ data: { job_number: "PJ-0010", items: [{ epc: "E2000000000000000000BEEF" }],
+    replaced: [{ old_epc: "E2000000000000000000D1D1" }] } });
   await mount(<RollTagActionModal roll={{ roll_id: "r1", roll_no: "R-001", epc: "E2OLD" }} mode="replace" />);
   const opts = [...$("[data-testid='roll-tag-action-mode']").options].map((o) => o.value);
-  expect(opts).toEqual(["reprint"]);                                  // tanpa approve: hanya cetak ulang teks
+  expect(opts).toEqual(["reprint"]);                                  // tanpa approve: hanya cetak ulang label
   await choose($("[data-testid='roll-tag-action-reason']"), "text_lost");
   await typeText($("[data-testid='roll-tag-action-note']"), "label teks hilang");
   await click($("[data-testid='roll-tag-action-submit']"));
   expect(axios.post).toHaveBeenCalledWith("/api/rfid/rolls/r1/reprint-label", { reason_code: "text_lost", note: "label teks hilang" });
-  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("…0000BEEF");
+  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("EPC baru …0000BEEF ditulis ke chip");
+  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("EPC lama …0000D1D1 dipensiunkan");
+  expect($("[data-testid='roll-tag-action-hint']").textContent).toContain("EPC BARU");
 });
 
 test("pratinjau 70 × 22 mm memakai dot dari server dan menandai tulis chip", async () => {

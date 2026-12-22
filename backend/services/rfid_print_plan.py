@@ -882,6 +882,58 @@ async def preview_retag(roll_ids: List[str], scope_ids: List[str],
     return out
 
 
+async def retag_candidates(scope_ids: List[str], warehouse_filter: Any = None, q: str = "",
+                           limit: int = 500) -> Dict[str, Any]:
+    """KODE Task 8 (pengendali 22 Des) — daftar "Ganti tag (EPC baru)": roll stok fisik yang PUNYA tag RFID hidup (active /
+    pending_print) di cakupan PT (`scope_ids`) & gudang (`warehouse_filter` = `location_scope.warehouse_filter`, lokasi tugas
+    petugas berpagar). `q` = cari nomor roll / lot / produk (nama, SKU, nama induk/artikel, kode lama). Urut nomor roll,
+    batas `limit` (≤ `RETAG_MAX_ROLLS`) → `truncated`. Roll yang tidak bisa diganti sekarang (antrean/tinjauan cetak,
+    perpindahan) tetap tampil dengan `blocked` (alasan) — `replace_tags` tetap pemeriksa akhir. Hanya membaca."""
+    from services import rfid_print_service as rps
+    from services import rfid_service
+    lim = max(1, min(int(limit or rps.RETAG_MAX_ROLLS), rps.RETAG_MAX_ROLLS))
+    query: Dict[str, Any] = {"owner_entity_id": {"$in": scope_ids}, "rfid_tag_id": {"$nin": [None, ""]},
+                             "status": {"$in": list(rfid_service.PHYSICAL_STATUSES)}, "length_remaining": {"$gt": 0}}
+    if warehouse_filter:
+        query["warehouse_id"] = warehouse_filter
+    term = (q or "").strip()[:80]
+    if term:
+        rx = {"$regex": re.escape(term), "$options": "i"}
+        pids = [p["id"] async for p in db.products.find(
+            {"$or": [{"name": rx}, {"sku": rx}, {"template_name": rx}, {"kode_lama": rx}]}, {"_id": 0, "id": 1}).limit(5000)]
+        query["$or"] = [{"product_id": {"$in": pids}}, {"roll_no": rx}, {"lot": rx}, {"dye_lot": rx}, {"supplier_lot": rx}]
+    rolls = await db.inventory_rolls.find(query, {"_id": 0}).sort("roll_no", 1).limit(lim + 1).to_list(lim + 1)
+    truncated = len(rolls) > lim
+    rolls = rolls[:lim]
+    tags = {t["id"]: t async for t in db.rfid_tags.find(
+        {"id": {"$in": [r["rfid_tag_id"] for r in rolls]}, "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)}},
+        {"_id": 0, "id": 1, "epc": 1, "status": 1})} if rolls else {}
+    rolls = [r for r in rolls if r.get("rfid_tag_id") in tags]   # tautan basi (tag tidak hidup) bukan "punya tag"
+    busy = await _busy_rolls([r["id"] for r in rolls]) if rolls else {}
+    prods, _pts = await rps.label_context(rolls) if rolls else ({}, {})
+    whs = {w["id"]: w async for w in db.warehouses.find(
+        {"id": {"$in": sorted({r.get("warehouse_id") for r in rolls if r.get("warehouse_id")})}},
+        {"_id": 0, "id": 1, "name": 1, "code": 1})} if rolls else {}
+    out = []
+    for r in rolls:
+        p, t, mv = prods.get(r.get("product_id")) or {}, tags[r["rfid_tag_id"]], r.get("active_movement") or {}
+        blocked = None
+        if r["id"] in busy:
+            blocked = {"code": "di_antrean", "reason": f"Masih di antrean / tinjauan cetak {busy[r['id']]}"}
+        elif mv.get("id"):
+            blocked = {"code": "bergerak", "reason": f"Sedang dalam perpindahan {mv.get('number') or mv['id']}"}
+        wh = whs.get(r.get("warehouse_id")) or {}
+        out.append({"id": r["id"], "roll_no": r.get("roll_no", ""), "product_id": r.get("product_id"),
+                    "product_name": p.get("name", ""), "sku": p.get("sku", ""),
+                    "template_id": p.get("template_id"),
+                    "template_name": (p.get("_template") or {}).get("name") or p.get("template_name") or "",
+                    "lot": rps.roll_lot_text(r), "length_remaining": r.get("length_remaining"), "unit": r.get("unit", ""),
+                    "status": r.get("status"), "warehouse_id": r.get("warehouse_id"), "warehouse_name": wh.get("name", ""),
+                    "epc_tail": (t.get("epc") or "")[-8:], "tag_status": t.get("status"),
+                    "kode_berubah": perlu_cetak_ulang_kode(r), "blocked": blocked})
+    return {"count": len(out), "rolls": out, "truncated": truncated, "limit": lim}
+
+
 LABEL_PENDING_MIGRATION = "rfid_ab_label_pending_2026_12_20"
 
 

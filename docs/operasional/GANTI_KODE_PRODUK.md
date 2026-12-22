@@ -182,6 +182,8 @@ docker cp kn-backend:/tmp/hasil_kode ./hasil_kode_$(date +%Y%m%d)  # simpan hasi
    (Label teks saja di stok berchip tidak dipakai: chip label baru tak tertulis = bacaan nyasar.) Roll tanpa tag RFID
    (label QR) dicetak ulang lewat label QR (tanpa chip). Tanda padam sesudah label berkode baru terkonfirmasi tercetak.
    Tugas C5 job lama yang semua tag-nya sudah diganti hilang sendiri (data job tetap).
+   Cetak ulang label roll bertag TANPA ganti kode (mis. LILYSA): **Tag RFID › Ganti Tag (EPC baru)** — cari artikel/lot,
+   "Pilih semua hasil", satu job (izin `wms.approve`).
 2. Kode lama tetap bisa dicari; hasil pencarian menandai "ditemukan lewat kode lama — kode sekarang …". Scan C5 kode lama
    yang bukan roll memberi pesan "… adalah kode lama produk <kode baru>". Segarkan katalog/cache offline C5.
 3. Dokumen yang dibuat sebelum ganti kode tetap memuat teks kode lama (produknya tetap sama).
