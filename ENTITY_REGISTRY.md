@@ -55,7 +55,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | AI Integrations *(FASE H5)* | `system_settings` *(scope=integrations)* | `routers/integrations.py` | `IntegrationsUpdate` | `IntegrationsPanel` (AdminView tab Integrasi AI) |
 | Kebijakan Persetujuan *(KP-T4)* | `approval_policies` | `routers/approval_policies.py`, `services/approval_policy_service.py` (dipanggil semua pintu persetujuan), katalog `approval_kinds.py` | — | `ApprovalPoliciesView` (Pengaturan › Persetujuan › Aturan Persetujuan) |
 | Penomoran Dokumen *(KP-T5)* | `doc_number_formats` (+ penghitung `number_sequences`) | `core_utils.next_doc_number` (satu-satunya pembuat nomor), `services/doc_numbering_service.py`, katalog `doc_number_kinds.py`, `routers/doc_numbering.py` | `DocNumberingPut`, `DocNumberingPreview` | `DocNumberingView` (Pengaturan › Dokumen & Cetak › Penomoran Dokumen) |
-| Kode Produk Baru *(KODE, 22 Des)* | penghitung `number_sequences` (`entity_id`=PT, `doc_type`=`ARTIKEL:{KAT}{YY}`) + kode singkat `business_entities.kode_produk`, `product_categories.kode2`, `suppliers.kode_singkat` | `services/kode_produk_service.py` (satu pintu kode artikel/varian, pengurai, penyamaran, kunci kode singkat `info_kunci`/`kunci_bila_dipakai`) | — | Layar (Task 3): Profil PT, Master Kategori, Master Pemasok (isian kode singkat + kunci), formulir Induk Artikel (`features/catalog/FamilyForm.jsx`, pratinjau `kode-pratinjau`, `kodeProduk.js`), generator varian, pemilih produk (kode lama), layar ACC R&D (`features/rnd/KodeSkuAcc.jsx`, `kode_sku` di spesifikasi / master_data sample / antrean Persetujuan Saya) |
+| Kode Produk Baru *(KODE, 22 Des)* | penghitung `number_sequences` (`entity_id`=PT, `doc_type`=`ARTIKEL:{KAT}{YY}`) + kode singkat `business_entities.kode_produk`, `product_categories.kode2`, `suppliers.kode_singkat`; Task 6: klaim kode pemasok `klaim_kode_pemasok` (satu kode per IDENTITAS pemasok, P-10/R-15), `makloons.supplier_id` (P-11/R-17); Task 7: mutasi `inventory_movements.movement_type = ganti_varian_grade`, penanda `inventory_rolls.ganti_varian_op` | `services/kode_produk_service.py` (satu pintu kode artikel/varian, pengurai, penyamaran, kunci kode singkat `info_kunci`/`kunci_bila_dipakai`; Task 6: `identitas_pemasok`, `klaim_kode_pemasok`, `siapkan/rampungkan/batalkan_kode_pemasok`, `pemasok_mitra_makloon`, `peringatan_makloon`, `migrasi_kode_pemasok_grup`), `services/kode_migrasi_service.py` (alat ganti kode; Task 6: satu wakil per identitas, lewati induk/produk nonaktif P-9 → ringkasan `nonaktif_dilewati`, `varian_nonaktif_dilewati`; usulan pemasok dari order makloon terakhir), `routers/suppliers.py` (`GET /suppliers?per_identitas=true&pt=`), `routers/makloons.py` (tautan pemasok), `routers/makloon_orders.py` (`peringatan`); Task 7: `services/grade_variant_service.py` (ganti grade roll = PINDAH VARIAN grade, P-12; dipanggil `grade_service.set_roll_grade`, `roll_correction_service`, `bs_regrade`, `qc_service`, `qc_inspection_service`, retur, BMM, GRN, terima makloon langkah terakhir), `rfid_label_template.grade_tampil` (label tanpa "Grade …" bila kode membawanya, P-13; `TEMPLATE_VERSION` 6) | — | Layar (Task 3): Profil PT, Master Kategori, Master Pemasok (isian kode singkat + kunci), formulir Induk Artikel (`features/catalog/FamilyForm.jsx`, pratinjau `kode-pratinjau`, `kodeProduk.js`), generator varian, pemilih produk (kode lama), layar ACC R&D (`features/rnd/KodeSkuAcc.jsx`, `kode_sku` di spesifikasi / master_data sample / antrean Persetujuan Saya). Task 6: Master Pemasok baris grup (formulir kode singkat saja, `SuppliersView.jsx`), pemilih pemasok induk per identitas (`FamilyForm.jsx`, `kodeApi.pemasokPerIdentitas`), Mitra Makloon "Pemasok untuk kode produk" (`MakloonFormModal.jsx`, baris `makloon-pemasok-<id>` di `MakloonsView.jsx`). Task 7: `RollCorrectionDialog.jsx` & `RollGradePanel.jsx` (pesan pindah varian), Laporan Mutasi kolom "Ganti varian" (`MovementReport.jsx`, `StockCardPanel.jsx`), label QR peramban `utils/rollLabels.js` (`gradeTertulis`) |
 | Usulan Jurnal Manual *(KF-T6)* | `journal_proposals` | `routers/gl.py` (`POST /gl/journal` → 202, `/gl/journal-proposals*`), `services/journal_proposal_service.py` | `JournalEntryCreate`, `ProposalReject` | `JournalProposalsPanel` (Buku Besar › Jurnal › Menunggu persetujuan) |
 | Cara Bayar *(PM-T1)* | `payment_methods` (master berlapis `payment-methods`) | `routers/payment_methods.py` (`GET /api/payment-methods`), `routers/entity_masters.py` (kelola, `cash.configure`), `services/payment_method_service.py` (`normalize`, `get`, `active_for`, `is_cash` — dipanggil kwitansi, bayar hutang, kontrabon, biaya masuk, uang muka, denda, selisih bayar, antar-PT) | — | `config/paymentMethods.js` (`usePaymentMethods`), `EntityMastersView` (Pengaturan › Keuangan & Pajak › Master per Badan Usaha) |
 | Kode Bayar & Instruksi Bayar *(PM-T2)* | `payment_codes` (+ field pesanan `payment_method_code`, `receiving_account_id`, `receiving_account`, `payment_code`; `payment_plans.lines[].pay_code`) | `services/payment_code_service.py` (`resolve_destination` dipanggil `create_order` & override SO; `ensure_for_order` dari `confirm_core`; `ensure_for_line` untuk jadwal tagihan CR-T2; `find_in_text` untuk PM-T3; `instruction`), `routers/payment_methods.py` (`GET /api/sales-orders/{id}/payment-instruction`), `services/pdf_resolvers.py` (blok "Instruksi Pembayaran" Konfirmasi Pesanan & Faktur) | `SalesOrderCreate`, `SoOverrideIn` | `CheckoutPaymentDestination` (checkout desktop & HP), `OrderPaymentInstructionCard` (detail pesanan), `SalesOrderOverrideDialog` |
@@ -261,6 +261,23 @@ Key Fields:
   #   berbasis kode teks (harga PT, harga pelanggan, tarif komisi, dataset klien) mengenali kode lama
   #   (`kode_produk_service.cari_per_kode`/`peta_kode`). Aturan 8 Nov "SKU tidak diubah" dikecualikan hanya untuk alat ini (P-5). GANTI_KODE lembar perbaikan
   #   master kini hanya untuk produk khusus MTO-/BSK- (R-5).
+  #   KODE Task 6 (P-9/R-16) — alat ganti kode MELEWATI yang nonaktif (`kode_migrasi_service.nonaktif`: status
+  #   archived/inactive/deleted/arsip/nonaktif, `archived`, `active`/`is_active` False, `deleted_at`, `is_deleted`): induk
+  #   diarsip, induk yang SEMUA variannya nonaktif, varian nonaktif, produk yatim nonaktif (yang berhenti di tengah tetap
+  #   dituntaskan); ringkasan rencana `nonaktif_dilewati` + `varian_nonaktif_dilewati`, hasil `terapkan` + keduanya.
+  #   Kolom pemasok rencana: satu wakil per IDENTITAS pemasok (`KFB` / nama "Kanda Fabric" = satu pemasok, wakil = salinan
+  #   di buku PT pendaftar); makloon (P-11) = pemasok tertaut mitra langkah TERAKHIR order makloon terbaru (`_usulan_makloon`;
+  #   isian pemilik > usulan makloon > `supplier_id`/teks induk).
+  #   KODE Task 6 (R-15) — penyaring `GET /product-templates?supplier_id=` menemukan juga induk yang menunjuk salinan lain
+  #   beridentitas sama; peringatan `PEMASOK_BEDA` (R-9) membandingkan IDENTITAS pemasok, bukan id baris.
+  #   Pemilih pemasok induk (`FamilyForm`) = `GET /suppliers?per_identitas=true&pt=<PT pendaftar>` (lihat `suppliers`).
+  #   KODE Task 7 (P-12) — varian grade dibuat otomatis saat roll pindah grade (`grade_variant_service._buat_saudara`, jalur
+  #   `product_variant_service.save_product`): `dibuat_dari {sebab: "ganti_grade_roll", product_id, sku}` + SELALU
+  #   `needs_review` (alasan pertama "Varian grade X dibuat otomatis … periksa harga jual (sementara = harga dasar induk N)";
+  #   harga = `base_price` induk). Induk berkode baru tanpa sumbu grade: sumbu grade (A + grade yang ada + target)
+  #   ditambahkan ke `product_templates.axes` di dalam `family_lock`, varian yang ada diberi `variant_options.grade` /
+  #   `variant_attrs.grade` (`variant_key`/`variant_label` dihitung ulang, mis. "Merah" → "Merah · A"). Induk FORMAT LAMA
+  #   tanpa varian grade target (dan induk berkode baru yang diarsipkan) → roll tidak pindah (perilaku lama).
   # BSK (BS kiloan, 17 Des 2026):
   bs_kiloan   bool    true = jenis BS kiloan (satuan kg, grade BS, stage remnant, kategori "BS Kiloan"); "BS Kiloan Campur" (SKU BSK-CAMPUR)
               dipastikan ada saat start (bs_karung.pastikan_jenis_bawaan). Harga per kg = Daftar Harga PT yang ada
@@ -335,6 +352,15 @@ Key Fields:
   process_types [tenun|celup|finishing|printing|lainnya], capacity_note,
   capacity_per_month, capacity_unit, default_tariff, tariff_unit [output|input|roll],
   payment_term_code, lead_time_days, entity_id, notes, status, created_*
+  supplier_id  string?  KODE Task 6 (P-11/R-17 opsi B) — tautan ke baris `suppliers` (pemasok PRODUK) yang mewakili mitra
+                        ini di kode produk: barang hasil makloon memakai pemasok tertaut mitra langkah TERAKHIR. Kosong =
+                        belum tertaut. Diubah izin `makloon.create`/`makloon.update` + visibilitas `supplier` (tanpa → 403);
+                        pemasok tidak ada → 400, non-produk → 409 (sebelum nomor MAK-), pemasok wajib terbaca akun
+                        (`kode_produk_service.pemasok_terbaca`, sama dengan pilihan `per_identitas`) → selain itu 403;
+                        PATCH dengan nilai sama tidak diperiksa ulang. Audit `makloon_updated` memuat `before`.
+  (jawaban)    `tertaut` bool (semua) + `pemasok_tertaut {id, name, kode_singkat}` (dihitung, None = belum tertaut) HANYA
+               untuk pemegang visibilitas `supplier`; lainnya (sales) `supplier_id`/`pemasok_tertaut` dibuang
+               (`routers/makloons._dengan_pemasok`) — GET daftar, GET rincian 360, POST, PATCH, DELETE.
 Endpoints:   GET/POST /makloons · GET /makloons/{id} (360) · PATCH/DELETE /makloons/{id} · GET /makloons/{id}/scorecard
 ⚠️ JANGAN BUAT: makloon, subcontractors, vendors_makloon, toll_manufacturers
 ```
@@ -580,6 +606,20 @@ Endpoints:   GET/POST /makloon-orders · GET /makloon-orders/{id} ·
              POST /makloon-orders/estimate (pratinjau wizard) ·
              GET /makloon-orders/claims · GET /makloon-orders/claims/stats ·
              POST /makloon-orders/{id}/claim|claim/approve|claim/reject
+KODE Task 6 (P-11/R-17) — jawaban POST buat order, POST `/steps/{seq}/partner`, GET rincian, dan (hanya bila langkah itu
+             langkah TERAKHIR) POST `/receive`, `/steps/{seq}/tutup-kiriman`, `/record-service` (dua terakhir: langkah kini `received`) memuat
+             `peringatan: [{kode: PEMASOK_MAKLOON_BEDA | MITRA_MAKLOON_BELUM_TERTAUT, pesan, …}]` (dihitung, TIDAK
+             disimpan; `kode_produk_service.peringatan_makloon_untuk`): langkah ber-`seq` terbesar, induk produk hasil
+             berkode baru & ber-`supplier_id`; identitas pemasok induk ≠ identitas pemasok tertaut mitra → BEDA
+             (+ `pemasok_artikel(_id)`, `pemasok_mitra(_id)` hanya untuk visibilitas `supplier`); mitra belum tertaut →
+             BELUM_TERTAUT; induk format lama / tanpa mitra / galat → []. Rencana ganti kode memakai mitra langkah terakhir
+             order makloon terbaru yang langkah terakhirnya `received` (`kode_migrasi_service._riwayat_makloon`).
+KODE Task 7 (P-13) — terima hasil langkah kain TERAKHIR tanpa QC kedatangan (`receive_step` & kiriman per kiriman
+             `makloon_kiriman_service`): roll hasil ber-grade non-A (mis. baris BS pada `…-001`) pindah ke varian grade-nya
+             (`grade_variant_service.selaraskan_roll`, mode kait — tidak pernah menggagalkan penerimaan; dilaporkan
+             `varian_grade`, `varian_grade_peringatan` di jawaban terima) SESUDAH tulisan akhir, sebelum tag RFID otomatis
+             & isi ulang backorder (+ backorder varian tujuan). Dengan QC kedatangan → saat keputusan QC (`qc_service`).
+             `steps[].lots[]` tetap mencatat lot lahir (lot anak pindah varian bertaut genealogi ke lot itu).
 Invariants:  INV-MKO-01..06 (verify_data_integrity blok L4-MKO)
 Docs:        docs/KN_24_PLAN_FASE_D_MAKLOON.md
 ⚠️ JANGAN BUAT: subcon_orders, toll_orders, maklon_orders, work_orders, makloon_claims
@@ -2345,6 +2385,11 @@ Key Fields:
                             ← PROYEKSI: selalu recompute dari inventory_rolls (TIDAK pernah $inc)
   legacy_lot_codes  array   jejak string lot lama (mis. "LOT-001", "LOT-MIGRATED")
   merged_into       string? diisi bila lot digabung ke lot lain (jejak audit)
+  ganti_varian_sewa object? KODE Task 7 — sewa SINGKAT {token, at} (TTL 30 dtk) di lot ASAL saat lot anak pindah varian
+                            grade dicari/dibuat (satu lot anak per lot asal × produk tujuan walau regrade serentak).
+                            Lot anak: `source=split`, `source_ref {type: "ganti_varian_grade", id: <lot asal>}`, genealogi ke
+                            lot asal (`lot_service.resolve_or_create`; lot tidak lintas produk, INV-LOT-05). Roll kembali
+                            ke varian asal → lot asal.
   note, created_at, updated_at, created_by, created_by_name
 Index:  lot_number · (owner_entity_id, created_at) · (product_id, owner_entity_id) ·
         (source_ref.id, product_id) · legacy_lot_codes · dye_lot · supplier_lot ·
@@ -2476,6 +2521,9 @@ Key Fields:
   unit             string   base unit (meter|yard|...)
   grade            enum     [FASE A · D-01] A | A1 | A2 | B | BS  (rank 1..5; BS = barang sortir)
                             ⚠️ diubah HANYA lewat services/grade_service.py (PS-09)
+                            KODE Task 7 (P-12): pada produk yang KODE-nya membawa grade (`grade_dalam_kode`: varian
+                            `…-002[-B]`, induk lama bersumbu grade) ganti grade = PINDAH roll ke varian grade-nya
+                            (`grade_variant_service`; lihat `ganti_varian_op`)
   grade_source     enum?    [FASE A · D-23] qc_inspection | quarantine_release | manager_override | migration
   grade_updated_at string?  [FASE A] waktu perubahan grade terakhir
   grade_history    list     [FASE A · PS-09] [{grade_before, grade_after, rank_before, rank_after,
@@ -2519,6 +2567,21 @@ Key Fields:
                             (`/rfid/print-candidates` `print_state: "kode_berubah"`; cetak → job `text_reprint` alasan
                             `kode_berubah`, EPC tetap); `label_changes` memuat "kode". Padam saat label berkode baru terkonfirmasi
                             tercetak (`rfid_print_service.padam_tanda_kode_lama`). Indeks parsial `ix_kode_label_cetak_ulang`.
+                            KODE Task 7 — juga `sebab "grade_varian"` (`batch` = id pindah `gvg_…`, `kode_lama` = kode yang
+                            tercetak, `kode_baru`): roll pindah varian grade; kembali ke kode yang tercetak → tanda padam.
+  ganti_varian_op  object?  KODE Task 7 (P-12) — penanda SEMENTARA pindah varian grade (`grade_variant_service`):
+                            {id gvg_…, dari, ke, kode_lama, kode_baru, nama_baru, grade_lama, grade, varian_dibuat, qty, unit,
+                            warehouse_id, owner_entity_id, lot_lama, lot_lama_id, lot_baru, lot_baru_id, source, reason,
+                            actor, at, jalan}. Ditulis BERSAMA `product_id`/lot/salinan `sku`·`product_name` (+ grade lewat
+                            `set_roll_grade`) dalam SATU CAS; langkah lanjutan (`selesaikan`, idempoten, sewa `jalan` TTL 120
+                            dtk: mutasi `ganti_varian_grade`, saldo 2 segmen, agregat 2 lot, `rfid_tags`, `label_cetak_ulang`,
+                            audit `roll_varian_grade`) menghapusnya; tertinggal (proses mati) → diteruskan saat roll disentuh
+                            grade/Ubah data/pindah lagi. HPP/`unit_cost` TIDAK berubah, tanpa jurnal.
+                            `grade_history[]` entri pindah + `varian_op, product_id_before/after, sku_before/after`.
+                            Roll lahir/diputus ber-grade lain dari grade kodenya (QC kedatangan, retur lepas karantina /
+                            cutloss / qc2 stok, BMM, GRN tanpa QC, terima makloon langkah terakhir) → `selaraskan_roll`
+                            (mode kait). Roll dicadangkan/dipindah/bukan di gudang → 409 `GRADE_ROLL_DIPEGANG` /
+                            `GRADE_ROLL_BUKAN_DI_GUDANG`; varian target nonaktif → 409 `VARIAN_GRADE_NONAKTIF`.
   is_remnant       bool     true bila roll = sisa potongan (barang sisa; BUKAN BS = barang sortir)
   created_at, updated_at, created_by, created_by_name
 
@@ -2556,6 +2619,13 @@ Key Fields (penulis baku services/movement_service.record_movement, ADAPTASI P0)
   from_owner_entity_id & to_owner_entity_id) — laporan menormalkan saat dibaca.
   Pembaca saldo: services/movement_report_service.py — tanda dari ARAH katalog (qty keluar lama tanpa minus),
   saldo = stok fisik (B-6), pemeriksaan diri selisih_buku vs roll berstatus fisik. JANGAN menjumlah `quantity` mentah.
+  KODE Task 7 (P-12) — jenis `ganti_varian_grade` "Ganti Varian Grade" (katalog arah None = ±, bertanda): SEPASANG baris
+  per roll pindah varian grade — `mov_<op>_keluar` (−qty, `qty_rolls` −1, produk lama) + `mov_<op>_masuk` (+qty, +1, produk
+  baru), `source_doc_type=ganti_varian_grade`, `source_doc_id=gvg_…`, extra `from_product_id, to_product_id, from_sku,
+  to_sku, grade_before, grade_after`. Laporan Mutasi & Kartu Stok TIDAK menghitungnya masuk/keluar gudang: kolom sendiri
+  `ganti_varian` (Σ satu gudang = 0), `saldo_akhir = awal + masuk − keluar + ganti_varian`; rincian bertanda
+  `ganti_varian: true` (asal → tujuan = kode lama → kode baru); Excel kolom "Ganti varian grade (stok gudang tetap)"
+  (paling akhir); Pusat Export `FIELD_EKSPOR` + `from_sku`, `to_sku`. Saringan arah masuk/keluar tidak memuatnya.
 
 ⚠️ APPEND-ONLY — tidak pernah update/delete movement yang sudah ada
 ⚠️ JANGAN BUAT: stock_history, gerakan_stok, stock_log
@@ -4294,6 +4364,8 @@ Key Fields:
   id, code, name, npwp, pic_name, phone, email, address, city,
   process_types [tenun|celup|printing|jahit|finishing|...], payment_term_code,
   lead_time_days, entity_id, notes, status, created_by, created_at, updated_at
+  supplier_id (KODE Task 6, P-11) — pemasok produk tertaut untuk kode produk barang hasil makloon; jawaban + `tertaut`,
+    `pemasok_tertaut` (hanya visibilitas `supplier`) — rincian di bagian `makloons` [M1] di atas.
 Endpoints:   GET/POST /makloons · GET/PATCH/DELETE /makloons/{id}
              GET /makloons/{id}/scorecard   (metrik dari makloon_orders)
 ⚠️ Mitra subkontrak (bukan supplier beli-putus). JANGAN BUAT: subcon, subkontraktor, vendor_makloon
@@ -4342,6 +4414,8 @@ Endpoints:   GET/POST /makloon-orders · GET /makloon-orders/{id}
              POST /makloon-orders/{id}/receive   (terima output + barang sisa + costing/GL)
              POST /makloon-orders/{id}/cancel
 GL:          akun WIP 1-1350 (WIP-at-Vendor); vendor bill per-step via vendor_bills.
+KODE:        jawaban + `peringatan` (Task 6, P-11/R-17) dan roll hasil langkah terakhir ber-grade non-A pindah varian grade
+             (Task 7) — rincian di bagian `makloon_orders` [M3] di atas.
 ⚠️ JANGAN BUAT: subcon_orders, order_subkontrak, makloon_transactions
 ```
 
@@ -4356,19 +4430,56 @@ Key Fields:
   id, code (format: SUP-NNNNN), name, npwp, pic_name, phone, email, address,
   city, goods_type (jenis barang), payment_term_code, lead_time_days (Depth #3),
   entity_id, notes, status, created_by, created_at, updated_at
-  kode_singkat (KODE) — kode pemasok 3 karakter A–Z0–9 di kode produk baru (`KF-WV26000001-L-ABC`); diisi admin, unik
-    (indeks parsial `uq_kode_singkat`), terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel.
+  kode_singkat (KODE) — kode pemasok 3 karakter A–Z0–9 di kode produk baru (`KF-WV26000001-L-ABC`); diisi admin.
+    Unik PER IDENTITAS (KODE Task 6, P-10/R-15): identitas = `grp:<group_entity_id>` untuk salinan pemasok grup
+    (`sup_grp_<tuan>_<mitra>`, satu PT mitra = satu pemasok di semua buku PT), selain itu id baris
+    (`kode_produk_service.identitas_pemasok`). Semua salinan satu identitas BERKODE SAMA (mis. `KFB` untuk Kanda Fabric):
+    mengisi/mengganti satu → semua ikut (satu `update_many`), salinan baru dari `group_partner_service.sync_group_entity_suppliers`
+    mewarisi kode identitasnya, salinan kosong diisi. Keunikan atomik lewat klaim `klaim_kode_pemasok` (lihat di bawah);
+    indeks pencarian NON-unik `ix_kode_singkat` (indeks unik lama per baris `uq_kode_singkat` DIBUANG migrasi start
+    `kode_singkat_pemasok_grup_2026_12_22` — jalan setiap start, idempoten; jalan pertama dicatat di `migrations`;
+    identitas berkode beda-beda / satu kode dipakai beberapa identitas → `ragu`, dicatat, tidak diubah). Identitas lain
+    memakai kode itu → 409 berpesan nama pemasok lain. Terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel
+    — berlaku per identitas (kode salinan mana pun yang sudah dipakai). Baris grup: dari layar Master Pemasok hanya kode
+    singkat yang bisa diubah (formulir "Ubah Kode Singkat Pemasok Grup"). Audit PATCH memuat `kode_singkat_salinan_ikut`
+    (id salinan yang ikut).
     Daftar berhalaman (`?page=`), GET/PATCH `/suppliers/{id}` memuat `kode_singkat_kunci {terkunci, contoh, alasan}`
     (dihitung; daftar tanpa halaman untuk pemilih tidak) → layar Master Pemasok (KODE Task 3).
+    `GET /suppliers?per_identitas=true&pt=<PT>` (KODE Task 6, izin `supplier.view`): pemilih pemasok induk & tautan mitra
+    makloon — pemasok PRODUK semua PT yang boleh dibaca akun + salinan pemasok grup PT-PT akun itu sendiri di buku PT mana
+    pun, SATU baris per identitas (wakil = salinan di buku `pt`, selain itu id terkecil; `wakil_per_identitas`), urut nama,
+    proyeksi `id, name, kode_singkat, status, entity_id, group_entity_id, partner_kind` + `identitas` (dihitung).
     Visibilitas `field_visibility.supplier` (bawaan semua peran kecuali sales): tanpa izin itu `supplier`, `supplier_id`,
     `supplier_name`, `supplier_code`, `kode_singkat` disembunyikan HANYA di data produk/katalog (produk, induk, varian
     beserta isinya; penyaring `?supplier_id=` dibuang hanya di jalur produk & katalog) dan segmen pemasok kode produk
     tersamar `•••`. Dokumen pembelian/keuangan (PO, tagihan, kontrabon, retur pemasok) tetap memuat pemasok.
+    KODE Task 6 — kunci `pemasok_mitra`, `pemasok_mitra_id` (peringatan makloon) juga di `field_visibility.KEYS["supplier"]`.
 Endpoints:   GET/POST /suppliers · GET/PATCH/DELETE /suppliers/{id}
              # Depth #3 — Supplier Intelligence:
              GET /suppliers/{id}/scorecard       (metrik dari PO + penerimaan + retur)
 ⚠️ entity_id = default scoped (ent_ksc); supplier bisa dipakai lintas-entitas.
 ⚠️ JANGAN BUAT: vendor, vendors, pemasok
+```
+
+### klaim_kode_pemasok  [KODE Task 6 IMPLEMENTED — klaim kode singkat pemasok per identitas, 22 Des 2026]
+```
+Collection:  klaim_kode_pemasok     (tanpa endpoint; tanpa prefix tampil — id `kkp_<KODE>`)
+Pemilik:     services/kode_produk_service.py (`klaim_kode_pemasok`, `lepas_klaim_kode_pemasok`,
+             `siapkan_kode_pemasok` → `rampungkan_kode_pemasok` / `batalkan_kode_pemasok`, `migrasi_kode_pemasok_grup`)
+             — dipanggil `routers/suppliers.py` POST/PATCH (sesudah semua validasi, sebelum nomor SUP- / tepat sebelum tulis).
+Key Fields:
+  _id          string   = kode singkat (huruf besar) — keunikan `_id` = SATU kode SATU identitas pemasok (dua penyisip
+                        serentak: hanya satu menang; ditegakkan juga database tiruan uji)
+  id           string   `kkp_<KODE>`
+  kode         string   kode singkat
+  identitas    string   `grp:<group_entity_id>` (salinan pemasok grup) | id baris `suppliers` (pemasok biasa)
+  created_at   string
+Aturan:      klaim identitas lain → 409 berpesan nama pemasok lain. Dilepas hanya bila tidak ada lagi baris identitas itu yang
+             memakai kodenya (ganti kode → klaim lama dilepas; tulisan gagal → klaim baru dilepas). Klaim yatim (proses mati
+             di antara klaim dan tulis) → kode itu 409 sampai start berikutnya: migrasi start membuang klaim basi (pemegang
+             tidak memakai kodenya, > 600 detik `KLAIM_BASI_DETIK`) dan membuat klaim untuk kode yang dipakai tepat satu
+             identitas. Pengganti indeks unik per baris `suppliers.uq_kode_singkat` (dibuang; kini `ix_kode_singkat` non-unik).
+⚠️ JANGAN BUAT koleksi klaim kode pemasok kedua (mis. `supplier_code_claims`, `kode_pemasok_klaim`) — pakai koleksi ini.
 ```
 
 ### supplier_price_lists
@@ -4769,6 +4880,8 @@ Component:   AdminView.jsx (tab Audit)
 Key Fields:
   id, actor (user name), role, action, entity_type, entity_id,
   before, after, reason, timestamp
+  KODE Task 6/7 — action `roll_varian_grade` (satu per roll pindah varian grade); `roll_grade_changed` + `product_id_after`,
+  `sku_after`; `supplier_updated` + `kode_singkat_salinan_ikut` (salinan pemasok grup yang ikut); `makloon_updated` + `before`.
 
 ⚠️ APPEND-ONLY — tidak pernah update atau delete
 ⚠️ Gunakan audit() helper dari dependencies.py, BUKAN insert langsung
@@ -5401,6 +5514,7 @@ Key Fields:  id, epc (unik saat active), roll_id (FK inventory_rolls), product_i
              last_seen_warehouse_id, encoded_at, encoded_by
 ⚠️ owner_entity_id = SCOPED (per-PT). Roll-as-SSOT: encode hanya set inventory_rolls.rfid_tag_id
    + tracking_mode="rfid" (TIDAK ubah kuantitas / inventory_balances).
+KODE Task 7 — `product_id`, `sku`, `product_name`, `lot` ikut saat roll pindah varian grade (`grade_variant_service.selesaikan`).
 ```
 
 #### rfid_devices  [FASE 5 IMPLEMENTED — RFID Reader/Gate (infra per-gudang)]
@@ -6242,4 +6356,26 @@ C5 (handheld):    pola jenis lain: DOC_CLOSED (konflik batch/complete), DOC_NOT_
                   SESSION_NOT_FOUND, SESSION_MISMATCH
 Kode alasan saran (`tidak_disarankan[].kode`, bukan galat HTTP): TANPA_TAG, PANJANG_BELUM_TERVERIFIKASI, PANJANG_KOSONG,
                   SATUAN_BERBEDA, TERTAHAN
+```
+
+## KODE — kode produk baru Task 6 & 7: jawaban API, label, migrasi (22 Des 2026)
+```
+Spec:        docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md (P-7..P-13, R-15..R-17); runbook
+             docs/operasional/GANTI_KODE_PRODUK.md. Field & koleksi: `suppliers.kode_singkat` (per identitas),
+             `klaim_kode_pemasok`, `makloons.supplier_id`, `makloon_orders` (`peringatan`), `inventory_rolls.ganti_varian_op`,
+             `inventory_lots.ganti_varian_sewa`, `inventory_movements` `ganti_varian_grade`, `products` (`dibuat_dari`).
+Migrasi:     `kode_singkat_pemasok_grup_2026_12_22` (`bootstrap.migrate_kode_singkat_pemasok_grup_2026_12_22`, jalan
+             SEBELUM sinkron pemasok grup setiap start; jalan pertama dicatat di `migrations`).
+Jawaban (dihitung, tidak disimpan kecuali disebut):
+  POST /inventory/rolls/{id}/grade-override → + `varian` (ringkasan pindah + `pesan`); 500 `VARIAN_GRADE_TERTUNDA` bila
+    langkah lanjutan terhenti (ulangi simpan — diteruskan tanpa tercatat dua kali).
+  POST …/correct (Ubah data ERP & C5) → + `varian`, `message`; DISIMPAN `roll_corrections.varian`.
+  Keputusan QC kedatangan → + `varian_grade`, `varian_grade_peringatan`; inspeksi 4-point → + `varian`.
+  Lepas karantina retur `_release_summary` → + `varian_grade(_peringatan)`; posting BMM → + `varian_grade(_peringatan)`;
+  terima makloon langkah terakhir → + `varian_grade(_peringatan)`; GRN `complete_task.created_rolls[]` → + `sku`
+  (+ `grade_kode` bila pindah).
+Label:       `rfid_label_template.TEMPLATE_VERSION` 6 — "Grade X" disembunyikan HANYA bila kode yang TERCETAK membawa grade
+             itu (`grade_tampil`/`kode_tercetak_utuh`; grade A tidak pernah ditulis); kode format baru dipotong di TENGAH
+             (`potong_kode`, ekor nomor warna + grade utuh). Snapshot item cetak membekukan `grade_kode`. Label QR peramban
+             `frontend/src/utils/rollLabels.js` (`gradeTertulis`) mencerminkan aturan yang sama dan mencetak kode produk.
 ```
