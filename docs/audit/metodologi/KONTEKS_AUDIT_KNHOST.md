@@ -299,6 +299,49 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
 5. **Penanda baris bermasalah memakai lencana atau ikon**, bukan mewarnai seluruh baris.
 6. Pemindahan per gelombang, dengan pemeriksaan otomatis yang menolak `<table>` mentah baru (ratchet).
 
+### UI-P07 · Layar kosong yang terlihat belum selesai
+
+**Masukan pemilik, 22 Des:**
+
+> kosong seperti belum selesai
+
+> kosong
+
+**Bukti:**
+- `masukan-ui/UI-P07a_picking-trip-kosong.png`: Pengiriman › Picking & Trip.
+- `masukan-ui/UI-P07b_pusat-cetak-kosong.png`: Pusat Dokumen › Cetak PDF & Label.
+
+**(a) Pengiriman › Picking & Trip.** Kodenya `features/logistics/TripPlannerPanel.jsx`, hanya 89 baris, dipakai di `LogisticsView.jsx:158`.
+- **Layar hampir kosong.** Satu panel kecil di kiri atas berisi daftar centang polos: nomor pesanan + toko + gudang. Daftar itu tanpa kolom tanggal kirim, jumlah roll/berat, atau tujuan, dan tanpa "pilih semua". Di bawahnya ada tombol mati "Susun picking list & cek (0)" tanpa petunjuk, lalu sisa layar kosong.
+- **Nama tab menjanjikan "Trip", padahal tidak ada trip.** Backend `routers/logistics.py:154–171` (`/trip/candidates`, `/trip/picking-list`, `/trip/check`) hanya menghitung dan tidak menyimpan apa pun. Tidak ada dokumen trip, penugasan kendaraan atau sopir, maupun urutan antar. Hasil susun hanya bisa dicetak. Ini **fitur setengah jadi**, bukan hanya tampilan.
+- **Judul bilah atas terpotong:** "Pengiriman & Pelacakan · Ekspedisi, Armada Sendiri,…". Judulnya terlalu panjang di `config/navMeta.js:225`.
+- Kepala halaman "Pengiriman" berbeda dari judul bilah atas (UI-P03a). Tab berikon menjadi rupa tab ketiga (UI-P02).
+
+**(b) Pusat Dokumen › Cetak PDF & Label.** Kodenya `features/documents/DocumentsView.jsx`, hanya 84 baris.
+- **Tanpa kepala halaman.** Tab langsung di bawah bilah atas, berbeda dari layar lain.
+- **Kartu "PUSAT CETAK" hanya berisi satu pita teks:** "Template dokumen … dikelola Admin di Pengaturan · 2 template aktif".
+- **Kartu "Buat label cepat" selebar separuh layar,** isinya satu kotak pilih produk dan tombol mati "Buat Label Roll". Sisa layar kosong.
+- **Nama tab menjanjikan "Cetak PDF", padahal tidak ada cetak PDF dokumen di sini.** Yang tersedia hanya label roll per produk.
+- Kotak pilih produk memuat semua produk dalam satu daftar (`DocumentsView.jsx:42–50`, `products.map`). Bila master produk lama diimpor (puluhan ribu barang), daftar ini tidak akan bisa dipakai. **Dugaan**: perlu dicek apakah `KNSelect` punya pencarian.
+
+**Pengamatan tambahan di bilah sisi** (gambar b):
+- "BOM Produksi In-House" membungkus dua baris.
+- "Gudang, Pembelian &…" terpotong.
+- Judul kelompok campur aduk: KEUANGAN dan PENGATURAN berikon dan bisa dilipat, sedangkan ALAT dan AKUN berhuruf kecil polos.
+- Ikon bintang ada di setiap menu.
+- Batang gulir bawaan peramban tampil.
+
+**Akar masalah:**
+- **Fitur dirilis per langkah teknis.** Nama tab dan menu ditulis untuk tujuan akhir ("Trip", "Cetak PDF"), tetapi yang dibangun baru langkah pertama.
+- **Tidak ada pola tata letak untuk layar berisi sedikit konten,** sehingga panel kecil diletakkan di pojok dan sisa layar dibiarkan kosong.
+
+**Arah perbaikan (usulan):**
+1. Sesuaikan nama dengan isi yang ada, atau lengkapi fiturnya. Contoh: tab "Picking" saja sampai trip dibangun, dan "Label Roll" sampai cetak PDF tersedia. Pilihan ini perlu keputusan pemilik.
+2. Layar dengan satu tindakan memakai pola satu kolom di tengah, lengkap dengan penjelasan langkah berikutnya, sesuai acuan UI-P04.
+3. Daftar pilih memakai tabel ringkas dengan kolom yang dibutuhkan untuk memutuskan, ditambah pilih semua dan jumlah terpilih.
+4. Pilih produk memakai pencarian, bukan daftar panjang.
+5. Rapikan bilah sisi: satu gaya judul kelompok, label satu baris, dan batang gulir tipis.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
@@ -307,3 +350,5 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
 - Izin commit laporan ke repo, dan cabang tujuannya.
 - Arah desain (UI-P04): warna aksen tetap biru KN atau ikut aksen hangat ala Claude; bilah atas mana yang boleh
   dipindah ke bilah sisi; urutan gelombang layar yang dipindah lebih dulu.
+- Fitur setengah jadi (UI-P07): lengkapi fiturnya (trip pengiriman, cetak PDF dokumen) atau ganti nama menu sesuai isi
+  yang ada sekarang.
