@@ -48,6 +48,17 @@ def _indeks_cetak_per_modul():
     rps._IDX_DONE = False
 
 
+@pytest.fixture(autouse=True)
+def _printer_siap_ganti_tag(monkeypatch):
+    """KODE perbaikan I-1 — gerbang kesiapan printer ganti tag (`galat_printer_ganti_tag`) diuji di
+    `test_KODE9_ganti_tag_aman.py`; uji di modul ini memeriksa isi ganti tag di gudang uji tanpa printer."""
+    from services import rfid_print_service as rps
+
+    async def _siap(*_a, **_k):
+        return None
+    monkeypatch.setattr(rps, "galat_printer_ganti_tag", _siap)
+
+
 @pytest.fixture(scope="module")
 async def master(db):
     for i, (nama, kode) in enumerate(KATEGORI.items()):

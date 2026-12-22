@@ -113,6 +113,13 @@ async def printer(db, wh: str, **extra) -> Dict[str, Any]:
     return dev
 
 
+async def printer_siap(db, wh: str, state: str = "ready", **extra) -> Dict[str, Any]:
+    """Printer RFID gudang `wh` ber-connector AKTIF (heartbeat sekarang) dengan laporan kesehatan segar `state`
+    (`ready` = siap; mis. `paper_out`/`paused` = tidak siap). Gerbang ganti tag (KODE perbaikan I-1) menuntut `ready`."""
+    return await printer(db, wh, capabilities=["rfid"], last_heartbeat=now_iso(),
+                         printer_health={"at": now_iso(), "state": state, "checked_at": now_iso()}, **extra)
+
+
 async def roll(db, wh: str, entity: str, *, status: str = "available", qty: float = 25.5,
                **extra) -> Dict[str, Any]:
     prod = await db.products.find_one({}, {"_id": 0, "id": 1}) or {}

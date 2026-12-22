@@ -177,7 +177,8 @@ class CancelPayload(BaseModel):
 async def post_cancel_print_items(job_id: str, payload: CancelPayload, request: Request) -> Dict[str, Any]:
     """PRN-ERP K-A — batalkan label `pending` (belum dimulai printer) satu job: semua (`item_ids` kosong) atau pilihan.
     Label yang sedang dicetak / sudah ada hasilnya tidak bisa dibatalkan (diputuskan lewat Tinjau). EPC baru yang lahir
-    di job ini dipensiunkan (tidak pernah dipakai lagi); job tanpa label terkonfirmasi → `cancelled`."""
+    di job ini dipensiunkan (tidak pernah dipakai lagi); job tanpa label terkonfirmasi → `cancelled`. KODE perbaikan I-1
+    — label PENGGANTI (job Ganti tag) yang dibatalkan: tag lama roll itu dipulihkan (`restored_epcs`)."""
     actor = await require_permission(request, "wms", "approve")
     from services import location_scope
     from services import rfid_print_service as rps
@@ -189,6 +190,8 @@ async def post_cancel_print_items(job_id: str, payload: CancelPayload, request: 
                                  scope_ids=resolve_scope_ids(ctx, None), reason_code="operator")
     await audit(actor["name"], "rfid_print_items_cancelled", "rfid_print_job", job_id,
                 {"job_number": res.get("job_number"), "items": res["cancelled"], "retired_epcs": res["retired_epcs"],
+                 # KODE perbaikan I-1 (a) — label pengganti dibatalkan sebelum dicetak: tag lama roll itu dipulihkan
+                 "restored_epcs": res.get("restored_epcs") or [],
                  "job_status": res.get("job_status"), "rejected": res["rejected"][:50]}, reason=payload.reason)
     return res
 

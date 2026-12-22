@@ -275,14 +275,26 @@ async def test_handheld_reprint_buat_job(klien, hh, db):
                                        "owner_entity_id": KSC, "warehouse_id": roll["warehouse_id"]})
         await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"rfid_tag_id": tag}})
         return roll, tag, epc
+    from pembantu_prn import printer_siap
     roll, tag, epc = await _bertag()
+    # KODE perbaikan I-1 — printer RFID gudang belum siap → DITOLAK sebelum tag lama dipensiunkan (galat terstruktur C5
+    # `{detail: {code, message, retryable}}`, penolakan final: kunci baru saat ditekan lagi)
+    for kepala in (hh["kepala"], {**hh["kepala"], "Idempotency-Key": f"rpl-{uuid.uuid4()}"}):
+        with larik_tapis():
+            r = await klien.post(f"/api/handheld/rolls/{roll['id']}/reprint-label", headers=kepala, json={})
+        assert r.status_code == 409, r.text
+        d = r.json()["detail"]
+        assert (d["code"], d["retryable"]) == ("PRINTER_TIDAK_SIAP", False) and "Tag lama TIDAK diganti" in d["message"], d
+        assert (await db.rfid_tags.find_one({"id": tag}, {"_id": 0}))["status"] == "active"
+        assert await db.rfid_print_jobs.count_documents({"items.roll_id": roll["id"]}) == 0
+    await printer_siap(db, hh["wh"]["id"])
     with larik_tapis():
         r = await klien.post(f"/api/handheld/rolls/{roll['id']}/reprint-label", headers=hh["kepala"], json={})
     assert r.status_code == 200, r.text
     out = r.json()
     assert set(out) == {"status", "job_id", "job_number", "printer_state", "printer_warning"}, out   # kontrak C5
-    assert out["status"] == "applied" and out["job_number"] and out["printer_state"] == "no_printer" \
-        and out["printer_warning"], out
+    assert out["status"] == "applied" and out["job_number"] and out["printer_state"] == "ready" \
+        and not out["printer_warning"], out
     job = await db.rfid_print_jobs.find_one({"id": out["job_id"]}, {"_id": 0})
     assert (job["kind"], job["source"], job["reason_code"]) == ("rfid_tag", "retag", "data_changed")
     assert job["items"][0]["epc"] != epc and job["items"][0]["tag_born"] is True

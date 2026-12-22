@@ -27,6 +27,17 @@ def _larik():
         yield
 
 
+@pytest.fixture(autouse=True)
+def _printer_siap_ganti_tag(monkeypatch):
+    """KODE perbaikan I-1 — gerbang kesiapan printer ganti tag (`galat_printer_ganti_tag`) diuji di
+    `test_KODE9_ganti_tag_aman.py`; uji di modul ini memeriksa isi ganti tag di gudang uji tanpa printer."""
+    from services import rfid_print_service as rps
+
+    async def _siap(*_a, **_k):
+        return None
+    monkeypatch.setattr(rps, "galat_printer_ganti_tag", _siap)
+
+
 @pytest.fixture(autouse=True, scope="module")
 def _indeks_per_modul():
     """`rfid_print_service._IDX_DONE` = penanda proses (pola `test_RFID_AB_cetak`): dilepas di awal & akhir modul."""
@@ -262,7 +273,9 @@ async def test_jalur_kode_berubah_bertag_ganti_tag_tanpa_tag_label_teks(db, klie
     # daftar Cetak & Verifikasi + pratinjau: "kode berubah" → Ganti tag (EPC baru), bukan cetak ulang teks
     r = await klien.get("/api/rfid/print-candidates", headers=kepala_admin, params={"warehouse_id": wh})
     rows = {x["id"]: x for x in r.json()["rolls"]}
-    assert rows[ka["id"]]["print_state"] == "kode_berubah" and qr["id"] not in rows
+    assert rows[ka["id"]]["print_state"] == "kode_berubah" and rows[ka["id"]]["label_jenis"] == "rfid"
+    # KODE perbaikan (persiapan --terapkan i) — roll berlabel QR saja juga tampil "kode berubah" (jalur label QR)
+    assert (rows[qr["id"]]["print_state"], rows[qr["id"]]["label_jenis"]) == ("kode_berubah", "qr"), rows[qr["id"]]
     r = await klien.post("/api/rfid/print-jobs/preview", headers=kepala_admin,
                          json={"roll_ids": [ka["id"], biasa["id"], kb["id"]]})
     pv = r.json()

@@ -44,6 +44,8 @@ SKIP_LABEL = {
     # KODE Task 8 — penolakan ganti tag massal (`rfid_print_service.retag_checks`)
     "bergerak": "Sedang dalam perpindahan", "di_luar_cakupan": "Di luar PT / lokasi tugas",
     "tidak_ditemukan": "Roll tidak ditemukan", "tag_berubah": "Tag baru saja berubah",
+    # KODE perbaikan I-1 — ganti tag hanya bila printer RFID gudang siap (tag lama TIDAK diganti)
+    "printer_tidak_siap": "Printer belum siap — tag lama tidak diganti",
 }
 ACTION_LABEL = {"new_epc": "EPC baru dibuat sistem", "write_epc": "EPC yang sudah ada ditulis ke chip",
                 # KODE Task 8 (R-T8a) — label RFID tertempel mencetak kode produk lama: GANTI TAG (bukan label teks —
@@ -657,6 +659,25 @@ async def printer_readiness(warehouse_id: Optional[str], kind: str = "rfid_tag")
             "online": len(online), "ready": len(ready), "best_printer_id": (best or {}).get("id")}
 
 
+def pesan_printer_tidak_siap(pr: Dict[str, Any]) -> str:
+    """KODE perbaikan I-1 — kalimat penolakan ganti tag saat printer gudang belum siap (`printer_readiness` ≠ ready):
+    nama printer + statusnya + "Tag lama TIDAK diganti"."""
+    rows = {p["id"]: p for p in pr.get("printers") or []}
+    p = rows.get(pr.get("best_printer_id") or "") or {}
+    nama = p.get("name") or p.get("code") or ""
+    if pr.get("state") == "no_printer":
+        siapa, status = "RFID gudang ini", "belum ada printer RFID aktif terdaftar"
+    elif pr.get("state") == "offline":
+        last = p.get("last_heartbeat") or ""
+        siapa = nama or "RFID gudang ini"
+        status = "connector di PC gudang tidak aktif" + (f", terakhir terlihat {waktu_wib(last)}" if last else "")
+    else:
+        siapa = nama or "RFID gudang ini"
+        st = p.get("printer_state") or "unknown"
+        status = PRINTER_STATE_LABEL.get(st, st)
+    return f"Printer {siapa} belum siap (status: {status}). Tag lama TIDAK diganti — siapkan printer lalu ulangi."
+
+
 async def queue_ahead(warehouse_id: Optional[str], kind: str = "rfid_tag",
                       before: Optional[str] = None, exclude_id: Optional[str] = None) -> Dict[str, int]:
     """Job yang akan diambil printer LEBIH DULU (klaim FIFO `created_at`, jenis label berkemampuan sama)."""
@@ -768,9 +789,17 @@ async def preview(roll_ids: List[str], source: str, scope_ids: List[str],
     # KODE Task 8 (R-T8a) — label berkode lama di tag hidup: GANTI TAG saat job dibuat (`create_print_job` →
     # `replace_tags`, satu job "Ganti tag"), bukan dilewati dan bukan label teks.
     kode_ids = await cetak_ulang_kode(rolls, rows, boleh_ganti_tag) if rows else set()
+    # KODE perbaikan I-1 (b) — ganti tag memensiunkan tag lama saat job dibuat: printer belum siap → baris dilewati
+    # (pesan sama dengan penolakan aksinya), roll lain tetap bisa dicetak.
+    tak_siap = await rps.galat_printer_ganti_tag(rolls[0].get("warehouse_id")) if kode_ids else None
     for row in rows:
         if row["roll_id"] in kode_ids:
-            row.update(action="retag", code="kode_berubah", reason=ACTION_LABEL["retag"])
+            if tak_siap:
+                row.update(action="skip", code="printer_tidak_siap", reason=tak_siap["message"])
+            else:
+                row.update(action="retag", code="kode_berubah", reason=ACTION_LABEL["retag"])
+    if tak_siap:
+        kode_ids = set()
     meta = {r["id"]: r for r in rolls}
     prods, _pts = await rps.label_context(rolls) if rolls else ({}, {})
     for row in rows:
@@ -885,6 +914,10 @@ async def preview_retag(roll_ids: List[str], scope_ids: List[str],
         out["blocked"] = "Tidak ada roll yang bisa diganti tagnya — " + "; ".join(
             f"{r['roll_no'] or 'roll'}: {r['reason']}" for r in rows[:3]) + (
             f" (+{len(rows) - 3} roll lain)" if len(rows) > 3 else "")
+    if not out["blocked"] and out["retag"]:   # KODE perbaikan I-1 (b) — sama dengan penolakan aksinya
+        tak_siap = await rps.galat_printer_ganti_tag(wh_id)
+        if tak_siap:
+            out["blocked"] = tak_siap["message"]
     out["can_create"] = not out["blocked"] and bool(printable)
     if printable:
         out["label_preview"] = await _label_preview(next(r for r in rolls if r["id"] == printable[0]["roll_id"]), "",
@@ -1073,34 +1106,88 @@ async def tagged_candidates(scope_ids: List[str], warehouse_id: Optional[str], l
     return {"count": len(out), "rolls": out, "truncated": bool(more), "limit": scan}
 
 
+#: batas teknis pindai roll bertanda "kode berubah" per daftar (penyaringan sesudah kueri) — bukan aturan bisnis
+KODE_SCAN_MAX = 5000
+
+
+async def open_qr_jobs(roll_ids: List[str]) -> Dict[str, str]:
+    """roll_id → nomor job label QR (`qr_label`) yang masih terbuka untuk roll itu (label QR kode baru sudah antre)."""
+    out: Dict[str, str] = {}
+    if not roll_ids:
+        return out
+    want = set(roll_ids)
+    async for j in db.rfid_print_jobs.find(
+            {"kind": "qr_label", "items": {"$elemMatch": {"roll_id": {"$in": list(want)},
+                                                          "status": {"$in": [*OPEN_ITEM, "failed", None]}}}},
+            {"_id": 0, "id": 1, "job_number": 1, "status": 1, "items.roll_id": 1, "items.status": 1,
+             "items.resolution": 1, "items.conflict": 1}):
+        for it in j.get("items") or []:
+            if it.get("roll_id") in want and open_item(it, j.get("status")):
+                out.setdefault(it["roll_id"], j.get("job_number") or j["id"])
+    return out
+
+
+async def _kode_berubah_layak(rolls: List[Dict[str, Any]]) -> Tuple[set, Dict[str, Optional[str]]]:
+    """Roll bertanda kode berubah yang bisa dicetak ulang SEKARANG → (id layak, {roll_id: EPC tag}). Ber-tag RFID hidup:
+    ganti tag (`cetak_ulang_kode`). Tanpa tag RFID (label QR saja — persiapan `--terapkan` i): label QR kode baru, kecuali
+    label QR-nya sudah antre."""
+    bertag = [r for r in rolls if r.get("rfid_tag_id")]
+    qr = [r for r in rolls if not r.get("rfid_tag_id")]
+    ids: set = set()
+    epc: Dict[str, Optional[str]] = {}
+    if bertag:
+        decisions = await classify(bertag)
+        ids |= await cetak_ulang_kode(bertag, decisions)
+        epc.update({d["roll_id"]: d.get("epc") for d in decisions})
+    if qr:
+        antre = await open_qr_jobs([r["id"] for r in qr])
+        ids |= {r["id"] for r in qr if r["id"] not in antre}
+    return ids, epc
+
+
 async def _kandidat_kode_berubah(scope_ids: List[str], warehouse_id: Optional[str], scan: int,
                                  sudah: set) -> Tuple[List[Dict[str, Any]], bool]:
-    """KODE (Task 4) — roll ber-tag HIDUP yang labelnya masih mencetak kode produk LAMA (produk diganti kodenya di tempat,
-    `inventory_rolls.label_cetak_ulang`) → baris "Cetak & Verifikasi" `print_state: "kode_berubah"`. KODE Task 8 (R-T8a):
-    dicetak ulang dengan GANTI TAG (EPC baru ditulis ke chip, tag lama pensiun — `cetak_ulang_kode`), bukan label teks."""
+    """KODE (Task 4) — roll yang labelnya masih mencetak kode produk LAMA (produk diganti kodenya di tempat / pindah varian
+    grade, `inventory_rolls.label_cetak_ulang`) → baris "Cetak & Verifikasi" `print_state: "kode_berubah"`. KODE Task 8
+    (R-T8a): roll ber-tag HIDUP dicetak ulang dengan GANTI TAG (`label_jenis: "rfid"`). KODE perbaikan (persiapan
+    `--terapkan` i) — roll berlabel QR saja (tanpa tag RFID; tanda hanya dipasang untuk roll yang labelnya pernah dicetak)
+    ikut tampil `label_jenis: "qr"` → label QR kode baru (`kind qr_label`, tanpa chip). (ii) disaring SEBELUM batas: kueri
+    berhalaman (urut nomor roll) sampai `scan` roll layak terkumpul atau pindai mencapai `KODE_SCAN_MAX` → `more`."""
     from services import rfid_service
     q: Dict[str, Any] = {"label_cetak_ulang.kode_baru": {"$type": "string"}, "owner_entity_id": {"$in": scope_ids},
                          "status": {"$in": rfid_service.PHYSICAL_STATUSES}, "length_remaining": {"$gt": 0}}
     if warehouse_id:
         q["warehouse_id"] = warehouse_id
-    rolls = [r async for r in db.inventory_rolls.find(q, {"_id": 0}).sort("roll_no", 1).limit(scan + 1)
-             if r["id"] not in sudah and r.get("rfid_tag_id")]
-    more = len(rolls) > scan
+    if sudah:
+        q["id"] = {"$nin": sorted(sudah)}
+    rolls: List[Dict[str, Any]] = []
+    epc: Dict[str, Optional[str]] = {}
+    skip, more = 0, False
+    while len(rolls) <= scan:
+        page = await db.inventory_rolls.find(q, {"_id": 0}).sort([("roll_no", 1), ("id", 1)]) \
+            .skip(skip).limit(scan + 1).to_list(scan + 1)
+        skip += len(page)
+        if page:
+            ids, e = await _kode_berubah_layak(page)
+            epc.update(e)
+            rolls += [r for r in page if r["id"] in ids]
+        if len(page) < scan + 1:
+            break
+        if skip >= KODE_SCAN_MAX:
+            more = True
+            break
+    more = more or len(rolls) > scan
     rolls = rolls[:scan]
     if not rolls:
         return [], more
-    decisions = await classify(rolls)
-    ids = await cetak_ulang_kode(rolls, decisions)
-    epc = {d["roll_id"]: d.get("epc") for d in decisions}
-    pm = await rfid_service._product_map([r.get("product_id") for r in rolls if r["id"] in ids])
+    pm = await rfid_service._product_map([r.get("product_id") for r in rolls])
     out = []
     for r in rolls:
-        if r["id"] not in ids:
-            continue
         p, flag = pm.get(r.get("product_id"), {}), r.get("label_cetak_ulang") or {}
         out.append({"id": r["id"], "roll_no": r.get("roll_no"), "product_id": r.get("product_id"),
                     "warehouse_id": r.get("warehouse_id"), "lot": r.get("lot"), "length_remaining": r.get("length_remaining"),
                     "unit": r.get("unit"), "status": r.get("status"), "sku": p.get("sku", ""),
                     "product_name": p.get("name", ""), "print_state": "kode_berubah",
+                    "label_jenis": "rfid" if r.get("rfid_tag_id") else "qr",
                     "kode_lama": flag.get("kode_lama", ""), "epc": epc.get(r["id"])})
     return out, more

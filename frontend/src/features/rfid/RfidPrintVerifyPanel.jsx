@@ -12,6 +12,9 @@
  * KODE Task 8 (pemilik 22 Des) — aksi massal "Ganti tag (EPC baru)" untuk roll terpilih (izin `wms.approve`): dialog
  * konfirmasi gaya Paket A (`PrintRfidDialog mode="retag"`) → SATU job untuk semua roll (satu tugas cek di C5). Roll "kode
  * berubah" yang ikut "Cetak label RFID" juga diganti tagnya (bukan label teks — R-T8a).
+ * KODE perbaikan (persiapan ganti kode, butir i) — roll berlabel QR saja (tanpa tag RFID) yang kodenya berubah tampil
+ * bertanda "kode berubah · QR" dan dicetak ulang lewat "Cetak ulang label QR (N)" (job `qr_label`, tanpa chip). Roll yang
+ * ada di dua daftar (tanpa tag & kode berubah) tampil sekali.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Printer, CheckCircle2, Download, ScanLine, PackageCheck, Zap, ArrowRight, X, Tag } from "lucide-react";
@@ -30,6 +33,7 @@ import JobProgressHeader from "./JobProgressHeader";
 import { askReason } from "../../services/confirmService";
 import { canCurrent } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";   // review I-4 — galat berbentuk objek (409 PRINTER_ACTIVE) jadi teks
+import { queuedLabelText } from "../../utils/labelQueue";   // KODE perbaikan (i) — pesan antrean label QR
 import { ListToolbar, SearchInput } from "../../components/ListPageParts";
 import FilterSelect from "../../components/FilterSelect";
 import { docTitles, filterActive, filterOptions, filterRows, groupRows, printSource, selectionSummary, toggleAll,
@@ -130,7 +134,12 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   };
   const fail = (e, f) => setError(apiErrorText(e, f));
 
-  const allCand = useMemo(() => [...candidates, ...tagged], [candidates, tagged]);
+  // KODE perbaikan (i) — roll berlabel QR saja yang kodenya berubah ada di daftar "tanpa tag" DAN "kode berubah": sekali
+  // (baris "kode berubah" yang menang, membawa tandanya)
+  const allCand = useMemo(() => {
+    const ada = new Set(tagged.map((r) => r.id));
+    return [...candidates.filter((r) => !ada.has(r.id)), ...tagged];
+  }, [candidates, tagged]);
   const canMark = (j) => !!j?.manual_mark?.allowed && canCurrent("wms", j.manual_mark.permission || "scan");
   const toggleSel = (id) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -162,6 +171,19 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   // Tinjauan Task 8 — roll TANPA tag tidak "diganti tagnya": mereka dicetak lewat "Cetak label RFID" (EPC baru biasa)
   const untaggedIds = new Set(candidates.map((r) => r.id));
   const untaggedSel = selected.filter((id) => untaggedIds.has(id)).length;
+  // KODE perbaikan (i) — roll "kode berubah" berlabel QR saja: label QR kode baru lewat antrean printer (tanpa chip)
+  const qrKodeIds = new Set(tagged.filter((r) => r.print_state === "kode_berubah" && r.label_jenis === "qr").map((r) => r.id));
+  const qrKodeSel = selected.filter((id) => qrKodeIds.has(id));
+  const printQr = async () => {
+    setBusy(true); setError("");
+    try {
+      const { data } = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: qrKodeSel, kind: "qr_label",
+        source: printSource(qrKodeSel, allCand) });
+      flash(queuedLabelText(data, " label QR kode baru menunggu printer — tempel menimpa label lama."));
+      setSelected((s) => s.filter((id) => !qrKodeIds.has(id))); await load();
+      onChanged && onChanged();
+    } catch (e) { fail(e, "Gagal membuat job label QR"); } finally { setBusy(false); }
+  };
   const onJobCreated = async (job) => {
     // KODE Task 8 — roll "kode berubah" ikut dicetak: job "Ganti tag" (EPC baru) terpisah disebut juga
     const ganti = job.retag_job ? ` + job Ganti tag ${job.retag_job.job_number} (${job.retag_job.item_count} label EPC baru — cabut label lama).` : "";
@@ -302,6 +324,12 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                   : "EPC baru ditulis ke chip untuk semua roll terpilih dalam SATU job; tag lama dipensiunkan, label lama dicabut"}>
                 <span className="flex items-center gap-1"><Tag size={12} /> Ganti tag (EPC baru) ({selected.length})</span>
               </button>)}
+            {qrKodeIds.size > 0 && (
+              <button data-testid="rfid-print-qr-kode" disabled={busy || qrKodeSel.length === 0} onClick={printQr}
+                className="secondary-button text-[11px]"
+                title="Roll berlabel QR saja yang kode produknya berubah: label QR berkode baru (tanpa chip) lewat antrean printer">
+                <span className="flex items-center gap-1"><Printer size={12} /> Cetak ulang label QR ({qrKodeSel.length})</span>
+              </button>)}
             <button data-testid="rfid-print-create" disabled={busy || selected.length === 0} onClick={createJob}
               className="flex items-center gap-1 rounded-lg bg-[#0058CC] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40">
               <Printer size={13} /> Cetak label RFID ({selected.length})
@@ -368,8 +396,10 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                             <span className="block text-[12px] font-semibold">{r.roll_no} · {r.sku || "—"}
                               {r.print_state === "tag_belum_chip" && <span className="ml-1 rounded bg-[#FFF4E5] px-1 text-[9.5px] font-bold text-[#8C4A00]"
                                 data-testid={`rfid-print-cand-tagged-${r.id}`} title="Roll sudah ber-tag tetapi label RFID-nya belum pernah dicetak — EPC yang ada ditulis ke chip">tag belum dicetak</span>}
-                              {r.print_state === "kode_berubah" && <span className="ml-1 rounded bg-[#E8F0FE] px-1 text-[9.5px] font-bold text-[#0B4BA8]"
+                              {r.print_state === "kode_berubah" && r.label_jenis !== "qr" && <span className="ml-1 rounded bg-[#E8F0FE] px-1 text-[9.5px] font-bold text-[#0B4BA8]"
                                 data-testid={`rfid-print-cand-kode-${r.id}`} title={`Kode produk diganti — label tertempel masih mencetak kode lama ${r.kode_lama || ""}. Dicetak ulang dengan ganti tag: EPC baru ditulis ke chip, tag lama dipensiunkan, label lama dicabut.`}>kode berubah</span>}
+                              {r.print_state === "kode_berubah" && r.label_jenis === "qr" && <span className="ml-1 rounded bg-[#E8F0FE] px-1 text-[9.5px] font-bold text-[#0B4BA8]"
+                                data-testid={`rfid-print-cand-kode-${r.id}`} title={`Kode produk diganti — label QR tertempel masih mencetak kode lama ${r.kode_lama || ""}. Cetak ulang label QR berkode baru (tanpa chip) lalu tempel menimpa label lama.`}>kode berubah · QR</span>}
                               {selPos.has(r.id) && <span className="ml-1 text-[10px] font-normal text-[#0058CC]">#{selPos.get(r.id)}</span>}</span>
                             <span className="block truncate text-[11px] text-[#6B6B73]">{r.product_name} — {q(r.length_remaining)} {r.unit} · Lot {r.lot || "—"}</span>
                           </span>

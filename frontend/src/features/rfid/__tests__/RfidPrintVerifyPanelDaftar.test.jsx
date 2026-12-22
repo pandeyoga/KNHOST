@@ -300,3 +300,33 @@ test("KODE Task 4 — roll berlabel kode lama: tanda 'kode berubah' & bisa dicar
   await ketik($("rfid-print-search"), "knwvn0012-l-nvyx");
   expect(shown()).toEqual(["k1"]);
 });
+
+test("KODE perbaikan (i) — roll berlabel QR saja yang kodenya berubah: tampil sekali, tanda QR, Cetak ulang label QR", async () => {
+  const qr = { id: "q1", roll_no: "RL-030", product_id: "p3", sku: "KF-WV26000001-L-ABC-001", product_name: "KAIN BARU",
+    kode_lama: "KNWVN0012-L-NVYX-XA-XX-XX", lot: "LOT 2", length_remaining: 40, unit: "yard", print_state: "kode_berubah",
+    label_jenis: "qr", ...NONE };
+  const { print_state: _p, label_jenis: _l, kode_lama: _k, ...polos } = qr;   // roll yang sama di daftar "tanpa tag"
+  rute({ untagged: [...UNTAGGED, polos], tagged: [...TAGGED, qr] });
+  mockPost.mockImplementation((url) => (url === "/api/rfid/print-jobs"
+    ? ok({ id: "job_q", job_number: "PJ00090", item_count: 1, kind: "qr_label" }) : ok({})));
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  expect(shown().filter((id) => id === "q1")).toEqual(["q1"]);           // sekali, bukan dua
+  expect($("rfid-print-cand-kode-q1").textContent).toBe("kode berubah · QR");
+  expect($("rfid-print-cand-kode-q1").getAttribute("title")).toContain("KNWVN0012-L-NVYX-XA-XX-XX");
+  const tombol = $("rfid-print-qr-kode");
+  expect(tombol.disabled).toBe(true);
+  await click($("rfid-print-cand-q1").querySelector("input"));
+  await click($("rfid-print-cand-r4").querySelector("input"));           // roll lain terpilih tidak ikut label QR
+  expect(tombol.textContent).toContain("(1)");
+  expect($("rfid-print-retag").disabled).toBe(true);                     // tanpa tag → bukan Ganti tag
+  await click(tombol);
+  await flush();
+  expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs", { roll_ids: ["q1"], kind: "qr_label", source: "rfid_screen" });
+  expect($("rfid-print-msg").textContent).toContain("PJ00090");
+});
+
+test("KODE perbaikan (i) — tanpa roll QR kode berubah: tombol label QR tidak tampil", async () => {
+  rute();
+  await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+  expect($("rfid-print-qr-kode")).toBeNull();
+});

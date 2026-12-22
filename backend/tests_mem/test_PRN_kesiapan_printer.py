@@ -930,7 +930,9 @@ async def test_PRN_salinan_epc_roll_ikut_tag(db):
     → salinan = EPC tag baru, bukan EPC lama yang sudah pensiun (dulu tertinggal sesudah cetak ulang EPC baru)."""
     from services import rfid_print_service as rps
     from services import rfid_service
+    from pembantu_prn import printer_siap
     wh = await gudang(db)
+    await printer_siap(db, wh)            # KODE perbaikan I-1 — ganti tag hanya bila printer RFID gudang siap
     r = await roll(db, wh, KSC)
     tag = await rfid_service.encode_tag(r["id"], [KSC], epc=await rps.allocate_epc(), actor_name="Uji PRN")
     assert (await db.inventory_rolls.find_one({"id": r["id"]}))["rfid_epc"] == tag["epc"]
