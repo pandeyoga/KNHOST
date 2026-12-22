@@ -28,6 +28,16 @@ from services.makloon_order_service import (
 router = APIRouter(prefix="/api")
 
 
+async def _dengan_peringatan(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """KODE P-11 (R-17) — `peringatan` = pemasok induk produk hasil langkah terakhir ≠ pemasok tertaut mitra langkah
+    terakhir (`PEMASOK_MAKLOON_BEDA`) / mitra belum tertaut (`MITRA_MAKLOON_BELUM_TERTAUT`). Tidak memblokir, tidak
+    disimpan (dihitung tiap jawaban); nama pemasok hanya untuk pelaku ber-visibilitas `supplier`."""
+    from services.kode_produk_service import peringatan_makloon_untuk
+    if isinstance(order, dict):
+        order["peringatan"] = await peringatan_makloon_untuk(actor, order)
+    return order
+
+
 # ── FASE T — pemilih TAHAPAN PROSES untuk papan & form SPK ───────────────────
 # Kenapa endpoint sendiri dan bukan `/api/enums` saja: form SPK butuh tahap yang
 # SUDAH disaring (hanya yang boleh jadi langkah SPK, dan hanya yang berlaku untuk
@@ -103,7 +113,7 @@ async def create_order(payload: MakloonOrderCreate, request: Request) -> Dict[st
     await audit(actor.get("name", ""), "makloon_order_created", "makloon_order", order["id"],
                 {"mko_number": order.get("mko_number"), "mode": order.get("mode"),
                  "steps": len(order.get("steps", []))})
-    return order
+    return await _dengan_peringatan(order, actor)
 
 
 @router.post("/makloon-orders/estimate")
@@ -194,7 +204,7 @@ async def set_partner(mko_id: str, seq: int, payload: StepPartnerIn, request: Re
                                    actor_name=actor.get("name", ""))
     await audit(actor.get("name", ""), "makloon_partner_set", "makloon_order", mko_id,
                 {"step_seq": seq, "makloon_id": payload.makloon_id, "contract_id": payload.contract_id})
-    return order
+    return await _dengan_peringatan(order, actor)
 
 
 class ServiceInvoiceIn(BaseModel):
@@ -278,7 +288,7 @@ async def get_order(mko_id: str, request: Request) -> Dict[str, Any]:
     editable = await has_permission(actor, "vendor_bill", "create")
     for s in data.get("steps") or []:
         s["service_value_editable"] = editable
-    return data
+    return await _dengan_peringatan(data, actor)
 
 
 @router.get("/makloon-orders/{mko_id}/shipments")
@@ -360,6 +370,9 @@ async def receive_order_step(mko_id: str, payload: MakloonReceiveIn, request: Re
                                can_set_service_value=await has_permission(actor, "vendor_bill", "create"))   # PK-38
     await audit(actor.get("name", ""), "makloon_order_received", "makloon_order", mko_id,
                 {"step_seq": payload.step_seq})
+    from services.kode_produk_service import langkah_terakhir
+    if int((langkah_terakhir(order) or {}).get("seq") or 0) == int(payload.step_seq or 0):   # terima hasil langkah terakhir
+        await _dengan_peringatan(order, actor)
     return order
 
 

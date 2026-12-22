@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Layers3, Lock, Save } from "lucide-react";
 import { AxisEditor, presetAxes } from "./AxisEditor";
 import { catalogApi, catalogError } from "./catalogApi";
-import { ASAL_PILIHAN, SUMBU_KODE_BARU, asalLabel, isIndukKodeBaru, kodeApi } from "./kodeProduk";
+import { ASAL_PILIHAN, SUMBU_KODE_BARU, asalLabel, isIndukKodeBaru, kodeApi, labelPemasokKode } from "./kodeProduk";
 import { canSeeSupplier } from "../../config/roles";
 import KNSelect from "../../components/KNSelect";
 import DecimalInput from "../../components/DecimalInput";
@@ -52,6 +52,28 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
   const [ptList, setPtList] = useState([]);
   const [pratinjau, setPratinjau] = useState(null);
   const urut = useRef(0);
+  // KODE P-10 — pemilih pemasok induk baru: pemasok SEMUA PT yang boleh dibaca, satu baris per identitas (salinan pemasok
+  // grup → wakil di buku PT pendaftar). Barang buatan sendiri KF bisa memilih "Kanda Fabric" dari sesi KF.
+  const [pemasokInduk, setPemasokInduk] = useState([]);
+  const identitasId = useRef(new Map());   // id baris → identitas (dari semua muatan) untuk mempertahankan pilihan
+  useEffect(() => {
+    if (!buat || !bolehPemasok) return undefined;
+    let live = true;
+    kodeApi.pemasokPerIdentitas(kode.pt).then(rows => {
+      if (!live) return;
+      rows.forEach(r => { if (r.identitas) identitasId.current.set(r.id, r.identitas); });
+      setPemasokInduk(rows);
+      // PT pendaftar berganti → wakil salinan pemasok grup bisa berganti; pilihan tetap identitas yang sama.
+      setKode(k => {
+        if (!k.supplier_id || rows.some(r => r.id === k.supplier_id)) return k;
+        const ident = identitasId.current.get(k.supplier_id);
+        const ganti = ident && rows.find(r => r.identitas === ident);
+        return ganti ? { ...k, supplier_id: ganti.id } : k;
+      });
+    }).catch(() => { if (live) setPemasokInduk([]); });
+    return () => { live = false; };
+  }, [buat, bolehPemasok, kode.pt]);
+  const pemasokOptions = pemasokInduk.filter(s => (s.status || "active") === "active").map(s => ({ value: s.id, label: labelPemasokKode(s) }));
   const [axes, setAxes] = useState(template ? (template.axes || []).map(a => ({ ...a, options: a.options.map(o => ({ ...o, locked })) })) : presetAxes(axisConfig).filter(a => SUMBU_KODE_BARU.includes(a.key)));
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const setK = (k, v) => setKode(p => ({ ...p, [k]: v }));
@@ -128,8 +150,8 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
             <label className={lbl}>Asal barang *<KNSelect data-testid="family-asal" className="field" value={kode.asal} placeholder="— Lokal / Impor —" options={ASAL_PILIHAN} onValueChange={v => setK("asal", v)} /></label>
             {bolehPemasok
               ? <label className={`${lbl} sm:col-span-2`}>Pemasok artikel *<KNSelect data-testid="family-supplier" className="field" searchable value={kode.supplier_id} placeholder="— pilih pemasok —"
-                  options={masters.supplierIdOptions} onValueChange={v => setK("supplier_id", v)} />
-                  <span className="block font-normal text-kn-text-2">Barang yang sama dari pemasok lain dibuat sebagai induk (artikel) terpisah. Produksi sendiri/makloon memakai pemasok milik PT sendiri.</span></label>
+                  options={pemasokOptions} onValueChange={v => setK("supplier_id", v)} />
+                  <span data-testid="family-supplier-hint" className="block font-normal text-kn-text-2">Barang yang sama dari pemasok lain dibuat sebagai induk (artikel) terpisah. Produksi sendiri memakai pemasok PT sendiri (mis. Kanda Fabric — satu kode bersama di semua PT); barang hasil makloon memakai pemasok tertaut mitra makloon langkah terakhir.</span></label>
               : <p data-testid="family-supplier-hidden" className="text-fs-12 text-kn-text-2 sm:col-span-2">Pemasok artikel hanya bisa dipilih pemegang izin “Lihat pemasok barang”.</p>}
           </>}
         </div>

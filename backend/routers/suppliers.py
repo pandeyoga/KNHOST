@@ -59,8 +59,14 @@ async def _tolak_non_produk_tanpa_izin(actor: Dict[str, Any], sup: Optional[Dict
 
 
 @router.get("/suppliers")
-async def list_suppliers(request: Request, entity_id: str = None, status: str = None, jenis: str = "produk") -> Any:
+async def list_suppliers(request: Request, entity_id: str = None, status: str = None, jenis: str = "produk",
+                         per_identitas: bool = False, pt: str = "") -> Any:
     """List supplier (optional filter entitas & status). Opt-in paginasi (?page/?page_size).
+
+    KODE P-10 — `per_identitas=true` (pemilih pemasok induk artikel & tautan mitra makloon): pemasok dari SEMUA PT yang
+    boleh dibaca akun ini (+ salinan pemasok grup PT-PT itu sendiri, di buku PT mana pun — supaya barang buatan sendiri
+    PT X bisa memilih "X" dari sesi PT X), SATU baris per identitas (`pilih_salinan`: salinan di buku PT `pt` bila ada,
+    selain itu id terkecil), urut nama, tiap baris membawa `identitas`. Tanpa halaman.
 
     G4-C (VB-1) — `jenis` = `produk` (bawaan, R1 T2d: semua pemilih pembelian — PO, RFQ, PR, blanket, kontrak, retur,
     makloon, katalog — memanggil tanpa `jenis`) · `non_produk` · `semua` (layar Keuangan, mis. kontrabon). Baris
@@ -77,6 +83,15 @@ async def list_suppliers(request: Request, entity_id: str = None, status: str = 
         query.update(_vk.Q_NON_PRODUK if await _boleh_non_produk(actor) else {"id": {"$in": []}})
     elif jenis == "produk" or not await _boleh_non_produk(actor):
         query.update(_vk.Q_PRODUK)
+    if per_identitas:
+        from services import kode_produk_service as _kode
+        scoped = resolve_list_scope_inherit("suppliers", dict(query), ctx, "all")
+        sendiri = {**query, "group_entity_id": {"$in": list(ctx.allowed_entity_ids)}}
+        rows = await db.suppliers.find({"$or": [scoped, sendiri]}, {"_id": 0}).to_list(5000)
+        out = _kode.wakil_per_identitas(rows, pt.strip())
+        for r in out:
+            r["identitas"] = _kode.identitas_pemasok(r)
+        return sorted(out, key=lambda r: (str(r.get("name") or "").casefold(), r.get("id", "")))
     query = resolve_list_scope_inherit("suppliers", query, ctx, entity_id)
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)

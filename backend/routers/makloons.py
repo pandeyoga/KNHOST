@@ -2,6 +2,10 @@
 
 Koleksi kanonik `makloons` (prefix mak_), SCOPED per entitas (mirror suppliers).
 Pola dari routers/suppliers.py. Respons ARRAY/OBJEK telanjang (kontrak KN).
+
+KODE P-11 (R-17, opsi B) — `supplier_id` = tautan ke baris `suppliers` yang mewakili mitra ini di kode produk (barang
+hasil makloon memakai pemasok tertaut mitra langkah terakhir). Diubah pemegang izin ubah master mitra makloon
+(`makloon.create`/`makloon.update`); jawaban memuat `pemasok_tertaut {id, name, kode_singkat}` (dihitung).
 """
 from typing import Any, Dict, List
 
@@ -21,7 +25,33 @@ router = APIRouter(prefix="/api")
 _ALLOWED = {"name", "npwp", "pic_name", "phone", "email", "address", "city",
             "process_types", "capacity_note", "capacity_per_month", "capacity_unit",
             "default_tariff", "tariff_unit", "payment_term_code", "lead_time_days",
-            "entity_id", "notes", "status"}
+            "entity_id", "notes", "status", "supplier_id"}
+
+
+async def _pemasok_tautan(supplier_id: Any) -> str:
+    """KODE P-11 — isian pemasok tertaut mitra makloon: kosong = lepas tautan; selain itu wajib baris pemasok PRODUK yang
+    ada (pemasok non-produk/biaya tidak punya kode produk)."""
+    sid = str(supplier_id or "").strip()
+    if not sid:
+        return ""
+    sup = await db.suppliers.find_one({"id": sid}, {"_id": 0, "id": 1, "name": 1, "vendor_kind": 1})
+    if not sup:
+        raise HTTPException(status_code=400, detail="Pemasok tertaut tidak ditemukan di master Pemasok.")
+    from services import vendor_kind as _vk
+    _vk.tolak_bukan_produk(sup, "tautan pemasok mitra makloon")
+    return sid
+
+
+async def _dengan_pemasok(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """KODE P-11 — `pemasok_tertaut {id, name, kode_singkat}` (None = belum tertaut / pemasoknya hilang)."""
+    sids = sorted({str(r.get("supplier_id") or "") for r in rows} - {""})
+    sups = {s["id"]: s async for s in db.suppliers.find({"id": {"$in": sids}},
+                                                        {"_id": 0, "id": 1, "name": 1, "kode_singkat": 1})}
+    for r in rows:
+        s = sups.get(str(r.get("supplier_id") or ""))
+        r["pemasok_tertaut"] = ({"id": s["id"], "name": s.get("name", ""), "kode_singkat": s.get("kode_singkat", "")}
+                                if s else None)
+    return rows
 
 
 async def _next_makloon_code() -> str:
@@ -38,7 +68,7 @@ async def list_makloons(request: Request, entity_id: str = None, status: str = N
     if status:
         query["status"] = status
     query = resolve_list_scope_inherit("makloons", query, ctx, entity_id)   # mitra grup ("all") ikut tampil
-    return await db.makloons.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
+    return await _dengan_pemasok(await db.makloons.find(query, {"_id": 0}).sort("created_at", -1).to_list(500))
 
 
 @router.post("/makloons")
@@ -47,6 +77,7 @@ async def create_makloon(payload: MakloonCreate, request: Request) -> Dict[str, 
     ctx = await entity_ctx(request)
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Nama makloon wajib diisi")
+    tautan = await _pemasok_tautan(payload.supplier_id)   # KODE P-11 — diperiksa sebelum nomor MAK- dikonsumsi
     code = await _next_makloon_code()
     doc = {
         "id": new_id("mak"),
@@ -69,6 +100,7 @@ async def create_makloon(payload: MakloonCreate, request: Request) -> Dict[str, 
         "lead_time_days": int(payload.lead_time_days or 0),
         "entity_id": payload.entity_id or ctx.active_entity_id,
         "notes": payload.notes,
+        "supplier_id": tautan,   # KODE P-11
         "status": "active",
         "created_by": payload.created_by or actor.get("name", ""),
         "created_at": now_iso(),
@@ -76,8 +108,8 @@ async def create_makloon(payload: MakloonCreate, request: Request) -> Dict[str, 
     }
     await db.makloons.insert_one(doc)
     await audit(actor.get("name", ""), "makloon_created", "makloon", doc["id"],
-                {"code": code, "name": doc["name"]})
-    return safe_doc(doc)
+                {"code": code, "name": doc["name"], "supplier_id": doc["supplier_id"]})
+    return (await _dengan_pemasok([safe_doc(doc)]))[0]
 
 
 @router.get("/makloons/{makloon_id}")
@@ -89,6 +121,7 @@ async def get_makloon(makloon_id: str, request: Request) -> Dict[str, Any]:
     if not data:
         raise HTTPException(status_code=404, detail="Makloon tidak ditemukan")
     assert_entity_access(data, "makloons", ctx)
+    await _dengan_pemasok([data])
     return data
 
 
@@ -112,12 +145,15 @@ async def update_makloon(makloon_id: str, payload: GenericPatch, request: Reques
                 updates[numf] = float(updates[numf] or 0)
             except (ValueError, TypeError):
                 updates[numf] = 0
+    if "supplier_id" in updates:   # KODE P-11 — tautan pemasok untuk kode produk barang hasil makloon
+        updates["supplier_id"] = await _pemasok_tautan(updates["supplier_id"])
     updates["updated_at"] = now_iso()
     updated = await db.makloons.find_one_and_update(
         {"id": makloon_id}, {"$set": updates},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    await audit(actor.get("name", ""), "makloon_updated", "makloon", makloon_id, updates)
-    return safe_doc(updated)
+    await audit(actor.get("name", ""), "makloon_updated", "makloon", makloon_id, updates,
+                before={k: mk.get(k) for k in updates})
+    return (await _dengan_pemasok([safe_doc(updated)]))[0]
 
 
 @router.delete("/makloons/{makloon_id}")

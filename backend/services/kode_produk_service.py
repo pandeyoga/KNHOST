@@ -723,6 +723,75 @@ async def peringatan_untuk(user: Optional[Dict[str, Any]], supplier_id: str, bar
     return await peringatan_pemasok_beda(supplier_id, baris, tampil_pemasok=tampil)
 
 
+# ─── P-11 (R-17, opsi B): mitra makloon → pemasok artikel lewat tautan `makloons.supplier_id` ───────────────────────
+KODE_PEMASOK_MAKLOON_BEDA = "PEMASOK_MAKLOON_BEDA"
+KODE_MITRA_BELUM_TERTAUT = "MITRA_MAKLOON_BELUM_TERTAUT"
+_SARAN_MAKLOON = ("Barang hasil makloon memakai pemasok = mitra makloon langkah terakhir (P-11). Periksa lagi — tidak "
+                  "diblokir.")
+
+
+async def pemasok_mitra_makloon(makloon_id: str) -> Dict[str, Any]:
+    """Mitra makloon → pemasok tertautnya (`makloons.supplier_id`, baris `suppliers`) → `{makloon: {id, code, name,
+    supplier_id}, supplier: baris | None, identitas}`. Identitas mitra untuk kode produk = `identitas_pemasok` baris
+    tertaut; belum tertaut / tautan hilang → `identitas` "". Hanya membaca."""
+    mk = await db.makloons.find_one({"id": makloon_id}, {"_id": 0, "id": 1, "code": 1, "name": 1, "supplier_id": 1}) or {}
+    sid = str(mk.get("supplier_id") or "").strip()
+    sup = await db.suppliers.find_one({"id": sid}, _PROJ_IDENTITAS) if sid else None
+    return {"makloon": mk, "supplier": sup, "identitas": identitas_pemasok(sup) if sup else ""}
+
+
+def langkah_terakhir(order: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Langkah ber-`seq` terbesar order makloon (langkah terakhir rantai); None bila tanpa langkah."""
+    steps = list((order or {}).get("steps") or [])
+    return max(steps, key=lambda s: int(s.get("seq") or 0)) if steps else None
+
+
+async def peringatan_makloon(order: Dict[str, Any], *, tampil_pemasok: bool = True) -> list:
+    """R-17 — order makloon: induk produk hasil LANGKAH TERAKHIR berkode baru dan identitas pemasoknya ≠ identitas pemasok
+    tertaut mitra langkah terakhir → `[{kode: "PEMASOK_MAKLOON_BEDA", seq, makloon_id, mitra, produk, product_id, pesan,
+    (+ pemasok_artikel, pemasok_artikel_id, pemasok_mitra, pemasok_mitra_id bila tampil_pemasok)}]`. Mitra belum tertaut ke
+    pemasok → `MITRA_MAKLOON_BELUM_TERTAUT` (pemasok artikel tidak bisa dicocokkan). Keduanya peringatan, tidak memblokir
+    (pola R-9). Induk format lama / tanpa pemasok, langkah tanpa mitra atau tanpa produk hasil → []. Hanya membaca."""
+    last = langkah_terakhir(order)
+    pid, mk_id = str((last or {}).get("output_product_id") or ""), str((last or {}).get("makloon_id") or "")
+    if not pid or not mk_id:
+        return []
+    prod = await db.products.find_one({"id": pid}, {"_id": 0, "id": 1, "sku": 1, "template_id": 1}) or {}
+    tpl = await db.product_templates.find_one({"id": prod.get("template_id")}, {
+        "_id": 0, "id": 1, "sku_prefix": 1, "supplier_id": 1, "supplier": 1}) if prod.get("template_id") else None
+    d = urai_kode(str((tpl or {}).get("sku_prefix") or ""))
+    if not tpl or not d or d["warna"] or not str(tpl.get("supplier_id") or "").strip():
+        return []
+    mitra = await pemasok_mitra_makloon(mk_id)
+    nama_mitra = mitra["makloon"].get("name") or last.get("makloon_name") or mk_id
+    sku, seq = prod.get("sku") or pid, int(last.get("seq") or 0)
+    dasar = {"seq": seq, "makloon_id": mk_id, "mitra": nama_mitra, "produk": sku, "product_id": pid}
+    if not mitra["supplier"]:
+        return [{"kode": KODE_MITRA_BELUM_TERTAUT, **dasar,
+                 "pesan": (f"Mitra makloon {nama_mitra} (langkah {seq}) belum tertaut ke pemasok, jadi pemasok artikel "
+                           f"{sku} tidak bisa dicocokkan. Tautkan mitra ke pemasok di Master Mitra Makloon (tidak "
+                           "diblokir).")}]
+    tpl_sup = await db.suppliers.find_one({"id": tpl["supplier_id"]}, _PROJ_IDENTITAS)
+    if (identitas_pemasok(tpl_sup) if tpl_sup else tpl["supplier_id"]) == mitra["identitas"]:
+        return []
+    if not tampil_pemasok:
+        return [{"kode": KODE_PEMASOK_MAKLOON_BEDA, **dasar,
+                 "pesan": f"{sku}: pemasok artikel ini bukan mitra makloon langkah terakhir ({nama_mitra}). {_SARAN_MAKLOON}"}]
+    pa = (tpl_sup or {}).get("name") or tpl.get("supplier") or tpl["supplier_id"]
+    pm = mitra["supplier"].get("name") or mitra["supplier"]["id"]
+    return [{"kode": KODE_PEMASOK_MAKLOON_BEDA, **dasar, "pemasok_artikel": pa, "pemasok_artikel_id": tpl["supplier_id"],
+             "pemasok_mitra": pm, "pemasok_mitra_id": mitra["supplier"]["id"],
+             "pesan": (f"{sku}: pemasok artikel {pa}, sedangkan mitra makloon langkah terakhir {nama_mitra} tertaut ke "
+                       f"pemasok {pm}. {_SARAN_MAKLOON}")}]
+
+
+async def peringatan_makloon_untuk(user: Optional[Dict[str, Any]], order: Dict[str, Any]) -> list:
+    """`peringatan_makloon` per pelaku: nama/id pemasok hanya untuk pemegang visibilitas `supplier`."""
+    from services.field_visibility import hidden_for_user
+    tampil = "supplier" not in await hidden_for_user(user or {})
+    return await peringatan_makloon(order, tampil_pemasok=tampil)
+
+
 # ─── kunci kode singkat sesudah dipakai ───────────────────────────────────────────────────────────────────────────────
 
 async def _contoh_kode(rx: str) -> str:

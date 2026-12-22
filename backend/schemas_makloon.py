@@ -41,6 +41,9 @@ class MakloonCreate(BaseModel):
     entity_id: str = ""
     notes: str = ""
     created_by: str = ""
+    # KODE P-11 (R-17, opsi B) — pemasok (`suppliers`) yang mewakili mitra ini di kode produk: barang hasil makloon memakai
+    # pemasok tertaut mitra langkah terakhir (kode singkatnya = segmen pemasok kode artikel). Kosong = belum tertaut.
+    supplier_id: str = ""
 
 
 class ProcessRecipeCreate(BaseModel):

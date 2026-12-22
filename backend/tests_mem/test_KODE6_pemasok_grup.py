@@ -460,3 +460,203 @@ async def test_transaksi_antar_pt_kode_baru_dan_diganti(klien, kepala_admin, aku
     for rid in rolls:
         assert (await db.inventory_rolls.find_one({"id": rid}))["owner_entity_id"] == KANDA
     assert not any("PEMASOK_BEDA" in t or "PEMASOK_MAKLOON_BEDA" in t for t in teks)
+
+
+# ─── P-11 (R-17, opsi B): mitra makloon tertaut ke pemasok ────────────────────────────────────────────────────────────
+
+async def _mitra(db, mid, *, supplier_id="", nama=""):
+    await db.makloons.insert_one({"id": mid, "code": f"MAK-K6{uuid.uuid4().hex[:6].upper()}", "name": nama or mid,
+                                  "entity_id": KSC, "status": "active", "process_types": [], "supplier_id": supplier_id,
+                                  "created_at": now_iso()})
+
+
+async def _order_mko(db, nomor, langkah, *, status="completed", entity_id=KSC):
+    """Order makloon minimal: `langkah` = [(output_product_id, makloon_id, status, received_at)] urut seq."""
+    oid = f"mko_k6_{uuid.uuid4().hex[:8]}"
+    steps = [{"seq": i, "process_type": "", "output_product_id": out, "makloon_id": mk, "makloon_name": "",
+              "status": st, "received_at": at, "issue_ref": f"{oid}:{i}", "input_product_id": "",
+              "material_flow": "moves", "tariff": 0, "material_value": 0, "claim": {}}
+             for i, (out, mk, st, at) in enumerate(langkah, start=1)]
+    await db.makloon_orders.insert_one({"id": oid, "mko_number": nomor, "entity_id": entity_id, "status": status,
+                                        "steps": steps, "timeline": [], "created_at": now_iso(), "updated_at": now_iso()})
+    return oid
+
+
+async def _induk_baru(db, kode, supplier_id, *, supplier="Kanda Fabric"):
+    tid = f"ptpl_k6_{uuid.uuid4().hex[:8]}"
+    await db.product_templates.insert_one({"id": tid, "name": f"Induk {kode}", "status": "active", "sku_prefix": kode,
+                                           "supplier_id": supplier_id, "supplier": supplier})
+    pid = f"prod_k6_{uuid.uuid4().hex[:8]}"
+    await db.products.insert_one({"id": pid, "sku": f"{kode}-001", "name": f"Varian {kode}", "template_id": tid,
+                                  "status": "active", "base_unit": "meter"})
+    return tid, pid
+
+
+async def test_tautan_pemasok_master_mitra_makloon(klien, kepala_admin, db, siap, kanda, peran_tanpa_acuan, akun, sesi):
+    r = await klien.post("/api/makloons", headers=kepala_admin, json={"name": "Mitra Tenun K6", "supplier_id": SUP_ABC})
+    assert r.status_code == 200 and r.json()["supplier_id"] == SUP_ABC, r.text
+    mid = r.json()["id"]
+    assert r.json()["pemasok_tertaut"] == {"id": SUP_ABC, "name": "Pemasok ABC K6", "kode_singkat": "ABC"}
+    r = await klien.patch(f"/api/makloons/{mid}", headers=kepala_admin, json={"data": {"supplier_id": siap["kanda_st"]}})
+    assert r.status_code == 200 and r.json()["pemasok_tertaut"]["kode_singkat"] == "KFB", r.text
+    r = await klien.get("/api/makloons", headers=kepala_admin)
+    baris = next(m for m in r.json() if m["id"] == mid)
+    assert baris["pemasok_tertaut"] == {"id": siap["kanda_st"], "name": "Kanda Fabric", "kode_singkat": "KFB"}
+    r = await klien.get(f"/api/makloons/{mid}", headers=kepala_admin)
+    assert r.status_code == 200 and r.json()["pemasok_tertaut"]["id"] == siap["kanda_st"], r.text
+    assert (await kps.pemasok_mitra_makloon(mid))["identitas"] == "grp:ent_kanda"
+    r = await klien.patch(f"/api/makloons/{mid}", headers=kepala_admin, json={"data": {"supplier_id": "sup_tidak_ada"}})
+    assert r.status_code == 400, r.text
+    await db.suppliers.insert_one({"id": "sup_k6_biaya", "code": "SUP-K6020", "name": "Vendor Listrik K6",
+                                   "vendor_kind": "non_produk", "status": "active", "entity_id": KSC})
+    r = await klien.patch(f"/api/makloons/{mid}", headers=kepala_admin, json={"data": {"supplier_id": "sup_k6_biaya"}})
+    assert r.status_code == 409 and "non-produk" in r.json()["detail"], r.text
+    r = await klien.post("/api/makloons", headers=kepala_admin, json={"name": "Mitra Salah K6", "supplier_id": "sup_x"})
+    assert r.status_code == 400 and not await db.makloons.find_one({"name": "Mitra Salah K6"}), r.text
+    # izin: ubah tautan = izin ubah master mitra makloon
+    lihat = await sesi(await akun(await peran_tanpa_acuan({"makloon": ["view"]})))
+    r = await klien.patch(f"/api/makloons/{mid}", headers=lihat, json={"data": {"supplier_id": SUP_ABC}})
+    assert r.status_code == 403, r.text
+    r = await klien.patch(f"/api/makloons/{mid}", headers=kepala_admin, json={"data": {"supplier_id": ""}})
+    assert r.status_code == 200 and r.json()["pemasok_tertaut"] is None and r.json()["supplier_id"] == "", r.text
+    log = await db.audit_logs.find_one({"action": "makloon_updated", "entity_id": mid, "after.supplier_id": ""},
+                                       {"_id": 0})
+    assert log and log["before"]["supplier_id"] == siap["kanda_st"], log
+
+
+async def test_peringatan_pemasok_makloon_beda(db, siap, kanda):
+    _, pid = await _induk_baru(db, f"KF-KU{YY}000010-L-KFB", siap["kanda_cs"])
+    _, pid_lama = await _induk_baru(db, "KNK6LAMA01", siap["kanda_cs"])
+    await _mitra(db, "mak_k6_lepas", nama="Mitra Lepas K6")
+    await _mitra(db, "mak_k6_kanda", supplier_id=siap["kanda_st"], nama="Mitra Kanda K6")
+    await _mitra(db, "mak_k6_abc", supplier_id=SUP_ABC, nama="Mitra ABC K6")
+
+    def order(mk_akhir, out=pid):
+        return {"steps": [{"seq": 1, "output_product_id": "prod_k6_greige", "makloon_id": "mak_k6_abc"},
+                          {"seq": 2, "output_product_id": out, "makloon_id": mk_akhir, "makloon_name": ""}]}
+    w = await kps.peringatan_makloon(order("mak_k6_lepas"))
+    assert [x["kode"] for x in w] == ["MITRA_MAKLOON_BELUM_TERTAUT"] and w[0]["mitra"] == "Mitra Lepas K6", w
+    assert w[0]["seq"] == 2 and "Master Mitra Makloon" in w[0]["pesan"]
+    assert await kps.peringatan_makloon(order("mak_k6_kanda")) == [], "identitas sama (salinan Kanda lain) → aman"
+    w = await kps.peringatan_makloon(order("mak_k6_abc"))
+    assert [(x["kode"], x["pemasok_artikel"], x["pemasok_artikel_id"], x["pemasok_mitra"], x["pemasok_mitra_id"])
+            for x in w] == [("PEMASOK_MAKLOON_BEDA", "Kanda Fabric", siap["kanda_cs"], "Pemasok ABC K6", SUP_ABC)], w
+    w = await kps.peringatan_makloon(order("mak_k6_abc"), tampil_pemasok=False)
+    assert [x["kode"] for x in w] == ["PEMASOK_MAKLOON_BEDA"]
+    assert not {"pemasok_artikel", "pemasok_artikel_id", "pemasok_mitra", "pemasok_mitra_id"} & set(w[0])
+    assert "Kanda Fabric" not in w[0]["pesan"] and "Pemasok ABC" not in w[0]["pesan"]
+    # langkah 1 (bukan terakhir) tidak dinilai; induk format lama & langkah tanpa mitra → tanpa peringatan
+    assert await kps.peringatan_makloon(order("mak_k6_abc", out=pid_lama)) == []
+    assert await kps.peringatan_makloon(order("")) == []
+
+
+async def test_peringatan_makloon_di_jawaban_order(klien, kepala_admin, akun, sesi, db, siap, kanda, peran_tanpa_acuan,
+                                                    monkeypatch):
+    """Ubah mitra langkah (set-partner), rincian order, dan terima hasil LANGKAH TERAKHIR memuat `peringatan`; peran tanpa
+    visibilitas `supplier` menerima peringatan tanpa nama pemasok."""
+    _, pid = await _induk_baru(db, f"KF-KU{YY}000011-L-KFB", siap["kanda_cs"])
+    await _mitra(db, "mak_k6_abc2", supplier_id=SUP_ABC, nama="Mitra ABC Dua K6")
+    await _mitra(db, "mak_k6_kanda2", supplier_id=siap["kanda_cs"], nama="Mitra Kanda Dua K6")
+    oid = await _order_mko(db, "MKO-K6-JWB", [("prod_k6_greige", "", "pending", ""), (pid, "", "pending", "")],
+                           status="draft")
+    r = await klien.post(f"/api/makloon-orders/{oid}/steps/2/partner", headers=kepala_admin,
+                         json={"makloon_id": "mak_k6_abc2"})
+    assert r.status_code == 200, r.text
+    assert [(w["kode"], w["pemasok_mitra"]) for w in r.json()["peringatan"]] == [("PEMASOK_MAKLOON_BEDA", "Pemasok ABC K6")]
+    r = await klien.get(f"/api/makloon-orders/{oid}", headers=kepala_admin)
+    assert r.status_code == 200 and [w["kode"] for w in r.json()["peringatan"]] == ["PEMASOK_MAKLOON_BEDA"], r.text
+    tanpa = await sesi(await akun(await peran_tanpa_acuan({"makloon_order": ["view"]})))
+    r = await klien.get(f"/api/makloon-orders/{oid}", headers=tanpa)
+    assert r.status_code == 200, r.text
+    w = r.json()["peringatan"]
+    assert [x["kode"] for x in w] == ["PEMASOK_MAKLOON_BEDA"] and not {"pemasok_artikel", "pemasok_mitra"} & set(w[0])
+    assert "Pemasok ABC K6" not in r.text and "Kanda Fabric" not in r.text
+    r = await klien.post(f"/api/makloon-orders/{oid}/steps/2/partner", headers=kepala_admin,
+                         json={"makloon_id": "mak_k6_kanda2"})
+    assert r.status_code == 200 and r.json()["peringatan"] == [], r.text
+
+    import routers.makloon_orders as rmo
+    import services.receiving_mode_service as rms
+
+    async def lolos(order):
+        return None
+
+    async def terima(mko_id, seq, data, **kw):
+        return await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
+    monkeypatch.setattr(rms, "guard_makloon_receive", lolos)
+    monkeypatch.setattr(rmo, "receive_step", terima)
+    await db.makloon_orders.update_one({"id": oid, "steps.seq": 2}, {"$set": {"steps.$.makloon_id": "mak_k6_abc2"}})
+    r = await klien.post(f"/api/makloon-orders/{oid}/receive", headers=kepala_admin, json={"step_seq": 2})
+    assert r.status_code == 200 and [w["kode"] for w in r.json()["peringatan"]] == ["PEMASOK_MAKLOON_BEDA"], r.text
+    r = await klien.post(f"/api/makloon-orders/{oid}/receive", headers=kepala_admin, json={"step_seq": 1})
+    assert r.status_code == 200 and "peringatan" not in r.json(), "bukan langkah terakhir → tidak dinilai"
+
+
+async def test_rencana_usul_pemasok_dari_order_makloon(db, siap, kanda, tmp_path):
+    """Produk hasil LANGKAH TERAKHIR order makloon yang diterima: rencana mengusulkan pemasok tertaut mitra order TERAKHIR
+    (wakil identitasnya); mitra lain di order lain → info; mitra belum tertaut → info tanpa usulan (masalah tetap);
+    isian pemilik menang; order batal / langkah terakhir belum diterima / produk bukan hasil langkah terakhir diabaikan."""
+    await _mitra(db, "mak_k6_r_abc", supplier_id=SUP_ABC, nama="Mitra Lama K6")
+    await _mitra(db, "mak_k6_r_kanda", supplier_id=siap["kanda_st"], nama="Mitra Kanda R K6")
+    await _mitra(db, "mak_k6_r_lepas", nama="Mitra Lepas R K6")
+    t1 = await _induk_lama(db, "K6 Rencana", tahun="2022")
+    v1 = await _varian(db, t1, "NVY")
+    t2 = await _induk_lama(db, "K6 Rencana", tahun="2021")
+    v2 = await _varian(db, t2, "NVY")
+    t3 = await _induk_lama(db, "K6 Rencana", tahun="2020")
+    v3 = await _varian(db, t3, "NVY")
+    await _order_mko(db, "MKO-K6-A", [("prod_x", "mak_k6_r_lepas", "received", "2026-01-01T00:00:00+00:00"),
+                                      (v1["id"], "mak_k6_r_abc", "received", "2026-01-02T00:00:00+00:00")])
+    await _order_mko(db, "MKO-K6-B", [(v1["id"], "mak_k6_r_kanda", "received", "2026-02-01T00:00:00+00:00")])
+    await _order_mko(db, "MKO-K6-C", [(v1["id"], "mak_k6_r_abc", "received", "2026-03-01T00:00:00+00:00"),
+                                      ("prod_x", "mak_k6_r_lepas", "received", "2026-03-02T00:00:00+00:00")])
+    await _order_mko(db, "MKO-K6-D", [(v1["id"], "mak_k6_r_lepas", "received", "2026-04-01T00:00:00+00:00")],
+                     status="cancelled")
+    await _order_mko(db, "MKO-K6-E", [(v1["id"], "mak_k6_r_abc", "issued", "")], status="in_process")
+    await _order_mko(db, "MKO-K6-F", [(v2["id"], "mak_k6_r_kanda", "received", "2026-01-05T00:00:00+00:00")])
+    await _order_mko(db, "MKO-K6-G", [(v2["id"], "mak_k6_r_lepas", "received", "2026-02-05T00:00:00+00:00")])
+    await _order_mko(db, "MKO-K6-H", [(v3["id"], "mak_k6_r_kanda", "received", "2026-01-07T00:00:00+00:00")])
+    isian = {"induk": {t1["id"]: {}, t2["id"]: {}, t3["id"]: {"pemasok": "ABC"}}, "varian": {}}
+    r = await kms.susun_rencana(isian=isian, induk_ids={t1["id"], t2["id"], t3["id"]})
+    b1, b2, b3 = (_baris(r, t["id"]) for t in (t1, t2, t3))
+    assert (b1["masalah"], b1["pemasok"], b1["pemasok_id"], b1["kode_usulan"]) == \
+        ("", "KFB", min(siap["kanda_st"], siap["kanda_cs"]), "KF-RC22000001-L-KFB"), b1
+    assert "usulan dari order makloon MKO-K6-B" in b1["keterangan"], b1
+    assert "mitra berbeda: Mitra Lama K6 (MKO-K6-A)" in b1["keterangan"], b1
+    assert "MKO-K6-C" not in b1["keterangan"] and "MKO-K6-D" not in b1["keterangan"] and "MKO-K6-E" not in b1["keterangan"]
+    assert "PEMASOK_BELUM" in b2["masalah"], b2
+    assert "mitra order makloon MKO-K6-G (Mitra Lepas R K6) belum tertaut ke pemasok" in b2["keterangan"], b2
+    assert (b3["masalah"], b3["pemasok"], b3["pemasok_id"]) == ("", "ABC", SUP_ABC), b3
+    assert "usulan dari order makloon MKO-K6-H" in b3["keterangan"]
+    # terapkan memakai usulan yang sama (rencana disusun ulang dari database)
+    f = tmp_path / "rencana_makloon.json"
+    f.write_text(json.dumps({"baris": [{"jenis": "induk", "id": t1["id"]}]}), encoding="utf-8")
+    h = await kms.terapkan(f, backup_ok=True)
+    assert [x["kode_baru"] for x in h["diterapkan"]] == ["KF-RC22000001-L-KFB"], h
+    tpl = await db.product_templates.find_one({"id": t1["id"]}, {"_id": 0})
+    assert (tpl["supplier_id"], tpl["supplier"]) == (min(siap["kanda_st"], siap["kanda_cs"]), "Kanda Fabric")
+
+
+# ─── pemilih pemasok induk: semua PT, satu baris per identitas ───────────────────────────────────────────────────────
+
+async def test_pemilih_pemasok_per_identitas(klien, kepala_admin, akun, sesi, db, siap, kanda):
+    h_kf = await sesi("admin@kainnusantara.id", entitas=KANDA)
+    r = await klien.get("/api/suppliers", headers=h_kf)
+    assert not {siap["kanda_st"], siap["kanda_cs"]} & {s["id"] for s in r.json()}, "daftar biasa tetap per PT sesi"
+    r = await klien.get("/api/suppliers", headers=h_kf, params={"per_identitas": "true", "pt": KANDA})
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    ident = [s["identitas"] for s in rows]
+    assert len(ident) == len(set(ident)), "satu baris per identitas"
+    kanda_row = [s for s in rows if s["identitas"] == "grp:ent_kanda"]
+    assert [(s["id"], s["kode_singkat"]) for s in kanda_row] == [(min(siap["kanda_st"], siap["kanda_cs"]), "KFB")]
+    assert SUP_ABC in {s["id"] for s in rows} and "sup_k6_biaya" not in {s["id"] for s in rows}, "non-produk tidak ikut"
+    r = await klien.get("/api/suppliers", headers=h_kf, params={"per_identitas": "true", "pt": KSC})
+    assert [s["id"] for s in r.json() if s["identitas"] == "grp:ent_kanda"] == [siap["kanda_st"]], "wakil buku ST"
+    # akun yang hanya ditugaskan di KF: pemasok PT lain tidak tampil, tetapi PT-nya sendiri ("Kanda Fabric") tetap bisa
+    # dipilih untuk barang buatan sendiri (salinannya ada di buku PT lain).
+    kf_saja = await sesi(await akun("md", entitas=(KANDA,)), entitas=KANDA)   # md: lihat pemasok, satu PT
+    r = await klien.get("/api/suppliers", headers=kf_saja, params={"per_identitas": "true", "pt": KANDA})
+    assert r.status_code == 200, r.text
+    ids = {s["id"] for s in r.json()}
+    assert SUP_ABC not in ids and len([s for s in r.json() if s["identitas"] == "grp:ent_kanda"]) == 1, r.json()

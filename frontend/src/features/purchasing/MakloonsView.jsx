@@ -113,6 +113,10 @@ export default function MakloonsView({ currentUser, selectedEntity }) {
                 <div className="min-w-0">
                   <p className="text-[12px] font-semibold truncate">{m.name}</p>
                   <p className="text-[11px] text-[#6B6B73] truncate flex items-center gap-1"><EntityBadge entityId={m.entity_id} /><span className="truncate">{(m.process_types || []).map((p) => processLabel(p)).join(", ") || "—"}</span></p>
+                  {/* KODE P-11 — pemasok tertaut (kode singkatnya = segmen pemasok kode artikel barang hasil makloon) */}
+                  <p data-testid={`makloon-pemasok-${m.id}`} className="truncate text-fs-12 text-kn-text-2">
+                    {m.pemasok_tertaut ? `Pemasok kode produk: ${m.pemasok_tertaut.name} · ${m.pemasok_tertaut.kode_singkat || "kode singkat belum diisi"}` : "Belum tertaut ke pemasok"}
+                  </p>
                 </div>
                 <div className="min-w-0"><p className="text-[11px] truncate">{m.pic_name || "—"}</p><p className="text-[11px] text-[#6B6B73] truncate">{m.phone || "—"}</p></div>
                 <div className="min-w-0"><p className="text-[11px] truncate flex items-center gap-1"><MapPin size={10} />{m.city || "—"}</p><p className="text-[11px] text-[#6B6B73]">{m.lead_time_days || 0} hari</p></div>
