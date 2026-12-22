@@ -187,6 +187,33 @@ async def after_receipt(order: Dict[str, Any], seq: int, roll_ids: List[str], ac
     return state
 
 
+async def selaraskan_grade_hasil(order: Dict[str, Any], seq: Any, roll_ids: List[str], policy: Dict[str, Any],
+                                 actor_name: str) -> Dict[str, Any]:
+    """KODE Task 7 (P-13) — roll hasil langkah kain TERAKHIR yang LAHIR ber-grade lain dari grade kode produknya (mis.
+    baris BS pada `…-001`) pindah ke varian grade-nya, sama dengan BMM / GRN tanpa QC (`grade_variant_service.
+    selaraskan_roll`). Hanya tanpa QC kedatangan: dengan QC roll dikarantina, grade final & pindahnya diputus keputusan QC
+    (`qc_service`). Dipanggil SESUDAH tulisan akhir penerimaan (kompensasi saga tidak pernah melihat roll yang sudah
+    pindah). Mode kait: tidak pernah melempar — penerimaan tetap sah; roll yang tidak pindah dilaporkan.
+    → `{pindah: [ringkasan], peringatan: [teks]}`."""
+    out: Dict[str, Any] = {"pindah": [], "peringatan": []}
+    ids = [r for r in dict.fromkeys(roll_ids or []) if r]
+    if not ids or not policy.get("final") or policy.get("qc"):
+        return out
+    try:
+        from services import grade_variant_service as _gvs
+        bukan_a = {r["id"] async for r in db.inventory_rolls.find(
+            {"id": {"$in": ids}, "grade": {"$nin": ["A", "", None]}}, {"_id": 0, "id": 1})}
+        ids = [r for r in ids if r in bukan_a]
+        if ids:
+            out = await _gvs.selaraskan_roll(
+                ids, actor={"name": actor_name or "system", "id": ""}, source="makloon_receipt",
+                reason=f"Terima hasil makloon {order.get('mko_number') or order.get('id') or ''} langkah {seq}")
+    except Exception as exc:  # noqa: BLE001 — penerimaan sudah tersimpan; pindah varian pelengkap, tidak menggagalkan
+        logger.exception("[grade_varian] pindah varian roll hasil makloon %s langkah %s gagal", order.get("id"), seq)
+        out["peringatan"].append(f"Roll hasil ber-grade belum pindah ke varian grade-nya: {str(exc)[:200]}")
+    return out
+
+
 async def annotate_detail(order: Dict[str, Any]) -> None:
     """Layar MKO: langkah issued tahu apakah hasilnya akan dikarantina; langkah received tahu status QC-nya."""
     qc_cache: Optional[bool] = None

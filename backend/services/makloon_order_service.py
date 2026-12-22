@@ -2090,6 +2090,10 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     await _post_step_gl(order, step)
     await _link_staged_receipts(pend, data.get("grn_id") or "", service_bill_id, seq)
     await _release_leftover_reservation(order, actor_name)
+    # KODE Task 7 (P-13) — roll hasil langkah terakhir (tanpa QC kedatangan) yang lahir ber-grade non-A pindah ke varian
+    # grade-nya SESUDAH tulisan akhir, sebelum tag RFID otomatis (tag & label lahir dengan kode varian yang benar) dan
+    # isi ulang backorder (roll BS/B tidak dialokasikan ke pesanan grade A). Mode kait: tidak menggagalkan penerimaan.
+    _gv = await mqc.selaraskan_grade_hasil(order, seq, [x["roll_id"] for x in created_lots], rq, actor_name)
     if rq["final"] and final_roll_ids:   # SPK inspeksi otomatis + tag RFID otomatis (best-effort, seperti jalur PO)
         step["receipt_qc"] = await mqc.after_receipt(order, seq, final_roll_ids, actor_name)
     if (step.get("claim") or {}).get("status") == "open":
@@ -2110,9 +2114,14 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         try:
             from services.backorder_service import auto_fulfill_backorders
             await auto_fulfill_backorders(out_pid, entity_id)
+            for _pid in sorted({v["product_id"] for v in _gv["pindah"]} - {out_pid}):   # KODE Task 7 — varian tujuan
+                await auto_fulfill_backorders(_pid, entity_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("auto_fulfill_backorders setelah terima makloon %s gagal: %s", mko_id, exc)
-    return safe_doc(order)
+    out = safe_doc(order)
+    if _gv["pindah"] or _gv["peringatan"]:
+        out = {**out, "varian_grade": _gv["pindah"], "varian_grade_peringatan": _gv["peringatan"]}
+    return out
 
 
 async def tutup_langkah_kiriman(mko_id: str, seq: int, *, actor_name: str = "system",

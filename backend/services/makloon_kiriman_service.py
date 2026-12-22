@@ -368,13 +368,20 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
         raise
     order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
     await _preg.durable_makloon_step(order, int(seq))
-    await _sesudah(order, step, kir, grn, rq)
+    # KODE Task 7 (P-13) — roll kiriman langkah terakhir (tanpa QC kedatangan) yang lahir ber-grade non-A pindah ke varian
+    # grade-nya SESUDAH tulisan akhir kiriman (mode kait, tidak menggagalkan kiriman), sebelum isi ulang backorder.
+    gv = await mqc.selaraskan_grade_hasil(order, seq, [x["roll_id"] for x in kir.get("lots") or []], rq,
+                                          actor.get("name", ""))
+    await _sesudah(order, step, kir, grn, rq, pindah={v["product_id"] for v in gv["pindah"]})
+    if gv["pindah"] or gv["peringatan"]:
+        kir = {**kir, "varian_grade": gv["pindah"], "varian_grade_peringatan": gv["peringatan"]}
     return kir
 
 
 async def _sesudah(order: Dict[str, Any], step: Dict[str, Any], kir: Dict[str, Any], grn: Dict[str, Any],
-                   rq: Dict[str, Any]) -> None:
-    """Efek samping best-effort (tidak membatalkan kiriman): rantai dokumen dan pemenuhan backorder."""
+                   rq: Dict[str, Any], pindah: Optional[set] = None) -> None:
+    """Efek samping best-effort (tidak membatalkan kiriman): rantai dokumen dan pemenuhan backorder (+ varian grade tujuan
+    roll yang pindah, KODE Task 7)."""
     from services import doc_refs_service as _refs
     if kir.get("bill_id"):
         await _refs.safe_link(("vendor_bill", kir["bill_id"]), ("makloon_order", order["id"]), "settles",
@@ -385,5 +392,7 @@ async def _sesudah(order: Dict[str, Any], step: Dict[str, Any], kir: Dict[str, A
         try:
             from services.backorder_service import auto_fulfill_backorders
             await auto_fulfill_backorders(step.get("output_product_id"), order.get("entity_id") or "")
+            for pid in sorted(set(pindah or ()) - {step.get("output_product_id")}):
+                await auto_fulfill_backorders(pid, order.get("entity_id") or "")
         except Exception as exc:  # noqa: BLE001
             logger.warning("auto_fulfill_backorders sesudah kiriman makloon %s gagal: %s", order.get("id"), exc)

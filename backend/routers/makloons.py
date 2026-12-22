@@ -197,7 +197,7 @@ async def deactivate_makloon(makloon_id: str, request: Request) -> Dict[str, Any
         {"id": makloon_id}, {"$set": {"status": "inactive", "updated_at": now_iso()}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     await audit(actor.get("name", ""), "makloon_deactivated", "makloon", makloon_id, {})
-    return safe_doc(updated)
+    return (await _dengan_pemasok([safe_doc(updated)], actor))[0]   # KODE P-11 — tanpa pemasok tertaut bagi sales
 
 
 @router.get("/makloons/{makloon_id}/scorecard")
