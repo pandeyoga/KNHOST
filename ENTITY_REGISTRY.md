@@ -274,7 +274,12 @@ Key Fields:
   #   KODE Task 7 (P-12) — varian grade dibuat otomatis saat roll pindah grade (`grade_variant_service._buat_saudara`, jalur
   #   `product_variant_service.save_product`): `dibuat_dari {sebab: "ganti_grade_roll", product_id, sku}` + SELALU
   #   `needs_review` (alasan pertama "Varian grade X dibuat otomatis … periksa harga jual (sementara = harga dasar induk N)";
-  #   harga = `base_price` induk). Induk berkode baru tanpa sumbu grade: sumbu grade (A + grade yang ada + target)
+  #   harga = `base_price` induk). KODE perbaikan I-3 (22 Des) — selama alasan berpenanda `rnd_gate.HARGA_GRADE_PENANDA`
+  #   ("dibuat otomatis saat grade roll diubah") masih ada di `needs_review_reasons`, varian TIDAK bisa dipesan
+  #   (`rnd_gate.is_orderable`/`assert_orderable` 400 "… menunggu penetapan harga", apa pun mode penegakan R&D; katalog
+  #   `orderable_only` menyembunyikannya); simpan produk di Data SKU (PATCH menghitung ulang `needs_review`) = ditinjau.
+  #   Pemegang `product.update` diberi notifikasi `varian_grade_menunggu_harga` (per orang, sekali per varian).
+  #   Induk berkode baru tanpa sumbu grade: sumbu grade (A + grade yang ada + target)
   #   ditambahkan ke `product_templates.axes` di dalam `family_lock`, varian yang ada diberi `variant_options.grade` /
   #   `variant_attrs.grade` (`variant_key`/`variant_label` dihitung ulang, mis. "Merah" → "Merah · A"). Induk FORMAT LAMA
   #   tanpa varian grade target (dan induk berkode baru yang diarsipkan) → roll tidak pindah (perilaku lama).
@@ -2573,6 +2578,10 @@ Key Fields:
                             tercetak (`rfid_print_service.padam_tanda_kode_lama`). Indeks parsial `ix_kode_label_cetak_ulang`.
                             KODE Task 7 — juga `sebab "grade_varian"` (`batch` = id pindah `gvg_…`, `kode_lama` = kode yang
                             tercetak, `kode_baru`): roll pindah varian grade; kembali ke kode yang tercetak → tanda padam.
+                            KODE perbaikan M-4 — alat ganti kode pada roll yang SUDAH bertanda: `kode_lama` tanda lama (kode
+                            tercetak) dipertahankan, tanda lama disimpan di `sebelum` (dipulihkan `--batalkan`). Perbaikan
+                            (i) — roll berlabel QR saja (tanpa tag RFID) tampil `print_state "kode_berubah"`
+                            `label_jenis "qr"` (label QR kode baru, `kind qr_label`); daftar disaring sebelum batas.
   ganti_varian_op  object?  KODE Task 7 (P-12) — penanda SEMENTARA pindah varian grade (`grade_variant_service`):
                             {id gvg_…, dari, ke, kode_lama, kode_baru, nama_baru, grade_lama, grade, varian_dibuat, qty, unit,
                             warehouse_id, owner_entity_id, lot_lama, lot_lama_id, lot_baru, lot_baru_id, source, reason,
@@ -2580,7 +2589,9 @@ Key Fields:
                             `set_roll_grade`) dalam SATU CAS; langkah lanjutan (`selesaikan`, idempoten, sewa `jalan` TTL 120
                             dtk: mutasi `ganti_varian_grade`, saldo 2 segmen, agregat 2 lot, `rfid_tags`, `label_cetak_ulang`,
                             audit `roll_varian_grade`) menghapusnya; tertinggal (proses mati) → diteruskan saat roll disentuh
-                            grade/Ubah data/pindah lagi. HPP/`unit_cost` TIDAK berubah, tanpa jurnal.
+                            grade/Ubah data/pindah lagi, saat server start, dan oleh job penjadwal `grade_varian_sweep`
+                            (KODE perbaikan M-3: penanda lebih tua dari `SEWA_TTL`, `sapu_ganti_varian_macet`).
+                            HPP/`unit_cost` TIDAK berubah, tanpa jurnal.
                             `grade_history[]` entri pindah + `varian_op, product_id_before/after, sku_before/after`.
                             Roll lahir/diputus ber-grade lain dari grade kodenya (QC kedatangan, retur lepas karantina /
                             cutloss / qc2 stok, BMM, GRN tanpa QC, terima makloon langkah terakhir) → `selaraskan_roll`
@@ -5528,6 +5539,10 @@ KODE Task 8 — `retire_reason` + `replaced:kode_berubah` dan `replaced:<alasan 
              cetak ulang. Tautan `replaced_by_tag_id` / `replaces_tag_id`; riwayat `replacement_issued`, kompensasi
              `retire_reverted` / `retire_revert_skipped` (`current_tag_id`; roll yang sudah memegang tag lain → tag lama TETAP
              pensiun — satu roll tidak pernah punya dua identitas hidup).
+KODE perbaikan I-1 (22 Des) — label pengganti (ganti tag) dibatalkan operator sebelum dicetak / diputus gagal-tutup tanpa
+             pernah dimulai printer → tag lama dipulihkan (status, `label_pending`, `journey.verified_tag_id`; riwayat
+             `retire_reverted`, `replaced_by_tag_id` dilepas) hanya bila roll tidak memegang tag hidup lain; pembatalan
+             karena roll keluar stok fisik tidak memulihkan.
 ```
 
 #### rfid_devices  [FASE 5 IMPLEMENTED — RFID Reader/Gate (infra per-gudang)]
@@ -5552,13 +5567,17 @@ rfid_print_jobs (PRN-ERP) — status job + `cancelled`; items[].status + `cancel
              items[].check_read (EPC label tindak lanjut terbaca perangkat di sesi verifikasi), items[].reprint_error.
              KODE Task 8 — GANTI TAG MASSAL = SATU job `rfid_tag` source `retag` (`rfid_print_service.replace_tags`; satu PT +
              satu gudang, batas `RETAG_MAX_ROLLS` 500, roll bermasalah ditolak beralasan, kompensasi memulihkan tag lama bila
-             job gagal): + `replaced_tags [{roll_id, tag_id, epc}]` (tag lama yang diganti), `reason_code` (alasan ganti tag,
+             job gagal): + `replaced_tags [{roll_id, tag_id, epc, status, label_pending?, verified}]` (tag lama yang diganti;
+             status/penanda/bukti verifikasi sejak KODE perbaikan I-1 — dipakai memulihkannya), `reason_code` (alasan ganti tag,
              `kode_berubah`, atau alasan cetak ulang text_damaged|text_lost|qty_changed|data_changed|other), `reason_note`,
              + `replaces_tag_id`/`replaces_epc` bila satu roll (kompatibel `replace_tag`). + `verify_excluded_items [item_id]`
              (item bertag mati saat sesi verifikasi dimulai — tidak dituntut tercakup untuk `verified`). Cetak ulang label
              TEKS roll ber-tag hidup (`POST /rfid/rolls/{id}/reprint-label`, izin tetap `wms.print`; C5
              `POST /api/handheld/rolls/{id}/reprint-label`, kontrak 0.5.0-lab tetap) = ganti tag (`create_text_reprint_job`);
-             job `text_reprint` BARU tidak dibuat lagi (job lama tetap dibaca/dirender). C5 "Cek label cetak"
+             job `text_reprint` BARU tidak dibuat lagi (job lama tetap dibaca/dirender). KODE perbaikan I-1 — semua pintu
+             ganti tag (massal, per roll, cetak ulang ERP/C5, kode berubah) DITOLAK 409 `{code: PRINTER_TIDAK_SIAP,
+             message, retryable: false}` bila printer RFID gudang belum `ready` dan ada tag lama hidup (tag lama TIDAK
+             diganti; pratinjau `blocked` / baris `printer_tidak_siap`); batal item → jawaban & audit `restored_epcs`. C5 "Cek label cetak"
              (`handheld_tasks._list_print`): job yang SEMUA label-nya bertag mati tidak tampil, job campuran hanya label hidup
              (`dead_tag_ids`, `verify_targets`); data job tidak dihapus.
              Endpoint KODE Task 8: `POST /api/rfid/rolls/replace-tag` `{roll_ids, reason_code, note}` · `POST
