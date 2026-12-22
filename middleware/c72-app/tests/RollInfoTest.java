@@ -58,7 +58,7 @@ public final class RollInfoTest {
     }
 
     public static void main(String[] a) throws Exception {
-        parse(); texts(); events(); buttons(); rules(); numbers(); nearest(); slim(); reprintKeys(); http();
+        parse(); texts(); events(); buttons(); rules(); numbers(); nearest(); slim(); reprintKeys(); reprintTexts(); http();
         System.out.println("RollInfoTest: " + passed + " PASS");
     }
 
@@ -200,6 +200,21 @@ public final class RollInfoTest {
         check(!a2.equals(a1) && k.pending("roll_8"), "cetak ulang: sukses (final tersimpan) → kunci baru roll itu; kunci roll lain tidak terganggu");
         check(!k.failed("roll_7", 400, "HTTP_400", false) && !k.keyFor("roll_7", gen).equals(a2), "cetak ulang: ditolak final (400) → kunci baru");
         check(ReprintKeys.generate().startsWith("rpl-") && ReprintKeys.generate().length() <= 80, "cetak ulang: kunci 8–80 huruf");
+    }
+
+    /** 0.5.1-lab — ERP mengganti tag saat cetak ulang (KODE Task 8, R-T8a): teks staf menyuruh mencabut label lama. */
+    static void reprintTexts() {
+        String c = RollInfo.reprintConfirmText("RL-0007");
+        check(c.contains("RL-0007") && c.contains("tag (EPC) baru") && c.contains("cabut label lama") && !c.contains("tetap sama"),
+                "cetak ulang: konfirmasi menyebut tag (EPC) baru & cabut label lama (bukan \"tag tetap sama\")");
+        String o = RollInfo.reprintOfferText("Data roll RL-0007 tersimpan.");
+        check(o.startsWith("Data roll RL-0007 tersimpan.") && o.contains("Cetak ulang label sekarang?") && o.contains("cabut label lama"),
+                "cetak ulang: tawaran sesudah Ubah data menyebut label lama dicabut");
+        check("Label roll RL-0007 dikirim ke printer (PJ-0001). Label baru dengan tag (EPC) baru dicetak — cabut label lama dari roll, lalu tempel label baru."
+                .equals(RollInfo.reprintDoneText("RL-0007", "PJ-0001", false)), "cetak ulang: kabar terkirim + cabut label lama");
+        String r = RollInfo.reprintDoneText("RL-0007", "", true);
+        check(r.contains("tidak dicetak dua kali") && !r.contains("()") && r.endsWith(RollInfo.REPRINT_NEW_TAG),
+                "cetak ulang: kiriman ulang (replay) tanpa nomor job tetap menyuruh cabut label lama");
     }
 
     static void http() throws Exception {

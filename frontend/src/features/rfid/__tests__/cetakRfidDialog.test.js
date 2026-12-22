@@ -202,14 +202,16 @@ test("review N-5 — layar potong: tautan job terakhir per baris anak = job yang
   expect($("cut-print-rfid-kidB-last")).toBeNull();                     // job saudara tidak ditempelkan ke roll lain
 });
 
-test("KODE Task 4 — roll berlabel kode lama: dialog menyebut label teks yang dicetak ulang, urutan cetak menandainya", async () => {
-  const teks = { roll_id: "r4", roll_no: "RL-004", action: "text_reprint", code: "kode_berubah", epc_tail: "B2C3D4",
+test("KODE Task 8 — roll berlabel kode lama: dialog menyebut GANTI TAG (EPC baru, label lama dicabut), bukan label teks", async () => {
+  const ganti = { roll_id: "r4", roll_no: "RL-004", action: "retag", code: "kode_berubah", epc_tail: "B2C3D4",
     product_name: "KAIN BARU", qty: 40, unit: "yard", lot: "Lot 2" };
-  mockPost.mockImplementation(() => ok({ ...PREVIEW, rows: [...PREVIEW.rows, teks], print_roll_ids: ["r1", "r3", "r4"],
-    print_count: 3, text_reprint: 1 }));
+  mockPost.mockImplementation(() => ok({ ...PREVIEW, rows: [...PREVIEW.rows, ganti], print_roll_ids: ["r1", "r3", "r4"],
+    print_count: 3, retag: 1 }));
   await mount(<PrintRfidDialog rollIds={["r1", "r2", "r3", "r4"]} onClose={() => {}} />);
-  expect($("print-rfid-text-reprint").textContent).toContain("1 label teks dicetak ulang (kode produk diganti, EPC tetap)");
+  expect($("print-rfid-retag").textContent).toContain("1 roll kode produk diganti: ganti tag (EPC baru, label lama dicabut");
+  expect($("print-rfid-text-reprint")).toBeNull();
   await act(async () => { $("print-rfid-order-toggle").click(); });
-  expect($("print-rfid-order").textContent).toContain("Cetak ulang teks (kode baru) …B2C3D4");
+  expect($("print-rfid-order").textContent).toContain("Ganti tag (EPC baru) · lama …B2C3D4");
   expect($("print-rfid-confirm-btn").disabled).toBe(false);
+  expect($("print-rfid-retag-form")).toBeNull();                       // alasan hanya di dialog Ganti tag massal
 });

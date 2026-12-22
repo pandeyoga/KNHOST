@@ -264,18 +264,40 @@ async def test_handheld_correct_luar_cakupan_404(klien, hh, db):
 
 
 async def test_handheld_reprint_buat_job(klien, hh, db):
-    roll = await _roll(db, gudang=hh["wh"])
-    tag, epc = _id("rtag"), f"E2A0ADP6{uuid.uuid4().hex[:16]}".upper()
-    await db.rfid_tags.insert_one({"id": tag, "epc": epc, "status": "active", "roll_id": roll["id"],
-                                   "owner_entity_id": KSC, "warehouse_id": roll["warehouse_id"]})
-    await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"rfid_tag_id": tag}})
-    r = await klien.post(f"/api/handheld/rolls/{roll['id']}/reprint-label", headers=hh["kepala"], json={})
+    """KODE Task 8 (ruling R-T8a) — Cetak ulang label C5 untuk roll ber-tag RFID hidup = GANTI TAG (EPC baru ditulis &
+    diverifikasi, tag lama pensiun), bukan label teks di stok berchip. Kontrak jawaban C5 0.5.0-lab tetap."""
+    from pembantu_prn import larik_tapis
+
+    async def _bertag():
+        roll = await _roll(db, gudang=hh["wh"])
+        tag, epc = _id("rtag"), f"E2A0ADP6{uuid.uuid4().hex[:16]}".upper()
+        await db.rfid_tags.insert_one({"id": tag, "epc": epc, "status": "active", "roll_id": roll["id"],
+                                       "owner_entity_id": KSC, "warehouse_id": roll["warehouse_id"]})
+        await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"rfid_tag_id": tag}})
+        return roll, tag, epc
+    roll, tag, epc = await _bertag()
+    with larik_tapis():
+        r = await klien.post(f"/api/handheld/rolls/{roll['id']}/reprint-label", headers=hh["kepala"], json={})
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["job_number"] and out["printer_state"] == "no_printer" and out["printer_warning"], out
+    assert set(out) == {"status", "job_id", "job_number", "printer_state", "printer_warning"}, out   # kontrak C5
+    assert out["status"] == "applied" and out["job_number"] and out["printer_state"] == "no_printer" \
+        and out["printer_warning"], out
     job = await db.rfid_print_jobs.find_one({"id": out["job_id"]}, {"_id": 0})
-    assert job["kind"] == "text_reprint" and job["reason_code"] == "data_changed"
-    assert job["items"][0]["epc"] == epc and (await db.rfid_tags.find_one({"id": tag}))["status"] == "active"
+    assert (job["kind"], job["source"], job["reason_code"]) == ("rfid_tag", "retag", "data_changed")
+    assert job["items"][0]["epc"] != epc and job["items"][0]["tag_born"] is True
+    lama = await db.rfid_tags.find_one({"id": tag}, {"_id": 0})
+    assert (lama["status"], lama["retire_reason"]) == ("retired", "replaced:data_changed")
+    assert await db.rfid_print_jobs.count_documents({"kind": "text_reprint", "items.roll_id": roll["id"]}) == 0
+    # dengan Idempotency-Key: kirim ulang = hasil tersimpan diputar ulang, tidak ada job ganda
+    roll2, tag2, _ = await _bertag()
+    kepala = {**hh["kepala"], "Idempotency-Key": f"rpl-{uuid.uuid4()}"}
+    with larik_tapis():
+        r1 = await klien.post(f"/api/handheld/rolls/{roll2['id']}/reprint-label", headers=kepala, json={})
+        r2 = await klien.post(f"/api/handheld/rolls/{roll2['id']}/reprint-label", headers=kepala, json={})
+    assert r1.status_code == 200 and r2.status_code == 200, (r1.text, r2.text)
+    assert (r1.json()["replay"], r2.json()["replay"], r2.json()["job_id"]) == (False, True, r1.json()["job_id"])
+    assert await db.rfid_print_jobs.count_documents({"items.roll_id": roll2["id"]}) == 1
 
 
 async def test_info_roll_memuat_koreksi(klien, kepala_admin, db):

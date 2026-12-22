@@ -347,9 +347,11 @@ async def roll_correct(ctx: HandheldCtx, roll_id: str, body: Dict[str, Any], key
 
 async def roll_reprint(ctx: HandheldCtx, roll_id: str, note: str, key: str = "", *,
                        operator_session_id: Optional[str] = None, user_id: Optional[str] = None) -> Dict[str, Any]:
-    """ADAPTASI P4 — Cetak ulang label dari C5: bungkus cetak ulang TEKS yang ada (`rfid_print_service`, EPC tetap,
-    printer RFID gudang roll), alasan `data_changed` → `{job_id, job_number, printer_state, printer_warning}`.
-    `Idempotency-Key` (opsional) mencegah job ganda saat kirim ulang."""
+    """ADAPTASI P4 — Cetak ulang label dari C5 (`rfid_print_service.create_text_reprint_job`, printer RFID gudang roll),
+    alasan `data_changed` → `{job_id, job_number, printer_state, printer_warning}`. `Idempotency-Key` (opsional) mencegah
+    job ganda saat kirim ulang. KODE Task 8 (R-T8a) — roll ber-tag RFID hidup dicetak ulang lewat GANTI TAG (EPC baru
+    ditulis & diverifikasi, tag lama pensiun), bukan label teks di stok berchip; kontrak permintaan/jawaban C5 0.5.0-lab
+    tidak berubah (job baru = job `rfid_tag` source `retag`, tugas "Cek label cetak" di C5)."""
     from dependencies import audit
     from services import handheld_sync as sync
     from services import rfid_print_plan as plan
@@ -361,10 +363,10 @@ async def roll_reprint(ctx: HandheldCtx, roll_id: str, note: str, key: str = "",
 
     async def run() -> Dict[str, Any]:
         job = await rps.create_text_reprint_job(roll_id, ctx.entity_ids, ctx.actor_name, "data_changed", catatan)
-        siap = await plan.printer_readiness(job.get("warehouse_id"), "text_reprint")
-        await audit(ctx.actor_name, "roll_label_text_reprint", "inventory_roll", roll_id,
-                    {"reason_code": "data_changed", "job_number": job.get("job_number"),
-                     "epc": (job.get("items") or [{}])[0].get("epc")}, reason=catatan, source=ctx.source)
+        siap = await plan.printer_readiness(job.get("warehouse_id"), job.get("kind") or "rfid_tag")
+        await audit(ctx.actor_name, "rfid_tags_replaced", "rfid_print_job", job["id"],
+                    {**rps.retag_audit(job, job.get("replaced") or [], job.get("ditolak") or []), "channel": "c5_reprint",
+                     "roll_id": roll_id}, reason=catatan, source=ctx.source)
         return {"status": "applied", "job_id": job["id"], "job_number": job.get("job_number"),
                 "printer_state": siap["state"], "printer_warning": siap["warning"]}
     if not key:

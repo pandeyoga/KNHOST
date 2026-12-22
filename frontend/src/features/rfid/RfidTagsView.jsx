@@ -9,6 +9,7 @@ import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RfidPrintVerifyPanel from "./RfidPrintVerifyPanel";
 import PrinterQueuePanel from "./PrinterQueuePanel";
+import RetagRollsPanel from "./RetagRollsPanel";   // KODE Task 8 — ganti tag massal roll bertag
 import { RollTagActionModal } from "./PrinterModals";
 import { canCurrent } from "../../config/roles";
 import { reprintRollLabel } from "../../utils/rollLabels";
@@ -178,12 +179,16 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
         { key: "untagged", label: `Belum Ber-tag${untagged.length ? ` (${(summary?.untagged_rolls ?? 0) > untagged.length ? `${untagged.length} dari ${summary.untagged_rolls >= 5000 ? "5.000+" : summary.untagged_rolls.toLocaleString("id-ID")}` : untagged.length})` : ""}` },
         { key: "print", label: "Cetak & Verifikasi" },
         { key: "printers", label: "Antrean Printer" },
+        // KODE Task 8 — cari roll bertag RFID hidup → ganti tag (EPC baru) massal, satu job (izin wms.approve)
+        ...(canCurrent("wms", "approve") ? [{ key: "retag", label: "Ganti Tag (EPC baru)" }] : []),
       ]} />
 
       {tab === "print" ? (
         <RfidPrintVerifyPanel whId={whId} selectedEntity={selectedEntity} onChanged={load} />
       ) : tab === "printers" ? (
         <PrinterQueuePanel whId={whId} />
+      ) : tab === "retag" ? (
+        <RetagRollsPanel whId={whId} />
       ) : tab === "tags" ? (
         <SectionCard title="Daftar Tag RFID Aktif" right={
           <ExportMenu dataset="rfid_tags" label="tag-rfid-aktif" testId="rfid-tags-export" search={srch.q}

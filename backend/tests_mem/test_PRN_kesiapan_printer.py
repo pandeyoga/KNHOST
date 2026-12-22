@@ -590,8 +590,13 @@ async def test_PRN_KE_daftar_c5_dan_sesi_periksa(db):
     macet, mc_items = await cetak(1, [None])
     await db.rfid_print_jobs.update_one({"id": macet["id"]}, {"$set": {"lease.expires_at": LEWAT}})
     jalan, _ = await cetak(1, [None])                                   # lease masih hidup → bukan tugas
-    teks = await rps.create_text_reprint_job(pt_items[0]["roll_id"], [KSC], "Uji", "text_damaged", "teks pudar kena air")
-    await db.rfid_print_jobs.update_one({"id": teks["id"]}, {"$set": {"status": "printed", "items.0.status": "confirmed"}})
+    # job cetak ulang TEKS lama (sebelum KODE Task 8 — kini cetak ulang roll ber-tag hidup = ganti tag) tetap ada di data:
+    # tidak pernah tugas C5
+    teks = {"id": uid("rpj"), "kind": "text_reprint", "status": "printed", "warehouse_id": wh, "owner_entity_id": KSC,
+            "job_number": "PJ-TEKS-LAMA", "created_at": _jam(1),
+            "items": [{**{k: pt_items[0][k] for k in ("roll_id", "roll_no", "epc")}, "item_id": uid("rpi"),
+                       "tag_id": None, "display_tag_id": pt_items[0]["tag_id"], "status": "confirmed"}]}
+    await db.rfid_print_jobs.insert_one(dict(teks))
     status = {j["id"]: (await db.rfid_print_jobs.find_one({"id": j["id"]}))["status"]
               for j in (partial, review, campur, macet, jalan)}
     assert status == {partial["id"]: "partial", review["id"]: "needs_review", campur["id"]: "needs_review",

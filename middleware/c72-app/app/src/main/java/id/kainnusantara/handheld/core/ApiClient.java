@@ -275,7 +275,10 @@ public final class ApiClient {
         return call("POST", "/api/handheld/rolls/" + seg(rollId) + "/correct", body, idemKey, true);
     }
 
-    /** Cetak ulang label teks (EPC tetap, printer RFID gudang roll) → {@code job_id, job_number, printer_state, printer_warning}. */
+    /**
+     * Cetak ulang label (printer RFID gudang roll) → {@code job_id, job_number, printer_state, printer_warning}. Sejak ERP KODE
+     * Task 8 (0.5.1-lab) server MENGGANTI TAG: EPC baru ditulis ke chip, tag lama pensiun — label lama harus dicabut.
+     */
     public JSONObject rollReprint(String rollId) throws ApiException { return rollReprint(rollId, null); }
 
     /** Seperti {@link #rollReprint(String)}; dengan kunci, kirim ulang (gangguan jaringan) tidak membuat job ganda. */

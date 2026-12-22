@@ -505,8 +505,7 @@ public final class RollInfoActivity extends BaseActivity {
         if (!info.needsReprint()) { banner.show(Ui.TONE_OK, head); return; }
         if (info.reprintAllowed()) {
             banner.show(Ui.TONE_WARN, head + " Label di roll sudah tidak sesuai — cetak ulang label.");
-            Ui.confirm(this, "Cetak ulang label?", head + "\n\nLabel di roll sudah tidak sesuai data baru (qty, lot, atau grade). Cetak ulang label sekarang?",
-                    "Cetak ulang", this::reprint);
+            Ui.confirm(this, "Cetak ulang label?", RollInfo.reprintOfferText(head), "Cetak ulang", this::reprint);
         } else if (!info.tagged()) {
             banner.show(Ui.TONE_WARN, head + " Roll ini belum bertag — cetak label lewat Cetak & Verifikasi di ERP.");
         } else {
@@ -517,8 +516,8 @@ public final class RollInfoActivity extends BaseActivity {
     // ── Cetak ulang label ───────────────────────────────────────────────────
     private void confirmReprint() {
         if (info == null || !info.reprintAllowed() || printing || reading) return;
-        Ui.confirm(this, "Cetak ulang label?", "Label roll " + info.rollNo + " dicetak ulang di printer gudang roll. Tag di roll tetap sama.",
-                "Cetak ulang", this::reprint);
+        // 0.5.1-lab — ERP mengganti tag (EPC baru) saat cetak ulang: staf mencabut label lama (dulu "Tag di roll tetap sama")
+        Ui.confirm(this, "Cetak ulang label?", RollInfo.reprintConfirmText(info.rollNo), "Cetak ulang", this::reprint);
     }
 
     /**
@@ -537,9 +536,7 @@ public final class RollInfoActivity extends BaseActivity {
             reprintKeys.succeeded(id);
             paintFoot();
             String state = Json.str(res, "printer_state"), job = Json.str(res, "job_number"), warn = Json.str(res, "printer_warning");
-            String head = res.optBoolean("replay")
-                    ? "Label roll " + no + " sudah terkirim ke printer tadi" + (job.isEmpty() ? "" : " (" + job + ")") + " — tidak dicetak dua kali."
-                    : "Label roll " + no + " dikirim ke printer" + (job.isEmpty() ? "" : " (" + job + ")") + ".";
+            String head = RollInfo.reprintDoneText(no, job, res.optBoolean("replay"));
             if ("ready".equals(state)) { sound(SOUND_DONE); banner.show(Ui.TONE_OK, head); }
             else { sound(SOUND_WARN); banner.show(Ui.TONE_WARN, head + " " + (warn.isEmpty() ? "Printer belum siap — periksa printer di ERP." : warn)); }
             if (info != null && id.equals(info.id)) load(id, true);

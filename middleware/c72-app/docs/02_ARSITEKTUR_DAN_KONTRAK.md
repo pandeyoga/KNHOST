@@ -133,7 +133,7 @@ Cari roll dari tag tetap lewat `GET /lookup?code=` → `roll.id`.
 |---|---|---|
 | `GET /rolls/{roll_id}/info` | `wms.view` | kartu + Riwayat + Dokumen + izin tombol. HANYA membaca: tidak mencatat pindai (`roll_scans`/`rfid_reads`/`last_scan`) |
 | `POST /rolls/{roll_id}/correct` | `inventory.correct_roll` | Ubah data roll — hanya online (tanpa antrean offline); `Idempotency-Key` WAJIB |
-| `POST /rolls/{roll_id}/reprint-label` | `wms.print` | cetak ulang label TEKS (EPC tetap, printer RFID gudang roll), alasan `data_changed`; `Idempotency-Key` opsional |
+| `POST /rolls/{roll_id}/reprint-label` | `wms.print` | cetak ulang label (printer RFID gudang roll), alasan `data_changed`; `Idempotency-Key` opsional. **Sejak KODE Task 8 (22 Des, ruling R-T8a) server mengganti tag**: EPC BARU ditulis ke chip, tag lama dipensiunkan (label teks saja di stok berchip = chip kosong → bacaan nyasar) |
 
 **`GET /rolls/{id}/info` → 200**
 ```
@@ -195,7 +195,11 @@ Kirim ulang badan SAMA dengan kunci sama → hasil tersimpan (`replay: true`); b
 **`POST /rolls/{id}/reprint-label`** `{note?, client_request_id?}` (+ `Idempotency-Key` opsional — dengan kunci, kirim
 ulang tidak membuat job ganda) → **200** `{status: "applied", job_id, job_number, printer_state, printer_warning}`;
 `printer_state` ∈ `ready, not_ready, offline, no_printer` (`printer_warning` = kalimat untuk layar). Roll tanpa tag aktif
-→ 400 berpesan (cetak tag lewat Cetak & Verifikasi).
+→ 400 berpesan (cetak tag lewat Cetak & Verifikasi). **KODE Task 8 (server, kontrak sama):** job = ganti tag (`rfid_tag`,
+source `retag`, EPC baru; tag lama pensiun saat job dibuat) → muncul sebagai tugas "Cek label cetak"; roll yang tagnya
+masih di antrean/tinjauan cetak atau sedang dipindah → 409 berpesan. Teks konfirmasi APK 0.5.0-lab "Tag di roll tetap
+sama" tidak tepat lagi — **diperbaiki di 0.5.1-lab** ("Label baru dengan tag (EPC) baru dicetak — cabut label lama dari roll,
+lalu tempel label baru."; `core/RollInfo.reprint*Text`, uji host `RollInfoTest`).
 
 **Klien C5 0.5.0-lab** (`RollInfoActivity`, `RollEditActivity`; logika host-teruji `core/RollInfo`, `core/RollEditForm`,
 `core/NearestTag`, `core/ReprintKeys`, `ErrorPolicy.staffText`): Info dibuka dari ubin Beranda *Info roll* (tahan picu → tag

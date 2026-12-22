@@ -1,4 +1,4 @@
-# 01 — Panduan operasional KN Handheld (0.5.0-lab)
+# 01 — Panduan operasional KN Handheld (0.5.1-lab)
 
 Untuk operator gudang, supervisor, dan admin gudang. Istilah layar mengikuti ERP (Putaway Order, Final Loading Check,
 Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app bar biru "Halo, nama", kartu, tab bawah).
@@ -6,7 +6,9 @@ Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app b
 **belum diuji di alat** — uji alat = langkah pemilik (`docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`).
 **0.4.0-lab** (radar Cari roll §5, daftar roll ringkas di layar pindai) **belum diuji di alat**
 (`docs/superpowers/plans/2026-12-19-c5-radar-cari-roll.md`). **0.5.0-lab** (Info roll · Ubah data · Cetak ulang label,
-§5a) **belum diuji di alat** (`docs/superpowers/plans/2026-12-20-mode-adaptasi-inventory.md` Task 7).
+§5a) **belum diuji di alat** (`docs/superpowers/plans/2026-12-20-mode-adaptasi-inventory.md` Task 7). **0.5.1-lab** (22 Des
+2026) = 0.5.0-lab + teks Cetak ulang label yang benar: ERP kini mengganti tag (EPC baru) saat cetak ulang — cabut label lama
+(ERP KODE Task 8, ruling R-T8a); kontrak API sama.
 Commissioning lengkap per unit tetap lewat dokumen 03.
 
 ## 1. Sekali per unit — admin ERP (provisioning)
@@ -183,9 +185,11 @@ Data roll sama dengan popup "perjalanan roll" di ERP (satu sumber). Membuka info
   - *Roll ini sedang diubah staf lain* / *Tidak tersambung ke ERP* → tunggu sebentar lalu tekan Simpan lagi; perubahan
     yang sama **tidak tercatat dua kali**.
   - *Sudah tersimpan: …* (sebagian berlaku) → data terbaru dimuat ulang; periksa lalu simpan sisanya bila masih perlu.
-- **Cetak ulang label** (izin `wms.print`, roll bertag aktif): label teks dicetak ulang di printer RFID gudang roll, tag
-  tetap. Sesudah Ubah data tersimpan dan label tidak lagi sesuai, alat langsung menawarkan *Cetak ulang label?*. Kabar
-  menyebut nomor job; printer belum siap/offline → peringatan dari ERP (job tetap tercatat).
+- **Cetak ulang label** (izin `wms.print`, roll bertag aktif): label RFID **baru dengan tag (EPC) baru** dicetak di printer
+  RFID gudang roll; ERP memensiunkan tag lama (sejak 22 Des 2026 — label teks saja di stok berchip membuat chip kosong →
+  bacaan nyasar). **Cabut label lama dari roll, lalu tempel label baru**, lalu cek lewat *Verifikasi cetak* / *Cek label
+  cetak* (job "Ganti tag"). Sesudah Ubah data tersimpan dan label tidak lagi sesuai, alat langsung menawarkan *Cetak ulang
+  label?*. Kabar menyebut nomor job; printer belum siap/offline → peringatan dari ERP (job tetap tercatat).
 
 ## 6. Tulis / ganti tag (EPC dibuat sistem)
 1. Lainnya › *Tulis / ganti tag roll* → pindai label roll, ketik nomor roll, *Baca tag* (tag lama terdekat), atau

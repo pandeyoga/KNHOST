@@ -618,25 +618,19 @@ def _active_roll(stage="stored"):
     return rid, tag
 
 
-def test_text_reprint_keeps_epc_without_chip_write():
+def test_text_reprint_roll_with_live_tag_becomes_retag():
+    """KODE Task 8 (ruling R-T8a) — cetak ulang label roll ber-tag RFID hidup = GANTI TAG: label teks saja di stok
+    berchip = chip tak tertulis (bacaan nyasar). EPC baru ditulis ke chip, tag lama pensiun, job `rfid_tag` source retag."""
     rid, tag = _active_roll()
-    dev = make_printer()
-    isolate_queue(dev)
     r = requests.post(f"{API}/rfid/rolls/{rid}/reprint-label", headers=_h(STATE["admin"]),
                       json={"reason_code": "text_damaged", "note": "teks pudar kena air"}, timeout=60)
     assert r.status_code == 200, r.text
     job = r.json()
     it = job["items"][0]
-    assert job["kind"] == "text_reprint" and it["epc"] == tag["epc"] and it["tag_id"] is None
-    assert "^RFW" not in it["zpl"] and tag["epc"][-8:] in it["zpl"]
-    jd = job_of(claim(dev), job["id"])
-    att = jd["lease"]["attempt_id"]
-    assert jd["expected_responses"]["readback"] is False
-    start(dev, job["id"], att, [it["item_id"]])
-    a = results(dev, job["id"], att, [res_row(db_job(job["id"])["items"][0], "confirmed", "not_applicable")]).json()
-    assert a["acks"][0]["item_status"] == "confirmed" and a["job_status"] == "printed"
-    assert tag_status(tag["id"]) == "active" and DB.inventory_rolls.find_one({"id": rid})["rfid_tag_id"] == tag["id"]
-    assert DB.roll_label_prints.find_one({"job_id": job["id"], "kind": "text_reprint"})
+    assert (job["kind"], job["source"], job["reason_code"]) == ("rfid_tag", "retag", "text_damaged")
+    assert it["epc"] != tag["epc"] and "zpl" not in it                     # PRN-ERP M9 — tanpa ZPL ber-^RFW
+    assert tag_status(tag["id"]) == "retired" and DB.inventory_rolls.find_one({"id": rid})["rfid_tag_id"] == it["tag_id"]
+    assert DB.rfid_print_jobs.count_documents({"kind": "text_reprint", "items.roll_id": rid}) == 0
     # tanpa tag aktif → ditolak (gunakan cetak tag / ganti tag)
     bare = make_roll()
     r = requests.post(f"{API}/rfid/rolls/{bare}/reprint-label", headers=_h(STATE["admin"]),
