@@ -316,6 +316,24 @@ def grade_tertulis(snapshot: Dict[str, Any]) -> str:
     return "" if kode == g else g
 
 
+def _sama_teks(a: str, b: str) -> bool:
+    """Dua teks warna sama bila huruf/angkanya sama (abaikan spasi, tanda baca, besar-kecil): "10960" ≈ "10 - 960"."""
+    return re.sub(r"[^0-9A-Z]", "", a.upper()) == re.sub(r"[^0-9A-Z]", "", b.upper())
+
+
+def baris_warna(sku: Any, color_code: Any, color: Any) -> str:
+    """Isi baris warna label (pemilik 22 Des: "HITAM HITAM" dobel). Kode format baru → nomor warna dari kode
+    (`Warna 001 HITAM`, sama dengan segmen `-001` di kode). Kode lama → kode warna hanya bila BUKAN sekadar nama warna
+    yang ditulis ulang (kode pilihan "HITAM"/"10960" untuk warna "HITAM"/"10 - 960" tidak dicetak dua kali)."""
+    from services.kode_produk_service import urai_kode
+    nama = _c(color)
+    d = urai_kode(_c(sku).upper())
+    kode = d["warna"] if d and d.get("warna") else _c(color_code)
+    if kode and nama and not (d and d.get("warna")) and _sama_teks(kode, nama):
+        kode = ""
+    return " ".join(x for x in (kode, nama or "-") if x)
+
+
 def kode_baru(sku: Any) -> bool:
     """Kode produk format baru (`kode_produk_service.urai_kode`)? Kode baru membawa PT/kategori/asal/pemasok/warna/grade
     sendiri dan unik lintas PT — label tidak mencetak kode lama, asal, atau grade terpisah (pemilik 22 Des)."""
@@ -387,8 +405,7 @@ def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
     sku = _c(snapshot.get("sku"))
     color = ""
     if v2:
-        warna = " ".join(x for x in (_c(snapshot.get("color_code")), _c(snapshot.get("color")) or "-") if x)
-        color = f"Warna {warna}"
+        color = f"Warna {baris_warna(sku, snapshot.get('color_code'), snapshot.get('color'))}"
     pt, legacy = _c(snapshot.get("pt_code")), _c(snapshot.get("legacy_sku"))
     if kode_baru(sku):   # pemilik 22 Des — kode format baru (unik lintas PT): kode lama TIDAK dicetak
         legacy = ""
