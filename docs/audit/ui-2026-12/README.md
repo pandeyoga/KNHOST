@@ -48,7 +48,7 @@ semua (data uji lokal, jadi ini batas atas); pita "Angka untuk PT" tampil di 29 
 ## Rencana perbaikan total, dari yang paling banyak dampaknya
 
 1. **Lapis sumber.** Betulkan aturan dasar: `--text-muted`, kepala tabel, tab, kartu `.metric-card`. Simulasi di peramban
-   (`bukti/simulasi.jpg`) memakai 13 baris CSS dan menyentuh ±96% kepala tabel, ±98% tab, dan 257 kartu.
+   (`bukti/simulasi.jpg`) memakai 9 aturan CSS dan menyentuh ±96% kepala tabel, ±98% tab, dan 257 kartu.
 2. **Kerangka halaman.** Judul satu kali, urutan judul → tab tetap, bilah atas dirampingkan. Standar §2.A diubah dulu.
 3. **Lencana, tombol, isian, kartu lokal.** Arahkan definisi lokal ke komponen baku, lalu **hapus** yang lama.
 4. **Cacat khusus** per layar dan fitur yang belum lengkap (UI-P07, P08, P11, P12).
