@@ -211,7 +211,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "finance_amendment": [
     "propose",
@@ -814,7 +815,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "marketing": [
     "view",
@@ -836,7 +838,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "logistics": [
     "view",
@@ -1047,7 +1050,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "finance_amendment": [
     "propose",
@@ -1718,7 +1722,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "finance_amendment": [
     "propose",
@@ -2233,7 +2238,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "grade_master": [
     "view"
@@ -2384,7 +2390,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "grade_master": [
     "view"
@@ -2444,7 +2451,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "grade_master": [
     "view"
@@ -2762,7 +2770,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "finance_amendment": [
     "propose"
@@ -2936,7 +2945,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "inventory": [
     "view"
@@ -3015,7 +3025,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "goods_receipt": [
     "view",
@@ -3196,7 +3207,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "goods_receipt": [
     "view",
