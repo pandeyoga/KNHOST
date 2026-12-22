@@ -421,28 +421,30 @@ async def test_label_ditandai_cetak_ulang(db, master, tmp_path, klien, kepala_ad
     row = next((x for x in r.json()["rolls"] if x["id"] == "roll_k4_lbl1"), None)
     assert row and (row["print_state"], row["sku"], row["kode_lama"], row["epc"]) == \
         ("kode_berubah", baru, a["sku"], epc), r.json()
-    # pratinjau dialog cetak: bisa dibuat (bukan "chip sudah terbukti — dilewati")
+    # pratinjau dialog cetak: bisa dibuat (bukan "chip sudah terbukti — dilewati"). KODE Task 8 (R-T8a): label RFID
+    # berkode lama = GANTI TAG (EPC baru ditulis ke chip), bukan label teks di stok berchip (chip tak tertulis).
     r = await klien.post("/api/rfid/print-jobs/preview", headers=kepala_admin, json={"roll_ids": ["roll_k4_lbl1"]})
     assert r.status_code == 200, r.text
     pv = r.json()
-    assert (pv["can_create"], pv["print_count"], pv["text_reprint"], pv["rows"][0]["action"], pv["skipped"]) == \
-        (True, 1, 1, "text_reprint", []), pv
-    # cetak dari daftar (bersama roll tanpa tag) → job tag RFID untuk roll tanpa tag + job label TEKS berkode baru
-    # (EPC tetap, chip tidak ditulis) untuk roll berlabel kode lama
+    assert (pv["can_create"], pv["print_count"], pv["retag"], pv["rows"][0]["action"], pv["skipped"]) == \
+        (True, 1, 1, "retag", []), pv
+    # cetak dari daftar (bersama roll tanpa tag) → job tag RFID untuk roll tanpa tag + job GANTI TAG berkode baru
+    # (EPC baru, tag lama pensiun) untuk roll berlabel kode lama
     r = await klien.post("/api/rfid/print-jobs", headers=kepala_admin, json={"roll_ids": ["roll_k4_lbl2", "roll_k4_lbl1"]})
     assert r.status_code == 200, r.text
     rfid = r.json()
     assert rfid["kind"] == "rfid_tag" and [i["roll_id"] for i in rfid["items"]] == ["roll_k4_lbl2"], rfid
-    assert rfid["items"][0]["sku"] == baru and rfid["text_reprint_job"]["item_count"] == 1, rfid
-    job = await db.rfid_print_jobs.find_one({"id": rfid["text_reprint_job"]["id"]}, {"_id": 0})
+    assert rfid["items"][0]["sku"] == baru and rfid["retag_job"]["item_count"] == 1, rfid
+    job = await db.rfid_print_jobs.find_one({"id": rfid["retag_job"]["id"]}, {"_id": 0})
     it = job["items"][0]
-    assert (job["kind"], job["reason_code"], it["tag_id"], it["display_tag_id"], it["epc"], it["label"]["sku"]) == \
-        ("text_reprint", "kode_berubah", None, "rtag_k4_lbl1", epc, baru), job
+    assert (job["kind"], job["source"], job["reason_code"], it["roll_id"], it["label"]["sku"]) == \
+        ("rfid_tag", "retag", "kode_berubah", "roll_k4_lbl1", baru), job
+    assert it["epc"] != epc and it["tag_born"] is True
     tag = await db.rfid_tags.find_one({"id": "rtag_k4_lbl1"}, {"_id": 0})
-    assert (tag["status"], tag["epc"], tag["sku"]) == ("active", epc, baru)
+    assert (tag["status"], tag["retire_reason"], tag["sku"]) == ("retired", "replaced:kode_berubah", baru)
     r = await klien.get("/api/rfid/print-candidates", headers=kepala_admin)
     assert "roll_k4_lbl1" not in {x["id"] for x in r.json()["rolls"]}, "roll di antrean tidak ditawarkan lagi"
-    # label teks terkonfirmasi tercetak (efek item antrean) → tanda padam; label berkode LAMA tidak memadamkan
+    # label berkode baru terkonfirmasi tercetak (efek item antrean) → tanda padam; label berkode LAMA tidak memadamkan
     assert await rps.padam_tanda_kode_lama([{**it, "label": {**it["label"], "sku": a["sku"]}}]) == 0
     await db.rfid_print_jobs.update_one({"id": job["id"]}, {"$set": {"items.0.status": "confirmed",
                                                                      "items.0.effects": "pending"}})
@@ -902,8 +904,11 @@ async def test_impor_harga_lewat_kode_lama(db, master, tmp_path):
     assert hasil["applied"] == 0 and "TIDAK-ADA-K4" in hasil["errors"][0]
 
 
-async def test_cetak_ulang_teks_butuh_izin_dan_diaudit(db, master, tmp_path, klien, kepala_admin, peran_tanpa_acuan,
-                                                       akun, sesi):
+async def test_kode_berubah_ganti_tag_butuh_izin_dan_diaudit(db, master, tmp_path, klien, kepala_admin, peran_tanpa_acuan,
+                                                             akun, sesi):
+    """KODE Task 8 (R-T8a) — label RFID berkode lama = ganti tag: izin wms.approve (sama dengan "Ganti tag"), dulu
+    cetak ulang teks wms.print. Satu audit per job: job tag biasa `rfid_print_job_created`, job ganti tag
+    `rfid_tags_replaced` + daftar roll."""
     from services import rfid_service
     tpl = await _induk_lama(db, "K4 Izin", tahun="2008", supplier_id=SUP_ABC)
     a = await _varian(db, tpl, "NVY")
@@ -923,17 +928,19 @@ async def test_cetak_ulang_teks_butuh_izin_dan_diaudit(db, master, tmp_path, kli
     r = await klien.post("/api/rfid/print-jobs/preview", headers=hdr, json={"roll_ids": ["roll_k4_iz1"]})
     assert r.status_code == 200, r.text
     pv = r.json()
-    assert (pv["can_create"], pv["rows"][0]["action"], pv["rows"][0]["code"]) == (False, "skip", "butuh_izin_cetak"), pv
+    assert (pv["can_create"], pv["rows"][0]["action"], pv["rows"][0]["code"]) == (False, "skip", "butuh_izin_ganti_tag"), pv
     r = await klien.post("/api/rfid/print-jobs", headers=hdr, json={"roll_ids": ["roll_k4_iz1"]})
-    assert r.status_code == 400 and "wms.print" in r.text, r.text
+    assert r.status_code == 400 and "wms.approve" in r.text, r.text
     assert await db.rfid_print_jobs.count_documents({"items.roll_id": "roll_k4_iz1"}) == 0
     r = await klien.post("/api/rfid/print-jobs", headers=kepala_admin, json={"roll_ids": ["roll_k4_iz2", "roll_k4_iz1"]})
     assert r.status_code == 200, r.text
     j = r.json()
-    ids = [j["id"], j["text_reprint_job"]["id"]]
-    au = {x["entity_id"]: x["after"] async for x in db.audit_logs.find(
-        {"action": "rfid_print_job_created", "entity_id": {"$in": ids}}, {"_id": 0})}
-    assert set(au) == set(ids) and au[ids[1]]["reason_code"] == "kode_berubah" and au[ids[1]]["kind"] == "text_reprint"
+    ids = [j["id"], j["retag_job"]["id"]]
+    au = {x["entity_id"]: x async for x in db.audit_logs.find(
+        {"action": {"$in": ["rfid_print_job_created", "rfid_tags_replaced"]}, "entity_id": {"$in": ids}}, {"_id": 0})}
+    assert set(au) == set(ids) and au[ids[0]]["action"] == "rfid_print_job_created"
+    assert au[ids[1]]["action"] == "rfid_tags_replaced" and au[ids[1]]["after"]["reason_code"] == "kode_berubah"
+    assert [x["roll_id"] for x in au[ids[1]]["after"]["rolls"]] == ["roll_k4_iz1"]
 
 
 

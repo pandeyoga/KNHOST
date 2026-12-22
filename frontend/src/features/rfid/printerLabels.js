@@ -83,6 +83,8 @@ export const REPLACE_REASONS = [
   { value: "lost", label: "Label/tag hilang" },
   { value: "wrong_roll", label: "Tertempel di roll yang salah" },
   { value: "print_issue", label: "Masalah hasil cetak" },
+  // KODE Task 8 (R-T8a) — label RFID tertempel mencetak kode produk lama: ganti tag (EPC baru), label lama dicabut
+  { value: "kode_berubah", label: "Kode produk diganti (format baru) — label lama dicabut" },
   { value: "other", label: "Lainnya" },
 ];
 
@@ -153,8 +155,10 @@ export function c5StepText(job) {
     + (v ? ` Progres C5: ${v.read} / ${v.expected} terbaca.` : "");
 }
 
+// KODE Task 8 (R-T8a) — `retag`: label RFID berkode lama → ganti tag (EPC baru ditulis ke chip, tag lama dipensiunkan),
+// bukan label teks di stok berchip (chip label baru tak tertulis = bacaan nyasar).
 export const PRINT_ACTION = { new_epc: "EPC baru", write_epc: "EPC yang ada ditulis",
-  text_reprint: "Cetak ulang teks (kode baru)" };   // KODE Task 4 — kode produk diganti, EPC tetap
+  retag: "Ganti tag (EPC baru)" };
 
 export function ageText(iso, now = Date.now()) {
   if (!iso) return "belum pernah";

@@ -9,9 +9,12 @@
  * dokumen asal), dikelompokkan per dokumen asal (`source_label` server) dengan "Pilih semua di dokumen ini"; "Pilih
  * semua" = hasil saring; ringkasan "N roll · X yd"; urutan stabil per nomor roll. Disaring di klien atas daftar yang sudah
  * dimuat — batas daftar tetap ditandai. Urutan pilihan tetap = urutan cetak.
+ * KODE Task 8 (pemilik 22 Des) — aksi massal "Ganti tag (EPC baru)" untuk roll terpilih (izin `wms.approve`): dialog
+ * konfirmasi gaya Paket A (`PrintRfidDialog mode="retag"`) → SATU job untuk semua roll (satu tugas cek di C5). Roll "kode
+ * berubah" yang ikut "Cetak label RFID" juga diganti tagnya (bukan label teks — R-T8a).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Printer, CheckCircle2, Download, ScanLine, PackageCheck, Zap, ArrowRight, X } from "lucide-react";
+import { Printer, CheckCircle2, Download, ScanLine, PackageCheck, Zap, ArrowRight, X, Tag } from "lucide-react";
 import DetailModal from "../../components/DetailModal";
 import axios, { API } from "../../services/apiClient";
 import { q, fmtTime, Pill, EmptyBox, SectionCard } from "./rfidShared";
@@ -40,6 +43,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   const [taggedMeta, setTaggedMeta] = useState(null);   // review M-11 — batas daftar "tag belum dicetak"
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmSource, setConfirmSource] = useState(SCREEN_SOURCE);   // ADAPTASI P5 — asal job, dikunci saat dialog dibuka
+  const [retagOpen, setRetagOpen] = useState(false);   // KODE Task 8 — dialog "Ganti tag (EPC baru)" massal
   const [selected, setSelected] = useState([]);
   const [filter, setFilter] = useState(NO_FILTER);   // ADAPTASI P5 — cari & saring daftar kandidat (klien)
   const [jobs, setJobs] = useState([]);
@@ -150,8 +154,15 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   // ADAPTASI P5 — semua roll terpilih dari satu dokumen → `source` = kunci dokumen itu (job, Antrean Printer & C5
   // berlabel nomor dokumen; `roll_ids` tetap pilihan berurutan); selain itu "rfid_screen".
   const createJob = () => { setError(""); setConfirmSource(printSource(selected, allCand)); setConfirmOpen(true); };
+  // KODE Task 8 — ganti tag massal: alasan bawaan "kode produk diganti" bila semua roll terpilih berlabel kode lama
+  const canRetag = canCurrent("wms", "approve");
+  const byId = new Map(allCand.map((r) => [r.id, r]));
+  const retagReason = selected.length && selected.every((id) => byId.get(id)?.print_state === "kode_berubah")
+    ? "kode_berubah" : "damaged";
   const onJobCreated = async (job) => {
-    flash(`Job ${job.job_number} dibuat — ${job.item_count} label RFID menunggu printer.`);
+    // KODE Task 8 — roll "kode berubah" ikut dicetak: job "Ganti tag" (EPC baru) terpisah disebut juga
+    const ganti = job.retag_job ? ` + job Ganti tag ${job.retag_job.job_number} (${job.retag_job.item_count} label EPC baru — cabut label lama).` : "";
+    flash(`Job ${job.job_number} dibuat — ${job.item_count} label RFID menunggu printer.${ganti}`);
     setSelected([]); await load();
     onChanged && onChanged();
   };
@@ -280,6 +291,12 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
               onClick={() => setSelected((s) => toggleAll(s, visibleIds))}>
               {allVisibleSel ? "Batal pilih semua" : filtering ? `Pilih semua hasil (${visibleIds.length})` : "Pilih semua"}
             </button>
+            {canRetag && (
+              <button data-testid="rfid-print-retag" disabled={busy || selected.length === 0}
+                onClick={() => { setError(""); setRetagOpen(true); }} className="secondary-button text-[11px]"
+                title="EPC baru ditulis ke chip untuk semua roll terpilih dalam SATU job; tag lama dipensiunkan, label lama dicabut">
+                <span className="flex items-center gap-1"><Tag size={12} /> Ganti tag (EPC baru) ({selected.length})</span>
+              </button>)}
             <button data-testid="rfid-print-create" disabled={busy || selected.length === 0} onClick={createJob}
               className="flex items-center gap-1 rounded-lg bg-[#0058CC] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40">
               <Printer size={13} /> Cetak label RFID ({selected.length})
@@ -345,7 +362,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                               {r.print_state === "tag_belum_chip" && <span className="ml-1 rounded bg-[#FFF4E5] px-1 text-[9.5px] font-bold text-[#8C4A00]"
                                 data-testid={`rfid-print-cand-tagged-${r.id}`} title="Roll sudah ber-tag tetapi label RFID-nya belum pernah dicetak — EPC yang ada ditulis ke chip">tag belum dicetak</span>}
                               {r.print_state === "kode_berubah" && <span className="ml-1 rounded bg-[#E8F0FE] px-1 text-[9.5px] font-bold text-[#0B4BA8]"
-                                data-testid={`rfid-print-cand-kode-${r.id}`} title={`Kode produk diganti — label tertempel masih mencetak kode lama ${r.kode_lama || ""}. Dicetak ulang sebagai label teks (EPC tetap, chip tidak ditulis).`}>kode berubah</span>}
+                                data-testid={`rfid-print-cand-kode-${r.id}`} title={`Kode produk diganti — label tertempel masih mencetak kode lama ${r.kode_lama || ""}. Dicetak ulang dengan ganti tag: EPC baru ditulis ke chip, tag lama dipensiunkan, label lama dicabut.`}>kode berubah</span>}
                               {selPos.has(r.id) && <span className="ml-1 text-[10px] font-normal text-[#0058CC]">#{selPos.get(r.id)}</span>}</span>
                             <span className="block truncate text-[11px] text-[#6B6B73]">{r.product_name} — {q(r.length_remaining)} {r.unit} · Lot {r.lot || "—"}</span>
                           </span>
@@ -403,6 +420,8 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
 
       {confirmOpen && <PrintRfidDialog rollIds={selected} source={confirmSource} onClose={() => setConfirmOpen(false)}
         onCreated={onJobCreated} />}
+      {retagOpen && <PrintRfidDialog mode="retag" rollIds={selected} title="Ganti tag (EPC baru)" defaultReason={retagReason}
+        onClose={() => setRetagOpen(false)} onCreated={onJobCreated} />}
 
       {/* Detail job aktif + verifikasi — pop-up (INV-UI-08), bukan saudara di bawah daftar. */}
       {activeJob && (

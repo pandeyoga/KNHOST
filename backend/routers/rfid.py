@@ -586,9 +586,10 @@ async def post_print_job_preview(payload: PrintPreviewPayload, request: Request)
     if not payload.roll_ids and not payload.source.strip():
         raise HTTPException(status_code=400, detail="Sebutkan roll_ids atau dokumen (source)")
     # FIX-1 / review M-2 — gudang di luar lokasi tugas (atau roll di luar PT) diblokir TANPA isi roll/EPC/pratinjau.
+    # KODE Task 8 — roll berlabel kode lama di tag hidup = ganti tag (EPC baru): izin wms.approve (sama dengan Ganti tag)
     return await plan.preview(payload.roll_ids, payload.source, resolve_scope_ids(ctx, None),
                               allowed_warehouses=await location_scope.warehouse_ids_for(actor),
-                              boleh_cetak_ulang=await has_permission(actor, "wms", "print"))   # KODE Task 4
+                              boleh_ganti_tag=await has_permission(actor, "wms", "approve"))
 
 
 @router.get("/rfid/print-candidates")
@@ -621,20 +622,26 @@ async def post_print_job(payload: PrintJobPayload, request: Request) -> Dict[str
     if payload.kind == "qr_label":
         job = await rps.create_qr_label_job(payload.roll_ids, resolve_scope_ids(ctx, None), actor["name"], source=payload.source)
     else:   # Paket A — asal dokumen ikut job tag RFID (dulu dibuang)
-        # KODE (Task 4) — roll berlabel kode lama dicetak ulang TEKS hanya bagi pemegang wms.print (sama dengan
-        # "Cetak ulang teks"); tanpa izin roll itu dilewati `butuh_izin_cetak`.
+        # KODE Task 8 (R-T8a) — roll berlabel kode lama di tag hidup diganti tagnya (EPC baru, satu job "Ganti tag")
+        # hanya bagi pemegang wms.approve (sama dengan "Ganti tag"); tanpa izin roll itu dilewati `butuh_izin_ganti_tag`.
         job = await rps.create_print_job(payload.roll_ids, resolve_scope_ids(ctx, None), actor["name"],
                                          source=payload.source,
-                                         cetak_ulang_teks=await has_permission(actor, "wms", "print"))
-    await audit(actor["name"], "rfid_print_job_created", "rfid_print_job", job["id"],
-                {"job_number": job["job_number"], "items": job["item_count"], "kind": job.get("kind"),
-                 "source": job.get("source") or "", "skipped": len(job.get("skipped") or []),
-                 **({"reason_code": job["reason_code"]} if job.get("reason_code") else {})})
-    teks = job.get("text_reprint_job")
-    if teks:   # KODE (Task 4) — job label teks kode baru yang dibuat bersama job tag RFID juga diaudit
-        await audit(actor["name"], "rfid_print_job_created", "rfid_print_job", teks["id"],
-                    {"job_number": teks.get("job_number"), "items": teks.get("item_count"), "kind": "text_reprint",
-                     "reason_code": "kode_berubah", "source": job.get("source") or "", "with_job": job["id"]})
+                                         ganti_tag_kode=await has_permission(actor, "wms", "approve"))
+    # Satu audit per job: job tag biasa = `rfid_print_job_created`; job ganti tag (kode berubah) = `rfid_tags_replaced`
+    # + daftar roll (EPC lama → baru), sama dengan `POST /rfid/rolls/replace-tag`.
+    if job.get("replaced") is not None:   # jawaban = job ganti tag itu sendiri (semua roll kode berubah)
+        await audit(actor["name"], "rfid_tags_replaced", "rfid_print_job", job["id"],
+                    rps.retag_audit(job, job["replaced"], job.get("ditolak") or []), reason=rps.KODE_RETAG_NOTE)
+    else:
+        await audit(actor["name"], "rfid_print_job_created", "rfid_print_job", job["id"],
+                    {"job_number": job["job_number"], "items": job["item_count"], "kind": job.get("kind"),
+                     "source": job.get("source") or "", "skipped": len(job.get("skipped") or []),
+                     **({"reason_code": job["reason_code"]} if job.get("reason_code") else {})})
+    ganti = job.get("retag_job")
+    if ganti:   # KODE Task 8 — job ganti tag yang dibuat bersama job tag biasa juga diaudit (satu baris + daftar roll)
+        await audit(actor["name"], "rfid_tags_replaced", "rfid_print_job", ganti["id"],
+                    {**rps.retag_audit(ganti, ganti["replaced"], ganti.get("ditolak") or []), "with_job": job["id"]},
+                    reason=rps.KODE_RETAG_NOTE)
     return rps.public_job(job)   # PRN-ERP M9 — tanpa ZPL ber-^RFW di jawaban pengguna
 
 

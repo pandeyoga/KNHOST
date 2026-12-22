@@ -220,10 +220,18 @@ async def _list_cycle(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str,
     return out
 
 
+#: KODE Task 8 — batas teknis pindai job cetak untuk daftar "Cek label cetak" (bukan aturan bisnis): job yang semua
+#: tag-nya sudah diganti disaring sesudah kueri, jadi pindaian berlanjut per halaman sampai batas daftar terisi.
+PRINT_TASK_SCAN_MAX = 3000
+
+
 async def _list_print(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
     """PRN-ERP M17 — syarat daftar ada DI KUERI (dulu disaring sesudah `limit × 3`, job lama yang layak bisa hilang):
     tercetak / verif. bermasalah; tercetak sebagian / perlu ditinjau yang punya label terkonfirmasi atau tidak pasti;
-    "printer berhenti" (printing tanpa lease hidup) yang punya label started/terkonfirmasi. Progres: bacaan PERANGKAT."""
+    "printer berhenti" (printing tanpa lease hidup) yang punya label started/terkonfirmasi. Progres: bacaan PERANGKAT.
+    KODE Task 8 (pemilik 22 Des) — label yang tag-nya sudah tidak hidup (diganti / dipensiunkan) tidak diharapkan; job
+    yang SEMUA labelnya begitu tidak tampil (data job tetap). Status tag ada di koleksi tag, bukan di job → disaring per
+    halaman (`PRINT_TASK_SCAN_MAX`), sehingga job "mati" yang lebih baru tidak memakan batas daftar."""
     from services import rfid_print_service as rps
     now = now_iso()
     q = {"kind": {"$nin": ["qr_label", "text_reprint"]}, "warehouse_id": {"$in": ctx.warehouse_ids},
@@ -232,22 +240,31 @@ async def _list_print(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str,
                  {"status": {"$in": ["partial", "needs_review"]}, "items.status": {"$in": ["confirmed", "unknown"]}},
                  {"status": "printing", "items.status": {"$in": ["started", "confirmed"]},
                   "$and": [{"$or": [{"lease": {"$exists": False}}, {"lease": None}, {"lease.expires_at": {"$lt": now}}]}]}]}
-    rows = await db.rfid_print_jobs.find(q, {"_id": 0, "items.zpl": 0, "items.results": 0}) \
-        .sort("created_at", -1).to_list(limit)
-    out = []
-    for j in rows:
-        legacy = not all(i.get("item_id") for i in j.get("items") or [])
-        confirmed, check = rps.verify_targets(j) if not legacy else (j.get("items") or [], [])
-        if not confirmed and not check:
-            continue                                   # pengaman (mis. label started tanpa EPC)
-        sess = await db.rfid_verify_sessions.find_one({"print_job_id": j["id"], "status": "open"},
-                                                      {"_id": 0, "expected": 1, "proof_epcs": 1})
-        done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("proof_epcs") or []))
-        sub = f"{len(confirmed)} label" + (f" · {len(check)} perlu diperiksa" if check else "")
-        # Paket A (20 Des) — judul = asal dokumen terbaca manusia ("Penerimaan PO-…", "Opname REG-…")
-        out.append(_task(kind, j["id"], j.get("job_number"), j.get("source_label") or j.get("source") or "Label RFID",
-                         j.get("warehouse_id"),
-                         j.get("status"), ctx, len(confirmed) + len(check), done, subtitle=sub, check_count=len(check)))
+    out: List[Dict[str, Any]] = []
+    page, skip = max(int(limit), 50), 0
+    while len(out) < limit and skip < PRINT_TASK_SCAN_MAX:
+        rows = await db.rfid_print_jobs.find(q, {"_id": 0, "items.zpl": 0, "items.results": 0}) \
+            .sort([("created_at", -1), ("id", -1)]).skip(skip).to_list(page)
+        skip += len(rows)
+        dead = await rps.dead_tag_ids(rows)
+        for j in rows:
+            legacy = not all(i.get("item_id") for i in j.get("items") or [])
+            confirmed, check = rps.verify_targets(j, dead) if not legacy else (
+                [i for i in j.get("items") or [] if not (i.get("tag_id") and i["tag_id"] in dead)], [])
+            if not confirmed and not check:
+                continue                               # pengaman (label started tanpa EPC) / semua tag sudah diganti
+            sess = await db.rfid_verify_sessions.find_one({"print_job_id": j["id"], "status": "open"},
+                                                          {"_id": 0, "expected": 1, "proof_epcs": 1})
+            done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("proof_epcs") or []))
+            sub = f"{len(confirmed)} label" + (f" · {len(check)} perlu diperiksa" if check else "")
+            # Paket A (20 Des) — judul = asal dokumen terbaca manusia ("Penerimaan PO-…", "Opname REG-…")
+            out.append(_task(kind, j["id"], j.get("job_number"), j.get("source_label") or j.get("source") or "Label RFID",
+                             j.get("warehouse_id"),
+                             j.get("status"), ctx, len(confirmed) + len(check), done, subtitle=sub, check_count=len(check)))
+            if len(out) >= limit:
+                break
+        if len(rows) < page:
+            break
     return out
 
 

@@ -13,6 +13,7 @@ Pengguna (sesi ERP):
   POST /rfid/print-jobs/{job_id}/items/{item_id}/resolve            keputusan hasil tidak pasti (wms:approve)
   POST /rfid/print-jobs/{job_id}/cancel                             PRN-ERP K-A — batalkan item/job `pending` (wms:approve)
   POST /rfid/rolls/{roll_id}/replace-tag                            ganti tag: EPC baru (wms:approve)
+  POST /rfid/rolls/replace-tag (+ /preview)                         KODE Task 8 — ganti tag MASSAL = satu job (wms:approve)
   POST /rfid/rolls/{roll_id}/reprint-label                          cetak ulang TEKS (wms:print)
   GET  /rfid/rolls/{roll_id}/tag-history                            riwayat tag ↔ roll (wms:view)
   GET/PUT /rfid/printers/{device_id}/profile                        profil printer (lihat: wms:view; ubah: rfid_device:configure)
@@ -216,6 +217,45 @@ async def post_replace_tag(roll_id: str, payload: RetagPayload, request: Request
     await audit(actor["name"], "rfid_tag_replaced", "inventory_roll", roll_id,
                 {"reason_code": payload.reason_code, "old_epc": (res.get("old_tag") or {}).get("epc"),
                  "new_epc": res["new_tag"]["epc"], "job_number": res["job"].get("job_number")}, reason=payload.note)
+    return {**res, "job": rps.public_job(res["job"])}   # PRN-ERP M9 — tanpa ZPL ber-^RFW
+
+
+class RetagBulkPayload(BaseModel):
+    # batas sebenarnya `rfid_print_service.RETAG_MAX_ROLLS` (pesan jelas); pagar ukuran badan permintaan di sini
+    roll_ids: List[str] = Field(..., min_length=1, max_length=2000)
+    reason_code: str
+    note: str = Field(..., min_length=5, max_length=500)
+
+
+class RetagPreviewPayload(BaseModel):
+    roll_ids: List[str] = Field(..., min_length=1, max_length=2000)
+
+
+@router.post("/rfid/rolls/replace-tag/preview")
+async def post_replace_tags_preview(payload: RetagPreviewPayload, request: Request) -> Dict[str, Any]:
+    """KODE Task 8 — dialog konfirmasi "Ganti tag (EPC baru)" massal: simulasi TANPA efek (pemeriksaan per roll sama dengan
+    aksinya, printer tujuan & statusnya, pratinjau label pertama). Izin sama dengan aksinya (wms.approve)."""
+    actor = await require_permission(request, "wms", "approve")
+    from services import location_scope
+    from services import rfid_print_plan as plan
+    return await plan.preview_retag(payload.roll_ids, resolve_scope_ids(await entity_ctx(request), None),
+                                    allowed_warehouses=await location_scope.warehouse_ids_for(actor))
+
+
+@router.post("/rfid/rolls/replace-tag")
+async def post_replace_tags(payload: RetagBulkPayload, request: Request) -> Dict[str, Any]:
+    """KODE Task 8 (pemilik 22 Des) — GANTI TAG MASSAL: satu permintaan = SATU job (satu tugas "Cek label cetak" C5)
+    dengan EPC baru untuk semua roll yang lolos, urutan = urutan pilihan; tag lama dipensiunkan saat job dibuat. Roll
+    bermasalah (perpindahan, antrean/tinjauan, bukan stok, di luar PT/lokasi tugas) `ditolak` beralasan. Izin sama dengan
+    versi per roll (wms.approve); audit SATU per job + daftar roll."""
+    actor = await require_permission(request, "wms", "approve")
+    from services import location_scope
+    from services import rfid_print_service as rps
+    res = await rps.replace_tags(payload.roll_ids, resolve_scope_ids(await entity_ctx(request), None), actor["name"],
+                                 payload.reason_code, payload.note,
+                                 allowed_warehouses=await location_scope.warehouse_ids_for(actor))
+    await audit(actor["name"], "rfid_tags_replaced", "rfid_print_job", res["job"]["id"],
+                rps.retag_audit(res["job"], res["replaced"], res["ditolak"]), reason=payload.note)
     return {**res, "job": rps.public_job(res["job"])}   # PRN-ERP M9 — tanpa ZPL ber-^RFW
 
 
