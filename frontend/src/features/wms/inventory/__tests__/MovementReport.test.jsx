@@ -128,6 +128,30 @@ test("ringkasan dan rincian tampil dari server", async () => {
   expect(q(host, "mutasi-rincian-total").textContent).toContain("3 mutasi");
 });
 
+test("KODE Task 7 — ganti varian grade: kolom sendiri di ringkasan, baris rincian 'stok gudang tetap'", async () => {
+  mockGet.mockImplementation((url, config = {}) => {
+    const p = config.params || {};
+    if (url === "/api/inventory/movement-types") return Promise.resolve({ data: KATALOG });
+    if (url === "/api/inventory/movement-report/summary") {
+      return Promise.resolve({ data: { ...RINGKASAN, peringatan: [], rows: [
+        { ...RINGKASAN.rows[0], masuk: 85, keluar: 0, ganti_varian: -55, saldo_akhir: 30, selisih_buku: 0 },
+        { ...RINGKASAN.rows[0], product_id: "p2", sku: "K-1-B", masuk: 0, keluar: 0, ganti_varian: 55, saldo_akhir: 55,
+          selisih_buku: 0 }] } });
+    }
+    if (url === "/api/inventory/movement-report/rows") {
+      return Promise.resolve({ data: { total: 1, skip: Number(p.skip) || 0, limit: p.limit, rows: [
+        baris("g1", { movement_type: "ganti_varian_grade", label: "Ganti Varian Grade", arah: "keluar", quantity: -55,
+          efek_saldo: -55, ganti_varian: true, dari: "K-1 · Lot LOT 7", ke: "K-1-B · Lot LOT 7" })] } });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  const host = await mount(<MovementReport />);
+  expect(q(host, "mutasi-ringkasan-varian-0").textContent).toBe("-55");
+  expect(q(host, "mutasi-ringkasan-varian-1").textContent).toBe("+55");
+  expect(q(host, "mutasi-row-varian-g1").textContent).toContain("stok gudang tetap");
+  expect(q(host, "mutasi-row-g1").textContent).toMatch(/K-1 · Lot LOT 7.*K-1-B/);
+});
+
 test("peringatan selisih buku tampil sebagai pita", async () => {
   const host = await mount(<MovementReport />);
   const pita = host.querySelector('[data-testid^="mutasi-peringatan-SELISIH_BUKU"]');

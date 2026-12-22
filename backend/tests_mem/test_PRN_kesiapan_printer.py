@@ -46,9 +46,11 @@ async def _tag(db, tid):
 # ═══ Label 70 × 22 — susunan "6 baris terpisah" (pemilik 18 Des) ══════════════════════════════════════════════════
 # Data nyata dari salinan produksi (kn_salin_prod_b): template_name / warna / kode warna / kode lama / grade terisi.
 def _snap(**kw):
-    """Contoh data nyata; asal dikosongkan supaya harapan judul 6 baris tetap (asal diuji terpisah, PRN-LABEL3)."""
+    """Contoh data nyata; asal dikosongkan supaya harapan judul 6 baris tetap (asal diuji terpisah, PRN-LABEL3).
+    KODE Task 7 (P-12) — grade A tidak pernah ditulis; contoh memakai grade B pada kode lama (kode tanpa grade) supaya
+    tata letak "Grade …" rata kanan tetap teruji."""
     from services import rfid_label_template as tpl
-    return {**tpl.sample_snapshot(), "origin_text": "", **kw}
+    return {**tpl.sample_snapshot(), "origin_text": "", "grade": "B", **kw}
 
 
 VARIAN = [("001", "BIRU", "WP7243"), ("005", "KHAKI", "WP7246"), ("002", "CREAM", "WP7244"), ("004", "PINK", "WP7245")]
@@ -89,7 +91,8 @@ def _periksa_tata_letak(lay, s):
 @pytest.mark.parametrize("dpi", [203, 300])
 def test_PRN_label_6_baris_tanpa_tumpang_tindih(dpi):
     """203 dpi: slot 8 + 26 + 20 + 20 + 22 + 20 + 20 + 5 × 5 = 161 ≤ 176 dot; 300 dpi ×300/203 → 238 ≤ 260. Kolom teks
-    405 dot (596 @300) → w16: 405 // 9,92 = 40 huruf; baris warna = 405 − "Grade A" 70 − jeda 20 = 315 → 31 huruf."""
+    405 dot (596 @300) → w16: 405 // 9,92 = 40 huruf; baris warna = 405 − "Grade B" 70 − jeda 20 = 315 → 31 huruf.
+    KODE Task 7 — grade A (atau grade yang dibawa kode) tidak ditulis: baris warna memakai lebar penuh."""
     from services import rfid_label_template as tpl
     from services.zpl_text import zpl_field
     s = dpi / 203
@@ -99,7 +102,7 @@ def test_PRN_label_6_baris_tanpa_tumpang_tindih(dpi):
         _periksa_tata_letak(lay, s)
         b = {e["role"]: e for e in _baris(lay)}
         assert list(b) == ["title", "grade", "color", "codes", "roll_no", "qty_big", "lot", "epc"], nama
-        assert (b["title"]["text"], b["color"]["text"], b["grade"]["text"]) == (judul, warna, "Grade A"), nama
+        assert (b["title"]["text"], b["color"]["text"], b["grade"]["text"]) == (judul, warna, "Grade B"), nama
         assert b["codes"]["text"] == "KSC \u00b7 WP7243 \u00b7 KNPRT0085-X-BIRX-XA-XX-XX"
         assert (b["roll_no"]["text"], b["lot"]["text"], b["qty_big"]["text"], b["epc"]["text"]) == (
             "Roll RL-2611-000123", "LOT 7", "52,5 yd", "EPC ..12345678")
@@ -118,6 +121,9 @@ def test_PRN_label_6_baris_tanpa_tumpang_tindih(dpi):
               for k, c, l in VARIAN]
     assert len({next(e["text"] for e in _baris(x) if e["role"] == "title") for x in labels}) == 1
     assert len({next(e["text"] for e in _baris(x) if e["role"] == "color") for x in labels}) == 4
+    for kw in ({"grade": "A"}, {"grade": "B", "sku": "KF-PR26000085-L-ABC-001-B"}, {"grade": "B", "grade_kode": "B"}):
+        b = {e["role"]: e for e in _baris(tpl.layout(_snap(**kw), prof))}   # grade A / terbaca dari kode
+        assert "grade" not in b and b["color"]["width"] == lay["width_dots"] - b["color"]["x"] - round(8 * s), kw
     jac = tpl.layout(KASUS["jacquard_warna_berspasi"][0], prof)
     assert "title" in jac["truncated"] and any("dipotong" in w for w in jac["warnings"])
     assert not tpl.layout(KASUS["charity"][0], prof)["warnings"]
@@ -150,12 +156,14 @@ def test_PRN_label_snapshot_lama_tetap_rapi():
         s = dpi / 203
         prof = tpl.normalize_profile({"dpi": dpi})
         lama = {"product_name": "CHARITY EMBRO PRINT 18398 / ST 04 KHAKI A", "sku": "KNPRT0085-X-KHKX-XA-XX-XX",
-                "roll_no": "RL-2611-000123", "lot": "LOT-1", "qty": 12, "unit": "yard", "grade": "A",
+                "roll_no": "RL-2611-000123", "lot": "LOT-1", "qty": 12, "unit": "yard", "grade": "B",
                 "epc": "E2" + "0" * 14 + "12345678"}
         lay = tpl.layout(lama, prof)
         _periksa_tata_letak(lay, s)
         b = {e["role"]: e for e in _baris(lay)}
         assert list(b) == ["title", "grade", "codes", "roll_no", "qty_big", "lot", "epc"]   # tanpa "Warna -" palsu
+        assert [e["role"] for e in _baris(tpl.layout({**lama, "grade": "A"}, prof))] == [
+            "title", "codes", "roll_no", "qty_big", "lot", "epc"]   # KODE Task 7 — grade A tidak ditulis: baris dilewati
         assert (b["lot"]["text"], b["qty_big"]["text"]) == ("LOT-1", "12 yd")
         assert b["title"]["text"].endswith("ST 04 KHAKI A") and "18398" in b["title"]["text"]
         assert b["codes"]["text"] == "KNPRT0085-X-KHKX-XA-XX-XX"
@@ -207,7 +215,9 @@ def test_PRN_label_qr_58x40_menyusut_warna_dan_kode_lama():
     assert lines["roll_no"]["text"] == "RL-2612-000123" and lines["roll_no"]["h"] < 34      # utuh, huruf diperkecil
     assert lines["name"]["text"].endswith("18398 / ST 04") and ".." in lines["name"]["text"]
     assert (lines["qty"]["text"], lines["color"]["text"], lines["codes"]["text"]) == (
-        "52,5 yard Grade A", "Warna 005 KHAKI", "KSC \u00b7 WP7246")
+        "52,5 yard Grade B", "Warna 005 KHAKI", "KSC \u00b7 WP7246")
+    qty_a = {ln["role"]: ln for ln in rps.qr_label_lines(r, "", {**snap, "grade": "A"})}["qty"]["text"]
+    assert qty_a == "52,5 yard", qty_a                                  # KODE Task 7 — grade A tidak pernah ditulis
     z = rps.generate_qr_zpl(r, "", snap)
     assert "^PW464" in z and "^LL320" in z and "^FDQA,RL-2612-000123^FS" in z and "^RFW" not in z
     assert "Warna 005 KHAKI" in z and "KSC _C2_B7 WP7246" in z
@@ -233,7 +243,8 @@ async def test_PRN_label_data_dibekukan_saat_job_dibuat(db):
     assert (lab["template_name"], lab["color"], lab["color_code"], lab["legacy_sku"]) == (
         "JACQUARD ALEEZA DGT D# 13523 / RGL KSMR 02 B", "MERAH", "007", "WJ1352")
     z = (await item(db, job["id"]))["zpl"]
-    assert "Warna 007 MERAH" in z and "KSC _C2_B7 WJ1352 _C2_B7 KNJCQ0013" in z and "Grade A" in z
+    assert "Warna 007 MERAH" in z and "KSC _C2_B7 WJ1352 _C2_B7 KNJCQ0013" in z and "Grade" not in z   # grade A
+    assert lab["grade_kode"] == ""                                   # KODE Task 7 — kode lama tanpa sumbu grade
     await db.products.update_one({"id": pid}, {"$set": {"color": "BIRU", "template_name": "LAIN"}})
     from services import rfid_label_template as tpl
     again = rps.render_item("rfid_tag", await item(db, job["id"]), tpl.normalize_profile({"dpi": 300}))

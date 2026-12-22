@@ -104,12 +104,13 @@ export default function StockCardPanel({
         {stateKind && <EmptyState kind={stateKind} what="mutasi fisik di periode ini" error={error} onRetry={load}
           icon={History} compact testId={`${testId}-state`} />}
         {rows.map((m) => {
-          const tone = movTone(m.arah);
+          const tone = movTone(m.ganti_varian ? "pindah" : m.arah);   // KODE Task 7 — pindah varian grade
           return (
             <div key={m.id} className="px-3 py-2" data-testid={`${testId}-row-${m.id}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className={`text-fs-12 font-semibold ${tone.color}`}>{m.label}</p>
+                  {m.ganti_varian && <p className="text-fs-12 text-kn-text-2">pindah varian grade — stok gudang tetap</p>}
                   <p className="text-fs-12 text-kn-text-2">
                     {formatDate(m.tanggal)}
                     {m.dokumen && <> · <DocLink docType={m.dokumen_link?.doc_type} docId={m.dokumen_link?.doc_id}

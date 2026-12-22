@@ -304,10 +304,11 @@ describe("BSK-T9 fix 1 — label karung", () => {
     expect(html).not.toContain("25.5");
   });
 
-  test("U15 label roll biasa tidak berubah (tetap Grade, Lot, panjang titik desimal)", async () => {
+  test("U15 label roll biasa tidak berubah (Grade non-A, Lot, panjang titik desimal)", async () => {
+    // KODE Task 7 (P-12) — grade A tidak pernah ditulis; grade non-A ditulis bila kode produk tidak membawanya
     const html = await ambilHtml({ product_name: "Katun", warehouse_id: "wh1" },
-      [{ roll_no: "R-1", length: 25.5, unit: "yard", grade: "A", lot: "L1" }]);
-    expect(html).toContain('<div class="row"><span class="b">25.5 yard</span> · Grade A</div>');
+      [{ roll_no: "R-1", length: 25.5, unit: "yard", grade: "B", lot: "L1" }]);
+    expect(html).toContain('<div class="row"><span class="b">25.5 yard</span> · Grade B</div>');
     expect(html).toContain('<div class="row">Lot L1</div>');
     expect(html).not.toContain("Karung");
     expect(html).toContain('<div class="row b">Katun</div>');

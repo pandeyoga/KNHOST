@@ -495,7 +495,8 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                     ref={"type": "wms_task", "id": task_id, "no": task.get("po_number", "")})]
                 await db.inventory_rolls.insert_one(dict(roll_doc))
             _created_rolls.append({"id": roll_doc["id"], "roll_no": roll_doc.get("roll_no"), "length": roll_doc.get("length_initial"),
-                                   "unit": roll_doc.get("unit"), "grade": roll_doc.get("grade"), "lot": roll_doc.get("lot"), "dye_lot": roll_doc.get("dye_lot")})
+                                   "unit": roll_doc.get("unit"), "grade": roll_doc.get("grade"), "lot": roll_doc.get("lot"), "dye_lot": roll_doc.get("dye_lot"),
+                                   "sku": (product_doc or {}).get("sku", "")})   # KODE Task 7 — label: grade lewat kode
 
             # Log movement (owner-scoped, link roll)
             await db.inventory_movements.insert_one({
@@ -612,6 +613,18 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
 
         # AUTO-FULFILL backorder hanya bila stok LANGSUNG available (QC non-aktif).
         # Bila qc_on_receipt: barang di karantina → tunggu keputusan QC accept (qc_service).
+        if not qc_on_receipt and _created_rolls:
+            # KODE Task 7 (P-13) — QC kedatangan mati: roll terhitung ber-grade lain dari grade kode produknya PINDAH ke
+            # varian grade-nya sebelum isi ulang backorder (mode kait). QC aktif → saat keputusan QC (`qc_service`).
+            from services import grade_variant_service as _gvs
+            _gv = await _gvs.selaraskan_roll([r["id"] for r in _created_rolls], actor=actor,
+                                             reason=f"Penerimaan {task.get('po_number') or task_id}", source="grn")
+            _pindah = {v["roll_id"]: v for v in _gv["pindah"]}
+            for _cr in _created_rolls:   # label roll baru (HP gudang) mencetak kode varian yang benar
+                if _cr["id"] in _pindah:
+                    _cr.update(sku=_pindah[_cr["id"]]["kode_baru"], grade_kode=_pindah[_cr["id"]]["grade"])
+            for _pid in sorted({v["product_id"] for v in _gv["pindah"]}):
+                await auto_fulfill_backorders(_pid, owner_entity_id)
         if not qc_on_receipt:
             await auto_fulfill_backorders(task["product_id"], owner_entity_id)
 

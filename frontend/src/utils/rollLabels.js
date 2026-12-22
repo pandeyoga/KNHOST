@@ -46,6 +46,24 @@ export async function printSampleLabels(list) {
 <body>${body}<script>window.onload=function(){window.print();}</script></body></html>`);
 }
 
+/** KODE Task 7 (P-12) — kode format baru `KF-WV26000001-L-ABC-002[-B]` (cermin `kode_produk_service.KODE_RE`). */
+const KODE_RE = /^[A-Z]{2}-[A-Z]{2}\d{8}-[LI]-[A-Z0-9]{3}(?:-(\d{3})(?:-([A-Z0-9]{1,3}))?)?$/;
+
+/** KODE Task 7 (P-12) — grade yang DITULIS terpisah di label ("" = tidak ditulis), cermin
+ *  `rfid_label_template.grade_tertulis`: grade A tidak pernah ditulis; kode yang membawa grade roll (`grade_kode` dari
+ *  server, atau akhiran kode format baru di `sku`) → tidak ditulis (terbaca dari kode); selain itu grade non-A ditulis. */
+export function gradeTertulis({ grade, sku, grade_kode: gradeKode } = {}) {
+  const g = String(grade || "").trim().toUpperCase();
+  if (!g || g === "A") return "";
+  let kode = "";
+  if (gradeKode !== undefined && gradeKode !== null) kode = String(gradeKode).trim().toUpperCase();
+  else {
+    const m = KODE_RE.exec(String(sku || "").trim().toUpperCase());
+    kode = m && m[1] ? (m[2] || "A") : "";
+  }
+  return kode === g ? "" : g;
+}
+
 /** BSK-T9 — kata benda label: "Karung" bila `bentuk === "karung"` (BS kiloan), selain itu "Roll". */
 export const kataBentuk = (r) => (r && r.bentuk === "karung" ? "Karung" : "Roll");
 
@@ -61,13 +79,19 @@ ${r.note ? `<div class="small b">${esc(r.note)}</div>` : ""}
 ${opts.barcode ? barcodeFor(r.roll_no) : ""}</div></section>`;
 }
 
-/** Label roll (58×40 mm per roll): QR nomor roll, produk, panjang, grade, lot. Dipakai inbound & cetak ulang.
+/** Label roll (58×40 mm per roll): QR nomor roll, produk, kode produk (bila diketahui), panjang, grade, lot. Dipakai
+ *  inbound & cetak ulang. KODE Task 7 (P-12) — grade lewat akhiran kode: "Grade …" hanya bila kodenya tidak membawa
+ *  grade roll (`gradeTertulis`); grade A tidak pernah ditulis.
  *  `opts.barcode` → tambah barcode Code128 nomor roll; `r.note` → baris keterangan (mis. asal potong). */
 export async function printInboundRollLabels(task, rolls, opts = {}) {
   const qrs = await Promise.all((rolls || []).map((r) => qrFor(r.roll_no)));
-  const pages = (rolls || []).map((r, i) => (r.bentuk === "karung" ? halamanKarung(task, r, qrs[i], opts) : `<section>${qrs[i] ? `<img class="qr" src="${qrs[i]}" alt="QR ${esc(r.roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.roll_no)}</div>
+  const halaman = (r, i) => {
+    const sku = r.sku || task.sku || "";
+    const g = gradeTertulis({ grade: r.grade, sku, grade_kode: r.grade_kode });
+    return `<section>${qrs[i] ? `<img class="qr" src="${qrs[i]}" alt="QR ${esc(r.roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.roll_no)}</div>
 <div class="row b">${esc(task.product_name || task.product_id)}</div>
-<div class="row"><span class="b">${esc(r.length)} ${esc(r.unit || task.unit || "")}</span> · Grade ${esc(r.grade || "A")}</div>
+${sku ? `<div class="small b">${esc(sku)}</div>` : ""}
+<div class="row"><span class="b">${esc(r.length)} ${esc(r.unit || task.unit || "")}</span>${g ? ` · Grade ${esc(g)}` : ""}</div>
 <div class="row">Lot ${esc(r.lot || "-")}${r.dye_lot ? ` · Dye ${esc(r.dye_lot)}` : ""}</div>
 ${r.supplier_lot && r.supplier_lot !== r.lot ? `<div class="small">Lot supplier ${esc(r.supplier_lot)}</div>` : ""}
 ${r.supplier_dn_number ? `<div class="small">SJ sup. ${esc(r.supplier_dn_number)}</div>` : ""}
@@ -75,7 +99,9 @@ ${r.supplier_sku || r.supplier_item_name ? `<div class="small">Versi supplier: $
 ${r.supplier_roll_no || r.rfid_epc ? `<div class="small">${r.supplier_roll_no ? `Roll sup ${esc(r.supplier_roll_no)}` : ""}${r.rfid_epc ? ` · EPC ${esc(r.rfid_epc)}` : ""}</div>` : ""}
 ${r.note ? `<div class="small b">${esc(r.note)}</div>` : ""}
 <div class="small">${esc(task.po_number || "")} · ${esc(task.warehouse_name || task.warehouse_id || "")} · ${printedToday()}</div>
-${opts.barcode ? barcodeFor(r.roll_no) : ""}</div></section>`)).join("");
+${opts.barcode ? barcodeFor(r.roll_no) : ""}</div></section>`;
+  };
+  const pages = (rolls || []).map((r, i) => (r.bentuk === "karung" ? halamanKarung(task, r, qrs[i], opts) : halaman(r, i))).join("");
   openPrint(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Label roll</title><style>${LABEL_CSS}</style></head>
 <body>${pages}<script>window.onload=function(){window.print();}</script></body></html>`);
 }
@@ -91,6 +117,7 @@ export async function printRollLabelsBulk(rolls, ctx = {}) {
 export function printCutChildLabels(kids) {
   const list = (kids || []).map((k) => ({
     roll_no: k.roll_no, length: k.length_remaining, unit: k.unit, grade: k.grade, lot: k.lot, dye_lot: k.dye_lot,
+    sku: k.sku, grade_kode: k.grade_kode,
     product_name: k.product_name || k.product_id,
     note: `Potong dari ${k.parent_roll_no || "-"}${k.ref_number ? ` · ${k.ref_number}` : ""}`,
   }));
@@ -106,5 +133,5 @@ export function reprintRollLabel(roll, productName) {
     { product_name: productName || roll.product_name || roll.product_id, unit: roll.unit, warehouse_id: roll.warehouse_id },
     [{ roll_no: roll.roll_no, length: roll.length_remaining ?? roll.length, unit: roll.unit, grade: roll.grade, lot: roll.lot, supplier_lot: roll.supplier_lot, supplier_dn_number: roll.supplier_dn_number, dye_lot: roll.dye_lot,
        supplier_roll_no: roll.supplier_roll_no, supplier_sku: roll.supplier_sku, supplier_item_name: roll.supplier_item_name,
-       supplier_color: roll.supplier_color, rfid_epc: roll.rfid_epc }]);
+       supplier_color: roll.supplier_color, rfid_epc: roll.rfid_epc, sku: roll.sku, grade_kode: roll.grade_kode }]);
 }

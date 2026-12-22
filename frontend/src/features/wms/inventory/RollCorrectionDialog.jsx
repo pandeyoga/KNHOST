@@ -195,6 +195,11 @@ export default function RollCorrectionDialog({ roll, expected, aturan, canReprin
       {step === "selesai" && result && (
         <div className="grid gap-2" data-testid="roll-correction-done">
           <p className="text-fs-13">Data roll tersimpan <b>{result.number}</b>.</p>
+          {/* KODE Task 7 (P-13) — grade memindah varian: pesan server (kode varian baru + label cetak ulang) */}
+          {result.varian && result.message && (
+            <p className="rounded bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text"
+              data-testid="roll-correction-varian">{result.message}</p>
+          )}
           {result.label_outdated && (
             <StatusBadge tone="warning" icon="alert" label="Label perlu dicetak ulang" testId="roll-correction-label-outdated" />
           )}

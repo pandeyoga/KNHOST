@@ -519,6 +519,16 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
         from services import bs_regrade
         await bs_regrade.kait_qc(task_id, [r.get("roll_id") for r in acc.get("rolls", []) or []], actor,
                                  nomor=doc_ref)
+        # KODE Task 7 (P-13) — roll yang diterima ber-grade lain dari grade kode produknya (`…-002` diterima B) PINDAH ke
+        # varian grade-nya (`…-002-B`) SEBELUM isi ulang backorder di bawah (roll grade B tidak dialokasikan ke pesanan
+        # grade A). Mode kait: tidak pernah menggagalkan keputusan QC; roll yang tidak bisa pindah dilaporkan.
+        from services import grade_variant_service as _gvs
+        _gv = await _gvs.selaraskan_roll([r.get("roll_id") for r in acc.get("rolls", []) or []], actor=actor,
+                                         reason=f"Keputusan QC {doc_ref}", source="qc_inspection")
+        if _gv["pindah"]:
+            result["varian_grade"] = _gv["pindah"]
+        if _gv["peringatan"]:
+            result["varian_grade_peringatan"] = _gv["peringatan"]
 
     # 2) REJECT → damaged | returned_supplier (+ Nota Debit)
     if reject_qty > 0.01:
@@ -559,6 +569,8 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
     if result["accepted_qty"] > 0.01:
         from services.backorder_service import auto_fulfill_backorders
         await auto_fulfill_backorders(product_id, owner)
+        for _pid in sorted({v["product_id"] for v in result.get("varian_grade") or []} - {product_id}):
+            await auto_fulfill_backorders(_pid, owner)   # KODE Task 7 — stok baru di varian grade tujuan
         # Fase 4 OD — stok pesanan khusus lolos QC → lanjutkan otomatisasi pengiriman OD.
         try:
             from services import special_order_phase2 as _p2

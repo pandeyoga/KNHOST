@@ -501,12 +501,22 @@ async def _tandai_roll(roll: Dict[str, Any], doc: Dict[str, Any], isi: Dict[str,
 async def post(receipt_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Posting BMM lewat mesin bersama `doc_posting_claim.jalankan` (klaim, periksa ganda, pengambilalihan, kompensasi
     terlindung); kerja roll di `_kerja_roll`, kompensasi di `_kompensasi`."""
-    return await dpc.jalankan(
+    doc = await dpc.jalankan(
         coll=COLL, doc_id=receipt_id, actor=actor, muat=get, periksa=_rencana, kerja=_kerja_roll,
         kompensasi=_kompensasi, petunjuk=petunjuk_posting, ambil=_ambil_alih, kode_gagal="BMM_GAGAL_DIPOSTING",
         pesan_dibatalkan=("Posting gagal di tengah — roll yang sempat dibuat sudah dihapus lagi dan dokumen kembali draf. "
                           "Coba lagi; bila berulang hubungi admin."),
         log=logger, tag="bmm")
+    # KODE Task 7 (P-13) — roll yang LAHIR ber-grade lain dari grade kode produknya (baris grade BS/B pada `…-002`)
+    # pindah ke varian grade-nya SESUDAH posting final (kompensasi posting tidak pernah melihat roll yang sudah pindah).
+    # Mode kait: tidak menggagalkan posting; yang tidak bisa pindah dilaporkan.
+    from services import grade_variant_service as _gvs
+    _gv = await _gvs.selaraskan_roll(list((doc or {}).get("roll_ids") or []), actor=actor,
+                                     reason=f"Barang masuk manual {(doc or {}).get('number') or ''}",
+                                     source="barang_masuk_manual")
+    if _gv["pindah"] or _gv["peringatan"]:
+        doc = {**doc, "varian_grade": _gv["pindah"], "varian_grade_peringatan": _gv["peringatan"]}
+    return doc
 
 
 async def _kerja_roll(doc: Dict[str, Any], isi: Dict[str, Any], tok: str, pulih: bool) -> Dict[str, Any]:
