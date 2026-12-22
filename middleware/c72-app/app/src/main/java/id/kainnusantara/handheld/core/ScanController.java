@@ -8,7 +8,8 @@ package id.kainnusantara.handheld.core;
  */
 public final class ScanController {
     /** {@code IDENTIFYING} (ADAPTASI P3, 0.5.0-lab): baca tag terdekat untuk Info roll — radio eksklusif, jendela baca sendiri. */
-    public enum Mode { IDLE, SCANNING, WRITING, LOCATING, DIAGNOSTIC, IDENTIFYING }
+    /** {@code COLLECTING} (C5-BKL, 0.5.2-lab): Barang Keluar — kumpulkan tag tumpukan roll, radio eksklusif, daya Dekat. */
+    public enum Mode { IDLE, SCANNING, WRITING, LOCATING, DIAGNOSTIC, IDENTIFYING, COLLECTING }
 
     public interface Listener { void onState(Mode mode, String message); void onNewTag(String epc); }
 

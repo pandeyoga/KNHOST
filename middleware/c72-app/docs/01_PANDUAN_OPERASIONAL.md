@@ -1,4 +1,4 @@
-# 01 — Panduan operasional KN Handheld (0.5.1-lab)
+# 01 — Panduan operasional KN Handheld (0.5.2-lab)
 
 Untuk operator gudang, supervisor, dan admin gudang. Istilah layar mengikuti ERP (Putaway Order, Final Loading Check,
 Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app bar biru "Halo, nama", kartu, tab bawah).
@@ -8,7 +8,8 @@ Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app b
 (`docs/superpowers/plans/2026-12-19-c5-radar-cari-roll.md`). **0.5.0-lab** (Info roll · Ubah data · Cetak ulang label,
 §5a) **belum diuji di alat** (`docs/superpowers/plans/2026-12-20-mode-adaptasi-inventory.md` Task 7). **0.5.1-lab** (22 Des
 2026) = 0.5.0-lab + teks Cetak ulang label yang benar: ERP kini mengganti tag (EPC baru) saat cetak ulang — cabut label lama
-(ERP KODE Task 8, ruling R-T8a); kontrak API sama.
+(ERP KODE Task 8, ruling R-T8a); kontrak API sama. **0.5.2-lab** (22 Des 2026) = + ubin **Barang Keluar** (§5b, roll
+utuh dari C5, pemilik 22 Des) — **belum diuji di alat**.
 Commissioning lengkap per unit tetap lewat dokumen 03.
 
 ## 1. Sekali per unit — admin ERP (provisioning)
@@ -190,6 +191,37 @@ Data roll sama dengan popup "perjalanan roll" di ERP (satu sumber). Membuka info
   bacaan nyasar). **Cabut label lama dari roll, lalu tempel label baru**, lalu cek lewat *Verifikasi cetak* / *Cek label
   cetak* (job "Ganti tag"). Sesudah Ubah data tersimpan dan label tidak lagi sesuai, alat langsung menawarkan *Cetak ulang
   label?*. Kabar menyebut nomor job; printer belum siap/offline → peringatan dari ERP (job tetap tercatat).
+
+## 5b. Barang Keluar — roll utuh (sejak 0.5.2-lab)
+Mencatat roll yang keluar di luar dokumen jual/transfer (dijual di luar sistem, sampel, pemakaian internal, rusak, …) langsung
+dari C5. ERP membuat **BKL** (Barang Keluar Manual) lewat jalur yang sama dengan form web — bukan jalur kedua. Roll selalu
+keluar **utuh**; tidak ada cetak. **Hanya online.**
+- **Ubin Beranda "Barang Keluar"** tampil bila akun punya izin BKL (`inventory.manual_out`) **dan** pindai (`wms.scan`).
+- **Langkah 1 — isian:** pilih **PT** (hanya PT penugasan yang mode adaptasinya aktif; tidak ada → *Mode adaptasi belum aktif
+  untuk PT Anda*), **gudang** (gudang alat ∩ lokasi kerja Anda yang boleh dipakai PT itu; satu-satunya pilihan terpilih
+  otomatis), **tujuan** (daftar & urutan = pengaturan ERP, sama dengan form web). Tujuan bertanda *Wajib diberi keterangan*
+  (mis. *Lainnya*) → isi **Keterangan**. **Penerima** boleh kosong. PT berkontrol dua orang ditandai di layar.
+- **Langkah 2 — pindai & periksa:** pisahkan dulu roll yang keluar dari roll lain. **Tahan picu** di dekat tumpukan lalu lepas
+  (mode tekan-tekan: tekan, tekan lagi untuk berhenti). Daya = preset **Dekat** (baris `rfid.range.manual_issue`, tanpa baris
+  sendiri = baris `default`); daya selalu kembali normal sesudahnya. Sesudah lepas, ERP **memeriksa semua tag terkumpul**:
+  - **Akan keluar** — per artikel/varian: jumlah roll + total (mis. *2 roll · 100,5 yd*); ketuk kelompok untuk melihat roll;
+    **×** = hapus roll dari daftar (pindah ke *Dihapus dari daftar*, bisa **+** dikembalikan; pindai lagi tidak memunculkannya
+    diam-diam).
+  - **Tidak ikut keluar** — tag tak dikenal, roll PT/gudang lain, dipesan/dipegang dokumen lain, area dibekukan Daftar Awal,
+    lebih dari 500 roll — dengan **alasan dari ERP**; tidak pernah ikut dikeluarkan.
+  - Pindai lagi menambah roll (tag lama tidak dihitung dua kali). Tag bukan label KN diabaikan (disebut jumlahnya).
+  - Pemeriksaan gagal (sinyal) → **Periksa ulang**.
+- **Keluarkan N roll** → dialog konfirmasi (jumlah roll, total, gudang, tujuan, penerima/keterangan) → **Keluarkan**.
+  - **Hasil:** nomor **BKL-…** + status: *Sudah diposting — stok sudah berkurang*, atau (kontrol dua orang aktif di PT itu)
+    *Draf — harus diposting orang lain di ERP* (Persediaan › Barang Keluar Manual; stok belum berkurang).
+    *Barang keluar lagi* = dokumen baru dengan PT, gudang & tujuan yang sama.
+  - *Belum pasti terkirim* (sinyal putus / ERP sibuk) → daftar dikunci; tekan **Kirim ulang** — dokumen **tidak tercatat dua
+    kali**. Keluar dari layar saat itu → periksa di ERP apakah BKL sudah dibuat sebelum mengulang.
+  - *N roll tidak bisa keluar lagi* (roll berubah sejak diperiksa) → roll itu pindah ke *Tidak ikut keluar* dengan alasannya;
+    tinjau daftar lalu Keluarkan lagi. Tidak ada dokumen yang dibuat.
+  - *Draf BKL-… dibatalkan otomatis* (posting ditolak) → stok tidak berubah; **Periksa ulang** lalu tinjau.
+  - Izin, periode buku tertutup, mode adaptasi mati → pesan ERP apa adanya.
+- Mode simulasi (bacaan bukan dari radio) → barang keluar **tidak** dikirim.
 
 ## 6. Tulis / ganti tag (EPC dibuat sistem)
 1. Lainnya › *Tulis / ganti tag roll* → pindai label roll, ketik nomor roll, *Baca tag* (tag lama terdekat), atau

@@ -223,6 +223,32 @@ tombol *Info* di Cari roll.
 - **Pesan galat:** pesan KNHOST (berkode/teks Indonesia) apa adanya; 5xx tanpa JSON (proxy 502/504, HTML), "Not Found", daftar
   validasi JSON → kalimat sehari-hari ("Server sedang bermasalah, coba lagi sebentar."); field `applied` tak dikenal → "data lain".
 
+## 4c. Barang Keluar dari C5 (C5-BKL, APK 0.5.2-lab)
+Kontrak lengkap: `.superpowers/sdd/2026-12-22-kode-produk-baru/c5-bkl-kontrak.md` (backend `c6316f26`:
+`backend/services/handheld_manual_issue.py` → `manual_issue_service` create + post — jalur BKL ERP yang sama).
+Izin `inventory.manual_out` + `wms.scan`; cakupan PT penugasan bermode adaptasi ∩ gudang perangkat ∩ lokasi kerja. Galat =
+HTTP 4xx/5xx + `detail` (→ `ApiException.detail`). Ubin Beranda: `features.manual_issue` di `/me` atau `/tasks/summary`
+(tidak ada = ERP lama → ubin tersembunyi).
+
+| Method & path | Fungsi (C5) |
+|---|---|
+| `GET /manual-issues/options` | PT (`dua_orang`, `warehouse_ids`, `tujuan[]` + `keterangan_wajib`, `tujuan_error`) + `warehouses` + batas |
+| `POST /manual-issues/preview` | `{entity_id, warehouse_id, epcs}` — SEMUA EPC terkumpul tiap kali; hanya membaca, tanpa kunci |
+| `POST /manual-issues` | `{client_request_id, operator_session_id, user_id, entity_id, warehouse_id, tujuan, note, recipient_name, roll_ids}`; `Idempotency-Key` WAJIB |
+
+- Logika layar di `core/ManualIssue` (teruji host `tests/ManualIssueTest`): kelompok per produk (urut nama, tanpa beda huruf
+  besar) + total per satuan dihitung C5 dari `accepted` − roll dihapus staf − roll berubah (409); `groups`/`totals` pratinjau
+  server tidak dipakai (penghapusan = urusan C5). Hanya EPC 24 hex KNHOST dikirim; bacaan lain dihitung "diabaikan".
+- **Kunci:** `bkl-<uuid>` per **sidik badan** (`Json.canonical` badan tanpa `client_request_id`) lewat `ReprintKeys`; kunci
+  dipertahankan selama percobaan terakhir badan itu `ErrorPolicy.classify == RETRY`, dan **daftar dikunci** (tanpa hapus/pindai)
+  sampai kiriman ulang berhasil/final — kiriman ulang selalu badan sama. Kunci di header + `client_request_id`.
+- **Galat Keluarkan** (`ManualIssue.classify`): RETRY → *Kirim ulang*; 409 `ROLL_BERUBAH` + `detail.rolls` → roll ditandai
+  "Tidak ikut" (alasan ERP); `detail.cancelled: true` / `ROLL_BERUBAH` tanpa daftar / `ROLL_TIDAK_TERSEDIA` → periksa ulang;
+  `cancelled: false` → pesan "Selesaikan BKL-… di ERP"; `KETERANGAN_WAJIB`/`TUJUAN_TIDAK_DIKENAL`/`PT_WAJIB`/`GUDANG_WAJIB` →
+  kembali ke isian; lainnya → pesan ERP.
+- Radio: `ScanController.Mode.COLLECTING` (eksklusif), daya `range("manual_issue").near`, gagal pasang daya Dekat → tidak
+  membaca; daya normal profil dipulihkan di `finally`. Mode simulasi → Keluarkan ditahan di C5 (server tidak punya penanda simulasi).
+
 ## 5. Batch pindai (`POST /batches`)
 ```json
 {"client_batch_id":"b-2f0…","kind":"putaway_in","doc_id":"pa_…","session_id":null,"snapshot_version":"9c1…",
