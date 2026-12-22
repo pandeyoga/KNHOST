@@ -1053,6 +1053,20 @@ async def migrate_kode_produk_master_2026_12_22() -> None:
         logging.getLogger("bootstrap").warning("[KODE] kode singkat tidak diisi otomatis (ragu): %s", hasil["ragu"])
 
 
+async def migrate_kode_singkat_pemasok_grup_2026_12_22() -> None:
+    """KODE P-10 — SETIAP start, sebelum `sync_group_entity_suppliers` (idempoten; menulis hanya bila perlu): indeks unik
+    lama `suppliers.uq_kode_singkat` dibuang, salinan pemasok grup yang kosong ikut kode identitasnya, klaim kode singkat
+    per identitas (`klaim_kode_pemasok`) dibuat/dibersihkan. Jalan pertama dicatat di `migrations`; kasus ragu (satu
+    identitas berkode beda-beda, satu kode dipakai beberapa identitas) dicatat di log, tidak diubah."""
+    from services import kode_produk_service as _kode
+    hasil = await _kode.migrasi_kode_pemasok_grup()
+    if not await db.migrations.find_one({"id": _kode.MIGRASI_GRUP_ID}, {"_id": 1}):
+        await db.migrations.insert_one({"id": _kode.MIGRASI_GRUP_ID, "applied_at": now_iso(), **hasil})
+    if hasil["ragu"]:
+        import logging
+        logging.getLogger("bootstrap").warning("[KODE] kode singkat pemasok (ragu, tidak diubah): %s", hasil["ragu"])
+
+
 async def backfill_incentive_rate_key() -> None:
     """KA-2 — isi `rate_key` tarif insentif lama (`kategori:<kategori>`) — idempotent; harus jalan sebelum indeks wajib."""
     from services.commission_rules import rate_key
@@ -2377,6 +2391,14 @@ async def run_bootstrap() -> None:
             print(f"[bootstrap] store_credit backfill: {n} entri issue dibuat")
     except Exception as exc:  # noqa: BLE001
         print(f"[bootstrap] store_credit backfill skip: {exc}")
+    # KODE P-10 — SEBELUM sinkron pemasok grup: indeks unik lama per baris dibuang (salinan grup berkode sama), salinan yang
+    # kosong ikut kode identitasnya, klaim kode singkat per identitas (setiap start, idempoten). Salinan BARU yang dibuat
+    # sinkron di bawah mewarisi kode identitasnya sendiri (`sync_group_entity_suppliers`).
+    try:
+        await migrate_kode_singkat_pemasok_grup_2026_12_22()
+    except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
+        import logging
+        logging.getLogger("bootstrap").warning("[KODE] kode singkat bersama pemasok grup dilewati: %s", exc)
     # FASE E-7 (E7.2/E7.7) — setiap badan usaha melihat badan usaha grup LAIN sebagai
     # pemasok bertipe "Entitas grup" (jangkar navigasi + dasar pagar PO/SO). Idempotent.
     try:

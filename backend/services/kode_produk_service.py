@@ -7,6 +7,8 @@ produk biasa format baru.
 * Kode singkat: PT `business_entities.kode_produk` (2 huruf), kategori `product_categories.kode2` (2 huruf, dicari per
   NAMA kategori — produk menautkan kategori lewat nama), pemasok `suppliers.kode_singkat` (3 huruf/angka). Ketiganya
   terkunci sesudah dipakai satu kode (`kunci_bila_dipakai`).
+* P-10 — kode singkat pemasok unik PER IDENTITAS (`identitas_pemasok`): semua salinan pemasok grup satu PT mitra
+  (`sup_grp_<tuan>_<mitra>`) memakai SATU kode bersama; keunikan atomik lewat klaim `klaim_kode_pemasok` (`_id` = kode).
 * `YY` = tahun tanggal buku WIB (`services.book_date.tanggal_buku`) saat induk pertama disimpan. `NNNNNN` = urut per
   (PT, kategori, tahun) di `number_sequences` (`entity_id` = id PT, `doc_type` = `ARTIKEL:{KAT}{YY}`), `$inc` atomik.
   Benih sekali = urut terbesar kode format-baru yang sudah ada untuk (PT, KAT, YY) — bukan digit ekor SKU lain.
@@ -86,8 +88,13 @@ def normalisasi_kode(jenis: str, nilai: Any) -> str:
 
 
 async def tolak_kode_ganda(jenis: str, kode: str, kecuali_id: str = "") -> None:
-    """Kode singkat sudah dipakai master lain sejenis → HTTP 409."""
+    """Kode singkat sudah dipakai master lain sejenis → HTTP 409. Pemasok: "lain" = identitas lain (P-10 — salinan pemasok
+    grup beridentitas sama memakai satu kode bersama)."""
     if not kode:
+        return
+    if jenis == "pemasok":
+        sup = await db.suppliers.find_one({"id": kecuali_id}, _PROJ_IDENTITAS) if kecuali_id else None
+        await tolak_kode_pemasok_ganda(kode, identitas_pemasok(sup) if sup else kecuali_id)
         return
     coll, field, label, _, _ = MASTER[jenis]
     lain = await db[coll].find_one({field: kode, "id": {"$ne": kecuali_id}}, {"_id": 0, "id": 1, "name": 1,
@@ -427,15 +434,254 @@ async def produk_lewat_kode(teks: str) -> Optional[Dict[str, Any]]:
     return {"produk": {k: p.get(k) for k in ("id", "sku", "name")}, "ditemukan_lewat": lewat}
 
 
+# ─── P-10: identitas pemasok — satu kode singkat bersama untuk semua salinan pemasok grup ────────────────────────────
+#: Klaim kode singkat pemasok `{_id: KODE, id, kode, identitas, created_at}`. `_id` = kode, jadi satu kode hanya bisa
+#: dimiliki SATU identitas — ditegakkan atomik oleh keunikan `_id` (juga di database tiruan), tanpa jendela balapan.
+#: Pengganti indeks unik per baris `suppliers.uq_kode_singkat`: salinan pemasok grup beridentitas sama kini BERKODE SAMA.
+KOLEKSI_KLAIM = "klaim_kode_pemasok"
+INDEKS_KODE_LAMA = "uq_kode_singkat"
+INDEKS_KODE_CARI = "ix_kode_singkat"
+MIGRASI_GRUP_ID = "kode_singkat_pemasok_grup_2026_12_22"
+#: Klaim yang pemegangnya tidak lagi memakai kodenya dibersihkan migrasi start hanya bila lebih tua dari ini (klaim yang
+#: baru dibuat bisa sedang menunggu tulisan barisnya di proses lain).
+KLAIM_BASI_DETIK = 600
+_PROJ_IDENTITAS = {"_id": 0, "id": 1, "name": 1, "kode_singkat": 1, "partner_kind": 1, "group_entity_id": 1,
+                   "group_entity_short_name": 1, "entity_id": 1, "status": 1}
+
+
+def identitas_pemasok(sup: Optional[Dict[str, Any]]) -> str:
+    """P-10 — identitas pemasok (pemilik kode singkat; dasar pembanding pemasok R-9): `grp:<group_entity_id>` untuk baris
+    pemasok grup (cermin badan usaha grup; satu PT mitra punya satu baris per PT tuan rumah, `sup_grp_<tuan>_<mitra>`),
+    selain itu id barisnya."""
+    s = sup or {}
+    gid = str(s.get("group_entity_id") or "").strip()
+    return f"grp:{gid}" if gid else str(s.get("id") or "")
+
+
+def identitas_dari_id(sid: str, sups: Dict[str, Dict[str, Any]]) -> str:
+    """Identitas pemasok ber-id `sid` dari peta `sups` (id → baris); baris tidak ada → id itu sendiri."""
+    s = sups.get(sid)
+    return identitas_pemasok(s) if s else str(sid or "")
+
+
+def _q_identitas(identitas: str) -> Dict[str, Any]:
+    return {"group_entity_id": identitas[4:]} if identitas.startswith("grp:") else {"id": identitas}
+
+
+async def salinan_identitas(identitas: str) -> list:
+    """Semua baris pemasok beridentitas `identitas` (urut id). Hanya membaca."""
+    if not identitas:
+        return []
+    rows = [s async for s in db.suppliers.find(_q_identitas(identitas), _PROJ_IDENTITAS)]
+    return sorted(rows, key=lambda s: str(s.get("id") or ""))
+
+
+def pilih_salinan(rows: Any, pt_id: str = "") -> Optional[Dict[str, Any]]:
+    """Satu baris wakil SATU identitas, deterministik: salinan di buku PT `pt_id` bila ada, selain itu id terkecil."""
+    rows = sorted(rows or [], key=lambda s: str(s.get("id") or ""))
+    if not rows:
+        return None
+    return next((s for s in rows if pt_id and s.get("entity_id") == pt_id), rows[0])
+
+
+def wakil_per_identitas(rows: Any, pt_id: str = "") -> list:
+    """Baris pemasok → satu wakil per identitas (`pilih_salinan`), urut identitas. Pencari pemasok dari isian memakainya:
+    kode singkat bersama / nama sama salinan pemasok grup = SATU pemasok, bukan "cocok ke beberapa pemasok"."""
+    grup: Dict[str, list] = {}
+    for s in rows or []:
+        grup.setdefault(identitas_pemasok(s), []).append(s)
+    return [pilih_salinan(grup[k], pt_id) for k in sorted(grup)]
+
+
+async def pemasok_dari_isian(teks: Any, pt_id: str = "") -> Optional[Dict[str, Any]]:
+    """Isian pemasok (id, kode SUP-…, atau kode singkat) → satu baris pemasok; None bila tidak ada. Id/kode SUP- persis
+    menang; kode singkat bersama salinan pemasok grup → wakil identitasnya (`pilih_salinan` dengan PT `pt_id`)."""
+    t = str(teks or "").strip()
+    if not t:
+        return None
+    rows = [s async for s in db.suppliers.find({"$or": [{"id": t}, {"code": t}, {"kode_singkat": t.upper()}]},
+                                              {**_PROJ_IDENTITAS, "code": 1})]
+    for kunci in ("id", "code"):
+        hit = sorted((s for s in rows if s.get(kunci) == t), key=lambda s: str(s.get("id") or ""))
+        if hit:
+            return hit[0]
+    wakil = wakil_per_identitas(rows, pt_id)
+    return wakil[0] if wakil else None
+
+
+async def pemakai_kode_lain(kode: str, identitas: str) -> Optional[Dict[str, Any]]:
+    """Baris pemasok beridentitas LAIN yang memakai kode singkat `kode` (None bila tidak ada). Hanya membaca."""
+    async for s in db.suppliers.find({"kode_singkat": kode}, _PROJ_IDENTITAS).sort("id", 1):
+        if identitas_pemasok(s) != identitas:
+            return s
+    return None
+
+
+async def tolak_kode_pemasok_ganda(kode: str, identitas: str) -> None:
+    """Kode singkat sudah dipakai pemasok beridentitas LAIN → HTTP 409. Salinan beridentitas sama boleh (dan memang)
+    berkode sama."""
+    if not kode:
+        return
+    lain = await pemakai_kode_lain(kode, identitas)
+    if lain:
+        raise HTTPException(status_code=409, detail=(f"{MASTER['pemasok'][2]} “{kode}” sudah dipakai "
+                                                     f"“{lain.get('name') or lain.get('id')}”. Pilih kode lain."))
+
+
+async def klaim_kode_pemasok(kode: str, identitas: str) -> bool:
+    """Klaim ATOMIK kode singkat untuk satu identitas: sisip `_id` = kode → dari dua penyisip serentak hanya satu yang
+    menang. True = klaim baru dibuat (pemanggil melepasnya bila tulisan sesudahnya gagal); False = sudah milik identitas
+    ini (atau kode kosong). Milik identitas lain → HTTP 409."""
+    if not kode or not identitas:
+        return False
+    for _ in range(2):   # klaim bisa dilepas pemiliknya di antara sisip yang gagal dan baca
+        try:
+            await db[KOLEKSI_KLAIM].insert_one({"_id": kode, "id": f"kkp_{kode}", "kode": kode, "identitas": identitas,
+                                                "created_at": now_iso()})
+            return True
+        except DuplicateKeyError:
+            pass
+        ada = await db[KOLEKSI_KLAIM].find_one({"_id": kode}, {"_id": 0, "identitas": 1})
+        if ada is None:
+            continue
+        if ada.get("identitas") == identitas:
+            return False
+        break
+    raise HTTPException(status_code=409, detail=(f"{MASTER['pemasok'][2]} “{kode}” sudah dipakai pemasok lain. "
+                                                 "Pilih kode lain."))
+
+
+async def lepas_klaim_kode_pemasok(kode: str, identitas: str) -> None:
+    """Lepas klaim `kode` milik `identitas` — hanya bila tidak ada lagi baris identitas itu yang memakai kode itu."""
+    if not kode or not identitas:
+        return
+    if any(str(s.get("kode_singkat") or "") == kode for s in await salinan_identitas(identitas)):
+        return
+    await db[KOLEKSI_KLAIM].delete_one({"_id": kode, "identitas": identitas})
+
+
+async def siapkan_kode_pemasok(sup: Dict[str, Any], kode: str) -> Dict[str, Any]:
+    """POST/PATCH kode singkat pemasok `sup` (baris yang ada, atau `{id}` baris baru) — diperiksa & diklaim SEBELUM
+    menulis, sesudah semua validasi lain: (1) kunci sesudah dipakai berlaku PER IDENTITAS (kode salinan mana pun yang
+    sudah dipakai kode artikel → 409 `KODE_SUDAH_DIPAKAI`), (2) dipakai identitas lain → 409, (3) klaim atomik.
+    → `{identitas, salinan: [id baris lain beridentitas sama], lama: [kode lama], klaim_baru}`. Pemanggil menulis barisnya
+    lalu `rampungkan_kode_pemasok`, atau `batalkan_kode_pemasok` bila tulisannya gagal."""
+    identitas = identitas_pemasok(sup)
+    rows = await salinan_identitas(identitas)
+    diperiksa: Set[str] = set()
+    for r in rows:
+        k = str(r.get("kode_singkat") or "")
+        if k and k != kode and k not in diperiksa:
+            diperiksa.add(k)
+            await kunci_bila_dipakai("pemasok", r["id"])
+    await tolak_kode_pemasok_ganda(kode, identitas)
+    klaim_baru = await klaim_kode_pemasok(kode, identitas)
+    return {"identitas": identitas, "salinan": [r["id"] for r in rows if r["id"] != sup.get("id")],
+            "lama": sorted(diperiksa), "klaim_baru": klaim_baru}
+
+
+async def rampungkan_kode_pemasok(prep: Dict[str, Any], kode: str) -> list:
+    """Sesudah baris yang diedit tertulis: semua baris beridentitas sama ikut berkode `kode` (P-10), klaim kode lama
+    dilepas. Satu `update_many` per identitas (bukan per daftar id): dua penyunting serentak pada salinan berbeda berakhir
+    dengan SEMUA salinan berkode sama (penulis terakhir), tidak bercampur. → id salinan lain yang ikut diubah."""
+    q = {**_q_identitas(prep["identitas"]), "kode_singkat": {"$ne": kode}}
+    salinan = set(prep.get("salinan") or [])
+    ikut = [s["id"] async for s in db.suppliers.find(q, {"_id": 0, "id": 1}) if s["id"] in salinan]
+    if prep["identitas"].startswith("grp:"):
+        await db.suppliers.update_many(q, {"$set": {"kode_singkat": kode, "updated_at": now_iso()}})
+    for k in prep.get("lama") or []:
+        await lepas_klaim_kode_pemasok(k, prep["identitas"])
+    return sorted(ikut)
+
+
+async def batalkan_kode_pemasok(prep: Optional[Dict[str, Any]], kode: str) -> None:
+    """Tulisan baris gagal sesudah `siapkan_kode_pemasok` → klaim yang baru dibuat dilepas."""
+    if prep and prep.get("klaim_baru"):
+        await lepas_klaim_kode_pemasok(kode, prep["identitas"])
+
+
+async def kode_bersama_grup() -> Dict[str, str]:
+    """`group_entity_id` → kode singkat bersama salinan pemasok grupnya (hanya bila salinan yang berkode memakai SATU
+    kode). Dipakai `sync_group_entity_suppliers`: salinan baru (PT tuan rumah baru) mewarisi kode identitasnya."""
+    kode: Dict[str, Set[str]] = {}
+    async for s in db.suppliers.find({"group_entity_id": {"$nin": [None, ""]}, "kode_singkat": {"$nin": [None, ""]}},
+                                     {"_id": 0, "group_entity_id": 1, "kode_singkat": 1}):
+        kode.setdefault(str(s["group_entity_id"]), set()).add(str(s["kode_singkat"]))
+    return {g: next(iter(k)) for g, k in kode.items() if len(k) == 1}
+
+
+async def migrasi_kode_pemasok_grup() -> Dict[str, Any]:
+    """P-10 — dijalankan SETIAP start sebelum `sync_group_entity_suppliers` (idempoten; menulis hanya bila perlu):
+    1. indeks unik lama per baris `suppliers.uq_kode_singkat` dibuang (salinan grup kini berkode sama);
+    2. identitas yang barisnya memakai SATU kode → salinan yang masih kosong ikut kode itu; identitas berkode beda-beda
+       (data lama) → `ragu`, tidak disamakan otomatis;
+    3. klaim basi (pemegangnya tidak lagi memakai kodenya, lebih tua dari `KLAIM_BASI_DETIK`) dibersihkan;
+    4. klaim dibuat untuk setiap kode yang dipakai tepat satu identitas; satu kode dipakai beberapa identitas → `ragu`."""
+    from datetime import datetime, timedelta, timezone
+    hasil: Dict[str, Any] = {"indeks_dibuang": False, "diisi": [], "klaim_dibuat": [], "klaim_basi": [], "ragu": []}
+    try:
+        if INDEKS_KODE_LAMA in await db.suppliers.index_information():
+            await db.suppliers.drop_index(INDEKS_KODE_LAMA)
+            hasil["indeks_dibuang"] = True
+    except Exception as exc:  # noqa: BLE001 — pembuangan indeks tidak boleh menggagalkan start
+        hasil["ragu"].append({"indeks": INDEKS_KODE_LAMA, "sebab": str(exc)[:200]})
+    # Indeks pencarian pengganti dibuat di sini juga (start pertama: `ensure_performance_indexes` berjalan lebih dulu
+    # selagi indeks unik lama masih ada); idempoten — nama yang sudah ada dilewati.
+    from indexes import KODE_INDEXES, _ensure_named_indexes
+    await _ensure_named_indexes([x for x in KODE_INDEXES if x["name"] == INDEKS_KODE_CARI])
+    per_ident: Dict[str, list] = {}
+    async for s in db.suppliers.find({}, _PROJ_IDENTITAS):
+        per_ident.setdefault(identitas_pemasok(s), []).append(s)
+    pemakai: Dict[str, Set[str]] = {}
+    for ident, anggota in sorted(per_ident.items()):
+        kode = sorted({str(s.get("kode_singkat") or "").strip() for s in anggota} - {""})
+        for k in kode:
+            pemakai.setdefault(k, set()).add(ident)
+        if len(kode) > 1:
+            hasil["ragu"].append({"identitas": ident, "kode": kode,
+                                  "sebab": "salinan berkode berbeda — tidak disamakan otomatis"})
+            continue
+        kosong = sorted(s["id"] for s in anggota if kode and not str(s.get("kode_singkat") or "").strip())
+        if kosong:
+            await db.suppliers.update_many({"id": {"$in": kosong}}, {"$set": {"kode_singkat": kode[0],
+                                                                              "updated_at": now_iso()}})
+            hasil["diisi"] += kosong
+    batas = (datetime.now(timezone.utc) - timedelta(seconds=KLAIM_BASI_DETIK)).isoformat()
+    async for c in db[KOLEKSI_KLAIM].find({}, {"_id": 1, "identitas": 1, "created_at": 1}):
+        if c.get("identitas") in pemakai.get(c["_id"], set()) or str(c.get("created_at") or "") > batas:
+            continue
+        await db[KOLEKSI_KLAIM].delete_one({"_id": c["_id"], "identitas": c.get("identitas")})
+        hasil["klaim_basi"].append(c["_id"])
+    for k, idents in sorted(pemakai.items()):
+        if len(idents) > 1:
+            hasil["ragu"].append({"kode": k, "identitas": sorted(idents), "sebab": "satu kode dipakai beberapa identitas"})
+            continue
+        ident = next(iter(idents))
+        ada = await db[KOLEKSI_KLAIM].find_one({"_id": k}, {"_id": 0, "identitas": 1})
+        if ada:
+            if ada.get("identitas") != ident:
+                hasil["ragu"].append({"kode": k, "identitas": [ident, ada.get("identitas")],
+                                      "sebab": "klaim milik identitas lain yang belum basi"})
+            continue
+        try:
+            await db[KOLEKSI_KLAIM].insert_one({"_id": k, "id": f"kkp_{k}", "kode": k, "identitas": ident,
+                                                "created_at": now_iso()})
+            hasil["klaim_dibuat"].append(k)
+        except DuplicateKeyError:
+            pass
+    return hasil
+
+
 # ─── R-9: pemasok dokumen pembelian ≠ pemasok artikel → peringatan (tidak memblokir) ─────────────────────────────────
 KODE_PEMASOK_BEDA = "PEMASOK_BEDA"
 
 
 async def peringatan_pemasok_beda(supplier_id: str, baris: Any, *, tampil_pemasok: bool = True) -> list:
-    """Baris PO/GRN (dict ber-`product_id`) yang produknya ber-induk dengan `supplier_id` LAIN dari pemasok dokumen
+    """Baris PO/GRN (dict ber-`product_id`) yang produknya ber-induk dengan pemasok LAIN dari pemasok dokumen
     → `[{kode: "PEMASOK_BEDA", produk, product_id, pemasok_artikel, pemasok_artikel_id, pesan}]` (satu per produk, urut
     baris). `produk` = SKU; `pemasok_artikel` = nama pemasok induk. Hanya membaca — pembelian dari pemasok lain tetap boleh
-    (R-9: peringatan, bukan blokir).
+    (R-9: peringatan, bukan blokir). "Lain" = IDENTITAS pemasok berbeda (`identitas_pemasok`, P-10): salinan pemasok grup
+    "Kanda Fabric" di buku ST dan di buku CS adalah pemasok yang sama.
 
     * Dokumen tanpa `supplier_id` (PO pemasok ketik bebas) → [] (tidak bisa dibandingkan; dulu setiap baris diberi peringatan).
     * Induk tanpa `supplier_id` (format lama) tidak diperiksa.
@@ -451,13 +697,16 @@ async def peringatan_pemasok_beda(supplier_id: str, baris: Any, *, tampil_pemaso
     tids = sorted({p.get("template_id") for p in prods.values() if p.get("template_id")})
     tpls = {t["id"]: t async for t in db.product_templates.find(
         {"id": {"$in": tids}, "supplier_id": {"$nin": [None, ""]}}, {"_id": 0, "id": 1, "supplier_id": 1, "supplier": 1})}
-    sids = sorted({t["supplier_id"] for t in tpls.values()})
-    nama = {s["id"]: s.get("name") or "" async for s in db.suppliers.find({"id": {"$in": sids}}, {"_id": 0, "id": 1, "name": 1})}
+    sids = sorted({t["supplier_id"] for t in tpls.values()} | {str(supplier_id)})
+    sups = {s["id"]: s async for s in db.suppliers.find({"id": {"$in": sids}}, _PROJ_IDENTITAS)}
+    nama = {i: s.get("name") or "" for i, s in sups.items()}
+    # P-10 — yang dibandingkan IDENTITAS pemasok, bukan id baris: salinan pemasok grup di buku PT mana pun = pemasok sama.
+    ident_dok = identitas_dari_id(str(supplier_id), sups)
     out = []
     for pid in pids:
         p = prods.get(pid) or {}
         t = tpls.get(p.get("template_id"))
-        if not t or t["supplier_id"] == str(supplier_id):
+        if not t or identitas_dari_id(t["supplier_id"], sups) == ident_dok:
             continue
         sku = p.get("sku") or pid
         saran = "Periksa lagi — barang dari pemasok lain biasanya artikel lain (tidak diblokir)."
@@ -477,6 +726,82 @@ async def peringatan_untuk(user: Optional[Dict[str, Any]], supplier_id: str, bar
     from services.field_visibility import hidden_for_user
     tampil = "supplier" not in await hidden_for_user(user or {})
     return await peringatan_pemasok_beda(supplier_id, baris, tampil_pemasok=tampil)
+
+
+# ─── P-11 (R-17, opsi B): mitra makloon → pemasok artikel lewat tautan `makloons.supplier_id` ───────────────────────
+KODE_PEMASOK_MAKLOON_BEDA = "PEMASOK_MAKLOON_BEDA"
+KODE_MITRA_BELUM_TERTAUT = "MITRA_MAKLOON_BELUM_TERTAUT"
+_SARAN_MAKLOON = ("Barang hasil makloon memakai pemasok = mitra makloon langkah terakhir (P-11). Periksa lagi — tidak "
+                  "diblokir.")
+
+
+def pemasok_terbaca(sup: Optional[Dict[str, Any]], allowed: Any) -> bool:
+    """Baris pemasok termasuk pilihan `GET /suppliers?per_identitas=true` akun ber-PT `allowed`: di buku PT yang ditugaskan
+    (atau baris grup `entity_id="all"`), atau salinan pemasok grup PT akun itu sendiri (di buku PT mana pun)."""
+    s, ids = sup or {}, set(allowed or [])
+    return s.get("entity_id") == "all" or s.get("entity_id") in ids or str(s.get("group_entity_id") or "") in ids
+
+
+async def pemasok_mitra_makloon(makloon_id: str) -> Dict[str, Any]:
+    """Mitra makloon → pemasok tertautnya (`makloons.supplier_id`, baris `suppliers`) → `{makloon: {id, code, name,
+    supplier_id}, supplier: baris | None, identitas}`. Identitas mitra untuk kode produk = `identitas_pemasok` baris
+    tertaut; belum tertaut / tautan hilang → `identitas` "". Hanya membaca."""
+    mk = await db.makloons.find_one({"id": makloon_id}, {"_id": 0, "id": 1, "code": 1, "name": 1, "supplier_id": 1}) or {}
+    sid = str(mk.get("supplier_id") or "").strip()
+    sup = await db.suppliers.find_one({"id": sid}, _PROJ_IDENTITAS) if sid else None
+    return {"makloon": mk, "supplier": sup, "identitas": identitas_pemasok(sup) if sup else ""}
+
+
+def langkah_terakhir(order: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Langkah ber-`seq` terbesar order makloon (langkah terakhir rantai); None bila tanpa langkah."""
+    steps = list((order or {}).get("steps") or [])
+    return max(steps, key=lambda s: int(s.get("seq") or 0)) if steps else None
+
+
+async def peringatan_makloon(order: Dict[str, Any], *, tampil_pemasok: bool = True) -> list:
+    """R-17 — order makloon: induk produk hasil LANGKAH TERAKHIR berkode baru dan identitas pemasoknya ≠ identitas pemasok
+    tertaut mitra langkah terakhir → `[{kode: "PEMASOK_MAKLOON_BEDA", seq, makloon_id, mitra, produk, product_id, pesan,
+    (+ pemasok_artikel, pemasok_artikel_id, pemasok_mitra, pemasok_mitra_id bila tampil_pemasok)}]`. Mitra belum tertaut ke
+    pemasok → `MITRA_MAKLOON_BELUM_TERTAUT` (pemasok artikel tidak bisa dicocokkan). Keduanya peringatan, tidak memblokir
+    (pola R-9). Induk format lama / tanpa pemasok, langkah tanpa mitra atau tanpa produk hasil → []. Hanya membaca."""
+    last = langkah_terakhir(order)
+    pid, mk_id = str((last or {}).get("output_product_id") or ""), str((last or {}).get("makloon_id") or "")
+    if not pid or not mk_id:
+        return []
+    prod = await db.products.find_one({"id": pid}, {"_id": 0, "id": 1, "sku": 1, "template_id": 1}) or {}
+    tpl = await db.product_templates.find_one({"id": prod.get("template_id")}, {
+        "_id": 0, "id": 1, "sku_prefix": 1, "supplier_id": 1, "supplier": 1}) if prod.get("template_id") else None
+    d = urai_kode(str((tpl or {}).get("sku_prefix") or ""))
+    if not tpl or not d or d["warna"] or not str(tpl.get("supplier_id") or "").strip():
+        return []
+    mitra = await pemasok_mitra_makloon(mk_id)
+    nama_mitra = mitra["makloon"].get("name") or last.get("makloon_name") or mk_id
+    sku, seq = prod.get("sku") or pid, int(last.get("seq") or 0)
+    dasar = {"seq": seq, "makloon_id": mk_id, "mitra": nama_mitra, "produk": sku, "product_id": pid}
+    if not mitra["supplier"]:
+        return [{"kode": KODE_MITRA_BELUM_TERTAUT, **dasar,
+                 "pesan": (f"Mitra makloon {nama_mitra} (langkah {seq}) belum tertaut ke pemasok, jadi pemasok artikel "
+                           f"{sku} tidak bisa dicocokkan. Tautkan mitra ke pemasok di Master Mitra Makloon (tidak "
+                           "diblokir).")}]
+    tpl_sup = await db.suppliers.find_one({"id": tpl["supplier_id"]}, _PROJ_IDENTITAS)
+    if (identitas_pemasok(tpl_sup) if tpl_sup else tpl["supplier_id"]) == mitra["identitas"]:
+        return []
+    if not tampil_pemasok:
+        return [{"kode": KODE_PEMASOK_MAKLOON_BEDA, **dasar,
+                 "pesan": f"{sku}: pemasok artikel ini bukan mitra makloon langkah terakhir ({nama_mitra}). {_SARAN_MAKLOON}"}]
+    pa = (tpl_sup or {}).get("name") or tpl.get("supplier") or tpl["supplier_id"]
+    pm = mitra["supplier"].get("name") or mitra["supplier"]["id"]
+    return [{"kode": KODE_PEMASOK_MAKLOON_BEDA, **dasar, "pemasok_artikel": pa, "pemasok_artikel_id": tpl["supplier_id"],
+             "pemasok_mitra": pm, "pemasok_mitra_id": mitra["supplier"]["id"],
+             "pesan": (f"{sku}: pemasok artikel {pa}, sedangkan mitra makloon langkah terakhir {nama_mitra} tertaut ke "
+                       f"pemasok {pm}. {_SARAN_MAKLOON}")}]
+
+
+async def peringatan_makloon_untuk(user: Optional[Dict[str, Any]], order: Dict[str, Any]) -> list:
+    """`peringatan_makloon` per pelaku: nama/id pemasok hanya untuk pemegang visibilitas `supplier`."""
+    from services.field_visibility import hidden_for_user
+    tampil = "supplier" not in await hidden_for_user(user or {})
+    return await peringatan_makloon(order, tampil_pemasok=tampil)
 
 
 # ─── kunci kode singkat sesudah dipakai ───────────────────────────────────────────────────────────────────────────────

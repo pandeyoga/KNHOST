@@ -5,11 +5,13 @@ Koleksi kanonik: `suppliers` (prefix sup_). Lihat ENTITY_REGISTRY.md.
 
 KODE (spec kode produk baru §5.1) — `kode_singkat` = kode pemasok 3 huruf/angka di kode produk (`KF-WV26000001-L-ABC`),
 unik, terkunci sesudah dipakai satu kode artikel (`kode_produk_service.kunci_bila_dipakai`). `code` (`SUP-NNNNN`) tetap.
+P-10 — unik PER IDENTITAS pemasok (`kode_produk_service.identitas_pemasok`): semua salinan pemasok grup satu PT mitra
+memakai SATU kode bersama; mengisi/mengubah kode di satu salinan → semua salinan ikut. Pada baris grup hanya kode singkat
+yang diubah dari layar ini (identitas dari Profil PT).
 """
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
 from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
@@ -57,8 +59,14 @@ async def _tolak_non_produk_tanpa_izin(actor: Dict[str, Any], sup: Optional[Dict
 
 
 @router.get("/suppliers")
-async def list_suppliers(request: Request, entity_id: str = None, status: str = None, jenis: str = "produk") -> Any:
+async def list_suppliers(request: Request, entity_id: str = None, status: str = None, jenis: str = "produk",
+                         per_identitas: bool = False, pt: str = "") -> Any:
     """List supplier (optional filter entitas & status). Opt-in paginasi (?page/?page_size).
+
+    KODE P-10 — `per_identitas=true` (pemilih pemasok induk artikel & tautan mitra makloon): pemasok dari SEMUA PT yang
+    boleh dibaca akun ini (+ salinan pemasok grup PT-PT itu sendiri, di buku PT mana pun — supaya barang buatan sendiri
+    PT X bisa memilih "X" dari sesi PT X), SATU baris per identitas (`pilih_salinan`: salinan di buku PT `pt` bila ada,
+    selain itu id terkecil), urut nama, tiap baris membawa `identitas`. Tanpa halaman.
 
     G4-C (VB-1) — `jenis` = `produk` (bawaan, R1 T2d: semua pemilih pembelian — PO, RFQ, PR, blanket, kontrak, retur,
     makloon, katalog — memanggil tanpa `jenis`) · `non_produk` · `semua` (layar Keuangan, mis. kontrabon). Baris
@@ -75,6 +83,17 @@ async def list_suppliers(request: Request, entity_id: str = None, status: str = 
         query.update(_vk.Q_NON_PRODUK if await _boleh_non_produk(actor) else {"id": {"$in": []}})
     elif jenis == "produk" or not await _boleh_non_produk(actor):
         query.update(_vk.Q_PRODUK)
+    if per_identitas:
+        from services import kode_produk_service as _kode
+        scoped = resolve_list_scope_inherit("suppliers", dict(query), ctx, "all")
+        sendiri = {**query, "group_entity_id": {"$in": list(ctx.allowed_entity_ids)}}
+        proj = {"_id": 0, "id": 1, "name": 1, "kode_singkat": 1, "status": 1, "entity_id": 1, "group_entity_id": 1,
+                "partner_kind": 1}   # pemilih lintas PT: hanya isian yang dibutuhkan pilihan
+        rows = await db.suppliers.find({"$or": [scoped, sendiri]}, proj).to_list(5000)
+        out = _kode.wakil_per_identitas(rows, pt.strip())
+        for r in out:
+            r["identitas"] = _kode.identitas_pemasok(r)
+        return sorted(out, key=lambda r: (str(r.get("name") or "").casefold(), r.get("id", "")))
     query = resolve_list_scope_inherit("suppliers", query, ctx, entity_id)
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
@@ -130,14 +149,21 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
         payload.name, payload.npwp,
         host_entity_id=payload.entity_id or ctx.active_entity_id)
 
-    code = await _next_supplier_code()
+    sid = new_id("sup")
+    # KODE P-10 — klaim atomik kode singkat (identitas baris baru = id-nya) sesudah semua validasi, sebelum nomor SUP-.
+    prep = await _kode.siapkan_kode_pemasok({"id": sid}, kode_singkat) if kode_singkat else None
+    try:
+        code = await _next_supplier_code()
+    except Exception:
+        await _kode.batalkan_kode_pemasok(prep, kode_singkat)
+        raise
     origin_type = (payload.origin_type or "local").strip().lower()
     if origin_type not in ORIGIN_TYPES:
         origin_type = "local"
     return_policy = normalize_supplier_policy(
         payload.return_policy.dict() if payload.return_policy else None)
     doc = {
-        "id": new_id("sup"),
+        "id": sid,
         "code": code,
         "kode_singkat": kode_singkat,
         "name": nama_usaha(payload.name),          # K-1 — EYD otomatis (dokumen baru)
@@ -166,9 +192,9 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
     }
     try:
         await db.suppliers.insert_one(doc)
-    except DuplicateKeyError:   # indeks unik `uq_kode_singkat` — balapan dua penyimpan kode yang sama
-        raise HTTPException(status_code=409,
-                            detail=f"Kode singkat pemasok “{kode_singkat}” sudah dipakai pemasok lain.") from None
+    except Exception:   # KODE P-10 — baris tidak tertulis → klaim kode singkatnya dilepas
+        await _kode.batalkan_kode_pemasok(prep, kode_singkat)
+        raise
     await audit(actor["name"], "supplier_created", "supplier", doc["id"],
                 {"code": code, "name": doc["name"], "npwp": doc["npwp"],
                  "origin_type": origin_type})
@@ -216,17 +242,14 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
             updates["phone"] = phone_id(str(updates["phone"] or ""))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-    if "kode_singkat" in updates:   # KODE §5.1 — format → kunci sesudah dipakai → keunikan
-        from services import kode_produk_service as _kode
+    from services import kode_produk_service as _kode
+    if "kode_singkat" in updates:   # KODE §5.1 — format dulu; kunci, keunikan & klaim sesudah semua validasi (di bawah)
         updates["kode_singkat"] = _kode.normalisasi_kode("pemasok", updates["kode_singkat"])
-        if updates["kode_singkat"] == str(sup.get("kode_singkat") or ""):
-            updates.pop("kode_singkat")
+        salinan = await _kode.salinan_identitas(_kode.identitas_pemasok(sup))
+        if all(str(s.get("kode_singkat") or "") == updates["kode_singkat"] for s in salinan or [sup]):
+            updates.pop("kode_singkat")   # tidak berubah di baris ini maupun salinannya (P-10)
             if not updates:
                 return safe_doc(sup)
-        else:
-            # Periksa-lalu-tulis tidak atomik (kode bisa lahir di antaranya) — diterima: tindakan admin jarang.
-            await _kode.kunci_bila_dipakai("pemasok", supplier_id)
-            await _kode.tolak_kode_ganda("pemasok", updates["kode_singkat"], kecuali_id=supplier_id)
     if "bank" in updates:
         updates["bank"] = _clean_bank(updates["bank"])
     if "label_pattern" in updates:
@@ -274,16 +297,23 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
             updates.get("name", sup.get("name", "")),
             updates.get("npwp", sup.get("npwp", "")),
             host_entity_id=sup.get("entity_id", ""))
+    # KODE P-10 — kode singkat unik PER IDENTITAS pemasok: salinan pemasok grup satu PT mitra memakai SATU kode bersama.
+    # Sesudah semua validasi: kunci sesudah dipakai (per identitas) → dipakai identitas lain → klaim atomik; baris ini
+    # ditulis, lalu semua salinannya ikut (`rampungkan_kode_pemasok`). Tulisan gagal → klaim baru dilepas.
+    kode_baru = updates.get("kode_singkat")
+    prep = await _kode.siapkan_kode_pemasok(sup, kode_baru) if kode_baru is not None else None
     updates["updated_at"] = now_iso()
     try:
         updated = await db.suppliers.find_one_and_update(
             {"id": supplier_id}, {"$set": updates},
             projection={"_id": 0}, return_document=ReturnDocument.AFTER,
         )
-    except DuplicateKeyError:   # indeks unik `uq_kode_singkat` — balapan dua penyimpan kode yang sama
-        raise HTTPException(status_code=409, detail=(f"Kode singkat pemasok “{updates.get('kode_singkat', '')}” sudah "
-                                                     "dipakai pemasok lain.")) from None
-    await audit(actor["name"], "supplier_updated", "supplier", supplier_id, updates,
+    except Exception:
+        await _kode.batalkan_kode_pemasok(prep, kode_baru or "")
+        raise
+    ikut = await _kode.rampungkan_kode_pemasok(prep, kode_baru or "") if prep else []
+    await audit(actor["name"], "supplier_updated", "supplier", supplier_id,
+                {**updates, **({"kode_singkat_salinan_ikut": ikut} if ikut else {})},
                 before={k: sup.get(k) for k in updates})
     out = safe_doc(updated)
     await _dengan_kunci_kode([out])

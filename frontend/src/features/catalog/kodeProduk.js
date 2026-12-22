@@ -64,7 +64,14 @@ export const kodeApi = {
   pratinjau: (p) => axios.get(`${API}/product-templates/kode-pratinjau`, { params: p }).then((r) => r.data),
   /** PT yang boleh dioperasikan akun ini (beserta `kode_produk`) + PT aktif. */
   konteksPt: () => axios.get(`${API}/auth/context`).then((r) => r.data),
+  /** KODE P-10 — pemasok dari SEMUA PT yang boleh dibaca, SATU baris per identitas (salinan pemasok grup → wakil di buku
+   *  PT `pt` bila ada), tiap baris ber-`identitas`. Dipakai pemilih pemasok induk artikel & tautan mitra makloon. */
+  pemasokPerIdentitas: (pt) => axios.get(`${API}/suppliers`, { params: { per_identitas: true, pt: pt || "" } })
+    .then((r) => (Array.isArray(r.data) ? r.data : r.data?.items || [])),
 };
+
+/** Label pilihan pemasok untuk kode produk: "Nama · ABC" (atau "kode singkat belum diisi"). */
+export const labelPemasokKode = (s) => `${s.name} · ${s.kode_singkat || "kode singkat belum diisi"}`;
 
 /** Status kunci kode singkat master dari server `{terkunci, contoh, alasan}` → teks alasan ("" = tidak terkunci). */
 export const alasanKunci = (k) => (k?.terkunci ? (k.alasan || `Sudah dipakai kode artikel ${k.contoh || ""}.`) : "");

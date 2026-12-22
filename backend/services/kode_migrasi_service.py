@@ -19,7 +19,10 @@ saldo, dokumen, dan tag RFID tetap tertaut. Alat sekali jalan, dua langkah (pola
      dilanjutkan (nomor artikel & nomor warna yang sudah terbit dipakai lagi, kode lama tidak dobel).
    Aturan pemilik 8 Nov "SKU tidak diubah" dikecualikan HANYA untuk jalur ini (P-5).
 
-Produk khusus `MTO-`/`BSK-` (R-6) dan produk yang sudah digantikan (`superseded_by`) tidak diganti kodenya. Varian yang
+Produk khusus `MTO-`/`BSK-` (R-6), produk yang sudah digantikan (`superseded_by`), dan (P-9) induk yang diarsip / induk yang
+semua variannya nonaktif / varian yang dinonaktifkan atau dihapus-lunak (`nonaktif`) tidak diganti kodenya — dihitung
+`nonaktif_dilewati` / `varian_nonaktif_dilewati` di ringkasan. Pemasok dari isian (kode singkat, SUP-…, nama) = satu per
+IDENTITAS (P-10): kode singkat bersama salinan pemasok grup menunjuk satu pemasok, bukan "cocok ke beberapa pemasok". Varian yang
 kode barunya bentrok (hanya beda pelanggan/lot, R-4) TIDAK digabung otomatis — ditandai masalah untuk keputusan pemilik.
 """
 from __future__ import annotations
@@ -42,8 +45,10 @@ from services.book_date import tanggal_buku
 #: kode → (arti, cara menyelesaikan) — bahasa sehari-hari untuk pemilik/admin.
 MASALAH: Dict[str, Tuple[str, str]] = {
     "PEMASOK_BELUM": ("Pemasok artikel belum tertaut ke master pemasok (mis. masih tertulis \"Internal\").",
-                      "Isi kolom pemasok dengan kode singkat pemasok (mis. ABC). Barang buatan sendiri/makloon/R&D memakai "
-                      "pemasok milik PT sendiri (mis. \"Kanda Fabric\") — R-7."),
+                      "Isi kolom pemasok dengan kode singkat pemasok (mis. ABC). Barang buatan sendiri/R&D memakai pemasok "
+                      "PT sendiri: salinan pemasok grup PT itu (mis. \"Kanda Fabric\"), satu kode singkat bersama — R-7/P-10. "
+                      "Barang hasil makloon memakai pemasok tertaut mitra makloon langkah terakhir (tautkan mitra ke "
+                      "pemasok di Master Mitra Makloon) — P-11."),
     "KODE_PEMASOK_BELUM": ("Pemasok sudah dipilih tetapi belum punya kode singkat 3 huruf/angka.",
                            "Isi kode singkat pemasok itu di master Pemasok, lalu jalankan rencana lagi."),
     "KODE_KATEGORI_BELUM": ("Kategori induk tidak ada di master Kategori Produk atau belum punya kode 2 huruf.",
@@ -107,7 +112,8 @@ _PROJ_PRODUK = {"_id": 0, "id": 1, "sku": 1, "name": 1, "template_id": 1, "varia
                 "variant_key": 1, "variant_label": 1, "grade": 1, "color": 1, "color_name": 1, "color_code": 1,
                 "created_at": 1, "status": 1, "superseded_by": 1, "entity_ids": 1, "entity_id": 1, "origin": 1,
                 "supplier": 1, "supplier_id": 1, "category": 1, "kode_lama": 1, "ganti_kode": 1, "customer_code": 1,
-                "lot_code": 1, "catalog_version": 1, "nomor_warna": 1}
+                "lot_code": 1, "catalog_version": 1, "nomor_warna": 1, "archived": 1, "active": 1, "is_active": 1,
+                "deleted_at": 1, "is_deleted": 1}
 
 
 def _teks(v: Any) -> str:
@@ -120,6 +126,25 @@ def _teks(v: Any) -> str:
 
 def _baru(kode: Any) -> bool:
     return kps.urai_kode(str(kode or "")) is not None
+
+
+#: P-9 — status induk/produk yang sudah diarsip/dinonaktifkan/dihapus (katalog: induk `status: archived`, produk
+#: `status: inactive`); alat ganti kode MELEWATINYA.
+STATUS_NONAKTIF = frozenset({"archived", "inactive", "deleted", "arsip", "nonaktif"})
+
+
+def nonaktif(doc: Optional[Dict[str, Any]]) -> bool:
+    """Induk/produk yang diarsip, dinonaktifkan, atau dihapus-lunak (`status` arsip/nonaktif/dihapus, `archived: True`,
+    `active`/`is_active: False`, `deleted_at`, `is_deleted: True`)."""
+    d = doc or {}
+    return (str(d.get("status") or "").strip().casefold() in STATUS_NONAKTIF or d.get("archived") is True
+            or d.get("active") is False or d.get("is_active") is False or bool(d.get("deleted_at"))
+            or d.get("is_deleted") is True)
+
+
+def _dilewati(doc: Optional[Dict[str, Any]]) -> bool:
+    """Dilewati alat (P-9): nonaktif DAN belum pernah disentuh alat ini — artikel yang berhenti di tengah tetap dituntaskan."""
+    return nonaktif(doc) and not (doc or {}).get("ganti_kode")
 
 
 def _urut_waktu(d: Dict[str, Any]) -> Tuple[str, str, str]:
@@ -135,6 +160,8 @@ class _Master:
         self.pt = {e["id"]: e for e in pts}
         self.kat = {" ".join(str(k.get("name") or "").split()).casefold(): k for k in kats if k.get("name")}
         self.sup = {s["id"]: s for s in sups}
+        #: P-11 — product_id → riwayat order makloon yang langkah terakhirnya sudah diterima (terbaru dulu)
+        self.makloon: Dict[str, List[Dict[str, Any]]] = {}
 
     def cari_pt(self, isian: str) -> List[str]:
         t = _teks(isian).casefold()
@@ -149,7 +176,10 @@ class _Master:
     def kode_pt(self, pt_id: str) -> str:
         return str((self.pt.get(pt_id) or {}).get("kode_produk") or "").strip()
 
-    def cari_pemasok(self, isian: str) -> List[Dict[str, Any]]:
+    def cari_pemasok(self, isian: str, pt_id: str = "") -> List[Dict[str, Any]]:
+        """Pemasok dari isian (id, kode singkat, kode SUP-…, atau nama) → SATU baris per identitas (P-10): kode singkat
+        bersama / nama sama salinan pemasok grup = satu pemasok, diwakili salinan di buku PT pendaftar `pt_id` bila ada,
+        selain itu id terkecil (`kode_produk_service.pilih_salinan`). Lebih dari satu = memang beberapa pemasok."""
         t = _teks(isian)
         if t.casefold() in _INTERNAL:
             return []
@@ -159,16 +189,67 @@ class _Master:
         for field in ("kode_singkat", "code"):
             hit = [s for s in self.sup.values() if str(s.get(field) or "").strip().upper() == up]
             if hit:
-                return hit
-        return [s for s in self.sup.values() if " ".join(str(s.get("name") or "").split()).casefold() == t.casefold()]
+                return kps.wakil_per_identitas(hit, pt_id)
+        return kps.wakil_per_identitas([s for s in self.sup.values()
+                                        if " ".join(str(s.get("name") or "").split()).casefold() == t.casefold()], pt_id)
 
 
 async def _muat_master() -> _Master:
     pts = [e async for e in db.business_entities.find({}, {"_id": 0, "id": 1, "kode_produk": 1, "legal_name": 1,
                                                            "short_name": 1})]
     kats = [k async for k in db.product_categories.find({}, {"_id": 0, "id": 1, "name": 1, "kode2": 1})]
-    sups = [s async for s in db.suppliers.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1, "kode_singkat": 1})]
+    sups = [s async for s in db.suppliers.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1, "kode_singkat": 1,
+                                                    "partner_kind": 1, "group_entity_id": 1, "entity_id": 1})]
     return _Master(pts, kats, sups)
+
+
+async def _riwayat_makloon() -> Dict[str, List[Dict[str, Any]]]:
+    """P-11 (R-17) — product_id hasil LANGKAH TERAKHIR order makloon → `[{mko, at, makloon_id, mitra, supplier_id}]`,
+    terbaru dulu (waktu langkah terakhir diterima). Hanya order tidak batal yang langkah terakhirnya sudah `received`;
+    `supplier_id` = pemasok tertaut mitra (`makloons.supplier_id`, "" = belum tertaut). Hanya membaca."""
+    out: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    async for o in db.makloon_orders.find({"status": {"$ne": "cancelled"}, "steps.status": "received"},
+                                          {"_id": 0, "id": 1, "mko_number": 1, "steps": 1, "updated_at": 1}):
+        last = kps.langkah_terakhir(o) or {}
+        if last.get("status") != "received" or not last.get("output_product_id") or not last.get("makloon_id"):
+            continue
+        out[last["output_product_id"]].append({"mko": o.get("mko_number") or o["id"], "makloon_id": last["makloon_id"],
+                                               "at": str(last.get("received_at") or o.get("updated_at") or ""),
+                                               "mitra": last.get("makloon_name") or ""})
+    ids = sorted({x["makloon_id"] for v in out.values() for x in v})
+    mks = {mk["id"]: mk async for mk in db.makloons.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1,
+                                                                                "supplier_id": 1})}
+    for v in out.values():
+        for x in v:
+            mk = mks.get(x["makloon_id"]) or {}
+            x["mitra"] = mk.get("name") or x["mitra"] or x["makloon_id"]
+            x["supplier_id"] = str(mk.get("supplier_id") or "")
+        v.sort(key=lambda x: (x["at"], x["mko"]), reverse=True)
+    return dict(out)
+
+
+def _usulan_makloon(members: List[Dict[str, Any]], m: _Master, pt_id: str) -> Dict[str, Any]:
+    """P-11 (R-17) — artikel yang variannya pernah menjadi hasil langkah terakhir order makloon: pemasok usulan = pemasok
+    tertaut mitra langkah terakhir order yang DITERIMA TERAKHIR (wakil identitasnya, `pilih_salinan` dengan PT pendaftar).
+    Mitra belum tertaut → info, tanpa usulan. Mitra berbeda di order lain → info (bukan masalah). → `{sup, ket}`."""
+    riwayat = sorted((x for p in members for x in m.makloon.get(p["id"], [])), key=lambda x: (x["at"], x["mko"]),
+                     reverse=True)
+    if not riwayat:
+        return {"sup": None, "ket": []}
+    akhir, ket, sup = riwayat[0], [], None
+    tertaut = m.sup.get(akhir["supplier_id"]) if akhir["supplier_id"] else None
+    if tertaut:
+        ident = kps.identitas_pemasok(tertaut)
+        sup = kps.pilih_salinan([s for s in m.sup.values() if kps.identitas_pemasok(s) == ident], pt_id)
+        ket.append(f"usulan dari order makloon {akhir['mko']} (mitra langkah terakhir {akhir['mitra']})")
+    else:
+        ket.append(f"mitra order makloon {akhir['mko']} ({akhir['mitra']}) belum tertaut ke pemasok — pemasok tidak "
+                   "diusulkan; tautkan di Master Mitra Makloon")
+    lain = list(dict.fromkeys(f"{x['mitra']} ({x['mko']})" for x in riwayat if x["makloon_id"] != akhir["makloon_id"]))
+    if lain:
+        ket.append("order makloon lain untuk artikel ini memakai mitra berbeda: " + ", ".join(lain)
+                   + " — yang diusulkan mitra order terakhir")
+    return {"sup": sup, "ket": ket}
 
 
 async def _jumlah_roll(pids: List[str]) -> Dict[str, int]:
@@ -216,14 +297,14 @@ def _pt_turunan(tpl: Dict[str, Any], members: List[Dict[str, Any]], m: _Master) 
     return calon
 
 
-def _pemasok_turunan(tpl: Dict[str, Any], m: _Master) -> Tuple[Optional[Dict[str, Any]], str]:
+def _pemasok_turunan(tpl: Dict[str, Any], m: _Master, pt_id: str = "") -> Tuple[Optional[Dict[str, Any]], str]:
     sid = str(tpl.get("supplier_id") or "").strip()
     if sid and sid in m.sup:
         return m.sup[sid], ""
     teks = _teks(tpl.get("supplier"))
     if teks.casefold() in _INTERNAL:
         return None, f"pemasok tertulis \"{teks or '-'}\""
-    hit = m.cari_pemasok(teks)
+    hit = m.cari_pemasok(teks, pt_id)
     if len(hit) == 1:
         return hit[0], ""
     return None, (f"pemasok \"{teks}\" cocok ke {len(hit)} pemasok" if hit else f"pemasok \"{teks}\" tidak ada di master")
@@ -316,11 +397,15 @@ async def _susun_artikel(tpl: Dict[str, Any], members: List[Dict[str, Any]], m: 
         if not asal_turunan:
             masalah("ASAL_X", asal_ket)
     # pemasok (R-7: "Internal" = belum)
-    sup_turunan, sup_ket = _pemasok_turunan(tpl, m)
+    sup_turunan, sup_ket = _pemasok_turunan(tpl, m, art["pt_id"])
+    usulan = _usulan_makloon(members, m, art["pt_id"])   # P-11 — barang hasil makloon: mitra langkah terakhir
+    art["ket"] += usulan["ket"]
+    if usulan["sup"]:
+        sup_turunan, sup_ket = usulan["sup"], ""
     art["sup_turunan"] = (sup_turunan or {}).get("id", "")
     art["sup_mentah"] = _teks(tpl.get("supplier"))
     if own.get("pemasok") and own["pemasok"].casefold() not in _INTERNAL:
-        hit = m.cari_pemasok(own["pemasok"])
+        hit = m.cari_pemasok(own["pemasok"], art["pt_id"])
         sup = hit[0] if len(hit) == 1 else None
         if not sup:
             masalah("PEMASOK_BELUM", f"pemasok \"{own['pemasok']}\" " + (
@@ -343,7 +428,7 @@ async def _susun_artikel(tpl: Dict[str, Any], members: List[Dict[str, Any]], m: 
                  lambda t: [_ASAL_KATA.get(t.casefold(), "")]),
         "pemasok": ({_tampil_pemasok(s, art["sup_mentah"]).casefold() for s in (sup, sup_turunan)},
                     {x for x in ((sup or {}).get("id"), art["sup_turunan"]) if x},
-                    lambda t: [s["id"] for s in m.cari_pemasok(t)]),
+                    lambda t: [s["id"] for s in m.cari_pemasok(t, art["pt_id"])]),
     }
     for p in members:
         vi = ((isian or {}).get("varian") or {}).get(p["id"]) or {}
@@ -616,13 +701,16 @@ async def susun_rencana(isian: Optional[Dict[str, Any]] = None,
     """Rencana ganti kode — HANYA MEMBACA. `isian` = isian pemilik dari berkas (`baca_rencana`); `induk_ids` membatasi
     artikel (terapkan: hanya induk di berkas). → `{artikel, baris, ringkasan}`."""
     m = await _muat_master()
+    m.makloon = await _riwayat_makloon()
     tpls = [t async for t in db.product_templates.find({}, {"_id": 0})]
     prods = [p async for p in db.products.find({}, _PROJ_PRODUK)]
     per_induk: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for p in prods:
         per_induk[str(p.get("template_id") or "")].append(p)
     ring: Dict[str, Any] = {"induk_semua": len(tpls), "produk_semua": len(prods), "khusus_dilewati": 0,
-                            "sudah_kode_baru": 0, "digantikan_dilewati": 0}
+                            "sudah_kode_baru": 0, "digantikan_dilewati": 0, "nonaktif_dilewati": 0,
+                            "varian_nonaktif_dilewati": 0}
+    dilewati_nonaktif: List[Dict[str, Any]] = []
     artikel: List[Dict[str, Any]] = []
     tpl_ids = set()
     for tpl in sorted(tpls, key=_urut_waktu):
@@ -635,6 +723,17 @@ async def susun_rencana(isian: Optional[Dict[str, Any]] = None,
             continue
         hidup = [p for p in semua if not p.get("superseded_by")]
         ring["digantikan_dilewati"] += len(semua) - len(hidup)
+        # P-9 — induk diarsip, atau induk yang SEMUA variannya nonaktif, dilewati utuh; varian nonaktif dilewati sendiri.
+        aktif = [p for p in hidup if not _dilewati(p)]
+        if _dilewati(tpl) or (hidup and not aktif):
+            ring["nonaktif_dilewati"] += 1
+            ring["varian_nonaktif_dilewati"] += len(hidup)
+            dilewati_nonaktif.append({"jenis": "induk", "id": tpl["id"], "kode": tpl.get("sku_prefix") or ""})
+            continue
+        ring["varian_nonaktif_dilewati"] += len(hidup) - len(aktif)
+        dilewati_nonaktif += [{"jenis": "varian", "id": p["id"], "kode": p.get("sku") or ""} for p in hidup
+                              if _dilewati(p)]
+        hidup = aktif
         belum = [p for p in hidup if not _baru(p.get("sku")) or (p.get("ganti_kode") or {}).get("selesai") is False]
         induk_belum = not _baru(tpl.get("sku_prefix")) or (tpl.get("ganti_kode") or {}).get("selesai") is False
         if not belum and not induk_belum:
@@ -651,6 +750,8 @@ async def susun_rencana(isian: Optional[Dict[str, Any]] = None,
              and not kps.kode_khusus(p.get("sku")) and not _baru(p.get("sku"))]
     if induk_ids is not None:
         yatim = []
+    ring["varian_nonaktif_dilewati"] += sum(1 for p in yatim if _dilewati(p))
+    yatim = [p for p in yatim if not _dilewati(p)]
     _cek_kode_lama(artikel, prods)
     await _usulkan_nomor(artikel, m)
     pids = [v["p"]["id"] for a in artikel for v in a["varian"]] + [p["id"] for p in yatim]
@@ -666,7 +767,7 @@ async def susun_rencana(isian: Optional[Dict[str, Any]] = None,
                  "induk_siap": sum(1 for a in artikel if not a["masalah"]),
                  "induk_bermasalah": sum(1 for a in artikel if a["masalah"]), "tanpa_induk": len(yatim),
                  "masalah_per_kode": dict(sorted(per_masalah.items()))})
-    return {"artikel": artikel, "baris": baris, "ringkasan": ring,
+    return {"artikel": artikel, "baris": baris, "ringkasan": ring, "nonaktif": dilewati_nonaktif,
             "pt_kode": sorted({m.kode_pt(i) for i in m.pt if m.kode_pt(i)})}
 
 
@@ -735,9 +836,13 @@ def _petunjuk(ringkasan: Dict[str, Any], database: str) -> List[List[str]]:
                "sistem."],
         ["asal", "L = lokal, I = impor. Kosong = pakai usulan sistem."],
         ["pemasok", "Kode singkat pemasok (mis. ABC; boleh juga kode SUP-… dari master). \"Internal\" belum boleh: barang "
-                    "buatan sendiri memakai pemasok milik PT sendiri."],
+                    "buatan sendiri memakai pemasok PT sendiri (salinan pemasok grup, mis. Kanda Fabric — satu kode "
+                    "singkat bersama di semua PT); barang makloon memakai pemasok tertaut mitra makloon langkah terakhir "
+                    "(diusulkan otomatis dari order makloon terakhir — lihat keterangan)."],
         ["", "Kolom lain hanya bacaan. Jangan ubah kolom id/induk_id. Hapus baris induk untuk MENUNDA satu artikel "
              "(seluruh variannya ikut ditunda)."],
+        ["", "Induk yang diarsip dan produk yang dinonaktifkan/dihapus TIDAK ikut rencana maupun terapkan (P-9) — induk yang "
+             "semua variannya nonaktif juga dilewati."],
         [""],
         ["SESUDAH DIEDIT", "Simpan berkas ini (tetap .xlsx), lalu admin menjalankan --terapkan --rencana <berkas> "
                            "--backup-ok SESUDAH backup (atas perintah pemilik). Saat diterapkan semua diperiksa ulang: "
@@ -755,7 +860,9 @@ def _petunjuk(ringkasan: Dict[str, Any], database: str) -> List[List[str]]:
               ["Induk bermasalah", str(r.get("induk_bermasalah", 0))], ["Produk tanpa induk", str(r.get("tanpa_induk", 0))],
               ["Induk khusus MTO-/BSK- (tidak diganti)", str(r.get("khusus_dilewati", 0))],
               ["Induk sudah berkode baru", str(r.get("sudah_kode_baru", 0))],
-              ["Produk sudah digantikan (tidak diganti)", str(r.get("digantikan_dilewati", 0))]]
+              ["Produk sudah digantikan (tidak diganti)", str(r.get("digantikan_dilewati", 0))],
+              ["Induk diarsip / semua varian nonaktif (dilewati)", str(r.get("nonaktif_dilewati", 0))],
+              ["Varian nonaktif / dihapus (dilewati)", str(r.get("varian_nonaktif_dilewati", 0))]]
     baris += [[f"Masalah {k}", str(n)] for k, n in (r.get("masalah_per_kode") or {}).items()]
     return baris
 
@@ -1125,7 +1232,9 @@ async def terapkan(berkas: Any, *, backup_ok: bool, aktor: str = "skrip ganti_ko
     batch = new_id("gkp")
     siap = sorted((a for a in r["artikel"] if not a["masalah"]), key=lambda a: _urut_waktu(a["tpl"]))
     hasil: Dict[str, Any] = {"batch": batch, "database": db.name, "induk_di_berkas": len(isian["induk"]),
-                             "diterapkan": [], "dilewati": [], "gagal": []}
+                             "diterapkan": [], "dilewati": [], "gagal": [],
+                             # P-9 — induk di berkas yang sejak rencana diarsip / semua variannya dinonaktifkan
+                             "nonaktif_dilewati": [x for x in r["nonaktif"] if x["jenis"] == "induk"]}
     for a in r["artikel"]:
         if a["masalah"]:
             hasil["dilewati"].append({"induk_id": a["id"], "kode_lama": a["kode_lama"], "masalah": a["masalah"],
@@ -1140,7 +1249,9 @@ async def terapkan(berkas: Any, *, backup_ok: bool, aktor: str = "skrip ganti_ko
     hasil["ringkasan"] = {"induk_diterapkan": len(hasil["diterapkan"]),
                           "varian_diterapkan": sum(len(x["varian"]) for x in hasil["diterapkan"]),
                           "induk_dilewati": len(hasil["dilewati"]), "induk_gagal": len(hasil["gagal"]),
-                          "sudah_kode_baru": r["ringkasan"]["sudah_kode_baru"]}
+                          "sudah_kode_baru": r["ringkasan"]["sudah_kode_baru"],
+                          "nonaktif_dilewati": r["ringkasan"]["nonaktif_dilewati"],
+                          "varian_nonaktif_dilewati": r["ringkasan"]["varian_nonaktif_dilewati"]}
     return hasil
 
 

@@ -23,7 +23,8 @@ KEYS: Dict[str, FrozenSet[str]] = {
     # produk/katalog (`KATALOG_SAJA`). `supplier_lot` tetap milik `lot`; nama/warna versi pemasok
     # (`supplier_item_name`, `supplier_color`) bukan identitas.
     "supplier": frozenset({"supplier", "supplier_id", "supplier_name", "supplier_code", "kode_singkat",
-                           "supplier_kode_singkat", "pemasok_artikel", "pemasok_artikel_id"}),   # + peringatan R-9
+                           "supplier_kode_singkat", "pemasok_artikel", "pemasok_artikel_id",   # + peringatan R-9
+                           "pemasok_mitra", "pemasok_mitra_id"}),   # + peringatan makloon R-17
 }
 #: KODE — kunci yang disembunyikan HANYA di data produk/katalog: dict produk/induk/varian (atau ber-`product_id`/`sku`)
 #: beserta isinya. Dokumen pembelian & keuangan (PO, tagihan, kontrabon, retur pemasok) memakai pemasok sebagai rekanan
