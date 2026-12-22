@@ -159,6 +159,9 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   const byId = new Map(allCand.map((r) => [r.id, r]));
   const retagReason = selected.length && selected.every((id) => byId.get(id)?.print_state === "kode_berubah")
     ? "kode_berubah" : "damaged";
+  // Tinjauan Task 8 — roll TANPA tag tidak "diganti tagnya": mereka dicetak lewat "Cetak label RFID" (EPC baru biasa)
+  const untaggedIds = new Set(candidates.map((r) => r.id));
+  const untaggedSel = selected.filter((id) => untaggedIds.has(id)).length;
   const onJobCreated = async (job) => {
     // KODE Task 8 — roll "kode berubah" ikut dicetak: job "Ganti tag" (EPC baru) terpisah disebut juga
     const ganti = job.retag_job ? ` + job Ganti tag ${job.retag_job.job_number} (${job.retag_job.item_count} label EPC baru — cabut label lama).` : "";
@@ -292,9 +295,11 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
               {allVisibleSel ? "Batal pilih semua" : filtering ? `Pilih semua hasil (${visibleIds.length})` : "Pilih semua"}
             </button>
             {canRetag && (
-              <button data-testid="rfid-print-retag" disabled={busy || selected.length === 0}
+              <button data-testid="rfid-print-retag" disabled={busy || selected.length === 0 || untaggedSel > 0}
                 onClick={() => { setError(""); setRetagOpen(true); }} className="secondary-button text-[11px]"
-                title="EPC baru ditulis ke chip untuk semua roll terpilih dalam SATU job; tag lama dipensiunkan, label lama dicabut">
+                title={untaggedSel > 0
+                  ? `${untaggedSel} roll terpilih belum bertag — roll tanpa tag dicetak lewat "Cetak label RFID", bukan Ganti tag`
+                  : "EPC baru ditulis ke chip untuk semua roll terpilih dalam SATU job; tag lama dipensiunkan, label lama dicabut"}>
                 <span className="flex items-center gap-1"><Tag size={12} /> Ganti tag (EPC baru) ({selected.length})</span>
               </button>)}
             <button data-testid="rfid-print-create" disabled={busy || selected.length === 0} onClick={createJob}
@@ -320,6 +325,8 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                   {selectionSummary(selected, allCand)}</span>
                 {hiddenSel > 0 && <span data-testid="rfid-print-summary-hidden" className="text-kn-warning-text">
                   · {hiddenSel} di luar saringan ikut dicetak</span>}
+                {canRetag && untaggedSel > 0 && <span data-testid="rfid-print-retag-untagged" className="text-kn-text-2">
+                  · Ganti tag hanya untuk roll bertag ({untaggedSel} belum bertag → Cetak label RFID)</span>}
                 {selected.length > 0 && <button type="button" className="link-button" data-testid="rfid-print-clear-selection"
                   onClick={() => setSelected([])}>Kosongkan pilihan</button>}
               </p>

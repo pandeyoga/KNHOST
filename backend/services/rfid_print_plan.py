@@ -391,6 +391,24 @@ async def _busy_rolls(roll_ids: List[str]) -> Dict[str, str]:
     return out
 
 
+async def open_text_reprints(roll_ids: List[str]) -> Dict[str, str]:
+    """roll_id → nomor job cetak ulang TEKS (`text_reprint`, job lama sebelum KODE Task 8) yang masih terbuka untuk roll itu:
+    label teks itu belum selesai — ganti tag / label kode baru menunggu job itu selesai/dibatalkan."""
+    out: Dict[str, str] = {}
+    if not roll_ids:
+        return out
+    want = set(roll_ids)
+    async for j in db.rfid_print_jobs.find(
+            {"kind": "text_reprint", "items": {"$elemMatch": {"roll_id": {"$in": list(want)},
+                                                              "status": {"$in": [*OPEN_ITEM, "failed", None]}}}},
+            {"_id": 0, "id": 1, "job_number": 1, "status": 1, "items.roll_id": 1, "items.status": 1,
+             "items.resolution": 1, "items.conflict": 1}):
+        for it in j.get("items") or []:
+            if it.get("roll_id") in want and open_item(it, j.get("status")):
+                out.setdefault(it["roll_id"], j.get("job_number") or j["id"])
+    return out
+
+
 async def _device_read_epcs(epcs: List[str]) -> Dict[str, str]:
     """I-3 — EPC yang pernah terbaca PERANGKAT (bukan simulasi) tanpa membaca semua bacaan: `distinct` EPC lewat indeks
     `epc`, lalu satu `find_one` ber-indeks per EPC yang punya bacaan (simulasi disaring)."""
@@ -538,15 +556,7 @@ async def cetak_ulang_kode(rolls: List[Dict[str, Any]], decisions: List[Dict[str
         return set()
     # Label teks kode baru yang masih di antrean (job cetak ulang teks Task 4 yang terbuka) tidak ditimpa ganti tag:
     # keputusannya "di_antrean" sampai job itu selesai/dibatalkan.
-    antre: Dict[str, str] = {}
-    async for j in db.rfid_print_jobs.find(
-            {"kind": "text_reprint", "items": {"$elemMatch": {"roll_id": {"$in": [r["id"] for r in calon]},
-                                                              "status": {"$in": [*OPEN_ITEM, "failed", None]}}}},
-            {"_id": 0, "id": 1, "job_number": 1, "status": 1, "items.roll_id": 1, "items.status": 1,
-             "items.resolution": 1, "items.conflict": 1}):
-        for it in j.get("items") or []:
-            if open_item(it, j.get("status")):
-                antre.setdefault(it.get("roll_id"), j.get("job_number") or j["id"])
+    antre = await open_text_reprints([r["id"] for r in calon])
     ids = set()
     for r in calon:
         mv = r.get("active_movement") or {}
@@ -882,6 +892,10 @@ async def preview_retag(roll_ids: List[str], scope_ids: List[str],
     return out
 
 
+#: batas teknis pindai roll untuk daftar ganti tag (tautan basi disaring sesudah kueri) — bukan aturan bisnis
+RETAG_SCAN_MAX = 5000
+
+
 async def retag_candidates(scope_ids: List[str], warehouse_filter: Any = None, q: str = "",
                            limit: int = 500) -> Dict[str, Any]:
     """KODE Task 8 (pengendali 22 Des) — daftar "Ganti tag (EPC baru)": roll stok fisik yang PUNYA tag RFID hidup (active /
@@ -902,14 +916,30 @@ async def retag_candidates(scope_ids: List[str], warehouse_filter: Any = None, q
         pids = [p["id"] async for p in db.products.find(
             {"$or": [{"name": rx}, {"sku": rx}, {"template_name": rx}, {"kode_lama": rx}]}, {"_id": 0, "id": 1}).limit(5000)]
         query["$or"] = [{"product_id": {"$in": pids}}, {"roll_no": rx}, {"lot": rx}, {"dye_lot": rx}, {"supplier_lot": rx}]
-    rolls = await db.inventory_rolls.find(query, {"_id": 0}).sort("roll_no", 1).limit(lim + 1).to_list(lim + 1)
-    truncated = len(rolls) > lim
+    # Tinjauan Task 8 — tautan basi (tag tidak hidup) bukan "punya tag": disaring per halaman SEBELUM batas, jadi
+    # `truncated` berarti memang ada roll bertag hidup lain di luar daftar (pindai dibatasi `RETAG_SCAN_MAX`).
+    rolls: List[Dict[str, Any]] = []
+    tags: Dict[str, Dict[str, Any]] = {}
+    skip, scan_more = 0, False
+    while len(rolls) <= lim:
+        page = await db.inventory_rolls.find(query, {"_id": 0}).sort([("roll_no", 1), ("id", 1)]) \
+            .skip(skip).limit(lim + 1).to_list(lim + 1)
+        skip += len(page)
+        if page:
+            live = {t["id"]: t async for t in db.rfid_tags.find(
+                {"id": {"$in": [r["rfid_tag_id"] for r in page]}, "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)}},
+                {"_id": 0, "id": 1, "epc": 1, "status": 1})}
+            tags.update(live)
+            rolls += [r for r in page if r.get("rfid_tag_id") in live]
+        if len(page) < lim + 1:
+            break
+        if skip >= RETAG_SCAN_MAX:
+            scan_more = True
+            break
+    truncated = len(rolls) > lim or scan_more
     rolls = rolls[:lim]
-    tags = {t["id"]: t async for t in db.rfid_tags.find(
-        {"id": {"$in": [r["rfid_tag_id"] for r in rolls]}, "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)}},
-        {"_id": 0, "id": 1, "epc": 1, "status": 1})} if rolls else {}
-    rolls = [r for r in rolls if r.get("rfid_tag_id") in tags]   # tautan basi (tag tidak hidup) bukan "punya tag"
     busy = await _busy_rolls([r["id"] for r in rolls]) if rolls else {}
+    teks = await open_text_reprints([r["id"] for r in rolls]) if rolls else {}
     prods, _pts = await rps.label_context(rolls) if rolls else ({}, {})
     whs = {w["id"]: w async for w in db.warehouses.find(
         {"id": {"$in": sorted({r.get("warehouse_id") for r in rolls if r.get("warehouse_id")})}},
@@ -920,6 +950,8 @@ async def retag_candidates(scope_ids: List[str], warehouse_filter: Any = None, q
         blocked = None
         if r["id"] in busy:
             blocked = {"code": "di_antrean", "reason": f"Masih di antrean / tinjauan cetak {busy[r['id']]}"}
+        elif r["id"] in teks:
+            blocked = {"code": "di_antrean", "reason": f"Label teks masih di antrean cetak ulang {teks[r['id']]}"}
         elif mv.get("id"):
             blocked = {"code": "bergerak", "reason": f"Sedang dalam perpindahan {mv.get('number') or mv['id']}"}
         wh = whs.get(r.get("warehouse_id")) or {}

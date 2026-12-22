@@ -1868,9 +1868,10 @@ async def retag_checks(rolls: List[Dict[str, Any]], scope_ids: List[str],
                        ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Pemeriksaan GANTI TAG per roll TANPA efek (dipakai pratinjau & `_ganti_tag_massal`), urutan masukan dipertahankan:
     cakupan PT & lokasi tugas → sedang dalam perpindahan → masih di antrean/tinjauan cetak (cek SAMA dengan `classify`,
-    M-4) → bukan stok fisik. → (roll lolos, baris ditolak)."""
-    from services.rfid_print_plan import _busy_rolls
+    M-4) → job cetak ulang TEKS lama yang masih terbuka → bukan stok fisik. → (roll lolos, baris ditolak)."""
+    from services.rfid_print_plan import _busy_rolls, open_text_reprints
     busy = await _busy_rolls([r["id"] for r in rolls]) if rolls else {}
+    teks = await open_text_reprints([r["id"] for r in rolls]) if rolls else {}   # job teks lama yang masih terbuka
     ok: List[Dict[str, Any]] = []
     rejected: List[Dict[str, Any]] = []
     for r in rolls:
@@ -1887,6 +1888,10 @@ async def retag_checks(rolls: List[Dict[str, Any]], scope_ids: List[str],
             rejected.append(_tolak_row(r, 409, "di_antrean", (
                 f"Tag roll ini masih dalam antrean/tinjauan cetak {busy[r['id']]} — selesaikan lewat Antrean Printer "
                 "(tindak lanjut) dulu.")))
+        elif r["id"] in teks:
+            rejected.append(_tolak_row(r, 409, "di_antrean", (
+                f"Label teks roll ini masih di antrean cetak ulang {teks[r['id']]} — selesaikan/batalkan job itu dulu "
+                "sebelum mengganti tag.")))
         elif r.get("status") not in rfid_service.PHYSICAL_STATUSES or (r.get("length_remaining") or 0) <= 0:
             rejected.append(_tolak_row(r, 400, "bukan_stok", "Roll tidak dalam kondisi fisik untuk di-tag"))
         else:
@@ -1897,18 +1902,35 @@ async def retag_checks(rolls: List[Dict[str, Any]], scope_ids: List[str],
 async def _pulihkan_tag_lama(roll_id: str, old: Dict[str, Any], verified_before: Optional[str], actor: str,
                              note: str = "Ganti tag gagal — tag lama dipulihkan") -> bool:
     """Kompensasi: tag lama yang baru dipensiunkan dipulihkan bila tag baru gagal dibuat (roll tidak boleh kehilangan
-    identitas). Tag dulu (CAS `retired`), lalu tautan roll (CAS roll tanpa tag) + bukti verifikasi tag lama (M-4)."""
+    identitas). Tinjauan Task 8 — urutan aman: tautan roll DULU (CAS: roll masih tanpa tag) + bukti verifikasi tag lama
+    (M-4), lalu tag (CAS `retired`). Roll yang sementara itu sudah memegang tag lain (permintaan lain menang, atau job
+    ganti tag sudah tersimpan) → tag lama TETAP pensiun + riwayat `retire_revert_skipped` — tidak pernah dua identitas hidup
+    untuk satu roll. → True bila dipulihkan."""
+    now = now_iso()
+    back = {"rfid_tag_id": old["id"], "rfid_epc": old.get("epc") or "", "tracking_mode": "rfid", "updated_at": now}
+    if verified_before == old["id"]:
+        back["journey.verified_tag_id"] = old["id"]
+    linked = await db.inventory_rolls.update_one({"id": roll_id, "rfid_tag_id": {"$in": [None, ""]}}, {"$set": back})
+    if not linked.modified_count:
+        holder = (await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "rfid_tag_id": 1}) or {}).get("rfid_tag_id")
+        await tag_event(roll_id, old["id"], old.get("epc"), "retire_revert_skipped", by=actor,
+                        note="Tag lama TIDAK dipulihkan — roll sudah memegang tag lain; tag lama tetap pensiun",
+                        extra={"current_tag_id": holder})
+        return False
     upd: Dict[str, Any] = {"$set": {"status": old["status"]},
                            "$unset": {"retired_at": "", "retire_reason": "", "retired_by": ""}}
     if "label_pending" in old:   # penanda "label belum dicetak" ikut kembali (dipadamkan `_retire_live_tag`)
         upd["$set"]["label_pending"] = old["label_pending"]
     restored = await db.rfid_tags.update_one({"id": old["id"], "status": "retired"}, upd)
-    if not restored.modified_count:
+    if not restored.modified_count:   # tag lama tidak lagi berstatus pensiun (tak terduga): tautan roll dilepas lagi
+        undo: Dict[str, Any] = {"$set": {"rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode",
+                                         "updated_at": now_iso()}}
+        if verified_before == old["id"]:
+            undo["$unset"] = {"journey.verified_tag_id": ""}
+        await db.inventory_rolls.update_one({"id": roll_id, "rfid_tag_id": old["id"]}, undo)
+        await tag_event(roll_id, old["id"], old.get("epc"), "retire_revert_skipped", by=actor,
+                        note="Tag lama TIDAK dipulihkan — status tag berubah di sela kompensasi")
         return False
-    back = {"rfid_tag_id": old["id"], "rfid_epc": old.get("epc") or "", "tracking_mode": "rfid", "updated_at": now_iso()}
-    if verified_before == old["id"]:
-        back["journey.verified_tag_id"] = old["id"]
-    await db.inventory_rolls.update_one({"id": roll_id, "rfid_tag_id": None}, {"$set": back})
     await tag_event(roll_id, old["id"], old.get("epc"), "retire_reverted", by=actor, note=note)
     return True
 
@@ -1944,28 +1966,31 @@ async def _ganti_tag_massal(roll_ids: List[str], scope_ids: List[str], actor: st
     full_note = f"{label}: {note.strip()}"[:500]
     old_of: Dict[str, Tuple[Dict[str, Any], Optional[str]]] = {}
     keep: List[Dict[str, Any]] = []
-    for r in ok:
-        old = await db.rfid_tags.find_one({"id": r.get("rfid_tag_id"),
-                                           "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)}}, {"_id": 0}) \
-            if r.get("rfid_tag_id") else None
-        if r.get("rfid_tag_id") and not old:   # M-4 — tautan tag basi (tag tidak hidup) dilepas; roll mendapat EPC baru
-            await db.inventory_rolls.update_one({"id": r["id"], "rfid_tag_id": r["rfid_tag_id"]}, {"$set": {
-                "rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode", "updated_at": now_iso()}})
-        if old:
-            if not await _retire_live_tag(old["id"], f"replaced:{reason_code}", actor, note=full_note):
-                rejected.append(_tolak_row(r, 409, "tag_berubah", "Tag lama baru saja berubah — muat ulang."))
-                continue
-            old_of[r["id"]] = (old, (r.get("journey") or {}).get("verified_tag_id"))
-        keep.append(r)
     job: Optional[Dict[str, Any]] = None
     replaced: List[Dict[str, Any]] = []
-    if keep:
-        try:
+    # Tinjauan Task 8 — pensiun tag lama DAN pembuatan job dalam satu blok kompensasi: galat apa pun di roll ke-k
+    # memulihkan roll 1…k-1 yang sudah dipensiunkan (dulu hanya galat `create_print_job`).
+    try:
+        for r in ok:
+            old = await db.rfid_tags.find_one({"id": r.get("rfid_tag_id"),
+                                               "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)}}, {"_id": 0}) \
+                if r.get("rfid_tag_id") else None
+            if r.get("rfid_tag_id") and not old:   # M-4 — tautan basi (tag tidak hidup) dilepas; roll mendapat EPC baru
+                await db.inventory_rolls.update_one({"id": r["id"], "rfid_tag_id": r["rfid_tag_id"]}, {"$set": {
+                    "rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode", "updated_at": now_iso()}})
+            if old:
+                if not await _retire_live_tag(old["id"], f"replaced:{reason_code}", actor, note=full_note):
+                    rejected.append(_tolak_row(r, 409, "tag_berubah", "Tag lama baru saja berubah — muat ulang."))
+                    continue
+                old_of[r["id"]] = (old, (r.get("journey") or {}).get("verified_tag_id"))
+            keep.append(r)
+        if keep:
             job = await create_print_job([r["id"] for r in keep], scope_ids, actor, source=source)
-        except Exception:
-            for rid, (old, vb) in old_of.items():
-                await _pulihkan_tag_lama(rid, old, vb, actor)
-            raise
+    except Exception:
+        for rid, (old, vb) in old_of.items():
+            await _pulihkan_tag_lama(rid, old, vb, actor)
+        raise
+    if job:
         items = {it["roll_id"]: it for it in job.get("items") or []}
         for s in job.get("skipped") or []:   # dilewati saat job dibuat (balapan): identitas lama kembali
             if s.get("roll_id") in items:

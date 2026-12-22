@@ -152,10 +152,12 @@ const KODE = [
 ];
 const UNTAGGED = [{ id: "u1", roll_no: "RL-001", product_id: "p1", sku: "LIL-01", product_name: "LILYSA", lot: "LOT 7",
   length_remaining: 52.5, unit: "yard", ...BMM }];
+const TAG_BIASA = { id: "t9", roll_no: "RL-009", product_id: "p1", sku: "LIL-01", product_name: "LILYSA", lot: "LOT 7",
+  length_remaining: 50, unit: "yard", print_state: "tag_belum_chip", ...BMM };
 function rute() {
   mockGet.mockImplementation((url) => {
     if (url === "/api/rfid/untagged-rolls") return ok({ rolls: UNTAGGED, total: UNTAGGED.length });
-    if (url === "/api/rfid/print-candidates") return ok({ rolls: KODE, truncated: false, limit: 500 });
+    if (url === "/api/rfid/print-candidates") return ok({ rolls: [...KODE, TAG_BIASA], truncated: false, limit: 500 });
     if (url === "/api/rfid/print-jobs") return ok({ jobs: [], total: 0 });
     return ok({});
   });
@@ -188,10 +190,17 @@ test("Cetak & Verifikasi: aksi massal 'Ganti tag (EPC baru)' memakai roll terpil
   await flush();
   expect($("print-rfid-retag-reason").value).toBe("kode_berubah");
   await click($("print-rfid-cancel"));
-  await click($("rfid-print-cand-u1").querySelector("input"));        // campur dengan roll biasa → alasan umum
+  await click($("rfid-print-cand-t9").querySelector("input"));        // + roll bertag biasa → alasan umum
   await click($("rfid-print-retag"));
   await flush();
   expect($("print-rfid-retag-reason").value).toBe("damaged");
+  await click($("print-rfid-cancel"));
+  // tinjauan Task 8 — roll TANPA tag tidak diganti tagnya (pakai "Cetak label RFID"): tombol mati + keterangan
+  await click($("rfid-print-cand-u1").querySelector("input"));
+  expect($("rfid-print-retag").disabled).toBe(true);
+  expect($("rfid-print-retag").getAttribute("title")).toContain("Cetak label RFID");
+  expect($("rfid-print-retag-untagged").textContent).toContain("1 belum bertag");
+  expect($("rfid-print-create").disabled).toBe(false);
 });
 
 test("tanpa izin persetujuan gudang (wms.approve) tombol 'Ganti tag (EPC baru)' tidak tampil", async () => {
