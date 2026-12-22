@@ -33,8 +33,10 @@ from services.epc import canonical_epc, display_epc
 from services.zpl_text import zpl_field
 
 TEMPLATE_ID = "rfid_70x22"
-TEMPLATE_VERSION = 6   # … 4: ^LS, ekor grade, presisi kg · 5 (PRN-LABEL3): angka besar kanan bawah, LOT persis, asal
+TEMPLATE_VERSION = 7   # … 4: ^LS, ekor grade, presisi kg · 5 (PRN-LABEL3): angka besar kanan bawah, LOT persis, asal
 #                        · 6 (KODE Task 7, P-12): grade lewat akhiran kode — "Grade …" hanya bila kode tidak membawanya
+#                        · 7 (pemilik 22 Des "lokal hanya di kode saja"): LOKAL/IMPOR tidak dicetak bila kode membawa asal;
+#                          kode format baru: kode lama TIDAK dicetak — baris kode "PT · <kode baru utuh>"
 BASE_DPI = 203
 
 DEFAULT_PROFILE: Dict[str, Any] = {
@@ -314,6 +316,13 @@ def grade_tertulis(snapshot: Dict[str, Any]) -> str:
     return "" if kode == g else g
 
 
+def kode_baru(sku: Any) -> bool:
+    """Kode produk format baru (`kode_produk_service.urai_kode`)? Kode baru membawa PT/kategori/asal/pemasok/warna/grade
+    sendiri dan unik lintas PT — label tidak mencetak kode lama, asal, atau grade terpisah (pemilik 22 Des)."""
+    from services.kode_produk_service import urai_kode
+    return bool(urai_kode(_c(sku).upper()))
+
+
 def ekor_kode(sku: Any) -> str:
     """Ekor kode varian format baru yang membawa nomor warna + grade ("-002-B"; grade A: "-002"); kode lain → ""."""
     from services.kode_produk_service import urai_kode
@@ -349,6 +358,15 @@ def kode_tercetak_utuh(sku: Any, teks: str) -> bool:
     return bool(ekor) and _c(teks).endswith(ekor)
 
 
+def asal_tercetak(sku: Any, teks: str) -> bool:
+    """Pemilik 22 Des ("lokal hanya di kode saja, jangan ada di printnya") — kode format baru membawa asal (segmen L/I):
+    asal terbaca di label bila teks kode yang tercetak memuat kode artikel sampai segmen asal (`KF-WV26000001-L`, juga
+    sesudah `potong_kode`). Kode format lama tidak membawa asal → False (teks LOKAL/IMPORT tetap dicetak)."""
+    from services.kode_produk_service import urai_kode
+    d = urai_kode(_c(sku).upper())
+    return bool(d) and f"{d['pt']}-{d['kat']}{d['yy']}{d['urut']}-{d['asal']}" in teks
+
+
 def grade_tampil(c: Dict[str, Any], kode_teks: str) -> str:
     """Grade yang ditulis terpisah di label: `grade_tertulis`, KECUALI kode yang membawa grade itu tidak terbaca di baris
     kode yang tercetak (tidak dicetak — mis. QR "PT · kode lama" — atau terpotong tanpa ekor grade) → grade roll non-A
@@ -372,6 +390,8 @@ def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
         warna = " ".join(x for x in (_c(snapshot.get("color_code")), _c(snapshot.get("color")) or "-") if x)
         color = f"Warna {warna}"
     pt, legacy = _c(snapshot.get("pt_code")), _c(snapshot.get("legacy_sku"))
+    if kode_baru(sku):   # pemilik 22 Des — kode format baru (unik lintas PT): kode lama TIDAK dicetak
+        legacy = ""
     lead = [x for x in ((pt, legacy) if pt else ()) if x]   # kode lama hanya unik per PT → hanya bersama kode PT
     lot_text = _c(snapshot.get("lot_text")) or lot_text_of(snapshot.get("lot"))
     return {
@@ -440,7 +460,8 @@ def _codes_line(c: Dict[str, Any], width: float, size: Tuple[int, int]) -> Dict[
 
 def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = True) -> Dict[str, Any]:
     """Tata letak label (dot) — dasar 203 dpi, diskalakan untuk 300 dpi. Kolom teks di kanan QR:
-    (1) nama + design … ASAL rata kanan, (2) warna … grade rata kanan, (3) PT · kode lama · SKU, (4) Roll/Karung,
+    (1) nama + design … ASAL rata kanan (hanya bila kode tidak membawa asal), (2) warna … grade rata kanan (hanya bila
+    kode tidak membawa grade), (3) PT · kode lama · SKU, (4) Roll/Karung,
     (5) LOT persis, (6) EPC ekor; angka panjang/berat BESAR rata kanan di kanan bawah (baris 5–6 kiri dibatasi lebarnya).
     Elemen rata kanan (`align: right`, `block_w`) dirender `^FB<block_w>,1,0,R,0` — pratinjau memakai tepi kanan sama."""
     W, H = label_dims(profile)
@@ -483,8 +504,11 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
     # Angka besar: lebar disisakan untuk teks EPC (14 huruf) di kirinya; tinggi menyusut bila tidak muat.
     epc_sz = sizes("epc")[0]
     big_room = tw - _est(EPC_SAMPLE, epc_sz[1]) - gap
-    # KODE Task 7 — grade terpisah hanya bila kode yang tercetak (baris 3) tidak membawanya (`grade_tampil`)
-    grade = grade_tampil(c, _codes_line(c, tw, sizes("codes")[-1])["text"] if c["codes"] else "")
+    # KODE Task 7 — grade terpisah hanya bila kode yang tercetak (baris 3) tidak membawanya (`grade_tampil`); asal
+    # (LOKAL/IMPORT, kanan baris 1) hanya bila kode yang tercetak tidak membawanya (`asal_tercetak`) — ruang dipakai judul
+    kode_teks = _codes_line(c, tw, sizes("codes")[-1])["text"] if c["codes"] else ""
+    grade = grade_tampil(c, kode_teks)
+    asal = "" if asal_tercetak(c["sku"], kode_teks) else c["origin"]
     rows: List[Tuple[str, str]] = [("title", c["title"]), ("color", c["color"]), ("codes", c["codes"]),
                                    ("roll_no", f"{c['kata']} {c['roll_no']}".strip()),
                                    ("lot", c["lot_text"]),
@@ -498,7 +522,7 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
             continue
         sz = sizes(role)
         if role == "title":
-            ow = put_right("origin", c["origin"], y, sz[-1][0], sz[-1][1]) + gap * 2 if c["origin"] else 0
+            ow = put_right("origin", asal, y, sz[-1][0], sz[-1][1]) + gap * 2 if asal else 0
             put("title", fit_line(text, tw - ow, sz, _GLYPH), x0, y, tw - ow)
         elif role == "color":
             gw = put_right("grade", f"Grade {grade}", y, sz[-1][0], sz[-1][1]) + gap * 2 if grade else 0
@@ -658,4 +682,5 @@ def dot_budget(profile: Dict[str, Any]) -> Dict[str, Any]:
 __all__ = ["DEFAULT_PROFILE", "normalize_profile", "profile_key", "layout", "render_zpl", "payload_sha256",
            "expected_responses", "sample_snapshot", "dot_budget", "label_dims", "fit_line", "cut_middle",
            "cut_end", "format_qty_id", "strip_rfid", "LABEL_V", "SEP", "qty_big_text", "origin_text", "lot_text_of",
-           "unit_short", "text_box", "grade_tertulis", "grade_tampil", "potong_kode", "fit_kode", "ekor_kode"]
+           "unit_short", "text_box", "grade_tertulis", "grade_tampil", "potong_kode", "fit_kode", "ekor_kode",
+           "asal_tercetak", "kode_baru"]
