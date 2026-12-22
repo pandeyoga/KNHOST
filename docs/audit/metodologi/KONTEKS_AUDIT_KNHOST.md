@@ -78,6 +78,47 @@ Belum ada metode dari pemilik. Usulan ini menunggu prompt lanjutan.
 4. Pengukuran otomatis, seperti alat ukur kartu katalog HP pada audit uji jalan Sales: overflow per elemen, axe-core, dan tangkapan per layar.
 5. Keluaran dengan pola sama: temuan ber-ID, bukti, akar masalah (komponen bersama vs layar), peta jalan perbaikan.
 
+## Masukan UI dari pemilik (antrean perbaikan)
+
+Masukan pemilik dicatat di sini apa adanya, lalu menjadi temuan pertama audit UI. **Belum ada yang dikerjakan.**
+Perbaikan dijalankan sesudah konteks lengkap. Letak kode dibaca di `origin/main` `302c3e9f`.
+
+### UI-P01 · Kartu ringkasan angka (stat/KPI) tidak seragam
+
+**Masukan pemilik, 22 Des:**
+
+> kosinstensi cards lihat ada yang seperti ini ini tidak konsisten gayanya. saya lebih perfer yang pertama perbaiki
+
+**Acuan (gaya pertama):** `masukan-ui/UI-P01a_kartu-gaya-acuan.png`, layar RFID › Lokasi.
+- Ikon di kotak kecil berwarna lembut sesuai makna.
+- Label dalam huruf biasa, abu.
+- Angka besar di bawah label.
+- Komponen: `Stat` di `frontend/src/features/rfid/rfidShared.jsx:40`.
+
+**Gaya lain:** `masukan-ui/UI-P01b_kartu-gaya-lain.png`, ringkasan Stok (Total Stok Fisik, Tersedia, Dipesan, Stok Rendah).
+- Ikon polos tanpa latar.
+- Label HURUF BESAR.
+- Komponen: `frontend/src/features/wms/inventory/InventorySummaryCards.jsx:30`, yang memakai kelas `.metric-card`. Huruf besar berasal dari `text-transform: uppercase` di `frontend/src/styles/components.css:219`.
+
+**Luas masalah:**
+- **12 berkas** memakai kelas `.metric-card`.
+- **19 berkas** membuat komponen kartu angka sendiri (`Stat`, `StatCard`, `KPICard`, `KpiCard`, `SummaryCard`, `MetricCard`):
+  - `components/`: `CoreWidgets.jsx`, `ProductQuickView.jsx`;
+  - `features/home/`: `AdminHome.jsx`, `SalesHome.jsx`;
+  - `features/hr/`: `EmployeesView.jsx`, `HrAnalyticsView.jsx`, `PayrollRunsView.jsx`, `VisitsView.jsx`;
+  - `features/logistics/`: `FleetPanel.jsx`, `HistoryPanel.jsx`;
+  - `features/purchasing/`: `CashManagementView.jsx`, `LandedCostView.jsx`;
+  - lainnya: `features/admin/scheduler/SchedulerPolicy.jsx`, `features/finance/financeShared.jsx`, `features/inventory/StockAnalyticsView.jsx`, `features/manager/ManagerDashboard.jsx`, `features/marketing/Campaigns.jsx`, `features/rfid/rfidShared.jsx`, `features/wms/grn/GrnModePanel.jsx`.
+
+**Akar masalah:** tidak ada satu komponen kartu angka bersama yang diwajibkan. Setiap fitur membuat versinya sendiri, dan kelas CSS lama `.metric-card` hidup berdampingan dengan komponen-komponen baru.
+
+**Arah perbaikan (usulan):**
+1. Buat satu komponen bersama `StatCard` dengan gaya acuan.
+2. Komponen itu harus mendukung nilai multi-satuan (kg + yard), petunjuk kecil di bawah angka, keadaan memuat, dan keadaan nol.
+3. Ganti semua pemakaian `.metric-card` dan ke-19 komponen lokal dengan komponen itu.
+4. Tambahkan aturannya ke `docs/blueprint/04_POLA_UI.md`.
+5. Pasang pemeriksaan otomatis yang menolak definisi kartu angka baru di luar komponen bersama.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
