@@ -176,8 +176,9 @@ async def _isian_kode_baris(row: Dict[str, str], prod: Dict[str, Any], ctx) -> D
     sid = ""
     sup_raw = (row.get("pemasok") or "").strip()
     if sup_raw:
-        sup = await db.suppliers.find_one({"$or": [{"id": sup_raw}, {"code": sup_raw}, {"kode_singkat": sup_raw.upper()}]},
-                                          {"_id": 0, "id": 1})
+        # P-10 — kode singkat bersama salinan pemasok grup → satu pemasok (salinan di buku PT pendaftar bila ada).
+        from services.kode_produk_service import pemasok_dari_isian
+        sup = await pemasok_dari_isian(sup_raw, pt)
         if not sup:
             raise ValueError(f"Pemasok “{sup_raw}” tidak ditemukan (isi kode singkat pemasok, mis. ABC, atau kode SUP-…).")
         sid = sup["id"]

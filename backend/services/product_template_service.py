@@ -471,10 +471,13 @@ async def _template_filters(f: Dict[str, Any]) -> Dict[str, Any]:
     if f.get("lifecycle") in ("active", "inactive"):
         sku_q["status"] = f["lifecycle"]
     if f.get("supplier_id"):
-        sup = await db.suppliers.find_one({"id": f["supplier_id"]}, {"_id": 0, "name": 1}) or {}
+        sup = await db.suppliers.find_one({"id": f["supplier_id"]}, {"_id": 0, "id": 1, "name": 1,
+                                                                    "group_entity_id": 1}) or {}
         pids = await db.supplier_items.distinct("product_id", {"supplier_id": f["supplier_id"]})
+        # KODE — induk tertaut master pemasok; P-10: salinan pemasok grup mana pun dari PT mitra yang sama = pemasok sama
+        sids = [s["id"] for s in await kps.salinan_identitas(kps.identitas_pemasok(sup))] if sup else []
         ors = [{"id": {"$in": await db.products.distinct("template_id", {"id": {"$in": pids}})}},
-               {"supplier_id": f["supplier_id"]}]   # KODE — induk tertaut master pemasok
+               {"supplier_id": {"$in": sorted(set(sids) | {f["supplier_id"]})}}]
         if sup.get("name"):
             ors.append({"supplier": {"$regex": re.escape(sup["name"]), "$options": "i"}})
         clauses.append({"$or": ors})

@@ -17,6 +17,17 @@ pemasok berbeda menjadi artikel berbeda (fondasi proyek 2: satu etalase di POS, 
 | P-5 | Produk lama **diganti** ke format baru. |
 | P-6 | Usulan disetujui ("ya setuju"): akhiran warna urut per artikel; grade tidak di kode artikel; kode tidak berubah sesudah dibuat. |
 
+### 2.1 Keputusan pemilik lanjutan (22 Des, sesudah rancangan)
+| # | Keputusan | Penerapan |
+|---|---|---|
+| P-7 | Harga grade B/BS berbeda dari A → R-1 (grade A tanpa akhiran, grade lain berakhiran) **dikonfirmasi**. | Tetap (Task 0–1). |
+| P-8 | R-10 dikonfirmasi — label roll kode lengkap; dokumen pelanggan (penawaran/SO/SJ/faktur) kode tersamar seperti tampilan sales. | Tetap (Task 2). |
+| P-9 | Produk demo/uji di produksi (`DMO-…`, "test1" `RND-SPEC-00001`) boleh dihapus — dikerjakan saat jalan produksi dengan daftar pasti dan backup; cara: arsip/nonaktif (bukan hapus permanen). Alat ganti kode harus MELEWATI induk/produk yang sudah diarsip/nonaktif. | R-16 (Task 6). Pengarsipan data demo sendiri = langkah jalan produksi (STOP & ASK, daftar pasti + backup). |
+| P-10 | Salinan pemasok perusahaan grup memakai SATU kode singkat bersama. | R-15 (Task 6). |
+| P-11 | Barang hasil makloon: segmen pemasok kode artikel = **mitra makloon langkah terakhir** rantai (bukan PT sendiri). "Untuk makloon ya kode makloon terakhir saja." | R-7 diperbarui, R-17. |
+| P-12 | Di tag/label grade hanya lewat akhiran kode, tanpa tulisan "Grade" terpisah. | Task 7. |
+| P-13 | Ganti grade roll = roll pindah ke varian grade itu (dibuat bila belum ada), harga ikut varian, label dicetak ulang. | Task 7. |
+
 ## 3. Keadaan sekarang (cek kode HEAD `b35c9997` + data produksi 22 Des, baca saja)
 - Produksi: 45 induk (`product_templates`), 295 produk (`products`), 18 produk punya roll. 30 induk dari impor master
   berformat `KN{WVN|KNT|PRT}NNNN` dengan sumbu varian **origin, color, grade, customer, lot**
@@ -115,7 +126,7 @@ menampilkan kode baru.
 ### 6.2 Keputusan pelaksana dari builder check (22 Des) — mengalahkan teks di atas bila bertentangan
 | # | Ruling | Alasan / biaya bila salah |
 |---|---|---|
-| R-7 | Artikel tanpa pemasok luar (produksi sendiri/makloon/R&D) memakai **pemasok milik PT sendiri** (rekaman pemasok PT, mis. "Kanda Fabric", dengan kode singkatnya). Semua baris migrasi ber-pemasok "Internal" ditandai masalah sampai pemasoknya diisi di Excel rencana. | Data pemasok per artikel memang belum ada; pemilik/admin mengisinya sekali. |
+| R-7 | *(diperbarui 22 Des — P-10, P-11)* Barang buatan sendiri **tanpa makloon** (produksi sendiri/R&D) memakai **salinan pemasok PT pendaftar sendiri** — baris pemasok grup PT itu (mis. "Kanda Fabric"; PT tidak punya baris pemasok untuk dirinya sendiri, jadi salinannya ada di buku PT lain) dengan **kode singkat bersama** (R-15). Barang **hasil makloon** memakai **mitra makloon langkah terakhir** rantai (P-11, R-17). Semua baris migrasi ber-pemasok "Internal" ditandai masalah sampai pemasoknya diisi di Excel rencana. | Data pemasok per artikel memang belum ada; pemilik/admin mengisinya sekali. |
 | R-8 | Format berlaku untuk **semua artikel biasa** (semua tahap: benang/greige/jadi); kategori yang membedakan. | Satu aturan; tahap tidak perlu format lain. |
 | R-9 | Pembelian: PO/GRN baris yang pemasoknya beda dari pemasok artikel → **peringatan**, bukan blokir. Migrasi: satu pemasok per artikel (roll lama tidak dipecah). | Mode adaptasi belum memakai PO; blokir bisa menyusul. |
 | R-10 | **Label roll** mencetak kode lengkap (gudang perlu membedakan pemasok). **Dokumen untuk pelanggan** (penawaran/SO/SJ/faktur PDF) mencetak kode tersamar seperti tampilan sales (asal & pemasok disamarkan). | P-4: pemasok tidak untuk sales/pelanggan. Perlu konfirmasi pemilik. |
@@ -123,6 +134,13 @@ menampilkan kode baru.
 | R-12 | Persetujuan R&D **wajib** memilih/membuat induk (PT, kategori, asal, pemasok) → kode baru; awalan `RND-` tidak dipakai lagi untuk produk biasa. | Satu pintu kode; kode tak berubah sesudah dibuat. |
 | R-13 | Ganti kode di tempat **tidak** diblokir dokumen terbuka; rencana menampilkan dokumen terbuka per produk sebagai info (dokumen lama tetap mencetak teks kode lama). | product_id tetap → dokumen tetap tertaut. |
 | R-14 | Induk baru hanya boleh sumbu **warna** dan **grade**. Grade "A" tanpa akhiran; grade lain memakai labelnya apa adanya (`-A1`, `-B`, `-BS`). | Sumbu lain (lebar, customer, lot) membuat kode varian bentrok. |
+
+### 6.3 Keputusan pelaksana sesudah keputusan pemilik lanjutan (22 Des)
+| # | Ruling | Alasan / biaya bila salah |
+|---|---|---|
+| R-15 | **Identitas pemasok** (P-10) = `grp:<id PT mitra>` untuk baris pemasok grup (`partner_kind = entity` / `group_entity_id`; satu baris per PT tuan rumah, `sup_grp_<tuan>_<mitra>`), selain itu id baris pemasok. Kode singkat unik **per identitas**: salinan beridentitas sama berkode sama, identitas lain → 409; keunikan atomik lewat klaim `klaim_kode_pemasok` (`_id` = kode) menggantikan indeks unik per baris `uq_kode_singkat`. Mengisi/mengubah kode di satu salinan → semua salinan ikut; salinan baru dari sinkron pemasok grup mewarisi kodenya; kunci sesudah dipakai berlaku per identitas. Di layar Pemasok, baris grup hanya bisa diubah kode singkatnya. Pembanding pemasok R-9 membandingkan identitas, bukan id baris. Alat ganti kode: kode singkat bersama / nama sama = satu pemasok (wakil: salinan di buku PT pendaftar bila ada, selain itu id terkecil). | Satu PT mitra = satu pemasok bagi kode produk. Biaya bila salah: kecil — kode tetap unik per identitas. |
+| R-16 | Alat ganti kode (rencana & terapkan) **melewati** induk yang diarsip, induk yang **semua** variannya nonaktif (induk ber-SKU tidak bisa diarsip), dan varian yang dinonaktifkan/dihapus-lunak (`status` archived/inactive/deleted, `archived`, `active`/`is_active: false`, `deleted_at`); dihitung `nonaktif_dilewati` / `varian_nonaktif_dilewati`. Induk/varian yang sudah disentuh alat (berhenti di tengah) tetap dituntaskan. | P-9. Biaya bila salah: varian nonaktif tetap berkode lama (bisa diganti sesudah diaktifkan lagi). |
+| R-17 | *(P-11)* Order makloon (buat/ubah & terima hasil langkah terakhir): induk produk hasil langkah terakhir berkode baru dan pemasoknya ≠ mitra langkah terakhir → **peringatan** `PEMASOK_MAKLOON_BEDA` (tidak memblokir, pola R-9; tersembunyi dari peran tanpa visibilitas `supplier`). Rencana ganti kode mengusulkan pemasok = mitra langkah terakhir order makloon selesai/diterima terakhir untuk produk itu (keterangan "usulan dari order makloon MKO-…"; beberapa mitra berbeda → info). **Belum diterapkan:** mitra makloon tercatat di master `makloons` (`mak_…`), bukan baris `suppliers`, dan tidak punya kode singkat — cara mitra makloon menjadi pemasok artikel (segmen kode) perlu diputuskan dulu. | Biaya bila salah: admin mengoreksi usulan di Excel. |
 
 ## 7. Uji & penyerahan
 Uji hemat (`docs/blueprint/03_LINGKUNGAN_UJI.md` §6): tests_mem per bagian; Mongo asli untuk urutan atomik (2 pembuat

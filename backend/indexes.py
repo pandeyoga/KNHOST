@@ -1513,7 +1513,10 @@ KODE_INDEXES: List[Dict[str, Any]] = [
      "partial": {"kode_produk": {"$type": "string", "$gt": ""}}},
     {"collection": "product_categories", "name": "uq_kode2", "keys": [("kode2", A)], "unique": True,
      "partial": {"kode2": {"$type": "string", "$gt": ""}}},
-    {"collection": "suppliers", "name": "uq_kode_singkat", "keys": [("kode_singkat", A)], "unique": True,
+    # P-10 — kode singkat pemasok unik PER IDENTITAS (salinan pemasok grup satu PT mitra berkode SAMA): keunikan lewat klaim
+    # `klaim_kode_pemasok` (`_id` = kode, `kode_produk_service.klaim_kode_pemasok`). Indeks unik lama per baris
+    # `uq_kode_singkat` dibuang migrasi start (`migrasi_kode_pemasok_grup`); indeks ini hanya untuk pencarian.
+    {"collection": "suppliers", "name": "ix_kode_singkat", "keys": [("kode_singkat", A)],
      "partial": {"kode_singkat": {"$type": "string", "$gt": ""}}},
     # Task 4 — kode lama produk yang diganti kodenya (alat ganti kode, disimpan HURUF BESAR): satu kode lama hanya milik
     # satu produk (multikey; parsial = hanya larik berisi teks, produk tanpa kode lama / larik kosong tidak diindeks).
