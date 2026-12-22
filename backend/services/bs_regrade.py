@@ -165,6 +165,11 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
         kode = "" if rid in selesai else _tolak(rolls[rid], hasil)
         if kode:
             raise _galat(409, kode, _nomor(rolls[rid]))
+    if hasil == "roll":   # KODE Task 7 (P-13) — roll berkode-grade pindah ke varian `…-BS`: varian nonaktif → 409 di sini
+        from services import grade_variant_service as gvs
+        for rid in ids:
+            if rid not in selesai:
+                await gvs.periksa(rolls[rid], "BS")
     sumber, pct = ("kiloan", 0.0) if hasil == "karung" else ("regrade", None)
     wid = ""
     if hasil == "karung":

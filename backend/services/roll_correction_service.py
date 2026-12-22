@@ -16,10 +16,13 @@ Per field — semua lewat jalur baku yang sudah ada (tidak ada penulis/rumus ked
                  tingkat lot membelahnya −L lot asal / +L lot tujuan; tingkat produk tetap 0). Qty & lot dalam satu
                  permintaan: lot DULU, lalu mutasi qty di lot BARU.
   * grade        `grade_service.set_roll_grade` (riwayat grade, sumber `roll_correction`); turun ke BS mengikuti aturan
-                 nilai yang ada — kecuali mode adaptasi (tanpa jurnal).
+                 nilai yang ada — kecuali mode adaptasi (tanpa jurnal). KODE Task 7 (P-13): produk yang kodenya membawa
+                 grade → roll PINDAH ke varian grade itu (`grade_variant_service`; diperiksa sebelum tulisan pertama:
+                 varian nonaktif / belum ada → 409); hasil `varian` + `message` menyebut kode baru & label cetak ulang.
   * bin_id       `location_service.place_roll` (aturan bin, kapasitas, zona beku) → mutasi `putaway` asal → tujuan (B-7).
   * note         catatan roll (`note`).
-Produk/SKU tidak bisa diubah (K-OPN-06). Ditolak: roll dicadangkan/dialokasikan (pesan menyebut nomor dokumennya),
+Produk/SKU tidak bisa diubah langsung (K-OPN-06) — hanya ikut grade (P-13, di atas). Ditolak: roll
+dicadangkan/dialokasikan (pesan menyebut nomor dokumennya),
 sedang dipindah, status bukan stok fisik di gudang, zona beku, periode buku tertutup.
 """
 from __future__ import annotations
@@ -272,6 +275,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     """Ubah data satu roll → `{roll, applied: [field], label_outdated, movement_ids, number, journal_id, adaptasi}`.
     Cakupan PT/gudang diperiksa pemanggil (router ERP / konteks handheld)."""
     from services import adaptasi_service, grade_service
+    from services import grade_variant_service as gvs
     from services import registration_freeze as rfz
     from services import rfid_print_service as rps
     from services.book_date import periksa_periode_dokumen_409
@@ -291,6 +295,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
     if not roll:
         raise _galat(404, "ROLL_NOT_FOUND", "Roll tidak ditemukan.")
+    roll = await gvs.lanjutkan(roll)   # KODE Task 7 — pindah varian grade sebelumnya yang terhenti diteruskan dulu
     if not _sama_expected(roll, exp):
         raise galat_berubah(roll)
     await _periksa_roll(roll)
@@ -306,6 +311,8 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     baru = await _rapikan(roll, changes)
     # PERIKSA semua isian sebelum tulisan pertama (tidak ada perubahan setengah karena aturan yang bisa diperiksa dulu)
     await rfz.assert_movable(action="ubah data roll", roll=roll, to_bin_id=baru.get("bin_id") or "")
+    if "grade" in baru:   # KODE Task 7 (P-13) — grade memindah varian: varian nonaktif / belum ada → 409 di sini
+        await gvs.periksa(roll, baru["grade"])
     rak = await _periksa_rak(await _proyeksi_lot(roll, baru), baru["bin_id"], actor) if "bin_id" in baru else None
     owner = roll.get("owner_entity_id") or ""
     await periksa_periode_dokumen_409(owner, None, jenis="koreksi roll")
@@ -335,6 +342,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     applied: List[str] = []
     movement_ids: List[str] = []
     journal_id = None
+    varian: Optional[Dict[str, Any]] = None
     galat: Optional[BaseException] = None
     cas = _cas(kunci, cor_id)
     try:
@@ -357,12 +365,16 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
             cur = hasil["roll"]
         if "grade" in baru:
             try:   # CAS: kunci koreksi + grade yang dilihat — tidak menimpa regrade QC yang terjadi bersamaan
-                await grade_service.set_roll_grade(
+                varian = (await grade_service.set_roll_grade(
                     roll_id, baru["grade"], source="roll_correction", reason=reason, actor=actor,
                     extra={"correction_id": cor_id, "number": src["number"]}, bs_tanpa_jurnal=adaptasi,
-                    cas={**cas, "grade": _cocok(roll.get("grade"))})
+                    cas={**cas, "grade": _cocok(roll.get("grade"))})).get("varian")
             except grade_service.GradeChanged as exc:
                 raise adj.RollChanged(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})) from exc
+            except HTTPException as exc:   # grade & varian tersimpan, langkah lanjutannya tertunda → tercatat berlaku
+                if isinstance(exc.detail, dict) and exc.detail.get("code") == "VARIAN_GRADE_TERTUNDA":
+                    applied.append("grade")
+                raise
             applied.append("grade")
         if "bin_id" in baru:
             cur = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
@@ -392,6 +404,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     dok = await db[KOLEKSI].find_one_and_update(
         {"id": cor_id}, {"$set": {"status": status, "applied": applied, "movement_ids": movement_ids,
                                   "after": bentuk(akhir), "label_outdated": bool(hist.get("label_outdated")),
+                                  **({"varian": varian} if varian else {}),
                                   **({"error": pesan} if pesan else {}), "updated_at": now_iso()}},
         projection={"_id": 0, "gl_status": 1}, return_document=True) or {}
     from dependencies import audit   # jejak SELALU ditulis, juga bila sebagian gagal
@@ -400,7 +413,8 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
                  "source": source, "error": pesan,
                  "before": {k: bentuk(roll).get(k) for k in ("length_remaining", "lot", "grade", "bin_code", "note")},
                  "after": {k: bentuk(akhir).get(k) for k in ("length_remaining", "lot", "grade", "bin_code", "note")},
-                 "adaptasi": adaptasi, "journal_id": journal_id, "movement_ids": movement_ids}, reason=reason)
+                 "adaptasi": adaptasi, "journal_id": journal_id, "movement_ids": movement_ids,
+                 **({"varian": varian} if varian else {})}, reason=reason)
     if galat is not None:
         jejak = {"correction_id": cor_id, "number": src["number"], "status": status, "applied": applied,
                  "label_outdated": bool(hist.get("label_outdated"))}
@@ -422,4 +436,4 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     return {"roll": safe_doc(bentuk(akhir)), "applied": applied, "label_outdated": bool(hist.get("label_outdated")),
             "label_outdated_fields": hist.get("label_outdated_fields") or [], "movement_ids": movement_ids,
             "id": cor_id, "number": src["number"], "journal_id": journal_id, "gl_status": dok.get("gl_status") or "",
-            "adaptasi": adaptasi}
+            "adaptasi": adaptasi, "varian": varian, "message": (varian or {}).get("pesan") or ""}

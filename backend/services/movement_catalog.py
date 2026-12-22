@@ -81,6 +81,9 @@ MOVEMENT_TYPES: Dict[str, Dict[str, Any]] = {
     "cycle_count_write_off": _j("Opname: Roll Dihapus", K),
     "cycle_count_relocation": _j("Opname: Pindah Lokasi", P),
     "roll_correction": _j("Koreksi Data Roll", None),                     # ADAPTASI (±/0)
+    # KODE Task 7 (P-13) — ganti grade roll = pindah varian: SEPASANG baris (−qty produk lama, +qty produk baru, id
+    # `mov_<op>_keluar|masuk`); barang tidak bergerak, saldo PER PRODUK yang berpindah (pola alih kepemilikan).
+    "ganti_varian_grade": _j("Ganti Varian Grade", None),
     # ── QC & mutu (status di dalam gudang) ────────────────────────────────────────────────────────────────────
     "qc_accept": _j("Diterima QC", N),
     "qc_reject_damaged": _j("Ditolak QC (Rusak)", N),

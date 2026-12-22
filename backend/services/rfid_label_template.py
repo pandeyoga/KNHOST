@@ -15,6 +15,12 @@ PRN-ERP (18 Des 2026, permintaan pemilik) — teks yang terlalu panjang TIDAK la
 bertahap sampai batas terbaca (judul ±h20/w16 dot @203 dpi, diskalakan untuk 300 dpi), dan bila masih terlalu panjang
 yang dipotong BAGIAN TENGAH ("..", ASCII) supaya ekor (warna + grade) tetap tercetak. Jumlah memakai koma desimal
 Indonesia ("52,5 yard").
+
+KODE Task 7 (pemilik 22 Des, P-12) — grade hanya tampil lewat AKHIRAN KODE (`KF-WV26000001-L-ABC-002-B`): tulisan
+"Grade …" terpisah tidak dicetak bila kode produk membawa grade roll itu (`grade_tertulis`); grade A tidak pernah ditulis.
+Hanya produk yang kodenya tidak membawa grade (khusus / tanpa sumbu grade) — atau kode yang membawa grade LAIN dari roll
+(mis. roll menunggu keputusan QC) — yang tetap menulis grade non-A. Ruang kanan baris warna yang dibebaskan dipakai
+teks warna (baris itu memakai lebar penuh; baris tanpa warna & tanpa grade dilewati, tidak ada baris kosong).
 """
 from __future__ import annotations
 
@@ -27,7 +33,8 @@ from services.epc import canonical_epc, display_epc
 from services.zpl_text import zpl_field
 
 TEMPLATE_ID = "rfid_70x22"
-TEMPLATE_VERSION = 5   # … 4: ^LS, ekor grade, presisi kg · 5 (PRN-LABEL3): angka besar kanan bawah, LOT persis, asal
+TEMPLATE_VERSION = 6   # … 4: ^LS, ekor grade, presisi kg · 5 (PRN-LABEL3): angka besar kanan bawah, LOT persis, asal
+#                        · 6 (KODE Task 7, P-12): grade lewat akhiran kode — "Grade …" hanya bila kode tidak membawanya
 BASE_DPI = 203
 
 DEFAULT_PROFILE: Dict[str, Any] = {
@@ -278,6 +285,22 @@ def lot_text_of(*candidates: Any, erp_lot: Any = "") -> str:
     return LOT_NONE
 
 
+def grade_tertulis(snapshot: Dict[str, Any]) -> str:
+    """P-12 — grade yang DITULIS terpisah di label ("" = tidak ditulis). Grade A tidak pernah ditulis. Kode produk yang
+    membawa grade roll (`grade_kode` dibekukan saat job dibuat; snapshot lama: akhiran kode format baru di `sku`) →
+    tidak ditulis. Selain itu (kode tanpa grade, atau membawa grade lain) → grade roll ditulis."""
+    g = _c(snapshot.get("grade")).upper()
+    if not g or g == "A":
+        return ""
+    if "grade_kode" in snapshot:
+        kode = _c(snapshot.get("grade_kode")).upper()
+    else:
+        from services.kode_produk_service import urai_kode
+        d = urai_kode(_c(snapshot.get("sku")).upper())
+        kode = (d["grade"] or "A") if d and d["warna"] else ""
+    return "" if kode == g else g
+
+
 def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
     """Isi terbaca manusia dari snapshot item (dibekukan saat job dibuat). Snapshot lama (tanpa `label_v`): judul =
     nama produk, baris warna hanya grade, baris kode hanya SKU — tidak ada baris kosong. Snapshot sebelum v3: lot dari
@@ -306,7 +329,7 @@ def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
         "lot_text": lot_text,
         "qty": _fmt_qty(snapshot.get("qty"), snapshot.get("unit") or ""),
         "qty_big": _c(snapshot.get("qty_big")) or qty_big_text(snapshot.get("qty"), snapshot.get("unit") or ""),
-        "grade": _c(snapshot.get("grade")),
+        "grade": grade_tertulis(snapshot),   # KODE Task 7 — hanya grade yang TIDAK terbaca dari kode
         "epc": epc,
         "epc_tail": (epc[-8:] if epc else ""),
         "label_v": int(snapshot.get("label_v") or 1),
@@ -572,4 +595,4 @@ def dot_budget(profile: Dict[str, Any]) -> Dict[str, Any]:
 __all__ = ["DEFAULT_PROFILE", "normalize_profile", "profile_key", "layout", "render_zpl", "payload_sha256",
            "expected_responses", "sample_snapshot", "dot_budget", "label_dims", "fit_line", "cut_middle",
            "cut_end", "format_qty_id", "strip_rfid", "LABEL_V", "SEP", "qty_big_text", "origin_text", "lot_text_of",
-           "unit_short", "text_box"]
+           "unit_short", "text_box", "grade_tertulis"]

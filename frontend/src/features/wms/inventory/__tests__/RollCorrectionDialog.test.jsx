@@ -130,6 +130,35 @@ test("sukses → label perlu dicetak ulang + tombol Cetak ulang label (alasan da
   expect(done).toHaveBeenCalled();
 });
 
+test("KODE Task 7 — grade memindah varian: pesan server (kode varian baru + label cetak ulang) tampil", async () => {
+  mockPost.mockImplementationOnce(() => Promise.resolve({ data: { applied: ["grade"], number: "KOR-RL-00026-4",
+    label_outdated: true, roll: {}, varian: { kode_lama: "KF-WV26000001-L-ABC-002", kode_baru: "KF-WV26000001-L-ABC-002-B",
+      grade: "B", varian_dibuat: false, label_perlu_cetak_ulang: true },
+    message: "Roll RL-00026 pindah ke varian KF-WV26000001-L-ABC-002-B (grade B). Label perlu dicetak ulang dengan kode baru." } }));
+  await mount(<Dialog canReprint />);
+  await setNilai(tid("roll-correction-grade"), "B");
+  await setNilai(tid("roll-correction-reason"), "regrade di gudang");
+  await klik(tid("roll-correction-next"));
+  await klik(tid("roll-correction-save"));
+  expect(mockPost.mock.calls[0][1].changes).toEqual({ grade: "B" });
+  const v = tid("roll-correction-varian");
+  expect(v.textContent).toContain("KF-WV26000001-L-ABC-002-B");
+  expect(v.textContent).toContain("Label perlu dicetak ulang");
+  expect(tid("roll-correction-label-outdated")).not.toBeNull();
+});
+
+test("tanpa pindah varian: tidak ada kalimat varian", async () => {
+  mockPost.mockImplementationOnce(() => Promise.resolve({ data: { applied: ["grade"], number: "KOR-RL-00026-5",
+    label_outdated: true, roll: {}, varian: null, message: "" } }));
+  await mount(<Dialog />);
+  await setNilai(tid("roll-correction-grade"), "B");
+  await setNilai(tid("roll-correction-reason"), "regrade di gudang");
+  await klik(tid("roll-correction-next"));
+  await klik(tid("roll-correction-save"));
+  expect(tid("roll-correction-done")).not.toBeNull();
+  expect(tid("roll-correction-varian")).toBeNull();
+});
+
 test("galat lain tampil sebagai kalimat (apiErrorText)", async () => {
   mockPost.mockImplementationOnce(() => Promise.reject({ response: { status: 409, data: { detail: {
     code: "ROLL_RESERVED", message: "Roll RL-00026 sedang dipegang dokumen — lepas dulu dari SO-0007." } } } }));

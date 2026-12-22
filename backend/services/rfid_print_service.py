@@ -130,7 +130,7 @@ QR_ROWS = (("roll_no", 20, ((34, 34), (30, 28), (26, 24), (24, 20))),
            ("codes", 192, ((22, 22), (20, 18), (20, 16))))
 LABEL_PRODUCT_FIELDS = {"_id": 0, "id": 1, "name": 1, "sku": 1, "template_name": 1, "source_name": 1, "color": 1,
                         "color_code": 1, "legacy_sku": 1, "grade": 1, "template_id": 1, "origin": 1,
-                        "variant_attrs.origin": 1}
+                        "variant_attrs.origin": 1, "variant_attrs.grade": 1, "bs_kiloan": 1}
 
 
 def roll_lot_text(roll: Dict[str, Any]) -> str:
@@ -147,11 +147,15 @@ def qr_label_lines(roll: Dict[str, Any], product_name: str = "",
     (6 baris): nama = template_name, + baris warna & "PT · kode lama" (kode lama hanya bersama PT)."""
     c = tpl.label_content(snap or {})
     v2 = c["label_v"] >= 2
-    grade = c["grade"] or roll.get("grade") or "A"
+    # KODE Task 7 (P-12) — grade hanya bila kode produk tidak membawanya; grade A tidak pernah ditulis
+    g_src = dict(snap or {})
+    g_src["grade"] = g_src.get("grade") or roll.get("grade") or ""
+    g_src["sku"] = g_src.get("sku") or roll.get("sku") or ""
+    grade = tpl.grade_tertulis(g_src)
     texts = {"roll_no": roll.get("roll_no") or "",
              "name": (c["title"] if v2 else "") or product_name or roll.get("product_name") or "",
              "qty": f"{tpl._fmt_qty(roll.get('length_remaining') or roll.get('length') or 0, roll.get('unit', 'm'))}"
-                    f"  Grade {grade}",
+                    + (f"  Grade {grade}" if grade else ""),
              # PRN-LABEL3 — lot persis (snapshot v3 `lot_text`); snapshot lama: cara lama
              "lot": (snap or {}).get("lot_text") or f"Lot {roll.get('lot') or roll.get('supplier_lot') or '-'}",
              "color": c["color"] if v2 else "",
@@ -184,11 +188,12 @@ async def label_context(rolls: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str
     # PRN-LABEL3 — nama induk & asal dibaca dari INDUK saat job dibuat (nama induk yang diganti langsung tercetak walau
     # `products.template_name` salinan belum diperbarui).
     tids = sorted({p.get("template_id") for p in prods.values() if p.get("template_id")})
-    tpls = {t["id"]: t async for t in db.product_templates.find({"id": {"$in": tids}},
-                                                                {"_id": 0, "id": 1, "name": 1, "origin": 1})} if tids else {}
+    tpls = {t["id"]: t async for t in db.product_templates.find(
+        {"id": {"$in": tids}}, {"_id": 0, "id": 1, "name": 1, "origin": 1, "axes.key": 1})} if tids else {}
     for p in prods.values():
         t = tpls.get(p.get("template_id")) or {}
-        p["_template"] = {"name": t.get("name") or "", "origin": t.get("origin") or ""}
+        p["_template"] = {"id": t.get("id") or "", "name": t.get("name") or "", "origin": t.get("origin") or "",
+                          "axes": t.get("axes") or []}
     pts = {e: await entity_code(e) for e in sorted({r.get("owner_entity_id") for r in rolls if r.get("owner_entity_id")})}
     return prods, pts
 
@@ -209,10 +214,13 @@ def _snapshot(roll: Dict[str, Any], product_name: str, sku: str, epc: Optional[s
     if product is not None:
         t = p.get("_template") or {}
         origin = (p.get("origin") or (p.get("variant_attrs") or {}).get("origin") or t.get("origin") or "")
+        from services.grade_variant_service import grade_dalam_kode
         snap.update({"label_v": tpl.LABEL_V, "template_name": tpl._c(t.get("name") or p.get("template_name")),
                      "source_name": tpl._c(p.get("source_name")), "color": tpl._c(p.get("color")),
                      "color_code": tpl._c(p.get("color_code")), "legacy_sku": tpl._c(p.get("legacy_sku")),
-                     "pt_code": tpl._c(pt_code), "origin_text": tpl.origin_text(origin)})
+                     "pt_code": tpl._c(pt_code), "origin_text": tpl.origin_text(origin),
+                     # KODE Task 7 (P-12) — grade yang dibawa KODE produk ("" = kode tanpa grade) → `grade_tertulis`
+                     "grade_kode": grade_dalam_kode({**p, "sku": snap["sku"]}, t if t.get("id") else None) or ""})
     return snap
 
 
