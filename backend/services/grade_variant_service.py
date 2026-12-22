@@ -53,6 +53,8 @@ SEBAB_LABEL = "grade_varian"
 COBA = 12            # percobaan cari/buat varian saudara saat induk sedang dikunci proses lain
 SEWA_TTL = 120       # detik — sewa langkah lanjutan proses yang mati kedaluwarsa (pola `roll_correction` KUNCI_TTL)
 JEDA = 0.05          # detik (dikali nomor percobaan)
+LOT_SEWA = "ganti_varian_sewa"   # sewa singkat di lot asal saat lot anak dicari/dibuat
+LOT_SEWA_TTL = 30    # detik
 PESAN_BERUBAH = "Data roll berubah bersamaan — muat ulang lalu ulangi perubahan grade."
 
 
@@ -332,12 +334,31 @@ async def _lot_tujuan(roll: Dict[str, Any], ke: Dict[str, Any], actor_name: str)
         if induk and induk.get("product_id") == ke["id"] and induk.get("owner_entity_id") == owner:
             return induk
     from services import lot_service
-    return await lot_service.resolve_or_create(
-        product_id=ke["id"], owner_entity_id=owner, warehouse_id=roll.get("warehouse_id") or lama.get("warehouse_id") or "",
-        source="split", source_ref={"type": MUTASI, "id": lama["id"], "number": lama.get("lot_number") or ""},
-        supplier_lot=lama.get("supplier_lot") or "", dye_lot=lama.get("dye_lot") or "",
-        supplier_id=lama.get("supplier_id") or "", supplier_name=lama.get("supplier_name") or "",
-        status=lama.get("lot_status") or "released", actor=actor_name, parent_lot_ids=[lama["id"]])
+    # Sewa singkat di lot asal: roll-roll satu lot yang diregrade serentak memakai SATU lot anak (tanpa sewa: tiap
+    # pemanggil membuat lot anak sendiri). Sewa tidak didapat (proses lain lama) → tetap jalan (lot anak bisa terbelah,
+    # data tetap benar).
+    from datetime import datetime, timedelta, timezone
+    token = new_id("lks")
+    sewa = None
+    for i in range(COBA):
+        basi = (datetime.now(timezone.utc) - timedelta(seconds=LOT_SEWA_TTL)).isoformat()
+        sewa = await db.inventory_lots.find_one_and_update(
+            {"id": lama["id"], "$or": [{LOT_SEWA: {"$exists": False}}, {f"{LOT_SEWA}.at": {"$lt": basi}}]},
+            {"$set": {LOT_SEWA: {"token": token, "at": now_iso()}}}, projection={"_id": 1})
+        if sewa:
+            break
+        await asyncio.sleep(JEDA * (i + 1))
+    try:
+        return await lot_service.resolve_or_create(
+            product_id=ke["id"], owner_entity_id=owner,
+            warehouse_id=roll.get("warehouse_id") or lama.get("warehouse_id") or "",
+            source="split", source_ref={"type": MUTASI, "id": lama["id"], "number": lama.get("lot_number") or ""},
+            supplier_lot=lama.get("supplier_lot") or "", dye_lot=lama.get("dye_lot") or "",
+            supplier_id=lama.get("supplier_id") or "", supplier_name=lama.get("supplier_name") or "",
+            status=lama.get("lot_status") or "released", actor=actor_name, parent_lot_ids=[lama["id"]])
+    finally:
+        if sewa:
+            await db.inventory_lots.update_one({"id": lama["id"], f"{LOT_SEWA}.token": token}, {"$unset": {LOT_SEWA: ""}})
 
 
 async def siapkan(roll: Dict[str, Any], grade: Any, *, actor: Optional[Dict[str, Any]] = None, reason: str = "",

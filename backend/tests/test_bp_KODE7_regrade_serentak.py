@@ -116,6 +116,10 @@ def test_regrade_serentak_satu_varian_baru():
     rr = list(DB.inventory_rolls.find({"id": {"$in": [r["id"] for r in rolls]}}, {"_id": 0}))
     assert {r["product_id"] for r in rr} == {b[0]["id"]} and not any("ganti_varian_op" in r for r in rr)
     assert all(DB.inventory_lots.find_one({"id": r["lot_id"]})["product_id"] == b[0]["id"] for r in rr)
+    # satu lot anak per lot asal (roll dari LOT 0 / LOT 1), sewa lot dilepas
+    anak = list(DB.inventory_lots.find({"product_id": b[0]["id"]}, {"_id": 0}))
+    assert len(anak) == 2 and sorted(x["roll_count"] for x in anak) == [N // 2, N // 2], anak
+    assert DB.inventory_lots.count_documents({"ganti_varian_sewa": {"$exists": True}}) == 0
     assert DB.inventory_movements.count_documents({"movement_type": "ganti_varian_grade"}) == 2 * N
     assert (_saldo(a), _saldo(b[0]["id"])) == (0, round(total, 2))
     assert _efek(a) == (0, 0) and _efek(b[0]["id"]) == (round(total, 4), round(total, 4))
