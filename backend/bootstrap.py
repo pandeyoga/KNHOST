@@ -18,6 +18,30 @@ def _demo_on() -> bool:
     return os.environ.get("KN_DEMO_DATA", "false").strip().lower() in ("1", "true", "yes")
 
 
+def _fixture_uji_on() -> bool:
+    """Kerangka uji `tests_mem` (`boot_app.py`) memasang `KN_SEED_FIXTURE_UJI=true`: ±6.000 uji memakai data contoh seed
+    (produk BTK-…, pelanggan, gudang, pemasok, karyawan) sebagai fixture tanpa mode demo. Hanya berlaku di database
+    TIRUAN dalam memori (mongomock) — di MongoDB sungguhan (produksi/dev) setelan ini tidak berpengaruh."""
+    import os
+    if os.environ.get("KN_SEED_FIXTURE_UJI", "").strip().lower() not in ("1", "true", "yes"):
+        return False
+    try:   # pemeriksaan sama dengan penjaga `tests_mem/conftest.pytest_sessionstart`
+        from mongomock_motor import AsyncMongoMockClient
+    except ImportError:   # paket uji tidak terpasang (produksi) → tidak berlaku
+        return False
+    import db as _dbmod
+    return isinstance(getattr(_dbmod, "client", None), AsyncMongoMockClient)
+
+
+def _contoh_on() -> bool:
+    """KODE perbaikan (pembersihan produksi 22 Des) — data CONTOH BISNIS (gudang/produk/stok/mutasi/roll sintetis, pelanggan,
+    pemasok, transaksi kas → jurnal, PR, karyawan dari akun login & karyawan contoh, mesin absensi & kehadiran contoh)
+    hanya disemai bila mode demo (`_demo_on`, KN_DEMO_DATA=true). Produksi = demo MATI: koleksi bisnis yang dikosongkan
+    TIDAK diisi ulang saat start. Benih konfigurasi/master (kategori, satuan, grade, bagan akun, izin, pengaturan, PT,
+    struktur organisasi, shift) tetap disemai."""
+    return _demo_on() or _fixture_uji_on()
+
+
 _SEED_PW: list = []
 
 
@@ -36,7 +60,8 @@ def _seed_password() -> str:
 
 
 async def seed_data() -> None:
-    """Insert demo data only if collections are empty."""
+    """Akun awal & benih konfigurasi bila koleksinya kosong. Gudang, produk, stok, mutasi, dan pelanggan CONTOH hanya mode
+    demo (`_contoh_on`, KODE perbaikan pembersihan produksi)."""
     if await db.users.count_documents({}) == 0:
         await db.users.insert_many([
             {"id": "user_admin_01", "name": "Budi Santoso", "email": "admin@kainnusantara.id",
@@ -57,7 +82,7 @@ async def seed_data() -> None:
         await db.uoms.insert_many([{**r, "status": "active", "created_at": now_iso()}
                                    for r in UOM_SEED_ROWS])
 
-    if await db.warehouses.count_documents({}) == 0:
+    if _contoh_on() and await db.warehouses.count_documents({}) == 0:   # gudang CONTOH (Jakarta/Bandung/Surabaya)
         await db.warehouses.insert_many([
             {
                 "id": "wh_jakarta", "code": "WH-JKT", "name": "Gudang Jakarta Utara", "city": "Jakarta",
@@ -89,7 +114,7 @@ async def seed_data() -> None:
             },
         ])
 
-    if await db.products.count_documents({}) == 0:
+    if _contoh_on() and await db.products.count_documents({}) == 0:   # produk CONTOH (BTK-MEGA-001, …)
         _seed_products = [
             {
                 "id": "prod_batik_mega", "sku": "BTK-MEGA-001",
@@ -140,7 +165,7 @@ async def seed_data() -> None:
             item['image'] = ''
         await db.products.insert_many(_stamp_domain_defaults(_seed_products))
 
-    if await db.inventory_balances.count_documents({}) == 0:
+    if _contoh_on() and await db.inventory_balances.count_documents({}) == 0:   # stok & mutasi awal CONTOH
         await db.inventory_balances.insert_many([
             {"id": new_id("bal"), "product_id": "prod_batik_mega", "warehouse_id": "wh_jakarta",
              "on_hand_qty": 350, "reserved_qty": 0, "available_qty": 350, "blocked_qty": 0, "picked_qty": 0, "in_transit_qty": 0, "updated_at": now_iso()},
@@ -197,7 +222,7 @@ async def seed_data() -> None:
         ]
         await db.inventory_movements.insert_many(movements)
 
-    if await db.customers.count_documents({}) == 0:
+    if _contoh_on() and await db.customers.count_documents({}) == 0:   # pelanggan CONTOH (3 toko)
         await db.customers.insert_many([
             {
                 "id": "cust_toko_kain", "code": "CUST-0001", "name": "Toko Kain Sejahtera",
@@ -963,7 +988,10 @@ async def backfill_roll_dye_lot() -> None:
 
 
 async def ensure_inventory_rolls() -> None:
-    """Generate inventory_rolls sintetis dari balances (idempotent — KN_15 §11)."""
+    """Generate inventory_rolls sintetis dari balances (idempotent — KN_15 §11). KODE perbaikan (pembersihan produksi) —
+    hanya mode demo: di produksi koleksi roll yang dikosongkan TIDAK diisi roll sintetis dari saldo."""
+    if not _contoh_on():
+        return
     from services.roll_service import generate_rolls_from_balances
     await generate_rolls_from_balances(created_by="seed")
 
@@ -1409,8 +1437,9 @@ async def seed_incentive_rates() -> None:
 # ─── Fase 3: Procurement (Supplier Master + Pengelolaan Kas) ─────────────────
 
 async def seed_procurement() -> None:
-    """Seed master supplier + contoh transaksi kas (idempotent). Backfill PO.supplier_id."""
-    if await db.suppliers.count_documents({}) == 0:
+    """Seed master supplier + contoh transaksi kas (idempotent). Backfill PO.supplier_id. KODE perbaikan (pembersihan
+    produksi) — pemasok, transaksi kas (→ jurnal saat backfill), dan PR CONTOH hanya mode demo (`_contoh_on`)."""
+    if _contoh_on() and await db.suppliers.count_documents({}) == 0:
         base = [
             {"name": "Cirebon Craft", "npwp": "21.111.222.3-401.000", "pic_name": "Pak Wahyu",
              "phone": "081234500001", "city": "Cirebon", "goods_type": "Batik & Kain Cap", "entity_id": "ent_ksc"},
@@ -1442,7 +1471,7 @@ async def seed_procurement() -> None:
         if sid:
             await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {"supplier_id": sid}})
 
-    if await db.cash_transactions.count_documents({}) == 0:
+    if _contoh_on() and await db.cash_transactions.count_documents({}) == 0:   # kas CONTOH ("Setoran modal awal" …)
         examples = [
             {"cash_type": "kas_besar", "direction": "in",  "amount": 100000000, "category": "modal",
              "description": "Setoran modal awal (rekening bank badan usaha)", "entity_id": "ent_ksc"},
@@ -1470,8 +1499,8 @@ async def seed_procurement() -> None:
         {"reorder_point": {"$exists": False}},
         {"$set": {"reorder_point": 300.0, "reorder_qty": 500.0}})
 
-    # Depth #2a — contoh Purchase Requisition (idempotent)
-    if await db.purchase_requisitions.count_documents({}) == 0:
+    # Depth #2a — contoh Purchase Requisition (idempotent) — hanya mode demo (memakai varian sungguhan di produksi)
+    if _contoh_on() and await db.purchase_requisitions.count_documents({}) == 0:
         prods = await db.products.find({"status": "active"}, {"_id": 0}).sort("sku", 1).to_list(5)
         wh = await db.warehouses.find_one({}, {"_id": 0, "id": 1, "name": 1})
         sup = await db.suppliers.find_one({}, {"_id": 0, "id": 1, "name": 1})
@@ -1581,7 +1610,10 @@ async def seed_hr_foundation() -> None:
         if units:
             await db.hr_org_units.insert_many(units)
 
-    # 3) Backfill hr_employees dari users (link user_id, idempotent)
+    # 3) Backfill hr_employees dari users (link user_id, idempotent) — KODE perbaikan (pembersihan produksi): hanya mode
+    #    demo; di produksi karyawan dicatat HR (Tambah Karyawan), koleksi yang dikosongkan tidak diisi ulang saat start.
+    if not _contoh_on():
+        return
     # FASE E-2 (E2.6) — hanya akun AKTIF yang dibuatkan karyawan. Dulu akun yang sudah
     # dinonaktifkan tetap dibuatkan baris karyawan baru setiap bootstrap, sehingga
     # daftar karyawan HR menggelembung dengan orang yang sudah tidak ada.
@@ -1700,6 +1732,9 @@ async def seed_hr_attendance_foundation() -> None:
 
     # 3) Registry device fingerprint utk entitas utama (idempotent)
     # KP-T8 — token contoh disimpan sebagai hash dan tidak pernah ditampilkan; pakai "Ganti token" untuk memasang mesin.
+    # KODE perbaikan (pembersihan produksi) — mesin CONTOH & kehadiran CONTOH (langkah 4) hanya mode demo.
+    if not _contoh_on():
+        return
     if not await db.hr_devices.count_documents({"entity_id": PRIMARY_ENTITY_ID}):
         import secrets as _secrets
         from services import secret_box
@@ -2399,6 +2434,14 @@ async def run_bootstrap() -> None:
     except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
         import logging
         logging.getLogger("bootstrap").warning("[KODE] kode singkat bersama pemasok grup dilewati: %s", exc)
+    try:   # KODE perbaikan M-3 — penanda pindah varian grade yang terhenti (proses mati) diteruskan saat start
+        from services.grade_variant_service import sapu_ganti_varian_macet
+        _gvs = await sapu_ganti_varian_macet()
+        if _gvs.get("selesai") or _gvs.get("gagal"):
+            print(f"[bootstrap] KODE ganti varian grade terhenti diteruskan: {_gvs}")
+    except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
+        import logging
+        logging.getLogger("bootstrap").warning("[KODE] penyapu ganti varian grade dilewati: %s", exc)
     # FASE E-7 (E7.2/E7.7) — setiap badan usaha melihat badan usaha grup LAIN sebagai
     # pemasok bertipe "Entitas grup" (jangkar navigasi + dasar pagar PO/SO). Idempotent.
     try:
