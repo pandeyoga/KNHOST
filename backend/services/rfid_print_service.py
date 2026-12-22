@@ -128,6 +128,8 @@ QR_ROWS = (("roll_no", 20, ((34, 34), (30, 28), (26, 24), (24, 20))),
            ("lot", 128, ((22, 22), (20, 18), (20, 16))),
            ("color", 160, ((22, 22), (20, 18), (20, 16))),
            ("codes", 192, ((22, 22), (20, 18), (20, 16))))
+#: Pemilik 22 Des — ukuran huruf tambahan baris kode QR untuk kode format baru 26–27 huruf (tinggi tetap 20 dot).
+KODE_BARU_EXTRA = ((20, 15), (20, 14))
 LABEL_PRODUCT_FIELDS = {"_id": 0, "id": 1, "name": 1, "sku": 1, "template_name": 1, "source_name": 1, "color": 1,
                         "color_code": 1, "legacy_sku": 1, "grade": 1, "template_id": 1, "origin": 1,
                         "variant_attrs.origin": 1, "variant_attrs.grade": 1, "bs_kiloan": 1}
@@ -153,8 +155,20 @@ def qr_label_lines(roll: Dict[str, Any], product_name: str = "",
     g_src["grade"] = g_src.get("grade") or roll.get("grade") or ""
     g_src["sku"] = g_src.get("sku") or roll.get("sku") or ""
     kode_teks = (c["codes_lead"] if c["sku_legacy"] and c["codes_lead"] else c["codes"]) if v2 else ""
-    kode_fit = tpl.fit_kode(kode_teks, c["sku"], QR_TEXT_W, dict((r, s) for r, _y, s in QR_ROWS)["codes"]) \
-        if kode_teks else None
+    ukuran_kode = dict((r, s) for r, _y, s in QR_ROWS)["codes"]
+    kode_fit = None
+    if kode_teks and tpl.kode_baru(c["sku"]):
+        # Pemilik 22 Des — kode format baru dicetak UTUH (tanpa kode lama): "PT · kode" bila muat, selain itu kode saja
+        # (segmen PT ada di kode); huruf boleh sedikit lebih rapat (w15/w14) untuk kode 26–27 huruf; baru bila tetap tidak
+        # muat → potong tengah (ekor warna + grade tetap, `fit_kode`).
+        ukuran_kode = (*ukuran_kode, *KODE_BARU_EXTRA)
+        for teks in dict.fromkeys((kode_teks, c["sku"])):
+            f = tpl.fit_line(teks, QR_TEXT_W, ukuran_kode, mode="end")
+            if not f["cut"]:
+                kode_teks, kode_fit = teks, f
+                break
+    if kode_teks and kode_fit is None:
+        kode_fit = tpl.fit_kode(kode_teks, c["sku"], QR_TEXT_W, ukuran_kode)
     grade = tpl.grade_tampil(tpl.label_content(g_src), kode_fit["text"] if kode_fit else "")
     texts = {"roll_no": roll.get("roll_no") or "",
              "name": (c["title"] if v2 else "") or product_name or roll.get("product_name") or "",

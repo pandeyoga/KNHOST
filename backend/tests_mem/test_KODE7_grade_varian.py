@@ -457,7 +457,7 @@ async def _label(roll) -> tuple:
 
 async def test_label_grade_lewat_kode(klien, kepala_admin, db, master):
     from services import rfid_label_template as tpl
-    assert tpl.TEMPLATE_VERSION == 6
+    assert tpl.TEMPLATE_VERSION >= 6
     ind = await _induk(klien, kepala_admin, [_warna("Merah Bata")])
     art = ind["sku_prefix"]
     roll = await _roll(db, ind["variants"][f"{art}-001"]["id"])
@@ -595,31 +595,54 @@ async def test_roll_lahir_ber_grade_bmm_pindah_varian(klien, kepala_admin, db, m
 
 def test_label_kode_terpotong_grade_tetap_terbaca():
     """Tinjauan butir 2 — grade tidak boleh hilang dari label: "Grade X" hanya disembunyikan bila kode yang TERCETAK
-    membawanya. Kode format baru yang terlalu panjang dipotong di TENGAH (ekor `-002-B` tetap); kode yang tidak dicetak
-    (QR 58×40 dengan kode lama: "PT · kode lama") atau terpotong tanpa ekor → "Grade B" tetap ditulis."""
+    membawanya. Kode format baru dicetak UTUH tanpa kode lama (pemilik 22 Des); bila tetap tidak muat dipotong di TENGAH
+    (ekor `-002-B` tetap). Kode lama yang tidak tercetak (QR 58×40 "PT · kode lama") → "Grade B" tetap ditulis."""
     from services import rfid_label_template as tpl
     from services import rfid_print_service as rps
     sku = "KF-WV26000001-L-ABC-002-B"
     snap = {**tpl.sample_snapshot(), "sku": sku, "grade": "B", "grade_kode": "B", "pt_code": "KANDA",
-            "legacy_sku": "KI0193", "origin_text": ""}
+            "legacy_sku": "KI0193", "origin_text": "LOKAL"}
     for dpi in (203, 300):
         el = {e["role"]: e for e in tpl.layout(snap, tpl.normalize_profile({"dpi": dpi}))["elements"]
               if e["type"] == "text"}
-        assert el["codes"]["text"].startswith("KANDA \u00b7 KI0193 \u00b7 KF-") and el["codes"]["text"].endswith(
-            "..-002-B"), el["codes"]                                   # 42 > 40 huruf → potong tengah, ekor tetap
-        assert "grade" not in el, el
+        assert el["codes"]["text"] == f"KANDA \u00b7 {sku}" and not el["codes"]["cut"], el["codes"]   # tanpa kode lama
+        assert "grade" not in el and "origin" not in el, el
+        assert not any("KI0193" in e["text"] for e in el.values())
     c = tpl.label_content(snap)
-    assert tpl.grade_tampil(c, "KANDA \u00b7 KI0193 \u00b7 KF-WV26000001-L-ABC-0..") == "B"   # terpotong di ujung
+    assert tpl.grade_tampil(c, "KANDA \u00b7 KF-WV26000001-L-ABC-0..") == "B"   # terpotong di ujung (tanpa ekor)
     assert tpl.grade_tampil(c, "") == "B" and tpl.grade_tampil(c, "KSC \u00b7 " + sku) == ""
     assert tpl.grade_tampil(tpl.label_content({**snap, "grade": "A", "grade_kode": "A", "sku": sku[:-2]}), "") == ""
+    assert tpl.potong_kode(sku, 20) == ("KF-WV2600000..-002-B", True)        # potong tengah, ekor warna+grade tetap
+    assert tpl.potong_kode("KNKNT0005-I-10XX-XA-XX-XX", 12) == ("KNKNT0005-..", True)   # kode lama: di ujung
     roll = {"roll_no": "RL-1", "length_remaining": 52.5, "unit": "yard", "grade": "B"}
-    qr = {ln["role"]: ln["text"] for ln in rps.qr_label_lines(roll, "", snap)}
-    assert qr["codes"] == "KANDA \u00b7 KI0193" and qr["qty"].endswith("Grade B"), qr   # SKU tidak tercetak
-    qr = {ln["role"]: ln["text"] for ln in rps.qr_label_lines(roll, "", {**snap, "legacy_sku": "", "pt_code": "KSC"})}
-    assert qr["codes"].startswith("KSC \u00b7 KF-") and qr["codes"].endswith("..-002-B"), qr
-    assert "Grade" not in qr["qty"], qr
-    # kode lama (tanpa ekor grade) terpotong → tetap di UJUNG seperti dulu, grade ditulis
-    assert tpl.potong_kode("KNKNT0005-I-10XX-XA-XX-XX", 12) == ("KNKNT0005-..", True)
+    qr = {ln["role"]: ln for ln in rps.qr_label_lines(roll, "", snap)}
+    assert qr["codes"]["text"] == sku and not qr["codes"]["cut"], qr["codes"]   # "PT · kode" tak muat → kode utuh saja
+    assert "Grade" not in qr["qty"]["text"] and "KI0193" not in qr["codes"]["text"], qr
+    for bs in ("KF-WV26000001-L-ABC-002-BS", "KF-WV26000001-L-ABC-002-A12"):   # 26–27 huruf: huruf rapat, tetap utuh
+        q2 = {ln["role"]: ln for ln in rps.qr_label_lines(roll, "", {**snap, "sku": bs, "grade_kode": bs[24:]})}
+        assert q2["codes"]["text"] == bs and not q2["codes"]["cut"] and q2["codes"]["w"] >= 14, q2["codes"]
+    # kode LAMA dengan kode lama + PT → QR mencetak "PT · kode lama" (tanpa SKU) → grade tetap ditulis
+    lama = {**tpl.sample_snapshot(), "grade": "B", "pt_code": "KSC", "legacy_sku": "WP7243"}
+    q3 = {ln["role"]: ln["text"] for ln in rps.qr_label_lines(roll, "", lama)}
+    assert q3["codes"] == "KSC \u00b7 WP7243" and q3["qty"].endswith("Grade B"), q3
+    r3 = [e["text"] for e in tpl.layout(lama, tpl.normalize_profile(None))["elements"] if e["type"] == "text"]
+    assert any(t.startswith("KSC \u00b7 WP7243 \u00b7 KNPRT0085") for t in r3) and "Grade B" in r3, r3
+
+
+async def test_label_produk_diganti_kode_tanpa_kode_lama(klien, kepala_admin, db, master):
+    """Pemilik 22 Des — produk yang sudah diganti kodenya (kode baru + `legacy_sku`): label RFID, QR, dan peramban
+    mencetak kode baru UTUH tanpa kode lama; karena kode tercetak utuh, grade & asal tidak ditulis terpisah."""
+    ind = await _induk(klien, kepala_admin, [_warna("Gading"), _grade("A", "B")])
+    art = ind["sku_prefix"]
+    b = ind["variants"][f"{art}-001-B"]
+    await db.products.update_one({"id": b["id"]}, {"$set": {"legacy_sku": "WP9999"}})
+    roll = await _roll(db, b["id"])
+    snap, lay, teks, qr = await _label(await _r(db, roll["id"]))
+    assert snap["legacy_sku"] == "WP9999" and snap["grade"] == "B" and snap["origin_text"] == "LOKAL"
+    kode = next(e for e in lay["elements"] if e.get("role") == "codes")
+    assert kode["text"].endswith(b["sku"]) and not kode["cut"] and "WP9999" not in kode["text"], kode
+    assert not any(x in t for t in teks for x in ("WP9999", "Grade", "LOKAL")), teks
+    assert b["sku"] in qr and not any(x in t for t in qr for x in ("WP9999", "Grade", "LOKAL")), qr
 
 
 def test_ekspor_dan_excel_laporan_mutasi():
@@ -627,3 +650,29 @@ def test_ekspor_dan_excel_laporan_mutasi():
     from services import movement_report_service as svc
     assert svc.FIELD_EKSPOR[-2:] == ("from_sku", "to_sku")
     assert [k for k, _ in svc._KOLOM_XLSX][-2:] == ["selisih_buku", "ganti_varian"]
+
+
+
+async def test_label_asal_lewat_kode(klien, kepala_admin, db, master):
+    """Pemilik 22 Des ("lokal hanya di kode saja, jangan ada di printnya"): kode format baru membawa asal (segmen L/I) →
+    LOKAL/IMPORT tidak dicetak (RFID 70×22 kanan baris judul; ruangnya dipakai judul). QR 58×40 dan label peramban tidak
+    pernah mencetak asal. Kode format lama → teks asal tetap."""
+    from services import rfid_label_template as tpl
+    from services import rfid_print_service as rps
+    assert tpl.TEMPLATE_VERSION == 7
+    prof = tpl.normalize_profile(None)
+    roll = {"roll_no": "RL-1", "length_remaining": 52.5, "unit": "yard", "grade": "A"}
+    for sku, asal in (("KF-WV26000001-L-ABC-002", "LOKAL"), ("KF-WV26000001-I-ABC-002-B", "IMPORT")):
+        snap = {**tpl.sample_snapshot(), "sku": sku, "origin_text": asal, "grade": "A"}
+        lay = tpl.layout(snap, prof)
+        el = {e["role"]: e for e in lay["elements"] if e["type"] == "text"}
+        assert "origin" not in el and not any(x in e["text"] for e in el.values() for x in ("LOKAL", "IMPOR")), el
+        assert el["title"]["width"] == lay["width_dots"] - el["title"]["x"] - 8, "judul memakai lebar penuh"
+        qr = [ln["text"] for ln in rps.qr_label_lines(roll, "", snap)]
+        assert not any(x in t for t in qr for x in ("LOKAL", "IMPOR")), qr
+    lama = {e["role"]: e for e in tpl.layout(tpl.sample_snapshot(), prof)["elements"] if e["type"] == "text"}
+    assert lama["origin"]["text"] == "LOKAL", lama                      # kode lama (tanpa segmen asal) → tetap
+    # ujung ke ujung: roll varian berkode baru (induk asal lokal) → snapshot tetap menyimpan asal, label tidak mencetaknya
+    ind = await _induk(klien, kepala_admin, [_warna("Lumut")])
+    snap, lay, teks, _ = await _label(await _roll(db, ind["variants"][f"{ind['sku_prefix']}-001"]["id"]))
+    assert snap["origin_text"] == "LOKAL" and "LOKAL" not in teks, teks

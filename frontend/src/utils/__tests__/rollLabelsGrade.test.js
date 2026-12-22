@@ -34,3 +34,20 @@ test("label: kode tercetak, tanpa Grade bila kode membawa grade; Grade non-A unt
   expect(hal[1]).not.toContain("Grade");
   expect(hal[2]).toContain("· Grade B");
 });
+
+test("pemilik 22 Des — asal (LOKAL/IMPOR) tidak dicetak di label peramban (kode baru membawa asal)", async () => {
+  const html = await ambilHtml({ product_name: "Katun", warehouse_id: "wh1" }, [
+    { roll_no: "R-1", length: 25.5, unit: "yard", grade: "A", lot: "L1", sku: "KF-WV26000001-L-ABC-002", origin: "lokal" },
+    { roll_no: "R-2", length: 10, unit: "yard", grade: "B", lot: "L1", sku: "KF-WV26000001-I-ABC-002-B", origin: "impor" }]);
+  expect(html).toContain("KF-WV26000001-L-ABC-002");
+  expect(html).not.toMatch(/LOKAL|IMPOR/i);
+});
+
+test("pemilik 22 Des — kode baru dicetak utuh tanpa kode lama", async () => {
+  const html = await ambilHtml({ product_name: "Katun", warehouse_id: "wh1" }, [
+    { roll_no: "R-1", length: 25.5, unit: "yard", grade: "B", lot: "L1", sku: "KF-WV26000001-L-ABC-002-B",
+      legacy_sku: "WP9999", origin: "lokal" }]);
+  expect(html).toContain("KF-WV26000001-L-ABC-002-B");
+  expect(html).not.toContain("WP9999");
+  expect(html).not.toContain("Grade");
+});
