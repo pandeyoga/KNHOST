@@ -454,6 +454,32 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
 3. "Matriks divisi" dipindah ke tombol atau tautan terpisah di kepala halaman.
 4. Bilah tab baku tidak membungkus. Bila tab melebihi lebar, pakai gulir mendatar dengan penanda, atau pindah ke daftar samping.
 
+### UI-P13 · Penjualan Saya: tata letak sangat buruk
+
+**Masukan pemilik, 22 Des:**
+
+> sangat buruk
+
+**Bukti:** `masukan-ui/UI-P13_penjualan-saya.png`, layar Penjualan › Pesanan › Penjualan Saya, dibuka akun Admin. Kodenya `features/sales/PenjualanSayaView.jsx`, 252 baris.
+
+| # | Yang terlihat | Letak kode | Akar |
+|---|---|---|---|
+| a | **Tiga kartu selebar layar yang hanya berisi "0":** DIKIRIM SEBAGIAN, TERKIRIM / SELESAI, DITOLAK / DIBATALKAN. Enam kartu pertama tampil sebaris dalam kisi. | `PenjualanSayaView.jsx:135–145`: kartu 1–6 di `MetricRow` (kisi), kartu 7–9 di wadah lain `flex flex-wrap`. `.metric-card { width: 100% }` (`styles/components.css:206`) membuat setiap kartu di wadah *flex* mengisi selebar layar. | **Cacat tata letak.** Kartu ke-7 dan seterusnya ditaruh di wadah yang berbeda dari enam kartu pertama. |
+| b | **Sembilan kartu status dipakai sebagai saringan.** Semuanya bernilai 0, berlabel HURUF BESAR, dan memenuhi setengah layar sebelum daftar. | `PenjualanSayaView.jsx:135–145` | Saringan status dibuat sebagai kartu angka (pola §1.5 "kartu angka harus berguna") tanpa batas jumlah kartu |
+| c | **Dua bilah tab bertumpuk:** tab hub (Pesanan (SO), Penjualan Saya, Keep & Pending, …) di atas judul, lalu tab Pesanan 0 / Retur 0 / Outstanding 0 di bawahnya. Keduanya bergaris bawah biru, sehingga tingkatnya tidak terbedakan. | `AppViewRouter.jsx:143` (`HubTabs`) + `StatusTabs` (`PenjualanSayaView.jsx:133`, `showZero`) | Pola UI-P05b ditambah tab tingkat dua dengan rupa yang sama |
+| d | **Judul tiga kali:** bilah atas "Penjualan Saya · pesanan, retur & outstanding", tab "Penjualan Saya", dan kepala "Penjualan Saya". | `navMeta`, `hubTabs`, `PenjualanSayaView.jsx:130` | UI-P03a / UI-P05a |
+| e | Pita "Angka untuk Sukacita Textile". | `PenjualanSayaView.jsx:131` | UI-P03c |
+| f | Tampilan kosong berupa satu bilah tipis: "Belum ada data untuk Anda di bagian ini." | `PenjualanSayaView.jsx:174` | UI-P03f |
+| g | **"Penjualan Saya" ditampilkan untuk akun Admin,** yang tidak punya penjualan sendiri. Hasilnya layar penuh angka 0. | menu atau hak lihat | **Dugaan:** menu "saya" tampil untuk peran yang tidak memakainya. Dicek di audit izin dan menu. |
+| h | Judul kelompok bilah sisi "MODUL" terpotong di bawah logo saat bilah sisi digulir. | bilah sisi | Lanjutan pengamatan bilah sisi UI-P07 |
+
+**Arah perbaikan (usulan):**
+1. Saringan status dijadikan **satu kontrol**, yaitu pilihan status berjumlah atau daftar di sisi kiri. Kartu angka hanya untuk 3–4 angka yang benar-benar dipantau, tampil satu baris.
+2. Perbaiki wadah kartu (satu kisi untuk semua kartu), atau buang kartu tambahan.
+3. Tab tingkat dua dibuat berbeda rupa (segmen kecil), atau digabung dengan tab hub.
+4. Judul sekali, tanpa pita PT, dan tampilan kosong baku (UI-P03).
+5. Sembunyikan menu "Penjualan Saya" dari peran yang tidak memegang penjualan, atau beri pilihan "lihat sebagai sales". Ini perlu keputusan pemilik.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
