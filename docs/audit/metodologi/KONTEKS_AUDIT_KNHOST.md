@@ -430,6 +430,30 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
 2. Satu skala huruf.
 3. **Butuh keputusan pemilik:** Pusat Persetujuan menjadi tempat memutus semua jenis keputusan (minimal setuju/tolak dengan ringkasan dokumen), atau tetap sebagai indeks dengan nama dan penjelasan yang jujur.
 
+### UI-P12 · Tab Pusat Persetujuan dua baris dan tidak rapi
+
+**Masukan pemilik, 22 Des:**
+
+> tidak rapih seharusnya ada yang bisa lebih rapih penggunaan uinya
+
+**Bukti:** `masukan-ui/UI-P12_tab-persetujuan-dua-baris.png`. Kodenya:
+- `features/approvals/inboxTabs.js:11–20`, berisi 10 tab;
+- `styles/components.css:491–497`, `.tab-bar { flex-wrap: wrap }`.
+
+| # | Yang terlihat | Letak kode | Akar |
+|---|---|---|---|
+| a | **Sepuluh tab membungkus menjadi dua baris.** "Pembatalan Pesanan" dan "Matriks divisi" turun ke baris kedua. | `.tab-bar { flex-wrap: wrap }` (`components.css:494`) | Bilah tab dibiarkan membungkus. Tidak ada pola untuk jenis yang banyak, seperti daftar samping, pilihan berjumlah, atau gulir mendatar. |
+| b | **Delapan tab berangka 0 tetap tampil sama mencolok** dengan tab yang ada isinya. | `inboxTabs.js` | Tab dibuat statis, tidak mengikuti isi antrean |
+| c | **"Matriks divisi" bukan antrean keputusan,** tetapi diletakkan sejajar dengan tab antrean. | `inboxTabs.js:20` | Tampilan pengaturan/laporan dicampur dengan filter antrean |
+| d | **Dua pengelompokan berbeda di satu layar.** Tab memakai jenis Pesanan Penjualan, Amandemen, PO, Harga Khusus, Retur, Stok Opname, Kredit, dan Pembatalan. Ringkasan di atasnya (UI-P11) memakai jenis PR, Retur, Sample, Pesanan khusus, Kontrabon, Cuti, Penggajian, dan Desain. **Hanya "Retur" yang sama.** Ringkasan menulis 8 menunggu, tetapi tab "Semua" berisi 1. | `inboxTabs.js` vs `ApprovalInbox.jsx:244` (`backlog.items`) | Lanjutan UI-P11c: antrean yang bisa diputus di sini dan antrean di layar lain dikelompokkan dengan kamus berbeda |
+| e | Tab tipis dan hitam. | `PageTabs` | sama dengan UI-P02 |
+
+**Arah perbaikan (usulan), mengikuti acuan UI-P04:**
+1. Jenis keputusan dijadikan **daftar di sisi kiri** (seperti daftar percakapan di Claude): satu baris per jenis dengan jumlahnya. Jenis berangka 0 diredupkan atau dikelompokkan sebagai "Tidak ada antrean".
+2. Satu kamus jenis untuk ringkasan dan daftar. Jumlah di ringkasan harus sama dengan isi daftar.
+3. "Matriks divisi" dipindah ke tombol atau tautan terpisah di kepala halaman.
+4. Bilah tab baku tidak membungkus. Bila tab melebihi lebar, pakai gulir mendatar dengan penanda, atau pindah ke daftar samping.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
