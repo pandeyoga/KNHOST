@@ -305,12 +305,39 @@ async def _buat_saudara(prod: Dict[str, Any], grade: str, actor_name: str) -> Di
     # grade (alur QC/gudang) — varian baru ditandai perlu ditinjau (`needs_review` + alasan), bukan ditolak 400.
     # Tinjauan Task 7 — varian buatan SELALU ditandai perlu ditinjau: harganya = harga dasar induk (varian BS tidak boleh
     # terjual dengan harga grade A tanpa dilihat orang).
+    # KODE perbaikan I-3 — sampai ditinjau (simpan produk di Data SKU) varian ini TIDAK bisa dipesan: `rnd_gate`
+    # mengenali `dibuat_dari.sebab` + alasan berpenanda `HARGA_GRADE_PENANDA` (bukan sekadar peringatan).
+    from services.rnd_gate import HARGA_GRADE_PENANDA
     dr.apply_normalization(doc)
     cek = dr.validate_product(doc)
     doc.update(needs_review=True, needs_review_reasons=[
-        f"Varian grade {opsi['label']} dibuat otomatis saat grade roll diubah — periksa harga jual (sementara = "
-        f"harga dasar induk {doc['price']:g})", *cek["needs_review_reasons"], *cek["errors"]])
-    return await pvs.save_product(doc, actor=actor_name, strict=False)
+        f"Varian grade {opsi['label']} {HARGA_GRADE_PENANDA} — periksa harga jual (sementara = harga dasar induk "
+        f"{doc['price']:g}); sampai disimpan di Data SKU varian ini belum bisa dipesan", *cek["needs_review_reasons"],
+        *cek["errors"]])
+    baru = await pvs.save_product(doc, actor=actor_name, strict=False)
+    await _kabari_harga_varian(baru, opsi["label"], src)
+    return baru
+
+
+#: KODE perbaikan I-3 — notifikasi ke pemegang izin ubah produk: varian grade otomatis menunggu penetapan harga.
+NOTIF_HARGA = "varian_grade_menunggu_harga"
+
+
+async def _kabari_harga_varian(prod: Dict[str, Any], grade: str, src: Dict[str, Any]) -> None:
+    """Pemegang `product.update` (per orang, sekali per varian) diberi tahu: varian grade baru menunggu harga. Tidak pernah
+    menggagalkan ganti grade (best-effort)."""
+    try:
+        from services.notification_service import create_addressed
+        sku = prod.get("sku") or prod.get("id") or ""
+        await create_addressed(
+            permission=("product", "update"), notif_type=NOTIF_HARGA, ref=str(prod.get("id") or ""), dedupe_scope="ever",
+            title=f"Varian grade {grade} menunggu harga — {sku}",
+            body=(f"Varian {sku} (grade {grade}) dibuat otomatis saat grade roll diubah, dari {src.get('sku') or '-'}. "
+                  f"Harganya sementara harga dasar induk ({float(prod.get('price') or 0):g}) dan varian ini belum bisa "
+                  "dipesan sampai harganya ditinjau dan disimpan di Data SKU.")[:400],
+            severity="warning", link="product-templates")
+    except Exception:  # noqa: BLE001 — pemberitahuan tidak boleh menggagalkan ganti grade
+        logger.exception("[grade_varian] notifikasi harga varian %s gagal dibuat", prod.get("id"))
 
 
 async def _saudara(info: Dict[str, Any], actor_name: str) -> Tuple[Dict[str, Any], bool]:
@@ -543,6 +570,27 @@ async def lanjutkan(roll: Dict[str, Any]) -> Dict[str, Any]:
     return roll
 
 
+async def sapu_ganti_varian_macet(limit: int = 200) -> Dict[str, Any]:
+    """KODE perbaikan M-3 — penanda `ganti_varian_op` yang TERTINGGAL (proses mati sesudah tulisan roll; tidak ada yang
+    membuka roll itu lagi) diselesaikan: penanda lebih tua dari `SEWA_TTL` → `selesaikan` (idempoten; satu proses
+    sekaligus lewat sewa). Dipanggil saat server start (`bootstrap`) dan job penjadwal `grade_varian_sweep`. Galat per roll
+    dicatat, tidak menghentikan roll lain. → `{selesai, gagal, dilewati}`."""
+    from datetime import datetime, timedelta, timezone
+    basi = (datetime.now(timezone.utc) - timedelta(seconds=SEWA_TTL)).isoformat()
+    ids = [r["id"] async for r in db.inventory_rolls.find(
+        {f"{OP}.id": {"$exists": True}, f"{OP}.at": {"$lt": basi}}, {"_id": 0, "id": 1}).limit(max(1, int(limit)))]
+    out = {"selesai": 0, "gagal": 0, "dilewati": 0}
+    for rid in ids:
+        try:
+            hasil = await selesaikan(rid)
+        except Exception:  # noqa: BLE001 — sewa dilepas `selesaikan`; dicoba lagi pada sapuan berikutnya
+            logger.exception("[grade_varian] penanda pindah varian roll %s gagal diselesaikan", rid)
+            out["gagal"] += 1
+            continue
+        out["selesai" if hasil else "dilewati"] += 1   # None = sedang dijalankan proses lain (sewa masih hidup)
+    return out
+
+
 def galat_berubah(roll: Dict[str, Any]) -> HTTPException:
     return _galat(409, "ROLL_CHANGED", f"Roll {roll.get('roll_no') or roll.get('id')}: {PESAN_BERUBAH}")
 
@@ -599,4 +647,5 @@ async def selaraskan_roll(roll_ids: List[str], *, actor: Optional[Dict[str, Any]
 
 
 __all__ = ["OP", "MUTASI", "grade_dalam_kode", "khusus", "menunggu_qc", "periksa", "siapkan", "syarat", "tulisan",
-           "riwayat", "selesaikan", "ringkas", "lanjutkan", "pindah_varian_grade", "selaraskan_roll"]
+           "riwayat", "selesaikan", "ringkas", "lanjutkan", "pindah_varian_grade", "selaraskan_roll",
+           "sapu_ganti_varian_macet"]

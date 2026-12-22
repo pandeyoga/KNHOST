@@ -148,6 +148,9 @@ test("sales (tanpa hak lihat pemasok): tidak ada pilihan pemasok & nama pemasok 
   await tunggu();
   expect(mockPost).not.toHaveBeenCalled();
   expect(q("family-form-dialog-error").textContent).toContain("Lihat pemasok barang");
+  // KODE perbaikan (teks T3) — arahan menyebut izin, bukan nama peran (02_STANDAR §2)
+  expect(q("family-form-dialog-error").textContent).toContain("pengguna yang berizin");
+  expect(q("family-form-dialog-error").textContent).not.toMatch(/Admin|MD\b/);
 });
 
 test("ubah induk berkode baru: kode & identitas terkunci dengan alasan, PATCH tanpa isian identitas", async () => {

@@ -609,7 +609,8 @@ async def catalog(ctx: HandheldCtx, q: str = "", limit: int = 3000) -> Dict[str,
         query["$or"] = [{"sku": {"$regex": kps.pola_cari_luas(cari), "$options": "i"}},
                         {"name": {"$regex": re.escape(cari), "$options": "i"}}, kps.kueri_kode_lama(cari)]
     rows = await db.products.find(query, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "category": 1,
-                                          "superseded_by": 1, "kode_lama": 1}).sort("sku", 1).to_list(max(1, min(int(limit or 3000), 5000)))
+                                          "superseded_by": 1, "kode_lama": 1, "grade": 1,   # KODE M-1 — nama tanpa grade
+                                          "variant_attrs.grade": 1}).sort("sku", 1).to_list(max(1, min(int(limit or 3000), 5000)))
     if cari:
         from services.field_visibility import hidden_for_user
         tersembunyi = await hidden_for_user(ctx.user or {})

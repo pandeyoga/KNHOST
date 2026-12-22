@@ -192,6 +192,11 @@ async def update_category(category_id: str, payload: GenericPatch, request: Requ
     try:
         if new_name and new_name != existing.get("name"):
             await db.products.update_many({"category": existing.get("name")}, {"$set": {"category": new_name}})
+            # KODE perbaikan M-6 — induk (format baru & lama) ikut: varian baru mewarisi nama kategori induk
+            # (`warisan_kode`), dan kode artikel tidak berubah (kode2 tetap) — tanpa ini induk berkode baru memegang nama
+            # lama dan menyimpan nama baru ditolak "identitas kode terkunci".
+            await db.product_templates.update_many({"category": existing.get("name")},
+                                                   {"$set": {"category": new_name, "updated_at": now_iso()}})
     except Exception as e:  # noqa: BLE001
         await _saga.mark_failed("product_categories", category_id, str(e))
         raise

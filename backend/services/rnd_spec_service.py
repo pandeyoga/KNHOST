@@ -416,7 +416,7 @@ async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, A
     if cur.get('target_product_id'):
         from services.catalog_access import product_for
         target_product = await product_for(actor, cur['target_product_id'])
-        if target_product.get('spec_id') or rnd_gate.is_orderable(target_product):
+        if target_product.get('spec_id') or rnd_gate.dirilis(target_product):   # KODE perbaikan I-3 — tahap R&D saja
             raise RndError('SKU ini sudah dirilis atau memiliki spesifikasi. Pilih SKU konsep yang belum terhubung.')
     # KODE (R-12) — produk biasa lahir dari induk artikel (spesifikasi, atau SKU konsep yang dipilih). Tanpa induk → 400
     # `INDUK_WAJIB` sebelum apa pun ditulis (dulu: induk cadangan + SKU `RND-…`).

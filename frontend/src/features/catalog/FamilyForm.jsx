@@ -113,7 +113,7 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
     if (buat) {   // KODE — isian pembentuk kode artikel (server juga menolak 400 KODE_BELUM_LENGKAP)
       if (!kode.pt) { setError("Pilih PT pendaftar artikel."); return; }
       if (!kode.asal) { setError("Pilih asal barang: Lokal atau Impor."); return; }
-      if (!bolehPemasok) { setError("Pemasok artikel hanya bisa dipilih pemegang izin “Lihat pemasok barang”. Minta Admin atau MD membuat induk ini."); return; }
+      if (!bolehPemasok) { setError("Pemasok artikel hanya bisa dipilih pemegang izin “Lihat pemasok barang”. Minta pengguna yang berizin itu membuat produk ini."); return; }
       if (!kode.supplier_id) { setError("Pilih pemasok artikel."); return; }
     }
     setBusy(true);

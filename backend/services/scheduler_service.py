@@ -123,6 +123,13 @@ async def _tax_draft_backfill_job():
     from services import tax_invoice_service as _tis   # TX-T2 — pemulih draf faktur pajak (impor malas)
     return await _tis.job_tax_draft_backfill()
 
+
+async def _grade_varian_sweep_job():
+    """KODE perbaikan M-3 — penanda pindah varian grade yang macet (proses mati) diselesaikan (impor tunda: layanan grade
+    memuat layanan stok, lot & katalog)."""
+    from services.grade_variant_service import sapu_ganti_varian_macet
+    return await sapu_ganti_varian_macet()
+
 _owns_lock = False
 
 
@@ -312,6 +319,13 @@ JOBS: List[Dict[str, Any]] = [
                     "Job ini TIDAK melepas kunci. Idempotent: satu notifikasi per hari per kunci.",
      "kind": "interval", "interval_minutes": 10, "fn": sagawatch.job_saga_lock_watch,
      "link": "settings-config"},
+    # ── KODE perbaikan M-3 (22 Des) — pindah varian grade yang terhenti di tengah ──────────────────────────────
+    {"id": "grade_varian_sweep", "label": "Selesaikan Ganti Grade yang Terhenti",
+     "description": "Ganti grade roll memindah roll ke varian grade-nya dalam dua langkah; bila proses terhenti sesudah "
+                    "langkah pertama (server mati / galat), roll membawa penanda dan saldo, mutasi, tag RFID & tanda label "
+                    "belum diperbarui sampai roll itu dibuka lagi. Job ini meneruskan penanda yang lebih tua dari 2 menit "
+                    "(sekali jalan, tanpa mencatat dua kali). Job ini TIDAK mengubah grade atau memindah roll lain.",
+     "kind": "interval", "interval_minutes": 10, "fn": _grade_varian_sweep_job, "link": "operations"},
     # ── Sesi 15 — label tertahan ─────────────────────────────────────────
     {"id": "printer_stuck_watch", "label": "Label Tertahan di Printer",
      "description": "Antrean label (QR/RFID) yang menunggu melewati batas menit yang diatur (bawaan 30) di gudang tanpa printer "  # KP-T7

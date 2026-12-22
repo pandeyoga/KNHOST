@@ -200,6 +200,22 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
           </ul>
         </div>
       )}
+      {/* KODE perbaikan M-8 (P-11, R-17) — peringatan pemasok kode barang hasil makloon (dihitung server tiap jawaban:
+          pemasok induk produk hasil langkah terakhir ≠ pemasok tertaut mitra langkah terakhir / mitra belum tertaut).
+          Tidak memblokir. Tampil di rincian — juga sesudah order dibuat (layar membuka rincian) & sesudah terima hasil
+          (rincian dimuat ulang). Nama pemasok hanya untuk pemegang visibilitas pemasok (server). */}
+      {(data.peringatan || []).length > 0 && (
+        <div className="rounded-lg border border-[#F5D9A8] bg-[#FFF8EC] px-3 py-2" data-testid="mko-detail-peringatan-pemasok">
+          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#8C4A00]">
+            <TriangleAlert size={12} /> Periksa pemasok kode barang hasil makloon
+          </p>
+          <ul className="mt-1 space-y-1 text-[11.5px] text-[#8C4A00]">
+            {data.peringatan.map((w, i) => (
+              <li key={`pp${i}`} data-testid={`mko-detail-peringatan-${i}`} data-kode={w.kode}>• {w.pesan}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <MakloonMaterialLedger mkoId={data.id} version={data.updated_at} />
       {/* T7 — hasil kurang dari estimasi: SPK "Sebagian" sampai klaim selisih diputus. */}
       {data.completion_hold?.message && (

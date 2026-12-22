@@ -100,6 +100,7 @@ async def dry_run(rows: List[Dict[str, str]]) -> Dict[str, Any]:
         ssku[(x["supplier_id"], x["supplier_sku"].upper())] = x.get("sku") or x["product_id"]
     pid_sku = {p["id"]: p["sku"] for p in pidx["sku"].values()}
     stages, fabrics = set(dr.values_of("stage")), set(dr.values_of("fabric_type"))
+    kode_kat = await pts.peta_kode_kategori()   # KODE perbaikan M-6 — kategori induk dibandingkan lewat kode2
     out, unknown = [], {"tahap": {}, "jenis_kain": {}, "supplier": {}}
     plan = {"templates": {}, "products": {}, "supplier_items": []}
     for i, r in enumerate(rows, start=2):
@@ -135,7 +136,7 @@ async def dry_run(rows: List[Dict[str, str]]) -> Dict[str, Any]:
             unknown["supplier"][r["supplier"]] = unknown["supplier"].get(r["supplier"], 0) + 1
             res["errors"].append(f"Supplier '{r['supplier']}' tidak ada di master pemasok.")
         if tpl and tpl.get("name") is not None and r.get("kategori") and \
-                pts.identitas_kode_berubah(tpl, {"category": r["kategori"]}):
+                pts.identitas_kode_berubah(tpl, {"category": r["kategori"]}, kode_kat):
             # KODE — kategori induk berkode baru = isi kode artikelnya → terkunci (sama dengan PATCH induk, 409
             # `IDENTITAS_KODE_TERKUNCI`); diperiksa lagi saat terapkan (`_apply` menjalankan uji kering ulang).
             res["errors"].append(f"Kategori induk {tpl.get('sku_prefix')} terkunci ({tpl.get('category') or '—'}): "
@@ -299,7 +300,8 @@ async def _tanpa_identitas_kode(tid: str, prev: Dict[str, Any], dilewati: List[D
         return prev
     cur = await db.product_templates.find_one({"id": tid}, {"_id": 0, "sku_prefix": 1, "pt_pendaftar": 1, "category": 1,
                                                             "origin": 1, "supplier_id": 1})
-    beda = pts.identitas_kode_berubah(cur, {_IDENTITAS_FIELD[k]: "" if v is None else v for k, v in ident.items()})
+    beda = pts.identitas_kode_berubah(cur, {_IDENTITAS_FIELD[k]: "" if v is None else v for k, v in ident.items()},
+                                      await pts.peta_kode_kategori() if "category" in ident else None)
     if not beda:
         return prev
     balik = {v: k for k, v in _IDENTITAS_FIELD.items()}

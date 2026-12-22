@@ -481,8 +481,8 @@ async def list_rolls(
                                location_view=location_view, bin_id=bin_id, physical=scope == "physical")
 
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    products = {p["id"]: p for p in await db.products.find(
-        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "kode_lama": 1}).to_list(None)}
+    products = {p["id"]: p for p in await db.products.find(   # KODE M-1 — grade: cari nama tanpa akhiran grade
+        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "kode_lama": 1, "grade": 1, "variant_attrs.grade": 1}).to_list(None)}
     entities = await _entity_map()
 
     def _enrich(rows: List[Dict[str, Any]], text: str = "") -> List[Dict[str, Any]]:
@@ -585,8 +585,9 @@ async def roll_groups(
                                location_view=location_view, physical=scope != "all")
     if level == "location":
         query["lot"] = lot if lot else {"$in": [None, ""]}
-    products = {p["id"]: p for p in await db.products.find(
-        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "kode_lama": 1}).to_list(None)}
+    products = {p["id"]: p for p in await db.products.find(   # KODE M-1 — grade: cari nama tanpa akhiran grade
+        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "kode_lama": 1, "grade": 1,
+             "variant_attrs.grade": 1}).to_list(None)}
     from services.field_visibility import hidden_for_user
     query = await _roll_search(query, (q or "").strip(), products, await hidden_for_user(actor))
     lewat_lama = _pids_kode_lama(products, q)   # KODE — kelompok produk yang ditemukan lewat kode lamanya

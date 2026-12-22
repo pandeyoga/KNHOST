@@ -324,26 +324,60 @@ def _sama_teks(a: Any, b: Any) -> bool:
     return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
 
 
-def identitas_kode_berubah(tpl: Optional[Dict[str, Any]], perubahan: Dict[str, Any]) -> List[str]:
+def _kunci_nama(v: Any) -> str:
+    return " ".join(str(v or "").split()).casefold()
+
+
+async def peta_kode_kategori() -> Dict[str, str]:
+    """Nama kategori (spasi dirapikan, tanpa peka huruf besar) → kode2 master Kategori Produk. Dipakai pembanding identitas
+    kode (`identitas_kode_berubah`): kategori master sedikit, satu kueri."""
+    return {_kunci_nama(c.get("name")): str(c.get("kode2") or "").strip().upper()
+            async for c in db.product_categories.find({}, {"_id": 0, "name": 1, "kode2": 1}) if c.get("name")}
+
+
+def _kategori_sama(tpl: Dict[str, Any], nama: Any, kode_kategori: Optional[Dict[str, str]]) -> bool:
+    """KODE perbaikan M-6 — kategori yang dikirim = kategori kode artikel induk: nama sama (tanpa peka huruf besar), ATAU
+    kode2 master kategori bernama itu = segmen kategori kode artikel (`sku_prefix`) — ganti nama kategori tidak mengubah
+    kode2, jadi nama baru (atau nama induk yang basi) bukan "ganti identitas"."""
+    if _sama_teks(nama, tpl.get("category")):
+        return True
+    kat = (kps.urai_kode(str(tpl.get("sku_prefix") or "")) or {}).get("kat") or ""
+    return bool(kat and kode_kategori and kode_kategori.get(_kunci_nama(nama)) == kat)
+
+
+def identitas_kode_berubah(tpl: Optional[Dict[str, Any]], perubahan: Dict[str, Any],
+                           kode_kategori: Optional[Dict[str, str]] = None) -> List[str]:
     """Isian identitas kode (`IDENTITAS_KODE`; asal = kunci `asal`, tersimpan di `origin`) di `perubahan` yang nilainya
     BERBEDA dari induk berkode baru `tpl` → daftar field (urut `IDENTITAS_KODE`). Nilai sama tanpa peka huruf besar/spasi
     = bukan perubahan; `None` = tidak dikirim. Induk format lama → [] (isian itu boleh diisi sampai diganti kodenya). Satu
-    aturan untuk PATCH induk dan penulis lain (impor dataset klien & pembatalannya)."""
+    aturan untuk PATCH induk dan penulis lain (impor dataset klien & pembatalannya). `kode_kategori` =
+    `peta_kode_kategori()` (KODE perbaikan M-6): kategori dibandingkan lewat kode2, bukan ejaan nama."""
     if not induk_kode_baru(tpl):
         return []
-    lama = {"pt_pendaftar": tpl.get("pt_pendaftar"), "category": tpl.get("category"), "asal": tpl.get("origin"),
-            "supplier_id": tpl.get("supplier_id")}
-    return [k for k in IDENTITAS_KODE if perubahan.get(k) is not None and not _sama_teks(perubahan[k], lama[k])]
+    lama = {"pt_pendaftar": tpl.get("pt_pendaftar"), "asal": tpl.get("origin"), "supplier_id": tpl.get("supplier_id")}
+    out = []
+    for k in IDENTITAS_KODE:
+        if perubahan.get(k) is None:
+            continue
+        sama = _kategori_sama(tpl, perubahan[k], kode_kategori) if k == "category" else _sama_teks(perubahan[k], lama[k])
+        if not sama:
+            out.append(k)
+    return out
 
 
-def _tolak_ganti_identitas(tpl: Dict[str, Any], patch: Dict[str, Any], upd: Dict[str, Any]) -> None:
+def _tolak_ganti_identitas(tpl: Dict[str, Any], patch: Dict[str, Any], upd: Dict[str, Any],
+                           kode_kategori: Optional[Dict[str, str]] = None) -> None:
     """Induk berkode baru: PT pendaftar, kategori, asal, pemasok = isi kodenya → tidak bisa diganti (409
     `IDENTITAS_KODE_TERKUNCI`). Kode tidak pernah berubah, dan barang dari pemasok lain = artikel lain (P-4), jadi varian
-    tidak pernah memuat kode yang basi. Nilai yang sama (kategori/asal tanpa peka huruf besar) = bukan perubahan."""
-    beda = identitas_kode_berubah(tpl, patch)
+    tidak pernah memuat kode yang basi. Nilai yang sama (kategori/asal tanpa peka huruf besar) = bukan perubahan.
+    KODE perbaikan M-6 — kategori bernama lain dengan kode2 SAMA (kategori diganti namanya) diterima dan ejaan induk
+    disamakan dengan nama master (induk yang namanya basi dipulihkan)."""
+    beda = identitas_kode_berubah(tpl, patch, kode_kategori)
     if beda:
         raise _galat(409, "IDENTITAS_KODE_TERKUNCI", PESAN_IDENTITAS_KODE, fields=beda, kode=tpl.get("sku_prefix"))
-    upd.pop("category", None)   # sama dengan yang tersimpan → ejaan master tetap
+    kat = upd.pop("category", None)   # sama dengan yang tersimpan → ejaan master tetap
+    if kat is not None and not _sama_teks(kat, tpl.get("category")):
+        upd["_kategori_master"] = kat   # nama lain, kode2 sama → nama master ditulis (`_patch_kode`)
     upd.pop("supplier", None)   # teks pemasok induk berkode baru = nama master pemasok (`supplier_id`)
 
 
@@ -355,7 +389,13 @@ async def _patch_kode(tpl: Dict[str, Any], patch: Dict[str, Any], upd: Dict[str,
     if induk_kode_baru(tpl):
         if "sku_prefix" in upd and upd["sku_prefix"] != tpl.get("sku_prefix"):
             raise _galat(400, "KODE_TETAP", f"Kode artikel {tpl.get('sku_prefix')} tidak berubah sesudah dibuat.")
-        _tolak_ganti_identitas(tpl, patch, upd)
+        _tolak_ganti_identitas(tpl, patch, upd,
+                               await peta_kode_kategori() if patch.get("category") is not None else None)
+        kat = upd.pop("_kategori_master", None)
+        if kat is not None:   # KODE perbaikan M-6 — ejaan nama master kategori (kode2 sama dengan kode artikel)
+            master = await db.product_categories.find_one(
+                {"name": {"$regex": f"^{re.escape(' '.join(str(kat).split()))}$", "$options": "i"}}, {"_id": 0, "name": 1})
+            upd["category"] = (master or {}).get("name") or " ".join(str(kat).split())
         if "axes" in upd:
             tolak_sumbu_lain(upd["axes"])
         return {}

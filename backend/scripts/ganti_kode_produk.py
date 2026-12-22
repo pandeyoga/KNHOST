@@ -16,7 +16,8 @@ yang sudah diset menang).
   python backend/scripts/ganti_kode_produk.py --batalkan INDUK_ID --backup-ok
       Kembalikan SATU artikel hasil alat ini dari potret sebelum (`ganti_kode.sebelum`): kode, field induk/varian, kode
       lama, salinan SKU, tanda label — HANYA bila tidak ada yang terjadi sejak ganti kode (field diubah lagi, salinan /
-      roll / label / job cetak berkode baru, varian baru → ditolak, exit 3, tidak ada yang ditulis). Nomor artikel yang
+      roll / label / job cetak berkode baru, varian baru → ditolak, exit 3, tidak ada yang ditulis). Dokumen berubah
+      bersamaan / induk dikunci proses lain → exit 4 (pesan, tanpa traceback; aman diulang). Nomor artikel yang
       terbit tidak dipakai ulang. Sesudahnya hapus baris induk itu dari berkas rencana sebelum --terapkan lagi.
       HANYA atas perintah pemilik.
 
@@ -33,6 +34,8 @@ from typing import List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+from fastapi import HTTPException  # noqa: E402
 
 from db import db  # noqa: E402
 from services import kode_migrasi_service as kms  # noqa: E402
@@ -59,6 +62,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         except ValueError as exc:   # ada penghalang (sudah ada yang terjadi sesudah ganti kode) — tidak ada yang ditulis
             print(f"Ditolak: {exc}", file=sys.stderr)
             return 3
+        except (RuntimeError, HTTPException) as exc:
+            # KODE perbaikan (persiapan --terapkan iii) — kalah CAS (dokumen berubah bersamaan) / induk sedang dikunci
+            # proses lain: pesan bersih, bukan traceback. Varian yang sudah dikembalikan tidak disentuh lagi saat diulang.
+            d = getattr(exc, "detail", None)
+            pesan = (d.get("message") or d.get("code")) if isinstance(d, dict) else (d or str(exc))
+            print(f"Gagal: {pesan}\nTidak ada data yang rusak — varian yang sudah dikembalikan tetap; jalankan lagi "
+                  f"--batalkan {a.batalkan} --backup-ok sesudah proses lain selesai.", file=sys.stderr)
+            return 4
         print(json.dumps(hasil, ensure_ascii=False, indent=1, default=str))
         print(hasil["pengingat"])
         return 0

@@ -1121,22 +1121,55 @@ async def _salinan_induk(tid: str, kode: str) -> Dict[str, int]:
 
 async def _tandai_label(pid: str, lama: str, baru: str, batch: str) -> int:
     """Roll fisik produk ini yang berlabel (ber-tag, atau pernah dicetak labelnya) → `label_cetak_ulang` (daftar Cetak &
-    Verifikasi; padam saat label berkode baru tercetak)."""
+    Verifikasi; padam saat label berkode baru tercetak).
+
+    KODE perbaikan M-4 — roll yang SUDAH bertanda (mis. tanda ganti grade Task 7: label tercetak = kode sebelum pindah
+    varian) tetap menyimpan kode yang TERCETAK (`kode_lama` tanda itu, bukan kode produk sebelum ganti kode); tanda
+    sebelumnya disimpan di `sebelum` (dipulihkan `--batalkan`, `_pulihkan_tanda_label`). Kode tercetak = kode baru →
+    tanda padam. Tanda yang sudah menunjuk kode baru ini tidak disentuh (lanjut-setelah-berhenti idempoten)."""
     from services.rfid_service import PHYSICAL_STATUSES
     rolls = [r async for r in db.inventory_rolls.find(
         {"product_id": pid, "status": {"$in": list(PHYSICAL_STATUSES)}, "length_remaining": {"$gt": 0}},
-        {"_id": 0, "id": 1, "rfid_tag_id": 1})]
+        {"_id": 0, "id": 1, "rfid_tag_id": 1, "label_cetak_ulang": 1})]
     if not rolls:
         return 0
     dicetak = set(await db.roll_label_prints.distinct("roll_id", {"roll_id": {"$in": [r["id"] for r in rolls]}}))
-    ids = [r["id"] for r in rolls if r.get("rfid_tag_id") or r["id"] in dicetak]
-    if not ids:
+    pilih = [r for r in rolls if (r.get("rfid_tag_id") or r["id"] in dicetak)
+             and (r.get("label_cetak_ulang") or {}).get("kode_baru") != baru]
+    if not pilih:
         return 0
-    res = await db.inventory_rolls.update_many(
-        {"id": {"$in": ids}, "label_cetak_ulang.kode_baru": {"$ne": baru}},
-        {"$set": {"label_cetak_ulang": {"sebab": "kode_produk_diganti", "kode_lama": lama, "kode_baru": baru,
-                                        "batch": batch, "at": now_iso()}}})
-    return res.modified_count
+    tanda = {"sebab": "kode_produk_diganti", "kode_lama": lama, "kode_baru": baru, "batch": batch, "at": now_iso()}
+    polos = [r["id"] for r in pilih if not (r.get("label_cetak_ulang") or {}).get("kode_baru")]
+    n = 0
+    if polos:
+        n += (await db.inventory_rolls.update_many(
+            {"id": {"$in": polos}, "label_cetak_ulang.kode_baru": {"$exists": False}},
+            {"$set": {"label_cetak_ulang": tanda}})).modified_count
+    for r in pilih:
+        ada = r.get("label_cetak_ulang") or {}
+        if not ada.get("kode_baru"):
+            continue
+        cas = {"id": r["id"], "label_cetak_ulang.kode_baru": ada["kode_baru"]}
+        tercetak = ada.get("kode_lama") or lama
+        if tercetak == baru:   # label yang menempel sudah mencetak kode baru ini
+            n += (await db.inventory_rolls.update_one(cas, {"$unset": {"label_cetak_ulang": ""}})).modified_count
+            continue
+        n += (await db.inventory_rolls.update_one(cas, {"$set": {"label_cetak_ulang": {
+            **tanda, "kode_lama": tercetak, "sebelum": ada}}})).modified_count
+    return n
+
+
+async def _pulihkan_tanda_label(pid: str, kode_dibatalkan: str) -> int:
+    """`--batalkan` — tanda label berkode `kode_dibatalkan` (hasil `_tandai_label`) padam; tanda yang tadinya ditimpa
+    (`sebelum`, mis. tanda ganti grade) dikembalikan. → jumlah roll yang diubah."""
+    n = 0
+    async for r in db.inventory_rolls.find({"product_id": pid, "label_cetak_ulang.kode_baru": kode_dibatalkan},
+                                           {"_id": 0, "id": 1, "label_cetak_ulang": 1}):
+        sebelum = (r.get("label_cetak_ulang") or {}).get("sebelum")
+        op = {"$set": {"label_cetak_ulang": sebelum}} if sebelum else {"$unset": {"label_cetak_ulang": ""}}
+        n += (await db.inventory_rolls.update_one({"id": r["id"], "label_cetak_ulang.kode_baru": kode_dibatalkan},
+                                                  op)).modified_count
+    return n
 
 
 async def _terapkan_varian(art: Dict[str, Any], v: Dict[str, Any], kode_artikel: str, batch: str, aktor: str) -> Dict:
@@ -1427,8 +1460,7 @@ async def batalkan_artikel(induk_id: str, *, backup_ok: bool, aktor: str = "skri
             if not res.modified_count:
                 raise RuntimeError(f"Produk {p['sku']} berubah saat dibatalkan — salinannya tidak disentuh; ulangi.")
             n_sal = await _pulihkan_salinan(sal, hasil["salinan_dilewati"])
-            n_lbl = (await db.inventory_rolls.update_many({"product_id": p["id"], "label_cetak_ulang.kode_baru": p["sku"]},
-                                                          {"$unset": {"label_cetak_ulang": ""}})).modified_count
+            n_lbl = await _pulihkan_tanda_label(p["id"], p["sku"])   # M-4 — tanda yang ditimpa (ganti grade) kembali
             await audit(aktor, f"{AKSI_AUDIT}_batal", "products", p["id"],
                         {"kode_dikembalikan": (sb.get("nilai") or {}).get("sku"), "kode_dibatalkan": p["sku"],
                          "salinan_dipulihkan": n_sal, "label_dipadamkan": n_lbl},

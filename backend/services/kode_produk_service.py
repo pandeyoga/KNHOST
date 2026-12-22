@@ -413,9 +413,23 @@ def cocok_cari_produk(produk: Optional[Dict[str, Any]], teks: str, hidden: Set[s
     rx = re.compile(search_pattern(t), re.IGNORECASE)
     if rx.search(sku_terlihat(produk.get("sku"), hidden)):
         return "sku"
-    if rx.search(str(produk.get("name") or "")):
+    if rx.search(nama_terlihat(produk, hidden)):
         return "name"
     return None
+
+
+def nama_terlihat(produk: Dict[str, Any], hidden: Set[str]) -> str:
+    """KODE perbaikan M-1 — nama produk seperti TERLIHAT pelaku untuk cari bebas: tanpa visibilitas grade, akhiran grade
+    nama varian ("… HITAM BS", nama otomatis varian grade Task 7) dibuang — aturan yang SAMA dengan penyamaran nama di
+    respons (`field_visibility._strip_name`), jadi `?q=BS` tidak bisa menyaring produk per grade. Grade dari `grade` /
+    `variant_attrs.grade` / segmen kode."""
+    nama = str(produk.get("name") or "")
+    if "grade" not in (hidden or ()) or not nama:
+        return nama
+    from services import field_visibility as fv   # impor tunda: field_visibility memuat modul ini
+    va = produk.get("variant_attrs") if isinstance(produk.get("variant_attrs"), dict) else {}
+    grades = {str(g).strip() for g in (produk.get("grade"), va.get("grade"), fv._grade_of(produk)) if str(g or "").strip()}
+    return fv._strip_name(nama, grades, set(hidden)) if grades else nama
 
 
 async def produk_lewat_kode(teks: str) -> Optional[Dict[str, Any]]:
