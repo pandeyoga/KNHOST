@@ -253,6 +253,52 @@ Yang diambil adalah **prinsipnya**, bukan merek Claude: tanpa logo, huruf berlis
 4. Kartu angka hanya tampil bila ada yang perlu dilihat, atau dibuat ringkas.
 5. Satu pola tampilan kosong.
 
+### UI-P06 · Format tabel berbeda-beda
+
+**Masukan pemilik, 22 Des:**
+
+> format table beda beda semua tidak konsisten
+
+**Bukti:** tiga tabel dari tiga modul:
+- `masukan-ui/UI-P06a_tabel-makloon.png`: pesanan makloon;
+- `masukan-ui/UI-P06b_tabel-stok.png`: stok per gudang;
+- `masukan-ui/UI-P06c_tabel-gudang.png`: daftar gudang.
+
+| Unsur | Makloon (a) | Stok (b) | Gudang (c) |
+|---|---|---|---|
+| Kepala kolom | HURUF BESAR, hitam tebal | HURUF BESAR, abu kecil | HURUF BESAR, abu tebal lebih besar |
+| Kode dokumen/barang | huruf mesin ketik (`MKO-00004`) | tautan biru | teks biasa + kode abu |
+| Penanda PT | titik + teks hijau-biru | lencana ungu muda | lencana ungu berikon ("Khusus Sukacita") |
+| Status | lencana abu tanpa ikon ("Draf") | lencana merah berikon ("Habis") | lencana hijau berikon ("Aktif") |
+| Kolom aksi | tautan teks "Detail →" | tidak ada (kode yang diklik) | dua tombol bergaris berikon (Profil, Atur mode) |
+| Latar baris | putih | seluruh baris merah muda bila habis | putih |
+| Kepadatan | sedang | sedang | longgar, teks membungkus 2–3 baris |
+
+**Ukuran masalah:**
+
+| Hal | Hasil | Letak |
+|---|---|---|
+| Berkas dengan `<table>` dirakit langsung | **257** | |
+| Komponen tabel bersama `ResponsiveTable` | hanya 31 berkas | |
+| Kelas `.data-table` | 138 berkas | |
+| Aturan dasar kepala kolom | **dua**, bertumpuk | `.data-table thead th` (`styles/components.css:757`) dan `:where(#root table thead) th` (`:895`) |
+| Kepala kolom digaya ulang per tabel | 59 baris `<th>` dengan `className` sendiri (`uppercase` / `text-[…]`) | |
+| Lencana status | **lima cara** | kelas `.status-pill` (171 berkas), `<StatusBadge>` (89), `<StatusPill>` (27), `<Pill>` (19), `<Badge>` (6) |
+| Penanda PT | `<EntityBadge>` ada (52 berkas), tetapi ketiga tabel menampilkan tiga rupa berbeda | |
+| Huruf mesin ketik `font-mono` | 258 berkas | Kode dokumen tampil berbeda antarlayar |
+
+**Akar masalah:**
+- Tidak ada satu komponen tabel baku yang menetapkan kepala kolom, sel kode, sel PT, sel status, sel angka (rata kanan + satuan), kolom aksi, penanda baris bermasalah, dan kepadatan.
+- Setiap layar merakit `<table>` sendiri, lalu memilih dari lima cara lencana status.
+
+**Arah perbaikan (usulan):**
+1. **Satu komponen tabel baku**, dengan jenis sel bawaan: kode, PT, status, angka+satuan, tanggal, dan aksi.
+2. **Satu gaya kepala kolom.** Ikut UI-P04: huruf kalimat biasa abu, tanpa HURUF BESAR.
+3. **Satu komponen lencana status** dengan peta warna dari makna status, dan satu rupa penanda PT.
+4. **Kolom aksi seragam:** satu tombol utama + menu "⋯", atau baris yang bisa diklik, dipilih satu pola.
+5. **Penanda baris bermasalah memakai lencana atau ikon**, bukan mewarnai seluruh baris.
+6. Pemindahan per gelombang, dengan pemeriksaan otomatis yang menolak `<table>` mentah baru (ratchet).
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
