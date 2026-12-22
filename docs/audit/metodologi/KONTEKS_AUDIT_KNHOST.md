@@ -143,6 +143,42 @@ Perbaikan dijalankan sesudah konteks lengkap. Letak kode dibaca di `origin/main`
 3. Pindahkan 28 pemakai `tab-button` langsung ke `PageTabs`.
 4. Pasang pemeriksaan otomatis yang menolak `var(--…)` tanpa definisi.
 
+### UI-P03 · Elemen redundan dan setengah jadi (contoh: layar Tugas Saya)
+
+**Masukan pemilik, 22 Des:**
+
+> redudansi dan ui elements yang sepertinya belum complete atau hanya setengah jadi tidak benar
+
+**Bukti:** `masukan-ui/UI-P03_tugas-saya-redundan.png`. Kotak merah dari pemilik menandai judul di bilah atas, judul halaman,
+pita PT, bilah saring, dan keadaan kosong. Layarnya `features/todo/TodoView.jsx` (view `todo-tasks`).
+
+| # | Yang terlihat | Letak kode | Akar |
+|---|---|---|---|
+| a | **Judul ganda.** Bilah atas menulis "Tugas Saya · tugas manual & berulang", lalu halaman menulis lagi "Tugas Saya". | `config/navMeta.js:47` (judul bilah atas) dan `PageHeader` di `TodoView.jsx` | Dua sumber judul untuk satu layar. Pola ini kemungkinan berulang: `navMeta` memuat 217 judul, dan `PageHeader` dipakai di 45 berkas. Akan diukur per layar saat audit. |
+| b | Remah roti "BERANDA › TUGAS SAYA › SUKACITA" tampak tertimpa atau terpotong oleh judul di bilah atas. | bilah atas aplikasi | dugaan: tinggi baris bilah atas; dicek di layar saat audit |
+| c | **Pita "Angka untuk Sukacita Textile"** di layar yang tidak memuat angka. PT juga sudah tampil di pemilih kepala ("Sukacita · Admin Gudang"). | `components/EntityScopeBanner.jsx:121`, dipakai `TodoView.jsx` | Komponen ini dibuat untuk laporan keuangan dan form uang (`EntityScopeBanner.jsx:2–10`), tetapi dipakai di 37 berkas tanpa aturan kapan boleh. Pemakaian di layar tanpa angka uang akan disapu saat audit. |
+| d | Tab "Tugas saya \| Saya beri" tipis dan hitam. | `PageTabs` | sama dengan UI-P02 |
+| e | **Bilah saring tidak seragam:** kotak cari berlatar abu tanpa bingkai, sedangkan dua pilihan di sampingnya putih berbingkai. Tingginya juga berbeda. | `SearchInput` vs `KNSelect` di `TodoView.jsx` | Gaya kotak cari dan kotak pilihan tidak satu keluarga |
+| f | **Keadaan kosong setengah jadi:** hanya teks "Tidak ada tugas." di bilah tipis, tanpa penjelasan dan tanpa ajakan seperti [Buat tugas]. | `TodoView.jsx:110` | Komponen `EmptyState` sudah ada dan dipakai di 40 berkas, tetapi tidak diwajibkan |
+
+**Pengamatan tambahan** dari gambar yang sama, di luar tanda pemilik:
+- Pemilih lokasi di bilah atas terpotong ("Lokasi: Semua lokasi — lok…").
+- Teks oranye "Lokasi kerja belum diatur" berdiri tanpa tombol untuk mengaturnya.
+
+**Akar bersama:** belum ada kerangka halaman baku yang menetapkan:
+- siapa yang memegang judul (bilah atas atau halaman);
+- kapan pita PT dipakai;
+- bentuk bilah saring;
+- keadaan memuat dan kosong.
+
+Komponennya sudah ada, tetapi pemakaiannya tidak diwajibkan, sehingga tiap layar merakit sendiri.
+
+**Arah perbaikan (usulan):**
+1. Satu kerangka halaman, dengan judul ditulis satu kali dan bilah saring baku memakai satu keluarga kontrol.
+2. `EmptyState` wajib dipakai, dengan penjelasan dan tombol aksi.
+3. Aturan bahwa pita PT hanya untuk layar yang memuat angka uang atau form uang.
+4. Audit UI menyapu semua layar untuk pola a–f, bukan hanya layar Tugas Saya.
+
 ## Keputusan yang nanti perlu pemilik
 
 - Izin menjalankan kueri agregat baca-saja di produksi (Prompt 12). **Produksi tidak disentuh tanpa izin.**
