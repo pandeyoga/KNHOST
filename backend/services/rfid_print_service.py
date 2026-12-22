@@ -147,11 +147,15 @@ def qr_label_lines(roll: Dict[str, Any], product_name: str = "",
     (6 baris): nama = template_name, + baris warna & "PT · kode lama" (kode lama hanya bersama PT)."""
     c = tpl.label_content(snap or {})
     v2 = c["label_v"] >= 2
-    # KODE Task 7 (P-12) — grade hanya bila kode produk tidak membawanya; grade A tidak pernah ditulis
+    # KODE Task 7 (P-12) — grade hanya bila kode produk yang TERCETAK membawanya (baris kode: tidak dicetak bila ada
+    # kode lama, kode baru dipotong di tengah dengan ekor grade tetap); grade A tidak pernah ditulis.
     g_src = dict(snap or {})
     g_src["grade"] = g_src.get("grade") or roll.get("grade") or ""
     g_src["sku"] = g_src.get("sku") or roll.get("sku") or ""
-    grade = tpl.grade_tertulis(g_src)
+    kode_teks = (c["codes_lead"] if c["sku_legacy"] and c["codes_lead"] else c["codes"]) if v2 else ""
+    kode_fit = tpl.fit_kode(kode_teks, c["sku"], QR_TEXT_W, dict((r, s) for r, _y, s in QR_ROWS)["codes"]) \
+        if kode_teks else None
+    grade = tpl.grade_tampil(tpl.label_content(g_src), kode_fit["text"] if kode_fit else "")
     texts = {"roll_no": roll.get("roll_no") or "",
              "name": (c["title"] if v2 else "") or product_name or roll.get("product_name") or "",
              "qty": f"{tpl._fmt_qty(roll.get('length_remaining') or roll.get('length') or 0, roll.get('unit', 'm'))}"
@@ -159,12 +163,12 @@ def qr_label_lines(roll: Dict[str, Any], product_name: str = "",
              # PRN-LABEL3 — lot persis (snapshot v3 `lot_text`); snapshot lama: cara lama
              "lot": (snap or {}).get("lot_text") or f"Lot {roll.get('lot') or roll.get('supplier_lot') or '-'}",
              "color": c["color"] if v2 else "",
-             "codes": (c["codes_lead"] if c["sku_legacy"] and c["codes_lead"] else c["codes"]) if v2 else ""}
+             "codes": kode_teks}
     out = []
     for role, y, sizes in QR_ROWS:
         if role in ("color", "codes") and not texts[role]:
             continue
-        f = tpl.fit_line(texts[role], QR_TEXT_W, sizes, mode="end" if role == "codes" else "middle")
+        f = kode_fit if role == "codes" else tpl.fit_line(texts[role], QR_TEXT_W, sizes, mode="middle")
         out.append({"role": role, "x": QR_TEXT_X, "y": y, **f})
     return out
 

@@ -203,6 +203,19 @@ def cut_end(text: str, max_chars: int) -> Tuple[str, bool]:
     return t[:max(1, max_chars - len(ELLIPSIS))].rstrip() + ELLIPSIS, True
 
 
+def fit_kode(text: str, sku: Any, width_dots: float, sizes: Sequence[Tuple[int, int]],
+             glyph: float = 0.62) -> Dict[str, Any]:
+    """`fit_line(mode="end")` untuk baris kode yang berakhir dengan kode produk: terpotong → kode format baru dipotong di
+    TENGAH (`potong_kode`) supaya ekor nomor warna + grade tetap tercetak."""
+    f = fit_line(text, width_dots, sizes, glyph, mode="end")
+    t, s = " ".join(str(text or "").split()), _c(sku)
+    if f["cut"] and s and t.endswith(s) and ekor_kode(s):
+        lead = t[:len(t) - len(s)]
+        if f["max_chars"] - len(lead) >= len(ELLIPSIS) + len(ekor_kode(s)) + 4:
+            f = {**f, "text": lead + potong_kode(s, f["max_chars"] - len(lead))[0]}
+    return f
+
+
 def fit_line(text: str, width_dots: float, sizes: Sequence[Tuple[int, int]],
              glyph: float = 0.62, mode: str = "middle") -> Dict[str, Any]:
     """Pilih ukuran font (tinggi, lebar dot) TERBESAR yang membuat teks muat di `width_dots`; bila ukuran terkecil pun
@@ -301,6 +314,52 @@ def grade_tertulis(snapshot: Dict[str, Any]) -> str:
     return "" if kode == g else g
 
 
+def ekor_kode(sku: Any) -> str:
+    """Ekor kode varian format baru yang membawa nomor warna + grade ("-002-B"; grade A: "-002"); kode lain → ""."""
+    from services.kode_produk_service import urai_kode
+    d = urai_kode(_c(sku).upper())
+    if not (d and d["warna"]):
+        return ""
+    return f"-{d['warna']}" + (f"-{d['grade']}" if d["grade"] else "")
+
+
+def potong_kode(sku: Any, max_chars: int) -> Tuple[str, bool]:
+    """Kode produk terlalu panjang untuk barisnya: kode format baru dipotong di TENGAH supaya ekor nomor warna + grade
+    tetap tercetak ("KF-WV26000001-L..-002-B" — grade hanya tampil lewat akhiran kode, P-12); kode lain dipotong di
+    UJUNG (awal kode yang membedakan produk)."""
+    t = _c(sku)
+    if len(t) <= max_chars:
+        return t, False
+    ekor = ekor_kode(t)
+    ruang = max_chars - len(ELLIPSIS) - len(ekor)
+    if ekor and ruang >= 4:
+        return t[:len(t) - len(ekor)][:ruang].rstrip("-") + ELLIPSIS + ekor, True
+    return cut_end(t, max_chars)
+
+
+def kode_tercetak_utuh(sku: Any, teks: str) -> bool:
+    """Grade yang dibawa kode produk TERBACA di teks kode yang tercetak: kode utuh, atau ekor nomor warna + grade-nya
+    utuh di ujung baris (`potong_kode`)."""
+    s = _c(sku)
+    if not s:
+        return False
+    if s in teks:
+        return True
+    ekor = ekor_kode(s)
+    return bool(ekor) and _c(teks).endswith(ekor)
+
+
+def grade_tampil(c: Dict[str, Any], kode_teks: str) -> str:
+    """Grade yang ditulis terpisah di label: `grade_tertulis`, KECUALI kode yang membawa grade itu tidak terbaca di baris
+    kode yang tercetak (tidak dicetak — mis. QR "PT · kode lama" — atau terpotong tanpa ekor grade) → grade roll non-A
+    tetap ditulis supaya grade tidak hilang dari label (tinjauan Task 7, butir 2). Grade A tetap tidak pernah ditulis."""
+    if c["grade"]:
+        return c["grade"]
+    if c["grade_roll"] and not kode_tercetak_utuh(c["sku"], kode_teks):
+        return c["grade_roll"]
+    return ""
+
+
 def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
     """Isi terbaca manusia dari snapshot item (dibekukan saat job dibuat). Snapshot lama (tanpa `label_v`): judul =
     nama produk, baris warna hanya grade, baris kode hanya SKU — tidak ada baris kosong. Snapshot sebelum v3: lot dari
@@ -329,7 +388,8 @@ def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
         "lot_text": lot_text,
         "qty": _fmt_qty(snapshot.get("qty"), snapshot.get("unit") or ""),
         "qty_big": _c(snapshot.get("qty_big")) or qty_big_text(snapshot.get("qty"), snapshot.get("unit") or ""),
-        "grade": grade_tertulis(snapshot),   # KODE Task 7 — hanya grade yang TIDAK terbaca dari kode
+        "grade": grade_tertulis(snapshot),   # KODE Task 7 — hanya grade yang TIDAK dibawa kode (lihat `grade_tampil`)
+        "grade_roll": "" if _c(snapshot.get("grade")).upper() in ("", "A") else _c(snapshot.get("grade")).upper(),
         "epc": epc,
         "epc_tail": (epc[-8:] if epc else ""),
         "label_v": int(snapshot.get("label_v") or 1),
@@ -363,7 +423,8 @@ def _est(text: str, w: int) -> int:
 
 
 def _codes_line(c: Dict[str, Any], width: float, size: Tuple[int, int]) -> Dict[str, Any]:
-    """Baris 3 "PT · kode lama · SKU": terlalu panjang → SKU dipotong di UJUNG (awal SKU & PT · kode lama tetap)."""
+    """Baris 3 "PT · kode lama · SKU": terlalu panjang → SKU dipotong (`potong_kode`: kode format baru di TENGAH — ekor
+    nomor warna + grade tetap; kode lama di UJUNG), awal "PT · kode lama" tetap."""
     h, w = size
     max_chars = max(4, int(width // (w * _GLYPH)))
     full = c["codes"]
@@ -371,7 +432,7 @@ def _codes_line(c: Dict[str, Any], width: float, size: Tuple[int, int]) -> Dict[
         return {"text": full, "h": h, "w": w, "max_chars": max_chars, "cut": False, "shrunk": False}
     lead = c["codes_lead"] + SEP if c["codes_lead"] else ""
     if c["sku"] and max_chars - len(lead) >= 6:
-        sku, _ = cut_end(c["sku"], max_chars - len(lead))
+        sku, _ = potong_kode(c["sku"], max_chars - len(lead))
         return {"text": lead + sku, "h": h, "w": w, "max_chars": max_chars, "cut": True, "shrunk": False}
     t, _ = cut_end(full, max_chars)
     return {"text": t, "h": h, "w": w, "max_chars": max_chars, "cut": True, "shrunk": False}
@@ -422,6 +483,8 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
     # Angka besar: lebar disisakan untuk teks EPC (14 huruf) di kirinya; tinggi menyusut bila tidak muat.
     epc_sz = sizes("epc")[0]
     big_room = tw - _est(EPC_SAMPLE, epc_sz[1]) - gap
+    # KODE Task 7 — grade terpisah hanya bila kode yang tercetak (baris 3) tidak membawanya (`grade_tampil`)
+    grade = grade_tampil(c, _codes_line(c, tw, sizes("codes")[-1])["text"] if c["codes"] else "")
     rows: List[Tuple[str, str]] = [("title", c["title"]), ("color", c["color"]), ("codes", c["codes"]),
                                    ("roll_no", f"{c['kata']} {c['roll_no']}".strip()),
                                    ("lot", c["lot_text"]),
@@ -429,7 +492,7 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
     y = m
     big = None
     for role, text in rows:
-        if role == "color" and not (text or c["grade"]):
+        if role == "color" and not (text or grade):
             continue                                     # tidak ada baris kosong
         if role not in ("color", "title") and not text:
             continue
@@ -438,7 +501,7 @@ def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = Tr
             ow = put_right("origin", c["origin"], y, sz[-1][0], sz[-1][1]) + gap * 2 if c["origin"] else 0
             put("title", fit_line(text, tw - ow, sz, _GLYPH), x0, y, tw - ow)
         elif role == "color":
-            gw = put_right("grade", f"Grade {c['grade']}", y, sz[-1][0], sz[-1][1]) + gap * 2 if c["grade"] else 0
+            gw = put_right("grade", f"Grade {grade}", y, sz[-1][0], sz[-1][1]) + gap * 2 if grade else 0
             if text:
                 put("color", fit_line(text, tw - gw, sz, _GLYPH), x0, y, tw - gw)
         elif role == "codes":
@@ -595,4 +658,4 @@ def dot_budget(profile: Dict[str, Any]) -> Dict[str, Any]:
 __all__ = ["DEFAULT_PROFILE", "normalize_profile", "profile_key", "layout", "render_zpl", "payload_sha256",
            "expected_responses", "sample_snapshot", "dot_budget", "label_dims", "fit_line", "cut_middle",
            "cut_end", "format_qty_id", "strip_rfid", "LABEL_V", "SEP", "qty_big_text", "origin_text", "lot_text_of",
-           "unit_short", "text_box", "grade_tertulis"]
+           "unit_short", "text_box", "grade_tertulis", "grade_tampil", "potong_kode", "fit_kode", "ekor_kode"]

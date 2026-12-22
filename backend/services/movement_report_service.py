@@ -585,7 +585,7 @@ _PROYEKSI = {"_id": 0, "id": 1, "timestamp": 1, "book_date": 1, "movement_type":
 FIELD_EKSPOR = ("book_date", "timestamp", "roll_id", "warehouse_id", "from_warehouse_id", "to_warehouse_id",
                 "dari", "ke", "source_document", "source_doc_type", "source_doc_id", "product_id", "movement_type",
                 "type", "label_jenis", "arah", "qty_bertanda", "efek_saldo", "unit", "lot", "qty_rolls", "pelaku",
-                "owner_entity_id")
+                "owner_entity_id", "from_sku", "to_sku")   # KODE Task 7 — asal/tujuan pindah varian grade (kode)
 #: Kolom kait baris Pusat Export ← kunci baris layar (`_bentuk`): nilai yang SAMA dengan rincian layar.
 KOLOM_EKSPOR = {"timestamp": "timestamp", "tanggal_buku": "tanggal", "dokumen": "dokumen", "sku": "sku", "produk": "product_name",
                 "gudang": "warehouse_name", "roll_no": "roll_no", "dari": "dari", "ke": "ke", "lot_label": "lot_label"}
@@ -770,10 +770,11 @@ async def kartu_stok(ctx: Any, f: Saringan) -> Dict[str, Any]:
 _KOLOM_XLSX = (("sku", "SKU"), ("product_name", "Produk"), ("warehouse_name", "Gudang"), ("lot", "Lot"),
                ("lot_label", "Lot label/Excel"),
                ("unit", "Satuan"), ("saldo_awal", "Saldo awal"), ("masuk", "Masuk"), ("keluar", "Keluar"),
-               ("pindah", "Pindah (tidak mengubah saldo)"),
-               ("ganti_varian", "Ganti varian grade (stok gudang tetap)"), ("saldo_akhir", "Saldo akhir"),
+               ("pindah", "Pindah (tidak mengubah saldo)"), ("saldo_akhir", "Saldo akhir"),
                ("roll_awal", "Roll awal"), ("roll_akhir", "Roll akhir"), ("dalam_perjalanan", "Dalam perjalanan"),
-               ("selisih_buku", "Selisih buku"))
+               ("selisih_buku", "Selisih buku"),
+               # KODE Task 7 — kolom baru DI AKHIR (kolom lama tidak bergeser; saldo akhir sudah memuatnya)
+               ("ganti_varian", "Ganti varian grade (stok gudang tetap)"))
 
 
 def xlsx_ringkasan(data: Dict[str, Any]) -> bytes:

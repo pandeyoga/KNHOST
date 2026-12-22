@@ -143,6 +143,7 @@ async def test_regrade_A_ke_B_pindah_ke_varian_baru(klien, kepala_admin, db, mas
     assert (b["template_id"], b["nomor_warna"], b["grade"], b["variant_options"], b["status"]) == (
         ind["id"], 1, "B", {"color": a["variant_options"]["color"], "grade": "B"}, "active"), b
     assert (b["supplier_id"], b["origin"], b["category"], b["lifecycle"]) == (SUP, "lokal", KAT, a["lifecycle"])
+    assert b["needs_review"] is True and "periksa harga jual" in b["needs_review_reasons"][0], b   # selalu ditinjau
     tpl = await db.product_templates.find_one({"id": ind["id"]}, {"_id": 0})
     assert [o["code"] for o in next(x for x in tpl["axes"] if x["key"] == "grade")["options"]] == ["A", "B"]
     a2 = await db.products.find_one({"id": a["id"]}, {"_id": 0})
@@ -387,6 +388,23 @@ async def test_induk_lama_bersumbu_grade(klien, kepala_admin, db, master):
         "changes": {"grade": "A"}, "reason": ALASAN, "expected": {"length_remaining": 55, "lot": "LOT 7", "grade": "B",
                                                                   "bin_id": rr.get("bin_id")}})
     assert r.status_code == 200 and r.json()["varian"] is None, r.text
+    # tinjauan butir 1 — roll DICADANGKAN (dan berstatus di luar gudang) tanpa varian target: tidak ditolak, tetap di
+    # variannya (syarat cadangan hanya untuk roll yang benar-benar pindah)
+    for isian in ({"status": "reserved", "reserved_ref": {"type": "sales_order", "id": "so_k7_lama"}},
+                  {"status": "wip"}):
+        r3 = await _roll(db, vs["KNK7LAMA-BIRU-A"]["id"], **isian)
+        r = await _override(klien, kepala_admin, r3, "B")
+        assert r.status_code == 200 and r.json()["varian"] is None, (isian, r.text)
+        x = await _r(db, r3["id"])
+        assert (x["grade"], x["product_id"], x["status"]) == ("B", vs["KNK7LAMA-BIRU-A"]["id"], isian["status"])
+        _, _, teks, qr = await _label(x)
+        assert "Grade B" in teks and any(t.endswith("Grade B") for t in qr), (teks, qr)
+    # warna saudara wajib sama: varian lama tanpa kode pilihan warna tidak "menemukan" MERAH-B
+    await db.products.update_one({"id": vs["KNK7LAMA-BIRU-A"]["id"]}, {"$unset": {"variant_options.color": ""}})
+    r4 = await _roll(db, vs["KNK7LAMA-BIRU-A"]["id"])
+    r = await _override(klien, kepala_admin, r4, "B")
+    assert r.status_code == 200 and r.json()["varian"] is None, r.text
+    assert (await _r(db, r4["id"]))["product_id"] == vs["KNK7LAMA-BIRU-A"]["id"]
 
 
 async def test_idempoten_dan_lanjut_sesudah_terhenti(klien, kepala_admin, db, master, monkeypatch):
@@ -532,9 +550,14 @@ async def test_jalur_retur_lepas_karantina_pindah_varian(klien, kepala_admin, db
                                        "created_at": now_iso()})
     roll = await _roll(db, ind["variants"][f"{art}-001"]["id"], status="quarantine", origin_type="return",
                        return_id=sr, qc_status="pending_release")
+    buang = await _roll(db, ind["variants"][f"{art}-001"]["id"], status="quarantine", origin_type="return",
+                        return_id=sr, qc_status="pending_release")
     r = await klien.post(f"/api/sales-returns/{sr}/quarantine/release", headers=kepala_admin,
-                         json={"decisions": [{"roll_id": roll["id"], "action": "release", "grade": "B"}]})
+                         json={"decisions": [{"roll_id": roll["id"], "action": "release", "grade": "B"},
+                                             {"roll_id": buang["id"], "action": "scrap", "grade": "B"}]})
     assert r.status_code == 200, r.text
+    x = await _r(db, buang["id"])   # di-scrap (rusak, dihapus-buku) → tidak dipindah
+    assert (x["status"], x["product_id"]) == ("damaged", ind["variants"][f"{art}-001"]["id"]) and await _gvg(db, x["id"]) == []
     rr = await _r(db, roll["id"])
     b = await db.products.find_one({"sku": f"{art}-001-B"}, {"_id": 0})
     assert (rr["status"], rr["grade"], rr["product_id"]) == ("available", "B", b["id"]), rr
@@ -567,3 +590,40 @@ async def test_roll_lahir_ber_grade_bmm_pindah_varian(klien, kepala_admin, db, m
         await klien.put("/api/config/values", headers=kepala_admin, json={"items": [{
             "key": "inventory.mode_adaptasi", "value": False, "scope_type": "entity", "scope_id": KSC,
             "reason": "uji KODE7 selesai"}]})
+
+
+
+def test_label_kode_terpotong_grade_tetap_terbaca():
+    """Tinjauan butir 2 — grade tidak boleh hilang dari label: "Grade X" hanya disembunyikan bila kode yang TERCETAK
+    membawanya. Kode format baru yang terlalu panjang dipotong di TENGAH (ekor `-002-B` tetap); kode yang tidak dicetak
+    (QR 58×40 dengan kode lama: "PT · kode lama") atau terpotong tanpa ekor → "Grade B" tetap ditulis."""
+    from services import rfid_label_template as tpl
+    from services import rfid_print_service as rps
+    sku = "KF-WV26000001-L-ABC-002-B"
+    snap = {**tpl.sample_snapshot(), "sku": sku, "grade": "B", "grade_kode": "B", "pt_code": "KANDA",
+            "legacy_sku": "KI0193", "origin_text": ""}
+    for dpi in (203, 300):
+        el = {e["role"]: e for e in tpl.layout(snap, tpl.normalize_profile({"dpi": dpi}))["elements"]
+              if e["type"] == "text"}
+        assert el["codes"]["text"].startswith("KANDA \u00b7 KI0193 \u00b7 KF-") and el["codes"]["text"].endswith(
+            "..-002-B"), el["codes"]                                   # 42 > 40 huruf → potong tengah, ekor tetap
+        assert "grade" not in el, el
+    c = tpl.label_content(snap)
+    assert tpl.grade_tampil(c, "KANDA \u00b7 KI0193 \u00b7 KF-WV26000001-L-ABC-0..") == "B"   # terpotong di ujung
+    assert tpl.grade_tampil(c, "") == "B" and tpl.grade_tampil(c, "KSC \u00b7 " + sku) == ""
+    assert tpl.grade_tampil(tpl.label_content({**snap, "grade": "A", "grade_kode": "A", "sku": sku[:-2]}), "") == ""
+    roll = {"roll_no": "RL-1", "length_remaining": 52.5, "unit": "yard", "grade": "B"}
+    qr = {ln["role"]: ln["text"] for ln in rps.qr_label_lines(roll, "", snap)}
+    assert qr["codes"] == "KANDA \u00b7 KI0193" and qr["qty"].endswith("Grade B"), qr   # SKU tidak tercetak
+    qr = {ln["role"]: ln["text"] for ln in rps.qr_label_lines(roll, "", {**snap, "legacy_sku": "", "pt_code": "KSC"})}
+    assert qr["codes"].startswith("KSC \u00b7 KF-") and qr["codes"].endswith("..-002-B"), qr
+    assert "Grade" not in qr["qty"], qr
+    # kode lama (tanpa ekor grade) terpotong → tetap di UJUNG seperti dulu, grade ditulis
+    assert tpl.potong_kode("KNKNT0005-I-10XX-XA-XX-XX", 12) == ("KNKNT0005-..", True)
+
+
+def test_ekspor_dan_excel_laporan_mutasi():
+    """Pusat Export membawa kode asal/tujuan pindah varian; kolom Excel baru di AKHIR (kolom lama tidak bergeser)."""
+    from services import movement_report_service as svc
+    assert svc.FIELD_EKSPOR[-2:] == ("from_sku", "to_sku")
+    assert [k for k, _ in svc._KOLOM_XLSX][-2:] == ["selisih_buku", "ganti_varian"]

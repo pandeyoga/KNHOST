@@ -1522,10 +1522,12 @@ async def release_quarantine(return_id: str, actor: str,
     ret = await db.sales_returns.find_one({"id": return_id})
     ret.pop("_id", None)
     # KODE Task 7 (P-13) — roll yang dilepas ber-grade lain dari grade kode produknya (`…-002` dilepas B) PINDAH ke
-    # varian grade-nya (mode kait: tidak menggagalkan pelepasan yang sudah final), SEBELUM pengarahan di bawah.
+    # varian grade-nya (mode kait: tidak menggagalkan pelepasan yang sudah final), SEBELUM pengarahan di bawah. Roll
+    # yang di-scrap (rusak, dihapus-buku) tidak dipindah — saringan sama dengan pengarahan.
     from services import grade_variant_service as _gvs
-    _gv = await _gvs.selaraskan_roll([r["id"] for r in q_rolls], actor={"name": actor},
-                                     reason=f"Lepas karantina retur {ret_number}", source="quarantine_release")
+    _gv = await _gvs.selaraskan_roll(
+        [r["id"] for r in q_rolls if dmap.get(r["id"], {}).get("action", "release") != "scrap"], actor={"name": actor},
+        reason=f"Lepas karantina retur {ret_number}", source="quarantine_release")
     # FIX-3a (FLW-IN-09, D6) — arah roll yang lepas sesuai grade (tetap di Gedung Retur / draf PA ke gudang simpan).
     try:
         routing = await route_released_return_rolls(

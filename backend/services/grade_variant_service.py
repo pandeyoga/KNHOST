@@ -160,9 +160,26 @@ async def _cari_saudara(prod: Dict[str, Any], tpl: Optional[Dict[str, Any]], gra
         return None
     q = {"id": {"$ne": prod["id"]}, "template_id": prod.get("template_id"), "variant_options.grade": opsi["code"]}
     for k, v in (prod.get("variant_options") or {}).items():
-        if k != "grade":
+        if k not in ("grade", "color"):
             q[f"variant_options.{k}"] = v
-    return await db.products.find_one(q, {"_id": 0})
+    warna = _kode_warna(prod, tpl)   # warna saudara WAJIB sama (varian lama tanpa kode pilihan warna ikut dibandingkan)
+    async for c in db.products.find(q, {"_id": 0}).limit(50):
+        if _kode_warna(c, tpl) == warna:
+            return c
+    return None
+
+
+def _kode_warna(p: Dict[str, Any], tpl: Optional[Dict[str, Any]]) -> str:
+    """Kode pilihan warna varian: `variant_options.color`, atau label warna lama dicocokkan ke pilihan sumbu warna induk
+    (kode/label/nilai, tanpa peka huruf besar); induk tanpa sumbu warna → label warna apa adanya (huruf besar)."""
+    vo = str((p.get("variant_options") or {}).get("color") or "").strip()
+    if vo:
+        return vo.upper()
+    lab = str((p.get("variant_attrs") or {}).get("color") or p.get("color") or "").strip()
+    for o in (_sumbu(tpl, "color") or {}).get("options") or []:
+        if lab and lab.casefold() in {str(o.get(k) or "").strip().casefold() for k in ("code", "label", "value")}:
+            return str(o.get("code") or "").upper()
+    return lab.upper()
 
 
 def _aktif(p: Dict[str, Any]) -> bool:
@@ -183,15 +200,16 @@ async def periksa(roll: Dict[str, Any], grade: Any) -> Optional[Dict[str, Any]]:
     gk = grade_dalam_kode(prod, tpl)
     if gk is None or gk == g or menunggu_qc(roll):
         return None
-    await _periksa_roll(roll)
     from services.product_template_service import induk_kode_baru
     sib = await _cari_saudara(prod, tpl, g)
     if sib is None and not (tpl and induk_kode_baru(tpl) and tpl.get("status", "active") == "active"):
         # Ruling pengendali (22 Des): induk FORMAT LAMA tanpa varian grade target (produksi masih format lama sampai
         # ganti kode) — dan induk berkode baru yang sudah diarsipkan (varian tidak bisa dibuat) — TIDAK ditolak:
         # perilaku lama untuk roll ini (grade per roll, tetap di variannya; label tetap menulis grade-nya karena kodenya
-        # membawa grade lain). Menolak di sini memblokir QC / Ubah data grade.
+        # membawa grade lain). Menolak di sini memblokir QC / Ubah data grade. Diputus SEBELUM syarat roll (cadangan,
+        # status): syarat itu hanya untuk roll yang benar-benar pindah (tinjauan Task 7, butir 1).
         return None
+    await _periksa_roll(roll)   # roll AKAN pindah: dicadangkan / dipindah / bukan di gudang → 409
     if sib is not None and not _aktif(sib):
         raise _galat(409, "VARIAN_GRADE_NONAKTIF", (
             f"Varian {sib.get('sku')} (grade {g}) nonaktif — aktifkan dulu di Data SKU, baru ubah grade roll ini."))
@@ -285,10 +303,13 @@ async def _buat_saudara(prod: Dict[str, Any], grade: str, actor_name: str) -> Di
     })
     # Varian baru = salinan kain varian asal: isian domain yang kurang DI VARIAN ASAL (data lama) tidak menghalangi ganti
     # grade (alur QC/gudang) — varian baru ditandai perlu ditinjau (`needs_review` + alasan), bukan ditolak 400.
+    # Tinjauan Task 7 — varian buatan SELALU ditandai perlu ditinjau: harganya = harga dasar induk (varian BS tidak boleh
+    # terjual dengan harga grade A tanpa dilihat orang).
     dr.apply_normalization(doc)
     cek = dr.validate_product(doc)
-    doc.update(needs_review=bool(cek["errors"]) or bool(cek["needs_review"]),
-               needs_review_reasons=list(cek["needs_review_reasons"]) + list(cek["errors"]))
+    doc.update(needs_review=True, needs_review_reasons=[
+        f"Varian grade {opsi['label']} dibuat otomatis saat grade roll diubah — periksa harga jual (sementara = "
+        f"harga dasar induk {doc['price']:g})", *cek["needs_review_reasons"], *cek["errors"]])
     return await pvs.save_product(doc, actor=actor_name, strict=False)
 
 
