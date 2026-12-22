@@ -66,6 +66,13 @@ keputusan pelaksana B-1..B-8 di §6.8), rencana `docs/superpowers/plans/2026-12-
 - Kontrol dua orang `kontrol.barang_keluar_manual` (bawaan "1"): bila "2", pemosting harus orang lain dari pembuat /
   pengubah draf.
 - Sesudah posting: **Cetak surat jalan** dari rincian BKL (templat surat jalan pengiriman yang sama).
+- **BKL dari C5** (pemilik 22 Des 2026; API `/api/handheld/manual-issues*`, `services/handheld_manual_issue.py`):
+  staf memisahkan roll yang keluar, memilih PT (hanya PT bermode adaptasi) + gudang + tujuan (daftar yang sama), memindai
+  tumpukan dengan jangkauan **Dekat**, meninjau daftar per artikel (roll ditolak tampil merah dengan alasannya dan
+  tidak ikut), lalu **Keluarkan**. Dokumen dibuat & diposting lewat BKL ERP yang sama (roll **utuh** saja, tanpa potong;
+  tidak ada cetak dari C5) → nomor BKL tampil di C5. Kontrol dua orang "2" → C5 hanya menyimpan **draf**; posting oleh
+  orang lain di ERP. Posting yang ditolak (roll keburu dipakai dokumen lain) membatalkan draf C5 itu otomatis. Dokumen
+  dari C5 bertanda `channel: "c5"` (+ `device_code`). Izin: `inventory.manual_out` + `wms.scan`.
 
 ## 5. Catatan gerbang keluar (RFID gate) — spec §9
 
