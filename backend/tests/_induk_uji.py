@@ -57,13 +57,22 @@ def pemasok_uji(sess, base: str, headers: Optional[Dict[str, str]] = None) -> Di
     raise AssertionError("pemasok uji tidak bisa dibuat — " + " | ".join(galat))
 
 
-def induk_uji(sess, base: str, *, nama: str, pt: str = PT_UJI, kategori: str = KATEGORI_UJI, asal: str = "lokal",
-              headers: Optional[Dict[str, str]] = None, **isian: Any) -> Dict[str, Any]:
-    """Buat induk artikel berkode baru; kembalikan dokumen induk (`sku_prefix` = kode artikel)."""
-    api = _api(base)
-    sup = pemasok_uji(sess, base, headers=headers)
-    body = {"name": nama, "category": kategori, "pt_pendaftar": pt, "asal": asal, "supplier_id": sup["id"],
+def isian_induk(sup: Dict[str, Any], *, nama: str, pt: str = PT_UJI, kategori: str = KATEGORI_UJI,
+                asal: str = "lokal", **isian: Any) -> Dict[str, Any]:
+    """Badan `POST /api/product-templates` induk berkode baru (tanpa `sku_prefix` — dibuat otomatis)."""
+    return {"name": nama, "category": kategori, "pt_pendaftar": pt, "asal": asal, "supplier_id": sup["id"],
             "stage": "finished", "fabric_type": "woven", "base_unit": "meter", "axes": [], **isian}
+
+
+def induk_uji(sess, base: str, *, nama: str, pt: str = PT_UJI, kategori: str = KATEGORI_UJI, asal: str = "lokal",
+              headers: Optional[Dict[str, str]] = None, pemasok: Optional[Dict[str, Any]] = None,
+              **isian: Any) -> Dict[str, Any]:
+    """Buat induk artikel berkode baru; kembalikan dokumen induk (`sku_prefix` = kode artikel).
+
+    `pemasok` = baris pemasok uji yang sudah diambil (untuk pelaku tanpa izin lihat pemasok, mis. peran MD)."""
+    api = _api(base)
+    sup = pemasok or pemasok_uji(sess, base, headers=headers)
+    body = isian_induk(sup, nama=nama, pt=pt, kategori=kategori, asal=asal, **isian)
     r = sess.post(f"{api}/product-templates", headers=headers, json=body, timeout=60)
     assert r.status_code == 200, f"POST /product-templates → {r.status_code} {r.text[:400]}"
     tpl = r.json()

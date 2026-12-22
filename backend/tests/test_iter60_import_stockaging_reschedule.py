@@ -4,14 +4,22 @@
 3) POST /api/marketing/posts/{pid}/reschedule (happy path, invalid format, 404, published block, same time noop, cross-entity 404).
 
 Cleanup: SKU prefix TEST_ removed after test; product_templates dan mkt posts uji dihapus.
+
+KODE (kode produk baru, 22 Des 2026): baris ber-`sku` hanya MEMPERBARUI produk yang ada (SKU atau kode lama); SKU tak
+dikenal = galat baris (dulu membuat produk). Baris BARU mengosongkan `sku` dan wajib kolom `pt`, `category` (kategori
+ber-kode), `asal`, `pemasok`; baris ber-`induk` sama = satu artikel, kombinasi warna/grade ganda di berkas = galat.
 """
 import io
 import os
+import sys
 import time
 import uuid
 import pytest
 import requests
 from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _induk_uji import pemasok_uji  # noqa: E402 — KODE: kode singkat pemasok uji untuk kolom `pemasok`
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL").rstrip("/")
 API = f"{BASE_URL}/api"
@@ -71,29 +79,48 @@ class TestImportProductsBulk:
         # Not asserting API shape; will confirm via list
         # Continue anyway
 
-    def test_dup_sku_in_file_second_row_is_updated(self, admin_headers):
+    # KODE — dulu `test_dup_sku_in_file_second_row_is_updated` (baris ber-SKU ketikan membuat produk lalu baris kedua
+    # memperbaruinya). Kini SKU tidak diketik: dua baris baru satu artikel dengan warna sama = kombinasi ganda.
+    _KOLOM_BARU = ("sku", "name", "price", "pt", "category", "asal", "pemasok", "induk", "color", "stage",
+                   "fabric_type", "gramasi", "lebar")
+
+    def test_dup_combination_in_file_second_row_error(self, admin_headers):
         uniq = uuid.uuid4().hex[:6].upper()
-        rows = [
-            {"sku": f"TEST_IMP_DUP_{uniq}", "name": "Pertama", "price": "1000"},
-            {"sku": f"TEST_IMP_DUP_{uniq}", "name": "Kedua", "price": "2000"},
-        ]
-        files = {"file": ("dup.csv", _csv_bytes(rows), "text/csv")}
+        sup = pemasok_uji(requests, BASE_URL, headers=admin_headers)
+        base = {"sku": "", "pt": "ST", "category": "Woven", "asal": "lokal", "pemasok": sup["kode_singkat"],
+                "induk": f"TEST_IMP_DUP_{uniq}", "color": "Merah", "stage": "finished", "fabric_type": "woven",
+                "gramasi": "120", "lebar": "1.5"}
+        rows = [{**base, "name": f"Pertama {uniq}", "price": "1000"},
+                {**base, "name": f"Kedua {uniq}", "price": "2000"}]
         # dry run
+        files = {"file": ("dup.csv", _csv_bytes(rows, self._KOLOM_BARU), "text/csv")}
         r = requests.post(f"{API}/master-data/import-products?dry_run=true",
                           files=files, headers=admin_headers, timeout=30)
         assert r.status_code == 200, r.text
         d = r.json()
-        assert d["created"] == 1 and d["updated"] == 1, f"dry_run dup expect 1/1, got {d}"
+        assert d["created"] == 1 and d["updated"] == 0 and len(d["errors"]) == 1, f"dry_run dup expect 1/0/1, got {d}"
+        assert "Baris 3" in d["errors"][0] and "ganda" in d["errors"][0], d["errors"]
 
-        # real run
-        files = {"file": ("dup.csv", _csv_bytes(rows), "text/csv")}
+        # real run — satu artikel berkode baru, satu varian; baris ganda tidak membuat produk
+        files = {"file": ("dup.csv", _csv_bytes(rows, self._KOLOM_BARU), "text/csv")}
         r = requests.post(f"{API}/master-data/import-products?dry_run=false",
                           files=files, headers=admin_headers, timeout=30)
         assert r.status_code == 200, r.text
         d = r.json()
-        assert d["created"] == 1 and d["updated"] == 1, f"real dup expect 1/1, got {d}"
+        assert d["created"] == 1 and d["updated"] == 0 and len(d["errors"]) == 1, f"real dup expect 1/0/1, got {d}"
+        baru = d["kode_baru"]
+        assert len(baru) == 1 and baru[0]["sku"] == f"{baru[0]['induk']}-001" and baru[0]["induk"].startswith("ST-WV"), baru
+
+        # baris ber-SKU = memperbarui produk itu (kode tetap)
+        upd = [{"sku": baru[0]["sku"], "name": f"Diperbarui {uniq}", "price": "3000"}]
+        files = {"file": ("upd.csv", _csv_bytes(upd), "text/csv")}
+        r = requests.post(f"{API}/master-data/import-products?dry_run=false",
+                          files=files, headers=admin_headers, timeout=30)
+        assert r.status_code == 200, r.text
+        assert r.json()["updated"] == 1 and r.json()["created"] == 0, r.json()
 
     def test_missing_sku_row_error(self, admin_headers):
+        # KODE — SKU tak dikenal tidak lagi membuat produk; baris tanpa SKU = produk baru yang wajib isian kode artikel
         rows = [
             {"sku": "TEST_IMP_OK1", "name": "OK", "price": "100"},
             {"sku": "", "name": "TanpaSKU", "price": "100"},
@@ -102,8 +129,11 @@ class TestImportProductsBulk:
         r = requests.post(f"{API}/master-data/import-products?dry_run=true",
                           files=files, headers=admin_headers, timeout=30)
         assert r.status_code == 200
-        errors = r.json().get("errors", [])
-        assert any("SKU wajib diisi" in e for e in errors), f"expected SKU error, got {errors}"
+        body = r.json()
+        errors = body.get("errors", [])
+        assert body["created"] == 0 and body["updated"] == 0, body
+        assert any(e.startswith("Baris 2:") and "tidak ditemukan" in e for e in errors), f"expected SKU error, got {errors}"
+        assert any(e.startswith("Baris 3:") and "PT pendaftar" in e for e in errors), f"expected kode error, got {errors}"
 
     def test_rd_sku_blocked(self, admin_headers):
         # find any spec-managed product (spec_id != null)

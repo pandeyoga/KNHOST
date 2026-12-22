@@ -1,10 +1,20 @@
-"""Iteration 316: catalog family variants, R&D linkage, and security matrix checks."""
+"""Iteration 316: catalog family variants, R&D linkage, and security matrix checks.
+
+KODE (kode produk baru, 22 Des 2026): induk baru = induk artikel BERKODE BARU — wajib PT pendaftar, kategori ber-kode,
+asal, pemasok; `sku_prefix` dibuat otomatis; sumbu hanya Warna & Grade (R-14, sumbu lain → 400 `SUMBU_TIDAK_DIDUKUNG`);
+SKU varian = kode artikel + nomor warna [+ grade ≠ A]; warna/grade varian berkode baru terkunci (409
+`IDENTITAS_VARIAN_TETAP`). Keluarga uji kini 4 warna × 2 grade = 8 kombinasi (dulu warna × ukuran × bahan).
+"""
 import os
+import sys
 import uuid
 from typing import Dict, Any, Tuple
 
 import pytest
 import requests
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _induk_uji import isian_induk, pemasok_uji  # noqa: E402 — KODE: induk artikel berkode baru
 
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
@@ -38,36 +48,40 @@ def h(token: str) -> Dict[str, str]:
 
 
 def build_axes() -> list:
+    # KODE (R-14) — induk berkode baru hanya bersumbu Warna & Grade: 4 warna × 2 grade = 8 kombinasi.
     return [
         {"key": "color", "label": "Warna", "options": [
             {"code": "RED", "label": "Merah", "value": "RED", "hex": "#FF0000"},
             {"code": "BLU", "label": "Biru", "value": "BLU", "hex": "#0000FF"},
+            {"code": "GRN", "label": "Hijau", "value": "GRN", "hex": "#00FF00"},
+            {"code": "YEL", "label": "Kuning", "value": "YEL", "hex": "#FFFF00"},
         ]},
-        {"key": "size", "label": "Ukuran", "options": [
-            {"code": "S", "label": "Small", "value": "S"},
-            {"code": "L", "label": "Large", "value": "L"},
-        ]},
-        {"key": "material", "label": "Material", "options": [
-            {"code": "CTN", "label": "Cotton", "value": "CTN"},
-            {"code": "LIN", "label": "Linen", "value": "LIN"},
+        {"key": "grade", "label": "Grade", "options": [
+            {"code": "A", "label": "A", "value": "A"},
+            {"code": "B", "label": "B", "value": "B"},
         ]},
     ]
 
 
+_PEMASOK: Dict[str, Any] = {}
+
+
+def pemasok(api: requests.Session) -> Dict[str, Any]:
+    """Pemasok uji ber-kode singkat (diambil sekali dengan akun admin; dipakai juga oleh peran tanpa izin pemasok)."""
+    if not _PEMASOK:
+        _PEMASOK.update(pemasok_uji(api, _must_base_url(), headers=h(login(api, "admin@kainnusantara.id"))))
+    return _PEMASOK
+
+
+def template_payload(api: requests.Session, prefix: str, axes=None) -> Dict[str, Any]:
+    return isian_induk(pemasok(api), nama=f"TEST_catalog_family_{prefix}", fabric_type="woven", stage="finished",
+                       base_unit="meter", base_price=12000, gramasi=120, lebar=1.2,
+                       axes=axes if axes is not None else build_axes())
+
+
 def create_template(api: requests.Session, token: str, prefix: str, axes=None) -> Dict[str, Any]:
     base = _must_base_url()
-    payload = {
-        "name": f"TEST_catalog_family_{prefix}",
-        "category": "Kain",
-        "fabric_type": "woven",
-        "stage": "finished",
-        "base_unit": "meter",
-        "base_price": 12000,
-        "gramasi": 120,
-        "lebar": 1.2,
-        "sku_prefix": f"T{prefix[-6:].upper()}",
-        "axes": axes if axes is not None else build_axes(),
-    }
+    payload = template_payload(api, prefix, axes)
     res = api.post(f"{base}/api/product-templates", json=payload, headers=h(token), timeout=40)
     assert res.status_code == 200, res.text[:300]
     return res.json()
@@ -114,7 +128,7 @@ def test_anonymous_catalog_endpoints_denied(api: requests.Session):
 # Family creation + generator/idempotency + duplicate prevention
 def test_create_family_generate_8_and_readback(api: requests.Session, auth: Dict[str, str]):
     t = create_template(api, auth["admin"], uuid.uuid4().hex[:8])
-    assert len(t.get("axes", [])) == 3
+    assert len(t.get("axes", [])) == 2
     assert t["axes"][0]["options"][0]["hex"] == "#FF0000"
 
     gen = generate_variants(api, auth["admin"], t["id"])
@@ -124,6 +138,9 @@ def test_create_family_generate_8_and_readback(api: requests.Session, auth: Dict
     keys = [v["variant_key"] for v in gen["variants"]]
     assert len(set(skus)) == 8
     assert len(set(keys)) == 8
+    # KODE — kode varian = kode artikel + nomor warna urut (satu nomor per warna) + akhiran grade selain A
+    pre = t["sku_prefix"]
+    assert set(skus) == {f"{pre}-{n:03d}{g}" for n in range(1, 5) for g in ("", "-B")}, skus
 
     base = _must_base_url()
     detail = api.get(f"{base}/api/product-templates/{t['id']}", headers=h(auth["admin"]), timeout=30)
@@ -154,46 +171,56 @@ def test_duplicate_combination_with_other_sku_denied(api: requests.Session, auth
         }
     }
     r = api.patch(f"{base}/api/products/{v2['id']}", json=payload, headers=h(auth["admin"]), timeout=30)
+    # KODE — warna/grade varian berkode baru terikat pada kodenya: tidak bisa diganti (apalagi ke kombinasi SKU lain)
     assert r.status_code == 409
-    assert "Kombinasi" in r.text or "kombinasi" in r.text
+    assert (r.json().get("detail") or {}).get("code") == "IDENTITAS_VARIAN_TETAP", r.text[:300]
+    # kombinasi yang sudah dimiliki SKU lain tetap ditolak untuk SKU baru di induk yang sama
+    dup = api.post(f"{base}/api/products", headers=h(auth["admin"]), timeout=30, json={
+        "template_id": t["id"], "name": "TEST dup", "variant_attrs": v1["variant_attrs"],
+        "variant_options": v1["variant_options"], "stage": "finished", "fabric_type": "woven", "base_unit": "meter",
+        "gramasi": 120, "lebar": 1.2})
+    assert dup.status_code == 409, dup.text[:300]
+    assert "Kombinasi" in dup.text or "kombinasi" in dup.text
 
 
 # Validation and patch error code behavior
 def test_invalid_axes_empty_option_and_duplicate_code_return_400(api: requests.Session, auth: Dict[str, str]):
     base = _must_base_url()
-    p1 = {
-        "name": f"TEST_catalog_bad_{uuid.uuid4().hex[:6]}",
-        "category": "Kain",
-        "fabric_type": "woven",
-        "stage": "finished",
-        "axes": [{"key": "color", "label": "Warna", "options": []}],
-    }
+    # KODE — isian kode lengkap, jadi 400 berasal dari sumbunya
+    p1 = template_payload(api, f"bad_{uuid.uuid4().hex[:6]}",
+                          axes=[{"key": "color", "label": "Warna", "options": []}])
     r1 = api.post(f"{base}/api/product-templates", json=p1, headers=h(auth["admin"]), timeout=30)
     assert r1.status_code == 400
 
-    p2 = {
-        "name": f"TEST_catalog_baddup_{uuid.uuid4().hex[:6]}",
-        "category": "Kain",
-        "fabric_type": "woven",
-        "stage": "finished",
-        "axes": [{"key": "size", "label": "Ukuran", "options": [
-            {"code": "DUP", "label": "S"}, {"code": "DUP", "label": "L"}
-        ]}],
-    }
+    p2 = template_payload(api, f"baddup_{uuid.uuid4().hex[:6]}", axes=[{"key": "color", "label": "Warna", "options": [
+        {"code": "DUP", "label": "S"}, {"code": "DUP", "label": "L"}
+    ]}])
     r2 = api.post(f"{base}/api/product-templates", json=p2, headers=h(auth["admin"]), timeout=30)
     assert r2.status_code == 400
+
+
+def test_sumbu_selain_warna_grade_ditolak(api: requests.Session, auth: Dict[str, str]):
+    """KODE (R-14) — induk berkode baru hanya bersumbu Warna & Grade; ukuran/bahan → 400 tanpa nomor terpakai."""
+    base = _must_base_url()
+    p = template_payload(api, f"sumbu_{uuid.uuid4().hex[:6]}", axes=[
+        {"key": "color", "label": "Warna", "options": [{"code": "RED", "label": "Merah", "value": "RED"}]},
+        {"key": "size", "label": "Ukuran", "options": [{"code": "S", "label": "Small", "value": "S"}]},
+    ])
+    r = api.post(f"{base}/api/product-templates", json=p, headers=h(auth["admin"]), timeout=30)
+    assert r.status_code == 400
+    assert (r.json().get("detail") or {}).get("code") == "SUMBU_TIDAK_DIDUKUNG", r.text[:300]
 
 
 def test_over_200_combinations_rejected_without_partial_writes(api: requests.Session, auth: Dict[str, str]):
     base = _must_base_url()
     prefix = f"OVR{uuid.uuid4().hex[:4].upper()}"
-    axes = []
-    for key in ("color", "size", "material"):
-        axes.append({
-            "key": key,
-            "label": key,
-            "options": [{"code": f"{key[:1].upper()}{i}", "label": f"{key}-{i}"} for i in range(1, 7)],
-        })
+    # KODE (R-14) — hanya Warna & Grade: 15 warna × 15 grade = 225 kombinasi (> 200)
+    axes = [
+        {"key": "color", "label": "Warna",
+         "options": [{"code": f"C{i}", "label": f"color-{i}", "value": f"C{i}"} for i in range(1, 16)]},
+        {"key": "grade", "label": "Grade",
+         "options": [{"code": f"G{i}", "label": f"G{i}", "value": f"G{i}"} for i in range(1, 16)]},
+    ]
     t = create_template(api, auth["admin"], prefix, axes=axes)
 
     pre = api.get(f"{base}/api/products", headers=h(auth["admin"]), timeout=30).json()
@@ -224,8 +251,8 @@ def test_rnd_spec_approve_links_template_and_cm_to_meter(api: requests.Session, 
         "category": "Kain",
         "base_unit": "meter",
         "template_id": t["id"],
-        "variant_attrs": {"color": "Merah", "size": "Small", "material": "Cotton"},
-        "variant_options": {"color": "RED", "size": "S", "material": "CTN"},
+        "variant_attrs": {"color": "Merah", "grade": "A"},
+        "variant_options": {"color": "RED", "grade": "A"},
         "sample_type_hint": "labdip",
         "target": {"stage": "finished", "fabric_type": "woven", "gramasi": 130, "lebar": 150, "grade": "A"},
         "notes": "TEST",
@@ -246,7 +273,9 @@ def test_rnd_spec_approve_links_template_and_cm_to_meter(api: requests.Session, 
     assert body1["spec"]["status"] == "approved"
     assert body1["spec"]["lifecycle"] == "disetujui"
     assert product["template_id"] == t["id"]
-    assert product["variant_options"]["material"] == "CTN"
+    assert product["variant_options"]["color"] == "RED"
+    # KODE — induk berkode baru: kode dibuat penyusun (isian SKU diabaikan); warna pertama induk = -001, grade A tanpa akhiran
+    assert product["sku"] == f"{t['sku_prefix']}-001", product["sku"]
     assert abs(float(product.get("lebar") or 0) - 1.5) < 0.0001
 
     a2 = api.post(f"{base}/api/rnd/specs/{sid}/approve", json=approve_payload, headers=h(auth["manager"]), timeout=30)
@@ -264,8 +293,8 @@ def test_rnd_target_product_id_rejects_released_sku(api: requests.Session, auth:
         "category": "Kain",
         "base_unit": "meter",
         "template_id": t["id"],
-        "variant_attrs": {"color": "Merah", "size": "Small", "material": "Cotton"},
-        "variant_options": {"color": "RED", "size": "S", "material": "CTN"},
+        "variant_attrs": {"color": "Merah", "grade": "A"},
+        "variant_options": {"color": "RED", "grade": "A"},
         "sample_type_hint": "labdip",
         "target": {"stage": "finished", "fabric_type": "woven", "gramasi": 120, "lebar": 150, "grade": "A"},
     }
@@ -295,8 +324,8 @@ def test_rnd_target_product_id_rejects_released_sku(api: requests.Session, auth:
         "base_unit": "meter",
         "template_id": t["id"],
         "target_product_id": product_id,
-        "variant_attrs": {"color": "Merah", "size": "Small", "material": "Cotton"},
-        "variant_options": {"color": "RED", "size": "S", "material": "CTN"},
+        "variant_attrs": {"color": "Merah", "grade": "A"},
+        "variant_options": {"color": "RED", "grade": "A"},
         "sample_type_hint": "labdip",
         "target": {"stage": "finished", "fabric_type": "woven", "gramasi": 120, "lebar": 150, "grade": "A"},
     }
