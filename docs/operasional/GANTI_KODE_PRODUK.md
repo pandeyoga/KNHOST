@@ -1,7 +1,7 @@
 # Kode produk baru & ganti kode produk lama — runbook admin dan pemilik
 
 Untuk: admin master data, admin sales, pemilik. Rancangan: `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md`
-(keputusan pemilik P-1…P-6, keputusan pelaksana R-1…R-14). Catatan integrasi & hasil uji:
+(keputusan pemilik P-1…P-13, keputusan pelaksana R-1…R-17). Catatan integrasi & hasil uji:
 `docs/operasional/integrasi-kode-produk-2026-12-22.md`.
 
 > **Titik henti.** Menjalankan `--terapkan` atau `--batalkan` di produksi, dan deploy versi ini, HANYA atas perintah
@@ -37,6 +37,20 @@ Aturan tetap:
   induk (R-12). Produk khusus sistem tetap berawalan sendiri: `MTO-` (pesanan khusus), `BSK-` (BS kiloan) (R-6).
 - Kode lama tetap bisa dicari (pemilih produk, cari roll/stok, katalog & lookup C5, impor berbasis kode) — cocok persis.
 
+### 1.1 Grade hanya lewat kode (P-12, P-13)
+- **Ganti grade roll = roll pindah ke varian grade itu.** Mengubah grade roll (Grade di Inspeksi QC, **Ubah data** roll di
+  ERP/C5, keputusan QC kedatangan, turun ke BS, lepas karantina retur) memindahkan roll `KF-…-002` ke `KF-…-002-B`
+  (varian dibuat otomatis bila belum ada — ditandai **perlu ditinjau**: periksa harga jualnya; sementara = harga dasar
+  induk). Harga jual ikut varian; HPP roll tidak berubah, tanpa jurnal. Laporan Mutasi mencatatnya di kolom **Ganti varian**
+  (stok gudang tetap). Pesan layar menyebut kode varian baru dan "Label perlu dicetak ulang dengan kode baru" (§5.5).
+- Roll yang **lahir** ber-grade lain dari kodenya (baris BS/B pada `…-001` di Barang Masuk Manual, GRN tanpa QC, terima
+  hasil makloon langkah terakhir) pindah sendiri ke varian grade-nya sesudah dokumennya tersimpan. Dengan QC kedatangan:
+  saat keputusan QC.
+- Ditolak (409) bila roll sedang dicadangkan pesanan/dipindah ("lepaskan cadangan dulu") atau varian grade tujuan
+  nonaktif. Induk **format lama** tanpa varian grade tujuan: roll tetap di variannya (perilaku lama).
+- **Label**: kode yang tercetak membawa grade (dan asal), jadi tulisan "Grade …" dan LOKAL/IMPOR tidak dicetak terpisah;
+  kode format baru tidak mencetak kode lama. Label kode lama tetap seperti dulu (grade non-A ditulis).
+
 ---
 
 ## 2. Mengisi kode singkat master (sekali, sebelum membuat induk baru)
@@ -50,21 +64,29 @@ diisi admin. Wewenang memakai izin master yang sudah ada (bukan nama peran).
 | PT | **Pengaturan › Perusahaan (PT)** › buka PT › bagian **Kode produk** › Simpan | 2 huruf A–Z, unik | `entity.update` |
 | Kategori | **Produk & varian › Alat data master › Data SKU & impor › tab Kategori** › Ubah / Buat | **Kode produk (2 huruf)** — WAJIB untuk kategori baru | `product.create` / `product.update` |
 | Pemasok | **Pembelian › Master Pemasok** › Ubah pemasok | **Kode singkat (di kode produk)** 3 huruf/angka; tombol **Pakai usulan** mengusulkan dari nama | `supplier.create` / `supplier.update` |
+| Pemasok grup (PT sendiri, mis. "Kanda Fabric") | **Pembelian › Master Pemasok** › baris berlencana *Entitas grup* › ikon pensil | formulir **Ubah Kode Singkat Pemasok Grup** (hanya kode singkat), mis. `KFB` — berlaku untuk **semua salinan** PT itu di buku PT lain | `supplier.update` |
+| Mitra makloon | **Pembelian › Master Pembelian › Mitra Makloon** › ubah mitra | **Pemasok untuk kode produk** — pilih baris pemasok yang mewakili mitra (kode singkatnya dipakai di kode artikel) | `makloon.update` + Lihat pemasok barang |
 
 - Kode singkat **terkunci sesudah dipakai satu kode artikel**: isian tampil non-aktif dengan alasannya (contoh kode yang
   memakainya); mengubah lewat API ditolak 409 `KODE_SUDAH_DIPAKAI`. Periksa ejaan sebelum induk pertama dibuat.
-- Kode ganda ditolak (409). Format salah ditolak di layar dan di server (400).
-- **Barang buatan sendiri / makloon / R&D** memakai "pemasok milik PT sendiri" (R-7) — belum ada rekaman pemasok seperti
-  itu yang bisa diberi kode singkat (baris pemasok cermin PT grup terkunci dan ada satu per PT tuan rumah). **Keputusan
-  pemilik dibutuhkan** soal cara mencatatnya (mis. satu rekaman pemasok biasa per PT, "Kanda Fabric" kode `KND`) sebelum
-  artikel buatan sendiri didaftarkan atau diganti kodenya.
+- Kode ganda ditolak (409) — kecuali salinan pemasok grup PT yang sama: satu PT mitra = satu pemasok, **satu kode
+  bersama** di semua buku PT (P-10). Mengisi satu salinan mengisi semuanya; salinan baru (PT baru) mewarisi kodenya.
+  Kunci "sudah dipakai" berlaku untuk semua salinan. Format salah ditolak di layar dan di server (400).
+- **Barang buatan sendiri tanpa makloon / R&D** (R-7, P-10): pemasok = salinan pemasok grup PT pendaftar sendiri, mis.
+  induk KF buatan Kanda → pemasok "Kanda Fabric" kode `KFB` → `KF-WV26000001-L-KFB`.
+- **Barang hasil makloon** (P-11): pemasok = pemasok tertaut **mitra makloon langkah TERAKHIR** (isian "Pemasok untuk
+  kode produk" di Mitra Makloon). Order makloon yang pemasok induk produk hasilnya beda dengan pemasok tertaut mitra
+  langkah terakhir diberi peringatan `PEMASOK_MAKLOON_BEDA`; mitra belum tertaut → `MITRA_MAKLOON_BELUM_TERTAUT`
+  (tidak memblokir). Tautkan semua mitra makloon yang dipakai sebelum membuat induk barang makloon.
 
 ---
 
 ## 3. Membuat induk (artikel) baru
 
 1. **Produk & varian › Tambah produk** (Admin/MD; butuh `product.create` dan izin **Lihat pemasok barang**).
-2. Isi **PT pendaftar** (PT yang ditugaskan ke akun Anda), **kategori**, **asal** (Lokal/Impor), **pemasok**.
+2. Isi **PT pendaftar** (PT yang ditugaskan ke akun Anda), **kategori**, **asal** (Lokal/Impor), **pemasok** (daftar
+   satu baris per pemasok — "Kanda Fabric · KFB" tampil sekali walau salinannya ada di beberapa buku PT; ganti PT
+   pendaftar → pilihan tetap pemasok yang sama).
    Kotak **Kode artikel** menampilkan pratinjau, mis. `KF-WV26000001-L-ABC` (nomor pasti saat disimpan; pratinjau tidak
    memakai nomor), atau daftar yang masih kurang (mis. "pemasok … belum punya kode singkat").
 3. Pilih jenis atribut **Warna** (dan **Grade** bila grade selain A dijual sebagai varian sendiri) → Simpan.
@@ -126,6 +148,9 @@ Keluaran: `rencana.xlsx` (lembar **Rencana** + **Petunjuk**) dan `rencana.json`;
 ### 5.3 Tinjau dan edit Excel
 - Satu baris per induk (`jenis = induk`) dan per varian. Kolom yang boleh diedit (kuning) **hanya di baris induk**:
   `pt` (KF/ST/CS), `asal` (L/I), `pemasok` (kode singkat atau SUP-…; "Internal" tidak boleh). Kosong = usulan sistem.
+  Pemasok grup diisi kode bersamanya (mis. `KFB`) atau namanya — sistem memilih salinannya sendiri (jangan memilih
+  salinan). Artikel yang pernah menjadi hasil order makloon: usulan = pemasok tertaut mitra langkah terakhir order
+  terbaru (kolom `info` menyebut nomor MKO; mitra lain di order lain / mitra belum tertaut juga disebut).
   Varian selalu mengikuti induknya. Jangan ubah `id`/`induk_id`. **Hapus baris induk = tunda artikel itu** (variannya ikut).
 - Kolom `perubahan` menunjukkan apa yang akan ditulis (kategori → nama master, PT, asal, pemasok, atribut yang dibuang).
   `jumlah_roll` dan `dokumen_terbuka` hanya informasi (tidak memblokir, R-13).
@@ -154,6 +179,8 @@ Keluaran: `rencana.xlsx` (lembar **Rencana** + **Petunjuk**) dan `rencana.json`;
   `PEMASOK_BELUM` 43, `ASAL_X` 23, `PT_RAGU` 16, `KODE_KATEGORI_BELUM` 3 (spesifikasi uji `RND-SPEC-00001`),
   `BENTROK_CUSTOMER_LOT` 1 (`KNKNT0036`, varian hanya beda lot XA/XB → keputusan pemilik). Induk `DMO-*` dan "test1" adalah
   data demo/uji di produksi — hapus barisnya bila tidak ingin diganti.
+- Induk yang diarsipkan / semua variannya nonaktif, varian nonaktif, dan produk nonaktif **dilewati** (P-9) — tidak
+  direncanakan dan tidak diganti; ringkasan menyebut `nonaktif_dilewati` dan `varian_nonaktif_dilewati`.
 - Simpan tetap sebagai `.xlsx`.
 
 ### 5.4 Terapkan — HANYA atas perintah pemilik, SESUDAH backup
@@ -217,8 +244,9 @@ Galat Python di tengah artikel melepas kunci induk sendiri. Bila proses MATI (li
 ---
 
 ## 6. Pertanyaan yang masih menunggu pemilik
-- **R-7** cara mencatat "pemasok milik PT sendiri" (§2) — menentukan isian pemasok 43 induk impor "Internal".
+- ~~R-7 pemasok milik PT sendiri~~ — diputus (P-10/P-11, §2): isi kode bersama pemasok grup (mis. `KFB`) dan tautkan
+  mitra makloon; sesudah itu susun rencana lagi untuk 43 induk "Internal".
 - **`KNKNT0036`** — varian hanya beda lot (XA/XB): gabung, nonaktifkan, atau pisah induk.
-- **R-1** grade selain A sebagai varian ber-akhiran (`-B`, `-BS`) dan **R-10** dokumen pelanggan tersamar — konfirmasi.
-- Label QR 58×40 memotong kode 25 karakter (segmen pemasok hilang); label RFID 70×22 mencetak lengkap. Tata letak label =
-  keputusan pemilik.
+- ~~R-1, R-10~~ — dikonfirmasi (P-7, P-8).
+- Label QR 58×40: kode format baru dicetak utuh bila muat (huruf diperkecil), baru dipotong di tengah (ekor warna + grade
+  tetap utuh) bila tetap tidak muat; label RFID 70×22 mencetak lengkap.
