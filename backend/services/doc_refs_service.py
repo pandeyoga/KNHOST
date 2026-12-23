@@ -486,6 +486,21 @@ def redact_node(node: Dict[str, Any], viewer_perms: Optional[Dict[str, List[str]
     return _samar_nominal(node, viewer_perms)
 
 
+async def _pagar_pemilik(node: Dict[str, Any], koleksi: str, doc: Dict[str, Any],
+                         pembaca: Optional[Dict[str, Any]]) -> bool:
+    """G1-E — simpul di luar cakupan pemilik pembaca (`owner_scope`; pesanan/toko sales lain) tetap terlihat sebagai
+    mata rantai (jenis, nomor, status), tetapi tanpa nama pihak, nominal, tombol buka, dan cetak. True = terkunci."""
+    from services.owner_scope import milik_jejak
+    if pembaca is None or await milik_jejak(pembaca, koleksi, doc):
+        return False
+    node.update({"amount": None, "amount_hidden": True, "can_open": False, "pdf_doc_type": "", "terkunci": True,
+                 "title": "Dokumen sales lain"})
+    for k in ("note", "description"):
+        if node.get(k):
+            node[k] = ""
+    return True
+
+
 def _samar_nominal(node: Dict[str, Any], viewer_perms: Optional[Dict[str, List[str]]]) -> Dict[str, Any]:
     """Tinjauan akhir G3 (I-2) — mekanisme penyembunyian ke-5 disambungkan ke registri nominal (12-NM-07): modul boleh
     dilihat tetapi kelompok nominal jenis dokumennya (`nominal_registry.JEJAK`/`CETAK`) tersembunyi bagi pembaca →
@@ -752,7 +767,8 @@ async def all_refs(doc_type: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 async def refs_of(doc_type: str, doc_id: str, resolve_targets: bool = True,
-                  viewer_perms: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
+                  viewer_perms: Optional[Dict[str, List[str]]] = None,
+                  pembaca: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Daftar referensi sebuah dokumen + status hidup/mati targetnya. PK-17: `viewer_perms` (izin peran pembaca;
     `None` = sistem) → butir & jangkar yang modul sumbernya tidak boleh dilihat tanpa nominal (`redact_node`)."""
     doc = await load_doc(doc_type, doc_id)
@@ -773,7 +789,10 @@ async def refs_of(doc_type: str, doc_id: str, resolve_targets: bool = True,
                 row["link"] = node_of(r["doc_type"], tgt)["link"]
                 if r["doc_type"] in _BERJENIS_HUTANG:   # G4-C R2 — samaran & tombol buka per jenis hutang target
                     row["ap_ledger"] = ledger_simpul(r["doc_type"], tgt)
-        out.append(redact_node(row, viewer_perms))
+        row = redact_node(row, viewer_perms)
+        if resolve_targets and row.get("alive"):
+            await _pagar_pemilik(row, DOC_TYPES[r["doc_type"]]["collection"], tgt, pembaca)
+        out.append(row)
     return {"doc_type": doc_type, "doc_id": doc_id,
             "number": number_of(doc_type, doc), "refs": out,
             "anchor": redact_node(node_of(doc_type, doc), viewer_perms)}
@@ -781,7 +800,8 @@ async def refs_of(doc_type: str, doc_id: str, resolve_targets: bool = True,
 
 # ── Penelusuran (graf dari jangkar mana pun) ───────────────────────────────
 async def trace(doc_type: str, doc_id: str, depth: Optional[int] = None,
-                viewer_perms: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
+                viewer_perms: Optional[Dict[str, List[str]]] = None,
+                pembaca: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Telusuri seluruh rantai dokumen dari jangkar mana pun (BFS atas `refs[]`).
 
     Kedalaman dibatasi `docref.trace_max_depth` (configurable) supaya graf besar
@@ -789,6 +809,8 @@ async def trace(doc_type: str, doc_id: str, depth: Optional[int] = None,
 
     PK-17 (K-18) — `viewer_perms` = izin peran pembaca (`None` = pemanggil sistem): simpul yang modul sumbernya
     tidak boleh dilihat tetap tampil (nomor/jenis/status) tetapi tanpa nominal (`redact_node`).
+    G1-E — `pembaca` = akun pembaca (`None` = pemanggil sistem): simpul di luar cakupan pemiliknya terkunci dan rantai di
+    baliknya tidak ditelusuri (`_pagar_pemilik`).
     """
     anchor_doc = await load_doc(doc_type, doc_id)
     if not anchor_doc:
@@ -815,6 +837,8 @@ async def trace(doc_type: str, doc_id: str, depth: Optional[int] = None,
         node["level"] = level
         node["is_anchor"] = key == anchor_key
         seen[key] = node
+        if await _pagar_pemilik(node, DOC_TYPES[cur_type]["collection"], cur_doc, pembaca):
+            continue
         cur_refs = await all_refs(cur_type, cur_doc)
         if level >= max_depth:
             truncated += len(cur_refs)
@@ -888,9 +912,19 @@ async def reference_line(doc_type: str, doc_id: str, limit: int = 6) -> Dict[str
 
 
 # ── Pencarian dokumen (titik masuk layar Jejak Dokumen) ────────────────────
+async def _saring_pemilik(flt: Dict[str, Any], koleksi: str, pembaca: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Saringan daftar pasangan `_pagar_pemilik` (termasuk dokumen turunan pesanan: surat jalan, tugas ambil)."""
+    if pembaca is None:
+        return flt
+    from services.owner_scope import saring_jejak
+    return await saring_jejak(pembaca, koleksi, flt)
+
+
 async def search(q: str, limit: int = 20, entity_id: str = "",
-                 viewer_perms: Optional[Dict[str, List[str]]] = None) -> List[Dict[str, Any]]:
-    """Cari dokumen lintas jenis berdasarkan nomor / nama pihak. PK-17: nominal disaring `redact_node`."""
+                 viewer_perms: Optional[Dict[str, List[str]]] = None,
+                 pembaca: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Cari dokumen lintas jenis berdasarkan nomor / nama pihak. PK-17: nominal disaring `redact_node`. G1-E: `pembaca`
+    bercakupan terbatas hanya menemukan dokumennya sendiri (`_saring_pemilik`)."""
     ql = (q or "").strip()
     if len(ql) < 2:
         # M42 (pemilik 16 Nov: "cari dokumen juga bisa dilihatkan listnya, jangan hanya search") — tanpa kata cari =
@@ -901,6 +935,7 @@ async def search(q: str, limit: int = 20, entity_id: str = "",
             if entity_id and entity_id != "all":
                 flt0["entity_id"] = entity_id
             try:
+                flt0 = await _saring_pemilik(flt0, meta["collection"], pembaca)
                 rows0 = await db[meta["collection"]].find(flt0, {"_id": 0}).sort("created_at", -1).limit(3).to_list(3)
             except Exception:  # noqa: BLE001 — koleksi belum ada di DB baru
                 continue
@@ -924,6 +959,7 @@ async def search(q: str, limit: int = 20, entity_id: str = "",
         if entity_id and entity_id != "all":
             flt["entity_id"] = entity_id
         try:
+            flt = await _saring_pemilik(flt, meta["collection"], pembaca)
             rows = await db[meta["collection"]].find(flt, {"_id": 0}).limit(5).to_list(5)
         except Exception:  # noqa: BLE001 — koleksi belum ada di DB baru
             continue

@@ -84,11 +84,26 @@ async def put_wa_settings(body: WASettingsBody, request: Request):
     return await ds.save_settings(data, actor)
 
 
+async def _pagari_sumber(request: Request, user: dict, doc_type: str, source_id: str) -> None:
+    """G1-E — riwayat kirim & saran nomor penerima mengikuti pagar dokumennya: PT (404) lalu cakupan per dokumen yang sama
+    dengan cetak & kirim (`pdf_service.assert_doc_scope`). Jenis tak terdaftar dijawab layanannya."""
+    reg = ds.DOC_REGISTRY.get(doc_type)
+    if not reg:
+        return
+    from db import db
+    from entity_scope import guard_doc
+    from services import pdf_service as pdfsvc
+    src = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
+    await guard_doc(request, reg["collection"], src, strict=False, not_found="Dokumen sumber tidak ditemukan")
+    await pdfsvc.assert_doc_scope(user, doc_type, src)
+
+
 @router.get("/whatsapp/recipient/{doc_type}/{source_id}")
 async def wa_recipient(doc_type: str, source_id: str, request: Request,
                        entity_id: Optional[str] = None):
     """Saran nomor WA lawan-bicara (auto-fill di modal kirim)."""
-    await require_permission(request, "document_delivery", "view")
+    user = await require_permission(request, "document_delivery", "view")
+    await _pagari_sumber(request, user, doc_type, source_id)
     return await ds.resolve_recipient(doc_type, source_id, entity_id)
 
 
@@ -131,5 +146,6 @@ async def delete_wa_rule(rule_id: str, request: Request):
 
 @router.get("/{doc_type}/{source_id}")
 async def list_deliveries(doc_type: str, source_id: str, request: Request):
-    await require_permission(request, "document_delivery", "view")
+    user = await require_permission(request, "document_delivery", "view")
+    await _pagari_sumber(request, user, doc_type, source_id)
     return {"deliveries": await ds.list_deliveries(doc_type, source_id)}

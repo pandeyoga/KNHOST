@@ -10,8 +10,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, require_any_permission, audit, has_permission
 from core_utils import now_iso, new_id, strip_cost_fields, COST_SAFE_ROLES
-from entity_scope import (entity_ctx, resolve_list_scope, assert_entity_access,
-                          resolve_scope_ids)
+from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
 from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisionsIn,
                      ReturnInspectComplete, SalesReturnSettle, QuarantineReleaseInput,
                      RollOwnershipTransferInput, SalesToPurchaseReturnInput)
@@ -19,6 +18,7 @@ from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisions
 # skema inspeksi (`schemas_inspection.py`), bukan disalin ke `schemas.py`.
 from schemas_inspection import ReturnComplaintInput, ReturnMilestoneInput
 from services import return_service, storage_service as storage
+from services import owner_scope   # G1-E — PT + cakupan pemilik (toko & pesanan sendiri) satu pintu
 from services import return_evidence_service as evidence      # L08 LN-080-T03
 from services import return_journey_service as journey        # L08 LN-081
 from services import line_scope                # FASE L — pagar & penyaring lini produk
@@ -142,7 +142,7 @@ async def list_credit_notes(
     q: Dict = {}
     if customer_id: q["customer_id"] = customer_id
     if return_id:   q["return_id"] = return_id
-    q = resolve_list_scope("credit_notes", q, ctx, entity_id)
+    q = await owner_scope.saring_daftar("credit_notes", q, ctx, entity_id)
     docs = await db.credit_notes.find(q, sort=[("created_at", -1)]).to_list(500)
     # PK-32 — status kosakata baru untuk data lama (`offset` = posted; tanpa `kind`/`source` = nota kredit sumbernya)
     from services.credit_note_service import normalize
@@ -159,7 +159,7 @@ async def get_credit_note(cn_id: str, request: Request) -> Dict[str, Any]:
     if not doc:
         raise HTTPException(status_code=404, detail="Credit Note tidak ditemukan")
     doc.pop("_id", None)
-    assert_entity_access(doc, "credit_notes", ctx)
+    await owner_scope.pagari(doc, "credit_notes", ctx)
     from services.credit_note_service import normalize   # PK-32 — status kosakata baru
     return strip_cost_fields(normalize(doc), ctx.user.get("role"))
 
@@ -188,7 +188,7 @@ async def create_return(
         )
 
     entity_id = payload.entity_id or order.get("entity_id", "")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request))
     if payload.submit_now:   # L08 LN-080-T03 — dokumen baru belum punya lampiran
         try:
             await evidence.assert_evidence({"entity_id": entity_id, "attachments": []}, "submit")
@@ -226,10 +226,7 @@ async def create_return(
 async def returnable_items(request: Request, order_id: str = Query(...)) -> Dict[str, Any]:
     """L08 LN-080 — roll/qty terkirim (per SJ) yang masih bisa diretur untuk satu SO."""
     await require_permission(request, "sales_return", "create")
-    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "entity_id": 1})
-    if not order:
-        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await owner_scope.ambil_dokumen(request, "sales_orders", order_id, tidak_ada="Pesanan tidak ditemukan")
     from services.return_rolls_service import returnable
     return await returnable(order_id)
 
@@ -277,11 +274,9 @@ async def get_return(return_id: str, request: Request) -> Dict[str, Any]:
     if not doc:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     doc.pop("_id", None)
-    assert_entity_access(doc, "sales_returns", ctx)
+    await owner_scope.pagari(doc, "sales_returns", ctx)
     if operator:
         opv.assert_open_for_operator(doc)
-    if not await db.sales_returns.count_documents(await _own_returns({"id": return_id}, user)):
-        raise HTTPException(status_code=403, detail=f"Retur {doc.get('number') or ''} bukan atas pesanan Anda.")
     doc["attachments"] = [a for a in (doc.get("attachments") or []) if not a.get("is_deleted")]
     doc["evidence"] = await evidence.describe(doc)   # L08 LN-080-T03
     _rids = [r for it in doc.get("items", []) for r in (it.get("roll_ids") or [])]
@@ -338,7 +333,7 @@ async def submit_return(return_id: str, request: Request) -> Dict[str, Any]:
     if not doc:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     doc.pop("_id", None)
-    assert_entity_access(doc, "sales_returns", ctx)
+    await owner_scope.pagari(doc, "sales_returns", ctx)
     if doc["status"] != "draft":
         raise HTTPException(status_code=400, detail="Hanya draft yang bisa disubmit")
     await _need_evidence(doc, "submit")
@@ -381,7 +376,7 @@ async def approve_return(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     await _aps.guard_door("sales_return", user, doc=existing)   # KP-T4 — Aturan Persetujuan
     # KF-T6 — pembuat ≠ penyetuju dari `kontrol.retur_penjualan.*` (bawaan satu orang); hanya retur yang menunggu ACC.
     if existing.get("status") == st.PENDING_APPROVAL:
@@ -447,7 +442,7 @@ async def create_return_spk(return_id: str, request: Request) -> Dict[str, Any]:
     existing = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     from services import inspection_service as ins
     try:
         out = await ensure_return_spk(existing, user)
@@ -475,7 +470,7 @@ async def start_inspection(return_id: str, request: Request) -> Dict[str, Any]:
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
     try:
         doc = await return_service.start_inspection(return_id, user.get("name", user.get("email", "")))
@@ -495,7 +490,7 @@ async def complete_inspection(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
     await _need_evidence(existing, "inspect")
     try:   # F-12 — gerbang penerimaan barang dijaga di service (mulai & selesai QC)
@@ -531,7 +526,7 @@ async def put_return_shipment(return_id: str, payload: ReturnShipmentIn, request
     existing = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_KIRIM)   # RQC
     try:
         doc = await return_service.record_return_shipment(return_id, payload.dict(), user.get("name", user.get("email", "")))
@@ -556,7 +551,7 @@ async def mark_return_milestone(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_KIRIM)   # RQC
     try:
         doc = await return_service.mark_milestone(
@@ -586,7 +581,7 @@ async def set_return_complaint(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     try:
         doc = await return_service.set_complaint(
             return_id, payload.complaint_code, payload.complaint_note,
@@ -640,7 +635,7 @@ async def settle_return(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_UANG)   # RQC
     await _need_evidence(existing, "settle")
     # L08 LN-081-T02 — keputusan final (refund/kompensasi) hanya sesudah QC; percobaan yang
@@ -787,7 +782,7 @@ async def _roll_ret(return_id: str, request: Request) -> Dict[str, Any]:
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
-    assert_entity_access(ret, "sales_returns", await entity_ctx(request))
+    await owner_scope.pagari(ret, "sales_returns", await entity_ctx(request))
     return ret
 
 
@@ -915,7 +910,7 @@ async def settle_preview(return_id: str, request: Request, payload: SalesReturnS
     existing = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
-    assert_entity_access(existing, "sales_returns", await entity_ctx(request))
+    await owner_scope.pagari(existing, "sales_returns", await entity_ctx(request))
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_UANG)   # RQC
     if existing.get("status") in st.TERMINAL_STATES:
         raise HTTPException(status_code=400, detail="Retur sudah selesai — angka resminya ada di Nota Kredit.")
@@ -962,7 +957,7 @@ async def reverse_return_settlement(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     try:
         doc = await return_service.reverse_settlement(
             return_id, user.get("name", user.get("email", "")), reason=payload.notes)
@@ -996,7 +991,7 @@ async def reverse_return_writeoff(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     try:
         doc = await return_service.reverse_writeoff(
             return_id, actor=user.get("name", user.get("email", "")),
@@ -1020,7 +1015,7 @@ async def list_quarantine_rolls(return_id: str, request: Request) -> List[Dict[s
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     return await return_service.get_return_quarantine_rolls(return_id)
 
 
@@ -1034,7 +1029,7 @@ async def release_quarantine(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_NASIB)   # RQC
     try:
         doc = await return_service.release_quarantine(
@@ -1064,9 +1059,11 @@ async def return_chain(doc_id: str, request: Request) -> Dict[str, Any]:
     user = await require_any_permission(request, [("sales_return", "view"),
                                                  ("purchase_return", "view"),
                                                  ("interco", "view")])
-    _ = user  # pemeriksaan izin saja; rantai bersifat read-only
     ctx = await entity_ctx(request)
     from services import return_chain_service as _chain
+    akar = await _chain.retur_pelanggan(doc_id)   # G1-E — rantai memuat isi retur pelanggannya: pagar pemilik yang sama
+    if akar:
+        await owner_scope.pagari_dokumen(user, "sales_returns", akar)
     try:
         return await _chain.chain(doc_id, viewer_entity_ids=resolve_scope_ids(ctx),
                                   cross_entity=bool(ctx.is_cross_entity))
@@ -1087,7 +1084,7 @@ async def transfer_roll_ownership(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     if payload is None or not payload.dest_entity_id:
         raise HTTPException(status_code=400, detail="Entitas tujuan (dest_entity_id) wajib diisi")
     try:
@@ -1119,7 +1116,7 @@ async def create_purchase_return_from_sales_return(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     # RQC-FIX Minor 3 — retur qc2: barang ke pemasok hanya lewat nasib QC → Klaim Pemasok (meneruskan klaim memanggil
     # layanan yang sama langsung). Pintu lama ini dulu meloloskan roll bernilai sebelum QC/nasib → nasib & pembalikan buntu.
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_KLAIM)
@@ -1157,7 +1154,7 @@ async def reject_return(
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     try:
         doc = await return_service.reject_return(
             return_id=return_id,
@@ -1181,7 +1178,7 @@ async def cancel_draft_return(return_id: str, request: Request) -> Dict[str, Any
     existing = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
-    assert_entity_access(existing, "sales_returns", ctx)
+    await owner_scope.pagari(existing, "sales_returns", ctx)
     now = now_iso()
     from services import sales_return_transition as _srt   # FIX-6 — CAS + status_history
     _who = user.get("name", user.get("email", ""))
@@ -1204,7 +1201,7 @@ async def roll_decisions(return_id: str, payload: ReturnRollDecisionsIn, request
     existing = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
-    assert_entity_access(existing, "sales_returns", await entity_ctx(request))
+    await owner_scope.pagari(existing, "sales_returns", await entity_ctx(request))
     from services.return_rolls_service import decide_rolls
     try:
         doc = await decide_rolls(existing, [d.dict() for d in payload.decisions], user)
@@ -1226,6 +1223,7 @@ async def upload_attachment(
     doc = await db.sales_returns.find_one({"id": return_id})
     if not doc:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
+    await owner_scope.pagari(doc, "sales_returns", await entity_ctx(request))
     if doc["status"] in st.TERMINAL_STATES:
         raise HTTPException(status_code=400, detail="Return sudah selesai/ditolak, tidak bisa tambah lampiran")
 
@@ -1268,7 +1266,7 @@ async def download_attachment(return_id: str, att_id: str, request: Request, dow
     if not doc:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     doc.pop("_id", None)
-    assert_entity_access(doc, "sales_returns", ctx)
+    await owner_scope.pagari(doc, "sales_returns", ctx)
     if operator:
         opv.assert_open_for_operator(doc)
     att = next((a for a in (doc.get("attachments") or []) if a.get("id") == att_id and not a.get("is_deleted")), None)
@@ -1297,7 +1295,7 @@ async def delete_attachment(return_id: str, att_id: str, request: Request) -> Di
     if not doc:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     doc.pop("_id", None)
-    assert_entity_access(doc, "sales_returns", ctx)
+    await owner_scope.pagari(doc, "sales_returns", ctx)
     att = next((a for a in (doc.get("attachments") or [])
                 if a.get("id") == att_id and not a.get("is_deleted")), None)
     if not att:
@@ -1337,7 +1335,7 @@ async def scan_return_journey(return_id: str, payload: JourneyScanPayload, reque
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
-    assert_entity_access(ret, "sales_returns", ctx)
+    await owner_scope.pagari(ret, "sales_returns", ctx)
     from services import warehouse_scope_service as whscope
     ent = ret.get("entity_id") or ctx.active_entity_id
     await whscope.assert_usable(payload.warehouse_id, ent, action="menscan barang retur di sini", field_label="Gudang scan")
@@ -1367,7 +1365,7 @@ async def return_timeline(return_id: str, request: Request) -> Dict[str, Any]:
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
-    assert_entity_access(ret, "sales_returns", ctx)
+    await owner_scope.pagari(ret, "sales_returns", ctx)
     if operator:
         opv.assert_open_for_operator(ret)
     from services import return_timeline_service as tl

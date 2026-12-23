@@ -451,10 +451,15 @@ async def can_collect_customer(user: Dict[str, Any], customer: Dict[str, Any]) -
     return any(penilai.peran(o, ids) == ptg.PERAN_PJ for o in terbuka)
 
 
-def can_view_credit(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
-    """Status kredit saat checkout: sales boleh melihat pelanggan mana pun yang bisa ia pesankan (entitas sama)."""
+async def can_view_credit(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
+    """Plafon, eksposur, saldo piutang, dan aturan denda satu pelanggan. G1-E — peran bercakupan terbatas (bawaan Sales):
+    toko yang ia pegang / pernah ia pesankan / ia tagih (`can_collect_customer`); toko sales lain "terkunci" tanpa
+    piutang dan harga (rancangan toko §6.4, 11 Des; sejak itu checkout toko sales lain memang ditolak). Peran lain:
+    PT pengelola, seperti sebelumnya."""
     if user.get("role") in CROSS_ENTITY_ROLES:   # PR-T6
         return True
+    if own_scoped(user):
+        return await can_collect_customer(user, customer)
     return _entity_allowed(user, customer)
 
 

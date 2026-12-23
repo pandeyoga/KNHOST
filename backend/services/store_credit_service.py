@@ -67,8 +67,10 @@ async def balances_by_entity(customer_id: str,
 
 
 async def ledger(customer_id: Optional[str] = None, entity_id: Optional[str] = None,
-                 limit: int = 300, scope_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-    q: Dict[str, Any] = {}
+                 limit: int = 300, scope_ids: Optional[List[str]] = None,
+                 pemilik: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """`pemilik` = klausa cakupan pemilik pemanggil (`owner_scope.klausa_pemilik`; `None` = tanpa saringan)."""
+    q: Dict[str, Any] = {"$and": [pemilik]} if pemilik else {}
     if customer_id:
         q["customer_id"] = customer_id
     _scope_clause(q, entity_id, scope_ids)
@@ -77,9 +79,10 @@ async def ledger(customer_id: Optional[str] = None, entity_id: Optional[str] = N
 
 
 async def summary(entity_id: Optional[str] = None,
-                  scope_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-    """Daftar pelanggan dgn saldo store credit != 0 (untuk halaman ledger)."""
-    match: Dict[str, Any] = {"status": {"$ne": "void"}}
+                  scope_ids: Optional[List[str]] = None,
+                  pemilik: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Daftar pelanggan dgn saldo store credit != 0 (untuk halaman ledger). `pemilik` = klausa cakupan pemilik."""
+    match: Dict[str, Any] = {"status": {"$ne": "void"}, **({"$and": [pemilik]} if pemilik else {})}
     _scope_clause(match, entity_id, scope_ids)
     pipeline = [
         {"$match": match},

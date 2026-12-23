@@ -22,7 +22,8 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, require_any_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
-from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids, assert_entity_access
+from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
+from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision
 from services import so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
@@ -43,7 +44,7 @@ async def _load_so(order_id: str, ctx) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", ctx)
+    await owner_scope.pagari(order, "sales_orders", ctx, ubah=True)   # G1-E — PT + pemilik pesanan
     return order
 
 

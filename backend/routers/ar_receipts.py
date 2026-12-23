@@ -6,12 +6,13 @@ Respons: ARRAY/OBJEK telanjang (kontrak KN3).
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Request, Query, HTTPException
+from fastapi import APIRouter, Depends, Request, Query
 from pydantic import BaseModel, Field
 
 from dependencies import require_permission, audit
-from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc, resolve_requested_entity
+from entity_scope import entity_ctx, guard_doc, resolve_requested_entity
 from services import ar_receipt_service
+from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
 from pagination import get_page_params, is_paged
 logger = logging.getLogger(__name__)
 
@@ -57,9 +58,11 @@ class ReceiptPayload(BaseModel):
 @router.get("/ar-receipts/open-orders")
 async def open_orders(request: Request, customer_id: str = Query(...)) -> List[Dict[str, Any]]:
     """Order AR terbuka customer (untuk alokasi pembayaran)."""
-    await require_permission(request, "ar_receipt", "view")
+    actor = await require_permission(request, "ar_receipt", "view")
     from entity_scope import entity_ctx, resolve_scope_ids  # CX-02
+    await owner_scope.pagari_pelanggan(actor, customer_id)
     rows = await ar_receipt_service.list_open_orders(customer_id, resolve_scope_ids(await entity_ctx(request), None))
+    rows = await owner_scope.saring_baris_pesanan(actor, customer_id, rows)
     return await ar_receipt_service.isi_tagih_sekarang(rows)   # S3 — `due_now` uang muka termin DP (isian bawaan form)
 
 
@@ -70,9 +73,10 @@ async def deposit_balance(request: Request, customer_id: str = Query(...),
     penugasan → 403) → `deposit_balance` titipan PT itu; G5-A R1 (T2 I-1) `deposit_ready` = yang boleh dipakai kwitansi PT
     itu, `deposit_pending` + `pending[]` = titipan dari uang yang belum pasti (per kwitansi + sebab). Mode "Semua PT" →
     `entity_id: "all"`, `deposit_balance: null` (tidak dijumlah lintas PT, N3) dan `by_entity` per PT cakupan."""
-    await require_permission(request, "ar_receipt", "view")
+    actor = await require_permission(request, "ar_receipt", "view")
     from entity_scope import resolve_scope_ids
     from services import customer_deposit_service as cds
+    await owner_scope.pagari_pelanggan(actor, customer_id)
     ctx = await entity_ctx(request)
     req = (entity_id or "").strip()
     rows = await cds.baris_per_pt(customer_id, resolve_scope_ids(ctx, None))
@@ -95,7 +99,7 @@ async def list_receipts(request: Request, customer_id: Optional[str] = Query(Non
     `method` (cara bayar)."""
     await require_permission(request, "ar_receipt", "view")
     ctx = await entity_ctx(request)
-    scope = resolve_list_scope("ar_receipts", {}, ctx, entity_id)
+    scope = await owner_scope.saring_daftar("ar_receipts", {}, ctx, entity_id)
     pt = entity_id if entity_id and entity_id != "all" else (ctx.active_entity_id or "")
     extra = await ar_receipt_service.saringan_verifikasi(
         bank_verified=bank_verified, older_than_days=older_than_days, method=method,
@@ -121,6 +125,10 @@ async def create_receipt(payload: ReceiptPayload, request: Request,
     # KN-B29 — entity_id dari body diadu dengan penugasan (403 bila di luar).
     body["entity_id"] = resolve_requested_entity(ctx, body.get("entity_id"))
     body["allocations"] = [a for a in body.get("allocations", [])]
+    # G1-E — mencatat uang atas nama toko: aturan yang sama dengan membuat pesanan (toko / pesanan sendiri).
+    await owner_scope.pagari_uang_toko(actor, body["customer_id"], body["allocations"])
+    if (body.get("variance") or {}).get("allocations"):
+        await owner_scope.pagari_uang_toko(actor, body["customer_id"], body["variance"]["allocations"])
     receipt = await ar_receipt_service.create_receipt(body, actor)
     # Fase 5 — auto-kirim WhatsApp kwitansi bila ada aturan aktif (best-effort).
     try:
@@ -174,9 +182,6 @@ async def repost_receipt(receipt_id: str, request: Request) -> Dict[str, Any]:
 @router.get("/ar-receipts/{receipt_id}")
 async def get_receipt(receipt_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "ar_receipt", "view")
-    ctx = await entity_ctx(request)
     doc = await ar_receipt_service.get_receipt(receipt_id)
-    if not doc:
-        raise HTTPException(status_code=404, detail="Receipt tidak ditemukan")
-    assert_entity_access(doc, "ar_receipts", ctx)
+    await guard_doc(request, "ar_receipts", doc, strict=False, not_found="Receipt tidak ditemukan")
     return doc

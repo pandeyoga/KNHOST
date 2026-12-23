@@ -8,7 +8,8 @@ from pydantic import BaseModel
 from core_utils import safe_doc, strip_cost_fields
 from db import db
 from dependencies import require_permission
-from entity_scope import assert_entity_access, entity_ctx
+from entity_scope import entity_ctx
+from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 
 router = APIRouter(prefix="/api")
 
@@ -22,7 +23,7 @@ async def _order_in_scope(order_id: str, request: Request) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))  # IDOR
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)  # IDOR + G1-E pemilik
     return order
 
 

@@ -88,6 +88,7 @@ async def catalogue_templates(request: Request, entity_id: str = None) -> List[D
 async def catalogue_soft(order_id: str, payload: SoftIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "sample_order", "create")
     order = await _load(order_id, request)
+    sales_ownership.assert_may_open(order, actor)     # pagar pemilik yang sama dengan rincian & batal
     from services.cutting_service import change_catalogue_soft
     out = await change_catalogue_soft(order, payload.product_id, actor)
     await audit(actor["name"], "catalogue_soft_changed", "sales_order", order_id, {"soft": payload.product_id})

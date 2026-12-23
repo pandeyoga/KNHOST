@@ -21,9 +21,8 @@ from fastapi import APIRouter, HTTPException, Request
 
 from dependencies import audit, require_permission
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
-from db import db
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
-from services import sales_ownership
+from entity_scope import entity_ctx, guard_doc
+from services import owner_scope   # G1-E — PT + cakupan pemilik (pesanan sendiri) satu pintu
 from schemas_amendment import (AmendmentDecisionIn, AmendmentPreviewIn, AmendmentProposeIn,
                                AmendmentReasonIn)
 from services import amendment_service as amd_svc
@@ -64,13 +63,8 @@ async def _guard_doc(request: Request, actor: Dict[str, Any], doc_type: str, doc
     """KN-E02 — pagar entitas + pemilik pesanan (sama seperti PATCH /sales-orders/{id})."""
     if doc_type != "sales_order":
         return
-    order = await db.sales_orders.find_one(
-        {"id": doc_id}, {"_id": 0, "entity_id": 1, "number": 1, "created_by": 1,
-                         "sales_id": 1, "sales_team": 1})
-    if not order:
-        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
-    sales_ownership.assert_may_open(order, actor)
+    await owner_scope.ambil_dokumen(request, "sales_orders", doc_id, aktor=actor, ubah=True,
+                                    tidak_ada="Pesanan tidak ditemukan.")
 
 
 # ── Pratinjau & usul ─────────────────────────────────────────────────────────
@@ -114,7 +108,7 @@ async def list_amendments(request: Request, status: str = "", doc_type: str = ""
                           limit: int = 200) -> List[Dict[str, Any]]:
     await require_permission(request, "finance_amendment", "propose")
     ctx = await entity_ctx(request)
-    flt: Dict[str, Any] = resolve_list_scope("doc_amendments", {}, ctx, entity_id)
+    flt: Dict[str, Any] = await owner_scope.saring_daftar("doc_amendments", {}, ctx, entity_id)
     for key, val in (("status", status), ("doc_type", doc_type), ("doc_id", doc_id)):
         if val:
             flt[key] = val
@@ -126,14 +120,15 @@ async def list_amendments(request: Request, status: str = "", doc_type: str = ""
 async def summary(request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
     await require_permission(request, "finance_amendment", "propose")
     ctx = await entity_ctx(request)
-    return await amd_svc.stats(resolve_list_scope("doc_amendments", {}, ctx, entity_id))
+    return await amd_svc.stats(await owner_scope.saring_daftar("doc_amendments", {}, ctx, entity_id))
 
 
 @router.get("/amendments/doc/{doc_type}/{doc_id}")
 async def by_document(doc_type: str, doc_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_amendment", "propose")
     await _guard_doc(request, actor, doc_type, doc_id)
-    rows = await amd_svc.list_amendments({"doc_type": doc_type, "doc_id": doc_id}, 200)
+    flt = await owner_scope.saring_daftar("doc_amendments", {}, await entity_ctx(request))
+    rows = await amd_svc.list_amendments({**flt, "doc_type": doc_type, "doc_id": doc_id}, 200)
     return {"amendments": [_clean(r) for r in rows],
             "notes": await amd_svc.notes_for_order(doc_id)}
 
@@ -142,8 +137,7 @@ async def by_document(doc_type: str, doc_id: str, request: Request) -> Dict[str,
 async def detail(amd_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_amendment", "propose")
     row = await amd_svc.get_amendment(amd_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="Amandemen tidak ditemukan")
+    await guard_doc(request, "doc_amendments", row, strict=False, not_found="Amandemen tidak ditemukan")
     await _guard_doc(request, actor, row.get("doc_type", ""), row.get("doc_id", ""))
     out = _clean(row)
     out["notes"] = await amd_svc.notes_for_amendment(amd_id)   # PK-32 — nota hasil: status, jurnal, tangguh
@@ -175,6 +169,7 @@ async def decide(amd_id: str, payload: AmendmentDecisionIn,
     module, _, action = perm.partition(".")
     actor = await require_permission(request, module, action)
     if existing:
+        await owner_scope.pagari(existing, "doc_amendments", await entity_ctx(request))
         await _guard_doc(request, actor, existing.get("doc_type", ""), existing.get("doc_id", ""))
     try:
         row = await amd_svc.decide(amd_id, payload.action, actor, payload.note)
