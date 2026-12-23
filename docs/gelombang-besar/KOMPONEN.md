@@ -44,6 +44,8 @@ Kelas `primary-button` / `secondary-button` / `danger-button` / `ghost-button` =
 ```
 - Kepala tabel selalu ada; memuat/kosong/saringan kosong/galat sudah ditangani — jangan menulis "Memuat…" sendiri.
 - Kolom angka **wajib** `align: "right"`. Satu sel satu baris; keterangan panjang `wrap: true` (paling banyak satu kolom).
+- Sel paling lebar 260 px, sisanya "…" dan teks utuh saat disorot. Kolom yang boleh lebih sempit/lebar: `lebar: 210` (px).
+- Usahakan muat 1.094 px (layar 1366 dengan bilah sisi): gabungkan kolom yang jarang berisi, jangan mengandalkan geser samping.
 - HP: `title` + `amount` di baris pertama, `subtitle` + `badge` di baris kedua; sisanya `field` (urut `priority`) atau `hidden`.
 - Tombol per baris: `actions={(r) => …}`, paling banyak dua, `kecil`. Aksi lain ada di jendela rincian.
 - Tabel lebar bergulir di dalam wadahnya sendiri; jangan memberi `min-w-[…]` pada halaman.
