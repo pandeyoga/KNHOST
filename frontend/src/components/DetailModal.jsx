@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { X } from "lucide-react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
+import { useZLapis } from "@/utils/lapisan";
 
 /**
  * DetailModal — **standar pop-up untuk PANEL RINCIAN** (klik baris → detail), FASE P7.
@@ -70,6 +71,7 @@ export default function DetailModal({
   // Esc menutup lewat tumpukan lapisan (INV-UI-10): pemilih/dropdown di dalam panel
   // rincian menutup dirinya saja, panelnya tetap terbuka.
   useEscapeClose(open, onClose);
+  const z = useZLapis(open);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -82,7 +84,7 @@ export default function DetailModal({
 
   return (
     <div
-      className="modal-overlay kn-modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
+      className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`}
       {...overlayDismiss(onClose)}
     >
