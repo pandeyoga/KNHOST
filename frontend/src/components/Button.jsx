@@ -16,9 +16,10 @@ const KELAS = { utama: "primary-button", biasa: "secondary-button", bahaya: "dan
 const Button = forwardRef(function Button(
   { jenis = "biasa", kecil = false, icon: Icon = null, sibuk = false, testId, className = "", type = "button", disabled, children, ...sisa }, ref) {
   const I = sibuk ? Loader2 : Icon;
+  const kelas = [KELAS[jenis] || KELAS.biasa, kecil && "btn-sm", className].filter(Boolean).join(" ");
   return (
     <button ref={ref} type={type} data-testid={testId} disabled={disabled || sibuk} aria-busy={sibuk || undefined}
-      className={`${KELAS[jenis] || KELAS.biasa}${kecil ? " btn-sm" : ""}${className ? ` ${className}` : ""}`} {...sisa}>
+      className={kelas} {...sisa}>
       {I ? <I size={kecil ? 14 : 16} className={sibuk ? "animate-spin" : undefined} aria-hidden="true" /> : null}
       {children}
     </button>

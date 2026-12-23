@@ -113,13 +113,15 @@ test("detail Sales (sales_return.view): harga, nilai & panel tetap seperti sebel
 test("daftar Gudang: tanpa kolom Nilai/Nota Kredit & tanpa Buat Retur; Sales tetap lengkap", async () => {
   let m = await mount(<SalesReturns currentUser={warehouse} />);
   expect(q(m.host, "returns-table")).not.toBeNull();
-  expect(heads(m.host)).not.toContain("Nilai (CN)");
-  expect(heads(m.host)).not.toContain("Nota Kredit");
+  // Des 2026 (rancangan tabel baku U1): "Nilai (CN)" dan "Nota Kredit" menjadi satu kolom "Nilai" (perkiraan sebelum disetujui,
+  // nota kredit sesudahnya; nomornya saat disorot & di jendela rincian). Aturannya tetap: gudang tidak melihat nilai maupun nomor nota kredit.
+  expect(heads(m.host)).not.toContain("Nilai");
+  expect(m.host.querySelector('[data-testid^="return-cn-"]')).toBeNull();
   expect(q(m.host, "create-return-btn")).toBeNull();
   expect(q(m.host, "return-stat-pending")).toBeNull();
   await act(async () => { m.root.unmount(); });
   m = await mount(<SalesReturns currentUser={sales} />);
-  expect(heads(m.host)).toEqual(expect.arrayContaining(["Nilai (CN)", "Nota Kredit"]));
+  expect(heads(m.host)).toEqual(expect.arrayContaining(["Nilai"]));
   expect(q(m.host, "create-return-btn")).not.toBeNull();
   await act(async () => { m.root.unmount(); });
 });

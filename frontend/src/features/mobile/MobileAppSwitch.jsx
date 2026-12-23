@@ -27,7 +27,7 @@ import { mobileAppKind } from "./mobileLayout";
 export default function MobileAppSwitch({
   user, token, entities, selectedEntity, onSelectEntity, locationChoice = "", onLocationChange,
   notifications, unreadCount, notifProps, onMarkAllRead, onMarkRead, onPollNotifications,
-  onOpenFull, onOpenDocument, onNavigateTo, onLogout, onForceDesktop, onNavigate, wantsTanya,
+  onOpenFull, onOpenDocument, onNavigateTo, onLogout, onForceDesktop, onNavigate, wantsTanya, initialTab, onTabHp,
   // MobileSalesApp
   actions, settings, data, loading, cart, setCart, selectedCustomer, setSelectedCustomer,
   selectedAddress, setSelectedAddress, notice, paymentTerms,
@@ -37,6 +37,7 @@ export default function MobileAppSwitch({
     user, entities, selectedEntity, onSelectEntity,
     notifications, unreadCount, notifProps, onMarkAllRead, onMarkRead, onPollNotifications,
     onOpenFull, onOpenDocument, onLogout, onForceDesktop,
+    initialTab, onTabHp,   // tab yang dibuka lagi saat kembali dari layar bersama & pencatat tab yang sedang tampil
     locationChoice, onLocationChange,   // FIX-1 (K-B1-01) — bilah cakupan lokasi di app bar HP
   };
   const wrap = (app) => (
@@ -52,7 +53,7 @@ export default function MobileAppSwitch({
     if (kind === "driver") return wrap(<MobileDriverApp {...shell} onNavigate={onNavigate} />);
     const MobileApp = kind === "warehouse" ? MobileWarehouseApp : MobileOpsApp;
     return wrap(<MobileApp {...shell} onNavigate={onNavigate}
-      initialTab={wantsTanya && MobileApp === MobileOpsApp ? "tanya" : undefined} />);
+      initialTab={wantsTanya && MobileApp === MobileOpsApp ? "tanya" : initialTab} />);
   }
   return wrap(
     <MobileSalesApp

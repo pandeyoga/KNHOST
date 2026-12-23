@@ -272,6 +272,8 @@ test("Menu HP MD: Labdip/Handfeel/Proofing → SATU baris R&D Produk Baru (label
   const onOpenFull = jest.fn();
   const { host } = await mount(<MobileMdApp user={{ id: "u3", role: "md", name: "Rina", permissions: { product: ["view"] } }} onOpenFull={onOpenFull} />);
   await click(q(host, "m-md-tab-more"));
+  // Des 2026 — daftar menu HP diturunkan dari menu komputer dan terlipat per kelompok: buka dulu semua kelompoknya.
+  for (const b of host.querySelectorAll('[data-testid^="mobile-more-section-toggle-"][aria-expanded="false"]')) await click(b);
   for (const v of ["rnd-labdip", "rnd-handfeel", "rnd-proofing"]) expect(q(host, `m-md-full-${v}`)).toBeNull();
   const row = q(host, "m-md-full-rnd-samples");
   const desktopLabel = HUB_TABS["rnd-hub"].find((t) => t.view === "rnd-samples").label;
@@ -280,7 +282,7 @@ test("Menu HP MD: Labdip/Handfeel/Proofing → SATU baris R&D Produk Baru (label
   await click(row);
   expect(onOpenFull).toHaveBeenCalledWith("rnd-hub", "rnd-samples", { preset: { mode: "gallery", type: "", purpose: "all" } });
   await click(q(host, "m-md-full-rnd-designs"));
-  expect(onOpenFull).toHaveBeenLastCalledWith("designer-hub", "rnd-designs");   // baris lain tetap tanpa preset
+  expect(onOpenFull).toHaveBeenLastCalledWith("designer-hub", "rnd-designs", undefined);   // baris lain tetap tanpa preset
 });
 
 test("PR HP (G5-60, temuan R7): nomor dokumen realisasi dari data server — PO atau Order Makloon; 'belum tercatat' hanya bila kosong", () => {

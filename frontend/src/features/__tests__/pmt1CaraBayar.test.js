@@ -81,6 +81,9 @@ function routeGet(map) {
 afterEach(async () => {
   const openCancel = document.body.querySelector(".modal-overlay [data-testid$='-cancel']");
   if (openCancel) await click(openCancel);
+  // Des 2026 (U1) — Batal pada form yang sudah diisi kini bertanya "Buang isian?"; dijawab supaya tidak terbawa ke uji berikutnya.
+  const buang = q("buang-isian-confirm");
+  if (buang) await click(buang);
   for (const r of roots) await act(async () => { r.unmount(); });
   roots = [];
   [mockGet, mockPost, mockPatch].forEach((m) => m.mockReset());

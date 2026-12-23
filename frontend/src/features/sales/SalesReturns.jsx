@@ -11,17 +11,22 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { can } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import { apiErrorText } from "../../utils/apiError";
 import { askConfirm } from "../../services/confirmService";
 import LineFilter from "../../components/LineFilter";   // FASE L
 import PaginationBar from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
-import { CheckCircle2, Loader2, Plus, RotateCcw, X, AlertCircle } from "lucide-react";
+import { CheckCircle2, Plus, RotateCcw, AlertCircle } from "lucide-react";
+import Button from "../../components/Button";
+import DetailModal from "../../components/DetailModal";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
-import { ReturnStatusPill, ReturnTypeBadge, fmtDate } from "./ReturnShared";
-import { Qc2GoodsStagePill } from "./returns/Qc2GoodsStage";   // RQC-T12 — kolom "Barang"
-import { formatCurrency } from "../../utils/formatters";
+import { RETURN_TYPE_LABEL, ReturnStatusPill } from "./ReturnShared";
+import { goodsStageText } from "./returns/qc2Labels";   // RQC-T12 — kolom "Barang"
+import { formatCurrency, formatDateShort } from "../../utils/formatters";
 import ReturnDetail from "./ReturnDetail";
 import CreateReturnForm from "./CreateReturnForm";
 import FormModal from "../../components/FormModal";
@@ -85,8 +90,6 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
              ...(lineFilter ? { line: lineFilter } : {}) }),
     [filterStatus, returnType, lineFilter]);
   const paged = usePagedList("/sales-returns", { params, search, pageSize: 20 });
-  const returns = paged.items;
-  const loading = paged.loading;
 
   // Hitungan memakai saringan yang sama dengan daftar (tipe, lini, cari) — status tidak, karena
   // hitungan inilah yang menjelaskan sebaran status di dalam cakupan saringan.
@@ -112,9 +115,6 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
     axios.get(`${API}/sales-returns/${focusDoc.focus_id}`).then((r) => setSelected(r.data)).catch(() => {});
     onClearFocus?.();
   }, [focusDoc?.focus_id]); // eslint-disable-line
-
-  // Penyaringan status & pencarian sudah dilakukan SERVER; daftar dipakai apa adanya.
-  const filtered = returns;
 
   // FE-04 — ACC/settle/pembalikan retur → sales_return.approve (izin efektif server).
   const canApprove = can(currentUser?.permissions, "sales_return", "approve");
@@ -232,32 +232,10 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
     });
   }
 
-  if (selected) {
-    return (
-      <ReturnDetail
-        ret={selected}
-        token={token}
-        onNavigate={onNavigate}
-        canApprove={canApprove}
-        currentUser={currentUser}
-        onApprove={handleApprove}
-        onReject={handleReject}
-        onSubmit={handleSubmit}
-        onCancelDraft={handleCancelDraft}
-        onOpenDocument={onOpenDocument}
-        onSettle={handleSettle}
-        onReverse={handleReverse}
-        onBack={() => { setSelected(null); setError(null); load(); }}
-        onAttachmentUploaded={(updated) => showFresh(updated)}
-        onReturnChanged={(updated) => { if (updated) showFresh(updated); load(); }}
-        notice={notice}
-        onClearNotice={() => setNotice(null)}
-        error={error}
-        onClearError={() => setError(null)}
-        busyAction={busyAction}
-      />
-    );
-  }
+  const tutupRincian = () => { setSelected(null); setError(null); load(); };
+  const bukaBuat = () => setShowCreate(true);
+  const bersihkan = () => { setSearch(""); setFilterStatus("all"); setReturnType("all"); };
+  const disaring = Boolean(search || filterStatus !== "all" || returnType !== "all" || lineFilter);
 
   return (
     <div data-testid="sales-returns-view" className="view-container">
@@ -267,7 +245,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
       <FormModal
         open={showCreate}
         onClose={() => setShowCreate(false)}
-        title="Buat Retur / Barang Sisa"
+        title="Buat retur atau barang sisa"
         subtitle="Retur, BS, penggantian, komplain & garansi dari pesanan yang sudah dikirim"
         icon={RotateCcw}
         size="lg"
@@ -289,7 +267,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
           saringan cepat, satu bilah daftar (cari · lini · status · tipe · jumlah · Unduh · + Buat Retur) tepat di atas
           tabel. Dulu: subjudul, 4 kartu berketerangan panjang, bilah peta retur, chip lini, label "Cakupan", dua dropdown
           berlabel di baris lain, dan tombol buat jauh di kepala halaman. Retur antar-PT & ke supplier ada di tab hub. */}
-      <PageHeader icon={RotateCcw} title="Retur & Barang Sisa" testId="return-header"
+      <PageHeader icon={RotateCcw} title="Retur Pelanggan" testId="return-header"
         help={operator
           ? "Retur pelanggan yang menunggu scan terima/kirim/tiba dan pemeriksaan QC."
           : "Retur JUAL: barang kembali dari pelanggan — muaranya Nota Kredit. Termasuk barang sisa (BS), penggantian, komplain & garansi. Retur ke supplier dan retur antar-PT ada di tab di atas; kebijakan/jendela retur di Pengaturan › Penjualan."} />
@@ -301,149 +279,110 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
         onClick: status === undefined ? undefined : () => setFilterStatus(filterStatus === status ? "all" : status),
       }))} />
 
-      {/* Notices */}
-      {notice && (
-        <div className="notice-bar success" data-testid="return-notice">
-          <CheckCircle2 size={14} /> {notice}
-          <button onClick={() => setNotice(null)}><X size={12} /></button>
-        </div>
-      )}
-      {error && (
-        <ErrorNotice message={error} onRetry={load} onDismiss={() => setError(null)} testId="return-error" />
-      )}
-      {paged.error && (
-        <ErrorNotice message={paged.error} onRetry={paged.refresh} testId="return-list-error" />
-      )}
+      {!selected && <OkNotice message={notice} onDismiss={() => setNotice(null)} testId="return-notice" />}
+      {!selected && <ErrorNotice message={error} onRetry={load} onDismiss={() => setError(null)} testId="return-error" />}
 
       <div className="mt-3">
         <ListToolbar testId="return-filters"
           count={`${paged.total ?? 0} retur`}
           actions={canCreate && (
-            <button data-testid="create-return-btn" className="primary-button" onClick={() => setShowCreate(true)}>
-              <Plus size={14} /> Buat Retur
-            </button>
+            <Button jenis="utama" icon={Plus} onClick={bukaBuat} testId="create-return-btn">Buat retur</Button>
           )}>
-          <SearchInput testId="return-search" placeholder="Cari nomor / pesanan / pelanggan…" value={search}
-            onChange={setSearch} className="min-w-[220px] flex-1 sm:max-w-[320px]" />
+          <SearchInput testId="return-search" placeholder="Cari nomor, pesanan, atau pelanggan" value={search} onChange={setSearch} />
           <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="sales-returns"
                       allowed={currentUser?.allowed_line_codes} testId="sret-line-filter" />
-          <KNSelect data-testid="return-status-filter" aria-label="Status" className="!h-auto !w-auto min-w-[190px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
+          <KNSelect data-testid="return-status-filter" aria-label="Status" className="field w-auto"
             value={filterStatus} onValueChange={(v) => setFilterStatus(v || "all")}
             options={statusOptions.map(([v, l]) => ({ value: v, label: `${l} (${v === "all" ? rTotal : statusCount(v)})` }))} />
-          <KNSelect data-testid="return-type-filter" aria-label="Tipe" className="!h-auto !w-auto min-w-[150px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
+          <KNSelect data-testid="return-type-filter" aria-label="Tipe" className="field w-auto"
             value={returnType} onValueChange={(v) => setReturnType(v || "all")}
             options={TYPE_OPTIONS.map(([v, l]) => ({ value: v, label: l }))} />
         </ListToolbar>
       </div>
 
-      {/* Table */}
-      {loading ? (
-        <div className="empty-state"><Loader2 size={20} className="spin" /> Memuat...</div>
-      ) : filtered.length === 0 ? (
-        <div className="empty-state" data-testid="return-empty">
-          <RotateCcw size={28} style={{ opacity: 0.3 }} />
-          <p className="font-semibold">Belum ada data retur{search ? ` untuk "${search}"` : ""}.</p>
-          <p className="text-sm text-muted" style={{ maxWidth: 460, margin: "4px auto 0" }}>
-            Kelola retur barang, barang sisa (BS), penggantian, komplain & garansi dari pesanan yang sudah dikirim. Setiap retur melewati alur <b>persetujuan → inspeksi → penyelesaian</b> (refund / store credit / nego / tolak).
-          </p>
-          {canCreate && (
-            <button className="primary-button" style={{ marginTop: 12 }} onClick={() => setShowCreate(true)}>
-              <Plus size={13} /> Buat Retur Pertama
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="table-wrap" data-testid="returns-table">
-          <table className="data-table" style={{ minWidth: 1120 }}>
-            <thead>
-              <tr>
-                <th>Nomor</th>
-                <th>No. Pesanan</th>
-                <th>Pelanggan</th>
-                <th>Tipe</th>
-                <th>Status</th>
-                <th>Barang</th>
-                <th className="text-right">Item</th>
-                {!operator && <th className="text-right">Nilai (CN)</th>}
-                {!operator && <th>Nota Kredit</th>}
-                <th>Umur</th>
-                <th>Dibuat</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(r => (
-                <tr key={r.id} data-testid={`return-row-${r.id}`}
-                  className="cursor-pointer" onClick={() => showFresh(r)}>
-                  <td><span className="font-mono font-semibold">{r.number}</span></td>
-                  <td className="font-mono text-xs text-muted">{r.order_number}</td>
-                  <td>{r.customer_name || "-"}</td>
-                  <td><ReturnTypeBadge type={r.return_type} /></td>
-                  <td><ReturnStatusPill status={r.status} flow={r.flow} /></td>
-                  <td data-testid={`return-goods-${r.id}`}>{r.flow === "qc2" ? <Qc2GoodsStagePill ret={r} /> : <span className="text-muted text-sm">—</span>}</td>
-                  <td className="text-right tabular-nums">{r.items?.length || 0} item</td>
-                  {!operator && <>
-                    <td className="text-right tabular-nums">
-                      {r.credit_note_amount
-                        ? <strong>{formatCurrency(r.credit_note_amount)}</strong>
-                        : <span className="text-muted text-sm" title="Nilai resmi terbit bersama Nota Kredit saat retur diselesaikan">—</span>}
-                    </td>
-                    <td>
-                      {r.credit_note_number ? (
-                        <span className="feature-badge badge-green" data-testid={`return-cn-${r.id}`}>
-                          {r.credit_note_number}
-                        </span>
-                      ) : (
-                        <span className="text-muted text-sm">—</span>
-                      )}
-                    </td>
-                  </>}
-                  <td><AgeCell r={r} /></td>
-                  <td className="text-muted">{fmtDate(r.created_at)}</td>
-                  <td>
-                    <button
-                      data-testid={`view-return-${r.id}`}
-                      className="link-button"
-                      onClick={(e) => { e.stopPropagation(); showFresh(r); }}
-                    >Detail →</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {/* P2 — kontrol halaman: daftar retur bisa panjang (satu retur per komplain). */}      {!loading && filtered.length > 0 && (
-        <div style={{ marginTop: 10 }}>
+      <ResponsiveTable testId="returns-table" columns={kolomRetur(operator)} rows={paged.items} loading={paged.loading}
+        error={paged.error} onRetry={paged.refresh} filtered={disaring} onReset={bersihkan} what="retur"
+        onRowClick={showFresh} activeKey={selected?.id} rowTestId={(r) => `return-row-${r.id}`}
+        empty={disaring ? "Tidak ada retur yang cocok." : (
+          <EmptyState title="Belum ada retur." text="Retur dibuat dari pesanan yang sudah dikirim, lalu disetujui, diperiksa, dan diselesaikan."
+            actionLabel={canCreate ? "Buat retur" : undefined} onAction={canCreate ? bukaBuat : undefined} testId="return-empty" />
+        )}
+        footer={(
           <PaginationBar
             page={paged.page} pageSize={paged.pageSize} total={paged.total}
             hasMore={paged.hasMore} loading={paged.loading}
             onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize}
             testId="returns-pager" label="retur"
-            exportConfig={{ columns: operator ? CSV_COLUMNS.filter((c) => c.key !== "credit_note_number") : CSV_COLUMNS, rows: filtered,
+            exportConfig={{ columns: operator ? CSV_COLUMNS.filter((c) => c.key !== "credit_note_number") : CSV_COLUMNS, rows: paged.items,
               fetchAll: paged.fetchAll, filename: "retur-jual" }}
             exportSpec={{ dataset: "sales_returns", label: "retur-jual", search,
               filters: [filterStatus !== "all" && ["status", filterStatus.includes(",") ? "in" : "eq", filterStatus], returnType !== "all" && ["return_type", "eq", returnType]],
               sort: [{ key: "created_at", dir: "desc" }], unsupported: lineFilter ? "Saringan lini belum bisa diikuti berkas Excel retur jual — kosongkan lini atau pakai CSV." : "" }}
           />
-        </div>
-      )}
+        )} />
+
+      {/* Rincian = jendela di atas daftar (rancangan Des 2026): saringan, halaman, dan posisi gulir daftar tidak hilang. */}
+      <DetailModal open={Boolean(selected)} onClose={tutupRincian} framed size="xl" label={`Rincian ${selected?.number || "retur"}`} testId="return-window">
+        {selected && (
+        <ReturnDetail
+          ret={selected}
+          token={token}
+          onNavigate={onNavigate}
+          canApprove={canApprove}
+          currentUser={currentUser}
+          onApprove={handleApprove}
+          onReject={handleReject}
+          onSubmit={handleSubmit}
+          onCancelDraft={handleCancelDraft}
+          onOpenDocument={onOpenDocument}
+          onSettle={handleSettle}
+          onReverse={handleReverse}
+          onBack={tutupRincian}
+          dalamJendela
+          onAttachmentUploaded={(updated) => showFresh(updated)}
+          onReturnChanged={(updated) => { if (updated) showFresh(updated); load(); }}
+          notice={notice}
+          onClearNotice={() => setNotice(null)}
+          error={error}
+          onClearError={() => setError(null)}
+          busyAction={busyAction}
+        />
+        )}
+      </DetailModal>
     </div>
   );
 }
+
+const kosong = <span className="text-kn-text-2">—</span>;
+
+/** Kolom daftar retur: satu baris teks, satu lencana (status); tahap barang & cara selesai ditulis sebagai teks. */
+const kolomRetur = (operator) => [
+  { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => <span className="font-bold text-kn-action">{r.number}</span> },
+  { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 210 },
+  { key: "order_number", header: "Pesanan", mobile: "hidden" },
+  { key: "return_type", header: "Tipe", mobile: "hidden",
+    render: (r) => <span data-testid={`return-type-badge-${r.return_type}`}>{RETURN_TYPE_LABEL[r.return_type] || r.return_type}</span> },
+  { key: "status", header: "Status", mobile: "badge", render: (r) => <ReturnStatusPill status={r.status} flow={r.flow} /> },
+  { key: "goods", header: "Barang", mobile: "hidden", lebar: 170, render: (r) => <span data-testid={`return-goods-${r.id}`} title={goodsStageText(r) || undefined}>{goodsStageText(r) || "—"}</span> },
+  // Nilai resmi = Nota Kredit; sebelum terbit = perkiraan dari harga pesanan (abu, "± "), supaya terbaca sebelum disetujui.
+  !operator && { key: "value", header: "Nilai", align: "right", mobile: "amount",
+    render: (r) => (r.credit_note_amount
+      ? <span title={r.credit_note_number ? `Nota Kredit ${r.credit_note_number}` : undefined}><b>{formatCurrency(r.credit_note_amount)}</b>
+        {r.credit_note_number && <span className="sr-only" data-testid={`return-cn-${r.id}`}> {r.credit_note_number}</span>}</span>
+      : r.estimated_value
+        ? <span className="text-kn-text-2" data-testid={`return-est-${r.id}`} title="Perkiraan dari harga pesanan. Nilai resmi terbit bersama Nota Kredit.">± {formatCurrency(r.estimated_value)}</span>
+        : <span title="Nilai resmi terbit bersama Nota Kredit saat retur diselesaikan">{kosong}</span>) },
+  { key: "created_at", header: "Dibuat", align: "right", mobile: "subtitle",
+    render: (r) => <span className="text-kn-text-2"><AgeCell r={r} />{formatDateShort(r.created_at)}</span> },
+];
 
 const TERMINAL_ST = ["refund_settled", "credit_settled", "nego_settled", "settled", "rejected", "cancelled"];
 
 /** Umur dokumen retur yang masih berjalan — retur menua = uang pelanggan menggantung. */
 function AgeCell({ r }) {
-  // G2-16 — retur yang sudah tutup tidak punya umur berjalan → "—" (dulu kata "selesai" di kolom UMUR).
-  if (TERMINAL_ST.includes(r.status)) return <span className="text-muted text-sm" title="Retur sudah ditutup">—</span>;
+  // G2-16 — retur yang sudah tutup tidak punya umur berjalan: hanya tanggalnya.
+  if (TERMINAL_ST.includes(r.status)) return null;
   const days = Math.max(0, Math.floor((Date.now() - new Date(r.created_at).getTime()) / 86400000));
-  const cls = days >= 7 ? "bg-[#FFE5E5] text-[#C62828]"
-    : days >= 3 ? "bg-[#FFF1DB] text-[#B26A00]" : "bg-[#EFF3FB] text-[#33538B]";
-  return (
-    <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${cls}`}>
-      {days === 0 ? "< 1 hari" : `${days} hari`}
-    </span>
-  );
+  const warna = days >= 7 ? "text-kn-danger-text font-bold" : "text-kn-warning-text";
+  return days >= 3 ? <span className={`mr-1.5 ${warna}`} title="Umur retur yang masih berjalan">{days} hari</span> : null;
 }

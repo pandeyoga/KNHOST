@@ -29,7 +29,7 @@ export function rekamIsian(kartu) {
   const kali = {};
   kartu.querySelectorAll(ISIAN).forEach((el) => {
     if ((el.tagName === "INPUT" && BUKAN_JENIS.has(el.type)) || el.closest(LEWATI)) return;
-    const dasar = el.dataset.testid || el.name || el.id || el.tagName;
+    const dasar = [el.dataset.testid, el.name, el.id, el.tagName].find(Boolean);
     kali[dasar] = (kali[dasar] || 0) + 1;
     hasil.set(`${dasar}#${kali[dasar]}`, nilai(el));
   });

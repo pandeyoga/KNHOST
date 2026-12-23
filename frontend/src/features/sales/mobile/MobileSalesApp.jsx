@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Home, Store, ShoppingCart, ClipboardList, ClipboardCheck } from "lucide-react";
 import MobileSalesAdminDesk from "./MobileSalesAdminDesk";
 import MobileSalesHome from "./MobileSalesHome";
 import MobileCatalog from "./MobileCatalog";
@@ -9,6 +8,7 @@ import MobileMore from "./MobileMore";
 import MobileShell from "../../mobile/MobileShell";
 import { notifLink } from "../../mobile/notifText";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
+import { susunTab } from "../../mobile/mobileTabs";
 import PosStartGate, { loadPosCtx, savePosCtx } from "../../pos/PosStartGate";
 import CreateCustomerModal from "../../pos/CreateCustomerModal";
 import { useSites } from "../../../components/SiteSelect";
@@ -30,7 +30,7 @@ export default function MobileSalesApp(props) {
     user, token, onLogout, data, loading, cart, setCart,
     onInspect, onAdd, selectedCustomer, setSelectedCustomer,
     selectedAddress, setSelectedAddress, onSubmitOrder, paymentTerms,
-    selectedEntity, entities, onForceDesktop, allowRollPick = true, initialSub = null, onOpenFull, onRefresh, onSelectEntity,
+    selectedEntity, entities, onForceDesktop, allowRollPick = true, initialSub = null, onOpenFull, onRefresh,
     settings, onCreateCustomer, notice = "",
   } = props;
   const isAdmin = isSalesAdminLayout(user?.role);   // PR-T7 — tata letak meja Admin Sales dari halaman awal peran, bukan id peran
@@ -40,7 +40,7 @@ export default function MobileSalesApp(props) {
   // Pintasan PWA (?m=orders|catalog|cart|more) & klik notifikasi push (?notif=…) — tetap berlaku di kerangka v2.
   const urlParams = new URLSearchParams(window.location.search);
   const urlTab = ["orders", "catalog", "cart", "more"].includes(urlParams.get("m")) ? urlParams.get("m") : null;
-  const [tab, setTab] = useState(initialSub ? "more" : urlTab || "home");
+  const [tab, setTab] = useState(initialSub ? "more" : props.initialTab || urlTab || "home");
   const [moreSub, setMoreSub] = useState(initialSub);
   const openOrder = (id) => { setOrderFocus(id); setTab("orders"); };
   const openSubWith = (s, param) => { setSubParam(param || null); setMoreSub(s); setTab("more"); };
@@ -69,13 +69,13 @@ export default function MobileSalesApp(props) {
   const gated = gateForce || !siteId || !selectedCustomer;
 
   const home = isAdmin
-    ? { id: "home", label: "Meja", icon: ClipboardCheck, render: () => (
+    ? { render: () => (
       <MobileSalesAdminDesk selectedEntity={selectedEntity} currentUser={user} onOpenOrder={openOrder}
         onOpenSub={(s, id) => openSubWith(s, { id })} onOpenFull={onOpenFull} />) }
-    : { id: "home", label: "Beranda", icon: Home, render: () => (
+    : { render: () => (
       <MobileSalesHome token={token} user={user} onNewOrder={goCatalog} onOpenTab={setTab} onAskKn={() => openSub("tanya")}
         onOpenSub={openSub} onOpenSubWith={openSubWith} onOpenFull={onOpenFull} onOpenDocument={props.onOpenDocument} onOpenOrder={openOrder} selectedEntity={selectedEntity} />) };
-  const catalog = { id: "catalog", label: "Katalog", icon: Store, flush: true, render: () => (gated ? (
+  const catalog = { flush: true, render: () => (gated ? (
     <div className="p-3">
       {/* UAT 24 Okt (P8) — "Mulai jualan": lokasi + pelanggan dulu, baru katalog. */}
       <PosStartGate user={user} customers={data?.customers || []} initialSiteId={siteId} entityId={selectedEntity}
@@ -96,25 +96,25 @@ export default function MobileSalesApp(props) {
       selectedCustomer={selectedCustomer} siteId={siteId} siteName={siteName} onChangeContext={() => setGateForce(true)}
       onSelectCustomer={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(c?.addresses?.[0]?.id || ""); savePosCtx({ site_id: siteId, customer_id: c?.id || "" }); }} />
   )) };
-  const tabs = [
+  const tabs = susunTab(user, {
     home,
     catalog,
-    { id: "cart", label: "Keranjang", icon: ShoppingCart, badge: cartCount, badgeTestId: "mobile-tab-cart-count", render: () => (
+    cart: { badge: cartCount, badgeTestId: "mobile-tab-cart-count", render: () => (
       <MobileCart cart={cart} setCart={setCart} data={data}
         selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer}
         selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress}
         paymentTerms={paymentTerms} onSubmitOrder={(extra = {}) => onSubmitOrder({ ...extra, fulfillment_site_id: siteId })} onAdd={onAdd} user={user} onRefresh={onRefresh}
         settings={settings} onCreateCustomer={onCreateCustomer}
         entityId={selectedEntity} onBrowse={goCatalog} onDone={() => setTab("orders")} />) },
-    { id: "orders", label: "Pesanan", icon: ClipboardList, render: () => (
+    orders: { render: () => (
       <MobileOrders orders={data?.orders || []} loading={loading} onBrowse={goCatalog} onRefresh={onRefresh}
         role={user?.role} user={user} focusId={orderFocus} onReturn={(o) => openSubWith("returns", { order: o })} onDashboard={() => openSub("order-dashboard")} />) },
-  ];
+  });
   // Tab terakhir baku "Lainnya" = menu HP Sales + MobileAccountMenu (profil, PT, push, satu "Tampilan desktop", Keluar).
   const moreTab = { render: () => (
-    <MobileMore onOpenOrder={openOrder} user={user} token={token} selectedEntity={selectedEntity} entities={entities} orders={data?.orders || []} onRefresh={onRefresh}
+    <MobileMore onOpenOrder={openOrder} user={user} selectedEntity={selectedEntity} entities={entities} orders={data?.orders || []} onRefresh={onRefresh}
       onLogout={onLogout} onForceDesktop={onForceDesktop} sub={moreSub} setSub={(s) => { setSubParam(null); setMoreSub(s); }} onOpenFull={onOpenFull}
-      subParam={subParam} onSelectEntity={onSelectEntity}
+      subParam={subParam}
       onStartOrder={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(c?.addresses?.[0]?.id || ""); setTab("catalog"); }} />) };
   const topSlot = notice && !/^(Sistem siap|Login berhasil)/.test(notice)
     ? <div data-testid="mobile-sales-notice" className="mb-2 rounded-lg border border-[#CBDFFF] bg-[#F2F7FF] px-3 py-2 text-[11.5px] text-[#31465F]">{notice}</div> : null;
