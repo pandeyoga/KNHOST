@@ -23,8 +23,8 @@ Status: **SELESAI DENGAN CATATAN**. Dasar `0f05c380`, cabang `kerja/G1-G`.
 * Layar: `gbG1GKirimReturBeli` 4 lulus. `polaUiPembelian` dan `formModalMobile` lulus.
 * Uji lama terkait, empat kelompok (sebagian berkasnya sama): 149, 456, 420, dan 178 lulus, 2 gagal. Keduanya gagal sama
   pada kode dasar: `test_KB3_1_fondasi` U13 dan `test_PMT2_instruksi_bayar` token rekening bank.
-* 7 berkas uji layar makloon tidak bisa dimuat: modul `@radix-ui/utils/dom` tidak ada di `node_modules` mesin uji. Kode yang
-  diujinya tidak disentuh, tetapi hasilnya **belum diketahui**.
+* 7 berkas uji layar makloon gagal, sama persis pada kode dasar: `cmdk` meminta `@radix-ui/utils/dom`, sedangkan versi yang
+  terpasang di mesin uji (0.0.5) tidak memuatnya. Perlu pemasangan ulang paket; bukan dari perubahan unit ini.
 * Build + peramban (1366 px dan 390 px): tidak ada permintaan ke luar, huruf termuat dari server sendiri, pop-up Kirim
   tersimpan dan tampil di rincian. Penjaga skrip luar: dasar 6 pelanggaran, sekarang 0, juga pada hasil build. Tinggi 44 px
   tombol kaki pop-up diubah sesudah build itu, jadi belum dilihat di peramban.
