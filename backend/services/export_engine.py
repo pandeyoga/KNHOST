@@ -12,11 +12,8 @@ from core_utils import COST_SAFE_ROLES, now_iso
 from db import db
 from dependencies import permission_matrix
 from entity_scope import field_for, resolve_list_scope
-from services import sales_ownership
-from services.customer_service import scope_query as customer_scope
 from services.export_registry import DATASET_BY_ID
 from services.field_visibility import ensure_product_grades, hidden_for_user, redact
-from services.data_scope import in_clause, own_scoped, owner_ids   # PR-T4 — cakupan data peran
 
 CMP = {"eq", "ne", "contains", "not_contains", "starts", "gt", "gte", "lt", "lte", "in", "empty", "not_empty"}
 CMP_LABEL = {"eq": "=", "ne": "≠", "contains": "berisi", "not_contains": "tidak berisi", "starts": "diawali",
@@ -226,24 +223,13 @@ def _date_bounds(col: Dict[str, Any], dfrom: str, dto: str) -> Dict[str, str]:
 
 
 async def _owner_clause(ds: Dict[str, Any], user: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    # PR-T4 — cakupan data peran (`data_scope`) untuk semua mode; pemilik = `owner_ids` (dirinya + anggota tim).
-    mode, uid = ds.get("owner_scope"), str(user.get("id") or "")
-    locked = own_scoped(user)
-    if not locked:
-        return None
-    ids = await owner_ids(user) or [uid]
-    if mode == "sales_order":
-        return sales_ownership.owner_clause(user)
-    if mode == "created_by":
-        return {"created_by": in_clause(ids)}
-    if mode == "customer":
-        return customer_scope(user, {})
-    if mode == "via_order":
-        order_ids = await db.sales_orders.distinct("id", sales_ownership.owner_clause(user))
-        return {"order_id": {"$in": order_ids}}
-    if mode == "design":
-        return {"assigned_to": in_clause(ids)}
-    return None
+    """Baris "milik pelaku" = aturan yang SAMA dengan daftar layarnya (`services/pemilik_dokumen.py`, G1-C)."""
+    from services import pemilik_dokumen
+    try:
+        return await pemilik_dokumen.klausa_dataset(ds, user)
+    except LookupError:
+        raise _err(403, "OWNER_SCOPE_MISSING", f"Data “{ds['label']}” belum bisa diunduh oleh peran yang hanya melihat "
+                                               "datanya sendiri. Minta Admin mengunduhnya.")
 
 
 async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[str, Any]:

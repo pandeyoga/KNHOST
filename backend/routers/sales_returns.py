@@ -44,13 +44,10 @@ async def _own_returns(q: Dict[str, Any], user: Dict[str, Any], mine: Optional[b
     Dulu daftar & lencana retur hanya berpagar badan usaha, sehingga sales melihat retur pelanggan rekannya
     (temuan sapuan HP: Bima melihat retur Moda Surabaya & Butik Bali). Kepemilikan dibaca dari SO yang sama
     dengan aturan "Pesanan Saya" (`sales_ownership`)."""
-    from services import sales_ownership
     # N2-a — peran bercakupan "semua" boleh MEMINTA "retur saya" lewat `mine=true` (sama dengan daftar pesanan);
-    # cakupan terbatas selalu dibatasi (`mine` diabaikan — itu pagar, bukan tampilan).
-    if not (sales_ownership.is_owner_locked(user) or mine is True):
-        return q
-    ids = [o["id"] async for o in db.sales_orders.find(sales_ownership.owner_clause(user), {"_id": 0, "id": 1})]
-    return merge_query(q, {"$or": [{"order_id": {"$in": ids}}, {"created_by_id": user.get("id") or "__none__"}]})
+    # cakupan terbatas selalu dibatasi (`mine` diabaikan — itu pagar, bukan tampilan). Aturannya satu dengan unduhan.
+    from services import sales_ownership
+    return sales_ownership.merge(q, await sales_ownership.return_clause(user, mine) or {})
 
 
 @router.get("/sales-returns")

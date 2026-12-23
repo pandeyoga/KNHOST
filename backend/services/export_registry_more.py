@@ -63,12 +63,12 @@ _FIN_COLS = ("number:No. SO|status:Status|customer_name:Pelanggan|sales_name:Sal
 FINANCE = [
     S("sales_finance", "Analitik Penjualan → Kas per SO", "Analitik Keuangan", "sales_orders", ("order", "view"), _FIN_COLS,
       "created_at:Tanggal pesanan (basis order)|delivered_at:Tanggal terkirim (basis kirim):t",
-      [CUSTOMER_JOIN, ENTITY_JOIN()], owner_scope="sales_order", stages=FIN_STAGES,
+      [CUSTOMER_JOIN, ENTITY_JOIN()], owner_scope="sales_orders", stages=FIN_STAGES,
       grain="1 baris = 1 SO; kirim/tagih/retur/kas diagregasi per SO dulu (tidak dikalikan)"),
     S("cash_allocations", "Kas Diterima per Alokasi SO", "Analitik Keuangan", "ar_receipts", ("ar_receipt", "view"),
       "number:No. kwitansi|customer_name:Pelanggan|order_number:No. SO|applied:Dialokasikan:m|method:Metode"
       "|receipt_date:Tanggal terima uang:t|entity_id:ID badan usaha",
-      "receipt_date:Tanggal terima uang (basis kas):t", [ENTITY_JOIN()], owner_scope="created_by",
+      "receipt_date:Tanggal terima uang (basis kas):t", [ENTITY_JOIN()], owner_scope="ar_receipts",
       unwind="allocations", stages=[{"$addFields": {"order_number": "$allocations.order_number",
                                                      "applied": "$allocations.applied"}}],
       grain="1 baris = 1 alokasi kwitansi ke SO (basis tanggal uang diterima)"),
@@ -80,7 +80,7 @@ STAFF = [
       "person:Sales:s|role_in_team:Peran di tim|share_pct:Porsi %:n|number:No. SO|status:Status SO|customer_name:Pelanggan"
       "|attributed_net:Penjualan teratribusi:m|attributed_returns:Retur teratribusi:m|attributed_net_after_returns:Bersih teratribusi:m"
       "|attributed_cash:Kas diterima teratribusi:m|so_count:Porsi SO (jumlah):n|created_at:Tanggal pesanan:t",
-      "created_at:Tanggal pesanan:t", [ENTITY_JOIN()], owner_scope="sales_order", unwind="sales_team",
+      "created_at:Tanggal pesanan:t", [ENTITY_JOIN()], owner_scope="sales_orders", unwind="sales_team",
       unwind_preserve=True,
       stages=_sum_lookup("sales_returns", "id", "order_id", "$total_amount", _LIVE, "returned_value")
       + _sum_lookup("ar_receipts", "id", "allocations.order_id", "$allocations.applied", _LIVE, "cash_received", unwind="allocations")
@@ -136,14 +136,18 @@ MORE = [
     S("credit_overrides", "Izin Kredit", "Penjualan", "credit_overrides", ("credit_override", "view"),   # CR-T3
       "customer_name:Pelanggan|scope:Lingkup|order_number:No. SO|amount:Nilai:m|remaining_amount:Sisa:m"
       "|valid_until:Berlaku sampai:d|reason_label:Alasan|reason:Catatan|status:Status|requested_by:Diminta oleh"
-      "|entity_id:ID badan usaha"),
+      "|entity_id:ID badan usaha",
+      owner_scope="credit_overrides"),
     S("sales_targets", "Target Sales", "Penjualan", "sales_targets", ("order", "view"),
       "sales_name:Sales|period:Periode|period_type:Jenis periode|target_sales_amount:Target penjualan:m"
-      "|target_collection_amount:Target tagihan:m|target_new_customers:Target pelanggan baru:n|entity_id:ID badan usaha"),
+      "|target_collection_amount:Target tagihan:m|target_new_customers:Target pelanggan baru:n|entity_id:ID badan usaha",
+      owner_scope="sales_targets"),
     S("tax_invoices", "Faktur Pajak Keluaran", "Keuangan", "tax_invoices", ("tax_invoice", "view"),
-      "number:No. faktur|customer_name:Pelanggan|dpp:DPP:m|ppn_amount:PPN:m|status:Status|entity_id:ID badan usaha"),
+      "number:No. faktur|customer_name:Pelanggan|dpp:DPP:m|ppn_amount:PPN:m|status:Status|entity_id:ID badan usaha",
+      owner_scope="tax_invoices"),
     S("credit_notes", "Nota Kredit", "Keuangan", "credit_notes", ("sales_return", "view"),
-      "number:No.|customer_name:Pelanggan|amount:Nilai:m|status:Status|entity_id:ID badan usaha"),
+      "number:No.|customer_name:Pelanggan|amount:Nilai:m|status:Status|entity_id:ID badan usaha",
+      owner_scope="credit_notes"),
     S("contra_bons", "Kontrabon", "Keuangan", "contra_bons", ("contra_bon", "view"),
       "number:No.|supplier_name:Pemasok|total_amount:Total:m|status:Status|entity_id:ID badan usaha"),
     S("landed_cost_vouchers", "Landed Cost", "Keuangan", "landed_cost_vouchers", ("landed_cost", "view"),
@@ -156,12 +160,14 @@ MORE = [
       joins=[]),
     S("payment_variance_decisions", "Keputusan Selisih Bayar", "Keuangan", "payment_variance_decisions", ("payment_variance", "view"),
       "number:No.|customer_name:Pelanggan|receipt_number:No. kwitansi|direction:Arah|kind_label:Jenis|expected:Diharapkan:m"
-      "|funds:Diterima:m|delta:Selisih:m|reason_label:Alasan|decided_by:Diputus oleh|entity_id:ID badan usaha"),
+      "|funds:Diterima:m|delta:Selisih:m|reason_label:Alasan|decided_by:Diputus oleh|entity_id:ID badan usaha",
+      owner_scope="payment_variance_decisions"),
     # G5-52 — izin `finance_amendment.view` TIDAK ADA di matriks (aksinya propose/approve/admin), jadi dataset ini
     # "tidak tersedia" untuk SEMUA peran termasuk admin. Pakai izin yang sama dengan daftar amandemen (propose).
     S("doc_amendments", "Amandemen Dokumen", "Keuangan", "doc_amendments", ("finance_amendment", "propose"),
       "number:No.|doc_type:Jenis dokumen|doc_number:No. dokumen|reason_label:Alasan|method_label:Metode|status:Status"
-      "|proposed_by:Diajukan oleh|entity_id:ID badan usaha"),
+      "|proposed_by:Diajukan oleh|entity_id:ID badan usaha",
+      owner_scope="doc_amendments"),
     S("purchase_requisitions", "Permintaan Pembelian (PR)", "Pembelian", "purchase_requisitions", ("purchase_requisition", "view"),
       "number:No. PR|status:Status|warehouse_name:Gudang|preferred_supplier_name:Pemasok usulan|total_est_amount:Estimasi:m"
       "|needed_by_date:Dibutuhkan:d|reason:Alasan|entity_id:ID badan usaha"),
@@ -197,6 +203,7 @@ MORE = [
       "flow_type:Alur|source_type:Sumber|po_number:No. PO|order_number:No. SO|customer_name:Pelanggan|sku:SKU"
       "|product_name:Produk|expected_qty:Qty rencana:n|received_qty:Qty diterima:n|quantity:Qty:n|qty_rolls:Jumlah roll:n"
       "|unit:Satuan|warehouse_name:Gudang|status:Status|created_at:Dibuat:t|entity_id:ID badan usaha",
+      owner_open="Daftar tugas gudang dibatasi lokasi kerja, bukan pemilik toko",
       extra=[C("task_subtype", "Subjenis tugas", default=False), C("warehouse_id", "ID gudang (saringan)", default=False),
              C("supplier_name", "Pemasok", default=False), C("line_code", "Lini", default=False),
              C("picked_qty", "Qty diambil", "number", default=False),
@@ -222,6 +229,7 @@ MORE = [
     S("inspections", "Inspeksi & QC", "Gudang & Logistik", "inspections", ("inspection", "view"),
       "number:No.|kind:Jenis|ref_doc_number:Dokumen sumber|supplier_name:Pemasok|customer_name:Pelanggan|assigned_name:Petugas"
       "|status:Status|decision_label:Keputusan|spk_date:Tanggal SPK:t|entity_id:ID badan usaha",
+      owner_open="Daftar pemeriksaan dibatasi lokasi kerja, bukan pemilik toko",
       extra=[C("line_code", "Lini", default=False), C("created_at", "Dibuat", "datetime", default=False)],
       location_clause="inspection",
       search_fields=["number", "ref_doc_number", "supplier_name", "customer_name", "assigned_name"]),
@@ -262,7 +270,8 @@ MORE = [
       "|entity_id:ID badan usaha"),
     S("hr_visits", "Kunjungan Sales", "SDM", "hr_visits", H,
       "employee_name:Karyawan|customer_name:Pelanggan|date:Tanggal:d|outcome:Hasil|duration_min:Durasi (mnt):n|status:Status"
-      "|entity_id:ID badan usaha", "date:Tanggal kunjungan:d"),
+      "|entity_id:ID badan usaha", "date:Tanggal kunjungan:d",
+      owner_open="Daftar kunjungan karyawan hanya untuk pemegang izin SDM, per PT"),
     S("hr_org_units", "Struktur Organisasi", "SDM", "hr_org_units", H,
       "code:Kode|name:Nama|unit_type:Jenis|status:Status|entity_id:ID badan usaha"),
     S("hr_payroll_runs", "Proses Penggajian", "SDM", "hr_payroll_runs", ("hr", "manage_payroll"),
@@ -332,12 +341,14 @@ MORE += [
       "|ownership_label:Kepemilikan|sku_count:Jumlah SKU:n|customer_count:Jumlah pelanggan:n|so_count:Jumlah SO:n"
       "|repeat_customers:Pelanggan repeat (≥2 SO):n|qty_total:Qty terjual:n|units:Satuan|value_total:Nilai terjual:m"
       "|first_order_at:SO pertama:t|last_order_at:SO terakhir:t|entity_id:ID badan usaha",
+      owner_open="Angka gabungan per desain tanpa nama toko atau sales, sama dengan panel Pemakaian desain",
       stages=DESIGN_SALES_STAGES,
       grain="1 baris = 1 desain (SO hidup yang memuat SKU ber-desain itu; qty dijumlah apa adanya — lihat kolom Satuan)"),
 
     S("return_grade_impairments", "Kerugian Turun Grade Retur", "Penjualan", "return_grade_impairments", _RET,
       "return_number:No. retur|roll_no:Roll|grade_before:Grade lama|grade_after:Grade baru|qty:Qty:n|unit:Satuan"
       "|list_price:Harga daftar:m|unit_loss:Rugi/satuan:m|amount:Kerugian:m|je_number:Jurnal|entity_id:ID badan usaha",
+      owner_scope="return_grade_impairments",
       grain="1 baris = 1 roll retur yang turun grade (terpisah dari kredit pelanggan)"),
     S("interco_returns", "Retur Antar-PT (per sisi)", "Keuangan", "interco_returns", IC,
       "number:No.|counterpart_number:No. pasangan|role:Sisi|buyer_entity_name:PT pengembali|seller_entity_name:PT penerima"
@@ -353,11 +364,13 @@ MORE += [
       joins=[], grain="1 baris = 1 perubahan nilai satuan roll"),
     # G5-52 — modul izin `store_credit` tidak ada; API kredit toko memakai `ar_receipt.view`.
     S("store_credit_ledger", "Mutasi Kredit Toko Pelanggan", "Keuangan", "store_credit_ledger", ("ar_receipt", "view"),
-      "customer_name:Pelanggan|type:Jenis|amount:Nilai:m|balance_after:Saldo:m|ref_number:Dokumen|entity_id:ID badan usaha"),
+      "customer_name:Pelanggan|type:Jenis|amount:Nilai:m|balance_after:Saldo:m|ref_number:Dokumen|entity_id:ID badan usaha",
+      owner_scope="store_credit_ledger"),
     S("mdq_cuts", "Potongan MD Quality", "Gudang", "mdq_cuts", ("inventory", "view"),
       "roll_no:Roll|length:Panjang:n|unit:Satuan|status:Status|entity_id:ID badan usaha"),
     S("price_approvals", "Persetujuan Harga", "Penjualan", "price_approvals", ("order", "view"),
-      "order_number:Pesanan|status:Status|requested_by:Pengaju|decided_by:Pemutus|entity_id:ID badan usaha"),
+      "order_number:Pesanan|status:Status|requested_by:Pengaju|decided_by:Pemutus|entity_id:ID badan usaha",
+      owner_scope="price_approvals"),
     S("logistics_deliveries", "Pengiriman Logistik", "Logistik", "logistics_deliveries", ("logistics", "view"),
       "number:No.|status:Status|order_number:No. SO|customer_name:Pelanggan|mode:Moda|courier_name:Kurir|tracking_no:No. resi"
       "|vehicle_plate:Plat kendaraan|driver_name:Sopir|eta:Perkiraan tiba|created_at:Dibuat:t|departed_at:Berangkat:t"
