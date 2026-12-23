@@ -104,6 +104,13 @@ async def preview_allocation(payload: AllocationPreviewIn, request: Request) -> 
     return await classify_lines(items, entity_id)
 
 
+def _kota_pelanggan(customer: Optional[Dict[str, Any]]) -> str:
+    if not customer:
+        return ""
+    from services.customer_identity import alamat_utama   # PLG-T3
+    return (alamat_utama(customer) or {}).get("city") or customer.get("city", "")
+
+
 @router.post("/sales-orders/preview-lots")
 async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[str, Any]:
     """Mixed-Lot Confirmation (READ-ONLY) — rencana LOT per baris sebelum order dibuat.
@@ -117,15 +124,10 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
     # FASE E-0 (L21) — entitas dari konteks; payload divalidasi ∈ allowed.
     ctx = await entity_ctx(request)
     entity_id = resolve_requested_entity(ctx, payload.entity_id)
-    customer = None
-    if payload.customer_id:
-        customer = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0})
-        if not (payload.entity_id or "").strip() and (customer or {}).get("entity_id"):
-            entity_id = resolve_requested_entity(ctx, customer["entity_id"])
-    city = ""
-    if customer:
-        from services.customer_identity import alamat_utama   # PLG-T3
-        city = (alamat_utama(customer) or {}).get("city") or customer.get("city", "")
+    customer = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0}) if payload.customer_id else None
+    if not (payload.entity_id or "").strip() and (customer or {}).get("entity_id"):
+        entity_id = resolve_requested_entity(ctx, customer["entity_id"])
+    city = _kota_pelanggan(customer)
     policy = await get_allocation_policy(entity_id, customer)
     lot_ctx = ap.dari_checkout(order_id="", entity_id=entity_id, customer_id=payload.customer_id, kota_pelanggan=city,
                                kebijakan={**policy, "_kota": kunci_kota(payload.fulfillment_city)}, grade_wajib={})
@@ -379,10 +381,16 @@ async def preview_roll_reconcile(payload: RollReconcilePreviewIn, request: Reque
     # Peran non-lintas-entitas yang meminta all_entities diturunkan diam-diam ke entitas sendiri
     # (dulu 403 → lembar pembulatan sales tidak pernah terbuka bila konteks lokal basi).
     all_ent = bool(payload.all_entities) and ctx.is_cross_entity
+    # G1-D — aturan lot toko + kota pilihan ikut menentukan roll yang disarankan (daftar roll ini masuk keranjang)
+    policy, city = None, ""
+    if payload.customer_id or payload.fulfillment_city:
+        customer = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0}) if payload.customer_id else None
+        city = _kota_pelanggan(customer)
+        policy = {**await get_allocation_policy(selling, customer), "_kota": kunci_kota(payload.fulfillment_city)}
     out: List[Dict[str, Any]] = []
     for it in payload.items:
         target = float(it.base_quantity or it.quantity or 0)
-        rec = await compute_roll_reconcile(it.product_id, target, selling, all_entities=all_ent)
+        rec = await compute_roll_reconcile(it.product_id, target, selling, all_entities=all_ent, policy=policy, city=city)
         rec["can_exact_cut"] = can_cut  # W2-REQ-09 — potong roll hanya peran ber-izin
         out.append(rec)
     return out

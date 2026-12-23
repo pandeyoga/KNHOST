@@ -256,3 +256,17 @@ async def test_kota_tanpa_lokasi_pasti_tujuan_beli_tetap_di_kota_itu(db, gudang_
     from services.kota import kota_gudang
     sites = {s["id"]: s async for s in db.warehouse_sites.find({})}
     assert kota_gudang(w, sites) == "jakarta"
+
+
+async def test_saran_genapkan_roll_mendahulukan_kota_pilihan(klien, sesi, db):
+    """Dulu roll tertua se-PT: pesanan Bandung disarankan mengambil roll Jakarta walau stok Bandung cukup."""
+    from pembantu_bsk import produk, uid
+    pid = await produk(db, f"Kain Saran {uid('k')[-5:]}")
+    jkt, bdg = await _gudang(db, await _lokasi(db, "Saran Jkt", "Jakarta"), "Jakarta"), await _gudang(
+        db, await _lokasi(db, "Saran Bdg", "Kab. Bandung"), "Kab. Bandung")
+    await _roll(db, pid, jkt, 50, lot="L1", tgl="2025-01-01")
+    pilihan = await _roll(db, pid, bdg, 50, lot="L1", tgl="2026-01-01")
+    r = await klien.post("/api/sales-orders/preview-roll-reconcile", headers=await sesi("admin@kainnusantara.id"), json={
+        "items": [{"product_id": pid, "quantity": 50}], "entity_id": KSC, "fulfillment_city": "Kota Bandung"})
+    assert r.status_code == 200, r.text
+    assert [x["roll_id"] for x in r.json()[0]["options"]["round_up"]["roll_lines"]] == [pilihan]

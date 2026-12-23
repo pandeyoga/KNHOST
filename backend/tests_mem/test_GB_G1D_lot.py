@@ -139,6 +139,37 @@ async def h(sesi):
     return await sesi("admin@kainnusantara.id")
 
 
+# ── saran genapkan roll di katalog ─────────────────────────────────────────────────────────────────────────────────
+async def _saran(klien, h, pid, qty, **lain):
+    r = await klien.post("/api/sales-orders/preview-roll-reconcile", headers=h, json={
+        "items": [{"product_id": pid, "quantity": qty}], "entity_id": KSC, **lain})
+    assert r.status_code == 200, r.text
+    return r.json()[0]
+
+
+def _lot_saran(opsi) -> set:
+    return {x["lot"] for x in opsi["snapshot"]}
+
+
+async def test_saran_genapkan_mengikuti_aturan_lot_toko(klien, db, h):
+    """Saran ini menjadi daftar roll di keranjang: dulu mencampur lot, lalu pesanannya ditolak."""
+    cus, pid = await _toko(db), await _kain(db)
+    for lot, n in (("A", 50), ("A", 50), ("B", 60)):
+        await _masuk(db, pid, lot, n)
+    lama = await _saran(klien, h, pid, 110)
+    assert _lot_saran(lama["options"]["round_up"]) == {"A", "B"}                       # tanpa toko: seperti sebelumnya
+    cukup = await _saran(klien, h, pid, 90, customer_id=cus["id"])                     # satu lot cukup
+    assert cukup["feasible"] and all(_lot_saran(o) == {"A"} for o in cukup["options"].values())
+    assert cukup["options"]["round_up"]["total_qty"] == 100 and cukup["options"]["exact_cut"]["total_qty"] == 90
+    kurang = await _saran(klien, h, pid, 110, customer_id=cus["id"])                   # kain ada 160, lot terbesar 100
+    assert set(kurang["options"]) == {"round_down", "take_all"} and kurang["total_available"] == 160
+    turun, penuh = kurang["options"]["round_down"], kurang["options"]["take_all"]
+    assert _lot_saran(turun) == {"A"} and turun["total_qty"] == 100 and turun["delta"] == -10
+    assert penuh["total_qty"] == 110 and penuh["lot_short"] == {"largest_lot_qty": 100} and not penuh["roll_lines"]
+    campur = await _saran(klien, h, pid, 110, customer_id=(await _toko(db, "allow_mixed"))["id"])
+    assert campur["options"]["round_up"]["total_qty"] >= 110 and "take_all" not in campur["options"]
+
+
 # ── membuat pesanan ─────────────────────────────────────────────────────────────────────────────────────────────────
 async def test_pesanan_baru_wajib_satu_menawarkan_tiga_pilihan(klien, db, h):
     cus, pid = await _toko(db), await _kain(db, A=120, B=80)

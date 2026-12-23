@@ -501,6 +501,8 @@ class RollReconcilePreviewIn(BaseModel):
     items: List[ReconcileItemIn]
     entity_id: str = ""
     all_entities: bool = False
+    customer_id: str = ""        # G1-D — saran mengikuti aturan lot toko
+    fulfillment_city: str = ""   # G1-D — kota pilihan sales ("Lokasi"); rollnya didahulukan
 
 
 class SalesOrderItemIn(BaseModel):

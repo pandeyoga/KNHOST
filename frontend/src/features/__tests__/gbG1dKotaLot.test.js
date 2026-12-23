@@ -8,6 +8,7 @@ import { pilihanLotLengkap, tanyaPilihanLot } from "../pos/PilihanLot";
 import OrderLotApproval from "../orders/OrderLotApproval";
 import ReallocateRollsModal from "../orders/ReallocateRollsModal";
 import FulfillmentLineCard from "../sales_admin/FulfillmentLineCard";
+import RollReconcileSheet from "../../components/RollReconcileSheet";
 
 jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api",
   default: { get: jest.fn(), post: jest.fn(), put: jest.fn(() => Promise.resolve({ data: {} })) } }));
@@ -214,4 +215,20 @@ describe("Persetujuan toko di pesanan", () => {
     await klik("fulfill-stock-p1-max");
     expect(ubahBaris).toHaveBeenCalledWith(expect.objectContaining({ stock: 40 }));
   });
+});
+
+test("Genapkan roll: saran meminta aturan toko & kota; lot kurang = jumlah tetap, pilihan lot saat checkout", async () => {
+  const pakai = jest.fn();
+  axios.post.mockResolvedValue({ data: [{ product_id: "p1", target_qty: 150, options: {
+    round_down: { roll_lines: [{ roll_id: "r1", take_qty: 100 }], snapshot: [], total_qty: 100, delta: -50, roll_count: 1 },
+    take_all: { roll_lines: [], snapshot: [], total_qty: 150, delta: 0, roll_count: 0, backorder_qty: 0, lot_short: { largest_lot_qty: 100 } } } }] });
+  await pasang(<RollReconcileSheet open productId="p1" entityId="ent_ksc" targetQty={150} baseUnit="yard" customerId="c1" city="bandung"
+    onConfirm={pakai} onClose={() => {}} />);
+  expect(axios.post.mock.calls[0][1]).toMatchObject({ customer_id: "c1", fulfillment_city: "bandung", entity_id: "ent_ksc" });
+  const penuh = q("reconcile-option-take_all").textContent;
+  expect(penuh).toMatch(/Tetap 150 yard/);
+  expect(penuh).toMatch(/lot terbesar 100 yard/i);
+  expect(penuh).not.toMatch(/backorder/i);
+  await klik("reconcile-option-take_all"); await klik("reconcile-confirm");
+  expect(pakai).toHaveBeenCalledWith([], 150, [], "take_all");
 });

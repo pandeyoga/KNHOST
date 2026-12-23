@@ -348,6 +348,7 @@ export function SalesPortal({
         rndEnforcement={rndEnforcement}
         cartKind={cart.length === 0 ? "" : (sampleMode ? "sample" : "regular")}
         customerId={selectedCustomer?.id || ""}
+        city={city}
         // PR-T7 (#19) / G2-C1 Fase 0 (S6) — = kategori kerja `sales` server (`sales_orders.py`, `category_of`; sifat peran
         // yang diatur Admin), bukan nama peran. Izin tersendiri menunggu audit 06 S1 (Fase 2).
         allowRollPick={!(categoryOf(user?.role) === "sales" && settings?.allocation?.roll_pick_sales === false)}

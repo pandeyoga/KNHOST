@@ -2921,7 +2921,8 @@ async def record_reservation_movements(product_id: str, reserved_rolls: List[Dic
 
 
 async def compute_roll_reconcile(product_id: str, target_qty: float, selling_entity_id: str = "",
-                                 all_entities: bool = False) -> Dict[str, Any]:
+                                 all_entities: bool = False, policy: Optional[Dict[str, Any]] = None,
+                                 city: str = "") -> Dict[str, Any]:
     """SALES REVAMP V2 (FASE C2) — Rekonsiliasi roll untuk pesanan per-yard.
 
     Karena 1 roll = ±90–110 yd, kombinasi roll utuh (FEFO) jarang pas target. Hasilkan opsi:
@@ -2930,6 +2931,11 @@ async def compute_roll_reconcile(product_id: str, target_qty: float, selling_ent
       - exact_cut   : round_down (utuh) + POTONG 1 roll agar pas target (opsi terakhir).
       - exact_whole : bila kebetulan ada prefix yang pas (tak perlu rekonsiliasi).
     Bila stok roll < target → feasible=False + opsi take_all (sisanya backorder).
+
+    G1-D — `policy` (aturan toko + kota pilihan; `city` = kota pelanggan) membuat saran memakai urutan roll yang SAMA
+    dengan pencadangan. Dulu roll tertua se-PT: lot tercampur untuk toko "wajib satu lot" (pesanannya lalu ditolak) dan
+    roll kota lain disarankan walau kota pilihan cukup. Tidak ada satu lot yang cukup → `round_down` = seluruh lot
+    terbesar, `take_all` berisi `lot_short` (jumlah tetap; pilihan lotnya ditanya saat checkout).
     """
     data = await list_available_rolls(product_id, selling_entity_id if not all_entities else "",
                                        all_entities=all_entities, sort="fefo", skip=0, limit=0)
@@ -2938,6 +2944,11 @@ async def compute_roll_reconcile(product_id: str, target_qty: float, selling_ent
         r["is_cross_entity"] = bool(selling_entity_id and r.get("owner_entity_id") != selling_entity_id)
     target = round(float(target_qty or 0), 2)
     total_available = round(sum(float(r["length_remaining"]) for r in rolls), 2)
+    terhalang = 0.0
+    if policy is not None and target > 0:
+        plan = _build_allocation_plan(rolls, target, city, await _gudang_alokasi(),
+                                      await _lengkapi_lokasi(policy, "", selling_entity_id))
+        rolls, terhalang = plan["ordered_rolls"], plan["lot_blocked_qty"]
 
     def lines(rs, cut=None):
         out = [{"roll_id": r["id"], "take_qty": round(float(r["length_remaining"]), 2)} for r in rs]
@@ -2972,6 +2983,14 @@ async def compute_roll_reconcile(product_id: str, target_qty: float, selling_ent
     sum_up = round(cum, 2)
 
     options: Dict[str, Any] = {}
+    if sum_up < target - 0.01 and terhalang > QTY_EPS:
+        options["round_down"] = {"roll_lines": lines(rolls), "snapshot": snap(rolls), "total_qty": sum_up,
+                                 "delta": round(sum_up - target, 2), "roll_count": len(rolls)}
+        options["take_all"] = {"roll_lines": [], "snapshot": [], "total_qty": target, "delta": 0.0, "roll_count": 0,
+                               "backorder_qty": round(max(target - total_available, 0.0), 2),
+                               "lot_short": {"largest_lot_qty": sum_up}}
+        return {"product_id": product_id, "target_qty": target, "feasible": False,
+                "total_available": total_available, "options": options}
     if sum_up < target - 0.01:
         # tak cukup roll utuh untuk menutup target
         options["take_all"] = {"roll_lines": lines(rolls), "snapshot": snap(rolls),
