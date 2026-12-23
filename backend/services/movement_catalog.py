@@ -108,7 +108,9 @@ MOVEMENT_TYPES: Dict[str, Dict[str, Any]] = {
     # ── Retur ─────────────────────────────────────────────────────────────────────────────────────────────────
     "return_out": _j("Retur Keluar", K),
     "return_out_reversal": _j("Pembalikan Retur", M),
-    "goods_back": _j("Barang Kembali", M),
+    # G1-I (X1-10) — barang yang ditolak pemasok kembali: roll tetap stok fisik (karantina) selama di pemasok dan
+    # pengirimannya tidak menulis mutasi keluar → kembalinya hanya catatan. Pindah gudang = pasangan transfer.
+    "goods_back": _j("Barang Kembali", N),
     "qc_return_rejected_back": _j("Retur Beli Ditolak, Kembali ke Gudang", M),
     "return_quarantine_in": _j("Retur Masuk Karantina", M),
     "return_quarantine_out": _j("Karantina Retur Dikirim", K),
