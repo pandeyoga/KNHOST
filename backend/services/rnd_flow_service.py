@@ -199,6 +199,21 @@ async def _next_kn_code(name: str) -> str:
         n += 1
 
 
+async def _warna_pantone_sama(pantone: str) -> Optional[Dict[str, Any]]:
+    return await db.color_library.find_one({"pantone_code": pantone, "status": {"$ne": "inactive"}}, {"_id": 0}) if pantone else None
+
+
+async def warna_labdip_nanti(sample: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """G1-H (X1-05) — warna yang AKAN dipakai spesifikasi bila labdip ini di-ACC (aturan `color_from_labdip`), tanpa menulis."""
+    ct = sample.get("color_target") or {}
+    if ct.get("color_id") or not (ct.get("name") or ct.get("hex")):
+        return None
+    pantone = pantone_of(ct)
+    ada = await _warna_pantone_sama(pantone) or {}
+    return {"color_id": ada.get("id", ""), "code": ada.get("code", ""), "hex": ada.get("hex") or ct.get("hex") or "#888888",
+            "name": ada.get("name") or ct.get("name") or pantone or "Warna labdip", "pantone_code": pantone}
+
+
 async def color_from_labdip(sample: Dict[str, Any], actor_name: str) -> Optional[Dict[str, Any]]:
     """P4.4 — warna target bebas di labdip yang di-ACC → entri Pustaka Warna (atau tautan ke Pantone yang sama).
     Mengembalikan snapshot warna baru untuk `color_target` sampel & spesifikasinya; None bila tidak perlu."""
@@ -206,8 +221,7 @@ async def color_from_labdip(sample: Dict[str, Any], actor_name: str) -> Optional
     if ct.get("color_id") or not (ct.get("name") or ct.get("hex")):
         return None
     pantone = pantone_of(ct)
-    existing = await db.color_library.find_one({"pantone_code": pantone, "status": {"$ne": "inactive"}}, {"_id": 0}) \
-        if pantone else None
+    existing = await _warna_pantone_sama(pantone)
     linked = bool(existing)
     if not existing:
         from services import color_service
