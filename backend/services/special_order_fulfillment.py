@@ -473,6 +473,10 @@ async def _catat_dokumen(od_id: str, n: Dict[str, Any], doc: Dict[str, Any], pr_
     tercatat tidak ditulis dua kali (tombol realisasi dan halaman PR memakai fungsi yang sama)."""
     key, stamp = n["key"], now_iso()
     od = await db.special_orders.find_one({"id": od_id}, {"_id": 0, "status": 1, f"linked_{doc['type']}_id": 1}) or {}
+    utama = od.get(f"linked_{doc['type']}_id")   # tautan utama = dokumen pertama yang masih hidup
+    if utama and await (db.makloon_orders if doc["type"] == "mko" else db.purchase_orders).find_one(
+            {"id": utama, "status": {"$in": ["cancelled", "rejected"]}}, {"_id": 1}):
+        utama = ""
     await db.special_orders.update_one({"id": od_id, f"fulfillment.{key}.docs.id": {"$ne": doc["id"]}}, {
         "$push": {f"fulfillment.{key}.docs": doc,
                   "status_history": {"status": od.get("status"), "timestamp": stamp, "user": actor.get("email", ""),
@@ -486,7 +490,7 @@ async def _catat_dokumen(od_id: str, n: Dict[str, Any], doc: Dict[str, Any], pr_
         "procurement_note": "", "updated_at": stamp,
         **({"procurement_warehouse_id": warehouse_id} if warehouse_id else {}),
         **({f"linked_{doc['type']}_id": doc["id"], f"linked_{doc['type']}_number": doc["number"]}
-           if not od.get(f"linked_{doc['type']}_id") else {})}})
+           if not utama else {})}})
     if od.get("status") == "confirmed":
         from services.special_order_service import transition_special_order_status
         try:

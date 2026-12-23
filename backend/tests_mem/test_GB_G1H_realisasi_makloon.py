@@ -105,6 +105,8 @@ async def test_order_makloon_batal_membuka_lagi_permintaannya(klien, kepala_admi
     assert r.status_code == 200, r.text
     hidup = [m for m in await spk_pesanan(db, od) if m["status"] != "cancelled"]
     assert len(hidup) == 1 and hidup[0]["id"] != lama["id"]
+    kini = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})   # tautan utama pesanan ikut pindah dari yang batal
+    assert (kini["linked_mko_id"], kini["linked_mko_number"]) == (hidup[0]["id"], hidup[0]["mko_number"])
 
 
 async def test_jumlah_bahan_isian_orang_tetap_wajib_beralasan(klien, kepala_admin, db, d):
