@@ -674,7 +674,7 @@ async def printer_readiness(warehouse_id: Optional[str], kind: str = "rfid_tag",
 async def _kesiapan_tujuan(device_id: str, kind: str) -> Dict[str, Any]:
     """G1-B — kesiapan SATU printer tujuan. Printer mati/belum siap bukan penolakan: label menunggu di antreannya."""
     from services.rfid_printer_protocol import KIND_CAPABILITY
-    from services.rfid_printer_tujuan import JENIS_LABEL
+    from services.rfid_printer_tujuan import JENIS_LABEL, keadaan
     from services.rfid_service import DEVICE_SECRET_PROJECTION
     cap = KIND_CAPABILITY.get(kind, "rfid")
     d = await db.rfid_devices.find_one({"id": device_id, "type": "printer"}, DEVICE_SECRET_PROJECTION)
@@ -693,8 +693,8 @@ async def _kesiapan_tujuan(device_id: str, kind: str) -> Dict[str, Any]:
         warning = (f"Menunggu {sebut_printer(nama)} menyala" + (f" (terakhir hidup {sejak})" if sejak else "")
                    + f". Label keluar sendiri begitu printer hidup. {pindah}")
     elif not p["printer_ready"]:
-        st = PRINTER_STATE_LABEL.get(p.get("printer_state") or "unknown", p.get("printer_state") or "")
-        state, warning = "not_ready", f"Menunggu {sebut_printer(nama)} siap ({st}). {pindah}"
+        st = keadaan(p)["status_label"]   # kata yang sama dengan pemilih printer
+        state, warning = "not_ready", f"Menunggu {sebut_printer(nama)} siap ({st[:1].lower() + st[1:]}). {pindah}"
     else:
         state, warning = "ready", ""
     return {"kind": kind, "capability": cap, "state": state, "warning": warning,

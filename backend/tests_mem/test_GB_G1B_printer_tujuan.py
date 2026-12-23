@@ -295,3 +295,15 @@ async def test_kalimat_printer_tidak_dobel_dan_gudang_tanpa_printer_menyebut_pri
     for kind in ("rfid_tag", "qr_label"):
         out = await printer_readiness("wh_tanpa_printer_sama_sekali", kind)
         assert out["state"] == "no_printer" and "pilih printer lain" in out["warning"], out["warning"]
+
+
+async def test_status_di_job_sama_dengan_status_di_pemilih(db):
+    """Printer hidup yang belum melapor siap: kalimat pada job memakai kata yang sama dengan pemilih printer."""
+    from services.rfid_print_plan import printer_readiness
+    from services.rfid_printer_tujuan import daftar_printer
+    from core_utils import now_iso
+    p = await printer(db, await gudang(db), last_heartbeat=now_iso(), printer_health={})
+    baris = [x for x in (await daftar_printer())["printers"] if x["id"] == p["id"]][0]
+    out = await printer_readiness(None, "rfid_tag", p["id"])
+    assert baris["status"] == "periksa" and out["state"] == "not_ready"
+    assert baris["status_label"].lower() in out["warning"].lower(), out["warning"]

@@ -94,6 +94,7 @@ async def roll_dokumen(source: str, scope_ids: List[str], allowed_warehouses: Op
     """Roll satu dokumen (penerimaan, potong, opname, PO, lot, barang masuk manual) yang masih fisik di gudang — daftar
     untuk dicentang sebelum cetak ulang, dalam urutan dokumen."""
     from services import rfid_service
+    from services.roll_correction_service import lot_tampil
     maks = rps.RETAG_MAX_ROLLS
     semua = await plan.document_rolls(source, scope_ids, plan.DOC_SCAN_CAP)
     rolls = [r for r in semua if r.get("status") in rfid_service.PHYSICAL_STATUSES and (r.get("length_remaining") or 0) > 0
@@ -108,7 +109,7 @@ async def roll_dokumen(source: str, scope_ids: List[str], allowed_warehouses: Op
     for r in tampil:
         p = prods.get(r.get("product_id")) or {}
         rows.append({"id": r["id"], "roll_no": r.get("roll_no") or "", "product_name": p.get("name") or r.get("product_name") or "",
-                     "sku": r.get("sku") or p.get("sku") or "", "lot": rps.roll_lot_text(r), "qty": r.get("length_remaining"),
+                     "sku": r.get("sku") or p.get("sku") or "", "lot": lot_tampil(r), "qty": r.get("length_remaining"),
                      "unit": r.get("unit") or "", "warehouse_id": r.get("warehouse_id"),
                      "epc_tail": ekor.get(r.get("rfid_tag_id") or "", "")})
     return {"source_label": await plan.source_label(source), "rolls": rows, "terpotong": len(rolls) > maks, "batas": maks}
