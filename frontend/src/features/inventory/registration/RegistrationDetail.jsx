@@ -19,6 +19,7 @@ import { entityShortFromCtx } from "../../../utils/entityLabel";   // FIX-8 (UI-
 import { useLive, useLoadTurn } from "../../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_REGISTRATION } from "../../wms/liveWmsTopics";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — label RFID tag opname yang belum ditulis
+import { CetakUlangButton } from "../../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 
 export default function RegistrationDetail({ sessionId, onChanged }) {
   const [s, setS] = useState(null);
@@ -153,6 +154,7 @@ export default function RegistrationDetail({ sessionId, onChanged }) {
           {["approved", "approved_with_exceptions"].includes(s.status) && p.pending_write > 0 && (
             <PrintRfidButton source={`reg:${s.id}`} label={`Cetak label RFID (${p.pending_write} tag belum ditulis)`}
               testId="reg-print-rfid" title={`Cetak label RFID — Opname ${s.number || ""}`.trim()} />)}
+          {["approved", "approved_with_exceptions"].includes(s.status) && <CetakUlangButton source={`reg:${s.id}`} testId="reg-cetak-ulang" />}
         </div>
         <table className="w-full text-[12px]">
           <thead><tr className="text-left text-[#8E8E93]"><th>Rak</th><th>Zona</th><th className="text-right">Bin</th><th className="text-right">Roll terdaftar</th><th className="text-right">Selesai</th></tr></thead>

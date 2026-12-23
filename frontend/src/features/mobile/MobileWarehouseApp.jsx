@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, ScanLine, Tags, PackageCheck, AlertTriangle, CheckCircle2, Scissors, Printer, Camera } from "lucide-react";
+import { ClipboardList, ScanLine, PackageCheck, AlertTriangle, CheckCircle2, Scissors, Printer, Camera } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
 import LocationScopeBar from "../../components/LocationScopeBar";
@@ -9,6 +9,9 @@ import MobileRegistration from "./MobileRegistration";   // PREP-B — pendaftar
 import { printSampleLabel, printInboundRollLabels, reprintRollLabel } from "./MobileTaskActions";
 import { isNetworkError, queueScan } from "../../utils/offlineQueue";
 import PrinterStatusWidget from "../../components/PrinterStatusWidget";
+import AntreanCetakModal from "../rfid/AntreanCetakModal";   // G1-B — label menunggu: pindah printer / batalkan dari HP
+import { CetakUlangButton } from "../rfid/CetakUlangDialog";
+import { PrintRfidButton } from "../rfid/PrintRfidDialog";
 import PageTabs from "../../components/PageTabs";
 import { linkView } from "./notifText";
 import { InboundActions, OutboundActions, SampleCutActions } from "./MobileTaskActions";
@@ -133,6 +136,8 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
           <div className="notice-bar success" data-testid={`mw-action-msg-${lastInbound.task.id}`}>SELESAI · {lastInbound.task.product_name} · {lastInbound.rolls.length} roll baru masuk stok{lastInbound.rolls.length ? `: ${lastInbound.rolls.map((r) => r.roll_no).join(", ")}` : ""}</div>
           {(lastInbound.warnings || []).length > 0 && <div className="notice-bar warning text-fs-14" data-testid={`mw-inbound-warn-${lastInbound.task.id}`}>{lastInbound.warnings.join(" · ")}</div>}
           {lastInbound.rolls.length > 0 && <button className="primary-button btn-touch w-full" onClick={() => printInboundRollLabels(lastInbound.task, lastInbound.rolls)} data-testid={`mw-inbound-print-${lastInbound.task.id}`}><Printer size={16} /> Cetak label {lastInbound.rolls.length} roll</button>}
+          {lastInbound.rolls.length > 0 && <PrintRfidButton source={`grn:${lastInbound.task.id}`} rollIds={lastInbound.rolls.map((r) => r.id)} lastJob={null}
+            className="secondary-button btn-touch w-full" testId={`mw-inbound-rfid-${lastInbound.task.id}`} title="Cetak label RFID — hasil penerimaan" />}
           <button className="secondary-button btn-touch w-full" onClick={() => setLastInbound(null)} data-testid={`mw-inbound-done-close-${lastInbound.task.id}`}>Tutup</button>
         </div>
       )}
@@ -140,6 +145,8 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
         <div className="m-card p-3 bg-kn-success-soft space-y-2" data-testid={`mw-sample-done-${lastCut.taskId}`}>
           <div className="notice-bar success" data-testid={`mw-action-msg-${lastCut.taskId}`}>DIPOTONG · {lastCut.res.cut_roll_no} → <b>{lastCut.res.child_roll_no}</b> · {lastCut.res.length} {lastCut.res.unit} · {lastCut.res.sales_order_number} — lanjut Berangkatkan di kartu tugas</div>
           <button className="primary-button btn-touch w-full" onClick={() => printSampleLabel(lastCut.res)} data-testid={`mw-sample-print-${lastCut.taskId}`}><Printer size={16} /> Cetak label potongan</button>
+          {lastCut.res.child_roll_id && <PrintRfidButton rollIds={[lastCut.res.child_roll_id]} className="secondary-button btn-touch w-full"
+            testId={`mw-sample-rfid-${lastCut.taskId}`} title={`Cetak label RFID — ${lastCut.res.child_roll_no || "potongan"}`} />}
           <button className="secondary-button btn-touch w-full" onClick={() => setLastCut(null)} data-testid={`mw-sample-done-close-${lastCut.taskId}`}>Tutup</button>
         </div>
       )}
@@ -167,6 +174,7 @@ function ScanPanel({ onOpenTask }) {
   const [tasks, setTasks] = useState([]);
   const [busy, setBusy] = useState(false);
   const [cam, setCam] = useState(false);
+  const [antrean, setAntrean] = useState(false);
   const [myBin, setMyBin] = useState(() => localStorage.getItem("kn_my_bin") || "");
   const setBin = (v) => { setMyBin(v); localStorage.setItem("kn_my_bin", v); };
   const videoRef = useRef(null);
@@ -242,7 +250,9 @@ function ScanPanel({ onOpenTask }) {
           {res.roll && (
             <div className="mt-3 space-y-2 text-left">
               <div className="kn-hp-support" data-testid="mw-scan-last">Pindai ini tercatat{myBin ? ` di bin ${myBin}` : ""}. Terakhir sebelumnya: <b>{res.lastScan ? fmtScan(res.lastScan) : "belum pernah"}</b></div>
-              <button className="secondary-button btn-touch w-full" onClick={reprint} data-testid="mw-scan-reprint"><Printer size={16} /> Cetak ulang label QR</button>
+              <CetakUlangButton rolls={[{ ...res.roll, product_name: res.productName, qty: res.roll.length_remaining }]} testId="mw-scan-cetak-ulang"
+                className="secondary-button btn-touch w-full" ikon={16} />
+              <button className="ghost-button btn-touch w-full" onClick={reprint} data-testid="mw-scan-reprint"><Printer size={16} /> Cetak label QR lewat HP ini</button>
               {tasks.length > 0 && <div className="kn-hp-support font-semibold" data-testid="mw-scan-tasks">Tugas terbuka untuk roll ini:</div>}
               {tasks.map((t) => (
                 <button key={t.id} className="primary-button btn-touch w-full !justify-between" onClick={() => onOpenTask?.(t.task_subtype === "sample_cut" ? "sample" : (TAB_OF[t.flow_type] || "inbound"), t.id)} data-testid={`mw-scan-task-${t.id}`}>
@@ -253,7 +263,9 @@ function ScanPanel({ onOpenTask }) {
           )}
         </div>
       )}
-      <div className="pt-2" data-testid="mw-printer-status"><div className="kn-hp-support font-semibold mb-1">Printer label gudang</div><PrinterStatusWidget compact /></div>
+      <div className="pt-2" data-testid="mw-printer-status"><div className="kn-hp-support font-semibold mb-1">Printer label gudang</div><PrinterStatusWidget compact />
+        <button type="button" className="secondary-button btn-touch mt-2 w-full" onClick={() => setAntrean(true)} data-testid="mw-antrean-cetak"><Printer size={16} /> Lihat antrean cetak</button>
+        {antrean && <AntreanCetakModal onClose={() => setAntrean(false)} />}</div>
     </div>
   );
 }
@@ -302,7 +314,8 @@ function UntaggedPanel() {
       {filtered.slice(0, shown).map((r) => (
         <div key={r.id} className={`m-card p-3 flex items-center justify-between ${freshClass(freshIds, r.id)}`} data-testid={`mw-untagged-${r.id}`}>
           <div className="min-w-0"><b className="kn-hp-title">{r.roll_no}</b><div className="kn-hp-support">{r.product_name || r.sku || "Produk tanpa nama"} · {whNames[r.warehouse_id] || r.warehouse_name || "Gudang"} · sisa <span className="tabular-nums">{formatQty(r.length_remaining)}</span> {r.unit || ""}</div></div>
-          <Tags size={18} className="shrink-0" />
+          <PrintRfidButton rollIds={[r.id]} testId={`mw-untagged-print-${r.id}`} label="Cetak label" className="secondary-button btn-touch shrink-0"
+            title={`Cetak label RFID — ${r.roll_no}`} onCreated={() => load({ quiet: true })} />
         </div>
       ))}
       {filtered.length > shown && (

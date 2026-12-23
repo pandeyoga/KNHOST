@@ -12,6 +12,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 | Rekaman sesi di pihak luar | Halaman dulu memuat perekam sesi pihak luar untuk semua pengguna. Minta rekaman lama dihapus? | Perekam sudah dicabut dari kode, rekaman lama belum disentuh |
 | Batas klaim di surat jalan | Surat jalan mencetak "maksimal 7 hari", aturan retur di sistem 21 hari. Mana yang benar? | Tidak diubah |
 | Pesanan khusus dan Kirim Barang antar-sales | Semua sales di satu PT bisa melihat pesanan khusus dan kiriman rekan. Tetap terbuka, atau hanya milik sendiri? | Tetap terbuka, dan unduhannya disamakan dengan layar |
+| Label gagal cetak | Label yang gagal harus diputuskan kepala gudang dulu sebelum roll itu dicetak ulang. Bolehkah petugas langsung mencetak ulang kalau chip-nya pasti belum ditulis? Saran: boleh | Tetap lewat kepala gudang |
 | Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
 
 ## Diputuskan pelaksana
