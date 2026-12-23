@@ -71,7 +71,8 @@ async def _period_pph21(entity_id: Optional[str], period: str) -> Dict[str, floa
     proses itu (PK-22: kunci jurnal = id proses; proses lama tetap `{entity_id}:{period}` — `gl_service.payroll_source_id`);
     `selisih` = `amount − gl_amount`; `count` = jumlah penggajian.
     """
-    from services.gl_service import ACC_HUTANG_PPH21, payroll_source_id
+    from services.gl_mapping_service import known_codes
+    from services.gl_service import payroll_source_id
     q = {**_ent_q(entity_id), "period": period, "status": {"$in": _PAYROLL_STATUSES}}
     runs = [r async for r in db.hr_payroll_runs.find(q, {"_id": 0, "id": 1, "entity_id": 1, "period": 1, "status": 1,
                                                         "journal_id": 1, "journal_date": 1})]
@@ -85,11 +86,13 @@ async def _period_pph21(entity_id: Optional[str], period: str) -> Dict[str, floa
     gl_amount = 0.0
     src = sorted({await payroll_source_id(r) for r in runs})
     if src:
+        # G1-F (SSOT-11) — semua akun yang pernah dipakai "Hutang PPh 21" PT jurnal itu (bawaan, pemetaan, riwayat)
+        kode = {e: set(await known_codes("sdm.hutang_pph21", e)) for e in {r.get("entity_id", "") for r in runs}}
         async for je in db.journal_entries.find(
                 {"source_type": "payroll_run", "source_id": {"$in": src}, "status": {"$ne": "void"}},
-                {"_id": 0, "lines": 1}):
+                {"_id": 0, "lines": 1, "entity_id": 1}):
             for ln in je.get("lines") or []:
-                if ln.get("account_code") == ACC_HUTANG_PPH21:
+                if ln.get("account_code") in kode.get(je.get("entity_id", ""), ()):
                     gl_amount += float(ln.get("credit") or 0) - float(ln.get("debit") or 0)
     amount = round(pph, 2)
     gl_amount = round(gl_amount, 2)

@@ -506,6 +506,7 @@ async def backfill_from_credit_notes() -> int:
     Menjaga GL 2-1450 selaras ledger BY CONSTRUCTION (tanpa mengubah GL sama sekali).
     CN store_credit lama yang dulu mengkredit Piutang (pra-R5.2) sengaja DILEWATI —
     tak membuat ledger tanpa GL padanannya (hindari drift)."""
+    from services.gl_mapping_service import known_codes
     created = 0
     async for cn in db.credit_notes.find({"settlement": "store_credit"}, {"_id": 0}):
         amt = round(float(cn.get("gross_amount", 0) or 0), 2)
@@ -518,13 +519,14 @@ async def backfill_from_credit_notes() -> int:
             continue
         je = await db.journal_entries.find_one(
             {"source_type": "sales_return", "source_id": cn.get("return_id"), "status": {"$ne": "void"}},
-            {"_id": 0, "lines": 1})
+            {"_id": 0, "lines": 1, "entity_id": 1})
         cr_sc = 0.0
-        if je:
+        if je:   # G1-F (SSOT-11) — akun saldo kredit PT itu menurut Pemetaan Akun (bawaan + pemetaan + riwayat)
+            kode = set(await known_codes("retur.store_credit", je.get("entity_id") or cn.get("entity_id") or None))
             cr_sc = round(sum(float(l.get("credit", 0) or 0)
-                              for l in je.get("lines", []) if l.get("account_code") == "2-1450"), 2)
+                              for l in je.get("lines", []) if l.get("account_code") in kode), 2)
         if cr_sc <= EPS:
-            continue  # CN lama tanpa GL 2-1450 → lewati (tak buat ledger tanpa padanan GL)
+            continue  # CN lama tanpa GL saldo kredit → lewati (tak buat ledger tanpa padanan GL)
         await issue(customer_id=cn["customer_id"], entity_id=cn.get("entity_id", ""),
                     amount=amt, ref_type="sales_return", ref_id=cn.get("return_id"),
                     ref_number=cn.get("number", ""), note="Backfill store credit dari CN",
