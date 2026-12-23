@@ -72,6 +72,8 @@ async def dispatch_task(
 
     from services import registration_freeze as _rfz   # PREP-B K-OPN-03 — area beku pendaftaran awal
     await _rfz.assert_task_movable(task, "pengiriman outbound")
+    from services.alamat_cetak import potret_kiriman
+    ship_to = await potret_kiriman(task.get("order_id") or "")
     # Sesi 12 — klaim saga SESUDAH semua validasi, SEBELUM roll dipindah/surat jalan ditulis.
     from services import atomic_claim as _saga
     fresh = await _saga.claim("wms_tasks", task["id"], "dispatch", actor=actor_name,
@@ -107,6 +109,7 @@ async def dispatch_task(
             "task_id": task["id"], "allocation_id": task.get("allocation_id"),
             "warehouse_id": task["warehouse_id"], "warehouse_name": task.get("warehouse_name", ""),
             "warehouse_city": task.get("warehouse_city", ""),
+            "ship_to": ship_to,   # alamat tujuan saat berangkat — cetakan tidak ikut berubah bila alamat diganti nanti
             "product_id": task["product_id"], "product_name": task.get("product_name", ""),
             "sku": task.get("sku", ""), "qty": shipped_now, "unit": task.get("unit", "meter"),
             # FASE U — dua satuan pada surat jalan: jumlah roll DIHITUNG dari roll yang

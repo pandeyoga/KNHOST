@@ -257,9 +257,8 @@ def periksa_profil_pajak(profil: Any, *, kode_diizinkan: List[str]) -> Tuple[Dic
 
 
 def _alamat_utama(customer: Dict[str, Any]) -> str:
-    from services.customer_identity import alamat_utama   # PLG-T3 — satu pembaca alamat utama
-    a = alamat_utama(customer) or {}
-    return f"{a.get('address', '')}, {a.get('city', '')}".strip(", ")
+    from services.alamat_cetak import alamat_pelanggan   # G1-G — satu pengambil alamat untuk semua cetakan
+    return alamat_pelanggan(customer)
 
 
 def customer_tax(customer: Optional[Dict[str, Any]], nama_dokumen: str = "") -> Dict[str, Any]:
