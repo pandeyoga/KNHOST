@@ -79,6 +79,29 @@ async def test_permintaan_dari_tombol_pesanan_per_satuan_pesanan(klien, kepala_a
     assert baris["subtotal"] == pytest.approx(BAHAN * 109.36 + 2000000, rel=0.001)
 
 
+async def test_harga_ditulis_per_satuan_pesanan(klien, kepala_admin, db, d, monkeypatch):
+    """Harga jual Rp25.000/yard untuk pesanan bermeter = Rp27.340,33/meter: riwayat dan Meja Admin Sales menulis satuan yang cocok."""
+    from services import special_order_phase2 as p2
+    od = await pesanan(db, d, d["lot"], unit="meter", kunci=False)
+    r = await klien.get(f"/api/special-orders/{od['id']}/pricing", headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    baris = {**od, "pricing_preview": {"cost_price": 20000, "final_unit_price": 25000, "unit": "meter", "unit_factor": 1.0936, "cost_kind": "makloon"}}
+
+    async def _desk_rows(_scope):
+        return {"acc_pelanggan": [], "kunci_harga": [baris], "siap_kirim": []}
+    monkeypatch.setattr(p2, "desk_rows", _desk_rows)
+    desk = (await klien.get("/api/sales-admin/desk", headers=kepala_admin)).json()
+    teks = next(q for q in desk["queues"] if q["id"] == "od_kunci_harga")["rows"][0]["subtitle"]
+    assert teks == "biaya Rp 21,872 → final Rp 27,340/meter"
+    r = await klien.post(f"/api/special-orders/{od['id']}/lock-price", headers=kepala_admin, json={"unit_price": 60000})
+    assert r.status_code == 200, r.text
+    kini = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
+    per_meter = kini["pricing"]["price_per_unit"]
+    assert per_meter == pytest.approx(kini["pricing"]["final_unit_price"] * 1.0936, rel=0.001)
+    from core_utils import rupiah
+    assert f"{rupiah(per_meter)}/meter" in kini["status_history"][-1]["note"]
+
+
 async def test_kunci_harga_dua_barang_menyimpan_biaya_dan_harga_pokok(klien, kepala_admin, db, d):
     a, b = await warna(db, d), await warna(db, d, tarif=1000000, dasar="lot")
     od = await pesanan(db, d, a, kunci=False, extra=_dua_barang(d, a, b))

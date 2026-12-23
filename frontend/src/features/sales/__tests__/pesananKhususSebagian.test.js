@@ -44,3 +44,14 @@ test("HP: rincian pesanan khusus menyebut kiriman sebagian beserta sisanya", asy
   expect(q("m-od-status").textContent).toBe("Dikirim sebagian");
   expect(q("od-shipping-partial").textContent).toContain("Sisa 13,36 yard");
 });
+
+test("HP: harga final ditulis per satuan pesanan, bukan per satuan dasar barang", async () => {
+  const satu = { locked: true, final_unit_price: 25000, price_per_unit: 27340, unit: "meter", total: 2734000 };
+  require("../../../services/apiClient").default.get.mockResolvedValue({ data: { ...OD, chain: { ...OD.chain, pricing: satu } } });
+  await pasang(<MobileSpecialOrderDetail id="o1" onBack={() => {}} />);
+  expect(q("m-od-final-price").textContent).toMatch(/27\.340\/meter/);
+  act(() => root.unmount());
+  require("../../../services/apiClient").default.get.mockResolvedValue({ data: { ...OD, chain: { ...OD.chain, pricing: { ...satu, mode: "items", items: [{ line_no: 1, ...satu }] } } } });
+  await pasang(<MobileSpecialOrderDetail id="o1" onBack={() => {}} />);
+  expect(q("m-od-final-price").textContent).toMatch(/27\.340\/meter/);
+});

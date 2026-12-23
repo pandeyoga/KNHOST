@@ -309,8 +309,8 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
         )}
         {/* Cek UI UAT v3 (S13) — OD multi-item dulu tampil "Harga final Rp 0/meter": harga ada per item. */}
         {pricing.locked && (pricing.mode === "items" && (pricing.items || []).length
-          ? <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final {pricing.items.map((i) => <span key={i.line_no}>{i.line_no}. <b>{formatCurrency(i.final_unit_price)}</b>/{i.unit} · </span>)}total {formatCurrency(pricing.total)}</p>
-          : <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final <b>{formatCurrency(pricing.final_unit_price)}</b>/{pricing.unit} · total {formatCurrency(pricing.total)}</p>)}
+          ? <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final {pricing.items.map((i) => <span key={i.line_no}>{i.line_no}. <b>{formatCurrency(i.price_per_unit || i.final_unit_price)}</b>/{i.unit} · </span>)}total {formatCurrency(pricing.total)}</p>
+          : <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final <b>{formatCurrency(pricing.price_per_unit || pricing.final_unit_price)}</b>/{pricing.unit} · total {formatCurrency(pricing.total)}</p>)}
         {od.chain?.so && <p className="mt-1 text-[11.5px] text-[#1B7F4B]">Sudah menjadi pesanan {od.chain.so.number}</p>}
         <PartialShipping order={od} className="text-[11.5px]" />
         {od.status === "draft" && <button className="primary-button mt-3 flex w-full items-center justify-center gap-1.5 py-2.5" disabled={busy} onClick={submit} data-testid="m-od-submit"><Send size={14} /> Ajukan untuk persetujuan</button>}

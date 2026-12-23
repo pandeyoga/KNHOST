@@ -704,7 +704,7 @@ async def lock_price(od: Dict[str, Any], payload: Dict[str, Any], actor: Dict[st
                  **({"procurement_warehouse_id": payload["warehouse_id"]} if payload.get("warehouse_id") else {}),
                  **({"linked_product_id": pv["product_id"], "linked_product_sku": pv["product_sku"]} if pv["product_id"] else {})}),
         "$push": {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""),
-                                     "note": f"Harga final dikunci: {rupiah(pricing['final_unit_price'])}/{pricing['unit']} "
+                                     "note": f"Harga final dikunci: {rupiah(pricing.get('price_per_unit') or pricing['final_unit_price'])}/{pricing['unit']} "
                                              f"({pricing.get('basis_label') or 'harga final'})"}}})
     if _res.matched_count == 0:
         raise ODError("Harga OD ini baru saja dikunci oleh pihak lain. Muat ulang.")
