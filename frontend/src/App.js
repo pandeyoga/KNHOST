@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { formatUnitTotals } from "./utils/qtyByUnit";
 import "./App.css";
 import { LoginScreen, MetricCard, Sidebar, TopBar } from "./components/CoreWidgets";
-import useIsMobile from "./hooks/useIsMobile";
+import useTampilanHp from "./hooks/useTampilanHp";
+import BilahTabHp, { TAB_LAINNYA } from "./features/mobile/BilahTabHp";
 // Fase 3 · P1 — pemilih aplikasi HP diekstrak (wilayah P7); navigasi & sinkron sesi diekstrak ke hook.
 import MobileAppSwitch from "./features/mobile/MobileAppSwitch";
 import useAppNavigation from "./hooks/useAppNavigation";
@@ -115,14 +116,6 @@ function App() {
   const [settings, setSettings] = useState({});
   const [paymentTerms, setPaymentTerms] = useState([]);
 
-  // F-6 — device-aware: sales di HP dapat tampilan mobile-first dedicated.
-  const isMobile = useIsMobile();
-  const [forceDesktop, setForceDesktop] = useState(() => localStorage.getItem("kn_force_desktop") === "1");
-  const [mobileVisit, setMobileVisit] = useState(false);
-  // Test affordance (default OFF): set localStorage kn_force_mobile="1" untuk merender
-  // MobileSalesApp di lebar berapa pun (verifikasi UI mobile saat automasi memaksa desktop).
-  const [forceMobile] = useState(() => typeof window !== "undefined" && localStorage.getItem("kn_force_mobile") === "1");
-
   const onSelectEntity = (id) => {
     if (id !== selectedEntity) {
       // KN-D20 — keranjang & pelanggan hidup DI ATAS key remount, jadi tanpa ini keranjang
@@ -149,6 +142,7 @@ function App() {
 
   // FASE E-8 · peran kustom · landing per peran — hooks/useSessionSync.js (diekstrak fase 3 · P1).
   const { rolesVersion } = useSessionSync({ token, user, setUser, setEntityContext, setEntities, setActiveView, setActiveNavId });
+  const hp = useTampilanHp({ user, rolesVersion, activeView, activeNavId, handleNavSelect });   // aplikasi HP / layar bersama + tombol Kembali
   const loc = useLocationChoice();   // FIX-1 — cakupan lokasi kerja (header X-Location-Scope), dihapus saat logout
 
   // Switcher: cross-entity (admin/manager) lihat SEMUA entitas aktif; single-entity terkunci.
@@ -205,9 +199,9 @@ function App() {
     ready: Boolean(user && token) && (!String(user?.role || "").startsWith("cr_") || rolesVersion > 0),
     activeView,
     activeEntity: selectedEntity,
-    onNavigate: handleNavSelect,
+    onNavigate: hp.bukaDariAlamat,   // di HP alamat layar membuka layarnya, bukan beranda aplikasi HP
     onPickEntity: onSelectEntity,
-    onOpenDoc: openDocument,
+    onOpenDoc: (l) => { hp.keBersama(); openDocument(l); },
   });
 
   const navGroups = buildNavGroups(user?.role, {
@@ -237,33 +231,19 @@ function App() {
       notice={user && !token ? "Sesi Anda sudah berakhir — silakan masuk lagi." : notice} />;
   }
 
-  // F-6 — Sales di perangkat mobile → tampilan mobile-first dedicated (device-aware).
-  // 'Tampilan Desktop' (forceDesktop) memberi escape-hatch ke antarmuka penuh.
-  // §3-A (2026-09) — SEMUA peran mendapat tampilan mobile di perangkat mobile: sales →
-  // MobileSalesApp; gudang → MobileWarehouseApp (satu tugas per layar, pindai RFID);
-  // peran lain → inbox persetujuan + KPI + jalan ke desktop. forceDesktop = escape-hatch.
-  const wantMobile = (isMobile || forceMobile) && !forceDesktop;
-  // Master/R&D are responsive pages, not redirects to the mobile approval inbox.
-  // Keep an explicitly selected/deep-linked page when the viewport changes.
-  // Fitur tanpa layar HP khusus dibuka "tampilan penuh" (mobileVisit) + tombol kembali ke aplikasi HP.
-  const responsiveWorkspace = ['md-products', 'product-templates', 'rnd-specs', 'goods-receipts', 'makloon-orders', 'inspections'].includes(activeView) || mobileVisit;
-  const goDesktop = () => { localStorage.setItem("kn_force_desktop", "1"); setForceDesktop(true); };
-  const goMobile = () => { localStorage.removeItem("kn_force_desktop"); setForceDesktop(false); setMobileVisit(false); };
-  const openFullView = (navId, view, opts = {}) => { setMobileVisit(true); handleNavSelect(navId, view, opts.tab, opts); };   // fase 3 · P7 — + preset
-  const backToMobile = () => { setMobileVisit(false); handleNavSelect("home"); };
   const wantsTanya = activeView === "tanya-kn";
   const notifProps = {
     total: notifMeta.total, hasMore: notifMeta.has_more, currentUserPermissions: user?.permissions || {},   // G2-C1
     onLoadMore: () => loadMoreNotifications(notifMeta.page + 1), onApprove: approveFromNotification,
   };
   // MD → MobileMdApp · sales/Admin Sales → MobileSalesApp · gudang → MobileWarehouseApp · lainnya → MobileOpsApp.
-  if (wantMobile && !responsiveWorkspace) {
+  if (hp.tampilApp) {
     return (
       <MobileAppSwitch user={user} token={token} entities={entities} selectedEntity={selectedEntity} onSelectEntity={onSelectEntity} locationChoice={loc.choice} onLocationChange={loc.setChoice}
         notifications={notifications} unreadCount={unreadCount} notifProps={notifProps} onMarkAllRead={markAllNotificationsRead}
         onMarkRead={markNotificationRead} onPollNotifications={actions.loadNotifications}
-        onOpenFull={openFullView} onLogout={logout} onForceDesktop={goDesktop} onNavigate={handleNavSelect} wantsTanya={wantsTanya}
-        onOpenDocument={(l) => { setMobileVisit(true); openDocument(l); }} onNavigateTo={(v, o) => { setMobileVisit(true); navigateTo(v, o); }}
+        onOpenFull={hp.bukaLayar} onLogout={logout} onForceDesktop={hp.keDesktop} initialTab={hp.tabApp} onTabHp={hp.catatTab} onNavigate={handleNavSelect} wantsTanya={wantsTanya}
+        onOpenDocument={(l) => { hp.keBersama(); openDocument(l); }} onNavigateTo={(v, o) => { hp.keBersama(); navigateTo(v, o); }}
         actions={actions} settings={settings} data={data} loading={loading} cart={cart} setCart={setCart}
         selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer}
         selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress} notice={notice} paymentTerms={paymentTerms} />
@@ -296,11 +276,8 @@ function App() {
       canSwitch={canSwitchEntity}
       pickEntity={onSelectEntity}
     >
-    <div className={`app-shell layout-grid ${sidebarCollapsed ? "sidebar-hidden" : ""}`}>
+    <div className={`app-shell layout-grid ${sidebarCollapsed ? "sidebar-hidden" : ""}${hp.hp ? " app-hp" : ""}`}>
       <a className="skip-link" href="#main-content">Langsung ke isi</a>
-      {wantMobile && (mobileVisit || activeView === "goods-receipts") && (
-        <button type="button" className="m-back-float" onClick={backToMobile} data-testid="mobile-back-to-app"><Smartphone size={14} /> Kembali ke aplikasi HP</button>
-      )}
       <Sidebar
         groups={nav}
         activeNavId={effectiveNavId}
@@ -321,13 +298,15 @@ function App() {
           titleAddon={<PageHelpButton />}
           kicker={pageMeta.kicker}
           crumbs={breadcrumbFor(activeView, effectiveNavId, user?.role)}
+          hp={hp.hp}
+          onKembali={hp.kembali}
           onToggleSidebar={handleToggleSidebar}
           notice={notice}
           onCloseNotice={() => setNotice("")}
           entitySwitcher={<EntitySwitcher entities={switcherEntities} archived={canSwitchEntity ? archivedEntities : []} value={selectedEntity}
             onChange={onSelectEntity} canSwitch={canSwitchEntity} homeEntityId={entityContext?.home_entity_id || ""}
             lokasi={showsLocationScope(user) ? { value: loc.choice, onChange: loc.setChoice, entityKey: selectedEntity, quiet: !can(user?.permissions || {}, "wms", "view") } : null} />}
-          helpMenu={isMobile ? null : helpMenu("topbar")}
+          helpMenu={hp.isMobile ? null : helpMenu("topbar")}
           notificationCenter={
             <NotificationCenter
               notifications={notifications}
@@ -451,6 +430,8 @@ function App() {
       </div>
       </PageHelpProvider>
 
+      {hp.hp && <BilahTabHp tabs={[...hp.tabs.map((t) => (t.id === "cart" ? { ...t, badge: cart.length } : t)), TAB_LAINNYA]} aktif={hp.tabAktif} onPilih={hp.pilihTab} />}
+
       {/* Command Palette (Ctrl+K) — lompat cepat ke menu mana pun */}
       <CommandPalette role={user?.role} onNavigate={handleNavSelect} />
 
@@ -471,14 +452,14 @@ function App() {
       {/* UAT 24 Okt (audit UI tahap 2) — G0-12: dulu dua gaya berbeda per peran ("Tampilan HP" biru di tengah vs
           "← Kembali ke aplikasi HP" hitam di kiri) dan menutupi isi/kaki pop-up. Kini satu gaya (.m-back-float, kiri
           bawah, kecil) dan disembunyikan selama ada pop-up terbuka (styles/mobile.css). */}
-      {forceDesktop && (
-        <button type="button" onClick={goMobile} data-testid="switch-to-mobile-btn" className="m-back-float">
+      {hp.terkunciDesktop && (
+        <button type="button" onClick={hp.keHp} data-testid="switch-to-mobile-btn" className="m-back-float">
           <Smartphone size={14} /> Kembali ke aplikasi HP
         </button>
       )}
 
       {/* Bantuan & Panduan — layar ≤ 768 px: tombol mengapung; layar lebih lebar: di topbar (`helpMenu`). */}
-      {isMobile && helpMenu("floating")}
+      {hp.isMobile && helpMenu("floating")}
     </div>
     </EntityScopeProvider>
   );

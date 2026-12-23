@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, ScanLine, Tags, PackageCheck, AlertTriangle, CheckCircle2, Scissors, Printer, Camera } from "lucide-react";
+import { Tags, AlertTriangle, CheckCircle2, Printer, Camera } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
-import LocationScopeBar from "../../components/LocationScopeBar";
 import EntityBadge from "../../components/EntityBadge";
 import MobileShell from "./MobileShell";
+import { susunTab } from "./mobileTabs";
 import MobileRegistration from "./MobileRegistration";   // PREP-B — pendaftaran awal gedung (opname awal RFID)
 import { printSampleLabel, printInboundRollLabels, reprintRollLabel } from "./MobileTaskActions";
 import { isNetworkError, queueScan } from "../../utils/offlineQueue";
@@ -344,29 +344,44 @@ function ScanTab({ onOpenTask }) {
   );
 }
 
+/** Tab "Keluar" = kirim ke pelanggan + potong sample (dulu dua tab; tempatnya kini untuk "Stok"). */
+function OutTab({ part, setPart, list }) {
+  return (
+    <>
+      <div className="px-3 pt-2">
+        <PageTabs testId="mw-keluar-tabs" value={part} onChange={setPart} ariaLabel="Barang keluar atau potong sample"
+          tabs={[{ key: "outbound", label: "Barang keluar" }, { key: "sample_cut", label: "Potong sample" }]} />
+      </div>
+      {list(part)}
+    </>
+  );
+}
+
 export default function MobileWarehouseApp(props) {
   const [focus, setFocus] = useState(null);
-  const [tab, setTab] = useState(props.initialTab || "inbound");
+  const [tab, setTab] = useState(props.initialTab);
+  useEffect(() => { if (props.initialTab) setTab(props.initialTab); }, [props.initialTab]);
+  const [keluar, setKeluar] = useState("outbound");
   const openFull = (navId, view, opts) => {
     if (props.onOpenFull) { props.onOpenFull(navId, view, opts); return; }
     props.onNavigate?.(navId, view);
   };
   // Lonceng (L-09): tautan notifikasi → layar penuh sementara (tombol kembali ke aplikasi HP).
   const openNotif = (n) => { const view = linkView(n); if (!view) return false; openFull(view, view); return true; };
-  // FIX-1 — ganti cakupan lokasi di bilah cakupan → daftar dimuat ulang (key).
+  // FIX-1 — ganti cakupan lokasi (tombol PT di kepala) → daftar dimuat ulang (key).
   const list = (type) => <TaskList key={`${type}|${props.locationChoice || ""}`} type={type} focusTaskId={focus?.type === type ? focus.taskId : ""} onFocused={() => setFocus(null)}
     currentUser={props.user} />;   // G3-A — bar Surat Pengambilan Barang menurut izin pengguna
-  const tabs = [
-    { id: "inbound", label: "Masuk", icon: PackageCheck, render: () => <><GrnEntryCard onOpen={() => openFull("wms-operations", "goods-receipts")} />{list("inbound")}</> },
-    { id: "outbound", label: "Keluar", icon: ClipboardList, render: () => list("outbound") },
-    { id: "sample", label: "Sample", icon: Scissors, render: () => list("sample_cut") },
-    { id: "scan", label: "Pindai", icon: ScanLine, render: ({ setTab: go }) => <ScanTab onOpenTask={(t, taskId) => { setFocus({ type: { inbound: "inbound", outbound: "outbound", sample: "sample_cut" }[t], taskId }); go(t); }} /> },
-  ];
-  // FIX-1 (K-B1-01, B1 UI-01) — cakupan aktif SELALU terlihat di atas daftar ("Lokasi: Soreang ▾").
-  const scopeBar = (
-    <div className="px-3 pt-2" data-testid="mw-scope">
-      <LocationScopeBar compact value={props.locationChoice || ""} onChange={props.onLocationChange} testId="mw-location-scope" />
-    </div>
-  );
-  return <MobileShell {...props} tabs={tabs} tab={tab} onTabChange={setTab} testId="mobile-warehouse-app" onOpenNotif={openNotif} topSlot={scopeBar} />;
+  // Pindai → aksi: buka tab tugasnya dengan kartu tugas itu terbuka.
+  const keTugas = (go) => (t, taskId) => {
+    const type = { inbound: "inbound", outbound: "outbound", sample: "sample_cut" }[t];
+    setFocus({ type, taskId });
+    if (type !== "inbound") setKeluar(type);
+    go(type === "inbound" ? "inbound" : "outbound");
+  };
+  const tabs = susunTab(props.user, {
+    inbound: { render: () => <><GrnEntryCard onOpen={() => openFull("wms-operations", "goods-receipts")} />{list("inbound")}</> },
+    outbound: { render: () => <OutTab part={keluar} setPart={setKeluar} list={list} /> },
+    scan: { render: ({ setTab: go }) => <ScanTab onOpenTask={keTugas(go)} /> },
+  });
+  return <MobileShell {...props} tabs={tabs} tab={tab} onTabChange={setTab} testId="mobile-warehouse-app" onOpenFull={openFull} onOpenNotif={openNotif} />;
 }

@@ -66,10 +66,11 @@ afterEach(() => { mockGet.mockReset(); mockSync.mockReset(); mockApproveSo.mockR
 // izin bawaannya untuk itu juga.
 const ADMIN = { id: "u1", role: "admin", name: "Budi Santoso", permissions: { price_approval: ["*"], order: ["*"], approval: ["*"], makloon_order: ["*"], qc: ["*"],
   ai: ["view"], product: ["view"], rnd: ["view"], goods_receipt: ["view"] } };
-const WH = { id: "u2", role: "warehouse", name: "Gita Gudang", permissions: {} };
+// Des 2026 — tab bawah disusun dari izin (`mobileTabs.js`): akun uji memegang izin bawaan perannya.
+const WH = { id: "u2", role: "warehouse", name: "Gita Gudang", permissions: { wms: ["view"] } };
 const MD = { id: "u3", role: "md", name: "Rina Merchandiser", permissions: { product: ["view"] } };
-const SALES = { id: "u4", role: "sales", name: "Sari Sales", permissions: {} };
-const SALES_ADMIN = { id: "u5", role: "sales_admin", name: "Ani Admin", permissions: {} };
+const SALES = { id: "u4", role: "sales", name: "Sari Sales", permissions: { product: ["view"], order: ["view", "create"] } };
+const SALES_ADMIN = { id: "u5", role: "sales_admin", name: "Ani Admin", permissions: { product: ["view"], order: ["view", "create"] } };
 
 /** Kerangka yang SAMA: app bar + lonceng + bilah tab ≤ 5 berakhiran "Lainnya", tanpa ikon desktop/keluar di app bar. */
 function expectShell(host, { tab = "mobile-tab-btn-", notif = "mobile-notif-btn" } = {}) {
@@ -88,12 +89,13 @@ function expectShell(host, { tab = "mobile-tab-btn-", notif = "mobile-notif-btn"
 test("L-09: Ops, Gudang, MD & Sales memakai kerangka yang sama (app bar, lonceng, ≤5 tab, Lainnya terakhir)", async () => {
   routeGet({ "/approvals/my-queue": { items: [] }, "/dashboard": {}, "/md/desk": { queues: [] } });
   const ops = await mount(<MobileOpsApp user={ADMIN} />);
-  expect(expectShell(ops.host)).toEqual(["queue", "kpi", "catalog", "tanya", "more"]);
-  expect(q(ops.host, "mobile-appbar-title").textContent).toBe("Halo, Budi");
+  // Des 2026 (rancangan HP disetujui pemilik) — tab "Pintasan" diganti "Pesanan"; kepala = nama layar, bukan "Halo, <nama>".
+  expect(expectShell(ops.host)).toEqual(["queue", "kpi", "pesanan", "tanya", "more"]);
+  expect(q(ops.host, "mobile-appbar-title").textContent).toBe("Persetujuan");
   const wh = await mount(<MobileWarehouseApp user={WH} />);
-  expect(expectShell(wh.host)).toEqual(["inbound", "outbound", "sample", "scan", "more"]);
+  expect(expectShell(wh.host)).toEqual(["inbound", "outbound", "scan", "stok", "more"]);   // potong sample = bagian tab Keluar
   const md = await mount(<MobileMdApp user={MD} />);
-  expect(expectShell(md.host, { tab: "m-md-tab-", notif: "m-md-notif-btn" })).toEqual(["desk", "design", "sample", "products", "more"]);
+  expect(expectShell(md.host, { tab: "m-md-tab-", notif: "m-md-notif-btn" })).toEqual(["desk", "sample", "design", "products", "more"]);
   const sales = await mount(<MobileSalesApp user={SALES} data={{}} cart={[{ id: "c1" }, { id: "c2" }]} />);
   expect(expectShell(sales.host)).toEqual(["home", "catalog", "cart", "orders", "more"]);
   expect(q(sales.host, "mobile-tab-cart-count").textContent).toBe("2");         // lencana per tab (keranjang)
@@ -241,24 +243,25 @@ test("D-26/P2: Lainnya Sales — satu seksi 'Layar lengkap' tanpa butir yang sud
   const onOpenFull = jest.fn();
   const { host } = await mount(<MobileMore user={SALES_ADMIN} sub={null} setSub={() => {}} entities={[]} onOpenFull={onOpenFull} />);
   expect(q(host, "mobile-more-section-hubs")).toBeNull();
-  expect(q(host, "mobile-more-section-full")).not.toBeNull();
   expect(q(host, "mobile-account-menu")).not.toBeNull();
   expect(fullViewsFor("sales_admin").find((m) => m.view === "return-policies")?.nav).toBe("settings-sales");
-  const toggle = q(host, "mobile-more-section-toggle-full");
-  if (!q(host, "mobile-more-section-body-full")) await click(toggle);
   expect(q(host, "mobile-hub-amendments")).toBeNull();                 // ada layar HP "Koreksi & Amandemen"
   expect(q(host, "mobile-hub-orders")).toBeNull();                     // tab bawah Pesanan
   expect(q(host, "mobile-hub-internal-requests")).toBeNull();          // layar HP Permintaan Internal
+  // Des 2026 — menu lengkap diturunkan dari menu komputer, terlipat per kelompok, bisa dicari.
+  expect(q(host, "mobile-more-section-full")).toBeNull();
+  for (const b of all(host, '[data-testid^="mobile-more-section-toggle-"][aria-expanded="false"]')) await click(b);
   await click(q(host, "mobile-full-return-policies"));
-  expect(onOpenFull).toHaveBeenCalledWith("settings-sales", "return-policies");
+  expect(onOpenFull).toHaveBeenCalledWith("settings-sales", "return-policies", undefined);
 });
 
 test("D-28 HP: MD › Stok & ATP memakai MobileStockAtp (status-board), bukan daftar saldo lama", async () => {
   routeGet({ "/inventory/status-board": [] });
-  const { host } = await mount(<MobileMdApp user={MD} />);
+  const { host } = await mount(<MobileMdApp user={MD} onOpenFull={() => {}} />);
   await click(q(host, "m-md-tab-more"));
   expect(q(host, "m-md-menu-stock").textContent).toContain("Stok & ATP");
-  expect(q(host, "m-md-full-rnd-designs").textContent).toBe("Desain & Pattern");      // D-09 HP
+  for (const b of all(host, '[data-testid^="mobile-more-section-toggle-"][aria-expanded="false"]')) await click(b);
+  expect(q(host, "m-md-full-rnd-designs").textContent).toContain("Desain & Pattern");      // D-09 HP
   await click(q(host, "m-md-menu-stock"));
   expect(q(host, "m-stock-tabs")).not.toBeNull();
   expect(mockGet.mock.calls.some(([u]) => String(u).includes("/inventory/status-board"))).toBe(true);

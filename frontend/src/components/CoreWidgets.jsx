@@ -1,6 +1,6 @@
 import { withZones } from "../config/navigationConfig";
 import { useState, useEffect, useRef } from "react";
-import { ChevronDown, ChevronRight, Clock, Layers3, LogOut, Menu, Search, Star, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Clock, Layers3, LogOut, Menu, Search, Star, X } from "lucide-react";
 import { roleLabel, canCurrent } from "../config/roles";
 import axios, { API } from "../services/apiClient";
 import LiveStatusDot from "./LiveStatusDot";
@@ -329,16 +329,21 @@ export function Sidebar({ groups = [], activeNavId, activeView, onSelect, user, 
  * saat putus. `crumbs` = jejak menu yang SAMA dengan sorotan bilah sisi (`breadcrumbFor()`); `kicker` hanya cadangan untuk
  * layar di luar menu. Pesan sistem (`notice`) = satu baris di bawah bilah, tidak lagi menjepit judul.
  */
-export function TopBar({ title, kicker, crumbs = [], onToggleSidebar, notice, onCloseNotice, entitySwitcher, notificationCenter, helpMenu, titleAddon }) {
+export function TopBar({ title, kicker, crumbs = [], onToggleSidebar, notice, onCloseNotice, entitySwitcher, notificationCenter, helpMenu, titleAddon, hp = false, onKembali }) {
   const trail = (Array.isArray(crumbs) && crumbs.length ? crumbs : (kicker ? [kicker] : []))
     .filter((c, i, semua) => !(i === semua.length - 1 && semua.length > 1 && String(c).trim() === String(title || "").trim()));
   return (
     <>
       <header className="topbar no-print" role="banner">
-        <button type="button" data-testid="sidebar-toggle-button" className="icon-button menu-toggle" onClick={onToggleSidebar}
-          aria-label="Buka atau tutup menu" title="Buka atau tutup menu"><Menu size={16} /></button>
+        {/* HP: menu ada di tab Lainnya, jadi di sini panah kembali; layar yang menjadi tab bawah tidak memerlukannya. */}
+        {hp ? onKembali && (
+          <button type="button" data-testid="mobile-back-to-app" className="m-act" onClick={onKembali} aria-label="Kembali"><ArrowLeft size={22} aria-hidden="true" /></button>
+        ) : (
+          <button type="button" data-testid="sidebar-toggle-button" className="icon-button menu-toggle" onClick={onToggleSidebar}
+            aria-label="Buka atau tutup menu" title="Buka atau tutup menu"><Menu size={16} /></button>
+        )}
         <div className="title-block">
-          {trail.length > 0 && (
+          {trail.length > 0 && !hp && (
             <nav className="breadcrumb" data-testid="breadcrumb" aria-label="Jejak menu">
               <span className="crumb-trail" data-testid="page-kicker">
                 {trail.map((c, i) => (
