@@ -285,17 +285,14 @@ async def render_order_html(
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
     customer = safe_doc(await db.customers.find_one({"id": order["customer_id"]}, {"_id": 0})) or {}
     
-    # Safe get shipping_address_id with fallback
-    shipping_address_id = order.get("shipping_address_id")
-    if shipping_address_id and customer:
-        address = next(
-            (a for a in customer.get("addresses", []) if a["id"] == shipping_address_id),
-            customer.get("addresses", [{}])[0] if customer.get("addresses") else {}
-        )
-    else:
-        # Fallback to first address if shipping_address_id not set
-        address = customer.get("addresses", [{}])[0] if customer and customer.get("addresses") else {}
-    
+    # G1-G — alamat = potret di pesanannya (dulu alamat pelanggan TERKINI, sehingga cetakan lama ikut berubah).
+    from html import escape
+    from services.alamat_cetak import alamat_cetak
+    potret = order.get("shipping_address")
+    tujuan = alamat_cetak(order, customer)
+    label_alamat = (potret.get("label") if isinstance(potret, dict) else "") or "Alamat"
+    nama_pelanggan = order.get("customer_name") or customer.get("name") or "-"
+
     title_map = {
         "surat_jalan": "SURAT JALAN",
         "invoice": "INVOICE",
@@ -317,7 +314,6 @@ async def render_order_html(
         logo_html = f"<img src='{template.get('logo_url')}' style='height:48px;object-fit:contain'/>"
     else:
         # KP-T6 — tanpa logo di template: logo & nama dari kop PT pemilik dokumen (Profil PT), bukan nama tertulis mati.
-        from html import escape
         from services.pdf_service import get_branding
         brand = await get_branding(order.get("entity_id") or None)
         logo_html = (f"<img src='{escape(brand['logo_src'], quote=True)}' style='height:48px;object-fit:contain'/>"
@@ -377,9 +373,9 @@ async def render_order_html(
             f"<p>{order.get('number','')}</p><p>{datetime.now(timezone.utc).strftime('%d %b %Y')}</p></div></div>"
         ),
         "customer": (
-            f"<section><h3>Customer & Tujuan</h3><p><b>{customer.get('name','-')}</b> — {customer.get('pic_name','')}<br/>"
-            f"{address.get('label','Alamat')} | {address.get('recipient_name','')} | {address.get('phone','')}<br/>"
-            f"{address.get('address','')}, {address.get('city','')}</p></section>"
+            f"<section><h3>Customer & Tujuan</h3><p><b>{escape(str(nama_pelanggan))}</b> — {escape(str(customer.get('pic_name') or ''))}<br/>"
+            f"{escape(str(label_alamat))} | {escape(tujuan['nama'])} | {escape(tujuan['telepon'])}<br/>"
+            f"{escape(tujuan['alamat'])}</p></section>"
         ),
         "items": (
             f"<section><h3>Item</h3><table><thead><tr><th>SKU</th><th>Barang</th><th>Qty</th>"
@@ -391,7 +387,7 @@ async def render_order_html(
             f"<div class='sign'><div><p>{template.get('signature_left', 'Disiapkan Oleh')}</p>"
             f"<br/><br/><b>Warehouse</b></div>"
             f"<div><p>{template.get('signature_right', 'Diterima Oleh')}</p>"
-            f"<br/><br/><b>{address.get('recipient_name', customer.get('pic_name',''))}</b></div></div>"
+            f"<br/><br/><b>{escape(tujuan['nama'] or str(customer.get('pic_name') or ''))}</b></div></div>"
         ),
         "footer": f"<footer>{template.get('footer', 'Barang diterima dalam kondisi baik.')}</footer>",
     }

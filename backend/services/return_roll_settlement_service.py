@@ -666,6 +666,7 @@ async def back_shipment(ret: Dict[str, Any], roll_ids: List[str], actor: Dict[st
     """Surat jalan pengembalian roll ke pelanggan untuk outcome Diskon / Tolak klaim yang barangnya sempat diterima
     gudang. Roll tidak pernah kembali ke persediaan (milik pelanggan) → tanpa jurnal."""
     from services import atomic_claim as _saga
+    from services.alamat_cetak import potret_kiriman
     from services.shipment_service import _next_shipment_no
     outcomes = ret.get("roll_outcomes") or {}
     pend = [r for r in roll_ids if (outcomes.get(r) or {}).get("back_pending")]
@@ -686,6 +687,7 @@ async def back_shipment(ret: Dict[str, Any], roll_ids: List[str], actor: Dict[st
                "ref_order_id": ret.get("order_id", ""), "ref_order_number": ret.get("order_number", ""), "return_id": ret["id"],
                "return_number": ret.get("number", ""), "customer_id": ret.get("customer_id", ""),
                "customer_name": ret.get("customer_name", ""), "rolls": rolls, "quantity": round(sum(x["qty"] for x in rolls), 2),
+               "ship_to": await potret_kiriman(ret.get("order_id", ""), ret.get("customer_id", "")),
                "status": "dispatched", "created_by": actor.get("name", ""), "created_at": now_iso(), "logistics_id": ""}
         await db.shipments.insert_one(dict(doc))
     except Exception as exc:  # noqa: BLE001 — kunci dibiarkan + alasan tercatat (terlihat di Kunci Saga)

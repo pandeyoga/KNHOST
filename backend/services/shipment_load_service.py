@@ -76,20 +76,40 @@ def _roll_count(doc: Dict[str, Any]) -> Optional[int]:
     return int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) else None
 
 
-def summarize(docs: Sequence[Dict[str, Any]], *, seq: Optional[int] = None) -> Dict[str, Any]:
-    """Ringkasan satu muatan (tanpa biaya): kepala, barang, jumlah, roll, tahap."""
+def _jumlah(doc: Dict[str, Any]) -> float:
+    """Jumlah satu dokumen: `qty` (pengiriman penjualan) atau `quantity` (kirim balik retur)."""
+    return float(doc.get("qty") or doc.get("quantity") or 0)
+
+
+def _satuan(doc: Dict[str, Any]) -> str:
+    return doc.get("unit") or next((r["unit"] for r in doc.get("rolls") or [] if r.get("unit")), "")
+
+
+def summarize(docs: Sequence[Dict[str, Any]], *, seq: Optional[int] = None,
+              rolls: Optional[Sequence[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Ringkasan satu muatan (tanpa biaya): kepala, barang, jumlah, roll, tahap. `rolls` (hasil `roll_rows`) dipakai untuk
+    dokumen yang tidak menyebut barangnya (kirim balik retur): barang dihitung dari roll yang dimuat."""
     docs = sorted(docs, key=_order)
     head = docs[0]
     products: Dict[str, Dict[str, Any]] = {}
+    tanpa_barang = {d["id"] for d in docs if not d.get("product_id")} if rolls else set()
+    for r in rolls or []:
+        if r["shipment_id"] in tanpa_barang:
+            p = products.setdefault(r["product_id"] or "-", {
+                "product_id": r["product_id"], "product_name": r["product_name"], "sku": r["sku"],
+                "qty": 0.0, "unit": r["unit"], "rolls": 0})
+            p["qty"], p["rolls"] = round(p["qty"] + r["length"], 2), p["rolls"] + 1
     for d in docs:
+        if d["id"] in tanpa_barang and d.get("rolls"):
+            continue
         p = products.setdefault(d.get("product_id") or d["id"], {
             "product_id": d.get("product_id", ""), "product_name": d.get("product_name", ""), "sku": d.get("sku", ""),
-            "qty": 0.0, "unit": d.get("unit", ""), "rolls": None})
-        p["qty"] = round(p["qty"] + float(d.get("qty") or 0), 2)
+            "qty": 0.0, "unit": _satuan(d), "rolls": None})
+        p["qty"] = round(p["qty"] + _jumlah(d), 2)
         n = _roll_count(d)
         if n is not None:
             p["rolls"] = (p["rolls"] or 0) + n
-    units = {d.get("unit", "") for d in docs}
+    units = {_satuan(d) for d in docs}
     counts = [_roll_count(d) for d in docs]
     plist = list(products.values())
     stage = load_stage(docs)
@@ -101,9 +121,9 @@ def summarize(docs: Sequence[Dict[str, Any]], *, seq: Optional[int] = None) -> D
         "entity_id": head.get("entity_id", ""), "warehouse_id": head.get("warehouse_id", ""),
         "warehouse_name": head.get("warehouse_name", ""), "products": plist,
         "product_name": lead if len(plist) <= 1 else f"{lead} + {len(plist) - 1} barang lain",
-        "qty": round(sum(float(d.get("qty") or 0) for d in docs), 2) if len(units) == 1 else None,
+        "qty": round(sum(_jumlah(d) for d in docs), 2) if len(units) == 1 else None,
         "unit": next(iter(units)) if len(units) == 1 else "",
-        "qty_text": _qty_text((d.get("qty"), d.get("unit", "")) for d in docs),
+        "qty_text": _qty_text((_jumlah(d), _satuan(d)) for d in docs),
         "qty_rolls": sum(c for c in counts if c is not None) if any(c is not None for c in counts) else None,
         "is_partial": any(d.get("is_partial") for d in docs),
         "status": "cancelled" if all(d.get("status") in INACTIVE for d in docs) else (head.get("status") or ""),
@@ -200,21 +220,27 @@ async def roll_rows(docs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     docs = sorted(docs, key=_order)
     rids = [r["roll_id"] for d in docs for r in (d.get("rolls") or []) if r.get("roll_id")]
     master = {r["id"]: r async for r in db.inventory_rolls.find(
-        {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1, "grade": 1, "weight_kg": 1, "lot": 1})} if rids else {}
-    pids = list({d.get("product_id") for d in docs if d.get("product_id")})
-    colors = {p["id"]: p.get("color") or "" async for p in db.products.find(
-        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "color": 1})} if pids else {}
+        {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1, "grade": 1, "weight_kg": 1, "lot": 1,
+                                "product_id": 1, "unit": 1})} if rids else {}
+    # Kirim balik retur tidak menyebut barang di dokumennya → barang diambil dari master roll.
+    pids = list({d.get("product_id") for d in docs if d.get("product_id")}
+                | {m["product_id"] for m in master.values() if m.get("product_id")})
+    prods = {p["id"]: p async for p in db.products.find(
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "color": 1, "name": 1, "sku": 1})} if pids else {}
     out = []
     for d in docs:
         for r in d.get("rolls") or []:
             m = master.get(r.get("roll_id"), {})
             kg = m.get("weight_kg")
-            out.append({"roll_id": r.get("roll_id", ""), "roll_no": m.get("roll_no") or r.get("roll_id", ""),
-                        "product_id": d.get("product_id", ""), "product_name": d.get("product_name", ""),
-                        "sku": d.get("sku", ""), "color": colors.get(d.get("product_id"), ""),
+            pid = d.get("product_id") or m.get("product_id") or ""
+            prod = prods.get(pid, {})
+            out.append({"roll_id": r.get("roll_id", ""), "roll_no": m.get("roll_no") or r.get("roll_no") or r.get("roll_id", ""),
+                        "product_id": pid, "product_name": d.get("product_name") or prod.get("name") or "",
+                        "sku": d.get("sku") or prod.get("sku") or "", "color": prod.get("color") or "",
                         "lot": r.get("lot") or m.get("lot") or "", "grade": m.get("grade") or "",
                         "weight_kg": float(kg) if isinstance(kg, (int, float)) and kg else None,
-                        "length": float(r.get("length") or 0), "unit": r.get("unit") or d.get("unit", ""),
+                        "length": float(r.get("length") or r.get("qty") or 0),
+                        "unit": r.get("unit") or d.get("unit") or m.get("unit") or "",
                         "shipment_no": d.get("shipment_no", ""), "shipment_id": d["id"]})
     return out
 

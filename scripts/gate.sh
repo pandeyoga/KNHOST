@@ -413,6 +413,9 @@ STATIK=(
   # kembar · 403 entitas lain) tak terlihat sama sekali. Uji backend tetap 100% hijau,
   # jadi hanya penjaga di lapisan UI yang bisa menangkapnya. Self-test = bukti-merah.
   "guard:error_notice (INV-UI-03, error tak boleh senyap)|python scripts/guardrails/verify_error_notice.py --self-test"
+  # DP-02 (audit 22 Des) — INV-UI-LUAR-01: halaman aplikasi tidak memuat skrip, gaya, atau huruf dari pihak luar (dulu ada
+  # perekam sesi peninggalan alat pembuat awal). Self-test = bukti-merah.
+  "guard:tanpa_skrip_luar (INV-UI-LUAR-01, tanpa berkas pihak luar)|python scripts/guardrails/verify_tanpa_skrip_luar.py --self-test"
   # INV-ROLE-01 — peran hanya dari REGISTRY & wewenang hanya dari IZIN.
   # Terukur 2026-08-14 (FASE E-8): dua peran baru membongkar 3 kebiasaan lama —
   # (a) peta label peran lokal berisi 4 peran → layar menampilkan "Sales_admin";

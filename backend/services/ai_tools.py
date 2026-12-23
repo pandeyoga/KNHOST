@@ -224,7 +224,8 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
             own = await db.sales_orders.distinct("id", apply_scope({"entity_id": ents}, user))
             q["$or"] = [{"order_id": {"$in": own}}, {"sales_order_id": {"$in": own}}]
         async for s in db.shipments.find(q, {"_id": 0}).sort("created_at", -1).limit(limit):
-            rows.append({"number": s.get("number") or s.get("id"), "order": s.get("order_number") or s.get("so_number"),
+            rows.append({"number": s.get("shipment_no") or s.get("id"),
+                         "order": s.get("order_number") or s.get("ref_order_number"),
                          "status": s.get("status"), "date": str(s.get("created_at"))[:10]})
         cols = [_txt("number", "Pengiriman"), _txt("order", "Pesanan"), _txt("status", "Status"), _txt("date", "Tanggal")]
         title = "Pengiriman"

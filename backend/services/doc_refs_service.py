@@ -133,7 +133,7 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
     _T("special_order", "special_orders", "number", "Pesanan Khusus", "special-orders", order=5),
     _T("purchase_requisition", "purchase_requisitions", "number", "Permintaan Pembelian (PR)",
        "purchase-requisitions", order=10),
-    _T("rfq", "rfqs", "number", "Permintaan Penawaran (RFQ)", "rfq", order=12,
+    _T("rfq", "rfqs", "rfq_number", "Permintaan Penawaran (RFQ)", "rfq", order=12,
        # P-0 — RFQ yang lahir dari PR menaut PR-nya (rantai PO → RFQ → PR → SO).
        source_fk=["pr_id"]),
     _T("supplier_contract", "supplier_contracts", "contract_number", "Kontrak Pemasok",
@@ -150,7 +150,7 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
        tab="inbound", focus_type="purchase_order", focus_from="po_id"),
     _T("goods_receipt", "goods_receipts", "number", "Kedatangan Barang (Surat Jalan)", "goods-receipts",
        order=24),
-    _T("landed_cost", "landed_cost_vouchers", "number", "Biaya Masuk (Landed Cost)", "landed-cost",
+    _T("landed_cost", "landed_cost_vouchers", "voucher_number", "Biaya Masuk (Landed Cost)", "landed-cost",
        order=27, needs_parent=True, source_fk=["po_ids"], perm=("landed_cost", "view")),
     _T("vendor_bill", "vendor_bills", "bill_number", "Tagihan Pemasok",
        "vendor-bills", order=30, needs_parent=True, source_fk=["po_id", "makloon_order_id"],
@@ -399,7 +399,7 @@ def number_of(doc_type: str, doc: Dict[str, Any]) -> str:
 
 def _title_of(doc_type: str, doc: Dict[str, Any]) -> str:
     for k in ("customer_name", "supplier_name", "makloon_name", "product_name",
-              "partner_name", "warehouse_name", "reason_label", "description"):
+              "partner_name", "provider_name", "warehouse_name", "reason_label", "description"):
         if doc.get(k):
             return str(doc[k])
     return DOC_TYPES.get(doc_type, {}).get("label", doc_type)
@@ -410,6 +410,7 @@ def _amount_of(doc: Dict[str, Any]) -> float:
     # tidak digambar), sehingga peserta tidak bisa mencocokkan nilai jurnal dengan kwitansi/SO tanpa membukanya.
     for k in ("grand_total", "total_amount", "amount", "gross_amount", "net_amount",
               "total_est_amount", "acquisition_cost", "total_pengeluaran",   # PK-44 — aset tetap, LPJ
+              "total_cost",   # voucher biaya masuk
               "total_debit", "nominal"):   # Kas & Bank 1 — nominal Pindah Dana
         if doc.get(k) not in (None, ""):
             try:

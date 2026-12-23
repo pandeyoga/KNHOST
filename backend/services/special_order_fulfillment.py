@@ -121,15 +121,17 @@ async def _doc_status(d: Dict[str, Any]) -> Dict[str, Any]:
                 "issued": recv > 0}
     if d.get("type") == "mko":
         mk = await db.makloon_orders.find_one({"id": d["id"]}, {"_id": 0, "mko_number": 1, "status": 1, "steps": 1,
-                                                                 "forecast": 1, "actual_output_qty": 1}) or {}
+                                                                 "forecast": 1}) or {}
         steps = mk.get("steps") or []
+        # Hasil makloon tercatat di LANGKAH, bukan di induknya; hasil pesanan = langkah terakhir yang sudah kembali.
+        akhir = max(steps, key=lambda s: s.get("seq") or 0, default={})
         issued = any(s.get("status") in ("issued", "received", "returned") for s in steps)
         res = await db.material_reservations.find_one({"ref_id": d["id"], "status": {"$in": ["active", "consumed"]}},
                                                       {"_id": 0, "required_qty": 1, "qty": 1, "shortage_qty": 1}) or {}
         return {**d, "status": mk.get("status", "missing"), "active": bool(mk) and mk.get("status") not in MKO_DEAD,
                 "issued": issued, "partner_name": next((s.get("makloon_name") for s in steps if s.get("makloon_name")), ""),
                 "expected_output_qty": float((mk.get("forecast") or {}).get("expected_finished_qty") or 0),
-                "received_qty": float(mk.get("actual_output_qty") or 0),
+                "received_qty": float(akhir.get("actual_output_qty") or 0),
                 "material_required": float(res.get("required_qty") or 0), "material_reserved": float(res.get("qty") or 0),
                 "material_shortage": float(res.get("shortage_qty") or 0)}
     return {**d, "active": False}

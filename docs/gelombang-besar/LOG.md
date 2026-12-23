@@ -8,6 +8,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 | Hal | Pertanyaan | Yang dipakai sementara |
 |---|---|---|
 | Titik pesan bawaan | Setiap produk baru otomatis diberi titik pesan 300 dan jumlah pesan 500. Masih diinginkan? | Dijadikan pengaturan per PT, bawaan tetap 300/500 |
+| Dokumen bertanda tangan elektronik | Cetakan yang isinya salah kini benar, jadi tanda tangan elektronik pada dokumen lama itu akan terbaca "tidak berlaku untuk versi ini". Tanda tangan ulang, atau dibiarkan? | Dibiarkan. Hitung dulu berapa dokumennya di data nyata sebelum masuk produksi |
+| Rekaman sesi di pihak luar | Halaman dulu memuat perekam sesi pihak luar untuk semua pengguna. Minta rekaman lama dihapus? | Perekam sudah dicabut dari kode, rekaman lama belum disentuh |
+| Batas klaim di surat jalan | Surat jalan mencetak "maksimal 7 hari", aturan retur di sistem 21 hari. Mana yang benar? | Tidak diubah |
 | Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
 
 ## Diputuskan pelaksana

@@ -31,7 +31,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `dn_retur_beli` | Nota debit retur pembelian | Pembelian | `purchase_returns` | `purchase_return` — Nota Retur Beli | Dapat diedit |
 | `vb` | Tagihan pemasok | Pembelian | `vendor_bills` | `vendor_bill` — Tagihan Supplier | Dapat diedit |
 | `vbm` | Tagihan jasa makloon | Pembelian | `vendor_bills` | `vendor_bill` — Tagihan Supplier | Dapat diedit |
-| `lcv` | Biaya tambahan pembelian | Pembelian | `landed_cost_vouchers` | `landed_cost` — Voucher Landed Cost | Dapat diedit |
+| `lcv` | Biaya tambahan pembelian | Pembelian | `landed_cost_vouchers` | `landed_cost` — Voucher Biaya Masuk | Dapat diedit |
 | `sct` | Kontrak pemasok | Pembelian | `supplier_contracts` | — | Ditunda (akan dicetak): Kontrak pemasok berisi pasal bebas; butuh rancangan naskah sebelum didaftarkan. (N3 tahap lanjut) |
 | `mko` | SPK makloon | Pembelian | `makloon_orders` | `makloon_spk` — SPK Makloon | Dapat diedit |
 | `msj` | Surat jalan kirim bahan makloon | Pembelian | `makloon_shipments` | `makloon_sj` — Surat Jalan Kirim Bahan Makloon | Dapat diedit |
@@ -131,7 +131,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `invoice` | Faktur Komersial | `sales_orders` | `order` | ya | `inv` |
 | `tax_invoice` | Faktur Pajak | `tax_invoices` | `tax_invoice` | ya | `fkt` |
 | `rfq` | Permintaan Penawaran (RFQ) | `rfqs` | `purchase_order` | ya | `rfq` |
-| `landed_cost` | Voucher Landed Cost | `landed_cost_vouchers` | `purchase_order` | ya | `lcv` |
+| `landed_cost` | Voucher Biaya Masuk | `landed_cost_vouchers` | `purchase_order` | ya | `lcv` |
 | `credit_note` | Nota Kredit / Debit Penjualan | `credit_notes` | `sales_return` | ya | `cn`, `dn`, `cn_retur` |
 | `penalty` | Nota Denda Keterlambatan | `penalties` | `penalty` | ya | `denda` |
 | `journal_entry` | Voucher Jurnal | `journal_entries` | `accounting` | tidak | `je` |
