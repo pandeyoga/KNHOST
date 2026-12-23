@@ -24,11 +24,13 @@
   font-family: inherit; font-weight: 700; font-size: 13px; line-height: 18px; white-space: nowrap;
   cursor: pointer; transition: background-color .14s ease, border-color .14s ease, color .14s ease;
 }
-.primary-button, .btn-primary { color: #fff; background: var(--kn-action); }
+.btn-primary,
+.primary-button { color: #fff; background: var(--kn-action); }
 .primary-button:hover, .btn-primary:hover { background: var(--kn-action-hover); }
 .secondary-button, .btn-secondary { color: var(--kn-text); background: #fff; border-color: var(--kn-button-border); }
 .secondary-button:hover, .btn-secondary:hover { background: var(--kn-side); }
-.danger-button, .btn-danger { color: #fff; background: var(--kn-danger); }
+.btn-danger,
+.danger-button { color: #fff; background: var(--kn-danger); }
 .danger-button:hover, .btn-danger:hover { background: var(--kn-danger-hover); }
 .ghost-button { color: var(--kn-action); background: transparent; padding: 0 8px; }
 .ghost-button:hover { background: var(--kn-action-soft); }
