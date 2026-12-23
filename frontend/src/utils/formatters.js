@@ -45,6 +45,11 @@ export const formatDate = (v) => {
   const d = _validDate(v);
   return d ? d.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric", timeZone: WIB }) : "—";
 };
+/** Tanggal untuk kolom daftar: "24 Des"; tahun ditulis hanya bila bukan tahun ini ("24 Des 2025"). */
+export const formatDateShort = (v) => {
+  const penuh = formatDate(v);
+  return penuh.endsWith(` ${todayWib().slice(0, 4)}`) ? penuh.slice(0, -5) : penuh;
+};
 /** Tanggal ISO "YYYY-MM-DD" yang tertulis di dalam teks server (catatan riwayat, keterangan baris antrean) → "23 Okt
  *  2026" lewat `formatDate`; teks lain apa adanya. Stempel waktu ("…T10:00") dan tanggal tak sah tidak diubah. */
 export const formatDatesInText = (text) => (typeof text !== "string" || !text ? text

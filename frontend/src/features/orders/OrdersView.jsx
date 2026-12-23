@@ -150,7 +150,7 @@ export default function OrdersView({
     ? Number(summary.partial_backorder_count || 0)
     : Math.max(0, Number(summary?.backorder_count || 0) - sCnt(["waiting_stock"]));
   const backorderHint = partialBo > 0
-    ? `Menunggu stok penuh. ${partialBo} SO lain (tahap lain) sebagian masih menunggu stok.` : "";
+    ? `Selain yang bertahap Menunggu stok, ${partialBo} SO lain (tahap lain) sebagian masih menunggu stok.` : "";
   const subOptions = subStatusOptions(stage, byStatus);
 
   /** Sesudah aksi yang mengubah status, HALAMAN yang sedang dibuka ikut dimuat ulang. */

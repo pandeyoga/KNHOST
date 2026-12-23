@@ -4,7 +4,7 @@
  * D-17 (keputusan pemilik): SATU kontrol saringan status = dropdown tahap (hitungan + nilai Rp per tahap); dropdown
  * "Sub-status" hanya memuat status rinci tahap aktif. Kolom dipakai `ResponsiveTable` (tabel di komputer, kartu di HP).
  */
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDateShort } from "../../utils/formatters";
 // Keputusan pemilik K-03 (26 Okt) — "Total" dokumen = termasuk PPN; DPP (harga sebelum PPN) = rincian.
 import { docDpp, docGrandTotal, docPpn } from "../../utils/taxBreakdown";
 import PaymentBadge from "../../components/PaymentBadge";
@@ -13,7 +13,7 @@ import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { formatQtyByUnit } from "../../utils/qtyByUnit";
 import { subStatusLabel } from "../../utils/soStatus";
 import { sumRolls } from "../../utils/qtyDualCsv";
-import { hasPartialBackorder, visibleSubs } from "./soStatusView";
+import { hasPartialBackorder, isBackorderSo, visibleSubs } from "./soStatusView";
 
 /** Tahap = tab status. `statuses` = status server di tahap itu (multi-status dikirim berkoma). */
 export const ORDER_STAGES = [
@@ -58,8 +58,6 @@ export function subStatusOptions(stageKey, byStatus = {}) {
   ];
 }
 
-const tglPendek = (v) => (v ? new Date(v).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }) : "—");
-
 /**
  * Kolom daftar pesanan (rancangan Des 2026): satu baris teks per pesanan, angka rata kanan, satu lencana (tahap) dengan alasannya
  * sebagai teks di samping. `semuaPt` → kolom PT hanya saat melihat lebih dari satu PT. Testid lama baris/sel dipertahankan.
@@ -94,7 +92,7 @@ export function orderColumns({ semuaPt = false } = {}) {
       } },
     { key: "payment", header: "Pembayaran", mobile: "hidden", render: (order) => <PaymentBadge order={order} teks testId={`order-payment-${order.id}`} /> },
     { key: "date", header: "Tanggal", align: "right", mobile: "subtitle", render: (order) => (
-      <span className="text-kn-text-2" data-testid={`order-date-${order.id}`}>{tglPendek(order.created_at)}</span>
+      <span className="text-kn-text-2" data-testid={`order-date-${order.id}`}>{formatDateShort(order.created_at)}</span>
     ) },
     // R5 — Backorder = status Menunggu stok; sisa pendingan di tahap lain = "Sebagian menunggu stok" (dari alasan tahap).
     { key: "stage", header: "Tahap", mobile: "badge", lebar: 250, render: (order) => {
@@ -103,7 +101,10 @@ export function orderColumns({ semuaPt = false } = {}) {
       return (
         <span title={[...alasan.map(subStatusLabel), sebagian && "Sebagian menunggu stok"].filter(Boolean).join(" · ") || undefined}>
           <StagePill order={order} testId={`order-status-${order.id}`} />
-          <SubStatusChips subs={alasan} testIdPrefix={`order-row-substatus-${order.id}`} sebaris />
+          {/* R5 — "Menunggu stok (backorder)" hanya untuk status Menunggu stok. */}
+          <span data-testid={isBackorderSo(order) ? `order-backorder-chip-${order.id}` : undefined}>
+            <SubStatusChips subs={alasan} testIdPrefix={`order-row-substatus-${order.id}`} sebaris />
+          </span>
           {sebagian && <span data-testid={`order-partial-stock-chip-${order.id}`} className="ml-1.5 text-fs-12 text-kn-warning-text">Sebagian menunggu stok</span>}
         </span>
       );

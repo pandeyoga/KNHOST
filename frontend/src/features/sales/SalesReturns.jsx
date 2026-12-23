@@ -24,9 +24,9 @@ import DetailModal from "../../components/DetailModal";
 import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
-import { RETURN_TYPE_LABEL, ReturnStatusPill, fmtDate } from "./ReturnShared";
+import { RETURN_TYPE_LABEL, ReturnStatusPill } from "./ReturnShared";
 import { goodsStageText } from "./returns/qc2Labels";   // RQC-T12 — kolom "Barang"
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDateShort } from "../../utils/formatters";
 import ReturnDetail from "./ReturnDetail";
 import CreateReturnForm from "./CreateReturnForm";
 import FormModal from "../../components/FormModal";
@@ -267,7 +267,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
           saringan cepat, satu bilah daftar (cari · lini · status · tipe · jumlah · Unduh · + Buat Retur) tepat di atas
           tabel. Dulu: subjudul, 4 kartu berketerangan panjang, bilah peta retur, chip lini, label "Cakupan", dua dropdown
           berlabel di baris lain, dan tombol buat jauh di kepala halaman. Retur antar-PT & ke supplier ada di tab hub. */}
-      <PageHeader icon={RotateCcw} title="Retur Pelanggan & Barang Sisa" testId="return-header"
+      <PageHeader icon={RotateCcw} title="Retur Pelanggan" testId="return-header"
         help={operator
           ? "Retur pelanggan yang menunggu scan terima/kirim/tiba dan pemeriksaan QC."
           : "Retur JUAL: barang kembali dari pelanggan — muaranya Nota Kredit. Termasuk barang sisa (BS), penggantian, komplain & garansi. Retur ke supplier dan retur antar-PT ada di tab di atas; kebijakan/jendela retur di Pengaturan › Penjualan."} />
@@ -373,7 +373,7 @@ const kolomRetur = (operator) => [
         ? <span className="text-kn-text-2" data-testid={`return-est-${r.id}`} title="Perkiraan dari harga pesanan. Nilai resmi terbit bersama Nota Kredit.">± {formatCurrency(r.estimated_value)}</span>
         : <span title="Nilai resmi terbit bersama Nota Kredit saat retur diselesaikan">{kosong}</span>) },
   { key: "created_at", header: "Dibuat", align: "right", mobile: "subtitle",
-    render: (r) => <span className="text-kn-text-2"><AgeCell r={r} />{fmtDate(r.created_at)}</span> },
+    render: (r) => <span className="text-kn-text-2"><AgeCell r={r} />{formatDateShort(r.created_at)}</span> },
 ];
 
 const TERMINAL_ST = ["refund_settled", "credit_settled", "nego_settled", "settled", "rejected", "cancelled"];

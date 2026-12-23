@@ -8,7 +8,7 @@ import { hasPartialBackorder, isBackorderSo, isClosedSo, lotModeLabel, lotSelect
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { QcStatusBadge, soQcStatus } from "../../components/QcStatusBadge";
 import PaymentBadge from "../../components/PaymentBadge";
-import { IconButton } from "../../components/Button";
+import Button, { IconButton } from "../../components/Button";
 import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
 import axios, { API } from "../../services/apiClient";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
@@ -308,18 +308,10 @@ export function OrderDetailPanel({
               </div>
               {canReallocate && (
                 <div className="mt-1 flex flex-wrap gap-1">
-                  <button data-testid={`order-item-realloc-${item.product_id}`}
-                    onClick={() => setReallocItem(item)}
-                    className="flex items-center gap-1 rounded border border-kn-divider bg-kn-action-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-action hover:bg-kn-action-soft">
-                    <Repeat size={10} /> Ganti Roll
-                  </button>
+                  <Button kecil icon={Repeat} onClick={() => setReallocItem(item)} testId={`order-item-realloc-${item.product_id}`}>Ganti Roll</Button>
                   {(sel.allocations || []).some((a) => a.product_id === item.product_id && (a.rolls || []).length > 0) && (
-                    <button data-testid={`order-item-release-${item.product_id}`}
-                      onClick={() => setReleaseItem(item)}
-                      title="Lepas sebagian roll ter-reserve baris ini (status pesanan tetap)"
-                      className="flex items-center gap-1 rounded border border-kn-divider bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-warning-text hover:bg-kn-warning-soft">
-                      <Unlock size={10} /> Lepas Roll
-                    </button>
+                    <Button kecil icon={Unlock} onClick={() => setReleaseItem(item)} testId={`order-item-release-${item.product_id}`}
+                      title="Lepas sebagian roll ter-reserve baris ini (status pesanan tetap)">Lepas Roll</Button>
                   )}
                 </div>
               )}
@@ -655,7 +647,7 @@ export function OrderDetailPanel({
         {/* F5 — Unified Approval (special price + over-credit + nilai) */}
         <SoApprovalsPanel order={sel} user={user} onRefresh={onRefresh} />
 
-        <div className="sticky bottom-0 z-[1] -mx-[18px] -mb-4 flex flex-wrap gap-2 empty:hidden border-t border-kn-divider bg-white px-[18px] py-3" data-testid="order-actions">
+        <div className="sticky -bottom-4 z-[1] -mx-[18px] !-mb-4 flex flex-wrap gap-2 empty:hidden border-t border-kn-divider bg-white px-[18px] py-3" data-testid="order-actions">
           {flash && <p data-testid="order-flash" className="w-full rounded-md bg-kn-success-soft px-2.5 py-1.5 text-fs-12 font-semibold text-kn-success-text">{flash}</p>}
           {canOverride && (
             <button data-testid={`override-order-button-${sel.id}`} className="secondary-button" onClick={() => setShowOverride(true)}>

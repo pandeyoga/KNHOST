@@ -774,6 +774,8 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table td.rt-actions > :is(button, a, span, div) { vertical-align: middle; }
 .rt .data-table .rt-sticky { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 8px -6px rgba(0,0,0,.12); }
 .rt .data-table thead .rt-sticky { background: #fff; z-index: 2; }
+.rt .data-table tbody tr:hover .rt-sticky { background: var(--kn-side); }
+.rt .data-table tbody tr.rt-active .rt-sticky { background: var(--kn-action-soft); }
 .rt .data-table tbody tr.rt-state-row:hover { background: transparent; }
 .rt .data-table tbody tr.rt-state-row > td { max-width: none; white-space: normal; padding: 0; border-bottom: 0; }
 /* Kolom aksi lekat di kanan untuk tabel biasa (bukan ResponsiveTable): tombol Ubah tetap tampak saat tabel
@@ -803,9 +805,11 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 }
 .rt-card-title > span + span { margin-left: 8px; }
 .rt-card-amount { flex-shrink: 0; font-size: 16px; line-height: 24px; font-weight: 700; color: var(--kn-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rt-card-sub { min-width: 0; flex: 1; font-size: 14px; line-height: 20px; color: var(--kn-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-card-sub { min-width: 0; flex: 0 0 auto; max-width: 62%; font-size: 14px; line-height: 20px; color: var(--kn-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-card-sub > span + span::before { content: " · "; }
-.rt-card-badges { display: flex; flex-shrink: 0; gap: 4px; max-width: 60%; }
+.rt-card-sub:last-child { flex: 1; max-width: none; }
+.rt-card-badges { display: flex; min-width: 0; gap: 4px; }
+.rt-card-badges > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; margin: 4px 0 0; }
 .rt-card-field { min-width: 0; }
 .rt-card-field dt { font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
