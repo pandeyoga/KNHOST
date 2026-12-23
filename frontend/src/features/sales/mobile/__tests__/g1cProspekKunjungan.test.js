@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import MobileLeads from "../MobileLeads";
 import { MobileVisits } from "../MobileFieldViews";
+import { VisitOutcomePill } from "../../../hr/VisitResultFields";
 
 const mockGet = jest.fn();
 const mockPatch = jest.fn();
@@ -24,7 +25,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const ENUMS = { enums: {
   lead_stage: { values: [{ value: "new", label: "Baru" }, { value: "qualified", label: "Kualifikasi" }, { value: "won", label: "Menang", closed: true }] },
   lead_source: { values: [{ value: "walk_in", label: "Datang langsung" }] },
-  visit_outcome: { values: [{ value: "order", label: "Pesanan", asks_order: true }, { value: "no_order", label: "Tanpa pesanan" }] },
+  visit_outcome: { values: [{ value: "order", label: "Pesanan", asks_order: true }, { value: "no_order", label: "Tanpa pesanan", lama: ["no_order_lama"] }] },
 } };
 let jawab = {};
 let root;
@@ -98,4 +99,9 @@ test("ganti hasil menjadi tanpa pesanan → tautan pesanan tidak ikut terkirim; 
   expect(mockOffline.mock.calls[0][1]).toEqual({ outcome: "no_order", notes: "", linked_so_id: "" });
   expect(q("m-visits-msg").textContent).toContain("Kunjungan sudah selesai.");
   expect(q("m-visit-outcome-no_order").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("hasil kunjungan yang tersimpan dengan kode lama tetap tampil dengan namanya", async () => {
+  await buka(<VisitOutcomePill visit={{ outcome: "no_order_lama" }} />);
+  expect(document.body.textContent).toBe("Tanpa pesanan");
 });

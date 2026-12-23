@@ -125,7 +125,8 @@ def _enum_codes(col: Dict[str, Any], v: Any) -> List[str]:
         return []
     if enum.startswith("domain:"):
         from domain_registry import enum_items
-        return [x["value"] for x in enum_items(enum[7:]) if str(x["label"]).lower() == v.strip().lower()]
+        return [k for x in enum_items(enum[7:]) if str(x["label"]).lower() == v.strip().lower()
+                for k in (x["value"], *(x.get("lama") or ()))]
     from services.pdf_engine import DOC_STATUS_LABEL, PAYMENT_STATUS_LABEL
     pool = {**DOC_STATUS_LABEL, **PAYMENT_STATUS_LABEL, **_ORDER_TYPE_LABEL}
     want = v.strip().lower()

@@ -592,7 +592,7 @@ LEAD_SOURCES: List[Dict[str, Any]] = [
 # `pill` = warna lencana layar; `asks_order` = layar menanyakan pesanan yang dihasilkan.
 VISIT_OUTCOMES: List[Dict[str, Any]] = [
     {"value": "order", "label": "Pesanan", "tone": "success", "asks_order": True},
-    {"value": "followup", "label": "Perlu ditindaklanjuti", "tone": "info"},
+    {"value": "followup", "label": "Perlu ditindaklanjuti", "tone": "info", "lama": ["follow_up"]},
     {"value": "no_order", "label": "Tanpa pesanan", "tone": "danger"},
     {"value": "other", "label": "Lainnya", "tone": "neutral"},
 ]
@@ -855,9 +855,16 @@ def is_valid(name: str, value: Any) -> bool:
     return str(value or "") in values_of(name)
 
 
+def kanon(name: str, value: Any) -> str:
+    """Kode baku sebuah nilai: ejaan lama yang tersimpan (`lama` di butir enum) → kode sekarang; asing → apa adanya."""
+    v = str(value or "")
+    return next((x["value"] for x in enum_items(name) if v in (x.get("lama") or ())), v)
+
+
 def label_of(name: str, value: Any) -> str:
+    kode = kanon(name, value)
     for item in enum_items(name):
-        if item["value"] == value:
+        if item["value"] == kode:
             return item["label"]
     return str(value or "")
 

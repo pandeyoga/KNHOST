@@ -14,7 +14,7 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, current_user, audit
 from core_utils import new_id, now_iso, safe_doc
-from domain_registry import is_valid
+from domain_registry import is_valid, kanon
 from entity_scope import entity_ctx, resolve_list_scope
 from pagination import is_paged, get_page_params, fetch_page, envelope
 from schemas_hr_tracking import PositionInput, VisitCheckIn, VisitCheckOut
@@ -227,7 +227,7 @@ async def visit_check_in(payload: VisitCheckIn, request: Request) -> Dict[str, A
 async def _hasil_kunjungan(request: Request, visit: Dict[str, Any], payload: VisitCheckOut) -> Dict[str, Any]:
     """G1-C — hasil kunjungan yang disimpan. Pesanan dikenali dari id atau nomornya, harus milik sales itu dan milik
     pelanggan yang dikunjungi; belum ada pesanannya → boleh kosong."""
-    outcome = payload.outcome or "other"
+    outcome = kanon("visit_outcome", payload.outcome) or "other"
     if not is_valid("visit_outcome", outcome):
         raise HTTPException(status_code=400, detail="Hasil kunjungan tidak dikenal. Pilih dari daftar.")
     kosong = {"outcome": outcome, "linked_so_id": "", "linked_so_number": ""}

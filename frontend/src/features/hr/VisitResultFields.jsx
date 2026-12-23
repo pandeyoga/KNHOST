@@ -22,7 +22,7 @@ export const isiHasil = (v, items) => ({
 
 export function VisitOutcomePill({ visit }) {
   const { items } = useDomainEnums();
-  const hit = items("visit_outcome").find((x) => x.value === visit.outcome);
+  const hit = items("visit_outcome").find((x) => x.value === visit.outcome || x.lama?.includes(visit.outcome));
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <StatusBadge tone={hit?.tone || "neutral"} label={hit?.label || visit.outcome || "—"} />

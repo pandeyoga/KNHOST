@@ -93,3 +93,9 @@ async def test_label_kode_di_berkas_memakai_bahasa_layar(klien, db, data):
                          filter={"op": "and", "items": [{"field": "employee_name", "cmp": "eq", "value": "Uji Hasil"}]})
     assert r.status_code == 200, r.text
     assert r.json()["rows"][0]["outcome"] == "Perlu ditindaklanjuti"
+    # catatan lama menulis kode yang sama dengan garis bawah: tetap terbaca di berkas dan ikut tersaring lewat labelnya
+    await db.hr_visits.update_one({"id": "g1c_hv"}, {"$set": {"outcome": "follow_up"}})
+    r = await _pratinjau(klien, data["adm"], dataset="hr_visits", columns=["outcome"], filter={"op": "and", "items": [
+        {"field": "employee_name", "cmp": "eq", "value": "Uji Hasil"},
+        {"field": "outcome", "cmp": "eq", "value": "Perlu ditindaklanjuti"}]})
+    assert [x["outcome"] for x in r.json()["rows"]] == ["Perlu ditindaklanjuti"], r.text
