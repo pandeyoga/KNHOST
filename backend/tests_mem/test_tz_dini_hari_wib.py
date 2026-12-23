@@ -15,6 +15,7 @@ import uuid
 
 import pytest
 
+from pembantu import awal_bulan_mendatang
 from services import book_date
 
 pytestmark = pytest.mark.anyio
@@ -291,9 +292,7 @@ async def test_TZ17_pengaturan_terjadwal_berlaku_jam_wib(aplikasi):
     from services import config_resolver as cr
     kunci = "payment.plan_tolerance_rupiah"
     lama = (await cr.resolve(kunci, {}))["value"]
-    hari = _dt.date.fromisoformat(book_date.tanggal_buku()).replace(day=1)
-    for _ in range(2):
-        hari = (hari + _dt.timedelta(days=32)).replace(day=1)
+    hari = awal_bulan_mendatang()
     tengah_malam = _dt.datetime(hari.year, hari.month, hari.day, tzinfo=book_date.WIB)
     menit = _dt.timedelta(minutes=1)
     await cr.set_value(kunci, 4321, actor="Uji", reason="uji TZ17", effective_from=f"{hari.isoformat()}T00:00")

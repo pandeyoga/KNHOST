@@ -59,6 +59,7 @@ Nama dan tanda tangan ini mengikat semua unit blueprint; mengubahnya = koreksi b
 | `buka_periode(closing_id)` | `closing_service.reopen_period` |
 | `nonaktifkan_akun(entity_id, kode)`, `aktifkan_akun(entity_id, kode)` | `gl_service.update_account` per PT |
 | `hari_ini_tetap(tanggal, jam=10)` | Pengelola konteks: "hari ini" (tanggal buku WIB, `services.book_date._sekarang`) dibekukan pada `TTTT-BB-HH` pukul `jam` WIB. Dipakai lewat fixture `scope="module", autouse=True` di modul yang tanggalnya tertulis mati |
+| `awal_bulan_mendatang(n=2)` | `date` tanggal 1, `n` bulan sesudah bulan ini (WIB); untuk jadwal "berlaku sejak" yang harus belum tiba |
 | `pt_uji(kode)` | PT `ent_uji_<kode kecil>` + bagan akun baku; aman diulang |
 | `jurnal(entity_id, tanggal, baris, ket, source_id)` | `gl_service._insert_entry`, `source_type="uji"`, `baris` = `[(kode, debit, kredit), …]` |
 | `saldo_akun(kode, entity_id, per="")` | Saldo buku besar akun untuk PT itu |

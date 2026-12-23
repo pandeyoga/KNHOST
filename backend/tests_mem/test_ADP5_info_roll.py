@@ -4,6 +4,7 @@
     python -m pytest backend/tests_mem/test_ADP5_info_roll.py -n 0 -q
 """
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 import pytest
@@ -264,9 +265,11 @@ async def test_mutasi_terbaru_yang_dipakai(db, monkeypatch):
     from services import roll_timeline_service as rts
     monkeypatch.setattr(rts, "MUTASI_MAKS", 3)
     roll = await _roll(db)
+    kini = datetime.now(timezone.utc)   # keenamnya harus sesudah mutasi masuk roll itu sendiri (bertanggal sekarang)
     await db.inventory_movements.insert_many([
         {"id": _id("mov"), "movement_type": "hold", "quantity": 0, "roll_id": roll["id"], "product_id": roll["product_id"],
-         "owner_entity_id": KSC, "reason": f"ke-{i}", "timestamp": f"2027-01-0{i}T01:00:00+00:00"} for i in range(1, 7)])
+         "owner_entity_id": KSC, "reason": f"ke-{i}", "timestamp": (kini + timedelta(days=i)).isoformat()}
+        for i in range(1, 7)])
     catatan = [e["note"] for e in (await _info(roll["id"]))["events"] if e["kind"] == "movement"]
     assert catatan == ["ke-4", "ke-5", "ke-6"], catatan
 

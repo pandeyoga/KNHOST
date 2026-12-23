@@ -35,6 +35,15 @@ def hari_ini_tetap(tanggal: str, jam: int = 10) -> Iterator[_dt.datetime]:
         book_date._sekarang = asli
 
 
+def awal_bulan_mendatang(n: int = 2) -> _dt.date:
+    """Tanggal 1, `n` bulan sesudah bulan ini (WIB) — untuk jadwal "berlaku sejak" yang harus BELUM tiba saat uji berjalan."""
+    from services.book_date import tanggal_buku
+    bulan = _dt.date.fromisoformat(tanggal_buku()).replace(day=1)
+    for _ in range(n):
+        bulan = (bulan + _dt.timedelta(days=32)).replace(day=1)
+    return bulan
+
+
 def alasan_xfail_sah(reason: str) -> bool:
     """Tanda `xfail` wajib beralasan "<ID temuan> — <kalimat>" (mis. "GL-01 — dibalik dua kali")."""
     return bool(_RX_XFAIL.match(reason or ""))
