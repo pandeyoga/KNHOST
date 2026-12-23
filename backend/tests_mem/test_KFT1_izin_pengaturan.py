@@ -295,6 +295,10 @@ RQC_KUNCI = 3
 # titik aksi itu (posting BKL) → kuncinya aktif dan bisa diubah pemegang `settings.manage` (U02).
 ADP_KUNCI = 2
 ADP_KUNCI_KONTROL = 1
+# G1-D — `allocation.city_fallback_order` (urutan kota pengambilan stok, dulu konstanta kode), berizin `settings.manage`;
+# `allocation.mode` dan `allocation.priority_order` ditandai tidak dipakai (mesin alokasi tidak pernah membacanya).
+GB1D_KUNCI = 1
+GB1D_TIDAK_DIPAKAI = 2
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -339,7 +343,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + KB22_KUNCI_KONTROL + KB31_KUNCI + KB33_KUNCI_KONTROL + KB43_KUNCI_KONTROL + G2C1_KUNCI_KONTROL + G2A_KUNCI \
         + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL + G4E_KUNCI + G4B_KUNCI_KONTROL + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
-        + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL
+        + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -387,7 +391,8 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + BSK1_KUNCI + BSK8_KUNCI + BSK10_KUNCI_KONTROL \
         + GRGBSK_FIX_KUNCI \
         + RQC_KUNCI \
-        + ADP_KUNCI + ADP_KUNCI_KONTROL
+        + ADP_KUNCI + ADP_KUNCI_KONTROL \
+        + GB1D_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

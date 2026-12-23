@@ -19,7 +19,6 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
 from core_utils import now_iso, new_id, to_cents, DEFAULT_ENTITY_ID
-from schemas import WAREHOUSE_PRIORITY
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 logger = logging.getLogger(__name__)
@@ -1020,7 +1019,11 @@ async def _available_rolls_for_order(product_id: str, owner_entity_id: str, orde
     roll yang di-earmark untuk order/customer ini tetap masuk (diprioritaskan planner)."""
     # FIX-3b (B2b FLW-OUT-3, keputusan K-B2b-07) — Gedung Retur (peran `return`: tempat inspeksi/penampungan retur &
     # grade B/BS/C) DIKECUALIKAN dari alokasi otomatis SO; roll di sana tetap bisa dipilih manual (Pilih/Ganti Roll).
+    # G1-D (SO-01) — gudang nonaktif / data uji juga dikecualikan: layar pemenuhan menghitungnya 0 (`stock_figures`), jadi
+    # alokasi tidak boleh diam-diam mengambil kain dari sana.
+    from services.stock_figures import warehouse_map
     ret_wh = [w["id"] async for w in db.warehouses.find({"roles": "return"}, {"_id": 0, "id": 1})]
+    ret_wh = sorted({*ret_wh, *(wid for wid, w in (await warehouse_map()).items() if not w["counted"])})
     rolls = await db.inventory_rolls.find(
         {"product_id": product_id, "owner_entity_id": owner_entity_id, "status": "available",
          "active_movement": None,  # G3 D4-PA-01 — roll yang diklaim PA tidak boleh diambil SO
@@ -1048,24 +1051,48 @@ async def _available_rolls_for_order(product_id: str, owner_entity_id: str, orde
     return out
 
 
-async def _order_site(order_id: str) -> str:
-    """Lokasi pemenuhan SO (diisi POS/akun, P8) — dipakai peringkat gudang alokasi."""
-    if not order_id:
-        return ""
-    o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "fulfillment_site_id": 1})
-    return (o or {}).get("fulfillment_site_id") or ""
+async def _lengkapi_lokasi(policy: Optional[Dict[str, Any]], order_id: str, owner_entity_id: str) -> Dict[str, Any]:
+    """Kebijakan alokasi + konteks lokasi: `_site_id` (lokasi pesanan, P8), `_kota` (kota pilihan sales, G1-D; pesanan
+    lama = kota lokasinya), `_cadangan` (urutan kota cadangan PT dari pengaturan)."""
+    from services import kota as _kota
+    pol = {**DEFAULT_ALLOCATION_POLICY, **(policy or {})}
+    if order_id and not (pol.get("_site_id") or pol.get("_kota")):
+        o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "fulfillment_site_id": 1,
+                                                              "fulfillment_city": 1}) or {}
+        pol["_site_id"], pol["_kota"] = o.get("fulfillment_site_id") or "", o.get("fulfillment_city") or ""
+    if pol.get("_site_id") and not pol.get("_kota"):
+        pol["_kota"] = await _kota.kota_dari_lokasi(pol["_site_id"])
+    if pol.get("_cadangan") is None:
+        pol["_cadangan"] = await _kota.baris_cadangan(owner_entity_id)
+    return pol
 
 
-def _wh_rank_factory(warehouses: Dict[str, Any], city: str, site_id: str = ""):
-    """Peringkat gudang untuk alokasi. UAT 24 Okt (P9.6, keputusan pemilik): LOKASI pesanan dulu
-    (`fulfillment_site_id`), baru urutan kota pelanggan (perilaku lama) untuk gudang di luar lokasi itu."""
-    priority = WAREHOUSE_PRIORITY.get(city, [city, "Jakarta", "Bandung", "Surabaya"])
+async def _gudang_alokasi() -> Dict[str, Dict[str, Any]]:
+    """Gudang master + `_kota` (kota lokasinya) untuk peringkat alokasi."""
+    from services.kota import kota_gudang
+    sites = {s["id"]: s async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1, "city": 1,
+                                                                    "city_code": 1})}
+    whs = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+    for w in whs.values():
+        w["_kota"] = kota_gudang(w, sites)
+    return whs
+
+
+def _wh_rank_factory(warehouses: Dict[str, Any], city: str, site_id: str = "", kota: str = "",
+                     cadangan: Optional[List[Dict[str, Any]]] = None):
+    """Peringkat gudang untuk alokasi. Urutan: lokasi yang sudah ditentukan (`site_id`; P9.6) → SEMUA lokasi di kota
+    pilihan sales (`kota`; G1-D, keputusan pemilik Sales 8) → kota pelanggan → kota cadangannya (pengaturan
+    `allocation.city_fallback_order`). Nama kota dibandingkan lewat `services.kota` ("Kota Bandung" = "Bandung")."""
+    from services import kota as _kota
+    urut = _kota.urutan_cadangan(city, cadangan if cadangan is not None else _kota.baris_cadangan_bawaan())
+    pilihan = _kota.kunci_kota(kota)
+    priority = list(dict.fromkeys(([pilihan] if pilihan else []) + urut))
 
     def rank(wid: str) -> int:
         w = warehouses.get(wid, {})
         if site_id and w.get("site_id") == site_id:
             return 0
-        c = w.get("city", "")
+        c = _kota.kota_gudang(w)
         return (priority.index(c) + 1) if c in priority else 99
     return rank
 
@@ -1128,7 +1155,8 @@ def _build_allocation_plan(rolls: List[Dict[str, Any]], quantity: float, city: s
     lot_selection = policy.get("lot_selection", default_of("allocation.lot_selection"))
     location_pref = policy.get("location_pref", "single_warehouse")
     dye_strict = bool(policy.get("dye_lot_strict", False))
-    wh_rank = _wh_rank_factory(warehouses, city, policy.get("_site_id", ""))
+    wh_rank = _wh_rank_factory(warehouses, city, policy.get("_site_id", ""), policy.get("_kota", ""),
+                               policy.get("_cadangan"))
 
     # P0-4 — bila dye_lot_strict: kelompokkan per DYE LOT aktual (tekstil) & paksa
     # lot tunggal (strict_single). Default: kelompokkan per `lot` generik (perilaku lama).
@@ -1222,11 +1250,11 @@ async def preview_line_allocation(product_id: str, quantity: float, city: str,
                                   order_id: str = "", customer_id: str = "",
                                   required_grade: str = "") -> Dict[str, Any]:   # BSK — "BS" = Pesanan BS
     """READ-ONLY: rencana alokasi 1 baris (tanpa reservasi) — untuk preview & konfirmasi mixed-lot."""
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+    warehouses = await _gudang_alokasi()
     rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
     from services import bs_penjualan as _bsp   # BSK — kolam sama dengan alokasi: roll BS hanya untuk Pesanan BS
     rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)
-    pol = {**DEFAULT_ALLOCATION_POLICY, **(policy or {}), "_site_id": (policy or {}).get("_site_id") or await _order_site(order_id)}
+    pol = await _lengkapi_lokasi(policy, order_id, owner_entity_id)
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol, order_id)
     return {
         "product_id": product_id,
@@ -1297,8 +1325,8 @@ async def allocate_and_reserve_rolls(
       - `allow_partial=False` (default): bila stok < quantity → 409.
       - `allow_partial=True`: reservasi hanya sebesar stok TERSEDIA; sisa = backorder.
     """
-    pol = {**DEFAULT_ALLOCATION_POLICY, **(policy or {}), "_site_id": (policy or {}).get("_site_id") or await _order_site(order_id)}
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+    pol = await _lengkapi_lokasi(policy, order_id, owner_entity_id)
+    warehouses = await _gudang_alokasi()
 
     rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
     from services import bs_penjualan as _bsp   # BSK — roll grade BS hanya untuk Pesanan BS (R8), dan sebaliknya

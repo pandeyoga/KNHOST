@@ -638,14 +638,6 @@ class BarcodeGenerate(BaseModel):
     label_size: str = "80x50mm"
 
 
-WAREHOUSE_PRIORITY = {
-    "Jakarta": ["Jakarta", "Bandung", "Surabaya"],
-    "Bandung": ["Bandung", "Jakarta", "Surabaya"],
-    "Surabaya": ["Surabaya", "Bandung", "Jakarta"],
-    "Denpasar": ["Surabaya", "Jakarta", "Bandung"],
-}
-
-
 # ─── Transfer Schemas ────────────────────────────────────────────────────────
 
 class TransferItem(BaseModel):
