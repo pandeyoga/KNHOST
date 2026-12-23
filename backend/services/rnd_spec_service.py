@@ -105,6 +105,21 @@ async def _color_snapshot(color: Dict[str, Any]) -> Dict[str, str]:
             "name": row.get("name", ""), "hex": row.get("hex", ""), "pantone_code": _flow.pantone_of(row)}
 
 
+async def warna_diubah(kirim: Dict[str, Any], kini: Dict[str, Any]) -> Dict[str, Any]:
+    """G1-H (X1-06) — warna target yang diubah pada permintaan/spesifikasi. Pantone warna Pustaka milik Pustaka Warna: kode
+    yang diketik di sini ditolak dengan petunjuk (dulu diterima tanpa berbekas). Warna baru tetap diisi di sini."""
+    kirim, kini = dict(kirim or {}), kini or {}
+    ketik = " ".join(str(kirim.get("pantone_code") or "").upper().split())
+    if ketik and not any(kirim.get(k) for k in ("color_id", "code", "name", "hex")):
+        kirim = {**kini, "pantone_code": ketik}   # hanya Pantone yang dikirim → warnanya tetap
+    snap = await _color_snapshot(kirim)
+    tersimpan = kini.get("pantone_code") if kini.get("color_id") == snap["color_id"] else ""
+    if snap["color_id"] and ketik and ketik not in (snap["pantone_code"], tersimpan):
+        raise RndError(f"Kode Pantone warna {snap['code']} · {snap['name']} diubah di Pustaka Warna (Produk & Harga → Pustaka "
+                       "Warna), bukan di sini.")
+    return snap
+
+
 async def _design_snapshot(design_id: str, version: int = 0) -> Dict[str, Any]:
     if not design_id:
         return {"design_id": "", "design_code": "", "design_title": "", "design_version": 0}
@@ -348,7 +363,7 @@ async def patch_spec(spec_id: str, payload: Dict[str, Any], actor: str = "") -> 
         merged = {**(cur.get("target") or {}), **(payload["target"] or {})}
         data["target"] = _clean_target(merged)
     if payload.get("color_target") is not None:
-        data["color_target"] = await _color_snapshot(payload["color_target"])
+        data["color_target"] = await warna_diubah(payload["color_target"], cur.get("color_target"))
         await _assert_color_lock(data["color_target"], cur.get("exclusive_customer_id") or "")
     if payload.get("design_id") is not None:
         data.update(await _design_snapshot(payload["design_id"],

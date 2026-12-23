@@ -780,7 +780,7 @@ async def patch_sample(sample_id: str, payload: Dict[str, Any], actor: str = "")
     if payload.get("qty_requested") is not None:
         data["qty_requested"] = parse_decimal(payload["qty_requested"])
     if payload.get("color_target") is not None:
-        data["color_target"] = await specs._color_snapshot(payload["color_target"])  # noqa: SLF001
+        data["color_target"] = await specs.warna_diubah(payload["color_target"], cur.get("color_target"))
     if payload.get("design_id") is not None:
         data.update(await specs._design_snapshot(  # noqa: SLF001
             payload["design_id"], int(payload.get("design_version") or 0)))
