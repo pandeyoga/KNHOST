@@ -1,0 +1,16 @@
+# Papan kerja rencana besar
+
+Status: `antre` → `jalan` → `ditinjau` → `tergabung` (sudah di cabang kerja, uji terarah hijau) → `terbukti` (alur nyata dijalankan dan difoto).
+Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_review`.
+
+| Unit | Gelombang | Isi | Status | Laporan |
+|---|---|---|---|---|
+| G1-A | 1 | Isi pesanan khusus sampai utuh ke Desain, R&D, sample, PO | jalan | |
+| G1-B | 1, 3 | Printer bebas gudang, cetak ulang per barang | jalan | |
+| G1-C | 1 | Prospek, belum lunas, hasil kunjungan, unduhan sales | jalan | |
+| G1-D | 1, 2 | Stok per kota, aturan lot di semua jalur, pemenuhan jujur | jalan | |
+| G1-E | 1, 2 | Cakupan data ditegakkan di satu pintu | jalan | |
+| G1-F | 1 | Uang: klaim dokumen bersama, kirim ulang aman | jalan | |
+| G1-G | 1 | Cetakan, retur beli, umpan balik desain, skrip luar | jalan | |
+| U1 | 2 | Komponen tampilan baku komputer dan HP | jalan | |
+| X1 | — | Pemeriksaan bagian yang belum pernah diaudit | jalan | |
