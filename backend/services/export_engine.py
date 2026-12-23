@@ -274,6 +274,10 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
     owner = await _owner_clause(ds, user)
     if owner:
         ands.append(owner)
+    from services.pemilik_dokumen import klausa_barang   # G1-C — pagar lini & barang eksklusif = daftar layarnya
+    barang = await klausa_barang(ds["collection"], user)
+    if barang:
+        ands.append(barang)
     dkey = spec.get("date_field")
     date_label = ""
     if dkey and (spec.get("date_from") or spec.get("date_to")):

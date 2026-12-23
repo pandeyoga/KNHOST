@@ -143,3 +143,29 @@ async def test_dataset_yang_lupa_ditolak_untuk_cakupan_terbatas(d):
         await eng._owner_clause(palsu, d["ani"])
     assert e.value.status_code == 403
     assert await eng._owner_clause(palsu, {"id": "adm", "role": "admin"}) is None
+
+
+async def test_unduhan_barang_memakai_pagar_eksklusif_dan_lini(klien, sesi, db, akun, d):
+    """PS-20 / FASE L — daftar Barang menyembunyikan barang eksklusif sales lain dan lini di luar tugas; unduhan sama."""
+    ani, budi = d["ani"], d["budi"]
+    await db.products.insert_many([
+        {"id": "g1c_p_umum", "sku": "G1C-UMUM", "name": "Umum", "status": "active", "line_code": "woven", "created_at": T},
+        {"id": "g1c_p_budi", "sku": "G1C-EKS-BUDI", "name": "Eksklusif", "status": "active", "created_at": T,
+         "exclusivity": "sales_tertentu", "owner_sales_ids": [budi["id"]]},
+        {"id": "g1c_p_grey", "sku": "G1C-GREY", "name": "Bahan", "status": "active", "stage": "grey", "created_at": T},
+        {"id": "g1c_p_print", "sku": "G1C-PRINT", "name": "Print", "status": "active", "line_code": "printing",
+         "created_at": T}])
+    milik = {"G1C-UMUM", "G1C-EKS-BUDI", "G1C-GREY", "G1C-PRINT"}
+
+    async def unduh(u):
+        r = await klien.post("/api/export-center/preview", headers=await sesi(u), json={
+            "dataset": "products", "columns": ["sku"], "limit": 200, "filter": {"field": "sku", "cmp": "starts", "value": "G1C-"}})
+        assert r.status_code == 200, r.text
+        return {x["sku"] for x in r.json()["rows"]} & milik
+    assert await unduh(ani) == {"G1C-UMUM", "G1C-PRINT"}
+    assert await unduh(budi) == {"G1C-UMUM", "G1C-PRINT", "G1C-EKS-BUDI"}
+    await db.users.update_one({"id": ani["id"]}, {"$set": {"allowed_line_codes": ["woven"]}})
+    try:
+        assert await unduh(ani) == {"G1C-UMUM"}
+    finally:
+        await db.users.update_one({"id": ani["id"]}, {"$unset": {"allowed_line_codes": ""}})

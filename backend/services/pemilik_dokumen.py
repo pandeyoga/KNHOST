@@ -135,3 +135,26 @@ async def klausa_dataset(ds: Dict[str, Any], actor: Optional[Dict[str, Any]]) ->
     if perlu_pemilik(ds) and not aturan_dataset(ds):
         raise LookupError(ds.get("id") or "")
     return None
+
+
+# ─── Lini & barang eksklusif ────────────────────────────────────────────────────────────────────────────────────────
+#: koleksi → kolom lini yang dipakai pagar `line_scope` DAFTARNYA (dokumen tanpa lini tetap terlihat).
+LINI: Dict[str, str] = {
+    **{k: "line_codes" for k in ("sales_orders", "sales_returns", "purchase_orders", "purchase_requisitions",
+                                 "purchase_returns", "warehouse_transfers")},
+    **{k: "line_code" for k in ("products", "product_templates", "inventory_rolls", "inventory_lots", "wms_tasks",
+                                "inspections", "makloon_orders", "design_requests", "design_gallery", "md_specs",
+                                "md_samples")},
+}
+#: Katalog: barang eksklusif sales lain dan tahap bahan yang tidak dijual tidak tampil bagi Sales (PS-20, IMP-12).
+KATALOG = ("products", "product_templates")
+
+
+async def klausa_barang(koleksi: str, actor: Optional[Dict[str, Any]]) -> Klausa:
+    """Pagar lini akun + barang eksklusif yang sama dengan daftar layarnya; `{}` = tidak dibatasi."""
+    from services import line_scope, product_exclusivity
+    q: Klausa = {}
+    if koleksi in KATALOG:
+        await product_exclusivity.refresh_hidden_stages()
+        q = product_exclusivity.visibility_query(actor)
+    return line_scope.narrow(q, actor, field=LINI[koleksi]) if koleksi in LINI else q
