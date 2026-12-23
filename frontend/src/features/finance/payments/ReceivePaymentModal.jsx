@@ -408,6 +408,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
         const r = await offlinePost(`${API}/ar-receipts`, body,
           { idempotencyKey: intent.keyFor(body), label: `Kwitansi ${customerName} ${formatCurrency(totalFunds)}` });
         if (r.queued) {
+          intent.done();   // kuncinya kini milik antrean HP
           onDone?.("Offline — kwitansi tersimpan di HP, dikirim saat sinyal kembali (tanpa dobel).", null);
           return;
         }

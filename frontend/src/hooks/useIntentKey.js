@@ -1,18 +1,33 @@
 import { useRef } from "react";
+import { belumPasti, kunciBaru, kunciTertahan, lepasKunci, tahanKunci } from "../utils/intentKeys";
 
-/** Satu niat = satu Idempotency-Key. Kirim ulang isi sama (jaringan putus) memakai kunci sama; sukses, isi berubah,
- *  atau server sudah menjawab 4xx (keputusan bisnis) → kunci baru supaya percobaan berikutnya tidak membaca jawaban basi. */
+/**
+ * Satu niat = satu Idempotency-Key. Isi sama → kunci sama sampai server memberi jawaban pasti (berhasil / ditolak karena
+ * isinya). Jaringan putus, server galat, atau "masih diproses" (409 sementara) BUKAN jawaban pasti: kuncinya ditahan, juga
+ * kalau form ditutup lalu dibuka lagi (`utils/intentKeys.js`). Isi berubah → kunci baru.
+ *
+ * `send(payload, fn)` mengurus semuanya. Pemakai `keyFor` langsung wajib memanggil `settle()` (berhasil) atau `settle(e)`.
+ */
 export default function useIntentKey(prefix = "ik") {
   const ref = useRef({ body: null, key: "" });
   const keyFor = (payload) => {
     const body = JSON.stringify(payload);
-    if (ref.current.body !== body) ref.current = { body, key: `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}` };
+    if (ref.current.body !== body) ref.current = { body, key: kunciTertahan(prefix, body) || kunciBaru(prefix) };
     return ref.current.key;
   };
-  const done = () => { ref.current = { body: null, key: "" }; };
-  const send = async (payload, fn) => {
-    try { const r = await fn(keyFor(payload)); done(); return r; }
-    catch (e) { if (e?.response && e.response.status < 500) done(); throw e; }
+  const buang = ({ body, key }) => {
+    lepasKunci(prefix, body);
+    if (ref.current.key === key) ref.current = { body: null, key: "" };
   };
-  return { keyFor, done, send };
+  const done = () => buang(ref.current);
+  const putuskan = (niat, e) => { if (e !== undefined && belumPasti(e)) tahanKunci(prefix, niat.body, niat.key); else buang(niat); };
+  const settle = (e) => putuskan(ref.current, e);
+  const send = async (payload, fn) => {
+    keyFor(payload);
+    const niat = ref.current;
+    tahanKunci(prefix, niat.body, niat.key);   // sebelum dikirim: halaman yang dimuat ulang di tengah jalan pun aman
+    try { const r = await fn(niat.key); putuskan(niat); return r; }
+    catch (e) { putuskan(niat, e ?? null); throw e; }
+  };
+  return { keyFor, done, settle, send };
 }

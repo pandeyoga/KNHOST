@@ -7,6 +7,7 @@ user_id sesi sah+entitas; payload berbeda dengan kunci sama → 409 (GN-01). Rek
 import hashlib
 import re
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
@@ -22,10 +23,17 @@ HEADER = "idempotency-key"
 # diproses") membawa header ini dan TIDAK disimpan, supaya kirim ulang dengan kunci sama benar-benar dijalankan lagi.
 RETRY_HEADER = "x-idempotency-retry"
 TTL_DAYS = 7
+# G1-F (UANG-02) — "sedang diproses permintaan lain" (`atomic_claim.claim`) juga keadaan sementara: jangan jadi jawaban final.
+KODE_SEMENTARA = frozenset({"SAGA_IN_PROGRESS"})
+# G1-F (UANG-02) — permintaan yang belum selesai selama ini dianggap terputus (proses mati di tengah). Kirim ulang pertama
+# diminta memeriksa datanya dulu, kirim ulang berikutnya dijalankan. Tanpa ini kuncinya terkunci sampai 7 hari.
+PUTUS_MENIT = 10
 IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/rfid/lookup", "/api/rfid/roll-scans", "/api/rfid/print-jobs",
                        "/api/hr/visits", "/api/sales-orders", "/api/price-approvals",
                        "/api/ar-receipts", "/api/sales-returns", "/api/special-orders",
+                       # G1-F (UANG-04) — prospek juga lewat antrean HP: kirim ulang = satu prospek.
+                       "/api/crm/leads",
                        "/api/marketing/campaigns/", "/api/goods-receipts/",
                        # PK-05 (SL-02) — bayar hutang: kirim ulang tidak boleh menggandakan kas keluar.
                        "/api/vendor-bills/", "/api/contra-bons/", "/api/ap-payments/",
@@ -129,6 +137,33 @@ async def _session_user_id(request: Request) -> str:
     return sess.get("user_id") or ""
 
 
+def _sementara(code: str, message: str) -> JSONResponse:
+    """409 yang BUKAN keputusan: layar menahan kuncinya dan mencoba lagi (`frontend/src/utils/intentKeys.js`)."""
+    return JSONResponse(status_code=409, content={"detail": {"code": code, "message": message}},
+                        headers={RETRY_HEADER: "true", "Retry-After": "2"})
+
+
+async def _ambil_alih(doc_id: str, jalan: str, now: datetime) -> str:
+    """Kunci yang belum selesai: "jalan" (masih diproses) · "putus" (baru ditandai terputus) · "ambil" (boleh dijalankan
+    ulang; tepat satu pemanggil). Semua perpindahan bersyarat keadaan lama."""
+    batas = now + timedelta(days=TTL_DAYS) - timedelta(minutes=PUTUS_MENIT)
+    if await db.idempotency_keys.find_one_and_update(
+            {"_id": doc_id, "status": "stale"},
+            {"$set": {"status": "in_progress", "jalan": jalan, "created_at": now_iso(),
+                      "expires_at": now + timedelta(days=TTL_DAYS)}}):
+        return "ambil"
+    if await db.idempotency_keys.find_one_and_update(
+            {"_id": doc_id, "status": "in_progress", "expires_at": {"$lte": batas}},
+            {"$set": {"status": "stale", "stale_at": now_iso()}}):
+        return "putus"
+    return "jalan"
+
+
+def _kode(parsed: Any) -> str:
+    d = parsed.get("detail") if isinstance(parsed, dict) else None
+    return str(d.get("code") or "") if isinstance(d, dict) else ""
+
+
 class IdempotencyMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         key = request.headers.get(HEADER, "").strip()
@@ -152,9 +187,10 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             request.url.query.encode() + b"\n" + body_bytes).hexdigest()
         doc_id = f"{key}|{request.method}|{request.url.path}|{user_id}|{entity}"
         now = datetime.now(timezone.utc)
+        jalan = uuid.uuid4().hex   # tanda jalannya permintaan ini: yang terlambat selesai tidak menimpa pengambil alih
         try:
             await db.idempotency_keys.insert_one({
-                "_id": doc_id, "key": key, "path": request.url.path, "status": "in_progress",
+                "_id": doc_id, "key": key, "path": request.url.path, "status": "in_progress", "jalan": jalan,
                 "user_id": user_id, "entity": entity, "payload_hash": payload_hash,
                 "created_at": now_iso(), "expires_at": now + timedelta(days=TTL_DAYS)})
         except Exception:
@@ -162,18 +198,24 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             if existing and existing.get("payload_hash") not in (None, payload_hash):
                 return JSONResponse(status_code=409, content={"detail": {
                     "code": "IDEMPOTENCY_KEY_REUSED",
-                    "message": "Kunci idempotensi sudah dipakai untuk isi permintaan yang berbeda."}})
+                    "message": "Pengiriman sebelumnya memakai isian yang berbeda. Periksa dulu apakah datanya sudah tercatat, "
+                               "lalu kirim lagi."}})
             if existing and existing.get("status") == "done":
                 resp = JSONResponse(status_code=existing["code"], content=existing["body"])
                 resp.headers["X-Idempotent-Replay"] = "true"
                 return resp
-            return JSONResponse(status_code=409, content={"detail": {
-                "code": "IDEMPOTENT_IN_PROGRESS",
-                "message": "Permintaan dengan kunci yang sama masih diproses. Tunggu sebentar."}})
+            keadaan = await _ambil_alih(doc_id, jalan, now) if existing else "jalan"
+            if keadaan == "putus":
+                return _sementara("IDEMPOTENT_STALE", "Pengiriman sebelumnya terputus di tengah jalan. Periksa dulu apakah "
+                                  "datanya sudah tercatat. Kalau belum, kirim sekali lagi.")
+            if keadaan != "ambil":
+                return _sementara("IDEMPOTENT_IN_PROGRESS", "Pengiriman sebelumnya masih diproses. Tunggu sebentar lalu "
+                                  "coba lagi — tidak akan tercatat dua kali.")
+        milik = {"_id": doc_id, "jalan": jalan}
         try:
             response = await call_next(request)
         except Exception:
-            await db.idempotency_keys.delete_one({"_id": doc_id})
+            await db.idempotency_keys.delete_one(milik)
             raise
         body = b""
         async for chunk in response.body_iterator:
@@ -183,13 +225,15 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             parsed = json.loads(body.decode() or "null")
         except Exception:
             parsed = None
-        retry = (response.headers.get(RETRY_HEADER) or "").lower() == "true"
+        retry = (response.headers.get(RETRY_HEADER) or "").lower() == "true" or _kode(parsed) in KODE_SEMENTARA
         if parsed is not None and response.status_code < 500 and not retry:
-            await db.idempotency_keys.update_one({"_id": doc_id}, {"$set": {
+            await db.idempotency_keys.update_one(milik, {"$set": {
                 "status": "done", "code": response.status_code, "body": parsed, "done_at": now_iso()}})
         else:
-            await db.idempotency_keys.delete_one({"_id": doc_id})   # 5xx/non-JSON/sementara: biarkan klien coba lagi
+            await db.idempotency_keys.delete_one(milik)   # 5xx/non-JSON/sementara: biarkan klien coba lagi
         headers: Dict[str, str] = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
+        if retry:
+            headers[RETRY_HEADER] = "true"   # layar menahan kuncinya (lihat `belumPasti` di intentKeys.js)
         return Response(content=body, status_code=response.status_code, headers=headers,
                         media_type=response.media_type)
 
