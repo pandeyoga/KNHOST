@@ -11,6 +11,7 @@ import PaymentBadge from "../../components/PaymentBadge";
 import EntityBadge from "../../components/EntityBadge";
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { formatQtyByUnit } from "../../utils/qtyByUnit";
+import { subStatusLabel } from "../../utils/soStatus";
 import { sumRolls } from "../../utils/qtyDualCsv";
 import { hasPartialBackorder, visibleSubs } from "./soStatusView";
 
@@ -69,7 +70,7 @@ export function orderColumns({ semuaPt = false } = {}) {
       <span data-testid={`order-number-${order.id}`} className="font-bold text-kn-action">{order.number}</span>
     ) },
     semuaPt && { key: "entity", header: "PT", mobile: "hidden", render: (order) => <EntityBadge entityId={order.entity_id} /> },
-    { key: "customer", header: "Pelanggan", mobile: "title", value: (order) => order.customer_name,
+    { key: "customer", header: "Pelanggan", mobile: "title", lebar: 220, value: (order) => order.customer_name,
       render: (order) => (
         <span data-testid={`order-customer-${order.id}`} title={order.customer_name}>
           {order.customer_name}
@@ -96,14 +97,16 @@ export function orderColumns({ semuaPt = false } = {}) {
       <span className="text-kn-text-2" data-testid={`order-date-${order.id}`}>{tglPendek(order.created_at)}</span>
     ) },
     // R5 — Backorder = status Menunggu stok; sisa pendingan di tahap lain = "Sebagian menunggu stok" (dari alasan tahap).
-    { key: "stage", header: "Tahap", mobile: "badge", className: "rt-lebar", render: (order) => (
-      <span className="inline-flex items-center gap-2 whitespace-nowrap">
-        <StagePill order={order} testId={`order-status-${order.id}`} />
-        <SubStatusChips subs={visibleSubs(order)} testIdPrefix={`order-row-substatus-${order.id}`} className="flex-nowrap" />
-        {hasPartialBackorder(order) && !visibleSubs(order).includes("sebagian_menunggu_stok") && (
-          <span data-testid={`order-partial-stock-chip-${order.id}`} className="text-fs-12 text-kn-warning-text">Sebagian menunggu stok</span>
-        )}
-      </span>
-    ) },
+    { key: "stage", header: "Tahap", mobile: "badge", lebar: 250, render: (order) => {
+      const alasan = visibleSubs(order);
+      const sebagian = hasPartialBackorder(order) && !alasan.includes("sebagian_menunggu_stok");
+      return (
+        <span title={[...alasan.map(subStatusLabel), sebagian && "Sebagian menunggu stok"].filter(Boolean).join(" · ") || undefined}>
+          <StagePill order={order} testId={`order-status-${order.id}`} />
+          <SubStatusChips subs={alasan} testIdPrefix={`order-row-substatus-${order.id}`} sebaris />
+          {sebagian && <span data-testid={`order-partial-stock-chip-${order.id}`} className="ml-1.5 text-fs-12 text-kn-warning-text">Sebagian menunggu stok</span>}
+        </span>
+      );
+    } },
   ];
 }

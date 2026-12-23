@@ -162,7 +162,7 @@ export default function OrdersView({
   const tahapAktif = ORDER_STAGES.find((st) => st.key === stage) || ORDER_STAGES[0];
   // Nilai hanya ditulis bila sama cakupannya dengan daftar (ringkasan server tidak mengikuti kata cari & sub-status).
   const jumlah = cari || subStatus ? `${paged.total} pesanan`
-    : `${countOf(tahapAktif)} pesanan, total termasuk PPN ${formatCurrency(amtOf(tahapAktif.statuses))}`;
+    : <span title="Total termasuk PPN">{countOf(tahapAktif)} pesanan<span className="sr-only">, total termasuk PPN</span>, {formatCurrency(amtOf(tahapAktif.statuses))}</span>;
   const bersihkan = () => { setSearchQuery(""); setStage("all"); setSubStatus(""); };
 
   if (viewMode === "dashboard") {
@@ -179,8 +179,8 @@ export default function OrdersView({
         actions={(
           <>
             <Button icon={BarChart2} onClick={() => setViewMode("dashboard")} testId="tab-dashboard">Analitik</Button>
-            {can(user?.permissions || {}, "order", "create") && canOpen("pos") && (
-              <Button jenis="utama" icon={Plus} onClick={() => go("pos")} testId="orders-new">Buat pesanan</Button>
+            {can(user?.permissions || {}, "order", "create") && canOpen("sales") && (
+              <Button jenis="utama" icon={Plus} onClick={() => go("sales")} testId="orders-new">Buat pesanan</Button>
             )}
           </>
         )}
@@ -191,7 +191,7 @@ export default function OrdersView({
           value={stage} onValueChange={(k) => { setStage(k); setSubStatus(""); }}
           options={ORDER_STAGES.map((st) => ({
             value: st.key,
-            label: `${st.key === "all" ? "Semua tahap" : st.label} (${countOf(st)}) · ${formatCurrency(amtOf(st.statuses))}`,
+            label: st.key === "all" ? "Semua tahap" : `${st.label} (${countOf(st)}) · ${formatCurrency(amtOf(st.statuses))}`,
           }))} />
         {subOptions.length > 0 && (
           <KNSelect data-testid="orders-status-detail" aria-label="Sub-status" className="field w-auto"

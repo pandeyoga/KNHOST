@@ -5,9 +5,10 @@ import { can, roleLabel } from "../../config/roles";
 import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 import { taxBreakdownRows, taxRuleRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
 import { hasPartialBackorder, isBackorderSo, isClosedSo, lotModeLabel, lotSelectionLabel, allocationExplain } from "./soStatusView";
-import { StagePill, StageTimeline } from "../../components/SoStatusBadges";
+import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { QcStatusBadge, soQcStatus } from "../../components/QcStatusBadge";
 import PaymentBadge from "../../components/PaymentBadge";
+import { IconButton } from "../../components/Button";
 import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
 import axios, { API } from "../../services/apiClient";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
@@ -48,11 +49,8 @@ import { CustomerCardLink } from "../finance/cards/partyCards";
 import { useAppNav } from "../../context/AppNavContext";
 import ReleaseToWarehouseDialog from "../sales_admin/ReleaseToWarehouseDialog";
 // F1b — arti `price_source` yang di-snapshot pada baris SO (dari resolver harga).
-const PRICE_SOURCE_BADGE = {
-  special_approval: { label: "Harga khusus", fg: "#6B219A", bg: "#F3E9FA" },
-  customer: { label: "Harga pelanggan", fg: "#0058CC", bg: "#E7F0FF" },
-  entity: { label: "Harga PT", fg: "#1B7F4B", bg: "#E6F6EC" },
-  global: { label: "Harga umum", fg: "#6B6B73", bg: "#F5F5F7" },
+const PRICE_SOURCE_LABEL = {
+  special_approval: "harga khusus", customer: "harga pelanggan", entity: "harga PT", global: "harga umum",
 };
 
 /** TX-T2 — label status faktur pajak (kode mentah tidak tampil). */
@@ -162,55 +160,38 @@ export function OrderDetailPanel({
     <aside data-testid="order-detail-panel" className={embedded ? "self-start" : "section-card self-start"}>
       <div className={embedded ? "flex items-start justify-between gap-2 pb-2" : "section-head"}>
         <div className="min-w-0">
-          {!embedded && <p className="text-[10px] font-bold uppercase tracking-wide text-[#0058CC]">{sel.number}</p>}
-          <div className="my-1"><AskKnButton type="sales_order" id={sel.id} label={sel.number} /></div>
+          {!embedded && <p className="text-fs-13 font-bold text-kn-action">{sel.number}</p>}
           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
             <StagePill order={sel} testId="order-stage-pill" />
+            <SubStatusChips order={sel} testIdPrefix="order-substatus" />
             <PaymentBadge order={sel} showRemaining testId="order-payment-pill" />
             <QcStatusBadge status={soQcStatus(sel)} testId="order-qc-status-badge" />
             {isBackorderSo(sel) && (   /* R5 — Backorder = status Menunggu stok (bukan penanda baris) */
-              <span data-testid="order-backorder-chip" className="rounded bg-[#FFF1EA] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#B23B14]">
+              <span data-testid="order-backorder-chip" className="rounded bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-warning-text">
                 Backorder
               </span>
             )}
             {sel.has_mixed_lot && (
-              <span data-testid="order-mixedlot-chip" className="rounded bg-[#F3E9FA] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#6B219A]">
+              <span data-testid="order-mixedlot-chip" className="rounded bg-kn-neutral-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-text-2">
                 Campur lot
               </span>
             )}
           </div>
         </div>
-        {!embedded && (
-          <button className="icon-button" onClick={onClose} aria-label="Tutup">
-            <XCircle size={14} />
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          <AskKnButton type="sales_order" id={sel.id} label={sel.number} />
+          {!embedded && <IconButton icon={XCircle} label="Tutup" onClick={onClose} />}
+        </div>
       </div>
       <div className={embedded ? "space-y-3" : "section-body space-y-3"}>
-        <DocumentActionsBar docType="sales_order" sourceId={sel.id} entityId={sel.entity_id}
-          number={sel.number} label="Pesanan Penjualan" esignable currentUser={user} onChanged={onRefresh}
-          className="rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2" />
-        {/* Dokumen gudang & penagihan (gap docs) — muncul saat order sudah diproses */}
-        {/* Lapor Bayar (LB-T7) — pesanan disetujui yang ditahan bayar: hanya Faktur Komersial (berinstruksi bayar). */}
-        {printDocsForOrder(sel).length > 0 && (
-          <RelatedDocsPanel
-            title="Cetak Dokumen · Gudang & Penagihan"
-            docs={printDocsForOrder(sel)}
-            sourceId={sel.id}
-            entityId={sel.entity_id}
-            number={sel.number}
-            currentUser={user}
-            onChanged={onRefresh}
-          />
-        )}
         <div>
-          <p data-testid="order-customer-detail" className={embedded ? "sr-only" : "text-[12px] font-semibold"}>
+          <p data-testid="order-customer-detail" className={embedded ? "sr-only" : "text-fs-12 font-semibold"}>
             {/* MN-T3 — nama pelanggan membuka kartu pelanggan (izin `customer.view`). */}
             <CustomerCardLink id={sel.customer_id} name={sel.customer_name} perms={user?.permissions} testId="order-customer-card" /></p>
-          <p className="text-[11px] text-[#6B6B73]">{sel.customer_city || sel.shipping_city || "—"} · Sales: {sel.sales_name || "—"}</p>
+          <p className="text-fs-12 text-kn-text-2">{sel.customer_city || sel.shipping_city || "—"} · Sales: {sel.sales_name || "—"}</p>
           {/* G2-06 — dulu tanggal ungu tanpa label ("28/10/2026, 12.53.59"), juga pada SO batal/selesai. */}
           {sel.reservation_expires_at && ["reserved", "waiting_approval", "approved", "waiting_stock", "draft"].includes(sel.status) && (
-            <p data-testid="order-expiry-detail" className="mt-0.5 flex items-center gap-1 text-[10.5px] text-[#7A2CA0]">
+            <p data-testid="order-expiry-detail" className="mt-0.5 flex items-center gap-1 text-fs-12 text-kn-text-2">
               <Clock3 size={11} /> Reservasi berlaku s/d {formatDateTime(sel.reservation_expires_at)}
             </p>
           )}
@@ -220,7 +201,7 @@ export function OrderDetailPanel({
             bukan hanya di Meja Admin Sales: siapa memeriksa kelengkapan, kapan. */}
         {sel.verification?.status === "verified" ? (
           <div data-testid="order-verification-badge"
-               className="flex items-start gap-2 rounded-md border border-[#BFE6CE] bg-[#E6F6EC] px-2.5 py-1.5 text-[11px] text-[#1B7F4B]">
+               className="flex items-start gap-2 rounded-md border border-kn-divider bg-kn-success-soft px-2.5 py-1.5 text-fs-12 text-kn-success-text">
             <ClipboardCheck size={13} className="mt-0.5 shrink-0" />
             <span>
               <b>Terverifikasi Admin Sales</b> — {sel.verification.by}
@@ -231,7 +212,7 @@ export function OrderDetailPanel({
           </div>
         ) : ["draft", "reserved", "waiting_stock", "waiting_approval", "approved"].includes(sel.status) ? (
           <div data-testid="order-verification-pending"
-               className="flex items-center gap-2 rounded-md border border-[#E2E2E7] bg-[#FAFBFC] px-2.5 py-1.5 text-[10.5px] text-[#6E6E73]">
+               className="flex items-center gap-2 rounded-md border border-kn-divider px-2.5 py-1.5 text-fs-12 text-kn-text-2">
             <ClipboardCheck size={12} className="shrink-0" />
             Belum diverifikasi Admin Sales (kelengkapan alamat · termin · isi) — dilakukan lewat Meja Admin Sales.
           </div>
@@ -241,10 +222,10 @@ export function OrderDetailPanel({
             pesanannya; tanpa baris ini keputusan hanya terlihat di Meja Admin Sales. */}
         {sel.fulfillment_decision && (
           <div data-testid="order-fulfillment-decision"
-               className="flex items-start gap-2 rounded-md border border-[#CBDFFF] bg-[#F2F7FF] px-2.5 py-1.5 text-[11px] text-[#31465F]">
-            <PackageSearch size={13} className="mt-0.5 shrink-0 text-[#0058CC]" />
+               className="flex items-start gap-2 rounded-md border border-kn-divider bg-kn-action-soft px-2.5 py-1.5 text-fs-12 text-kn-text">
+            <PackageSearch size={13} className="mt-0.5 shrink-0 text-kn-action" />
             <span>
-              <b className="text-[#0058CC]">Keputusan pemenuhan:</b> {sel.fulfillment_decision.summary}
+              <b className="text-kn-action">Keputusan pemenuhan:</b> {sel.fulfillment_decision.summary}
               {" — "}oleh {sel.fulfillment_decision.by || "—"}
               {sel.fulfillment_decision.ref_number ? ` · ref ${sel.fulfillment_decision.ref_number}` : ""}
               {sel.fulfillment_decision.note ? ` · “${sel.fulfillment_decision.note}”` : ""}
@@ -255,12 +236,12 @@ export function OrderDetailPanel({
         {/* Sub-fase 1.6 — banner backorder (waiting_stock). R5 — SO hidup di tahap lain = "Sebagian menunggu stok";
             SO tutup (batal/selesai) dengan penanda basi tidak lagi memunculkan banner. */}
         {(isBackorderSo(sel) || hasPartialBackorder(sel)) && sel.has_backorder && (sel.backorders || []).length > 0 && (
-          <div data-testid="order-backorder-panel" className="rounded-md border border-[#F5C9A6] bg-[#FFF7EF] p-2.5">
+          <div data-testid="order-backorder-panel" className="rounded-md border border-kn-divider bg-kn-warning-soft p-2.5">
             <div className="flex items-center gap-1.5 mb-1.5">
-              <AlertTriangle size={13} className="text-[#B23B14]" />
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#8C4A00]">{isBackorderSo(sel) ? "Menunggu Stok (Backorder)" : "Sebagian Menunggu Stok"}</p>
+              <AlertTriangle size={13} className="text-kn-warning-text" />
+              <p className="text-fs-13 font-bold text-kn-warning-text">{isBackorderSo(sel) ? "Menunggu Stok (Backorder)" : "Sebagian Menunggu Stok"}</p>
             </div>
-            <p className="text-[10.5px] text-[#8C4A00] mb-2">
+            <p className="text-fs-12 text-kn-warning-text mb-2">
               Sebagian item menunggu barang masuk. Akan otomatis ter-reservasi saat barang diterima (Goods Receipt).
             </p>
             <div className="space-y-1">
@@ -268,91 +249,60 @@ export function OrderDetailPanel({
                 <div
                   key={b.id || b.product_id}
                   data-testid={`order-backorder-line-${b.product_id}`}
-                  className="flex items-center justify-between rounded bg-white/70 px-2 py-1 text-[10.5px]"
+                  className="flex items-center justify-between rounded bg-white px-2 py-1 text-fs-12"
                 >
-                  <span className="font-semibold text-[#1C1C1E] truncate">{b.product_name || b.sku}</span>
-                  <span className="tabular-nums text-[#B23B14] font-bold shrink-0">{formatQty(b.backorder_qty)} menunggu</span>
+                  <span className="font-semibold text-kn-text truncate">{b.product_name || b.sku}</span>
+                  <span className="tabular-nums text-kn-warning-text font-bold shrink-0">{formatQty(b.backorder_qty)} menunggu</span>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* FASE E-9 (E9.2 · US24) — kekurangan yang diurus lewat PEMBELIAN INTERNAL:
-            sebutkan dari PT mana & lewat dokumen apa, supaya tidak ada yang menerbitkan
-            permintaan beli kedua untuk barang yang sudah di jalan.
-            Panel MENGAMBIL DATANYA SENDIRI: `interco_supply` hanya ada di respons
-            DETAIL, sedangkan `sel` di sini berasal dari respons DAFTAR — lihat
-            penjelasan lengkap di `OrderIntercoSupplyPanel.jsx`. */}
-        <OrderIntercoSupplyPanel orderId={sel.id} fallback={sel.interco_supply} />
-
-        <StageTimeline order={sel} />
-
-        {/* PS-21 — pendingan + repeat/restock 1 klik (SO → PR + notifikasi MD) */}
-        <RestockPanel order={sel} currentUser={user} onNavigate={onOpenDocument}
-          onChanged={onRefresh} />
-
-        {/* CR-T3 — gerbang kredit: lencana Tahan kredit + alasan + Periksa ulang kredit */}
-        <OrderCreditHold order={sel} user={user} onRefresh={onRefresh} />
-
-        {/* F-10 — termin CBD/DP: wajib bayar sebelum kirim + pengecualian berizin (alasan wajib) */}
-        <DispatchPaymentGatePanel key={`${sel.id}:${sel.paid_total || 0}`} orderId={sel.id} currentUser={user} onChanged={onRefresh}
-                                  order={sel} customerId={sel.customer_id} customerName={sel.customer_name} />
-
-        {/* FASE G-2 — Jadwal pembayaran (DP/cicilan/milestone) + antrean denda */}
-        <SoPaymentPanel order={sel} currentUser={user} onChanged={onRefresh} />
-
-        {/* PK-44 (IA-13) — SATU panel relasi: Dokumen Terkait (referensi tersimpan + garis tahapan EPIC6) + Jejak Dokumen */}
-        <DocRefsPanel docType="sales_order" docId={sel.id} onOpenDocument={onOpenDocument} withStages />
-
-        <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
-          <div className="px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">Item</div>
+        {/* Rancangan Des 2026 — yang paling sering dicari (barang & harga) di atas; dokumen, bayar, dan jejak menyusul. */}
+        <div className="rounded-md border border-kn-divider overflow-hidden">
+          <div className="px-2.5 py-1.5 text-fs-13 font-bold text-kn-text-2 border-b border-kn-divider">Item</div>
           {(sel.items || []).map((item, idx) => (
             <div
               data-testid={`order-item-${sel.id}-${item.id || item.product_id || idx}`}
               key={item.id || item.product_id || idx}
-              className="px-2.5 py-1.5 border-b border-[#EFF0F2] last:border-0"
+              className="px-2.5 py-1.5 border-b border-kn-divider last:border-0"
             >
-              <p className="text-[10.5px] font-bold text-[#0058CC]">{item.sku}{item.is_sample && <span data-testid={`order-item-sample-${item.product_id}`} className="ml-1.5 rounded-full bg-[#FFF3D6] px-1.5 py-0.5 text-[9px] font-bold text-[#9A5B00]">SAMPEL</span>}</p>
+              <p className="text-fs-12 font-bold text-kn-action">{item.sku}{item.is_sample && <span data-testid={`order-item-sample-${item.product_id}`} className="ml-1.5 rounded-full bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-warning-text">SAMPEL</span>}</p>
               <div className="flex justify-between">
-                <p className="text-[11px]">{item.product_name}</p>
-                <p className="text-[11px] font-semibold"><QtyDual rolls={item.qty_rolls} measure={item.quantity} unit={item.unit} factor={item.unit_factor} factorTo={item.unit_factor_to} testId={`order-item-qty-${item.product_id}`} /></p>
+                <p className="text-fs-12">{item.product_name}</p>
+                <p className="text-fs-12 font-semibold"><QtyDual rolls={item.qty_rolls} measure={item.quantity} unit={item.unit} factor={item.unit_factor} factorTo={item.unit_factor_to} testId={`order-item-qty-${item.product_id}`} /></p>
               </div>
               {item.quantity_ordered_original != null && Number(item.quantity_ordered_original) !== Number(item.quantity) && (
-                <p data-testid={`order-item-original-${item.product_id}`} className="mt-0.5 text-[10px] text-[#8E8E93]">
+                <p data-testid={`order-item-original-${item.product_id}`} className="mt-0.5 text-fs-12 text-kn-text-2">
                   Dipesan semula {formatQty(item.quantity_ordered_original)} {item.unit} (sisa ditutup)
                 </p>
               )}
               {item.is_sample && (
-                <p data-testid={`order-item-sample-status-${item.product_id}`} className="mt-0.5 text-[10px] text-[#9A5B00]">
+                <p data-testid={`order-item-sample-status-${item.product_id}`} className="mt-0.5 text-fs-12 text-kn-warning-text">
                   {item.sample_cut_status === "cut"
                     ? <>Dipotong dari <b>{item.cut_roll_no}</b> → <b>{item.child_roll_no}</b>{item.off_suggestion_reason ? ` · bukan saran: ${item.off_suggestion_reason}` : ""}</>
                     : <>Menunggu potong gudang · saran FIFO {item.suggested_roll_no || "—"} · harga {item.sample_price_source === "manual_sampel" ? "manual" : item.sample_price_source === "master_sampel" ? "master sample" : "daftar"}</>}
                 </p>
               )}
               {Number(item.backorder_qty) > 0 && (
-                <div data-testid={`order-item-backorder-${item.product_id}`} className="mt-0.5 flex gap-3 text-[10px] tabular-nums">
-                  <span className="font-semibold text-[#126E2C]">Dipesan {formatQty(item.reserved_qty)}</span>
-                  <span className="font-semibold text-[#B23B14]">Backorder {formatQty(item.backorder_qty)}</span>
+                <div data-testid={`order-item-backorder-${item.product_id}`} className="mt-0.5 flex gap-3 text-fs-12 tabular-nums">
+                  <span className="font-semibold text-kn-success-text">Dipesan {formatQty(item.reserved_qty)}</span>
+                  <span className="font-semibold text-kn-warning-text">Backorder {formatQty(item.backorder_qty)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-[10.5px] text-[#6B6B73]">
+              <div className="flex justify-between text-fs-12 text-kn-text-2">
                 <span>
                   {formatCurrency(item.price)}/{item.unit}
                   {/* F1b — dari mana harga baris ini datang (snapshot saat SO dibuat). */}
                   {item.price_source && (
-                    <span data-testid={`order-item-price-source-${item.product_id}`}
-                      className="ml-1 rounded px-1 py-0.5 text-[9px] font-bold"
-                      style={{ background: PRICE_SOURCE_BADGE[item.price_source]?.bg || "#F5F5F7",
-                               color: PRICE_SOURCE_BADGE[item.price_source]?.fg || "#6B6B73" }}>
-                      {PRICE_SOURCE_BADGE[item.price_source]?.label || item.price_source}
-                    </span>
+                    <span className="ml-1" data-testid={`order-item-price-source-${item.product_id}`}>· {PRICE_SOURCE_LABEL[item.price_source] || item.price_source}</span>
                   )}
                   {Number(item.discount_percent) > 0 && (
-                    <span className="ml-1 text-[#FF9500] font-semibold">· disc {formatQty(item.discount_percent)}%</span>
+                    <span className="ml-1 text-kn-warning-text font-semibold">· disc {formatQty(item.discount_percent)}%</span>
                   )}
                 </span>
-                <span className="font-semibold text-[#3C3C43]">
+                <span className="font-semibold text-kn-text">
                   {formatCurrency(item.line_total != null ? item.line_total : item.subtotal)}
                 </span>
               </div>
@@ -360,14 +310,14 @@ export function OrderDetailPanel({
                 <div className="mt-1 flex flex-wrap gap-1">
                   <button data-testid={`order-item-realloc-${item.product_id}`}
                     onClick={() => setReallocItem(item)}
-                    className="flex items-center gap-1 rounded border border-[#CBDFFF] bg-[#F2F7FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#0058CC] hover:bg-[#E3EEFF]">
+                    className="flex items-center gap-1 rounded border border-kn-divider bg-kn-action-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-action hover:bg-kn-action-soft">
                     <Repeat size={10} /> Ganti Roll
                   </button>
                   {(sel.allocations || []).some((a) => a.product_id === item.product_id && (a.rolls || []).length > 0) && (
                     <button data-testid={`order-item-release-${item.product_id}`}
                       onClick={() => setReleaseItem(item)}
                       title="Lepas sebagian roll ter-reserve baris ini (status pesanan tetap)"
-                      className="flex items-center gap-1 rounded border border-[#FFE2B8] bg-[#FFF8EE] px-1.5 py-0.5 text-[10px] font-semibold text-[#8C4A00] hover:bg-[#FFEFD6]">
+                      className="flex items-center gap-1 rounded border border-kn-divider bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-semibold text-kn-warning-text hover:bg-kn-warning-soft">
                       <Unlock size={10} /> Lepas Roll
                     </button>
                   )}
@@ -377,105 +327,9 @@ export function OrderDetailPanel({
           ))}
         </div>
 
-        {/* Feedback / komplain pelanggan per SO (2026-09) */}
-        <OrderFeedbackPanel order={sel} canEdit={can(perms, "order", "update")} />
-
-        {/* AS-03 — jejak pelepasan reservasi sebagian (siapa · kapan · alasan) */}
-        {(sel.reservation_releases || []).length > 0 && (
-          <div data-testid="order-release-log" className="rounded-md border border-[#FFE2B8] overflow-hidden">
-            <div className="px-2.5 py-1.5 bg-[#FFF8EE] text-[10px] font-bold uppercase text-[#8C4A00] border-b border-[#FFE2B8]">Reservasi dilepas sebagian</div>
-            {sel.reservation_releases.map((r) => (
-              <div key={r.id} data-testid={`order-release-${r.id}`} className="px-2.5 py-1.5 border-b border-[#F4F5F7] last:border-0 text-[10.5px]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#1C1C1E] truncate">{r.product_name} · {formatQty(r.qty)} {r.unit} · {(r.roll_nos || []).filter(Boolean).join(", ") || `${(r.roll_ids || []).length} roll`}</span>
-                  <span className="shrink-0 text-[#6B6B73]">{r.by} · {formatDateTime(r.at)}</span>
-                </div>
-                <p className="text-[#6B6B73]">Alasan: {r.reason}</p>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Sub-fase 1.7 — Alokasi Stok (Lot & Gudang) + penjelasan (CLARITY).
-            G2-06 — SO batal/kedaluwarsa: alokasi tidak lagi berlaku → hanya catatan singkat. */}
-        {closed && (sel.allocations || []).length > 0 && (
-          <p data-testid="order-allocation-closed" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[10.5px] text-[#6B6B73]">
-            Pesanan {sel.status === "expired" ? "kedaluwarsa" : "dibatalkan"} — alokasi stok tidak berlaku lagi.
-          </p>
-        )}
-        {!closed && (sel.allocations || []).length > 0 && (
-          <div data-testid="order-allocation-panel" className="rounded-md border border-[#EFF0F2] overflow-hidden">
-            <div className="px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2] flex items-center justify-between gap-2">
-              <span>Alokasi Stok (Lot & Gudang)</span>
-              {sel.allocation_policy?.lot_selection && (
-                <span className="text-[9px] font-semibold text-[#6B219A] normal-case">{lotSelectionLabel(sel.allocation_policy.lot_selection)} · {lotModeLabel(sel.allocation_policy.lot_mode)}</span>
-              )}
-            </div>
-            {(sel.allocations || []).map((a, idx) => (
-              <div key={a.id || idx} data-testid={`order-alloc-${a.id || idx}`} className="px-2.5 py-1.5 border-b border-[#EFF0F2] last:border-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-[#1C1C1E] truncate">{a.warehouse_name}{a.warehouse_city ? ` · ${a.warehouse_city}` : ""}</span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${a.lot_mode === "mixed" ? "bg-[#F3E9FA] text-[#6B219A]" : "bg-[#EAF6EC] text-[#126E2C]"}`}>
-                      {a.lot_mode === "mixed" ? "Campur lot" : "Satu lot"}
-                    </span>
-                    <span className="text-[11px] font-semibold tabular-nums">{formatQty(a.quantity)} {a.unit || unitOf(a.product_id)}</span>
-                  </div>
-                </div>
-                {(a.lots || []).length > 0 && (
-                  <p className="text-[10px] text-[#6B6B73] mt-0.5">Lot: <span className="font-medium text-[#3C3C43]">{(a.lots || []).join(", ")}</span></p>
-                )}
-                {a.allocation_explanation && (
-                  <p data-testid={`order-alloc-explain-${a.id || idx}`} className="text-[10px] text-[#8E8E93] mt-0.5 italic">{allocationExplain(a.allocation_explanation, a.unit || unitOf(a.product_id))}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {can(perms, "transfer", "view") && <OrderTransferLinks orderId={sel.id} />}
-
-        {/* Sub-fase 1.8 — Progres Pemenuhan + Pengiriman (Surat Jalan) */}
-        {["partially_picked", "picked", "partially_shipped", "shipped", "done"].includes(sel.status) && (
-          <div data-testid="order-fulfillment-panel" className="rounded-md border border-[#D9E8FF] bg-[#F5F9FF] p-2.5">
-            <div className="flex items-center gap-1.5 mb-1.5">
-              <PackageCheck size={13} className="text-[#0058CC]" />
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#0058CC]">Pemenuhan & Pengiriman</p>
-            </div>
-            {ff.total_qty != null && (
-              <div className="grid grid-cols-3 gap-2 mb-2 text-center">
-                <div className="rounded bg-white/70 px-1.5 py-1">
-                  <p className="text-[9px] uppercase text-[#8E8E93]">Total</p>
-                  <p data-testid="ff-total" className="text-[12px] font-bold tabular-nums">{formatQty(ff.total_qty)}</p>
-                </div>
-                <div className="rounded bg-white/70 px-1.5 py-1">
-                  <p className="text-[9px] uppercase text-[#8E8E93]">Dikirim</p>
-                  <p data-testid="ff-shipped" className="text-[12px] font-bold tabular-nums text-[#0058CC]">{formatQty(ff.shipped_qty)}</p>
-                </div>
-                <div className="rounded bg-white/70 px-1.5 py-1">
-                  <p className="text-[9px] uppercase text-[#8E8E93]">Sisa</p>
-                  <p data-testid="ff-remaining" className="text-[12px] font-bold tabular-nums text-[#B23B14]">{formatQty(ff.remaining_qty)}</p>
-                </div>
-              </div>
-            )}
-            {/* G1-E (SJ-1/SJ-2) — satu baris per nomor SJ (muatan) + cetak Surat Jalan per muatan (lampiran daftar
-                kemasan). Dulu satu baris per barang dengan cetakan HTML lama per barang. */}
-            {canSeeShipments ? (
-              <SuratJalanMuatanList orderId={sel.id} currentUser={user} testId="order-shipments"
-                emptyText="Belum ada pengiriman tercatat." />
-            ) : (
-              <p className="text-[10.5px] text-[#6B6B73]"
-                 data-testid="order-shipments-no-access">
-                Rincian surat jalan diurus gudang. Status pengirimannya bisa Anda lihat
-                di tab <strong>Perjalanan Pesanan</strong>.
-              </p>
-            )}
-          </div>
-        )}
-
         {/* Ringkasan harga + pajak (Fase 1B) */}
-        <div data-testid="order-pricing-breakdown" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5 space-y-1 text-[11.5px]">
-          <p className="text-[10px] font-bold uppercase text-[#6B6B73] mb-1">Ringkasan Harga</p>
+        <div data-testid="order-pricing-breakdown" className="rounded-md border border-kn-divider p-2.5 space-y-1 text-fs-12">
+          <p className="text-fs-13 font-bold text-kn-text-2 mb-1">Ringkasan Harga</p>
           <BreakRow label="Subtotal (bruto)" value={formatCurrency(sel.total_amount)} />
           {Number(sel.discount_total) > 0 && (
             <BreakRow label="Diskon" value={`− ${formatCurrency(sel.discount_total)}`} amber />
@@ -511,15 +365,15 @@ export function OrderDetailPanel({
             </p>
           )}
           {sel.needs_tax_invoice && (
-            <div data-testid="order-needs-faktur-badge" className="mt-1 flex items-center gap-1 rounded bg-[#EFF4FF] px-2 py-1 text-[10px] font-semibold text-[#0058CC]">
+            <div data-testid="order-needs-faktur-badge" className="mt-1 flex items-center gap-1 rounded bg-kn-action-soft px-2 py-1 text-fs-12 font-semibold text-kn-action">
               <FileText size={11} /> Pelanggan minta Faktur Pajak
             </div>
           )}
-          <div className="flex items-center justify-between border-t border-[#E5E5EA] pt-1 mt-1">
-            <span className="text-[10px] font-bold uppercase text-[#6B6B73]" data-testid="order-grand-total-label">
+          <div className="flex items-center justify-between border-t border-kn-divider pt-1 mt-1">
+            <span className="text-fs-13 font-bold text-kn-text-2" data-testid="order-grand-total-label">
               {Number(sel.ppn_amount) > 0 ? "Total (termasuk PPN)" : "Grand Total"}
             </span>
-            <span data-testid="order-grand-total" className="text-[14px] font-bold text-[#007AFF]">
+            <span data-testid="order-grand-total" className="text-fs-16 font-bold text-kn-action">
               {formatCurrency(sel.grand_total != null ? sel.grand_total : sel.total_amount)}
             </span>
           </div>
@@ -527,7 +381,7 @@ export function OrderDetailPanel({
             <>
               <BreakRow label="Tagihan tambahan (nota debit)" value={formatCurrency(extraBillingTotal(sel))} />
               <div className="flex items-center justify-between gap-2" data-testid="order-billing-total-row">
-                <span className="text-fs-12 font-bold uppercase text-kn-text-2">Total tagihan</span>
+                <span className="text-fs-12 font-bold text-kn-text-2">Total tagihan</span>
                 <span data-testid="order-billing-total" className="text-fs-14 font-bold text-kn-action">
                   {formatCurrency(billingTotal(sel))}
                 </span>
@@ -535,9 +389,146 @@ export function OrderDetailPanel({
             </>
           )}
           {sel.payment_term_name && (
-            <p className="text-[10.5px] text-[#6B6B73] pt-0.5">Termin: <span className="font-semibold text-[#3C3C43]">{sel.payment_term_name}</span></p>
+            <p className="text-fs-12 text-kn-text-2 pt-0.5">Termin: <span className="font-semibold text-kn-text">{sel.payment_term_name}</span></p>
           )}
         </div>
+
+        <DocumentActionsBar docType="sales_order" sourceId={sel.id} entityId={sel.entity_id}
+          number={sel.number} label="Pesanan Penjualan" esignable currentUser={user} onChanged={onRefresh}
+          className="rounded-lg border border-kn-divider px-2.5 py-2" />
+        {/* Dokumen gudang & penagihan (gap docs) — muncul saat order sudah diproses */}
+        {/* Lapor Bayar (LB-T7) — pesanan disetujui yang ditahan bayar: hanya Faktur Komersial (berinstruksi bayar). */}
+        {printDocsForOrder(sel).length > 0 && (
+          <RelatedDocsPanel
+            title="Cetak Dokumen · Gudang & Penagihan"
+            docs={printDocsForOrder(sel)}
+            sourceId={sel.id}
+            entityId={sel.entity_id}
+            number={sel.number}
+            currentUser={user}
+            onChanged={onRefresh}
+          />
+        )}
+        {/* FASE E-9 (E9.2 · US24) — kekurangan yang diurus lewat PEMBELIAN INTERNAL:
+            sebutkan dari PT mana & lewat dokumen apa, supaya tidak ada yang menerbitkan
+            permintaan beli kedua untuk barang yang sudah di jalan.
+            Panel MENGAMBIL DATANYA SENDIRI: `interco_supply` hanya ada di respons
+            DETAIL, sedangkan `sel` di sini berasal dari respons DAFTAR — lihat
+            penjelasan lengkap di `OrderIntercoSupplyPanel.jsx`. */}
+        <OrderIntercoSupplyPanel orderId={sel.id} fallback={sel.interco_supply} />
+
+        {/* PS-21 — pendingan + repeat/restock 1 klik (SO → PR + notifikasi MD) */}
+        <RestockPanel order={sel} currentUser={user} onNavigate={onOpenDocument}
+          onChanged={onRefresh} />
+
+        {/* CR-T3 — gerbang kredit: lencana Tahan kredit + alasan + Periksa ulang kredit */}
+        <OrderCreditHold order={sel} user={user} onRefresh={onRefresh} />
+
+        {/* F-10 — termin CBD/DP: wajib bayar sebelum kirim + pengecualian berizin (alasan wajib) */}
+        <DispatchPaymentGatePanel key={`${sel.id}:${sel.paid_total || 0}`} orderId={sel.id} currentUser={user} onChanged={onRefresh}
+                                  order={sel} customerId={sel.customer_id} customerName={sel.customer_name} />
+
+        {/* FASE G-2 — Jadwal pembayaran (DP/cicilan/milestone) + antrean denda */}
+        <SoPaymentPanel order={sel} currentUser={user} onChanged={onRefresh} />
+
+        {/* PK-44 (IA-13) — SATU panel relasi: Dokumen Terkait (referensi tersimpan + garis tahapan EPIC6) + Jejak Dokumen */}
+        <DocRefsPanel docType="sales_order" docId={sel.id} onOpenDocument={onOpenDocument} withStages />
+
+        {/* Feedback / komplain pelanggan per SO (2026-09) */}
+        <OrderFeedbackPanel order={sel} canEdit={can(perms, "order", "update")} />
+
+        {/* AS-03 — jejak pelepasan reservasi sebagian (siapa · kapan · alasan) */}
+        {(sel.reservation_releases || []).length > 0 && (
+          <div data-testid="order-release-log" className="rounded-md border border-kn-divider overflow-hidden">
+            <div className="px-2.5 py-1.5 bg-kn-warning-soft text-fs-13 font-bold text-kn-warning-text border-b border-kn-divider">Reservasi dilepas sebagian</div>
+            {sel.reservation_releases.map((r) => (
+              <div key={r.id} data-testid={`order-release-${r.id}`} className="px-2.5 py-1.5 border-b border-kn-divider last:border-0 text-fs-12">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-kn-text truncate">{r.product_name} · {formatQty(r.qty)} {r.unit} · {(r.roll_nos || []).filter(Boolean).join(", ") || `${(r.roll_ids || []).length} roll`}</span>
+                  <span className="shrink-0 text-kn-text-2">{r.by} · {formatDateTime(r.at)}</span>
+                </div>
+                <p className="text-kn-text-2">Alasan: {r.reason}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Sub-fase 1.7 — Alokasi Stok (Lot & Gudang) + penjelasan (CLARITY).
+            G2-06 — SO batal/kedaluwarsa: alokasi tidak lagi berlaku → hanya catatan singkat. */}
+        {closed && (sel.allocations || []).length > 0 && (
+          <p data-testid="order-allocation-closed" className="rounded-md border border-kn-divider px-2.5 py-1.5 text-fs-12 text-kn-text-2">
+            Pesanan {sel.status === "expired" ? "kedaluwarsa" : "dibatalkan"} — alokasi stok tidak berlaku lagi.
+          </p>
+        )}
+        {!closed && (sel.allocations || []).length > 0 && (
+          <div data-testid="order-allocation-panel" className="rounded-md border border-kn-divider overflow-hidden">
+            <div className="px-2.5 py-1.5 text-fs-13 font-bold text-kn-text-2 border-b border-kn-divider flex items-center justify-between gap-2">
+              <span>Alokasi Stok (Lot & Gudang)</span>
+              {sel.allocation_policy?.lot_selection && (
+                <span className="text-fs-12 font-semibold text-kn-text-2 normal-case">{lotSelectionLabel(sel.allocation_policy.lot_selection)} · {lotModeLabel(sel.allocation_policy.lot_mode)}</span>
+              )}
+            </div>
+            {(sel.allocations || []).map((a, idx) => (
+              <div key={a.id || idx} data-testid={`order-alloc-${a.id || idx}`} className="px-2.5 py-1.5 border-b border-kn-divider last:border-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-fs-12 font-semibold text-kn-text truncate">{a.warehouse_name}{a.warehouse_city ? ` · ${a.warehouse_city}` : ""}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className={`rounded px-1.5 py-0.5 text-fs-12 font-bold ${a.lot_mode === "mixed" ? "bg-kn-neutral-soft text-kn-text-2" : "bg-kn-success-soft text-kn-success-text"}`}>
+                      {a.lot_mode === "mixed" ? "Campur lot" : "Satu lot"}
+                    </span>
+                    <span className="text-fs-12 font-semibold tabular-nums">{formatQty(a.quantity)} {a.unit || unitOf(a.product_id)}</span>
+                  </div>
+                </div>
+                {(a.lots || []).length > 0 && (
+                  <p className="text-fs-12 text-kn-text-2 mt-0.5">Lot: <span className="font-medium text-kn-text">{(a.lots || []).join(", ")}</span></p>
+                )}
+                {a.allocation_explanation && (
+                  <p data-testid={`order-alloc-explain-${a.id || idx}`} className="text-fs-12 text-kn-text-2 mt-0.5 italic">{allocationExplain(a.allocation_explanation, a.unit || unitOf(a.product_id))}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {can(perms, "transfer", "view") && <OrderTransferLinks orderId={sel.id} />}
+
+        {/* Sub-fase 1.8 — Progres Pemenuhan + Pengiriman (Surat Jalan) */}
+        {["partially_picked", "picked", "partially_shipped", "shipped", "done"].includes(sel.status) && (
+          <div data-testid="order-fulfillment-panel" className="rounded-md border border-kn-divider p-2.5">
+            <div className="flex items-center gap-1.5 mb-1.5">
+              <PackageCheck size={13} className="text-kn-action" />
+              <p className="text-fs-13 font-bold text-kn-action">Pemenuhan & Pengiriman</p>
+            </div>
+            {ff.total_qty != null && (
+              <div className="grid grid-cols-3 gap-2 mb-2 text-center">
+                <div className="rounded bg-white px-1.5 py-1">
+                  <p className="text-fs-12 text-kn-text-2">Total</p>
+                  <p data-testid="ff-total" className="text-fs-12 font-bold tabular-nums">{formatQty(ff.total_qty)}</p>
+                </div>
+                <div className="rounded bg-white px-1.5 py-1">
+                  <p className="text-fs-12 text-kn-text-2">Dikirim</p>
+                  <p data-testid="ff-shipped" className="text-fs-12 font-bold tabular-nums text-kn-action">{formatQty(ff.shipped_qty)}</p>
+                </div>
+                <div className="rounded bg-white px-1.5 py-1">
+                  <p className="text-fs-12 text-kn-text-2">Sisa</p>
+                  <p data-testid="ff-remaining" className="text-fs-12 font-bold tabular-nums text-kn-warning-text">{formatQty(ff.remaining_qty)}</p>
+                </div>
+              </div>
+            )}
+            {/* G1-E (SJ-1/SJ-2) — satu baris per nomor SJ (muatan) + cetak Surat Jalan per muatan (lampiran daftar
+                kemasan). Dulu satu baris per barang dengan cetakan HTML lama per barang. */}
+            {canSeeShipments ? (
+              <SuratJalanMuatanList orderId={sel.id} currentUser={user} testId="order-shipments"
+                emptyText="Belum ada pengiriman tercatat." />
+            ) : (
+              <p className="text-fs-12 text-kn-text-2"
+                 data-testid="order-shipments-no-access">
+                Rincian surat jalan diurus gudang. Status pengirimannya bisa Anda lihat
+                di tab <strong>Perjalanan Pesanan</strong>.
+              </p>
+            )}
+          </div>
+        )}
 
         <OrderExtraBilling order={sel} />
 
@@ -545,9 +536,9 @@ export function OrderDetailPanel({
 
         {/* Faktur Pajak Jual (Sub-fase 1.9) — opsional, hanya entitas PKP + ber-PPN */}
         {taxEligible && (
-          <div data-testid="order-tax-invoice-section" className="rounded-md border border-[#E5EEFB] bg-[#F5F9FF] p-2.5">
+          <div data-testid="order-tax-invoice-section" className="rounded-md border border-kn-divider p-2.5">
             <div className="flex items-center justify-between mb-1.5">
-              <p className="text-[10px] font-bold uppercase text-[#0058CC] flex items-center gap-1">
+              <p className="text-fs-13 font-bold text-kn-action flex items-center gap-1">
                 <FileText size={12} /> Faktur Pajak
               </p>
               {pemicuFaktur === "surat_jalan" && (
@@ -564,7 +555,7 @@ export function OrderDetailPanel({
                 <button
                   data-testid="issue-tax-invoice-btn"
                   onClick={handleIssueTax}
-                  className="primary-button !py-1 !px-2 !text-[10.5px]"
+                  className="primary-button btn-sm"
                 >
                   Terbitkan Faktur Pajak
                 </button>
@@ -585,22 +576,22 @@ export function OrderDetailPanel({
                   <div
                     key={f.id}
                     data-testid={`tax-invoice-row-${f.id}`}
-                    className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 border border-[#E5EEFB]"
+                    className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 border border-kn-divider"
                   >
                     <div className="min-w-0">
-                      <p className="text-[10.5px] font-bold text-[#0058CC]">
+                      <p className="text-fs-12 font-bold text-kn-action">
                         {f.number}
                         <span
-                          className={`ml-1 rounded px-1 py-0.5 text-[8.5px] font-bold uppercase ${
+                          className={`ml-1 rounded px-1 py-0.5 text-fs-12 font-bold ${
                             f.status === "batal"
-                              ? "bg-[#FDE2E2] text-[#9B1C1C]"
+                              ? "bg-kn-danger-soft text-kn-danger-text"
                               : f.status === "pengganti"
-                              ? "bg-[#FFF3CD] text-[#8A6D00]"
+                              ? "bg-kn-warning-soft text-kn-warning-text"
                               : f.status === "draf"
                               ? "bg-kn-action-soft text-kn-action"
                               : f.status === "diganti"
                               ? "bg-kn-neutral-soft text-kn-neutral"
-                              : "bg-[#E5F6EC] text-[#1B7A43]"
+                              : "bg-kn-success-soft text-kn-success-text"
                           }`}
                         >
                           {FKT_STATUS_LABEL[f.status] || "Lainnya"}
@@ -608,7 +599,7 @@ export function OrderDetailPanel({
                         {f.doc_kind === "retur" && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">dokumen retur</span>}
                         {f.shipment_no && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">· {f.shipment_no}</span>}
                       </p>
-                      <p className="text-[10px] text-[#6B6B73] truncate">
+                      <p className="text-fs-12 text-kn-text-2 truncate">
                         {f.nsfp ? `NSFP ${f.nsfp}` : "NSFP belum diisi"} · PPN {formatCurrency(f.ppn_amount)}
                       </p>
                     </div>
@@ -624,7 +615,7 @@ export function OrderDetailPanel({
                 ))}
               </div>
             ) : (
-              <p className="text-[10.5px] text-[#6B6B73]" data-testid="order-tax-invoice-empty">
+              <p className="text-fs-12 text-kn-text-2" data-testid="order-tax-invoice-empty">
                 {taxLoading ? "Memuat faktur pajak…" : "Belum ada Faktur Pajak. Bersifat opsional (pajak tidak wajib)."}
               </p>
             )}
@@ -633,7 +624,7 @@ export function OrderDetailPanel({
 
         {/* Badge kebutuhan approval (Fase 1B) */}
         {sel.approval_required && sel.required_approval_role && ["reserved", "waiting_approval"].includes(sel.status) && (
-          <div data-testid="order-approval-badge" className="flex items-center gap-2 rounded-md border border-[#FFE2B8] bg-[#FFF7EC] px-2.5 py-1.5 text-[11px] text-[#9A5B00]">
+          <div data-testid="order-approval-badge" className="flex items-center gap-2 rounded-md border border-kn-divider bg-kn-warning-soft px-2.5 py-1.5 text-fs-12 text-kn-warning-text">
             <ShieldAlert size={13} />
             <span>Butuh persetujuan <b>{roleLabel(sel.required_approval_role)}</b> ({formatCurrency(sel.approval_amount || sel.grand_total)})</span>
           </div>
@@ -664,8 +655,8 @@ export function OrderDetailPanel({
         {/* F5 — Unified Approval (special price + over-credit + nilai) */}
         <SoApprovalsPanel order={sel} user={user} onRefresh={onRefresh} />
 
-        <div className="flex flex-wrap gap-2">
-          {flash && <p data-testid="order-flash" className="w-full rounded-md bg-[#EAF7EF] px-2.5 py-1.5 text-[11px] font-semibold text-[#1B7F4B]">{flash}</p>}
+        <div className="sticky bottom-0 z-[1] -mx-[18px] -mb-4 flex flex-wrap gap-2 empty:hidden border-t border-kn-divider bg-white px-[18px] py-3" data-testid="order-actions">
+          {flash && <p data-testid="order-flash" className="w-full rounded-md bg-kn-success-soft px-2.5 py-1.5 text-fs-12 font-semibold text-kn-success-text">{flash}</p>}
           {canOverride && (
             <button data-testid={`override-order-button-${sel.id}`} className="secondary-button" onClick={() => setShowOverride(true)}>
               <PencilLine size={13} /> Edit / Override SO
@@ -700,12 +691,12 @@ export function OrderDetailPanel({
           )}
           {/* BTP-6 — Batal & Tutup sisa disembunyikan selama ada permintaan menunggu (bilah di atas yang memutus). */}
           {canCancel && !cancelPending && !["done", "cancelled", "expired", "partially_shipped", "shipped"].includes(sel.status) && (
-            <button data-testid={`cancel-order-button-${sel.id}`} className="secondary-button text-red-600" onClick={() => setShowCancel(true)}>
+            <button data-testid={`cancel-order-button-${sel.id}`} className="secondary-button text-kn-danger-text" onClick={() => setShowCancel(true)}>
               <XCircle size={13} /> Batal
             </button>
           )}
           {canCancel && !cancelPending && sel.status === "partially_shipped" && (
-            <button data-testid={`close-remaining-button-${sel.id}`} className="secondary-button text-red-600" onClick={() => setShowCloseRemaining(true)}>
+            <button data-testid={`close-remaining-button-${sel.id}`} className="secondary-button text-kn-danger-text" onClick={() => setShowCloseRemaining(true)}>
               <PackageX size={13} /> Tutup sisa
             </button>
           )}
@@ -760,8 +751,8 @@ export function OrderDetailPanel({
 function BreakRow({ label, value, amber = false, muted = false }) {
   return (
     <div className="flex items-center justify-between">
-      <span className={muted ? "text-[#8E8E93]" : "text-[#6B6B73]"}>{label}</span>
-      <span className={amber ? "font-semibold text-[#FF9500]" : muted ? "text-[#8E8E93]" : "font-semibold text-[#3C3C43]"}>{value}</span>
+      <span className="text-kn-text-2">{label}</span>
+      <span className={amber ? "font-semibold text-kn-warning-text" : muted ? "text-kn-text-2" : "font-semibold text-kn-text"}>{value}</span>
     </div>
   );
 }
