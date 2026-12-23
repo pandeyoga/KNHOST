@@ -17,17 +17,19 @@ export function StagePill({ order, stage, testId }) {
   return <StatusBadge domain="sales_order" status={s} label={stageMeta(s).label} testId={testId} />;
 }
 
+/** Alasan yang perlu dikerjakan seseorang (menunggu …) ditulis oranye; keterangan biasa abu. */
+const PERLU_PERHATIAN = /menunggu/;
 // Alasan "kenapa berhenti di sini" (boleh >1) — TEKS di samping lencana tahap, bukan lencana kedua. "Tahan kredit" tetap
 // lencana karena menghentikan pesanan (ikon + teks + warna, CR-T3).
 export function SubStatusChips({ order, subs, testIdPrefix = "substatus", className = "" }) {
   const list = subs || getSubStatus(order);
   if (!list || !list.length) return null;
   return (
-    <span className={`inline-flex flex-wrap items-center gap-x-1.5 ${className}`}>
+    <span className={`inline-flex ${className.includes("flex-nowrap") ? "" : "flex-wrap "}items-center gap-x-1.5 ${className}`}>
       {list.map((k) => (k === "tahan_kredit" ? (
         <StatusBadge key={k} tone="danger" icon="shield" label={subStatusLabel(k)} testId={`${testIdPrefix}-${k}`} />
       ) : (
-        <span key={k} data-testid={`${testIdPrefix}-${k}`} className="text-fs-12 text-kn-text-2">{subStatusLabel(k)}</span>
+        <span key={k} data-testid={`${testIdPrefix}-${k}`} className={`text-fs-12 ${PERLU_PERHATIAN.test(k) ? "text-kn-warning-text" : "text-kn-text-2"}`}>{subStatusLabel(k)}</span>
       )))}
     </span>
   );

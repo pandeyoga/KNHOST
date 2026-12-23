@@ -87,8 +87,9 @@ test("D-17: satu kontrol status — tab tahap ber-nilai Rp, tanpa kartu pipeline
     reserved: { count: 2, grand_total: 200000 }, waiting_approval: { count: 1, grand_total: 100000 } } } });
   const { host } = await mount(<OrdersView orders={[]} user={{ role: "admin", permissions: {} }} />);
   expect(q(host, "orders-pipeline")).toBeNull();
-  expect(q(host, "tab-dashboard").getAttribute("role")).toBe("tab");
-  expect(q(host, "tab-list").getAttribute("aria-selected")).toBe("true");
+  // Rancangan Des 2026 (disetujui pemilik) — dasbor dibuka lewat tombol "Analitik" di bilah daftar, bukan deret tab.
+  expect(q(host, "tab-dashboard").textContent).toContain("Analitik");
+  expect(q(host, "tab-list")).toBeNull();
   // M17 — tahap = dropdown "Tahap" (nilai di label opsi), bukan deret tab.
   expect([...q(host, "orders-stage").options].find((o) => o.value.startsWith("reserved")).textContent).toContain("300.000");
   expect(q(host, "orders-status-detail")).toBeNull();                 // "Semua tahap" tidak punya sub-status

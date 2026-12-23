@@ -767,6 +767,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table td { max-width: var(--rt-cell-max, 320px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt .data-table tbody tr.rt-active, .rt-card.rt-active { background: var(--kn-action-soft); }
 .rt .data-table td.rt-wrap { white-space: normal; max-width: none; }
+.rt .data-table td.rt-lebar { max-width: none; }
 .rt .data-table th.rt-num, .rt .data-table td.rt-num { text-align: right; font-variant-numeric: tabular-nums; }
 .rt .data-table th.rt-actions, .rt .data-table td.rt-actions { text-align: right; white-space: nowrap; max-width: none; overflow: visible; }
 .rt .data-table td.rt-actions > :is(button, a, span, div) { vertical-align: middle; }
