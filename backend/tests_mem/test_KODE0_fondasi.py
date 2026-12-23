@@ -13,6 +13,7 @@ benih dibersihkan oleh ujinya sendiri. Database tiruan tidak menguji balapan: 10
 import datetime
 
 import pytest
+from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
 from services import kode_produk_service as kps
@@ -82,7 +83,7 @@ async def test_migrasi_isi_awal(db, master):
     import bootstrap
     # Proses awal aplikasi sudah menjalankan migrasi (flag tercatat) dan mengisi kode PT dari nama.
     assert master["flag_awal"], "migrasi kode_produk_master_2026_12_22 berjalan saat start"
-    assert master["awal"][KANDA] == "KF" and master["awal"][KSC] == "ST" and master["awal"][master["cst"]] == "CS"
+    assert master["awal"][KANDA] == "KF" and master["awal"][KSC] == "ST" and master["awal"][master["cst"]] == "CT"
 
     async def keadaan():
         pt = {e["id"]: e.get("kode_produk", "") async for e in db.business_entities.find({}, {"_id": 0})}
@@ -90,7 +91,7 @@ async def test_migrasi_isi_awal(db, master):
         return pt, kat
 
     pt, kat = await keadaan()
-    assert (pt[KANDA], pt[KSC], pt[master["cst"]]) == ("KF", "ST", "CS")
+    assert (pt[KANDA], pt[KSC], pt[master["cst"]]) == ("KF", "ST", "CT")
     assert (kat["cat_k0_wv"], kat["cat_k0_kn"], kat["cat_k0_pr"]) == ("WV", "KN", "PR")
     assert kat["cat_k0_tanpa"] == ""
     bawaan = {c["id"] async for c in db.product_categories.find({"name": {"$in": list(bootstrap.CATEGORY_BASE_UNIT)}})}
@@ -309,10 +310,10 @@ async def test_kunci_sesudah_dipakai(klien, kepala_admin, db, master):
     assert r.status_code == 409 and _kode_galat(r) == "KODE_SUDAH_DIPAKAI", r.text
     assert (await db.business_entities.find_one({"id": KANDA}))["kode_produk"] == "KF"
     cst = master["cst"]
-    r = await klien.patch(f"/api/entities/{cst}", headers=kepala_admin, json={"data": {"kode_produk": "ct"}})
+    r = await klien.patch(f"/api/entities/{cst}", headers=kepala_admin, json={"data": {"kode_produk": "cx"}})
+    assert r.status_code == 200 and r.json()["kode_produk"] == "CX", r.text
+    r = await klien.patch(f"/api/entities/{cst}", headers=kepala_admin, json={"data": {"kode_produk": "CT"}})
     assert r.status_code == 200 and r.json()["kode_produk"] == "CT", r.text
-    r = await klien.patch(f"/api/entities/{cst}", headers=kepala_admin, json={"data": {"kode_produk": "CS"}})
-    assert r.status_code == 200 and r.json()["kode_produk"] == "CS", r.text
     # Kunci awalan dokumen PT tidak ikut terkunci oleh penghitung nomor artikel.
     from services.entity_lifecycle_service import first_issued_document
     await db.business_entities.update_one({"id": "ent_k0_kunci"}, {"$set": {"legal_name": "PT Uji Kunci K0"}},
@@ -363,7 +364,16 @@ async def test_validasi_format_master(klien, kepala_admin, db, master):
         assert r.status_code == 400, (salah, r.text)
     r = await klien.patch(f"/api/entities/{cst}", headers=kepala_admin, json={"data": {"kode_produk": "kf"}})
     assert r.status_code == 409, r.text
-    assert (await db.business_entities.find_one({"id": cst}))["kode_produk"] == "CS"
+    assert (await db.business_entities.find_one({"id": cst}))["kode_produk"] == "CT"
+    # Kode produk LAMA PT (pemilik 23 Des 2026: Cipta Sandang CS → CT) tidak boleh dipakai PT lain.
+    await db.business_entities.update_one({"id": cst}, {"$set": {"kode_produk_lama": ["CS"]}})
+    try:
+        with pytest.raises(HTTPException) as galat:
+            await kps.tolak_kode_ganda("pt", "CS", kecuali_id=KANDA)
+        assert galat.value.status_code == 409
+        await kps.tolak_kode_ganda("pt", "CS", kecuali_id=cst)   # PT itu sendiri boleh memakai kembali kode lamanya
+    finally:
+        await db.business_entities.update_one({"id": cst}, {"$unset": {"kode_produk_lama": ""}})
 
 
 async def test_patch_kategori_kode_ganda_tidak_mengganti_nama_produk(klien, kepala_admin, db, master, monkeypatch):

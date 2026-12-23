@@ -48,7 +48,7 @@ WRITE_LOCKED_STATUSES = {STATUS_ARCHIVED, STATUS_INACTIVE}
 # "Ubah status PKP" (`POST /api/entities/{id}/tax-status`), bukan PATCH; `ownership_pct` (K-10) ditambahkan.
 # KP-T6 (KP-18) — identitas kop surat satu sumber: `print_name` (nama di kop; kosong = nama legal), `tagline` (slogan),
 # `website` (situs) — dulu hanya ada sebagai teks di `document_branding`.
-# KODE (kode produk baru §5.1) — `kode_produk` = kode PT 2 huruf di kode artikel (KF/ST/CS), terkunci sesudah dipakai.
+# KODE (kode produk baru §5.1) — `kode_produk` = kode PT 2 huruf di kode artikel (KF/ST/CT), terkunci sesudah dipakai.
 EDITABLE_FIELDS = [
     "legal_name", "short_name", "type", "npwp", "address", "city",
     "doc_prefix", "logo_url", "is_group", "ownership_pct",

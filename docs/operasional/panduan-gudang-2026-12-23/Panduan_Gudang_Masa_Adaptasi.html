@@ -117,10 +117,10 @@ table.grid tr { break-inside: avoid; }
     Bila keadaannya berbeda (misalnya perlu dua orang), ada alur tersendiri. Pilih alur yang cocok, lalu ikuti
     langkahnya dari atas ke bawah.</p>
   <div class="meta">
-    <div><span class="lbl">Berlaku untuk</span>Kanda Fabric (KF) · Sukacita (ST) · Cipta Sandang (CS)</div>
+    <div><span class="lbl">Berlaku untuk</span>Kanda Fabric (KF) · Sukacita (ST) · Cipta Sandang (CT)</div>
     <div><span class="lbl">Keadaan sistem</span>23 Desember 2026 · mode adaptasi menyala di ketiga PT</div>
     <div><span class="lbl">Alat</span>ERP di peramban · handheld Chainway C5 · printer label RFID CP30EN</div>
-    <div><span class="lbl">Aplikasi C5</span>KN Handheld 0.5.3-lab (ubin Barang Keluar butuh versi ini)</div>
+    <div><span class="lbl">Aplikasi C5</span>KN Handheld 0.5.4-lab (ubin Barang Keluar butuh versi ini)</div>
   </div>
 </div>
 </div>
@@ -244,7 +244,7 @@ table.grid tr { break-inside: avoid; }
             <b>hanya mengantre</b> di ERP dan tidak keluar dari printer. <b>VPN di laptop ini harus mati.</b></td></tr>
           <tr><td><b>Printer CP30EN</b></td><td>Printer label RFID di jaringan gudang. Gulungan label RFID 70 × 22 mm. Mencetak teks dan menulis EPC ke chip.</td></tr>
           <tr><td><b>Handheld Chainway C5</b></td><td>Aplikasi <b>KN Handheld · LAB</b>: Info roll, Ubah data, Cetak ulang label, Cek label cetak,
-            Barang Keluar, Cari roll, Stock opname, Daftar Awal. Ubin <b>Barang Keluar</b> hanya ada di versi <b>0.5.3-lab</b>; bila alat masih versi lama, catat barang keluar lewat ERP (Alur 4).</td></tr>
+            Barang Keluar, Cari roll, Stock opname, Daftar Awal. Ubin <b>Barang Keluar</b> hanya ada di versi <b>0.5.4-lab</b>; bila alat masih versi lama, catat barang keluar lewat ERP (Alur 4).</td></tr>
         </tbody>
       </table>
       <h3>Akun gudang</h3>
@@ -253,7 +253,7 @@ table.grid tr { break-inside: avoid; }
         <thead><tr><th>Akun</th><th>Cakupan</th></tr></thead>
         <tbody>
           <tr><td class="code">wh.admin@kainnusantara.id</td><td>Tiga PT (KF, ST, CS). <b>Wajib memilih PT</b> di kanan atas sebelum bekerja.</td></tr>
-          <tr><td class="code">cst.whadmin@kainnusantara.id</td><td>Khusus Cipta Sandang (CS), situs Rancamalang. Hanya gudang di lokasi itu yang tampil.</td></tr>
+          <tr><td class="code">cst.whadmin@kainnusantara.id</td><td>Khusus Cipta Sandang (CT), situs Rancamalang. Hanya gudang di lokasi itu yang tampil.</td></tr>
         </tbody>
       </table>
       <p class="nb" style="margin-top:1.5mm">Peran akun ini: <b>Admin Gudang</b>. Dengan izin bawaannya, akun ini bisa membuat dan memosting BMM/BKL, mengubah data roll,
@@ -263,26 +263,27 @@ table.grid tr { break-inside: avoid; }
     <div>
       <h3>Membaca kode produk</h3>
       <p style="font-size:11pt" class="code">
-        <span class="seg">CS</span>-<span class="seg">WV</span><span class="seg">26</span><span class="seg">000004</span>-<span class="seg">L</span>-<span class="seg">GST</span>-<span class="seg">009</span></p>
+        <span class="seg">CT</span>-<span class="seg">WV</span><span class="seg">26</span><span class="seg">000004</span>-<span class="seg">L</span>-<span class="seg">GST</span>-<span class="seg">009</span></p>
       <table class="grid">
         <colgroup><col style="width:22%"><col style="width:78%"></colgroup>
         <tbody>
-          <tr><td class="code">CS</td><td>PT: <b>KF</b> Kanda Fabric · <b>ST</b> Sukacita · <b>CS</b> Cipta Sandang</td></tr>
+          <tr><td class="code">CT</td><td>PT: <b>KF</b> Kanda Fabric · <b>ST</b> Sukacita · <b>CT</b> Cipta Sandang (sampai 22 Des 2026 kode Cipta Sandang <b>CS</b> — lihat catatan di bawah)</td></tr>
           <tr><td class="code">WV 26 000004</td><td>Kategori (WV = Woven) + tahun 2 digit + nomor urut artikel</td></tr>
           <tr><td class="code">L</td><td>Asal: <b>L</b> lokal · <b>I</b> impor</td></tr>
           <tr><td class="code">GST</td><td>Kode singkat pemasok (3 huruf/angka)</td></tr>
           <tr><td class="code">009</td><td>Nomor warna dalam artikel itu</td></tr>
           <tr><td class="code">-B</td><td><b>Grade.</b> Grade A tanpa akhiran. Grade lain berakhiran <span class="code">-B</span> dan seterusnya,
-            dan <b>harganya berbeda</b>. Contoh: <span class="code">CS-WV26000004-L-GST-009-B</span>.</td></tr>
+            dan <b>harganya berbeda</b>. Contoh: <span class="code">CT-WV26000004-L-GST-009-B</span>.</td></tr>
         </tbody>
       </table>
+      <div class="box a"><b class="t">Label lama Cipta Sandang bertuliskan CS-…</b>Sejak 23 Des 2026 kode PT Cipta Sandang = <b>CT</b> (mis. <span class="code">CS-WV26000004-L-GST-009</span> sekarang <span class="code">CT-WV26000004-L-GST-009</span>). Label yang sudah tertempel <b>tidak perlu diganti</b>: QR = nomor roll dan chip RFID tetap sama, jadi pindai C5, opname, dan gerbang berjalan biasa; mengetik kode lama CS-… di kolom cari ERP tetap menemukan barangnya. Label baru dicetak dengan CT-… dengan sendirinya saat roll dipotong atau dikoreksi.</div>
       <h3>Isi label roll (gambaran, bukan ukuran persis)</h3>
       <div class="lbl70">
         <div class="qr">QR<br>nomor roll</div>
         <div class="tx">
           <div><b>CERUTY ULTRAFINE</b></div>
           <div>Warna 009 DUSTY PINK</div>
-          <div>CS · CS-WV26000004-L-GST-009</div>
+          <div>CT · CT-WV26000004-L-GST-009</div>
           <div>Roll (nomor roll)</div>
           <div>LOT 000000</div>
           <div class="muted">EPC …1A2B3C4D</div>
@@ -333,7 +334,7 @@ table.grid tr { break-inside: avoid; }
       <tr class="cek"><td class="no">9</td><td><span class="where w-c5">C5</span>Beranda</td>
         <td>Periksa kotak status dan ubin.</td>
         <td><b>Alat RFID</b> = <span class="ok">Siap</span> (bukan "Galat" atau "Simulasi"). Ubin <b>Info roll</b> tampil. Ubin <b>Barang Keluar</b>
-          tampil bila alat sudah versi 0.5.3-lab dan akun berizin. Di bawah <b>Tugas Saya</b> tampil ubin tugas, termasuk <b>Cek label cetak</b>.</td></tr>
+          tampil bila alat sudah versi 0.5.4-lab dan akun berizin. Di bawah <b>Tugas Saya</b> tampil ubin tugas, termasuk <b>Cek label cetak</b>.</td></tr>
       <tr><td class="no">10</td><td><span class="where w-lap">LAPTOP</span>Akhir hari kerja <span class="dag">†</span></td>
         <td>Pastikan Antrean Printer tidak ada tugas <b>Sedang Dicetak</b>. Baru hentikan program penghubung printer dengan cara yang disiapkan admin
           (bila jendela: tekan Ctrl+C dan tunggu sampai berhenti sendiri) <span class="dag">†</span>.</td>
@@ -348,7 +349,7 @@ table.grid tr { break-inside: avoid; }
     <div class="right">Sketsa sederhana. Tab yang tampil tergantung izin akun dan PT yang dipilih.</div></div>
   <div class="grid2" style="grid-template-columns:1.45fr 1fr">
     <div class="sk">
-      <div class="bar">ERP Kain Nusantara <span style="float:right">PT: CS ▾ (kanan atas)</span></div>
+      <div class="bar">ERP Kain Nusantara <span style="float:right">PT: Cipta Sandang ▾ (kanan atas)</span></div>
       <div class="row">
         <div class="side">
           <div class="g">Gudang &amp; Logistik</div>
@@ -377,7 +378,7 @@ table.grid tr { break-inside: avoid; }
         <div class="bar c5">Halo, nama <span style="float:right;font-weight:400">⇪ Antrean kirim</span><br><span style="font-weight:400">Gudang · kode alat</span></div>
         <div class="row"><div class="tile">Koneksi<b>Online</b></div><div class="tile">Antrean kirim<b>0</b></div><div class="tile">Alat RFID<b>Siap</b></div></div>
         <div class="tile hi" style="margin-bottom:1.2mm"><b>Info roll</b>Tahan picu di dekat roll — lihat data, riwayat &amp; dokumennya</div>
-        <div class="tile hi" style="margin-bottom:1.2mm"><b>Barang Keluar</b>Pindai tumpukan roll yang keluar (roll utuh) — tercatat di ERP <span class="muted">(0.5.3-lab)</span></div>
+        <div class="tile hi" style="margin-bottom:1.2mm"><b>Barang Keluar</b>Pindai tumpukan roll yang keluar (roll utuh) — tercatat di ERP <span class="muted">(0.5.4-lab)</span></div>
         <div style="font-weight:700;margin:1mm 0">Tugas Saya</div>
         <div class="row"><div class="tile"><b>Terima barang</b></div><div class="tile"><b>Cek muat SO</b></div></div>
         <div class="row"><div class="tile"><b>Transfer masuk</b></div><div class="tile"><b>Stock opname</b></div></div>
@@ -543,7 +544,7 @@ table.grid tr { break-inside: avoid; }
 
 <!-- ============================== ALUR 3A ============================== -->
 <div class="sec">
-  <div class="head"><div><div class="kicker">Alur 3A · Barang keluar lewat C5 · butuh aplikasi 0.5.3-lab</div><h2>Barang keluar lewat C5 → langsung tercatat (kontrol satu orang)</h2></div>
+  <div class="head"><div><div class="kicker">Alur 3A · Barang keluar lewat C5 · butuh aplikasi 0.5.4-lab</div><h2>Barang keluar lewat C5 → langsung tercatat (kontrol satu orang)</h2></div>
     <div class="right">Hanya <b>roll utuh</b>. Tidak bisa memotong roll dan tidak mencetak apa pun dari C5. Keluar sebagian: Alur 4B. Bila C5 menulis "Kontrol dua orang aktif": Alur 3B.</div></div>
   <table class="steps">
     <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
@@ -889,13 +890,13 @@ table.grid tr { break-inside: avoid; }
       <tr><td class="no">2</td><td><span class="where w-erp">ERP</span>Kanan atas</td><td>Pilih PT pemilik roll.</td><td>PT tampil.</td></tr>
       <tr><td class="no">3</td><td><span class="where w-erp">ERP</span><span class="nav">… › Stok, Transfer &amp; Opname › Stok</span> › <span class="btn">Roll</span> › tampilan Daftar</td>
         <td>Cari nomor roll, tekan <span class="btn">Jejak</span>.</td>
-        <td>Pop-up <b>Jejak Barang</b>. Kode di kartu roll masih kode lama, mis. <span class="code">CS-WV26000004-L-GST-009</span>.</td></tr>
+        <td>Pop-up <b>Jejak Barang</b>. Kode di kartu roll masih kode lama, mis. <span class="code">CT-WV26000004-L-GST-009</span>.</td></tr>
       <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Pop-up Jejak Barang</td>
         <td>Tekan <span class="btn">Ubah data</span>. Pilih <span class="fld">Grade</span> baru. Isi <span class="fld">Alasan perubahan (wajib)</span>, mis. "turun grade hasil cek cacat". Tekan <span class="btn p">Periksa perubahan</span>.</td>
         <td>"Grade: A → B".</td></tr>
       <tr><td class="no">5</td><td><span class="where w-erp">ERP</span>Layar periksa</td>
         <td>Tekan <span class="btn p">Simpan perubahan</span>.</td>
-        <td>"Data roll tersimpan KOR-…" dan kalimat: "<i>Roll … pindah ke varian CS-WV26000004-L-GST-009-B (grade B)</i>", lalu "<i>Label perlu dicetak ulang dengan kode baru.</i>"</td></tr>
+        <td>"Data roll tersimpan KOR-…" dan kalimat: "<i>Roll … pindah ke varian CT-WV26000004-L-GST-009-B (grade B)</i>", lalu "<i>Label perlu dicetak ulang dengan kode baru.</i>"</td></tr>
       <tr class="stop"><td class="no">6</td><td><span class="where w-erp">ERP</span>Bila tertulis "varian baru dibuat, periksa harga jualnya"</td>
         <td>Varian grade itu belum pernah ada dan baru dibuat sistem. <b>Beri tahu admin/pemilik</b> kode varian baru supaya harga jualnya diisi.</td>
         <td>Admin menerima kode varian baru.</td></tr>
@@ -1201,7 +1202,7 @@ table.grid tr { break-inside: avoid; }
         <td>Periksa email dan sandi (huruf besar/kecil), Wi-Fi gudang menyala. Coba lagi.</td><td>Sandi lupa, akun terkunci, atau layar <b>Sambungkan alat ke ERP</b> muncul (alat belum/tidak lagi tersambung, urusan teknisi/admin).</td></tr>
       <tr><td><b>C5 tanpa tugas</b></td><td>"Akun ini belum punya izin tugas gudang. Minta admin menambahkan izin di ERP."</td><td>—</td><td>Selalu.</td></tr>
       <tr><td><b>Ubin Barang Keluar tidak ada</b></td><td>Beranda C5 tanpa ubin Barang Keluar; atau "Mode adaptasi belum aktif untuk PT Anda…".</td>
-        <td>Catat barang keluar lewat ERP (Alur 4A).</td><td>Alat perlu dipasangi versi 0.5.3-lab atau izin ditambah.</td></tr>
+        <td>Catat barang keluar lewat ERP (Alur 4A).</td><td>Alat perlu dipasangi versi 0.5.4-lab atau izin ditambah.</td></tr>
       <tr><td><b>Radio RFID C5</b></td><td>"Radio RFID belum siap — buka Lainnya › Diagnostik." / Alat RFID "Galat".</td>
         <td>Tutup aplikasi, buka lagi. Pastikan baterai cukup.</td><td>Masih galat. Diagnostik butuh PIN teknisi.</td></tr>
       <tr><td><b>C5 mode simulasi</b></td><td>"Mode simulasi aktif — bacaan bukan dari radio…"</td><td>Jangan dipakai bekerja; hasil tidak dikirim/tidak dianggap bukti.</td><td>Selalu.</td></tr>
