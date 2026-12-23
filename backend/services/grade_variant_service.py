@@ -593,6 +593,8 @@ async def sapu_ganti_varian_macet(limit: int = 200) -> Dict[str, Any]:
             out["gagal"] += 1
             continue
         out["selesai" if hasil else "dilewati"] += 1   # None = sedang dijalankan proses lain (sewa masih hidup)
+    if ids:   # G1-I (X1-15) — terbaca di layar tugas terjadwal
+        out["detail"] = f"{out['selesai']} pindah grade diselesaikan" + (f", {out['gagal']} gagal" if out["gagal"] else "")
     return out
 
 

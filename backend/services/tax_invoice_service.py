@@ -1148,7 +1148,11 @@ async def job_tax_draft_backfill() -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             hasil["gagal"] += 1
             log.warning("[tax_draft_backfill] draf retur nota %s gagal: %s", cn.get("number"), exc)
-    return {"ok": True, **hasil}
+    lahir = hasil["surat_jalan"] + hasil["retur"]
+    detail = f"{lahir} draf faktur pajak dipulihkan dari {hasil['diperiksa']} dokumen"
+    if hasil["gagal"]:
+        detail += f", {hasil['gagal']} gagal dibuat dan dicoba lagi besok"
+    return {"ok": True, **hasil, "created": lahir, "scanned": hasil["diperiksa"], "detail": detail}
 
 
 async def output_reconciliation_periods() -> List[Tuple[str, str]]:

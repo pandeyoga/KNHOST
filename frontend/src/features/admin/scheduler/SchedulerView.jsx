@@ -108,7 +108,8 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
       if (data.status === "failed") {
         flash(`Job gagal: ${data.error || "kesalahan tidak diketahui"}`, "err");
       } else {
-        flash(`${data.job_label}: ${data.created} notifikasi baru${data.detail ? ` · ${data.detail}` : ""}.`);
+        flash(`${data.job_label}: ${data.created} dibuat${data.detail ? ` · ${data.detail}` : ""}.`,
+          data.status === "sebagian" ? "err" : "ok");
       }
       await Promise.all([load(), loadOutbox()]);
       if (detailJob) {
@@ -124,8 +125,8 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
     setRunningAll(true);
     try {
       const { data } = await axios.post(`${API}/scheduler/jobs/all/run`, {});
-      flash(`Semua job dijalankan · ${data.created} notifikasi baru`
-            + (data.failed ? ` · ${data.failed} gagal` : ""), data.failed ? "err" : "ok");
+      flash(`Semua job dijalankan · ${data.created} dibuat` + (data.failed ? ` · ${data.failed} gagal` : "")
+            + (data.partial ? ` · ${data.partial} sebagian gagal` : ""), data.failed || data.partial ? "err" : "ok");
       await Promise.all([load(), loadOutbox()]);
     } catch (e) {
       flash(e.response?.data?.detail || "Gagal menjalankan semua job.", "err");
@@ -266,7 +267,8 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
                  sub="terjadwal otomatis" onClick={() => setTab("jobs")} actionLabel="Lihat job" />
         <KpiCard testId="sched-kpi-runs" label="Eksekusi Hari Ini" icon={ListChecks} accent="#0058CC"
                  value={summary?.runs_today ?? 0}
-                 sub={summary?.failed_today ? `${summary.failed_today} gagal` : "tanpa kegagalan"}
+                 sub={[summary?.failed_today && `${summary.failed_today} gagal`,
+                   summary?.partial_today && `${summary.partial_today} sebagian gagal`].filter(Boolean).join(" · ") || "tanpa kegagalan"}
                  onClick={() => setTab("runs")} actionLabel="Lihat riwayat" />
         <KpiCard testId="sched-kpi-notif" label="Notifikasi Hari Ini" icon={Bell} accent="#C77700"
                  value={summary?.notifications_today ?? 0}

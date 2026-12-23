@@ -69,6 +69,7 @@ export function Modal({ title, children, onClose, wide }) {
 
 export function RunStatusBadge({ status }) {
   if (status === "success") return <Badge tone="ok" testId="run-status-success">Sukses</Badge>;
+  if (status === "sebagian") return <Badge tone="warning" testId="run-status-partial">Sebagian gagal</Badge>;
   if (status === "failed") return <Badge tone="over" testId="run-status-failed">Gagal</Badge>;
   if (status === "running") return <Badge tone="purple" testId="run-status-running">Berjalan</Badge>;
   return <Badge tone="neutral">Belum pernah</Badge>;
@@ -222,7 +223,7 @@ export function JobTable({ jobs, perms, busyId, onRun, onPatch, onOpenDetail }) 
               <td className="px-3 py-2.5 text-center">
                 <RunStatusBadge status={j.last_status} />
                 <div className="mt-0.5 text-[10px] text-[#9A9BA3]">
-                  {j.last_status ? `${j.last_created} notifikasi` : "—"}
+                  {j.last_status ? `${j.last_created} dibuat${j.last_gagal ? ` · ${j.last_gagal} gagal` : ""}` : "—"}
                 </div>
               </td>
               <td className="px-3 py-2.5 text-center">
@@ -262,7 +263,8 @@ export function RunTable({ runs }) {
             <th className="px-3 py-2.5 font-bold">Job</th>
             <th className="px-3 py-2.5 font-bold">Pemicu</th>
             <th className="px-3 py-2.5 font-bold text-center">Status</th>
-            <th className="px-3 py-2.5 font-bold text-right">Notifikasi</th>
+            <th className="px-3 py-2.5 font-bold text-right">Dibuat</th>
+            <th className="px-3 py-2.5 font-bold text-right">Gagal</th>
             <th className="px-3 py-2.5 font-bold text-right">WA</th>
             <th className="px-3 py-2.5 font-bold text-right">Durasi</th>
             <th className="px-3 py-2.5 font-bold">Keterangan</th>
@@ -279,6 +281,7 @@ export function RunTable({ runs }) {
               </td>
               <td className="px-3 py-2 text-center"><RunStatusBadge status={r.status} /></td>
               <td className="px-3 py-2 text-right tabular-nums">{r.created ?? 0}</td>
+              <td className={`px-3 py-2 text-right tabular-nums ${r.gagal ? "font-bold text-kn-danger-text" : ""}`}>{r.gagal ?? 0}</td>
               <td className="px-3 py-2 text-right tabular-nums">{r.wa_queued ?? 0}</td>
               <td className="px-3 py-2 text-right tabular-nums text-[#8E8E93]">{r.duration_ms ?? 0} ms</td>
               <td className="px-3 py-2 text-[11px] text-[#8E8E93]">
@@ -342,7 +345,7 @@ export function JobDetail({ job, runs, onRun, busy, perms, onNavigate }) {
                   ? <CheckCircle2 size={13} className="text-[#1B7F4B]" />
                   : <AlertTriangle size={13} className="text-[#C0392B]" />}
                 <span className="text-[#3A3A3C]">{fmtWaktu(r.started_at)}</span>
-                <span className="text-[#8E8E93]">· {r.created ?? 0} notifikasi</span>
+                <span className="text-[#8E8E93]">· {r.created ?? 0} dibuat{r.gagal ? ` · ${r.gagal} gagal` : ""}</span>
                 <span className="ml-auto text-[10px] text-[#9A9BA3]">{r.duration_ms} ms</span>
               </div>
             ))}
