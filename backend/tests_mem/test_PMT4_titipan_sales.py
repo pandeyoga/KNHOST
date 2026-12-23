@@ -38,6 +38,7 @@ import pytest
 
 from core_utils import now_iso
 from pembantu import jumlah, tutup_periode
+from services.book_date import tanggal_buku
 
 pytestmark = pytest.mark.anyio
 
@@ -361,7 +362,7 @@ async def test_PMT4_U12_terima_periode_tertutup_lalu_jurnal_gagal_diulang(klien,
     so = await _tagihan(db, siap)
     hid = (await _kwitansi(klien, h, so, 300_000)).json()["cash_holding_id"]
     dep = (await _setor(klien, h, 300_000)).json()
-    c = await tutup_periode(KANDA, now_iso()[:7])
+    c = await tutup_periode(KANDA, tanggal_buku()[:7])
     try:
         r = await _terima(klien, siap["h_fin"], dep["id"], siap["K"])
         assert r.status_code == 409, r.text
