@@ -666,6 +666,10 @@ async def plan_makloon(product_id: str, qty: float, entity_id: str) -> Dict[str,
                "material_sku": mat.get("sku", ""), "material_name": mat.get("name", ""),
                "material_unit": mat.get("base_unit", ""), "material_stage": _stage_of(mat), "material_qty": material_qty,
                "supplier_id": (buy or {}).get("partner_id", ""), "route_id": route["id"], "steps": out_steps}
+    # G1-H (X1-01) — jumlah bahan dihitung sistem, bukan diketik orang: alasannya (DEC-07) ikut di rencana. Dulu rute tanpa
+    # resep (semua rute hasil keputusan R&D) selalu ditolak "isi alasan qty bahan manual" saat pesanan direalisasi.
+    if qty_ready and not any(st.get("recipe_id") for st in out_steps):
+        payload["manual_material_reason"] = f"Jumlah bahan dihitung otomatis dari rute “{route['name']}”"
     return {**base, "ready": True, "qty_ready": qty_ready, "explain": explain, "warnings": warnings,
             "payload": payload}
 

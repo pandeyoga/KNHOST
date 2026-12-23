@@ -11,6 +11,8 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from fastapi import HTTPException
+
 from db import db
 from core_utils import new_id, now_iso, rupiah
 
@@ -441,26 +443,81 @@ async def realize(od: Dict[str, Any], key: str, actor: Dict[str, Any], warehouse
             return {"key": key, "status": "needs_data", "pr_number": pr.get("number")}
         from services import rnd_revalidation_service as _rv   # L03 LN-034 — referensi hasil uji per produk/supplier/versi
         doc["revalidation_ref"] = await _rv.latest_for(n["product_id"], n["supplier_id"])
-        await db.special_orders.update_one({"id": od["id"]}, {
-            "$set": {f"fulfillment.{key}.status": "realized", f"fulfillment.{key}.error": "",
-                     "procurement_warehouse_id": wh, "procurement_error": "", "procurement_note": "", "updated_at": now_iso(),
-                     **({"linked_po_id": doc["id"], "linked_po_number": doc["number"]} if doc["type"] == "po" and not od.get("linked_po_id") else {}),
-                     **({"linked_mko_id": doc["id"], "linked_mko_number": doc["number"]} if doc["type"] == "mko" and not od.get("linked_mko_id") else {})},
-            "$push": {f"fulfillment.{key}.docs": doc,
-                      "status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""),
-                                         "note": f"Item {n['line_no']}: PR {pr.get('number')} → {doc['type'].upper()} {doc['number']} ({ROUTE_LABEL[route]})"}}})
-        if od.get("status") == "confirmed":
-            from services.special_order_service import transition_special_order_status
-            try:
-                await transition_special_order_status(od["id"], "in_production", actor.get("email", ""))
-            except ValueError as exc:
-                logger.warning("[fulfillment.realize] transisi status diabaikan: %s", exc)
+        await _catat_dokumen(od["id"], n, doc, pr.get("number", ""), route, actor, warehouse_id=wh)
         return {"key": key, "pr_id": pr["id"], "pr_number": pr.get("number"), "doc": doc, "warehouse_id": wh}
     except Exception as exc:
-        await _save(od["id"], key, {"error": getattr(exc, "detail", None) or str(exc), "error_at": now_iso()})
+        pesan = getattr(exc, "detail", None) or str(exc)
+        if isinstance(pesan, dict):   # 409 "sedang diproses": pihak lain yang mengerjakannya, bukan kegagalan item ini
+            raise
+        await _save(od["id"], key, {"error": pesan, "error_at": now_iso()})
         raise
     finally:
         await _release(od["id"], key, token)
+
+
+async def _catat_dokumen(od_id: str, n: Dict[str, Any], doc: Dict[str, Any], pr_number: str, route: str,
+                         actor: Dict[str, Any], *, warehouse_id: str = "") -> None:
+    """Catat PO/order makloon satu item di pesanan khususnya, lalu status pesanan bergerak ke Produksi. Dokumen yang sudah
+    tercatat tidak ditulis dua kali (tombol realisasi dan halaman PR memakai fungsi yang sama)."""
+    key, stamp = n["key"], now_iso()
+    od = await db.special_orders.find_one({"id": od_id}, {"_id": 0, "status": 1, f"linked_{doc['type']}_id": 1}) or {}
+    await db.special_orders.update_one({"id": od_id, f"fulfillment.{key}.docs.id": {"$ne": doc["id"]}}, {
+        "$push": {f"fulfillment.{key}.docs": doc,
+                  "status_history": {"status": od.get("status"), "timestamp": stamp, "user": actor.get("email", ""),
+                                     "note": f"Item {n['line_no']}: PR {pr_number} → {doc['type'].upper()} {doc['number']} "
+                                             f"({ROUTE_LABEL[route]})"}}})
+    if doc.get("revalidation_ref") is not None:
+        await db.special_orders.update_one({"id": od_id, f"fulfillment.{key}.docs.id": doc["id"]},
+                                           {"$set": {f"fulfillment.{key}.docs.$.revalidation_ref": doc["revalidation_ref"]}})
+    await db.special_orders.update_one({"id": od_id}, {"$set": {
+        f"fulfillment.{key}.status": "realized", f"fulfillment.{key}.error": "", "procurement_error": "",
+        "procurement_note": "", "updated_at": stamp,
+        **({"procurement_warehouse_id": warehouse_id} if warehouse_id else {}),
+        **({f"linked_{doc['type']}_id": doc["id"], f"linked_{doc['type']}_number": doc["number"]}
+           if not od.get(f"linked_{doc['type']}_id") else {})}})
+    if od.get("status") == "confirmed":
+        from services.special_order_service import transition_special_order_status
+        try:
+            await transition_special_order_status(od_id, "in_production", actor.get("email", ""))
+        except (ValueError, HTTPException) as exc:   # sudah digerakkan proses lain
+            logger.warning("[fulfillment] transisi status diabaikan: %s", exc)
+
+
+async def _pesanan_dari_pr(pr: Dict[str, Any]) -> tuple:
+    """(pesanan khusus, kunci item) asal PR; (None, "") bila PR bukan dari pesanan khusus atau sudah dipensiunkan."""
+    if (pr or {}).get("source") != "special_order" or not pr.get("source_ref_id"):
+        return None, ""
+    od = await db.special_orders.find_one({"id": pr["source_ref_id"]}, {"_id": 0})
+    key = pr.get("source_item_key") or ""
+    if not od or key.endswith("#retired"):
+        return None, ""
+    if not key:   # PR lama tanpa kunci item: hanya pasti bila pesanannya satu item
+        items = od.get("items") or []
+        key = items[0]["id"] if len(items) == 1 else (LEGACY_KEY if not items else "")
+    return (od, key) if key else (None, "")
+
+
+async def tautan_dari_pr(pr: Dict[str, Any]) -> Dict[str, Any]:
+    """G1-H (X1-01) — isian `special_order_*` untuk order makloon yang lahir dari PR pesanan khusus."""
+    od, key = await _pesanan_dari_pr(pr)
+    if not od:
+        return {}
+    return {"special_order_id": od["id"], "special_order_number": od.get("number", ""), "special_order_item_key": key,
+            "special_order_item_id": "" if key == LEGACY_KEY else key}
+
+
+def _dok_mko(mko: Dict[str, Any], pr_id: str, n: Dict[str, Any]) -> Dict[str, Any]:
+    return {"type": "mko", "id": mko["id"], "number": mko.get("mko_number", ""), "pr_id": pr_id,
+            "product_id": n["product_id"], "quantity": n["quantity"], "unit": n["unit"], "created_at": now_iso()}
+
+
+async def catat_mko_dari_pr(pr: Dict[str, Any], mko: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G1-H (X1-01) — order makloon yang lahir dari PR pesanan khusus tercatat di pesanannya, dari pintu mana pun. Dulu
+    hanya tombol realisasi di pesanan yang mencatatnya; lewat halaman PR pesanannya tetap "Terkonfirmasi" selamanya."""
+    od, key = await _pesanan_dari_pr(pr)
+    n = next((r for r in await needs(od) if r["key"] == key), None) if od else None
+    if n:
+        await _catat_dokumen(od["id"], n, _dok_mko(mko, pr["id"], n), pr.get("number", ""), "makloon", actor)
 
 
 async def _po_eta(od: Dict[str, Any], n: Dict[str, Any]) -> tuple:
@@ -569,9 +626,18 @@ async def _realize_mko(od, n, pr_id, actor) -> Optional[Dict[str, Any]]:
     from services import pr_sourcing_service as srcg
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0, "items": 1, "number": 1})
     line = ((pr or {}).get("items") or [{}])[0]
-    rz = [r for r in line.get("realizations") or [] if r.get("kind") == "makloon_order"]
-    mko = await db.makloon_orders.find_one({"id": rz[-1]["ref_id"], "status": {"$nin": list(MKO_DEAD)}},
-                                           {"_id": 0, "id": 1, "mko_number": 1}) if rz else None
+    # G1-H (X1-01) — catatan realisasi ditulis dengan kunci "type" (`pr_sourcing_service._record`); dulu dibaca "kind"
+    # sehingga order yang sudah ada tidak pernah ketemu dan realisasi ulang ditolak "sudah terealisasi penuh".
+    rz = [r for r in line.get("realizations") or []
+          if (r.get("type") or r.get("kind")) == "makloon_order" and not r.get("voided")]
+    mko = None
+    for r in reversed(rz):
+        m = await db.makloon_orders.find_one({"id": r["ref_id"]}, {"_id": 0, "id": 1, "mko_number": 1, "status": 1})
+        if m and m.get("status") not in MKO_DEAD:
+            mko = m
+            break
+        await srcg.release_mko_realizations(r["ref_id"], actor_name=actor.get("name", ""),
+                                            reason="order makloon sudah batal")   # order batal sebelum aturan pelepasan ada
     if not mko:
         pre = await srcg.makloon_prefill(pr_id, int(line.get("line_no") or 1))
         if not pre.get("ready"):
@@ -583,11 +649,10 @@ async def _realize_mko(od, n, pr_id, actor) -> Optional[Dict[str, Any]]:
         except srcg.SourcingError as exc:
             raise FulfillmentError(str(exc)) from exc
         mko = res["makloon_order"]
-    await db.makloon_orders.update_one({"id": mko["id"]}, {"$set": {
+    await db.makloon_orders.update_one({"id": mko["id"]}, {"$set": {   # order lama yang lahir sebelum tertaut
         "special_order_id": od["id"], "special_order_number": od.get("number", ""),
         "special_order_item_key": n["key"], "special_order_item_id": n["item_id"]}})
-    return {"type": "mko", "id": mko["id"], "number": mko.get("mko_number", ""), "pr_id": pr_id, "product_id": n["product_id"],
-            "quantity": n["quantity"], "unit": n["unit"], "created_at": now_iso()}
+    return _dok_mko(mko, pr_id, n)
 
 
 async def _has_active_doc(n: Dict[str, Any]) -> bool:

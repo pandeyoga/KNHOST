@@ -590,9 +590,11 @@ async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, 
 
 
 async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
-                               actor_name: str, can_deviate: bool = False) -> Dict[str, Any]:
+                               actor_name: str, can_deviate: bool = False,
+                               pesanan_khusus: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Satu pintu SPK makloon (API, Wizard, realisasi PR, Pesanan Khusus, seed). `can_deviate` = aktor memegang izin
-    `makloon_order.deviate_route` (dibaca pemanggil dari izin aktor, bukan nama peran) — G2-E rantai artikel."""
+    `makloon_order.deviate_route` (dibaca pemanggil dari izin aktor, bukan nama peran) — G2-E rantai artikel.
+    `pesanan_khusus` = tautan `special_order_*` dari PR asalnya (diisi server, bukan isian pengguna) — G1-H X1-01."""
     mode = payload.get("mode") or "process_only"
     if mode not in ("process_only", "buy_process"):
         raise HTTPException(status_code=400, detail="Mode order harus 'Proses saja' atau 'Beli + Proses'.")
@@ -914,6 +916,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         "planned_service_cost": round(sum(parse_decimal(st.get("tariff"), 2) for st in steps), 2),
         "pr_id": payload.get("pr_id") or "", "pr_number": payload.get("pr_number") or "",
         "pr_line_no": payload.get("pr_line_no") or None,
+        **(pesanan_khusus or {}),   # G1-H (X1-01) — QC, status Siap, dan surat jalan membaca `special_order_id` SPK
         "claim_summary": {"open": 0, "pending_approval": 0, "approved": 0, "rejected": 0,
                           "approved_amount": 0.0, "needs_action": 0},
         # FASE T — biaya jasa langkah "jasa murni" yang BELUM menempel ke kain.
@@ -2400,6 +2403,9 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
     await db.makloon_orders.update_one({"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal))
     from services import material_reservation_service as _mres
     await _mres.release(mko_id, reason or "MKO dibatalkan", actor_name)  # W2-REQ-07
+    if order.get("pr_id"):   # G1-H (X1-01) — baris PR-nya terbuka lagi (sama dengan PO batal)
+        from services.pr_sourcing_service import release_mko_realizations
+        await release_mko_realizations(mko_id, actor_name=actor_name, reason=reason or "")
     return safe_doc(order)
 
 
