@@ -9,7 +9,17 @@ from kn_printer_connector import ledger as L
 from kn_printer_connector.config import ConnectorConfig, PrinterConfig
 from kn_printer_connector.erp import ErpUnavailable
 from kn_printer_connector.worker import PrinterWorker
+from profil_uji import AKTIF, kw
 from zpl_printer_sim import SimPrinter
+
+
+@pytest.fixture(autouse=True, params=["lama", "cetak"])
+def profil(request):
+    """0.2.2 — uji lama dijalankan di profil `lama` (bukti perilaku lama, (g)) dan `cetak` (sisi printer cepat, ERP per
+    label). Lihat tests/profil_uji.py."""
+    AKTIF["nama"] = request.param
+    yield request.param
+    AKTIF["nama"] = "lama"
 
 
 class Crash(Exception):
@@ -24,9 +34,10 @@ def sim():
 
 
 def _worker(tmp_path, sim, erp, hooks=None):
+    ckw, pkw = kw()
     pc = PrinterConfig(name="P1", host="127.0.0.1", port=sim.port, device_key="dk_test", connect_timeout_s=1,
-                       io_timeout_s=1)
-    cc = ConnectorConfig(erp_url="http://fake/api", data_dir=str(tmp_path), printers=[pc])
+                       io_timeout_s=1, **pkw)
+    cc = ConnectorConfig(erp_url="http://fake/api", data_dir=str(tmp_path), printers=[pc], **ckw)
     return PrinterWorker(pc, cc, erp=erp, hooks=hooks)
 
 

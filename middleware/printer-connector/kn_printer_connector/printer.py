@@ -140,41 +140,62 @@ def _encode(parts: List[str]) -> str:
     return "failed" if "failed" in parts else "confirmed" if all(p == "confirmed" for p in parts) else "unknown"
 
 
+RECV_TIMEOUT_S = 0.3   # batas satu recv(); _read_for memendekkannya ke sisa jendela baca (B1)
+
+
 class ZplTcpPrinter:
     def __init__(self, host: str, port: int = 9100, connect_timeout_s: float = 3.0, io_timeout_s: float = 5.0,
-                 status_mode: str = "hs", settle_s: float = 4.0):
+                 status_mode: str = "hs", settle_s: float = 4.0, outcome_poll_s: float = 0.12,
+                 outcome_tail_s: float = 0.1):
         self.host, self.port = host, port
         self.connect_timeout, self.io_timeout = connect_timeout_s, io_timeout_s
         self.status_mode = status_mode if status_mode in ("hs", "none") else "hs"
         self.settle_s = float(settle_s)
+        # 0.2.2 (B1) — jeda baca per iterasi penantian hasil dan baca penutup (dulu tetap 0,4 / 0,3 dtk). Syarat
+        # selesai TIDAK berubah; hanya seberapa cepat "pernah sibuk lalu siap + ^HV cocok" terlihat.
+        self.outcome_poll_s = max(0.02, float(outcome_poll_s))
+        self.outcome_tail_s = max(0.0, float(outcome_tail_s))
 
     def _connect(self) -> socket.socket:
         try:
             s = socket.create_connection((self.host, self.port), timeout=self.connect_timeout)
         except OSError as e:
             raise PrinterUnavailable(f"tidak tersambung ke {self.host}:{self.port} ({e})")
-        s.settimeout(0.3)
+        s.settimeout(RECV_TIMEOUT_S)
         return s
 
     @staticmethod
     def _read_for(sock: socket.socket, seconds: float, until: Optional[Callable[[str], bool]] = None) -> str:
         """Baca sampai `seconds` habis / `until` terpenuhi. Printer menutup koneksi → ConnectionResetError (OSError),
-        supaya pemanggil tahu koneksi putus (bukan berputar tanpa jeda di atas soket mati)."""
+        supaya pemanggil tahu koneksi putus (bukan berputar tanpa jeda di atas soket mati).
+
+        B1: satu recv() dibatasi sisa jendela (dulu selalu ≤ 0,3 dtk, sehingga jendela 0,4 dtk bisa menjadi 0,6 dtk);
+        batas soket dikembalikan ke 0,3 dtk sesudahnya (sendall memakai batas yang sama)."""
         buf, end = "", time.monotonic() + seconds
-        while time.monotonic() < end:
-            try:
-                chunk = sock.recv(4096)
-            except socket.timeout:
+        try:
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    break
+                sock.settimeout(min(RECV_TIMEOUT_S, max(0.01, left)))
+                try:
+                    chunk = sock.recv(4096)
+                except socket.timeout:
+                    if until and until(buf):
+                        break
+                    continue
+                if not chunk:
+                    if buf:
+                        return buf
+                    raise ConnectionResetError("printer menutup koneksi")
+                buf += chunk.decode("utf-8", "replace")
                 if until and until(buf):
                     break
-                continue
-            if not chunk:
-                if buf:
-                    return buf
-                raise ConnectionResetError("printer menutup koneksi")
-            buf += chunk.decode("utf-8", "replace")
-            if until and until(buf):
-                break
+        finally:
+            try:
+                sock.settimeout(RECV_TIMEOUT_S)
+            except OSError:
+                pass
         return buf
 
     def _probe(self, sock: socket.socket, timeout: float) -> PrinterStatus:
@@ -387,7 +408,7 @@ class ZplTcpPrinter:
                 deadline = min(deadline, stop_cap)
             try:
                 if not first:
-                    replies += self._read_for(sock, 0.4)
+                    replies += self._read_for(sock, self.outcome_poll_s)
                 if not (first and primed):
                     sock.sendall(b"~HS")
                 first = False
@@ -438,8 +459,9 @@ class ZplTcpPrinter:
                 else:
                     never_busy_idle = True
                 break
-        try:
-            replies += self._read_for(sock, 0.3)
+        try:   # baca penutup: balasan ganda/terlambat label INI (B1: dulu tetap 0,3 dtk)
+            if self.outcome_tail_s > 0:
+                replies += self._read_for(sock, self.outcome_tail_s)
         except OSError:
             pass
         hv, rv = zs.parse_hv(replies), zs.parse_rv(replies)

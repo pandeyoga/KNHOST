@@ -111,6 +111,10 @@ class Ledger:
             return bool(self.db.execute("SELECT 1 FROM jobs WHERE job_id=? AND attempt_id=?",
                                         (job_id, attempt_id)).fetchone())
 
+    def active_jobs(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self.db.execute("SELECT * FROM jobs WHERE state='active' ORDER BY claimed_at")]
+
     def active_job(self) -> Optional[Dict[str, Any]]:
         with self._lock:
             row = self.db.execute("SELECT * FROM jobs WHERE state='active' ORDER BY claimed_at LIMIT 1").fetchone()
@@ -172,9 +176,9 @@ class Ledger:
                             (job_id, it["item_id"], attempt_id, 9999, it.get("roll_no"), it.get("epc"),
                              it.get("payload_sha256"), "", state))
 
-    def transition(self, job_id: str, item_id: str, attempt_id: str, to: str, *, from_states: Optional[List[str]] = None,
-                   **fields: Any) -> bool:
-        """Ubah status item secara atomik (prasyarat `from_states`). Kembali False bila prasyarat tidak cocok."""
+    @staticmethod
+    def _transition_sql(job_id: str, item_id: str, attempt_id: str, to: str, from_states: Optional[List[str]],
+                        fields: Dict[str, Any]) -> tuple:
         stamp = {INTENT: "intent_at", STARTED: "start_at", SENDING: "sending_at", SENT: "sent_at",
                  OUTCOME: "outcome_at", REPORTED: "reported_at"}.get(to)
         sets = ["state=?"]
@@ -190,9 +194,34 @@ class Ledger:
         if from_states:
             sql += f" AND state IN ({','.join('?' * len(from_states))})"
             vals += list(from_states)
+        return sql, vals
+
+    def transition(self, job_id: str, item_id: str, attempt_id: str, to: str, *, from_states: Optional[List[str]] = None,
+                   **fields: Any) -> bool:
+        """Ubah status item secara atomik (prasyarat `from_states`). Kembali False bila prasyarat tidak cocok."""
+        sql, vals = self._transition_sql(job_id, item_id, attempt_id, to, from_states, fields)
         with self._lock:
             cur = self.db.execute(sql, vals)
             return cur.rowcount == 1
+
+    def transition_many(self, job_id: str, attempt_id: str, item_ids: List[str], to: str, *,
+                        from_states: Optional[List[str]] = None) -> int:
+        """0.2.2 (B4) — `transition` untuk beberapa item dalam SATU transaksi durable (satu fsync, bukan satu per item).
+        Kembali: jumlah item yang berubah."""
+        if not item_ids:
+            return 0
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                n = 0
+                for iid in item_ids:
+                    sql, vals = self._transition_sql(job_id, iid, attempt_id, to, from_states, {})
+                    n += self.db.execute(sql, vals).rowcount
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
+        return n
 
     def record_outcome(self, job_id: str, item_id: str, attempt_id: str, print_status: str, encode_status: str,
                        evidence: Dict[str, Any]) -> str:
@@ -201,6 +230,12 @@ class Ledger:
         self.transition(job_id, item_id, attempt_id, OUTCOME, print_status=print_status, encode_status=encode_status,
                         evidence_json=evidence, result_event_id=rid)
         return rid
+
+    def pending_summary(self) -> tuple:
+        """0.2.2 (B2) — (jumlah hasil belum terlapor, waktu `outcome_at` tertua) — murah, untuk aturan kirim N/T."""
+        with self._lock:
+            r = self.db.execute("SELECT COUNT(*) n, MIN(outcome_at) t FROM items WHERE state=?", (OUTCOME,)).fetchone()
+            return int(r["n"] or 0), r["t"]
 
     def pending_results(self) -> List[Dict[str, Any]]:
         with self._lock:

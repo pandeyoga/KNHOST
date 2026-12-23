@@ -17,6 +17,9 @@ Gangguan yang bisa diatur (`faults`, nomor = urutan format yang DITERIMA, mulai 
   late_readback={2}        balasan ^HV label ke-2 tidak dikirim di koneksinya, tetapi di koneksi format BERIKUTNYA
                            (balasan basi, K3)
 
+Bantuan uji 0.2.2: `on_format(n, fmt)` dipanggil saat format diterima (sebelum masuk antrean cetak) — uji start barrier;
+`status_delay_s` = jeda sebelum menjawab ~HS/~HQES (meniru waktu jawab printer); tiap label tercatat `t` (monotonic).
+
 Pakai manual:  python simulator/zpl_printer_sim.py --port 9100 --encode-fail 3,6 --paper-out-after 5
 """
 from __future__ import annotations
@@ -38,8 +41,11 @@ _TILDE = ("~HQES", "~HS", "~HI", "~JA")
 
 class SimPrinter:
     def __init__(self, host: str = "127.0.0.1", port: int = 0, dpi: int = 203, print_delay_s: float = 0.15,
-                 faults: Optional[Dict[str, Any]] = None, model: str = "CP30-SIM", label_dots: Optional[int] = None):
+                 faults: Optional[Dict[str, Any]] = None, model: str = "CP30-SIM", label_dots: Optional[int] = None,
+                 status_delay_s: float = 0.0):
         self.host, self.port, self.dpi, self.delay, self.model = host, port, dpi, print_delay_s, model
+        self.status_delay_s = float(status_delay_s)
+        self.on_format: Optional[Any] = None    # uji: dipanggil (n, fmt) saat format diterima
         # panjang label terukur (~HS kolom ke-4). CP30EN nyata 18 Des: 241 titik @300 dpi (≈ 20,4 mm)
         self.label_dots = label_dots or (176 if dpi == 203 else 260)
         self.faults: Dict[str, Any] = dict(faults or {})
@@ -179,6 +185,8 @@ class SimPrinter:
                 self.commands.append(cmd)
                 if self.faults.get("status_mute") and cmd in ("~HS", "~HQES"):
                     continue
+                if self.status_delay_s and cmd in ("~HS", "~HQES"):
+                    time.sleep(self.status_delay_s)
                 if cmd == "~HS":
                     self._send(conn, alive, self._status_frames())
                 elif cmd == "~HQES":
@@ -202,6 +210,8 @@ class SimPrinter:
                 late, self._late = self._late, ""
             if late:
                 self._send(conn, alive, late)    # balasan basi label sebelumnya muncul di koneksi ini (K3)
+            if self.on_format:
+                self.on_format(self.received + 1, fmt)
             with self.cv:
                 self.received += 1
                 n = self.received
@@ -257,7 +267,7 @@ class SimPrinter:
                 chip = ("F" + epc[1:]) if epc[0] != "F" else ("E" + epc[1:])
         texts = [t for t in _FD.findall(fmt) if t and not re.fullmatch(r"[0-9A-Fa-f]{24}", t)]
         rec = {"n": n, "epc_expected": epc, "chip_epc": chip, "void": fail, "texts": texts,
-               "at": datetime.now(timezone.utc).isoformat(), "zpl": fmt}
+               "at": datetime.now(timezone.utc).isoformat(), "t": time.monotonic(), "zpl": fmt}
         with self.cv:
             self.labels.append(rec)
             if chip:

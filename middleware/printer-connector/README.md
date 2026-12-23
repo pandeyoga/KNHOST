@@ -12,6 +12,9 @@ melaporkan **hasil per label** ke ERP.
 > `"none"` hanya cadangan. **Urutan produksi: deploy ERP baru dulu, baru connector 0.2.0** (connector ini mengikuti
 > kontrak ERP baru: 404 `JOB_NOT_FOUND`, revisi di status attempt; terhadap ERP lama hasil job gudang lain dianggap
 > "perangkat ditolak" dan antrean tertahan).
+>
+> **Versi repo: `0.2.2-cepat`** (23 Des 2026) — overhead ERP per label dipangkas, lihat **Kecepatan** dan **Catatan
+> perubahan** di bawah. Semua percepatan bisa dikembalikan ke perilaku lama lewat `config.json` tanpa ubah kode.
 
 ## Cara kerja (singkat)
 
@@ -21,7 +24,10 @@ ERP (VPS)  ⇄ HTTPS (X-Device-Key) ⇄  Connector di PC gudang  ⇄ TCP 9100 �
 ```
 
 Per label: **niat dicatat → ERP menerima "mulai" (start) → status "sedang dikirim" ditulis ke disk → ZPL dikirim →
-connector menunggu printer selesai + balasan RFID → hasil dicatat → hasil dilaporkan ke ERP.** Satu label per
+connector menunggu printer selesai + balasan RFID → hasil dicatat → hasil dilaporkan ke ERP.** Sejak 0.2.2 "mulai"
+diminta untuk beberapa label sekaligus (`start_batch`) dan hasil dilaporkan berkelompok (`report_every_labels` /
+`report_every_s`), tetapi **ZPL tetap dikirim satu label demi satu**: label berikutnya baru dikirim sesudah hasil label
+sekarang tercatat (tanpa pipelining), dan hanya label yang start-nya sudah diterima ERP. Satu label per
 langkah; langkah yang tidak mencetak apa pun selalu diikuti jeda ≥ `poll_interval_s` (tidak ada loop klaim tanpa jeda).
 **0.2.1 (Paket A, 20 Des 2026):** sesudah job selesai, job berikutnya di antrean langsung diklaim (dulu menunggu
 `poll_interval_s` ±5 dtk per job); jeda poll hanya saat antrean kosong. Label dalam satu job dicetak menurut urutan item
@@ -70,9 +76,47 @@ Prinsip keselamatan:
 | `printers[].none_max_silent` | pemutus mode `none`: sesudah sekian label RFID berturut **tanpa balasan apa pun** (bawaan 2) job dihentikan lokal dan **tidak ada label/klaim baru sampai connector di-restart**; alasannya tampil di log, `last_error` dan kartu printer ERP. Sebelum restart: periksa printer dan kosongkan buffernya (matikan-nyalakan) |
 | `printers[].not_ready_release_s` | lepas klaim bila printer tidak siap selama ini dan belum ada label job itu dimulai (bawaan 300 dtk) |
 | `printers[].connect_timeout_s`, `io_timeout_s` | batas waktu TCP (bawaan 3 / 5 dtk) |
+| `printers[].outcome_poll_s`, `outcome_tail_s` | 0.2.2 — jeda baca per iterasi saat menunggu hasil label (bawaan 0,12 dtk) dan baca penutup (bawaan 0,1 dtk). Lama: 0,4 / 0,3 |
+| `printers[].ready_reuse_s` | 0.2.2 — lewati cek status awal bila label sebelumnya di job yang sama selesai dengan printer siap ≤ sekian dtk lalu (bawaan 5; `0` = selalu cek). Cek `~HS` sebelum kirim tetap untuk setiap label |
+| `printers[].telemetry_defer_ready` | 0.2.2 — telemetri "printer siap" saat menunggu label ditunda ke telemetri berikutnya (bawaan `true`; `false` = kirim segera) |
+| `http_keepalive` | 0.2.2 — satu koneksi HTTPS tahan-lama ke ERP (bawaan `true`; `false` = koneksi baru tiap panggilan). Proksi sistem → otomatis jalur lama |
+| `start_batch` | 0.2.2 — label per panggilan `start` ERP dalam satu job (bawaan 5, 1–200; `1` = per label) |
+| `report_every_labels`, `report_every_s` | 0.2.2 — hasil dikirim bila tertunda ≥ N label (bawaan 10, 1–200) atau ≥ T dtk sejak lapor terakhir (bawaan 3; `0` = tanpa aturan waktu). `1` / `0` = per label |
 
 Galat konfigurasi **satu** printer (key kosong, mode salah, nama ganda) tidak menghentikan printer lain: printer itu
 dilewati dan galatnya ditulis di log dan di `check`.
+
+## Kecepatan (0.2.2-cepat)
+
+Data 22 Des (350 label, 0.2.0): median **4,40 dtk/label** = printer sibuk ±2,8 + keterlambatan deteksi selesai ±0,6 +
+overhead ERP/printer ±0,95 dtk saat printer menganggur. 0.2.2 memangkas bagian connector (target ±3,3 dtk/label):
+
+| # | Perubahan | Kunci (bawaan → perilaku lama) |
+|---|-----------|--------------------------------|
+| B1 | Deteksi selesai lebih cepat: jeda baca 0,4 → 0,12 dtk, baca penutup 0,3 → 0,1 dtk; telemetri "siap" tidak lagi dikirim tepat saat printer selesai. **Syarat selesai sama** (pernah sibuk lalu siap **dan** `^HV` cocok EPC); balasan basi/asing tetap dikenali | `outcome_poll_s` 0.12 → 0.4, `outcome_tail_s` 0.1 → 0.3, `telemetry_defer_ready` true → false |
+| B2 | Hasil tidak dilapor per label: dikirim bila ≥ N tertunda atau ≥ T dtk — sebisa mungkin **saat printer sibuk** mencetak label berikutnya (tidak menambah waktu siklus); di antara label hanya bila ≥ N atau ≥ 2T. **Selalu** saat job selesai/berhenti, printer jeda/tidak siap, antrean kosong, connector berhenti. Hasil tetap ditulis ke ledger lebih dulu dan dikirim ulang dengan `result_event_id` yang sama | `report_every_labels` 10 → 1, `report_every_s` 3 → 0 |
+| B3 | Satu koneksi HTTPS dipakai ulang. Koneksi lama yang ternyata ditutup server → sambung ulang **sekali**, permintaan diulang hanya bila aman (belum terkirim utuh, atau endpoint idempoten — semua endpoint kontrak `kn-printer-1` yang dipakai connector idempoten di ERP). Timeout tidak diulang. Tanpa ikut pengalihan, verifikasi TLS dan pemetaan galat sama | `http_keepalive` true → false |
+| B4 | `start` untuk K label sekaligus dalam satu job. Byte ZPL label hanya dikirim bila ERP sudah menerima start label itu dan status "sedang dikirim" sudah tertulis di disk | `start_batch` 5 → 1 |
+| B5 | Cek status awal dilewati bila label sebelumnya di job yang sama selesai dengan printer siap dan label berikutnya sudah di-start; sebelum start kelompok baru printer tetap dicek, dan **cek `~HS` sebelum kirim tetap untuk setiap label** (kertas/pita/jeda tetap menahan label) | `ready_reuse_s` 5 → 0 |
+
+Label yang **sudah di-start tetapi belum dikirim** (sisa kelompok B4) tidak pernah dicetak "diam-diam": bila job
+dihentikan/hilang/lease hilang, printer tidak siap lebih dari `not_ready_release_s`, connector dihentikan, atau
+connector hidup lagi sesudah mati keras, label itu dilaporkan **gagal `never_sent`** ("label TIDAK dikirim ke printer …
+chip tidak ditulis; aman dicetak ulang dengan EPC baru"). Bila connector tidak pernah hidup lagi, ERP menampilkannya
+*Klaim printer habis saat mencetak* (perlu ditinjau). Printer tidak siap sebentar (< `not_ready_release_s`) → label
+ditahan lalu dilanjutkan.
+
+**Kembali ke perilaku lama tanpa ubah kode** — tambahkan ke `config.json` lalu restart layanan:
+
+```json
+"http_keepalive": false, "start_batch": 1, "report_every_labels": 1, "report_every_s": 0,
+"printers": [{ "...": "...", "outcome_poll_s": 0.4, "outcome_tail_s": 0.3, "ready_reuse_s": 0,
+               "telemetry_defer_ready": false }]
+```
+
+Satu-satunya beda yang tetap berlaku pada config lama: label ter-start yang belum dikirim saat connector berhenti /
+hidup lagi / printer tidak siap > `not_ready_release_s` dilaporkan `never_sent` (dulu: dicetak sesudah restart, atau
+klaim ditahan selama printer tidak siap). Pada `start_batch: 1` kasus ini jarang (jendela ±0,3 dtk per label).
 
 ## Perintah
 
@@ -161,7 +205,7 @@ di variabel lingkungan sistem). Skrip mengulang connector bila berhenti.
 | Encode gagal (VOID) | label dilaporkan **gagal** | musnahkan label VOID; di ERP pilih *Cetak ulang dengan EPC baru* |
 | Dua connector memakai key sama | instance kedua mendapat `instance_blocked`: peringatan "Instance lain memakai key printer ini …", tidak mencetak dan **tidak menghubungi printer** | hentikan salah satu |
 | Mode `none`: printer tidak membalas apa pun (2 label RFID berturut) | job dihentikan, tidak ada label baru sampai restart; kartu printer ERP menulis alasannya | periksa printer (kertas/ribbon/jeda), **kosongkan buffer printer** (matikan-nyalakan) **sebelum** memilih "Cetak ulang EPC baru" di ERP, lalu restart connector |
-| Job dihentikan saat label sudah di-start tetapi belum dikirim | label itu dilaporkan **gagal, `never_sent`** (chip tidak ditulis) | cetak ulang dengan EPC baru |
+| Job dihentikan saat label sudah di-start tetapi belum dikirim (termasuk sisa kelompok `start_batch` saat connector dihentikan, hidup lagi sesudah mati, atau printer tidak siap > `not_ready_release_s`) | label itu dilaporkan **gagal, `never_sent`** (chip tidak ditulis), tidak dicetak | cetak ulang dengan EPC baru |
 
 **Cetak ulang teks** (teks rusak, chip baik) dan **ganti tag** (EPC baru) dibuat di ERP; connector hanya menjalankan
 job yang diterbitkan ERP — ia tidak pernah membuat EPC atau memutuskan cetak ulang sendiri.
@@ -180,9 +224,23 @@ CP30EN.
 ## Uji
 
 ```
-python -m pytest -q tests                 # connector + simulator + ERP tiruan (tanpa backend), ±2 menit
+python -m pytest -q tests                 # connector + simulator + ERP tiruan (tanpa backend), ±5 menit
 ```
+Uji lama (`test_worker_sim`, `test_kesiapan_cp30`, `test_paket_a_cepat`) dijalankan dua kali: profil `lama` (semua
+kunci 0.2.2 dikembalikan = bukti perilaku lama) dan `cetak` (sisi printer cepat, ERP per label) — lihat
+`tests/profil_uji.py`. Bawaan 0.2.2 (start per kelompok, hasil tertunda, keep-alive) diuji di `tests/test_prn_cepat.py`.
 Uji ujung-ke-ujung dengan ERP sungguhan: `backend/tests/test_prep_f_connector_e2e.py` (jalankan di kontainer backend).
+
+## Catatan perubahan
+
+- **0.2.2-cepat (23 Des 2026, PRN-CEPAT)** — B1 deteksi selesai lebih cepat (baca 0,12/0,1 dtk, telemetri "siap"
+  ditunda), B2 hasil dikirim per N label / T dtk (saat printer sibuk), B3 keep-alive HTTPS dengan sambung ulang aman,
+  B4 `start` per kelompok K label, B5 cek status awal dilewati sesudah label yang selesai siap. Label ter-start yang
+  belum dikirim → `never_sent` saat berhenti / hidup lagi / printer tidak siap lama. Simulator: `on_format`,
+  `status_delay_s`. Tidak ada perubahan ERP (start banyak item ≤ 200 sudah didukung & idempoten). Semua kunci baru di
+  atas; perilaku lama lewat config.
+- **0.2.1-cepat (20 Des 2026, Paket A)** — job berikutnya diklaim segera sesudah job selesai.
+- **0.2.0-kesiapan (18 Des 2026)** — kesiapan colok pertama CP30EN (mode status hs/none, bukti chip hanya `^HV`, dst.).
 
 ## Update & copot
 

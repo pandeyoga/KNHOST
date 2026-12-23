@@ -72,7 +72,7 @@ def _check(cfg: ConnectorConfig) -> int:
         try:
             led = _open_ledger(cfg, p)
             erp = ErpClient(cfg.erp_url, p.device_key, led.instance_id(), verify_tls=cfg.verify_tls,
-                            timeout_s=cfg.http_timeout_s)
+                            timeout_s=cfg.http_timeout_s, keepalive=cfg.http_keepalive)
             erp_ok, prof = True, {}
             try:
                 c = erp.config()
