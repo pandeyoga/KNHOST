@@ -483,6 +483,8 @@ async def _assert_deactivation_safe(s: MasterSpec, doc: Dict[str, Any],
     Penolakan di sini menyebut ANGKA pemakainya supaya pemiliknya tahu apa yang harus
     dibereskan lebih dulu — bukan sekadar "tidak boleh".
     """
+    if s.kind == "payment-terms":
+        return await _assert_termin_aman(doc, upd)
     if s.kind != "process-stages":
         return
     turning_off = (upd.get("active") is False
@@ -504,6 +506,70 @@ async def _assert_deactivation_safe(s: MasterSpec, doc: Dict[str, Any],
                 "ke tahap lain (atau selesaikan/batalkan SPK-nya), baru nonaktifkan. "
                 "Menonaktifkannya sekarang membuat langkah pada SPK itu kehilangan nama "
                 "di papan."))
+
+
+# ── G1-F (SSOT-10) — pemakai KODE syarat pembayaran ─────────────────────────────────────────────────────────────────
+#: (koleksi, field kode, saringan tambahan, sebutan). Dokumen menyimpan kode; hari, DP, dan jenis termin dicari lewat kode
+#: itu, jadi kode yang berganti memutus jatuh tempo, gerbang bayar, dan PO dari pemasoknya.
+PEMAKAI_TERMIN: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
+    ("sales_orders", "payment_term_code", {}, "pesanan penjualan"),
+    ("purchase_orders", "payment_term_code", {}, "PO"),
+    ("suppliers", "payment_term_code", {}, "pemasok"),
+    ("makloons", "payment_term_code", {}, "mitra makloon"),
+    ("supplier_contracts", "payment_term_code", {}, "kontrak pemasok"),
+    ("customer_credit_profiles", "default_term_code", {}, "profil kredit pelanggan (termin bawaan)"),
+    ("customer_credit_profiles", "allowed_term_codes", {}, "profil kredit pelanggan (termin yang diizinkan)"),
+    ("credit_profile_requests", "changes.to", {"status": "diajukan"}, "pengajuan profil kredit"),
+    ("payment_plans", "term_code", {}, "rencana bayar"),
+)
+
+
+async def _termin_bawaan_di(code: str, hanya: Optional[str], kecuali: List[str]) -> List[str]:
+    """PT ("" = semua PT) yang setelan "Termin bawaan"-nya (`finance.default_payment_term_code`) = kode ini."""
+    from services.config_service import default_payment_term_code
+    ids = [hanya] if hanya else ["", *[e for e in await db.business_entities.distinct("id") if e not in kecuali]]
+    return [e for e in ids if (await default_payment_term_code(e)).strip().upper() == code.upper()]
+
+
+async def _pemakai_termin(doc: Dict[str, Any]) -> List[str]:
+    """Kalimat "12 pesanan penjualan", … untuk dokumen yang membaca baris termin INI. Baris khusus PT: dokumen PT itu.
+    Baris global: semua dokumen kecuali milik PT yang punya baris khusus berkode sama."""
+    code = str(doc.get("code") or "").strip()
+    pemilik = "" if is_global(doc) else str(doc.get("entity_id") or "")
+    khusus: List[str] = [] if pemilik else [e for e in await db.payment_terms.distinct(
+        "entity_id", {"code": code}) if e not in GLOBAL_VALUES]
+    out = []
+    for koleksi, field, saring, sebutan in PEMAKAI_TERMIN:
+        n = await db[koleksi].count_documents({field: code, **saring,
+                                               "entity_id": ({"$in": [pemilik, *GLOBAL_VALUES]} if pemilik
+                                                             else {"$nin": khusus})})
+        if n:
+            out.append(f"{n} {sebutan}")
+    if await _termin_bawaan_di(code, pemilik or None, khusus):
+        out.append("setelan Termin bawaan")
+    return out
+
+
+async def _assert_termin_aman(doc: Dict[str, Any], upd: Dict[str, Any]) -> None:
+    """Kode termin yang dipakai tidak boleh diganti (409 dengan jumlah pemakai; nama dan isian lain tetap boleh).
+    Menonaktifkan boleh — dokumen lama tetap membaca barisnya — kecuali kode itu termin bawaan pesanan baru."""
+    code = str(doc.get("code") or "").strip()
+    if not code:
+        return
+    if "code" in upd and str(upd["code"] or "").strip() != code:
+        pemakai = await _pemakai_termin(doc)
+        if pemakai:
+            raise HTTPException(status_code=409, detail=(
+                f"Kode termin “{code}” tidak bisa diganti: masih dipakai {', '.join(pemakai)}. Ganti namanya saja, atau "
+                "buat termin baru lalu nonaktifkan yang lama."))
+    if upd.get("active") is False and doc.get("active", True) is not False:
+        khusus = not is_global(doc)
+        lain = [] if khusus else [e for e in await db.payment_terms.distinct("entity_id", {"code": code})
+                                  if e not in GLOBAL_VALUES]
+        if await _termin_bawaan_di(code, str(doc.get("entity_id")) if khusus else None, lain):
+            raise HTTPException(status_code=409, detail=(
+                f"Termin “{code}” masih menjadi Termin bawaan pesanan baru. Pilih termin bawaan lain dulu di Pusat "
+                "Pengaturan, baru nonaktifkan."))
 
 
 async def patch(kind: str, doc_id: str, data: Dict[str, Any],
@@ -568,6 +634,13 @@ async def revert(kind: str, doc_id: str, ctx: EntityContext) -> Dict[str, Any]:
     owner = str(doc.get("entity_id") or "")
     if owner not in ctx.allowed_entity_ids:
         raise HTTPException(status_code=403, detail="Tidak berwenang atas badan usaha ini")
+    if s.kind == "payment-terms" and not await db.payment_terms.find_one(
+            {"code": doc.get("code"), "entity_id": {"$in": list(GLOBAL_VALUES)}}, {"_id": 0, "id": 1}):
+        pemakai = await _pemakai_termin(doc)   # G1-F (SSOT-10) — tidak ada baris global yang menggantikan
+        if pemakai:
+            raise HTTPException(status_code=409, detail=(
+                f"Termin “{doc.get('code')}” hanya ada di badan usaha ini dan masih dipakai {', '.join(pemakai)}. "
+                "Nonaktifkan saja supaya dokumen lama tetap terbaca."))
     await db[s.collection].delete_one({"id": doc_id})
     fallback = await db[s.collection].find_one(
         {s.key_field: doc.get(s.key_field), "entity_id": {"$in": list(GLOBAL_VALUES)}},
@@ -605,6 +678,14 @@ async def resolve_row(kind: str, key_value: Any, entity_id: str = "",
     if doc and (include_inactive or _is_active(doc, s)):
         return safe_doc(doc)
     return None
+
+
+def hari_termin_dari(term: Optional[Dict[str, Any]]) -> Optional[int]:
+    """`net_days` baris termin untuk dipotret pesanan; None = baris tanpa hari (pembaca memakai aturan `report_basis`)."""
+    try:
+        return max(0, int(term["net_days"])) if term and term.get("net_days") not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
 
 
 async def effective_map(kind: str, entity_id: str = "") -> Dict[Any, Dict[str, Any]]:

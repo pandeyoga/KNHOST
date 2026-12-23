@@ -437,7 +437,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # FASE E-4 (E4.3) — syarat bayar BERLAPIS: override badan usaha menang atas global.
     # Tanpa ini pesanan CV Kanda Suka bisa memakai net_days milik baris global.
     from services import entity_master_service as _ems
-    term = await _ems.resolve_row("payment-terms", term_code, entity_id)
+    term = (await _ems.resolve_row("payment-terms", term_code, entity_id)
+            or await _ems.resolve_row("payment-terms", term_code, entity_id, include_inactive=True))
+    if not term:   # G1-F (SSOT-10) — sama dengan PO: kode yang tidak dikenal dulu diam-diam menjadi tempo 30 hari
+        raise HTTPException(status_code=400, detail=f"Termin pembayaran '{term_code}' tidak ada di master Syarat Bayar.")
     # Fase 1B — kebutuhan approval dinamis dari approval_rules (basis grand_total)
     appr = await evaluate_approval("sales_order", pricing["grand_total"], entity_id)
     # CR-T3 — titik periksa `pesanan_dibuat` (`ar.periksa_kredit_pesanan_dibuat`, bawaan menyala): satu mesin gerbang kredit
@@ -740,7 +743,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "tax_mode": "non_ppn" if not pricing["is_pkp"] else "ppn",
         # Term pembayaran
         "payment_term_code": term_code,
-        "payment_term_name": (term or {}).get("name", term_code),
+        "payment_term_name": term.get("name", term_code),
+        # G1-F (SSOT-10) — potret hari termin saat pesanan dibuat: jatuh tempo tidak bergeser bila master berubah
+        "payment_term_days": _ems.hari_termin_dari(term),
         "payment_status": "pending",
         # PM-T2 — cara bayar, rekening tujuan + potretnya (D3); kode bayar lahir saat pesanan bayar-dulu dikonfirmasi.
         **tujuan_bayar, "payment_code": "",
