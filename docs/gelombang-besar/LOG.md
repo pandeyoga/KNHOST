@@ -22,6 +22,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des: pesanan berharga Rp 0 ditolak kecuali sample. Ada sakelar per PT, bawaannya tidak boleh.
 - 24 Des: catatan pesanan khusus dianggap internal: tampil di layar, tidak tercetak di surat kerja ke pemasok.
 - 24 Des: labdip ke pemasok wajib punya acuan warna (Pantone, Pustaka, warna pilihan, atau foto), tidak harus Pantone. Dikerjakan di G6-A.
+- 24 Des: batas nominal retur jual sekarang benar-benar berlaku (dulu nilainya selalu terbaca nol). PT yang mengisi batas itu akan mulai
+  diminta persetujuan orang kedua. PT tanpa batas tidak berubah.
+- 24 Des: data uang yang terlanjur salah (uang muka macet, saldo kredit minus) tidak diperbaiki otomatis. Skrip pemeriksanya dibuat di G7-T
+  dan hanya melihat dulu, tidak menulis tanpa perintah.
 
 ## Temuan di luar unit
 
