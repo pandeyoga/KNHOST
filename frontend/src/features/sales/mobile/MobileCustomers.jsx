@@ -3,13 +3,14 @@ import { Search, ChevronRight, ArrowLeft, Phone, MapPin, Wallet, Receipt, UserPl
 import { CustomerAddressSheet, CustomerContactBar, CustomerCreditCard, CustomerFollowupSheet, outcomeLabel } from "./MobileSalesFlows";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, sumMoney } from "../../../utils/formatters";
+import { docStatusLabel } from "../../../utils/docStatus";
 import { pisahTagihan, sisaPesanan } from "./tagihanPelanggan";
 import MobileArReceipt from "./MobileArReceipt";
 import MobileCustomerForm from "./MobileCustomerForm";
 import { useSubpageBack } from "./subpageBack";
 
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "2-digit" }) : "-");
-const STATUS_ID = { unpaid: "Belum bayar", partial: "Sebagian", paid: "Lunas", overdue: "Jatuh tempo" };
+const STATUS_ID = { pending: "Belum bayar", unpaid: "Belum bayar", partial: "Sebagian", paid: "Lunas", overdue: "Jatuh tempo" };
 
 /** Pelanggan versi HP: daftar kartu + detail 360 satu layar (piutang, pesanan, kwitansi, sample). */
 export default function MobileCustomers({ selectedEntity, user, onRefresh, onStartOrder }) {
@@ -119,7 +120,7 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
           {tunai.map(barisTagihan)}
         </>)}
       {d && tab === "orders" && (d.order_history || []).slice(0, 30).map((o) => (
-        <div key={o.id || o.order_id} className="m-card p-3 text-[12px]" data-testid={`m-customer-order-${o.id || o.order_id}`}><div className="flex justify-between"><b>{o.number}</b><span className="tabular-nums">{formatCurrency(o.grand_total || o.total_amount)}</span></div><div className="flex justify-between text-[11px] m-muted"><span>{fmtDate(o.created_at)}</span><span>{o.status} · {STATUS_ID[o.payment_status] || o.payment_status || "-"}</span></div></div>
+        <div key={o.id || o.order_id} className="m-card p-3 text-[12px]" data-testid={`m-customer-order-${o.id || o.order_id}`}><div className="flex justify-between"><b>{o.number}</b><span className="tabular-nums">{formatCurrency(o.grand_total || o.total_amount)}</span></div><div className="flex justify-between text-[11px] m-muted"><span>{fmtDate(o.created_at)}</span><span>{docStatusLabel(o.status)} · {STATUS_ID[o.payment_status] || o.payment_status || "-"}</span></div></div>
       ))}
       {d && tab === "receipts" && ((d.payments || []).length === 0 ? <p className="text-xs m-muted p-2">Belum ada kwitansi.</p> : (d.payments || []).slice(0, 30).map((p) => (
         <div key={p.id} className="m-card p-3 text-[12px] flex items-center gap-2" data-testid={`m-customer-receipt-${p.id}`}><Receipt size={14} className="text-[#1B7F4B]" /><div className="flex-1"><b>{p.number}</b><p className="text-[11px] m-muted">{fmtDate(p.created_at)} · {p.method || ""}</p></div><span className="tabular-nums font-bold">{formatCurrency(p.amount)}</span></div>

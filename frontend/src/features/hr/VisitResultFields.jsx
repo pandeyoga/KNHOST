@@ -44,7 +44,7 @@ export default function VisitResultFields({ value, onChange, visit, touch = fals
       .then((r) => { if (hidup) setOrders(r.data?.items || []); }).catch(() => {});
     return () => { hidup = false; };
   }, [tanyaPesanan, cid]);
-  const kelas = touch ? "field min-h-[44px] w-full text-[16px]" : "field w-full";
+  const kelas = touch ? "field field-touch" : "field w-full";
   return (
     <div className="grid gap-2" data-testid={`${testIdPrefix}-result`}>
       <div role="group" aria-label="Hasil kunjungan" className="grid gap-1">

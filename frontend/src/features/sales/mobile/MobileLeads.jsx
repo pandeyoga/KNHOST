@@ -45,7 +45,7 @@ export default function MobileLeads() {
   }
   return (
     <div className="space-y-2 p-3" data-testid="m-leads">
-      <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => setCreate(true)} data-testid="m-lead-new"><Plus size={16} /> Catat prospek baru</button>
+      <button className="primary-button btn-touch w-full justify-center" onClick={() => setCreate(true)} data-testid="m-lead-new"><Plus size={16} /> Catat prospek baru</button>
       {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"} text-xs`} data-testid="m-leads-msg">{msg.text}</div>}
       {rows === null && <p className="text-xs m-muted" data-testid="m-leads-loading">Memuat prospek…</p>}
       {rows && tampil.length === 0 && <p className="text-xs m-muted" data-testid="m-leads-empty">Belum ada prospek aktif.</p>}
@@ -57,21 +57,21 @@ export default function MobileLeads() {
               <p className="truncate text-[13px] font-bold">{l.name}</p>
               <p className="truncate text-[11px] m-muted">{l.company || "-"} · <Phone size={10} className="inline" /> {l.phone || "-"}{l.est_value ? ` · ${formatCurrency(l.est_value)}` : ""}</p>
               <div className="mt-2 flex gap-2">
-                <KNSelect className="field min-h-[44px] flex-1" value={l.stage || "new"} disabled={busy === l.id} onValueChange={(v) => move(l, v)}
+                <KNSelect className="field field-touch flex-1" value={l.stage || "new"} disabled={busy === l.id} onValueChange={(v) => move(l, v)}
                   options={options("lead_stage")} aria-label={`Tahap ${l.name}`} data-testid={`m-lead-stage-${l.id}`} />
                 {l.customer_id
                   ? <span className="self-center text-fs-12 font-semibold text-kn-success-text" data-testid={`m-lead-done-${l.id}`}>Sudah jadi pelanggan</span>
-                  : <button className="primary-button min-h-[44px] px-3 flex items-center gap-1 text-xs" disabled={busy === l.id} onClick={() => setKonversi(l)} data-testid={`m-lead-convert-${l.id}`}><UserPlus size={13} /> Jadi pelanggan</button>}
+                  : <button className="primary-button btn-touch" disabled={busy === l.id} onClick={() => setKonversi(l)} data-testid={`m-lead-convert-${l.id}`}><UserPlus size={13} /> Jadi pelanggan</button>}
               </div>
             </div>
           ))}
         </div>))}
       {jumlahSelesai > 0 && (
-        <button className="secondary-button w-full min-h-[44px] justify-center text-xs" onClick={() => setSemua((v) => !v)} data-testid="m-leads-toggle-closed">
+        <button className="secondary-button btn-touch w-full justify-center" onClick={() => setSemua((v) => !v)} data-testid="m-leads-toggle-closed">
           {semua ? "Sembunyikan prospek yang selesai" : `Tampilkan prospek yang selesai (${jumlahSelesai})`}
         </button>
       )}
-      <LeadConvertDialog lead={konversi} onClose={() => setKonversi(null)} onDone={selesai} />
+      <LeadConvertDialog touch lead={konversi} onClose={() => setKonversi(null)} onDone={selesai} />
     </div>
   );
 }
@@ -98,11 +98,11 @@ function MobileLeadCreate({ onBack, onDone }) {
         <input className="w-full rounded-xl border border-[#E5E5EA] p-2.5 text-[16px]" placeholder="Nama kontak *" value={f.name} onChange={set("name")} data-testid="m-lead-name" />
         <input className="w-full rounded-xl border border-[#E5E5EA] p-2.5 text-[16px]" placeholder="Toko / perusahaan" value={f.company} onChange={set("company")} data-testid="m-lead-company" />
         <input className="w-full rounded-xl border border-[#E5E5EA] p-2.5 text-[16px]" placeholder="Telepon / WhatsApp" inputMode="tel" value={f.phone} onChange={set("phone")} data-testid="m-lead-phone" />
-        <KNSelect className="field min-h-[44px]" value={f.source} onValueChange={set("source")} options={options("lead_source")} aria-label="Asal prospek" data-testid="m-lead-source" />
+        <KNSelect className="field field-touch" value={f.source} onValueChange={set("source")} options={options("lead_source")} aria-label="Asal prospek" data-testid="m-lead-source" />
         <input type="number" inputMode="decimal" className="w-full rounded-xl border border-[#E5E5EA] p-2.5 text-[16px]" placeholder="Perkiraan nilai (Rp)" value={f.est_value} onChange={set("est_value")} data-testid="m-lead-value" />
         <textarea className="w-full rounded-xl border border-[#E5E5EA] p-2.5 text-[16px]" rows={2} placeholder="Catatan (kebutuhan kain, jadwal follow-up)" value={f.notes} onChange={set("notes")} data-testid="m-lead-notes" />
         {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"} text-xs`} data-testid="m-lead-msg">{msg.text}</div>}
-        <button className="primary-button w-full py-3" disabled={busy || !f.name.trim()} onClick={submit} data-testid="m-lead-submit">{busy ? "Menyimpan…" : "Simpan prospek"}</button>
+        <button className="primary-button btn-touch w-full justify-center" disabled={busy || !f.name.trim()} onClick={submit} data-testid="m-lead-submit">{busy ? "Menyimpan…" : "Simpan prospek"}</button>
       </div>
     </div>
   );

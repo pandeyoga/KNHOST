@@ -57,19 +57,19 @@ export function MobileVisits() {
   const load = () => axios.get(`${API}/hr/visits/me`).then((r) => { setMe(r.data); setErr(""); }).catch((e) => setErr(e.response?.status === 404 ? "Akun Anda belum ditautkan ke profil karyawan — minta admin SDM." : (e.response?.data?.detail || "Gagal memuat kunjungan.")));
   useEffect(() => { load(); }, []);
   const geo = () => new Promise((res) => { if (!navigator.geolocation) return res({}); navigator.geolocation.getCurrentPosition((p) => res({ lat: p.coords.latitude, lon: p.coords.longitude }), () => res({}), { timeout: 4000 }); });
-  const kirim = async (url, isi, label, gagal, sesudah) => {
+  const kirim = async (url, isi, label, gagal, berhasil, sesudah) => {
     setBusy(true); setMsg(null);
     try {
       const r = await offlinePost(url, { ...isi, ...(await geo()) }, { label });
       sesudah(r.queued);
-      if (r.queued) setMsg({ ok: true, text: "Sinyal terputus — tersimpan di HP dan dikirim saat sinyal kembali." }); else await load();
+      if (r.queued) setMsg({ ok: true, text: "Sinyal terputus — tersimpan di HP dan dikirim saat sinyal kembali." }); else { setMsg({ ok: true, text: berhasil }); await load(); }
     } catch (e) { setMsg({ ok: false, text: apiErrorText(e, gagal) }); } finally { setBusy(false); }
   };
   const checkIn = () => kirim(`${API}/hr/visits/check-in`, { customer_name: custName, customer_id: custMatch?.id || undefined, notes: note },
-    `Check-in ${custName}`, "Kunjungan gagal dimulai.", () => { setCustName(""); setNote(""); });
+    `Check-in ${custName}`, "Kunjungan gagal dimulai.", `Kunjungan ke ${custName.trim()} dimulai.`, () => { setCustName(""); setNote(""); });
   // G1-C — hasil kunjungan ditanyakan (dulu selalu terkirim "Lainnya"); daftar & pesanannya sama dengan komputer.
   const checkOut = () => kirim(`${API}/hr/visits/${me.ongoing.id}/check-out`, isiHasil(hasil, items("visit_outcome")),
-    `Check-out ${me.ongoing.customer_name || ""}`, "Kunjungan gagal diselesaikan.",
+    `Check-out ${me.ongoing.customer_name || ""}`, "Kunjungan gagal diselesaikan.", `Kunjungan ke ${me.ongoing.customer_name || "pelanggan"} selesai dan hasilnya tercatat.`,
     (antre) => { setHasil(HASIL_KOSONG); if (antre) setMe((m) => ({ ...m, ongoing: null })); });
   if (err) return <div className="notice-bar danger m-3" data-testid="m-visits-error">{String(err)}</div>;
   if (!me) return <div className="p-6 text-center text-sm"><Loader2 size={16} className="animate-spin inline" /> Memuat…</div>;
@@ -82,21 +82,21 @@ export function MobileVisits() {
           <div className="text-sm">{me.ongoing.customer_name} · mulai {String(me.ongoing.check_in?.ts || "").slice(11, 16)}</div>
           {me.ongoing.notes && <p className="text-fs-12 text-kn-text-2">Tujuan: {me.ongoing.notes}</p>}
           <VisitResultFields touch testIdPrefix="m-visit" visit={me.ongoing} value={hasil} onChange={(patch) => setHasil((h) => ({ ...h, ...patch }))} />
-          <button className="primary-button w-full py-3" disabled={busy || !hasil.outcome} onClick={checkOut} data-testid="m-visit-checkout"><LogOut size={16} className="inline mr-1" /> Selesai kunjungan</button>
+          <button className="primary-button btn-touch w-full" disabled={busy || !hasil.outcome} onClick={checkOut} data-testid="m-visit-checkout"><LogOut size={16} className="inline mr-1" /> Selesai kunjungan</button>
         </div>
       ) : (
         // Audit UI 24 Okt (HP Kunjungan) — isian berlabel (dulu placeholder saja) & satu ukuran huruf.
         <div className="m-card p-4 space-y-2" data-testid="m-visit-start">
           <label className="grid gap-1">
             <span className="field-label">Pelanggan / toko *</span>
-            <input className="field" list="m-visit-customer-list" placeholder="Ketik / pilih dari daftar pelanggan" value={custName} onChange={(e) => setCustName(e.target.value)} data-testid="m-visit-customer" />
+            <input className="field field-touch" list="m-visit-customer-list" placeholder="Ketik / pilih dari daftar pelanggan" value={custName} onChange={(e) => setCustName(e.target.value)} data-testid="m-visit-customer" />
             <datalist id="m-visit-customer-list">{custs.map((c) => <option key={c.id} value={c.name} />)}</datalist>
           </label>
           <label className="grid gap-1">
             <span className="field-label">Tujuan kunjungan</span>
-            <textarea className="field" rows={2} placeholder="cth: tawarkan koleksi baru" value={note} onChange={(e) => setNote(e.target.value)} data-testid="m-visit-note" />
+            <textarea className="field field-touch" rows={2} placeholder="cth: tawarkan koleksi baru" value={note} onChange={(e) => setNote(e.target.value)} data-testid="m-visit-note" />
           </label>
-          <button className="primary-button w-full py-3" disabled={busy || !custName.trim()} onClick={checkIn} data-testid="m-visit-checkin"><LogIn size={16} className="inline mr-1" /> Mulai kunjungan (check-in)</button>
+          <button className="primary-button btn-touch w-full" disabled={busy || !custName.trim()} onClick={checkIn} data-testid="m-visit-checkin"><LogIn size={16} className="inline mr-1" /> Mulai kunjungan (check-in)</button>
         </div>
       )}
       <div className="text-xs text-[#6E6E73]">Hari ini: {me.count_today || 0} kunjungan</div>

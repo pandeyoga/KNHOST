@@ -14,12 +14,13 @@ import { bacaKembar } from "./CustomerDuplicateDialog";
  * `KEMUNGKINAN_KEMBAR` → daftar toko mirip + kolom alasan (≥ 5 huruf) di dialog yang sama, lalu kirim ulang dengan
  * `alasan_kembar`.
  *
- * Props: `lead` (null = tertutup) · `onClose()` · `onDone(customerId, namaToko)`.
+ * Props: `lead` (null = tertutup) · `onClose()` · `onDone(customerId, namaToko)` · `touch` = isian ukuran jari (HP).
  */
 const KOSONG = { name: "", pic_name: "", phone: "", address: "", alasan: "" };
 const LOKASI = ["country", "country_code", "province", "province_code", "city", "city_code"];
 
-export default function LeadConvertDialog({ lead, onClose, onDone }) {
+export default function LeadConvertDialog({ lead, onClose, onDone, touch = false }) {
+  const kelas = `field mt-1 w-full${touch ? " field-touch" : ""}`;
   const [f, setF] = useState(KOSONG);
   const [loc, setLoc] = useState({});
   const [kembar, setKembar] = useState(null);     // { message, kembar } bila server minta alasan
@@ -56,16 +57,16 @@ export default function LeadConvertDialog({ lead, onClose, onDone }) {
       onSubmit={() => siap && kirim()} submitDisabled={!siap} submitLabel="Jadikan pelanggan" submitTestId="lead-convert-confirm">
       <p className="text-fs-12 text-kn-text-2">Pelanggan = satu toko. Isi nama toko/brand, bukan nama orangnya.</p>
       <label className="mt-2 block text-fs-12 font-semibold" htmlFor="lead-convert-name">Nama toko / brand *</label>
-      <input id="lead-convert-name" data-testid="lead-convert-name" className="field mt-1 w-full" value={f.name} onChange={set("name")} />
+      <input id="lead-convert-name" data-testid="lead-convert-name" className={kelas} value={f.name} onChange={set("name")} />
       <label className="mt-2 block text-fs-12 font-semibold" htmlFor="lead-convert-pic">Nama PIC (orang yang dihubungi) *</label>
-      <input id="lead-convert-pic" data-testid="lead-convert-pic" className="field mt-1 w-full" value={f.pic_name} onChange={set("pic_name")} />
+      <input id="lead-convert-pic" data-testid="lead-convert-pic" className={kelas} value={f.pic_name} onChange={set("pic_name")} />
       <label className="mt-2 block text-fs-12 font-semibold" htmlFor="lead-convert-phone">Nomor HP / WhatsApp *</label>
-      <input id="lead-convert-phone" data-testid="lead-convert-phone" className="field mt-1 w-full" inputMode="tel" value={f.phone} onChange={set("phone")} />
+      <input id="lead-convert-phone" data-testid="lead-convert-phone" className={kelas} inputMode="tel" value={f.phone} onChange={set("phone")} />
       <div className="mt-2">
-        <LocationFields testId="lead-convert-loc" sampaiKota compact value={loc} onChange={(patch) => setLoc((p) => ({ ...p, ...patch }))} />
+        <LocationFields testId="lead-convert-loc" sampaiKota compact touch={touch} value={loc} onChange={(patch) => setLoc((p) => ({ ...p, ...patch }))} />
       </div>
       <label className="mt-2 block text-fs-12 font-semibold" htmlFor="lead-convert-address">Alamat jalan (boleh menyusul)</label>
-      <textarea id="lead-convert-address" data-testid="lead-convert-address" rows={2} className="field mt-1 w-full" value={f.address} onChange={set("address")} />
+      <textarea id="lead-convert-address" data-testid="lead-convert-address" rows={2} className={kelas} value={f.address} onChange={set("address")} />
       {kembar && (
         <div className="mt-3" data-testid="lead-convert-kembar">
           <p className="text-fs-13 text-kn-text">{kembar.message}</p>
@@ -77,7 +78,7 @@ export default function LeadConvertDialog({ lead, onClose, onDone }) {
             ))}
           </ul>
           <label className="mt-2 block text-fs-12 font-semibold" htmlFor="lead-convert-alasan">Alasan sebagai toko berbeda *</label>
-          <textarea id="lead-convert-alasan" data-testid="lead-convert-alasan" rows={2} className="field mt-1 w-full"
+          <textarea id="lead-convert-alasan" data-testid="lead-convert-alasan" rows={2} className={kelas}
             value={f.alasan} onChange={set("alasan")} placeholder="mis. cabang lain, beda pemilik" />
         </div>
       )}
