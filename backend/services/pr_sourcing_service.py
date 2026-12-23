@@ -882,7 +882,9 @@ async def makloon_prefill(pr_id: str, line_no: int) -> Dict[str, Any]:
     entity_id = pr.get("entity_id") or DEFAULT_ENTITY_ID
     # MP-T2 — rute utama barang (beberapa langkah, mitra/kontrak/resep per langkah) lebih dulu; resep tunggal = cadangan.
     from services import product_route_service as _routes
-    plan = await _routes.plan_makloon(line["product_id"], remaining, entity_id)
+    from services import special_order_fulfillment as _ful
+    menang = await _ful.kontrak_pemenang(pr)   # G1-H (X1-02) — pemenang sample pesanan khususnya didahulukan
+    plan = await _routes.plan_makloon(line["product_id"], remaining, entity_id, kontrak_pilihan=menang)
     if plan.get("ready"):
         plan["payload"]["from_warehouse_id"] = pr.get("warehouse_id") or ""
         plan["payload"]["target_warehouse_id"] = pr.get("warehouse_id") or ""
@@ -926,11 +928,13 @@ async def makloon_prefill(pr_id: str, line_no: int) -> Dict[str, Any]:
     in_prod = await db.products.find_one({"id": recipe.get("input_product_id")}, {"_id": 0}) or {}
     makloon_id = recipe.get("default_makloon_id") or ""
     process_type = recipe.get("process_type") or ""
-    contract = await cs.resolve_active(partner_id=makloon_id, contract_type="makloon",
-                                       process_type=process_type,
-                                       product_id=line["product_id"],
-                                       input_product_id=recipe.get("input_product_id") or "",
-                                       entity_id=entity_id) if makloon_id else None
+    pilihan = await _routes.kontrak_langkah({"process_type": process_type, "partner_id": makloon_id},
+                                            line["product_id"], entity_id, menang)
+    if pilihan:
+        makloon_id = pilihan.get("partner_id") or makloon_id
+    contract = pilihan or (await cs.resolve_active(
+        partner_id=makloon_id, contract_type="makloon", process_type=process_type, product_id=line["product_id"],
+        input_product_id=recipe.get("input_product_id") or "", entity_id=entity_id) if makloon_id else None)
     if contract:
         explain.append(f"Kontrak aktif {contract.get('contract_number')} — tarif "
                        f"{contract.get('tariff_basis')} @ {rupiah(parse_decimal(contract.get('tariff_rate')))}"

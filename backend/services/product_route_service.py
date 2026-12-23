@@ -548,7 +548,40 @@ def _peringatan(n: int, st: Dict[str, Any], fx: Dict[str, Any]) -> List[str]:
     return out
 
 
-async def rantai_rute(product_id: str, entity_id: str) -> Dict[str, Any]:
+async def kontrak_langkah(s: Dict[str, Any], out_pid: str, entity_id: str,
+                          pilihan: str = "") -> Optional[Dict[str, Any]]:
+    """G1-H (X1-02) — kontrak yang benar untuk satu langkah makloon rute yang menghasilkan `out_pid`.
+
+    Rute milik artikel, sedangkan kontrak hasil sample milik satu warna; kontrak warna lain tidak pernah dipakai. Urutan:
+    (1) `pilihan` = kontrak pemenang di pesanan khususnya; (2) kontrak rute bila memang milik barang ini; (3) kontrak
+    barang ini di mitra rute; (4) kontrak umum mitra rute (yang tertulis di rute, atau yang aktif bila rutenya tidak
+    menyebut kontrak); (5) kontrak barang ini di mitra lain. None = tidak ada; mitra rute dipakai tanpa kontrak."""
+    from services import contract_service as cs
+    proses, mitra = s.get("process_type") or "", s.get("partner_id") or ""
+
+    def cocok(k: Optional[Dict[str, Any]]) -> bool:
+        return bool(k) and k.get("contract_type") == "makloon" and k.get("product_id") == out_pid and cs.berlaku(k) \
+            and k.get("entity_id") in (entity_id, "", None) and (not proses or (k.get("process_type") or proses) == proses)
+
+    menang = await cs.get_contract(pilihan) if pilihan else None
+    if cocok(menang):
+        return menang
+    rute = await cs.get_contract(s["contract_id"]) if s.get("contract_id") else None
+    if cocok(rute):
+        return rute
+    sendiri = await cs.milik_produk(out_pid, process_type=proses, entity_id=entity_id)
+    di_rute = next((k for k in sendiri if k.get("partner_id") == mitra), None)
+    if di_rute:
+        return di_rute
+    if rute and rute.get("product_id") in ("", None, out_pid):
+        return rute
+    if not rute and mitra and await cs.resolve_active(partner_id=mitra, process_type=proses, product_id=out_pid,
+                                                      entity_id=entity_id):
+        return None   # kontrak umum mitra rute — dicari saat order dibuat, seperti biasa
+    return sendiri[0] if sendiri else None
+
+
+async def rantai_rute(product_id: str, entity_id: str, kontrak_pilihan: str = "") -> Dict[str, Any]:
     """G5-D — rantai langkah makloon dari rute utama varian (dipecah dari `plan_makloon`; dipakai juga perkiraan hasil
     jadi, supaya rantainya satu). → `{reason, prod, route, buy, material_pid, out_steps, explain}`; `reason` terisi bila
     rantai tidak bisa dibangun (pesan siap tampil). `out_steps` = langkah bentuk payload SPK (+ `seq` rute)."""
@@ -586,9 +619,17 @@ async def rantai_rute(product_id: str, entity_id: str) -> Dict[str, Any]:
             return {**out, "reason": f"Rute belum menyebut hasil langkah {s['seq']} "
                                      f"({s.get('stage_label') or s.get('stage_code')}). Lengkapi di Master Produk › Rute."}
         out_snap = await _product(out_pid) or {}
+        k = await kontrak_langkah(s, out_pid, entity_id, kontrak_pilihan if last else "")
+        mitra_id, mitra_nama = s.get("partner_id", ""), s.get("partner_name", "")
+        if k and k.get("partner_id") and k["partner_id"] != mitra_id:
+            mk = await db.makloons.find_one({"id": k["partner_id"]}, {"_id": 0, "name": 1}) or {}
+            mitra_id, mitra_nama = k["partner_id"], mk.get("name") or k.get("partner_name", "")
+        if (k or {}).get("id", "") != s.get("contract_id", ""):
+            explain.append(f"Langkah {n}: " + (f"kontrak {k.get('contract_number')} di {mitra_nama}, milik barang ini"
+                                               if k else "kontrak di rute milik barang lain, tidak dipakai"))
         out_steps.append({"stage_code": s.get("stage_code", ""), "process_type": s.get("process_type", ""),
-                          "makloon_id": s.get("partner_id", ""), "makloon_name": s.get("partner_name", ""),
-                          "contract_id": s.get("contract_id", ""), "recipe_id": s.get("recipe_id", ""),
+                          "makloon_id": mitra_id, "makloon_name": mitra_nama,
+                          "contract_id": (k or {}).get("id", ""), "recipe_id": s.get("recipe_id", ""),
                           "input_product_id": prev_out, "output_product_id": out_pid,
                           "output_name": out_snap.get("name", ""),
                           "output_unit": (await db.products.find_one({"id": out_pid}, {"_id": 0, "base_unit": 1})
@@ -599,7 +640,7 @@ async def rantai_rute(product_id: str, entity_id: str) -> Dict[str, Any]:
     return out
 
 
-async def plan_makloon(product_id: str, qty: float, entity_id: str) -> Dict[str, Any]:
+async def plan_makloon(product_id: str, qty: float, entity_id: str, kontrak_pilihan: str = "") -> Dict[str, Any]:
     """Payload SPK makloon (bentuk `POST /makloon-orders`) dari rute utama varian; qty bahan dihitung mundur dari hasil.
 
     G1-D MK-0 (N12-02) — mundur = kebalikan rumus maju SPK (GSM × lebar, kg ↔ yard, susut langkah > kontrak > resep >
@@ -609,7 +650,7 @@ async def plan_makloon(product_id: str, qty: float, entity_id: str) -> Dict[str,
     import math
     base = {"ready": False, "qty_ready": False, "source": "rute", "output_product_id": product_id,
             "target_output_qty": qty, "explain": [], "warnings": []}
-    rr = await rantai_rute(product_id, entity_id)
+    rr = await rantai_rute(product_id, entity_id, kontrak_pilihan)
     if rr.get("route"):
         base["route"] = {"id": rr["route"]["id"], "name": rr["route"]["name"]}
     if rr["reason"]:

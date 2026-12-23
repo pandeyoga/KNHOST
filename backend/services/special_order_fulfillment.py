@@ -506,6 +506,13 @@ async def tautan_dari_pr(pr: Dict[str, Any]) -> Dict[str, Any]:
             "special_order_item_id": "" if key == LEGACY_KEY else key}
 
 
+async def kontrak_pemenang(pr: Dict[str, Any]) -> str:
+    """G1-H (X1-02) — kontrak makloon pemenang sample untuk item pesanan khusus asal PR ini ("" = tidak ada)."""
+    od, key = await _pesanan_dari_pr(pr)
+    n = next((r for r in await needs(od) if r["key"] == key), None) if od else None
+    return (n or {}).get("contract_id") or ""
+
+
 def _dok_mko(mko: Dict[str, Any], pr_id: str, n: Dict[str, Any]) -> Dict[str, Any]:
     return {"type": "mko", "id": mko["id"], "number": mko.get("mko_number", ""), "pr_id": pr_id,
             "product_id": n["product_id"], "quantity": n["quantity"], "unit": n["unit"], "created_at": now_iso()}

@@ -373,13 +373,23 @@ def _find_step(order: Dict[str, Any], seq: int) -> Dict[str, Any]:
 # `resolve_shrink_yield`.
 
 async def resolve_step_contract(s: Dict[str, Any], *, seq: int, mk_id: str, process_type: str, out_pid: str,
-                                input_pid: str, entity_id: str) -> Optional[Dict[str, Any]]:
-    """Kontrak langkah: `contract_id` diisi (wajib ada) > kontrak aktif mitra untuk proses & barang itu > tidak ada."""
+                                input_pid: str, entity_id: str,
+                                warnings: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+    """Kontrak langkah: `contract_id` diisi (wajib ada) > kontrak aktif mitra untuk proses & barang itu > tidak ada.
+
+    G1-H (X1-02) — kontrak yang diisi hanya berlaku bila milik mitra dan barang langkah itu (atau kontrak umum). Kontrak
+    warna lain / mitra yang sudah diganti tidak pernah menghitung tarif: dicari ulang, `warnings` diberi catatan."""
     if s.get("contract_id"):
         contract = await cs.get_contract(s["contract_id"])
         if not contract:
             raise HTTPException(status_code=400, detail=f"Langkah {seq}: kontrak {s['contract_id']} tidak ditemukan.")
-        return contract
+        salah = "barang" if out_pid and contract.get("product_id") and contract["product_id"] != out_pid else (
+            "mitra" if mk_id and contract.get("partner_id") and contract["partner_id"] != mk_id else "")
+        if not salah:
+            return contract
+        if warnings is not None:
+            warnings.append(f"Langkah {seq}: kontrak {contract.get('contract_number') or ''} milik {salah} lain, "
+                            "tidak dipakai — kontrak barang ini di mitra langkah dicari ulang.")
     if mk_id:
         return await cs.resolve_active(partner_id=mk_id, process_type=process_type, product_id=out_pid,
                                        input_product_id=input_pid, entity_id=entity_id)
@@ -701,8 +711,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             else (material_qty if i == 1 else prev_output_qty)
 
         # ── Kontrak mitra (SSOT tarif · susut · toleransi) ──────────────────
-        contract = await resolve_step_contract(s, seq=i, mk_id=mk_id, process_type=process_type,
-                                               out_pid=out_pid, input_pid=input_pid, entity_id=entity_id)
+        contract = await resolve_step_contract(s, seq=i, mk_id=mk_id, process_type=process_type, out_pid=out_pid,
+                                               input_pid=input_pid, entity_id=entity_id, warnings=order_warnings)
         mode_contract = settings.get("contract_mode", "warn")
         if not contract and mode_contract != "off":
             msg = (f"Langkah {i} ({process_type}): belum ada kontrak aktif untuk mitra "
@@ -2819,13 +2829,8 @@ async def estimate_step_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
         process_type = stage["process_type"]
     changes_stage = stage["changes_stage"]
     flow_res = _resolve_material_flow(stage, payload, warn, 1)
-    contract = None
-    if payload.get("contract_id"):
-        contract = await cs.get_contract(payload["contract_id"])
-    elif mk_id:
-        contract = await cs.resolve_active(partner_id=mk_id, process_type=process_type,
-                                           product_id=out_pid, input_product_id=in_pid,
-                                           entity_id=payload.get("entity_id") or "")
+    contract = await resolve_step_contract(payload, seq=1, mk_id=mk_id, process_type=process_type, out_pid=out_pid,
+                                           input_pid=in_pid, entity_id=ent, warnings=warn)
     # G5-D (MK-5) — penyelesai yang SAMA dengan simpan SPK (dulu di sini: langkah > kontrak > kebijakan tanpa resep,
     # tanpa yield/sisa kontrak — pratinjau bisa berbeda dari yang tersimpan; kekhawatiran laporan G1-D).
     rcp = (await db.process_recipes.find_one({"id": payload["recipe_id"]}, {"_id": 0}) or {}) \
