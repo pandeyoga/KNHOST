@@ -217,6 +217,8 @@ async def _requester(od: Dict[str, Any], fallback: Dict[str, Any]) -> Dict[str, 
 async def route_on_approve(od: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     """Dipanggil sekali saat OD disetujui penuh. Idempoten (tidak menggandakan dokumen turunan)."""
     links = await _rutekan(od, actor, entity_id)
+    if od.get("routing_errors") and not links.get("routing_errors"):   # rute ulang berhasil → galat lama tidak lagi tampil
+        await db.special_orders.update_one({"id": od["id"]}, {"$set": {"routing_errors": []}})
     # G1-A — foto yang diunggah selagi rute berjalan, atau yang belum sampai di dokumen lama (rute ulang), disusulkan.
     try:
         await brief_svc.sebarkan_foto(od["id"], actor)

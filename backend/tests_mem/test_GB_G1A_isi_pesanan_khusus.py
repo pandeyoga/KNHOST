@@ -266,6 +266,24 @@ async def test_rute_ulang_dan_foto_menyusul_tidak_menggandakan(klien, db, kepala
     assert r.status_code == 400 and "Item" in r.json()["detail"], r.text
 
 
+async def test_galat_penerusan_hilang_sesudah_rute_ulang_berhasil(klien, db, kepala_admin, dunia, monkeypatch):
+    from services import special_order_routing as routing
+    od = await _buat(klien, kepala_admin, _isi_dasar(dunia, items=[_item(dunia, ["printing"])]))
+
+    async def gagal(*_a, **_k):
+        raise RuntimeError("sedang terganggu")
+    with monkeypatch.context() as m:
+        m.setattr(routing, "_buat_permintaan_desain", gagal)
+        r = await klien.post(f"/api/special-orders/{od['id']}/approve", headers=kepala_admin, json={"notes": ""})
+        assert r.status_code == 200, r.text
+    od = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
+    assert "sedang terganggu" in od["routing_errors"][0]
+    r = await klien.post(f"/api/special-orders/{od['id']}/route", headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    od = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
+    assert od["routing_errors"] == [] and len(await _dsr(db, od["id"])) == 1
+
+
 async def test_foto_menyusul_ikut_ke_desain_yang_sudah_dibuat(klien, db, kepala_admin, dunia):
     od = await _buat(klien, kepala_admin, _isi_dasar(dunia, spec=_spek(), items=[_item(dunia, ["printing"])]))
     await _setujui(klien, kepala_admin, od["id"])
