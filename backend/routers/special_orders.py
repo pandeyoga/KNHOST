@@ -398,9 +398,7 @@ async def get_special_order(order_id: str, request: Request) -> Dict[str, Any]:
 async def upload_od_reference(order_id: str, request: Request, file: UploadFile = File(...), caption: str = Form("")) -> Dict[str, Any]:
     """Referensi pelanggan (foto swatch / pattern / kain fisik) — ikut ke Permintaan Desain bila sudah lahir."""
     user = await require_permission(request, "order", "create")
-    od = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
-    if not od:
-        raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
+    od = await _od_or_404(order_id, request)
     data = await file.read()
     try:
         meta = await routing.add_reference(od, user.get("name", ""), file.filename or "referensi", file.content_type or "", data, caption)
@@ -412,9 +410,7 @@ async def upload_od_reference(order_id: str, request: Request, file: UploadFile 
 @router.get("/special-orders/{order_id}/references/{file_id}")
 async def get_od_reference(order_id: str, file_id: str, request: Request):
     await require_permission(request, "order", "view")
-    od = await db.special_orders.find_one({"id": order_id}, {"_id": 0, "references": 1})
-    if not od:
-        raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
+    od = await _od_or_404(order_id, request)
     try:
         data, ctype, fname = await routing.reference_bytes(od, file_id)
     except (ValueError, FileNotFoundError) as exc:
@@ -426,9 +422,7 @@ async def get_od_reference(order_id: str, file_id: str, request: Request):
 async def route_od_now(order_id: str, request: Request) -> Dict[str, Any]:
     """Jalankan/ulangi routing ke Desainer & R&D (untuk OD lama yang disetujui sebelum fitur ini)."""
     user = await require_permission(request, "order", "approve")
-    od = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
-    if not od:
-        raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
+    od = await _od_or_404(order_id, request)
     if od.get("status") in ("draft", "pending_approval", "cancelled"):
         raise HTTPException(status_code=400, detail="OD harus sudah disetujui sebelum diteruskan ke Desainer/R&D.")
     await routing.route_on_approve(od, user, od.get("entity_id", ""))
@@ -1071,6 +1065,7 @@ async def approve_special_order_endpoint(
     await require_permission(request, "order", "approve")
     user = await current_user(request)
 
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     special_order = safe_doc(await db.special_orders.find_one({"id": order_id}, {"_id": 0}))
     if not special_order:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
@@ -1161,6 +1156,7 @@ async def reject_special_order_endpoint(
     await require_permission(request, "order", "approve")
     user = await current_user(request)
     
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     # Check if user can reject
     special_order = safe_doc(await db.special_orders.find_one({"id": order_id}, {"_id": 0}))
     if not special_order:
@@ -1230,6 +1226,7 @@ async def create_pr_from_special_order(
     await require_permission(request, "purchase_requisition", "create")
     user = await current_user(request)
 
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     so = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     if not so:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
@@ -1502,6 +1499,7 @@ async def delete_special_order(
     await require_permission(request, "order", "delete")
     user = await current_user(request)
     
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     special_order = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     if not special_order:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
