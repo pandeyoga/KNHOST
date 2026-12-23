@@ -9,6 +9,7 @@
  * Sub-components live in ./inventory/ (kept under file-size limits per KN_02).
  */
 import Button, { IconButton } from "../../components/Button";
+import DetailModal from "../../components/DetailModal";
 import FilterSelect from "../../components/FilterSelect";
 import HelpTip from "../../components/HelpTip";
 import ListToolbar from "../../components/ListToolbar";
@@ -432,10 +433,12 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
         )}
 
         {selectedRow && tab === "balances" && (
+          <DetailModal onClose={() => setSelectedRow(null)} size="md" label="Kartu stok" testId="stock-card">
           <StockCardPanel key={selectedRow.id} balance={selectedRow} productId={selectedRow.product_id}
             sku={selectedRow.sku} productName={selectedRow.product_name} warehouseId={selectedRow.warehouse_id}
             warehouseName={selectedRow.warehouse_name} entityId={selectedRow.owner_entity_id}
             perms={user?.permissions || {}} onClose={() => setSelectedRow(null)} />
+          </DetailModal>
         )}
       </div>
 

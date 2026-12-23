@@ -21,6 +21,7 @@ import { formatDate, formatDateTime, todayWib } from "../../../utils/formatters"
 import { buildCsv, csvFilename, downloadCsv } from "../../../utils/csvExport";
 import { qtyDualRootCsvColumns } from "../../../utils/qtyDualCsv";
 import { fileNameFromDisposition } from "../../../utils/exportSpec";
+import DetailModal from "../../../components/DetailModal";
 import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -391,12 +392,14 @@ export default function MovementReport({ warehouseId = "", search = "", products
             filtered={filtered} onReset={resetFilters} onMore={loadMore} moreBusy={moreBusy} perms={perms} types={types} />
         </div>
         {selected && (
+          <DetailModal onClose={() => setSelected(null)} size="md" label="Kartu stok" testId="stock-card">
           <StockCardPanel key={[selected.product_id, selected.warehouse_id || warehouseId, selected.lot || lot.trim(),
             dari, sampai].join("|")}
             productId={selected.product_id} sku={selected.sku} productName={selected.product_name}
             warehouseId={selected.warehouse_id || warehouseId} warehouseName={selected.warehouse_name || ""}
             lot={selected.lot || lot.trim()} dari={dari} sampai={sampai} perms={perms}
             onClose={() => setSelected(null)} />
+          </DetailModal>
         )}
       </div>
     </div>

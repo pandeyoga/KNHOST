@@ -2,15 +2,14 @@
  * StockCardPanel — ADAPTASI P2 (spec §6.3): Kartu Stok satu produk (+ gudang/lot) per periode — saldo awal, baris
  * mutasi FISIK naik waktu dengan saldo berjalan, saldo akhir, dan pemeriksaan diri (selisih buku). Menggantikan panel
  * "Riwayat Pergerakan" lama (`ProductHistoryPanel`, 200 mutasi terbaru tanpa saldo) di tab Stok, dan dibuka dari
- * baris ringkasan Laporan Mutasi. Des 2026 — tampil sebagai jendela rincian (`DetailPopup`) di atas daftar; dulu panel di
+ * baris ringkasan Laporan Mutasi. Des 2026 — isi jendela rincian: layar pemanggil membungkusnya dengan `DetailModal`; dulu panel di
  * samping yang menutupi kolom angka tabelnya. Sumber: `GET /api/inventory/stock-card` (`movement_report_service.kartu_stok`).
  * `balance` (opsional) = baris saldo tab Stok → angka Stok Fisik / Dipesan / Tersedia segmen itu tetap tampil.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, History } from "lucide-react";
+import { AlertTriangle, ArrowRight, History, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatDate, todayWib } from "../../../utils/formatters";
-import DetailPopup from "../../../components/DetailPopup";
 import KNDatePicker from "../../../components/KNDatePicker";
 import EmptyState, { listStateKind } from "../../../components/EmptyState";
 import QtyDual from "../../../components/QtyDual";
@@ -58,9 +57,18 @@ export default function StockCardPanel({
   // Keadaan baku (sama dengan Laporan Mutasi): memuat ≠ kosong ≠ galat ≠ tanpa izin (403 → "forbidden").
   const stateKind = listStateKind({ loading: loading && !card, error, count: rows.length });
   return (
-    <DetailPopup open onClose={onClose} testId={testId} maxWidth="max-w-2xl" title={sku || card?.sku || "Produk tanpa SKU"}
-      subtitle={["Kartu stok", productName || card?.product_name, scope || "semua gudang"].filter(Boolean).join(" · ")}>
-      <div className="overflow-hidden rounded-xl border border-kn-divider bg-white" data-testid={`${testId}-panel`}>
+    <div className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-white">
+      <div className="kn-modal-head sticky top-0 z-10">
+        <div className="min-w-0">
+          <h3 className="kn-modal-title" data-testid={`${testId}-title`}>{sku || card?.sku || "Produk tanpa SKU"}</h3>
+          <p className="kn-modal-subtitle">
+            {["Kartu stok", productName || card?.product_name, scope || "semua gudang"].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        <button type="button" className="icon-button btn-sm shrink-0" aria-label="Tutup kartu stok" title="Tutup (Esc)"
+          data-testid={`${testId}-close`} onClick={onClose}><X size={16} aria-hidden="true" /></button>
+      </div>
+      <div className="mx-[18px] my-4 overflow-hidden rounded-xl border border-kn-divider bg-white" data-testid={`${testId}-panel`}>
 
         {balance && (
           <div className="grid grid-cols-3 divide-x divide-kn-divider border-b border-kn-divider text-center">
@@ -144,6 +152,6 @@ export default function StockCardPanel({
           </p>
         )}
       </div>
-    </DetailPopup>
+    </div>
   );
 }
