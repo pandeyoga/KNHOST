@@ -279,9 +279,9 @@ MORE = [
       "employee_name:Karyawan|period:Periode|metric:Metrik|target:Target:n|actual:Aktual:n|score:Skor:n|weight:Bobot:n|status:Status"
       "|entity_id:ID badan usaha"),
     S("hr_visits", "Kunjungan Sales", "SDM", "hr_visits", H,
-      "employee_name:Karyawan|customer_name:Pelanggan|date:Tanggal:d|outcome:Hasil|linked_so_number:No. pesanan|notes:Catatan"
-      "|duration_min:Durasi (mnt):n|status:Status"
-      "|entity_id:ID badan usaha", "date:Tanggal kunjungan:d",
+      "employee_name:Karyawan|customer_name:Pelanggan|date:Tanggal:d", "date:Tanggal kunjungan:d",
+      extra=[C("outcome", "Hasil", enum="domain:visit_outcome"),
+             *cols("linked_so_number:No. pesanan|notes:Catatan|duration_min:Durasi (mnt):n|status:Status|entity_id:ID badan usaha")],
       owner_open="Daftar kunjungan karyawan hanya untuk pemegang izin SDM, per PT"),
     S("hr_org_units", "Struktur Organisasi", "SDM", "hr_org_units", H,
       "code:Kode|name:Nama|unit_type:Jenis|status:Status|entity_id:ID badan usaha"),

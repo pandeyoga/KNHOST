@@ -107,7 +107,7 @@ DATASETS: List[Dict[str, Any]] = [
                  C("paid_total", "Sudah dibayar", "money"), C("created_at", "Dibuat", "datetime"),
                  C("delivery_date", "Tgl kirim diminta", "date"), C("delivered_at", "Terkirim", "datetime"),
                  C("entity_id", "ID badan usaha")],
-     "search_fields": ["number", "customer_name", "sales_name"],
+     "search_fields": ["number", "customer_name", "sales_name", "items.sku", "items.product_name"],   # = GET /sales-orders
      "joins": [CUSTOMER_JOIN, ENTITY_JOIN()]},
     {"id": "sales_order_items", "label": "Baris Pesanan Penjualan", "group": "Penjualan", "collection": "sales_orders",
      "grain": "1 baris = 1 item SO (nilai item tidak dikalikan pembayaran/pengiriman)", "key": "id",
