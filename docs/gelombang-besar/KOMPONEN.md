@@ -104,6 +104,9 @@ lencana kedua. Di tabel pesanan, status bayar ditulis sebagai teks: `<PaymentBad
 | Bertanya | `askConfirm` · `askReason` · `askText` · `askChoice` dari `services/confirmService` |
 
 `DetailModal` hanya untuk panel lama yang sudah punya kepala sendiri; layar baru memakai `DetailPopup`.
+Panel yang muncul karena baris dipilih dibungkus **di layar yang menampilkannya**: `{terpilih && (<DetailPopup …><IsiPanel /></DetailPopup>)}`.
+Jangan menaruh pembungkusnya di dalam berkas panel (`{terpilih && <XxxDetailPanel />}`): `verify_detail_modal.py` tidak membaca berkas
+anak dan akan menganggapnya panel di bawah daftar.
 ```jsx
 <FormModal open={buka} title="Pelanggan baru" onClose={tutup} onSubmit={simpan} busy={menyimpan} error={galat}
   submitLabel="Simpan pelanggan" testId="pelanggan-form"> … </FormModal>
