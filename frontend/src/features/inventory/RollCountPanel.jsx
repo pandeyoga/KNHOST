@@ -7,6 +7,7 @@ import { apiErrorText } from "../../utils/apiError";
 import RollReconcileTable from "./RollReconcileTable";
 import UnknownRollForm from "./UnknownRollForm";
 import { formatDateTime } from "../../utils/formatters";
+import { CetakUlangButton } from "../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 
 function nodeOptions(zones = []) {
   const out = [{ value: "", label: "Seluruh gudang" }];
@@ -55,6 +56,9 @@ export default function RollCountPanel({ session, canApprove, products = [], onC
       (x) => (x.duplicate ? x.message : `Tercatat: ${x.scan.roll_no || x.scan.code} (${(x.scan.kinds || []).map((k) => rec?.labels?.[k] || k).join(", ")})`));
     if (d) setScan((s) => ({ ...s, code: "", measured_qty: "", tag: "ok" }));
   };
+  // label rusak/hilang yang ketahuan saat menghitung: roll yang sudah dipindai (bukan yang tidak ditemukan)
+  const rollOpname = [...new Map((rec?.lines || []).filter((l) => l.roll_id && !l.kinds.includes("missing"))
+    .map((l) => [l.roll_id, { id: l.roll_id, roll_no: l.roll_no || l.code, product_name: l.product_name, warehouse_id: session.warehouse_id }])).values()];
   const unknownLines = (rec?.lines || []).filter((l) => l.kinds.includes("unknown") && !l.adjustment);
   const recountMissing = (rollId) => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-missing-recount`, { roll_id: rollId }),
     "Hitung ulang tercatat — roll akan dihapus dari stok saat finalisasi disetujui.");
@@ -71,6 +75,7 @@ export default function RollCountPanel({ session, canApprove, products = [], onC
         <ScanLine size={15} className="text-[#0058CC]" />
         <h3 className="text-[13px] font-bold">Opname per Roll (scan)</h3>
         {rec?.enabled && <span className="text-[11px] text-[#6B6B73]" data-testid="roll-count-scope">· {rec.node_label} · snapshot {formatDateTime(rec.snapshot_at)}</span>}
+        <span className="ml-auto"><CetakUlangButton rolls={rollOpname} judulDokumen="Roll yang dihitung" testId="roll-count-cetak-ulang" /></span>
       </div>
       {err && <p className="text-[12px] text-[#C0392B]" data-testid="roll-count-error">{err}</p>}
       {msg && <p className="text-[12px] font-semibold text-[#1B7E3B]" data-testid="roll-count-msg">{msg}</p>}

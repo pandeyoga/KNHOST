@@ -13,8 +13,9 @@
  * `POST /rfid/rolls/replace-tag/preview`, alasan + catatan wajib, `POST /rfid/rolls/replace-tag` = SATU job untuk semua
  * roll pilihan (satu tugas "Cek label cetak" di C5); catatan "EPC baru ditulis ke chip, label lama dicabut". Izin
  * `wms.approve` (sama dengan Ganti tag per roll).
+ * G1-B (pemilik 23 Des) — "Printer tujuan": printer gudang mana pun; pratinjau dan job memakai printer yang dipilih.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ListOrdered, Radio } from "lucide-react";
 import DetailModal from "../../components/DetailModal";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -22,6 +23,7 @@ import KNSelect from "../../components/KNSelect";
 import axios, { API } from "../../services/apiClient";
 import { canCurrent } from "../../config/roles";
 import LabelPreview from "./LabelPreview";
+import PilihPrinter, { usePrinterTujuan } from "./PilihPrinter";
 import { PrintJobDetail, PrintJobModal } from "./PrinterQueuePanel";
 import { Pill, SectionCard, q } from "./rfidShared";
 import { PRINTER_READINESS, PRINTER_STATE, PRINT_ACTION, REPLACE_REASONS, ageText, progressOf } from "./printerLabels";
@@ -47,25 +49,34 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
   const [reason, setReason] = useState(defaultReason);
   const [note, setNote] = useState("");
   const key = JSON.stringify(rollIds || []);
+  const tujuan = usePrinterTujuan({ warehouseId: pv?.warehouse?.id || "", kind: "rfid_tag" });
+  const { siap: printerSiap, printerId } = tujuan;
+  const [memuat, setMemuat] = useState(true);
+  const giliran = useRef(0);   // printer diganti cepat: hanya jawaban pratinjau terakhir yang dipakai
   const load = useCallback(async () => {
-    setErr(null); setPv(null);
+    const my = ++giliran.current;
+    setErr(null); setMemuat(true);
+    const ke = printerId ? { printer_id: printerId } : {};
     try {
-      setPv((retag ? await axios.post(`${API}/rfid/rolls/replace-tag/preview`, { roll_ids: JSON.parse(key) })
-        : await axios.post(`${API}/rfid/print-jobs/preview`, { roll_ids: JSON.parse(key), source })).data);
-    } catch (e) { setErr(e); }
-  }, [key, source, retag]);
-  useEffect(() => { load(); }, [load]);
+      const { data } = retag ? await axios.post(`${API}/rfid/rolls/replace-tag/preview`, { roll_ids: JSON.parse(key), ...ke })
+        : await axios.post(`${API}/rfid/print-jobs/preview`, { roll_ids: JSON.parse(key), source, ...ke });
+      if (my === giliran.current) setPv(data);
+    } catch (e) { if (my === giliran.current) { setPv(null); setErr(e); } }
+    finally { if (my === giliran.current) setMemuat(false); }
+  }, [key, source, retag, printerId]);
+  useEffect(() => { if (printerSiap) load(); }, [load, printerSiap]);
   const create = async () => {
     setBusy(true); setErr(null);
+    const ke = printerId ? { printer_id: printerId } : {};
     try {
       if (retag) {   // satu permintaan = SATU job berisi semua roll yang lolos (urutan pilihan)
         const { data } = await axios.post(`${API}/rfid/rolls/replace-tag`, { roll_ids: pv.print_roll_ids,
-          reason_code: reason, note: note.trim() });
+          reason_code: reason, note: note.trim(), ...ke });
         setJobId(data.job.id);
         onCreated?.(data.job);
       } else {
         const { data } = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: pv.print_roll_ids, kind: "rfid_tag",
-          source: source || pv.source || "" });
+          source: source || pv.source || "", ...ke });
         setJobId(data.id);
         onCreated?.(data);
       }
@@ -88,7 +99,7 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
   return (
     <DetailModal open onClose={onClose} size="lg" label={title} testId="print-rfid-dialog" showClose={false}>
       <SectionCard testId="print-rfid-confirm" title={`${title}${pv?.source_label ? ` — ${pv.source_label}` : ""}`}
-        right={<button type="button" className="secondary-button !py-1 text-[11px]" onClick={onClose} data-testid="print-rfid-close">Tutup</button>}>
+        right={<button type="button" className="secondary-button btn-sm btn-hp" onClick={onClose} data-testid="print-rfid-close">Tutup</button>}>
         {err && <ErrorNotice message={err} onRetry={pv ? undefined : load} onDismiss={pv ? () => setErr(null) : undefined} testId="print-rfid-error" />}
         {!pv && !err && <p className="text-[12px] text-[#6B6B73]" data-testid="print-rfid-loading">Memeriksa roll, chip & printer…</p>}
         {pv && (
@@ -97,12 +108,13 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
               <span className="text-[#6B6B73]">Gudang</span>
               <span className="font-semibold" data-testid="print-rfid-warehouse">{pv.warehouse ? `${pv.warehouse.name}${pv.warehouse.code ? ` (${pv.warehouse.code})` : ""}` : "—"}</span>
               <span className="text-[#6B6B73]">Printer</span>
-              <span><Pill color={rc} testId="print-rfid-printer-state">{rl}</Pill>
-                {(pr.printers || []).length > 0 && <ul className="mt-1 space-y-0.5">{pr.printers.map((p) => <PrinterLine key={p.id} p={p} />)}</ul>}</span>
+              {tujuan.printer ? <PilihPrinter tujuan={tujuan} testId="print-rfid-tujuan" disabled={busy} /> : (
+                <span><Pill color={rc} testId="print-rfid-printer-state">{rl}</Pill>
+                  {(pr.printers || []).length > 0 && <ul className="mt-1 space-y-0.5">{pr.printers.map((p) => <PrinterLine key={p.id} p={p} />)}</ul>}</span>)}
               <span className="text-[#6B6B73]">Antrean</span>
               <span data-testid="print-rfid-queue">{pv.queue?.ahead_jobs ? `${pv.queue.ahead_jobs} job di depan · ${pv.queue.ahead_labels} label` : "Tidak ada job lain di depan"}</span>
             </div>
-            {pr.warning && (
+            {pr.warning && (!tujuan.printer || tujuan.printer.siap) && (   /* printer mati sudah diterangkan di pilihannya */
               <p className="flex items-start gap-1 rounded-lg bg-[#FFF4E5] px-2.5 py-1.5 font-semibold text-[#8C4A00]" data-testid="print-rfid-printer-warning">
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" /> {pr.warning} Job tetap boleh dibuat — label menunggu di antrean.</p>)}
             <div data-testid="print-rfid-summary">
@@ -122,7 +134,7 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
               {pv.print_count > 0 && !retag && <p className="text-[#1B7E3B]">✓ {pv.new_epc} EPC baru dibuat sistem · {pv.write_epc} EPC yang sudah ada ditulis ke chip
                 {pv.retag > 0 && <span data-testid="print-rfid-retag"> · {pv.retag} roll kode produk diganti: ganti tag (EPC baru, label lama dicabut — dibuat sebagai job “Ganti tag”)</span>}</p>}
               {pv.print_count > 0 && retag && (
-                <p className="text-[#1B7E3B]" data-testid="print-rfid-retag-summary">✓ {pv.retag} tag lama dipensiunkan → EPC baru ditulis ke chip
+                <p className="text-[#1B7E3B]" data-testid="print-rfid-retag-summary">✓ {pv.retag} roll mendapat tag baru; tag lamanya berlaku sampai label barunya tercetak
                   {pv.new_epc > 0 ? ` · ${pv.new_epc} roll tanpa tag hidup mendapat EPC baru` : ""} · satu job, satu tugas cek di C5</p>)}
               {(pv.skip_groups || []).map((g) => (
                 <p key={g.code} className="text-[#8C4A00]" data-testid={`print-rfid-skip-${g.code}`}>
@@ -162,8 +174,8 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
                 </label>
               </div>)}
             <div className="flex justify-end gap-1.5 pt-1">
-              <button type="button" className="secondary-button" onClick={onClose} data-testid="print-rfid-cancel">Batal</button>
-              <button type="button" className="primary-button" disabled={!pv.can_create || busy || !allowed || !noteOk} onClick={create}
+              <button type="button" className="secondary-button btn-sm btn-hp" onClick={onClose} data-testid="print-rfid-cancel">Batal</button>
+              <button type="button" className="primary-button btn-sm btn-hp" disabled={!pv.can_create || busy || memuat || !allowed || !noteOk} onClick={create}
                 data-testid="print-rfid-confirm-btn"
                 title={!allowed ? (retag ? "Butuh izin persetujuan gudang (wms.approve)" : "Butuh izin pindai gudang (wms.scan)")
                   : !noteOk ? "Isi catatan alasan (min. 5 huruf)" : undefined}>

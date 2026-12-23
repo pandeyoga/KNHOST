@@ -2,10 +2,11 @@ import { AskKnButton } from "../../../components/AskKnButton";
 import StatusBadge from "../../../components/StatusBadge";   // FIX-6 × FIX-8 — penanda baris PO
 import { DualName } from "../../../components/DualName";
 import { useState } from "react";
-import { FileText, CheckCircle, XCircle, AlertCircle, Receipt, Ban, FileEdit, PackageCheck, Printer, ListOrdered } from "lucide-react";
+import { FileText, CheckCircle, XCircle, AlertCircle, Receipt, Ban, FileEdit, PackageCheck, Printer } from "lucide-react";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { taxBreakdownRows } from "../../../utils/taxBreakdown";
-import { queuedLabelText } from "../../../utils/labelQueue";
+import KirimLabelQrButton from "../../rfid/KirimLabelQr";
+import { CetakUlangButton } from "../../rfid/CetakUlangDialog";
 import { can, roleLabel } from "../../../config/roles";
 import { useCanDecideMap } from "../../../hooks/useCanDecide";
 import { ownBlocked, poDecideParams } from "./poDecide";
@@ -30,7 +31,6 @@ import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — c
 function PrintPoLabelsButton({ po, tp }) {
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState("");
-  const [rolls, setRolls] = useState(null);
   const fetchRolls = async () => {
     const { data } = await axios.get(`${API}/rfid/labels`, { params: { po_id: po.id } });
     return data;
@@ -44,24 +44,14 @@ function PrintPoLabelsButton({ po, tp }) {
       setInfo(`${data.count} label dikirim ke printer.`);
     } catch (e) { setInfo(e.response?.data?.detail?.message || "Gagal memuat roll PO."); } finally { setBusy(false); }
   };
-  const queue = async () => {
-    setBusy(true); setInfo("");
-    try {
-      const data = rolls || await fetchRolls();
-      setRolls(data);
-      if (!data.count) { setInfo("Belum ada roll yang diterima dari PO ini."); return; }
-      const r = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: data.rolls.map((x) => x.id), kind: "qr_label", source: `po:${po.id}` });
-      setInfo(queuedLabelText(r.data));   // PRN-ERP M14
-    } catch (e) { const d = e.response?.data?.detail; setInfo((d && (d.message || d)) || "Gagal mengantrekan label."); } finally { setBusy(false); }
-  };
   return (
     <>
       <button data-testid={`${tp}print-roll-labels`} disabled={busy} onClick={go} className="secondary-button justify-center">
         <Printer size={13} /> {busy ? "Menyiapkan…" : "Cetak Label Semua Roll"}
       </button>
-      <button data-testid={`${tp}queue-roll-labels`} disabled={busy} onClick={queue} className="secondary-button justify-center">
-        <ListOrdered size={13} /> Kirim ke Antrean Printer
-      </button>
+      <KirimLabelQrButton ambilRolls={async () => (await fetchRolls()).rolls || []} source={`po:${po.id}`} testId={`${tp}queue-roll-labels`}
+        infoTestId={`${tp}queue-roll-labels-info`} className="secondary-button justify-center" ikon={13} />
+      <CetakUlangButton source={`po:${po.id}`} testId={`${tp}cetak-ulang`} className="secondary-button justify-center" />
       {/* Paket B — label RFID 70 × 22 (tulis chip) roll PO ini, urut nomor roll; dialog konfirmasi dulu */}
       <PrintRfidButton source={`po:${po.id}`} testId={`${tp}print-rfid`} className="secondary-button justify-center"
         title={`Cetak label RFID — PO ${po.po_number || ""}`.trim()} />

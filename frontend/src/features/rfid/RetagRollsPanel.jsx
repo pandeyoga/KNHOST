@@ -93,12 +93,12 @@ export default function RetagRollsPanel({ whId }) {
             {allSel ? "Batal pilih semua" : `Pilih semua hasil (${pickable.length})`}</button>
           <button type="button" data-testid="rfid-retag-open" disabled={!selected.length} onClick={() => { setMsg(""); setOpen(true); }}
             className="flex items-center gap-1 rounded-lg bg-[#0058CC] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40"
-            title="Satu job untuk semua roll terpilih: EPC baru ditulis ke chip, tag lama dipensiunkan, label lama dicabut">
+            title="Satu job untuk semua roll terpilih: tag baru ditulis ke chip, tag lama berlaku sampai label barunya tercetak">
             <Tag size={13} /> Ganti tag (EPC baru) ({selected.length})</button>
         </div>}>
         <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="rfid-retag-hint">
           Untuk mencetak ulang label RFID roll yang sudah bertag (mis. tata letak label berubah): EPC BARU ditulis ke chip,
-          tag lama dipensiunkan saat job dibuat — cabut label lama, tempel label baru sesuai urutan. Semua roll terpilih
+          tag lama tetap berlaku sampai label barunya tercetak — tempel label baru sesuai urutan, lalu cabut label lama. Semua roll terpilih
           masuk SATU job (satu tugas cek di C5).</p>
         <form onSubmit={cari} className="mb-2 flex flex-wrap items-center gap-1.5" data-testid="rfid-retag-search-form">
           <SearchInput value={term} onChange={setTerm} testId="rfid-retag-search" className="min-w-[220px] flex-1"

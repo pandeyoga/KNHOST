@@ -21,6 +21,12 @@
 }
 .btn-touch.btn-primary-cta { min-height: var(--touch-primary); font-size: var(--fs-16); }
 .icon-button.btn-touch { width: var(--touch-min); height: var(--touch-min); }
+/* G1-B — tombol kecil di komputer yang layarnya juga dipakai di HP: di layar sempit menjadi ukuran sentuh. */
+@media (max-width: 640px) {
+  .primary-button.btn-sm.btn-hp, .secondary-button.btn-sm.btn-hp {
+    min-height: var(--touch-min); padding: 8px 14px; font-size: var(--fs-14); line-height: var(--lh-14);
+  }
+}
 
 /* Fokus terlihat dengan warna aksi AA (WCAG 2.4.7/2.4.11) — tombol & isian baku. */
 .primary-button:focus-visible, .secondary-button:focus-visible, .danger-button:focus-visible,
