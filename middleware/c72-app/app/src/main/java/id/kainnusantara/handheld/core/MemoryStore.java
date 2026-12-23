@@ -26,6 +26,11 @@ public final class MemoryStore implements Store {
     public synchronized String snapshot(String kind, String docId) { String[] s = snaps.get(kind + "|" + docId); return s == null ? null : s[0]; }
     public synchronized long snapshotSavedAt(String kind, String docId) { String[] s = snaps.get(kind + "|" + docId); return s == null ? 0 : Long.parseLong(s[1]); }
 
+    public synchronized void clearReadCache() {
+        snaps.clear();
+        kv.keySet().removeIf(k -> k.startsWith(OperatorCache.KEPT_PREFIX));
+    }
+
     public synchronized void enqueue(OutboxItem item) {
         if (out.containsKey(item.id)) throw new IllegalStateException("ID antrean ganda: " + item.id);
         out.put(item.id, item);

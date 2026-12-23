@@ -150,6 +150,29 @@ public final class SyncTest {
                 SyncEngine.localState(st2, "outbound_so", "so1~wh1"));
         check(again.toSend.contains(CoreTest.E1), "sesi baru: roll yang sama DIKIRIM ULANG (bukan dianggap sudah diterima)");
         check(!SyncEngine.rollSession(st2, "outbound_so", "so1~wh1", ""), "snapshot tanpa sesi (belum dimulai) tidak membuang apa pun");
+        // 10) Ganti operator → cache baca (snapshot + kept.*) dibuang; antrean, draf, status kode tetap; operator sama → tetap
+        MemoryStore sc = new MemoryStore();
+        sc.putSnapshot("opname", "wh_woven", "{\"lines\":48}", 1L);
+        sc.set("kept.opname.wh_woven", "{\"lines\":48}");
+        sc.set("draft.opname.wh_woven", "{\"d\":1}");
+        sc.set("kunci.lain", "x");
+        sc.docCode("opname", "wh_woven", CoreTest.E1, "queued", "");
+        Outbox.Who OA = new Outbox.Who("usr_A", "hos_A");
+        sc.enqueue(new OutboxItem("b-uji-1", "batch", "POST", "/api/handheld/batches", "{}", "opname", "wh_woven", OA.userId, OA.opSessionId, 5000L));
+        int antre = sc.count(null);
+        check(antre >= 1, "uji ganti operator: ada antrean milik operator A");
+        check(OperatorCache.onLogin(sc, "usr_A"), "login pertama (pemilik cache belum tercatat) → cache dibuang");
+        sc.putSnapshot("opname", "wh_woven", "{\"lines\":48}", 1L);
+        sc.set("kept.opname.wh_woven", "{\"lines\":48}");
+        check(!OperatorCache.onLogin(sc, "usr_A"), "operator sama login ulang → tidak ada pembuangan");
+        check(sc.snapshot("opname", "wh_woven") != null && !sc.kv("kept.opname.wh_woven", "").isEmpty(), "operator sama: snapshot & kept.* tetap");
+        check(OperatorCache.onLogin(sc, "usr_B"), "operator berbeda → cache dibuang");
+        check(sc.snapshot("opname", "wh_woven") == null && sc.snapshotSavedAt("opname", "wh_woven") == 0, "operator berbeda: snapshot hilang");
+        check(sc.kv("kept.opname.wh_woven", "").isEmpty(), "operator berbeda: kept.* hilang");
+        check(sc.count(null) == antre, "operator berbeda: antrean (outbox) tetap");
+        check(!sc.kv("draft.opname.wh_woven", "").isEmpty() && "x".equals(sc.kv("kunci.lain", "")), "operator berbeda: draf & kv lain tetap");
+        check(!sc.docCodes("opname", "wh_woven").isEmpty(), "operator berbeda: status kode dokumen tetap");
+        check("usr_B".equals(sc.kv(OperatorCache.OWNER_KEY, "")), "pemilik cache dicatat = operator baru");
         System.out.println("SyncTest: " + passed + " PASS");
     }
 }

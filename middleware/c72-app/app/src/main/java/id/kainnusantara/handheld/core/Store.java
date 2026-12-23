@@ -15,6 +15,11 @@ public interface Store {
     void putSnapshot(String kind, String docId, String json, long savedAtMs);
     String snapshot(String kind, String docId);
     long snapshotSavedAt(String kind, String docId);
+    /**
+     * Buang cache baca lokal: semua snapshot + semua kunci kv berawalan {@code kept.} (daftar sesi terakhir).
+     * TIDAK menyentuh antrean, status kode dokumen, cadangan EPC, baris registrasi, audit, bench, kredensial, maupun draf pindai.
+     */
+    void clearReadCache();
 
     void enqueue(OutboxItem item);
     void update(OutboxItem item);

@@ -1,4 +1,4 @@
-# 01 — Panduan operasional KN Handheld (0.5.2-lab)
+# 01 — Panduan operasional KN Handheld (0.5.4-lab)
 
 Untuk operator gudang, supervisor, dan admin gudang. Istilah layar mengikuti ERP (Putaway Order, Final Loading Check,
 Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app bar biru "Halo, nama", kartu, tab bawah).
@@ -10,6 +10,9 @@ Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app b
 2026) = 0.5.0-lab + teks Cetak ulang label yang benar: ERP kini mengganti tag (EPC baru) saat cetak ulang — cabut label lama
 (ERP KODE Task 8, ruling R-T8a); kontrak API sama. **0.5.2-lab** (22 Des 2026) = + ubin **Barang Keluar** (§5b, roll
 utuh dari C5, pemilik 22 Des) — **belum diuji di alat**.
+**0.5.3-lab** (23 Des 2026) = + cetak ulang = ganti tag. **0.5.4-lab** (23 Des 2026) = perbaikan: saat operator yang
+masuk berbeda dari operator terakhir di alat, cache baca lokal (snapshot + daftar sesi terakhir) dibuang agar daftar
+opname operator lain tidak tampil; antrean & draf pindai tetap.
 Commissioning lengkap per unit tetap lewat dokumen 03.
 
 ## 1. Sekali per unit — admin ERP (provisioning)

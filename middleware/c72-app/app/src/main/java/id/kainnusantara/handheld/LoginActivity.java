@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Map;
 
 import id.kainnusantara.handheld.core.Json;
+import id.kainnusantara.handheld.core.OperatorCache;
 
 /**
  * Login operator memakai akun ERP biasa (`/api/auth/login`) lalu mengikat operator ke perangkat
@@ -86,6 +87,8 @@ public final class LoginActivity extends BaseActivity {
             return app.api.sessionStart();
         }, me -> {
             JSONObject u = me.optJSONObject("user"), op = me.optJSONObject("operator_session");
+            // Cache baca (snapshot + daftar sesi terakhir) milik operator sebelumnya tidak boleh tampil di operator baru.
+            if (OperatorCache.onLogin(app.store, Json.str(u, "id"))) app.store.audit("Operator berganti — cache baca lokal dibuang (antrean tetap)");
             app.store.set("last.email", e);
             app.store.set("user.id", Json.str(u, "id"));
             app.store.set("user.name", Json.str(u, "name"));

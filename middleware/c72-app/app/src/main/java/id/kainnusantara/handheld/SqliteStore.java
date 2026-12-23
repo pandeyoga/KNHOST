@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 import id.kainnusantara.handheld.core.Json;
+import id.kainnusantara.handheld.core.OperatorCache;
 import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.Store;
 
@@ -68,6 +69,16 @@ final class SqliteStore extends SQLiteOpenHelper implements Store {
     }
     @Override public synchronized long snapshotSavedAt(String kind, String docId) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT saved_at FROM snapshots WHERE kind=? AND doc_id=?", new String[]{kind, docId})) { return c.moveToFirst() ? c.getLong(0) : 0; }
+    }
+
+    @Override public synchronized void clearReadCache() {
+        SQLiteDatabase d = getWritableDatabase();
+        d.beginTransaction();
+        try {
+            d.delete("snapshots", null, null);
+            d.delete("kv", "substr(k,1,?)=?", new String[]{String.valueOf(OperatorCache.KEPT_PREFIX.length()), OperatorCache.KEPT_PREFIX});
+            d.setTransactionSuccessful();
+        } finally { d.endTransaction(); }
     }
 
     // ── outbox ──
