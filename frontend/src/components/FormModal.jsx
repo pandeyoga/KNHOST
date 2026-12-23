@@ -1,7 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { X, Loader2 } from "lucide-react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
+import { isianBeda, rekamIsian } from "@/utils/isianBerubah";
+import { askConfirm } from "@/services/confirmService";
 
 /**
  * FormModal — **standar pop-up "Buat/Ubah"** untuk seluruh layar KN (FASE P4).
@@ -34,7 +36,12 @@ import { useEscapeClose } from "@/utils/escapeLayers";
  *   </FormModal>
  *
  * Catatan: `onSubmit` opsional. Bila layar butuh tombol aksi khusus (mis. dua tombol
- * "Simpan draf" & "Ajukan"), kirim lewat prop `footer`.
+ * "Simpan draf" & "Ajukan"), kirim lewat prop `footer` — elemen, atau fungsi `({ tutup }) => …` supaya tombol Batal
+ * buatan layar ikut bertanya.
+ *
+ * ISIAN TIDAK HILANG (Des 2026, audit: 71 dari 71 form) — Esc, klik luar, tombol tutup, Batal, dan Kembali di HP pada form
+ * yang SUDAH DIISI bertanya "Buang isian?"; form yang belum disentuh langsung tertutup. Terdeteksi sendiri dari isian yang
+ * tampil (`utils/isianBerubah`). Isian di luar kotak isian (mis. daftar hasil pindai): kirim `dirty={true|false}`.
  *
  * Fase 3 · P1 (L-03/L-04) — di layar ≤640 px pop-up ini LAYAR PENUH (tinggi 100dvh, kepala & kaki tetap,
  * badan bergulir; grid `sm:grid-cols-*` tanpa kolom dasar → 1 kolom). Isian TIDAK diringkas (keputusan
@@ -62,18 +69,81 @@ export default function FormModal({
   busy = false,
   error = "",
   submitDisabled = false,
+  dirty,
   testId = "form-modal",
   submitTestId = "",
   cancelTestId = "",
 }) {
   const cardRef = useRef(null);
+  const asal = useRef(new Map());        // potret isian sebelum pengguna menyentuh apa pun
+  const disentuh = useRef(false);        // pengguna sudah mengetik/memilih
+  const bertanya = useRef(false);
+  const state = useRef({});
+  state.current = { onClose, busy, dirty };
 
-  // Esc menutup — lewat `useEscapeClose` (INV-UI-10), BUKAN pendengar sendiri.
+  const tutup = useCallback(() => {
+    const { onClose: jalan, busy: sibuk, dirty: paksa } = state.current;
+    if (sibuk || bertanya.current) return false;
+    const berisi = typeof paksa === "boolean" ? paksa
+      : disentuh.current && isianBeda(asal.current, rekamIsian(cardRef.current));
+    if (!berisi) { jalan?.(); return true; }
+    bertanya.current = true;
+    askConfirm({
+      title: "Buang isian?", message: "Isian di form ini belum disimpan.", confirmLabel: "Buang isian",
+      cancelLabel: "Lanjut mengisi", danger: true, testId: "buang-isian",
+    }).then((ya) => { bertanya.current = false; if (ya) state.current.onClose?.(); });
+    return false;
+  }, []);
+
+  // Potret awal mengikuti isian yang datang belakangan (data dimuat, nilai bawaan) selama pengguna belum menyentuh form.
+  const potret = () => { if (!disentuh.current) asal.current = rekamIsian(cardRef.current); };
+  const sentuh = () => { disentuh.current = true; };
+  // Pilihan di daftar ber-portal (KNSelect, tanggal) naik lewat pohon React, bukan DOM → ditangkap di sini juga.
+  const tekan = (e) => {
+    if (e.target?.closest?.(".kn-modal-head, .kn-modal-foot")) return;
+    potret();
+    if (e.target?.closest?.("input:not([type=checkbox]):not([type=radio]), textarea")) return;   // mengetik ditandai lewat `input`
+    if (e.type === "click" || e.key === "Enter" || e.key === " ") sentuh();
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    disentuh.current = false;
+    bertanya.current = false;
+    asal.current = rekamIsian(cardRef.current);
+    // Mengetik: potret diambil SEBELUM nilai berubah (beforeinput), ditandai saat berubah (input/change).
+    const kartu = cardRef.current;
+    const sebelum = () => potret();
+    kartu?.addEventListener("beforeinput", sebelum, true);
+    kartu?.addEventListener("focusin", sebelum, true);
+    kartu?.addEventListener("input", sentuh, true);
+    kartu?.addEventListener("change", sentuh, true);
+    return () => {
+      kartu?.removeEventListener("beforeinput", sebelum, true);
+      kartu?.removeEventListener("focusin", sebelum, true);
+      kartu?.removeEventListener("input", sentuh, true);
+      kartu?.removeEventListener("change", sentuh, true);
+    };
+  }, [open]);
+
+  // Sesudah menyimpan, form yang tetap terbuka dengan isian DIGANTI/DIKOSONGKAN ("simpan & tambah lagi", tampilan hasil) =
+  // titik awal baru. Isian yang masih sama tetap dijaga: bisa jadi simpannya gagal.
+  const saatKirim = useRef(null);
+  useEffect(() => {
+    if (busy) { saatKirim.current = rekamIsian(cardRef.current); return; }
+    if (saatKirim.current && !error && isianBeda(saatKirim.current, rekamIsian(cardRef.current))) {
+      disentuh.current = false;
+      potret();
+    }
+    saatKirim.current = null;
+  }, [busy, error]);
+
+  // Esc (komputer) & Kembali (HP) — lewat `useEscapeClose` (INV-UI-10), BUKAN pendengar sendiri.
   // Dulu modal ini memasang `keydown` sendiri: satu tekan Esc di dalam dropdown
   // KNSelect menutup dropdown-nya **dan** seluruh modal, jadi isian yang sudah
   // diketik (pemasok, gudang, 12 roll · 540 yard) HILANG. Kembaran INV-UI-01
   // untuk jalur papan tombol.
-  useEscapeClose(open, onClose, busy);
+  useEscapeClose(open, tutup, busy);
 
   // Kunci scroll halaman di belakang selama modal terbuka.
   useEffect(() => {
@@ -99,6 +169,7 @@ export default function FormModal({
   //: Bila layar menyerahkan aksinya ke FormModal → bungkus <form>; bila tidak, cukup <div>
   //: (isinya kemungkinan sudah komponen ber-<form> sendiri).
   const Wrapper = onSubmit ? "form" : "div";
+  const kaki = typeof footer === "function" ? footer({ tutup }) : footer;
 
   const submit = (e) => {
     e?.preventDefault?.();
@@ -108,27 +179,24 @@ export default function FormModal({
 
   return (
     <div className="modal-overlay kn-modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
-      data-testid={`${testId}-overlay`} {...overlayDismiss(busy ? undefined : onClose)}>
+      data-testid={`${testId}-overlay`} {...overlayDismiss(busy ? undefined : tutup)}>
       <div ref={cardRef} role="dialog" aria-modal="true" aria-label={title}
         data-testid={testId}
-        className={`kn-modal-card kn-form-modal w-full ${SIZES[size] || SIZES.md} my-auto rounded-xl bg-white shadow-2xl`}
+        className={`kn-modal-card kn-form-modal w-full ${SIZES[size] || SIZES.md} my-auto`}
+        onClickCapture={tekan} onKeyDownCapture={tekan}
         onClick={(e) => e.stopPropagation()}>
         {/* KEPALA — menempel supaya judul tetap terlihat saat isi di-scroll */}
-        <div className="kn-modal-head sticky top-0 z-10 flex items-start justify-between gap-3 rounded-t-xl border-b border-[#EFF0F2] bg-white px-4 py-3">
-          <div className="flex min-w-0 items-start gap-2">
-            {Icon && (
-              <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-[#EFF4FF] text-[#0058CC]">
-                <Icon size={15} />
-              </span>
-            )}
+        <div className="kn-modal-head sticky top-0 z-10">
+          <div className="kn-modal-titles">
+            {Icon && <span className="kn-modal-icon"><Icon size={15} /></span>}
             <div className="min-w-0">
-              <h3 data-testid={`${testId}-title`} className="text-[13.5px] font-bold leading-tight text-[#1C1C1E]">{title}</h3>
-              {subtitle && <p className="mt-0.5 text-[11px] leading-snug text-[#6B6B73]">{subtitle}</p>}
+              <h3 data-testid={`${testId}-title`} className="kn-modal-title">{title}</h3>
+              {subtitle && <p className="kn-modal-subtitle">{subtitle}</p>}
             </div>
           </div>
-          <button type="button" className="icon-button flex-shrink-0" aria-label="Tutup"
-            data-testid={`${testId}-close`} onClick={() => !busy && onClose?.()}>
-            <X size={14} />
+          <button type="button" className="icon-button btn-sm" aria-label="Tutup" title="Tutup (Esc)"
+            data-testid={`${testId}-close`} onClick={tutup}>
+            <X size={16} />
           </button>
         </div>
 
@@ -139,30 +207,24 @@ export default function FormModal({
             memicu submit ganda. */}
         <Wrapper className="kn-modal-main" {...(onSubmit ? { onSubmit: submit, noValidate: true } : {})}>
           {/* BADAN — bisa di-scroll bila isian panjang */}
-          <div className="kn-modal-body max-h-[calc(100dvh-12rem)] overflow-y-auto px-4 py-3.5" data-testid={`${testId}-body`}>
+          <div className="kn-modal-body max-h-[calc(100dvh-12rem)] overflow-y-auto px-[18px] py-4" data-testid={`${testId}-body`}>
             {children}
           </div>
 
           {/* KAKI — galat + aksi, menempel di bawah */}
-          {(footer || onSubmit) && (
-            <div className="kn-modal-foot sticky bottom-0 rounded-b-xl border-t border-[#EFF0F2] bg-[#FAFBFC] px-4 py-3">
-              {error && (
-                <p data-testid={`${testId}-error`}
-                  className="mb-2 rounded-md border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#B91C1C]">
-                  {error}
-                </p>
-              )}
-              {footer || (
-                <div className="flex items-center justify-end gap-2">
+          {(kaki || onSubmit) && (
+            <div className="kn-modal-foot sticky bottom-0">
+              {error && <p data-testid={`${testId}-error`} role="alert" className="kn-modal-error">{error}</p>}
+              {kaki || (
+                <div className="kn-modal-actions">
                   <button type="button" className="secondary-button"
-                    data-testid={cancelTestId || `${testId}-cancel`}
-                    onClick={() => !busy && onClose?.()} disabled={busy}>
+                    data-testid={cancelTestId || `${testId}-cancel`} onClick={tutup} disabled={busy}>
                     {cancelLabel}
                   </button>
                   <button type="submit" className="primary-button"
                     data-testid={submitTestId || `${testId}-submit`}
                     disabled={busy || submitDisabled}>
-                    {busy && <Loader2 size={13} className="animate-spin" />} {submitLabel}
+                    {busy && <Loader2 size={14} className="animate-spin" />} {submitLabel}
                   </button>
                 </div>
               )}

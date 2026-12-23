@@ -28,15 +28,15 @@ export default function KNDatePicker({ value, onChange, placeholder = "Pilih tan
       <div className={`relative ${className}`}>
         {/* `id` (opsional) — supaya <label htmlFor> layar terikat ke pemicu (KA-9). */}
         <PopoverTrigger asChild>
-          <button type="button" id={id} disabled={disabled} data-testid={testId}
-            className={`form-input flex w-full items-center gap-2 text-left ${!value ? "text-[#9A9BA3]" : ""} ${clearable && value && !disabled ? "pr-7" : ""}`}>
-            <CalendarDays size={14} className="shrink-0 text-[#0058CC]" />
+          <button type="button" id={id} disabled={disabled} data-testid={testId} data-isian={value || ""}
+            className={`form-input flex w-full items-center gap-2 text-left ${!value ? "text-kn-text-2" : ""} ${clearable && value && !disabled ? "pr-7" : ""}`}>
+            <CalendarDays size={14} className="shrink-0 text-kn-action" />
             <span className="flex-1 truncate">{value ? formatDateId(value) : placeholder}</span>
           </button>
         </PopoverTrigger>
         {clearable && value && !disabled && (
           <button type="button" aria-label="Hapus tanggal" data-testid={testId ? `${testId}-clear` : undefined}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[#9A9BA3] hover:bg-[#F2F3F5] hover:text-[#C0341D]"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-kn-text-2 hover:bg-kn-neutral-soft hover:text-kn-danger"
             onClick={(e) => { e.preventDefault(); onChange(""); setOpen(false); }}><X size={12} /></button>
         )}
       </div>

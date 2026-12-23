@@ -1,7 +1,6 @@
 :root {
-  /* iOS-inspired tokens. #007AFF hanya untuk dekorasi (cincin fokus, garis aktif) — BUKAN isian tombol ber-teks putih
-     (4,02:1 gagal AA, FIX-4/K-B4-03); isian & teks aksi = --kn-action (#0058CC, 6,43:1). */
-  --ios-blue: #007AFF;
+  /* Nama lama (`--ios-*`) dipertahankan untuk aturan lama; kode baru memakai `--kn-*`. */
+  --ios-blue: #0058CC;   /* Des 2026: aksen tunggal = biru KN (dulu #007AFF dan #0058CC bercampur) */
   --ios-blue-strong: #0058CC;
   --ios-blue-soft: #E6F0FF;
   --ios-green: #34C759;
@@ -75,12 +74,29 @@
   --kn-focus: #0058CC;
   /* Ukuran sasaran: desktop ≥ 24 px; HP ≥ 48 px, aksi utama/pindai 56 px. */
   --target-desktop-min: 24px;
-  --control-h: 36px;  --control-h-sm: 32px;
+  --control-h: 36px;  --control-h-sm: 28px;   /* rancangan tampilan Des 2026: kecil = 28 px, muat di baris tabel 40 px */
   --touch-min: 48px;  --touch-primary: 56px;
 
+  /* ═══ Rancangan tampilan Des 2026 (docs/gelombang-besar/KOMPONEN.md) — satu bentuk untuk komputer & HP ═══ */
+  --font-ui: 'Manrope', system-ui, sans-serif;
+  --kn-surface: #FFFFFF;         /* latar halaman, tabel, jendela */
+  --kn-side: #F4F5F8;            /* bilah sisi */
+  --kn-row: #F0F0F3;             /* garis antar-baris tabel */
+  --kn-button-border: #D1D1D6;   /* tepi tombol biasa */
+  --kn-disabled: #F2F2F5;
+  --kn-ring: rgba(0, 88, 204, .16);          /* cincin fokus isian */
+  --kn-shadow-pop: 0 10px 30px rgba(20, 28, 45, .14);
+  --kn-shadow-modal: 0 24px 60px rgba(20, 28, 45, .22);
+  --row-h: 40px;                 /* tinggi baris tabel */
+  /* Nama lama yang dipakai puluhan aturan tetapi dulu TIDAK PERNAH didefinisikan (teks jadi hitam pekat, audit A2). */
+  --text: var(--kn-text);
+  --text-muted: var(--kn-text-2);
+  --text-soft: var(--kn-text-2);
+  --bg-subtle: var(--kn-neutral-soft);
+
   /* Layout */
-  --topbar-h: 52px;
-  --sidebar-w: 220px;
+  --topbar-h: 56px;
+  --sidebar-w: 232px;
   --sidebar-w-collapsed: 64px;
   --page-header-h: 52px;
 }
