@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from datetime import datetime, timezone, timedelta
 from db import db
 from core_utils import new_id, now_iso, safe_doc, rupiah
+from services.book_date import tanggal_buku
 from services.inventory_service import product_summary
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ async def create_notification(
     `action_type`/`action_id`/`action_role` → aksi inline (mis. approve PO langsung
     dari kartu notifikasi). `action_role` = role minimum yang boleh aksi.
     """
-    day = now_iso()[:10]
+    day = tanggal_buku()   # G1-I (X1-13) — "sekali sehari" dihitung per hari WIB (dulu berganti pukul 07.00)
     dedupe_key = f"{notif_type}:{ref}:{day}" if ref else ""
     if dedupe and ref:
         if dedupe_scope == "day":

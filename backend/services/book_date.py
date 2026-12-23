@@ -70,6 +70,13 @@ def tanggal_buku(nilai: Any = None) -> str:
     raise _tidak_dikenali(nilai)
 
 
+def awal_hari(nilai: Any = None) -> str:
+    """Pukul 00.00 WIB tanggal buku itu sebagai stempel UTC (bentuk `now_iso`), untuk menyaring stempel waktu
+    "sejak hari ini" (`created_at`, `started_at`). Untuk isian tanggal saja pakai `tanggal_buku` (G1-I, X1-13)."""
+    d = date.fromisoformat(tanggal_buku(nilai))
+    return datetime(d.year, d.month, d.day, tzinfo=WIB).astimezone(timezone.utc).isoformat()
+
+
 def periode_buku(nilai: Any = None) -> str:
     """Periode buku WIB `YYYY-MM` dari nilai yang sama dengan `tanggal_buku`."""
     return tanggal_buku(nilai)[:7]

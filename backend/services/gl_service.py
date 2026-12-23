@@ -6112,6 +6112,7 @@ async def post_inventory_opening_balance(actor_name: str = "system",
     yang tidak ada di tempat yang dibaca sama saja tidak ada.
     """
     await seed_default_coa()
+    from services.book_date import tanggal_buku
     recon = await inventory_reconciliation(entity_ids)
     posted: List[Dict[str, Any]] = []
     dasar = (reason or "").strip()
@@ -6124,7 +6125,7 @@ async def post_inventory_opening_balance(actor_name: str = "system",
         diff = r["difference"]
         if abs(diff) <= minimum:
             continue
-        hari = now_iso()[:10]
+        hari = tanggal_buku()   # G1-I (X1-13) — tanggal WIB, sama dengan tanggal jurnalnya
         base = f"{r['entity_id']}:{hari}" + (f":{tag}" if tag else "")
         seq = await db.journal_entries.count_documents(
             {"source_type": "inventory_opening", "entity_id": r["entity_id"],

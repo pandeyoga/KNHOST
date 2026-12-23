@@ -221,7 +221,8 @@ async def job_escalation_scan() -> Dict[str, Any]:
 
 async def escalation_stats() -> Dict[str, Any]:
     """KPI ringkas untuk UI: jumlah eskalasi hari ini + yang masih menunggu."""
-    day = now_iso()[:10]
+    from services.book_date import awal_hari
+    day = awal_hari()   # G1-I (X1-13) — sejak 00.00 WIB
     today = await db.notifications.count_documents(
         {"type": "escalation", "created_at": {"$gte": day}})
     open_esc = await db.notifications.count_documents({"type": "escalation", "read": False})

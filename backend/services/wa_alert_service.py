@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc
+from services.book_date import awal_hari, tanggal_buku
 from services.wa import get_wa_provider
 
 logger = logging.getLogger("alerts.whatsapp")
@@ -207,7 +208,7 @@ async def push_notification(notif: Dict[str, Any]) -> Dict[str, Any]:
         if not recipients:
             return {"queued": 0, "skipped": "no_recipient_phone"}
         text = compose_text(notif)
-        day = now_iso()[:10]
+        day = tanggal_buku()   # G1-I (X1-13) — tanggal WIB
         base_key = notif.get("dedupe_key") or f"{notif.get('type')}:{notif.get('ref')}:{day}"
         queued = 0
         for r in recipients:
@@ -286,12 +287,12 @@ async def outbox_list(status: Optional[str] = None, limit: int = 100) -> List[Di
 
 
 async def outbox_stats() -> Dict[str, Any]:
-    day = now_iso()[:10]
+    day = awal_hari()   # G1-I (X1-13) — sejak 00.00 WIB
     rows = await db.sys_wa_outbox.find({}, {"_id": 0, "status": 1, "created_at": 1}).to_list(20000)
     by_status: Dict[str, int] = {}
     today = 0
     for r in rows:
         by_status[r.get("status", "?")] = by_status.get(r.get("status", "?"), 0) + 1
-        if (r.get("created_at") or "").startswith(day):
+        if (r.get("created_at") or "") >= day:
             today += 1
     return {"total": len(rows), "today": today, "by_status": by_status}

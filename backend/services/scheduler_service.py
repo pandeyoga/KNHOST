@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso
+from services.book_date import awal_hari
 from services import alert_service as alerts
 from services import export_schedule as _expsched   # L11 — export terjadwal
 from services import interco_service as _ic_remind   # LN-024 — pengingat bayar antar-PT
@@ -850,7 +851,7 @@ async def jobs_status(entity_id: str = "") -> Dict[str, Any]:
 
 async def summary() -> Dict[str, Any]:
     """KPI ringkas untuk header view admin."""
-    day = now_iso()[:10]
+    day = awal_hari()   # G1-I (X1-13) — "hari ini" mulai 00.00 WIB, bukan 07.00 (dulu tanggal UTC)
     runs_today = await db.sys_scheduler_runs.count_documents({"started_at": {"$gte": day}})
     failed_today = await db.sys_scheduler_runs.count_documents(
         {"started_at": {"$gte": day}, "status": "failed"})
