@@ -23,13 +23,13 @@ export function menuLengkap(role, kecuali = null) {
   const kelompok = [];
   const isiDari = (item) => (item.hub
     ? hubTabsForRole(item.hub, role).map((t) => ({ nav: item.id, view: t.view, tab: t.tab, label: t.label, induk: item.label }))
-    : [{ nav: item.id, view: item.view || item.id, tab: item.tab, label: item.label, induk: "" }]);
+    : [{ nav: item.id, view: item.view ?? item.id, tab: item.tab, label: item.label, induk: "" }]);
   buildNavGroups(role, { showComingSoon: false }).forEach((g) => {
     const items = (g.type === "group" ? g.items : [g]).flatMap(isiDari)
       .filter((m) => !kecuali?.(m.view)).map((m) => (m.induk === m.label ? { ...m, induk: "" } : m));
     if (!items.length) return;
     if (TERBUKA.includes(zoneOf(g)) && g.type !== "group") atas.items.push(...items);
-    else kelompok.push({ id: g.groupId || g.id, label: g.label, terbuka: false, items });
+    else kelompok.push({ id: g.groupId ?? g.id, label: g.label, terbuka: false, items });
   });
   return [atas, ...kelompok].filter((g) => g.items.length);
 }

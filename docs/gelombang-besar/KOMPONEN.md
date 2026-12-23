@@ -9,7 +9,8 @@ Komponen yang sama melayani komputer dan HP — tidak perlu cabang `if (hp)` unt
 - Satu tombol **utama** per layar. Tebal hanya untuk judul, nomor dokumen, dan angka utama.
 - Tabel satu baris teks; **klik baris = jendela rincian yang sama**, di mana pun dokumen itu muncul.
 - Saringan = dropdown di bilah daftar; bukan deret chip atau tab.
-- Judul layar ditulis kerangka (bilah atas / kepala HP). Layar tidak menulis judul yang sama lagi.
+- Judul layar ditulis kerangka (bilah atas / kepala HP). Layar tidak menulis judul yang sama lagi; `PageHeader` menyembunyikan judul kembar.
+- Tidak ada tombol muat ulang di bilah atas: data disegarkan sendiri, atau dengan menekan menu yang sedang aktif.
 - Kalimat biasa ("Buat pesanan"), bukan HURUF BESAR atau Huruf Besar Tiap Kata. Huruf paling kecil 12 px.
 - Dilarang di layar: `<table>`, `<select>`, `<input type="date">`, tombol/pop-up berwarna buatan sendiri, warna hex. Dijaga
   `scripts/guardrails/verify_ui_baku.py`: jumlah lama dicatat per berkas dan hanya boleh **turun**.
@@ -58,7 +59,7 @@ Paling banyak **4** kartu, isinya hal yang perlu dikerjakan, dan diklik = menyar
 | Kebutuhan | Pakai | Catatan |
 |---|---|---|
 | Pilih satu | `KNSelect value onValueChange options=[{value,label}]` | 6 pilihan atau lebih otomatis bisa dicari |
-| Pilih saringan | `FilterSelect options=[{key,label,count}] onChange ariaLabel` | di dalam `ListToolbar` |
+| Pilih saringan | `FilterSelect options=[{key,label,count}] onChange ariaLabel` | di dalam `ListToolbar`; lini barang = `LineFilter` |
 | Cari di daftar | `SearchInput value onChange(teks) placeholder testId` | isian cari di dalam form tidak dihitung "sudah diisi" |
 | Tanggal / bulan / jam | `KNDatePicker` · `KNMonthPicker` · `KNTimePicker` · `KNDateTimePicker` | nilai `YYYY-MM-DD` |
 | Rupiah | `MoneyInput value onChange(teksKanonik)` | "3.374.122,50" terbaca benar |
@@ -69,12 +70,14 @@ Tinggi 36 px (HP 44 px, huruf 16 px) datang dari kelasnya; jangan menulis tinggi
 ## 5. Bilah daftar & halaman — `ListToolbar`, `PaginationBar`
 ```jsx
 <ListToolbar testId="so-bilah" count={`${total} pesanan, ${formatCurrency(nilai)}`}
-  actions={<><ExportMenu dataset="sales_orders" label="pesanan" /><Button jenis="utama" icon={Plus} onClick={buat}>Buat pesanan</Button></>}>
+  actions={<><Button onClick={lihatAnalitik}>Analitik</Button><Button jenis="utama" icon={Plus} onClick={buat}>Buat pesanan</Button></>}>
   <SearchInput … /> <FilterSelect … />
 </ListToolbar>
-<PaginationBar {...propHalaman(h)} label="pesanan" testId="so-halaman" />   {/* h = usePagedList(…) */}
+<PaginationBar {...propHalaman(h)} label="pesanan" testId="so-halaman" exportConfig={…} />   {/* h = usePagedList(…) */}
 ```
-Urutan tetap: cari → saringan → jumlah … Unduh → tombol utama. Halaman & pencarian dikerjakan server (`usePagedList`).
+Urutan tetap: cari → saringan → jumlah … → tombol utama. Halaman & pencarian dikerjakan server (`usePagedList`).
+Unduh ada di satu tempat saja: di `PaginationBar` (`exportConfig={{ filename, columns }}`, wajib, dijaga `verify_list_export.py`);
+daftar tanpa halaman memakai `ExportMenu` di `actions`. Penjelasan panjang = `<HelpTip text="…" />` di `actions`, bukan paragraf atau kotak berwarna.
 
 ## 6. Tab — `PageTabs`
 `<PageTabs value={tab} onChange={setTab} tabs={[{ key, label, count }]} testId="…" />` — hanya untuk **isi yang berbeda** di
@@ -83,7 +86,8 @@ satu layar (Daftar · Analitik). Status dokumen adalah saringan (butir 5), bukan
 ## 7. Status — `StatusBadge` + `utils/statusVocab.js`
 `<StatusBadge domain="sales_order" status={o.stage} />`. Lima warna: abu belum mulai · biru berjalan · hijau beres · oranye perlu
 perhatian · merah batal/ditolak. Label dan warna **hanya** dari `statusVocab.js`; ranah baru (`DOMAIN_LABELS`, `DOMAIN_TONE`)
-ditambahkan di sana. Satu lencana per baris; alasan ("menunggu stok") = teks abu di sampingnya, bukan lencana kedua.
+ditambahkan di sana. Satu lencana per baris; alasan ("menunggu stok") = teks di sampingnya (oranye bila perlu perhatian), bukan
+lencana kedua. Di tabel pesanan, status bayar ditulis sebagai teks: `<PaymentBadge order={o} teks />`.
 
 ## 8. Kosong, galat, berhasil
 - Di luar tabel: `<EmptyState title="Belum ada retur." text="Retur dibuat dari pesanan yang sudah dikirim." actionLabel="Buat retur" onAction={buat} />` — sebab + **satu** tombol.
@@ -94,7 +98,7 @@ ditambahkan di sana. Satu lencana per baris; alasan ("menunggu stok") = teks abu
 | Untuk | Pakai |
 |---|---|
 | Mengisi/mengubah | `FormModal` |
-| Melihat rincian (klik baris) | `DetailPopup` (`title`, `subtitle`, `badges`, `footer` = aksi) |
+| Melihat rincian (klik baris) | `DetailPopup` (`title`, `subtitle`, `badges`, `actions` = tombol dokumen di kepala, `footer` = aksi di kaki) |
 | Bertanya | `askConfirm` · `askReason` · `askText` · `askChoice` dari `services/confirmService` |
 
 `DetailModal` hanya untuk panel lama yang sudah punya kepala sendiri; layar baru memakai `DetailPopup`.
@@ -108,6 +112,7 @@ ditambahkan di sana. Satu lencana per baris; alasan ("menunggu stok") = teks abu
 - Tombol Batal buatan layar: `footer={({ tutup }) => <><Button onClick={tutup}>Batal</Button>…</>}`. Jangan memanggil `onClose` langsung.
 - Sesudah berhasil menyimpan, panggil penutup milik layar sendiri (bukan `tutup`) supaya tidak bertanya.
 - Lapisan melayang lain (panel, lembar) wajib `useEscapeClose(buka, tutup)`; dengan itu Kembali di HP ikut menutup lapisan teratas.
+- Urutan tumpukan dihitung sendiri (`useZLapis` di `utils/lapisan.js`): yang dibuka belakangan di atas. Jangan menulis `z-[…]` pada jendela.
 
 ## 10. Warna, huruf, jarak
 Nilai hanya di `frontend/src/styles/tokens.css`; di JSX lewat Tailwind: `text-kn-text`, `text-kn-text-2`, `text-kn-action`,
@@ -118,7 +123,12 @@ Jarak antarbagian 12–16 px (`gap-3`/`gap-4`). Bagian dipisah garis tipis, buka
 ## 11. HP
 - Semua layar komputer harus bisa dibuka di 390 px tanpa geser samping. Tabel, bilah, dan jendela sudah menyesuaikan diri.
 - Target tekan ≥ 44 px, isian 16 px, satu tombol utama menempel di bawah bila layarnya panjang.
-- Fitur yang ada di komputer ada juga di HP, dan sebaliknya.
+- Fitur yang ada di komputer ada juga di HP, dan sebaliknya. Menu baru di `navigationConfig` otomatis punya pintu di tab "Lainnya".
+- Judul dan panah kembali digambar kepala layar. Subhalaman mendaftar: `useSubhalaman("Tambah pelanggan", tutup)`; rincian di dalamnya:
+  `useSubpageBack(tutup, terbuka, "SO-00033")` (`features/sales/mobile/subpageBack.js`). Jangan menggambar tombol kembali sendiri.
+- Tab bawah hanya diatur di `features/mobile/mobileTabs.js`: satu baris di `KATALOG_TAB_HP` (izin atau layar yang dibuka), lalu sebut
+  namanya di urutan. Paling banyak 4 + "Lainnya"; tab yang izinnya tidak dipegang hilang sendiri. Tidak ada nama peran di sana.
+- Tombol Kembali HP = lapisan atau layar sebelumnya, lewat `utils/riwayatKembali.js`; jangan memakai `history.pushState` sendiri.
 
 ## 12. Contoh layar daftar utuh
 ```jsx
@@ -133,9 +143,10 @@ export default function ReturLayar() {
     </ListToolbar>
     <ResponsiveTable testId="retur" columns={KOLOM} rows={h.items} loading={h.loading} error={h.error} onRetry={h.refresh}
       filtered={Boolean(cari || status)} onReset={() => { setCari(""); setStatus(""); }} onRowClick={setTerbuka} what="retur"
-      footer={<PaginationBar {...propHalaman(h)} label="retur" testId="retur-halaman" />} />
+      footer={<PaginationBar {...propHalaman(h)} label="retur" testId="retur-halaman" exportConfig={UNDUH} />} />
     <DetailPopup open={Boolean(terbuka)} onClose={() => setTerbuka(null)} title={terbuka?.number}>…</DetailPopup>
   </>);
 }
 ```
+Contoh jadi: `features/orders/OrdersView.jsx` + `OrderWindow.jsx`, `features/sales/SalesReturns.jsx`, `features/wms/inventory/RollsTable.jsx`.
 Uji layar yang wajib untuk tiap layar yang diubah: kepala tabel ada saat kosong, klik baris membuka rincian, form terisi bertanya sebelum ditutup.
