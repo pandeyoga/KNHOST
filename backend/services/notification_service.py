@@ -205,7 +205,8 @@ async def generate_system_notifications() -> int:
     from services.nilai_pengaturan import nilai
     division = str(await value_of("notif.low_stock_division", {"entity_id": ""}) or "").strip()
     bawaan_qty = float(await nilai("inventory.low_stock_default_qty"))   # KF-T7 — barang tanpa titik pesan ulang
-    products = await db.products.find({"status": "active"}, {"_id": 0}).to_list(300)
+    # G1-I (X1-12) — BS kiloan tidak pernah dibeli ulang, jadi tidak diperingatkan
+    products = await db.products.find({"status": "active", "bs_kiloan": {"$ne": True}}, {"_id": 0}).to_list(300)
     for product in products:
         summary = await product_summary(product["id"])
         threshold = float(product.get("reorder_point") or 0) or bawaan_qty

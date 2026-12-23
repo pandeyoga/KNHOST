@@ -246,6 +246,8 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
                 data[num_field] = parse_decimal(data[num_field])
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=f"{num_field}: {exc}")
+    if "reorder_point" in data or "reorder_qty" in data:   # G1-I (X1-12) — titik sendiri, tidak lagi ikut bawaan PT
+        data["titik_pesan_sendiri"] = True
     check = _apply_domain(data, existing)
     data["needs_review"] = check["needs_review"]
     data["needs_review_reasons"] = check["needs_review_reasons"]

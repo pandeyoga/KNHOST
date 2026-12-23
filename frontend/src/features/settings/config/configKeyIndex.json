@@ -884,6 +884,14 @@
    "stok",
    "laris-lambat"
   ],
+  "inventory.reorder.titik_bawaan": [
+   "stok",
+   "laris-lambat"
+  ],
+  "inventory.reorder.jumlah_bawaan": [
+   "stok",
+   "laris-lambat"
+  ],
   "allocation.mode": [
    "stok",
    "memilih-stok"

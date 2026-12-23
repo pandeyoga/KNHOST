@@ -1494,10 +1494,8 @@ async def seed_procurement() -> None:
             })
         await db.cash_transactions.insert_many(docs)
 
-    # Depth #2b — set reorder_point/reorder_qty default pada produk (idempotent)
-    await db.products.update_many(
-        {"reorder_point": {"$exists": False}},
-        {"$set": {"reorder_point": 300.0, "reorder_qty": 500.0}})
+    # G1-I (X1-12) — titik/jumlah pesan bawaan tidak lagi ditulis ke barang di sini: dibaca dari pengaturan PT
+    # (`services/titik_pesan.py`), supaya barang BS kiloan dan barang impor tidak ikut disarankan dibeli.
 
     # Depth #2a — contoh Purchase Requisition (idempotent) — hanya mode demo (memakai varian sungguhan di produksi)
     if _contoh_on() and await db.purchase_requisitions.count_documents({}) == 0:

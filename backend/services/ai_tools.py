@@ -241,8 +241,15 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
                 _col("qty", "Sisa", "qty"), _txt("unit", "Satuan"), _txt("received", "Diterima")]
         title = "Stok tidak bergerak > 90 hari" if rt == "slow_stock" else "Roll stok"
     elif rt == "low_stock":
-        prods = {p_["id"]: p_ async for p_ in db.products.find({"reorder_point": {"$gt": 0}, **sc.line_q},   # KN-E42
-                                                                {"_id": 0, "id": 1, "name": 1, "reorder_point": 1, "base_unit": 1})}
+        from services import titik_pesan as _tp   # G1-I (X1-12) — titik yang berlaku (barang / bawaan PT), tanpa BS kiloan
+        pt = sc.entity_ids[0] if len(sc.entity_ids) == 1 else ""
+        bw = await _tp.bawaan(pt)
+        prods = {}
+        async for p_ in db.products.find({"bs_kiloan": {"$ne": True}, **sc.line_q},   # KN-E42
+                                         {"_id": 0, "id": 1, "name": 1, "base_unit": 1, **_tp.KOLOM}):
+            titik = _tp.berlaku(p_, bw)[0]
+            if titik > 0:
+                prods[p_["id"]] = {**p_, "reorder_point": titik}
         agg = db.inventory_balances.aggregate([{"$match": {"owner_entity_id": ents, "product_id": {"$in": list(prods)}}},
                                                 {"$group": {"_id": "$product_id", "avail": {"$sum": "$available_qty"}}}])
         async for a in agg:
