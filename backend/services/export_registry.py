@@ -51,6 +51,34 @@ SUPPLIER_JOIN = J("supplier", "Pemasok", "suppliers", "supplier_id",
                   [C("code", "Kode pemasok"), C("city", "Kota pemasok"), C("origin_type", "Asal pemasok", vis="origin")],
                   perm=("supplier", "view"))
 
+def _hutang_po_stages() -> List[Dict[str, Any]]:
+    """G1-C (SKM-04) — hutang sebuah PO = tagihannya yang sudah diakui (`vendor_bill_service.AP_BILL_STATUSES`), per
+    tagihan dengan rumus `bill_financials` (total − dibayar − sisa yang ditutup). Kolom bayar di dokumen PO tidak pernah
+    diisi sejak pembayaran lewat tagihan; pembayaran PO lama (sebelum itu) tetap ikut "Sudah dibayar"."""
+    from services.vendor_bill_service import AP_BILL_STATUSES
+
+    def nol(p: str) -> Dict[str, Any]:
+        return {"$ifNull": [p, 0]}
+    total = {"$cond": [{"$gt": [nol("$$b.grand_total"), 0]}, "$$b.grand_total", nol("$$b.total_amount")]}
+    tutup = {"$add": [nol("$$b.amount_paid"), nol("$$b.ap_variance_closed")]}
+    return [
+        {"$lookup": {"from": "vendor_bills", "localField": "id", "foreignField": "po_id", "as": "_vb"}},
+        {"$addFields": {"_vb": {"$filter": {"input": "$_vb", "as": "b",
+                                            "cond": {"$in": ["$$b.status", sorted(AP_BILL_STATUSES)]}}}}},
+        {"$addFields": {"_vb": {"$map": {"input": "$_vb", "as": "b", "in": {
+            "total": total, "tutup": tutup, "bayar": nol("$$b.amount_paid"),
+            "sisa": {"$max": [{"$subtract": [total, tutup]}, 0]}}}}}},
+        {"$addFields": {
+            "billed_total": {"$round": [{"$sum": "$_vb.total"}, 2]},
+            "outstanding": {"$round": [{"$sum": "$_vb.sisa"}, 2]}, "_tutup": {"$sum": "$_vb.tutup"},
+            "amount_paid": {"$round": [{"$add": [nol("$amount_paid"), {"$sum": "$_vb.bayar"}]}, 2]}}},
+        {"$addFields": {"payment_status": {"$switch": {"branches": [
+            {"case": {"$and": [{"$lte": ["$billed_total", 0.01]}, {"$lte": ["$amount_paid", 0.01]}]}, "then": "unbilled"},
+            {"case": {"$lte": ["$outstanding", 0.01]}, "then": "paid"},
+            {"case": {"$lte": ["$_tutup", 0.01]}, "then": "unpaid"}], "default": "partial"}}}},
+        {"$project": {"_vb": 0, "_tutup": 0}}]
+
+
 def _movement_report_stages() -> List[Dict[str, Any]]:
     """ADAPTASI P2 — tahap kolom turunan mutasi (satu aturan dengan Laporan Mutasi)."""
     from services.movement_report_service import tahap_ekspor
@@ -268,10 +296,12 @@ DATASETS: List[Dict[str, Any]] = [
                      C("payment_due_date", "Jatuh tempo", "date")],
      "columns": [C("po_number", "No. PO"), C("status", "Status"), C("supplier_name", "Pemasok"),
                  C("warehouse_name", "Gudang tujuan"), C("po_type", "Jenis PO"),
-                 C("grand_total", "Total", "money"), C("amount_paid", "Sudah dibayar", "money"),
+                 C("grand_total", "Total", "money"), C("billed_total", "Sudah ditagih", "money"),
+                 C("amount_paid", "Sudah dibayar", "money"),
                  C("outstanding", "Sisa hutang", "money"), C("payment_status", "Status bayar"),
                  C("created_at", "Dibuat", "datetime"), C("expected_delivery_date", "Perkiraan datang", "date"),
                  C("entity_id", "ID badan usaha")],
+     "stages": _hutang_po_stages(),
      "joins": [SUPPLIER_JOIN, ENTITY_JOIN()]},
     {"id": "vendor_bills", "label": "Tagihan Pemasok", "group": "Keuangan", "collection": "vendor_bills",
      "grain": "1 baris = 1 tagihan", "key": "id", "perm": ("vendor_bill", "view"),

@@ -46,14 +46,24 @@ _SHIPPED = [
                     "shipped_value": {"$sum": {"$map": {"input": "$_shp", "as": "s", "in": {"$multiply": ["$$s.qty", _UNIT_NET]}}}}}},
     {"$project": {"_shp": 0}}]
 _LIVE = {"status": {"$nin": ["void", "cancelled", "rejected", "draft"]}}
+def _sisa_tagihan_stage() -> Dict[str, Any]:
+    """G1-C — "Sisa tagihan" = sisa resmi (`credit_note_service.outstanding`: nilai tagihan + tagihan tambahan nota debit
+    − semua pembayaran di pesanan, tidak pernah minus); pesanan yang tidak jadi (`DEAD_STATUSES`) tidak punya sisa."""
+    from services.customer_service import DEAD_STATUSES
+    total = {"$ifNull": ["$grand_total", {"$ifNull": ["$total_amount", 0]}]}
+    jumlah = {k: {"$ifNull": [{"$sum": k}, 0]} for k in ("$extra_billing_lines.gross", "$payments.amount")}
+    sisa = {"$subtract": [{"$add": [total, jumlah["$extra_billing_lines.gross"]]}, jumlah["$payments.amount"]]}
+    return {"$addFields": {"open_amount": {"$cond": [{"$in": ["$status", sorted(DEAD_STATUSES)]}, 0,
+                                                     {"$round": [{"$max": [sisa, 0]}, 2]}]}}}
+
+
 FIN_STAGES = (_SHIPPED
               + _sum_lookup("invoices", "id", "order_id", "$amount", _LIVE, "invoiced_value")
               + _sum_lookup("sales_returns", "id", "order_id", "$total_amount", _LIVE, "returned_value")
               + _sum_lookup("ar_receipts", "id", "allocations.order_id", "$allocations.applied", _LIVE, "cash_received",
                             unwind="allocations")
-              + [{"$addFields": {"open_amount": {"$subtract": [   # PK-32 — nilai tagihan (+ tagihan tambahan nota debit)
-                  {"$add": ["$grand_total", {"$sum": "$extra_billing_lines.gross"}]}, "$cash_received"]},
-                                 "net_sales": {"$subtract": ["$net_subtotal", "$returned_value"]}}}])
+              + [_sisa_tagihan_stage(),
+                 {"$addFields": {"net_sales": {"$subtract": ["$net_subtotal", "$returned_value"]}}}])
 _FIN_COLS = ("number:No. SO|status:Status|customer_name:Pelanggan|sales_name:Sales (pada transaksi)"
              "|grand_total:Dipesan (total SO):m|net_subtotal:Dipesan neto (DPP+diskon):m|shipped_qty:Qty dikirim:n"
              "|shipped_value:Nilai dikirim (neto):m|invoiced_value:Ditagih (invoice):m|returned_value:Retur:m"
