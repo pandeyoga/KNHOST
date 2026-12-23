@@ -68,13 +68,18 @@ class ConnectorConfig:
     # 0.2.2 (B3) — satu koneksi HTTP(S) tahan-lama ke ERP. false = koneksi baru tiap panggilan (perilaku lama). Bila
     # proksi sistem berlaku untuk alamat ERP, jalur lama (urllib) dipakai otomatis.
     http_keepalive: bool = True
-    # 0.2.2 (B4) — `start` ERP untuk sekian label sekaligus dalam satu job (1 = per label, perilaku lama).
-    start_batch: int = 5
-    # 0.2.2 (B2) — hasil label dikirim bila tertunda ≥ N label atau ≥ T dtk sejak lapor terakhir (selalu: job selesai/
-    # berhenti, printer jeda/tidak siap, antrean kosong, connector berhenti). N=1 = tiap label (perilaku lama); T=0 =
-    # tanpa aturan waktu.
+    # 0.2.2 (B4) — `start` ERP untuk sekian label sekaligus dalam satu job label baru (`kind` rfid_tag); job cetak
+    # ulang / ganti tag yang dikenali tetap per label. 1 = per label (perilaku lama). Bawaan 3 (keputusan tinjauan P3).
+    start_batch: int = 3
+    # 0.2.2 (B2) — hasil label dikirim DI ANTARA label bila tertunda ≥ N label atau hasil tertua sudah menunggu ≥ T dtk
+    # (selalu: job selesai/berhenti, printer tidak siap, antrean kosong, connector berhenti). TIDAK PERNAH di dalam
+    # penantian hasil label. N=1 = tiap label (perilaku lama); T=0 = tanpa aturan waktu.
     report_every_labels: int = 10
     report_every_s: float = 3.0
+    # 0.2.2 (tinjauan P1) — batas waktu total lapor hasil di antara label (label berikutnya tertahan paling lama
+    # sekian dtk bila ERP lambat; hasil tetap di ledger dan dikirim lain kali). Lapor saat job selesai/antrean kosong/
+    # berhenti memakai http_timeout_s.
+    report_timeout_s: float = 2.0
     printer_errors: List[str] = field(default_factory=list)   # printer yang dilewati (K13)
 
 
@@ -232,7 +237,8 @@ def from_dict(raw: dict, base_dir: str = ".", need_keys: bool = True) -> Connect
                            poll_interval_s=raw.get("poll_interval_s"),
                            telemetry_interval_s=raw.get("telemetry_interval_s"),
                            http_keepalive=_bool(raw, "http_keepalive", True),
-                           start_batch=int(_num(raw, "start_batch", 5, 1, 200)),
+                           start_batch=int(_num(raw, "start_batch", 3, 1, 200)),
                            report_every_labels=int(_num(raw, "report_every_labels", 10, 1, 200)),
                            report_every_s=_num(raw, "report_every_s", 3.0, 0.0, 3600.0),
+                           report_timeout_s=_num(raw, "report_timeout_s", 2.0, 0.2, 60.0),
                            printer_errors=errors)

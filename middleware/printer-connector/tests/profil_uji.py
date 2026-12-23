@@ -5,7 +5,7 @@
               test_paket_a_cepat) dijalankan di profil ini = bukti (g) "config lama berperilaku seperti sebelumnya".
   · `cetak` — sisi printer cepat (B1 baca 0,12/0,1 dtk, B5, telemetri "siap" ditunda, keep-alive) tetapi ERP per label
               (K=1, N=1): semua asersi uji lama (yang menghitung start/hasil per label) tetap harus berlaku.
-  · `cepat` — bawaan 0.2.2 (K=5, N=10, T=3 dtk) — diuji di test_prn_cepat.py.
+  · `cepat` — bawaan 0.2.2 (K=3, N=10, T=3 dtk) — diuji di test_prn_cepat.py dan test_tinjauan_p1.py.
 """
 from typing import Any, Dict, Tuple
 

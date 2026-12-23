@@ -1,7 +1,7 @@
-"""PRN-CEPAT (0.2.2-cepat, 23 Des 2026) — overhead ERP per label dipangkas tanpa melemahkan bukti chip & keamanan data.
+"""PRN-CEPAT (0.2.2-cepat, 23–24 Des 2026) — overhead ERP per label dipangkas tanpa melemahkan bukti chip & keamanan.
 
-  (a) panggilan ERP per label turun: `start` ±1 per K label, `results` ±1 per N label / per T dtk (dikirim saat printer
-      sibuk mencetak label berikutnya);
+  (a) panggilan ERP per label turun: `start` ±1 per K (=3) label, `results` ±1 per N label / per T dtk — HANYA di antara
+      label, tidak pernah di dalam penantian hasil label (perbaikan tinjauan P1);
   (b) tidak ada byte ZPL label dikirim sebelum ERP menerima `start` label itu, dan ledger SENDING sudah durable;
   (c) job dihentikan di tengah kelompok start (lease hilang / connector berhenti / printer tidak siap lama / pemutus
       mode none) → label ter-start yang belum dikirim = `never_sent`, TIDAK dicetak;
@@ -9,8 +9,10 @@
       milik proses lama tidak dicetak;
   (e) koneksi keep-alive ERP putus → sambung ulang, tanpa efek ganda;
   (f) printer tidak siap di tengah job → label ditahan oleh cek ~HS sebelum kirim (walau cek awal dilewati, B5);
-  (g) config lama (K=1, N=1, baca 0,4/0,3, tanpa keep-alive) = perilaku lama (seluruh uji lama juga dijalankan di profil
-      `lama`, lihat profil_uji.py).
+  (g) config lama (K=1, N=1, baca 0,4/0,3, tanpa keep-alive) = perilaku lama, termasuk berhenti/restart/pelepasan klaim
+      (tinjauan P2; seluruh uji lama juga dijalankan di profil `lama`, lihat profil_uji.py);
+  P3 jawaban ERP (results) menunjukkan label menunggu dibatalkan → sisa kelompok tidak dikirim; P4 job selain label baru
+      (text_reprint, ganti tag / cetak ulang bila ERP menandainya) → start per label.
 Plus skenario keselamatan lama di profil cepat, dan ukuran siklus simulator sebelum vs sesudah (angka simulator, BUKAN
 angka printer).
 """
@@ -45,11 +47,15 @@ class CountingErp(FakeErp):
     """ERP tiruan yang mencatat isi tiap `start`, waktu diterima per item, dan tiap `results` (ukuran, printer sibuk?).
     `latency` = jeda per panggilan (meniru jaringan ke VPS). `reject` = item yang ditolak start (ROLL_NOT_PHYSICAL)."""
 
-    def __init__(self, *a, sim=None, latency=0.0, reject=(), crash_after_start=False, **k):
+    def __init__(self, *a, sim=None, latency=0.0, reject=(), crash_after_start=False, on_start=None, view_extra=None,
+                 **k):
         super().__init__(*a, **k)
         self.sim, self.latency, self.reject = sim, latency, set(reject)
-        self.crash_after_start = crash_after_start
+        self.crash_after_start, self.on_start, self.view_extra = crash_after_start, on_start, view_extra or {}
         self.start_lists, self.accepted_at, self.results_log = [], {}, []
+
+    def _view(self, j, redelivered):
+        return {**super()._view(j, redelivered), **self.view_extra.get(j["id"], {})}
 
     def _gate(self, name):
         super()._gate(name)
@@ -73,6 +79,8 @@ class CountingErp(FakeErp):
         if self.crash_after_start:
             self.crash_after_start = False
             raise Crash("connector mati sesudah ERP memproses start, sebelum jawaban dicatat")
+        if self.on_start:
+            self.on_start(item_ids)
         return res
 
     def results(self, job_id, attempt_id, results):
@@ -165,13 +173,15 @@ def test_a_panggilan_erp_per_label_turun(tmp_path, sim, profil):
         assert erp.start_lists == [[i] for i in _ids(job, range(20))]      # per label
         assert erp.results_batches == [1] * 20
     else:
-        assert erp.start_lists == [_ids(job, range(k, k + 5)) for k in range(0, 20, 5)]   # 1 per K=5 label
+        assert erp.start_lists == [_ids(job, range(k, min(k + 3, 20))) for k in range(0, 20, 3)]   # 1 per K=3 label
         assert results <= 20 // 10 + 2                                     # ±1 per N=10 label (+ sisa saat selesai)
+        assert not any(b for _t, _n, b in erp.results_log)                 # tidak pernah saat printer sibuk (P1)
 
 
-def test_a_hasil_tiap_T_detik_dikirim_saat_printer_sibuk(tmp_path):
-    """N besar (100), T = 1 dtk, label ±0,6 dtk: hasil dikirim ±tiap T dtk (bukan tiap label), sebagian besar SAAT
-    printer sibuk mencetak label berikutnya, dan tidak ada hasil yang tertunda lebih dari 2T + satu siklus label."""
+def test_a_hasil_tiap_T_detik_di_antara_label(tmp_path):
+    """N besar (100), T = 1 dtk, label ±0,6 dtk: hasil dikirim ±tiap T dtk (bukan tiap label), SELALU di antara label
+    (printer tidak sedang mencetak saat `results` dipanggil — P1), dan tidak ada hasil yang tertunda lebih dari T + satu
+    siklus label."""
     sim = SimPrinter(print_delay_s=0.4).start()
     try:
         job = make_job(10)
@@ -185,8 +195,8 @@ def test_a_hasil_tiap_T_detik_dikirim_saat_printer_sibuk(tmp_path):
                   for r in w.ledger.items(job["id"], job["items"][0]["attempt_id"]))
         print(f"\n[PRN-CEPAT (a)] T=1 dtk, 10 label × ±0,6 dtk: results {len(calls)}× {[n for _t, n, _b in calls]}, "
               f"{busy}× saat printer sibuk, tunda terlama {lag:.2f} dtk")
-        assert 2 <= len(calls) <= 7 and busy >= 1
-        assert lag <= 2 * 1.0 + 1.0
+        assert 2 <= len(calls) <= 7 and busy == 0
+        assert lag <= 1.0 + 1.0
         w.close()
     finally:
         sim.stop()
@@ -220,7 +230,7 @@ def test_b_tidak_ada_label_dikirim_sebelum_start_diterima(tmp_path, sim):
     assert len(seen) == 11 and job["items"][6]["epc"] not in sim.printed_epcs()
     st = erp.statuses(job["id"])
     assert st[6] == "cancelled" and st[:6] + st[7:] == ["confirmed"] * 11
-    assert erp.start_lists == [_ids(job, range(5)), _ids(job, range(5, 10)), _ids(job, range(10, 12))]
+    assert erp.start_lists == [_ids(job, range(k, k + 3)) for k in range(0, 12, 3)]
     row = w.ledger.item(job["id"], job["items"][6]["item_id"], job["items"][0]["attempt_id"])
     assert row["state"] == L.SKIPPED and "ROLL_NOT_PHYSICAL" in row["last_error"] and row["sending_at"] is None
     w.close()
@@ -259,23 +269,22 @@ def test_c_berhenti_di_tengah_kelompok_start_never_sent_tidak_dicetak(tmp_path, 
             while time.monotonic() < end and "released" not in out:
                 out += _steps(w, 1, sleep=0.1)
             assert "released" in out and w.ledger.job_state(job["id"], att_of()) == "released"
-    assert sim.received == 2                                               # tidak ada label ke-3…5 dikirim
-    assert erp.statuses(job["id"]) == ["confirmed"] * 2 + ["failed"] * 3 + ["pending"] * 3
-    assert all(_never_sent(job, i) for i in (2, 3, 4))
-    assert not [e for e in sim.printed_epcs() if e in {job["items"][i]["epc"] for i in (2, 3, 4)}]
+    assert sim.received == 2                                               # label ke-3 (sisa kelompok) tidak dikirim
+    assert erp.statuses(job["id"]) == ["confirmed"] * 2 + ["failed"] + ["pending"] * 5
+    assert _never_sent(job, 2) and job["items"][2]["epc"] not in sim.printed_epcs()
     assert not w.ledger.pending_results()                                  # never_sent langsung dilaporkan
     w.close()
     if cara in ("connector_berhenti", "printer_tidak_siap"):
         sim.set_fault(head_open=False)
         w2 = _worker(tmp_path, sim, erp)                                   # hidup lagi / printer siap lagi
         _drain(w2, erp, job["id"])
-        assert erp.statuses(job["id"]) == ["confirmed"] * 2 + ["failed"] * 3 + ["confirmed"] * 3
-        assert sim.received == 5 and all(len(i["results"]) == 1 for i in job["items"])
+        assert erp.statuses(job["id"]) == ["confirmed"] * 2 + ["failed"] + ["confirmed"] * 5
+        assert sim.received == 7 and all(len(i["results"]) == 1 for i in job["items"])
         w2.close()
 
 
 def test_c_pemutus_mode_none_tidak_mencetak_sisa_kelompok(tmp_path):
-    """I3 di profil cepat: printer diam total pada mode none → sesudah 2 label pengiriman berhenti; 3 label lain yang
+    """I3 di profil cepat: printer diam total pada mode none → sesudah 2 label pengiriman berhenti; label lain yang
     sudah ikut di-start dalam kelompok TIDAK dikirim (never_sent), tidak ada format menumpuk di buffer printer."""
     sim = SimPrinter(print_delay_s=0.05, faults={"status_mute": True, "readback_mute": True}).start()
     try:
@@ -284,9 +293,9 @@ def test_c_pemutus_mode_none_tidak_mencetak_sisa_kelompok(tmp_path):
         w = _worker(tmp_path, sim, erp, pc={"status_mode": "none", "settle_s": 0.5})
         out = _steps(w, 6)
         assert out[:3] == ["claimed", "printed", "printed"] and set(out[3:]) == {"halted"}
-        assert sim.received == 2 and erp.start_lists == [_ids(job, range(5))]
-        assert erp.statuses(job["id"]) == ["unknown"] * 2 + ["failed"] * 3 + ["pending"]
-        assert all(_never_sent(job, i) for i in (2, 3, 4))
+        assert sim.received == 2 and erp.start_lists == [_ids(job, range(3))]
+        assert erp.statuses(job["id"]) == ["unknown"] * 2 + ["failed"] + ["pending"] * 3
+        assert _never_sent(job, 2)
         w.close()
     finally:
         sim.stop()
@@ -296,9 +305,9 @@ def test_c_pemutus_mode_none_tidak_mencetak_sisa_kelompok(tmp_path):
 def test_d_crash_sesudah_beberapa_hasil_sebelum_lapor(tmp_path, sim):
     """3 hasil tercatat di ledger tetapi belum dilapor (N=10, T=60), lalu "listrik padam" sesudah label ke-4 dikirim.
     Hidup lagi: 3 hasil terkirim dengan result_event_id yang sama (sekali — ACK pertama sengaja hilang pun tidak
-    menggandakan), label ke-4 TIDAK PASTI (tidak dicetak ulang), label ke-5 (sudah di-start, belum dikirim) never_sent,
-    label ke-6 dicetak."""
-    job = make_job(6)
+    menggandakan), label ke-4 TIDAK PASTI (tidak dicetak ulang), label ke-5 & 6 (sudah di-start dalam kelompok, belum
+    dikirim) never_sent, label ke-7 dicetak."""
+    job = make_job(7)
     erp = CountingErp([job], sim=sim)
     cc = {"report_every_labels": 10, "report_every_s": 60}
     n = {"k": 0}
@@ -314,19 +323,20 @@ def test_d_crash_sesudah_beberapa_hasil_sebelum_lapor(tmp_path, sim):
             w.step()
     pend = {r["item_id"]: r["result_event_id"] for r in w.ledger.pending_results()}
     assert sorted(pend) == sorted(_ids(job, range(3)))
-    assert erp.statuses(job["id"])[:5] == ["started"] * 5 and all(not job["items"][i]["results"] for i in range(3))
+    assert erp.statuses(job["id"])[:6] == ["started"] * 6 and all(not job["items"][i]["results"] for i in range(3))
     w.close()
     erp.drop_results_response = 1                                          # ACK kiriman pertama sesudah hidup hilang
     w2 = _worker(tmp_path, sim, erp, cc=cc)
     assert [r["item_id"] for r in w2.ledger.recover_after_crash()] == _ids(job, [3])
     _drain(w2, erp, job["id"])
-    assert erp.statuses(job["id"]) == ["confirmed"] * 3 + ["unknown", "failed", "confirmed"]
+    assert erp.statuses(job["id"]) == ["confirmed"] * 3 + ["unknown", "failed", "failed", "confirmed"]
     for iid in _ids(job, range(3)):
         it = next(i for i in job["items"] if i["item_id"] == iid)
         assert [x["result_event_id"] for x in it["results"]] == [pend[iid]]
     assert all(len(i["results"]) == 1 for i in job["items"])               # tidak ada hasil ganda
     assert job["items"][3]["results"][0]["evidence"]["source"] == "connector_recovery"
-    assert _never_sent(job, 4) and job["items"][4]["epc"] not in sim.printed_epcs()
+    assert _never_sent(job, 4) and _never_sent(job, 5)
+    assert job["items"][4]["epc"] not in sim.printed_epcs() and job["items"][5]["epc"] not in sim.printed_epcs()
     assert sim.received == 5                                               # label 4 tidak dikirim ulang
     w2.close()
 
@@ -341,14 +351,14 @@ def test_d_crash_sesudah_erp_menerima_start_sebelum_ledger(tmp_path, sim):
     with pytest.raises(Crash):
         w.step()
     att = job["items"][0]["attempt_id"]
-    assert [r["state"] for r in w.ledger.items(job["id"], att)][:5] == [L.INTENT] * 5
-    assert erp.statuses(job["id"]) == ["started"] * 5 + ["pending"] and sim.received == 0
+    assert [r["state"] for r in w.ledger.items(job["id"], att)][:3] == [L.INTENT] * 3
+    assert erp.statuses(job["id"]) == ["started"] * 3 + ["pending"] * 3 and sim.received == 0
     w.close()
     w2 = _worker(tmp_path, sim, erp)
     _drain(w2, erp, job["id"])
-    assert erp.statuses(job["id"]) == ["failed"] * 5 + ["confirmed"]
-    assert all(_never_sent(job, i) for i in range(5)) and sim.received == 1
-    assert sim.printed_epcs() == [job["items"][5]["epc"]]
+    assert erp.statuses(job["id"]) == ["failed"] * 3 + ["confirmed"] * 3
+    assert all(_never_sent(job, i) for i in range(3)) and sim.received == 3
+    assert sim.printed_epcs() == [job["items"][i]["epc"] for i in range(3, 6)]
     w2.close()
 
 
@@ -371,6 +381,9 @@ class _Handler(BaseHTTPRequestHandler):
             k = len(st["requests"])
         if st.get("sleep"):
             time.sleep(st["sleep"])
+        for suffix, dt in (st.get("sleep_paths") or {}).items():
+            if self.path.endswith(suffix):
+                time.sleep(dt)
         code, payload = st["handler"](method, self.path, body)
         drop_every = st.get("drop_reused_every")
         if (st.pop("drop_next_reused", False) or (drop_every and k % drop_every == 0)) and self.n_on_conn > 1:
@@ -562,14 +575,14 @@ def test_f_printer_tidak_siap_di_tengah_job_tetap_menahan_label(tmp_path, sim):
     sim.set_fault(head_open=False)
     _drain(w, erp, job["id"])
     assert erp.statuses(job["id"]) == ["confirmed"] * 6 and sim.received == 6
-    assert erp.start_lists == [_ids(job, range(5)), _ids(job, [5])]
+    assert erp.start_lists == [_ids(job, range(3)), _ids(job, range(3, 6))]
     w.close()
 
 
 def test_f_perangkat_dinonaktifkan_di_tengah_kelompok_label_berikut_ditahan(tmp_path, sim):
-    """Perangkat dinonaktifkan ERP (403) saat label 1 dicetak: hasil label 1 disimpan; label 2…5 yang sudah ikut di-start
-    TIDAK dikirim selama ditolak (403 terlihat dari telemetri saat mencetak); sesudah aktif lagi dilanjutkan dan hasil
-    label 1 terkirim dengan result_event_id yang sama."""
+    """Perangkat dinonaktifkan ERP (403) saat label 1 dicetak: hasil label 1 disimpan; label 2 & 3 yang sudah ikut
+    di-start TIDAK dikirim selama ditolak (403 terlihat dari telemetri saat mencetak); sesudah aktif lagi dilanjutkan
+    dan hasil label 1 terkirim dengan result_event_id yang sama."""
     job = make_job(5)
     erp = CountingErp([job], sim=sim)
     hooks = {"on_sent": lambda _j, iid: iid == job["items"][0]["item_id"] and setattr(erp, "disabled", True)}
@@ -579,12 +592,155 @@ def test_f_perangkat_dinonaktifkan_di_tengah_kelompok_label_berikut_ditahan(tmp_
     pend = w.ledger.pending_results()
     assert len(pend) == 1 and pend[0]["print_status"] == "confirmed"
     rid = pend[0]["result_event_id"]
-    assert erp.statuses(job["id"]) == ["started"] * 5                     # 2…5 ditahan, bukan gagal
+    assert erp.statuses(job["id"]) == ["started"] * 3 + ["pending"] * 2   # 2 & 3 ditahan, bukan gagal
     erp.disabled = False
     _drain(w, erp, job["id"])
     assert erp.statuses(job["id"]) == ["confirmed"] * 5 and sim.received == 5
     assert [x["result_event_id"] for x in job["items"][0]["results"]] == [rid]
     w.close()
+
+
+def test_p1_lapor_di_antara_label_dibatasi_report_timeout(tmp_path, sim):
+    """ERP sungguhan lewat HTTP yang menjawab `results` setelah 2,5 dtk; `report_timeout_s` 0,4 dtk, T 0,2 dtk (jatuh
+    tempo tiap label): label berikutnya tertahan paling lama ±batas itu sekali, lalu lapor di antara label berhenti
+    30 dtk; semua label terkonfirmasi; hasil tetap terkirim saat job selesai (batas http_timeout_s), satu hasil
+    per item."""
+    job = make_job(6)
+    erp = FakeErp([job])
+    srv = _serve(_erp_over_http(erp))
+    srv.st["sleep_paths"] = {"/results": 2.5}
+    try:
+        w = _worker(tmp_path, sim, None, erp_url=f"http://127.0.0.1:{srv.server_address[1]}/api",
+                    cc={"report_every_s": 0.2, "report_timeout_s": 0.4})
+        _drain(w, erp, job["id"], max_steps=200)
+        ts = [lb["t"] for lb in sim.labels]
+        gaps = [b - a for a, b in zip(ts, ts[1:])]
+        print(f"\n[PRN-CEPAT P1] results 2,5 dtk, batas lapor 0,4 dtk: jarak antar label {[round(g, 2) for g in gaps]}")
+        assert erp.statuses(job["id"]) == ["confirmed"] * 6 and sim.received == 6
+        assert all(len(i["results"]) == 1 for i in job["items"])
+        assert max(gaps) < 0.05 + 0.4 + 1.0                                # cetak tiruan + batas lapor + kelonggaran
+        w.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _held_started_lama(tmp_path, sim, erp_kw=None, **pc):
+    """Config lama (K=1): label 2 di-start, lalu kepala dibuka SEBELUM cek pra-kirim → label 2 ditahan STARTED."""
+    job = make_job(3)
+    box = {}
+
+    def on_start(ids):
+        if ids == [job["items"][1]["item_id"]] and not box.get("done"):
+            box["done"] = True
+            sim.set_fault(head_open=True)
+
+    erp = CountingErp([job], sim=sim, on_start=on_start, **(erp_kw or {}))
+    w = _worker(tmp_path, sim, erp, "lama", pc=pc or None)
+
+    def second_state():
+        att = job["items"][0]["attempt_id"]
+        row = w.ledger.item(job["id"], job["items"][1]["item_id"], att) if att else None
+        return row["state"] if row else None
+
+    _until(w, lambda: second_state() == L.STARTED and sim.received == 1)
+    return job, erp, w
+
+
+def test_g_lama_restart_label_ditahan_dilanjutkan_seperti_0_2_1(tmp_path, sim):
+    job, erp, w = _held_started_lama(tmp_path, sim)
+    w.close()                                                              # "mati" / restart
+    sim.set_fault(head_open=False)
+    w2 = _worker(tmp_path, sim, erp, "lama")
+    _drain(w2, erp, job["id"])
+    assert erp.statuses(job["id"]) == ["confirmed"] * 3 and sim.received == 3   # dicetak, bukan never_sent
+    assert not any(r["evidence"].get("error_code") == "never_sent" for i in job["items"] for r in i["results"])
+    w2.close()
+
+
+def test_g_lama_berhenti_normal_label_ditahan_tidak_never_sent(tmp_path, sim):
+    job, erp, w = _held_started_lama(tmp_path, sim)
+    t = threading.Thread(target=w.run_forever, daemon=True)
+    t.start()
+    time.sleep(0.4)
+    w.stop()
+    t.join(15)
+    assert not t.is_alive()
+    assert erp.statuses(job["id"]) == ["confirmed", "started", "pending"] and not job["items"][1]["results"]
+    w.close()
+    sim.set_fault(head_open=False)
+    w2 = _worker(tmp_path, sim, erp, "lama")
+    _drain(w2, erp, job["id"])
+    assert erp.statuses(job["id"]) == ["confirmed"] * 3 and sim.received == 3
+    w2.close()
+
+
+def test_g_lama_printer_tidak_siap_lama_klaim_ditahan_seperti_0_2_1(tmp_path, sim):
+    job, erp, w = _held_started_lama(tmp_path, sim, not_ready_release_s=0.3)
+    out = _steps(w, 12, sleep=0.1)
+    assert "released" not in out and set(out) == {"printer_not_ready"}
+    assert w.ledger.job_state(job["id"], job["items"][0]["attempt_id"]) == "active"
+    assert erp.statuses(job["id"]) == ["confirmed", "started", "pending"] and not job["items"][1]["results"]
+    sim.set_fault(head_open=False)
+    _drain(w, erp, job["id"])
+    assert erp.statuses(job["id"]) == ["confirmed"] * 3 and sim.received == 3
+    w.close()
+
+
+def test_g_lama_crash_sesudah_erp_menerima_start_dicetak_seperti_0_2_1(tmp_path, sim):
+    job = make_job(3)
+    erp = CountingErp([job], sim=sim, crash_after_start=True)
+    w = _worker(tmp_path, sim, erp, "lama")
+    assert w.step() == "claimed"
+    with pytest.raises(Crash):
+        w.step()
+    w.close()
+    w2 = _worker(tmp_path, sim, erp, "lama")
+    _drain(w2, erp, job["id"])
+    assert erp.statuses(job["id"]) == ["confirmed"] * 3 and sim.received == 3
+    w2.close()
+
+
+def test_p3_pembatalan_terlihat_di_jawaban_results_sisa_kelompok_tidak_dikirim(tmp_path, sim):
+    """Operator membatalkan label menunggu (7–9) saat label 1 dicetak. Jawaban `results` berikutnya (yang toh dikirim)
+    menunjukkan label menunggu berkurang → sisa kelompok (label 2–3) TIDAK dikirim (never_sent), status attempt dibaca
+    sekali, label 4–6 yang masih menunggu dicetak dengan revisi baru. Tanpa panggilan ERP tambahan per label."""
+    job = make_job(9)
+    erp = CountingErp([job], sim=sim)
+    hooks = {"on_sent": lambda _j, iid: iid == job["items"][0]["item_id"] and
+             [erp.cancel(job["id"], x) for x in _ids(job, range(6, 9))]}
+    w = _worker(tmp_path, sim, erp, hooks=hooks, cc={"report_every_labels": 1})
+    _drain(w, erp, job["id"])
+    assert erp.statuses(job["id"]) == ["confirmed", "failed", "failed"] + ["confirmed"] * 3 + ["cancelled"] * 3
+    assert _never_sent(job, 1) and _never_sent(job, 2) and "dibatalkan" in job["items"][1]["results"][0][
+        "evidence"]["detail"]
+    assert sim.received == 4 and erp.calls.count("attempt") == 1
+    assert erp.start_lists == [_ids(job, range(3)), _ids(job, range(3, 6))]
+    w.close()
+
+
+@pytest.mark.parametrize("kind,extra", [("text_reprint", {}), ("rfid_tag", {"source": "retag"}),
+                                        ("rfid_tag", {"source": "reprint"}), ("rfid_tag", {})])
+def test_p4_job_ganti_tag_cetak_ulang_start_per_label(tmp_path, sim, kind, extra):
+    job = make_job(5, kind=kind)
+    erp = CountingErp([job], sim=sim, view_extra={job["id"]: extra})
+    w = _worker(tmp_path, sim, erp, cc={"start_batch": 3})
+    _drain(w, erp, job["id"])
+    assert erp.statuses(job["id"]) == ["confirmed"] * 5
+    if kind == "rfid_tag" and not extra:                                   # label baru: kelompok K=3
+        assert erp.start_lists == [_ids(job, range(3)), _ids(job, range(3, 5))]
+    else:                                                                  # cetak ulang / ganti tag: per label
+        assert erp.start_lists == [[i] for i in _ids(job, range(5))]
+    w.close()
+
+
+def test_m1_hasil_tertunda_dihitung_lewat_indeks(tmp_path):
+    led = L.Ledger(str(tmp_path / "l.sqlite3"))
+    assert "items_state" in {r["name"] for r in led.db.execute("PRAGMA index_list(items)")}
+    q = "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM items WHERE state=?"
+    plan = " ".join(str(tuple(r)) for r in led.db.execute(q, (L.OUTCOME,)))
+    assert "items_state" in plan, plan
+    led.close()
 
 
 # ── (g) config lama ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -609,7 +765,8 @@ def test_g_kunci_config_bawaan_lama_dan_validasi():
     base = {"erp_url": "https://erp.contoh.id", "printers": [{"name": "A", "host": "10.0.0.5", "device_key": "dk"}]}
     cfg = from_dict(base)
     p = cfg.printers[0]
-    assert (cfg.start_batch, cfg.report_every_labels, cfg.report_every_s, cfg.http_keepalive) == (5, 10, 3.0, True)
+    assert (cfg.start_batch, cfg.report_every_labels, cfg.report_every_s, cfg.http_keepalive) == (3, 10, 3.0, True)
+    assert cfg.report_timeout_s == 2.0
     assert (p.outcome_poll_s, p.outcome_tail_s, p.ready_reuse_s, p.telemetry_defer_ready) == (0.12, 0.1, 5.0, True)
     old = from_dict({**base, "start_batch": 1, "report_every_labels": 1, "report_every_s": 0, "http_keepalive": False,
                      "printers": [{**base["printers"][0], "outcome_poll_s": 0.4, "outcome_tail_s": 0.3,
@@ -618,7 +775,7 @@ def test_g_kunci_config_bawaan_lama_dan_validasi():
     assert (old.start_batch, old.report_every_labels, old.report_every_s, old.http_keepalive) == (1, 1, 0.0, False)
     assert (po.outcome_poll_s, po.outcome_tail_s, po.ready_reuse_s, po.telemetry_defer_ready) == (0.4, 0.3, 0.0, False)
     for bad in ({"start_batch": 0}, {"start_batch": 201}, {"report_every_labels": 0}, {"report_every_s": -1},
-                {"http_keepalive": "mungkin"}):
+                {"http_keepalive": "mungkin"}, {"report_timeout_s": 0}):
         with pytest.raises(ConfigError):
             from_dict({**base, **bad})
     bad_p = from_dict({**base, "printers": [{**base["printers"][0], "outcome_poll_s": 0},
@@ -626,7 +783,7 @@ def test_g_kunci_config_bawaan_lama_dan_validasi():
     assert [x.name for x in bad_p.printers] == ["B"] and "outcome_poll_s" in bad_p.printer_errors[0]
     with open(os.path.join(ROOT, "config.example.json"), encoding="utf-8") as fh:
         ex = from_dict(json.load(fh), need_keys=False)
-    assert ex.start_batch == 5 and ex.printers[0].outcome_poll_s == 0.12
+    assert ex.start_batch == 3 and ex.report_timeout_s == 2 and ex.printers[0].outcome_poll_s == 0.12
 
 
 # ── skenario keselamatan lama di profil cepat ───────────────────────────────────────────────────────────────────────
@@ -655,27 +812,23 @@ def test_cepat_putus_koneksi_balasan_basi_dan_ganda(tmp_path, sim):
     w.close()
 
 
-def test_cepat_kertas_habis_hasil_dilapor_saat_jeda(tmp_path, sim):
-    """Kertas habis di label ke-2: hasil label 1 (tertunda, N/T belum tercapai) dilaporkan SELAMA jeda — ERP tidak
-    menunggu operator memasang kertas; label 2 tetap ditunggu dan terkonfirmasi."""
-    sim.set_fault(paper_out_after=1)
+def test_cepat_printer_tidak_siap_antar_label_hasil_dilapor(tmp_path, sim):
+    """Kepala dibuka sesudah label 1: hasil label 1 (tertunda, N/T belum tercapai) dilaporkan begitu cek pra-kirim
+    label 2 menemukan printer tidak siap — di antara label, bukan di dalam penantian; label 2 ditahan lalu dicetak."""
     job = make_job(3)
     erp = CountingErp([job], sim=sim)
-    w = _worker(tmp_path, sim, erp, cc={"report_every_s": 60})
-    seen = {}
-
-    def operator():
-        while not sim.paper_out:
-            time.sleep(0.02)
-        time.sleep(1.0)
-        seen["label1"] = job["items"][0]["status"]
-        sim.reload_paper()
-
-    threading.Thread(target=operator, daemon=True).start()
+    hooks = {"after_sent": lambda _j, iid: iid == job["items"][0]["item_id"] and sim.set_fault(head_open=True)}
+    w = _worker(tmp_path, sim, erp, hooks=hooks, cc={"report_every_s": 60})
+    first = job["items"][0]
+    _until(w, lambda: sim.received == 1 and
+           w.ledger.item(job["id"], first["item_id"], first["attempt_id"])["state"] == L.OUTCOME)
+    assert job["items"][0]["results"] == []                                # belum jatuh tempo N/T
+    assert w.step() == "printer_not_ready"
+    assert erp.statuses(job["id"]) == ["confirmed", "started", "started"] and sim.received == 1
+    sim.set_fault(head_open=False)
     _drain(w, erp, job["id"])
-    assert seen["label1"] == "confirmed"                                   # dilapor saat printer jeda
     assert erp.statuses(job["id"]) == ["confirmed"] * 3 and sim.received == 3
-    assert any(b["printer"]["state"] == "paper_out" for b in erp.telemetry_log)
+    assert not any(b for _t, _n, b in erp.results_log)
     w.close()
 
 
@@ -704,8 +857,8 @@ def test_cepat_berhenti_rapi_label_berjalan_selesai(tmp_path):
         w.stop()
         t.join(15)
         assert not t.is_alive()
-        assert erp.statuses(job["id"]) == ["confirmed", "failed", "failed", "failed"]   # label berjalan selesai
-        assert all(_never_sent(job, i) for i in (1, 2, 3)) and sim.received == 1
+        assert erp.statuses(job["id"]) == ["confirmed", "failed", "failed", "pending"]  # label berjalan selesai
+        assert _never_sent(job, 1) and _never_sent(job, 2) and sim.received == 1
         w.close()
     finally:
         sim.stop()

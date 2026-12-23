@@ -12,21 +12,24 @@ produksi: ±5,4 dtk diam per job satu label). Jeda poll hanya saat antrean koson
 Tidak berulang tanpa jeda: `job_done` hanya terjadi sekali per job aktif, dan klaim yang tidak memberi job baru
 (antrean kosong / attempt yang sudah dikenal) = "idle" → jeda.
 
-0.2.2-cepat (23 Des 2026) — overhead ERP per label dipangkas; pembuktian chip (hanya ^HV cocok), start barrier, SENDING
-durable sebelum byte pertama, dan "tidak pernah kirim ulang otomatis" TIDAK berubah. Tidak ada pipelining ZPL: label
-berikutnya dikirim hanya sesudah hasil label sekarang tercatat.
-  · B4 `start` per kelompok `start_batch` label (bawaan 5) dalam satu job. Label hanya dikirim bila ledger-nya STARTED,
-    dan STARTED hanya ditulis sesudah ERP menerima start label itu. Label yang sudah di-start tetapi belum dikirim
-    (STARTED) diselesaikan sebagai `never_sent` (cetak gagal, chip tidak ditulis) bila: job dihentikan/hilang/lease
-    hilang (`_stop_job`), printer tidak siap > `not_ready_release_s` (klaim dilepas), connector berhenti normal, atau
-    connector dinyalakan lagi sesudah mati keras (label ter-start milik proses sebelumnya TIDAK dicetak diam-diam).
-    Bila connector tidak pernah hidup lagi, ERP menampilkannya "Klaim printer habis saat mencetak" (perlu ditinjau).
-  · B2 hasil dikirim bila tertunda ≥ `report_every_labels` (bawaan 10) atau ≥ `report_every_s` (bawaan 3 dtk) sejak
-    lapor terakhir — sebisa mungkin SAAT printer sibuk mencetak label berikutnya (gratis); di antara label hanya bila
-    ≥ N atau ≥ 2T. Selalu dikirim: job selesai/berhenti, printer jeda/tidak siap, antrean kosong, connector berhenti.
-    OUTCOME tetap ditulis ke ledger sebelum apa pun; kirim ulang tetap idempoten (`result_event_id` sama).
+0.2.2-cepat (23–24 Des 2026) — overhead ERP per label dipangkas; pembuktian chip (hanya ^HV cocok), start barrier,
+SENDING durable sebelum byte pertama, dan "tidak pernah kirim ulang otomatis" TIDAK berubah. Tidak ada pipelining ZPL:
+label berikutnya dikirim hanya sesudah hasil label sekarang tercatat.
+  · B4 `start` per kelompok `start_batch` label (bawaan 3) — hanya job label baru (`kind` rfid_tag yang tidak dikenali
+    sebagai ganti tag / cetak ulang); job lain per label. Label hanya dikirim bila ledger-nya STARTED, dan STARTED hanya
+    ditulis sesudah ERP menerima start label itu. Label yang di-start SEBAGAI BAGIAN KELOMPOK (>1 label per start,
+    `start_n` > 1) dan belum dikirim → `never_sent` (cetak gagal, chip tidak ditulis) bila: job dihentikan/hilang/lease
+    hilang (`_stop_job`, juga berlaku untuk start per label seperti 0.2.1), printer tidak siap > `not_ready_release_s`,
+    connector berhenti normal, connector hidup lagi sesudah mati keras, atau jawaban ERP yang sudah diterima (results)
+    menunjukkan label menunggu job berkurang (dibatalkan/diubah operator). Label yang di-start sendiri (K=1) mengikuti
+    perilaku 0.2.1 persis (ditahan / dilanjutkan sesudah restart).
+  · B2 hasil dikirim HANYA DI ANTARA LABEL (sesudah OUTCOME tersimpan, sebelum label berikutnya di-start/dikirim) bila
+    tertunda ≥ `report_every_labels` (10) atau hasil tertua menunggu ≥ `report_every_s` (3 dtk, jam monotonic), dengan
+    batas waktu total `report_timeout_s` (2 dtk); gagal/lambat → hasil tetap di ledger, lapor di antara label berhenti
+    30 dtk. Selalu dikirim (batas `http_timeout_s`): job selesai/berhenti, printer tidak siap, antrean kosong, connector
+    berhenti, restart. TIDAK PERNAH di dalam penantian hasil label (perbaikan tinjauan P1).
   · B5 cek status di awal langkah dilewati bila label sebelumnya di job yang sama selesai dengan printer terlihat siap
-    (≤ `ready_reuse_s`) dan label berikutnya SUDAH di-start; sebelum `start` kelompok baru printer tetap dicek. Cek ~HS
+    (≤ `ready_reuse_s`) dan label berikutnya SUDAH di-start; sebelum `start` kelompok baru printer selalu dicek. Cek ~HS
     sebelum kirim di print_item tetap ada untuk SETIAP label (penjaga kertas/pita/jeda).
   · Telemetri "printer siap" yang terlihat saat menunggu label ditunda (`telemetry_defer_ready`) — tidak lagi menunda
     deteksi selesai; status tidak siap tetap dikirim segera.
@@ -54,11 +57,17 @@ JOB_GONE = ("LEASE_CONFLICT", "JOB_CLOSED", "JOB_NOT_FOUND")      # attempt buka
 RESULT_FINAL = ("JOB_NOT_FOUND", "JOB_CLOSED")                    # hanya ini yang final untuk hasil (K-C)
 NO_WAIT = ("printed", "claimed", "job_done")                      # langkah lain: jeda ≥ poll_interval_s
 IN_FLIGHT = (L.INTENT, L.STARTED, L.SENDING, L.SENT, L.OUTCOME)   # item yang sedang berjalan (status/diagnosa)
-# 0.2.2: item yang membuat klaim TIDAK boleh dilepas saat printer tidak siap lama. STARTED (belum menyentuh printer)
-# tidak menahan: saat klaim dilepas ia dilaporkan `never_sent` lewat `_stop_job`.
+# item yang membuat klaim TIDAK boleh dilepas saat printer tidak siap lama. 0.2.2: STARTED anggota kelompok start B4
+# (`start_n` > 1) tidak menahan — saat klaim dilepas ia dilaporkan `never_sent`; STARTED per label menahan (0.2.1).
 HOLD_RELEASE = (L.INTENT, L.SENDING, L.SENT, L.OUTCOME)
-BLOCKING_STATES = ("paused", "paper_out", "ribbon_out", "head_open", "error", "rfid_error")
 MAX_START_PER_CALL = 200                                           # batas ERP (StartPayload.item_ids max 200)
+# P4 — start per kelompok hanya untuk job label baru. ERP 0.2.x hanya mengirim `kind` ke connector: job ganti tag dan
+# "cetak ulang EPC baru" juga `rfid_tag` dan TIDAK bisa dibedakan; penanda di bawah dipakai bila ERP mengirimnya.
+BATCH_KINDS = ("rfid_tag",)
+RETAG_SOURCES = ("retag", "reprint")
+RETAG_MARKERS = ("reason_code", "replaced_tags", "replaces_tag_id", "replaces_epc")
+INJOB_MAX_RESULTS = 50                                             # hasil per lapor di antara label (batas pendek)
+REPORT_BACKOFF_S = 30.0                                            # gagal lapor di antara label → jeda sekian dtk
 MAX_RESULTS_PER_CALL = 200
 MAX_VERSION_RESYNC = 5
 
@@ -174,16 +183,17 @@ class PrinterWorker(threading.Thread):
         self._silent_rfid = 0
         self.policies["none_max_silent"] = int(getattr(pcfg, "none_max_silent", 2) or 2)
         # 0.2.2-cepat — semua bisa dikembalikan ke perilaku lama lewat config (README "Kecepatan")
-        self.start_batch = max(1, min(MAX_START_PER_CALL, int(getattr(ccfg, "start_batch", 5) or 1)))
+        self.start_batch = max(1, min(MAX_START_PER_CALL, int(getattr(ccfg, "start_batch", 3) or 1)))
         self.report_n = max(1, min(MAX_RESULTS_PER_CALL, int(getattr(ccfg, "report_every_labels", 10) or 1)))
         self.report_t = max(0.0, float(getattr(ccfg, "report_every_s", 3.0) or 0.0))
         self.ready_reuse_s = max(0.0, float(getattr(pcfg, "ready_reuse_s", 5.0) or 0.0))
         self.defer_ready_tel = bool(getattr(pcfg, "telemetry_defer_ready", True))
+        self.report_timeout_s = max(0.05, float(getattr(ccfg, "report_timeout_s", 2.0) or 2.0))
         self._force_report = True                  # langkah pertama selalu mengirim hasil tertunda (sesudah restart)
-        self._last_report_mono: Optional[float] = None
+        self._pending_since: Optional[float] = None    # monotonic: hasil tertua yang belum dilapor mulai menunggu
+        self._report_retry_at = 0.0                # lapor di antara label gagal → tidak dicoba sampai saat ini
+        self._job_alarm: Dict[tuple, str] = {}     # (job, attempt) → alasan dari jawaban ERP: sisa kelompok ditahan
         self._in_label = False                     # sedang menunggu hasil satu label (callback dari print_item)
-        self._shadow_left = 0                      # sisa kesempatan lapor hasil selama printer sibuk (per label)
-        self._shadow_retry_at = 0.0
         self._telemetry_dirty = False              # telemetri "siap" ditunda (dikirim pada telemetri berikutnya)
         self._last_ready: Optional[tuple] = None   # (job, attempt, monotonic) label sebelumnya selesai, printer siap
         self._inherited_checked = False
@@ -258,19 +268,20 @@ class PrinterWorker(threading.Thread):
                 self.stop_event.wait(max(poll, 5.0))
 
     def _recover_inherited(self) -> None:
-        """B4 — label yang di-start oleh proses SEBELUMNYA tetapi belum dikirim (ledger STARTED: SENDING ditulis durable
-        sebelum byte pertama, jadi pasti belum menyentuh printer) TIDAK dicetak diam-diam sesudah restart: dilaporkan
-        cetak gagal `never_sent` (chip tidak ditulis). Item INTENT (start mungkin sudah diterima ERP, jawabannya hilang
-        karena mati) diingat: bila start berikutnya dijawab `replay` (sudah di-start sebelum mati) → never_sent."""
+        """B4 — label yang di-start SEBAGAI BAGIAN KELOMPOK oleh proses sebelumnya tetapi belum dikirim (ledger STARTED,
+        `start_n` > 1: SENDING ditulis durable sebelum byte pertama, jadi pasti belum menyentuh printer) TIDAK dicetak
+        diam-diam sesudah restart: dilaporkan cetak gagal `never_sent`. Item INTENT kelompok (start mungkin sudah
+        diterima ERP, jawabannya hilang karena mati) diingat: bila start berikutnya dijawab `replay` → never_sent.
+        Label yang di-start sendiri (K=1) dilanjutkan seperti 0.2.1 (tinjauan P2)."""
         if self._inherited_checked:
             return
         self._inherited_checked = True
         n = 0
         for job in self.ledger.active_jobs():
-            n += self._never_sent(job, "connector berhenti/mati sebelum label ini dikirim; label milik proses "
-                                       "sebelumnya tidak dicetak otomatis")
+            n += self._never_sent(job, "connector berhenti/mati sebelum label ini dikirim; label kelompok milik proses "
+                                       "sebelumnya tidak dicetak otomatis", group_only=True)
             for it in self.ledger.items(job["job_id"], job["attempt_id"]):
-                if it["state"] == L.INTENT:
+                if it["state"] == L.INTENT and int(it.get("start_n") or 0) > 1:
                     self._inherited_intent.add(it["item_id"])
         if n:
             self._force_report = True
@@ -282,7 +293,7 @@ class PrinterWorker(threading.Thread):
         try:
             n = 0
             for job in self.ledger.active_jobs():
-                n += self._never_sent(job, "connector dihentikan sebelum label ini dikirim")
+                n += self._never_sent(job, "connector dihentikan sebelum label ini dikirim", group_only=True)
             if n:
                 self.log.warning("berhenti: %d label sudah di-start tetapi belum dikirim → dilaporkan gagal never_sent "
                                  "(chip tidak ditulis)", n)
@@ -409,60 +420,82 @@ class PrinterWorker(threading.Thread):
             self.instance_blocked = bool(res.get("instance_blocked"))
 
     # ── hasil ──
-    def _pending_age(self, oldest: Optional[str]) -> float:
-        """Umur hasil tertunda "sejak lapor terakhir", tidak menghitung masa tanpa hasil tertunda: min(umur outcome
-        tertua, waktu sejak lapor terakhir di proses ini)."""
-        t = _parse(oldest)
-        age = (_utc() - t).total_seconds() if t else 1e9
-        if self._last_report_mono is not None:
-            age = min(age, time.monotonic() - self._last_report_mono)
-        return age
-
-    def _report_due(self, n: int, oldest: Optional[str], factor: float) -> bool:
+    def _report_due(self, n: int) -> bool:
+        """Aturan N/T, hanya diperiksa di antara label. T = lama hasil tertua yang belum dilapor sudah menunggu (jam
+        monotonic proses ini; hasil warisan proses sebelumnya mulai dihitung saat pertama terlihat)."""
         if n >= self.report_n:
             return True
-        return self.report_t > 0 and self._pending_age(oldest) >= self.report_t * factor
+        if self._pending_since is None:
+            self._pending_since = time.monotonic()
+        return self.report_t > 0 and time.monotonic() - self._pending_since >= self.report_t
 
     def _report(self, force: bool = False) -> int:
-        """B2 — kirim hasil tertunda bila dipaksa (job selesai/berhenti, printer tidak siap, antrean kosong, restart)
-        atau, di antara label, bila ≥ N atau umurnya ≥ 2T (yang < 2T dikirim saat printer sibuk, lihat
-        `_shadow_report`). N=1 → tiap label (perilaku lama)."""
-        n, oldest = self.ledger.pending_summary()
+        """B2 — HANYA di antara label (tidak pernah dari dalam penantian hasil label, tinjauan P1).
+        · `force` (job selesai/berhenti, printer tidak siap, antrean kosong, ditolak, restart): semua hasil tertunda,
+          batas waktu biasa `http_timeout_s`;
+        · selain itu (di tengah job, sebelum label berikutnya di-start/dikirim): bila ≥ N atau ≥ T dtk, paling banyak
+          `INJOB_MAX_RESULTS` hasil dengan batas waktu total `report_timeout_s`; gagal → hasil tetap di ledger, lapor di
+          antara label berhenti `REPORT_BACKOFF_S` dtk (dicoba lagi saat dipaksa). N=1 → tiap label (perilaku lama)."""
+        n = self.ledger.pending_count()
         if not n:
             self._force_report = False
+            self._pending_since = None
             return 0
-        if not (force or self._report_due(n, oldest, 2.0)):
+        if not force and (time.monotonic() < self._report_retry_at or not self._report_due(n)):
             return 0
-        return self._send_results()
-
-    def _send_results(self) -> int:
-        self._last_report_mono = time.monotonic()
-        sent = self.report_pending()
-        self._force_report = False
+        limit = None if force else self.report_timeout_s
+        try:
+            sent = self._send_results(limit)
+        except ErpUnavailable:
+            self.erp_reachable = False
+            if limit:
+                self._report_retry_at = time.monotonic() + REPORT_BACKOFF_S
+            raise
+        if limit:
+            self._report_retry_at = 0.0
         return sent
 
-    def _shadow_report(self, *, busy: bool, blocked: bool) -> None:
-        """B2 — lapor hasil SELAMA printer sibuk mencetak label berikutnya (tidak menambah waktu siklus): bila ≥ N atau
-        ≥ T dtk; printer jeda/tidak siap saat menunggu → selalu. Paling banyak 2× per label, hanya bila ERP terakhir
-        terjangkau; gagal → tidak dicoba lagi di dalam penantian selama 30 dtk (lapor di antara label tetap jalan).
-        Galat APA PUN ditelan: penantian label tidak boleh terganggu (P1)."""
-        if not self._in_label or self._shadow_left <= 0 or self.erp_blocked or not self.erp_reachable \
-                or time.monotonic() < self._shadow_retry_at:
-            return
-        try:
-            n, oldest = self.ledger.pending_summary()
-            if not n or not (blocked or (busy and self._report_due(n, oldest, 1.0))):
-                return
-            self._shadow_left -= 1
-            self._send_results()
-        except Exception as e:  # noqa: BLE001
-            self.erp_reachable = False
-            self._shadow_retry_at = time.monotonic() + 30.0
-            self._warn_once("shadow", "lapor hasil saat printer mencetak gagal (dikirim lagi di antara label): %s", e,
-                            every_s=60.0)
+    def _send_results(self, limit_s: Optional[float] = None) -> int:
+        cm = getattr(self.erp, "time_limit", None) if limit_s else None
+        if cm:
+            with cm(limit_s):
+                sent = self.report_pending(max_items=INJOB_MAX_RESULTS)
+        else:
+            sent = self.report_pending(max_items=INJOB_MAX_RESULTS if limit_s else None)
+        self._force_report = False
+        self._pending_since = time.monotonic() if self.ledger.pending_count() else None
+        return sent
 
-    def report_pending(self) -> int:
-        rows = self.ledger.pending_results()
+    def _note_job_state(self, job_id: str, attempt_id: str, res: Dict[str, Any]) -> None:
+        """P3 — dari jawaban `results` yang toh diterima (tanpa panggilan baru): revisi job berubah, job tidak lagi
+        terbuka, atau jumlah label `pending` di ERP < label yang menurut ledger belum di-start (= dibatalkan/diubah
+        operator / ERP) → sisa kelompok start job ini TIDAK dikirim (lihat `_label`)."""
+        if not isinstance(res, dict):
+            return
+        why = None
+        st = res.get("job_status")
+        if st in ("cancelled", "done", "printed", "verified", "verified_with_issues", "failed", "partial"):
+            why = f"job berstatus {st} di ERP"
+        rev = res.get("revision") or res.get("job_revision")
+        job = next((j for j in self.ledger.active_jobs() if j["job_id"] == job_id and j["attempt_id"] == attempt_id),
+                   None)
+        if job is None:
+            return
+        if not why and rev is not None and job.get("revision") is not None and int(rev) != int(job["revision"]):
+            why = f"revisi job berubah {job['revision']} → {rev}"
+        counts = res.get("counts") or {}
+        if not why and counts.get("pending") is not None:
+            waiting = sum(1 for it in self.ledger.items(job_id, attempt_id) if it["state"] == L.CLAIMED)
+            if int(counts["pending"]) < waiting:
+                why = (f"label menunggu di ERP {counts['pending']} < {waiting} menurut ledger (dibatalkan/diubah "
+                       "operator)")
+        if why:
+            if (job_id, attempt_id) not in self._job_alarm:
+                self.log.warning("job %s: %s — sisa label kelompok start tidak dikirim", job.get("job_number"), why)
+            self._job_alarm[(job_id, attempt_id)] = why
+
+    def report_pending(self, max_items: Optional[int] = None) -> int:
+        rows = self.ledger.pending_results(max_items)
         groups: Dict[tuple, List[Dict[str, Any]]] = {}
         for r in rows:
             groups.setdefault((r["job_id"], r["attempt_id"]), []).append(r)
@@ -500,6 +533,7 @@ class PrinterWorker(threading.Thread):
                     break
                 self._unblock()
                 self._results_retry.pop(key, None)
+                self._note_job_state(job_id, attempt_id, res)
                 if self.hooks.get("after_results_sent"):
                     self.hooks["after_results_sent"](job_id, attempt_id, res)
                 for ack in res.get("acks") or []:
@@ -554,7 +588,7 @@ class PrinterWorker(threading.Thread):
                     self.log.info("job %s diaktifkan lagi (printer siap)", job.get("job_number"))
                     new = True
                 continue
-            self.ledger.upsert_job(job, offset)
+            self.ledger.upsert_job(job, offset, start_k=self._job_k(job))
             new = True
             if job.get("redelivered"):
                 # ERP mengenal attempt ini tetapi ledger lokal TIDAK (ledger hilang) → item started = tidak pasti
@@ -570,6 +604,16 @@ class PrinterWorker(threading.Thread):
                                     f"({'ulang' if job.get('redelivered') else 'baru'})", job["id"])
             self.log.info("klaim job %s (%d label)", job.get("job_number"), len(job.get("items") or []))
         return "claimed" if new else "idle"
+
+    def _job_k(self, view: Dict[str, Any]) -> int:
+        """P4 — label per start untuk job ini: `start_batch` hanya untuk job label baru; job ganti tag / cetak ulang
+        (penanda ERP bila ada) dan jenis lain (text_reprint, qr_label) per label."""
+        if self.start_batch <= 1 or view.get("kind") not in BATCH_KINDS:
+            return 1
+        if str(view.get("source") or "").strip().lower() in RETAG_SOURCES or \
+                any(view.get(k) for k in RETAG_MARKERS):
+            return 1
+        return self.start_batch
 
     # ── lease ──
     def _lease_remaining(self, job: Dict[str, Any]) -> float:
@@ -683,19 +727,18 @@ class PrinterWorker(threading.Thread):
 
     def _should_release(self, job: Dict[str, Any], items: List[Dict[str, Any]]) -> bool:
         """P10 — printer tidak siap > N dtk dan TIDAK ada label job ini yang sedang/sudah menyentuh printer atau yang
-        hasilnya belum terlapor → lepas klaim. 0.2.2: label STARTED (di-start, belum dikirim — mis. sisa kelompok
-        start B4) tidak menahan; `_stop_job` melaporkannya `never_sent`."""
+        hasilnya belum terlapor → lepas klaim. 0.2.2: label STARTED anggota kelompok start B4 (`start_n` > 1) tidak
+        menahan (`_stop_job` melaporkannya `never_sent`); label STARTED per label tetap menahan seperti 0.2.1."""
         att = job["attempt_id"]
         since = self._not_ready_since.setdefault(att, time.monotonic())
         if time.monotonic() - since < float(self.policies["not_ready_release_s"]):
             return False
-        return not any(it["state"] in HOLD_RELEASE for it in items)
+        return not any(it["state"] in HOLD_RELEASE or (it["state"] == L.STARTED and int(it.get("start_n") or 0) <= 1)
+                       for it in items)
 
     def _tick(self, job: Dict[str, Any]) -> None:
-        """P4 — dipanggil dari dalam penantian satu label (jeda/kertas habis): lease diperpanjang di sana. Mode none
-        (tanpa ~HS, jeda tetap `settle_s`): kesempatan lapor hasil tertunda (B2)."""
-        if self.status_mode == "none":
-            self._shadow_report(busy=True, blocked=False)
+        """P4 — dipanggil dari dalam penantian satu label (jeda/kertas habis): lease diperpanjang di sana. Hasil label
+        TIDAK dilapor dari sini (tinjauan P1)."""
         if time.monotonic() < self._tick_next or \
                 self._lease_remaining(job) > float(self.policies["renew_before_s"]):
             return
@@ -728,6 +771,7 @@ class PrinterWorker(threading.Thread):
             self._not_ready_since.pop(att, None)
             self._resyncs.pop(att, None)
             self._last_ready = None
+            self._job_alarm.pop((jid, att), None)
             self._flush_quiet()                 # B2: job selesai → hasil tertunda dikirim
             return "job_done"
         if self.stop_event.is_set():
@@ -737,8 +781,10 @@ class PrinterWorker(threading.Thread):
         needs_start = todo[0]["state"] in (L.CLAIMED, L.INTENT)
         st = self._step_probe or (None if needs_start else self._reuse_ready(jid, att))
         self._last_ready = None
+        probed = st is not None and st is self._step_probe
         if st is None:
             st = self._probe()
+            probed = True
         if not st.ready:
             self._telemetry_quiet()
             self._flush_quiet()                 # B2: printer tidak siap → hasil tertunda dikirim
@@ -768,6 +814,10 @@ class PrinterWorker(threading.Thread):
             it = self.ledger.item(jid, row["item_id"], att)   # segar: start kelompok mengubah item sesudahnya
             if not it or it["state"] not in L.NOT_SENT:
                 continue
+            if it["state"] in (L.CLAIMED, L.INTENT) and not probed:   # M4: sebelum start kelompok printer SELALU dicek
+                probed = True
+                if not self._probe().ready:
+                    return "printer_not_ready"
             r = self._label(job, it, expected, rfid)
             if r == "skipped":
                 continue
@@ -793,7 +843,8 @@ class PrinterWorker(threading.Thread):
         self.log.warning("lease job %s hilang — label yang belum dimulai dilepas ke ERP", job.get("job_number"))
         return "lease_lost"
 
-    def _never_sent(self, job: Dict[str, Any], note: str, item_ids: Optional[List[str]] = None) -> int:
+    def _never_sent(self, job: Dict[str, Any], note: str, item_ids: Optional[List[str]] = None,
+                    group_only: bool = False) -> int:
         """M17 — item `STARTED` yang BELUM mulai dikirim (SENDING ditulis durable sebelum byte pertama, jadi STARTED =
         pasti belum menyentuh printer) → cetak `failed` dengan bukti `never_sent` (chip tidak ditulis). ERP tidak
         menampilkannya sebagai "klaim habis saat mencetak" dan operator tahu label aman dicetak ulang (EPC baru)."""
@@ -801,7 +852,8 @@ class PrinterWorker(threading.Thread):
         rfid = job.get("kind") == "rfid_tag"
         n = 0
         for it in self.ledger.items(jid, att):
-            if it["state"] != L.STARTED or (item_ids is not None and it["item_id"] not in item_ids):
+            if it["state"] != L.STARTED or (item_ids is not None and it["item_id"] not in item_ids) or \
+                    (group_only and int(it.get("start_n") or 0) <= 1):
                 continue
             self.ledger.record_outcome(jid, it["item_id"], att, "failed", "failed" if rfid else "not_applicable", {
                 "source": "connector", "error_code": "never_sent", "printer_state": (
@@ -850,9 +902,15 @@ class PrinterWorker(threading.Thread):
         DITERIMA menjadi STARTED; yang ditolak/tidak dijawab → SKIPPED (tidak pernah dikirim). Tidak ada byte ZPL
         dikirim di sini. Kembali None bila `first` siap dikirim; selain itu hasil langkah ("skipped", "lease_wait"…)."""
         jid, att, fid = job["job_id"], job["attempt_id"], first["item_id"]
+        # P3: tanda dari jawaban ERP hanya berlaku untuk kelompok yang SUDAH di-start sebelumnya. Kelompok baru di-start
+        # hanya bila tidak ada lagi label STARTED sebelumnya, dan start memakai revisi terkini (berubah →
+        # VERSION_CONFLICT → status attempt) — tanda lama dibuang supaya tidak mengenai kelompok baru.
+        self._job_alarm.pop((jid, att), None)
+        k = int(job.get("start_k") or 0) or (self.start_batch if job.get("kind") in BATCH_KINDS else 1)
+        k = max(1, min(k, self.start_batch))          # start_batch diturunkan di config berlaku juga untuk job lama
         ids = [r["item_id"] for r in self.ledger.items(jid, att) if r["state"] in (L.CLAIMED, L.INTENT)]
-        group = ids[ids.index(fid):][:self.start_batch] if fid in ids else [fid]
-        self.ledger.transition_many(jid, att, group, L.INTENT, from_states=[L.CLAIMED])
+        group = ids[ids.index(fid):][:k] if fid in ids else [fid]
+        self.ledger.transition_many(jid, att, group, L.INTENT, from_states=[L.CLAIMED], start_n=len(group))
         try:
             res = self.erp.start(jid, att, group, job.get("revision"))
         except ErpError as e:
@@ -880,10 +938,12 @@ class PrinterWorker(threading.Thread):
                 inherited.append(iid)            # di-start proses sebelumnya (jawaban hilang saat mati) → never_sent
             else:
                 started.append(iid)
-        self.ledger.transition_many(jid, att, started + inherited, L.STARTED, from_states=[L.CLAIMED, L.INTENT])
+        self.ledger.transition_many(jid, att, started, L.STARTED, from_states=[L.CLAIMED, L.INTENT],
+                                    start_n=len(group))
+        self.ledger.transition_many(jid, att, inherited, L.STARTED, from_states=[L.CLAIMED, L.INTENT])
         if inherited:
-            self._never_sent(job, "di-start sebelum connector mati; label milik proses sebelumnya tidak dicetak "
-                                  "otomatis", item_ids=inherited)
+            self._never_sent(job, "di-start sebelum connector mati; label kelompok milik proses sebelumnya tidak "
+                                  "dicetak otomatis", item_ids=inherited)
             self._force_report = True
         self._inherited_intent.difference_update(group)
         self._resyncs.pop(att, None)
@@ -898,6 +958,15 @@ class PrinterWorker(threading.Thread):
             it = self.ledger.item(jid, iid, att) or it
         if it["state"] != L.STARTED:             # start barrier: hanya label yang start-nya DITERIMA ERP dikirim
             return "skipped"
+        alarm = self._job_alarm.get((jid, att))
+        if alarm and int(it.get("start_n") or 0) > 1:
+            # P3: jawaban ERP yang sudah diterima menunjukkan job dibatalkan/diubah → sisa kelompok tidak dikirim
+            n = self._never_sent(job, f"ERP: {alarm} — sisa kelompok start tidak dikirim", group_only=True)
+            self._job_alarm.pop((jid, att), None)
+            self.ledger.set_needs_check(jid, att, True)    # langkah berikut: status attempt (revisi, item batal)
+            self.ledger.log("WARN", f"{n} label kelompok tidak dikirim: {alarm}"[:300], jid)
+            self._force_report = True
+            return "resync"
         if not it.get("zpl"):
             self.ledger.record_outcome(jid, iid, att, "unknown", "unknown" if rfid else "not_applicable",
                                        {"source": "connector", "detail": "payload tidak ada di ledger"})
@@ -911,7 +980,7 @@ class PrinterWorker(threading.Thread):
             if self.hooks.get("on_sent"):
                 self.hooks["on_sent"](job, iid)
 
-        self._in_label, self._shadow_left = True, 2
+        self._in_label = True
         try:
             out = self.printer.print_item(
                 it["zpl"], rfid=rfid, epc=it.get("epc"), expected=expected, on_sending=_sending, on_sent=_sent,
@@ -939,16 +1008,16 @@ class PrinterWorker(threading.Thread):
             self._last_ready = (jid, att, time.monotonic())     # B5
         self._count_silence(job, out, rfid)
         try:
-            self._report()                   # B2: di antara label hanya bila ≥ N / ≥ 2T (N=1 → tiap label)
+            self._report()                   # B2: di antara label, bila ≥ N / ≥ T dtk, batas report_timeout_s
         except ErpUnavailable:
-            pass  # tersimpan lokal; dikirim saat tersambung
+            self.erp_reachable = False       # tersimpan lokal; dikirim saat tersambung
         return "printed"
 
     def _on_state(self, st: PrinterStatus) -> None:
         """Perubahan status printer saat mencetak → telemetri. Galat APA PUN ditelan (P1): label tetap dinilai dari
         bukti printer, worker tidak macet. 0.2.2: "siap" yang terlihat saat menunggu label TIDAK dikirim di sini
-        (telemetri itu dulu menunda deteksi selesai ±0,2 dtk per label) — ditandai dan ikut telemetri berikutnya;
-        selama printer sibuk / jeda, hasil tertunda dilaporkan (B2, `_shadow_report`)."""
+        (telemetri itu dulu menunda deteksi selesai ±0,2 dtk per label) — ditandai dan ikut telemetri berikutnya.
+        Hasil label TIDAK dilapor dari sini (tinjauan P1)."""
         try:
             changed = not self.last_status or self.last_status.state != st.state
             self.last_status = st
@@ -967,4 +1036,3 @@ class PrinterWorker(threading.Thread):
                 # berikutnya (juga yang sudah di-start dalam kelompok B4) TIDAK dikirim sampai ERP menerima lagi
                 self._block(e)
             self._warn_once("on_state", "telemetri saat mencetak gagal (diabaikan): %s", e, every_s=60.0)
-        self._shadow_report(busy=st.state == "printing", blocked=st.state in BLOCKING_STATES)

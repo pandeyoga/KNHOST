@@ -24,13 +24,20 @@ pada langkah berikut dengan identitas yang sama. Koneksi baru yang gagal tidak d
 
 `keepalive=False` (config `http_keepalive: false`) atau proksi sistem yang berlaku untuk alamat ERP → jalur lama urllib
 (koneksi baru per panggilan, proksi dihormati).
+
+`time_limit(dtk)` (perbaikan tinjauan P1) — batas waktu TOTAL yang pendek untuk panggilan di dalamnya (dipakai lapor
+hasil di antara label): tiap operasi soket diberi sisa waktu, sambung ulang hanya bila masih ada sisa; habis →
+ErpUnavailable. Batas per operasi soket, bukan batas keras jam dinding (server yang mengirim byte sangat pelan masih
+bisa sedikit melewatinya).
 """
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import ssl
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -90,6 +97,7 @@ class ErpClient:
             and not self._proxied()
         self._conn: Optional[http.client.HTTPConnection] = None
         self._lock = threading.Lock()
+        self._limit: Optional[float] = None    # batas waktu total aktif (time_limit), None = timeout_s biasa
         self.connections_opened = 0           # diagnosa/uji: jumlah koneksi baru yang dibuka (jalur keep-alive)
         self.reconnects = 0                   # diagnosa/uji: sambung ulang sesudah koneksi tahan-lama ditutup lawan
 
@@ -106,6 +114,15 @@ class ErpClient:
     def close(self) -> None:
         with self._lock:
             self._drop()
+
+    @contextlib.contextmanager
+    def time_limit(self, seconds: float):  # noqa: ANN201
+        """Batas waktu total pendek untuk panggilan di dalam blok (lapor hasil di antara label, P1)."""
+        prev, self._limit = self._limit, max(0.05, float(seconds))
+        try:
+            yield
+        finally:
+            self._limit = prev
 
     def _drop(self) -> None:
         conn, self._conn = self._conn, None
@@ -128,18 +145,35 @@ class ErpClient:
     def _req(self, method: str, path: str, body: Optional[Dict[str, Any]] = None, *,
              idempotent: bool = False) -> Dict[str, Any]:
         data = json.dumps(body).encode() if body is not None else None
+        deadline = time.monotonic() + self._limit if self._limit else None
         if not self.keepalive:
-            return self._req_urllib(method, path, data)
+            return self._req_urllib(method, path, data, min(self.timeout, self._limit or self.timeout))
         with self._lock:
-            return self._req_keepalive(method, path, data, idempotent)
+            return self._req_keepalive(method, path, data, idempotent, deadline)
 
-    def _req_keepalive(self, method: str, path: str, data: Optional[bytes], idempotent: bool) -> Dict[str, Any]:
+    def _set_timeout(self, conn: http.client.HTTPConnection, t: float) -> None:
+        conn.timeout = t
+        if conn.sock is not None:
+            try:
+                conn.sock.settimeout(t)
+            except OSError:
+                pass
+
+    def _req_keepalive(self, method: str, path: str, data: Optional[bytes], idempotent: bool,
+                       deadline: Optional[float] = None) -> Dict[str, Any]:
         for attempt in (1, 2):
+            t = self.timeout
+            if deadline is not None:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise ErpUnavailable("batas waktu lapor habis")
+                t = min(t, left)
             conn = self._conn if self._conn is not None else self._new_conn()
             self._conn = conn
             reused = conn.sock is not None    # False → request() membuka koneksi (dan jabat tangan TLS) baru
             if not reused:
                 self.connections_opened += 1
+            self._set_timeout(conn, t)
             sent = False
             try:
                 conn.request(method, self._prefix + path, body=data, headers=self._headers())
@@ -151,6 +185,8 @@ class ErpClient:
                 loc = resp.getheader("Location")
                 if resp.will_close:
                     self._drop()
+                elif t != self.timeout:
+                    self._set_timeout(conn, self.timeout)
             except _STALE as e:
                 self._drop()
                 # koneksi lama ditutup lawan: ulang SEKALI bila belum terkirim utuh, atau endpoint idempoten
@@ -193,11 +229,12 @@ class ErpClient:
             raise ErpUnavailable(f"bentuk jawaban ERP tidak dikenal (HTTP {status}, {type(parsed).__name__})")
         return parsed
 
-    def _req_urllib(self, method: str, path: str, data: Optional[bytes]) -> Dict[str, Any]:
+    def _req_urllib(self, method: str, path: str, data: Optional[bytes],
+                    timeout: Optional[float] = None) -> Dict[str, Any]:
         """Jalur lama (≤ 0.2.1): urllib, koneksi baru per panggilan, proksi sistem dihormati."""
         req = urllib.request.Request(self.base + path, data=data, method=method, headers=self._headers())
         try:
-            with self._opener.open(req, timeout=self.timeout) as resp:
+            with self._opener.open(req, timeout=timeout or self.timeout) as resp:
                 raw = resp.read()
                 ctype = resp.headers.get("Content-Type", "")
                 status = resp.status
