@@ -29,6 +29,7 @@ from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, par
 from db import db
 from services import contract_service as cs
 from services import supplier_item_service as sis
+from services import uom_rules_service as uomr
 from services.config_service import compute_order_pricing, evaluate_approval
 
 FULFILLMENT_MODES = ("purchase", "makloon")
@@ -859,6 +860,14 @@ async def reconcile_dead_po_realizations(query: Optional[Dict[str, Any]] = None,
 # ═══════════════════════════════════════════════════════════════════════════
 # 3. REALISASI → ORDER MAKLOON (baris `makloon`)
 # ═══════════════════════════════════════════════════════════════════════════
+async def _sisa_dasar(line: Dict[str, Any], prod: Dict[str, Any], sisa: float) -> float:
+    """G1-H (X1-03) — sisa baris PR (satuan dokumen) → satuan dasar barang: satuan yang dipakai rute, resep, dan order."""
+    try:
+        return await uomr.jumlah_dasar(line, prod, sisa)
+    except uomr.UomRuleError as exc:
+        raise SourcingError(str(exc)) from exc
+
+
 async def makloon_prefill(pr_id: str, line_no: int) -> Dict[str, Any]:
     """Turunkan payload Wizard Makloon dari baris PR (1 klik dari PR).
 
@@ -884,17 +893,19 @@ async def makloon_prefill(pr_id: str, line_no: int) -> Dict[str, Any]:
     from services import product_route_service as _routes
     from services import special_order_fulfillment as _ful
     menang = await _ful.kontrak_pemenang(pr)   # G1-H (X1-02) — pemenang sample pesanan khususnya didahulukan
-    plan = await _routes.plan_makloon(line["product_id"], remaining, entity_id, kontrak_pilihan=menang)
+    out_prod = await db.products.find_one({"id": line["product_id"]}, {"_id": 0}) or {}
+    # G1-H (X1-03) — target dihitung di satuan dasar; dulu 100 meter diminta sebagai 100 yard.
+    target, satuan = await _sisa_dasar(line, out_prod, remaining), out_prod.get("base_unit") or line.get("unit") or ""
+    plan = await _routes.plan_makloon(line["product_id"], target, entity_id, kontrak_pilihan=menang)
     if plan.get("ready"):
         plan["payload"]["from_warehouse_id"] = pr.get("warehouse_id") or ""
         plan["payload"]["target_warehouse_id"] = pr.get("warehouse_id") or ""
         plan["payload"]["notes"] = f"Dari {pr['number']} baris {line_no}"
         return {"pr_id": pr_id, "pr_number": pr["number"], "line_no": line_no, **plan,
-                "contract": {"id": "", "number": ""}}
-    out_prod = await db.products.find_one({"id": line["product_id"]}, {"_id": 0}) or {}
+                "target_output_unit": satuan, "contract": {"id": "", "number": ""}}
     explain: List[str] = [f"Kebutuhan {pr['number']} baris {line_no}: "
-                          f"{remaining:g} {line.get('unit') or out_prod.get('base_unit')} "
-                          f"{out_prod.get('name')}"]
+                          f"{remaining:g} {line.get('unit') or satuan} {out_prod.get('name')}"
+                          + (f" = {target:g} {satuan}" if target != remaining else "")]
     recipe = await db.process_recipes.find_one(
         {"output_product_id": line["product_id"], "status": "active",
          "entity_id": {"$in": [entity_id, "", None]}}, {"_id": 0})
@@ -910,7 +921,7 @@ async def makloon_prefill(pr_id: str, line_no: int) -> Dict[str, Any]:
                        f"Belum ada Resep Proses yang menghasilkan '{out_prod.get('name')}'. "
                        "Buat resep dulu (Pembelian → Master Pembelian → Resep Proses) "
                        "agar bahan, mitra & yield bisa dihitung otomatis."),
-            "target_output_qty": remaining, "output_product_id": line["product_id"],
+            "target_output_qty": target, "target_output_unit": satuan, "output_product_id": line["product_id"],
             "explain": explain,
         }
 
@@ -920,10 +931,10 @@ async def makloon_prefill(pr_id: str, line_no: int) -> Dict[str, Any]:
     if effective <= 0:
         effective = yield_factor or 1.0
     # P05 ACC-33 — bulatkan ke ATAS dari nilai mentah; round() lebih dulu bisa membulatkan ke bawah
-    material_qty = round(math.ceil(round(remaining / effective * 100, 6)) / 100, 2)
+    material_qty = round(math.ceil(round(target / effective * 100, 6)) / 100, 2)
     explain.append(f"Resep '{recipe.get('name')}': yield {yield_factor:g} × susut {waste_pct:g}% "
                    f"→ faktor efektif {effective:.4f}")
-    explain.append(f"Bahan dibutuhkan ≈ {remaining:g} ÷ {effective:.4f} = {material_qty:g}")
+    explain.append(f"Bahan dibutuhkan ≈ {target:g} ÷ {effective:.4f} = {material_qty:g}")
 
     in_prod = await db.products.find_one({"id": recipe.get("input_product_id")}, {"_id": 0}) or {}
     makloon_id = recipe.get("default_makloon_id") or ""
@@ -952,7 +963,7 @@ async def makloon_prefill(pr_id: str, line_no: int) -> Dict[str, Any]:
             {"id": recipe.get("byproduct_product_id")}, {"_id": 0, "name": 1}) or {}
     return {
         "pr_id": pr_id, "pr_number": pr["number"], "line_no": line_no, "ready": True,
-        "target_output_qty": remaining,
+        "target_output_qty": target, "target_output_unit": satuan,
         "recipe": {"id": recipe.get("id"), "name": recipe.get("name"),
                    "process_type": process_type, "yield_factor": yield_factor,
                    "waste_pct": waste_pct},
@@ -1087,7 +1098,15 @@ async def _catat_mko(pr: Dict[str, Any], line: Dict[str, Any], order: Dict[str, 
     await _mres.reserve_for_mko(order, actor.get("name", ""))   # P05 — PR tanpa resep: kunci saat MKO lahir
     remaining = round(float(line["quantity"]) - float(line.get("realized_qty") or 0), 3)
     expected = parse_decimal((order.get("forecast") or {}).get("expected_finished_qty"), 3)
-    covered = min(remaining, expected) if expected > 0 else remaining
+    # G1-H (X1-03) — estimasi hasil order = satuan dasar barang, sisa baris = satuan dokumen: dibandingkan di satuan dasar,
+    # dicatat di satuan dokumen. Dulu 100 yard dianggap melunasi 100 meter.
+    prod = await db.products.find_one({"id": line.get("product_id") or ""}, {"_id": 0}) or {}
+    sisa_dasar = await _sisa_dasar(line, prod, remaining)
+    if sisa_dasar == remaining:
+        covered = min(remaining, expected) if expected > 0 else remaining
+    else:   # selisih ≤ 0,01 = pembulatan konversi satuan
+        covered = remaining if expected <= 0 or expected >= sisa_dasar - 0.01 \
+            else round(expected * remaining / sisa_dasar, 3)
     _record(line, kind="makloon_order", ref_id=order["id"], ref_number=order.get("mko_number", ""),
             qty=covered, actor=actor.get("name", "Admin"))
     pr.setdefault("timeline", []).append(timeline_entry(

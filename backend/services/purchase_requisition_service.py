@@ -458,6 +458,9 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
     pr_q: Dict[str, Any] = {"status": {"$in": list(OPEN_PR_STATUSES)}}
     if entity_id and entity_id != "all":
         pr_q["entity_id"] = entity_id
+    # G1-H (X1-03) — dijumlah dalam satuan dasar (dulu 100 meter dijumlah sebagai 100 yard dengan Tersedia).
+    from services import uom_rules_service as uomr
+    prod_by_id, mesin = {p["id"]: p for p in products}, await uomr.load_engine(entity_id if entity_id != "all" else "")
     on_request: Dict[str, float] = {}
     existing_prs: Dict[str, List[str]] = {}
     async for pr in db.purchase_requisitions.find(pr_q, {"_id": 0, "number": 1, "items": 1}):
@@ -465,7 +468,11 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
             pid = it.get("product_id")
             if not pid:
                 continue
-            on_request[pid] = on_request.get(pid, 0.0) + float(it.get("quantity", 0) or 0)
+            try:
+                jml = await uomr.jumlah_dasar(it, prod_by_id.get(pid) or {}, engine=mesin)
+            except uomr.UomRuleError:   # PR lama bersatuan tanpa aturan: angka dokumennya, seperti sebelumnya
+                jml = float(it.get("quantity", 0) or 0)
+            on_request[pid] = on_request.get(pid, 0.0) + jml
             lst = existing_prs.setdefault(pid, [])
             if pr.get("number") and pr["number"] not in lst:
                 lst.append(pr["number"])

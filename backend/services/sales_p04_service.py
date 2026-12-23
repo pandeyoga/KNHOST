@@ -118,7 +118,8 @@ async def _supply_refs(o: Dict[str, Any], product_id: str) -> List[Dict[str, Any
                                                                                      "po_number": 1, "items": 1}) or {}
                 ref["status"] = pr.get("status", "")
                 line = next((i for i in pr.get("items") or [] if i.get("product_id") == product_id), {})
-                ref["qty"] = ref["qty"] or round(float(line.get("quantity") or 0), 2)
+                # G1-H (X1-03) — pendingan dihitung di satuan dasar; jumlah permintaan ikut satuan itu.
+                ref["qty"] = ref["qty"] or round(float(line.get("quantity_base") or line.get("quantity") or 0), 2)
                 if line.get("fulfillment_mode") == "makloon":
                     ref["mode"] = "makloon"
                 if pr.get("po_id"):

@@ -15,6 +15,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso, rupiah
+from services import uom_rules_service as uomr
 
 logger = logging.getLogger(__name__)
 
@@ -83,19 +84,27 @@ async def needs(od: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "quantity": float(pricing.get("quantity") or ci.get("quantity") or 0),
                     "unit": pricing.get("unit") or ci.get("unit") or "meter", "decision": dec})
     state_all = od.get("fulfillment") or {}
-    out = []
+    out, mesin = [], None
     for n in raw:
         dec = n.pop("decision")
         pid = dec.get("product_id") or ""
-        prod = await db.products.find_one({"id": pid}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "lifecycle": 1, "spec_id": 1,
-                                                        "template_id": 1, "stage": 1, "base_unit": 1}) if pid else None
+        prod = await db.products.find_one({"id": pid}, {"_id": 0}) if pid else None
+        # G1-H (X1-03) — jumlah dalam satuan dasar barang: pembanding estimasi hasil makloon dan stok.
+        dasar = (prod or {}).get("base_unit") or n["unit"]
+        jml_dasar: Optional[float] = n["quantity"]
+        if prod and dasar != n["unit"]:
+            mesin = mesin or await uomr.load_engine(od.get("entity_id") or "")
+            try:
+                jml_dasar = await uomr.jumlah_dasar(n, prod, engine=mesin)
+            except uomr.UomRuleError:
+                jml_dasar = None   # aturan satuan belum ada: tidak ditebak 1:1
         dflt = await _default_route(prod) if prod else {"source_mode": "unmapped", "default_route": "", "template_id": "", "article": ""}
         st = dict(state_all.get(n["key"]) or {})
         if not st and n["key"] == LEGACY_KEY and od.get("linked_po_id"):
             st = {"route": "purchase", "legacy": True, "pr_id": od.get("linked_pr_id", ""), "pr_number": od.get("linked_pr_number", ""),
                   "docs": [{"type": "po", "id": od["linked_po_id"], "number": od.get("linked_po_number", "")}]}
         route = st.get("route") or ""
-        out.append({**n, "product_id": pid, "product_sku": (prod or {}).get("sku") or dec.get("product_sku", ""),
+        out.append({**n, "quantity_base": jml_dasar, "base_unit": dasar, "product_id": pid, "product_sku": (prod or {}).get("sku") or dec.get("product_sku", ""),
                     "product_name": (prod or {}).get("name", ""), "product_lifecycle": (prod or {}).get("lifecycle", ""),
                     "spec_id": (prod or {}).get("spec_id", ""),
                     "supplier_id": dec.get("supplier_id", ""), "supplier_name": dec.get("supplier_name", ""),
@@ -170,11 +179,14 @@ def _warnings(n: Dict[str, Any]) -> List[str]:
     if (rv.get("state") or "").startswith("fail"):
         out.append(f"Uji ulang terbaru {n['product_sku']} × {n['supplier_name']} ({rv.get('number')}): {rv.get('state_label')} — "
                    "bukan bukti lulus untuk pengadaan baru; pekerjaan existing tidak dihentikan otomatis.")
+    # G1-H (X1-03) — estimasi hasil order makloon = satuan dasar; kebutuhan dibandingkan di satuan yang sama.
+    butuh, sat = n.get("quantity_base"), n.get("base_unit") or n["unit"]
     for d in n["active_docs"]:
         exp = float(d.get("expected_output_qty") or 0)
-        if d.get("type") == "mko" and 0 < exp < n["quantity"] - 0.001:
-            out.append(f"Estimasi hasil {d['number']} {exp:g} < kebutuhan {n['quantity']:g} {n['unit']} — sisa "
-                       f"{n['quantity'] - exp:g} {n['unit']} belum tercakup; periksa resep/satuan bahan atau ajukan tambahan.")
+        if d.get("type") == "mko" and butuh and 0 < exp < butuh - (0.001 if sat == n["unit"] else 0.01):
+            asal = "" if sat == n["unit"] else f" ({n['quantity']:g} {n['unit']})"
+            out.append(f"Estimasi hasil {d['number']} {exp:g} {sat} < kebutuhan {butuh:g} {sat}{asal} — sisa "
+                       f"{round(butuh - exp, 3):g} {sat} belum tercakup; periksa resep/satuan bahan atau ajukan tambahan.")
     return out
 
 
