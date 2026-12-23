@@ -3,7 +3,7 @@
  * - Balances (proyeksi) per product × warehouse × OWNER
  * - Rolls tab: daftar roll fisik (SSOT) + Pegging/Earmark (soft hold ke customer, KN_15)
  * - Owner filter mengikuti Entity Switcher global (selectedEntity)
- * - Mutasi = Laporan Mutasi (ADAPTASI P2: `MovementReport`) · panel baris saldo = Kartu Stok (`StockCardPanel`)
+ * - Mutasi = Laporan Mutasi (ADAPTASI P2: `MovementReport`) · baris saldo = jendela Kartu Stok (`StockCardPanel`)
  * - initial-stock (roll) form
  *
  * Sub-components live in ./inventory/ (kept under file-size limits per KN_02).
@@ -258,8 +258,8 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
   const lowCount      = lowSummary ? lowSummary.count : "—";
 
   const jumlah = tab === "balances" ? `${filteredBalances.length} baris stok`
-    : tab === "rolls" && pegOnly ? `${filteredPegged.length} roll dipatok`
-      : tab === "rolls" && rollView === "list" ? <span data-testid="roll-check-total">{rollsPaged.loading && !rollsPaged.total ? "Memuat…" : `${rollsPaged.total || 0} roll`}</span> : "";
+    : tab === "rolls" && pegOnly ? `${formatQty(filteredPegged.length)} roll dipatok`
+      : tab === "rolls" && rollView === "list" ? <span data-testid="roll-check-total">{rollsPaged.loading && !rollsPaged.total ? "Memuat…" : `${formatQty(rollsPaged.total || 0)} roll`}</span> : "";
 
   return (
     <div data-testid="inventory-stock-view" className="flex flex-col gap-3">
@@ -268,7 +268,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
       <OpeningCostAlert refreshKey={balances} />
 
       {balancesTotal.truncated && (
-        <div data-testid="inventory-truncated-warning" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11.5px] text-amber-800">
+        <div data-testid="inventory-truncated-warning" className="rounded-lg bg-kn-warning-soft px-3 py-1.5 text-fs-12 text-kn-warning-text">
           Kartu ringkasan hanya menjumlahkan {balances.length.toLocaleString("id-ID")} dari {balancesTotal.total.toLocaleString("id-ID")} segmen stok
           — persempit dengan filter gudang/entitas untuk angka yang lengkap.
         </div>
@@ -363,8 +363,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
         />
       </FormModal>
 
-      {/* MAIN CONTENT — 2 panel */}
-      <div className={`grid grid-cols-1 gap-3 ${selectedRow && tab === "balances" ? "lg:grid-cols-[1fr_340px]" : ""}`}>
+      <div className="grid grid-cols-1 gap-3">
         {tab === "balances" && (
           <div className="min-w-0">
             <BalancesTable

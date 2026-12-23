@@ -371,7 +371,7 @@ export default function MovementReport({ warehouseId = "", search = "", products
         </div>
       ))}
 
-      <div className={`grid grid-cols-1 gap-3 ${selected ? "xl:grid-cols-[1fr_360px]" : ""}`}>
+      <div className="grid grid-cols-1 gap-3">
         <div className="flex min-w-0 flex-col gap-3">
           <SummaryTable data={summary} loading={loading} error={error} onRetry={() => load()} per={summary?.per || per}
             selected={selected} onSelect={(r) => setSelected(r)} />

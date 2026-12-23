@@ -86,7 +86,8 @@ async function mount(el) {
   mounted.push({ host, root });
   return host;
 }
-const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+// Des 2026 — Kartu Stok tampil sebagai jendela rincian (di atas halaman), bukan lagi panel di samping tabel.
+const q = (host, id) => (id.startsWith("stock-card") ? document.body : host).querySelector(`[data-testid="${id}"]`);
 const klik = async (el) => { await act(async () => { el.click(); }); await flush(); };
 async function ketik(el, nilai) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, nilai);

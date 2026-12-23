@@ -44,7 +44,7 @@ const KOLOM = [
       <RollStatusBadge status={r.status} />
       <MakloonLockBadge roll={r} />{/* FIX-9 — panjang dikunci cadangan makloon (MKO/PR pemiliknya) */}
     </span>) },
-  { key: "check", header: "Pemeriksaan", mobileLabel: "Pemeriksaan", priority: 3, render: (r) => <RollCheckChips roll={r} testId={`roll-check-${r.id}`} /> },
+  { key: "check", header: "Pemeriksaan", mobileLabel: "Pemeriksaan", priority: 3, render: (r) => <RollCheckChips roll={r} sebaris testId={`roll-check-${r.id}`} /> },
   { key: "warehouse", header: "Gudang", priority: 1, render: (r) => <span title={r.warehouse_city || undefined}>{r.warehouse_name || "—"}</span> },
   { key: "lot", header: "Lot", priority: 2, render: (r) => (
     <span data-testid={`roll-lot-${r.id}`}>{r.lot}

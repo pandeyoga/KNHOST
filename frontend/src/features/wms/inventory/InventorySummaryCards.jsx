@@ -27,7 +27,7 @@ export default function InventorySummaryCards({ onHandByUnit, availByUnit, reser
     { label: "Stok Rendah", value: lowCount, icon: AlertTriangle, hint: lowHint, zero: !Number(lowCount) },
   ];
   return (
-    <div data-testid="inventory-summary-cards" className="kn-metrics sm:grid-cols-4">
+    <div data-testid="inventory-summary-cards" className="kn-metrics">
       {cards.map(({ label, value, icon: Icon, hint, title, zero }) => (
         <div key={label} data-testid={`summary-card-${label.toLowerCase().replace(/\s+/g, "-")}`} title={title || undefined} className="metric-card">
           <div className="metric-icon"><Icon size={15} aria-hidden="true" /></div>

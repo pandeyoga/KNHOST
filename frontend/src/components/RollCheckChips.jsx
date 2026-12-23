@@ -2,6 +2,7 @@
  * UAT 24 Okt (P11.4) — dua status pemeriksaan sebuah roll, dibaca dari penanda DATAR di roll:
  *   MD Quality : ✓ dicek · sampling (lolos tanpa dicek, ikut keputusan SPK MD) · belum
  *   QC 4-point : ✓ diinspeksi · belum
+ * `sebaris` = tetap satu baris (di dalam tabel).
  * Dipakai di daftar roll, detail roll, baris SPK, pilih roll pesanan, dan Lokasi Rak.
  */
 export function rollCheckState(roll = {}) {
@@ -20,7 +21,7 @@ const FP = {
   none: ["4-pt belum", "text-kn-text-2", "Belum diinspeksi QC 4-point"],
 };
 
-export default function RollCheckChips({ roll, testId = "roll-check", className = "" }) {
+export default function RollCheckChips({ roll, testId = "roll-check", className = "", sebaris = false }) {
   if (!roll) return null;
   const { md, fp } = rollCheckState(roll);
   const spk = roll.md_quality_spk || (roll.md_quality_via_sampling || {}).spk || "";
@@ -29,7 +30,7 @@ export default function RollCheckChips({ roll, testId = "roll-check", className 
       className={`whitespace-nowrap text-fs-12 ${cls}`}>{label}</span>
   );
   return (
-    <span className={`inline-flex flex-wrap items-center gap-x-2 ${className}`} data-testid={testId}>
+    <span className={`inline-flex items-center gap-x-2 ${sebaris ? "" : "flex-wrap"} ${className}`} data-testid={testId}>
       {chip(MD[md], "md", spk ? ` · ${spk}` : "")}
       {chip(FP[fp], "4p", roll.inspected_4point_spk ? ` · ${roll.inspected_4point_spk}` : "")}
     </span>
