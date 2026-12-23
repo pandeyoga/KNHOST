@@ -7,6 +7,7 @@ Alur:
   Manager/Admin approve → stock_adjusted (rolls baru + rebuild_balance).
 Jenis return: retur | bs (Barang Sisa) | penggantian
 """
+import functools
 import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -1992,6 +1993,19 @@ async def settle_return(return_id: str, actor: str, outcome: str,
 
 # ─── R5.4 — REVERSAL / KOREKSI settle (settled → cancelled, GL-safe & append-only) ──
 
+def _saldo_terbitan_terkunci(fn):
+    """G1-F (UANG-01) — saldo kredit terbitan retur ini tidak bisa dipakai di sela pemeriksaan "belum dipakai" dan
+    pembatalannya: kunci saldo pelanggan dipegang selama `fn(return_id, actor, …)` berjalan (retur tanpa saldo kredit:
+    tanpa kunci)."""
+    @functools.wraps(fn)
+    async def jalan(return_id: str, actor: str, *args, **kwargs):
+        from services import store_credit_service as _sc
+        async with _sc.kunci_terbitan(return_id, actor):
+            return await fn(return_id, actor, *args, **kwargs)
+    return jalan
+
+
+@_saldo_terbitan_terkunci
 async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Dict[str, Any]:
     """R5.4 — Batalkan/koreksi penyelesaian retur jual yang salah, aman terhadap integritas GL.
 

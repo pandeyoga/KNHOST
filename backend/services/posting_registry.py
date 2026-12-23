@@ -758,6 +758,13 @@ async def _retry_cash_deposit(doc: Dict[str, Any], actor: Dict[str, Any]) -> Non
     await ulang_jurnal_setoran(doc)
 
 
+async def _retry_store_credit(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G1-F (UANG-01) — penyesuaian saldo kredit pelanggan (atau pembatalannya) yang barisnya tercatat tetapi jurnalnya
+    belum terbit: jurnal itu saja yang diterbitkan (idempoten per penyesuaian)."""
+    from services.store_credit_service import ulang_jurnal
+    await ulang_jurnal(doc["id"], actor)
+
+
 async def _retry_finance_case(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     """PK-25 — kasus keuangan yang penyelesaiannya tersimpan (niat `pending`) tetapi jurnalnya gagal: `resolve` dipanggil
     lagi dengan isi niat yang tersimpan — efek yang sudah jadi dipakai ulang (id tetap), jurnal ber-kunci per kejadian
@@ -956,6 +963,16 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "posters": ("post_sales_return", "post_sales_return_settlement", "post_amendment_credit_note",
                     "post_amendment_debit_note"),
         "retry": _retry_credit_note},
+    # G1-F (UANG-01) — baris buku ditulis sebelum jurnalnya; `pending` ikut tampil karena hanya tersisa bila prosesnya
+    # terhenti di antara keduanya.
+    "store_credit_adjust": {
+        "label": "Penyesuaian Saldo Kredit", "collection": "store_credit_ledger",
+        "failed_query": {"type": {"$in": ["adjust", "reversal"]}, "gl_status": {"$in": ["failed", "pending"]}},
+        "entity_field": "entity_id", "number_field": "customer_name", "amount_field": "amount",
+        "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
+        "doc_type": "", "link": {"view": "customer-credit", "tab": "", "focus_type": "customer"},
+        "link_id_field": "customer_id",
+        "posters": ("post_store_credit_adjust",), "retry": _retry_store_credit},
     "vendor_bill": {
         "label": "Faktur Pemasok", "collection": "vendor_bills", "failed_query": {"gl_status": "failed"},
         "entity_field": "entity_id", "number_field": "bill_number", "amount_field": "grand_total",

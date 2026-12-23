@@ -4486,6 +4486,24 @@ async def post_store_credit_redemption(*, redemption_id: str, entity_id: str, am
         ref={"customer_id": customer_id} if customer_id else None)
 
 
+def baris_penyesuaian_saldo_kredit(amt: float, lbl: str) -> List[Dict[str, Any]]:
+    """Baris jurnal penyesuaian saldo kredit: tambah → Dr 5-9500 / Cr 2-1450; kurangi → Dr 2-1450 / Cr 4-9000. Dipakai
+    jurnalnya dan pemeriksaan sebelum menulis (`store_credit_service.adjust`)."""
+    if amt > 0:
+        return [
+            {"account_code": ACC_WRITEOFF, "debit": amt, "credit": 0.0,
+             "description": f"Penambahan store credit {lbl}"},
+            {"account_code": ACC_STORE_CREDIT, "debit": 0.0, "credit": amt,
+             "description": f"Store credit bertambah {lbl}"},
+        ]
+    return [
+        {"account_code": ACC_STORE_CREDIT, "debit": -amt, "credit": 0.0,
+         "description": f"Store credit hangus/berkurang {lbl}"},
+        {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": -amt,
+         "description": f"Pendapatan store credit hangus {lbl}"},
+    ]
+
+
 async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_signed: float,
                                     customer_label: str = "", date: str = "",
                                     customer_id: str = "") -> Optional[Dict[str, Any]]:
@@ -4497,20 +4515,7 @@ async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_sig
     if not adjust_id or abs(amt) <= EPS or await _already_posted("store_credit_adjust", adjust_id):
         return None
     lbl = customer_label or adjust_id
-    if amt > 0:
-        lines = [
-            {"account_code": ACC_WRITEOFF, "debit": amt, "credit": 0.0,
-             "description": f"Penambahan store credit {lbl}"},
-            {"account_code": ACC_STORE_CREDIT, "debit": 0.0, "credit": amt,
-             "description": f"Store credit bertambah {lbl}"},
-        ]
-    else:
-        lines = [
-            {"account_code": ACC_STORE_CREDIT, "debit": -amt, "credit": 0.0,
-             "description": f"Store credit hangus/berkurang {lbl}"},
-            {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": -amt,
-             "description": f"Pendapatan store credit hangus {lbl}"},
-        ]
+    lines = baris_penyesuaian_saldo_kredit(amt, lbl)
     # G6-D T3 — penyesuaian tidak punya dokumen selain baris buku saldo kredit (ditulis sesudah jurnal): pelanggan dari
     # pemanggil, di baris (putaran 1) + `ref.customer_id`.
     lines = _baris_pelanggan(lines, customer_id)

@@ -14,9 +14,13 @@ Redeem meng-apply saldo ke Sales Order ber-AR terbuka (payments[].method='store_
 sehingga outstanding order berkurang selaras penurunan Piutang di GL (anti-drift).
 Titik pakai: POS (order hasil checkout) + Sales Order + Invoice — semua bermuara ke order AR.
 """
-from typing import Any, Dict, List, Optional
+import hashlib
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from typing import Any, AsyncIterator, Dict, FrozenSet, List, Optional
 
 from fastapi import HTTPException
+from pymongo.errors import DuplicateKeyError
 
 from db import db
 from core_utils import new_id, now_iso, next_doc_number, safe_doc, DEFAULT_ENTITY_ID, rupiah
@@ -24,6 +28,41 @@ from services import gl_service
 from services.ar_receipt_service import list_open_orders
 
 EPS = 0.01
+
+
+# ─── G1-F (UANG-01) — satu kunci untuk semua yang MENGURANGI saldo ───────────
+#: Pelanggan yang kuncinya sedang dipegang alur ini (boleh masuk lagi tanpa mengunci dua kali).
+_DIPEGANG: ContextVar[FrozenSet[str]] = ContextVar("saldo_kredit_dipegang", default=frozenset())
+
+
+@asynccontextmanager
+async def kunci_saldo(customer_id: str, aksi: str, actor: Any = None) -> AsyncIterator[None]:
+    """Buku saldo kredit hanya bisa ditambah barisnya, jadi "saldo cukup" tidak bisa dijadikan syarat di tulisannya.
+    Karena itu dokumen PELANGGAN diklaim (`atomic_claim`) sejak saldo dibaca sampai barisnya tertulis: pakai saldo,
+    kurangi, batalkan, dan cairkan untuk pelanggan yang sama berjalan satu per satu; yang bersamaan → 409."""
+    if not customer_id or customer_id in _DIPEGANG.get():
+        yield
+        return
+    from services import atomic_claim as _saga
+    doc = await _saga.claim("customers", customer_id, aksi, actor=_actor_name(actor))
+    tanda = _DIPEGANG.set(_DIPEGANG.get() | {customer_id})
+    try:
+        yield
+    finally:
+        _DIPEGANG.reset(tanda)
+        await _saga.release("customers", customer_id, (doc.get(_saga.LOCK) or {}).get("token", ""))
+
+
+@asynccontextmanager
+async def kunci_terbitan(return_id: str, actor: Any = None) -> AsyncIterator[None]:
+    """Pembatalan retur yang pernah menerbitkan saldo kredit: kunci pelanggannya dipegang dari pemeriksaan "saldo belum
+    dipakai" sampai baris terbitnya dibatalkan. Retur tanpa saldo kredit → tanpa kunci."""
+    e = await db.store_credit_ledger.find_one(
+        {"type": "issue", "ref_type": "sales_return", "status": {"$ne": "void"},
+         "$or": [{"ref_id": return_id}, {"ref_id": {"$gte": f"{return_id}:", "$lt": f"{return_id};"}}]},
+        {"_id": 0, "customer_id": 1})
+    async with kunci_saldo((e or {}).get("customer_id", ""), "store_credit_return_reverse", actor):
+        yield
 
 
 # ─── Saldo & Ledger ──────────────────────────────────────────────────────────
@@ -106,20 +145,46 @@ async def summary(entity_id: Optional[str] = None,
     return rows
 
 
+async def _id_baris(kind: str, ref_type: str, ref_id: str) -> str:
+    """Id tetap baris per (jenis, rujukan), dipakai juga sebagai `_id`: dua tulisan bersamaan untuk rujukan yang sama
+    berebut SATU kunci utama, jadi hanya satu baris yang lahir (tidak bergantung pada indeks tambahan). Baris lama yang sudah dibatalkan tidak menghalangi terbitan ulangnya."""
+    batal = await db.store_credit_ledger.count_documents(
+        {"type": kind, "ref_type": ref_type, "ref_id": ref_id, "status": "void"})
+    return "scl_" + hashlib.sha256(f"{kind}|{ref_type}|{ref_id}|{batal}".encode()).hexdigest()[:24]
+
+
 async def _append(*, customer_id: str, entity_id: str, kind: str, amount_signed: float,
                   ref_type: str, ref_id: str, ref_number: str = "", note: str = "",
-                  actor: Any = None, je_id: str = "", customer_name: str = "") -> Dict[str, Any]:
+                  actor: Any = None, je_id: str = "", customer_name: str = "",
+                  sekali: bool = False, gl_status: str = "") -> Dict[str, Any]:
+    """SATU pintu baris buku saldo kredit. Baris yang mengurangi saldo ditulis di bawah kunci pelanggan dan ditolak bila
+    saldonya tidak cukup. `sekali=True`: satu baris per (jenis, rujukan) — yang kedua mengembalikan baris yang ada."""
+    amount_signed = round(amount_signed, 2)
+    if amount_signed < 0:
+        async with kunci_saldo(customer_id, f"store_credit_{kind}", actor):
+            avail = await balance(customer_id, entity_id)
+            if -amount_signed > avail + EPS:
+                raise HTTPException(status_code=400, detail=(
+                    f"Saldo kredit tidak cukup (tersedia {rupiah(avail)}, dibutuhkan {rupiah(-amount_signed)})."))
+            return await _sisip(customer_id, entity_id, kind, amount_signed, ref_type, ref_id, ref_number, note, actor,
+                                je_id, customer_name, sekali, gl_status)
+    return await _sisip(customer_id, entity_id, kind, amount_signed, ref_type, ref_id, ref_number, note, actor, je_id,
+                        customer_name, sekali, gl_status)
+
+
+async def _sisip(customer_id: str, entity_id: str, kind: str, amount_signed: float, ref_type: str, ref_id: str,
+                 ref_number: str, note: str, actor: Any, je_id: str, customer_name: str, sekali: bool,
+                 gl_status: str) -> Dict[str, Any]:
     cur = await balance(customer_id, entity_id)
-    new_bal = round(cur + round(amount_signed, 2), 2)
     by = actor.get("name") if isinstance(actor, dict) else (str(actor) if actor else "system")
     entry = {
-        "id": new_id("scl"),
+        "id": await _id_baris(kind, ref_type, ref_id) if sekali else new_id("scl"),
         "customer_id": customer_id,
         "customer_name": customer_name or "",
         "entity_id": entity_id or "",
         "type": kind,                      # issue | redeem | adjust
-        "amount": round(amount_signed, 2),
-        "balance_after": new_bal,
+        "amount": amount_signed,
+        "balance_after": round(cur + amount_signed, 2),
         "ref_type": ref_type,
         "ref_id": ref_id,
         "ref_number": ref_number,
@@ -128,8 +193,15 @@ async def _append(*, customer_id: str, entity_id: str, kind: str, amount_signed:
         "status": "posted",
         "created_by": by,
         "created_at": now_iso(),
+        **({"gl_status": gl_status} if gl_status else {}),
     }
-    await db.store_credit_ledger.insert_one(dict(entry))
+    try:
+        await db.store_credit_ledger.insert_one({**entry, **({"_id": entry["id"]} if sekali else {})})
+    except DuplicateKeyError:
+        ada = await db.store_credit_ledger.find_one({"id": entry["id"]}, {"_id": 0}) if sekali else None
+        if not ada:
+            raise
+        return ada
     from services import customer_balance_service as _cbs   # CR-T2 — saldo kredit di saldo tersimpan (turunan)
     await _cbs.refresh_safe(customer_id, entity_id or None)
     return entry
@@ -152,7 +224,7 @@ async def issue(*, customer_id: str, entity_id: str, amount: float, ref_type: st
     return await _append(customer_id=customer_id, entity_id=entity_id, kind="issue",
                          amount_signed=amount, ref_type=ref_type, ref_id=ref_id,
                          ref_number=ref_number, note=note or "Terbit dari retur (store credit)",
-                         actor=actor, je_id=je_id, customer_name=customer_name)
+                         actor=actor, je_id=je_id, customer_name=customer_name, sekali=True)
 
 
 # ─── Redeem (pakai saldo utk melunasi order AR) ──────────────────────────────
@@ -196,10 +268,8 @@ async def redeem(*, customer_id: str, entity_id: Optional[str], amount: float,
     # KN-B06 — ledger append-only tidak bisa di-CAS, maka pelanggan DIKUNCI atomik selama
     # penukaran (klaim saga pada dokumen customer): dua penukaran bersamaan → yang kedua 409,
     # dan saldo diperiksa SETELAH kunci dipegang sehingga tak bisa negatif.
-    from services import atomic_claim as _saga
-    await _saga.claim("customers", customer_id, "store_credit_redeem",
-                      actor=(actor.get("name", "") if isinstance(actor, dict) else str(actor or "")))
-    try:
+    # G1-F (UANG-01) — kunci yang sama dipakai semua pintu yang mengurangi saldo (`kunci_saldo`).
+    async with kunci_saldo(customer_id, "store_credit_redeem", actor):
         avail = await balance(customer_id, entity_id)
         if amount > avail + EPS:
             raise HTTPException(status_code=400,
@@ -207,8 +277,6 @@ async def redeem(*, customer_id: str, entity_id: Optional[str], amount: float,
         hasil = await _redeem_locked(customer_id=customer_id, entity_id=entity_id, amount=amount,
                                      allocations=allocations, note=note, actor=actor, ref_type=ref_type,
                                      ref_id=ref_id, ref_number=ref_number, customer=customer, sumber=sumber)
-    finally:
-        await _saga.release("customers", customer_id)
     from services import ar_receipt_service as _ars
     hasil["released_order_ids"] = await _ars.buka_tahan_bayar(
         [a.get("order_id") for a in hasil.get("allocations") or []], _aktor_dict(actor),
@@ -352,8 +420,18 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
 
 
 # ─── Adjust (koreksi manual admin) ───────────────────────────────────────────
+def _id_penyesuaian(customer_id: str, entity_id: str, kunci: str) -> str:
+    """Kunci kirim ulang yang sama → id penyesuaian yang sama: kirim ulang meneruskan, tidak membuat yang kedua."""
+    if not kunci:
+        return new_id("sca")
+    return "sca_" + hashlib.sha256(f"{customer_id}|{entity_id}|{kunci}".encode()).hexdigest()[:24]
+
+
 async def adjust(*, customer_id: str, entity_id: Optional[str], amount_signed: float,
-                 note: str = "", actor: Any = None) -> Dict[str, Any]:
+                 note: str = "", actor: Any = None, kunci: str = "") -> Dict[str, Any]:
+    """Tambah/kurangi saldo dengan tangan. Urutan `02_STANDAR.md` §1: periksa → baris buku (`gl_status: pending`) → jurnal
+    lewat pintu tahan-gagal. Jurnal gagal → barisnya tetap tercatat dan tampil di Posting Gagal; diulang = jurnal yang
+    kurang saja. Seluruhnya di bawah kunci pelanggan (UANG-01)."""
     amt = round(float(amount_signed or 0), 2)
     if abs(amt) <= EPS:
         raise HTTPException(status_code=400, detail="Nilai penyesuaian harus != 0")
@@ -364,21 +442,61 @@ async def adjust(*, customer_id: str, entity_id: Optional[str], amount_signed: f
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum jurnal & buku saldo kredit ditulis.
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(entity_id, None, jenis="saldo kredit pelanggan")
-    if amt < 0:
-        avail = await balance(customer_id, entity_id)
-        if -amt > avail + EPS:
-            raise HTTPException(status_code=400,
-                                detail=f"Saldo tidak cukup untuk dikurangi (tersedia {rupiah(avail)})")
-    adjust_id = new_id("sca")
-    label = f"{customer.get('name', '')} ({'+'if amt>0 else ''}{amt:,.0f})"
-    je = await gl_service.post_store_credit_adjust(
-        adjust_id=adjust_id, entity_id=entity_id, amount_signed=amt, customer_label=label,
-        customer_id=customer_id)   # G6-D — ID pihak jurnal (jurnal terbit sebelum baris buku saldo kredit)
-    entry = await _append(
-        customer_id=customer_id, entity_id=entity_id, kind="adjust", amount_signed=amt,
-        ref_type="adjust", ref_id=adjust_id, ref_number="", note=note or "Penyesuaian manual",
-        actor=actor, je_id=(je or {}).get("id", ""), customer_name=customer.get("name", ""))
-    return safe_doc(entry)
+    try:   # akun nonaktif / belum terpasang ditolak di sini, sebelum satu baris pun ditulis
+        await gl_service.preflight_entry(
+            lines=gl_service.baris_penyesuaian_saldo_kredit(amt, customer.get("name", "")), entity_id=entity_id,
+            date=now_iso(), source_type="store_credit_adjust")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    adjust_id = _id_penyesuaian(customer_id, entity_id, kunci)
+    async with kunci_saldo(customer_id, "store_credit_adjust", actor):
+        entry = await db.store_credit_ledger.find_one({"type": "adjust", "ref_type": "adjust", "ref_id": adjust_id},
+                                                      {"_id": 0}) if kunci else None
+        if entry and round(float(entry.get("amount") or 0), 2) != amt:
+            raise HTTPException(status_code=409, detail="Penyesuaian ini sudah tercatat dengan nilai lain. Muat ulang "
+                                                        "riwayat saldonya lalu buat penyesuaian baru.")
+        if not entry:
+            if amt < 0:
+                avail = await balance(customer_id, entity_id)
+                if -amt > avail + EPS:
+                    raise HTTPException(status_code=400,
+                                        detail=f"Saldo tidak cukup untuk dikurangi (tersedia {rupiah(avail)})")
+            entry = await _append(
+                customer_id=customer_id, entity_id=entity_id, kind="adjust", amount_signed=amt,
+                ref_type="adjust", ref_id=adjust_id, ref_number="", note=note or "Penyesuaian manual",
+                actor=actor, customer_name=customer.get("name", ""), sekali=True, gl_status="pending")
+        await _jurnal_penyesuaian(entry)
+    return safe_doc(await db.store_credit_ledger.find_one({"id": entry["id"]}, {"_id": 0}) or entry)
+
+
+async def _jurnal_penyesuaian(entry: Dict[str, Any], *, raise_on_fail: bool = False) -> Dict[str, Any]:
+    """Jurnal satu baris penyesuaian (`adjust`) atau pembatalannya (`reversal`), hasilnya ditulis ke `gl_status` baris."""
+    if entry.get("type") == "adjust":
+        adjust_id, amt = entry.get("ref_id", ""), round(float(entry.get("amount") or 0), 2)
+        label = f"{entry.get('customer_name', '')} ({'+' if amt > 0 else ''}{amt:,.0f})"
+        return await gl_service.post_durable(
+            "store_credit_ledger", entry["id"],
+            lambda: gl_service.post_store_credit_adjust(
+                adjust_id=adjust_id, entity_id=entry.get("entity_id", ""), amount_signed=amt, customer_label=label,
+                date=entry.get("created_at", ""), customer_id=entry.get("customer_id", "")),   # G6-D — ID pihak jurnal
+            source_type="store_credit_adjust", source_id=adjust_id, raise_on_fail=raise_on_fail)
+    asal = await db.store_credit_ledger.find_one({"id": entry.get("ref_id", "")}, {"_id": 0}) or {}
+    adjust_id = asal.get("ref_id", "")
+    return await gl_service.post_durable(
+        "store_credit_ledger", entry["id"],
+        lambda: gl_service.reverse_document(
+            "store_credit_adjust", adjust_id, reason=entry.get("note") or "Pembatalan penyesuaian store credit",
+            actor_name=entry.get("created_by") or "system"),
+        source_type=gl_service.jenis_pembalik("store_credit_adjust"), source_id=adjust_id, raise_on_fail=raise_on_fail)
+
+
+async def ulang_jurnal(entry_id: str, actor: Any = None) -> None:
+    """Panel Posting Gagal — terbitkan jurnal penyesuaian (atau pembatalannya) yang belum ada; tidak pernah dua kali."""
+    e = await db.store_credit_ledger.find_one({"id": entry_id}, {"_id": 0})
+    if not e:
+        raise RuntimeError("Baris saldo kredit tidak ditemukan.")
+    async with kunci_saldo(e.get("customer_id", ""), "store_credit_repost", actor):
+        await _jurnal_penyesuaian(e, raise_on_fail=True)
 
 
 # ─── Backfill (jaring pengaman: CN store_credit lama tanpa entri ledger) ─────
@@ -420,13 +538,27 @@ def _actor_name(actor: Any) -> str:
     return actor.get("name") if isinstance(actor, dict) else (str(actor) if actor else "system")
 
 
+async def _pembalik_sekali(**kw: Any) -> Dict[str, Any]:
+    """Baris pembatalan sekali per rujukan, termasuk terhadap baris lama yang id-nya belum tetap."""
+    ada = await db.store_credit_ledger.find_one(
+        {"type": kw["kind"], "ref_type": kw["ref_type"], "ref_id": kw["ref_id"], "status": {"$ne": "void"}}, {"_id": 0})
+    return ada or await _append(**kw, sekali=True)
+
+
 async def reverse_redemption(redemption_id: str, *, reason: str = "",
                              actor: Any = None) -> Dict[str, Any]:
     """Batalkan pemakaian (redeem) store credit: kembalikan outstanding order, balik GL redeem
-    (Dr Piutang / Cr 2-1450), dan tambahkan kembali saldo ledger. Append-only & idempotent."""
+    (Dr Piutang / Cr 2-1450), dan tambahkan kembali saldo ledger. Append-only & idempotent.
+    G1-F (UANG-01) — di bawah kunci pelanggan: dua pembatalan bersamaan tidak mengembalikan saldo dua kali."""
     red = await db.store_credit_redemptions.find_one({"id": redemption_id}, {"_id": 0})
     if not red:
         raise HTTPException(status_code=404, detail="Data pemakaian store credit tidak ditemukan")
+    async with kunci_saldo(red.get("customer_id", ""), "store_credit_redeem_reverse", actor):
+        return await _reverse_redemption_locked(redemption_id, reason, actor)
+
+
+async def _reverse_redemption_locked(redemption_id: str, reason: str, actor: Any) -> Dict[str, Any]:
+    red = await db.store_credit_redemptions.find_one({"id": redemption_id}, {"_id": 0}) or {}   # dibaca lagi di bawah kunci
     if red.get("status") == "void":
         return safe_doc(red)   # idempotent
 
@@ -458,24 +590,22 @@ async def reverse_redemption(redemption_id: str, *, reason: str = "",
                     o, redemption_id, adv, label=f"batal {red.get('number', '')}"),
                 source_type="advance_reclass_reversal", source_id=f"{oid}:{redemption_id}",
                 field="reclass_void_gl_status", raise_on_fail=True)
-    rev_jes = await gl_service.reverse_document(
-        "store_credit_redeem", redemption_id, reason=reason or "Pembatalan pemakaian store credit",
-        actor_name=_actor_name(actor))
+    balik = await gl_service.post_durable(
+        "store_credit_redemptions", redemption_id,
+        lambda: gl_service.reverse_document("store_credit_redeem", redemption_id,
+                                            reason=reason or "Pembatalan pemakaian store credit",
+                                            actor_name=_actor_name(actor)),
+        source_type=gl_service.jenis_pembalik("store_credit_redeem"), source_id=redemption_id,
+        field="void_gl_status", raise_on_fail=True)
 
     # 3) Tambahkan kembali saldo ledger (entri reversal +applied).
     entry = None
-    existing_rev = await db.store_credit_ledger.find_one(
-        {"type": "reversal", "ref_type": "redemption_reversal", "ref_id": redemption_id,
-         "status": {"$ne": "void"}}, {"_id": 0})
-    if existing_rev:
-        entry = existing_rev
-    elif applied_total > EPS:
-        entry = await _append(
+    if applied_total > EPS:
+        entry = await _pembalik_sekali(
             customer_id=red["customer_id"], entity_id=red.get("entity_id", ""), kind="reversal",
             amount_signed=applied_total, ref_type="redemption_reversal", ref_id=redemption_id,
             ref_number=red.get("number", ""), note=reason or "Pembatalan pemakaian store credit",
-            actor=actor, je_id=(rev_jes[0]["id"] if rev_jes else ""),
-            customer_name=red.get("customer_name", ""))
+            actor=actor, je_id=balik["journal_entry_id"], customer_name=red.get("customer_name", ""))
 
     # 4) Tandai redemption + entri redeem asal sebagai dibatalkan (audit trail utuh).
     now = now_iso()
@@ -492,51 +622,53 @@ async def reverse_redemption(redemption_id: str, *, reason: str = "",
 
 
 async def reverse_adjust(entry_id: str, *, reason: str = "", actor: Any = None) -> Dict[str, Any]:
-    """Batalkan penyesuaian manual (adjust) store credit: balik GL adjust + entri ledger lawan.
-    Guard: pembatalan tak boleh membuat saldo negatif (mis. saldo sudah dipakai). Idempotent."""
+    """Batalkan penyesuaian manual (adjust) store credit: entri ledger lawan + balik GL adjust.
+    Guard: pembatalan tak boleh membuat saldo negatif (mis. saldo sudah dipakai). Idempotent.
+    G1-F (UANG-01) — di bawah kunci pelanggan; baris pembatalannya ber-id tetap (paling banyak satu)."""
     e = await db.store_credit_ledger.find_one({"id": entry_id}, {"_id": 0})
     if not e:
         raise HTTPException(status_code=404, detail="Entri store credit tidak ditemukan")
     if e.get("type") != "adjust":
         raise HTTPException(status_code=400, detail="Hanya entri penyesuaian (adjust) yang didukung di sini")
+    async with kunci_saldo(e["customer_id"], "store_credit_adjust_reverse", actor):
+        return await _reverse_adjust_locked(entry_id, reason, actor)
+
+
+async def _reverse_adjust_locked(entry_id: str, reason: str, actor: Any) -> Dict[str, Any]:
+    e = await db.store_credit_ledger.find_one({"id": entry_id}, {"_id": 0}) or {}   # dibaca lagi di bawah kunci
     if e.get("status") == "void" or e.get("reversed"):
         return safe_doc(e)   # idempotent
+    if e.get("gl_status") in ("pending", "failed"):
+        raise HTTPException(status_code=409, detail="Jurnal penyesuaian ini belum terbit. Selesaikan dulu di Posting "
+                                                    "Gagal, lalu batalkan penyesuaiannya.")
+    from services.book_date import periksa_periode_dokumen_409
+    await periksa_periode_dokumen_409(e.get("entity_id", ""), None, jenis="saldo kredit pelanggan")
 
     amt = round(float(e.get("amount", 0) or 0), 2)      # bertanda
     customer_id = e["customer_id"]
     entity_id = e.get("entity_id", "")
-    # Guard saldo: setelah balik (−amt) saldo tak boleh < 0.
-    cur = await balance(customer_id, entity_id)
-    if round(cur - amt, 2) < -EPS:
-        raise HTTPException(
-            status_code=400,
-            detail=(f"Tidak bisa membatalkan penyesuaian — saldo akan negatif "
-                    f"(tersedia {rupiah(cur)}, perlu {rupiah(amt)}). Kemungkinan saldo sudah dipakai."))
-
-    adjust_id = e.get("ref_id", "")
-    rev_jes = await gl_service.reverse_document(
-        "store_credit_adjust", adjust_id, reason=reason or "Pembatalan penyesuaian store credit",
-        actor_name=_actor_name(actor)) if adjust_id else []
-
-    rev_entry = None
-    existing_rev = await db.store_credit_ledger.find_one(
-        {"type": "reversal", "ref_type": "adjust_reversal", "ref_id": entry_id,
-         "status": {"$ne": "void"}}, {"_id": 0})
-    if existing_rev:
-        rev_entry = existing_rev
-    else:
+    rev_entry = await db.store_credit_ledger.find_one(
+        {"type": "reversal", "ref_type": "adjust_reversal", "ref_id": entry_id, "status": {"$ne": "void"}}, {"_id": 0})
+    if not rev_entry:
+        # Guard saldo: setelah balik (−amt) saldo tak boleh < 0.
+        cur = await balance(customer_id, entity_id)
+        if round(cur - amt, 2) < -EPS:
+            raise HTTPException(
+                status_code=400,
+                detail=(f"Tidak bisa membatalkan penyesuaian — saldo akan negatif "
+                        f"(tersedia {rupiah(cur)}, perlu {rupiah(amt)}). Kemungkinan saldo sudah dipakai."))
         rev_entry = await _append(
             customer_id=customer_id, entity_id=entity_id, kind="reversal", amount_signed=-amt,
             ref_type="adjust_reversal", ref_id=entry_id, ref_number=e.get("ref_number", ""),
             note=reason or "Pembatalan penyesuaian store credit", actor=actor,
-            je_id=(rev_jes[0]["id"] if rev_jes else ""), customer_name=e.get("customer_name", ""))
-
+            customer_name=e.get("customer_name", ""), sekali=True, gl_status="pending")
+    await _jurnal_penyesuaian(rev_entry)
     now = now_iso()
     await db.store_credit_ledger.update_one(
         {"id": entry_id},
         {"$set": {"reversed": True, "reversed_at": now, "reversal_reason": reason,
-                  "reversal_entry_id": (rev_entry or {}).get("id", ""), "updated_at": now}})
-    return safe_doc(rev_entry or e)
+                  "reversal_entry_id": rev_entry.get("id", ""), "updated_at": now}})
+    return safe_doc(await db.store_credit_ledger.find_one({"id": rev_entry["id"]}, {"_id": 0}) or rev_entry)
 
 
 async def void_issue_entry(*, return_id: str, reason: str = "", actor: Any = None) -> int:

@@ -49,10 +49,6 @@
    "pemilik": "belum ada",
    "alasan": "bahan sample"
   },
-  "post_store_credit_adjust": {
-   "pemilik": "belum ada",
-   "alasan": "penyesuaian saldo kredit pelanggan"
-  },
   "post_store_credit_redemption": {
    "pemilik": "belum ada",
    "alasan": "pemakaian saldo kredit pelanggan"
@@ -323,27 +319,6 @@
   {
    "lokasi": "services/store_credit_service.py:_redeem_locked",
    "fungsi_gl": "post_store_credit_redemption",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "saldo kredit pelanggan"
-  },
-  {
-   "lokasi": "services/store_credit_service.py:adjust",
-   "fungsi_gl": "post_store_credit_adjust",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "saldo kredit pelanggan"
-  },
-  {
-   "lokasi": "services/store_credit_service.py:reverse_adjust",
-   "fungsi_gl": "reverse_document",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "saldo kredit pelanggan"
-  },
-  {
-   "lokasi": "services/store_credit_service.py:reverse_redemption",
-   "fungsi_gl": "reverse_document",
    "jumlah": 1,
    "pemilik": "belum ada",
    "alasan": "saldo kredit pelanggan"
