@@ -8,11 +8,12 @@ import { Row } from "./CheckoutItemCard";
 import CreditOverrideRequest from "./CreditOverrideRequest";
 import CreditGateBox from "./CreditGateBox";   // CR-T3 — hasil satu mesin gerbang kredit
 import CheckoutNonPpn from "./CheckoutNonPpn";
+import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 
 export default function CheckoutStep3({
   fulfillmentMethod, setFulfillmentMethod, pickupDate, setPickupDate,
   deliveryDate, setDeliveryDate,
-  selectedCustomer, addresses, selectedAddress, p, cart, pricedCart, paymentTerm,
+  selectedCustomer, selectedAddress, setSelectedAddress, setSelectedCustomer, p, cart, pricedCart, paymentTerm,
   needsTaxInvoice, setNeedsTaxInvoice, credit, creditBlocked, spReq = {}, requestedGrand = null,
   hasBackorderLine, allowBackorder, requiresLotConfirmation, mixedLotLines, sampleCount = 0,
   sampleMode = false, sampleBilling = "", termInfo = null, nonPpn = null, entityId = "", onRecheckCredit = null,
@@ -54,12 +55,9 @@ export default function CheckoutStep3({
         <div className="rounded-md border border-[#EFF0F2] bg-white p-3">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Kirim ke</p>
           <p className="text-[13px] font-semibold">{selectedCustomer?.name}</p>
-          {(() => { const a = addresses.find((x) => x.id === selectedAddress) || {}; return (
-            <div data-testid="checkout-review-address" className="text-[11.5px] text-[#6B6B73]">
-              <p className="font-semibold text-[#3C3C43]">{a.label || "—"}{a.recipient_name ? ` · ${a.recipient_name}` : ""}</p>
-              <p className="leading-snug">{a.address || "Alamat belum diisi"}{a.city ? `, ${a.city}` : ""}</p>
-              {a.phone && <p>{a.phone}</p>}
-            </div>); })()}
+          {/* G2-A — alamat dipilih, ditambah, atau dilengkapi di sini; ambil sendiri tidak memintanya. */}
+          <PilihAlamatKirim customer={selectedCustomer} value={selectedAddress} onChange={setSelectedAddress}
+            onCustomer={setSelectedCustomer} testId="checkout-alamat" />
           <div className="mt-2.5 border-t border-[#F2F3F5] pt-2.5">
             <label className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Tanggal Pengiriman (opsional)</label>
             {sampleMode && (
