@@ -427,6 +427,10 @@ STATIK=(
   # `== / != "admin"`; audit 06 §6 Fase 0). Self-test menyisipkan dua gerbang nama peran → wajib memerah.
   "guard:role_gate_api SELF-TEST (bukti-merah sisipan role_in/== admin)|python scripts/guardrails/verify_role_gate_api.py --self-test"
   "guard:role_gate_api (INV-ROLE-03, wewenang backend dari izin)|python scripts/guardrails/verify_role_gate_api.py"
+  # G1-E — INV-SCOPE-02: pintu yang mengambil dokumen terdaftar wajib memeriksa badan usaha & pemiliknya lewat
+  # `services/owner_scope` (atau pagar cakupan lain). Ratchet per berkas: garis dasar hanya boleh menyusut.
+  "guard:doc_fence SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_doc_fence.py --self-test"
+  "guard:doc_fence (INV-SCOPE-02, dokumen lewat pagar PT & pemilik)|python scripts/guardrails/verify_doc_fence.py"
   # PR-T5 — INV-PERM-01: tiap pasangan izin di katalog diperiksa server (literal, katalog persetujuan, atau daftar
   # "diperiksa dinamis" bertanda berkas pemeriksanya); tiap sumber daya tepat satu modul & berlabel; tiap aksi berlabel.
   "guard:permission_checked SELF-TEST (bukti-merah sisipan izin tanpa pemeriksa)|python scripts/guardrails/verify_permission_checked.py --self-test"
