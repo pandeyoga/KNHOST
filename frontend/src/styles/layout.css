@@ -1,11 +1,4 @@
-.app-shell {
-  min-height: 100vh;
-  background:
-    radial-gradient(circle at 4% -2%, rgba(0, 122, 255, 0.10), transparent 38%),
-    radial-gradient(circle at 96% 4%, rgba(52, 199, 89, 0.08), transparent 32%),
-    linear-gradient(180deg, #F7F8FB 0%, #EEF1F6 100%);
-  color: var(--ios-text);
-}
+.app-shell { min-height: 100vh; background: var(--kn-surface); color: var(--kn-text); }
 
 /* === LAYOUT === */
 .layout-grid {
@@ -19,9 +12,8 @@
   position: sticky;
   top: 0;
   height: 100vh;
-  background: rgba(255,255,255,0.86);
-  backdrop-filter: blur(20px) saturate(160%);
-  border-right: 1px solid var(--line);
+  background: var(--kn-side);
+  border-right: 1px solid var(--kn-divider);
   display: flex;
   flex-direction: column;
   z-index: 30;
@@ -46,75 +38,37 @@
   display: none;
 }
 
-.sidebar-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
-  min-height: var(--topbar-h);
-}
+.sidebar-brand { display: flex; align-items: center; gap: 10px; min-height: var(--topbar-h); padding: 10px 14px; }
 .sidebar-brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: #0B0B0F;
-  color: #fff;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
+  display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 8px; background: var(--kn-action); color: #fff;
 }
-.sidebar-brand-text { display: grid; line-height: 1.1; }
-.sidebar-brand-text .t1 { font-size: 13px; font-weight: 700; }
-.sidebar-brand-text .t2 { font-size: 10.5px; color: var(--ios-muted-2); font-weight: 500; }
+.sidebar-brand-text .t1 { font-size: 14px; line-height: 20px; font-weight: 700; }
 
-.sidebar-nav {
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  overflow-y: auto;
+.sidebar-nav { display: flex; flex: 1; flex-direction: column; gap: 2px; min-height: 0; padding: 0 8px 12px; overflow-y: auto; overscroll-behavior: contain; }
+.sidebar-cari {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-shrink: 0; width: 100%; min-height: var(--control-h);
+  margin-bottom: 8px; padding: 0 10px; border: 1px solid var(--kn-button-border); border-radius: var(--r-md); background: #fff;
+  color: var(--kn-text-2); font-size: 13px; line-height: 18px; text-align: left; cursor: pointer;
 }
-.sidebar-nav-group-label {
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ios-muted-2);
-  padding: 12px 10px 6px;
-}
+.sidebar-cari:hover { border-color: var(--kn-action); }
+/* Label bagian ("Kerja saya", "Modul") */
+.sidebar-zone { flex-shrink: 0; margin: 12px 0 2px; padding: 0 10px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--kn-text-2); }
 
 /* \u2500\u2500\u2500 GROUPED NAVIGATION (KN_14 IA) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
-.sidebar-group {
-  margin-bottom: 1px;
+.sidebar-group { flex-shrink: 0; margin-bottom: 1px; }
+.sidebar-group-header, .sidebar-item {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--r-md);
+  background: transparent; color: var(--kn-text); font-size: 13px; line-height: 18px; font-weight: 500; text-align: left; cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
 }
-
-.sidebar-group-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 10px;
-  border: 0;
-  background: transparent;
-  /* M2 (pemilik 16 Nov) — menu yang punya sub-menu ditebalkan & lebih gelap supaya beda dari label bagian
-     (KERJA SAYA, MODUL) yang tetap abu-abu. */
-  color: var(--kn-text);
-  font-size: 11.5px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  cursor: pointer;
-  border-radius: var(--r-md);
-  transition: background 120ms, color 120ms;
-  text-align: left;
-}
-.sidebar-group-header:hover { background: rgba(0,0,0,0.04); color: var(--kn-text); }
-.sidebar-group-header.has-active { color: var(--ios-blue-strong); }
-.sidebar-group-header .group-icon { flex-shrink: 0; opacity: 1; }
-.sidebar-group-header .group-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sidebar-group-header .chevron { flex-shrink: 0; opacity: 0.6; }
+.sidebar-group-header:hover, .sidebar-item:hover { background: rgba(0, 0, 0, .05); }
+.sidebar-group-header.has-active { font-weight: 700; }
+.sidebar-group-header .group-icon, .sidebar-item > svg { flex-shrink: 0; color: var(--kn-neutral); }
+.sidebar-group-header .group-label { flex: 1; }
+.sidebar-group-header .chevron { flex-shrink: 0; color: var(--kn-text-2); }
+/* Menu yang sedang dibuka: biru lembut + tulisan biru tebal; satu-satunya yang berwarna di bilah sisi. */
+.sidebar-item.active, .sidebar-item.active:hover { background: var(--kn-action-soft); color: var(--kn-action); font-weight: 700; }
+.sidebar-item.active > svg { color: var(--kn-action); }
 
 /* EPIC 0 — Grup "Segera Hadir": pemisah visual + header muted (fitur belum live) */
 .sidebar-group.coming-soon-group {
@@ -159,66 +113,24 @@
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* Sub-items (inside groups) */
-.sidebar-sub-item {
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 6px 10px 6px 12px;
-  gap: 9px;
-  position: relative;
-}
-.sidebar-sub-item::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 2px;
-  height: 60%;
-  background: var(--line);
-  border-radius: 1px;
-}
-.sidebar-sub-item.active::before { background: var(--ios-blue); }
-.sidebar-sub-item.active { background: rgba(0,122,255,0.10); color: var(--ios-blue-strong); box-shadow: none; font-weight: 600; }
-.sidebar-sub-item.active:hover { background: rgba(0,122,255,0.14); }
+/* Sub-menu: menjorok sejajar tulisan induknya. */
+.sidebar-sub-item { padding-left: 34px; min-height: 32px; }
+.sidebar-sub-item > svg:first-child { display: none; }
 
 /* Coming Soon badge inline */
 .sidebar-sub-item.coming-soon { opacity: 0.55; }
 .sidebar-sub-item.coming-soon:hover { opacity: 0.8; background: rgba(0,0,0,0.03); color: inherit; }
-.cs-badge-inline {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 5px;
-  border-radius: 10px;
-  background: rgba(142,142,147,0.15);
-  color: var(--ios-muted-2);
-  font-size: 9px;
-  flex-shrink: 0;
+.cs-badge-inline { display: inline-flex; flex-shrink: 0; align-items: center; color: var(--kn-text-2); }
+.fav-star { display: inline-flex; flex-shrink: 0; margin-left: auto; padding: 4px; color: var(--kn-text-2); opacity: 0; }
+.fav-star[data-aktif], .sidebar-item:hover .fav-star, .sidebar-item:focus-visible .fav-star { opacity: 1; }
+.fav-star[data-aktif] { color: var(--kn-warning-text); }
+/* Angka yang menunggu dikerjakan (menu & tab HP). */
+.kn-count {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px;
+  border-radius: 999px; background: var(--kn-danger); color: #fff; font-size: 12px; line-height: 16px; font-weight: 700;
 }
 
 
-.sidebar-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
-  border-radius: var(--r-md);
-  border: 0;
-  background: transparent;
-  color: #2A2A30;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-  transition: background 140ms ease, color 140ms ease;
-  width: 100%;
-}
-.sidebar-item:hover { background: rgba(0,122,255,0.06); color: var(--ios-blue-strong); }
-.sidebar-item.active {
-  background: var(--ios-blue);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.20);
-}
 .sidebar-item .label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Fase 3 · P1 (L-05) — label menu/grup panjang ("Uang Muka Pelanggan", "AKUNTANSI & PAJAK") dulu terpotong di satu
    baris ("Uang Muka Pelan…"). Istilahnya TIDAK diubah (K-13): label boleh 2 baris, lebih dari itu dipotong + tooltip
@@ -231,33 +143,24 @@
 }
 /* Fase 3 · P1 (L-05) — sub-judul di dalam grup (`{ type: "heading" }` di navStructure), mis. "Kebijakan per Domain". */
 .sidebar-subheading {
-  margin: 6px 0 2px; padding: 0 10px 0 12px;
-  font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
-  color: #9A9BA3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin: 6px 0 2px; padding: 0 10px 0 34px;
+  font-size: 12px; line-height: 16px; font-weight: 500;
+  color: var(--kn-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .sidebar-group-items > .sidebar-subheading:first-child { margin-top: 2px; }
 
-.sidebar-footer {
-  padding: 10px;
-  border-top: 1px solid var(--line);
-  display: grid;
-  gap: 6px;
+/* Akun di kaki bilah sisi: nama, peran, tombol keluar. */
+.sidebar-footer { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--kn-divider); }
+.user-chip { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; }
+.user-chip .avatar {
+  display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; background: var(--kn-action-soft);
+  color: var(--kn-action); font-size: 12px; font-weight: 700;
 }
-.user-chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--r-md);
-  background: rgba(0,0,0,0.04);
-}
-.user-chip .avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--ios-blue); color: #fff; display: grid; place-items: center; font-size: 11px; font-weight: 800; flex-shrink: 0; }
-.user-chip .user-text { display: grid; line-height: 1.15; min-width: 0; }
-.user-chip .name { font-size: 12px; font-weight: 700; }
-.user-chip .role { font-size: 10.5px; color: var(--ios-muted-2); text-transform: capitalize; }
+.user-chip .user-text { display: grid; min-width: 0; }
+.user-chip .name { overflow: hidden; font-size: 13px; line-height: 18px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.user-chip .role { overflow: hidden; font-size: 12px; line-height: 16px; color: var(--kn-text-2); text-overflow: ellipsis; white-space: nowrap; }
 
 .layout-grid.collapsed .sidebar-brand-text,
-.layout-grid.collapsed .sidebar-nav-group-label,
 .layout-grid.collapsed .sidebar-item .label,
 .layout-grid.collapsed .user-chip .user-text { display: none; }
 .layout-grid.collapsed .sidebar-item { justify-content: center; padding: 8px; }
@@ -295,42 +198,22 @@
   min-width: 0;
 }
 
-/* === TOPBAR (slim page header) === */
+/* === BILAH ATAS === jejak menu kecil + judul di kiri; pemilih PT, bantuan, lonceng di kanan. Judul boleh dua baris, tidak dipotong. */
 .topbar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  background: rgba(255,255,255,0.86);
-  backdrop-filter: blur(20px) saturate(160%);
-  border-bottom: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 18px;
-  min-height: var(--topbar-h);
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; min-height: var(--topbar-h); padding: 6px 20px;
+  border-bottom: 1px solid var(--kn-divider); background: var(--kn-surface);
 }
-.topbar .title-block { display: grid; line-height: 1.15; min-width: 0; flex: 1; }
-.topbar .kicker { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ios-blue-strong); }
-/* FASE E-3 — badan usaha aktif di breadcrumb: warna berbeda supaya terbaca
-   sebagai KONTEKS DATA, bukan bagian nama halaman. */
-.topbar .kicker-scope { color: var(--ios-muted); }
-/* EPIC 0 — breadcrumb eksplisit (Beranda › kicker) */
-.topbar .breadcrumb { display: flex; align-items: center; gap: 6px; line-height: 1; min-width: 0; }
-/* Fase 3 · P1 (L-05) — jejak menu grup › menu › tab; panjang → dipotong (judul lengkap di tooltip). */
-.topbar .breadcrumb .crumb-trail { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.topbar .breadcrumb .crumb { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.topbar .breadcrumb .crumb:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.topbar .breadcrumb .crumb-root,
-.topbar .breadcrumb > .crumb-sep,
-.topbar .breadcrumb .kicker-scope { flex-shrink: 0; white-space: nowrap; }
-.topbar .breadcrumb .crumb-root { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-soft, #8A8B92); }
-.topbar .breadcrumb .crumb-sep { font-size: 12px; color: var(--text-soft, #B0B1B8); }
-.topbar h1.page-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar .title-block { display: grid; flex: 1 1 0; min-width: 0; }
+.topbar .breadcrumb { min-width: 0; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
+.topbar .crumb-trail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .crumb-sep { padding: 0 6px; }
+.topbar h1.page-title { margin: 0; font-size: 20px; line-height: 26px; font-weight: 700; color: var(--kn-text); overflow-wrap: anywhere; }
 .topbar .topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.topbar .menu-toggle { display: inline-flex; }
+.topbar-notice { margin: 8px 20px 0; }
 @media (max-width: 900px) {
-  .topbar .menu-toggle { display: inline-flex; }
-  .topbar { padding: 0 12px; }
+  .topbar { padding: 6px 12px; }
+  .topbar h1.page-title { font-size: 16px; line-height: 22px; }
+  .topbar-notice { margin: 8px 12px 0; }
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────

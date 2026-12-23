@@ -1,6 +1,6 @@
 import { withZones } from "../config/navigationConfig";
-import { useState, useEffect } from "react";
-import { ChevronDown, ChevronRight, Clock, Layers3, LogOut, Menu, RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { ChevronDown, ChevronRight, Clock, Layers3, LogOut, Menu, Search, Star, X } from "lucide-react";
 import { roleLabel, canCurrent } from "../config/roles";
 import axios, { API } from "../services/apiClient";
 import LiveStatusDot from "./LiveStatusDot";
@@ -26,21 +26,18 @@ function usePostingFailureCount(role) {
   return allowed ? n : 0;
 }
 
-const CountBadge = ({ n, testId }) => (n > 0 ? (
-  <span data-testid={testId} title={`${n} dokumen jurnal gagal`}
-    style={{ marginLeft: "auto", minWidth: 18, height: 18, padding: "0 5px", borderRadius: 9, background: "#C2410C",
-             color: "#fff", fontSize: 10, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-    {n > 99 ? "99+" : n}</span>) : null);
+const CountBadge = ({ n, testId }) => (n > 0
+  ? <span data-testid={testId} title={`${n} dokumen jurnal gagal`} className="kn-count">{n > 99 ? "99+" : n}</span> : null);
 
 export function StatusPill({ status, testId }) {
   return <span data-testid={testId} className={`status-pill status-${String(status || "").toLowerCase()}`}>{String(status || "-").replaceAll("_", " ")}</span>;
 }
 
-export function MetricCard({ icon: Icon, label, value, tone, testId, onClick, hint }) {
+export function MetricCard({ icon: Icon, label, value, testId, onClick, hint }) {
   return (
     <button type="button" data-testid={testId} className="metric-card" onClick={onClick}>
-      <div className="metric-icon" style={{ background: tone }}>
-        <Icon size={18} data-testid={`${testId}-icon`} />
+      <div className="metric-icon">
+        <Icon size={15} data-testid={`${testId}-icon`} />
       </div>
       <div className="metric-body">
         <span className="metric-label" data-testid={`${testId}-label`}>{label}</span>
@@ -93,6 +90,20 @@ export function Sidebar({ groups = [], activeNavId, activeView, onSelect, user, 
     }
   }, [activeGroupId]); // eslint-disable-line
 
+  // Audit UI Des 2026 (144 dari 182 layar) — menu aktif berada di luar pandangan bilah sisi. Digulirkan ke tengah setiap kali
+  // menu aktif berganti atau daftarnya selesai dimuat; hanya bilah sisinya yang bergulir (halaman tidak melompat).
+  const navRef = useRef(null);
+  const activeOpen = !activeGroupId || expanded.has(activeGroupId);
+  useEffect(() => {
+    const nav = navRef.current;
+    const el = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !el) return;
+    const atas = el.getBoundingClientRect().top - nav.getBoundingClientRect().top;
+    if (atas < 0 || atas + el.offsetHeight > nav.clientHeight) {
+      nav.scrollTop += atas - (nav.clientHeight - el.offsetHeight) / 2;
+    }
+  }, [activeNavId, activeView, activeOpen, groups.length, open]);
+
   const toggleGroup = (groupId) => {
     setExpanded(prev => {
       const next = new Set(prev);
@@ -139,9 +150,9 @@ export function Sidebar({ groups = [], activeNavId, activeView, onSelect, user, 
       title={favs.includes(id) ? "Hapus dari favorit" : "Pin ke favorit"}
       onClick={(e) => { e.stopPropagation(); toggleFav(id); }}
       className="fav-star"
-      style={{ marginLeft: "auto", display: "inline-flex", opacity: favs.includes(id) ? 1 : 0.25, color: favs.includes(id) ? "#F5A623" : "inherit" }}
+      data-aktif={favs.includes(id) || undefined}
     >
-      <Star size={11} fill={favs.includes(id) ? "#F5A623" : "none"} />
+      <Star size={12} fill={favs.includes(id) ? "currentColor" : "none"} />
     </span>
   );
 
@@ -154,23 +165,21 @@ export function Sidebar({ groups = [], activeNavId, activeView, onSelect, user, 
           <div data-testid="brand-mark" className="sidebar-brand-mark"><Layers3 size={16} /></div>
           <div className="sidebar-brand-text">
             <span data-testid="app-brand" className="t1">Kain Nusantara</span>
-            <span data-testid="app-subtitle" className="t2">ERP · WMS · Sales</span>
-          </div>
+                      </div>
         </div>
 
         {/* Navigation */}
-        <nav data-testid="main-navigation" className="sidebar-nav" aria-label="Main">
+        <nav ref={navRef} data-testid="main-navigation" className="sidebar-nav" aria-label="Menu utama">
           {/* Pencarian cepat (Command Palette Ctrl+K) */}
           <button
             type="button"
             data-testid="open-command-palette"
-            className="sidebar-item"
-            style={{ border: "1px dashed rgba(120,120,128,.35)", borderRadius: 8, marginBottom: 6 }}
+            className="sidebar-cari"
+            title="Cari menu (Ctrl+K)"
             onClick={() => window.dispatchEvent(new CustomEvent("kn-open-palette"))}
           >
-            <Search size={14} />
-            <span className="label" style={{ opacity: .75 }}>Cari menu…</span>
-            <span style={{ marginLeft: "auto", fontSize: 10, opacity: .5, letterSpacing: ".04em" }}>Ctrl+K</span>
+            <Search size={14} aria-hidden="true" />
+            <span className="label">Cari menu</span>
           </button>
 
           {/* Favorit (pin) */}
@@ -206,7 +215,7 @@ export function Sidebar({ groups = [], activeNavId, activeView, onSelect, user, 
             if (entry.type === "zone") {
               return (
                 <p key={entry.id} data-testid={`nav-${entry.id}`}
-                   className="sidebar-zone mt-3 mb-1 px-3 text-[9.5px] font-bold uppercase tracking-[0.12em] text-[#9A9BA3] first:mt-0">
+                   className="sidebar-zone">
                   {entry.label}
                 </p>
               );
@@ -297,93 +306,71 @@ export function Sidebar({ groups = [], activeNavId, activeView, onSelect, user, 
           })}
         </nav>
 
-        {/* Footer */}
+        {/* Akun */}
         <div className="sidebar-footer">
           <div className="user-chip" data-testid="user-menu-button">
-            <div className="avatar">{initials}</div>
+            <div className="avatar" aria-hidden="true">{initials}</div>
             <div className="user-text">
               <span className="name">{user?.name || user?.email?.split("@")[0]}</span>
-              {/* FASE E-8 — kartu profil dulu mencetak id peran MENTAH: layar
-                  memamerkan "Sales_admin" (CSS mengapitalkan `sales_admin`).
-                  Label manusia wajib lewat registry peran. */}
+              {/* FASE E-8 — nama peran wajib lewat registry peran (dulu id mentah "Sales_admin"). */}
               <span className="role">{user?.role_label || roleLabel(user?.role)}</span>
             </div>
           </div>
-          <button data-testid="logout-button" className="secondary-button" onClick={onLogout}><LogOut size={14} /> Keluar</button>
+          <button type="button" data-testid="logout-button" className="icon-button" onClick={onLogout} aria-label="Keluar" title="Keluar"><LogOut size={16} /></button>
         </div>
       </aside>
     </>
   );
 }
 
-// Fase 3 · P1 (L-05) — `crumbs` = jejak menu yang SAMA dengan sorotan sidebar (`breadcrumbFor()` di
-// navigationConfig: grup › menu › tab). `kicker` (PAGE_META) hanya cadangan untuk layar di luar menu.
-export function TopBar({ title, kicker, crumbs = [], onToggleSidebar, onSync, syncing, notice, onShowDetail, infoCta, entitySwitcher, notificationCenter, helpMenu, scopeLabel, onAskKn, titleAddon }) {
-  const trail = Array.isArray(crumbs) && crumbs.length ? crumbs : (kicker ? [kicker] : []);
+/**
+ * TopBar — bilah atas sederhana (rancangan Des 2026): jejak menu kecil + judul di kiri; pemilih PT, bantuan, lonceng di kanan.
+ * Cari menu dan akun ada di bilah sisi. Tombol muat ulang dihapus (daftar menyegarkan diri); penanda sambungan hanya tampak
+ * saat putus. `crumbs` = jejak menu yang SAMA dengan sorotan bilah sisi (`breadcrumbFor()`); `kicker` hanya cadangan untuk
+ * layar di luar menu. Pesan sistem (`notice`) = satu baris di bawah bilah, tidak lagi menjepit judul.
+ */
+export function TopBar({ title, kicker, crumbs = [], onToggleSidebar, notice, onCloseNotice, entitySwitcher, notificationCenter, helpMenu, titleAddon }) {
+  const trail = (Array.isArray(crumbs) && crumbs.length ? crumbs : (kicker ? [kicker] : []))
+    .filter((c, i, semua) => !(i === semua.length - 1 && semua.length > 1 && String(c).trim() === String(title || "").trim()));
   return (
-    <header className="topbar no-print" role="banner">
-      <button
-        type="button"
-        data-testid="sidebar-toggle-button"
-        className="icon-button menu-toggle"
-        onClick={onToggleSidebar}
-        aria-label="Toggle navigation"
-      >
-        <Menu size={16} />
-      </button>
-      <div className="title-block">
-        {trail.length > 0 && (
-          <nav className="breadcrumb" data-testid="breadcrumb" aria-label="Breadcrumb" title={["Beranda", ...trail].join(" › ")}>
-            <span className="crumb-root">Beranda</span>
-            <span className="crumb-sep" aria-hidden="true">›</span>
-            <span className="kicker crumb-trail" data-testid="page-kicker">
-              {trail.map((c, i) => (
-                <span key={`${i}-${c}`} className="crumb" data-testid={`page-crumb-${i}`}>
-                  {i > 0 && <span className="crumb-sep" aria-hidden="true">›</span>}{c}
-                </span>
-              ))}
-            </span>
-            {/* FASE E-3 — judul layar menyebut badan usaha yang sedang dilihat,
-                supaya angka di layar tidak pernah dibaca untuk badan usaha yang salah. */}
-            {scopeLabel && (
-              <>
-                <span className="crumb-sep" aria-hidden="true">›</span>
-                <span className="kicker kicker-scope" data-testid="page-scope-label">{scopeLabel}</span>
-              </>
-            )}
-          </nav>
-        )}
-        {/* Meja gelombang 1 (§5.1) — `titleAddon` = ikon ? halaman (`PageHelpButton`) sebaris dengan judul. */}
-        <div className="flex min-w-0 items-center gap-1.5">
-          <h1 data-testid="page-title" className="page-title">{title}</h1>
-          {titleAddon}
+    <>
+      <header className="topbar no-print" role="banner">
+        <button type="button" data-testid="sidebar-toggle-button" className="icon-button menu-toggle" onClick={onToggleSidebar}
+          aria-label="Buka atau tutup menu" title="Buka atau tutup menu"><Menu size={16} /></button>
+        <div className="title-block">
+          {trail.length > 0 && (
+            <nav className="breadcrumb" data-testid="breadcrumb" aria-label="Jejak menu">
+              <span className="crumb-trail" data-testid="page-kicker">
+                {trail.map((c, i) => (
+                  <span key={`${i}-${c}`} className="crumb" data-testid={`page-crumb-${i}`}>
+                    {i > 0 && <span className="crumb-sep" aria-hidden="true">›</span>}{c}
+                  </span>
+                ))}
+              </span>
+            </nav>
+          )}
+          {/* Meja gelombang 1 (§5.1) — `titleAddon` = ikon ? halaman (`PageHelpButton`) sebaris dengan judul. */}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h1 data-testid="page-title" className="page-title">{title}</h1>
+            {titleAddon}
+          </div>
         </div>
-      </div>
-      {entitySwitcher && <div className="topbar-entity">{entitySwitcher}</div>}
+        <div className="topbar-actions">
+          {entitySwitcher && <div className="topbar-entity">{entitySwitcher}</div>}
+          {helpMenu}
+          <LiveStatusDot />
+          {notificationCenter}
+        </div>
+      </header>
       {notice && (
-        <div data-testid="system-notice" className="info-ribbon desktop-only">
-          <Sparkles size={13} className="ribbon-icon" />
+        <div data-testid="system-notice" className="notice-bar info topbar-notice no-print" role="status">
           <span data-testid="system-notice-text">{notice}</span>
-          {infoCta && (
-            <button data-testid="system-notice-cta" className="nav-button ribbon-cta" onClick={infoCta.onClick}>{infoCta.label}</button>
+          {onCloseNotice && (
+            <button type="button" data-testid="system-notice-cta" onClick={onCloseNotice} aria-label="Tutup pesan"><X size={14} /></button>
           )}
         </div>
       )}
-      <div className="topbar-actions">
-        {onAskKn && (
-          <button data-testid="topbar-tanya-kn-button" className="icon-button" onClick={onAskKn} aria-label="Tanya KN" title="Tanya KN — asisten analitik">
-            <Sparkles size={14} />
-          </button>
-        )}
-        <LiveStatusDot />{/* DS-T8 — penanda "Langsung" / "Menyambung ulang…" di samping lonceng */}
-        {notificationCenter}
-        {/* 14 Nov 2026 — "Bantuan & Panduan" di topbar (layar > 768 px), bukan melayang di atas isi (TourMenu). */}
-        {helpMenu}
-        <button data-testid="refresh-data-button" className="icon-button" onClick={onSync} aria-label="Sync data" title="Sync">
-          <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
-        </button>
-      </div>
-    </header>
+    </>
   );
 }
 

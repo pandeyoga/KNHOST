@@ -19,66 +19,39 @@
 .entity-badge-group { background: #EEF0F3; color: #4B5563; }
 .entity-badge-group svg { opacity: 0.8; }
 
+/* Pemilih PT (dan gudang) di bilah atas — satu tombol, satu daftar. */
 .entity-switcher { position: relative; }
 .entity-switcher-trigger {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 34px; padding: 0 10px;
-  border: 1px solid var(--solid-line); border-radius: var(--r-sm);
-  background: #FFFFFF; color: var(--ios-text);
-  font-size: 12.5px; font-weight: 600; cursor: pointer;
-  transition: border-color .15s ease, background .15s ease;
-  max-width: 220px;
+  display: inline-flex; align-items: center; gap: 6px; max-width: 360px; height: var(--control-h); padding: 0 12px;
+  border: 1px solid var(--kn-button-border); border-radius: var(--r-md); background: #fff; color: var(--kn-text);
+  font-size: 13px; line-height: 18px; font-weight: 700; cursor: pointer;
 }
-.entity-switcher-trigger:hover { border-color: var(--ios-blue); background: #F7F8FA; }
-.entity-switcher-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.entity-switcher-role { white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--ios-blue, #0058CC); opacity: 0.85; }
-/* Pemisah visual antara nama badan usaha dan peran. Sengaja DI LUAR
-   `entity-switcher-role` supaya label peran terbaca bersih ("Finance",
-   bukan "· Finance") oleh pembaca layar maupun agen uji. */
-.entity-switcher-sep { white-space: nowrap; font-size: 12px; font-weight: 600; color: #9A9BA3; }
+.entity-switcher-trigger:hover { background: var(--kn-side); }
+.entity-switcher-label, .entity-switcher-lokasi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entity-switcher-label { flex-shrink: 0; max-width: 200px; }
+.entity-switcher-lokasi { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; color: var(--kn-text-2); }
 .entity-switcher-menu {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
-  min-width: 240px; max-width: 320px; padding: 6px;
-  background: #FFFFFF; border: 1px solid var(--solid-line);
-  border-radius: var(--r-md); box-shadow: var(--shadow-3);
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; min-width: 260px; max-width: min(360px, calc(100vw - 24px)); max-height: min(70vh, 520px);
+  padding: 6px; overflow-y: auto; border: 1px solid var(--kn-divider); border-radius: var(--r-lg); background: #fff; box-shadow: var(--kn-shadow-pop);
 }
 .entity-switcher-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-sm);
-  background: #FFFFFF; color: var(--ios-text); font-size: 12.5px; font-weight: 600;
-  text-align: left; cursor: pointer;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0;
+  border-radius: var(--r-md); background: #fff; color: var(--kn-text); font-size: 13px; line-height: 18px; font-weight: 500; text-align: left; cursor: pointer;
 }
-.entity-switcher-item:hover { background: var(--ios-blue-soft); }
-.entity-switcher-item.active { background: var(--ios-blue-soft); color: var(--ios-blue-strong); }
-.entity-tag {
-  margin-left: 6px; padding: 1px 6px; border-radius: 999px;
-  background: #EEF1F5; color: var(--ios-muted-2);
-  font-size: 12px; font-weight: 700;
-}
-/* FASE E-3 — penanda badan usaha utama (home) & label "hanya lihat". */
-.entity-tag-home {
-  display: inline-flex; align-items: center; gap: 3px;
-  background: #FFF6DC; color: #8A5A00; text-transform: none;
-}
-.entity-tag-ro { background: #FDF0DE; color: #8C4A00; text-transform: none; }
-.entity-switcher-readonly { border-color: #E7C99A; background: #FFFBF3; max-width: 300px; }
-.entity-switcher-readonly:hover { border-color: #C98B27; background: #FFF6E8; }
-.entity-switcher-ro-tag {
-  padding: 1px 6px; border-radius: 999px; background: #FDF0DE; color: #8C4A00;
-  font-size: 12px; font-weight: 700; white-space: nowrap;
-}
+.entity-switcher-item:hover { background: var(--kn-side); }
+.entity-switcher-item.active { background: var(--kn-action-soft); color: var(--kn-action); font-weight: 700; }
+.entity-tag { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--kn-text-2); }
+.entity-tag-home { display: inline-flex; align-items: center; gap: 3px; }
+.entity-switcher-readonly { border-color: var(--kn-warning-text); }
+.entity-switcher-ro-tag { flex-shrink: 0; font-size: 12px; line-height: 16px; font-weight: 700; color: var(--kn-warning-text); white-space: nowrap; }
 .entity-switcher-search {
-  display: flex; align-items: center; gap: 6px;
-  margin: 2px 2px 6px; padding: 6px 8px;
-  border: 1px solid var(--solid-line); border-radius: var(--r-sm); background: #FAFBFC;
+  display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding: 0 10px; min-height: var(--control-h);
+  border: 1px solid var(--kn-field-border); border-radius: var(--r-md); color: var(--kn-text-2);
 }
-.entity-switcher-search input {
-  flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
-  font-size: 12px; font-weight: 600; color: var(--ios-text);
-}
-.entity-switcher-empty {
-  padding: 10px; text-align: center; font-size: 12px; color: var(--ios-muted-2);
-}
+.entity-switcher-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 13px; color: var(--kn-text); }
+.entity-switcher-kepala { margin: 8px 0 2px; padding: 0 10px; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
+.entity-switcher-empty { padding: 6px 10px; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
+@media (max-width: 640px) { .entity-switcher-item { min-height: 44px; font-size: 14px; } }
 
 /* ── Pita mode gabungan "hanya lihat" (FASE E-3 · user story 7) ───────────── */
 .scope-readonly-banner {

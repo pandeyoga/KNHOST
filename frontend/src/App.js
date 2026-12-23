@@ -10,7 +10,7 @@ import useSessionSync from "./hooks/useSessionSync";
 import DetailDrawer from "./components/DetailDrawer";
 import TourMenu from "./components/TourMenu";
 import EntitySwitcher from "./components/EntitySwitcher";
-import LocationScopeBar, { useLocationChoice, showsLocationScope } from "./components/LocationScopeBar";   // FIX-1 (K-B1-01)
+import { useLocationChoice, showsLocationScope } from "./components/LocationScopeBar";   // FIX-1 (K-B1-01)
 import NotificationCenter from "./components/NotificationCenter";
 import { PAGE_META, breadcrumbFor, buildNavGroups, isComingSoonView, isHomeView, resolveActiveNavId, hubForView } from "./config/navigationConfig";
 import CommandPalette from "./components/CommandPalette";
@@ -19,7 +19,6 @@ import useViewDeepLink from "./hooks/useViewDeepLink";
 import { useAppActions } from "./hooks/useAppActions";
 import useLiveAppSlices from "./hooks/useLiveAppSlices";   // DS-T8 — saluran seketika + lonceng ikut sinyal
 import { setActiveEntity } from "./services/apiClient";
-import axios, { API } from "./services/apiClient";
 import GuidedTour from "./components/GuidedTour";
 import AppViewRouter from "./AppViewRouter";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -27,9 +26,8 @@ import PeriodUnlockBanner from "./components/PeriodUnlockBanner";
 import ScopeReadOnlyBanner from "./components/ScopeReadOnlyBanner";
 import ArchivedReadOnlyBanner from "./components/ArchivedReadOnlyBanner";
 import { EntityScopeProvider } from "./context/EntityScopeContext";
-import { PageHelpButton, PageHelpProvider } from "./context/PageHelpContext";   // meja gelombang 1 — ? di samping judul
-import { kirimMuatUlang } from "./utils/refreshSignal";
-import { entityShortById } from "./utils/entityLabel";
+import { PageHelpButton, PageHelpProvider, judulPendek } from "./context/PageHelpContext";   // meja gelombang 1 — ? di samping judul
+import useMuatUlang from "./hooks/useMuatUlang";
 import { isGroupScope } from "./utils/writeScope";
 import PublicVerify from "./features/documents/PublicVerify";
 import { openNotifDocument } from "./features/notifications/notifDocTarget";
@@ -38,7 +36,6 @@ import {
   Archive,
   Clock3,
   PackageCheck,
-  Sparkles,
   Smartphone,
 } from "lucide-react";
 
@@ -197,6 +194,7 @@ function App() {
     approveFromNotification,
   } = actions;
   useLiveAppSlices({ token, actions });
+  const muatUlang = useMuatUlang(loadAll, Boolean(user && token));
 
   // ─── FASE E-4 — alamat untuk setiap layar (`?view=...&tab=...&entity=...`) ───
   // Satu layar sekarang bisa di-bookmark & dibagikan; menyegarkan halaman tidak
@@ -299,7 +297,7 @@ function App() {
       pickEntity={onSelectEntity}
     >
     <div className={`app-shell layout-grid ${sidebarCollapsed ? "sidebar-hidden" : ""}`}>
-      <a className="skip-link" href="#main-content">Skip to content</a>
+      <a className="skip-link" href="#main-content">Langsung ke isi</a>
       {wantMobile && (mobileVisit || activeView === "goods-receipts") && (
         <button type="button" className="m-back-float" onClick={backToMobile} data-testid="mobile-back-to-app"><Smartphone size={14} /> Kembali ke aplikasi HP</button>
       )}
@@ -307,28 +305,28 @@ function App() {
         groups={nav}
         activeNavId={effectiveNavId}
         activeView={activeView}
-        onSelect={handleNavSelect}
+        onSelect={(id, view, ...sisa) => {
+          if (id === effectiveNavId && view === activeView) { setSidebarOpen(false); muatUlang(); }   // menu aktif ditekan lagi = muat ulang
+          else handleNavSelect(id, view, ...sisa);
+        }}
         user={user}
         onLogout={logout}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
-      <PageHelpProvider>
+      <PageHelpProvider judul={pageMeta.title}>
       <div className="app-main">
         <TopBar
-          title={pageMeta.title}
+          title={judulPendek(pageMeta.title)}
           titleAddon={<PageHelpButton />}
           kicker={pageMeta.kicker}
           crumbs={breadcrumbFor(activeView, effectiveNavId, user?.role)}
-          scopeLabel={groupScope ? "Semua Badan Usaha" : entityShortById(archivedActive ? archivedEntities : entities, selectedEntity)}
           onToggleSidebar={handleToggleSidebar}
-          onAskKn={can(user?.permissions, "ai", "view") ? () => handleNavSelect("tanya-kn", "tanya-kn") : null}
-          onSync={() => { loadAll(); kirimMuatUlang(); }}
-          syncing={loading}
           notice={notice}
-          // G0-21 — CTA bilah pesan dulu "Selesaikan"/"Tinjau" yang membuka layar yang SAMA (ambigu); kini "Tutup".
-          infoCta={{ label: "Tutup", onClick: () => setNotice("") }}
-          entitySwitcher={<><EntitySwitcher entities={switcherEntities} archived={canSwitchEntity ? archivedEntities : []} value={selectedEntity} onChange={onSelectEntity} canSwitch={canSwitchEntity} role={user?.role} homeEntityId={entityContext?.home_entity_id || ""} />{showsLocationScope(user) && <LocationScopeBar value={loc.choice} onChange={loc.setChoice} entityKey={selectedEntity} quiet={!can(user?.permissions || {}, "wms", "view")} />}</>}
+          onCloseNotice={() => setNotice("")}
+          entitySwitcher={<EntitySwitcher entities={switcherEntities} archived={canSwitchEntity ? archivedEntities : []} value={selectedEntity}
+            onChange={onSelectEntity} canSwitch={canSwitchEntity} homeEntityId={entityContext?.home_entity_id || ""}
+            lokasi={showsLocationScope(user) ? { value: loc.choice, onChange: loc.setChoice, entityKey: selectedEntity, quiet: !can(user?.permissions || {}, "wms", "view") } : null} />}
           helpMenu={isMobile ? null : helpMenu("topbar")}
           notificationCenter={
             <NotificationCenter
@@ -359,22 +357,11 @@ function App() {
               "Gudang" (jumlah gudang) dihapus dari beranda — stok ada di Stok & ATP, gudang di Operasi Gudang. */}
           <section data-testid="metrics-row" className="grid gap-3 sm:grid-cols-3 no-print">
             {showHomeWidgets && <>
-            <MetricCard testId="metric-products" icon={Archive} label="Produk Aktif" value={data.metrics?.products || 0} tone="rgba(0,122,255,.12)" hint="Buka katalog" onClick={() => showMetricDetail("products")} />
-            <MetricCard testId="metric-reserved" icon={Clock3} label="Jml Dipesan" value={formatUnitTotals(data.metrics?.reserved_by_unit, data.metrics?.reserved_qty)} tone="rgba(175,82,222,.14)" hint="Lihat pesanan" onClick={() => showMetricDetail("reserved")} />
-            <MetricCard testId="metric-orders" icon={PackageCheck} label="Pesanan Aktif" value={data.metrics?.active_orders || 0} tone="rgba(255,149,0,.14)" hint="Lihat pesanan" onClick={() => showMetricDetail("orders")} />
+            <MetricCard testId="metric-products" icon={Archive} label="Produk Aktif" value={data.metrics?.products || 0} hint="Buka katalog" onClick={() => showMetricDetail("products")} />
+            <MetricCard testId="metric-reserved" icon={Clock3} label="Jml Dipesan" value={formatUnitTotals(data.metrics?.reserved_by_unit, data.metrics?.reserved_qty)} hint="Lihat pesanan" onClick={() => showMetricDetail("reserved")} />
+            <MetricCard testId="metric-orders" icon={PackageCheck} label="Pesanan Aktif" value={data.metrics?.active_orders || 0} hint="Lihat pesanan" onClick={() => showMetricDetail("orders")} />
             </>}
           </section>
-
-          {/* UAT 24 Okt (audit UI tahap 2) — G0-09: dulu bilah biru berikon ✨ tampil KOSONG di setiap layar
-              desktop-di-HP. Kini hanya bila ada pesan (sama seperti versi desktop di CoreWidgets). */}
-          {notice && (
-            <div className="md:hidden mt-3">
-              <div data-testid="system-notice-mobile" className="info-ribbon">
-                <Sparkles size={13} className="ribbon-icon" />
-                <span>{notice}</span>
-              </div>
-            </div>
-          )}
 
           <DetailDrawer detail={activeDetail} onClose={() => setActiveDetail(null)} onNavigate={(target) => { navigateTo(target); setActiveDetail(null); }} />
 
