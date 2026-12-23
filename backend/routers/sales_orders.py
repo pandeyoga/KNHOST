@@ -377,6 +377,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         })
     if _pesanan_bs:   # BSK — harga 0 pada Pesanan BS ditolak sebelum nomor diambil
         _bsp.periksa_harga(raw_items, products, await _bsp.nama_pt(entity_id))
+    elif not is_sample_order:   # G1-I (X1-18) — barang tanpa harga jual tidak masuk pesanan
+        from services import harga_pesanan
+        await harga_pesanan.periksa(raw_items, entity_id)
     number = await next_doc_number("sales_orders", "number", "SOS-" if is_sample_order else "SO-", entity_id=entity_id)
     customer_city = address.get("city", customer.get("city", ""))
     # Fase 1B — pricing engine (diskon item/order + PPN, ikut PKP entitas). INVARIAN-SAFE.

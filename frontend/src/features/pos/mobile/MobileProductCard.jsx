@@ -4,6 +4,7 @@ import { blocksOrder, lifecycleLabel } from "../../../utils/lifecycle";
 import { onImageError, productImage } from "../../../utils/productImage";
 import { variantLabel } from "../../../utils/variants";
 import { displaySku, maskedSkuTitle } from "../skuDisplay";
+import { hargaKartu } from "../hargaKartu";
 import StockFigures, { figuresForGroup } from "../../../components/StockFigures";
 
 /** EPIC-VAR — Kartu produk MOBILE (group-aware, kompak). Klik membuka MobileQuickView. */
@@ -21,13 +22,7 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
   const incSo = group.variants.reduce((s, v) => s + Number(v.incoming_so_qty || 0), 0);
   const blockedVariants = group.variants.filter((v) => blocksOrder(v, rndEnforcement));
   const allBlocked = blockedVariants.length > 0 && blockedVariants.length === group.variants.length;
-  // F1b — harga efektif pelanggan (harga langganan/khusus) bila sudah dipilih.
-  const effPrices = group.variants
-    .map((v) => (specialMap[v.id]?.price != null ? Number(specialMap[v.id].price) : null))
-    .filter((v) => v != null && v > 0);
-  const hasEff = effPrices.length === group.variants.length && effPrices.length > 0;
-  const effMin = hasEff ? Math.min(...effPrices) : group.priceMin;
-  const effMax = hasEff ? Math.max(...effPrices) : group.priceMax;
+  const { effMin, effMax, kosong } = hargaKartu(group, specialMap);
   const priceText = group.isMulti && effMin !== effMax
     ? `${formatCurrency(effMin)}+`
     : formatCurrency(effMin);
@@ -55,7 +50,7 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
         <p data-testid={`mobile-product-sku-${rep.id}`} className="truncate text-[10px] font-bold uppercase tracking-wide text-[#0058CC]" title={group.isMulti ? undefined : maskedSkuTitle(rep.sku)}>{group.isMulti ? rep.category : displaySku(rep.sku)}</p>
         <h3 data-testid={`mobile-product-name-${rep.id}`} className="mt-0.5 line-clamp-2 text-[12.5px] font-semibold leading-tight">{group.name}</h3>
         <p className="mt-0.5 line-clamp-1 text-[10.5px] text-[#6B6B73]">{group.isMulti ? `${group.variants.length} ${group.variants.some((v) => v.grade) ? "warna/grade" : "warna"}` : rep.color}</p>
-        <p data-testid={`mobile-product-price-${rep.id}`} className="mt-1.5 text-[14px] font-bold tabular-nums text-[#1C1C1E]">{priceText}<span className="text-[9.5px] font-medium text-[#8E8E93]">/{rep.base_unit || "meter"}</span></p>
+        <p data-testid={`mobile-product-price-${rep.id}`} className="mt-1.5 text-[14px] font-bold tabular-nums text-[#1C1C1E]">{kosong ? <span className="text-fs-12 text-kn-warning-text">{kosong}</span> : <>{priceText}<span className="text-[9.5px] font-medium text-[#8E8E93]">/{rep.base_unit || "meter"}</span></>}</p>
         {/* UAT 24 Okt (P8) + FIX-2 — dua angka (roll lalu panjang), ketuk → rincian. Dulu tiga baris 10 px. */}
         <StockFigures size="lg" className="mt-1" testId={`mobile-product-stock-figures-${rep.id}`} unit={fig.unit}
           local={fig.local} global={fig.global} localLabel={fig.localLabel} globalLabel="Total grup (semua PT)"

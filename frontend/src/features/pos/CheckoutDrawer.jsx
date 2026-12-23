@@ -18,6 +18,7 @@ import TokoPicker from "../crm/picker/TokoPicker";
 import OrderPriceRequestModal from "./OrderPriceRequestModal";
 import { CheckoutItemCard, Row } from "./CheckoutItemCard";
 import { MixedCartNotice } from "./MixedCartNotice";
+import { HargaKosongNotice, barangTanpaHarga } from "./HargaKosongNotice";
 import CheckoutStep3 from "./CheckoutStep3";
 import { gateBlocked } from "./CreditGateBox";
 import CheckoutPaymentDestination from "./CheckoutPaymentDestination";
@@ -276,6 +277,7 @@ export default function CheckoutDrawer({
   const canNext1 = !!selectedCustomer && !!selectedAddress;
   const canNext2 = cart.length > 0 && !mixedCart && !lotPlan.loading && (!sampleMode || !!sampleBilling);
   const billingInvalid = sampleMode && !sampleBilling;
+  const hargaKosong = barangTanpaHarga(cart, linePrices, settings);   // G1-I (X1-18) — server menolak harga Rp0
   const pickupInvalid = fulfillmentMethod === "ambil" && !pickupDate;
   // G2-B putaran 1 (M7) — tanpa izin atur tim, tim terkunci (server memakai tim pelanggan): tidak memblokir checkout
   const teamInvalid = teamRules.can_set_team && !!salesTeamError(salesTeam, teamRules.max_members);
@@ -407,6 +409,7 @@ export default function CheckoutDrawer({
           {step === 2 && (
             <div data-testid="checkout-step-2" className="space-y-2">
               {mixedCart && <MixedCartNotice cart={cart} setCart={setCart} />}
+              <HargaKosongNotice items={hargaKosong} />
               {cart.length === 0 && <p data-testid="checkout-empty" className="rounded-md border border-dashed border-[#E5E5EA] bg-white p-3 text-[12px] text-[#6B6B73]">Keranjang kosong.</p>}
               {sampleMode && cart.length > 0 && (
                 <div data-testid="sample-billing-choice" className="rounded-md border border-[#F3D9A4] bg-[#FFF9EC] p-3">
@@ -519,6 +522,7 @@ export default function CheckoutDrawer({
               Request QC: {qcReq.mode === "full" ? "seluruh roll" : `sampling ${qcPayload(qcReq).qc_sample_pct}%`} — kirim ditahan sampai QC lulus.
             </p>
           )}
+          {step === 3 && <HargaKosongNotice items={hargaKosong} />}
           {step === 3 && (
             <CheckoutStep3
               fulfillmentMethod={fulfillmentMethod} setFulfillmentMethod={setFulfillmentMethod}
@@ -556,8 +560,8 @@ export default function CheckoutDrawer({
                 Lanjut <ChevronRight size={14} />
               </button>
             ) : (
-              <button data-testid="checkout-submit" className={`primary-button ${sampleMode ? "!bg-[#9A5B00] hover:!bg-[#7A4700]" : ""}`} disabled={!canWrite || mixedCart || !selectedCustomer || !selectedAddress || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError} title={priceError ? "Harga pelanggan gagal dimuat — muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>
-                <PackageCheck size={14} /> {!canWrite ? "Pilih Badan Usaha Dulu" : mixedCart ? "Pisahkan Sample & Ecer" : billingInvalid ? "Pilih Gratis/Berbayar" : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin Tidak Diizinkan" : "Kredit Tertahan") : pickupInvalid ? "Pilih Tanggal Ambil" : teamInvalid ? "Perbaiki Tim Sales" : nonPpnInvalid ? "Isi Alasan Tanpa PPN" : deliveryInvalid ? "Tanggal Kirim Tak Valid" : payMethodMissing ? "Pilih Cara Bayar" : requiresLotConfirmation ? "Tinjau Lot & Buat" : sampleMode ? `Buat Pesanan Sample (${sampleBilling === "free" ? "Gratis" : "Berbayar"})` : "Buat Sales Order"}
+              <button data-testid="checkout-submit" className={`primary-button ${sampleMode ? "!bg-[#9A5B00] hover:!bg-[#7A4700]" : ""}`} disabled={!canWrite || mixedCart || hargaKosong.length > 0 || !selectedCustomer || !selectedAddress || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError} title={priceError ? "Harga pelanggan gagal dimuat — muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>
+                <PackageCheck size={14} /> {!canWrite ? "Pilih Badan Usaha Dulu" : mixedCart ? "Pisahkan Sample & Ecer" : hargaKosong.length ? "Harga Belum Ditetapkan" : billingInvalid ? "Pilih Gratis/Berbayar" : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin Tidak Diizinkan" : "Kredit Tertahan") : pickupInvalid ? "Pilih Tanggal Ambil" : teamInvalid ? "Perbaiki Tim Sales" : nonPpnInvalid ? "Isi Alasan Tanpa PPN" : deliveryInvalid ? "Tanggal Kirim Tak Valid" : payMethodMissing ? "Pilih Cara Bayar" : requiresLotConfirmation ? "Tinjau Lot & Buat" : sampleMode ? `Buat Pesanan Sample (${sampleBilling === "free" ? "Gratis" : "Berbayar"})` : "Buat Sales Order"}
               </button>
             )}
           </div>

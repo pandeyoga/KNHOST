@@ -15,6 +15,7 @@ import { PosFeatured, PosRecommended } from "../pos/PosHighlightStrips";   // UA
 import CheckoutDrawer from "../pos/CheckoutDrawer";
 import CreateCustomerModal from "../pos/CreateCustomerModal";
 import PosStartGate, { loadPosCtx, savePosCtx } from "../pos/PosStartGate";
+import { idHargaKatalog } from "../pos/hargaKartu";
 import { useSites } from "../../components/SiteSelect";
 import { LOCATION_SCOPE_KEY } from "../../components/LocationScopeBar";
 import { useCreditStatus } from "./mobile/MobileCustomerBar";
@@ -87,19 +88,8 @@ export function SalesPortal({
   const entityName = entityFullById(entities.length ? entities : (data.entities || []),
                                     selectedEntity);
 
-  // F1b — harga EFEKTIF per pelanggan dalam SATU panggilan (harga khusus → pelanggan →
-  // PT → umum). Dulu: satu panggilan `/price-approvals/effective` per produk (≤40
-  // permintaan) dan harga dasar tetap harga umum, sehingga angka di kartu bisa berbeda
-  // dari angka yang tersimpan di pesanan.
   const catalogEntityId = selectedEntity && selectedEntity !== "all"
     ? selectedEntity : (selectedCustomer?.entity_id || "");
-  const catalogIds = useMemo(() => allProducts.slice(0, 60).map((p) => p.id), [allProducts]);
-  const { priceMap: specialMap } = useEffectivePrices({
-    customerId: selectedCustomer?.id || "",
-    entityId: catalogEntityId,
-    productIds: catalogIds,
-    delay: 450,
-  });
 
   const products = useMemo(() => {
     const q = search.toLowerCase();
@@ -131,6 +121,22 @@ export function SalesPortal({
 
   // Grup SKU → kartu (per template_id). Produk tanpa template = grup tunggal.
   const groups = useMemo(() => groupByTemplate(products), [products]);
+
+  // F1b — harga EFEKTIF per pelanggan dalam SATU panggilan (harga khusus → pelanggan →
+  // PT → umum). Dulu: satu panggilan `/price-approvals/effective` per produk (≤40
+  // permintaan) dan harga dasar tetap harga umum, sehingga angka di kartu bisa berbeda
+  // dari angka yang tersimpan di pesanan.
+  // G1-I (X1-18) — yang diminta: kartu yang sedang TAMPIL + isi keranjang + 60 barang pertama (jalur rekomendasi).
+  // Dulu hanya 60 barang pertama, jadi hasil pencarian di luarnya menampilkan harga umum (atau tanpa harga).
+  const catalogIds = useMemo(() => idHargaKatalog(groups, visibleCount, [
+    ...cart.map((i) => i.product?.id), ...allProducts.slice(0, 60).map((p) => p.id)]),
+  [groups, visibleCount, cart, allProducts]);
+  const { priceMap: specialMap } = useEffectivePrices({
+    customerId: selectedCustomer?.id || "",
+    entityId: catalogEntityId,
+    productIds: catalogIds,
+    delay: 450,
+  });
 
   // Reset pagination ketika filter/pencarian berubah.
   useEffect(() => { setVisibleCount(PAGE_SIZE); }, [search, facets]); // eslint-disable-line

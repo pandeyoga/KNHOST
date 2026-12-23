@@ -664,6 +664,10 @@
    "penjualan",
    "harga"
   ],
+  "sales.boleh_harga_nol": [
+   "penjualan",
+   "harga"
+  ],
   "sales.keep_max_age_days": [
    "penjualan",
    "alur-pesanan"

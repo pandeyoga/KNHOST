@@ -320,6 +320,17 @@ E("sales.allow_order_discount", sensitif_baca=False,  # KF-T1 — dibaca layar s
   consumers=("services/config_service.py:compute_order_pricing", "utils/pricing.js"),
   risk="medium")
 
+# G1-I (X1-18) — keputusan 24 Des 2026: bawaan TIDAK (dulu harga Rp0 lolos tanpa peringatan). Sample tidak terkena.
+E("sales.boleh_harga_nol", sensitif_baca=False,  # dibaca layar checkout semua sales
+  group="penjualan", section="harga", type="bool", default=False,
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Boleh menjual dengan harga nol",
+  help="Bila mati, barang yang belum punya harga jual tidak bisa masuk pesanan; MD mengisi harganya dulu. Pesanan "
+       "Sample tidak terkena aturan ini.",
+  impact="Menyala: pesanan bernilai Rp 0 bisa dibuat dan dikirim, harga pokoknya dibebankan tanpa pendapatan.",
+  example="Mati · kain hasil impor belum diberi harga → pesanan ditolak dengan nama kainnya",
+  consumers=("services/harga_pesanan.py:boleh_harga_nol",), risk="high", requires_reason=True)
+
 E("sales.keep_max_age_days", group="penjualan", section="alur-pesanan", type="int", default=0,
   scopes=("global", "entity"),
   label="Batas hari pesanan menunggu verifikasi",

@@ -232,8 +232,14 @@ async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str,
         cost = 0.0
     unit = prod.get("base_unit", "meter")
     qty = round(float(add["quantity"]), 2)
+    harga = round(float(rp.get("price", prod.get("price", 0)) or 0), 2)
+    if order.get("order_type") != "sample":   # G1-I (X1-18) — sama dengan membuat pesanan
+        from services import harga_pesanan
+        alasan = await harga_pesanan.alasan_tolak([{"product_name": prod.get("name"), "price": harga}], order["entity_id"])
+        if alasan:
+            raise OverrideError(alasan)
     return {"product_id": pid, "sku": prod.get("sku", ""), "product_name": prod.get("name", ""),
-            "quantity": qty, "unit": unit, "price": round(float(rp.get("price", prod.get("price", 0)) or 0), 2),
+            "quantity": qty, "unit": unit, "price": harga,
             "discount_percent": 0, "qty_rolls": None, "price_source": rp.get("source", "global"),
             "price_record_id": rp.get("record_id") or "", "base_unit": unit, "base_quantity": qty,
             "category": prod.get("category", ""), "line_code": str(prod.get("line_code") or "").strip().lower(),
