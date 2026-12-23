@@ -12,11 +12,13 @@ from pydantic import BaseModel, Field
 
 
 class ColorTarget(BaseModel):
-    """Warna yang diminta (dari Pustaka Warna / Pantone)."""
+    """Warna yang diminta (dari Pustaka Warna / Pantone, atau warna bebas yang belum ada di Pustaka — G1-A)."""
     color_id: str = ""
     code: str = ""
     name: str = ""
     hex: str = ""
+    pantone_code: str = ""
+    note: str = ""
 
 
 class DesignRequestCreate(BaseModel):

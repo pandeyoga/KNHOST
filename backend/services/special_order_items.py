@@ -55,6 +55,24 @@ async def _parent_of(item: Dict[str, Any]) -> Dict[str, str]:
     raise ItemError("Item bersumber induk produk wajib memilih induk/produk.")
 
 
+async def rapikan_warna(sumber: Dict[str, Any], types: List[str], di_mana: str) -> Dict[str, Any]:
+    """G1-A — warna yang diminta pada satu item (atau spesifikasi pesanan): warna Pustaka (`color_id`) dan/atau warna bebas
+    (`{name, hex, pantone_code, note}`). Hasil: `color_targets[]` terpotret + `color_id` = warna Pustaka pertama."""
+    from services.color_service import warna_target
+    from services.special_order_brief import baris_warna
+    out: List[Dict[str, Any]] = []
+    for r in baris_warna(sumber):
+        try:
+            w = await warna_target(r)
+        except ValueError as exc:
+            raise ItemError(f"{di_mana}: {exc}") from exc
+        if w and w not in out:
+            out.append(w)
+    if "labdip" in types and len(out) > 1:
+        raise ItemError(f"{di_mana}: labdip hanya untuk satu warna — tambahkan item lain untuk warna berikutnya.")
+    return {"color_targets": out, "color_id": next((w["color_id"] for w in out if w["color_id"]), "")}
+
+
 CLIENT_SOURCES = ("parent_product", "approved_artwork", "customer_reference")
 
 
@@ -77,7 +95,7 @@ async def build_items(raw: List[Dict[str, Any]], entity_id: str, customer_id: st
             "id": new_id("soi"), "line_no": i, "source_type": st, "source_type_label": SOURCE_TYPES[st],
             "description": (r.get("description") or "").strip() or f"Item {i}",
             "request_types": types, "quantity": qty, "unit": r.get("unit") or "meter",
-            "target_price": float(r.get("target_price") or 0), "color_id": r.get("color_id") or "",
+            "target_price": float(r.get("target_price") or 0), **await rapikan_warna(r, types, f"Item {i}"),
             "notes": (r.get("notes") or "").strip(), "source_product_id": "", "source_template_id": "",
             "source_design_id": "", "source_design_code": "", "source_label": "",
             "design_request_id": "", "sample_ids": [],

@@ -183,6 +183,38 @@ async def _pantone(raw: Any) -> str:
         raise ValueError(str(exc)) from exc
 
 
+async def warna_target(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Potret satu warna yang DIMINTA — satu pintu untuk pesanan khusus, permintaan desain, dan R&D (G1-A).
+
+    `color_id`/`code` → warna Pustaka; selain itu warna BEBAS (belum ada di Pustaka): cukup nama, hex, atau kode Pantone
+    (tidak ada yang wajib selain salah satunya). Baris kosong → {}. Pustaka untuk warna bebas lahir saat labdip di-ACC
+    (`rnd_flow_service.color_from_labdip`). Isian tidak sah → ValueError berkalimat siap tampil."""
+    r = row or {}
+    teks = {k: str(r.get(k) or "").strip() for k in ("color_id", "code", "name", "hex", "pantone_code", "family", "note")}
+    catatan = {"note": teks["note"]} if teks["note"] else {}
+    if teks["color_id"] or teks["code"]:
+        q = {"id": teks["color_id"]} if teks["color_id"] else {"code": teks["code"].upper()}
+        warna = await db.color_library.find_one(q, {"_id": 0})
+        if not warna:
+            raise ValueError(
+                "Warna target tidak ada di Pustaka Warna. Pilih dari pustaka "
+                "(Produk & Harga → Pustaka Warna) — warna tidak boleh diketik bebas.")
+        from services import rnd_flow_service as _flow
+        return {"color_id": warna["id"], "code": warna.get("code", ""), "name": warna.get("name", ""),
+                "hex": warna.get("hex", ""), "pantone_code": _flow.pantone_of(warna), **catatan}
+    if not (teks["name"] or teks["hex"] or teks["pantone_code"]):
+        if catatan:
+            raise ValueError("Isi nama, hex, atau kode Pantone warna — catatan saja belum menunjukkan warnanya.")
+        return {}
+    hex_norm = normalize_hex(teks["hex"])
+    if teks["hex"] and not hex_norm:
+        raise ValueError("Hex warna target tidak sah (6 digit, mis. #1A2B3C).")
+    pantone = await _pantone(teks["pantone_code"])
+    hex_ = f"#{hex_norm}" if hex_norm else ""
+    return {"color_id": "", "code": "", "name": teks["name"] or pantone or hex_, "hex": hex_,
+            "pantone_code": pantone, "family": teks["family"], "new_color": True, **catatan}
+
+
 async def create_color(data: Dict[str, Any], actor_name: str = "") -> Dict[str, Any]:
     code = (data.get("code") or "").strip().upper()
     name = (data.get("name") or "").strip()

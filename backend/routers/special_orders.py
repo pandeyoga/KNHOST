@@ -41,6 +41,15 @@ router = APIRouter(prefix="/api")
 
 # ─── Schemas ─────────────────────────────────────────────────────────────────
 
+class WarnaPesanan(BaseModel):
+    """G1-A — warna yang diminta: dari Pustaka (`color_id`) atau warna bebas (nama/hex/Pantone; Pantone tidak wajib)."""
+    color_id: str = ""
+    name: str = ""
+    hex: str = ""
+    pantone_code: str = ""
+    note: str = ""
+
+
 class CustomItemSpec(BaseModel):
     """Custom item specification"""
     description: str = Field(..., description="Item description")
@@ -58,6 +67,7 @@ class SpecialOrderSpec(BaseModel):
     gramasi: Optional[float] = None
     lebar: Optional[float] = None
     color_id: str = ""
+    color_targets: list[WarnaPesanan] = Field(default_factory=list)
     color_new_note: str = ""
     sku_hint: str = ""
     notes: str = ""
@@ -72,6 +82,7 @@ class SpecialOrderItemIn(BaseModel):
     source_product_id: str = ""
     source_design_id: str = ""
     color_id: str = ""
+    color_targets: list[WarnaPesanan] = Field(default_factory=list)
     quantity: float = Field(..., gt=0)
     unit: str = "meter"
     target_price: float = Field(default=0, ge=0)
@@ -249,6 +260,13 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
     else:
         raise HTTPException(status_code=422, detail="Isi minimal satu item pesanan khusus.")
     
+    spec = payload.spec.model_dump() if payload.spec else {}
+    if spec:
+        try:
+            spec.update(await so_items.rapikan_warna(spec, [] if items else req_types, "Spesifikasi"))
+        except so_items.ItemError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     # Generate order ID and number
     order_id = new_id("sord")
     order_number = await generate_special_order_number(entity_id=entity_id)   # KP-T5 — PT pesanan (N1)
@@ -269,7 +287,7 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
         "items": items,
         "origin": "special_order", "redesign_of": {},
         "detail_level": payload.detail_level, "reference_notes": payload.reference_notes,
-        "spec": payload.spec.model_dump() if payload.spec else {}, "references": [],
+        "spec": spec, "references": [],
         "pattern_category_code": payload.pattern_category_code.strip().upper(),
         "design_category_code": payload.design_category_code.strip().upper(),
         
@@ -395,15 +413,14 @@ async def get_special_order(order_id: str, request: Request) -> Dict[str, Any]:
 
 
 @router.post("/special-orders/{order_id}/references")
-async def upload_od_reference(order_id: str, request: Request, file: UploadFile = File(...), caption: str = Form("")) -> Dict[str, Any]:
-    """Referensi pelanggan (foto swatch / pattern / kain fisik) — ikut ke Permintaan Desain bila sudah lahir."""
+async def upload_od_reference(order_id: str, request: Request, file: UploadFile = File(...), caption: str = Form(""),
+                              item_id: str = Form("")) -> Dict[str, Any]:
+    """Referensi pelanggan (foto swatch / pattern / kain fisik); `item_id` = milik satu item. Ikut ke semua dokumen turunan."""
     user = await require_permission(request, "order", "create")
-    od = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
-    if not od:
-        raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
+    od = await _od_or_404(order_id, request)
     data = await file.read()
     try:
-        meta = await routing.add_reference(od, user.get("name", ""), file.filename or "referensi", file.content_type or "", data, caption)
+        meta = await routing.add_reference(od, user.get("name", ""), file.filename or "referensi", file.content_type or "", data, caption, item_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return meta
@@ -412,9 +429,7 @@ async def upload_od_reference(order_id: str, request: Request, file: UploadFile 
 @router.get("/special-orders/{order_id}/references/{file_id}")
 async def get_od_reference(order_id: str, file_id: str, request: Request):
     await require_permission(request, "order", "view")
-    od = await db.special_orders.find_one({"id": order_id}, {"_id": 0, "references": 1})
-    if not od:
-        raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
+    od = await _od_or_404(order_id, request)
     try:
         data, ctype, fname = await routing.reference_bytes(od, file_id)
     except (ValueError, FileNotFoundError) as exc:
@@ -426,9 +441,7 @@ async def get_od_reference(order_id: str, file_id: str, request: Request):
 async def route_od_now(order_id: str, request: Request) -> Dict[str, Any]:
     """Jalankan/ulangi routing ke Desainer & R&D (untuk OD lama yang disetujui sebelum fitur ini)."""
     user = await require_permission(request, "order", "approve")
-    od = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
-    if not od:
-        raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
+    od = await _od_or_404(order_id, request)
     if od.get("status") in ("draft", "pending_approval", "cancelled"):
         raise HTTPException(status_code=400, detail="OD harus sudah disetujui sebelum diteruskan ke Desainer/R&D.")
     await routing.route_on_approve(od, user, od.get("entity_id", ""))
@@ -551,7 +564,7 @@ async def redesign_special_order(order_id: str, payload: RedesignBody, request: 
         {"_id": 0, "number": 1})
     if dup:
         raise HTTPException(status_code=409, detail=f"Redesign untuk item ini sudah diajukan: {dup['number']}.")
-    new_item = {**{k: item.get(k) for k in ("quantity", "unit", "target_price", "color_id")},
+    new_item = {**{k: item.get(k) for k in ("quantity", "unit", "target_price", "color_id", "color_targets")},
                 "id": new_id("soi"), "line_no": 1, "source_type": "redesign",
                 "source_type_label": so_items.SOURCE_TYPES["redesign"],
                 "description": payload.description.strip() or f"Redesign {design.get('code') or ''} — {item.get('description') or ''}".strip(),
@@ -560,6 +573,7 @@ async def redesign_special_order(order_id: str, payload: RedesignBody, request: 
                 "source_design_code": design.get("code", ""),
                 "source_label": f"{design.get('code') or ''} {design.get('title') or ''}".strip(),
                 "design_request_id": "", "sample_ids": []}
+    new_item["color_targets"] = new_item.get("color_targets") or []   # pesanan lama belum punya daftar warna
     new_item["quantity"] = float(new_item.get("quantity") or 1)
     new_item["unit"] = new_item.get("unit") or "meter"
     new_item["target_price"] = float(new_item.get("target_price") or 0)
