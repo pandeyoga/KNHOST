@@ -208,6 +208,8 @@ CANONICAL_COLLECTIONS = {
     "manual_receipts",
     # ── ADAPTASI P1b — Barang Keluar Manual (`BKL-`; mode adaptasi, tanpa jurnal — A-1) ──
     "manual_issues",
+    # ── BMM-IMPOR — token pratinjau impor Excel Barang Masuk Manual (`imp_…`, 30 menit; bukan dokumen bisnis) ──
+    "bmm_import_tokens",
 }
 
 # ── Alias TERLARANG → koleksi kanonik (dari bagian FORBIDDEN ENTITY_REGISTRY) ──

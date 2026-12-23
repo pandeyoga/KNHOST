@@ -251,11 +251,13 @@ def baca_berkas(path: str) -> Dict[str, Any]:
 # ─── Bacaan keadaan (hanya baca) ─────────────────────────────────────────────────────────────────────────────────────
 def kode_opsi_warna(warna: str) -> str:
     """Kode opsi sumbu warna = aturan bawaan `catalog_rules.normalize_axes` (huruf/angka, huruf besar, ≤16)."""
-    return re.sub(r"[^A-Za-z0-9]", "", warna)[:16].upper()
+    from services.bmm_import_service import kode_opsi_warna as _kode
+    return _kode(warna)
 
 
 def _kunci_nama(s: Any) -> str:
-    return re.sub(r"[^A-Z0-9]", "", str(s or "").upper())
+    from services.bmm_import_service import kunci_nama
+    return kunci_nama(s)
 
 
 def catatan_bmm(x: Dict[str, Any]) -> str:
@@ -600,59 +602,12 @@ def cetak_rencana(k: Dict[str, Any], data: Dict[str, Any]) -> int:
 # ─── Tulis (lapisan layanan yang sama dengan router) ─────────────────────────────────────────────────────────────────
 async def buat_pemasok(x: Dict[str, Any], aktor: Dict[str, Any]) -> Dict[str, Any]:
     """Cermin `routers/suppliers.create_supplier` (KODE §5.1 / P-10): format & ganda kode → pagar pemasok grup → klaim
-    ATOMIK kode singkat → nomor `SUP-` → tulis (gagal → klaim dilepas) → audit `supplier_created`."""
-    from fastapi import HTTPException
-    from db import db
-    from core_utils import new_id, now_iso, safe_doc
-    from dependencies import audit
-    from routers.suppliers import _clean_bank, _next_supplier_code
-    from schemas import SupplierCreate
-    from services import group_partner_service as _grp, kode_produk_service as _kode
-    from services.label_decoder_service import normalize_pattern as _normalize_label_pattern
-    from services.return_policy_service import ORIGIN_TYPES, normalize_supplier_policy
-    from services.text_normalize import nama_orang, nama_usaha
-    from services.wilayah_service import normalize_location
-
-    payload = SupplierCreate(name=x["pemasok"], kode_singkat=x["kode"], entity_id=PT, origin_type="local",
-                             goods_type="Kain woven",
-                             notes=f"Pemasok barang baru opname Gudang Woven (perintah pemilik 22 Des 2026). {TANDA}",
-                             created_by=AKTOR)
-    if not payload.name.strip():
-        raise HTTPException(status_code=400, detail="Nama supplier wajib diisi")
-    kode_singkat = _kode.normalisasi_kode("pemasok", payload.kode_singkat)
-    await _kode.tolak_kode_ganda("pemasok", kode_singkat)
-    await _grp.assert_new_supplier_allowed(payload.name, payload.npwp, host_entity_id=payload.entity_id)
-    sid = new_id("sup")
-    prep = await _kode.siapkan_kode_pemasok({"id": sid}, kode_singkat) if kode_singkat else None
-    try:
-        code = await _next_supplier_code()
-    except Exception:
-        await _kode.batalkan_kode_pemasok(prep, kode_singkat)
-        raise
-    origin_type = (payload.origin_type or "local").strip().lower()
-    if origin_type not in ORIGIN_TYPES:
-        origin_type = "local"
-    return_policy = normalize_supplier_policy(payload.return_policy.dict() if payload.return_policy else None)
-    doc = {
-        "id": sid, "code": code, "kode_singkat": kode_singkat, "name": nama_usaha(payload.name),
-        "npwp": payload.npwp.strip(), "pic_name": nama_orang(payload.pic_name), "phone": payload.phone.strip(),
-        "email": payload.email.strip(), "address": payload.address.strip(), "city": payload.city.strip(),
-        "goods_type": payload.goods_type.strip(), "payment_term_code": payload.payment_term_code,
-        "lead_time_days": int(payload.lead_time_days or 0), "entity_id": payload.entity_id, "notes": payload.notes,
-        "status": "active", "origin_type": origin_type, "country": (payload.country or "").strip(),
-        **normalize_location(payload.model_dump()), "return_policy": return_policy, "bank": _clean_bank(payload.bank),
-        "label_pattern": _normalize_label_pattern(payload.label_pattern), "created_by": payload.created_by,
-        "created_at": now_iso(), "updated_at": now_iso(),
-    }
-    try:
-        await db.suppliers.insert_one(doc)
-    except Exception:
-        await _kode.batalkan_kode_pemasok(prep, kode_singkat)
-        raise
-    await audit(aktor["name"], "supplier_created", "supplier", doc["id"],
-                {"code": code, "name": doc["name"], "npwp": doc["npwp"], "origin_type": origin_type},
-                scope_entity_id=PT)
-    return safe_doc(doc)
+    ATOMIK kode singkat → nomor `SUP-` → tulis (gagal → klaim dilepas) → audit `supplier_created`. Lapisan bersama
+    `services/bmm_import_service.buat_pemasok` (BMM-IMPOR 23 Des — perilaku sama)."""
+    from services import bmm_import_service as imp
+    return await imp.buat_pemasok(
+        nama=x["pemasok"], kode=x["kode"], entity_id=PT, aktor=aktor, origin_type="local", goods_type="Kain woven",
+        notes=f"Pemasok barang baru opname Gudang Woven (perintah pemilik 22 Des 2026). {TANDA}", created_by=AKTOR)
 
 
 def sumbu_induk(x: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -668,62 +623,34 @@ def sumbu_induk(x: Dict[str, Any]) -> List[Dict[str, Any]]:
 async def buat_induk(x: Dict[str, Any], sup: Dict[str, Any], aktor: Dict[str, Any],
                      a: argparse.Namespace) -> Dict[str, Any]:
     """Cermin `routers/product_templates.create_template`: PT pendaftar dalam penugasan → lini → eksklusivitas →
-    `create_template` (nomor artikel dikonsumsi paling akhir) → audit `product_template_created`."""
-    from fastapi import HTTPException
-    from db import db
-    from dependencies import audit
-    from entity_scope import allowed_entities_for
+    `create_template` (nomor artikel dikonsumsi paling akhir) → audit `product_template_created`. Lapisan bersama
+    `services/bmm_import_service.buat_induk`."""
     from schemas import ProductTemplateCreate
-    from services import line_scope, product_exclusivity, product_template_service as svc
-
+    from services import bmm_import_service as imp
     data = ProductTemplateCreate(
         name=x["induk"], category=KATEGORI, fabric_type="woven", motif="Polos", stage="finished",
         description=deskripsi_induk(x, a), base_unit=SATUAN, base_price=0, harga_pokok=0, gramasi=a.gramasi,
         lebar=a.lebar, pt_pendaftar=PT, asal=ASAL, supplier_id=sup["id"], axes=sumbu_induk(x), line_code=LINI,
         exclusivity="umum").model_dump()
-    if PT not in await allowed_entities_for(aktor):
-        raise HTTPException(status_code=403, detail="PT pendaftar di luar penugasan akun.")
-    await line_scope.normalize_product(data, entity_id=PT)
-    line_scope.assert_can_order(aktor, data)
-    await product_exclusivity.normalize(db, data)
-    try:
-        tpl = await svc.create_template(data, aktor["name"])
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    await audit(aktor["name"], "product_template_created", "product_template", tpl["id"],
-                {"name": tpl["name"], "axes": len(tpl.get("axes", [])), "sku_prefix": tpl.get("sku_prefix", ""),
-                 "pt_pendaftar": tpl.get("pt_pendaftar", ""), "supplier_id": tpl.get("supplier_id", "")},
-                scope_entity_id=PT)
-    return tpl
+    return await imp.buat_induk(data, aktor, PT)
 
 
 async def buat_varian(tpl: Dict[str, Any], aktor: Dict[str, Any]) -> Dict[str, Any]:
-    """Cermin `routers/product_templates.generate_variants` (tanpa isian override) → audit `variants_generated`."""
-    from fastapi import HTTPException
-    from dependencies import audit
-    from schemas import VariantGenerateIn
-    from services import product_template_service as svc
-    try:
-        res = await svc.generate_variants(tpl["id"], VariantGenerateIn().model_dump(), actor=aktor, entity_id=PT)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    await audit(aktor["name"], "variants_generated", "product_template", tpl["id"],
-                {"created": res["created"], "skipped": res["skipped"]}, scope_entity_id=PT)
-    return res
+    """Cermin `routers/product_templates.generate_variants` (tanpa isian override) → audit `variants_generated`. Lapisan
+    bersama `services/bmm_import_service.buat_varian`."""
+    from services import bmm_import_service as imp
+    return await imp.buat_varian(tpl["id"], aktor, PT)
 
 
 async def buat_bmm(x: Dict[str, Any], sup: Dict[str, Any], varian: Dict[str, Dict[str, Any]],
                    aktor: Dict[str, Any]) -> Dict[str, Any]:
     """Cermin `routers/manual_receipt.create_manual_receipt`: pagar mode adaptasi + lokasi kerja → `create` → audit
-    `manual_receipt_created`. Tanpa HPP baris (kosong = HPP master; Finance melengkapinya di Lengkapi HPP)."""
-    from routers.manual_receipt import BmmIn, _jejak, _pagar_tulis
-    from services import manual_receipt_service as svc
-    payload = BmmIn(warehouse_id=GUDANG, date="", supplier_name=sup["name"], supplier_id=sup["id"],
-                    supplier_dn_number="", note=catatan_bmm(x), lines=baris_bmm(x, varian)).model_dump()
-    await _pagar_tulis(aktor, PT, payload["warehouse_id"])
-    doc = await svc.create(payload, aktor, PT)
-    await _jejak(aktor, "created", doc)
-    return doc
+    `manual_receipt_created`. Tanpa HPP baris (kosong = HPP master; Finance melengkapinya di Lengkapi HPP). Lapisan
+    bersama `services/bmm_import_service.buat_draf_bmm`."""
+    from services import bmm_import_service as imp
+    return await imp.buat_draf_bmm({"warehouse_id": GUDANG, "date": "", "supplier_name": sup["name"],
+                                    "supplier_id": sup["id"], "supplier_dn_number": "", "note": catatan_bmm(x),
+                                    "lines": baris_bmm(x, varian)}, aktor, PT)
 
 
 async def posting_bmm(doc: Dict[str, Any], aktor: Dict[str, Any]) -> Dict[str, Any]:

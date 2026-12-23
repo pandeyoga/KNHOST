@@ -32,6 +32,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Inventory Roll *(IMPLEMENTED Fase 0.5)* | `inventory_rolls` | `routers/inventory.py`, `services/roll_service.py` | `RollPayload` | `InventoryStockView`, `SalesPortal` |
 | Inventory Movement | `inventory_movements` | `routers/inventory.py`, `routers/movement_report.py` | — | `InventoryStockView` (tab Mutasi = `MovementReport`, Kartu Stok = `StockCardPanel`) |
 | Barang Masuk Manual *(ADAPTASI P1a)* | `manual_receipts` | `routers/manual_receipt.py`, `services/manual_receipt_service.py` | `BmmIn`, `BatalIn` | (layar Operasi Gudang › Barang Masuk Manual — ADAPTASI Task 3) |
+| Token impor Excel BMM *(BMM-IMPOR)* | `bmm_import_tokens` | `routers/manual_receipt_import.py`, `services/bmm_import_service.py` | `KonfirmasiIn` | (pop-up Impor Excel di daftar Barang Masuk Manual) |
 | Barang Keluar Manual *(ADAPTASI P1b)* | `manual_issues` | `routers/manual_issue.py`, `services/manual_issue_service.py` (mesin posting bersama `services/doc_posting_claim.py`) | `BklIn`, `BatalIn` | (layar Operasi Gudang › Barang Keluar Manual — ADAPTASI Task 3) |
 | WMS Task | `wms_tasks` | `routers/wms.py` | `WMSTaskCreate` | `ScannerTaskPanel` |
 | Inbound Task | `wms_tasks` *(flow_type=inbound)* | `routers/inbound_receiving.py` | — | `InboundScanInterface` |
@@ -2678,6 +2679,21 @@ Izin:        tulis = inventory.manual_in (hanya saat inventory.mode_adaptasi PT 
 Cetak:       sumber label RFID `manual_receipt:<id>` (rfid_print_plan; urutan roll_ids; source_label = nomor)
 ⚠️ Tanpa jurnal (A-1): tidak memanggil gl_service. HPP kosong dilengkapi lewat PATCH /inventory/rolls/{id}/opening-cost.
 ⚠️ Hanya barang BARU DATANG (B-1) — stok yang sudah di rak lewat Pendaftaran awal.
+```
+
+### bmm_import_tokens  [BMM-IMPOR — token pratinjau impor Excel Barang Masuk Manual (pemilik 23 Des 2026)]
+```
+Collection:  bmm_import_tokens    _id = id = imp_<hex32>   (BUKAN dokumen bisnis — tanpa entity_id, tidak tampil di layar)
+Router:      routers/manual_receipt_import.py — /api/inventory/manual-receipts/import/{template, preview, confirm}
+Service:     services/bmm_import_service.py (baca berkas opname → rencana → konfirmasi lewat lapisan layanan bersama)
+Fields:      user_id (pengguna pratinjau; konfirmasi hanya oleh pengguna ini) · sha256 (berkas) · warehouse_id · nama_berkas ·
+             lembar[] · baris_mentah[] (baris berisi barang hasil baca berkas) · sidik (sha256 rencana: status/id master/isi
+             baris & dokumen — beda saat konfirmasi = 409 DATA_BERUBAH) · status pratinjau | memproses | selesai ·
+             error · hasil (jawaban konfirmasi — konfirmasi ulang = jawaban sama) · created_at · kedaluwarsa (+30 menit) ·
+             simpan_sampai (+24 jam; dihapus pratinjau berikutnya) · mulai / selesai_at / gagal_at
+Tulisan:     pratinjau = sisip token saja; konfirmasi = CAS pratinjau → memproses → selesai (gagal → kembali pratinjau +
+             error). Pemasok/induk/varian/BMM dibuat lewat jalur router yang sama (klaim kode singkat atomik, nomor SUP-,
+             kode artikel, generate varian, DRAF BMM — tidak diposting).
 ```
 
 ### manual_issues  [ADAPTASI P1b — Barang Keluar Manual (`BKL-`), mode adaptasi inventory]
