@@ -46,6 +46,8 @@ async def _berkas(db, nama: str, sales: Dict[str, Any], ent: str = KSC) -> Dict[
                 status="issued")
     await sisip("sales_returns", "retur", number=f"RTR-{nama}", order_id=so["id"], order_number=so["number"],
                 status="draft", items=[], created_by=sales["name"], created_by_id=sales["id"])
+    await sisip("inspections", "periksa", number=f"INS-{nama}", kind="return_customer", ref_doc_type="sales_return",
+                ref_doc_id=d["retur"], ref_doc_number=f"RTR-{nama}", status="assigned")
     await sisip("tax_invoices", "faktur", number=f"FP-{nama}", order_id=so["id"], order_number=so["number"],
                 status="issued", dpp=5 * JT, ppn_amount=550_000, grand_total=5_550_000, items=[],
                 issue_date="2026-12-20")
@@ -90,6 +92,8 @@ RINCIAN = [
     "/api/customers/{toko}/exposure", "/api/customers/{toko}/penalty-policy",
     "/api/deliveries/sales_order/{so}", "/api/deliveries/whatsapp/recipient/sales_order/{so}",
     "/api/documents/trace/sales_order/{so}", "/api/documents/trace/ar_receipt/{kwitansi}",
+    "/api/documents/trace/inspection/{periksa}", "/api/documents/refs/inspection/{periksa}",
+    "/api/deliveries/whatsapp/recipient/inspection_spk/{periksa}",
     "/api/documents/refs/sales_order/{so}", "/api/documents/relations/sales_order/{so}",
     "/api/fulfillment/wizard/{so}", "/api/returns/chain/{retur}", "/api/pdf/render/ar_receipt/{kwitansi}",
     "/api/sales-orders/{so}/dispatch-payment-gate", "/api/sales-orders/{so}/invoices",

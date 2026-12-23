@@ -159,12 +159,21 @@ async def ambil_dokumen(request: Request, koleksi: str, doc_id: str, *, aktor: O
 #: Dokumen turunan pesanan yang tidak ber-pemilik sendiri di `OWNER_SCOPE`: di Jejak Dokumen & cetakan lama ia mengikuti
 #: pemilik pesanannya (field id pesanan). Layar gudangnya sendiri tidak disaring lewat sini.
 IKUT_PESANAN: Dict[str, str] = {"shipments": "order_id", "wms_tasks": "order_id"}
+#: Sama, untuk dokumen turunan retur jual: (field jenis, nilai, field id retur). Dokumen berjenis lain tidak terkena.
+IKUT_RETUR: Dict[str, tuple] = {"inspections": ("ref_doc_type", "sales_return", "ref_doc_id")}
 
 
 async def milik_jejak(aktor: Optional[Dict[str, Any]], koleksi: str, doc: Optional[Dict[str, Any]]) -> bool:
-    """`milik` + dokumen turunan pesanan (`IKUT_PESANAN`) — untuk Jejak Dokumen, cari nomor, dan cetakan lama."""
+    """`milik` + dokumen turunan pesanan & retur (`IKUT_PESANAN`, `IKUT_RETUR`) — untuk Jejak Dokumen, cari nomor, dan
+    cetakan lama."""
     if not doc or not own_scoped(aktor):
         return True
+    if koleksi in IKUT_RETUR:
+        jenis, nilai, f = IKUT_RETUR[koleksi]
+        if doc.get(jenis) != nilai or not doc.get(f):
+            return True
+        retur = await db.sales_returns.find_one({"id": doc[f]}, {"_id": 0, "id": 1, "order_id": 1, "created_by_id": 1})
+        return not retur or await milik(aktor, "sales_returns", retur)
     if koleksi in IKUT_PESANAN:
         order_id = doc.get(IKUT_PESANAN[koleksi])
         if not order_id:
@@ -176,7 +185,7 @@ async def milik_jejak(aktor: Optional[Dict[str, Any]], koleksi: str, doc: Option
 
 async def pagari_jejak(aktor: Optional[Dict[str, Any]], koleksi: str, doc: Optional[Dict[str, Any]]) -> None:
     """403 bila dokumen jangkar jejak / sumber cetakan bukan milik pelaku."""
-    if koleksi in IKUT_PESANAN:
+    if koleksi in IKUT_PESANAN or koleksi in IKUT_RETUR:
         if not await milik_jejak(aktor, koleksi, doc):
             raise HTTPException(status_code=403, detail=PESAN_DOKUMEN)
         return
@@ -224,7 +233,11 @@ async def saring(aktor: Optional[Dict[str, Any]], koleksi: str, kueri: Optional[
 
 
 async def saring_jejak(aktor: Optional[Dict[str, Any]], koleksi: str, kueri: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """`saring` + dokumen turunan pesanan (`IKUT_PESANAN`) — pasangan daftar dari `milik_jejak`."""
+    """`saring` + dokumen turunan pesanan & retur — pasangan daftar dari `milik_jejak`."""
+    if koleksi in IKUT_RETUR and own_scoped(aktor):
+        jenis, nilai, f = IKUT_RETUR[koleksi]
+        retur = await db.sales_returns.distinct("id", await klausa_pemilik(aktor, "sales_returns"))
+        return so.merge(kueri or {}, {"$or": [{jenis: {"$ne": nilai}}, {f: {"$in": [*retur, None, ""]}}]})
     if koleksi in IKUT_PESANAN and own_scoped(aktor):
         f = IKUT_PESANAN[koleksi]
         pesanan = await db.sales_orders.distinct("id", so.owner_clause(aktor))
