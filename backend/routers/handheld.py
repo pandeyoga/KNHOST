@@ -422,7 +422,7 @@ async def roll_correct(roll_id: str, payload: RollCorrectIn, request: Request) -
 
 @router.post("/rolls/{roll_id}/reprint-label")
 async def roll_reprint(roll_id: str, payload: RollReprintIn, request: Request) -> Dict[str, Any]:
-    """ADAPTASI P4 — Cetak ulang label teks (izin `wms.print`, EPC tetap) → nomor job + status printer."""
+    """ADAPTASI P4 — Cetak ulang label (izin `wms.print`; roll ber-tag hidup → ganti tag, EPC baru) → nomor job + status printer."""
     ctx = await core.context(request, ("wms", "print"))
     return await core.roll_reprint(ctx, roll_id, payload.note, _key(request, payload.client_request_id),
                                    operator_session_id=payload.operator_session_id, user_id=payload.user_id)

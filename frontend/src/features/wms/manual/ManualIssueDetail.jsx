@@ -8,7 +8,7 @@
  * `POSTING_TERHENTI` = kalimat server + arahan hubungi admin gudang.
  * Sesudah posting: **Cetak surat jalan** (`GET /pdf/render/manual_issue/{id}?format=pdf`, templat Surat Jalan; hanya
  * dokumen `posted`) dan **Label sisa perlu dicetak ulang** — induk roll yang dipotong, cetak ulang per roll atau semua
- * (`POST /rfid/rolls/{id}/reprint-label`, EPC tetap, alasan "Isi label berubah"). Keadaan "perlu cetak ulang" dibaca dari
+ * (`POST /rfid/rolls/{id}/reprint-label`: roll ber-tag hidup → GANTI TAG, EPC baru & tag lama pensiun — KODE Task 8; alasan "Isi label berubah"). Keadaan "perlu cetak ulang" dibaca dari
  * server saat rincian dibuka (`GET /rfid/rolls/{id}/print-history` → `label_outdated`, tinjauan P1c 6): label yang sudah
  * dicetak ulang tidak ditawarkan lagi; selama "Cetak ulang semua" berjalan tombol per roll nonaktif. Catatan gate keluar
  * (spec §9: logika gate tidak diubah) selalu tampil.
@@ -262,8 +262,8 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
               </button>
             )}>
             <p className="mb-2 text-fs-12 text-kn-text-2">
-              Roll ini dipotong: panjang di labelnya sudah tidak sama dengan sisa di gudang. Label teks dicetak ulang dengan EPC
-              tetap, lalu tempel menimpa label lama.{!bolehCetakLabel ? " Anda belum berizin mencetak label." : ""}
+              Roll ini dipotong: panjang di labelnya sudah tidak sama dengan sisa di gudang. Cetak ulang membuat label RFID baru
+              (chip baru, chip lama dimatikan) — cabut label lama, lalu tempel label baru. Printer label RFID harus siap.{!bolehCetakLabel ? " Anda belum berizin mencetak label." : ""}
             </p>
             <ul className="divide-y divide-kn-divider rounded-md border border-kn-divider">
               {induk.map((rid) => {

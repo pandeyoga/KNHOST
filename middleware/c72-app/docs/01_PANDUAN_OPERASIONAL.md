@@ -213,7 +213,7 @@ keluar **utuh**; tidak ada cetak. **Hanya online.**
   - Pemeriksaan gagal (sinyal) → **Periksa ulang**.
 - **Keluarkan N roll** → dialog konfirmasi (jumlah roll, total, gudang, tujuan, penerima/keterangan) → **Keluarkan**.
   - **Hasil:** nomor **BKL-…** + status: *Sudah diposting — stok sudah berkurang*, atau (kontrol dua orang aktif di PT itu)
-    *Draf — harus diposting orang lain di ERP* (Persediaan › Barang Keluar Manual; stok belum berkurang).
+    *Draf — harus diposting orang lain di ERP* (Operasi Gudang › Stok, Transfer & Opname › Barang Keluar Manual; stok belum berkurang).
     *Barang keluar lagi* = dokumen baru dengan PT, gudang & tujuan yang sama.
   - *Belum pasti terkirim* (sinyal putus / ERP sibuk) → daftar dikunci; tekan **Kirim ulang** — dokumen **tidak tercatat dua
     kali**. Keluar dari layar saat itu → periksa di ERP apakah BKL sudah dibuat sebelum mengulang.

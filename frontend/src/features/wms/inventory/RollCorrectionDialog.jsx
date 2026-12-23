@@ -1,7 +1,7 @@
 /**
  * RollCorrectionDialog — ADAPTASI P4 (spec 2026-12-20 §6.5): **Ubah data roll** dari ERP — qty, lot, grade, rak,
  * catatan + alasan wajib; konfirmasi "sebelum → sesudah"; roll keburu diubah orang lain (409) → data terbaru tampil dan
- * staf diminta mengulang; sukses → tawarkan **Cetak ulang label** (EPC tetap).
+ * staf diminta mengulang; sukses → tawarkan **Cetak ulang label** (roll ber-tag: ganti tag, EPC baru).
  *
  * Server: `POST /inventory/rolls/{id}/correct` (`roll_correction_service.correct_roll`, sama dengan C5) dan
  * `POST /rfid/rolls/{id}/reprint-label` (alasan `data_changed`). Dipasang DI DALAM popup Jejak Barang (tanpa pop-up
@@ -22,7 +22,7 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "./inventoryConstants";
 
-/** Cetak ulang label teks roll (EPC tetap) sesudah data dikoreksi → data job. Galat dilempar ke pemanggil. */
+/** Cetak ulang label roll (roll ber-tag hidup: ganti tag, EPC baru) sesudah data dikoreksi → data job. Galat dilempar ke pemanggil. */
 export async function cetakUlangLabel(rollId, note) {
   const { data } = await axios.post(`${API}/rfid/rolls/${rollId}/reprint-label`,
     { reason_code: "data_changed", note: note || "Data roll dikoreksi — label lama tidak sesuai" });

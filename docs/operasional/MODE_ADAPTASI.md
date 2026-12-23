@@ -53,8 +53,8 @@ keputusan pelaksana B-1..B-8 di §6.8), rencana `docs/superpowers/plans/2026-12-
 - Mode adaptasi PT menyala → tanpa jurnal; mode mati → selisih qty dijurnal seperti opname.
 - Ubah lot memindahkan roll ke lot ERP yang sesuai; Laporan Mutasi per lot menghitungnya keluar dari lot lama dan masuk
   ke lot baru (B-8). Qty + lot sekaligus: qty dicatat di lot baru.
-- Label lama tidak sesuai lagi → **Cetak ulang label** (EPC tetap, printer RFID gudang roll), dari layar hasil Ubah data
-  atau langsung dari Jejak Barang / Info roll C5. Tempel label baru menggantikan yang lama.
+- Label lama tidak sesuai lagi → **Cetak ulang label** (roll ber-tag: tag DIGANTI — EPC baru, tag lama pensiun; printer RFID gudang roll harus siap), dari layar hasil Ubah data
+  atau langsung dari Jejak Barang / Info roll C5. Cabut label lama, tempel label baru (chip lama sudah mati).
 
 ## 4. BKL dan surat jalan
 

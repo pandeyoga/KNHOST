@@ -571,7 +571,7 @@ public final class ManualIssue {
         public String messageText() {
             if (!message.isEmpty()) return message;
             return posted ? number + " sudah diposting — " + totalRolls + " roll keluar. Stok sudah berkurang."
-                    : number + " disimpan sebagai DRAF — posting harus dilakukan orang lain di ERP (Persediaan › Barang Keluar Manual). Stok belum berkurang.";
+                    : number + " disimpan sebagai DRAF — posting harus dilakukan orang lain di ERP (Operasi Gudang › Stok, Transfer & Opname › Barang Keluar Manual). Stok belum berkurang.";
         }
     }
 
@@ -607,7 +607,7 @@ public final class ManualIssue {
     /** Pesan galat Keluarkan untuk staf (kalimat ERP apa adanya; teks transport mentah diganti). */
     public static String submitErrorText(int status, String code, String message, Outcome o) {
         if ("IDEMPOTENCY_CONFLICT".equals(code))
-            return "Kiriman ini bentrok dengan kiriman sebelumnya — periksa di ERP (Persediaan › Barang Keluar Manual) apakah dokumennya sudah ada, lalu ulangi dari awal.";
+            return "Kiriman ini bentrok dengan kiriman sebelumnya — periksa di ERP (Operasi Gudang › Stok, Transfer & Opname › Barang Keluar Manual) apakah dokumennya sudah ada, lalu ulangi dari awal.";
         String m = ErrorPolicy.staffText(status, code, message);
         if (o == Outcome.RETRY) return "Belum pasti terkirim: " + m + " Tekan Keluarkan lagi — tidak akan tercatat dua kali.";
         return m;

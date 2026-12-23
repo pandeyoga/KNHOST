@@ -553,7 +553,7 @@ public final class ManualIssueActivity extends BaseActivity {
             ManualIssue.Result r;
             try { r = ManualIssue.Result.parse(res); }
             catch (IllegalArgumentException ex) {
-                banner.show(Ui.TONE_WARN, "ERP menerima kiriman, tetapi jawabannya tidak lengkap — periksa di ERP (Persediaan › Barang Keluar Manual).");
+                banner.show(Ui.TONE_WARN, "ERP menerima kiriman, tetapi jawabannya tidak lengkap — periksa di ERP (Operasi Gudang › Stok, Transfer & Opname › Barang Keluar Manual).");
                 render();
                 return;
             }
@@ -730,7 +730,7 @@ public final class ManualIssueActivity extends BaseActivity {
         if (step == STEP_SCAN) {
             if (locked()) {
                 Ui.confirm(this, "Tinggalkan?", "Kiriman tadi belum pasti sampai ke ERP. Bila keluar sekarang, periksa di ERP "
-                        + "(Persediaan › Barang Keluar Manual) apakah dokumennya sudah dibuat sebelum mengulang.", "Keluar", this::finish);
+                        + "(Operasi Gudang › Stok, Transfer & Opname › Barang Keluar Manual) apakah dokumennya sudah dibuat sebelum mengulang.", "Keluar", this::finish);
                 return;
             }
             step = STEP_SETUP;
