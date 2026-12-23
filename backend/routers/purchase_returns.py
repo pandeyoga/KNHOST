@@ -173,11 +173,13 @@ async def ship_purchase_return_to_supplier(return_id: str, request: Request,
     try:
         doc = await svc.ship_to_supplier(return_id, actor=user.get("name", "Admin"),
                                          notes=payload.notes, carrier=payload.carrier,
-                                         tracking_no=payload.tracking_no)
+                                         tracking_no=payload.tracking_no, ship_method=payload.ship_method,
+                                         ship_date=payload.ship_date)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "purchase_return_shipped_supplier", "purchase_return", return_id,
-                {"carrier": payload.carrier, "tracking_no": payload.tracking_no})
+                {"ship_method": doc.get("ship_method", ""), "carrier": doc.get("carrier", ""),
+                 "tracking_no": doc.get("tracking_no", ""), "ship_date": doc.get("ship_date", "")})
     return doc
 
 
