@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Loader2, Printer } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { printSampleLabel, printInboundRollLabels, reprintRollLabel } from "../../utils/rollLabels";
 import useReceivingMode from "../../hooks/useReceivingMode";
@@ -13,21 +13,18 @@ import ReceiveUomPanel from "../wms/inbound/ReceiveUomPanel";
 import GRCatchWeightModal from "../wms/inbound/GRCatchWeightModal";
 import InspectionRequestToggle from "../wms/inbound/InspectionRequestToggle";
 import PickListPanel from "../wms/PickListPanel";
+import { CetakUlangButton } from "../rfid/CetakUlangDialog";
 
 export { printSampleLabel, printInboundRollLabels, reprintRollLabel };
 
 const errText = (e, fb) => { const d = e.response?.data?.detail; return (d && (d.message || (typeof d === "string" ? d : JSON.stringify(d)))) || fb; };
 
-/** Tombol cetak ulang label QR untuk roll yang sudah terikat ke tugas (label rusak/hilang). */
+/** G1-B — cetak ulang label roll satu penerimaan: dialog yang sama dengan komputer (centang roll, printer, alasan). */
 export function ReprintRollButton({ task }) {
-  const [busy, setBusy] = useState(false);
-  if (!task?.roll_id) return null;
-  const go = async (e) => {
-    e.stopPropagation(); setBusy(true);
-    try { const { data } = await axios.get(`${API}/rfid/lookup`, { params: { code: task.roll_id } }); if (data?.roll) await reprintRollLabel(data.roll, data.product_name || task.product_name); }
-    catch (_) { /* roll belum ada / tidak ditemukan */ } finally { setBusy(false); }
-  };
-  return <button className="secondary-button btn-touch w-full" disabled={busy} onClick={go} data-testid={`mw-reprint-${task.id}`}><Printer size={18} /> Cetak ulang label QR roll</button>;
+  const sudahAda = task?.roll_id || Number(task?.received_qty) > 0 || !RECEIVABLE.includes(task?.status);
+  if (!task || !sudahAda) return null;
+  return <CetakUlangButton source={`grn:${task.id}`} judulDokumen={task.product_name || ""} testId={`mw-reprint-${task.id}`}
+    className="secondary-button btn-touch w-full" ikon={18} label="Cetak ulang label roll" />;
 }
 
 /** Aksi tugas gudang di mobile (Tahap 2): satu tombol besar per langkah, hasil = ikon + teks. */
