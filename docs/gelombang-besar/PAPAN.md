@@ -39,7 +39,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G7-L3 | 7 | Layar gudang dan logistik | antre | |
 | G7-L4 | 7 | Layar keuangan | antre | |
 | G7-L5 | 7 | Layar akuntansi, pajak, SDM | antre | |
-| G7-L6 | 7 | Layar pengaturan | antre | |
+| G7-L6 | 7 | Layar pengaturan | jalan | |
 | G7-L7 | 7 | Kerja harian, analitik, dokumen, persetujuan | antre | |
 | G8-A | 8 | E-katalog | jalan | |
 | G8-B | 8 | WorkHub | antre | |
