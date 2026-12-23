@@ -139,3 +139,45 @@ async def job_rfid(db, wh: str, entity: str, n: int = 1, rolls: Optional[List[Di
 
 async def item(db, job_id: str, idx: int = 0) -> Dict[str, Any]:
     return (await db.rfid_print_jobs.find_one({"id": job_id}, {"_id": 0}))["items"][idx]
+
+
+async def nyalakan(db, dev: Dict[str, Any], state: str = "ready") -> None:
+    """Printer (connector) hidup lagi dan melapor `state`."""
+    await db.rfid_devices.update_one({"id": dev["id"]}, {"$set": {
+        "last_heartbeat": now_iso(), "printer_health": {"at": now_iso(), "state": state, "checked_at": now_iso()}}})
+
+
+async def cetak(db, dev: Dict[str, Any], hasil: str = "confirmed", *, maks: int = 60) -> List[str]:
+    """Printer `dev` mengerjakan semua job yang diberikan ERP kepadanya lewat kontrak connector (klaim → mulai → hasil per
+    label) → id job yang dikerjakan. `hasil` untuk cetak & tulis chip (`confirmed` | `failed` | `unknown`)."""
+    from services import rfid_printer_protocol as prn
+    selesai: List[str] = []
+    for _ in range(maks):
+        d = await db.rfid_devices.find_one({"id": dev["id"]}, {"_id": 0})
+        jobs = (await prn.claim_jobs(d, 1, None, contract=True))["jobs"]
+        if not jobs:
+            break
+        j = jobs[0]
+        att = j["lease"]["attempt_id"]
+        for it in j["items"]:
+            s = await prn.start_items(d, j["id"], att, [it["item_id"]])
+            if it["item_id"] not in {a["item_id"] for a in s["accepted"]}:
+                continue
+            chip = hasil if it.get("epc") and j.get("kind") == "rfid_tag" else "not_applicable"
+            await prn.report_results(d, j["id"], att, [{"result_event_id": uid("res"), "item_id": it["item_id"],
+                                                        "print_status": hasil, "encode_status": chip}])
+        selesai.append(j["id"])
+    return selesai
+
+
+async def tag_aktif(db, r: Dict[str, Any], **extra) -> Dict[str, Any]:
+    """Tag AKTIF yang chip-nya sudah terbukti (label roll itu pernah tercetak) — EPC-nya tidak boleh dicetak lagi."""
+    from services import rfid_service
+    tid, epc = uid("rtag"), rfid_service.generate_epc()
+    await db.rfid_tags.insert_one({"id": tid, "epc": epc, "status": "active", "roll_id": r["id"],
+                                   "owner_entity_id": r["owner_entity_id"], "warehouse_id": r["warehouse_id"],
+                                   "epc_source": "system", "activated_at": now_iso(), "encoded_at": now_iso(),
+                                   "label_pending": False, **extra})
+    await db.inventory_rolls.update_one({"id": r["id"]}, {"$set": {"rfid_tag_id": tid, "rfid_epc": epc,
+                                                                  "tracking_mode": "rfid"}})
+    return {"id": tid, "epc": epc}

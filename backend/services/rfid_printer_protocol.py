@@ -27,6 +27,7 @@ from core_utils import new_id, now_iso, safe_doc
 from services import rfid_label_template as tpl
 from services import rfid_live
 from services import rfid_print_service as rps
+from services import rfid_printer_tujuan as tujuan
 from services import rfid_service
 
 CONTRACT = "kn-printer-1"
@@ -206,7 +207,7 @@ async def claim_jobs(device: Dict[str, Any], limit: int = 5, instance_id: Option
     limit = max(1, min(int(limit or 5), 5))
     instance_id = (instance_id or "").strip()[:80] or None
     try:  # pemulihan efek yang tertunda di gudang ini (crash di antara status & efek) — murah, idempoten
-        await rps.recover_pending_effects(device.get("warehouse_id"), limit=10)
+        await rps.recover_pending_effects(device.get("warehouse_id"), limit=10, device_id=device["id"])
     except Exception:  # noqa: BLE001
         pass
     kinds = [k for k, c in KIND_CAPABILITY.items() if c in _caps(device)]
@@ -218,7 +219,7 @@ async def claim_jobs(device: Dict[str, Any], limit: int = 5, instance_id: Option
     seen: List[str] = []
     # 1) redelivery — job yang lease-nya MASIH milik printer ini (attempt tetap, tidak spool ulang, tidak +percobaan)
     async for job in db.rfid_print_jobs.find(
-            {"warehouse_id": device.get("warehouse_id"), "lease.device_id": device["id"],
+            {**tujuan.job_untuk_q(device), "lease.device_id": device["id"],   # G1-B — gudang sendiri / ditujukan ke sini
              "lease.expires_at": {"$gte": now_s}, "status": {"$in": list(rps.OPEN_PRINT_PHASE)}},
             {"_id": 0}).sort("created_at", 1).limit(limit):
         seen.append(job["id"])
@@ -257,9 +258,11 @@ async def claim_jobs(device: Dict[str, Any], limit: int = 5, instance_id: Option
                  "attempt_id": attempt_id, "claimed_at": now_s, "instance_id": instance_id,
                  "expires_at": (now + timedelta(seconds=LEASE_SECONDS)).isoformat(), "renew_count": 0}
         prev = await db.rfid_print_jobs.find_one_and_update(
-            {"warehouse_id": device.get("warehouse_id"), "status": {"$in": list(rps.OPEN_PRINT_PHASE)},
+            {"status": {"$in": list(rps.OPEN_PRINT_PHASE)},
              "kind": {"$in": kinds}, "id": {"$nin": seen}, "items.status": {"$nin": ["started"]},
-             "$or": [{"lease": {"$exists": False}}, {"lease.expires_at": {"$lt": now_s}}]},
+             # G1-B — printer tujuan job: ditujukan ke printer ini, atau tanpa tujuan di gudangnya (perilaku lama)
+             "$and": [tujuan.job_untuk_q(device),
+                      {"$or": [{"lease": {"$exists": False}}, {"lease.expires_at": {"$lt": now_s}}]}]},
             {"$set": {"lease": lease}, "$inc": {"print_attempts": 1}},
             sort=[("created_at", 1)], projection={"_id": 0, "id": 1, "lease": 1}, return_document=ReturnDocument.BEFORE)
         if not prev:
@@ -299,7 +302,7 @@ async def _load_for_device(device: Dict[str, Any], job_id: str, *, zpl: bool = F
     hasil dan mengirim ulang sesudah perangkat aktif lagi."""
     _assert_printer(device)
     job = await db.rfid_print_jobs.find_one({"id": job_id}, {"_id": 0} if zpl else {"_id": 0, "items.zpl": 0})
-    if not job or job.get("warehouse_id") != device.get("warehouse_id"):
+    if not job or not tujuan.job_milik_printer(job, device):
         raise _err(404, "JOB_NOT_FOUND", "Print job tidak ditemukan untuk printer ini (tidak ada / bukan gudang printer).")
     if attempt_id is not None and not _attempt_known(job, attempt_id):
         raise _err(404, "JOB_NOT_FOUND", "Attempt tidak dikenal untuk job ini — tarik ulang antrean.")
@@ -353,9 +356,11 @@ async def start_items(device: Dict[str, Any], job_id: str, attempt_id: str, item
     roll_ids = [by_id[i]["roll_id"] for i in wanted if i in by_id and by_id[i].get("status") == "pending"
                 and by_id[i].get("roll_id")]
     rolls = {r["id"]: r async for r in db.inventory_rolls.find(
-        {"id": {"$in": roll_ids}}, {"_id": 0, "id": 1, "status": 1, "length_remaining": 1, "roll_no": 1})} \
+        {"id": {"$in": roll_ids}}, {"_id": 0, "id": 1, "status": 1, "length_remaining": 1, "roll_no": 1,
+                                    "rfid_tag_id": 1, "active_movement": 1})} \
         if roll_ids else {}
     accepted, rejected, gone = [], [], []
+    basi: Dict[str, List[str]] = {}   # G1-B — label pengganti yang tidak boleh lagi dicetak: sebab → item
     # Review N2-1 — pertahanan kedua: tag yang KINI terbukti ber-chip di luar job ini (mis. "Tag sudah ditulis" sesi
     # pendaftaran, C5, gerbang) tidak dikirim ke printer. Ditolak per item seperti ROLL_NOT_PHYSICAL (kontrak connector
     # 0.2.x: item ditolak start → dilewati, tidak dicetak) lalu dibatalkan dengan sebab yang tampil di rincian job.
@@ -385,6 +390,12 @@ async def start_items(device: Dict[str, Any], job_id: str, attempt_id: str, item
                              "message": "Roll tidak lagi stok fisik — label dibatalkan, tidak dicetak."})
             gone.append(iid)
             continue
+        sebab = rps.sebab_pengganti_basi(it, roll)
+        if sebab:   # G1-B — label pengganti dicetak hanya bila tag lamanya masih dipegang roll yang diam di tempat
+            rejected.append({"item_id": iid, "code": "REPLACEMENT_STALE", "status": "pending",
+                             "message": rps.CANCEL_REASONS[sebab]})
+            basi.setdefault(sebab, []).append(iid)
+            continue
         # CAS lewat $elemMatch: arrayFilters saja tetap menulis field atas (status/updated_at) walau item sudah berubah
         # (mis. baru saja DIBATALKAN operator) → dulu terhitung "accepted" dan label tetap dicetak.
         res = await db.rfid_print_jobs.update_one(
@@ -405,6 +416,12 @@ async def start_items(device: Dict[str, Any], job_id: str, attempt_id: str, item
                                    note=("Chip sudah terbukti di luar job ini: " + "; ".join(sorted({proven[i] for i in chip}))
                                          )[:400] + " — label tidak dicetak",
                                    item_ids=chip, reason_code="chip_proven", bump_revision=False)
+        except HTTPException:
+            pass
+    for sebab, ids in basi.items():
+        try:
+            await rps.cancel_items(job_id, actor=f"Printer {device.get('name') or device.get('code') or device['id']}",
+                                   note=rps.CANCEL_REASONS[sebab], item_ids=ids, reason_code=sebab, bump_revision=False)
         except HTTPException:
             pass
     if gone:
@@ -557,7 +574,7 @@ async def legacy_ack(device: Dict[str, Any], job_id: str, attempt_id: Optional[s
     job = await db.rfid_print_jobs.find_one({"id": job_id}, {"_id": 0, "items.zpl": 0})
     if not job:
         raise HTTPException(status_code=404, detail="Print job tidak ditemukan")
-    if job.get("warehouse_id") != device.get("warehouse_id"):
+    if not tujuan.job_milik_printer(job, device):
         raise HTTPException(status_code=403, detail="Job bukan milik gudang device ini")
     if not attempt_id:
         raise HTTPException(status_code=400, detail="attempt_id wajib (dari pull antrean)")
