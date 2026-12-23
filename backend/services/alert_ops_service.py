@@ -230,6 +230,11 @@ async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
         body = (f"{pname} {qty_txt} untuk {order.get('customer_name', '')} sudah "
                 "ter-reservasi dari stok yang baru masuk. Lanjutkan proses kirim.")
         sev = "warning"
+    elif kind == "lot":   # G1-D — stoknya ada, tetapi dari lot lain; toko "wajib satu lot" harus setuju dulu
+        title = f"Tanyakan ke toko soal beda lot: {order.get('number', '')}"
+        body = (f"{pname} {qty_txt} untuk {order.get('customer_name', '')} sudah ada, tetapi lotnya berbeda dari kiriman "
+                "sebelumnya. Buka pesanan, lalu catat persetujuan toko supaya kainnya dicadangkan.")
+        sev = "warning"
     else:
         title = f"Stok pendingan tersedia: {order.get('number', '')}"
         body = (f"{pname} sudah tersedia {qty_txt} di gudang — order "

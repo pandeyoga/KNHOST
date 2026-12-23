@@ -7,18 +7,21 @@ yang berstatus `waiting_stock` untuk (produk × entitas penjual) tersebut.
 Prinsip:
 - FIFO: order paling lama (created_at) dipenuhi lebih dulu (adil + anti-hoarding).
 - Owner-scoped: hanya order milik `owner_entity_id` yang sama (jaga invarian D3).
-- Reservasi nyata tetap lewat `roll_service.allocate_and_reserve_rolls(allow_partial=True)`
-  (atomic find_one_and_update → aman dari race). Sisa yang belum terpenuhi tetap
+- Reservasi nyata lewat `alokasi_pesanan.cadangkan(sebagian=True)` (G1-D: konteks pesanan wajib — toko, aturan lot,
+  lot kiriman sebelumnya, kota; atomic find_one_and_update → aman dari race). Sisa yang belum terpenuhi tetap
   tercatat sebagai backorder hingga GR berikutnya.
 - Saat seluruh backorder sebuah order terpenuhi → status kembali ke `reserved`
   (lanjut alur approval normal).
 - 2026-10 — Admin Sales juga bisa memenuhi SEBAGIAN dari stok sendiri (`fulfill_from_stock`).
+- G1-D (keputusan pemilik 7) — toko "wajib satu lot": sisa yang hanya ada di lot lain TIDAK dicadangkan; baris
+  kekurangan ditandai `lot_hold`, sales diberi tahu, dan antrean berikutnya tetap dilayani. Sesudah toko setuju
+  (`setujui_lot`) sisanya langsung dicoba diisi.
 """
 import logging
 from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import now_iso
-from services.roll_service import allocate_and_reserve_rolls
+from services import alokasi_pesanan as ap
 logger = logging.getLogger(__name__)
 
 
@@ -33,7 +36,7 @@ COMMITTED_FLOW = ("approved", "confirmed", "partially_picked", "picked", "partia
 async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: str,
                       cap: Optional[float] = None, actor_name: str = "system",
                       reason: str = "Auto-fulfill backorder saat barang masuk (GR)",
-                      roll_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+                      roll_ids: Optional[List[str]] = None, saring_lot: bool = False) -> Dict[str, Any]:
     """G3 D4-BACKORDER-01 — demand SO DIKLAIM (kunci saga) lalu dibaca ULANG sebelum reservasi, sehingga
     dua pemenuhan bersamaan tidak sama-sama mereservasi kekurangan yang sama (80+80 > 100)."""
     from fastapi import HTTPException as _HE
@@ -50,7 +53,7 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
             return {"got": 0.0, "exhausted": False, "completed": False, "busy": False, "not_active": st or "?"}
         return {"got": 0.0, "exhausted": False, "completed": False, "busy": True}
     try:
-        return await _fill_order_locked(fresh, product_id, owner_entity_id, cap, actor_name, reason, roll_ids)
+        return await _fill_order_locked(fresh, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot)
     finally:
         await _saga.release("sales_orders", order["id"], fresh[_saga.LOCK]["token"])
 
@@ -58,12 +61,17 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
 async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entity_id: str,
                              cap: Optional[float] = None, actor_name: str = "system",
                              reason: str = "Auto-fulfill backorder saat barang masuk (GR)",
-                             roll_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+                             roll_ids: Optional[List[str]] = None, saring_lot: bool = False) -> Dict[str, Any]:
     """Isi backorder (produk) satu pesanan dari stok entitas. `cap` = batas qty (None = sebanyak mungkin).
-    `roll_ids` (Trial 22 Okt E5) = roll pilihan Admin Sales, dipakai berurutan (roll terakhir dipotong bila perlu)."""
+    `roll_ids` (Trial 22 Okt E5) = roll pilihan Admin Sales, dipakai berurutan (roll terakhir dipotong bila perlu).
+    `saring_lot` (G1-D) = roll itu datang khusus pesanan ini tanpa dipilih orang (antar-PT): yang lotnya belum disetujui
+    toko tidak dicadangkan, tetapi ditandai untuk pesanan ini."""
+    ctx = await ap.dari_pesanan(order)
     picked = list(roll_ids or [])
     order_got = 0.0
     exhausted = False
+    terhalang: Optional[Dict[str, Any]] = None
+    penanda_berubah = False
     new_allocs: List[Dict[str, Any]] = []   # KN-B07 — dikumpulkan untuk $push
     for bo in order.get("backorders", []):
         if bo.get("product_id") != product_id or bo.get("status") == "fulfilled":
@@ -74,22 +82,39 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
         if need <= EPS:
             continue
         if picked:
-            allocs = await _reserve_picked(order["id"], product_id, owner_entity_id, picked, need)
+            if saring_lot:
+                picked, tahan = await ap.saring_roll(ctx, product_id, picked, need)
+                await _tahan_untuk_pesanan(order, tahan)
+            allocs = await _reserve_picked(ctx, product_id, owner_entity_id, picked, need)
             picked = []   # roll pilihan dipakai sekali (baris backorder berikutnya → FIFO bila masih kurang)
         else:
-            allocs = await allocate_and_reserve_rolls(
-                product_id, need, bo.get("customer_city", ""), owner_entity_id, order["id"],
-                allow_partial=True,
-            )
+            # `cap` = jumlah yang diputuskan orang → penanda "tunggu satu lot" tidak menahannya; aturan lot tetap.
+            allocs, _info = await ap.cadangkan(ctx, product_id, need, sebagian=True,
+                                               tunggu=bool(bo.get("lot_wait")) and cap is None)
         got = round(sum(float(a.get("quantity", 0) or 0) for a in allocs), 2)
+        # G1-D — sisa yang hanya ada di lot lain (dihitung sesudah pencadangan ini). Toko yang memilih menunggu satu lot
+        # tidak ditanya lagi, tetapi juga tidak menghentikan antrean pesanan berikutnya.
+        sisa = round(float(bo.get("backorder_qty", 0) or 0) - got, 2)
+        menunggu = bool(bo.get("lot_wait"))
+        tahanan = (ap.tahanan_lot(await ap.pratinjau(ctx, product_id, sisa))
+                   if ctx.wajib_satu and sisa > EPS and not menunggu else None)
+        if _beda_tahanan(bo.get("lot_hold"), tahanan):
+            penanda_berubah = True
+            bo["lot_hold"] = tahanan
+            if not tahanan:
+                bo.pop("lot_hold")
+            else:
+                terhalang = tahanan
         if got <= EPS:
-            exhausted = True
+            exhausted = not (tahanan or menunggu)   # terhalang aturan lot ≠ stok habis: antrean berikutnya dilayani
             break
         bo["reserved_qty"] = round(float(bo.get("reserved_qty", 0) or 0) + got, 2)
         bo["backorder_qty"] = round(float(bo.get("backorder_qty", 0) or 0) - got, 2)
         if bo["backorder_qty"] <= EPS:
             bo["backorder_qty"] = 0.0
             bo["status"] = "fulfilled"
+            bo.pop("lot_hold", None)
+            bo.pop("lot_wait", None)
         bo["updated_at"] = now_iso()
         order["allocations"] = list(order.get("allocations", [])) + allocs
         new_allocs.extend(allocs)
@@ -99,13 +124,21 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
                 it["backorder_qty"] = round(max(0.0, float(it.get("backorder_qty", 0) or 0) - got), 2)
         order_got += got
         if got + EPS < need:
-            exhausted = True
+            exhausted = not (tahanan or menunggu)
             break
 
-    out = {"got": round(order_got, 2), "exhausted": exhausted, "completed": False}
+    out = {"got": round(order_got, 2), "exhausted": exhausted, "completed": False, "lot_hold": terhalang}
+    if terhalang:
+        await _kabari_tahanan_lot(order, product_id, terhalang)
     if order_got <= EPS:
+        if penanda_berubah:
+            await db.sales_orders.update_one({"id": order["id"]}, {"$set": {"backorders": order["backorders"],
+                                                                            "updated_at": now_iso()}})
         return out
     still_bo = any(float(b.get("backorder_qty", 0) or 0) > EPS for b in order.get("backorders", []))
+    if not any(float(b.get("backorder_qty", 0) or 0) > EPS for b in order.get("backorders", []) if b.get("product_id") == product_id):
+        from services.roll_service import lepas_tahanan_lot
+        await lepas_tahanan_lot(order["id"], product_id)   # G1-D — kekurangan barang ini terisi: roll tahanan dilepas
     prev_status = order.get("status")
     # Decouple status dari backorder (Sub-fase 1.6.1)
     new_status = "reserved" if prev_status == "waiting_stock" else prev_status
@@ -186,13 +219,86 @@ async def mark_cross_dock(product_id: str, owner_entity_id: str) -> int:
     return res.modified_count
 
 
-async def _reserve_picked(order_id: str, product_id: str, owner_entity_id: str, roll_ids: List[str],
+def _beda_tahanan(lama: Optional[Dict[str, Any]], baru: Optional[Dict[str, Any]]) -> bool:
+    return bool(lama) != bool(baru) or bool(baru and ((lama or {}).get("qty"), (lama or {}).get("lots"))
+                                            != (baru["qty"], baru["lots"]))
+
+
+async def _tahan_untuk_pesanan(order: Dict[str, Any], roll_ids: List[str]) -> None:
+    """G1-D — roll yang datang khusus pesanan ini tetapi lotnya belum disetujui toko: ditandai milik pesanan ini
+    (`earmarked_for`, penanda yang sudah dipakai mesin alokasi) supaya antrean lain tidak mengambilnya."""
+    from services.roll_service import TAHAN_LOT
+    if roll_ids:
+        await db.inventory_rolls.update_many(
+            {"id": {"$in": roll_ids}, "status": "available", "earmarked_for": {"$in": [None, ""]}},
+            {"$set": {"earmarked_for": {"type": "order", "id": order["id"], "name": order.get("number", ""),
+                                        "note": "Menunggu persetujuan toko atas lot berbeda", "by": "Sistem",
+                                        "at": now_iso(), "source": TAHAN_LOT}, "updated_at": now_iso()}})
+
+
+async def _kabari_tahanan_lot(order: Dict[str, Any], product_id: str, tahanan: Dict[str, Any]) -> None:
+    try:
+        from services import alert_ops_service as _ops
+        await _ops.notify_backorder_ready(order, product_id, kind="lot", qty=float(tahanan["qty"]))
+    except Exception as exc:  # noqa: BLE001 — pemberitahuan tidak boleh menggagalkan pemenuhan
+        logger.warning("[backorder] pemberitahuan lot gagal diabaikan: %s", exc)
+
+
+async def setujui_lot(order_id: str, product_id: str, penyetuju: Dict[str, str], actor: Dict[str, Any],
+                      lots: Optional[List[str]] = None) -> Dict[str, Any]:
+    """G1-D (keputusan pemilik 7) — catat persetujuan TOKO atas lot yang berbeda, lalu coba isi kekurangannya.
+    `lots` kosong = semua lot yang sekarang menunggu persetujuan untuk barang itu. Dua pencatatan bersamaan aman:
+    pesanan diklaim, dan lot yang sudah disetujui tidak dicatat dua kali."""
+    from fastapi import HTTPException as _HE
+    from services import atomic_claim as _saga
+    from dependencies import audit
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+    item = next((i for i in order.get("items") or [] if i.get("product_id") == product_id), None)
+    if not item:
+        raise _HE(status_code=404, detail="Barang itu tidak ada di pesanan ini.")
+    if order.get("status") not in ACTIVE:
+        raise _HE(status_code=409, detail="Pesanan ini sudah selesai atau dibatalkan — persetujuan lot tidak diperlukan lagi.")
+    order = await _saga.claim("sales_orders", order_id, "so_lot_approval", precondition={"status": {"$in": ACTIVE}},
+                              actor=actor.get("name", ""))
+    token = order[_saga.LOCK]["token"]
+    try:
+        ctx = await ap.dari_pesanan(order)
+        kurang = round(sum(float(b.get("backorder_qty") or 0) for b in order.get("backorders") or []
+                           if b.get("product_id") == product_id and b.get("status") != "fulfilled"), 2)
+        minta = [x for x in dict.fromkeys(str(x).strip() for x in lots or []) if x]
+        if not minta:
+            minta = await ap.lot_menunggu(ctx, product_id, kurang) if kurang > EPS else []
+            if not minta:   # stoknya sudah diambil pesanan lain sejak ditandai: pakai lot yang tadi ditawarkan
+                minta = [x["lot"] for b in order.get("backorders") or [] if b.get("product_id") == product_id
+                         for x in (b.get("lot_hold") or {}).get("lots") or [] if x.get("lot")]
+        baru = [x for x in dict.fromkeys(minta) if x not in ctx.disetujui(product_id)]
+        if not minta:
+            raise _HE(status_code=409, detail="Belum ada lot lain yang tersedia untuk barang ini, jadi belum ada yang perlu disetujui.")
+        for b in order.get("backorders") or []:
+            if b.get("product_id") == product_id:
+                b.pop("lot_wait", None)      # pilihan toko berubah: tidak lagi menunggu satu lot
+        upd: Dict[str, Any] = {"$set": {"backorders": order.get("backorders") or [], "updated_at": now_iso()}}
+        catat = ap.catatan_persetujuan(product_id, baru, penyetuju, actor, "pesanan")
+        if baru:
+            upd["$push"] = {"lot_approvals": catat}
+        await db.sales_orders.update_one({"id": order_id, f"{_saga.LOCK}.token": token}, upd)
+    finally:
+        await _saga.release("sales_orders", order_id, token)
+    if baru:
+        await audit(actor.get("name", ""), "so_lot_approved", "sales_order", order_id,
+                    {"product_id": product_id, "lots": baru, "approved_by": penyetuju["approved_by"]}, penyetuju.get("note", ""))
+    r = (await _fill_order({"id": order_id}, product_id, order.get("entity_id") or "", actor_name=actor.get("name", ""),
+                           reason=f"Lot berbeda disetujui toko ({penyetuju['approved_by']})") if kurang > EPS else {"got": 0.0})
+    return {"approved_lots": minta, "filled_qty": r["got"], "busy": bool(r.get("busy"))}
+
+
+async def _reserve_picked(ctx: "ap.KonteksPesanan", product_id: str, owner_entity_id: str, roll_ids: List[str],
                           need: float) -> List[Dict[str, Any]]:
     """Trial 22 Okt (E5) — cadangkan ROLL PILIHAN untuk SO (urutan pilihan; roll terakhir dipotong sebesar sisa
     kebutuhan). Roll yang bukan milik PT penjual / bukan produknya / tidak tersedia ditolak dengan pesan jelas."""
     from fastapi import HTTPException as _HE
-    from services.roll_service import (allocations_from_reserved_rolls, record_reservation_movements,
-                                       reserve_specific_rolls)
+    from services.roll_service import allocations_from_reserved_rolls, record_reservation_movements
+    order_id = ctx.order_id
     rows = {r["id"]: r for r in await db.inventory_rolls.find({"id": {"$in": roll_ids}}, {"_id": 0}).to_list(len(roll_ids))}
     lines, left = [], round(need, 2)
     for rid in roll_ids:
@@ -208,7 +314,7 @@ async def _reserve_picked(order_id: str, product_id: str, owner_entity_id: str, 
         return []
     from services import bs_penjualan as _bsp   # BSK — BS hanya ke Pesanan BS (R8); karung dijual utuh (R9)
     await _bsp.periksa_roll_pilihan(order_id, product_id, lines, rows)
-    reserved = await reserve_specific_rolls(lines, {"type": "sales_order", "id": order_id}, product_id=product_id)
+    reserved = await ap.cadangkan_roll(ctx, product_id, lines)   # G1-D — lot berbeda butuh persetujuan toko
     whs = {w["id"]: w async for w in db.warehouses.find({}, {"_id": 0})}
     await record_reservation_movements(product_id, reserved, order_id, whs)
     return allocations_from_reserved_rolls(product_id, reserved, whs, status="allocated")

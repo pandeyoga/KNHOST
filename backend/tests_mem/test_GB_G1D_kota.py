@@ -191,3 +191,68 @@ async def test_cek_kembar_mengenali_kota_yang_ditulis_berbeda(db, aplikasi):
     out = await cari_kembar(name_key="kain jaya uji", city="Bandung", phone="", npwp_digits="")
     assert [(x["id"], x["sebab"]) for x in out] == [("c_kota", ["nama_kota"])]
     assert await cari_kembar(name_key="kain jaya uji", city="Surabaya", phone="", npwp_digits="") == []
+
+
+# ── kota pada pesanan ───────────────────────────────────────────────────────────────────────────────────────────────
+async def _pesan(klien, db, h, pid, qty=10, **lain):
+    from pembantu_bsk import harga_pt
+    from pembantu_plg import pelanggan
+    cus = await pelanggan(db, nama=f"Toko Kota {uuid.uuid4().hex[:6]}", ent=KSC)
+    await harga_pt(db, KSC, pid, 30_000)
+    return await klien.post("/api/sales-orders", headers=h, json={
+        "customer_id": cus["id"], "shipping_address_id": f"addr_{cus['id']}", "entity_id": KSC,
+        "items": [{"product_id": pid, "quantity": qty, "unit": "yard"}], **lain})
+
+
+async def test_pesanan_menyimpan_kota_dan_lokasi_hanya_bila_pasti(klien, sesi, db, gudang_kota):
+    g, h = gudang_kota, await sesi("admin@kainnusantara.id")
+    pid = g["pid"]
+    r = await _pesan(klien, db, h, pid, 110, fulfillment_city="Kota Bandung")          # 100 Rancamalang + 40 Soreang
+    assert r.status_code == 200, r.text
+    so = await db.sales_orders.find_one({"id": r.json()["id"]}, {"_id": 0})
+    assert (so["fulfillment_city"], so["fulfillment_site_id"], so["items"][0]["reserved_qty"]) == ("bandung", "", 110)
+    assert {a["warehouse_id"] for a in so["allocations"]} == {g["w_rcm"], g["w_srg"]}
+    r = await _pesan(klien, db, h, pid, 5, fulfillment_site_id=g["srg"])                # klien lama: lokasi → kotanya
+    so = await db.sales_orders.find_one({"id": r.json()["id"]}, {"_id": 0})
+    assert (so["fulfillment_city"], so["fulfillment_site_id"]) == ("bandung", g["srg"])
+    r = await _pesan(klien, db, h, pid, 5, fulfillment_city="Atlantis")
+    assert r.status_code == 400 and "Atlantis" in r.json()["detail"]
+
+
+async def test_ambil_sendiri_butuh_satu_lokasi(klien, sesi, db, gudang_kota):
+    from datetime import date, timedelta
+    g, h = gudang_kota, await sesi("admin@kainnusantara.id")
+    ambil = {"fulfillment_method": "ambil", "pickup_date": (date.today() + timedelta(days=2)).isoformat(),
+             "fulfillment_city": "bandung"}
+    r = await _pesan(klien, db, h, g["pid"], 5, **ambil)
+    assert r.status_code == 400 and "tempat ambil" in r.json()["detail"].lower() and "Soreang" in r.json()["detail"]
+    r = await _pesan(klien, db, h, g["pid"], 5, **ambil, fulfillment_site_id=g["jkt"])    # lokasi di kota lain
+    assert r.status_code == 400
+    r = await _pesan(klien, db, h, g["pid"], 5, **ambil, fulfillment_site_id=g["srg"])
+    assert r.status_code == 200, r.text
+    so = await db.sales_orders.find_one({"id": r.json()["id"]}, {"_id": 0})
+    assert (so["fulfillment_city"], so["fulfillment_site_id"]) == ("bandung", g["srg"])
+
+
+async def test_ubah_pesanan_menjadi_ambil_meminta_tempat_ambil(klien, sesi, db, gudang_kota):
+    from datetime import date, timedelta
+    from services import so_override_service as ov
+    g, h = gudang_kota, await sesi("admin@kainnusantara.id")
+    so_id = (await _pesan(klien, db, h, g["pid"], 5, fulfillment_city="bandung")).json()["id"]
+    pelaku = {"id": "u", "name": "Uji", "role": "admin"}
+    header = {"fulfillment_method": "ambil", "pickup_date": (date.today() + timedelta(days=2)).isoformat()}
+    with pytest.raises(ov.OverrideError, match="[Tt]empat ambil"):
+        await ov.apply(so_id, {"header": header, "note": "toko mau ambil sendiri"}, pelaku)
+    await ov.apply(so_id, {"header": {**header, "fulfillment_site_id": g["srg"]}, "note": "toko mau ambil sendiri"}, pelaku)
+    so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0})
+    assert (so["fulfillment_method"], so["fulfillment_site_id"]) == ("ambil", g["srg"])
+
+
+async def test_kota_tanpa_lokasi_pasti_tujuan_beli_tetap_di_kota_itu(db, gudang_kota):
+    from services.restock_service import _default_warehouse
+    g = gudang_kota
+    wid = await _default_warehouse({"entity_id": KSC, "allocations": [], "fulfillment_city": "jakarta", "fulfillment_site_id": ""})
+    w = await db.warehouses.find_one({"id": wid})
+    from services.kota import kota_gudang
+    sites = {s["id"]: s async for s in db.warehouse_sites.find({})}
+    assert kota_gudang(w, sites) == "jakarta"

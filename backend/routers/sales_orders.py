@@ -15,13 +15,13 @@ from dependencies import require_permission, has_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, next_doc_number, strip_cost_fields, rupiah
 from schemas import GenericPatch, SalesOrderCreate, SalesOrderItemIn
 from services.roll_service import (
-    allocate_and_reserve_rolls, release_order_rolls,
-    preview_line_allocation, _release_rolls_by_ref_id,
+    release_order_rolls, _release_rolls_by_ref_id,
 )
 from services.config_service import (
     compute_order_pricing, evaluate_approval, get_allocation_policy, get_effective_settings,
 )
 from services import so_approvals
+from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu pencadangan roll + aturan lot toko
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
 from services import credit_gate as _cg   # CR-T3 — satu mesin gerbang kredit
@@ -86,12 +86,19 @@ async def _validate_min_cut(items: List[Dict[str, Any]], entity_id: str) -> None
                         f"Naikkan qty atau ubah 'Minimum panjang potong kain' di Pengaturan."))
 
 
-async def _fulfillment_site(payload, actor: Dict[str, Any], entity_id: str) -> str:
-    from services import site_receiving_service as srs
-    sid = (getattr(payload, "fulfillment_site_id", "") or "").strip()
-    if sid and await db.warehouse_sites.find_one({"id": sid}, {"_id": 1}):
-        return sid
-    return srs.default_site_for_user(actor) or await srs.default_site_for_entity(entity_id)
+async def _tempat_pesanan(payload, actor: Dict[str, Any], entity_id: str) -> Dict[str, str]:
+    """G1-D — {"city", "site_id"}: kota pilihan sales; klien lama hanya mengirim lokasi (kotanya diturunkan); tanpa
+    keduanya = lokasi akun, lalu lokasi bawaan PT."""
+    from services import kota as _kota, site_receiving_service as srs
+    city, sid = (payload.fulfillment_city or "").strip(), (payload.fulfillment_site_id or "").strip()
+    if sid and not await db.warehouse_sites.find_one({"id": sid}, {"_id": 1}):
+        sid = ""
+    if not (city or sid):
+        sid = srs.default_site_for_user(actor) or await srs.default_site_for_entity(entity_id)
+    try:
+        return await _kota.tempat_pesanan(city, sid, ambil=(payload.fulfillment_method or "").strip().lower() == "ambil")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 #: PK-45 (K-33) — panjang minimal alasan pesanan tanpa PPN (huruf, bukan karakter; spesifikasi unit PK-45).
@@ -479,9 +486,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     order_id = new_id("so")
     # Sub-fase 1.7 — resolve allocation policy (system→customer→order override)
     alloc_policy = await get_allocation_policy(entity_id, customer)
-    # UAT 24 Okt (P9.6) — alokasi roll: LOKASI pesanan dulu (pilihan POS / lokasi akun / PT), lalu FIFO.
-    _site = await _fulfillment_site(payload, actor, entity_id)
-    alloc_policy = {**(alloc_policy or {}), "_site_id": _site}
+    # UAT 24 Okt (P9.6) + G1-D — alokasi roll: semua lokasi di KOTA pesanan dulu, lalu kota cadangan, lalu FIFO.
+    tempat = await _tempat_pesanan(payload, actor, entity_id)
+    alloc_policy = {**(alloc_policy or {}), "_site_id": tempat["site_id"], "_kota": tempat["city"]}
     # SALES REVAMP V2 — peta item mode "Beli per Roll" (pilihan roll eksplisit) per produk.
     roll_mode_map: Dict[str, List[Dict[str, Any]]] = {}
     rounding_map: Dict[str, Dict[str, Any]] = {}
@@ -499,32 +506,13 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             detail="Pemilihan roll saat checkout sedang dinonaktifkan untuk sales. "
                    "Pesan per jumlah (yard) — roll dipilih otomatis (FEFO), dan Admin Sales "
                    "dapat menggantinya bila perlu.")
-    # Mixed-Lot Confirmation gate: bila kebijakan prefer_single tapi hasil lintas-lot,
-    # tolak (409 terstruktur) kecuali user sudah konfirmasi (confirm_mixed_lot=true).
-    # Item mode 'roll' DILEWATI (user sudah pilih roll/lot eksplisit).
-    if not payload.confirm_mixed_lot:
-        mixed_items: List[Dict[str, Any]] = []
-        for item in items:
-            if item["product_id"] in roll_mode_map or item.get("is_sample"):
-                continue
-            prev = await preview_line_allocation(
-                item["product_id"], item["base_quantity"], customer_city, entity_id, alloc_policy,
-                customer_id=payload.customer_id, required_grade="BS" if _pesanan_bs else "")   # BSK
-            if prev.get("requires_confirmation"):
-                mixed_items.append({
-                    "product_id": item["product_id"],
-                    "product_name": item.get("product_name") or item.get("name", item["product_id"]),
-                    "lots_used": prev.get("lots_used", []),
-                    "reserved_qty": prev.get("reserved_qty", 0),
-                    "backorder_qty": prev.get("backorder_qty", 0),
-                    "explanation": prev.get("explanation", ""),
-                })
-        if mixed_items:
-            raise HTTPException(status_code=409, detail={
-                "code": "MIXED_LOT_CONFIRMATION_REQUIRED",
-                "message": "Pesanan akan dipenuhi dari beberapa lot berbeda. Konfirmasi diperlukan.",
-                "mixed_items": mixed_items,
-            })
+    # G1-D — satu gerbang lot: toko "wajib satu lot" → 409 berpilihan bila tidak ada satu lot yang cukup; "utamakan satu
+    # lot" → 409 konfirmasi campur (perilaku lama). Pencadangan di bawah memakai konteks yang sama.
+    lot_ctx = ap.dari_checkout(
+        order_id=order_id, entity_id=entity_id, customer_id=payload.customer_id, kota_pelanggan=customer_city,
+        kebijakan=alloc_policy,
+        grade_wajib={it["product_id"]: ("BS" if _pesanan_bs else it.get("required_grade", "")) for it in items})   # BSK
+    lot_pilihan = await lot_checkout.gerbang(lot_ctx, items, payload, per_roll=roll_mode_map, hanya_stok=stock_only_pids)
     # CR-T3 — izin kredit yang melepas tahan dipakai SEKARANG (pembaruan bersyarat sisa + masa berlaku): dua pesanan
     # bersamaan atas satu izin pelanggan → satu lolos, satu 409. Gagal sesudah ini → pemakaian dikembalikan.
     izin_dipakai = ""
@@ -564,6 +552,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                     order_id, item["product_id"], roll_mode_map[item["product_id"]],
                     entity_id, actor["name"], warehouses_map, products,
                     policy=alloc_policy, makloon_override=payload.confirm_makloon_override,
+                    ctx=lot_ctx, campur=lot_pilihan.campur,
                 )
                 allocs = rr["allocations"]
                 if rr.get("makloon_overlap_qty", 0) > 0.01:
@@ -594,22 +583,14 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 all_allocations.extend(allocs)
                 if backorder_qty > 0.01:
                     has_backorder = True
-                    backorders.append({
-                        "id": new_id("bo"), "product_id": item["product_id"], "sku": item.get("sku", ""),
-                        "product_name": item.get("product_name", ""), "entity_id": entity_id,
-                        "customer_city": customer_city, "requested_qty": round(float(item["base_quantity"]), 2),
-                        "reserved_qty": reserved_qty, "backorder_qty": backorder_qty,
-                        "status": "waiting_stock", "created_at": now_iso(), "updated_at": now_iso(),
-                    })
+                    backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty))
                 continue
             # ── Mode "qty" (per yard, FEFO auto) — perilaku lama ──
-            allocs = await allocate_and_reserve_rolls(
-                item["product_id"], item["base_quantity"], customer_city, entity_id, order_id,
-                allow_partial=payload.allow_backorder and item["product_id"] not in stock_only_pids,
-                policy=alloc_policy, customer_id=payload.customer_id,
-                makloon_override=payload.confirm_makloon_override, makloon_prompt=True,
-                required_grade="BS" if _pesanan_bs else item.get("required_grade", ""),   # BSK — Pesanan BS: roll BS
-            )
+            pid = item["product_id"]
+            allocs, lot_info = await ap.cadangkan(
+                lot_ctx, pid, item["base_quantity"], campur=lot_pilihan.campur, tunggu=lot_pilihan.tunggu(pid),
+                sebagian=(payload.allow_backorder or lot_pilihan.sisa_menunggu(pid)) and pid not in stock_only_pids,
+                makloon_override=payload.confirm_makloon_override, makloon_prompt=True)
             reserved_qty = round(sum(float(a.get("quantity", 0) or 0) for a in allocs), 2)
             mk_overlap = round(sum(float(a.get("makloon_overlap_qty", 0) or 0) for a in allocs), 2)
             if mk_overlap > 0.01:
@@ -629,19 +610,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             all_allocations.extend(allocs)
             if backorder_qty > 0.01:
                 has_backorder = True
-                backorders.append({
-                    "id": new_id("bo"),
-                    "product_id": item["product_id"],
-                    "sku": item.get("sku", ""),
-                    "product_name": item.get("product_name", ""),
-                    "entity_id": entity_id,
-                    "customer_city": customer_city,
-                    "requested_qty": round(float(item["base_quantity"]), 2),
-                    "reserved_qty": reserved_qty,
-                    "backorder_qty": backorder_qty,
-                    "status": "waiting_stock",
-                    "created_at": now_iso(), "updated_at": now_iso(),
-                })
+                tahan = ap.tahanan_lot(lot_info)
+                penanda = {"lot_wait": True} if lot_pilihan.tunggu(pid) else ({"lot_hold": tahan} if tahan else {})
+                backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty, penanda))
+        lot_approvals = await lot_checkout.catat_persetujuan(lot_ctx, lot_pilihan, items, roll_mode_map, actor)
     except HTTPException:
         await release_order_rolls(order_id)
         for _tid in created_transfer_ids:
@@ -777,8 +749,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                        if _qc_mode != "none" else {"mode": "none", "status": "not_required"}),
         # Order Pengambilan (pickup) — metode pemenuhan + tanggal ambil (hold picking s/d tgl).
         "fulfillment_method": (getattr(payload, "fulfillment_method", "kirim") or "kirim").strip().lower(),
-        # UAT 24 Okt (P8/P9) — lokasi pemenuhan: pilihan POS → lokasi akun → lokasi bawaan PT.
-        "fulfillment_site_id": _site,
+        # G1-D — kota pilihan sales + satu lokasi bila sudah pasti (tempat ambil / kota berlokasi tunggal / klien lama).
+        "fulfillment_city": tempat["city"], "fulfillment_site_id": tempat["site_id"],
         "pickup_date": (getattr(payload, "pickup_date", "") or "").strip(),
         # F-SHIP — request tanggal pengiriman (opsional; hanya relevan utk metode 'kirim').
         "delivery_date": delivery_date if fulfillment_method == "kirim" else "",
@@ -795,6 +767,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             "location_pref": alloc_policy.get("location_pref"),
         },
         "has_mixed_lot": has_mixed_lot,
+        "lot_approvals": lot_approvals,   # G1-D — toko setuju lot berbeda: siapa di toko, siapa yang mencatat, kapan
         # §3-C — ada baris "Jual sebagai sample" (permintaan potong ke gudang saat confirmed)
         "has_sample": has_sample,
         "catalogue": catalogue_doc,   # L06 LN-060 — komponen dasar & soft disimpan TERPISAH

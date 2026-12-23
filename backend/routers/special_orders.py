@@ -1411,6 +1411,7 @@ async def convert_special_order_to_so(order_id: str, request: Request) -> Dict[s
         entity_id=so.get("entity_id", ""),
         allow_backorder=True,         # MTO: stok mungkin belum tersedia → backorder
         confirm_mixed_lot=True,       # item custom (per baris) — lewati gate mixed-lot
+        lot_choice="split",           # G1-D — toko wajib satu lot: lot terbesar dulu, sisanya menunggu persetujuan toko
         source_special_order_id=order_id,
         sales_name=so.get("created_by", "Sales"),
     )

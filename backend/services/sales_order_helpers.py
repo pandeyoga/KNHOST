@@ -11,9 +11,10 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import audit
 from core_utils import now_iso, safe_doc, strip_cost_fields
+from services import alokasi_pesanan as ap   # G1-D — pencadangan roll pesanan lewat satu pintu
 from services import product_exclusivity as pexcl
 from services.roll_service import (
-    reserve_specific_rolls, allocations_from_reserved_rolls, record_reservation_movements,
+    allocations_from_reserved_rolls, record_reservation_movements,
 )
 from services.so_status import (
     stage_fields, derive_stage_substatus, SUBSTATUS_LABELS, allowed_action_hint, read_sub_status,
@@ -209,7 +210,7 @@ async def _makloon_locked_pick(roll: Dict[str, Any], take: float, policy: Dict[s
 async def reserve_roll_mode_item(
     order_id: str, product_id: str, roll_lines: List[Dict[str, Any]], selling_entity_id: str,
     requested_by: str, warehouses: Dict[str, Any], products: Dict[str, Any],
-    policy: Dict[str, Any] = None, makloon_override: bool = False,
+    policy: Dict[str, Any] = None, makloon_override: bool = False, *, ctx: "ap.KonteksPesanan", campur: bool = False,
 ) -> Dict[str, Any]:
     """SALES REVAMP V2 — reservasi 1 baris SO mode 'roll' (pilihan roll eksplisit).
 
@@ -220,7 +221,7 @@ async def reserve_roll_mode_item(
     """
     norm: List[Dict[str, Any]] = []
     from services import return_identity_service as _rid
-    _cust = ((await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "customer_id": 1})) or {}).get("customer_id", "")
+    _cust = ctx.customer_id   # G1-D — dulu dibaca dari pesanan yang belum tersimpan → selalu kosong saat checkout
     for ln in (roll_lines or []):
         rid = ln.get("roll_id")
         take = round(float(ln.get("take_qty") or 0), 2)
@@ -241,6 +242,9 @@ async def reserve_roll_mode_item(
             await _makloon_locked_pick(roll, take, policy, makloon_override, order_id)
         norm.append({"roll_id": rid, "take_qty": take, "owner": roll.get("owner_entity_id")})
 
+    # G1-D — aturan lot toko atas SEMUA roll pilihan (termasuk milik PT lain) sebelum ada yang dicadangkan.
+    if not campur:
+        await ap.periksa_roll(ctx, product_id, [n["roll_id"] for n in norm])
     own_lines = [{"roll_id": n["roll_id"], "take_qty": n["take_qty"]} for n in norm if n["owner"] == selling_entity_id]
     cross_by_owner: Dict[str, List[Dict[str, Any]]] = {}
     for n in norm:
@@ -262,7 +266,7 @@ async def reserve_roll_mode_item(
         if guard["blocked"]:
             raise HTTPException(status_code=409, detail=makloon_block_detail(product_id, guard, own_take))
         result["makloon_overlap_qty"] = guard["overlap"]
-        reserved = await reserve_specific_rolls(own_lines, {"type": "sales_order", "id": order_id}, product_id=product_id)
+        reserved = await ap.cadangkan_roll(ctx, product_id, own_lines, campur=campur)
         result["allocations"].extend(allocations_from_reserved_rolls(product_id, reserved, warehouses, status="allocated"))
         await record_reservation_movements(product_id, reserved, order_id, warehouses)
         result["reserved_qty"] += round(sum(float(r.get("length_remaining", 0) or 0) for r in reserved), 2)

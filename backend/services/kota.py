@@ -102,6 +102,24 @@ async def kota_dari_lokasi(site_id: str) -> str:
     return kota_lokasi(s) if s else ""
 
 
+async def tempat_pesanan(kota: str, site_id: str, *, ambil: bool) -> Dict[str, str]:
+    """Kota + lokasi satu pesanan → {"city", "site_id"}. Sales memilih KOTA; lokasi hanya terisi bila sudah pasti (dipilih,
+    atau kota itu hanya punya satu lokasi). Ambil sendiri wajib satu lokasi. ValueError bila tidak bisa dipenuhi."""
+    semua = await daftar_kota()
+    k = kunci_kota(kota)
+    if k and k not in semua:
+        raise ValueError(f"Belum ada lokasi gudang di {str(kota).strip()}.")
+    lokasi = {s["id"]: s["name"] for s in (semua.get(k) or {}).get("sites", [])}
+    if k and site_id and site_id not in lokasi:
+        raise ValueError(f"Lokasi yang dipilih bukan di {semua[k]['name']}.")
+    if not k:
+        return {"city": await kota_dari_lokasi(site_id), "site_id": site_id}
+    site_id = site_id or (next(iter(lokasi)) if len(lokasi) == 1 else "")
+    if ambil and not site_id:
+        raise ValueError(f"Pilih tempat ambil di {semua[k]['name']}: {', '.join(lokasi.values())}.")
+    return {"city": k, "site_id": site_id}
+
+
 # ── urutan kota cadangan (pengaturan) ────────────────────────────────────────
 async def baris_cadangan(entity_id: str = "") -> List[Dict[str, Any]]:
     from services.config_resolver import value_of

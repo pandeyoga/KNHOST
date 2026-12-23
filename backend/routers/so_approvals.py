@@ -8,6 +8,7 @@ Endpoint:
   POST /sales-orders/{id}/request-credit-approval    — minta approval kredit (over-limit)
   POST /sales-orders/{id}/approvals/{aid}/decide      — approver putuskan (approve|reject)
   POST /sales-orders/{id}/approvals/{aid}/evidence    — unggah bukti (multipart)
+  POST /sales-orders/{id}/lot-approval                — catat persetujuan toko atas lot berbeda (G1-D)
   GET  /approvals/queue                                — inbox approver (flat lintas SO)
 
 Koleksi detail tetap dipakai: price_approvals (pra_), credit_overrides (cro_).
@@ -21,9 +22,9 @@ from pymongo import ReturnDocument
 
 from db import db
 from dependencies import require_permission, require_any_permission, audit
-from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
-from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids, assert_entity_access
-from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision
+from core_utils import new_id, now_iso, safe_doc, strip_cost_fields, DEFAULT_ENTITY_ID
+from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids, assert_entity_access, guard_doc
+from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision, LotApprovalIn
 from services import so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
@@ -299,6 +300,20 @@ async def so_entry_kind(order: Dict[str, Any], entry: Dict[str, Any]) -> tuple:
         nilai = await _aps.required_levels("sales_order.nilai", order.get("entity_id"), amount)
         kind = "sales_order.nilai" if nilai else "sales_order.validasi"
     return kind, amount
+
+
+@router.post("/sales-orders/{order_id}/lot-approval")
+async def record_lot_approval(order_id: str, payload: LotApprovalIn, request: Request) -> Dict[str, Any]:
+    """G1-D (keputusan pemilik 7) — toko "wajib satu lot" setuju sisa pesanannya dari lot berbeda. Yang memutuskan toko;
+    pengguna yang masuk MENCATATNYA (nama orang toko wajib), lalu sisanya langsung dicoba dicadangkan dari stok."""
+    actor = await require_permission(request, "order", "update")
+    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
+    ctx = await guard_doc(request, "sales_orders", order, not_found="Order tidak ditemukan")   # PT yang sedang aktif
+    from services import alokasi_pesanan as ap, backorder_service, sales_ownership
+    sales_ownership.assert_may_open(order, actor)
+    penyetuju = ap.periksa_penyetuju(payload.model_dump())
+    hasil = await backorder_service.setujui_lot(order_id, payload.product_id, penyetuju, actor, payload.lots)
+    return {**hasil, "order": strip_cost_fields(await _load_so(order_id, ctx), actor.get("role"))}
 
 
 @router.post("/sales-orders/{order_id}/approvals/{approval_id}/decide")

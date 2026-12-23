@@ -59,6 +59,32 @@ async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_fo
     return out
 
 
+async def _lot_toko(ctx, product_id: str, qty: float) -> Any:
+    """G1-D — {usable_qty, blocked_qty} untuk toko "wajib satu lot"; None = tidak ada aturan yang membatasi."""
+    from services import alokasi_pesanan as ap
+    if not ctx.wajib_satu:
+        return None
+    plan = await ap.pratinjau(ctx, product_id, qty)
+    return {"usable_qty": plan["reserved_qty"], "blocked_qty": plan["lot_blocked_qty"]}
+
+
+async def _periksa_lot(order: Dict[str, Any], plan: List[Dict[str, Any]]) -> None:
+    """Tolak SEBELUM ada yang dijalankan bila stok sendiri yang diminta melewati aturan lot toko (G1-D)."""
+    from services import alokasi_pesanan as ap
+    ctx = await ap.dari_pesanan(order)
+    for ln in plan:
+        if ln["stock"] <= EPS or not ctx.wajib_satu:
+            continue
+        nm = ln["product_name"] or ln["product_id"]
+        lots = await ap.lot_baru(ctx, ln["product_id"], ln.get("stock_roll_ids") or [])
+        boleh = float((ln.get("own_lot") or {}).get("usable_qty") or 0)
+        if lots or (not ln.get("stock_roll_ids") and ln["stock"] > boleh + EPS):
+            raise FulfillmentError(
+                f"{nm}: toko ini wajib satu lot. " + (f"Roll pilihan berasal dari lot berbeda ({', '.join(lots)}). " if lots else
+                                                       f"Yang boleh dipakai sekarang {boleh:g}, sisanya dari lot lain. ")
+                + "Catat dulu persetujuan toko di detail pesanan.", code="LOT_NEEDS_APPROVAL")
+
+
 def _planned(order: Dict[str, Any]) -> Dict[str, float]:
     """Kumulatif qty yang SUDAH direncanakan (transfer/PR/tunggu) per produk — untuk panduan."""
     out: Dict[str, float] = {}
@@ -77,6 +103,8 @@ async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
     items = {it.get("product_id"): it for it in order.get("items") or []}
     from services import interco_price_service as ips
     planned = _planned(order)
+    from services import alokasi_pesanan as ap   # G1-D — toko "wajib satu lot": yang boleh dipakai ≠ semua yang tersedia
+    ctx = await ap.dari_pesanan(order)
     usable_all = await fds._usable_stock_by_entity([b["product_id"] for b in kurang], buyer)   # P10.6 (agregat penuh)
     lines = []
     for b in kurang:
@@ -101,6 +129,7 @@ async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
             "own_available": round(float(by.get(buyer, 0.0)), 2),
             "own_by_warehouse": await _own_by_warehouse(pid, buyer),
             "own_rolls": await _rolls_for(pid, buyer),
+            "own_lot": await _lot_toko(ctx, pid, b["backorder_qty"]),
             "other_entities": others,
             "proposal": (items.get(pid) or {}).get("fulfillment_proposal") or [],
             "planned_qty": planned.get(pid, 0.0),
@@ -253,6 +282,7 @@ async def decide_plan(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict
     order = await fds._order(order_id)
     opts = await plan_options(order)
     plan = _validate(lines_in, opts)
+    await _periksa_lot(order, plan)
     await _assert_prices(plan, order.get("entity_id") or "")
     done: List[Dict[str, Any]] = []
     error = ""
