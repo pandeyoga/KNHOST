@@ -344,11 +344,11 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
         else:
             unit_price = price_by_pid.get(pid, 0.0)
             line_net = round(qty * unit_price, 2)
-        # PK-27 (IV-08) — HPP balik = biaya saat dijual (potret surat jalan), bukan rata-rata produk saat ini.
-        unit_cost, _base, src = await return_unit_cost(ret, item)
         net += line_net
         # COGS reversal hanya bila barang benar-benar masuk stok (post_stock) & kondisi bukan rusak.
         if post_stock and item.get("condition", "ok") != "damaged":
+            # PK-27 (IV-08) — HPP balik = biaya saat dijual (potret surat jalan), bukan rata-rata produk saat ini.
+            unit_cost, _base, src = await return_unit_cost(ret, item)
             cogs += qty * unit_cost
             sources.append(src)
         lines.append({"product_id": pid, "product_name": item.get("product_name", ""),
@@ -370,6 +370,16 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
 
     return {"order": raw_order, "lines": lines, "net": net, "cogs": cogs, "ppn_rate": ppn_rate, "ppn": ppn,
             "gross": gross, "cogs_source": cogs_source_of(sources)}
+
+
+async def nilai_retur(ret: Dict[str, Any]) -> float:
+    """RT-03 (G1-F) — nilai retur yang akan dikembalikan ke pelanggan: nilai Nota Kredit termasuk PPN, dihitung
+    `_cn_figures` (rumus yang sama dengan penerbitan dan pratinjau keputusan). Baris retur hanya menyimpan jumlah barang,
+    bukan harga. Tidak menulis apa pun. Dokumen tanpa pesanan asal tidak punya harga acuan (dan tidak bisa terbit Nota
+    Kredit), jadi nilainya 0 — jangan sampai satu dokumen seperti itu menjatuhkan Meja Kerja."""
+    if not ret.get("order_id"):
+        return 0.0
+    return (await _cn_figures(ret, post_stock=False))["gross"]
 
 
 def _default_settlement(order: Dict[str, Any]) -> str:
