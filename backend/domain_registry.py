@@ -591,10 +591,10 @@ LEAD_SOURCES: List[Dict[str, Any]] = [
 ]
 # `pill` = warna lencana layar; `asks_order` = layar menanyakan pesanan yang dihasilkan.
 VISIT_OUTCOMES: List[Dict[str, Any]] = [
-    {"value": "order", "label": "Pesanan", "pill": "pill-success", "asks_order": True},
-    {"value": "followup", "label": "Perlu ditindaklanjuti", "pill": "pill-info"},
-    {"value": "no_order", "label": "Tanpa pesanan", "pill": "pill-danger"},
-    {"value": "other", "label": "Lainnya", "pill": "pill-muted"},
+    {"value": "order", "label": "Pesanan", "tone": "success", "asks_order": True},
+    {"value": "followup", "label": "Perlu ditindaklanjuti", "tone": "info"},
+    {"value": "no_order", "label": "Tanpa pesanan", "tone": "danger"},
+    {"value": "other", "label": "Lainnya", "tone": "neutral"},
 ]
 
 

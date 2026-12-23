@@ -80,7 +80,7 @@ export function MobileVisits() {
         <div className="m-card p-4 space-y-2" data-testid="m-visit-ongoing">
           <div className="flex items-center gap-2 text-[#0058CC]"><MapPin size={16} /> <b>Sedang berkunjung</b></div>
           <div className="text-sm">{me.ongoing.customer_name} · mulai {String(me.ongoing.check_in?.ts || "").slice(11, 16)}</div>
-          {me.ongoing.notes && <p className="text-xs text-[#6E6E73]">Tujuan: {me.ongoing.notes}</p>}
+          {me.ongoing.notes && <p className="text-fs-12 text-kn-text-2">Tujuan: {me.ongoing.notes}</p>}
           <VisitResultFields touch testIdPrefix="m-visit" visit={me.ongoing} value={hasil} onChange={(patch) => setHasil((h) => ({ ...h, ...patch }))} />
           <button className="primary-button w-full py-3" disabled={busy || !hasil.outcome} onClick={checkOut} data-testid="m-visit-checkout"><LogOut size={16} className="inline mr-1" /> Selesai kunjungan</button>
         </div>

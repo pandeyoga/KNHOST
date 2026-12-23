@@ -92,7 +92,7 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
         {customer.pic_name && <p className="text-[11.5px] m-muted">PIC {customer.pic_name}{customer.assigned_sales_name ? ` · Sales ${customer.assigned_sales_name}` : ""}</p>}
         <p className="text-[11.5px] m-muted flex items-center gap-1"><MapPin size={11} /> {customer.city || "-"} · <Phone size={11} /> {customer.phone || "-"}</p>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-[#FFF4E5] p-2.5" data-testid="m-customer-outstanding"><p className="text-[10px] m-muted">Belum lunas</p><p className="text-[14px] font-bold tabular-nums">{formatCurrency(outstanding)}</p><p className="text-[10px] m-muted">{piutang.length - piutangLain.length} pesanan{telat > 0 ? ` · lewat tempo ${telat} hari` : ""}</p>{piutangLain.length > 0 && <p className="text-[10px] m-muted" data-testid="m-customer-other-pt">Di PT lain {formatCurrency(sumMoney(piutangLain.map(sisaPesanan)))} · {piutangLain.length} pesanan</p>}{tunai.length > 0 && <p className="text-[10px] m-muted" data-testid="m-customer-cash-open">Tunai belum dibayar {formatCurrency(sumMoney(tunai.map(sisaPesanan)))}</p>}{d?.credit && <p className="text-[10px] m-muted" data-testid="m-customer-ar-split">Tercatat {formatCurrency(d.credit.ar_ledger || 0)} · belum dikirim {formatCurrency(d.credit.exposure || 0)}</p>}</div>
+          <div className="rounded-xl bg-[#FFF4E5] p-2.5" data-testid="m-customer-outstanding"><p className="text-[10px] m-muted">Belum lunas</p><p className="text-[14px] font-bold tabular-nums">{formatCurrency(outstanding)}</p><p className="text-[10px] m-muted">{piutang.length - piutangLain.length} pesanan{telat > 0 ? ` · lewat tempo ${telat} hari` : ""}</p>{piutangLain.length > 0 && <p className="text-fs-12 m-muted" data-testid="m-customer-other-pt">Di PT lain {formatCurrency(sumMoney(piutangLain.map(sisaPesanan)))} · {piutangLain.length} pesanan</p>}{tunai.length > 0 && <p className="text-fs-12 m-muted" data-testid="m-customer-cash-open">Tunai belum dibayar {formatCurrency(sumMoney(tunai.map(sisaPesanan)))}</p>}{d?.credit && <p className="text-fs-12 m-muted" data-testid="m-customer-ar-split">Tercatat {formatCurrency(d.credit.ar_ledger || 0)} · belum dikirim {formatCurrency(d.credit.exposure || 0)}</p>}</div>
           <div className="rounded-xl bg-[#EAF2FF] p-2.5"><p className="text-[10px] m-muted">Total pesanan</p><p className="text-[14px] font-bold tabular-nums">{d?.stats?.total_orders ?? (d?.order_history || []).length}</p></div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -115,7 +115,7 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
       {d && tab === "ar" && (open.length === 0 ? <p className="text-xs m-muted p-2" data-testid="m-customer-ar-empty">Tidak ada tagihan terbuka.</p> :
         <>
           {piutang.map(barisTagihan)}
-          {tunai.length > 0 && <p className="px-1 pt-1 text-[11px] m-muted" data-testid="m-customer-cash-title">Pesanan tunai yang belum dibayar</p>}
+          {tunai.length > 0 && <p className="px-1 pt-1 text-fs-12 m-muted" data-testid="m-customer-cash-title">Pesanan tunai yang belum dibayar</p>}
           {tunai.map(barisTagihan)}
         </>)}
       {d && tab === "orders" && (d.order_history || []).slice(0, 30).map((o) => (

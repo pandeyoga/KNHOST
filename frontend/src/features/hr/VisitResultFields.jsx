@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
+import StatusBadge from "../../components/StatusBadge";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 
@@ -24,8 +25,8 @@ export function VisitOutcomePill({ visit }) {
   const hit = items("visit_outcome").find((x) => x.value === visit.outcome);
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <span className={`status-pill ${hit?.pill || "pill-muted"}`}>{hit?.label || visit.outcome || "—"}</span>
-      {visit.linked_so_id && <span className="text-[10.5px] text-[#6B6B73]">{visit.linked_so_number || visit.linked_so_id}</span>}
+      <StatusBadge tone={hit?.tone || "neutral"} label={hit?.label || visit.outcome || "—"} />
+      {visit.linked_so_id && <span className="text-fs-12 text-kn-text-2">{visit.linked_so_number || visit.linked_so_id}</span>}
     </span>
   );
 }
@@ -48,13 +49,13 @@ export default function VisitResultFields({ value, onChange, visit, touch = fals
     <div className="grid gap-2" data-testid={`${testIdPrefix}-result`}>
       <div role="group" aria-label="Hasil kunjungan" className="grid gap-1">
         <span className="field-label">Hasil kunjungan *</span>
-        {error && <p className="text-[12px] text-[#C0392B]" data-testid={`${testIdPrefix}-outcome-error`}>Daftar hasil belum termuat. <button type="button" className="min-h-[44px] font-semibold underline" onClick={reload}>Muat ulang</button></p>}
+        {error && <p className="text-fs-12 text-kn-danger-text" data-testid={`${testIdPrefix}-outcome-error`}>Daftar hasil belum termuat. <button type="button" className="link-button min-h-[44px]" onClick={reload}>Muat ulang</button></p>}
         {touch ? (
           <div className="grid grid-cols-2 gap-1.5">
             {items("visit_outcome").map((o) => (
               <button type="button" key={o.value} aria-pressed={value.outcome === o.value} onClick={() => onChange({ outcome: o.value })}
                 data-testid={`${testIdPrefix}-outcome-${o.value}`}
-                className={`min-h-[44px] rounded-xl border px-3 text-[13px] font-semibold ${value.outcome === o.value ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white text-[#3A3A3C]"}`}>{o.label}</button>
+                className="kn-chip-touch">{o.label}</button>
             ))}
           </div>
         ) : (

@@ -51,7 +51,7 @@ export default function MobileLeads() {
       {rows && tampil.length === 0 && <p className="text-xs m-muted" data-testid="m-leads-empty">Belum ada prospek aktif.</p>}
       {tampil.map((k) => (
         <div key={k.value} data-testid={`m-leads-stage-${k.value}`}>
-          <p className="px-1 pt-1 text-[11px] font-bold text-[#6B6B73] uppercase tracking-wide">{k.label} · {k.rows.length}</p>
+          <p className="px-1 pt-1 text-fs-12 font-bold text-kn-text-2 uppercase tracking-wide">{k.label} · {k.rows.length}</p>
           {k.rows.map((l) => (
             <div key={l.id} className="m-card p-3 mt-1" data-testid={`m-lead-${l.id}`}>
               <p className="truncate text-[13px] font-bold">{l.name}</p>
@@ -60,7 +60,7 @@ export default function MobileLeads() {
                 <KNSelect className="field min-h-[44px] flex-1" value={l.stage || "new"} disabled={busy === l.id} onValueChange={(v) => move(l, v)}
                   options={options("lead_stage")} aria-label={`Tahap ${l.name}`} data-testid={`m-lead-stage-${l.id}`} />
                 {l.customer_id
-                  ? <span className="self-center text-[11px] font-semibold text-[#1B7F4B]" data-testid={`m-lead-done-${l.id}`}>Sudah jadi pelanggan</span>
+                  ? <span className="self-center text-fs-12 font-semibold text-kn-success-text" data-testid={`m-lead-done-${l.id}`}>Sudah jadi pelanggan</span>
                   : <button className="primary-button min-h-[44px] px-3 flex items-center gap-1 text-xs" disabled={busy === l.id} onClick={() => setKonversi(l)} data-testid={`m-lead-convert-${l.id}`}><UserPlus size={13} /> Jadi pelanggan</button>}
               </div>
             </div>
