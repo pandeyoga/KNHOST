@@ -259,17 +259,25 @@ async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
         {"_id": 0, "id": 1, "number": 1, "status": 1, "payment_status": 1,
          "grand_total": 1, "total_amount": 1, "created_at": 1, "sales_name": 1, "payments": 1,
          "extra_billing_lines": 1,   # PK-32 — nilai tagihan
+         "entity_id": 1, "payment_profile_method": 1, "payment_term_code": 1,   # G1-C — piutang atau tunai
          "order_type": 1, "replacement_for_return": 1},   # PLG-T7 — definisi belanja
     ).sort("created_at", -1).to_list(100)
     from services.customer_activity import adalah_belanja, aktivitas_toko
+    from services.credit_note_service import outstanding
+    from services.report_basis import pesanan_piutang
     order_history = []
     belanja_flags = []
     for o in orders:
         belanja_flags.append(adalah_belanja(o))
+        sisa = 0.0 if o.get("status") in DEAD_STATUSES else outstanding(o)
         order_history.append({
             "id": o.get("id"), "number": o.get("number"), "status": o.get("status"),
             "payment_status": o.get("payment_status"), "grand_total": _order_grand_total(o),
             "paid": _order_paid(o), "created_at": o.get("created_at"), "sales_name": o.get("sales_name", ""),
+            # G1-C — sisa RESMI per pesanan: pesanan yang tidak jadi (batal, ditolak, draf, kedaluwarsa) tidak bersisa;
+            # `is_receivable` = ikut piutang (bukan tunai), aturan yang sama dengan `credit.ar_outstanding`.
+            "entity_id": o.get("entity_id", ""), "outstanding": sisa, "is_open": sisa > 0.01,
+            "is_receivable": pesanan_piutang(o),
         })
     docs = await db.generated_documents.find(
         {"customer_id": customer_id}, {"_id": 0}
