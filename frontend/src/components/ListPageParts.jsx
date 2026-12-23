@@ -1,6 +1,6 @@
 /** Kerangka layar daftar seragam (pola UI `docs/blueprint/04_POLA_UI.md` §2.A): judul satu baris (+ ?), kartu angka
  *  yang bisa diklik, bilah daftar (cari · dropdown · jumlah · aksi), tab status lama. */
-import { usePageHelp, useJudulDiBilah } from "../context/PageHelpContext";
+import { usePageHelp, teksDari, useJudulDiBilah } from "../context/PageHelpContext";
 import HelpTip from "./HelpTip";
 import ListToolbar from "./ListToolbar";
 import MetricRow, { isZeroMetric } from "./MetricRow";
@@ -11,7 +11,7 @@ import SearchInput from "./SearchInput";
  *  dan yang tersisa hanya tombol aksinya. */
 export function PageHeader({ icon: Icon, title, subtitle, help, actions, testId }) {
   const sama = useJudulDiBilah(title);
-  usePageHelp(sama ? help || subtitle : null, `${testId || ""}|${title}`);
+  usePageHelp(sama ? help || subtitle : null, `${testId || ""}|${teksDari(title)}`);
   if (sama) {
     return (
       <div className={actions ? "view-header !justify-end" : "contents"} data-testid={testId}>

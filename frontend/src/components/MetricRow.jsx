@@ -23,15 +23,13 @@ function metricText(value) {
   return <><span className="whitespace-nowrap">{m[1]}</span>{m[2]}</>;
 }
 
-// Lima/enam kartu (layar lama) dibagi 3+2 / 3+3 di layar sedang supaya label & rupiah tidak terpotong.
-const KOLOM = { 1: "sm:grid-cols-4", 2: "sm:grid-cols-4", 3: "sm:grid-cols-3", 4: "sm:grid-cols-4",
-  5: "sm:grid-cols-3 xl:grid-cols-5", 6: "sm:grid-cols-3 2xl:grid-cols-6" };
-
+// Banyak kolom diatur `.kn-metrics[data-jumlah]` (styles/components.css): lima/enam kartu (layar lama) dibagi 3+2 / 3+3 di layar
+// sedang supaya label & rupiah tidak terpotong.
 export default function MetricRow({ items = [], testId }) {
   const list = (items || []).filter(Boolean);
   if (list.length === 0) return null;
   return (
-    <div data-testid={testId} className={`kn-metrics ${KOLOM[list.length] || "sm:grid-cols-4"}`}>
+    <div data-testid={testId} data-jumlah={list.length} className="kn-metrics">
       {list.map(({ label, value, icon: Icon, hint, tone, testId: tid, onClick, active }, i) => {
         const Tag = onClick ? "button" : "div";
         const nol = isZeroMetric(value);

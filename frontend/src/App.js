@@ -334,13 +334,11 @@ function App() {
         <main id="main-content" className={`mx-auto w-full max-w-[1600px] px-4 pt-4 pb-24 md:px-5 md:pt-5 md:pb-24${activeDetail ? " xl:pr-[404px]" : ""}`}>
           {/* M8 (pemilik 16 Nov) — kartu angka beranda hanya yang relevan & bisa ditindak: "Jml Tersedia" (stok gudang) dan
               "Gudang" (jumlah gudang) dihapus dari beranda — stok ada di Stok & ATP, gudang di Operasi Gudang. */}
-          <section data-testid="metrics-row" className="grid gap-3 sm:grid-cols-3 no-print">
-            {showHomeWidgets && <>
+          {showHomeWidgets && <section data-testid="metrics-row" className="mb-4 grid gap-3 sm:grid-cols-3 no-print">
             <MetricCard testId="metric-products" icon={Archive} label="Produk Aktif" value={data.metrics?.products || 0} hint="Buka katalog" onClick={() => showMetricDetail("products")} />
             <MetricCard testId="metric-reserved" icon={Clock3} label="Jml Dipesan" value={formatUnitTotals(data.metrics?.reserved_by_unit, data.metrics?.reserved_qty)} hint="Lihat pesanan" onClick={() => showMetricDetail("reserved")} />
             <MetricCard testId="metric-orders" icon={PackageCheck} label="Pesanan Aktif" value={data.metrics?.active_orders || 0} hint="Lihat pesanan" onClick={() => showMetricDetail("orders")} />
-            </>}
-          </section>
+          </section>}
 
           <DetailDrawer detail={activeDetail} onClose={() => setActiveDetail(null)} onNavigate={(target) => { navigateTo(target); setActiveDetail(null); }} />
 
@@ -426,6 +424,7 @@ function App() {
             actions={actions}
           />
           </ErrorBoundary>
+          {hp.hp && helpMenu("bawah")}
         </main>
       </div>
       </PageHelpProvider>
@@ -459,7 +458,7 @@ function App() {
       )}
 
       {/* Bantuan & Panduan — layar ≤ 768 px: tombol mengapung; layar lebih lebar: di topbar (`helpMenu`). */}
-      {hp.isMobile && helpMenu("floating")}
+      {hp.isMobile && !hp.hp && helpMenu("floating")}
     </div>
     </EntityScopeProvider>
   );

@@ -10,6 +10,7 @@
 .m-appbar .m-title, .app-hp .topbar h1.page-title {
   flex: 1; min-width: 0; margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; color: var(--kn-text); overflow-wrap: anywhere;
 }
+.m-appbar .m-title.judul-panjang, .app-hp .topbar h1.page-title.judul-panjang { font-size: 16px; line-height: 20px; }
 .m-act, .app-hp .topbar .icon-button {
   position: relative; display: grid; place-items: center; flex-shrink: 0; width: var(--touch-min); height: var(--touch-min); border: 0; border-radius: 12px;
   background: transparent; color: var(--kn-text); cursor: pointer;
@@ -22,10 +23,13 @@
 .m-appbar .entity-switcher, .app-hp .topbar .entity-switcher { flex-shrink: 0; min-width: 0; }
 .m-appbar .entity-switcher-trigger, .app-hp .topbar .entity-switcher-trigger { height: var(--touch-min); max-width: 46vw; padding: 0 8px; border: 0; font-size: 14px; }
 .m-appbar .entity-switcher-trigger > svg:first-child, .app-hp .topbar .entity-switcher-trigger > svg:first-child { display: none; }
+/* Kepala HP sempit: gudang hanya ditulis bila sedang disaring; pilihannya tetap ada di menu PT. */
+.m-appbar .entity-switcher-lokasi[data-semua], .app-hp .topbar .entity-switcher-lokasi[data-semua] { display: none; }
 .app-hp .topbar .topbar-actions { gap: 0; }
 .app-hp #main-content { padding: 12px 16px calc(96px + env(safe-area-inset-bottom)); }
-/* Tombol bantuan mengapung & pesan singkat naik di atas bilah tab bawah. */
-.app-hp .tour-fab { bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
+.app-hp .notif-badge { top: 4px; right: 0; }
+/* Penanda sambungan putus di HP = titik saja; kalimatnya tetap terbaca pembaca layar & saat disorot. */
+.m-appbar .live-teks, .app-hp .topbar .live-teks { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Main scroll area */
 .m-main {

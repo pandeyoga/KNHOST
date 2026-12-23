@@ -3,6 +3,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import MobileShell from "../MobileShell";
+import MobileAppSwitch from "../MobileAppSwitch";
 import { menuLengkap } from "../MenuHp";
 import { KATALOG_TAB_HP, TAB_PER_HALAMAN_AWAL, susunTab, tabHp } from "../mobileTabs";
 import { useSubpageBack, useSubhalaman } from "../../sales/mobile/subpageBack";
@@ -13,6 +14,8 @@ jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api",
   default: { get: () => Promise.resolve({ data: {} }), defaults: { headers: { common: {} } } } }));
 jest.mock("../../sales/mobile/MobilePwa", () => ({ MobilePushCard: () => null, MobileInstallCard: () => null,
   syncPushSubscription: () => {}, dropPushSubscription: async () => {} }));
+
+jest.mock("../../tanya/TanyaMarkdown", () => () => null);   // react-markdown = ESM, tidak bisa dimuat jest
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host; let root;
@@ -126,4 +129,12 @@ test("Lainnya: kotak cari menemukan menu komputer dan layar HP; kosong punya sat
   expect(buka).toHaveBeenCalledWith("document-center", "doc-trace", undefined);
   await ketik("zzz"); await klik("menu-hp-kosong-action");
   expect(cari.value).toBe("");
+});
+
+test("pemilih aplikasi meneruskan tab yang diminta: Lainnya dari layar bersama membuka Lainnya, dan tab yang tampil dicatat", async () => {
+  const catat = jest.fn();
+  await mount(<MobileAppSwitch user={{ role: "driver", name: "Sopir", permissions: { logistics: ["view"] } }} initialTab="more" onTabHp={catat} onOpenFull={() => {}} />);
+  expect(judul()).toBe("Lainnya");
+  expect(q("menu-hp-cari")).not.toBeNull();
+  expect(catat).toHaveBeenCalledWith("more");
 });

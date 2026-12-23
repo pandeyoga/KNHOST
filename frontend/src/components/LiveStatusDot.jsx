@@ -23,9 +23,10 @@ export default function LiveStatusDot({ className = "" }) {
       aria-live="polite"
       data-testid="live-status"
       data-status={status}
+      title={status === "live" ? undefined : t.teks}
     >
       <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${t.titik}`} />
-      {t.teks}
+      <span className="live-teks">{t.teks}</span>
     </span>
   );
 }

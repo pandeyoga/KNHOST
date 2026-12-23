@@ -161,7 +161,7 @@ export default function MobileShell({
         {kembali && (
           <button type="button" className="m-act" data-testid="mobile-sub-back" onClick={mundur} aria-label="Kembali"><ArrowLeft size={22} aria-hidden="true" /></button>
         )}
-        <h1 className="m-title" data-testid="mobile-appbar-title">{judul}</h1>
+        <h1 className={`m-title${String(judul).length > 18 ? " judul-panjang" : ""}`} data-testid="mobile-appbar-title">{judul}</h1>
         {pilihan.length > 0 && onSelectEntity && (
           <EntitySwitcher entities={pilihan} value={selectedEntity} onChange={onSelectEntity} canSwitch={pilihan.length > 1}
             homeEntityId={user?.home_entity_id || ""}

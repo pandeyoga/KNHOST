@@ -356,7 +356,7 @@ export function TopBar({ title, kicker, crumbs = [], onToggleSidebar, notice, on
           )}
           {/* Meja gelombang 1 (§5.1) — `titleAddon` = ikon ? halaman (`PageHelpButton`) sebaris dengan judul. */}
           <div className="flex min-w-0 items-center gap-1.5">
-            <h1 data-testid="page-title" className="page-title">{title}</h1>
+            <h1 data-testid="page-title" className={`page-title${String(title || "").length > 18 ? " judul-panjang" : ""}`}>{title}</h1>
             {titleAddon}
           </div>
         </div>

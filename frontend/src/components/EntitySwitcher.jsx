@@ -66,6 +66,7 @@ function Pemilih({ entities = [], archived = [], value = "all", onChange, canSwi
   const lokasiOpsi = lokasi ? locationOptions(lokasi.summary) : [];
   const lokasiKini = lokasi?.summary.view.choice || "";
   const lokasiBelum = lokasi?.summary.view.mode === "unset";
+  const semuaGudang = ["unset", "all"].includes(lokasi?.summary.view.mode);
   const bisaBuka = canSwitch || lokasiOpsi.length > 1;
   const isi = (
     <>
@@ -75,8 +76,8 @@ function Pemilih({ entities = [], archived = [], value = "all", onChange, canSwi
         <span className="entity-switcher-ro-tag" data-testid="entity-switcher-readonly-tag">{archivedActive ? "arsip · baca saja" : "hanya lihat"}</span>
       )}
       {lokasi && (
-        <span className="entity-switcher-lokasi" data-testid="location-scope-bar-label">
-          <span aria-hidden="true">· </span>{["unset", "all"].includes(lokasi.summary.view.mode) ? "Semua gudang" : locationLabel(lokasi.summary)}
+        <span className="entity-switcher-lokasi" data-semua={semuaGudang || undefined} data-testid="location-scope-bar-label">
+          <span aria-hidden="true">· </span>{semuaGudang ? "Semua gudang" : locationLabel(lokasi.summary)}
           {lokasiBelum && !lokasi.quiet && <AlertTriangle size={14} className="text-kn-warning-text" aria-label="Lokasi kerja belum diatur" />}
           {lokasi.summary.restricted && <Lock size={12} aria-label="dibatasi" />}
         </span>

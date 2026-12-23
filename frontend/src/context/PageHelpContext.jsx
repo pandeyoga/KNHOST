@@ -22,11 +22,15 @@ const JudulContext = createContext("");   // judul yang sedang tertulis di bilah
 /** Judul pendek untuk bilah atas & kepala HP: tanpa keterangan sesudah " · " ("Barang Masuk · Surat Jalan …" → "Barang Masuk"). */
 export const judulPendek = (title) => String(title || "").split(/\s+[·—]\s+/)[0].trim();
 
+/** Teks di dalam judul yang dikirim sebagai elemen (`title={<span data-testid=…>Tagihan Supplier</span>}`). */
+export const teksDari = (n) => (n == null || typeof n === "boolean" ? "" : Array.isArray(n) ? n.map(teksDari).join("")
+  : typeof n === "object" ? teksDari(n.props?.children) : String(n));
+
 const rata = (t) => judulPendek(t).toLowerCase().replace(/\s*\([^)]*\)/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 /** `true` bila judul layar sudah tertulis di bilah atas (sama, atau salah satunya kelanjutan yang lain). */
 export function useJudulDiBilah(title) {
   const a = rata(useContext(JudulContext));
-  const b = rata(typeof title === "string" ? title : "");
+  const b = rata(teksDari(title));
   return Boolean(a && b) && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `));
 }
 

@@ -160,7 +160,6 @@
 .notif-read-dot:hover { background: var(--ios-blue-soft); }
 
 @media (max-width: 640px) {
-  .topbar-entity { display: none; }
   .notif-panel { width: 320px; }
 }
 

@@ -59,8 +59,9 @@ test("Pesanan: kosong tetap berkepala tabel; klik baris membuka jendela rincian,
 });
 
 test("Retur: klik baris membuka jendela rincian di atas daftar", async () => {
-  mockIsi = [{ id: "r1", number: "RTR-00001", customer_name: "Toko Maju", status: "pending_approval", return_type: "retur", items: [], created_at: "2026-12-01T03:00:00Z" }];
+  mockIsi = [{ id: "r1", number: "RTR-00001", customer_name: "Toko Maju", status: "pending_approval", return_type: "retur", items: [], estimated_value: 126000, created_at: "2026-12-01T03:00:00Z" }];
   await pasang(<SalesReturns currentUser={ADMIN} />);
+  expect(q("return-est-r1").textContent).toMatch(/^± Rp\s?126\.000$/);   // nilai terbaca sebelum disetujui
   await klik(q("returns-table").querySelector("tbody tr"));
   expect(q("return-window")).not.toBeNull();
   expect(q("isi-retur")).not.toBeNull();
