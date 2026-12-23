@@ -10,7 +10,6 @@ Aturan:
 """
 from typing import Any, Dict, Optional
 
-from db import db
 from services.customer_identity import alamat_utama, kontak_penerima
 
 #: kolom potret alamat pada dokumen, menurut urutan kepercayaan (alamat kiriman lebih dulu daripada alamat pesanan).
@@ -46,6 +45,7 @@ def potret_alamat(alamat: Optional[Dict[str, Any]], pelanggan: Optional[Dict[str
 
 async def potret_kiriman(order_id: str = "", customer_id: str = "") -> Dict[str, Any]:
     """Potret alamat kirim untuk dokumen yang berangkat HARI INI: alamat kirim pesanannya, atau alamat utama pelanggan."""
+    from db import db   # di dalam fungsi: `pdf_resolvers` juga dimuat penjaga statik tanpa database
     order = await db.sales_orders.find_one(
         {"id": order_id}, {"_id": 0, "shipping_address": 1, "customer_id": 1, "customer_phone": 1}) if order_id else None
     cid = customer_id or (order or {}).get("customer_id") or ""

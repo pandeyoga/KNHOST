@@ -1126,7 +1126,7 @@ thead .col-sticky-end { background: #F7F7F9; z-index: 2; }
   .kn-modal-main { display: flex; flex: 1; flex-direction: column; min-height: 0; }
   .kn-modal-body { flex: 1; min-height: 0; max-height: none !important; overscroll-behavior: contain; }
   .kn-modal-foot { flex-shrink: 0; border-radius: 0 !important; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
-  .kn-modal-foot :is(.primary-button, .secondary-button, .danger-button) { min-height: 40px; }
+  .kn-modal-foot :is(.primary-button, .secondary-button, .danger-button) { min-height: 44px; }
   /* `sm:grid-cols-N` TANPA kolom dasar = 1 kolom di HP (juga tepat di 640 px). Grid yang memang 2 kolom di HP
      (`grid-cols-2 sm:grid-cols-4`) dibiarkan. */
   .kn-modal-body :is(.sm\:grid-cols-2, .sm\:grid-cols-3, .sm\:grid-cols-4):not([class*=" grid-cols-"]):not([class^="grid-cols-"]) {
