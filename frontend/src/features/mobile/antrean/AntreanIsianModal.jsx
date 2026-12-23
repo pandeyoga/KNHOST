@@ -43,8 +43,8 @@ export default function AntreanIsianModal({ item, onClose }) {
             <div className="flex items-start gap-2">
               <b className="min-w-0 flex-1 break-words text-fs-14">{b.nama}{b.satuan ? ` (${b.satuan})` : ""}</b>
               {bisa && sisa.length > 1 && (
-                <button type="button" className="ghost-button btn-touch !text-kn-danger-text" onClick={() => setBuang((p) => new Set(p).add(b.i))}
-                  data-testid={`antrean-baris-hapus-${b.i}`}><Trash2 size={16} /> Hapus baris</button>
+                <button type="button" className="ghost-button btn-touch" onClick={() => setBuang((p) => new Set(p).add(b.i))}
+                  data-testid={`antrean-baris-hapus-${b.i}`}><Trash2 size={16} className="text-kn-danger-text" /> <span className="text-kn-danger-text">Hapus baris</span></button>
               )}
             </div>
             {b.kolom.map((c) => kotak(c))}

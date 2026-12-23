@@ -46,7 +46,7 @@ export default function DaftarAntrean({ q }) {
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className="secondary-button btn-touch" onClick={() => setBuka(it.key)} data-testid={`antrean-buka-${it.key}`}><Pencil size={16} /> Buka</button>
             {it.galat && <button type="button" className="secondary-button btn-touch" disabled={sibuk === it.key} onClick={() => ulang(it)} data-testid={`antrean-ulang-${it.key}`}><RefreshCw size={16} className={sibuk === it.key ? "animate-spin" : ""} /> Kirim lagi</button>}
-            <button type="button" className="ghost-button btn-touch !text-kn-danger-text" onClick={() => hapus(it)} data-testid={`antrean-hapus-${it.key}`}><Trash2 size={16} /> Hapus</button>
+            <button type="button" className="ghost-button btn-touch" onClick={() => hapus(it)} data-testid={`antrean-hapus-${it.key}`}><Trash2 size={16} className="text-kn-danger-text" /> <span className="text-kn-danger-text">Hapus</span></button>
           </div>
         </div>
       ))}

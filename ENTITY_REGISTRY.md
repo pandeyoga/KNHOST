@@ -305,6 +305,8 @@ Key Fields:
                          Jawaban GET/POST/PATCH memuat `kode2_kunci {terkunci, contoh, alasan}` (dihitung, tidak disimpan;
                          kalimat = penolakan 409) → layar menampilkan isian non-aktif + alasan (KODE Task 3).
   name          string   UNIQUE — nama kategori (mis. Batik) = nilai products.category
+  nama_lama     [string] nama-nama sebelum diganti (SSOT-09); dipakai `kategori_rujukan` supaya aturan komisi/retur dan data
+                         lama yang menyimpan nama tetap terbaca. Nama yang dipakai kategori lain = milik kategori itu.
   base_unit     string   default UOM kategori (meter|yard|kg|roll|pcs) → default produk baru
   description   string
   sort_order    int      urutan tampil
@@ -2318,6 +2320,7 @@ Key Fields:
   dpp float   ppn_rate float   ppn_mode enum(excluded|included)   is_pkp bool
   ppn_amount float   grand_total float  (= yang dibayar customer)
   payment_term_code string   payment_term_name string   payment_status enum(pending|paid_partial|paid)
+  payment_term_days int      potret hari termin saat pesanan dibuat/diganti termin (SSOT-10); pesanan lama tanpa ini → master
   # PK-32 (K-14) — tagihan tambahan dari nota debit amandemen; `grand_total` dan `items[]` TIDAK diubah nota
   extra_billing_lines list [{id "xbl_", debit_note_id, debit_note_number, description, net, ppn, gross,
                           due_date (tanggal nota + hari termin pesanan), created_at}] — ditulis HANYA
