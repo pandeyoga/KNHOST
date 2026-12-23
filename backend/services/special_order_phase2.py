@@ -859,13 +859,42 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
     return {"tasks": len(tasks), "so_number": so.get("number")}
 
 
+async def _catat_kiriman_sebagian(od: Dict[str, Any], so: Dict[str, Any]) -> None:
+    """Penanda "Dikirim sebagian" (status pesanan khusus tidak berubah) + satu baris riwayat tiap jumlahnya bertambah."""
+    f = so.get("fulfillment") or {}
+    kirim, total, sisa = (round(float(f.get(k) or 0), 2) for k in ("shipped_qty", "total_qty", "remaining_qty"))
+    lama = od.get("shipping_progress") or {}
+    if kirim <= 0 or (lama.get("shipped_qty"), lama.get("total_qty")) == (kirim, total):
+        return
+    satuan = {i.get("base_unit") or i.get("unit") or "" for i in so.get("items") or []}
+    unit = next(iter(satuan)) if len(satuan) == 1 else ""   # barang bersatuan campur → angka tanpa satuan
+
+    akhir = f" {unit}" if unit else ""
+
+    def angka(n: float) -> str:
+        return f"{n:,.2f}".rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
+    kini = {"shipped_qty": kirim, "total_qty": total, "remaining_qty": sisa, "unit": unit, "updated_at": now_iso()}
+    await db.special_orders.update_one({"id": od["id"], "status": od["status"]}, {
+        "$set": {"shipping_progress": kini, "updated_at": now_iso()},
+        "$push": {"status_history": {"status": od["status"], "timestamp": now_iso(), "user": "Sistem (Surat Jalan)",
+                                     "note": f"Dikirim sebagian: {angka(kirim)} dari {angka(total)}{akhir}. "
+                                             f"Sisa {angka(sisa)}{akhir} belum dikirim."}}})
+
+
 async def on_shipment_dispatched(so_id: str) -> None:
+    """Pesanan khusus mengikuti pesanan penjualannya. G1-H (X1-07) — "Dikirim" hanya bila SEMUA barang pesanan itu terkirim
+    (status `shipped`: tugas gudang + sisa yang masih menunggu stok); sebagian → `shipping_progress`. Dulu hanya tugas
+    gudang yang ada dinilai, jadi sisa yang belum punya tugas dianggap terkirim."""
     od = await _od_of_so(so_id)
     if not od or od.get("status") not in ("in_production", "ready"):
         return
-    open_tasks = await db.wms_tasks.count_documents({"order_id": so_id, "flow_type": "outbound", "status": {"$nin": ["dispatched", "cancelled"]}})
-    if open_tasks:
+    so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "status": 1, "fulfillment": 1, "items": 1}) or {}
+    if so.get("status") == "partially_shipped":
+        await _catat_kiriman_sebagian(od, so)
+    if so.get("status") not in ("shipped", "done"):
         return
+    if od.get("shipping_progress"):
+        await db.special_orders.update_one({"id": od["id"]}, {"$unset": {"shipping_progress": ""}})
     from services.special_order_service import transition_special_order_status
     # UAT 23 Okt — OD yang sudah "ready" langsung ke "shipped" (dulu ready→ready dicoba → galat palsu di log).
     for st in (("ready", "shipped") if od.get("status") == "in_production" else ("shipped",)):
@@ -890,14 +919,15 @@ async def fulfillment_complete(so_id: str) -> bool:
 
 
 async def on_delivered(so_id: str) -> None:
+    await on_shipment_dispatched(so_id)   # G1-H — pesanan yang sudah terkirim penuh/Selesai tetapi pesanan khususnya tertinggal
     od = await _od_of_so(so_id)
     if not od or od.get("status") != "shipped":
         return
     # UAT 23 Okt — SO yang sudah Selesai (mis. "Tandai Diterima (Selesai)" atas konfirmasi pelanggan, tanpa bukti terima
     # di Logistik) juga menyelesaikan OD; dulu OD tertinggal "Dikirim" selamanya sementara SO-nya Selesai.
     so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "status": 1}) or {}
-    if so.get("status") != "done" and not await fulfillment_complete(so_id):
-        return
+    if so.get("status") != "done" and not (so.get("status") == "shipped" and await fulfillment_complete(so_id)):
+        return   # G1-H (X1-07) — semua surat jalan yang ADA sudah diterima belum berarti selesai bila sisanya belum dikirim
     from services.special_order_service import transition_special_order_status
     try:
         await transition_special_order_status(od["id"], "done", "Sistem (Terkirim)")

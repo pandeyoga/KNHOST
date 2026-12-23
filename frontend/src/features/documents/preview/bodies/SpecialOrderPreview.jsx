@@ -7,12 +7,12 @@ import { useEntityScope } from "../../../../context/EntityScopeContext";
 import { entityShortById } from "../../../../utils/entityLabel";
 import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../../../utils/formatters";
 import { CustomerCardLink, DocPill } from "../../../finance/cards/partyCards";
-import { STATUS_STYLE, PHASE_LABEL, odPhaseOf, docStatus } from "../../../sales/SpecialOrderShared";
+import { STATUS_STYLE, phaseLabelOf, odPhaseOf, docStatus } from "../../../sales/SpecialOrderShared";
 import { PreviewFacts, PreviewLines, PreviewTotals } from "../previewParts";
 
 const num = (v) => Number(v) || 0;
 
-const labelStatus = (doc) => (doc.status === "confirmed" && PHASE_LABEL[odPhaseOf(doc)]) || (STATUS_STYLE[doc.status] || {}).label || docStatus(doc.status);
+const labelStatus = (doc) => phaseLabelOf(doc.status, odPhaseOf(doc)) || (STATUS_STYLE[doc.status] || {}).label || docStatus(doc.status);
 
 export default function SpecialOrderPreview({ doc, currentUser }) {
   const { entities } = useEntityScope();

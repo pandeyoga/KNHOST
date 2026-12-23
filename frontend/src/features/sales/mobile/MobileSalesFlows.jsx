@@ -12,7 +12,7 @@ import { ArrowLeft, Camera, Check, ClipboardPen, MapPin, MessageCircle, Phone, P
 import axios, { API } from "../../../services/apiClient";
 import LocationFields, { locationIncomplete } from "../../../components/LocationFields";
 import { diffMoney, formatCurrency, formatDate, formatQty, todayWib } from "../../../utils/formatters";
-import { odPhaseOf, PHASE_LABEL } from "../SpecialOrderShared";
+import { odPhaseOf, PartialShipping, phaseLabelOf } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
 import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
@@ -160,12 +160,12 @@ export function CustomerFollowupSheet({ customer, orders = [], onClose, onSaved 
 export const OD_STATUS = {
   draft: ["Draf", "#6B6B73", "#F2F3F5"], pending_approval: ["Menunggu persetujuan", "#8A5300", "#FFF4E5"], approved: ["Disetujui", "#1B7F4B", "#E6F6EC"],
   confirmed: ["Terkonfirmasi", "#0058CC", "#EAF2FF"], in_production: ["Dalam produksi", "#6B219A", "#F3E8FA"], ready: ["Siap", "#1B7F4B", "#E6F6EC"],
-  shipped: ["Dikirim", "#0058CC", "#EAF2FF"], done: ["Selesai", "#1B7F4B", "#E6F6EC"], cancelled: ["Dibatalkan", "#C0392B", "#FDEDE7"], rejected: ["Ditolak", "#C0392B", "#FDEDE7"],
+  partially_shipped: ["Dikirim sebagian", "#8A5300", "#FFF4E5"], shipped: ["Dikirim", "#0058CC", "#EAF2FF"], done: ["Selesai", "#1B7F4B", "#E6F6EC"], cancelled: ["Dibatalkan", "#C0392B", "#FDEDE7"], rejected: ["Ditolak", "#C0392B", "#FDEDE7"],
 };
 // 23 Okt — `phase` (fase OD terstruktur) mengganti "Terkonfirmasi" selama desain/sample/harga berjalan.
 export const OdStatus = ({ status, phase, testId }) => {
-  const [l0, fg, bg] = OD_STATUS[status] || [status, "#6B6B73", "#F2F3F5"];
-  const l = (status === "confirmed" && PHASE_LABEL[phase]) || l0;
+  const [l0, fg, bg] = OD_STATUS[phase === "partially_shipped" ? phase : status] || [status, "#6B6B73", "#F2F3F5"];
+  const l = phaseLabelOf(status, phase) || l0;
   return <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ color: fg, background: bg }} data-testid={testId}>{l}</span>;
 };
 const DECISIONS = [["acc", "ACC", Check], ["revisi", "Minta revisi", RotateCcw], ["tolak", "Tolak", X]];
@@ -312,6 +312,7 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
           ? <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final {pricing.items.map((i) => <span key={i.line_no}>{i.line_no}. <b>{formatCurrency(i.final_unit_price)}</b>/{i.unit} · </span>)}total {formatCurrency(pricing.total)}</p>
           : <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final <b>{formatCurrency(pricing.final_unit_price)}</b>/{pricing.unit} · total {formatCurrency(pricing.total)}</p>)}
         {od.chain?.so && <p className="mt-1 text-[11.5px] text-[#1B7F4B]">Sudah menjadi pesanan {od.chain.so.number}</p>}
+        <PartialShipping order={od} className="text-[11.5px]" />
         {od.status === "draft" && <button className="primary-button mt-3 flex w-full items-center justify-center gap-1.5 py-2.5" disabled={busy} onClick={submit} data-testid="m-od-submit"><Send size={14} /> Ajukan untuk persetujuan</button>}
       </div>
       {msg && <div className="notice-bar success text-xs" data-testid="m-od-msg">{msg}</div>}

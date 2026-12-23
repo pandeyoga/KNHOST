@@ -504,6 +504,11 @@ async def execute_close_remaining(order_id: str, actor: Dict[str, Any], reason: 
         await _saga.mark_failed("sales_orders", order_id, f"tutup sisa terhenti sesudah tulisan pertama: {exc}")
         raise
     await recompute_so_status(order_id)   # `fulfillment` + status turunan (semua tugas kini terminal → shipped)
+    try:   # G1-H (X1-07) — pesanan khusus asalnya ikut "Dikirim": sisanya tidak ditunggu lagi
+        from services import special_order_phase2 as _p2
+        await _p2.on_shipment_dispatched(order_id)
+    except Exception as exc:  # noqa: BLE001 — sisa pesanan sudah tertutup
+        logger.warning("Status pesanan khusus sesudah tutup sisa %s gagal: %s", order_id, exc)
     hasil = await _pindah_kelebihan(order_id, actor, reason)
     await _sesudah(claimed, plan, actor, reason, request_id, released, tugas, hasil)
     out = await _load(order_id)

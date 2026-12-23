@@ -1,0 +1,46 @@
+// G1-H (X1-07) — pesanan khusus yang baru sebagian terkirim: lencana "Dikirim sebagian" + sisa, di komputer dan HP.
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { docStatus, odPhaseOf, StatusPill } from "../SpecialOrderShared";
+import SpecialOrderShippingPanel from "../SpecialOrderShippingPanel";
+import { MobileSpecialOrderDetail } from "../mobile/MobileSalesFlows";
+
+jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: jest.fn(), post: jest.fn() } }));
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
+const OD = { id: "o1", number: "SORD-1", status: "ready", customer_name: "Toko", items: [], linked_mko_id: "m1",
+  shipping_progress: { shipped_qty: 96, total_qty: 109.36, remaining_qty: 13.36, unit: "yard" },
+  chain: { phase: "ready", phases: [["ready", "Siap"], ["shipped", "Dikirim"]], review: {}, pricing: {}, outbound_tasks: [], shipments: [] } };
+let root;
+async function pasang(el) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => { root.render(el); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+}
+afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ""; });
+
+test("komputer: lencana dan panel pengiriman menyebut kiriman sebagian beserta sisanya", async () => {
+  await pasang(<><StatusPill status={OD.status} phase={odPhaseOf(OD)} /><SpecialOrderShippingPanel order={OD} currentUser={{}} /></>);
+  expect(q("so-status-pill-ready").textContent).toContain("Dikirim sebagian");
+  expect(q("od-shipping-partial").textContent).toContain("96 dari 109,36 yard");
+  expect(q("od-shipping-partial").textContent).toContain("Sisa 13,36 yard belum dikirim");
+});
+
+test("sudah terkirim penuh atau belum dikirim: lencana biasa, tanpa baris sisa", async () => {
+  const penuh = { ...OD, status: "shipped" }, belum = { ...OD, shipping_progress: undefined };
+  await pasang(<><StatusPill status="shipped" phase={odPhaseOf(penuh)} /><StatusPill status="ready" phase={odPhaseOf(belum)} />
+    <SpecialOrderShippingPanel order={belum} currentUser={{}} /></>);
+  expect(q("so-status-pill-shipped").textContent.trim()).toBe("Dikirim");
+  expect(q("so-status-pill-ready").textContent.trim()).toBe("Siap");
+  expect(q("od-shipping-partial")).toBeNull();
+  expect(docStatus("partially_shipped")).toBe("Dikirim sebagian");
+});
+
+test("HP: rincian pesanan khusus menyebut kiriman sebagian beserta sisanya", async () => {
+  require("../../../services/apiClient").default.get.mockResolvedValue({ data: OD });
+  await pasang(<MobileSpecialOrderDetail id="o1" onBack={() => {}} />);
+  expect(q("m-od-status").textContent).toBe("Dikirim sebagian");
+  expect(q("od-shipping-partial").textContent).toContain("Sisa 13,36 yard");
+});
