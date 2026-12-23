@@ -976,9 +976,9 @@ async def export_designer_kpi(request: Request,
     scope = resolve_list_scope("md_samples", {}, ctx, entity_id)
     eid = entity_id if entity_id and entity_id != "all" else ctx.active_entity_id
     rep = await kpi.designer_kpi(scope, period=period, entity_id=eid or "")
-    ent = await db.business_entities.find_one({"id": eid}, {"_id": 0, "name": 1}) or {}
+    ent = await db.business_entities.find_one({"id": eid}, {"_id": 0, "legal_name": 1, "short_name": 1}) or {}
     try:
-        data, fname, media = kpi_export.render(rep, format, ent.get("name", ""))
+        data, fname, media = kpi_export.render(rep, format, ent.get("legal_name") or ent.get("short_name") or "")
     except ValueError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "rnd_designer_kpi_exported", "md_samples",
@@ -1009,10 +1009,10 @@ async def designer_kpi_report_pdf(request: Request,
     scope = resolve_list_scope("md_samples", {}, ctx, entity_id)
     eid = entity_id if entity_id and entity_id != "all" else ctx.active_entity_id
     mine = await kpi.my_kpi(scope, name=designer, period=period, entity_id=eid or "")
-    ent = await db.business_entities.find_one({"id": eid}, {"_id": 0, "name": 1}) or {}
+    ent = await db.business_entities.find_one({"id": eid}, {"_id": 0, "legal_name": 1, "short_name": 1}) or {}
     try:
         data, fname, media = kpi_export.render_designer_report(
-            mine, format, ent.get("name", ""), note=note)
+            mine, format, ent.get("legal_name") or ent.get("short_name") or "", note=note)
     except ValueError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "rnd_designer_report_exported", "md_samples",

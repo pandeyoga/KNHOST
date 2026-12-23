@@ -101,6 +101,7 @@ async def recompute_po_status(po_id: str) -> None:
     if new_status != po.get("status"):
         update_ops: Dict[str, Any] = {"$set": {"status": new_status, "updated_at": now_iso()}}
         if new_status == "completed":
+            update_ops["$set"]["completed_at"] = now_iso()   # dibaca Performa Pemasok & bukti terima barang
             update_ops["$push"] = {"timeline": timeline_entry(
                 "completed", "Penerimaan barang selesai", "Sistem",
                 f"Total diterima {total_received:g}")}
