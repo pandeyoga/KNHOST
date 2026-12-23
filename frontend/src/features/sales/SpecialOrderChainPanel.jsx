@@ -4,6 +4,7 @@ import { CheckCircle2, Circle, ExternalLink, Image as ImageIcon, Send, Upload } 
 import axios, { API } from "../../services/apiClient";
 import ProductColorChip from "../../components/ProductColorChip";
 import AttachmentGallery from "../../components/AttachmentThumb";   // UAT 24 Okt (P17)
+import { WantedColors } from "../../components/OrderBrief";   // G1-A
 import { openRnd } from "../rnd/rndDeepLink";
 import { SAMPLE_STATUS_META } from "../rnd/rndMeta";
 import { docStatus } from "./SpecialOrderShared";
@@ -47,11 +48,12 @@ export default function SpecialOrderChainPanel({ order, canEdit, canRoute = canE
           <span>· Detail: {order.detail_level === "full" ? "spesifikasi lengkap" : "hanya referensi"}</span>
           {order.reference_notes ? <span>· {order.reference_notes}</span> : null}
         </div>
-        {order.spec && Object.values(order.spec).some(Boolean) && (
+        {order.spec && Object.values(order.spec).some((v) => (Array.isArray(v) ? v.length : v)) && (
           <p className="mb-2 text-fs-12 text-kn-text" data-testid="od-spec-summary">
-            Spesifikasi: {[order.spec.fabric_type, order.spec.gramasi && `${order.spec.gramasi} gsm`, order.spec.lebar && `lebar ${order.spec.lebar} cm`, order.spec.sku_hint && `SKU ${order.spec.sku_hint}`, order.spec.color_new_note && `warna baru: ${order.spec.color_new_note}`].filter(Boolean).join(" · ") || "—"}
+            Spesifikasi: {[order.spec.fabric_type, order.spec.gramasi && `${order.spec.gramasi} gsm`, order.spec.lebar && `lebar ${order.spec.lebar} cm`, order.spec.sku_hint && `SKU ${order.spec.sku_hint}`, order.spec.color_new_note && `warna baru: ${order.spec.color_new_note}`, order.spec.notes].filter(Boolean).join(" · ") || "—"}
           </p>
         )}
+        <WantedColors colors={order.spec?.color_targets} testId="od-spec-colors" className="mb-2" />
         {(order.routing_errors || []).length > 0 && <p className="mb-2 text-fs-12 text-kn-danger-text" data-testid="od-routing-errors">{order.routing_errors.join(" · ")}</p>}
         <PhaseTimeline order={order} ch={ch} phases={phases} idx={idx} parallel={parallel}
           action={approved && !routed && canRoute ? (   /* POST /route → order.approve */

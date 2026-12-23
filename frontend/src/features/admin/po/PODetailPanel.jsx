@@ -19,6 +19,7 @@ import POReceiptVariancePanel from "./POReceiptVariancePanel";
 import DocRefsPanel from "../../documents/trace/DocRefsPanel";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import RelatedDocsPanel from "../../documents/RelatedDocsPanel";
+import OrderBriefPanel from "../../../components/OrderBrief";   // G1-A
 import QtyDual from "../../../components/QtyDual";      // FASE U — dua satuan
 import axios, { API } from "../../../services/apiClient";
 import useReceivingMode from "../../../hooks/useReceivingMode";
@@ -264,6 +265,8 @@ export default function PODetailPanel({ po, currentUser, onClose, onApprove, onC
             );
           })}
         </div>
+
+        <OrderBriefPanel briefs={po.order_briefs} testId="po-order-brief" fileUrl={(id) => `${API}/purchase-orders/${po.id}/order-references/${id}`} />
 
         {/* P0-1 — Rincian harga: diskon + DPP + PPN Masukan (PO ber-breakdown) */}
         {po.net_subtotal != null && (

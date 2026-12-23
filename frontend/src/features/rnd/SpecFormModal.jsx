@@ -19,6 +19,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FlaskConical, Pencil, Save } from "lucide-react";
 import FormModal from "../../components/FormModal";
+import { colorText } from "../../components/OrderBrief";   // G1-A
 import KNSelect from "../../components/KNSelect";
 import BaseFabricPicker from "../../components/BaseFabricPicker";
 import { createSpec, designFileUrl, listColors, listDesigns, patchSpec } from "./rndApi";
@@ -331,7 +332,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
             )}
             {!editing && catalog.color_target && <p data-testid="spec-inherited-color" className="mt-1.5 text-xs text-[#0058CC]">Warna varian: {catalog.variant_attrs?.color || catalog.color_target.code} · {catalog.color_target.code}</p>}
             {editing && !selColor && spec.color_target?.name && (
-              <p className="mt-1.5 text-[11px] text-[#3C3C43]" data-testid="spec-edit-color-current">Tersimpan: {spec.color_target.code} · {spec.color_target.name}</p>
+              <p className="mt-1.5 text-[11px] text-[#3C3C43]" data-testid="spec-edit-color-current">Tersimpan: {colorText(spec.color_target)}</p>
             )}
           </Field>
           <Field label={`Desain / pattern${hintRequiresDesign ? " (wajib untuk jenis ini)" : ""}`}>

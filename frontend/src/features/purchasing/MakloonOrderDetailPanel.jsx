@@ -33,6 +33,7 @@ import MkoDaftarKirimSlot from "./makloon/MkoDaftarKirimSlot";   // GRG-T6 — d
 import { apiErrorText } from "../../utils/apiError";   // GRG-T6 — `detail` galat kirim bisa objek {code, message}
 import { JournalStatusBar, hasJournalBadge } from "../../components/JournalStatusBadge";   // PK-18 — jurnal langkah
 import { MKO_STATUS } from "./mkoStatus";
+import OrderBriefPanel from "../../components/OrderBrief";   // G1-A
 import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
 import useReceivingMode from "../../hooks/useReceivingMode";
 
@@ -216,6 +217,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
           </ul>
         </div>
       )}
+      <OrderBriefPanel briefs={data.order_briefs} testId="mko-order-brief" fileUrl={(id) => `${API}/makloon-orders/${data.id}/order-references/${id}`} />
       <MakloonMaterialLedger mkoId={data.id} version={data.updated_at} />
       {/* T7 — hasil kurang dari estimasi: SPK "Sebagian" sampai klaim selisih diputus. */}
       {data.completion_hold?.message && (

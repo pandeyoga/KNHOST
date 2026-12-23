@@ -7,6 +7,7 @@
  * Endpoint & wewenang sama dengan layar desktop (Customer360Panel, SpecialOrderDetail, SalesReturns).
  */
 import AttachmentGallery from "../../../components/AttachmentThumb";
+import { WantedColors } from "../../../components/OrderBrief";   // G1-A
 import { useEffect, useState } from "react";
 import { ArrowLeft, Camera, Check, ClipboardPen, MapPin, MessageCircle, Phone, Plus, RotateCcw, Send, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
@@ -288,6 +289,7 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
                 <p className="font-semibold">{i + 1}. {it.description || "-"}</p>
                 <p className="m-muted">{formatQty(it.quantity)} {it.unit}{it.target_price ? ` · target ${formatCurrency(it.target_price)}/${it.unit}` : ""}{(it.request_types || []).length ? ` · ${it.request_types.join(", ")}` : ""}</p>
                 {it.notes && <p className="m-muted">{it.notes}</p>}
+                <WantedColors colors={it.color_targets} testId={`m-od-item-colors-${i}`} className="mt-1" />
               </div>
             ))}
             <p className="text-[11px] m-muted">Target kirim {fmtDate(od.expected_delivery)}</p>
@@ -296,10 +298,11 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
           <p className="mt-1 text-[13px] font-semibold">{item.description || item.name}</p>
           <p className="text-[11.5px] m-muted">{formatQty(item.quantity)} {item.unit} · target kirim {fmtDate(od.expected_delivery)}{item.target_price ? ` · target ${formatCurrency(item.target_price)}/${item.unit}` : ""}</p>
         </>)}
-        {od.spec && Object.values(od.spec).some((v) => v) && (
+        {od.spec && Object.values(od.spec).some((v) => (Array.isArray(v) ? v.length : v)) && (
           <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl bg-[#F7F8FA] p-2.5 text-[11px]" data-testid="m-od-spec">
             {[["fabric_type", "Jenis kain"], ["gramasi", "Gramasi"], ["lebar", "Lebar"], ["color_new_note", "Warna"], ["sku_hint", "Petunjuk SKU"], ["notes", "Catatan"]]
               .filter(([k]) => od.spec[k]).map(([k, l]) => <p key={k}><span className="m-muted">{l}: </span>{String(od.spec[k])}</p>)}
+            <WantedColors colors={od.spec.color_targets} testId="m-od-spec-colors" className="col-span-2" />
           </div>
         )}
         {item.specifications && Object.keys(item.specifications).length > 0 && (
