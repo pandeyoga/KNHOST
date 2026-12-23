@@ -173,10 +173,12 @@ class CollectionFollowupCreate(BaseModel):
 class LeadConvert(BaseModel):
     """PLG-T5 — konversi lead → pelanggan (`POST /crm/leads/{id}/convert`). `customer_id` = tautkan ke toko yang ada
     (pemegang tidak diubah); kosong = buat toko baru lewat pintu tulis pelanggan: `name` (bawaan nama perusahaan lead),
-    `address` + `city` (+ `LOCATION_KEYS`) dari layar bila lead tidak punya."""
+    `pic_name` + `phone` (bawaan kontak lead), `city` (+ `LOCATION_KEYS`) wajib, `address` boleh menyusul (S2)."""
     model_config = ConfigDict(extra="forbid")
     customer_id: Optional[str] = None
     name: str = ""
+    pic_name: str = ""
+    phone: str = ""
     address: str = ""
     city: str = ""
     country: str = ""

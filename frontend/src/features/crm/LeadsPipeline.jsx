@@ -1,9 +1,9 @@
 /**
  * LeadsPipeline (CRM Omnichannel) — Kanban pipeline lead.
- * Stage: Baru → Kualifikasi → Penawaran → Menang → Kalah. Pencatatan manual.
+ * Tahap: daftar dari server (enum `lead_stage`), sama dengan layar HP. Pencatatan manual.
  * Sumber: /api/crm/leads(/board), /api/crm/pipeline-stats. Gaya ikut CRM existing.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import {
   Plus, RefreshCw, Target, TrendingUp, Trophy, Percent, Wallet, Pencil, Trash2,
@@ -14,23 +14,15 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import { formatCurrency } from "../../utils/formatters";
 import { askConfirm } from "@/services/confirmService";
+import useDomainEnums from "../../hooks/useDomainEnums";
 import LeadConvertDialog from "./LeadConvertDialog";
 
-const STAGES = [
-  { key: "new", label: "Baru", accent: "#0058CC", bg: "#E7F0FF" },
-  { key: "qualified", label: "Kualifikasi", accent: "#8A5A00", bg: "#FDF3E7" },
-  { key: "proposal", label: "Penawaran", accent: "#6B219A", bg: "#F3EAFB" },
-  { key: "won", label: "Menang", accent: "#1B7F4B", bg: "#E6F6EC" },
-  { key: "lost", label: "Kalah", accent: "#C0392B", bg: "#FDEDE7" },
-];
-const STAGE_OPTS = STAGES.map((s) => ({ value: s.key, label: s.label }));
-const SOURCES = [
-  { value: "whatsapp", label: "WhatsApp" }, { value: "instagram", label: "Instagram" },
-  { value: "email", label: "Email" }, { value: "phone", label: "Telepon" },
-  { value: "walk_in", label: "Walk-in" }, { value: "referral", label: "Referral" },
-  { value: "web", label: "Website" }, { value: "other", label: "Lainnya" },
-];
-const SOURCE_LABEL = Object.fromEntries(SOURCES.map((s) => [s.value, s.label]));
+// Warna kolom per tahap; daftar, urutan, dan namanya dari server (`/api/enums` → lead_stage, lead_source).
+const WARNA = {
+  new: { accent: "#0058CC", bg: "#E7F0FF" }, qualified: { accent: "#8A5A00", bg: "#FDF3E7" },
+  proposal: { accent: "#6B219A", bg: "#F3EAFB" }, won: { accent: "#1B7F4B", bg: "#E6F6EC" },
+  lost: { accent: "#C0392B", bg: "#FDEDE7" },
+};
 
 const entityParam = (e) => (e && e !== "all" ? { entity_id: e } : {});
 
@@ -44,6 +36,7 @@ export default function LeadsPipeline({ currentUser, selectedEntity }) {
   const [modal, setModal] = useState(null); // {mode:'create'|'edit', lead}
   const [busy, setBusy] = useState(false);
   const [konversi, setKonversi] = useState(null); // lead yang sedang dikonversi (dialog)
+  const { options, labelOf } = useDomainEnums();
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -90,9 +83,7 @@ export default function LeadsPipeline({ currentUser, selectedEntity }) {
 
   // PLG-T5 — konversi lewat dialog (nama toko, alamat, kota) → pintu tulis pelanggan.
   const convertLead = (lead) => setKonversi(lead);
-  const konversiSelesai = (customerId) => {
-    setKonversi(null); setNotice(`Lead dikonversi menjadi pelanggan (ID ${customerId}).`); load();
-  };
+  const konversiSelesai = (_id, nama) => { setKonversi(null); setNotice(`"${nama}" sudah menjadi pelanggan.`); load(); };
 
   const columns = board?.columns || [];
 
@@ -126,12 +117,12 @@ export default function LeadsPipeline({ currentUser, selectedEntity }) {
 
           {loading ? (
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3" data-testid="lead-loading">
-              {STAGES.map((s) => <div key={s.key} className="h-64 bg-[#F5F5F7] rounded animate-pulse" />)}
+              {Object.keys(WARNA).map((k) => <div key={k} className="h-64 bg-[#F5F5F7] rounded animate-pulse" />)}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3" data-testid="lead-board">
               {columns.map((col) => {
-                const meta = STAGES.find((s) => s.key === col.stage) || STAGES[0];
+                const meta = WARNA[col.stage] || WARNA.new;
                 return (
                   <div key={col.stage} data-testid={`lead-col-${col.stage}`} className="rounded-lg border border-[#EFF0F2] bg-[#FCFCFD] flex flex-col min-h-[200px]">
                     <div className="px-3 py-2 border-b border-[#EFF0F2] rounded-t-lg" style={{ background: meta.bg }}>
@@ -159,12 +150,12 @@ export default function LeadsPipeline({ currentUser, selectedEntity }) {
                           {lead.company && <p className="text-[11px] text-[#6B6B73]">{lead.company}</p>}
                           <p className="text-[12px] font-semibold text-[#0058CC] tabular-nums mt-1">{formatCurrency(lead.est_value)}</p>
                           <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                            <span className="text-[9px] font-bold rounded-full px-1.5 py-0.5 bg-[#F3EAFB] text-[#6B219A]">{SOURCE_LABEL[lead.source] || lead.source}</span>
+                            <span className="text-[9px] font-bold rounded-full px-1.5 py-0.5 bg-[#F3EAFB] text-[#6B219A]">{labelOf("lead_source", lead.source)}</span>
                             {lead.owner_name && <span className="text-[9px] text-[#9A9BA3] inline-flex items-center gap-0.5"><Users size={9} />{lead.owner_name}</span>}
                           </div>
                           <div className="mt-2 flex items-center gap-1">
                             <KNSelect data-testid={`lead-stage-${lead.id}`} className="field !py-1 text-[11px] flex-1" value={lead.stage}
-                              onValueChange={(v) => moveStage(lead, v)} options={STAGE_OPTS} />
+                              onValueChange={(v) => moveStage(lead, v)} options={options("lead_stage")} />
                             {!lead.customer_id && (
                               <button data-testid={`lead-convert-${lead.id}`} title="Konversi ke Pelanggan" className="icon-button !w-7 !h-7 text-[#1B7F4B]" onClick={() => convertLead(lead)} disabled={busy}><UserPlus size={13} /></button>
                             )}
@@ -197,6 +188,7 @@ function LeadModal({ mode, lead, salesUsers, selectedEntity, onClose, onSaved, s
     est_value: lead?.est_value || 0, owner_id: lead?.owner_id || "", notes: lead?.notes || "",
   });
   const [saving, setSaving] = useState(false);
+  const { options } = useDomainEnums();
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const ownerOpts = [{ value: "", label: "— (Saya)" }, ...salesUsers.map((u) => ({ value: u.id, label: u.name }))];
 
@@ -229,8 +221,8 @@ function LeadModal({ mode, lead, salesUsers, selectedEntity, onClose, onSaved, s
             <Field label="Email"><input data-testid="lead-form-email" className="field" value={form.email} onChange={(e) => set("email", e.target.value)} /></Field>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Sumber Channel"><KNSelect data-testid="lead-form-source" className="field" value={form.source} onValueChange={(v) => set("source", v)} options={SOURCES} /></Field>
-            <Field label="Stage"><KNSelect data-testid="lead-form-stage" className="field" value={form.stage} onValueChange={(v) => set("stage", v)} options={STAGE_OPTS} /></Field>
+            <Field label="Sumber Channel"><KNSelect data-testid="lead-form-source" className="field" value={form.source} onValueChange={(v) => set("source", v)} options={options("lead_source")} /></Field>
+            <Field label="Stage"><KNSelect data-testid="lead-form-stage" className="field" value={form.stage} onValueChange={(v) => set("stage", v)} options={options("lead_stage")} /></Field>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Estimasi Nilai (Rp)"><MoneyInput testId="lead-form-value" className="field tabular-nums" value={form.est_value} onChange={(v) => set("est_value", v)} /></Field>

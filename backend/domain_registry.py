@@ -569,6 +569,35 @@ ENTITY_TYPE_VALUES = [t["value"] for t in ENTITY_TYPES]
 PERSONAL_ENTITY_TYPES = {t["value"] for t in ENTITY_TYPES if not t["legal_person"]}
 
 
+# G1-C — prospek & kunjungan sales. SATU sumber untuk server, komputer, dan HP (dulu HP menawarkan tahap yang ditolak
+# server). `closed` = prospek sudah selesai, tidak tampil di daftar prospek berjalan.
+LEAD_STAGES: List[Dict[str, Any]] = [
+    {"value": "new", "label": "Baru"},
+    {"value": "qualified", "label": "Kualifikasi"},
+    {"value": "proposal", "label": "Penawaran"},
+    {"value": "won", "label": "Menang", "closed": True},
+    {"value": "lost", "label": "Kalah", "closed": True},
+]
+LEAD_SOURCES: List[Dict[str, Any]] = [
+    {"value": "walk_in", "label": "Datang langsung"},
+    {"value": "referral", "label": "Referensi"},
+    {"value": "whatsapp", "label": "WhatsApp"},
+    {"value": "instagram", "label": "Instagram"},
+    {"value": "phone", "label": "Telepon"},
+    {"value": "email", "label": "Email"},
+    {"value": "web", "label": "Situs web"},
+    {"value": "exhibition", "label": "Pameran"},
+    {"value": "other", "label": "Lainnya"},
+]
+# `pill` = warna lencana layar; `asks_order` = layar menanyakan pesanan yang dihasilkan.
+VISIT_OUTCOMES: List[Dict[str, Any]] = [
+    {"value": "order", "label": "Pesanan", "pill": "pill-success", "asks_order": True},
+    {"value": "followup", "label": "Perlu ditindaklanjuti", "pill": "pill-info"},
+    {"value": "no_order", "label": "Tanpa pesanan", "pill": "pill-danger"},
+    {"value": "other", "label": "Lainnya", "pill": "pill-muted"},
+]
+
+
 ENUMS: Dict[str, Dict[str, Any]] = {
     "grade": {"label": "Grade Mutu", "ps": "PS-09", "decision": "D-01", "ordered_by": "rank",
               "note": "Urutan terbaik→terburuk memakai rank 1..5 (BS = barang sortir)",
@@ -686,6 +715,15 @@ ENUMS: Dict[str, Dict[str, Any]] = {
                       "note": "moves = kain dikirim & kembali · service_only = jasa murni "
                               "(kain tidak bergerak) · either = dipilih per langkah SPK",
                       "values": MATERIAL_FLOWS, "in_use": True},
+    "lead_stage": {"label": "Tahap Prospek", "ps": "G1-C", "decision": "—",
+                   "note": "Dipakai papan prospek komputer & HP; penulisan ditegakkan `crm_omnichannel_service`",
+                   "values": LEAD_STAGES, "in_use": True},
+    "lead_source": {"label": "Asal Prospek", "ps": "G1-C", "decision": "—",
+                    "note": "Pilihan layar; nilai lama di luar daftar tetap terbaca",
+                    "values": LEAD_SOURCES, "in_use": True},
+    "visit_outcome": {"label": "Hasil Kunjungan Sales", "ps": "G1-C", "decision": "—",
+                      "note": "`hr_visits.outcome`; kosong (antrean HP lama) = other",
+                      "values": VISIT_OUTCOMES, "in_use": True},
 }
 
 
