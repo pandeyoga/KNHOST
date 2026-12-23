@@ -52,9 +52,11 @@ export default function MobileLeads() {
   );
 }
 
+const PROSPEK_KOSONG = { name: "", company: "", phone: "", source: "walk_in", est_value: "", notes: "" };
+
 function MobileLeadCreate({ onBack, onDone }) {
   const headerBack = useSubpageBack(onBack);   // satu tombol kembali (kepala subhalaman)
-  const [f, setF] = useState({ name: "", company: "", phone: "", source: "walk_in", est_value: "", notes: "" });
+  const [f, setF] = useState(PROSPEK_KOSONG);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
@@ -62,7 +64,7 @@ function MobileLeadCreate({ onBack, onDone }) {
     setBusy(true); setMsg(null);
     try {
       const r = await offlinePost(`${API}/crm/leads`, { ...f, est_value: Number(f.est_value || 0), stage: "new" }, { label: `Prospek ${f.name}` });
-      if (r.queued) { setMsg({ ok: true, text: "Offline — prospek tersimpan di HP, dikirim saat sinyal kembali." }); return; }
+      if (r.queued) { setF(PROSPEK_KOSONG); setMsg({ ok: true, text: "Offline — prospek tersimpan di HP, dikirim saat sinyal kembali." }); return; }
       setMsg({ ok: true, text: `Prospek ${f.name} tercatat.` }); setTimeout(onDone, 700);
     } catch (e) { setMsg({ ok: false, text: errText(e, "Gagal menyimpan prospek.") }); } finally { setBusy(false); }
   };

@@ -1,0 +1,57 @@
+import { useEffect, useState } from "react";
+import { AlertTriangle, Clock, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { askConfirm } from "../../../services/confirmService";
+import { kirimLagi, milikSaya, pending, removePending, subscribe, tertahan } from "../../../utils/offlineQueue";
+import { formatDateTime } from "../../../utils/formatters";
+import StatusBadge from "../../../components/StatusBadge";
+import AntreanIsianModal from "./AntreanIsianModal";
+
+/** Isi antrean kirim yang selalu segar. */
+export function useAntrean() {
+  const [q, setQ] = useState(pending());
+  useEffect(() => { setQ(pending()); return subscribe(() => setQ(pending())); }, []);
+  return q;
+}
+
+/** G1-F (UANG-04) — daftar aksi yang belum terkirim. Tidak ada yang hilang sendiri: butir yang ditolak server berlabel
+ *  "Perlu diperbaiki" dan pengguna memilih Buka (lihat/perbaiki isian), Kirim lagi, atau Hapus. */
+export default function DaftarAntrean({ q }) {
+  const [buka, setBuka] = useState("");
+  const [sibuk, setSibuk] = useState("");
+  const saya = q.filter(milikSaya);
+  const lain = q.length - saya.length;
+  const tunggu = tertahan(saya);
+  const terbuka = saya.find((it) => it.key === buka);
+  const ulang = async (it) => { setSibuk(it.key); try { await kirimLagi(it.key); } finally { setSibuk(""); } };
+  const hapus = async (it) => {
+    if (await askConfirm({ title: `Hapus "${it.label || "aksi ini"}"?`, confirmLabel: "Ya, hapus", danger: true,
+      message: "Isiannya hilang dari HP ini dan tidak dikirim ke server." })) removePending(it.key);
+  };
+  return (
+    <div className="space-y-2" data-testid="antrean-daftar">
+      {saya.map((it) => (
+        <div key={it.key} className="rounded-lg border border-kn-divider bg-white p-3 text-fs-14" data-testid={`antrean-${it.key}`}>
+          <div className="flex items-start gap-2">
+            {it.galat ? <AlertTriangle size={16} className="mt-0.5 shrink-0 text-kn-danger-text" /> : <Clock size={16} className="mt-0.5 shrink-0 text-kn-warning-text" />}
+            <div className="min-w-0 flex-1">
+              <b className="block break-words">{it.label || "Aksi tanpa nama"}</b>
+              <span className="kn-hp-support">Disimpan {formatDateTime(it.queued_at)}</span>
+            </div>
+            {it.galat && <StatusBadge tone="danger" icon="alert" size="md" className="shrink-0" label="Perlu diperbaiki" testId={`antrean-label-${it.key}`} />}
+          </div>
+          {it.galat && <p className="mt-1 text-kn-danger-text" data-testid={`antrean-galat-${it.key}`}>{it.galat.detail}</p>}
+          {!it.galat && (tunggu.has(it.key) || it.catatan) && (
+            <p className="mt-1 kn-hp-support">{tunggu.has(it.key) ? "Menunggu aksi sebelumnya pada tugas yang sama diperbaiki." : it.catatan}</p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className="secondary-button btn-touch" onClick={() => setBuka(it.key)} data-testid={`antrean-buka-${it.key}`}><Pencil size={16} /> Buka</button>
+            {it.galat && <button type="button" className="secondary-button btn-touch" disabled={sibuk === it.key} onClick={() => ulang(it)} data-testid={`antrean-ulang-${it.key}`}><RefreshCw size={16} className={sibuk === it.key ? "animate-spin" : ""} /> Kirim lagi</button>}
+            <button type="button" className="ghost-button btn-touch !text-kn-danger-text" onClick={() => hapus(it)} data-testid={`antrean-hapus-${it.key}`}><Trash2 size={16} /> Hapus</button>
+          </div>
+        </div>
+      ))}
+      {lain > 0 && <p className="kn-hp-support" data-testid="antrean-milik-lain">{lain} aksi milik pengguna lain di perangkat ini menunggu pemiliknya masuk lagi.</p>}
+      {terbuka && <AntreanIsianModal item={terbuka} onClose={() => setBuka("")} />}
+    </div>
+  );
+}

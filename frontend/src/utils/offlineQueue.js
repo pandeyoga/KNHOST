@@ -1,12 +1,24 @@
 import axios from "axios";
 import { API } from "../services/apiClient";
+import { apiErrorText } from "./apiError";
+import { belumPasti, kunciTertahan, lepasKunci, tahanKunci } from "./intentKeys";
 
 /**
- * Antrean offline HP gudang — aksi disimpan lokal saat sinyal hilang, disinkron FIFO saat online.
+ * Antrean kirim HP — aksi disimpan lokal saat sinyal hilang, dikirim berurutan saat tersambung lagi.
  * Setiap aksi membawa Idempotency-Key unik → server menolak dobel walau dikirim ulang.
+ *
+ * G1-F (UANG-04) — antrean TIDAK PERNAH membuang isian sendiri. Butir hanya hilang bila server menyatakan berhasil atau
+ * pengguna menekan Hapus:
+ *  · server tidak terjangkau / sibuk (jaringan putus, 502/503/504, 429) → tetap antre, dicoba lagi dengan jeda;
+ *  · server menolak atau galat → tetap di antrean dengan `galat` ("Perlu diperbaiki"), menunggu Buka / Kirim lagi / Hapus.
+ *    Aksi berikutnya untuk TUGAS yang sama ikut menunggu (Selesai tidak boleh mendahului Terima yang gagal).
+ * Kunci lama dipakai lagi selama hasilnya belum pasti; ditolak pasti atau isinya diubah → kunci baru (`intentKeys.js`).
  */
 const Q_KEY = "kn_offline_queue";
 const R_KEY = "kn_offline_results";
+const JEDA_MS = [5000, 15000, 30000, 60000, 120000];
+const TAK_TERJANGKAU = new Set([401, 408, 425, 429, 502, 503, 504]);
+const PALING_BANYAK_COBA = 5;   // dokumen yang terus "sedang diproses" → minta pengguna memeriksa
 const listeners = new Set();
 
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch (_) { return []; } };
@@ -18,12 +30,15 @@ export const results = () => read(R_KEY);
 export const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 export const clearResults = () => write(R_KEY, []);
 export const removePending = (key) => write(Q_KEY, read(Q_KEY).filter((it) => it.key !== key));
+/** Selalu baca-ubah-tulis satu butir: aksi yang masuk antrean selagi sinkron berjalan tidak tertimpa. */
+const ubah = (key, fn) => write(Q_KEY, read(Q_KEY).map((it) => (it.key === key ? fn(it) : it)));
 
 /** KN-D26 — konteks badan usaha SAAT DIREKAM ikut disimpan & dipakai saat sinkron (bukan yang aktif nanti). */
 const entityNow = () => axios.defaults.headers.common["X-Entity-Id"] || "";
 /** FIX-1 (audit B1 UI-39) — antrean milik PENGGUNA perekamnya: di HP bersama, pengguna berikutnya tidak boleh
  *  mengirim pindaian orang sebelumnya atas namanya (token dia). Butir pengguna lain menunggu pemiliknya login lagi. */
 const userNow = () => { try { return JSON.parse(localStorage.getItem("kn_user") || "null")?.id || ""; } catch (_) { return ""; } };
+export const milikSaya = (it) => !(it.user_id && it.user_id !== userNow());
 
 export function enqueue(item) {
   const q = read(Q_KEY);
@@ -38,52 +53,108 @@ function pushResult(r) {
   write(R_KEY, rs.slice(0, 20));
 }
 
+/** Aksi pada tugas gudang yang sama saling bergantung: "/api/inbound/tasks/T1/complete" → "/tasks/T1". */
+const tugasOf = (it) => (String(it.url || "").match(/\/tasks\/[^/?]+/) || [""])[0];
+
+/** Butir yang menunggu karena aksi sebelumnya untuk tugas yang sama perlu diperbaiki. */
+export function tertahan(q = pending()) {
+  const macet = new Set(); const out = new Set();
+  q.forEach((it) => {
+    const t = tugasOf(it);
+    if (it.galat) { if (t) macet.add(t); } else if (t && macet.has(t)) out.add(it.key);
+  });
+  return out;
+}
+
 let syncing = false;
-/** Kirim antrean berurutan. Berhenti di aksi pertama yang masih gagal jaringan. */
+let mintaLagi = false;
+let pengingat = null;
+function cobaNanti(percobaan) {
+  clearTimeout(pengingat);
+  pengingat = setTimeout(() => { syncQueue(); }, JEDA_MS[Math.min(Math.max(percobaan, 1), JEDA_MS.length) - 1]);
+}
+
+/** Kirim antrean berurutan. Berhenti bila server tidak terjangkau; butir yang ditolak ditandai dan dilewati. */
 export async function syncQueue() {
-  if (syncing || !navigator.onLine) return { sent: 0 };
-  syncing = true;
+  if (syncing) { mintaLagi = true; return { sent: 0 }; }
+  if (!navigator.onLine) return { sent: 0 };
+  syncing = true; mintaLagi = false;
   let sent = 0;
+  const lewat = new Set();   // sudah dicoba pada putaran ini
+  const tandai = (it, galat) => ubah(it.key, (x) => ({ ...x, catatan: "", galat: { ...galat, at: new Date().toISOString() } }));
   try {
-    const me = userNow();
-    let q = read(Q_KEY);
-    const others = q.filter((it) => it.user_id && it.user_id !== me);   // FIX-1 — milik pengguna lain: tunggu
-    q = q.filter((it) => !(it.user_id && it.user_id !== me));
-    const keep = (rest) => write(Q_KEY, [...others, ...rest]);
-    while (q.length) {
-      const it = q[0];
+    for (;;) {
+      const q = read(Q_KEY).filter(milikSaya);
+      const tunggu = tertahan(q);
+      const dicoba = new Set(q.filter((x) => lewat.has(x.key)).map(tugasOf).filter(Boolean));
+      const it = q.find((x) => !x.galat && !lewat.has(x.key) && !tunggu.has(x.key) && !dicoba.has(tugasOf(x)));
+      if (!it) break;
+      // KN-D26 — X-Entity-Id dari saat perekaman; antrean lama tanpa jejak entitas tidak dikirim ke PT yang kebetulan
+      // aktif supaya pindaian tidak masuk buku PT lain.
+      if (!it.entity_id) {
+        tandai(it, { status: 0, pasti: true, detail: "Aksi ini direkam tanpa badan usaha, jadi belum dikirim. Pilih badan usaha yang benar, lalu tekan Kirim lagi." });
+        continue;
+      }
       try {
-        // KN-D26 — X-Entity-Id dari saat perekaman; antrean lama tanpa jejak entitas ditolak
-        // (bukan dikirim ke PT yang kebetulan aktif) supaya pindaian tidak masuk buku PT lain.
-        if (!it.entity_id) {
-          pushResult({ ok: false, label: it.label, key: it.key, status: 0,
-                       detail: "Aksi direkam tanpa konteks badan usaha — tidak dikirim. Ulangi aksi ini setelah memilih badan usaha." });
-          q = q.slice(1); keep(q);
-          continue;
-        }
         const res = await axios({ method: it.method || "post", url: it.url, data: it.data, params: it.params,
                                   headers: { "Idempotency-Key": it.key, "X-Entity-Id": it.entity_id } });
+        removePending(it.key);
         pushResult({ ok: true, label: it.label, key: it.key, status: res.status, replay: res.headers?.["x-idempotent-replay"] === "true", detail: res.data?.message || "" });
+        sent += 1;
       } catch (e) {
-        if (isNetworkError(e)) break;                          // masih offline → coba lagi nanti
-        const d = e.response?.data?.detail;
-        pushResult({ ok: false, label: it.label, key: it.key, status: e.response?.status, detail: (d && (d.message || (typeof d === "string" ? d : JSON.stringify(d)))) || "Ditolak server." });
+        const status = e.response?.status || 0;
+        const ke = (it.percobaan || 0) + 1;
+        const detail = apiErrorText(e, "Server menolak aksi ini.");
+        if (isNetworkError(e) || TAK_TERJANGKAU.has(status)) {
+          ubah(it.key, (x) => ({ ...x, percobaan: ke, catatan: status === 401 ? "Sesi berakhir. Masuk lagi supaya aksi ini terkirim."
+            : "Server belum menjawab. Dicoba lagi otomatis." }));
+          if (status !== 401) cobaNanti(ke);
+          break;
+        }
+        const sebentar = status === 409 && belumPasti(e) && e.response?.data?.detail?.code !== "IDEMPOTENT_STALE";
+        if (sebentar && ke < PALING_BANYAK_COBA) {   // dokumennya sedang diproses: aksi lain jalan terus
+          ubah(it.key, (x) => ({ ...x, percobaan: ke, catatan: "Masih diproses server. Dicoba lagi otomatis." }));
+          lewat.add(it.key); cobaNanti(ke);
+        } else tandai(it, { status, pasti: !belumPasti(e), detail });
       }
-      q = q.slice(1); keep(q); sent += 1;
     }
   } finally { syncing = false; }
+  if (mintaLagi) { mintaLagi = false; const r = await syncQueue(); return { sent: sent + r.sent }; }
   return { sent };
 }
 
-/** POST dengan Idempotency-Key; bila jaringan putus → masuk antrean, kembalikan {queued:true}. */
-export async function offlinePost(url, data, { params, label, idempotencyKey } = {}) {
-  const key = idempotencyKey || newKey();  // KN-E49 — kunci per niat, bukan per ketukan
+/** Tombol "Kirim lagi". Ditolak pasti → kunci baru (server memutar ulang penolakan lama untuk kunci yang sama). */
+export async function kirimLagi(key) {
+  ubah(key, (it) => ({ ...it, key: it.galat?.pasti ? newKey() : it.key, entity_id: it.entity_id || (entityNow() === "all" ? "" : entityNow()),
+    galat: null, catatan: "", percobaan: 0 }));
+  return syncQueue();
+}
+
+/** Isian diperbaiki dari "Buka" → niat baru (kunci baru), lalu dikirim. */
+export async function perbaikiIsi(key, { data, params, baris }) {
+  const baru = newKey();
+  ubah(key, (it) => ({ ...it, data, params, ...(baris ? { baris } : {}), key: baru, galat: it.galat ? { ...it.galat, pasti: false } : null }));
+  return kirimLagi(baru);
+}
+
+/** POST dengan Idempotency-Key; bila jaringan putus → masuk antrean, kembalikan {queued:true}.
+ *  Tanpa `idempotencyKey`, kuncinya mengikuti isi: ditekan lagi sesudah server galat = kunci yang sama. `baris` = nama
+ *  baris barang untuk ditampilkan bila isiannya perlu diperbaiki. */
+export async function offlinePost(url, data, { params, label, idempotencyKey, baris } = {}) {
+  const niat = idempotencyKey ? null : [`hp:${url}`, JSON.stringify({ data, params })];
+  const key = idempotencyKey || kunciTertahan(...niat) || newKey();  // KN-E49 — kunci per niat, bukan per ketukan
+  if (niat) tahanKunci(...niat, key);
   try {
     const res = await axios.post(url, data, { params, headers: { "Idempotency-Key": key } });
+    if (niat) lepasKunci(...niat);
     return { queued: false, data: res.data, status: res.status };
   } catch (e) {
-    if (!isNetworkError(e)) throw e;
-    enqueue({ key, method: "post", url, data, params, label });
+    if (!isNetworkError(e)) {
+      if (niat && !belumPasti(e)) lepasKunci(...niat);
+      throw e;
+    }
+    enqueue({ key, method: "post", url, data, params, label, ...(baris ? { baris } : {}) });
+    if (niat) lepasKunci(...niat);   // kuncinya kini milik antrean; isian sama berikutnya = aksi baru
     return { queued: true, key };
   }
 }

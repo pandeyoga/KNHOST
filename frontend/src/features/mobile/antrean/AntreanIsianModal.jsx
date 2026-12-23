@@ -1,0 +1,57 @@
+import { useState } from "react";
+import { ClipboardList, Trash2 } from "lucide-react";
+import FormModal from "../../../components/FormModal";
+import { perbaikiIsi } from "../../../utils/offlineQueue";
+import { parseDecimal } from "../../../utils/decimalInput";
+import { barisIsian, kolomIsian, terapkan } from "./isianAntrean";
+
+/** "Buka" pada antrean kirim: isian aksi apa adanya. Bisa diperbaiki hanya bila server menolaknya; yang masih menunggu
+ *  giliran tampil saja karena bisa terkirim sewaktu-waktu. */
+export default function AntreanIsianModal({ item, onClose }) {
+  const [nilai, setNilai] = useState({});
+  const [buang, setBuang] = useState(new Set());
+  const [err, setErr] = useState("");
+  const bisa = Boolean(item.galat);
+  const kolom = kolomIsian(item);
+  const { baris } = barisIsian(item);
+  const sisa = baris.filter((b) => !buang.has(b.i));
+  const isi = (c) => (nilai[c.id] ?? c.nilai);
+  const set = (id) => (e) => { setErr(""); setNilai((p) => ({ ...p, [id]: e.target.value })); };
+  const berubah = buang.size > 0 || [...kolom, ...baris.flatMap((b) => b.kolom)].some((c) => c.ubah && nilai[c.id] !== undefined && nilai[c.id] !== c.nilai);
+  const simpan = () => {
+    const kosong = sisa.flatMap((b) => b.kolom.filter((c) => c.ubah && !(parseDecimal(isi(c)) > 0)).map((c) => `${b.nama} (${c.label.toLowerCase()})`));
+    if (kosong.length) { setErr(`Isi angka lebih dari 0: ${kosong.join(", ")}.`); return; }
+    onClose();   // hasilnya tampil di daftar antrean: terkirim (hilang) atau berlabel lagi
+    perbaikiIsi(item.key, terapkan(item, nilai, buang));
+  };
+  const kotak = (c, id = c.id) => (
+    <label key={id} className="grid gap-1">
+      <span className="field-label">{c.label}</span>
+      <input className="field kn-input-touch" value={isi(c)} readOnly={!bisa || !c.ubah} onChange={set(c.id)} data-testid={`antrean-isian-${c.id}`} />
+    </label>
+  );
+  return (
+    <FormModal open onClose={onClose} size="sm" icon={ClipboardList} testId="antrean-isian" title={item.label || "Aksi belum terkirim"}
+      subtitle={bisa ? "Perbaiki isiannya, lalu kirim lagi." : "Menunggu dikirim otomatis. Isian ini belum bisa diubah."}
+      onSubmit={bisa ? simpan : null} submitLabel="Simpan & kirim lagi" submitDisabled={!berubah || (baris.length > 0 && !sisa.length)}
+      error={err} cancelLabel="Tutup" submitTestId="antrean-isian-kirim" cancelTestId="antrean-isian-tutup">
+      <div className="space-y-3">
+        {item.galat && <div className="notice-bar danger" data-testid="antrean-isian-sebab">{item.galat.detail}</div>}
+        {kolom.map((c) => kotak(c))}
+        {sisa.map((b) => (
+          <div key={b.i} className="rounded-lg border border-kn-divider p-3 space-y-2" data-testid={`antrean-baris-${b.i}`}>
+            <div className="flex items-start gap-2">
+              <b className="min-w-0 flex-1 break-words text-fs-14">{b.nama}{b.satuan ? ` (${b.satuan})` : ""}</b>
+              {bisa && sisa.length > 1 && (
+                <button type="button" className="ghost-button btn-touch !text-kn-danger-text" onClick={() => setBuang((p) => new Set(p).add(b.i))}
+                  data-testid={`antrean-baris-hapus-${b.i}`}><Trash2 size={16} /> Hapus baris</button>
+              )}
+            </div>
+            {b.kolom.map((c) => kotak(c))}
+          </div>
+        ))}
+        {!kolom.length && !baris.length && <p className="kn-hp-support">Aksi ini tidak punya isian yang bisa diubah.</p>}
+      </div>
+    </FormModal>
+  );
+}
