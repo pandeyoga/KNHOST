@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search, ChevronRight, ArrowLeft, Phone, MapPin, Wallet, Receipt, UserPlus, Pencil, ShoppingCart, Plus, ClipboardPen } from "lucide-react";
-import { CustomerAddressSheet, CustomerContactBar, CustomerCreditCard, CustomerFollowupSheet, outcomeLabel } from "./MobileSalesFlows";
+import { Search, ChevronRight, ArrowLeft, Phone, MapPin, Wallet, Receipt, UserPlus, Pencil, ShoppingCart, ClipboardPen } from "lucide-react";
+import { CustomerContactBar, CustomerCreditCard, CustomerFollowupSheet, outcomeLabel } from "./MobileSalesFlows";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, sumMoney } from "../../../utils/formatters";
 import { docStatusLabel } from "../../../utils/docStatus";
 import { pisahTagihan, sisaPesanan } from "./tagihanPelanggan";
 import MobileArReceipt from "./MobileArReceipt";
 import MobileCustomerForm from "./MobileCustomerForm";
+import AlamatPelanggan from "../../crm/alamat/AlamatPelanggan";   // G2-A — sama dengan kartu pelanggan di komputer
 import { useSubpageBack } from "./subpageBack";
 
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "2-digit" }) : "-");
@@ -142,14 +143,7 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
       )}
       {d && tab === "addresses" && (
         <div className="space-y-2" data-testid="m-customer-addresses">
-          <button className="secondary-button flex w-full items-center justify-center gap-1.5 py-2.5 text-[12px]" onClick={() => setSheet("address")} data-testid="m-customer-address-add"><Plus size={14} /> Tambah alamat kirim</button>
-          {(d.addresses || []).map((a) => (
-            <div key={a.id} className="m-card p-3 text-[12px]" data-testid={`m-customer-address-${a.id}`}>
-              <div className="flex justify-between"><b>{a.label}</b>{a.is_primary && <span className="rounded bg-[#EAF2FF] px-1.5 text-[10px] font-bold text-[#0058CC]">Utama</span>}</div>
-              <p className="text-[11.5px]">{a.recipient_name}{a.phone ? ` · ${a.phone}` : ""}</p>
-              <p className="text-[11px] m-muted">{a.address}{a.district ? `, ${a.district}` : ""}{a.city ? `, ${a.city}` : ""}{a.postal_code ? ` ${a.postal_code}` : ""}</p>
-            </div>
-          ))}
+          <AlamatPelanggan customer={customer} onUbah={(_, pesan) => saved(pesan)} testId="m-customer-alamat" />
           {(d.contacts || []).length > 0 && <p className="px-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Kontak</p>}
           {(d.contacts || []).map((c, i) => (
             <div key={i} className="m-card flex items-center gap-2 p-3 text-[12px]" data-testid={`m-customer-contact-${i}`}>
@@ -163,7 +157,6 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
       {/* D-05 HP — "Ubah" memakai form LENGKAP desktop (dulu lembar 5 isian: nama, PIC, HP, email, kota). */}
       {sheet === "edit" && <MobileCustomerForm user={user} selectedEntity={selectedEntity} customer={customer} onClose={() => setSheet("")}
         onSaved={(c) => { saved("Data pelanggan diperbarui."); onUpdated?.(c); }} />}
-      {sheet === "address" && <CustomerAddressSheet customer={customer} onClose={() => setSheet("")} onSaved={() => saved("Alamat kirim ditambahkan.")} />}
       {sheet === "followup" && <CustomerFollowupSheet customer={customer} orders={open} onClose={() => setSheet("")} onSaved={() => { saved("Tindak lanjut tercatat."); setTab("followups"); }} />}
     </div>
   );

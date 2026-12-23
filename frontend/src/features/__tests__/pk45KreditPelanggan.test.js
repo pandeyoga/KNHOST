@@ -121,7 +121,6 @@ test("CR-T1 (pelanggan baru): usulan plafon dikirim di POST; tanpa izin mengajuk
   await type(q("customer-name"), "Toko Baru");
   await type(q("customer-pic"), "Sinta");
   await type(q("customer-phone"), "081234567845");
-  await type(q("customer-address"), "Jl. Uji No. 45");
   await type(q("customer-assigned-sales"), "u_sls");
   await type(q("customer-credit-limit"), "25000000");
   await click(q("customer-form-submit"));
@@ -139,7 +138,6 @@ test("CR-T1 (pelanggan baru): usulan plafon dikirim di POST; tanpa izin mengajuk
   await type(q("customer-name"), "Toko Sales");
   await type(q("customer-pic"), "Rina");
   await type(q("customer-phone"), "081234567846");
-  await type(q("customer-address"), "Jl. Uji No. 46");
   await click(q("customer-form-submit"));
   expect(mockPost).toHaveBeenCalledTimes(1);
   expect(mockPost.mock.calls[0][1].credit_limit).toBe(0);

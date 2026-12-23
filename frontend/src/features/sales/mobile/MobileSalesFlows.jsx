@@ -1,6 +1,6 @@
 /**
  * Alur penjualan HP yang melengkapi versi web:
- *  - Manajemen pelanggan : kredit, kontak (telepon/WA), ubah data, tambah alamat, catat tindak lanjut.
+ *  - Manajemen pelanggan : kredit, kontak (telepon/WA), ubah data, catat tindak lanjut (alamat: `crm/alamat/AlamatPelanggan`).
  *  - Detail Pesanan Khusus (OD): tahapan, spesifikasi, harga final, ajukan draf, keputusan pelanggan
  *    (ACC / minta revisi / tolak) + foto bukti.
  *  - Aksi retur: ajukan draf + unggah foto bukti.
@@ -9,9 +9,8 @@
 import AttachmentGallery from "../../../components/AttachmentThumb";
 import { WantedColors } from "../../../components/OrderBrief";   // G1-A
 import { useEffect, useState } from "react";
-import { ArrowLeft, Camera, Check, ClipboardPen, MapPin, MessageCircle, Phone, Plus, RotateCcw, Send, X } from "lucide-react";
+import { ArrowLeft, Camera, Check, ClipboardPen, MessageCircle, Phone, Plus, RotateCcw, Send, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import LocationFields, { locationIncomplete } from "../../../components/LocationFields";
 import { formatCurrency, formatDate, formatQty, todayWib } from "../../../utils/formatters";
 import { odPhaseOf, PHASE_LABEL } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
@@ -76,36 +75,6 @@ export function CustomerContactBar({ customer }) {
 
 // Fase 3 · P7 (D-05 HP) — lembar "Ubah Data Pelanggan" 5 isian dihapus: "Ubah" di HP memakai form LENGKAP
 // `crm/CustomerFormModal` lewat `MobileCustomerForm` (keputusan pemilik: form input HP tidak diringkas).
-
-export function CustomerAddressSheet({ customer, onClose, onSaved }) {
-  const [f, setF] = useState({ label: "Gudang / Cabang", recipient_name: customer.pic_name || "", phone: customer.phone || "", address: "", city: "", is_primary: false });
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
-  const valid = f.recipient_name.trim() && f.address.trim().length >= 3 && !locationIncomplete(f);
-  const save = async () => {
-    setBusy(true); setErr("");
-    try { const r = await axios.post(`${API}/customers/${customer.id}/addresses`, { ...f, city: f.city || f.regency || "" }); onSaved?.(r.data); }
-    catch (e) { setErr(errText(e, "Alamat gagal disimpan.")); } finally { setBusy(false); }
-  };
-  // Fase 4 · R1 — lembar buatan sendiri (overlay layar penuh) → FormModal baku (layar penuh di HP, galat di kaki pop-up).
-  // Isian = semua isian alamat kirim server (`CustomerAddress`): label, penerima, HP, lokasi tervalidasi, alamat, utama.
-  // Desktop tidak punya form "tambah alamat kirim" terpisah (CustomerFormModal hanya alamat utama) — tidak ada selisih.
-  return (
-    <FormModal open onClose={onClose} title="Tambah Alamat Kirim" subtitle={customer.name} icon={MapPin} testId="m-address-form"
-      onSubmit={save} submitLabel={busy ? "Menyimpan…" : "Simpan alamat"} submitTestId="m-address-form-save"
-      submitDisabled={!valid} busy={busy} error={err}>
-      <div className="space-y-2.5">
-        <Field label="Label alamat"><input className="field" value={f.label} onChange={set("label")} data-testid="m-address-form-label" /></Field>
-        <Field label="Nama penerima" req><input className="field" value={f.recipient_name} onChange={set("recipient_name")} data-testid="m-address-form-recipient" /></Field>
-        <Field label="No. HP penerima"><input className="field" inputMode="tel" value={f.phone} onChange={set("phone")} data-testid="m-address-form-phone" /></Field>
-        <LocationFields testId="m-address-form-loc" compact value={f} onChange={(patch) => setF((x) => ({ ...x, ...patch }))} />
-        <Field label="Alamat lengkap" req><input className="field" value={f.address} onChange={set("address")} placeholder="Jalan, nomor, patokan" data-testid="m-address-form-address" /></Field>
-        <label className="flex items-center gap-2 text-[12px]"><input type="checkbox" checked={f.is_primary} onChange={set("is_primary")} data-testid="m-address-form-primary" /> Jadikan alamat utama</label>
-      </div>
-    </FormModal>
-  );
-}
 
 const OUTCOMES = [["contacted", "Sudah dihubungi"], ["promised", "Janji bayar"], ["paid", "Sudah bayar"], ["no_response", "Tidak merespons"], ["escalated", "Eskalasi ke manajer"]];
 export const outcomeLabel = (o) => (OUTCOMES.find(([k]) => k === o) || [o, o])[1];

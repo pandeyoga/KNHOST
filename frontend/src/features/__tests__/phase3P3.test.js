@@ -75,10 +75,11 @@ test("D-05: Pelanggan Baru di POS (admin) = form CRM LENGKAP — segmen, sales P
   const dlg = q(host, "create-customer");
   expect(dlg.getAttribute("role")).toBe("dialog");
   for (const id of ["customer-name", "customer-segment", "customer-assigned-sales", "customer-npwp", "customer-credit-limit",
-    "customer-email", "customer-tags", "customer-pic", "customer-phone", "customer-address", "customer-lot-policy",
+    "customer-email", "customer-tags", "customer-pic", "customer-phone", "customer-loc-fields", "customer-lot-policy",
     "customer-method-tempo", "customer-method-dp", "customer-default-method"]) {
     expect(q(host, id)).not.toBeNull();
   }
+  expect(q(host, "customer-address")).toBeNull();   // G2-A (S2) — cukup sampai kota; alamat menyusul lewat pengelola alamat
   // varian kasir: dua seksi opsional terlipat DENGAN ringkasan — isian tetap terpasang (tidak diringkas).
   expect(q(host, "customer-section-pay-body").hidden).toBe(true);
   expect(q(host, "customer-section-pay-summary").textContent).toMatch(/Tunai/);
