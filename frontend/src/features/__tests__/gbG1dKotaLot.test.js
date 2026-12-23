@@ -9,6 +9,7 @@ import OrderLotApproval from "../orders/OrderLotApproval";
 import ReallocateRollsModal from "../orders/ReallocateRollsModal";
 import FulfillmentLineCard from "../sales_admin/FulfillmentLineCard";
 import RollReconcileSheet from "../../components/RollReconcileSheet";
+import SOCompactPanel from "../orders/SOCompactPanel";
 
 jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api",
   default: { get: jest.fn(), post: jest.fn(), put: jest.fn(() => Promise.resolve({ data: {} })) } }));
@@ -107,6 +108,13 @@ describe("Checkout", () => {
     ? { requires_confirmation: false, requires_lot_choice: true, lot_options: OPSI,
       lines: [{ product_id: "p1", product_name: "Kain A", requested_qty: 500, largest_lot: "L-1", largest_lot_qty: 300, lot_blocked_qty: 200 }] }
     : { lines: [] } })));
+
+  test("tanpa hak melihat nomor lot, kalimatnya tetap utuh", async () => {
+    axios.post.mockImplementation(() => Promise.resolve({ data: { requires_confirmation: false, requires_lot_choice: true, lot_options: OPSI,
+      lines: [{ product_id: "p1", product_name: "Kain A", requested_qty: 500, largest_lot_qty: 300, lot_blocked_qty: 200 }] } }));
+    await buka(); await klik("checkout-next");
+    expect(q("checkout-lot-choice-line-p1").textContent).toBe("Kain A 500 yard: lot terbesar 300 yard");
+  });
 
   test("toko wajib satu lot: lot terbesar disebut, pilihan wajib, lalu ikut terkirim; ambil sendiri menanyakan tempat", async () => {
     const kirim = await buka();
@@ -231,4 +239,12 @@ test("Genapkan roll: saran meminta aturan toko & kota; lot kurang = jumlah tetap
   expect(penuh).not.toMatch(/backorder/i);
   await klik("reconcile-option-take_all"); await klik("reconcile-confirm");
   expect(pakai).toHaveBeenCalledWith([], 150, [], "take_all");
+});
+
+test("ringkasan pesanan: sisa di lot lain disebut menunggu persetujuan toko, bukan menunggu stok", async () => {
+  const so = (lot_hold) => ({ id: "so1", number: "SO-1", status: "reserved", has_backorder: true, items: [], backorders: [{ id: "b1", product_id: "p1", backorder_qty: 50, lot_hold }] });
+  await pasang(<SOCompactPanel order={so({ qty: 50, lots: ["B"] })} onClose={() => {}} onOpenFull={() => {}} />);
+  expect(q("so-compact-backorder-note").textContent).toBe("Sisa ada di lot lain, menunggu persetujuan toko.");
+  await act(async () => { root.render(<SOCompactPanel order={so(null)} onClose={() => {}} onOpenFull={() => {}} />); });
+  expect(q("so-compact-backorder-note").textContent).toBe("Sebagian qty menunggu stok.");
 });

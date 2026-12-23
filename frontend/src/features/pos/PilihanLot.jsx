@@ -15,7 +15,8 @@ export const isianLot = (v) => ({ lot_choice: v.key,
   lot_approval: v.key === "approved_mix" ? { approved_by: v.approved_by.trim() } : null });
 
 /** "Kain A 500 m: lot terbesar LOT-1 (300 m)" — nomor lot tidak dikirim server bila pengguna tidak boleh melihatnya. */
-const kalimat = (l) => `${l.product_name} ${formatQty(l.requested_qty)} ${l.unit || ""}: lot terbesar ${l.largest_lot ? `${l.largest_lot} ` : ""}(${formatQty(l.largest_lot_qty)} ${l.unit || ""})`;
+const kalimat = (l) => `${l.product_name} ${formatQty(l.requested_qty)} ${l.unit || ""}: lot terbesar ${l.largest_lot
+  ? `${l.largest_lot} (${formatQty(l.largest_lot_qty)} ${l.unit || ""})` : `${formatQty(l.largest_lot_qty)} ${l.unit || ""}`}`;
 
 export default function PilihanLot({ lines = [], options = [], value, onChange, testId = "checkout-lot-choice" }) {
   const v = value || {};

@@ -95,7 +95,8 @@ export default function SOCompactPanel({ order, onClose, onOpenFull }) {
         {(isBackorderSo(order) || hasPartialBackorder(order)) && (
           <p className="rounded-md border border-[#F6D3C4] bg-[#FFF1EA] px-2.5 py-1.5 text-[11px] font-semibold text-[#B23B14]"
             data-testid="so-compact-backorder-note">
-            {isBackorderSo(order) ? "Backorder — pesanan menunggu stok masuk." : "Sebagian qty menunggu stok."}
+            {(order.backorders || []).some((b) => Number(b.backorder_qty) > 0 && b.lot_hold) ? "Sisa ada di lot lain, menunggu persetujuan toko."
+              : isBackorderSo(order) ? "Backorder — pesanan menunggu stok masuk." : "Sebagian qty menunggu stok."}
           </p>
         )}
 

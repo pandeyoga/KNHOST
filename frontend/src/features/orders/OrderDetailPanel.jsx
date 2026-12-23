@@ -292,7 +292,7 @@ export function OrderDetailPanel({
         <StageTimeline order={sel} />
 
         {/* PS-21 — pendingan + repeat/restock 1 klik (SO → PR + notifikasi MD) */}
-        <RestockPanel order={sel} currentUser={user} onNavigate={onOpenDocument}
+        <RestockPanel key={`${sel.id}-${(sel.lot_approvals || []).length}`} order={sel} currentUser={user} onNavigate={onOpenDocument}
           onChanged={onRefresh} />
 
         {/* CR-T3 — gerbang kredit: lencana Tahan kredit + alasan + Periksa ulang kredit */}
