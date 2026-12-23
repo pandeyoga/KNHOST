@@ -42,6 +42,7 @@ class ColorTarget(BaseModel):
     hex: str = ""
     pantone_code: str = ""
     family: str = ""
+    note: str = ""          # G1-A — catatan warna dari pesanan khusus ikut terbawa
 
 
 class SpecInput(BaseModel):

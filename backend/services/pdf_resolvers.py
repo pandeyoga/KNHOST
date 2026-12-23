@@ -210,7 +210,8 @@ async def resolve_md_sample_work_order(doc, db) -> dict:
         else:
             extra.append({"title": "Gambar pattern", "columns": [_col("v", "Keterangan")],
                           "items": [{"v": "PNG cetak desain belum tersedia — minta desainer mengunggah berkas PNG cetak."}]})
-    note = " · ".join(x for x in [doc.get("brief") or "", (rounds[-1].get("note") if rounds else "") or ""] if x)
+    from services.special_order_brief import teks_untuk_supplier   # G1-A — catatan pesanan hanya untuk orang dalam
+    note = " · ".join(x for x in [teks_untuk_supplier(doc), (rounds[-1].get("note") if rounds else "") or ""] if x)
     return {
         "title": "SURAT PERINTAH KERJA SAMPEL R&D",
         "number": f"{doc.get('number', '')}/{idx:02d}",

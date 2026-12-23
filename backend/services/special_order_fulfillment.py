@@ -370,7 +370,13 @@ async def ensure_pr(od: Dict[str, Any], n: Dict[str, Any], route: str, actor: Di
     pr = await _find_pr(od["id"], n["key"], n["state"])
     if not pr and n["key"] == LEGACY_KEY and od.get("linked_pr_id"):
         pr = await db.purchase_requisitions.find_one({"id": od["linked_pr_id"], "status": {"$nin": ["cancelled", "rejected"]}}, {"_id": 0})
+    from services import special_order_brief as brief_svc
+    # G1-A — isi pesanan (catatan, spesifikasi, warna, foto) ikut ke PR; PO & order makloon mewarisinya dari PR.
+    item = next((i for i in od.get("items") or [] if i.get("id") == n["item_id"]), None) if n["item_id"] else None
     if pr:
+        if not pr.get("order_briefs"):   # PR lama dilengkapi, bukan dibuat ganda
+            pr["order_briefs"] = [await brief_svc.susun_brief(od, item)]
+            await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": {"order_briefs": pr["order_briefs"]}})
         await _save(od["id"], n["key"], {"pr_id": pr["id"], "pr_number": pr.get("number", ""), "route": route})
         return pr
     from services import purchase_requisition_service as pr_svc
@@ -386,8 +392,9 @@ async def ensure_pr(od: Dict[str, Any], n: Dict[str, Any], route: str, actor: Di
         reason=f"Pemenuhan {_label(od)} item {n['line_no']} — {ROUTE_LABEL[route]}",
         needed_by_date=needed_by or od.get("expected_delivery", ""), source="special_order", source_ref_id=od["id"],
         notes=notes, submit_now=submit_now), created_by=actor.get("name", "Sistem (OD)"))
-    await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": {"source_item_key": n["key"],
-                                                                         "special_order_item_id": n["item_id"]}})
+    pr["order_briefs"] = [await brief_svc.susun_brief(od, item)]
+    await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": {
+        "source_item_key": n["key"], "special_order_item_id": n["item_id"], "order_briefs": pr["order_briefs"]}})
     await _save(od["id"], n["key"], {"pr_id": pr["id"], "pr_number": pr["number"], "route": route})
     legacy = {} if od.get("linked_pr_id") else {"linked_pr_id": pr["id"], "linked_pr_number": pr["number"], "pr_id": pr["id"]}
     if legacy:

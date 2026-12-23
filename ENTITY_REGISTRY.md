@@ -6451,3 +6451,20 @@ Label:       `rfid_label_template.TEMPLATE_VERSION` 7 — "Grade X" disembunyika
 Ganti tag:   KODE Task 8 — lihat `rfid_print_jobs` (PRN-ERP), `rfid_tags`, `inventory_rolls.label_cetak_ulang`, `audit_logs`
              `rfid_tags_replaced`.
 ```
+
+### Isi pesanan khusus sampai ke penerima — G1-A (24 Des 2026)
+
+```
+Penyusun:    `services/special_order_brief.py` — `susun_brief(od, item)` SATU pintu untuk semua jalur (permintaan desain, spesifikasi &
+             sample R&D, proofing, revisi, PR → PO, order makloon). Jangan merangkai brief pesanan khusus di tempat lain.
+Pesanan:     `special_orders.items[].color_targets[]` dan `special_orders.spec.color_targets[]`
+             = {color_id, code, name, hex, pantone_code, family, new_color, note}; `color_id` kosong = warna bebas (belum ada di
+             Pustaka). `items[].color_id` = warna Pustaka pertama (layar & data lama). Labdip: satu warna per item.
+             `special_orders.references[].item_id` — foto milik satu item; kosong = milik seluruh pesanan.
+Penerima:    `order_briefs[]` di `md_samples`, `purchase_requisitions`, `purchase_orders`, `makloon_orders` = potret
+             {special_order_id, special_order_number, special_order_item_id, line_no, customer_name, title,
+             notes[{key,label,text,internal}], specs[{label,value}], colors[], quantity, unit, target_date, references[]}.
+             Foto = RUJUKAN `path` yang sama, bukan salinan; harga target tidak ikut. `notes[].internal` tidak keluar ke supplier.
+             `design_requests` memakai kolomnya sendiri; `color_targets[]` + `pantone_code`, `note`.
+Foto:        GET `/api/rnd/samples|purchase-requisitions|purchase-orders|makloon-orders/{id}/order-references/{file_id}`.
+```

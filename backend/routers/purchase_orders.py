@@ -1077,6 +1077,19 @@ async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     return safe_doc(updated)
 
 
+@router.get("/purchase-orders/{po_id}/order-references/{file_id}")
+async def get_order_reference(po_id: str, file_id: str, request: Request):
+    """G1-A — foto dari pesanan khusus yang ikut ke PO ini (berkas yang sama dengan di pesanannya)."""
+    await require_permission(request, "purchase_order", "view")
+    ctx = await entity_ctx(request)
+    doc = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    assert_entity_access(doc, "purchase_orders", ctx)
+    from services.special_order_brief import jawab_foto
+    return await jawab_foto(doc, file_id)
+
+
 @router.get("/purchase-orders/{po_id}")
 async def get_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     """Get purchase order detail."""

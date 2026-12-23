@@ -668,6 +668,15 @@ async def download_round_file(sample_id: str, round_id: str, file_id: str, reque
                     headers={"Cache-Control": "private, max-age=300"})
 
 
+@router.get("/rnd/samples/{sample_id}/order-references/{file_id}")
+async def download_order_reference(sample_id: str, file_id: str, request: Request):
+    """G1-A — foto dari pesanan khusus yang ikut ke sample ini (berkas yang sama dengan di pesanannya)."""
+    await require_permission(request, "rnd", "view")
+    doc = await _sample_guard(sample_id, await entity_ctx(request))
+    from services.special_order_brief import jawab_foto
+    return await jawab_foto(doc, file_id)
+
+
 @router.post("/rnd/samples/{sample_id}/rounds/{round_id}/submit")
 async def submit_round(sample_id: str, round_id: str, payload: RoundSubmitBody,
                        request: Request) -> Dict[str, Any]:

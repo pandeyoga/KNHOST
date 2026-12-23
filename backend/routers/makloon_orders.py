@@ -290,6 +290,19 @@ async def reject_service_invoice_variance(mko_id: str, seq: int, payload: Servic
     return await _putus_selisih(mko_id, seq, payload, request, actor, False)
 
 
+@router.get("/makloon-orders/{mko_id}/order-references/{file_id}")
+async def get_order_reference(mko_id: str, file_id: str, request: Request):
+    """G1-A — foto dari pesanan khusus yang ikut ke order makloon ini (berkas yang sama dengan di pesanannya)."""
+    await require_permission(request, "makloon_order", "view")
+    ctx = await entity_ctx(request)
+    doc = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    assert_entity_access(doc, "makloon_orders", ctx)
+    from services.special_order_brief import jawab_foto
+    return await jawab_foto(doc, file_id)
+
+
 @router.get("/makloon-orders/{mko_id}")
 async def get_order(mko_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "makloon_order", "view")
