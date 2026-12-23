@@ -5,9 +5,23 @@ Keputusan baru yang diambil pelaksana, pertanyaan yang menunggu pemilik, dan tem
 ## Perlu jawaban pemilik
 Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 
+| Hal | Pertanyaan | Yang dipakai sementara |
+|---|---|---|
+| Titik pesan bawaan | Setiap produk baru otomatis diberi titik pesan 300 dan jumlah pesan 500. Masih diinginkan? | Dijadikan pengaturan per PT, bawaan tetap 300/500 |
+| Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
+
 ## Diputuskan pelaksana
 
 - 24 Des: unit dibagi per bidang, bukan per gelombang murni, supaya satu layar tidak dibuka dua kali. Printer (gudang 3 dan 4) serta
   stok per kota (sales 8) dan aturan lot dikerjakan bersama perbaikannya di gelombang 1.
 
+- 24 Des: pesanan berharga Rp 0 ditolak kecuali sample. Ada sakelar per PT, bawaannya tidak boleh.
+
 ## Temuan di luar unit
+
+Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
+- Realisasi pesanan khusus lewat makloon selalu ditolak, dan SPK yang dibuat lewat permintaan beli tidak tertaut ke pesanannya.
+- SPK makloon memakai ongkos kontrak warna pertama, bukan kontrak pemenang tiap warna.
+- Pesanan dalam meter dihitung sebagai yard, sehingga barang yang dipesan kurang sekitar 8,6 persen.
+- Laba pesanan makloon belum memasukkan biaya kain, sehingga pesanan rugi terlihat untung.
+- Pesanan biasa berharga Rp 0 lolos sampai terkirim.
