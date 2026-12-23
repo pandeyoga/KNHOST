@@ -28,6 +28,26 @@ async def _net_unit_price(order: Dict[str, Any], product_id: str) -> float:
     return round(net * (1 - hdr / 100.0), 4) if hdr > 0 else round(net, 4)
 
 
+async def sisipkan_perkiraan_nilai(daftar: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Perkiraan nilai (`estimated_value`) untuk BARIS DAFTAR retur yang belum bernota kredit — harga bersih pesanan sumber ×
+    qty retur, sama dengan jendela rinciannya. Pesanan dibaca sekali untuk seluruh halaman. Pesanan/harga tidak ditemukan →
+    tidak diisi (layar menulis "—", bukan Rp 0)."""
+    belum = [d for d in daftar if not d.get("credit_note_amount") and d.get("status") not in ("rejected", "cancelled")]
+    ids = list({d.get("order_id") for d in belum if d.get("order_id")})
+    if not ids:
+        return daftar
+    pesanan = {o["id"]: o async for o in db.sales_orders.find(
+        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "items": 1, "order_discount_percent": 1})}
+    for d in belum:
+        nilai = 0.0
+        for it in d.get("items") or []:
+            harga = await _net_unit_price(pesanan.get(d.get("order_id")) or {}, it.get("product_id"))
+            nilai += round(float(it.get("quantity_returned", 0) or 0) * harga, 2)
+        if nilai > 0:
+            d["estimated_value"] = round(nilai, 2)
+    return daftar
+
+
 def _item(ret: Dict[str, Any], product_id: str) -> Dict[str, Any]:
     it = next((x for x in ret.get("items", []) if x.get("product_id") == product_id), None)
     if not it:

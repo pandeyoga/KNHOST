@@ -267,7 +267,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
           saringan cepat, satu bilah daftar (cari · lini · status · tipe · jumlah · Unduh · + Buat Retur) tepat di atas
           tabel. Dulu: subjudul, 4 kartu berketerangan panjang, bilah peta retur, chip lini, label "Cakupan", dua dropdown
           berlabel di baris lain, dan tombol buat jauh di kepala halaman. Retur antar-PT & ke supplier ada di tab hub. */}
-      <PageHeader icon={RotateCcw} title="Retur & Barang Sisa" testId="return-header"
+      <PageHeader icon={RotateCcw} title="Retur Pelanggan & Barang Sisa" testId="return-header"
         help={operator
           ? "Retur pelanggan yang menunggu scan terima/kirim/tiba dan pemeriksaan QC."
           : "Retur JUAL: barang kembali dari pelanggan — muaranya Nota Kredit. Termasuk barang sisa (BS), penggantian, komplain & garansi. Retur ke supplier dan retur antar-PT ada di tab di atas; kebijakan/jendela retur di Pengaturan › Penjualan."} />
@@ -358,28 +358,31 @@ const kosong = <span className="text-kn-text-2">—</span>;
 /** Kolom daftar retur: satu baris teks, satu lencana (status); tahap barang & cara selesai ditulis sebagai teks. */
 const kolomRetur = (operator) => [
   { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => <span className="font-bold text-kn-action">{r.number}</span> },
-  { key: "customer_name", header: "Pelanggan", mobile: "title" },
+  { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 210 },
   { key: "order_number", header: "Pesanan", mobile: "hidden" },
   { key: "return_type", header: "Tipe", mobile: "hidden",
     render: (r) => <span data-testid={`return-type-badge-${r.return_type}`}>{RETURN_TYPE_LABEL[r.return_type] || r.return_type}</span> },
   { key: "status", header: "Status", mobile: "badge", render: (r) => <ReturnStatusPill status={r.status} flow={r.flow} /> },
-  { key: "goods", header: "Barang", mobile: "hidden", render: (r) => <span data-testid={`return-goods-${r.id}`}>{goodsStageText(r) || "—"}</span> },
-  !operator && { key: "value", header: "Nilai (CN)", align: "right", mobile: "amount",
-    render: (r) => (r.credit_note_amount ? <b>{formatCurrency(r.credit_note_amount)}</b>
-      : <span title="Nilai resmi terbit bersama Nota Kredit saat retur diselesaikan">{kosong}</span>) },
-  !operator && { key: "credit_note_number", header: "Nota Kredit", mobile: "hidden",
-    render: (r) => (r.credit_note_number ? <span data-testid={`return-cn-${r.id}`}>{r.credit_note_number}</span> : kosong) },
-  { key: "age", header: "Umur", align: "right", mobile: "hidden", render: (r) => <AgeCell r={r} /> },
-  { key: "created_at", header: "Dibuat", align: "right", mobile: "subtitle", render: (r) => <span className="text-kn-text-2">{fmtDate(r.created_at)}</span> },
+  { key: "goods", header: "Barang", mobile: "hidden", lebar: 170, render: (r) => <span data-testid={`return-goods-${r.id}`} title={goodsStageText(r) || undefined}>{goodsStageText(r) || "—"}</span> },
+  // Nilai resmi = Nota Kredit; sebelum terbit = perkiraan dari harga pesanan (abu, "± "), supaya terbaca sebelum disetujui.
+  !operator && { key: "value", header: "Nilai", align: "right", mobile: "amount",
+    render: (r) => (r.credit_note_amount
+      ? <span title={r.credit_note_number ? `Nota Kredit ${r.credit_note_number}` : undefined}><b>{formatCurrency(r.credit_note_amount)}</b>
+        {r.credit_note_number && <span className="sr-only" data-testid={`return-cn-${r.id}`}> {r.credit_note_number}</span>}</span>
+      : r.estimated_value
+        ? <span className="text-kn-text-2" data-testid={`return-est-${r.id}`} title="Perkiraan dari harga pesanan. Nilai resmi terbit bersama Nota Kredit.">± {formatCurrency(r.estimated_value)}</span>
+        : <span title="Nilai resmi terbit bersama Nota Kredit saat retur diselesaikan">{kosong}</span>) },
+  { key: "created_at", header: "Dibuat", align: "right", mobile: "subtitle",
+    render: (r) => <span className="text-kn-text-2"><AgeCell r={r} />{fmtDate(r.created_at)}</span> },
 ];
 
 const TERMINAL_ST = ["refund_settled", "credit_settled", "nego_settled", "settled", "rejected", "cancelled"];
 
 /** Umur dokumen retur yang masih berjalan — retur menua = uang pelanggan menggantung. */
 function AgeCell({ r }) {
-  // G2-16 — retur yang sudah tutup tidak punya umur berjalan → "—" (dulu kata "selesai" di kolom UMUR).
-  if (TERMINAL_ST.includes(r.status)) return <span title="Retur sudah ditutup">{kosong}</span>;
+  // G2-16 — retur yang sudah tutup tidak punya umur berjalan: hanya tanggalnya.
+  if (TERMINAL_ST.includes(r.status)) return null;
   const days = Math.max(0, Math.floor((Date.now() - new Date(r.created_at).getTime()) / 86400000));
-  const warna = days >= 7 ? "text-kn-danger-text font-bold" : days >= 3 ? "text-kn-warning-text" : "text-kn-text-2";
-  return <span className={warna}>{days === 0 ? "< 1 hari" : `${days} hari`}</span>;
+  const warna = days >= 7 ? "text-kn-danger-text font-bold" : "text-kn-warning-text";
+  return days >= 3 ? <span className={`mr-1.5 ${warna}`} title="Umur retur yang masih berjalan">{days} hari</span> : null;
 }

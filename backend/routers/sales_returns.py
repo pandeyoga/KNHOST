@@ -77,11 +77,12 @@ async def list_returns(
     q = line_scope.narrow(q, user, line, field=line_scope.LINES_FIELD)   # FASE L
     q = await _own_returns(q, user, mine)
 
-    def _clean(docs):
+    async def _clean(docs):
+        from services.return_compensation_service import sisipkan_perkiraan_nilai
         for d in docs:
             d.pop("_id", None)
             d["attachments"] = [a for a in (d.get("attachments") or []) if not a.get("is_deleted")]
-        return [opv.strip_money(d) for d in docs] if operator else docs
+        return [opv.strip_money(d) for d in docs] if operator else await sisipkan_perkiraan_nilai(docs)
 
     if is_paged(request):
         page, page_size, qs, sort_raw = get_page_params(request)
@@ -89,10 +90,10 @@ async def list_returns(
             q = merge_query(q, build_search(qs, ["number", "customer_name", "order_number"]))
         sort_field, sort_dir = parse_sort(sort_raw, RETURN_SORT_FIELDS)   # N2-a — `sort` dibaca (dulu dibuang)
         items, total = await fetch_page(db.sales_returns, q, page, page_size, sort_field=sort_field, sort_dir=sort_dir)
-        return envelope(_clean(items), total, page, page_size)
+        return envelope(await _clean(items), total, page, page_size)
 
     sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", RETURN_SORT_FIELDS)
-    docs = _clean(await db.sales_returns.find(q, sort=[(sort_field, sort_dir)]).to_list(500))
+    docs = await _clean(await db.sales_returns.find(q, sort=[(sort_field, sort_dir)]).to_list(500))
     return {"items": docs, "total": len(docs)}
 
 
