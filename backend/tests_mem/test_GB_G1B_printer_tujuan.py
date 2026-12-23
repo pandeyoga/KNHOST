@@ -132,6 +132,34 @@ async def test_pindah_printer_lepas_klaim_printer_lama(db, klien, akun, sesi):
     assert (au["after"]["dari"], au["after"]["ke"]) == (lama["name"], baru["name"])
 
 
+async def test_dipindah_di_sela_klaim_printer_lama_tidak_menerima_labelnya(db, klien, monkeypatch):
+    """Ditemukan di server MongoDB asli: label dipindah tepat sesudah printer lama menguncinya, sebelum datanya dibaca
+    ulang. Dulu printer lama tetap menerima label itu dengan klaim kosong (atau klaim printer lain)."""
+    import mongomock.collection as mc
+
+    from services import rfid_print_ulang as ulang
+    from services import rfid_printer_protocol as prn
+    wh = await gudang(db)
+    lama, baru = await printer_siap(db, wh), await printer_siap(db, await gudang(db))
+    r_ = await roll(db, wh, KSC)
+    jid = (await ulang.cetak_ulang([r_["id"]], [KSC], "Uji G1B", reason_code="damaged",
+                                   printer_id=lama["id"]))["jobs"][0]["id"]
+    asli, sekali = mc.Collection.find_one_and_update, []
+
+    def beradu(self, saring, ubah, *a, **k):
+        hasil = asli(self, saring, ubah, *a, **k)
+        if hasil and "lease" in ubah.get("$set", {}) and not sekali:
+            sekali.append(1)
+            self.update_one({"id": jid}, {"$unset": {"lease": ""}, "$inc": {"revision": 1}, "$set": {
+                "target_device_id": baru["id"], "target_warehouse_id": baru["warehouse_id"]}})
+        return hasil
+    monkeypatch.setattr(mc.Collection, "find_one_and_update", beradu)
+    got = await prn.claim_jobs(await _dev(db, lama), 1, None, contract=True)
+    assert sekali and got["jobs"] == []
+    monkeypatch.setattr(mc.Collection, "find_one_and_update", asli)
+    assert await cetak(db, baru) == [jid]
+
+
 async def test_label_sedang_dicetak_tidak_bisa_dipindah(db, klien, kepala_admin):
     from services import rfid_printer_protocol as prn
     wh = await gudang(db)
@@ -178,6 +206,9 @@ async def test_batal_oleh_pembuat_atau_pemegang_persetujuan(db, klien, akun, ses
         return r.json()["jobs"][0]["id"], t
     jid, t = await _buat()
     isi = {"reason": "salah pilih roll"}
+    # layar menampilkan tombol Batalkan menurut jawaban server, sama dengan pagar endpoint-nya
+    boleh = [(await klien.get(f"{JOBS}/{jid}", headers=h)).json().get("bisa_batal") for h in (pembuat, orang_lain, kepala_admin)]
+    assert boleh == [True, False, True]
     assert (await klien.post(f"{JOBS}/{jid}/cancel", headers=orang_lain, json=isi)).status_code == 403
     r = await klien.post(f"{JOBS}/{jid}/cancel", headers=pembuat, json=isi)
     assert r.status_code == 200 and r.json()["job_status"] == "cancelled" and r.json()["kept_epcs"] == [t["epc"]], r.text
@@ -254,3 +285,13 @@ async def test_pengawas_label_tertahan_menilai_printer_tujuan(db):
     assert "CP30 Mati" in n["body"] and "pindahkan" in n["body"]
     await nyalakan(db, mati)
     assert not [x for x in (await printer_stuck_watch.scan(30))["stuck"] if x["warehouse_id"] == wh]
+
+
+async def test_kalimat_printer_tidak_dobel_dan_gudang_tanpa_printer_menyebut_printer_lain(db):
+    """Kalimat di layar: nama "Printer Woven" tidak menjadi "printer Printer Woven"; gudang tanpa printer diberi jalan."""
+    from services.rfid_print_plan import printer_readiness, sebut_printer
+    assert sebut_printer("CP30 Jauh") == "printer CP30 Jauh"
+    assert sebut_printer("Printer Woven") == "Printer Woven"
+    for kind in ("rfid_tag", "qr_label"):
+        out = await printer_readiness("wh_tanpa_printer_sama_sekali", kind)
+        assert out["state"] == "no_printer" and "pilih printer lain" in out["warning"], out["warning"]

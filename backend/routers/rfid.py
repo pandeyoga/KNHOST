@@ -689,14 +689,17 @@ async def post_print_job(payload: PrintJobPayload, request: Request) -> Dict[str
 
 @router.get("/rfid/print-jobs/{job_id}")
 async def get_print_job(job_id: str, request: Request) -> Dict[str, Any]:
-    """Paket A — + konteks panel progres: printer gudang & peringatan, posisi antrean, izin Tandai Tercetak, progres C5."""
-    await require_permission(request, "wms", "view")
+    """Paket A — + konteks panel progres: printer gudang & peringatan, posisi antrean, izin Tandai Tercetak, progres C5.
+    G1-B — `bisa_batal`: pengguna ini boleh membatalkan label job ini yang belum mulai dicetak."""
+    actor = await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
     from services import rfid_print_plan as plan
     from services import rfid_print_service as rps
+    from services import rfid_print_ulang
     await _assert_doc_wh(ctx, "rfid_print_jobs", job_id, "membuka job cetak gudang ini")   # FIX-1
     job = await rps.get_print_job(job_id, resolve_scope_ids(ctx, None))
-    return rps.public_job({**job, **await plan.job_context(job)})   # PRN-ERP M9
+    return rps.public_job({**job, **await plan.job_context(job),   # PRN-ERP M9
+                           "bisa_batal": await rfid_print_ulang.boleh_batal(actor, job)})
 
 
 @router.get("/rfid/print-jobs/{job_id}/zpl")

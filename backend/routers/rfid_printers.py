@@ -33,7 +33,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from db import db
-from dependencies import audit, has_permission, require_permission
+from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_scope_ids
 
 router = APIRouter()
@@ -290,9 +290,8 @@ async def post_cancel_print_items(job_id: str, payload: CancelPayload, request: 
     ctx = await entity_ctx(request)
     doc = await _assert_job_wh(ctx, job_id, "membatalkan job cetak gudang ini")   # FIX-1 — lokasi tugas petugas berpagar
     # G1-B — label yang belum mulai dicetak boleh dibatalkan pembuatnya sendiri; milik orang lain tetap butuh persetujuan
-    milik_sendiri = bool(doc.get("created_by_user_id")) and doc["created_by_user_id"] == actor["id"] and (
-        await has_permission(actor, "wms", "print") or await has_permission(actor, "wms", "scan"))
-    if not milik_sendiri:
+    from services import rfid_print_ulang
+    if not await rfid_print_ulang.boleh_batal(actor, doc):
         actor = await require_permission(request, "wms", "approve")
     res = await rps.cancel_items(job_id, actor=actor["name"], note=payload.reason, item_ids=payload.item_ids or None,
                                  scope_ids=resolve_scope_ids(ctx, None), reason_code="operator")

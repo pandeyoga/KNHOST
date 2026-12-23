@@ -274,9 +274,14 @@ async def claim_jobs(device: Dict[str, Any], limit: int = 5, instance_id: Option
                        "instance_id": instance_id, "claimed_at": now_s, "kind": "reclaim" if old else "claim",
                        "previous_attempt_id": old.get("attempt_id"), "previous_device_id": old.get("device_id"),
                        "previous_expired_at": old.get("expires_at")}], "$slice": -30}}})
-        job = await db.rfid_print_jobs.find_one({"id": prev["id"]}, {"_id": 0})
+        # G1-B — hanya diserahkan bila klaim ini masih berlaku: label bisa dipindah ke printer lain di sela klaim
+        job = await db.rfid_print_jobs.find_one({"id": prev["id"], "lease.attempt_id": attempt_id}, {"_id": 0})
+        if not job:
+            continue
         job = await rps.ensure_item_ids(job)
         job = await _render_for_claim(job, profile, attempt_id)
+        if (job.get("lease") or {}).get("attempt_id") != attempt_id:
+            continue
         jobs.append(_job_view(job, profile, redelivered=False))
     rfid_live.klaim_cetak(jobs)   # DS-T16 — hanya job BARU diklaim; pengiriman ulang lease & poll kosong tanpa sinyal
     return {"count": len(jobs), "jobs": jobs, "lease_seconds": LEASE_SECONDS, "server_time": now_s,

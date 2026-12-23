@@ -621,6 +621,15 @@ def printer_row(d: Dict[str, Any], now: Optional[datetime] = None) -> Dict[str, 
             "enabled": d.get("enabled") is not False}
 
 
+def sebut_printer(nama: str) -> str:
+    """Sebutan printer di dalam kalimat; nama yang sudah diawali kata "Printer" tidak diulang."""
+    return nama if (nama or "").strip().lower().startswith("printer") else f"printer {nama}"
+
+
+def _kapital(teks: str) -> str:
+    return teks[:1].upper() + teks[1:]
+
+
 async def printer_readiness(warehouse_id: Optional[str], kind: str = "rfid_tag",
                             device_id: Optional[str] = None) -> Dict[str, Any]:
     """Printer untuk jenis label ini → `state`: no_printer | offline | not_ready | ready, + `warning` (kalimat). G1-B —
@@ -639,9 +648,9 @@ async def printer_readiness(warehouse_id: Optional[str], kind: str = "rfid_tag",
     ready = [p for p in online if p["printer_ready"]]
     if not capable:
         state = "no_printer"
-        warning = (f"Belum ada printer {what} aktif di gudang ini — label menunggu sampai printer didaftarkan dan "
-                   "connector di PC gudang menyala." if cap == "rfid" else
-                   "Belum ada printer di gudang ini yang dinyalakan untuk Label QR 58 × 40 — label menunggu sampai "
+        warning = (f"Belum ada printer {what} aktif di gudang ini — pilih printer lain, atau label menunggu "
+                   "sampai printer gudang ini didaftarkan dan menyala." if cap == "rfid" else
+                   "Belum ada printer di gudang ini yang dinyalakan untuk Label QR 58 × 40 — pilih printer lain, atau label menunggu sampai "
                    "admin mencentang 'Label QR 58 × 40' di Profil printer (media 58 × 40 tanpa inlay), atau cetak lewat "
                    "browser.")
     elif not online:
@@ -673,19 +682,19 @@ async def _kesiapan_tujuan(device_id: str, kind: str) -> Dict[str, Any]:
     nama = (p or {}).get("name") or (p or {}).get("code") or "tujuan"
     pindah = "Label bisa dipindah ke printer lain atau dibatalkan."
     if not p or not p["enabled"]:
-        state, warning = "no_printer", f"Printer {nama} sudah dinonaktifkan — pindahkan label ini ke printer lain."
+        state, warning = "no_printer", f"{_kapital(sebut_printer(nama))} sudah dinonaktifkan — pindahkan label ini ke printer lain."
     elif cap not in p["capabilities"]:
         state = "no_printer"
-        warning = (f"Printer {nama} tidak lagi mencetak {JENIS_LABEL.get(kind, 'label ini')} — pindahkan label ini ke "
+        warning = (f"{_kapital(sebut_printer(nama))} tidak lagi mencetak {JENIS_LABEL.get(kind, 'label ini')} — pindahkan label ini ke "
                    "printer lain.")
     elif not p["online"]:
         sejak = waktu_wib(p["last_heartbeat"])
         state = "offline"
-        warning = (f"Menunggu printer {nama} menyala" + (f" (terakhir hidup {sejak})" if sejak else "")
+        warning = (f"Menunggu {sebut_printer(nama)} menyala" + (f" (terakhir hidup {sejak})" if sejak else "")
                    + f". Label keluar sendiri begitu printer hidup. {pindah}")
     elif not p["printer_ready"]:
         st = PRINTER_STATE_LABEL.get(p.get("printer_state") or "unknown", p.get("printer_state") or "")
-        state, warning = "not_ready", f"Menunggu printer {nama} siap ({st}). {pindah}"
+        state, warning = "not_ready", f"Menunggu {sebut_printer(nama)} siap ({st}). {pindah}"
     else:
         state, warning = "ready", ""
     return {"kind": kind, "capability": cap, "state": state, "warning": warning,

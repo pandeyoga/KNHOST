@@ -184,3 +184,11 @@ async def cetak_ulang(roll_ids: List[str], scope_ids: List[str], actor: str, *, 
     return {"jobs": jobs, "jumlah": sum(j["item_count"] for j in jobs), "replaced": replaced, "dilewati": lewat,
             "printer_warning": next((j["printer_warning"] for j in jobs if j.get("printer_warning")), "")}
 
+
+async def boleh_batal(user: Dict[str, Any], job: Dict[str, Any]) -> bool:
+    """Label yang belum mulai dicetak boleh dibatalkan pembuatnya sendiri; milik orang lain butuh izin persetujuan."""
+    from dependencies import has_permission
+    if job.get("created_by_user_id") and job["created_by_user_id"] == user["id"] and (
+            await has_permission(user, "wms", "print") or await has_permission(user, "wms", "scan")):
+        return True
+    return await has_permission(user, "wms", "approve")
