@@ -42,7 +42,7 @@ const jawab = (peta) => mockGet.mockImplementation((url) => {
 afterEach(async () => { for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = ""; mockGet.mockReset(); });
 
 const PUSTAKA = { color_id: "c1", code: "KN-01", name: "Biru Dongker", hex: "#1A2B3C", pantone_code: "19-4052 TCX", note: "" };
-const BEBAS = { color_id: "", code: "", name: "Merah Bata Toko", hex: "#AA3322", pantone_code: "", new_color: true, note: "lebih tua sedikit" };
+const BEBAS = { color_id: "", code: "", name: "Merah Bata Toko", hex: "#AA3322", pantone_code: "", note: "lebih tua sedikit" };
 const ISI = { special_order_id: "od1", special_order_number: "SORD-1", customer_name: "Toko A", line_no: 2, title: "Batik daun",
   quantity: 120, unit: "meter", target_date: "2027-06-30",
   notes: [{ key: "warna_baru", label: "Catatan warna baru", text: "samakan swatch" },

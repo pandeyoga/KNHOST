@@ -30,7 +30,7 @@ export function WantedColors({ colors, testId = "wanted-colors", className = "" 
       {list.map((c, i) => {
         const nama = colorText(c);
         const rinci = [c.pantone_code && !nama.includes(c.pantone_code) ? `Pantone ${c.pantone_code}` : "", c.hex && !nama.includes(c.hex) ? c.hex : "",
-          c.note, c.new_color && !c.color_id ? "belum ada di Pustaka" : ""].filter(Boolean).join(" · ");
+          c.note, !c.color_id && !c.code ? "belum ada di Pustaka" : ""].filter(Boolean).join(" · ");
         return (
           <span key={`${c.color_id || nama}-${i}`} data-testid={`${testId}-${i}`}
             className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-kn-divider px-2 py-0.5 text-fs-12 text-kn-text">
