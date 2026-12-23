@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from core_utils import now_iso
+from pembantu import hari_ini_tetap
 from services import config_resolver as resolver
 
 pytestmark = pytest.mark.anyio
@@ -42,6 +43,15 @@ RX_KODE = re.compile(r"^KN-[2-9A-HJ-NP-Z]{5}$")
 TANPA_PPN = {"tax_override": "non_ppn", "tax_override_reason": "uji PM-T2 tanpa PPN"}
 _n = itertools.count(1)
 SIMPAN: dict = {}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _hari_ini():
+    """Surat jalan di modul ini bertanggal 2 Nov dan 1 Des 2026, jatuh tempo 2 dan 15 Des 2026 (hitung tangan di atas).
+    Sejak 17 Des 2026 tagihan 2 Des telat > 14 hari (`ar.overdue_block_days`): kredit toko tertahan dan pesanan baru
+    ditolak — benar untuk aplikasi, bukan yang diuji di sini."""
+    with hari_ini_tetap("2026-12-01"):
+        yield
 
 
 def _id(awal: str) -> str:
@@ -526,6 +536,7 @@ async def test_PMT2_token_rekening_bank_dari_rekening_tujuan(klien, db, siap):
         html = await _html(klien, siap["h"], "invoice", SIMPAN["u1"])   # rekening tujuan = D (U12)
         assert "Transfer ke Mandiri 140-00-7777 a.n. PT Kain Suka Cita." in html
         r = await klien.post("/api/sales-orders", headers=siap["h"], json=_isi(siap, stok=False))
+        assert r.status_code == 200, r.text
         html = await _html(klien, siap["h"], "invoice", r.json()["id"])   # tanpa rekening tujuan → bawaan transfer
         assert "Transfer ke BCA 123-456-7890 a.n. PT Kain Suka Cita." in html
     finally:

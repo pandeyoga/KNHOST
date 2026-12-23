@@ -2,9 +2,11 @@
 
 Semua fungsi memakai `db.db` aplikasi; dipanggil dari dalam tes yang fixture `aplikasi`-nya aktif.
 """
+import datetime as _dt
 import re
 import uuid
-from typing import Any, Dict, List, Sequence, Tuple
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Sequence, Tuple
 
 from core_utils import now_iso
 from db import db
@@ -12,6 +14,25 @@ from db import db
 AKTOR_UJI: Dict[str, Any] = {"id": "user_admin_01", "name": "Budi Santoso", "role": "admin"}
 
 _RX_XFAIL = re.compile(r"^[A-Z]{2}-\d{2} — ")
+
+
+@contextmanager
+def hari_ini_tetap(tanggal: str, jam: int = 10) -> Iterator[_dt.datetime]:
+    """Bekukan "hari ini" (tanggal buku WIB) selama blok ini: `tanggal` = `TTTT-BB-HH`, `jam` = jam WIB.
+
+    Untuk uji yang tanggalnya tertulis mati: tanpa ini uji lulus hari ini lalu merah sendiri begitu kalender lewat (jatuh
+    tempo jadi telat, bulan jadi terlewat). Yang dibekukan hanya `services.book_date._sekarang`, satu sumber "hari ini"
+    aplikasi; stempel `now_iso()` dan waktu baca Pengaturan (`config_resolver`) tetap jam mesin. Pakai lewat fixture
+    `scope="module", autouse=True` supaya proses awal aplikasi ikut memakai hari yang sama."""
+    from services import book_date
+    d = _dt.date.fromisoformat(tanggal)
+    saat = _dt.datetime(d.year, d.month, d.day, jam, tzinfo=book_date.WIB).astimezone(_dt.timezone.utc)
+    asli = book_date._sekarang
+    book_date._sekarang = lambda: saat
+    try:
+        yield saat
+    finally:
+        book_date._sekarang = asli
 
 
 def alasan_xfail_sah(reason: str) -> bool:
