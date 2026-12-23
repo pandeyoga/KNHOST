@@ -195,7 +195,7 @@ export default function TransferDetailModal({ transfer, user, onClose, onApprove
                               <tr key={i} className="border-t border-[#E6D8F0]/50">
                                 <td className="py-1"><span className="font-mono text-[10px] text-[#6B6B73]">{b.sku}</span> {b.name}</td>
                                 <td className="text-right tabular-nums">{formatQty(b.qty)}</td>
-                                <td className="text-right tabular-nums">{fmtIDR(b.unit_cost)}</td>
+                                <td className="text-right tabular-nums">{b.unit_cost === undefined ? "—" : fmtIDR(b.unit_cost)}</td>
                                 <td className="text-right tabular-nums font-semibold">{fmtIDR(b.value)}</td>
                               </tr>
                             ))}

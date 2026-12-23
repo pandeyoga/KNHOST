@@ -75,7 +75,7 @@ export default function RegistrationDetail({ sessionId, onChanged }) {
   };
   const approve = async (groupKeys, acceptExceptions = false) => {
     const groups = (rec?.groups || []).filter((g) => !groupKeys.length || groupKeys.includes(g.key));
-    const noCost = groups.filter((g) => g.new > 0 && !(g.unit_cost > 0) && !g.result);
+    const noCost = groups.filter((g) => g.new > 0 && g.unit_cost !== undefined && !(g.unit_cost > 0) && !g.result);
     const reason = await askReason({ title: groupKeys.length ? "Setujui produk ini?" : "Setujui seluruh sesi?", confirmLabel: "Setujui",
       message: "Roll baru & tag dibuat, roll lama yang cocok dipakai ulang, roll lama tak terdaftar dihapus, selisih dijurnal per produk." });
     if (!reason) return;
@@ -192,7 +192,7 @@ export default function RegistrationDetail({ sessionId, onChanged }) {
                     <td><QtyDual rolls={g.old_rolls} measure={g.old_qty} unit={g.unit} /></td>
                     <td><QtyDual rolls={g.registered_rolls} measure={g.registered_qty} unit={g.unit} />{g.unverified_length ? <div className="text-[10.5px] text-amber-700">{g.unverified_length} panjang belum terverifikasi</div> : null}</td>
                     <td className="text-right tabular-nums">{g.reuse} / {g.new} / {g.missing_rolls}</td>
-                    <td className="text-right tabular-nums">{formatCurrency(g.value_net)}<div className="text-[10.5px] text-[#8E8E93]">biaya rata-rata {formatCurrency(g.unit_cost)} · {g.cost_basis || "—"}</div></td>
+                    <td className="text-right tabular-nums">{formatCurrency(g.value_net)}<div className="text-[10.5px] text-[#8E8E93]">{g.unit_cost !== undefined ? `biaya rata-rata ${formatCurrency(g.unit_cost)} · ` : ""}{g.cost_basis || "—"}</div></td>
                     <td className="text-right">
                       {g.result ? <span className="text-[11px] font-semibold" data-testid={`reg-group-result-${g.product_id}`}>{GROUP_RESULT[g.result.status] || g.result.status}</span>
                         : (canApplyNow &&

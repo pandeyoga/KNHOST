@@ -1026,6 +1026,13 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
     rows = []
     hold_extra = await inspection_hold_extras(docs) if key == "inspection_hold" else {}
     tautan = await _row_links(key, docs)
+    terlihat = None
+    if coll == "contra_bons" and actor:
+        from nominal_registry import MASK
+        from services.contra_bon_service import boleh_nominal
+        from services.nominal import samarkan_teks
+        from services.vendor_kind import jenis_terlihat
+        terlihat = await jenis_terlihat(actor)
     for d in docs:
         since = _pick(d, meta["since"])
         row = {
@@ -1038,6 +1045,9 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
             "entity_id": d.get("entity_id", ""),
             "since": since, "days_waiting": days_waiting(since),
         }
+        if coll == "contra_bons" and actor and not await boleh_nominal(actor, d, terlihat=terlihat):
+            # G1-E (IA-03) — aturan nominal yang SAMA dengan layar Kontrabon (PK-17 §5); penanda "••••" seperti kartu.
+            row.update(amount=MASK, note=samarkan_teks(row["note"]), amount_hidden=True)
         _apply_hold_extras(row, hold_extra.get(d.get("id", "")), with_note=True)
         if d.get("id") in tautan:
             row["link"] = tautan[d["id"]]
