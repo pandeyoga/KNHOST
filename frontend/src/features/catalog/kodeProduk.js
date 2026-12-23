@@ -1,12 +1,13 @@
 /**
- * KODE (22 Des, Task 3) — pembantu layar kode produk baru `KF-WV26000001-L-ABC-002`
+ * KODE (22 Des, Task 3) — pembantu layar kode produk baru `KF-WV26000001-L-ABC-002-A`
  * (spec `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md` §5.1–§5.5, R-1/R-11/R-14).
  *
  * Kode artikel (induk) `{PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP}` dibuat SERVER saat induk pertama disimpan; layar hanya
  * mempratinjau (`GET /product-templates/kode-pratinjau`, tidak mengonsumsi nomor) dan tidak pernah mengirim kode ketikan.
- * Kode varian `{artikel}-{WWW}[-{GRADE}]`: nomor warna urut per artikel (satu nomor per warna, dipakai semua grade
- * warna itu), grade A tanpa akhiran, grade lain = labelnya (`-B`, `-BS`). Pratinjau varian di sini memakai aturan yang
- * sama dengan penyusun server (`product_template_service.tetapkan_kode_varian`); nomor pasti saat disimpan.
+ * Kode varian `{artikel}-{WWW}-{GRADE}`: nomor warna urut per artikel (satu nomor per warna, dipakai semua grade
+ * warna itu), lalu akhiran grade — SELALU ada, termasuk A (`-A`, `-B`, `-BS`; P-14 pemilik 24 Des 2026). Kode lama
+ * tanpa akhiran (dibuat sebelum 24 Des) tetap dibaca grade A oleh server. Pratinjau varian di sini memakai aturan yang
+ * sama dengan penyusun server (`kode_produk_service.kode_varian`); nomor pasti saat disimpan.
  */
 import axios, { API } from "../../services/apiClient";
 
@@ -22,10 +23,10 @@ export const SUMBU_KODE_BARU = ["color", "grade"];
 export const ASAL_PILIHAN = [{ value: "lokal", label: "Lokal (L)" }, { value: "impor", label: "Impor (I)" }];
 export const asalLabel = (v) => ({ lokal: "Lokal", impor: "Impor" })[String(v || "").toLowerCase()] || "—";
 
-/** Kode varian: `KF-WV26000001-L-ABC` + 2 + "B" → `KF-WV26000001-L-ABC-002-B` (grade A tanpa akhiran). */
+/** Kode varian: `KF-WV26000001-L-ABC` + 2 + "B" → `KF-WV26000001-L-ABC-002-B`; grade A / kosong → `…-002-A` (P-14). */
 export function kodeVarian(artikel, nomor, grade = "A") {
-  const g = String(grade || "").trim().toUpperCase();
-  return `${artikel}-${String(nomor).padStart(3, "0")}${g && g !== "A" ? `-${g}` : ""}`;
+  const g = String(grade || "").trim().toUpperCase() || "A";
+  return `${artikel}-${String(nomor).padStart(3, "0")}-${g}`;
 }
 
 function nomorDariSku(artikel, sku) {

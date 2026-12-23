@@ -20,13 +20,18 @@ pemasok berbeda menjadi artikel berbeda (fondasi proyek 2: satu etalase di POS, 
 ### 2.1 Keputusan pemilik lanjutan (22 Des, sesudah rancangan)
 | # | Keputusan | Penerapan |
 |---|---|---|
-| P-7 | Harga grade B/BS berbeda dari A → R-1 (grade A tanpa akhiran, grade lain berakhiran) **dikonfirmasi**. | Tetap (Task 0–1). |
+| P-7 | Harga grade B/BS berbeda dari A → R-1 (grade A tanpa akhiran, grade lain berakhiran) **dikonfirmasi**. *(Bagian "grade A tanpa akhiran" diganti P-14, 24 Des.)* | Tetap (Task 0–1). |
 | P-8 | R-10 dikonfirmasi — label roll kode lengkap; dokumen pelanggan (penawaran/SO/SJ/faktur) kode tersamar seperti tampilan sales. | Tetap (Task 2). |
 | P-9 | Produk demo/uji di produksi (`DMO-…`, "test1" `RND-SPEC-00001`) boleh dihapus — dikerjakan saat jalan produksi dengan daftar pasti dan backup; cara: arsip/nonaktif (bukan hapus permanen). Alat ganti kode harus MELEWATI induk/produk yang sudah diarsip/nonaktif. | R-16 (Task 6). Pengarsipan data demo sendiri = langkah jalan produksi (STOP & ASK, daftar pasti + backup). |
 | P-10 | Salinan pemasok perusahaan grup memakai SATU kode singkat bersama. | R-15 (Task 6). |
 | P-11 | Barang hasil makloon: segmen pemasok kode artikel = **mitra makloon langkah terakhir** rantai (bukan PT sendiri). "Untuk makloon ya kode makloon terakhir saja." | R-7 diperbarui, R-17 (diterapkan, opsi B — Task 6). |
 | P-12 | Di tag/label grade hanya lewat akhiran kode, tanpa tulisan "Grade" terpisah. | Task 7. |
 | P-13 | Ganti grade roll = roll pindah ke varian grade itu (dibuat bila belum ada), harga ikut varian, label dicetak ulang. | Task 7. |
+
+### 2.2 Keputusan pemilik 24 Des 2026
+| # | Keputusan | Penerapan |
+|---|---|---|
+| P-14 | **Grade A juga masuk kode.** Setiap kode varian BARU berakhiran grade, termasuk A: `KF-WV26000001-L-ABC-002-A`, `…-002-B`, `…-002-BS`. Kode artikel (induk) tidak berubah (`KF-WV26000001-L-ABC`). Kode varian lama tanpa akhiran yang masih tersimpan (`kode_lama`, label fisik lama, dokumen historis) tetap sah dan **dibaca grade A** — aturan "tanpa akhiran = A" tetap berlaku saat MEMBACA kode, tetapi kode baru selalu berakhiran grade. **Menggantikan** bagian "grade A tanpa akhiran" di P-7, R-1, R-14, dan §5.3 (teks lama di bawah dibiarkan sebagai arsip). | KODE-GRADE-A: penyusun `kode_produk_service.kode_varian` (grade kosong/A → `-A`), pratinjau layar (`kodeProduk.js`), kode perkiraan impor BMM, usulan alat ganti kode; varian A lama dikenali `calon_kode_varian`/`kode_setara` (ganti grade B→A kembali ke varian A yang sama, label `…-002` setara `…-002-A`). Varian lama diberi akhiran di tempat dengan `backend/scripts/kode_grade_a_akhiran.py` (uji coba bawaan; `--terapkan` atas perintah pemilik sesudah backup; label fisik tidak ditandai cetak ulang). |
 
 ## 3. Keadaan sekarang (cek kode HEAD `b35c9997` + data produksi 22 Des, baca saja)
 - Produksi: 45 induk (`product_templates`), 295 produk (`products`), 18 produk punya roll. 30 induk dari impor master
@@ -78,6 +83,8 @@ sesudah dipakai; kode pemasok terlihat sales.
 
 ### 5.3 Kode varian (produk)
 `{kode artikel}-{WWW}[-{GRADE}]` — contoh `KF-WV26000001-L-ABC-002`, varian grade B `…-002-B`.
+> **24 Des 2026 (P-14):** sejak keputusan ini bentuknya `{kode artikel}-{WWW}-{GRADE}` — akhiran grade selalu ada,
+> termasuk A (`KF-WV26000001-L-ABC-002-A`). Kode lama tanpa akhiran tetap dibaca grade A. Teks di bawah = arsip 22 Des.
 - `WWW` = nomor warna **urut per artikel** (001, 002, …) menurut urutan dibuat; kode warna master (mis. "8A") tetap di
   `color_code` dan tetap tercetak di label ("Warna 8A HITAM").
 - Grade: varian grade **A tanpa akhiran**; grade lain yang memang dijadikan varian (harga sendiri, perilaku sekarang)
@@ -116,7 +123,7 @@ menampilkan kode baru.
 ## 6. Keputusan pelaksana (ruling, perlu dikonfirmasi pemilik bila tidak setuju)
 | # | Ruling | Alasan |
 |---|---|---|
-| R-1 | Grade **A tanpa akhiran**, grade lain yang dijadikan varian ber-akhiran. | Harga sekarang per SKU-grade; menghapus grade dari produk butuh aturan harga per grade (belum ada) — pertanyaan pemilik "harga grade B/BS beda?" belum dijawab. |
+| R-1 | Grade **A tanpa akhiran**, grade lain yang dijadikan varian ber-akhiran. *(Diganti P-14, 24 Des: grade A berakhiran `-A`.)* | Harga sekarang per SKU-grade; menghapus grade dari produk butuh aturan harga per grade (belum ada) — pertanyaan pemilik "harga grade B/BS beda?" belum dijawab. |
 | R-2 | Nomor warna **urut per artikel**, bukan kode warna master. | Kode warna master teks bebas & ±separuh kosong. |
 | R-3 | PT di kode = PT **pendaftar**; artikel tetap lintas PT. | Katalog bersama lintas PT; antar-PT tidak ganti produk. |
 | R-4 | Sumbu customer & lot tidak dipakai lagi; varian lama yang hanya beda customer/lot → keputusan pemilik saat ganti kode. | Lot milik roll; menggabung varian memindah stok & harga. |
@@ -133,7 +140,7 @@ menampilkan kode baru.
 | R-11 | Kunci visibilitas baru **`supplier`** (pola `field_visibility`): bawaan terlihat semua peran KECUALI sales (sama dgn `origin`). Tampilan tersamar selalu memakai segmen grade tetap (`-••`) supaya ada/tidaknya grade tidak bocor. | Konsisten dgn keputusan lama (sales tak melihat asal/grade/lot). |
 | R-12 | Persetujuan R&D **wajib** memilih/membuat induk (PT, kategori, asal, pemasok) → kode baru; awalan `RND-` tidak dipakai lagi untuk produk biasa. | Satu pintu kode; kode tak berubah sesudah dibuat. |
 | R-13 | Ganti kode di tempat **tidak** diblokir dokumen terbuka; rencana menampilkan dokumen terbuka per produk sebagai info (dokumen lama tetap mencetak teks kode lama). | product_id tetap → dokumen tetap tertaut. |
-| R-14 | Induk baru hanya boleh sumbu **warna** dan **grade**. Grade "A" tanpa akhiran; grade lain memakai labelnya apa adanya (`-A1`, `-B`, `-BS`). | Sumbu lain (lebar, customer, lot) membuat kode varian bentrok. |
+| R-14 | Induk baru hanya boleh sumbu **warna** dan **grade**. Grade "A" tanpa akhiran; grade lain memakai labelnya apa adanya (`-A1`, `-B`, `-BS`). *(Bagian grade A diganti P-14, 24 Des: `-A`.)* | Sumbu lain (lebar, customer, lot) membuat kode varian bentrok. |
 
 ### 6.3 Keputusan pelaksana sesudah keputusan pemilik lanjutan (22 Des)
 | # | Ruling | Alasan / biaya bila salah |

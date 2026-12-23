@@ -1,6 +1,6 @@
 """Integrasi Kode Produk Baru (Task 6 + Task 7 digabung ke `kode-t0`, 22 Des 2026) — dua celah sambungan:
 
-1. Terima hasil makloon langkah TERAKHIR (P-13): roll hasil yang lahir ber-grade non-A (baris BS pada `…-001`) pindah ke
+1. Terima hasil makloon langkah TERAKHIR (P-13): roll hasil yang lahir ber-grade non-A (baris BS pada `…-001-A`) pindah ke
    varian grade-nya lewat `grade_variant_service.selaraskan_roll` (pola BMM/GRN Task 7, mode kait) — penerimaan akhir
    (`receive_step`) dan kiriman per kiriman (`makloon_kiriman_service`). Dengan QC kedatangan roll dikarantina dan TIDAK
    dipindah saat terima (diputus keputusan QC).
@@ -39,7 +39,7 @@ async def master(db):
 
 
 async def _induk_greige(klien, h) -> Dict[str, Any]:
-    """Induk berkode baru bertahap greige (hasil tenun) dengan satu warna → varian `{artikel}-001` (grade A)."""
+    """Induk berkode baru bertahap greige (hasil tenun) dengan satu warna → varian `{artikel}-001-A` (grade A)."""
     body = {"name": f"Greige MQ {uuid.uuid4().hex[:4]}", "category": KAT, "fabric_type": "woven", "stage": "grey",
             "gramasi": 120, "lebar": 1.5, "base_unit": "yard", "base_price": 30000, "pt_pendaftar": KSC,
             "asal": "lokal", "supplier_id": SUP,
@@ -50,7 +50,7 @@ async def _induk_greige(klien, h) -> Dict[str, Any]:
     r = await klien.post(f"/api/product-templates/{tpl['id']}/generate-variants", headers=h, json={})
     assert r.status_code == 200, r.text
     varian = {v["sku"]: v for v in r.json()["variants"]}
-    a = varian[f"{tpl['sku_prefix']}-001"]
+    a = varian[f"{tpl['sku_prefix']}-001-A"]
     from db import db
     prod = await db.products.find_one({"id": a["id"]}, {"_id": 0, "stage": 1})
     assert prod["stage"] == "grey", prod   # prasyarat rantai tenun (benang → greige)
@@ -103,7 +103,7 @@ async def _buku_vs_roll(db, pid) -> tuple:
 
 # ═══ 1. Terima hasil makloon langkah terakhir ═══════════════════════════════════════════════════════════════════════
 async def test_terima_makloon_akhir_roll_bs_pindah_varian(klien, kepala_admin, db, rantai, master, monkeypatch):
-    """QC kedatangan mati: [A 300, BS 100] pada `…-001` → roll A tetap, roll BS pindah ke `…-001-BS` (varian dibuat);
+    """QC kedatangan mati: [A 300, BS 100] pada `…-001-A` → roll A tetap, roll BS pindah ke `…-001-BS` (varian dibuat);
     jawaban terima memuat `varian_grade`; saldo & buku varian BS = 100, varian A = 300."""
     await _qc_mati(monkeypatch)
     ind = await _induk_greige(klien, kepala_admin)

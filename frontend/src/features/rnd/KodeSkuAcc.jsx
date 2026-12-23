@@ -2,7 +2,7 @@
  * KodeSkuAcc — KODE (22 Des, R-12) — bagian "Kode SKU" di layar ACC spesifikasi R&D (panel Master data sample, rincian
  * spesifikasi, keputusan pemenang, Persetujuan Saya), menurut `kode_sku` dari server (`rnd_spec_service.kode_sku_acc`,
  * aturan sama dengan ACC sungguhan):
- *  · `otomatis`    — induk berkode baru: kode varian dibuat sistem (`KF-WV26000001-L-ABC-001`), TANPA isian SKU;
+ *  · `otomatis`    — induk berkode baru: kode varian dibuat sistem (`KF-WV26000001-L-ABC-001-A`), TANPA isian SKU;
  *  · `wajib`       — induk berkode format lama: isian Kode SKU wajib (tidak ada lagi SKU `RND-…` otomatis);
  *  · `konsep`      — SKU konsep yang dipilih di spesifikasi dipakai, tanpa isian;
  *  · `tanpa_induk` — belum ada induk artikel: arahan memilihnya dulu (ACC ditolak server `INDUK_WAJIB`).
@@ -26,7 +26,7 @@ export default function KodeSkuAcc({ kodeSku, sku = "", onSku, inputTestId, test
   if (mode === "otomatis") {
     return (
       <p data-testid={`${testId}-otomatis`} className="text-fs-12 text-kn-text-2">
-        Kode SKU dibuat otomatis dari {induk} (<span className="font-mono">{kodeSku.induk_kode}-001</span>, …) — tidak perlu diketik.
+        Kode SKU dibuat otomatis dari {induk} (<span className="font-mono">{kodeSku.induk_kode}-001-A</span>, …) — tidak perlu diketik.
       </p>
     );
   }

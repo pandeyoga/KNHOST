@@ -229,7 +229,8 @@ async def test_pratinjau_berkas_opname_hitungan(penuh, batch1):
     assert a["CERUTY"]["kategori"] == "Woven"
     warna = [v["warna"] for v in a["CERUTY"]["varian"]]
     assert len(warna) == 29 and warna[:3] == ["39", "42C", "33C"] and "3/DUSTY PINK" in warna   # warna apa adanya
-    assert a["CERUTY"]["varian"][0]["kode_perkiraan"] == "CT-WV26000004-L-???-001"
+    # P-14 (24 Des) — kode perkiraan varian grade A berakhiran -A, sama dengan kode yang dibuat saat konfirmasi
+    assert a["CERUTY"]["varian"][0]["kode_perkiraan"] == "CT-WV26000004-L-???-001-A"
     assert [d["roll"] for d in j["dokumen"]] == [137, 213]
     assert all(x["pt"] == PT and x["pt_kode"] == "CT" for x in j["pemasok"] + j["dokumen"])
 
@@ -277,7 +278,7 @@ async def test_konfirmasi_membuat_draf_dan_master(klien, db, h, penuh, konfirmas
         ("CERUTY", "Woven", "lokal", sups["GST"]["id"])
     assert gst["lebar"] == 1.48 and gst["gramasi"] == 160.0 and "PERKIRAAN" in gst["description"]
     var = {p["sku"]: p async for p in db.products.find({"template_id": gst["id"]}, {"_id": 0})}
-    assert len(var) == 29 and var["CT-WV26000004-L-GST-001"]["color"] == "39"
+    assert len(var) == 29 and var["CT-WV26000004-L-GST-001-A"]["color"] == "39"
     assert any(p["color"] == "3/DUSTY PINK" for p in var.values())
     gis = docs[ids[1]]
     assert len(gis["lines"]) == 29 and all(ln["lot"] == "000000" and ln["unit"] == "yard" for ln in gis["lines"])
@@ -323,15 +324,15 @@ async def test_induk_ada_varian_ada_dan_warna_baru(klien, db, h, konfirmasi_penu
     a = j["artikel"][0]
     assert a["status"] == "ada" and a["kode"] == "CT-WV26000001-L-JHY" and a["template_id"]
     v = {(x["warna"], x["grade"]): x for x in a["varian"]}
-    assert v[("HITAM", "A")]["status"] == "ada" and v[("HITAM", "A")]["kode"] == "CT-WV26000001-L-JHY-001"
-    assert v[("MERAH MUDA", "A")]["kode_perkiraan"] == "CT-WV26000001-L-JHY-004"
+    assert v[("HITAM", "A")]["status"] == "ada" and v[("HITAM", "A")]["kode"] == "CT-WV26000001-L-JHY-001-A"
+    assert v[("MERAH MUDA", "A")]["kode_perkiraan"] == "CT-WV26000001-L-JHY-004-A"
     assert v[("HITAM", "B")]["kode_perkiraan"] == "CT-WV26000001-L-JHY-001-B"
     assert j["pemasok"][0]["status"] == "ada" and j["pemasok"][0]["kode_singkat"] == "JHY"
     r = await _konfirmasi(klien, h, j["token"])
     assert r.status_code == 200, r.text
     assert r.json()["dibuat"] == {"pemasok": 0, "induk": 0, "varian": 2}
     skus = {p["sku"] async for p in db.products.find({"template_id": a["template_id"]}, {"_id": 0, "sku": 1})}
-    assert {"CT-WV26000001-L-JHY-004", "CT-WV26000001-L-JHY-001-B"} <= skus
+    assert {"CT-WV26000001-L-JHY-004-A", "CT-WV26000001-L-JHY-001-B"} <= skus
     tpl = await db.product_templates.find_one({"id": a["template_id"]}, {"_id": 0})
     assert "MERAH MUDA" in [o["label"] for x in tpl["axes"] if x["key"] == "color" for o in x["options"]]
 

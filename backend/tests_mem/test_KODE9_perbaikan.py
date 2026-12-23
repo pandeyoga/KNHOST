@@ -83,7 +83,7 @@ async def test_varian_grade_otomatis_tidak_bisa_dipesan_sampai_harga_ditinjau(kl
     from services import rnd_gate
     ind = await _induk(klien, kepala_admin, [_warna("Hitam")])
     art = ind["sku_prefix"]
-    a = await db.products.find_one({"sku": f"{art}-001"}, {"_id": 0})
+    a = await db.products.find_one({"sku": f"{art}-001-A"}, {"_id": 0})
     roll = await _roll(db, a["id"])
     r = await klien.post(f"/api/inventory/rolls/{roll['id']}/grade-override", headers=kepala_admin,
                          json={"grade": "B", "reason": ALASAN})
@@ -156,7 +156,7 @@ async def test_penyapu_ganti_varian_macet(klien, kepala_admin, db, master):
     from services import scheduler_service
     ind = await _induk(klien, kepala_admin, [_warna("Biru")])
     art = ind["sku_prefix"]
-    a = await db.products.find_one({"sku": f"{art}-001"}, {"_id": 0})
+    a = await db.products.find_one({"sku": f"{art}-001-A"}, {"_id": 0})
 
     async def _macet(umur_detik: int) -> Dict[str, Any]:
         roll = await _roll(db, a["id"])

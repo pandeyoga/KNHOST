@@ -170,8 +170,10 @@ async def test_pratinjau_tanpa_mengonsumsi(db, master):
 
 
 async def test_kode_varian():
-    assert kps.kode_varian("KF-WV26000001-L-ABC", 2, "A") == "KF-WV26000001-L-ABC-002"
-    assert kps.kode_varian("KF-WV26000001-L-ABC", 2) == "KF-WV26000001-L-ABC-002"
+    # P-14 (pemilik 24 Des 2026) — grade A juga berakhiran: `-A` (dulu tanpa akhiran).
+    assert kps.kode_varian("KF-WV26000001-L-ABC", 2, "A") == "KF-WV26000001-L-ABC-002-A"
+    assert kps.kode_varian("KF-WV26000001-L-ABC", 2) == "KF-WV26000001-L-ABC-002-A"
+    assert kps.kode_varian("KF-WV26000001-L-ABC", 2, "") == "KF-WV26000001-L-ABC-002-A"
     assert kps.kode_varian("KF-WV26000001-L-ABC", 2, "B") == "KF-WV26000001-L-ABC-002-B"
     assert kps.kode_varian("KF-WV26000001-L-ABC", 2, "A1") == "KF-WV26000001-L-ABC-002-A1"
     assert kps.kode_varian("KF-WV26000001-L-ABC", 12, "bs") == "KF-WV26000001-L-ABC-012-BS"

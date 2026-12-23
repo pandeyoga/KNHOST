@@ -93,8 +93,8 @@ async def hidden_for_user(user: Dict[str, Any]) -> Set[str]:
 
 
 # Kode SKU KN lama: ARTIKEL(9)-ASAL(1)-WARNA(4)-GRADE(2)-CUSTOMER(2)-LOT(2) — segmen yang dirahasiakan disamarkan.
-# Kode format baru `KF-WV26000001-L-ABC-002[-B]` disamarkan `kode_produk_service.samarkan_teks` (asal •, pemasok •••,
-# grade selalu -••).
+# Kode format baru `KF-WV26000001-L-ABC-002-A` / `…-002-B` (kode lama tanpa akhiran = A) disamarkan
+# `kode_produk_service.samarkan_teks` (asal •, pemasok •••, grade selalu -••).
 _SKU_RE = re.compile(r"\b([A-Z0-9]{9})-([A-Z])-([A-Z0-9]{4})-([A-Z0-9]{2})-([A-Z0-9]{2})-([A-Z0-9]{2})\b")
 _NAME_KEYS = ("name", "product_name", "variant_name", "variant", "display_name", "label", "title", "item_name", "description")
 
@@ -115,8 +115,9 @@ def _mask_sku(text: str, hidden: Set[str]) -> str:
 
 
 def _grade_sku(v: str) -> str:
-    """Grade dari segmen kode: format lama (segmen ke-4 tanpa X) atau format baru (akhiran grade; varian tanpa akhiran =
-    grade A). "" bila kode tidak membawa grade."""
+    """Grade dari segmen kode: format lama (segmen ke-4 tanpa X) atau format baru (akhiran grade; kode varian LAMA tanpa
+    akhiran — dibuat sebelum P-14 24 Des 2026, kode baru selalu berakhiran — tetap dibaca grade A). "" bila kode tidak
+    membawa grade."""
     m = _SKU_RE.search(v)
     if m:
         return m.group(4).lstrip("X")

@@ -109,7 +109,7 @@ class TestImportProductsBulk:
         d = r.json()
         assert d["created"] == 1 and d["updated"] == 0 and len(d["errors"]) == 1, f"real dup expect 1/0/1, got {d}"
         baru = d["kode_baru"]
-        assert len(baru) == 1 and baru[0]["sku"] == f"{baru[0]['induk']}-001" and baru[0]["induk"].startswith("ST-WV"), baru
+        assert len(baru) == 1 and baru[0]["sku"] == f"{baru[0]['induk']}-001-A" and baru[0]["induk"].startswith("ST-WV"), baru
 
         # baris ber-SKU = memperbarui produk itu (kode tetap)
         upd = [{"sku": baru[0]["sku"], "name": f"Diperbarui {uniq}", "price": "3000"}]

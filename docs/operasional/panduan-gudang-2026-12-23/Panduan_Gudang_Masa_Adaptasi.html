@@ -263,7 +263,7 @@ table.grid tr { break-inside: avoid; }
     <div>
       <h3>Membaca kode produk</h3>
       <p style="font-size:11pt" class="code">
-        <span class="seg">CT</span>-<span class="seg">WV</span><span class="seg">26</span><span class="seg">000004</span>-<span class="seg">L</span>-<span class="seg">GST</span>-<span class="seg">009</span></p>
+        <span class="seg">CT</span>-<span class="seg">WV</span><span class="seg">26</span><span class="seg">000004</span>-<span class="seg">L</span>-<span class="seg">GST</span>-<span class="seg">009</span>-<span class="seg">A</span></p>
       <table class="grid">
         <colgroup><col style="width:22%"><col style="width:78%"></colgroup>
         <tbody>
@@ -272,18 +272,20 @@ table.grid tr { break-inside: avoid; }
           <tr><td class="code">L</td><td>Asal: <b>L</b> lokal · <b>I</b> impor</td></tr>
           <tr><td class="code">GST</td><td>Kode singkat pemasok (3 huruf/angka)</td></tr>
           <tr><td class="code">009</td><td>Nomor warna dalam artikel itu</td></tr>
-          <tr><td class="code">-B</td><td><b>Grade.</b> Grade A tanpa akhiran. Grade lain berakhiran <span class="code">-B</span> dan seterusnya,
-            dan <b>harganya berbeda</b>. Contoh: <span class="code">CT-WV26000004-L-GST-009-B</span>.</td></tr>
+          <tr><td class="code">-A</td><td><b>Grade.</b> Sejak 24 Des 2026 <b>semua</b> kode varian berakhiran grade, termasuk A:
+            <span class="code">-A</span>, <span class="code">-B</span>, <span class="code">-BS</span> dan seterusnya; grade selain A <b>harganya berbeda</b>.
+            Contoh: <span class="code">CT-WV26000004-L-GST-009-A</span> (grade A), <span class="code">CT-WV26000004-L-GST-009-B</span> (grade B).
+            Kode lama tanpa akhiran (mis. <span class="code">CT-WV26000004-L-GST-009</span>) tetap berlaku dan berarti grade A.</td></tr>
         </tbody>
       </table>
-      <div class="box a"><b class="t">Label lama Cipta Sandang bertuliskan CS-…</b>Sejak 23 Des 2026 kode PT Cipta Sandang = <b>CT</b> (mis. <span class="code">CS-WV26000004-L-GST-009</span> sekarang <span class="code">CT-WV26000004-L-GST-009</span>). Label yang sudah tertempel <b>tidak perlu diganti</b>: QR = nomor roll dan chip RFID tetap sama, jadi pindai C5, opname, dan gerbang berjalan biasa; mengetik kode lama CS-… di kolom cari ERP tetap menemukan barangnya. Label baru dicetak dengan CT-… dengan sendirinya saat roll dipotong atau dikoreksi.</div>
+      <div class="box a"><b class="t">Label lama Cipta Sandang bertuliskan CS-…</b>Sejak 23 Des 2026 kode PT Cipta Sandang = <b>CT</b> (mis. <span class="code">CS-WV26000004-L-GST-009</span> sekarang <span class="code">CT-WV26000004-L-GST-009-A</span>). Label yang sudah tertempel <b>tidak perlu diganti</b>: QR = nomor roll dan chip RFID tetap sama, jadi pindai C5, opname, dan gerbang berjalan biasa; mengetik kode lama CS-… di kolom cari ERP tetap menemukan barangnya. Label baru dicetak dengan CT-… dengan sendirinya saat roll dipotong atau dikoreksi. Label lama juga belum memuat akhiran grade <b>-A</b> (sejak 24 Des 2026 kode grade A berakhiran <span class="code">-A</span>): itu <b>tetap berlaku</b> — kode tanpa akhiran berarti grade A, label tidak perlu diganti, dan mengetik kode lama tanpa -A di kolom cari ERP tetap menemukan barangnya.</div>
       <h3>Isi label roll (gambaran, bukan ukuran persis)</h3>
       <div class="lbl70">
         <div class="qr">QR<br>nomor roll</div>
         <div class="tx">
           <div><b>CERUTY ULTRAFINE</b></div>
           <div>Warna 009 DUSTY PINK</div>
-          <div>CT · CT-WV26000004-L-GST-009</div>
+          <div>CT · CT-WV26000004-L-GST-009-A</div>
           <div>Roll (nomor roll)</div>
           <div>LOT 000000</div>
           <div class="muted">EPC …1A2B3C4D</div>
@@ -879,7 +881,7 @@ table.grid tr { break-inside: avoid; }
 <!-- ============================== ALUR 5C ============================== -->
 <div class="sec">
   <div class="head"><div><div class="kicker">Alur 5C · Ganti grade</div><h2>Grade roll berubah → roll pindah ke varian grade itu → label wajib dicetak ulang</h2></div>
-    <div class="right">Grade adalah bagian dari kode: A tanpa akhiran, grade lain berakhiran -B dan seterusnya, dengan harga berbeda. Mengubah grade = roll pindah kode.</div></div>
+    <div class="right">Grade adalah bagian dari kode: setiap kode berakhiran grade (-A, -B dan seterusnya; kode lama tanpa akhiran = A), dengan harga berbeda. Mengubah grade = roll pindah kode.</div></div>
   <table class="steps">
     <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
     <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
@@ -890,7 +892,7 @@ table.grid tr { break-inside: avoid; }
       <tr><td class="no">2</td><td><span class="where w-erp">ERP</span>Kanan atas</td><td>Pilih PT pemilik roll.</td><td>PT tampil.</td></tr>
       <tr><td class="no">3</td><td><span class="where w-erp">ERP</span><span class="nav">… › Stok, Transfer &amp; Opname › Stok</span> › <span class="btn">Roll</span> › tampilan Daftar</td>
         <td>Cari nomor roll, tekan <span class="btn">Jejak</span>.</td>
-        <td>Pop-up <b>Jejak Barang</b>. Kode di kartu roll masih kode lama, mis. <span class="code">CT-WV26000004-L-GST-009</span>.</td></tr>
+        <td>Pop-up <b>Jejak Barang</b>. Kode di kartu roll masih kode lama, mis. <span class="code">CT-WV26000004-L-GST-009-A</span>.</td></tr>
       <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Pop-up Jejak Barang</td>
         <td>Tekan <span class="btn">Ubah data</span>. Pilih <span class="fld">Grade</span> baru. Isi <span class="fld">Alasan perubahan (wajib)</span>, mis. "turun grade hasil cek cacat". Tekan <span class="btn p">Periksa perubahan</span>.</td>
         <td>"Grade: A → B".</td></tr>

@@ -1,7 +1,7 @@
 """KODE (kode produk baru, 22 Des 2026) — pembantu uji server-hidup: produk biasa lahir dari INDUK ARTIKEL.
 
 Sejak spec `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md` §5.4, `POST /api/products` tanpa `template_id`
-ditolak 400 `INDUK_WAJIB` dan kode produk (SKU) dibuat otomatis dari kode artikel induk (`KF-WV26000001-L-ABC-001`).
+ditolak 400 `INDUK_WAJIB` dan kode produk (SKU) dibuat otomatis dari kode artikel induk (`KF-WV26000001-L-ABC-001-A`).
 Uji lama yang dulu membuat produk dengan SKU ketikan memakai pembantu ini: buat induk berkode baru (PT pendaftar,
 kategori ber-`kode2`, asal, pemasok ber-`kode_singkat`), lalu `POST /api/products` dengan `template_id` TANPA `sku`.
 

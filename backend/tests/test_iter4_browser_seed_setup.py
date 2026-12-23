@@ -161,8 +161,8 @@ def test_seed_rnd_and_sales_browser_data(tokens):
     assert p1.status_code == 200, p1.text[:400]
     assert p2.status_code == 200, p2.text[:400]
     prod1, prod2 = p1.json(), p2.json()
-    # KODE — kode dibuat penyusun: nomor warna urut per artikel, grade selain A berakhiran
-    assert prod1["sku"] == f"{template['sku_prefix']}-001", prod1["sku"]
+    # KODE — kode dibuat penyusun: nomor warna urut per artikel, lalu akhiran grade (termasuk A — P-14)
+    assert prod1["sku"] == f"{template['sku_prefix']}-001-A", prod1["sku"]
     assert prod2["sku"] == f"{template['sku_prefix']}-002-B", prod2["sku"]
 
     wh = requests.get(f"{_base()}/api/warehouses", headers=_h(admin), timeout=30)

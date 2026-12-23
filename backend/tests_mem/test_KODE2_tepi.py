@@ -140,7 +140,7 @@ async def test_rnd_dengan_induk_kode_baru(klien, kepala_admin, db, master):
     r = await _acc(klien, kepala_admin, spec["id"], sku="KETIKAN-DIABAIKAN")   # isian SKU layar lama diabaikan
     assert r.status_code == 200, r.text
     prod = r.json()["product"]
-    kode = f"KF-RD{YY}000001-L-ABC-001"
+    kode = f"KF-RD{YY}000001-L-ABC-001-A"
     assert prod["sku"] == kode, prod["sku"]
     assert (prod["template_id"], prod["lifecycle"], prod["nomor_warna"]) == (tpl["id"], "disetujui", 1)
     assert prod["supplier_id"] == SUP_ABC and prod["origin"] == "lokal", "warisan induk"
@@ -394,7 +394,7 @@ async def test_cari_kode_lama(klien, kepala_admin, db, master):
 async def test_sales_tidak_lihat_pemasok_di_daftar_dan_rincian(klien, kepala_admin, akun, sesi, db, master):
     tpl = await _induk(klien, kepala_admin, "K2 Vis", axes=[_warna("Hitam")], generate=True)
     prod = await db.products.find_one({"template_id": tpl["id"]}, {"_id": 0})
-    kode, samar = f"KF-VS{YY}000001-L-ABC-001", f"KF-VS{YY}000001-•-•••-001-••"
+    kode, samar = f"KF-VS{YY}000001-L-ABC-001-A", f"KF-VS{YY}000001-•-•••-001-••"
     assert prod["sku"] == kode
     sales, sa = await akun("sales"), await akun("sales_admin")
     h_sales, h_sa = await sesi(sales), await sesi(sa)
@@ -492,7 +492,7 @@ async def test_sales_cari_tidak_membocorkan_asal_pemasok(klien, kepala_admin, ak
     impor = await _induk(klien, kepala_admin, "K2 Cari Sales", asal="impor", generate=True)
     await _induk(klien, kepala_admin, "K2 Cari Sales", supplier_id=SUP_XYZ, generate=True)
     p_impor = await db.products.find_one({"template_id": impor["id"]}, {"_id": 0})
-    kode = f"KF-CQ{YY}000001-I-ABC-001"
+    kode = f"KF-CQ{YY}000001-I-ABC-001-A"
     assert p_impor["sku"] == kode
     await db.inventory_rolls.insert_one({"id": "roll_k2_cq", "roll_no": "RL-K2-CQ1", "product_id": p_impor["id"],
                                          "owner_entity_id": KSC, "warehouse_id": WH, "status": "available",

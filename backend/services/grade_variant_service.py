@@ -1,7 +1,8 @@
 """KODE Task 7 (keputusan pemilik 22 Des, P-12/P-13) — grade hanya lewat kode: GANTI GRADE ROLL = PINDAH VARIAN GRADE.
 
 Produk "bersumbu grade" = produk yang KODE-nya membawa grade (`grade_dalam_kode`): varian berkode baru
-`KF-WV26000001-L-ABC-002[-B]` (grade A tanpa akhiran), atau varian induk format lama yang bersumbu `grade`. Produk khusus
+`KF-WV26000001-L-ABC-002-A` / `…-002-B` (P-14, 24 Des: kode baru selalu berakhiran grade; kode lama tanpa akhiran dibaca
+grade A), atau varian induk format lama yang bersumbu `grade`. Produk khusus
 (`MTO-`, `BSK-`, BS kiloan), produk tanpa induk / tanpa sumbu grade, dan karung BS → perilaku lama (grade per roll; label
 tetap menulis grade non-A).
 
@@ -83,8 +84,8 @@ def _sumbu(tpl: Optional[Dict[str, Any]], key: str) -> Optional[Dict[str, Any]]:
 
 def grade_dalam_kode(product: Optional[Dict[str, Any]], tpl: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """Grade yang DIBAWA kode produk (P-12), atau None bila kodenya tidak membawa grade (produk khusus, tanpa induk /
-    tanpa sumbu grade). Kode format baru: akhiran grade (tanpa akhiran = "A"). Induk format lama bersumbu `grade`:
-    grade varian itu (bagian dari kombinasinya)."""
+    tanpa sumbu grade). Kode format baru: akhiran grade (kode lama tanpa akhiran, sebelum P-14 = "A"). Induk format lama
+    bersumbu `grade`: grade varian itu (bagian dari kombinasinya)."""
     p = product or {}
     if not p or khusus(p):
         return None
@@ -142,13 +143,15 @@ def _opsi_grade(axis: Optional[Dict[str, Any]], grade: str) -> Optional[Dict[str
 
 
 async def _cari_saudara(prod: Dict[str, Any], tpl: Optional[Dict[str, Any]], grade: str) -> Optional[Dict[str, Any]]:
-    """Varian saudara (induk sama, warna/nomor warna sama, grade target) — None bila belum ada."""
+    """Varian saudara (induk sama, warna/nomor warna sama, grade target) — None bila belum ada. P-14 — grade A: varian
+    berkode baru `…-002-A` ATAU varian lama yang kodenya belum berakhiran (`…-002`, dibuat sebelum 24 Des) — keduanya
+    varian A yang sama, jadi tidak dibuat varian A kedua."""
     from services import kode_produk_service as kps
     if kps.urai_kode(str(prod.get("sku") or "")):
         artikel, nomor = _kode_artikel(prod["sku"])
-        sku = kps.kode_varian(artikel, nomor, grade)
+        skus = kps.calon_kode_varian(artikel, nomor, grade)
         q: Dict[str, Any] = {"id": {"$ne": prod["id"]}, "$or": [
-            {"sku": sku}, {"template_id": prod.get("template_id"), "nomor_warna": nomor, "grade": grade}]}
+            {"sku": {"$in": skus}}, {"template_id": prod.get("template_id"), "nomor_warna": nomor, "grade": grade}]}
         sib = await db.products.find_one(q, {"_id": 0})
         if sib and sib.get("template_id") != prod.get("template_id"):
             raise _galat(409, "VARIAN_GRADE_BENTROK", (
@@ -234,8 +237,8 @@ def _konflik(exc: BaseException) -> bool:
 
 async def _pastikan_sumbu_grade(tid: str, grade: str, actor_name: str) -> None:
     """Induk berkode baru: pilihan `grade` target ada di sumbu grade induk. Induk tanpa sumbu grade (kode tetap membawa
-    grade: tanpa akhiran = A) → sumbu grade ditambahkan dan varian yang ada diberi pilihan grade-nya (kombinasi
-    dihitung ulang). Di dalam `family_lock` induk (serial dengan generate/simpan varian). Urutan: induk dulu, lalu
+    grade: `-A`, atau kode lama tanpa akhiran = A) → sumbu grade ditambahkan dan varian yang ada diberi pilihan
+    grade-nya (kombinasi dihitung ulang). Di dalam `family_lock` induk (serial dengan generate/simpan varian). Urutan: induk dulu, lalu
     varian — varian yang belum diberi pilihan tetap sah (grade dibaca dari field `grade`), dan langkah ini diulang
     pada panggilan berikutnya."""
     from services import catalog_rules
@@ -467,13 +470,15 @@ def riwayat(rencana: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 async def _tandai_label(roll: Dict[str, Any], op: Dict[str, Any]) -> bool:
     """Roll berlabel (ber-tag / pernah dicetak) → `label_cetak_ulang` kode baru. Kode yang tercetak di label = kode lama
     tanda sebelumnya (bila ada), selain itu kode sebelum pindah; sama dengan kode baru (B → A sebelum dicetak ulang) →
-    tanda padam. → label perlu dicetak ulang?"""
+    tanda padam. P-14 — "sama" lewat `kode_setara`: label lama `…-002` (tanpa akhiran = A) setara dengan `…-002-A`.
+    → label perlu dicetak ulang?"""
     berlabel = bool(roll.get("rfid_tag_id")) or bool(
         await db.roll_label_prints.find_one({"roll_id": roll["id"]}, {"_id": 1}))
     if not berlabel:
         return False
+    from services.kode_produk_service import kode_setara
     lama = (roll.get("label_cetak_ulang") or {}).get("kode_lama") or op["kode_lama"]
-    if lama == op["kode_baru"]:
+    if kode_setara(lama) == kode_setara(op["kode_baru"]):
         await db.inventory_rolls.update_one({"id": roll["id"], f"{OP}.id": op["id"]}, {"$unset": {"label_cetak_ulang": ""}})
         return False
     await db.inventory_rolls.update_one({"id": roll["id"], f"{OP}.id": op["id"]}, {"$set": {"label_cetak_ulang": {

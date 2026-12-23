@@ -274,8 +274,8 @@ def test_rnd_spec_approve_links_template_and_cm_to_meter(api: requests.Session, 
     assert body1["spec"]["lifecycle"] == "disetujui"
     assert product["template_id"] == t["id"]
     assert product["variant_options"]["color"] == "RED"
-    # KODE — induk berkode baru: kode dibuat penyusun (isian SKU diabaikan); warna pertama induk = -001, grade A tanpa akhiran
-    assert product["sku"] == f"{t['sku_prefix']}-001", product["sku"]
+    # KODE — induk berkode baru: kode dibuat penyusun (isian SKU diabaikan); warna pertama induk = -001, grade A = -A (P-14)
+    assert product["sku"] == f"{t['sku_prefix']}-001-A", product["sku"]
     assert abs(float(product.get("lebar") or 0) - 1.5) < 0.0001
 
     a2 = api.post(f"{base}/api/rnd/specs/{sid}/approve", json=approve_payload, headers=h(auth["manager"]), timeout=30)

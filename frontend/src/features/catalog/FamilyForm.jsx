@@ -198,7 +198,7 @@ function KodePratinjau({ data }) {
     <p className="text-[11px] font-bold uppercase tracking-wide text-kn-text-2">Kode artikel — dibuat otomatis saat disimpan</p>
     {data.lengkap ? <>
       <code data-testid="family-kode-value" className="mt-1 block font-mono text-[14px] font-bold text-kn-text">{data.kode}</code>
-      <p className="mt-1 text-kn-text-2">Varian: <span className="font-mono">{data.kode}-001</span>, <span className="font-mono">-002</span> … per warna; grade selain A diberi akhiran (<span className="font-mono">-001-B</span>). Nomor urut dipastikan saat disimpan — bisa bergeser bila ada yang menyimpan induk lebih dulu.</p>
+      <p className="mt-1 text-kn-text-2">Varian: <span className="font-mono">{data.kode}-001-A</span>, <span className="font-mono">-001-B</span>, <span className="font-mono">-002-A</span> … — nomor urut per warna, lalu akhiran grade (termasuk A). Nomor urut dipastikan saat disimpan — bisa bergeser bila ada yang menyimpan induk lebih dulu.</p>
     </> : <>
       <p className="mt-1 font-semibold text-[#8C4A00]">Kode belum bisa dibuat — lengkapi dulu:</p>
       <ul data-testid="family-kode-kurang" className="mt-1 list-disc space-y-0.5 pl-4 text-[#8C4A00]">

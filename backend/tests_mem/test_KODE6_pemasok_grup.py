@@ -288,7 +288,7 @@ async def test_rencana_terapkan_lewati_arsip_dan_nonaktif(db, siap, tmp_path):
     lewat = {(x["jenis"], x["id"]) for x in r["nonaktif"]}
     assert {("induk", arsip["id"]), ("induk", mati["id"]), ("varian", pn["id"]), ("varian", hapus["id"])} <= lewat
     assert r["ringkasan"]["nonaktif_dilewati"] >= 2 and r["ringkasan"]["varian_nonaktif_dilewati"] >= 4, r["ringkasan"]
-    assert _baris(r, ph["id"])["kode_usulan"] == "KF-AR23000001-L-ABC-001"
+    assert _baris(r, ph["id"])["kode_usulan"] == "KF-AR23000001-L-ABC-001-A"
 
     f = tmp_path / "rencana_arsip.json"
     f.write_text(json.dumps({"baris": [{"jenis": "induk", "id": t["id"]} for t in (arsip, mati, hidup)]}), encoding="utf-8")
@@ -298,7 +298,7 @@ async def test_rencana_terapkan_lewati_arsip_dan_nonaktif(db, siap, tmp_path):
     assert (h["ringkasan"]["nonaktif_dilewati"], h["ringkasan"]["varian_nonaktif_dilewati"]) == (2, 4), h["ringkasan"]
     produk = {p["id"]: p async for p in db.products.find({"id": {"$in": [pa["id"], pm["id"], ph["id"], pn["id"],
                                                                          hapus["id"]]}}, {"_id": 0})}
-    assert produk[ph["id"]]["sku"] == "KF-AR23000001-L-ABC-001"
+    assert produk[ph["id"]]["sku"] == "KF-AR23000001-L-ABC-001-A"
     for p in (pa, pm, pn, hapus):
         assert produk[p["id"]]["sku"] == p["sku"] and not produk[p["id"]].get("kode_lama"), p["id"]
     assert (await db.product_templates.find_one({"id": arsip["id"]}))["sku_prefix"] == arsip["sku_prefix"]
@@ -372,7 +372,7 @@ async def test_induk_buatan_sendiri_tampil_lintas_pt(klien, kepala_admin, akun, 
     tpl = await _buat_induk(klien, kepala_admin, "K6 Tampil", siap["kanda_st"])
     assert tpl["sku_prefix"] == f"KF-TP{YY}000001-L-KFB", tpl
     varian = await db.products.find_one({"template_id": tpl["id"]}, {"_id": 0, "id": 1, "sku": 1})
-    assert varian["sku"] == f"KF-TP{YY}000001-L-KFB-001"
+    assert varian["sku"] == f"KF-TP{YY}000001-L-KFB-001-A"
     for pt in (KANDA, KSC):
         h = await sesi("admin@kainnusantara.id", entitas=pt)
         r = await klien.get(f"/api/product-templates/{tpl['id']}", headers=h)
@@ -420,7 +420,7 @@ async def test_transaksi_antar_pt_kode_baru_dan_diganti(klien, kepala_admin, aku
     h = await kms.terapkan(f, backup_ok=True)
     assert [x["induk_id"] for x in h["diterapkan"]] == [lama["id"]], h
     pb = await db.products.find_one({"id": pb["id"]}, {"_id": 0})
-    assert pb["sku"] == "ST-GT25000001-L-KFB-001" and lama["sku_prefix"] + "-NVY" in pb["kode_lama"], pb
+    assert pb["sku"] == "ST-GT25000001-L-KFB-001-A" and lama["sku_prefix"] + "-NVY" in pb["kode_lama"], pb
 
     await db.warehouses.insert_one({"id": WH, "code": "WH-K6", "name": "Gudang Bersama K6", "is_active": True,
                                     "status": "active", "created_at": now_iso()})
@@ -459,7 +459,7 @@ async def test_transaksi_antar_pt_kode_baru_dan_diganti(klien, kepala_admin, aku
     for d in docs.values():
         assert d["status"] == "received", (d["role"], d["status"])
         assert [(it["product_id"], it["sku"], it["unit_price"], it["contract_id"]) for it in d["items"]] == \
-            [(pa["id"], pa["sku"], HARGA, "ctr_k6_0"), (pb["id"], "ST-GT25000001-L-KFB-001", HARGA, "ctr_k6_1")], d["items"]
+            [(pa["id"], pa["sku"], HARGA, "ctr_k6_0"), (pb["id"], "ST-GT25000001-L-KFB-001-A", HARGA, "ctr_k6_1")], d["items"]
     for rid in rolls:
         assert (await db.inventory_rolls.find_one({"id": rid}))["owner_entity_id"] == KANDA
     assert not any("PEMASOK_BEDA" in t or "PEMASOK_MAKLOON_BEDA" in t for t in teks)

@@ -2,7 +2,7 @@
 produk biasa format baru.
 
     artikel (induk)  {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP}        KF-WV26000001-L-ABC
-    varian (produk)  {artikel}-{WWW}[-{GRADE}]                  KF-WV26000001-L-ABC-002, …-002-B
+    varian (produk)  {artikel}-{WWW}-{GRADE}                    KF-WV26000001-L-ABC-002-A, …-002-B, …-002-BS
 
 * Kode singkat: PT `business_entities.kode_produk` (2 huruf), kategori `product_categories.kode2` (2 huruf, dicari per
   NAMA kategori — produk menautkan kategori lewat nama), pemasok `suppliers.kode_singkat` (3 huruf/angka). Ketiganya
@@ -12,7 +12,10 @@ produk biasa format baru.
 * `YY` = tahun tanggal buku WIB (`services.book_date.tanggal_buku`) saat induk pertama disimpan. `NNNNNN` = urut per
   (PT, kategori, tahun) di `number_sequences` (`entity_id` = id PT, `doc_type` = `ARTIKEL:{KAT}{YY}`), `$inc` atomik.
   Benih sekali = urut terbesar kode format-baru yang sudah ada untuk (PT, KAT, YY) — bukan digit ekor SKU lain.
-* Grade "A" tanpa akhiran; grade lain memakai labelnya (`-A1`, `-B`, `-BS`).
+* P-14 (pemilik 24 Des 2026) — SETIAP kode varian BARU berakhiran grade, termasuk A (`-A`, `-A1`, `-B`, `-BS`). Kode
+  varian LAMA tanpa akhiran (dibuat sebelum 24 Des: `kode_lama`, label fisik, dokumen historis) tetap sah dan DIBACA
+  grade A (`urai_kode` → `grade` ""; pembaca memakai `grade or "A"`); `kode_setara` / `calon_kode_varian` menyamakan
+  kedua bentuk. Penyusun (`kode_varian`) tidak pernah lagi menghasilkan bentuk tanpa akhiran.
 * Penyamaran: segmen asal → `•`, pemasok → `•••`, grade → selalu `-••` pada kode varian (ada/tidaknya grade tidak bocor).
   Kode format lama tetap lewat `field_visibility._mask_sku`.
 
@@ -224,18 +227,48 @@ async def pratinjau_kode_artikel(*, entity_id: str, kategori: str, asal: str, su
 
 # ─── kode varian ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def kode_varian(kode_artikel: str, nomor_warna: int, grade: str = "A") -> str:
+#: Grade bila kode varian tidak membawa akhiran (kode lama sebelum P-14) atau grade kosong.
+GRADE_BAWAAN = "A"
+
+
+def kode_varian(kode_artikel: str, nomor_warna: int, grade: str = GRADE_BAWAAN) -> str:
+    """Kode varian BARU `{artikel}-{WWW}-{GRADE}` — selalu berakhiran grade (P-14, 24 Des 2026): grade kosong / A → `-A`."""
     m = KODE_RE.match(str(kode_artikel or "").strip())
     if not m or m["warna"]:
         raise ValueError(f"“{kode_artikel}” bukan kode artikel format baru (mis. KF-WV26000001-L-ABC).")
     if isinstance(nomor_warna, bool) or not isinstance(nomor_warna, int) or not 1 <= nomor_warna <= WARNA_MAKS:
         raise ValueError(f"Nomor warna harus 1–{WARNA_MAKS}.")
-    g = str(grade or "").strip().upper()
-    if g in ("", "A"):
-        g = ""
-    elif not _GRADE_RE.match(g):
+    g = str(grade or "").strip().upper() or GRADE_BAWAAN
+    if not _GRADE_RE.match(g):
         raise ValueError(f"Grade “{grade}” tidak bisa dipakai di kode varian (1–3 huruf/angka, mis. B atau BS).")
-    return f"{m.group(0)}-{nomor_warna:03d}" + (f"-{g}" if g else "")
+    return f"{m.group(0)}-{nomor_warna:03d}-{g}"
+
+
+def kode_varian_lama_a(kode: str) -> str:
+    """Bentuk LAMA (sebelum P-14) kode varian grade A: `…-002-A` → `…-002` (tanpa akhiran). "" bila `kode` bukan kode
+    varian format baru ber-grade A. Hanya untuk MENCARI data lama — kode baru tidak pernah disusun tanpa akhiran."""
+    d = urai_kode(str(kode or "").strip().upper())
+    if not d or not d["warna"] or (d["grade"] or GRADE_BAWAAN) != GRADE_BAWAAN:
+        return ""
+    return f"{_artikel_dari(d)}-{d['warna']}"
+
+
+def kode_setara(kode: Any) -> str:
+    """Bentuk baku kode untuk MEMBANDINGKAN (huruf besar, spasi tepi dibuang): kode varian format baru tanpa akhiran grade
+    (kode lama sebelum P-14) → berakhiran `-A`; kode lain apa adanya. `kode_setara("…-002") == kode_setara("…-002-A")`."""
+    t = str(kode or "").strip().upper()
+    d = urai_kode(t)
+    if d and d["warna"] and not d["grade"]:
+        return f"{t}-{GRADE_BAWAAN}"
+    return t
+
+
+def calon_kode_varian(kode_artikel: str, nomor_warna: int, grade: str = GRADE_BAWAAN) -> list:
+    """Semua kode yang MUNGKIN dipakai varian (artikel, nomor warna, grade) di database: kode baru (`kode_varian`), dan
+    untuk grade A juga bentuk lama tanpa akhiran (varian yang dibuat sebelum P-14 dan belum dimigrasi)."""
+    baru = kode_varian(kode_artikel, nomor_warna, grade)
+    lama = kode_varian_lama_a(baru)
+    return [baru, lama] if lama else [baru]
 
 
 async def nomor_warna_berikut(template_id: str) -> int:
@@ -259,7 +292,8 @@ async def nomor_warna_berikut(template_id: str) -> int:
 # ─── pengurai & penyamaran ────────────────────────────────────────────────────────────────────────────────────────────
 
 def urai_kode(sku: str) -> Optional[Dict[str, str]]:
-    """Kelompok regex kode format baru (`warna`/`grade` = "" bila tidak ada); None bila bukan format baru."""
+    """Kelompok regex kode format baru (`warna`/`grade` = "" bila tidak ada); None bila bukan format baru. Kode varian
+    tanpa akhiran grade (kode lama sebelum P-14) → `grade` "" — pembaca mengartikannya grade A (`grade or "A"`)."""
     m = KODE_RE.match(str(sku or "").strip())
     if not m:
         return None

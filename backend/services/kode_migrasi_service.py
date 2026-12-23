@@ -1,5 +1,5 @@
 """KODE Task 4 (spec `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md` §5.6; ruling R-3, R-4, R-5, R-6, R-7,
-R-13, R-14) — ganti kode produk LAMA ke format baru `KF-WV26000001-L-ABC-002` DI TEMPAT: `product_id` tetap, jadi roll,
+R-13, R-14) — ganti kode produk LAMA ke format baru `KF-WV26000001-L-ABC-002-A` DI TEMPAT: `product_id` tetap, jadi roll,
 saldo, dokumen, dan tag RFID tetap tertaut. Alat sekali jalan, dua langkah (pola pembersihan P6):
 
 1. **Rencana** (`susun_rencana`, `tulis_rencana`) — HANYA MEMBACA. Satu baris per induk & varian: kode lama → kode usulan,
@@ -693,7 +693,7 @@ def _usulan_varian(art: Dict[str, Any], v: Dict[str, Any]) -> str:
             return kps.kode_varian(kode, v["nomor"], v["grade"] or "A")
         except ValueError:
             pass
-    return f"{kode}-{v['nomor']:03d}" + (f"-{v['grade']}" if v["grade"] else "")
+    return f"{kode}-{v['nomor']:03d}-{v['grade'] or kps.GRADE_BAWAAN}"   # P-14: selalu berakhiran grade
 
 
 async def susun_rencana(isian: Optional[Dict[str, Any]] = None,
@@ -826,7 +826,7 @@ LEBAR_KOLOM = {"jenis": 8, "id": 22, "induk_id": 22, "nama": 34, "kode_lama": 28
 def _petunjuk(ringkasan: Dict[str, Any], database: str) -> List[List[str]]:
     r = ringkasan
     baris = [
-        ["RENCANA GANTI KODE PRODUK LAMA → FORMAT BARU (KF-WV26000001-L-ABC-002)"],
+        ["RENCANA GANTI KODE PRODUK LAMA → FORMAT BARU (KF-WV26000001-L-ABC-002-A)"],
         [f"Dibuat {datetime.now(timezone.utc).isoformat(timespec='seconds')} dari database {database}. Rencana TIDAK "
          "mengubah data apa pun; nomor urut di kolom kode_usulan masih USULAN (dipesan saat diterapkan, bisa bergeser). "
          "Tanda ? = bagian kode yang belum diketahui (lihat kolom masalah)."],

@@ -935,12 +935,17 @@ async def record_label_prints(items: List[Dict[str, Any]], *, kind: str, channel
 async def padam_tanda_kode_lama(items: List[Dict[str, Any]]) -> int:
     """KODE (Task 4) — label TERKONFIRMASI tercetak yang memuat kode produk BARU → tanda roll "label mencetak kode lama"
     (`inventory_rolls.label_cetak_ulang`) padam. CAS per roll pada kode baru yang sama: label dari job yang dibuat sebelum
-    kode diganti (isi label = kode lama) tidak memadamkan tanda; idempoten."""
+    kode diganti (isi label = kode lama) tidak memadamkan tanda; idempoten. P-14 (24 Des) — kode varian grade A lama tanpa
+    akhiran (`…-002`) SETARA dengan `…-002-A` (`kode_produk_service.kode_setara`): label dari job yang dibuat sebelum
+    kode diberi akhiran -A, atau tanda yang masih menunjuk bentuk lama, tetap saling memadamkan."""
+    from services.kode_produk_service import kode_setara, kode_varian_lama_a
     n = 0
     for it in items:
         kode = str((it.get("label") or {}).get("sku") or it.get("sku") or "")
         if kode and it.get("roll_id"):
-            r = await db.inventory_rolls.update_one({"id": it["roll_id"], "label_cetak_ulang.kode_baru": kode},
+            setara = kode_setara(kode)
+            calon = sorted({kode, setara} | ({kode_varian_lama_a(setara)} - {""}))
+            r = await db.inventory_rolls.update_one({"id": it["roll_id"], "label_cetak_ulang.kode_baru": {"$in": calon}},
                                                     {"$unset": {"label_cetak_ulang": ""}})
             n += r.modified_count
     return n

@@ -1,12 +1,15 @@
 // KODE (22 Des, Task 3) — formulir induk & generator varian berkode baru (spec kode produk baru §5.2–§5.5, R-11/R-14).
 // Induk BARU: PT pendaftar, kategori, asal L/I, pemasok (hanya pemegang "Lihat pemasok barang") + pratinjau kode dari
 // server (`kode-pratinjau`) atau daftar isian yang kurang; kode tidak bisa diketik. Induk berkode baru yang ada: kode &
-// identitas tampil terkunci beserta alasan. Generator varian & SKU baru: kode otomatis …-001/-002(-B), tanpa ketik SKU.
+// identitas tampil terkunci beserta alasan. Generator varian & SKU baru: kode otomatis …-001-A/-002-B, tanpa ketik SKU.
+// P-14 (pemilik 24 Des 2026) — kode varian BARU selalu berakhiran grade, termasuk A; varian lama `…-001` (tanpa akhiran,
+// dibuat sebelum 24 Des) tetap tampil dengan kodenya sendiri dan nomor warnanya tetap dipakai.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { FamilyForm } from "../FamilyForm";
 import { GenerateVariants } from "../GenerateVariants";
 import { VariantEditor } from "../VariantEditor";
+import { kodeVarian, pratinjauKodeVarian } from "../kodeProduk";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -189,10 +192,24 @@ const INDUK_BARU = { id: "ptpl_ada", name: "Rayon Twill", sku_prefix: KODE, nomo
   axes: [WARNA, GRADE],
   variants: [{ id: "p1", sku: `${KODE}-001`, nomor_warna: 1, variant_options: { color: "MRH", grade: "XA" } }] };
 
-test("generator varian induk berkode baru: pratinjau …-001-B / -002 / -002-B, kombinasi lama dikenali dari pilihannya", async () => {
+test("kodeVarian (P-14): grade A / kosong → akhiran -A, grade lain → labelnya", () => {
+  expect(kodeVarian(KODE, 2)).toBe(`${KODE}-002-A`);
+  expect(kodeVarian(KODE, 2, "")).toBe(`${KODE}-002-A`);
+  expect(kodeVarian(KODE, 2, "a")).toBe(`${KODE}-002-A`);
+  expect(kodeVarian(KODE, 2, "b")).toBe(`${KODE}-002-B`);
+  expect(kodeVarian(KODE, 12, "BS")).toBe(`${KODE}-012-BS`);
+  // nomor warna varian yang ada dibaca dari kode lama tanpa akhiran maupun kode berakhiran -A
+  const induk = { sku_prefix: KODE, variants: [{ sku: `${KODE}-001`, variant_options: { color: "MRH" } },
+    { sku: `${KODE}-003-A`, variant_options: { color: "BRU" } }] };
+  expect(pratinjauKodeVarian(induk, [{ warna: "MRH", grade: "B" }, { warna: "BRU", grade: "A" }, { warna: "HTM" }]))
+    .toEqual([`${KODE}-001-B`, `${KODE}-003-A`, `${KODE}-004-A`]);
+});
+
+test("generator varian induk berkode baru: pratinjau …-001-B / -002-A / -002-B, kombinasi lama dikenali dari pilihannya", async () => {
   await pasang(<GenerateVariants template={INDUK_BARU} onClose={() => {}} onDone={() => {}} />);
   const kode = [0, 1, 2, 3].map((i) => q(`generate-preview-sku-${i}`).textContent);
-  expect(kode).toEqual([`${KODE}-001`, `${KODE}-001-B`, `${KODE}-002`, `${KODE}-002-B`]);
+  // baris 0 = varian lama (kode tanpa akhiran, sebelum P-14) — tampil apa adanya; varian baru selalu berakhiran grade
+  expect(kode).toEqual([`${KODE}-001`, `${KODE}-001-B`, `${KODE}-002-A`, `${KODE}-002-B`]);
   expect(q("generate-preview-0").getAttribute("data-existing")).toBe("1");
   expect(q("generate-count").textContent).toContain("3 kombinasi baru");
   expect(q("generate-kode-note")).not.toBeNull();

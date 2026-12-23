@@ -1,7 +1,7 @@
 # Kode produk baru & ganti kode produk lama — runbook admin dan pemilik
 
 Untuk: admin master data, admin sales, pemilik. Rancangan: `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md`
-(keputusan pemilik P-1…P-13, keputusan pelaksana R-1…R-17). Catatan integrasi & hasil uji:
+(keputusan pemilik P-1…P-14, keputusan pelaksana R-1…R-17). Catatan integrasi & hasil uji:
 `docs/operasional/integrasi-kode-produk-2026-12-22.md`.
 
 > **Titik henti.** Menjalankan `--terapkan` atau `--batalkan` di produksi, dan deploy versi ini, HANYA atas perintah
@@ -13,9 +13,14 @@ Untuk: admin master data, admin sales, pemilik. Rancangan: `docs/superpowers/spe
 
 ```
 KF-WV26000001-L-ABC            ← kode ARTIKEL (induk)
-KF-WV26000001-L-ABC-002        ← kode VARIAN (produk): warna ke-2, grade A
+KF-WV26000001-L-ABC-002-A      ← kode VARIAN (produk): warna ke-2, grade A
 KF-WV26000001-L-ABC-002-B      ← varian warna ke-2, grade B
 ```
+
+> **P-14 (pemilik 24 Des 2026): grade A juga masuk kode.** Sejak 24 Des setiap kode varian berakhiran grade, termasuk
+> A (`…-002-A`). Kode varian LAMA tanpa akhiran (`KF-WV26000001-L-ABC-002`, dibuat sebelum 24 Des — di `kode_lama`,
+> label fisik, dokumen lama) tetap sah, tetap bisa dicari/dipindai, dan **dibaca grade A**. Kode artikel tidak berubah.
+> Varian lama diberi akhiran `-A` di tempat dengan skrip `backend/scripts/kode_grade_a_akhiran.py` (§1.2).
 
 | Bagian | Arti | Sumber |
 |---|---|---|
@@ -26,7 +31,7 @@ KF-WV26000001-L-ABC-002-B      ← varian warna ke-2, grade B
 | `L` / `I` | asal: lokal / impor (P-3) | isian induk |
 | `ABC` | pemasok, 3 huruf/angka | kode singkat pemasok |
 | `-002` | nomor warna urut per artikel (bukan kode warna master); satu nomor per warna, dipakai semua grade | otomatis |
-| `-B`, `-BS`, `-A1` | grade selain A (grade A tanpa akhiran) | pilihan grade varian |
+| `-A`, `-B`, `-BS`, `-A1` | grade — selalu ada, termasuk A (P-14, 24 Des 2026). Kode lama tanpa akhiran = grade A | pilihan grade varian |
 
 Aturan tetap:
 - Kode dibuat sistem saat induk/varian disimpan, **tidak diketik** dan **tidak berubah** sesudahnya. Pemasok atau asal
@@ -39,17 +44,37 @@ Aturan tetap:
 
 ### 1.1 Grade hanya lewat kode (P-12, P-13)
 - **Ganti grade roll = roll pindah ke varian grade itu.** Mengubah grade roll (Grade di Inspeksi QC, **Ubah data** roll di
-  ERP/C5, keputusan QC kedatangan, turun ke BS, lepas karantina retur) memindahkan roll `KF-…-002` ke `KF-…-002-B`
+  ERP/C5, keputusan QC kedatangan, turun ke BS, lepas karantina retur) memindahkan roll `KF-…-002-A` ke `KF-…-002-B`
   (varian dibuat otomatis bila belum ada — ditandai **perlu ditinjau**: periksa harga jualnya; sementara = harga dasar
   induk). Harga jual ikut varian; HPP roll tidak berubah, tanpa jurnal. Laporan Mutasi mencatatnya di kolom **Ganti varian**
   (stok gudang tetap). Pesan layar menyebut kode varian baru dan "Label perlu dicetak ulang dengan kode baru" (§5.5).
-- Roll yang **lahir** ber-grade lain dari kodenya (baris BS/B pada `…-001` di Barang Masuk Manual, GRN tanpa QC, terima
+- Roll yang **lahir** ber-grade lain dari kodenya (baris BS/B pada `…-001-A` di Barang Masuk Manual, GRN tanpa QC, terima
   hasil makloon langkah terakhir) pindah sendiri ke varian grade-nya sesudah dokumennya tersimpan. Dengan QC kedatangan:
   saat keputusan QC.
 - Ditolak (409) bila roll sedang dicadangkan pesanan/dipindah ("lepaskan cadangan dulu") atau varian grade tujuan
   nonaktif. Induk **format lama** tanpa varian grade tujuan: roll tetap di variannya (perilaku lama).
 - **Label**: kode yang tercetak membawa grade (dan asal), jadi tulisan "Grade …" dan LOKAL/IMPOR tidak dicetak terpisah;
   kode format baru tidak mencetak kode lama. Label kode lama tetap seperti dulu (grade non-A ditulis).
+- Ganti grade kembali ke A menemukan varian A yang sudah ada, baik berkode `…-002-A` maupun kode lama `…-002` (P-14) —
+  tidak dibuat varian A kedua.
+
+### 1.2 Akhiran `-A` untuk kode varian lama (P-14, sekali jalan)
+Skrip `backend/scripts/kode_grade_a_akhiran.py` (di kontainer backend, dari `/app/backend`):
+
+```bash
+python scripts/kode_grade_a_akhiran.py               # UJI COBA (bawaan) — hanya membaca: jumlah per PT, contoh, masalah
+python scripts/kode_grade_a_akhiran.py --terapkan    # MENULIS — HANYA atas perintah pemilik, SESUDAH deploy/backup.sh
+# lewat stdin: docker exec -i -w /app/backend <kontainer> python - --terapkan < backend/scripts/kode_grade_a_akhiran.py
+# pilihan: --aktor "Nama pelaku" · --json /tmp/hasil.json
+```
+
+- Varian format baru grade A (atau grade kosong) yang kodenya tanpa akhiran → `sku` + `-A` di tempat (`product_id` tetap);
+  kode lama masuk `kode_lama` (tetap bisa dicari); salinan operasional (tag RFID, lot, harga, dll.) ikut; satu audit
+  `ganti_kode_produk` per produk.
+- **Tidak diubah, dilaporkan:** grade produk bukan A tetapi kodenya tanpa akhiran (`GRADE_BUKAN_A`/`GRADE_BEDA`), kode baru
+  sudah dipakai produk lain (`BENTROK`), produk/roll sedang diproses (`SEDANG_DIPROSES` — jalankan ulang).
+- Label fisik **tidak** ditandai cetak ulang (label lama `…-002` tetap berlaku = grade A); job cetak, sesi verifikasi, dan
+  dokumen lama tidak diubah. Jalan ulang tidak mengubah apa pun (idempoten).
 
 ---
 
@@ -90,12 +115,12 @@ diisi admin. Wewenang memakai izin master yang sudah ada (bukan nama peran).
    Kotak **Kode artikel** menampilkan pratinjau, mis. `KF-WV26000001-L-ABC` (nomor pasti saat disimpan; pratinjau tidak
    memakai nomor), atau daftar yang masih kurang (mis. "pemasok … belum punya kode singkat").
 3. Pilih jenis atribut **Warna** (dan **Grade** bila grade selain A dijual sebagai varian sendiri) → Simpan.
-4. **Tambah varian** (generator: pratinjau `…-001`, `…-001-B`, `…-002`) atau **Satu kombinasi**. Kode varian tidak diketik.
+4. **Tambah varian** (generator: pratinjau `…-001-A`, `…-001-B`, `…-002-A`) atau **Satu kombinasi**. Kode varian tidak diketik.
 5. Impor CSV master produk (**Data SKU & impor › tab Produk › Impor**): baris baru mengosongkan `sku` dan mengisi `pt`
    (kode PT, mis. KF), `category`, `asal` (lokal/impor atau L/I), `pemasok` (kode singkat atau SUP-…), opsional `induk`
    (baris ber-`induk` sama = satu artikel; kode artikel yang sudah ada = tambah varian). Baris ber-`sku` hanya
    memperbarui produk itu (kode sekarang atau kode lama). Jalankan uji kering dulu.
-6. R&D: spesifikasi wajib punya induk sebelum di-ACC; dengan induk berkode baru kode produk dibuat otomatis (`…-001`).
+6. R&D: spesifikasi wajib punya induk sebelum di-ACC; dengan induk berkode baru kode produk dibuat otomatis (`…-001-A`).
 
 ---
 

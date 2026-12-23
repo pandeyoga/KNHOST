@@ -46,7 +46,8 @@ export async function printSampleLabels(list) {
 <body>${body}<script>window.onload=function(){window.print();}</script></body></html>`);
 }
 
-/** KODE Task 7 (P-12) — kode format baru `KF-WV26000001-L-ABC-002[-B]` (cermin `kode_produk_service.KODE_RE`). */
+/** KODE Task 7 (P-12) — kode format baru `KF-WV26000001-L-ABC-002-A` / `…-002-B` (cermin `kode_produk_service.KODE_RE`;
+ *  kode lama tanpa akhiran grade — sebelum P-14 24 Des — tetap dibaca grade A). */
 const KODE_RE = /^[A-Z]{2}-[A-Z]{2}\d{8}-[LI]-[A-Z0-9]{3}(?:-(\d{3})(?:-([A-Z0-9]{1,3}))?)?$/;
 
 /** KODE Task 7 (P-12) — grade yang DITULIS terpisah di label ("" = tidak ditulis), cermin

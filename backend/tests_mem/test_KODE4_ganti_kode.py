@@ -189,7 +189,7 @@ async def test_rencana_tidak_menulis(db, master, tmp_path):
         ("induk", tpl["sku_prefix"], art, "KF", "L", "ABC", SUP_ABC, "25", "QR", ""), induk
     assert [(_baris_dari(baris, p["id"])["kode_lama"], _baris_dari(baris, p["id"])["kode_usulan"],
              _baris_dari(baris, p["id"])["nomor_warna"]) for p in (a, b, c)] == \
-        [(a["sku"], f"{art}-001", "001"), (b["sku"], f"{art}-001-B", "001"), (c["sku"], f"{art}-002", "002")]
+        [(a["sku"], f"{art}-001-A", "001"), (b["sku"], f"{art}-001-B", "001"), (c["sku"], f"{art}-002-A", "002")]
     rb = _baris_dari(baris, bad["id"])   # bermasalah: bentuk kode tetap terlihat, nomor sesudah artikel tanpa masalah
     assert "PEMASOK_BELUM" in rb["masalah"] and rb["kode_usulan"] == "KF-QR25000002-L-???", rb
     assert "belum lengkap" in rb["keterangan"], rb
@@ -293,7 +293,7 @@ async def test_terapkan_di_tempat_product_id_tetap(db, master, tmp_path, klien, 
     assert (induk["sku_prefix"], induk["pt_pendaftar"], induk["origin"], induk["supplier_id"], induk["supplier"],
             induk["category"], [x["key"] for x in induk["axes"]], induk["nomor_warna_terakhir"], induk["kode_lama"]) == \
         (art, KANDA, "lokal", SUP_ABC, "Pemasok ABC K4", "K4 Terapkan", ["color", "grade"], 2, [tpl["sku_prefix"]])
-    for p, kode, nomor in ((a, f"{art}-001", 1), (b, f"{art}-001-B", 1), (c, f"{art}-002", 2)):
+    for p, kode, nomor in ((a, f"{art}-001-A", 1), (b, f"{art}-001-B", 1), (c, f"{art}-002-A", 2)):
         cur = await _produk(db, p["id"])
         assert (cur["sku"], cur["nomor_warna"], cur["kode_lama"], cur["supplier_id"], cur["origin"]) == \
             (kode, nomor, [p["sku"]], SUP_ABC, "lokal"), cur
@@ -310,7 +310,7 @@ async def test_terapkan_di_tempat_product_id_tetap(db, master, tmp_path, klien, 
     # induk hasil ganti kode berperilaku seperti induk berkode baru: generate varian melanjutkan nomor warna
     r = await klien.post(f"/api/product-templates/{tpl['id']}/generate-variants", headers=kepala_admin, json={})
     assert r.status_code == 200, r.text
-    assert sorted(v["sku"] for v in r.json()["variants"]) == [f"{art}-002-B", f"{art}-003", f"{art}-003-B"], r.json()
+    assert sorted(v["sku"] for v in r.json()["variants"]) == [f"{art}-002-B", f"{art}-003-A", f"{art}-003-B"], r.json()
     r = await klien.get(f"/api/product-templates/{tpl['id']}", headers=kepala_admin)
     assert r.status_code == 200 and r.json()["sku_prefix"] == art, r.text
 
@@ -361,7 +361,7 @@ async def test_salinan_diperbarui(db, master, tmp_path):
     hasil = await kms.terapkan(f, backup_ok=True)
     assert not hasil["gagal"], hasil
     art = "KF-QS23000001-L-ABC"
-    baru = f"{art}-001"
+    baru = f"{art}-001-A"
     for coll, field, kunci in kms.SALINAN:
         d = await db[coll].find_one({kunci: pid}, {"_id": 0})
         assert kms._ambil(d, field) == baru, (coll, d)
@@ -387,7 +387,7 @@ async def test_kode_lama_bisa_dicari(db, master, tmp_path, klien, kepala_admin):
     a = await _varian(db, tpl, "NVY")
     f, _ = await _berkas(tmp_path, tpl)
     await kms.terapkan(f, backup_ok=True)
-    baru = "KF-QC22000001-L-ABC-001"
+    baru = "KF-QC22000001-L-ABC-001-A"
     cur = await _produk(db, a["id"])
     assert cur["sku"] == baru and cur["kode_lama"] == [a["sku"].upper()]
     assert (await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0}))["kode_lama"] == [tpl["sku_prefix"]]
@@ -418,7 +418,7 @@ async def test_label_ditandai_cetak_ulang(db, master, tmp_path, klien, kepala_ad
                                            "kind": "rfid_tag", "lot_text": "", "grade": ""})
     f, _ = await _berkas(tmp_path, tpl)
     hasil = await kms.terapkan(f, backup_ok=True)
-    baru = "KF-QL21000001-L-ABC-001"
+    baru = "KF-QL21000001-L-ABC-001-A"
     assert hasil["diterapkan"][0]["varian"][0]["label_ditandai"] == 1
     r1 = await db.inventory_rolls.find_one({"id": "roll_k4_lbl1"}, {"_id": 0})
     assert (r1["label_cetak_ulang"]["kode_lama"], r1["label_cetak_ulang"]["kode_baru"]) == (a["sku"], baru)
@@ -477,7 +477,7 @@ async def test_terapkan_dua_kali_aman(db, master, tmp_path):
     assert dua["diterapkan"] == [] and dua["gagal"] == [] and dua["dilewati"] == [], dua
     assert await _potret(db) == potret, "jalan kedua tidak mengubah apa pun"
     art = "KF-QD20000001-L-ABC"
-    assert [(await _produk(db, p["id"]))["sku"] for p in (a, b)] == [f"{art}-001", f"{art}-002-B"]
+    assert [(await _produk(db, p["id"]))["sku"] for p in (a, b)] == [f"{art}-001-A", f"{art}-002-B"]
     assert [(await _produk(db, p["id"]))["kode_lama"] for p in (a, b)] == [[a["sku"]], [b["sku"]]]
     seq = await db.number_sequences.find_one({"entity_id": KANDA, "doc_type": "ARTIKEL:QD20"}, {"_id": 0})
     assert seq["last_no"] == 1
@@ -500,7 +500,7 @@ async def test_berhenti_di_tengah_dilanjutkan(db, master, tmp_path, monkeypatch)
     art = "KF-QH19000001-L-ABC"
     induk = await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0})
     assert induk["sku_prefix"] == art and induk["ganti_kode"]["selesai"] is False and "saga_lock" not in induk
-    assert (await _produk(db, a["id"]))["sku"] == f"{art}-001" and (await _produk(db, b["id"]))["sku"] == b["sku"]
+    assert (await _produk(db, a["id"]))["sku"] == f"{art}-001-A" and (await _produk(db, b["id"]))["sku"] == b["sku"]
     # rencana ulang menampilkan artikel yang berhenti di tengah (dilanjutkan, bukan nomor baru)
     r = await kms.susun_rencana()
     ib = _baris_dari(r["baris"], tpl["id"])
@@ -509,9 +509,9 @@ async def test_berhenti_di_tengah_dilanjutkan(db, master, tmp_path, monkeypatch)
     monkeypatch.setattr(kms, "_perbarui_salinan", asli)
     dua = await kms.terapkan(f, backup_ok=True)
     assert not dua["gagal"] and len(dua["diterapkan"]) == 1, dua
-    assert [(await _produk(db, p["id"]))["sku"] for p in (a, b, c)] == [f"{art}-001", f"{art}-001-B", f"{art}-002"]
+    assert [(await _produk(db, p["id"]))["sku"] for p in (a, b, c)] == [f"{art}-001-A", f"{art}-001-B", f"{art}-002-A"]
     assert [(await _produk(db, p["id"]))["kode_lama"] for p in (a, b, c)] == [[a["sku"]], [b["sku"]], [c["sku"]]]
-    assert (await db.entity_prices.find_one({"id": "epr_k4_h"}, {"_id": 0}))["sku"] == f"{art}-001"
+    assert (await db.entity_prices.find_one({"id": "epr_k4_h"}, {"_id": 0}))["sku"] == f"{art}-001-A"
     seq = await db.number_sequences.find_one({"entity_id": KANDA, "doc_type": "ARTIKEL:QH19"}, {"_id": 0})
     assert seq["last_no"] == 1, "nomor artikel tidak dipesan dua kali"
     induk = await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0})
@@ -534,7 +534,7 @@ async def test_baris_bermasalah_dilewati(db, master, tmp_path):
     assert [x["induk_id"] for x in hasil["diterapkan"]] == [bersih["id"]]
     lewat = {x["induk_id"]: x["masalah"] for x in hasil["dilewati"]}
     assert lewat == {internal["id"]: ["PEMASOK_BELUM"], bentrok["id"]: ["BENTROK_CUSTOMER_LOT"]}, hasil["dilewati"]
-    assert (await _produk(db, p_bersih["id"]))["sku"] == "KF-QW18000001-L-ABC-001"
+    assert (await _produk(db, p_bersih["id"]))["sku"] == "KF-QW18000001-L-ABC-001-A"
     for t in (internal, bentrok):
         assert (await db.product_templates.find_one({"id": t["id"]}, {"_id": 0}))["sku_prefix"] == t["sku_prefix"]
     for p in (p_internal, b1, b2):
@@ -580,7 +580,7 @@ async def test_excel_diedit_dibaca_terapkan(db, master, tmp_path):
     assert (await db.product_templates.find_one({"id": ragu["id"]}, {"_id": 0}))["pt_pendaftar"] == KANDA
     t_asal = await db.product_templates.find_one({"id": asal["id"]}, {"_id": 0})
     assert t_asal["origin"] == "impor" and kps.urai_kode(t_asal["sku_prefix"])["asal"] == "I"
-    assert (await _produk(db, p_asal["id"]))["sku"].endswith("-I-ABC-001")
+    assert (await _produk(db, p_asal["id"]))["sku"].endswith("-I-ABC-001-A")
     for p in (p_internal, p_ragu):
         assert kps.urai_kode((await _produk(db, p["id"]))["sku"]) is not None
     for p in (p_beda, p_tunda):
@@ -787,7 +787,7 @@ async def test_lanjut_pakai_isian_induk_dan_asal_campur(db, master, tmp_path, mo
                     for t in (internal, campur)]
     assert sorted([a_int, a_cmp]) == ["KF-QJ13000001-L-ABC", "KF-QJ13000002-L-ABC"]   # tanpa nomor ganda saat lanjut
     assert [(await _produk(db, p["id"]))["sku"] for p in (i1, i2, c1, c2)] == \
-        [f"{a_int}-001", f"{a_int}-002", f"{a_cmp}-001", f"{a_cmp}-002"]
+        [f"{a_int}-001-A", f"{a_int}-002-A", f"{a_cmp}-001-A", f"{a_cmp}-002-A"]
     assert (await _produk(db, c2["id"]))["origin"] == "lokal" and (await _produk(db, i2["id"]))["supplier_id"] == SUP_ABC
     for t in (internal, campur):
         cur = await db.product_templates.find_one({"id": t["id"]}, {"_id": 0})
@@ -910,7 +910,7 @@ async def test_impor_harga_lewat_kode_lama(db, master, tmp_path):
     hasil = await pricelist_service.import_rows(KANDA, [{"sku": a["sku"].lower(), "sell_price": 31000}], "Uji K4")
     assert (hasil["applied"], hasil["errors"]) == (1, []), hasil
     ep = await db.entity_prices.find_one({"product_id": a["id"], "sell_price": 31000.0}, {"_id": 0})
-    assert ep and ep["sku"] == "KF-QP09000001-L-ABC-001", ep
+    assert ep and ep["sku"] == "KF-QP09000001-L-ABC-001-A", ep
     hasil = await pricelist_service.import_rows(KANDA, [{"sku": "TIDAK-ADA-K4", "sell_price": 1}], "Uji K4")
     assert hasil["applied"] == 0 and "TIDAK-ADA-K4" in hasil["errors"][0]
 

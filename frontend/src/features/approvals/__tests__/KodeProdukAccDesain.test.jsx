@@ -36,7 +36,7 @@ async function pasang(kodeSku) {
 test("induk berkode baru: tanpa isian SKU, Setujui bisa langsung, POST sku kosong", async () => {
   await pasang({ mode: "otomatis", induk_id: "ptpl_baru", induk_nama: "Rayon Twill", induk_kode: KODE, sku: "" });
   expect(q("my-approvals-sku")).toBeNull();
-  expect(q("my-approvals-kode-sku-otomatis").textContent).toContain(`${KODE}-001`);
+  expect(q("my-approvals-kode-sku-otomatis").textContent).toContain(`${KODE}-001-A`);   // P-14: grade A berakhiran -A
   expect(q("my-approvals-modal-submit").disabled).toBe(false);
   await act(async () => { q("my-approvals-modal-submit").click(); });
   await act(async () => {});

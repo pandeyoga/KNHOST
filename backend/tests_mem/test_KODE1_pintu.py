@@ -177,8 +177,8 @@ async def test_varian_warna_urut(klien, kepala_admin, db, master, sesi):
     res = await _generate(klien, kepala_admin, tpl["id"])
     assert res["created"] == 3
     hasil = {v["variant_attrs"]["color"]: (v["sku"], v["nomor_warna"]) for v in res["variants"]}
-    assert hasil == {"Merah": (f"{art}-001", 1), "Biru": (f"{art}-002", 2), "Hijau": (f"{art}-003", 3)}, hasil
-    simpan = await db.products.find_one({"sku": f"{art}-002"}, {"_id": 0})
+    assert hasil == {"Merah": (f"{art}-001-A", 1), "Biru": (f"{art}-002-A", 2), "Hijau": (f"{art}-003-A", 3)}, hasil
+    simpan = await db.products.find_one({"sku": f"{art}-002-A"}, {"_id": 0})
     assert simpan["nomor_warna"] == 2 and simpan["template_id"] == tpl["id"]
     assert (simpan["supplier_id"], simpan["supplier"], simpan["origin"]) == (SUP_ABC, "Pemasok ABC K1", "lokal")
     # Generate ulang: kombinasi yang sudah ada dilewati, nomor tidak bergeser.
@@ -191,14 +191,14 @@ async def test_varian_warna_urut(klien, kepala_admin, db, master, sesi):
     r = await klien.patch(f"/api/product-templates/{tpl['id']}", headers=kepala_admin, json={"axes": axes})
     assert r.status_code == 200, r.text
     baru = await _generate(klien, kepala_admin, tpl["id"])
-    assert [(v["sku"], v["nomor_warna"]) for v in baru["variants"]] == [(f"{art}-004", 4)], baru
+    assert [(v["sku"], v["nomor_warna"]) for v in baru["variants"]] == [(f"{art}-004-A", 4)], baru
     # Varian nomor terbesar terhapus dari database → nomor tetap tidak dipakai ulang (penghitung di induk).
-    await db.products.delete_one({"sku": f"{art}-004"})
+    await db.products.delete_one({"sku": f"{art}-004-A"})
     axes = [_warna("Merah", "Biru", "Hijau", "Kuning", "Ungu")]
     r = await klien.patch(f"/api/product-templates/{tpl['id']}", headers=kepala_admin, json={"axes": axes})
     assert r.status_code == 200, r.text
     ungu = await _generate(klien, kepala_admin, tpl["id"], axes=[_warna("Ungu")])
-    assert [v["sku"] for v in ungu["variants"]] == [f"{art}-005"], ungu
+    assert [v["sku"] for v in ungu["variants"]] == [f"{art}-005-A"], ungu
     # Sales: kode tersamar, asal & pemasok tidak terkirim (induk maupun varian).
     sales = await sesi("sales@kainnusantara.id")
     r = await klien.get(f"/api/product-templates/{tpl['id']}", headers=sales)
@@ -216,8 +216,8 @@ async def test_varian_grade_b_akhiran(klien, kepala_admin, db, master):
     art = tpl["sku_prefix"]
     res = await _generate(klien, kepala_admin, tpl["id"])
     got = sorted((v["variant_attrs"]["color"], v["grade"], v["sku"], v["nomor_warna"]) for v in res["variants"])
-    assert got == sorted([("Merah", "A", f"{art}-001", 1), ("Merah", "B", f"{art}-001-B", 1),
-                          ("Biru", "A", f"{art}-002", 2), ("Biru", "B", f"{art}-002-B", 2)]), got
+    assert got == sorted([("Merah", "A", f"{art}-001-A", 1), ("Merah", "B", f"{art}-001-B", 1),
+                          ("Biru", "A", f"{art}-002-A", 2), ("Biru", "B", f"{art}-002-B", 2)]), got
     # Grade baru untuk warna yang sudah ada → nomor warnanya tetap (stabil per warna); warna baru → nomor baru.
     r = await klien.patch(f"/api/product-templates/{tpl['id']}", headers=kepala_admin,
                           json={"axes": [_warna("Merah", "Biru", "Hitam"), _grade("A", "B", "BS")]})
@@ -229,7 +229,7 @@ async def test_varian_grade_b_akhiran(klien, kepala_admin, db, master):
         "name": "Kain Hitam A", "template_id": tpl["id"], "variant_options": {"color": "HITAM", "grade": "A"},
         "fabric_type": "woven", "stage": "finished", "gramasi": 120, "lebar": 1.5, "base_unit": "meter",
         "category": "K1 Grade", "price": 10})
-    assert r.status_code == 200 and (r.json()["sku"], r.json()["nomor_warna"]) == (f"{art}-003", 3), r.text
+    assert r.status_code == 200 and (r.json()["sku"], r.json()["nomor_warna"]) == (f"{art}-003-A", 3), r.text
 
 
 async def test_sumbu_lain_ditolak(klien, kepala_admin, db, master):
@@ -252,7 +252,7 @@ async def test_sumbu_lain_ditolak(klien, kepala_admin, db, master):
     r = await klien.post("/api/products", headers=kepala_admin, json={
         "name": "Kain polos", "template_id": t0["id"], "fabric_type": "woven", "stage": "finished", "gramasi": 120,
         "lebar": 1.5, "base_unit": "meter", "category": "K1 Sumbu"})
-    assert r.status_code == 200 and r.json()["sku"] == f"{t0['sku_prefix']}-001", r.text
+    assert r.status_code == 200 and r.json()["sku"] == f"{t0['sku_prefix']}-001-A", r.text
 
 
 async def test_induk_lama_tetap_jalan(klien, kepala_admin, db, master):
@@ -335,11 +335,11 @@ async def test_post_products_tanpa_induk_400(klien, kepala_admin, db, master):
     assert r.status_code == 400 and _galat(r) == "KODE_OTOMATIS", r.text
     r = await klien.post("/api/products", headers=kepala_admin, json=body)
     assert r.status_code == 200, r.text
-    assert (r.json()["sku"], r.json()["nomor_warna"]) == (f"{tpl['sku_prefix']}-001", 1)
+    assert (r.json()["sku"], r.json()["nomor_warna"]) == (f"{tpl['sku_prefix']}-001-A", 1)
     assert (r.json()["supplier_id"], r.json()["origin"]) == (SUP_ABC, "lokal")
     r = await klien.post("/api/products", headers=kepala_admin, json={**body, "variant_options": {"color": "MERAH"},
                                                                        "name": "Kain Merah"})
-    assert r.status_code == 200 and r.json()["sku"] == f"{tpl['sku_prefix']}-002", r.text
+    assert r.status_code == 200 and r.json()["sku"] == f"{tpl['sku_prefix']}-002-A", r.text
     # Kombinasi yang sama → 409 (bukan SKU kedua), nomor warna tidak terbakar.
     r = await klien.post("/api/products", headers=kepala_admin, json=body)
     assert r.status_code == 409, r.text
@@ -375,8 +375,8 @@ async def test_sku_bentrok_coba_nomor_berikut(klien, kepala_admin, db, master, m
     from services import kode_produk_service as kps
     tpl = await _buat(klien, kepala_admin, induk("K1 Bentrok", axes=[_warna("Merah", "Biru", "Hijau")]))
     art = tpl["sku_prefix"]
-    await db.products.insert_many([{"id": "prod_k1_asing1", "sku": f"{art}-001", "name": "Asing 1"},
-                                   {"id": "prod_k1_asing2", "sku": f"{art}-002", "name": "Asing 2"}])
+    await db.products.insert_many([{"id": "prod_k1_asing1", "sku": f"{art}-001-A", "name": "Asing 1"},
+                                   {"id": "prod_k1_asing2", "sku": f"{art}-002-A", "name": "Asing 2"}])
     asli, basi = kps.nomor_warna_berikut, {"sisa": 2}
 
     async def benih_basi(template_id):
@@ -385,17 +385,17 @@ async def test_sku_bentrok_coba_nomor_berikut(klien, kepala_admin, db, master, m
             return 1
         return await asli(template_id)
     monkeypatch.setattr(kps, "nomor_warna_berikut", benih_basi)
-    # Generate: -001 bentrok, -002 bentrok, percobaan ketiga (benih dari SKU yang ada) → -003.
+    # Generate: -001-A bentrok, -002-A bentrok, percobaan ketiga (benih dari SKU yang ada) → -003-A.
     res = await _generate(klien, kepala_admin, tpl["id"], axes=[_warna("Merah")])
-    assert [v["sku"] for v in res["variants"]] == [f"{art}-003"], res["variants"]
+    assert [v["sku"] for v in res["variants"]] == [f"{art}-003-A"], res["variants"]
     assert await db.products.count_documents({"template_id": tpl["id"]}) == 1
     # Satu varian (POST /products): penghitung 3 → -004 dimiliki produk asing → -005.
-    await db.products.insert_one({"id": "prod_k1_asing4", "sku": f"{art}-004", "name": "Asing 4"})
+    await db.products.insert_one({"id": "prod_k1_asing4", "sku": f"{art}-004-A", "name": "Asing 4"})
     basi["sisa"] = 1
     r = await klien.post("/api/products", headers=kepala_admin, json={
         "name": "Kain Biru", "template_id": tpl["id"], "variant_options": {"color": "BIRU"}, "fabric_type": "woven",
         "stage": "finished", "gramasi": 120, "lebar": 1.5, "base_unit": "meter", "category": "K1 Bentrok"})
-    assert r.status_code == 200 and r.json()["sku"] == f"{art}-005", r.text
+    assert r.status_code == 200 and r.json()["sku"] == f"{art}-005-A", r.text
     assert await db.products.count_documents({"sku": {"$regex": f"^{art}-"}}) == 5
     # Kombinasi yang memang sudah ada tetap 409 (bukan dicoba ulang).
     r = await klien.post("/api/products", headers=kepala_admin, json={
@@ -468,7 +468,7 @@ async def test_impor_csv_baris_baru_dapat_kode(klien, kepala_admin, db, master):
     assert "Baris 8" in galat and "pemasok" in galat.lower(), galat
     assert "Baris 9" in galat and "PT" in galat, galat
     rayon = await db.products.find_one({"name": "Rayon Impor Merah"}, {"_id": 0})
-    assert rayon["sku"] == f"KF-IM{YY}000001-I-ABC-001" and rayon["nomor_warna"] == 1, rayon
+    assert rayon["sku"] == f"KF-IM{YY}000001-I-ABC-001-A" and rayon["nomor_warna"] == 1, rayon
     tpl = await db.product_templates.find_one({"id": rayon["template_id"]}, {"_id": 0})
     assert (tpl["sku_prefix"], tpl["pt_pendaftar"], tpl["origin"], tpl["supplier_id"]) == \
         (f"KF-IM{YY}000001-I-ABC", KANDA, "impor", SUP_ABC)
@@ -476,7 +476,7 @@ async def test_impor_csv_baris_baru_dapat_kode(klien, kepala_admin, db, master):
     biru = await db.products.find_one({"name": "Katun Biru"}, {"_id": 0})
     kuning = await db.products.find_one({"name": "Katun Kuning"}, {"_id": 0})
     assert biru["template_id"] == kuning["template_id"]
-    assert (biru["sku"], kuning["sku"]) == (f"ST-IM{YY}000001-L-XYZ-001", f"ST-IM{YY}000001-L-XYZ-002-B"), (biru, kuning)
+    assert (biru["sku"], kuning["sku"]) == (f"ST-IM{YY}000001-L-XYZ-001-A", f"ST-IM{YY}000001-L-XYZ-002-B"), (biru, kuning)
     assert (await db.product_templates.find_one({"id": biru["template_id"]}))["name"] == "Katun K1"
     # Baris ber-SKU lama / kode lama memperbarui produk itu; SKU tidak berubah.
     ada = await db.products.find_one({"id": "prod_k1_imp_ada"}, {"_id": 0})
@@ -511,7 +511,7 @@ async def test_impor_ke_induk_ada_cek_akses(klien, kepala_admin, db, master, aku
     assert (kering["created"], len(kering["errors"])) == (1, 1), kering
     assert "Baris 3" in kering["errors"][0] and "Warna" in kering["errors"][0], kering["errors"]
     hasil = await _impor(klien, kepala_admin, rows)
-    assert hasil["created"] == 1 and [k["sku"] for k in hasil["kode_baru"]] == [f"{art}-001"], hasil
+    assert hasil["created"] == 1 and [k["sku"] for k in hasil["kode_baru"]] == [f"{art}-001-A"], hasil
 
 
 async def test_impor_periksa_baris_sebelum_induk_dibuat(klien, kepala_admin, db, master, monkeypatch):
@@ -543,7 +543,7 @@ async def test_impor_periksa_baris_sebelum_induk_dibuat(klien, kepala_admin, db,
     tpl = await db.product_templates.find_one({"name": "Grup Periksa"}, {"_id": 0})
     sumbu = {a["key"]: [o["label"] for o in a["options"]] for a in tpl["axes"]}
     assert sumbu == {"color": ["Merah", "Ungu"], "grade": ["A", "B"]}, sumbu
-    assert sorted(k["sku"] for k in hasil["kode_baru"]) == [f"KF-IP{YY}000001-L-ABC-001",
+    assert sorted(k["sku"] for k in hasil["kode_baru"]) == [f"KF-IP{YY}000001-L-ABC-001-A",
                                                              f"KF-IP{YY}000001-L-ABC-002-B"], hasil["kode_baru"]
 
     # Gagal SESUDAH diperiksa (mis. tulis ditolak) → induk kosong dibatalkan, tidak ditinggal.

@@ -156,7 +156,8 @@ async def _pesan_nomor_warna(template_id: str, n: int) -> int:
 async def tetapkan_kode_varian(tpl: Dict[str, Any], products: List[Dict[str, Any]]) -> None:
     """Varian BARU induk berkode baru: `nomor_warna` (satu nomor per warna, dipakai semua grade warna itu; warna baru →
     nomor baru dari penghitung induk) + `sku = kode_varian(...)`. Dipanggil DI DALAM `family_lock` induk, sesudah semua
-    validasi (nomor tidak terbakar oleh penolakan). Grade dibaca dari `product["grade"]` yang sudah dinormalisasi."""
+    validasi (nomor tidak terbakar oleh penolakan). Grade dibaca dari `product["grade"]` yang sudah dinormalisasi;
+    grade kosong = A — kode tetap berakhiran `-A` (P-14, 24 Des 2026)."""
     terpakai = await _warna_terpakai(tpl["id"])
     baru: List[str] = []
     for p in products:

@@ -123,13 +123,13 @@ async def _gvg(db, rid) -> List[Dict[str, Any]]:
 
 # ═══ Pindah varian ══════════════════════════════════════════════════════════════════════════════════════════════════
 async def test_regrade_A_ke_B_pindah_ke_varian_baru(klien, kepala_admin, db, master):
-    """Induk berkode baru tanpa sumbu grade (`…-001`) → regrade B: varian `…-001-B` dibuat (nomor warna sama), roll pindah
+    """Induk berkode baru tanpa sumbu grade (`…-001-A`) → regrade B: varian `…-001-B` dibuat (nomor warna sama), roll pindah
     (saldo kedua produk, sepasang mutasi `ganti_varian_grade`, tag, lot, label ditandai, HPP sama, satu audit)."""
     from services import rfid_print_service as rps
     ind = await _induk(klien, kepala_admin, [_warna("Merah")])
     art = ind["sku_prefix"]
     assert art.startswith(f"ST-KT{YY}") and art.endswith("-L-KSA"), art
-    a = ind["variants"][f"{art}-001"]
+    a = ind["variants"][f"{art}-001-A"]
     roll = await _roll(db, a["id"])
     wid, lot_lama = roll["warehouse_id"], roll["lot_id"]
     assert await _saldo(db, a["id"], wid) == 55
@@ -137,7 +137,7 @@ async def test_regrade_A_ke_B_pindah_ke_varian_baru(klien, kepala_admin, db, mas
     assert r.status_code == 200, r.text
     v = r.json()["varian"]
     assert (v["kode_lama"], v["kode_baru"], v["grade"], v["varian_dibuat"], v["label_perlu_cetak_ulang"]) == (
-        f"{art}-001", f"{art}-001-B", "B", True, True), v
+        f"{art}-001-A", f"{art}-001-B", "B", True, True), v
     assert f"{art}-001-B" in v["pesan"] and "Label perlu dicetak ulang" in v["pesan"], v["pesan"]
     b = await db.products.find_one({"sku": f"{art}-001-B"}, {"_id": 0})
     assert (b["template_id"], b["nomor_warna"], b["grade"], b["variant_options"], b["status"]) == (
@@ -147,13 +147,13 @@ async def test_regrade_A_ke_B_pindah_ke_varian_baru(klien, kepala_admin, db, mas
     tpl = await db.product_templates.find_one({"id": ind["id"]}, {"_id": 0})
     assert [o["code"] for o in next(x for x in tpl["axes"] if x["key"] == "grade")["options"]] == ["A", "B"]
     a2 = await db.products.find_one({"id": a["id"]}, {"_id": 0})
-    assert a2["variant_options"]["grade"] == "A" and a2["sku"] == f"{art}-001", "varian lama diberi pilihan grade A"
+    assert a2["variant_options"]["grade"] == "A" and a2["sku"] == f"{art}-001-A", "varian lama diberi pilihan grade A"
     # roll pindah; grade & HPP
     rr = await _r(db, roll["id"])
     assert (rr["product_id"], rr["grade"], rr["unit_cost"], rr["length_remaining"]) == (b["id"], "B", 10000.0, 55)
     assert "ganti_varian_op" not in rr
     g = rr["grade_history"][-1]
-    assert (g["sku_before"], g["sku_after"], g["product_id_before"]) == (f"{art}-001", f"{art}-001-B", a["id"])
+    assert (g["sku_before"], g["sku_after"], g["product_id_before"]) == (f"{art}-001-A", f"{art}-001-B", a["id"])
     # lot tidak lintas produk: lot anak di produk B, genealogi ke lot asal
     lot = await db.inventory_lots.find_one({"id": rr["lot_id"]}, {"_id": 0})
     assert lot["product_id"] == b["id"] and lot["parent_lot_ids"] == [lot_lama] and lot["dye_lot"] == "LOT 7", lot
@@ -169,7 +169,7 @@ async def test_regrade_A_ke_B_pindah_ke_varian_baru(klien, kepala_admin, db, mas
     # tag RFID & label
     t = await db.rfid_tags.find_one({"id": rr["rfid_tag_id"]}, {"_id": 0})
     assert (t["sku"], t["product_id"]) == (f"{art}-001-B", b["id"])
-    assert rr["label_cetak_ulang"]["kode_lama"] == f"{art}-001" and rr["label_cetak_ulang"]["kode_baru"] == b["sku"]
+    assert rr["label_cetak_ulang"]["kode_lama"] == f"{art}-001-A" and rr["label_cetak_ulang"]["kode_baru"] == b["sku"]
     hist = await rps.roll_print_history(rr)
     assert hist["label_outdated"] and "kode" in hist["label_outdated_fields"], hist
     # satu audit pindah varian (+ audit grade lama tetap)
@@ -184,7 +184,7 @@ async def test_varian_asal_kurang_isian_tetap_pindah_ditandai_tinjau(klien, kepa
     ditinjau — ganti grade di gudang tidak ditolak karena isian master yang kurang."""
     ind = await _induk(klien, kepala_admin, [_warna("Toska")])
     art = ind["sku_prefix"]
-    a = ind["variants"][f"{art}-001"]
+    a = ind["variants"][f"{art}-001-A"]
     await db.products.update_one({"id": a["id"]}, {"$unset": {"gramasi": "", "lebar": ""}})
     roll = await _roll(db, a["id"])
     r = await _override(klien, kepala_admin, roll, "B")
@@ -199,7 +199,7 @@ async def test_varian_ada_dipakai_dan_dua_regrade_serentak_satu_varian(klien, ke
     # (1) varian B sudah ada (sumbu grade A/B) → dipakai, tanpa varian ganda
     ind = await _induk(klien, kepala_admin, [_warna("Biru"), _grade("A", "B")])
     art = ind["sku_prefix"]
-    a, b = ind["variants"][f"{art}-001"], ind["variants"][f"{art}-001-B"]
+    a, b = ind["variants"][f"{art}-001-A"], ind["variants"][f"{art}-001-B"]
     wh = await _gudang(db)
     r1, r2 = await _roll(db, a["id"], gudang=wh), await _roll(db, a["id"], gudang=wh, panjang=40)
     hasil = await asyncio.gather(*[grade_service.set_roll_grade(x["id"], "B", source="qc_inspection", reason=ALASAN,
@@ -210,7 +210,7 @@ async def test_varian_ada_dipakai_dan_dua_regrade_serentak_satu_varian(klien, ke
     assert (await _saldo(db, a["id"], wh["id"]), await _saldo(db, b["id"], wh["id"])) == (0, 95)
     # (2) varian belum ada, dua regrade serentak → tepat SATU varian baru, kedua roll di dalamnya
     ind2 = await _induk(klien, kepala_admin, [_warna("Hijau")])
-    a2 = ind2["variants"][f"{ind2['sku_prefix']}-001"]
+    a2 = ind2["variants"][f"{ind2['sku_prefix']}-001-A"]
     s1, s2 = await _roll(db, a2["id"], gudang=wh), await _roll(db, a2["id"], gudang=wh, panjang=30)
     hasil = await asyncio.gather(*[grade_service.set_roll_grade(x["id"], "B", source="qc_inspection", reason=ALASAN,
                                                                 actor=AKTOR_UJI) for x in (s1, s2)])
@@ -224,13 +224,13 @@ async def test_varian_ada_dipakai_dan_dua_regrade_serentak_satu_varian(klien, ke
 async def test_B_ke_A_kembali_ke_varian_dan_lot_asal(klien, kepala_admin, db, master):
     ind = await _induk(klien, kepala_admin, [_warna("Kuning")])
     art = ind["sku_prefix"]
-    a = ind["variants"][f"{art}-001"]
+    a = ind["variants"][f"{art}-001-A"]
     roll = await _roll(db, a["id"])
     lot_asal = roll["lot_id"]
     assert (await _override(klien, kepala_admin, roll, "B")).status_code == 200
     r = await _override(klien, kepala_admin, roll, "A")
     assert r.status_code == 200, r.text
-    assert r.json()["varian"]["kode_baru"] == f"{art}-001" and not r.json()["varian"]["label_perlu_cetak_ulang"]
+    assert r.json()["varian"]["kode_baru"] == f"{art}-001-A" and not r.json()["varian"]["label_perlu_cetak_ulang"]
     rr = await _r(db, roll["id"])
     assert (rr["product_id"], rr["grade"], rr["lot_id"]) == (a["id"], "A", lot_asal)
     assert "label_cetak_ulang" not in rr, "label yang tertempel = kode sekarang → tanda padam"
@@ -238,7 +238,7 @@ async def test_B_ke_A_kembali_ke_varian_dan_lot_asal(klien, kepala_admin, db, ma
     assert len(movs) == 4 and round(sum(m["quantity"] for m in movs if m["product_id"] == a["id"]), 4) == 0
     assert await _buku_vs_roll(db, a["id"]) == (55, 55)
     t = await db.rfid_tags.find_one({"id": rr["rfid_tag_id"]}, {"_id": 0})
-    assert t["sku"] == f"{art}-001"
+    assert t["sku"] == f"{art}-001-A"
 
 
 async def test_turun_ke_bs_pindah_ke_varian_bs(klien, kepala_admin, db, master):
@@ -246,7 +246,7 @@ async def test_turun_ke_bs_pindah_ke_varian_bs(klien, kepala_admin, db, master):
     from services import bs_regrade
     ind = await _induk(klien, kepala_admin, [_warna("Coklat")])
     art = ind["sku_prefix"]
-    roll = await _roll(db, ind["variants"][f"{art}-001"]["id"], harga=20000.0)
+    roll = await _roll(db, ind["variants"][f"{art}-001-A"]["id"], harga=20000.0)
     kunci = _id("k")
     h = await bs_regrade.turunkan_ke_bs(roll_ids=[roll["id"]], hasil="roll", alasan="Belang parah di tengah roll",
                                         actor=AKTOR_UJI, kunci=kunci)
@@ -264,7 +264,7 @@ async def test_turun_ke_bs_pindah_ke_varian_bs(klien, kepala_admin, db, master):
 async def test_roll_tercadang_ditolak_tanpa_tulisan(klien, kepala_admin, db, master):
     ind = await _induk(klien, kepala_admin, [_warna("Ungu")])
     art = ind["sku_prefix"]
-    a = ind["variants"][f"{art}-001"]
+    a = ind["variants"][f"{art}-001-A"]
     for isian in ({"status": "reserved", "reserved_ref": {"type": "sales_order", "id": "so_k7_x"}},
                   {"length_reserved": 10.0, "length_reservations": [{"qty": 10.0, "ref": {"type": "sales_order",
                                                                                           "id": "so_k7_y"}}]}):
@@ -281,7 +281,7 @@ async def test_varian_target_nonaktif_ditolak(klien, kepala_admin, db, master):
     ind = await _induk(klien, kepala_admin, [_warna("Abu"), _grade("A", "B")])
     art = ind["sku_prefix"]
     await db.products.update_one({"sku": f"{art}-001-B"}, {"$set": {"status": "inactive"}})
-    roll = await _roll(db, ind["variants"][f"{art}-001"]["id"])
+    roll = await _roll(db, ind["variants"][f"{art}-001-A"]["id"])
     r = await _override(klien, kepala_admin, roll, "B")
     assert r.status_code == 409 and r.json()["detail"]["code"] == "VARIAN_GRADE_NONAKTIF", r.text
     assert (await _r(db, roll["id"]))["grade"] == "A"
@@ -298,7 +298,7 @@ async def test_varian_target_nonaktif_ditolak(klien, kepala_admin, db, master):
 async def test_ubah_data_grade_pindah_varian(klien, kepala_admin, db, master):
     ind = await _induk(klien, kepala_admin, [_warna("Hitam")])
     art = ind["sku_prefix"]
-    roll = await _roll(db, ind["variants"][f"{art}-001"]["id"])
+    roll = await _roll(db, ind["variants"][f"{art}-001-A"]["id"])
     r = await klien.post(f"/api/inventory/rolls/{roll['id']}/correct", headers=kepala_admin, json={
         "changes": {"grade": "B", "note": "dicek ulang"}, "reason": ALASAN,
         "expected": {"length_remaining": 55, "lot": "LOT 7", "grade": "A", "bin_id": roll.get("bin_id")}})
@@ -321,7 +321,7 @@ async def test_qc_kedatangan_pindah_saat_keputusan(klien, kepala_admin, db, mast
     from services import grade_service, qc_service
     ind = await _induk(klien, kepala_admin, [_warna("Putih")])
     art = ind["sku_prefix"]
-    a = ind["variants"][f"{art}-001"]
+    a = ind["variants"][f"{art}-001-A"]
     wh = await _gudang(db)
     tid = _id("tsk")
     task = {"id": tid, "flow_type": "inbound", "source_type": "makloon_order", "status": "qc_pending",
@@ -354,7 +354,8 @@ async def test_produk_tanpa_sumbu_grade_perilaku_lama(klien, kepala_admin, db, m
     # produk khusus & BS kiloan: kode tidak membawa grade
     assert gvs.grade_dalam_kode({"sku": "MTO-K7-0001", "template_id": "x"}, {"id": "x", "axes": [_grade("A")]}) is None
     assert gvs.grade_dalam_kode({"sku": "ST-KT26000001-L-KSA-001-B", "bs_kiloan": True}) is None
-    assert gvs.grade_dalam_kode({"sku": "ST-KT26000001-L-KSA-001"}) == "A"
+    assert gvs.grade_dalam_kode({"sku": "ST-KT26000001-L-KSA-001"}) == "A"     # kode lama tanpa akhiran (sebelum P-14)
+    assert gvs.grade_dalam_kode({"sku": "ST-KT26000001-L-KSA-001-A"}) == "A"
     assert gvs.grade_dalam_kode({"sku": "ST-KT26000001-L-KSA-001-BS"}) == "BS"
 
 
@@ -412,7 +413,7 @@ async def test_idempoten_dan_lanjut_sesudah_terhenti(klien, kepala_admin, db, ma
     from services import roll_service
     ind = await _induk(klien, kepala_admin, [_warna("Jingga")])
     art = ind["sku_prefix"]
-    roll = await _roll(db, ind["variants"][f"{art}-001"]["id"])
+    roll = await _roll(db, ind["variants"][f"{art}-001-A"]["id"])
     # grade sama → tanpa pergerakan
     await grade_service.set_roll_grade(roll["id"], "B", source="qc_inspection", reason=ALASAN, actor=AKTOR_UJI)
     h = await grade_service.set_roll_grade(roll["id"], "B", source="qc_inspection", reason=ALASAN, actor=AKTOR_UJI)
@@ -431,7 +432,7 @@ async def test_idempoten_dan_lanjut_sesudah_terhenti(klien, kepala_admin, db, ma
         await grade_service.set_roll_grade(roll["id"], "A", source="qc_inspection", reason=ALASAN, actor=AKTOR_UJI)
     assert getattr(exc.value, "status_code", 0) == 500 and exc.value.detail["code"] == "VARIAN_GRADE_TERTUNDA"
     rr = await _r(db, roll["id"])
-    a = ind["variants"][f"{art}-001"]
+    a = ind["variants"][f"{art}-001-A"]
     assert (rr["grade"], rr["product_id"]) == ("A", a["id"]) and rr.get("ganti_varian_op"), "grade+produk atomik"
     hasil = await gvs.pindah_varian_grade(roll["id"], actor=AKTOR_UJI)
     assert hasil is None
@@ -460,7 +461,7 @@ async def test_label_grade_lewat_kode(klien, kepala_admin, db, master):
     assert tpl.TEMPLATE_VERSION >= 6
     ind = await _induk(klien, kepala_admin, [_warna("Merah Bata")])
     art = ind["sku_prefix"]
-    roll = await _roll(db, ind["variants"][f"{art}-001"]["id"])
+    roll = await _roll(db, ind["variants"][f"{art}-001-A"]["id"])
     # grade A: tidak pernah ada teks grade
     snap, lay, teks, qr = await _label(await _r(db, roll["id"]))
     assert not any("Grade" in t for t in teks + qr), (teks, qr)
@@ -472,7 +473,7 @@ async def test_label_grade_lewat_kode(klien, kepala_admin, db, master):
     assert snap["grade_kode"] == "B" and not any("Grade" in t for t in teks + qr), (teks, qr)
     assert any(t.endswith(f"{art}-001-B") for t in teks), teks
     # roll grade B di varian A (mis. menunggu QC) → kode membawa grade LAIN → grade tetap ditulis (label tidak menipu)
-    r2 = await _roll(db, ind["variants"][f"{art}-001"]["id"], status="quarantine", qc_task_id="tsk_k7_lbl")
+    r2 = await _roll(db, ind["variants"][f"{art}-001-A"]["id"], status="quarantine", qc_task_id="tsk_k7_lbl")
     await db.inventory_rolls.update_one({"id": r2["id"]}, {"$set": {"grade": "B"}})
     _, _, teks, qr = await _label(await _r(db, r2["id"]))
     assert "Grade B" in teks and any(t.endswith("Grade B") for t in qr), (teks, qr)
@@ -500,7 +501,7 @@ async def test_laporan_mutasi_total_gudang_tetap(klien, kepala_admin, db, master
     sendiri, Σ satu gudang = 0); saldo per produk tetap cocok (selisih buku 0); saringan arah masuk/keluar tidak memuatnya."""
     ind = await _induk(klien, kepala_admin, [_warna("Salem")])
     art = ind["sku_prefix"]
-    a = ind["variants"][f"{art}-001"]
+    a = ind["variants"][f"{art}-001-A"]
     wh = await _gudang(db)
     roll = await _roll(db, a["id"], gudang=wh)
     await _roll(db, a["id"], gudang=wh, panjang=30)
@@ -520,7 +521,7 @@ async def test_laporan_mutasi_total_gudang_tetap(klien, kepala_admin, db, master
     rows = await ringkas()
     assert total(rows) == sebelum, (total(rows), sebelum)                  # total gudang tidak berubah
     per = {x["sku"]: x for x in rows}
-    ra, rb = per[f"{art}-001"], per[f"{art}-001-B"]
+    ra, rb = per[f"{art}-001-A"], per[f"{art}-001-B"]
     assert (ra["masuk"], ra["keluar"], ra["ganti_varian"], ra["saldo_akhir"]) == (85, 0, -55, 30), ra
     assert (rb["masuk"], rb["keluar"], rb["ganti_varian"], rb["saldo_akhir"]) == (0, 0, 55, 55), rb
     assert ra["selisih_buku"] == 0 and rb["selisih_buku"] == 0
@@ -528,7 +529,7 @@ async def test_laporan_mutasi_total_gudang_tetap(klien, kepala_admin, db, master
     r = await klien.get(ROWS, headers=kepala_admin, params={"warehouse_id": wh["id"], "jenis": "ganti_varian_grade"})
     gv = r.json()["rows"]
     assert len(gv) == 2 and all(x["ganti_varian"] for x in gv) and len({x["dokumen"] for x in gv}) == 1, gv
-    assert all(x["dari"].startswith(f"{art}-001") and x["ke"].startswith(f"{art}-001-B") for x in gv), gv
+    assert all(x["dari"].startswith(f"{art}-001-A") and x["ke"].startswith(f"{art}-001-B") for x in gv), gv
     for arah in ("masuk", "keluar"):
         r = await klien.get(ROWS, headers=kepala_admin, params={"warehouse_id": wh["id"], "arah": arah})
         assert not any(x["movement_type"] == "ganti_varian_grade" for x in r.json()["rows"]), arah
@@ -548,16 +549,16 @@ async def test_jalur_retur_lepas_karantina_pindah_varian(klien, kepala_admin, db
     await db.sales_returns.insert_one({"id": sr, "number": f"RJ/K7/{sr[-6:]}", "entity_id": KSC,
                                        "status": "refund_settled", "order_id": "", "items": [], "attachments": [],
                                        "created_at": now_iso()})
-    roll = await _roll(db, ind["variants"][f"{art}-001"]["id"], status="quarantine", origin_type="return",
+    roll = await _roll(db, ind["variants"][f"{art}-001-A"]["id"], status="quarantine", origin_type="return",
                        return_id=sr, qc_status="pending_release")
-    buang = await _roll(db, ind["variants"][f"{art}-001"]["id"], status="quarantine", origin_type="return",
+    buang = await _roll(db, ind["variants"][f"{art}-001-A"]["id"], status="quarantine", origin_type="return",
                         return_id=sr, qc_status="pending_release")
     r = await klien.post(f"/api/sales-returns/{sr}/quarantine/release", headers=kepala_admin,
                          json={"decisions": [{"roll_id": roll["id"], "action": "release", "grade": "B"},
                                              {"roll_id": buang["id"], "action": "scrap", "grade": "B"}]})
     assert r.status_code == 200, r.text
     x = await _r(db, buang["id"])   # di-scrap (rusak, dihapus-buku) → tidak dipindah
-    assert (x["status"], x["product_id"]) == ("damaged", ind["variants"][f"{art}-001"]["id"]) and await _gvg(db, x["id"]) == []
+    assert (x["status"], x["product_id"]) == ("damaged", ind["variants"][f"{art}-001-A"]["id"]) and await _gvg(db, x["id"]) == []
     rr = await _r(db, roll["id"])
     b = await db.products.find_one({"sku": f"{art}-001-B"}, {"_id": 0})
     assert (rr["status"], rr["grade"], rr["product_id"]) == ("available", "B", b["id"]), rr
@@ -565,7 +566,7 @@ async def test_jalur_retur_lepas_karantina_pindah_varian(klien, kepala_admin, db
 
 
 async def test_roll_lahir_ber_grade_bmm_pindah_varian(klien, kepala_admin, db, master):
-    """Barang Masuk Manual: baris grade BS pada `…-001` → roll lahir BS lalu pindah ke `…-001-BS` sesudah posting."""
+    """Barang Masuk Manual: baris grade BS pada `…-001-A` → roll lahir BS lalu pindah ke `…-001-BS` sesudah posting."""
     r = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [{
         "key": "inventory.mode_adaptasi", "value": True, "scope_type": "entity", "scope_id": KSC,
         "reason": "uji KODE7 roll lahir ber-grade"}]})
@@ -575,7 +576,7 @@ async def test_roll_lahir_ber_grade_bmm_pindah_varian(klien, kepala_admin, db, m
         art = ind["sku_prefix"]
         wh = await _gudang(db)
         body = {"warehouse_id": wh["id"], "supplier_name": "CV Pemasok Uji", "supplier_dn_number": "SJ-K7",
-                "note": "uji KODE7", "lines": [{"product_id": ind["variants"][f"{art}-001"]["id"], "lot": "LOT 7",
+                "note": "uji KODE7", "lines": [{"product_id": ind["variants"][f"{art}-001-A"]["id"], "lot": "LOT 7",
                                                 "grade": "BS", "unit": "meter", "lengths": [20, 15]}]}
         r = await klien.post("/api/inventory/manual-receipts", headers=kepala_admin, json=body)
         assert r.status_code == 200, r.text
@@ -674,5 +675,5 @@ async def test_label_asal_lewat_kode(klien, kepala_admin, db, master):
     assert lama["origin"]["text"] == "LOKAL", lama                      # kode lama (tanpa segmen asal) → tetap
     # ujung ke ujung: roll varian berkode baru (induk asal lokal) → snapshot tetap menyimpan asal, label tidak mencetaknya
     ind = await _induk(klien, kepala_admin, [_warna("Lumut")])
-    snap, lay, teks, _ = await _label(await _roll(db, ind["variants"][f"{ind['sku_prefix']}-001"]["id"]))
+    snap, lay, teks, _ = await _label(await _roll(db, ind["variants"][f"{ind['sku_prefix']}-001-A"]["id"]))
     assert snap["origin_text"] == "LOKAL" and "LOKAL" not in teks, teks

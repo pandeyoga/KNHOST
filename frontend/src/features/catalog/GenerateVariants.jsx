@@ -19,8 +19,8 @@ export const GenerateVariants = ({ template, onClose, onDone }) => {
   const skuOf = (r) => `${template.sku_prefix}-${Object.values(r).map(o => o.code).join("-")}`;
   const existing = new Set((template.variants || []).map(v => String(v.sku || "").toUpperCase()));
   // KODE (22 Des) — induk berkode baru: SKU tidak disusun dari kode pilihan; kombinasi yang sudah ada dikenali dari
-  // pilihannya (sama dengan server), dan pratinjau memakai penyusun kode (nomor warna urut per artikel, grade A tanpa
-  // akhiran): KF-WV26000001-L-ABC-001, -002, -002-B.
+  // pilihannya (sama dengan server), dan pratinjau memakai penyusun kode (nomor warna urut per artikel, akhiran grade
+  // selalu ada termasuk A — P-14, 24 Des): KF-WV26000001-L-ABC-001-A, -002-A, -002-B.
   const baru = isIndukKodeBaru(template);
   const opsiOf = (r) => Object.fromEntries(Object.entries(r).map(([k, o]) => [k, o.code]));
   const adaOpsi = new Map((template.variants || []).map(v => [kunciPilihan(v.variant_options), v.sku]));
@@ -41,7 +41,7 @@ export const GenerateVariants = ({ template, onClose, onDone }) => {
       <div className="flex flex-wrap items-end justify-between gap-3"><label className="space-y-1 text-xs font-semibold">Harga dasar per SKU<DecimalInput data-testid="generate-price" className="field" min={0} value={price} onChange={setPrice} /></label>
         <p data-testid="generate-count" className="font-semibold">{count > 200 ? `${count} kombinasi` : `${newCount} kombinasi baru`}{existingCount > 0 && <span data-testid="generate-existing-count" className="ml-1 text-xs font-normal text-gray-500">· {existingCount} sudah ada</span>}</p></div>
       {count > 200 && <p data-testid="generate-limit" className="text-sm text-red-700">Maksimal 200 kombinasi per proses. Persempit pilihan.</p>}
-      {baru && <p data-testid="generate-kode-note" className="text-xs text-gray-500">Kode varian dibuat otomatis dari kode artikel <span className="font-mono">{template.sku_prefix}</span>: tiap warna mendapat nomor urut (…-001, …-002), grade A tanpa akhiran, grade lain memakai labelnya (…-001-B). Nomor pasti saat disimpan.</p>}
+      {baru && <p data-testid="generate-kode-note" className="text-xs text-gray-500">Kode varian dibuat otomatis dari kode artikel <span className="font-mono">{template.sku_prefix}</span>: tiap warna mendapat nomor urut (…-001, …-002), lalu akhiran grade (…-001-A, …-001-B). Nomor pasti saat disimpan.</p>}
       {count > 0 && count <= 200 && <div className="max-h-56 overflow-y-auto border-y"><div className="divide-y">{rows.map((r, i) => { const dup = isExisting(r); return <div data-testid={`generate-preview-${i}`} data-existing={dup ? "1" : undefined} key={i} className={`flex flex-wrap justify-between gap-2 py-2 text-xs ${dup ? "text-gray-400" : ""}`}><span>{Object.values(r).map(o => o.label).join(" · ")}{dup && <span className="ml-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-500">sudah ada</span>}</span><span data-testid={`generate-preview-sku-${i}`} className="font-mono text-gray-500">{kodeBaris ? kodeBaris[i] : skuOf(r)}</span></div>; })}</div></div>}
       <footer className="flex justify-end gap-2"><button data-testid="generate-cancel" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button><button data-testid="generate-submit" className="primary-button" disabled={busy || !count || count > 200 || newCount === 0} onClick={run}><Layers3 size={14} />{submitLabel}</button></footer>
     </div>

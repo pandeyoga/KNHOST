@@ -185,7 +185,7 @@ def test_md02_yarn_create_ok(admin, yarn_products, induk_benang):
     assert r.status_code == 200, r.text
     prod = r.json()
     yarn_products.append(prod["id"])
-    assert prod.get("sku") == f"{induk_benang['sku_prefix']}-001", prod.get("sku")   # kode otomatis dari induk
+    assert prod.get("sku") == f"{induk_benang['sku_prefix']}-001-A", prod.get("sku")   # kode otomatis dari induk (P-14)
     assert prod.get("yarn_material") == "katun"
     assert prod.get("yarn_twist") == "Z"
 

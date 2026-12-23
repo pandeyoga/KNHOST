@@ -342,7 +342,8 @@ def kode_baru(sku: Any) -> bool:
 
 
 def ekor_kode(sku: Any) -> str:
-    """Ekor kode varian format baru yang membawa nomor warna + grade ("-002-B"; grade A: "-002"); kode lain → ""."""
+    """Ekor kode varian format baru yang membawa nomor warna + grade ("-002-B", "-002-A"; kode lama grade A tanpa
+    akhiran: "-002"); kode lain → ""."""
     from services.kode_produk_service import urai_kode
     d = urai_kode(_c(sku).upper())
     if not (d and d["warna"]):

@@ -828,8 +828,9 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
                 perk = kode
             else:
                 kode = None
-                g = "" if v["grade"] == GRADE_A else f"-{v['grade']}"
-                perk = f"{prefix}-{nomor.get(kv[1], 0):03d}{g}"
+                # P-14 (24 Des) — kode varian baru selalu berakhiran grade, termasuk A (`…-001-A`), sama dengan
+                # penyusun kode `kode_produk_service.kode_varian` yang dipakai saat varian dibuat.
+                perk = f"{prefix}-{nomor.get(kv[1], 0):03d}-{v['grade'] or GRADE_A}"
             out_var.append({"warna": v["warna"], "grade": v["grade"], "status": v["status"],
                             "product_id": v["prod"]["id"] if v["prod"] else None, "kode": kode, "kode_perkiraan": perk,
                             "roll": sum(b["isi"]["roll"] for b in vr),
@@ -1181,7 +1182,7 @@ async def _pastikan_varian(tpl: Dict[str, Any], perlu: List[Tuple[str, str, str]
         cur = await db.product_templates.find_one({"id": tid}, {"_id": 0}) or {}
         gx = _sumbu(cur, "grade")
         if gx is None and g == GRADE_A:
-            continue   # induk tanpa sumbu grade: varian warna saja = grade A (tanpa akhiran kode)
+            continue   # induk tanpa sumbu grade: varian warna saja = grade A (kode tetap berakhiran -A, P-14)
         if not _opsi_grade(gx, g):
             await gvs._pastikan_sumbu_grade(tid, g, nama)   # jalur KODE Task 7 (sumbu/pilihan grade di kunci induk)
     cur = await db.product_templates.find_one({"id": tid}, {"_id": 0}) or {}

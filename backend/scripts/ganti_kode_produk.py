@@ -1,4 +1,4 @@
-"""KODE Task 4 — ganti kode produk LAMA ke format baru `KF-WV26000001-L-ABC-002` di tempat (product_id tetap).
+"""KODE Task 4 — ganti kode produk LAMA ke format baru `KF-WV26000001-L-ABC-002-A` di tempat (product_id tetap).
 
 Dua mode (logika: `services/kode_migrasi_service.py`; spec `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md`
 §5.6). Database dipilih seperti skrip backend lain: env `MONGO_URL` + `DB_NAME` (bawaan dari `backend/.env`; nilai env
