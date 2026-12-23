@@ -27,6 +27,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   diminta persetujuan orang kedua. PT tanpa batas tidak berubah.
 - 24 Des: data uang yang terlanjur salah (uang muka macet, saldo kredit minus) tidak diperbaiki otomatis. Skrip pemeriksanya dibuat di G7-T
   dan hanya melihat dulu, tidak menulis tanpa perintah.
+- 24 Des: rincian pesanan, retur, dan kartu stok sekarang dibuka sebagai jendela, bukan panel di samping. Form panjang di HP tetap layar
+  penuh. Tanya KN dan tombol muat ulang keluar dari bilah atas; pilihan gudang masuk ke tombol PT. Tab HP disusun dari izin.
+- 24 Des: daftar retur menampilkan perkiraan nilai bertanda ± sebelum nota kredit terbit.
 
 ## Temuan di luar unit
 
