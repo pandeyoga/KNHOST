@@ -147,8 +147,7 @@ export function DigestPreview({ data, role, onRole, loading }) {
           {(data.groups || []).length === 0 ? (
             <div className="rounded-lg border border-[#EFF0F2] bg-[#FCFCFD] px-3 py-6 text-center text-[11.5px] text-[#8E8E93]"
                  data-testid="digest-preview-empty">
-              Belum ada alert hari ini untuk peran ini — ringkasan tidak akan dikirim
-              (job melewati penerima tanpa alert).
+              Belum ada pemberitahuan baru sejak ringkasan terakhir untuk peran ini, jadi ringkasan tidak dikirim.
             </div>
           ) : (
             <>

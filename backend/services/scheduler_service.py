@@ -195,7 +195,7 @@ JOBS: List[Dict[str, Any]] = [
      "kind": "interval", "interval_minutes": 15, "fn": _mkt.job_content_reminder,
      "link": "mkt-calendar"},
     {"id": "daily_digest", "label": "Ringkasan Harian (WhatsApp)",
-     "description": "Gabungkan seluruh alert hari ini menjadi SATU pesan ringkas per penerima — mencegah staf kebanjiran notifikasi.",
+     "description": "Gabungkan seluruh alert sejak ringkasan terakhir menjadi SATU pesan ringkas per penerima — mencegah staf kebanjiran notifikasi.",
      "kind": "daily", "hour": 8, "minute": 30, "fn": digest.job_daily_digest,
      "link": ""},
     # ── PS-21 (quick win operasional) ─────────────────────────────────────
