@@ -91,6 +91,7 @@ ATURAN: Dict[str, Callable[[Dict[str, Any]], Awaitable[Klausa]]] = {
     "doc_amendments": _atas(pesanan=("doc_id",), akun=("proposed_by_id",)),
     "sales_targets": _atas(akun=("sales_id",)),
     "design_requests": _atas(akun=("assigned_to",)),
+    "ekatalog": _atas(akun=("sales_id",)),   # G8-A
 }
 
 #: Koleksi yang DAFTAR LAYARNYA terbuka untuk semua yang berizin di PT itu (belum ada keputusan pemilik yang menutup).

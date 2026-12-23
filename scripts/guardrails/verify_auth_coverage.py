@@ -72,6 +72,11 @@ PUBLIC_ALLOWLIST = {
     "POST /auth/logout",            # idempotent: hapus sesi milik token yang dibawa; tak bisa disalahgunakan.
     "POST /hr/attendance/ingest",   # agen jembatan on-prem ZKTeco — auth via device_token (bukan sesi), cek eksplisit.
     "GET /verify/{code}",           # e-sign verifikasi publik (QR/halaman /verify-document) — by design tanpa login; hanya baca status by kode acak.
+    # G8-A — e-katalog untuk pelanggan (tanpa akun, tautan bertoken acak): hanya membaca potret isi yang disusun untuk umum
+    # (`services/ekatalog_barang.susun`), berbatas laju, tidak diindeks; uji isi jawaban `tests_mem/test_GB_G8A_publik.py`.
+    "GET /katalog/{token}",
+    "GET /katalog/{token}/foto/{kunci}",
+    "POST /katalog/{token}/jejak",  # jejak dibuka: penanda acak pengunjung + kunci barang katalog itu saja.
     # PR-T8 — jalur ABSOLUT (bukan dekorator router): `server.py` `@app.get("/api/")` = tanda hidup API, tanpa data.
     # Pemindai statik ini hanya membaca routers/*.py sehingga entri ini tidak memengaruhinya; dibaca penjaga matriks
     # berjalan (`backend/tests_mem/sapuan_izin.py`, M0).

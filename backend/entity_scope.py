@@ -172,6 +172,7 @@ SCOPED_COLLECTIONS = {
     "fleet_vehicles",         # Armada internal (master kendaraan per badan usaha)
     "tax_pph_records",
     "tax_period_locks",               # PK-40 — kunci masa pajak per PT (dilaporkan / dibuka lagi)
+    "ekatalog", "ekatalog_kunjungan",   # G8-A — e-katalog untuk pelanggan dan jejak dibukanya, milik satu PT
     "todo_tasks", "todo_templates",   # G4-E (N5-1) — tugas manual & templat berulang milik satu PT
     "recurring_templates",            # G6-A (VB-3) — templat tagihan & jurnal berulang milik satu PT
     "tax_remittances",                # G1-B (TAX-S) — setor pajak (PPN, PPh 23, PPh 4(2)) milik satu PT

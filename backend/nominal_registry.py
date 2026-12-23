@@ -442,6 +442,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
                                "stats", "orders", "recent_orders")},
     "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
     "penjualan_saya": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN_SAYA, "pola": True, "teks": True},
+    "ekatalog": {"kelompok": ("harga_jual",), "kunci": frozenset({"harga"}), "pola": True, "teks": True},   # G8-A
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "perkiraan_hasil": {"kelompok": ("harga_pokok", "harga_beli"), "kunci": KUNCI_PERKIRAAN, "pola": False,
                         "teks": True},   # G5-D (O12-4)
@@ -566,6 +567,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/suppliers/[^/]+/card/penerimaan$", "kartu_penerimaan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/penjualan-saya(/|$)", "penjualan_saya"),   # G4-E (N2-b)
+    (r"^/api/ekatalog(/|$)", "ekatalog"),               # G8-A — e-katalog, sisi sales
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/makloon-perkiraan(/|$)", "perkiraan_hasil"),   # G5-D (O12-4) — HPP perkiraan hasil jadi
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),

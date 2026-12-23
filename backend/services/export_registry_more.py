@@ -410,3 +410,14 @@ MORE += [
       extra=[C("journal_date", "Tanggal jurnal", "date", path="payload.date"),
              C("description", "Keterangan", path="payload.description")]),
 ]
+
+# G8-A — daftar e-katalog (Pelanggan › E-katalog). Token/tautan dan isi untuk umum sengaja tidak ada di sini.
+MORE += [
+    S("ekatalog", "E-katalog Pelanggan", "Penjualan", "ekatalog", ("ekatalog", "view"),
+      "judul:Judul|customer_name:Pelanggan|sales_name:Sales|dengan_harga:Dengan harga:b|jumlah_artikel:Artikel:n",
+      extra=[C("dibuka_kali", "Dibuka (kali)", "number", path="dibuka.kali"),
+             C("dibuka_terakhir", "Terakhir dibuka", "datetime", path="dibuka.terakhir"),
+             C("created_at", "Dibuat", "datetime"), C("berlaku_sampai", "Berlaku sampai", "datetime"),
+             C("dicabut_at", "Dicabut", "datetime"), C("entity_id", "ID badan usaha")],
+      search_fields=["judul", "customer_name", "sales_name"], owner_scope="ekatalog"),
+]
