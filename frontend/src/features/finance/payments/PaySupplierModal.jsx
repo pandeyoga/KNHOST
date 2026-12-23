@@ -154,11 +154,15 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
   useEffect(() => {
     if (type !== "vendor_bill" || !id) return undefined;
     let aktif = true;
-    axios.get(`${API}/supplier-prepayments/tersedia`, { params: { bill_id: id, amount: 0 } })
+    // G1-I (X1-08) — ikut tanggal bayar: uang muka yang baru dibayar sesudah tanggal itu belum bisa dipotongkan.
+    axios.get(`${API}/supplier-prepayments/tersedia`, { params: { bill_id: id, amount: 0, tanggal: paidAt } })
       .then((r) => { if (aktif && r?.data && typeof r.data.tersedia === "number") setUm(r.data); })
       .catch(() => {});   // tanpa izin / gagal: bagian potongan tidak tampil, server tetap memutus usulannya
     return () => { aktif = false; };
-  }, [type, id]);
+  }, [type, id, paidAt]);
+  // Tanggal bayar diganti → potongan diusulkan ulang untuk tanggal itu (kas bawaan ikut, isian kas sendiri tidak).
+  const kasUsulan = useRef(null);
+  const gantiTanggal = (v) => { setPaidAt(v); if (um) { setPotongan(""); setAlasanPotongan(""); } };
 
   const sum = useMemo(() => docSummary(type, doc), [type, doc]);
   useEffect(() => {
@@ -171,10 +175,16 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
   // G5-B — sesudah nominal bawaan: potongan uang muka diusulkan, kas bawaan = sisa − potongan.
   useEffect(() => {
     if (!sum || !um || potongan !== "") return;
-    const kas = fromLine ? Number(preset?.amount) || 0 : 0;
+    // Kas yang diketik sendiri dipertahankan (kas bawaan = sisa hutang, atau usulan kas sebelumnya).
+    const kasSendiri = !fromLine && kasUsulan.current !== null && amount !== kasUsulan.current;
+    const kas = fromLine ? Number(preset?.amount) || 0 : kasSendiri ? parseDecimal(amount) || 0 : 0;
     const awal = um.aktif ? Math.round(Math.min(um.tersedia, Math.max(0, sum.outstanding - kas)) * 100) / 100 : 0;
     setPotongan(String(awal));
-    if (!fromLine && awal > 0) setAmount(String(Math.round((sum.outstanding - awal) * 100) / 100));
+    if (!fromLine && !kasSendiri) {
+      const kasBaru = String(Math.round((sum.outstanding - awal) * 100) / 100);
+      kasUsulan.current = kasBaru;
+      if (awal > 0 || amount !== "") setAmount(kasBaru);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sum, um]);
   const payMethods = usePaymentMethods("keluar", sum?.entityId);
@@ -284,6 +294,12 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
                 uang yang keluar hanya nilai bersihnya.
               </p>
             )}
+            {(um?.belum_berlaku || []).length > 0 && (
+              <p className="notice-bar info text-fs-12" data-testid="pay-supplier-advance-nanti">
+                Uang muka {um.belum_berlaku.map((x) => `${x.nomor} (dibayar ${formatDate(x.tanggal)})`).join(", ")} belum ada pada
+                tanggal bayar ini, jadi belum dipotongkan.
+              </p>
+            )}
             {um && (um.tersedia > 0 || pot > 0) && (
               <div className="rounded-md bg-kn-action-soft px-2 py-1.5 text-fs-12" data-testid="pay-supplier-advance">
                 <p className="flex items-start gap-1">
@@ -323,7 +339,7 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
               </div>
               <div>
                 <label className="field-label">Tanggal bayar</label>
-                <KNDatePicker data-testid="pay-supplier-date" value={paidAt} onChange={setPaidAt} clearable={false} disabled={fromLine} />
+                <KNDatePicker data-testid="pay-supplier-date" value={paidAt} onChange={gantiTanggal} clearable={false} disabled={fromLine} />
               </div>
               <div>
                 <label className="field-label">Cara bayar</label>

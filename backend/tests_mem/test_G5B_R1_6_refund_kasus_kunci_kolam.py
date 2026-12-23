@@ -97,6 +97,7 @@ async def test_G5B_R1_6_U2_potongan_di_sela_refund_refund_ditolak_tanpa_uang_ber
     from services import ap_payment_service as aps
     from services import finance_case_actions as fca
     from services import supplier_advance_service as sas
+    from services.book_date import tanggal_buku   # G1-I (X1-08): bayar tidak mendahului uang muka (tanggal WIB)
     await _sup(db, "sup_r16b")
     _, r = await _kasus(klien, kepala_admin, "sup_r16b", "uang_muka_supplier", 500_000)
     assert r.status_code == 200, r.text
@@ -109,7 +110,7 @@ async def test_G5B_R1_6_U2_potongan_di_sela_refund_refund_ditolak_tanpa_uang_ber
         if action == "terima_refund_supplier" and "potong" not in sela:
             sela["potong"] = await aps.pay_payable(kind="vendor_bill", target_id="vb_r16b",
                                                    actor={"id": "u_r16", "name": "Uji R16"}, amount=0,
-                                                   paid_at=now_iso()[:10], bank_account_id="",
+                                                   paid_at=tanggal_buku(), bank_account_id="",
                                                    idempotency_key="r16b-potong")
         return rencana
     monkeypatch.setattr(fca, "precheck", bungkus)

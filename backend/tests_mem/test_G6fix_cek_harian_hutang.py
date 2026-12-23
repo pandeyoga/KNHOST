@@ -90,6 +90,7 @@ async def test_G6fix_I1_U1_retur_di_kontrabon_disetujui_belum_lunas_hijau(db, ap
 async def test_G6fix_I1_U2_alur_api_kontrabon_draf_lalu_lunas(db, klien, kepala_admin):
     """Probe P1b — kontrabon lewat API: buat, tambah potongan retur (draf), disetujui, dibayar kas 800.000 → lunas."""
     from services import contra_bon_service as cbs
+    from services.book_date import tanggal_buku   # G1-I (X1-08): bayar tidak mendahului hutangnya (tanggal WIB)
     await cbs.reasons()
     eid = await pt_uji("G6FXH2")
     h = {**kepala_admin, "X-Entity-Id": eid}
@@ -111,7 +112,7 @@ async def test_G6fix_I1_U2_alur_api_kontrabon_draf_lalu_lunas(db, klien, kepala_
     await db.contra_bons.update_one({"id": cb["id"]}, {"$set": {"status": "approved"}})   # FIXTURE persetujuan
     await _sama_dengan_g6a(eid, akun=800_000, pembantu=800_000)
     r = await klien.post(f"/api/contra-bons/{cb['id']}/pay", headers={**h, "Idempotency-Key": _id("k")},
-                         json={"amount": 800_000, "paid_at": now_iso()[:10], "bank_account_id": rek,
+                         json={"amount": 800_000, "paid_at": tanggal_buku(), "bank_account_id": rek,
                                "method": "transfer"})
     assert r.status_code == 200 and r.json()["status"] == "paid", r.text
     await _sama_dengan_g6a(eid, akun=0, pembantu=0)

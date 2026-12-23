@@ -74,11 +74,11 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
     const per = {};
     (bills || []).forEach((b) => { const lg = b.ap_ledger === "biaya" ? "biaya" : "usaha"; if (!per[lg]) per[lg] = b.bill_id; });
     Promise.all(Object.entries(per).map(([lg, bid]) => axios.get(`${API}/supplier-prepayments/tersedia`,
-      { params: { bill_id: bid, amount: 0 } }).then((r) => [lg, r.data])))
-      .then((pairs) => { if (alive) setPratinjau(Object.fromEntries(pairs)); })
+      { params: { bill_id: bid, amount: 0, tanggal: paidAt } }).then((r) => [lg, r.data])))
+      .then((pairs) => { if (alive) { setPratinjau(Object.fromEntries(pairs)); setPratinjauGagal(false); } })
       .catch(() => { if (alive) setPratinjauGagal(true); });
     return () => { alive = false; };
-  }, [bills]);
+  }, [bills, paidAt]);   // G1-I (X1-08) — uang muka yang dibayar sesudah tanggal bayar tidak ikut dipotong
   const cek0 = cekBayarBanyak(pending, parsed, { accountId, allPt });
   const rencana = rencanaPotonganBanyak(cek0.items, pratinjau);
   const cek = { ...cek0, blok: cek0.blok || (pratinjauGagal ? TEKS_PRATINJAU_GAGAL : "") };

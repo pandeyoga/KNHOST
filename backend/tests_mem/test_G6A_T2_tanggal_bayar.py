@@ -4,8 +4,8 @@ Tagihan biaya dijurnal pada TANGGAL TAGIHAN dan tanggal itu boleh maju (perbaika
 14 Januari yang dicatat & dibayar 30 November menghasilkan Dr Hutang Biaya 2-1120 di November sebelum Cr-nya ada (saldo
 debit hutang sampai Januari). Pilihan (dicatat di laporan): **tanggal bayar ≥ tanggal tagihan** — bukan "tanggal tagihan ≤
 hari ini", supaya tanggal tagihan maju yang sudah disetujui tetap bisa dicatat; yang ditolak hanya bayar yang mendahului
-hutangnya. Berlaku untuk tagihan biaya (`bill_type="expense"`), langsung maupun lewat kontrabon. Tagihan usaha tidak berubah
-(jurnalnya bertanggal saat diposting).
+hutangnya. Berlaku untuk tagihan biaya (`bill_type="expense"`), langsung maupun lewat kontrabon; sejak G1-I (X1-08) juga tagihan
+usaha dan jasa makloon, dinilai dari tanggal jurnal hutangnya (`services/tanggal_hutang.py`).
 
 Hitungan: tagihan Rp 700.000 bertanggal H+20 → bayar hari ini ditolak 409 (tanpa niat bayar/kas/jurnal); bayar bertanggal
 H+20 → Dr 2-1120 700.000 / Cr Bank 700.000 pada H+20.
@@ -101,8 +101,10 @@ async def test_G6A_T2_U3_kontrabon_berisi_tagihan_maju_ditolak(klien, db, siap):
     assert (await db.contra_bons.find_one({"id": cb["id"]}, {"_id": 0}))["status"] == "approved"
 
 
-async def test_G6A_T2_U4_tagihan_usaha_tidak_berubah(klien, db, siap):
-    """Tagihan pemasok produk (jurnal bertanggal saat diposting): bayar bertanggal kemarin tetap diterima."""
+async def test_G6A_T2_U4_tagihan_usaha_dinilai_dari_tanggal_dibukukan(klien, db, siap):
+    """G1-I (temuan X1-08) — dulu tagihan pemasok produk sengaja tidak dinilai (jurnalnya bertanggal saat diposting), jadi
+    bisa dibayar mundur sebelum hutangnya ada. Kini dinilai terhadap tanggal dibukukan, bukan tanggal tagihannya (H+3)."""
+    from services.book_date import tanggal_buku
     bid, sup = "vb_g6a_t2_usaha", "sup_g6a_t2_usaha"
     await db.suppliers.insert_one({"id": sup, "name": "Pemasok Produk T2", "entity_id": KSC, "status": "active"})
     await db.vendor_bills.insert_one({
@@ -110,6 +112,8 @@ async def test_G6A_T2_U4_tagihan_usaha_tidak_berubah(klien, db, siap):
         "supplier_name": "Pemasok Produk T2", "grand_total": 700000.0, "amount_paid": 0.0, "payments": [], "po_id": "",
         "bill_date": _hari(3), "posted_at": now_iso(), "created_at": now_iso()})
     r = await _bayar(klien, siap["h"], bid, _hari(-1))
+    assert r.status_code == 409 and "mendahului" in r.text, r.text
+    r = await _bayar(klien, siap["h"], bid, tanggal_buku())
     assert r.status_code == 200, r.text
 
 
