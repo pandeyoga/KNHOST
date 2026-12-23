@@ -327,7 +327,9 @@ async def vendor_bill_status_counts(request: Request, entity_id: str = None, led
     counts: Dict[str, int] = {row["_id"]: int(row["n"]) for row in agg if row.get("_id")}
     counts["all"] = sum(counts.values())
     # M-1 — hitungan tab "Menunggu Persetujuan" = daftarnya (`_saring_status`), termasuk selisih faktur menunggu.
-    counts["pending_approval"] = await db.vendor_bills.count_documents(_saring_status(query, "pending_approval"))
+    menunggu = await db.vendor_bills.count_documents(_saring_status(query, "pending_approval"))
+    if menunggu:   # status tanpa tagihan tidak ikut dikirim, sama dengan status lain
+        counts["pending_approval"] = menunggu
     return counts
 
 
