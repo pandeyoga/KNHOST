@@ -236,7 +236,11 @@ class FakeErp:
             if self.drop_results_response > 0:
                 self.drop_results_response -= 1
                 raise ErpUnavailable("respons hasil hilang (simulasi ACK hilang)")
-            return {"acks": acks}
+            # seperti ERP (`report_results`): status job + hitungan item sesudah hasil diterapkan
+            counts = {k: 0 for k in ("pending", "started", "confirmed", "failed", "unknown", "cancelled")}
+            for i in j["items"]:
+                counts[i["status"]] = counts.get(i["status"], 0) + 1
+            return {"acks": acks, "job_status": j["status"], "counts": counts}
 
     def _refresh(self, j: Dict[str, Any]) -> None:
         if all(i["status"] not in ("pending", "started") for i in j["items"]):

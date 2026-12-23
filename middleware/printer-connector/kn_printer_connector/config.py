@@ -38,6 +38,18 @@ class PrinterConfig:
     not_ready_release_s: float = 300.0
     # I3: mode none — label RFID berturut tanpa balasan APA PUN dari printer sebelum pengiriman dihentikan
     none_max_silent: int = 2
+    # 0.2.2 (B1) — jeda baca balasan per iterasi saat menunggu hasil label (mode hs) dan baca penutup sesudah selesai.
+    # Syarat selesai tidak berubah (pernah sibuk lalu siap DAN ^HV cocok); ini hanya seberapa cepat selesai terlihat.
+    # Perilaku lama: 0.4 / 0.3.
+    outcome_poll_s: float = 0.12
+    outcome_tail_s: float = 0.1
+    # 0.2.2 (B5) — label sebelumnya di job yang sama selesai dengan printer terlihat siap ≤ sekian dtk lalu → cek status
+    # di awal langkah dilewati (cek ~HS sebelum kirim di print_item TETAP). 0 = selalu cek (perilaku lama).
+    ready_reuse_s: float = 5.0
+    # 0.2.2 — telemetri "printer siap" yang terlihat saat menunggu label tidak dikirim di jalur kritis (ditunda ke
+    # telemetri berikut: saat label berikutnya mulai dicetak, atau saat job selesai/antrean kosong). Status tidak siap
+    # (jeda, kertas habis, dst.) tetap dikirim segera. false = kirim segera (perilaku lama).
+    telemetry_defer_ready: bool = True
 
     def masked_key(self) -> str:
         return ("…" + self.device_key[-4:]) if self.device_key else "(kosong)"
@@ -53,6 +65,21 @@ class ConnectorConfig:
     log_level: str = "INFO"
     poll_interval_s: Optional[float] = None    # None = ikut kebijakan ERP
     telemetry_interval_s: Optional[float] = None
+    # 0.2.2 (B3) — satu koneksi HTTP(S) tahan-lama ke ERP. false = koneksi baru tiap panggilan (perilaku lama). Bila
+    # proksi sistem berlaku untuk alamat ERP, jalur lama (urllib) dipakai otomatis.
+    http_keepalive: bool = True
+    # 0.2.2 (B4) — `start` ERP untuk sekian label sekaligus dalam satu job label baru (`kind` rfid_tag); job cetak
+    # ulang / ganti tag yang dikenali tetap per label. 1 = per label (perilaku lama). Bawaan 3 (keputusan tinjauan P3).
+    start_batch: int = 3
+    # 0.2.2 (B2) — hasil label dikirim DI ANTARA label bila tertunda ≥ N label atau hasil tertua sudah menunggu ≥ T dtk
+    # (selalu: job selesai/berhenti, printer tidak siap, antrean kosong, connector berhenti). TIDAK PERNAH di dalam
+    # penantian hasil label. N=1 = tiap label (perilaku lama); T=0 = tanpa aturan waktu.
+    report_every_labels: int = 10
+    report_every_s: float = 3.0
+    # 0.2.2 (tinjauan P1) — batas waktu total lapor hasil di antara label (label berikutnya tertahan paling lama
+    # sekian dtk bila ERP lambat; hasil tetap di ledger dan dikirim lain kali). Lapor saat job selesai/antrean kosong/
+    # berhenti memakai http_timeout_s.
+    report_timeout_s: float = 2.0
     printer_errors: List[str] = field(default_factory=list)   # printer yang dilewati (K13)
 
 
@@ -119,6 +146,19 @@ def _num(p: dict, key: str, default: float, lo: float, hi: float) -> float:
     return v
 
 
+def _bool(p: dict, key: str, default: bool) -> bool:
+    raw = p.get(key)
+    if raw is None or raw == "":
+        return default
+    if isinstance(raw, bool):
+        return raw
+    if str(raw).strip().lower() in ("1", "true", "ya", "yes", "on"):
+        return True
+    if str(raw).strip().lower() in ("0", "false", "tidak", "no", "off"):
+        return False
+    raise ConfigError(f"{key} harus true/false")
+
+
 def _printer(p: dict, name: str, base_dir: str, need_key: bool = True) -> PrinterConfig:
     if not p.get("host"):
         raise ConfigError("host (IP printer) wajib")
@@ -142,7 +182,11 @@ def _printer(p: dict, name: str, base_dir: str, need_key: bool = True) -> Printe
                          io_timeout_s=_num(p, "io_timeout_s", 5.0, 0.2, 120),
                          status_mode=mode, settle_s=_num(p, "settle_s", 4.0, 0.5, 60),
                          not_ready_release_s=_num(p, "not_ready_release_s", 300.0, 30, 86400),
-                         none_max_silent=int(_num(p, "none_max_silent", 2, 1, 50)))
+                         none_max_silent=int(_num(p, "none_max_silent", 2, 1, 50)),
+                         outcome_poll_s=_num(p, "outcome_poll_s", 0.12, 0.02, 2.0),
+                         outcome_tail_s=_num(p, "outcome_tail_s", 0.1, 0.0, 2.0),
+                         ready_reuse_s=_num(p, "ready_reuse_s", 5.0, 0.0, 60.0),
+                         telemetry_defer_ready=_bool(p, "telemetry_defer_ready", True))
 
 
 def load(path: str, need_keys: bool = True) -> ConnectorConfig:
@@ -192,4 +236,9 @@ def from_dict(raw: dict, base_dir: str = ".", need_keys: bool = True) -> Connect
                            log_level=str(raw.get("log_level") or "INFO").upper(),
                            poll_interval_s=raw.get("poll_interval_s"),
                            telemetry_interval_s=raw.get("telemetry_interval_s"),
+                           http_keepalive=_bool(raw, "http_keepalive", True),
+                           start_batch=int(_num(raw, "start_batch", 3, 1, 200)),
+                           report_every_labels=int(_num(raw, "report_every_labels", 10, 1, 200)),
+                           report_every_s=_num(raw, "report_every_s", 3.0, 0.0, 3600.0),
+                           report_timeout_s=_num(raw, "report_timeout_s", 2.0, 0.2, 60.0),
                            printer_errors=errors)
