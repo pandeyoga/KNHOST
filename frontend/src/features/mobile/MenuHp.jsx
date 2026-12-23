@@ -5,7 +5,7 @@
  * tidak bisa berbeda. Dulu tiap aplikasi HP menulis daftarnya sendiri: 141 dari 169 menu tidak punya pintu.
  * Di atas: kotak cari dan menu kerja sehari-hari. Kelompok lain terlipat dengan jumlahnya.
  *
- * Props: `user` · `onOpenFull(nav, view, { tab })` · `kecuali(view)` = sudah punya layar HP di aplikasi ini · `menuHp`
+ * Props: `user` · `onOpenFull(nav, view, { tab, preset })` · `kecuali(view)` = sudah punya layar HP di aplikasi ini · `menuHp`
  * [{ id, label, onOpen }] = layar HP milik aplikasi (ikut dicari) · `testPrefix`.
  */
 import { useMemo, useState } from "react";
@@ -16,6 +16,8 @@ import { buildNavGroups, hubTabsForRole, zoneOf } from "../../config/navigationC
 import MoreSection from "../sales/mobile/MoreSection";
 
 const TERBUKA = ["kerja", "akun"];
+/** Bentuk awal layar bila dibuka dari HP — R&D Produk Baru (labdip, handfeel, proofing) tampil sebagai galeri. */
+const PRESET_HP = { "rnd-samples": { mode: "gallery", type: "", purpose: "all" } };
 
 /** `[{ id, label, terbuka, items: [{ nav, view, tab, label, induk }] }]` — kelompok sama dengan bilah sisi. */
 export function menuLengkap(role, kecuali = null) {
@@ -48,7 +50,10 @@ export default function MenuHp({ user, onOpenFull, kecuali = null, menuHp = [], 
   const [q, setQ] = useState("");
   const role = user?.role;
   const kelompok = useMemo(() => menuLengkap(role, kecuali), [role, user?.permissions]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const buka = (m) => onOpenFull?.(m.nav, m.view, m.tab ? { tab: m.tab } : undefined);
+  const buka = (m) => {
+    const preset = PRESET_HP[m.view];
+    onOpenFull?.(m.nav, m.view, m.tab || preset ? { ...(m.tab && { tab: m.tab }), ...(preset && { preset }) } : undefined);
+  };
   const kata = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const cocok = (teks) => kata.every((k) => teks.toLowerCase().includes(k));
   const hasil = kata.length ? [
