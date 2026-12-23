@@ -546,7 +546,8 @@ class CatalogueSpecIn(BaseModel):
 
 
 class LotApprovalIn(BaseModel):
-    """G1-D — toko "wajib satu lot" menyetujui lot berbeda. `lots` kosong = lot yang sedang ditawarkan."""
+    """G1-D — toko "wajib satu lot" menyetujui lot berbeda. `lots` kosong = lot yang sedang ditawarkan, lalu
+    sisanya langsung diisi; `lots` diisi = hanya dicatat (Ganti Roll: orang memilih rollnya sendiri)."""
     product_id: str = ""
     approved_by: str = ""                  # nama orang TOKO yang setuju (yang mencatat = pengguna yang masuk)
     note: str = ""

@@ -346,6 +346,16 @@ async def test_ganti_roll_beda_lot_butuh_persetujuan_dan_ganti_seluruhnya_bebas(
     assert r.status_code == 200 and await _pegang(db, so["id"]) == {"A": 50, "B": 50}
 
 
+async def test_persetujuan_dengan_lot_pilihan_hanya_mencatat(klien, db, h):
+    """Dari Ganti Roll: orang memilih rollnya sendiri sesudah ini, jadi server tidak mengisi otomatis lebih dulu."""
+    pid = await _kain(db, A=60)
+    so = await _so(db, await _pesan(klien, h, await _toko(db), pid, 100, allow_backorder=True))
+    await _masuk(db, pid, "B", 80)
+    r = await klien.post(f"/api/sales-orders/{so['id']}/lot-approval", headers=h, json={"product_id": pid, "lots": ["B"], **SETUJU})
+    assert r.status_code == 200 and r.json()["filled_qty"] == 0, r.text
+    assert await _pegang(db, so["id"]) == {"A": 60} and r.json()["order"]["lot_approvals"][0]["lots"] == ["B"]
+
+
 async def test_calon_roll_menandai_lot_yang_butuh_persetujuan(klien, db, h):
     pid = await _kain(db, A=50)
     so = await _so(db, await _pesan(klien, h, await _toko(db), pid, 50))
@@ -353,6 +363,29 @@ async def test_calon_roll_menandai_lot_yang_butuh_persetujuan(klien, db, h):
     r = await klien.get(f"/api/sales-orders/{so['id']}/items/{pid}/roll-candidates", headers=h)
     per = {x["id"]: x for x in r.json()["items"]}
     assert per[b["id"]]["eligible"] and per[b["id"]]["other_lot"] is True and r.json()["lot_rule"]["mode"] == "strict_single"
+
+
+async def test_kalah_cepat_dari_pesanan_lain_pindah_ke_lot_yang_masih_cukup(klien, db, h, monkeypatch):
+    """Dua pesanan serentak (ditemukan di MongoDB asli): yang kalah dulu memegang separuh lot A lalu menunggu, padahal
+    lot B cukup untuk semuanya."""
+    from services import roll_service
+    pid = await _kain(db)
+    a1, a2 = await _masuk(db, pid, "A", 50), await _masuk(db, pid, "A", 50)
+    await _masuk(db, pid, "B", 50), await _masuk(db, pid, "B", 50)
+    asli, serobot = roll_service._reserve_single_roll, {"habis": False}
+
+    async def klaim(roll_id, order_id):
+        if roll_id == a2["id"] and not serobot["habis"]:         # pesanan lain lebih cepat mengambil roll A kedua
+            serobot["habis"] = True
+            await db.inventory_rolls.update_one({"id": roll_id}, {"$set": {"status": "reserved", "reserved_ref": {
+                "type": "sales_order", "id": "so_lain"}}})
+            return None
+        return await asli(roll_id, order_id)
+
+    monkeypatch.setattr(roll_service, "_reserve_single_roll", klaim)
+    so = await _so(db, await _pesan(klien, h, await _toko(db), pid, 100, allow_backorder=True))
+    assert serobot["habis"] and await _pegang(db, so["id"]) == {"B": 100} and not so["has_backorder"]
+    assert (await db.inventory_rolls.find_one({"id": a1["id"]}))["status"] == "available"
 
 
 # ── konteks lengkap & izin ──────────────────────────────────────────────────────────────────────────────────────────

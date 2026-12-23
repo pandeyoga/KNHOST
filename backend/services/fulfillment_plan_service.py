@@ -71,6 +71,7 @@ async def _lot_toko(ctx, product_id: str, qty: float) -> Any:
 async def _periksa_lot(order: Dict[str, Any], plan: List[Dict[str, Any]]) -> None:
     """Tolak SEBELUM ada yang dijalankan bila stok sendiri yang diminta melewati aturan lot toko (G1-D)."""
     from services import alokasi_pesanan as ap
+    from services.field_visibility import pelaku_boleh_lihat
     ctx = await ap.dari_pesanan(order)
     for ln in plan:
         if ln["stock"] <= EPS or not ctx.wajib_satu:
@@ -79,8 +80,9 @@ async def _periksa_lot(order: Dict[str, Any], plan: List[Dict[str, Any]]) -> Non
         lots = await ap.lot_baru(ctx, ln["product_id"], ln.get("stock_roll_ids") or [])
         boleh = float((ln.get("own_lot") or {}).get("usable_qty") or 0)
         if lots or (not ln.get("stock_roll_ids") and ln["stock"] > boleh + EPS):
+            sebut = f" ({', '.join(lots)})" if lots and await pelaku_boleh_lihat("lot") else ""
             raise FulfillmentError(
-                f"{nm}: toko ini wajib satu lot. " + (f"Roll pilihan berasal dari lot berbeda ({', '.join(lots)}). " if lots else
+                f"{nm}: toko ini wajib satu lot. " + (f"Roll pilihan berasal dari lot berbeda{sebut}. " if lots else
                                                        f"Yang boleh dipakai sekarang {boleh:g}, sisanya dari lot lain. ")
                 + "Catat dulu persetujuan toko di detail pesanan.", code="LOT_NEEDS_APPROVAL")
 

@@ -247,7 +247,8 @@ async def _kabari_tahanan_lot(order: Dict[str, Any], product_id: str, tahanan: D
 async def setujui_lot(order_id: str, product_id: str, penyetuju: Dict[str, str], actor: Dict[str, Any],
                       lots: Optional[List[str]] = None) -> Dict[str, Any]:
     """G1-D (keputusan pemilik 7) — catat persetujuan TOKO atas lot yang berbeda, lalu coba isi kekurangannya.
-    `lots` kosong = semua lot yang sekarang menunggu persetujuan untuk barang itu. Dua pencatatan bersamaan aman:
+    `lots` kosong = semua lot yang sekarang menunggu persetujuan untuk barang itu. `lots` diisi = orang sedang memilih
+    rollnya sendiri (Ganti Roll): persetujuan hanya dicatat, tidak ada yang diisi otomatis. Dua pencatatan bersamaan aman:
     pesanan diklaim, dan lot yang sudah disetujui tidak dicatat dua kali."""
     from fastapi import HTTPException as _HE
     from services import atomic_claim as _saga
@@ -266,6 +267,7 @@ async def setujui_lot(order_id: str, product_id: str, penyetuju: Dict[str, str],
         kurang = round(sum(float(b.get("backorder_qty") or 0) for b in order.get("backorders") or []
                            if b.get("product_id") == product_id and b.get("status") != "fulfilled"), 2)
         minta = [x for x in dict.fromkeys(str(x).strip() for x in lots or []) if x]
+        pilih_sendiri = bool(minta)
         if not minta:
             minta = await ap.lot_menunggu(ctx, product_id, kurang) if kurang > EPS else []
             if not minta:   # stoknya sudah diambil pesanan lain sejak ditandai: pakai lot yang tadi ditawarkan
@@ -288,7 +290,7 @@ async def setujui_lot(order_id: str, product_id: str, penyetuju: Dict[str, str],
         await audit(actor.get("name", ""), "so_lot_approved", "sales_order", order_id,
                     {"product_id": product_id, "lots": baru, "approved_by": penyetuju["approved_by"]}, penyetuju.get("note", ""))
     r = (await _fill_order({"id": order_id}, product_id, order.get("entity_id") or "", actor_name=actor.get("name", ""),
-                           reason=f"Lot berbeda disetujui toko ({penyetuju['approved_by']})") if kurang > EPS else {"got": 0.0})
+                           reason=f"Lot berbeda disetujui toko ({penyetuju['approved_by']})") if kurang > EPS and not pilih_sendiri else {"got": 0.0})
     return {"approved_lots": minta, "filled_qty": r["got"], "busy": bool(r.get("busy"))}
 
 

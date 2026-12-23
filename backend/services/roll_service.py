@@ -12,6 +12,8 @@ inter-company transfer) adalah Fase 1. Di sini fondasi: owner-scoped + FEFO +
 single-warehouse preference + split roll saat reservasi parsial.
 """
 from typing import Any, Dict, List, Optional, Tuple
+import asyncio
+import random
 import re
 import logging
 from fastapi import HTTPException
@@ -1373,7 +1375,7 @@ async def allocate_and_reserve_rolls(
     product_id: str, quantity: float, city: str, owner_entity_id: str, order_id: str,
     allow_partial: bool = False, policy: Optional[Dict[str, Any]] = None, customer_id: str = "",
     makloon_override: bool = False, makloon_prompt: bool = False, required_grade: str = "",
-    info: Optional[Dict[str, Any]] = None,
+    info: Optional[Dict[str, Any]] = None, _ulang: int = 3,
 ) -> List[Dict[str, Any]]:
     """Reservasi roll owner-scoped untuk 1 baris order — POLICY-AWARE (Sub-fase 1.7).
 
@@ -1390,6 +1392,10 @@ async def allocate_and_reserve_rolls(
     membawa konteks pesanan (toko, aturan lot, lot kiriman sebelumnya, persetujuan, kota); dijaga
     `verify_alokasi_pesanan.py`. `info` (bila diberikan) diisi angka rencana: `lot_blocked_qty`, `other_lots`,
     `largest_lot`, `largest_lot_qty`, `usable_available`, `total_available`.
+
+    Roll rencana yang keburu diambil pesanan lain membuat hasil kurang dari rencana: yang baru dipegang panggilan ini
+    dilepas, lalu direncanakan ulang dari stok saat itu (paling banyak `_ulang` kali). Tanpa ini pesanan "wajib satu lot"
+    memegang separuh lot yang diperebutkan dan menunggu, padahal lot lain cukup untuk semuanya.
     """
     pol = await _lengkapi_lokasi(policy, order_id, owner_entity_id)
     warehouses = await _gudang_alokasi()
@@ -1407,6 +1413,7 @@ async def allocate_and_reserve_rolls(
         from services import makloon_roll_lock as _mlk
         if await _mlk.borrow_for_order(product_id, owner_entity_id, quantity - plan["total_available"], order_id,
                                        actor="Persetujuan manajer (mode approve)"):
+            _ulang = 0   # kunci makloon hanya dipinjam sekali per persetujuan
             rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
             rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)   # BSK
             if required_grade:
@@ -1441,6 +1448,8 @@ async def allocate_and_reserve_rolls(
 
     remaining = effective_qty
     per_wh: Dict[str, Dict[str, Any]] = {}
+    mine: List[Dict[str, Any]] = []   # jejak yang dibuat panggilan ini (bentuk `_rollback_reserved`)
+    kalah = False
 
     # Reservasi mengikuti URUTAN dari planner (R1/R2/R3 + location_pref).
     # KN-B28 / KN-A13 — toleransi kuantitas SAMA dengan pemotong roll (QTY_EPS), bukan 0,01:
@@ -1454,7 +1463,9 @@ async def allocate_and_reserve_rolls(
         if rlen <= remaining + QTY_EPS and not roll.get("physical_length"):
             reserved = await _reserve_single_roll(roll["id"], order_id)
             if not reserved:
+                kalah = True
                 continue  # keburu diambil order lain → lewati
+            mine.append({"kind": "whole", "roll_id": reserved["id"]})
             take = float(reserved["length_remaining"])
             bucket["rolls"].append({"roll_id": reserved["id"], "roll_no": reserved.get("roll_no"),
                                     "lot": reserved.get("lot"), "dye_lot": reserved.get("dye_lot") or reserved.get("lot"),
@@ -1468,7 +1479,9 @@ async def allocate_and_reserve_rolls(
             take = round(min(rlen, remaining), 2)
             held = await _reserve_length(roll, take, order_id)
             if not held:
+                kalah = True
                 continue  # keburu diambil order lain (CAS panjang bebas) → roll berikutnya
+            mine.append({"kind": "length", "roll_id": held["id"], "reservation_id": held["reservation_id"]})
             bucket["rolls"].append({"roll_id": held["id"], "roll_no": held.get("roll_no"),
                                     "reservation_id": held["reservation_id"], "pending_cut": True,
                                     "lot": held.get("lot"), "dye_lot": held.get("dye_lot") or held.get("lot"),
@@ -1477,6 +1490,14 @@ async def allocate_and_reserve_rolls(
             bucket["dye_lots"].add(held.get("dye_lot") or held.get("lot"))
             bucket["qty"] += take
             remaining = round(remaining - take, 2)
+
+    # Roll yang disisihkan untuk pesanan ini tidak dilepas (penandanya hilang saat dipesan): hasil yang ada dipertahankan.
+    if remaining > QTY_EPS and kalah and _ulang > 0 and not any(r.get("earmarked_for") for r in plan["ordered_rolls"]):
+        await _rollback_reserved(mine, {"type": "sales_order", "id": order_id})
+        await asyncio.sleep(random.uniform(0.01, 0.08))   # dua pesanan yang saling berebut tidak mengulang bersamaan
+        return await allocate_and_reserve_rolls(
+            product_id, quantity, city, owner_entity_id, order_id, allow_partial, policy, customer_id,
+            makloon_override, makloon_prompt, required_grade, info, _ulang - 1)
 
     if remaining > 0.01 and not allow_partial:
         await release_order_rolls(order_id)

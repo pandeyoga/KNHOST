@@ -222,6 +222,14 @@ def test_dua_angka_global_sama_untuk_semua_peran_dan_lokal_per_cakupan(u):
     assert seen["sales"][1]["local"]["qty"] == _truth(pid, {ENT})
 
 
+def _lokasi_sekota(site_id):
+    from services import kota as _kota
+
+    async def go():
+        return set(await _kota.lokasi_di_kota(await _kota.kota_dari_lokasi(site_id)))
+    return run(go())
+
+
 def test_keputusan3_site_pos_tersimpan_di_server_menjadi_cakupan_lokal(u):
     api = u["kanda"]
     st, before = api.get("/stock/my-site")
@@ -231,8 +239,10 @@ def test_keputusan3_site_pos_tersimpan_di_server_menjadi_cakupan_lokal(u):
         assert st == 200 and body["site_name"] == "Soreang"
         pid = _pid("DMO-GRY-KNT-001")
         st, fb = api.get("/stock/figures", params={"product_ids": pid})
-        assert fb["scope"]["site_ids"] == [SITE_SRG] and "Soreang" in fb["scope"]["label"]
-        assert fb["items"][pid]["local"]["qty"] == _truth(pid, {"ent_kanda"}, {SITE_SRG})
+        # G1-D (keputusan pemilik Sales 8) — klien lama menyimpan LOKASI, tetapi yang dihitung lokal = semua lokasi di KOTA itu.
+        kota = _lokasi_sekota(SITE_SRG)
+        assert set(fb["scope"]["site_ids"]) == kota and "Bandung" in fb["scope"]["label"]
+        assert fb["items"][pid]["local"]["qty"] == _truth(pid, {"ent_kanda"}, kota)
         assert api.put("/stock/my-site", {"site_id": "site_tidak_ada"})[0] == 400
     finally:
         api.put("/stock/my-site", {"site_id": before.get("site_id") or ""})
