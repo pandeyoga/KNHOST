@@ -21,6 +21,8 @@ export const TONES = ["neutral", "info", "success", "warning", "danger", "specia
 
 // ── 1. Label per ranah (dipindah 1:1 dari peta lama; istilah tidak diubah) ─────────────────────────────────────
 export const DOMAIN_LABELS = {
+  /** G8-A — e-katalog untuk pelanggan (status dihitung server) */
+  ekatalog: { aktif: "Aktif", kedaluwarsa: "Lewat masa berlaku", dicabut: "Dicabut" },
   /** dulu `features/wms/inventory/inventoryConstants.jsx` ROLL_STATUS_META */
   roll: {
     available: "Tersedia", reserved: "Dipesan", committed: "Dialokasikan", picked: "Sudah Diambil",
@@ -154,6 +156,7 @@ export const DOMAIN_TONE = {
   sales_order: { reserved: "neutral", confirmed: "info", picked: "info", shipped: "info", cancelled: "danger" },
   sales_return: { inspecting: "info", inspected: "warning", refund_settled: "success", credit_settled: "success", nego_settled: "success" },
   payment: { unpaid: "neutral" },
+  ekatalog: { aktif: "success", kedaluwarsa: "warning", dicabut: "danger" },
 };
 
 // ── 3. Ikon (nama ikon lucide; dipetakan ke komponen di `components/StatusBadge.jsx`) ─────────────────────────────

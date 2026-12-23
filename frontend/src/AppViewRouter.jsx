@@ -31,7 +31,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView,
   InterCompanyTransfers, EscalationManagement, TaxInvoices, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
-  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, PenjualanSayaView, TodoView, ClientDatasetImportView,
+  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, PenjualanSayaView, EkatalogView, TodoView, ClientDatasetImportView,
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
   ProcessRecipesView, MakloonOrdersView, MakloonClaimsView, ContractsView, InternalPricesView,
   AmendmentReasonsPanel, IncentiveSetupView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
@@ -436,6 +436,7 @@ export default function AppViewRouter(props) {
       {activeView === "repair-orders" && <RepairOrdersView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {activeView === "todo-tasks" && <TodoView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "my-sales" && <PenjualanSayaView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "ekatalog" && <EkatalogView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "keep-pending" && <KeepPendingPanel selectedEntity={selectedEntity} onOpenDocument={openDocument} testPrefix="kp-page" />}
       {activeView === "internal-requests" && <InternalRequestsView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {activeView === "design-requests" && <DesignRequestsView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}

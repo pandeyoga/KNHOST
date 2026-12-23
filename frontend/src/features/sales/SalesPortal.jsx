@@ -18,6 +18,7 @@ import PosStartGate, { loadPosCtx, savePosCtx } from "../pos/PosStartGate";
 import { useSites } from "../../components/SiteSelect";
 import { LOCATION_SCOPE_KEY } from "../../components/LocationScopeBar";
 import { useCreditStatus } from "./mobile/MobileCustomerBar";
+import TombolEkatalog from "./ekatalog/TombolEkatalog";   // G8-A
 import ProductQuickView from "../../components/ProductQuickView";
 import { SupersedeHintList, localSupersedeHints } from "../../components/SupersedeHint";   // PREP-A
 import { useEffectivePrices, pickPrice } from "../../hooks/useEffectivePrices";
@@ -230,6 +231,7 @@ export function SalesPortal({
             <MapPin size={12} /> {siteName || "Lokasi"}
           </span>
           <button type="button" className="secondary-button !py-1 text-[11.5px]" data-testid="pos-context-change" onClick={() => setGateForce(true)}>Ganti lokasi / pelanggan</button>
+          <TombolEkatalog customer={selectedCustomer} />
           <label className="inline-flex items-center gap-1 text-[11.5px]" data-testid="pos-only-site-label">
             <input type="checkbox" checked={onlySite} onChange={(e) => setOnlySite(e.target.checked)} data-testid="pos-only-site" /> Hanya yang ada di {siteName || "lokasi ini"}
           </label>

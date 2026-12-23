@@ -38,6 +38,8 @@ export const HUB_TABS = {
     { view: "customers-master",  label: "Impor/Ekspor & Status", roles: ["admin"] },
     // PLB-T12 (spec §6.8) — pergerakan toko per sales: ringkasan, daftar toko, riwayat pindah (+ CSV).
     { view: "customers-movement", label: "Pergerakan Pelanggan",  roles: ["admin", "sales", "manager"] },
+    // G8-A — katalog untuk pelanggan: tautan dan PDF, dengan jejak dibuka.
+    { view: "ekatalog",          label: "E-katalog",             roles: ["admin", "sales", "manager"] },
   ],
   "products-pricing": [
     { view: "md-products",       label: "Produk & Varian",       roles: ["admin", "manager", "sales"] },
