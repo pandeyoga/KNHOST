@@ -367,7 +367,9 @@ KUNCI_HPP_GLOBAL = frozenset({
 KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "supplier_id", "supplier_name",
                             "contract_number", "contract_id", "harga_pokok", "rnd_supplier", "supplier_colors",
                             "partner_name", "unit_cost", "comparator_unit_price", "margin_actual_pct", "loss",
-                            "loss_lines", "revalidation_ref", "eta_warning"})
+                            "loss_lines", "revalidation_ref", "eta_warning",
+                            # G1-H (X1-04) — rincian biaya jalur makloon (bahan + jasa) dan keterangannya
+                            "cost_kind", "material_cost_unit", "service_cost_unit", "cost_incomplete", "cost_note"})
 KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
 #: MN-T3 (K-18) — nominal kredit/piutang kartu pelanggan yang DIKOSONGKAN tanpa izin bagian ringkasan (kelompok piutang;
 #: dibaca `party_card`). Bagian kartu yang tertutup sama sekali tetap K-18; angka di bagian terbuka ikut redaktor.

@@ -1257,7 +1257,9 @@ async def create_pr_from_special_order(
         await whscope.assert_usable(payload.warehouse_id, so.get("entity_id", ""),
                                    action="menerima barang di sini",
                                    field_label="Gudang tujuan")
-    est_price = payload.est_price if payload.est_price > 0 else (pr_price_locked or float(ci.get("target_price", 0) or 0))
+    # G1-H (X1-04) — estimasi per satuan dokumen dihitung layanan pemenuhan (kontrak, atau bahan + jasa makloon). Biaya
+    # terkunci per SATUAN DASAR; dulu dipakai mentah sebagai harga per satuan pesanan. Tanpa kontrak → harga terkunci/target.
+    cadangan = pr_price_locked or float(ci.get("target_price", 0) or 0)
     # L03 LN-033 — PR manual memakai layanan routing yang sama (jalur per item: purchase/makloon).
     from services import special_order_fulfillment as ful
     rows = await ful.needs(so)
@@ -1275,8 +1277,10 @@ async def create_pr_from_special_order(
         for n in rows:
             if not n["product_id"]:   # item non-katalog lama: deskripsi saja, hanya bisa dibeli
                 n = {**n, "description": ci.get("description") or n["description"] or f"Custom item {so.get('number')}"}
+            est = 0 if len(rows) != 1 else payload.est_price if payload.est_price > 0 else (
+                0 if n["product_id"] and n["cost_price"] > 0 else cadangan)
             prs.append(await ful.ensure_pr(so, n, n["effective_route"] or "purchase", user, wh_pr,
-                                           submit_now=payload.submit_now, est_price=est_price if len(rows) == 1 else 0,
+                                           submit_now=payload.submit_now, est_price=est,
                                            notes=payload.notes, needed_by=payload.needed_by_date))
     except ValueError as e:
         if not prs:

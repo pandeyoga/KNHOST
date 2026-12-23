@@ -109,7 +109,7 @@ async def needs(od: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "spec_id": (prod or {}).get("spec_id", ""),
                     "supplier_id": dec.get("supplier_id", ""), "supplier_name": dec.get("supplier_name", ""),
                     "cost_price": float(dec.get("price") or 0), "contract_number": dec.get("contract_number", ""),
-                    "contract_id": dec.get("contract_id", ""),
+                    "contract_id": dec.get("contract_id", ""), "partner_kind": dec.get("partner_kind", ""),
                     "sample_number": dec.get("sample_number", ""), **dflt,
                     "route": route, "effective_route": route or dflt["default_route"], "state": st})
     return out
@@ -389,7 +389,7 @@ async def ensure_pr(od: Dict[str, Any], n: Dict[str, Any], route: str, actor: Di
     from schemas import PurchaseRequisitionCreate, PurchaseRequisitionItem
     reason = n["state"].get("reason") or ""
     # Audit pola Lurik (22 Okt) — harga kontrak pemenang = per SATUAN DASAR produk; estimasi PR per SATUAN ITEM OD.
-    est = float(est_price or 0) or await _cost_in_unit(n, n["unit"])
+    est = float(est_price or 0) or round(await _cost_in_unit({**n, "route": route}, n["unit"], od.get("entity_id", "")), 2)
     pr = await pr_svc.create_requisition(PurchaseRequisitionCreate(
         items=[PurchaseRequisitionItem(product_id=n["product_id"], description=n["description"], quantity=n["quantity"],
                                        unit=n["unit"], est_price=est, fulfillment_mode=route,
@@ -598,13 +598,16 @@ async def _realize_po(od, n, pr_id, wh, actor) -> Dict[str, Any]:
             "quantity": n["quantity"], "unit": n["unit"], "created_at": now_iso()}
 
 
-async def _cost_in_unit(n: Dict[str, Any], unit: str) -> float:
-    """Harga kontrak pemenang (per satuan dasar produk) → per `unit` baris dokumen. Audit pola Lurik (22 Okt): dulu
-    harga per yard dipakai sebagai harga per meter bila satuan item OD ≠ satuan dasar produk."""
+async def _cost_in_unit(n: Dict[str, Any], unit: str, entity_id: str) -> float:
+    """Biaya barang (per satuan dasar produk) → per `unit` baris dokumen. Audit pola Lurik (22 Okt): dulu
+    harga per yard dipakai sebagai harga per meter bila satuan item OD ≠ satuan dasar produk.
+    G1-H (X1-04) — jalur makloon: bahan + jasa rencana makloon; dulu tarif per lot menjadi harga per yard."""
     cost = float(n.get("cost_price") or 0)
     if cost <= 0 or not n.get("product_id"):
         return cost
     prod = await db.products.find_one({"id": n["product_id"]}, {"_id": 0}) or {}
+    from services.od_biaya_service import biaya_barang
+    cost = float((await biaya_barang(n, prod, entity_id))["cost_price"] or 0)
     base = prod.get("base_unit") or ""
     if not base or not unit or base.lower() == unit.lower():
         return cost
@@ -621,7 +624,7 @@ async def _fix_po_price(po_id: str, n: Dict[str, Any], od: Dict[str, Any]) -> No
     for it in items:
         if it.get("product_id") != n["product_id"]:
             continue
-        cost = await _cost_in_unit(n, it.get("unit") or n["unit"])
+        cost = await _cost_in_unit({**n, "route": "purchase"}, it.get("unit") or n["unit"], od.get("entity_id", ""))
         if abs(float(it.get("price") or it.get("unit_price") or 0) - cost) > 0.009:
             q = float(it.get("quantity") or 0)
             it.update({"price": cost, "unit_price": cost, "subtotal": round(cost * q, 2),

@@ -122,9 +122,11 @@ def clean_prices(raw: Optional[Dict[str, Any]]) -> Dict[str, float]:
 
 async def line_basis(od: Dict[str, Any], item: Dict[str, Any], prod: Optional[Dict[str, Any]], *, cost: float,
                      margin: float, factor: float, factors: Dict[str, float],
-                     pic_unit_price: Optional[float] = None) -> Dict[str, Any]:
-    """Harga final per satuan dasar produk hasil + asal-usulnya. `pic_unit_price` = harga PIC per SATUAN ITEM."""
-    comparator = round(cost * (1 + margin / 100.0), 2) if cost else 0.0
+                     pic_unit_price: Optional[float] = None, cost_incomplete: bool = False) -> Dict[str, Any]:
+    """Harga final per satuan dasar produk hasil + asal-usulnya. `pic_unit_price` = harga PIC per SATUAN ITEM.
+    `cost_incomplete` (G1-H X1-04) — `cost` baru sebagian biaya: tidak ada usulan harga dan laba tidak ditampilkan;
+    harga di bawah bagian yang sudah pasti itu tetap ditandai rugi."""
+    comparator = round(cost * (1 + margin / 100.0), 2) if cost and not cost_incomplete else 0.0
     par = await parent_price(od, item, prod, factors) if item else None
     out: Dict[str, Any] = {"comparator_unit_price": comparator, "has_parent": bool(par), "ref_sku": "",
                            "ref_product_id": "", "ref_price": 0.0, "ref_unit": "", "basis_note": "", "pic_unit_price": None}
@@ -141,13 +143,14 @@ async def line_basis(od: Dict[str, Any], item: Dict[str, Any], prod: Optional[Di
     out["basis_label"] = BASIS_LABEL[out["basis"]]
     out["needs_pic"] = out["basis"] == "cost_margin"
     out["loss"] = bool(cost and out["final_unit_price"] and out["final_unit_price"] < cost - 0.005)
-    out["margin_actual_pct"] = round((out["final_unit_price"] / cost - 1) * 100, 2) if cost and out["final_unit_price"] else None
+    out["margin_actual_pct"] = round((out["final_unit_price"] / cost - 1) * 100, 2) \
+        if cost and out["final_unit_price"] and not cost_incomplete else None
     return out
 
 
 def loss_lines(pricing: Dict[str, Any]) -> List[str]:
     rows = pricing.get("items") if pricing.get("mode") == "items" else [pricing]
-    return [f"{r.get('description') or r.get('product_sku') or 'item'}: {rupiah(r.get('final_unit_price') or 0)} < kontrak "
+    return [f"{r.get('description') or r.get('product_sku') or 'item'}: {rupiah(r.get('final_unit_price') or 0)} < biaya "
             f"{rupiah(r.get('cost_price') or 0)}" for r in rows or [] if r.get("loss")]
 
 
@@ -160,7 +163,7 @@ async def warn_loss(od: Dict[str, Any], pricing: Dict[str, Any], actor: Dict[str
         from services import notification_service as notif
         await notif.create_addressed(
             roles=("manager",), entity_id=od.get("entity_id", ""), notif_type="special_order_price_loss",
-            title=f"Harga {od.get('number')} di bawah biaya kontrak",
+            title=f"Harga {od.get('number')} di bawah biaya",
             body=f"Dikunci {actor.get('name', '')} · {od.get('customer_name', '')}. " + "; ".join(rows),
             severity="warning", link="special-orders", ref=f"odloss:{od['id']}")
     except Exception:  # noqa: BLE001 — peringatan tidak boleh menggagalkan kunci harga
@@ -212,7 +215,8 @@ def _sell_factor(item: Dict[str, Any]) -> float:
 
 
 def nego_floor(item: Dict[str, Any]) -> Optional[float]:
-    """Lantai nego (P2-K3) per satuan baris SO = harga kontrak per satuan dasar × faktor satuan baris."""
+    """Lantai nego (P2-K3) per satuan baris SO = biaya barang per satuan dasar × faktor satuan baris. Jalur beli = harga
+    kontrak; jalur makloon = bahan + jasa (G1-H X1-04)."""
     if not item.get("special_order_price"):
         return None
     cost = float(item.get("cost_price") or 0)
@@ -226,7 +230,7 @@ async def assert_nego_allowed(order: Dict[str, Any], item: Dict[str, Any], reque
         return
     from dependencies import has_permission
     show = await has_permission(actor, "od_pricing", "view_cost")
-    raise NegoError("Harga nego di bawah harga kontrak supplier (lantai nego"
+    raise NegoError("Harga nego di bawah biaya barang ini (lantai nego"
                     + (f" {rupiah(floor)}/{item.get('unit') or ''}" if show else "") + ") — ajukan harga yang lebih tinggi.")
 
 
@@ -258,7 +262,8 @@ async def apply_nego(order: Dict[str, Any], idx: int, entry: Dict[str, Any], act
                    "total": round(new_price * float(ln.get("quantity") or 0), 2), "negotiated": neg,
                    "basis": "negotiated", "basis_label": BASIS_LABEL["negotiated"],
                    "loss": bool(cost and final_base < cost - 0.005),
-                   "margin_actual_pct": round((final_base / cost - 1) * 100, 2) if cost else None})
+                   "margin_actual_pct": round((final_base / cost - 1) * 100, 2)
+                   if cost and not ln.get("cost_incomplete") else None})
         total = round(sum(float(x.get("total") or 0) for x in lines), 2)
         sets = {"pricing.items": lines, "pricing.total": total, "total_amount": total}
         new_pricing = {**pr, "items": lines, "total": total}
@@ -267,7 +272,9 @@ async def apply_nego(order: Dict[str, Any], idx: int, entry: Dict[str, Any], act
         total = round(new_price * float(item.get("quantity") or 0), 2)
         sets = {"pricing.final_unit_price": final_base, "pricing.total": total, "pricing.negotiated": neg,
                 "pricing.basis": "negotiated", "pricing.basis_label": BASIS_LABEL["negotiated"],
-                "pricing.loss": bool(cost and final_base < cost - 0.005), "final_price": final_base, "total_amount": total}
+                "pricing.loss": bool(cost and final_base < cost - 0.005), "final_price": final_base, "total_amount": total,
+                "pricing.margin_actual_pct": round((final_base / cost - 1) * 100, 2)
+                if cost and not pr.get("cost_incomplete") else None}
         new_pricing = {**pr, "final_unit_price": final_base, "total": total}
     await db.special_orders.update_one({"id": od_id}, {
         "$set": {**sets, "updated_at": now_iso()},

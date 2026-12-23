@@ -139,13 +139,13 @@ export default function SpecialOrderPricingPanel({ order, currentUser, onUpdated
       ) : (
         <div className="grid gap-2 text-[11.5px] sm:grid-cols-4">
           <Cell label="Dasar harga" testId="od-price-basis"><BasisChip it={pv} /><span className="block text-[10px] text-[#6B6B73]">{pv.ref_sku ? <>acuan <span className="font-mono">{pv.ref_sku}</span> · </> : null}{pv.basis_note}</span></Cell>
-          {canSeeCost && <Cell label="Harga kontrak supplier" testId="od-price-cost"><b>Rp {fmtNum(pv.cost_price)}</b>/{pv.base_unit || pv.unit}<span className="block text-[10px] text-[#6B6B73]">{pv.supplier_name || "—"}{pv.contract_number ? ` · ${pv.contract_number}` : ""} · pembanding Rp {fmtNum(pv.comparator_unit_price)}</span></Cell>}
+          {canSeeCost && <Cell label={pv.cost_kind === "makloon" ? "Biaya barang (bahan + jasa)" : "Harga kontrak supplier"} testId="od-price-cost"><b>Rp {fmtNum(pv.cost_price)}</b>/{pv.base_unit || pv.unit}<RincianBiaya it={pv} /><span className="block text-[10px] text-[#6B6B73]">{pv.supplier_name || "—"}{pv.contract_number ? ` · ${pv.contract_number}` : ""}{pv.cost_incomplete ? "" : ` · pembanding Rp ${fmtNum(pv.comparator_unit_price)}`}{pv.margin_actual_pct != null ? ` · laba ${fmtNum(pv.margin_actual_pct)}%` : ""}</span></Cell>}
           <Cell label="Harga final / satuan" testId="od-price-final">
             {priceInput(pv) ? (
               <span className="inline-flex items-center gap-1">Rp <input type="number" min="0" className="input !w-28 !py-0.5 text-right" placeholder={String(Math.round((pv.final_unit_price || 0) * (pv.unit_factor || 1)))}
                 value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} data-testid="od-price-pic-unit" />/{pv.unit}</span>
             ) : <><b className="text-[13px] text-[#0058CC]">Rp {fmtNum(pv.price_per_unit || pv.final_unit_price)}</b>/{pv.unit}</>}
-            {canSeeCost && pv.loss && <span className="block text-[10px] font-semibold text-[#C0392B]" data-testid="od-price-loss">di bawah biaya kontrak — Manajer diberi peringatan</span>}
+            {canSeeCost && pv.loss && <span className="block text-[10px] font-semibold text-[#C0392B]" data-testid="od-price-loss">di bawah biaya barang — Manajer diberi peringatan</span>}
           </Cell>
           <Cell label={`Total (${fmtNum(pv.quantity)} ${pv.unit})`} testId="od-price-total"><b className="text-[13px]">Rp {fmtNum(pv.total)}</b></Cell>
         </div>
@@ -164,7 +164,7 @@ export default function SpecialOrderPricingPanel({ order, currentUser, onUpdated
           <button type="button" className="secondary-button !py-1 text-[11px]" disabled={busy} onClick={savePic} data-testid="od-price-pic-save"><Save size={12} /> Simpan harga PIC</button>
         )}
         {canLock && (
-          <button type="button" className="primary-button !py-1 text-[11px]" disabled={busy || (multi ? !pv.ready : !pv.cost_price)} onClick={lock} data-testid="od-price-lock-button">{busy ? <Loader2 size={12} className="spin" /> : <Lock size={12} />} Kunci harga &amp; buat SO</button>
+          <button type="button" className="primary-button !py-1 text-[11px]" disabled={busy || (multi ? !pv.ready : !pv.cost_price || !(pv.final_unit_price > 0))} onClick={lock} data-testid="od-price-lock-button">{busy ? <Loader2 size={12} className="spin" /> : <Lock size={12} />} Kunci harga &amp; buat SO</button>
         )}
         {!locked && accd && !canLock && <span className="text-[10.5px] text-[#6B6B73]" data-testid="od-price-lock-hint">Harga dikunci Admin Sales / Manajer.</span>}
         {locked && can(perms, "order", "update") && can(perms, "od_pricing", "unlock") && !order.linked_pr_id && !order.linked_sales_order_id && !order.linked_po_id && !order.linked_mko_id && (
@@ -187,6 +187,17 @@ export default function SpecialOrderPricingPanel({ order, currentUser, onUpdated
   );
 }
 
+/** G1-H (X1-04) — jalur makloon: biaya barang = bahan + jasa; bagian yang belum diketahui disebutkan, laba tidak ditampilkan. */
+function RincianBiaya({ it }) {
+  if (it?.cost_kind !== "makloon") return null;
+  const bagian = (v) => (v == null ? "belum ada" : `Rp ${fmtNum(v)}`);
+  return (
+    <span className="block text-[10px] text-[#6B6B73]" data-testid="od-price-cost-rinci">bahan {bagian(it.material_cost_unit)} + jasa {bagian(it.service_cost_unit)}
+      {it.cost_incomplete && <span className="block font-semibold text-[#B45309]" data-testid="od-price-cost-kurang">{it.cost_note}. Laba belum bisa dihitung.</span>}
+    </span>
+  );
+}
+
 function BasisChip({ it }) {
   if (!it?.basis) return <span className="text-[#9A9BA3]">—</span>;
   return <span className={`inline-block rounded-full px-1.5 py-0.5 text-[10px] font-bold ${BASIS_TONE[it.basis] || ""}`} data-testid="od-price-basis-chip">{it.basis_label}</span>;
@@ -201,7 +212,7 @@ function ItemPricingTable({ pv, locked, canSeeCost, priceInput, margin, itemMarg
           <thead className="bg-[#F7F8FA] text-left text-[10px] uppercase tracking-wide text-[#8E8E93]">
             <tr><th className="px-2 py-1">#</th><th className="px-2 py-1">Item &amp; produk hasil</th><th className="px-2 py-1 text-right">Qty</th>
               <th className="px-2 py-1">Dasar harga</th>
-              {canSeeCost && <th className="px-2 py-1 text-right">Kontrak · pembanding</th>}
+              {canSeeCost && <th className="px-2 py-1 text-right">{pv.items.some((it) => it.cost_kind === "makloon") ? "Biaya" : "Kontrak"} · pembanding</th>}
               {canSeeCost && !locked && <th className="px-2 py-1 text-right">Margin usulan</th>}
               <th className="px-2 py-1 text-right">Harga final</th><th className="px-2 py-1 text-right">Total</th><th className="px-2 py-1">Status</th></tr>
           </thead>
@@ -214,7 +225,7 @@ function ItemPricingTable({ pv, locked, canSeeCost, priceInput, margin, itemMarg
                 <td className="px-2 py-1.5 text-right tabular-nums">{fmtNum(it.quantity)} {it.unit}</td>
                 <td className="px-2 py-1.5"><BasisChip it={it} />
                   <span className="block text-[10px] text-[#6B6B73]">{it.ref_sku ? <>acuan <span className="font-mono">{it.ref_sku}</span></> : it.basis_note}</span></td>
-                {canSeeCost && <td className="px-2 py-1.5 text-right tabular-nums">{it.cost_price ? <>Rp {fmtNum(it.cost_price)}<span className="text-[10px] text-[#6B6B73]">/{it.base_unit || it.unit}</span><span className="block text-[10px] text-[#6B6B73]">+margin Rp {fmtNum(it.comparator_unit_price)}</span></> : "—"}</td>}
+                {canSeeCost && <td className="px-2 py-1.5 text-right tabular-nums">{it.cost_price ? <>Rp {fmtNum(it.cost_price)}<span className="text-[10px] text-[#6B6B73]">/{it.base_unit || it.unit}</span><RincianBiaya it={it} />{!it.cost_incomplete && <span className="block text-[10px] text-[#6B6B73]">+margin Rp {fmtNum(it.comparator_unit_price)}{it.margin_actual_pct != null ? ` · laba ${fmtNum(it.margin_actual_pct)}%` : ""}</span>}</> : "—"}</td>}
                 {canSeeCost && !locked && (
                   <td className="px-2 py-1.5 text-right">{it.basis === "cost_margin" ? (
                     <input type="number" min="0" max="500" step="0.5" className="input !w-16 !py-0.5 text-right" placeholder={String(margin)}
@@ -226,7 +237,7 @@ function ItemPricingTable({ pv, locked, canSeeCost, priceInput, margin, itemMarg
                     <input type="number" min="0" className="input !w-24 !py-0.5 text-right" placeholder={String(Math.round(it.price_per_unit || 0))}
                       value={itemPrices[it.item_id] ?? ""} onChange={(e) => onItemPrice(it.item_id, e.target.value)} data-testid={`od-price-item-pic-${it.line_no}`} />
                   ) : it.price_per_unit ? <b>Rp {fmtNum(it.price_per_unit)}</b> : "—"}<span className="text-[10px] text-[#6B6B73]">/{it.unit}</span>
-                  {canSeeCost && it.loss && <span className="block text-[10px] font-semibold text-[#C0392B]">di bawah kontrak</span>}
+                  {canSeeCost && it.loss && <span className="block text-[10px] font-semibold text-[#C0392B]">{it.cost_kind === "makloon" ? "di bawah biaya" : "di bawah kontrak"}</span>}
                   {it.negotiated && <span className="block text-[10px] text-[#1B7F4B]">nego dari Rp {fmtNum(it.negotiated.previous_price_per_unit)}</span>}
                 </td>
                 <td className="px-2 py-1.5 text-right tabular-nums" data-testid={`od-price-item-total-${it.line_no}`}><b>Rp {fmtNum(it.total)}</b></td>

@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from db import db
 from core_utils import new_id, now_iso, parse_decimal, rupiah
 from services import storage_service as storage
+from services.od_biaya_service import KUNCI as KUNCI_RINCI_BIAYA, biaya_barang
 from services import rnd_sample_service as smp
 from services import rnd_spec_service as spec_svc
 from services import special_order_routing as routing
@@ -326,7 +327,9 @@ PRICE_LINE_KEYS = ("key", "item_id", "line_no", "description", "product_id", "pr
                    "sample_number",
                    # UAT 24 Okt (P2) — asal-usul harga (SO-12): Grade A induk / PIC / usulan kontrak+margin.
                    "basis", "basis_label", "basis_note", "ref_sku", "ref_product_id", "ref_price", "ref_unit",
-                   "pic_unit_price", "comparator_unit_price", "margin_actual_pct", "loss", "has_parent")
+                   "pic_unit_price", "comparator_unit_price", "margin_actual_pct", "loss", "has_parent",
+                   # G1-H (X1-04) — biaya jalur makloon = bahan + jasa; `cost_incomplete` = baru sebagian yang diketahui.
+                   *KUNCI_RINCI_BIAYA)
 
 
 def is_multi_item(od: Dict[str, Any], min_items: int) -> bool:
@@ -378,13 +381,14 @@ async def item_price_lines(od: Dict[str, Any], margin: float, item_margins: Opti
     blockers: List[str] = []
     for n in await ful.needs(od):
         m = margins.get(n["item_id"], float(margin))
-        cost = float(n.get("cost_price") or 0)
         why: List[str] = []
         prod = await db.products.find_one({"id": n["product_id"]}, {"_id": 0}) if n.get("product_id") else None
+        biaya = await biaya_barang(n, prod, od.get("entity_id") or "")
+        cost = biaya["cost_price"]
         if not prod:
             why.append(f"produk hasil sample {n.get('sample_number') or 'item ini'} belum lahir — MD/R&D lengkapi "
                        "spesifikasi (gramasi, lebar) di sample itu lalu ACC spesifikasi")
-        if cost <= 0:
+        if float(n.get("cost_price") or 0) <= 0:
             why.append("harga kontrak supplier item ini belum ada")
         factor = 0.0
         if prod:
@@ -393,8 +397,11 @@ async def item_price_lines(od: Dict[str, Any], margin: float, item_margins: Opti
             except HTTPException as exc:
                 why.append(f"satuan {n['unit']} tidak bisa dikonversi ke {prod.get('base_unit')}: {exc.detail}")
         basis = await odp.line_basis(od, odp.item_of(od, n["item_id"]), prod, cost=cost, margin=m, factor=factor,
-                                     factors=factors, pic_unit_price=pics.get(n["item_id"]))
+                                     factors=factors, pic_unit_price=pics.get(n["item_id"]),
+                                     cost_incomplete=biaya["cost_incomplete"])
         final_base = basis["final_unit_price"]
+        if biaya["cost_incomplete"] and final_base <= 0:
+            why.append("biaya bahannya belum lengkap, jadi harga jualnya diisi PIC Special Order")
         per_unit = round(final_base * factor, 2) if factor else 0.0
         qty = float(n.get("quantity") or 0)
         line = {"key": n["key"], "item_id": n["item_id"], "line_no": n.get("line_no"), "description": n.get("description", ""),
@@ -408,7 +415,7 @@ async def item_price_lines(od: Dict[str, Any], margin: float, item_margins: Opti
                 **{k: basis.get(k) for k in ("basis", "basis_label", "basis_note", "ref_sku", "ref_product_id", "ref_price",
                                              "ref_unit", "pic_unit_price", "comparator_unit_price", "margin_actual_pct",
                                              "loss", "has_parent", "needs_pic")},
-                "ready": not why, "blockers": why}
+                **{k: biaya[k] for k in KUNCI_RINCI_BIAYA}, "ready": not why, "blockers": why}
         if why:
             blockers.append(f"Item {line['line_no']} ({line['description']}): " + "; ".join(why))
         lines.append(line)
@@ -460,7 +467,7 @@ async def _sync_item_skus(od: Dict[str, Any], pricing: Dict[str, Any]) -> None:
         costs = {r["cost_price"] for r in rows}
         if len(prices) == 1:
             upd["price"] = next(iter(prices))
-        if len(costs) == 1:
+        if len(costs) == 1 and not any(r.get("cost_incomplete") for r in rows):   # biaya separuh bukan harga pokok
             upd["harga_pokok"] = next(iter(costs))
         await db.products.update_one({"id": pid}, {"$set": upd})
     await db.special_orders.update_one({"id": od["id"]}, {"$set": {"pricing.sku_synced": True}})
@@ -590,9 +597,16 @@ async def pricing_preview(od: Dict[str, Any], margin_pct: Optional[float] = None
             factor = to_base(prod, 1.0, unit_name, factors, precision=6) or 1.0
         except HTTPException:
             factor = 1.0
+    # G1-H (X1-04) — biaya dari pintu yang sama dengan jalur per item (makloon = bahan + jasa, borongan ÷ jumlah).
+    from services import special_order_fulfillment as ful
+    n = next((r for r in await ful.needs(od) if r["product_id"] and r["product_id"] == dec.get("product_id")), None) \
+        or {"quantity": qty, "unit": unit_name}
+    biaya = await biaya_barang({**n, "cost_price": cost, "contract_id": dec.get("contract_id", ""),
+                                "partner_kind": dec.get("partner_kind", "")}, prod, od.get("entity_id") or "")
+    cost = biaya["cost_price"]
     pic = unit_price if unit_price not in (None, "") else (od.get("pricing_input") or {}).get("unit_price")
     basis = await odp.line_basis(od, odp.item_of(od), prod, cost=cost, margin=margin, factor=factor, factors=factors,
-                                 pic_unit_price=float(pic) if pic else None)
+                                 pic_unit_price=float(pic) if pic else None, cost_incomplete=biaya["cost_incomplete"])
     unit = basis["final_unit_price"] if (cost or basis["basis"] != "cost_margin") else 0.0
     return {"cost_price": cost, "margin_pct": margin, "final_unit_price": unit, "quantity": qty,
             "unit": unit_name, "total": round(round(unit * factor, 2) * qty, 2),
@@ -604,6 +618,7 @@ async def pricing_preview(od: Dict[str, Any], margin_pct: Optional[float] = None
             **{k: basis.get(k) for k in ("basis", "basis_label", "basis_note", "ref_sku", "ref_product_id", "ref_price",
                                          "ref_unit", "pic_unit_price", "comparator_unit_price", "margin_actual_pct",
                                          "loss", "has_parent", "needs_pic")},
+            **{k: biaya[k] for k in KUNCI_RINCI_BIAYA},
             "default_margin_pct": await default_margin_pct(od.get("entity_id")), "locked": bool(saved.get("locked")),
             "locked_by": saved.get("locked_by", ""), "locked_at": saved.get("locked_at", ""),
             "unlocked_by": saved.get("unlocked_by", ""), "unlocked_at": saved.get("unlocked_at", ""),
@@ -613,7 +628,8 @@ async def pricing_preview(od: Dict[str, Any], margin_pct: Optional[float] = None
 async def _sync_od_sku(od: Dict[str, Any], pricing: Dict[str, Any], pid_final: str) -> None:
     if pid_final:
         await db.products.update_one({"id": pid_final}, {"$set": {
-            "price": pricing["final_unit_price"], "harga_pokok": pricing["cost_price"],
+            "price": pricing["final_unit_price"],
+            **({} if pricing.get("cost_incomplete") else {"harga_pokok": pricing["cost_price"]}),
             "exclusive_customer_id": od.get("customer_id", ""), "exclusive_customer_name": od.get("customer_name", ""),
             "special_order_id": od["id"], "special_order_number": od.get("number", ""), "updated_at": now_iso()}})
     await db.special_orders.update_one({"id": od["id"]}, {"$set": {"pricing.sku_synced": True}})
@@ -667,12 +683,14 @@ async def lock_price(od: Dict[str, Any], payload: Dict[str, Any], actor: Dict[st
     pv = await pricing_preview(od, margin, unit_price=payload.get("unit_price"))
     if pv["cost_price"] <= 0:
         raise ODError("Harga kontrak supplier pemenang belum ada — putuskan pemenang sample dengan harga dulu.")
+    if pv["final_unit_price"] <= 0:
+        raise ODError("Harga jual belum ada: biaya bahannya belum lengkap, jadi harga diisi PIC Special Order dulu.")
     _assert_pic([{**pv, "line_no": 1}], payload)
     pricing = {**{k: pv[k] for k in ("cost_price", "margin_pct", "final_unit_price", "quantity", "unit", "total",
                                      "supplier_id", "supplier_name", "contract_number", "sample_number", "product_id", "product_sku",
                                      "unit_factor", "price_per_unit", "basis", "basis_label", "basis_note", "ref_sku",
                                      "ref_product_id", "ref_price", "ref_unit", "pic_unit_price", "comparator_unit_price",
-                                     "margin_actual_pct", "loss", "has_parent")},
+                                     "margin_actual_pct", "loss", "has_parent", *KUNCI_RINCI_BIAYA)},
                "locked": True, "locked_by": actor.get("name", ""), "locked_at": now_iso(), "note": (payload.get("note") or "").strip(),
                "sku_synced": False}
     # INV-ATOMIC-01 — klaim atomik OD (harga BELUM terkunci) sebelum produk/spec disentuh;
