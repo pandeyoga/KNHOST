@@ -202,20 +202,23 @@ async def decide_po_variance_task(task_id: str, payload: Dict[str, Any], request
 
 @router.get("/purchase-orders/payables/summary")
 async def payables_summary(request: Request, entity_id: str = None) -> Dict[str, Any]:
-    """Depth 1C — ringkasan hutang (AP) ke supplier + aging per PO."""
+    """Depth 1C — ringkasan hutang (AP) ke supplier + aging per PO. G1-C (SKM-04) — dibayar & sisa per PO = tagihannya
+    yang sudah diakui (`vendor_bill_service.hutang_per_po`), sama dengan unduhan Pesanan Pembelian."""
     await require_permission(request, "purchase_order", "view")
     from datetime import datetime, timezone
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {"status": {"$in": list(AP_LIABILITY_STATUSES)}}
     q = resolve_list_scope("purchase_orders", q, ctx, entity_id)
     pos = await db.purchase_orders.find(q, {"_id": 0}).to_list(1000)
+    from services.vendor_bill_service import hutang_per_po
+    hutang = await hutang_per_po([p["id"] for p in pos])
     now = datetime.now(timezone.utc)
     by_supplier: Dict[str, Dict[str, Any]] = {}
     aging = {"0-30": 0.0, "31-60": 0.0, "61-90": 0.0, ">90": 0.0}
     total_outstanding = 0.0
     rows = []
     for po in pos:
-        fin = _po_financials(po)
+        fin = {**_po_financials(po), **hutang.get(po["id"], {"amount_paid": 0.0, "outstanding": 0.0})}
         out = fin["outstanding"]
         if out <= 0.01:
             continue
@@ -243,7 +246,7 @@ async def payables_summary(request: Request, entity_id: str = None) -> Dict[str,
             "supplier_id": po.get("supplier_id", ""), "status": po.get("status"),
             "total_amount": fin["total_amount"], "amount_paid": fin["amount_paid"],
             "returned_amount": fin["returned_amount"], "outstanding": out,
-            "payment_status": fin["payment_status"], "days_outstanding": days, "aging_bucket": bucket,
+            "payment_status": "partial" if fin["amount_paid"] > 0.01 else "unpaid", "days_outstanding": days, "aging_bucket": bucket,
             "expected_delivery_date": po.get("expected_delivery_date", ""),
         })
     rows.sort(key=lambda r: (-r["days_outstanding"], -r["outstanding"]))

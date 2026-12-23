@@ -16,7 +16,8 @@ import { MyVisitsPanel } from "./MyVisitsPanel";
 // Dulu sales hanya melihat kunjungan HARI INI; catatan kerja sebulannya cuma bisa
 // dilihat manajer, sehingga sales tak punya bukti apa pun atas usahanya sendiri.
 import MyVisitsHistory from "./MyVisitsHistory";
-import { OUTCOME_PILL, VISIT_STATUS_PILL, fmtTime, fmtMin, todayStr, monthStr } from "./trackingUtils";
+import { VISIT_STATUS_PILL, fmtTime, fmtMin, todayStr, monthStr } from "./trackingUtils";
+import { VisitOutcomePill } from "./VisitResultFields";
 import { can, dataScopeOf } from "../../config/roles";
 
 function Stat({ label, value, color }) {
@@ -138,7 +139,6 @@ function VisitsLog({ currentUser, selectedEntity }) {
             ) : (
               <div className="divide-y divide-[#EFF0F2] max-h-[520px] overflow-y-auto">
                 {srch.pageRows.map((v) => {
-                  const oc = OUTCOME_PILL[v.outcome] || OUTCOME_PILL[""];
                   const st = VISIT_STATUS_PILL[v.status] || VISIT_STATUS_PILL.done;
                   return (
                     <div key={v.id} data-testid={`visit-row-${v.id}`} className="grid grid-cols-[1.4fr_1.4fr_84px_84px_72px_96px_96px] items-center px-3 py-2.5 hover:bg-[#FAFBFC]">
@@ -147,7 +147,7 @@ function VisitsLog({ currentUser, selectedEntity }) {
                       <span className="text-[11.5px] tabular-nums">{fmtTime(v.check_in?.ts)}</span>
                       <span className="text-[11.5px] tabular-nums">{fmtTime(v.check_out?.ts)}</span>
                       <span className="text-[11.5px] tabular-nums text-right">{fmtMin(v.duration_min)}</span>
-                      <span><span className={`status-pill ${oc.cls}`}>{oc.label}</span></span>
+                      <span><VisitOutcomePill visit={v} /></span>
                       <span><span data-testid={`visit-status-${v.id}`} className={`status-pill ${st.cls}`}>{st.label}</span></span>
                     </div>
                   );

@@ -147,7 +147,7 @@ async def list_special_orders(
     - customer_id: Filter by customer
     - entity_id: Filter by entity
     """
-    await require_permission(request, "order", "view")
+    user = await require_permission(request, "order", "view")
     ctx = await entity_ctx(request)
     
     query = {}
@@ -160,6 +160,8 @@ async def list_special_orders(
     elif origin == "special_order":
         query["origin"] = {"$ne": "redesign"}
     query = resolve_list_scope("special_orders", query, ctx, entity_id)
+    from services import pemilik_dokumen   # G1-C — satu aturan pemilik untuk daftar, angka status, dan unduhan
+    query = await pemilik_dokumen.saring("special_orders", query, user)
     
     special_orders = await db.special_orders.find(
         query,
@@ -167,7 +169,8 @@ async def list_special_orders(
     ).sort("created_at", -1).to_list(500)
     
     # Aggregate stats (ter-scope entitas, lepas dari filter status/customer)
-    stats_match = resolve_list_scope("special_orders", {}, ctx, entity_id)
+    stats_match = await pemilik_dokumen.saring("special_orders", resolve_list_scope("special_orders", {}, ctx, entity_id),
+                                               user)
     pipeline = [
         {"$match": stats_match},
         {"$group": {
