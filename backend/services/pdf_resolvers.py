@@ -6,7 +6,7 @@ DOC_REGISTRY = SSOT daftar jenis dokumen yang bisa dicetak/PDF/e-sign/kirim.
 """
 from __future__ import annotations
 from datetime import datetime, timedelta, timezone
-from services.alamat_cetak import alamat_cetak, alamat_pemasok, teks_alamat
+from services.alamat_cetak import alamat_cetak, alamat_faktur, alamat_pemasok, teks_alamat
 from services.pdf_engine import fmt_rp, status_label, terbilang
 
 # UAT 24 Okt (audit UI tahap 2, G5-11) — dokumen cetak berbahasa Indonesia: dulu `strftime("%d %b %Y")` mencetak
@@ -101,6 +101,17 @@ def _pihak(judul: str, dokumen: dict, nama: str = "", *, pelanggan: dict | None 
     a = alamat_cetak(dokumen, pelanggan)
     out = {"title": judul, "name": nama or a["nama"] or dokumen.get("customer_name"), "address": a["alamat"]}
     return {**out, "phone": a["telepon"]} if telepon else out
+
+
+async def _pihak_pesanan(judul: str, pesanan: dict, db, nama: str = "", *, tagih: bool = False) -> dict:
+    """G2-A — kotak penerima cetakan PESANAN dan FAKTUR. Pesanan: alamat kirimnya. Faktur (`tagih`), dan pesanan yang tidak
+    punya alamat kirim (ambil sendiri): alamat tagih, atau kota pelanggan dengan keterangan belum lengkap."""
+    kirim = pesanan.get("shipping_address")
+    if not tagih and (kirim.get("address") if isinstance(kirim, dict) else kirim):
+        return _pihak(judul, pesanan, nama)
+    cust = await db.customers.find_one({"id": pesanan.get("customer_id")}, {
+        "_id": 0, "city": 1, "addresses": 1, "pic_name": 1, "phone": 1, "contacts": 1}) if pesanan.get("customer_id") else None
+    return {**_pihak(judul, pesanan, nama, pelanggan=cust), "address": alamat_faktur(pesanan, cust)["alamat"]}
 
 
 def _pihak_pemasok(judul: str, pemasok: dict, nama: str = "", telepon: str = "") -> dict:
@@ -311,7 +322,7 @@ async def resolve_sales_order(doc, db):
     return {
         "title": "Konfirmasi Pesanan Penjualan", "number": doc.get("number"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
-        "party_to": _pihak("Kepada Yth", doc),
+        "party_to": await _pihak_pesanan("Kepada Yth", doc, db),
         "meta": [
             {"label": "Sales", "value": doc.get("sales_name", "-")},
             {"label": "Termin Bayar", "value": doc.get("payment_term_name", "-")},
@@ -1624,7 +1635,7 @@ async def resolve_invoice(doc, db):
     return {
         "title": "Faktur", "number": (doc.get("number") or "").replace("SO-", "INV-"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("payment_status") or doc.get("status"),
-        "party_to": _pihak("Tagihan Kepada", doc, doc.get("customer_name")),
+        "party_to": await _pihak_pesanan("Tagihan Kepada", doc, db, doc.get("customer_name"), tagih=True),
         "meta": [{"label": "No. Pesanan Penjualan", "value": doc.get("number", "-")},
                  {"label": "Termin Bayar", "value": doc.get("payment_term_name", "-")},
                  *meta_due,

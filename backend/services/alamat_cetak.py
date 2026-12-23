@@ -6,11 +6,13 @@ Aturan:
   kolom `address`/`shipping_address` di tingkat atas; pembaca kolom itu mencetak surat jalan tanpa alamat;
 * dokumen yang sudah menyimpan potret alamat (`ship_to` pada kiriman, `shipping_address` pada pesanan) dicetak memakai
   potret itu, sehingga surat yang sudah keluar tidak ikut berubah saat pelanggan pindah alamat;
-* data pelanggan terkini hanya cadangan untuk dokumen lama yang belum menyimpan potret.
+* data pelanggan terkini hanya cadangan untuk dokumen lama yang belum menyimpan potret;
+* G2-A — faktur memakai alamat TAGIH (`alamat_faktur`): potret `billing_address` di pesanan. Alamat tagih yang belum lengkap
+  dicetak apa adanya (kota domisili) dengan keterangan, tidak dikosongkan diam-diam.
 """
 from typing import Any, Dict, Optional
 
-from services.customer_identity import alamat_utama, kontak_penerima
+from services.customer_identity import alamat_tagih, alamat_utama, kekurangan_alamat, kontak_penerima
 
 #: kolom potret alamat pada dokumen, menurut urutan kepercayaan (alamat kiriman lebih dulu daripada alamat pesanan).
 KOLOM_POTRET = ("ship_to", "shipping_address")
@@ -67,8 +69,35 @@ def alamat_cetak(dokumen: Optional[Dict[str, Any]], pelanggan: Optional[Dict[str
 
 
 def alamat_pelanggan(pelanggan: Optional[Dict[str, Any]]) -> str:
-    """Alamat utama pelanggan satu baris (dipakai sekali saat faktur pajak dibuat, lalu tersimpan di fakturnya)."""
-    return teks_alamat(alamat_utama(pelanggan or {}))
+    """Alamat tagih pelanggan satu baris (dipakai sekali saat faktur pajak dibuat, lalu tersimpan di fakturnya)."""
+    return teks_alamat(alamat_tagih(pelanggan or {}))
+
+
+TAGIH_KURANG = "alamat tagih belum lengkap"
+
+
+def _berjalan(alamat: Any) -> bool:
+    """Punya jalan dan kota (nama & telepon penerima tidak dipakai di faktur)."""
+    return isinstance(alamat, dict) and not {"alamat jalan", "kota"} & set(kekurangan_alamat(alamat))
+
+
+def potret_tagih(pelanggan: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Potret alamat tagih untuk disimpan di pesanan (`billing_address`); belum lengkap → `{}` (dibaca lagi saat dicetak)."""
+    alamat = alamat_tagih(pelanggan or {})
+    return {k: alamat[k] for k in ("id", *_ISI_POTRET) if alamat.get(k)} if _berjalan(alamat) else {}
+
+
+def alamat_faktur(pesanan: Optional[Dict[str, Any]], pelanggan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`{alamat, lengkap}` untuk kotak "Tagihan Kepada". Urutan: potret alamat tagih pesanan → alamat kirim pesanan lama
+    (sebelum ada potret tagih) → alamat tagih pelanggan sekarang → kota domisili + keterangan belum lengkap."""
+    d, p = pesanan or {}, pelanggan or {}
+    for alamat in (d.get("billing_address"), None if "billing_address" in d else d.get("shipping_address"), alamat_tagih(p)):
+        if _berjalan(alamat):
+            return {"alamat": teks_alamat(alamat), "lengkap": True}
+        if isinstance(alamat, str) and alamat.strip():   # pesanan lama: alamat berupa teks
+            return {"alamat": alamat.strip(), "lengkap": True}
+    kota = p.get("city") or d.get("customer_city") or (alamat_tagih(p) or {}).get("city") or ""
+    return {"alamat": f"{kota} ({TAGIH_KURANG})" if kota else TAGIH_KURANG.capitalize(), "lengkap": False}
 
 
 def alamat_pemasok(pemasok: Optional[Dict[str, Any]]) -> str:

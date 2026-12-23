@@ -50,7 +50,7 @@ PESAN_PEMBUAT = "Sales pembuat menjadi pemegang toko; pemegang lain diatur lewat
 PESAN_PINDAH = "Ubah PT atau sales lewat tombol Pindah Sales."
 PESAN_HP_WAJIB = "Nomor HP/WhatsApp PIC toko wajib diisi."
 PESAN_PIC_WAJIB = "Nama PIC toko (pihak pelanggan) wajib diisi."
-PESAN_ALAMAT_WAJIB = "Alamat toko wajib diisi."
+PESAN_KOTA_WAJIB = "Pilih kota toko lebih dulu. Alamat lengkapnya boleh menyusul."
 PESAN_PILIH_SALES = "Pilih Sales penanggung jawab (PIC internal) untuk pelanggan ini."
 PESAN_TIM_PIC = "PIC tim sales harus sama dengan sales penanggung jawab."
 PESAN_TIM_IZIN = "Tim sales hanya bisa diubah sales pemegang toko atau pengguna berizin Pindah Sales."
@@ -277,9 +277,6 @@ async def create_customer(data: Dict[str, Any], actor: Dict[str, Any], *, entity
     hp = _hp(data.get("phone"))
     if not hp and not walk_in:
         raise HTTPException(status_code=400, detail=PESAN_HP_WAJIB)
-    alamat_teks = str(data.get("address") or "").strip()
-    if sumber == "form" and len(alamat_teks.strip("-").strip()) < 3:   # alamat "-" tidak diterima
-        raise HTTPException(status_code=400, detail=PESAN_ALAMAT_WAJIB)
     lot = str(data.get("lot_policy") or "")
     if lot not in LOT_POLICIES:
         raise HTTPException(status_code=400, detail="Kebijakan lot tidak dikenal.")
@@ -299,14 +296,18 @@ async def create_customer(data: Dict[str, Any], actor: Dict[str, Any], *, entity
                                       entity_id)
         team = await resolve_team_names(team)
 
-    # 3. Pajak, lokasi, alamat utama.
+    # 3. Pajak, domisili, alamat. G2-A (keputusan S2) — daftar cukup sampai kota: kota wajib (cek kembar memakainya),
+    #    jalan & kode pos tidak. Alamat kirim dibuat hanya bila jalannya diisi; selain itu diminta saat pertama mengirim.
     pajak: Dict[str, Any] = {"npwp": str(data.get("npwp") or "")}
     if data.get("tax_profile") is not None:
         pajak["tax_profile"] = data["tax_profile"]
     peringatan = await periksa_pajak(pajak, entity_id)
     loc = normalize_location(data)
+    if not loc.get("city") and sumber != "skrip" and not walk_in:
+        raise _galat(400, "KOTA_WAJIB", PESAN_KOTA_WAJIB)
+    alamat_teks = str(data.get("address") or "").strip()
     alamat = []
-    if alamat_teks or loc.get("city"):
+    if len(alamat_teks.strip("-").strip()) >= 3:
         alamat = [{"id": new_id("addr"), "label": "Alamat Utama", "recipient_name": pic_name, "phone": hp,
                    "address": alamat_teks, "is_primary": True, **loc}]
 
@@ -438,7 +439,7 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any], *
                           hanya_periksa: bool = False) -> Dict[str, Any]:
     """Ubah satu toko lewat `CustomerPatch` → dokumen sesudah + `tax_data_warnings` (tidak disimpan).
 
-    Hanya isian yang BERUBAH diperiksa: nama/PIC → `periksa_nama_toko`; HP/NPWP/nama → cek kembar (`kecuali_id`);
+    Hanya isian yang BERUBAH diperiksa: nama/PIC → `periksa_nama_toko`; HP/NPWP/nama/kota → cek kembar (`kecuali_id`);
     nama/NPWP → badan usaha grup. `name_key` & `npwp_digits` diturunkan ulang. Status hanya aktif ↔ nonaktif. Tidak ada
     yang berubah → tanpa tulisan dan tanpa jejak. Tim sales berubah → tulisan bersyarat pemegang + `owner_since` yang
     dibaca; pindah sales menyela → 409 `GANTI_BERSAING`. `hanya_periksa` (pratinjau impor) = semua pemeriksaan jalan, tanpa tulisan."""
@@ -478,6 +479,14 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any], *
         data["phone"] = hp
     if "email" in masuk and masuk["email"] != (existing.get("email") or ""):
         data["email"] = email_baku(masuk["email"])
+    # Domisili (G2-A): kota baru menggantikan wilayah lama seutuhnya; alamat kirim tidak ikut berubah.
+    from services.wilayah_service import LOCATION_KEYS, normalize_location
+    lokasi = {k: masuk[k] for k in LOCATION_KEYS if k in masuk}
+    if any(v != (existing.get(k) or "") for k, v in lokasi.items()):
+        loc = normalize_location(lokasi)
+        if not loc.get("city"):
+            raise _galat(400, "KOTA_WAJIB", PESAN_KOTA_WAJIB)
+        data.update({k: v for k, v in loc.items() if v != (existing.get(k) or "")})
     # NPWP & data pajak.
     pajak: Dict[str, Any] = {}
     if "npwp" in masuk and masuk["npwp"] != (existing.get("npwp") or ""):
@@ -518,9 +527,10 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any], *
         await grp.assert_new_customer_allowed(data.get("name", existing.get("name", "")),
                                               data.get("npwp", existing.get("npwp", "")))
     cocok: List[Dict[str, Any]] = []
-    if cek_hp or cek_npwp or "name" in data:
+    if cek_hp or cek_npwp or "name" in data or "city" in data:
+        kunci = kunci_nama(data.get("name") or existing.get("name") or "") if "name" in data or "city" in data else ""
         cocok = await periksa_kembar(
-            await cari_kembar(name_key=data.get("name_key", ""), city=existing.get("city") or "", phone=cek_hp,
+            await cari_kembar(name_key=kunci, city=data.get("city") or existing.get("city") or "", phone=cek_hp,
                               npwp_digits=cek_npwp, kecuali_id=customer_id),
             entity_id=ent, alasan_kembar=alasan)
     if hanya_periksa:
