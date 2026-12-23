@@ -1391,10 +1391,11 @@ async def approve_settlement(stl_id: str, ctx: EntityContext, actor: Dict[str, A
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # NIAT (1) CX-05 — tutup PD induk atomik LEBIH DULU (settling_stl_id): LPJ kedua tidak dapat memposting.
+    tanda = new_id("set")   # G1-F (GJ-06) — tanda permintaan INI pada PD, supaya hanya pemasangnya yang boleh melepas
     parent = await db[CA_COLL].find_one_and_update(
         {"id": doc["cash_advance_id"], "status": "disbursed",
          "$or": [{"settling_stl_id": {"$exists": False}}, {"settling_stl_id": stl_id}]},
-        {"$set": {"settling_stl_id": stl_id, "updated_at": now_iso()}}, projection={"_id": 0})
+        {"$set": {"settling_stl_id": stl_id, "settling_token": tanda, "updated_at": now_iso()}}, projection={"_id": 0})
     if not parent:
         raise HTTPException(status_code=409, detail="PD induk sudah dipertanggungjawabkan / sedang diproses LPJ lain")
     # NIAT (2) — LPJ `submitted → approved` dengan jurnal `pending` (bersyarat nilai lama: satu penyetuju menang).
@@ -1405,8 +1406,14 @@ async def approve_settlement(stl_id: str, ctx: EntityContext, actor: Dict[str, A
                   "approved_at": now_iso(), "updated_at": now_iso()}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not approved:
-        await db[CA_COLL].update_one({"id": doc["cash_advance_id"], "settling_stl_id": stl_id, "status": "disbursed"},
-                                     {"$unset": {"settling_stl_id": ""}})
+        # G1-F (GJ-06) — penyetuju lain untuk LPJ yang SAMA sudah menang: PD-nya milik LPJ itu, jangan dilepas (dulu pihak
+        # yang kalah menghapus tanda pemenang: LPJ terposting, uang mukanya "belum dipertanggungjawabkan" selamanya).
+        # Dilepas hanya bila LPJ-nya memang tidak jadi disetujui (dikembalikan/ditolak di sela).
+        kini = await db[STL_COLL].find_one({"id": stl_id}, {"_id": 0, "status": 1}) or {}
+        if kini.get("status") not in ("approved", "posted_to_gl"):
+            await db[CA_COLL].update_one(
+                {"id": doc["cash_advance_id"], "settling_stl_id": stl_id, "settling_token": tanda, "status": "disbursed"},
+                {"$unset": {"settling_stl_id": "", "settling_token": ""}})
         raise HTTPException(status_code=409, detail=f"LPJ {doc.get('number', '')} berubah saat disetujui. Muat ulang.")
     await audit(actor.get("name", ""), "settlement_approved", "cash_advance_settlement", stl_id,
                 {"total": doc.get("total_pengeluaran")})
