@@ -70,6 +70,10 @@ public final class App extends Application {
         super.onCreate();
         instance = this;
         store = new SqliteStore(this);
+        // 0.5.4 — operator yang masih login saat aplikasi diperbarui tidak melewati layar Masuk: pemilik cache belum tercatat
+        // → cache baca lama (bisa milik operator lain) dibuang SEKALI di sini; berikutnya no-op (pemilik = operator ini).
+        String masuk = store.kv("user.id", "");
+        if (!masuk.isEmpty()) id.kainnusantara.handheld.core.OperatorCache.onLogin(store, masuk);
         secure = new SecureStore(this);
         clock = new ClockSync(new ClockSync.Source() {
             public long mono() { return SystemClock.elapsedRealtime(); }
