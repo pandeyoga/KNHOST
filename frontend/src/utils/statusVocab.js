@@ -94,6 +94,20 @@ export const DOMAIN_LABELS = {
     pending: "Menunggu", started: "Sedang dicetak", confirmed: "Tercetak", failed: "Gagal", unknown: "Tidak pasti",
     cancelled: "Dibatalkan",
   },
+  /** Tahap Pesanan Penjualan (`utils/soStatus.STAGE_META`); kunci = tahap huruf kecil. */
+  sales_order: {
+    reserved: "Dipesan", approved: "Disetujui", confirmed: "Terkonfirmasi", picked: "Sudah diambil", shipped: "Dikirim",
+    delivered: "Selesai", cancelled: "Dibatalkan",
+  },
+  /** Retur pelanggan (`features/sales/ReturnShared.jsx`); jenis penyelesaian = teks di samping lencana. */
+  sales_return: {
+    draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", inspecting: "Inspeksi",
+    inspected: "Siap diselesaikan", refund_settled: "Selesai", credit_settled: "Selesai", nego_settled: "Selesai",
+    settled: "Selesai", rejected: "Ditolak", cancelled: "Dibatalkan",
+  },
+  /** Pembayaran sebuah pesanan/faktur (`components/PaymentBadge.jsx`). */
+  payment: { unpaid: "Belum bayar", partial: "Bayar Sebagian", partially_paid: "Bayar Sebagian", paid: "Lunas",
+    overdue: "Lewat jatuh tempo", void: "Dianulir" },
   /** label pengiriman = `features/logistics/logisticsApi.js` STATUS_LABEL (server juga mengirim `status_label`) */
   delivery: {
     prepared: "Disiapkan", loaded: "Dimuat", in_transit: "Dalam perjalanan", delivered: "Terkirim",
@@ -136,6 +150,10 @@ export const DOMAIN_TONE = {
   lot: { released: "success", in_process: "info" },
   grn: { closed: "success" },
   cycle_count: { submitted: "warning" },
+  // Rancangan Des 2026: abu = belum mulai · biru = berjalan · hijau = beres · oranye = perlu perhatian · merah = batal/ditolak.
+  sales_order: { reserved: "neutral", confirmed: "info", picked: "info", shipped: "info", cancelled: "danger" },
+  sales_return: { inspecting: "info", inspected: "warning", refund_settled: "success", credit_settled: "success", nego_settled: "success" },
+  payment: { unpaid: "neutral" },
 };
 
 // ── 3. Ikon (nama ikon lucide; dipetakan ke komponen di `components/StatusBadge.jsx`) ─────────────────────────────

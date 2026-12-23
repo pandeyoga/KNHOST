@@ -19,27 +19,36 @@
  *     empty="Belum ada RFQ." footer={<KNPager … />} />
  *
  * Kolom: `{ key, header, render?(row, i), value?(row), align?: "left"|"right"|"center", className?,
- *   headerClassName?, mobile?: "title"|"subtitle"|"badge"|"field"|"hidden", mobileLabel?, priority? }`.
- *   Bawaan `mobile`: kolom pertama "title", sisanya "field". Kartu menampilkan `cardFields` isian (bawaan 4)
+ *   headerClassName?, wrap?, mobile?: "title"|"subtitle"|"amount"|"badge"|"field"|"hidden", mobileLabel?, priority? }`.
+ *   `align: "right"` untuk SEMUA kolom angka (angka sejajar). Isi sel satu baris teks; terlalu panjang = "…" (teks utuh saat
+ *   disorot); `wrap: true` hanya untuk kolom keterangan yang memang harus turun baris.
+ *   Bawaan `mobile`: kolom pertama "title", sisanya "field". Baris HP = dua baris teks: judul + nominal (`amount`),
+ *   lalu sub-judul + lencana. Kartu menampilkan `cardFields` isian (bawaan 4)
  *   dengan `priority` terkecil lebih dulu; sisanya di balik tombol "+N lainnya" — tidak ada kolom yang hilang.
  * Props lain: `rows` · `rowKey` (nama field atau fungsi; bawaan "id") · `onRowClick(row)` · `actions(row)`
  *   (kolom terakhir di desktop, kaki kartu di HP; `actionsHeader` bawaan "Aksi"; `stickyActions` = kolom aksi
  *   menempel kanan saat tabel bergulir) · `loading` · `empty` · `footer` (pager — di LUAR wadah gulir, P-05)
  *   · FIX-8: `error` (+ `onRetry`; 403 → "tanpa akses") · `filtered` (+ `onReset`) · `what` (kata benda keadaan)
- *   · `testId` (baris: `${testId}-row-${key}`) · `rowTestId(row)` · `rowClassName(row)` · `breakpoint` (bawaan
+ *   · `activeKey` (baris yang rinciannya sedang terbuka disorot) · `testId` (baris: `${testId}-row-${key}`) · `rowTestId(row)` · `rowClassName(row)` · `breakpoint` (bawaan
  *   640) · `mode` ("auto" | "table" | "cards") · `cardFields`.
+ *
+ * Des 2026 — KEPALA TABEL SELALU ADA: memuat / kosong / galat tampil sebagai satu baris di dalam tabel, jadi kolomnya tetap
+ * terbaca dan halaman tidak melompat saat data datang. Di HP keadaan itu tampil tanpa tabel.
  */
 import { useState } from "react";
 import useIsMobile from "../hooks/useIsMobile";
 import EmptyState, { listStateKind } from "./EmptyState";
 
 const EMPTY_CELL = "—";
-const alignCls = (a) => (a === "right" ? "text-right" : a === "center" ? "text-center" : "");
+const alignCls = (a) => (a === "right" ? "text-right rt-num" : a === "center" ? "text-center" : "");
 
 function cellOf(col, row, i) {
   const v = col.render ? col.render(row, i) : (col.value ? col.value(row) : row?.[col.key]);
   return v === null || v === undefined || v === "" ? EMPTY_CELL : v;
 }
+
+/** Teks utuh sel yang terpotong "…" — hanya untuk isi berupa teks/angka. */
+const tipOf = (v) => (typeof v === "string" && v.length > 24 ? v : undefined);
 
 function keyOf(rowKey, row, i) {
   if (typeof rowKey === "function") return rowKey(row, i);
@@ -58,6 +67,7 @@ function Card({ row, i, columns, roles, actions, onRowClick, tid, cls, cardField
   const title = pick("title");
   const subtitle = pick("subtitle");
   const badges = pick("badge");
+  const amounts = pick("amount");
   const fields = columns
     .map((c, k) => ({ c, k }))
     .filter(({ k }) => roles[k] === "field")
@@ -67,18 +77,23 @@ function Card({ row, i, columns, roles, actions, onRowClick, tid, cls, cardField
   const rest = fields.length - shown.length;
   const clickable = typeof onRowClick === "function";
   const open = () => clickable && onRowClick(row);
+  const lencana = badges.length > 0
+    ? <div className="rt-card-badges">{badges.map((c) => <span key={c.key}>{cellOf(c, row, i)}</span>)}</div> : null;
   return (
-    <div className={`rt-card ${clickable ? "rt-clickable" : ""} ${cls || ""}`.trim()} data-testid={tid}
+    <div className={`rt-card ${cls || ""}`.trim()} data-testid={tid}
       role={clickable ? "button" : undefined} tabIndex={clickable ? 0 : undefined} onClick={open}
       onKeyDown={(e) => { if (clickable && (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); open(); } }}>
-      {(title.length > 0 || badges.length > 0) && (
-        <div className="rt-card-head">
-          <div className="rt-card-title">{title.map((c) => <span key={c.key}>{cellOf(c, row, i)}</span>)}</div>
-          {badges.length > 0 && <div className="rt-card-badges">{badges.map((c) => <span key={c.key}>{cellOf(c, row, i)}</span>)}</div>}
+      <div className="rt-card-head">
+        <div className="rt-card-title">{title.map((c) => <span key={c.key}>{cellOf(c, row, i)}</span>)}</div>
+        {amounts.length > 0
+          ? <div className="rt-card-amount">{amounts.map((c) => <span key={c.key}>{cellOf(c, row, i)}</span>)}</div>
+          : lencana}
+      </div>
+      {(subtitle.length > 0 || (amounts.length > 0 && lencana)) && (
+        <div className="rt-card-line">
+          <div className="rt-card-sub">{subtitle.map((c) => <span key={c.key}>{cellOf(c, row, i)}</span>)}</div>
+          {amounts.length > 0 ? lencana : null}
         </div>
-      )}
-      {subtitle.length > 0 && (
-        <div className="rt-card-sub">{subtitle.map((c) => <span key={c.key}>{cellOf(c, row, i)}</span>)}</div>
       )}
       {shown.length > 0 && (
         <dl className="rt-card-fields">
@@ -108,7 +123,7 @@ export default function ResponsiveTable({
   columns = [], rows = [], rowKey = "id", onRowClick, actions, actionsHeader = "Aksi", stickyActions = false,
   loading = false, empty = "Tidak ada data.", footer = null, testId, rowTestId, rowClassName,
   breakpoint = 640, mode = "auto", cardFields = 4, className = "",
-  error = null, onRetry, filtered = false, onReset, what = "data",
+  error = null, onRetry, filtered = false, onReset, what = "data", activeKey,
 }) {
   const narrow = useIsMobile(breakpoint);
   const cards = mode === "cards" || (mode === "auto" && narrow);
@@ -117,17 +132,16 @@ export default function ResponsiveTable({
   const tidOf = (row, i) => (rowTestId ? rowTestId(row, i) : (testId ? `${testId}-row-${keyOf(rowKey, row, i)}` : undefined));
   const clickable = typeof onRowClick === "function";
 
-  // FIX-8 (B4 §3.10 · KN_37 §6a) — keadaan kosong = `EmptyState` baku: memuat · kosong · hasil saringan kosong ·
+  // FIX-8 (B4 §3.10 · KN_37 §6a) — keadaan daftar = `EmptyState` baku: memuat · kosong · hasil saringan kosong ·
   // galat (+ Coba lagi) · tanpa izin (403 ≠ "kosong", B1b UI-49). `empty` (teks/node) tetap judul keadaan kosong.
   const kind = listStateKind({ loading, error, count: list.length, filtered });
-  let body;
+  let state = null;
   if (kind) {
-    // Pesan kosong di LUAR wadah gulir (P-05): tidak ikut tergeser ke samping di HP.
     const tid = kind === "loading" ? "loading" : kind === "empty" || kind === "filtered" ? "empty" : "error";
     // `empty` berupa elemen buatan layar (ikon/teks sendiri) dirender apa adanya untuk keadaan kosong — tidak dibungkus
     // EmptyState kedua (ikon ganda / <div> di dalam <p>); memuat/galat/tanpa izin tetap EmptyState baku.
     const custom = (kind === "empty" || kind === "filtered") && empty !== null && typeof empty === "object";
-    body = (
+    state = (
       <div className="rt-state" data-testid={testId ? `${testId}-${tid}` : undefined}>
         {custom ? empty : (
           <EmptyState kind={kind} what={what} compact error={error} onRetry={onRetry} onReset={onReset}
@@ -136,13 +150,20 @@ export default function ResponsiveTable({
         )}
       </div>
     );
-  } else if (cards) {
+  }
+  const clsOf = (row, i) => [clickable ? "rt-clickable" : "", activeKey != null && keyOf(rowKey, row, i) === activeKey ? "rt-active" : "",
+    rowClassName?.(row, i) || ""].filter(Boolean).join(" ");
+  const colCls = (c, extra) => [alignCls(c.align), c.wrap ? "rt-wrap" : "", extra || ""].filter(Boolean).join(" ") || undefined;
+  const aksiCls = `rt-actions${stickyActions ? " rt-sticky" : ""}`;
+
+  let body;
+  if (cards) {
     const roles = mobileRoles(cols);
-    body = (
+    body = state || (
       <div className="rt-cards">
         {list.map((row, i) => (
           <Card key={keyOf(rowKey, row, i)} row={row} i={i} columns={cols} roles={roles} actions={actions}
-            onRowClick={onRowClick} tid={tidOf(row, i)} cls={rowClassName?.(row, i)} cardFields={cardFields} />
+            onRowClick={onRowClick} tid={tidOf(row, i)} cls={clsOf(row, i)} cardFields={cardFields} />
         ))}
       </div>
     );
@@ -152,21 +173,23 @@ export default function ResponsiveTable({
         <table className="data-table">
           <thead>
             <tr>
-              {cols.map((c) => <th key={c.key} className={`${alignCls(c.align)} ${c.headerClassName || ""}`.trim() || undefined}>{c.header}</th>)}
-              {actions && <th className={`rt-actions ${stickyActions ? "rt-sticky" : ""}`.trim()}>{actionsHeader}</th>}
+              {cols.map((c) => <th key={c.key} scope="col" className={colCls(c, c.headerClassName)}>{c.header}</th>)}
+              {actions && <th scope="col" className={aksiCls}>{actionsHeader}</th>}
             </tr>
           </thead>
           <tbody>
-            {list.map((row, i) => (
-              <tr key={keyOf(rowKey, row, i)} data-testid={tidOf(row, i)}
-                className={`${clickable ? "rt-clickable" : ""} ${rowClassName?.(row, i) || ""}`.trim() || undefined}
+            {state ? (
+              <tr className="rt-state-row"><td colSpan={cols.length + (actions ? 1 : 0)}>{state}</td></tr>
+            ) : list.map((row, i) => (
+              <tr key={keyOf(rowKey, row, i)} data-testid={tidOf(row, i)} className={clsOf(row, i) || undefined}
                 tabIndex={clickable ? 0 : undefined}
                 onClick={clickable ? () => onRowClick(row) : undefined}
                 onKeyDown={clickable ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(row); } : undefined}>
-                {cols.map((c) => <td key={c.key} className={`${alignCls(c.align)} ${c.className || ""}`.trim() || undefined}>{cellOf(c, row, i)}</td>)}
-                {actions && (
-                  <td className={`rt-actions ${stickyActions ? "rt-sticky" : ""}`.trim()} onClick={(e) => e.stopPropagation()}>{actions(row)}</td>
-                )}
+                {cols.map((c) => {
+                  const isi = cellOf(c, row, i);
+                  return <td key={c.key} title={tipOf(isi)} className={colCls(c, c.className)}>{isi}</td>;
+                })}
+                {actions && <td className={aksiCls} onClick={(e) => e.stopPropagation()}>{actions(row)}</td>}
               </tr>
             ))}
           </tbody>

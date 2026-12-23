@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -38,13 +38,13 @@
   body {
     margin: 0;
     font-family: 'Manrope', sans-serif;
-    background: #F2F2F7;
-    color: #000;
+    background: var(--kn-surface);
+    color: var(--kn-text);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  h1, h2, h3, h4 { font-family: 'Outfit', sans-serif; letter-spacing: 0; }
+  h1, h2, h3, h4 { font-family: 'Manrope', sans-serif; letter-spacing: 0; }
 
   button, input, select, textarea { font-family: 'Manrope', sans-serif; }
 
@@ -66,3 +66,9 @@
 /* Mobile POS — hide horizontal scrollbar on category chips */
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ── Penyama teks (rancangan tampilan Des 2026) ──
+   Huruf terkecil 12 px dan tanpa label HURUF BESAR SEMUA. Ribuan `text-[9…11px]` dan `uppercase` di layar lama
+   diluruskan di sini, sekali, supaya tidak perlu menyunting layar satu per satu. Isian kode (input) tetap kapital. */
+body :is([class*="text-[8"], [class*="text-[9"], [class*="text-[10"], [class*="text-[11"]) { font-size: 12px; }
+body .uppercase:not(input, textarea) { text-transform: none; letter-spacing: normal; }

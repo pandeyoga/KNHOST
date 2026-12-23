@@ -30,7 +30,10 @@ let webpackConfig = {
       ...jestConfig,
       moduleNameMapper: { ...(jestConfig.moduleNameMapper || {}), "^@/(.*)$": "<rootDir>/src/$1",
         // Peta `exports` bersyarat tidak dibaca Jest bawaan CRA — lihat jest/radixIsDevelopment.js.
-        "^@radix-ui/primitive/is-development$": "<rootDir>/jest/radixIsDevelopment.js" },
+        "^@radix-ui/primitive/is-development$": "<rootDir>/jest/radixIsDevelopment.js",
+        // Sama: bagian paket `@radix-ui/utils/<bagian>` (dipakai cmdk → KNSelect); tanpa ini semua uji layar ber-KNSelect gagal muat.
+        "^@radix-ui/utils/is-development$": "<rootDir>/jest/radixIsDevelopment.js",
+        "^@radix-ui/utils/([a-z-]+)$": "<rootDir>/node_modules/@radix-ui/utils/dist/$1.js" },
       transformIgnorePatterns: ["[/\\\\]node_modules[/\\\\](?!date-fns[/\\\\]).+\\.(js|jsx|mjs|cjs|ts|tsx)$",
         "^.+\\.module\\.(css|sass|scss)$"],
     }),
