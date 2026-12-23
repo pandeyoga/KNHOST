@@ -19,6 +19,8 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   stok per kota (sales 8) dan aturan lot dikerjakan bersama perbaikannya di gelombang 1.
 
 - 24 Des: pesanan berharga Rp 0 ditolak kecuali sample. Ada sakelar per PT, bawaannya tidak boleh.
+- 24 Des: catatan pesanan khusus dianggap internal: tampil di layar, tidak tercetak di surat kerja ke pemasok.
+- 24 Des: labdip ke pemasok wajib punya acuan warna (Pantone, Pustaka, warna pilihan, atau foto), tidak harus Pantone. Dikerjakan di G6-A.
 
 ## Temuan di luar unit
 

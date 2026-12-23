@@ -5,7 +5,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 
 | Unit | Gelombang | Isi | Status | Laporan |
 |---|---|---|---|---|
-| G1-A | 1 | Isi pesanan khusus sampai utuh ke Desain, R&D, sample, PO | jalan | |
+| G1-A | 1 | Isi pesanan khusus sampai utuh ke Desain, R&D, sample, PO | tergabung | [hasil](hasil/G1-A.md) |
 | G1-B | 1, 3 | Printer bebas gudang, cetak ulang per barang | jalan | |
 | G1-C | 1 | Prospek, belum lunas, hasil kunjungan, unduhan sales | jalan | |
 | G1-D | 1, 2 | Stok per kota, aturan lot di semua jalur, pemenuhan jujur | jalan | |
@@ -17,3 +17,4 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | T0 | 1 | 11 uji yang sudah merah di `main` | jalan | |
 | G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | jalan | |
 | G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | jalan | |
+| G5-A | 5 | Dasbor penjualan dengan satu definisi angka | jalan | |
