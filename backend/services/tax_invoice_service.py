@@ -527,8 +527,9 @@ async def _kode_akun(entity_id: Optional[str]) -> Tuple[set, set]:
     """Akun PEMETAAN PT (bukan kode tetap) untuk PPN keluaran dan pendapatan penjualan: semua kode yang pernah dipakai
     kebutuhan itu bagi PT ini (`gl_mapping_service.known_codes`), supaya jurnal lama dan baru sama-sama terbaca."""
     from services.gl_mapping_service import known_codes
+    from services.bs_penjualan import kode_pendapatan_penjualan   # BSK — pendapatan = reguler ∪ Penjualan BS
     eid = entity_id or None
-    return (set(await known_codes("penjualan.ppn_keluaran", eid)), set(await known_codes("penjualan.pendapatan", eid)))
+    return (set(await known_codes("penjualan.ppn_keluaran", eid)), await kode_pendapatan_penjualan(eid))   # BSK
 
 
 def _mutasi(lines: Any, codes: set, *, sisi: str = "kredit") -> float:

@@ -18,6 +18,7 @@ from pymongo import ReturnDocument
 from db import db
 from services import gate_evaluator  # noqa: F401 — dipakai router (SHIPMENT_ACTIVE) & tes
 from services import gate_txn_service as gate_txn
+from services import rfid_live
 from services import rfid_v2_latch as latch
 from services import rfid_v2_params as params_mod
 from services import rfid_v2_policy as policy
@@ -25,8 +26,9 @@ from services import rfid_v2_sessions as sessions
 from services import rfid_v2_sources as sources
 from services.rfid_v2_common import collection, digest, fail, now, parse_ts  # noqa: F401 — API publik modul
 from services import rfid_v2_core as _core
-from services.rfid_v2_core import (CONTRACT, CONTRACT_VERSION, binding_sources, config, gate,  # noqa: F401
-                                   gate_params, load_evidence, passage, publish_config, set_protocol, validate)
+from services.rfid_v2_core import (CONTRACT, CONTRACT_VERSION, binding_sources, check_config, config, gate,  # noqa: F401
+                                   gate_params, load_evidence, passage, publish_config, radio_safety_summary,
+                                   set_protocol, validate)
 from services.rfid_v2_ingest import events as _ingest_events
 
 logger = logging.getLogger(__name__)
@@ -372,8 +374,12 @@ async def gate_state(device, gate_id, passage_id=None):
 
 async def telemetry(device, body):
     validate('Telemetry', body)
-    await collection('rfid_devices').update_one({'id': device['id'], 'enabled': {'$ne': False}}, {'$set': {
-        'status': 'online', 'last_heartbeat': now(), 'v2_telemetry': body, 'v2_telemetry_at': now()}})
+    # DS-T16 — tulisan sama, kini mengembalikan keadaan SEBELUMNYA → sinyal hanya pada transisi basi/offline → online.
+    sebelum = await collection('rfid_devices').find_one_and_update(
+        {'id': device['id'], 'enabled': {'$ne': False}},
+        {'$set': {'status': 'online', 'last_heartbeat': now(), 'v2_telemetry': body, 'v2_telemetry_at': now()}},
+        projection={'_id': 0, 'status': 1, 'last_heartbeat': 1})
+    rfid_live.perangkat_online(sebelum)
     from services import rfid_v2_health as health
     try:   # telemetry sudah durable; kegagalan aturan kesehatan tidak boleh menggagalkan ACK telemetry
         await health.check_device({**device, 'v2_telemetry': body, 'v2_telemetry_at': now()})
@@ -395,7 +401,12 @@ async def publish_gate_parameters(device, gate_id, new_version, parameters, acto
     gate(cfg, gate_id)
     if not isinstance(new_version, str) or not 1 <= len(new_version) <= 160 or new_version == cfg['config_version']:
         fail(400, 'NEW_VERSION_REQUIRED', 'Isi versi profil baru (berbeda dari versi aktif).')
-    return await publish_config(device, params_mod.derive_config(cfg, gate_id, new_version, parameters), actor)
+    # RFID-D M-7 (review A–D) — versi turunan profil aktif: `expect_version` = versi yang dibaca (versi aktif berganti
+    # di tengah jalan → 409, form radio yang baru terbit tidak tertimpa); `meta.source` untuk riwayat versi.
+    return await publish_config(device, params_mod.derive_config(cfg, gate_id, new_version, parameters), actor,
+                                meta={'source': 'gate_parameters', 'actor_name': actor.get('name'),
+                                      'based_on': cfg['config_version']},
+                                expect_version=cfg['config_version'])
 
 
 async def evidence_document(device, passage_id) -> Dict[str, Any]:

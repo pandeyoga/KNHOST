@@ -2,12 +2,15 @@
  * LoadingCheckPanel (FASE R4) — Final Loading Check: sweep handheld vs manifest SO
  * sebelum barang naik mobil. Hasil tidak bersih = dispatch DIBLOKIR backend.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScanLine, Zap, CheckCircle, AlertTriangle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
 import { canCurrent } from "../../config/roles";
+import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
+import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+import LoadingCheckRadio, { excludedCount, rejectedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
 
 export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const [session, setSession] = useState(null);
@@ -27,11 +30,17 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const [gateReason, setGateReason] = useState("");   // FIX-3b (RFID-12) — reader OUT tidak sehat → cek muat wajib
   const [cancelReason, setCancelReason] = useState("");
   const [simMsg, setSimMsg] = useState("");
+  const [exOpen, setExOpen] = useState(false);   // DS-FR3 (I2) — rincian bacaan yang dikeluarkan operator C5
+  const [rjOpen, setRjOpen] = useState(false);   // DS-FR4 — rincian pengecualian yang ditolak ERP
   const whParams = warehouseId ? { params: { warehouse_id: warehouseId } } : {};
 
+  // DS-T9 — giliran muat: jawaban status lama (mis. muat ulang seketika yang berangkat sebelum aksi) tidak menimpa sesi.
+  const loadTurn = useLoadTurn();
   const loadStatus = async () => {
+    const turn = loadTurn();
     try {
       const r = await axios.get(`${API}/outbound/so/${orderId}/loading-check`, whParams);
+      if (!turn.current()) return;
       setSession(r.data.open_session);
       setLastResult(r.data.last_result);
       setLastLog(r.data.last_scan_log || []);
@@ -40,7 +49,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
       setUntaggedNow(r.data.untagged_rolls || []);
       setGateOut(!!r.data.gate_out_primary);
       setGateReason(r.data.gate_out_reason || "");
-    } catch { /* noop */ }
+    } catch { /* noop */ } finally { turn.end(); }
   };
   const simulateTags = () => run(async () => {
     const r = await axios.post(`${API}/outbound/so/${orderId}/loading-check/simulate-tags`, { warehouse_id: warehouseId || null });
@@ -50,9 +59,22 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   useEffect(() => { if (orderId) loadStatus(); }, [orderId, warehouseId]); // eslint-disable-line
 
   const run = async (fn) => {
+    loadTurn();   // DS-T9 — status yang sedang dimuat ulang seketika sudah basi begitu aksi berangkat
     setBusy(true); setError("");
     try { await fn(); } catch (e) { setError(apiErrorText(e, "Gagal")); } finally { setBusy(false); }
   };
+  // DS-T9 — sinyal seketika (scan handheld, cek muat gudang lain) → status dimuat ulang diam (tanpa spinner; isian EPC,
+  // label & alasan tidak disentuh). Selama aksi berjalan sinyal ditahan; satu muat ulang menyusul begitu aksi selesai.
+  const tertahan = useRef(false);
+  useLive(LIVE_TOPICS_WMS.loadingCheck, () => {
+    if (busy) { tertahan.current = true; return undefined; }
+    return loadStatus();
+  }, { enabled: Boolean(orderId), anyEntity: true });
+  useEffect(() => {
+    if (busy || !tertahan.current || !orderId) return;
+    tertahan.current = false;
+    loadStatus();
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const start = () => run(async () => {
     const r = await axios.post(`${API}/outbound/so/${orderId}/loading-check/start`, null, whParams);
     setSession(r.data);
@@ -81,6 +103,18 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   });
   const untagged = session?.untagged || [];
   const resolved = new Set(session?.untagged_resolved || []);
+  // DS-FR3 (ulasan akhir I2) — "bersih" karena operator mengeluarkan bacaan merah terbaca beda dari bersih murni.
+  const exLast = lastResult ? excludedCount(lastResult) : 0;
+  const exWh = byWarehouse.reduce((n, w) => n + (Number(w.excluded_count) || 0), 0);
+  const exBtn = exLast > 0 && (
+    <button type="button" data-testid="lc-last-excluded" aria-expanded={exOpen} onClick={() => setExOpen((v) => !v)}
+      className="link-button">· {exLast} dikeluarkan operator</button>);
+  // DS-FR4 (K-RFID-12) — pengecualian yang ditolak ERP tidak punya alasan sah → dihitung roll asing (TIDAK BERSIH).
+  const rjLast = lastResult ? rejectedCount(lastResult) : 0;
+  const rjWh = byWarehouse.reduce((n, w) => n + (Number(w.rejected_exclusion_count) || 0), 0);
+  const rjBtn = (rjLast > 0 || lastResult?.rejected_exclusions_overflow) && (
+    <button type="button" data-testid="lc-last-rejected" aria-expanded={rjOpen} onClick={() => setRjOpen((v) => !v)}
+      className="link-button">· {rjLast > 0 ? `${rjLast} ` : ""}pengecualian ditolak ERP{lastResult?.rejected_exclusions_overflow ? " (melebihi daftar)" : ""}</button>);
 
   if (!orderId) return null;
   return (
@@ -92,6 +126,8 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
         <p data-testid="lc-by-warehouse" className="text-[10.5px] text-[#6B6B73]">
           {/* Trial 22 Okt (B5) — hasil simulasi sah selama mode simulasi aktif (sama dengan gerbang kirim di server). */}
           Progres per pengiriman: {byWarehouse.filter((w) => ["clean", "override", ...(simMode ? ["simulated"] : [])].includes(w.result)).length}/{byWarehouse.length} gudang lolos check
+          {exWh > 0 ? ` · ${exWh} dikeluarkan operator` : ""}
+          {rjWh > 0 ? ` · ${rjWh} pengecualian ditolak ERP` : ""}
         </p>
       )}
       {gateOut && (
@@ -124,7 +160,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
             : lastResult.result === "override" ? "bg-[#FFF4E5] text-[#8C4A00]" : "bg-[#FBE9E7] text-[#C0341D]"}`}>
           {["clean", "override"].includes(lastResult.result) ? <CheckCircle size={12} /> : <AlertTriangle size={12} />}
           {lastResult.result === "clean"
-            ? `BERSIH — ${lastResult.matched}/${lastResult.expected} cocok. Dispatch dibuka selama roll tidak berubah.`
+            ? <span>BERSIH {exBtn}{exBtn ? " " : ""}— {lastResult.matched}/{lastResult.expected} cocok. Dispatch dibuka selama roll tidak berubah.</span>
             : lastResult.result === "override"
               ? `OVERRIDE oleh ${lastResult.by}: ${lastResult.reason} — berlaku untuk ${lastResult.manifest?.length || 0} roll saat ini.`
               : lastResult.result === "manual_unverified"
@@ -133,9 +169,14 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
                 ? (simMode && !(lastResult.missing?.length || lastResult.extra?.length || lastResult.untagged_unresolved?.length)
                   ? `SIMULASI (mode UAT) — ${lastResult.matched}/${lastResult.expected} cocok; dianggap sah, dispatch dibuka.`
                   : "SIMULASI — bukan bukti fisik, dispatch DIBLOKIR. Ulangi dengan scan nyata atau override berizin.")
-                : `ADA SELISIH (missing ${lastResult.missing?.length || 0}, extra ${lastResult.extra?.length || 0}, tanpa tag ${lastResult.untagged_unresolved?.length || 0}) — dispatch DIBLOKIR, ulangi check.`}
+                : rjBtn
+                  ? <span>TIDAK BERSIH {rjBtn} (missing {lastResult.missing?.length || 0}, extra {lastResult.extra?.length || 0}, tanpa tag {lastResult.untagged_unresolved?.length || 0}) {exBtn}{exBtn ? " " : ""}— dispatch DIBLOKIR: alasan pengecualiannya tidak tercatat di ERP, roll itu dihitung roll asing. Ulangi check (keluarkan dengan alasan yang sah).</span>
+                : <span>ADA SELISIH (missing {lastResult.missing?.length || 0}, extra {lastResult.extra?.length || 0}, tanpa tag {lastResult.untagged_unresolved?.length || 0}) {exBtn}{exBtn ? " " : ""}— dispatch DIBLOKIR, ulangi check.</span>}
         </div>
       )}
+
+      <LoadingCheckRadio data={session || lastResult} {...(!session && lastResult ? { open: exOpen, onToggle: () => setExOpen((v) => !v),
+        rjOpen, onRjToggle: () => setRjOpen((v) => !v) } : {})} />
 
       <ScanHistory log={session ? session.scan_log || [] : lastLog} />
 

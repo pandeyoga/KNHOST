@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios, { API } from "../services/apiClient";
+import { useLive } from "./useLive";
+import { useFreshIds } from "./useLiveList";   // DS-T9 — satu implementasi sorot baris baru (juga layar yang memuat sendiri)
 
 /**
  * usePagedList — P2 server-side pagination hook (kontrak {items,total,page,page_size,has_more}).
@@ -11,9 +13,13 @@ import axios, { API } from "../services/apiClient";
  *  - auto reset ke halaman 1 saat params filter berubah
  *  - kompatibel mundur: bila BE balikan array telanjang, tetap ditangani.
  *  - `fetchAll()` (FASE P6) → seluruh baris hasil filter, untuk Unduh CSV.
+ *  - DS-T7 `live: [topik…]` (spec §5.6-3) → sinyal seketika yang cocok memuat ulang DIAM (`refresh({quiet: true})`):
+ *    tanpa `loading`, halaman/pencarian/saringan tetap, gagal tidak mengosongkan daftar, data sama tidak menyentuh
+ *    state; id baris yang baru muncul ada di `freshIds` selama 3 dtk (layar memberi kelas `kn-live-fresh`).
+ *    `liveAnyEntity: true` (ulasan akhir B2) — daftar lintas PT: sinyal `exact` PT lain tidak disaring di klien.
  *
  * @param {string} endpoint  path relatif setelah /api, mis. "/inventory/rolls"
- * @param {object} opts      { pageSize, params, search, enabled, debounceMs }
+ * @param {object} opts      { pageSize, params, search, enabled, debounceMs, live, liveAnyEntity }
  */
 
 //: Sama dengan `MAX_PAGE_SIZE` di backend/pagination.py. Dipakai `fetchAll` supaya
@@ -24,6 +30,10 @@ const MAX_PAGE_SIZE = 200;
 //: tanpa kabar. Bila tercapai, pemanggil diberi tahu lewat `onProgress` (capped=true).
 const FETCH_ALL_HARD_CAP = 50000;
 
+const samaJson = (a, b) => {
+  try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; }
+};
+
 export function usePagedList(endpoint, opts = {}) {
   const {
     pageSize: initialSize = 20,
@@ -31,6 +41,8 @@ export function usePagedList(endpoint, opts = {}) {
     search = "",
     enabled = true,
     debounceMs = 350,
+    live,
+    liveAnyEntity = false,
   } = opts;
 
   const [items, setItems] = useState([]);
@@ -42,10 +54,15 @@ export function usePagedList(endpoint, opts = {}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [debSearch, setDebSearch] = useState(search);
+  // DS-T7 — id baris baru dari muat ulang diam (3 dtk); `clearFresh` saat daftar berganti halaman/saringan.
+  const { freshIds, markFrom, clear: clearFresh } = useFreshIds();
 
   const paramsKey = useMemo(() => JSON.stringify(params || {}), [params]);
   const debTimer = useRef(null);
   const reqSeq = useRef(0);
+  // DS-T7 — daftar yang sedang tampil + kunci permintaannya. Muat ulang diam hanya membandingkan (baris baru, data sama)
+  // bila kuncinya sama: jawaban untuk halaman/saringan lain bukan "baris baru".
+  const shown = useRef({ key: null, items: [], raw: null });
 
   // Debounce search input.
   useEffect(() => {
@@ -57,10 +74,15 @@ export function usePagedList(endpoint, opts = {}) {
   // Reset ke halaman 1 saat query pencarian / filter / ukuran halaman berubah.
   useEffect(() => { setPage(1); }, [debSearch, paramsKey, pageSize]);
 
-  const fetchPage = useCallback(async () => {
+  // `callOpts.quiet` (DS-T7) = muat ulang diam: tanpa `setLoading(true)`; gagal → daftar, total, raw, dan galat tetap
+  // (bila daftar di layar milik permintaan yang sama; selain itu jalur galat biasa).
+  // Tanpa argumen (atau dipanggil sebagai penangan klik) = muat biasa seperti dulu.
+  const fetchPage = useCallback(async (callOpts) => {
     if (!enabled) return;
+    const quiet = Boolean(callOpts && callOpts.quiet === true);
     const seq = ++reqSeq.current;   // guard urutan respons (hindari data basi)
-    setLoading(true);
+    const key = JSON.stringify([endpoint, page, pageSize, debSearch, paramsKey]);
+    if (!quiet) setLoading(true);
     try {
       const res = await axios.get(`${API}${endpoint}`, {
         params: {
@@ -72,31 +94,51 @@ export function usePagedList(endpoint, opts = {}) {
       });
       if (seq !== reqSeq.current) return;   // respons kadaluarsa → abaikan
       const d = res.data;
+      const list = Array.isArray(d) ? d : (Array.isArray(d?.items) ? d.items : []);
+      const sameList = shown.current.key === key;
+      if (quiet && sameList && samaJson(d, shown.current.raw)) {
+        setError("");
+        return;   // tidak ada yang berubah: identitas items/raw tetap, layar tidak dirender ulang
+      }
+      // Muat biasa, atau muat diam yang menggantikan muat halaman/saringan lain: sorot daftar lama tidak berlaku lagi.
+      if (!quiet || !sameList) clearFresh();
+      else markFrom(shown.current.items, list);
+      shown.current = { key, items: list, raw: d };
       setRaw(d);
+      setItems(list);
       if (Array.isArray(d)) {
-        setItems(d);
         setTotal(d.length);
         setHasMore(false);
       } else {
-        const list = Array.isArray(d?.items) ? d.items : [];
-        setItems(list);
         setTotal(Number.isFinite(d?.total) ? d.total : list.length);
         setHasMore(Boolean(d?.has_more));
       }
       setError("");
     } catch (e) {
       if (seq !== reqSeq.current) return;
+      // Diam hanya bila daftar di layar milik permintaan yang sama: daftar yang baik tidak diganti galat / kosong.
+      // Muat diam yang menggantikan muat halaman/pencarian/saringan lain lalu gagal → jalur galat biasa (tanpa itu
+      // layar menulis "halaman 2" dengan baris halaman 1 tanpa galat).
+      if (quiet && shown.current.key === key) return;
+      shown.current = { key: null, items: [], raw: null };
       setError(e.response?.data?.detail || "Gagal memuat data.");
       setRaw(null);
       setItems([]);
       setTotal(0);
       setHasMore(false);
     } finally {
+      // Juga untuk muat diam: bila ia menggantikan muat biasa yang masih berjalan, spinner-nya harus tetap padam.
       if (seq === reqSeq.current) setLoading(false);
     }
-  }, [endpoint, page, pageSize, debSearch, paramsKey, enabled]);
+  }, [endpoint, page, pageSize, debSearch, paramsKey, enabled, clearFresh, markFrom]);
 
   useEffect(() => { fetchPage(); }, [fetchPage]);
+
+  // DS-T7 — sinyal seketika yang cocok → muat ulang diam (digabung 600 ms, satu berjalan, tab tersembunyi menunggu).
+  const liveTopics = Array.isArray(live) ? live : [];
+  useLive(liveTopics, () => fetchPage({ quiet: true }), {
+    enabled: Boolean(enabled) && liveTopics.length > 0, anyEntity: Boolean(liveAnyEntity),
+  });
 
   /**
    * SELURUH baris hasil filter — untuk "Unduh CSV → Semua hasil filter" (FASE P6).
@@ -158,6 +200,7 @@ export function usePagedList(endpoint, opts = {}) {
     refresh: fetchPage,
     fetchAll,
     isEmpty: !loading && items.length === 0,
+    freshIds,
   };
 }
 

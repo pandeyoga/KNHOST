@@ -18,6 +18,13 @@ import java.util.Map;
 public final class RadioSetup {
     private RadioSetup() {}
 
+    /**
+     * Batas daya konduksi bawaan agent (RL-02, {@code Config.DEFAULT_MAX_CONDUCTED_DBM}): ±400 mW EIRP (≈26 dBm) dikurangi
+     * antena 12 dBi + rugi kabel → ±15–16 dBm (KEPUTUSAN_GATE_RFID §2). Juga batas atas daya uji meja
+     * ({@link BenchPower#MAX_DBM}, K10 audit 18 Des). Satu sumber — ubah di sini, bukan di dua tempat.
+     */
+    public static final int DEFAULT_MAX_CONDUCTED_DBM = 16;
+
     /** Nama kunci Gen2 profil → field {@code Gen2Entity} SDK (dipetakan di Reader). */
     public static final String[] GEN2_KEYS = {"query_session", "query_target", "q", "start_q", "min_q", "max_q",
             "query_sel", "query_dr", "query_m", "query_trext", "link_frequency", "select_target", "select_action",
@@ -39,9 +46,10 @@ public final class RadioSetup {
         boolean setFilter(int bank, int ptr, int len, String data) throws Exception;
     }
 
+    /** Gagal setelan/pemeriksaan radio → agent tidak mulai inventory; {@link #report} = laporan per butir sampai titik gagal. */
     public static final class Failure extends Exception {
         public final JSONArray report;
-        Failure(String message, JSONArray report) { super(message); this.report = report; }
+        public Failure(String message, JSONArray report) { super(message); this.report = report; }
     }
 
     private static JSONObject step(JSONArray report, String item, Object wanted, Object before, Object after, boolean ok, String note) {

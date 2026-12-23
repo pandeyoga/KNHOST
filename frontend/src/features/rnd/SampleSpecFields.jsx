@@ -77,7 +77,7 @@ export default function SampleSpecFields({ sp, setSp, catalog, setCatalog, f, se
         <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Induk produk &amp; kombinasi varian</p>
         <SpecVariantFields onChange={setCatalog} onInherit={(patch) => setSp((p) => ({ ...p, ...patch }))} {...(catalogExtras || {})} />
         {catalog.invalid && <p className="mt-1 text-[11px] text-[#A8221A]" data-testid={`${testPrefix}-combination-error`}>{catalog.invalid}</p>}
-        <p className="mt-1 text-[10px] text-[#8E8E93]">Pilih induk → SKU lahir sebagai <b>varian</b> induk itu saat ACC. Tanpa induk → produk konsep mandiri.</p>
+        <p className="mt-1 text-[10px] text-[#8E8E93]">Pilih induk → SKU lahir sebagai <b>varian</b> induk itu saat ACC (kode dari induk artikel). Induk wajib dipilih sebelum ACC.</p>
       </div>
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -87,7 +87,7 @@ export default function SampleSpecFields({ sp, setSp, catalog, setCatalog, f, se
         </L>
         <L label="Gramasi (gsm)"><input className="field" type="number" min="0" step="any" data-testid={`${testPrefix}-gramasi`} value={sp.gramasi} onChange={(e) => setSpec("gramasi", e.target.value)} placeholder="150" /></L>
         <L label="Lebar (cm)"><input className="field" type="number" min="0" step="any" data-testid={`${testPrefix}-lebar`} value={sp.lebar} onChange={(e) => setSpec("lebar", e.target.value)} placeholder="150" /></L>
-        <L label="Usulan kode SKU"><input className="field" data-testid={`${testPrefix}-sku`} value={sp.sku_hint} onChange={(e) => setSpec("sku_hint", e.target.value.toUpperCase())} placeholder="KTN-150-NAVY" /></L>
+        <L label="Usulan kode SKU (hanya induk berkode format lama)"><input className="field" data-testid={`${testPrefix}-sku`} value={sp.sku_hint} onChange={(e) => setSpec("sku_hint", e.target.value.toUpperCase())} placeholder="KTN-150-NAVY" /></L>
       </div>
 
       {isLabdip && (

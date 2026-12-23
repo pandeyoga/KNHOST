@@ -200,6 +200,8 @@ class SupplierCreate(BaseModel):
     bank: Optional[Dict[str, Any]] = None  # {bank_name, account_no, account_holder, swift_code, currency, branch}
     # ── FASE SL — pola label supplier (GS1 / QR JSON / teks berpemisah / regex) ──
     label_pattern: Optional[Dict[str, Any]] = None
+    # ── KODE (kode produk baru §5.1) — kode pemasok 3 huruf/angka di kode artikel; kosong = belum diisi ──
+    kode_singkat: str = ""
 
 
 # ─── Depth #3: Supplier Price-List (koleksi supplier_price_lists, prefix spl_) ─

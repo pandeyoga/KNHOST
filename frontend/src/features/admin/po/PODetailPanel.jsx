@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FileText, CheckCircle, XCircle, AlertCircle, Receipt, Ban, FileEdit, PackageCheck, Printer, ListOrdered } from "lucide-react";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { taxBreakdownRows } from "../../../utils/taxBreakdown";
+import { queuedLabelText } from "../../../utils/labelQueue";
 import { can, roleLabel } from "../../../config/roles";
 import { useCanDecideMap } from "../../../hooks/useCanDecide";
 import { ownBlocked, poDecideParams } from "./poDecide";
@@ -23,6 +24,7 @@ import axios, { API } from "../../../services/apiClient";
 import useReceivingMode from "../../../hooks/useReceivingMode";
 import { SupplierCardLink } from "../../finance/cards/partyCards";
 import { printRollLabelsBulk } from "../../../utils/rollLabels";
+import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari dokumen
 
 /** Cetak massal label QR semua roll yang lahir dari PO ini (popup) atau kirim ke antrean printer gudang. */
 function PrintPoLabelsButton({ po, tp }) {
@@ -49,7 +51,7 @@ function PrintPoLabelsButton({ po, tp }) {
       setRolls(data);
       if (!data.count) { setInfo("Belum ada roll yang diterima dari PO ini."); return; }
       const r = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: data.rolls.map((x) => x.id), kind: "qr_label", source: `po:${po.id}` });
-      setInfo(`Antrean ${r.data.job_number} · ${r.data.item_count} label menunggu printer gudang.`);
+      setInfo(queuedLabelText(r.data));   // PRN-ERP M14
     } catch (e) { const d = e.response?.data?.detail; setInfo((d && (d.message || d)) || "Gagal mengantrekan label."); } finally { setBusy(false); }
   };
   return (
@@ -60,6 +62,9 @@ function PrintPoLabelsButton({ po, tp }) {
       <button data-testid={`${tp}queue-roll-labels`} disabled={busy} onClick={queue} className="secondary-button justify-center">
         <ListOrdered size={13} /> Kirim ke Antrean Printer
       </button>
+      {/* Paket B — label RFID 70 × 22 (tulis chip) roll PO ini, urut nomor roll; dialog konfirmasi dulu */}
+      <PrintRfidButton source={`po:${po.id}`} testId={`${tp}print-rfid`} className="secondary-button justify-center"
+        title={`Cetak label RFID — PO ${po.po_number || ""}`.trim()} />
       {info && <p className="text-[11px] text-[#6B6B73]" data-testid={`${tp}print-roll-labels-info`}>{info}</p>}
     </>
   );

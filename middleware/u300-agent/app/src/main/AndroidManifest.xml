@@ -11,7 +11,8 @@
   <queries><package android:name="cn.cw.uhf.tcpserver"/></queries>
   <application android:label="KN U300 Agent · LAB" android:icon="@drawable/ic_reader" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false"
     android:theme="@android:style/Theme.Material.Light.NoActionBar">
-    <activity android:name=".MainActivity" android:exported="true">
+    <!-- Uji meja: HDMI/kepadatan/keyboard/mouse berubah tidak boleh membuat ulang aktivitas (dialog hasil hilang). -->
+    <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
     <service android:name=".AgentService" android:exported="false" android:foregroundServiceType="connectedDevice"/>

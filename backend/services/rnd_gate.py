@@ -75,8 +75,37 @@ def lifecycle_of(product: Optional[Dict[str, Any]]) -> str:
     return raw or "produksi"
 
 
-def is_orderable(product: Optional[Dict[str, Any]]) -> bool:
+def dirilis(product: Optional[Dict[str, Any]]) -> bool:
+    """Produk aktif yang tahap R&D-nya sudah dirilis ke produksi (aturan lama `is_orderable`, tanpa syarat harga). Dipakai
+    alur R&D yang memeriksa "SKU konsep yang belum dirilis"."""
     return bool(product) and product.get('status', 'active') == 'active' and lifecycle_of(product) in ORDERABLE
+
+
+#: KODE perbaikan I-3 (tinjauan akhir 22 Des) — penanda alasan "perlu ditinjau" varian grade yang dibuat OTOMATIS saat
+#: grade roll diubah (`grade_variant_service._buat_saudara`); harganya sementara = harga dasar induk (grade A).
+SEBAB_VARIAN_GRADE = "ganti_grade_roll"
+HARGA_GRADE_PENANDA = "dibuat otomatis saat grade roll diubah"
+
+
+def menunggu_harga_grade(product: Optional[Dict[str, Any]]) -> bool:
+    """Varian grade buatan otomatis (`dibuat_dari.sebab = ganti_grade_roll`) yang tinjauannya MASIH terbuka
+    (`needs_review` + alasan penanda harga). Tinjauan = simpan produk di Data SKU (PATCH produk menghitung ulang
+    `needs_review`), sesudah itu penanda hilang → boleh dipesan."""
+    p = product or {}
+    if (p.get("dibuat_dari") or {}).get("sebab") != SEBAB_VARIAN_GRADE or not p.get("needs_review"):
+        return False
+    return any(HARGA_GRADE_PENANDA in str(x or "") for x in p.get("needs_review_reasons") or [])
+
+
+def is_orderable(product: Optional[Dict[str, Any]]) -> bool:
+    """Boleh dipesan/dijual: dirilis (`dirilis`) DAN bukan varian grade otomatis yang harganya belum ditinjau (I-3)."""
+    return dirilis(product) and not menunggu_harga_grade(product)
+
+
+def _label_harga(product: Dict[str, Any]) -> str:
+    grade = str(product.get("grade") or (product.get("variant_attrs") or {}).get("grade") or "").strip()
+    sku = product.get("sku") or product.get("id") or "produk"
+    return f"Varian grade {grade} {sku}".replace("  ", " ") if grade else f"Varian {sku}"
 
 
 def _label(product: Dict[str, Any]) -> str:
@@ -95,6 +124,15 @@ async def assert_orderable(products: Iterable[Dict[str, Any]], *, entity_id: str
     pesan yang menyebut produk & alasannya, plus jalan keluarnya (rilis ke produksi).
     """
     rows = [p for p in (products or []) if p]
+    # KODE perbaikan I-3 — varian grade otomatis yang harganya belum ditinjau SELALU ditolak (aturan harga, bukan tahap
+    # R&D: mode penegakan R&D off/warn tidak melonggarkannya) — dulu bisa terjual dengan harga grade A.
+    harga = [p for p in rows if dirilis(p) and menunggu_harga_grade(p)]
+    if harga:
+        daftar = ", ".join(_label_harga(p) for p in harga[:5]) + (f" (+{len(harga) - 5} lagi)" if len(harga) > 5 else "")
+        raise HTTPException(status_code=400, detail=(
+            f"{daftar} menunggu penetapan harga — varian ini dibuat otomatis saat grade roll diubah dan harganya "
+            f"sementara masih harga grade A, jadi belum boleh masuk {where}. Minta pengguna yang berizin mengubah produk "
+            "meninjau harganya di Data SKU (simpan produk), lalu ulangi."))
     bad = [p for p in rows if not is_orderable(p)]
     if not bad:
         return []
@@ -119,7 +157,8 @@ async def assert_orderable_ids(product_ids: Iterable[str], *, entity_id: str = "
     from db import db
     rows = await db.products.find(
         {"id": {"$in": ids}},
-        {"_id": 0, "id": 1, "sku": 1, "name": 1, "lifecycle": 1},
+        {"_id": 0, "id": 1, "sku": 1, "name": 1, "lifecycle": 1, "grade": 1, "variant_attrs.grade": 1,
+         "needs_review": 1, "needs_review_reasons": 1, "dibuat_dari": 1},   # KODE perbaikan I-3 — syarat harga varian
     ).to_list(len(ids) + 1)
     return await assert_orderable(rows, entity_id=entity_id, where=where)
 

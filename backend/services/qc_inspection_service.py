@@ -247,6 +247,15 @@ async def inspect_roll(roll: Dict[str, Any], defects: List[Dict[str, Any]],
     if not (grade_input or "").strip() and not await grade_auto(roll.get("owner_entity_id")):
         raise GradeRequired(f"Isi grade roll {roll.get('roll_no') or ''} — grade ditentukan petugas QC dari total poin "
                             f"({compute_points(defects)} poin); sistem tidak mengisi grade otomatis.")
+    th = await grade_thresholds(roll.get("owner_entity_id"))
+    points = compute_points(defects)
+    suggested = grade_from_points(points, th)
+    from services import grade_service as _gs
+    grade = _gs.normalize_or_raise(grade_input, "Grade QC") if (grade_input or "").strip() else suggested
+    # KODE Task 7 (P-13) — grade yang memindah varian diperiksa SEBELUM tulisan pertama (roll dicadangkan / varian
+    # nonaktif → 409; roll menunggu QC kedatangan tidak dipindah di sini — saat keputusan QC).
+    from services import grade_variant_service as _gvs
+    await _gvs.periksa(roll, grade)
     from services import lot_service as lots
     lot_settings = await lots.get_settings(roll.get("owner_entity_id") or "")   # KF-T3 — kebijakan lot PT pemilik roll
     lot_doc: Dict[str, Any] = {}
@@ -274,12 +283,6 @@ async def inspect_roll(roll: Dict[str, Any], defects: List[Dict[str, Any]],
         await db.inventory_rolls.update_one(
             {"id": roll["id"]}, {"$set": {"supplier_lot": supplier_lot.strip(),
                                           "updated_at": now_iso()}})
-
-    th = await grade_thresholds(roll.get("owner_entity_id"))
-    points = compute_points(defects)
-    suggested = grade_from_points(points, th)
-    from services import grade_service as _gs
-    grade = _gs.normalize_or_raise(grade_input, "Grade QC") if (grade_input or "").strip() else suggested
 
     titik = await interval_rules(roll.get("owner_entity_id"))   # KF-T7 — lembar inspeksi PT pemilik roll
     norm_defects = normalize_interval_defects(defects, inspect_length_yard, **titik)
@@ -360,6 +363,8 @@ async def inspect_roll(roll: Dict[str, Any], defects: List[Dict[str, Any]],
     return {"roll": safe_doc(updated), "points": points, "grade": grade, "thresholds": th,
             "grade_before": grade_result["grade_before"],
             "grade_history_entry": grade_result["history_entry"],
+            # KODE Task 7 (P-13) — grade memindah roll ke varian grade-nya (None = tidak pindah)
+            "varian": grade_result.get("varian"),
             # FASE C — lot & peringatan kelengkapan ditampilkan di panel inspeksi
             "lot": {"id": inspection["lot_id"], "lot_number": inspection["lot_number"],
                     "supplier_lot": inspection["supplier_lot"],

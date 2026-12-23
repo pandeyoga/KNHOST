@@ -17,7 +17,7 @@ from dependencies import audit, require_any_permission, require_permission
 from entity_scope import entity_ctx, resolve_requested_entity
 from services import billing_schedule_service as bss
 from services import customer_balance_service as cbs
-from services.customer_service import can_access_customer, can_view_credit
+from services.customer_service import BACA_PT, can_access_customer, can_view_credit
 
 router = APIRouter(prefix="/api")
 
@@ -47,7 +47,7 @@ async def billing_schedule(customer_id: str, request: Request, entity_id: Option
     ikut baris yang sudah lunas."""
     actor = await require_permission(request, "payment_plan", "view", detail=PESAN_JADWAL)
     customer = await _pelanggan(customer_id)
-    if not await can_access_customer(actor, customer):
+    if not await can_access_customer(actor, customer, untuk=BACA_PT):   # PLG-T10 — satu PT pengguna
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     eid = resolve_requested_entity(await entity_ctx(request), entity_id)
     from services.customer_service import DEAD_STATUSES

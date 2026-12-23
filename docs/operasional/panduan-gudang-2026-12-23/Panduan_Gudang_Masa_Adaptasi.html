@@ -1,0 +1,1301 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panduan Kerja Gudang — Masa Adaptasi Inventory</title>
+<style>
+@page {
+  size: A4 landscape;
+  margin: 8mm 9mm 10mm 9mm;
+  @bottom-left { content: "Panduan Kerja Gudang · Masa Adaptasi Inventory · 23 Des 2026"; font-size: 7pt; color: #64748B; font-family: 'Segoe UI', Arial, sans-serif; }
+  @bottom-right { content: "hal. " counter(page) " / " counter(pages); font-size: 7pt; color: #64748B; font-family: 'Segoe UI', Arial, sans-serif; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #FFFFFF; color: #0F172A; font-family: 'Segoe UI', 'Inter', Arial, sans-serif; font-size: 9pt; line-height: 1.36; }
+.sec { break-before: page; }
+.sub { margin-top: 5mm; }
+h1 { font-size: 20pt; margin: 0 0 2mm; }
+h2 { font-size: 13pt; margin: 0; line-height: 1.2; }
+h3 { font-size: 10.5pt; margin: 3.5mm 0 1.5mm; break-after: avoid; }
+p { margin: 0 0 1.6mm; }
+ul, ol { margin: 0 0 1.6mm; padding-left: 5mm; }
+li { margin: 0 0 .5mm; }
+.kicker { font-size: 7.6pt; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; color: #475569; }
+.head { border-bottom: 2px solid #0F172A; padding-bottom: 1.2mm; margin-bottom: 2mm; display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm; break-after: avoid; }
+.head .right { text-align: right; font-size: 7.8pt; color: #334155; max-width: 135mm; }
+.chip { display: inline-block; border: 1px solid #CBD5E1; border-radius: 10px; padding: .2mm 2mm; font-size: 7.4pt; background: #F8FAFC; white-space: nowrap; margin-left: 1mm; }
+.chip.g { border-color: #86EFAC; background: #F0FDF4; color: #166534; font-weight: 600; }
+.chip.r { border-color: #FCA5A5; background: #FEF2F2; color: #991B1B; font-weight: 600; }
+.chip.a { border-color: #FCD34D; background: #FFFBEB; color: #92400E; font-weight: 600; }
+.chip.b { border-color: #93C5FD; background: #EFF6FF; color: #1E40AF; font-weight: 600; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 2mm 0; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3mm; margin: 2mm 0; }
+.box { border: 1px solid #E2E8F0; border-left: 3px solid #1D4ED8; border-radius: 4px; padding: 1.8mm 2.6mm; font-size: 8.6pt; background: #FFFFFF; break-inside: avoid; margin: 0 0 2mm; }
+.box b.t { display: block; font-size: 7.4pt; letter-spacing: .6px; text-transform: uppercase; color: #1E3A8A; margin-bottom: .8mm; }
+.box.g { border-left-color: #15803D; } .box.g b.t { color: #166534; }
+.box.a { border-left-color: #B45309; background: #FFFDF7; } .box.a b.t { color: #92400E; }
+.box.r { border-left-color: #B91C1C; background: #FFFBFB; } .box.r b.t { color: #991B1B; }
+.box ul { margin: 0; padding-left: 4mm; }
+table { width: 100%; border-collapse: collapse; }
+table.steps { font-size: 8pt; line-height: 1.3; table-layout: fixed; }
+table.steps thead { display: table-header-group; }
+table.steps th { background: #0F172A; color: #FFFFFF; font-weight: 600; text-align: left; padding: 1mm 1.5mm; font-size: 7.6pt; }
+table.steps td { border-bottom: 1px solid #E2E8F0; padding: 1mm 1.5mm; vertical-align: top; }
+table.steps tr { break-inside: avoid; }
+table.steps tr:nth-child(even) td { background: #F8FAFC; }
+table.steps col.c-no { width: 7mm; } table.steps col.c-di { width: 30%; } table.steps col.c-do { width: 38%; }
+td.no { font-weight: 700; text-align: center; }
+tr.stop td { background: #FEF2F2 !important; }
+tr.cek td { background: #F0FDF4 !important; }
+.where { display: inline-block; min-width: 11mm; text-align: center; padding: 0 1.2mm; border-radius: 3px; color: #FFFFFF; font-weight: 700; font-size: 6.8pt; margin-right: 1.2mm; vertical-align: .2mm; }
+.w-erp { background: #1D4ED8; } .w-c5 { background: #0F766E; } .w-fis { background: #7C3AED; } .w-prn { background: #B45309; } .w-lap { background: #475569; } .w-xls { background: #15803D; }
+.nav { font-size: 7.6pt; background: #EEF2FF; color: #1E293B; padding: .1mm 1mm; border-radius: 2px; overflow-wrap: anywhere; }
+.btn { display: inline-block; border: 1px solid #64748B; border-radius: 3px; padding: 0 1mm; font-size: 7.4pt; font-weight: 700; background: #FFFFFF; white-space: nowrap; }
+.btn.p { background: #1D4ED8; border-color: #1D4ED8; color: #FFFFFF; }
+.fld { font-weight: 700; color: #1E293B; }
+.say { color: #14532D; font-style: italic; }
+.ok { color: #166534; font-weight: 700; } .bad { color: #991B1B; font-weight: 700; } .muted { color: #64748B; }
+.dag { color: #B45309; font-weight: 700; }
+table.grid { font-size: 8.2pt; table-layout: fixed; }
+table.grid th { background: #E2E8F0; text-align: left; padding: 1.1mm 1.5mm; font-size: 7.8pt; }
+table.grid td { border-bottom: 1px solid #E2E8F0; padding: 1.1mm 1.5mm; vertical-align: top; }
+table.grid tr { break-inside: avoid; }
+.cover { height: 186mm; position: relative; background: #0F172A; color: #FFFFFF; padding: 16mm 16mm; border-radius: 2mm; overflow: hidden; }
+.cover h1 { font-size: 30pt; line-height: 1.1; margin: 5mm 0 4mm; color: #FFFFFF; }
+.cover .subt { font-size: 12pt; color: #CBD5E1; max-width: 170mm; }
+.cover .kicker { color: #5EEAD4; }
+.cover .meta { position: absolute; left: 16mm; right: 16mm; bottom: 14mm; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5mm; font-size: 8.6pt; color: #E2E8F0; }
+.cover .meta .lbl { display: block; font-size: 7pt; letter-spacing: .8px; text-transform: uppercase; opacity: .7; margin-bottom: 1mm; }
+.cover .band { position: absolute; right: -40mm; top: -40mm; width: 170mm; height: 170mm; border-radius: 50%; background: radial-gradient(circle at 30% 30%, #0F766E 0%, rgba(15,118,110,0) 70%); opacity: .7; }
+.toc { columns: 2; column-gap: 10mm; font-size: 9pt; }
+.toc div { display: flex; justify-content: space-between; gap: 3mm; padding: 1mm 0; border-bottom: 1px dotted #CBD5E1; break-inside: avoid; }
+.toc div b { min-width: 13mm; display: inline-block; }
+/* sketsa layar */
+.sk { border: 1px solid #94A3B8; border-radius: 3mm; background: #F8FAFC; padding: 2mm; font-size: 7.6pt; break-inside: avoid; }
+.sk .bar { background: #1D4ED8; color: #FFF; border-radius: 1.5mm; padding: 1mm 2mm; font-weight: 700; margin-bottom: 1.5mm; }
+.sk .bar.c5 { background: #0B5CD5; }
+.sk .row { display: flex; gap: 1.5mm; margin-bottom: 1.5mm; }
+.sk .tile { flex: 1; border: 1px solid #CBD5E1; background: #FFF; border-radius: 1.5mm; padding: 1.2mm 1.6mm; }
+.sk .tile b { display: block; font-size: 7.8pt; }
+.sk .tile.hi { border: 1.5px solid #0F766E; background: #F0FDFA; }
+.sk .tabs { display: flex; justify-content: space-around; border-top: 1px solid #CBD5E1; padding-top: 1.2mm; font-weight: 700; color: #334155; }
+.sk .side { width: 46mm; background: #0F172A; color: #E2E8F0; border-radius: 1.5mm; padding: 1.5mm; }
+.sk .side div { padding: .6mm 1mm; } .sk .side .g { color: #94A3B8; font-size: 6.8pt; text-transform: uppercase; letter-spacing: .5px; margin-top: 1mm; }
+.sk .side .on { background: #1D4ED8; border-radius: 1mm; color: #FFF; font-weight: 700; }
+.sk .main { flex: 1; }
+.sk .htabs { display: flex; gap: 1mm; flex-wrap: wrap; margin-bottom: 1.2mm; }
+.sk .htabs span { border: 1px solid #CBD5E1; background: #FFF; border-radius: 1mm; padding: .3mm 1.4mm; }
+.sk .htabs span.on { border-color: #1D4ED8; color: #1D4ED8; font-weight: 700; background: #EFF6FF; }
+.sk .htabs.minor span { font-size: 7pt; }
+.phone { width: 74mm; margin: 0 auto; border: 2px solid #334155; border-radius: 5mm; padding: 2.5mm; background: #FFF; }
+.lbl70 { width: 112mm; height: 35.2mm; border: 1.5px dashed #334155; border-radius: 2mm; display: flex; gap: 2.5mm; padding: 2.2mm; background: #FFF; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 7.4pt; position: relative; margin: 1mm 0 1mm; }
+.lbl70 .qr { width: 26mm; height: 26mm; align-self: center; border: 1mm solid #0F172A; display: flex; align-items: center; justify-content: center; text-align: center; font-family: 'Segoe UI', Arial, sans-serif; font-weight: 700; font-size: 8pt; color: #0F172A; }
+.lbl70 .tx div { white-space: nowrap; }
+.lbl70 .big { position: absolute; right: 3mm; bottom: 2mm; font-size: 15pt; font-weight: 800; font-family: 'Segoe UI', Arial, sans-serif; }
+.code { font-family: Consolas, 'Cascadia Mono', monospace; font-weight: 700; }
+.seg { display: inline-block; border: 1px solid #94A3B8; border-radius: 1mm; padding: .2mm 1mm; margin: 0 .3mm; background: #FFF; }
+.nb { font-size: 7.6pt; color: #475569; }
+@media screen {
+  body { max-width: 297mm; margin: 0 auto; padding: 8mm; background: #F1F5F9; }
+  .sec, .coverwrap { background: #FFFFFF; padding: 9mm 10mm; margin-bottom: 6mm; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+}
+</style>
+</head>
+<body>
+
+<!-- ============================== SAMPUL ============================== -->
+<div class="coverwrap">
+<div class="cover">
+  <div class="band"></div>
+  <div class="kicker">ERP Kain Nusantara · Gudang · untuk staf gudang</div>
+  <h1>Panduan Kerja Gudang<br>Masa Adaptasi Inventory</h1>
+  <p class="subt">Cara mencatat barang masuk tanpa PO, barang keluar tanpa SO, mencetak dan memeriksa label RFID, memperbaiki
+    data roll, dan memakai handheld C5, selama perusahaan memakai modul persediaan lebih dulu sebelum pembelian,
+    penjualan, dan keuangan berjalan di sistem.</p>
+  <p class="subt" style="font-size:10pt;margin-top:5mm">Setiap pekerjaan ditulis sebagai <b>satu alur lurus dari awal sampai selesai</b>.
+    Bila keadaannya berbeda (misalnya perlu dua orang), ada alur tersendiri. Pilih alur yang cocok, lalu ikuti
+    langkahnya dari atas ke bawah.</p>
+  <div class="meta">
+    <div><span class="lbl">Berlaku untuk</span>Kanda Fabric (KF) · Sukacita (ST) · Cipta Sandang (CT)</div>
+    <div><span class="lbl">Keadaan sistem</span>23 Desember 2026 · mode adaptasi menyala di ketiga PT</div>
+    <div><span class="lbl">Alat</span>ERP di peramban · handheld Chainway C5 · printer label RFID CP30EN</div>
+    <div><span class="lbl">Aplikasi C5</span>KN Handheld 0.5.4-lab (ubin Barang Keluar butuh versi ini)</div>
+  </div>
+</div>
+</div>
+
+<!-- ============================== DAFTAR ISI ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Isi</div><h2>Daftar isi &amp; cara membaca</h2></div>
+    <div class="right">Tanda di tabel langkah:
+      <span class="where w-erp">ERP</span><span class="where w-c5">C5</span><span class="where w-fis">GUDANG</span><span class="where w-prn">PRINTER</span><span class="where w-lap">LAPTOP</span><span class="where w-xls">EXCEL</span></div></div>
+  <div class="toc">
+    <div><span><b>0</b> Ringkas: masa adaptasi, boleh &amp; tidak boleh</span><span>3</span></div>
+    <div><span><b>0.2</b> Alat, akun, kode produk &amp; label</span><span>4</span></div>
+    <div><span><b>0.3</b> Persiapan harian (laptop, printer, C5)</span><span>5</span></div>
+    <div><span><b>0.4</b> Peta layar ERP &amp; C5</span><span>6</span></div>
+    <div><span><b>1</b> Barang baru datang → BMM isi manual → label → cek</span><span>7</span></div>
+    <div><span><b>2</b> Barang baru datang banyak → Impor Excel → draf BMM → label → cek</span><span>9</span></div>
+    <div><span><b>3A</b> Barang keluar lewat C5 (langsung tercatat)</span><span>11</span></div>
+    <div><span><b>3B</b> Barang keluar lewat C5 saat kontrol dua orang aktif</span><span>12</span></div>
+    <div><span><b>4A</b> Barang keluar lewat ERP, roll utuh + surat jalan</span><span>13</span></div>
+    <div><span><b>4B</b> Barang keluar lewat ERP, sebagian roll (dipotong)</span><span>14</span></div>
+    <div><span><b>4C</b> Barang keluar lewat ERP saat kontrol dua orang aktif</span><span>15</span></div>
+    <div><span><b>5A</b> Koreksi data roll dari ERP (qty, lot, rak)</span><span>16</span></div>
+    <div><span><b>5B</b> Koreksi data roll dari C5 (termasuk pindah rak)</span><span>17</span></div>
+    <div><span><b>5C</b> Ganti grade roll → pindah varian → cetak ulang label</span><span>18</span></div>
+    <div><span><b>6A</b> Label "Tidak pasti" (ragu) yang ternyata jadi → sukses</span><span>19</span></div>
+    <div><span><b>6B</b> Label ragu/gagal tidak bisa dipakai → cetak ulang EPC baru</span><span>20</span></div>
+    <div><span><b>6C</b> Label di roll rusak atau hilang → cetak ulang</span><span>21</span></div>
+    <div><span><b>7</b> Cek stok &amp; mutasi (Laporan Mutasi, Kartu Stok, Info roll)</span><span>22</span></div>
+    <div><span><b>8</b> Catatan gerbang RFID untuk barang keluar manual</span><span>23</span></div>
+    <div><span><b>9</b> Stok lama di rak → Pendaftaran awal (bukan BMM)</span><span>24</span></div>
+    <div><span><b>10</b> Masalah umum &amp; kapan memanggil admin</span><span>25</span></div>
+    <div><span><b>L</b> Lampiran: tujuan barang keluar, arti status</span><span>27</span></div>
+  </div>
+  <div class="grid3" style="margin-top:5mm">
+    <div class="box"><b class="t">Cara membaca navigasi</b>
+      <span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Barang Masuk Manual</span>
+      artinya: menu kiri <b>Gudang &amp; Logistik</b>, pilih <b>Operasi Gudang</b>, klik tab <b>Stok, Transfer &amp; Opname</b>, lalu
+      tab <b>Barang Masuk Manual</b>. Tombol ditulis seperti <span class="btn">ini</span>; tombol utama (biru) seperti
+      <span class="btn p">ini</span>. Isian ditulis <span class="fld">tebal</span>.</div>
+    <div class="box"><b class="t">Kolom "Yang harus terlihat"</b>
+      Sesudah setiap langkah, cocokkan layar dengan kolom ini. Kalau yang terlihat <b>berbeda</b>, berhenti dan buka
+      bagian 10 (Masalah umum). Baris berwarna <span class="bad">merah muda</span> = titik berhenti / hati-hati; baris
+      <span class="ok">hijau muda</span> = pemeriksaan akhir.</div>
+    <div class="box a"><b class="t">Tanda † (belum pasti)</b>
+      Tanda <span class="dag">†</span> berarti cara atau tulisan itu belum bisa dipastikan dari aplikasi (misalnya cara
+      menyalakan program di laptop yang disiapkan admin). Ikuti yang tertulis, tetapi bila layar Anda berbeda,
+      ikuti layar dan beri tahu admin supaya panduan diperbaiki.</div>
+  </div>
+  <div class="box r"><b class="t">Tiga aturan yang paling penting</b>
+    <ul>
+      <li><b>Barang Masuk Manual (BMM) hanya untuk barang yang BARU DATANG.</b> Stok yang sudah ada di rak tidak boleh dicatat
+        lewat BMM, karena stok akan tercatat dua kali (lihat Alur 9).</li>
+      <li><b>Posting tidak bisa dibatalkan.</b> Periksa rincian dulu. Salah ketik sesudah posting diperbaiki lewat
+        <b>Ubah data roll</b> (Alur 5) atau <b>Barang Keluar Manual</b>, bukan dengan menghapus dokumen.</li>
+      <li><b>Setiap kali label dicetak ulang, cabut label lama lalu tempel label baru.</b> Label baru membawa tag (EPC) baru;
+        tag lama tidak berlaku lagi.</li>
+    </ul></div>
+</div>
+
+<!-- ============================== 0. RINGKAS ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Bagian 0 · Ringkas</div><h2>Apa itu masa adaptasi, apa yang boleh dan tidak boleh</h2></div>
+    <div class="right">Mode adaptasi menyala untuk <span class="chip b">KF</span><span class="chip b">ST</span><span class="chip b">CS</span></div></div>
+  <div class="grid2">
+    <div>
+      <div class="box"><b class="t">Masa adaptasi itu apa</b>
+        Perusahaan memakai bagian <b>persediaan</b> ERP lebih dulu: stok roll, label RFID, dan handheld C5. Pembelian (PO),
+        penjualan (SO), dan keuangan <b>belum</b> berjalan di sistem. Karena itu:
+        <ul>
+          <li>Barang yang datang tanpa PO dicatat lewat <b>Barang Masuk Manual (BMM)</b>, nomor <span class="code">BMM-…</span>.</li>
+          <li>Barang yang keluar tanpa SO dicatat lewat <b>Barang Keluar Manual (BKL)</b>, nomor <span class="code">BKL-…</span>.</li>
+          <li>Memperbaiki data roll (qty, lot, grade, rak) <b>tidak membuat jurnal</b> keuangan, tetapi tetap tercatat lengkap
+            (siapa, kapan, alasan) dengan nomor <span class="code">KOR-…</span>.</li>
+          <li>Semua angka stok dihitung dari <b>roll</b>. Satu roll = satu label RFID = satu baris stok.</li>
+        </ul></div>
+      <div class="box"><b class="t">Kenapa harus rapi sekarang</b>
+        Stok selama masa adaptasi akan menjadi <b>stok resmi</b> saat keuangan mulai dipakai. Roll yang salah, dobel,
+        atau tanpa label sekarang akan menjadi selisih nanti.</div>
+    </div>
+    <div>
+      <table class="grid">
+        <colgroup><col style="width:50%"><col style="width:50%"></colgroup>
+        <thead><tr><th class="ok">BOLEH / WAJIB</th><th class="bad">JANGAN</th></tr></thead>
+        <tbody>
+          <tr><td>Catat kiriman pemasok yang <b>baru datang</b> lewat BMM (Alur 1 atau 2).</td>
+              <td>Mencatat stok yang <b>sudah ada di rak</b> lewat BMM. Itu lewat <b>Pendaftaran awal</b> (Alur 9).</td></tr>
+          <tr><td>Ketik <b>lot persis</b> seperti tertulis di kain/Excel (mis. <span class="code">LOT 7</span>).</td>
+              <td>Menyingkat atau mengganti tulisan lot. Lot dipakai untuk mencari dan menyaring stok.</td></tr>
+          <tr><td>Catat barang keluar tanpa SO lewat BKL: dari C5 (Alur 3) atau ERP (Alur 4).</td>
+              <td>Membawa roll keluar tanpa BKL yang sudah <b>diposting</b>.</td></tr>
+          <tr><td>Perbaiki data roll yang salah lewat <b>Ubah data</b>, dengan alasan yang jelas (Alur 5).</td>
+              <td>Membuat BMM baru untuk "menambal" qty, atau BKL untuk "mengurangi" qty yang salah ketik, padahal rollnya ada.</td></tr>
+          <tr><td>Tempel label sesuai <b>nomor roll</b> di label, lalu periksa dengan C5 <b>Cek label cetak</b>.</td>
+              <td>Menempel label tanpa mencocokkan nomor roll, atau membiarkan label lama tetap menempel sesudah cetak ulang.</td></tr>
+          <tr><td>Pilih <b>satu PT</b> di kanan atas sebelum mencatat apa pun.</td>
+              <td>Bekerja dalam tampilan <b>Semua PT</b>. Tombol buat dokumen terkunci di tampilan ini.</td></tr>
+          <tr><td>Lapor ke admin bila layar menyebut "hubungi admin", atau ada selisih stok.</td>
+              <td>Mengubah pengaturan, peran, atau data langsung di database. Itu bukan pekerjaan staf gudang.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="box a"><b class="t">Sebutan yang sering muncul</b>
+    <b>Draf</b> = dokumen sudah disimpan, stok belum berubah · <b>Posting</b> = dokumen diberlakukan, stok berubah, tidak bisa
+    dibatalkan · <b>Tugas cetak (PJ…)</b> = satu kiriman ke printer berisi banyak label, misalnya satu BMM = satu tugas
+    cetak · <b>EPC</b> = nomor di dalam chip label RFID · <b>Varian</b> = satu kode produk lengkap (warna + grade).</div>
+</div>
+
+<!-- ============================== 0.2 ALAT, AKUN, KODE, LABEL ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Bagian 0.2 · Ringkas</div><h2>Alat, akun, kode produk, dan isi label</h2></div>
+    <div class="right">Sandi akun diberikan oleh pemilik/admin. Jangan menulis sandi di kertas yang ditempel.</div></div>
+  <div class="grid2">
+    <div>
+      <h3>Alat yang dipakai</h3>
+      <table class="grid">
+        <colgroup><col style="width:28%"><col style="width:72%"></colgroup>
+        <tbody>
+          <tr><td><b>ERP</b> (peramban di PC/laptop)</td><td>Mencatat BMM/BKL, posting, membuat tugas cetak label, Antrean Printer, koreksi roll, laporan stok.</td></tr>
+          <tr><td><b>Laptop penghubung printer</b></td><td>Menjalankan program <b>penghubung printer</b> (printer connector). Selama program ini tidak berjalan, label
+            <b>hanya mengantre</b> di ERP dan tidak keluar dari printer. <b>VPN di laptop ini harus mati.</b></td></tr>
+          <tr><td><b>Printer CP30EN</b></td><td>Printer label RFID di jaringan gudang. Gulungan label RFID 70 × 22 mm. Mencetak teks dan menulis EPC ke chip.</td></tr>
+          <tr><td><b>Handheld Chainway C5</b></td><td>Aplikasi <b>KN Handheld · LAB</b>: Info roll, Ubah data, Cetak ulang label, Cek label cetak,
+            Barang Keluar, Cari roll, Stock opname, Daftar Awal. Ubin <b>Barang Keluar</b> hanya ada di versi <b>0.5.4-lab</b>; bila alat masih versi lama, catat barang keluar lewat ERP (Alur 4).</td></tr>
+        </tbody>
+      </table>
+      <h3>Akun gudang</h3>
+      <table class="grid">
+        <colgroup><col style="width:38%"><col style="width:62%"></colgroup>
+        <thead><tr><th>Akun</th><th>Cakupan</th></tr></thead>
+        <tbody>
+          <tr><td class="code">wh.admin@kainnusantara.id</td><td>Tiga PT (KF, ST, CS). <b>Wajib memilih PT</b> di kanan atas sebelum bekerja.</td></tr>
+          <tr><td class="code">cst.whadmin@kainnusantara.id</td><td>Khusus Cipta Sandang (CT), situs Rancamalang. Hanya gudang di lokasi itu yang tampil.</td></tr>
+        </tbody>
+      </table>
+      <p class="nb" style="margin-top:1.5mm">Peran akun ini: <b>Admin Gudang</b>. Dengan izin bawaannya, akun ini bisa membuat dan memosting BMM/BKL, mengubah data roll,
+        mencetak label, meninjau label di Antrean Printer, memakai C5, dan — sejak 23 Des 2026 — membuat <b>produk/varian baru</b>
+        dan <b>pemasok baru</b> (lewat Impor Excel). Kode singkat pemasok baru tetap dipastikan dengan admin/pemilik.</p>
+    </div>
+    <div>
+      <h3>Membaca kode produk</h3>
+      <p style="font-size:11pt" class="code">
+        <span class="seg">CT</span>-<span class="seg">WV</span><span class="seg">26</span><span class="seg">000004</span>-<span class="seg">L</span>-<span class="seg">GST</span>-<span class="seg">009</span>-<span class="seg">A</span></p>
+      <table class="grid">
+        <colgroup><col style="width:22%"><col style="width:78%"></colgroup>
+        <tbody>
+          <tr><td class="code">CT</td><td>PT: <b>KF</b> Kanda Fabric · <b>ST</b> Sukacita · <b>CT</b> Cipta Sandang (sampai 22 Des 2026 kode Cipta Sandang <b>CS</b> — lihat catatan di bawah)</td></tr>
+          <tr><td class="code">WV 26 000004</td><td>Kategori (WV = Woven) + tahun 2 digit + nomor urut artikel</td></tr>
+          <tr><td class="code">L</td><td>Asal: <b>L</b> lokal · <b>I</b> impor</td></tr>
+          <tr><td class="code">GST</td><td>Kode singkat pemasok (3 huruf/angka)</td></tr>
+          <tr><td class="code">009</td><td>Nomor warna dalam artikel itu</td></tr>
+          <tr><td class="code">-A</td><td><b>Grade.</b> Sejak 24 Des 2026 <b>semua</b> kode varian berakhiran grade, termasuk A:
+            <span class="code">-A</span>, <span class="code">-B</span>, <span class="code">-BS</span> dan seterusnya; grade selain A <b>harganya berbeda</b>.
+            Contoh: <span class="code">CT-WV26000004-L-GST-009-A</span> (grade A), <span class="code">CT-WV26000004-L-GST-009-B</span> (grade B).
+            Kode lama tanpa akhiran (mis. <span class="code">CT-WV26000004-L-GST-009</span>) tetap berlaku dan berarti grade A.</td></tr>
+        </tbody>
+      </table>
+      <div class="box a"><b class="t">Label lama Cipta Sandang bertuliskan CS-…</b>Sejak 23 Des 2026 kode PT Cipta Sandang = <b>CT</b> (mis. <span class="code">CS-WV26000004-L-GST-009</span> sekarang <span class="code">CT-WV26000004-L-GST-009-A</span>). Label yang sudah tertempel <b>tidak perlu diganti</b>: QR = nomor roll dan chip RFID tetap sama, jadi pindai C5, opname, dan gerbang berjalan biasa; mengetik kode lama CS-… di kolom cari ERP tetap menemukan barangnya. Label baru dicetak dengan CT-… dengan sendirinya saat roll dipotong atau dikoreksi. Label lama juga belum memuat akhiran grade <b>-A</b> (sejak 24 Des 2026 kode grade A berakhiran <span class="code">-A</span>): itu <b>tetap berlaku</b> — kode tanpa akhiran berarti grade A, label tidak perlu diganti, dan mengetik kode lama tanpa -A di kolom cari ERP tetap menemukan barangnya.</div>
+      <h3>Isi label roll (gambaran, bukan ukuran persis)</h3>
+      <div class="lbl70">
+        <div class="qr">QR<br>nomor roll</div>
+        <div class="tx">
+          <div><b>CERUTY ULTRAFINE</b></div>
+          <div>Warna 009 DUSTY PINK</div>
+          <div>CT · CT-WV26000004-L-GST-009-A</div>
+          <div>Roll (nomor roll)</div>
+          <div>LOT 000000</div>
+          <div class="muted">EPC …1A2B3C4D</div>
+        </div>
+        <div class="big">55,5 yd</div>
+      </div>
+      <p class="nb">QR berisi nomor roll. Label mencetak <b>kode lengkap</b> dan baris <b>"Warna 009 DUSTY PINK"</b>.
+        Tulisan "Grade A" atau "LOKAL" <b>tidak</b> dicetak terpisah; grade dan asal terbaca dari kodenya.
+        Bila grade roll diubah, roll <b>pindah ke varian grade itu</b> dan labelnya <b>wajib dicetak ulang</b> (Alur 5C).</p>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== 0.3 PERSIAPAN HARIAN ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Bagian 0.3 · Setiap pagi sebelum mulai</div><h2>Persiapan harian: laptop, penghubung printer, printer, C5</h2></div>
+    <div class="right">Kerjakan sekali di awal hari. Bila salah satu langkah gagal, label tidak akan keluar walau tugas cetak sudah dibuat.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-prn">PRINTER</span>Printer CP30EN</td>
+        <td>Nyalakan printer. Pastikan gulungan <b>label RFID 70 × 22 mm</b> dan ribbon terpasang, kepala printer tertutup, kabel jaringan tersambung.</td>
+        <td>Printer menyala tanpa lampu galat. Tidak ada tulisan kertas/ribbon habis di layar printer.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-lap">LAPTOP</span>Laptop penghubung printer</td>
+        <td>Nyalakan laptop. <b>Matikan VPN</b>. Sambungkan ke jaringan gudang yang sama dengan printer.</td>
+        <td>Ikon VPN mati/terputus. Laptop tersambung ke jaringan gudang.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-lap">LAPTOP</span>Program penghubung printer <span class="dag">†</span></td>
+        <td>Jalankan program <b>penghubung printer</b> dengan cara yang disiapkan admin (layanan otomatis atau jendela program) <span class="dag">†</span>.
+          Jangan menjalankannya dua kali. Jangan menutup jendelanya selama hari kerja.</td>
+        <td>Program berjalan. Bila memakai jendela, jendela tetap terbuka dan menulis catatan kerja.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Halaman masuk ERP</td>
+        <td>Buka ERP di peramban. Isi email akun gudang dan <b>sandi dari pemilik/admin</b>, tekan <span class="btn p">Masuk</span>.</td>
+        <td>Beranda ERP terbuka dengan nama Anda.</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-erp">ERP</span>Kanan atas, pemilih PT</td>
+        <td>Pilih PT tempat Anda bekerja hari ini (KF / ST / CS). Akun tiga PT: jangan biarkan di <b>Semua PT</b>.</td>
+        <td>Nama/kode PT tampil di kanan atas.</td></tr>
+      <tr class="cek"><td class="no">6</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › RFID › Tag RFID › Antrean Printer</span></td>
+        <td>Lihat kartu <b>Kesehatan printer &amp; connector</b>. Tekan <span class="btn">Muat ulang</span> bila perlu.</td>
+        <td><span class="ok">Connector aktif</span> dan status printer <span class="ok">Siap</span>, dengan keterangan "Connector terlihat … " baru saja.
+          Bila <span class="bad">Connector tidak aktif</span>: ulangi langkah 2–3. Bila "Kertas habis", "Ribbon habis", "Kepala printer terbuka", atau "Jeda": perbaiki di printer.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-c5">C5</span>Handheld C5</td>
+        <td>Pastikan baterai cukup dan Wi-Fi gudang menyala. Buka aplikasi <b>KN Handheld · LAB</b>.</td>
+        <td>Layar <b>Masuk operator</b> (nama alat tampil di bawah judul).</td></tr>
+      <tr><td class="no">8</td><td><span class="where w-c5">C5</span>Layar Masuk operator</td>
+        <td>Isi <span class="fld">Email ERP</span> dan <span class="fld">Password</span> (sandi dari pemilik/admin), tekan <span class="btn p">Masuk</span>.</td>
+        <td>Beranda "Halo, nama" dengan tiga kotak status: <b>Koneksi</b>, <b>Antrean kirim</b>, <b>Alat RFID</b>.</td></tr>
+      <tr class="cek"><td class="no">9</td><td><span class="where w-c5">C5</span>Beranda</td>
+        <td>Periksa kotak status dan ubin.</td>
+        <td><b>Alat RFID</b> = <span class="ok">Siap</span> (bukan "Galat" atau "Simulasi"). Ubin <b>Info roll</b> tampil. Ubin <b>Barang Keluar</b>
+          tampil bila alat sudah versi 0.5.4-lab dan akun berizin. Di bawah <b>Tugas Saya</b> tampil ubin tugas, termasuk <b>Cek label cetak</b>.</td></tr>
+      <tr><td class="no">10</td><td><span class="where w-lap">LAPTOP</span>Akhir hari kerja <span class="dag">†</span></td>
+        <td>Pastikan Antrean Printer tidak ada tugas <b>Sedang Dicetak</b>. Baru hentikan program penghubung printer dengan cara yang disiapkan admin
+          (bila jendela: tekan Ctrl+C dan tunggu sampai berhenti sendiri) <span class="dag">†</span>.</td>
+        <td>Tidak ada label yang terputus di tengah cetak. Mematikan laptop saat label sedang dicetak membuat label itu "Tidak pasti" (Alur 6A/6B).</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== 0.4 PETA LAYAR ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Bagian 0.4 · Peta layar</div><h2>Di mana letak menu di ERP dan ubin di C5</h2></div>
+    <div class="right">Sketsa sederhana. Tab yang tampil tergantung izin akun dan PT yang dipilih.</div></div>
+  <div class="grid2" style="grid-template-columns:1.45fr 1fr">
+    <div class="sk">
+      <div class="bar">ERP Kain Nusantara <span style="float:right">PT: Cipta Sandang ▾ (kanan atas)</span></div>
+      <div class="row">
+        <div class="side">
+          <div class="g">Gudang &amp; Logistik</div>
+          <div class="on">Operasi Gudang</div>
+          <div>Stok &amp; ATP</div><div>Lokasi Rak</div><div>Data Gudang</div><div>Pengiriman</div>
+          <div class="on" style="background:#0F766E">RFID</div>
+        </div>
+        <div class="main">
+          <div style="font-weight:700;margin-bottom:1mm">Operasi Gudang (tab atas)</div>
+          <div class="htabs"><span class="on">Stok, Transfer &amp; Opname</span><span>Barang Masuk</span><span>Barang Keluar</span><span>Cutting</span><span>Perbaikan</span></div>
+          <div style="font-weight:700;margin:1mm 0">Di dalam "Stok, Transfer &amp; Opname"</div>
+          <div class="htabs"><span>Stok</span><span class="on">Barang Masuk Manual</span><span class="on">Barang Keluar Manual</span><span>Transfer</span><span>Stock Opname</span><span>Kesehatan</span></div>
+          <div class="htabs minor"><span>Di tab Stok:</span><span>Stok</span><span>Roll</span><span>Mutasi</span></div>
+          <div style="font-weight:700;margin:2mm 0 1mm">RFID (tab atas)</div>
+          <div class="htabs"><span>Lokasi RFID</span><span class="on">Tag RFID</span><span>Monitor Gerbang</span></div>
+          <div class="htabs minor"><span>Di Tag RFID:</span><span>Tag Aktif</span><span>Belum Ber-tag</span><span>Cetak &amp; Verifikasi</span><span class="on">Antrean Printer</span><span>Ganti Tag (EPC baru)</span></div>
+        </div>
+      </div>
+      <div class="box a" style="margin:1mm 0 0"><b class="t">Jangan tertukar</b>
+        Tab atas <b>Barang Masuk</b> dan <b>Barang Keluar</b> (sebelah "Stok, Transfer &amp; Opname") untuk penerimaan PO dan pengiriman SO.
+        Selama masa adaptasi pakai <b>Barang Masuk Manual</b> dan <b>Barang Keluar Manual</b> di dalam tab <b>Stok, Transfer &amp; Opname</b>.
+        Kedua tab manual hanya muncul bila <b>satu PT</b> dipilih dan mode adaptasi PT itu menyala.</div>
+    </div>
+    <div>
+      <div class="phone sk" style="background:#FFF">
+        <div class="bar c5">Halo, nama <span style="float:right;font-weight:400">⇪ Antrean kirim</span><br><span style="font-weight:400">Gudang · kode alat</span></div>
+        <div class="row"><div class="tile">Koneksi<b>Online</b></div><div class="tile">Antrean kirim<b>0</b></div><div class="tile">Alat RFID<b>Siap</b></div></div>
+        <div class="tile hi" style="margin-bottom:1.2mm"><b>Info roll</b>Tahan picu di dekat roll — lihat data, riwayat &amp; dokumennya</div>
+        <div class="tile hi" style="margin-bottom:1.2mm"><b>Barang Keluar</b>Pindai tumpukan roll yang keluar (roll utuh) — tercatat di ERP <span class="muted">(0.5.4-lab)</span></div>
+        <div style="font-weight:700;margin:1mm 0">Tugas Saya</div>
+        <div class="row"><div class="tile"><b>Terima barang</b></div><div class="tile"><b>Cek muat SO</b></div></div>
+        <div class="row"><div class="tile"><b>Transfer masuk</b></div><div class="tile"><b>Stock opname</b></div></div>
+        <div class="row"><div class="tile hi"><b>Cek label cetak</b>Cocokkan label yang baru dicetak</div><div class="tile"><b>Daftar Awal</b></div></div>
+        <div class="tabs"><span>Beranda</span><span>Tugas</span><span>Cari roll</span><span>Lainnya</span></div>
+      </div>
+      <p class="nb" style="margin-top:2mm">Ubin tugas yang tampil mengikuti izin akun (bisa juga Kirim sampel, Kirim makloon, Potong sampel).
+        <b>Lainnya</b> berisi: Antrean kirim · Tulis / ganti tag roll · Diagnostik (teknisi, PIN) · Ganti operator / keluar.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== ALUR 1 ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 1 · Barang masuk</div><h2>Barang baru datang → BMM isi manual → posting → cetak label → tempel → cek di C5</h2></div>
+    <div class="right">Untuk kiriman yang barangnya <b>sudah terdaftar</b> di master produk. Jumlah barisnya sedikit sehingga cukup diketik.
+      Kiriman banyak dari berkas Excel: Alur 2.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-fis">GUDANG</span>Area terima</td>
+        <td>Pisahkan kiriman ini dari barang lain. Cocokkan dengan surat jalan pemasok. Ukur panjang tiap roll dan catat <b>lot persis</b> seperti tertulis di kain.</td>
+        <td>Catatan per produk/warna: lot, jumlah roll, panjang tiap roll.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-erp">ERP</span>Kanan atas, pemilih PT</td>
+        <td>Pilih PT pemilik barang (KF / ST / CS).</td>
+        <td>PT tampil di kanan atas, bukan "Semua PT".</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Barang Masuk Manual</span></td>
+        <td>Buka tab itu.</td>
+        <td>Judul <b>Barang Masuk Manual</b>, daftar dokumen, tombol <span class="btn p">+ Barang Masuk</span>.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Bilah daftar</td>
+        <td>Tekan <span class="btn p">+ Barang Masuk</span>.</td>
+        <td>Pop-up <b>Barang Masuk Manual baru</b>. Di atas isian ada petunjuk kuning: hanya untuk barang yang BARU DATANG.</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-erp">ERP</span>Pop-up, bagian atas</td>
+        <td>Isi <span class="fld">Gudang</span>*, <span class="fld">Tanggal datang</span>* (tidak boleh sesudah hari ini), <span class="fld">Asal / pemasok</span>,
+          <span class="fld">No. surat jalan pemasok</span>, <span class="fld">Catatan</span>.</td>
+        <td>Isian terisi. Tanda * = wajib.</td></tr>
+      <tr class="stop"><td class="no">6</td><td><span class="where w-erp">ERP</span>Pop-up, kotak <b>Barang 1</b></td>
+        <td><span class="fld">Produk</span>*: ketik kode atau nama, pilih. <span class="fld">Lot</span>*: persis seperti di kain.
+          <span class="fld">Grade</span>: biarkan "Ikut master produk" bila sama dengan kodenya. <span class="fld">Satuan panjang</span>.
+          <span class="fld">Rak</span>: boleh "Tanpa rak (tempatkan nanti)".<br>
+          <b>Produk tidak ada di daftar?</b> Berhenti, lalu pakai Impor Excel (Alur 2): impor membuat produk/varian berkode baru sekaligus draf BMM.</td>
+        <td>Produk terpilih dalam bentuk "kode — nama". Satuan terisi dari produk.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-erp">ERP</span>Kotak <b>Barang 1</b>, <span class="fld">Panjang per roll</span>*</td>
+        <td>Ketik satu angka untuk satu roll, dipisah koma: <span class="code">55, 52,5, 48</span>. Bila panjangnya sama, cukup ketik <span class="code">3 x 55</span>.</td>
+        <td>Di bawah isian tertulis "<b>N roll · total</b>". Kalau tulisan merah, betulkan angkanya.</td></tr>
+      <tr><td class="no">8</td><td><span class="where w-erp">ERP</span>Bawah pop-up</td>
+        <td>Ada produk/lot/warna lain? Tekan <span class="btn">+ Tambah barang</span> dan ulangi langkah 6–7 untuk <b>Barang 2</b> dan seterusnya.</td>
+        <td>"<b>Total: N roll · …</b>" sama dengan jumlah roll fisik.</td></tr>
+      <tr><td class="no">9</td><td><span class="where w-erp">ERP</span>Kaki pop-up</td>
+        <td>Tekan <span class="btn p">Simpan draf</span>.</td>
+        <td>Rincian <b>BMM-xxxx-xxxx</b> terbuka dengan status <b>Draf</b>. Stok belum berubah.</td></tr>
+      <tr class="stop"><td class="no">10</td><td><span class="where w-erp">ERP</span>Rincian BMM, tabel <b>Barang</b></td>
+        <td>Periksa produk, lot, grade, rak, jumlah roll, dan panjang per roll. Salah? Tekan <span class="btn">Ubah</span>, betulkan, lalu <span class="btn p">Simpan draf</span>.</td>
+        <td>Semua baris cocok dengan barang fisik.</td></tr>
+      <tr><td class="no">11</td><td><span class="where w-erp">ERP</span>Rincian BMM</td>
+        <td>Tekan <span class="btn p">Posting — stok masuk</span>. Baca konfirmasi "Posting BMM-…?" (jumlah roll, total panjang, gudang), lalu tekan <span class="btn p">Posting — stok masuk</span> di jendela itu.</td>
+        <td>Pesan hijau "<b>BMM-… diposting — N roll masuk stok.</b>" Status <b>Sudah diposting</b>. Muncul bagian <b>Label RFID</b> dan <b>Roll yang lahir</b> berisi nomor roll baru.</td></tr>
+      <tr><td class="no">12</td><td><span class="where w-erp">ERP</span>Rincian BMM, bagian <b>Label RFID</b></td>
+        <td>Tekan <span class="btn p">Cetak N label RFID</span>.</td>
+        <td>Pop-up <b>Cetak label RFID — …</b> dengan Gudang, Printer, Antrean, tulisan "<b>N roll · N label RFID akan dicetak</b>", dan pratinjau label #1.
+          Bila printer belum siap tampil peringatan oranye "… Job tetap boleh dibuat — label menunggu di antrean" (lihat Persiapan harian).</td></tr>
+      <tr><td class="no">13</td><td><span class="where w-erp">ERP</span>Pop-up Cetak label RFID</td>
+        <td>Tekan <span class="btn p">Cetak N label RFID</span>. Catat <b>nomor tugas cetak PJxxxxx</b> yang muncul.</td>
+        <td>Panel <b>Progres cetak label RFID</b> dengan nomor <b>PJ…</b> dan bilah progres. Label mulai keluar dari printer. Tekan <span class="btn">Tutup</span> bila sudah.</td></tr>
+      <tr><td class="no">14</td><td><span class="where w-prn">PRINTER</span><span class="where w-fis">GUDANG</span>Printer → roll</td>
+        <td>Ambil label sesuai urutan keluar. Cocokkan <b>nomor roll</b> di label dengan roll (panjang dan lot sama), lalu tempel. Jangan menebak.</td>
+        <td>Setiap roll kiriman ini memakai satu label. Tidak ada label sisa.</td></tr>
+      <tr><td class="no">15</td><td><span class="where w-erp">ERP</span>Rincian BMM, tabel <b>Roll yang lahir</b></td>
+        <td>Muat ulang rincian (tutup lalu buka lagi dokumennya).</td>
+        <td>Kolom <b>Label RFID</b> berubah dari "Label menunggu cetak (PJ…)" menjadi <span class="ok">Sudah ada tag</span>.</td></tr>
+      <tr><td class="no">16</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Cek label cetak</span></td>
+        <td>Pilih tugas cetak <b>PJ…</b> tadi (cari nomornya di kolom cari). Bila muncul kartu cara pakai, baca lalu tekan <b>Mengerti</b>.</td>
+        <td>Layar pindai tugas cetak itu dengan jumlah label yang diharapkan.</td></tr>
+      <tr><td class="no">17</td><td><span class="where w-c5">C5</span>Layar pindai</td>
+        <td>Tekan <span class="btn p">Mulai sesi</span>. Tahan tombol picu dan arahkan C5 ke tumpukan roll yang baru diberi label, lalu lepas.</td>
+        <td>Jumlah label terbaca naik. Tombol berubah menjadi <span class="btn p">Kirim N roll baru</span>.</td></tr>
+      <tr class="cek"><td class="no">18</td><td><span class="where w-c5">C5</span>Layar pindai</td>
+        <td>Tekan <span class="btn p">Kirim N roll baru</span>, tunggu terkirim, lalu tekan <span class="btn p">Selesaikan dokumen</span> dan konfirmasi <span class="btn">Selesaikan</span>.</td>
+        <td><span class="ok">Selesai — BERSIH</span>: semua label terbaca, selesai. <span class="bad">Selesai — ADA MASALAH</span> (roll kurang / label asing): ikuti Alur 6A atau 6B.</td></tr>
+      <tr><td class="no">19</td><td><span class="where w-fis">GUDANG</span>Rak</td>
+        <td>Taruh roll ke rak. Rak belum diisi di BMM? Isi raknya lewat <b>Ubah data</b> (Alur 5A langkah 1–6, ubah <span class="fld">Rak</span> saja, atau Alur 5B di C5).</td>
+        <td>Info roll menunjukkan rak yang benar.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== ALUR 2 ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 2 · Barang masuk banyak · tersedia mulai pembaruan 23 Des 2026</div><h2>Barang baru datang banyak → Impor Excel → draf BMM → posting → cetak label → cek</h2></div>
+    <div class="right">Untuk kiriman besar yang datanya sudah ada di Excel (format sama dengan berkas opname gudang woven). Hasil impor = <b>draf</b> BMM per PT · pemasok · gudang.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-erp">ERP</span>Kanan atas</td>
+        <td>Pilih PT pemilik barang.</td><td>PT tampil, bukan "Semua PT".</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Barang Masuk Manual</span></td>
+        <td>Tekan tautan <span class="btn">Unduh templat</span> di bilah daftar (sekali saja, simpan untuk dipakai lagi).</td>
+        <td>Berkas <b>Templat_Impor_Barang_Masuk_Manual.xlsx</b> terunduh (ada lembar "Petunjuk").</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-xls">EXCEL</span>Berkas templat / berkas opname</td>
+        <td>Satu lembar = satu kelompok. Satu baris = satu barang (artikel + warna + grade + lot). Kolom: <b>PT, Kode Barang, Kelompok, Import / Lokal, Grade, Nama Barang, LOT,
+          No Design, Warna, Kemasan, Status, SUPLIER</b> (atau Keterangan), opsional <b>Lebar (m), Gramasi (g/m²), HPP per satuan</b>, lalu <b>Total Qty Roll, Total Yard</b>,
+          dan yard tiap roll di <b>Yard Roll 1, 2, …</b>.<br>Kode Barang: isi hanya bila barang sudah ada di ERP; kosongkan untuk barang baru.</td>
+        <td>Jumlah sel yard = <b>Total Qty Roll</b>, dan jumlah yard = <b>Total Yard</b>. Kalau tidak sama, baris akan ditolak.</td></tr>
+      <tr class="stop"><td class="no">4</td><td><span class="where w-xls">EXCEL</span>Kolom HPP</td>
+        <td>Akun yang tidak berizin melihat HPP: <b>kosongkan</b> kolom HPP per satuan.</td>
+        <td>Baris dengan HPP dari akun tanpa izin akan ditolak.</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-erp">ERP</span>Tab Barang Masuk Manual, bilah daftar</td>
+        <td>Tekan <span class="btn">Impor Excel</span>.</td>
+        <td>Pop-up <b>Impor Excel Barang Masuk Manual</b> · "Langkah 1 dari 3 · pilih gudang &amp; berkas opname".</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-erp">ERP</span>Pop-up, Langkah 1</td>
+        <td>Pilih <span class="fld">Gudang</span>*. Pilih <span class="fld">Berkas Excel (.xlsx)</span>*. Tekan <span class="btn p">Periksa berkas</span>.</td>
+        <td>"Membaca …" lalu "Langkah 2 dari 3 · periksa sebelum dibuat". Belum ada yang tersimpan.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-erp">ERP</span>Langkah 2, kartu angka</td>
+        <td>Baca enam kartu: <b>Baris masuk</b>, <b>Dilewati</b>, <b>Ditolak</b>, <b>Roll</b>, <b>Yard</b>, <b>Draf BMM</b>. Klik kartu untuk melompat ke bagiannya.</td>
+        <td>Roll dan Yard sama dengan catatan fisik kiriman.</td></tr>
+      <tr><td class="no">8</td><td><span class="where w-erp">ERP</span>Bagian <b>Baris dilewati</b></td>
+        <td>Baca alasannya. "sudah terdaftar (BMM-…)" atau "sudah ada di draf BMM-…" = roll yang sama persis sudah pernah diimpor; <b>otomatis tidak dimasukkan lagi</b>.</td>
+        <td>Tidak ada roll yang dobel.</td></tr>
+      <tr class="stop"><td class="no">9</td><td><span class="where w-erp">ERP</span>Bagian <b>Baris ditolak</b></td>
+        <td>Catat alasannya (mis. jumlah yard ≠ Total Yard, grade tidak sah, pemasok kosong). Baris ini tidak ikut. Betulkan di Excel dan impor lagi nanti; baris yang sudah masuk akan dilewati otomatis.</td>
+        <td>Daftar baris ditolak dan alasannya.</td></tr>
+      <tr class="stop"><td class="no">10</td><td><span class="where w-erp">ERP</span>Bagian <b>Pemasok baru</b></td>
+        <td>Untuk tiap pemasok baru isi <span class="fld">Kode singkat</span>*: tepat 3 huruf/angka. Usulan dari nama boleh diubah. Kode ini menjadi bagian kode produk dan <b>terkunci sesudah dipakai</b>.
+          Pastikan kodenya dengan admin/pemilik.</td>
+        <td>Tidak ada tulisan merah di isian kode.</td></tr>
+      <tr><td class="no">11</td><td><span class="where w-erp">ERP</span>Bagian <b>Artikel &amp; varian</b></td>
+        <td>Periksa nama barang, warna, grade, jumlah roll/yard. Lencana <b>Baru</b> = produk akan dibuat. Kode bertanda "perkiraan" baru pasti saat draf dibuat. Lencana "Lebar/gramasi PERKIRAAN" = lebar/gramasi tidak ada di berkas.</td>
+        <td>Isi sesuai barang fisik.</td></tr>
+      <tr class="stop"><td class="no">12</td><td><span class="where w-erp">ERP</span>Kaki pop-up</td>
+        <td>Lihat alasan di samping tombol. Ada pemasok/barang baru dan muncul lencana <b>Butuh izin</b> ("Ada pemasok atau barang baru yang butuh izin membuat pemasok/produk…")?
+          Akun Admin Gudang sudah berizin sejak 23 Des 2026, jadi lencana ini mestinya tidak muncul. Bila tetap muncul: berhenti, minta <b>admin</b> menekan <span class="btn p">Buat draf BMM</span>, lalu lanjut dari langkah 15.</td>
+        <td>Tombol <span class="btn p">Buat draf BMM</span> aktif (tanpa alasan di sampingnya).</td></tr>
+      <tr><td class="no">13</td><td><span class="where w-erp">ERP</span>Kaki pop-up</td>
+        <td>Tekan <span class="btn p">Buat draf BMM</span>.</td>
+        <td>"Langkah 3 dari 3 · draf BMM sudah dibuat". Tabel draf: Nomor BMM-…, Pemasok, Status <b>Draf</b>, Roll, Yard.</td></tr>
+      <tr><td class="no">14</td><td><span class="where w-erp">ERP</span>Langkah 3</td>
+        <td>Bila muncul "Pratinjau sudah tidak berlaku" (lewat 30 menit atau data berubah): tekan <span class="btn">Periksa ulang berkas</span>, lalu ulangi langkah 7–13.</td>
+        <td>Draf berhasil dibuat.</td></tr>
+      <tr><td class="no">15</td><td><span class="where w-erp">ERP</span>Langkah 3, baris draf</td>
+        <td>Tekan <span class="btn">Buka rincian</span> pada draf pertama.</td>
+        <td>Rincian BMM status <b>Draf</b> (pop-up impor tersembunyi sementara).</td></tr>
+      <tr class="stop"><td class="no">16</td><td><span class="where w-erp">ERP</span>Rincian BMM</td>
+        <td>Periksa tabel Barang. Lalu tekan <span class="btn p">Posting — stok masuk</span> dan konfirmasi <span class="btn p">Posting — stok masuk</span>.</td>
+        <td>"<b>BMM-… diposting — N roll masuk stok.</b>" Bagian <b>Label RFID</b> dan <b>Roll yang lahir</b> tampil.</td></tr>
+      <tr><td class="no">17</td><td><span class="where w-erp">ERP</span>Bagian Label RFID</td>
+        <td>Tekan <span class="btn p">Cetak N label RFID</span>, periksa pop-up, tekan <span class="btn p">Cetak N label RFID</span>. Catat nomor <b>PJ…</b>.
+          Bila tertulis "cetak bertahap", sesudah tugas ini dibuat buka lagi tombol cetak untuk roll berikutnya.</td>
+        <td>Panel <b>Progres cetak label RFID</b> · label keluar dari printer.</td></tr>
+      <tr><td class="no">18</td><td><span class="where w-prn">PRINTER</span><span class="where w-fis">GUDANG</span>Printer → roll</td>
+        <td>Cocokkan nomor roll di label dengan roll (panjang, lot, warna), lalu tempel.</td>
+        <td>Setiap roll memakai satu label.</td></tr>
+      <tr><td class="no">19</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Cek label cetak</span></td>
+        <td>Pilih tugas <b>PJ…</b> → <span class="btn p">Mulai sesi</span> → tahan picu di dekat tumpukan → <span class="btn p">Kirim N roll baru</span> → <span class="btn p">Selesaikan dokumen</span>.</td>
+        <td><span class="ok">Selesai — BERSIH</span>. Bila "ADA MASALAH": Alur 6A atau 6B.</td></tr>
+      <tr><td class="no">20</td><td><span class="where w-erp">ERP</span>Tutup rincian</td>
+        <td>Tutup rincian. Pop-up impor muncul lagi di Langkah 3. Ulangi langkah 15–19 untuk draf berikutnya. Setelah semua selesai, tekan <span class="btn p">Selesai</span>.</td>
+        <td>Semua draf berstatus <b>Sudah diposting</b> di daftar Barang Masuk Manual.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== ALUR 3A ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 3A · Barang keluar lewat C5 · butuh aplikasi 0.5.4-lab</div><h2>Barang keluar lewat C5 → langsung tercatat (kontrol satu orang)</h2></div>
+    <div class="right">Hanya <b>roll utuh</b>. Tidak bisa memotong roll dan tidak mencetak apa pun dari C5. Keluar sebagian: Alur 4B. Bila C5 menulis "Kontrol dua orang aktif": Alur 3B.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-fis">GUDANG</span>Area keluar</td>
+        <td>Kumpulkan roll yang akan keluar. <b>Jauhkan dari roll lain</b> supaya roll lain tidak ikut terbaca.</td>
+        <td>Satu tumpukan berisi hanya roll yang keluar.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Barang Keluar</span></td>
+        <td>Ketuk ubin <b>Barang Keluar</b>.</td>
+        <td>Layar <b>Barang Keluar</b> · "Roll utuh · tanpa cetak" · "Langkah 1 · PT, gudang &amp; tujuan".</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-c5">C5</span>Langkah 1, kartu <b>PT</b></td>
+        <td>Ketuk PT pemilik roll.</td>
+        <td>PT terpilih. <b>Tidak ada</b> tulisan "Kontrol dua orang aktif di PT ini" (kalau ada: pakai Alur 3B).</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-c5">C5</span>Kartu <b>Gudang</b></td>
+        <td>Ketuk gudang asal roll.</td><td>Gudang terpilih.</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-c5">C5</span>Kartu <b>Tujuan barang keluar</b></td>
+        <td>Pilih tujuan (lihat Lampiran): Dijual di luar sistem · Sampel ke pelanggan · Pemakaian internal · Rusak/dibuang · Lainnya.
+          Isi <span class="fld">Keterangan</span> (wajib untuk tujuan bertanda "Wajib diberi keterangan", mis. Lainnya) dan <span class="fld">Penerima</span> (boleh kosong).</td>
+        <td>Tujuan terpilih, keterangan terisi bila wajib.</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-c5">C5</span>Kaki layar</td>
+        <td>Tekan <span class="btn p">Lanjut — pindai roll</span>.</td>
+        <td>"Langkah 2 · Pindai &amp; periksa roll". Ringkasan tujuan di atas, dengan tautan <b>Ubah</b>.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-c5">C5</span>Langkah 2</td>
+        <td>Tahan tombol picu (atau tekan <span class="btn">Pindai roll</span>) sambil mengarahkan C5 ke tumpukan, lalu lepas. C5 otomatis memakai jarak dekat.</td>
+        <td>"Terbaca N tag…" lalu "Memeriksa N tag ke ERP…".</td></tr>
+      <tr class="stop"><td class="no">8</td><td><span class="where w-c5">C5</span>Daftar hasil</td>
+        <td>Periksa daftar <b>Akan keluar</b> per artikel. Roll di <b>Tidak ikut keluar (n)</b> berwarna merah dengan alasannya, dan tidak akan dikeluarkan.
+          Roll yang tidak jadi keluar: ketuk ikon hapus di barisnya. Ada roll terlewat? Tekan <span class="btn">Pindai lagi</span>.</td>
+        <td>Jumlah dan artikel di <b>Akan keluar</b> sama persis dengan tumpukan fisik.</td></tr>
+      <tr><td class="no">9</td><td><span class="where w-c5">C5</span>Kaki layar</td>
+        <td>Tekan <span class="btn p">Keluarkan N roll</span>. Baca jendela "Keluarkan N roll?" ("… roll keluar UTUH … Dokumen langsung diposting — stok berkurang."), lalu tekan <span class="btn p">Keluarkan</span>.</td>
+        <td>"Mengirim ke ERP…".</td></tr>
+      <tr class="cek"><td class="no">10</td><td><span class="where w-c5">C5</span>Layar Selesai</td>
+        <td>Catat <b>nomor BKL-…</b> (tulis di surat/nota yang menyertai barang).</td>
+        <td>"<span class="ok">Barang keluar tercatat</span>", nomor BKL besar, "Sudah diposting — stok sudah berkurang", dan Jumlah (roll utuh), Total, Tujuan, Gudang.</td></tr>
+      <tr class="stop"><td class="no">11</td><td><span class="where w-c5">C5</span>Bila muncul "Belum pasti terkirim"</td>
+        <td>Jangan keluar dari layar. Tekan <span class="btn p">Kirim ulang N roll</span>. Kiriman ulang tidak tercatat dua kali.</td>
+        <td>Layar Selesai seperti langkah 10.</td></tr>
+      <tr><td class="no">12</td><td><span class="where w-erp">ERP</span><span class="nav">… › Stok, Transfer &amp; Opname › Barang Keluar Manual</span> (bila perlu surat jalan)</td>
+        <td>Cari nomor BKL, buka, tekan <span class="btn p">Cetak surat jalan</span>. Izinkan pop-up bila peramban meminta.</td>
+        <td>PDF surat jalan + daftar kemasan terbuka di tab baru, siap dicetak.</td></tr>
+      <tr><td class="no">13</td><td><span class="where w-fis">GUDANG</span>Gerbang keluar</td>
+        <td>Bila barang lewat gerbang RFID: beri tahu petugas gerbang/admin nomor BKL sebelum lewat (Bagian 8).</td>
+        <td>Petugas tahu ada BKL; bunyi alarm sudah diperkirakan.</td></tr>
+      <tr><td class="no">14</td><td><span class="where w-c5">C5</span>Layar Selesai</td>
+        <td>Ada tumpukan lain dengan tujuan sama: tekan <span class="btn">Barang keluar lagi</span>. Selesai: tekan <span class="btn p">Selesai</span>.</td>
+        <td>Kembali ke Langkah 1 (PT/gudang/tujuan tetap) atau ke Beranda.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== ALUR 3B ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 3B · Barang keluar lewat C5 · kontrol dua orang aktif</div><h2>Barang keluar lewat C5 → tersimpan sebagai DRAF → orang kedua memosting di ERP</h2></div>
+    <div class="right">Berlaku bila pengaturan kontrol dua orang untuk barang keluar manual dinaikkan admin menjadi "2". Bawaan sistem "1" (Alur 3A).
+      Draf <b>belum</b> mengurangi stok dan <b>belum</b> memesan roll.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-fis">GUDANG</span>Staf A · area keluar</td>
+        <td>Kumpulkan roll yang akan keluar, jauhkan dari roll lain.</td><td>Satu tumpukan berisi hanya roll yang keluar.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-c5">C5</span>Staf A · <span class="nav">Beranda › Barang Keluar</span></td>
+        <td>Ketuk ubin <b>Barang Keluar</b>.</td><td>"Langkah 1 · PT, gudang &amp; tujuan".</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-c5">C5</span>Staf A · kartu <b>PT</b></td>
+        <td>Ketuk PT pemilik roll.</td>
+        <td>Tulisan oranye: "<b>Kontrol dua orang aktif di PT ini — hasilnya DRAF, orang lain yang memposting di ERP.</b>"</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-c5">C5</span>Staf A · Gudang &amp; Tujuan</td>
+        <td>Pilih <b>Gudang</b>, <b>Tujuan barang keluar</b>; isi <span class="fld">Keterangan</span> (wajib bila diminta) dan <span class="fld">Penerima</span>. Tekan <span class="btn p">Lanjut — pindai roll</span>.</td>
+        <td>"Langkah 2 · Pindai &amp; periksa roll".</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-c5">C5</span>Staf A · Langkah 2</td>
+        <td>Tahan picu di dekat tumpukan, lalu lepas.</td><td>Daftar <b>Akan keluar</b> per artikel; roll ditolak di <b>Tidak ikut keluar</b>.</td></tr>
+      <tr class="stop"><td class="no">6</td><td><span class="where w-c5">C5</span>Staf A · daftar hasil</td>
+        <td>Cocokkan daftar dengan tumpukan. Hapus roll yang tidak jadi keluar; <span class="btn">Pindai lagi</span> bila ada yang terlewat.</td>
+        <td>Isi <b>Akan keluar</b> sama dengan fisik.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-c5">C5</span>Staf A · kaki layar</td>
+        <td>Tekan <span class="btn p">Keluarkan N roll</span>. Jendela konfirmasi menulis "… dokumen disimpan sebagai DRAF, lalu orang lain yang memposting di ERP. Stok belum berkurang sampai diposting." Tekan <span class="btn p">Keluarkan</span>.</td>
+        <td>"Mengirim ke ERP…".</td></tr>
+      <tr class="cek"><td class="no">8</td><td><span class="where w-c5">C5</span>Staf A · layar Selesai</td>
+        <td>Catat nomor <b>BKL-…</b> dan beri tahu Staf B (orang kedua). Roll <b>jangan dibawa keluar dulu</b>; simpan di area keluar sampai diposting.</td>
+        <td>"<b>Tersimpan sebagai draf</b>", nomor BKL, "Draf — harus diposting orang lain di ERP".</td></tr>
+      <tr><td class="no">9</td><td><span class="where w-erp">ERP</span>Staf B · kanan atas</td>
+        <td>Masuk dengan akun Staf B sendiri. Pilih PT yang sama.</td><td>PT tampil.</td></tr>
+      <tr><td class="no">10</td><td><span class="where w-erp">ERP</span>Staf B · <span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Barang Keluar Manual</span></td>
+        <td>Ketik nomor BKL di kotak cari. Klik barisnya.</td>
+        <td>Rincian BKL status <b>Draf</b>, daftar roll dengan kolom <b>Ketersediaan</b>.</td></tr>
+      <tr class="stop"><td class="no">11</td><td><span class="where w-erp">ERP</span>Staf B · rincian BKL</td>
+        <td>Periksa roll di rincian dengan tumpukan fisik (boleh dicek dengan C5 Info roll). Semua harus <b>Tersedia</b>.
+          Bila tertulis "N roll tidak tersedia", minta Staf A memperbaiki draf atau membuat ulang dari C5.</td>
+        <td>Tombol <span class="btn p">Posting — barang keluar</span> aktif.</td></tr>
+      <tr><td class="no">12</td><td><span class="where w-erp">ERP</span>Staf B · rincian BKL</td>
+        <td>Tekan <span class="btn p">Posting — barang keluar</span>. Baca konfirmasi (jumlah roll, tujuan, status roll menjadi Terkirim / Habis Terpakai). Tekan <span class="btn p">Posting — barang keluar</span>.</td>
+        <td>"<b>BKL-… diposting — N roll keluar.</b>" Status <b>Sudah diposting</b>. Tombol <span class="btn p">Cetak surat jalan</span> muncul.</td></tr>
+      <tr class="stop"><td class="no">13</td><td><span class="where w-erp">ERP</span>Bila Staf A yang menekan Posting</td>
+        <td>Sistem menolak: "<i>Barang keluar manual harus diputuskan orang lain: Anda yang mengajukannya. Minta rekan yang berwenang…</i>". Serahkan ke Staf B.</td>
+        <td>Dokumen tetap Draf.</td></tr>
+      <tr class="stop"><td class="no">14</td><td><span class="where w-erp">ERP</span>Bila posting ditolak karena roll dipakai dokumen lain</td>
+        <td>Draf dari C5 itu <b>batal otomatis</b>. Ulangi dari langkah 2 tanpa roll yang bermasalah.</td>
+        <td>Status draf menjadi Dibatalkan.</td></tr>
+      <tr><td class="no">15</td><td><span class="where w-erp">ERP</span>Staf B · rincian BKL</td>
+        <td>Perlu surat jalan? Tekan <span class="btn p">Cetak surat jalan</span>.</td><td>PDF surat jalan di tab baru.</td></tr>
+      <tr><td class="no">16</td><td><span class="where w-fis">GUDANG</span>Gerbang keluar</td>
+        <td>Barang baru boleh dibawa keluar. Lewat gerbang RFID: beri tahu petugas/admin nomor BKL (Bagian 8).</td>
+        <td>Barang keluar dengan BKL yang sudah diposting.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== ALUR 4A ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 4A · Barang keluar lewat ERP</div><h2>Barang keluar lewat ERP → roll utuh → posting → cetak surat jalan</h2></div>
+    <div class="right">Untuk alat tanpa ubin Barang Keluar, atau bila lebih mudah memindai label dengan pemindai barcode di PC. Kontrol satu orang (bawaan).</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-fis">GUDANG</span>Area keluar</td>
+        <td>Kumpulkan roll yang akan keluar. Hanya roll berstatus <b>Tersedia</b> yang bisa keluar. Roll ditahan/rusak/karantina harus dilepas dulu oleh admin.</td>
+        <td>Tumpukan roll dan daftar nomornya.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-erp">ERP</span>Kanan atas</td><td>Pilih PT pemilik roll.</td><td>PT tampil.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Barang Keluar Manual</span></td>
+        <td>Tekan <span class="btn p">+ Barang Keluar</span>.</td>
+        <td>Pop-up <b>Barang Keluar Manual baru</b>; kursor di isian "1. Pindai / ketik nomor roll, lalu Enter".</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Isian <b>1. Pindai / ketik nomor roll</b></td>
+        <td>Pindai QR label tiap roll (atau ketik nomor roll / EPC), lalu Enter. Cara lain: <span class="btn">Pilih dari stok</span> → saring produk, lot, rak → centang → <span class="btn p">Tambahkan N roll</span>.</td>
+        <td>Roll masuk tabel (Roll, Barang, Rak, Panjang, Qty keluar). <b>Gudang asal</b> terisi dari roll pertama.</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-erp">ERP</span>Kolom <b>Qty keluar</b></td>
+        <td>Biarkan <b>kosong</b> untuk semua roll ("kosong = utuh").</td>
+        <td>Tidak ada angka di kolom Qty keluar.</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-erp">ERP</span>Bagian bawah pop-up</td>
+        <td>Isi <span class="fld">Tanggal keluar</span>*, <span class="fld">2. Tujuan</span>*, <span class="fld">Penerima</span>, <span class="fld">Kendaraan</span>, <span class="fld">Sopir</span>,
+          <span class="fld">Keterangan</span> (wajib bila tujuan memintanya, mis. Lainnya).</td>
+        <td>Isian terisi.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-erp">ERP</span>Kaki pop-up</td>
+        <td>Tekan <span class="btn p">Simpan draf</span>.</td>
+        <td>Rincian <b>BKL-…</b> status <b>Draf</b>. Kolom <b>Ketersediaan</b> = Tersedia untuk semua roll. Draf belum memesan roll.</td></tr>
+      <tr class="stop"><td class="no">8</td><td><span class="where w-erp">ERP</span>Rincian BKL</td>
+        <td>Cocokkan roll dengan tumpukan fisik. Ada "N roll tidak tersedia"? Tekan <span class="btn">Ubah</span>, hapus roll itu, <span class="btn p">Simpan draf</span>.</td>
+        <td>Tombol <span class="btn p">Posting — barang keluar</span> aktif.</td></tr>
+      <tr><td class="no">9</td><td><span class="where w-erp">ERP</span>Rincian BKL</td>
+        <td>Tekan <span class="btn p">Posting — barang keluar</span>. Konfirmasi menulis jumlah roll, tujuan, status roll (Terkirim / Habis Terpakai), "Tanpa jurnal", "tidak bisa dibatalkan". Tekan <span class="btn p">Posting — barang keluar</span>.</td>
+        <td>"<b>BKL-… diposting — N roll keluar.</b>" Status <b>Sudah diposting</b>.</td></tr>
+      <tr><td class="no">10</td><td><span class="where w-erp">ERP</span>Rincian BKL</td>
+        <td>Tekan <span class="btn p">Cetak surat jalan</span>. Bila peramban memblokir, izinkan pop-up untuk ERP lalu tekan lagi.</td>
+        <td>PDF surat jalan + daftar kemasan di tab baru. Cetak dan serahkan bersama barang.</td></tr>
+      <tr class="cek"><td class="no">11</td><td><span class="where w-erp">ERP</span>Rincian BKL, catatan abu-abu</td>
+        <td>Baca catatan "Gate keluar RFID belum mengenali dokumen ini — bila gate aktif, lapor ke admin."</td>
+        <td>Bila lewat gerbang RFID: beri tahu petugas/admin nomor BKL (Bagian 8).</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== ALUR 4B ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 4B · Barang keluar lewat ERP · sebagian roll</div><h2>Barang keluar sebagian → roll dipotong → posting → cetak ulang label sisa</h2></div>
+    <div class="right">Hanya lewat ERP (C5 hanya roll utuh). Sisa roll tetap di gudang dan <b>labelnya wajib dicetak ulang</b> karena panjangnya berubah.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-fis">GUDANG</span>Meja potong</td>
+        <td>Ukur dan potong kain sesuai yang keluar. Catat nomor roll induk dan panjang yang keluar.</td>
+        <td>Potongan yang keluar dan sisa roll yang masih berlabel lama.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-erp">ERP</span>Kanan atas</td><td>Pilih PT pemilik roll.</td><td>PT tampil.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Barang Keluar Manual</span></td>
+        <td>Tekan <span class="btn p">+ Barang Keluar</span>.</td><td>Pop-up <b>Barang Keluar Manual baru</b>.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Isian <b>1. Pindai / ketik nomor roll</b></td>
+        <td>Pindai QR label roll induk (atau ketik nomornya), Enter.</td><td>Roll induk masuk tabel dengan panjangnya.</td></tr>
+      <tr class="stop"><td class="no">5</td><td><span class="where w-erp">ERP</span>Kolom <b>Qty keluar</b></td>
+        <td>Isi panjang yang <b>keluar</b> (lebih kecil dari panjang roll). Roll lain yang keluar utuh: biarkan kosong.</td>
+        <td>Angka qty keluar tercatat di baris roll induk.</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-erp">ERP</span>Bagian bawah pop-up</td>
+        <td>Isi <span class="fld">Tanggal keluar</span>*, <span class="fld">2. Tujuan</span>*, <span class="fld">Penerima</span>, <span class="fld">Kendaraan</span>, <span class="fld">Sopir</span>, <span class="fld">Keterangan</span>. Tekan <span class="btn p">Simpan draf</span>.</td>
+        <td>Rincian BKL status <b>Draf</b>; kolom <b>Keluar</b> menunjukkan qty sebagian.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-erp">ERP</span>Rincian BKL</td>
+        <td>Tekan <span class="btn p">Posting — barang keluar</span>. Konfirmasi menulis "(N sebagian: roll dipotong, sisanya tetap di gudang dan labelnya perlu dicetak ulang)". Tekan <span class="btn p">Posting — barang keluar</span>.</td>
+        <td>"<b>BKL-… diposting</b>". Muncul bagian <b>Label sisa perlu dicetak ulang</b> berisi roll induk dan "sisa N".</td></tr>
+      <tr class="stop"><td class="no">8</td><td><span class="where w-erp">ERP</span>Antrean Printer (cek dulu)</td>
+        <td>Pastikan printer <b>Siap</b> dan connector <b>aktif</b> (Persiapan harian langkah 6). Cetak ulang <b>ditolak</b> bila printer belum siap.</td>
+        <td>Connector aktif · Siap.</td></tr>
+      <tr><td class="no">9</td><td><span class="where w-erp">ERP</span>Bagian <b>Label sisa perlu dicetak ulang</b></td>
+        <td>Tekan <span class="btn">Cetak ulang label</span> di baris roll, atau <span class="btn">Cetak ulang semua (N)</span>.</td>
+        <td>"<b>Job PJ… dibuat — menunggu printer</b>". Bila ditolak "Printer … belum siap … Tag lama TIDAK diganti": siapkan printer, ulangi.</td></tr>
+      <tr class="stop"><td class="no">10</td><td><span class="where w-prn">PRINTER</span><span class="where w-fis">GUDANG</span>Roll sisa</td>
+        <td>Ambil label baru. <b>Cabut label lama</b> dari roll sisa, lalu tempel label baru. Label baru membawa tag (EPC) baru; label lama tidak berlaku.</td>
+        <td>Roll sisa hanya punya satu label: yang baru, dengan panjang sisa.</td></tr>
+      <tr><td class="no">11</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Cek label cetak</span></td>
+        <td>Pilih tugas <b>PJ…</b> → <span class="btn p">Mulai sesi</span> → pindai roll sisa → <span class="btn p">Kirim N roll baru</span> → <span class="btn p">Selesaikan dokumen</span>.</td>
+        <td><span class="ok">Selesai — BERSIH</span>.</td></tr>
+      <tr><td class="no">12</td><td><span class="where w-erp">ERP</span>Rincian BKL</td>
+        <td>Tekan <span class="btn p">Cetak surat jalan</span> bila perlu.</td>
+        <td>Di bagian label sisa tertulis <span class="ok">Label sudah sesuai sisa</span> (buka ulang rincian bila belum berubah).</td></tr>
+      <tr><td class="no">13</td><td><span class="where w-fis">GUDANG</span>Rak &amp; gerbang</td>
+        <td>Kembalikan roll sisa ke rak. Potongan keluar bersama surat jalan; bila lewat gerbang RFID, beri tahu nomor BKL (Bagian 8).</td>
+        <td>Info roll sisa menunjukkan panjang baru.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== ALUR 4C ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 4C · Barang keluar lewat ERP · kontrol dua orang aktif</div><h2>Staf A membuat draf BKL → Staf B memeriksa dan memosting → surat jalan</h2></div>
+    <div class="right">Berlaku bila admin menaikkan kontrol dua orang barang keluar manual menjadi "2". Yang <b>membuat atau mengubah</b> draf tidak boleh memosting.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-fis">GUDANG</span>Staf A · area keluar</td>
+        <td>Kumpulkan roll yang keluar (roll <b>Tersedia</b>).</td><td>Tumpukan roll.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-erp">ERP</span>Staf A · kanan atas</td><td>Pilih PT pemilik roll.</td><td>PT tampil.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-erp">ERP</span>Staf A · <span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Barang Keluar Manual</span></td>
+        <td>Tekan <span class="btn p">+ Barang Keluar</span>.</td><td>Pop-up <b>Barang Keluar Manual baru</b>.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Staf A · isian pindai</td>
+        <td>Pindai/ketik nomor roll satu per satu (Enter), atau <span class="btn">Pilih dari stok</span> → <span class="btn p">Tambahkan N roll</span>. Qty keluar kosong = utuh; isi angka bila sebagian.</td>
+        <td>Semua roll ada di tabel.</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-erp">ERP</span>Staf A · bagian bawah</td>
+        <td>Isi <span class="fld">Tanggal keluar</span>*, <span class="fld">2. Tujuan</span>*, <span class="fld">Penerima</span>, <span class="fld">Kendaraan</span>, <span class="fld">Sopir</span>, <span class="fld">Keterangan</span>. Tekan <span class="btn p">Simpan draf</span>.</td>
+        <td>Rincian <b>BKL-…</b> status <b>Draf</b>.</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-erp">ERP</span>Staf A</td>
+        <td>Beri tahu Staf B nomor BKL. <b>Jangan</b> menekan Posting. Roll tetap di area keluar.</td><td>—</td></tr>
+      <tr class="stop"><td class="no">7</td><td><span class="where w-erp">ERP</span>Bila Staf A menekan Posting</td>
+        <td>Ditolak: "<i>Barang keluar manual harus diputuskan orang lain: Anda yang mengajukannya…</i>"</td><td>Dokumen tetap Draf.</td></tr>
+      <tr><td class="no">8</td><td><span class="where w-erp">ERP</span>Staf B · akun sendiri, PT sama</td>
+        <td>Buka tab <b>Barang Keluar Manual</b>, cari nomor BKL, klik barisnya.</td>
+        <td>Rincian status <b>Draf</b>.</td></tr>
+      <tr class="stop"><td class="no">9</td><td><span class="where w-erp">ERP</span>Staf B · rincian</td>
+        <td>Cocokkan roll dengan fisik. <b>Jangan menekan Ubah</b>; kalau ada yang salah, kembalikan ke Staf A untuk diubah (orang yang mengubah draf tidak boleh memosting).</td>
+        <td>Semua roll <b>Tersedia</b> dan cocok.</td></tr>
+      <tr><td class="no">10</td><td><span class="where w-erp">ERP</span>Staf B · rincian</td>
+        <td>Tekan <span class="btn p">Posting — barang keluar</span> → konfirmasi <span class="btn p">Posting — barang keluar</span>.</td>
+        <td>"<b>BKL-… diposting — N roll keluar.</b>" Status <b>Sudah diposting</b>.</td></tr>
+      <tr><td class="no">11</td><td><span class="where w-erp">ERP</span>Staf B · rincian</td>
+        <td>Tekan <span class="btn p">Cetak surat jalan</span>. Ada roll sebagian? Lanjutkan cetak ulang label sisa seperti Alur 4B langkah 8–12.</td>
+        <td>PDF surat jalan. Label sisa (bila ada) dicetak ulang.</td></tr>
+      <tr><td class="no">12</td><td><span class="where w-fis">GUDANG</span>Gerbang keluar</td>
+        <td>Barang boleh dibawa keluar. Lewat gerbang RFID: beri tahu nomor BKL (Bagian 8).</td><td>—</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== ALUR 5A ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 5A · Koreksi data roll · ERP</div><h2>Data roll salah → Jejak Barang › Ubah data → simpan → cetak ulang label</h2></div>
+    <div class="right">Yang bisa diubah: <b>qty, lot, grade, rak, catatan</b>. Produk/kode tidak bisa diubah di sini. Alasan wajib (minimal 5 huruf). Tanpa jurnal selama masa adaptasi; tetap tercatat (KOR-…).</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-fis">GUDANG</span>Roll</td>
+        <td>Ukur ulang/periksa roll. Catat nomor roll dan data yang benar.</td><td>Data benar di tangan.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-erp">ERP</span>Kanan atas</td><td>Pilih PT pemilik roll.</td><td>PT tampil.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Stok</span> › tombol <span class="btn">Roll</span></td>
+        <td>Pilih tampilan <b>Daftar</b> (bukan Kelompok). Ketik nomor roll di kotak cari.</td>
+        <td>Baris roll itu tampil, dengan tombol <span class="btn">Jejak</span> di ujung kanan.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Baris roll</td>
+        <td>Tekan <span class="btn">Jejak</span>.</td>
+        <td>Pop-up <b>Jejak Barang</b>: kartu roll, tab <b>Riwayat</b> | <b>Dokumen</b>, tombol <span class="btn">Ubah data</span> dan <span class="btn">Cetak ulang label</span>.</td></tr>
+      <tr class="stop"><td class="no">5</td><td><span class="where w-erp">ERP</span>Pop-up Jejak Barang</td>
+        <td>Tekan <span class="btn">Ubah data</span>. Tombol abu-abu dengan keterangan "Roll berstatus … — hanya roll di gudang yang tidak dipesan yang bisa diubah"? Berhenti, lapor admin.</td>
+        <td>Formulir <b>Ubah data roll</b>: Qty (satuan), Lot, Grade, Rak, Catatan roll, Alasan perubahan (wajib).</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-erp">ERP</span>Formulir Ubah data roll</td>
+        <td>Ubah <b>hanya</b> yang salah. Lot: tulis persis seperti di kain. Rak: pilih rak tujuan (untuk pindah rak). Isi <span class="fld">Alasan perubahan (wajib)</span>, mis. "salah ukur saat terima". Tekan <span class="btn p">Periksa perubahan</span>.</td>
+        <td>Daftar <b>sebelum → sesudah</b> untuk setiap isian yang berubah.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-erp">ERP</span>Layar periksa</td>
+        <td>Salah? <span class="btn">Ubah lagi</span>. Benar? <span class="btn p">Simpan perubahan</span>.</td>
+        <td>"Data roll tersimpan <b>KOR-…</b>". Bila qty/lot/grade berubah: lencana <span class="bad">Label perlu dicetak ulang</span>.</td></tr>
+      <tr class="stop"><td class="no">8</td><td><span class="where w-erp">ERP</span>Bila muncul "Data roll sudah berubah"</td>
+        <td>Orang/proses lain baru mengubah roll ini. Baca data terbaru yang tampil, lalu ulangi langkah 6–7.</td>
+        <td>Tersimpan dengan data terbaru.</td></tr>
+      <tr><td class="no">9</td><td><span class="where w-erp">ERP</span>Hasil simpan</td>
+        <td>Label perlu dicetak ulang? Pastikan printer Siap, lalu tekan <span class="btn">Cetak ulang label</span>.</td>
+        <td>"Job cetak <b>PJ…</b> dibuat — label baru menunggu di printer gudang." Ditolak "Printer … belum siap": siapkan printer, ulangi.</td></tr>
+      <tr class="stop"><td class="no">10</td><td><span class="where w-prn">PRINTER</span><span class="where w-fis">GUDANG</span>Roll</td>
+        <td>Ambil label baru. <b>Cabut label lama</b>, tempel label baru.</td>
+        <td>Roll hanya punya label baru.</td></tr>
+      <tr><td class="no">11</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Cek label cetak</span></td>
+        <td>Pilih <b>PJ…</b> → <span class="btn p">Mulai sesi</span> → pindai roll → <span class="btn p">Kirim N roll baru</span> → <span class="btn p">Selesaikan dokumen</span>.</td>
+        <td><span class="ok">Selesai — BERSIH</span>.</td></tr>
+      <tr class="cek"><td class="no">12</td><td><span class="where w-erp">ERP</span>Formulir hasil</td>
+        <td>Tekan <span class="btn p">Selesai</span>.</td>
+        <td>Kartu roll menunjukkan data baru; tab <b>Riwayat</b> memuat koreksi KOR-… dengan alasannya.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== ALUR 5B ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 5B · Koreksi data roll · C5</div><h2>Data roll salah atau pindah rak → C5 Info roll › Ubah data → simpan → cetak ulang label</h2></div>
+    <div class="right">C5 harus <b>tersambung ke ERP</b> (Ubah data tidak bisa offline). Pindah rak dikerjakan di sini: ubah isian Rak saja.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Info roll</span></td>
+        <td>Ketuk ubin <b>Info roll</b>.</td><td>Layar <b>Info roll</b> · "Roll mana?".</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-c5">C5</span>Layar Info roll</td>
+        <td>Dekatkan C5 ke label roll dan tahan tombol picu, lalu lepas. Cara lain: ketik <span class="fld">Nomor roll</span> lalu ketuk ikon cari, atau ketuk ikon barcode untuk memindai label.</td>
+        <td>Kartu roll: nomor roll, sisa panjang, Grade, Tempat, Pemilik; tab <b>Riwayat</b> | <b>Dokumen</b>. Tombol <span class="btn">Ubah data</span>, <span class="btn">Cetak ulang label</span>.</td></tr>
+      <tr class="stop"><td class="no">3</td><td><span class="where w-c5">C5</span>Bila "Terbaca N roll dengan sinyal mirip"</td>
+        <td>Dekatkan alat ke <b>satu</b> roll saja, jauhkan roll lain, ulangi langkah 2.</td>
+        <td>Nomor roll di layar sama dengan nomor di label roll yang Anda pegang.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-c5">C5</span>Kaki layar</td>
+        <td>Tekan <span class="btn">Ubah data</span>.</td>
+        <td>Layar <b>Ubah data roll</b> · "perlu sinyal ke ERP"; baris "Sekarang: Lot … · Grade …".</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-c5">C5</span>Kartu <b>Data baru</b></td>
+        <td>Ubah hanya yang salah: <span class="fld">Qty sekarang</span> (panjang hasil ukur), <span class="fld">Lot</span> (persis seperti di kain), <span class="fld">Grade</span>,
+          <span class="fld">Rak</span> (ketik kode rak atau ketuk ikon untuk memindai label rak), <span class="fld">Catatan</span>. Isi <span class="fld">Alasan perubahan</span> (wajib, minimal 5 huruf).</td>
+        <td>Isian terisi; tidak ada pesan galat merah.</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-c5">C5</span>Kaki layar</td>
+        <td>Tekan <span class="btn p">Periksa &amp; simpan</span>. Baca daftar "Qty: … → …", "Lot: … → …", lalu tekan <span class="btn p">Simpan</span>.</td>
+        <td>"Data roll … tersimpan (KOR-…)".</td></tr>
+      <tr class="stop"><td class="no">7</td><td><span class="where w-c5">C5</span>Bila ditolak</td>
+        <td>"Roll ini sedang diubah staf lain" → tunggu, tekan Simpan lagi. "Data roll sudah berubah" → periksa data terbaru, isi ulang. "sedang dipegang dokumen" → lapor admin.</td>
+        <td>—</td></tr>
+      <tr><td class="no">8</td><td><span class="where w-c5">C5</span>Tawaran cetak ulang</td>
+        <td>Qty, lot, atau grade berubah? Jendela "Cetak ulang label?" muncul. Tekan <span class="btn p">Cetak ulang</span>. Hanya rak yang berubah: label tidak perlu dicetak ulang.</td>
+        <td>"Label roll … dikirim ke printer (PJ…). Label baru dengan tag (EPC) baru dicetak — cabut label lama dari roll, lalu tempel label baru."</td></tr>
+      <tr class="stop"><td class="no">9</td><td><span class="where w-c5">C5</span>Bila "Printer belum siap"</td>
+        <td>Siapkan printer/penghubung printer (Persiapan harian), lalu dari Info roll tekan <span class="btn">Cetak ulang label</span> lagi.</td>
+        <td>Label terkirim ke printer.</td></tr>
+      <tr><td class="no">10</td><td><span class="where w-prn">PRINTER</span><span class="where w-fis">GUDANG</span>Roll</td>
+        <td>Ambil label baru, <b>cabut label lama</b>, tempel label baru.</td><td>Roll hanya punya label baru.</td></tr>
+      <tr class="cek"><td class="no">11</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Cek label cetak</span></td>
+        <td>Pilih <b>PJ…</b> → <span class="btn p">Mulai sesi</span> → pindai roll → <span class="btn p">Kirim N roll baru</span> → <span class="btn p">Selesaikan dokumen</span>.
+          Lalu buka lagi <b>Info roll</b> untuk roll itu.</td>
+        <td><span class="ok">Selesai — BERSIH</span>. Info roll tidak lagi menampilkan "Label perlu dicetak ulang".</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== ALUR 5C ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 5C · Ganti grade</div><h2>Grade roll berubah → roll pindah ke varian grade itu → label wajib dicetak ulang</h2></div>
+    <div class="right">Grade adalah bagian dari kode: setiap kode berakhiran grade (-A, -B dan seterusnya; kode lama tanpa akhiran = A), dengan harga berbeda. Mengubah grade = roll pindah kode.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-fis">GUDANG</span>Roll</td>
+        <td>Pastikan grade baru sudah diputuskan (oleh yang berwenang). Roll harus ada di gudang dan tidak sedang dipakai dokumen lain.</td>
+        <td>Grade baru jelas, mis. A → B.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-erp">ERP</span>Kanan atas</td><td>Pilih PT pemilik roll.</td><td>PT tampil.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-erp">ERP</span><span class="nav">… › Stok, Transfer &amp; Opname › Stok</span> › <span class="btn">Roll</span> › tampilan Daftar</td>
+        <td>Cari nomor roll, tekan <span class="btn">Jejak</span>.</td>
+        <td>Pop-up <b>Jejak Barang</b>. Kode di kartu roll masih kode lama, mis. <span class="code">CT-WV26000004-L-GST-009-A</span>.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Pop-up Jejak Barang</td>
+        <td>Tekan <span class="btn">Ubah data</span>. Pilih <span class="fld">Grade</span> baru. Isi <span class="fld">Alasan perubahan (wajib)</span>, mis. "turun grade hasil cek cacat". Tekan <span class="btn p">Periksa perubahan</span>.</td>
+        <td>"Grade: A → B".</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-erp">ERP</span>Layar periksa</td>
+        <td>Tekan <span class="btn p">Simpan perubahan</span>.</td>
+        <td>"Data roll tersimpan KOR-…" dan kalimat: "<i>Roll … pindah ke varian CT-WV26000004-L-GST-009-B (grade B)</i>", lalu "<i>Label perlu dicetak ulang dengan kode baru.</i>"</td></tr>
+      <tr class="stop"><td class="no">6</td><td><span class="where w-erp">ERP</span>Bila tertulis "varian baru dibuat, periksa harga jualnya"</td>
+        <td>Varian grade itu belum pernah ada dan baru dibuat sistem. <b>Beri tahu admin/pemilik</b> kode varian baru supaya harga jualnya diisi.</td>
+        <td>Admin menerima kode varian baru.</td></tr>
+      <tr class="stop"><td class="no">7</td><td><span class="where w-erp">ERP</span>Bila ditolak</td>
+        <td>"Varian … (grade …) nonaktif — aktifkan dulu di Data SKU…" → lapor admin. "sedang dipegang dokumen" → lapor admin untuk melepas dokumennya.</td>
+        <td>Grade tidak berubah sampai masalah dibereskan.</td></tr>
+      <tr><td class="no">8</td><td><span class="where w-erp">ERP</span>Hasil simpan</td>
+        <td>Pastikan printer Siap, lalu tekan <span class="btn">Cetak ulang label</span>.</td>
+        <td>"Job cetak PJ… dibuat — label baru menunggu di printer gudang."</td></tr>
+      <tr class="stop"><td class="no">9</td><td><span class="where w-prn">PRINTER</span><span class="where w-fis">GUDANG</span>Roll</td>
+        <td>Ambil label baru. Periksa kodenya berakhiran grade baru (mis. <span class="code">-009-B</span>). <b>Cabut label lama</b>, tempel label baru.</td>
+        <td>Label di roll mencetak kode varian baru.</td></tr>
+      <tr><td class="no">10</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Cek label cetak</span></td>
+        <td>Pilih <b>PJ…</b> → <span class="btn p">Mulai sesi</span> → pindai roll → <span class="btn p">Kirim N roll baru</span> → <span class="btn p">Selesaikan dokumen</span>.</td>
+        <td><span class="ok">Selesai — BERSIH</span>.</td></tr>
+      <tr class="cek"><td class="no">11</td><td><span class="where w-erp">ERP</span>Laporan Mutasi (opsional)</td>
+        <td>Di <b>Stok › Mutasi</b>, roll tercatat keluar dari varian lama dan masuk ke varian baru (kolom <b>Ganti varian</b>). Stok gudang total tetap.</td>
+        <td>Saldo varian lama berkurang 1 roll, varian baru bertambah 1 roll.</td></tr>
+    </tbody>
+  </table>
+  <p class="nb">Dari C5: <span class="nav">Info roll › Ubah data</span> → isian <b>Grade</b> → <span class="btn p">Periksa &amp; simpan</span> → <span class="btn p">Simpan</span> → tawaran <span class="btn p">Cetak ulang</span>. Sisanya sama dengan langkah 6–10.</p>
+</div>
+
+<!-- ============================== ALUR 6A ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 6A · Label ragu yang ternyata jadi</div><h2>Label "Tidak pasti" → labelnya ketemu → dibaca C5 Cek label cetak → dinyatakan sukses</h2></div>
+    <div class="right">"Tidak pasti" = printer tidak sempat melapor apakah label itu jadi (mis. laptop/printer mati di tengah cetak). Sistem <b>tidak</b> mencetak ulang sendiri.
+      Label tidak ketemu atau rusak: Alur 6B.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › RFID › Tag RFID › Antrean Printer</span></td>
+        <td>Lihat kartu <b>Perlu tindak lanjut (N)</b>. Catat nomor roll dan nomor tugas cetak (kolom Job).</td>
+        <td>Baris per label: Roll, Job (PJ…), Alasan (mis. <b>Hasil tidak pasti</b>, <b>Klaim printer habis saat mencetak</b>, <b>Hasil bertentangan</b>), Cetak · chip.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-fis">GUDANG</span>Printer &amp; roll</td>
+        <td>Cari label fisik untuk roll itu: di printer, di tumpukan label, atau sudah tertempel di roll.</td>
+        <td>Label <b>ketemu</b> dan tidak rusak.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-fis">GUDANG</span>Roll</td>
+        <td>Label belum tertempel? Cocokkan nomor roll di label dengan roll, lalu tempel.</td>
+        <td>Label menempel di roll yang benar.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Cek label cetak</span></td>
+        <td>Pilih tugas <b>PJ…</b> yang sama. Keterangan di daftar menulis "N label · M perlu diperiksa".</td>
+        <td>Layar pindai tugas itu.</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-c5">C5</span>Layar pindai</td>
+        <td><span class="btn p">Mulai sesi</span> → tahan picu di dekat roll → <span class="btn p">Kirim N roll baru</span> → <span class="btn p">Selesaikan dokumen</span> → <span class="btn">Selesaikan</span>.</td>
+        <td>Hasil tercatat di ERP. Label ragu yang terbaca dicatat sebagai bukti; statusnya belum berubah sendiri.</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-erp">ERP</span>Antrean Printer › Perlu tindak lanjut</td>
+        <td>Tekan <span class="btn">Job</span> di baris label itu.</td>
+        <td>Rincian job: di baris label tertulis "<b>Terbaca C5 saat diperiksa</b>". Bila tidak tertulis, ulangi langkah 4–5 lebih dekat ke label.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-erp">ERP</span>Perlu tindak lanjut · baris label</td>
+        <td>Tekan <span class="btn">Tinjau</span>.</td>
+        <td>Pop-up <b>Tinjau label …</b> dengan isian Keputusan, Bukti, Rujukan bukti, Catatan alasan.</td></tr>
+      <tr><td class="no">8</td><td><span class="where w-erp">ERP</span>Pop-up Tinjau label</td>
+        <td><span class="fld">Keputusan</span>: <b>Tercetak &amp; chip terbaca (sukses)</b>. <span class="fld">Bukti</span>: <b>Pindai C72 / reader (EPC terbaca)</b>.
+          Isi <span class="fld">Catatan alasan</span>, mis. "label ketemu di printer, terbaca C5".</td>
+        <td>Isian terisi.</td></tr>
+      <tr class="cek"><td class="no">9</td><td><span class="where w-erp">ERP</span>Kaki pop-up</td>
+        <td>Tekan <span class="btn p">Simpan keputusan</span>.</td>
+        <td>Baris hilang dari <b>Perlu tindak lanjut</b>. Label tetap dipakai.</td></tr>
+    </tbody>
+  </table>
+  <div class="box a"><b class="t">Catatan</b>
+    Tombol <span class="btn">Tinjau</span> hanya tampil untuk akun yang berizin menyetujui gudang (akun Admin Gudang bawaan berizin). Bila tidak tampil, serahkan ke admin.
+    Keputusan sukses <b>wajib</b> dengan bukti baca C5; nomor EPC yang diketik tidak dihitung.</div>
+</div>
+
+<!-- ============================== ALUR 6B ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 6B · Label ragu atau gagal yang tidak bisa dipakai</div><h2>Label "Tidak pasti"/"Gagal" → hilang, rusak, atau tidak terbaca → cetak ulang dengan EPC baru</h2></div>
+    <div class="right">Untuk label di <b>Perlu tindak lanjut</b> yang tidak bisa dipakai. Label di roll yang rusak/hilang belakangan (sesudah sukses): Alur 6C.</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › RFID › Tag RFID › Antrean Printer</span></td>
+        <td>Lihat kartu <b>Perlu tindak lanjut (N)</b>. Catat nomor roll dan nomor tugas cetak (kolom Job).</td>
+        <td>Baris per label: Roll, Job (PJ…), Alasan (mis. <b>Hasil tidak pasti</b>, <b>Gagal — perlu tindak lanjut</b>), Cetak · chip.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-fis">GUDANG</span>Printer &amp; roll</td>
+        <td>Cari label fisik untuk roll itu: di printer, di tumpukan label, atau di roll.</td>
+        <td>Label <b>tidak ketemu</b>, rusak, atau sudah dicoba dibaca C5 tetapi tidak terbaca.</td></tr>
+      <tr class="stop"><td class="no">3</td><td><span class="where w-fis">GUDANG</span>Label lama (bila ada)</td>
+        <td>Label fisiknya ada tetapi rusak/tidak terbaca: <b>jangan ditempel</b>, sisihkan untuk dimusnahkan.</td>
+        <td>Tidak ada label rusak yang tertempel di roll.</td></tr>
+      <tr class="stop"><td class="no">4</td><td><span class="where w-erp">ERP</span>Antrean Printer (cek dulu)</td>
+        <td>Lihat kartu <b>Kesehatan printer &amp; connector</b>: harus <b>Connector aktif</b> dan printer <b>Siap</b>.</td>
+        <td>Kartu hijau. Bila tidak: Persiapan harian langkah 1–3.</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-erp">ERP</span>Perlu tindak lanjut · baris label</td>
+        <td>Tekan <span class="btn">Tinjau</span>.</td>
+        <td>Pop-up <b>Tinjau label …</b>. Bila tertulis "Chip SUDAH tertulis walau cetak gagal — musnahkan label fisiknya…", musnahkan label fisik itu.</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-erp">ERP</span>Pop-up Tinjau label</td>
+        <td><span class="fld">Keputusan</span>: <b>Cetak ulang dengan EPC baru</b>. Isi <span class="fld">Catatan alasan</span>, mis. "label tidak ketemu di printer". Tekan <span class="btn p">Simpan keputusan</span>.</td>
+        <td>Baris hilang dari Perlu tindak lanjut; tugas cetak baru (<b>PJ…</b>) dibuat untuk roll itu. Bila tertulis "job cetak ulang gagal dibuat": siapkan printer, lalu cetak ulang lewat Alur 6C.</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-prn">PRINTER</span>Printer</td>
+        <td>Tunggu label baru keluar. Periksa nomor roll dan kode di label.</td>
+        <td>Label baru tercetak.</td></tr>
+      <tr class="stop"><td class="no">8</td><td><span class="where w-fis">GUDANG</span>Roll</td>
+        <td>Roll sudah berlabel lama? <b>Cabut label lama</b>. Tempel label baru.</td>
+        <td>Roll hanya punya label baru.</td></tr>
+      <tr class="cek"><td class="no">9</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Cek label cetak</span></td>
+        <td>Pilih tugas <b>PJ…</b> yang <b>baru</b> → <span class="btn p">Mulai sesi</span> → pindai roll → <span class="btn p">Kirim N roll baru</span> → <span class="btn p">Selesaikan dokumen</span>.</td>
+        <td><span class="ok">Selesai — BERSIH</span>.</td></tr>
+    </tbody>
+  </table>
+  <div class="box a"><b class="t">Catatan</b>
+    Untuk alasan <b>Gagal — perlu tindak lanjut</b> pilihannya hanya <b>Cetak ulang dengan EPC baru</b> atau <b>Tutup tanpa cetak ulang</b>. Pakai "Tutup tanpa cetak ulang" hanya bila admin
+    memintanya. Job yang bermasalah juga tampil di <span class="nav">Antrean Printer › Antrean job cetak</span> dengan saringan <b>Perlu ditinjau</b>.</div>
+</div>
+
+<!-- ============================== ALUR 6C ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 6C · Label di roll rusak atau hilang</div><h2>Label di roll rusak/hilang → C5 Info roll › Cetak ulang label → cabut lama, tempel baru → cek</h2></div>
+    <div class="right">Untuk roll yang <b>sudah punya tag</b>. Roll yang belum pernah berlabel dicetak dari <span class="nav">Tag RFID › Cetak &amp; Verifikasi</span> (catatan di bawah).</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr class="stop"><td class="no">1</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › RFID › Tag RFID › Antrean Printer</span></td>
+        <td>Pastikan <b>Connector aktif</b> dan printer <b>Siap</b>. Cetak ulang ditolak bila printer belum siap.</td>
+        <td>Kartu Kesehatan printer &amp; connector hijau.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-fis">GUDANG</span>Roll</td>
+        <td>Catat nomor roll (dari label lama yang masih terbaca, catatan, atau rak).</td><td>Nomor roll diketahui.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Info roll</span></td>
+        <td>Tahan picu di dekat roll; bila tag tidak terbaca, ketik <span class="fld">Nomor roll</span> lalu ketuk ikon cari.</td>
+        <td>Kartu roll yang benar (nomor roll sama).</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-c5">C5</span>Kaki layar</td>
+        <td>Tekan <span class="btn">Cetak ulang label</span>. Baca jendela "Cetak ulang label?", tekan <span class="btn p">Cetak ulang</span>.</td>
+        <td>"Label roll … dikirim ke printer (PJ…). Label baru dengan tag (EPC) baru dicetak — cabut label lama dari roll, lalu tempel label baru."</td></tr>
+      <tr class="stop"><td class="no">5</td><td><span class="where w-c5">C5</span>Bila ditolak</td>
+        <td>"Printer … belum siap (status: …). Tag lama TIDAK diganti — siapkan printer lalu ulangi." → perbaiki printer/penghubung printer, ulangi langkah 4.
+          "Roll belum punya tag RFID aktif" → lihat catatan di bawah.</td>
+        <td>—</td></tr>
+      <tr><td class="no">6</td><td><span class="where w-prn">PRINTER</span>Printer</td>
+        <td>Tunggu label keluar. Periksa nomor roll dan kode di label.</td><td>Label baru tercetak.</td></tr>
+      <tr class="stop"><td class="no">7</td><td><span class="where w-fis">GUDANG</span>Roll</td>
+        <td><b>Cabut label lama</b> sampai bersih (tag lama sudah tidak berlaku), tempel label baru.</td>
+        <td>Roll hanya punya satu label.</td></tr>
+      <tr class="cek"><td class="no">8</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Cek label cetak</span></td>
+        <td>Pilih <b>PJ…</b> → <span class="btn p">Mulai sesi</span> → pindai roll → <span class="btn p">Kirim N roll baru</span> → <span class="btn p">Selesaikan dokumen</span>.</td>
+        <td><span class="ok">Selesai — BERSIH</span>.</td></tr>
+    </tbody>
+  </table>
+  <div class="grid2">
+    <div class="box"><b class="t">Cara lain dari ERP (pengganti langkah 3–4)</b>
+      <span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Stok</span> › <span class="btn">Roll</span> › tampilan Daftar › cari nomor roll ›
+      <span class="btn">Jejak</span> › <span class="btn">Cetak ulang label</span> → "Job cetak PJ… dibuat — label baru menunggu di printer gudang." Langkah lain sama.</div>
+    <div class="box"><b class="t">Roll yang belum pernah berlabel / bertanda "kode berubah"</b>
+      <span class="nav">Gudang &amp; Logistik › RFID › Tag RFID › Cetak &amp; Verifikasi</span> → kartu <b>Roll Siap Cetak Tag</b> → centang roll →
+      <span class="btn p">Cetak label RFID (N)</span>. Lalu tempel dan cek seperti langkah 6–8.</div>
+  </div>
+  <div class="box"><b class="t">Label tertempel di roll yang salah</b>
+    Jangan memindahkan stiker. Lapor admin: label diganti lewat <span class="nav">Tag RFID › Ganti Tag (EPC baru)</span> dengan alasan "Tertempel di roll yang salah"
+    (perlu izin persetujuan gudang).</div>
+</div>
+
+<!-- ============================== ALUR 7 ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 7 · Cek stok</div><h2>Cek stok &amp; mutasi: saldo, Kartu Stok, Laporan Mutasi, Info roll, Cari roll</h2></div>
+    <div class="right">Dipakai untuk menjawab "stok berapa", "roll ini di mana", dan "dokumen apa yang mengubah stok".</div></div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-erp">ERP</span>Kanan atas</td><td>Pilih PT (atau Semua PT untuk <b>melihat</b> saja).</td><td>PT tampil.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-erp">ERP</span><span class="nav">Gudang &amp; Logistik › Operasi Gudang › Stok, Transfer &amp; Opname › Stok</span> › tombol <span class="btn">Stok</span></td>
+        <td>Saring gudang di kotak "Semua gudang"; ketik produk/kode/lot di kotak cari.</td>
+        <td>Tabel saldo per produk × gudang.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-erp">ERP</span>Baris saldo</td>
+        <td>Klik baris produk.</td>
+        <td>Panel <b>Kartu stok</b>: saldo awal, baris masuk/keluar per dokumen, saldo akhir, Tersedia. Klik lagi untuk menutup.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>… › Stok › tombol <span class="btn">Mutasi</span></td>
+        <td>Isi <span class="fld">Dari tanggal</span>, <span class="fld">Sampai tanggal</span>; saring <b>Semua produk</b>, <b>Lot</b> (boleh tulisan lot kain, mis. "LOT 9"), <b>Semua arah</b>, <b>Semua jenis mutasi</b>; pilih <b>Ringkasan per produk / gudang / lot</b>.</td>
+        <td>Ringkasan: Saldo awal, Masuk, Keluar, Pindah, Ganti varian, Saldo akhir, Dalam perjalanan, Selisih buku. Di bawahnya <b>Rincian mutasi</b>.</td></tr>
+      <tr><td class="no">5</td><td><span class="where w-erp">ERP</span>Ringkasan / rincian mutasi</td>
+        <td>Tekan <span class="btn">Kartu stok</span> di baris ringkasan, atau klik nomor dokumen (BMM-…, BKL-…, KOR-…) di rincian.</td>
+        <td>Kartu stok atau dokumen asal terbuka.</td></tr>
+      <tr class="stop"><td class="no">6</td><td><span class="where w-erp">ERP</span>Kolom <b>Selisih buku</b> / pita peringatan</td>
+        <td>Selisih buku bukan 0 (ada tanda segitiga) atau ada pita peringatan di atas laporan? Jangan mengoreksi sendiri. Foto layar, <b>lapor admin</b>.</td>
+        <td>—</td></tr>
+      <tr><td class="no">7</td><td><span class="where w-erp">ERP</span>Unduh</td>
+        <td>Perlu dikirim ke atasan? Tekan <span class="btn">Unduh ringkasan (Excel)</span>.</td><td>Berkas Excel terunduh.</td></tr>
+      <tr><td class="no">8</td><td><span class="where w-erp">ERP</span>… › Stok › <span class="btn">Roll</span> › Daftar › <span class="btn">Jejak</span></td>
+        <td>Untuk satu roll: buka <b>Jejak Barang</b>.</td>
+        <td>Kartu roll + tab <b>Riwayat</b> (semua kejadian) dan <b>Dokumen</b> (BMM/BKL/KOR yang terkait).</td></tr>
+      <tr><td class="no">9</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Info roll</span></td>
+        <td>Tahan picu di dekat roll.</td>
+        <td>Data, Riwayat, dan Dokumen roll yang sama dengan Jejak Barang di ERP.</td></tr>
+      <tr><td class="no">10</td><td><span class="where w-c5">C5</span>Tab bawah <span class="nav">Cari roll</span></td>
+        <td>Ketik <span class="fld">Nomor roll atau kode tag</span>, tekan <span class="btn p">Mulai cari</span>, tahan picu dan putar C5 pelan-pelan mengikuti titik di radar.</td>
+        <td>Bunyi makin cepat = makin dekat. Rak roll tampil bila tercatat. Ketemu: <span class="btn">Sudah ketemu, kembali</span>.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================== 8. GERBANG ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Bagian 8 · Gerbang RFID</div><h2>Catatan gerbang RFID untuk barang keluar manual (BKL)</h2></div>
+    <div class="right">Berlaku di gedung yang gerbang RFID-nya aktif. Gedung tanpa gerbang: cukup ikuti Alur 3/4.</div></div>
+  <div class="grid2">
+    <div>
+      <div class="box r"><b class="t">Risiko yang belum ditutup</b>
+        Gerbang keluar RFID <b>belum mengenali dokumen BKL</b> sebagai dokumen keluar. Roll BKL dengan tujuan ke pihak luar
+        (Dijual di luar sistem, Sampel ke pelanggan, Lainnya) berstatus <b>Terkirim</b> tetapi <b>tag-nya tetap aktif</b>. Saat lewat
+        gerbang keluar, gerbang menilainya sebagai roll keluar tanpa dokumen pengiriman yang dikenal, sehingga <b>alarm bisa berbunyi</b>.
+        Keputusan perubahan logika gerbang untuk BKL masih menunggu pemilik.</div>
+      <div class="box"><b class="t">Status roll sesudah BKL</b>
+        <ul>
+          <li>Dijual di luar sistem · Sampel ke pelanggan · Lainnya → <b>Terkirim</b> (tag tetap aktif).</li>
+          <li>Pemakaian internal · Rusak/dibuang → <b>Habis Terpakai</b> (tag dipensiunkan).</li>
+        </ul>
+        Rincian BKL selalu menampilkan catatan: "Gate keluar RFID belum mengenali dokumen ini — bila gate aktif, lapor ke admin."</div>
+    </div>
+    <div>
+      <table class="steps">
+        <colgroup><col class="c-no"><col style="width:28%"><col></colgroup>
+        <thead><tr><th>No</th><th>Kapan</th><th>Yang dilakukan staf</th></tr></thead>
+        <tbody>
+          <tr><td class="no">1</td><td>Sebelum barang dibawa ke gerbang</td><td>BKL harus <b>sudah diposting</b> (bukan draf). Siapkan nomor BKL dan surat jalan.</td></tr>
+          <tr><td class="no">2</td><td>Sebelum lewat</td><td>Beri tahu <b>petugas gerbang / admin</b> nomor BKL dan jumlah roll yang akan lewat.</td></tr>
+          <tr><td class="no">3</td><td>Saat lewat</td><td>Lewatkan <b>hanya</b> roll yang ada di BKL itu. Roll lain jangan ikut dalam satu angkutan.</td></tr>
+          <tr class="stop"><td class="no">4</td><td>Bila alarm berbunyi</td><td>Berhenti. Jangan mematikan atau menutupi alarm sendiri. Tunjukkan nomor BKL dan surat jalan kepada petugas/admin.</td></tr>
+          <tr><td class="no">5</td><td>Sesudah alarm</td><td>Admin memeriksa kejadian di <span class="nav">Gudang &amp; Logistik › RFID › Monitor Gerbang › Antrean periksa</span> (tombol <span class="btn">Periksa</span>) dan mencatat bahwa roll itu milik BKL.</td></tr>
+          <tr class="stop"><td class="no">6</td><td>Bila ada roll yang tidak ada di BKL</td><td>Kembalikan roll itu ke gudang. Jangan menambahkannya diam-diam; buat BKL baru bila memang keluar.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== ALUR 9 ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Alur 9 · Stok lama di rak</div><h2>Stok yang sudah ada di rak → Pendaftaran awal (bukan BMM)</h2></div>
+    <div class="right">Dikerjakan <b>atas arahan admin</b>. Sesi pendaftaran dibuat admin di ERP; staf mengisi di lapangan dengan C5 <b>Daftar Awal</b>.</div></div>
+  <div class="box r"><b class="t">Kenapa bukan BMM</b>
+    Barang Masuk Manual menambah stok sebagai barang yang baru datang. Bila roll yang sudah lama ada di rak dicatat lewat BMM, roll itu
+    tercatat dua kali. Stok rak dicatat lewat <b>Pendaftaran awal gedung</b>: roll dan tag lahir bersamaan dari fisik per rak.</div>
+  <table class="steps">
+    <colgroup><col class="c-no"><col class="c-di"><col class="c-do"><col></colgroup>
+    <thead><tr><th>No</th><th>Di mana</th><th>Yang dilakukan / diisi</th><th>Yang harus terlihat sesudahnya</th></tr></thead>
+    <tbody>
+      <tr><td class="no">1</td><td><span class="where w-erp">ERP</span>Admin · <span class="nav">… › Stok, Transfer &amp; Opname › Stock Opname</span> › metode <b>Pendaftaran awal gedung (RFID)</b></td>
+        <td>Admin membuat sesi pendaftaran untuk gedung dan rak yang akan didaftarkan.</td>
+        <td>Sesi <b>REG-…</b> terbuka.</td></tr>
+      <tr><td class="no">2</td><td><span class="where w-c5">C5</span><span class="nav">Beranda › Tugas Saya › Daftar Awal</span></td>
+        <td>Pilih sesi REG-… yang diberikan admin. Baca kartu cara pakai, tekan <b>Mengerti</b>.</td>
+        <td>Layar pendaftaran sesi itu.</td></tr>
+      <tr><td class="no">3</td><td><span class="where w-c5">C5</span>Layar Daftar Awal</td>
+        <td>Ikuti tiga langkah di kartu cara pakai: <b>1.</b> pilih rak, lalu produk; <b>2.</b> isi panjang &amp; kualitas; <b>3.</b> tulis/baca tag lalu simpan. Roll berikutnya mulai lagi dari panjang.</td>
+        <td>Setiap roll tersimpan dan tag terpasang.</td></tr>
+      <tr><td class="no">4</td><td><span class="where w-erp">ERP</span>Admin · rincian sesi</td>
+        <td>Admin memeriksa progres per rak dan rekonsiliasi per produk, lalu menyetujui.</td>
+        <td>Roll tampil di stok.</td></tr>
+    </tbody>
+  </table>
+  <p class="nb">Isi layar Daftar Awal di C5 tidak dirinci di panduan ini. Ikuti arahan admin saat sesi pendaftaran dibuka.</p>
+</div>
+
+<!-- ============================== 10. MASALAH UMUM ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Bagian 10 · Masalah umum</div><h2>Masalah umum &amp; penanganannya</h2></div>
+    <div class="right">Cari tulisan yang muncul di layar pada kolom kedua. Kolom terakhir = kapan harus memanggil admin.</div></div>
+  <table class="grid">
+    <colgroup><col style="width:17%"><col style="width:30%"><col style="width:36%"><col style="width:17%"></colgroup>
+    <thead><tr><th>Masalah</th><th>Tanda di layar</th><th>Yang dilakukan</th><th>Panggil admin bila</th></tr></thead>
+    <tbody>
+      <tr><td><b>Tab BMM/BKL tidak ada</b></td><td>Di Stok, Transfer &amp; Opname tidak ada tab Barang Masuk Manual / Barang Keluar Manual.</td>
+        <td>Pilih <b>satu PT</b> di kanan atas (bukan Semua PT), tunggu layar dimuat ulang.</td><td>Tetap tidak muncul (mode adaptasi PT mati atau izin kurang).</td></tr>
+      <tr><td><b>Tombol buat terkunci</b></td><td>Tombol abu-abu + "Pilih satu PT dulu".</td><td>Pilih PT di kanan atas.</td><td>—</td></tr>
+      <tr><td><b>Produk tidak ada di BMM</b></td><td>Daftar <b>Produk</b> tidak memuat kain yang datang.</td>
+        <td>Jangan memilih produk lain yang "mirip". Hentikan BMM (simpan draf untuk baris lain bila perlu).</td><td>Selalu: admin membuat produk/varian baru (kode baru).</td></tr>
+      <tr><td><b>Label tidak keluar</b></td><td>Antrean Printer: <b>Connector tidak aktif</b>; tugas tetap "Antre Cetak".</td>
+        <td>Periksa laptop penghubung: menyala, <b>VPN mati</b>, program berjalan (Persiapan harian 2–3). Label lanjut tercetak sendiri sesudah aktif.</td><td>Connector tetap tidak aktif 10 menit.</td></tr>
+      <tr><td><b>Printer bermasalah</b></td><td>"Kertas habis", "Ribbon habis", "Kepala printer terbuka", "Jeda", "Printer tidak terjangkau".</td>
+        <td>Pasang gulungan/ribbon, tutup kepala, nyalakan printer, periksa kabel jaringan. Cetak lanjut sendiri.</td><td>"Galat RFID" / "Galat printer", atau label VOID berulang.</td></tr>
+      <tr><td><b>Cetak ulang ditolak</b></td><td>"Printer … belum siap (status: …). Tag lama TIDAK diganti — siapkan printer lalu ulangi."</td>
+        <td>Tag lama masih berlaku. Siapkan printer, lalu ulangi cetak ulang.</td><td>Printer sudah Siap tetapi tetap ditolak.</td></tr>
+      <tr><td><b>Roll dipegang dokumen</b></td><td>"Roll … sedang dipegang dokumen — lepas dulu dari …" / "sedang dalam perpindahan" / "berstatus … — hanya roll yang ada di gudang…".</td>
+        <td>Jangan memaksa. Catat nomor roll dan nomor dokumen yang disebut.</td><td>Selalu (dokumen harus dilepas/diselesaikan oleh yang berwenang).</td></tr>
+      <tr><td><b>Data roll sudah berubah</b></td><td>"Data roll sudah berubah (oleh orang lain atau proses lain) — periksa data terbaru lalu ulangi."</td>
+        <td>Baca data terbaru yang tampil, isi ulang perubahan, simpan lagi.</td><td>Terjadi berulang pada roll yang sama.</td></tr>
+      <tr><td><b>Roll sedang diubah</b></td><td>"Roll ini sedang diubah staf lain — tunggu sebentar…"</td><td>Tunggu 1–2 menit, muat ulang, periksa datanya.</td><td>—</td></tr>
+      <tr><td><b>BKL roll tidak tersedia</b></td><td>"N roll tidak tersedia — buka Ubah lalu hapus roll itu…"; tombol Posting mati.</td>
+        <td>Tekan <span class="btn">Ubah</span>, hapus roll itu, simpan draf, posting.</td><td>Roll itu ternyata ada fisik di tumpukan.</td></tr>
+      <tr><td><b>Posting ditolak (dua orang)</b></td><td>"Barang keluar manual harus diputuskan orang lain: Anda yang mengajukannya…"</td><td>Minta rekan lain yang berizin memosting (Alur 3B/4C).</td><td>Tidak ada orang kedua yang berizin.</td></tr>
+      <tr><td><b>Keterangan wajib</b></td><td>"Keterangan wajib diisi untuk tujuan …" / C5: "Tujuan … wajib diberi keterangan".</td><td>Isi Keterangan (alasan, nomor nota, penerima).</td><td>—</td></tr>
+    </tbody>
+  </table>
+</div>
+<div class="sec">
+  <div class="head"><div><div class="kicker">Bagian 10 · Masalah umum (lanjutan)</div><h2>Masalah posting, C5, dan impor</h2></div>
+    <div class="right">Kalau ragu, berhenti dulu. Data yang belum diposting masih bisa diperbaiki.</div></div>
+  <table class="grid">
+    <colgroup><col style="width:17%"><col style="width:30%"><col style="width:36%"><col style="width:17%"></colgroup>
+    <thead><tr><th>Masalah</th><th>Tanda di layar</th><th>Yang dilakukan</th><th>Panggil admin bila</th></tr></thead>
+    <tbody>
+      <tr><td><b>Posting macet</b></td><td>Status "Sedang diposting"; "Posting sedang berjalan (aktivitas terakhir …)".</td>
+        <td>Tunggu <b>10 menit</b> tanpa aktivitas, lalu tekan <span class="btn p">Posting lagi</span>. Roll yang sudah dibuat tidak digandakan.</td><td>"Posting lagi" tetap gagal.</td></tr>
+      <tr><td><b>Posting terhenti</b></td><td>"Posting terhenti di tengah … tekan Posting lagi" / "… hubungi admin gudang".</td>
+        <td>Tekan <span class="btn p">Posting lagi</span> sekali.</td><td>Ditolak lagi, atau tertulis "hubungi admin gudang".</td></tr>
+      <tr><td><b>Salah setelah posting BMM</b></td><td>Qty/lot/grade roll salah, dokumen sudah Sudah diposting.</td>
+        <td>Perbaiki per roll lewat <b>Ubah data</b> (Alur 5). Roll yang ternyata tidak ada fisiknya: lapor admin dulu.</td><td>Satu dokumen salah besar (banyak roll) atau barang tidak jadi datang.</td></tr>
+      <tr><td><b>C5 tidak bisa masuk</b></td><td>"Isi email dan password dulu." / "Gagal masuk: …".</td>
+        <td>Periksa email dan sandi (huruf besar/kecil), Wi-Fi gudang menyala. Coba lagi.</td><td>Sandi lupa, akun terkunci, atau layar <b>Sambungkan alat ke ERP</b> muncul (alat belum/tidak lagi tersambung, urusan teknisi/admin).</td></tr>
+      <tr><td><b>C5 tanpa tugas</b></td><td>"Akun ini belum punya izin tugas gudang. Minta admin menambahkan izin di ERP."</td><td>—</td><td>Selalu.</td></tr>
+      <tr><td><b>Ubin Barang Keluar tidak ada</b></td><td>Beranda C5 tanpa ubin Barang Keluar; atau "Mode adaptasi belum aktif untuk PT Anda…".</td>
+        <td>Catat barang keluar lewat ERP (Alur 4A).</td><td>Alat perlu dipasangi versi 0.5.4-lab atau izin ditambah.</td></tr>
+      <tr><td><b>Radio RFID C5</b></td><td>"Radio RFID belum siap — buka Lainnya › Diagnostik." / Alat RFID "Galat".</td>
+        <td>Tutup aplikasi, buka lagi. Pastikan baterai cukup.</td><td>Masih galat. Diagnostik butuh PIN teknisi.</td></tr>
+      <tr><td><b>C5 mode simulasi</b></td><td>"Mode simulasi aktif — bacaan bukan dari radio…"</td><td>Jangan dipakai bekerja; hasil tidak dikirim/tidak dianggap bukti.</td><td>Selalu.</td></tr>
+      <tr><td><b>Banyak roll terbaca</b></td><td>Info roll: "Terbaca N roll dengan sinyal mirip…".</td><td>Dekatkan ke satu roll, jauhkan roll lain, ulangi.</td><td>—</td></tr>
+      <tr><td><b>C5 offline</b></td><td>"Tidak tersambung ke ERP. Ubah data hanya bisa saat online…"; banner offline di Beranda.</td>
+        <td>Pindah ke area Wi-Fi yang kuat. Kiriman yang tertunda ada di <b>Antrean kirim</b>.</td><td>Antrean kirim tidak berkurang setelah online.</td></tr>
+      <tr><td><b>BKL C5 belum pasti</b></td><td>"Belum pasti terkirim: … Tekan Kirim ulang — tidak akan tercatat dua kali."</td>
+        <td>Tetap di layar, tekan <span class="btn p">Kirim ulang N roll</span>.</td><td>Terpaksa keluar dari layar: cek di ERP tab Barang Keluar Manual apakah BKL sudah ada sebelum mengulang.</td></tr>
+      <tr><td><b>Impor ditolak</b></td><td>Kartu <b>Ditolak</b> &gt; 0 dengan alasan per baris.</td><td>Betulkan baris di Excel, impor lagi; baris yang sudah masuk dilewati otomatis.</td><td>Alasan tidak dimengerti.</td></tr>
+      <tr><td><b>Impor kedaluwarsa</b></td><td>"Pratinjau sudah tidak berlaku…".</td><td>Tekan <span class="btn">Periksa ulang berkas</span>.</td><td>—</td></tr>
+      <tr><td><b>Impor butuh izin</b></td><td>Lencana "Butuh izin"; "Buat draf BMM" mati.</td><td>Akun Admin Gudang mestinya berizin (sejak 23 Des). Bila tetap muncul, serahkan berkas ke admin untuk langkah Buat draf BMM.</td><td>Selalu (izin akun perlu dicek admin).</td></tr>
+    </tbody>
+  </table>
+  <div class="box r" style="margin-top:3mm"><b class="t">Selalu panggil admin bila</b>
+    layar menulis "hubungi admin"; ada <b>selisih buku</b> di Laporan Mutasi; roll fisik ada tetapi tidak ada di ERP (atau sebaliknya); butuh produk,
+    varian, atau pemasok baru; alarm gerbang berbunyi; label tertempel di roll yang salah; dokumen salah sudah diposting dalam jumlah besar; atau Anda diminta
+    mengubah pengaturan.</div>
+</div>
+
+<!-- ============================== LAMPIRAN ============================== -->
+<div class="sec">
+  <div class="head"><div><div class="kicker">Lampiran</div><h2>Tujuan barang keluar, arti status, dan arti status label</h2></div>
+    <div class="right">Daftar tujuan diatur admin per PT. Yang tertulis di sini adalah daftar bawaan sistem.</div></div>
+  <div class="grid3">
+    <div>
+      <h3>Tujuan Barang Keluar Manual (bawaan)</h3>
+      <table class="grid">
+        <colgroup><col style="width:46%"><col style="width:30%"><col style="width:24%"></colgroup>
+        <thead><tr><th>Tujuan</th><th>Status roll</th><th>Keterangan</th></tr></thead>
+        <tbody>
+          <tr><td>Dijual di luar sistem</td><td>Terkirim</td><td>boleh kosong</td></tr>
+          <tr><td>Sampel ke pelanggan</td><td>Terkirim</td><td>boleh kosong</td></tr>
+          <tr><td>Pemakaian internal</td><td>Habis Terpakai</td><td>boleh kosong</td></tr>
+          <tr><td>Rusak/dibuang</td><td>Habis Terpakai</td><td>boleh kosong</td></tr>
+          <tr><td>Lainnya</td><td>Terkirim</td><td><b>wajib</b></td></tr>
+        </tbody>
+      </table>
+      <h3>Status dokumen BMM / BKL</h3>
+      <table class="grid">
+        <colgroup><col style="width:38%"><col></colgroup>
+        <tbody>
+          <tr><td>Draf</td><td>Tersimpan, stok belum berubah, masih bisa diubah atau dibatalkan.</td></tr>
+          <tr><td>Sedang diposting</td><td>Sedang diproses. Lihat Bagian 10 bila lama.</td></tr>
+          <tr><td>Posting terhenti</td><td>Berhenti di tengah; tekan Posting lagi.</td></tr>
+          <tr><td>Sudah diposting</td><td>Berlaku. Tidak bisa dibatalkan.</td></tr>
+          <tr><td>Dibatalkan</td><td>Batal; tidak mengubah stok.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h3>Status tugas cetak (PJ…)</h3>
+      <table class="grid">
+        <colgroup><col style="width:40%"><col></colgroup>
+        <tbody>
+          <tr><td>Antre Cetak</td><td>Menunggu printer/penghubung printer.</td></tr>
+          <tr><td>Sedang Dicetak</td><td>Printer sedang mencetak.</td></tr>
+          <tr><td>Tercetak</td><td>Semua label dilaporkan jadi. Periksa dengan C5 Cek label cetak.</td></tr>
+          <tr><td>Tercetak Sebagian</td><td>Sebagian label jadi; sisanya lihat Perlu tindak lanjut.</td></tr>
+          <tr><td>Perlu Ditinjau</td><td>Ada label Tidak pasti/Gagal (Alur 6A/6B).</td></tr>
+          <tr><td>Terverifikasi</td><td>Sudah dicek C5, bersih.</td></tr>
+          <tr><td>Verif. Bermasalah</td><td>Dicek C5, ada label kurang/asing.</td></tr>
+          <tr><td>Gagal Cetak / Dibatalkan</td><td>Tidak tercetak.</td></tr>
+        </tbody>
+      </table>
+      <h3>Status per label</h3>
+      <p>Menunggu · Sedang dicetak · <span class="ok">Tercetak</span> · <span class="bad">Gagal</span> · <span class="dag">Tidak pasti</span> (ragu) · Dibatalkan</p>
+    </div>
+    <div>
+      <h3>Status label roll di rincian BMM</h3>
+      <table class="grid">
+        <colgroup><col style="width:45%"><col></colgroup>
+        <tbody>
+          <tr><td>Belum dicetak</td><td>Belum ada tugas cetak untuk roll ini.</td></tr>
+          <tr><td>Label menunggu cetak (PJ…)</td><td>Tugas cetak dibuat, label belum jadi.</td></tr>
+          <tr><td>Tag ada, label belum tercetak</td><td>Cetak lagi dari tombol Cetak label RFID.</td></tr>
+          <tr><td>Sudah ada tag</td><td>Label tercetak.</td></tr>
+        </tbody>
+      </table>
+      <h3>Hasil Cek label cetak di C5</h3>
+      <table class="grid">
+        <colgroup><col style="width:45%"><col></colgroup>
+        <tbody>
+          <tr><td class="ok">Selesai — BERSIH</td><td>Semua label terbaca. Selesai.</td></tr>
+          <tr><td class="bad">Selesai — ADA MASALAH</td><td>Ada roll kurang atau label asing. Tindak lanjut di ERP (Alur 6A/6B).</td></tr>
+        </tbody>
+      </table>
+      <div class="box a" style="margin-top:2mm"><b class="t">Ingat</b>
+        Cetak ulang label = label baru dengan <b>tag (EPC) baru</b>. Cabut label lama, tempel label baru, lalu cek di C5.</div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

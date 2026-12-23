@@ -34,6 +34,11 @@
      "id": "saran-pos",
      "label": "Saran produk di kasir (POS)",
      "advanced": false
+    },
+    {
+     "id": "pelanggan",
+     "label": "Data pelanggan",
+     "advanced": false
     }
    ]
   },
@@ -83,6 +88,11 @@
      "advanced": false
     },
     {
+     "id": "retur-qc",
+     "label": "Retur: pemeriksaan & kiriman",
+     "advanced": false
+    },
+    {
      "id": "koreksi",
      "label": "Koreksi dokumen",
      "advanced": false
@@ -106,6 +116,11 @@
     {
      "id": "makloon-hasil",
      "label": "Makloon: susut & hasil",
+     "advanced": false
+    },
+    {
+     "id": "makloon-kirim",
+     "label": "Makloon: kirim bahan",
      "advanced": false
     },
     {
@@ -194,6 +209,11 @@
     {
      "id": "kerja-gudang",
      "label": "Kerja gudang",
+     "advanced": false
+    },
+    {
+     "id": "bs",
+     "label": "Barang BS (sortir)",
      "advanced": false
     }
    ]
@@ -809,6 +829,14 @@
    "tagihan"
   ],
   "inventory.default_uom": [
+   "stok",
+   "kerja-gudang"
+  ],
+  "inventory.mode_adaptasi": [
+   "stok",
+   "kerja-gudang"
+  ],
+  "inventory.tujuan_keluar_manual": [
    "stok",
    "kerja-gudang"
   ],
@@ -1531,6 +1559,26 @@
   "returns.grade_price_factors": [
    "retur-koreksi",
    "retur"
+  ],
+  "makloon.toleransi_kirim_pct": [
+   "pembelian",
+   "makloon-kirim"
+  ],
+  "makloon.bs_lanjut_langkah": [
+   "pembelian",
+   "makloon-kirim"
+  ],
+  "returns.alur_dua_tahap": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
+  "returns.pemeriksaan_foto_min_per_roll": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
+  "returns.ongkir_pelanggan_potong_retur": [
+   "retur-koreksi",
+   "retur-qc"
   ],
   "amendment.approval_threshold_amount": [
    "retur-koreksi",
@@ -2612,6 +2660,22 @@
    "persetujuan",
    "dua-orang-uang-muka"
   ],
+  "kontrol.customer_verify.min_orang": [
+   "persetujuan",
+   "dua-orang-penjualan"
+  ],
+  "kontrol.hapus_bs.min_orang": [
+   "persetujuan",
+   "dua-orang-gudang"
+  ],
+  "kontrol.hapus_bs.batas_nominal": [
+   "persetujuan",
+   "dua-orang-gudang"
+  ],
+  "kontrol.barang_keluar_manual.min_orang": [
+   "persetujuan",
+   "dua-orang-gudang"
+  ],
   "kontrol.kas_keluar_manual.batas_harian": [
    "persetujuan",
    "dua-orang-kas"
@@ -2927,6 +2991,46 @@
   "gl.cek_buku_pembantu_toleransi": [
    "pajak-pembukuan",
    "buku-pembantu"
+  ],
+  "pelanggan.hp_kembar": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.npwp_kembar": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.hari_tanpa_belanja": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.tindakan_tanpa_belanja": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.hari_pengingat_sebelum": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.wajib_foto_lokasi": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.verifikasi_sebelum_order": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "inventory.bs_makloon_nilai_nol": [
+   "stok",
+   "bs"
+  ],
+  "inventory.bs_nilai_sisa_pct": [
+   "stok",
+   "bs"
+  ],
+  "insentif.hitung_penjualan_bs": [
+   "penjualan",
+   "komisi"
   ]
  }
 }

@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from access_modules import module_label_of
 from db import db
@@ -94,6 +95,13 @@ def _entity_query(status: str, type: str, q: str, include_test: bool) -> Dict[st
     return query
 
 
+async def _kunci_kode_pt(entity_id: str) -> Dict[str, Any]:
+    """KODE §5.1 — `{terkunci, contoh, alasan}`: kode produk PT sudah dipakai kode artikel → layar Profil PT menampilkan
+    isiannya non-aktif beserta alasan (aturan sama dengan penolakan 409 `KODE_SUDAH_DIPAKAI`)."""
+    from services import kode_produk_service as _kode
+    return await _kode.info_kunci("pt", entity_id)
+
+
 @router.get("/entities")
 async def list_entities(
     request: Request,
@@ -152,6 +160,7 @@ async def get_entity(entity_id: str, request: Request) -> Dict[str, Any]:
     entity = await lifecycle.get_entity_or_404(entity_id)
     out = await _entity_out(entity)
     out["prefix_lock"] = await lifecycle.prefix_lock_info(entity_id)
+    out["kode_produk_kunci"] = await _kunci_kode_pt(entity_id)   # KODE (Task 3) — isian Kode produk PT terkunci
     out["user_count"] = await db.users.count_documents(
         {"home_entity_id": entity_id, "status": "active"})
     out["tax_status_history"] = entity.get("tax_status_history") or []   # KP-T1 — bagian Pajak di layar detail
@@ -233,9 +242,13 @@ async def update_entity(entity_id: str, payload: GenericPatch,
     data = await provisioning.validate_entity_input(raw, entity_id=entity_id,
                                                     existing=existing)
     data["updated_at"] = now_iso()
-    entity = await db.business_entities.find_one_and_update(
-        {"id": entity_id}, {"$set": data},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    try:
+        entity = await db.business_entities.find_one_and_update(
+            {"id": entity_id}, {"$set": data},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    except DuplicateKeyError:   # KODE — indeks unik `uq_kode_produk`: balapan dua penyimpan kode PT yang sama
+        raise HTTPException(status_code=409, detail=(f"Kode produk PT “{data.get('kode_produk', '')}” sudah dipakai "
+                                                     "PT lain. Pilih yang lain.")) from None
     if not entity:
         raise HTTPException(status_code=404, detail="Badan usaha tidak ditemukan")
     invalidate_entity_code(entity_id)   # E1.4 — nomor dokumen berikutnya pakai kode baru
@@ -243,6 +256,7 @@ async def update_entity(entity_id: str, payload: GenericPatch,
                 scope_entity_id=entity_id)
     out = await _entity_out(entity)
     out["prefix_lock"] = await lifecycle.prefix_lock_info(entity_id)
+    out["kode_produk_kunci"] = await _kunci_kode_pt(entity_id)
     return out
 
 

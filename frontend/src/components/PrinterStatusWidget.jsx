@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Printer, AlertTriangle, CheckCircle2 } from "lucide-react";
 import axios, { API } from "../services/apiClient";
+import { RFID_TOPICS, useRfidLive } from "../features/rfid/useRfidLive";   // DS-T17 — data seketika
 
 const PRINTER_STATE_TEXT = { ready: "siap", printing: "mencetak", paused: "jeda", paper_out: "kertas habis",
   ribbon_out: "ribbon habis", head_open: "kepala terbuka", error: "galat", offline: "tidak terjangkau", unknown: "status tidak diketahui" };
@@ -11,12 +12,18 @@ export default function PrinterStatusWidget({ warehouseId, compact = false }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
-  useEffect(() => {
-    setLoading(true);
-    axios.get(`${API}/rfid/printer-status`, { params: warehouseId ? { warehouse_id: warehouseId } : {} })
-      .then((r) => setData(r.data)).catch((e) => setErr(e.response?.data?.detail || "Gagal memuat status printer."))
-      .finally(() => setLoading(false));
-  }, [warehouseId]);
+  // DS-T17 — sinyal `rfid`: muat ulang diam (tanpa "Memuat…", data lama tetap bila gagal). `seq` membuang jawaban lama.
+  const seq = useRef(0);
+  const muat = (quiet) => {
+    const my = ++seq.current;
+    if (!quiet) setLoading(true);
+    return axios.get(`${API}/rfid/printer-status`, { params: warehouseId ? { warehouse_id: warehouseId } : {} })
+      .then((r) => { if (my === seq.current) { setData(r.data); setErr(""); } })
+      .catch((e) => { if (my === seq.current && !quiet) setErr(e.response?.data?.detail || "Gagal memuat status printer."); })
+      .finally(() => { if (my === seq.current) setLoading(false); });
+  };
+  useEffect(() => { muat(false); }, [warehouseId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useRfidLive(RFID_TOPICS.printer, (o) => muat(o.quiet === true));
   if (err) return <div className="notice-bar danger text-xs" data-testid="printer-status-error">{String(err)}</div>;
   if (loading || !data) return <div className="text-fs-12 text-kn-text-2 printer-status-note" data-testid="printer-status-loading">Memuat status printer…</div>;
   if (!data.warehouses.length) return <div className="text-fs-12 text-kn-text-2 printer-status-note" data-testid="printer-status-empty">Belum ada printer label / antrean.</div>;

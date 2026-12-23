@@ -4,19 +4,40 @@ Owner 2026-10-19D: yang memilih BS/Dibuang = pemegang izin `sales_return.treat_c
 MD, MD Quality — dulu daftar peran `returns.cutloss_treatment_roles`);
 BS dicatat per satuan dasar (kg/yard), bukan per roll, nilai = HPP proporsional (CUT-03); dipecah setelah QC
 selesai (CUT-04); potongan baik dikirim balik dengan Surat Jalan baru yang merujuk SJ & SO asal (CUT-05).
+
+RQC-T8 (retur pemeriksaan dua tahap `flow="qc2"`, spec §5.5(7)(c)) — `execute(..., good_to_stock=True)` dipanggil HANYA
+dari "Terapkan nasib" (`return_qc2_nasib`, entri cutloss sintetis `source="qc2"`): potongan baik MASUK STOK
+(`available`, grade QC = `good_grade` entri; bukan `hold`/kirim balik), potongan BS `available` grade BS; tiap potongan
+yang masuk stok diturunkan nilainya lewat `return_grade_impairment.record` bila grade-nya di bawah grade saat dijual
+(`sold_grade` entri → BS / grade QC), potongan dibuang = jalur lama. Grade
+ditulis dengan semantik pelepasan karantina (`grade_source="quarantine_release"`, tanpa `grade_service.set_roll_grade`).
+Status retur qc2 yang boleh dipecah = status uang selesai (`SPLIT_STATUSES_QC2`). Jurnal (potongan dibuang, reklas BS)
+dan penurunan nilai potongan qc2 ditulis SESUDAH semua potongan tertulis dan pecah `done` (`post_split_values`,
+idempoten — gagal di tengah diulang tanpa pecah ulang). Retur lama: perilaku persis seperti sebelumnya (bawaan
+`good_to_stock=False`); retur qc2 lewat pintu lama (`good_to_stock=False`) ditolak.
 """
 from typing import Any, Dict, List
 
 from core_utils import new_id, now_iso
 from db import db
 from services import gl_service
+from services import return_state as _st
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 from services.roll_service import PHYSICAL_ROLL_STATUSES, insert_child_roll, rebuild_balance, to_base_qty
 
 TREATMENTS = {"bs": "Masuk stok BS", "dispose": "Dibuang"}
 # UAT 23 Okt — pecah roll juga sesudah retur diselesaikan Nego: kerja fisik MD boleh menyusul keputusan uang.
 SPLIT_STATUSES = ("inspected", "nego_settled", "settled")
+# RQC-T8 — retur qc2: uang pelanggan sudah diproses Finance sebelum QC (roll bernilai sejak nota kredit).
+SPLIT_STATUSES_QC2 = tuple(sorted(_st.SETTLED_STATES))
+PESAN_QC2_PINTU_LAMA = ("Retur pemeriksaan dua tahap: potong bagian cacat lewat Terapkan nasib di panel Nasib barang "
+                        "(potongan baik masuk stok).")
 EPS = 0.001
+
+
+def _is_qc2(ret: Dict[str, Any]) -> bool:
+    from services.return_qc2_flow import is_qc2
+    return is_qc2(ret)
 
 
 async def assert_can_choose(actor: Dict[str, Any], entity_id: str) -> None:
@@ -42,8 +63,8 @@ async def _to_roll_unit(prod: Dict[str, Any], roll: Dict[str, Any], yards: float
     return round(await to_base_qty(prod, yards, "yard"), 4)
 
 
-async def _plan(ret: Dict[str, Any], e: Dict[str, Any]) -> Dict[str, Any]:
-    if ret.get("status") not in SPLIT_STATUSES:
+async def _plan(ret: Dict[str, Any], e: Dict[str, Any], good_to_stock: bool = False) -> Dict[str, Any]:
+    if ret.get("status") not in (SPLIT_STATUSES_QC2 if _is_qc2(ret) else SPLIT_STATUSES):
         raise ValueError("Roll dipecah setelah QC selesai (status retur: inspeksi selesai).")
     if not e.get("roll_id"):
         raise ValueError("Cutloss tanpa roll di gudang (customer menyimpan kain) tidak memecah roll.")
@@ -65,14 +86,18 @@ async def _plan(ret: Dict[str, Any], e: Dict[str, Any]) -> Dict[str, Any]:
     t = min(t, length)
     cost = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
     pieces = []
+    # RQC-T8 — potongan baik retur qc2 masuk stok dengan grade QC (`good_grade` entri sintetis), bukan dikirim balik.
+    good_treat, good_label = ("stock", "Baik — masuk stok") if good_to_stock else (
+        "return_customer", "Baik — kirim balik ke customer")
+    good_grade = (e.get("good_grade") if good_to_stock else "") or roll.get("grade") or ""
     for kind, a, b in (("good", 0.0, f), ("defect", f, t), ("good", t, length)):
         q = round(b - a, 4)
         if q > EPS:
-            treat = e["treatment"] if kind == "defect" else "return_customer"
+            treat = e["treatment"] if kind == "defect" else good_treat
             pieces.append({"kind": kind, "treatment": treat, "from": round(a, 2), "to": round(b, 2), "qty": q,
-                           "unit": roll.get("unit", ""), "grade": "BS" if kind == "defect" else (roll.get("grade") or ""),
+                           "unit": roll.get("unit", ""), "grade": "BS" if kind == "defect" else good_grade,
                            "value": round(q * cost, 2),
-                           "label": "Baik — kirim balik ke customer" if kind == "good" else TREATMENTS[e["treatment"]]})
+                           "label": good_label if kind == "good" else TREATMENTS[e["treatment"]]})
     summary = " · ".join(f"{p['qty']:g} {p['unit']} {'baik' if p['kind'] == 'good' else TREATMENTS[p['treatment']].lower()}" for p in pieces)
     return {"roll": roll, "pieces": pieces, "summary": summary, "unit_cost": cost}
 
@@ -116,7 +141,8 @@ async def _intake(ret: Dict[str, Any], e: Dict[str, Any], roll: Dict[str, Any]) 
 
 
 async def preview(ret: Dict[str, Any], ctl_id: str) -> Dict[str, Any]:
-    p = await _plan(ret, _entry(ret, ctl_id))
+    e = _entry(ret, ctl_id)
+    p = await _plan(ret, e, e.get("source") == "qc2")   # RQC-T8 — entri nasib qc2: potongan baik masuk stok
     return {"roll_no": p["roll"].get("roll_no", ""), "length": p["roll"].get("length_remaining"),
             "pieces": p["pieces"], "summary": p["summary"]}
 
@@ -140,24 +166,66 @@ async def _post(lines_keys: List[tuple], amount: float, sid: str, entity: str, l
         created_by="system", source_label=label)
 
 
-async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+def _piece_status(pc: Dict[str, Any]) -> str:
+    """Potongan BS dan potongan baik yang masuk stok (RQC-T8) → `available`; potongan lain → `hold` (kirim balik /
+    dibuang)."""
+    return "available" if pc["treatment"] in ("bs", "stock") else "hold"
+
+
+def _release_fields(parent: Dict[str, Any], pc: Dict[str, Any], actor: str, now: str) -> Dict[str, Any]:
+    """RQC-T8 — potongan qc2 yang masuk stok: field pelepasan karantina (semantik `release_quarantine`, sumber grade
+    `quarantine_release`) — tanpa `grade_service.set_roll_grade`."""
+    out = {"qc_status": "released", "released_by": actor, "released_at": now, "grade_source": "quarantine_release",
+           "grade_updated_at": now}
+    if pc["grade"] != (parent.get("grade") or ""):
+        out.update(regraded_from=parent.get("grade") or "", regraded_at=now)
+    return out
+
+
+def _grade_entry(parent: Dict[str, Any], pc: Dict[str, Any], num: str, actor: str) -> Any:
+    if pc["grade"] == (parent.get("grade") or ""):
+        return None
+    from services import grade_service
+    return grade_service.history_entry(parent.get("grade") or "", pc["grade"], "quarantine_release",
+                                       f"Nasib QC retur {num}: potong bagian cacat", {"name": actor},
+                                       {"roll_no": parent.get("roll_no", "")})
+
+
+async def _impair_piece(ret: Dict[str, Any], e: Dict[str, Any], doc: Dict[str, Any], pc: Dict[str, Any],
+                        actor: str) -> float:
+    """RQC-T8 — potongan retur qc2 yang masuk stok (BS, atau potongan baik bila grade QC-nya di bawah grade jual):
+    penurunan nilai grade saat dijual (`sold_grade` entri) → grade potongan lewat `return_grade_impairment.record`
+    (faktor `returns.grade_price_factors`, dibatasi nilai buku; grade tidak turun → tanpa jurnal). → nominal."""
+    from services import return_grade_impairment as _rgi
+    sold = e.get("sold_grade") or "A"
+    if sold == pc["grade"]:
+        return 0.0
+    imp = await _rgi.record(ret, {**doc, "length_remaining": pc["qty"]}, sold, pc["grade"], actor)
+    pc["impairment_amount"] = float((imp or {}).get("amount") or 0)
+    return pc["impairment_amount"]
+
+
+async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
+                  good_to_stock: bool = False) -> Dict[str, Any]:
     e = _entry(ret, ctl_id)
     if e.get("split", {}).get("status") == "done":
         raise ValueError("Roll cutloss ini sudah dipecah.")
+    if _is_qc2(ret) and not good_to_stock:   # RQC-T8 — retur qc2 dipotong lewat Terapkan nasib saja
+        raise ValueError(PESAN_QC2_PINTU_LAMA)
     await assert_can_choose(actor, ret.get("entity_id", ""))
-    plan = await _plan(ret, e)
+    plan = await _plan(ret, e, good_to_stock)
     # FIX-6 (D5) — roll yang sudah masuk KARANTINA RETUR (nilai nol) saat dipindai: karantina dibalik dulu supaya
     # pemecahan memakai jalur nilai yang sudah ada (`_intake` → Dr Persediaan / Cr HPP sebesar biaya roll).
     from services import return_intake_service as _ri
     if (await _ri.reverse(ret, [e["roll_id"]], actor.get("name", ""), "Roll dipecah cutloss"))["reversed"]:
-        plan = await _plan(ret, e)
+        plan = await _plan(ret, e, good_to_stock)
     if plan["roll"].get("status") == "delivered":
         await _intake(ret, e, plan["roll"])
-        plan = await _plan(ret, e)
+        plan = await _plan(ret, e, good_to_stock)
     parent, pieces = plan["roll"], plan["pieces"]
     # FIX-10 — semua perubahan status potongan diperiksa tabel roll_state SEBELUM roll dikunci / jurnal ditulis.
     for i, pc in enumerate(pieces):
-        st_pc = "available" if pc["treatment"] == "bs" else "hold"
+        st_pc = _piece_status(pc)
         _rs.assert_allowed([parent.get("status") if i == 0 else st_pc], st_pc)
         if pc["treatment"] == "dispose":
             _rs.assert_allowed([st_pc], "damaged")
@@ -168,8 +236,12 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any]) -> Di
         raise ValueError("Roll sedang diubah proses lain — muat ulang.")
     entity, num, out = parent.get("owner_entity_id") or ret.get("entity_id", ""), ret.get("number", ""), []
     basis = {"w": float(parent.get("weight_kg") or 0), "len": float(parent.get("length_remaining") or 0)}
+    who, now = actor.get("name", ""), now_iso()
     for i, pc in enumerate(pieces):
-        status = "available" if pc["treatment"] == "bs" else "hold"
+        status = _piece_status(pc)
+        # RQC-T8 — potongan qc2 yang masuk stok: field & jejak grade pelepasan karantina
+        rel = _release_fields(parent, pc, who, now) if good_to_stock and status == "available" else {}
+        gh = _grade_entry(parent, pc, num, who) if rel else None
         if i == 0:
             # FIX-10 — CAS status induk seperti dibaca + kunci pecah milik operasi ini (dulu `{id}` saja).
             if not await _rs.transition(
@@ -177,15 +249,19 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any]) -> Di
                     reason=f"cutloss retur {num} dipecah — potongan {pc.get('kind') or pc['treatment']}",
                     ref={"type": "sales_return", "id": ret["id"], "no": num}, extra_filter={"cutloss_split_lock": ctl_id},
                     extra_set={"length_remaining": pc["qty"], "length": pc["qty"], "grade": pc["grade"],
-                               "cutloss_piece": _child(parent, pc, ret, status)["cutloss_piece"]},
-                    unset=["cutloss_split_lock"], rebuild=False):   # saldo segmen di bawah
+                               "cutloss_piece": _child(parent, pc, ret, status)["cutloss_piece"], **rel},
+                    unset=["cutloss_split_lock"], push={"grade_history": gh} if gh else None,
+                    rebuild=False):   # saldo segmen di bawah
                 raise ValueError("Roll sedang diubah proses lain — muat ulang.")
             doc = {**parent, "length_remaining": pc["qty"], "status": status, "grade": pc["grade"]}
         else:
-            doc = await insert_child_roll(_child(parent, pc, ret, status), parent, basis)
+            child = {**_child(parent, pc, ret, status), **rel}
+            if gh:
+                child["grade_history"] = list(parent.get("grade_history") or []) + [gh]
+            doc = await insert_child_roll(child, parent, basis)
         pc.update(roll_id=doc["id"], roll_no=doc.get("roll_no", ""), status=status)
         lbl = f"Cutloss {num} · {doc.get('roll_no', '')}"
-        if pc["treatment"] == "dispose" and pc["value"] > 0:
+        if pc["treatment"] == "dispose" and pc["value"] > 0 and not good_to_stock:   # qc2: `post_split_values`
             je = await _post(("retur.cutloss_dibuang", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:dispose",
                              entity, f"Potongan cacat dibuang · {lbl}")
             pc["journal_entry_number"] = je.get("number", "")
@@ -202,7 +278,7 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any]) -> Di
                 "quantity": pc["qty"], "unit": pc["unit"], "roll_id": doc["id"], "qty_rolls": 1, "ref_type": "sales_return",
                 "ref_id": ret["id"], "source_document": ret["id"], "timestamp": now_iso(),
                 "notes": f"Potongan cacat cutloss dibuang (retur {num})"})
-        if pc["treatment"] == "bs" and pc["value"] > 0 and \
+        if pc["treatment"] == "bs" and pc["value"] > 0 and not good_to_stock and \
                 await gl_service.account_for("retur.cutloss_bs", entity) != await gl_service.account_for("persediaan.persediaan", entity):
             je = await _post(("retur.cutloss_bs", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:bs",
                              entity, f"Reklas potongan BS · {lbl}")
@@ -211,6 +287,56 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any]) -> Di
     await db.inventory_rolls.update_one({"id": parent["id"]}, {"$unset": {"cutloss_split_lock": ""}})
     await rebuild_balance(parent["product_id"], parent.get("warehouse_id", ""), entity)
     split = {"status": "done", "pieces": out, "summary": plan["summary"], "by": actor.get("name", ""), "at": now_iso()}
+    if good_to_stock:   # RQC-T8 — potongan baik sudah masuk stok (tanpa Surat Jalan kirim balik)
+        split.update(good_to_stock=True, source="qc2")
+    await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id},
+                                      {"$set": {"cutloss.$.split": split, "updated_at": now_iso()}})
+    # KODE Task 7 (P-13) — potongan yang MASUK STOK (`available`: BS & potongan baik qc2) ber-grade lain dari grade kode
+    # produknya pindah ke varian grade-nya (mode kait). Potongan baik yang ditahan untuk SJ kirim balik ke customer
+    # (`hold`) dan potongan dibuang tidak dipindah — saringan sama dengan pengarahan (`return_qc2_nasib._route`).
+    from services import grade_variant_service as _gvs
+    await _gvs.selaraskan_roll([pc["roll_id"] for pc in out if pc.get("roll_id") and pc.get("status") == "available"],
+                               actor=actor, reason=f"Pecah cutloss retur {num}", source="quarantine_release")
+    if good_to_stock:   # RQC-T8 — nilai potongan SESUDAH semua potongan tertulis (bisa diulang bila gagal)
+        return await post_split_values(ret, ctl_id, actor)
+    return split
+
+
+async def _post_once(keys: tuple, amount: float, sid: str, entity: str, label: str) -> Dict[str, Any]:
+    prior = await db.journal_entries.find_one({"source_type": "return_cutloss", "source_id": sid,
+                                               "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "number": 1})
+    return prior or await _post(keys, amount, sid, entity, label)
+
+
+async def post_split_values(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """RQC-T8 — langkah nilai pecah qc2 (`good_to_stock`) SESUDAH semua potongan tertulis dan pecah `done`: jurnal
+    potongan dibuang, penurunan nilai tiap potongan yang masuk stok (`_impair_piece`; `record` idempoten per (retur,
+    roll)), reklas BS sisa nilainya bila `retur.cutloss_bs` ≠ persediaan. Tiap jurnal idempoten per sumbernya, jadi
+    gagal di tengah → diulang ("Terapkan nasib" lagi) tanpa pecah ulang dan tanpa jurnal ganda. → pecah (potongan)."""
+    ret = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0}) or ret
+    e = _entry(ret, ctl_id)
+    split = dict(e.get("split") or {})
+    if split.get("status") != "done":
+        raise ValueError("Pecah roll dulu sebelum menilai potongannya.")
+    num, who, pieces = ret.get("number", ""), actor.get("name", ""), [dict(p) for p in split.get("pieces") or []]
+    for pc in pieces:
+        doc = await db.inventory_rolls.find_one({"id": pc["roll_id"]}, {"_id": 0}) or {"id": pc["roll_id"]}
+        entity, lbl = doc.get("owner_entity_id") or ret.get("entity_id", ""), f"Cutloss {num} · {pc.get('roll_no', '')}"
+        if pc["treatment"] == "dispose" and pc["value"] > 0:
+            je = await _post_once(("retur.cutloss_dibuang", "persediaan.persediaan"), pc["value"],
+                                  f"{ctl_id}:{pc['roll_id']}:dispose", entity, f"Potongan cacat dibuang · {lbl}")
+            pc["journal_entry_number"] = je.get("number", "")
+        if pc.get("status") != "available":
+            continue
+        # penurunan nilai DULU (keluar dari 1-1300), reklas BS hanya sisa nilainya
+        reklas = round(pc["value"] - await _impair_piece(ret, e, doc, pc, who), 2)
+        beda = (await gl_service.account_for("retur.cutloss_bs", entity)
+                != await gl_service.account_for("persediaan.persediaan", entity))
+        if pc["treatment"] == "bs" and reklas > 0 and beda:
+            je = await _post_once(("retur.cutloss_bs", "persediaan.persediaan"), reklas, f"{ctl_id}:{pc['roll_id']}:bs",
+                                  entity, f"Reklas potongan BS · {lbl}")
+            pc["journal_entry_number"] = je.get("number", "")
+    split.update(pieces=pieces, values_at=now_iso())
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id},
                                       {"$set": {"cutloss.$.split": split, "updated_at": now_iso()}})
     return split
@@ -231,6 +357,8 @@ async def create_return_sj(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, An
         raise ValueError("Pecah roll dulu sebelum membuat Surat Jalan potongan baik.")
     if split.get("shipment_no"):
         raise ValueError(f"Surat Jalan sudah dibuat: {split['shipment_no']}")
+    if split.get("good_to_stock"):   # RQC-T8 — potongan baik retur qc2 sudah masuk stok
+        raise ValueError("Potongan baik retur ini sudah masuk stok — tidak dikirim balik ke pelanggan.")
     good = [p for p in split.get("pieces", []) if p["kind"] == "good"]
     if not good:
         raise ValueError("Tidak ada potongan baik untuk dikirim balik.")

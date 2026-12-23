@@ -37,6 +37,7 @@ from pymongo.errors import DuplicateKeyError
 
 from db import db
 from services import registration_freeze as rfz
+from services import rfid_live
 from services.rfid_v2_common import collection, digest, now
 
 logger = logging.getLogger(__name__)
@@ -517,6 +518,7 @@ async def _process(row: Dict[str, Any], device: Optional[Dict[str, Any]] = None)
         upd.update(gate_txn_next_at=None, gate_txn_gave_up=False)
     await collection('rfid_v2_passages').update_one(
         {'_id': pid, 'gate_txn_state': 'processing', 'gate_txn_owner': OWNER}, {'$set': upd})
+    rfid_live.transaksi_gerbang(row)   # DS-T16 — sinkron; PT dokumen dibaca di tugas latar sinyal, bukan di sini
     return results
 
 

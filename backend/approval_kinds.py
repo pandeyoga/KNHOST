@@ -56,6 +56,12 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
     "sales_return": _k("Retur penjualan", "Penjualan", "sales_return", ("sales_return.approve",)),
     "sales_return_exception": _k("Pengecualian retur", "Penjualan", "sales_return_exception",
                                  ("sales_return.approve",)),
+    # PLB-T6 — keputusan kasus toko tanpa belanja (dikerjakan di dialog meja Admin Sales; izin pintu = `sales_force.assign`).
+    "customer_dormancy": _k("Keputusan toko tanpa belanja", "Penjualan", "customer_dormancy", ("sales_force.assign",)),
+    # PLB-T8 — permintaan pegang toko lepas (diputus di dialog meja Admin Sales; izin pintu = `sales_force.assign`).
+    "customer_claim": _k("Permintaan pegang toko lepas", "Penjualan", "customer_claim", ("sales_force.assign",)),
+    # PLB-T9 — verifikasi toko (foto + lokasi; diputus di dialog meja Admin Sales; izin pintu = `customer.verify`).
+    "customer_verification": _k("Verifikasi toko", "Penjualan", "customer_verification", ("customer.verify",)),
     "amendment": _k("Koreksi & amandemen pesanan", "Penjualan", "amendment", ("finance_amendment.approve",),
                     amount_field="impact.delta"),
     "special_order": _k("Pesanan khusus (PO Custom)", "Penjualan", "special_order", ("order.approve",),
@@ -191,6 +197,9 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
     "transfer": _k("Transfer gudang", "Gudang", "transfer", ("transfer.approve",)),
     "inspection_hold": _k("Lepas tahanan inspeksi", "Gudang", "inspection_hold",
                           ("inspection.decide", "md_quality.decide")),
+    # BSK (spec §9/§12) — pengajuan penghapusan barang BS (`POST /api/bs/penghapusan/{id}/putuskan` = `bs.approve`,
+    # `guard_door`; pengaju ≠ pemutus dijaga `kontrol.hapus_bs`). Nominal = nilai buku barang yang dihapus.
+    "bs_penghapusan": _k("Penghapusan BS", "Gudang", "bs_hapus", ("bs.approve",), amount_field="total_nilai"),
     # ── R&D ────────────────────────────────────────────────────────────────────────────────────────────────────────
     "rnd_spec": _k("ACC spesifikasi desain (SKU lahir)", "R&D", "rnd_spec", ("rnd.assess",)),
     "rnd_spec.rilis": _k("Rilis produk ke produksi", "R&D", "rnd_spec", ("rnd.decide",),

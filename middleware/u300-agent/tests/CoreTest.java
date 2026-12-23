@@ -154,6 +154,11 @@ public class CoreTest {
         check(fails(() -> RadioSetup.apply(new FakeRadio(), new JSONObject().put("apply", false).put("filter", new JSONObject().put("bank", 1).put("ptr", 32).put("len", 16).put("data", "E200")), Arrays.asList("1"))), "radio: filter tanpa apply");
         FakeRadio broken = new FakeRadio(); broken.tagFocus = -1;
         check(fails(() -> RadioSetup.apply(broken, new JSONObject().put("apply", true).put("tag_focus", false), Arrays.asList("1"))), "radio: TagFocus -1 → gagal");
+        // review akhir I-2: profil-lab bawaan tag_focus/fast_id null = tidak disentuh → baca-balik -1 tidak menghentikan start
+        FakeRadio raw = new FakeRadio(); raw.tagFocus = -1;
+        JSONArray skip = RadioSetup.apply(raw, new JSONObject().put("apply", true).put("tag_focus", JSONObject.NULL).put("fast_id", JSONObject.NULL)
+                .put("rf_link", JSONObject.NULL).put("filter", JSONObject.NULL), Arrays.asList("1"));
+        check(skip.length() == 0 && raw.tagFocus == -1, "radio: tag_focus/fast_id/rf_link/filter null → dilewati (tidak dibaca/ditulis)");
         check(fails(() -> RadioSetup.apply(new FakeRadio(), new JSONObject().put("apply", true).put("antenna_power_dbm", new JSONObject().put("1", 15)), Arrays.asList("1", "3"))), "radio: daya port hilang");
 
         // ---- PortProbe (layanan UHF bawaan)

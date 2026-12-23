@@ -46,7 +46,10 @@ function KeteranganNilaiJasa({ testId }) {
   );
 }
 
-export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfirm, mkoId = "" }) {
+// GRG-T6 — `canApproveDeviation` (izin `makloon_order.approve_issue_deviation`): kolom alasan selisih untuk kiriman di
+// luar toleransi. Alasan terisi → argumen ke-5 `onConfirm` (ke-4 = roll terpilih atau `undefined`); kosong → panggilan
+// lama tanpa argumen tambahan.
+export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfirm, mkoId = "", canApproveDeviation = false }) {
   // Stok bahan MILIK entitas SPK per gudang (dihitung server) — gudang tanpa stok
   // tetap tampil tetapi diberi tanda, supaya 409 "stok tidak cukup" tidak jadi kejutan.
   const stockByWh = Object.fromEntries((step.source_stock || []).map((r) => [r.warehouse_id, r.available_qty]));
@@ -59,6 +62,7 @@ export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfi
   const [docQty, setDocQty] = useState("");
   const [mode, setMode] = useState("qty");
   const [picked, setPicked] = useState([]);
+  const [devReason, setDevReason] = useState("");
   const byRolls = mode === "rolls" && Boolean(mkoId);
   // Memuat katalog satuan (dan membagikannya ke penyimpan modul). Dipanggil DI SINI,
   // bukan mengandalkan layar lain sudah memanggilnya: pemilih yang bergantung pada
@@ -82,8 +86,10 @@ export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfi
   const submit = async () => {
     setErr("");
     if (byRolls && !picked.length) { setErr("Centang atau pindai minimal satu roll bahan."); return; }
+    const alasan = canApproveDeviation ? devReason.trim() : "";
     try {
-      if (byRolls) await onConfirm(wh, docUom, docQty, picked);
+      if (alasan) await onConfirm(wh, docUom, docQty, byRolls ? picked : undefined, alasan);
+      else if (byRolls) await onConfirm(wh, docUom, docQty, picked);
       else await onConfirm(wh, docUom, docQty);
     } catch (e) { setErr(e.message || "Gagal issue ke makloon."); }
   };
@@ -121,6 +127,13 @@ export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfi
               placeholder="Qty sesuai dokumen mitra" disabled={!docUom} />
           </div>
         </div>
+        {canApproveDeviation && (
+          <FieldR label="Alasan selisih (wajib bila kiriman di luar toleransi)">
+            <textarea data-testid="mko-issue-deviation-reason" className="field" rows={2} value={devReason}
+              onChange={(e) => setDevReason(e.target.value)} maxLength={300}
+              placeholder="mis. mitra minta lebih untuk sampel warna (min. 5 huruf)" />
+          </FieldR>
+        )}
       </div>
     </FormModal>
   );

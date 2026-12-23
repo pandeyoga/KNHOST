@@ -1,9 +1,28 @@
 # ERP Kain Nussantara — U300 Reader Agent
 
 **Production IT: PT Kubus Teknologi Indonesia**  
-Versi software: **0.5.0-lab** (versionCode 5) · Tanggal: 9 November 2026 · Kontrak: **OPENAPI RFID V2 2.1.0**  
+Versi software: **0.5.2-lab** (versionCode 7) · Tanggal: 18 Desember 2026 · Kontrak: **OPENAPI RFID V2 2.1.0**  
 Status: **implementasi untuk pengujian laboratorium; belum diuji di U300 fisik maupun runtime Android; belum disetujui
 untuk operasional gate.**
+
+**0.5.2-lab (18 Des 2026, KNHOST, dibangun dari sumber):** perbaikan audit kesiapan U300 18 Des sebelum unit nyata
+disambung. **Uji meja hanya memancar pada pita yang terbukti** (B1): butir 5 dengan *izinkan set region* + tag pada kode
+kandidat tercatat (63; lain hanya dengan sakelar sadar + alasan, M15) — bukti 15 dtk dengan cakupan cukup (≥ 30 bacaan
+berfrekuensi, ≥ 5 frekuensi berbeda, sebaran ≥ 1,0 MHz, semuanya 920–923 MHz; C1) → region **dibiarkan terpasang** dan
+tercatat terbukti untuk mode + sesi + boot itu; cakupan kurang / ada frekuensi di luar pita → region asal dikembalikan,
+STOP. Kesimpulan pita tetap keputusan tim (K-RFID-05). Butir pemancar lain (1/2/3/7, 8 bila
+port dicentang) **ditolak sebelum inventory** bila region aktif ≠ region terbukti (tanpa sakelar pengecualian; bukti pita
+butir 5 = satu-satunya pancaran sebelum bukti). Daya uji meja maks **16 dBm** = batas konduksi bawaan agent (K10, dulu
+20). Uji host menulis fixture ke `tests/build/` (K7). Runbook lab: `docs/rfid/LAB_U300_LOKAL.md` (urutan baru & titik
+henti). Aturan gerbang ERP tidak berubah.
+
+**0.5.1-lab (10 Des 2026, KNHOST, dibangun dari sumber — `delivery/` masih berisi APK 0.5.0 dari PT Kubus):** uji meja
+K-RFID-03 aman & benar (hanya port berantena yang dikonfirmasi operator, daya uji dibatasi + baca-balik, setelan asal
+dipulihkan sesudah RF dimatikan, mode PERANGKAT/SIMULASI terpisah dari provisioning, papan PIN di layar + sesi
+pemeliharaan, bukti pita frekuensi, hasil ke berkas yang bisa `adb pull`); jalur layanan lab (HTTP hanya di APK debug ke
+loopback/jaringan lokal, cek antena tersambung sebelum memancar, deteksi modul UHF dilepas aplikasi lain, batas daya
+konduksi `radio.max_conducted_dbm` bawaan 16 dBm, `builtin_service.action=block_after_init`, berhenti aman). Rencana &
+alasan: `docs/superpowers/plans/2026-12-10-kesiapan-u300.md`; runbook lab: `docs/rfid/LAB_U300_LOKAL.md`.
 
 Perubahan versi ini: [08 — Perubahan 0.5.0](docs/08_PERUBAHAN_050.md) (photo-eye satu arah + cadangan RF, ringkasan
 bacaan, daftar latar, galat terstruktur, setelan radio, indikator 4 GPO, mode uji meja K-RFID-03). Keputusan pemilik
@@ -32,7 +51,10 @@ berdampingan dengan aplikasi diagnostik). Handheld C72 dan printer CP30EN tidak 
 1. Satu **logical gate per instalasi**; gate IN dan OUT terpisah = dua U300.
 2. Semua parameter lintasan, ambang RSSI, daftar latar, tuning = **titik awal kalibrasi** (K-RFID-03/05/08 terbuka).
    Profil contoh `docs/device-config.template.json` sengaja belum dikomisikan.
-3. Region **kandidat 0x3F (63)** Indonesia 920–923 MHz dari Javadoc — **wajib dikonfirmasi di unit** (uji meja butir 5).
+3. Region **kandidat 0x3F (63)** Indonesia 920–923 MHz — **tidak ada di tabel region SDK** (AAR meneruskan kode itu
+   apa adanya ke firmware); `accepted=true` hanya berarti firmware mengembalikan byte yang sama. Bukti pita = frekuensi
+   nyata (MHz) dari inventory singkat di uji meja butir 5; butir pemancar lain hanya jalan pada region yang terbukti itu
+   (0.5.2-lab). Daftar region sah di profil produksi (ERP & agent) = keputusan pemilik, belum dibangun (audit P3).
 4. Hijau tidak pernah untuk `per_epc_only`/`manifest_subset`, backfill, restart, celah, karantina, lintasan yang
    digabung, atau saat gate terkunci. Keputusan bisnis tetap di ERP.
 5. Dua sinar tidak membedakan objek pendek yang sampai sinar B lalu mundur dalam `tail_ms` (SOP melarang mundur).
@@ -61,8 +83,10 @@ Toolchain: JDK 17, Gradle 8.2 (wrapper), Android Gradle Plugin 8.2.2, compile/ta
 
 Atau set `KN_ANDROID_TOOLS=<folder>`. `build-debug.ps1` menulis `local.properties` (tidak di-commit). Hasil:
 `app/build/outputs/apk/...`; salinan serah-terima di `delivery/KN-U300-Agent-0.5.0-lab-debug.apk` dan
-`delivery/KN-U300-Agent-0.5.0-androidTest.apk` (hash di `SHA256SUMS.txt`). Pemasangan & tes instrumentasi di
-perangkat terpilih: `run-android-tests.ps1 -Adb <adb.exe> -Serial <serial>`.
+`delivery/KN-U300-Agent-0.5.0-androidTest.apk` (hash di `SHA256SUMS.txt`). `HANDOVER.json`/`SHA256SUMS.txt` tetap
+manifest serah-terima **0.5.0** (PT Kubus); 0.5.1-lab dan 0.5.2-lab dibangun dari sumber (`build-debug.ps1`), belum ada
+salinan di `delivery/`. Pemasangan & tes instrumentasi di perangkat terpilih: `run-android-tests.ps1 -Adb <adb.exe>
+-Serial <serial>`.
 
 SDK vendor wajib ada di `app/libs/DeviceAPI_ver20251103_release.aar` (SHA-256
 `4eb338266e7abaf3078f14fc5fb78706efecfdc6d4783fdd3577f582fc2a2c7a`). **Hanya internal** — izin distribusi vendor belum
@@ -71,6 +95,8 @@ dipastikan; jangan salin AAR/APK ke repo atau tempat publik.
 Tes host (`test-host.ps1`): kelas inti (`CoreTest`), state machine (`PassageMachineTest`), pipeline ujung-ke-ujung
 (`PipelineTest`), konfigurasi & simulator (`HostTest`), kebijakan keputusan (`DecisionPolicyTest`), HTTPS loopback
 (`TransportTest`), validasi skema kontrak 2.1 (`validate_contract.py`, jsonschema 4.23.0) dan integritas snapshot.
+Fixture hasil uji ditulis ke `tests/build/contract-fixtures.json` (diabaikan git); `tests/contract-fixtures.json` yang
+ter-commit tidak ditulis ulang (`python tests/validate_contract.py <kontrak>` tanpa argumen kedua memvalidasinya).
 `org.json:json:20240303` hanya untuk tes komputer; runtime APK memakai JSON bawaan Android.
 
 ## Sumber teknis

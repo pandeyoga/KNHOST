@@ -50,7 +50,8 @@ async def ensure_indexes():
 
 
 async def parent_from_product(product, actor="System"):
-    """Additive fallback for legacy/single-SKU/import/MTO; stable ID, no name merging."""
+    """Additive fallback for legacy/single-SKU/MTO/orphan repair; stable ID, no name merging. KODE — produk biasa BARU
+    tidak lagi lewat sini (POST /products & impor wajib induk artikel berkode baru); induk cadangan ini berformat lama."""
     tid = "ptpl_" + hashlib.sha256(product["id"].encode()).hexdigest()[:20]
     fields = ("category", "fabric_type", "motif", "stage", "description", "base_unit", "gramasi", "lebar", "supplier", "yarn_count", "yarn_count_system", "line_code", "exclusivity", "owner_sales_ids")
     doc = {k: product[k] for k in fields if k in product}
@@ -134,6 +135,35 @@ async def check_duplicate(product):
             raise HTTPException(409, f"Kombinasi sudah dimiliki SKU {other.get('sku')}. Gunakan SKU tersebut.")
 
 
+def _jaga_identitas_kode(doc, parent, existing):
+    """KODE — kode varian format baru = induk + nomor warna + grade, dan kode tidak berubah sesudah dibuat. Jadi varian
+    berkode baru tidak boleh pindah induk, berganti warna, atau berganti grade (409 `IDENTITAS_VARIAN_TETAP`: buat varian
+    baru). Keluarga berkode baru hanya berisi kode dari penyusun: SKU lain tidak bisa ditautkan ke induk berkode baru
+    (400 `KODE_INDUK_BEDA`; SKU lama diganti kodenya lewat alat ganti kode)."""
+    if not existing:
+        return
+    from services import kode_produk_service as kps
+    from services.product_template_service import induk_kode_baru
+    lama = kps.urai_kode(str(existing.get("sku") or ""))
+    if lama and lama["warna"]:
+        warna_lama = (existing.get("variant_options") or {}).get("color")
+        berubah = []
+        if doc.get("template_id") != existing.get("template_id"):
+            berubah.append("induk")
+        if warna_lama is not None and (doc.get("variant_options") or {}).get("color") != warna_lama:
+            berubah.append("warna")
+        if str(doc.get("grade") or "A").strip().upper() != (lama["grade"] or "A"):
+            berubah.append("grade")
+        if berubah:
+            raise HTTPException(409, {"code": "IDENTITAS_VARIAN_TETAP", "message": (
+                f"Kode {existing['sku']} terikat pada {' & '.join(berubah)} varian ini, jadi {' & '.join(berubah)} tidak "
+                "bisa diganti sesudah kode terbit. Buat varian baru dari induknya.")})
+    if induk_kode_baru(parent) and not str(existing.get("sku") or "").startswith(f"{parent['sku_prefix']}-"):
+        raise HTTPException(400, {"code": "KODE_INDUK_BEDA", "message": (
+            f"SKU {existing.get('sku')} bukan kode artikel {parent['sku_prefix']}; SKU lain tidak bisa ditautkan ke induk "
+            "berkode baru. Ganti kode SKU lama lewat alat ganti kode produk, atau buat varian baru di induk ini.")})
+
+
 async def save_product(product, *, actor="System", existing=None, entity_id="", strict=True):
     doc = dict(product)
     doc.pop("_id", None); doc.pop("saga_lock", None)
@@ -157,9 +187,11 @@ async def save_product(product, *, actor="System", existing=None, entity_id="", 
         except _lock.ColorLockError as exc:
             raise HTTPException(409, str(exc))
     parent = await prepare(doc, actor)
+    _jaga_identitas_kode(doc, parent, existing)
+    from services import product_template_service as pts
     async with family_lock(parent["id"], actor=actor):
         # Revalidate after claim: editor/archive cannot change parent between check and write.
-        await prepare(doc, actor)
+        parent = await prepare(doc, actor)
         for field in ('price', 'harga_pokok', 'gramasi', 'lebar', 'kg_per_meter'):
             if doc.get(field) is not None:
                 doc[field] = catalog_rules.finite_number(doc[field], field)
@@ -171,18 +203,37 @@ async def save_product(product, *, actor="System", existing=None, entity_id="", 
                 raise HTTPException(400, ' '.join(checked['errors']))
             doc.update(needs_review=checked['needs_review'], needs_review_reasons=checked['needs_review_reasons'])
         await check_duplicate(doc)
-        try:
-            if existing:
-                # Optimistic concurrency for SKU edits; do not replace concurrent media changes.
-                fields = {k: v for k, v in doc.items() if k not in {"media", "media_revision", "saga_lock"}}
-                match = {"id": doc["id"], "updated_at": existing.get("updated_at"), 'saga_lock': {'$exists': False}}
-                res = await db.products.update_one(match, {"$set": fields})
-                if not res.matched_count:
-                    raise HTTPException(409, "Produk berubah. Muat ulang sebelum menyimpan.")
-            else:
-                await db.products.insert_one(dict(doc))
-        except DuplicateKeyError as exc:
-            raise HTTPException(409, "SKU atau kombinasi varian sudah digunakan.") from exc
+        # KODE (satu pintu) — SKU baru di induk berkode baru SELALU dari penyusun kode (isian `sku` pemanggil tidak
+        # dipakai), sesudah semua validasi, di dalam kunci induk; kategori, pemasok & asal diwarisi dari induk.
+        kode_baru = not existing and pts.induk_kode_baru(parent)
+        if kode_baru:
+            doc.update(pts.warisan_kode(parent))
+            await pts.tetapkan_kode_varian(parent, [doc])
+        if doc.get("sku") and (not existing or existing.get("sku") != doc.get("sku")):
+            # KODE (Task 4) — kode lama produk yang sudah diganti kodenya tetap menunjuk produk itu (cari/lookup/impor):
+            # tidak boleh lahir lagi sebagai SKU produk lain.
+            from services import kode_produk_service as kps
+            lama = await kps.pemilik_kode_lama(doc["sku"], kecuali_id=doc["id"])
+            if lama:
+                raise HTTPException(409, {"code": "SKU_KODE_LAMA", "message": kps.pesan_kode_lama(doc["sku"], lama)})
+        for percobaan in range(3):
+            try:
+                if existing:
+                    # Optimistic concurrency for SKU edits; do not replace concurrent media changes.
+                    fields = {k: v for k, v in doc.items() if k not in {"media", "media_revision", "saga_lock"}}
+                    match = {"id": doc["id"], "updated_at": existing.get("updated_at"), 'saga_lock': {'$exists': False}}
+                    res = await db.products.update_one(match, {"$set": fields})
+                    if not res.matched_count:
+                        raise HTTPException(409, "Produk berubah. Muat ulang sebelum menyimpan.")
+                else:
+                    await db.products.insert_one(dict(doc))
+                break
+            except DuplicateKeyError as exc:
+                # KODE — SKU susunan sudah dimiliki produk lain → nomor warna berikutnya (maks. 3 percobaan).
+                if kode_baru and percobaan < 2 and await pts.sku_bentrok([doc]):
+                    await pts.ulang_kode_varian(parent, [doc])
+                    continue
+                raise HTTPException(409, "SKU atau kombinasi varian sudah digunakan.") from exc
     if doc.get("design_id"):
         # UAT 24 Okt (P1.2/P6.1) — SKU ber-desain: kode/kategori/tag & kepemilikan desain tersalin saat lahir.
         from services import design_ownership_service as _own

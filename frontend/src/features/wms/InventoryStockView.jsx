@@ -3,12 +3,15 @@
  * - Balances (proyeksi) per product × warehouse × OWNER
  * - Rolls tab: daftar roll fisik (SSOT) + Pegging/Earmark (soft hold ke customer, KN_15)
  * - Owner filter mengikuti Entity Switcher global (selectedEntity)
- * - Ledger movements + initial-stock (roll) form
+ * - Mutasi = Laporan Mutasi (ADAPTASI P2: `MovementReport`) · panel baris saldo = Kartu Stok (`StockCardPanel`)
+ * - initial-stock (roll) form
  *
  * Sub-components live in ./inventory/ (kept under file-size limits per KN_02).
  */
 import FilterChips from "../../components/FilterChips";   // saklar tampilan roll baku
-import { useEffect, useState, useMemo } from "react";
+import { useState, useMemo } from "react";
+import useFocusDoc from "../../hooks/useFocusDoc";
+import RollJourneyPopup from "./RollJourneyPopup";
 import { BarChart2, Plus, History, RefreshCw, Layers, Building2, Anchor, PackagePlus } from "lucide-react";
 import { parseDecimal } from "../../utils/decimalInput";
 import axios, { API } from "../../services/apiClient";
@@ -17,15 +20,16 @@ import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import FormModal from "../../components/FormModal";
 import LineFilter from "../../components/LineFilter";   // FASE L
-import { formatQty, MOV_TYPE_OPTIONS, movTypeLabel } from "./inventory/inventoryConstants";
+import { formatQty } from "./inventory/inventoryConstants";
 import InventorySummaryCards from "./inventory/InventorySummaryCards";
 import InitialStockForm from "./inventory/InitialStockForm";
 import OpeningCostAlert from "./inventory/OpeningCostAlert";
 import BalancesTable from "./inventory/BalancesTable";
 import RollsTable, { ROLL_OPTIONAL_COLUMNS } from "./inventory/RollsTable";
 import RollGroupView from "./inventory/RollGroupView";   // FIX-5 — roll dikelompokkan Produk › Lot › Lokasi
-import LedgerTable from "./inventory/LedgerTable";
-import ProductHistoryPanel from "./inventory/ProductHistoryPanel";
+// ADAPTASI P2 — tab Mutasi = Laporan Mutasi; panel baris saldo = Kartu Stok (menggantikan LedgerTable & ProductHistoryPanel).
+import MovementReport from "./inventory/MovementReport";
+import StockCardPanel from "./inventory/StockCardPanel";
 import WarehouseStructure from "./inventory/WarehouseStructure";
 import { PeggingModal } from "../../components/PeggingModal";
 import KNSelect from "../../components/KNSelect";
@@ -34,12 +38,13 @@ import ErrorNotice from "../../components/ErrorNotice";
 import PaginationBar from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
-import { qtyDualRootCsvColumns } from "../../utils/qtyDualCsv";   // FASE U — dua satuan di CSV
 import { SearchInput } from "../../components/ListPageParts";   // FIX-8 — satu kotak cari baku
 import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-12) — tampilan tersimpan
 import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
 import { entityOptions } from "../../utils/entityLabel";
+import { LIVE_TOPICS_WMS } from "./liveWmsTopics";   // DS-T9 — data seketika
+import useStockBalances from "./inventory/useStockBalances";   // ulasan akhir B3 — saldo/peg + muat ulang per tab
 
 // FIX-8 (K-B4-12) — "Tampilan standar" tab Roll = tanpa saringan, mode Daftar, semua kolom.
 const BASE_ROLL_VIEW = { filters: {}, sort: null, columns: [], mode: "list" };
@@ -76,28 +81,23 @@ const emptyForm = {
   unit: "", lot: "", grade: "A", batch: "", roll_no: "", bin_id: "",
 };
 
-export default function InventoryStockView({ warehouses = [], products = [], entities = [], customers = [], selectedEntity = "all", user }) {
-  const [balances, setBalances]       = useState([]);
-  const [balancesTotal, setBalancesTotal] = useState({ truncated: false, total: 0 });
-  // K-04 (keputusan pemilik 26 Okt) — "Stok rendah" dari definisi tunggal server (per produk per badan usaha).
-  const [lowSummary, setLowSummary] = useState(null);
-  const [peggedRolls, setPeggedRolls] = useState([]);
-  const [loading, setLoading]         = useState(true);   // render pertama = memuat, bukan "kosong" (UI-50)
-  const [error, setError]             = useState("");
+export default function InventoryStockView({ warehouses = [], products = [], entities = [], customers = [], selectedEntity = "all", user,
+  focusDoc = null, onClearFocus }) {
+  // ADAPTASI (tinjauan akhir I2) — tautan Koreksi Data Roll (`focus_type` "inventory_roll", id = roll) → Jejak Barang
+  // roll itu (tempat Ubah data & riwayat koreksinya).
+  const [rollFokus, setRollFokus] = useState("");
+  useFocusDoc(focusDoc, "inventory_roll", (id) => { setRollFokus(id); }, onClearFocus);
   const [warehouseFilter, setWarehouseFilter] = useState("all");
   const [lineFilter, setLineFilter] = useState("");   // FASE L — penyaring lini roll
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRow, setSelectedRow] = useState(null);
-  const [history, setHistory]         = useState([]);
-  const [histLoading, setHistLoading] = useState(false);
   const [showStockForm, setShowStockForm] = useState(false);
   // FASE P5 — galat form stok awal tampil DI DALAM pop-upnya (bukan `alert`).
   const [stockFormError, setStockFormError] = useState("");
   const [stockForm, setStockForm]     = useState({ ...emptyForm });
   const [submitting, setSubmitting]   = useState(false);
-  const [tab, setTab]                 = useState("balances"); // balances | rolls | ledger
-  // FASE F (US11) — penyaring jenis mutasi pada tab Mutasi (label Indonesia, bukan kode).
-  const [movTypeFilter, setMovTypeFilter] = useState("");
+  const [tab, setTab]                 = useState("balances"); // balances | rolls | ledger (Laporan Mutasi)
+  const [reportKey, setReportKey]     = useState(0);          // tombol muat ulang → Laporan Mutasi ikut dimuat ulang
   // Pegging (Sub-fase 1.7)
   const [pegRoll, setPegRoll]         = useState(null);   // roll yang sedang dibuka di modal
   const [pegBusyId, setPegBusyId]     = useState(null);   // roll yang sedang di-unpeg
@@ -154,85 +154,21 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
     return p;
   }, [selectedEntity, warehouseFilter, lineFilter, checkFilter]);
 
+  const { balances, balancesTotal, lowSummary, peggedRolls, loading, error, setError, fetchBalances } =
+    useStockBalances({ ownerParams, selectedEntity, tab });
   const rollsPaged = usePagedList("/inventory/rolls", {
-    pageSize: 100, params: rollParams, search: searchQuery,
+    pageSize: 100, params: rollParams, search: searchQuery, live: LIVE_TOPICS_WMS.stock, liveAnyEntity: true,
     enabled: tab === "rolls" && !pegOnly && rollView === "list",
   });
-
-  const movementParams = useMemo(() => {
-    const p = {};
-    if (warehouseFilter !== "all") p.warehouse_id = warehouseFilter;
-    if (movTypeFilter) p.movement_type = movTypeFilter;
-    return p;
-  }, [warehouseFilter, movTypeFilter]);
-
-  const movementsPaged = usePagedList("/inventory/movements", {
-    pageSize: 20, params: movementParams, search: searchQuery,
-    enabled: tab === "ledger",
-  });
-
-  // FASE P6 — kolom Unduh CSV tab Buku Besar. Didefinisikan DI DALAM komponen karena
-  // `LedgerTable` menerjemahkan product_id/warehouse_id menjadi nama lewat `balances`;
-  // berkas unduhan harus memakai terjemahan yang SAMA, kalau tidak pengguna menerima
-  // deretan id mentah yang tidak ada di layar.
-  const movementCsvColumns = useMemo(() => [
-    { key: "timestamp", header: "Waktu", type: "datetime" },
-    { header: "Tipe", get: (m) => movTypeLabel(m.movement_type) },
-    { header: "SKU", get: (m) => balances.find((b) => b.product_id === m.product_id)?.sku
-      || m.sku || "" },
-    { header: "Produk", get: (m) => balances.find((b) => b.product_id === m.product_id)?.product_name
-      || "" },
-    { header: "Gudang", get: (m) => balances.find((b) => b.warehouse_id === m.warehouse_id)?.warehouse_name
-      || m.warehouse_name || "" },
-    { header: "Batch/Lot/Roll",
-      get: (m) => [m.batch, m.lot, m.roll_id].filter(Boolean).join(" · ") },
-    // FASE U — dua satuan pada kartu mutasi. `qty_rolls` di mutasi adalah ROOT
-    // (satu baris mutasi = satu roll bila `roll_id` terisi), jadi versi root helper.
-    ...qtyDualRootCsvColumns({ measureHeader: "Jumlah" }),
-    { header: "Dokumen", get: (m) => m.source_document_label || m.source_document || "" },
-  ], [balances]);
-
-  useEffect(() => { fetchBalances(); /* eslint-disable-next-line */ }, [selectedEntity]);
-
-  const fetchBalances = async () => {
-    setLoading(true);
-    try {
-      const [b, pg] = await Promise.all([
-        axios.get(`${API}/inventory/balances`, { params: ownerParams }),
-        axios.get(`${API}/pegging/rolls`),
-      ]);
-      setBalances(Array.isArray(b.data) ? b.data : []);
-      // KN-D25 — server menandai daftar yang terpotong (X-Truncated/X-Total-Count).
-      setBalancesTotal({ truncated: String(b.headers?.["x-truncated"] || "0") === "1",
-                         total: Number(b.headers?.["x-total-count"] || 0) });
-      setPeggedRolls(Array.isArray(pg.data) ? pg.data : []);
-      setError("");
-      axios.get(`${API}/inventory/low-stock-summary`, { params: { ...ownerParams, limit: 0 } })
-        .then((r) => setLowSummary(r.data || null)).catch(() => setLowSummary(null));
-    } catch (e) { setError(e.response?.data?.detail || "Gagal memuat data stok & inventori."); }
-    finally { setLoading(false); }
-  };
 
   const handleRefresh = () => {
     fetchBalances();
     rollsPaged.refresh();
-    movementsPaged.refresh();
+    setReportKey((k) => k + 1);
   };
 
-  const fetchHistory = async (productId) => {
-    setHistLoading(true);
-    try {
-      const r = await axios.get(`${API}/history/${productId}`);
-      setHistory(r.data);
-    } catch { setHistory([]); }
-    finally { setHistLoading(false); }
-  };
-
-  const handleRowClick = (row) => {
-    if (selectedRow?.id === row.id) { setSelectedRow(null); setHistory([]); return; }
-    setSelectedRow(row);
-    fetchHistory(row.product_id);
-  };
+  // ADAPTASI P2 — klik baris saldo membuka Kartu Stok segmen itu (produk × gudang × PT pemilik); klik lagi menutup.
+  const handleRowClick = (row) => setSelectedRow(selectedRow?.id === row.id ? null : row);
 
   const openStockForm = () => {
     setStockForm({ ...emptyForm, owner_entity_id: selectedEntity !== "all" ? selectedEntity : "" });
@@ -353,7 +289,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
 
       {/* Search Bar — FIX-8: kotak cari baku (dulu isian buatan layar dengan tombol hapus tanpa label) */}
       <SearchInput testId="inventory-search-input" value={searchQuery} onChange={setSearchQuery}
-        placeholder="Cari SKU, produk, gudang, lot, roll, pemilik..." />
+        placeholder={tab === "ledger" ? "Cari nomor roll, nomor dokumen, lot…" : "Cari SKU, produk, gudang, lot, roll, pemilik..."} />
 
       {/* Warehouse filter + tabs + actions */}
       <div className="flex flex-wrap items-center gap-2">
@@ -433,33 +369,6 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
         </div>
       )}
 
-      {/* Penyaring jenis mutasi — hanya saat tab Mutasi (US11: temukan pengambilan bahan sample) */}
-      {tab === "ledger" && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[#FAFBFC] border border-[#EFF0F2] px-3 py-1.5"
-          data-testid="ledger-filter-bar">
-          <span className="text-[11px] font-semibold text-[#6B6B73]">Jenis mutasi</span>
-          <div className="w-[240px]">
-            <KNSelect data-testid="ledger-type-filter" className="field !h-8 !text-[11.5px]"
-              value={movTypeFilter} onValueChange={setMovTypeFilter}
-              options={MOV_TYPE_OPTIONS} placeholder="Semua jenis mutasi" />
-          </div>
-          <button type="button" data-testid="ledger-quick-sample"
-            onClick={() => setMovTypeFilter(movTypeFilter === "sample_issue" ? "" : "sample_issue")}
-            className={`rounded-full px-3 py-1 text-[11px] font-semibold whitespace-nowrap transition-all ${movTypeFilter === "sample_issue" ? "bg-[#8C4A00] text-white" : "bg-white border border-[#EBD9BF] text-[#8C4A00] hover:bg-[#FFF6E5]"}`}>
-            Ambil Bahan Sample (R&D)
-          </button>
-          {movTypeFilter && (
-            <button type="button" data-testid="ledger-type-reset" onClick={() => setMovTypeFilter("")}
-              className="text-[11px] font-semibold text-[#0058CC] hover:underline">
-              Tampilkan semua
-            </button>
-          )}
-          <span className="ml-auto text-[11px] text-[#8E8E93]" data-testid="ledger-total">
-            {movementsPaged.total || 0} mutasi
-          </span>
-        </div>
-      )}
-
       {/* FASE P5 — form stok awal jadi POP-UP: tabel stok di belakang tetap terlihat.
           Dulu kartunya menyelip di tengah halaman & mendorong tabel ke bawah. */}
       <FormModal
@@ -491,7 +400,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
       </FormModal>
 
       {/* MAIN CONTENT — 2 panel */}
-      <div className={`grid grid-cols-1 gap-3 ${selectedRow && tab === "balances" ? "lg:grid-cols-[1fr_300px]" : ""}`}>
+      <div className={`grid grid-cols-1 gap-3 ${selectedRow && tab === "balances" ? "lg:grid-cols-[1fr_340px]" : ""}`}>
         {tab === "balances" && (
           <div className="flex flex-col gap-2">
             <div className="kn-list-toolbar justify-end">
@@ -528,7 +437,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
               canPeg={canPeg}
               onPeg={setPegRoll}
               onUnpeg={handleUnpeg}
-              busyRollId={pegBusyId}
+              busyRollId={pegBusyId} freshIds={pegOnly ? null : rollsPaged.freshIds}
               onChanged={() => rollsPaged.refresh()}
             />
             {!pegOnly && (
@@ -556,36 +465,18 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
           </div>
         )}
 
+        {/* ADAPTASI P2 — Laporan Mutasi: saringan periode/produk/lot/arah/jenis, ringkasan + kartu stok, rincian berhalaman.
+            US11 (cari pengambilan bahan sample) = pilih jenis "Ambil Bahan Sample (R&D)" di saringan jenis. */}
         {tab === "ledger" && (
-          <div className="flex flex-col gap-2">
-            <LedgerTable movements={movementsPaged.items} balances={balances} loading={movementsPaged.loading} />
-            <PaginationBar
-              testId="ledger-pager"
-              label="pergerakan"
-              page={movementsPaged.page}
-              pageSize={movementsPaged.pageSize}
-              total={movementsPaged.total}
-              hasMore={movementsPaged.hasMore}
-              loading={movementsPaged.loading}
-              onPrev={movementsPaged.prev}
-              onNext={movementsPaged.next}
-              onPageSize={movementsPaged.setPageSize}
-              exportConfig={{ columns: movementCsvColumns, rows: movementsPaged.items,
-                fetchAll: movementsPaged.fetchAll, filename: "mutasi-persediaan" }}
-              exportSpec={{ dataset: "inventory_movements", label: "mutasi-persediaan", search: searchQuery,
-                filters: [warehouseFilter !== "all" && ["warehouse_id", "eq", warehouseFilter],
-                  movTypeFilter && ["movement_type", "eq", movTypeFilter]], sort: [{ key: "timestamp", dir: "desc" }] }}
-            />
-          </div>
+          <MovementReport warehouseId={warehouseFilter === "all" ? "" : warehouseFilter} search={searchQuery}
+            products={products} perms={user?.permissions || {}} refreshKey={reportKey} />
         )}
 
         {selectedRow && tab === "balances" && (
-          <ProductHistoryPanel
-            selectedRow={selectedRow}
-            history={history}
-            histLoading={histLoading}
-            onClose={() => { setSelectedRow(null); setHistory([]); }}
-          />
+          <StockCardPanel key={selectedRow.id} balance={selectedRow} productId={selectedRow.product_id}
+            sku={selectedRow.sku} productName={selectedRow.product_name} warehouseId={selectedRow.warehouse_id}
+            warehouseName={selectedRow.warehouse_name} entityId={selectedRow.owner_entity_id}
+            perms={user?.permissions || {}} onClose={() => setSelectedRow(null)} />
         )}
       </div>
 
@@ -603,6 +494,8 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
       ) : null}
 
       <WarehouseStructure warehouses={warehouses} loading={loading} />
+
+      {rollFokus && <RollJourneyPopup rollId={rollFokus} onClose={() => setRollFokus("")} />}
 
       {/* Pegging modal */}
       {pegRoll && (

@@ -16,6 +16,7 @@ from pymongo import ReturnDocument
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc
+from services import rfid_live
 
 
 
@@ -78,8 +79,10 @@ def assert_legacy_protocol(device: Dict[str, Any]) -> None:
 
 async def _mark_online(device_id: str) -> None:
     # RF-13 — filter enabled: device yang dinonaktifkan di tengah request tidak "hidup" lagi
-    await db.rfid_devices.update_one({"id": device_id, "enabled": {"$ne": False}}, {"$set": {
-        "status": "online", "last_heartbeat": now_iso()}})
+    # DS-T16 — tulisan sama, kini mengembalikan keadaan SEBELUMNYA → sinyal hanya pada transisi basi/offline → online.
+    sebelum = await db.rfid_devices.find_one_and_update({"id": device_id, "enabled": {"$ne": False}}, {"$set": {
+        "status": "online", "last_heartbeat": now_iso()}}, projection={"_id": 0, "status": 1, "last_heartbeat": 1})
+    rfid_live.perangkat_online(sebelum)
 
 
 async def heartbeat(device: Dict[str, Any]) -> Dict[str, Any]:
@@ -244,6 +247,8 @@ async def ingest(device: Dict[str, Any], epcs: Optional[List[str]] = None,
              "$inc": inc_}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
         verdict = "red" if p["red_count"] else ("green" if p["green_count"] else "info")  # UX-01 red-dominant
         await db.rfid_passages.update_one({"id": p["id"]}, {"$set": {"verdict": verdict}})
+        if verdict != p.get("verdict"):   # DS-T16 — putusan lintasan lama BERUBAH (bukan per batch bacaan)
+            rfid_live.umum(rfid_live.PUTUSAN_LAMA)
         passage = {**p, "verdict": verdict}
     if obs:
         await db.rfid_observations.update_many({"_id": {"$in": [o["_id"] for o in obs]}}, {"$set": {"processed": True}})

@@ -1,6 +1,7 @@
 package id.kubusteknologi.kn.u300;
 import org.json.*;
 import java.util.*;
+import id.kubusteknologi.kn.u300.core.AntennaGuard;
 import id.kubusteknologi.kn.u300.core.BackgroundLearner;
 import id.kubusteknologi.kn.u300.core.GatePipeline;
 import id.kubusteknologi.kn.u300.core.PassageMachine;
@@ -12,15 +13,23 @@ import id.kubusteknologi.kn.u300.core.PassageMachine;
  */
 final class Config {
     static final List<String> POSITIONS=Arrays.asList("atas","kiri","kanan","lainnya");
+    /** builtin_service.action: block = port bawaan terbuka sebelum ATAU sesudah init() → tidak mulai; block_after_init = hanya sesudah init() (broadcast SDK dicoba dulu); warn = dicatat saja. */
+    static final List<String> BUILTIN_ACTIONS=Arrays.asList("block","block_after_init","warn");
+    /**
+     * Bawaan radio.max_conducted_dbm (RL-02): ±400 mW EIRP (≈26 dBm) dikurangi antena 12 dBi ≈ 14 dBm + rugi kabel →
+     * ±15–16 dBm konduksi (KEPUTUSAN_GATE_RFID §2). Daya port di atas batas → profil ditolak (fail-closed). Antena ber-gain
+     * lebih rendah → profil mengisi batas sendiri (0–33).
+     */
+    static final int DEFAULT_MAX_CONDUCTED_DBM=id.kubusteknologi.kn.u300.core.RadioSetup.DEFAULT_MAX_CONDUCTED_DBM;
     final JSONObject raw,gate,policy,parameters,passageParameters,tuning,radio,sensors,indicators;
     final String version,gateId,direction,basis,sensorMode,pinA,pinB;
     final Set<String> antennas=new LinkedHashSet<>();
     final Map<String,String> positions=new LinkedHashMap<>();
-    final int maxEvents,maxBody,idleMs,maxMs,activeState,gpiPollMs,antennaBase,readQueue;
+    final int maxEvents,maxBody,idleMs,maxMs,activeState,gpiPollMs,antennaBase,readQueue,maxConductedDbm;
     final int greenOut,yellowOut,redOut,buzzerOut;
     final long maxQueue,minBlockMs,minClearMs,checkpointMs,uploadBudgetMs,yellowHoldMs,buzzerMs;
-    final boolean indicatorsEnabled;
-    final int[] builtinPorts;final String builtinAction;
+    final boolean indicatorsEnabled,maxConductedFromProfile;
+    final int[] builtinPorts;final String builtinAction,antennaConnectCheck;
     final GatePipeline.Settings pipeline=new GatePipeline.Settings();
 
     static String fingerprint(JSONObject source){JSONObject copy=Json.parse(source.toString());copy.remove("server_time");return Json.canonical(copy);}
@@ -68,10 +77,15 @@ final class Config {
             if(parameters.has("expected_antenna_power_dbm"))r.put("antenna_power_dbm",parameters.getJSONObject("expected_antenna_power_dbm"));
         }
         radio=r;
+        // ---- batas daya konduksi (RL-02): radio.max_conducted_dbm, bawaan DEFAULT_MAX_CONDUCTED_DBM
+        maxConductedFromProfile=radio.has("max_conducted_dbm")&&!radio.isNull("max_conducted_dbm");
+        maxConductedDbm=range(radio,"max_conducted_dbm",DEFAULT_MAX_CONDUCTED_DBM,0,33,"Batas daya");
         if(!sim){
             if(radio.optInt("region_code",-1)<0)throw new Exception("Region perlu commissioning (kandidat 0x3F = 63 Indonesia 920–923 MHz, wajib dikonfirmasi di unit).");
             JSONObject power=radio.optJSONObject("antenna_power_dbm");if(power==null)throw new Exception("Daya per port perlu commissioning.");
-            for(String ant:antennas){if(!power.has(ant)||power.getInt(ant)<0||power.getInt(ant)>33)throw new Exception("Antena/power belum valid (port "+ant+").");}
+            for(String ant:antennas){if(!power.has(ant)||power.getInt(ant)<0||power.getInt(ant)>33)throw new Exception("Antena/power belum valid (port "+ant+").");
+                if(power.getInt(ant)>maxConductedDbm)throw new Exception("Daya port "+ant+" "+power.getInt(ant)+" dBm di atas batas konduksi "+maxConductedDbm+" dBm ("
+                    +(maxConductedFromProfile?"radio.max_conducted_dbm":"bawaan, radio.max_conducted_dbm tidak diisi")+"; ±400 mW EIRP ≈ 26 dBm dikurangi gain antena). Turunkan daya, atau isi batas sesuai gain antena terukur.");}
         }
         JSONObject gen2=radio.optJSONObject("gen2");
         if(gen2!=null)for(Iterator<String> it=gen2.keys();it.hasNext();){String k=it.next();if(!Arrays.asList(id.kubusteknologi.kn.u300.core.RadioSetup.GEN2_KEYS).contains(k))throw new Exception("Kunci Gen2 tidak dikenal: "+k);range(gen2,k,0,0,255,"Gen2");}
@@ -125,7 +139,8 @@ final class Config {
         builtinPorts=new int[ports==null?2:ports.length()];
         if(ports==null){builtinPorts[0]=9160;builtinPorts[1]=9260;}else for(int i=0;i<ports.length();i++)builtinPorts[i]=ports.getInt(i);
         builtinAction=builtin==null?"block":builtin.optString("action","block");
-        if(!Arrays.asList("block","warn").contains(builtinAction))throw new Exception("builtin_service.action wajib block/warn.");
+        if(!BUILTIN_ACTIONS.contains(builtinAction))throw new Exception("builtin_service.action wajib block/block_after_init/warn.");
+        antennaConnectCheck=AntennaGuard.mode(tuning.opt("antenna_connect_check"));
         pipeline.antennas.addAll(antennas);
         if(pipeline.ringMs<m.preBufferMs+1000)throw new Exception("ring_buffer_ms wajib ≥ pre_buffer_ms + 1000.");
         if(minBlockMs<gpiPollMs)throw new Exception("min_block_ms wajib ≥ gpi_poll_ms (debounce tidak boleh lebih rapat dari polling GPI).");
@@ -164,8 +179,14 @@ final class Config {
         }
     }
 
+    /** Port layanan bawaan yang terbuka SEBELUM init() menghentikan start (hanya action=block). */
+    boolean builtinBlocksBeforeInit(){return "block".equals(builtinAction);}
+    /** Port layanan bawaan yang masih terbuka SESUDAH init() menghentikan start (block & block_after_init; RE-05). */
+    boolean builtinBlocksAfterInit(){return "block".equals(builtinAction)||"block_after_init".equals(builtinAction);}
+
     JSONObject summary(){
-        return Json.obj("config_version",version,"gate",gateId,"direction",direction,"basis",basis,"sensor_mode",sensorMode,"antennas",new JSONArray(antennas),"positions",new JSONObject(positions),"calibration_status",passageParameters.optString("calibration_status","initial"));
+        return Json.obj("config_version",version,"gate",gateId,"direction",direction,"basis",basis,"sensor_mode",sensorMode,"antennas",new JSONArray(antennas),"positions",new JSONObject(positions),"calibration_status",passageParameters.optString("calibration_status","initial"),
+            "max_conducted_dbm",maxConductedDbm,"max_conducted_source",maxConductedFromProfile?"profil":"bawaan","antenna_connect_check",antennaConnectCheck,"builtin_action",builtinAction);
     }
 
     static JSONObject simulation(){

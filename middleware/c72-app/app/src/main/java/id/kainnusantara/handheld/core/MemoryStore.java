@@ -26,6 +26,11 @@ public final class MemoryStore implements Store {
     public synchronized String snapshot(String kind, String docId) { String[] s = snaps.get(kind + "|" + docId); return s == null ? null : s[0]; }
     public synchronized long snapshotSavedAt(String kind, String docId) { String[] s = snaps.get(kind + "|" + docId); return s == null ? 0 : Long.parseLong(s[1]); }
 
+    public synchronized void clearReadCache() {
+        snaps.clear();
+        kv.keySet().removeIf(k -> k.startsWith(OperatorCache.KEPT_PREFIX));
+    }
+
     public synchronized void enqueue(OutboxItem item) {
         if (out.containsKey(item.id)) throw new IllegalStateException("ID antrean ganda: " + item.id);
         out.put(item.id, item);
@@ -69,6 +74,8 @@ public final class MemoryStore implements Store {
     public synchronized void docCode(String kind, String docId, String code, String state, String message) {
         codes.computeIfAbsent(kind + "|" + docId, k -> new LinkedHashMap<>()).put(code, new String[]{code, state, message == null ? "" : message});
     }
+
+    public synchronized void clearDocCodes(String kind, String docId) { codes.remove(kind + "|" + docId); }
 
     public synchronized List<String[]> docCodes(String kind, String docId) {
         Map<String, String[]> m = codes.get(kind + "|" + docId);

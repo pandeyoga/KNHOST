@@ -7,14 +7,14 @@
    "available_qty": 1760.0,
    "available_rolls": 15,
    "customers": 4,
-   "products": 5,
+   "products": 6,
    "reserved_by_unit": 0,
    "reserved_qty": 0.0,
    "unitless_product_ids": 0,
    "warehouses": 3
   },
   "orders": 1,
-  "products": 5,
+  "products": 6,
   "stock_scope": [
    "basis",
    "entity_ids",

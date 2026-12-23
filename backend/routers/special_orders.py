@@ -228,6 +228,8 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
         address = customer.get("addresses", [{}])[0] if customer.get("addresses") else {}
     
     entity_id = payload.entity_id or customer.get("entity_id") or ctx.active_entity_id
+    from services.customer_order_guard import periksa_pelanggan_pesanan   # PLG-T10 (KP-5)
+    await periksa_pelanggan_pesanan(customer, user, entity_id)
     items = []
     if payload.items:
         try:
@@ -537,6 +539,8 @@ async def redesign_special_order(order_id: str, payload: RedesignBody, request: 
     """L03 LN-030 — motif berubah = Special Order BARU berlabel redesign dengan tautan asal."""
     user = await require_permission(request, "order", "create")
     od = await _od_or_404(order_id, request)
+    from services.customer_order_guard import periksa_pesanan_turunan   # PLG-T10 — pesanan baru, PT = PT OD asal
+    await periksa_pesanan_turunan(od, user)
     try:
         item, design = await so_items.artwork_of(od, payload.item_id)
     except so_items.ItemError as exc:
@@ -1419,8 +1423,10 @@ async def convert_special_order_to_so(order_id: str, request: Request) -> Dict[s
                       actor=user.get("name", ""))
     # Reuse penuh create_order (local import → hindari circular import).
     from routers.sales_orders import create_order as _create_sales_order
+    from services.customer_order_guard import KONVERSI_PESANAN_KHUSUS, pesanan_lanjutan   # PLG-T10 — lanjutan OD
     try:
-        sales_order = await _create_sales_order(so_payload, request)
+        with pesanan_lanjutan(KONVERSI_PESANAN_KHUSUS):
+            sales_order = await _create_sales_order(so_payload, request)
     except Exception:
         await _saga.release("special_orders", order_id)   # SO belum lahir → aman dilepas
         raise

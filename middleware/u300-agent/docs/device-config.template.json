@@ -37,6 +37,8 @@
           "3": -1
         },
         "_antenna_power_dbm": "Titik awal riset ±15–16 dBm konduksi (batas ±400 mW EIRP dengan antena 12 dBi). -1 = belum dikomisikan. Rentang/langkah dari uji meja butir 6.",
+        "max_conducted_dbm": 16,
+        "_max_conducted_dbm": "Batas daya konduksi per port (bilangan bulat 0–33). Daya port profil di atasnya → agent menolak profil (fail-closed). Tidak diisi = 16 (±400 mW EIRP ≈ 26 dBm dikurangi antena 12 dBi dan rugi kabel). Antena ber-gain lebih rendah: hitung EIRP lalu isi batas sendiri.",
         "gen2": {
           "query_session": 0,
           "query_target": 0
@@ -67,9 +69,12 @@
         "antenna_index_base": 1,
         "yellow_hold_ms": 5000,
         "buzzer_ms": 3000,
+        "antenna_connect_check": "block",
+        "_antenna_connect_check": "block (bawaan) = port antenna_ids yang tidak terdeteksi tersambung (getAntennaConnectState) atau status tak terbaca → inventory tidak dimulai; warn = dicatat di laporan setelan radio lalu tetap dimulai. Keandalan deteksi di unit dibuktikan uji meja butir 1.",
         "builtin_service": {
           "ports": [9160, 9260],
-          "action": "block"
+          "action": "block",
+          "_action": "block (bawaan) = port terbuka sebelum ATAU sesudah init() → capture tidak dimulai; block_after_init = init() dicoba dulu (broadcast SDK mematikan layanan bawaan), port masih terbuka sesudahnya → tidak dimulai; warn = dicatat saja. Pilih dari hasil uji meja butir 9."
         }
       }
     }

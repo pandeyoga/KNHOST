@@ -1235,3 +1235,70 @@ E("returns.grade_price_factors", group="retur-koreksi", section="retur", type="t
   example="A 100 %, B 70 % → roll harga daftar Rp 50.000 turun dari A ke B: rugi Rp 15.000 per satuan "
           "(paling banyak nilai buku roll)",
   consumers=("services/return_grade_impairment.py:grade_factors",))
+
+# GRG (keputusan pemilik 16 Des 2026; spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md` §6.1) —
+# batas selisih kirim bahan ke mitra makloon terhadap jumlah SPK. Menyimpang dari standar §2.1 (bawaan = perilaku hari
+# ini, yaitu tanpa batas) karena pemilik memutus 3 %. Tidak bertanggal: dibaca saat aksi (saran, daftar kirim, kirim).
+E("makloon.toleransi_kirim_pct", group="pembelian", section="makloon-kirim", type="pct", default=3, min=0, max=50,
+  step=0.5, unit="%", scopes=G, permission=_MAKLOON_PERM, bertanggal=False, risk="high", requires_reason=True,
+  label="Batas selisih kirim bahan tanpa persetujuan",
+  help="Selisih jumlah bahan yang dikirim ke mitra makloon dibanding jumlah di SPK. Di dalam batas kiriman langsung "
+       "tercatat; di luar batas kiriman ditahan sampai disetujui pemegang izin. 0 = setiap selisih, sekecil apa pun, "
+       "perlu persetujuan.",
+  impact="Kiriman bahan dari gudang di luar batas ini ditolak sampai pemegang izin \"Setujui kirim bahan di luar "
+         "toleransi\" menyetujuinya dengan alasan. Kain yang diteruskan dari mitra ke mitra berikutnya tidak dinilai.",
+  example="3 % · SPK 5.000 yard → 4.850–5.150 yard langsung tercatat; 4.800 yard perlu persetujuan",
+  consumers=("services/makloon_kirim_toleransi.py:toleransi_pct",))
+# GRG-BSK-FIX (review akhir GRG × BSK, I1) — roll BS hasil langkah makloon ikut ke langkah berikutnya atau tidak.
+# Menyimpang dari standar §2.1 (bawaan = perilaku hari ini, yaitu ikut): keputusan pengendali 17 Des 2026 mengikuti
+# keputusan pemilik 11–14 (16 Des) — BS dari makloon bernilai 0 dan dijual lewat Pesanan BS. Pemilik bisa membaliknya per
+# PT. Tidak bertanggal: dibaca saat aksi (saran roll daftar kirim, target langkah berikutnya saat hasil diterima).
+E("makloon.bs_lanjut_langkah", group="pembelian", section="makloon-kirim", type="bool", default=False,
+  scopes=G, permission=_MAKLOON_PERM, bertanggal=False, risk="medium",
+  label="Roll BS ikut ke langkah makloon berikutnya",   # penjaga teks T1: label ≤ 45 huruf; kalimat lengkap di help
+  help="Roll BS (barang sortir) ikut dikirim ke langkah makloon berikutnya. "
+       "Mati = roll grade BS hasil langkah makloon tidak diteruskan ke mitra berikutnya: roll BS tidak disarankan di "
+       "daftar kirim roll utuh dan panjangnya tidak dihitung ke jumlah bahan langkah berikutnya — roll BS dijual lewat "
+       "Pesanan BS. Roll BS tetap bisa ditambahkan manual ke daftar kirim.",
+  impact="Mengubah saran roll daftar kirim dan jumlah bahan (target toleransi kirim) langkah makloon berikutnya yang "
+         "dihitung saat hasil langkah sebelumnya diterima. Langkah yang sudah dikirim tidak berubah.",
+  example="Mati · hasil tenun 950 yard (900 A + 50 BS) → bahan langkah celup 900 yard; hidup → 950 yard",
+  consumers=("services/makloon_roll_saran.py:bs_lanjut_langkah",))
+
+# ═══════════════════════════════════════════════════════════════════════════
+# RQC — retur QC dua tahap (spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §8; keputusan
+# pemilik 16 Des 2026 RQ-1…RQ-6). Sub-judul sendiri "Retur: pemeriksaan & kiriman" (sub-judul `retur` sudah 12 kunci).
+# `returns.alur_dua_tahap` dipotret ke dokumen saat retur dibuat (`sales_returns.flow`); bawaan mati = perilaku hari ini,
+# menyalakannya (global) = langkah rilis. Foto minimal bawaan 1 = keputusan pemilik RQ-1.
+# ═══════════════════════════════════════════════════════════════════════════
+E("returns.alur_dua_tahap", group="retur-koreksi", section="retur-qc", type="bool", default=False,
+  scopes=("global", "entity"), permission=("sales_return", "policy"), bertanggal=False, risk="high",
+  requires_reason=True,
+  label="Retur baru memakai pemeriksaan dua tahap",
+  help="Nyala: retur baru diperiksa sales di HP (pindai QR, foto, hangtag), diputus pemegang izin, uangnya diproses "
+       "Finance sebelum QC Rancamalang. Mati: alur lama (uang sesudah QC).",
+  impact="Berlaku untuk retur yang dibuat sesudah diubah; retur yang sudah ada tetap selesai di alurnya sendiri.",
+  example="Nyala untuk satu PT → retur baru PT itu dimulai dari pemeriksaan awal di HP sales; retur lama tidak "
+          "berpindah",
+  consumers=("services/return_qc2_flow.py:flow_for_new",))
+
+E("returns.pemeriksaan_foto_min_per_roll", group="retur-koreksi", section="retur-qc", type="int", default=1,
+  min=0, max=10, step=1, unit="foto", scopes=("global", "entity"), permission=("sales_return", "policy"),
+  bertanggal=False, risk="medium",
+  label="Foto minimal per roll saat pemeriksaan awal",
+  help="Jumlah foto tiap roll yang wajib diunggah sales sebelum retur diajukan. 0 = foto tidak wajib (tidak "
+       "disarankan; keputusan pemilik 16 Des: foto wajib).",
+  impact="Retur dengan roll yang fotonya kurang dari angka ini tidak bisa diajukan untuk persetujuan.",
+  example="1 → tiap roll retur wajib punya minimal satu foto sebelum diajukan",
+  consumers=("services/return_qc2_precheck.py:foto_minimal",))
+
+# RQC-T6 — ongkir kiriman retur tanggungan pelanggan (alasan pelanggan, RQ-3c) dipotong dari pengembalian (RQ-3d); bawaan
+# nyala = keputusan pemilik 16 Des (P16).
+E("returns.ongkir_pelanggan_potong_retur", group="retur-koreksi", section="retur-qc", type="bool", default=True,
+  scopes=("global", "entity"), permission=("sales_return", "policy"), bertanggal=False, risk="medium",
+  label="Ongkir pelanggan dipotong dari nilai retur",
+  help="Mati = ongkir tanggungan pelanggan langsung masuk antrean ditagih terpisah.",
+  impact="Nyala: bagian ongkir kiriman retur yang ditanggung pelanggan dipotong saat Finance memproses uangnya "
+         "(pengembalian tunai dulu, lalu saldo, lalu potong piutang); yang tidak tertutup masuk antrean perlu ditagih.",
+  example="Nyala → retur Rp 1.110.000 dengan ongkir pelanggan Rp 200.000: saldo pelanggan Rp 910.000",
+  consumers=("services/return_qc2_ongkir.py:potong_aktif",))

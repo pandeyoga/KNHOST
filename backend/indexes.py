@@ -95,6 +95,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("barcode", A)],
     ],
     "inventory_movements": [
+        # ADAPTASI P2 (Laporan Mutasi & Kartu Stok) memakai dua index berikut untuk {PT, waktu} dan {produk, gudang,
+        # waktu}. Arah kunci terakhir tidak berpengaruh (index dibaca dua arah), jadi kembaran ber-arah naik TIDAK
+        # dibuat — hanya menambah beban tulis koleksi terpanas. Tanggal buku: `ADP_INDEXES` (dijaga `test_ADP4_…`).
         [("product_id", A), ("warehouse_id", A), ("timestamp", D)],
         [("owner_entity_id", A), ("timestamp", D)],
         [("roll_id", A)],
@@ -114,6 +117,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "sales_orders": [
         [("entity_id", A), ("status", A), ("created_at", D)],
         [("customer_id", A), ("created_at", D)],
+        [("customer_id", A), ("entity_id", A), ("created_at", A)],   # PLG-T6 — aktivitas belanja per (toko, PT)
         [("status", A), ("created_at", D)],
         [("number", A)],
         [("stage", A)],
@@ -356,6 +360,18 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "customer_balances": [           # CR-T2 — saldo piutang tersimpan (unik pasangan: REQUIRED_UNIQUE_INDEXES)
         [("entity_id", A), ("overdue_as_of", A)],
     ],
+    "customer_owner_history": [      # PLG-T2 — riwayat pemilik toko (satu baris terbuka: REQUIRED_UNIQUE_INDEXES)
+        [("customer_id", A), ("valid_from", A)],
+        [("sales_id", A), ("terbuka", A)],
+        [("valid_from", A)],         # PLB-T11 — laporan pergerakan: peralihan yang berlaku dalam periode
+    ],
+    "customer_dormancy_cases": [     # PLB-T5 — kasus toko tanpa belanja (satu terbuka per toko: REQUIRED_UNIQUE_INDEXES)
+        [("entity_id", A), ("status", A), ("created_at", A)],
+    ],
+    "customer_claim_requests": [     # PLB-T8 — permintaan pegang toko lepas (satu diajukan per toko: REQUIRED_UNIQUE_INDEXES)
+        [("entity_id", A), ("status", A), ("created_at", A)],
+        [("requested_by_id", A), ("status", A)],
+    ],
     "collection_followups": [        # CR-T5 — antrean "Janji bayar" per PT (status janji dihitung saat dibaca)
         [("entity_id", A), ("outcome", A), ("promise_date", A)],
     ],
@@ -401,9 +417,15 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "customers": [
         [("entity_id", A), ("status", A)],
         [("assigned_sales_id", A)],
-        [("customer_group_id", A)],
-        [("code", A)],
         [("segment", A)],
+        # PLG-T4 — cari & cek kembar (`customer_write_service.cari_kembar`), daftar per pemegang, tim pendamping.
+        # `customer_group_id` (tak pernah dibaca) dan `code` (ganda dengan unik `uq_code`) dibuang.
+        [("entity_id", A), ("name_key", A)],
+        [("phone", A)],
+        [("npwp_digits", A)],
+        [("entity_id", A), ("assigned_sales_id", A), ("status", A)],
+        [("sales_team.sales_id", A)],
+        [("verification.status", A), ("entity_id", A)],   # PLB-T9 — antrean verifikasi toko (`verification.status == "menunggu"`)
     ],
     "suppliers": [
         [("entity_id", A), ("status", A)],
@@ -461,6 +483,12 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("customer_id", A)],
         [("order_id", A)],
         [("number", A)],
+        [("flow", A), ("goods_stage", A), ("entity_id", A)],   # RQC-T3 — saringan meja retur qc2 per tahap barang
+        # RQC-FIX 6c — kueri meja retur qc2 (`return_qc2_desk`) yang tidak lagi selektif begitu semua retur qc2:
+        [("flow", A), ("ongkir_pelanggan.status", A), ("entity_id", A)],    # Finance: ongkir perlu ditagih
+        [("flow", A), ("goods_return_pending", A), ("entity_id", A)],       # Gudang: kembalikan ke pelanggan
+        [("flow", A), ("goods_counts.with_holder", A), ("entity_id", A)],   # Gudang: menunggu kiriman ($or)
+        [("flow", A), ("goods_counts.at_warehouse", A), ("entity_id", A)],
     ],
     "purchase_requisitions": [
         [("entity_id", A), ("status", A), ("created_at", D)],
@@ -585,6 +613,32 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("list_key", A), ("owner_user_id", A)],
         [("id", A)],
     ],
+    # ── RQC-T4 — buku pembantu akun Persediaan Retur Dalam Perjalanan: baris terbuka per PT (invarian & meja Finance);
+    #    unik (retur, roll, penyelesaian) di REQUIRED_UNIQUE_INDEXES ──
+    "return_transit_values": [
+        [("entity_id", A), ("status", A)],
+        [("return_id", A)],
+    ],
+    # ── RQC-T6 — kiriman retur ke Rancamalang (manifes `KRT-`): daftar per PT & status; roll per retur. Unik `number`:
+    #    UNIQUE_DOC_NUMBER_FIELDS ──
+    "return_manifests": [
+        [("entity_id", A), ("status", A), ("created_at", D)],
+        [("rolls.return_id", A)],
+    ],
+    # ── RQC-T8 — nasib barang retur qc2 per roll (unik (retur, roll): REQUIRED_UNIQUE_INDEXES) dan temuan QC retur per
+    #    toko untuk kartu pelanggan (terbaru dulu; unik (retur, roll): REQUIRED_UNIQUE_INDEXES) ──
+    "return_roll_fates": [
+        [("entity_id", A), ("status", A)],
+    ],
+    "customer_return_findings": [
+        [("customer_id", A), ("at", D)],
+    ],
+    # ── RQC-T9 — draf klaim retur ke pemasok/makloon (`KRP-`): daftar per PT & status, klaim per retur. Unik `number`:
+    #    UNIQUE_DOC_NUMBER_FIELDS; satu draf aktif per (retur, pihak): REQUIRED_UNIQUE_INDEXES ──
+    "return_supplier_claims": [
+        [("entity_id", A), ("status", A)],
+        [("return_id", A)],
+    ],
 }
 
 
@@ -613,6 +667,10 @@ UNIQUE_DOC_NUMBER_FIELDS = [
     ("petty_expenses", "number"),   # G5-C (KK-1) — pengeluaran kas kecil (`EXP-` per PT; id turunan PT + Idempotency-Key)
     ("supplier_prepayments", "number"),   # G5-B — uang muka pemasok (`UMP-` per PT)
 ]
+# RQC-T6 — kiriman retur ke Rancamalang (`KRT-` per PT; koleksi baru → data lama tidak kembar)
+UNIQUE_DOC_NUMBER_FIELDS += [("return_manifests", "number")]
+# RQC-T9 — draf klaim retur ke pemasok/makloon (`KRP-` per PT; koleksi baru → data lama tidak kembar)
+UNIQUE_DOC_NUMBER_FIELDS += [("return_supplier_claims", "number")]
 
 
 # ── FIX-5 (B3a SCH-9, PREP-H §9) — kunci aplikasi `id` ────────────────────────────────────────────────────────
@@ -632,7 +690,7 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "products", "warehouses", "warehouse_sites",
     # RFID
     "rfid_tags", "rfid_devices", "rfid_print_jobs", "rfid_verify_sessions", "rfid_incidents", "rfid_cycle_counts",
-    "rfid_reads", "rfid_passages", "roll_label_prints",
+    "rfid_reads", "rfid_passages", "roll_label_prints", "roll_corrections",
     # dokumen WMS
     "putaway_orders", "warehouse_transfers", "shipments", "logistics_deliveries", "goods_receipts", "wms_tasks",
     "cycle_count_sessions", "inspections", "makloon_orders", "repair_orders", "mdq_cuts", "internal_requests",
@@ -671,6 +729,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "hr_compensation_history", "hr_employee_assignments",
     # CR-T2 — saldo piutang tersimpan per pelanggan per PT (`cbl_…`).
     "customer_balances",
+    # PLG-T2 — riwayat pemilik toko (`coh_…`).
+    "customer_owner_history",
     # PY-T3 — hari libur PT (`hhol_…`) dan saldo awal pajak karyawan per PT per tahun (`htob_…`).
     "hr_holidays", "hr_tax_opening_balances",
     # CR-T3 — penolakan gerbang kredit saat pesanan dibuat (`cgr_…`).
@@ -752,6 +812,8 @@ HOT_PATH_INDEXES: Dict[str, List[IndexKeys]] = {
     "material_reservations": [[("product_id", A), ("status", A)]],
     "rfid_tags": [[("epc", A)],
                   [("owner_entity_id", A), ("status", A), ("encoded_at", D)]],   # daftar tag (`/rfid/tags`) + jumlahnya
+    # ADAPTASI P4 — dokumen Ubah data roll per roll (info roll / audit)
+    "roll_corrections": [[("roll_id", A), ("created_at", D)]],
 }
 
 
@@ -907,6 +969,10 @@ async def ensure_performance_indexes() -> dict:
                 failed += 1
                 logger.warning("[indexes] %s.%s gagal: %s", collection, name, exc)
     summary = {"created": created, "existed": existed, "failed": failed}
+    summary["bsk"] = await _ensure_bsk_indexes()   # BSK — indeks bernama Barang BS (`BSK_INDEXES`)
+    summary["rfid_ab"] = await _ensure_named_indexes(RFID_AB_INDEXES)   # review A–D I-3 — jalur cetak label RFID
+    summary["adaptasi"] = await _ensure_named_indexes(ADP_INDEXES)   # ADAPTASI — dokumen BMM/BKL + tanggal buku mutasi per PT
+    summary["kode"] = await _ensure_named_indexes(KODE_INDEXES)   # KODE — kode singkat PT/kategori/pemasok unik
     try:   # FIX-5 — index `id` & rujukan roll (juga dipanggil di awal bootstrap; idempoten)
         summary["id_index"] = await ensure_id_indexes()
     except Exception as exc:  # noqa: BLE001
@@ -1334,6 +1400,191 @@ REQUIRED_UNIQUE_INDEXES += [
     for c, lbl in (("vendor_bills", "draf tagihan biaya"), ("journal_proposals", "draf jurnal"))
 ]
 
+# PLG-T2 (D7) — satu masa kepemilikan TERBUKA per toko: dua pindah bersamaan sudah dicegah tulisan bersyarat di
+# `customers` (`customer_ownership.pindah_pengelola`); indeks ini menjaga riwayatnya juga. Koleksi baru → data lama tidak
+# kembar. Filter parsial harus persis `{terbuka: True}` (dibandingkan `diff_required`).
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "customer_owner_history", "name": "uq_owner_history_open",
+     "label": "satu pemilik terbuka per pelanggan", "keys": [("customer_id", 1)], "partial": {"terbuka": True},
+     "finder": _finder_dup("customer_owner_history", '{terbuka:true}', '"$customer_id"', "$id")},
+    # PLB-T5 — satu kasus "toko tanpa belanja" terbuka per toko (tugas harian boleh jalan berkali-kali).
+    {"collection": "customer_dormancy_cases", "name": "uq_dormancy_open",
+     "label": "satu kasus tanpa belanja terbuka per toko", "keys": [("customer_id", 1)], "partial": {"status": "terbuka"},
+     "finder": _finder_dup("customer_dormancy_cases", '{status:"terbuka"}', '"$customer_id"', "$id")},
+    # PLB-T8 — satu permintaan pegang `diajukan` per toko lepas (dua sales berlomba: yang kalah 409 PERMINTAAN_PEGANG_ADA).
+    {"collection": "customer_claim_requests", "name": "uq_claim_open",
+     "label": "satu permintaan pegang terbuka per toko", "keys": [("customer_id", 1)], "partial": {"status": "diajukan"},
+     "finder": _finder_dup("customer_claim_requests", '{status:"diajukan"}', '"$customer_id"', "$id")},
+]
+
+# BSK (Barang BS, spec §15) — satu dokumen penurunan nilai per (roll × kejadian): `id` turunan `bs_nilai.id_penurunan`;
+# kirim ulang / klik ganda = upsert ke dokumen yang sama. Koleksi baru → data lama tidak kembar. Bentuk `uq_id` FIX-5.
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "bs_penurunan_nilai", "name": "uq_bpn_id", "label": "satu penurunan nilai BS per roll dan kejadian",
+     "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
+     "finder": _finder_dup("bs_penurunan_nilai", '{id:{$gt:""}}', '"$id"', "$_id")},
+    # BSK-T10 (spec §15) — satu pengajuan penghapusan BS per `kunci` (`id = hbs_{kunci}`: kirim ulang / klik ganda jatuh
+    # ke dokumen yang sama) dan nomor HBS- unik per PT. Koleksi baru → data lama tidak kembar.
+    {"collection": "bs_penghapusan", "name": "uq_hbs_id", "label": "satu pengajuan penghapusan BS per kunci kirim",
+     "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
+     "finder": _finder_dup("bs_penghapusan", '{id:{$gt:""}}', '"$id"', "$_id")},
+    {"collection": "bs_penghapusan", "name": "uq_hbs_number", "label": "nomor penghapusan BS per PT",
+     "keys": [("entity_id", 1), ("number", 1)], "partial": {"number": dict(_NONEMPTY)},
+     "finder": _finder_dup("bs_penghapusan", '{number:{$type:"string",$gt:""}}', '{e:"$entity_id",n:"$number"}',
+                           "$id")},
+]
+
+# BSK (spec §15) — indeks non-unik bernama tetap untuk Barang BS (bukan nama `kn_…` otomatis): `collection`, `name`,
+# `keys`, `partial` (opsional). Dibuat `ensure_performance_indexes` (idempoten, non-fatal, online).
+BSK_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "bs_penurunan_nilai", "name": "ix_bpn_status", "keys": [("entity_id", A), ("gl_status", A)]},
+    # BSK-T3 — Stok BS (basis daftar) dan karung per SPK / asal.
+    {"collection": "inventory_rolls", "name": "ix_bs_stok",
+     "keys": [("owner_entity_id", A), ("grade", A), ("status", A)]},
+    {"collection": "inventory_rolls", "name": "ix_bs_asal_ref", "keys": [("bs_asal.ref_id", A)],
+     "partial": {"bs_asal.ref_id": {"$exists": True}}},
+    # BSK-T10 — daftar Penghapusan BS (saringan status, terbaru dulu) dan antrean `bs_hapus`.
+    {"collection": "bs_penghapusan", "name": "ix_hbs_status",
+     "keys": [("entity_id", A), ("status", A), ("created_at", A)]},
+]
+
+
+# Review A–D I-3 (20 Des 2026) — jalur cetak label RFID: cek antrean/bukti chip per tag & roll (`rfid_print_plan`),
+# baris pendaftaran per tag, dan roll per dokumen (tombol "Cetak label RFID" di PO/penerimaan/sesi/potong). Belum ada
+# indeks dengan kunci ini (diperiksa: `INDEX_SPECS.inventory_rolls`, `ROLL_REF_FIELDS`, indeks modul pendaftaran).
+# Rujukan roll parsial `$gt ""` (pola `ROLL_REF_FIELDS`): hanya roll yang punya rujukan itu masuk indeks.
+_REF = {"$gt": ""}
+RFID_AB_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "rfid_print_jobs", "name": "ix_rfidab_items_tag", "keys": [("items.tag_id", A)]},
+    {"collection": "rfid_print_jobs", "name": "ix_rfidab_items_roll", "keys": [("items.roll_id", A)]},
+    {"collection": "initial_registration_lines", "name": "ix_rfidab_reg_tag", "keys": [("result.tag_id", A)],
+     "partial": {"result.tag_id": {"$type": "string"}}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_po", "keys": [("po_id", A)], "partial": {"po_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_grn_task", "keys": [("grn_task_id", A)],
+     "partial": {"grn_task_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_inbound_task", "keys": [("inbound_task_id", A)],
+     "partial": {"inbound_task_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_qc_task", "keys": [("qc_task_id", A)],
+     "partial": {"qc_task_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_reg_session", "keys": [("registration.session_id", A)],
+     "partial": {"registration.session_id": _REF}},
+    {"collection": "inventory_rolls", "name": "ix_rfidab_parent_roll", "keys": [("parent_roll_id", A)],
+     "partial": {"parent_roll_id": _REF}},
+    # Review ulang I-3/N-2/N-4 — daftar "tag belum dicetak" (penanda positif `label_pending`, dipasang `encode_tag`),
+    # pesanan tag job cetak (sapuan pesanan basi & pelepasan per job), batch terakhir per handheld (`find_one` per
+    # perangkat berhenti di dokumen pertama; `scope` ada di kunci).
+    {"collection": "rfid_tags", "name": "ix_rfidab_label_pending",
+     "keys": [("owner_entity_id", A), ("warehouse_id", A), ("encoded_at", A)], "partial": {"label_pending": True}},
+    {"collection": "rfid_tags", "name": "ix_rfidab_print_job", "keys": [("print_job_id", A)],
+     "partial": {"print_job_id": {"$type": "string"}}},
+    # review N2-3 — sapuan pesanan basi `release_stale_reservations`: kunci `print_reserved_at` (rentang + urut) hanya
+    # untuk tag berpesanan
+    {"collection": "rfid_tags", "name": "ix_rfidab_reserved_at", "keys": [("print_reserved_at", A)],
+     "partial": {"print_job_id": {"$type": "string"}}},
+    {"collection": "handheld_requests", "name": "ix_rfidab_hh_batch",
+     "keys": [("device_id", A), ("scope", A), ("created_at", D)]},
+]
+
+# ADAPTASI P1a (spec 2026-12-20 mode adaptasi inventory §6.2) — Barang Masuk Manual (`manual_receipts`, `BMM-`): daftar per
+# PT/status/tanggal dan nomor UNIK (koleksi baru → data lama tidak kembar); `id` unik lewat `ensure_id_indexes` (dibuka per
+# id di setiap aksi). Roll per dokumen memakai indeks rujukan roll `acquired.ref_id` yang sudah ada (`ROLL_REF_FIELDS`).
+ID_INDEX_COLLECTIONS_MORE.append("manual_receipts")
+ID_INDEX_COLLECTIONS_MORE.append("manual_issues")   # ADAPTASI P1b — Barang Keluar Manual (`BKL-`)
+ADP_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "manual_receipts", "name": "ix_adp_bmm_status",
+     "keys": [("entity_id", A), ("status", A), ("date", D)]},
+    {"collection": "manual_receipts", "name": "ix_adp_bmm_number", "keys": [("number", A)], "unique": True,
+     "partial": {"number": {"$type": "string", "$gt": ""}}},
+    # ADAPTASI P1b — Barang Keluar Manual (`manual_issues`, `BKL-`; awalan nama indeks mengikuti nomornya).
+    {"collection": "manual_issues", "name": "ix_adp_bkl_status",
+     "keys": [("entity_id", A), ("status", A), ("date", D)]},
+    {"collection": "manual_issues", "name": "ix_adp_bkl_number", "keys": [("number", A)], "unique": True,
+     "partial": {"number": {"$type": "string", "$gt": ""}}},
+    # ADAPTASI P2 — penyaring periode Laporan Mutasi / Kartu Stok / Pusat Export (`movement_report_service.saring_periode`):
+    # cabang `book_date` (tanggal buku WIB) per PT. Belum ada index ber-`book_date` (diperiksa: `INDEX_SPECS`, indeks bernama).
+    {"collection": "inventory_movements", "name": "ix_adp_mov_book", "keys": [("owner_entity_id", A), ("book_date", A)]},
+]
+
+
+# KODE (kode produk baru §5.1) — kode singkat pembentuk kode artikel `KF-WV26000001-L-ABC` unik per master. Parsial: hanya
+# string tak kosong (master yang belum diisi tetap sah). Data lama kembar → indeks gagal tercatat di log, start tidak mati.
+KODE_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "business_entities", "name": "uq_kode_produk", "keys": [("kode_produk", A)], "unique": True,
+     "partial": {"kode_produk": {"$type": "string", "$gt": ""}}},
+    {"collection": "product_categories", "name": "uq_kode2", "keys": [("kode2", A)], "unique": True,
+     "partial": {"kode2": {"$type": "string", "$gt": ""}}},
+    # P-10 — kode singkat pemasok unik PER IDENTITAS (salinan pemasok grup satu PT mitra berkode SAMA): keunikan lewat klaim
+    # `klaim_kode_pemasok` (`_id` = kode, `kode_produk_service.klaim_kode_pemasok`). Indeks unik lama per baris
+    # `uq_kode_singkat` dibuang migrasi start (`migrasi_kode_pemasok_grup`); indeks ini hanya untuk pencarian.
+    {"collection": "suppliers", "name": "ix_kode_singkat", "keys": [("kode_singkat", A)],
+     "partial": {"kode_singkat": {"$type": "string", "$gt": ""}}},
+    # Task 4 — kode lama produk yang diganti kodenya (alat ganti kode, disimpan HURUF BESAR): satu kode lama hanya milik
+    # satu produk (multikey; parsial = hanya larik berisi teks, produk tanpa kode lama / larik kosong tidak diindeks).
+    {"collection": "products", "name": "uq_kode_lama", "keys": [("kode_lama", A)], "unique": True,
+     "partial": {"kode_lama": {"$type": "string", "$gt": ""}}},
+    # Task 4 — roll yang labelnya masih mencetak kode lama (daftar "Cetak & Verifikasi", `print_state: kode_berubah`).
+    {"collection": "inventory_rolls", "name": "ix_kode_label_cetak_ulang", "keys": [("label_cetak_ulang.kode_baru", A)],
+     "partial": {"label_cetak_ulang.kode_baru": {"$type": "string"}}},
+]
+
+
+async def _ensure_named_indexes(specs: List[Dict[str, Any]]) -> int:
+    """Indeks bernama tetap (latar, idempoten): nama yang sudah ada dilewati; galat hanya dicatat. `unique: True` (ADAPTASI)
+    = indeks unik (gagal karena data kembar → tercatat di log, startup tidak mati — pola `UNIQUE_DOC_NUMBER_FIELDS`)."""
+    dibuat = 0
+    for it in specs:
+        coll = db[it["collection"]]
+        try:
+            if it["name"] in await coll.index_information():
+                continue
+            kw: Dict[str, Any] = {"partialFilterExpression": it["partial"]} if it.get("partial") else {}
+            if it.get("unique"):
+                kw["unique"] = True
+            await coll.create_index(list(it["keys"]), name=it["name"], background=True, **kw)
+            dibuat += 1
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[indexes] %s.%s gagal: %s", it["collection"], it["name"], exc)
+    return dibuat
+
+
+async def _ensure_bsk_indexes() -> int:
+    dibuat = 0
+    for it in BSK_INDEXES:
+        try:
+            kw = {"partialFilterExpression": it["partial"]} if it.get("partial") else {}
+            await db[it["collection"]].create_index(list(it["keys"]), name=it["name"], background=True, **kw)
+            dibuat += 1
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[indexes] %s.%s gagal: %s", it["collection"], it["name"], exc)
+    return dibuat
+
+# RQC-T4 (spec §6.2) — satu nilai dalam perjalanan per (retur, roll, penyelesaian): langkah stok penyelesaian per roll yang
+# diulang ("Lengkapi") tidak menggandakan baris transit (id turunan + indeks ini). Koleksi baru → data lama tidak kembar.
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "return_transit_values", "name": "uq_transit_roll_settlement",
+     "label": "satu nilai dalam perjalanan per retur, roll, dan penyelesaian",
+     "keys": [("return_id", 1), ("roll_id", 1), ("settlement_id", 1)], "partial": {"return_id": dict(_NONEMPTY)},
+     "finder": _finder_dup("return_transit_values", '{return_id:{$type:"string",$gt:""}}',
+                           '{r:"$return_id",o:"$roll_id",s:"$settlement_id"}', "$id")},
+]
+# RQC-T8 (spec §6.2) — satu nasib barang per (retur, roll) (dua penerap bersamaan tidak menulis dua nasib) dan satu temuan
+# pelanggan per (retur, roll). Koleksi baru → data lama tidak kembar.
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": c, "name": n, "label": lbl, "keys": [("return_id", 1), ("roll_id", 1)],
+     "partial": {"return_id": dict(_NONEMPTY)},
+     "finder": _finder_dup(c, '{return_id:{$type:"string",$gt:""}}', '{r:"$return_id",o:"$roll_id"}', "$id")}
+    for c, n, lbl in (("return_roll_fates", "uq_fate_return_roll", "satu nasib barang per retur dan roll"),
+                      ("customer_return_findings", "uq_finding_return_roll", "satu temuan pelanggan per retur dan roll"))
+]
+# RQC-T9 (spec §6.2) — satu draf klaim AKTIF per (retur, jenis pihak, pihak): nasib dua roll pihak yang sama masuk satu
+# draf; diteruskan/dibatalkan → `aktif=False` (draf baru boleh lahir). Koleksi baru → data lama tidak kembar.
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "return_supplier_claims", "name": "uq_claim_return_party",
+     "label": "satu draf klaim aktif per retur dan pihak",
+     "keys": [("return_id", 1), ("party_type", 1), ("party_id", 1)], "partial": {"aktif": True},
+     "finder": _finder_dup("return_supplier_claims", '{aktif:true}', '{r:"$return_id",t:"$party_type",p:"$party_id"}')},
+]
+
 
 class RequiredIndexError(RuntimeError):
     """Indeks unik wajib tidak terpasang — aplikasi tidak dijalankan (mode `enforce`)."""
@@ -1440,3 +1691,17 @@ async def assert_required_indexes() -> None:
         logger.error(msg)
         return
     raise RequiredIndexError(msg)
+
+
+# GRG (greige keluar per yard, spec §7.1/§11) — daftar kirim bahan makloon `makloon_issue_plans`. Ketiga struktur dibaca
+# SAAT JALAN (`ensure_performance_indexes`, `ensure_id_indexes`, `ensure_required_indexes`/`diff_required`), jadi blok di
+# akhir berkas ikut terpasang. Indeks unik wajib: satu daftar AKTIF per (SPK, langkah) — field `aktif` dihapus saat daftar
+# `issued`/`cancelled`. Koleksi baru → data lama tidak kembar; filter parsial harus persis `{aktif: True}`.
+INDEX_SPECS["makloon_issue_plans"] = [[("entity_id", A), ("status", A), ("warehouse_id", A)],
+                                      [("mko_id", A), ("step_seq", A)]]
+ID_INDEX_COLLECTIONS_MORE.append("makloon_issue_plans")
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "makloon_issue_plans", "name": "uq_mip_active", "label": "satu daftar kirim aktif per langkah SPK",
+     "keys": [("mko_id", 1), ("step_seq", 1)], "partial": {"aktif": True},
+     "finder": _finder_dup("makloon_issue_plans", '{aktif:true}', '{m:"$mko_id",s:"$step_seq"}', "$id")},
+]

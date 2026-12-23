@@ -123,8 +123,8 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
             entity_id = resolve_requested_entity(ctx, customer["entity_id"])
     city = ""
     if customer:
-        addrs = customer.get("addresses") or []
-        city = (addrs[0].get("city") if addrs else "") or customer.get("city", "")
+        from services.customer_identity import alamat_utama   # PLG-T3
+        city = (alamat_utama(customer) or {}).get("city") or customer.get("city", "")
     policy = await get_allocation_policy(entity_id, customer)
     products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
     prod_names = {pid: p.get("name", pid) for pid, p in products.items()}
@@ -657,6 +657,8 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
         await _p04.assert_rolls_allowed(order, product_id, [ln["roll_id"] for ln in new_lines])
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+    from services import bs_penjualan as _bsp   # BSK — karung utuh; baris kiloan: Σ berat = jumlah baris (422)
+    await _bsp.periksa_ganti_roll(item, new_lines, [cur_by_id[i] for i in keep_ids])
 
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll baru direservasi/roll lama dilepas;
     # dua "Ganti Roll" bersamaan pada baris yang sama tidak saling menimpa. Kunci dicabut finish_set.

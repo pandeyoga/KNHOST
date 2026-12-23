@@ -30,7 +30,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["sample_order"], "nav": ["penjualan", "sample-orders"]},
     {"id": "customer", "group": "Penjualan", "label": "Pelanggan & CRM",
      "description": "Data pelanggan, riwayat, dan kunjungan sales.",
-     "resources": ["customer"], "nav": ["penjualan", "customers-crm", "hr-visits"]},
+     "resources": ["customer"], "nav": ["penjualan", "customers-crm", "hr-visits", "customers-movement"]},
     {"id": "product", "group": "Penjualan", "label": "Produk, Kategori & Satuan",
      "description": "Master produk & varian, kategori, pustaka warna, satuan, dan template dokumen.",
      "resources": ["product", "product_route", "uom", "color", "template"],
@@ -222,9 +222,10 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "nav": ["grade-master", "settings-hub", "settings-warehouse"]},   # Pengaturan › Gudang, Pembelian & Produksi
     # PR-T5 — modul sakelar (Mati/Nyala); pindah ke grup Gudang. Modul "Profil POV Sales Komersial" (`sales_pov`) dihapus:
     # tidak dibaca kode mana pun (`services/field_visibility.hidden_for` sengaja mengabaikannya).
-    {"id": "field_visibility", "group": "Gudang", "label": "Melihat grade, nomor lot & asal barang",
-     "description": "Boleh melihat grade, LOT (internal/supplier/dye lot) dan asal lokal/impor di layar, API, detail, "
-                    "ekspor dan dokumen cetak. Tanpa izin ini atribut disembunyikan server.",
+    {"id": "field_visibility", "group": "Gudang", "label": "Melihat grade, nomor lot, asal & pemasok barang",
+     "description": "Boleh melihat grade, LOT (internal/supplier/dye lot), asal lokal/impor dan pemasok barang (di data "
+                    "produk & katalog) di layar, API, detail, ekspor dan dokumen cetak. Tanpa izin ini atribut "
+                    "disembunyikan server.",
      "resources": ["field_visibility"], "nav": []},
     # PR-T2 (K-47) — wewenang yang dulu ditentukan nama peran kini modul akses yang terlihat & bisa dicabut.
     {"id": "sales_force", "group": "Penjualan", "label": "Pengawasan Tim Sales & Kredit",
@@ -491,6 +492,12 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
     "resources": ["vendor_biaya", "expense_bill"], "nav": ["keuangan", "accounts-payable", "expense-vendors",
                                                            "vendor-bills", "recurring-bills"]})
 
+# BSK (Barang BS, spec §12) — modul "Barang BS": Stok BS, karung kiloan, jenis BS (sumber daya `bs`).
+MODULE_CATALOG.append({"id": "barang_bs", "group": "Gudang", "label": "Barang BS",
+                       "description": "Stok barang sortir (BS) per roll dan per karung kiloan, terima karung dari SPK "
+                                      "makloon atau stok lama, dan jenis BS kiloan.",
+                       # Menu "Barang BS" = tab `stock-bs` di hub `stock-atp` (sumber izin layar: VIEW_RESOURCE_OVERRIDES).
+                       "resources": ["bs"], "nav": ["gudang", "stock-atp", "stock-bs"]})
 MODULE_BY_ID = {m["id"]: m for m in MODULE_CATALOG}
 #: PR-T5 — id modul lama → id modul penggantinya. `apply_levels`/`nav_for_levels` menerima id lama (permintaan, uji, dan
 #: `custom_roles.levels` lama); jawaban selalu memakai id baru.
@@ -730,6 +737,7 @@ ACTION_LABEL = {
     "unlock": "Buka kunci", "untagged_override": "Pengecualian roll tanpa tag", "verify": "Verifikasi", "view_pii": "Lihat data pribadi", "void": "Void", "waive": "Bebaskan",
     # Label khusus satu pasangan `<sumber daya>.<aksi>` (didahulukan editor peran atas label aksi umum).
     "cash.configure": "Kelola rekening kas & bank",   # PK-17
+    "field_visibility.supplier": "Lihat pemasok barang",   # KODE R-11 — segmen pemasok kode produk & isian pemasok
     # PR-T2 — aksi baru pengganti gerbang nama peran
     "revoke": "Cabut akses perangkat", "view_margin": "Lihat margin & laba kotor",
     "view_stock_value": "Lihat nilai persediaan", "extend_rounds": "Buka ronde di atas batas",
@@ -748,8 +756,16 @@ ACTION_LABEL = {
 }
 # PK-45 — pesanan tanpa PPN (modul Pesanan Penjualan). CR-T1 — label `manage_credit` dicabut bersama izinnya.
 ACTION_LABEL.update({"tax_override": "Buat pesanan tanpa PPN"})
+ACTION_LABEL.update({"customer.verify": "Putuskan verifikasi toko (foto depan toko + lokasi)"})   # PLB-T9
+# RQC (spec §9) — proses uang retur alur pemeriksaan dua tahap (Finance sebelum QC Rancamalang).
+ACTION_LABEL.update({"sales_return.post": "Proses uang retur ke pelanggan (nota kredit, refund, saldo) dan periksa "
+                                          "klaim pemasok"})
 # CR-T1 — profil kredit pelanggan (modul Uang Masuk, Piutang & Faktur Pajak).
 RESOURCE_LABEL["credit_profile"] = "Profil Kredit Pelanggan"
+RESOURCE_LABEL["bs"] = "Barang BS"   # BSK
+# BSK-T4 (spec §12) — aksi berisiko `bs.approve`.
+SENSITIVE_ACTIONS[("bs", "approve")] = ("menyetujui penghapusan BS, menerima BS dari PO, dan menurunkan nilai barang — "
+                                        "membebankan nilai persediaan")
 ACTION_LABEL.update({"credit_profile.view": "Lihat plafon, status kredit & riwayatnya",
                      "credit_profile.update": "Ajukan perubahan kredit",
                      "credit_profile.approve": "Putuskan pengajuan kredit & ubah plafon bawaan PT"})
@@ -908,6 +924,10 @@ ACTION_LABEL.update({f"nominal.{_k}": _NOMINAL_KELOMPOK[_k]["label"] for _k in _
 ACTION_LABEL.update({"inventory.override_grade": "Koreksi grade roll tanpa inspeksi",
                      "logistics.view_pickup_code": "Lihat kode ambil sendiri"})
 ACTION_LABEL.update({f"putus_sendiri.{_a['aksi']}": _a["label"] for _a in _KONTROL_AKSI})
+# ADAPTASI (spec 2026-12-20 mode adaptasi inventory §7) — izin mode adaptasi persediaan (`permissions_config.ADP_IZIN`).
+ACTION_LABEL.update({"inventory.manual_in": "Catat Barang Masuk Manual (mode adaptasi)",
+                     "inventory.manual_out": "Catat Barang Keluar Manual (mode adaptasi)",
+                     "inventory.correct_roll": "Ubah data roll (qty, lot, grade, rak)"})
 
 
 def clean_permissions(perms: Any) -> Dict[str, List[str]]:
@@ -1011,6 +1031,9 @@ VIEW_RESOURCE_OVERRIDES["settings-cfg-sales"] = [*VIEW_RESOURCE_OVERRIDES["setti
 # PK-26 — kunci `inventory.landed_cost_porsi_terjual` (kelompok "Pembelian, makloon & tagihan pemasok") diubah pemegang
 # `accounting.manage`; aturan KF-T1 (U14): tab kelompok itu juga terbuka bagi pemegang izin pengubah kuncinya.
 VIEW_RESOURCE_OVERRIDES["settings-cfg-purchasing"] = [*VIEW_RESOURCE_OVERRIDES["settings-cfg-purchasing"], "accounting"]
+# BSK (Barang BS, spec §11) — kunci `inventory.bs_*` (kelompok "Stok, alokasi & potong") diubah pemegang
+# `accounting.manage`; aturan KF-T1 (U14): tab kelompok itu juga terbuka bagi pemegang izin pengubah kuncinya.
+VIEW_RESOURCE_OVERRIDES["settings-cfg-warehouse"] = [*VIEW_RESOURCE_OVERRIDES["settings-cfg-warehouse"], "accounting"]
 # CR-T1 — menu Pelanggan (`customers-crm`) kini juga di `nav` modul piutang (tab Kredit di kartu pelanggan), tetapi
 # daftarnya tetap menuntut `customer.view` (`GET /api/customers`): sumber izin menu tetap `customer`, supaya pemegang
 # izin piutang tanpa izin pelanggan tidak mendapat menu yang langsung menolak.
@@ -1021,6 +1044,8 @@ VIEW_RESOURCE_OVERRIDES["gr-ir"] = ["vendor_bill"]
 # G2-F — tab Stok & ATP › Stok di Mitra dibuka izin `makloon_order` (GET /api/makloon-wip = `makloon_order.view`), bukan
 # seluruh modul Pemasok & Makloon (pemegang izin pemasok/kontrak saja tidak mendapat tab yang langsung menolak).
 VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
+# BSK-T9 — tab Stok & ATP › Barang BS dibuka izin `bs` (GET /api/bs/stok = `bs.view`).
+VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"]
 # G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
 # Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
 VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]
@@ -1105,6 +1130,18 @@ for _m in MODULE_CATALOG:
 del _m
 VIEW_RESOURCE_OVERRIDES["credit-overrides"] = ["credit_profile", "credit_override"]
 VIEW_ACTION_REQUIREMENTS["credit-overrides"] = [("credit_profile", "view"), ("credit_override", "view")]
+
+# RQC-T13 — tab hub Retur "Kiriman ke Rancamalang" (`return-manifests`: `wms.scan` ATAU `sales_return.update`, izin endpoint
+# `routers/return_manifests.py`) dan "Klaim Pemasok" (`return-claims`: `sales_return.view`, `routers/return_claims.py`).
+# Kiriman dibuka modul Penjualan (retur) dan Operasi Gudang (WMS); syaratnya menyaring ke dua pasangan izin itu saja.
+for _m in MODULE_CATALOG:
+    if _m["id"] == "penjualan":
+        _m["nav"] += [v for v in ("return-manifests", "return-claims") if v not in _m["nav"]]
+    elif _m["id"] == "warehouse_ops" and "return-manifests" not in _m["nav"]:
+        _m["nav"].append("return-manifests")
+del _m
+VIEW_ACTION_REQUIREMENTS["return-manifests"] = [("wms", "scan"), ("sales_return", "update")]
+VIEW_ACTION_REQUIREMENTS["return-claims"] = [("sales_return", "view")]
 
 
 # PY-T4 (PY-11, K-41) — modul "SDM & Penggajian" memuat dua sumber daya (`hr`, `payroll`); Finance bawaan kini memegang
@@ -1192,3 +1229,8 @@ def module_of_link(link: str) -> str:
         if target in m["nav"]:
             return m["id"]
     return ""
+
+
+# GRG (spec greige keluar per yard §6.3) — setujui kiriman bahan makloon di luar toleransi (modul Pemasok & Makloon,
+# sumber daya `makloon_order`; dibaca saat dipakai lewat `ACTION_LABEL`/`labels_dictionary`).
+ACTION_LABEL.update({"makloon_order.approve_issue_deviation": "Setujui kirim bahan di luar toleransi"})

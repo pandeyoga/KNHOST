@@ -77,8 +77,14 @@ def _bukan_rute_hilang(r) -> bool:
 
 # ── Kredit pelanggan (CR-01, CR-04) ─────────────────────────────────────────
 async def test_PK45_U1_patch_sales_tidak_mengubah_plafon_dan_status(klien, db, uji):
+    # PLG-T4 (SENGAJA diubah) — PATCH bertipe: `credit_limit` dulu diabaikan diam-diam, kini 400 FIELD_USANG tanpa menulis
+    # apa pun; tanpa isian itu, status "active" pada pelanggan "blocked" lama tetap tidak membuka blokir.
     r = await klien.patch("/api/customers/cus_s", headers=uji["sls"],
                           json={"data": {"credit_limit": 900_000_000, "status": "active", "pic_name": "Budi"}})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "FIELD_USANG", r.text
+    assert (await _pelanggan(db))["pic_name"] == "Andi"
+    r = await klien.patch("/api/customers/cus_s", headers=uji["sls"],
+                          json={"data": {"status": "active", "pic_name": "Budi"}})
     assert r.status_code == 200, r.text
     c = await _pelanggan(db)
     assert c["credit_limit"] == 5_000_000

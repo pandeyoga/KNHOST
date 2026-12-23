@@ -102,7 +102,9 @@ MUST_USE_QTY_DUAL: Dict[str, str] = {
     "features/transfers/InterCompanyTransfers.jsx": "baris transfer antar-PT",
     "features/wms/transfer/TransferDetailModal.jsx": "baris transfer antar-gudang",
     "features/wms/inbound/InboundTaskPanel.jsx": "tugas penerimaan gudang",
-    "features/wms/inventory/LedgerTable.jsx": "kartu mutasi persediaan",
+    # ADAPTASI P2 — `LedgerTable` (60 mutasi) diganti Laporan Mutasi + Kartu Stok (spec 2026-12-20 §6.3).
+    "features/wms/inventory/MovementReport.jsx": "laporan & rincian mutasi persediaan (saldo qty + roll)",
+    "features/wms/inventory/StockCardPanel.jsx": "kartu stok (saldo awal/akhir)",
     "features/internal_requests/InternalRequestsView.jsx": "baris permintaan internal",
     "features/finance/interco/IntercoDetailParts.jsx": "baris transaksi antar-PT",
     # FASE I — dokumen inspeksi: barisnya menyebut roll fisik yang diperiksa, dan
@@ -122,7 +124,9 @@ MUST_USE_QTY_DUAL_CSV: Dict[str, str] = {
     "features/purchasing/PoBoardView.jsx": "unduhan papan PO per lini (FASE P)",
     "features/sales/SalesReturns.jsx": "unduhan daftar retur jual",
     "features/purchasing/PurchaseReturns.jsx": "unduhan daftar retur beli",
-    "features/wms/InventoryStockView.jsx": "unduhan mutasi persediaan & daftar roll",
+    # ADAPTASI P2 — CSV mutasi pindah dari InventoryStockView ke Laporan Mutasi (kolom layar rincian). CSV daftar roll
+    # di InventoryStockView = satu roll per baris (panjang tersisa kolom sendiri), tidak memakai kolom Roll/Jumlah.
+    "features/wms/inventory/MovementReport.jsx": "unduhan rincian mutasi persediaan (kolom layar)",
     # FASE I — unduhan daftar SPK inspeksi. Kolom Roll di berkas ini dipakai
     # mencocokkan dengan hitungan fisik koli, jadi ia wajib datang dari
     # `items[].qty_rolls` lewat helper bersama, bukan dihitung ulang di layar.

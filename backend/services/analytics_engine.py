@@ -240,21 +240,40 @@ async def _src_targets(metrics, dims, grain, p: Period, filters, sc, w, _s):
 
 async def _src_collections(metrics, dims, grain, p, filters, sc, w, _s):
     fq = _match_filters("collections", filters, w)
-    pre = [{"$match": {"entity_id": {"$in": sc.entity_ids}, "status": "posted", "receipt_date": p.mongo_range(),
-                       **await _customer_clause(sc)}}]
-    if "sales_person" in dims or any(f.get("dimension") == "sales_person" for f in filters or []):
-        # Uang masuk dikreditkan ke sales penanggung jawab pelanggan.
-        pre += [{"$lookup": {"from": "customers", "localField": "customer_id", "foreignField": "id", "as": "_c"}},
-                {"$addFields": {"sales_id": {"$ifNull": [{"$first": "$_c.assigned_sales_id"}, ""]}}}]
-    pre.append({"$match": fq})
+    if "sales_person" in dims or any(f.get("dimension") == "sales_person" for f in filters or []) or sc.sales_only:
+        # PLB-T11 (RP-01, KP-6) — per sales = "capaian penagihan" yang sama dengan layar insentif
+        # (`incentive_achievement._kumpulkan`): baris `fact_collections` (per ATRIBUSI pesanan, bukan pemegang toko kini)
+        # yang jenis uangnya termasuk daftar jenis uang dibayar sales itu pada bulan itu (`komisi_kb0.JenisUangPerSales`:
+        # potret finalisasi atau pengaturan `insentif.jenis_uang_dibayar`). Pembalik bernilai minus dan giro belum cair ikut
+        # terhitung seperti di insentif. Keterbatasan: opsi definisi `isi_pencairan=semua_baris` tidak dipakai di sini.
+        from services.komisi_kb0 import JenisUangPerSales
+        w.append("Uang masuk per sales mengikuti capaian penagihan insentif: menurut sales pesanan, jenis uang dibayar per "
+                 "sales dan bulan, termasuk giro belum cair; bukan dari pemegang toko saat ini.")
+        dasar = {"entity_id": {"$in": sc.entity_ids},
+                 "date_wib": {"$gte": p.date_from.isoformat(), "$lte": p.date_to.isoformat()},
+                 **({"sales_id": sc.sales_only} if sc.sales_only else {})}
+        pembaca: Dict[str, Any] = {}
+        pilihan: List[Dict[str, Any]] = []
+        async for g in db.fact_collections.aggregate([{"$match": dasar}, {"$group": {"_id": {
+                "e": "$entity_id", "s": "$sales_id", "p": "$period"}}}], maxTimeMS=MAX_TIME_MS):
+            e, s, bln = g["_id"]["e"], g["_id"].get("s") or "", g["_id"]["p"]
+            jenis = await pembaca.setdefault(e, JenisUangPerSales(e))(s, bln)
+            pilihan.append({"entity_id": e, "sales_id": s, "period": bln, "source_kind": {"$in": sorted(jenis)}})
+        if not pilihan:
+            return {}
+        pre = [{"$match": {**dasar, "$or": pilihan}}, {"$match": fq}]
+        res = await _group("fact_collections", pre, dims, "collections", _grain("$date_wib", grain) if grain else None,
+                           {"v": {"$sum": "$amount"}})
+        return {k: {"collections_amount": r["v"]} for k, r in res.items()}
+    pre = [{"$match": {"entity_id": {"$in": sc.entity_ids}, "status": "posted", "receipt_date": p.mongo_range()}},
+           {"$match": fq}]
     res = await _group("ar_receipts", pre, dims, "collections",
                        _grain(_wib_day("$receipt_date"), grain) if grain else None, {"v": {"$sum": "$amount"}})
     return {k: {"collections_amount": r["v"]} for k, r in res.items()}
 
 
 async def _src_ar(metrics, dims, grain, p, filters, sc: Scope, w, _s):
-    from services.ar_aging_service import aging_report, BUCKET_KEYS
-    from services.analytics_snapshots import snapshot_for
+    from services.analytics_snapshots import baris_piutang, snapshot_for
     recs: List[Dict[str, Any]] = []
     snap = await snapshot_for("fact_ar_daily", p.date_to)
     if snap:
@@ -265,14 +284,8 @@ async def _src_ar(metrics, dims, grain, p, filters, sc: Scope, w, _s):
         w.append(f"Snapshot piutang per {p.date_to.isoformat()} belum ada — angka di bawah adalah "
                  "POSISI HARI INI, bukan posisi akhir periode yang diminta.")
     for ent in ([] if snap else sc.entity_ids):
-        rep = await aging_report(ent, sc.sales_only)
-        for r in rep.get("customers") or []:
-            for b in BUCKET_KEYS:
-                amt = float(r.get(b) or 0)
-                if amt:
-                    recs.append({"entity_id": ent, "customer_id": r.get("customer_id") or "",
-                                 "sales_id": r.get("assigned_sales_id") or "", "aging_bucket": b,
-                                 "ar_outstanding": amt, "ar_overdue": amt if b != "current" else 0.0})
+        # PLG-AKHIR (R-T14d, KP-6) — per sales = porsi atribusi pesanan, pembantu yang sama dengan `fact_ar_daily`
+        recs += [r for r in await baris_piutang(ent) if not sc.sales_only or r["sales_id"] == sc.sales_only]
     fmap = cat.SOURCE_DIMS["ar"]
     for f in filters or []:
         if f.get("dimension") not in fmap:

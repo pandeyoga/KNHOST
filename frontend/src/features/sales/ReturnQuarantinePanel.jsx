@@ -14,6 +14,7 @@ import { fmtNum } from "./ReturnShared";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import useDomainEnums from "../../hooks/useDomainEnums";
+import { isQc2 } from "./returns/qc2Labels";
 
 const STATUS_PILL = {
   quarantine: { cls: "pill-warning", label: "Karantina" },
@@ -191,7 +192,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
             <span data-testid="linked-purchase-return" className="inline-flex items-center gap-1 rounded border border-[#CBD9F2] bg-[#F0F5FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#1B4F9C]">
               <Link2 size={11} /> Retur Beli: {linkedPR}
             </span>
-          ) : (canApprove && supplierCandidates.length > 0 && (
+          ) : (canApprove && supplierCandidates.length > 0 && !isQc2(ret) && (   // RQC-FIX Minor 3 — qc2: Klaim Pemasok
             <button data-testid="create-supplier-return-btn" className="secondary-button !py-1 !px-2 text-[11px]"
               onClick={() => { setErr(null); setShowSupRet(true); }} title="Teruskan barang cacat ke supplier (buat Retur Beli tertaut)">
               <Store size={12} /> Teruskan ke Supplier

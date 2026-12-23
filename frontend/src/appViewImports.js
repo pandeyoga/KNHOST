@@ -15,6 +15,7 @@ export const SalesPortal = lazy(() => import("./features/sales/SalesPortal").the
 export const PriceApprovals = lazy(() => import("./features/sales/PriceApprovals"));
 export const OrdersView = lazy(() => import("./features/orders/OrdersView"));
 export const CrmView = lazy(() => import("./features/crm/CrmView"));
+export const CustomerMovementView = lazy(() => import("./features/crm/movement/CustomerMovementView"));   // PLB-T12
 export const OperationsView = lazy(() => import("./features/wms/OperationsView"));
 // FASE I — SPK Inspeksi & QC sebagai DOKUMEN (`<ENT>/INS-#####`). Layar QC lama di
 // atas tetap ada sebagai antrean karantina; dokumennya hidup di layar ini.
@@ -60,6 +61,8 @@ export const InterCompanyTransfers = lazy(() => import("./features/transfers/Int
 export const EscalationManagement = lazy(() => import("./features/manager/EscalationManagement"));
 export const TaxInvoices = lazy(() => import("./features/finance/TaxInvoices"));
 export const SalesReturns = lazy(() => import("./features/sales/SalesReturns"));
+export const ReturnManifestsTab = lazy(() => import("./features/sales/returns/ReturnManifestsTab"));   // RQC-T13
+export const ReturnClaimsTab = lazy(() => import("./features/sales/returns/ReturnClaimsTab"));
 export const ReturnPoliciesView = lazy(() => import("./features/sales/ReturnPoliciesView"));
 export const SpecialOrders = lazy(() => import("./features/sales/SpecialOrders"));
 export const SamplePriceMaster = lazy(() => import("./features/samples/SamplePriceMaster"));
@@ -88,6 +91,7 @@ export const MakloonClaimRecapView = lazy(() => import("./features/purchasing/ma
 export const TodoView = lazy(() => import("./features/todo/TodoView"));   // G4-E (N5-1)
 export const PenjualanSayaView = lazy(() => import("./features/sales/PenjualanSayaView"));   // G4-E (N2-b)
 export const MakloonWipView = lazy(() => import("./features/purchasing/makloon/MakloonWipView"));
+export const BarangBsView = lazy(() => import("./features/inventory/bs/BarangBsView"));   // BSK-T9
 // G5-D — Aturan Hasil makloon (susut/sisa/hasil per tahap × artikel × mitra) + Perkiraan Hasil Jadi.
 export const MakloonYieldRulesView = lazy(() => import("./features/purchasing/makloon/MakloonYieldRulesView"));
 export const MakloonEstimateView = lazy(() => import("./features/purchasing/makloon/MakloonEstimateView"));

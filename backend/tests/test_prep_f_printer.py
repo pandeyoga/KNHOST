@@ -18,6 +18,7 @@ from pymongo import MongoClient
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _shared_loop import run  # noqa: E402
+from _device_scan import device_scan  # noqa: E402  — PRN-ERP I2: bukti verifikasi cetak = bacaan perangkat
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services import rfid_label_template as tpl  # noqa: E402
@@ -82,7 +83,8 @@ def seed():
     DB.rfid_devices.delete_many({"id": {"$in": devs}})
     DB.warehouses.delete_many({"id": {"$in": [WH, WH2]}})
     DB.audit_logs.delete_many({"entity_id": {"$in": jobs + rolls}, "action": {
-        "$in": ["rfid_print_item_resolved", "rfid_tag_replaced", "roll_label_text_reprint"]}})
+        "$in": ["rfid_print_item_resolved", "rfid_tag_replaced", "roll_label_text_reprint",
+                "rfid_print_items_cancelled"]}})
 
 
 def make_printer(wh=WH, caps=None, profile=None):
@@ -186,15 +188,17 @@ def test_template_70x22_dots_and_zpl():
     assert "^RFW" not in tpl.render_zpl(snap, p203, rfid=False)
     z300 = tpl.render_zpl(snap, p300)
     assert "^PW827" in z300 and "^LL260" in z300
-    long = {**snap, "product_name": "Kain Batik Tulis Mega Mendung Premium Super Panjang Sekali Warna Biru Laut"}
+    long = {**snap, "template_name": "Kain Batik Tulis Mega Mendung Premium Super Panjang Sekali Warna Biru Laut"}
     lay2 = tpl.layout(long, p203)
     assert "title" in lay2["truncated"]
     with pytest.raises(ValueError):
         tpl.normalize_profile({"dpi": 600})
     with pytest.raises(ValueError):
         tpl.normalize_profile({"rfid_position": "X9"})
-    rv = tpl.render_zpl(snap, tpl.normalize_profile({"encode_report": "rv", "rfid_position": "F4", "rfid_tries": 2}))
-    assert "^RS8,F4,,2,N" in rv and "^RVE" in rv and "^HV" not in rv
+    with pytest.raises(ValueError):          # PRN-ERP I1 — ^RVE saja tidak sah untuk label RFID (tanpa EPC)
+        tpl.normalize_profile({"encode_report": "rv"})
+    rv = tpl.render_zpl(snap, tpl.normalize_profile({"encode_report": "hv+rv", "rfid_position": "F4", "rfid_tries": 2}))
+    assert "^RS8,F4,,2,N" in rv and "^RVE" in rv and "^HV" in rv
 
 
 def test_allocate_epc_never_reuses_any_status(monkeypatch):
@@ -209,7 +213,8 @@ def test_allocate_epc_never_reuses_any_status(monkeypatch):
 def test_job_items_have_ids_digest_and_pending_tags():
     job = create_job(2)
     assert job["status"] == "queued" and job["revision"] == 1
-    for it in job["items"]:
+    assert all("zpl" not in i for i in job["items"])      # PRN-ERP M9 — jawaban pengguna tanpa ZPL ber-^RFW
+    for it in db_job(job["id"])["items"]:
         assert it["item_id"].startswith("rpi_") and it["status"] == "pending"
         assert it["payload_sha256"] == hashlib.sha256(it["zpl"].encode()).hexdigest()
         assert len(it["epc"]) == 24 and f"^RFW,H^FD{it['epc']}" in it["zpl"] and "^PW559" in it["zpl"]
@@ -378,7 +383,10 @@ def test_results_require_start_and_matching_attempt():
     a = results(dev, job["id"], att, [res_row(it)]).json()["acks"][0]
     assert a["status"] == "rejected" and a["error"]["code"] == "NOT_STARTED"
     other = make_printer(WH2)
-    assert results(other, job["id"], att, [res_row(it)]).status_code == 403
+    # PRN-ERP K-C — job di luar gudang printer = 404 JOB_NOT_FOUND (final); dulu 403, yang oleh connector disamakan
+    # dengan "perangkat nonaktif" (403 kini hanya autentikasi: hasil disimpan & dikirim ulang).
+    r = results(other, job["id"], att, [res_row(it)])
+    assert r.status_code == 404 and r.json()["detail"]["code"] == "JOB_NOT_FOUND", r.text
 
 
 # ─── Tindak lanjut operator (izin + bukti) ───────────────────────────────────
@@ -397,8 +405,16 @@ def test_resolve_requires_permission_and_c72_evidence():
     r = requests.post(url, headers=adm, json={"action": "confirm_success", "note": "dipindai", "evidence_type": "c72_scan"},
                       timeout=60)
     assert r.status_code == 400 and "belum pernah terbaca" in r.text
+    # PRN-ERP P7 — EPC yang hanya ditempel (manual) BUKAN bukti chip
+    DB.rfid_verify_sessions.insert_one({"id": f"rvs_TEST_PF_{TAG}_m", "kind": "print_verify", "status": "open",
+                                        "scanned_epcs": [unknown["epc"]], "manual_epcs": [unknown["epc"]],
+                                        "scan_sources": ["manual"], "updated_at": datetime.now(timezone.utc).isoformat()})
+    r = requests.post(url, headers=adm, json={"action": "confirm_success", "note": "EPC ditempel", "evidence_type": "c72_scan"},
+                      timeout=60)
+    assert r.status_code == 400 and "tidak dihitung" in r.text, r.text
     DB.rfid_verify_sessions.insert_one({"id": f"rvs_TEST_PF_{TAG}_x", "kind": "print_verify", "status": "open",
-                                        "scanned_epcs": [unknown["epc"]], "scan_sources": ["device"],
+                                        "scanned_epcs": [unknown["epc"]], "proof_epcs": [unknown["epc"]],
+                                        "scan_sources": ["device"],
                                         "updated_at": datetime.now(timezone.utc).isoformat()})
     r = requests.post(url, headers=adm, json={"action": "confirm_success", "note": "C72 membaca EPC", "evidence_type": "c72_scan",
                                               "evidence_ref": "sesi uji"}, timeout=60)
@@ -428,7 +444,8 @@ def test_resolve_failed_reprint_new_epc_old_retired_and_conflict_keep():
     newjob = db_job(rj["id"])
     assert newjob["reprint_of"]["item_id"] == failed["item_id"] and newjob["source"] == "reprint"
     # konflik pada item terkonfirmasi: pertahankan sukses (bukti C72) → tinjauan tertutup
-    DB.rfid_verify_sessions.update_one({"id": f"rvs_TEST_PF_{TAG}_x"}, {"$addToSet": {"scanned_epcs": items[0]["epc"]}})
+    DB.rfid_verify_sessions.update_one({"id": f"rvs_TEST_PF_{TAG}_x"}, {"$addToSet": {"scanned_epcs": items[0]["epc"],
+                                                                                    "proof_epcs": items[0]["epc"]}})
     r = requests.post(f"{API}/rfid/print-jobs/{job['id']}/items/{items[0]['item_id']}/resolve", headers=adm,
                       json={"action": "confirm_success", "note": "hasil gagal itu salah baca", "evidence_type": "c72_scan"},
                       timeout=60)
@@ -448,7 +465,7 @@ def test_verify_partial_job_expects_only_confirmed_labels():
     sess = s.json()
     expected = {e["epc"] for e in sess["expected"]}
     assert expected == {items[0]["epc"], items[2]["epc"], items[3]["epc"]}          # gagal (#2) tidak diharapkan
-    requests.post(f"{API}/rfid/verify-sessions/{sess['id']}/scan", headers=adm, json={"epcs": list(expected)}, timeout=60)
+    assert device_scan(API, DB, sess["id"], list(expected)).status_code == 200      # PRN-ERP I2 — bacaan perangkat
     c = requests.post(f"{API}/rfid/verify-sessions/{sess['id']}/complete", headers=adm, timeout=60)
     assert c.status_code == 200 and c.json()["result"] == "clean"
     assert db_job(job["id"])["status"] == "verified"
@@ -514,8 +531,47 @@ def test_legacy_ack_compat_effects_pending_replay():
     assert r2.status_code == 409
 
 
+def _no_active_printer(wh=WH):
+    """Paket A (pemilik 20 Des) — "Tandai Tercetak" job tag RFID hanya bila TIDAK ada printer RFID ber-connector aktif di
+    gudang itu: connector printer uji gudang ini dibuat "mati" (heartbeat lama)."""
+    DB.rfid_devices.update_many({"type": "printer", "warehouse_id": wh},
+                                {"$set": {"last_heartbeat": "2000-01-01T00:00:00+00:00"}})
+
+
+def test_paket_a_urutan_permintaan_disimpan_di_job():
+    """Paket A (20 Des) — MongoDB asli: `find({"id": {"$in": …}})` mengembalikan urutan indeks `id` (dulu = urutan label
+    keluar, acak terhadap dokumen). Job kini menyimpan urutan PERMINTAAN + `seq`; klaim connector membawa urutan sama."""
+    dev = make_printer()
+    isolate_queue(dev)
+    rolls = sorted(make_roll() for _ in range(4))[::-1]          # terbalik terhadap urutan indeks id
+    job = create_job(rolls=rolls)
+    assert [i["roll_id"] for i in job["items"]] == rolls and [i["seq"] for i in job["items"]] == [1, 2, 3, 4]
+    jd = job_of(claim(dev), job["id"])
+    assert [i["roll_id"] for i in jd["items"]] == rolls
+
+
+def test_paket_a_tandai_tercetak_ditolak_bila_printer_rfid_aktif():
+    dev = make_printer()
+    isolate_queue(dev)
+    job = create_job(1)
+    t = requests.post(f"{API}/rfid/printer-agent/telemetry", headers=dh(dev), timeout=60,
+                      json={"instance_id": f"inst-ab-{TAG}", "connector": {"version": "0.2.1"},
+                            "printer": {"state": "ready", "reachable": True}})
+    assert t.status_code == 200, t.text
+    r = requests.post(f"{API}/rfid/print-jobs/{job['id']}/mark-printed", headers=_h(STATE["admin"]),
+                      json={"reason": "uji printer aktif"}, timeout=60)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "PRINTER_ACTIVE", r.text
+    d = requests.get(f"{API}/rfid/print-jobs/{job['id']}", headers=_h(STATE["admin"]), timeout=60).json()
+    assert d["manual_mark"]["allowed"] is False and d["printer"]["state"] == "ready"
+    _no_active_printer()
+    r = requests.post(f"{API}/rfid/print-jobs/{job['id']}/mark-printed", headers=_h(STATE["admin"]),
+                      json={"reason": "connector PC gudang mati"}, timeout=60)
+    assert r.status_code == 200, r.text
+
+
 def test_mark_printed_manual_marks_items():
     job = create_job(1)
+    _no_active_printer()
     r = requests.post(f"{API}/rfid/print-jobs/{job['id']}/mark-printed", headers=_h(STATE["admin"]), timeout=60)
     assert r.status_code == 200 and r.json()["status"] == "printed"
     it = db_job(job["id"])["items"][0]
@@ -523,25 +579,38 @@ def test_mark_printed_manual_marks_items():
     # FIX-3b (B2b RFID-3, keputusan K-B2b-13) — tandai tercetak manual = bukti CETAK, bukan bukti CHIP: tag tetap
     # `pending_print` sampai EPC-nya terbaca di sesi verifikasi.
     assert it["encode_status"] == "unverified" and tag_status(it["tag_id"]) == "pending_print"
-    _verify_epcs(job["id"], [it["epc"]])
+    # PRN-ERP I2 — EPC yang hanya DITEMPEL: verifikasi bermasalah, tag TIDAK aktif, roll tidak "Tag Terverifikasi"
+    v = _verify_epcs(job["id"], [it["epc"]], device=False)
+    assert v["result"] == "with_issues" and v["manual_only"] == [it["epc"]] and v["missing"] == [it["epc"]]
+    assert tag_status(it["tag_id"]) == "pending_print"
+    assert (DB.inventory_rolls.find_one({"id": it["roll_id"]}).get("journey") or {}).get("stage") != "tag_verified"
+    assert db_job(job["id"])["items"][0]["encode_status"] == "unverified"
+    _verify_epcs(job["id"], [it["epc"]])                                          # dibaca perangkat → aktif
     assert tag_status(it["tag_id"]) == "active"
+    assert DB.inventory_rolls.find_one({"id": it["roll_id"]})["journey"]["stage"] == "tag_verified"
 
 
 # ─── Cetak ulang teks vs ganti tag ───────────────────────────────────────────
-def _verify_epcs(job_id, epcs):
-    """FIX-3b (RFID-3) — bukti chip: sesi verifikasi membaca EPC → tag `pending_print` menjadi `active`."""
+def _verify_epcs(job_id, epcs, device=True):
+    """FIX-3b (RFID-3) — bukti chip: sesi verifikasi membaca EPC → tag `pending_print` menjadi `active`.
+    PRN-ERP I2 — `device=True`: EPC disetor PERANGKAT (fixed reader uji → /rfid/ingest); `False`: ditempel di layar."""
     v = requests.post(f"{API}/rfid/print-jobs/{job_id}/verify/start", headers=_h(STATE["admin"]), timeout=60)
     assert v.status_code == 200, v.text
-    s = requests.post(f"{API}/rfid/verify-sessions/{v.json()['id']}/scan", headers=_h(STATE["admin"]),
-                      json={"epcs": epcs}, timeout=60)
+    if device:
+        s = device_scan(API, DB, v.json()["id"], epcs)
+    else:
+        s = requests.post(f"{API}/rfid/verify-sessions/{v.json()['id']}/scan", headers=_h(STATE["admin"]),
+                          json={"epcs": epcs}, timeout=60)
     assert s.status_code == 200, s.text
     c = requests.post(f"{API}/rfid/verify-sessions/{v.json()['id']}/complete", headers=_h(STATE["admin"]), timeout=60)
     assert c.status_code == 200, c.text
+    return c.json()
 
 
 def _active_roll(stage="stored"):
     rid = make_roll()
     job = create_job(rolls=[rid])
+    _no_active_printer()
     requests.post(f"{API}/rfid/print-jobs/{job['id']}/mark-printed", headers=_h(STATE["admin"]), timeout=60)
     _verify_epcs(job["id"], [DB.rfid_tags.find_one({"roll_id": rid})["epc"]])
     tag = DB.rfid_tags.find_one({"roll_id": rid, "status": "active"})
@@ -549,25 +618,19 @@ def _active_roll(stage="stored"):
     return rid, tag
 
 
-def test_text_reprint_keeps_epc_without_chip_write():
+def test_text_reprint_roll_with_live_tag_becomes_retag():
+    """KODE Task 8 (ruling R-T8a) — cetak ulang label roll ber-tag RFID hidup = GANTI TAG: label teks saja di stok
+    berchip = chip tak tertulis (bacaan nyasar). EPC baru ditulis ke chip, tag lama pensiun, job `rfid_tag` source retag."""
     rid, tag = _active_roll()
-    dev = make_printer()
-    isolate_queue(dev)
     r = requests.post(f"{API}/rfid/rolls/{rid}/reprint-label", headers=_h(STATE["admin"]),
                       json={"reason_code": "text_damaged", "note": "teks pudar kena air"}, timeout=60)
     assert r.status_code == 200, r.text
     job = r.json()
     it = job["items"][0]
-    assert job["kind"] == "text_reprint" and it["epc"] == tag["epc"] and it["tag_id"] is None
-    assert "^RFW" not in it["zpl"] and tag["epc"][-8:] in it["zpl"]
-    jd = job_of(claim(dev), job["id"])
-    att = jd["lease"]["attempt_id"]
-    assert jd["expected_responses"]["readback"] is False
-    start(dev, job["id"], att, [it["item_id"]])
-    a = results(dev, job["id"], att, [res_row(db_job(job["id"])["items"][0], "confirmed", "not_applicable")]).json()
-    assert a["acks"][0]["item_status"] == "confirmed" and a["job_status"] == "printed"
-    assert tag_status(tag["id"]) == "active" and DB.inventory_rolls.find_one({"id": rid})["rfid_tag_id"] == tag["id"]
-    assert DB.roll_label_prints.find_one({"job_id": job["id"], "kind": "text_reprint"})
+    assert (job["kind"], job["source"], job["reason_code"]) == ("rfid_tag", "retag", "text_damaged")
+    assert it["epc"] != tag["epc"] and "zpl" not in it                     # PRN-ERP M9 — tanpa ZPL ber-^RFW
+    assert tag_status(tag["id"]) == "retired" and DB.inventory_rolls.find_one({"id": rid})["rfid_tag_id"] == it["tag_id"]
+    assert DB.rfid_print_jobs.count_documents({"kind": "text_reprint", "items.roll_id": rid}) == 0
     # tanpa tag aktif → ditolak (gunakan cetak tag / ganti tag)
     bare = make_roll()
     r = requests.post(f"{API}/rfid/rolls/{bare}/reprint-label", headers=_h(STATE["admin"]),
@@ -674,3 +737,121 @@ def test_device_endpoints_auth_and_type_guards():
                          timeout=30).status_code == 400
     assert requests.post(f"{API}/rfid/printer-agent/telemetry", headers={"X-Device-Key": gate_key}, json={},
                          timeout=30).status_code == 400
+
+
+# ─── PRN-ERP (18 Des 2026) — kesiapan CP30EN: kontrak bersama K-A … K-E di MongoDB asli ─────────────────────────────
+def test_prn_new_printer_device_defaults_to_rfid_only():
+    r = requests.post(f"{API}/rfid/devices", headers=_h(STATE["admin"]),
+                      json={"name": f"CP30EN PRN {TAG}", "type": "printer", "warehouse_id": WH}, timeout=60)
+    assert r.status_code == 200 and r.json()["capabilities"] == ["rfid"], r.text
+    DEVICES.append({"id": r.json()["id"]})
+
+
+def test_prn_cancel_pending_while_leased_atomic_vs_start():
+    """K-A — batal saat connector memegang lease: item pending → cancelled (revisi +1), start item itu ditolak; job
+    yang semua labelnya batal → cancelled → start = JOB_CLOSED. EPC baru dipensiunkan."""
+    dev = make_printer()
+    isolate_queue(dev)
+    job = create_job(3)
+    jd = job_of(claim(dev, "inst-C"), job["id"])
+    att, rev = jd["lease"]["attempt_id"], jd["revision"]
+    items = db_job(job["id"])["items"]
+    assert start(dev, job["id"], att, [items[0]["item_id"]], "inst-C").status_code == 200
+    url = f"{API}/rfid/print-jobs/{job['id']}/cancel"
+    staff = _login("warehouse.soreang@kainnusantara.id")
+    assert requests.post(url, headers={"Authorization": f"Bearer {staff}"}, json={"reason": "salah pilih roll"},
+                         timeout=60).status_code == 403
+    r = requests.post(url, headers=_h(STATE["admin"]), json={"reason": "salah pilih roll", "item_ids": [items[1]["item_id"]]},
+                      timeout=60)
+    assert r.status_code == 200 and r.json()["cancelled"] == [items[1]["item_id"]], r.text
+    j = db_job(job["id"])
+    assert [i["status"] for i in j["items"]] == ["started", "cancelled", "pending"] and j["revision"] == rev + 1
+    assert tag_status(items[1]["tag_id"]) == "retired"
+    s = requests.post(f"{API}/rfid/device-jobs/{job['id']}/attempts/{att}/start", headers=dh(dev),
+                      json={"item_ids": [items[1]["item_id"]], "instance_id": "inst-C", "job_revision": rev + 1}, timeout=60)
+    assert s.status_code == 200 and s.json()["rejected"][0]["code"] == "ITEM_NOT_PENDING", s.text
+    old = requests.post(f"{API}/rfid/device-jobs/{job['id']}/attempts/{att}/start", headers=dh(dev),
+                        json={"item_ids": [items[2]["item_id"]], "instance_id": "inst-C", "job_revision": rev}, timeout=60)
+    assert old.status_code == 409 and old.json()["detail"]["code"] == "VERSION_CONFLICT"
+    st = requests.get(f"{API}/rfid/device-jobs/{job['id']}/attempts/{att}", headers=dh(dev), timeout=60).json()
+    assert st["revision"] == rev + 1 and [i["status"] for i in st["items"]] == ["started", "cancelled", "pending"]
+    assert DB.audit_logs.find_one({"action": "rfid_print_items_cancelled", "entity_id": job["id"]})
+    # job kedua: semua batal → cancelled; connector mendapat JOB_CLOSED
+    job2 = create_job(1)
+    DB.rfid_print_jobs.update_one({"id": job["id"]}, {"$unset": {"lease": ""}, "$set": {"status": "failed"}})
+    jd2 = job_of(claim(dev, "inst-C"), job2["id"])
+    r2 = requests.post(f"{API}/rfid/print-jobs/{job2['id']}/cancel", headers=_h(STATE["admin"]),
+                       json={"reason": "job uji lama"}, timeout=60)
+    assert r2.status_code == 200 and r2.json()["job_status"] == "cancelled", r2.text
+    s2 = start(dev, job2["id"], jd2["lease"]["attempt_id"], [jd2["items"][0]["item_id"]], "inst-C")
+    assert s2.status_code == 409 and s2.json()["detail"]["code"] in ("JOB_CLOSED", "LEASE_CONFLICT"), s2.text
+    assert "lease" not in db_job(job2["id"])
+
+
+def test_prn_resolve_does_not_bump_revision_next_label_starts():
+    """K-B — keputusan atas label tidak pasti di tengah job tidak memicu VERSION_CONFLICT untuk label berikutnya."""
+    dev = make_printer()
+    isolate_queue(dev)
+    job = create_job(2)
+    jd = job_of(claim(dev), job["id"])
+    att, rev = jd["lease"]["attempt_id"], jd["revision"]
+    i0, i1 = db_job(job["id"])["items"]
+    start(dev, job["id"], att, [i0["item_id"]])
+    results(dev, job["id"], att, [res_row(i0, "unknown", "unknown")])
+    r = requests.post(f"{API}/rfid/print-jobs/{job['id']}/items/{i0['item_id']}/resolve", headers=_h(STATE["admin"]),
+                      json={"action": "confirm_failed", "note": "label VOID dimusnahkan", "evidence_type": "visual_check"},
+                      timeout=60)
+    assert r.status_code == 200 and db_job(job["id"])["revision"] == rev, r.text
+    s = requests.post(f"{API}/rfid/device-jobs/{job['id']}/attempts/{att}/start", headers=dh(dev),
+                      json={"item_ids": [i1["item_id"]], "job_revision": rev}, timeout=60)
+    assert s.status_code == 200 and s.json()["accepted"], s.text
+
+
+def test_prn_second_instance_blocked_and_foreign_job_404():
+    """K-D — instance kedua dengan key sama: 200 tanpa job baru + instance_blocked. K-C — job gudang lain = 404."""
+    dev = make_printer()
+    isolate_queue(dev)
+    job = create_job(1)
+    assert job_of(claim(dev, "inst-P"), job["id"])
+    create_job(1)
+    b = claim(dev, "inst-Q")
+    assert b["jobs"] == [] and b["instance_blocked"] is True
+    assert any(c.get("code") == "INSTANCE_BLOCKED" and c.get("instance_id") == "inst-P" for c in b["conflicts"])
+    other = make_printer(WH2)
+    att = db_job(job["id"])["lease"]["attempt_id"]
+    for r in (requests.get(f"{API}/rfid/device-jobs/{job['id']}/attempts/{att}", headers=dh(other), timeout=60),
+              requests.post(f"{API}/rfid/device-jobs/{job['id']}/attempts/{att}/renew", headers=dh(other), json={},
+                            timeout=60),
+              requests.get(f"{API}/rfid/device-jobs/{job['id']}/attempts/patt_bogus", headers=dh(dev), timeout=60)):
+        assert r.status_code == 404 and r.json()["detail"] == {
+            "code": "JOB_NOT_FOUND", "message": r.json()["detail"]["message"], "retryable": False}, r.text
+    DB.rfid_devices.update_one({"id": dev["id"]}, {"$set": {"enabled": False}})
+    off = requests.get(f"{API}/rfid/device-jobs/{job['id']}/attempts/{att}", headers=dh(dev), timeout=60)
+    assert off.status_code == 403                                        # 403 hanya dari autentikasi perangkat
+    DB.rfid_devices.update_one({"id": dev["id"]}, {"$set": {"enabled": True}})
+
+
+def test_prn_zpl_download_and_preview_without_chip_block():
+    """P6 — unduhan & pratinjau tanpa ^RS/^RFW/^RFR/^HV; payload connector tetap menulis chip."""
+    job = create_job(1)
+    it = db_job(job["id"])["items"][0]
+    assert f"^RFW,H^FD{it['epc']}^FS" in it["zpl"]
+    z = requests.get(f"{API}/rfid/print-jobs/{job['id']}/zpl", headers=_h(STATE["admin"]), timeout=60)
+    assert z.status_code == 200 and z.headers.get("X-KN-ZPL-Chip") == "removed"
+    assert all(c not in z.text for c in ("^RS", "^RFW", "^RFR", "^HV")) and "^FXTANPA CHIP" in z.text
+    pv = requests.post(f"{API}/rfid/printers/label-preview", headers=_h(STATE["admin"]), json={}, timeout=60).json()
+    assert "^RFW" not in pv["zpl"] and pv["layout"]["rfid"] is True and pv["zpl_note"]
+
+
+def test_prn_start_rejects_roll_no_longer_physical():
+    """P8 — roll jadi karung/terhapus sesudah job dibuat: start ditolak ROLL_NOT_PHYSICAL, label batal, EPC pensiun."""
+    dev = make_printer()
+    isolate_queue(dev)
+    job = create_job(1)
+    jd = job_of(claim(dev), job["id"])
+    it = db_job(job["id"])["items"][0]
+    DB.inventory_rolls.update_one({"id": it["roll_id"]}, {"$set": {"status": "consumed", "length_remaining": 0}})
+    s = start(dev, job["id"], jd["lease"]["attempt_id"], [it["item_id"]])
+    assert s.status_code == 200 and s.json()["rejected"][0]["code"] == "ROLL_NOT_PHYSICAL", s.text
+    j = db_job(job["id"])
+    assert j["items"][0]["status"] == "cancelled" and j["status"] == "cancelled" and tag_status(it["tag_id"]) == "retired"

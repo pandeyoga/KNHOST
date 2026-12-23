@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from db import db
+from services import rfid_live
 from services.notification_service import create_notification
 from services.rfid_v2_common import collection, digest, fail, now
 
@@ -194,6 +195,7 @@ async def open_rolls_missing(state: Dict[str, Any], gate_mode: bool) -> Optional
         await collection(REVIEWS).insert_one(case)
     except Exception:  # noqa: BLE001 — kasus sesi yang sama sudah ada (penutupan idempoten)
         return await collection(REVIEWS).find_one({'_id': cid})
+    rfid_live.umum(rfid_live.KASUS_PERIKSA)   # DS-T16 — kasus BARU (penutupan ulang tidak sampai ke sini)
     await notify_case(case)
     return case
 

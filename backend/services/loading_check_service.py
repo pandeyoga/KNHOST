@@ -7,7 +7,7 @@ DIBLOKIR bila ada sesi terbuka atau hasil terakhir tidak bersih.
 PREP-D2 (K-GDG-02/03) — gedung bermode gate dengan gate OUT tertaut: kebijakan "wajib cek muat" dipenuhi gate
 (validasi per trip sesudah SJ terbit); cek muat handheld tetap tersedia sebagai cadangan dan hasilnya tetap mengikat.
 """
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from fastapi import HTTPException
 
@@ -18,6 +18,8 @@ from core_utils import new_id, now_iso, safe_doc
 # `sales_orders.allocations[].status`, bukan status roll — dulu bocor ke daftar ini.
 from services.roll_service import RELEASABLE_HELD_STATUSES as _HELD  # noqa: E402
 EXPECTED_STATUSES = list(_HELD)
+# DS-T20 — bukti radio C5 di sesi cek muat (ditulis `handheld_range.record`), dibaca layar hasil cek muat web.
+RADIO_FIELDS = ("scan_ranges", "excluded_reads", "nearby_reads")
 
 
 def _open_q(order_id: str, warehouse_id: Optional[str]) -> Dict[str, Any]:
@@ -133,14 +135,18 @@ async def complete(session_id: str, scope_ids: List[str]) -> Dict[str, Any]:
     unresolved = [u for u in prog.get("untagged", []) if u["roll_id"] not in set(prog.get("untagged_resolved") or [])]
     # FIX-3b (K-B3b-02) — EPC yang hanya DITEMPEL/diketik (sumber manual) bukan bukti fisik: dihitung belum terbaca.
     raw = await db.rfid_verify_sessions.find_one({"id": session_id}, {"_id": 0, "manual_epcs": 1, "proof_epcs": 1,
-                                                                       "simulated_epcs": 1})
+                                                                       "simulated_epcs": 1, "excluded_reads": 1, "nearby_reads": 1,
+                                                                       "rejected_exclusions": 1, "rejected_exclusions_overflow": 1})
     manual_only = set((raw or {}).get("manual_epcs") or []) - set((raw or {}).get("proof_epcs") or [])         - set((raw or {}).get("simulated_epcs") or [])
     exp_epcs = {e["epc"] for e in prog.get("expected") or []}
     missing_proof = sorted(set(prog["missing"]) | (exp_epcs & manual_only))
     extra = [e for e in prog["extra"] if e not in manual_only]
+    # DS-FR4 (K-RFID-12, gagal-tertutup) — pengecualian yang ditolak ERP & tidak diganti yang sah = roll asing.
+    rejected, overflow = _rejected_open(raw, exp_epcs), bool((raw or {}).get("rejected_exclusions_overflow"))
+    extra += [r["epc"] for r in rejected if r["epc"] not in extra]
     # RF-07 — sesi berisi scan simulasi → 'simulated' (bukan bukti fisik; dispatch tetap terblokir)
-    clean = evidence_result(prog, not missing_proof and not extra and not unresolved)
-    if clean == "with_issues" and manual_only and not prog["missing"] and not unresolved             and not (set(prog["extra"]) - manual_only):
+    clean = evidence_result(prog, not missing_proof and not extra and not unresolved and not overflow)
+    if clean == "with_issues" and manual_only and not prog["missing"] and not unresolved             and not (set(prog["extra"]) - manual_only) and not rejected and not overflow:
         clean = "manual_unverified"
     prog["missing"], prog["extra"] = missing_proof, extra
     wh = prog.get("warehouse_id")
@@ -150,11 +156,38 @@ async def complete(session_id: str, scope_ids: List[str]) -> Dict[str, Any]:
         "session_id": session_id, "result": clean, "warehouse_id": wh,
         "matched": prog["matched_count"], "expected": prog["expected_count"],
         "missing": prog["missing"], "extra": prog["extra"], "untagged_unresolved": unresolved,
-        "scan_sources": prog.get("scan_sources") or [], "manifest": manifest, "checked_at": now})
+        "scan_sources": prog.get("scan_sources") or [], "manifest": manifest, "checked_at": now,
+        **_radio_result(raw, rejected, overflow)})
     await db.rfid_verify_sessions.update_one({"id": session_id}, _saga.finish_set({
         "status": "completed", "result": clean, "missing": prog["missing"],
         "extra": prog["extra"], "completed_at": now}))
     return await _verify_progress(session_id)
+
+
+EXCLUDED_KEYS = ("epc", "roll_no", "reason", "note", "by", "at", "device_name")
+REJECTED_KEYS = EXCLUDED_KEYS + ("error",)
+
+
+def _rejected_open(raw: Optional[Dict[str, Any]], own: Set[str]) -> List[Dict[str, Any]]:
+    """DS-FR4 — pengecualian ditolak ERP yang masih terbuka (`handheld_range` menghapus yang sudah diganti pengecualian
+    sah): satu per EPC (catatan terakhir); EPC milik dokumen bukan roll asing."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for x in (raw or {}).get("rejected_exclusions") or []:
+        if x.get("epc") and x["epc"] not in own:
+            out[x["epc"]] = {k: x.get(k) or "" for k in REJECTED_KEYS}
+    return list(out.values())
+
+
+def _radio_result(raw: Optional[Dict[str, Any]], rejected: List[Dict[str, Any]], overflow: bool) -> Dict[str, Any]:
+    """DS-FR3 (ulasan akhir I2) — hasil tersimpan (penentu boleh kirim) menyebut pengecualian operator C5: jumlah
+    dikeluarkan / roll di sekitar + daftar ringkas (roll, alasan, catatan, siapa, kapan, alat). "Bersih" yang dicapai
+    dengan mengeluarkan bacaan merah terbaca beda dari bersih murni di SO, pengiriman, dan jejak roll.
+    DS-FR4 — juga pengecualian yang ditolak ERP (dihitung roll asing → TIDAK BERSIH): jumlah + daftar (+ galat)."""
+    ex, nb = (raw or {}).get("excluded_reads") or [], (raw or {}).get("nearby_reads") or []
+    return {"excluded_count": len(ex), "nearby_count": len(nb),
+            "excluded": [{k: x.get(k) or "" for k in EXCLUDED_KEYS} for x in ex],
+            "rejected_exclusion_count": len(rejected), "rejected_exclusions": rejected,
+            **({"rejected_exclusions_overflow": True} if overflow else {})}
 
 
 async def scan_label(session_id: str, code: str, scope_ids: List[str], reason: str = "",
@@ -410,12 +443,20 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None) ->
     last = _result_for(so, warehouse_id)
     # G3 V3-WMS-02 — SO menampilkan agregat progres per pengiriman/gudang, bukan satu status global
     by_wh = [{"warehouse_id": w, "result": r.get("result"), "matched": r.get("matched"),
-              "expected": r.get("expected"), "checked_at": r.get("checked_at")}
+              "expected": r.get("expected"), "checked_at": r.get("checked_at"),
+              "excluded_count": r.get("excluded_count") or 0, "nearby_count": r.get("nearby_count") or 0,   # DS-FR3 (I2)
+              "rejected_exclusion_count": r.get("rejected_exclusion_count") or 0}                         # DS-FR4
              for w, r in ((so or {}).get("loading_checks") or {}).items()]
-    log = []
+    log, done = [], None
     if last and last.get("session_id"):  # riwayat scan sesi terakhir (siapa, kapan, dari perangkat apa)
-        done = await db.rfid_verify_sessions.find_one({"id": last["session_id"]}, {"_id": 0, "scan_log": 1})
+        done = await db.rfid_verify_sessions.find_one({"id": last["session_id"]}, {
+            "_id": 0, "scan_log": 1, **{k: 1 for k in RADIO_FIELDS}})
         log = (done or {}).get("scan_log") or []
+    # DS-T20 (spec §14) — bukti radio C5 sesi: jangkauan dipakai, bacaan dikeluarkan beralasan, roll di sekitar.
+    if last:
+        last = {**last, **{k: (done or {}).get(k) or [] for k in RADIO_FIELDS}}
+    if open_sess:
+        open_sess = {**open_sess, **{k: open_sess.get(k) or [] for k in RADIO_FIELDS}}
     return {"open_session": safe_doc(open_sess) if open_sess else None, "last_result": last,
             "last_scan_log": log, "by_warehouse": by_wh,
             # UAT v3 — layar Barang Keluar menawarkan [Buat tag simulasi] bila mode aktif & ada roll tanpa tag

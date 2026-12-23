@@ -21,17 +21,17 @@ import { DocPreviewHost } from "./features/documents/preview/DocPreviewModal";
 import { configDeepLinkTarget } from "./hooks/useDeepLinks";
 
 // ── Lazy views (dipisah per chunk) — daftar di ./appViewImports.js (fase 3 · P1, batas 500 baris) ──
-import { SalesPortal, PriceApprovals, OrdersView, CrmView, OperationsView, QcHubView, InspectionsView,
+import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView, OperationsView, QcHubView, InspectionsView,
   DocumentsView, AdminView, CostingView, ARAgingView, BankAccountsView,
   BankReconciliationView, FinanceCasesView, FixedAssetsView, ProductionView, SchedulerView, ChartOfAccounts,
   GeneralLedger, GroupConsolidationView, FinancialStatementsView, ClosingView, PeriodUnlockView,
   PostingFailuresView, BiFinanceView, FinanceTowerView, ProfitabilityView, CashFlowForecastView, BudgetView,
   TaxCenterView, ManagerDashboard, SalesHome, AdminHome, ManagerHome, ReturnDeskSummaryCard,
   PurchaseOrderManagement, BlanketPOView, PoBoardView, InventoryStatusBoard, StockBucketsView, LotsView,
-  InterCompanyTransfers, EscalationManagement, TaxInvoices, SalesReturns, ReturnPoliciesView, SpecialOrders,
+  InterCompanyTransfers, EscalationManagement, TaxInvoices, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
-  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, MakloonYieldRulesView, MakloonEstimateView, PenjualanSayaView, TodoView, ClientDatasetImportView,
+  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, PenjualanSayaView, TodoView, ClientDatasetImportView,
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
   ProcessRecipesView, MakloonOrdersView, MakloonClaimsView, ContractsView, InternalPricesView,
   AmendmentReasonsPanel, IncentiveSetupView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
@@ -269,6 +269,7 @@ export default function AppViewRouter(props) {
       {activeView === "inventory-board" && <InventoryStatusBoard currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "stock-buckets" && <StockBucketsView entities={entities} currentUser={user} />}
       {activeView === "makloon-wip" && <MakloonWipView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "stock-bs" && <BarangBsView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "makloon-estimate" && <MakloonEstimateView currentUser={user} selectedEntity={selectedEntity} />}
       {/* Fase C (D-10/D-26/D-27) — Lot kelas satu: silsilah, recall, label */}
       {activeView === "inventory-lots" && (
@@ -307,6 +308,10 @@ export default function AppViewRouter(props) {
           onNavigate={(navId, view, tab) => onNavSelect(navId, view, tab)} onOpenDocument={openDocument}
           focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />
       )}
+      {/* RQC-T13 — tab hub Retur: kiriman roll ke Rancamalang & klaim pemasok (alur retur dua tahap). */}
+      {activeView === "return-manifests" && <ReturnManifestsTab currentUser={user} />}
+      {activeView === "return-claims" && <ReturnClaimsTab currentUser={user}
+        onOpenReturn={(id, number) => openDocument({ view: "returns", focus_type: "sales_return", focus_id: id, number })} />}
       {activeView === "return-policies" && <ReturnPoliciesView currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "amendments" && <AmendmentCenterView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "special-orders" && <SpecialOrders currentUser={user} focusDoc={focusDoc?.focus_type === "special_order" ? focusDoc : null} onClearFocus={() => setFocusDoc(null)} />}
@@ -451,6 +456,7 @@ export default function AppViewRouter(props) {
       {activeView === "hr-attendance-setup" && <AttendanceSetupView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "hr-my-profile" && <EmployeeSelfService currentUser={user} />}
       {activeView === "hr-live-tracking" && <LiveTrackingView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "customers-movement" && <CustomerMovementView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "hr-visits" && <VisitsView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "hr-payroll-runs" && <PayrollRunsView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {/* PY-T1 — `hr-payslips` = alias ke Proses Gaji (panel Cari slip terbuka); rute cadangan = layar yang sama. */}

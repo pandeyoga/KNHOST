@@ -907,6 +907,8 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
     if kind == KIND_RETURN_CUSTOMER and ref_type == "sales_return" and ref_id:
         from services import return_service as _ret
         await _ret.attach_inspection(ref_id, doc["id"], doc.get("number", ""))
+        from services.return_qc2_flow import refresh_goods_stage   # RQC-T7 — qc2: `qc_done` dari SPK yang ditunjuk
+        await refresh_goods_stage(ref_id)   # retur lama: tanpa tulisan
     return doc
 
 
@@ -1160,6 +1162,9 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
         # mengubah roll (masih milik pelanggan sampai restock karantina); MD Quality hanya warna/handfeel.
         if doc.get("kind") == KIND_RETURN_CUSTOMER and part != "md_quality":
             patch.update(await _inspect_return_roll(doc, line, payload, actor, part))
+        elif doc.get("kind") == KIND_RETURN_CUSTOMER:   # RQC-T7 — MD Quality baris retur qc2: gerbang area QC & kunci
+            from services import return_qc2_bandung as _rqb
+            await _rqb.gate_md_quality(doc, line)
         if patch["color_result"] not in ("", "sesuai") and pol["color"] == "tahan":
             patch["hold"] = True
             patch["hold_reason"] = ("Warna beda dari sample yang di-ACC — barang ditahan "
@@ -1202,6 +1207,9 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
         raise InspectionError("Inspeksi ini baru saja ditutup/diubah orang lain. Muat ulang layar.")
     fresh = await db[COLL].find_one({"id": doc["id"]}, {"_id": 0})
     await db[COLL].update_one({"id": doc["id"]}, {"$set": {"summary": summarize(fresh)}})
+    if "qc2" in patch:   # RQC-T7 — tahap barang retur qc2 (`qc_done`) mengikuti baris SPK yang baru ditulis
+        from services.return_qc2_flow import refresh_goods_stage
+        await refresh_goods_stage(doc.get("ref_doc_id") or "")
     out = safe_doc(await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}))
     out["warnings"] = warnings
     return out
@@ -1229,20 +1237,24 @@ async def _inspect_return_roll(doc: Dict[str, Any], line: Dict[str, Any], payloa
     roll masih termasuk klaim, dan barangnya SUDAH diterima gudang (F-12, per roll)."""
     from services import qc_inspection_service as qc
     from services import return_journey_service as _journey
+    from services import return_qc2_bandung as _rqb   # RQC-T7 — SPK retur qc2 (gerbang area QC, isian qc2)
     ret = await db.sales_returns.find_one({"id": doc.get("ref_doc_id")}, {"_id": 0})
     if not ret:
         raise InspectionError("Dokumen retur SPK ini tidak ditemukan.")
-    if ret.get("status") not in ("approved", "inspecting"):
+    qc2 = _rqb.is_qc2(ret)
+    if qc2:   # RQC-T7 — status qc2 + roll di area QC (409 BELUM_TIBA_DI_QC / ROLL_TIDAK_KEMBALI), bukan gerbang lama
+        await _rqb.gate_line(ret, line)
+    elif ret.get("status") not in ("approved", "inspecting"):
         raise InspectionError(f"Retur {ret.get('number', '')} berstatus '{ret.get('status')}' — QC retur hanya sesudah "
                               "retur disetujui dan sebelum diinspeksi selesai.")
     rid = line.get("roll_id") or ""
-    if rid:
+    if rid and not qc2:
         if rid not in {r for it in ret.get("items") or [] for r in (it.get("roll_ids") or [])}:
             raise InspectionError("Roll ini sudah tidak termasuk klaim retur (ditolak) — muat ulang SPK.")
         why = _journey.roll_not_ready_for_qc(ret, rid)
         if why:
             raise InspectionError(why)
-    else:
+    elif not qc2:
         try:
             _journey.assert_ready_for_qc(ret)
         except ValueError as exc:
@@ -1274,7 +1286,8 @@ async def _inspect_return_roll(doc: Dict[str, Any], line: Dict[str, Any], payloa
     actual = round(float(actual), 2) if actual not in (None, "") else float(line.get("quantity") or 0)
     if actual < 0:
         raise InspectionError("Qty aktual tidak boleh negatif.")
-    if ret.get("status") == "approved":
+    extras = _rqb.validate_line_extras({**payload, "grade": grade}, actual) if qc2 else None   # RQC-T7 — baris `qc2`
+    if ret.get("status") == "approved" and not qc2:   # RQC-T7 — qc2: status retur tidak berubah
         from services import return_service as _ret
         await _ret.mark_inspecting(ret["id"], actor.get("name", ""))
     num = lambda v: (float(v) if v not in (None, "") else None)  # noqa: E731
@@ -1289,6 +1302,7 @@ async def _inspect_return_roll(doc: Dict[str, Any], line: Dict[str, Any], payloa
                        "suggested_grade": qc.grade_from_points(points, th), "thresholds": th},
         "stdrt": stdrt_points(points, payload.get("inspect_length_yard"),
                               num(payload.get("width_actual")) or line.get("width_standard")),
+        **({"qc2": extras} if qc2 else {}),
     }
 
 
@@ -1399,6 +1413,14 @@ async def finish(ins_id: str, decision: str, remark: str,
     """Tutup inspeksi dengan KEPUTUSAN. `tolak` wajib ber-alasan (tersimpan di dokumen).
     F-14 — SPK penerimaan PO: keputusan ini sekaligus memutus karantina (`_release_quarantine`)."""
     doc = await _load(ins_id)
+    from services import return_qc2_bandung as _rqb   # RQC-T7 — SPK retur qc2: tutup tanpa mengubah status retur
+    qc2_ret = await _rqb.spk_return(doc)
+    if qc2_ret and _rqb.nothing_to_qc(qc2_ret, doc.get("lines") or []):   # tak ada roll tersisa → "tidak diperlukan"
+        _assert_status(doc, OPEN_STATUSES, "ditutup")
+        out = await _save(doc, "closed", "Ditutup — QC tidak diperlukan", actor, _rqb.ALASAN_TANPA_ROLL,
+                          status=STATUS_CLOSED, closed_reason=_rqb.ALASAN_TANPA_ROLL, closed_at=now_iso())
+        out["qc2_summary"] = await _rqb.after_spk_finish(qc2_ret, out, actor)
+        return out
     _assert_status(doc, (STATUS_ASSIGNED, STATUS_IN_PROGRESS), "ditutup")
     dec = str(decision or "").strip().lower()
     if dec not in DECISIONS:
@@ -1443,6 +1465,9 @@ async def finish(ins_id: str, decision: str, remark: str,
             raise InspectionError(
                 f"{len(held)} roll masih ditahan/gagal QC ({nos}) — keputusan 'Diterima seluruhnya' diblokir "
                 "pengaturan QC. Pilih 'Diterima sebagian' atau 'Ditolak', atau lepas/tolak tahanannya dulu.")
+    if doc.get("kind") in RECEIPT_QC_KINDS and doc.get("task_id"):   # BSK-T5 — gerbang BS dari PO (spec §7.3) SEBELUM
+        from services import bs_po                                     # tulisan apa pun; alasan = catatan pengguna
+        await bs_po.gerbang_spk(doc, dec, note, rejected_roll_ids, actor)
     if doc.get("kind") == KIND_QC_4POINT and rule["checked"] < rule["total"]:
         # Roll yang TIDAK diperiksa dikeluarkan dari SPK (tetap "belum 4-point"), bukan diluluskan.
         keep = [ln for ln in lines if ln.get("qc_at") or not ln.get("roll_id")]
@@ -1453,7 +1478,9 @@ async def finish(ins_id: str, decision: str, remark: str,
         doc = {**doc, "lines": keep}
         lines = keep
     ret_live = None
-    if doc.get("kind") == KIND_RETURN_CUSTOMER and doc.get("ref_doc_id"):
+    if qc2_ret:   # RQC-T7 — roll wajib = ditunggu − hilang/dikembalikan; `ret_live` tetap None → tanpa tulis balik lama
+        _rqb.assert_finish_ready(qc2_ret, lines)
+    elif doc.get("kind") == KIND_RETURN_CUSTOMER and doc.get("ref_doc_id"):
         ret_live = await db.sales_returns.find_one({"id": doc["ref_doc_id"]}, {"_id": 0, "status": 1, "items": 1})
         if ret_live and ret_live.get("status") in ("approved", "inspecting"):
             claimed = {r for it in ret_live.get("items") or [] for r in (it.get("roll_ids") or [])}
@@ -1516,6 +1543,8 @@ async def finish(ins_id: str, decision: str, remark: str,
                 await db[COLL].update_one({"id": doc["id"]}, {"$set": {"return_writeback_error": str(exc)[:300]}})
         await _ret.mark_inspected_by_document(doc["ref_doc_id"],
                                               out.get("finished_at", ""))
+    if qc2_ret:   # RQC-T7 — ringkasan QC + tahap barang (bukan `complete_inspection_from_spk`)
+        out["qc2_summary"] = await _rqb.after_spk_finish(qc2_ret, out, actor)
     return out
 
 

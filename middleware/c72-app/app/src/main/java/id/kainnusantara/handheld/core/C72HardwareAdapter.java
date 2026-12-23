@@ -13,6 +13,8 @@ public interface C72HardwareAdapter {
     interface TagListener { void onTag(String epc, String tid, String rssiRaw, long monoMs, long wallMs); }
     interface BarcodeListener { void onBarcode(String data, String symbology); void onBarcodeError(String reason); }
     interface LocateListener { void onLocate(int value, boolean valid); }
+    /** Radar Cari roll (C5-RADAR): arah hadap alat (derajat kompas) & sudut + kekuatan 0–100 tag YANG DICARI saja. */
+    interface RadarListener { void onHeading(int deg); void onTag(int angleDeg, int value); }
 
     final class HardwareException extends Exception {
         public HardwareException(String m) { super(m); }
@@ -60,6 +62,14 @@ public interface C72HardwareAdapter {
 
     boolean startLocate(String epc, LocateListener listener);
     boolean stopLocate();
+
+    /**
+     * Radar: arah tag (sudut) + kekuatan untuk satu EPC. false = SDK menolak (alat tidak mendukung radar → pemanggil
+     * memakai {@link #startLocate}); RuntimeException = gagal SEMENTARA (mis. SDK lambat menjawab) → boleh dicoba lagi.
+     * Callback tidak pernah datang lagi sesudah {@link #stopRadar}.
+     */
+    boolean startRadar(String epc, RadarListener listener);
+    boolean stopRadar();
 
     boolean openBarcode(BarcodeListener listener);
     boolean startBarcode();

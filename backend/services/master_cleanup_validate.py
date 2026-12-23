@@ -8,6 +8,8 @@ pratinjau → 409, pengguna wajib pratinjau ulang.
 Tindakan (K-OPN-06): PERTAHANKAN | GANTI_NAMA | GANTI_KODE | GABUNG_KE | NONAKTIFKAN.
 SKU tidak pernah diubah: GANTI_KODE membuat produk baru berkode benar, kode lama dinonaktifkan +
 `superseded_by`. Produk berdokumen TERBUKA tidak boleh GANTI_KODE/GABUNG_KE/NONAKTIFKAN.
+KODE R-5 (22 Des) — GANTI_KODE kini HANYA untuk produk khusus (`MTO-`/`BSK-`); produk biasa ditolak dengan arahan ke alat
+ganti kode di tempat (`services/kode_migrasi_service.py`, `scripts/ganti_kode_produk.py`).
 """
 import hashlib
 import json
@@ -18,6 +20,7 @@ from pymongo.collation import Collation
 
 from core_utils import qty_dual
 from db import db
+from services import kode_produk_service as kps
 from services import line_scope
 from services import master_cleanup_refs as refs
 from services.catalog_access import visible_query
@@ -30,6 +33,12 @@ ORDER = {RENAME: 0, RECODE: 1, MERGE: 2, DEACTIVATE: 3}
 SKU_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/\-]{0,79}$")
 MAX_ROWS = 20000
 FIELDS = ("tindakan", "nama_benar", "kode_benar", "digantikan_oleh_sku", "catatan")
+#: KODE R-5 (spec kode produk baru 22 Des) — GANTI_KODE hanya untuk produk khusus (MTO-/BSK-).
+GANTI_KODE_BIASA = (
+    "GANTI_KODE tidak dipakai lagi untuk produk biasa: tindakan ini membuat produk BARU dan meninggalkan stok, harga, "
+    "dan tag RFID di produk lama. Kode produk biasa diganti DI TEMPAT (stok, dokumen & tag tetap tertaut) lewat alat "
+    "ganti kode produk — rencana `backend/scripts/ganti_kode_produk.py --rencana` → tinjau Excel → `--terapkan` "
+    "(atas perintah pemilik). Pakai PERTAHANKAN untuk baris ini.")
 _PROJ = {"_id": 0, "id": 1, "sku": 1, "name": 1, "status": 1, "superseded_by": 1, "updated_at": 1,
          "template_id": 1, "base_unit": 1, "stage": 1, "fabric_type": 1, "line_code": 1, "saga_lock": 1}
 
@@ -69,7 +78,15 @@ async def _codes_taken(codes: List[str]) -> Dict[str, Dict[str, Any]]:
     # satu pemindaian `$in` tanpa beda huruf besar/kecil (collation strength 2), bukan N regex
     rows = await db.products.find({"sku": {"$in": codes}}, {"_id": 0, "id": 1, "sku": 1, "status": 1},
                                   collation=Collation(locale="en", strength=2)).to_list(len(codes) * 3 + 5)
-    return {str(r["sku"]).upper(): r for r in rows}
+    taken = {str(r["sku"]).upper(): r for r in rows}
+    # KODE (Task 4) — kode lama produk yang sudah diganti kodenya (disimpan HURUF BESAR) juga terpakai.
+    upper = sorted({str(c).upper() for c in codes} - set(taken))
+    async for r in db.products.find({"kode_lama": {"$in": upper}}, {"_id": 0, "id": 1, "sku": 1, "status": 1,
+                                                                    "kode_lama": 1}):
+        for k in r.get("kode_lama") or []:
+            if str(k).upper() in upper:
+                taken.setdefault(str(k).upper(), r)
+    return taken
 
 
 def _stock_note(s: Optional[Dict[str, Any]], unit: str) -> str:
@@ -178,6 +195,13 @@ async def validate(actor: Dict[str, Any], raw_rows: List[Dict[str, Any]]) -> Dic
                 step["nama_benar"] = r["nama_benar"]
         elif t == RECODE:
             code = r["kode_benar"]
+            if not kps.kode_khusus(p.get("sku")):
+                # KODE R-5 — GANTI_KODE membuat produk BARU dan meninggalkan stok di produk lama: untuk produk biasa
+                # diganti alat ganti kode di tempat (product_id, stok, dokumen & tag RFID tetap tertaut).
+                E.append(GANTI_KODE_BIASA)
+            elif code and kps.KODE_RE.match(code.upper()):
+                E.append(f"kode_benar {code} berformat kode produk baru — kode baru hanya dibuat penyusun kode, "
+                         "tidak diketik.")
             if not code:
                 E.append("Kolom wajib kosong: kode_benar untuk GANTI_KODE.")
             elif not SKU_RE.match(code):

@@ -7,6 +7,7 @@ import { PosFeatured } from "../PosHighlightStrips";   // UAT 24 Okt (P12)
 import { PosSubstitutesSheet } from "../PosSubstitutesSheet";
 import { formatCurrency } from "../../../utils/formatters";
 import { SupersedeHintList, localSupersedeHints } from "../../../components/SupersedeHint";   // PREP-A
+import { jualReguler } from "../../../utils/variants";   // GRG-BSK-FIX (M11)
 
 /**
  * F-4a — Mobile POS dedicated.
@@ -35,6 +36,7 @@ export function MobilePOS({
   const q = (search || "").toLowerCase().trim();
   const filtered = useMemo(() => products.filter((p) => {
     if (p.superseded_by) return false;   // PREP-A — SKU "digantikan oleh" tidak untuk pesanan baru
+    if (!jualReguler(p)) return false;   // GRG-BSK-FIX (M11) — BS kiloan hanya lewat Pesanan BS
     if (cat !== "all" && p.category !== cat) return false;
     if (!q) return true;
     return [p.name, p.sku, p.color, p.motif, p.category].filter(Boolean).join(" ").toLowerCase().includes(q);

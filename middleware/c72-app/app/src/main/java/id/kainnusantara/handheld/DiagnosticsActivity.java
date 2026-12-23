@@ -33,17 +33,25 @@ public final class DiagnosticsActivity extends BaseActivity {
     private TextView out, keys;
     private final List<BenchRunner.Step> steps = new ArrayList<>();
     private boolean unlocked;
+    private boolean running;
+    private android.app.AlertDialog busy;
+    private EditText noteField;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        page = Ui.page(this);
-        Ui.title(page, "⚙  Diagnostik & uji meja");
+        page = Ui.pageWithHead(this, "Diagnostik & uji meja", "Untuk teknisi — semua tindakan tercatat");
         if (app.store.kv("pin.hash", null) == null) setPin(); else askPin();
     }
 
+    @Override
+    protected void onDestroy() {
+        if (busy != null) { busy.dismiss(); busy = null; }   // jendela "Sedang berjalan" tidak bocor saat layar ditutup
+        super.onDestroy();
+    }
+
     private void askPin() {
-        LinearLayout box = Ui.col(this);
+        LinearLayout box = Ui.dialogBox(this);
         EditText pin = Ui.field(box, "PIN pemeliharaan", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         new android.app.AlertDialog.Builder(this).setTitle("PIN diperlukan").setView(box).setCancelable(false)
                 .setPositiveButton("Buka", (d, w) -> {
@@ -54,7 +62,7 @@ public final class DiagnosticsActivity extends BaseActivity {
     }
 
     private void setPin() {
-        LinearLayout box = Ui.col(this);
+        LinearLayout box = Ui.dialogBox(this);
         EditText a = Ui.field(box, "PIN baru (6–12 angka)", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         EditText c = Ui.field(box, "Ulangi PIN", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         new android.app.AlertDialog.Builder(this).setTitle("Buat PIN pemeliharaan").setView(box).setCancelable(false)
@@ -81,16 +89,24 @@ public final class DiagnosticsActivity extends BaseActivity {
         CheckBox withWrite = Ui.check(t, "Sertakan uji TULIS (pakai tag uji cadangan)", false);
         CheckBox restore = Ui.check(t, "Kembalikan EPC asal setelah uji tulis", true);
         CheckBox withBarcode = Ui.check(t, "Sertakan uji barcode (arahkan ke QR/barcode)", true);
-        Ui.button(t, "▶  Jalankan semua langkah", true, v -> runSteps(r -> r.runAll(withWrite.isChecked(), withBarcode.isChecked(), restore.isChecked())));
+        noteField = Ui.field(t, "Posisi / jarak tag (mis. 2 m) — ikut dicatat di hasil", "", InputType.TYPE_CLASS_TEXT);
+        Ui.button(t, "▶  Jalankan semua langkah", true, v -> runSteps("Menjalankan semua langkah uji meja…",
+                r -> r.runAll(withWrite.isChecked(), withBarcode.isChecked(), restore.isChecked())));
         Ui.button(t, "Init SDK ulang", false, v -> { app.setupHardware(); toast("Init radio dijadwalkan."); });
-        Ui.button(t, "Baca 5 detik", false, v -> runSteps(r -> one(r.inventory(5000))));
-        Ui.button(t, "Baca tunggal", false, v -> runSteps(r -> one(r.single())));
-        Ui.button(t, "Tulis + baca ulang (tag uji)", false, v -> Ui.confirm(this, "Uji tulis", "EPC tag terdekat akan DIUBAH. Pakai tag uji, bukan tag roll.", "Tulis", () -> runSteps(r -> one(r.write(restore.isChecked())))));
-        Ui.button(t, "Barcode (10 dtk)", false, v -> runSteps(r -> one(r.barcode(10000))));
-        Ui.button(t, "Daya set/baca ulang", false, v -> runSteps(r -> one(r.power(new int[]{app.profile.minPower, app.profile.writePowerDbm, app.profile.powerDbm, app.profile.maxPower}))));
-        Ui.button(t, "Session set/baca ulang", false, v -> runSteps(r -> one(r.session())));
-        Ui.button(t, "Cari tag (3 dtk)", false, v -> runSteps(r -> one(r.locate(3000))));
-        Ui.button(t, "Baterai", false, v -> runSteps(r -> one(r.battery())));
+        Ui.button(t, "Baca 5 detik", false, v -> runSteps("Membaca tag selama 5 detik…", r -> one(r.inventory(5000))));
+        Ui.button(t, "Baca tunggal", false, v -> runSteps("Membaca satu tag terdekat…", r -> one(r.single())));
+        Ui.button(t, "Tulis + baca ulang (tag uji)", false, v -> Ui.confirm(this, "Uji tulis", "EPC tag terdekat akan DIUBAH. Pakai tag uji, bukan tag roll.", "Tulis",
+                () -> runSteps("Menulis lalu membaca ulang tag uji…", r -> one(r.write(restore.isChecked())))));
+        Ui.button(t, "Barcode (10 dtk)", false, v -> runSteps("Arahkan ke barcode/QR (10 detik)…", r -> one(r.barcode(10000))));
+        Ui.button(t, "Daya set/baca ulang", false, v -> runSteps("Mengatur dan membaca ulang daya radio…",
+                r -> one(r.power(new int[]{app.profile.minPower, app.profile.writePowerDbm, app.profile.powerDbm, app.profile.maxPower}))));
+        Ui.button(t, "Session set/baca ulang", false, v -> runSteps("Mengatur session radio…", r -> one(r.session())));
+        Ui.button(t, "Cari tag (3 dtk)", false, v -> {
+            String tgt = BenchRunner.strongestEpc(steps);   // sasaran = tag terkuat bacaan massal terakhir
+            runSteps(tgt == null ? "Mencari tag terdekat selama 3 detik…" : "Mencari tag …" + tgt.substring(Math.max(0, tgt.length() - 4)) + " selama 3 detik…",
+                    r -> one(r.locate(3000, tgt)));
+        });
+        Ui.button(t, "Baterai", false, v -> runSteps("Membaca baterai…", r -> one(r.battery())));
         Ui.button(t, "⇩  Ekspor JSON hasil", false, v -> export());
         keys = Ui.body(t, "Tekan tombol pemicu/samping: kode tombol tampil di sini.");
         out = Ui.body(page, "");
@@ -101,19 +117,45 @@ public final class DiagnosticsActivity extends BaseActivity {
 
     private static List<BenchRunner.Step> one(BenchRunner.Step s) { List<BenchRunner.Step> l = new ArrayList<>(); l.add(s); return l; }
 
-    private void runSteps(Plan plan) {
+    /** Uji alat 9 Des: dulu hasil hanya ditulis di bawah daftar tombol (di luar layar) tanpa tanda proses, sehingga
+     *  tombol terasa tidak merespons. Kini: jendela "Sedang berjalan" selama radio bekerja, lalu jendela "Hasil" berisi
+     *  baris langkah itu; tekan ulang selama berjalan ditolak. Riwayat semua langkah tetap di bawah tombol + ekspor. */
+    private void runSteps(String label, Plan plan) {
+        if (running) { toast("Masih berjalan — tunggu sampai selesai."); return; }
+        running = true;
+        final String note = noteField == null ? "" : noteField.getText().toString();
+        out.setText("⟳ " + label);
+        busy = new android.app.AlertDialog.Builder(this).setTitle("Sedang berjalan")
+                .setMessage("⟳ " + label + "\nTahan alat di posisi yang sama sampai selesai.").setCancelable(false).show();
         ScanController sc = app.scanner;
-        out.setText("⟳ Menjalankan…");
         app.radio.execute(() -> {
-            if (!sc.acquire(ScanController.Mode.DIAGNOSTIC)) { runOnUiThread(() -> toast("Radio sedang dipakai.")); return; }
-            List<BenchRunner.Step> got;
-            try { got = plan.run(new BenchRunner(app.hardware, app.profile, Thread::sleep)); }
-            finally { sc.release(ScanController.Mode.DIAGNOSTIC); }
+            List<BenchRunner.Step> got = null;
+            String err = null;
+            if (!sc.acquire(ScanController.Mode.DIAGNOSTIC)) err = "Radio sedang dipakai layar lain. Coba lagi sebentar.";
+            else {
+                try { got = plan.run(new BenchRunner(app.hardware, app.profile, Thread::sleep)); }
+                catch (RuntimeException e) { err = "Langkah gagal: " + e.getMessage(); }
+                finally { sc.release(ScanController.Mode.DIAGNOSTIC); }
+            }
+            final List<BenchRunner.Step> res = got;
+            final String why = err;
             runOnUiThread(() -> {
-                steps.addAll(got);
-                StringBuilder s = new StringBuilder();
-                for (BenchRunner.Step st : steps) s.append(st.line()).append('\n');
-                out.setText(s.toString());
+                running = false;
+                if (busy != null) { busy.dismiss(); busy = null; }
+                if (isFinishing() || isDestroyed()) return;
+                if (res == null) {
+                    out.setText("✕ " + why);
+                    Ui.alert(this, "Tidak berjalan", why);
+                    return;
+                }
+                for (BenchRunner.Step st : res) BenchRunner.noted(st, note);
+                steps.addAll(res);
+                StringBuilder all = new StringBuilder();
+                for (BenchRunner.Step st : steps) all.append(st.line()).append('\n');
+                out.setText(all.toString());
+                StringBuilder now = new StringBuilder();
+                for (BenchRunner.Step st : res) now.append(st.line()).append('\n');
+                Ui.alert(this, "Hasil", now.toString().trim());
             });
         });
     }
@@ -162,8 +204,9 @@ public final class DiagnosticsActivity extends BaseActivity {
             toast("Profil " + Json.str(cfg, "profile_version") + " diterapkan.");
         }, e -> toast(e.getMessage())));
         Ui.button(s, "Provisioning ulang (antrean tetap)", false, v -> Ui.confirm(this, "Provisioning ulang",
-                "Alamat server & device key dihapus dari HP ini. Antrean & bukti TIDAK dihapus.", "Lanjut", () -> {
+                "Alamat server & device key dihapus dari alat ini. Antrean & bukti TIDAK dihapus.", "Lanjut", () -> {
                     app.secure.remove("device_key");
+                    app.liveStopNow();
                     app.store.audit("Provisioning ulang dimulai");
                     startActivity(new Intent(this, ProvisionActivity.class));
                     finish();
@@ -182,6 +225,8 @@ public final class DiagnosticsActivity extends BaseActivity {
             keys.setText("Tombol: keyCode=" + keyCode + " (" + KeyEvent.keyCodeToString(keyCode) + ")" + (app.profile.isTrigger(keyCode) ? " ✓ pemicu profil" : " ✕ bukan pemicu profil"));
             String seen = app.store.kv("diag.keys", "");
             if (!(("," + seen + ",").contains("," + keyCode + ","))) app.store.set("diag.keys", seen.isEmpty() ? String.valueOf(keyCode) : seen + "," + keyCode);
+            // Uji alat 9 Des: kalibrasi jarak harus dengan pegangan kerja (ujung alat ke tag) → pemicu = "Baca 5 detik".
+            if (app.profile.isTrigger(keyCode) && !running) runSteps("Membaca tag selama 5 detik (dipicu tombol samping)…", r -> one(r.inventory(5000)));
             if (keyCode != KeyEvent.KEYCODE_BACK) return true;
         }
         return super.onKeyDown(keyCode, event);

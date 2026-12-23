@@ -34,6 +34,7 @@ REASONS: Dict[str, str] = {
     # PK-27 (IV-02) — scrap roll retur: jurnal hapus-buku sudah mengeluarkan nilainya dari 1-1300.
     "scrap_writeoff": "Dihapus-buku (scrap) — nilai roll menjadi 0",
     "scrap_writeoff_reversal": "Scrap dibatalkan — biaya roll dipulihkan",
+    "bs_turun_mutu": "Turun mutu ke BS",   # BSK — `services/bs_nilai.turunkan_nilai` (spec §7.2)
     # T8 DIBAYAR (2026-06c): `cycle_count_adjustment` DIHAPUS dari registry — tidak
     # ada satu pun penulisnya. Penyesuaian stock opname mengubah KUANTITAS roll
     # (`stock_count_service.apply_line`), bukan HPP/unit-nya, jadi tak ada perubahan

@@ -9,6 +9,8 @@ import { SectionCard, EmptyBox, Pill, fmtTime } from "./rfidShared";
 import { apiErrorText } from "../../utils/apiError";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import { liveLimit, useLoadTurn } from "../../hooks/useLiveList";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 export default function CycleCountPanel({ whId, selectedEntity }) {
   const [session, setSession] = useState(null);
@@ -23,17 +25,25 @@ export default function CycleCountPanel({ whId, selectedEntity }) {
   // FIX-8 (B1b UI-49) — dulu `catch { /* noop */ }`: galat/403 tampil sebagai "Belum ada cycle count.".
   const [histSt, setHistSt] = useState({ loading: true, error: null });
   const metaOf = (d, shown) => (d && d.total !== undefined ? { total: d.total, truncated: shown < d.total, shown, skip: 0 } : null);
-  const loadHistory = async () => {
-    setHistSt((x) => ({ ...x, loading: true }));
+  // DS-T17 — `{quiet}` (sinyal `rfid`/`cycle-count`): riwayat dimuat ulang diam (sepanjang yang sudah dimuat, maks. 200);
+  // sesi sapu yang sedang berjalan tidak disentuh; galat muat ulang diam tidak menimpa riwayat.
+  const loadTurn = useLoadTurn();
+  const loadHistory = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) setHistSt((x) => ({ ...x, loading: true }));
     try {
-      const r = await axios.get(`${API}/rfid/cycle-counts`, { params: { warehouse_id: whId || undefined } });
+      const r = await axios.get(`${API}/rfid/cycle-counts`, { params: { warehouse_id: whId || undefined,
+        ...(turn.quiet ? liveLimit(history.length, 30, 200) : {}) } });
+      if (!turn.current()) return;
       setHistory(r.data.counts || []);
       setHistMeta(metaOf(r.data, (r.data.counts || []).length));   // FIX-7 — jumlah sungguhan
       setHistSt({ loading: false, error: null });
-    } catch (e) {   // FIX-7 LST-06: galat tidak ditelan (bilah galat panel) + FIX-8: daftar menampilkan keadaan galat/403,
+    } catch (e) {
+      if (!turn.current() || turn.quiet) return;
+      // FIX-7 LST-06: galat tidak ditelan (bilah galat panel) + FIX-8: daftar menampilkan keadaan galat/403,
       setError(apiErrorText(e, "Gagal memuat riwayat cycle count."));   // bukan "Belum ada cycle count."
       setHistSt({ loading: false, error: e });
-    }
+    } finally { turn.end(); }
   };
   const loadMore = async () => {
     setMoreBusy(true);
@@ -45,6 +55,7 @@ export default function CycleCountPanel({ whId, selectedEntity }) {
     } catch (e) { setError(apiErrorText(e, "Gagal memuat riwayat berikutnya.")); } finally { setMoreBusy(false); }
   };
   useEffect(() => { loadHistory(); setSession(null); setResult(null); }, [whId, selectedEntity]); // eslint-disable-line
+  useRfidLive(RFID_TOPICS.cycleCount, loadHistory);
 
   const run = async (fn) => {
     setBusy(true); setError("");

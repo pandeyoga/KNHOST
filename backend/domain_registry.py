@@ -313,6 +313,19 @@ COMPLAINT_REASONS: List[Dict[str, Any]] = [
               "membiarkan sebabnya tak terbaca."},
 ]
 
+# RQC (retur QC dua tahap, spec §6.3, RQ-3c) — penanggung ongkir retur menurut alasan keluhan: `ongkir_ditanggung`
+# `kn` (cacat / salah kirim dari kita) atau `pelanggan` (alasan pelanggan). Baris master tanpa field = `kn`
+# (`return_qc2_ongkir.bearer_for`). Kode baru `salah_pesan` = alasan pelanggan; disisip sekali ke lapisan global master
+# yang sudah hidup oleh `return_qc2_migrasi.migrate_rqc_salah_pesan` (M4 b).
+for _alasan in COMPLAINT_REASONS:
+    _alasan.setdefault("ongkir_ditanggung", "kn")
+COMPLAINT_REASONS.append(
+    {"value": "salah_pesan", "label": "Salah pesan (alasan pelanggan)", "code": "salah_pesan",
+     "name": "Salah pesan (alasan pelanggan)", "seq": 80, "active": True,
+     "needs_inspection": False, "claimable": False, "applies_to_lines": [], "ongkir_ditanggung": "pelanggan",
+     "notes": "Pelanggan salah memesan (artikel/warna/jumlah) — bukan cacat dan bukan salah kirim kita: ongkir retur "
+              "ditanggung pelanggan (dipotong dari pengembalian) dan tidak diklaim ke pemasok."})
+
 # ── FASE S — KAMUS HASIL UKUR SAMPLE ────────────────────────────────────────
 # `sample_types.measurement_fields` hanya menyebut NAMA field. Bentuknya (label
 # manusia, satuan, batas wajar) hidup di sini supaya SATU sumber melayani tiga
@@ -1329,3 +1342,25 @@ def registry_snapshot() -> Dict[str, Any]:
             "D-23": "Grade berubah via inspeksi QC atau override manager/admin beralasan",
         },
     }
+
+
+# ─── BSK (BS kiloan, spec §6.7) — asal BS & bentuk stok; terdaftar di katalog enum (`GET /api/enums`) ─────────────────
+BS_SUMBER: List[Dict[str, Any]] = [
+    {"value": "makloon", "label": "Hasil makloon"},
+    {"value": "regrade", "label": "Turun mutu di gudang"},
+    {"value": "po", "label": "Dari PO pemasok"},
+    {"value": "retur", "label": "Dari retur pelanggan"},
+    {"value": "stok_awal", "label": "Stok BS lama"},
+]
+BENTUK_STOK: List[Dict[str, Any]] = [
+    {"value": "roll", "label": "Roll"},
+    {"value": "karung", "label": "Karung (kiloan)"},
+]
+ENUMS["bs_sumber"] = {"label": "Asal Barang BS", "ps": "BSK", "decision": "2026-12-16", "values": BS_SUMBER,
+                      "in_use": True}
+ENUMS["bentuk_stok"] = {"label": "Bentuk Stok", "ps": "BSK", "decision": "2026-12-16",
+                        "note": "Tanpa field `bentuk` pada roll = roll", "values": BENTUK_STOK, "in_use": True}
+# BSK-T4 (spec §6.7, §7.2) — sumber perubahan grade "Turun ke BS di gudang" (`services/bs_regrade.turunkan_ke_bs`).
+GRADE_CHANGE_SOURCES.append({"value": "regrade_bs", "label": "Turun ke BS di gudang", "requires_reason": True})
+# ADAPTASI P4 (spec 2026-12-20 §6.5) — Ubah data roll (ERP/C5, izin `inventory.correct_roll`, alasan wajib).
+GRADE_CHANGE_SOURCES.append({"value": "roll_correction", "label": "Koreksi data roll", "requires_reason": True})

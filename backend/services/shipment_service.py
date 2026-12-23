@@ -140,6 +140,8 @@ async def dispatch_task(
     await _refs.safe_link(("shipment", shipment["id"]), ("picking_task", task["id"]),
                           "fulfills", note="dari tugas pengambilan")
     await recompute_so_status(task["order_id"])
+    from services.customer_activity import segarkan_pesanan   # PLG-T6 — `last_shipped_at` (jalur jadwal manual/void)
+    await segarkan_pesanan(task["order_id"])
     # Fase 4 OD — Surat Jalan terbit untuk SO hasil pesanan khusus → OD Dikirim.
     try:
         from services import special_order_phase2 as _p2

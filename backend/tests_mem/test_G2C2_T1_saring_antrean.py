@@ -119,7 +119,12 @@ async def test_admin_sales_peran_bawaan_tidak_berubah(klien, sesi, akun, peran):
     r = await klien.get("/api/sales-admin/desk", headers=await sesi(u))
     assert r.status_code == 200, r.text
     mentah = await wds.sales_admin_desk(u, {"entity_id": KSC}, [KSC])
-    assert _ids(r.json()) == _ids(mentah)
+    # PLB-T6/T8 — `toko_tanpa_belanja` (keputusan manajer) dan `permintaan_pegang` butuh `sales_force.assign`: Admin Sales
+    # bawaan tidak memegangnya.
+    # PLB-T9 — `verifikasi_toko` butuh `customer.verify`: bawaan Admin, Manajer, Admin Sales (spec §6.7) dan Finance
+    # (K-FIN-01) — semua peran di sini memegangnya.
+    ids_mentah = [i for i in _ids(mentah) if (peran != "sales_admin" or i not in ("toko_tanpa_belanja", "permintaan_pegang"))]
+    assert _ids(r.json()) == ids_mentah
 
 
 async def test_admin_sample_kehilangan_antrean_domain_yang_tak_dipegang(klien, sesi, akun):

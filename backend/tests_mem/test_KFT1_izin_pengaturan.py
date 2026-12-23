@@ -264,6 +264,37 @@ G6D_KUNCI = 2
 # G6-B (MK-2) — `makloon.toleransi_selisih_faktur_pct`, `makloon.susut_di_atas_toleransi`,
 # `makloon.posting_kiriman_sebagian` (O9-2, O9-5, O9-4); semua berizin `settings.manage`.
 G6B_KUNCI = 3
+# PLG-T4 — `pelanggan.hp_kembar`, `pelanggan.npwp_kembar` (pelanggan kembar lintas PT), berizin `settings.manage`.
+PLG4_KUNCI = 2
+# PLB-T5 — `pelanggan.hari_tanpa_belanja`, `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum` (toko tanpa
+# belanja), berizin `settings.manage`.
+PLB5_KUNCI = 3
+# PLB-T9 — `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` (verifikasi toko), berizin `settings.manage`;
+# aksi kontrol dua orang `customer_verify` menambah `kontrol.customer_verify.min_orang` (tanpa nominal).
+PLB9_KUNCI = 2
+PLB9_KUNCI_KONTROL = 1
+# GRG-T1 — `makloon.toleransi_kirim_pct` (toleransi kirim bahan makloon), berizin `makloon.configure` (bukan
+# `settings.manage`): hanya U04 (jumlah registri).
+GRG1_KUNCI = 1
+# BSK-T1 — `inventory.bs_makloon_nilai_nol`, `inventory.bs_nilai_sisa_pct` (nilai barang BS), berizin
+# `accounting.manage`: hanya U04 (tidak bisa diubah pemegang `settings.manage` saja); tab "settings-cfg-warehouse" kini
+# juga terbuka bagi pemegang izin `accounting` (U14, `VIEW_RESOURCE_OVERRIDES`).
+BSK1_KUNCI = 2
+BSK8_KUNCI = 1   # BSK-T8 — `insentif.hitung_penjualan_bs` (izin `incentive.configure`)
+# GRG-BSK-FIX (review akhir, I1) — `makloon.bs_lanjut_langkah` (roll BS ikut ke langkah makloon berikutnya), berizin
+# `makloon.configure` (bukan `settings.manage`): hanya U04 (jumlah registri).
+GRGBSK_FIX_KUNCI = 1
+# BSK-T10 — aksi kontrol dua orang `hapus_bs` (penghapusan barang BS, bernominal) menambah
+# `kontrol.hapus_bs.min_orang` dan `kontrol.hapus_bs.batas_nominal`, berizin `settings.manage`.
+BSK10_KUNCI_KONTROL = 2
+# RQC — `returns.alur_dua_tahap`, `returns.pemeriksaan_foto_min_per_roll`, `returns.ongkir_pelanggan_potong_retur`
+# (retur QC dua tahap), berizin `sales_return.policy` — hanya U04 (bukan `settings.manage`, U02 tetap).
+RQC_KUNCI = 3
+# ADAPTASI P0 — `inventory.mode_adaptasi` & `inventory.tujuan_keluar_manual` (izin `inventory.configure`: U04 + U07) dan
+# `kontrol.barang_keluar_manual.min_orang` (aksi kontrol tanpa nominal, `settings.manage`: U04). ADAPTASI P1b memasang
+# titik aksi itu (posting BKL) → kuncinya aktif dan bisa diubah pemegang `settings.manage` (U02).
+ADP_KUNCI = 2
+ADP_KUNCI_KONTROL = 1
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -307,7 +338,8 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + KA1_KUNCI + BTP_KUNCI + LBT1_KUNCI + LB_R18_KUNCI + F1_KUNCI + KB13_KUNCI_KONTROL + KB14_KUNCI_KONTROL \
         + KB22_KUNCI_KONTROL + KB31_KUNCI + KB33_KUNCI_KONTROL + KB43_KUNCI_KONTROL + G2C1_KUNCI_KONTROL + G2A_KUNCI \
         + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL + G4E_KUNCI + G4B_KUNCI_KONTROL + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
-        + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI
+        + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
+        + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -350,7 +382,12 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + KB33_KUNCI_KONTROL + KB41_KUNCI_BELUM + KB43_KUNCI_KONTROL + G1B_KUNCI + G1A_KUNCI + G2E_KUNCI + G2F_KUNCI \
         + G2C1_KUNCI_KONTROL + G2A_KUNCI + G2B_KUNCI + G2D_KUNCI_SETTINGS + G2D_KUNCI_LAIN \
         + G3E2_KUNCI + G3E1_KUNCI + G4E_KUNCI + G4B_KUNCI_KONTROL + G5D_KUNCI + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
-        + G5B_KUNCI_KONTROL + G5B_KUNCI + G6C_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI
+        + G5B_KUNCI_KONTROL + G5B_KUNCI + G6C_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
+        + GRG1_KUNCI \
+        + BSK1_KUNCI + BSK8_KUNCI + BSK10_KUNCI_KONTROL \
+        + GRGBSK_FIX_KUNCI \
+        + RQC_KUNCI \
+        + ADP_KUNCI + ADP_KUNCI_KONTROL
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):
@@ -381,8 +418,9 @@ async def test_U07_izin_konfigurasi_stok_hanya_kunci_lot(klien, akun, sesi, pera
     assert r.status_code == 403, r.text
     r = await klien.get("/api/config/registry", headers=h)
     assert r.status_code == 200, r.text
-    assert r.json()["total"] == 8
-    assert all(e["key"].startswith("lot.") for e in r.json()["entries"])
+    assert r.json()["total"] == 8 + ADP_KUNCI   # ADAPTASI P0 — + mode adaptasi & tujuan barang keluar manual
+    assert all(e["key"].startswith("lot.") or e["key"] in ("inventory.mode_adaptasi", "inventory.tujuan_keluar_manual")
+               for e in r.json()["entries"])
     r = await klien.get("/api/config/effective", headers=h, params={"group": "pajak"})
     assert r.status_code == 403, r.text
     # KF-T4 — id kelompok lama `pajak` kini alias kelompok "Pajak, pembukuan & antar-PT" (`GROUP_ALIASES`).

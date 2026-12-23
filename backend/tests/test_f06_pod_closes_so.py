@@ -14,6 +14,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_f10_cbd_dp_dispatch_gate as base  # noqa: E402 — helper alur SO sampai siap kirim
+from _plg_pegang import pegang  # noqa: E402
 
 DB = base.DB
 PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
@@ -22,6 +23,7 @@ PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08
 
 @pytest.fixture(scope="module")
 def u():
+    pegang(base.CUST, "sales@kainnusantara.id", base.ENT)   # PLG R-T14c
     return {k: base.Api(e) for k, e in (("sales", "sales@kainnusantara.id"), ("sadm", "salesadmin@kainnusantara.id"),
                                        ("mgr", "manager@kainnusantara.id"), ("fin", "finance@kainnusantara.id"),
                                        ("wh", "warehouse@kainnusantara.id"), ("whadm", "wh.admin@kainnusantara.id"),

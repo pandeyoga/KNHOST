@@ -41,6 +41,11 @@ export function visibleToCustomer(p, customerId) {
   return owner === customerId || (p.exclusive_allow_customer_ids || []).includes(customerId);
 }
 
+/** GRG-BSK-FIX (review akhir, M11) — produk BS kiloan (`bs_kiloan`, mis. "BS Kiloan Campur" harga 0) hanya dijual lewat
+ *  Pesanan BS (layar Barang BS › Jual BS); di katalog pesanan reguler/POS server menolaknya (409 BS_HANYA_PESANAN_BS),
+ *  jadi tidak ditawarkan di katalog. */
+export const jualReguler = (p) => !p?.bs_kiloan;
+
 /** P6.3 — teks pencarian katalog ikut kode/nama desain & kategorinya. */
 export const designSearchText = (p) => [p?.design_code, p?.design_title, p?.pattern_category_name, p?.design_category_name,
   ...(p?.design_tags || [])].filter(Boolean).join(" ");

@@ -113,11 +113,9 @@ def _receiver_contact(so: Dict[str, Any], customer: Optional[Dict[str, Any]], pi
     addr = so.get("shipping_address") if (not pickup and isinstance(so.get("shipping_address"), dict)) else {}
     name, phone = addr.get("recipient_name", ""), addr.get("phone", "")
     if not phone and customer:
-        primary = next((c for c in (customer.get("contacts") or []) if c.get("is_primary")), None) \
-            or next(iter(customer.get("contacts") or []), None)
-        if primary:
-            name, phone = name or primary.get("name", ""), primary.get("phone", "")
-        phone = phone or customer.get("phone", "")
+        from services.customer_identity import kontak_penerima   # PLG-T3 — PIC dulu, lalu kontak
+        kp = kontak_penerima(customer)
+        name, phone = name or kp["name"], kp["phone"]
     return {"receiver_name_hint": str(name or ""), "receiver_phone": str(phone or "")}
 
 

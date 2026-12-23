@@ -101,6 +101,35 @@ async def _resolve_numbers(ids_by_prefix: Dict[str, set]) -> Dict[str, str]:
     return out
 
 
+#: ADAPTASI P3 — penulis lama yang menulis NOMOR manusia berawalan jenis di `source_document`: `transfer_<kode TRF>`
+#: (kirim/terima transfer gudang; `:kembali` = barang kembali) dan `PO_<nomor PO>` (penyelesaian penerimaan lama).
+#: awalan → (koleksi, field nomor). Data tersimpan tidak diubah; hanya cara membacanya.
+_LEGACY_NUMBER_PREFIX: Dict[str, Tuple[str, str]] = {
+    "transfer_": ("warehouse_transfers", "code"),
+    "PO_": ("purchase_orders", "po_number"),
+}
+
+
+def doc_ref_of(raw: Any) -> Dict[str, str]:
+    """ADAPTASI P3 — rujukan dokumen di balik `source_document` satu mutasi (dipakai info roll
+    `roll_timeline_service.roll_info`; peta awalan tetap SATU di modul ini):
+
+    * id teknis berawalan → `{"collection", "id", "kind", "step"}` (mis. `so_…` → sales_orders);
+    * nomor lama berawalan jenis → `{"collection", "field", "number", "step"}` (mis. `transfer_TRF-0001:kembali`);
+    * selain itu (nomor manusia bebas, teks teknis lain) → `{}`.
+    """
+    if not raw or not isinstance(raw, str):
+        return {}
+    base, step = _split_step(raw)
+    pref = _prefix_of(base)
+    if pref:
+        return {"collection": _PREFIX_MAP[pref][0], "id": base, "kind": _PREFIX_MAP[pref][2], "step": step}
+    for awal, (coll, field) in _LEGACY_NUMBER_PREFIX.items():
+        if base.startswith(awal) and len(base) > len(awal):
+            return {"collection": coll, "field": field, "number": base[len(awal):], "step": step}
+    return {}
+
+
 def _compose(raw: str, number: str, step: str, kind: str) -> str:
     if not number:
         return f"{kind} {DELETED_LABEL}"
@@ -267,3 +296,39 @@ async def attach_counterparty_labels(movements: Iterable[Dict[str, Any]], *,
             for f in _RAW_ENTITY_FIELDS:
                 m.pop(f, None)
     return rows
+
+
+# ─── ADAPTASI P2 — dokumen sumber mutasi untuk Laporan Mutasi (tautan & cari) ─────────────────────────────────────
+def source_doc_ref(movement: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """`{doc_type, doc_id}` dokumen sumber satu mutasi (jenis = `doc_refs_service.DOC_TYPES`), atau `None`.
+
+    Penulis baku (`movement_service.record_movement`) menyimpan `source_doc_type`/`source_doc_id`; penulis lama hanya
+    `source_document` berupa id teknis (`so_…`, `mko_…:1`) yang diterjemahkan lewat peta awalan modul ini. Nomor
+    manusia lama tanpa id (mis. "PO-00001") tidak bisa ditautkan → `None`."""
+    from services.doc_refs_service import DOC_TYPES, type_of_collection
+    dt, did = str(movement.get("source_doc_type") or ""), str(movement.get("source_doc_id") or "")
+    if dt in DOC_TYPES and did:
+        return {"doc_type": dt, "doc_id": did}
+    raw = movement.get("source_document")
+    if not _needs_lookup(raw):
+        return None
+    base, _step = _split_step(str(raw))
+    dt = type_of_collection(_PREFIX_MAP[_prefix_of(base)][0])
+    return {"doc_type": dt, "doc_id": base} if dt else None
+
+
+async def source_ids_matching(rx: Dict[str, Any], per_collection: int = 50) -> Tuple[List[str], bool]:
+    """Id teknis dokumen sumber (koleksi peta awalan) yang NOMOR manusianya cocok dengan `rx` (`{"$regex": …}`) —
+    supaya mencari "SO-0007" menemukan mutasi lama yang hanya menyimpan `so_d29e…`. Dibatasi per koleksi →
+    `(id, terpotong)`; `terpotong` = ada koleksi dengan lebih dari `per_collection` dokumen cocok."""
+    out: List[str] = []
+    terpotong = False
+    for coll, fields, _kind in _PREFIX_MAP.values():
+        try:
+            rows = await db[coll].find({"$or": [{f: rx} for f in fields]}, {"_id": 0, "id": 1}).to_list(
+                per_collection + 1)
+        except Exception:  # noqa: BLE001, S112 — koleksi belum ada di env tertentu; cari tetap jalan
+            continue
+        terpotong = terpotong or len(rows) > per_collection
+        out += [str(r["id"]) for r in rows[:per_collection] if r.get("id")]
+    return out, terpotong

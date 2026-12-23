@@ -73,6 +73,12 @@
     "post",
     "approve"
    ],
+   "bs": [
+    "view",
+    "create",
+    "configure",
+    "approve"
+   ],
    "budget": [
     "view",
     "create",
@@ -150,7 +156,8 @@
     "update",
     "delete",
     "import",
-    "export"
+    "export",
+    "verify"
    ],
    "data_export": [
     "view",
@@ -204,7 +211,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "finance_amendment": [
     "propose",
@@ -314,7 +322,10 @@
     "approve_value",
     "pegging",
     "configure",
-    "override_grade"
+    "override_grade",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
@@ -356,7 +367,8 @@
     "record_loss",
     "approve_loss",
     "update",
-    "deviate_route"
+    "deviate_route",
+    "approve_issue_deviation"
    ],
    "manager_home": [
     "view"
@@ -568,7 +580,10 @@
     "tagihan_biaya",
     "pengeluaran_kas_kecil",
     "reimbursement",
-    "uang_muka_pemasok_langsung"
+    "uang_muka_pemasok_langsung",
+    "customer_verify",
+    "hapus_bs",
+    "barang_keluar_manual"
    ],
    "qc": [
     "view",
@@ -642,7 +657,8 @@
     "post_logistics",
     "split_cutloss",
     "decide_rolls",
-    "treat_cutloss"
+    "treat_cutloss",
+    "post"
    ],
    "sample_order": [
     "view",
@@ -799,7 +815,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "marketing": [
     "view",
@@ -821,7 +838,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "logistics": [
     "view",
@@ -900,6 +918,12 @@
     "post",
     "approve"
    ],
+   "bs": [
+    "view",
+    "create",
+    "configure",
+    "approve"
+   ],
    "budget": [
     "view",
     "create",
@@ -974,7 +998,8 @@
     "view",
     "create",
     "update",
-    "export"
+    "export",
+    "verify"
    ],
    "data_export": [
     "view",
@@ -1025,7 +1050,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "finance_amendment": [
     "propose",
@@ -1125,7 +1151,10 @@
     "update",
     "pegging",
     "configure",
-    "override_grade"
+    "override_grade",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
@@ -1165,7 +1194,8 @@
     "record_loss",
     "approve_loss",
     "update",
-    "deviate_route"
+    "deviate_route",
+    "approve_issue_deviation"
    ],
    "manager_home": [
     "view"
@@ -1371,7 +1401,8 @@
     "record_cutloss",
     "split_cutloss",
     "decide_rolls",
-    "treat_cutloss"
+    "treat_cutloss",
+    "post"
    ],
    "sample_order": [
     "view",
@@ -1559,6 +1590,12 @@
     "post",
     "approve"
    ],
+   "bs": [
+    "view",
+    "create",
+    "configure",
+    "approve"
+   ],
    "budget": [
     "view",
     "create",
@@ -1633,7 +1670,8 @@
     "view",
     "create",
     "update",
-    "export"
+    "export",
+    "verify"
    ],
    "data_export": [
     "view",
@@ -1684,7 +1722,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "finance_amendment": [
     "propose",
@@ -1779,7 +1818,10 @@
     "update",
     "pegging",
     "configure",
-    "override_grade"
+    "override_grade",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
@@ -1819,7 +1861,8 @@
     "record_loss",
     "approve_loss",
     "update",
-    "deviate_route"
+    "deviate_route",
+    "approve_issue_deviation"
    ],
    "manager_home": [
     "view"
@@ -2025,7 +2068,8 @@
     "post_logistics",
     "split_cutloss",
     "decide_rolls",
-    "treat_cutloss"
+    "treat_cutloss",
+    "post"
    ],
    "sample_order": [
     "view",
@@ -2194,7 +2238,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "grade_master": [
     "view"
@@ -2345,7 +2390,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "grade_master": [
     "view"
@@ -2405,7 +2451,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "grade_master": [
     "view"
@@ -2461,6 +2508,9 @@
    "ar_receipt": [
     "view",
     "create"
+   ],
+   "bs": [
+    "view"
    ],
    "cash_advance": [
     "view",
@@ -2657,6 +2707,9 @@
    "ar_receipt": [
     "view"
    ],
+   "bs": [
+    "view"
+   ],
    "cash_advance": [
     "view",
     "create",
@@ -2686,7 +2739,8 @@
    "customer": [
     "view",
     "create",
-    "update"
+    "update",
+    "verify"
    ],
    "data_export": [
     "view",
@@ -2716,7 +2770,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "finance_amendment": [
     "propose"
@@ -2890,7 +2945,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "inventory": [
     "view"
@@ -2939,6 +2995,10 @@
    ]
   },
   "warehouse": {
+   "bs": [
+    "view",
+    "create"
+   ],
    "color": [
     "view"
    ],
@@ -2965,7 +3025,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "goods_receipt": [
     "view",
@@ -2985,7 +3046,10 @@
     "view",
     "cycle_count",
     "update",
-    "pegging"
+    "pegging",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
@@ -3113,6 +3177,10 @@
     "po_overdue",
     "incoming_week"
    ],
+   "bs": [
+    "view",
+    "create"
+   ],
    "color": [
     "view"
    ],
@@ -3139,7 +3207,8 @@
    "field_visibility": [
     "grade",
     "lot",
-    "origin"
+    "origin",
+    "supplier"
    ],
    "goods_receipt": [
     "view",
@@ -3170,7 +3239,10 @@
     "cycle_count",
     "approve_count",
     "update",
-    "pegging"
+    "pegging",
+    "manual_in",
+    "manual_out",
+    "correct_roll"
    ],
    "label": [
     "view",
@@ -3403,6 +3475,10 @@
    [
     "cash_advance",
     "view"
+   ],
+   [
+    "sales_return",
+    "post"
    ]
   ],
   "finance-desk-pantau": [
@@ -3457,6 +3533,10 @@
    [
     "cash_advance",
     "view"
+   ],
+   [
+    "sales_return",
+    "post"
    ]
   ],
   "finance-posisi": [
@@ -4199,6 +4279,22 @@
     "view"
    ]
   ],
+  "return-claims": [
+   [
+    "sales_return",
+    "view"
+   ]
+  ],
+  "return-manifests": [
+   [
+    "wms",
+    "scan"
+   ],
+   [
+    "sales_return",
+    "update"
+   ]
+  ],
   "sales-admin-desk": [
    [
     "order",
@@ -4654,6 +4750,9 @@
   "customers-master": [
    "customer"
   ],
+  "customers-movement": [
+   "customer"
+  ],
   "design-requests": [
    "design_ownership",
    "design_request"
@@ -4818,6 +4917,7 @@
    "grade_master"
   ],
   "gudang": [
+   "bs",
    "goods_receipt",
    "inventory",
    "label",
@@ -5429,6 +5529,26 @@
    "audit",
    "reports"
   ],
+  "return-claims": [
+   "internal_request",
+   "od_fulfillment",
+   "od_pricing",
+   "order",
+   "sales_return"
+  ],
+  "return-manifests": [
+   "goods_receipt",
+   "internal_request",
+   "label",
+   "od_fulfillment",
+   "od_pricing",
+   "order",
+   "production",
+   "repair_order",
+   "sales_return",
+   "warehouse",
+   "wms"
+  ],
   "return-policies": [
    "internal_request",
    "od_fulfillment",
@@ -5610,6 +5730,7 @@
    "settings"
   ],
   "settings-cfg-warehouse": [
+   "accounting",
    "goods_receipt",
    "inventory",
    "settings",
@@ -5843,6 +5964,7 @@
    "sales_return"
   ],
   "stock-atp": [
+   "bs",
    "inventory",
    "makloon",
    "makloon_estimate",
@@ -5852,6 +5974,9 @@
    "supplier_contract",
    "supplier_item",
    "transfer"
+  ],
+  "stock-bs": [
+   "bs"
   ],
   "stock-buckets": [
    "inventory",

@@ -64,6 +64,15 @@ class InspectionLineInspect(BaseModel):
     # 23 Okt — SPK retur pelanggan: kondisi hasil QC (ok | minor | damaged) & qty aktual hasil ukur per roll.
     condition: str = ""
     actual_qty: Optional[float] = None
+    # RQC — SPK retur pemeriksaan dua tahap (`flow="qc2"`, RQC-T7): usulan nasib (stok | potong | buang), rentang cacat
+    # dari–sampai (yard) + perlakuan potongan (bs | dispose) untuk `potong`, penyebab, catatan temuan pelanggan.
+    # Retur lama mengabaikannya (`return_qc2_bandung.validate_line_extras` hanya dipanggil untuk retur qc2).
+    fate: str = ""
+    cut_from: Optional[float] = None
+    cut_to: Optional[float] = None
+    cut_treatment: str = ""
+    cause: str = ""
+    finding: str = ""
 
 
 class QcFourPointCreate(BaseModel):

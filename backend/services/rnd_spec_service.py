@@ -33,6 +33,44 @@ class RndError(ValueError):
     """Kesalahan alur R&D dengan pesan siap tampil (Bahasa Indonesia)."""
 
 
+class IndukWajib(RndError):
+    """KODE (R-12) — ACC spesifikasi tanpa induk artikel → 400 `INDUK_WAJIB`. Turunan `RndError` supaya keputusan sample
+    yang sekaligus meng-ACC tetap tercatat (pesannya masuk `master_error`); router memakai `detail` berkode."""
+    http_status = 400
+    PESAN = ("Pilih atau buat induk artikel dulu (PT, kategori, asal, pemasok) untuk spesifikasi ini — kode produk dibuat "
+             "otomatis dari induk artikel.")
+
+    def __init__(self) -> None:
+        super().__init__(self.PESAN)
+        self.detail = {"code": "INDUK_WAJIB", "message": self.PESAN}
+
+
+async def kode_sku_acc(spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """KODE (R-12, Task 3) — bagaimana SKU produk lahir bila spesifikasi ini di-ACC, untuk layar ACC (Persetujuan Saya,
+    panel Master data, rincian spesifikasi, keputusan pemenang). Hanya membaca; urutan aturannya SAMA dengan
+    `approve_spec`:
+      * `tanpa_induk` — belum ada induk (spesifikasi / SKU konsep) → ACC ditolak `INDUK_WAJIB`;
+      * `konsep`      — SKU konsep yang dipilih dipakai (`sku`);
+      * `otomatis`    — induk berkode baru: kode varian dibuat sistem, isian SKU tidak dipakai;
+      * `wajib`       — induk berkode format lama: SKU wajib diketik."""
+    spec = spec or {}
+    target = None
+    if spec.get("target_product_id"):
+        target = await db.products.find_one({"id": spec["target_product_id"]}, {"_id": 0, "sku": 1, "template_id": 1})
+    tid = str(spec.get("template_id") or (target or {}).get("template_id") or "").strip()
+    tpl = await db.product_templates.find_one({"id": tid}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1}) if tid else None
+    out = {"mode": "tanpa_induk", "induk_id": tid if tpl else "", "induk_nama": (tpl or {}).get("name", ""),
+           "induk_kode": (tpl or {}).get("sku_prefix", ""), "sku": ""}
+    if not tpl:
+        return out
+    from services.product_template_service import induk_kode_baru
+    if target:
+        out.update(mode="konsep", sku=target.get("sku", ""))
+    else:
+        out["mode"] = "otomatis" if induk_kode_baru(tpl) else "wajib"
+    return out
+
+
 # ─── Helper ───────────────────────────────────────────────────────
 async def _color_snapshot(color: Dict[str, Any]) -> Dict[str, str]:
     """PS-13 — warna WAJIB dari pustaka (`color_library`), bukan teks bebas."""
@@ -373,33 +411,52 @@ async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, A
     await _assert_role(actor, "spec_approval_roles", cur.get("entity_id", ""),
                        "menyetujui spesifikasi")
     actor_name = (actor or {}).get("name", "")
-    from services import rnd_required_tests as rtests   # W2-REQ-03 — peringatan, bukan blokir
-    tests_gap = await rtests.for_spec(cur)
-    tests_override = rtests.resolve(tests_gap, payload.get("override_reason"), actor_name, "ACC spesifikasi")
-    sku = ((payload.get("sku") or cur.get("sku_hint") or "").strip().upper()
-           or f"RND-{(cur.get('number') or '').split('/')[-1]}")
     name = (payload.get("name") or cur.get("title") or "").strip()
     target_product = None
     if cur.get('target_product_id'):
         from services.catalog_access import product_for
         target_product = await product_for(actor, cur['target_product_id'])
-        if target_product.get('spec_id') or rnd_gate.is_orderable(target_product):
+        if target_product.get('spec_id') or rnd_gate.dirilis(target_product):   # KODE perbaikan I-3 — tahap R&D saja
             raise RndError('SKU ini sudah dirilis atau memiliki spesifikasi. Pilih SKU konsep yang belum terhubung.')
+    # KODE (R-12) — produk biasa lahir dari induk artikel (spesifikasi, atau SKU konsep yang dipilih). Tanpa induk → 400
+    # `INDUK_WAJIB` sebelum apa pun ditulis (dulu: induk cadangan + SKU `RND-…`).
+    tid = str(cur.get("template_id") or (target_product or {}).get("template_id") or "").strip()
+    if not tid:
+        raise IndukWajib()
+    from services.catalog_access import template_for
+    from services.product_template_service import induk_kode_baru
+    parent = await template_for(actor, tid, manage=True)
+    from services import rnd_required_tests as rtests   # W2-REQ-03 — peringatan, bukan blokir
+    tests_gap = await rtests.for_spec(cur)
+    tests_override = rtests.resolve(tests_gap, payload.get("override_reason"), actor_name, "ACC spesifikasi")
+    if target_product:
         sku = target_product['sku']
-    if not target_product and await db.products.find_one({"sku": sku}, {"_id": 0, "id": 1}):
-        raise RndError(f"SKU '{sku}' sudah dipakai produk lain. Isi kode SKU yang berbeda.")
-    if cur.get("new_axis_values") and cur.get("template_id"):
-        await add_axis_values(cur["template_id"], cur["new_axis_values"], actor_name)   # UAT 24 Okt (P5.3)
+    elif induk_kode_baru(parent):
+        # Kode varian dibuat penyusun kode di `save_product` (artikel + nomor warna + grade); isian SKU / `sku_hint`
+        # layar lama diabaikan. SKU yang lahir dibaca dari hasil simpan (`prod["sku"]`) untuk semua jejak di bawah.
+        sku = ""
+    else:
+        # Induk format lama (sebelum diganti kodenya): SKU diketik seperti POST /products — tanpa cadangan `RND-`.
+        sku = (payload.get("sku") or cur.get("sku_hint") or "").strip().upper()
+        if not sku:
+            raise RndError(f"Induk {parent.get('name') or tid} masih berkode format lama — isi Kode SKU, atau pilih induk "
+                           "artikel berkode baru (kode produk dibuat otomatis).")
+        if await db.products.find_one({"sku": sku}, {"_id": 0, "id": 1}):
+            raise RndError(f"SKU '{sku}' sudah dipakai produk lain. Isi kode SKU yang berbeda.")
+        from services import kode_produk_service as _kps   # KODE (Task 4) — kode lama produk lain bukan SKU baru
+        _lama = await _kps.pemilik_kode_lama(sku)
+        if _lama:
+            raise RndError(_kps.pesan_kode_lama(sku, _lama))
+    if cur.get("new_axis_values"):
+        await add_axis_values(tid, cur["new_axis_values"], actor_name)   # UAT 24 Okt (P5.3)
     prod = _product_draft(cur, sku, name, payload.get("price") or cur.get("target_price") or 0)
+    prod["template_id"] = tid
     if target_product:
         prod = {**target_product, **prod, 'id': target_product['id'], 'media': target_product.get('media', []), 'image': target_product.get('image', '')}
     from services import product_variant_service as pvs
-    from services.catalog_access import template_for
-    if prod.get('template_id'):
-        parent = await template_for(actor, prod['template_id'], manage=True)
-        prod['exclusivity'] = parent.get('exclusivity') or 'umum'
-        prod['owner_sales_ids'] = parent.get('owner_sales_ids') or []
-        prod['line_code'] = parent.get('line_code') or prod.get('line_code', '')
+    prod['exclusivity'] = parent.get('exclusivity') or 'umum'
+    prod['owner_sales_ids'] = parent.get('owner_sales_ids') or []
+    prod['line_code'] = parent.get('line_code') or prod.get('line_code', '')
     await pvs.prepare(prod, actor_name)
     check = dr.validate_product(prod)
     if check["errors"]:
@@ -413,6 +470,7 @@ async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, A
     except Exception:
         await saga.release(COLL, spec_id)
         raise
+    sku = prod.get("sku") or sku   # KODE — SKU yang benar-benar lahir (kode baru dari penyusun kode), bukan isian/RND-
     try:
         await db[COLL].update_one({"id": spec_id}, {
         "$set": {"status": "approved", "lifecycle": "disetujui", "product_id": prod["id"],

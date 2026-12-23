@@ -9,6 +9,9 @@ import axios, { API } from "../../services/apiClient";
 import { Stat, EmptyBox, Pill, SectionCard, RfidHeader, fmtTime, useWarehouses } from "./rfidShared";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import { liveLimit, useLoadTurn } from "../../hooks/useLiveList";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 const STATE_COLOR = { tracked: "green", unseen: "gray", drift: "red" };
 
@@ -27,14 +30,19 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
   const [error, setError] = useState(null);
   const [msg, setMsg] = useState("");
 
-  const load = async () => {
-    setLoading(true); setError(null);
+  // DS-T17 — `{quiet}` (sinyal `rfid`): tanpa spinner/banner galat; daftar yang sudah diperpanjang "Muat berikutnya"
+  // dimuat ulang sepanjang itu (maks. 2.000); pilihan pembaca tidak diubah.
+  const loadTurn = useLoadTurn();
+  const load = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) { setLoading(true); setError(null); }
     try {
       const params = whId ? { warehouse_id: whId } : {};
       const [l, d] = await Promise.all([
-        axios.get(`${API}/rfid/locations`, { params }),
+        axios.get(`${API}/rfid/locations`, { params: { ...params, ...(turn.quiet ? liveLimit(items.length, 1000, 2000) : {}) } }),
         axios.get(`${API}/rfid/devices`, { params }),
       ]);
+      if (!turn.current()) return;
       setItems(l.data.items || []);
       setLocMeta(l.data.total !== undefined ? { total: l.data.total, truncated: !!l.data.truncated,
         shown: (l.data.items || []).length, skip: 0 } : null);
@@ -42,10 +50,13 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
       const rdrs = (d.data.devices || []).filter((x) => x.type !== "gate");
       setReaders(rdrs);
       if (rdrs.length && !rdrs.find((r) => r.id === readerId)) setReaderId(rdrs[0].id);
-    } catch (e) { setError(e.response?.data?.detail || e.message || "Gagal memuat lokasi RFID"); }
-    finally { setLoading(false); }
+    } catch (e) {
+      if (!turn.current() || turn.quiet) return;
+      setError(e.response?.data?.detail || e.message || "Gagal memuat lokasi RFID");
+    } finally { if (turn.end()) setLoading(false); }
   };
   useEffect(() => { load(); }, [whId, selectedEntity]); // eslint-disable-line
+  useRfidLive(RFID_TOPICS.locations, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });   // ulasan akhir I1 — ≤ 2.000 baris
 
   const loadMore = async () => {   // FIX-7 (B3b LST-01) — dulu 1.000 tag tanpa tanda
     setMoreBusy(true);

@@ -5,6 +5,7 @@ from core_utils import MoneyDecimal, OptMoneyDecimal, OptQtyDecimal, QtyDecimal,
 from schemas_crm import (  # noqa: F401 — re-export CRM schemas (KN_17)
     ContactInfo, PaymentProfile, CustomerReassign, SalesTargetCreate, IncentiveTier,
     SalesIncentiveCreate, CreditOverrideCreate, CreditOverrideDecision, CollectionFollowupCreate,
+    SalesTeamMember, CustomerPatch,   # PLG-T4 — dipindah ke schemas_crm (dipakai CustomerPatch)
 )
 from schemas_finance import (  # noqa: F401 — re-export Finance schemas (EPIC7)
     BankAccountCreate, BankAccountUpdate,
@@ -60,13 +61,6 @@ from schemas_integrations import (  # noqa: F401 — re-export H5 (Integrasi AI)
 )
 
 
-class SalesTeamMember(BaseModel):
-    sales_id: str = ""
-    name: str = ""
-    role: str = "co"            # "pic" (penanggung jawab) | "co" (co-sales)
-    split_pct: float = Field(0, ge=0, le=100)        # 0–100; total seluruh anggota harus = 100 bila sales_team diisi
-
-
 class CustomerAddress(BaseModel):
     id: str = Field(default_factory=lambda: new_id("addr"))
     label: str = "Alamat Utama"
@@ -91,7 +85,6 @@ class CustomerCreate(BaseModel):
     pic_name: str
     phone: PhoneStr
     email: str = ""
-    type: str = "Retail"
     city: str = ""            # boleh kosong bila city_code/postal_code dikirim (lokasi tervalidasi 2026-09)
     address: str
     # Lokasi tervalidasi (2026-09) — negara → provinsi → kota/kab → kecamatan → kode pos (services/wilayah_service)
@@ -105,21 +98,21 @@ class CustomerCreate(BaseModel):
     postal_code: str = ""
     npwp: str = ""
     credit_limit: float = Field(0, ge=0)   # CR-T1 — USULAN plafon: pelanggan selalu disimpan 0; > 0 → pengajuan kredit
-    sales_pic: str = ""
     entity_id: str = ""
     enforce_single_dye_lot: bool = False  # P0-4 — paksa alokasi 1 dye lot untuk customer ini
     lot_policy: str = ""                  # "" | prefer_single | strict_single | allow_mixed
-    created_by: str = "Sales Demo"
     # --- CRM-lite (KN_17) ---
-    assigned_sales_id: str = ""           # FK users role=sales — WAJIB (kunci kepemilikan = PIC)
+    # PLG-T4 — `type`, `sales_pic`, `created_by` dibuang (dikirim pun diabaikan); pemegang ditentukan pintu tulis.
+    assigned_sales_id: str = ""           # pemegang (wajib aktif di daftar sales PT); sales pembuat = dirinya sendiri
     sales_team: List[SalesTeamMember] = []  # SALES REVAMP V2 — PIC + co-sales + split insentif (PIC.sales_id == assigned_sales_id)
-    segment: str = "Retail"               # Retail|Wholesale|Distributor|VIP (KLASIFIKASI saja)
+    segment: str = "Retail"               # Retail|Wholesale|Distributor|VIP|Umum (KLASIFIKASI saja)
     tags: List[str] = Field(default_factory=list)
     contacts: List[ContactInfo] = Field(default_factory=list)
     payment_profile: Optional[PaymentProfile] = None
     # TX-T1 (K-33) — data pajak pelanggan (identitas NPWP/NIK, nama & alamat pajak, status PKP, kode transaksi,
     # selalu minta faktur). Diperiksa `tax_config_service.periksa_profil_pajak`; `npwp` tetap pemilik nomor NPWP.
     tax_profile: Optional[Dict[str, Any]] = None
+    alasan_kembar: str = ""               # PLG-T4 — alasan melanjutkan peringatan "mungkin kembar" (≥ 5 huruf)
 
 
 class BusinessEntityCreate(BaseModel):
@@ -145,6 +138,7 @@ class BusinessEntityCreate(BaseModel):
     business_label: str = ""      # E1.1 — nama dagang usaha perorangan
     default_tax_mode: str = "ppn"  # ppn | non_ppn (driver PKP/PPN) — INDEPENDEN dari `type`
     doc_prefix: str = ""          # mis. KSC, KANDA — untuk nomor dokumen per badan usaha
+    kode_produk: str = ""         # KODE — kode PT 2 huruf di kode produk baru (KF/ST/CS); kosong = belum diisi
     logo_url: str = ""
     is_group: bool = False
     # KP-T1 — isian mati (`currency`, `parent_entity_id`, `coa_template`, `fiscal_year_start`, `incentive_payer`,
@@ -209,7 +203,8 @@ class GenericPatch(BaseModel):
 
 
 class ProductPayload(BaseModel):
-    sku: str
+    # KODE — induk berkode baru: SKU dibuat penyusun kode (isian wajib kosong); induk format lama: diketik seperti dulu.
+    sku: str = ""
     name: str
     category: str = "Kain"
     variant: str = "Regular"
@@ -275,9 +270,13 @@ class ProductTemplateCreate(BaseModel):
     lebar: QtyDecimal = Field(0.0, ge=0)
     # G5-D (O12-3, menunggu MD) — angka "yard per kg" yang biasa dipakai untuk artikel ini (opsional; 0 = tidak dipakai).
     yard_per_kg: QtyDecimal = Field(0.0, ge=0)
-    supplier: str = "Internal"
-    sku_prefix: str = ""
-    axes: List[Dict[str, Any]] = []       # [{key,label,options:[{code,label,value}]}]
+    supplier: str = "Internal"            # KODE — induk baru: diisi nama master pemasok (`supplier_id`), isian ini diabaikan
+    sku_prefix: str = ""                  # KODE — dibuat otomatis (`kode_artikel_baru`); isian berbeda dari pratinjau → 400
+    # KODE (spec 2026-12-22 §5.2) — isian WAJIB induk baru pembentuk kode `{PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP}`.
+    pt_pendaftar: str = ""                # id PT pendaftar artikel (`business_entities.kode_produk`)
+    asal: str = ""                        # lokal | impor → disimpan di field `origin` induk & varian
+    supplier_id: str = ""                 # master pemasok (`suppliers.kode_singkat`)
+    axes: List[Dict[str, Any]] = []       # [{key,label,options:[{code,label,value}]}] — induk baru: hanya color & grade
     base_fabric_template_id: str = ""     # kain dasar dari master data (opsional)
     # G2-E (O11-2) — kain dasar pengganti terdaftar (mis. greige pengganti bila greige utama habis); induk lain, aktif.
     base_fabric_alt_template_ids: List[str] = Field(default_factory=list)
@@ -303,7 +302,11 @@ class ProductTemplatePatch(BaseModel):
     lebar: OptQtyDecimal = Field(None, ge=0)
     yard_per_kg: OptQtyDecimal = Field(None, ge=0)   # G5-D (O12-3) — 0 = tidak dipakai
     supplier: Optional[str] = None
-    sku_prefix: Optional[str] = None
+    sku_prefix: Optional[str] = None      # KODE — induk berkode baru: tidak bisa diubah (400 KODE_TETAP)
+    # KODE — induk berkode baru: PT/kategori/asal/pemasok terkunci (409 IDENTITAS_KODE_TERKUNCI); induk lama: boleh diisi.
+    pt_pendaftar: Optional[str] = None
+    asal: Optional[str] = None            # lokal | impor (→ `origin`)
+    supplier_id: Optional[str] = None
     status: Optional[str] = None
     axes: Optional[List[Dict[str, Any]]] = None
     base_fabric_template_id: Optional[str] = None
@@ -572,6 +575,7 @@ class SalesOrderCreate(BaseModel):
     order_type: str = "regular"
     sample_billing: str = ""               # "free" | "paid" — wajib bila order_type=="sample"
     catalogue: Optional[CatalogueSpecIn] = None   # L06 LN-060 — server menyusun baris dari komponen catalogue
+    quality_class: str = ""   # BSK — "" = pesanan reguler | "bs" = Pesanan BS (services/bs_penjualan.py)
 
 
 class AllocationPreviewItem(BaseModel):
@@ -917,6 +921,12 @@ class SalesReturnDecision(BaseModel):
     notes: str = ""
     # Keputusan per roll ikut ACC (butuh izin `sales_return.decide_rolls`) — roll ditolak keluar dari retur.
     roll_decisions: List[ReturnRollDecisionIn] = []
+    # RQC — putusan retur qc2 (`services/return_qc2_approval.before_approve`; retur lama mengabaikannya): centang
+    # "Sudah saya periksa" + catatan untuk roll bertanda hangtag/label, dan perkiraan panjang roll dipotong yang diubah
+    # pemutus {roll_id: qty}.
+    ack_flags: bool = False
+    ack_note: str = ""
+    roll_qty_overrides: Dict[str, float] = {}
 
 
 # ─── R1 — Inspeksi & Settle (state machine + 4 outcome + partial) ────────────

@@ -15,6 +15,9 @@ import KNDatePicker from "@/components/KNDatePicker";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { RefreshCw, Plus, Check, AlertTriangle, Filter } from "lucide-react";
 import CategoryManager from "./CategoryManager";
+import { useMasterCustomers, MASTER_CUSTOMER_CSV } from "./useMasterCustomers";
+import ErrorNotice from "../../components/ErrorNotice";
+import PaginationBar from "../../components/PaginationBar";
 import IntegrationsPanel from "./IntegrationsPanel";
 import GeminiIntegrationPanel from "./GeminiIntegrationPanel";
 import OpenAiIntegrationPanel from "./OpenAiIntegrationPanel";
@@ -68,7 +71,6 @@ export default function AdminView({
   auditLogs,
   auditFilters,
   setAuditFilters,
-  onAdminCreate,
   onAdminPatch,
   onAdminDelete,
   onImportMaster,
@@ -79,6 +81,7 @@ export default function AdminView({
   onReload,   // FASE F — muat ulang data master setelah produk dirilis ke produksi
   currentUser,
   only,   // opsional: array tab id (mis. ["products"]) untuk embed master data di domain hub
+  onCreateFamily,   // KODE — buka formulir Induk Artikel (produk baru lahir dari induk; dipasang Katalog)
 }) {
   const [tab, setTab] = useState(Array.isArray(only) && only.length ? only[0] : "products");
   // FASE E-3 (user story 7) — di mode "Semua Entitas" pembuatan data DIMATIKAN (pelanggan ber-badan-usaha).
@@ -161,9 +164,8 @@ export default function AdminView({
     if (err) { setProductError(err); return; }
     setProductError(""); setSavingProduct(true);
     // Fase A — form TIDAK direset bila server menolak supaya isian pengguna tidak hilang & pesan validasi terbaca.
-    const res = editingProductId
-      ? await onAdminPatch("products", editingProductId, product)
-      : await onAdminCreate("products", product);
+    // KODE (22 Des) — tab ini hanya MENGUBAH produk; produk baru lahir dari Induk Artikel (kode dibuat otomatis).
+    const res = await onAdminPatch("products", editingProductId, product);
     setSavingProduct(false);
     if (res && res.ok === false) { setProductError(res.error || "Gagal menyimpan produk."); return; }
     resetProductForm();
@@ -206,15 +208,20 @@ export default function AdminView({
   const embedded = Array.isArray(only) && only.length === 1;
   const currentResource = tab;
   // FASE E-3 — daftar record per tab; tab tanpa daftar mengembalikan [] (dulu jatuh ke daftar pengguna).
-  const records = useMemo(() => ({ products: data.products, customers: data.customers }[tab] || []),
-    [tab, data.products, data.customers]);
+  // PLG-T11 — tab Pelanggan memuat daftarnya sendiri (umpan dasbor tanpa nonaktif/digabung → tak bisa diaktifkan lagi).
+  const [recordQuery, setRecordQuery] = useState("");
+  const custList = useMasterCustomers({ enabled: tab === "customers", entityId: scopeEntityId,
+    refreshKey: data.customers, search: recordQuery });
+  // Selama memuat (ganti PT / halaman) baris lama tidak ditampilkan; galat tampil sebagai galat, bukan daftar dasbor.
+  const custRows = custList.loading ? [] : custList.items;
+  const records = useMemo(() => ({ products: data.products, customers: custRows }[tab] || []),
+    [tab, data.products, custRows]);
 
   // FASE L — penyaring lini WAJIB dideklarasikan SETELAH `records` (dulu TDZ → layar Produk & Harga blank).
   const [productQuery, setProductQuery] = useState("");   // MD-08 — cari kode KN / kode pabrik
-  const [recordQuery, setRecordQuery] = useState("");
   const visibleRecords = useMemo(() => {
     let rows = records;
-    if (tab !== "products" && recordQuery.trim()) {
+    if (tab !== "products" && tab !== "customers" && recordQuery.trim()) {   // pelanggan: pencarian di server (`q`)
       const t = recordQuery.trim().toLowerCase();
       rows = (rows || []).filter((r) => Object.values(r || {}).filter((v) => typeof v === "string" || typeof v === "number").join(" ").toLowerCase().includes(t));
     }
@@ -281,8 +288,12 @@ export default function AdminView({
       )}
       {tab !== "categories" && tab !== "integrations" && (
       <section className="flex flex-col gap-3">
-        {/* FASE P4 — form master data = POP-UP; tombolnya di ATAS daftar. */}
-        {tab !== "audit" && (
+        {/* FASE P4 — form master data = POP-UP; tombolnya di ATAS daftar. KODE — Produk: tanpa "Buat Produk". */}
+        {tab === "products" && <p data-testid="admin-products-create-note" className="self-start text-fs-12 text-kn-text-2">
+          Produk baru dibuat dari Induk Artikel — kode produk dibuat otomatis dari induknya.{" "}
+          {onCreateFamily && can(currentUser?.permissions, "product", "create") && <button type="button"
+            data-testid="admin-products-create-family" className="link-button" onClick={onCreateFamily}>Buat induk artikel</button>}</p>}
+        {tab !== "audit" && tab !== "products" && (
           <button data-testid="toggle-admin-create-form-button" className="primary-button self-start"
             disabled={tab === "customers" && !canWrite} title={tab === "customers" && !canWrite ? writeBlockHint : undefined}
             onClick={() => setShowCreateForm(true)}>
@@ -362,10 +373,21 @@ export default function AdminView({
             <p className="text-[10.5px] text-[#6B6B73]">Unggah CSV/XLSX untuk membuat atau memperbarui banyak baris sekaligus. Gunakan <b>Pratinjau (dry-run)</b> dulu untuk melihat dampaknya tanpa menyimpan.</p>
             {currentResource === "customers" && (
               <p data-testid="admin-import-customer-columns" className="text-[10.5px] text-[#6B6B73]">
-                Kolom pelanggan: <b>name</b> (wajib), <b>sales_email</b> atau <b>sales_name</b> (sales penanggung jawab — wajib untuk pelanggan baru),
-                code (opsional, unik — kosong = nomor otomatis CUST-xxxx), pic_name, phone, email, city, address, type, npwp.
+                Kolom pelanggan: <b>name</b> = Nama toko / brand (wajib), <b>sales_email</b> atau <b>sales_name</b> (sales penanggung jawab — wajib untuk pelanggan baru),
+                code (opsional, unik — kosong = nomor otomatis CUST-xxxx), pic_name, phone, email, city, address, segment (Retail/Wholesale/Distributor/VIP/Umum), npwp.
                 Hasil Ekspor CSV memakai format yang sama.
               </p>
+            )}
+            {currentResource === "products" && (
+              /* KODE (22 Des, Task 1) — impor produk: baris baru tanpa sku → kode dibuat otomatis lewat induk artikel. */
+              <div data-testid="admin-import-product-columns" className="grid gap-1 text-[10.5px] text-[#6B6B73]">
+                <p><b>Produk baru</b> — biarkan kolom <b>sku</b> kosong: kode produk dibuat otomatis (mis. <span className="font-mono">KF-WV26000001-L-ABC-001-A</span>). Isi kolom
+                  {" "}<b>pt</b> = kode produk PT (mis. KF), <b>category</b> = nama kategori di Master Kategori, <b>asal</b> = lokal atau impor (boleh L / I),
+                  {" "}<b>pemasok</b> = kode singkat pemasok (mis. ABC) atau kode SUP-…, ditambah name, color, grade, price seperti biasa.</p>
+                <p><b>induk</b> (opsional) — baris dengan isi induk yang sama menjadi satu artikel: tiap warna jadi varian, grade selain A menambah varian grade.
+                  Isi kode artikel yang sudah ada (mis. <span className="font-mono">KF-WV26000001-L-ABC</span>) untuk menambah varian ke induk itu — warnanya harus sudah ada di induk.</p>
+                <p><b>Memperbarui produk</b> — isi <b>sku</b> dengan kode produk sekarang atau kode lamanya; kodenya tidak berubah. SKU yang tidak dikenal ditolak (tidak membuat produk baru).</p>
+              </div>
             )}
             <input data-testid="admin-import-file-input" className="field" type="file" accept=".csv,.xlsx" onChange={(e) => setImportFile(e.target.files?.[0] || null)} />
             <div className="flex flex-wrap gap-1.5">
@@ -409,7 +431,9 @@ export default function AdminView({
               <input data-testid="admin-records-search" className="field mb-1" value={recordQuery}
                 onChange={(e) => setRecordQuery(e.target.value)} placeholder={`Cari ${(tabLabel[tab] || tab).toLowerCase()}…`} />
             )}
-            {visibleRecords.length === 0 && (
+            {tab === "customers" && <ErrorNotice message={custList.error} onRetry={custList.refresh} testId="admin-customers-error" />}
+            {tab === "customers" && custList.loading && <p data-testid="admin-customers-loading" className="px-3 py-6 text-center text-[12px] text-[#6B6B73]">Memuat pelanggan…</p>}
+            {visibleRecords.length === 0 && !(tab === "customers" && (custList.loading || custList.error)) && (
               <div data-testid={`admin-records-empty-${tab}`} className="px-3 py-8 text-center text-[12px] text-[#6B6B73]">Belum ada {(tabLabel[tab] || tab).toLowerCase()} {scopeSuffix(scopeEntities, scopeEntityId)}.</div>
             )}
             {visibleRecords.map((row) => (
@@ -468,6 +492,12 @@ export default function AdminView({
                 </div>
               </div>
             ))}
+            {tab === "customers" && !custList.error && (
+              <PaginationBar testId="admin-customers-pager" label="pelanggan" page={custList.page} pageSize={custList.pageSize}
+                total={custList.total} hasMore={custList.hasMore} loading={custList.loading}
+                onPrev={custList.prev} onNext={custList.next} onPageSize={custList.setPageSize}
+                exportConfig={{ columns: MASTER_CUSTOMER_CSV, rows: custList.items, fetchAll: custList.fetchAll, filename: "pelanggan" }} />
+            )}
           </div>
           )}
           </div>

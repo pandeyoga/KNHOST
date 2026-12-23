@@ -27,6 +27,8 @@ def _login(email, pw):
 
 @pytest.fixture(scope="module")
 def sessions():
+    from _plg_pegang import pegang   # PLG R-T14c: hanya pemegang toko yang boleh memesan
+    pegang("cust_toko_kain", "sales@kainnusantara.id", ENT)
     return {
         "sales": _login("sales@kainnusantara.id", "demo12345"),
         "sales2": _login("sales2@kainnusantara.id", "demo12345"),

@@ -145,6 +145,25 @@ public final class SyncEngine {
     /** Dipanggil saat batch DISIMPAN (sebelum kirim): kode tampil "antre" walau offline. */
     public void markQueued(OutboxItem it) { markCodes(it, "queued", ""); }
 
+    /**
+     * Sesi dokumen berganti (cek muat / opname / verifikasi DIULANG dengan sesi ERP baru) → status lokal "antre /
+     * diterima" milik sesi lama dibuang. Dulu status disimpan per (jenis, dokumen) saja: roll yang terkirim di sesi lama
+     * tampil "Diterima ERP" dan TIDAK dikirim ke sesi baru → ERP menghitungnya kurang → hasil tidak bersih palsu
+     * (temuan U-12, 7 Des 2026). Sesi pertama yang dilihat hanya dicatat (status yang ada dianggap milik sesi itu).
+     *
+     * @return true bila status lokal dibuang (pemanggil juga membuang draf bacaan sesi lama).
+     */
+    public static boolean rollSession(Store store, String kind, String docId, String sessionId) {
+        if (sessionId == null || sessionId.isEmpty()) return false;
+        String key = "doc.session." + kind + "." + docId;
+        String prev = store.kv(key, "");
+        if (sessionId.equals(prev)) return false;
+        store.set(key, sessionId);
+        if (prev.isEmpty()) return false;
+        store.clearDocCodes(kind, docId);
+        return true;
+    }
+
     public static DocMatcher.Local localState(Store store, String kind, String docId) {
         DocMatcher.Local l = new DocMatcher.Local();
         for (String[] c : store.docCodes(kind, docId)) {

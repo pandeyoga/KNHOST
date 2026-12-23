@@ -1,12 +1,22 @@
-"""Iteration 317 targeted checks: link-existing-variant, media access lifecycle, stock-backed sales flow."""
+"""Iteration 317 targeted checks: link-existing-variant, media access lifecycle, stock-backed sales flow.
+
+KODE (kode produk baru, 22 Des 2026): induk baru = induk artikel BERKODE BARU (PT pendaftar, kategori ber-kode, asal,
+pemasok; `sku_prefix` otomatis; sumbu hanya Warna & Grade). Kode varian memuat kode artikel induknya, jadi varian
+berkode baru TIDAK bisa dipindah ke induk lain (409 `IDENTITAS_VARIAN_TETAP`) — uji "tautkan varian yang ada" kini
+membuktikan penolakan itu (tanpa ada yang berpindah, stok tetap). Keluarga uji: 4 warna × 2 grade = 8 kombinasi.
+"""
 import io
 import os
+import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import pytest
 import requests
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _induk_uji import isian_induk, pemasok_uji  # noqa: E402 — KODE: induk artikel berkode baru
 
 
 BASE_URL = (os.environ.get("REACT_APP_BACKEND_URL") or "").rstrip("/")
@@ -32,38 +42,38 @@ def _login(email: str) -> str:
 
 
 def _axes_three():
+    # KODE (R-14) — induk berkode baru hanya bersumbu Warna & Grade: 4 warna × 2 grade = 8 kombinasi.
     return [
         {"key": "color", "label": "Warna", "options": [
             {"code": "RED", "label": "Merah", "value": "RED", "hex": "#FF0000"},
             {"code": "BLU", "label": "Biru", "value": "BLU", "hex": "#0000FF"},
+            {"code": "GRN", "label": "Hijau", "value": "GRN", "hex": "#00FF00"},
+            {"code": "YEL", "label": "Kuning", "value": "YEL", "hex": "#FFFF00"},
         ]},
-        {"key": "size", "label": "Ukuran", "options": [
-            {"code": "S", "label": "Small", "value": "S"},
-            {"code": "L", "label": "Large", "value": "L"},
-        ]},
-        {"key": "material", "label": "Material", "options": [
-            {"code": "CTN", "label": "Cotton", "value": "CTN"},
-            {"code": "LIN", "label": "Linen", "value": "LIN"},
+        {"key": "grade", "label": "Grade", "options": [
+            {"code": "A", "label": "A", "value": "A"},
+            {"code": "B", "label": "B", "value": "B"},
         ]},
     ]
 
 
+def _one_combo_axes():
+    return [
+        {"key": "color", "label": "Warna", "options": [{"code": "RED", "label": "Merah", "value": "RED", "hex": "#FF0000"}]},
+        {"key": "grade", "label": "Grade", "options": [{"code": "A", "label": "A", "value": "A"}]},
+    ]
+
+
+_PEMASOK: dict = {}
+
+
 def _create_template(token: str, suffix: str, *, base_unit: str = "meter", exclusivity: str = "umum", owner_sales_ids=None):
-    unique_prefix = f"I3{uuid.uuid4().hex[:8].upper()}"
-    payload = {
-        "name": f"TEST_iter317_family_{suffix}",
-        "category": "Kain",
-        "fabric_type": "woven",
-        "stage": "finished",
-        "base_unit": base_unit,
-        "base_price": 15000,
-        "gramasi": 120,
-        "lebar": 1.2,
-        "sku_prefix": unique_prefix,
-        "axes": _axes_three(),
-        "exclusivity": exclusivity,
-        "owner_sales_ids": owner_sales_ids or [],
-    }
+    if not _PEMASOK:   # pemasok uji ber-kode singkat (diambil sekali dengan akun admin)
+        _PEMASOK.update(pemasok_uji(requests, _base(), headers=_h(_login("admin@kainnusantara.id"))))
+    payload = isian_induk(
+        _PEMASOK, nama=f"TEST_iter317_family_{suffix}", fabric_type="woven", stage="finished", base_unit=base_unit,
+        base_price=15000, gramasi=120, lebar=1.2, axes=_axes_three(), exclusivity=exclusivity,
+        owner_sales_ids=owner_sales_ids or [])
     r = requests.post(f"{_base()}/api/product-templates", json=payload, headers=_h(token), timeout=40)
     assert r.status_code == 200, r.text[:300]
     return r.json()
@@ -126,15 +136,10 @@ def test_link_existing_variant_success_and_stock_persists(auth_tokens):
     assert src_gen["created"] == 8
 
     tgt = _create_template(admin, f"tgt_{suffix}")
-    one_combo_axes = [
-        {"key": "color", "label": "Warna", "options": [{"code": "RED", "label": "Merah", "value": "RED", "hex": "#FF0000"}]},
-        {"key": "size", "label": "Ukuran", "options": [{"code": "S", "label": "Small", "value": "S"}]},
-        {"key": "material", "label": "Material", "options": [{"code": "CTN", "label": "Cotton", "value": "CTN"}]},
-    ]
-    tgt_gen = _generate(admin, tgt["id"], payload={"axes": one_combo_axes})
+    tgt_gen = _generate(admin, tgt["id"], payload={"axes": _one_combo_axes()})
     assert tgt_gen["created"] == 1
 
-    move_candidate = next(v for v in src_gen["variants"] if v["variant_options"] != {"color": "RED", "size": "S", "material": "CTN"})
+    move_candidate = next(v for v in src_gen["variants"] if v["variant_options"] != {"color": "RED", "grade": "A"})
 
     wh = requests.get(f"{_base()}/api/warehouses", headers=_h(admin), timeout=30)
     assert wh.status_code == 200
@@ -163,17 +168,17 @@ def test_link_existing_variant_success_and_stock_persists(auth_tokens):
         }
     }
     moved = requests.patch(f"{_base()}/api/products/{move_candidate['id']}", json=move_payload, headers=_h(admin), timeout=40)
-    assert moved.status_code == 200, moved.text[:300]
-    body = moved.json()
-    assert body["id"] == move_candidate["id"]
-    assert body["sku"] == move_candidate["sku"]
-    assert body["template_id"] == tgt["id"]
+    # KODE — kode varian memuat kode artikel induknya: varian berkode baru tidak bisa pindah induk
+    assert moved.status_code == 409, moved.text[:300]
+    assert (moved.json().get("detail") or {}).get("code") == "IDENTITAS_VARIAN_TETAP", moved.text[:300]
 
     src_after = requests.get(f"{_base()}/api/product-templates/{src['id']}", headers=_h(admin), timeout=30)
     tgt_after = requests.get(f"{_base()}/api/product-templates/{tgt['id']}", headers=_h(admin), timeout=30)
     assert src_after.status_code == 200 and tgt_after.status_code == 200
-    assert src_after.json().get("variant_count") == 7
-    assert tgt_after.json().get("variant_count") == 2
+    assert src_after.json().get("variant_count") == 8        # tidak ada yang berpindah
+    assert tgt_after.json().get("variant_count") == 1
+    still = next(v for v in src_after.json()["variants"] if v["id"] == move_candidate["id"])
+    assert still["sku"] == move_candidate["sku"] and still["template_id"] == src["id"]
 
     balances = requests.get(f"{_base()}/api/inventory/balances", headers=_h(admin), timeout=30)
     assert balances.status_code == 200
@@ -239,11 +244,7 @@ def test_exclusive_owner_nonowner_cannot_list_detail_or_media(auth_tokens):
     sales_a = _login(sales_a_email)
 
     tpl = _create_template(admin, f"excl_{uniq}", exclusivity="sales_tertentu", owner_sales_ids=[sales_a_id])
-    gen = _generate(admin, tpl["id"], payload={"axes": [
-        {"key": "color", "label": "Warna", "options": [{"code": "RED", "label": "Merah", "value": "RED", "hex": "#FF0000"}]},
-        {"key": "size", "label": "Ukuran", "options": [{"code": "S", "label": "Small", "value": "S"}]},
-        {"key": "material", "label": "Material", "options": [{"code": "CTN", "label": "Cotton", "value": "CTN"}]},
-    ]})
+    gen = _generate(admin, tpl["id"], payload={"axes": _one_combo_axes()})
     product_id = gen["variants"][0]["id"]
 
     img = _tiny_jpeg()
@@ -283,11 +284,7 @@ def test_media_restrictions_lifecycle_and_invalid_inputs(auth_tokens):
     sales = auth_tokens["sales"]
     suffix = uuid.uuid4().hex[:8]
     tpl = _create_template(admin, f"med_{suffix}")
-    gen = _generate(admin, tpl["id"], payload={"axes": [
-        {"key": "color", "label": "Warna", "options": [{"code": "RED", "label": "Merah", "value": "RED", "hex": "#FF0000"}]},
-        {"key": "size", "label": "Ukuran", "options": [{"code": "S", "label": "Small", "value": "S"}]},
-        {"key": "material", "label": "Material", "options": [{"code": "CTN", "label": "Cotton", "value": "CTN"}]},
-    ]})
+    gen = _generate(admin, tpl["id"], payload={"axes": _one_combo_axes()})
     pid = gen["variants"][0]["id"]
 
     malformed = requests.post(
@@ -333,11 +330,7 @@ def test_parallel_media_upload_cas_conflict_or_no_loss(auth_tokens):
     admin = auth_tokens["admin"]
     suffix = uuid.uuid4().hex[:8]
     tpl = _create_template(admin, f"cas_{suffix}")
-    gen = _generate(admin, tpl["id"], payload={"axes": [
-        {"key": "color", "label": "Warna", "options": [{"code": "RED", "label": "Merah", "value": "RED", "hex": "#FF0000"}]},
-        {"key": "size", "label": "Ukuran", "options": [{"code": "S", "label": "Small", "value": "S"}]},
-        {"key": "material", "label": "Material", "options": [{"code": "CTN", "label": "Cotton", "value": "CTN"}]},
-    ]})
+    gen = _generate(admin, tpl["id"], payload={"axes": _one_combo_axes()})
     pid = gen["variants"][0]["id"]
 
     def _upload(i):
@@ -362,11 +355,7 @@ def test_product_patch_cannot_archive_parent_with_children(auth_tokens):
     admin = auth_tokens["admin"]
     suffix = uuid.uuid4().hex[:8]
     tpl = _create_template(admin, f"arc_{suffix}")
-    _generate(admin, tpl["id"], payload={"axes": [
-        {"key": "color", "label": "Warna", "options": [{"code": "RED", "label": "Merah", "value": "RED", "hex": "#FF0000"}]},
-        {"key": "size", "label": "Ukuran", "options": [{"code": "S", "label": "Small", "value": "S"}]},
-        {"key": "material", "label": "Material", "options": [{"code": "CTN", "label": "Cotton", "value": "CTN"}]},
-    ]})
+    _generate(admin, tpl["id"], payload={"axes": _one_combo_axes()})
     r = requests.patch(f"{_base()}/api/product-templates/{tpl['id']}", json={"status": "archived"}, headers=_h(admin), timeout=30)
     assert r.status_code == 400
     assert "SKU" in r.text or "induk" in r.text.lower()
@@ -377,11 +366,7 @@ def test_sales_order_stock_backed_create_and_cancel(auth_tokens):
     sales = auth_tokens["sales"]
     suffix = uuid.uuid4().hex[:8]
     tpl = _create_template(admin, f"so_{suffix}")
-    gen = _generate(admin, tpl["id"], payload={"axes": [
-        {"key": "color", "label": "Warna", "options": [{"code": "RED", "label": "Merah", "value": "RED", "hex": "#FF0000"}]},
-        {"key": "size", "label": "Ukuran", "options": [{"code": "S", "label": "Small", "value": "S"}]},
-        {"key": "material", "label": "Material", "options": [{"code": "CTN", "label": "Cotton", "value": "CTN"}]},
-    ]})
+    gen = _generate(admin, tpl["id"], payload={"axes": _one_combo_axes()})
     pid = gen["variants"][0]["id"]
 
     wh = requests.get(f"{_base()}/api/warehouses", headers=_h(admin), timeout=30)

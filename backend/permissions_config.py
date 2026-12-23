@@ -1418,3 +1418,104 @@ for _role, _mods in G1B_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# PLB-T9 (spec §6.7) — izin memutus verifikasi toko `customer.verify` (foto depan toko + lokasi; kontrol dua orang
+# `customer_verify`). Penerima bawaan = Admin, Manajer, Admin Sales (spec §6.7) dan Finance (K-FIN-01: setara Manajer). Instalasi lama menerima
+# pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+PLB9_DEFAULT_PAIRS = {r: {"customer": ("verify",)} for r in ("admin", "manager", "sales_admin", "finance")}
+for _role, _mods in PLB9_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# GRG (spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md` §6.3) — izin menyetujui kiriman bahan
+# makloon di luar toleransi `makloon_order.approve_issue_deviation` (pengaturan `makloon.toleransi_kirim_pct`). Aksi di
+# luar kosakata baku: `makloon_order.approve` akan terbaca "menyetujui SPK" (pola `approve_loss`). Penerima bawaan =
+# Admin, Manajer, dan Finance (K-FIN-01: setara Manajer; ditulis eksplisit karena blok ini sesudah blok K-FIN-01).
+# Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+GRG_DEFAULT_PAIRS = {r: {"makloon_order": ("approve_issue_deviation",)} for r in ("admin", "manager", "finance")}
+for _role, _mods in GRG_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# BSK-T3 (spec §12) — sumber daya baru `bs` (modul akses "Barang BS"): `view` melihat Stok BS & karung per SPK; `create`
+# menerima karung; `configure` mengelola jenis BS kiloan. `bs.approve` datang bersama endpoint pemeriksanya (BSK-T4).
+# Finance ditulis eksplisit (K-FIN-01: setara Manajer). Instalasi lama menerima pasangan baru sekali lewat
+# `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+BSK3_DEFAULT_PAIRS = {
+    "admin": {"bs": ("view", "create", "configure")},
+    "manager": {"bs": ("view", "create", "configure")},
+    "finance": {"bs": ("view", "create", "configure")},
+    "warehouse": {"bs": ("view", "create")},
+    "warehouse_admin": {"bs": ("view", "create")},
+    "sales": {"bs": ("view",)},
+    "sales_admin": {"bs": ("view",)},
+}
+for _role, _mods in BSK3_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# BSK-T4 (spec §12) — `bs.approve`: menurunkan nilai BS yang masih bernilai (`POST /api/bs/turunkan-nilai`); kelak juga
+# menerima BS dari PO dan memutus penghapusan BS. Datang bersama endpoint pemeriksanya. Finance ditulis eksplisit
+# (K-FIN-01: setara Manajer). Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules`
+# (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+BSK4_DEFAULT_PAIRS = {r: {"bs": ("approve",)} for r in ("admin", "manager", "finance")}
+for _role, _mods in BSK4_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# RQC (retur QC dua tahap, spec §9; keputusan pemilik RQ-2/RQ-3, P5) — izin `sales_return.post`: memproses uang retur ke
+# pelanggan (nota kredit, refund, saldo) untuk retur alur pemeriksaan dua tahap (`flow="qc2"`) sebelum QC Rancamalang,
+# menandai roll hilang, dan memeriksa draf klaim pemasok. Retur alur lama tetap memakai `sales_return.approve`.
+# Penerima bawaan = Admin, Manajer, dan Finance (K-FIN-01: setara Manajer — ditulis eksplisit, pola PLB-T9). Peran
+# tersimpan (bawaan yang diubah maupun kustom) pemegang `sales_return.approve` menerimanya sekali lewat migrasi
+# `rqc:izin-proses-uang-retur` (`services/return_qc2_migrasi.py`, dipanggil bootstrap sebelum
+# `sync_permission_modules`; hari pertama sama).
+# ═══════════════════════════════════════════════════════════════════════════
+RQC_DEFAULT_PAIRS = {r: {"sales_return": ("post",)} for r in ("admin", "manager", "finance")}
+for _role, _mods in RQC_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# ADAPTASI (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §6.2, §6.5, §7) — tiga izin
+# mode adaptasi persediaan: `inventory.manual_in` (Barang Masuk Manual), `inventory.manual_out` (Barang Keluar Manual),
+# `inventory.correct_roll` (Ubah data roll dari ERP/C5). Penerima bawaan = peran yang hari ini memegang
+# `inventory.update` (Admin, Manajer, Finance lewat K-FIN-01, Gudang, Admin Gudang) — ditulis eksplisit karena blok ini
+# sesudah blok K-FIN-01. Pemeriksa: `GET /api/inventory/adaptasi/status` (bendera izin) dan endpoint BMM/BKM/koreksi.
+# Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+ADP_IZIN = ("manual_in", "manual_out", "correct_roll")
+ADP_DEFAULT_PAIRS = {r: {"inventory": ADP_IZIN} for r in ("admin", "manager", "finance", "warehouse", "warehouse_admin")}
+for _role, _mods in ADP_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# KODE (kode produk baru, spec `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md` §5.5, ruling R-11; P-4) —
+# kunci visibilitas baru `field_visibility.supplier` (pemasok barang di data produk/katalog: isian `supplier`/
+# `supplier_id` dan segmen pemasok kode produk `KF-WV26000001-L-•••`). Bawaan: SEMUA peran kecuali sales (tidak
+# bergantung `origin`). Pemeriksa: `services/field_visibility.hidden_for`. Peran tersimpan (bawaan yang diubah maupun
+# kustom, kecuali sales dan peran kustom beracuan sales) menerimanya sekali lewat migrasi `kode:visibilitas-pemasok`
+# (`services/kode_produk_service.migrasi_izin_pemasok`, dipanggil bootstrap sebelum `sync_permission_modules`).
+# ═══════════════════════════════════════════════════════════════════════════
+KODE_TANPA_PEMASOK = ("sales",)
+KODE_DEFAULT_PAIRS = {r: {"field_visibility": ("supplier",)} for r in DEFAULT_PERMISSIONS if r not in KODE_TANPA_PEMASOK}
+for _role, _mods in KODE_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

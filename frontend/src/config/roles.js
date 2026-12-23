@@ -599,3 +599,10 @@ export function canSeeGrade(user) {
   const fv = user?.permissions?.field_visibility || [];
   return fv.includes("*") || fv.includes("grade");
 }
+
+/** KODE (22 Des) — hak lihat pemasok barang ("Lihat pemasok barang", `field_visibility.supplier`; bawaan semua peran
+ *  kecuali sales). Tanpa hak ini pilihan & nama pemasok tidak ditampilkan; server juga menyembunyikannya. */
+export function canSeeSupplier(user) {
+  const fv = user?.permissions?.field_visibility || [];
+  return fv.includes("*") || fv.includes("supplier");
+}

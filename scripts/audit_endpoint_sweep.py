@@ -37,6 +37,8 @@ CONCURRENCY = int(os.environ.get("KN_SWEEP_CONCURRENCY", "12"))
 G, Y, R, B, X = "\033[92m", "\033[93m", "\033[91m", "\033[1m", "\033[0m"
 
 SAMPLES = {}
+# aliran SSE data seketika (DS) — tak pernah selesai
+ALIRAN_SSE = ("/api/live", "/api/handheld/live")
 
 
 async def get_routes(client):
@@ -46,7 +48,7 @@ async def get_routes(client):
         if r.status_code == 200:
             spec = r.json()
             out = [p for p, ops in (spec.get("paths") or {}).items()
-                   if "get" in {k.lower() for k in ops} and p.startswith("/api")]
+                   if "get" in {k.lower() for k in ops} and p.startswith("/api") and p not in ALIRAN_SSE]
             if out:
                 return sorted(set(out))
     except Exception:
@@ -58,7 +60,7 @@ async def get_routes(client):
     for r in app.routes:
         methods = getattr(r, "methods", set()) or set()
         path = getattr(r, "path", "")
-        if "GET" in methods and path.startswith("/api"):
+        if "GET" in methods and path.startswith("/api") and path not in ALIRAN_SSE:
             out.append(path)
     return sorted(set(out))
 

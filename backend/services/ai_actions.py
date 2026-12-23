@@ -94,48 +94,48 @@ async def _draft_po(args, user, sc, entity_id) -> Dict[str, Any]:
     return {"pos": list(groups.values()), "rows": rows}
 
 
-async def _reminders(action_type, args, user, sc) -> Dict[str, Any]:
+async def _kartu_tagih(sc, cids: List[str]) -> List[Dict[str, Any]]:
+    """PLG-AKHIR (R-T14d, I5) — pengingat tagih per (toko, PENANGGUNG JAWAB TAGIH): pesanan lewat tempo di PT kartu
+    (`ai_tools._ar_orders`: PT pesanan; asisten sales = pesanan yang ia tagih/lihat, O1-6); `sales_id`/`sales` = penagih
+    pesanan (penerima notifikasi), bukan pemegang toko kini. Gabung per id pelanggan (PLG-T7: nama toko hidup)."""
     from services.ai_tools import _ar_orders
+    rows = await _ar_orders(sc, True, 500, {"id": {"$in": cids}} if cids else None, with_id=True)
+    ids = sorted({o.get("customer_id") or "" for o in rows} - {""})
+    nama = {c["id"]: c.get("name") or ""
+            async for c in db.customers.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1})}
+    pj = sorted({o.get("penanggung_jawab_id") or "" for o in rows} - {""})
+    sales = {u["id"]: u.get("name", "")
+             async for u in db.users.find({"id": {"$in": pj}}, {"_id": 0, "id": 1, "name": 1})}
+    out: Dict[tuple, Dict[str, Any]] = {}
+    for o in rows:
+        cid, sid = o.get("customer_id") or "", o.get("penanggung_jawab_id") or ""
+        if not cid:
+            continue
+        r = out.setdefault((cid, sid), {"customer_id": cid, "customer": nama.get(cid) or o.get("customer") or "",
+                                         "sales_id": sid, "sales": sales.get(sid, ""), "orders": [], "outstanding": 0.0,
+                                         "max_days_overdue": 0})
+        r["orders"].append(o["number"])
+        r["outstanding"] = round(r["outstanding"] + float(o["outstanding"] or 0), 2)
+        r["max_days_overdue"] = max(r["max_days_overdue"], int(o["days_overdue"] or 0))
+    return sorted(out.values(), key=lambda r: -r["outstanding"])
+
+
+async def _reminders(action_type, args, user, sc) -> Dict[str, Any]:
     if not await sc.allowed((("order", "view"),)):
         raise engine.AnalyticsError("Data pelanggan tidak tersedia untuk peran Anda.")
     cids = [c for c in (args.get("customer_ids") or []) if c][:50]
-    cq: Dict[str, Any] = {"entity_id": {"$in": sc.entity_ids}}
-    if sc.sales_only:
-        cq["assigned_sales_id"] = sc.sales_only
-    if cids:
-        cq["id"] = {"$in": cids}
-    custs = {c["id"]: c async for c in db.customers.find(cq, {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1})}
-    sales = {u["id"]: u.get("name", "") async for u in db.users.find(
-        {"id": {"$in": [c.get("assigned_sales_id") for c in custs.values() if c.get("assigned_sales_id")]}}, {"_id": 0, "id": 1, "name": 1})}
     out: List[Dict[str, Any]] = []
     if action_type == "collection_followup":
-        by_name: Dict[str, Dict[str, Any]] = {}
-        for c in custs.values():
-            by_name[c["name"]] = c
-        for o in await _ar_orders(sc, True, 500, {"id": {"$in": list(custs)}}):
-            c = by_name.get(o["customer"])
-            if not c:
-                continue
-            r = next((x for x in out if x["customer_id"] == c["id"]), None)
-            if not r:
-                r = {"customer_id": c["id"], "customer": c["name"], "sales_id": c.get("assigned_sales_id") or "",
-                     "sales": sales.get(c.get("assigned_sales_id"), ""), "orders": [], "outstanding": 0.0, "max_days_overdue": 0}
-                out.append(r)
-            r["orders"].append(o["number"])
-            r["outstanding"] = round(r["outstanding"] + float(o["outstanding"] or 0), 2)
-            r["max_days_overdue"] = max(r["max_days_overdue"], int(o["days_overdue"] or 0))
-        out.sort(key=lambda r: -r["outstanding"])
+        out = await _kartu_tagih(sc, cids)
     else:
-        days = 60
-        cut = (now_wib().date() - timedelta(days=days)).isoformat()
-        last = {r["_id"]: r["last"] async for r in db.fact_sales_lines.aggregate([
-            {"$match": {"customer_id": {"$in": list(custs)}, "is_live": True, "is_sample": False}},
-            {"$group": {"_id": "$customer_id", "last": {"$max": "$date_wib"}}}])}
-        for c in custs.values():
-            lo = last.get(c["id"])
-            if cids or not lo or lo < cut:
-                out.append({"customer_id": c["id"], "customer": c["name"], "sales_id": c.get("assigned_sales_id") or "",
-                            "sales": sales.get(c.get("assigned_sales_id"), ""), "last_order": lo or "—"})
+        # PLB-T11 — SATU hitungan "tanpa belanja" (`customer_dormancy` lewat `customer_movement.toko_tanpa_belanja`):
+        # penyisiran otomatis = toko yang melewati batas hari PT-nya (bukan angka 60 tetap); toko yang diminta
+        # eksplisit (`customer_ids`) tetap dimuat apa adanya.
+        from services.customer_movement import toko_tanpa_belanja
+        for t in (await toko_tanpa_belanja(sc.entity_ids, hari_ini=now_wib().date().isoformat(),
+                                           sales_id=sc.sales_only or "", customer_ids=cids or None))[:50]:
+            out.append({"customer_id": t["customer_id"], "customer": t["name"], "sales_id": t["sales_id"],
+                        "sales": t["sales_name"], "last_order": t["last_order_at"] or "—"})
     if not out:
         raise engine.AnalyticsError("Tidak ada pelanggan yang cocok untuk tindakan ini.")
     return {"reminders": out[:50], "rows": out[:50]}
@@ -272,10 +272,14 @@ async def _exec_po(doc, user, pos, simpan: Simpan, token: str = "") -> None:
 
 async def _exec_reminders(doc, user, simpan: Simpan) -> None:
     # AG-T3 (b) — SATU-SATUNYA pengecualian pintu aplikasi: pengingat ke sales tidak punya endpoint layar, jadi tetap
-    # memakai `create_notification` (bukan uang, bukan jurnal; penerima = sales penanggung jawab pelanggan).
+    # memakai `create_notification` (bukan uang, bukan jurnal; penerima = penanggung jawab tagih pesanan untuk pengingat
+    # tagih — PLG-AKHIR O1-6 — atau pemegang toko untuk tindak lanjut pelanggan).
     from services.notification_service import create_notification
     for r in doc["payload"]["reminders"]:
         to = r.get("sales_id") or user["id"]
+        ref = f"{doc['id']}:{r['customer_id']}"
+        if doc["type"] == "collection_followup" and r.get("sales_id"):
+            ref += f"#{r['sales_id']}"   # satu toko bisa punya beberapa penagih → satu notifikasi per penagih
         if doc["type"] == "collection_followup":
             title = f"Tagih {r['customer']}"
             body = (f"{len(r['orders'])} pesanan lewat jatuh tempo (terlama {r['max_days_overdue']} hari): {', '.join(r['orders'][:5])}. "
@@ -286,8 +290,7 @@ async def _exec_reminders(doc, user, simpan: Simpan) -> None:
         if doc.get("note"):
             body += f" Catatan: {doc['note']}"
         n = await create_notification(notif_type="ai_followup", title=title, body=body, severity="warning", link="customers",
-                                      entity_id=doc["entity_id"], recipient_role="", recipient_user=to,
-                                      ref=f"{doc['id']}:{r['customer_id']}")
+                                      entity_id=doc["entity_id"], recipient_role="", recipient_user=to, ref=ref)
         if n:
             await simpan(f"{r['customer']} → {r.get('sales') or user.get('name', '')}")
 

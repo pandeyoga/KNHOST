@@ -13,6 +13,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc
+from services import rfid_live
 logger = logging.getLogger(__name__)
 
 
@@ -74,6 +75,7 @@ async def _insert_incident(read: Dict[str, Any], inc_id: str, key: str) -> None:
         "ack_by": None, "ack_at": None, "resolved_by": None, "resolved_at": None,
         "notes": [],
     })
+    rfid_live.umum(rfid_live.INSIDEN)   # DS-T16 — insiden BARU (dedupe & balapan kalah tidak sampai ke sini)
 
 
 async def _notify_incident(read: Dict[str, Any], inc_id: str) -> None:

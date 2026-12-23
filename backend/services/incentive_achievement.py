@@ -6,7 +6,9 @@ Modul ini HANYA MEMBACA. Ia tidak menghitung dan tidak menyimpan nominal insenti
     fact_collections      pencairan per baris pembayaran × sales, jenis sumber dana, pembalik, `settles_order` (KM-T1)
     fact_sales_lines      nilai bersih per baris pesanan (`net_alloc`) — hanya untuk dasar omzet `pesanan` / `lunas`
     sales_targets         target per (PT, sales, jenis periode, periode)                                         (KM-T1)
-    ar_aging_service      sisa piutang & lewat jatuh tempo per pelanggan per tanggal (PK-41, per surat jalan)
+    ar_aging_service      sisa piutang & lewat jatuh tempo PER PESANAN per tanggal (PK-41, per surat jalan), dibagi porsi
+                          pemilik angka pesanan (`piutang_per_pesanan`, PLG-T9 / KP-6)
+    customer_activity     pelanggan baru = toko yang belanja pertamanya dalam periode (`pelanggan_baru`, PLG-T9 / KP-3)
 
 Arti angka mengikuti versi definisi PT (`incentive_definitions.current_definition`, empat kunci `insentif.*`):
     dasar_omzet    terkirim → Σ `net` `kirim` + `pesanan_lama` bertanggal dalam periode
@@ -14,7 +16,8 @@ Arti angka mengikuti versi definisi PT (`incentive_definitions.current_definitio
                    lunas    → Σ `net_alloc` pesanan yang baris `settles_order` TERAKHIRNYA bertanggal dalam periode
     isi_pencairan  uang_masuk → jenis `kas`, `deposit`, `titipan_bank` (termasuk pembaliknya) · semua_baris → semua jenis
     pemilik_angka  sales_pesanan → `sales_id` fakta (potret pembagian tim, K-21) · pemilik_pelanggan → sales penanggung
-                   jawab pelanggan SAAT INI (`customers.assigned_sales_id`)
+                   jawab toko PADA TANGGAL PESANAN baris itu (baris tanpa pesanan: tanggal baris; riwayat pemilik —
+                   PLG-T8/T9, KP-2, KP-6)
     harga_acuan    daftar_pt → `list_value` · umum → `global_value` · batas_bawah → `floor_value`
 
 Uang dihitung dalam SEN BULAT, dibulatkan ke rupiah penuh sekali (`_rp`, `02_STANDAR.md` §5 D5); total = Σ baris. Persen
@@ -319,12 +322,16 @@ async def _kumpulkan(entity_id: str, per: Periode, defn: Dict[str, Any], flt: Sa
     ship = [r async for r in db.fact_shipment_sales.find(rng, _PROJ_SHIP)]
     coll = [r async for r in db.fact_collections.find(rng, _PROJ_COLL)]
     lines = await _baris_pesanan(entity_id, a, z, dasar) if dasar in ("pesanan", "lunas") else []
+    from services import bs_penjualan as _bs   # BSK-T8 — Pesanan BS keluar dari omzet/uang masuk bila pengaturan mati
+    ship, coll, lines = await _bs.buang_baris_bs(entity_id, ship, coll, lines)
     cust = await _owner_map({r.get("customer_id") or "" for r in (*ship, *coll, *lines)}) if (
-        pemilik_pelanggan or group_by == "customer") else {}
+        group_by == "customer") else {}
+    from services.atribusi_sales import pemilik_baris_fakta   # PLG-T9 (KP-6) — pemilik toko pada TANGGAL PESANAN
+    pemilik_toko = await pemilik_baris_fakta((*ship, *coll, *lines)) if pemilik_pelanggan else None
 
     def owner(r: Dict[str, Any]) -> str:
-        if pemilik_pelanggan:
-            return (cust.get(r.get("customer_id") or "") or {}).get("assigned_sales_id") or ""
+        if pemilik_toko is not None:
+            return pemilik_toko(r)
         return r.get("sales_id") or ""
 
     items: Dict[str, List[Dict[str, Any]]] = {m: [] for m in METRICS}
@@ -464,39 +471,27 @@ def piutang_per(per: Periode) -> str:
     return min(per.date_to, tanggal_buku())
 
 
-async def _piutang(entity_id: str, per: Periode, flt: Saringan) -> Dict[str, Tuple[int, int]]:
-    """(sisa piutang, lewat jatuh tempo) dalam sen per sales penanggung jawab pelanggan saat ini — `aging_report`
-    (PK-41, per surat jalan) per tanggal `piutang_per`."""
-    from services.ar_aging_service import aging_report
-    rep = await aging_report(entity_id, None, as_of=piutang_per(per))
-    out: Dict[str, List[int]] = {}
-    for c in rep.get("customers") or []:
-        if flt.customer_id and c.get("customer_id") != flt.customer_id:
-            continue
-        v = out.setdefault(c.get("assigned_sales_id") or "", [0, 0])
-        v[0] += _c(c.get("outstanding"))
-        v[1] += _c(c.get("overdue"))
-    return {k: (v[0], v[1]) for k, v in out.items()}
+async def _piutang(entity_id: str, per: Periode, flt: Saringan,
+                   pemilik_pelanggan: bool = False) -> Dict[str, Tuple[int, int]]:
+    """(sisa piutang, lewat jatuh tempo) dalam sen per sales per tanggal `piutang_per` — PLG-T9 (KP-6): piutang PER
+    PESANAN (`piutang_per_pesanan`, rumus `aging_report`) dibagi porsi pemilik angka pesanan (potret / rantai
+    bertanggal); mode `pemilik_pelanggan` → pemilik toko pada tanggal pesanan. Toko yang pindah tidak membawa piutang
+    pesanan lamanya ke sales baru."""
+    from services import atribusi_sales as atr
+    from services.ar_aging_service import piutang_per_pesanan
+    rows = [p for p in await piutang_per_pesanan(entity_id, piutang_per(per))
+            if not flt.customer_id or p["customer_id"] == flt.customer_id]
+    from services import bs_penjualan as _bs   # BSK-T8 — piutang Pesanan BS ikut pencairan: keluar bila pengaturan mati
+    rows = await _bs.buang_baris_piutang(rows)
+    ganti = await atr.atribusi_pemilik_toko(rows) if pemilik_pelanggan else None
+    return {k: (v["outstanding"], v["overdue"]) for k, v in atr.per_sales(atr.porsi_piutang(rows, ganti)).items()}
 
 
 async def _pelanggan_baru(entity_id: str, per: Periode, flt: Saringan) -> Dict[str, int]:
-    """Pelanggan PT yang dibuat (tanggal WIB) dalam periode, per sales penanggung jawabnya saat ini."""
-    from services.book_date import tanggal_buku
-    lo = (date.fromisoformat(per.date_from) - timedelta(days=1)).isoformat()
-    hi = (date.fromisoformat(per.date_to) + timedelta(days=1)).isoformat() + "T23:59:59"
-    out: Dict[str, int] = {}
-    async for c in db.customers.find({"entity_id": entity_id, "created_at": {"$gte": lo, "$lte": hi}},
-                                     {"_id": 0, "id": 1, "created_at": 1, "assigned_sales_id": 1}):
-        if flt.customer_id and c.get("id") != flt.customer_id:
-            continue
-        try:
-            d = tanggal_buku(c.get("created_at"))
-        except ValueError:
-            continue
-        if per.date_from <= d <= per.date_to:
-            k = c.get("assigned_sales_id") or ""
-            out[k] = out.get(k, 0) + 1
-    return out
+    """PLG-T9 (KP-3) — toko yang BELANJA PERTAMA-nya (di PT ini) jatuh dalam periode, per sales pesanan pertama itu
+    (`customer_activity.pelanggan_baru`)."""
+    from services.customer_activity import pelanggan_baru
+    return await pelanggan_baru(entity_id, per.date_from, per.date_to, customer_id=flt.customer_id)
 
 
 # ── Penyusun baris ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -578,7 +573,7 @@ async def achievement(entity_id: str, per: Periode, defn: Dict[str, Any], flt: S
     if per_sales:
         targets = await _targets(entity_id, per)
         if not flt.produk:
-            piutang = await _piutang(entity_id, per, flt)
+            piutang = await _piutang(entity_id, per, flt, defn.get("pemilik_angka") == "pemilik_pelanggan")
         baru = await _pelanggan_baru(entity_id, per, flt)
         roster, snames = await _nama_sales(entity_id, per, keys | set(targets) | set(piutang) | set(baru))
         names.update(snames)
@@ -748,7 +743,7 @@ def column_help(defn: Dict[str, Any], per: Periode) -> Dict[str, str]:
             if (defn.get("isi_pencairan") or "uang_masuk") == "uang_masuk" else
             "Semua pelunasan yang dialokasikan ke pesanan, termasuk hapus sisa, nota kredit, saldo kredit, dan kasus "
             "keuangan.")
-    milik = ("Angka dikelompokkan menurut sales penanggung jawab pelanggan saat ini."
+    milik = ("Angka dikelompokkan menurut sales penanggung jawab pelanggan pada tanggal pesanan."
              if defn.get("pemilik_angka") == "pemilik_pelanggan" else
              "Angka milik sales pada pesanan (dengan pembagian tim).")
     per_tgl = _tgl(piutang_per(per))
@@ -762,13 +757,14 @@ def column_help(defn: Dict[str, Any], per: Periode) -> Dict[str, str]:
         "target_collection": "Target pencairan sales di PT ini untuk periode ini; — = belum diisi.",
         "uang_masuk": uang,
         "pct_pencairan": "Uang masuk dibagi target pencairan.",
-        "sisa_piutang": f"Piutang pelanggan yang kini dipegang sales ini, per {per_tgl}.",
+        "sisa_piutang": f"Sisa tagihan pesanan milik sales ini (bagiannya), per {per_tgl}; toko yang sudah pindah "
+                        "tetap dihitung untuk sales pesanannya.",
         "lewat_tempo": f"Bagian sisa piutang yang sudah lewat jatuh tempo (per surat jalan), per {per_tgl}.",
         "realisasi_harga_pct": f"Nilai jual dibagi {acuan}, atas barang terkirim yang harga acuannya tercatat.",
         "rata_potongan_pct": "100 % dikurangi realisasi harga.",
         "porsi_bawah_acuan_pct": f"Porsi nilai barang terkirim yang dijual di bawah {acuan}.",
         "margin_pct": "Nilai jual dikurangi biaya barang, dibagi nilai jual — atas baris yang biayanya tercatat.",
-        "pelanggan_baru": "Pelanggan PT ini yang dibuat dalam periode dan kini dipegang sales ini.",
+        "pelanggan_baru": "Toko yang belanja pertamanya di PT ini jatuh dalam periode, untuk sales pesanan pertama itu.",
         "jumlah_pesanan": "Banyaknya pesanan berbeda pada omzet.",
         "catatan_data": "Baris data yang tidak ikut dihitung atau belum pasti.",
     }

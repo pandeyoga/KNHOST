@@ -179,6 +179,9 @@ async def _resolve_product(product_id: str = "", sku: str = "") -> Dict[str, Any
             raise SupplierItemError(f"Produk {product_id} tidak ditemukan.")
     elif sku:
         prod = await db.products.find_one({"sku": sku.strip()}, {"_id": 0})
+        if not prod:   # KODE (spec §5.7) — impor berbasis SKU mengenali kode lama (sesudah ganti kode), cocok persis
+            from services.kode_produk_service import kueri_kode_lama
+            prod = await db.products.find_one(kueri_kode_lama(sku), {"_id": 0})
         if not prod:
             raise SupplierItemError(f"SKU KN '{sku}' tidak ada di master produk.")
     else:

@@ -84,7 +84,7 @@ async def test_wa_memakai_penyamaran_yang_sama_dengan_cetak(klien, sesi, akun, p
     terbatas = await akun(await peran_tanpa_acuan({"document_delivery": ["send"], "order": ["view"]}))  # tanpa field_visibility
     r = await _kirim(klien, await sesi(terbatas), so)
     assert r.status_code == 200, r.text
-    assert mata_render and mata_render[-1]["hidden"] == {"grade", "lot", "origin"}
+    assert mata_render and mata_render[-1]["hidden"] == {"grade", "lot", "origin", "supplier"}   # KODE R-11 + pemasok
 
 
 async def test_wa_admin_tanpa_penyamaran(klien, kepala_admin, db, mata_render):

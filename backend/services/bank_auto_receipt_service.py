@@ -1016,11 +1016,11 @@ async def _laporan_untuk_mutasi(report_id: str, line: Dict[str, Any], payload: D
     if titipan:
         if (rep.get("entity_id") or "") != (line.get("entity_id") or ""):
             raise _galat_409(PESAN_LAPORAN_PT.format(nomor=nomor))
-        from services.customer_service import can_access_customer
+        from services.customer_service import UBAH, can_access_customer
         pelanggan_doc = await db.customers.find_one({"id": rep.get("customer_id") or ""}, {"_id": 0})
         if not pelanggan_doc:
             raise HTTPException(status_code=404, detail="Pelanggan tidak ditemukan.")
-        if not await can_access_customer(actor, pelanggan_doc):
+        if not await can_access_customer(actor, pelanggan_doc, untuk=UBAH):   # R-T10a — kwitansi = tulis
             raise HTTPException(status_code=403, detail="Pelanggan laporan ini di luar cakupan Anda.")
     else:
         order = await db.sales_orders.find_one({"id": rep.get("order_id") or ""}, {"_id": 0})

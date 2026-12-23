@@ -52,11 +52,21 @@ KINDS: Dict[str, Dict[str, Any]] = {
 TAG_WRITE_PERM = ("wms", "scan")          # sama dengan /rfid/tags/encode & retire
 
 # Profil bawaan perangkat. Nilai = TITIK AWAL uji meja (belum terbukti di C72); commissioning menetapkan nilai akhir.
+# DS-T20 (spec §14, K-RFID-12/13/14) — `rfid.range`: daya (dBm) per jenis tugas untuk preset Dekat/Normal/Jauh + preset
+# bawaan; jenis tanpa baris sendiri memakai `default`. Bawaan per mode (pemilik 9 Des): muat = Dekat, opname = Jauh,
+# lainnya = Normal. `strong_rssi_dbm` = ambang "roll asing kuat" cek muat. Cari roll sepeka mungkin: daya 30 dBm (maks.
+# C5) dan penunjuk ditahan `locate_hold_ms` sebelum jatuh ke "Tidak terbaca".
+RANGE_PRESETS = ("near", "normal", "far")
+RSSI_LIMITS = (-90, -30)
+_RANGE_MUAT = {"near": 8, "normal": 10, "far": 14, "default_preset": "near", "strong_rssi_dbm": -60}
 DEFAULT_PROFILE: Dict[str, Any] = {
     "profile_id": "c72-bawaan",
     "commissioned": False,
-    "rfid": {"power_dbm": 20, "write_power_dbm": 10, "locate_power_dbm": 26, "session": 0, "region_code": None,
-             "max_power_dbm": 30, "min_power_dbm": 5},
+    "rfid": {"power_dbm": 20, "write_power_dbm": 10, "locate_power_dbm": 30, "locate_hold_ms": 3000, "session": 0,
+             "region_code": None, "max_power_dbm": 30, "min_power_dbm": 5,
+             "range": {"default": {"near": 14, "normal": 20, "far": 30, "default_preset": "normal"},
+                       "outbound_so": dict(_RANGE_MUAT), "outbound_sample": dict(_RANGE_MUAT),
+                       "cycle_count": {"near": 14, "normal": 20, "far": 30, "default_preset": "far"}}},
     "trigger": {"keycodes": [139, 280, 291, 293, 294, 311, 312, 313, 315], "mode": "hold"},
     "batch": {"max_reads": 2000, "flush_ms": 4000, "max_labels": 500},
     "offline": {"allowed": True, "snapshot_max_age_hours": 12},
@@ -64,7 +74,15 @@ DEFAULT_PROFILE: Dict[str, Any] = {
     "locate": {"enabled": True, "use_sdk_locate": True},
     "sync": {"interval_ms": 15000, "backoff_max_ms": 300000},
 }
-PROFILE_LIMITS = {"power_dbm": (5, 30), "write_power_dbm": (5, 30), "locate_power_dbm": (5, 30), "session": (0, 3)}
+PROFILE_LIMITS = {"power_dbm": (5, 30), "write_power_dbm": (5, 30), "locate_power_dbm": (5, 30), "session": (0, 3),
+                  "locate_hold_ms": (500, 10000)}
+
+# GRG — jenis tugas C5 "Keluar · Makloon" (cek muat daftar kirim bahan makloon, spec greige-keluar-per-yard §8.1) +
+# bawaan radio = baris muat (K-RFID-13: cek muat ±2 m). Ditambahkan ke dict yang SAMA (KINDS & profil dibaca saat
+# dipakai, tidak ada turunan yang dibentuk saat impor); urutan 9 → delapan jenis lama tetap di urutannya (APK lama).
+KINDS["outbound_makloon"] = {"label": "Keluar · Makloon", "hint": "Cek muat kirim bahan ke mitra makloon",
+                             "perm": ("wms", "update"), "complete": True, "order": 9}
+DEFAULT_PROFILE["rfid"]["range"]["outbound_makloon"] = dict(_RANGE_MUAT)
 
 
 def err(status: int, code: str, message: str, retryable: bool = False, **details: Any) -> HTTPException:
@@ -115,14 +133,48 @@ async def device_warehouses(device: Dict[str, Any]) -> List[Dict[str, Any]]:
                                     {"_id": 0, "id": 1, "code": 1, "name": 1, "site_id": 1}).sort("code", 1).to_list(200)
 
 
-def profile_of(device: Dict[str, Any]) -> Dict[str, Any]:
-    out = copy.deepcopy(DEFAULT_PROFILE)
-    for k, v in (device.get("handheld_profile") or {}).items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k].update(v)
+def _merge(base: Dict[str, Any], over: Dict[str, Any]) -> Dict[str, Any]:
+    """Gabung per kunci sampai ke dalam (DS-T20: penimpa `rfid.range.outbound_so.near` tidak menghapus preset lain)."""
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _merge(base[k], v)
         else:
-            out[k] = v
-    return out
+            base[k] = copy.deepcopy(v)
+    return base
+
+
+def profile_of(device: Dict[str, Any]) -> Dict[str, Any]:
+    return _merge(copy.deepcopy(DEFAULT_PROFILE), device.get("handheld_profile") or {})
+
+
+def _validate_range(rng: Any) -> None:
+    """DS-T20 — batas spec §14: dBm 5..30 (bilangan bulat), preset ∈ near/normal/far, `strong_rssi_dbm` bilangan bulat
+    −90..−30 (kosong = tanpa ambang). Baris jenis tugas baru wajib lengkap near/normal/far (alat tidak menerima baris setengah)."""
+    if not isinstance(rng, dict):
+        raise err(400, "PROFILE_INVALID", "rfid.range harus objek {jenis tugas: {near, normal, far, default_preset}}.")
+    lo, hi = PROFILE_LIMITS["power_dbm"]
+    for kind, row in rng.items():
+        where = f"rfid.range.{kind}"
+        if kind != "default" and kind not in KINDS:
+            raise err(400, "PROFILE_INVALID", f"{where}: jenis tugas tidak dikenal.")
+        if not isinstance(row, dict):
+            raise err(400, "PROFILE_INVALID", f"{where} harus objek {{near, normal, far, default_preset}}.")
+        unknown = set(row) - set(RANGE_PRESETS) - {"default_preset", "strong_rssi_dbm"}
+        if unknown:
+            raise err(400, "PROFILE_INVALID", f"{where}: preset/kunci tidak dikenal {sorted(unknown)} — preset hanya "
+                                              "near, normal, far.")
+        for p in RANGE_PRESETS:
+            if p in row and not (isinstance(row[p], int) and not isinstance(row[p], bool) and lo <= row[p] <= hi):
+                raise err(400, "PROFILE_INVALID", f"{where}.{p} harus bilangan bulat {lo}–{hi} dBm.")
+        if kind not in DEFAULT_PROFILE["rfid"]["range"] and not all(p in row for p in RANGE_PRESETS):
+            raise err(400, "PROFILE_INVALID", f"{where}: baris jenis tugas baru wajib berisi near, normal, far.")
+        if "default_preset" in row and row["default_preset"] not in RANGE_PRESETS:
+            raise err(400, "PROFILE_INVALID", f"{where}.default_preset harus near, normal, atau far.")
+        # DS-FR3 (T20-5/T22-1) — bilangan bulat: C5 membaca ambang dengan `optInt` (desimal terpotong diam-diam).
+        s = row.get("strong_rssi_dbm")
+        if s is not None and not (isinstance(s, int) and not isinstance(s, bool) and RSSI_LIMITS[0] <= s <= RSSI_LIMITS[1]):
+            raise err(400, "PROFILE_INVALID", f"{where}.strong_rssi_dbm harus bilangan bulat {RSSI_LIMITS[0]}…{RSSI_LIMITS[1]} dBm "
+                                              "(tanpa desimal).")
 
 
 def validate_profile(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -135,6 +187,8 @@ def validate_profile(raw: Dict[str, Any]) -> Dict[str, Any]:
     for k, (lo, hi) in PROFILE_LIMITS.items():
         if k in rf and rf[k] is not None and not (isinstance(rf[k], int) and lo <= rf[k] <= hi):
             raise err(400, "PROFILE_INVALID", f"rfid.{k} harus bilangan bulat {lo}–{hi}.")
+    if "range" in rf:
+        _validate_range(rf["range"])
     keys = (raw.get("trigger") or {}).get("keycodes")
     if keys is not None and (not isinstance(keys, list) or not all(isinstance(x, int) and 0 < x < 1000 for x in keys)):
         raise err(400, "PROFILE_INVALID", "trigger.keycodes harus daftar kode tombol (bilangan bulat).")
@@ -144,26 +198,33 @@ def validate_profile(raw: Dict[str, Any]) -> Dict[str, Any]:
     return raw
 
 
-async def touch_device(device: Dict[str, Any], app_version: str = "") -> None:
-    upd: Dict[str, Any] = {"status": "online", "last_heartbeat": now_iso()}
+async def touch_device(device: Dict[str, Any], app_version: str = "", profile_version: str = "") -> None:
+    now = now_iso()
+    upd: Dict[str, Any] = {"status": "online", "last_heartbeat": now}
     if app_version:
         upd["handheld_app_version"] = str(app_version)[:40]
+    if profile_version:
+        # RFID-C — versi profil yang terakhir DIKIRIM ke alat (`GET /device/config`: aplikasi mulai, sesudah login,
+        # layar pindai dibuka > 60 dtk). Bukti alat sudah menerima nilai Radio C5 terbaru; setelan lokal ber-PIN di
+        # alat tidak dilaporkan (audit-ux-reader H11).
+        upd["handheld_profile_seen"] = {"version": profile_version, "at": now}
     await db.rfid_devices.update_one({"id": device["id"], "enabled": {"$ne": False}}, {"$set": upd})
 
 
 async def device_config(device: Dict[str, Any], app_version: str = "") -> Dict[str, Any]:
-    await touch_device(device, app_version)
+    prof = profile_of(device)
+    version = digest(prof)[:16]
+    await touch_device(device, app_version, version)
     whs = await device_warehouses(device)
     home = next((w for w in whs if w["id"] == device.get("warehouse_id")), {})
     site = await db.warehouse_sites.find_one({"id": home.get("site_id")}, {"_id": 0, "id": 1, "name": 1}) if home.get("site_id") else None
-    prof = profile_of(device)
     return {"api_version": API_VERSION, "min_app_version": MIN_APP_VERSION, "server_time": now_iso(),
             "device": {"id": device["id"], "code": device.get("code"), "name": device.get("name"),
                        "warehouse_id": device.get("warehouse_id"), "warehouse_name": home.get("name"),
                        "site_id": home.get("site_id"), "site_name": (site or {}).get("name"),
                        "scope_level": device.get("handheld_scope_level") or "site",
                        "warehouses": [{"id": w["id"], "code": w.get("code"), "name": w.get("name")} for w in whs]},
-            "profile": prof, "profile_version": digest(prof)[:16],
+            "profile": prof, "profile_version": version,
             "kinds": [{"code": k, "label": v["label"], "hint": v["hint"], "complete": v["complete"]}
                       for k, v in sorted(KINDS.items(), key=lambda kv: kv[1]["order"])],
             "limits": {"max_reads_per_batch": 2000, "max_labels_per_batch": 500, "max_lines_per_batch": 50,
@@ -225,6 +286,97 @@ async def kind_context(request: Request, kind: str) -> HandheldCtx:
     return await context(request, spec["perm"])
 
 
+async def roll_info(ctx: HandheldCtx, roll_id: str) -> Dict[str, Any]:
+    """ADAPTASI P3 — layar Info roll C5: isi SAMA dengan popup ERP (`roll_timeline_service.roll_info`) + izin tombol
+    Ubah data / Cetak ulang label. Cakupan = PT pengguna ∩ gudang perangkat ∩ lokasi kerja (`ctx.warehouse_ids`); di luar
+    cakupan → 404 tanpa isi. Hanya membaca: tidak mencatat pindai (`roll_scans`/`rfid_reads`, `last_scan`) — pencarian
+    dari tag tetap lewat `/lookup`."""
+    from services import roll_timeline_service as rts
+    out = await rts.roll_info(roll_id, entity_ids=ctx.entity_ids, warehouse_ids=ctx.warehouse_ids)
+    if out is None:
+        raise err(404, "ROLL_NOT_FOUND", "Roll tidak ditemukan di PT dan gudang perangkat ini.")
+    return {**out, **await rts.izin_aksi(ctx.user)}
+
+
+async def _roll_in_scope(ctx: HandheldCtx, roll_id: str) -> Dict[str, Any]:
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "id": 1, "roll_no": 1, "owner_entity_id": 1,
+                                                               "warehouse_id": 1})
+    if not roll or roll.get("owner_entity_id") not in ctx.entity_ids or roll.get("warehouse_id") not in ctx.warehouse_ids:
+        raise err(404, "ROLL_NOT_FOUND", "Roll tidak ditemukan di PT dan gudang perangkat ini.")
+    return roll
+
+
+def _http_galat(e: Dict[str, Any], replay: bool) -> HTTPException:
+    """Hasil final `once()` yang ditolak → HTTP sama dengan ERP (409 ROLL_CHANGED membawa data roll terbaru)."""
+    lain = {k: v for k, v in e.items() if k not in ("code", "message", "http_status")}   # roll, number, applied, …
+    return HTTPException(status_code=int(e.get("http_status") or 409), detail={
+        "code": e.get("code") or "REJECTED", "message": e.get("message") or "", "retryable": False, "details": {},
+        **lain, "replay": replay})
+
+
+async def roll_correct(ctx: HandheldCtx, roll_id: str, body: Dict[str, Any], key: str) -> Dict[str, Any]:
+    """ADAPTASI P4 — Ubah data roll dari C5: `roll_correction_service.correct_roll` (sama dengan ERP), hanya online,
+    idempoten per `Idempotency-Key` (mekanisme `handheld_sync.once`: kirim ulang badan sama → hasil tersimpan)."""
+    from services import handheld_sync as sync
+    from services import roll_correction_service as rcor
+    await assert_operator(ctx, body.get("operator_session_id"), body.get("user_id"))
+    await _roll_in_scope(ctx, roll_id)
+    isi = {"roll_id": roll_id, "changes": body.get("changes") or {}, "reason": body.get("reason") or "",
+           "expected": body.get("expected") or {}}
+
+    async def run() -> Dict[str, Any]:
+        try:
+            return {"status": "applied", **await rcor.correct_roll(
+                roll_id, changes=isi["changes"], reason=isi["reason"], expected=isi["expected"], actor=ctx.user,
+                source=ctx.source)}
+        except HTTPException as exc:
+            d = exc.detail if isinstance(exc.detail, dict) else {}
+            if d.get("code") in sync.TRANSIENT:   # ROLL_BUSY (koreksi lain sedang berjalan): sementara, tidak disimpan
+                raise
+            # hanya hasil bisnis FINAL 4xx (ROLL_CHANGED + data terbaru, jejak koreksi sebagian) yang disimpan & diputar
+            # ulang; 5xx (galat sistem) dan kode sementara diteruskan → `once()` tidak menyimpannya (boleh diulang)
+            if "roll" in d and exc.status_code < 500:
+                return {"status": "conflict" if exc.status_code == 409 else "rejected", "items": [], "summary": {},
+                        "error": {**d, "http_status": exc.status_code}}
+            raise
+    out = await sync.once(ctx, "roll_correct", key, isi, run, meta={"roll_id": roll_id})
+    if out.get("status") in ("conflict", "rejected"):
+        raise _http_galat(out.get("error") or {}, bool(out.get("replay")))
+    return out
+
+
+async def roll_reprint(ctx: HandheldCtx, roll_id: str, note: str, key: str = "", *,
+                       operator_session_id: Optional[str] = None, user_id: Optional[str] = None) -> Dict[str, Any]:
+    """ADAPTASI P4 — Cetak ulang label dari C5 (`rfid_print_service.create_text_reprint_job`, printer RFID gudang roll),
+    alasan `data_changed` → `{job_id, job_number, printer_state, printer_warning}`. `Idempotency-Key` (opsional) mencegah
+    job ganda saat kirim ulang. KODE Task 8 (R-T8a) — roll ber-tag RFID hidup dicetak ulang lewat GANTI TAG (EPC baru
+    ditulis & diverifikasi, tag lama pensiun), bukan label teks di stok berchip; kontrak permintaan/jawaban C5 0.5.0-lab
+    tidak berubah (job baru = job `rfid_tag` source `retag`, tugas "Cek label cetak" di C5)."""
+    from dependencies import audit
+    from services import handheld_sync as sync
+    from services import rfid_print_plan as plan
+    from services import rfid_print_service as rps
+    # tinjauan akhir m4 — sesi operator milik perangkat + pengguna token ini (sama dengan Ubah data roll)
+    await assert_operator(ctx, operator_session_id, user_id)
+    await _roll_in_scope(ctx, roll_id)
+    catatan = (note or "").strip() or "Data roll dikoreksi — label lama tidak sesuai"
+
+    async def run() -> Dict[str, Any]:
+        job = await rps.create_text_reprint_job(roll_id, ctx.entity_ids, ctx.actor_name, "data_changed", catatan)
+        siap = await plan.printer_readiness(job.get("warehouse_id"), job.get("kind") or "rfid_tag")
+        await audit(ctx.actor_name, "rfid_tags_replaced", "rfid_print_job", job["id"],
+                    {**rps.retag_audit(job, job.get("replaced") or [], job.get("ditolak") or []), "channel": "c5_reprint",
+                     "roll_id": roll_id}, reason=catatan, source=ctx.source)
+        return {"status": "applied", "job_id": job["id"], "job_number": job.get("job_number"),
+                "printer_state": siap["state"], "printer_warning": siap["warning"]}
+    if not key:
+        return await run()
+    out = await sync.once(ctx, "roll_reprint", key, {"roll_id": roll_id, "note": catatan}, run, meta={"roll_id": roll_id})
+    if out.get("status") in ("conflict", "rejected"):
+        raise _http_galat(out.get("error") or {}, bool(out.get("replay")))
+    return out
+
+
 async def allowed_kinds(user: Dict[str, Any]) -> List[Dict[str, Any]]:
     from dependencies import has_permission
     out = []
@@ -277,4 +429,10 @@ async def me(ctx: HandheldCtx, op: Optional[Dict[str, Any]] = None) -> Dict[str,
             "device": {"id": ctx.device["id"], "code": ctx.device.get("code"), "name": ctx.device.get("name")},
             "warehouses": [{"id": w["id"], "code": w.get("code"), "name": w.get("name")} for w in ctx.warehouses],
             "location_restricted": ctx.user_warehouse_ids is not None, "entity_ids": ctx.entity_ids,
-            "kinds": await allowed_kinds(u)}
+            "kinds": await allowed_kinds(u), "features": await features(u)}
+
+
+async def features(user: Dict[str, Any]) -> Dict[str, bool]:
+    """C5-BKL — fitur C5 di luar jenis tugas (ubin Beranda): `manual_issue` = Barang Keluar Manual dari C5."""
+    from services import handheld_manual_issue as hmi
+    return {"manual_issue": await hmi.boleh(user)}

@@ -707,6 +707,11 @@ async def master_data_of(doc: Dict[str, Any]) -> Dict[str, Any]:
                        "lifecycle": spec.get("lifecycle"), "title": spec.get("title"),
                        "sku_hint": spec.get("sku_hint", ""), "template_id": spec.get("template_id", ""),
                        "target": spec.get("target") or {}, "base_unit": spec.get("base_unit", "")}
+        # KODE (Task 3) — cara SKU lahir saat ACC (otomatis dari induk berkode baru / wajib diketik / tanpa induk),
+        # dibaca dari spesifikasi tersimpan (salinan di sample tidak memuat SKU konsep).
+        out["kode_sku"] = await specs.kode_sku_acc(
+            await db.md_specs.find_one({"id": spec.get("id")}, {"_id": 0, "template_id": 1, "target_product_id": 1})
+            or spec)
     product_id = dec.get("product_id") or spec.get("product_id") or doc.get("product_id") or ""
     if product_id:
         prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1,

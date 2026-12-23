@@ -82,7 +82,7 @@ GROUPS: List[Dict[str, Any]] = [
     {"id": "penjualan", "label": "Penjualan & harga", "order": 1,
      "question": "Siapa boleh menurunkan harga, kapan pesanan boleh jalan, dan bagaimana komisi sales dihitung?",
      "sections": [_S("harga", "Harga & diskon"), _S("alur-pesanan", "Alur pesanan"), _S("komisi", "Komisi sales"), _S("komisi-pengali", "Komisi sales: pengali"),
-                  _S("saran-pos", "Saran produk di kasir (POS)")]},
+                  _S("saran-pos", "Saran produk di kasir (POS)"), _S("pelanggan", "Data pelanggan")]},
     {"id": "pembayaran-pelanggan", "label": "Pembayaran pelanggan", "order": 2,
      "question": "Kapan pelanggan harus bayar, dan apa akibatnya kalau telat atau bayarnya tidak pas?",
      "sections": [_S("syarat-bayar", "Syarat bayar, DP & cicilan"), _S("denda", "Denda telat bayar"),
@@ -193,6 +193,9 @@ _sisip_sub_kft7("pembelian", _S("umur-hutang", "Umur hutang & jatuh tempo"), ses
 # G5-D (MK-5) — rumus hasil makloon: urutan sumber susut & hasil, konversi berat ↔ panjang, jendela hasil nyata
 # (sub-judul "Makloon" sudah 13 kunci).
 _sisip_sub_kft7("pembelian", _S("makloon-hasil", "Makloon: susut & hasil"), sesudah="makloon")
+# GRG — toleransi kirim bahan ke mitra makloon (`makloon.toleransi_kirim_pct`; sub-judul "Makloon" sudah 14 kunci).
+# Ditaruh di sini, bukan di akhir berkas: `SECTION_IDS` di bawah dibentuk sekali saat impor dari `GROUPS`.
+_sisip_sub_kft7("pembelian", _S("makloon-kirim", "Makloon: kirim bahan"), sesudah="makloon-hasil")
 # G4-C (VB-2) — tagihan biaya vendor non-produk (`config_catalog_vendor_biaya.py`): sakelar per PT & lampiran wajib.
 _sisip_sub_kft7("pembelian", _S("tagihan-biaya", "Tagihan biaya (pemasok non-produk)"), sesudah="umur-hutang")
 # G5-B (E7) — uang muka pemasok: potong otomatis saat bayar tagihan (`config_catalog_uang_muka.py`).
@@ -206,7 +209,12 @@ _sisip_sub_kft7("pajak-pembukuan", _S("buku-pembantu", "Buku pembantu & pihak ju
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
+# RQC — retur QC dua tahap: pemeriksaan awal di HP sales, kiriman ke Rancamalang, ongkir (sub-judul `retur` sudah 12
+# kunci; batas 14).
+_sisip_sub_kft7("retur-koreksi", _S("retur-qc", "Retur: pemeriksaan & kiriman"), sesudah="retur")
 # ── akhir blok KF-T7 ──
+# BSK (Barang BS, spec §11) — nilai barang BS: makloon dinilai nol & persen nilai sesudah turun mutu (`config_catalog_bs.py`).
+_sisip_sub_kft7("stok", _S("bs", "Barang BS (sortir)"))
 GROUP_IDS = {g["id"] for g in GROUPS}
 SECTION_IDS: Dict[str, Dict[str, Dict[str, Any]]] = {g["id"]: {x["id"]: x for x in g["sections"]} for g in GROUPS}
 
@@ -1082,3 +1090,5 @@ import config_catalog_tugas  # noqa: E402,F401  (G4-E N5-1 — tugas manual & be
 import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan biaya vendor non-produk)
 import config_catalog_uang_muka  # noqa: E402,F401  (G5-B — uang muka pemasok: potong otomatis)
 import config_catalog_pihak  # noqa: E402,F401  (G6-D — ID pihak di baris jurnal & cek harian buku pembantu)
+import config_catalog_pelanggan  # noqa: E402,F401  (PLG-T4 — pelanggan kembar: HP & NPWP)
+import config_catalog_bs  # noqa: E402,F401  (BSK — nilai barang BS: makloon dinilai nol, nilai sesudah turun mutu)

@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { GitMerge } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
+import { money } from "./crmUtils";
 
 // P18 MASTER-05 / COMM-01 — gabung pelanggan DUPLIKAT ke pelanggan ini (admin; izin customer.delete).
+// PLG-T12 — pratinjau: titipan yang ikut pindah, bentrok (milik target dipakai), hambatan (`hambatan`, gabung ditolak).
 export default function CustomerMergeSection({ customer, onDone, onError }) {
   const [opts, setOpts] = useState([]);
   const [src, setSrc] = useState("");
@@ -47,7 +49,20 @@ export default function CustomerMergeSection({ customer, onDone, onError }) {
           <div className="text-[12px]" data-testid="customer-merge-preview">
             <b>{preview.total}</b> dokumen akan dipindah
             {Object.entries(preview.references || {}).map(([k, v]) => <span key={k} className="pill pill-muted ml-1">{k}: {v}</span>)}
-            {!preview.can_merge && <div className="text-red-700 mt-1" data-testid="customer-merge-conflict">Harga khusus bentrok: {preview.price_conflicts.join(", ")}</div>}
+            {Object.keys(preview.titipan || {}).length > 0 && (
+              <div className="mt-1" data-testid="customer-merge-titipan">
+                Titipan pelanggan ikut pindah: {money(Object.values(preview.titipan).reduce((a, v) => a + Number(v || 0), 0))}
+              </div>
+            )}
+            {(preview.bentrok || []).map((b) => (
+              <div key={`${b.koleksi}:${b.kunci}`} className="text-amber-700 mt-1" data-testid="customer-merge-bentrok">{b.pesan}</div>
+            ))}
+            {!preview.can_merge && (
+              <div className="text-red-700 mt-1" data-testid="customer-merge-conflict">
+                {(preview.hambatan?.length ? preview.hambatan : [`Harga khusus bentrok: ${(preview.price_conflicts || []).join(", ")}`])
+                  .map((m) => <div key={m}>{m}</div>)}
+              </div>
+            )}
           </div>
         )}
         {preview?.can_merge && (

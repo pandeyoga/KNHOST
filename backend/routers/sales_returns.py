@@ -24,6 +24,7 @@ from services import return_journey_service as journey        # L08 LN-081
 from services import line_scope                # FASE L — pagar & penyaring lini produk
 from services import return_state as st
 from services import return_operator_view as opv   # F-11-layar — Gudang/QC membuka retur tanpa uang
+from services import return_qc2_flow as qflow   # RQC — retur qc2 menolak langkah alur lama (spec §11 M3)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope, parse_sort
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,9 @@ async def list_returns(
     q: Dict = {}
     if status:      # pola UI 16 Nov — kartu angka = saringan cepat kelompok status ("a,b,c")
         q["status"] = {"$in": [x for x in status.split(",") if x]} if "," in status else status
-    if operator:    q["status"]      = opv.list_status(status or "")   # F-11-layar — tahap terima/QC saja
+    if operator:    # F-11-layar — tahap terima/QC saja · RQC-T10: retur qc2 menurut tahap barang
+        q.pop("status", None)
+        q.update(opv.list_filter(status or ""))
     if order_id:    q["order_id"]    = order_id
     if return_type: q["return_type"] = return_type
     q = resolve_list_scope("sales_returns", q, ctx, entity_id)
@@ -112,7 +115,7 @@ async def sales_return_status_counts(request: Request,
     # supaya kartu total tidak berbeda dari isi daftar tanpa label cakupan.
     base: Dict[str, Any] = {"return_type": return_type} if return_type else {}
     if operator:
-        base["status"] = opv.list_status("")   # F-11-layar — sama dengan daftar operator
+        base.update(opv.list_filter(""))   # F-11-layar — sama dengan daftar operator (RQC-T10: + qc2 per tahap barang)
     base = resolve_list_scope("sales_returns", base, ctx, entity_id)
     base = line_scope.narrow(base, user, line, field=line_scope.LINES_FIELD)
     base = await _own_returns(base, user, mine)
@@ -339,6 +342,8 @@ async def submit_return(return_id: str, request: Request) -> Dict[str, Any]:
     if doc["status"] != "draft":
         raise HTTPException(status_code=400, detail="Hanya draft yang bisa disubmit")
     await _need_evidence(doc, "submit")
+    from services.return_qc2_flow import gerbang_ajukan   # RQC — retur qc2: pemeriksaan awal lengkap dulu
+    await gerbang_ajukan(doc)
     # FIX-6 — CAS draft → pending_approval + jejak status_history (tabel `return_state`).
     from services import sales_return_transition as _srt
     _who = user.get("name", user.get("email", ""))
@@ -398,6 +403,9 @@ async def approve_return(
                     {"rolls": [d.dict() for d in payload.roll_decisions]})
         if existing.get("status") == st.REJECTED:   # semua roll ditolak → tidak ada yang disetujui
             return existing
+    from services.return_qc2_approval import before_approve   # RQC — tanda & perkiraan qc2 (retur lama: tetap)
+    existing = await before_approve(existing, ack_flags=payload.ack_flags, ack_note=payload.ack_note,
+                                    roll_qty_overrides=payload.roll_qty_overrides, actor=user)
     try:
         doc = await return_service.approve_return(
             return_id=return_id,
@@ -468,6 +476,7 @@ async def start_inspection(return_id: str, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
     try:
         doc = await return_service.start_inspection(return_id, user.get("name", user.get("email", "")))
     except ValueError as e:
@@ -487,6 +496,7 @@ async def complete_inspection(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
     await _need_evidence(existing, "inspect")
     try:   # F-12 — gerbang penerimaan barang dijaga di service (mulai & selesai QC)
         doc = await return_service.complete_inspection(
@@ -522,6 +532,7 @@ async def put_return_shipment(return_id: str, payload: ReturnShipmentIn, request
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_KIRIM)   # RQC
     try:
         doc = await return_service.record_return_shipment(return_id, payload.dict(), user.get("name", user.get("email", "")))
     except ValueError as e:
@@ -546,6 +557,7 @@ async def mark_return_milestone(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_KIRIM)   # RQC
     try:
         doc = await return_service.mark_milestone(
             return_id, payload.milestone, user.get("name", user.get("email", "")),
@@ -629,6 +641,7 @@ async def settle_return(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_UANG)   # RQC
     await _need_evidence(existing, "settle")
     # L08 LN-081-T02 — keputusan final (refund/kompensasi) hanya sesudah QC; percobaan yang
     # ditolak tetap terekam (siapa, izin apa, bukti keputusan apa).
@@ -740,6 +753,10 @@ class RollBackShipmentIn(BaseModel):
     roll_ids: List[str] = []
 
 
+#: RQC-FIX 6a — field biaya per roll di rencana penyelesaian (HPP, biaya satuan nota kredit qc2)
+ROLL_COST_KEYS = ("cogs", "unit_cost", "base_unit_cost")
+
+
 def _hide_cost(out: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
     if (user.get("role") or "") in COST_SAFE_ROLES:   # S-10 — HPP hanya untuk pemegang `costing.view` (PR-T2)
         return out
@@ -748,8 +765,22 @@ def _hide_cost(out: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
     out.pop("cogs_amount", None)
     for key in ("rolls", "lines"):
         out[key] = [{k: v for k, v in r.items() if k != "cogs"} for r in out.get(key) or []]
+    for k in ("cogs_stock", "cogs_transit"):   # RQC-T4 — pembagian HPP & biaya nota per roll retur qc2
+        out.pop(k, None)
+    out["rolls"] = [{k: v for k, v in r.items() if k not in ("unit_cost", "base_unit_cost")} for r in out["rolls"]]
     out["cost_hidden"] = True
     return out
+
+
+async def _izin_uang(request: Request, return_id: str) -> Dict[str, Any]:
+    """RQC-T4 — gerbang pertama penyelesaian per roll: salah satu izin (`approve` retur lama, `post` retur qc2). Ditolak →
+    kalimat & header izin alur retur itu (retur lama: persis seperti sebelum RQC; spec §11 M6)."""
+    try:
+        return await require_any_permission(request, qflow.IZIN_UANG)
+    except HTTPException as e:
+        if e.status_code != 403:
+            raise
+        raise qflow.tolak_izin_uang(await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "flow": 1}))
 
 
 async def _roll_ret(return_id: str, request: Request) -> Dict[str, Any]:
@@ -763,24 +794,32 @@ async def _roll_ret(return_id: str, request: Request) -> Dict[str, Any]:
 @router.get("/sales-returns/{return_id}/roll-settlement")
 async def roll_settlement_state(return_id: str, request: Request) -> Dict[str, Any]:
     """Roll klaim + outcome yang sah saat ini + riwayat penyelesaian per roll."""
-    await require_permission(request, "sales_return", "view")
+    user = await require_permission(request, "sales_return", "view")
     from services import return_roll_settlement_service as rrs
     ret = await _roll_ret(return_id, request)
+    # RQC-FIX 6a (S-10) — HPP per roll (`cogs`, biaya satuan nota qc2) hanya untuk pemegang `costing.view`
+    biaya = (user.get("role") or "") in COST_SAFE_ROLES
     events = [{k: e.get(k) for k in ("id", "seq", "status", "at", "by", "decision_note", "payout",
                                      "credit_note_id", "credit_note_number")}
-              | {"rolls": (e.get("plan") or {}).get("rolls", []), "gross_amount": (e.get("plan") or {}).get("gross_amount", 0),
+              | {"rolls": [r if biaya else {k: v for k, v in r.items() if k not in ROLL_COST_KEYS}
+                           for r in (e.get("plan") or {}).get("rolls", [])],
+                 "gross_amount": (e.get("plan") or {}).get("gross_amount", 0),
                  "split": (e.get("plan") or {}).get("split", [])}
               for e in ret.get("settlements") or []]
-    return {"mode": rrs.is_roll_mode(ret), "status": ret.get("status"), "rows": await rrs.roll_rows(ret),
-            "settlements": events, "exchange_pending": bool(ret.get("exchange_pending")),
-            "outcomes": [{"value": k, "label": v["label"]} for k, v in rrs.OUTCOMES.items()]}
+    out = {"mode": rrs.is_roll_mode(ret), "status": ret.get("status"), "rows": await rrs.roll_rows(ret),
+           "settlements": events, "exchange_pending": bool(ret.get("exchange_pending")),
+           "outcomes": [{"value": k, "label": v["label"]} for k, v in rrs.OUTCOMES.items()]}
+    if not biaya:
+        out["cost_hidden"] = True
+    return out
 
 
 @router.post("/sales-returns/{return_id}/roll-settlement/preview")
 async def roll_settlement_preview(return_id: str, payload: RollSettleIn, request: Request) -> Dict[str, Any]:
-    user = await require_permission(request, "sales_return", "approve")
+    user = await _izin_uang(request, return_id)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     ret = await _roll_ret(return_id, request)
+    await qflow.wajib_izin_uang(ret, user)   # RQC-T4
     try:
         out = await rrs.plan_event(ret, [d.dict() for d in payload.rolls], (payload.payout or "").strip(),
                                    payload.refund_account_code)
@@ -797,17 +836,19 @@ async def roll_settlement_preview(return_id: str, payload: RollSettleIn, request
 
 @router.post("/sales-returns/{return_id}/roll-settlement")
 async def roll_settlement_execute(return_id: str, payload: RollSettleIn, request: Request) -> Dict[str, Any]:
-    user = await require_permission(request, "sales_return", "approve")
+    user = await _izin_uang(request, return_id)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     from services import return_exception_service as rex
     ret = await _roll_ret(return_id, request)
+    await qflow.wajib_izin_uang(ret, user)   # RQC-T4
     await _need_evidence(ret, "settle")
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum penyelesaian per roll dicatat.
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(ret.get("entity_id") or "", None, jenis="nota kredit retur")
     try:
         await rex.assert_settle_allowed(ret, st.OUTCOME_REFUND)
-        cond = rex.condition_decision(ret, payload.decision_note, user)
+        cond = (qflow.kondisi_dari_ack(ret) if qflow.is_qc2(ret)   # RQC-T4 — qc2: kondisi sudah diputus saat ACC
+                else rex.condition_decision(ret, payload.decision_note, user))
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
     try:
@@ -828,9 +869,10 @@ async def roll_settlement_execute(return_id: str, payload: RollSettleIn, request
 
 @router.post("/sales-returns/{return_id}/roll-settlement/{settlement_id}/complete")
 async def roll_settlement_complete(return_id: str, settlement_id: str, request: Request) -> Dict[str, Any]:
-    user = await require_permission(request, "sales_return", "approve")
+    user = await _izin_uang(request, return_id)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     _r = await _roll_ret(return_id, request)
+    await qflow.wajib_izin_uang(_r, user)   # RQC-T4
     from services.book_date import periksa_periode_dokumen_409   # PK-37 (K-03) — melengkapi = jurnal yang tertunda
     await periksa_periode_dokumen_409(_r.get("entity_id") or "", None, jenis="nota kredit retur")
     try:
@@ -847,6 +889,9 @@ async def roll_settlement_back_shipment(return_id: str, payload: RollBackShipmen
     user = await require_any_permission(request, [("sales_return", "update"), ("wms", "scan")])
     from services import return_roll_settlement_service as rrs
     ret = await _roll_ret(return_id, request)
+    # RQC-FIX I2 — retur qc2: roll Diskon yang dipegang KN kembali lewat pindai `returned` (penulis tunggal
+    # `roll_locations` + tahap barang), bukan surat jalan kedua.
+    qflow.tolak_jalur_lama(ret, qflow.PETUNJUK_KEMBALI)
     try:
         out = await rrs.back_shipment(ret, payload.roll_ids, user)
     except ValueError as e:
@@ -871,6 +916,7 @@ async def settle_preview(return_id: str, request: Request, payload: SalesReturnS
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     assert_entity_access(existing, "sales_returns", await entity_ctx(request))
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_UANG)   # RQC
     if existing.get("status") in st.TERMINAL_STATES:
         raise HTTPException(status_code=400, detail="Retur sudah selesai — angka resminya ada di Nota Kredit.")
     try:
@@ -909,9 +955,10 @@ async def reverse_return_settlement(
 ) -> Dict[str, Any]:
     """R5.4 — Batalkan/koreksi retur yang sudah settled: balik JE, hapus roll restock,
     void refund kas & entri store credit, void Credit Note; retur → cancelled (append-only)."""
-    user = await require_permission(request, "sales_return", "approve")
+    user = await _izin_uang(request, return_id)   # RQC-T5 — qc2: koreksi Finance = `post` · alur lama: `approve`
     ctx = await entity_ctx(request)
     existing = await db.sales_returns.find_one({"id": return_id})
+    await qflow.wajib_izin_uang(existing or {}, user)   # RQC-T5 — lama / tidak ada: `approve` + teks 403 lama
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
@@ -988,6 +1035,7 @@ async def release_quarantine(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_NASIB)   # RQC
     try:
         doc = await return_service.release_quarantine(
             return_id, user.get("name", user.get("email", "")),
@@ -1072,6 +1120,9 @@ async def create_purchase_return_from_sales_return(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     assert_entity_access(existing, "sales_returns", ctx)
+    # RQC-FIX Minor 3 — retur qc2: barang ke pemasok hanya lewat nasib QC → Klaim Pemasok (meneruskan klaim memanggil
+    # layanan yang sama langsung). Pintu lama ini dulu meloloskan roll bernilai sebelum QC/nasib → nasib & pembalikan buntu.
+    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_KLAIM)
     from services import purchase_return_service as pr_svc
     if payload.warehouse_id:   # E4.1 — roll cacat keluar dari gudang yang sah
         from services import warehouse_scope_service as whscope
@@ -1138,6 +1189,8 @@ async def cancel_draft_return(return_id: str, request: Request) -> Dict[str, Any
                                 set_fields={"cancelled_at": now, "cancelled_by": _who})
     if not res:
         raise HTTPException(status_code=400, detail="Hanya retur berstatus draf yang bisa dibuang.")
+    if qflow.is_qc2(res):   # RQC-T3 — draf dibuang: tahap barang ditulis ulang (penulis tunggal)
+        await qflow.refresh_goods_stage(return_id)
     await audit(user.get("name", ""), "sales_return_draft_cancelled", "sales_return", return_id, {})
     return await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
 

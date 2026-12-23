@@ -105,7 +105,9 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     # UAT 24 Okt (P14/P8) — pemilih pelanggan POS & HP: sales hanya pelanggannya (+ walk-in PT), sama dengan
     # CRM; dulu semua pelanggan PT dan terpotong di 100.
     from services.customer_service import scope_query as _cust_scope
-    customers_raw = (await db.customers.find(_cust_scope(actor, scope), {"_id": 0}).sort("name", 1).to_list(1000)
+    # PLG-T11 — pemilih hanya toko yang boleh dipakai: bukan nonaktif/digabung (sama dengan `?for_order=true`).
+    customers_raw = (await db.customers.find(_cust_scope(actor, {**scope, "status": {"$nin": ["inactive", "merged"]}}),
+                                             {"_id": 0}).sort("name", 1).to_list(1000)
                      if may["customer"] else [])
     from core_utils import strip_cost_fields as _strip_cost
     products = _strip_cost([safe_doc(p) for p in products_raw if p], actor.get("role"))

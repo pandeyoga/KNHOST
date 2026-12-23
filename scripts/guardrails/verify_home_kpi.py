@@ -180,6 +180,14 @@ EXPECT = {
     "sales_return_exception": ("sales_returns", {"exceptions.status": "pending",
                                                  "status": {"$nin": ["pending_approval", "rejected",
                                                                      "cancelled"]}}),
+    # PLB-T6 — kasus toko tanpa belanja menunggu keputusan manajer.
+    "customer_dormancy": ("customer_dormancy_cases", {"status": "terbuka"}),
+    # PLB-T8 — permintaan pegang toko lepas menunggu keputusan Admin Sales.
+    "customer_claim": ("customer_claim_requests", {"status": "diajukan"}),
+    # PLB-T9 — verifikasi toko menunggu keputusan Admin Sales.
+    "customer_verification": ("customers", {"verification.status": "menunggu"}),
+    # BSK-T10 — pengajuan penghapusan barang BS menunggu persetujuan.
+    "bs_hapus": ("bs_penghapusan", {"status": "menunggu"}),
 }
 
 

@@ -1,5 +1,50 @@
 # SESSION HANDOFF — Kain Nusantara (KN10)
 
+## ▶ MULAI DI SINI — 2026-12-17 — Retur QC dua tahap (cabang `worktree-agent-a81b8354cd2254eb9`, belum digabung/di-push/produksi)
+> Retur baru: pemeriksaan awal sales di HP → putusan berizin → Finance memproses uang sebelum QC (`sales_return.post`) → pemegang barang &
+> tanda terima → kiriman ke Rancamalang `KRT-` → QC lewat SPK QC retur → nasib barang → draf klaim pemasok `KRP-`. Barang bernilai sejak nota
+> kredit (akun 1-1320 Persediaan Retur Dalam Perjalanan). **Sakelar `returns.alur_dua_tahap` bawaan mati** — menyalakannya adalah langkah rilis.
+> Hasil/angka/LANGKAH RILIS WAJIB/keputusan pemilik/yang ditunda: `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md`. Rincian: catatan 17 Des di `SESSION_HANDOFF.md` root.
+
+## ▶ MULAI DI SINI — 2026-12-17 — Greige keluar per yard (GRG) (worktree, belum di-merge/push/produksi)
+> Toleransi kirim bahan makloon per PT (bawaan 3 %, di luar batas butuh persetujuan Admin/Manajer/Finance — juga jalur "Issue ke Makloon" lama),
+> saran roll utuh, daftar kirim `makloon_issue_plans`, cek muat C5 `outbound_makloon` (APK 0.3.0-lab; APK lama tidak melihatnya). Cabang
+> `worktree-agent-a164b18bd27aa68d3` di atas `99eaa924`, commit `[GRG-T1…T8]`. Hasil/angka/langkah pemilik (uji C5 fisik + layar di peramban)/yang ditunda:
+> `docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`. Rincian: catatan 17 Des di `SESSION_HANDOFF.md` root.
+
+## ▶ MULAI DI SINI — 2026-12-13 — Pelanggan = toko jelas, Tahap 2 (di `main`, belum di-push/produksi)
+> Fitur klien T1–T5 selesai di kode: pemilih toko di server, toko tanpa belanja (pengaturan per PT, tugas harian, keputusan manajer), pindah sales/PT dari layar,
+> permintaan pegang toko lepas, verifikasi toko foto + lokasi (`customer.verify`), tab Pergerakan Pelanggan. Semua pengaturan baru bawaan mati / "Hanya laporan".
+> Hasil/angka/langkah pemilik/yang ditunda: `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2-hasil.md`. Rincian: catatan 13 Des di `SESSION_HANDOFF.md` root.
+
+## ▶ MULAI DI SINI — 2026-12-12 — Pelanggan = toko jelas, Tahap 1 (di `main`, belum di-push/produksi)
+> Fondasi skema pelanggan/toko selesai di kode: nama toko ≠ PIC, satu pintu tulis + satu pintu kepemilikan bertanggal (`customer_owner_history`),
+> alamat per alamat, satu definisi belanja, atribusi sales bertanggal (angka lama tetap milik sales saat itu), pesanan hanya di PT pengelola oleh
+> pemegang (`TOKO_SALES_LAIN`/`BUKAN_PT_PENGELOLA`), gabung menyeluruh. Hasil/angka/langkah pemilik:
+> `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1-hasil.md`. Sesudah perbaikan 13 Des: gate terarah 0 pelanggaran baru, fixture env A mengikuti aturan pemegang, toko lepas = `TOKO_LEPAS`. Merah diketahui: `test_k01` (aging per sales ≠ porsi atribusi, KP-6, gelombang akhir) dan `iter275` AlurB (stok dev). Pemilik: jalankan `scripts/pelanggan_rapikan.py --cek` → `--terapkan` di produksi atas izin, sebelum pindah sales massal.
+> Rincian: catatan 12 Des di `SESSION_HANDOFF.md` root.
+
+## ▶ MULAI DI SINI — 2026-12-10 — Kesiapan U300 0.5.1-lab + revisi radio C5 (di `main`, belum di-push/produksi)
+> **U300:** uji meja K-RFID-03 dibuat aman/benar, agent bisa ke ERP lokal lewat HTTP (APK debug saja), ERP memvalidasi
+> profil `kn-u300-v1` setara agent, skrip lab `rfid_data_uji.py` (`sj --epc`, `profil-lab`, `reset`). Runbook pemilik:
+> `docs/rfid/LAB_U300_LOKAL.md`; rencana `docs/superpowers/plans/2026-12-10-kesiapan-u300.md`. Belum dijalankan di U300
+> fisik (menunggu kabel LAN / hotspot laptop). **C5:** revisi radio K-RFID-12/13/14 selesai (APK `0.2.0-lab`), uji A–C
+> dengan pemilik belum. Printer CP30EN menunggu label RFID + LAN. Rincian: catatan 10 Des di `SESSION_HANDOFF.md` root.
+
+## ▶ MULAI DI SINI — 2026-12-09 — Data seketika tahap 1a (di `main`, belum di-push/produksi)
+> **9 Des 2026 — Data seketika tahap 1a selesai di kode**: sinyal "data berubah" tanpa isi lewat SSE `GET /api/live`
+> (web) dan `GET /api/handheld/live` (C5 `0.2.0-lab`); lonceng + layar gudang web & HP + handheld memuat ulang sendiri
+> tanpa refresh. Sakelar mati `KN_LIVE=0` (restart kontainer); status `GET /api/live/status` (`settings.view`).
+> Rancangan `docs/superpowers/specs/2026-12-08-data-seketika-design.md`, rencana `…/plans/2026-12-08-data-seketika.md`,
+> bukti `…-bukti.md`, 23 putusan + yang ditunda ke 1b `…-putusan.md`. Sapuan rute baru wajib melewati jalur persis
+> `/api/live` & `/api/handheld/live`. **Perluasan 9 Des:** semua alur RFID (gerbang, printer, tag, perangkat, antrean
+> periksa, C5 Tulis Tag/Pendaftaran) ikut seketika lewat sinyal per kejadian, tanpa mengubah logika gerbang (spec §13,
+> Task 16–19, bukti §8). **Sisa:** uji alat C5 bersama pemilik (Task 13 langkah 3) lalu
+> `seed_cekmuat_uji.py clean`; produksi = STOP & ASK (tepi nginx `proxy_buffering off`, HTTP/2, pantau status sehari).
+> Lengkapnya: catatan teratas `SESSION_HANDOFF.md` di akar repo.
+
+## 2026-11-28 — Kas & Bank bagian 3 & 4 (F1 + Kas & Bank 1–2 di `main`)
+
 > **30 Nov 2026 — Program induk G2–G6 tergabung; G6 DIJEDA pemilik di tengah gelombang perbaikan tinjauan akhir.**
 > `main` dimajukan ke `a4061bc` (G2–G6, sudah ditinjau per tugas + tinjauan akhir 0 Critical) untuk deploy. Cabang sesi
 > `claude/nifty-carson-jjx3c8` = `a4061bc` + perbaikan tinjauan akhir G6 sebagian (BELUM ditinjau ulang) + dokumen hasil.

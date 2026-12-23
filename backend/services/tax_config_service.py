@@ -257,8 +257,8 @@ def periksa_profil_pajak(profil: Any, *, kode_diizinkan: List[str]) -> Tuple[Dic
 
 
 def _alamat_utama(customer: Dict[str, Any]) -> str:
-    addrs = customer.get("addresses") or []
-    a = next((x for x in addrs if x.get("is_primary")), addrs[0] if addrs else {})
+    from services.customer_identity import alamat_utama   # PLG-T3 — satu pembaca alamat utama
+    a = alamat_utama(customer) or {}
     return f"{a.get('address', '')}, {a.get('city', '')}".strip(", ")
 
 

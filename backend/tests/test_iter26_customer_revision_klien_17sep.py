@@ -1,5 +1,8 @@
 """Iter 26 — REVISI KLIEN 17 Sep: validasi POST /api/customers (PIC toko wajib, alamat toko wajib,
-role sales auto-assign, non-sales wajib memilih sales)."""
+role sales auto-assign, non-sales wajib memilih sales).
+
+PLG-T4 (perilaku SENGAJA diubah) — sales pembuat yang mengirim pemegang lain kini 400 `PEMBUAT_PEMEGANG` (dulu diabaikan
+diam-diam); HP yang sama dengan pelanggan lain = peringatan kembar, jadi isian uji membawa `alasan_kembar`."""
 import os
 import pytest
 import requests
@@ -48,6 +51,7 @@ def _cleanup():
     yield
     if _created_ids:
         _db.customers.delete_many({"id": {"$in": _created_ids}})
+        _db.customer_owner_history.delete_many({"customer_id": {"$in": _created_ids}})   # PLG-T4 — baris "buat"
     # also purge any TEST_ prefix leftovers
     _db.customers.delete_many({"name": {"$regex": "^TEST_", "$options": "i"}})
 
@@ -67,6 +71,7 @@ def _base_payload(name_suffix, **over):
         "city_code": "32.73",
         "district": "Sumur Bandung", "district_code": "32.73.19",
         "postal_code": "40111",
+        "alasan_kembar": "uji otomatis iter26",   # PLG-T4 — HP uji sama antar-kasus (peringatan kembar)
     }
     b.update(over)
     return b
@@ -117,14 +122,17 @@ class TestAdminValidations:
 
 
 class TestSalesAutoAssign:
-    def test_f_sales_ignores_fake_assigned(self, sales_token, sales_me):
+    def test_f_sales_fake_assigned_ditolak(self, sales_token, sales_me):
+        # PLG-T4 — dulu pemegang lain diabaikan diam-diam (200, pemegang = sales); kini 400 PEMBUAT_PEMEGANG.
         p = _base_payload("sales_fake", assigned_sales_id="user_sales_99")
         r = requests.post(f"{BASE_URL}/api/customers", headers=_headers(sales_token), json=p, timeout=15)
+        assert r.status_code == 400, r.text
+        assert r.json()["detail"]["code"] == "PEMBUAT_PEMEGANG"
+        p = _base_payload("sales_self", assigned_sales_id=sales_me["id"])
+        r = requests.post(f"{BASE_URL}/api/customers", headers=_headers(sales_token), json=p, timeout=15)
         assert r.status_code == 200, r.text
-        data = r.json()
-        assert data.get("assigned_sales_id") == sales_me["id"], f"expected {sales_me['id']} got {data.get('assigned_sales_id')}"
-        assert data.get("assigned_sales_id") != "user_sales_99"
-        _created_ids.append(data["id"])
+        assert r.json().get("assigned_sales_id") == sales_me["id"]
+        _created_ids.append(r.json()["id"])
 
     def test_g_sales_without_assigned_ok(self, sales_token, sales_me):
         p = _base_payload("sales_noassign")

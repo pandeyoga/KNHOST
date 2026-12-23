@@ -2,6 +2,8 @@
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <!-- Getar singkat tiap roll terbaca (isyarat di gudang bising). -->
+  <uses-permission android:name="android.permission.VIBRATE"/>
   <!-- Kamera hanya lewat intent (aplikasi kamera bawaan); tidak meminta izin CAMERA. -->
   <queries>
     <intent><action android:name="android.media.action.IMAGE_CAPTURE"/></intent>
@@ -20,6 +22,11 @@
     <activity android:name=".RegistrationActivity" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="stateHidden"/>
     <activity android:name=".TagWriteActivity" android:exported="false" android:screenOrientation="portrait"/>
     <activity android:name=".LocateActivity" android:exported="false" android:screenOrientation="portrait"/>
+    <!-- ADAPTASI P3/P4 (0.5.0-lab): Info roll + Ubah data roll (hanya online). -->
+    <activity android:name=".RollInfoActivity" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="stateHidden"/>
+    <activity android:name=".RollEditActivity" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="stateHidden|adjustResize"/>
+    <!-- C5-BKL (0.5.2-lab): Barang Keluar — roll utuh, hanya online, tanpa cetak. -->
+    <activity android:name=".ManualIssueActivity" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="stateHidden|adjustResize"/>
     <activity android:name=".OutboxActivity" android:exported="false" android:screenOrientation="portrait"/>
     <activity android:name=".DiagnosticsActivity" android:exported="false" android:screenOrientation="portrait"/>
     <provider android:name=".PhotoProvider" android:authorities="${applicationId}.photos" android:exported="false" android:grantUriPermissions="true"/>

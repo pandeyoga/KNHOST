@@ -16,6 +16,7 @@ import { STAGE_META } from "../approvals/myApprovalsParts";   // R5 — lencana 
 import { resolveDeepLinkTarget } from "../../config/navigationConfig";
 import { NoBreakNumbers, decisionTarget, linkView, stageText } from "./notifText";
 import { notifDocTarget } from "../notifications/notifDocTarget";
+import { useLive } from "../../hooks/useLive";   // DS-T9 — antrean lintas tahap seketika
 
 /**
  * Fase 3 · P7 (D-06 HP) — antrean lintas tahap (`/approvals/my-queue`: ACC desain, ACC sample, PR, PO custom, klaim
@@ -34,18 +35,20 @@ export const dedupQueue = (items, specials) => {
 export const decidableQueue = (items, specials) => dedupQueue(items, specials).filter((it) => it.can_decide !== false);
 const stageBadge = (it) => STAGE_META[it.stage]?.label || it.stage_label || (it.stage ? stageText(it.stage) : "menunggu");
 
-/** Satu pengambil `/approvals/my-queue` untuk tab Persetujuan (daftar) DAN lencananya; `reload` = "Coba lagi". */
+/** Satu pengambil `/approvals/my-queue` untuk tab Persetujuan (daftar) DAN lencananya; `reload` = "Coba lagi".
+ *  DS-T9 — ikut sinyal `approvals`: muat ulang sudah diam (data lama tetap tampil; galat hanya bila belum ada data). */
 function useCrossStageQueue(enabled) {
   const [state, setState] = useState({ data: null, err: "" });
   const reload = useCallback(() => {
-    if (!enabled) return;
-    setState((s) => ({ ...s, err: "" }));
-    axios.get(`${API}/approvals/my-queue`).then((r) => setState({ data: r.data, err: "" }))
+    if (!enabled) return undefined;
+    setState((s) => (s.err ? { ...s, err: "" } : s));
+    return axios.get(`${API}/approvals/my-queue`).then((r) => setState({ data: r.data, err: "" }))
       // G5-08 — galat memakai kalimat Indonesia (dulu "Permission ditolak: approval.view" mentah).
       .catch((e) => setState((s) => ({ ...s, err: isForbiddenError(e) ? "Anda tidak punya akses ke antrean persetujuan."
         : apiErrorText(e, "Antrean tidak bisa dimuat.") })));
   }, [enabled]);
   useEffect(() => { reload(); }, [reload]);
+  useLive(["approvals"], () => reload(), { enabled });
   return { ...state, reload };
 }
 export const queueFullTarget = (it, role) => (canSeeMatrix(role)

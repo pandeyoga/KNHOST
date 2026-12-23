@@ -88,6 +88,8 @@ CANONICAL_COLLECTIONS = {
     "customer_credit_profiles", "credit_profile_requests",
     # ── CR-T2 (blueprint) — saldo piutang tersimpan per pelanggan per PT (turunan; jadwal tagihan = `payment_plans`) ──
     "customer_balances",
+    # ── PLG-T2 — riwayat pemilik toko bertanggal (ditulis hanya pintu `customer_ownership`) ──
+    "customer_owner_history",
     # ── CR-T3 (blueprint) — pesanan yang ditolak gerbang kredit saat dibuat (`cgr_`) ──
     "credit_gate_rejections",
     # ── PK-39 (blueprint) — riwayat pagu anggaran (buat · ubah · hapus; sebelum/sesudah, alasan) ──
@@ -131,6 +133,7 @@ CANONICAL_COLLECTIONS = {
     "tax_pph_records",
     "tax_period_locks",     # PK-40 — masa pajak ditandai dilaporkan (terkunci) per PT
     "roll_label_prints",    # LN-042-T03 — histori cetak label roll
+    "roll_corrections",     # ADAPTASI P4 — dokumen Ubah data roll (sebelum → sesudah, KOR-…, status jurnal)
     "mkt_campaign_costs",   # COMM-04 — realisasi biaya kampanye (jurnal Beban Pemasaran)
     # ── Fase 6.1 P1 (RFQ / Quotation → sourcing) ──
     "rfqs",
@@ -146,6 +149,7 @@ CANONICAL_COLLECTIONS = {
     # ── M3 (Transaksi Makloon / Subkontrak — SCOPED) ──
     "makloon_orders",
     "makloon_yield_rules",   # G5-D — Aturan Hasil makloon bertanggal (susut/sisa/hasil per tahap × artikel × mitra)
+    "makloon_issue_plans",   # GRG — daftar kirim bahan makloon (satu aktif per langkah SPK, `uq_mip_active`)
     # ── FASE D/E (Kontrak Mitra Makloon & Supplier — SCOPED) ──
     "supplier_contracts",
     # ── FASE E (Barang Supplier / katalog versi supplier — SCOPED) ──
@@ -186,6 +190,26 @@ CANONICAL_COLLECTIONS = {
     # ── KM-T4 — tagihan insentif antar-PT menjurnal lewat pembantu jurnal kembar (jenis registri
     #    `interco_incentive_charge`) ──
     "interco_charges",
+    # ── BSK (Barang BS, spec §6.4) — penurunan nilai roll BS (jenis registri posting `bs_penurunan_nilai`); di dalam
+    #    literal karena `verify_posting_coverage` membaca himpunan ini secara statik ──
+    "bs_penurunan_nilai",
+    # ── BSK-T10 (spec §6.5) — penghapusan barang BS (jenis registri posting `bs_penghapusan`) ──
+    "bs_penghapusan",
+    # ── RQC-T4 — buku pembantu akun Persediaan Retur Dalam Perjalanan (jenis registri `return_transit_value`) ──
+    "return_transit_values",
+    # ── RQC-T6 — kiriman retur ke Rancamalang (manifes `KRT-`; jenis registri `return_manifest`) ──
+    "return_manifests",
+    # ── RQC-T8 — nasib barang retur qc2 per roll (jenis registri `return_roll_fate_adjust`/`_writeoff`) dan temuan QC
+    #    retur penyebab pelanggan (kartu pelanggan) ──
+    "return_roll_fates", "customer_return_findings",
+    # ── RQC-T9 — draf klaim retur ke pemasok/makloon (`KRP-`; tanpa jurnal — retur beli memakai jurnalnya sendiri) ──
+    "return_supplier_claims",
+    # ── ADAPTASI P1a — Barang Masuk Manual (`BMM-`; mode adaptasi, tanpa jurnal — A-1) ──
+    "manual_receipts",
+    # ── ADAPTASI P1b — Barang Keluar Manual (`BKL-`; mode adaptasi, tanpa jurnal — A-1) ──
+    "manual_issues",
+    # ── BMM-IMPOR — token pratinjau impor Excel Barang Masuk Manual (`imp_…`, 30 menit; bukan dokumen bisnis) ──
+    "bmm_import_tokens",
 }
 
 # ── Alias TERLARANG → koleksi kanonik (dari bagian FORBIDDEN ENTITY_REGISTRY) ──

@@ -185,6 +185,27 @@ async def seed_number(p: Dict[str, Any]) -> int:
     return n
 
 
+async def naikkan_deret(collection: str, field: str, prefix: str, minimal: int, *, entity_id: Optional[str] = None,
+                        scheme: str = "per_entity_prefix") -> int:
+    """PLG-T5 — naikkan deret nomor ke PALING SEDIKIT `minimal` (tidak pernah menurunkan) → nilai `last_no` sekarang.
+    Dipakai impor yang membawa kode sendiri (mis. `CUST-0950`): nomor berikutnya harus di atasnya. Deret yang belum ada
+    disemai dulu dari nomor tertinggi (sama dengan `next_doc_number`)."""
+    from pymongo import ReturnDocument
+    hit = dnk.lookup(collection, field, prefix, scheme, "")
+    if hit is None or hit[0]["derived"]:
+        raise ValueError(f"Jenis nomor tidak dikenal katalog: {collection}.{field} {prefix!r}")
+    p = await plan(hit[0], entity_id, scheme=scheme, stamp=hit[1])
+    key = p["key"]
+    if not await db.number_sequences.find_one(key, {"_id": 1}):
+        await db.number_sequences.update_one(
+            key, {"$setOnInsert": {**key, "prefix": p["seed_patterns"][0], "last_no": await seed_number(p),
+                                   "created_at": now_iso()}}, upsert=True)
+    seq = await db.number_sequences.find_one_and_update(
+        key, {"$max": {"last_no": int(minimal)}, "$set": {"updated_at": now_iso()}},
+        return_document=ReturnDocument.AFTER)
+    return int(seq["last_no"])
+
+
 def render(p: Dict[str, Any], n: int, code: str = "") -> str:
     fmt = p["format"]
     sis = f"{p['stamp']}-" if p["stamp"] else ""

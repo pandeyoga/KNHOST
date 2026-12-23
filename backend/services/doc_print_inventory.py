@@ -33,6 +33,7 @@ KIND_PRINT: Dict[str, str] = {
     "bkk": "cash_voucher_out", "bkm": "cash_voucher_in",   # G5-C (BK-1)
     # Gudang
     "trf": "transfer", "grn": "goods_receipt", "ins": "inspection_spk", "reg": "cycle_count", "lg": "delivery_manifest",
+    "bkl": "manual_issue",   # ADAPTASI P1b — surat jalan + daftar kemasan Barang Keluar Manual (templat Surat Jalan)
     # Antar-PT, R&D
     "icr": "interco_return", "smp": "md_sample_work_order",
 }
@@ -56,6 +57,12 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     "scr": _tdc("Pemakaian saldo kredit pelanggan: catatan internal, tampil di rekening koran."),
     "cf": _tdc("Masukan pelanggan: catatan internal CRM."),
     "pin": _tdc("Permintaan internal antar-PT: catatan internal; dokumen cetaknya adalah transaksi antar-PT."),
+    # RQC-T6 — kiriman retur ke Rancamalang: daftar roll tampil di layar Kiriman (Task 12); naskah manifes belum dirancang.
+    "krt": _tunda("Kiriman retur ke Rancamalang (manifes): daftar roll per retur tampil di layar Kiriman; naskah surat "
+                  "jalan manifes belum dirancang.", "belum dijadwalkan"),
+    # RQC-T9 — draf klaim retur ke pemasok/makloon: rincian tampil di tab Klaim pemasok (Task 13); surat klaim belum ada.
+    "krp": _tunda("Klaim retur ke pemasok/makloon: rincian baris & ongkir tampil di layar Klaim pemasok; naskah surat "
+                  "klaim ke pemasok/makloon belum dirancang.", "belum dijadwalkan"),
     # Pembelian & produksi
     "sct": _tunda("Kontrak pemasok berisi pasal bebas; butuh rancangan naskah sebelum didaftarkan.", "N3 tahap lanjut"),
     "wo": _tunda("Perintah kerja produksi: belum ada layar produksi yang mencetak (modul manufaktur belum aktif).", "belum dijadwalkan"),
@@ -93,6 +100,10 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     "btg": _tdc(_RFID),
     "pa": _tdc(_RFID),
     "pj": _tdc(_RFID),
+    "hbs": _tdc("Penghapusan barang BS: catatan persetujuan internal; barangnya dibuang, bukan dikirim."),   # BSK-T10
+    # ADAPTASI P1a — Barang Masuk Manual: yang dicetak label RFID tiap roll (sumber cetak `manual_receipt:<id>`).
+    "bmm": _tdc("Barang Masuk Manual (mode adaptasi): catatan internal gudang; yang dicetak adalah label RFID tiap roll "
+                "(sumber cetak manual_receipt:<id>)."),
     # Antar-PT
     "ic": _tunda("Transaksi antar-PT: faktur antar-PT sudah lewat Faktur Pajak/Retur Antar-PT; lembar transaksi sendiri belum dirancang.", "N3 tahap lanjut"),
     "ics": _tunda("Pelunasan antar-PT: bukti pelunasan belum dirancang.", "N3 tahap lanjut"),
@@ -206,6 +217,10 @@ def pelanggaran() -> List[str]:
     for jenis in REGISTRY_TURUNAN:
         if jenis not in DOC_REGISTRY:
             out.append(f"REGISTRY_TURUNAN memuat '{jenis}' yang tidak ada di DOC_REGISTRY (entri basi).")
+    for jenis, reg in DOC_REGISTRY.items():   # ADAPTASI P1b — peminjam templat menunjuk templat yang sungguh ada
+        milik = reg.get("template_of")
+        if milik and (milik not in DOC_REGISTRY or DOC_REGISTRY[milik].get("template_of")):
+            out.append(f"Jenis cetak '{jenis}' meminjam templat '{milik}' yang tidak ada / juga peminjam.")
     out += _pelanggaran_nominal()
     return out
 
@@ -262,7 +277,9 @@ def render_markdown() -> str:
         if kd in KIND_PRINT:
             jenis = KIND_PRINT[kd]
             ket = f"`{jenis}` — {DOC_REGISTRY[jenis]['label']}"
-            sts = "Dapat diedit"
+            milik = DOC_REGISTRY[jenis].get("template_of")
+            sts = (f"Dapat diedit lewat templat `{milik}` ({DOC_REGISTRY[milik]['label']})" if milik
+                   else "Dapat diedit")
         else:
             e = NOT_PRINTED[kd]
             ket = "—"
@@ -274,7 +291,8 @@ def render_markdown() -> str:
         dari.setdefault(jenis, []).append(kd)
     for jenis, reg in DOC_REGISTRY.items():
         nomor = ", ".join(f"`{x}`" for x in dari.get(jenis, [])) or ("turunan: " + REGISTRY_TURUNAN.get(jenis, "—"))
-        L.append(f"| `{jenis}` | {reg['label']} | `{reg['collection']}` | `{reg['module']}` | "
+        nama = reg["label"] + (f" (memakai templat `{reg['template_of']}`)" if reg.get("template_of") else "")
+        L.append(f"| `{jenis}` | {nama} | `{reg['collection']}` | `{reg['module']}` | "
                  f"{'ya' if reg.get('esignable') else 'tidak'} | {nomor} |")
     L += ["", "## 3. Cetakan di luar Desainer PDF (mesin lain)", "",
           "| Cetakan | Berkas | Mesin | Nominal | Penjaga nominal | Catatan |", "|---|---|---|---|---|---|"]

@@ -663,6 +663,67 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   ke beban (bawaan masuk nilai kain = perilaku lama). **Kiriman sebagian per kiriman** — `makloon.posting_kiriman_sebagian`
   PT = per kiriman (bawaan ditahan): kiriman GRN langsung jadi roll bernilai (bahan proporsional + jasa) dan tagihan jasa
   per kiriman; kiriman terakhir menyelesaikan sisa. Selisih harga benang di faktur PO tetap ke akun selisih pembelian (O9-7).
+- 2026-12-12 PLG Tahap 1 (**pelanggan = toko jelas**, spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md`, hasil
+  `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1-hasil.md`, commit `79dea489..` `[PLG-T1…T14]`, belum di-push/produksi):
+  `customers.name` = nama toko/brand (wajib, ≠ PIC; `name_key`, `phone` baku 62…, `npwp_digits`, status `active|inactive|merged`,
+  segmen tertutup, `type`/`sales_pic`/`customer_group_id` usang). **Satu pintu tulis** `customer_write_service` (form, impor, konversi
+  lead; cek kembar lintas PT, setelan `pelanggan.hp_kembar`/`npwp_kembar`) dan **satu pintu kepemilikan** `customer_ownership`
+  (Pindah Sales/PT + riwayat bertanggal `customer_owner_history`, `owner_since`). Alamat per alamat, tepat satu utama
+  (`customer_addresses`). **Satu definisi belanja** `customer_activity` (turunan di `customer_balances`: belanja pertama/terakhir,
+  kirim terakhir; "pelanggan baru" = belanja pertama; gabung membekukan belanja pertama toko asal). **Atribusi bertanggal**
+  `atribusi_sales` (angka lama tetap milik sales saat itu; piutang per pesanan; sales lama tetap menagih O1-6). **Penjaga pesanan**
+  `customer_order_guard` (hanya di PT pengelola, hanya oleh pemegang: `BUKAN_PT_PENGELOLA`/`TOKO_SALES_LAIN`; pengganti retur &
+  pesanan lanjutan dikecualikan); akses PT lama baca-saja (`can_access_customer(untuk=…)`). Gabung pelanggan menyeluruh
+  (`customer_merge_refs`). Skrip pemilik `scripts/pelanggan_rapikan.py` (--cek/--terapkan, H3) + `scripts/integrity_pelanggan.py`
+  (INV-PLG-01/02). Tahap 2 (kasus tanpa belanja, klaim toko lepas, verifikasi toko, laporan pergerakan): lihat entri 13 Des di bawah.
+- 2026-12-13 PLB Tahap 2 (**pelanggan = toko, fitur klien T1–T5**, hasil `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2-hasil.md`, commit
+  `e31a05d4..` `[PLB-T0…T13]`, belum di-push/produksi): **pemilih toko di server** `GET /api/customer-picker` (pemegang + belanja terakhir; POS, checkout, pesanan
+  khusus, sampel, HP) + `NAMA_TOKO_BELUM_SAH`; **toko tanpa belanja** (`customer_dormancy` satu-satunya penghitung, kasus `customer_dormancy_cases`, tugas harian
+  `customer_dormancy_scan` 06.30 WIB, keputusan Pertahankan/Pindah/Lepas di meja Admin Sales); **pindah sales/PT dari layar** (`AssignSalesDialog`); **permintaan pegang**
+  toko lepas (`customer_claim_requests`); **verifikasi toko** (`customers.verification`, izin `customer.verify`, aksi dual control `customer_verify`, pengunci pesanan opsional);
+  **laporan pergerakan** `/api/customer-movement/*` + tab di hub CRM; Tanya KN diselaraskan. Pengaturan baru `pelanggan.hari_tanpa_belanja`,
+  `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`, `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` — **semua bawaan mati / "Hanya laporan"**.
+  Pintu `pindah_pengelola` + `harap_sales_id` (penjaga atomik). Langkah pemilik & yang ditunda ada di berkas hasil.
+- 2026-12-17 GRG **greige keluar per yard** (spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md`, hasil
+  `docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`, commit `c4b65a5d..` `[GRG-T1…T8]`, belum di-push/produksi):
+  **toleransi kirim bahan makloon** per PT `makloon.toleransi_kirim_pct` (bawaan **3 %**, Pembelian › Makloon: kirim bahan) —
+  semua kiriman dari gudang sendiri (jumlah, pilih roll, daftar kirim) di luar batas → 409 `DI_LUAR_TOLERANSI` kecuali disetujui
+  pemegang izin baru `makloon_order.approve_issue_deviation` (bawaan admin/manager/finance) dengan alasan; persetujuan dipotret di
+  `issue_deviation.persetujuan`. **Saran roll utuh** (subset-sum terdekat jumlah SPK, cadangan SPK ini → FIFO, greige tidak dipotong,
+  roll tanpa tag/panjang tidak disarankan). **Daftar kirim** `makloon_issue_plans` (satu aktif per langkah, `rev`, setujui selisih,
+  kirim idempoten, sinkron saat dibaca; tidak mengunci roll). **Cek muat C5** jenis tugas `outbound_makloon` (sesi
+  `rfid_verify_sessions` kind `makloon_loading`): hanya roll daftar yang terbaca alat yang dicatat keluar, roll bukan daftar =
+  KEMBALIKAN, roll tak terbaca = tidak dimuat; APK **0.3.0-lab** (kartu target), APK < 0.3.0 tidak melihat jenis baru. Layar web di
+  kartu langkah Order Makloon + baris Radio C5 "Cek muat makloon". Perubahan perilaku sejak rilis + langkah uji alat pemilik di berkas hasil.
+- 2026-12-17 BSK (**BS kiloan — barang sortir, karung, Pesanan BS, penghapusan**, spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md`, hasil
+  `docs/superpowers/plans/2026-12-16-bs-kiloan-hasil.md`, commit `[BSK-T1…T12]`, belum di-push/produksi): **nilai BS** (`bs_nilai.turunkan_nilai` satu pintu turun mutu,
+  koleksi `bs_penurunan_nilai`; roll BS hasil makloon bernilai 0 bila `inventory.bs_makloon_nilai_nol`); **karung BS kiloan** (`inventory_rolls.bentuk="karung"`, `KRG-…`,
+  jenis `products.bs_kiloan`, label QR/RFID); **Turunkan ke BS** dan kait QC/koreksi grade; **BS dari PO** (klaim/terima di penerimaan barang); **Pesanan BS**
+  (`sales_orders.quality_class="bs"`, akun Penjualan BS 4-1100, tanpa insentif, hanya pelanggan "menerima BS"); **Penghapusan BS** (`bs_penghapusan`, `HBS-…`, kontrol dua
+  orang, beban 5-9500); layar **Stok & ATP › Barang BS** (Stok BS · Penghapusan). Izin `bs.*`; akun baru 5-9600 Beban Penurunan Mutu. Pengaturan baru
+  `inventory.bs_makloon_nilai_nol`, `inventory.bs_nilai_sisa_pct`, `insentif.hitung_penjualan_bs`. "BS" = barang sortir (bukan barang sisa) — KN_32 §9.44.
+  Tanya KN membaca 4-1000 saja (Penjualan BS tidak ikut). Langkah pemilik/Finance & yang ditunda ada di berkas hasil.
+- 2026-12-17 RQC (**retur QC dua tahap**, spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md`, keputusan pemilik
+  16 Des RQ-1…RQ-6, hasil `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md`, cabang `worktree-agent-a81b8354cd2254eb9`
+  commit `d3fb09c5..` `[RQC-T1…T14]`, belum digabung/di-push/produksi): penanda `sales_returns.flow = "qc2"` dipotret saat retur dibuat
+  bila `returns.alur_dua_tahap` nyala (bawaan **mati**; menyalakan global = langkah rilis). Alur: **pemeriksaan awal** sales di HP
+  (pindai QR roll, foto wajib, hangtag/label, perkiraan sisa panjang roll dipotong; roll toko lain ditolak tanpa nama) → **putusan**
+  pemegang `sales_return.approve` ("Sudah saya periksa" untuk roll bertanda, ubah perkiraan) → **Finance** (izin baru
+  `sales_return.post`) memproses uang pelanggan per roll SEBELUM QC; barang **bernilai sejak nota kredit** (roll di gudang KN →
+  1-1300, belum tiba → akun baru 1-1320 "Persediaan Retur Dalam Perjalanan" + buku pembantu `return_transit_values`; tiba = pendaratan,
+  "Tandai hilang" = beban) → **pemegang barang** & tanda terima (cetak/WA) → **kiriman ke Rancamalang** `KRT-` (`return_manifests`,
+  biaya dibagi per roll, ongkir alasan pelanggan dipotong dari pengembalian atau antre ditagih; kode keluhan `salah_pesan`, kolom
+  `ongkir_ditanggung`) → **QC Rancamalang** lewat SPK QC retur (gerbang area QC, usulan nasib & penyebab) → **nasib barang** per roll
+  (`return_roll_fates`: koreksi panjang, stok + penurunan nilai, potong, buang; `customer_return_findings` di kartu pelanggan; uang
+  pelanggan tidak berubah) → **draf klaim pemasok/makloon** `KRP-` (`return_supplier_claims`, + bagian ongkir KN; Buat retur beli /
+  teruskan manual). Retur lama (tanpa `flow`) tetap alur lama (M1/M6; endpoint lama menolak qc2 dengan `ALUR_QC2_JALUR_LAIN`).
+  Tab hub Retur baru "Kiriman ke Rancamalang", "Klaim Pemasok"; tiga antrean Perlu Tindakan Finance; invarian INV-RQC-01/02.
+- 2026-12-20 RFID-C (**layar Perangkat handheld C5**, spec `docs/superpowers/specs/2026-12-20-paket-rfid-abcd-design.md` paket C,
+  cabang `rfid-c`, belum digabung/produksi): bagian "Perangkat handheld (C5)" di Pengaturan › Sistem › Perangkat RFID (alias
+  palet `rfid-handheld`): status dari umur detak (ambang 300 dtk), area/gudang, operator, versi aplikasi, batch terakhir (jenis,
+  preset, dBm), versi profil radio ERP vs yang terakhir diambil alat (`rfid_devices.handheld_profile_seen`); Daftarkan C5 /
+  Ganti kunci & QR → QR pemasangan tampil sekali; Cabut (alasan ≥ 5); Aktifkan kembali → QR baru; tombol Radio tetap.
+
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

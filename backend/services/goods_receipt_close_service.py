@@ -12,14 +12,18 @@ from core_utils import new_id, now_iso, safe_doc
 from db import db
 from dependencies import audit, has_permission
 from entity_scope import EntityContext
+from services import bs_po   # BSK-T5 — BS dari PO (selisih `bs_po`, spec §7.3)
 from services.config_resolver import value_of
 from services.goods_receipt_service import ACTIVE_TASK, cas, load, refresh_counted, release_tasks, require_status
 
 BLOCKING = {"short_vs_dn", "rolls_mismatch", "not_arrived", "not_on_dn"}
+BLOCKING = BLOCKING | {"bs_po"}   # BSK-T5
 NEEDS_APPROVE = {"over_remaining", "not_on_dn"}
 
 
 def allowed_actions(kind: str, partner_type: str) -> List[str]:
+    if kind == "bs_po":   # BSK-T5 — bawaan klaim ke pemasok; terima sebagai BS butuh `bs.approve`
+        return ["claim_supplier", "accept_bs"]
     claim = "claim_supplier" if partner_type == "supplier" else "claim_makloon"
     if kind in ("short_vs_dn", "rolls_mismatch", "not_arrived"):
         return ["accept_note", claim]
@@ -111,6 +115,7 @@ async def compute_recon(grn: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List
             blocking = kind in BLOCKING or (kind == "over_remaining" and block_over)
             found.append({"key": f"L{n}:{kind}", "line_no": n, "kind": kind, "blocking": blocking,
                           "detail": detail, "resolution": None})
+    found += await bs_po.selisih(grn, lines)   # BSK-T5 — roll BS dari pemasok (pemblokir)
     old = {d["key"]: d for d in grn.get("discrepancies") or []}
     for d in found:
         prev = old.get(d["key"]) or {}
@@ -183,6 +188,8 @@ async def resolve(grn_id: str, key: str, body: Any, actor: Dict[str, Any], ctx: 
     if d["kind"] in NEEDS_APPROVE and body.action == "accept_note" \
             and not await has_permission(actor, "goods_receipt", "approve"):
         raise HTTPException(status_code=403, detail="Menerima selisih ini butuh hak goods_receipt.approve.")
+    if body.action == "accept_bs":   # BSK-T5 — izin `bs.approve` (403 baku) + alasan wajib (400 `ALASAN_WAJIB`)
+        await bs_po.periksa_terima(actor, body.reason)
     resolution = {"action": body.action, "reason": body.reason.strip(), "by": actor["name"], "at": now_iso()}
     discs = [{**x, "resolution": resolution} if x["key"] == key and not x.get("superseded") else x
              for x in grn["discrepancies"]]
@@ -423,6 +430,7 @@ async def close_grn(grn_id: str, expected_version: int, actor: Dict[str, Any], c
             try:
                 if gkey[0] == "po":
                     rem = await _post_task(grn, gkey[1], lns, actor)
+                    await bs_po.sesudah_posting(grn, lns, actor)   # BSK-T5 — klaim → karantina / terima → turun mutu
                     ref = gkey[1]
                 else:
                     await _post_mko(grn, gkey[1], gkey[2], lns, actor)

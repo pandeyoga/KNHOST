@@ -14,6 +14,14 @@ import GatePassageHistory from "./GatePassageHistory";
 import GateReviewQueue from "./GateReviewQueue";
 import U300Operations from "./U300Operations";
 import usePolling from "./usePolling";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
+
+// I6 (review sisi ERP 10 Des 2026) — reader gate V2 boleh terdaftar sebagai `gate` ATAU `fixed_reader` (server menerima
+// keduanya untuk jalur U300); dulu hanya `gate` yang tampil sehingga U300 `fixed_reader` hilang dari monitor/kios/antrean.
+// `fixed_reader` protokol lama = pembaca ZONA/area (bukan gerbang) → tetap disembunyikan; `protocol: "v2"` hanya
+// terpasang lewat terbit profil V2 (gate/fixed_reader saja), jadi U300 tampil begitu profil pertamanya terbit.
+export const isGateDevice = (d) => d?.type === "gate" || d?.protocol === "v2";
+const directionLabel = (d) => (d.direction === "in" ? "MASUK" : d.direction === "out" ? "KELUAR" : "ARAH SESUAI PROFIL");
 
 export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
   const { whId, setWhId, whOpts } = useWarehouses();
@@ -84,6 +92,10 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
   // PREP-H — berhenti saat tab tersembunyi, mundur bertahap (s.d. 60 dtk) saat galat; langsung segar saat terlihat.
   usePolling(loadReads, { intervalMs: 4000, maxMs: 60000, enabled: live, immediate: false }, [whId, gateId]);
 
+  // DS-T17 — sinyal `rfid`: HANYA pemuat ringan (bacaan + ringkasan), bukan muat penuh (`/rfid/tags` berat); polling 4 dtk
+  // tetap jaring pengaman. Galat dibuang (daftar lama tetap).
+  useRfidLive(RFID_TOPICS.gate, () => loadReads().catch(() => {}), { enabled: !loading });
+
   const load = async () => {
     setLoading(true); setError(null);
     try {
@@ -94,7 +106,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
         axios.get(`${API}/rfid/reads`, { params: { ...params, read_type: "gate", limit: 25 } }),
         axios.get(`${API}/rfid/summary`, { params }),
       ]);
-      const gates = (d.data.devices || []).filter((x) => x.type === "gate");
+      const gates = (d.data.devices || []).filter(isGateDevice);
       setDevices(gates); setTags(t.data.tags || []); setSummary(s.data);
       setReads(r.data.reads || []);
       if (gates.length && !gates.find((g) => g.id === gateId)) setGateId(gates[0].id);
@@ -114,7 +126,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
     } catch (e) { setError(e.response?.data?.detail || "Gagal simulasi gate"); } finally { setBusy(false); }
   };
 
-  const gateOpts = devices.map((d) => ({ value: d.id, label: `${d.code} · ${d.direction === "in" ? "MASUK" : "KELUAR"} · ${d.warehouse_name || ""}` }));
+  const gateOpts = devices.map((d) => ({ value: d.id, label: `${d.code} · ${directionLabel(d)} · ${d.warehouse_name || ""}` }));
   const rollOpts = tags.map((t) => ({ value: t.roll_id, label: `${t.roll_no} · ${t.sku || "—"} · ${t.epc}` }));
   const gate = devices.find((d) => d.id === gateId);
   const noGate = devices.length === 0;

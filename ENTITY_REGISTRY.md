@@ -30,7 +30,10 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Invoice | `invoices` | `routers/invoices.py` | `PaymentSimulationCreate` | `DocumentsView` |
 | Inventory Balance | `inventory_balances` | `routers/inventory.py` | — | `InventoryStockView` |
 | Inventory Roll *(IMPLEMENTED Fase 0.5)* | `inventory_rolls` | `routers/inventory.py`, `services/roll_service.py` | `RollPayload` | `InventoryStockView`, `SalesPortal` |
-| Inventory Movement | `inventory_movements` | `routers/inventory.py` | — | `InventoryStockView` (tab Ledger) |
+| Inventory Movement | `inventory_movements` | `routers/inventory.py`, `routers/movement_report.py` | — | `InventoryStockView` (tab Mutasi = `MovementReport`, Kartu Stok = `StockCardPanel`) |
+| Barang Masuk Manual *(ADAPTASI P1a)* | `manual_receipts` | `routers/manual_receipt.py`, `services/manual_receipt_service.py` | `BmmIn`, `BatalIn` | (layar Operasi Gudang › Barang Masuk Manual — ADAPTASI Task 3) |
+| Token impor Excel BMM *(BMM-IMPOR)* | `bmm_import_tokens` | `routers/manual_receipt_import.py`, `services/bmm_import_service.py` | `KonfirmasiIn` | (pop-up Impor Excel di daftar Barang Masuk Manual) |
+| Barang Keluar Manual *(ADAPTASI P1b)* | `manual_issues` | `routers/manual_issue.py`, `services/manual_issue_service.py` (mesin posting bersama `services/doc_posting_claim.py`) | `BklIn`, `BatalIn` | (layar Operasi Gudang › Barang Keluar Manual — ADAPTASI Task 3) |
 | WMS Task | `wms_tasks` | `routers/wms.py` | `WMSTaskCreate` | `ScannerTaskPanel` |
 | Inbound Task | `wms_tasks` *(flow_type=inbound)* | `routers/inbound_receiving.py` | — | `InboundScanInterface` |
 | Outbound Task | `wms_tasks` *(flow_type=outbound)* | `routers/outbound_picking.py` | — | `OutboundScanInterface` |
@@ -42,6 +45,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Rute Produk (MP-T1) | `product_routes` | `routers/product_routes.py` | — (dict, divalidasi `product_route_service.validate`) | `FamilyRoutesTab` (Master Produk › induk › Rute) |
 | Order Makloon (Subkontrak) | `makloon_orders` | `routers/makloon_orders.py`, `services/makloon_order_service.py` | — | `MakloonOrdersView`, `MakloonOrderCreateModal` (Pembelian → PO → tab Order Makloon) |
 | Aturan Hasil Makloon (G5-D) | `makloon_yield_rules` | `routers/makloon_hasil.py`, `services/makloon_hasil_service.py` | `AturanIn` (router) | `MakloonYieldRulesView` (Pembelian → Master Pembelian → Aturan Hasil Makloon) |
+| Daftar Kirim Bahan Makloon (GRG) | `makloon_issue_plans` | `routers/makloon_daftar_kirim.py`, `services/makloon_daftar_kirim.py`, `services/makloon_cek_muat.py`, `services/handheld_makloon.py` | model di router (`DaftarKirimIn`, `AlasanIn`, `SetujuiIn`, `KirimDaftarIn`) | `MkoDaftarKirimSlot`/`Panel`/`Modal` (kartu langkah Order Makloon); C5 jenis tugas `outbound_makloon` |
 | Document Template | `document_templates` | `routers/documents.py` | `TemplatePayload` | `DocumentsView`, `AdminView` (tab Templates) |
 | Generated Document | `generated_documents` | `routers/documents.py` | `DocumentGenerate` | `DocumentsView` |
 | Permission Settings | `permission_settings` | `routers/admin.py` | `PermissionUpdate` | `AdminView` (tab Permissions) |
@@ -52,6 +56,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | AI Integrations *(FASE H5)* | `system_settings` *(scope=integrations)* | `routers/integrations.py` | `IntegrationsUpdate` | `IntegrationsPanel` (AdminView tab Integrasi AI) |
 | Kebijakan Persetujuan *(KP-T4)* | `approval_policies` | `routers/approval_policies.py`, `services/approval_policy_service.py` (dipanggil semua pintu persetujuan), katalog `approval_kinds.py` | — | `ApprovalPoliciesView` (Pengaturan › Persetujuan › Aturan Persetujuan) |
 | Penomoran Dokumen *(KP-T5)* | `doc_number_formats` (+ penghitung `number_sequences`) | `core_utils.next_doc_number` (satu-satunya pembuat nomor), `services/doc_numbering_service.py`, katalog `doc_number_kinds.py`, `routers/doc_numbering.py` | `DocNumberingPut`, `DocNumberingPreview` | `DocNumberingView` (Pengaturan › Dokumen & Cetak › Penomoran Dokumen) |
+| Kode Produk Baru *(KODE, 22 Des)* | penghitung `number_sequences` (`entity_id`=PT, `doc_type`=`ARTIKEL:{KAT}{YY}`) + kode singkat `business_entities.kode_produk`, `product_categories.kode2`, `suppliers.kode_singkat`; Task 6: klaim kode pemasok `klaim_kode_pemasok` (satu kode per IDENTITAS pemasok, P-10/R-15), `makloons.supplier_id` (P-11/R-17); Task 7: mutasi `inventory_movements.movement_type = ganti_varian_grade`, penanda `inventory_rolls.ganti_varian_op` | `services/kode_produk_service.py` (satu pintu kode artikel/varian, pengurai, penyamaran, kunci kode singkat `info_kunci`/`kunci_bila_dipakai`; Task 6: `identitas_pemasok`, `klaim_kode_pemasok`, `siapkan/rampungkan/batalkan_kode_pemasok`, `pemasok_mitra_makloon`, `peringatan_makloon`, `migrasi_kode_pemasok_grup`), `services/kode_migrasi_service.py` (alat ganti kode; Task 6: satu wakil per identitas, lewati induk/produk nonaktif P-9 → ringkasan `nonaktif_dilewati`, `varian_nonaktif_dilewati`; usulan pemasok dari order makloon terakhir), `routers/suppliers.py` (`GET /suppliers?per_identitas=true&pt=`), `routers/makloons.py` (tautan pemasok), `routers/makloon_orders.py` (`peringatan`); Task 7: `services/grade_variant_service.py` (ganti grade roll = PINDAH VARIAN grade, P-12; dipanggil `grade_service.set_roll_grade`, `roll_correction_service`, `bs_regrade`, `qc_service`, `qc_inspection_service`, retur, BMM, GRN, terima makloon langkah terakhir), `rfid_label_template.grade_tampil` (label tanpa "Grade …" bila kode membawanya, P-13; kode format baru tanpa kode lama & tanpa teks asal, `TEMPLATE_VERSION` 7); Task 8: `rfid_print_service.replace_tags` (ganti tag massal = satu job), `rfid_print_plan.retag_candidates`/`preview_retag`/`cetak_ulang_kode`, `routers/rfid_printers.py` (`/rfid/rolls/replace-tag` + `/preview`), `routers/rfid.py` (`/rfid/retag-candidates`), `handheld_tasks._list_print` (tugas C5 bertag mati hilang) | — | Layar (Task 3): Profil PT, Master Kategori, Master Pemasok (isian kode singkat + kunci), formulir Induk Artikel (`features/catalog/FamilyForm.jsx`, pratinjau `kode-pratinjau`, `kodeProduk.js`), generator varian, pemilih produk (kode lama), layar ACC R&D (`features/rnd/KodeSkuAcc.jsx`, `kode_sku` di spesifikasi / master_data sample / antrean Persetujuan Saya). Task 6: Master Pemasok baris grup (formulir kode singkat saja, `SuppliersView.jsx`), pemilih pemasok induk per identitas (`FamilyForm.jsx`, `kodeApi.pemasokPerIdentitas`), Mitra Makloon "Pemasok untuk kode produk" (`MakloonFormModal.jsx`, baris `makloon-pemasok-<id>` di `MakloonsView.jsx`). Task 7: `RollCorrectionDialog.jsx` & `RollGradePanel.jsx` (pesan pindah varian), Laporan Mutasi kolom "Ganti varian" (`MovementReport.jsx`, `StockCardPanel.jsx`), label QR peramban `utils/rollLabels.js` (`gradeTertulis`). Task 8: Tag RFID › "Ganti Tag (EPC baru)" (`features/rfid/RetagRollsPanel.jsx`), tombol massal "Ganti tag (EPC baru)" di Cetak & Verifikasi (`RfidPrintVerifyPanel.jsx`), `PrintRfidDialog.jsx` `mode="retag"`; C5 0.5.1-lab teks Cetak ulang = tag (EPC) baru |
 | Usulan Jurnal Manual *(KF-T6)* | `journal_proposals` | `routers/gl.py` (`POST /gl/journal` → 202, `/gl/journal-proposals*`), `services/journal_proposal_service.py` | `JournalEntryCreate`, `ProposalReject` | `JournalProposalsPanel` (Buku Besar › Jurnal › Menunggu persetujuan) |
 | Cara Bayar *(PM-T1)* | `payment_methods` (master berlapis `payment-methods`) | `routers/payment_methods.py` (`GET /api/payment-methods`), `routers/entity_masters.py` (kelola, `cash.configure`), `services/payment_method_service.py` (`normalize`, `get`, `active_for`, `is_cash` — dipanggil kwitansi, bayar hutang, kontrabon, biaya masuk, uang muka, denda, selisih bayar, antar-PT) | — | `config/paymentMethods.js` (`usePaymentMethods`), `EntityMastersView` (Pengaturan › Keuangan & Pajak › Master per Badan Usaha) |
 | Kode Bayar & Instruksi Bayar *(PM-T2)* | `payment_codes` (+ field pesanan `payment_method_code`, `receiving_account_id`, `receiving_account`, `payment_code`; `payment_plans.lines[].pay_code`) | `services/payment_code_service.py` (`resolve_destination` dipanggil `create_order` & override SO; `ensure_for_order` dari `confirm_core`; `ensure_for_line` untuk jadwal tagihan CR-T2; `find_in_text` untuk PM-T3; `instruction`), `routers/payment_methods.py` (`GET /api/sales-orders/{id}/payment-instruction`), `services/pdf_resolvers.py` (blok "Instruksi Pembayaran" Konfirmasi Pesanan & Faktur) | `SalesOrderCreate`, `SoOverrideIn` | `CheckoutPaymentDestination` (checkout desktop & HP), `OrderPaymentInstructionCard` (detail pesanan), `SalesOrderOverrideDialog` |
@@ -209,6 +214,79 @@ Key Fields:
    (mis. GET /products?view=sales vs ?view=inventory). Cegah data ganda/konflik.
 ⚠️ JANGAN BUAT: items, goods, materials, kain, fabric, accessories, products_sales, products_inventory
 ⚠️ Stok ADA DI inventory_balances/inventory_rolls, BUKAN di products
+  # KODE (kode produk baru, 22 Des 2026 — spec docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md §5.2–§5.4):
+  #   produk biasa BARU wajib lahir dari induk artikel (POST /products tanpa template_id → 400 INDUK_WAJIB; MTO/BSK lewat
+  #   jalurnya sendiri). Varian induk berkode baru: sku = {artikel}-{WWW}[-{GRADE}] (KF-WV26000001-L-ABC-002, …-002-B),
+  #   dibuat penyusun kode (product_variant_service.save_product / product_template_service.generate_variants), tidak diketik.
+  nomor_warna int?    KODE — nomor warna urut per artikel (1–999), sama untuk semua grade satu warna, stabil; varian berkode
+                      baru tidak bisa ganti induk/warna/grade (409 IDENTITAS_VARIAN_TETAP)
+  supplier_id string? KODE — pemasok artikel (diwarisi dari induk berkode baru); `supplier` = nama master pemasok
+  origin      string? lokal | impor — asal (induk berkode baru: diwarisi dari induk); tersembunyi tanpa field_visibility.origin
+  kode_lama   list[string]? KODE — kode sebelum diganti ke format baru (ditulis alat ganti kode, Task 4) — DISIMPAN HURUF BESAR.
+                      Dicari PERSIS (teks dibandingkan huruf besar; `kode_produk_service.kueri_kode_lama`/`cocok_kode_lama`) oleh GET /products?q=, /inventory/rolls?q=, /inventory/roll-groups?q=, katalog Daftar
+                      Awal C5, lookup C5 (404 menyebut produknya), impor barang pemasok & dataset klien → hasil cari memuat
+                      `ditemukan_lewat: "kode_lama"` (jawaban saja, tidak disimpan). Kode lama di dokumen historis tetap teks.
+                      Indeks UNIK multikey parsial `uq_kode_lama` (satu kode lama milik satu produk). Jalur SKU baru
+                      (save_product, ACC R&D induk lama, generate induk lama, GANTI_KODE khusus) menolak SKU yang menjadi
+                      kode lama produk lain (409 `SKU_KODE_LAMA`).
+  ganti_kode  object? KODE Task 4 — jejak alat ganti kode {batch, at, kode_lama, selesai, selesai_at, sebelum} (selesai=false =
+                      berhenti di tengah → dilanjutkan dengan identitas induk yang sudah ditulis). `sebelum` = potret field yang
+                      ditulis ulang {nilai, tidak_ada, salinan{"koleksi:field": [{id, nilai}]}} (juga audit `before`) →
+                      `ganti_kode_produk.py --batalkan INDUK_ID --backup-ok` mengembalikan satu artikel HANYA bila tidak ada yang
+                      terjadi sesudahnya (`sesudah` = nilai yang ditulis; field diubah lagi / salinan, roll, label, job cetak
+                      berkode baru / varian baru → ditolak). Induk: + peta_warna.
+  # KODE (R-11) — cari bebas `q` (produk, roll, katalog C5) dicocokkan pada SKU SEPERTI TERLIHAT pelaku
+  #   (`kode_produk_service.cocok_cari_produk`): sales tidak bisa menyaring asal/pemasok lewat `-I-`/`-ABC-`; cabang lot/grade
+  #   cari roll dilewati bagi peran tanpa visibilitasnya.
+  # KODE (R-9) — jawaban PO (buat/rincian/amandemen) & GRN memuat `peringatan: [{kode: "PEMASOK_BEDA", produk, product_id,
+  #   pemasok_artikel, pemasok_artikel_id, pesan}]` bila induk produk ber-supplier_id lain dari pemasok dokumen (tidak
+  #   disimpan, tidak memblokir; PO tanpa supplier_id → []; nama/id pemasok artikel hanya untuk visibilitas `supplier`). KODE (R-10) — PDF dokumen pelanggan (`pdf_resolvers.DOKUMEN_PELANGGAN`) mencetak kode format
+  #   baru tersamar {origin, supplier, grade}; dokumen internal & label roll lengkap. R&D: ACC tanpa induk → 400 INDUK_WAJIB.
+  #   Layar ACC (Task 3) membaca `kode_sku {mode: otomatis|wajib|konsep|tanpa_induk, induk_id, induk_nama, induk_kode, sku}`
+  #   (`rnd_spec_service.kode_sku_acc`, aturan = approve_spec; dihitung) di GET /rnd/specs/{id}, master_data sample, dan
+  #   baris design_acc GET /approvals/my-queue.
+  # product_templates (induk) — KODE: sku_prefix = kode artikel {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP} (kode_artikel_baru, tidak
+  #   berubah sesudah dibuat: PATCH → 400 KODE_TETAP); pt_pendaftar (id PT), supplier_id + supplier (nama master),
+  #   origin (lokal|impor, dari isian `asal`) — pt_pendaftar/category/asal/supplier_id TERKUNCI sesudah dibuat (PATCH beda →
+  #   409 IDENTITAS_KODE_TERKUNCI; pemasok lain = induk baru); nomor_warna_terakhir (penghitung nomor warna, $inc atomik);
+  #   sumbu hanya color & grade (400 SUMBU_TIDAK_DIDUKUNG). Induk format lama (KNWVN…, TMP-…) tetap sampai diganti kodenya.
+  #   GET /api/product-templates/kode-pratinjau?pt=&kategori=&asal=&supplier_id= → {kode, lengkap, kurang[{bagian,pesan}]}.
+  #   KODE Task 4 — ganti kode produk LAMA di tempat (services/kode_migrasi_service.py, scripts/ganti_kode_produk.py
+  #   --rencana | --terapkan --rencana FILE --backup-ok): product_id tetap; induk diberi sku_prefix baru, kode_lama[]
+  #   (kode artikel lama), pt_pendaftar, category, origin, supplier_id/supplier, sumbu color/grade saja,
+  #   nomor_warna_terakhir, ganti_kode; varian sku baru + kode_lama[] + nomor_warna, pilihan varian color/grade saja; salinan
+  #   SKU (rfid_tags, inventory_lots, entity_prices, customer_prices, supplier_items, supplier_price_lists,
+  #   special_orders.linked_product_sku, md_specs.product_sku, md_samples.decision.product_sku,
+  #   supplier_contracts.product_sku, mfg_boms.output_sku + components[].sku, incentive_rates.target_code (varian &
+  #   artikel), base_fabric_sku_prefix/base_fabric_alts) ikut; dokumen historis tidak (kode BOM `code` tetap). Impor
+  #   berbasis kode teks (harga PT, harga pelanggan, tarif komisi, dataset klien) mengenali kode lama
+  #   (`kode_produk_service.cari_per_kode`/`peta_kode`). Aturan 8 Nov "SKU tidak diubah" dikecualikan hanya untuk alat ini (P-5). GANTI_KODE lembar perbaikan
+  #   master kini hanya untuk produk khusus MTO-/BSK- (R-5).
+  #   KODE Task 6 (P-9/R-16) — alat ganti kode MELEWATI yang nonaktif (`kode_migrasi_service.nonaktif`: status
+  #   archived/inactive/deleted/arsip/nonaktif, `archived`, `active`/`is_active` False, `deleted_at`, `is_deleted`): induk
+  #   diarsip, induk yang SEMUA variannya nonaktif, varian nonaktif, produk yatim nonaktif (yang berhenti di tengah tetap
+  #   dituntaskan); ringkasan rencana `nonaktif_dilewati` + `varian_nonaktif_dilewati`, hasil `terapkan` + keduanya.
+  #   Kolom pemasok rencana: satu wakil per IDENTITAS pemasok (`KFB` / nama "Kanda Fabric" = satu pemasok, wakil = salinan
+  #   di buku PT pendaftar); makloon (P-11) = pemasok tertaut mitra langkah TERAKHIR order makloon terbaru (`_usulan_makloon`;
+  #   isian pemilik > usulan makloon > `supplier_id`/teks induk).
+  #   KODE Task 6 (R-15) — penyaring `GET /product-templates?supplier_id=` menemukan juga induk yang menunjuk salinan lain
+  #   beridentitas sama; peringatan `PEMASOK_BEDA` (R-9) membandingkan IDENTITAS pemasok, bukan id baris.
+  #   Pemilih pemasok induk (`FamilyForm`) = `GET /suppliers?per_identitas=true&pt=<PT pendaftar>` (lihat `suppliers`).
+  #   KODE Task 7 (P-12) — varian grade dibuat otomatis saat roll pindah grade (`grade_variant_service._buat_saudara`, jalur
+  #   `product_variant_service.save_product`): `dibuat_dari {sebab: "ganti_grade_roll", product_id, sku}` + SELALU
+  #   `needs_review` (alasan pertama "Varian grade X dibuat otomatis … periksa harga jual (sementara = harga dasar induk N)";
+  #   harga = `base_price` induk). KODE perbaikan I-3 (22 Des) — selama alasan berpenanda `rnd_gate.HARGA_GRADE_PENANDA`
+  #   ("dibuat otomatis saat grade roll diubah") masih ada di `needs_review_reasons`, varian TIDAK bisa dipesan
+  #   (`rnd_gate.is_orderable`/`assert_orderable` 400 "… menunggu penetapan harga", apa pun mode penegakan R&D; katalog
+  #   `orderable_only` menyembunyikannya); simpan produk di Data SKU (PATCH menghitung ulang `needs_review`) = ditinjau.
+  #   Pemegang `product.update` diberi notifikasi `varian_grade_menunggu_harga` (per orang, sekali per varian).
+  #   Induk berkode baru tanpa sumbu grade: sumbu grade (A + grade yang ada + target)
+  #   ditambahkan ke `product_templates.axes` di dalam `family_lock`, varian yang ada diberi `variant_options.grade` /
+  #   `variant_attrs.grade` (`variant_key`/`variant_label` dihitung ulang, mis. "Merah" → "Merah · A"). Induk FORMAT LAMA
+  #   tanpa varian grade target (dan induk berkode baru yang diarsipkan) → roll tidak pindah (perilaku lama).
+  # BSK (BS kiloan, 17 Des 2026):
+  bs_kiloan   bool    true = jenis BS kiloan (satuan kg, grade BS, stage remnant, kategori "BS Kiloan"); "BS Kiloan Campur" (SKU BSK-CAMPUR)
+              dipastikan ada saat start (bs_karung.pastikan_jenis_bawaan). Harga per kg = Daftar Harga PT yang ada
 ```
 
 ### product_categories  [EPIC2 IMPLEMENTED — Master Kategori Produk]
@@ -220,6 +298,12 @@ Component:   features/admin/CategoryManager.jsx, AdminView.jsx (tab Kategori + d
 Key Fields:
   id            string   prefix "cat_"
   code          string   UNIQUE — uppercase slug (mis. BATIK)
+  kode2         string   KODE — kode kategori 2 huruf A–Z di kode produk baru (WOVEN→WV, KNITTING→KN, PRINTING→PR; isi
+                         awal migrasi `kode_produk_master_2026_12_22`, lainnya diisi admin). WAJIB untuk kategori baru
+                         (POST tanpa kode2 → 400; kategori lama yang kosong tetap sah). Unik (indeks parsial `uq_kode2`);
+                         terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel. `code` tetap.
+                         Jawaban GET/POST/PATCH memuat `kode2_kunci {terkunci, contoh, alasan}` (dihitung, tidak disimpan;
+                         kalimat = penolakan 409) → layar menampilkan isian non-aktif + alasan (KODE Task 3).
   name          string   UNIQUE — nama kategori (mis. Batik) = nilai products.category
   base_unit     string   default UOM kategori (meter|yard|kg|roll|pcs) → default produk baru
   description   string
@@ -274,6 +358,15 @@ Key Fields:
   process_types [tenun|celup|finishing|printing|lainnya], capacity_note,
   capacity_per_month, capacity_unit, default_tariff, tariff_unit [output|input|roll],
   payment_term_code, lead_time_days, entity_id, notes, status, created_*
+  supplier_id  string?  KODE Task 6 (P-11/R-17 opsi B) — tautan ke baris `suppliers` (pemasok PRODUK) yang mewakili mitra
+                        ini di kode produk: barang hasil makloon memakai pemasok tertaut mitra langkah TERAKHIR. Kosong =
+                        belum tertaut. Diubah izin `makloon.create`/`makloon.update` + visibilitas `supplier` (tanpa → 403);
+                        pemasok tidak ada → 400, non-produk → 409 (sebelum nomor MAK-), pemasok wajib terbaca akun
+                        (`kode_produk_service.pemasok_terbaca`, sama dengan pilihan `per_identitas`) → selain itu 403;
+                        PATCH dengan nilai sama tidak diperiksa ulang. Audit `makloon_updated` memuat `before`.
+  (jawaban)    `tertaut` bool (semua) + `pemasok_tertaut {id, name, kode_singkat}` (dihitung, None = belum tertaut) HANYA
+               untuk pemegang visibilitas `supplier`; lainnya (sales) `supplier_id`/`pemasok_tertaut` dibuang
+               (`routers/makloons._dengan_pemasok`) — GET daftar, GET rincian 360, POST, PATCH, DELETE.
 Endpoints:   GET/POST /makloons · GET /makloons/{id} (360) · PATCH/DELETE /makloons/{id} · GET /makloons/{id}/scorecard
 ⚠️ JANGAN BUAT: makloon, subcontractors, vendors_makloon, toll_manufacturers
 ```
@@ -519,6 +612,20 @@ Endpoints:   GET/POST /makloon-orders · GET /makloon-orders/{id} ·
              POST /makloon-orders/estimate (pratinjau wizard) ·
              GET /makloon-orders/claims · GET /makloon-orders/claims/stats ·
              POST /makloon-orders/{id}/claim|claim/approve|claim/reject
+KODE Task 6 (P-11/R-17) — jawaban POST buat order, POST `/steps/{seq}/partner`, GET rincian, dan (hanya bila langkah itu
+             langkah TERAKHIR) POST `/receive`, `/steps/{seq}/tutup-kiriman`, `/record-service` (dua terakhir: langkah kini `received`) memuat
+             `peringatan: [{kode: PEMASOK_MAKLOON_BEDA | MITRA_MAKLOON_BELUM_TERTAUT, pesan, …}]` (dihitung, TIDAK
+             disimpan; `kode_produk_service.peringatan_makloon_untuk`): langkah ber-`seq` terbesar, induk produk hasil
+             berkode baru & ber-`supplier_id`; identitas pemasok induk ≠ identitas pemasok tertaut mitra → BEDA
+             (+ `pemasok_artikel(_id)`, `pemasok_mitra(_id)` hanya untuk visibilitas `supplier`); mitra belum tertaut →
+             BELUM_TERTAUT; induk format lama / tanpa mitra / galat → []. Rencana ganti kode memakai mitra langkah terakhir
+             order makloon terbaru yang langkah terakhirnya `received` (`kode_migrasi_service._riwayat_makloon`).
+KODE Task 7 (P-13) — terima hasil langkah kain TERAKHIR tanpa QC kedatangan (`receive_step` & kiriman per kiriman
+             `makloon_kiriman_service`): roll hasil ber-grade non-A (mis. baris BS pada `…-001`) pindah ke varian grade-nya
+             (`grade_variant_service.selaraskan_roll`, mode kait — tidak pernah menggagalkan penerimaan; dilaporkan
+             `varian_grade`, `varian_grade_peringatan` di jawaban terima) SESUDAH tulisan akhir, sebelum tag RFID otomatis
+             & isi ulang backorder (+ backorder varian tujuan). Dengan QC kedatangan → saat keputusan QC (`qc_service`).
+             `steps[].lots[]` tetap mencatat lot lahir (lot anak pindah varian bertaut genealogi ke lot itu).
 Invariants:  INV-MKO-01..06 (verify_data_integrity blok L4-MKO)
 Docs:        docs/KN_24_PLAN_FASE_D_MAKLOON.md
 ⚠️ JANGAN BUAT: subcon_orders, toll_orders, maklon_orders, work_orders, makloon_claims
@@ -1918,47 +2025,185 @@ Label (satu dokumen satu nama): Tagihan Pemasok · Kontrak Pemasok · Permintaan
 ### customers
 ```
 Collection:  customers
-Router:      routers/customers.py
-Schema:      schemas.py → CustomerCreate, CustomerAddress
-Component:   CustomerPanel.jsx, AdminView.jsx (tab Customer)
+Router:      routers/customers.py (+ routers/customer_addresses.py — alamat per alamat)
+Schema:      schemas.py → CustomerCreate, CustomerPatch (bertipe, extra=forbid) · schemas_crm.py → CustomerAddressPatch
+Component:   CustomerPanel.jsx, CustomerFormModal.jsx, AdminView.jsx (tab Customer)
+Penulis:     HANYA `customer_write_service` (buat/ubah) dan `customer_ownership` (pemegang/PT/tim). Router tidak menulis langsung.
+Aturan murni: `customer_identity` (nama toko ≠ PIC, kunci baku, status, alamat utama, kontak penerima) — PLG Tahap 1, 12 Des 2026
 Key Fields:
   id          string   prefix "cust_"
   code        string   format: "CUST-NNNN"
-  name        string
-  pic_name    string   nama contact person
-  phone       string
-  email       string
-  type        enum     Retailer | Wholesaler | Boutique
-  city        string
-  status      enum     active | inactive
-  addresses   list     [{id, label, recipient_name, phone, city, address, is_primary}]
-  npwp, credit_limit, sales_pic, entity_id   (sudah ada)
-  credit_limit       USANG (CR-T1) — tidak ditulis lagi (POST selalu 0) dan tidak dibaca mesin; plafon = profil kredit
-                     `customer_credit_profiles` (dibaca sebagai cadangan `data_lama` HANYA sampai skrip
-                     `scripts/migrate_credit_profiles.py --terapkan` dijalankan pemilik — H3; cadangan dihapus CR-T3)
-  --- CRM-LITE [PROPOSED KN_17] ---
-  assigned_sales_id  string  FK users (salesperson pemilik) — WAJIB (kunci manajemen; sales kelola miliknya)
-  segment            enum    Retail|Wholesale|Distributor|VIP  (KLASIFIKASI saja, BUKAN penentu harga)
-  tags               list    [string]
-  contacts           list    [{name, role, phone, email, is_primary}]
-  lot_policy         enum    prefer_single|strict_single|allow_mixed (default prefer_single; KN_15)
-  enforce_single_dye_lot  bool  P0-4 — bila true → alokasi SO dipaksa 1 dye_lot (dye_lot_strict)
-  payment_profile    object  {allowed_methods:[kontan|tunai|tempo|dp|bertahap], default_method,
-                              term_days, dp_percent, installment:{count,interval_days}}
-  credit             object  {credit_limit (= profil kredit EFEKTIF, CR-T1), limit_source, ar_outstanding(derived),
-                              overdue_amount(derived), status: active|warning|blocked (`credit_profile_service.status_from`)}
-  customer_group_id  string? penghubung customer sama lintas-entitas (DISIAPKAN, default kosong) [KN_17 S38]
-  status      enum     active | inactive | blocked (USANG sejak CR-T1: blokir kredit = profil kredit `blokir_manual`;
-                       PATCH menerima active/inactive saja; migrasi mengubah `blocked` → `active`) | merged
-  created_by  string
-  created_at  string
+  name        string   NAMA TOKO / BRAND — wajib ≥ 2 huruf, ≠ pic_name setelah baku (NAMA_TOKO_KOSONG / NAMA_SAMA_PIC)
+  name_key    string   TURUNAN name (huruf kecil, tanpa tanda/kata sapaan & badan usaha) — cari & cek kembar; ditulis satu fungsi
+  pic_name    string   PIC toko (orang di pihak pelanggan) — satu sumber PIC
+  phone       string   selalu bentuk baku `62…` (tulisan `08…` dinormalkan saat ditulis; data lama dirapikan skrip)
+  email       string   huruf kecil
+  npwp, npwp_digits  string  npwp_digits = TURUNAN (hanya angka) untuk cek kembar
+  entity_id   string   PT PENGELOLA toko (bukan "pemilik uang"); hanya berubah lewat pintu pindah PT; toko hanya belanja di PT ini
+  status      enum     active | inactive | merged. `blocked` lama diperlakukan seperti active (blokir kredit = profil kredit
+                       `blokir_manual`). PATCH tidak menerima merged; PATCH pelanggan merged → 409. `assert_customer_usable()`
+                       dipakai semua jalur yang memakai pelanggan (PELANGGAN_DIGABUNG / PELANGGAN_NONAKTIF).
+  segment     enum     tertutup: Retail | Wholesale | Distributor | VIP | Umum (KLASIFIKASI saja, bukan penentu harga)
+  assigned_sales_id    string  SATU-SATUNYA sumber sales pemilik; ditulis HANYA `customer_ownership`; wajib anggota daftar sales
+                               aktif PT pengelola (SALES_BUKAN_DAFTAR); kosong hanya untuk toko "lepas" / pelanggan umum
+  assigned_sales_name  string  cache tampilan (penulis tunggal = pintu kepemilikan)
+  sales_team  list     [{sales_id, sales_name, split, …}] — PIC tim SELALU = assigned_sales_id (diturunkan pintu); anggota dicek ke daftar sales PT
+  owner_since string   tanggal kepemilikan sekarang dimulai (= valid_from baris riwayat terbuka)
+  keep_until  string   tanggal (WIB) sampai kapan toko dikecualikan dari "tanpa belanja" — hasil keputusan "Pertahankan" (PLB-T6, Tahap 2).
+                       DIBACA `customer_dormancy` (toko dihitung tanpa belanja hanya bila `keep_until` kosong atau hari ini ≥ `keep_until`);
+                       tidak memutar kepemilikan (tanpa baris riwayat)
+  verification object  (PLB-T9, Tahap 2) bukti verifikasi toko: {status belum(tanpa field)|menunggu|terverifikasi|ditolak, photo{id "cvp_…", path,
+                       content_type, size}, lat, lng, accuracy_m, captured_at (waktu HP, apa adanya), captured_by_id/name, submitted_at,
+                       decided_by_id/name, decided_at, note}. Ditulis HANYA `services/customer_verification` (kirim bukti → `menunggu`;
+                       putuskan → `terverifikasi`/`ditolak`, aksi dual control `customer_verify`: pemutus ≠ pengambil foto). Izin keputusan `customer.verify`.
+                       Pengunci pesanan opsional `pelanggan.verifikasi_sebelum_order` (bertanggal, bawaan mati) hanya mengunci bila menyala PADA saat toko
+                       didaftarkan DAN hari ini (mati = tidak mengunci); toko lama/tanpa `created_at`, walk-in, dan pesanan lanjutan tak pernah terkunci.
+                       Jawaban API (GET dan kedua POST) = metadata tanpa `photo.path`. Indeks (verification.status, entity_id).
+  addresses   list     [{id, label, recipient_name, phone, city, address, lat, lng, is_primary}] — ditulis per alamat lewat
+                       `routers/customer_addresses.py` (POST/PATCH/DELETE/set-primary); PATCH customers dengan `addresses` → 400 LEWAT_ALAMAT
+  addresses_rev int    CAS larik alamat (ALAMAT_SIBUK bila berubah di tengah jalan); INV: TEPAT SATU alamat is_primary
+  city, location      TURUNAN dari alamat utama (disalin saat alamat utama berubah; bukan isian langsung — PATCH city → LEWAT_ALAMAT)
+  contacts    list     [{name, role, phone, email, is_primary}] kontak tambahan; pembaca "kontak penerima" = satu fungsi (PIC dulu)
+  created_by_id / created_by_name  string  pembuat (mengganti `created_by` campur id/nama/email; skrip rapikan mengonversi lalu membuang `created_by`)
+  created_at, updated_at
+  kembar_diakui  object  {alasan, ids[], oleh_id, pada} — ditulis bila pembuat/pengubah menyimpan walau ada calon kembar
+                         (KEMUNGKINAN_KEMBAR 409 → alasan ≥ 5 huruf); kebijakan per PT: setelan `pelanggan.hp_kembar` /
+                         `pelanggan.npwp_kembar` = biarkan | peringatan (bawaan) | tolak (KEMBAR_DITOLAK). Nama+kota sama selalu peringatan.
+  --- gabung (customer_merge_service) ---
+  merged_into, merged_at, merge_reason  (sumber yang sudah digabung; status merged) · merged_customers[{id, at}] (target)
+  merge_lock / merge_target_tertunda  penanda gabung berjalan + tujuan tertunda (percobaan ulang WAJIB ke tujuan sama, 409 bila beda)
+              `merge_lock` = "<now_iso>#<acak>"; PLG-AKHIR (I4): kunci > `MERGE_LOCK_BASI_MENIT` (30 menit, batas teknis) = ditinggal
+              proses mati → gabung ulang / pemeriksaan target / kredit titipan mengambil alih (CAS nilai kunci lama); waktu tak terbaca = segar
+  aktivitas_gabung  object  {first_order_at, first_order_id, first_entity_id, toko_first_order_at} — BELANJA PERTAMA toko asal
+                            yang DIBEKUKAN saat digabung (`customer_activity.beku_gabung`); dasar "pelanggan baru" tak berubah (KP-2)
+  titipan_gabung_keluar  object  penanda pindah titipan 3-langkah CAS saat gabung (idempoten; dihapus saat tuntas)
+  --- CRM-LITE [KN_17] ---
+  tags, lot_policy, enforce_single_dye_lot, payment_profile, credit (turunan; limit = profil kredit efektif CR-T1)
+  credit_limit  USANG (CR-T1) — POST selalu 0; plafon = `customer_credit_profiles`
+  --- USANG (Tahap 1; jangan dibaca/ditulis baru; skrip `scripts/pelanggan_rapikan.py` langkah `usang` membuangnya) ---
+  type (→ segment) · sales_pic (→ assigned_sales_name) · customer_group_id (tak pernah dibaca; indeks dibuang)
+  allocation_policy lewat PATCH (→ FIELD_USANG 400) · default_payment_term (dibuang dari proyeksi) · contact_person · whatsapp · user_id/user_name
 
-⚠️ scoped entity_id (customer terpisah per entitas; customer sama boleh lintas-entitas; kunci=assigned_sales_id)
-⚠️ RBAC row-level: role=sales hanya lihat/kelola customer assigned_sales_id==dirinya (enforce backend)
-⚠️ PK-45 (K-28) → CR-T1: plafon & blokir kredit HANYA lewat pengajuan profil kredit (`credit_profile_requests`, diputus
-   pemegang `credit_profile.approve`). `PUT /api/customers/{id}/credit` (jalur sementara PK-45) dijawab 410;
-   `customer.manage_credit` dicabut. POST menyimpan `credit_limit` 0; isian > 0 → pengajuan `diajukan` atas nama pembuat.
+Indeks (indexes.py): (entity_id, name_key) · (phone) · (npwp_digits, sebagian) · (entity_id, assigned_sales_id, status) ·
+  sales_team.sales_id · uq_code (unik). Tidak ada indeks unik nama/HP: duplikat dijaga lewat cek (`periksa_kembar`). `code_1` ganda dibuang.
+
+⚠️ Aturan pengecekan HANYA pada field yang berubah: PATCH `{tags}` pada pelanggan lama yang belum rapi (HP 08…, tanpa name_key,
+   tanpa riwayat) = 200 tanpa memaksa perapian.
+⚠️ Kode galat (detail {code, message,…}): NAMA_TOKO_KOSONG, NAMA_SAMA_PIC, KEMUNGKINAN_KEMBAR (409), KEMBAR_DITOLAK (409),
+   PELANGGAN_DIGABUNG, PELANGGAN_NONAKTIF, BUKAN_PT_PENGELOLA, TOKO_SALES_LAIN (403), TOKO_LEPAS (403), LEWAT_PINDAH_SALES, LEWAT_ALAMAT,
+   ALASAN_WAJIB, SALES_BUKAN_DAFTAR, PEMBUAT_PEMEGANG, ALAMAT_DIPAKAI, ALAMAT_UTAMA, ALAMAT_SIBUK, FIELD_USANG.
+   Tahap 2 (PLB): NAMA_TOKO_BELUM_SAH (409, pesanan pada toko bernama belum sah — nama kosong/pendek/sama PIC), TOKO_BELUM_TERVERIFIKASI (409,
+   hanya bila `pelanggan.verifikasi_sebelum_order` menyala), KASUS_SUDAH_DIPUTUS (409; dipakai juga permintaan pegang yang sudah diputus),
+   KASUS_TIDAK_BERLAKU (409, toko sudah belanja lagi/pemegang berubah → kasus ditutup `batal`), PERMINTAAN_PEGANG_ADA (409), TOKO_SUDAH_DIPEGANG (409),
+   SUDAH_TERVERIFIKASI (409), VERIFIKASI_TIDAK_MENUNGGU (409), FOTO_LOKASI_WAJIB (400), LOKASI_TIDAK_SAH (400), TANGGAL_TIDAK_SAH (400, laporan pergerakan),
+   GANTI_BERSAING (409, pintu `pindah_pengelola` dengan `harap_sales_id` — pemegang berubah di tengah jalan). ALASAN_WAJIB juga untuk keputusan
+   kasus, permintaan pegang, dan tolak verifikasi.
+⚠️ Akses (`customer_service.can_access_customer(user, cust, untuk=…)`): PENGELOLA (bawaan; kartu 360, riwayat pemilik — PT pengelola)
+   · BACA_PT (bacaan tersaring PT: rekening koran, umur piutang, daftar tagih — juga PT lain yang punya dokumen/saldo nyata toko itu)
+   · UBAH (tulis atas nama toko — PT pengelola saja). Sales (own_scoped) hanya pemegang/anggota tim.
+⚠️ Pesanan: `services/customer_order_guard` — status pelanggan + PT pengelola + pemegang (sales lain → 403 TOKO_SALES_LAIN; toko tanpa pemegang → 403 TOKO_LEPAS "Toko ini belum dipegang sales. Minta Admin Sales/manajer menetapkan pemegang dulu.").
+   Pengecualian "pesanan lanjutan" (tidak ditolak): pengganti retur (PT & atribusi pesanan asal), konversi pesanan khusus yang sudah
+   disetujui, pengajuan harga atas so_id yang ada.
+⚠️ scoped entity_id: customer terpisah per PT pengelola; HP/NPWP yang sama lintas PT = calon kembar (dicek lintas PT).
 ⚠️ JANGAN BUAT: clients, buyers, pembeli, pelanggan_toko, crm_customers
+```
+
+### customer_owner_history  [PLG Tahap 1 — riwayat pemilik toko bertanggal]
+```
+Collection:  customer_owner_history   Prefix: coh_
+Service:     services/customer_ownership.py (SATU-SATUNYA penulis: `buka_riwayat`, `pindah_pengelola`, `lepas`, `pemilik_pada`,
+             `pemilik_pada_banyak`, `riwayat_pemilik`) · pembaca atribusi: services/atribusi_sales.py
+Router:      routers/customers.py (`POST /customers/{id}/reassign` = Pindah Sales) · routers/crm.py (`GET /customers/{id}/owner-history`)
+Satu baris per masa kepemilikan:
+  id · customer_id · entity_id (PT pengelola masa itu) · sales_id · sales_name · valid_from · valid_to (null = sekarang) · terbuka (bool)
+  kind    enum  buat | pindah_sales | pindah_pt | lepas | ambil | impor | lead | isi_awal | pertahankan
+  reason · by_id · by_name · ref (kasus/permintaan, Tahap 2) · created_at
+  dari_sales_id · dari_sales_name · dari_entity_id   pada baris `pindah_*`: pemegang SEBELUMNYA (dasar baris `isi_awal` bila toko belum punya riwayat — R2)
+  ditutup_karena  string  alasan penutupan baris (mis. "pindah", "gabung") · gabung_ke  string  id target gabung (baris tutup karena gabung)
+Index:       uq_owner_history_open — UNIK SEBAGIAN (customer_id) untuk terbuka=true (satu baris terbuka per pelanggan; WAJIB-ADA di verify_contract)
+Aturan:      tulis enam langkah terikat CAS (filter pemegang+PT lama + owner_since); `pemilik_pada(customer_id, tanggal)` untuk tanggal
+             sebelum baris pertama mengembalikan baris paling awal (R3). Pesanan hasil gabung tanpa potret memakai riwayat toko ASAL
+             (`sales_orders.merged_from_customer_id`). Invarian INV-PLG-01/02 di `scripts/integrity_pelanggan.py`.
+⚠️ JANGAN tulis koleksi ini dari tempat lain; JANGAN ubah customers.assigned_sales_id / entity_id / sales_team tanpa pintu kepemilikan.
+```
+
+### customer_dormancy_cases  [PLB-T5/T6 — kasus toko tanpa belanja, Tahap 2]
+```
+Collection:  customer_dormancy_cases   Prefix: cdc_
+Service:     services/customer_dormancy_cases.py (`buka_kasus`, `putuskan`, `tutup_kasus_basi`) · hitungan "tanpa belanja" SATU-SATUNYA di
+             services/customer_dormancy.py (`tanpa_belanja`, `daftar_toko_pt`, `batas_hari`) · tugas harian services/customer_dormancy_job.py
+             (06.30 WIB, job `customer_dormancy_scan`) · antrean meja: services/customer_desk_queues.py
+Router:      routers/customer_dormancy.py (`GET /customer-dormancy-cases`, `POST /customer-dormancy-cases/{id}/decide`, `GET /customers/{id}/dormancy-case`)
+Fields:      id · customer_id · customer_name · customer_code · entity_id · owner_sales_id · owner_sales_name · reference_date · days_without_order · batas
+             · status terbuka | dipertahankan | dipindah | dilepas | batal · decision {aksi, by_id, by_name (aktor otomatis = Sistem), at, reason,
+             to_sales_id, to_entity_id} · created_at · closed_at
+Index:       uq_dormancy_open — UNIK SEBAGIAN (customer_id) untuk status "terbuka" (WAJIB-ADA di verify_contract) · (entity_id, status, created_at)
+Aturan:      hari tanpa belanja = hari sejak max(last_order_at lintas PT, tanggal_buku(owner_since atau created_at)); dihitung bila ≥ batas DAN
+             (keep_until kosong atau hari ini ≥ keep_until). Pengaturan per PT (bertanggal): `pelanggan.hari_tanpa_belanja` (60),
+             `pelanggan.tindakan_tanpa_belanja` (laporan|antrean|lepas; bawaan laporan), `pelanggan.hari_pengingat_sebelum` (0 = mati). Tugas harian idempoten
+             (dua kali sehari tak membuat kasus/notifikasi kembar atau lepas ganda). Pindah/lepas lewat `customer_ownership.pindah_pengelola`
+             (`ref` = id kasus, `harap_sales_id` = pemegang saat kasus dibuka → 409 GANTI_BERSAING bila berubah). Memutus kasus basi (juga GANTI_BERSAING di
+             pintu) → 409 KASUS_TIDAK_BERLAKU, kasus `batal`. Notifikasi mode antrean = ringkas per jalan per PT. Gabung toko: kasus terbuka sumber ditutup
+             `batal` "Toko digabung" (`tutup_kasus_toko`) sebelum sapuan `customer_id`.
+⚠️ JANGAN tulis koleksi ini dari tempat lain; JANGAN menghitung "tanpa belanja" di luar customer_dormancy.
+```
+
+### customer_claim_requests  [PLB-T8 — permintaan pegang toko lepas, Tahap 2]
+```
+Collection:  customer_claim_requests   Prefix: ccr_
+Service:     services/customer_claims.py (`ajukan`, `putuskan`, `batalkan`, `permintaan_terbuka`)
+Router:      routers/customer_claims.py (`POST /customers/{id}/claim-requests`, `GET /customer-claims`, `POST /customer-claims/{id}/decide`, `POST /customer-claims/{id}/cancel`)
+Fields:      id · customer_id · customer_name · entity_id · requested_by_id · requested_by_name · reason · status diajukan | disetujui | ditolak | dibatalkan
+             · decided_by_id · decided_by_name · decided_at · decision_reason · created_at
+Index:       uq_claim_open — UNIK SEBAGIAN (customer_id) untuk status "diajukan" (WAJIB-ADA di verify_contract) · (entity_id, status, created_at) · (requested_by_id, status)
+Aturan:      sales hanya mengajukan untuk toko tanpa pemegang di PT yang boleh ia akses; satu permintaan terbuka per toko (409 PERMINTAAN_PEGANG_ADA).
+             Setuju = `pindah_pengelola(kind="ambil", harap_sales_id="")` (CAS atas "masih lepas"); toko sudah dipegang lewat jalur lain →
+             409 TOKO_SUDAH_DIPEGANG + permintaan `dibatalkan` (pemegang yang ada tak tertimpa); toko digabung/nonaktif → 409 PELANGGAN_DIGABUNG/
+             PELANGGAN_NONAKTIF + `dibatalkan`. Gabung toko: permintaan terbuka sumber `dibatalkan` "Toko digabung" (`batalkan_terbuka`). Izin memutus:
+             `sales_force.assign`.
+⚠️ JANGAN tulis koleksi ini dari tempat lain.
+```
+
+### bs_penurunan_nilai  [BSK-T1 — penurunan nilai barang BS (turun mutu), BS kiloan]
+```
+Collection:  bs_penurunan_nilai   Prefix: bpn_ (id = kunci = "bpn_" + sha1(roll_id|sumber|ref_id)[:16], satu per roll × kejadian)
+Service:     services/bs_nilai.py (`turunkan_nilai` — satu pintu turun mutu, `ulang_penurunan`) · jurnal gl_service.post_bs_penurunan_mutu
+             lewat post_durable (source_type `bs_penurunan_mutu`, source_id = id dokumen) · panel Posting Gagal: posting_registry.KINDS
+             `bs_penurunan_nilai`
+Fields:      id · kunci · entity_id (PT roll) · roll_id · roll_no · product_id · qty · unit · unit_cost_sebelum · base_unit_cost_sebelum ·
+             nilai_sebelum · pct · nilai_sesudah · selisih · unit_cost_sesudah · base_unit_cost_sesudah · sumber regrade | kiloan | po | qc |
+             grade | manual | retur · ref {type, id, number} · alasan · tanggal (tanggal buku) · status pending | done · gl_status pending |
+             posted | failed | not_required · gl_error · gl_failed_at · journal_entry_id · efek_pada · catatan · created_by {id, name} ·
+             created_at · updated_at
+Index:       uq_bpn_id — UNIK SEBAGIAN (id) (REQUIRED_UNIQUE_INDEXES) · ix_bpn_status (entity_id, gl_status)
+Aturan:      PERIKSA (akses PT, roll stok bersisa, grade BS kecuali sumber kiloan, preflight jurnal) → NIAT → EFEK (nilai roll turun dengan
+             CAS atas unit_cost/base_unit_cost/sisa lama + penanda roll `bs_nilai {alasan: turun_mutu, doc_id}` + roll_cost_history) →
+             JURNAL (Dr `persediaan.penurunan_mutu` 5-9600 / Cr persediaan) → SELESAI. Persen sisa = pengaturan bertanggal
+             `inventory.bs_nilai_sisa_pct` (bawaan 0). Mode kait (`ketat=False`): galat preflight → dokumen `failed`, roll utuh.
+⚠️ JANGAN tulis koleksi ini atau menurunkan nilai roll BS dari tempat lain — pakai bs_nilai.turunkan_nilai.
+```
+
+### bs_penghapusan  [BSK-T10 — pengajuan penghapusan barang BS, BS kiloan]
+```
+Collection:  bs_penghapusan   Prefix: hbs_ (id = "hbs_" + kunci kirim layar; nomor "{KODE PT}/HBS-00001", deret per PT `hbs`)
+Service:     services/bs_penghapusan.py (`ajukan`, `putuskan`, `lanjutkan`, `daftar`) · jurnal gl_service.post_bs_penghapusan lewat
+             post_durable (source_type `bs_penghapusan`, source_id = id dokumen) · panel Posting Gagal: posting_registry.KINDS
+             `bs_penghapusan` (status disetujui + gl_status failed/pending) · antrean Pusat Persetujuan `bs_hapus` (jenis `bs_penghapusan`)
+Router:      routers/bs.py (`POST /api/bs/penghapusan` bs.create · `GET /api/bs/penghapusan[/{id}]` bs.view ·
+             `POST /api/bs/penghapusan/{id}/putuskan` bs.approve)
+Fields:      id · kunci · number · entity_id · status menunggu | disetujui | ditolak | selesai · alasan · items [{roll_id, roll_no, bentuk,
+             product_id, qty, unit, nilai, unit_cost, base_unit_cost, status_sebelum, hasil "" | dihapus | berubah}] · total_nilai ·
+             nilai_dihapus · kontrol_potret (dual_control `hapus_bs`) · diajukan_oleh {id, name} · diajukan_pada · tanggal_ajukan ·
+             diputus_oleh {id, name} · diputus_pada · alasan_putusan · tanggal (tanggal buku putusan) · gl_status pending | posted |
+             failed | not_required · gl_error · gl_failed_at · journal_entry_id · journal_entry_ids · selesai_pada · created_at · updated_at
+Index:       uq_hbs_id — UNIK SEBAGIAN (id) · uq_hbs_number — UNIK SEBAGIAN (entity_id, number) (REQUIRED_UNIQUE_INDEXES) ·
+             ix_hbs_status (entity_id, status, created_at)
+Aturan:      Ajukan: barang BS satu PT, status available/damaged, tidak dipesan → roll `hold` + `bs_hapus_id` (tidak bisa dijual).
+             Setujui: PERIKSA semua barang (masih hold dengan id ini, sisa & nilai sama) + preflight jurnal bila bernilai → CAS dokumen
+             menunggu→disetujui → per barang mutasi `bs_dihapus` + `hold → consumed` (sisa 0) + tag RFID pensiun (`bs_dihapus`) →
+             JURNAL Dr `persediaan.penghapusan` 5-9500 / Cr persediaan (Σ nilai barang yang dihapus; 0 → tanpa jurnal) → selesai.
+             Tolak (alasan wajib): barang kembali ke `status_sebelum`. Kontrol dua orang `kontrol.hapus_bs.*` (potret saat diajukan).
+⚠️ JANGAN tulis koleksi ini atau menghapus barang BS dari tempat lain — pakai bs_penghapusan.ajukan / putuskan.
 ```
 
 ### warehouses
@@ -2021,6 +2266,18 @@ Key Fields:
   number       string  format: "SO-NNNNN"  (FIELD = "number", BUKAN "order_number")
   customer_id  string  FK → customers.id
   customer_name string SNAPSHOT (denormalized)
+  # PLG Tahap 1 (12 Des 2026) — sales, alamat & cap waktu (audit B §1.1 baris 1):
+  sales_name / sales_team[] / sales_attribution[]  POTRET sales saat pesanan dibuat: sales_attribution = [{sales_id, split}]
+                       (KP-1/KP-6: angka lama tetap milik sales pada waktu itu; pesanan lama tanpa potret diisi skrip `atribusi`)
+  sales_attribution_sumber  string  "isi_awal" = potret diisi belakangan oleh `scripts/pelanggan_rapikan.py` (bukan saat buat)
+  merged_from_customer_id   string  diset SEKALI saat pesanan dipindah karena gabung pelanggan (toko ASAL) — dasar pemilik-pada-tanggal
+                       & belanja pertama per toko asal
+  shipping_address_id  string  SELALU id alamat pelanggan yang dipakai (bukan teks bebas); alamat dipakai pesanan tak bisa dihapus (ALAMAT_DIPAKAI)
+  shipping_address     {recipient_name, phone, city, address,…} POTRET saat buat · customer_city / shipping_city potret kota
+  created_at           cap waktu; tanggal "belanja" = book_date.tanggal_buku(created_at) (WIB)
+  # Definisi BELANJA (satu fungsi: services/customer_activity.saring_belanja / adalah_belanja): status ∉ {cancelled, draft, expired,
+  # rejected}, order_type ≠ "sample", replacement_for_return kosong, pelanggan bukan shared_walk_in.
+  # Pesanan hanya lahir di PT pengelola toko oleh pemegangnya (customer_order_guard), kecuali pengganti retur / pesanan lanjutan.
   items        list    [{product_id, product_name, sku, quantity, unit, price, subtotal,
                           discount_percent, discount_amount, line_total}]
                         (FIELD item = "quantity" & "price"; BUKAN "qty"/"unit_price")
@@ -2094,6 +2351,9 @@ Key Fields:
 ⚠️ Dispatch flow: sales_orders.confirm → wms.outbound_from_order → outbound_picking.dispatch
 ⚠️ Fase 1B: pricing dihitung services/config_service.compute_order_pricing (PPN ikut PKP entitas);
    approval via evaluate_approval + role_satisfies. INVARIAN: total_amount & item.subtotal tetap GROSS.
+  # BSK (BS kiloan, 17 Des 2026):
+  quality_class string  "bs" = Pesanan BS (juga di setiap baris items[].quality_class); tanpa field = pesanan reguler. Pendapatan ke akun
+                        penjualan.pendapatan_bs (4-1100), tanpa insentif (insentif.hitung_penjualan_bs). Pintu: services/bs_penjualan.py
 ```
 
 ### inventory_lots  [FASE C IMPLEMENTED — Lot KELAS SATU + Genealogi + Recall (D-10/D-26/D-27)]
@@ -2131,6 +2391,11 @@ Key Fields:
                             ← PROYEKSI: selalu recompute dari inventory_rolls (TIDAK pernah $inc)
   legacy_lot_codes  array   jejak string lot lama (mis. "LOT-001", "LOT-MIGRATED")
   merged_into       string? diisi bila lot digabung ke lot lain (jejak audit)
+  ganti_varian_sewa object? KODE Task 7 — sewa SINGKAT {token, at} (TTL 30 dtk) di lot ASAL saat lot anak pindah varian
+                            grade dicari/dibuat (satu lot anak per lot asal × produk tujuan walau regrade serentak).
+                            Lot anak: `source=split`, `source_ref {type: "ganti_varian_grade", id: <lot asal>}`, genealogi ke
+                            lot asal (`lot_service.resolve_or_create`; lot tidak lintas produk, INV-LOT-05). Roll kembali
+                            ke varian asal → lot asal.
   note, created_at, updated_at, created_by, created_by_name
 Index:  lot_number · (owner_entity_id, created_at) · (product_id, owner_entity_id) ·
         (source_ref.id, product_id) · legacy_lot_codes · dye_lot · supplier_lot ·
@@ -2262,6 +2527,9 @@ Key Fields:
   unit             string   base unit (meter|yard|...)
   grade            enum     [FASE A · D-01] A | A1 | A2 | B | BS  (rank 1..5; BS = barang sortir)
                             ⚠️ diubah HANYA lewat services/grade_service.py (PS-09)
+                            KODE Task 7 (P-12): pada produk yang KODE-nya membawa grade (`grade_dalam_kode`: varian
+                            `…-002[-B]`, induk lama bersumbu grade) ganti grade = PINDAH roll ke varian grade-nya
+                            (`grade_variant_service`; lihat `ganti_varian_op`)
   grade_source     enum?    [FASE A · D-23] qc_inspection | quarantine_release | manager_override | migration
   grade_updated_at string?  [FASE A] waktu perubahan grade terakhir
   grade_history    list     [FASE A · PS-09] [{grade_before, grade_after, rank_before, rank_after,
@@ -2300,33 +2568,170 @@ Key Fields:
   defects          list     profil cacat; P0-4 free-text atau 6.2 [{point_value 1..4, count, note}]
   inspection       object?  Fase 6.2 — {points, grade, defects[], gsm_actual?, width_actual?, thresholds, inspected_by, inspected_at}
   rfid_tag_id      string?  FK → rfid_tags (Fase 5)
-  is_remnant       bool     true bila roll = sisa potongan (BS)
+  label_cetak_ulang object? KODE Task 4 — {sebab "kode_produk_diganti", kode_lama, kode_baru, batch, at}: label tertempel masih
+                            mencetak kode produk LAMA (alat ganti kode). Roll ber-tag aktif masuk daftar Cetak & Verifikasi
+                            (`/rfid/print-candidates` `print_state: "kode_berubah"`; cetak → GANTI TAG (KODE Task 8, R-T8a):
+                            SATU job `rfid_tag` source `retag` `reason_code kode_berubah` — EPC baru ditulis ke chip, tag
+                            lama pensiun `replaced:kode_berubah`; izin `wms.approve`, tanpa izin → baris dilewati
+                            `butuh_izin_ganti_tag`; job teks lama terbuka / perpindahan → `di_antrean` / `bergerak`. Tidak
+                            ada lagi job `text_reprint` dari jalur ini. Roll tanpa tag → label QR berkode baru `kind
+                            qr_label`); `label_changes` memuat "kode". Padam saat label berkode baru terkonfirmasi
+                            tercetak (`rfid_print_service.padam_tanda_kode_lama`). Indeks parsial `ix_kode_label_cetak_ulang`.
+                            KODE Task 7 — juga `sebab "grade_varian"` (`batch` = id pindah `gvg_…`, `kode_lama` = kode yang
+                            tercetak, `kode_baru`): roll pindah varian grade; kembali ke kode yang tercetak → tanda padam.
+                            KODE perbaikan M-4 — alat ganti kode pada roll yang SUDAH bertanda: `kode_lama` tanda lama (kode
+                            tercetak) dipertahankan, tanda lama disimpan di `sebelum` (dipulihkan `--batalkan`). Perbaikan
+                            (i) — roll berlabel QR saja (tanpa tag RFID) tampil `print_state "kode_berubah"`
+                            `label_jenis "qr"` (label QR kode baru, `kind qr_label`); daftar disaring sebelum batas.
+  ganti_varian_op  object?  KODE Task 7 (P-12) — penanda SEMENTARA pindah varian grade (`grade_variant_service`):
+                            {id gvg_…, dari, ke, kode_lama, kode_baru, nama_baru, grade_lama, grade, varian_dibuat, qty, unit,
+                            warehouse_id, owner_entity_id, lot_lama, lot_lama_id, lot_baru, lot_baru_id, source, reason,
+                            actor, at, jalan}. Ditulis BERSAMA `product_id`/lot/salinan `sku`·`product_name` (+ grade lewat
+                            `set_roll_grade`) dalam SATU CAS; langkah lanjutan (`selesaikan`, idempoten, sewa `jalan` TTL 120
+                            dtk: mutasi `ganti_varian_grade`, saldo 2 segmen, agregat 2 lot, `rfid_tags`, `label_cetak_ulang`,
+                            audit `roll_varian_grade`) menghapusnya; tertinggal (proses mati) → diteruskan saat roll disentuh
+                            grade/Ubah data/pindah lagi, saat server start, dan oleh job penjadwal `grade_varian_sweep`
+                            (KODE perbaikan M-3: penanda lebih tua dari `SEWA_TTL`, `sapu_ganti_varian_macet`).
+                            HPP/`unit_cost` TIDAK berubah, tanpa jurnal.
+                            `grade_history[]` entri pindah + `varian_op, product_id_before/after, sku_before/after`.
+                            Roll lahir/diputus ber-grade lain dari grade kodenya (QC kedatangan, retur lepas karantina /
+                            cutloss / qc2 stok, BMM, GRN tanpa QC, terima makloon langkah terakhir) → `selaraskan_roll`
+                            (mode kait). Roll dicadangkan/dipindah/bukan di gudang → 409 `GRADE_ROLL_DIPEGANG` /
+                            `GRADE_ROLL_BUKAN_DI_GUDANG`; varian target nonaktif → 409 `VARIAN_GRADE_NONAKTIF`.
+  is_remnant       bool     true bila roll = sisa potongan (barang sisa; BUKAN BS = barang sortir)
   created_at, updated_at, created_by, created_by_name
 
 ⚠️ SSOT fisik stok. inventory_balances = PROYEKSI yang di-rebuild dari sini.
 ⚠️ Reservasi terjadi di LEVEL ROLL (atomic find_one_and_update status available→reserved).
 ⚠️ Penjualan owner-scoped: roll hanya boleh dijual entitas pemiliknya (owner_entity_id == SO.entity_id).
 ⚠️ JANGAN BUAT: stock_units, rolls (lepas), stock — gunakan inventory_rolls (namespace inventory_*).
+  # BSK (BS kiloan, 17 Des 2026) — field tambahan, semua opsional (tanpa field = roll biasa):
+  bentuk        string  "karung" (BS kiloan: satuan kg, nomor KRG-…, tidak pernah dipotong) | tanpa field = roll. Enum BENTUK_STOK
+  bs_asal       object  {sumber makloon|regrade|stok_awal, ref_type, ref_id, ref_number, step_seq, roll_asal[]} — asal karung (BS_SUMBER)
+  bs_nilai      object  {alasan makloon|karung|turun_mutu, pada, ref, doc_id} — penanda "bernilai 0 dengan sengaja" / sudah diturunkan nilainya
+  bs_po         object  {keputusan klaim|terima, grn_id, po_id, oleh, pada, alasan} — keputusan BS dari PO (penerimaan barang)
+  bs_hapus_id   string  id bs_penghapusan yang menahan roll/karung (status hold) sampai disetujui/ditolak
+  bs_jadi_karung string kunci kirim Turunkan ke BS (hasil karung) — penanda roll sudah dikonsumsi jadi karung (idempotensi)
+⚠️ BSK: roll BS & karung TIDAK ikut alokasi pesanan reguler; hanya Pesanan BS (sales_orders.quality_class "bs"). Nilai roll diubah hanya lewat
+   bs_nilai.turunkan_nilai; karung dibuat hanya lewat services/bs_karung.py.
 ```
 
 ### inventory_movements
 ```
 Collection:  inventory_movements
-Router:      routers/inventory.py
-Component:   InventoryStockView.jsx (tab Ledger)
-Movement Types:
-  initial_stock | inbound_receiving | outbound_dispatch |
-  transfer_out | transfer_in | cycle_count_adjustment | reservation | release_reservation
-  [PROPOSED KN_15] + ownership_transfer_out | ownership_transfer_in (inter-company, owner berubah)
-  [PROPOSED KN_15] + remnant_created | quarantine_in | quarantine_out | scrap
-Key Fields:
-  id, product_id, warehouse_id, movement_type, quantity, unit,
-  batch, lot, roll_id, source_document, timestamp
-  [PROPOSED KN_15] + owner_entity_id (wajib), roll_id (FK inventory_rolls),
-                     from_owner_entity_id & to_owner_entity_id (utk ownership_transfer)
+Router:      routers/inventory.py · routers/movement_report.py (ADAPTASI P2: Laporan Mutasi & Kartu Stok —
+             GET /api/inventory/movement-report/summary|rows, GET /api/inventory/stock-card)
+Component:   InventoryStockView.jsx (tab Mutasi → wms/inventory/MovementReport.jsx; panel saldo → StockCardPanel.jsx)
+Movement Types: SATU katalog — backend/services/movement_catalog.py (MOVEMENT_TYPES: label, arah
+  masuk|keluar|pindah|non_fisik, fisik), dibaca layar lewat GET /api/inventory/movement-types
+  (frontend useMovementTypes). Jenis baru WAJIB didaftarkan di katalog (uji test_ADP0_katalog_mutasi).
+  ADAPTASI: manual_receipt (+) · manual_issue (−) · roll_correction (±/0); pindah rak = putaway.
+Key Fields (penulis baku services/movement_service.record_movement, ADAPTASI P0):
+  id, movement_type, quantity (bertanda, satuan dasar), unit, product_id, warehouse_id, owner_entity_id,
+  roll_id, qty_rolls, lot, lot_id, batch, source_document (nomor manusia), source_doc_type, source_doc_id,
+  actor_id, actor_name, from_/to_warehouse_id, from_/to_bin_id, from_/to_bin_code, from_/to_lot,
+  reason, adaptasi, timestamp, book_date (tanggal buku WIB, PK-37)
+  Penulis lama: field lama tetap (by/created_by/notes/direction/ref_type/ref_id; ownership_transfer:
+  from_owner_entity_id & to_owner_entity_id) — laporan menormalkan saat dibaca.
+  Pembaca saldo: services/movement_report_service.py — tanda dari ARAH katalog (qty keluar lama tanpa minus),
+  saldo = stok fisik (B-6), pemeriksaan diri selisih_buku vs roll berstatus fisik. JANGAN menjumlah `quantity` mentah.
+  KODE Task 7 (P-12) — jenis `ganti_varian_grade` "Ganti Varian Grade" (katalog arah None = ±, bertanda): SEPASANG baris
+  per roll pindah varian grade — `mov_<op>_keluar` (−qty, `qty_rolls` −1, produk lama) + `mov_<op>_masuk` (+qty, +1, produk
+  baru), `source_doc_type=ganti_varian_grade`, `source_doc_id=gvg_…`, extra `from_product_id, to_product_id, from_sku,
+  to_sku, grade_before, grade_after`. Laporan Mutasi & Kartu Stok TIDAK menghitungnya masuk/keluar gudang: kolom sendiri
+  `ganti_varian` (Σ satu gudang = 0), `saldo_akhir = awal + masuk − keluar + ganti_varian`; rincian bertanda
+  `ganti_varian: true` (asal → tujuan = kode lama → kode baru); Excel kolom "Ganti varian grade (stok gudang tetap)"
+  (paling akhir); Pusat Export `FIELD_EKSPOR` + `from_sku`, `to_sku`. Saringan arah masuk/keluar tidak memuatnya.
 
 ⚠️ APPEND-ONLY — tidak pernah update/delete movement yang sudah ada
 ⚠️ JANGAN BUAT: stock_history, gerakan_stok, stock_log
+```
+
+### manual_receipts  [ADAPTASI P1a — Barang Masuk Manual (`BMM-`), mode adaptasi inventory]
+```
+Collection:  manual_receipts      Prefix: bmm_   Nomor: BMM-YYMM-#### (jenis `bmm`, deret bersama, sisipan = bulan
+             tanggal dokumen, ulang bulanan — Penomoran Dokumen)
+Router:      routers/manual_receipt.py — /api/inventory/manual-receipts (POST buat draf, GET daftar, GET /{id}, PUT /{id},
+             POST /{id}/post, POST /{id}/cancel)
+Service:     services/manual_receipt_service.py (periksa, posting CAS draft → posting → posted, kompensasi)
+Fields:      id · number · entity_id (PT pemilik roll) · warehouse_id · date (tanggal barang datang, ≤ hari ini) ·
+             supplier_name (teks bebas) · supplier_id (pemasok master, opsional) · supplier_dn_number · note ·
+             status draft | posting | posted | cancelled · lines[{line_id, product_id, lot (teks persis kain/Excel → dye_lot
+             + kode lot ERP, B-2), grade, unit (satuan input), base_unit, unit_cost (HPP per satuan baris | null, B-5),
+             bin_id | null, bin_code, lengths [panjang per roll, satuan baris], qty_base [satuan dasar, 4 desimal],
+             total_rolls, total_qty}] · line_count · roll_ids (urutan roll = urutan cetak) · total_rolls · total_qty
+             (satuan dasar) · total_unit · created_by{id,name} · posted_by{id,name} · posted_at · adaptasi: true ·
+             error (pesan posting gagal terakhir | null) · cancelled_by/at · cancel_reason ·
+             selama `posting`: posting_token · posting_started_at · posting_beat_at (detak per roll) · posting_by ·
+             posting_failed (kompensasi tertahan roll terpakai) · rolls_tertahan · posting_reclaimed {at, by, from_*}
+Roll:        create_inbound_roll(acquired_via="manual_receipt", ref_id=<id>, dye_lot=lot, qty_places=4) → acquired.via
+             manual_receipt, acquired.ref_id, manual_receipt{id, number, line_id, date, supplier_*}, cost_missing,
+             bin_code. Id roll turunan (dokumen, baris, urutan).
+Mutasi:      manual_receipt (+) lewat record_movement: source_document = nomor, source_doc_type manual_receipt,
+             source_doc_id, actor, adaptasi true, book_date = tanggal dokumen, to_warehouse_id/to_bin_id/to_bin_code.
+             Posting gagal sebelum `posted` (juga CancelledError) → roll dokumen itu yang BELUM TERSENTUH dihapus beserta
+             mutasinya (kompensasi, pola initial-stock); roll terpakai dibiarkan → `posting_failed`, posting ulang
+             menyelesaikan. `posting` tanpa detak > KLAIM_BASI_MENIT (10) → post/cancel berikutnya mengambil alih
+             (roll yang sudah lahir dipakai lagi, mutasi `mov_<roll>` yang hilang ditulis).
+Index:       ix_adp_bmm_status (entity_id, status, date) · ix_adp_bmm_number UNIK (number)
+Izin:        tulis = inventory.manual_in (hanya saat inventory.mode_adaptasi PT menyala, 403 MODE_ADAPTASI_MATI) ·
+             baca = inventory.view
+Cetak:       sumber label RFID `manual_receipt:<id>` (rfid_print_plan; urutan roll_ids; source_label = nomor)
+⚠️ Tanpa jurnal (A-1): tidak memanggil gl_service. HPP kosong dilengkapi lewat PATCH /inventory/rolls/{id}/opening-cost.
+⚠️ Hanya barang BARU DATANG (B-1) — stok yang sudah di rak lewat Pendaftaran awal.
+```
+
+### bmm_import_tokens  [BMM-IMPOR — token pratinjau impor Excel Barang Masuk Manual (pemilik 23 Des 2026)]
+```
+Collection:  bmm_import_tokens    _id = id = imp_<hex32>   (BUKAN dokumen bisnis — tanpa entity_id, tidak tampil di layar)
+Router:      routers/manual_receipt_import.py — /api/inventory/manual-receipts/import/{template, preview, confirm}
+Service:     services/bmm_import_service.py (baca berkas opname → rencana → konfirmasi lewat lapisan layanan bersama)
+Fields:      user_id (pengguna pratinjau; konfirmasi hanya oleh pengguna ini) · sha256 (berkas) · warehouse_id · nama_berkas ·
+             lembar[] · baris_mentah[] (baris berisi barang hasil baca berkas) · sidik (sha256 rencana: status/id master/isi
+             baris & dokumen — beda saat konfirmasi = 409 DATA_BERUBAH) · status pratinjau | memproses | selesai ·
+             error · hasil (jawaban konfirmasi — konfirmasi ulang = jawaban sama) · created_at · kedaluwarsa (+30 menit) ·
+             simpan_sampai (+24 jam; dihapus pratinjau berikutnya) · mulai / selesai_at / gagal_at
+Tulisan:     pratinjau = sisip token saja; konfirmasi = CAS pratinjau → memproses → selesai (gagal → kembali pratinjau +
+             error). Pemasok/induk/varian/BMM dibuat lewat jalur router yang sama (klaim kode singkat atomik, nomor SUP-,
+             kode artikel, generate varian, DRAF BMM — tidak diposting).
+```
+
+### manual_issues  [ADAPTASI P1b — Barang Keluar Manual (`BKL-`), mode adaptasi inventory]
+```
+Collection:  manual_issues        Prefix: bkl_   Nomor: BKL-YYMM-#### (jenis `bkl`, deret bersama, sisipan = bulan
+             tanggal dokumen, ulang bulanan — `BKM-` sudah dipakai Bukti Kas Masuk)
+Router:      routers/manual_issue.py — /api/inventory/manual-issues (POST buat draf, GET daftar, GET /roll-lookup?code=,
+             GET /{id}, PUT /{id}, POST /{id}/post, POST /{id}/cancel); surat jalan GET /api/pdf/render/manual_issue/{id}
+             (hanya `posted` — `printable` + `printable_query`, juga Pusat Dokumen & permintaan e-sign; templat Surat Jalan
+             `shipment` — DOC_REGISTRY `template_of`, bukan templat sendiri; token SJ `no_pesanan` = nomor BKL,
+             `pengiriman_ke` = penerima)
+Service:     services/manual_issue_service.py (periksa, kerja keluar, kompensasi) + mesin posting bersama
+             services/doc_posting_claim.py (klaim CAS + token, detak, ambil alih, kompensasi terlindung — juga dipakai BMM)
+Fields:      id · number · entity_id · warehouse_id · date (≤ hari ini) · tujuan (kode `inventory.tujuan_keluar_manual`) ·
+             tujuan_label · status_akhir delivered | consumed · recipient_name · customer_id · vehicle · driver · note
+             (wajib bila tujuan menuntut) · status draft | posting | posted | cancelled · lines[{line_id, roll_id, qty | null
+             (kosong / ≥ panjang = utuh)}] · line_count · issued[{roll_id, roll_no, qty, unit, status_akhir, child_of | null}]
+             · parents_needing_label [roll induk yang dipotong — label perlu cetak ulang] · total_rolls · total_qty ·
+             created_by · updated_by · posted_by · posted_at · adaptasi: true · error · cancelled_* · selama `posting`:
+             posting_token · posting_started_at · posting_beat_at · posting_by · posting_failed · rolls_tertahan ·
+             posting_reclaimed · posting_blocked {code: BARIS_TIDAK_DIPEGANG, rolls} (posting ulang tidak menyelesaikan)
+Roll:        SATU reserve_specific_rolls(semua baris, ref {type manual_issue, id, number}, qty_places=4, rollback=False;
+             potong = anak keluar, induk tetap) → SATU roll_state.transition reserved → delivered | consumed (B-4; extra
+             manual_issue{…}, delivered_at / consumed_at, consumed_ref). Tag RFID: delivered tidak diubah (sama dengan kirim
+             SO); consumed dicabut (retire_tags_of_roll, pola opname). Kompensasi potongan (kebalikan tanpa mutasi dari potong
+             tanpa mutasi): anak dipegang dulu (`merge_into` = id induk), panjang + berat anak kembali ke induk
+             (`merged_children` di induk, idempoten), lalu anak dihapus. Lanjutan posting yang sudah mengeluarkan roll:
+             status akhir = status roll yang sudah keluar; baris tanpa roll dipegang → klien menerima 409
+             `POSTING_TERHENTI` (sebab `BARIS_TIDAK_DIPEGANG` di pesan; dokumen `posting_blocked {code, rolls}`, petunjuk
+             "hubungi admin" — runbook docs/operasional/MODE_ADAPTASI.md › BKL macet).
+Mutasi:      manual_issue (−qty) per roll yang keluar lewat record_movement, id tetap per (dokumen, roll); adaptasi true,
+             from_warehouse_id/from_bin_id/from_bin_code, reason = tujuan · keterangan, extra tujuan/recipient_name. Induk
+             yang dipotong tanpa mutasi (Σ mutasi = Σ roll fisik).
+Index:       ix_adp_bkl_status (entity_id, status, date) · ix_adp_bkl_number UNIK (number) · id unik
+Izin:        tulis = inventory.manual_out (hanya saat inventory.mode_adaptasi PT menyala) · baca = inventory.view ·
+             kontrol dua orang `kontrol.barang_keluar_manual.min_orang` ("2" → pembuat/pengubah draf ≠ pemosting)
+⚠️ Tanpa jurnal (A-1). Roll yang dicadangkan dokumen lain ditolak dengan nama dokumennya. Gerbang U300 tidak diubah:
+   roll `delivered`/`consumed` yang melintas gerbang keluar dinilai "sudah keluar" (keputusan gerbang = spec §9).
 ```
 
 ### system_settings  [Fase 1A IMPLEMENTED — Configuration Foundation]
@@ -2914,6 +3319,12 @@ Index:       uq_id (unik) · uq_customer_entity (customer_id, entity_id) UNIK, W
   deposit_balance       titipan pelanggan di PT pasangan (G5-A T1, M1: `customer_deposit_service.saldo_dari`) · store_credit_balance (buku saldo
                         kredit pasangan) · penalty_outstanding (Σ nota denda terbit − terbayar)
   last_payment_at · last_payment_amount   kwitansi tidak-batal terakhir
+  # PLG Tahap 1 — TURUNAN AKTIVITAS (definisi belanja `customer_activity`; ikut `compute`/`rebuild_all`, ikut sidik basi):
+  first_order_at · first_order_id          belanja PERTAMA toko ASAL di PT ini (per toko asal: pesanan hasil gabung dihitung ke toko asalnya)
+  last_order_at · last_order_id · last_order_number   belanja terakhir (pesanan hidup menurut definisi belanja)
+  last_shipped_at                          surat jalan terakhir (join order_id; di luar sidik, andal pada kait SJ + invarian INV-BAL-01)
+  Sidik (fingerprint) mencakup order_type / replacement_for_return / surat jalan agar baris basi terdeteksi.
+  Toko yang belum pernah belanja TIDAK punya baris; pembaca memakai owner_since / created_at.
   stale · stale_reason  refresh gagal (dibetulkan pembaca `get` / job harian) · rebuilt_at · updated_at · created_at
 Ditulis HANYA `customer_balance_service` (`refresh`, `rebuild_all`). Pemicu refresh: fungsi alokasi PK-19 (`_segarkan`,
 `remove_unborn`), simpan/batal kwitansi, deposit, saldo kredit, kait jadwal tagihan, nota denda, rencana cicilan baru.
@@ -3491,6 +3902,131 @@ sampai") · `milestones[]` {id, milestone, label, at, by, note, replaced, record
   TIDAK hilang: setiap penandaan menambah baris `milestones[]` ber-`replaced`.
 * Layar: `features/sales/ReturnJourneyPanel.jsx` (di dalam `ReturnDetail`).
 
+### sales_returns — alur pemeriksaan dua tahap `flow = "qc2"`  [RQC — retur QC dua tahap, 17 Des 2026]
+Spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §6 · hasil `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md`.
+Penanda dipotret saat retur dibuat bila pengaturan `returns.alur_dua_tahap` (bawaan **mati**) nyala untuk PT-nya; retur tanpa
+`flow` = alur lama dan tidak menyentuh kode qc2 (`return_qc2_flow.is_qc2`). Status dokumen = sisi uang pelanggan
+(`return_state.TRANSITIONS_QC2`; `*_settled` = "Uang pelanggan selesai", pembalikan → `approved`); urusan barang di field terpisah.
+```
+Field baru (qc2 saja):
+  flow                 "qc2" | kosong (alur lama) — tidak pernah diubah
+  precheck             {session_id (rqcs_…), place toko|gudang, warehouse_id, by_id, by_name, at}
+  items[].roll_details[rid]  + scan_method qr|ketik|pilih · label_missing · est_length (null = utuh) · shipped_qty
+                       (potret panjang SJ); hangtag_missing / cut_by_customer yang ada dipakai
+  ongkir_bearer        kn | pelanggan (potret master alasan) · ongkir_bearer_locked (sejak disetujui)
+  approval_ack         {flags[{roll_id, roll_no, hangtag_missing, label_missing}], note, by, by_id, at}
+  estimate_history[]   {roll_id, from, to, by, at, note}
+  roll_locations[rid]  tahap baru with_holder (+ holder {type sales|armada|ekspedisi, name, user_id, manifest_id}),
+                       returned_to_customer, lost — satu penulis `return_journey_service.scan`
+  manifest_rolls[rid]  {manifest_id, number} selama roll di kiriman terbuka (CAS satu roll satu kiriman)
+  goods_stage · goods_counts · goods_rev   turunan; SATU penulis `return_qc2_flow.refresh_goods_stage` (INV-RQC-01)
+                       at_customer < with_holder < at_warehouse < in_transit < at_qc < qc_done < done
+                       (+ returned_to_customer · not_returning · lost)
+  ongkir_pelanggan[]   {id, manifest_id, manifest_number, amount, status terbuka|dipotong|perlu_ditagih|ditagih,
+                       settlement_id, billed_ref, at}
+  receipt_log[]        {receipt_no, channel cetak|wa, by, at}
+  qc2_summary          {inspection_number, rolls_done, at} saat SPK QC retur ditutup
+Index:     (flow, goods_stage, entity_id)
+Router:    routers/sales_returns_qc2.py — /api/sales-returns-precheck{,/meta,/lookup} · /api/sales-returns/{id}/qc2/
+           {pickup, return-to-customer, receipt, receipt-log, rolls/{roll}/lost, fates, rolls/{roll}/fate} ·
+           /api/sales-returns-findings
+Service:   return_qc2_flow (penanda, tahap barang) · return_qc2_precheck · return_qc2_approval · return_custody_service ·
+           return_qc2_stock / return_qc2_transit (nilai sejak nota kredit) · return_qc2_ongkir · return_qc2_bandung (SPK) ·
+           return_qc2_nasib{,_baca} · return_qc2_desk (meja) · return_qc2_migrasi (bootstrap)
+```
+
+### return_transit_values  [RQC-T4/T5 — buku pembantu akun Persediaan Retur Dalam Perjalanan]
+```
+Collection:  return_transit_values      ID: rtv_<retur>_<roll>_<penyelesaian> (tetap, idempoten)
+Service:     services/return_qc2_stock.py (tulis saat langkah stok penyelesaian per roll qc2; `land_transit`) ·
+             services/return_qc2_transit.py (tandai hilang, pembalikan qc2, ulang posting)
+Fields:      id · return_id · return_number · entity_id · settlement_id · roll_id · roll_no · item_index · product_id · qty · unit
+             · unit_cost · base_unit_cost · amount · condition · status open | landed | lost | reversed · value_state pending |
+             valuing | done | failed · landed_roll_id · landed_warehouse_id · landed_at · gl_status · gl_error ·
+             journal_entry_id · loss_gl_status · loss_gl_error · loss_journal_entry_id · reversal_gl_status · created_by ·
+             created_at · updated_at
+Index:       uq_transit_roll_settlement — UNIK WAJIB (return_id, roll_id, settlement_id) · (entity_id, status) · (return_id)
+Jurnal:      nota kredit Dr 1-1320 / Cr HPP (roll belum di gudang KN) · tiba `return_transit_landing` Dr 1-1300 / Cr 1-1320 ·
+             hilang `return_transit_loss` Dr 5-9500 / Cr 1-1320 · pembalikan qc2 membalik pendaratan
+Registri:    posting_registry `return_transit_value`, `return_transit_loss`, `return_transit_reversal`
+Invarian:    INV-RQC-02 — per PT Σ amount baris open (+ landed yang jurnal pendaratannya belum terposting) = saldo akun
+             pemetaan `retur.persediaan_perjalanan` (bawaan 1-1320; buku pembantu kontrol `persediaan_retur_perjalanan`,
+             jurnal manual ke akun ini ditolak, P10)
+⚠️ JANGAN tulis koleksi ini dari luar return_qc2_stock / return_qc2_transit.
+```
+
+### return_manifests  [RQC-T6 — kiriman retur ke Rancamalang (manifes `KRT-`)]
+```
+Collection:  return_manifests           Prefix: krt_   Nomor: KRT- per PT (jenis `krt`, doc_number_kinds)
+Router:      routers/return_manifests.py — /api/sales-returns-manifests (GET daftar+CSV, GET /{id}, POST, POST /{id}/rolls,
+             DELETE /{id}/rolls/{roll}, POST /{id}/dispatch, /receive, /cancel, PUT /{id}/cost) ·
+             POST /api/sales-returns/{id}/qc2/ongkir/{entry}/billed
+Service:     services/return_manifest_service.py · return_manifest_trip.py (berangkat/tiba) · return_manifest_cost.py (biaya,
+             jurnal, pembagian per roll) · return_qc2_ongkir.py (ongkir pelanggan)
+Fields:      id · number · entity_id · status draft | dispatched | partially_arrived | arrived | cancelled · origin {kind,
+             warehouse_id, customer_id} · destination_warehouse_id (wajib gudang area QC) · mode own_fleet | third_party ·
+             carrier · tracking_no · driver · vehicle · rolls[{roll_id, roll_no, return_id, return_number, customer_id,
+             arrived_at}] · cost {amount, vat_amount, pay_account_code, rev, set_by, set_at} · allocations[{return_id,
+             return_number, rolls, amount, bearer}] · gl_status · gl_error · journal_entry_id · …
+Index:       number unik (UNIQUE_DOC_NUMBER_FIELDS) · (entity_id, status, created_at) · (rolls.return_id)
+Jurnal:      `return_manifest` / `<kiriman>:<rev>` Dr 6-4500 (+ PPN masukan) / Cr akun bayar; ubah biaya = balik + baru
+Izin:        isi/berangkat/terima = sales_return.update atau wms.scan · biaya = sales_return.post_logistics
+⚠️ Satu roll hanya di satu kiriman terbuka (sales_returns.manifest_rolls, 409 ROLL_SUDAH_DI_KIRIMAN).
+```
+
+### return_roll_fates + customer_return_findings  [RQC-T8 — nasib barang per roll & temuan QC retur]
+```
+Collection:  return_roll_fates          ID: <retur>:<roll>
+Service:     services/return_qc2_nasib.py (tulis; "Terapkan nasib") · return_qc2_nasib_baca.py (panel, temuan)
+Fields:      id · return_id · return_number · entity_id · customer_id · roll_id · roll_no · product_id · unit · line_id · qc
+             (potret baris SPK) · fate stok | potong | buang · grade · cut_from · cut_to · cut_treatment bs | dispose · cause ·
+             finding · qty_claim · qty_valued ·
+             qty_qc · unit_cost · base_unit_cost · sold_grade · adjust_qty · adjust_amount · impairment_amount ·
+             writeoff_amount · stock_roll_id · stock_roll_no · steps {adjust, value, split} · adjust_gl_status ·
+             writeoff_gl_status · status pending | done | failed · error · by · by_id · created_at · updated_at
+Index:       uq_fate_return_roll — UNIK WAJIB (return_id, roll_id) · (entity_id, status)
+Jurnal:      `return_qc_qty_adjust` / id nasib (kurang Dr 5-9500 / Cr 1-1300; lebih kebalikannya) · `inventory_writeoff` / roll
+             (buang) · impairment & cutloss lewat jalur yang ada (`return_grade_impairment`, `return_cutloss`)
+
+Collection:  customer_return_findings   ID: = id nasib
+Fields:      id · customer_id · customer_name · entity_id · return_id · return_number · roll_id · roll_no · product_id · note ·
+             qty_claim · qty_qc · unit · fate · by · by_id · at
+Index:       uq_finding_return_roll — UNIK WAJIB (return_id, roll_id) · (customer_id, at)
+Pemakai:     kartu pelanggan "Temuan QC retur" (GET /api/sales-returns-findings, `customer.view` + akses toko). Uang tidak berubah.
+```
+
+### return_supplier_claims  [RQC-T9 — draf klaim retur ke pemasok/makloon (`KRP-`)]
+```
+Collection:  return_supplier_claims     Prefix: krp_   Nomor: KRP- per PT (jenis `krp`)
+Router:      routers/return_claims.py — /api/sales-returns-claims (GET daftar, GET /{id}, POST /{id}/check, /forward, /cancel)
+Service:     services/return_supplier_claim_service.py (lahir dari nasib `step_from_fate`; periksa; teruskan)
+Fields:      id · number · entity_id · return_id · return_number · party_type pemasok | makloon | belum_diketahui ·
+             party_id · party_name · po_id · po_number · makloon_order_id · lines[{roll_id, roll_no, product_id, qty, unit,
+             unit_price, amount, basis, defect_summary, fate, ongkir_share}] · ongkir_amount · total · status draf |
+             diperiksa | diteruskan | dibatalkan · aktif · checked_by/at · forwarded {kind retur_beli | manual,
+             purchase_return_id, reference, by, at} · cancel_reason
+Index:       uq_claim_return_party — UNIK WAJIB (return_id, party_type, party_id) parsial {aktif: true} · number unik ·
+             (entity_id, status) · (return_id)
+Izin:        periksa/teruskan/batal = sales_return.post (+ purchase_return.create untuk "Buat retur beli")
+⚠️ Tanpa jurnal sendiri: retur beli yang dibuat dari klaim memakai `purchase_return_service.create_from_sales_return`.
+```
+
+**Master `complaint_reasons` (RQC):** field baru `ongkir_ditanggung` `kn` | `pelanggan` (baris tanpa field = `kn`,
+`return_qc2_ongkir.bearer_for`) — kolom "Ongkir ditanggung" di Master Data. Kode baru `salah_pesan` "Salah pesan (alasan
+pelanggan)" → `pelanggan`, `claimable=False`, `needs_inspection=False` (benih `domain_registry.COMPLAINT_REASONS`; disisip sekali
+ke lapisan global master yang sudah berisi oleh `return_qc2_migrasi.migrate_rqc_salah_pesan`).
+
+**Kode galat RQC** (bentuk `HTTPException(status, detail={"code", "message", …})`, teks persis spec §12):
+`ROLL_TIDAK_DIKENAL` 404 · `ROLL_BUKAN_PELANGGAN_INI` 409 · `ROLL_SUDAH_DIKLAIM` 409 · `QC2_BUTUH_ROLL` 400 · `ALUR_QC2_MATI` 409 ·
+`PERIKSA_AWAL_BELUM_LENGKAP` 400 · `PERKIRAAN_DI_LUAR_BATAS` 400 · `TANDA_BELUM_DIPERIKSA` 400 · `ALUR_QC2_JALUR_LAIN` 409
+(endpoint lama `/settle`, `/settle-preview`, `/inspect/start`, `/inspect/complete`, `/quarantine/release`, `/return-shipment`,
+`/milestone`, biaya logistik `customer_return`/`qc_trip`) · `BUKAN_ALUR_QC2` 409 · `BARANG_TIDAK_DI_TEMPAT` 409 ·
+`ROLL_SUDAH_DI_KIRIMAN` 409 · `TUJUAN_BUKAN_AREA_QC` 400 · `KIRIMAN_TIDAK_BISA_DIUBAH` 409 · `BELUM_TIBA_DI_QC` 409 ·
+`ROLL_TIDAK_KEMBALI` 409 · `UANG_PELANGGAN_BELUM_DIPROSES` 409 · `HASIL_QC_BELUM_ADA` 409 · `NASIB_SUDAH_DITERAPKAN` 409 ·
+`HILANG_BELUM_BISA` 409 · `PEMBALIKAN_SUDAH_ADA_NASIB` 409 · `KLAIM_SUDAH_DIPUTUS` 409 · `ALASAN_WAJIB` 400.
+
+⚠️ JANGAN BUAT koleksi `return_shipments_qc`, `return_qc_results`, `supplier_claims`, `return_findings` — pakai lima koleksi di atas.
+
 ### approval_policies  [KP-T4 — satu tabel kebijakan persetujuan untuk semua antrean]
 Satu baris = satu rentang nominal pada satu jenjang satu jenis dokumen (`approval_kinds.APPROVAL_KINDS`: tiap kunci
 `approval_backlog_service.QUEUES` punya ≥ 1 jenis, dijaga INV-APPR-01 aturan G). Yang boleh memutus = pemegang izin
@@ -3859,6 +4395,8 @@ Key Fields:
   id, code, name, npwp, pic_name, phone, email, address, city,
   process_types [tenun|celup|printing|jahit|finishing|...], payment_term_code,
   lead_time_days, entity_id, notes, status, created_by, created_at, updated_at
+  supplier_id (KODE Task 6, P-11) — pemasok produk tertaut untuk kode produk barang hasil makloon; jawaban + `tertaut`,
+    `pemasok_tertaut` (hanya visibilitas `supplier`) — rincian di bagian `makloons` [M1] di atas.
 Endpoints:   GET/POST /makloons · GET/PATCH/DELETE /makloons/{id}
              GET /makloons/{id}/scorecard   (metrik dari makloon_orders)
 ⚠️ Mitra subkontrak (bukan supplier beli-putus). JANGAN BUAT: subcon, subkontraktor, vendor_makloon
@@ -3907,6 +4445,8 @@ Endpoints:   GET/POST /makloon-orders · GET /makloon-orders/{id}
              POST /makloon-orders/{id}/receive   (terima output + barang sisa + costing/GL)
              POST /makloon-orders/{id}/cancel
 GL:          akun WIP 1-1350 (WIP-at-Vendor); vendor bill per-step via vendor_bills.
+KODE:        jawaban + `peringatan` (Task 6, P-11/R-17) dan roll hasil langkah terakhir ber-grade non-A pindah varian grade
+             (Task 7) — rincian di bagian `makloon_orders` [M3] di atas.
 ⚠️ JANGAN BUAT: subcon_orders, order_subkontrak, makloon_transactions
 ```
 
@@ -3921,11 +4461,56 @@ Key Fields:
   id, code (format: SUP-NNNNN), name, npwp, pic_name, phone, email, address,
   city, goods_type (jenis barang), payment_term_code, lead_time_days (Depth #3),
   entity_id, notes, status, created_by, created_at, updated_at
+  kode_singkat (KODE) — kode pemasok 3 karakter A–Z0–9 di kode produk baru (`KF-WV26000001-L-ABC`); diisi admin.
+    Unik PER IDENTITAS (KODE Task 6, P-10/R-15): identitas = `grp:<group_entity_id>` untuk salinan pemasok grup
+    (`sup_grp_<tuan>_<mitra>`, satu PT mitra = satu pemasok di semua buku PT), selain itu id baris
+    (`kode_produk_service.identitas_pemasok`). Semua salinan satu identitas BERKODE SAMA (mis. `KFB` untuk Kanda Fabric):
+    mengisi/mengganti satu → semua ikut (satu `update_many`), salinan baru dari `group_partner_service.sync_group_entity_suppliers`
+    mewarisi kode identitasnya, salinan kosong diisi. Keunikan atomik lewat klaim `klaim_kode_pemasok` (lihat di bawah);
+    indeks pencarian NON-unik `ix_kode_singkat` (indeks unik lama per baris `uq_kode_singkat` DIBUANG migrasi start
+    `kode_singkat_pemasok_grup_2026_12_22` — jalan setiap start, idempoten; jalan pertama dicatat di `migrations`;
+    identitas berkode beda-beda / satu kode dipakai beberapa identitas → `ragu`, dicatat, tidak diubah). Identitas lain
+    memakai kode itu → 409 berpesan nama pemasok lain. Terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel
+    — berlaku per identitas (kode salinan mana pun yang sudah dipakai). Baris grup: dari layar Master Pemasok hanya kode
+    singkat yang bisa diubah (formulir "Ubah Kode Singkat Pemasok Grup"). Audit PATCH memuat `kode_singkat_salinan_ikut`
+    (id salinan yang ikut).
+    Daftar berhalaman (`?page=`), GET/PATCH `/suppliers/{id}` memuat `kode_singkat_kunci {terkunci, contoh, alasan}`
+    (dihitung; daftar tanpa halaman untuk pemilih tidak) → layar Master Pemasok (KODE Task 3).
+    `GET /suppliers?per_identitas=true&pt=<PT>` (KODE Task 6, izin `supplier.view`): pemilih pemasok induk & tautan mitra
+    makloon — pemasok PRODUK semua PT yang boleh dibaca akun + salinan pemasok grup PT-PT akun itu sendiri di buku PT mana
+    pun, SATU baris per identitas (wakil = salinan di buku `pt`, selain itu id terkecil; `wakil_per_identitas`), urut nama,
+    proyeksi `id, name, kode_singkat, status, entity_id, group_entity_id, partner_kind` + `identitas` (dihitung).
+    Visibilitas `field_visibility.supplier` (bawaan semua peran kecuali sales): tanpa izin itu `supplier`, `supplier_id`,
+    `supplier_name`, `supplier_code`, `kode_singkat` disembunyikan HANYA di data produk/katalog (produk, induk, varian
+    beserta isinya; penyaring `?supplier_id=` dibuang hanya di jalur produk & katalog) dan segmen pemasok kode produk
+    tersamar `•••`. Dokumen pembelian/keuangan (PO, tagihan, kontrabon, retur pemasok) tetap memuat pemasok.
+    KODE Task 6 — kunci `pemasok_mitra`, `pemasok_mitra_id` (peringatan makloon) juga di `field_visibility.KEYS["supplier"]`.
 Endpoints:   GET/POST /suppliers · GET/PATCH/DELETE /suppliers/{id}
              # Depth #3 — Supplier Intelligence:
              GET /suppliers/{id}/scorecard       (metrik dari PO + penerimaan + retur)
 ⚠️ entity_id = default scoped (ent_ksc); supplier bisa dipakai lintas-entitas.
 ⚠️ JANGAN BUAT: vendor, vendors, pemasok
+```
+
+### klaim_kode_pemasok  [KODE Task 6 IMPLEMENTED — klaim kode singkat pemasok per identitas, 22 Des 2026]
+```
+Collection:  klaim_kode_pemasok     (tanpa endpoint; tanpa prefix tampil — id `kkp_<KODE>`)
+Pemilik:     services/kode_produk_service.py (`klaim_kode_pemasok`, `lepas_klaim_kode_pemasok`,
+             `siapkan_kode_pemasok` → `rampungkan_kode_pemasok` / `batalkan_kode_pemasok`, `migrasi_kode_pemasok_grup`)
+             — dipanggil `routers/suppliers.py` POST/PATCH (sesudah semua validasi, sebelum nomor SUP- / tepat sebelum tulis).
+Key Fields:
+  _id          string   = kode singkat (huruf besar) — keunikan `_id` = SATU kode SATU identitas pemasok (dua penyisip
+                        serentak: hanya satu menang; ditegakkan juga database tiruan uji)
+  id           string   `kkp_<KODE>`
+  kode         string   kode singkat
+  identitas    string   `grp:<group_entity_id>` (salinan pemasok grup) | id baris `suppliers` (pemasok biasa)
+  created_at   string
+Aturan:      klaim identitas lain → 409 berpesan nama pemasok lain. Dilepas hanya bila tidak ada lagi baris identitas itu yang
+             memakai kodenya (ganti kode → klaim lama dilepas; tulisan gagal → klaim baru dilepas). Klaim yatim (proses mati
+             di antara klaim dan tulis) → kode itu 409 sampai start berikutnya: migrasi start membuang klaim basi (pemegang
+             tidak memakai kodenya, > 600 detik `KLAIM_BASI_DETIK`) dan membuat klaim untuk kode yang dipakai tepat satu
+             identitas. Pengganti indeks unik per baris `suppliers.uq_kode_singkat` (dibuang; kini `ix_kode_singkat` non-unik).
+⚠️ JANGAN BUAT koleksi klaim kode pemasok kedua (mis. `supplier_code_claims`, `kode_pemasok_klaim`) — pakai koleksi ini.
 ```
 
 ### supplier_price_lists
@@ -4326,6 +4911,12 @@ Component:   AdminView.jsx (tab Audit)
 Key Fields:
   id, actor (user name), role, action, entity_type, entity_id,
   before, after, reason, timestamp
+  KODE Task 6/7 — action `roll_varian_grade` (satu per roll pindah varian grade); `roll_grade_changed` + `product_id_after`,
+  `sku_after`; `supplier_updated` + `kode_singkat_salinan_ikut` (salinan pemasok grup yang ikut); `makloon_updated` + `before`.
+  KODE Task 8 — action `rfid_tags_replaced` (entity `rfid_print_job`, SATU per job ganti tag massal / kode berubah / cetak
+  ulang teks: `job_number, reason_code, source, count, rolls[{roll_id, roll_no, old_epc, new_epc}], ditolak[{roll_id,
+  roll_no, code}]` + `with_job` / `channel`). Tidak lagi dihasilkan: `roll_label_text_reprint`, `rfid_print_job_created`
+  ber-`kind text_reprint reason_code kode_berubah`.
 
 ⚠️ APPEND-ONLY — tidak pernah update atau delete
 ⚠️ Gunakan audit() helper dari dependencies.py, BUKAN insert langsung
@@ -4472,6 +5063,12 @@ Collection: business_entities            Prefix: ent_    Fase 0  [IMPLEMENTED]
   website             str?    KP-T6 — situs web di kop surat
                               (phone, email, npwp, address + city juga dibaca kop: Profil PT = satu sumber identitas kop,
                               `pdf_service.get_branding`; dulu teks terpisah di document_branding)
+  kode_produk         str?    KODE (kode produk baru §5.1) — kode PT 2 huruf A–Z di kode artikel `KF-WV26000001-L-ABC`
+                              (KF Kanda Fabric, ST Sukacita, CS Cipta Sandang; isi awal migrasi start
+                              `kode_produk_master_2026_12_22`). Unik (indeks parsial `uq_kode_produk`); PATCH /entities
+                              (izin entity.update); terkunci 409 `KODE_SUDAH_DIPAKAI` sesudah dipakai satu kode artikel.
+                              GET/PATCH `/entities/{id}` memuat `kode_produk_kunci {terkunci, contoh, alasan}` (dihitung)
+                              → bagian "Kode produk" Profil PT non-aktif + alasan (KODE Task 3).
   ⚠️ default_tax_mode TETAP nilai yang dibaca mesin (K-08); diubah HANYA lewat POST /api/entities/{id}/tax-status
      (PATCH ditolak 400). Tanpa indeks baru.
   ⚠️ KP-T1 — TIDAK DIPAKAI LAGI (tidak dibaca, ditulis, atau dikirim; field lama di dokumen tidak dihapus):
@@ -4559,6 +5156,8 @@ collection_followups   Prefix: cfu_   — jejak follow-up penagihan jatuh tempo 
                        pelanggan itu di PT itu bertanggal catatan s.d. `promise_date` ≥ nominal; menunggu (tanggal belum
                        lewat) / ingkar. Indeks (`entity_id`, `outcome`, `promise_date`). Catatan lama tanpa `promise_date`
                        tidak masuk antrean "Janji bayar".
+                       PLG-AKHIR (I3) — `entity_id` = PT PESANAN bila `order_id` = pesanan toko itu (penagih PT lama → antrean
+                       PT lama), selain itu PT pengelola toko (POST …/followups dan /collection-reminders/mark).
 credit_overrides       Prefix: cro_   — bypass blokir kredit via approval Finance + bukti (case-by-case) [KN_17 S37]
 ⚠️ KPI salesperson = DERIVED (dari sales_orders/invoices/payments/customers), BUKAN koleksi.
 ⚠️ JANGAN buat: discounts, faktur, returns_generic, salespersons (pakai users role=sales), leads/crm_* (fase lanjut)
@@ -4950,6 +5549,16 @@ Key Fields:  id, epc (unik saat active), roll_id (FK inventory_rolls), product_i
              last_seen_warehouse_id, encoded_at, encoded_by
 ⚠️ owner_entity_id = SCOPED (per-PT). Roll-as-SSOT: encode hanya set inventory_rolls.rfid_tag_id
    + tracking_mode="rfid" (TIDAK ubah kuantitas / inventory_balances).
+KODE Task 7 — `product_id`, `sku`, `product_name`, `lot` ikut saat roll pindah varian grade (`grade_variant_service.selesaikan`).
+KODE Task 8 — `retire_reason` + `replaced:kode_berubah` dan `replaced:<alasan cetak ulang>` (text_damaged | text_lost |
+             qty_changed | data_changed | other); `REPLACE_REASONS` + `kode_berubah`, `RETAG_REASONS` = alasan ganti tag + alasan
+             cetak ulang. Tautan `replaced_by_tag_id` / `replaces_tag_id`; riwayat `replacement_issued`, kompensasi
+             `retire_reverted` / `retire_revert_skipped` (`current_tag_id`; roll yang sudah memegang tag lain → tag lama TETAP
+             pensiun — satu roll tidak pernah punya dua identitas hidup).
+KODE perbaikan I-1 (22 Des) — label pengganti (ganti tag) dibatalkan operator sebelum dicetak / diputus gagal-tutup tanpa
+             pernah dimulai printer → tag lama dipulihkan (status, `label_pending`, `journey.verified_tag_id`; riwayat
+             `retire_reverted`, `replaced_by_tag_id` dilepas) hanya bila roll tidak memegang tag hidup lain; pembatalan
+             karena roll keluar stok fisik tidak memulihkan.
 ```
 
 #### rfid_devices  [FASE 5 IMPLEMENTED — RFID Reader/Gate (infra per-gudang)]
@@ -4961,6 +5570,42 @@ Key Fields:  id, code (unik), name, type (gate|fixed_reader|handheld), direction
              warehouse_id, warehouse_name, location, status (online|offline), last_heartbeat,
              created_at, created_by
 ℹ️ SHARED (infra fisik per-gudang, bukan per-PT). Write = role admin.
+RFID-C (20 Des 2026) — field handheld (type=handheld): handheld_profile_seen {version, at} = versi profil (digest 16
+             huruf, sama dengan `profile_version`) yang terakhir DIKIRIM ke alat lewat `GET /api/handheld/device/config`
+             (ditulis `handheld_core.touch_device`); layar Perangkat handheld membandingkannya dengan versi ERP.
+PRN-ERP (18 Des 2026) — field printer (type=printer): capabilities ["rfid"] bawaan | ["rfid","qr"] (jenis label
+             yang boleh diklaim; migrasi `prn_erp_printer_caps_rfid_2026_12_18`), connector_owner {instance_id,
+             seen_at, since} (satu instance connector per printer), connector_conflict {at, instance_id, instances,
+             jobs, message} (hilang sendiri 10 mnt tanpa konflik baru), printer_contract "kn-printer-1" +
+             printer_contract_at (perangkat yang memakai kontrak per label; ACK job lama = bukan bukti chip).
+rfid_print_jobs (PRN-ERP) — status job + `cancelled`; items[].status + `cancelled` (resolution.action "cancel",
+             reason operator | roll_retired | roll_not_physical), items[].tag_born (tag lahir di job ini),
+             items[].check_read (EPC label tindak lanjut terbaca perangkat di sesi verifikasi), items[].reprint_error.
+             KODE Task 8 — GANTI TAG MASSAL = SATU job `rfid_tag` source `retag` (`rfid_print_service.replace_tags`; satu PT +
+             satu gudang, batas `RETAG_MAX_ROLLS` 500, roll bermasalah ditolak beralasan, kompensasi memulihkan tag lama bila
+             job gagal): + `replaced_tags [{roll_id, tag_id, epc, status, label_pending?, verified}]` (tag lama yang diganti;
+             status/penanda/bukti verifikasi sejak KODE perbaikan I-1 — dipakai memulihkannya), `reason_code` (alasan ganti tag,
+             `kode_berubah`, atau alasan cetak ulang text_damaged|text_lost|qty_changed|data_changed|other), `reason_note`,
+             + `replaces_tag_id`/`replaces_epc` bila satu roll (kompatibel `replace_tag`). + `verify_excluded_items [item_id]`
+             (item bertag mati saat sesi verifikasi dimulai — tidak dituntut tercakup untuk `verified`). Cetak ulang label
+             TEKS roll ber-tag hidup (`POST /rfid/rolls/{id}/reprint-label`, izin tetap `wms.print`; C5
+             `POST /api/handheld/rolls/{id}/reprint-label`, kontrak 0.5.0-lab tetap) = ganti tag (`create_text_reprint_job`);
+             job `text_reprint` BARU tidak dibuat lagi (job lama tetap dibaca/dirender). KODE perbaikan I-1 — semua pintu
+             ganti tag (massal, per roll, cetak ulang ERP/C5, kode berubah) DITOLAK 409 `{code: PRINTER_TIDAK_SIAP,
+             message, retryable: false}` bila printer RFID gudang belum `ready` dan ada tag lama hidup (tag lama TIDAK
+             diganti; pratinjau `blocked` / baris `printer_tidak_siap`); batal item → jawaban & audit `restored_epcs`. C5 "Cek label cetak"
+             (`handheld_tasks._list_print`): job yang SEMUA label-nya bertag mati tidak tampil, job campuran hanya label hidup
+             (`dead_tag_ids`, `verify_targets`); data job tidak dihapus.
+             Endpoint KODE Task 8: `POST /api/rfid/rolls/replace-tag` `{roll_ids, reason_code, note}` · `POST
+             /api/rfid/rolls/replace-tag/preview` (`rfid_print_plan.preview_retag`, `mode: "retag"`) · `GET
+             /api/rfid/retag-candidates?warehouse_id=&q=&entity_id=&limit≤500` (roll stok fisik ber-tag hidup, pagar PT &
+             lokasi tugas, `blocked`, `truncated`; layar Tag RFID › "Ganti Tag (EPC baru)" `RetagRollsPanel.jsx`) — semua
+             izin `wms.approve`. `POST /rfid/print-jobs` & `/preview` kini izin `wms.approve` (jalur kode berubah = ganti
+             tag; jawaban + `retag_job`).
+rfid_verify_sessions (PRN-ERP) — expected[].check / check_reason / check_label: label tindak lanjut "periksa"
+             (tidak ikut hasil bersih/bermasalah); result `checked` = sesi periksa saja.
+             KODE Task 8 — print_verify + `excluded_items [item_id]` (item bertag mati); job yang semua tag-nya mati →
+             `start_verify` 400.
 ```
 
 #### rfid_reads  [FASE 5 IMPLEMENTED — Log pembacaan RFID (event)]
@@ -4976,6 +5621,21 @@ Key Fields:  id, epc, tag_id, roll_id, sku, product_name, roll_no, device_id, de
 ```
 
 ---
+
+## ADDENDUM — Koleksi berujukan pelanggan yang belum tercatat (PLG Tahap 1, 12 Des 2026; audit `docs/audit/skema-pelanggan-2026-12-11/B` §1.1, butir 15)
+
+> Semuanya merujuk `customers.id` lewat `customer_id` (+ potret `customer_name`). Gabung pelanggan memindahkan semuanya lewat
+> `services/customer_merge_refs.py` (daftar rujukan tunggal; `customer_grade_rules` = satu per pelanggan → digabung/ditolak, bukan acak).
+
+| Collection | Prefix/ID | Penulis utama | Catatan |
+|-----------|-----------|---------------|---------|
+| crm_leads | lead_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Prospek; konversi ke pelanggan lewat pintu `customer_write_service` (kind riwayat `lead`); `customer_id` terisi setelah konversi. |
+| crm_interactions | intx_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Interaksi/percakapan dengan lead atau pelanggan; `customer_id` + `lead_id`. |
+| customer_feedbacks | cf_ | services/customer_feedback_service.py, routers/customer_feedback.py | Umpan balik pelanggan per pesanan; potret `customer_name`, `sales_name` dari SO. |
+| customer_grade_rules | cgr_ | services/sales_p04_service.py, routers/sales_p04.py, services/grade_master_service.py | Aturan grade per pelanggan; TANPA indeks unik dan TANPA `entity_id` (global) — gabung wajib memilih satu aturan. |
+| store_credit_redemptions | scr_ | services/store_credit_service.py | Penukaran saldo kredit toko; `customer_id` + potret nama. |
+| fact_ar_daily | — (tabel fakta) | services/analytics_snapshots.py, services/analytics_engine.py | Potret piutang harian per (PT, pelanggan, sales, kelompok umur). PLG-AKHIR (R-T14d, KP-6): baris dari `analytics_snapshots.baris_piutang` — piutang per pesanan dibagi porsi atribusi pesanan; `sales_id` = pemilik angka pesanan (potret / rantai bertanggal), "" = tanpa sales; Σ semua sales per (pelanggan, kelompok) = Umur Piutang. Potret sebelum 13 Des 2026 (`sales_id` = pemegang toko kini) TIDAK diisi ulang. |
+| logistics_deliveries | — | services/logistics_*.py, routers/documents.py | Pengiriman logistik; `orders[]` memuat id pelanggan bersarang (ikut dipindah gabung). |
 
 ## ADDENDUM — Collections registered during copy+fix session (2026-07-05)
 
@@ -4994,6 +5654,7 @@ Key Fields:  id, epc, tag_id, roll_id, sku, product_name, roll_no, device_id, de
 | customer_balances | cbl_ | services/customer_balance_service.py, routers/customer_balances.py | CR-T2 — saldo piutang tersimpan per (pelanggan, PT), turunan (hitung ulang penuh; INV-BAL-01/02). |
 | `mkt_campaign_costs` | mcc_ (nomor `MCC-`) | services/marketing_cost_service.py, routers/marketing.py | COMM-04 — realisasi biaya kampanye pemasaran (uang satu PT: kas + jurnal Beban Pemasaran). `entity_id` SCOPED. Didaftarkan 18 Nov 2026 (gate L0: sudah di `scripts/verify_contract.py`, belum di sini). |
 | `roll_label_prints` | rlp_ | services/rfid_print_service.py, services/putaway_order_service.py | LN-042-T03 — histori cetak label roll, append-only (satu baris per label; `reprint`, `print_seq`). `owner_entity_id` mengikuti pemilik roll (SCOPED). Didaftarkan 18 Nov 2026 (gate L0). |
+| `roll_corrections` | rcor_ (nomor `KOR-<roll_no>-<urut>`) | services/roll_correction_service.py, routers/inventory.py, routers/handheld.py | ADAPTASI P4 — dokumen Ubah data roll (ERP/C5): `changes`, `before`/`after` (qty, lot tampil, grade, rak, catatan), `reason`, `actor`, `source` (`erp` / `handheld:<alat>`), `adaptasi`, `status` processing→applied·partial·failed, `applied[]`, `movement_ids[]`; jurnal selisih qty (mode adaptasi mati) lewat `post_durable`: `gl_plan`, `gl_status`/`gl_error`/`journal_entry_id` (source_type `cycle_count_variance`, source_id = id dokumen). Roll membawa kunci sementara `correction_op` + urutan `correction_seq`. `entity_id` = PT pemilik roll (SCOPED). |
 | payment_plans | pyp_ | services/payment_plan_service.py, services/billing_schedule_service.py, routers/payment_plans.py | FASE G-2 — rencana pembayaran fleksibel per dokumen (DP/cicilan/milestone), nomor `<ENT>/RPB-#####`. CR-T2: juga jadwal tagihan mesin (`origin: term`, tanpa nomor) — satu jadwal hidup per pesanan. Scoped `entity_id`. PK-09: `schedule_history[]` (`at` · `by` · `reason` · `lines_before`) — satu butir tiap ubah baris jadwal; status & terbayar baris tidak dari klien. PM-T2: `lines[].pay_code` = kode bayar baris tagihan (`payment_codes`, diisi `payment_code_service.ensure_for_line`). |
 | penalties | pnl_ | services/penalty_service.py, routers/payment_plans.py | FASE G-2 — nota denda keterlambatan (`draft` tanpa jurnal → `issued`/`waived`/`adjusted`/`paid`), nomor `<ENT>/DN-DENDA-#####`. Scoped `entity_id`. CR-T4: lahir dari SEMUA jadwal hidup (`payment_plans` `origin` `term` jadwal tagihan CR-T2 maupun `manual`; `plan_id` = jadwal, `line_seq` = baris) — jalur "pesanan tanpa rencana" (`plan_id: ""`, `line_seq: 0`) tidak lagi membuat nota baru; `policy_snapshot` = aturan yang dipakai (`penalty_service.penalty_policy`) + `sources` {mode, base, rate_pct_per_month, cap_pct, grace_days, min_amount: `global`·`pt`·`pelanggan`·`rencana`} + `waiver` ({reason, valid_until} bila bebas denda) — diperbarui selama nota masih `draft`. PK-08: `days_prior` (hari yang sudah dimuat nota sebelumnya untuk baris yang sama; `billable_days` = hari nota ini saja, `days_late` kumulatif), `payments[]` (`id` pnp_ · `amount` · `method` · `account_id` · `cash_txn_id` · `status` pending→applied→done · `at` · `by` · `cash_doc`), `adjustments[]` (`seq` · `from` · `to` · `delta` · `reason_code` · `je_id` · `at` · `by`; jurnal pembalik `<id>:adjust:<seq>`). Bayar denda = kas `cash_transactions` `cash_pnl_<id pembayaran>` (`ref_type: "penalty"`, `ref_id` = nota, lawan 1-1270). |
 | payment_variance_decisions | pvd_ | services/payment_variance_service.py, routers/payment_variance.py | FASE G-3 — keputusan **selisih pembayaran** (lebih/kurang bayar), nomor `<ENT>/SLB-#####`. Jenis: `outstanding`/`reschedule`/`writeoff`/`deposit`/`allocate`/`refund` (+`rounding_*` otomatis, +`ap_*` sisi supplier). Wajib `reason_code` & pemutus; pemindahan uang selalu ber-jurnal; `status: reversed` bila dianulir. Scoped `entity_id`. PK-19: `status` `pending` → `done` · `failed` · `reversed` (niat dulu; ulang dengan pilihan sama meneruskan), `plan[]` (baris rencana efek: `{order_id, amount, deposit_taken, allocated, ar}` untuk alih deposit; `{order_id, amount}` untuk hapus sisa), `gl_status`/`gl_error`/`journal_entry_id` (jurnal keputusan, PK-18; jenis registri `payment_variance`), `reversal_gl_status`/`reversal_gl_error` + `reversal_steps.deposit_restored` (pembatalan), `error` (galat efek terakhir). Jurnal alih deposit per baris `source_id = <id>:<id pesanan>`. |
@@ -5667,3 +6328,126 @@ Cadangan bahan (produk × PT) untuk PR/MKO makloon (`services/material_reservati
 
 ⚠️ **JANGAN** mengunci cadangan makloon di field roll lain (`reserved_ref`, `makloon_hold`, …) — pakai
 `makloon_roll_lock` (CAS per roll + cermin). Pengurang angka stok tetap satu: `stock_figures`.
+
+## GRG — Greige keluar per yard: daftar kirim bahan makloon, toleransi kirim, cek muat C5 (16–17 Des 2026)
+
+Spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md` (§6–§8), hasil
+`docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`.
+
+### makloon_issue_plans  [GRG-T3 IMPLEMENTED — daftar kirim roll utuh per langkah SPK]
+```
+Collection:  makloon_issue_plans         Prefix: mip_    Nomor: "<mko_number>/L<seq>" (tampilan, tidak unik)
+Scope:       SCOPED (entity_id = PT SPK)
+Service:     services/makloon_daftar_kirim.py (simpan/ganti ber-rev, batal, setujui selisih, kirim dari daftar, sinkron
+             saat dibaca) · services/makloon_cek_muat.py (sesi cek muat C5) · services/handheld_makloon.py (jenis tugas
+             C5 `outbound_makloon`) · services/makloon_roll_saran.py (saran roll utuh, dipotret ke `saran`)
+Router:      routers/makloon_daftar_kirim.py (prefix /api):
+             GET  /makloon-orders/{id}/steps/{seq}/roll-suggestion        (makloon_order.view)
+             GET  /makloon-orders/{id}/steps/{seq}/issue-plan             (makloon_order.view)  → {plan|null}
+             POST /makloon-orders/{id}/steps/{seq}/issue-plan             (makloon_order.issue) {warehouse_id, roll_ids, rev?}
+             POST …/issue-plan/cancel {alasan}                            (makloon_order.issue)
+             POST …/issue-plan/check/cancel {alasan}                      (makloon_order.issue)
+             POST …/issue-plan/approve {alasan, rev?}                     (makloon_order.approve_issue_deviation)
+             POST …/issue-plan/issue {alasan_selisih?, rev?}              (makloon_order.issue; idempoten Idempotency-Key)
+Key Fields:  id, nomor, mko_id, mko_number, step_seq (int), entity_id, warehouse_id, product_id, product_name, unit,
+             makloon_id, makloon_name,
+             rolls[{roll_id, roll_no, epc, length, lot, bin_code, grade, asal: saran|tambahan}] (urut rak lalu nomor
+               roll; `grade` sejak GRG-BSK-FIX — kolom Grade layar, roll BS terlihat),
+             saran{roll_ids, total_qty, status, dibuat_pada}|null (potret saran asli),
+             status draft|loading|checked|issued|cancelled, aktif: true (field DIHAPUS saat issued/cancelled),
+             rev (int; naik tiap simpan), session_id|null, check{…}|null, checks_riwayat[≤ 20],
+             approval{by, by_id, at, alasan, qty, rencana, bawah, atas, toleransi_pct, selisih_pct, roll_ids,
+               session_id}|null,
+             issued{at, by, qty, roll_ids, lanjut_aman?}|null, cancel{at, by, alasan, otomatis?}|null,
+             created_at, created_by, created_by_id, updated_at, history[{at, event, by, note}] (≤ 100)
+  check (hasil cek muat C5, spec §8.1): {session_id, result clean|with_issues|simulated, shipped_roll_ids, shipped_qty,
+             shipped_count, tidak_dimuat[{roll_id, roll_no, length, alasan tidak_terbaca|manual|tanpa_tag}],
+             kembalikan[{epc, roll_no, sumber asing|ditolak, …}], excluded_count, nearby_count,
+             manifest[{roll_id, length}], dalam_toleransi, selisih_qty, selisih_pct, checked_at, checked_by, device}
+Index:       uq_mip_active — UNIK WAJIB (mko_id, step_seq) parsial {aktif: true} (REQUIRED_UNIQUE_INDEXES, mode enforce
+             aman: koleksi baru) · (entity_id, status, warehouse_id) · (mko_id, step_seq) · id unik-parsial
+Aturan:      target & batas TIDAK disimpan — dihitung saat dibaca dari step.input_qty + `makloon.toleransi_kirim_pct`;
+             hanya `approval` dan `check` memotret angka. Daftar TIDAK mengunci roll (KP-3): kirim memvalidasi ulang
+             (`block_reason`) dan 409 menyebut nomor roll. Kirim dari `checked` = hanya roll terbaca (`shipped_roll_ids`),
+             manifest panjang dibandingkan (ROLL_BERUBAH_SESUDAH_CEK). Langkah dikirim lewat jalur lama / SPK batal →
+             daftar `cancelled` otomatis saat dibaca (`sinkron`; roll identik → `issued` lanjut aman).
+Audit:       makloon_issue_plan_saved|_cancelled|_approved|_issued|_check_started|_checked|_check_cancelled
+             (entity_type makloon_issue_plan), makloon_issue_check_completed (C5, entity makloon_order).
+⚠️ JANGAN BUAT: koleksi kunci roll daftar kirim kedua (pakai `length_reservations`/`makloon_roll_lock` bila kelak perlu),
+   makloon_loading_lists, issue_lists, palet_* (keputusan pemilik: per roll, tanpa entitas palet).
+```
+
+### rfid_verify_sessions — kind `makloon_loading`  [GRG-T4/T5]
+```
+Kind baru di koleksi sesi verifikasi RFID yang sama dengan cek muat SO (`rfid_print_service.scan_session` generik per kind).
+Writer:      services/makloon_cek_muat.py (mulai / selesai / batal_cek / segarkan_harapan); pindaian C5 lewat
+             handheld_sync (SESSION_KIND["outbound_makloon"] = "makloon_loading") + handheld_range (LOADING_KINDS).
+Fields:      id rvs_…, kind "makloon_loading", plan_id (= makloon_issue_plans.id), nomor, mko_id, mko_number, step_seq,
+             owner_entity_id (= PT daftar), warehouse_id, print_job_id null,
+             expected[{epc, roll_id, roll_no, sku, product_name}] (roll daftar bertag AKTIF), untagged[], untagged_count,
+             scanned_epcs, scan_sources, proof_epcs?, manual_epcs?, simulated_epcs?, excluded_reads?, nearby_reads?,
+             rejected_exclusions?, scan_ranges?, expected_refreshed_at?, missing[], extra[],
+             status open|completed|cancelled, result, completed_by, device_name, cancel_reason, cancelled_by
+             TANPA order_id (audit radio → makloon_order/mko_id lewat handheld_range._sasaran_audit).
+Aturan:      bukti = pindaian perangkat; manual bukan bukti; roll daftar tak terbaca = `tidak_dimuat` (tidak mengotori
+             hasil, KP-10); asing kuat tak dikeluarkan + pengecualian ditolak ERP = `kembalikan` (kotor).
+```
+
+### makloon_orders.steps[].issue_deviation.persetujuan  [GRG-T1]
+```
+Field baru (hanya tulisan baru) bila kiriman dari gudang sendiri di luar toleransi lolos karena persetujuan:
+  {sumber: "daftar_kirim"|"langsung", oleh, alasan, pada, toleransi_pct, bawah, atas, qty, rencana, selisih_pct}
+  daftar_kirim = approval daftar kirim cocok roll & qty (|Δ| ≤ 0,01; batas dari potret persetujuan);
+  langsung = pelaku ber-izin `makloon_order.approve_issue_deviation` + `deviation_reason` (MakloonIssueIn, ≥ 5 huruf).
+  Riwayat SPK: event `issue_deviation_approved`. Terusan dari mitra (`sent_from`) tidak dinilai.
+Pengaturan:  `makloon.toleransi_kirim_pct` (pct, bawaan 3, 0–50, global/PT, Pusat Pengaturan › Pembelian › Makloon: kirim bahan).
+             GRG-BSK-FIX — `makloon.bs_lanjut_langkah` (bool, bawaan MATI, global/PT, sub-judul sama, izin `makloon.configure`):
+             mati = roll grade BS tidak disarankan (kode `GRADE_BS` di "Tidak disarankan"; tetap boleh ditambah manual) dan
+             bahan langkah berikutnya = hasil langkah − Σ panjang roll BS (`_reestimate_next`, penjelasan estimasi
+             menyebutnya); hidup = cara lama (BS ikut disarankan & dihitung).
+Izin:        `makloon_order.approve_issue_deviation` "Setujui kirim bahan di luar toleransi" (bawaan admin, manager, finance).
+```
+
+### Kode galat GRG (detail `{code, message, …}`, dibaca layar lewat `apiErrorText`)
+```
+Penjaga & saran:  DI_LUAR_TOLERANSI (409; + qty, rencana, bawah, atas, toleransi_pct, satuan, bisa_setujui),
+                  JUMLAH_SPK_KOSONG (400)
+Simpan daftar:    ROLL_TANPA_TAG, PANJANG_BELUM_TERVERIFIKASI (juga panjang kosong), SATUAN_ROLL_BERBEDA (400),
+                  ROLL_TIDAK_BISA_DIKIRIM (kode HTTP dari block_reason / 400), DAFTAR_KIRIM_BERUBAH (409),
+                  LANGKAH_SUDAH_DIKIRIM (409), SPK_DIBATALKAN (409, di luar spec)
+Aksi daftar:      DAFTAR_KIRIM_TIDAK_ADA (404), CEK_MUAT_BERJALAN (409), PERSETUJUAN_TIDAK_PERLU (409)
+Kirim dari cek:   CEK_MUAT_TIDAK_BERSIH, CEK_MUAT_SIMULASI, ROLL_BERUBAH_SESUDAH_CEK, TIDAK_ADA_ROLL_TERBACA (409)
+Sesi cek muat:    CEK_MUAT_TIDAK_BERLAKU, CEK_MUAT_TIDAK_BERJALAN, CEK_MUAT_SEDANG_DISELESAIKAN (409),
+                  SESI_CEK_TIDAK_ADA (404), DI_LUAR_ENTITAS (403)  — di luar daftar spec, pola sama
+C5 (handheld):    pola jenis lain: DOC_CLOSED (konflik batch/complete), DOC_NOT_FOUND, SESSION_REQUIRED,
+                  SESSION_NOT_FOUND, SESSION_MISMATCH
+Kode alasan saran (`tidak_disarankan[].kode`, bukan galat HTTP): TANPA_TAG, PANJANG_BELUM_TERVERIFIKASI, PANJANG_KOSONG,
+                  SATUAN_BERBEDA, TERTAHAN
+```
+
+## KODE — kode produk baru Task 6, 7 & 8: jawaban API, label, ganti tag, migrasi (22 Des 2026)
+```
+Spec:        docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md (P-7..P-13, R-15..R-17); runbook
+             docs/operasional/GANTI_KODE_PRODUK.md. Field & koleksi: `suppliers.kode_singkat` (per identitas),
+             `klaim_kode_pemasok`, `makloons.supplier_id`, `makloon_orders` (`peringatan`), `inventory_rolls.ganti_varian_op`,
+             `inventory_lots.ganti_varian_sewa`, `inventory_movements` `ganti_varian_grade`, `products` (`dibuat_dari`).
+Migrasi:     `kode_singkat_pemasok_grup_2026_12_22` (`bootstrap.migrate_kode_singkat_pemasok_grup_2026_12_22`, jalan
+             SEBELUM sinkron pemasok grup setiap start; jalan pertama dicatat di `migrations`).
+Jawaban (dihitung, tidak disimpan kecuali disebut):
+  POST /inventory/rolls/{id}/grade-override → + `varian` (ringkasan pindah + `pesan`); 500 `VARIAN_GRADE_TERTUNDA` bila
+    langkah lanjutan terhenti (ulangi simpan — diteruskan tanpa tercatat dua kali).
+  POST …/correct (Ubah data ERP & C5) → + `varian`, `message`; DISIMPAN `roll_corrections.varian`.
+  Keputusan QC kedatangan → + `varian_grade`, `varian_grade_peringatan`; inspeksi 4-point → + `varian`.
+  Lepas karantina retur `_release_summary` → + `varian_grade(_peringatan)`; posting BMM → + `varian_grade(_peringatan)`;
+  terima makloon langkah terakhir → + `varian_grade(_peringatan)`; GRN `complete_task.created_rolls[]` → + `sku`
+  (+ `grade_kode` bila pindah).
+Label:       `rfid_label_template.TEMPLATE_VERSION` 7 — "Grade X" disembunyikan HANYA bila kode yang TERCETAK membawa grade
+             itu (`grade_tampil`/`kode_tercetak_utuh`; grade A tidak pernah ditulis); kode format baru dipotong di TENGAH
+             (`potong_kode`, ekor nomor warna + grade utuh). Snapshot item cetak membekukan `grade_kode`. Versi 7 (keputusan
+             pemilik 22 Des): kode format baru TIDAK mencetak kode lama (`legacy_sku`) dan tidak mencetak LOKAL/IMPOR bila kode
+             yang tercetak membawa asal (`asal_tercetak`) — RFID "PT · <kode baru utuh>", QR 58×40 "PT · kode" bila muat, selain
+             itu kode utuh saja, baru dipotong tengah; kode format lama: perilaku lama. Label QR peramban
+             `frontend/src/utils/rollLabels.js` (`gradeTertulis`) mencerminkan aturan yang sama dan mencetak kode produk.
+Ganti tag:   KODE Task 8 — lihat `rfid_print_jobs` (PRN-ERP), `rfid_tags`, `inventory_rolls.label_cetak_ulang`, `audit_logs`
+             `rfid_tags_replaced`.
+```

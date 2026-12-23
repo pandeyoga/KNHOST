@@ -208,7 +208,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
         </Field>
         {editing ? (
           <div className="rounded-md border border-blue-100 bg-blue-50/40 p-3 text-[11.5px]" data-testid="spec-edit-variant">
-            <p><span className="text-[#6B6B73]">Induk produk:</span> <b>{templateName || (spec.template_id ? "induk terpilih" : "— produk konsep mandiri")}</b></p>
+            <p><span className="text-[#6B6B73]">Induk produk:</span> <b>{templateName || (spec.template_id ? "induk terpilih" : "— belum dipilih (wajib sebelum ACC; kode produk dibuat dari induk)")}</b></p>
             <p><span className="text-[#6B6B73]">Kombinasi varian:</span> <b>{variantText(spec.variant_attrs) || "—"}</b></p>
             <p className="mt-1 text-[10.5px] text-[#6B6B73]">Induk & kombinasi varian tidak diubah dari sini — buat spesifikasi baru bila targetnya berbeda.{lockLinks ? " Warna & desain mengikuti permintaan sample ini." : ""}</p>
           </div>
@@ -362,7 +362,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
         </div>
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-4">
-          <Field label="Kode SKU usulan (huruf/angka)">
+          <Field label="Kode SKU usulan (hanya untuk induk berkode format lama)">
             <input className="field" data-testid="spec-sku-input" value={f.sku_hint}
               onChange={(e) => set("sku_hint", e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} placeholder="KTN-PRM-135" />
           </Field>

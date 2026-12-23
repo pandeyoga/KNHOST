@@ -20,6 +20,8 @@ import { formatDate } from "../../../utils/formatters";   // FIX-8 (G-OUT-01) �
 import RegistrationDetail from "./RegistrationDetail";
 import ExportMenu from "../../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../../hooks/useLiveList";   // DS-T9
+import { LIVE_TOPICS_REGISTRATION } from "../../wms/liveWmsTopics";
 
 const EMPTY = { warehouse_id: "", name: "", notes: "", freeze_mode: "zone", epc_mode: "read", node_ids: [] };
 
@@ -37,12 +39,23 @@ export default function InitialRegistration({ warehouses = [] }) {
   const [listMeta, setListMeta] = useState(null);   // FIX-7 — jumlah sungguhan (header server)
   const [moreBusy, setMoreBusy] = useState(false);
   const metaOf = (r, shown) => (Number.isFinite(r.total) ? { total: r.total, truncated: shown < r.total, shown, skip: 0 } : null);
-  const load = async () => {
-    setLoading(true);
-    try { const r = await regApi.listPage(); setRows(r.rows); setListMeta(metaOf(r, r.rows.length)); setErr(""); }
-    catch (e) { setErr(apiErrorText(e, "Gagal memuat sesi pendaftaran")); }
-    setLoading(false);
+  // DS-T9 — `{quiet}` (sinyal seketika `registration`): tanpa spinner, "Muat berikutnya" tetap (limit = yang sudah
+  // dimuat), gagal diam, sesi baru disorot. Form "Sesi baru" & rincian di kanan tidak disentuh.
+  const loadTurn = useLoadTurn();
+  const { freshIds, markFrom } = useFreshIds();
+  const load = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) setLoading(true);
+    try {
+      const lim = turn.quiet ? liveLimit(rows.length, 200) : {};   // server: bawaan 200
+      const r = await regApi.listPage(lim.limit ? lim : undefined);
+      if (!turn.current()) return;
+      if (turn.quiet) markFrom(rows, r.rows);
+      setRows(r.rows); setListMeta(metaOf(r, r.rows.length)); setErr("");
+    } catch (e) { if (turn.current() && !turn.quiet) setErr(apiErrorText(e, "Gagal memuat sesi pendaftaran")); }
+    finally { if (turn.end()) setLoading(false); }
   };
+  useLive(LIVE_TOPICS_REGISTRATION.list, (o) => load(o), { anyEntity: true });   // daftar lintas PT
   const loadMore = async () => {   // FIX-7 (B3b LST-01) — dulu 200 sesi terbaru tanpa tanda
     setMoreBusy(true);
     try {
@@ -104,7 +117,7 @@ export default function InitialRegistration({ warehouses = [] }) {
             <div className="grid max-h-[28rem] gap-1.5 overflow-auto">
               {rows.map((s) => (
                 <button key={s.id} type="button" data-testid={`reg-session-${s.id}`} onClick={() => setSelectedId(s.id)}
-                  className={`rounded-lg border bg-white p-2.5 text-left ${selectedId === s.id ? "border-[#007AFF]" : "border-[#EFF0F2] hover:border-[#C7C7CC]"}`}>
+                  className={`rounded-lg border bg-white p-2.5 text-left ${selectedId === s.id ? "border-[#007AFF]" : "border-[#EFF0F2] hover:border-[#C7C7CC]"} ${freshClass(freshIds, s.id)}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-[12px] font-bold">{s.number || s.name}</span>
                     <StatusBadge status={s.status} domain="registration" label={STATUS_LABEL[s.status] || s.status_label} />

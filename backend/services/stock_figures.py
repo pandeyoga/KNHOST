@@ -496,6 +496,9 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                              "warehouse_id": rt.get("warehouse_id") or "", "eta": rt.get("expected_date") or "",
                              "qty": round(qty, 2), "condition": it.get("condition") or "", "bound_so": False,
                              "in_atp": False, "in_global": True, "tentative": False})
+        # RQC-T5 (spec §11 M5) — retur qc2 yang uangnya sudah diproses: roll yang belum diterima gudang KN
+        from services.return_qc2_transit import incoming_settled
+        rows += await incoming_settled(item_q, ok)
     rows.sort(key=lambda r: (r["eta"] or "9999-12-31", r["source"], r["number"]))
     return rows
 

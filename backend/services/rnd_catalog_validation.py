@@ -57,7 +57,7 @@ async def validate_spec_catalog(data, actor, ctx):
         product = await catalog_access.product_for(actor, data['target_product_id'])
         if product.get('template_id') != parent['id']:
             raise HTTPException(400, 'SKU target bukan anggota induk ini.')
-        if product.get('spec_id') or rnd_gate.is_orderable(product):
+        if product.get('spec_id') or rnd_gate.dirilis(product):   # KODE perbaikan I-3 — 'sudah dirilis' (tanpa syarat harga)
             raise HTTPException(409, 'Pilih SKU konsep yang belum terhubung spesifikasi.')
         old = dict(product)
         catalog_rules.combination(parent, old)

@@ -12,6 +12,7 @@ import { approveSpec, getSpec, rejectSpec, releaseProduct, submitSpec } from "./
 import { specOverride } from "./requiredTests";
 import { errMsg, fabricLabel, lifecycleMeta, SAMPLE_STATUS_META, SPEC_STATUS_META } from "./rndMeta";
 import { sampleTypesOf, typeLabel } from "./sampleTypeMeta";
+import KodeSkuAcc, { bolehAccSku, skuKirimAcc } from "./KodeSkuAcc";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import useDomainEnums from "../../hooks/useDomainEnums";
 
@@ -161,11 +162,10 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
                 Setujui spesifikasi → produk baru akan lahir (belum boleh dijual)
               </p>
               <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-                <label className="block">
-                  <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">Kode SKU</span>
-                  <input className="field" data-testid="spec-approve-sku" value={sku}
-                    onChange={(e) => setSku(e.target.value)} />
-                </label>
+                <div className="block">
+                  {/* KODE (R-12) — induk berkode baru: kode otomatis; induk format lama: wajib diketik; tanpa induk: arahan */}
+                  <KodeSkuAcc kodeSku={spec.kode_sku} sku={sku} onSku={setSku} inputTestId="spec-approve-sku" testId="spec-approve-kode-sku" />
+                </div>
                 <label className="block">
                   <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">Nama produk</span>
                   <input className="field" data-testid="spec-approve-name" value={name}
@@ -215,10 +215,10 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
                 onClick={() => act(() => rejectSpec(spec.id, reason))}>
                 <XCircle size={13} /> Tolak
               </button>
-              <button className="primary-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} data-testid="spec-approve-button"
+              <button className="primary-button" disabled={busy || !canWrite || !bolehAccSku(spec.kode_sku, sku)} title={writeBlockHint || undefined} data-testid="spec-approve-button"
                 onClick={async () => {
                   const ov = await specOverride(spec.id, "ACC spesifikasi");
-                  if (ov !== null) act(() => approveSpec(spec.id, { sku, name, price: price || 0, note: "", override_reason: ov }));
+                  if (ov !== null) act(() => approveSpec(spec.id, { sku: skuKirimAcc(spec.kode_sku, sku), name, price: price || 0, note: "", override_reason: ov }));
                 }}>
                 <CheckCircle2 size={13} /> Setujui & buat produk
               </button>

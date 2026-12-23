@@ -76,6 +76,10 @@ def _treatment(roll: Dict[str, Any]) -> str:
     return "persediaan"
 
 
+def _bs_makloon(roll: Dict[str, Any]) -> bool:   # BSK — roll BS hasil makloon yang lahir bernilai 0 (spec §6.2)
+    return (roll.get("bs_nilai") or {}).get("alasan") == "makloon"
+
+
 async def bagi_nilai(lots: List[Dict[str, Any]], amount: float, *, naik: bool) -> Dict[str, Any]:
     """Bagi `amount` (positif) ke roll hasil satu langkah/kiriman (`lots`: roll asli + potongannya) menurut panjang awal.
 
@@ -86,6 +90,14 @@ async def bagi_nilai(lots: List[Dict[str, Any]], amount: float, *, naik: bool) -
     klaim, nama lama `income_amount`)."""
     ids = [x.get("roll_id") for x in lots or [] if x.get("roll_id")]
     originals = await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}).to_list(2000) if ids else []
+    # BSK (spec §7.1) — roll BS makloon yang lahir bernilai 0 (dan potongannya) tidak ikut menanggung, kecuali semua
+    # roll begitu.
+    lewati = {r["id"] for r in originals if _bs_makloon(r)}
+    if lewati and len(lewati) < len(originals):
+        originals = [r for r in originals if r["id"] not in lewati]
+        ids = [i for i in ids if i not in lewati]
+    else:
+        lewati = set()
     total_len = sum(float(r.get("length_initial") or r.get("length") or 0) for r in originals)
     amount_c = to_cents(abs(float(amount or 0)))
     if total_len <= 0 or amount_c <= 0:
@@ -95,6 +107,8 @@ async def bagi_nilai(lots: List[Dict[str, Any]], amount: float, *, naik: bool) -
     family = await db.inventory_rolls.find(
         {"$or": [{"id": {"$in": ids}}, {"root_roll_id": {"$in": ids}}, {"parent_roll_id": {"$in": ids}}]},
         {"_id": 0}).to_list(5000)
+    if lewati:   # BSK
+        family = [r for r in family if not _bs_makloon(r)]
     sen = {"persediaan": 0, "wip": 0}
     hidup_persis = 0.0   # Σ sisa × tarif roll hidup TANPA pembulatan — pemisah bagian keluar nyata dari sisa sen
     per_roll: List[Dict[str, Any]] = []

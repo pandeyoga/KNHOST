@@ -14,6 +14,7 @@ import BaseStatusBadge from "../../../components/StatusBadge";   // FIX-8 — le
 import DocNumber, { docEntityId } from "../../../components/DocNumber";   // FIX-8 (UI-58) — nomor dokumen satu skema tampilan
 import { formatDate } from "../../../utils/formatters";
 import { StatusBadge } from "./transferConstants";
+import { freshClass } from "../../../hooks/useLiveList";   // DS-T9 — sorot baris baru
 
 /** Jenis transfer — record lama tanpa `transfer_kind` = antar gudang (sama dengan backend). */
 export const transferKindOf = (t) => (t?.transfer_kind === "inter_entity" ? "inter_entity" : "intra_entity");
@@ -86,14 +87,16 @@ export const TRANSFER_OPTIONAL_COLUMNS = [
   { key: "items", label: "Barang" }, { key: "requested_by", label: "Diajukan" }, { key: "approved_by", label: "Disetujui" },
 ];
 
-/** FIX-8 (B4 §3.10) — keadaan memuat/galat/tanpa izin/saringan kosong lewat EmptyState baku (ResponsiveTable). */
+/** FIX-8 (B4 §3.10) — keadaan memuat/galat/tanpa izin/saringan kosong lewat EmptyState baku (ResponsiveTable).
+ *  DS-T9 — `freshIds` = transfer yang baru muncul lewat muat ulang seketika → baris/kartu disorot `kn-live-fresh`. */
 export default function TransferList({
   rows = [], loading = false, onOpen, emptyText = "Belum ada transfer.", error = null, onRetry, filtered = false,
-  onReset, hidden = [],
+  onReset, hidden = [], freshIds = null,
 }) {
   const cols = hidden.length ? COLUMNS.filter((c) => !hidden.includes(c.key)) : COLUMNS;
   return (
     <ResponsiveTable testId="transfer-list" rows={rows} rowKey="id" loading={loading} columns={cols}
+      rowClassName={(t) => freshClass(freshIds, t.id)}
       onRowClick={onOpen} rowTestId={(t) => `transfer-card-${t.id}`} empty={emptyText} error={error} onRetry={onRetry}
       filtered={filtered} onReset={onReset} what="transfer" />
   );

@@ -86,6 +86,8 @@ public final class ReadAggregator {
 
     public synchronized Set<String> epcs() { return new LinkedHashSet<>(tags.keySet()); }
     public synchronized Tag get(String epc) { Tag t = tags.get(epc); return t == null ? null : t.copy(); }
+    /** RSSI terkuat EPC ini di jendela pindai (null = belum terbaca / tanpa RSSI) — tanpa menyalin tag. */
+    public synchronized Double rssiMax(String epc) { Tag t = tags.get(epc); return t == null ? null : t.rssiMax; }
     public synchronized int unique() { return tags.size(); }
     public synchronized long totalReads() { return total; }
     public synchronized long rssiMissing() { return rssiMissing; }

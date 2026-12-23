@@ -82,3 +82,26 @@ pengamatan, per unit. Profil ERP diisi dari hasil ini lalu `commissioned: true`.
   (920–923 MHz) dan catat kode regionnya.
 - **Daya baca massal** di tumpukan 7 lapis: jarak & orientasi label (kiri/kanan/depan) menentukan; uji di stacker nyata.
 - **Session S0 vs S1/S2** untuk tumpukan padat: bandingkan recall B6/B7 sebelum menetapkan profil.
+
+## 6. Catatan unit nyata — Chainway C5 (7 Des 2026)
+Unit yang datang **C5**, bukan C72 (SN `HC500DA261000114`, Android 13, build `C5P_V1.48_GL_A13_20260810`). Halaman
+dukungan C5 memakai SDK & demo UHF yang sama dengan C72; aplikasi ini memakai kelas yang sama (`RFIDWithUHFUART`).
+| Hal | Hasil di C5 |
+|---|---|
+| Modul UHF | Impinj **E710**, firmware `E710_V7.10.1`, HW `V2.2.0` (AppCenter › UHF › UHF Version) |
+| B1 pasang & buka | PASS (APK `86d3cbfa…`), tanpa crash |
+| B3 init SDK | PASS — `getVersion()` = `E710_V7.10.1` |
+| B7 baca massal | PASS — 3 tag unik, 153 bacaan / 5 dtk, RSSI terparse semua |
+| B9 baca tunggal | **FAIL di 0.1.0-lab** — `inventorySingleTag()` sekali panggil sering kosong; demo Chainway pun 3/5 "Inventory failure" |
+| B15 cari tag | **SKIP** ("tidak ada tag sasaran") — sasaran dipilih lewat baca tunggal |
+| B16 pemicu pistol | keyCode **293** (sudah ada di profil bawaan) |
+| Lain-lain | Jam unit salah (10 Agu 2026) — set waktu sebelum provisioning. Chainway Scanner (keyboard emulator) mengaktifkan UHF — potensi rebutan radio/pemicu (B2). Tag uji pemilik: NXP UCODE 8 (EPC awalan `E2806894`). |
+
+Perbaikan B9/B15: `ChainwayC72Adapter.readSingle` mengulang `inventorySingleTag()` (≤15× / 1,5 dtk) dan memilih RSSI
+terkuat dari ≤3 bacaan; jumlah percobaan tercatat di JSON uji meja (`attempts`).
+- **Uji ulang 7 Des 2026 (APK tampilan baru, ke ERP lokal lewat `adb reverse`):** *Cari roll* dari tombol Cari di layar
+  pindai menemukan tag sasaran (sinyal 33, "Mendekat") — sebelumnya "tidak ada tag sasaran". Pindai massal transfer
+  masuk: 3 tag non-dokumen tampil di saringan *Tag lain*. Daftar Awal mode EPC bawaan: 3 tag berdekatan ditolak;
+  1 tag → baris diterima ERP (`draft`). Uji meja lengkap B1–B16 di C5 (termasuk B9 baca tunggal & B15 cari) belum
+  diulang — jalankan *Jalankan semua langkah* di Diagnostik sebelum commissioning.
+- Jam & zona waktu C5 saat datang salah (tanggal Agustus 2026, zona bukan WIB) — setel otomatis + Asia/Jakarta.

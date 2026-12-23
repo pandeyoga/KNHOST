@@ -78,7 +78,7 @@ export default function MobileSalesApp(props) {
   const catalog = { id: "catalog", label: "Katalog", icon: Store, flush: true, render: () => (gated ? (
     <div className="p-3">
       {/* UAT 24 Okt (P8) — "Mulai jualan": lokasi + pelanggan dulu, baru katalog. */}
-      <PosStartGate user={user} customers={data?.customers || []} initialSiteId={siteId}
+      <PosStartGate user={user} customers={data?.customers || []} initialSiteId={siteId} entityId={selectedEntity}
         initialCustomerId={selectedCustomer?.id || loadPosCtx().customer_id || ""} testPrefix="m-pos-gate"
         onCreateCustomer={onCreateCustomer ? () => setNewCustOpen(true) : null}
         onStart={({ siteId: sid, customer }) => {

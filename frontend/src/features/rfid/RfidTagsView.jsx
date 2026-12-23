@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tag, RefreshCw, Trash2, Zap, Boxes, Radio, PackageSearch, Printer } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -9,6 +9,7 @@ import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RfidPrintVerifyPanel from "./RfidPrintVerifyPanel";
 import PrinterQueuePanel from "./PrinterQueuePanel";
+import RetagRollsPanel from "./RetagRollsPanel";   // KODE Task 8 — ganti tag massal roll bertag
 import { RollTagActionModal } from "./PrinterModals";
 import { canCurrent } from "../../config/roles";
 import { reprintRollLabel } from "../../utils/rollLabels";
@@ -16,6 +17,9 @@ import { askConfirm } from "../../services/confirmService";
 import { docStatusLabel } from "../../utils/docStatus";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-5 (B3b LST-01)
+import { liveLimit } from "../../hooks/useLiveList";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
+import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17 — data seketika
 
 export default function RfidTagsView({ currentUser, selectedEntity }) {
   const [tab, setTab] = useState("tags");
@@ -33,7 +37,10 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
   const srchU = useListSearch(untagged, ["roll_no", "sku", "product_name", "lot"], { testId: "rfid-untagged", placeholder: "Cari roll / SKU / produk / lot…" });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(null);   // galat MUAT (`useTurnLoader`): dihapus muat yang berhasil
+  // Ulasan akhir I3 — galat AKSI (cetak label, encode, pensiun, muat berikutnya): tetap tampil sampai ditutup atau aksi
+  // berikutnya; muat diam per sinyal tidak menghapusnya.
+  const [aksiError, setAksiError] = useState(null);
   const [msg, setMsg] = useState("");
   // PREP-F — cetak ulang teks (EPC tetap) vs ganti tag (EPC baru) untuk tag aktif; tombol mengikuti izin.
   const [tagAction, setTagAction] = useState(null);
@@ -41,61 +48,81 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
   // Cetak ulang label QR roll (rusak/hilang) — data roll segar dari /rfid/lookup.
   const reprintByCode = async (code) => {
     if (!code) return;
-    setBusy(true);
+    setBusy(true); setAksiError(null);
     try {
       const { data } = await axios.get(`${API}/rfid/lookup`, { params: { code, record: false } });
       await reprintRollLabel(data.roll, data.product_name);
       const { data: p } = await axios.post(`${API}/rfid/rolls/${data.roll.id}/label-prints`, { channel: "browser" });
       setMsg(`Label ${data.roll?.roll_no} dicetak (cetak ke-${p.print_seq}${p.reprint ? ", ulang" : ""}) · qty terkini ${p.qty} ${p.unit || ""}${p.epc ? ` · EPC tetap ${p.epc}` : ""}.`);
     }
-    catch (e) { setError(e); } finally { setBusy(false); }
+    catch (e) { setAksiError(e); } finally { setBusy(false); }
   };
 
-  const load = async () => {
-    setLoading(true); setError(null);
-    try {
-      const params = whId ? { warehouse_id: whId } : {};
-      const [s, t, u] = await Promise.all([
-        axios.get(`${API}/rfid/summary`, { params }),
-        axios.get(`${API}/rfid/tags`, { params: { ...params, status: "active" } }),
-        axios.get(`${API}/rfid/untagged-rolls`, { params }),
-      ]);
-      setSummary(s.data); setTags(t.data.tags || []); setUntagged(u.data.rolls || []);
-      setUntagMeta(u.data.total !== undefined ? { total: u.data.total, truncated: !!u.data.truncated,
-        shown: (u.data.rolls || []).length, skip: 0 } : null);
+  // DS-T17 — sinyal seketika (`rfid`/`handheld`/`inventory`): muat ulang diam; daftar yang sudah diperpanjang "Muat berikutnya"
+  // dimuat ulang sepanjang itu (maks. 2.000) supaya tidak menyusut.
+  // Fix ronde 1 — muat diam peka tab (pemuat ringan): ringkasan + HANYA daftar yang terlihat (tab "print"/"printers": ringkasan
+  // saja — panel anaknya punya pendengar sendiri); jarak minimum `LIVE_HEAVY_MIN_MS`. Daftar tab lain dimuat saat tab dibuka.
+  const ambil = async (turn) => {
+    const params = whId ? { warehouse_id: whId } : {};
+    const perlu = (k) => !turn.quiet || tab === k;
+    const [s, t, u] = await Promise.all([
+      axios.get(`${API}/rfid/summary`, { params }),
+      perlu("tags") ? axios.get(`${API}/rfid/tags`, { params: { ...params, status: "active", ...(turn.quiet ? liveLimit(tags.length, 1000, 2000) : {}) } }) : null,
+      perlu("untagged") ? axios.get(`${API}/rfid/untagged-rolls`, { params: { ...params, ...(turn.quiet ? liveLimit(untagged.length, 500, 2000) : {}) } }) : null,
+    ]);
+    return { s, t, u };
+  };
+  const terapkan = ({ s, t, u }) => {
+    setSummary(s.data);
+    if (t) {
+      setTags(t.data.tags || []);
       setTagMeta(t.data.total !== undefined ? { total: t.data.total, truncated: !!t.data.truncated,
         shown: (t.data.tags || []).length, skip: 0 } : null);
-    } catch (e) { setError(e.response?.data?.detail || e.message || "Gagal memuat data RFID"); }
-    finally { setLoading(false); }
+    }
+    if (u) {
+      setUntagged(u.data.rolls || []);
+      setUntagMeta(u.data.total !== undefined ? { total: u.data.total, truncated: !!u.data.truncated,
+        shown: (u.data.rolls || []).length, skip: 0 } : null);
+    }
   };
+  const load = useTurnLoader(ambil, terapkan, { setBusy: setLoading, setError,
+    formatError: (e) => e.response?.data?.detail || e.message || "Gagal memuat data RFID" });
   useEffect(() => { load(); }, [whId, selectedEntity]); // eslint-disable-line
+  useRfidLive(RFID_TOPICS.tags, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });
+  // Tab berganti ke daftar yang tadinya dilewati muat diam → segarkan diam sekali.
+  const tabAwal = useRef(tab);
+  useEffect(() => {
+    if (tabAwal.current === tab) return;
+    tabAwal.current = tab;
+    if (tab === "tags" || tab === "untagged") load({ quiet: true });
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadMoreTags = async () => {
-    setTagMoreBusy(true);
+    setTagMoreBusy(true); setAksiError(null);
     try {
       const t = await axios.get(`${API}/rfid/tags`, { params: { ...(whId ? { warehouse_id: whId } : {}), status: "active",
         skip: tags.length } });
       const next = [...tags, ...(t.data.tags || [])];
       setTags(next);
       setTagMeta({ total: t.data.total, truncated: !!t.data.truncated, shown: next.length, skip: 0 });
-    } catch (e) { setError(e.response?.data?.detail || e.message || "Gagal memuat tag"); } finally { setTagMoreBusy(false); }
+    } catch (e) { setAksiError(e.response?.data?.detail || e.message || "Gagal memuat tag"); } finally { setTagMoreBusy(false); }
   };
 
   const loadMoreUntagged = async () => {   // FIX-7 (B3b LST-01) — dulu 500 roll tanpa tanda
-    setUntagMoreBusy(true);
+    setUntagMoreBusy(true); setAksiError(null);
     try {
       const u = await axios.get(`${API}/rfid/untagged-rolls`, { params: { ...(whId ? { warehouse_id: whId } : {}), skip: untagged.length } });
       const seen = new Set(untagged.map((r) => r.id));
       const next = [...untagged, ...(u.data.rolls || []).filter((r) => !seen.has(r.id))];
       setUntagged(next);
       setUntagMeta({ total: u.data.total, truncated: next.length < u.data.total, shown: next.length, skip: 0 });
-    } catch (e) { setError(e.response?.data?.detail || e.message || "Gagal memuat roll"); } finally { setUntagMoreBusy(false); }
+    } catch (e) { setAksiError(e.response?.data?.detail || e.message || "Gagal memuat roll"); } finally { setUntagMoreBusy(false); }
   };
 
   const flash = (m) => { setMsg(m); setTimeout(() => setMsg(""), 2500); };
   const encode = async (rollId) => {
-    setBusy(true); setError(null);
+    setBusy(true); setAksiError(null);
     try { await axios.post(`${API}/rfid/tags/encode`, { roll_id: rollId }); flash("Tag RFID ter-encode."); await load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal encode tag"); } finally { setBusy(false); }
+    catch (e) { setAksiError(e.response?.data?.detail || "Gagal encode tag"); } finally { setBusy(false); }
   };
   // UAT 24 Okt (audit UI tahap 2) — Auto-Encode & Pensiunkan dulu langsung POST/DELETE sekali klik (aksi massal
   // tak bisa dibatalkan). Server meng-encode paling banyak 200 roll per klik (rfid_service.auto_encode cap=200).
@@ -109,9 +136,9 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
       message: `Tag RFID baru dibuat untuk setiap roll tanpa tag (paling banyak 200 roll per klik; ${totalTxt} roll belum ber-tag). Encode massal tidak bisa dibatalkan sekaligus — tiap tag harus dipensiunkan satu per satu.`,
       danger: true, confirmLabel: "Encode otomatis",
     }))) return;
-    setBusy(true); setError(null);
+    setBusy(true); setAksiError(null);
     try { const r = await axios.post(`${API}/rfid/tags/auto-encode`, { warehouse_id: whId || null }); flash(`${r.data.encoded} roll ter-encode otomatis.`); await load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal encode otomatis"); } finally { setBusy(false); }
+    catch (e) { setAksiError(e.response?.data?.detail || "Gagal encode otomatis"); } finally { setBusy(false); }
   };
   const retire = async (t) => {
     if (!(await askConfirm({
@@ -119,9 +146,9 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
       message: `Tag dilepas dari roll ${t.roll_no || "—"}${t.product_name ? ` (${t.product_name})` : ""}; roll kembali ke daftar Belum Ber-tag.`,
       danger: true, confirmLabel: "Pensiunkan",
     }))) return;
-    setBusy(true); setError(null);
+    setBusy(true); setAksiError(null);
     try { await axios.delete(`${API}/rfid/tags/${t.id}`); flash("Tag dipensiunkan (roll kembali tanpa tag)."); await load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal memensiunkan tag"); } finally { setBusy(false); }
+    catch (e) { setAksiError(e.response?.data?.detail || "Gagal memensiunkan tag"); } finally { setBusy(false); }
   };
 
   return (
@@ -135,6 +162,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
       </RfidHeader>
 
       {error && <ErrorNotice message={error} onRetry={load} />}
+      {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError(null)} testId="rfid-tags-action-error" />}
       {msg && <div className="rounded-lg bg-[#E7F7EC] text-[#1B7E3B] text-[12px] font-semibold px-3 py-2">{msg}</div>}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -151,12 +179,16 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
         { key: "untagged", label: `Belum Ber-tag${untagged.length ? ` (${(summary?.untagged_rolls ?? 0) > untagged.length ? `${untagged.length} dari ${summary.untagged_rolls >= 5000 ? "5.000+" : summary.untagged_rolls.toLocaleString("id-ID")}` : untagged.length})` : ""}` },
         { key: "print", label: "Cetak & Verifikasi" },
         { key: "printers", label: "Antrean Printer" },
+        // KODE Task 8 — cari roll bertag RFID hidup → ganti tag (EPC baru) massal, satu job (izin wms.approve)
+        ...(canCurrent("wms", "approve") ? [{ key: "retag", label: "Ganti Tag (EPC baru)" }] : []),
       ]} />
 
       {tab === "print" ? (
         <RfidPrintVerifyPanel whId={whId} selectedEntity={selectedEntity} onChanged={load} />
       ) : tab === "printers" ? (
-        <PrinterQueuePanel whId={whId} isAdmin={currentUser?.role === "admin"} />
+        <PrinterQueuePanel whId={whId} />
+      ) : tab === "retag" ? (
+        <RetagRollsPanel whId={whId} />
       ) : tab === "tags" ? (
         <SectionCard title="Daftar Tag RFID Aktif" right={
           <ExportMenu dataset="rfid_tags" label="tag-rfid-aktif" testId="rfid-tags-export" search={srch.q}

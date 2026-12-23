@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import LocationFields, { locationIncomplete } from "../../components/LocationFields";
 import { namaOrang, namaUsaha } from "../../utils/text";
 import MoneyInput from "@/components/MoneyInput";
@@ -13,10 +13,36 @@ import { apiErrorText } from "../../utils/apiError";
 import { parseDecimal } from "../../utils/decimalInput";
 import { PAYMENT_METHODS as METHODS, LOT_POLICY_OPTIONS, lotPolicyLabel, paymentMethodLabel } from "./crmUtils";
 import CustomerTaxSection, { taxFormFromProfile, taxProfileFromForm, TAX_FORM_BLANK } from "./CustomerTaxSection";
+import CustomerDuplicateDialog, { bacaKembar } from "./CustomerDuplicateDialog";
+import VerificationCapture, { buktiLengkap, useWajibFotoLokasi } from "./verification/VerificationCapture";   // PLB-T10
+import { kirimBukti } from "./verification/verificationApi";
 
 const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
 const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
-const SEGMENTS = ["Retail", "Wholesale", "Distributor", "VIP"];
+const SEGMENTS = ["Retail", "Wholesale", "Distributor", "VIP", "Umum"];   // = server `customer_identity.SEGMENTS`
+const splitTags = (s) => String(s || "").split(",").map((t) => t.trim()).filter(Boolean);
+function paymentProfileOf(f, methods) {
+  const usesTempo = methods.includes("tempo");
+  const usesDp = methods.includes("dp");
+  return {
+    allowed_methods: methods.length ? methods : ["tunai"],
+    default_method: (methods.includes(f.default_method) ? f.default_method : methods[0]) || "tunai",
+    term_days: usesTempo ? Number(f.term_days) || 0 : 0,
+    dp_percent: usesDp ? Number(f.dp_percent) || 0 : 0, installment_count: 0, installment_interval_days: 30,
+  };
+}
+// PLG-T4 — isian PATCH = field `CustomerPatch` saja (alamat/lokasi lewat endpoint alamat; PT/sales lewat Pindah Sales).
+// Yang dikirim hanya yang BERUBAH dari isian awal: data lama yang belum rapi (HP 08…, segmen lama) tidak ikut dikirim
+// ulang, jadi tidak memicu aturan server untuk isian yang tidak disentuh.
+function patchFields(f, methods, salesTeam) {
+  return {
+    name: f.name, segment: f.segment, pic_name: f.pic_name, phone: f.phone, email: f.email, npwp: f.npwp,
+    tax_profile: taxProfileFromForm(f), tags: splitTags(f.tags), payment_profile: paymentProfileOf(f, methods),
+    enforce_single_dye_lot: !!f.enforce_single_dye_lot, lot_policy: f.lot_policy || "", sales_team: salesTeam,
+  };
+}
+const changedOnly = (now, before) => Object.fromEntries(
+  Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before?.[k])));
 // CR-T1 (K-28) — plafon & blokir kredit TIDAK lagi di form pelanggan: diajukan di tab Kredit kartu pelanggan (profil
 // kredit per PT). Status pelanggan di sini hanya Aktif / Nonaktif (PATCH); pilihan "Diblokir" dihapus.
 const CUSTOMER_STATUS = [{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }];
@@ -58,6 +84,13 @@ export default function CustomerFormModal({
   // (`showErrors` LocationFields — API G0) dan daftar "Lengkapi: …" tampil di kaki pop-up.
   const [tried, setTried] = useState(false);
   const [kodePt, setKodePt] = useState([]);       // TX-T1 — kode transaksi faktur yang dipakai PT pelanggan
+  const awalRef = useRef({});                     // PLG-T4 — isian PATCH awal (pembanding "yang berubah")
+  const [kembar, setKembar] = useState(null);     // PLG-T4 — {message, kembar} dari 409 KEMUNGKINAN_KEMBAR
+  const [kembarErr, setKembarErr] = useState("");
+  // PLB-T10 — foto depan toko + lokasi (mode buat). `tersimpan` = toko sudah dibuat tetapi unggah foto gagal: simpan
+  // berikutnya hanya mengirim ulang foto (toko tidak dibuat dua kali).
+  const [bukti, setBukti] = useState(null);
+  const [tersimpan, setTersimpan] = useState(null);
 
   function blank() {
     return { name: "", segment: "Retail", assigned_sales_id: "", pic_name: "", phone: "", email: "",
@@ -76,9 +109,12 @@ export default function CustomerFormModal({
     if (!open) return;
     setTried(false);
     setError("");
+    setKembar(null);
+    setBukti(null);
+    setTersimpan(null);
     if (editTarget) {
       const pp = editTarget.payment_profile || {};
-      setF({
+      const awal = {
         name: editTarget.name || "", segment: editTarget.segment || "Retail",
         assigned_sales_id: editTarget.assigned_sales_id || "", pic_name: editTarget.pic_name || "",
         phone: editTarget.phone || "", email: editTarget.email || "", city: editTarget.city || "", ...pickLoc(editTarget),
@@ -88,9 +124,13 @@ export default function CustomerFormModal({
         enforce_single_dye_lot: !!editTarget.enforce_single_dye_lot, lot_policy: editTarget.lot_policy || "",
         default_method: pp.default_method || "tempo", term_days: pp.term_days ?? 30, dp_percent: pp.dp_percent ?? 30,
         ...taxFormFromProfile(editTarget.tax_profile),   // TX-T1 — data pajak pelanggan
-      });
-      setMethods(pp.allowed_methods || ["tunai", "tempo"]);
-      setSalesTeam(Array.isArray(editTarget.sales_team) ? editTarget.sales_team : []);
+      };
+      const metode = pp.allowed_methods || ["tunai", "tempo"];
+      const tim = Array.isArray(editTarget.sales_team) ? editTarget.sales_team : [];
+      setF(awal);
+      setMethods(metode);
+      setSalesTeam(tim);
+      awalRef.current = patchFields(awal, metode, tim);
     } else {
       setF(blank());
       setMethods(["tunai", "tempo"]);
@@ -112,6 +152,9 @@ export default function CustomerFormModal({
     })();
     return () => { aktif = false; };
   }, [open, taxEntity]);
+
+  const wajibFoto = useWajibFotoLokasi(taxEntity, open && !isEdit);
+  const fotoKurang = !isEdit && wajibFoto && !buktiLengkap(bukti);
 
   const salesOptions = useMemo(() => [
     { value: "", label: "— Pilih Sales —" },
@@ -159,21 +202,19 @@ export default function CustomerFormModal({
   ].filter(Boolean);
 
   // Isian pelanggan (CR-T1: plafon tidak pernah lewat sini; status hanya Aktif/Nonaktif bila diubah).
-  async function patchCustomer(payment_profile, tags) {
+  async function patchCustomer(extra) {
     const body = { data: {
-      name: f.name, segment: f.segment, pic_name: f.pic_name, phone: f.phone, email: f.email,
-      ...pickLoc(f), npwp: f.npwp, tax_profile: taxProfileFromForm(f), tags, payment_profile,
-      enforce_single_dye_lot: !!f.enforce_single_dye_lot, lot_policy: f.lot_policy || "",
-      sales_team: salesTeam,
-      ...(statusChanged ? { status: f.status } : {}),
+      ...changedOnly(patchFields(f, methods, salesTeam), awalRef.current),
+      ...(statusChanged ? { status: f.status } : {}), ...extra,
     }};
-    // G2-09 — alamat & lokasi diubah → alamat UTAMA ikut diperbarui (alamat lain tidak disentuh).
+    // PLG-T3 — alamat & lokasi diubah → alamat UTAMA diubah lewat endpoint alamat (bukan `addresses` di PATCH
+    // pelanggan); alamat lain tidak disentuh. Dipanggil sebelum PATCH pelanggan.
     const loc = pickLoc(f);
     const addrChanged = primaryAddr && (f.address.trim() !== (primaryAddr.address || "")
       || LOC_KEYS.some((k) => (loc[k] || "") !== (primaryAddr[k] || "")));
     if (addrChanged) {
-      body.data.addresses = (editTarget.addresses || []).map((a) => (a.id === primaryAddr.id
-        ? { ...a, ...loc, address: f.address.trim(), city: loc.city || a.city } : a));
+      await axios.patch(`${API}/customers/${editTarget.id}/addresses/${primaryAddr.id}`, {
+        ...loc, address: f.address.trim(), city: loc.city || primaryAddr.city });
     }
     const r = await axios.patch(`${API}/customers/${editTarget.id}`, body);
     if (!primaryAddr && f.address.trim().length >= 3) {
@@ -184,40 +225,59 @@ export default function CustomerFormModal({
     return r.data;
   }
 
-  async function submit() {
+  // PLB-T10 — sesudah toko dibuat: unggah bukti (bila ada). Gagal → toko TETAP tersimpan; pesan menyebut jalur kirim ulang.
+  async function kirimFoto(cust) {
+    setBusy(true);
+    try {
+      if (bukti?.file) await kirimBukti(cust.id, bukti);
+    } catch (e) {
+      setTersimpan(cust);
+      setError(`Toko ${cust.name || ""} sudah tersimpan, tetapi foto belum terkirim: ${apiErrorText(e, "gagal mengirim foto")} `
+        + "Kirim ulang di sini, atau tutup dan kirim dari kartu toko (tombol Kirim foto toko).");
+      return;
+    } finally { setBusy(false); }
+    await onSaved?.(cust, false);
+  }
+
+  // PLG-T4 — `alasan` terisi = simpan ulang dari dialog "mungkin kembar" (`alasan_kembar`).
+  async function submit(alasan = "") {
     setTried(true);
     setError("");
-    if (missing.length) return;
+    if (tersimpan) { await kirimFoto(tersimpan); return; }
+    if (missing.length || fotoKurang) return;
     const tErr = customerTeamError(salesTeam);
     if (tErr) { setError(tErr); return; }
-    const payment_profile = {
-      allowed_methods: methods.length ? methods : ["tunai"],
-      default_method: (methods.includes(f.default_method) ? f.default_method : methods[0]) || "tunai",
-      term_days: usesTempo ? Number(f.term_days) || 0 : 0,
-      dp_percent: usesDp ? Number(f.dp_percent) || 0 : 0, installment_count: 0, installment_interval_days: 30,
-    };
-    const tags = f.tags.split(",").map((t) => t.trim()).filter(Boolean);
+    const extra = alasan ? { alasan_kembar: alasan } : {};
     setBusy(true);
     try {
       if (isEdit) {
-        const saved = await patchCustomer(payment_profile, tags);
+        const saved = await patchCustomer(extra);
+        setKembar(null);
         await onSaved?.(saved, true);
       } else {
+        // PLG-T4 — sales pembuat = pemegang: tanpa `type`, dan tim ber-PIC orang lain tidak dikirim (server 400).
+        const ownTeam = !isSales || salesTeam.every((m) => m.role !== "pic" || m.sales_id === currentUser?.id);
         const body = {
           name: f.name, pic_name: f.pic_name, phone: f.phone, email: f.email,
-          type: f.segment, segment: f.segment, ...pickLoc(f), address: f.address,
+          segment: f.segment, ...pickLoc(f), address: f.address,
           // CR-T1 — usulan plafon: server menyimpan pelanggan dengan plafon 0 dan membuat pengajuan perubahan kredit.
           npwp: f.npwp, tax_profile: taxProfileFromForm(f), credit_limit: canProposeCredit ? toLimit(f.credit_limit) : 0,
-          assigned_sales_id: f.assigned_sales_id, tags, payment_profile,
+          assigned_sales_id: isSales ? (currentUser?.id || "") : f.assigned_sales_id,
+          tags: splitTags(f.tags), payment_profile: paymentProfileOf(f, methods),
           enforce_single_dye_lot: !!f.enforce_single_dye_lot, lot_policy: f.lot_policy || "",
-          sales_team: salesTeam,
-          entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : "",
+          sales_team: ownTeam ? salesTeam : [],
+          entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : "", ...extra,
         };
         const cust = (await axios.post(`${API}/customers`, body)).data;
-        await onSaved?.(cust, false);
+        setKembar(null);
+        await kirimFoto(cust);
       }
     } catch (e) {
-      setError(apiErrorText(e, "Gagal menyimpan pelanggan."));
+      const k = bacaKembar(e);   // 409 KEMUNGKINAN_KEMBAR → dialog alasan; KEMBAR_DITOLAK & lainnya = galat biasa
+      if (k) { setKembar(k); setKembarErr(alasan ? apiErrorText(e) : ""); } else {
+        setKembar(null);
+        setError(apiErrorText(e, "Gagal menyimpan pelanggan."));
+      }
     } finally { setBusy(false); }
   }
 
@@ -275,12 +335,14 @@ export default function CustomerFormModal({
     </FormSection>
   );
 
+  // M4 — toko sudah tersimpan (unggah foto gagal): menutup lewat X/backdrop/Esc = tombol "Tutup" (daftar induk disegarkan).
+  const tutupForm = () => (tersimpan ? onSaved?.(tersimpan, false) : onClose?.());
   const submitLabel = isEdit ? "Simpan Perubahan" : "Buat Pelanggan";
-  return (
-    <FormModal open onClose={onClose} size="md" testId={testId} busy={busy} error={error}
+  return (<>
+    <FormModal open onClose={tutupForm} size="md" testId={testId} busy={busy} error={error}
       icon={isEdit ? Edit3 : UserPlus} title={isEdit ? "Ubah Pelanggan" : "Pelanggan Baru"}
       subtitle={isEdit ? "" : "Data lengkap sama dengan Manajemen Pelanggan — bisa langsung dipakai di pesanan."}
-      onSubmit={submit}
+      onSubmit={() => submit()}
       footer={(
         <div className="flex flex-wrap items-center justify-end gap-2">
           {tried && missing.length > 0 && (
@@ -289,20 +351,21 @@ export default function CustomerFormModal({
             </p>
           )}
           <button type="button" className="secondary-button" disabled={busy} data-testid={`${testId}-cancel`}
-            onClick={() => !busy && onClose?.()}>Batal</button>
-          <button type="submit" className="primary-button" disabled={busy} data-testid={submitTestId}>
+            onClick={() => !busy && tutupForm()}>{tersimpan ? "Tutup" : "Batal"}</button>
+          {fotoKurang && <p className="w-full text-right text-[11px] text-[#6B6B73]" data-testid={`${testId}-foto-wajib`}>Wajib: foto depan toko dan lokasi.</p>}
+          <button type="submit" className="primary-button" disabled={busy || fotoKurang} data-testid={submitTestId}>
             {busy ? <Loader2 size={13} className="animate-spin" /> : (isEdit ? <Edit3 size={13} /> : <UserPlus size={13} />)}
-            {busy ? "Menyimpan..." : submitLabel}
+            {busy ? "Menyimpan..." : (tersimpan ? "Kirim ulang foto" : submitLabel)}
           </button>
         </div>
       )}>
       {/* ── 1. Data toko / pelanggan ── */}
       <FormSection number={1} title="Data toko / pelanggan" testId="customer-section-store" required>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Nama toko / pelanggan" req>
+          <Field label="Nama toko / brand" req>
             <input data-testid="customer-name" value={f.name} onChange={(e) => set("name", e.target.value)} onBlur={(e) => set("name", namaUsaha(e.target.value))} className="field" placeholder="PT / Toko ..." />
           </Field>
-          <Field label="Segmen" hint="Klasifikasi untuk laporan & analitik penjualan (Retail · Wholesale · Distributor · VIP). Tidak mengubah harga.">
+          <Field label="Segmen" hint="Klasifikasi untuk laporan & analitik penjualan (Retail · Wholesale · Distributor · VIP · Umum). Tidak mengubah harga.">
             <KNSelect value={f.segment} onValueChange={(v) => set("segment", v)} className="field"
               data-testid="customer-segment" options={SEGMENTS.map((s) => ({ value: s, label: s }))} />
           </Field>
@@ -385,8 +448,18 @@ export default function CustomerFormModal({
       {pos ? [paySection(4), lotSection(5)] : [lotSection(4), paySection(5)]}
       {/* ── 6. Data pajak (TX-T1) ── */}
       <CustomerTaxSection number={6} f={f} set={set} kodePt={kodePt} defaultOpen={!pos && isEdit} />
+      {/* ── 7. Foto depan toko & lokasi (PLB-T10, mode buat) ── */}
+      {!isEdit && (
+        <FormSection number={7} title="Foto depan toko & lokasi" testId="customer-section-foto" required={wajibFoto}
+          subtitle="Dikirim ke Admin Sales untuk verifikasi toko.">
+          <VerificationCapture value={bukti} onChange={setBukti} disabled={busy || !!tersimpan} />
+        </FormSection>
+      )}
     </FormModal>
-  );
+    {/* PLG-T4 — di luar <form> induk (bukan form di dalam form); tampil di atas form pelanggan. */}
+    <CustomerDuplicateDialog open={!!kembar} message={kembar?.message} kembar={kembar?.kembar || []} entityId={taxEntity} busy={busy}
+      error={kembarErr} onCancel={() => !busy && setKembar(null)} onConfirm={(alasan) => submit(alasan)} />
+  </>);
 }
 
 function Field({ label, req, optional = false, hint, children }) {

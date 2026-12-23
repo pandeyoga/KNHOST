@@ -213,6 +213,16 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
     _T("input_tax_invoice", "tax_invoices_in", "number",
        "Faktur Pajak Masukan", "input-tax", order=67, perm=("input_tax", "view")),
     _T("cycle_count", "cycle_count_sessions", "number", "Stock Opname", "operations", order=62, tab="cycle"),
+    # ADAPTASI (tinjauan akhir I2) — dokumen mode adaptasi inventory: dibuka di Operasi Gudang pada tabnya (pembaca
+    # fokus `ManualReceiptList` / `ManualIssueList` membuka rinciannya). Koreksi roll tidak punya layar sendiri: dibuka
+    # lewat roll-nya (tab Stok → Jejak Barang roll itu, `focus_from="roll_id"`). Satu sumber label/nomor/tautan untuk
+    # Laporan Mutasi, Info roll (ERP/C5), dan label asal cetak RFID.
+    _T("manual_receipt", "manual_receipts", "number", "Barang Masuk Manual", "operations", order=23, tab="bmm",
+       perm=("inventory", "view")),
+    _T("manual_issue", "manual_issues", "number", "Barang Keluar Manual", "operations", order=45, tab="bkl",
+       perm=("inventory", "view")),
+    _T("roll_correction", "roll_corrections", "number", "Koreksi Data Roll", "operations", order=63, tab="stok",
+       focus_type="inventory_roll", focus_from="roll_id", perm=("inventory", "view")),
     # FASE F — R&D: spesifikasi & permintaan sample adalah DOKUMEN bernomor yang
     # menjadi HULU rantai (spec → sample → kontrak → PO). Tanpa ini kontrak harga
     # tidak bisa menjawab "harga ini dari mana".
@@ -277,6 +287,14 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
     # Ujung rantai akuntansi — jurnal otomatis tiap dokumen (tautan diturunkan dari source_id).
     _T("journal_entry", "journal_entries", "number", "Jurnal", "general-ledger", order=90,
        perm=("accounting", "view")),
+    # BSK (Barang BS, spec §6.4/§10) — penurunan nilai roll yang turun mutu (jurnal `bs_penurunan_mutu`). Layar:
+    # Stok & ATP › Barang BS (`stock-bs`, PK-44 U01/U13: dirender & menerima fokus).
+    _T("bs_penurunan_nilai", "bs_penurunan_nilai", "roll_no", "Penurunan nilai BS", "stock-bs",
+       perm=("accounting", "view")),
+    # BSK (spec §6.5/§10) — penghapusan barang BS (jurnal `bs_penghapusan`, source_id = id dokumen). Layar: Barang BS ›
+    # Penghapusan.
+    _T("bs_penghapusan", "bs_penghapusan", "number", "Penghapusan BS", "stock-bs", tab="penghapusan",
+       perm=("bs", "view")),
 ]}
 
 # source_type jurnal → doc_type sumbernya (selain yang namanya sudah sama dengan doc_type). Semua `source_id` di
@@ -296,6 +314,7 @@ JOURNAL_SOURCE_TYPE: Dict[str, str] = {
     "payment_variance_writeoff": "payment_variance", "payment_variance_alloc": "payment_variance",
     "payment_variance_reversal": "payment_variance", "ap_variance_writeoff": "payment_variance",
     "cash_transaction_void": "cash_transaction", "vendor_bill_reversal": "vendor_bill",
+    "bs_penurunan_mutu": "bs_penurunan_nilai",   # BSK — jurnal penurunan nilai BS → dokumennya
 }
 # PK-44 — jurnal gaji: `source_id` = "{entity_id}:{period}" (satu penggajian aktif per PT per bulan), bukan id run.
 PAYROLL_SOURCE_TYPES = ("payroll_run", "payroll_pay")

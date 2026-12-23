@@ -23,6 +23,7 @@ import { LEGACY_TONE } from "../../utils/statusVocab";
 import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
 import useDomainEnums from "../../hooks/useDomainEnums";
 import { can } from "../../config/roles";
+import { apiErrorText } from "../../utils/apiError";
 
 export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClose, onChanged }) {
   const { options, labelOf } = useDomainEnums();
@@ -61,12 +62,15 @@ export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClo
     try {
       const res = await axios.post(`${API}/inventory/rolls/${rollId}/grade-override`,
         { grade, reason });
-      setOkMsg(`Grade diubah ${res.data?.grade_before || "—"} → ${res.data?.grade_after}.`);
+      // KODE Task 7 (P-13) — grade memindah varian: pesan server menyebut kode varian baru & label cetak ulang
+      const varian = res.data?.varian?.pesan ? ` ${res.data.varian.pesan}` : "";
+      setOkMsg(`Grade diubah ${res.data?.grade_before || "—"} → ${res.data?.grade_after}.${varian}`);
       setReason("");
       await load();
       if (onChanged) onChanged(res.data);
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal mengubah grade roll.");
+      // detail objek (409 roll dicadangkan / varian nonaktif) → kalimat; dulu objek mentah diberikan ke ErrorNotice
+      setError(apiErrorText(e, "Gagal mengubah grade roll."));
     } finally { setBusy(false); }
   }
 

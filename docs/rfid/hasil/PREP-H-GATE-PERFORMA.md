@@ -214,6 +214,9 @@ transaksi besar; cache WiredTiger 0,5 GB **penuh** (424–499 MB) pada volume si
   mencegah ganda, tetapi pisahkan agar job berat tidak berbagi loop dengan API); **pekerja transaksi gate terpisah**:
   API `KN_GATE_TXN_INPROCESS=0` + `python scripts/gate_txn_worker.py` (kontainer/service sendiri, restart otomatis).
   Dengan > 1 worker uvicorn **wajib** pekerja terpisah (urutan trip per perangkat hanya dijamin dalam satu pemroses).
+  **Peringatan (data seketika, 9 Des):** dengan `KN_GATE_TXN_INPROCESS=0`, sinyal transaksi gerbang (tiba putaway,
+  gerbang OUT, kasus periksa) terbit di hub proses pekerja yang tidak punya pelanggan SSE, jadi tidak sampai ke layar;
+  daftar WMS kembali ke polling cadangan 5 menit — perlu jembatan sinyal antar-proses sebelum mode ini dipakai.
 - **MongoDB**: `--wiredTigerCacheSizeGB` **4–6** (working set: roll+tag+klaim+index ±3 GB setelah 1–2 thn);
   **replica set** (minimal 1 node RS; ideal 3 node untuk HA) → transaksi multi-dokumen (klaim + sesi + keputusan
   atomik) dan **change stream** untuk push SSE layar kios/monitor (mengganti polling). Tanpa RS, `w:'majority'` = 1 node.

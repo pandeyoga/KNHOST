@@ -33,13 +33,74 @@ class FixLocationPayload(BaseModel):
     reason: str
 
 
+class RollCorrectPayload(BaseModel):
+    """ADAPTASI P4 — Ubah data roll: `changes` ⊆ {qty, unit, lot, grade, bin_id, note}; `expected` = data yang dilihat."""
+    changes: Dict[str, Any] = {}
+    reason: str = ""
+    expected: Dict[str, Any] = {}
+
+
 @router.get("/inventory/rolls/{roll_id}/journey-timeline")
 async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any]:
-    """JEJAK BARANG — timeline satu roll lintas semua dokumen (PO→GR→tag→PA→SO→gate)."""
-    await require_permission(request, "inventory", "view")
+    """JEJAK BARANG / INFO ROLL (ADAPTASI P3) — satu fungsi dengan C5 (`roll_timeline_service.roll_info`): kartu roll,
+    dokumen terkait, riwayat. Cakupan PT **dan** gudang lokasi kerja pengguna; di luar cakupan = 404 (tanpa isi)."""
+    actor = await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
-    from services.roll_timeline_service import roll_timeline
-    return await roll_timeline(roll_id, resolve_scope_ids(ctx, None))
+    from services import location_scope
+    from services import roll_timeline_service as rts
+    out = await rts.roll_info(roll_id, entity_ids=resolve_scope_ids(ctx, None),
+                              warehouse_ids=await location_scope.warehouse_ids_for(actor))
+    if out is None:
+        raise HTTPException(status_code=404, detail="Roll tidak ditemukan di PT dan lokasi kerja Anda.")
+    return {**out, **await rts.izin_aksi(actor)}
+
+
+@router.post("/inventory/rolls/{roll_id}/correct")
+async def roll_correct(roll_id: str, payload: RollCorrectPayload, request: Request) -> Dict[str, Any]:
+    """ADAPTASI P4 — Ubah data roll dari ERP (`roll_correction_service.correct_roll`, sama dengan C5). Cakupan PT +
+    lokasi kerja (di luar = 404). Roll berubah sejak dilihat → 409 `{code: ROLL_CHANGED, roll: <terbaru>}`."""
+    actor = await require_permission(request, "inventory", "correct_roll")
+    ctx = await entity_ctx(request)
+    from services import location_scope
+    from services import roll_correction_service as rcor
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1, "warehouse_id": 1})
+    whs = await location_scope.warehouse_ids_for(actor)
+    if not roll or roll.get("owner_entity_id") not in resolve_scope_ids(ctx, None) \
+            or (whs is not None and roll.get("warehouse_id") not in whs):
+        raise HTTPException(status_code=404, detail="Roll tidak ditemukan di PT dan lokasi kerja Anda.")
+    return await rcor.correct_roll(roll_id, changes=payload.changes, reason=payload.reason, expected=payload.expected,
+                                   actor=actor, source="erp")
+
+
+@router.get("/inventory/movement-types")
+async def movement_types(request: Request) -> Dict[str, Any]:
+    """ADAPTASI P0 — katalog jenis mutasi tunggal (`services/movement_catalog.py`) untuk layar: label, arah, fisik,
+    `tampil_filter` (False = jenis data lama/skrip uji: label tetap dipakai, tidak ditawarkan di penyaring).
+    `status_fisik` = status roll yang dihitung saldo fisik gudang (B-6)."""
+    await require_permission(request, "inventory", "view")
+    from services import movement_catalog as mc
+    return {"types": [{"code": k, "label": v["label"], "arah": v["arah"], "fisik": v["fisik"],
+                       "tampil_filter": k not in mc.TANPA_PENYARING}
+                      for k, v in mc.MOVEMENT_TYPES.items()],
+            "status_fisik": list(mc.status_fisik())}
+
+
+@router.get("/inventory/adaptasi/status")
+async def adaptasi_status(request: Request) -> Dict[str, Any]:
+    """ADAPTASI — mode adaptasi PT konteks, izin mode adaptasi pengguna, dan tujuan Barang Keluar Manual.
+    Dipakai layar untuk menampilkan menu BMM/BKM dan tombol Ubah data roll (ERP/C5).
+    Tujuan hanya dibaca bila mode PT itu MENYALA (tinjauan P1c 7): pengaturan tujuan tak terbaca → 503 gagal tertutup
+    hanya untuk PT yang memakai Barang Keluar Manual; PT bermode mati menerima `tujuan_keluar: []`."""
+    actor = await require_permission(request, "inventory", "view")
+    from dependencies import has_permission
+    from services import adaptasi_service as adp
+    eid = (await entity_ctx(request)).active_entity_id or ""
+    aktif = await adp.mode_aktif(eid)
+    return {"aktif": aktif, "entity_id": eid,
+            "izin": {"manual_in": await has_permission(actor, "inventory", "manual_in"),
+                     "manual_out": await has_permission(actor, "inventory", "manual_out"),
+                     "correct_roll": await has_permission(actor, "inventory", "correct_roll")},
+            "tujuan_keluar": await adp.tujuan_keluar(eid) if aktif else []}
 
 
 @router.get("/inventory/rolls/{roll_id}/cost-history")
@@ -334,9 +395,17 @@ _ROLL_NO_IN_MAX = 5000
 _EPC_RE = re.compile(r"^[0-9A-Fa-f]{16,}$")
 
 
-async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[str, Any]],
+                       hidden: Optional[set] = None) -> Dict[str, Any]:
+    """`hidden` = atribut tersembunyi pelaku (`field_visibility.hidden_for_user`). KODE (R-11) — cari bebas tidak boleh
+    menjadi penyaring atribut yang dirahasiakan: SKU dicocokkan dalam bentuk TERSAMAR (`cocok_cari_produk`) dan cabang
+    field roll yang tersembunyi (grade; lot/dye_lot/batch) dilewati — pola `field_visibility.QUERY_KEYS`."""
     if not text:
         return qry
+    from services.field_visibility import KEYS as _VIS_KEYS
+    from services.kode_produk_service import cocok_cari_produk
+    hidden = set(hidden or ())
+    rahasia = frozenset().union(*(_VIS_KEYS[h] for h in hidden if h in _VIS_KEYS))
     from pagination import search_pattern
     pattern = search_pattern(text)
     rx = re.compile(pattern, re.IGNORECASE)
@@ -351,6 +420,8 @@ async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[
     except Exception:  # noqa: BLE001 — index belum ada (DB baru) → regex biasa, hasil sama
         branches.append({"roll_no": mongo_rx})
     for field in _DISTINCT_SEARCH_FIELDS:
+        if field in rahasia:
+            continue
         try:
             vals = await db.inventory_rolls.distinct(field)
         except Exception:  # noqa: BLE001 — distinct > 16 MB / gagal → regex biasa
@@ -359,10 +430,9 @@ async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[
         hit = [v for v in vals if isinstance(v, str) and rx.search(v)]
         if hit:
             branches.append({field: {"$in": hit}})
-    # Cari juga lewat nama/SKU produk (tak tersimpan di roll → resolusi product_id).
-    ql = text.lower()
-    match_pids = [pid for pid, p in products.items()
-                  if ql in (p.get("name", "").lower()) or ql in (p.get("sku", "").lower())]
+    # Cari juga lewat nama/SKU produk (tak tersimpan di roll → resolusi product_id); KODE §5.7 — SKU seperti terlihat
+    # pelaku, atau kode lama produk (`kode_lama`, cocok persis) sesudah ganti kode.
+    match_pids = [pid for pid, p in products.items() if cocok_cari_produk(p, text, hidden)]
     if match_pids:
         branches.append({"product_id": {"$in": match_pids}})
     if _EPC_RE.match(text.strip()):
@@ -373,6 +443,13 @@ async def _roll_search(qry: Dict[str, Any], text: str, products: Dict[str, Dict[
     branches = [b for b in branches if not (isinstance(next(iter(b.values())), dict)
                                             and next(iter(b.values())).get("$in") == [])]
     return merge_query(qry, {"$or": branches} if branches else {"id": {"$in": []}})
+
+
+def _pids_kode_lama(products: Dict[str, Dict[str, Any]], text: str) -> set:
+    """KODE (spec §5.7) — produk yang salah satu `kode_lama`-nya sama persis dengan teks cari (tanpa peka huruf besar)."""
+    from services.kode_produk_service import cocok_kode_lama
+    t = (text or "").strip()
+    return {pid for pid, p in products.items() if cocok_kode_lama(p, t)} if t else set()
 
 
 @router.get("/inventory/rolls")
@@ -404,11 +481,12 @@ async def list_rolls(
                                location_view=location_view, bin_id=bin_id, physical=scope == "physical")
 
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    products = {p["id"]: p for p in await db.products.find(
-        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1}).to_list(None)}
+    products = {p["id"]: p for p in await db.products.find(   # KODE M-1 — grade: cari nama tanpa akhiran grade
+        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "kode_lama": 1, "grade": 1, "variant_attrs.grade": 1}).to_list(None)}
     entities = await _entity_map()
 
-    def _enrich(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _enrich(rows: List[Dict[str, Any]], text: str = "") -> List[Dict[str, Any]]:
+        lewat_lama = _pids_kode_lama(products, text)   # KODE — roll ditemukan lewat kode lama produknya
         for r in rows:
             wh = warehouses.get(r.get("warehouse_id"), {})
             p = products.get(r.get("product_id"), {})
@@ -418,17 +496,22 @@ async def list_rolls(
             r["sku"] = p.get("sku", "")
             r["product_name"] = p.get("name", "")
             r["owner_entity_name"] = ent.get("short_name") or ent.get("legal_name", r.get("owner_entity_id", ""))
+            if r.get("product_id") in lewat_lama:
+                r["ditemukan_lewat"] = "kode_lama"
         return rows
 
+    from services.field_visibility import hidden_for_user
+    tersembunyi = await hidden_for_user(actor)
+
     async def _with_search(qry: Dict[str, Any], text: str) -> Dict[str, Any]:
-        return await _roll_search(qry, text, products)
+        return await _roll_search(qry, text, products, tersembunyi)
 
     if is_paged(request):
         page, page_size, pq, _sort = get_page_params(request)
         query = await _with_search(query, pq)
         items, total = await fetch_page(db.inventory_rolls, query, page, page_size,
                                         sort_field="created_at", sort_dir=-1)
-        _enrich(items)
+        _enrich(items, pq)
         data = envelope(items, total, page, page_size)
         data["items"] = strip_cost_fields(data["items"], actor.get("role"))
         return data
@@ -443,7 +526,7 @@ async def list_rolls(
                    .skip(sk).limit(limit + 1).to_list(limit + 1))
     more = len(rolls) > limit
     rolls = rolls[:limit]
-    _enrich(rolls)
+    _enrich(rolls, (q or "").strip())
     # FIX-5 (B3b LST-01) — array telanjang tetap (kompatibel), batas TIDAK lagi senyap: `X-Truncated` dari baris ke-(n+1)
     # (murah). Jumlah sungguhan saat terpotong hanya bila diminta (`with_total=1`) — menghitung ratusan ribu roll
     # menambah ±0,3 dtk; layar memakai mode berhalaman (`page`/`page_size`) yang sudah membawa `total`.
@@ -502,9 +585,12 @@ async def roll_groups(
                                location_view=location_view, physical=scope != "all")
     if level == "location":
         query["lot"] = lot if lot else {"$in": [None, ""]}
-    products = {p["id"]: p for p in await db.products.find(
-        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}).to_list(None)}
-    query = await _roll_search(query, (q or "").strip(), products)
+    products = {p["id"]: p for p in await db.products.find(   # KODE M-1 — grade: cari nama tanpa akhiran grade
+        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "kode_lama": 1, "grade": 1,
+             "variant_attrs.grade": 1}).to_list(None)}
+    from services.field_visibility import hidden_for_user
+    query = await _roll_search(query, (q or "").strip(), products, await hidden_for_user(actor))
+    lewat_lama = _pids_kode_lama(products, q)   # KODE — kelompok produk yang ditemukan lewat kode lamanya
     key = {"product": {"p": "$product_id"}, "lot": {"lot": {"$ifNull": ["$lot", ""]}},
            "location": {"w": "$warehouse_id", "b": {"$ifNull": ["$bin_id", ""]}}}[level]
     sort = {"product": {"rolls": -1, "_id.p": 1}, "lot": {"_id.lot": 1},
@@ -546,6 +632,8 @@ async def roll_groups(
             p = products.get(g["_id"]["p"], {})
             row.update({"product_id": g["_id"]["p"], "sku": p.get("sku", ""), "product_name": p.get("name", ""),
                         "base_unit": p.get("base_unit", "")})
+            if g["_id"]["p"] in lewat_lama:
+                row["ditemukan_lewat"] = "kode_lama"
         elif level == "lot":
             row.update({"product_id": product_id, "lot": g["_id"]["lot"],
                         "warehouses": sorted(whs.get(w, {}).get("name") or w for w in g.get("whs") or [] if w)[:5]})
@@ -640,30 +728,39 @@ async def rollback_initial_stock(roll_id: str) -> None:
     await db.inventory_rolls.delete_one({"id": roll_id})
 
 
+#: ADAPTASI P1a (B-5) — asal roll yang HPP-nya boleh dilengkapi di layar "lengkapi HPP": stok awal manual dan Barang Masuk
+#: Manual (HPP baris kosong + HPP master kosong → `cost_missing`; nilai persediaan = Σ roll × HPP saat true-up).
+OPENING_COST_VIA = ("initial", "manual_receipt")
+
+
 @router.get("/inventory/rolls-without-cost")
 async def rolls_without_cost(request: Request, limit: int = 50) -> Dict[str, Any]:
-    """Temuan lama #12 — roll stok awal tanpa HPP (harus dilengkapi sebelum go-live)."""
+    """Temuan lama #12 — roll stok awal (dan Barang Masuk Manual, ADAPTASI B-5) tanpa HPP (harus dilengkapi sebelum
+    go-live). `acquired_via` per baris = asal roll."""
     await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
-    q = {"acquired.via": "initial", "status": {"$nin": ["sold", "retired", "consumed"]},
+    q = {"acquired.via": {"$in": list(OPENING_COST_VIA)}, "status": {"$nin": ["sold", "retired", "consumed"]},
          "$or": [{"unit_cost": None}, {"unit_cost": {"$exists": False}}, {"cost_missing": True}],
          "owner_entity_id": {"$in": list(ctx.allowed_entity_ids or [])}}
     total = await db.inventory_rolls.count_documents(q)
     rows = await db.inventory_rolls.find(q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1,
-                                             "length_remaining": 1, "unit": 1, "owner_entity_id": 1}) \
+                                             "length_remaining": 1, "unit": 1, "owner_entity_id": 1,
+                                             "acquired.via": 1}) \
         .sort("created_at", -1).to_list(max(1, min(limit, 200)))
     prods = {p["id"]: p for p in await db.products.find(
         {"id": {"$in": list({r.get("product_id") for r in rows})}},
         {"_id": 0, "id": 1, "sku": 1, "name": 1}).to_list(len(rows) or 1)}
     for r in rows:
         p = prods.get(r.get("product_id")) or {}
-        r.update(sku=p.get("sku"), product_name=p.get("name"), quantity=r.pop("length_remaining", None))
+        r.update(sku=p.get("sku"), product_name=p.get("name"), quantity=r.pop("length_remaining", None),
+                 acquired_via=(r.pop("acquired", None) or {}).get("via", ""))
     return {"total": total, "rows": rows}
 
 
 @router.patch("/inventory/rolls/{roll_id}/opening-cost")
 async def set_opening_cost(roll_id: str, request: Request) -> Dict[str, Any]:
-    """Temuan lama #12 — lengkapi HPP roll stok awal (hanya roll stok awal yang belum ber-HPP)."""
+    """Temuan lama #12 — lengkapi HPP roll stok awal (hanya roll stok awal yang belum ber-HPP). ADAPTASI P1a (B-5) — juga
+    roll Barang Masuk Manual (`acquired.via` ∈ `OPENING_COST_VIA`)."""
     actor = await require_permission(request, "product", "create")
     body = await request.json()
     cost = parse_decimal(body.get("unit_cost"), 4)
@@ -676,7 +773,8 @@ async def set_opening_cost(roll_id: str, request: Request) -> Dict[str, Any]:
     if not (await entity_ctx(request)).can_access(roll.get("owner_entity_id") or ""):
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
     res = await db.inventory_rolls.update_one(
-        {"id": roll_id, "acquired.via": "initial", "$or": [{"unit_cost": None}, {"cost_missing": True}]},
+        {"id": roll_id, "acquired.via": {"$in": list(OPENING_COST_VIA)},
+         "$or": [{"unit_cost": None}, {"cost_missing": True}]},
         {"$set": {"unit_cost": cost, "base_unit_cost": cost, "cost_missing": False, "updated_at": now_iso()}})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="HPP roll ini sudah terisi — koreksi lewat penyesuaian biaya.")

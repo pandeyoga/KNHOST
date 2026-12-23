@@ -4,9 +4,11 @@ tulis EPC sistem (tag baru / ganti tag), Daftar Awal dengan cadangan EPC perangk
 
 Semua data uji dibuat sendiri (site/gudang/roll/tag/dokumen ber-TAG) lalu dibuang; saldo & nomor urut dipulihkan.
 Sesi pengguna demo dibuat langsung di DB (tanpa sandi); pengguna uji ber-sandi acak dibuat & dihapus di sini.
+DS-T5: cek muat & terima transfer juga diuji ujung ke ujung lewat saluran "data seketika" `GET /api/live` (SSE).
 Jalankan TERPISAH (mengaktifkan sementara `wms.location_scope_enforced` di DB uji, dipulihkan di akhir):
   cd /app/backend && python -m pytest -q -p no:cacheprovider -n0 tests/test_prep_g_handheld.py
 """
+import json
 import os
 import secrets
 import sys
@@ -30,6 +32,7 @@ DB = MongoClient(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))[os.en
 TAG = uuid.uuid4().hex[:8]
 T8 = TAG.upper()
 ENT = "ent_ksc"
+ENT_LAIN = "ent_kanda"   # DS-T5: akun yang hanya berizin PT lain tidak boleh menerima sinyal dokumen ENT
 SITE, SITE_X = f"site_TEST_G_{TAG}", f"site_TEST_GX_{TAG}"
 WH_A, WH_B, WH_X, WH_R = (f"wh_TEST_G_{TAG}_{k}" for k in ("a", "b", "x", "reg"))
 DEV_X, DEV_GATE, DEV_B = f"dev_TEST_G_{TAG}_x", f"dev_TEST_G_{TAG}_gate", f"dev_TEST_G_{TAG}_b"
@@ -40,7 +43,7 @@ COLLECTIONS = ["inventory_rolls", "inventory_movements", "inventory_lots", "audi
                "wms_tasks", "rfid_verify_sessions", "rfid_cycle_counts", "rfid_print_jobs", "cycle_count_sessions",
                "initial_registration_lines", "registration_area_status", "users", "sessions", "products", "doc_refs",
                "handheld_operator_sessions", "handheld_requests", "handheld_tag_writes", "handheld_epc_reservations",
-               "roll_scans", "rfid_v2_gate_txn", "rfid_v2_reviews", "login_attempts", "system_settings", "config_values",
+               "roll_scans", "rfid_v2_gate_txn", "rfid_v2_reviews", "login_attempts", "system_settings", "config_values", "handheld_presence",
                "config_history", "journal_entries"]
 
 
@@ -98,15 +101,18 @@ def world():
                                     "direction": "in" if typ == "gate" else "n/a", "warehouse_id": wh, "enabled": True,
                                     "status": "online", "api_key_hash": hash_device_key(key)})
     users = {}
-    for k, role, sites, whs in (("op", "warehouse", [SITE], [WH_A]), ("opx", "warehouse", [SITE_X], []), ("drv", "driver", [], [])):
+    for k, role, sites, whs, ent in (("op", "warehouse", [SITE], [WH_A], ENT), ("opx", "warehouse", [SITE_X], [], ENT),
+                                     ("drv", "driver", [], [], ENT), ("kd", "warehouse", [], [], ENT_LAIN)):
         pw = secrets.token_urlsafe(14)
         uid = f"usr_TEST_G_{TAG}_{k}"
         DB.users.insert_one({"id": uid, "email": f"uji.g.{k}.{TAG}@contoh.test", "name": f"Uji G {k}", "role": role, "status": "active",
-                             "password_hash": hash_password(pw), "home_entity_id": ENT, "allowed_entity_ids": [ENT],
+                             "password_hash": hash_password(pw), "home_entity_id": ent, "allowed_entity_ids": [ent],
                              "location_site_ids": sites, "location_warehouse_ids": whs, "created_at": "2026-01-01T00:00:00+00:00"})
         users[k] = {"id": uid, "email": f"uji.g.{k}.{TAG}@contoh.test", "pw": pw}
-    p = DB.products.find_one({"status": {"$ne": "inactive"}, "base_unit": "meter"}, {"_id": 0, "id": 1, "sku": 1, "name": 1})
-    assert p, "data acuan tanpa produk meter"
+    # Data acuan per Des 2026 hanya ber-satuan kg & yard (tanpa "meter") — pakai produk panjang (meter, lalu yard).
+    p = DB.products.find_one({"status": {"$ne": "inactive"}, "base_unit": "meter"}, {"_id": 0, "id": 1, "sku": 1, "name": 1}) \
+        or DB.products.find_one({"status": {"$ne": "inactive"}, "base_unit": "yard"}, {"_id": 0, "id": 1, "sku": 1, "name": 1})
+    assert p, "data acuan tanpa produk panjang (meter/yard)"
     if not was_enforced:
         time.sleep(16)   # cache setelan cakupan lokasi di proses server (15 dtk)
     yield {"users": users, "product": p}
@@ -191,6 +197,61 @@ def code_of(r):
     return d.get("code") if isinstance(d, dict) else d
 
 
+# ── DS-T5: saluran "data seketika" `GET /api/live` (SSE) ──────────────────────────────────────────────
+def live_open(user, read_s=5):
+    """Buka aliran → (jawaban, event). Kembali setelah `hello` = pelanggan sudah terdaftar di hub. Sinyal tulisan
+    sebelumnya yang masih di jendela gabung bisa ikut terbaca: uji menunggu PENANDA (sinyal tulisan terakhir sebelum aksi
+    yang diuji) dulu — jendela gabung dihitung dari terbit pertama, jadi sinyal yang terbit lebih awal dibagikan lebih
+    dulu dan sudah lewat saat penanda terbaca."""
+    r = requests.get(f"{API}/live", headers=user, stream=True, timeout=(5, read_s))
+    try:
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream"), r.text
+        r.encoding = "utf-8"
+        events = sse(r)
+        first = next(events)
+        assert first[0] == "hello", first
+    except BaseException:
+        r.close()
+        raise
+    return r, events
+
+
+def live_close(*streams):
+    for s in streams:
+        if s is not None:
+            s.close()
+
+
+def sse(r):
+    """(event, data) per blok SSE; komentar (`: ping`) dilewati."""
+    ev, data = None, None
+    for line in r.iter_lines(decode_unicode=True):
+        if line.startswith(":"):
+            continue
+        if not line:
+            if ev:
+                yield ev, data
+            ev, data = None, None
+        elif line.startswith("event:"):
+            ev = line[6:].strip()
+        elif line.startswith("data:"):
+            data = json.loads(line[5:].strip())
+
+
+def live_wait(events, match, within):
+    """`data` event `change` pertama yang cocok dalam `within` dtk; None bila tidak ada (batas baca habis)."""
+    end = time.monotonic() + within
+    try:
+        for ev, data in events:
+            if time.monotonic() > end:
+                return None
+            if ev == "change" and match(data):
+                return data
+    except requests.RequestException:
+        return None
+    return None
+
+
 # ── 1. Identitas: perangkat + pengguna, binding & penolakan ───────────────────
 def test_device_identity_and_binding(world, device, op):
     r = requests.get(f"{HH}/device/config", headers={"X-Device-Key": device["key"]}, timeout=30)
@@ -198,7 +259,9 @@ def test_device_identity_and_binding(world, device, op):
     cfg = r.json()
     whs = {w["id"] for w in cfg["device"]["warehouses"]}
     assert {WH_A, WH_B, WH_R} <= whs and WH_X not in whs, "cakupan perangkat = site gudangnya"
-    assert cfg["profile"]["commissioned"] is False and cfg["server_time"] and len(cfg["kinds"]) == 8
+    # GRG-T5 — jenis ke-9 `outbound_makloon` (Keluar · Makloon); tampil karena alat baru belum melaporkan versi APK
+    # (versi yang diketahui < 0.3.0 menyembunyikannya, `handheld_makloon.saring`).
+    assert cfg["profile"]["commissioned"] is False and cfg["server_time"] and len(cfg["kinds"]) == 9
     assert code_of(requests.get(f"{HH}/device/config", timeout=30)) == "DEVICE_KEY_REQUIRED"
     assert code_of(requests.get(f"{HH}/device/config", headers={"X-Device-Key": "dk_salah"}, timeout=30)) == "DEVICE_KEY_INVALID"
     g = requests.get(f"{HH}/device/config", headers={"X-Device-Key": KEY_GATE}, timeout=30)
@@ -299,10 +362,39 @@ def test_transfer_receive(world, device, op):
         "items": [{"product_id": world["product"]["id"], "sku": world["product"]["sku"], "product_name": world["product"]["name"], "unit": "meter",
                    "rolls": [{"roll_id": r["id"], "roll_no": r["roll_no"], "lot": "L-G", "length": 30.0} for r in rs]}],
         "created_at": "2026-11-09T00:00:00+00:00"})
-    assert tid in {t["doc_id"] for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "transfer_in"}, timeout=30).json()["tasks"]}
+    row = {t["doc_id"]: t for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "transfer_in"}, timeout=30).json()["tasks"]}[tid]
+    assert row["number"] == f"TRF-G-{TAG}" and row["title"] == f"Dari Uji G GB{TAG}" and row["done_count"] == 0, \
+        "U-01: nomor = code TRF, asal = nama gudang (bukan id mentah)"
+    # Keputusan pemilik 7 Des: rak tujuan WAJIB & tidak boleh melebihi kapasitas (jumlah roll).
+    DB.warehouses.update_one({"id": WH_A}, {"$set": {"zones": [{"id": f"zone_GA_{TAG}", "name": "Zona T", "racks": [
+        {"id": f"rack_GA_{TAG}", "name": "Rak T1", "bins": [{"id": f"bin_GA_{TAG}_s", "code": f"T1-01-{TAG}", "capacity_rolls": 1},
+                                                           {"id": f"bin_GA_{TAG}_b", "code": f"T1-02-{TAG}", "capacity_rolls": 10}]}]}]}})
     snap = expected(op, device["key"], "transfer_in", tid)
-    assert snap["counts"]["pending"] == 3
-    r, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"], epc(8888)], op_id=WORLD_OPS["op"])
+    assert snap["counts"]["pending"] == 3 and snap["bin_required"] and snap["number"] == f"TRF-G-{TAG}"
+    bins = {b["id"]: b for b in snap["bins"]}
+    assert bins[f"bin_GA_{TAG}_s"]["capacity_rolls"] == 1 and bins[f"bin_GA_{TAG}_s"]["free_rolls"] == 1 and not bins[f"bin_GA_{TAG}_s"]["full"]
+    assert {b["bin_id"] for b in snap["recommended_bins"]} == set(bins), "saran rak = evaluator penempatan web"
+    stream = None
+    try:
+        stream, events = live_open(op)   # DS-T5: operator ber-PT ENT (PT transfer ini), sebelum batch yang ditolak rak
+        nobin, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"]], op_id=WORLD_OPS["op"])
+        assert {i["result"] for i in nobin.json()["items"]} == {"conflict"} and "wajib" in nobin.json()["items"][0]["message"]
+        small, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"]], op_id=WORLD_OPS["op"], bin_id=f"bin_GA_{TAG}_s")
+        assert {i["result"] for i in small.json()["items"]} == {"conflict"} and "tidak cukup" in small.json()["items"][0]["message"]
+        assert DB.inventory_rolls.find_one({"id": rs[0]["id"]})["status"] == "in_transit_transfer", "rak ditolak → tidak ada roll diterima"
+        # Penanda: presence dokumen ini. Sinyal ber-id transfer pertama harus penanda itu — dua batch yang semua butirnya
+        # konflik tidak ditandai (sinyal umum tanpa id).
+        requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "transfer_in", "doc_id": tid, "active": False}, timeout=30)
+        pre = live_wait(events, lambda d: tid in d["ids"], 3)
+        assert pre and pre["topics"] == ["presence"], f"batch tanpa roll diterima tidak boleh bersinyal ber-id: {pre}"
+        r, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"], epc(8888)], op_id=WORLD_OPS["op"],
+                     bin_id=f"bin_GA_{TAG}_b")
+        assert r.status_code == 200, r.text
+        ev = live_wait(events, lambda d: tid in d["ids"], 3)
+    finally:
+        live_close(stream)
+    assert ev and "transfers" in ev["topics"] and ev["exact"] and ENT in ev["entity_ids"] and ev["kind"] == "transfer_in", \
+        f"terima transfer → sinyal ber-PT transfer dalam 3 dtk: {ev}"
     res = r.json()
     by = {i["ref"]: i["result"] for i in res["items"]}
     assert by == {rs[0]["epc"]: "received", rs[1]["epc"]: "received", epc(8888): "extra"}, res
@@ -310,8 +402,10 @@ def test_transfer_receive(world, device, op):
     t = DB.warehouse_transfers.find_one({"id": tid})
     assert not [e for e in t.get("exceptions") or [] if e.get("kind") == "wrong_roll"], "bacaan sekitar tidak jadi 'salah kirim'"
     assert DB.inventory_rolls.find_one({"id": rs[0]["id"]})["warehouse_id"] == WH_A
+    row = {t["doc_id"]: t for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "transfer_in"}, timeout=30).json()["tasks"]}[tid]
+    assert row["done_count"] == 2, "U-02: progres kartu = roll yang sudah diterima (dulu selalu 0)"
     DB.inventory_rolls.update_one({"id": rs[2]["id"]}, {"$set": {"status": "available", "reserved_ref": None}})   # berubah saat offline
-    r2, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[1]["epc"], rs[2]["epc"]], op_id=WORLD_OPS["op"])
+    r2, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[1]["epc"], rs[2]["epc"]], op_id=WORLD_OPS["op"], bin_id=f"bin_GA_{TAG}_b")
     by2 = {i["ref"]: i for i in r2.json()["items"]}
     assert by2[rs[1]["epc"]]["result"] == "already" and by2[rs[2]["epc"]]["result"] == "conflict" and by2[rs[2]["epc"]]["conflict"], \
         "roll yang statusnya berubah saat offline → konflik per item"
@@ -326,7 +420,8 @@ def test_loading_check(world, device, op):
                              "warehouse_id": WH_A, "entity_id": ENT, "status": "packing", "product_name": "Uji",
                              "created_at": "2026-11-09T00:00:00+00:00"})
     doc = f"{so}~{WH_A}"
-    assert doc in {t["doc_id"] for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "outbound_so"}, timeout=30).json()["tasks"]}
+    row = {t["doc_id"]: t for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "outbound_so"}, timeout=30).json()["tasks"]}[doc]
+    assert row["ready"] and row["status_label"] == "Siap muat" and row["working"] == [], "U-05: tanda siap muat dari status tugas ambil"
     snap = expected(op, device["key"], "outbound_so", doc)
     assert snap["needs_start"] and not snap["session_id"], "sesi cek muat TIDAK dibuat diam-diam"
     snap = expected(op, device["key"], "outbound_so", doc, start="true")
@@ -337,10 +432,34 @@ def test_loading_check(world, device, op):
     assert by == {rs[0]["epc"]: "matched", rs[1]["epc"]: "matched", epc(7777): "extra"}
     sess = DB.rfid_verify_sessions.find_one({"id": sid})
     assert sess["scan_sources"] == ["device"] and sess["scan_log"][-1]["device_id"] == device["id"], "bukti asal = perangkat (tercatat)"
+    # 7 Des: progres kartu, rak per baris, penanda "sedang dikerjakan", identitas roll asing
+    p = requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "outbound_so", "doc_id": doc, "active": True}, timeout=30)
+    assert p.status_code == 200 and p.json()["working"][0]["mine"], p.text
+    row = {t["doc_id"]: t for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "outbound_so"}, timeout=30).json()["tasks"]}[doc]
+    assert row["done_count"] == 2 and row["working"] and row["working"][0]["mine"], "U-02 + penanda sedang dikerjakan"
+    assert "bin_code" in expected(op, device["key"], "outbound_so", doc)["rows"][0], "U-10: baris cek muat membawa rak"
+    idf = requests.post(f"{HH}/identify", headers=hdr(op, device["key"]), json={"epcs": [epc(7777), rs[0]["epc"]]}, timeout=30).json()["tags"]
+    assert idf[0] == {"epc": epc(7777), "known": False} and idf[1]["roll_no"] == rs[0]["roll_no"] and idf[1]["reserved_so"] == f"SO-G-{TAG}"
     cid = f"c-{uuid.uuid4()}"
     body = {"client_request_id": cid, "session_id": sid, "operator_session_id": WORLD_OPS["op"]}
-    c = requests.post(f"{HH}/tasks/outbound_so/{doc}/complete", headers=hdr(op, device["key"]), json=body, timeout=60)
-    assert c.status_code == 200 and c.json()["result"] == "with_issues" and c.json()["session"]["missing"] == 1, c.text
+    # DS-T5: aliran operator (PT SO) menerima sinyal tepat; aliran akun yang hanya berizin PT lain tidak. Presence "tutup"
+    # = penanda: sinyal batch di atas (terbit lebih awal) sudah lewat saat penanda terbaca.
+    stream = lain = None
+    try:
+        stream, events = live_open(op)
+        lain, lain_events = live_open(session_for(world["users"]["kd"]["email"]), read_s=2)
+        requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "outbound_so", "doc_id": doc, "active": False}, timeout=30)
+        assert live_wait(events, lambda d: d["topics"] == ["presence"] and doc in d["ids"], 3), "penanda presence tidak tiba"
+        c = requests.post(f"{HH}/tasks/outbound_so/{doc}/complete", headers=hdr(op, device["key"]), json=body, timeout=60)
+        assert c.status_code == 200 and c.json()["result"] == "with_issues" and c.json()["session"]["missing"] == 1, c.text
+        ev = live_wait(events, lambda d: doc in d["ids"], 3)
+        bocor = live_wait(lain_events, lambda d: doc in d["ids"] or ENT in d["entity_ids"], 2)
+    finally:
+        live_close(stream, lain)
+    assert ev and "outbound" in ev["topics"] and ev["exact"] and ENT in ev["entity_ids"] and ev["kind"] == "outbound_so", \
+        f"selesai cek muat → sinyal ber-PT SO dalam 3 dtk: {ev}"
+    assert ev["ids"] == [doc, so], f"ids cek muat = dokumen + id SO: {ev['ids']}"
+    assert bocor is None, f"akun PT lain menerima sinyal SO ini: {bocor}"
     again = requests.post(f"{HH}/tasks/outbound_so/{doc}/complete", headers=hdr(op, device["key"]), json=body, timeout=60).json()
     assert again["replay"] and again["result"] == "with_issues"
     assert (DB.sales_orders.find_one({"id": so}).get("loading_checks") or {}).get(WH_A, {}).get("result") == "with_issues"
@@ -398,11 +517,23 @@ def test_cutting(world, device, op):
     snap = expected(op, device["key"], "cutting", task)
     assert snap["rows"][0]["roll_id"] == parent["id"] and snap["rows"][0]["suggested"] and snap["rows"][0]["epc"] == parent["epc"]
     body = {"client_request_id": f"k-{uuid.uuid4()}", "epc": parent["epc"], "actual_length": 2, "operator_session_id": WORLD_OPS["op"]}
-    r = requests.post(f"{HH}/tasks/cutting/{task}/cut", headers=hdr(op, device["key"]), json=body, timeout=60)
-    assert r.status_code == 200 and r.json()["status"] == "accepted", r.text
+    stream = None
+    try:
+        stream, events = live_open(op)   # DS-T5: belum ada tulisan ber-id tugas ini sebelumnya
+        r = requests.post(f"{HH}/tasks/cutting/{task}/cut", headers=hdr(op, device["key"]), json=body, timeout=60)
+        assert r.status_code == 200 and r.json()["status"] == "accepted", r.text
+        ev = live_wait(events, lambda d: task in d["ids"], 3)
+        assert ev and ev["exact"] and ENT in ev["entity_ids"] and ev["kind"] == "cutting" and "handheld" in ev["topics"], \
+            f"potong sampel → sinyal ber-PT tugas dalam 3 dtk: {ev}"
+        again = requests.post(f"{HH}/tasks/cutting/{task}/cut", headers=hdr(op, device["key"]), json=body, timeout=60).json()
+        # Ulangan tidak mengubah apa pun → tanpa tanda: sinyal ber-id tugas berikutnya harus penanda presence.
+        requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "cutting", "doc_id": task, "active": False}, timeout=30)
+        nxt = live_wait(events, lambda d: task in d["ids"], 3)
+        assert nxt and nxt["topics"] == ["presence"], f"ulangan potong tidak boleh bersinyal ber-id: {nxt}"
+    finally:
+        live_close(stream)
     child = r.json()["cut"]["child_roll_id"]
     assert r.json()["child_needs_tag"] and not DB.inventory_rolls.find_one({"id": child}).get("rfid_tag_id"), "potongan lahir tanpa tag"
-    again = requests.post(f"{HH}/tasks/cutting/{task}/cut", headers=hdr(op, device["key"]), json=body, timeout=60).json()
     assert again["replay"] and again["cut"]["child_roll_id"] == child, "potong tidak terjadi dua kali"
     WORLD_OPS["child"] = child
 

@@ -7,6 +7,7 @@
  * Semua path ditulis literal supaya lolos gate `verify_api_contract` CHECK B.
  */
 import axios, { API } from "../../services/apiClient";
+import { apiErrorText } from "../../utils/apiError";
 
 /** Matriks + tingkat + kebijakan penegakan yang berlaku. */
 export const approvalMatrix = (params) =>
@@ -43,7 +44,9 @@ export const approveMakloonClaim = (id, body) =>
 export const rejectMakloonClaim = (id, body) =>
   axios.post(`${API}/makloon-orders/${id}/claim/reject`, body).then((r) => r.data);
 
-/** Pesan galat yang bisa dibaca pemilik usaha (bukan stack trace). */
+/** Pesan galat yang bisa dibaca pemilik usaha (bukan stack trace) — SELALU kalimat (string). KODE (22 Des): ACC
+ * spesifikasi tanpa induk artikel dijawab `detail` objek `{code: "INDUK_WAJIB", message}`; dulu objek itu diteruskan
+ * apa adanya ke `setError` lalu dirender → React melempar "Objects are not valid as a React child". */
 export function apiErr(e, fallback = "Terjadi kesalahan.") {
-  return e?.response?.data?.detail || e?.message || fallback;
+  return apiErrorText(e, fallback) || fallback;
 }

@@ -1,5 +1,5 @@
 import ProductColorTriad from "../../components/ProductColorTriad";
-import { useCallback, useEffect, useState } from "react";
+import { cloneElement, isValidElement, useCallback, useEffect, useState } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Images, Layers3, Link2, MoreHorizontal, Package, Pencil, Plus, Wrench } from "lucide-react";
 import { ListToolbar, PageHeader, SearchInput } from "../../components/ListPageParts";
 import { DetailHeader } from "../../components/DetailParts";
@@ -29,6 +29,7 @@ import FamilyRoutesTab from "./FamilyRoutesTab";   // MP-T1 — rute produk per 
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { axesText, useCatalogLabels } from "./catalogLabels";   // G4-19
+import { isIndukKodeBaru } from "./kodeProduk";
 import "./catalog.css";
 
 const PAGE = 24;
@@ -71,7 +72,9 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
   const stock = summary?.variants.find(v => v.id === selected?.id);
   const pages = Math.max(1, Math.ceil(total / PAGE));
 
-  if (tool && tools.some(t => t.key === tool)) return <MasterDataTools tool={tool} access={toolAccess} legacyView={legacyView} onTool={setTool} onBack={() => { setTool(""); load(); }}
+  // KODE (22 Des) — "Data SKU & impor" tidak membuat produk sendiri: tombolnya membuka formulir Induk Artikel di sini.
+  const legacy = isValidElement(legacyView) ? cloneElement(legacyView, { onCreateFamily: () => { setTool(""); setModal("create"); } }) : legacyView;
+  if (tool && tools.some(t => t.key === tool)) return <MasterDataTools tool={tool} access={toolAccess} legacyView={legacy} onTool={setTool} onBack={() => { setTool(""); load(); }}
     onOpenFamily={(id, nextTab) => { setTab(nextTab || "info"); open(id); }} />;   // G2-E — "Data rantai artikel" → rincian artikel
 
   const alerts = <>
@@ -118,7 +121,8 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
           {caps.update && <button type="button" data-testid="catalog-edit-family" className="secondary-button" onClick={() => setModal("edit")}><Pencil size={14} />Ubah induk</button>}
           {caps.create && <button type="button" data-testid="catalog-generate" className="primary-button" onClick={() => setModal(family.axes?.length ? "generate" : "new-variant")}><Plus size={15} />Tambah varian</button>}
           <CatalogMenu testId="catalog-more" label="Lainnya" icon={MoreHorizontal} items={[
-            caps.update && { key: "link", label: "Tautkan SKU lama", hint: "Masukkan SKU yang sudah ada ke induk ini tanpa mengganti ID & dokumennya", icon: Link2, testId: "catalog-link-existing", onSelect: () => setModal("link") },
+            // KODE — SKU lain tidak bisa ditautkan ke induk berkode baru (server 400 KODE_INDUK_BEDA): pilihan disembunyikan.
+            caps.update && !isIndukKodeBaru(family) && { key: "link", label: "Tautkan SKU lama", hint: "Masukkan SKU yang sudah ada ke induk ini tanpa mengganti ID & dokumennya", icon: Link2, testId: "catalog-link-existing", onSelect: () => setModal("link") },
           ]} />
         </>} />
       {alerts}
@@ -135,7 +139,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
         </> : <div className="catalog-empty" data-testid="catalog-detail-empty"><Images size={30} strokeWidth={1} /><p>Tambahkan varian untuk mulai mengelola SKU dan fotonya.</p></div>}</div>
       </div>}
     </>}
-    {["create", "edit"].includes(modal) && <FamilyForm template={modal === "edit" ? family : null} axisConfig={meta?.variant_axes} onClose={() => setModal("")} onSaved={async id => { setModal(""); setNotice("Induk produk tersimpan."); await load(); await open(id); }} />}
+    {["create", "edit"].includes(modal) && <FamilyForm template={modal === "edit" ? family : null} axisConfig={meta?.variant_axes} currentUser={currentUser} onClose={() => setModal("")} onSaved={async id => { setModal(""); setNotice("Induk produk tersimpan."); await load(); await open(id); }} />}
     {modal === "generate" && family && <GenerateVariants template={family} onClose={() => setModal("")} onDone={async r => { setModal(""); setNotice(`${r.created} SKU dibuat${r.skipped ? `; ${r.skipped} kombinasi sudah ada` : ""}.`); await refresh(); }} />}
     {modal === 'link' && family && <LinkExistingVariant template={family} onClose={() => setModal('')} onSaved={async () => { setModal(''); setNotice('SKU tertaut tanpa mengganti ID dan dokumennya.'); await refresh(); }} />}
     {["variant", "new-variant"].includes(modal) && family && <VariantEditor template={family} product={modal === "variant" ? selected : null} onClose={() => setModal("")} onSaved={async () => { setModal(""); setNotice("SKU tersimpan."); await refresh(); }} />}

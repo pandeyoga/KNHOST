@@ -421,7 +421,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         {"status": {"$ne": "active"}}, {"_id": 0, "id": 1, "name": 1})}
     tanpa = await db.customers.find(
         {"$and": [{k: v for k, v in dict(scope or {}).items() if k in ("entity_id", "$or")},
-                  {"shared_walk_in": {"$ne": True}}, {"status": {"$nin": ["inactive", "nonaktif"]}},
+                  {"shared_walk_in": {"$ne": True}}, {"status": {"$nin": ["inactive", "nonaktif", "merged"]}},   # PLG-T11 — digabung tidak antre
                   {"$or": [{"assigned_sales_id": {"$in": [None, ""]},
                             "$or": [{"sales_team": {"$exists": False}}, {"sales_team": {"$size": 0}}]},
                            {"assigned_sales_id": {"$in": sorted(nonaktif)}},
@@ -450,8 +450,8 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         action_label="Tetapkan sales", value_kind="qty", value_label="Pelanggan"))
 
     # 7 — retur menunggu proses dokumen (diajukan sales, diproses Admin Sales)
-    ret = await db.sales_returns.find(
-        _q(scope, {"status": {"$in": list(RETUR_ANTREAN)}}),
+    ret = await db.sales_returns.find(   # RQC-T10 — retur qc2 `approved` = menunggu Finance (Meja Keuangan), bukan dokumen
+        _q(scope, {"status": {"$in": list(RETUR_ANTREAN)}, "$nor": [{"flow": "qc2", "status": "approved"}]}),
         {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "order_number": 1,
          "status": 1, "created_at": 1, "total_refund": 1, "items": 1, "return_type": 1, "order_id": 1, "entity_id": 1}
     ).sort("created_at", 1).to_list(200)
@@ -551,6 +551,19 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               extra=_so_extra(o), entity_id=o.get("entity_id", "")) for o in tolak],
         action_label="Lihat", value_label=TOTAL_LABEL))
 
+    from services import customer_desk_queues as _cdq   # PLB-T6 — kasus pelanggan di meja
+    queues.append(_queue(
+        "toko_tanpa_belanja", "Toko tanpa belanja — menunggu keputusan",
+        "Toko yang lewat batas hari tanpa belanja. Putuskan: pertahankan, pindah sales/PT, atau lepas.",
+        await _cdq.baris_toko_tanpa_belanja(scope), action_label="Putuskan", value_kind="qty", value_label="Toko"))
+    queues.append(_queue(
+        "permintaan_pegang", "Permintaan pegang toko lepas",
+        "Sales mengajukan diri memegang toko yang belum punya pemegang. Setujui atau tolak.",
+        await _cdq.baris_permintaan_pegang(scope), action_label="Putuskan", value_kind="qty", value_label="Permintaan"))
+    queues.append(_queue(
+        "verifikasi_toko", "Verifikasi toko menunggu keputusan",
+        "Sales mengirim foto depan toko dan lokasinya. Periksa lalu setujui atau tolak.",
+        await _cdq.baris_verifikasi_toko(scope), action_label="Putuskan", value_kind="qty", value_label="Toko"))
     if perms is not None:
         from services import desk_queue_access as _dqa
         queues = _dqa.saring("sales_admin", queues, perms)
@@ -1060,6 +1073,16 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               badge="selesai QC", action="Putuskan", action_kind="open", entity_id=r.get("entity_id", "")) for r in sr],
         action_label="Putuskan", owner="finance"))
 
+    # RQC-T10 — retur alur qc2 (spec §5.5(3)/(7), P7/P9): uang pelanggan menunggu Finance, ongkir perlu ditagih, draf klaim
+    from services import return_qc2_desk as _rqd
+    queues.append(_queue("retur_qc2_proses_uang", "Retur disetujui — proses uang pelanggan", _rqd.HINT_UANG,
+                         await _rqd.finance_rows(entity_ids), action_label="Proses uang", owner="finance"))
+    queues.append(_queue("retur_ongkir_tagih", "Ongkir retur perlu ditagih", _rqd.HINT_ONGKIR,
+                         await _rqd.ongkir_rows(entity_ids), action_label="Buka", owner="finance", value_label="Ongkir"))
+    queues.append(_queue("retur_klaim_periksa", "Draf klaim pemasok menunggu diperiksa", _rqd.HINT_KLAIM,
+                         await _rqd.claim_rows(entity_ids), action_label="Periksa", owner="finance",
+                         value_label="Nilai klaim"))
+
     queues.append(await opname_kas_queue(entity_ids))   # G3-A — pembangun bersama Meja Keuangan & Meja Saya
 
     # Kas & Bank 4 (C7, §5.2) — PD cair yang LPJ-nya belum diajukan sampai tenggat (`cash_advance_service.jatuh_tempo_lpj`):
@@ -1545,6 +1568,14 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # 2b — keputusan owner 2026-10-21: retur pelanggan menunggu terima / QC (tanpa nilai uang)
     from services.role_desk_service import return_receipt_qc_queue
     queues.append(await return_receipt_qc_queue(scope, owner="warehouse_admin"))
+    # RQC-T10 — retur alur qc2 (spec §5.3, §5.5(2)/(4)): barang menunggu kiriman ke Rancamalang · kembalikan ke pelanggan
+    from services import return_qc2_desk as _rqd
+    queues.append(_queue("retur_qc2_menunggu_kiriman", "Barang retur menunggu dikirim ke Rancamalang", _rqd.HINT_KIRIM,
+                         await _rqd.shipment_wait_rows(entity_ids), action_label="Buat kiriman", owner="warehouse_admin",
+                         value_kind="count", value_label="Retur"))
+    queues.append(_queue("retur_qc2_kembalikan", "Retur ditolak — kembalikan barang ke pelanggan", _rqd.HINT_KEMBALI,
+                         await _rqd.return_back_rows(entity_ids), action_label="Kembalikan", owner="warehouse_admin",
+                         value_kind="count", value_label="Retur"))
 
     # 3 — PO menunggu penerimaan barang
     pos = await db.purchase_orders.find(

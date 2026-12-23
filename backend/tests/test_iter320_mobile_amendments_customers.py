@@ -119,7 +119,7 @@ def test_create_customer_and_verify(sales_session):
     payload = {
         "name": f"TEST_MobCust_{ts}",
         "pic_name": "TEST PIC",
-        "phone": "081200000000",
+        "phone": f"0812{ts % 100000000:08d}",   # PLG R-T14c: HP unik per putaran (cek kembar lintas PT)
         "address": "Jl TEST 1",
         "province_code": pv_code,
         "regency_code": ct_code,

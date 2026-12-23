@@ -17,7 +17,9 @@ from fastapi import HTTPException
 from core_utils import new_id, now_iso
 from db import db
 from services import cycle_count_state as _ccs   # FIX-10 — riwayat status sesi turunan
+from services import roll_adjust_service as _adj   # ADAPTASI P4 — fungsi inti penyesuaian qty roll (satu rumus)
 from services.location_service import flatten_bins
+from services.roll_adjust_service import retire_tags_of_roll  # noqa: F401 — nama lama (stock_count_service, pendaftaran)
 from services.roll_service import PHYSICAL_ROLL_STATUSES, rebuild_balance
 
 EPS = 0.001
@@ -193,18 +195,6 @@ LEASE_TTL = 120   # detik
 BUSY = "Baris ini sedang diproses pemroses lain (atau proses sebelumnya terhenti < 2 menit lalu) — finalisasi lagi sebentar lagi."
 
 
-async def retire_tags_of_roll(roll_id: str, reason: str) -> int:
-    """Cabut tag RFID aktif milik roll yang keluar stok karena opname (FIX-3a OPN-04)."""
-    res = await db.rfid_tags.update_many(
-        {"roll_id": roll_id, "status": {"$in": ["active", "pending_print"]}},   # = LIVE_TAG pendaftaran/handheld
-        {"$set": {"status": "retired", "retired_at": now_iso(), "retire_reason": reason[:200], "updated_at": now_iso()}})
-    if res.modified_count:   # sama dengan `rfid_service.retire_tag`: identitas tag & bukti verifikasinya gugur
-        await db.inventory_rolls.update_one({"id": roll_id}, {"$set": {"rfid_tag_id": None, "tracking_mode": "barcode",
-                                                                         "updated_at": now_iso()},
-                                                                "$unset": {"journey.verified_tag_id": ""}})
-    return res.modified_count
-
-
 def _cutoff(seconds: int) -> str:
     return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
 
@@ -257,37 +247,95 @@ async def _drop_op(session_id: str, key: str, token: str) -> None:
     await db.cycle_count_sessions.update_one({"id": session_id, f"{OPS}.{key}.token": token}, {"$unset": {f"{OPS}.{key}": ""}})
 
 
-async def _finish_op(session: Dict[str, Any], key: str, op: Dict[str, Any]) -> Dict[str, Any]:
-    """Langkah SESUDAH roll berubah. Tiap langkah idempoten: pergerakan dicek per ref, jurnal idempoten per
-    source_id, rebuild saldo selalu aman — jadi dapat diulang sampai tuntas."""
+async def _journal_op(op: Dict[str, Any]) -> Optional[str]:
+    """Jurnal selisih operasi (idempoten per source_id = ref) → id jurnal (yang baru atau yang sudah ada)."""
     from services import gl_service as gl
+    ref, roll, jr = op["ref"], op["roll"], op["journal"]
+    je = await gl.post_cycle_count_variance(source_id=ref, entity_id=roll.get("owner_entity_id", ""),
+                                            amount_signed=float(jr["amount_signed"]), label=jr.get("label") or ref)
+    if not je:   # sudah diposting pada percobaan sebelumnya (atau nilainya nol)
+        je = await db.journal_entries.find_one({"source_type": "cycle_count_variance", "source_id": ref,
+                                                "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
+    return (je or {}).get("id")
+
+
+async def _done_op(session: Dict[str, Any], key: str, op: Dict[str, Any], out: Dict[str, Any]) -> Dict[str, Any]:
+    await db.cycle_count_sessions.update_one({"id": session["id"], f"{OPS}.{key}.token": op["token"]},
+                                             {"$set": {f"{OPS}.{key}.status": "done", f"{OPS}.{key}.result": out,
+                                                       f"{OPS}.{key}.lease": None, f"{OPS}.{key}.done_at": now_iso()}})
+    await db.inventory_rolls.update_one({"id": op["roll"]["id"], "count_op": op["token"]}, {"$unset": {"count_op": ""}})
+    return out
+
+
+async def _finish_op(session: Dict[str, Any], key: str, op: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah SESUDAH roll berubah (operasi tanpa ubah qty: pindah alamat, pakai ulang roll pendaftaran, catatan
+    operasi lama). Tiap langkah idempoten: pergerakan dicek per ref, jurnal idempoten per source_id, rebuild saldo
+    selalu aman — jadi dapat diulang sampai tuntas."""
     ref, roll, out = op["ref"], op["roll"], dict(op["result"])
     for m in op.get("movements") or []:
         await _movement_once(roll, float(m["qty"]), m["type"], ref, m.get("extra") or {})
-    jr = op.get("journal")
-    if jr:
-        je = await gl.post_cycle_count_variance(source_id=ref, entity_id=roll.get("owner_entity_id", ""),
-                                                amount_signed=float(jr["amount_signed"]), label=jr.get("label") or ref)
-        if not je:   # sudah diposting pada percobaan sebelumnya (atau nilainya nol)
-            je = await db.journal_entries.find_one({"source_type": "cycle_count_variance", "source_id": ref,
-                                                    "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
-        out["journal_id"] = (je or {}).get("id")
+    if op.get("journal"):
+        out["journal_id"] = await _journal_op(op)
     if op.get("rebuild"):
         await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id", ""))
     if (op.get("upd") or {}).get("status") == "consumed":
         # FIX-3a (B2a OPN-04) — roll yang dihapus/habis lewat opname: tag RFID-nya dicabut (setara pendaftaran awal);
         # dulu tag tetap `active` menunjuk roll mati → gate/handheld masih mengenalinya. Idempoten.
         await retire_tags_of_roll(roll["id"], f"opname {session.get('name') or session['id']}")
-    await db.cycle_count_sessions.update_one({"id": session["id"], f"{OPS}.{key}.token": op["token"]},
-                                             {"$set": {f"{OPS}.{key}.status": "done", f"{OPS}.{key}.result": out,
-                                                       f"{OPS}.{key}.lease": None, f"{OPS}.{key}.done_at": now_iso()}})
-    await db.inventory_rolls.update_one({"id": roll["id"], "count_op": op["token"]}, {"$unset": {"count_op": ""}})
-    return out
+    return await _done_op(session, key, op, out)
+
+
+class _LangkahOpname(_adj.Langkah):
+    """ADAPTASI P4 — langkah tulis fungsi inti `roll_adjust_service.adjust_roll_qty` untuk opname per roll: catatan
+    operasi bertahap AUD-WMS-01. CAS = penanda token (perubahan milik sendiri → dilanjutkan, bukan recount); mutasi =
+    SEMUA mutasi rencana operasi (pindah alamat lalu selisih), sekali per ref; jurnal idempoten per source_id; pensiun
+    tag & rebuild seperti sebelumnya. Nama modul (`_cas_op`, `_movement`, `rebuild_balance`) dibaca saat dipanggil."""
+
+    def __init__(self, session: Dict[str, Any], op: Dict[str, Any]):   # noqa: D107 — tidak memakai isian bawaan
+        self.session, self.op = session, op
+
+    async def cas(self, roll: Dict[str, Any], plan: Dict[str, Any]) -> bool:
+        return await _owned(self.op) or await _cas_op(self.op)
+
+    async def mutasi(self, roll: Dict[str, Any], plan: Dict[str, Any], movement_type: str) -> Optional[Dict[str, Any]]:
+        for m in self.op.get("movements") or []:
+            await _movement_once(roll, float(m["qty"]), m["type"], self.op["ref"], m.get("extra") or {})
+        return None
+
+    async def jurnal(self, roll: Dict[str, Any], plan: Dict[str, Any]) -> Optional[str]:
+        return await _journal_op(self.op)
+
+    async def bangun_ulang(self, roll: Dict[str, Any]) -> None:
+        await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id", ""))
+
+    async def pensiun_tag(self, roll: Dict[str, Any]) -> None:
+        # FIX-3a (B2a OPN-04) — roll yang dihapus/habis lewat opname: tag RFID-nya dicabut. Idempoten.
+        await retire_tags_of_roll(roll["id"], f"opname {self.session.get('name') or self.session['id']}")
+
+
+async def _drive_qty(session: Dict[str, Any], key: str, op: Dict[str, Any], conflict: str) -> Dict[str, Any]:
+    """Operasi yang MENGUBAH qty roll (selisih opname, roll hilang): lewat fungsi inti penyesuaian qty."""
+    q = op["qty"]
+    try:
+        hasil = await _adj.adjust_roll_qty(
+            op["roll"], q["new"], reason=f"opname — {op.get('ref') or ''}".strip(" —"),
+            actor={"name": (op.get("result") or {}).get("by") or ""}, movement_type=q["type"],
+            source={"type": "cycle_count", "id": str(op.get("ref") or "").split(":")[0], "ref": op["ref"]},
+            post_gl=bool(op.get("journal")), expected_length=q["expected"], langkah=_LangkahOpname(session, op))
+    except _adj.RollChanged:
+        await _drop_op(session["id"], key, op["token"])
+        return {"status": "recount", "message": conflict, "at": now_iso()}
+    out = dict(op["result"])
+    if op.get("journal"):
+        out["journal_id"] = hasil["journal_id"]
+    return await _done_op(session, key, op, out)
 
 
 async def _drive(session: Dict[str, Any], key: str, op: Dict[str, Any], lid: str, conflict: str) -> Dict[str, Any]:
     """Pemegang lease: pastikan roll berubah TEPAT sekali, lalu tuntaskan sisa langkah."""
     try:
+        if op.get("qty"):
+            return await _drive_qty(session, key, op, conflict)
         if not await _owned(op) and not await _cas_op(op):
             await _drop_op(session["id"], key, op["token"])
             return {"status": "recount", "message": conflict, "at": now_iso()}
@@ -358,12 +406,14 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
         out["relocated"] = {"from": roll.get("bin_id"), "to": scan["bin_id"]}
         movements.append({"qty": 0.0, "type": "cycle_count_relocation",
                           "extra": {"from_bin_id": roll.get("bin_id"), "to_bin_id": scan["bin_id"]}})
-    diff = 0.0
+    diff, qty = 0.0, None
     if "qty_diff" in kinds:
-        diff = round(float(scan["measured_qty"]) - float(scan["live_qty"]), 4)
-        upd["length_remaining"] = round(float(scan["measured_qty"]), 4)
-        if upd["length_remaining"] <= EPS:
-            upd["status"] = "consumed"
+        # ADAPTASI P4 — rumus satu sumber (`roll_adjust_service.rencana`): selisih bertanda, qty baru, habis → consumed
+        plan = _adj.rencana(roll, scan["measured_qty"], scan["live_qty"])
+        diff = plan["diff"]
+        upd.update(plan["upd"])
+        if plan["changed"]:
+            qty = {"new": plan["new"], "expected": float(scan["live_qty"]), "type": "cycle_count_adjustment"}
     journal = None
     if abs(diff) > EPS:
         cost = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
@@ -373,7 +423,7 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
                    "label": f"Opname {session.get('name', session['id'])} · {roll.get('roll_no')}"}
     return await _apply_op(session, key, {"length_remaining": scan["live_qty"], "bin_id": scan["live_bin_id"]}, upd,
                            {"ref": ref, "roll": roll, "movements": movements, "journal": journal,
-                            "rebuild": abs(diff) > EPS, "result": out},
+                            "rebuild": abs(diff) > EPS, "result": out, "qty": qty},
                            "Roll berubah bersamaan — hitung ulang roll ini.")
 
 
@@ -407,11 +457,12 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
         return {"status": "exception", "message": "Roll hilang masih dialokasikan/dipesan atau sedang dipindah — "
                 "lepas alokasi pesanan dulu, baru dihapus.", "at": now_iso()}
     roll = {k: v for k, v in roll.items() if k in ROLL_FIELDS}
-    cost = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
-    value = -round(float(e["qty"]) * cost, 2)
-    upd = {"length_remaining": 0.0, "status": "consumed", "updated_at": now_iso(),
+    plan = _adj.rencana(roll, 0.0, e["qty"])   # ADAPTASI P4 — rumus satu sumber: qty → 0 = consumed, nilai × HPP
+    value = plan["value"]
+    upd = {**plan["upd"], "updated_at": now_iso(),
            "lost_in_count": {"session_id": session["id"], "qty": e["qty"], "by": actor, "at": now_iso()}}
     op = {"ref": ref, "roll": roll, "rebuild": True,
+          "qty": {"new": 0.0, "expected": float(e["qty"]), "type": "cycle_count_write_off"} if plan["changed"] else None,
           "movements": [{"qty": -float(e["qty"]), "type": "cycle_count_write_off", "extra": {"qty_rolls": -1}}],
           "journal": {"amount_signed": value,
                       "label": f"Opname {session.get('name', session['id'])} · {label} {roll.get('roll_no')}"} if post_journal else None,

@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { ChevronDown, ChevronRight, Clock, Layers3, LogOut, Menu, RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
 import { roleLabel, canCurrent } from "../config/roles";
 import axios, { API } from "../services/apiClient";
+import LiveStatusDot from "./LiveStatusDot";
 
 // Lencana jumlah posting gagal — pemegang accounting.view (= GET /finance/posting-failures/count), polling 60 dtk.
 // MN-T2 — lencana menempel pada entri **Tutup Buku** (`closing`; hub berisi tab Posting Gagal), bukan lagi pada grup
@@ -374,6 +375,7 @@ export function TopBar({ title, kicker, crumbs = [], onToggleSidebar, onSync, sy
             <Sparkles size={14} />
           </button>
         )}
+        <LiveStatusDot />{/* DS-T8 — penanda "Langsung" / "Menyambung ulang…" di samping lonceng */}
         {notificationCenter}
         {/* 14 Nov 2026 — "Bantuan & Panduan" di topbar (layar > 768 px), bukan melayang di atas isi (TourMenu). */}
         {helpMenu}

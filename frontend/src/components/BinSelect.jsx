@@ -6,7 +6,8 @@
  * Komponen ini memuat bin dari `GET /warehouses/{id}/locations` (sumber yang sama dengan opname per roll) dan
  * mengirim `bin_id` kanonik; server tetap memvalidasi (resolve_bin).
  *
- * Props: warehouseId, value, onChange(binId), allowEmpty (bawaan true: "Tanpa bin"), emptyLabel, disabled,
+ * Props: warehouseId, value, onChange(binId, bin) — `bin` = `{bin_id, code, path}` yang dipilih (null bila kosong;
+ *        pemakai lama cukup membaca argumen pertama), allowEmpty (bawaan true: "Tanpa bin"), emptyLabel, disabled,
  *        className, data-testid.
  */
 import { useEffect, useMemo, useState } from "react";
@@ -30,7 +31,8 @@ export default function BinSelect({ warehouseId, value, onChange, allowEmpty = t
     ...(bins || []).map((b) => ({ value: b.bin_id, label: b.path ? `${b.code} — ${b.path}` : b.code })),
   ], [bins, allowEmpty, emptyLabel]);
   return (
-    <KNSelect {...rest} value={value || ""} onValueChange={onChange} options={options} className={className}
+    <KNSelect {...rest} value={value || ""} options={options} className={className}
+      onValueChange={(v) => onChange?.(v, (bins || []).find((b) => b.bin_id === v) || null)}
       placeholder={bins === null ? "Memuat bin…" : placeholder} disabled={disabled || !warehouseId}
       emptyText={warehouseId ? "Gudang ini belum punya struktur bin" : "Pilih gudang dulu"} searchable />
   );

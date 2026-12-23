@@ -12,6 +12,14 @@ import re
 MAX_AXES = 6
 MAX_OPTIONS = 50
 MAX_COMBINATIONS = 200
+#: KODE R-14 (spec 2026-12-22) — induk berkode baru hanya bersumbu warna & grade: kode varian `{artikel}-{WWW}[-{GRADE}]`
+#: tidak punya tempat untuk sumbu lain (lebar/pelanggan/lot/asal membuat kode varian bentrok). Induk format lama tetap.
+SUMBU_KODE_BARU = ("color", "grade")
+
+
+def sumbu_di_luar_kode_baru(axes):
+    """Kunci sumbu yang tidak boleh dipakai induk berkode baru ([] = sah)."""
+    return [str(a.get("key") or "") for a in axes or [] if a.get("key") not in SUMBU_KODE_BARU]
 
 
 def normalize_axes(axes):

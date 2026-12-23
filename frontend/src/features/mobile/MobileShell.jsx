@@ -7,8 +7,8 @@
  *  · tab bawah ≤ 5, TERKENDALI (`tab`/`onTabChange`) atau mandiri (`initialTab`), lencana per tab (`badge`);
  *  · tab terakhir selalu "Lainnya" (`moreTab` dari aplikasi, bawaan = `MobileAccountMenu`: profil, PT, push/pasang,
  *    SATU "Tampilan desktop", Keluar);
- *  · satu-satunya tempat sinkron push (`syncPushSubscription`), muat-ulang lonceng (60 dtk / kembali ke aplikasi /
- *    pesan service worker) dan banner offline — supaya tidak dobel per aplikasi.
+ *  · satu-satunya tempat sinkron push (`syncPushSubscription`), muat-ulang lonceng (60 dtk, 5 menit selama "Langsung" /
+ *    kembali ke aplikasi / pesan service worker), penanda "Langsung" dan banner offline — supaya tidak dobel per aplikasi.
  *
  * Props utama: `user` · `entities` · `selectedEntity` · `onSelectEntity` · `tabs` [{id, label, icon, render({setTab}),
  *   badge?, badgeTestId?, flush?}] · `tab`/`onTabChange` | `initialTab` · `moreTab` ({label?, render}) · `notifications`,
@@ -20,6 +20,8 @@ import { useEffect, useState } from "react";
 import { Bell, Layers, Menu } from "lucide-react";
 import { roleLabel } from "../../config/roles";
 import { entityShortById } from "../../utils/entityLabel";
+import { LIVE_FALLBACK_MS, useLiveStatus } from "../../hooks/useLive";
+import LiveStatusDot from "../../components/LiveStatusDot";
 import { NotifSheet } from "../sales/mobile/MobileNotifSheet";
 import { syncPushSubscription } from "../sales/mobile/MobilePwa";
 import MobileAccountMenu from "./MobileAccountMenu";
@@ -29,13 +31,17 @@ export const MAX_MOBILE_TABS = 5;
 const DEFAULT_IDS = { tab: "mobile-tab-btn-", tabbar: "mobile-tabbar", view: "mobile-view-", notif: "mobile-notif-btn", count: "mobile-notif-count" };
 const badgeText = (n) => (n > 99 ? "99+" : String(n));
 
-/** Lonceng HP: muat ulang tiap 60 dtk saat terlihat, saat kembali ke aplikasi, dan seketika saat push masuk. */
+/** DS-T8 (spec §5.10) — irama polling lonceng: 60 dtk; selama saluran seketika "live" cadangan saja (`LIVE_FALLBACK_MS`). */
+export const NOTIF_POLL_MS = 60000;
+export const notifPollInterval = (status) => (status === "live" ? LIVE_FALLBACK_MS : NOTIF_POLL_MS);
+
+/** Lonceng HP: muat ulang berkala saat terlihat (irama di atas), saat kembali ke aplikasi, dan seketika saat push masuk. */
 function useNotifPolling(onPoll, onPushOpen) {
+  const every = notifPollInterval(useLiveStatus());
   useEffect(() => {
     if (!onPoll) return undefined;
     const tick = () => { if (document.visibilityState === "visible") onPoll(); };
     tick();
-    const id = setInterval(tick, 60000);
     document.addEventListener("visibilitychange", tick);
     const onMsg = (e) => {
       if (!String(e.data?.type || "").startsWith("kn-push")) return;
@@ -43,8 +49,15 @@ function useNotifPolling(onPoll, onPushOpen) {
       if (e.data.type === "kn-push-open") onPushOpen();
     };
     navigator.serviceWorker?.addEventListener?.("message", onMsg);
-    return () => { clearInterval(id); document.removeEventListener("visibilitychange", tick); navigator.serviceWorker?.removeEventListener?.("message", onMsg); };
+    return () => { document.removeEventListener("visibilitychange", tick); navigator.serviceWorker?.removeEventListener?.("message", onMsg); };
   }, [onPoll]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Timer terpisah: status saluran berganti hanya mengganti irama, tanpa muat ulang seketika (resync saat tersambung
+  // ulang sudah memuat lonceng lewat `useLiveAppSlices`).
+  useEffect(() => {
+    if (!onPoll) return undefined;
+    const id = setInterval(() => { if (document.visibilityState === "visible") onPoll(); }, every);
+    return () => clearInterval(id);
+  }, [onPoll, every]);
 }
 
 export default function MobileShell({
@@ -91,6 +104,7 @@ export default function MobileShell({
           <span className="t1" data-testid="mobile-appbar-title">Halo{firstName ? `, ${firstName}` : ""}</span>
           <span className="t2" data-testid="mobile-appbar-subtitle">{[place, who].filter(Boolean).join(" · ")}</span>
         </div>
+        <LiveStatusDot className="shrink-0 !text-white/90" />
         <button type="button" className="m-act" data-testid={ids.notif} onClick={() => setNotifOpen(true)} aria-label="Notifikasi">
           <Bell size={18} />
           {unreadCount > 0 && <span className="m-badge" data-testid={ids.count}>{badgeText(unreadCount)}</span>}

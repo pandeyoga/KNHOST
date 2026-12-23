@@ -4,7 +4,8 @@
 (berurutan; unit lain MENAMBAH butir dengan dekorator `@butir(...)` tanpa mengubah endpoint). Satu butir gagal dihitung
 tidak menggagalkan butir lain: galat atau lewat batas waktu → `status="unknown"`, `detail` berisi sebabnya.
 
-Bentuk butir: `{key, label, status, value, detail, link}`; `status` ∈ `ok` · `warning` · `blocking` · `unknown`;
+Bentuk butir: `{key, label, status, value, detail, link}`; `status` ∈ `ok` · `warning` · `blocking` · `unknown` · `info`
+(ADAPTASI B-5: keterangan tanpa vonis — mis. `stok_cocok` untuk PT bermode adaptasi);
 `link` = `{view, preset}` (layar tujuan + preset `useViewPreset`) atau `None`. `can_close` = tidak ada butir `blocking`.
 Hanya tiga butir yang menghalangi (periode berakhir, tidak bentrok, suspense nol) — ketiganya sudah aturan server
 `close_period` (PK-11, K-15). Butir lain memperingatkan saja; aturan tutup buku di server tidak diubah.
@@ -145,6 +146,11 @@ async def _neraca_saldo(k: Konteks) -> Dict[str, Any]:
 
 @butir("stok_cocok", "Nilai stok sama dengan akun persediaan", {"view": "closing", "preset": {"seksi": "persediaan"}})
 async def _stok_cocok(k: Konteks) -> Dict[str, Any]:
+    # ADAPTASI P1a (B-5, A-1) — PT bermode adaptasi mencatat stok tanpa jurnal: selisih nilai stok vs akun persediaan
+    # memang belum dibukukan (true-up saldo awal saat keuangan mulai dipakai) → info, bukan peringatan.
+    from services import adaptasi_service
+    if await adaptasi_service.mode_aktif(k.entity_id):
+        return _hasil("info", None, adaptasi_service.INFO_BELUM_DIBUKUKAN)
     rec = await gl.inventory_reconciliation([k.entity_id])
     row = next((r for r in rec.get("rows") or [] if r.get("entity_id") == k.entity_id), None)
     if row is None:

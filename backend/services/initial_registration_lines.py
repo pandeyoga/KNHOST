@@ -304,18 +304,30 @@ async def void_line(session: Dict[str, Any], line_id: str, actor: Dict[str, Any]
 
 
 async def mark_written(session: Dict[str, Any], line_ids: List[str], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Mode EPC sistem: EPC sudah ditulis ke tag fisik. Baris sudah disetujui → tag `pending_print` diaktifkan."""
+    """Mode EPC sistem: EPC sudah ditulis ke tag fisik. Baris sudah disetujui → tag `pending_print` diaktifkan.
+    Review N2-1 — DITOLAK 409 bila label RFID tag itu sedang di antrean cetak (pesanan dipegang / item terbuka): printer
+    akan menulis EPC yang sama ke chip kedua. Pertahanan kedua ada di `start_items` (`CHIP_PROVEN`)."""
+    from services import rfid_print_plan as plan
     ids = [i for i in dict.fromkeys(line_ids or []) if i][:500]
     rows = await db[LINES].find({"id": {"$in": ids}, "session_id": session["id"], "tag_state": "pending_write",
                                  "status": {"$in": ["draft", "applied"]}}, {"_id": 0, "id": 1, "result": 1}).to_list(500)
+    tag_ids = [(r.get("result") or {}).get("tag_id") for r in rows if (r.get("result") or {}).get("tag_id")]
+    busy = await plan.queued_tags(tag_ids)
+    if busy:
+        jobs = ", ".join(sorted(set(busy.values())))
+        raise HTTPException(status_code=409, detail={
+            "code": "LABEL_IN_PRINT_QUEUE", "tag_ids": sorted(busy),
+            "message": (f"Label RFID {len(busy)} tag ini sedang di antrean cetak {jobs}. Batalkan dulu label yang menunggu "
+                        "di job itu (Gudang → Printer & Label), baru tekan \"Tag sudah ditulis\" — bila tidak, printer "
+                        "menulis EPC yang sama ke chip kedua.")})
     done = [r["id"] for r in rows]
     if done:
         await db[LINES].update_many({"id": {"$in": done}, "tag_state": "pending_write"},
                                     {"$set": {"tag_state": "written", "tag_written_by": actor["name"], "tag_written_at": now_iso()}})
-    tag_ids = [(r.get("result") or {}).get("tag_id") for r in rows if (r.get("result") or {}).get("tag_id")]
     if tag_ids:
         await db.rfid_tags.update_many({"id": {"$in": tag_ids}, "status": "pending_print"},
-                                       {"$set": {"status": "active", "activated_at": now_iso(), "activated_by": actor["name"]}})
+                                       {"$set": {"status": "active", "activated_at": now_iso(), "activated_by": actor["name"],
+                                                 "label_pending": False}})
     return {"written": len(done), "activated_tags": len(tag_ids)}
 
 

@@ -477,15 +477,19 @@ class TestJourneyTimeline:
         r = api.get(f"{BASE}/api/inventory/rolls/{roll['id']}/journey-timeline", timeout=60)
         assert r.status_code == 200, r.text[:300]
         b = r.json()
-        assert b["roll"]["roll_no"] and b["roll"]["epc"]
+        assert b["roll"]["roll_no"] and b["roll"]["epc_tail"]   # ADAPTASI P3 — ujung EPC saja (tanpa kode teknis)
         assert "journey_stage_label" in b["roll"] and "routing" in b["roll"]
         ev = b["events"]
         assert len(ev) >= 3, ev
-        ats = [e["at"] for e in ev]
+        # ADAPTASI P3 — diurut sebagai WAKTU (stempel bercampur +00:00 / +07:00), bukan teks
+        from datetime import datetime
+        ats = [datetime.fromisoformat(e["at"].replace("Z", "+00:00")) for e in ev]
         assert ats == sorted(ats), "events tidak terurut naik"
         kinds = {e["kind"] for e in ev}
-        assert "tag" in kinds and "so" in kinds, kinds
-        assert any(so["number"] in (e.get("ref") or "") for e in ev), ev
+        assert "tag" in kinds, kinds
+        # ADAPTASI P3 — SO pemakai roll di `documents`; event status/mutasi menyebut nomornya di `doc_number`
+        assert any(d["type"] == "so" and d["number"] == so["number"] for d in b["documents"]), b["documents"]
+        assert any(so["number"] in (e.get("doc_number") or "") for e in ev), ev
         assert any(e["kind"] == "loading" for e in ev), "Final Loading Check tidak muncul di timeline"
 
     def test_02_roll_putaway_timeline(self, api):
@@ -500,19 +504,20 @@ class TestJourneyTimeline:
         ev = r.json()["events"]
         kinds = {e["kind"] for e in ev}
         assert "putaway" in kinds, kinds
-        assert any(pa["pa_number"] in (e.get("ref") or "") for e in ev), ev
+        assert any(pa["pa_number"] in (e.get("doc_number") or "") for e in ev), ev
 
     def test_03_roll_bogus_404(self, api):
         r = api.get(f"{BASE}/api/inventory/rolls/roll_bogus999/journey-timeline", timeout=60)
         assert r.status_code == 404, r.text[:200]
 
-    def test_04_roll_entitas_lain_403(self, api):
+    def test_04_roll_entitas_lain_404(self, api):
         other = MDB.inventory_rolls.find_one({"owner_entity_id": {"$nin": [ENT, None]}},
                                              {"_id": 0, "id": 1})
         if not other:
             pytest.skip("tidak ada roll entitas lain")
         r = api.get(f"{BASE}/api/inventory/rolls/{other['id']}/journey-timeline", timeout=60)
-        assert r.status_code == 403, f"harus 403, dapat {r.status_code}"
+        # ADAPTASI P3 — di luar cakupan PT/gudang = 404 tanpa isi (sama dengan C5)
+        assert r.status_code == 404, f"harus 404, dapat {r.status_code}"
 
 
 # ══════════════════════ R5 — ROLL RETUR MASUK PIPELINE ══════════════════════
@@ -581,8 +586,8 @@ class TestR5ReturnPipeline:
         assert v.status_code == 200, v.text[:300]
         sess = v.json()
         epcs = [e["epc"] for e in sess["expected"]]
-        s = api.post(f"{BASE}/api/rfid/verify-sessions/{sess['id']}/scan",
-                     json={"epcs": epcs}, timeout=60)
+        from _device_scan import device_scan   # PRN-ERP I2 — bacaan PERANGKAT, bukan EPC tempel
+        s = device_scan(f"{BASE}/api", MDB, sess["id"], epcs)
         assert s.status_code == 200, s.text[:300]
         c = api.post(f"{BASE}/api/rfid/verify-sessions/{sess['id']}/complete", timeout=60)
         assert c.status_code == 200, c.text[:300]
@@ -612,4 +617,4 @@ class TestR5ReturnPipeline:
         b = r.json()
         kinds = {e["kind"] for e in b["events"]}
         assert "acquired" in kinds and "tag" in kinds, kinds
-        assert any("RETUR" in e["label"].upper() for e in b["events"]), b["events"]
+        assert any("RETUR" in e["title"].upper() for e in b["events"]), b["events"]

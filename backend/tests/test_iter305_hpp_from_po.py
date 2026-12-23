@@ -4,9 +4,14 @@ Modul: routers/products.py (list enrich hpp/hpp_source; PATCH tanpa harga_pokok;
 POST memaksa harga_pokok=0) + services/costing_service.wac_for_product.
 """
 import os
+import sys
+
 import pytest
 import requests
 from dotenv import dotenv_values
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _induk_uji import induk_uji, produk_dari_induk  # noqa: E402 — KODE: produk biasa lahir dari induk artikel
 
 fe = dotenv_values("/app/frontend/.env")
 base = os.environ.get("REACT_APP_BACKEND_URL") or fe.get("REACT_APP_BACKEND_URL")
@@ -102,23 +107,22 @@ class TestPatchIgnoresHargaPokok:
 
 # ── (3) POST memaksa harga_pokok = 0 ─────────────────────────────────────
 class TestCreateForcesZero:
+    # KODE (22 Des) — produk biasa lahir dari INDUK ARTIKEL (tanpa template_id → 400 INDUK_WAJIB); SKU dibuat otomatis.
     def test_create_forces_harga_pokok_zero(self, admin):
-        import time as _t
-        sku = f"TEST_HPP_305_{int(_t.time())}"
-        payload = {"sku": sku, "name": "TEST_ HPP Guard 305", "category": "Kain",
+        payload = {"name": "TEST_ HPP Guard 305",
                    "price": 100000, "harga_pokok": 555, "base_unit": "meter",
                    "stage": "finished", "fabric_type": "woven", "grade": "A",
                    "gramasi": 120, "lebar": 115}
-        r = admin.post(f"{BASE_URL}/api/products", json=payload, timeout=60)
-        if r.status_code == 409:
-            existing = _find(_products(admin), "sku", sku)
-            pid = existing["id"]
-        else:
-            assert r.status_code in (200, 201), f"POST → {r.status_code} {r.text[:400]}"
-            body = r.json()
-            assert float(body.get("harga_pokok") or 0) == 0.0, \
-                f"harga_pokok tidak dipaksa 0: {body.get('harga_pokok')}"
-            pid = body["id"]
+        r = admin.post(f"{BASE_URL}/api/products", json={**payload, "sku": "TEST_HPP_305_TANPA_INDUK"}, timeout=60)
+        assert r.status_code == 400 and (r.json().get("detail") or {}).get("code") == "INDUK_WAJIB", r.text[:300]
+        tpl = induk_uji(admin, BASE_URL, nama="TEST_ HPP Guard 305", gramasi=120, lebar=115)
+        r = produk_dari_induk(admin, BASE_URL, tpl, **payload)
+        assert r.status_code in (200, 201), f"POST → {r.status_code} {r.text[:400]}"
+        body = r.json()
+        assert body.get("sku", "").startswith(tpl["sku_prefix"] + "-"), body.get("sku")
+        assert float(body.get("harga_pokok") or 0) == 0.0, \
+            f"harga_pokok tidak dipaksa 0: {body.get('harga_pokok')}"
+        pid = body["id"]
         # verifikasi persisten
         got = _find(_products(admin), "id", pid)
         assert got, "produk uji tidak muncul di GET /api/products"

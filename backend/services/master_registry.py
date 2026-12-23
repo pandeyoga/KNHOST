@@ -438,6 +438,7 @@ async def complaint_reason_meta(code: str, entity_id: str = "") -> Dict[str, Any
             meta["needs_inspection"] = bool(r.get("needs_inspection"))
             meta["claimable"] = bool(r.get("claimable"))
             meta["active"] = r.get("active") is not False
+            meta["ongkir_ditanggung"] = ongkir_ditanggung(r)   # RQC
             return meta
     return {}
 
@@ -461,6 +462,13 @@ async def complaint_reason_options(entity_id: str = "") -> List[Dict[str, Any]]:
             "seq": r.get("seq", 0) or 0,
             "needs_inspection": bool(r.get("needs_inspection")),
             "claimable": bool(r.get("claimable")),
+            "ongkir_ditanggung": ongkir_ditanggung(r),   # RQC
             "notes": r.get("notes", "") or r.get("description", "") or "",
         })
     return out
+
+
+# RQC (retur QC dua tahap, spec §6.3, RQ-3c) — penanggung ongkir retur per alasan keluhan.
+def ongkir_ditanggung(row: Dict[str, Any]) -> str:
+    """`pelanggan` hanya bila baris master menyebutnya; tanpa field / nilai lain = `kn` (bawaan)."""
+    return "pelanggan" if str((row or {}).get("ongkir_ditanggung") or "").strip().lower() == "pelanggan" else "kn"

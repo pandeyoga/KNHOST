@@ -11,7 +11,8 @@ import PagedRows from "../../components/PagedRows";
 import { CreditStatusPill, SegmentBadge, OutcomePill, fmtDate, money, paymentMethodLabel, lotPolicyLabel } from "./crmUtils";
 import { docStatusLabel } from "../../utils/docStatus";
 import { apiErrorText } from "../../utils/apiError";
-import { CONTOH_ALASAN, TEKS_BERHASIL_PINDAH, TEKS_GAGAL_PINDAH, TEKS_PILIH_SALES, reassignCustomer, salesTujuanOptions } from "./customerReassign";
+import AssignSalesDialog from "../sales_admin/AssignSalesDialog";   // PLB-T7 — satu dialog pindah sales/PT (meja & kartu)
+import OwnerHistoryList from "./OwnerHistoryList";
 import CustomerFormModal from "./CustomerFormModal";
 import CustomerColorsSection from "./CustomerColorsSection";
 import CustomerMergeSection from "./CustomerMergeSection";
@@ -31,7 +32,10 @@ import CustomerOrdersShipments from "./CustomerOrdersShipments";   // G4-A — P
 import ReceivePaymentModal, { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 import LaporBayarDialog from "../orders/payReport/LaporBayarDialog";   // G5-A T7 — Lapor titipan (E6 + B3)
 import { useEntityScope } from "../../context/EntityScopeContext";
+import DormancyBadge from "./dormancy/DormancyBadge";
+import VerificationCardSlot from "./verification/VerificationCardSlot";   // PLB-T10
 import { entityShortById } from "../../utils/entityLabel";
+import CustomerReturnFindings from "./CustomerReturnFindings";   // RQC-T12 — temuan QC retur
 
 /** MN-T3 — bagian kartu (urutan tampil). `sec` = kunci `sections_allowed` server (izin sumber, K-18).
  *  G4-A (E2) — "Pesanan & Surat Jalan" pertama dan bawaan saat kartu dibuka. */
@@ -160,7 +164,9 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
                 options={HIST_TABS.map((t) => ({ ...t, count: listFor(data, t.key).length }))} chipTestId={(k) => `customer-360-hist-${k}`} />
               <span className="text-fs-12 text-kn-text-2" data-testid="customer-360-ltv">
                 {data.stats?.total_orders || 0} pesanan · nilai seumur hidup {money(data.stats?.lifetime_value)}
-                {Number(data.stats?.cancelled_orders) > 0 ? ` · ${data.stats.cancelled_orders} batal tidak dihitung` : ""}
+                {/* PLG-AKHIR (M2) — `cancelled_orders` = semua pesanan bukan belanja (definisi belanja §5.4) */}
+                {Number(data.stats?.cancelled_orders) > 0
+                  ? ` · ${data.stats.cancelled_orders} pesanan tidak dihitung (batal/draf/sampel/pengganti)` : ""}
               </span>
             </div>
             <HistoryTable data={data} tab={hist} />
@@ -192,6 +198,8 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
               <h2 className="truncate" data-testid="customer-360-name">{data.name}</h2>
               <SegmentBadge segment={data.segment} />
               {credit && <CreditStatusPill status={credit.status || "active"} testId="customer-360-credit-status" />}
+              <DormancyBadge customerId={data.id} />
+              <VerificationCardSlot customerId={data.id} entityId={data.entity_id || ""} canSend={can(perms, "customer", "update")} onSent={setNotice} />
             </div>
             <p className="mt-0.5 text-fs-12 text-kn-text-2">
               {[data.code, data.city].filter(Boolean).join(" · ")}{ptLabel ? ` · PT ${ptLabel}` : ""} · Sales: <b>{data.assigned_sales_name || "—"}</b>
@@ -216,6 +224,8 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
         )}
       </div>
 
+      {can(perms, "customer", "view") && <CustomerReturnFindings customerId={data.id} />}
+
       {isCard ? body : (
         /* CR-T5 — dua kolom mulai 1280 px; di 1024 px ditumpuk supaya tabel bagian memakai lebar penuh. */
         <div className="grid gap-3 xl:grid-cols-[320px_1fr]">
@@ -239,6 +249,8 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
           {body}
         </div>
       )}
+
+      {!isCard && <OwnerHistoryList key={`${data.assigned_sales_id}|${data.entity_id}`} customerId={data.id} />}
 
       {!isCard && can(perms, "color", "view") && <CustomerColorsSection customerId={customerId} customerName={data.name} />}
 
@@ -265,8 +277,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
         <LaporBayarDialog titipan={{ customerId: data.id, customerName: data.name, entityId: allPt ? "" : selectedEntity }}
           onClose={() => setModal(null)} onDone={(rep) => done(`Laporan titipan ${rep?.number || ""} dikirim ke Finance.`)} />
       )}
-      {modal === "reassign" && <ReassignModal customer={data} salesUsers={salesUsers} onClose={() => setModal(null)}
-        onDone={(msg) => done(msg)} onError={onError} />}
+      {modal === "reassign" && <AssignSalesDialog customer={data} onClose={() => setModal(null)} onDone={(msg) => done(msg)} />}
       <CreditOverrideModal open={modal === "override"} customer={data}
         entityId={selectedEntity && selectedEntity !== "all" ? selectedEntity : data.entity_id || ""}
         onClose={() => setModal(null)} onSaved={(msg) => done(msg)} />
@@ -284,11 +295,15 @@ function ProfileCard({ data }) {
       <div className="section-head"><h3 className="text-fs-13 font-bold">Profil & Kontak</h3></div>
       <div className="section-body space-y-2 text-fs-12">
         <p className="field-label">PIC Toko (pihak pelanggan)</p>
-        {(data.contacts || []).length > 0 ? (data.contacts || []).map((ct, i) => (
+        {data.pic_name ? (
+          <div className="flex items-center gap-2" data-testid="customer-360-pic"><PhoneCall size={12} className="text-kn-text-2" aria-hidden="true" />
+            <span className="font-semibold">{data.pic_name}</span><span className="text-kn-text-2">PIC toko</span>
+            <span className="ml-auto text-kn-text-2">{data.phone}</span></div>
+        ) : (data.contacts || []).length > 0 ? (data.contacts || []).map((ct, i) => (
           <div key={i} className="flex items-center gap-2"><PhoneCall size={12} className="text-kn-text-2" aria-hidden="true" />
             <span className="font-semibold">{ct.name}</span><span className="text-kn-text-2">{ct.role === "PIC" ? "PIC toko" : ct.role}</span>
             <span className="ml-auto text-kn-text-2">{ct.phone}</span></div>
-        )) : <p className="text-kn-text-2" data-testid="customer-360-pic">{data.pic_name} · {data.phone}</p>}
+        )) : <p className="text-kn-text-2" data-testid="customer-360-pic">{data.phone}</p>}
         {(data.addresses || []).map((ad, i) => (
           <div key={i} className="flex items-start gap-2"><MapPin size={12} className="mt-0.5 text-kn-text-2" aria-hidden="true" />
             <span>{ad.address}, {ad.city}</span></div>
@@ -401,37 +416,6 @@ function MiniModal({ title, icon, children, footer, onClose, testId }) {
 const MLabel = ({ children, req = false, optional = false }) => (
   <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">{children}{req && <span className="text-red-500"> *</span>}{optional && <span className="font-normal text-[#9A9BA3]"> (opsional)</span>}</label>
 );
-
-function ReassignModal({ customer, salesUsers, onClose, onDone, onError }) {
-  const [sid, setSid] = useState("");
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function go() {
-    if (!sid) { onError?.(TEKS_PILIH_SALES); return; }
-    setBusy(true);
-    try {
-      await reassignCustomer(customer.id, { assigned_sales_id: sid, reason });
-      onDone?.(TEKS_BERHASIL_PINDAH);
-    } catch (e) { onError?.(apiErrorText(e, TEKS_GAGAL_PINDAH)); } finally { setBusy(false); }
-  }
-  return (
-    <MiniModal title="Pindahkan ke Sales Lain" icon={<UserCog size={16} className="text-[#0058CC]" />} onClose={onClose} testId="reassign-modal"
-      footer={<>
-        <button onClick={onClose} className="secondary-button">Batal</button>
-        <button data-testid="reassign-submit" disabled={busy || !sid} onClick={go} className="primary-button">{busy ? "Memindahkan…" : "Pindahkan"}</button>
-      </>}>
-      <div>
-        <MLabel req>Sales tujuan</MLabel>
-        <KNSelect value={sid} onValueChange={setSid} className="field" data-testid="reassign-sales-select"
-          placeholder="Pilih sales tujuan" options={salesTujuanOptions(salesUsers, customer.assigned_sales_id)} />
-      </div>
-      <div>
-        <MLabel optional>Alasan</MLabel>
-        <input data-testid="reassign-reason" value={reason} onChange={(e) => setReason(e.target.value)} className="field" placeholder={CONTOH_ALASAN} />
-      </div>
-    </MiniModal>
-  );
-}
 
 function FollowupModal({ customer, onClose, onDone, onError }) {
   const [note, setNote] = useState("");

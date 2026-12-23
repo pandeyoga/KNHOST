@@ -151,6 +151,10 @@ async def encode_tag(roll_id: str, scope_ids: List[str], epc: Optional[str] = No
         "roll_no": roll.get("roll_no", ""), "lot": roll.get("lot", ""),
         "owner_entity_id": roll.get("owner_entity_id"), "warehouse_id": roll.get("warehouse_id"),
         "status": status,
+        # Review A–D I-3 — penanda positif "label RFID mungkin belum dicetak" (indeks parsial daftar "tag belum dicetak"):
+        # EPC sistem, atau tag `pending_print`. EPC ketikan/pindaian (chip lain) = False. Dipadamkan saat label
+        # terkonfirmasi / chip terbukti. Hanya metadata cetak — keputusan gerbang tidak membacanya.
+        "label_pending": (not manual) or status == "pending_print",
         "last_seen_at": None, "last_seen_device_id": None, "last_seen_device_name": None,
         "last_seen_location": None, "last_seen_warehouse_id": None,
         "encoded_at": now_iso(), "encoded_by": actor_name,
@@ -163,7 +167,8 @@ async def encode_tag(roll_id: str, scope_ids: List[str], epc: Optional[str] = No
     # Sesi 13 — CAS: roll harus MASIH tanpa tag saat ditulis; kalah → tag yang baru lahir dihapus (kompensasi).
     upd = await db.inventory_rolls.find_one_and_update(
         {"id": roll_id, "rfid_tag_id": {"$in": [None, ""]}},
-        {"$set": {"rfid_tag_id": tag["id"], "tracking_mode": "rfid", "updated_at": now_iso()}}, projection={"_id": 0})
+        {"$set": {"rfid_tag_id": tag["id"], "rfid_epc": tag["epc"],   # salinan EPC di roll ikut tag yang ditautkan
+                  "tracking_mode": "rfid", "updated_at": now_iso()}}, projection={"_id": 0})
     if not upd:
         await db.rfid_tags.delete_one({"id": tag["id"]})
         raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED",
@@ -201,14 +206,15 @@ async def retire_tag(tag_id: str, scope_ids: List[str]) -> Dict[str, Any]:
     # Sesi 13 — CAS: hanya tag aktif yang bisa di-retire; kalah (sudah retired) → 409.
     won = await db.rfid_tags.find_one_and_update(
         {"id": tag_id, "status": "active"},
-        {"$set": {"status": "retired", "retired_at": now_iso()}}, projection={"_id": 0})
+        {"$set": {"status": "retired", "retired_at": now_iso(), "label_pending": False}},   # review N2-4
+        projection={"_id": 0})
     if not won:
         raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED",
                             "message": f"Tag sudah berstatus '{tag.get('status')}' — tidak bisa di-retire dua kali."})
     if tag.get("roll_id"):
         await db.inventory_rolls.update_one(
             {"id": tag["roll_id"], "rfid_tag_id": tag_id},
-            {"$set": {"rfid_tag_id": None, "tracking_mode": "barcode", "updated_at": now_iso()},
+            {"$set": {"rfid_tag_id": None, "rfid_epc": "", "tracking_mode": "barcode", "updated_at": now_iso()},
              "$unset": {"journey.verified_tag_id": ""}})  # G3 D4-TAG-01 — bukti verifikasi gugur
     return {"ok": True, "tag_id": tag_id}
 
@@ -220,6 +226,7 @@ DEVICE_PUBLIC_FIELDS = (
     "disabled_at", "api_key_at", "api_key_hint",
     "protocol", "v2_config_version",   # PREP-D2 — monitor/kios memilih status V2 (kuning) untuk reader V2
     "test_device",                     # FIX-3b (K-B2b-09) — perangkat uji: satu-satunya tempat simulator boleh jalan
+    "capabilities",                    # PRN-ERP B1 — printer: jenis label yang boleh diklaim (rfid / qr)
 )
 DEVICE_SECRET_PROJECTION = {"_id": 0, "api_key": 0, "api_key_hash": 0}
 
@@ -293,6 +300,8 @@ async def create_device(payload: Dict[str, Any], actor_name: str = "System", *, 
         "last_heartbeat": now_iso() if sim else None, **({"heartbeat_source": "simulated"} if sim else {}),
         "created_at": now_iso(), "created_by": actor_name,
     }
+    if dtype == "printer":   # PRN-ERP B1 — printer baru hanya tag RFID 70 × 22; Label QR 58 × 40 dinyalakan di profil
+        dev["capabilities"] = ["rfid"]
     await db.rfid_devices.insert_one(dev)
     return public_device(dev)
 
@@ -320,6 +329,8 @@ async def update_device(device_id: str, patch: Dict[str, Any], *, sim_entity: Op
                 "hanya tersedia saat Mode simulasi RFID aktif."))
         allowed["last_heartbeat"] = now_iso()
         allowed["heartbeat_source"] = "simulated"
+    if allowed.get("type") == "printer" and dev.get("type") != "printer" and not dev.get("capabilities"):
+        allowed["capabilities"] = ["rfid"]   # PRN-ERP B1 — sama dengan printer baru
     allowed["updated_at"] = now_iso()
     await db.rfid_devices.update_one({"id": device_id}, {"$set": allowed})
     return public_device(await db.rfid_devices.find_one({"id": device_id}, {"_id": 0}))

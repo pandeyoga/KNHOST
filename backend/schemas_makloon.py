@@ -41,6 +41,9 @@ class MakloonCreate(BaseModel):
     entity_id: str = ""
     notes: str = ""
     created_by: str = ""
+    # KODE P-11 (R-17, opsi B) — pemasok (`suppliers`) yang mewakili mitra ini di kode produk: barang hasil makloon memakai
+    # pemasok tertaut mitra langkah terakhir (kode singkatnya = segmen pemasok kode artikel). Kosong = belum tertaut.
+    supplier_id: str = ""
 
 
 class ProcessRecipeCreate(BaseModel):
@@ -157,6 +160,7 @@ class MakloonIssueIn(BaseModel):
     # Kosong keduanya = jalur lama berdasarkan jumlah (FEFO). Qty issue = Σ panjang roll terpilih.
     roll_ids: List[str] = Field(default_factory=list, max_length=500)
     roll_codes: List[str] = Field(default_factory=list, max_length=500)
+    deviation_reason: str = Field("", max_length=300)   # GRG — alasan kirim di luar toleransi (pemegang izin)
 
 
 class MakloonReceiveRoll(BaseModel):

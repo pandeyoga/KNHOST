@@ -10,6 +10,8 @@ Cakupan:
     target nonaktif, ID/SKU tak cocok, baris ganda, dokumen terbuka (nomor SO disebut) — TANPA menulis apa pun;
   * terapkan GANTI_NAMA / GANTI_KODE (produk baru + alias supplier pindah + harga PT disalin) / GABUNG_KE (termasuk ke
     kode baru di lembar yang sama) / NONAKTIFKAN; tanda tangan berubah → 409;
+  * KODE R-5 (22 Des) — GANTI_KODE kini HANYA untuk produk khusus (`MTO-`/`BSK-`); produk biasa ditolak dengan arahan ke
+    alat ganti kode di tempat (`ganti_kode_produk.py`). Jalur GANTI_KODE diuji dengan produk khusus `MTO-…`;
   * efek `superseded_by`: `/products` menyaring, `include_superseded`, petunjuk SKU lama, `resolve_active`;
   * batalkan (alasan wajib): semua dipulihkan, produk baru belum dipakai dihapus; yang sudah dipakai dinonaktifkan;
   * izin: sales 403 pratinjau, manager unduh boleh tapi terapkan 403.
@@ -52,6 +54,11 @@ def SKU(n):
     return f"{PFX}-{n}"
 
 
+# KODE R-5 — produk GANTI_KODE = produk khusus (pesanan khusus `MTO-`); produk biasa ditolak.
+OLD2 = f"MTO-{PFX}-2-SALAH"
+NEW2 = f"MTO-{PFX}-2"
+
+
 def _login(who):
     s = requests.Session()
     s.headers.update({"X-Entity-Id": "ent_ksc"})
@@ -72,7 +79,7 @@ def _prod(n, name, **kw):
 
 
 def _cleanup():
-    ids = [d["id"] for d in DB.products.find({"$or": [{"id": {"$regex": f"^prod_{PFX}"}}, {"sku": {"$regex": f"^{PFX}"}}]},
+    ids = [d["id"] for d in DB.products.find({"$or": [{"id": {"$regex": f"^prod_{PFX}"}}, {"sku": {"$regex": f"^(MTO-)?{PFX}"}}]},
                                              {"id": 1})]
     DB.products.delete_many({"id": {"$in": ids}})
     DB.product_templates.delete_many({"id": TPL})
@@ -92,7 +99,7 @@ def seed():
                                      "line_code": "woven", "created_at": T0, "updated_at": T0})
     DB.products.insert_many([
         _prod(1, "Kain Uji Satu Salahketik"),            # GANTI_NAMA
-        _prod(2, "Kain Uji Dua", sku=f"{PFX}-2-SALAH"),  # GANTI_KODE → {PFX}-2
+        _prod(2, "Kain Uji Dua", sku=OLD2),             # GANTI_KODE (produk khusus MTO-) → NEW2
         _prod(3, "Kain Uji Tiga"),                       # GABUNG_KE 4
         _prod(4, "Kain Uji Empat"),                      # induk
         _prod(5, "Kain Uji Lima"),                       # NONAKTIFKAN
@@ -106,7 +113,7 @@ def seed():
     DB.sales_orders.insert_one({"id": f"so_{PFX}", "number": f"SO-{PFX}-01", "status": "confirmed", "entity_id": "ent_ksc",
                                 "items": [{"product_id": P(6), "sku": SKU(6), "quantity": 5}], "created_at": T0})
     DB.supplier_items.insert_one({"id": f"sit_{PFX}", "supplier_id": f"sup_{PFX}", "supplier_sku": f"S-{PFX}",
-                                  "product_id": P(2), "sku": f"{PFX}-2-SALAH", "status": "active", "created_at": T0})
+                                  "product_id": P(2), "sku": OLD2, "status": "active", "created_at": T0})
     DB.entity_prices.insert_one({"id": f"epr_{PFX}", "product_id": P(2), "entity_id": "ent_ksc", "sell_price": 12000,
                                  "status": "active", "created_at": T0})
     yield
@@ -226,6 +233,9 @@ def test_pratinjau_galat_tanpa_menulis(adm):
     assert "Tindakan 'HAPUS' tidak dikenal" in err[3]
     assert "kode_benar untuk GANTI_KODE" in err[4]
     assert "sudah dipakai" in err[5] and "GABUNG_KE" in err[5]
+    # KODE R-5 — GANTI_KODE produk BIASA ditolak dengan arahan ke alat ganti kode di tempat
+    for row in (4, 5, 12):
+        assert "tidak dipakai lagi untuk produk biasa" in err[row] and "ganti_kode_produk.py" in err[row], err[row]
     assert "Siklus" in err[6] and "Siklus" in err[7]
     assert "nonaktif" in err[8]
     assert "tidak cocok" in err[9]
@@ -239,10 +249,10 @@ def test_pratinjau_galat_tanpa_menulis(adm):
 # ─── terapkan + efek + batalkan ──────────────────────────────────────────────
 VALID = [
     {"id": P(1), "sku": SKU(1), "tindakan": "GANTI_NAMA", "nama_benar": "Kain Uji Satu"},
-    {"id": P(2), "sku": f"{PFX}-2-SALAH", "tindakan": "GANTI_KODE", "kode_benar": SKU(2), "catatan": "kode salah"},
+    {"id": P(2), "sku": OLD2, "tindakan": "GANTI_KODE", "kode_benar": NEW2, "catatan": "kode salah"},
     {"id": P(3), "sku": SKU(3), "tindakan": "GABUNG_KE", "digantikan_oleh_sku": SKU(4)},
     {"id": P(5), "sku": SKU(5), "tindakan": "NONAKTIFKAN"},
-    {"id": P(7), "sku": SKU(7), "tindakan": "GABUNG_KE", "digantikan_oleh_sku": SKU(2)},
+    {"id": P(7), "sku": SKU(7), "tindakan": "GABUNG_KE", "digantikan_oleh_sku": NEW2},
     {"id": P(4), "sku": SKU(4), "tindakan": "PERTAHANKAN"},
 ]
 STATE = {}
@@ -265,10 +275,10 @@ def test_pratinjau_valid_lalu_terapkan(adm):
     p1 = DB.products.find_one({"id": P(1)})
     assert p1["name"] == "Kain Uji Satu" and p1["name_history"][-1]["batch"] == b["id"] and p1["sku"] == SKU(1)
     old2 = DB.products.find_one({"id": P(2)})
-    new2 = DB.products.find_one({"sku": SKU(2)})
-    assert old2["sku"] == f"{PFX}-2-SALAH" and old2["status"] == "inactive" and old2["superseded_by"] == new2["id"]
+    new2 = DB.products.find_one({"sku": NEW2})
+    assert old2["sku"] == OLD2 and old2["status"] == "inactive" and old2["superseded_by"] == new2["id"]
     assert new2["status"] == "active" and new2["template_id"] == TPL and new2["variant_key"] == f"vk_{PFX}_2"
-    assert new2["price"] == 10000 and new2["replaces_skus"] == [f"{PFX}-2-SALAH"] and new2["color_code"] == "C2"
+    assert new2["price"] == 10000 and new2["replaces_skus"] == [OLD2] and new2["color_code"] == "C2"
     assert DB.supplier_items.find_one({"id": f"sit_{PFX}"})["product_id"] == new2["id"]
     assert DB.entity_prices.find_one({"product_id": new2["id"]})["sell_price"] == 12000
     assert DB.entity_prices.find_one({"id": f"epr_{PFX}"})["product_id"] == P(2)     # harga lama tidak diubah
@@ -284,8 +294,8 @@ def test_efek_superseded_pemilih_dan_petunjuk(adm):
     assert P(3) not in ids and P(2) not in ids and P(4) in ids and STATE["new2"] in ids
     ids_all = {p["id"] for p in adm.get(f"{BASE}/products", params={"include_superseded": "true"}, timeout=120).json()}
     assert P(3) in ids_all
-    h = adm.get(f"{BASE}/master-governance/supersede-hint", params={"q": f"{PFX}-2-salah"}, timeout=60).json()
-    assert h and h[0]["superseded_by"]["sku"] == SKU(2) and f"digantikan oleh {SKU(2)}" in h[0]["message"]
+    h = adm.get(f"{BASE}/master-governance/supersede-hint", params={"q": OLD2.lower()}, timeout=60).json()
+    assert h and h[0]["superseded_by"]["sku"] == NEW2 and f"digantikan oleh {NEW2}" in h[0]["message"]
     assert run(ps.resolve_active(P(7)))["id"] == STATE["new2"]
     assert run(ps.resolve_active(P(4)))["id"] == P(4)
     dash = {p["id"]: p for p in adm.get(f"{BASE}/dashboard", timeout=120).json()["products"]}
@@ -326,7 +336,7 @@ def test_batalkan_produk_baru_yang_sudah_dipakai_dinonaktifkan(adm):
     pv = _upload(adm, [VALID[1]]).json()
     b = adm.post(f"{BASE}/master-governance/cleanup/apply", timeout=120, json={
         "actions": pv["actions"], "preview_signature": pv["preview_signature"], "note": f"Uji pakai {PFX}"}).json()
-    nid = DB.products.find_one({"sku": SKU(2)})["id"]
+    nid = DB.products.find_one({"sku": NEW2})["id"]
     DB.sales_orders.update_one({"id": f"so_{PFX}"}, {"$push": {"items": {"product_id": nid, "quantity": 1}}})
     r = adm.post(f"{BASE}/master-governance/cleanup/batches/{b['id']}/rollback", json={"reason": f"Uji batal {PFX}"},
                  timeout=120).json()

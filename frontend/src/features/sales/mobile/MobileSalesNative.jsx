@@ -5,12 +5,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Search, ChevronRight, ArrowLeft, Plus } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
-import KNSelect from "../../../components/KNSelect";
+import MobileTokoPicker from "./MobileTokoPicker";
 import { MobileReturnActions, MobileSpecialOrderDetail, OdStatus } from "./MobileSalesFlows";
 import { odPhaseOf } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
 import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
+import MobileReturnPrecheck from "./returns/MobileReturnPrecheck";   // RQC-T11
+import MobileReturnQc2Bar from "./returns/MobileReturnQc2Bar";
 
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }) : "-");
 
@@ -31,14 +33,17 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
   const [create, setCreate] = useState(!!initialOrder);
   const [sel, setSel] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
+  const [meta, setMeta] = useState(null);   // RQC-T11 — sakelar alur dua tahap
+  const [precheck, setPrecheck] = useState(false);
   const load = () => axios.get(`${API}/sales-returns`).then((r) => {
     const list = Array.isArray(r.data) ? r.data : r.data.items || [];
     setRows(list);
     if (focusId) setSel((cur) => cur || list.find((x) => x.id === focusId) || null);
     setSel((cur) => (cur ? list.find((x) => x.id === cur.id) || cur : cur));
   }).catch((e) => { setRows([]); setLoadErr(e); });
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); axios.get(`${API}/sales-returns-precheck/meta`).then((r) => setMeta(r.data)).catch(() => setMeta(null)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const headerBack = useSubpageBack(() => setSel(null), !!sel && !create);   // satu tombol kembali
+  if (precheck) return <MobileReturnPrecheck meta={meta} entityId={user?.entity_id || ""} onBack={() => setPrecheck(false)} onDone={() => { setPrecheck(false); load(); }} />;
   if (create) {
     return <MobileReturnCreate initialOrder={initialOrder} onBack={() => setCreate(false)} onDone={() => { setCreate(false); load(); }} />;
   }
@@ -53,12 +58,13 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
         {(sel.items || []).map((it, i) => <div key={i} className="flex justify-between border-t border-[#EFF0F2] pt-1"><span>{it.product_name}</span><span className="tabular-nums">{it.quantity_returned ?? it.quantity} {it.unit}{it.reason ? ` · ${it.reason}` : ""}</span></div>)}
         <div className="flex justify-between border-t border-[#EFF0F2] pt-1 font-bold"><span>Total</span><span className="tabular-nums">{returnValueText(sel)}</span></div>
       </div>
+      {sel.flow === "qc2" && <MobileReturnQc2Bar ret={sel} onChanged={load} />}
       <MobileReturnActions ret={sel} onChanged={load} />
     </div>);
   return (
     <div className="space-y-2 p-3" data-testid="m-returns">
       {loadErr && <ErrorNotice message={loadErr} onRetry={() => { setLoadErr(""); load(); }} testId="m-returns-load-error" />}
-      <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => setCreate(true)} data-testid="m-return-new"><Plus size={16} /> Buat retur jual</button>
+      <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => (meta?.aktif ? setPrecheck(true) : setCreate(true))} data-testid="m-return-new"><Plus size={16} /> Buat retur jual</button>
       {rows === null && <LoadingLine text="Memuat retur…" />}
       {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-returns-empty">Belum ada retur.</p>}
       {(rows || []).map((r) => (
@@ -119,14 +125,11 @@ function MobileSpecialOrderCreate({ onBack, onDone }) {
 
 /** Daftar harga versi HP: harga efektif per pelanggan (umum → PT → pelanggan → khusus) dalam kartu. */
 export function MobilePricelist({ selectedEntity }) {
-  const [customers, setCustomers] = useState([]);
-  const [cid, setCid] = useState("");
+  const [cust, setCust] = useState(null);   // PLB-T4 — baris pemilih toko (server)
+  const cid = cust?.id || "";
   const [q, setQ] = useState("");
   const [grid, setGrid] = useState(null);
   const [err, setErr] = useState("");
-  // Cek UI UAT v3 — sama dengan Minta Harga Khusus: semua pelanggan PT (daftar untuk pesanan), bukan hanya yang ditugaskan.
-  useEffect(() => { axios.get(`${API}/customers`, { params: { for_order: true, with_credit: false } }).then((r) => setCustomers(Array.isArray(r.data) ? r.data : r.data.items || [])).catch(() => {}); }, []);
-  const cust = customers.find((c) => c.id === cid);
   useEffect(() => {
     if (!cid) { setGrid(null); return; }
     setGrid(null); setErr("");
@@ -138,7 +141,7 @@ export function MobilePricelist({ selectedEntity }) {
   const src = (r) => (r.special_price != null ? ["Harga khusus", "#B25E00", "#FFF4E5"] : r.customer_price != null ? ["Harga pelanggan", "#0058CC", "#EAF2FF"] : r.entity_price != null ? ["Harga PT", "#1B7F4B", "#E6F6EC"] : ["Harga umum", "#6B6B73", "#F2F3F5"]);
   return (
     <div className="space-y-2 p-3" data-testid="m-pricelist">
-      <KNSelect value={cid} onValueChange={setCid} options={customers.map((c) => ({ value: c.id, label: c.name }))} placeholder="Pilih pelanggan untuk harga efektif" data-testid="m-pricelist-customer" />
+      <MobileTokoPicker entityId={selectedEntity} value={cust} onPick={setCust} onClear={() => setCust(null)} testId="m-pricelist-customer" />
       {cid && <div className="m-card flex items-center gap-2 px-3 py-2"><Search size={15} className="m-muted" /><input className="w-full bg-transparent text-sm outline-none" placeholder="Cari produk / SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-pricelist-search" /></div>}
       {err && <div className="notice-bar danger text-xs">{String(err)}</div>}
       {!cid && <p className="text-xs m-muted p-2" data-testid="m-pricelist-hint">Pilih pelanggan: harga yang tampil adalah harga yang akan dipakai di keranjang (umum → PT → pelanggan → khusus disetujui).</p>}

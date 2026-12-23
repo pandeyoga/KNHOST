@@ -113,6 +113,12 @@ async def create_notification(
     }
     await db.notifications.insert_one(doc)
     clean = safe_doc(doc)
+    try:  # DS-T5 — sinyal "data seketika" lonceng (spec §5.2-2, §11-6); best-effort, tidak menggagalkan notifikasi.
+        from services.live_bus import bus
+        bus.publish(["notifications"], entity_ids=[entity_id] if entity_id else (), exact=bool(entity_id),
+                    user_ids=[recipient_user] if recipient_user else (), rule=1 if entity_id else 4)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[create_notification] sinyal live gagal diabaikan: %s", exc)
     # R6.5 — kanal WhatsApp (best-effort; TIDAK pernah menggagalkan pembuatan notifikasi).
     try:
         from services import wa_alert_service

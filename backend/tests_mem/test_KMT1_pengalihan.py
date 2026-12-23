@@ -104,7 +104,8 @@ async def test_KMT1_U9_serah_terima_pelanggan(klien, db, uji):
 async def test_KMT1_b_serah_terima_hanya_ke_sales_pt_pelanggan(klien, uji):
     r = await klien.post("/api/customers/cus_kmt1b_c2/reassign", headers=uji["adm"],
                          json={"assigned_sales_id": uji["luar"]["id"], "reason": "uji KM-T1 PT lain"})
-    assert (r.status_code, r.json()["detail"]) == (400, "Salesperson tujuan tidak valid"), r.text
+    # PLG-T2 — pintu kepemilikan menjawab berkode (`SALES_BUKAN_DAFTAR`, dulu teks "Salesperson tujuan tidak valid").
+    assert (r.status_code, r.json()["detail"]["code"]) == (400, "SALES_BUKAN_DAFTAR"), r.text
 
 
 async def test_KMT1_b_fakta_analitik_membaca_potret(db, uji):

@@ -11,7 +11,7 @@ Mekanisme (tahan terhadap jalur transisi yang tersebar):
 """
 import asyncio
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import now_iso, rupiah
@@ -58,6 +58,30 @@ TURN_MAP: Dict[str, Dict[str, Dict[str, Any]]] = {
         "rejected":         {"owner": True, "title": "Retur pembelian ditolak", "link": "purchase-returns", "severity": "warning"},
     },
 }
+# RQC-T10 — peta giliran retur alur pemeriksaan dua tahap (spec §5.2, §5.4, §9): dipilih `rule_for` bila `doc.flow == "qc2"`;
+# peta lama di atas TIDAK berubah (retur lama `approved` tetap ke gudang). Status qc2 ⊂ status peta lama, jadi sapuan
+# `scan()` (yang membaca status dari `TURN_MAP`) ikut menangkapnya. `approved` qc2 = menunggu Finance (bukan gudang).
+TURN_MAP_QC2: Dict[str, Dict[str, Dict[str, Any]]] = {
+    "sales_returns_qc2": {
+        "pending_approval": {"roles": ("manager",), "permission": ("sales_return", "approve"), "title": "Putuskan boleh retur", "link": "approvals"},
+        "approved":         {"roles": ("finance",), "permission": ("sales_return", "post"), "title": "Proses uang pelanggan retur", "link": "returns"},
+        **{s: {"owner": True, "title": "Uang retur pelanggan selesai", "link": "returns"}
+           for s in ("refund_settled", "credit_settled", "nego_settled", "settled")},
+        "rejected":         {"owner": True, "title": "Retur ditolak — kembalikan barang ke pelanggan", "link": "returns", "severity": "warning"},
+    },
+}
+#: koleksi → kunci peta qc2
+QC2_MAP_KEY = {"sales_returns": "sales_returns_qc2"}
+
+
+def rule_for(coll: str, doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Aturan giliran dokumen pada statusnya: retur qc2 → `TURN_MAP_QC2`; selain itu `TURN_MAP` (perilaku lama)."""
+    status = str((doc or {}).get("status") or "")
+    if coll in QC2_MAP_KEY and str((doc or {}).get("flow") or "") == "qc2":
+        return TURN_MAP_QC2[QC2_MAP_KEY[coll]].get(status)
+    return TURN_MAP.get(coll, {}).get(status)
+
+
 # PERAN & HAK AKSES — `roles` = niat desain semula (dokumentasi + peran bawaan yang masih memegang
 # izinnya); `permission` = GERBANG yang sebenarnya. Penerima = peran (bawaan maupun kustom) yang
 # memegang izin itu menurut matriks yang berlaku, minus admin (admin bukan pelaksana giliran).
@@ -141,7 +165,7 @@ def _is_stale(doc: Dict[str, Any], days: int) -> bool:
 async def notify_turn(coll: str, doc: Dict[str, Any], *, stale_days: int = 0) -> int:
     from services.notification_service import create_addressed, resolve_action
     status = str(doc.get("status") or "")
-    rule = TURN_MAP.get(coll, {}).get(status)
+    rule = rule_for(coll, doc)   # RQC-T10 — retur qc2: peta qc2
     if not doc.get("id"):
         return 0
     if not rule:
@@ -216,6 +240,12 @@ async def job_turn_scan() -> Dict[str, Any]:
 
 
 def turn_map_public() -> List[Dict[str, Any]]:
-    return [{"collection": c, "status": s, "roles": list(r.get("roles") or ()),
+    lama = [{"collection": c, "status": s, "roles": list(r.get("roles") or ()),
              "permission": list(r.get("permission") or ()), "owner": bool(r.get("owner")), "title": r["title"]}
             for c, m in TURN_MAP.items() for s, r in m.items()]
+    # RQC-FIX 6b — peta giliran retur qc2 ikut tampil (koleksi asal + penanda `flow`); baris lama tidak berubah
+    asal = {v: k for k, v in QC2_MAP_KEY.items()}
+    qc2 = [{"collection": asal.get(c, c), "flow": "qc2", "status": s, "roles": list(r.get("roles") or ()),
+            "permission": list(r.get("permission") or ()), "owner": bool(r.get("owner")), "title": r["title"]}
+           for c, m in TURN_MAP_QC2.items() for s, r in m.items()]
+    return lama + qc2

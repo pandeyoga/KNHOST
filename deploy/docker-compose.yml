@@ -12,6 +12,12 @@ services:
     container_name: kn-mongo
     restart: unless-stopped
     command: ["mongod", "--bind_ip_all", "--quiet", "--wiredTigerCacheSizeGB", "0.5"]
+    # 18 Des 2026: batas bawaan 1024 berkas terbuka < ±1080 berkas data (koleksi + indeks) → "Too many open files"
+    # sesudah backup. Anjuran MongoDB: nofile ≥ 64000 (persetujuan pemilik 20 Des 2026).
+    ulimits:
+      nofile:
+        soft: 64000
+        hard: 64000
     volumes:
       - mongo_data:/data/db
     healthcheck:

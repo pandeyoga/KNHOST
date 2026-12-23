@@ -3,8 +3,9 @@
 Dipisah dari schemas.py untuk menjaga batas ukuran file. Di-reekspor oleh
 schemas.py agar `from schemas import ContactInfo, ...` tetap berfungsi.
 """
-from typing import Any, List, Optional
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field
+from services.customer_identity import SEGMENTS
 from services.text_normalize import PhoneStr
 
 
@@ -17,6 +18,32 @@ class ContactInfo(BaseModel):
     is_primary: bool = False
 
 
+class SalesTeamMember(BaseModel):
+    sales_id: str = ""
+    name: str = ""
+    role: str = "co"            # "pic" (penanggung jawab) | "co" (co-sales)
+    split_pct: float = Field(0, ge=0, le=100)        # 0–100; total seluruh anggota harus = 100 bila sales_team diisi
+
+
+class CustomerAddressPatch(BaseModel):
+    """PLG-T3 — ubah satu alamat pelanggan (`PATCH /customers/{id}/addresses/{address_id}`). Semua opsional; field yang
+    tidak dikenal (mis. `is_primary`, `id`) ditolak 422 — jadikan utama lewat `POST …/primary`."""
+    model_config = ConfigDict(extra="forbid")
+    label: Optional[str] = None
+    recipient_name: Optional[str] = None
+    phone: PhoneStr = ""
+    city: Optional[str] = None
+    address: Optional[str] = None
+    country: Optional[str] = None
+    country_code: Optional[str] = None
+    province: Optional[str] = None
+    province_code: Optional[str] = None
+    city_code: Optional[str] = None
+    district: Optional[str] = None
+    district_code: Optional[str] = None
+    postal_code: Optional[str] = None
+
+
 class PaymentProfile(BaseModel):
     """Profil pembayaran default customer (KN_17 §5.1)."""
     allowed_methods: List[str] = Field(default_factory=lambda: ["tunai", "tempo"])
@@ -27,10 +54,37 @@ class PaymentProfile(BaseModel):
     installment_interval_days: int = Field(30, ge=0)
 
 
+class CustomerPatch(BaseModel):
+    """PLG-T4 — isian `PATCH /customers/{id}` (`data`), diolah `customer_write_service.update_customer`. Semua opsional;
+    aturan hanya diperiksa untuk isian yang BERUBAH. Isian lain ditolak 422 (`extra="forbid"`); kunci yang punya jalur
+    sendiri (PT/sales → Pindah Sales, alamat/lokasi → daftar alamat, isian usang) dijawab router dengan galat berkalimat
+    sebelum model ini dibaca. `phone` sengaja teks biasa: dibakukan pintu hanya bila berubah (data lama `08…` tidak
+    dipaksa rapi)."""
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = None
+    pic_name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    npwp: Optional[str] = None
+    tax_profile: Optional[Dict[str, Any]] = None
+    segment: Optional[Literal[SEGMENTS]] = None
+    tags: Optional[List[str]] = None
+    contacts: Optional[List[ContactInfo]] = None
+    payment_profile: Optional[PaymentProfile] = None
+    lot_policy: Optional[Literal["", "prefer_single", "strict_single", "allow_mixed"]] = None
+    enforce_single_dye_lot: Optional[bool] = None
+    sales_team: Optional[List[SalesTeamMember]] = None
+    status: Optional[Literal["active", "inactive"]] = None
+    alasan_kembar: str = ""
+
+
 class CustomerReassign(BaseModel):
-    """Reassign customer ke salesperson lain (Manager/Admin, teraudit) — KN_17 §3."""
+    """Pindah sales / PT pengelola toko (izin `sales_force.assign`, teraudit) — KN_17 §3; PLG-T2 pintu
+    `customer_ownership.pindah_pengelola`. `assigned_sales_id` kosong = lepas dari sales. `reason` WAJIB (≥ 5 huruf):
+    diperiksa pintu → 400 `ALASAN_WAJIB` berkalimat (bukan 422 skema). `to_entity_id` kosong = PT pengelola sekarang."""
     assigned_sales_id: str
     reason: str = ""
+    to_entity_id: str = ""
 
 
 class SalesTargetCreate(BaseModel):
@@ -114,3 +168,46 @@ class CollectionFollowupCreate(BaseModel):
     # longgar disengaja supaya isian salah dijawab 400 berkalimat, bukan 422 skema).
     promise_date: Optional[Any] = ""       # YYYY-MM-DD, tidak boleh lampau
     promise_amount: Optional[Any] = None   # > 0
+
+
+class LeadConvert(BaseModel):
+    """PLG-T5 — konversi lead → pelanggan (`POST /crm/leads/{id}/convert`). `customer_id` = tautkan ke toko yang ada
+    (pemegang tidak diubah); kosong = buat toko baru lewat pintu tulis pelanggan: `name` (bawaan nama perusahaan lead),
+    `address` + `city` (+ `LOCATION_KEYS`) dari layar bila lead tidak punya."""
+    model_config = ConfigDict(extra="forbid")
+    customer_id: Optional[str] = None
+    name: str = ""
+    address: str = ""
+    city: str = ""
+    country: str = ""
+    country_code: str = ""
+    province: str = ""
+    province_code: str = ""
+    city_code: str = ""
+    district: str = ""
+    district_code: str = ""
+    postal_code: str = ""
+    alasan_kembar: str = ""
+
+
+class DormancyDecision(BaseModel):
+    """PLB-T6 — keputusan kasus toko tanpa belanja (`POST /customer-dormancy-cases/{id}/decide`). `to_sales_id` untuk
+    `pindah_sales`/`pindah_pt`, `to_entity_id` hanya untuk `pindah_pt`; `pertahankan`/`lepas` mengabaikannya."""
+    model_config = ConfigDict(extra="forbid")
+    aksi: Literal["pertahankan", "pindah_sales", "pindah_pt", "lepas"]
+    reason: str = ""
+    to_sales_id: str = ""
+    to_entity_id: str = ""
+
+
+class ClaimRequestCreate(BaseModel):
+    """PLB-T8 — `POST /customers/{id}/claim-requests`: alasan ingin memegang toko lepas (≥ 5 huruf diperiksa layanan)."""
+    model_config = ConfigDict(extra="forbid")
+    reason: str = ""
+
+
+class ClaimDecision(BaseModel):
+    """PLB-T8 — `POST /customer-claims/{id}/decide`."""
+    model_config = ConfigDict(extra="forbid")
+    aksi: Literal["setujui", "tolak"]
+    reason: str = ""

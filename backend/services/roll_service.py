@@ -115,7 +115,9 @@ async def insert_child_roll(child: Dict[str, Any], parent: Dict[str, Any],
     doc = dict(child)
     doc.pop("_id", None)
     # WM-02/WM-05 — reservasi panjang & klaim perpindahan milik INDUK, tidak ikut ke potongan.
-    for k in ("length_reservations", "length_reserved", "active_movement", "weight_split_children"):
+    # ADAPTASI P1b (tinjauan 2) — jejak gabung potongan BKL (`merged_children`, pegangan `merge_into`) juga milik induk.
+    for k in ("length_reservations", "length_reserved", "active_movement", "weight_split_children", "merged_children",
+              "merge_into"):
         doc.pop(k, None)
     # FIX-10 — potongan adalah roll baru: jejak status induk tidak diwarisi; status lahir wajib dikenal.
     _rs.assert_known(doc.get("status") or "")
@@ -1217,10 +1219,13 @@ def _explain_allocation(qty: float, lots: List[str], wh: Dict[str, Any], owner: 
 
 async def preview_line_allocation(product_id: str, quantity: float, city: str,
                                   owner_entity_id: str, policy: Dict[str, Any],
-                                  order_id: str = "", customer_id: str = "") -> Dict[str, Any]:
+                                  order_id: str = "", customer_id: str = "",
+                                  required_grade: str = "") -> Dict[str, Any]:   # BSK — "BS" = Pesanan BS
     """READ-ONLY: rencana alokasi 1 baris (tanpa reservasi) — untuk preview & konfirmasi mixed-lot."""
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
     rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+    from services import bs_penjualan as _bsp   # BSK — kolam sama dengan alokasi: roll BS hanya untuk Pesanan BS
+    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)
     pol = {**DEFAULT_ALLOCATION_POLICY, **(policy or {}), "_site_id": (policy or {}).get("_site_id") or await _order_site(order_id)}
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol, order_id)
     return {
@@ -1296,6 +1301,8 @@ async def allocate_and_reserve_rolls(
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
 
     rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+    from services import bs_penjualan as _bsp   # BSK — roll grade BS hanya untuk Pesanan BS (R8), dan sebaliknya
+    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)
     if required_grade:  # LN-090 — pengganti retur: hanya roll grade yang sama dengan yang dijual
         rolls = [r for r in rolls if (r.get("grade") or "") == required_grade]
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
@@ -1307,6 +1314,7 @@ async def allocate_and_reserve_rolls(
         if await _mlk.borrow_for_order(product_id, owner_entity_id, quantity - plan["total_available"], order_id,
                                        actor="Persetujuan manajer (mode approve)"):
             rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+            rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)   # BSK
             if required_grade:
                 rolls = [r for r in rolls if (r.get("grade") or "") == required_grade]
             plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
@@ -1758,15 +1766,17 @@ async def deliver_order_rolls(order_id: str) -> int:
 
 # ── Inter-company ownership transfer (Sub-fase 1.5, KN_15 §7 + D3) ────────────
 
-def _split_roll_for_ref(roll: Dict[str, Any], take: float, ref: Dict[str, Any]) -> Dict[str, Any]:
+def _split_roll_for_ref(roll: Dict[str, Any], take: float, ref: Dict[str, Any],
+                        qty_places: int = 2) -> Dict[str, Any]:
     """Bangun child-roll reserved sebesar `take` dengan reserved_ref generik (mis. transfer).
-    (Caller wajib meng-update parent length & insert child — lihat reserve_rolls_for_transfer.)"""
+    (Caller wajib meng-update parent length & insert child — lihat reserve_rolls_for_transfer.)
+    ADAPTASI P1b — `qty_places` (bawaan 2 = perilaku lama) mengikuti `reserve_specific_rolls(qty_places=…)`."""
     child = dict(roll)
     child.pop("_id", None)
     child.update({
         "id": new_id("roll"),
-        "length_initial": round(take, 2),
-        "length_remaining": round(take, 2),
+        "length_initial": round(take, qty_places),
+        "length_remaining": round(take, qty_places),
         "status": "reserved",
         "reserved_ref": ref,
         "is_remnant": False,
@@ -2318,6 +2328,13 @@ def _norm_grade(raw: Any) -> str:
     return dr.normalize_grade(raw)["value"] or "A"
 
 # ─── INBOUND ROLL & CYCLE-COUNT ADJUSTMENT (roll-based, SSOT-safe) ────────────
+#: ADAPTASI P0 — kunci `movement_meta` yang diterima `create_inbound_roll` (diteruskan ke `record_movement`).
+#: ADAPTASI P1a — + `tanggal` (tanggal dokumen → `book_date` mutasi) dan tujuan terstruktur `to_warehouse_id`,
+#: `to_bin_id`, `to_bin_code` (laporan mutasi "asal → tujuan").
+_INBOUND_MOVEMENT_META = frozenset({"source_document", "source_doc_type", "source_doc_id", "actor", "reason",
+                                    "adaptasi", "tanggal", "to_warehouse_id", "to_bin_id", "to_bin_code"})
+
+
 async def create_inbound_roll(
     product_id: str, warehouse_id: str, owner_entity_id: str, quantity: float, *,
     lot: str = "", batch: str = "", bin_id: Optional[str] = None, unit: Optional[str] = None,
@@ -2329,9 +2346,21 @@ async def create_inbound_roll(
     parent_lot_ids: Optional[List[str]] = None, supplier_lot: str = "",
     lot_status: str = "",
     roll_id: str = "",
+    grade_paksa: bool = False,   # BSK — True: `grade` pemanggil dipakai, bukan grade master (baris terima makloon BS)
+    movement_type: str = "",
+    movement_meta: Optional[Dict[str, Any]] = None,
+    qty_places: int = 2,
 ) -> Dict[str, Any]:
     """Buat 1 roll `available` (SSOT) + movement + rebuild balance.
     Dipakai inbound manual (/wms/tasks) & surplus cycle-count — MENGGANTIKAN $inc balance.
+
+    ADAPTASI P0 (B-7) — mutasinya (tetap SATU per roll) ditulis lewat `movement_service.record_movement`.
+      - `movement_type` kosong = perilaku lama: jenis mutasi = `acquired_via` (bawaan `manual_inbound`).
+      - `movement_meta` (opsional): `source_document` (nomor manusia; kosong = `ref_id`), `source_doc_type`,
+        `source_doc_id`, `actor` ({id, name}), `reason`, `adaptasi`, `tanggal` (kosong = hari ini WIB),
+        `to_warehouse_id`/`to_bin_id`/`to_bin_code`. Kunci lain → `ValueError` sebelum roll lahir.
+    ADAPTASI P1a — `qty_places` = desimal panjang roll & qty mutasi (bawaan 2 = perilaku lama). Barang Masuk Manual
+    memakai 4, sama dengan konversi satuan `POST /inventory/initial-stock` (55 yd = 50,292 m, bukan 50,29 m).
 
     M2 (Makloon) — parameter opsional additive:
       - is_remnant: tandai roll sebagai barang sisa (byproduct) kembali ke KN.
@@ -2345,6 +2374,17 @@ async def create_inbound_roll(
       - `lot_source`/`lot_source_ref`/`parent_lot_ids` membentuk genealogi (mis.
         output makloon = anak dari lot bahan).
     """
+    meta = dict(movement_meta or {})
+    asing = sorted(set(meta) - _INBOUND_MOVEMENT_META)
+    if asing:
+        raise ValueError(f"movement_meta tidak dikenal: {', '.join(asing)}")
+    movement_type = movement_type or acquired_via
+    from services.movement_catalog import MOVEMENT_TYPES
+    # sama dengan penolakan record_movement (jenis terdaftar, tanda qty), tetapi SEBELUM roll lahir
+    if movement_type not in MOVEMENT_TYPES:
+        raise ValueError(f"Jenis mutasi '{movement_type}' belum terdaftar di services/movement_catalog.py")
+    if MOVEMENT_TYPES[movement_type]["arah"] == "keluar" or float(quantity) < 0:
+        raise ValueError(f"Roll baru tidak bisa lahir dengan mutasi keluar/qty negatif ('{movement_type}', {quantity})")
     prod = await db.products.find_one({"id": product_id}, {"_id": 0}) or {}
     lot = lot or await _lot_for_segment(product_id, warehouse_id)
     from services import lot_service as _lots
@@ -2377,8 +2417,9 @@ async def create_inbound_roll(
         "supplier_lot": supplier_lot, "dye_lot": dye_lot or lot,
         "batch": batch or (lot.replace("LOT", "BATCH") if lot else ""),
         "roll_no": roll_no or await next_roll_no(),
-        "length_initial": round(float(quantity), 2), "length_remaining": round(float(quantity), 2),
-        "unit": prod.get("base_unit") or unit or "meter", "grade": _norm_grade(prod.get("grade", grade)),
+        "length_initial": round(float(quantity), qty_places), "length_remaining": round(float(quantity), qty_places),
+        "unit": prod.get("base_unit") or unit or "meter",
+        "grade": _norm_grade(grade if grade_paksa else prod.get("grade", grade)),   # BSK grade_paksa
         # Fase A · PS-01/PS-02 — snapshot stage & jenis kain dari master produk
         **_domain_snapshot(prod),
         "status": status, "tracking_mode": "barcode", "earmarked_for": None,
@@ -2392,17 +2433,19 @@ async def create_inbound_roll(
         "created_by": created_by, "created_by_name": created_by,
     }
     await db.inventory_rolls.insert_one(dict(roll))
-    mov = {
-        "id": f"mov_{roll['id']}" if roll_id else new_id("mov"), "product_id": product_id, "warehouse_id": warehouse_id,
-        "owner_entity_id": owner_entity_id, "movement_type": acquired_via,
-        "quantity": round(float(quantity), 2), "unit": prod.get("base_unit") or unit or "meter",
-        "lot": _lot_doc["lot_number"], "lot_id": _lot_doc["id"],
-        "batch": batch, "roll_id": roll["id"],
- # FASE U — satu baris mutasi menunjuk SATU roll fisik.
- "qty_rolls": (1 if roll["id"] else None),
-        "source_document": ref_id, "timestamp": now_iso(),
-    }
-    await db.inventory_movements.update_one({"id": mov["id"]}, {"$setOnInsert": mov}, upsert=True)
+    # ADAPTASI P0 (B-7) — satu mutasi per roll lewat penulis baku; id tetap bila `roll_id` diberikan (retry idempoten).
+    # FASE U — satu baris mutasi menunjuk SATU roll fisik (`qty_rolls` = 1 diisi penulis baku).
+    from services.movement_service import record_movement
+    await record_movement(
+        movement_type=movement_type, quantity=round(float(quantity), qty_places),
+        unit=prod.get("base_unit") or unit or "meter", product_id=product_id, warehouse_id=warehouse_id,
+        owner_entity_id=owner_entity_id, roll_id=roll["id"], lot=_lot_doc["lot_number"], lot_id=_lot_doc["id"],
+        batch=batch, source_document=meta.get("source_document") or ref_id,
+        source_doc_type=meta.get("source_doc_type", ""), source_doc_id=meta.get("source_doc_id", ""),
+        actor=meta.get("actor"), reason=meta.get("reason", ""), adaptasi=bool(meta.get("adaptasi")),
+        tanggal=meta.get("tanggal"), to_warehouse_id=meta.get("to_warehouse_id", ""),
+        to_bin_id=meta.get("to_bin_id", ""), to_bin_code=meta.get("to_bin_code", ""),
+        movement_id=f"mov_{roll['id']}" if roll_id else "")
     await _lots.recompute(_lot_doc["id"])
     await rebuild_balance(product_id, warehouse_id, owner_entity_id)
     return roll
@@ -2528,12 +2571,21 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
 
 
 async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str, Any],
-                                 product_id: str = "") -> List[Dict[str, Any]]:
+                                 product_id: str = "", qty_places: int = 2,
+                                 rollback: bool = True) -> List[Dict[str, Any]]:
     """Reservasi EKSAK roll sesuai daftar [{roll_id, take_qty}] dgn reserved_ref generik.
     - take_qty >= length_remaining → reserve roll UTUH.
     - take_qty < length_remaining  → CUT: split roll, child sebesar take_qty di-reserve.
     Atomic per roll; rollback (lepas semua ref ini) bila ada yang gagal. Raise 409/400 jelas.
-    Mengembalikan daftar roll ter-reserve (dokumen child untuk cut)."""
+    Mengembalikan daftar roll ter-reserve (dokumen child untuk cut).
+
+    ADAPTASI P1b — `qty_places` = desimal panjang roll untuk pembulatan take/sisa/induk/anak (bawaan 2 = perilaku lama
+    semua pemanggil). Barang Keluar Manual memakai 4 (roll BMM disimpan 4 desimal, mis. 50,292 m): induk + anak = panjang
+    asal persis, tanpa susut pembulatan.
+
+    ADAPTASI P1b (tinjauan 1) — `rollback=False`: galat di tengah TIDAK melepas jejak yang sudah dibuat panggilan ini;
+    pemanggil yang memegang jejaknya sendiri (Barang Keluar Manual: potongan digabung kembali ke induk, bukan dilepas
+    sebagai roll tersendiri seperti `_rollback_reserved`) yang membereskannya. Bawaan `True` = perilaku lama."""
     reserved: List[Dict[str, Any]] = []
     segments = set()
     mine: List[Dict[str, Any]] = []   # FIX-3b (POT-05) — jejak yang DIBUAT panggilan ini (untuk rollback sempit)
@@ -2550,8 +2602,8 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no', rid)} bukan milik produk ini.")
             if roll.get("status") != "available":
                 raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no', rid)} sudah tidak tersedia.")
-            rlen = round(float(roll.get("length_remaining", 0) or 0), 2)
-            take = round(float(take_raw or 0), 2)
+            rlen = round(float(roll.get("length_remaining", 0) or 0), qty_places)
+            take = round(float(take_raw or 0), qty_places)
             has_rsv = float(roll.get("length_reserved") or 0) > 0
             if ref.get("type") == "sales_order" and (has_rsv or (0 < take < rlen - 0.01)):
                 # WM-02 — beli sebagian roll (atau roll yang sudah dipesan sebagian) = reservasi
@@ -2591,16 +2643,21 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 reserved.append(updated)
             else:
                 # CUT: kurangi parent + buat child reserved sebesar take (atomic pada parent)
+                # ADAPTASI P1b (tinjauan 1) — CAS pada panjang SEPERTI DIBACA: `$set` di bawah menulis sisa dari bacaan itu.
+                # Saringan `$gte: take` saja meloloskan dua potong serentak atas bacaan yang sama (50 m dipotong 20 dan 10):
+                # induk tertulis 40 atau 30 padahal dua anak lahir — kain bertambah. Bacaan basi → 409 "Coba lagi".
                 upd = await db.inventory_rolls.find_one_and_update(
-                    {"id": rid, "status": "available", "length_reserved": NO_LENGTH_RESERVED, "active_movement": None, "length_remaining": {"$gte": take}},
-                    {"$set": {"length_remaining": round(rlen - take, 2),
-                              "length_initial": round(float(roll.get("length_initial", rlen)) - take, 2),
+                    {"id": rid, "status": "available", "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
+                     "length_remaining": {"$gte": take, "$eq": roll.get("length_remaining")},
+                     "length_initial": roll.get("length_initial")},
+                    {"$set": {"length_remaining": round(rlen - take, qty_places),
+                              "length_initial": round(float(roll.get("length_initial", rlen)) - take, qty_places),
                               "updated_at": now_iso()}},
                     projection={"_id": 0}, return_document=ReturnDocument.AFTER,
                 )
                 if not upd:
                     raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no', rid)} keburu berubah. Coba lagi.")
-                child = _split_roll_for_ref(roll, take, ref)
+                child = _split_roll_for_ref(roll, take, ref, qty_places)
                 child = await insert_child_roll(child, roll)
                 mine.append({"kind": "whole", "roll_id": child["id"]})
                 reserved.append(child)
@@ -2608,7 +2665,8 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
     except HTTPException:
         # FIX-3b (POT-05) — rollback HANYA reservasi yang dibuat panggilan ini. Dulu `_release_rolls_by_ref_id`
         # melepas SEMUA roll & reservasi potong milik SO (termasuk yang dipertahankan Ganti Roll / alokasi lama).
-        await _rollback_reserved(mine, ref)
+        if rollback:
+            await _rollback_reserved(mine, ref)
         raise
     for p, w, o in segments:
         await rebuild_balance(p, w, o)

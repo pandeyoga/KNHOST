@@ -7,8 +7,10 @@ lewat `set_roll_grade()` supaya:
   * setiap perubahan menulis `grade_history[]` (before → after, sumber, alasan, aktor),
   * override manual hanya untuk pemegang izin `inventory.override_grade` (G2-C1; dulu nama peran manager/admin) dan
     WAJIB beralasan (D-23),
-  * jejak audit tercatat di koleksi `audit_logs`.
+  * jejak audit tercatat di koleksi `audit_logs`,
+  * KODE Task 7 (P-13) — roll yang produknya berkode-grade pindah ke varian grade barunya (`grade_variant_service`).
 """
+import asyncio
 from typing import Any, Dict, List, Optional
 
 import domain_registry as dr
@@ -65,14 +67,26 @@ def history_entry(grade_before: Optional[str], grade_after: str, source: str,
     return entry
 
 
+class GradeChanged(LookupError):
+    """`set_roll_grade(cas=…)`: roll sudah berubah (syarat tulis tidak cocok) — grade tidak disimpan."""
+
+
 async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: str = "",
                         actor: Optional[Dict[str, Any]] = None,
                         extra: Optional[Dict[str, Any]] = None,
-                        write_audit: bool = True) -> Dict[str, Any]:
+                        write_audit: bool = True, bs_tanpa_jurnal: bool = False,
+                        cas: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Ubah grade sebuah roll dengan jejak lengkap (PS-09).
 
     `source` WAJIB salah satu enum `grade_change_source`. Untuk
     `manager_override`: aktor wajib pemegang `inventory.override_grade` DAN `reason` wajib diisi (D-23).
+    ADAPTASI P4 (koreksi roll): `bs_tanpa_jurnal=True` (mode adaptasi PT aktif) — turun ke BS tetap menurunkan nilai
+    dengan aturan yang sama (`bs_nilai.turunkan_nilai`) tetapi tanpa jurnal (A-1). `cas` = syarat tulis tambahan (kunci
+    koreksi + grade yang dilihat); tidak cocok → `GradeChanged`, tanpa tulisan apa pun.
+    KODE Task 7 (P-13) — produk yang kodenya membawa grade (kode baru `…-002-B`, varian lama bersumbu grade): roll
+    PINDAH ke varian grade baru di tulisan yang sama (`grade_variant_service`; roll dicadangkan / varian nonaktif → 409
+    sebelum tulisan apa pun; roll menunggu QC kedatangan dipindah saat keputusan QC). Hasil `varian` = ringkasan pindah
+    (kode lama/baru, label perlu dicetak ulang, pesan) atau None.
     """
     if not dr.is_valid("grade_change_source", source):
         raise dr.DomainValidationError(
@@ -93,14 +107,24 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     if not roll:
         raise LookupError(f"Roll {roll_id} tidak ditemukan")
 
+    # KODE Task 7 (P-13) — produk yang kodenya membawa grade: grade baru = PINDAH ke varian grade itu, ditulis BERSAMA
+    # grade dalam satu tulisan ber-CAS (`grade_variant_service`); pindah sebelumnya yang terhenti diteruskan dulu.
+    from services import grade_variant_service as gvs
+    roll = await gvs.lanjutkan(roll)
     grade_before = roll.get("grade") or ""
-    entry = history_entry(grade_before, grade_after, source, reason, actor, extra)
+    pindah = await gvs.siapkan(roll, grade_after, actor=actor, reason=reason, source=source)
+    entry = history_entry(grade_before, grade_after, source, reason, actor, {**(extra or {}), **gvs.riwayat(pindah)})
+    sets = {"grade": grade_after, "grade_source": source, "grade_updated_at": entry["changed_at"], "updated_at": now_iso()}
+    flt: Dict[str, Any] = {"id": roll_id, **(cas or {})}
+    if pindah:
+        flt["$and"] = [gvs.syarat(pindah)]
+        sets.update(gvs.tulisan(pindah))
     updated = await db.inventory_rolls.find_one_and_update(
-        {"id": roll_id},
-        {"$set": {"grade": grade_after, "grade_source": source,
-                  "grade_updated_at": entry["changed_at"], "updated_at": now_iso()},
-         "$push": {"grade_history": entry}},
-        projection={"_id": 0}, return_document=True)
+        flt, {"$set": sets, "$push": {"grade_history": entry}}, projection={"_id": 0}, return_document=True)
+    if updated is None and cas:
+        raise GradeChanged(f"Roll {roll_id} berubah sebelum grade disimpan")
+    if updated is None and pindah:
+        raise gvs.galat_berubah(roll)
 
     if write_audit:
         from dependencies import audit
@@ -108,10 +132,34 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
                     "inventory_roll", roll_id,
                     {"grade_before": grade_before, "grade_after": grade_after,
                      "source": source, "reason": entry["reason"],
-                     "roll_no": roll.get("roll_no", ""), "product_id": roll.get("product_id", "")})
+                     "roll_no": roll.get("roll_no", ""), "product_id": roll.get("product_id", ""),
+                     **({"product_id_after": pindah["op"]["ke"], "sku_after": pindah["op"]["kode_baru"]}
+                        if pindah else {})})
+
+    varian = None
+    lanjut_galat: Optional[Exception] = None
+    if pindah:
+        try:   # langkah lanjutan idempoten (mutasi, saldo, lot, tag, label, audit) — terhenti → diteruskan saat diulang
+            varian = (await gvs.selesaikan(roll_id)   # None = sedang diselesaikan proses lain (sewa)
+                      or gvs.ringkas(pindah["op"], bool(roll.get("rfid_tag_id"))))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — dilaporkan SESUDAH kait BS (grade & varian sudah tersimpan)
+            lanjut_galat = exc
+        updated = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or updated
+
+    # BSK (spec §7.2, R15) — roll menjadi BS lewat pintu ini → nilai bukunya diturunkan (mode kait; sesudah grade
+    # tersimpan, tidak pernah menggagalkannya). Aturan sumber & roll yang dilewati: `services/bs_regrade.kait_grade`.
+    # Tetap dijalankan bila langkah lanjutan pindah varian terhenti: pengulangan melihat grade sudah BS dan tidak
+    # menurunkan nilai lagi.
+    from services import bs_regrade
+    await bs_regrade.kait_grade(roll_id, grade_before, grade_after, source=source, actor=actor,
+                                changed_at=entry["changed_at"], alasan=entry["reason"], tanpa_jurnal=bs_tanpa_jurnal)
+    if lanjut_galat is not None:
+        raise gvs.galat_lanjutan(lanjut_galat) from lanjut_galat
 
     return {"roll": safe_doc(updated), "grade_before": grade_before,
-            "grade_after": grade_after, "history_entry": entry}
+            "grade_after": grade_after, "history_entry": entry, "varian": varian}
 
 
 async def grade_history(roll_id: str) -> List[Dict[str, Any]]:

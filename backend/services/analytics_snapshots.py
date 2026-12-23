@@ -1,7 +1,7 @@
 """Tanya KN F5 — snapshot harian stok & piutang (23.55 WIB) → posisi `as_of` masa lalu di mesin analitik."""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
 from services import analytics_catalog as cat
@@ -30,19 +30,34 @@ async def snapshot_stock(day: str) -> int:
     return len(rows)
 
 
+async def baris_piutang(entity_id: str) -> List[Dict[str, Any]]:
+    """PLG-AKHIR (R-T14d, KP-6) — SATU pembantu baris piutang Tanya KN (`fact_ar_daily` dan `_src_ar` jalur langsung):
+    per (pelanggan, SALES, kelompok umur) dari piutang PER PESANAN (`ar_aging_service.piutang_per_pesanan`, `kelompok`:
+    pemuat, rumus, dan batas kolom `aging_report`) dibagi porsi atribusi pesanan (`atribusi_sales.bagi_porsi`, sama
+    dengan KPI). `sales_id` = pemilik angka pesanan (potret / rantai bertanggal), bukan pemegang toko kini; tanpa
+    atribusi → "" (Tanpa sales). Σ semua sales per (pelanggan, kelompok) = kolom umur pelanggan di `aging_report`."""
+    from core_utils import from_cents
+    from services.ar_aging_service import BUCKET_KEYS, piutang_per_pesanan
+    from services.atribusi_sales import bagi_porsi
+    sen: Dict[Tuple[str, str, str], int] = {}
+    for r in await piutang_per_pesanan(entity_id, kelompok=True):
+        atr = r.get("atribusi") or [("", 1.0)]
+        for b in BUCKET_KEYS:
+            for sid, bagian in bagi_porsi(int(r["kelompok"].get(b) or 0), atr).items():
+                kunci = (r["customer_id"], sid, b)
+                sen[kunci] = sen.get(kunci, 0) + bagian
+    return [{"entity_id": entity_id, "customer_id": cid, "sales_id": sid, "aging_bucket": b,
+             "ar_outstanding": from_cents(v), "ar_overdue": from_cents(v) if b != "current" else 0.0}
+            for (cid, sid, b), v in sen.items() if v]
+
+
 async def snapshot_ar(day: str) -> int:
-    from services.ar_aging_service import BUCKET_KEYS, aging_report
+    """Potret piutang harian per (PT, pelanggan, sales, kelompok umur) — `baris_piutang`. PLG-AKHIR: potret sebelum
+    perubahan ini (sales = pemegang toko kini, dari `aging_report`) TIDAK diisi ulang."""
     from services.entity_context_service import all_active_entity_ids
     rows = []
     for ent in await all_active_entity_ids():
-        rep = await aging_report(ent, None)
-        for r in rep.get("customers") or []:
-            for b in BUCKET_KEYS:
-                amt = float(r.get(b) or 0)
-                if amt:
-                    rows.append({"date": day, "entity_id": ent, "customer_id": r.get("customer_id") or "",
-                                 "sales_id": r.get("assigned_sales_id") or "", "aging_bucket": b,
-                                 "ar_outstanding": amt, "ar_overdue": amt if b != "current" else 0.0})
+        rows += [{"date": day, **r} for r in await baris_piutang(ent)]
     await db.fact_ar_daily.delete_many({"date": day})
     if rows:
         await db.fact_ar_daily.insert_many(rows)

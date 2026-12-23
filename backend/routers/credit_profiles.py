@@ -19,7 +19,7 @@ from dependencies import has_permission, require_any_permission, require_permiss
 from entity_scope import entity_ctx, guard_doc, resolve_list_scope, resolve_requested_entity
 from schemas_crm import CreditProfileCancel, CreditProfileDecision, CreditProfileRequestCreate
 from services import credit_profile_service as cps
-from services.customer_service import can_access_customer, can_view_credit
+from services.customer_service import UBAH, can_access_customer, can_view_credit
 from services.data_scope import own_scoped
 
 router = APIRouter(prefix="/api")
@@ -78,7 +78,7 @@ async def create_credit_profile_request(customer_id: str, payload: CreditProfile
     """Ajukan perubahan profil kredit (pelanggan, PT). Satu pengajuan terbuka per (pelanggan, PT) → 409."""
     actor = await require_permission(request, "credit_profile", "update", detail=PESAN_AJU)
     customer = await _pelanggan(customer_id)
-    if not await can_access_customer(actor, customer):
+    if not await can_access_customer(actor, customer, untuk=UBAH):   # R-T10a — PT lama hanya baca
         raise HTTPException(status_code=403, detail="Pelanggan ini di luar cakupan Anda.")
     eid = resolve_requested_entity(await entity_ctx(request), payload.entity_id)
     changes = payload.changes if isinstance(payload.changes, dict) else {}

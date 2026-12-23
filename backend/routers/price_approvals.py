@@ -246,6 +246,14 @@ async def create_price_approval(payload: PriceApprovalCreate, request: Request) 
     if req_price <= 0:
         raise HTTPException(status_code=400, detail="Harga khusus harus lebih dari 0")
     entity_id = await _resolve_entity(payload.entity_id, customer)
+    # Cek UI UAT v3 (S4) — lingkup "pesanan" tanpa SO tidak pernah bisa dipakai (SO lain menolaknya), jadi pengajuan
+    # sebelum SO ada = harga langganan. Harga untuk satu pesanan diajukan dari SO-nya.
+    lingkup = (payload.scope or pas.SCOPE_STANDING) if (payload.so_id or "").strip() else pas.SCOPE_STANDING
+    # PLG-T10 (KP-5) — penjaga pesanan; lanjutan HANYA bila lingkup akhir `order` atas pesanan hidup pelanggan itu di
+    # PT itu yang boleh dibuka pelaku (`customer_order_guard.pengajuan_lanjutan`). Lingkup lain → penjaga penuh.
+    from services.customer_order_guard import pengajuan_lanjutan, periksa_pelanggan_pesanan
+    await periksa_pelanggan_pesanan(customer, user, entity_id, pengganti_retur=await pengajuan_lanjutan(
+        payload.so_id, lingkup == pas.SCOPE_ORDER, customer["id"], entity_id, user))
     # §3-B keputusan pemilik: bukti (chat) WAJIB saat submit. `submit_now` tidak bisa
     # membawa lampiran (butuh id) → jalur sah: buat draft → unggah bukti → /submit.
     if payload.submit_now and EVIDENCE_REQUIRED:
@@ -263,9 +271,7 @@ async def create_price_approval(payload: PriceApprovalCreate, request: Request) 
         requested_price=req_price, requester=user,
         min_quantity=payload.min_quantity or 0, reason=payload.reason or "",
         valid_until=payload.valid_until or "", status=status,
-        # Cek UI UAT v3 (S4) — lingkup "pesanan" tanpa SO tidak pernah bisa dipakai (SO lain menolaknya), jadi
-        # pengajuan sebelum SO ada = harga langganan. Harga untuk satu pesanan diajukan dari SO-nya.
-        scope=(payload.scope or pas.SCOPE_STANDING) if (payload.so_id or "").strip() else pas.SCOPE_STANDING,
+        scope=lingkup,   # Cek UI UAT v3 (S4) — lihat `lingkup` di atas
         so_id=payload.so_id or "",
         override=bool(payload.override), source=pas.SOURCE_SALES,
         extra={"guard": {k: verdict.get(k) for k in

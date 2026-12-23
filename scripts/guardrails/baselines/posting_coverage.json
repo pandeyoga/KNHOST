@@ -300,7 +300,7 @@
    "alasan": "bahan sample"
   },
   {
-   "lokasi": "services/stock_count_roll_service.py:_finish_op",
+   "lokasi": "services/stock_count_roll_service.py:_journal_op",
    "fungsi_gl": "post_cycle_count_variance",
    "jumlah": 1,
    "pemilik": "belum ada",

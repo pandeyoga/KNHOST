@@ -19,12 +19,12 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class BenchRunner {
     public static final class Step {
         public final String id, title;
-        public String status = "INFO", detail = "";
+        public String status = "INFO", detail = "", note = "";
         public final JSONObject data = new JSONObject();
         public long ms;
         Step(String id, String title) { this.id = id; this.title = title; }
-        public JSONObject toJson() { return Json.obj("id", id, "title", title, "status", status, "detail", detail, "ms", ms, "data", data); }
-        public String line() { return mark(status) + " " + title + (detail.isEmpty() ? "" : " — " + detail); }
+        public JSONObject toJson() { return Json.obj("id", id, "title", title, "note", note, "status", status, "detail", detail, "ms", ms, "data", data); }
+        public String line() { return mark(status) + " " + title + (note.isEmpty() ? "" : " @ " + note) + (detail.isEmpty() ? "" : " — " + detail); }
         static String mark(String s) { return "PASS".equals(s) ? "✓" : "FAIL".equals(s) ? "✕" : "SKIP".equals(s) ? "–" : "i"; }
     }
 
@@ -35,7 +35,17 @@ public final class BenchRunner {
 
     public BenchRunner(C72HardwareAdapter hw, Profile p, WriteFlow.Sleeper sleeper) { this.hw = hw; this.p = p; this.sleeper = sleeper; }
 
+    /** Tag yang dirinci di baris hasil baca massal (sisanya diringkas "…dan N tag lain"; semuanya tetap di ekspor JSON). */
+    static final int MAX_TAGS_IN_LINE = 5;
+
     private Step timed(Step s, long t0) { s.ms = System.currentTimeMillis() - t0; return s; }
+
+    /** −65,2 dBm (minus tipografis, koma desimal) atau "tanpa RSSI". */
+    static String dbm(Double v) {
+        if (v == null) return "tanpa RSSI";
+        String s = String.format(Locale.ROOT, "%.1f", Math.abs(v)).replace('.', ',');
+        return (v < 0 ? "−" : "") + s + " dBm";
+    }
 
     public Step init() {
         Step s = new Step("init", "Init SDK RFIDWithUHFUART + profil");
@@ -125,7 +135,17 @@ public final class BenchRunner {
         Json.put(s.data, "tags", tags);
         Json.put(s.data, "locale", Locale.getDefault().toString());
         s.status = agg.unique() > 0 ? "PASS" : "FAIL";
-        s.detail = agg.unique() + " tag unik · " + agg.totalReads() + " bacaan · RSSI tak terbaca " + (agg.rssiMissing() + agg.rssiInvalid());
+        // Uji meja 9 Des: kekuatan sinyal per tag (terkuat dulu) + daya baca tampil langsung → kalibrasi jarak tanpa ekspor.
+        StringBuilder d = new StringBuilder(agg.unique() + " tag unik · " + agg.totalReads() + " bacaan · daya " + p.powerDbm + " dBm");
+        int shown = 0;
+        for (ReadAggregator.Tag t : agg.byStrength()) {
+            if (shown++ >= MAX_TAGS_IN_LINE) { d.append("\n   …dan ").append(agg.unique() - MAX_TAGS_IN_LINE).append(" tag lain"); break; }
+            d.append("\n   …").append(t.epc.length() > 4 ? t.epc.substring(t.epc.length() - 4) : t.epc)
+                    .append(' ').append(dbm(t.rssiMax)).append(" (").append(t.count).append("×)");
+        }
+        long noRssi = (long) agg.rssiMissing() + agg.rssiInvalid();
+        if (noRssi > 0) d.append("\n   RSSI tak terbaca ").append(noRssi);
+        s.detail = d.toString();
         return timed(s, t0);
     }
 
@@ -138,8 +158,9 @@ public final class BenchRunner {
         Json.put(s.data, "tid", r.length > 1 ? r[1] : null);
         Json.put(s.data, "rssi_raw", r.length > 2 ? r[2] : null);
         Json.put(s.data, "rssi_parsed", r.length > 2 ? Parse.rssi(r[2]) : null);
+        Json.put(s.data, "attempts", r.length > 3 ? r[3] : null);
         s.status = "PASS";
-        s.detail = Epc.display(r[0]);
+        s.detail = Epc.display(r[0]) + (r.length > 3 && r[3] != null ? " · percobaan " + r[3] : "");
         return s;
     }
 
@@ -194,11 +215,29 @@ public final class BenchRunner {
         return timed(s, t0);
     }
 
-    public Step locate(long ms) {
+    /** Catatan posisi/jarak operator (kalibrasi) → baris "… @ 2 m" dan kolom {@code note} di ekspor. */
+    public static Step noted(Step s, String note) { s.note = note == null ? "" : note.trim(); return s; }
+
+    /** EPC terkuat dari langkah baca massal terakhir (sasaran cari tag), atau null. */
+    public static String strongestEpc(List<Step> steps) {
+        for (int i = steps.size() - 1; i >= 0; i--) {
+            Step st = steps.get(i);
+            if (!"inventory".equals(st.id)) continue;
+            JSONArray tags = st.data.optJSONArray("tags");
+            if (tags != null && tags.length() > 0) return tags.optJSONObject(0).optString("epc", null);
+        }
+        return null;
+    }
+
+    public Step locate(long ms) { return locate(ms, null); }
+
+    /** {@code target} = EPC sasaran (mis. tag terkuat bacaan massal terakhir); null → baca tunggal tag terdekat. Uji alat
+     *  9 Des: di 4–6 m baca tunggal gagal sehingga cari tag selalu "tidak ada tag sasaran". */
+    public Step locate(long ms, String target) {
         Step s = new Step("locate", "Cari tag (nilai relatif 0–100)");
         if (!hw.ready()) { s.status = "SKIP"; s.detail = "SDK belum siap"; return s; }
-        String[] one = hw.readSingle();
-        if (one == null) { s.status = "SKIP"; s.detail = "tidak ada tag sasaran"; return s; }
+        String[] one = target != null && !target.isEmpty() ? new String[]{target} : hw.readSingle();
+        if (one == null) { s.status = "SKIP"; s.detail = "tidak ada tag sasaran — tekan Baca 5 detik dulu di dekat tag"; return s; }
         JSONArray vals = new JSONArray();
         long t0 = System.currentTimeMillis();
         boolean ok = hw.startLocate(one[0], (v, valid) -> { synchronized (vals) { if (vals.length() < 200) vals.put(Json.obj("v", v, "valid", valid)); } });
@@ -206,7 +245,17 @@ public final class BenchRunner {
         Json.put(s.data, "target", one[0]);
         Json.put(s.data, "values", vals);
         s.status = ok && vals.length() > 0 ? "PASS" : "FAIL";
-        s.detail = ok ? vals.length() + " nilai" : "startLocation ditolak SDK";
+        int max = -1; long sum = 0; int n = 0;
+        synchronized (vals) {
+            for (int i = 0; i < vals.length(); i++) {
+                JSONObject o = vals.optJSONObject(i);
+                if (o == null || !o.optBoolean("valid")) continue;
+                int v = o.optInt("v"); max = Math.max(max, v); sum += v; n++;
+            }
+        }
+        String tag = one[0].length() > 4 ? "…" + one[0].substring(one[0].length() - 4) : one[0];
+        s.detail = !ok ? "startLocation ditolak SDK"
+                : vals.length() + " nilai · tag " + tag + (n > 0 ? " · tertinggi " + max + " · rata-rata " + Math.round((double) sum / n) + " (0–100)" : "");
         return timed(s, t0);
     }
 

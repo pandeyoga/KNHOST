@@ -101,7 +101,37 @@ async def sumber_pelanggan(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any]
     dicap dari dokumen yang sama (rekening koran identik sebelum/sesudah isi jurnal lama)."""
     src = await _sumber_pelanggan_dokumen(je, cache, depth)
     pid = pihak_baris(je, "pelanggan")
-    return {**src, "customer_id": pid} if pid and pid != src["customer_id"] else src
+    out = {**src, "customer_id": pid} if pid and pid != src["customer_id"] else src
+    # PLG-T12 — pelanggan yang sudah digabung dibaca sebagai tujuan akhir gabungnya (jurnal tidak ditulis ulang).
+    akhir = await _alias(out["customer_id"], cache)
+    return {**out, "customer_id": akhir} if akhir != out["customer_id"] else out
+
+
+async def _alias(customer_id: str, cache: Dict[Tuple[str, str], Any]) -> str:
+    """`customer_merge_refs.alias_pelanggan` satu id, berbekal `cache` (diisi sekaligus oleh `siapkan_pelanggan`)."""
+    if not customer_id:
+        return customer_id
+    key = ("_alias_pelanggan", customer_id)
+    if key not in cache:
+        from services.customer_merge_refs import alias_pelanggan
+        cache[key] = (await alias_pelanggan([customer_id])).get(customer_id, customer_id)
+    return cache[key]
+
+
+async def _siapkan_alias(journals: List[Dict[str, Any]], cache: Dict[Tuple[str, str], Any]) -> None:
+    """Alias semua id pelanggan yang mungkin dibaca (pihak baris, dokumen sumber termuat, `ref.customer_id`) sekaligus."""
+    from services.customer_merge_refs import alias_pelanggan
+    ids = {str(ln.get("party_id")) for je in journals for ln in je.get("lines") or []
+           if ln.get("party_type") == "pelanggan" and ln.get("party_id")}
+    ids |= {str((je.get("ref") or {}).get("customer_id")) for je in journals if (je.get("ref") or {}).get("customer_id")}
+    ids |= {str(d.get("customer_id")) for k, d in list(cache.items())
+            if isinstance(k, tuple) and not str(k[0]).startswith("_") and isinstance(d, dict) and d.get("customer_id")}
+    ids = {i for i in ids if ("_alias_pelanggan", i) not in cache}
+    if not ids:
+        return
+    peta = await alias_pelanggan(ids)
+    for i in ids:
+        cache[("_alias_pelanggan", i)] = peta.get(i, i)
 
 
 async def _sumber_pelanggan_dokumen(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any],
@@ -233,6 +263,7 @@ async def siapkan_pelanggan(journals: List[Dict[str, Any]], cache: Dict[Tuple[st
     so = set(by.get("sales_orders") or ()) | {d.get("order_id") for (c, _), d in cache.items()
                                                if c in ("shipments", "credit_notes", "sales_returns") and d}
     await _muat("sales_orders", so, cache)
+    await _siapkan_alias(journals, cache)   # PLG-T12
 
 # ─── Pemasok (G5-A T3) ──────────────────────────────────────────────────────────────────────────────────────────────
 #: Jenis baris rekening koran pemasok.
@@ -518,6 +549,16 @@ KLASIFIKASI: Dict[str, str] = {
     "fixed_asset_transfer": "tanpa", "fixed_asset_transfer_settlement": "tanpa", "incentive_accrual": "tanpa",
     "incentive_accrual_adj": "tanpa", "incentive_sheet": "tanpa", "payroll_run": "tanpa", "pindah_saldo_kas": "tanpa",
     "bank_opening_balance": "tanpa", "bank_opening_adjustment": "tanpa", "tanpa sumber": "manual",
+    "bs_penurunan_mutu": "tanpa",   # BSK — turun mutu ke BS: Dr beban penurunan mutu / Cr persediaan, tanpa pihak
+    "bs_penghapusan": "tanpa",   # BSK — hapus BS bernilai: Dr beban penghapusan / Cr persediaan, tanpa pihak
+    # RQC — pendaratan nilai roll retur qc2 (Dr persediaan / Cr persediaan retur dalam perjalanan): tanpa akun pihak.
+    "return_transit_landing": "tanpa",
+    # RQC-T5 — roll retur qc2 hilang di perjalanan (Dr beban penghapusan / Cr persediaan retur dalam perjalanan).
+    "return_transit_loss": "tanpa",
+    # RQC-T6 — biaya kiriman retur ke Rancamalang (Dr beban ongkir / Cr kas-bank-hutang non-kontrol): tanpa akun pihak.
+    "return_manifest": "tanpa",
+    # RQC-T8 — koreksi panjang hasil QC retur qc2 (Dr/Cr beban penghapusan ↔ persediaan): tanpa akun pihak.
+    "return_qc_qty_adjust": "tanpa",
 }
 _AKHIRAN_PEMBALIK = ("_reversal", "_void")
 #: Jenis jurnal yang pihaknya dibaca dari rujukan jurnal itu sendiri (cadangan `ref.*` di pemeta), bukan dari tabel

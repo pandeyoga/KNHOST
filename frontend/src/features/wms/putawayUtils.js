@@ -25,6 +25,12 @@ export function draftReadiness(detail) {
 
 export const purposeLabel = (p) => (p === "inspection" ? "ke gedung inspeksi" : "ke gudang simpan");
 
+/** DS-T9 — kunci kelompok saran putaway (sama dengan kunci server `suggest`: PT|kategori|jenis kain|grade|satuan|artikel).
+ *  Pilihan "Gudang tujuan" disimpan per kunci, bukan per urutan: muat ulang seketika yang menggeser urutan kelompok tidak
+ *  memindahkan pilihan pengguna ke kelompok lain. */
+export const groupKey = (g) => [g?.owner_entity_id, g?.category, g?.fabric_type, g?.grade, g?.unit, g?.template_id]
+  .map((v) => v || "").join("|");
+
 /** Kode hasil baca handheld/gate dari teks bebas (spasi/koma/titik koma/baris baru). */
 export const parseCodes = (text) => String(text || "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
 

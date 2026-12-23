@@ -39,7 +39,8 @@ router = APIRouter(prefix="/api")
 
 
 def _err(exc: Exception, code: int = 400) -> HTTPException:
-    return HTTPException(status_code=getattr(exc, "http_status", code), detail=str(exc))
+    # KODE — galat berkode (mis. `IndukWajib` → {code: "INDUK_WAJIB", message}) membawa `detail` sendiri.
+    return HTTPException(status_code=getattr(exc, "http_status", code), detail=getattr(exc, "detail", None) or str(exc))
 
 
 async def _eligible_performer(user: Dict[str, Any], sample: Dict[str, Any]) -> str:
@@ -237,6 +238,7 @@ async def get_spec(spec_id: str, request: Request) -> Dict[str, Any]:
     ctx = await entity_ctx(request)
     doc = await _spec_guard(spec_id, ctx)
     doc["samples"] = await smp.list_samples({"spec_id": spec_id}, limit=50)
+    doc["kode_sku"] = await spec_svc.kode_sku_acc(doc)   # KODE (Task 3) — layar ACC: SKU otomatis / wajib / tanpa induk
     if doc.get("product_id"):
         from services.catalog_access import product_for, public_product
         doc["product"] = public_product(await product_for(actor, doc['product_id']), actor)

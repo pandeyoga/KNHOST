@@ -7,6 +7,9 @@ import requests
 import sys
 from typing import Optional
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests"))
+from _induk_uji import induk_uji, produk_dari_induk  # noqa: E402 — KODE: produk biasa lahir dari induk artikel
+
 BASE_URL = os.environ["REACT_APP_BACKEND_URL"]
 
 class M0ColorTester:
@@ -322,23 +325,34 @@ class M0ColorTester:
             self.log(f"  Sample: {sample.get('sku')} - color_code={sample.get('color_code')}, color_hex={sample.get('color_hex')}")
 
     def test_product_create_with_stage_and_color(self):
-        """POST /api/products accepts stage + color_code + color_name + color_hex"""
+        """POST /api/products accepts stage + color_code + color_name + color_hex
+
+        KODE (22 Des 2026) — produk biasa lahir dari INDUK ARTIKEL: tanpa `template_id` → 400 `INDUK_WAJIB`; di bawah
+        induk berkode baru SKU dibuat otomatis (tidak diketik). Induk greige membawa jenis kain/gramasi/lebar (wajib
+        untuk stage grey)."""
         payload = {
-            "sku": "TEST-M0-PROD-001",
             "name": "Test Product M0",
-            "category": "Kain",
             "stage": "grey",
+            "fabric_type": "woven",
+            "gramasi": 120,
+            "lebar": 1.5,
             "color_code": "KN-BLU-01",
             "color_name": "Biru Indigo",
             "color_hex": "#10406F",
             "price": 50000,
             "base_unit": "meter"
         }
-        res = requests.post(f"{BASE_URL}/api/products", 
-                           json=payload, 
-                           headers=self.headers(self.admin_token), timeout=10)
+        h = self.headers(self.admin_token)
+        res = requests.post(f"{BASE_URL}/api/products", json={**payload, "sku": "TEST-M0-PROD-001"}, headers=h,
+                            timeout=10)
+        assert res.status_code == 400 and (res.json().get("detail") or {}).get("code") == "INDUK_WAJIB", \
+            f"Expected 400 INDUK_WAJIB, got {res.status_code}: {res.text}"
+        tpl = induk_uji(requests, BASE_URL, nama="Test Product M0", headers=h, stage="grey", fabric_type="woven",
+                        gramasi=120, lebar=1.5)
+        res = produk_dari_induk(requests, BASE_URL, tpl, headers=h, **payload)
         assert res.status_code == 200, f"Expected 200, got {res.status_code}: {res.text}"
         data = res.json()
+        assert data.get("sku") == f"{tpl['sku_prefix']}-001", f"Expected kode otomatis, got {data.get('sku')}"
         assert data.get("stage") == "grey", f"Expected stage=grey, got {data.get('stage')}"
         assert data.get("color_code") == "KN-BLU-01", f"Expected color_code, got {data.get('color_code')}"
         assert data.get("color_hex") == "#10406F", f"Expected color_hex, got {data.get('color_hex')}"

@@ -1008,6 +1008,39 @@ async def resolve_delivery_note(doc, db):
 LAMPIRAN_BARIS = 30
 
 
+def _kolom_barang_sj() -> list:
+    """Kolom ringkasan per barang Surat Jalan (tanpa harga)."""
+    return [_col("no", "No", "num"), _col("nama", "Nama Kain"), _col("warna", "Warna"), _col("kode", "Kode Brg"),
+            _col_rolls(), _col("jumlah", "Jumlah", "num")]
+
+
+def _daftar_kemasan(rolls, number, keterangan: str):
+    """Baris roll + lampiran Daftar Kemasan per `LAMPIRAN_BARIS` — SATU pembangun untuk Surat Jalan per muatan
+    (`resolve_shipment`) dan Surat Jalan Barang Keluar Manual (`resolve_manual_issue`). `rolls` berbentuk
+    `shipment_load_service.roll_rows` (roll_no, sku, product_name, color, lot, grade, length, unit, weight_kg); kolom
+    Grade / Berat hanya bila datanya ada. `keterangan` = ekor subjudul tiap lembar ("SO · Pengiriman ke-n" / tujuan).
+    → (baris, jumlah lembar, lampiran)."""
+    has_grade = any(r["grade"] for r in rolls)
+    has_kg = any(r["weight_kg"] for r in rolls)
+    cols = ([_col("no", "No", "num"), _col("roll", "No. Roll", "ctr"), _col("kode", "Kode Brg"), _col("nama", "Nama Kain"),
+             _col("warna", "Warna"), _col("lot", "Lot", "ctr")]
+            + ([_col("grade", "Grade", "ctr")] if has_grade else [])
+            + [_col("panjang", "Panjang", "num")] + ([_col("kg", "Berat (kg)", "num")] if has_kg else []))
+    rows = [{"no": i, "roll": r["roll_no"], "kode": r["sku"] or "-", "nama": r["product_name"],
+             "warna": r["color"] or "-", "lot": r["lot"] or "-", "grade": r["grade"] or "-",
+             "panjang": f"{fmt_num(r['length'])} {r['unit']}".strip(),
+             "kg": fmt_num(r["weight_kg"]) if r["weight_kg"] else "-"} for i, r in enumerate(rolls, 1)]
+    pages = max(1, -(-len(rows) // LAMPIRAN_BARIS)) if rows else 0
+    appendix = []
+    for p in range(pages):
+        part = rows[p * LAMPIRAN_BARIS:(p + 1) * LAMPIRAN_BARIS]
+        appendix.append({
+            "title": f"Lampiran {p + 1}/{pages} · Daftar Kemasan {number}",
+            "subtitle": f"Roll {part[0]['no']}–{part[-1]['no']} dari {len(rows)} · {keterangan}",
+            "columns": cols, "items": part})
+    return rows, pages, appendix
+
+
 def _carrier_text(lg) -> str:
     if not lg:
         return "-"
@@ -1032,24 +1065,7 @@ async def resolve_shipment(doc, db):
               "rolls": _rolls_cell(p["rolls"]), "jumlah": f"{fmt_num(p['qty'])} {p['unit']}".strip()}
              for i, p in enumerate(load["products"], 1)]
     number = load["shipment_no"] or head["id"]
-    has_grade = any(r["grade"] for r in rolls)
-    has_kg = any(r["weight_kg"] for r in rolls)
-    cols = ([_col("no", "No", "num"), _col("roll", "No. Roll", "ctr"), _col("kode", "Kode Brg"), _col("nama", "Nama Kain"),
-             _col("warna", "Warna"), _col("lot", "Lot", "ctr")]
-            + ([_col("grade", "Grade", "ctr")] if has_grade else [])
-            + [_col("panjang", "Panjang", "num")] + ([_col("kg", "Berat (kg)", "num")] if has_kg else []))
-    rows = [{"no": i, "roll": r["roll_no"], "kode": r["sku"] or "-", "nama": r["product_name"],
-             "warna": r["color"] or "-", "lot": r["lot"] or "-", "grade": r["grade"] or "-",
-             "panjang": f"{fmt_num(r['length'])} {r['unit']}".strip(),
-             "kg": fmt_num(r["weight_kg"]) if r["weight_kg"] else "-"} for i, r in enumerate(rolls, 1)]
-    pages = max(1, -(-len(rows) // LAMPIRAN_BARIS)) if rows else 0
-    appendix = []
-    for p in range(pages):
-        part = rows[p * LAMPIRAN_BARIS:(p + 1) * LAMPIRAN_BARIS]
-        appendix.append({
-            "title": f"Lampiran {p + 1}/{pages} · Daftar Kemasan {number}",
-            "subtitle": (f"Roll {part[0]['no']}–{part[-1]['no']} dari {len(rows)} · {so_no} · Pengiriman ke-{seq}"),
-            "columns": cols, "items": part})
+    rows, pages, appendix = _daftar_kemasan(rolls, number, f"{so_no} · Pengiriman ke-{seq}")
     rname, rphone = _ship_recipient(so.get("shipping_address"))
     return {
         "title": "Surat Jalan", "number": number,
@@ -1066,8 +1082,7 @@ async def resolve_shipment(doc, db):
                  {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages
                                                  else "-")},
                  {"label": "Dicetak", "value": fmt_now(seconds=True)}],
-        "columns": [_col("no", "No", "num"), _col("nama", "Nama Kain"), _col("warna", "Warna"), _col("kode", "Kode Brg"),
-                    _col_rolls(), _col("jumlah", "Jumlah", "num")],
+        "columns": _kolom_barang_sj(),
         "items": items,
         "totals": [{"label": "Total Roll", "value": _sum_rolls([p["rolls"] for p in load["products"]])},
                    {"label": "Total Kuantitas", "value": load["qty_text"], "strong": True}],
@@ -1076,6 +1091,87 @@ async def resolve_shipment(doc, db):
                        {"label": "Pengemudi / Ekspedisi", "role": "Sopir",
                         "name": ((lg or {}).get("driver_name") or (lg or {}).get("courier_name") or "")},
                        {"label": "Diterima Oleh", "role": "Pelanggan", "name": ""}],
+        "appendix": appendix,
+        "_amount": 0,
+    }
+
+
+# ── ADAPTASI P1b — Surat Jalan Barang Keluar Manual (BKL, K-75): dicetak dengan TEMPLAT Surat Jalan (`shipment`; registri
+# `template_of`) dan tata letak yang SAMA dengan Surat Jalan per muatan (ringkasan per barang, lampiran Daftar Kemasan
+# `_daftar_kemasan`, ketentuan SJ, tiga tanda tangan), tanpa harga. Isi = roll yang benar-benar keluar (`issued`); hanya
+# dokumen `posted` yang dicetak (`_manual_issue_printable`). Label baris info "Gudang Asal" & "Kendaraan / Pengangkut"
+# sama dengan SJ penjualan supaya token naskah templat Surat Jalan (`{{gudang_asal}}`, `{{ekspedisi}}`) ikut terisi.
+#: Satu aturan "BKL boleh dicetak": kait per dokumen (`printable`) dan saringan kueri daftar (`printable_query`).
+_MANUAL_ISSUE_DICETAK = "posted"
+
+
+def _manual_issue_printable(doc) -> str:
+    return "" if (doc or {}).get("status") == _MANUAL_ISSUE_DICETAK else (
+        "Surat jalan Barang Keluar Manual baru bisa dicetak sesudah dokumennya diposting.")
+
+
+async def resolve_manual_issue(doc, db):
+    alasan = _manual_issue_printable(doc)
+    if alasan:
+        raise ValueError(alasan)
+    src = doc.get("issued") or []
+    ids = [x.get("roll_id") for x in src if x.get("roll_id")]
+    master = {r["id"]: r for r in await db.inventory_rolls.find({"id": {"$in": ids}}, {
+        "_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "dye_lot": 1, "grade": 1, "unit": 1,
+        "weight_kg": 1}).to_list(len(ids) + 1)} if ids else {}
+    pids = sorted({r.get("product_id") for r in master.values() if r.get("product_id")})
+    prods = {p["id"]: p for p in await db.products.find({"id": {"$in": pids}}, {
+        "_id": 0, "id": 1, "name": 1, "sku": 1, "color": 1}).to_list(len(pids) + 1)} if pids else {}
+    rolls, per_prod = [], {}
+    for x in src:
+        m = master.get(x.get("roll_id")) or {}
+        p = prods.get(m.get("product_id")) or {}
+        kg = m.get("weight_kg")
+        r = {"roll_no": x.get("roll_no") or m.get("roll_no") or "-", "sku": p.get("sku") or "",
+             "product_name": p.get("name") or "-", "color": p.get("color") or "",
+             "lot": m.get("dye_lot") or m.get("lot") or "", "grade": m.get("grade") or "",
+             "weight_kg": float(kg) if isinstance(kg, (int, float)) and kg else None,
+             "length": float(x.get("qty") or 0), "unit": x.get("unit") or m.get("unit") or ""}
+        rolls.append(r)
+        g = per_prod.setdefault(m.get("product_id") or "-", {"product_name": r["product_name"] or "-", "sku": r["sku"],
+                                                             "color": r["color"], "qty": 0.0, "rolls": 0,
+                                                             "unit": r["unit"]})
+        g["qty"] += r["length"]
+        g["rolls"] += 1
+    items = [{"no": i, "nama": g["product_name"], "warna": g["color"] or "-", "kode": g["sku"] or "-",
+              "rolls": _rolls_cell(g["rolls"]), "jumlah": f"{fmt_num(g['qty'])} {g['unit']}".strip()}
+             for i, g in enumerate(per_prod.values(), 1)]
+    number = doc.get("number") or doc.get("id")
+    rows, pages, appendix = _daftar_kemasan(rolls, number, doc.get("tujuan_label") or "-")
+    wh = await db.warehouses.find_one({"id": doc.get("warehouse_id")}, {"_id": 0, "name": 1}) or {}
+    cust = await db.customers.find_one({"id": doc.get("customer_id")}, {"_id": 0, "name": 1, "address": 1, "phone": 1,
+                                                                       "shipping_address": 1}) \
+        if doc.get("customer_id") else None
+    angkut = " · ".join(x for x in (doc.get("vehicle"), doc.get("driver")) if x) or "-"
+    return {
+        "title": "Surat Jalan", "number": number,
+        "date": fmt_date(doc.get("date") or doc.get("posted_at") or doc.get("created_at")),
+        "status": None,   # sama dengan SJ penjualan: isi yang ditandatangani tidak berubah karena status
+        "party_to": {"title": "Kepada Yth", "name": doc.get("recipient_name") or (cust or {}).get("name") or "-",
+                     "address": fmt_address((cust or {}).get("shipping_address") or (cust or {}).get("address")),
+                     "phone": (cust or {}).get("phone", "")},
+        "meta": [{"label": "Dokumen", "value": f"Barang Keluar Manual {number}"},
+                 {"label": "Tujuan", "value": doc.get("tujuan_label") or doc.get("tujuan") or "-"},
+                 {"label": "Gudang Asal", "value": wh.get("name") or "-"},
+                 {"label": "Kendaraan / Pengangkut", "value": angkut},
+                 {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages else "-")},
+                 {"label": "Keterangan", "value": doc.get("note") or "-"},
+                 {"label": "Dicetak", "value": fmt_now(seconds=True)}],
+        "columns": _kolom_barang_sj(),
+        "items": items,
+        "totals": [{"label": "Total Roll", "value": _sum_rolls([g["rolls"] for g in per_prod.values()])},
+                   {"label": "Total Kuantitas", "value": " · ".join(
+                       f"{fmt_num(sum(g['qty'] for g in per_prod.values() if g['unit'] == u))} {u}".strip()
+                       for u in dict.fromkeys(g["unit"] for g in per_prod.values())) or "-", "strong": True}],
+        "notes": _KETENTUAN_SJ,
+        "signatures": [{"label": "Dikirim Oleh", "role": "Gudang", "name": (doc.get("posted_by") or {}).get("name") or ""},
+                       {"label": "Pengemudi / Ekspedisi", "role": "Sopir", "name": doc.get("driver") or ""},
+                       {"label": "Diterima Oleh", "role": "Penerima", "name": ""}],
         "appendix": appendix,
         "_amount": 0,
     }
@@ -1848,10 +1944,40 @@ async def resolve_payment_plan(doc, db):
     }
 
 
+# ─── KODE (R-10, P-4) — dokumen untuk PELANGGAN: kode produk format baru tersamar ──────────────────────────────────────
+#: Segmen kode yang disamarkan di dokumen pelanggan = tampilan sales (asal •, pemasok •••, grade selalu -••), SIAPA PUN
+#: pencetaknya (admin sales pun mencetak versi pelanggan). Pemasok bukan untuk sales/pelanggan.
+KODE_TERSEMBUNYI_PELANGGAN = frozenset({"origin", "supplier", "grade"})
+#: Jenis dokumen yang diserahkan ke pelanggan/penerima luar: penawaran, SO, faktur komersial & pajak, surat jalan (+ lampiran
+#: daftar kemasan) termasuk SJ Barang Keluar Manual, rekap pengiriman, retur & nota kredit/denda, kwitansi, rencana bayar,
+#: pesanan khusus. Dokumen internal & ke pemasok (PO, GRN, bukti terima PO, transfer, picking, put-away, opname, SPK
+#: makloon, label roll) TIDAK di sini → mencetak kode lengkap.
+DOKUMEN_PELANGGAN = frozenset({"quotation", "sales_order", "invoice", "tax_invoice", "shipment", "manual_issue",
+                               "delivery_note", "sales_return", "credit_note", "penalty", "ar_receipt", "payment_plan",
+                               "special_order"})
+
+
+def samarkan_kode_pelanggan(obj):
+    """Samarkan SEMUA kode produk format baru di isi cetak (kolom SKU/Kode Brg, lampiran, catatan) dengan
+    `KODE_TERSEMBUNYI_PELANGGAN` — penyusun yang sama dengan `kode_produk_service.samarkan_kode`, dipakai pada teks supaya
+    kode di dalam kalimat ikut tersamar. Kode format lama TIDAK diubah (perilaku sekarang: disamarkan menurut peran
+    pencetak saja, `pdf_service.render_document`)."""
+    from services import kode_produk_service as kps
+    if isinstance(obj, str):
+        return kps.samarkan_teks(obj, KODE_TERSEMBUNYI_PELANGGAN) if "-" in obj else obj
+    if isinstance(obj, dict):
+        return {k: samarkan_kode_pelanggan(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [samarkan_kode_pelanggan(v) for v in obj]
+    return obj
+
+
 # ─── SSOT Registry ───────────────────────────────────────────────────────────
-def _tok(label: str, meta: str) -> dict:
-    """Token naskah milik satu jenis (G3-D): nilai = baris info (`meta`) berlabel `meta` pada dokumen yang tercetak. Tanpa uang."""
-    return {"label": label, "meta": meta}
+def _tok(label: str, meta: str, doc: str = "") -> dict:
+    """Token naskah milik satu jenis (G3-D): nilai = baris info (`meta`) berlabel `meta` pada dokumen yang tercetak. Tanpa uang.
+    ADAPTASI P1b — `doc` (opsional) = jalur field dokumen tercetak (mis. `number`, `party_to.name`) sebagai sumber nilai
+    pengganti baris info: dipakai jenis peminjam templat untuk token jenis pemilik templat yang tidak punya baris infonya."""
+    return {"label": label, "meta": meta, **({"doc": doc} if doc else {})}
 
 
 DOC_REGISTRY = {
@@ -1888,6 +2014,18 @@ DOC_REGISTRY = {
                                    "gudang_asal": _tok("Gudang asal", "Gudang Asal"),
                                    "ekspedisi": _tok("Kendaraan / ekspedisi pengangkut", "Kendaraan / Pengangkut")}},
     # G1-E (SJ-2) — manifest satu kendaraan (nomor LG, semua SJ + roll), ditandatangani gudang & sopir.
+    # ADAPTASI P1b — surat jalan + daftar kemasan Barang Keluar Manual (BKL). K-75 "bukan templat baru": `template_of` =
+    # naskah/kop/tanda tangan dibaca dari templat Surat Jalan (`pdf_service.template_type`; tidak tampil & tidak bisa
+    # disimpan sendiri di Desainer PDF); tanda tangan elektronik seperti SJ; `printable` = hanya dokumen `posted`. Izin
+    # lihat = `inventory.view` (pintu rincian BKL).
+    "manual_issue":    {"label": "Surat Jalan Barang Keluar Manual", "collection": "manual_issues", "module": "inventory",
+                        "esignable": True, "resolver": resolve_manual_issue, "template_of": "shipment",
+                        "printable": _manual_issue_printable, "printable_query": {"status": _MANUAL_ISSUE_DICETAK},
+                        # token khusus SJ penjualan di naskah templat Surat Jalan → nilai BKL (tanpa pesanan/pengiriman ke-n)
+                        "tokens": {"no_pesanan": _tok("Nomor Barang Keluar Manual (di SJ penjualan: nomor pesanan)",
+                                                      "Dokumen", doc="number"),
+                                   "pengiriman_ke": _tok("Penerima barang (di SJ penjualan: pengiriman ke-n)",
+                                                         "Kepada Yth", doc="party_to.name")}},
     "delivery_manifest": {"label": "Manifest Kendaraan", "collection": "logistics_deliveries", "module": "logistics", "esignable": True, "resolver": resolve_delivery_manifest,
                           "tokens": {"ekspedisi": _tok("Ekspedisi (mode ekspedisi)", "Ekspedisi"),
                                      "kendaraan": _tok("Plat kendaraan (mode armada sendiri)", "Kendaraan"),

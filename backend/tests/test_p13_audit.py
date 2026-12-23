@@ -166,41 +166,53 @@ class TestSettingsAudit:
 class TestCustomerAudit:
     cust_id = None
     original_credit_limit = None
+    original_tags = None
 
     def test_pick_customer(self, admin):
-        # pakai pelanggan existing milik ent_ksc
+        # pakai pelanggan existing milik ent_ksc (bukan yang sudah digabung — PATCH-nya 409)
         s = admin["session"]
         r = s.get(f"{BASE_URL}/api/customers?entity_id={ENT}")
         assert r.status_code == 200
         rows = r.json()
-        rows = rows if isinstance(rows, list) else rows.get("items", [])
+        rows = [c for c in (rows if isinstance(rows, list) else rows.get("items", [])) if c.get("status") != "merged"]
         assert rows, "tidak ada pelanggan di ent_ksc"
         TestCustomerAudit.cust_id = rows[0]["id"]
         TestCustomerAudit.original_credit_limit = rows[0].get("credit_limit", 0)
+        TestCustomerAudit.original_tags = list(rows[0].get("tags") or [])
 
-    def test_patch_customer_credit_limit(self, admin):
+    def test_patch_customer_credit_limit_ditolak(self, admin):
+        # PLG-T4 (SENGAJA diubah) — PATCH bertipe: plafon lewat pengajuan perubahan kredit (CR-T1), `credit_limit` di PATCH
+        # kini 400 FIELD_USANG (dulu diabaikan diam-diam) dan tidak menulis apa pun.
         s = admin["session"]
         cid = TestCustomerAudit.cust_id
         orig = TestCustomerAudit.original_credit_limit or 0
-        new_val = float(orig) + 12345.0
+        r = s.patch(f"{BASE_URL}/api/customers/{cid}", json={"data": {"credit_limit": float(orig) + 12345.0}})
+        assert r.status_code == 400, r.text
+        assert r.json()["detail"] == {"code": "FIELD_USANG", "message": "Isian credit_limit tidak dipakai lagi."}
+        assert float(_mongo.customers.find_one({"id": cid}).get("credit_limit") or 0) == float(orig)
+
+    def test_patch_customer_audit(self, admin):
+        s = admin["session"]
+        cid = TestCustomerAudit.cust_id
+        orig = TestCustomerAudit.original_tags
+        baru = [*orig, "TEST_p13"]
         t0 = time.time()
-        r = s.patch(f"{BASE_URL}/api/customers/{cid}",
-                    json={"data": {"credit_limit": new_val}})
+        r = s.patch(f"{BASE_URL}/api/customers/{cid}", json={"data": {"tags": baru}})
         assert r.status_code == 200, r.text
         row = _latest_audit("customer_updated", cid, t0)
         _assert_audit_shape(row, admin["user_id"], "customer_updated")
         before = row.get("before") or {}
         after = row.get("after") or {}
         # after HANYA field yang diubah (plus updated_at). Field dokumen lain tidak muncul.
-        assert set(after.keys()) <= {"credit_limit", "updated_at"}, f"after terlalu lebar: {list(after.keys())}"
-        assert float(after.get("credit_limit") or 0) == new_val
-        assert float(before.get("credit_limit") or 0) == float(orig)
+        assert set(after.keys()) <= {"tags", "updated_at"}, f"after terlalu lebar: {list(after.keys())}"
+        assert after.get("tags") == baru
+        assert (before.get("tags") or []) == orig
 
     def test_restore_customer(self, admin):
         s = admin["session"]
         cid = TestCustomerAudit.cust_id
-        s.patch(f"{BASE_URL}/api/customers/{cid}",
-                json={"data": {"credit_limit": TestCustomerAudit.original_credit_limit or 0}})
+        r = s.patch(f"{BASE_URL}/api/customers/{cid}", json={"data": {"tags": TestCustomerAudit.original_tags or []}})
+        assert r.status_code == 200, r.text
 
 
 # ── HR employee PATCH base_salary ───────────────────────────────────────────

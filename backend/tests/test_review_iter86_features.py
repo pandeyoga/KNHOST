@@ -11,6 +11,7 @@ Covers:
 """
 from __future__ import annotations
 
+import re
 import asyncio
 import io
 import os
@@ -168,6 +169,12 @@ class TestMakloonStagedReceipt:
 CSV_HEADER = "name,sales_email,sales_name,code,city,phone,address,npwp\n"
 
 
+def _hp_unik() -> str:
+    """PLG-T5: HP sah (pola 62[2-9]…) dan unik per jalan, supaya tidak kena peringatan kembar dengan sisa data dev."""
+    import random
+    return "0815" + "".join(random.choice("0123456789") for _ in range(8))
+
+
 class TestCustomerImportExport:
     _created_names: list = []
 
@@ -178,7 +185,11 @@ class TestCustomerImportExport:
         env = dotenv_values("/app/backend/.env")
         d = MongoClient(env["MONGO_URL"])[env["DB_NAME"]]
         if cls._created_names:
-            d.customers.delete_many({"name": {"$in": cls._created_names}})
+            # PLG-T5: pintu tulis merapikan nama ("TEST_ImportOK_x" -> "Test_importok_x") — cari tanpa melihat huruf besar.
+            ids = [c["id"] for n in cls._created_names
+                   for c in d.customers.find({"name": {"$regex": f"^{re.escape(n)}$", "$options": "i"}}, {"id": 1})]
+            d.customer_owner_history.delete_many({"customer_id": {"$in": ids}})   # PLG-T5: impor membuka baris riwayat
+            d.customers.delete_many({"id": {"$in": ids}})
 
     def _post_import(self, tok: str, csv_body: str, dry_run: bool = True):
         files = {"file": ("cust.csv", csv_body.encode("utf-8"), "text/csv")}
@@ -223,14 +234,14 @@ class TestCustomerImportExport:
     def test_valid_row_creates_customer_with_sales_and_code(self, tokens, db):
         name = f"TEST_ImportOK_{uuid.uuid4().hex[:6]}"
         TestCustomerImportExport._created_names.append(name)
-        csv_body = CSV_HEADER + f"{name},sales@kainnusantara.id,,,Jakarta,08111,Jl Test 1,\n"
+        csv_body = CSV_HEADER + f"{name},sales@kainnusantara.id,,,Jakarta,{_hp_unik()},Jl Test 1,\n"
         r = self._post_import(tokens["admin"], csv_body, dry_run=False)
         assert r.status_code == 200, r.text[:200]
         body = r.json()
         assert body["created"] == 1, body
         assert body["errors"] == [], body
         # verify in DB
-        cust = db.customers.find_one({"name": name}, {"_id": 0})
+        cust = db.customers.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}}, {"_id": 0})
         assert cust is not None
         assert cust["entity_id"] == ENT
         assert cust.get("assigned_sales_id"), cust
@@ -241,7 +252,7 @@ class TestCustomerImportExport:
         # sales role must have customer.import permission — check first
         me = requests.get(f"{API}/auth/me", headers=_hdr(tokens["sales"]), timeout=10)
         name = f"TEST_SalesSelf_{uuid.uuid4().hex[:6]}"
-        csv_body = CSV_HEADER + f"{name},,,,Jakarta,08111,Jl Test 2,\n"
+        csv_body = CSV_HEADER + f"{name},,,,Jakarta,{_hp_unik()},Jl Test 2,\n"
         r = self._post_import(tokens["sales"], csv_body, dry_run=False)
         if r.status_code == 403:
             pytest.skip("sales role lacks customer.import perm — behavior tested via admin cases")
@@ -249,7 +260,7 @@ class TestCustomerImportExport:
         assert r.status_code == 200, r.text[:200]
         body = r.json()
         assert body["created"] == 1, body
-        cust = db.customers.find_one({"name": name}, {"_id": 0})
+        cust = db.customers.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}}, {"_id": 0})
         assert cust is not None
         sales_user = db.users.find_one({"email": "sales@kainnusantara.id"}, {"_id": 0, "id": 1})
         assert sales_user, "sales user not found"

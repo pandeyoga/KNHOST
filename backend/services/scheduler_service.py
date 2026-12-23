@@ -39,6 +39,7 @@ from services import rnd_sla_service as rndsla          # PS-18 — eskalasi SLA
 from services import approval_reminder as aprem          # 2026-08-15 — pengingat antrean persetujuan
 from services import turn_notification_service as _turn  # 2026-09 — giliran Anda
 from services import inventory_drift_watch as invdrift   # 2026-06 — pemantau drift persediaan
+from services import customer_dormancy_job as _dormjob   # PLB-T5 — toko tanpa belanja
 from services import saga_lock_watch as sagawatch         # 2026-09 — kunci saga menggantung (T-01 Opsi B)
 from services import printer_stuck_watch as prstuck       # Sesi 15 — label tertahan tanpa printer online
 from services import rfid_v2_health as rfidhealth         # PREP-D1 — kesehatan reader gate U300 V2 (AUD-MW-17)
@@ -122,6 +123,13 @@ async def _tax_draft_backfill_job():
     from services import tax_invoice_service as _tis   # TX-T2 — pemulih draf faktur pajak (impor malas)
     return await _tis.job_tax_draft_backfill()
 
+
+async def _grade_varian_sweep_job():
+    """KODE perbaikan M-3 — penanda pindah varian grade yang macet (proses mati) diselesaikan (impor tunda: layanan grade
+    memuat layanan stok, lot & katalog)."""
+    from services.grade_variant_service import sapu_ganti_varian_macet
+    return await sapu_ganti_varian_macet()
+
 _owns_lock = False
 
 
@@ -202,6 +210,9 @@ JOBS: List[Dict[str, Any]] = [
      "description": "Ingatkan piutang tepat pada hari yang diatur (bawaan H-3, H-1, hari-H, dan H+1; melengkapi 'Piutang Jatuh Tempo' yang memindai umur piutang lama). Penyaringan ganda harian mencegah pesan dobel.",
      "kind": "daily", "hour": 7, "minute": 55, "fn": ops.job_ar_due_soon,
      "link": "ar-aging"},
+    {"id": "customer_dormancy_scan", "label": "Toko tanpa belanja",   # PLB-T5
+     "description": "Hitung toko yang melewati batas hari tanpa belanja dan jalankan tindakan sesuai pengaturan PT",
+     "kind": "daily", "hour": 6, "minute": 30, "fn": _dormjob.job_customer_dormancy_scan, "link": "sales-admin-desk"},
     # ── FASE G-2 ──────────────────────────────────────────────────────────
     {"id": "penalty_accrual", "label": "Hitung Denda Keterlambatan",
      "description": "Pindai seluruh jadwal tagihan dan rencana pembayaran aktif; tagihan yang melewati jatuh tempo + masa tenggang dibuatkan USULAN nota denda (draft, tanpa jurnal) menurut aturan PT, pelanggan, atau rencana, agar masih bisa dinegosiasikan. Pelanggan bebas denda dilewati. Idempotent: satu nota per baris per bulan.",
@@ -308,6 +319,13 @@ JOBS: List[Dict[str, Any]] = [
                     "Job ini TIDAK melepas kunci. Idempotent: satu notifikasi per hari per kunci.",
      "kind": "interval", "interval_minutes": 10, "fn": sagawatch.job_saga_lock_watch,
      "link": "settings-config"},
+    # ── KODE perbaikan M-3 (22 Des) — pindah varian grade yang terhenti di tengah ──────────────────────────────
+    {"id": "grade_varian_sweep", "label": "Selesaikan Ganti Grade yang Terhenti",
+     "description": "Ganti grade roll memindah roll ke varian grade-nya dalam dua langkah; bila proses terhenti sesudah "
+                    "langkah pertama (server mati / galat), roll membawa penanda dan saldo, mutasi, tag RFID & tanda label "
+                    "belum diperbarui sampai roll itu dibuka lagi. Job ini meneruskan penanda yang lebih tua dari 2 menit "
+                    "(sekali jalan, tanpa mencatat dua kali). Job ini TIDAK mengubah grade atau memindah roll lain.",
+     "kind": "interval", "interval_minutes": 10, "fn": _grade_varian_sweep_job, "link": "operations"},
     # ── Sesi 15 — label tertahan ─────────────────────────────────────────
     {"id": "printer_stuck_watch", "label": "Label Tertahan di Printer",
      "description": "Antrean label (QR/RFID) yang menunggu melewati batas menit yang diatur (bawaan 30) di gudang tanpa printer "  # KP-T7

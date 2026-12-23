@@ -20,6 +20,9 @@ import FulfillmentDecisionDialog from "../../sales_admin/FulfillmentDecisionDial
 import KeepPendingPanel from "../../sales_admin/KeepPendingPanel";
 import ReleaseToWarehouseDialog from "../../sales_admin/ReleaseToWarehouseDialog";
 import AssignSalesDialog from "../../sales_admin/AssignSalesDialog";
+import DormancyDecisionDialog from "../../crm/dormancy/DormancyDecisionDialog";
+import ClaimDecisionDialog from "../../crm/claims/ClaimDecisionDialog";
+import VerificationDecisionDialog from "../../crm/verification/VerificationDecisionDialog";
 import { inPlaceOf } from "../../sales_admin/DeskQueueCard";
 import { adminSalesQueues, catatDiingatkan, inPlaceAdminSales, tolakPermintaanInternal } from "../../sales_admin/deskRowActions";
 import { ageTone, badgeClass, badgeLabel, queueMeta, releaseMessage, releaseOrder, rowLink, salesAdminDesk } from "../../sales_admin/workDeskApi";
@@ -132,6 +135,9 @@ export default function MobileSalesAdminDesk({ selectedEntity, onOpenOrder, onOp
   const [fulfillRow, setFulfillRow] = useState(null);
   const [releaseRow, setReleaseRow] = useState(null);
   const [assignRow, setAssignRow] = useState(null);
+  const [dormancyRow, setDormancyRow] = useState(null);   // PLB-T6
+  const [verifRow, setVerifRow] = useState(null);   // PLB-T10
+  const [claimRow, setClaimRow] = useState(null);   // PLB-T8
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -179,6 +185,9 @@ export default function MobileSalesAdminDesk({ selectedEntity, onOpenOrder, onOp
   function handleAction(row, queue) {
     if (row.action_kind === "view") return setDetail({ row, queue });
     if (row.action_kind === "assign_sales") return setAssignRow({ id: row.ref_id, name: row.title, entity_id: row.entity_id || "" });
+    if (row.action_kind === "dormancy_decide") return setDormancyRow(row);
+    if (row.action_kind === "claim_decide") return setClaimRow(row);
+    if (row.action_kind === "verify_decide") return setVerifRow(row);
     if (row.action_kind === "mark_reminded") return aksiLangsung(row, catatDiingatkan);
     if (row.action_kind === "reject_internal") return aksiLangsung(row, tolakPermintaanInternal);
     if (row.action_kind === "verify") return setVerifyRow(row);
@@ -240,6 +249,25 @@ export default function MobileSalesAdminDesk({ selectedEntity, onOpenOrder, onOp
       {assignRow && (
         <AssignSalesDialog customer={assignRow} onClose={() => setAssignRow(null)}
           onDone={(msg) => { setAssignRow(null); flash(msg); load(); }} />
+      )}
+      {dormancyRow && (
+        <DormancyDecisionDialog onClose={() => setDormancyRow(null)} onStale={load}
+          kasus={{ id: dormancyRow.ref_id, customer_name: dormancyRow.title, entity_id: dormancyRow.entity_id,
+            owner_sales_id: dormancyRow.sales_id, owner_sales_name: dormancyRow.sales_name,
+            days_without_order: dormancyRow.days_without_order, batas: dormancyRow.batas }}
+          onDone={(msg) => { setDormancyRow(null); flash(msg); load(); }} />
+      )}
+      {claimRow && (
+        <ClaimDecisionDialog onClose={() => setClaimRow(null)}
+          permintaan={{ id: claimRow.ref_id, customer_name: claimRow.title, requested_by_name: claimRow.requested_by_name,
+            reason: claimRow.reason }}
+          onStale={() => load()}
+          onDone={(msg) => { setClaimRow(null); flash(msg); load(); }} />
+      )}
+      {verifRow && (
+        <VerificationDecisionDialog customerId={verifRow.extra?.customer_id || verifRow.customer_id || verifRow.ref_id}
+          customerName={verifRow.title} onClose={() => setVerifRow(null)} onStale={() => load()}
+          onDone={(msg) => { setVerifRow(null); flash(msg); load(); }} />
       )}
       {releaseRow && (
         <ReleaseToWarehouseDialog

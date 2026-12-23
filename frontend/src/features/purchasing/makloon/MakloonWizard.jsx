@@ -494,7 +494,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
                   onChange={(e) => setHead((p) => ({ ...p, purpose_kind: e.target.value }))}>
                   <option value="">Pilih peruntukan…</option>
                   {canPickCustomer && <option value="pelanggan">Untuk pelanggan</option>}
-                  <option value="toko">Untuk toko</option>
+                  <option value="toko">Untuk toko sendiri</option>
                   <option value="stok">Stok</option>
                 </select>
               </Field>

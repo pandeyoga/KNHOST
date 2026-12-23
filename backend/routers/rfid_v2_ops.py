@@ -3,8 +3,10 @@
 Sesi dokumen bertahap (K-RFID-10), kunci gate (K-RFID-09), protokol perangkat (AUD-MW-09), parameter lintasan
 berversi, kesehatan reader (AUD-MW-17), dan simulator lintasan tanpa perangkat (admin/dev).
 PREP-D2: membuka kunci gate butuh `wms.approve`; tutup sesi manual = penilai penutupan otomatis (`gate_txn_service`).
+RFID-D: form "Pengaturan reader" U300 — pratinjau / terbit / pulihkan versi profil (`rfid_device.configure`) dan
+riwayat versi (izin lihat layar); aturan radio pemilik di `services/rfid_v2_radio.py`.
 """
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 
 from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx
@@ -12,6 +14,7 @@ from routers.rfid_v2 import _operator_device, _payload
 from services import rfid_v2_health as health
 from services import rfid_v2_latch as latch
 from services import rfid_v2_params as params_mod
+from services import rfid_v2_radio as radio
 from services import rfid_v2_service as service
 from services import rfid_v2_sessions as sessions
 from services import rfid_v2_simulator as simulator
@@ -135,6 +138,46 @@ async def post_gate_parameters(device_id: str, request: Request):
     await audit(actor['name'], 'rfid_v2_gate_parameters_published', 'rfid_device', device_id,
                 {'config_version': body.get('config_version'), 'parameters': body['parameters']})
     return res
+
+
+# ---- RFID-D — form "Pengaturan reader" U300: pratinjau → terbit → riwayat/pulihkan (izin `rfid_device.configure`
+# untuk mengubah; melihat riwayat = izin lihat layar ini). Aturan radio pemilik di `rfid_v2_radio`.
+
+@router.post('/rfid/v2/ops/devices/{device_id}/radio/preview')
+async def radio_preview(device_id: str, request: Request):
+    """Pratinjau TANPA menyimpan: profil versi baru dari isian form / JSON teknisi / versi lama + perbedaan lama → baru
+    + peringatan radio (dihitung server, sama dengan saat terbit)."""
+    await require_permission(request, 'rfid_device', 'configure')
+    _, dev, _ = await _scoped(request, device_id, True)
+    built = await radio.build(dev, await _payload(request))
+    return radio.preview_payload(built)
+
+
+@router.post('/rfid/v2/ops/devices/{device_id}/radio')
+async def radio_publish(device_id: str, request: Request):
+    """Terbitkan versi baru (dihitung ulang dari isian — hasil pratinjau tidak dipercaya). Di atas batas aman / region
+    belum terbukti / `warn` / pemulihan = alasan ≥ 10 huruf; di atas 30 dBm ditolak. Audit lama → baru."""
+    await require_permission(request, 'rfid_device', 'configure')
+    actor, dev, _ = await _scoped(request, device_id, True)
+    body = await _payload(request)
+    built = await radio.build(dev, body)
+    reason = radio.require_reason(built['review'], body.get('reason'), always=built['mode'] == 'restore')
+    res = await radio.publish(dev, built, actor, reason)
+    current = built['current']
+    await audit(actor['name'], 'rfid_v2_config_published', 'rfid_device', device_id, radio.audit_after(built, actor),
+                reason=reason, before=service.radio_safety_summary(current) if current else None,
+                source={'form': 'rfid_v2_radio_form', 'config': 'rfid_v2_radio_json',
+                        'restore': 'rfid_v2_radio_restore'}[built['mode']])
+    return {**res, 'mode': built['mode'], 'restored_from': built['restored_from'],
+            'changes': built['changes'], 'warnings': built['review']['warnings']}
+
+
+@router.get('/rfid/v2/ops/devices/{device_id}/config-versions')
+async def config_versions(device_id: str, request: Request, skip: int = Query(0, ge=0),
+                          limit: int = Query(20, ge=1, le=100)):
+    await require_permission(request, 'wms', 'view')
+    _, dev, _ = await _scoped(request, device_id)
+    return await radio.versions(dev, skip, limit)
 
 
 @router.post('/rfid/v2/ops/devices/{device_id}/simulate')

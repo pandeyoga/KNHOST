@@ -2,6 +2,11 @@
 
 Kunci fixture = nama skema, atau "NamaSkema#varian" untuk beberapa contoh skema yang sama (payload agent 0.5:
 TagSummary, GpiEdge, PassageClose 2.1, GateDecision document_session/kuning/batal, Telemetry 0.5).
+
+    python validate_contract.py <kontrak.json> [fixture.json]
+
+Argumen kedua = fixture hasil uji host (`test-host.ps1` menulisnya ke `tests/build/contract-fixtures.json`, diabaikan
+git — K7 audit 18 Des). Tanpa argumen kedua: berkas ter-commit `tests/contract-fixtures.json` (salinan serah-terima).
 """
 import copy
 import json
@@ -25,7 +30,9 @@ def convert(value):
 
 root = convert(document)
 print(f"Kontrak {document['info']['version']}")
-fixtures = json.loads((project / "tests/contract-fixtures.json").read_text(encoding="utf-8"))
+fixture_path = Path(sys.argv[2]) if len(sys.argv) > 2 else project / "tests/contract-fixtures.json"
+print(f"Fixture {fixture_path}")
+fixtures = json.loads(fixture_path.read_text(encoding="utf-8"))
 
 def validator(name):
     schema = {"$ref": f"#/components/schemas/{name}", "components": root["components"]}

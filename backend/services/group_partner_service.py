@@ -117,6 +117,10 @@ async def sync_group_entity_suppliers(*, actor_name: str = "system") -> Dict[str
     active = [e for e in entities if e.get("status", "active") == "active"]
     taken: set = {r["code"] async for r in db.suppliers.find(
         {"code": {"$exists": True}}, {"_id": 0, "code": 1}) if r.get("code")}
+    # KODE P-10 — semua salinan satu PT mitra memakai SATU kode singkat bersama: salinan baru (PT tuan rumah baru) dan
+    # salinan yang masih kosong mewarisi kode identitasnya. Salinan yang sudah berkode tidak ditimpa.
+    from services.kode_produk_service import kode_bersama_grup
+    kode_grup = await kode_bersama_grup()
     created = updated = archived = 0
 
     for host in active:
@@ -149,11 +153,13 @@ async def sync_group_entity_suppliers(*, actor_name: str = "system") -> Dict[str
                     f"margin grup ikut dieliminasi di laporan konsolidasi."),
                 "updated_at": now_iso(),
             }
+            kode = kode_grup.get(grp["id"], "")
             if existing:
                 changed = {k: v for k, v in desired.items()
                            if k != "updated_at" and existing.get(k) != v}
-                if changed:
-                    await db.suppliers.update_one({"id": sid}, {"$set": desired})
+                isi_kode = {"kode_singkat": kode} if kode and not str(existing.get("kode_singkat") or "").strip() else {}
+                if changed or isi_kode:
+                    await db.suppliers.update_one({"id": sid}, {"$set": {**desired, **isi_kode}})
                     updated += 1
                 continue
             code = await _next_supplier_code(taken)
@@ -162,6 +168,7 @@ async def sync_group_entity_suppliers(*, actor_name: str = "system") -> Dict[str
                 "payment_term_code": "", "lead_time_days": 0,
                 "country": "Indonesia", "return_policy": None,
                 "created_by": actor_name, "created_at": now_iso(),
+                **({"kode_singkat": kode} if kode else {}),
                 **desired,
             })
             created += 1

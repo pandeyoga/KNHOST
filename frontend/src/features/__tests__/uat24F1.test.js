@@ -20,7 +20,11 @@ const wait = (ms) => act(async () => { await new Promise((r) => setTimeout(r, ms
 const change = (el, v) => act(async () => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); });
 
 test("P8 — 'Buka katalog' terkunci sampai lokasi & pelanggan dipilih; lokasi bawaan = lokasi akun; walk-in tersedia", async () => {
-  axios.get.mockImplementation(() => Promise.resolve({ data: { sites: [{ id: "s_jkt", name: "Jakarta", city: "Jakarta" }, { id: "s_rcm", name: "Rancamalang", city: "Bandung" }] } }));
+  // PLB-T3 — pelanggan dipilih lewat pemilih server (`/customer-picker`), bukan daftar dasbor.
+  const baris = { id: "c1", name: "Konveksi Maju", code: "C1", city: "Bandung", relasi: "milik", bisa_pilih: true, kunci: "", addresses: [], last_order_at: "", hari_sejak_belanja: null, verification_status: "belum" };
+  axios.get.mockImplementation((url) => Promise.resolve({ data: String(url).includes("customer-picker")
+    ? { items: [baris], total: 1, page: 1, page_size: 30, has_more: false }
+    : { sites: [{ id: "s_jkt", name: "Jakarta", city: "Jakarta" }, { id: "s_rcm", name: "Rancamalang", city: "Bandung" }] } }));
   const onStart = jest.fn();
   const customers = [{ id: "c1", name: "Konveksi Maju", code: "C1" }, { id: "cw", name: "Pelanggan Umum (Walk-in)", shared_walk_in: true }];
   const host = document.createElement("div");
@@ -36,9 +40,10 @@ test("P8 — 'Buka katalog' terkunci sampai lokasi & pelanggan dipilih; lokasi b
   expect(q("pos-gate-start").disabled).toBe(false);
   await act(async () => { q("pos-gate-start").click(); });
   expect(onStart).toHaveBeenCalledWith({ siteId: "s_jkt", customer: customers[1] });
-  await change(q("pos-gate-customer"), "c1");
+  await act(async () => { q("pos-gate-customer-change")?.click(); });
+  await act(async () => { q("pos-gate-customer-pick-c1").click(); });
   await change(q("pos-gate-site"), "s_rcm");
   await act(async () => { q("pos-gate-start").click(); });
-  expect(onStart).toHaveBeenLastCalledWith({ siteId: "s_rcm", customer: customers[0] });
+  expect(onStart).toHaveBeenLastCalledWith({ siteId: "s_rcm", customer: baris });
   act(() => root.unmount());
 });

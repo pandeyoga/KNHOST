@@ -902,6 +902,75 @@ ROUTE STANDALONE (tanpa login)
 
 ---
 
+## PLG Tahap 1 — Pelanggan = toko jelas (12 Des 2026): alamat & Pindah Sales
+
+Tidak ada menu baru; perubahan ada di dalam **CRM & Pelanggan › Pelanggan** (`customers-master` → Pelanggan & CRM) dan layar turunannya:
+- **Form pelanggan** (`CustomerFormModal`): "Nama toko / brand" wajib, terpisah dari "PIC". Sales/PT tidak lagi disunting di form
+  (penunjuk: "Ganti sales lewat tombol Pindah Sales di detail pelanggan"). Calon kembar tampil di dialog `CustomerDuplicateDialog`
+  (pilih lanjut dengan alasan ≥ 5 huruf atau batal). Impor Excel & konversi lead (`LeadConvertDialog`) memakai pintu yang sama.
+- **Daftar alamat pelanggan** (di kartu/detail pelanggan, `routers/customer_addresses.py`): tambah, ubah, hapus, jadikan utama —
+  tepat satu alamat utama; alamat yang dipakai pesanan tidak bisa dihapus. Alamat tidak lagi disunting lewat PATCH pelanggan.
+- **Pindah Sales** (`customer-360-reassign` di `Customer360Panel`; juga **Admin Sales** › meja aksi `AssignSalesDialog`; seluler
+  `MobileSalesAdminDesk`): pilih sales (daftar sales aktif PT pengelola) + PT tujuan + alasan ≥ 5 huruf; menulis riwayat pemilik.
+  Riwayat pemilik tampil di kartu 360 (`GET /customers/{id}/owner-history`).
+- **Master Data › Pelanggan** (`AdminView` → `useMasterCustomers`): daftar berhalaman, memuat pelanggan nonaktif (tombol Aktifkan/Nonaktifkan);
+  pelanggan `merged` tidak tampil.
+- **Pengaturan › Penjualan › Data pelanggan**: `pelanggan.hp_kembar`, `pelanggan.npwp_kembar` (Biarkan / Beri peringatan / Tolak).
+
+## PLB Tahap 2 — Pelanggan = toko jelas, fitur klien (13 Des 2026)
+
+Tidak ada menu baru; satu tab baru di hub **CRM & Pelanggan** (`customers-crm`, tab ke-4 dari maksimum 6):
+- **Pergerakan Pelanggan** (`customers-movement`; peran admin, sales, manajer): ringkasan per sales, daftar toko, riwayat pindah, ekspor CSV.
+  Sales hanya melihat barisnya sendiri (server memaksa cakupan).
+- **Pemilih toko** (`TokoPicker`) menggantikan daftar pilihan pelanggan di POS (`pos-customer-select`), checkout, pesanan khusus, sampel, dan HP sales
+  (`MobileTokoPicker`); tombol "Ajukan pegang" pada toko lepas.
+- **Meja Admin Sales** (`sales-admin-desk`, juga `MobileSalesAdminDesk`) mendapat tiga antrean: "Toko tanpa belanja" (`toko_tanpa_belanja`),
+  "Permintaan pegang" (`permintaan_pegang`), "Verifikasi toko" (`verifikasi_toko`); Pusat Persetujuan menampilkan jumlahnya dan membuka meja itu.
+- Kartu 360: lencana verifikasi, kasus tanpa belanja, tombol Pindah Sales/PT (`AssignSalesDialog`), riwayat pemegang, kirim bukti verifikasi.
+- **Pengaturan › Penjualan › Pelanggan**: `pelanggan.hari_tanpa_belanja`, `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`,
+  `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` (semua bawaan mati / "Hanya laporan").
+
+**Izin baru `customer.verify`** (sumber daya `customer`, aksi `verify`: memutus verifikasi toko): bawaan untuk `admin`, `manager`, `sales_admin`, dan `finance` (K-FIN-01). Antrean `verifikasi_toko`
+di meja butuh `order.confirm` + `customer.verify`; antrean `toko_tanpa_belanja` dan `permintaan_pegang` butuh `order.confirm` + `sales_force.assign` + `customer.view`
+(peran Admin Sales bawaan tanpa `sales_force.assign` tidak melihat dua antrean itu; izin bisa diberikan di Pusat Pengaturan). Memutus kasus dan permintaan pegang = `sales_force.assign`;
+pemilih, ajukan pegang, kirim bukti, dan laporan pergerakan = `customer.view`/`customer.update`.
+
+## BSK — Stok & ATP › Barang BS (17 Des 2026)
+
+**Gudang & Logistik › Stok & ATP › Barang BS** (`stock-bs`; tab ke-6 hub Stok & ATP, batas INV-UI-13). Isi: chip bagian
+(`FilterChips`) **Stok BS** · **Penghapusan**. Stok BS = daftar roll BS (barang sortir) dan karung kiloan berhalaman + CSV,
+dengan tombol **Terima karung**, **Turunkan ke BS**, aksi baris **Cetak label** / **Jual** / **Ajukan hapus** /
+**Turunkan nilai**. Tombol baris **Jual** membuka pop-up "Jual BS (Pesanan BS)" (izin `order.create`). Penghapusan = daftar `HBS-…`, Setujui/Tolak
+(`bs.approve`). Izin lihat tab = sumber daya `bs` (`bs.view`); nilai buku hanya untuk `costing.view`. Spec:
+`docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §13.
+
+## RQC — Retur QC dua tahap (17 Des 2026)
+
+Dua tab baru di hub **Retur** (`returns-hub`; kini 5 tab dari maksimum 6, `hubTabs.js`), tanpa menu baru. Hanya berisi data
+retur `flow = "qc2"` (pengaturan `returns.alur_dua_tahap` nyala); retur lama tetap di tab **Retur Pelanggan**.
+- **Kiriman ke Rancamalang** (`return-manifests`; peran admin, manager, sales, sales_admin, warehouse; modul akses Penjualan +
+  Operasi Gudang, syarat aksi `wms.scan` ATAU `sales_return.update`): daftar kiriman `KRT-` berhalaman + CSV, dialog buat / isi
+  roll (pindai) / berangkat / terima di gudang area QC / biaya (biaya = `sales_return.post_logistics`, konfirmasi menyebut
+  nominal & PT).
+- **Klaim Pemasok** (`return-claims`; peran admin, manager, sales, sales_admin, finance; syarat `sales_return.view`): daftar
+  draf klaim `KRP-`, dialog periksa / Buat retur beli / Tandai diteruskan manual / batal (aksi = `sales_return.post`).
+- Di dalam layar yang ada: **HP sales** › Retur › Buat retur = pemeriksaan awal (pindai QR, foto, hangtag/label, perkiraan),
+  Ambil barang + tanda terima (Cetak / Kirim WA), Kembalikan ke pelanggan; **Pusat Persetujuan** & detail retur: ringkasan
+  pemeriksaan awal, centang "Sudah saya periksa", perkiraan per roll; **detail retur qc2**: pil tahap barang, lokasi &
+  pemegang per roll, panel Nasib barang (Terapkan nasib, Tandai hilang); **SPK QC retur**: isian usulan nasib & penyebab;
+  **kartu pelanggan**: "Temuan QC retur"; **Beranda Keuangan › Perlu Tindakan**: kelompok "Retur disetujui — proses uang
+  pelanggan", "Ongkir retur perlu ditagih", "Draf klaim pemasok menunggu diperiksa"; **Meja Gudang**: antrean barang retur qc2.
+- **Pengaturan › Penjualan › Retur & koreksi dokumen** (`settings-sales`, kelompok `retur-koreksi`, sub-judul baru "Retur: pemeriksaan & kiriman"):
+  `returns.alur_dua_tahap` (bawaan **mati**), `returns.pemeriksaan_foto_min_per_roll` (1), `returns.ongkir_pelanggan_potong_retur`
+  (nyala); ubah = `sales_return.policy`.
+
+**Izin baru `sales_return.post`** ("Proses uang retur ke pelanggan (nota kredit, refund, saldo) dan periksa klaim pemasok"):
+bawaan `admin`, `manager`, `finance` (K-FIN-01, ditulis eksplisit); migrasi sekali jalan `rqc:izin-proses-uang-retur` memberi
+`post` ke setiap peran tersimpan pemegang `sales_return.approve`. Dipakai untuk penyelesaian per roll, pembalikan, dan tandai hilang
+**retur qc2** serta periksa/teruskan/batal klaim; retur lama tetap `sales_return.approve`.
+
+---
+
 **Maintained by:** Development Team  
 **Review Cycle:** Per major feature release  
 **Next Review:** Setelah Phase 4 (Tier 1 ERP modules)  

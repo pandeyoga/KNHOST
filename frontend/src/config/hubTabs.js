@@ -36,6 +36,8 @@ export const HUB_TABS = {
     { view: "hr-visits",         label: "Kunjungan Sales",       roles: ["admin", "sales", "manager"] },
     // IA 2026-10 (B1) — impor/ekspor massal & nonaktifkan pelanggan (dulu tab di Master Data & Audit).
     { view: "customers-master",  label: "Impor/Ekspor & Status", roles: ["admin"] },
+    // PLB-T12 (spec §6.8) — pergerakan toko per sales: ringkasan, daftar toko, riwayat pindah (+ CSV).
+    { view: "customers-movement", label: "Pergerakan Pelanggan",  roles: ["admin", "sales", "manager"] },
   ],
   "products-pricing": [
     { view: "md-products",       label: "Produk & Varian",       roles: ["admin", "manager", "sales"] },
@@ -117,6 +119,10 @@ export const HUB_TABS = {
     // 23 Okt — Admin Sales = pemutus bawaan terima/tolak per roll (`sales_return.decide_rolls`).
     // UAT 23 Okt — + MD & MD Quality: cutloss (catat qty cacat, pecah roll) dikerjakan di detail retur.
     { view: "returns",           label: "Retur Pelanggan",       roles: ["admin", "sales", "sales_admin", "manager", "warehouse", "qc", "md", "md_quality"] },
+    // RQC-T13 — alur retur dua tahap: kiriman roll ke Rancamalang (`wms.scan` / `sales_return.update`) dan draf klaim ke
+    // pemasok/makloon (`sales_return.view`). Syarat izin untuk peran kustom: `VIEW_ACTION_REQUIREMENTS` di access_modules.py.
+    { view: "return-manifests",  label: "Kiriman ke Rancamalang", roles: ["admin", "manager", "sales", "sales_admin", "warehouse"] },
+    { view: "return-claims",     label: "Klaim Pemasok",         roles: ["admin", "manager", "sales", "sales_admin", "finance"] },
     { view: "interco-returns",   label: "Retur Antar-PT",        roles: ["admin", "manager", "warehouse", "finance", "sales_admin"] },
     { view: "purchase-returns",  label: "Retur ke Supplier (Nota Debit)", roles: ["admin", "manager", "warehouse"] },
     // Fase 3 · P2 (P16-K1) — "Kebijakan Retur" pindah ke Pengaturan › Penjualan (view id sama).
@@ -187,6 +193,8 @@ export const HUB_TABS = {
     // G5-D (N12, O12-2) — perkiraan jadi A dari stok, kain di mitra, dan PO bahan (terpisah). Server `makloon_estimate.view`;
     // HPP perkiraan disamarkan tanpa izin nominal harga pokok.
     { view: "makloon-estimate",  label: "Perkiraan Hasil Jadi",  roles: ["admin", "warehouse", "manager", "sales", "md"] },
+    // BSK-T9 — BS (barang sortir): stok per roll/karung, terima karung, turunkan ke BS. Server `bs.view`; nilai `costing.view`.
+    { view: "stock-bs",          label: "Barang BS",             roles: ["admin", "warehouse", "manager", "sales"] },
   ],
   "cash-bank": [
     { view: "bank-accounts",     label: "Rekening & Saldo",      roles: ["admin", "manager"] },

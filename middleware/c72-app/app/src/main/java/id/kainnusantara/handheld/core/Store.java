@@ -15,6 +15,11 @@ public interface Store {
     void putSnapshot(String kind, String docId, String json, long savedAtMs);
     String snapshot(String kind, String docId);
     long snapshotSavedAt(String kind, String docId);
+    /**
+     * Buang cache baca lokal: semua snapshot + semua kunci kv berawalan {@code kept.} (daftar sesi terakhir).
+     * TIDAK menyentuh antrean, status kode dokumen, cadangan EPC, baris registrasi, audit, bench, kredensial, maupun draf pindai.
+     */
+    void clearReadCache();
 
     void enqueue(OutboxItem item);
     void update(OutboxItem item);
@@ -29,6 +34,8 @@ public interface Store {
     /** Status lokal kode per dokumen: queued | acked | conflict (+ pesan). */
     void docCode(String kind, String docId, String code, String state, String message);
     List<String[]> docCodes(String kind, String docId);
+    /** Buang semua status lokal kode dokumen ini (sesi dokumen berganti — lihat {@link SyncEngine#rollSession}). */
+    void clearDocCodes(String kind, String docId);
 
     void poolAdd(String sessionId, List<String> epcs);
     /** Ambil EPC cadangan berikutnya (ditandai "taken" — tidak diberikan dua kali walau aplikasi mati). */

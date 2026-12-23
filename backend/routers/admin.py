@@ -14,7 +14,8 @@ import domain_registry as _dr        # Fase A · R7 — SSOT domain (stamp defau
 from schemas import PermissionUpdate
 from permissions_config import DEFAULT_PERMISSIONS
 from services.demo_seed_service import run_demo_seed
-from role_registry import category_of, roles_in_category  # PR-T4 — kategori kerja dari sifat peran
+from role_registry import roles_in_category  # PR-T4 — kategori kerja dari sifat peran
+from services.kode_produk_service import urai_kode as kps_urai
 
 try:
     import openpyxl
@@ -85,12 +86,11 @@ def _parse_csv_or_xlsx(content: bytes, filename: str) -> Tuple[List[str], List[D
 
 
 def _validate_and_enrich_product(row: Dict[str, str], idx: int) -> Tuple[Optional[Dict], Optional[str]]:
-    """Validate a product row. Returns (product_dict, error_msg)."""
+    """Validate a product row. Returns (product_dict, error_msg). KODE — `sku` kosong = baris BARU (kode dibuat dari
+    kolom pt/category/asal/pemasok); `sku` terisi = memperbarui produk ber-SKU / ber-kode lama itu."""
     errors = []
-    sku = row.get("sku", "").strip()
-    name = row.get("name", "").strip()
-    if not sku:
-        errors.append("SKU wajib diisi")
+    sku = (row.get("sku") or "").strip()
+    name = (row.get("name") or "").strip()
     if not name:
         errors.append("Nama wajib diisi")
     try:
@@ -141,58 +141,247 @@ def _validate_and_enrich_product(row: Dict[str, str], idx: int) -> Tuple[Optiona
     return prod, None
 
 
+def _teks_galat(detail: Any) -> str:
+    return str(detail.get("message") or detail.get("code") or detail) if isinstance(detail, dict) else str(detail)
+
+
+async def _produk_per_kode(kode: List[str]) -> Dict[str, Dict[str, Any]]:
+    """KODE §5.7 — SKU ATAU kode lama (`products.kode_lama`, cocok persis) → produk. SKU persis menang atas kode lama."""
+    rows = await db.products.find({"$or": [{"sku": {"$in": kode}}, {"kode_lama": {"$in": kode}}]},
+                                  {"_id": 0}).to_list(None)
+    out: Dict[str, Dict[str, Any]] = {}
+    for p in rows:
+        for k in p.get("kode_lama") or []:
+            out.setdefault(k, safe_doc(p))
+    out.update({p["sku"]: safe_doc(p) for p in rows})
+    return out
+
+
+async def _isian_kode_baris(row: Dict[str, str], prod: Dict[str, Any], ctx) -> Dict[str, str]:
+    """Kolom `pt` (kode produk PT mis. KF, atau id PT), `category`, `asal` (lokal/impor/L/I), `pemasok` (kode singkat
+    mis. ABC, kode SUP-…, atau id) → isian wajib induk baru. Kurang/tidak dikenal → ValueError berpesan."""
+    from services.product_template_service import periksa_kode_artikel
+    pt = ""
+    pt_raw = (row.get("pt") or "").strip()
+    if pt_raw:
+        ent = await db.business_entities.find_one({"$or": [{"id": pt_raw}, {"kode_produk": pt_raw.upper()}]},
+                                                  {"_id": 0, "id": 1})
+        if not ent:
+            raise ValueError(f"PT “{pt_raw}” tidak dikenal (isi kode produk PT, mis. KF).")
+        pt = ent["id"]
+        if pt not in ctx.allowed_entity_ids:
+            raise ValueError(f"PT {pt_raw} di luar PT yang ditugaskan ke akun Anda.")
+    asal = (row.get("asal") or "").strip().casefold()
+    asal = {"l": "lokal", "i": "impor"}.get(asal, asal)
+    sid = ""
+    sup_raw = (row.get("pemasok") or "").strip()
+    if sup_raw:
+        # P-10 — kode singkat bersama salinan pemasok grup → satu pemasok (salinan di buku PT pendaftar bila ada).
+        from services.kode_produk_service import pemasok_dari_isian
+        sup = await pemasok_dari_isian(sup_raw, pt)
+        if not sup:
+            raise ValueError(f"Pemasok “{sup_raw}” tidak ditemukan (isi kode singkat pemasok, mis. ABC, atau kode SUP-…).")
+        sid = sup["id"]
+    kurang = await periksa_kode_artikel(pt=pt, kategori=prod["category"], asal=asal, supplier_id=sid)
+    if kurang:
+        raise ValueError(" ".join(k["pesan"] for k in kurang))
+    return {"pt_pendaftar": pt, "category": prod["category"], "asal": asal, "supplier_id": sid}
+
+
+def _sumbu_impor(rows: List[Tuple[int, Dict[str, str], Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Sumbu induk baru dari baris impor: warna (opsi per warna) + grade bila ada grade selain A (R-14)."""
+    grades = list(dict.fromkeys(str(p.get("grade") or "A") for _, _, p in rows))
+    axes = [{"key": "color", "label": "Warna", "options": list({p["color"].casefold(): {
+        "label": p["color"], "value": (r.get("color_code") or "").strip()} for _, r, p in rows}.values())}]
+    if grades != ["A"]:
+        axes.append({"key": "grade", "label": "Grade", "options": [{"label": g, "code": g} for g in grades]})
+    return axes
+
+
+def _doc_varian(tpl: Dict[str, Any], prod: Dict[str, Any]) -> Dict[str, Any]:
+    keys = [a["key"] for a in tpl.get("axes") or []]
+    return {**prod, "sku": "", "id": new_id("prod"), "template_id": tpl.get("id", ""), "variant_options": {},
+            "variant_attrs": {k: prod.get(k) for k in keys}, "created_at": now_iso(), "updated_at": now_iso()}
+
+
+async def _baris_sah(tpl: Dict[str, Any], rows, results: Dict[str, Any]):
+    """Pemeriksaan baris varian TANPA menulis — pemeriksaan yang sama dengan `save_product` (field induk, sumbu,
+    kombinasi ganda di induk & di berkas, kunci warna pelanggan). Gagal → galat baris; lolos → `(idx, row, doc)`."""
+    from services import catalog_rules, color_lock_service
+    from services.product_variant_service import variant_attrs
+    ada = set(await db.products.distinct("variant_key", {"template_id": tpl["id"]})) if tpl.get("id") else set()
+    sah = []
+    for idx, row, prod in rows:
+        doc = _doc_varian(tpl, prod)
+        try:
+            for f in ("fabric_type", "base_unit", "stage"):
+                if tpl.get(f) and doc.get(f) and tpl[f] != doc[f]:
+                    raise ValueError(f"{f} varian ({doc[f]}) harus sama dengan induknya ({tpl[f]}).")
+            if not tpl.get("axes"):
+                doc["variant_attrs"], doc["variant_options"] = variant_attrs(doc), {}
+            catalog_rules.combination(tpl, doc)
+            if doc["variant_key"] in ada:
+                raise ValueError(f"kombinasi {doc['variant_label']} ganda — sudah ada di induk ini atau dua kali di berkas.")
+            if doc.get("color_code"):
+                await color_lock_service.assert_can_use(code=doc["color_code"], context=f"impor baris {idx + 2}")
+        except ValueError as exc:
+            results["errors"].append(f"Baris {idx + 2}: {exc}")
+            continue
+        ada.add(doc["variant_key"])
+        sah.append((idx, row, doc))
+    return sah
+
+
+async def _simpan_varian(tpl: Dict[str, Any], sah, actor: Dict[str, Any], results: Dict[str, Any]) -> int:
+    from services.product_variant_service import save_product
+    jumlah = 0
+    for idx, _, doc in sah:
+        doc = {**doc, "id": new_id("prod"), "sku": "", "template_id": tpl["id"]}
+        try:
+            saved = await save_product(doc, actor=actor["name"], strict=False)
+        except HTTPException as exc:
+            results["errors"].append(f"Baris {idx + 2}: {_teks_galat(exc.detail)}")
+            continue
+        jumlah += 1
+        results["created"] += 1
+        results["kode_baru"].append({"baris": idx + 2, "sku": saved["sku"], "induk": tpl["sku_prefix"],
+                                     "name": saved.get("name", "")})
+    return jumlah
+
+
+async def _impor_kelompok(rows: List[Tuple[int, Dict[str, str], Dict[str, Any]]], actor: Dict[str, Any], ctx,
+                          dry_run: bool, results: Dict[str, Any]) -> None:
+    """KODE — baris baru satu kelompok (kolom `induk` sama; kosong = satu baris satu induk) → satu induk berkode baru
+    (atau induk berkode baru yang sudah ada bila `induk` = kode artikelnya) + satu varian per baris. Kode dibuat penyusun
+    kode (`create_template` + `save_product`) — tidak ada SKU yang diketik. Baris diperiksa DULU (tanpa menulis): induk
+    baru hanya dibuat bila minimal satu baris akan tersimpan (nomor artikel tidak terbakar untuk induk kosong), dan uji
+    kering hanya menghitung baris yang lolos."""
+    from services import line_scope, product_exclusivity
+    from services import product_template_service as pts
+    from services.catalog_access import template_for
+
+    def gagal(baris, pesan):
+        for idx, _, _ in baris:
+            results["errors"].append(f"Baris {idx + 2}: {pesan}")
+
+    label = " ".join(str(rows[0][1].get("induk") or "").split())
+    tpl = await db.product_templates.find_one({"sku_prefix": label.upper(), "status": "active"}, {"_id": 0}) \
+        if label else None
+    if tpl:
+        if not pts.induk_kode_baru(tpl):
+            return gagal(rows, f"Induk {label} masih berkode lama; tambah variannya dari layar induk.")
+        try:   # akses sama dengan POST /products: induk terlihat & boleh dikelola akun ini (eksklusivitas, lini)
+            await template_for(actor, tpl["id"], manage=True)
+            line_scope.assert_can_touch(actor, tpl, what=f"Induk {tpl['sku_prefix']}")
+        except HTTPException as exc:
+            return gagal(rows, _teks_galat(exc.detail))
+        sah = await _baris_sah(tpl, rows, results)
+        if dry_run:
+            results["created"] += len(sah)
+        else:
+            await _simpan_varian(tpl, sah, actor, results)
+        return
+    try:
+        isian = await _isian_kode_baris(rows[0][1], rows[0][2], ctx)
+        beda = [r for r in rows[1:] if await _isian_kode_baris(r[1], r[2], ctx) != isian]
+    except ValueError as exc:
+        return gagal(rows, str(exc))
+    if beda:
+        gagal(beda, f"kolom pt/category/asal/pemasok harus sama dengan baris lain induk “{label}”.")
+        rows = [r for r in rows if r not in beda]
+    p0, sasaran = rows[0][2], rows   # `sasaran` = baris yang galatnya belum tercatat
+    data = {"name": label or p0["name"], "fabric_type": p0.get("fabric_type", ""), "stage": p0.get("stage", ""),
+            "yarn_count": p0.get("yarn_count", ""), "yarn_count_system": p0.get("yarn_count_system", ""),
+            "motif": p0.get("motif", "Polos"), "image": p0.get("image", ""), "base_unit": p0.get("base_unit", "meter"),
+            "base_price": p0.get("price", 0), "gramasi": p0.get("gramasi", 0), "lebar": p0.get("lebar", 0),
+            "axes": _sumbu_impor(rows), **isian}
+    try:
+        await line_scope.normalize_product(data, entity_id=ctx.active_entity_id)
+        line_scope.assert_can_order(actor, data)
+        await product_exclusivity.normalize(db, data)
+        calon = (await pts.susun_induk_baru(data, actor.get("name", "")))["doc"]   # tanpa nomor, tanpa menulis
+        sah = await _baris_sah(calon, rows, results)
+        sasaran = [r for r in rows if r[0] in {i for i, _, _ in sah}]
+        if sah and len(sah) < len(rows):   # sumbu hanya dari baris yang lolos (tanpa opsi warna/grade yatim)
+            data["axes"] = _sumbu_impor(sasaran)
+            calon = (await pts.susun_induk_baru(data, actor.get("name", "")))["doc"]
+            sah = await _baris_sah(calon, sasaran, results)
+        if not sah:
+            return   # tidak ada baris yang akan tersimpan → induk TIDAK dibuat (nomor artikel tidak dikonsumsi)
+        if dry_run:
+            results["created"] += len(sah)
+            return
+        tpl = await pts.create_template(data, actor.get("name", ""))
+    except HTTPException as exc:
+        return gagal(sasaran, _teks_galat(exc.detail))
+    except ValueError as exc:
+        return gagal(sasaran, str(exc))
+    if not await _simpan_varian(tpl, sah, actor, results) and \
+            not await db.products.count_documents({"template_id": tpl["id"]}):
+        # Kompensasi: semua varian gagal disimpan sesudah diperiksa → induk kosong dibatalkan (nomornya jadi celah).
+        await db.product_templates.delete_one({"id": tpl["id"], "sku_prefix": tpl["sku_prefix"]})
+        results.setdefault("induk_dibatalkan", []).append(tpl["sku_prefix"])
+
+
 @router.post("/master-data/import-products")
 async def import_products(
     request: Request,
     file: UploadFile = File(...),
     dry_run: bool = False
 ) -> Dict[str, Any]:
+    """Impor master produk. KODE (spec 2026-12-22 §5.4/§5.7): baris ber-`sku` (SKU atau kode lama) memperbarui produk itu
+    (SKU tidak pernah berubah); baris tanpa `sku` = produk BARU — kode dibuat dari kolom `pt`, `category`, `asal`,
+    `pemasok` (kolom `induk` sama = satu artikel beberapa warna). SKU yang tidak dikenal ditolak (tidak diketik bebas)."""
     actor = await require_permission(request, "product", "import")
     content = await file.read()
     _, rows = _parse_csv_or_xlsx(content, file.filename or "")
     if not rows:
         raise HTTPException(status_code=400, detail="File kosong atau format tidak dikenal")
-    results = {"total": len(rows), "created": 0, "updated": 0, "errors": [], "dry_run": dry_run}
-    parsed = [(idx, *_validate_and_enrich_product(row, idx)) for idx, row in enumerate(rows)]
+    ctx = await entity_ctx(request)
+    results = {"total": len(rows), "created": 0, "updated": 0, "errors": [], "dry_run": dry_run, "kode_baru": []}
+    parsed = [(idx, row, *_validate_and_enrich_product(row, idx)) for idx, row in enumerate(rows)]
     # T-04: satu query $in untuk semua SKU (bukan find_one per baris).
-    skus = list({p["sku"] for _, p, err in parsed if not err})
-    by_sku = {p["sku"]: safe_doc(p) for p in await db.products.find({"sku": {"$in": skus}}, {"_id": 0}).to_list(len(skus) + 1)}
-    for idx, product_data, error in parsed:
+    skus = list({p["sku"] for _, _, p, err in parsed if not err and p["sku"]})
+    by_sku = await _produk_per_kode(skus)
+    kelompok: Dict[str, List[Tuple[int, Dict[str, str], Dict[str, Any]]]] = {}
+    for idx, row, product_data, error in parsed:
         if error:
             results["errors"].append(error)
             continue
-        existing = by_sku.get(product_data["sku"])
-        if dry_run:
-            if existing:
-                results["updated"] += 1
-            else:
-                results["created"] += 1
-                by_sku[product_data["sku"]] = product_data
+        if not product_data["sku"]:
+            label = " ".join(str(row.get("induk") or "").split()).casefold()
+            kelompok.setdefault(label or f"#baris{idx}", []).append((idx, row, product_data))
             continue
-        if existing:
-            # Never overwrite R&D-approved identity or managed media from a flat CSV.
-            if existing.get('spec_id'):
-                results['errors'].append(f"Baris {idx + 2}: SKU R&D harus diubah melalui alur spesifikasi.")
-                continue
-            from services.product_variant_service import save_product
-            from services import line_scope
-            line_scope.assert_can_touch(actor, existing)
-            update = {**existing, **product_data}
-            if existing.get('media'):
-                update['image'] = existing.get('image', '')
-            try:
-                by_sku[product_data["sku"]] = await save_product(update, actor=actor['name'], existing=existing, strict=False)
-                results["updated"] += 1
-            except HTTPException as exc:
-                results['errors'].append(f"Baris {idx + 2}: {exc.detail}")
-        else:
-            product_data.update({"id": new_id("prod"), "created_at": now_iso(), "updated_at": now_iso()})
-            from services.product_variant_service import save_product
-            try:
-                by_sku[product_data["sku"]] = await save_product(product_data, actor=actor['name'], strict=False)
-                results["created"] += 1
-            except HTTPException as exc:
-                results['errors'].append(f"Baris {idx + 2}: {exc.detail}")
+        existing = by_sku.get(product_data["sku"])
+        if not existing:
+            results["errors"].append(
+                f"Baris {idx + 2}: SKU/kode lama “{product_data['sku']}” tidak ditemukan. Untuk produk baru kosongkan "
+                "kolom sku — kode dibuat dari kolom pt, category, asal, dan pemasok.")
+            continue
+        product_data["sku"] = existing["sku"]   # baris menyebut kode lama → produk itu, SKU-nya tetap
+        if kps_urai(existing["sku"]):
+            product_data.pop("supplier", None)  # pemasok produk berkode baru = master pemasok induknya
+        if dry_run:
+            results["updated"] += 1
+            continue
+        # Never overwrite R&D-approved identity or managed media from a flat CSV.
+        if existing.get('spec_id'):
+            results['errors'].append(f"Baris {idx + 2}: SKU R&D harus diubah melalui alur spesifikasi.")
+            continue
+        from services.product_variant_service import save_product
+        from services import line_scope
+        line_scope.assert_can_touch(actor, existing)
+        update = {**existing, **product_data}
+        if existing.get('media'):
+            update['image'] = existing.get('image', '')
+        try:
+            by_sku[product_data["sku"]] = await save_product(update, actor=actor['name'], existing=existing, strict=False)
+            results["updated"] += 1
+        except HTTPException as exc:
+            results['errors'].append(f"Baris {idx + 2}: {_teks_galat(exc.detail)}")
+    for baris in kelompok.values():
+        await _impor_kelompok(baris, actor, ctx, dry_run, results)
+    results["errors"].sort(key=lambda e: int(e.split(":")[0].split()[-1]) if e.startswith("Baris ") else 0)
     if not dry_run:
         await audit(actor["name"], "products_imported", "product", "bulk",
                     {"total": results["total"], "created": results["created"],
@@ -211,118 +400,17 @@ async def import_customers(
     _, rows = _parse_csv_or_xlsx(content, file.filename or "")
     if not rows:
         raise HTTPException(status_code=400, detail="File kosong")
-    results = {"total": len(rows), "created": 0, "updated": 0, "errors": [], "dry_run": dry_run}
-    # FASE E-0 (L17) — impor pelanggan WAJIB masuk ke satu entitas: dulu pelanggan
-    # hasil impor lahir tanpa `entity_id` (data yatim, terlihat lintas-PT).
+    # FASE E-0 (L17) — impor pelanggan WAJIB masuk ke satu entitas (dulu lahir tanpa `entity_id`).
     ctx = await entity_ctx(request)
     ent = assert_write_entity(ctx, "mengimpor pelanggan")
-    results["entity_id"] = ent
-    # Temuan lama #13 — kode pelanggan dari penomoran ATOMIK (dulu CUST-{count}: bentrok setelah hapus/impor
-    # paralel) dan unik; sales penanggung jawab ikut diimpor (kolom sales_email / sales_name).
-    from core_utils import next_doc_number as _ndn
-    from services import group_partner_service as _grp
-    from services.customer_service import group_sales_max, normalize_sales_team   # KF-T7 — batas tim per PT
-    sales_users = [u async for u in db.users.find({"role": {"$in": roles_in_category("sales")}},
-                                                  {"_id": 0, "id": 1, "name": 1, "email": 1})]
-    by_email = {(u.get("email") or "").strip().lower(): u for u in sales_users if u.get("email")}
-    by_name: Dict[str, List[Dict[str, Any]]] = {}
-    for u in sales_users:
-        by_name.setdefault((u.get("name") or "").strip().lower(), []).append(u)
-    seen_codes: Dict[str, int] = {}
-    seen_names: Dict[str, int] = {}
-    for idx, row in enumerate(rows):
-        line = idx + 2
-        name = row.get("name", "").strip()
-        if not name:
-            results["errors"].append(f"Baris {line}: Nama wajib diisi")
-            continue
-        code = (row.get("code") or "").strip().upper()
-        if code:
-            if code in seen_codes:
-                results["errors"].append(f"Baris {line}: kode {code} ganda di file (sama dengan baris {seen_codes[code]})")
-                continue
-            seen_codes[code] = line
-        key = name.lower()
-        if key in seen_names:
-            results["errors"].append(f"Baris {line}: pelanggan '{name}' ganda di file (baris {seen_names[key]})")
-            continue
-        seen_names[key] = line
-        city = row.get("city", "").strip()
-        address = row.get("address", "").strip()
-        pic_name = row.get("pic_name", name).strip()
-        phone = row.get("phone", "").strip()
-        email = row.get("email", "").strip()
-        existing = safe_doc(await db.customers.find_one(
-            {"$and": [
-                {"$or": [{"code": code}, {"name": name}] if code else
-                 ([{"name": name}, {"email": email}] if email else [{"name": name}])},
-                {"entity_id": ent},
-            ]},
-            {"_id": 0}
-        ))
-        if code and not existing and await db.customers.find_one({"code": code}, {"_id": 1}):
-            results["errors"].append(f"Baris {line}: kode {code} sudah dipakai pelanggan lain")
-            continue
-        # Sales penanggung jawab: sales pengimpor = dirinya; peran lain lewat kolom sales_email/sales_name.
-        s_email = (row.get("sales_email") or "").strip().lower()
-        s_name = (row.get("sales_name") or row.get("assigned_sales") or "").strip().lower()
-        sales = None
-        if category_of(actor.get("role")) == "sales":   # PR-T4 — kategori kerja, bukan nama peran
-            sales = {"id": actor["id"], "name": actor.get("name", "")}
-        elif s_email:
-            sales = by_email.get(s_email)
-            if not sales:
-                results["errors"].append(f"Baris {line}: sales dengan email {s_email} tidak ditemukan")
-                continue
-        elif s_name:
-            cands = by_name.get(s_name) or []
-            if len(cands) != 1:
-                results["errors"].append(f"Baris {line}: nama sales '{row.get('sales_name')}' "
-                                         + ("tidak ditemukan" if not cands else "tidak unik — pakai kolom sales_email"))
-                continue
-            sales = cands[0]
-        if not existing and not sales:
-            results["errors"].append(f"Baris {line}: sales penanggung jawab wajib (kolom sales_email atau sales_name)")
-            continue
-        if not existing:
-            try:
-                await _grp.assert_new_customer_allowed(name, (row.get("npwp") or "").strip())
-            except HTTPException as exc:
-                results["errors"].append(f"Baris {line}: {exc.detail}")
-                continue
-        if dry_run:
-            results["updated" if existing else "created"] += 1
-            continue
-        sales_set = {}
-        if sales:
-            sales_set = {"assigned_sales_id": sales["id"], "assigned_sales_name": sales.get("name", ""),
-                         "sales_team": normalize_sales_team(None, sales["id"], sales.get("name", ""),
-                                                            max_members=await group_sales_max(ent))}
-        if existing:
-            await db.customers.update_one(
-                {"id": existing["id"]},
-                {"$set": {"name": name, "pic_name": pic_name, "phone": phone,
-                          "city": city, "updated_at": now_iso(), **sales_set}}
-            )
-            results["updated"] += 1
-        else:
-            customer = {
-                "id": new_id("cust"), "code": code or await _ndn("customers", "code", "CUST-", width=4),
-                "entity_id": ent,
-                "name": name, "pic_name": pic_name, "phone": phone, "email": email,
-                "npwp": (row.get("npwp") or "").strip(),
-                "type": row.get("type", "Retail").strip() or "Retail",
-                "city": city, "status": "active", "created_by": actor["name"],
-                "created_at": now_iso(), **sales_set,
-                "addresses": [{"id": new_id("addr"), "label": "Alamat Utama",
-                               "recipient_name": pic_name, "phone": phone,
-                               "city": city, "address": address, "is_primary": True}]
-            }
-            await db.customers.insert_one(customer)
-            results["created"] += 1
+    # PLG-T5 — cocok/ubah/buat lewat pintu tulis pelanggan (`customer_import_service`); impor tidak menimpa pemilik/PIC/HP.
+    from services.customer_import_service import impor_pelanggan
+    results = await impor_pelanggan(rows, actor, ent, dry_run=dry_run)
     if not dry_run:
         await audit(actor["name"], "customers_imported", "customer", "bulk",
-                    {"total": results["total"], "created": results["created"]})
+                    {"total": results["total"], "created": results["created"], "updated": results["updated"],
+                     "errors": len(results["errors"]), "perlu_ditinjau": len(results["perlu_ditinjau"]),
+                     "selisih_pemilik": len(results["selisih_pemilik"])})
     return results
 
 
@@ -424,17 +512,22 @@ async def export_yarn(request: Request) -> Response:
 
 @router.get("/master-data/export-customers")
 async def export_customers(request: Request) -> Response:
-    await require_permission(request, "customer", "export")
+    actor = await require_permission(request, "customer", "export")
     ctx = await entity_ctx(request)   # hanya pelanggan PT yang berhak (dulu lintas-PT)
-    customers = await db.customers.find({"entity_id": {"$in": list(ctx.allowed_entity_ids or [])}},
-                                        {"_id": 0}).to_list(20000)
+    # PLG-T10 — cakupan baris sama dengan daftar CRM (`scope_query`: sales = tokonya + pelanggan umum PT); toko yang
+    # sudah digabung tidak ikut. Kursor tanpa batas (RP-01: dulu 20.000 baris pertama, sisanya hilang diam-diam).
+    from services.customer_service import scope_query
+    q = scope_query(actor, {"entity_id": {"$in": list(ctx.allowed_entity_ids or [])}, "status": {"$ne": "merged"}})
+    customers = [c async for c in db.customers.find(q, {"_id": 0})]
     users = {u["id"]: u async for u in db.users.find({"role": {"$in": roles_in_category("sales")}},
                                                      {"_id": 0, "id": 1, "name": 1, "email": 1})}
     for c in customers:   # kolom sama dengan format impor → ekspor bisa langsung diimpor ulang
         u = users.get(c.get("assigned_sales_id") or "") or {}
         c["sales_email"], c["sales_name"] = u.get("email", ""), c.get("assigned_sales_name") or u.get("name", "")
         c["address"] = next((a.get("address", "") for a in c.get("addresses") or [] if a.get("is_primary")), "")
-    fields = ["id", "code", "name", "pic_name", "phone", "email", "type", "city", "address", "status",
+        c["segment"] = c.get("segment") or c.get("type") or ""   # data belum dirapikan: `type` lama (impor memetakannya)
+    # PLG-AKHIR (M4) — kolom `segment` (dulu `type`, dibuang skrip perapian langkah `segmen`); impor membaca `segment`
+    fields = ["id", "code", "name", "pic_name", "phone", "email", "segment", "city", "address", "status",
               "sales_email", "sales_name", "npwp"]
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore")

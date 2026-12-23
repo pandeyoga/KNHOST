@@ -28,7 +28,7 @@ from dependencies import require_any_permission, require_permission
 from entity_scope import EntityContext, entity_ctx, resolve_requested_entity
 from services import credit_desk_service as desk
 from services import customer_statement_service as css
-from services.customer_service import can_access_customer, can_collect_customer, can_view_credit
+from services.customer_service import BACA_PT, can_access_customer, can_collect_customer, can_view_credit
 
 router = APIRouter(prefix="/api")
 
@@ -89,7 +89,7 @@ IZIN_RK = [("credit_profile", "view"), ("ar_receipt", "view")]
 async def _rekening_koran(request: Request, actor: Dict[str, Any], customer_id: str, entity_id: Optional[str],
                           date_from: Optional[str], date_to: Optional[str]) -> Dict[str, Any]:
     customer = await _pelanggan(customer_id)
-    if not await can_access_customer(actor, customer):
+    if not await can_access_customer(actor, customer, untuk=BACA_PT):   # PLG-T10 — satu PT pengguna
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     eid = _satu_pt(await entity_ctx(request), entity_id)
     try:
@@ -142,7 +142,7 @@ async def _rekening_koran_gabungan(request: Request, actor: Dict[str, Any], cust
                                    date_to: Optional[str]) -> Dict[str, Any]:
     from services import party_statement_service as pss
     customer = await _pelanggan(customer_id)
-    if not await can_access_customer(actor, customer):
+    if not await can_access_customer(actor, customer, untuk=BACA_PT):   # PLG-T10 — satu PT pengguna
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     eid = _satu_pt(await entity_ctx(request), entity_id)
     try:
@@ -188,8 +188,13 @@ async def customer_net_position(customer_id: str, request: Request, entity_id: O
     actor = await require_any_permission(request, [("payment_plan", "view"), ("credit_profile", "view")],
                                          detail=PESAN_EKSPOSUR)
     customer = await _pelanggan(customer_id)
-    if not await can_access_customer(actor, customer):
+    if not await can_access_customer(actor, customer, untuk=BACA_PT):   # PLG-T10 — PT cakupan pengguna
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
+    if customer.get("status") == "merged":   # PLG-T12 — posisi dibaca dari tujuan gabung: akses ke tujuan juga
+        from services.customer_merge_refs import alias_pelanggan
+        tujuan = (await alias_pelanggan([customer_id])).get(customer_id)
+        if tujuan and not await can_access_customer(actor, await _pelanggan(tujuan), untuk=BACA_PT):
+            raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     ctx = await entity_ctx(request)
     req = (entity_id or "").strip()
     if req == "all" or (not req and ctx.view_all):

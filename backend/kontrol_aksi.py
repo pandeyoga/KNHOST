@@ -137,4 +137,16 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # di daftar selalu-dua-orang (M7 a): pemegang izin putus sendiri / satu-satunya pemegang izin memutus di PT boleh
     # memutus sendiri, tercatat.
     _a("uang_muka_pemasok_langsung", "Uang muka pemasok tanpa PO", "B", "2", True, _PB),
+    # PLB-T9 (spec §6.7) — memutus verifikasi toko (foto depan toko + lokasi); pembanding = PENGAMBIL foto
+    # (`verification.captured_by_id`); tanpa nominal. Kelompok B, bawaan DUA orang (keputusan perancang 8: yang memutus
+    # orang lain dari pengambil foto). Longgar (M7 a): pemegang izin putus sendiri / satu-satunya pemegang `customer.verify`
+    # di PT boleh memutus sendiri, tercatat.
+    _a("customer_verify", "Verifikasi toko", "B", "2", False, _PJ),
 ]
+# BSK (BS kiloan, spec §11) — memutus pengajuan penghapusan barang BS; pembanding = PENGAJU (`diajukan_oleh`);
+# bernominal = nilai buku barang yang dihapus (`total_nilai`). Kelompok C, bawaan SATU orang.
+KONTROL_AKSI.append(_a("hapus_bs", "Penghapusan barang BS", "C", "1", True, _GD))
+# ADAPTASI (spec 2026-12-20 mode adaptasi inventory §6.2, B-3; keputusan pemilik A-3) — memposting Barang Keluar Manual
+# (BKM); pembanding = PEMBUAT draf; tanpa nominal (mode adaptasi tanpa jurnal). Kelompok C, bawaan SATU orang ("2" =
+# pembuat draf ≠ pemosting). Titik pasangnya dibangun bersama endpoint posting BKM (rencana Task 2).
+KONTROL_AKSI.append(_a("barang_keluar_manual", "Barang keluar manual", "C", "1", False, _GD))

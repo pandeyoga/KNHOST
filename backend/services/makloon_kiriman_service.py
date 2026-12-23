@@ -16,6 +16,9 @@ Rumus kiriman n (qty q):
     atau borongan → 0 (ditagih di kiriman terakhir). Tagihan jasa per kiriman (mode hutang PT, `receive_op_id =
     kiriman:<GRN>`).
   * nilai kain kiriman = bahan + jasa; biaya roll = nilai ÷ panjang, sisa pembulatan di roll terakhir.
+    BSK (spec §7.1): `inventory.bs_makloon_nilai_nol` aktif (dipotret di `kiriman_progress.hit`) dan kiriman berisi
+    roll non-BS → roll BS lahir bernilai 0 bertanda `bs_nilai`, nilai kiriman hanya ke roll non-BS
+    (`bs_nilai.bagi_nilai_hasil`; entri kiriman mencatat `bs_nilai_nol`).
   * jurnal (resep `posting_registry.post_makloon_step`): jasa per tagihan (Dr 1-1350 / Cr GR/IR) + terima kiriman
     Dr 1-1300 / Cr 1-1350 (`subcon_receipt`, sumber `<SPK>:<langkah>:k<n>`).
 """
@@ -312,6 +315,9 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
         await simpan()
     hit = prog["hit"]
     n, f, jasa, jejak_tarif = hit["n"], float(hit["f"]), float(hit["jasa"]), hit["jejak_tarif"]
+    from services import bs_nilai as _bsn   # BSK (spec §7.1) — pengaturan "roll BS dinilai nol" dipotret di `hit`
+    if await _bsn.potret_nilai_nol(hit, eid, sudah_ada_roll=bool(prog.get("lots"))):
+        await simpan()
 
     try:
         if not prog.get("consumed"):
@@ -340,9 +346,7 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
         nilai = round(bahan + jasa, 2)
         lots: List[Dict[str, Any]] = list(prog.get("lots") or [])
         dibuat = {x["roll_id"] for x in lots}
-        panjang = round(sum(float(r.get("length") or 0) for r in rolls_in), 2)
-        uc = round(nilai / panjang, 4) if panjang > 0 else 0.0
-        akhir = len(rolls_in) - 1
+        bagi = _bsn.bagi_nilai_hasil(rolls_in, nilai, nol_bs=bool(hit["bs_nilai_nol"]))   # BSK — roll BS-nol = 0
         induk = consumed.get("lot_ids") or []
         ref_mko = {"type": "makloon_order", "id": mko_id, "number": f"{order.get('mko_number')} step{seq} kiriman {n}"}
         for i, r in enumerate(rolls_in):
@@ -350,16 +354,16 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
             if rid in dibuat:
                 continue
             ln = round(float(r["length"]), 2)
-            biaya = uc
-            if i == akhir and ln > 0:
-                lalu_nilai = sum(round(round(float(x["length"]), 2) * uc, 2) for x in rolls_in[:akhir])
-                biaya = round((nilai - lalu_nilai) / ln, 6)
+            biaya = bagi["unit_costs"][i]   # BSK — sisa pembulatan di roll penanggung terakhir
             roll = await create_inbound_roll(
                 step.get("output_product_id"), r.get("warehouse_id") or wh, eid, ln, lot=str(r["lot"]).strip(),
                 unit=out_unit, grade=r.get("grade") or "A", acquired_via="subcon_receipt", ref_id=mko_id,
                 unit_cost=biaya, created_by=actor.get("name", ""), lot_source="makloon", lot_source_ref=ref_mko,
                 parent_lot_ids=induk, dye_lot=(r.get("dye_lot") or "").strip(), roll_id=rid,
-                status=rq["roll_status"], lot_status=rq["lot_status"])
+                status=rq["roll_status"], lot_status=rq["lot_status"],
+                grade_paksa=_bsn.adalah_bs(r.get("grade")))   # BSK — grade BS baris terima dihormati (R14)
+            if bagi["bs_nol"][i]:   # BSK — lahir bernilai 0 dengan sengaja (spec §6.2)
+                await _bsn.tandai_nol_makloon(roll["id"], mko_id, int(seq))
             await mqc.mark_roll(roll, rq, mko_id, f"{seq}-k{n}")   # tugas QC per kiriman (id tugas sendiri)
             lots.append({"roll_id": roll["id"], "lot": roll["lot"], "lot_id": roll.get("lot_id", ""),
                          "length": roll["length_remaining"], "unit": roll["unit"], "kiriman_ke": n})
@@ -394,7 +398,9 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
                "posted_at": now, "n": n, "fraction": round(f, 6), "consumed_qty": round(float(consumed.get(
                    "consumed_qty") or 0), 4), "material_value": bahan, "service_value": jasa, "value": nilai,
                "bill_id": prog.get("bill_id") or "", "tariff_trace": jejak_tarif, "lots": lots,
-               "gl_part": f"k{n}", "receipt_qc": prog.get("receipt_qc") or None, "warehouse_id": wh}
+               "gl_part": f"k{n}", "receipt_qc": prog.get("receipt_qc") or None, "warehouse_id": wh,
+               "bs_nilai_nol": _bsn.catatan_nol([f"roll_mko_{mko_id}_{seq}_k{n}_{i}" for i in range(len(rolls_in))],
+                                                rolls_in, bagi)}   # BSK — roll BS yang lahir bernilai 0
         tl = {"at": now, "event": "partial_posted",
               "note": f"Step {seq}: kiriman ke-{n} {q:g} {step.get('output_unit') or ''} via {entry.get('grn_number')}"
                       f" langsung jadi stok — bahan {rupiah(bahan)} ({f * 100:.1f} % bahan di mitra) + jasa "
@@ -418,13 +424,20 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
         raise
     order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
     await _preg.durable_makloon_step(order, int(seq))
-    await _sesudah(order, step, kir, grn, rq)
+    # KODE Task 7 (P-13) — roll kiriman langkah terakhir (tanpa QC kedatangan) yang lahir ber-grade non-A pindah ke varian
+    # grade-nya SESUDAH tulisan akhir kiriman (mode kait, tidak menggagalkan kiriman), sebelum isi ulang backorder.
+    gv = await mqc.selaraskan_grade_hasil(order, seq, [x["roll_id"] for x in kir.get("lots") or []], rq,
+                                          actor.get("name", ""))
+    await _sesudah(order, step, kir, grn, rq, pindah={v["product_id"] for v in gv["pindah"]})
+    if gv["pindah"] or gv["peringatan"]:
+        kir = {**kir, "varian_grade": gv["pindah"], "varian_grade_peringatan": gv["peringatan"]}
     return kir
 
 
 async def _sesudah(order: Dict[str, Any], step: Dict[str, Any], kir: Dict[str, Any], grn: Dict[str, Any],
-                   rq: Dict[str, Any]) -> None:
-    """Efek samping best-effort (tidak membatalkan kiriman): rantai dokumen dan pemenuhan backorder."""
+                   rq: Dict[str, Any], pindah: Optional[set] = None) -> None:
+    """Efek samping best-effort (tidak membatalkan kiriman): rantai dokumen dan pemenuhan backorder (+ varian grade tujuan
+    roll yang pindah, KODE Task 7)."""
     from services import doc_refs_service as _refs
     if kir.get("bill_id"):
         await _refs.safe_link(("vendor_bill", kir["bill_id"]), ("makloon_order", order["id"]), "settles",
@@ -435,5 +448,7 @@ async def _sesudah(order: Dict[str, Any], step: Dict[str, Any], kir: Dict[str, A
         try:
             from services.backorder_service import auto_fulfill_backorders
             await auto_fulfill_backorders(step.get("output_product_id"), order.get("entity_id") or "")
+            for pid in sorted(set(pindah or ()) - {step.get("output_product_id")}):
+                await auto_fulfill_backorders(pid, order.get("entity_id") or "")
         except Exception as exc:  # noqa: BLE001
             logger.warning("auto_fulfill_backorders sesudah kiriman makloon %s gagal: %s", order.get("id"), exc)

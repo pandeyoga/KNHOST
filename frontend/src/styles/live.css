@@ -1,0 +1,20 @@
+/* DS-T7 — "data seketika": sorot lembut baris yang baru muncul lewat muat ulang diam (spec §5.6-3, §11-7).
+   Layar memasang `kn-live-fresh` pada baris (mis. <tr>) yang id-nya ada di `freshIds` dari `usePagedList({live})`;
+   hook melepas kelas itu 3 dtk kemudian (`LIVE_FRESH_MS` di hooks/useLive.js — durasi animasi di bawah harus sama).
+   Latar memudar ke transparan; tanpa `forwards` supaya latar asli baris (sorot, kolom lengket) kembali sesudahnya. */
+@keyframes kn-live-fresh-pudar {
+  0%, 30% { background-color: var(--kn-success-soft, #E6F6EC); }
+  100% { background-color: transparent; }
+}
+
+.kn-live-fresh {
+  animation: kn-live-fresh-pudar 3s ease-out;
+}
+
+/* Gerak dikurangi: tanpa animasi, latar lembut diam selama kelas terpasang (3 dtk). */
+@media (prefers-reduced-motion: reduce) {
+  .kn-live-fresh {
+    animation: none;
+    background-color: var(--kn-success-soft, #E6F6EC);
+  }
+}

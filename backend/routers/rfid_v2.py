@@ -10,10 +10,11 @@ import json
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from db import db
-from dependencies import require_permission
+from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
 from services import rfid_v2_health as health
 from services import rfid_v2_latch as latch
+from services import rfid_v2_radio as radio_mod
 from services import rfid_v2_service as service
 from services import rfid_v2_sources as sources
 from services.rfid_ingest_service import authenticate
@@ -126,7 +127,34 @@ async def post_close(passage_id: str, request: Request):
 async def put_config(device_id: str, request: Request):
     await require_permission(request, 'rfid_device', 'configure')  # kebijakan perangkat/key infrastruktur yang ada
     actor, dev, _ = await _operator_device(request, device_id, True)
-    return await service.publish_config(dev, await _payload(request), actor)
+    body = await _payload(request)
+    # RFID-D — badan boleh profil mentah (seperti dulu) atau `{"config": {...}, "reason": "..."}`; profil DeviceConfig
+    # wajib `schema_version` sehingga tidak tertukar dengan pembungkus.
+    wrapped = isinstance(body, dict) and isinstance(body.get('config'), dict) and 'schema_version' not in body
+    cfg, reason = (body['config'], body.get('reason')) if wrapped else (body, None)
+    # RFID-D — aturan radio pemilik juga di jalur unggah mentah: pemeriksaan terbit dulu (galat lama tidak berubah),
+    # lalu di atas batas aman / region belum terbukti / `warn` = alasan wajib; di atas 30 dBm / region di luar tabel SDK
+    # ditolak. Layar memakai `POST …/radio` (pratinjau lebih dulu); jalur ini untuk skrip/teknisi.
+    service.check_config(dev, cfg)
+    before_cfg = await radio_mod.stored_config(dev, dev.get('v2_config_version'))
+    rev = radio_mod.review(cfg, before_cfg)   # M-5/M-6: perubahan berisiko terhadap versi aktif ikut diperingatkan
+    reason = radio_mod.require_reason(rev, reason)
+    res = await service.publish_config(dev, cfg, actor, meta={'actor_name': actor.get('name'), 'reason': reason or None,
+                                                              'source': 'config', 'based_on': dev.get('v2_config_version')},
+                                       expect_version=dev.get('v2_config_version'))
+    # P3 (audit kesiapan U300 18 Des): profil terbit = jejak `audit_logs` dengan ringkasan pengaman radio (region, batas
+    # daya, daya per port, cek antena, layanan bawaan, versi, pelaku) — pola `rfid_v2_gate_parameters_published` dan
+    # `profil-lab`. Profil yang ditolak tidak sampai ke sini (tidak ada baris audit). RFID-D: + perubahan lama → baru,
+    # peringatan radio, alasan.
+    changes = radio_mod.diff(before_cfg, cfg)
+    await audit(actor['name'], 'rfid_v2_config_published', 'rfid_device', device_id,
+                {**service.radio_safety_summary(cfg), 'actor_id': actor.get('id'), 'actor_name': actor.get('name'),
+                 'changes': [{'label': c['label'], 'old': c['old'], 'new': c['new']} for c in changes['fields']],
+                 'technical_changes': changes['technical'][:50], 'warnings': [w['code'] for w in rev['warnings']],
+                 'eirp': rev['ports']},
+                reason=reason, before=service.radio_safety_summary(before_cfg) if before_cfg else None,
+                source='rfid_v2_put_config')
+    return res
 
 
 @router.post('/rfid/v2/ops/devices/{device_id}/manifest')
@@ -168,6 +196,8 @@ async def overview(device_id: str, request: Request, cursor: str = None, limit: 
             'telemetry': dev.get('v2_telemetry'), 'telemetry_at': dev.get('v2_telemetry_at'),
             'transport': dev.get('v2_transport'), 'last_heartbeat': dev.get('last_heartbeat'),
             'health': await health.check_device(dev) if dev.get('v2_config_version') else [],
+            # RFID-D — "Radio & antena": nilai diterbitkan + baca-balik agent (tanpa query tambahan)
+            'radio': radio_mod.status(dev, cfg),
             'gate_latch': gate_latch, 'bindings': bindings,
             'sessions': await _visible_sessions(await service.device_sessions(dev, cfg), ctx) if cfg else [],
             'passages': rows, 'next_cursor': next_cursor}

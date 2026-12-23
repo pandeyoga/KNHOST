@@ -960,14 +960,16 @@ async def hidden_views_of(rid: str) -> List[str]:
 
 
 def _turn_alerts(perms: Dict[str, List[str]]) -> List[str]:
-    """Judul notifikasi "giliran" yang akan diterima pemegang izin ini (untuk pratinjau)."""
-    from services.turn_notification_service import TURN_MAP
+    """Judul notifikasi "giliran" yang akan diterima pemegang izin ini (untuk pratinjau). RQC-FIX 6b — juga peta retur
+    qc2 (`TURN_MAP_QC2`; judul yang sudah ada tidak diulang)."""
+    from services.turn_notification_service import TURN_MAP, TURN_MAP_QC2
     out: List[str] = []
-    for rules in TURN_MAP.values():
-        for rule in rules.values():
-            perm = rule.get("permission")
-            if perm and perm[1] in (perms.get(perm[0]) or []):
-                out.append(rule["title"])
+    for peta in (TURN_MAP, TURN_MAP_QC2):
+        for rules in peta.values():
+            for rule in rules.values():
+                perm = rule.get("permission")
+                if perm and perm[1] in (perms.get(perm[0]) or []) and (peta is TURN_MAP or rule["title"] not in out):
+                    out.append(rule["title"])
     return out
 
 

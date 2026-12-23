@@ -17,6 +17,10 @@ os.environ["KN_DISABLE_SCHEDULER"] = "1"
 # `backend/.env` milik pengembang dibaca aplikasi (load_dotenv tidak menimpa yang sudah ada). Kunci nilai yang mengubah
 # seed supaya hasil uji sama di semua mesin: tanpa data demo = 4 akun seed bersandi acak.
 os.environ["KN_DEMO_DATA"] = "false"
+# KODE perbaikan (pembersihan produksi 22 Des) — data contoh bisnis (gudang, produk, stok, pelanggan, pemasok, kas, PR,
+# karyawan & kehadiran contoh) kini hanya disemai mode demo. Uji di folder ini memakai data itu sebagai fixture: setelan
+# KHUSUS kerangka uji ini (`bootstrap._fixture_uji_on`, hanya berlaku di database tiruan) menjaga seed lama tetap ada.
+os.environ["KN_SEED_FIXTURE_UJI"] = "true"
 os.environ.pop("KN_INITIAL_PASSWORD", None)
 # Perbaikan G4 (M-3) — berkas unggahan uji (lampiran tagihan, bukti, arsip) ke folder sementara, bukan `backend/uploads`
 # repo (dulu uji tanpa pengalih modul — mis. lampiran tagihan biaya G4-C — meninggalkan berkas yang ikut ter-commit).

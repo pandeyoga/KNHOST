@@ -827,6 +827,53 @@ E("inventory.default_uom", group="stok", section="kerja-gudang", type="text", de
   consumers=("routers/products.py:create_product",), risk="low",
   ref="uom")
 
+# ADAPTASI (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §6.2, keputusan pemilik A-1..A-4)
+# — PT memakai modul persediaan dulu tanpa transaksi beli/jual: Barang Masuk/Keluar Manual (BMM/BKM) dan Ubah data roll
+# tanpa jurnal selama mode menyala. Pembaca satu: `services/adaptasi_service.py`. Pengubah = izin pengaturan modul stok.
+_ADP_IZIN = ("inventory", "configure")
+# Tinjauan akhir m5 — cakupan HANYA per PT: nilai "Semua PT" tidak bisa disimpan (menyalakan dokumen tanpa jurnal di
+# setiap PT sekaligus). Teks bantuan tetap menyebut alasannya.
+E("inventory.mode_adaptasi", group="stok", section="kerja-gudang", type="bool", default=False,
+  scopes=("entity",), permission=_ADP_IZIN, bertanggal=False,
+  label="Mode adaptasi persediaan (tanpa PO/SO)",
+  help=("Bila ya, PT ini boleh mencatat Barang Masuk Manual dan Barang Keluar Manual tanpa pesanan pembelian atau "
+        "penjualan, dan koreksi data roll tidak dibukukan ke jurnal. Dipakai selama masa adaptasi, sebelum pembelian, "
+        "penjualan, dan keuangan berjalan di sistem. Perhatian: nilai untuk Semua PT menyalakan dokumen tanpa jurnal "
+        "di SETIAP PT sekaligus — nyalakan per PT."),
+  impact=("Bila tidak, Barang Masuk/Keluar Manual tertutup untuk PT ini dan dokumen lamanya hanya bisa dibaca. Stok "
+          "yang dicatat selama adaptasi tetap menjadi stok resmi; nilainya dibukukan sekali lewat saldo awal saat "
+          "keuangan mulai dipakai."),
+  example="Ya untuk KANDA · staf gudang mencatat 12 roll datang tanpa PO → stok KANDA bertambah 12 roll, tanpa jurnal",
+  consumers=("services/adaptasi_service.py:mode_aktif",), risk="high", requires_reason=True)
+
+
+def _tujuan(kode: str, label: str, status_akhir: str, keterangan_wajib: bool = False) -> dict:
+    return {"kode": kode, "label": label, "status_akhir": status_akhir, "keterangan_wajib": keterangan_wajib}
+
+
+E("inventory.tujuan_keluar_manual", group="stok", section="kerja-gudang", type="table", row_shape="list",
+  scopes=("global", "entity"), permission=_ADP_IZIN, bertanggal=False,
+  default=[_tujuan("dijual_luar", "Dijual di luar sistem", "delivered"),
+           _tujuan("sampel", "Sampel ke pelanggan", "delivered"),
+           _tujuan("internal", "Pemakaian internal", "consumed"),
+           _tujuan("rusak", "Rusak/dibuang", "consumed"),
+           _tujuan("lainnya", "Lainnya", "delivered", True)],
+  columns=({"name": "kode", "label": "Kode", "type": "text", "default": "", "width": "120px"},
+           {"name": "label", "label": "Nama tujuan", "type": "text", "default": "Tujuan baru"},
+           {"name": "status_akhir", "label": "Status roll sesudah keluar", "type": "enum", "default": "delivered",
+            "options": [{"value": "delivered", "label": "Terkirim (ke pihak luar)"},
+                        {"value": "consumed", "label": "Habis terpakai"}], "width": "190px"},
+           {"name": "keterangan_wajib", "label": "Keterangan wajib", "type": "bool", "default": False,
+            "width": "110px"}),
+  label="Tujuan Barang Keluar Manual",
+  help=("Pilihan tujuan saat mencatat Barang Keluar Manual, beserta status roll sesudah keluar: terkirim bila barang "
+        "pergi ke pihak luar, habis terpakai bila dipakai sendiri atau dibuang. Tujuan yang mewajibkan keterangan "
+        "tidak bisa dicatat tanpa keterangan."),
+  impact=("Mengubah pilihan tujuan di form Barang Keluar Manual untuk dokumen baru; dokumen yang sudah dicatat tetap "
+          "memakai tujuan dan status rollnya."),
+  example="Tambah 'Hibah' · status Terkirim → roll yang keluar untuk hibah tercatat terkirim",
+  consumers=("services/adaptasi_service.py:tujuan_keluar",), risk="medium", requires_reason=True)
+
 E("inventory.min_cut_qty", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
   group="stok", section="memilih-stok", type="decimal", default=0.5,
   min=0, max=1000, step=0.1, unit="satuan dasar", scopes=("global", "entity"),

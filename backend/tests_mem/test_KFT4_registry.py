@@ -156,7 +156,9 @@ def test_KFT4_U3b_aliases_dan_penempatan_kunci_baru():
     # pembatalan pesanan perlu persetujuan). G6-B (MK-2) menambah +2 bertema toleransi
     # (`makloon.toleransi_selisih_faktur_pct`, `makloon.susut_di_atas_toleransi`). G6-D (E8) menambah +1 bertema toleransi
     # (`gl.cek_buku_pembantu_toleransi` — selisih buku besar vs buku pembantu yang diabaikan; gabung G6-B × G6-D).
-    assert hitung == {"persetujuan": 35 + 1 + 1, "pengingat": 20 + 5, "toleransi": 15 + 1 + 2 + 1}
+    # GRG-T1 menambah +1 bertema toleransi (`makloon.toleransi_kirim_pct` — batas selisih kirim bahan makloon tanpa
+    # persetujuan).
+    assert hitung == {"persetujuan": 35 + 1 + 1, "pengingat": 20 + 5, "toleransi": 15 + 1 + 2 + 1 + 1}
 
 
 # ── U4 — id kelompok lama di GET /effective ───────────────────────────────────────────────────────────────────────────

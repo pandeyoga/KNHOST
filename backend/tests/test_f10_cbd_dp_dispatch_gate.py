@@ -21,6 +21,7 @@ import os
 import pytest
 import requests
 from pymongo import MongoClient
+from _plg_pegang import pegang  # PLG R-T14c
 
 BASE = os.environ.get("REACT_APP_BACKEND_URL", "http://localhost:8001").rstrip("/") + "/api"
 DB = MongoClient(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))[os.environ.get("DB_NAME", "test_database")]
@@ -45,6 +46,7 @@ class Api:
 
 @pytest.fixture(scope="module")
 def u():
+    pegang(CUST, "sales@kainnusantara.id", ENT)   # PLG R-T14c: hanya pemegang toko yang boleh memesan
     return {k: Api(e) for k, e in (("sales", "sales@kainnusantara.id"), ("sadm", "salesadmin@kainnusantara.id"),
                                   ("mgr", "manager@kainnusantara.id"), ("fin", "finance@kainnusantara.id"),
                                   ("wh", "warehouse@kainnusantara.id"), ("whadm", "wh.admin@kainnusantara.id"),

@@ -3,9 +3,12 @@ import axios from "axios";
 import { toast } from "../hooks/use-toast";
 import { isScopeBlockedError, WRITE_BLOCK_TITLE } from "../utils/writeScope";
 import { docEntityFor, allowedEntityIds } from "./docEntityRegistry";
+import { LIVE_TAB_ID } from "./live/liveTab";
 
 // SEC-2 — kirim/terima HttpOnly session cookie (same-origin via ingress)
 axios.defaults.withCredentials = true;
+// DS-T6 — id tab ini; server menyalinnya ke `origin` sinyal seketika supaya tab pengubah mengenali perubahannya sendiri.
+axios.defaults.headers.common["X-Live-Client"] = LIVE_TAB_ID;
 
 export const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API = `${BACKEND_URL}/api`;

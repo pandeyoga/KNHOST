@@ -48,11 +48,12 @@ WRITE_LOCKED_STATUSES = {STATUS_ARCHIVED, STATUS_INACTIVE}
 # "Ubah status PKP" (`POST /api/entities/{id}/tax-status`), bukan PATCH; `ownership_pct` (K-10) ditambahkan.
 # KP-T6 (KP-18) — identitas kop surat satu sumber: `print_name` (nama di kop; kosong = nama legal), `tagline` (slogan),
 # `website` (situs) — dulu hanya ada sebagai teks di `document_branding`.
+# KODE (kode produk baru §5.1) — `kode_produk` = kode PT 2 huruf di kode artikel (KF/ST/CT), terkunci sesudah dipakai.
 EDITABLE_FIELDS = [
     "legal_name", "short_name", "type", "npwp", "address", "city",
     "doc_prefix", "logo_url", "is_group", "ownership_pct",
     "owner_name", "business_label", "phone", "email",
-    "print_name", "tagline", "website",
+    "print_name", "tagline", "website", "kode_produk",
 ] + [k for k in LOCATION_FIELDS if k != "city"]
 
 # (koleksi, field nomor, label manusiawi) — sumber "entitas sudah menerbitkan dokumen".
@@ -143,6 +144,7 @@ def uniform_entity(entity: Dict[str, Any]) -> Dict[str, Any]:
         "is_pkp": is_pkp(e),
         "status": e.get("status", STATUS_ACTIVE),
         "doc_prefix": e.get("doc_prefix", ""),
+        "kode_produk": e.get("kode_produk", "") or "",   # KODE — kode PT di kode produk baru
         "logo_url": e.get("logo_url", ""),
         # tambahan (superset) — dibutuhkan layar Entitas & Akses
         "npwp": e.get("npwp", ""),
@@ -193,9 +195,10 @@ async def first_issued_document(entity_id: str) -> Optional[Dict[str, Any]]:
             best = cand
     if best:
         return best
-    # Cadangan: sequence nomor sudah pernah dipakai walau dokumennya terhapus.
+    # Cadangan: sequence nomor sudah pernah dipakai walau dokumennya terhapus. Penghitung nomor ARTIKEL (kode produk,
+    # `kode_produk_service`) bukan nomor dokumen dan tidak memakai awalan dokumen PT — tidak ikut mengunci.
     seq = await db.number_sequences.find_one(
-        {"entity_id": entity_id, "last_no": {"$gt": 0}}, {"_id": 0})
+        {"entity_id": entity_id, "last_no": {"$gt": 0}, "doc_type": {"$not": re.compile("^ARTIKEL:")}}, {"_id": 0})
     if seq:
         return {"collection": "number_sequences", "label": "Nomor dokumen",
                 "number": f"{seq.get('prefix', '')}{int(seq.get('last_no', 0)):05d}",
@@ -232,7 +235,8 @@ async def assert_unique(field: str, value: str, exclude_id: str = "") -> None:
     val = (value or "").strip()
     if not val:
         return
-    label = {"short_name": "Nama singkat", "doc_prefix": "Kode dokumen"}.get(field, field)
+    label = {"short_name": "Nama singkat", "doc_prefix": "Kode dokumen",
+             "kode_produk": "Kode produk PT"}.get(field, field)
     async for row in db.business_entities.find({}, {"_id": 0, "id": 1, field: 1,
                                                     "legal_name": 1}):
         if row.get("id") == exclude_id:

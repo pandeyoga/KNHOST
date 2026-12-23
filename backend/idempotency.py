@@ -85,7 +85,13 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/tax/remittances",
                        # G5-C (BK-1) — bukti kas BKK/BKM: buat (per transaksi / gabung / dari mutasi) & batal dikirim
                        # ulang = satu bukti (id tetap dari kas / kunci; kas diklaim bersyarat).
-                       "/api/bukti-kas")
+                       "/api/bukti-kas",
+                       "/api/bs/",   # BSK — terima karung / jenis BS: kirim ulang = satu set karung
+                       # ADAPTASI P1a — Barang Masuk Manual: buat draf / posting / batal dikirim ulang = satu tulisan
+                       # (posting juga CAS draf → posting: kirim ulang tanpa kunci → 409, roll tidak ganda).
+                       "/api/inventory/manual-receipts",
+                       # ADAPTASI P1b — Barang Keluar Manual: buat draf / posting / batal dikirim ulang = satu tulisan.
+                       "/api/inventory/manual-issues")
 #: CR-T1 — jalur ber-id di tengah yang tidak bisa dinyatakan sebagai awalan (`/api/customers/{id}/credit-profile-requests`:
 #: mengajukan perubahan kredit). Dicocokkan penuh terhadap jalur permintaan.
 IDEMPOTENT_PATTERNS = (re.compile(r"^/api/customers/[^/]+/credit-profile-requests/?$"),
@@ -187,3 +193,8 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
 
 async def ensure_indexes() -> None:
     await db.idempotency_keys.create_index("expires_at", expireAfterSeconds=0)
+
+
+# GRG (spec §7.4) — kirim bahan dari daftar kirim makloon: klik ganda / kirim ulang = satu kiriman (jalur ber-id di
+# tengah, jadi pola, bukan awalan). `is_idempotent_path` membaca `IDEMPOTENT_PATTERNS` saat jalan.
+IDEMPOTENT_PATTERNS += (re.compile(r"^/api/makloon-orders/[^/]+/steps/\d+/issue-plan/issue/?$"),)

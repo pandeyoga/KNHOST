@@ -26,7 +26,22 @@ public final class SimulatedHardware implements C72HardwareAdapter {
     public final List<SimTag> field = new ArrayList<>();
     public final Deque<String> barcodes = new ArrayDeque<>();
     public int failWrites, silentWrites, power = 20, session = 0;
+    /** Tes: berapa kali daya diubah SAAT inventori berjalan (harus 0 — ganti preset menghentikan pindai dulu). */
+    public int powerSetWhileInventorying;
+    /** Tes: sekian panggilan stopInventory berikutnya melempar galat SDK (inventori tetap berjalan). */
+    public int failStops;
+    /** Tes: sekian panggilan stopInventory berikutnya mengembalikan false (SDK tidak mengonfirmasi; radio tetap jalan). */
+    public int unconfirmedStops;
+    /** Tes: sekian panggilan setPower berikutnya melempar galat SDK. */
+    public int failSetPower;
     public boolean initOk = true, threaded;
+    /** Radar simulasi: false = SDK menolak startRadar (skenario uji jatuh ke cara lama). Sudut tag tetap (derajat). */
+    public boolean radarOk = true;
+    public int radarTagAngle = 120;
+    private volatile boolean radarOn;
+    private volatile RadarListener radarListener;
+    private Thread radarWorker;
+    private int radarHeading;
     private volatile boolean inventorying, ready;
     private volatile TagListener listener;
     private Thread worker;
@@ -94,6 +109,8 @@ public final class SimulatedHardware implements C72HardwareAdapter {
 
     @Override
     public synchronized boolean stopInventory() {
+        if (failStops > 0) { failStops--; throw new IllegalStateException("SDK simulasi: stop gagal (skenario uji)"); }
+        if (unconfirmedStops > 0) { unconfirmedStops--; return false; }
         inventorying = false;
         if (worker != null) { worker.interrupt(); worker = null; }
         listener = null;
@@ -102,7 +119,13 @@ public final class SimulatedHardware implements C72HardwareAdapter {
 
     @Override public boolean inventorying() { return inventorying; }
     @Override public int getPower() { return power; }
-    @Override public boolean setPower(int dbm) { if (dbm < 5 || dbm > 30) return false; power = dbm; return true; }
+    @Override public boolean setPower(int dbm) {
+        if (failSetPower > 0) { failSetPower--; throw new IllegalStateException("SDK simulasi: setPower galat (skenario uji)"); }
+        if (inventorying) powerSetWhileInventorying++;
+        if (dbm < 5 || dbm > 30) return false;
+        power = dbm;
+        return true;
+    }
     @Override public int getSession() { return session; }
     @Override public boolean setSession(int s) { if (s < 0 || s > 3) return false; session = s; return true; }
 
@@ -139,6 +162,47 @@ public final class SimulatedHardware implements C72HardwareAdapter {
     }
 
     @Override public boolean stopLocate() { return true; }
+
+    /** Satu putaran radar: arah hadap berputar pelan (+3°); tag yang dicari (bila ada di medan) di sudut tetap. */
+    public void emitRadarOnce(String epc) {
+        RadarListener l = radarListener;
+        if (l == null || !radarOn) return;
+        radarHeading = (radarHeading + 3) % 360;
+        l.onHeading(radarHeading);
+        for (SimTag t : new ArrayList<>(field)) {
+            if (t.present && t.epc.equals(epc)) {
+                l.onTag(radarTagAngle, (int) Math.max(0, Math.min(100, (t.rssi + 80) * 2)));
+                return;
+            }
+        }
+    }
+
+    @Override
+    public synchronized boolean startRadar(String epc, RadarListener l) {
+        if (!ready || !radarOk || radarOn || l == null) return false;
+        radarListener = l;
+        radarOn = true;
+        emitRadarOnce(epc);
+        if (threaded) {
+            radarWorker = new Thread(() -> {
+                while (radarOn) {
+                    try { Thread.sleep(100); } catch (InterruptedException e) { return; }
+                    if (radarOn) emitRadarOnce(epc);
+                }
+            }, "sim-radar");
+            radarWorker.setDaemon(true);
+            radarWorker.start();
+        }
+        return true;
+    }
+
+    @Override
+    public synchronized boolean stopRadar() {
+        radarOn = false;
+        radarListener = null;
+        if (radarWorker != null) { radarWorker.interrupt(); radarWorker = null; }
+        return true;
+    }
     @Override public boolean openBarcode(BarcodeListener l) { barcodeListener = l; return true; }
 
     @Override
@@ -154,5 +218,5 @@ public final class SimulatedHardware implements C72HardwareAdapter {
     @Override public void stopBarcode() { }
     @Override public void closeBarcode() { barcodeListener = null; }
     @Override public JSONObject battery() { return Json.obj("level_pct", 87, "health", "simulasi", "temperature_c", 31.5); }
-    @Override public void release() { stopInventory(); ready = false; }
+    @Override public void release() { stopInventory(); stopRadar(); ready = false; }
 }

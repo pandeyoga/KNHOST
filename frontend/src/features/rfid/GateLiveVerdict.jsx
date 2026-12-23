@@ -11,6 +11,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { canCurrent } from "../../config/roles";
 import { fmtTime } from "./rfidShared";
 import usePolling from "./usePolling";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 const FETCH_STALE_S = 15;
 const HEARTBEAT_STALE_S = 120;
@@ -25,16 +26,25 @@ export function useGateStatus(gateId, enabled, onNewRed, protocol) {
   const [fetchError, setFetchError] = useState("");
   const [now, setNow] = useState(Date.now());
   const seen = useRef(null);
+  // Fix ronde 1 — polling & sinyal bisa berjalan bersamaan: hanya jawaban permintaan TERBARU yang dipakai, supaya jawaban
+  // lama yang lambat tidak menurunkan MERAH ke keadaan sebelumnya. Mengembalikan true untuk jawaban basi (yang terbaru
+  // memegang `lastOk`/galat).
+  const reqSeq = useRef(0);
   const fetchOnce = async () => {
     if (!gateId) return true;
+    const n = ++reqSeq.current;
     try {
       const r = await axios.get(gateStatusUrl(gateId, protocol));
+      if (n !== reqSeq.current) return true;
       setData(r.data); setLastOk(Date.now()); setFetchError("");
       const p = r.data.passage;
       if (p && p.verdict === "red" && seen.current !== null && seen.current !== p.id + p.red_count) onNewRed?.();
       seen.current = p ? p.id + p.red_count : "";
       return true;
-    } catch (e) { setFetchError(apiErrorText(e, "Gagal mengambil status gate")); return false; }
+    } catch (e) {
+      if (n !== reqSeq.current) return true;
+      setFetchError(apiErrorText(e, "Gagal mengambil status gate")); return false;
+    }
   };
   const load = async () => { await fetchOnce(); };
   useEffect(() => {
@@ -47,6 +57,9 @@ export function useGateStatus(gateId, enabled, onNewRed, protocol) {
   // "TIDAK TERHUBUNG — TAHAN" bila data lebih tua dari FETCH_STALE_S, jadi mundur tidak pernah memberi hijau basi).
   usePolling(async () => { if (!(await fetchOnce())) throw new Error("gate status"); },
     { intervalMs: 4000, maxMs: 30000, enabled: !!(enabled && gateId) }, [gateId, protocol]);
+  // DS-T17 — sinyal `rfid` (lintasan dibuka, putusan final, latch dilepas) mempercepat lampu; polling TETAP (liveness:
+  // umur data menentukan "TIDAK TERHUBUNG").
+  useRfidLive(RFID_TOPICS.gate, () => fetchOnce(), { enabled: !!(enabled && gateId) });
   const fetchAge = lastOk ? Math.round((now - lastOk) / 1000) : null;
   const hb = data?.device?.heartbeat_age_s;
   const offline = !lastOk || fetchAge > FETCH_STALE_S;

@@ -10,8 +10,15 @@ Gangguan yang bisa diatur (`faults`, nomor = urutan format yang DITERIMA, mulai 
   hang={9}                 label macet: tidak pernah selesai sampai `release_hang()` (uji timeout → tidak pasti)
   drop_at=N                koneksi diputus saat format ke-N diterima (`drop_prints=True` → label tetap tercetak)
   duplicate_results=True   balasan ^RV/^HV dikirim dua kali
-  status_mute=True         tidak menjawab ~HS/~HQES (uji timeout status)
+  status_mute=True         tidak menjawab ~HS/~HQES (uji timeout status / status_mode none)
   head_open=True           kepala terbuka (tidak siap)
+  readback_mute=True       chip tetap ditulis tetapi ^HV/^RVE tidak pernah dijawab (A2 gagal sebagian)
+  never_busy=True          ~HS selalu "diam" (buffer 0, sisa 0) walau sedang mencetak (A3 gagal)
+  late_readback={2}        balasan ^HV label ke-2 tidak dikirim di koneksinya, tetapi di koneksi format BERIKUTNYA
+                           (balasan basi, K3)
+
+Bantuan uji 0.2.2: `on_format(n, fmt)` dipanggil saat format diterima (sebelum masuk antrean cetak) — uji start barrier;
+`status_delay_s` = jeda sebelum menjawab ~HS/~HQES (meniru waktu jawab printer); tiap label tercatat `t` (monotonic).
 
 Pakai manual:  python simulator/zpl_printer_sim.py --port 9100 --encode-fail 3,6 --paper-out-after 5
 """
@@ -34,8 +41,13 @@ _TILDE = ("~HQES", "~HS", "~HI", "~JA")
 
 class SimPrinter:
     def __init__(self, host: str = "127.0.0.1", port: int = 0, dpi: int = 203, print_delay_s: float = 0.15,
-                 faults: Optional[Dict[str, Any]] = None, model: str = "CP30-SIM"):
+                 faults: Optional[Dict[str, Any]] = None, model: str = "CP30-SIM", label_dots: Optional[int] = None,
+                 status_delay_s: float = 0.0):
         self.host, self.port, self.dpi, self.delay, self.model = host, port, dpi, print_delay_s, model
+        self.status_delay_s = float(status_delay_s)
+        self.on_format: Optional[Any] = None    # uji: dipanggil (n, fmt) saat format diterima
+        # panjang label terukur (~HS kolom ke-4). CP30EN nyata 18 Des: 241 titik @300 dpi (≈ 20,4 mm)
+        self.label_dots = label_dots or (176 if dpi == 203 else 260)
         self.faults: Dict[str, Any] = dict(faults or {})
         self.cv = threading.Condition()
         self.queue: Deque[Tuple[int, str, Any]] = deque()
@@ -52,6 +64,8 @@ class SimPrinter:
         self._stop = threading.Event()
         self._threads: List[threading.Thread] = []
         self.connections = 0
+        self._late: str = ""                    # balasan basi yang dikirim di koneksi format berikutnya
+        self.commands: List[str] = []           # perintah ~ yang diterima (uji: mode none tidak mengirim ~HS)
 
     # ── kontrol uji ──
     def set_fault(self, **kw: Any) -> None:
@@ -112,8 +126,10 @@ class SimPrinter:
         with self.cv:
             in_buf = len(self.queue)
             remaining = 1 if self.current is not None else 0
+            if self.faults.get("never_busy"):
+                in_buf = remaining = 0
             paused = 1 if (self.paused or self.paper_out) else 0
-            f1 = f"030,{1 if self.paper_out else 0},{paused},0176,{in_buf:03d},0,0,0,000,0,0,0"
+            f1 = f"030,{1 if self.paper_out else 0},{paused},{self.label_dots:04d},{in_buf:03d},0,0,0,000,0,0,0"
             f2 = f"000,0,{1 if self.head_open else 0},0,0,2,6,0,{remaining:08d},1,000"
         return f"{STX}{f1}{ETX}\r\n{STX}{f2}{ETX}\r\n{STX}1234,0{ETX}\r\n"
 
@@ -166,14 +182,18 @@ class SimPrinter:
                     buf = buf[1:]
                     continue
                 buf = buf[len(cmd):]
+                self.commands.append(cmd)
                 if self.faults.get("status_mute") and cmd in ("~HS", "~HQES"):
                     continue
+                if self.status_delay_s and cmd in ("~HS", "~HQES"):
+                    time.sleep(self.status_delay_s)
                 if cmd == "~HS":
                     self._send(conn, alive, self._status_frames())
                 elif cmd == "~HQES":
                     self._send(conn, alive, self._hqes())
                 elif cmd == "~HI":
-                    self._send(conn, alive, f"{STX}{self.model},V0.1-SIM,{self.dpi},8192KB{ETX}\r\n")
+                    dpmm = {203: 8, 300: 12, 600: 24}.get(self.dpi, 8)   # seperti Zebra/CP30EN: titik per mm
+                    self._send(conn, alive, f"{STX}{self.model},V0.1-SIM,{dpmm},8192KB{ETX}\r\n")
                 elif cmd == "~JA":
                     with self.cv:
                         self.queue.clear()
@@ -186,6 +206,12 @@ class SimPrinter:
                 return buf[start:]
             fmt = buf[start:end + 3]
             buf = buf[end + 3:]
+            with self.cv:
+                late, self._late = self._late, ""
+            if late:
+                self._send(conn, alive, late)    # balasan basi label sebelumnya muncul di koneksi ini (K3)
+            if self.on_format:
+                self.on_format(self.received + 1, fmt)
             with self.cv:
                 self.received += 1
                 n = self.received
@@ -241,7 +267,7 @@ class SimPrinter:
                 chip = ("F" + epc[1:]) if epc[0] != "F" else ("E" + epc[1:])
         texts = [t for t in _FD.findall(fmt) if t and not re.fullmatch(r"[0-9A-Fa-f]{24}", t)]
         rec = {"n": n, "epc_expected": epc, "chip_epc": chip, "void": fail, "texts": texts,
-               "at": datetime.now(timezone.utc).isoformat(), "zpl": fmt}
+               "at": datetime.now(timezone.utc).isoformat(), "t": time.monotonic(), "zpl": fmt}
         with self.cv:
             self.labels.append(rec)
             if chip:
@@ -254,6 +280,12 @@ class SimPrinter:
             out += f"_{'-' if fail else '+'},1_"
         if epc is not None and hv:
             out += f"EPC[{'' if fail else chip}]\r\n"
+        if self.faults.get("readback_mute"):
+            return
+        if out and n in set(self.faults.get("late_readback") or []):
+            with self.cv:
+                self._late += out
+            return
         if out:
             self._send(conn, alive, out * (2 if self.faults.get("duplicate_results") else 1))
 
@@ -269,10 +301,14 @@ def main() -> None:
     ap.add_argument("--hang", default="")
     ap.add_argument("--drop-at", type=int)
     ap.add_argument("--duplicate-results", action="store_true")
+    ap.add_argument("--status-mute", action="store_true", help="tidak menjawab ~HS/~HQES (gladi status_mode none)")
+    ap.add_argument("--readback-mute", action="store_true", help="tidak menjawab ^HV/^RVE")
+    ap.add_argument("--never-busy", action="store_true", help="~HS selalu diam")
     a = ap.parse_args()
     nums = lambda s: {int(x) for x in s.split(",") if x.strip()}  # noqa: E731
     faults: Dict[str, Any] = {"encode_fail": nums(a.encode_fail), "hang": nums(a.hang),
-                              "duplicate_results": a.duplicate_results}
+                              "duplicate_results": a.duplicate_results, "status_mute": a.status_mute,
+                              "readback_mute": a.readback_mute, "never_busy": a.never_busy}
     if a.paper_out_after is not None:
         faults["paper_out_after"] = a.paper_out_after
     if a.drop_at:

@@ -1,5 +1,107 @@
 # SESSION HANDOFF — Kain Nusantara (WMS/ERP)
 
+> **17 Des 2026 — Retur QC dua tahap (RQC) selesai di kode** (cabang `worktree-agent-a81b8354cd2254eb9`, dasar `0fca9768`, commit
+> `d3fb09c5..` `[RQC-T1…T14]`, **belum digabung ke `main`, belum di-push, belum di produksi**; review lintas topik sesudah gabung).
+> Spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` (keputusan pemilik 16 Des RQ-1…RQ-6); rencana
+> `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap.md`; **hasil, angka uji, gate, ruling, LANGKAH RILIS WAJIB, titik keputusan pemilik,
+> yang ditunda: `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md`**. Dibangun: penanda `sales_returns.flow="qc2"` (sakelar
+> `returns.alur_dua_tahap`, **bawaan mati** — menyalakan global = langkah rilis 2), pemeriksaan awal di HP sales (pindai QR, foto, hangtag/label,
+> perkiraan), putusan berizin ("Sudah saya periksa"), Finance memproses uang sebelum QC (izin baru `sales_return.post`), nilai barang sejak nota kredit
+> (akun baru 1-1320 + `return_transit_values`, pendaratan, Tandai hilang, pembalikan qc2), pemegang barang + tanda terima, kiriman ke Rancamalang `KRT-`
+> (biaya per roll, ongkir pelanggan dipotong / antre ditagih, kode `salah_pesan`), QC lewat SPK QC retur, Terapkan nasib (`return_roll_fates`), temuan
+> pelanggan, draf klaim pemasok `KRP-`; tab hub Retur "Kiriman ke Rancamalang" & "Klaim Pemasok"; tiga antrean Finance; INV-RQC-01/02. Retur lama tetap
+> alur lama (M1/M6). Bukti: `tests_mem` 5830 lulus / 31 gagal (25 lama + 5 suku hitungan uji akibat RQC yang **diperbaiki di T14** + 1 PMT2 bergantung tanggal,
+> gagal juga di dasar) — angka itu dari jalan suite penuh SEBELUM perbaikan T14 `39c5c6c5`; suite penuh **belum dijalankan ulang**
+> sesudah `39c5c6c5` maupun sesudah gabung ke `integrasi-rgb`, jadi "0 merah baru" belum terbukti untuk pohon rilis — bukti sahnya =
+> satu jalan `tests_mem` penuh pohon gabungan (tugas pengendali); RQC 123/123; jest terkait 19/19 suite, 194/194; gate `--quick` sekali: 5 pelanggaran baru dari cabang (pembanding 1 + pemeriksaan manual 4: pagar gudang terima kiriman, cadangan pengaturan foto, 3 baseline UX) **diperbaiki** di `39c5c6c5`, sisa merah lama/artefak kontainer. **Deploy hanya atas perintah pemilik**
+> (izin per tindakan) dan sesudah langkah rilis §7 berkas hasil.
+> **Gabung 17 Des:** RQC digabung ke cabang `integrasi-rgb` di atas GRG + BSK + `[GRG-BSK-FIX]` + `[LATIH-SALES]` (commit `[RQC] Gabung: retur QC dua tahap …`); glosarium RQC dinomori ulang menjadi KN_32 §9.45; satu jalan `tests_mem` penuh pohon gabungan belum dijalankan saat gabung (tugas pengendali). Belum di-push/produksi.
+
+> **17 Des 2026 — Greige keluar per yard (GRG) selesai di kode** (worktree cabang `worktree-agent-a164b18bd27aa68d3`, basis `main` `99eaa924`,
+> commit `c4b65a5d..` `[GRG-T1…T8]`; **belum di-rebase/merge, belum di-push, belum di produksi**). Spec `docs/superpowers/specs/2026-12-16-greige-keluar-per-yard-design.md`;
+> rencana `docs/superpowers/plans/2026-12-16-greige-keluar-per-yard.md`; **hasil, angka uji, gate, ruling, langkah pemilik, yang ditunda:
+> `docs/superpowers/plans/2026-12-16-greige-keluar-per-yard-hasil.md`**. Dibangun: toleransi kirim bahan makloon per PT (`makloon.toleransi_kirim_pct`, bawaan **3 %**;
+> di luar batas → 409 `DI_LUAR_TOLERANSI` kecuali disetujui pemegang izin baru `makloon_order.approve_issue_deviation` — Admin/Manajer/Finance — dengan alasan;
+> berlaku juga untuk "Issue ke Makloon" lama = **perubahan perilaku sejak rilis**), saran roll utuh terdekat jumlah SPK, daftar kirim `makloon_issue_plans`
+> (satu aktif per langkah, `rev`, setujui selisih, kirim idempoten), cek muat C5 jenis `outbound_makloon` (sesi `makloon_loading`; hanya roll daftar terbaca yang dicatat
+> keluar, roll bukan daftar = KEMBALIKAN, tak terbaca = tidak dimuat), layar web di kartu langkah Order Makloon, APK **0.3.0-lab** (APK < 0.3.0 tidak melihat jenis baru;
+> APK di folder pengendali `.superpowers/sdd/2026-12-16-retur-greige-bs/`, SHA256 `A66A6799…762406`, tidak di-commit). Bukti: `tests_mem` 5772 lulus / 30 gagal = 25 lama
+> + 3 GRG (hitungan kunci pengaturan, diperbaiki `86b83568`) + 2 jam/tanggal di luar GRG (`PMT2` fixture tanggal tetap merah sejak 17 Des; `G4C_T8` U8 bila 00–07 WIB);
+> jest terkait 15/127 lulus; gate `--quick` 0 pelanggaran baru sesudah perbaikan pagar gudang E4.1 (`156161d7`); `verify_contract` OK; host C5 343/0.
+> **Belum diuji di C5 fisik dan belum dilihat di peramban** (langkah pemilik §8 berkas hasil, termasuk regresi cek muat SO di 0.3.0 **dan** 0.2.0).
+> Merge: rebase ke `main` (topik retur/BS menyentuh berkas makloon yang sama), lalu bangkitkan ulang `CODEBASE_MAP.md` + `petaEndpointIzin.json`. Deploy hanya atas perintah pemilik.
+
+> **13 Des 2026 — Pelanggan = toko jelas, Tahap 2 (fitur klien T1–T5) selesai di kode** (langsung di `main`, commit `e31a05d4..` `[PLB-T0…T13]`,
+> **belum di-push, belum di produksi**). Spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md` §6; rencana
+> `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2.md`; **hasil, angka uji, gate, ruling, langkah pemilik, yang ditunda:
+> `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2-hasil.md`**. Dibangun: pemilih toko di server (`/api/customer-picker`; pemegang + belanja terakhir),
+> toko tanpa belanja (`customer_dormancy` + kasus + tugas harian 06.30 WIB + keputusan di meja Admin Sales), pindah sales/PT dari layar, permintaan pegang toko lepas,
+> verifikasi toko foto + lokasi (izin `customer.verify`, kontrol dua orang), laporan + tab Pergerakan Pelanggan, Tanya KN selaras. **Semua pengaturan baru bawaan mati / "Hanya laporan"**
+> (`pelanggan.hari_tanpa_belanja`, `…tindakan_tanpa_belanja`, `…hari_pengingat_sebelum`, `…wajib_foto_lokasi`, `…verifikasi_sebelum_order`; yang terakhir hanya mengunci toko yang didaftarkan
+> sesudah tanggal berlaku). Bukti: `tests_mem` 5693 lulus / 31 gagal (25 lama + **5 tes baru merah akibat Tahap 2** [antrean `verifikasi_toko` di `nominal_registry`, literal `customer_verify`, izin `customer.verify` di PRT9/KFIN01, Finance belum memegangnya] + 1 artefak KPT9) — **diperbaiki di gelombang perbaikan review akhir**; jest 385/387 suite (2 merah akibat Tahap 2: `kfin01FinanceSetaraManajer`, `roleReach`); gate `--quick` 0 pelanggaran baru; `verify_contract` OK; env A: tidak ada gagal karena kode baru. Catatan: INV-BAL-02 `ent_ksc` Δ 3,996,000 di DB dev (data uji, bukan Tahap 2). Catatan: skrip pelatihan `A1_order_to_cash.js`/`S3_situasi_penjualan.js` masih memperlakukan `pos-customer-select` sebagai `<select>`
+> (perlu diperbarui pemilik/pelatih); peran Admin Sales bawaan tidak melihat antrean tanpa belanja/permintaan pegang (butuh `sales_force.assign`). Deploy hanya atas perintah pemilik.
+
+> **12 Des 2026 — Pelanggan = toko jelas, Tahap 1 (fondasi skema) selesai di kode** (langsung di `main`, commit `79dea489..` `[PLG-T1…T14]`,
+> **belum di-push, belum di produksi**). Spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md`; rencana
+> `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1.md`; **hasil, angka uji, gate, ruling, langkah pemilik:
+> `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1-hasil.md`**. Dibangun: nama toko/brand yang diperiksa (≠ PIC, `name_key`, HP baku),
+> satu pintu tulis (`customer_write_service`, cek kembar lintas PT) dan satu pintu kepemilikan (`customer_ownership` + `customer_owner_history`),
+> alamat per alamat (satu utama), satu definisi belanja (`customer_activity`) + atribusi bertanggal (`atribusi_sales`), penjaga pesanan
+> (`customer_order_guard`: hanya PT pengelola & pemegang), gabung pelanggan menyeluruh, skrip pemilik `scripts/pelanggan_rapikan.py`.
+> Bukti: `tests_mem` 5613 lulus / 29 gagal (semua juga gagal sebelum rencana → 0 baru), jest 99/99 (3 sempat kehabisan waktu saat beban, lulus sendiri),
+> integritas INV-PLG/INV-BAL hijau (WARN 22 saldo basi, wajar), `verify_contract` OK. **Sesudah perbaikan (13 Des):** gate terarah 0 pelanggaran baru (3 temuan awal diperbaiki); fixture env A mengikuti aturan pemegang
+> (59 butir gagal-baru → 51 sembuh); toko tanpa pemegang tetap tidak boleh dipesan sales, pesannya kini kode `TOKO_LEPAS`. **Merah diketahui yang tersisa:**
+> `test_decisions_d4_http::test_k01_…` (aging per sales masih menyaring pemegang kini, bukan porsi atribusi — KP-6; diperbaiki di gelombang perbaikan akhir) dan
+> `test_iter275` AlurB 8 butir (stok dev habis, data). **Pemilik sebelum deploy:** `scripts/pelanggan_rapikan.py --cek` lalu `--terapkan` di produksi **atas izin**,
+> urutan tetap `atribusi → riwayat → gabung_beku → aktivitas → kunci → segmen → pembuat → usang`, **sebelum pindah sales massal**. Tahap 2 mengajukan pegang toko lepas. Tahap 2 (kasus tanpa belanja, klaim toko lepas,
+> verifikasi toko, laporan pergerakan) belum direncanakan rinci.
+
+> **10 Des 2026 — Kesiapan reader U300 + revisi radio C5** (langsung di `main`, **belum di-push, belum di produksi**).
+> (1) **C5 radio (9 Des, K-RFID-12/13/14):** daya per mode + pilihan Dekat/Normal/Jauh diatur admin di ERP (layar
+> *Radio C5*, izin `rfid_device.configure`), roll asing kuat = merah/blokir, lemah = abu-abu tidak dikirim, operator boleh
+> **Keluarkan** dengan alasan (tercatat ERP; pengecualian yang ditolak ERP = TIDAK BERSIH, gagal-tertutup), cari roll
+> 30 dBm. APK C5 `0.2.0-lab` (6741f487) terpasang di alat; **uji A–C dengan pemilik belum** (jarak per pilihan, Keluarkan →
+> "BERSIH · 1 dikeluarkan operator", cari roll ≥ 6 m). Data uji C5 `SO-UJI-HH-01` disiapkan ulang 10 Des.
+> (2) **U300 0.5.1-lab** (rencana `docs/superpowers/plans/2026-12-10-kesiapan-u300.md`, runbook
+> **`docs/rfid/LAB_U300_LOKAL.md`**): audit pra-perangkat menemukan uji meja memancar ke semua port tanpa batas daya &
+> bawaan SIMULASI, agent hanya HTTPS, profil lab tidak bisa dibuat tanpa sunting JSON — semua ditutup (uji meja: port
+> dikonfirmasi per mode+sesi+boot, daya uji 15 dBm baca-balik, `free` sebelum pemulihan, bukti pita frekuensi, papan PIN,
+> berkas hasil `adb pull`; agent: HTTP hanya APK debug ke loopback/RFC1918, cek antena tersambung, modul dilepas, batas
+> daya `radio.max_conducted_dbm` bawaan 16, `block_after_init`, berhenti aman, kunci PIN monotonik; ERP: validasi profil
+> `kn-u300-v1` setara agent → 400 `INVALID_AGENT_PROFILE`, Monitor Gerbang `gate`/`protocol v2`, skrip
+> `scripts/uji_seketika/rfid_data_uji.py` `sj --epc`, `profil-lab` (opsi daya/batas/antena/layanan bawaan/cek antena/
+> RSSI/TagFocus/FastID), `reset`, `bersihkan` per id+penanda). Bukti: host 721 asersi + skema/snapshot, build+lint 0 error,
+> V2 integrasi 156 + extended 36, PREP-D1 21, D2/H 21, jest 66, gate `--quick` 0 baru; review per tugas + review akhir
+> bersih. **Belum dijalankan di U300 fisik.** Menunggu: kabel LAN (atau pakai hotspot laptop — WiFi kantor memblokir
+> antarperangkat), lalu uji meja K-RFID-03 bersama pemilik. Printer CP30EN menunggu gulungan label RFID + LAN (tanpa WiFi).
+> Diparkir: logika latar RF_ONLY (tag diam → kuning, keputusan gate), form profil di UI, fixture uji PREP-D2/H butuh produk
+> meter, tolak ubah identitas profil.
+
+> **9 Des 2026 — Data seketika tahap 1a selesai di kode** (langsung di `main`, **belum di-push, belum di produksi**):
+> perubahan data orang lain muncul tanpa muat ulang. Server mengirim sinyal "data berubah" tanpa isi lewat SSE
+> `GET /api/live` (hub di dalam proses, gabung 250 ms, cakupan per PT, sakelar mati `KN_LIVE=0` — perlu restart
+> kontainer; pantau `GET /api/live/status`, izin `settings.view`); layar lalu memuat ulang datanya sendiri. Tersambung:
+> **lonceng**, **layar gudang web & HP** (transfer, putaway, keluar, cek muat, pick list, stok, opname, registrasi) dan
+> **handheld C5** (`GET /api/handheld/live`, aplikasi `0.2.0-lab`/versionCode 2). Bukti:
+> `docs/superpowers/plans/2026-12-08-data-seketika-bukti.md` (dua sesi 5/5: notifikasi/transfer ≈0,9 dtk, PT lain 0
+> permintaan, pulih ≤38 dtk setelah backend siap; tests_mem 5413 lulus — 25 merah juga merah sebelum DS di `d2ae06ff`,
+> 2 lingkungan, 3 DS diperbaiki `df3398c1`; jest 2935/2955, 20 lingkungan; gate `--quick` & `--ci` 0 pelanggaran DS).
+> **23 putusan koordinator** + yang ditunda ke 1b: `docs/superpowers/plans/2026-12-08-data-seketika-putusan.md`.
+> **Perluasan 9 Des — semua alur RFID seketika** (pemilik; spec §13, rencana Task 16–19): sinyal per **kejadian** dari
+> gerbang (lintasan dibuka/ditutup, transaksi gerbang selesai, kasus periksa, insiden, transisi kesehatan/online), printer
+> (klaim job, status printer berubah) dan rute pembuat roll; semua layar RFID web (`features/rfid/*`, widget printer,
+> dasbor kesehatan, potong tertunda) + C5 Tulis Tag/Pendaftaran (jeda 3 dtk) ikut. Logika keputusan gerbang **tidak**
+> diubah; polling kios/bacaan tetap. Bukti §8: dua sesi RFID 8/8 (≤1,3 dtk), 20 lintasan ≤3 sinyal/lintasan, overflow 0,
+> tests_mem 249, jest 153, C5 207, gate `--quick` 0 baru. Putusan 24–31 + P4–P6 di dokumen putusan (**31 = sirine saat
+> "Pantau langsung" mati, minta konfirmasi pemilik**).
+> **Penting untuk agent lain:** sapuan rute baru wajib melewati jalur persis `/api/live` & `/api/handheld/live` (aliran
+> tak berujung); jest penuh di laptop ini pakai `--maxWorkers=3`; gate `--ci` hanya di tumpukan terisolasi.
+> **Sisa:** (1) uji alat C5 bersama pemilik (alur 7 Des + daftar periksa seketika, rencana Task 13 langkah 3), lalu
+> bersihkan data uji `python /app/scripts/uji_seketika/seed_cekmuat_uji.py clean` di kontainer backend dev;
+> (2) produksi = STOP & ASK (`backup.sh` → `update.sh`; tepi nginx host butuh `proxy_buffering off` untuk `/api/live`,
+> cek HTTP/2; uji lonceng/transfer + `curl -N` 6 menit; pantau `/api/live/status` sehari). Tahap 1b berikutnya: layar
+> SO/pengiriman/persetujuan, spanduk detail, tanda interco/persetujuan.
+
 > **30 Nov 2026 — Program induk G2–G6 tergabung; G6 DIJEDA pemilik di tengah gelombang perbaikan tinjauan akhir.**
 > `main` dimajukan ke `a4061bc` (G2–G6, sudah ditinjau per tugas + tinjauan akhir 0 Critical) untuk deploy. Cabang sesi
 > `claude/nifty-carson-jjx3c8` = `a4061bc` + perbaikan tinjauan akhir G6 sebagian (BELUM ditinjau ulang) + dokumen hasil.

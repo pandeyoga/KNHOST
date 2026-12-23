@@ -481,21 +481,31 @@ async def pratinjau_impor(entity_id: str, isi: bytes) -> List[Dict[str, Any]]:
     i_art = {_teks(_sel(r, KOLOM_ID[0])) for _, r in baris_isi} - {""}
     i_var = {_teks(_sel(r, KOLOM_ID[1])) for _, r in baris_isi} - {""}
     # satu kueri produk (varian), satu kueri artikel, satu kueri tarif PT — bukan per baris
-    pf = {"_id": 0, "id": 1, "sku": 1, "name": 1, "category": 1, "template_id": 1}
-    produk = await db.products.find({"$or": [{"id": {"$in": list(i_var)}}, {"sku": {"$in": list(k_var)}}]}, pf).to_list(None) \
-        if (i_var or k_var) else []
+    pf = {"_id": 0, "id": 1, "sku": 1, "name": 1, "category": 1, "template_id": 1, "kode_lama": 1}
+    produk = await db.products.find({"$or": [{"id": {"$in": list(i_var)}}, {"sku": {"$in": list(k_var)}},
+                                             {"kode_lama": {"$in": sorted({k.upper() for k in k_var})}}]},
+                                    pf).to_list(None) if (i_var or k_var) else []
     p_id = {p["id"]: p for p in produk}
     p_sku: Dict[str, List[Dict[str, Any]]] = {}
     for p in produk:
         p_sku.setdefault(p.get("sku") or "", []).append(p)
+    # KODE (Task 4) — kode lama (berkas tarif lama) → produk/induk yang sudah diganti kodenya; kode sekarang menang.
+    from services import kode_produk_service as _kps
+    p_lama = _kps.peta_kode([p for p in produk if p.get("kode_lama")], "sku")
     tpl_ids = i_art | {p.get("template_id") for p in produk if p.get("template_id")}
     templat = await db.product_templates.find(
-        {"$or": [{"id": {"$in": list(tpl_ids)}}, {"sku_prefix": {"$in": list(k_art)}}]},
-        {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1, "category": 1, "status": 1}).to_list(None) if (tpl_ids or k_art) else []
+        {"$or": [{"id": {"$in": list(tpl_ids)}}, {"sku_prefix": {"$in": list(k_art)}},
+                 {"kode_lama": {"$in": sorted({k.upper() for k in k_art})}}]},
+        {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1, "category": 1, "status": 1, "kode_lama": 1}).to_list(None) \
+        if (tpl_ids or k_art) else []
     t_id = {t["id"]: t for t in templat}
     t_kode: Dict[str, List[Dict[str, Any]]] = {}
     for t in templat:
         t_kode.setdefault(t.get("sku_prefix") or "", []).append(t)
+    t_lama = _kps.peta_kode([t for t in templat if t.get("kode_lama")], "sku_prefix")
+
+    def _kode_induk(t: Dict[str, Any], kode: str) -> bool:
+        return (t.get("sku_prefix") or "") == kode or _kps.cocok_kode_lama(t, kode)
     indeks, pt = await muat_indeks_tarif(entity_id), await aturan_pt(entity_id)
     tarif_pt: Dict[str, Dict[str, Any]] = {}      # rate_key → tarif PT ini (status apa pun)
     async for d in db.incentive_rates.find({"entity_id": entity_id}, {"_id": 0, "rate_key": 1, "status": 1}):
@@ -519,7 +529,7 @@ async def pratinjau_impor(entity_id: str, isi: bytes) -> List[Dict[str, Any]]:
                     r["pesan"] = f"ID varian {id_v} tidak ditemukan."
                     continue
             else:
-                cocok = p_sku.get(kode_v) or []
+                cocok = p_sku.get(kode_v) or ([p_lama[kode_v.upper()]] if kode_v.upper() in p_lama else [])
                 if len(cocok) > 1:
                     r["pesan"] = (f"Kode varian {kode_v} dipakai lebih dari satu varian — isi kolom ID varian dari "
                                   "berkas unduhan.")
@@ -538,11 +548,11 @@ async def pratinjau_impor(entity_id: str, isi: bytes) -> List[Dict[str, Any]]:
             tpl = t_id.get(prod.get("template_id") or "")
         elif prod:
             tpl = t_id.get(prod.get("template_id") or "")
-            if tpl and (tpl.get("sku_prefix") or "") != kode_a:
+            if tpl and not _kode_induk(tpl, kode_a):
                 r["pesan"] = f"Varian {kode_v} bukan bagian dari artikel {kode_a}."
                 continue
         else:
-            semua_kode = t_kode.get(kode_a) or []
+            semua_kode = t_kode.get(kode_a) or ([t_lama[kode_a.upper()]] if kode_a.upper() in t_lama else [])
             aktif = [t for t in semua_kode if t.get("status") not in STATUS_TAK_AKTIF]
             if len(aktif) > 1:
                 r["pesan"] = (f"Kode artikel {kode_a} dipakai lebih dari satu artikel — isi kolom ID artikel dari "

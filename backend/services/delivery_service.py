@@ -170,12 +170,16 @@ async def _phone_from_ref(collection: str, ref_id: Optional[str]) -> tuple[str, 
         row = await db[collection].find_one({"id": ref_id}, {"_id": 0}) or {}
     except Exception:  # noqa: BLE001
         return "", ""
-    phone = row.get("phone") or row.get("whatsapp") or ""
-    if not phone:
-        contacts = row.get("contacts") or []
-        primary = next((c for c in contacts if c.get("is_primary") and c.get("phone")), None)
-        anyc = next((c for c in contacts if c.get("phone")), None)
-        phone = (primary or anyc or {}).get("phone", "")
+    if collection == "customers":
+        from services.customer_identity import kontak_penerima   # PLG-T3 — PIC dulu; tanpa `whatsapp`
+        phone = kontak_penerima(row)["phone"]
+    else:
+        phone = row.get("phone") or row.get("whatsapp") or ""
+        if not phone:
+            contacts = row.get("contacts") or []
+            primary = next((c for c in contacts if c.get("is_primary") and c.get("phone")), None)
+            anyc = next((c for c in contacts if c.get("phone")), None)
+            phone = (primary or anyc or {}).get("phone", "")
     name = row.get("name") or row.get("legal_name") or row.get("company_name") or ""
     return phone, name
 

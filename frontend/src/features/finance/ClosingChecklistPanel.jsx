@@ -14,7 +14,7 @@
  *   <ClosingChecklistPanel {...ceklis} />
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ClipboardCheck, ExternalLink, HelpCircle, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, ExternalLink, HelpCircle, Info, XCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import { useAppNav } from "../../context/AppNavContext";
@@ -26,6 +26,9 @@ export const CHECK_STATUS = {
   warning: { label: "Perlu dilihat", cls: "status-pending", Icon: AlertTriangle },
   blocking: { label: "Harus diselesaikan", cls: "status-rejected", Icon: XCircle },
   unknown: { label: "Tidak terbaca", cls: "status-draft", Icon: HelpCircle },
+  // ADAPTASI (B-5) — PT bermode adaptasi: butir `stok_cocok` = keterangan "Mode adaptasi — persediaan belum dibukukan …"
+  // (rinciannya kalimat server), bukan peringatan dan bukan "Tidak terbaca".
+  info: { label: "Info", cls: "status-draft", Icon: Info },
 };
 export const CHECKLIST_ERROR = "Daftar periksa gagal dimuat.";
 
@@ -58,11 +61,12 @@ export function checkValueText(item) {
   return UNIT[item.key] ? `${v.toLocaleString("id-ID")} ${UNIT[item.key]}` : v.toLocaleString("id-ID");
 }
 
-/** "{n} beres · {m} perlu dilihat · {k} harus diselesaikan" (+ tidak terbaca bila ada). */
+/** "{n} beres · {m} perlu dilihat · {k} harus diselesaikan" (+ tidak terbaca / info bila ada). */
 export function checklistSummary(items = []) {
   const c = (s) => items.filter((it) => it.status === s).length;
   const parts = [`${c("ok")} beres`, `${c("warning")} perlu dilihat`, `${c("blocking")} harus diselesaikan`];
   if (c("unknown")) parts.push(`${c("unknown")} tidak terbaca`);
+  if (c("info")) parts.push(`${c("info")} info`);
   return parts.join(" · ");
 }
 

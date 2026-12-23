@@ -5,6 +5,7 @@
 export const PAGE_META = {
   // S#094 — nama menu 1–2 kata; istilah teknis/singkatan (POS, CRM, WMS, PO, AP, BOM, R&D) hidup di judul halaman.
   // 23 Okt — 12 kunci ganda dihapus dari blok ini (ESLint no-dupe-keys): entri di bawah yang SELAMA INI berlaku.
+  "customers-movement":   { kicker: "Pelanggan",      title: "Pergerakan Pelanggan" },
   "customers-master":     { kicker: "Pelanggan",      title: "Impor/Ekspor & Status Pelanggan" },
   "permission-matrix":    { kicker: "Pengaturan · Pengguna & Hak Akses", title: "Peran & Hak Akses" },
   "doc-templates-basic":  { kicker: "Pengaturan · Dokumen & Notifikasi", title: "Template Dokumen Dasar" },
@@ -35,6 +36,8 @@ export const PAGE_META = {
   "tax-invoices":         { kicker: "Keuangan \u00b7 Pajak", title: "Faktur Pajak Keluaran" },
   "returns":              { kicker: "Retur",          title: "Retur Pelanggan & Barang Sisa" },
   "returns-hub":          { kicker: "Retur",          title: "Retur \u00b7 Pelanggan \u00b7 Antar-PT \u00b7 Supplier" },
+  "return-manifests":     { kicker: "Retur",          title: "Kiriman Retur ke Rancamalang" },   // RQC-T13
+  "return-claims":        { kicker: "Retur",          title: "Klaim Retur ke Pemasok & Makloon" },   // RQC-T13
   "interco-returns":      { kicker: "Retur",          title: "Retur Antar-PT \u00b7 Keluar & Masuk" },
   "return-policies":      { kicker: "Pengaturan · Penjualan", title: "Kebijakan Retur Jual" },
   "special-orders":       { kicker: "Penjualan",      title: "Pesanan Khusus (OD)" },
@@ -118,6 +121,7 @@ export const PAGE_META = {
   "inventory-board":      { kicker: "Gudang",         title: "Status Stok & ATP" },
   "stock-buckets":        { kicker: "Gudang",         title: "Stok Multi-Kantong (WIP / Ditahan / Dalam Perjalanan)" },
   "makloon-wip":          { kicker: "Gudang",         title: "Stok di Mitra Makloon \u00b7 Posisi, Tenggat & Nilai" },
+  "stock-bs":            { kicker: "Gudang",         title: "Barang BS (sortir) \u00b7 Stok, Karung & Turun Mutu" },
   "makloon-estimate":     { kicker: "Gudang",         title: "Perkiraan Hasil Jadi \u00b7 Stok, Di Mitra & PO Bahan" },
   "makloon-yield-rules":  { kicker: "Pembelian",      title: "Aturan Hasil Makloon \u00b7 Susut per Tahap, Artikel & Mitra" },
   "interco-transfers":    { kicker: "Gudang", title: "Transfer Antar-PT" },

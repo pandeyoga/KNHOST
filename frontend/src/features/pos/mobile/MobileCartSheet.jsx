@@ -2,6 +2,7 @@ import KNDatePicker from "@/components/KNDatePicker";
 import { useState, useEffect } from "react";
 import { Minus, Plus, Trash2, X, ArrowLeft, ShoppingCart, Loader2, CheckCircle2 } from "lucide-react";
 import KNSelect from "../../../components/KNSelect";
+import MobileTokoPicker from "../../sales/mobile/MobileTokoPicker";
 import { PosFBT } from "../PosFBT";
 import { SalesTeamEditor, salesTeamError, customerDefaultTeam, useSalesTeamRules } from "../SalesTeamEditor";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
@@ -101,17 +102,12 @@ export function MobileCartSheet({
             <div className="space-y-3">
               <div>
                 <label className="mb-1 block text-[12px] font-semibold">Pelanggan <span className="text-[#C0392B]">*</span></label>
-                <KNSelect
-                  data-testid="mobile-customer-select"
-                  className="field"
-                  value={selectedCustomer?.id || ""}
-                  onValueChange={(id) => {
-                    const c = customers.find((x) => x.id === id);
-                    setSelectedCustomer(c || null);
-                    setSelectedAddress(c?.addresses?.[0]?.id || "");
-                  }}
-                  placeholder="-- Pilih pelanggan --"
-                  options={[{ value: "", label: "-- Pilih pelanggan --" }, ...customers.map((c) => ({ value: c.id, label: `${c.name}${c.city ? " — " + c.city : ""}` }))]}
+                <MobileTokoPicker
+                  entityId={entityId}
+                  value={selectedCustomer}
+                  testId="mobile-customer-select"
+                  onPick={(row) => { setSelectedCustomer(row); setSelectedAddress(row?.addresses?.[0]?.id || ""); }}
+                  onClear={() => { setSelectedCustomer(null); setSelectedAddress(""); }}
                 />
               </div>
               {addresses.length > 0 && (

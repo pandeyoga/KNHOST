@@ -11,8 +11,8 @@ android {
         applicationId 'id.kainnusantara.handheld.c72'
         minSdk 30
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0-lab'
+        versionCode 9
+        versionName '0.5.4-lab'
     }
     buildFeatures { buildConfig true }
     signingConfigs {

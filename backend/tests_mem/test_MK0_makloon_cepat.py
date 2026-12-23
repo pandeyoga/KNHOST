@@ -373,7 +373,9 @@ async def test_MK0_T2_U2_kirim_kurang_dari_rencana_diteruskan(klien, kepala_admi
     5.304,025 × 0,98 = 5.197,944 yd; langkah 3 = 5.197,944 × 0,96 = 4.990,024 yd; forecast ikut."""
     d = rantai
     o = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=tiga_langkah(d))
-    o = await kirim(klien, kepala_admin, d, o["id"], 1, doc_uom="kg", doc_qty=900)
+    # GRG — 900 dari 1.000 (−10 %) di luar toleransi kirim 3 %: Admin (pemegang izin) menyetujui dengan alasan.
+    o = await kirim(klien, kepala_admin, d, o["id"], 1, doc_uom="kg", doc_qty=900,
+                    deviation_reason="dokumen mitra 900 kg")
     s1, s2, s3 = o["steps"]
     assert dekat(s1["input_qty"], 900) and dekat(s1["expected_output_qty"], 5304.025)
     assert dekat(s2["input_qty"], 5304.025) and dekat(s2["expected_output_qty"], 5197.944)

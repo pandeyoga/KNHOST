@@ -89,6 +89,9 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("sales_admin", "siap_cetak_dokumen"): ("harga_jual",),
     ("sales_admin", "jatuh_tempo"): ("harga_jual", "piutang"),   # sisa tagihan per pesanan (M36 d)
     ("sales_admin", "pelanggan_tanpa_sales"): None,              # qty
+    ("sales_admin", "toko_tanpa_belanja"): None,                 # qty (PLB-T6)
+    ("sales_admin", "permintaan_pegang"): None,                  # qty (PLB-T8)
+    ("sales_admin", "verifikasi_toko"): None,                    # qty (PLB-T9)
     ("sales_admin", "retur"): ("harga_jual",),
     ("sales_admin", "retur_tukar"): ("harga_jual",),
     ("sales_admin", "permintaan_internal"): ("harga_jual",),     # nilai pesanan asal permintaan
@@ -144,6 +147,14 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("sample", "di_gudang"): ("harga_jual",), ("sample", "kirim_ambil"): ("harga_jual",),
     ("sample", "selesai"): ("harga_jual",),
 }
+# RQC-T10 — antrean retur alur qc2 (`services/return_qc2_desk.py`): perkiraan nilai klaim (harga neto SO asal), ongkir yang
+# ditagih ke pelanggan (nota debit), draf klaim pemasok (harga PO / nilai buku + ongkir KN); antrean Gudang = jumlah.
+ANTREAN.update({
+    ("finance", "retur_qc2_proses_uang"): ("harga_jual",),
+    ("finance", "retur_ongkir_tagih"): ("harga_jual", "piutang"),
+    ("finance", "retur_klaim_periksa"): ("harga_beli", "harga_pokok"),
+    ("warehouse_admin", "retur_qc2_menunggu_kiriman"): None, ("warehouse_admin", "retur_qc2_kembalikan"): None,
+})
 #: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
     ("me", "retur_acc"): {"sales_return": ("harga_jual",), "purchase_return": ("harga_beli",)},
@@ -583,6 +594,10 @@ JALUR: List[Tuple[str, str]] = [
 #: Antrean Pusat Persetujuan (`approval_backlog_service.QUEUES`, kunci) → kelompok nilai barisnya · `None` = tanpa
 #: nominal. Kunci baru wajib diklasifikasi (uji T6).
 PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
+    "customer_dormancy": None,   # PLB-T6 — kasus toko tanpa belanja, tanpa nominal
+    "customer_claim": None,      # PLB-T8 — permintaan pegang toko lepas, tanpa nominal
+    "customer_verification": None,   # PLB-T9 — verifikasi toko, tanpa nominal
+    "bs_hapus": ("harga_pokok",),    # BSK-T10 — penghapusan BS: nominal = nilai buku barang (costing.view)
     "sales_order": ("harga_jual",), "so_cancel": ("harga_jual",), "price": ("harga_jual",),
     "sales_return": ("harga_jual",), "special_order": ("harga_jual",), "so_verify": ("harga_jual",),
     "payment_variance": ("harga_jual", "piutang"), "credit_override": ("harga_jual", "piutang"),
@@ -624,6 +639,7 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
     "credit_note": ("harga_jual", "piutang"), "penalty": ("piutang",), "journal_entry": ("laporan_keuangan",),
     "fund_transfer": ("kas_bank",), "payment_plan": ("harga_jual", "piutang"),
     "cash_voucher_out": ("kas_bank",), "cash_voucher_in": ("kas_bank",),   # G5-C (BK-1) — BKK/BKM
+    "manual_issue": None,   # ADAPTASI P1b — surat jalan Barang Keluar Manual (tanpa harga, seperti `shipment`)
 }
 #: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
 CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}
@@ -640,6 +656,11 @@ JEJAK: Dict[str, Optional[Tuple[str, ...]]] = {
     "repair_order": ("harga_beli",), "payroll_run": ("komisi_gaji",), "cash_advance": ("kas_bank",),
     "cash_settlement": ("kas_bank",), "fixed_asset": ("laporan_keuangan",),
 }
+# BSK — dokumen Barang BS bernilai buku (`costing.view`): penurunan nilai (BSK-T1, susulan T10), penghapusan (T10).
+JEJAK.update({"bs_penurunan_nilai": ("harga_pokok",), "bs_penghapusan": ("harga_pokok",)})
+# ADAPTASI (tinjauan akhir I2) — BMM membawa HPP per baris; koreksi roll bernilai selisih qty × HPP (jurnal opname bila
+# mode adaptasi mati). BKL = jenis cetak surat jalan (`CETAK["manual_issue"]`, tanpa harga).
+JEJAK.update({"manual_receipt": ("harga_pokok",), "roll_correction": ("harga_pokok",)})
 #: Jenis Jejak terdaftar yang BELUM disamarkan (harga antar-PT, keputusan pemilik M41 c terbuka).
 JEJAK_TUNDA: Dict[str, str] = {"interco_transaction": "menunggu M41 c (harga antar-PT belum diputus)",
                                "interco_settlement": "menunggu M41 c (harga antar-PT belum diputus)"}

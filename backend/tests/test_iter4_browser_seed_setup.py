@@ -1,12 +1,21 @@
-"""Iteration 4 seed setup for browser E2E (R&D lifecycle + sales mobile/desktop)."""
+"""Iteration 4 seed setup for browser E2E (R&D lifecycle + sales mobile/desktop).
+
+KODE (kode produk baru, 22 Des 2026): induk = induk artikel BERKODE BARU (PT pendaftar, kategori ber-kode, asal,
+pemasok; `sku_prefix` otomatis) dengan sumbu hanya Warna & Grade (R-14; dulu warna × ukuran × bahan × lebar). SKU varian
+dibuat penyusun kode (tidak diketik). Dua varian dibuat (warna 1/A, warna 2/B) → kombinasi warna 1/B tetap kosong.
+"""
 import io
 import json
 import os
+import sys
 import uuid
 
 import pytest
 import requests
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _induk_uji import isian_induk, pemasok_uji  # noqa: E402 — KODE: induk artikel berkode baru
 
 
 BASE_URL = (os.environ.get("REACT_APP_BACKEND_URL") or "").rstrip("/")
@@ -95,39 +104,21 @@ def test_seed_rnd_and_sales_browser_data(tokens):
             {"code": c1["code"], "label": c1.get("name") or c1["code"], "value": c1["code"], "hex": c1.get("hex")},
             {"code": c2["code"], "label": c2.get("name") or c2["code"], "value": c2["code"], "hex": c2.get("hex")},
         ]},
-        {"key": "size", "label": "Ukuran", "options": [
-            {"code": "S", "label": "Small", "value": "S"},
-            {"code": "L", "label": "Large", "value": "L"},
-        ]},
-        {"key": "material", "label": "Material", "options": [
-            {"code": "CTN", "label": "Cotton", "value": "CTN"},
-            {"code": "LIN", "label": "Linen", "value": "LIN"},
-        ]},
-        {"key": "lebar", "label": "Lebar", "options": [
-            {"code": "W110", "label": "110 cm", "value": "110"},
-            {"code": "W120", "label": "120 cm", "value": "120"},
+        {"key": "grade", "label": "Grade", "options": [
+            {"code": "A", "label": "A", "value": "A"},
+            {"code": "B", "label": "B", "value": "B"},
         ]},
     ]
 
-    t_payload = {
-        "name": f"TEST_iter4_family_{uniq}",
-        "category": "Kain",
-        "fabric_type": "woven",
-        "stage": "finished",
-        "base_unit": "meter",
-        "base_price": 18000,
-        "gramasi": 125,
-        "lebar": 1.1,
-        "sku_prefix": f"I4{uniq.upper()}",
-        "axes": axes,
-    }
+    t_payload = isian_induk(pemasok_uji(requests, _base(), headers=_h(admin)), nama=f"TEST_iter4_family_{uniq}",
+                            fabric_type="woven", stage="finished", base_unit="meter", base_price=18000, gramasi=125,
+                            lebar=1.1, axes=axes)
     t = requests.post(f"{_base()}/api/product-templates", json=t_payload, headers=_h(admin), timeout=40)
     assert t.status_code == 200, t.text[:400]
     template = t.json()
 
     # create only 2 variants manually -> ensures missing cross-combinations exist in picker
     p1_payload = {
-        "sku": f"{template['sku_prefix']}-001",
         "name": f"TEST_iter4_SKU_A_{uniq}",
         "category": "Kain",
         "color": c1.get("name") or c1["code"],
@@ -138,17 +129,15 @@ def test_seed_rnd_and_sales_browser_data(tokens):
         "grade": "A",
         "stage": "finished",
         "fabric_type": "woven",
-        "supplier": "Internal",
         "base_unit": "meter",
         "price": 22000,
         "gramasi": 125,
         "lebar": 1.1,
         "template_id": template["id"],
-        "variant_attrs": {"color": c1.get("name") or c1["code"], "size": "Small", "material": "Cotton", "lebar": "110 cm"},
-        "variant_options": {"color": c1["code"], "size": "S", "material": "CTN", "lebar": "W110"},
+        "variant_attrs": {"color": c1.get("name") or c1["code"], "grade": "A"},
+        "variant_options": {"color": c1["code"], "grade": "A"},
     }
     p2_payload = {
-        "sku": f"{template['sku_prefix']}-002",
         "name": f"TEST_iter4_SKU_B_{uniq}",
         "category": "Kain",
         "color": c2.get("name") or c2["code"],
@@ -156,23 +145,25 @@ def test_seed_rnd_and_sales_browser_data(tokens):
         "color_name": c2.get("name") or c2["code"],
         "color_hex": c2.get("hex") or "#777777",
         "motif": "Polos",
-        "grade": "A",
+        "grade": "B",
         "stage": "finished",
         "fabric_type": "woven",
-        "supplier": "Internal",
         "base_unit": "meter",
         "price": 24000,
         "gramasi": 125,
-        "lebar": 1.2,
+        "lebar": 1.1,
         "template_id": template["id"],
-        "variant_attrs": {"color": c2.get("name") or c2["code"], "size": "Large", "material": "Linen", "lebar": "120 cm"},
-        "variant_options": {"color": c2["code"], "size": "L", "material": "LIN", "lebar": "W120"},
+        "variant_attrs": {"color": c2.get("name") or c2["code"], "grade": "B"},
+        "variant_options": {"color": c2["code"], "grade": "B"},
     }
     p1 = requests.post(f"{_base()}/api/products", json=p1_payload, headers=_h(admin), timeout=40)
     p2 = requests.post(f"{_base()}/api/products", json=p2_payload, headers=_h(admin), timeout=40)
     assert p1.status_code == 200, p1.text[:400]
     assert p2.status_code == 200, p2.text[:400]
     prod1, prod2 = p1.json(), p2.json()
+    # KODE — kode dibuat penyusun: nomor warna urut per artikel, lalu akhiran grade (termasuk A — P-14)
+    assert prod1["sku"] == f"{template['sku_prefix']}-001-A", prod1["sku"]
+    assert prod2["sku"] == f"{template['sku_prefix']}-002-B", prod2["sku"]
 
     wh = requests.get(f"{_base()}/api/warehouses", headers=_h(admin), timeout=30)
     assert wh.status_code == 200
@@ -251,7 +242,7 @@ def test_seed_rnd_and_sales_browser_data(tokens):
             {"id": prod1["id"], "sku": prod1["sku"], "variant_options": prod1.get("variant_options", {})},
             {"id": prod2["id"], "sku": prod2["sku"], "variant_options": prod2.get("variant_options", {})},
         ],
-        "missing_combo_example": {"color": c1["code"], "size": "L", "material": "CTN", "lebar": "W110"},
+        "missing_combo_example": {"color": c1["code"], "grade": "B"},
         "customer_id": customer["id"],
         "customer_address_id": (customer.get("addresses") or [{}])[0].get("id", ""),
         "entity_id": ENTITY_ID,

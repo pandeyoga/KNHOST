@@ -26,6 +26,11 @@ DELAPAN HAL YANG DIBUKTIKAN DI SINI (RENCANA_EKSEKUSI_MD_ERP.md §L.F)
       sebelumnya (master BERSAMA — pagar tulis E-3 tidak berubah).
   L9  NOL RESIDU: seluruh data uji dibersihkan (POC aman dijalankan berulang).
 
+KODE (kode produk baru, 22 Des 2026): produk biasa lahir dari INDUK ARTIKEL berkode baru — `POST /api/products`
+tanpa `template_id` → 400 `INDUK_WAJIB` (dibuktikan di L6) — dan SKU dibuat otomatis dari kode artikel induk. Produk uji
+dibuat lewat induk uji (pembantu `backend/tests/_induk_uji.py`); induknya dihapus di L9. Nomor urut artikel yang
+terpakai dan pemasok uji (dipakai ulang) tetap ada — sama dengan nomor dokumen yang dihabiskan POC lain.
+
 Jalankan:  cd /app && python backend/test_core_lini_poc.py
 """
 from __future__ import annotations
@@ -36,6 +41,8 @@ import uuid
 
 import requests
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests"))
+from _induk_uji import induk_uji, produk_dari_induk  # noqa: E402 — KODE: produk biasa lahir dari induk artikel
 BASE = os.environ.get("POC_BASE_URL", "http://localhost:8001")
 PW = "demo12345"
 ADMIN = "admin@kainnusantara.id"
@@ -89,12 +96,19 @@ def products_of(sess: requests.Session, entity: str, line: str = "") -> list:
     return r.json()
 
 
-def make_product(sess: requests.Session, entity: str, sku: str, name: str,
+POC_INDUK: list = []                 # induk uji (dihapus di L9)
+
+
+def make_product(sess: requests.Session, entity: str, name: str,
                  line_code: str, fabric: str = "woven") -> requests.Response:
-    return sess.post(f"{BASE}/api/products", headers=h(entity), timeout=30, json={
-        "sku": sku, "name": name, "category": "Kain", "variant": "Regular",
+    """KODE — induk uji berkode baru (tanpa lini; lini dibawa SKU) lalu SKU di bawahnya, SKU dibuat otomatis."""
+    tpl = induk_uji(sess, BASE, nama=name, headers=h(entity), fabric_type=fabric, gramasi=120, lebar=1.15,
+                    description="induk uji POC FASE L")
+    POC_INDUK.append(tpl["id"])
+    return produk_dari_induk(sess, BASE, tpl, headers=h(entity), **{
+        "name": name, "variant": "Regular",
         "color": "Natural", "motif": "Polos", "grade": "A", "stage": "finished",
-        "fabric_type": fabric, "supplier": "Internal", "base_unit": "meter",
+        "fabric_type": fabric, "base_unit": "meter",
         "price": 50000, "harga_pokok": 30000, "gramasi": 120, "lebar": 1.15,
         "line_code": line_code, "description": "produk uji POC FASE L",
     })
@@ -156,8 +170,12 @@ def main() -> int:  # noqa: C901 — POC linear supaya mudah dibaca sebagai bukt
 
     # ── L6. INV-LINE-02 (dibuktikan sebelum membuat produk uji lain) ─────────
     print("\n── L6. INV-LINE-02: lini knit untuk kain woven DITOLAK ──")
-    r = make_product(admin, ENT_A, f"POC-L6-{tag}", f"Uji INV-LINE-02 {tag}",
-                     line_code="knit", fabric="woven")
+    r = admin.post(f"{BASE}/api/products", headers=h(ENT_A), timeout=30, json={
+        "sku": f"POC-L6-{tag}", "name": f"Uji tanpa induk {tag}", "category": "Kain", "stage": "finished",
+        "fabric_type": "woven", "base_unit": "meter", "gramasi": 120, "lebar": 1.15, "line_code": "woven"})
+    ok(r.status_code == 400 and (r.json().get("detail") or {}).get("code") == "INDUK_WAJIB",
+       "KODE — produk biasa TANPA induk artikel ditolak 400 INDUK_WAJIB", f"dapat {r.status_code}: {r.text[:200]}")
+    r = make_product(admin, ENT_A, f"Uji INV-LINE-02 {tag}", line_code="knit", fabric="woven")
     ok(r.status_code == 400, "produk lini knit ber-fabric_type woven ditolak 400",
        f"dapat {r.status_code}: {r.text[:200]}")
     detail = (r.json().get("detail") if r.headers.get("content-type", "").startswith("application/json")
@@ -165,19 +183,17 @@ def main() -> int:  # noqa: C901 — POC linear supaya mudah dibaca sebagai bukt
     ok("knit" in str(detail).lower() and "INV-LINE-02" in str(detail),
        "pesan menyebut lini, jenis kain, dan invariannya (bisa ditindak pengguna)",
        f"dapat: {str(detail)[:200]}")
-    ok(db.products.count_documents({"sku": f"POC-L6-{tag}"}) == 0,
+    ok(db.products.count_documents({"$or": [{"template_id": POC_INDUK[-1]}, {"sku": f"POC-L6-{tag}"}]}) == 0,
        "produk yang ditolak TIDAK tersimpan (tolakan bukan setengah jalan)")
 
     # ── L8 + produk uji: mode "Semua Entitas" tetap boleh (master BERSAMA) ───
     print("\n── L8. POST /api/products di mode “Semua Entitas” tetap berperilaku sama ──")
-    r = make_product(admin, ENT_A, f"POC-LP-{tag}", f"Kain Printing POC {tag}",
-                     line_code="printing", fabric="woven")
+    r = make_product(admin, ENT_A, f"Kain Printing POC {tag}", line_code="printing", fabric="woven")
     ok(r.status_code == 200, "produk lini printing dibuat", f"dapat {r.status_code}: {r.text[:200]}")
     p_print = r.json() if r.status_code == 200 else {}
     if p_print.get("id"):
         cleanup_products.append(p_print["id"])
-    r = make_product(admin, "all", f"POC-LN-{tag}", f"Kain Tanpa Lini POC {tag}",
-                     line_code="", fabric="woven")
+    r = make_product(admin, "all", f"Kain Tanpa Lini POC {tag}", line_code="", fabric="woven")
     ok(r.status_code == 200,
        "produk TANPA lini dibuat di mode Semua Entitas (master bersama — pagar E-3 tak berubah)",
        f"dapat {r.status_code}: {r.text[:200]}")
@@ -337,7 +353,7 @@ def main() -> int:  # noqa: C901 — POC linear supaya mudah dibaca sebagai bukt
     poc_prod_q = {"$or": [{"id": {"$in": cleanup_products}}, {"sku": {"$regex": f"^POC-L.-{tag}$"}}]}
     tpl_ids = {d.get("template_id") for d in db.products.find(poc_prod_q, {"_id": 0, "template_id": 1})} - {None, ""}
     removed += db.products.delete_many(poc_prod_q).deleted_count
-    for tid in tpl_ids:
+    for tid in tpl_ids | set(POC_INDUK):
         if db.products.count_documents({"template_id": tid}) == 0:
             removed += db.product_templates.delete_many({"id": tid}).deleted_count
     if temp_user_id:
@@ -349,8 +365,10 @@ def main() -> int:  # noqa: C901 — POC linear supaya mudah dibaca sebagai bukt
     ok(removed >= 3, f"data uji dibersihkan ({removed} dokumen · {audit_removed} jejak audit)")
     left = db.product_lines.count_documents({"code": {"$regex": tag}})
     ok(left == 0, "tidak ada baris master uji yang tertinggal", f"sisa {left}")
-    ok(db.products.count_documents({"sku": {"$regex": tag}}) == 0,
+    ok(db.products.count_documents({"$or": [{"sku": {"$regex": tag}}, {"name": {"$regex": tag}}]}) == 0,
        "tidak ada produk uji yang tertinggal")
+    ok(db.product_templates.count_documents({"$or": [{"id": {"$in": POC_INDUK}}, {"name": {"$regex": tag}}]}) == 0,
+       "tidak ada induk uji yang tertinggal")
 
     print("\n" + "=" * 84)
     print(f"  HASIL: {PASS} PASS · {FAIL} FAIL")

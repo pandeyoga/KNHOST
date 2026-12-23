@@ -10,6 +10,9 @@ import DecimalInput from "../../components/DecimalInput";
 import { parseDecimal } from "../../utils/decimalInput";
 import { askConfirm } from "../../services/confirmService";
 import { formatQty } from "../../utils/formatters";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
+import { RFID_TOPICS, useRfidLive } from "../rfid/useRfidLive";   // DS-T17 — data seketika
+import { PrintRfidButton } from "../rfid/PrintRfidDialog";   // Paket B — label RFID roll anak hasil potong
 
 const nf = new Intl.NumberFormat("id-ID");
 
@@ -20,11 +23,12 @@ export default function PendingCutsPanel({ whId }) {
   const [busy, setBusy] = useState(false);
   const [lastChild, setLastChild] = useState(null);
 
-  const load = async () => {
+  // DS-T17 — `{quiet}` (sinyal `rfid`/`inventory`): tanpa pesan galat; daftar lama tetap bila muat ulang diam gagal.
+  const load = async (opts) => {
     try {
       const r = await axios.get(`${API}/inventory/pending-cuts`);
       setItems((r.data.items || []).filter((i) => !whId || i.warehouse_id === whId));
-    } catch (e) { setMsg(e?.response?.data?.detail || "Gagal memuat antrean potong"); }
+    } catch (e) { if (!(opts && opts.quiet === true)) setMsg(e?.response?.data?.detail || "Gagal memuat antrean potong"); }
   };
   useEffect(() => { load(); }, [whId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -66,6 +70,30 @@ export default function PendingCutsPanel({ whId }) {
     } catch (_) { /* panel utama sudah menampilkan galat */ }
   };
   useEffect(() => { loadKids(); }, [whId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Review M-10 — sumber dokumen = `cut:<roll induk>` (roll anak induk itu); job RFID terakhir SEMUA tombol layar ini
+  // dimuat dalam SATU kueri `source_in` (dulu satu permintaan per baris anak).
+  const cutSource = (k) => (k.parent_roll_id ? `cut:${k.parent_roll_id}` : "");
+  const parents = [...new Set(kids.map(cutSource).filter(Boolean))];
+  const allSource = parents.length === 1 ? parents[0] : "";
+  const [lastJobs, setLastJobs] = useState({ bySource: {}, byRoll: {} });
+  const srcKey = parents.join(",");
+  const loadLastJobs = async () => {
+    if (!srcKey) { setLastJobs({ bySource: {}, byRoll: {} }); return; }
+    try {
+      const r = await axios.get(`${API}/rfid/print-jobs`, { params: { kind: "rfid_tag", source_in: srcKey, limit: 100 } });
+      // Review ulang N-5 — per SUMBER (tombol "semua") dan per ROLL anak (job terbaru yang memuat roll itu, bukan job
+      // saudara satu induk). Daftar job membawa `items.roll_id` (proyeksi hanya membuang ZPL/hasil).
+      const m = { bySource: {}, byRoll: {} };
+      (r.data.jobs || []).forEach((j) => {   // terbaru dulu
+        if (!m.bySource[j.source]) m.bySource[j.source] = j;
+        (j.items || []).forEach((it) => { if (it.roll_id && !m.byRoll[it.roll_id]) m.byRoll[it.roll_id] = j; });
+      });
+      setLastJobs(m);
+    } catch (_) { /* tautan job terakhir hanya pelengkap */ }
+  };
+  useEffect(() => { loadLastJobs(); }, [srcKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // DS-T17 — data seketika. Ulasan akhir I1 — `pending-cuts` memindai semua gudang (pemuat berat): jarak minimum 5 dtk.
+  useRfidLive(RFID_TOPICS.pendingCuts, (o) => Promise.all([load(o), loadKids()]), { minIntervalMs: LIVE_HEAVY_MIN_MS });
   const verify = async (k) => {
     setBusy(true);
     try {
@@ -121,6 +149,10 @@ export default function PendingCutsPanel({ whId }) {
         <div className="flex items-center gap-2 pt-3">
           <h3 className="flex-1 text-[12px] font-bold" data-testid="unverified-kids-title">
             Roll anak menunggu verifikasi identitas ({kids.length})</h3>
+          {kids.length > 1 && <PrintRfidButton source={allSource} rollIds={kids.map((k) => k.id)} testId="cut-print-rfid-all"
+            lastJob={allSource ? lastJobs.bySource[allSource] || null : null} onCreated={loadLastJobs}
+            label={`Label RFID semua (${kids.length})`} className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-[11px] font-semibold"
+            title="Cetak label RFID — roll anak hasil potong" />}
           {kids.length > 1 && (
             <button data-testid="label-print-all-btn" onClick={() => printCutChildLabels(kids)}
               className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-[11px] font-semibold">
@@ -135,6 +167,10 @@ export default function PendingCutsPanel({ whId }) {
             <button data-testid={`label-print-btn-${k.id}`} onClick={() => printCutChildLabels([k])}
               className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1.5 text-[11px] font-semibold">
               <Printer size={12} /> Cetak Label</button>
+            <PrintRfidButton source={cutSource(k)} rollIds={[k.id]} testId={`cut-print-rfid-${k.id}`} label="Label RFID"
+              lastJob={lastJobs.byRoll[k.id] || null} onCreated={loadLastJobs}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1.5 text-[11px] font-semibold"
+              title={`Cetak label RFID — potong ${k.roll_no}`} />
             <input data-testid={`label-scan-input-${k.id}`} className="field w-44" placeholder="scan label / ketik no. roll"
               value={scan[k.id] || ""} onChange={(e) => setScan((s) => ({ ...s, [k.id]: e.target.value }))}
               onKeyDown={(e) => { if (e.key === "Enter") verify(k); }} />

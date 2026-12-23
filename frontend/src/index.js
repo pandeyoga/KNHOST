@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@/index.css";
+import "@/styles/live.css";
 import App from "@/App";
 import { Toaster } from "@/components/ui/toaster";
 import ConfirmHost from "@/components/ConfirmHost";

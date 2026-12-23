@@ -26,6 +26,7 @@ import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
 import { docStatusLabel } from "../../utils/docStatus";
 import { CAN_DECIDE } from "./approvalInboxData";
+import Qc2ApprovalFields, { useQc2Approval } from "../sales/returns/Qc2ApprovalFields";   // RQC-T12
 
 // Jenis → izin tombol keputusan: satu peta di `approvalInboxData.js`; diekspor ulang agar impor lama tetap berlaku.
 export { CAN_DECIDE };
@@ -47,7 +48,7 @@ function detailUrl(it) {
   }[it.kind];
 }
 
-async function submitDecision(it, decision, notes) {
+async function submitDecision(it, decision, notes, extra) {
   const k = kindOf(it);
   if (k === "so")
     return axios.post(`${API}/sales-orders/${it.orderId}/approvals/${it.id}/decide`,
@@ -63,7 +64,7 @@ async function submitDecision(it, decision, notes) {
     return axios.post(`${API}/credit-overrides/${it.id}/decision`, { decision, reason: notes || "" });
   const base = { price: "price-approvals", sales_return: "sales-returns",
                  purchase_return: "purchase-returns" }[k];
-  return axios.post(`${API}/${base}/${it.id}/${decision === "approve" ? "approve" : "reject"}`, { notes });
+  return axios.post(`${API}/${base}/${it.id}/${decision === "approve" ? "approve" : "reject"}`, { notes, ...(extra || {}) });
 }
 
 function Info({ label, children, testId }) {
@@ -292,6 +293,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
   }
 
   const k = kindOf(item);
+  const qc2 = useQc2Approval(k === "sales_return" ? doc : null);   // RQC-T12 — retur qc2: tanda & perkiraan ikut ACC
   const allowed = can(currentUser?.permissions, ...(CAN_DECIDE[k] || ["", ""]));
   const Icon = meta?.icon || Check;
   const accent = meta?.fg || "var(--kn-action)";
@@ -313,7 +315,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
     if (decision === "reject" && !notes.trim() && k !== "po") return;
     setBusy(decision); setErr("");
     try {
-      await submitDecision(item, decision, notes.trim());
+      await submitDecision(item, decision, notes.trim(), decision === "approve" && qc2.active ? qc2.payload() : undefined);
       onDecided(`${item.title} ${decision === "approve" ? "disetujui" : "ditolak"}.`);
     } catch (e) {
       setErr(apiErrorText(e, "Gagal menyimpan keputusan."));
@@ -387,6 +389,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
             </p>
           )}
           {/* INV-UI-03 — bilah error DI DALAM modal (bilah layar induk tertutup lapisan ini). */}
+          {doc && allowed && qc2.active && <Qc2ApprovalFields ret={doc} value={qc2.value} onChange={qc2.setValue} />}
           {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="decision-modal-error" />}
         </div>
 
@@ -402,7 +405,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 value={notes} onChange={(e) => setNotes(e.target.value)} />
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button type="button" data-testid="decision-modal-approve"
-                  className="primary-button" disabled={!!busy}
+                  className="primary-button" disabled={!!busy || !!qc2.block} title={qc2.block}
                   onClick={() => decide("approve")}>
                   {busy === "approve" ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Setujui
                 </button>

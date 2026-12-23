@@ -1085,9 +1085,13 @@ async def _assert_source_stock(product_id: str, wh: str, entity_id: str, qty: fl
 async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
                      doc_uom: str = "", doc_qty: Any = 0,
                      roll_ids: Optional[List[str]] = None, roll_codes: Optional[List[str]] = None,
-                     actor_name: str = "system", sent_from: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     actor_name: str = "system", sent_from: Optional[Dict[str, Any]] = None,
+                     can_approve_deviation: bool = False, deviation_reason: str = "",   # GRG — toleransi kirim
+                     pre_approval: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Keluarkan bahan langkah `seq` ke mitra. `roll_ids`/`roll_codes` (nomor roll/EPC) diisi → roll TERTENTU yang
-    keluar dan qty = Σ panjangnya (`makloon_issue_rolls`); kosong → jalur lama berdasarkan jumlah (FEFO)."""
+    keluar dan qty = Σ panjangnya (`makloon_issue_rolls`); kosong → jalur lama berdasarkan jumlah (FEFO).
+    GRG — kiriman dari gudang sendiri dinilai toleransinya (`makloon_kirim_toleransi.periksa`):
+    `can_approve_deviation` + `deviation_reason` = persetujuan langsung, `pre_approval` = persetujuan daftar kirim."""
     order = await _get_order(mko_id)
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — baris Riwayat sesudah potret ini didorong, bukan ditimpa
     if order.get("status") == CANCELLED:
@@ -1147,10 +1151,22 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
             input_qty = round(float(uom_trail["base_qty"]), 3)
         if input_qty <= 0:
             raise HTTPException(status_code=400, detail="Qty bahan hasil konversi harus > 0")
+    # GRG (spec §6.2) — toleransi kirim dari gudang sendiri (terusan mitra tidak dinilai), dinilai terhadap rencana
+    # SPK SEBELUM `apply_issue_qty` mengubahnya dan sebelum klaim saga: ditolak = 409 tanpa tulisan apa pun.
+    persetujuan = None
+    if not sent_from:
+        from services import makloon_kirim_toleransi as _tol
+        persetujuan = await _tol.periksa(
+            order, step, input_qty, roll_ids=[r["id"] for r in (picked or {}).get("rolls", [])], actor_name=actor_name,
+            can_approve=can_approve_deviation, alasan=deviation_reason, persetujuan_daftar=pre_approval)
     if picked or uom_trail:
         # P05 ACC-34 — issue parsial: estimasi hasil ikut diskalakan, kalau tidak hasil wajar
         # dari bahan yang dikirim terbaca "kurang dari estimasi" dan membuka klaim palsu.
         deviation = mir.apply_issue_qty(step, input_qty)
+        if persetujuan and deviation:   # GRG — persetujuan selisih ikut tercatat di penyimpangan + Riwayat
+            deviation["persetujuan"] = persetujuan
+            _tl(order, "issue_deviation_approved",
+                f"Step {seq}: selisih disetujui {persetujuan['oleh']} — {persetujuan['alasan']}")
         if deviation:   # G1-D MK-0 (N10-01) — langkah sesudahnya + estimasi hasil akhir ikut (beruntun)
             await _reestimate_next(order, seq, float(step.get("expected_output_qty") or 0))
             _refresh_forecast(order)
@@ -1287,7 +1303,8 @@ async def _reestimate_step(nxt: Dict[str, Any], input_qty: float, entity_id: str
     nxt["expected_byproduct_qty"] = est_next["expected_byproduct_qty"]
 
 
-async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -> None:
+async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float, *, bs_keluar: float = 0.0,
+                           unit: str = "") -> None:
     """Set input langkah berikutnya = hasil aktual langkah `seq`, lalu estimasi ulang — BERUNTUN sampai langkah
     terakhir yang belum dikirim (G1-D MK-0, N10-01: dulu hanya `seq + 1`, sehingga estimasi hasil akhir dan "barang
     akan datang" tetap angka saat SPK dibuat). Berhenti di langkah pertama yang sudah dikirim/diterima.
@@ -1295,13 +1312,34 @@ async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -
     Dipakai jalur penyelesaian langkah (terima kain & catat jasa) dan kirim bahan dengan qty ≠ rencana, supaya semuanya
     memakai rumus yang sama. Sebelum FASE T logika ini hanya ada di `receive_step`; menyalinnya akan melahirkan dua versi
     estimasi yang perlahan berbeda.
+
+    GRG-BSK-FIX (I1) — `bs_keluar` (satuan `unit`) = Σ panjang roll BS hasil langkah `seq` yang TIDAK ikut ke langkah
+    berikutnya (pengaturan `makloon.bs_lanjut_langkah` mati): bahan langkah berikutnya = `actual_out − bs_keluar`, dan
+    penjelasan estimasinya menyebut roll BS itu.
     """
     carried = float(actual_out or 0)
+    catatan_bs = ""
+    if float(bs_keluar or 0) > 0:   # GRG-BSK-FIX (I1)
+        carried = max(0.0, round(carried - float(bs_keluar), 2))
+        catatan_bs = (f"Roll BS hasil langkah {int(seq)} ({float(bs_keluar):g} {unit}".rstrip()
+                      + ") tidak ikut ke langkah ini — dijual lewat Pesanan BS (pengaturan \"Roll BS ikut ke langkah "
+                      "makloon berikutnya\" mati).")
     for nxt in sorted((s for s in order["steps"] if int(s["seq"]) > int(seq)), key=lambda s: int(s["seq"])):
         if nxt.get("status") != "pending":
             break
         await _reestimate_step(nxt, carried, order.get("entity_id") or "")
+        if catatan_bs:   # GRG-BSK-FIX (I1) — hanya langkah tepat sesudahnya
+            nxt["estimate"].setdefault("explain", []).insert(0, catatan_bs)
+            catatan_bs = ""
         carried = float(nxt.get("expected_output_qty") or 0)
+
+
+def _panjang_bs_langkah(rolls_in: List[Dict[str, Any]], kir: List[Dict[str, Any]]) -> float:
+    """GRG-BSK-FIX (I1) — Σ panjang roll grade BS hasil satu langkah: baris terima akhir (termasuk kiriman sebagian
+    yang digabung) + baris kiriman per kiriman yang sudah jadi stok. Grade dinormalkan seperti `bs_nilai.adalah_bs`."""
+    from services.bs_nilai import adalah_bs
+    baris = list(rolls_in or []) + [r for x in kir or [] for r in x.get("rolls") or []]
+    return round(sum(round(float(r.get("length") or 0), 2) for r in baris if adalah_bs(r.get("grade"))), 2)
 
 
 def _refresh_forecast(order: Dict[str, Any]) -> None:
@@ -1871,8 +1909,14 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                          "per_roll": split_t.get("per_roll") or []}
     # W2-001 — basis costing kanonik = panjang roll TERUKUR (yang benar-benar lahir), bukan qty deklarasi;
     # Σ nilai roll = nilai kapitalisasi (residual pembulatan ditaruh di roll terakhir).
-    cost_qty = sum_rolls if sum_rolls > 0 else actual_out
-    out_uc = round(output_value / cost_qty, 4) if cost_qty > 0 else 0.0
+    # BSK (spec §7.1) — pengaturan "roll BS dinilai nol" dipotret sekali di kemajuan; aktif + ada roll non-BS → nilai
+    # hanya ke roll non-BS (basis = panjangnya), roll BS lahir 0. Tanpa roll BS-nol = rumus lama (`bagi_nilai_hasil`).
+    from services import bs_nilai as _bsn
+    if await _bsn.potret_nilai_nol(prog, entity_id, sudah_ada_roll=bool(prog.get("lots"))):
+        await _save_prog()
+    _bagi = _bsn.bagi_nilai_hasil(rolls_in, output_value, nol_bs=bool(prog["bs_nilai_nol"]))
+    cost_qty = _bagi["basis"] or actual_out
+    out_uc = _bagi["unit_cost"] if _bagi["basis"] > 0 else (round(output_value / cost_qty, 4) if cost_qty > 0 else 0.0)
 
     created_lots: List[Dict[str, Any]] = list(prog.get("lots") or [])
     # FASE C (D-10) — genealogi makloon: lot bahan (input) menjadi INDUK lot output,
@@ -1889,10 +1933,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         if _rid in _done_ids or (prog.get("lots") and not prog.get("lots_partial")):
             continue
         _len = round(float(r["length"]), 2)
-        _uc = out_uc
-        if _i == _last and _len > 0:
-            _prior = sum(round(round(float(x["length"]), 2) * out_uc, 2) for x in rolls_in[:_last])
-            _uc = round((output_value - _prior) / _len, 6)
+        _uc = _bagi["unit_costs"][_i]   # BSK — sisa pembulatan di roll penanggung terakhir; roll BS-nol = 0.0
         roll = await create_inbound_roll(
             out_pid, r.get("warehouse_id") or out_wh, entity_id, _len,
             lot=str(r["lot"]).strip(), unit=out_unit,
@@ -1901,7 +1942,10 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             lot_source="makloon", lot_source_ref=_mko_ref,
             parent_lot_ids=_input_lot_ids,
             dye_lot=(r.get("dye_lot") or "").strip(), roll_id=_rid,
-            status=rq["roll_status"], lot_status=rq["lot_status"])
+            status=rq["roll_status"], lot_status=rq["lot_status"],
+            grade_paksa=_bsn.adalah_bs(r.get("grade")))   # BSK — grade BS baris terima dihormati (R14)
+        if _bagi["bs_nol"][_i]:   # BSK — lahir bernilai 0 dengan sengaja (spec §6.2)
+            await _bsn.tandai_nol_makloon(roll["id"], mko_id, seq)
         await mqc.mark_roll(roll, rq, mko_id, seq)
         wkg = round(float(r.get("weight_kg") or 0), 3)
         if wkg > 0:
@@ -1965,7 +2009,12 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             f"digabung ke penerimaan akhir {final_ref} — total {actual_out} {step.get('output_unit') or ''}.")
     total_q = round(actual_out + kir_q, 2)
     total_nilai = round(output_value + kir_nilai, 2)
-    uc_total = round(total_nilai / (cost_qty + kir_q), 4) if kir and (cost_qty + kir_q) > 0 else out_uc
+    # BSK — roll BS bernilai 0 langkah ini (kiriman per kiriman + penerimaan ini); panjangnya bukan basis HPP per unit.
+    _nol_kir = _bsn.gabung_nol([x.get("bs_nilai_nol") for x in kir])
+    _bs_nol = _bsn.gabung_nol([_nol_kir, _bsn.catatan_nol(
+        [f"roll_mko_{mko_id}_{seq}_{i}" for i in range(len(rolls_in))], rolls_in, _bagi)])
+    _q_hpp = cost_qty + kir_q - _nol_kir["panjang"]
+    uc_total = round(total_nilai / _q_hpp, 4) if kir and _q_hpp > 0 else out_uc
     step.update({
         "status": "received", "actual_output_qty": total_q, "actual_byproduct_qty": actual_by,
         # FASE U — DUA SATUAN pada hasil langkah: jumlah roll yang BENAR-BENAR lahir
@@ -1977,6 +2026,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         "tariff_actual": tariff_trace,
         "receive_uom_trail": receive_trail,
         "output_value": total_nilai, "output_unit_cost": uc_total,
+        "bs_nilai_nol": _bs_nol,   # BSK — {roll_ids, panjang} roll BS yang lahir bernilai 0 (spec §7.1)
         "byproduct_value": sisa_value, "byproduct_lot": byproduct_lot,
         "byproduct_product_id": by_pid, "byproduct_value_cap_pct": batas_sisa, "received_at": now_iso(),
         "lots": [lt for x in kir for lt in x.get("lots") or []] + created_lots, "output_warehouse_id": out_wh,
@@ -2021,7 +2071,12 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         _tl(order, "variance", f"Step {seq}: {variance['message']}")
 
     # Rantai: set input step berikutnya = output aktual step ini (estimasi ulang berbasis GSM)
-    await _reestimate_next(order, seq, total_q)
+    # GRG-BSK-FIX (I1) — roll BS hasil langkah ini tidak ikut ke langkah berikutnya bila pengaturan PT
+    # `makloon.bs_lanjut_langkah` mati (bawaan): bahan langkah berikutnya tanpa panjang roll BS, supaya toleransi kirim
+    # 3 % tidak memblok kiriman tanpa roll BS.
+    from services import makloon_roll_saran as _saran
+    _bs_keluar = 0.0 if await _saran.bs_lanjut_langkah(entity_id) else _panjang_bs_langkah(rolls_in, kir)
+    await _reestimate_next(order, seq, total_q, bs_keluar=_bs_keluar, unit=step.get("output_unit") or "")
 
     _recompute_status_and_costing(order)
     order["claim_summary"] = mclaim.summarize(order)
@@ -2048,6 +2103,10 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     await _post_step_gl(order, step)
     await _link_staged_receipts(pend, data.get("grn_id") or "", service_bill_id, seq)
     await _release_leftover_reservation(order, actor_name)
+    # KODE Task 7 (P-13) — roll hasil langkah terakhir (tanpa QC kedatangan) yang lahir ber-grade non-A pindah ke varian
+    # grade-nya SESUDAH tulisan akhir, sebelum tag RFID otomatis (tag & label lahir dengan kode varian yang benar) dan
+    # isi ulang backorder (roll BS/B tidak dialokasikan ke pesanan grade A). Mode kait: tidak menggagalkan penerimaan.
+    _gv = await mqc.selaraskan_grade_hasil(order, seq, [x["roll_id"] for x in created_lots], rq, actor_name)
     if rq["final"] and final_roll_ids:   # SPK inspeksi otomatis + tag RFID otomatis (best-effort, seperti jalur PO)
         step["receipt_qc"] = await mqc.after_receipt(order, seq, final_roll_ids, actor_name)
     if (step.get("claim") or {}).get("status") == "open":
@@ -2068,9 +2127,14 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         try:
             from services.backorder_service import auto_fulfill_backorders
             await auto_fulfill_backorders(out_pid, entity_id)
+            for _pid in sorted({v["product_id"] for v in _gv["pindah"]} - {out_pid}):   # KODE Task 7 — varian tujuan
+                await auto_fulfill_backorders(_pid, entity_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("auto_fulfill_backorders setelah terima makloon %s gagal: %s", mko_id, exc)
-    return safe_doc(order)
+    out = safe_doc(order)
+    if _gv["pindah"] or _gv["peringatan"]:
+        out = {**out, "varian_grade": _gv["pindah"], "varian_grade_peringatan": _gv["peringatan"]}
+    return out
 
 
 async def tutup_langkah_kiriman(mko_id: str, seq: int, *, actor_name: str = "system",

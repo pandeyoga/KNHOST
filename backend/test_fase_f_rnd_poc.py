@@ -13,6 +13,8 @@ Yang dibuktikan lewat HTTP nyata (bukan unit test):
 
   1. Kosakata & kebijakan R&D terbaca UI; RBAC 4 role benar (sales mengajukan, manager memutus).
   2. Spesifikasi: draft → ajukan → ACC → **produk lahir** berstatus BELUM boleh dijual.
+     KODE (R-12, 22 Des 2026): ACC WAJIB induk artikel — tanpa induk ditolak 400 `INDUK_WAJIB` sebelum apa pun
+     ditulis; dengan induk berkode baru kode produk dibuat otomatis (`ST-WV26000001-L-UJK-001`), isian SKU diabaikan.
   3. **Uang tidak keluar untuk barang belum sah**: SO, PR, dan PO atas produk itu DITOLAK
      dengan pesan yang bisa ditindak — sementara PR atas produk lama tetap BERHASIL
      (bukti tidak ada regresi pada alur yang sudah jalan).
@@ -42,6 +44,9 @@ import sys
 
 import requests
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests"))
+from _induk_uji import induk_uji  # noqa: E402 — KODE (R-12): ACC R&D wajib induk artikel berkode baru
+
 BASE = os.environ.get("KN_API", "http://localhost:8001/api")
 PWD = "demo12345"
 USERS = {
@@ -54,7 +59,7 @@ USERS = {
 G, R, Y, C, B, X = "\033[92m", "\033[91m", "\033[93m", "\033[96m", "\033[1m", "\033[0m"
 _stats = {"pass": 0, "fail": 0}
 _made = {"specs": [], "samples": [], "products": [], "contracts": [], "items": [],
-         "designs": [], "prs": [], "movements": [], "journals": []}
+         "designs": [], "prs": [], "movements": [], "journals": [], "templates": []}
 _roll_backup = {}
 
 
@@ -277,18 +282,35 @@ def main() -> int:  # noqa: C901 — POC memang panjang & berurutan
     s2 = requests.post(f"{BASE}/rnd/specs/{spec['id']}/submit", headers=H(sales), timeout=30)
     ok(s2.status_code == 200 and s2.json()["status"] == "review",
        "spesifikasi diajukan untuk persetujuan", f"status {s2.json().get('status')}")
+    acc_body = {"sku": "POC-RND-001", "name": "POC Katun Premium 135gsm",
+                "price": 52000, "note": "Sesuai target pelanggan"}
+    # KODE (R-12) — ACC tanpa induk artikel ditolak SEBELUM apa pun ditulis (dulu: induk cadangan + SKU ketikan/RND-).
+    noind = requests.post(f"{BASE}/rnd/specs/{spec['id']}/approve", headers=H(manager), timeout=60, json=acc_body)
+    ok(noind.status_code == 400 and ((noind.json() or {}).get("detail") or {}).get("code") == "INDUK_WAJIB",
+       "ACC spesifikasi TANPA induk artikel DITOLAK 400 INDUK_WAJIB", f"HTTP {noind.status_code} {noind.text[:160]}")
+    cur = requests.get(f"{BASE}/rnd/specs/{spec['id']}", headers=H(manager), timeout=30).json()
+    ok(cur.get("status") == "review" and not cur.get("product_id"),
+       "tolakan tidak menulis apa pun (spesifikasi tetap `review`, tanpa produk)",
+       f"status {cur.get('status')} · produk {cur.get('product_id')}")
+    tpl = induk_uji(requests, BASE, nama="POC Katun Premium 135gsm", headers=H(admin),
+                    stage="finished", fabric_type="woven", base_unit="meter", gramasi=135, lebar=115)
+    _made["templates"].append(tpl["id"])
+    pt = requests.patch(f"{BASE}/rnd/specs/{spec['id']}", headers=H(admin), timeout=30,
+                        json={"template_id": tpl["id"]})
+    ok(pt.status_code == 200, "spesifikasi diberi induk artikel berkode baru",
+       f"HTTP {pt.status_code} {tpl.get('sku_prefix')} {pt.text[:120] if pt.status_code != 200 else ''}")
     ap = requests.post(f"{BASE}/rnd/specs/{spec['id']}/approve", headers=H(manager),
-                       timeout=60, json={"sku": "POC-RND-001", "name": "POC Katun Premium 135gsm",
-                                         "price": 52000, "note": "Sesuai target pelanggan"})
+                       timeout=60, json=acc_body)
     ok(ap.status_code == 200, "manager meng-ACC spesifikasi",
        f"HTTP {ap.status_code} {ap.text[:160] if ap.status_code != 200 else ''}")
     res = ap.json() if ap.status_code == 200 else {}
     prod = res.get("product") or {}
     if prod.get("id"):
         _made["products"].append(prod["id"])
-    ok(prod.get("sku") == "POC-RND-001" and prod.get("lifecycle") == "disetujui",
-       "produk LAHIR dari ACC spesifikasi, berstatus `disetujui` (BELUM boleh dijual)",
-       f"{prod.get('sku')} · lifecycle {prod.get('lifecycle')}")
+    ok(prod.get("sku") == f"{tpl['sku_prefix']}-001" and prod.get("lifecycle") == "disetujui",
+       "produk LAHIR dari ACC spesifikasi berkode otomatis dari induk (isian SKU diabaikan), berstatus `disetujui` "
+       "(BELUM boleh dijual)", f"{prod.get('sku')} · lifecycle {prod.get('lifecycle')}")
+    ok(prod.get("template_id") == tpl["id"], "produk lahir di bawah induk artikel yang dipilih")
     ok(prod.get("spec_id") == spec["id"], "produk menunjuk balik ke spesifikasi asalnya (dua arah)")
     ok(float(prod.get("gramasi") or 0) == 135 and prod.get("fabric_type") == "woven",
        "target teknis spesifikasi terbawa ke produk (GSM & jenis kain)")
@@ -798,6 +820,7 @@ def main() -> int:  # noqa: C901 — POC memang panjang & berurutan
         # `remember_tags` saat desain POC dibuat — semuanya terukur tertinggal (+1/+1/+2).
         tpl_ids = {d.get("template_id") async for d in db.products.find(
             {"id": {"$in": pids}}, {"_id": 0, "template_id": 1})} - {None, ""}
+        tpl_ids |= set(_made["templates"])   # KODE — induk uji berkode baru (dibuat sebelum ACC)
         extra_specs = [d["id"] async for d in db.md_specs.find(
             {"$or": [{"product_id": {"$in": pids}}, {"design_id": {"$in": _made["designs"]}},
                      {"title": {"$regex": "^POC "}}]}, {"_id": 0, "id": 1})]

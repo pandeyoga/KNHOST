@@ -826,6 +826,7 @@ async def seed_sample_types():
 COMPLAINT_REASON_FIELDS = (
     "code", "name", "applies_to_lines", "seq", "active", "notes",
     "needs_inspection", "claimable",
+    "ongkir_ditanggung",   # RQC — penanggung ongkir retur (benih `salah_pesan` = pelanggan)
 )
 
 

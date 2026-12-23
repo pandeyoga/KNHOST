@@ -11,6 +11,8 @@ import { formatDateTime, formatQty } from "../../../utils/formatters";
 import { entityShortFromCtx } from "../../../utils/entityLabel";
 import { RollStatusBadge } from "../../wms/inventory/inventoryConstants";
 import { reprintRollLabel, printRollLabelsBulk } from "../../../utils/rollLabels";
+import { queuedLabelText } from "../../../utils/labelQueue";
+import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari lot
 import LotGenealogyTree from "./LotGenealogyTree";
 import LotRecallPanel from "./LotRecallPanel";
 import { LotSourcePill, LotStatusPill } from "./LotParts";
@@ -64,7 +66,7 @@ export default function LotDetailPanel({
     setQueueBusy(true); setQueueInfo("");
     try {
       const { data } = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: (lot?.rolls || []).map((r) => r.id), kind: "qr_label", source: `lot:${lot?.id}` });
-      setQueueInfo(`Antrean ${data.job_number} · ${data.item_count} label.`);
+      setQueueInfo(queuedLabelText(data, "."));   // PRN-ERP M14
     } catch (e) { const d = e.response?.data?.detail; setQueueInfo((d && (d.message || d)) || "Gagal mengantrekan."); }
     finally { setQueueBusy(false); }
   };
@@ -165,6 +167,8 @@ export default function LotDetailPanel({
           <span className="flex items-center gap-1"><ListOrdered size={11} /> {queueBusy ? "Mengantrekan…" : "Antrean printer"}</span>
         </button>
         {queueInfo && <span className="text-[10.5px] text-[#6B6B73]" data-testid="lot-action-queue-info">{queueInfo}</span>}
+        {rolls.length > 0 && <PrintRfidButton source={`lot:${lot.id}`} testId="lot-action-print-rfid"
+          className="btn-secondary !px-2 !py-1 !text-[10.5px]" title={`Cetak label RFID — Lot ${lot.lot_number || ""}`.trim()} />}
       </div>
 
       {/* Fase 4 · R3 (L-01) — tab rincian dulu pil biru bercampur tombol aksi di bilah yang sama; kini PageTabs baku di

@@ -5,6 +5,9 @@
  * PO Custom TIDAK lewat sini: dialognya `services/approvalDecisions.js` (D-07, satu dialog dengan Pesanan Khusus &
  * HP Persetujuan). ACC Sample tidak diputus dari panel (butuh pemenang supplier + harga → layar Permintaan Sample).
  * Keputusan dikirim ke endpoint dokumen ASLI (`approvalsMatrixApi`) — tidak ada jalur tulis status kedua.
+ *
+ * KODE (22 Des, R-12) — ACC desain: isian Kode SKU mengikuti `item.kode_sku` dari antrean (induk berkode baru = kode
+ * otomatis tanpa isian; induk format lama = wajib diketik; tanpa induk = arahan memilih induk, tombol Setujui mati).
  */
 import { useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
@@ -15,12 +18,13 @@ import {
   apiErr, approveMakloonClaim, approvePr, approveSpec, rejectMakloonClaim, rejectPr, rejectSpec,
 } from "./approvalsMatrixApi";
 import { STAGE_META } from "./myApprovalsParts";
+import KodeSkuAcc, { bolehAccSku, skuKirimAcc } from "../rnd/KodeSkuAcc";
 
 async function send(item, action, form) {
   const approve = action === "approve";
   if (item.stage === "design_acc") {
     return approve
-      ? approveSpec(item.id, { sku: form.sku.trim(), name: form.name.trim(), note: form.note })
+      ? approveSpec(item.id, { sku: skuKirimAcc(item.kode_sku, form.sku), name: form.name.trim(), note: form.note })
       : rejectSpec(item.id, { reason: form.reason });
   }
   if (item.stage === "purchase_request") {
@@ -50,7 +54,7 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
   const approve = modal.action === "approve";
   const needSku = approve && item.stage === "design_acc";
   const canSubmit = approve
-    ? (!needSku || form.sku.trim().length >= 3)
+    ? (!needSku || bolehAccSku(item.kode_sku, form.sku))
     : form.reason.trim().length >= REASON_MIN_LENGTH;   // K-14 (26 Okt): alasan minimum seragam 5 huruf
 
   async function submit() {
@@ -74,12 +78,8 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
       <div className="grid gap-2.5">
         {needSku && (
           <>
-            <label className="grid gap-1 text-fs-12 font-semibold text-[#4A4B52]">
-              Kode SKU produk baru (wajib, min. 3 huruf)
-              <input className="field" data-testid="my-approvals-sku"
-                value={form.sku} placeholder="mis. KN-RAYON-PARANG"
-                onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })} />
-            </label>
+            <KodeSkuAcc kodeSku={item.kode_sku} sku={form.sku} onSku={(v) => setForm({ ...form, sku: v })}
+              inputTestId="my-approvals-sku" testId="my-approvals-kode-sku" placeholder="mis. KN-RAYON-PARANG" />
             <label className="grid gap-1 text-fs-12 font-semibold text-[#4A4B52]">
               Nama produk
               <input className="field" data-testid="my-approvals-name"

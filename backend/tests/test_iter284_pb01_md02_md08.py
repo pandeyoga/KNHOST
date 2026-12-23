@@ -1,7 +1,12 @@
 """Iter-284 — PB-01 (Blanket PO termin/PPN + call-off), MD-02 (yarn), MD-08 (supplier_codes), lencana labdip telat."""
 import os
+import sys
+
 import pytest
 import requests
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _induk_uji import induk_uji, produk_dari_induk  # noqa: E402 — KODE: produk biasa lahir dari induk artikel
 
 def _base():
     v = os.environ.get("REACT_APP_BACKEND_URL")
@@ -136,16 +141,22 @@ def test_pb01_call_off_included(admin, cleanup_ids):
 
 
 # --- MD-02 ---------------------------------------------------------------
+# KODE (22 Des) — produk biasa lahir dari INDUK ARTIKEL (POST /products tanpa template_id → 400 INDUK_WAJIB) dan
+# SKU dibuat otomatis dari kode artikel induk. Maksud uji tetap: atribut benang dinormalisasi & divalidasi master.
 @pytest.fixture(scope="module")
 def yarn_products():
     return []
 
 
-def test_md02_yarn_create_ok(admin, yarn_products):
+@pytest.fixture(scope="module")
+def induk_benang(admin):
+    return induk_uji(admin, BASE, nama="Benang Katun 30s QA", stage="yarn", fabric_type="woven", base_unit="kg",
+                     yarn_count="30s", yarn_count_system="Ne")
+
+
+def _yarn_body(**over):
     body = {
-        "sku": "YRN-QA-01",
         "name": "Benang Katun 30s QA",
-        "category": "Benang",
         "stage": "yarn",
         "fabric_type": "woven",
         "yarn_count": "30s",
@@ -159,24 +170,29 @@ def test_md02_yarn_create_ok(admin, yarn_products):
         "grade": "A",
         "entity_id": ENT,
     }
-    r = admin.post(f"{BASE}/api/products", json=body)
+    body.update(over)
+    return body
+
+
+def test_md02_yarn_tanpa_induk_ditolak(admin):
+    r = admin.post(f"{BASE}/api/products", json={**_yarn_body(), "sku": "YRN-QA-01"})
+    assert r.status_code == 400, r.text
+    assert (r.json().get("detail") or {}).get("code") == "INDUK_WAJIB", r.text
+
+
+def test_md02_yarn_create_ok(admin, yarn_products, induk_benang):
+    r = produk_dari_induk(admin, BASE, induk_benang, **_yarn_body())
     assert r.status_code == 200, r.text
     prod = r.json()
     yarn_products.append(prod["id"])
+    assert prod.get("sku") == f"{induk_benang['sku_prefix']}-001-A", prod.get("sku")   # kode otomatis dari induk (P-14)
     assert prod.get("yarn_material") == "katun"
     assert prod.get("yarn_twist") == "Z"
 
 
-def test_md02_yarn_invalid_material(admin):
-    body = {
-        "sku": "YRN-QA-BAD",
-        "name": "Bad", "category": "Benang", "stage": "yarn",
-        "yarn_count": "30s", "yarn_count_system": "Ne",
-        "yarn_material": "kapas", "yarn_ply": "1", "yarn_twist": "z",
-        "yarn_dye_status": "raw", "base_unit": "kg", "price": 1000, "grade": "A",
-        "entity_id": ENT,
-    }
-    r = admin.post(f"{BASE}/api/products", json=body)
+def test_md02_yarn_invalid_material(admin, induk_benang):
+    r = produk_dari_induk(admin, BASE, induk_benang, **_yarn_body(name="Bad", yarn_material="kapas", yarn_ply="1",
+                                                                  price=1000))
     assert r.status_code == 400
     assert "pilihan sah" in r.text.lower() or "pilihan" in r.text.lower()
 

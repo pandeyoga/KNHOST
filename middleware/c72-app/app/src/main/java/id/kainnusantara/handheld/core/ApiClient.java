@@ -42,12 +42,31 @@ public final class ApiClient {
         public final Boolean retryable;
         public final long retryAfterMs;
         public final ErrorPolicy.Action action;
+        /**
+         * Objek {@code detail} galat apa adanya (null bila galat jaringan / teks). ADAPTASI P4: Ubah data roll membawa data
+         * di sini — {@code roll} (data terbaru pada 409 ROLL_CHANGED), {@code status} partial/failed, {@code applied}, nomor.
+         */
+        public final JSONObject detail;
 
         public ApiException(int status, String code, String message, Boolean retryable, long retryAfterMs) {
+            this(status, code, message, retryable, retryAfterMs, null);
+        }
+
+        public ApiException(int status, String code, String message, Boolean retryable, long retryAfterMs, JSONObject detail) {
             super(message == null || message.isEmpty() ? ("ERP HTTP " + status) : message);
             this.status = status; this.code = code == null ? "" : code; this.retryable = retryable; this.retryAfterMs = retryAfterMs;
             this.action = ErrorPolicy.classify(status, this.code, retryable);
+            this.detail = detail;
         }
+
+        /** Pesan untuk staf: tanpa teks transport mentah ({@link ErrorPolicy#staffText}). */
+        public String staffMessage() { return ErrorPolicy.staffText(status, code, getMessage()); }
+    }
+
+    /** Jawaban HTTP non-2xx saat membuka aliran (mis. 401/403 pada {@code /api/handheld/live}). */
+    public static final class HttpStatusException extends IOException {
+        public final int status;
+        public HttpStatusException(int status) { super("ERP HTTP " + status); this.status = status; }
     }
 
     private final Transport transport;
@@ -97,7 +116,7 @@ public final class ApiClient {
         if (d instanceof JSONObject) {
             JSONObject o = (JSONObject) d;
             Boolean rt = o.opt("retryable") instanceof Boolean ? o.optBoolean("retryable") : null;
-            return new ApiException(r.status, Json.str(o, "code"), Parse.clip(Json.str(o, "message"), 500), rt, retry);
+            return new ApiException(r.status, Json.str(o, "code"), Parse.clip(Json.str(o, "message"), 500), rt, retry, o);
         }
         if (d instanceof String) return new ApiException(r.status, "", Parse.clip((String) d, 500), null, retry);
         if (d instanceof JSONArray) return new ApiException(r.status, "VALIDATION", "Isi permintaan tidak valid: " + Parse.clip(d.toString(), 300), false, retry);
@@ -126,6 +145,24 @@ public final class ApiClient {
         return call("POST", "/api/handheld/session/end", Json.obj("operator_session_id", opSessionId, "reason", reason), null, true);
     }
     public JSONObject me() throws ApiException { return call("GET", "/api/handheld/me", null, null, true); }
+
+    // ── Aliran seketika (SSE) ───────────────────────────────────────────────
+    public String liveUrl(String topics) {
+        String base = creds.baseUrl() == null ? "" : creds.baseUrl().replaceAll("/+$", "");
+        return base + "/api/handheld/live?topics=" + q(topics);
+    }
+
+    /** Header aliran: dua identitas + {@code Accept: text/event-stream}; {@code LOGIN_REQUIRED} bila belum login operator. */
+    public Map<String, String> liveHeaders() throws ApiException {
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Accept", "text/event-stream");
+        String dk = creds.deviceKey();
+        if (dk != null && !dk.isEmpty()) h.put("X-Device-Key", dk);
+        String t = creds.userToken();
+        if (t == null || t.isEmpty()) throw new ApiException(401, "LOGIN_REQUIRED", "Belum login operator.", false, 0);
+        h.put("Authorization", "Bearer " + t);
+        return h;
+    }
 
     // ── Tugas ───────────────────────────────────────────────────────────────
     public JSONObject summary() throws ApiException { return call("GET", "/api/handheld/tasks/summary", null, null, true); }
@@ -166,7 +203,7 @@ public final class ApiClient {
         try {
             data = java.nio.file.Files.readAllBytes(f.toPath());
         } catch (IOException e) {
-            throw new ApiException(400, "PHOTO_MISSING", "Berkas foto hilang dari HP: " + f.getName(), false, 0);
+            throw new ApiException(400, "PHOTO_MISSING", "Berkas foto hilang dari alat: " + f.getName(), false, 0);
         }
         String boundary = "kn" + Long.toHexString(System.nanoTime());
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -195,6 +232,14 @@ public final class ApiClient {
     }
 
     public JSONObject lookup(String code) throws ApiException { return call("GET", "/api/handheld/lookup?code=" + q(code), null, null, true); }
+    /** Identitas tag yang bukan anggota dokumen (roll asing saat cek muat) — maks 50 EPC, hanya membaca. */
+    public JSONObject identify(java.util.Collection<String> epcs) throws ApiException {
+        return call("POST", "/api/handheld/identify", Json.obj("epcs", new JSONArray(epcs)), null, true);
+    }
+    /** Penanda "sedang dikerjakan" (bukan kunci): dibuka/berkala = active, ditutup = tidak. */
+    public JSONObject presence(String kind, String docId, boolean active) throws ApiException {
+        return call("POST", "/api/handheld/presence", Json.obj("kind", kind, "doc_id", docId, "active", active), null, true);
+    }
     public JSONObject untagged(String warehouseId) throws ApiException {
         return call("GET", "/api/handheld/untagged?warehouse_id=" + q(warehouseId == null ? "" : warehouseId), null, null, true);
     }
@@ -213,12 +258,94 @@ public final class ApiClient {
         return call("POST", "/api/handheld/registration/" + seg(sessionId) + "/racks/" + seg(rackId), Json.obj("done", true), null, true);
     }
 
+    // ── Info roll · Ubah data · Cetak ulang label (ADAPTASI P3/P4, dok 02 §4b) ─────────
+    // Galat endpoint ini = HTTP 4xx/5xx dengan {@code detail} (BUKAN 200 + status:conflict seperti batch) → ApiException.detail.
+
+    /** Kartu roll + Riwayat + Dokumen + {@code expected} + {@code aturan_koreksi} + izin tombol. Hanya membaca (tidak mencatat pindai). */
+    public JSONObject rollInfo(String rollId) throws ApiException {
+        return call("GET", "/api/handheld/rolls/" + seg(rollId) + "/info", null, null, true);
+    }
+
+    /**
+     * Ubah data roll — hanya online (tanpa antrean). {@code Idempotency-Key} WAJIB: badan sama + kunci sama = hasil tersimpan
+     * diputar ulang (aman diulang sesudah gangguan sementara); tindakan per galat → {@link RollEditForm#classify}.
+     */
+    public JSONObject rollCorrect(String rollId, JSONObject body, String idemKey) throws ApiException {
+        if (idemKey == null || idemKey.trim().isEmpty()) throw new IllegalArgumentException("Idempotency-Key wajib untuk Ubah data roll.");
+        return call("POST", "/api/handheld/rolls/" + seg(rollId) + "/correct", body, idemKey, true);
+    }
+
+    /**
+     * Cetak ulang label (printer RFID gudang roll) → {@code job_id, job_number, printer_state, printer_warning}. Sejak ERP KODE
+     * Task 8 (0.5.1-lab) server MENGGANTI TAG: EPC baru ditulis ke chip, tag lama pensiun — label lama harus dicabut.
+     */
+    public JSONObject rollReprint(String rollId) throws ApiException { return rollReprint(rollId, null); }
+
+    /** Seperti {@link #rollReprint(String)}; dengan kunci, kirim ulang (gangguan jaringan) tidak membuat job ganda. */
+    public JSONObject rollReprint(String rollId, String idemKey) throws ApiException {
+        return call("POST", "/api/handheld/rolls/" + seg(rollId) + "/reprint-label", new JSONObject(), idemKey, true);
+    }
+
+    // ── Barang Keluar dari C5 (C5-BKL, APK 0.5.2-lab) ─────────────────────────────────
+    // Galat = HTTP 4xx/5xx dengan {@code detail} (409 ROLL_BERUBAH membawa {@code detail.rolls}) → ApiException.detail.
+
+    /** PT bermode adaptasi + gudang + tujuan (pengaturan ERP) + kontrol dua orang. */
+    public JSONObject manualIssueOptions() throws ApiException { return call("GET", "/api/handheld/manual-issues/options", null, null, true); }
+
+    /** EPC terkumpul (SEMUA, setiap kali) → roll diterima / ditolak + alasan. Hanya membaca, tanpa kunci. */
+    public JSONObject manualIssuePreview(String entityId, String warehouseId, java.util.Collection<String> epcs) throws ApiException {
+        return call("POST", "/api/handheld/manual-issues/preview",
+                Json.obj("entity_id", entityId, "warehouse_id", warehouseId, "epcs", new JSONArray(epcs)), null, true);
+    }
+
+    /**
+     * Keluarkan — roll UTUH → satu BKL (diposting, atau DRAF bila kontrol dua orang). {@code Idempotency-Key} WAJIB: badan
+     * sama + kunci sama = jawaban tersimpan diputar ulang (tidak ada dokumen kedua); tindakan per galat → {@link ManualIssue#classify}.
+     */
+    public JSONObject manualIssueSubmit(JSONObject body, String idemKey) throws ApiException {
+        if (idemKey == null || idemKey.trim().isEmpty()) throw new IllegalArgumentException("Idempotency-Key wajib untuk Barang Keluar.");
+        return call("POST", "/api/handheld/manual-issues", body, idemKey, true);
+    }
+
     // ── Transport HttpURLConnection (Android & JVM) ─────────────────────────
     public static final class HttpTransport implements Transport {
         private final int connectMs, readMs;
         private final boolean allowCleartext;
 
-        public HttpTransport(int connectMs, int readMs, boolean allowCleartext) { this.connectMs = connectMs; this.readMs = readMs; this.allowCleartext = allowCleartext; }
+        private final int streamReadMs;
+
+        public static final int DEFAULT_STREAM_READ_MS = LiveClient.STALL_MS;
+
+        public HttpTransport(int connectMs, int readMs, boolean allowCleartext) { this(connectMs, readMs, allowCleartext, DEFAULT_STREAM_READ_MS); }
+
+        /** {@code streamReadMs}: batas diam aliran SSE (klien putus bila selama itu tanpa byte; bawaan 45 dtk). */
+        public HttpTransport(int connectMs, int readMs, boolean allowCleartext, int streamReadMs) {
+            this.connectMs = connectMs; this.readMs = readMs; this.allowCleartext = allowCleartext; this.streamReadMs = streamReadMs;
+        }
+
+        /** Buka aliran GET (SSE). Non-2xx → {@link HttpStatusException}. Menutup aliran juga memutus sambungan. */
+        public InputStream openStream(String url, Map<String, String> headers) throws IOException {
+            URL u = new URL(url);
+            if (!"https".equalsIgnoreCase(u.getProtocol()) && !(allowCleartext && "http".equalsIgnoreCase(u.getProtocol())))
+                throw new IOException("Hanya HTTPS yang diizinkan (" + u.getProtocol() + ")");
+            final HttpURLConnection c = (HttpURLConnection) u.openConnection();
+            try {
+                c.setConnectTimeout(connectMs); c.setReadTimeout(streamReadMs); c.setInstanceFollowRedirects(false); c.setRequestMethod("GET");
+                for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
+                int status = c.getResponseCode();
+                if (status < 200 || status >= 300) throw new HttpStatusException(status);
+                final InputStream in = c.getInputStream();
+                return new java.io.FilterInputStream(in) {
+                    @Override public void close() throws IOException {
+                        c.disconnect();
+                        try { super.close(); } catch (IOException ignored) { }
+                    }
+                };
+            } catch (IOException | RuntimeException e) {
+                c.disconnect();
+                throw e;
+            }
+        }
 
         @Override
         public Response send(String method, String url, Map<String, String> headers, byte[] body) throws IOException {

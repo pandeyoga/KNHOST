@@ -8,6 +8,9 @@ import axios, { API } from "../../services/apiClient";
 import { Pill, SectionCard, fmtTime, EmptyBox } from "./rfidShared";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-5 (B3b LST-01)
+import { useLoadTurn } from "../../hooks/useLiveList";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 const SEV = { high: ["red", "Tinggi"], medium: ["orange", "Sedang"] };
 const HEALTH = { online: ["green", "Online"], stale: ["orange", "Tidak melapor (>5 mnt)"], offline: ["gray", "Offline"] };
@@ -25,22 +28,30 @@ export default function RfidSecurityPanel({ whId, selectedEntity }) {
   // FIX-8 (B1b UI-49/UI-50) — memuat ≠ "Tidak ada insiden"; galat/403 tidak tampil kosong.
   const [listSt, setListSt] = useState({ loading: true, error: null });
 
-  const load = async () => {
-    setListSt((x) => ({ ...x, loading: true }));
-    setError("");
+  // DS-T17 — `{quiet}` (sinyal `rfid`): tanpa spinner/banner galat; data lama tetap bila muat ulang diam gagal.
+  const loadTurn = useLoadTurn();
+  const load = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) { setListSt((x) => ({ ...x, loading: true })); setError(""); }
     try {
       const [i, s, h] = await Promise.all([
         axios.get(`${API}/rfid/incidents`, { params: { status: statusFilter || undefined, warehouse_id: whId || undefined } }),
         axios.get(`${API}/rfid/shrinkage-report`, { params: { days: 30 } }),
         axios.get(`${API}/rfid/device-health`),
       ]);
+      if (!turn.current()) return;
       setIncidents(i.data.incidents || []); setShrink(s.data); setHealth(h.data);
       setIncMeta(i.data.total !== undefined ? { total: i.data.total, truncated: !!i.data.truncated,
         shown: (i.data.incidents || []).length, skip: 0 } : null);
       setListSt({ loading: false, error: null });
-    } catch (e) { setError(e.response?.data?.detail || e.message); setListSt({ loading: false, error: e }); }
+    } catch (e) {
+      if (!turn.current() || turn.quiet) return;
+      setError(e.response?.data?.detail || e.message); setListSt({ loading: false, error: e });
+    } finally { turn.end(); }
   };
   useEffect(() => { load(); }, [whId, statusFilter, selectedEntity]); // eslint-disable-line
+  // Ulasan akhir I1 — laporan susut = agregasi 30 hari (pemuat berat): jarak minimum 5 dtk antar-muat ulang sinyal.
+  useRfidLive(RFID_TOPICS.security, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });
 
   const act = async (inc, action) => {
     setBusy(true); setError("");

@@ -2,7 +2,7 @@
 
 Dibangun unit blueprint PK-02. Tiap modul uji menyalakan aplikasi utuh (`server.app` + proses awal + seed) di atas
 `mongomock-motor`, mulai dari database kosong. Tidak pernah menyentuh MongoDB asli: `conftest.py` menghentikan sesi bila
-klien bukan klien tiruan, dan `boot_app.py` memaksa `MONGO_URL`/`DB_NAME` palsu serta `KN_DEMO_DATA=false` (hasil sama
+klien bukan klien tiruan, dan `boot_app.py` memaksa `MONGO_URL`/`DB_NAME` palsu serta `KN_DEMO_DATA=false` + `KN_SEED_FIXTURE_UJI=true` (data contoh bisnis seed tetap ada sebagai fixture; hanya di database tiruan) (hasil sama
 di semua mesin, walau `backend/.env` pengembang berbeda).
 
 ## Memasang dan menjalankan
@@ -62,7 +62,9 @@ Nama dan tanda tangan ini mengikat semua unit blueprint; mengubahnya = koreksi b
 
 `sapuan_izin.py` bukan berkas `test_*` (tidak ikut `pytest`): skrip penjaga yang menyalakan aplikasi utuh lewat `boot_app`,
 membuat peran uji (`POST /api/access/roles`) dan akunnya (`POST /api/users` + `POST /api/auth/login`), lalu memanggil
-tiap rute `/api/*` (kecuali `/api/auth/logout*`) dan menilai jawabannya (kode M0–M8 di docstring skrip). Keluar 0 = hijau.
+tiap rute `/api/*` (kecuali `/api/auth/logout*` dan dua aliran SSE yang tidak pernah selesai, persis `/api/live` dan
+`/api/handheld/live`; `/api/live/status` tetap disapu) dan menilai jawabannya (kode M0–M8 di docstring skrip).
+Keluar 0 = hijau.
 
 ```bash
 python backend/tests_mem/sapuan_izin.py                         # mode cepat — lima akun (gate --full)

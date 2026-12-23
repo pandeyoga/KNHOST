@@ -1,7 +1,8 @@
 """CR-T1 — profil kredit per pelanggan per PT, diubah hanya lewat pengajuan (docs/blueprint/unit/CR-T1.md, U1–U15 + U16b).
 
-Persiapan (alur lewat API): pelanggan **P1** (`ent_ksc`, penanggung jawab Sales seed) dan **P2** (`ent_kanda`) dibuat
-Admin lewat `POST /api/customers`; akun seed `adm`, `mgr`, `sls`. Pengaturan lewat `PUT /api/config/values` (dipulihkan
+Persiapan (alur lewat API): pelanggan **P1** (`ent_ksc`, penanggung jawab Sales seed) dan **P2** (`ent_kanda`, penanggung
+jawab sales Kanda — PLG-T4: pemegang wajib aktif di daftar sales PT pelanggan) dibuat Admin lewat `POST /api/customers`,
+tiap toko ber-HP sendiri (PLG-T4: HP sama = peringatan kembar); akun seed `adm`, `mgr`, `sls`. Pengaturan lewat `PUT /api/config/values` (dipulihkan
 di akhir tiap uji). Fixture SISIP (langsung ke database tiruan): pesanan + surat jalan untuk piutang telat (U7–U9),
 tanggal `limit_valid_until` kemarin (U11 — layar/server menolak tanggal lampau), pelanggan lama ber-plafon & diblokir (U14).
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import itertools
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -25,6 +27,7 @@ KSC, KANDA = "ent_ksc", "ent_kanda"
 ROOT = Path(__file__).resolve().parents[2]
 PESAN_TERBUKA = "Masih ada pengajuan perubahan kredit yang menunggu keputusan untuk pelanggan ini."
 SIMPAN: dict = {}
+_HP = itertools.count(1)
 
 
 def _iso(dt: datetime) -> str:
@@ -32,7 +35,7 @@ def _iso(dt: datetime) -> str:
 
 
 async def _pelanggan_baru(klien, h, nama: str, entitas: str, sales_id: str, **extra) -> dict:
-    body = {"name": nama, "pic_name": "Andi", "phone": "081234567801", "city": "Bandung",
+    body = {"name": nama, "pic_name": "Andi", "phone": f"08139170{next(_HP):04d}", "city": "Bandung",
             "address": "Jl. Uji Kredit No. 1", "entity_id": entitas, "assigned_sales_id": sales_id, **extra}
     r = await klien.post("/api/customers", headers={**h, "X-Entity-Id": entitas}, json=body)
     assert r.status_code == 200, r.text
@@ -40,14 +43,16 @@ async def _pelanggan_baru(klien, h, nama: str, entitas: str, sales_id: str, **ex
 
 
 @pytest.fixture(scope="module")
-async def uji(klien, db, sesi, kepala_admin):
+async def uji(klien, db, akun, sesi, kepala_admin):
     sales = await db.users.find_one({"email": "sales@kainnusantara.id"}, {"_id": 0})
+    sales_k = await akun("sales", entitas=(KANDA,))   # PLG-T4 — Sales seed hanya ditugaskan di ent_ksc
     p1 = await _pelanggan_baru(klien, kepala_admin, "Toko Kredit Satu", KSC, sales["id"])
-    p2 = await _pelanggan_baru(klien, kepala_admin, "Toko Kredit Dua", KANDA, sales["id"])
+    p2 = await _pelanggan_baru(klien, kepala_admin, "Toko Kredit Dua", KANDA, sales_k["id"])
     return {"adm": kepala_admin, "adm_k": {**kepala_admin, "X-Entity-Id": KANDA},
             "mgr": await sesi("manager@kainnusantara.id"),
             "mgr_k": await sesi("manager@kainnusantara.id", entitas=KANDA),
-            "sls": await sesi("sales@kainnusantara.id"), "sales": sales, "P1": p1["id"], "P2": p2["id"]}
+            "sls": await sesi("sales@kainnusantara.id"), "sales": sales, "sales_k": sales_k, "P1": p1["id"],
+            "P2": p2["id"]}
 
 
 async def _profil(klien, h, cid: str, entitas: str = "") -> dict:
@@ -125,9 +130,14 @@ async def _status(klien, h, cid: str) -> dict:
 
 # ── U1 — PATCH tidak mengubah plafon maupun status blokir (sudah hijau sejak PK-45) ─────────────────────────────────
 async def test_CRT1_U1_patch_sales_tidak_mengubah_kredit(klien, db, uji):
+    # PLG-T4 (SENGAJA diubah) — PATCH bertipe: `credit_limit` dulu diabaikan diam-diam, kini 400 FIELD_USANG; status
+    # selain aktif/nonaktif dulu diabaikan, kini 422 (skema `CustomerPatch`). Data tetap tidak berubah.
     r = await klien.patch(f"/api/customers/{uji['P1']}", headers=uji["sls"],
                           json={"data": {"credit_limit": 99_000_000, "status": "blocked"}})
-    assert r.status_code == 200, r.text
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"] == {"code": "FIELD_USANG", "message": "Isian credit_limit tidak dipakai lagi."}
+    r = await klien.patch(f"/api/customers/{uji['P1']}", headers=uji["sls"], json={"data": {"status": "blocked"}})
+    assert r.status_code == 422, r.text
     c = await db.customers.find_one({"id": uji["P1"]}, {"_id": 0})
     assert (c["credit_limit"], c["status"]) == (0, "active")
     assert await db.customer_credit_profiles.count_documents({}) == 0
@@ -361,7 +371,7 @@ async def test_CRT1_U15_plafon_bawaan_pt(klien, db, uji):
     gagal = await putaran(klien, uji["adm"], "ar.default_credit_limit")
     assert not gagal, "\n".join(gagal)
     p3 = await _pelanggan_baru(klien, uji["adm"], "Toko Tanpa Plafon Satu", KSC, uji["sales"]["id"])
-    p4 = await _pelanggan_baru(klien, uji["adm"], "Toko Tanpa Plafon Dua", KANDA, uji["sales"]["id"])
+    p4 = await _pelanggan_baru(klien, uji["adm"], "Toko Tanpa Plafon Dua", KANDA, uji["sales_k"]["id"])
     await _simpan(klien, uji["adm"], "ar.default_credit_limit", 5_000_000)
     try:
         e3 = (await _profil(klien, uji["adm"], p3["id"], KSC))["effective"]

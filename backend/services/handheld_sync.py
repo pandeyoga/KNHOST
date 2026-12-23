@@ -24,13 +24,15 @@ from pymongo.errors import DuplicateKeyError
 from core_utils import now_iso, safe_doc
 from db import db
 from dependencies import audit, has_permission
+from services import handheld_range as radio
 from services import handheld_tasks as tasks
 from services.handheld_core import KINDS, HandheldCtx, assert_operator, digest, err, parse_ts
 
 REQ = "handheld_requests"
 STALE_S = 60
 SCAN_CHUNK = 500          # normalize_reads (sesi verifikasi) memotong di 500 per panggilan
-TRANSIENT = {"SAGA_IN_PROGRESS", "REQUEST_IN_PROGRESS"}
+TRANSIENT = {"SAGA_IN_PROGRESS", "REQUEST_IN_PROGRESS",
+             "ROLL_BUSY"}   # ADAPTASI P4 — roll sedang dikunci koreksi lain: ulang dengan kunci sama sesudahnya
 
 
 _IDX = {"ok": False}
@@ -124,7 +126,7 @@ async def submit_batch(ctx: HandheldCtx, body: Dict[str, Any]) -> Dict[str, Any]
     labels = list(dict.fromkeys(str(x).strip().upper() for x in body.get("labels") or [] if str(x or "").strip()))
     meta = {"type": "batch", "kind": kind, "doc_id": body.get("doc_id"), "session_id": body.get("session_id"),
             "operator_session_id": body.get("operator_session_id"), "reads_count": len(reads), "labels_count": len(labels),
-            "lines_count": len(body.get("lines") or []), **_clock(body),
+            "lines_count": len(body.get("lines") or []), **_clock(body), **radio.meta(body),
             "reads": [{k: r.get(k) for k in ("epc", "rssi", "count", "first_seen", "last_seen")} for r in (body.get("reads") or [])[:2000]]}
 
     async def run() -> Dict[str, Any]:
@@ -144,8 +146,10 @@ async def submit_batch(ctx: HandheldCtx, body: Dict[str, Any]) -> Dict[str, Any]
         stale = bool(body.get("snapshot_version")) and cur is not None and cur != body.get("snapshot_version")
         await audit(ctx.actor_name, "handheld_batch", "handheld_batch", body.get("client_batch_id", ""),
                     {"kind": kind, "doc_id": body.get("doc_id"), "device": ctx.device.get("code"), "reads": len(reads),
-                     "labels": len(labels), "status": out.get("status"), "summary": out.get("summary")}, source=ctx.source)
-        return {"kind": kind, "doc_id": body.get("doc_id"), "snapshot_stale": stale, "current_version": cur, **out}
+                     "labels": len(labels), "status": out.get("status"), "summary": out.get("summary"),
+                     **radio.audit_counts(body, out)}, source=ctx.source)   # DS-FR3 (I2/I3b)
+        return {"kind": kind, "doc_id": body.get("doc_id"), "snapshot_stale": stale, "current_version": cur, **out,
+                **radio.rejected(body)}
 
     return await once(ctx, "batch", body.get("client_batch_id", ""), _digest_body(body), run, meta)
 
@@ -225,6 +229,26 @@ async def _batch_pa(ctx: HandheldCtx, body: Dict[str, Any], reads: List[str], la
                     "pending": sum(1 for i in items_doc if i.get("status") == "pending")}}
 
 
+async def _receive_bin_block(t: Dict[str, Any], bin_id: str, incoming: int) -> str:
+    """Keputusan pemilik 7 Des 2026: rak tujuan terima transfer WAJIB diisi dan tidak boleh penuh. Kapasitas = jumlah
+    roll (`capacity_rolls`, kosong = tanpa batas); isi dihitung sama dengan evaluator penempatan web. Teks kosong = boleh."""
+    from services import placement_rules as pr
+    if not bin_id:
+        return "Rak tujuan wajib dipilih sebelum menerima roll transfer."
+    dest = await db.warehouses.find_one({"id": t.get("dest_warehouse_id")}, {"_id": 0}) or {}
+    node = pr.resolve_bin(dest, bin_id) if dest else None
+    if not node:
+        return "Rak tujuan tidak ada di gudang tujuan — muat ulang dokumen lalu pilih rak lagi."
+    cap = pr.effective(dest, node)["capacity_rolls"]
+    if not cap:
+        return ""
+    count = (await pr.bin_contents(dest["id"], [node["bin"]["id"]])).get(node["bin"]["id"], {}).get("count", 0)
+    if count + incoming > cap:
+        return (f"Rak {node['bin'].get('code') or ''} tidak cukup: isi {count}/{cap} roll, akan masuk {incoming}. "
+                "Pilih rak lain atau terima bertahap.")
+    return ""
+
+
 async def _batch_transfer(ctx: HandheldCtx, body: Dict[str, Any], reads: List[str], labels: List[str]) -> Dict[str, Any]:
     from schemas import TransferReceiveIn, TransferReceiveLine
     from services import transfer_receipt_service as trs
@@ -256,6 +280,12 @@ async def _batch_transfer(ctx: HandheldCtx, body: Dict[str, Any], reads: List[st
     results: List[Dict[str, Any]] = []
     status = t["status"]
     ids = list(picked)
+    bin_block = await _receive_bin_block(t, str(body.get("bin_id") or ""), len(ids)) if ids else ""
+    if bin_block:   # rak wajib & tidak boleh melebihi kapasitas — tidak ada roll yang diterima
+        for rid, ref in picked.items():
+            items.append(_item(ref, "conflict", bin_block, True, roll_id=rid, reason="bin"))
+        return {"status": "accepted", "items": items, "summary": _summary(items),
+                "doc": {"status": status, "status_label": tasks.label(status)}}
     for i in range(0, len(ids), 500):
         lines = [TransferReceiveLine(roll_id=rid) for rid in ids[i:i + 500]]
         out = await trs.receive(t, TransferReceiveIn(lines=lines, bin_id=str(body.get("bin_id") or ""),
@@ -285,10 +315,14 @@ async def _batch_transfer(ctx: HandheldCtx, body: Dict[str, Any], reads: List[st
 
 SESSION_KIND = {"outbound_so": "loading_check", "outbound_sample": "loading_check", "cycle_count": "cycle_count",
                 "print_verify": "print_verify"}
+SESSION_KIND["outbound_makloon"] = "makloon_loading"   # GRG — cek muat daftar kirim makloon (sesi `makloon_cek_muat`)
 
 
 async def _session_for(ctx: HandheldCtx, kind: str, doc_id: str, session_id: Optional[str]) -> Dict[str, Any]:
     """Sesi yang DIPAKAI perangkat (dari snapshot) — tidak pernah membuat sesi baru diam-diam."""
+    if kind == "outbound_makloon":   # GRG — daftar disinkronkan dulu: SPK batal menutup sesi sebelum batch dinilai
+        from services import handheld_makloon
+        return await handheld_makloon.session_for(ctx, doc_id, session_id)
     await tasks.doc_guard(ctx, kind, doc_id)
     if not session_id:
         raise err(400, "SESSION_REQUIRED", "Batch sesi wajib membawa session_id dari snapshot dokumen.")
@@ -312,6 +346,8 @@ async def _batch_session(ctx: HandheldCtx, body: Dict[str, Any], reads: List[str
         return _closed(sess.get("status") or "completed", "selesai (sesi ditutup)")
     expected = {e["epc"]: e for e in sess.get("expected") or []}
     already = set(sess.get("scanned_epcs") or [])
+    plan = radio.split(ctx.device, body, reads, expected, _canon)   # DS-T20 — asing lemah/dikeluarkan bukan bacaan sesi
+    reads = plan["reads"]
     prog = None
     source = "simulated" if body.get("simulated") else "device"   # RF-07: simulasi tidak pernah jadi hasil operasional
     for i in range(0, len(reads), SCAN_CHUNK):
@@ -328,9 +364,12 @@ async def _batch_session(ctx: HandheldCtx, body: Dict[str, Any], reads: List[str
         items += await _session_labels(ctx, sess, kind, labels, str(body.get("label_reason") or ""))
     if prog is None:
         prog = await rps._verify_progress(sess["id"])
-    return {"status": "accepted", "items": items, "summary": _summary(items), "session_id": sess["id"],
-            "doc": {"status": prog.get("status"), "expected": prog.get("expected_count"), "done": prog.get("matched_count"),
-                    "pending": len(prog.get("missing") or []), "extra": len(prog.get("extra") or [])}}
+    await radio.record(sess, plan, body, ctx.actor_name, ctx.device.get("name") or ctx.device.get("code") or "", ctx.source)
+    out = {"status": "accepted", "items": items, "summary": _summary(items), "session_id": sess["id"],
+           "doc": {"status": prog.get("status"), "expected": prog.get("expected_count"), "done": prog.get("matched_count"),
+                   "pending": len(prog.get("missing") or []), "extra": len(prog.get("extra") or [])}}
+    rs = radio.summary(plan)   # batch tanpa field/bukti radio → jawaban lama persis (tanpa kunci `radio`)
+    return {**out, "radio": rs} if rs else out
 
 
 async def _session_labels(ctx: HandheldCtx, sess: Dict[str, Any], kind: str, labels: List[str], reason: str) -> List[Dict[str, Any]]:
@@ -365,6 +404,9 @@ async def complete(ctx: HandheldCtx, kind: str, doc_id: str, body: Dict[str, Any
         from services import loading_check_service as lc
         from services import rfid_print_service as rps
         sess = await _session_for(ctx, kind, doc_id, body.get("session_id"))
+        if kind == "outbound_makloon":   # GRG — sebelum cabang sesi tertutup & SO: selesai = putar ulang, batal = konflik
+            from services import handheld_makloon
+            return await handheld_makloon.complete(ctx, sess)
         if sess.get("status") != "open":
             prog = safe_doc(await rps._verify_progress(sess["id"]))
             return {"status": "accepted", "already_completed": True, "result": prog.get("result"), "session": _brief(prog)}

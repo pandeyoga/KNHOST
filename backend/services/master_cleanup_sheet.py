@@ -39,8 +39,10 @@ PETUNJUK = [
     "Jangan ubah kolom id & sku: dipakai mencocokkan baris. Baris boleh dihapus/diurutkan; kolom referensi hanya bacaan.",
     "PERTAHANKAN (atau kosong) = tidak ada perubahan.",
     "GANTI_NAMA = perbaiki typo nama; isi nama_benar. SKU tetap, riwayat nama tercatat.",
-    "GANTI_KODE = kode SKU salah; isi kode_benar (opsional nama_benar). SKU lama TIDAK diubah: dibuat produk baru "
-    "berkode benar (atribut, induk, harga, alias supplier ikut), SKU lama dinonaktifkan & ditandai 'digantikan oleh' kode baru.",
+    "GANTI_KODE = HANYA produk khusus (MTO-/BSK-) yang kodenya salah; isi kode_benar (opsional nama_benar). SKU lama TIDAK "
+    "diubah: dibuat produk baru berkode benar (atribut, induk, harga, alias supplier ikut), SKU lama dinonaktifkan & ditandai "
+    "'digantikan oleh' kode baru. Produk biasa ditolak: kodenya diganti di tempat lewat alat ganti kode produk "
+    "(stok, dokumen & tag RFID tetap tertaut).",
     "GABUNG_KE = produk ini duplikat; isi digantikan_oleh_sku = SKU induk yang dipertahankan (boleh kode_benar baris GANTI_KODE "
     "di lembar yang sama). SKU ini dinonaktifkan & ditandai 'digantikan oleh' induk.",
     "NONAKTIFKAN = produk tidak dipakai lagi, tanpa pengganti.",

@@ -7,19 +7,23 @@ Identitas:
   * `/devices*` — admin/supervisor ERP (sesi pengguna saja): registri, key, cabut, profil, jejak pakai.
 Mutasi idempoten lewat ID klien (`client_batch_id` / `client_request_id`, atau header `Idempotency-Key`).
 """
-from typing import Any, Dict, List, Optional
+import logging
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
+import live_context
 from dependencies import audit, require_permission
 from services import handheld_core as core
 from services import handheld_devices as devs
 from services import handheld_sync as sync
 from services import handheld_tags as tags
 from services import handheld_tasks as tasks
+from services import live_stream
 
 router = APIRouter(prefix="/api/handheld", tags=["handheld"])
+logger = logging.getLogger(__name__)
 
 
 class AppVersionIn(BaseModel):
@@ -31,6 +35,16 @@ class SessionEndIn(BaseModel):
     reason: str = ""
 
 
+class PresenceIn(BaseModel):
+    kind: str = Field(..., max_length=40)
+    doc_id: str = Field(..., min_length=1, max_length=200)
+    active: bool = True
+
+
+class IdentifyIn(BaseModel):
+    epcs: List[str] = Field(default_factory=list, max_length=50)
+
+
 class ReadIn(BaseModel):
     epc: str = Field(..., max_length=128)
     rssi: Optional[float] = None
@@ -38,6 +52,26 @@ class ReadIn(BaseModel):
     first_seen: Optional[str] = None
     last_seen: Optional[str] = None
     tid: Optional[str] = Field(None, max_length=64)
+
+
+class ExcludedReadIn(BaseModel):
+    """DS-T20 (spec §14 butir 3) — bacaan asing merah yang dikeluarkan operator sebelum kirim: removed = sudah dikeluarkan
+    dari truk · nearby = bacaan nyasar (roll di sekitar, tidak dimuat) · other = lainnya (catatan wajib)."""
+    epc: str = Field(..., max_length=128)
+    rssi: Optional[float] = None
+    reason: Literal["removed", "nearby", "other"]
+    note: str = Field("", max_length=200)
+
+    @model_validator(mode="after")
+    def _catatan_lainnya(self) -> "ExcludedReadIn":
+        if self.reason == "other" and not self.note.strip():
+            raise ValueError("Alasan 'Lainnya' wajib disertai catatan.")
+        return self
+
+
+class NearbyReadIn(BaseModel):
+    epc: str = Field(..., max_length=128)
+    rssi: Optional[float] = None
 
 
 class BatchIn(BaseModel):
@@ -59,6 +93,67 @@ class BatchIn(BaseModel):
     lines: List[Dict[str, Any]] = Field(default_factory=list, max_length=50)
     bin_id: str = ""
     simulated: bool = False          # radio tiruan perangkat (demo/UAT) — bukti berlabel simulasi, tanpa mutasi stok
+    # DS-T20 (spec §14) — jangkauan yang dipakai + bukti radio; opsional (aplikasi lama tetap jalan), di luar digest.
+    range_preset: Optional[Literal["near", "normal", "far"]] = None
+    power_dbm: Optional[int] = Field(None, ge=0, le=50)
+    # DS-FR3 (ulasan akhir I3b, T20-2) — bukti mentah, divalidasi PER BUTIR di `_bukti` (ExcludedReadIn / NearbyReadIn):
+    # butir tidak sah dibuang & dilaporkan di `evidence_rejected`; bacaan nyata batch tidak ikut ditolak (dulu 422 utuh).
+    excluded_reads: Any = None
+    nearby_reads: Any = None
+
+
+# Batas per kiriman = batas C5 (`ForeignReads.MAX_EXCLUDED` / `MAX_NEARBY`); daftar > BUKTI_MAKS butir tidak diproses.
+BUKTI = {"excluded_reads": (ExcludedReadIn, 50, "bacaan dikeluarkan"), "nearby_reads": (NearbyReadIn, 200, "roll di sekitar")}
+BUKTI_MAKS = 2000
+_PESAN_KOLOM = {"epc": "EPC wajib diisi (teks, maks. 128 karakter).", "rssi": "rssi harus angka (dBm).",
+                "reason": "Alasan harus removed, nearby, atau other.", "note": "Catatan harus teks, maks. 200 karakter."}
+
+
+def _pesan_bukti(exc: ValidationError) -> str:
+    e = exc.errors()[0]
+    kolom = [x for x in e.get("loc") or () if isinstance(x, str)]
+    if kolom and kolom[0] in _PESAN_KOLOM:
+        return _PESAN_KOLOM[kolom[0]]
+    if e.get("type") == "value_error" and (e.get("ctx") or {}).get("error"):
+        return str(e["ctx"]["error"])          # pesan validator model (Indonesia), mis. 'Lainnya' wajib bercatatan
+    return "Butir bukti harus objek {epc, rssi, …}."
+
+
+def _isi(field: str, item: Any) -> Dict[str, str]:
+    """DS-FR4 (K-RFID-12) — alasan & catatan mentah butir `excluded_reads` yang ditolak: dicatat di sesi cek muat (hasilnya
+    TIDAK BERSIH bila tidak diganti pengecualian sah) dan terbaca admin gudang."""
+    if field != "excluded_reads" or not isinstance(item, dict):
+        return {}
+    return {k: item[k].strip()[:200] if isinstance(item.get(k), str) else "" for k in ("reason", "note")}
+
+
+def _bukti(payload: BatchIn) -> Tuple[Dict[str, List[Dict[str, Any]]], List[Dict[str, Any]]]:
+    """Bukti radio yang sah per butir + daftar yang ditolak `{field, index, epc, [reason, note,] message}` (C5:
+    peringatan, tidak ditandai terkirim; `excluded_reads` membawa alasan & catatan mentah — DS-FR4)."""
+    keep: Dict[str, List[Dict[str, Any]]] = {}
+    ditolak: List[Dict[str, Any]] = []
+    for field, (model, cap, label) in BUKTI.items():
+        raw, keep[field] = getattr(payload, field), []
+        if raw is None:
+            continue
+        if not isinstance(raw, list) or len(raw) > BUKTI_MAKS:
+            ditolak.append({"field": field, "index": None, "epc": "",
+                            "message": f"{field} harus daftar (maks. {BUKTI_MAKS} butir) — tidak diproses."})
+            continue
+        for i, item in enumerate(raw):
+            epc = item.get("epc") if isinstance(item, dict) else None
+            epc = epc.strip()[:128] if isinstance(epc, str) else ""
+            dasar = {"field": field, "index": i, "epc": epc, **_isi(field, item)}
+            try:
+                ok = model.model_validate(item).model_dump()
+            except ValidationError as exc:
+                ditolak.append({**dasar, "message": _pesan_bukti(exc)})
+                continue
+            if len(keep[field]) >= cap:
+                ditolak.append({**dasar, "message": f"Melebihi batas {cap} {label} per kiriman."})
+                continue
+            keep[field].append(ok)
+    return keep, ditolak
 
 
 class RequestIn(BaseModel):
@@ -134,10 +229,39 @@ def _key(request: Request, body_key: str) -> str:
     return (body_key or request.headers.get("Idempotency-Key") or "").strip()
 
 
+def _tanpa_perubahan(out: Dict[str, Any]) -> bool:
+    """Hasil yang tidak mengubah apa pun: final ditolak/konflik (HTTP 200), putar ulang `once()`, atau batch yang semua
+    butirnya konflik/ditolak (tidak ada butir yang diterapkan)."""
+    if out.get("replay") or out.get("status") in ("rejected", "conflict"):
+        return True
+    items = out.get("items")
+    return isinstance(items, list) and all(i.get("conflict") for i in items)
+
+
+async def _tandai(ctx: core.HandheldCtx, kind: str, doc_id: str, out: Dict[str, Any]) -> Dict[str, Any]:
+    """DS-T5 — tanda PT pemilik dokumen untuk sinyal "data seketika" (spec §5.4a aturan 1, wajib di semua tulisan handheld:
+    PT rumah operator bukan PT dokumen). Tanpa tanda (→ sinyal umum ber-cakupan PT operator) bila hasilnya tidak mengubah
+    apa pun, atau bila PT dokumen tidak beririsan dengan PT operator (`/presence` tidak memeriksa dokumen). Transfer
+    antar-PT dengan operator di salah satu PT tetap menandai kedua PT. Cek muat: `ids` = dokumen `<so>~<gudang>` + id SO.
+    Galat membaca PT tidak menggagalkan permintaan — tulisannya sudah terjadi."""
+    if live_context.current() is None or _tanpa_perubahan(out):
+        return out
+    try:
+        ents = await tasks.doc_entities(ctx, kind, doc_id)
+        if set(ents) & set(ctx.entity_ids):
+            so = doc_id.split("~", 1)[0] if kind in ("outbound_so", "outbound_sample") and "~" in doc_id else ""
+            live_context.mark(entity_ids=ents, ids=[doc_id, so] if so else [doc_id], kind=kind)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[live] tanda PT handheld %s/%s gagal diabaikan: %s", kind, doc_id, exc)
+    return out
+
+
 # ─── Perangkat ────────────────────────────────────────────────────────────────
 @router.get("/device/config")
 async def device_config(request: Request, app_version: str = "") -> Dict[str, Any]:
-    return await core.device_config(await core.device_from(request), app_version)
+    from services import handheld_makloon as hm   # GRG — APK < 0.3.0 tidak menerima jenis Keluar · Makloon
+    dev = await core.device_from(request)
+    return hm.saring(await core.device_config(dev, app_version), app_version or dev.get("handheld_app_version"))
 
 
 # ─── Sesi operator ────────────────────────────────────────────────────────────
@@ -151,7 +275,8 @@ async def session_start(payload: AppVersionIn, request: Request) -> Dict[str, An
     op = await core.start_operator(ctx, payload.app_version)
     await audit(ctx.actor_name, "handheld_operator_login", "rfid_device", ctx.device["id"],
                 {"device": ctx.device.get("code"), "operator_session_id": op["id"]}, source=ctx.source)
-    return await core.me(ctx, op)
+    from services import handheld_makloon as hm   # GRG — APK < 0.3.0 tidak menerima jenis Keluar · Makloon
+    return hm.saring(await core.me(ctx, op), await hm.versi_app(ctx, op))
 
 
 @router.post("/session/end")
@@ -165,7 +290,9 @@ async def session_end(payload: SessionEndIn, request: Request) -> Dict[str, Any]
 
 @router.get("/me")
 async def me(request: Request) -> Dict[str, Any]:
-    return await core.me(await core.context(request))
+    from services import handheld_makloon as hm   # GRG — APK < 0.3.0 tidak menerima jenis Keluar · Makloon
+    ctx = await core.context(request)
+    return hm.saring(await core.me(ctx), await hm.versi_app(ctx))
 
 
 # ─── Tugas & yang diharapkan ──────────────────────────────────────────────────
@@ -173,9 +300,48 @@ async def me(request: Request) -> Dict[str, Any]:
 async def tasks_summary(request: Request) -> Dict[str, Any]:
     ctx = await core.context(request)
     kinds = await core.allowed_kinds(ctx.user)
+    from services import handheld_makloon as hm   # GRG — APK < 0.3.0: tanpa Keluar · Makloon (tab Tugas APK lama)
+    kinds = hm.saring_jenis(kinds, await hm.versi_app(ctx))
     for k in kinds:
-        k["open_count"] = len(await tasks.list_tasks(ctx, k["code"], "", 300)) if k["allowed"] else 0
-    return {"kinds": kinds, "warehouses": [w["id"] for w in ctx.warehouses]}
+        # Hanya dokumen yang benar-benar tugas (opname: sesi berjalan, bukan setiap gedung — 7 Des 2026).
+        k["open_count"] = sum(1 for r in await tasks.list_tasks(ctx, k["code"], "", 300) if r.get("counts_as_task", True)) \
+            if k["allowed"] else 0
+    return {"kinds": kinds, "warehouses": [w["id"] for w in ctx.warehouses], "features": await core.features(ctx.user)}
+
+
+@router.post("/presence")
+async def presence_touch(payload: PresenceIn, request: Request) -> Dict[str, Any]:
+    """Penanda "sedang dikerjakan" (bukan kunci): alat memanggil saat dokumen dibuka, berkala, dan saat ditutup."""
+    from services import handheld_presence as presence
+    ctx = await core.kind_context(request, payload.kind)
+    return await _tandai(ctx, payload.kind, payload.doc_id,
+                         await presence.touch(ctx, payload.kind, payload.doc_id, payload.active))
+
+
+@router.get("/live")
+async def live(request: Request, topics: str = ""):
+    """DS-T4 — SSE "data seketika" (spec §5.5). Cakupan = PT operator (`ctx.entity_ids`); perangkat tidak punya PT.
+    Tiap 60 dtk konteks dihitung ulang (`core.context`): kunci dicabut/perangkat nonaktif atau sesi login operator tidak
+    sah lagi → `bye auth`."""
+    ctx = await core.context(request)
+
+    async def reauth() -> Optional[List[str]]:
+        try:
+            return (await core.context(request)).entity_ids
+        except HTTPException as exc:
+            if exc.status_code in (401, 403):   # kunci/perangkat atau sesi operator ditolak → `bye auth`
+                return None
+            raise                               # galat lain bukan soal sesi → `bye restart`, klien menyambung ulang
+
+    return live_stream.live_response(request, user_id=ctx.user["id"], entities=ctx.entity_ids, kind="handheld",
+                                     topics=topics, reauth=reauth)
+
+
+@router.post("/identify")
+async def identify_tags(payload: IdentifyIn, request: Request) -> Dict[str, Any]:
+    """Identitas tag asing (roll lain saat cek muat dsb.) — hanya membaca."""
+    ctx = await core.context(request, ("wms", "view"))
+    return await tags.identify(ctx, payload.epcs)
 
 
 @router.get("/tasks")
@@ -201,7 +367,9 @@ async def post_batch(payload: BatchIn, request: Request) -> Dict[str, Any]:
     ctx = await core.kind_context(request, payload.kind)
     body = payload.model_dump()
     body["client_batch_id"] = _key(request, payload.client_batch_id)
-    return await sync.submit_batch(ctx, body)
+    bukti, body["evidence_rejected"] = _bukti(payload)   # DS-FR3 (I3b) — bukti tidak sah dibuang per butir
+    body.update(bukti)
+    return await _tandai(ctx, payload.kind, payload.doc_id, await sync.submit_batch(ctx, body))
 
 
 @router.post("/tasks/{kind}/{doc_id}/complete")
@@ -209,7 +377,7 @@ async def complete(kind: str, doc_id: str, payload: RequestIn, request: Request)
     ctx = await core.kind_context(request, kind)
     body = payload.model_dump()
     body["client_request_id"] = _key(request, payload.client_request_id)
-    return await sync.complete(ctx, kind, doc_id, body)
+    return await _tandai(ctx, kind, doc_id, await sync.complete(ctx, kind, doc_id, body))
 
 
 @router.post("/tasks/cutting/{task_id}/cut")
@@ -217,7 +385,7 @@ async def cut(task_id: str, payload: CutIn, request: Request) -> Dict[str, Any]:
     ctx = await core.kind_context(request, "cutting")
     body = payload.model_dump()
     body["client_request_id"] = _key(request, payload.client_request_id)
-    return await sync.cut(ctx, task_id, body)
+    return await _tandai(ctx, "cutting", task_id, await sync.cut(ctx, task_id, body))
 
 
 # ─── Roll, tag & tulis EPC ────────────────────────────────────────────────────
@@ -225,6 +393,86 @@ async def cut(task_id: str, payload: CutIn, request: Request) -> Dict[str, Any]:
 async def lookup(request: Request, code: str = Query(..., min_length=1, max_length=200)) -> Dict[str, Any]:
     ctx = await core.context(request, ("wms", "view"))
     return await tags.lookup(ctx, code)
+
+
+@router.get("/rolls/{roll_id}/info")
+async def roll_info(roll_id: str, request: Request) -> Dict[str, Any]:
+    """ADAPTASI P3 — Info roll C5 (kartu + Riwayat + Dokumen + izin tombol); hanya membaca, tidak mencatat pindai."""
+    ctx = await core.context(request, ("wms", "view"))
+    return await core.roll_info(ctx, roll_id)
+
+
+class RollCorrectIn(RequestIn):
+    """ADAPTASI P4 — Ubah data roll C5 (badan sama dengan ERP)."""
+    changes: Dict[str, Any] = Field(default_factory=dict)
+    reason: str = Field("", max_length=500)
+    expected: Dict[str, Any] = Field(default_factory=dict)
+
+
+class RollReprintIn(RequestIn):
+    note: str = Field("", max_length=300)
+
+
+@router.post("/rolls/{roll_id}/correct")
+async def roll_correct(roll_id: str, payload: RollCorrectIn, request: Request) -> Dict[str, Any]:
+    """ADAPTASI P4 — Ubah data roll (izin `inventory.correct_roll`); `Idempotency-Key` wajib; 409 = data terbaru."""
+    ctx = await core.context(request, ("inventory", "correct_roll"))
+    return await core.roll_correct(ctx, roll_id, payload.model_dump(), _key(request, payload.client_request_id))
+
+
+@router.post("/rolls/{roll_id}/reprint-label")
+async def roll_reprint(roll_id: str, payload: RollReprintIn, request: Request) -> Dict[str, Any]:
+    """ADAPTASI P4 — Cetak ulang label (izin `wms.print`; roll ber-tag hidup → ganti tag, EPC baru) → nomor job + status printer."""
+    ctx = await core.context(request, ("wms", "print"))
+    return await core.roll_reprint(ctx, roll_id, payload.note, _key(request, payload.client_request_id),
+                                   operator_session_id=payload.operator_session_id, user_id=payload.user_id)
+
+
+# ─── C5-BKL: Barang Keluar Manual dari C5 (pemilik 22 Des 2026) ───────────────
+class BklPreviewIn(BaseModel):
+    """Isian berbawaan semua: badan `{}` lolos validasi lalu ditolak kunci perangkat (sapuan izin PR-T8)."""
+    entity_id: str = Field("", max_length=80)
+    warehouse_id: str = Field("", max_length=80)
+    epcs: List[str] = Field(default_factory=list, max_length=2000)   # = handheld_manual_issue.MAKS_EPC
+
+
+class BklSubmitIn(RequestIn):
+    entity_id: str = Field("", max_length=80)
+    warehouse_id: str = Field("", max_length=80)
+    tujuan: str = Field("", max_length=40)
+    note: str = Field("", max_length=500)
+    recipient_name: str = Field("", max_length=160)
+    roll_ids: List[str] = Field(default_factory=list, max_length=500)
+
+
+@router.get("/manual-issues/options")
+async def bkl_options(request: Request) -> Dict[str, Any]:
+    """PT bermode adaptasi + tujuan (sama dengan form ERP) + gudang + kontrol dua orang. Izin `inventory.manual_out` +
+    `wms.scan`."""
+    from services import handheld_manual_issue as hmi
+    ctx = await core.context(request, hmi.PERM_BKL)
+    return await hmi.opsi(ctx)
+
+
+@router.post("/manual-issues/preview")
+async def bkl_preview(payload: BklPreviewIn, request: Request) -> Dict[str, Any]:
+    """EPC tumpukan → roll diterima / ditolak + alasan, per artikel. Hanya membaca."""
+    from services import handheld_manual_issue as hmi
+    ctx = await core.context(request, hmi.PERM_BKL)
+    return await hmi.pratinjau(ctx, payload.model_dump())
+
+
+@router.post("/manual-issues")
+async def bkl_submit(payload: BklSubmitIn, request: Request) -> Dict[str, Any]:
+    """Roll diterima → BKL roll utuh lewat `manual_issue_service` (posting langsung; kontrol dua orang "2" → draf).
+    `Idempotency-Key` wajib (kirim ulang = BKL yang sama)."""
+    from services import handheld_manual_issue as hmi
+    ctx = await core.context(request, hmi.PERM_BKL)
+    out = await hmi.keluarkan(ctx, payload.model_dump(), _key(request, payload.client_request_id))
+    if live_context.current() is not None and not out.get("replay"):
+        live_context.mark(entity_ids=[payload.entity_id], ids=[(out.get("issue") or {}).get("id") or ""],
+                          kind="manual_issue")
+    return out
 
 
 @router.get("/untagged")
@@ -297,10 +545,16 @@ async def reg_rack(sid: str, rack_id: str, payload: RackIn, request: Request) ->
 
 # ─── Admin: registri perangkat ────────────────────────────────────────────────
 @router.get("/devices")
-async def list_devices(request: Request) -> Dict[str, Any]:
+async def list_devices(request: Request, warehouse_id: Optional[str] = None) -> Dict[str, Any]:
+    """RFID-C — layar "Perangkat handheld": saringan gudang + cakupan lokasi kerja (sama dengan `GET /rfid/devices`);
+    `server_time` + `stale_after_sec` supaya layar menghitung umur detak tanpa memakai jam peramban."""
     await require_permission(request, "wms", "view")
-    rows = await devs.list_devices()
-    return {"count": len(rows), "devices": rows}
+    from core_utils import now_iso
+    from entity_scope import entity_ctx
+    from services import location_scope
+    ctx = await entity_ctx(request)
+    rows = await devs.list_devices(location_scope.warehouse_filter(await location_scope.view_for(ctx), warehouse_id))
+    return {"count": len(rows), "devices": rows, "server_time": now_iso(), "stale_after_sec": devs.stale_after_sec()}
 
 
 @router.post("/devices")

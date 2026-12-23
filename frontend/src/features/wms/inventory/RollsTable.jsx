@@ -8,6 +8,7 @@ import RollCheckChips from "../../../components/RollCheckChips";
 
 import PagedRows from "@/components/PagedRows";
 import EmptyState, { listStateKind } from "../../../components/EmptyState";   // FIX-8 — keadaan daftar baku
+import { freshClass } from "../../../hooks/useLiveList";   // DS-T9 — sorot roll baru
 
 /** Kolom yang boleh disembunyikan lewat "Tampilan" (FIX-8, K-B4-12) — kunci = `saved_view_service.LISTS`. */
 export const ROLL_OPTIONAL_COLUMNS = [
@@ -19,7 +20,7 @@ import StatusBadge from "../../../components/StatusBadge";   // FIX-8 — lencan
 
 export default function RollsTable({
   loading, rolls = [], canPeg = false, onPeg, onUnpeg, busyRollId = null, onChanged,
-  hidden = [], error = null, onRetry, filtered = false, onReset,
+  hidden = [], error = null, onRetry, filtered = false, onReset, freshIds = null,   // DS-T9 — roll baru → kn-live-fresh
 }) {
   const [journeyFor, setJourneyFor] = useState(null);
   const show = (key) => !hidden.includes(key);
@@ -55,7 +56,7 @@ export default function RollsTable({
               const ear = r.earmarked_for;
               const busy = busyRollId === r.id;
               return (
-                <tr key={r.id} data-testid={`roll-row-${r.id}`} className={`transition-colors ${ear ? "bg-[#FBF7FF] hover:bg-[#F6EDFF]" : "hover:bg-[#FAFBFC]"}`}>
+                <tr key={r.id} data-testid={`roll-row-${r.id}`} className={`transition-colors ${ear ? "bg-[#FBF7FF] hover:bg-[#F6EDFF]" : "hover:bg-[#FAFBFC]"} ${freshClass(freshIds, r.id)}`}>
                   <td className="px-3 py-2 font-bold text-[#007AFF] tabular-nums">
                     {r.roll_no}
                     {/* FASE SL — alias supplier (telusur balik komplain warna → dye lot pabrik) */}

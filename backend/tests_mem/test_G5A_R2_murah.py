@@ -69,12 +69,15 @@ async def test_G5A_R2_N1_cocok_laporan_titipan_memakai_aturan_server(klien, db, 
         await _setel(klien, kepala_admin, "bank.kwitansi_otomatis_selisih_rp", 1)
 
 
-async def test_G5A_R2_N2_ganti_PT_pemilik_audit_khusus(klien, db, sesi):
+async def test_G5A_R2_N2_ganti_PT_pemilik_audit_khusus(klien, db, akun, sesi):
     hA = await sesi("admin@kainnusantara.id", entitas=A)
     L = _id("cus")
     await db.customers.insert_one({"id": L, "name": "Toko G5R2M L", "entity_id": A, "status": "active",
                                    "deposit_balance": 300_000.0})                                     # FIXTURE lama
-    r = await klien.patch(f"/api/customers/{L}", headers=hA, json={"data": {"entity_id": B}})
+    # PLG-T4 (jalur SENGAJA diubah) — ganti PT pemilik lewat pintu kepemilikan, bukan PATCH `entity_id` (kini 400).
+    sB = await akun("sales", entitas=(B,))
+    r = await klien.post(f"/api/customers/{L}/reassign", headers=hA, json={
+        "assigned_sales_id": sB["id"], "to_entity_id": B, "reason": "pindah PT pengelola"})
     assert r.status_code == 200, r.text
     row = await db.audit_logs.find_one({"action": "titipan_pindah_pemilik", "entity_id": L}, {"_id": 0})
     assert row, "jejak audit khusus tidak ada"

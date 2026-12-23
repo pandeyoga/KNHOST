@@ -21,6 +21,9 @@ Rumus (per pesanan hidup pasangan itu; uang dalam sen bulat `02` D5, tanggal WIB
   buku titipan PT + titipan lama di PT pemilik data);
   `store_credit_balance` = buku saldo kredit pasangan itu; `penalty_outstanding` = Σ nota denda terbit − terbayar
 * `last_payment_at`, `last_payment_amount` = kwitansi tidak-batal terakhir pasangan itu
+* `first_order_at/_id`, `last_order_at/_id/_number`, `last_shipped_at` = aktivitas belanja pasangan itu (PLG-T6, satu
+  definisi belanja di `customer_activity`; masukan `last_shipped_at` — banyak surat jalan + waktu surat jalan terbaru
+  pesanan pasangan itu — ikut sidik, dan kait surat jalan juga memanggil `refresh`)
 
 Kegagalan `refresh` tidak membatalkan dokumen pemicunya: pasangan ditandai `stale: true` dan dibetulkan pembaca (`get`)
 atau job harian 00.10 WIB (`job_refresh_overdue`).
@@ -42,7 +45,10 @@ COLL = "customer_balances"
 #: Field angka yang dibandingkan pembangun ulang dan INV-BAL-01.
 FIELDS = ("ar_delivered", "cash_term_amount", "open_orders_amount", "cash_term_open_amount", "open_orders_count",
           "overdue_amount", "oldest_due_date", "overdue_as_of", "giro_outstanding", "deposit_balance",
-          "store_credit_balance", "penalty_outstanding", "last_payment_at", "last_payment_amount")
+          "store_credit_balance", "penalty_outstanding", "last_payment_at", "last_payment_amount",
+          # PLG-T6 — aktivitas belanja/kirim (teks `YYYY-MM-DD`/id; dibandingkan dengan sama-dengan)
+          "first_order_at", "first_order_id", "last_order_at", "last_order_id", "last_order_number",
+          "last_shipped_at")
 #: Kata cara bayar giro pada kwitansi (kode daftar induk PM-T1 + kata lama).
 GIRO = ("giro", "cek", "bilyet_giro")
 
@@ -116,8 +122,10 @@ async def compute(customer_id: str, entity_id: str, today: Any = None) -> Dict[s
         kapan = str(rc.get("receipt_date") or rc.get("created_at") or "")
         if last is None or kapan > str(last.get("receipt_date") or last.get("created_at") or ""):
             last = rc
+    from services import customer_activity
     return {
         "customer_id": customer_id, "entity_id": entity_id,
+        **await customer_activity.hitung_aktivitas(customer_id, entity_id),   # PLG-T6
         "ar_delivered": from_cents(delivered), "cash_term_amount": from_cents(cash_del),
         "open_orders_amount": from_cents(open_amt), "cash_term_open_amount": from_cents(cash_open),
         "open_orders_count": n_open,
@@ -142,10 +150,12 @@ async def sidik(customer_id: str, entity_id: str) -> str:
     h = hashlib.sha1()
     async for o in db.sales_orders.find({"customer_id": customer_id, "entity_id": entity_id},
                                         {"_id": 0, "id": 1, "updated_at": 1, "created_at": 1, "status": 1,
-                                         "paid_total": 1, "grand_total": 1, "payment_status": 1}).sort("id", 1):
+                                         "paid_total": 1, "grand_total": 1, "payment_status": 1, "order_type": 1,
+                                         "replacement_for_return": 1}).sort("id", 1):
         ids.append(o["id"])
         h.update(f"{o['id']}:{o.get('updated_at') or o.get('created_at')}:{o.get('status')}:{o.get('paid_total')}:"
-                 f"{o.get('grand_total')}:{o.get('payment_status')};".encode())
+                 f"{o.get('grand_total')}:{o.get('payment_status')}:{o.get('order_type')}:"
+                 f"{bool(o.get('replacement_for_return'))};".encode())   # PLG-T6 — masukan definisi belanja
     terakhir = h.hexdigest()[:16]
     nj = 0
     for i in range(0, len(ids), rb.KELOMPOK):
@@ -153,11 +163,18 @@ async def sidik(customer_id: str, entity_id: str) -> str:
         nj += await db.journal_entries.count_documents({"status": {"$ne": "void"}, "$or": [
             {"source_type": {"$in": list(_JURNAL_PESANAN)}, "ref.order_id": {"$in": grup}},
             {"source_type": "sales_order", "source_id": {"$in": grup}}]})
+    # PLG-T6 — masukan `last_shipped_at`: banyak + surat jalan terbaru atas pesanan pasangan ini
+    nsj, sj_akhir = 0, ""
+    for i in range(0, len(ids), rb.KELOMPOK):
+        saring = {"order_id": {"$in": ids[i:i + rb.KELOMPOK]}}
+        nsj += await db.shipments.count_documents(saring)
+        async for s in db.shipments.find(saring, {"_id": 0, "created_at": 1}).sort("created_at", -1).limit(1):
+            sj_akhir = max(sj_akhir, str(s.get("created_at") or ""))
     nk = await db.ar_receipts.count_documents({"customer_id": customer_id, "entity_id": entity_id,
                                                "status": {"$ne": "void"}})
     nd = await db.penalties.count_documents({"customer_id": customer_id, "entity_id": entity_id,
                                              "status": {"$in": ["issued", "adjusted", "paid", "waived"]}})
-    return f"{len(ids)}|{terakhir}|{nj}|{nk}|{nd}"
+    return f"{len(ids)}|{terakhir}|{nj}|{nk}|{nd}|{nsj}|{sj_akhir}"
 
 
 def _beda(a: Dict[str, Any], b: Optional[Dict[str, Any]]) -> List[str]:

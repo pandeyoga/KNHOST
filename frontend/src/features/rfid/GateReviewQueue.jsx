@@ -15,6 +15,8 @@ import axios, { API } from "../../services/apiClient";
 import { EmptyBox, Pill, SectionCard, fmtTime } from "./rfidShared";
 import GateReviewDetail from "./GateReviewDetail";
 import usePolling from "./usePolling";
+import { useLoadTurn } from "../../hooks/useLiveList";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import { CASE_KIND, CASE_STATUS, CASE_VERDICT, DIRECTION, VERDICT, codesText, errorText } from "./u300Labels";
 
 const KINDS = [{ value: "", label: "Semua jenis" }, ...Object.entries(CASE_KIND).map(([value, label]) => ({ value, label }))];
@@ -22,7 +24,8 @@ const KINDS = [{ value: "", label: "Semua jenis" }, ...Object.entries(CASE_KIND)
 export default function GateReviewQueue({ whId, devices = [] }) {
   const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");   // galat MUAT: dihapus muat yang berhasil (polling, sinyal)
+  const [aksiError, setAksiError] = useState("");   // ulasan akhir I3 — "Muat lebih lama" gagal: sampai ditutup/diulang
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("open");
   const [verdict, setVerdict] = useState("");
@@ -45,8 +48,11 @@ export default function GateReviewQueue({ whId, devices = [] }) {
     return params;
   }, [whId, status, verdict, kind, deviceId]);
   useEffect(() => { setOlder([]); setOlderNext(null); }, [filterParams]);
+  // Fix ronde 1 — giliran muat: jawaban diam dengan saringan lama dibuang; spinner muat biasa tidak dipadamkan muat lain.
+  const loadTurn = useLoadTurn();
   const load = useCallback(async (quiet = false) => {
-    if (!quiet) setLoading(true);
+    const turn = loadTurn({ quiet });
+    if (!turn.quiet) setLoading(true);
     try {
       const params = { status, limit: 100 };
       if (whId) params.warehouse_id = whId;
@@ -57,23 +63,29 @@ export default function GateReviewQueue({ whId, devices = [] }) {
         axios.get(`${API}/rfid/v2/ops/reviews`, { params }),
         axios.get(`${API}/rfid/v2/ops/reviews/summary`, { params: whId ? { warehouse_id: whId } : {} }),
       ]);
+      if (!turn.current()) return true;
       setRows(r.data.reviews || []); setSummary(s.data); setError("");
       setNextBefore(r.data.next_before || null);
       return true;
-    } catch (e) { setError(errorText(e)); return false; } finally { setLoading(false); }
-  }, [whId, status, verdict, kind, deviceId]);
+    } catch (e) {
+      if (!turn.current()) return true;
+      setError(errorText(e)); return false;
+    } finally { if (turn.end()) setLoading(false); }
+  }, [whId, status, verdict, kind, deviceId, loadTurn]);
   useEffect(() => { load(); }, [load]);
   usePolling(async () => { if (!(await load(true))) throw new Error("antrean"); },
     { intervalMs: 30000, maxMs: 120000, immediate: false, enabled: !openId }, [load]);
+  // DS-T17 — sinyal `rfid` (lintasan final, kasus baru, aksi periksa): muat ulang diam; polling 30 dtk tetap jaring pengaman.
+  useRfidLive(RFID_TOPICS.review, () => load(true));
   const loadOlder = async () => {
     const before = older.length ? olderNext : nextBefore;
     if (!before) return;
-    setOlderBusy(true);
+    setOlderBusy(true); setAksiError("");
     try {
       const r = await axios.get(`${API}/rfid/v2/ops/reviews`, { params: { ...filterParams(), before } });
       setOlder((prev) => [...prev, ...(r.data.reviews || [])]);
       setOlderNext(r.data.next_before || null);
-    } catch (e) { setError(errorText(e)); } finally { setOlderBusy(false); }
+    } catch (e) { setAksiError(errorText(e)); } finally { setOlderBusy(false); }
   };
   const shownIds = new Set(rows.map((c) => c.case_id));
   const allRows = [...rows, ...older.filter((c) => !shownIds.has(c.case_id))];
@@ -104,6 +116,7 @@ export default function GateReviewQueue({ whId, devices = [] }) {
             className="field !py-1 !px-2 text-[12px] w-auto" />
         </div>
         {error && <ErrorNotice message={error} onRetry={() => load()} />}
+        {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="gate-review-action-error" />}
         {!loading && allRows.length === 0 ? (
           <EmptyBox icon={ClipboardCheck} text="Tidak ada lintasan yang perlu diperiksa untuk saringan ini." />
         ) : (

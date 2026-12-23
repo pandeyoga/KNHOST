@@ -37,6 +37,12 @@ for _r in DEFAULT_PERMISSIONS:   # PR-T2 — izin pengganti gerbang nama peran (
 # G4-C (M25 a) — + `g4c:izin-bayar-tagihan-biaya` (pemegang `vendor_bill.pay` tersimpan diberi `expense_bill.pay`).
 # G5-C (KK-1/BK-1) — + `g5c:izin-kas-kecil` (pemegang izin kas lama diberi `petty_expense.*`, M44).
 JUMLAH_MIGRASI = 27   # G4-C g4c:izin-bayar-tagihan-biaya + G5-C g5c:izin-kas-kecil (26 di masing-masing cabang)
+# RQC (retur QC dua tahap, spec §9) — + `rqc:izin-proses-uang-retur` (pemegang `sales_return.approve` tersimpan diberi
+# `sales_return.post`, `services/return_qc2_migrasi.py`).
+JUMLAH_MIGRASI += 1
+# KODE (kode produk baru R-11) — + `kode:visibilitas-pemasok` (pemegang `field_visibility.origin` tersimpan diberi
+# `field_visibility.supplier`, `services/kode_produk_service.migrasi_izin_pemasok`).
+JUMLAH_MIGRASI += 1
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
 DICABUT_SESUDAH = {r: {"vendor_bill": {"view"}, "landed_cost": {"view"}, "input_tax": {"view"}}
                    for r in ("warehouse", "warehouse_admin")}   # PK-17 (IA-02)
@@ -253,6 +259,40 @@ for _r, _tambah in _pc.G5B_UMP_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("supplier_prepayment", set()).update(_pc.G5B_UMP_ACTIONS)
+# PLB-T9 (spec §6.7) — putus verifikasi toko `customer.verify`: Admin, Manajer, Admin Sales, dan Finance (K-FIN-01)
+# (`permissions_config.PLB9_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.PLB9_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# GRG — setujui kirim bahan makloon di luar toleransi `makloon_order.approve_issue_deviation`: Admin, Manajer, Finance
+# (`permissions_config.GRG_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.GRG_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# BSK-T3 (spec §12) — sumber daya baru `bs` (Barang BS) `view/create/configure` per peran (`BSK3_DEFAULT_PAIRS`; Finance
+# ditulis eksplisit).
+for _r, _tambah in _pc.BSK3_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# BSK-T4 (spec §12) — `bs.approve` (turunkan nilai BS bernilai): Admin, Manajer, Finance (`BSK4_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.BSK4_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# RQC (spec §9, P5) — proses uang retur alur dua tahap `sales_return.post`: Admin, Manajer, dan Finance (K-FIN-01, ditulis
+# eksplisit) (`permissions_config.RQC_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.RQC_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# ADAPTASI P0 (spec 2026-12-20 mode adaptasi inventory §7) — `inventory.manual_in/manual_out/correct_roll`: pemegang
+# `inventory.update` hari ini + Admin, Finance ditulis eksplisit (`permissions_config.ADP_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.ADP_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# KODE (kode produk baru R-11) — visibilitas pemasok `field_visibility.supplier`: semua pemegang `field_visibility.origin`
+# (`permissions_config.KODE_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.KODE_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

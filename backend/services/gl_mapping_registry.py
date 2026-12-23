@@ -60,6 +60,11 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
                      "dokumen": "Retur Penjualan, Nota Kredit, atau Penyesuaian Saldo Kredit"},
     "piutang_denda": {"label": "piutang denda", "dokumen": "Nota Denda"},
 }
+# RQC (retur QC dua tahap, spec §6.3, P10) — barang retur qc2 yang sudah dinota-kredit tetapi belum tiba di gudang KN.
+# Buku pembantu = `return_transit_values` (modul retur pemiliknya): naik lewat nota kredit, turun saat roll tiba / ditandai
+# hilang. Jurnal manual ke akun ini ditolak.
+CONTROL_LEDGERS["persediaan_retur_perjalanan"] = {"label": "persediaan retur dalam perjalanan",
+                                                  "dokumen": "Retur Penjualan"}
 
 
 #: G6-D (kartu pihak Bagian 4, E8) — jenis pihak yang bisa dicap pada baris jurnal akun pihak (`party_type`). Mitra makloon
@@ -360,6 +365,27 @@ for _g, _lbl, _kode in ASSET_GROUPS:
            required=False, ikut="aset.beban_penyusutan"),
     ]
 
+# BSK (Barang BS, spec §10) — beban penurunan mutu: roll bernilai yang turun mutu menjadi BS (`services/bs_nilai.py`).
+# Dipanggil eksplisit lewat `account_key`; bukan akun kontrol.
+ENTRIES += [
+    _e("persediaan.penurunan_mutu", "5-9600", "Beban penurunan mutu persediaan", "barang bernilai turun mutu menjadi BS",
+       ("Beban penurunan mutu", "Persediaan"), ["Barang BS"], remap=False),
+]
+# BSK (Barang BS, spec §8/§10; keputusan pemilik 2 "akun Penjualan BS terpisah") — pendapatan Pesanan BS
+# (`services/bs_penjualan.baris_pendapatan`). Dipanggil eksplisit lewat `account_key`; bukan akun kontrol.
+ENTRIES += [
+    _e("penjualan.pendapatan_bs", "4-1100", "Penjualan BS", "Pesanan BS dikirim / dibayar tunai",
+       ("Piutang", "Penjualan BS"), ["Barang BS", "Surat Jalan"], remap=False, types=["income"]),
+]
+# RQC (retur QC dua tahap, spec §6.3/§7, P3) — HPP balik roll retur qc2 yang belum tiba di gudang KN saat nota kredit
+# terbit; dikreditkan saat roll tiba (pendaratan) atau ditandai hilang. Dipanggil eksplisit (`return_qc2_stock.TRANSIT_KEY`).
+ENTRIES += [
+    _e("retur.persediaan_perjalanan", "1-1320", "Persediaan retur dalam perjalanan",
+       "nota kredit retur pemeriksaan dua tahap untuk roll yang belum tiba di gudang KN",
+       ("Persediaan retur dalam perjalanan", "HPP"), ["Retur penjualan"], remap=False, types=["asset"],
+       control="persediaan_retur_perjalanan"),
+]
+
 BY_KEY: Dict[str, Dict[str, Any]] = {e["key"]: e for e in ENTRIES}
 
 #: Kas & Bank 4 (C8, putaran 1) — pasangan kebutuhan yang TIDAK boleh memakai akun yang sama (bawaan, pemetaan, atau
@@ -373,6 +399,12 @@ AKUN_TERPISAH: List[tuple] = [("kas_bank.uang_muka_karyawan", "hutang.uang_muka_
                                # produk dan dari uang muka karyawan (konflik 2: 1-1420 tidak boleh menyatu dengan 1-1410).
                                ("hutang.uang_muka_pemasok", "hutang.uang_muka_vendor_biaya"),
                                ("kas_bank.uang_muka_karyawan", "hutang.uang_muka_vendor_biaya")]
+# GRG-BSK-FIX (review akhir, M8) — keputusan pemilik BSK 2 "akun Penjualan BS terpisah": menyatu = pendapatan BS kembali
+# bercampur dengan pendapatan penjualan reguler (4-1100 vs 4-1000 bawaan).
+AKUN_TERPISAH += [("penjualan.pendapatan", "penjualan.pendapatan_bs")]
+# RQC — persediaan retur dalam perjalanan terpisah dari persediaan: menyatu = nilai transit ikut rekonsiliasi persediaan
+# (buku besar > nilai roll) dan Σ transit `open` tidak lagi bisa dicocokkan dengan saldo akunnya.
+AKUN_TERPISAH.append(("persediaan.persediaan", "retur.persediaan_perjalanan"))
 REMAP_BY_DEFAULT: Dict[str, str] = {e["default"]: e["key"] for e in ENTRIES if e["remap"]}
 assert len(REMAP_BY_DEFAULT) == sum(1 for e in ENTRIES if e["remap"]), "default remap harus unik"
 

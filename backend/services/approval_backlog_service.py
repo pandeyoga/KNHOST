@@ -284,6 +284,18 @@ QUEUES: List[tuple] = [
     # masih menunggu ACC sudah dihitung `sales_return`; retur yang ditolak/batal tidak menunggu siapa pun.
     ("sales_return_exception", "Pengecualian retur menunggu keputusan", "returns", "sales_returns",
      {"exceptions.status": "pending", "status": {"$nin": ["pending_approval", "rejected", "cancelled"]}}),
+    # PLB-T6 — toko tanpa belanja menunggu keputusan manajer (pertahankan/pindah/lepas); dikerjakan di dialog meja Admin Sales.
+    ("customer_dormancy", "Toko tanpa belanja menunggu keputusan", "sales-admin-desk", "customer_dormancy_cases",
+     {"status": "terbuka"}),
+    # PLB-T8 — permintaan pegang toko lepas menunggu keputusan Admin Sales (dialog di meja Admin Sales).
+    ("customer_claim", "Permintaan pegang toko lepas", "sales-admin-desk", "customer_claim_requests",
+     {"status": "diajukan"}),
+    # PLB-T9 — verifikasi toko (foto + lokasi) menunggu keputusan Admin Sales (dialog di meja Admin Sales).
+    ("customer_verification", "Verifikasi toko menunggu keputusan", "sales-admin-desk", "customers",
+     {"verification.status": "menunggu", "status": {"$nin": ["merged", "inactive"]}}),   # review akhir M5
+    # BSK (spec §9/§12) — pengajuan penghapusan barang BS menunggu `bs.approve` (layar Stok & ATP › Barang BS ›
+    # Penghapusan). Yang sudah disetujui tetapi belum selesai tampil di Posting Gagal, bukan di sini.
+    ("bs_hapus", "Penghapusan BS menunggu persetujuan", "stock-bs", "bs_penghapusan", {"status": "menunggu"}),
 ]
 
 
@@ -305,6 +317,7 @@ QUEUE_PRESETS: Dict[str, Dict[str, str]] = {"ai_card_second": {"tab": "actions",
                                             # Tinjauan akhir G6 M-1 — Tagihan Supplier dibuka di tab "Menunggu
                                             # Persetujuan" (definisinya `Q_TAGIHAN_MENUNGGU_ACC`, sama dengan antrean).
                                             "vendor_bill": {"status": "pending_approval"}}
+QUEUE_PRESETS["bs_hapus"] = {"bagian": "penghapusan", "status": "menunggu"}   # BSK — Barang BS › Penghapusan, menunggu
 
 
 def _preset(key: str) -> Dict[str, Any]:
@@ -476,6 +489,11 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
     # "menunggu 55 hari" (judul "—") → kartu Paling Lama Menunggu & pengingat MANDEK palsu.
     "so_cancel": {"since": ["cancel_request.requested_at", "created_at"], "number": ["number"],
                   "title": ["customer_name"]},
+    "customer_dormancy": {"since": ["created_at"], "number": ["customer_code"], "title": ["customer_name"]},   # PLB-T6
+    "customer_claim": {"since": ["created_at"], "number": ["requested_by_name"], "title": ["customer_name"]},   # PLB-T8
+    "customer_verification": {"since": ["verification.submitted_at", "created_at"], "number": ["code"],
+                              "title": ["name"]},   # PLB-T9
+    "bs_hapus": {"since": ["diajukan_pada"], "number": ["number"], "title": ["alasan"]},   # BSK
 }
 
 

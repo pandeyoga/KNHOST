@@ -114,7 +114,23 @@ async def _kedaluwarsakan(order: Dict[str, Any], *, precondition: Dict[str, Any]
         await _ar.uang_muka_pesanan_batal_ke_titipan(order["id"], {"name": "system"}, alasan)
     except Exception as exc:  # noqa: BLE001
         logger.error("Uang muka order expired %s gagal dipindah ke titipan: %s", order["id"], exc)
+    # PLG-T6 — kedaluwarsa menulis `expired` langsung (bukan lewat `so_transition`): aktivitas belanja pasangan disegarkan.
+    from services import customer_balance_service as _cbs
+    await _cbs.refresh_safe(order.get("customer_id"), order.get("entity_id"))
+    _sinyal_kedaluwarsa(order)
     return True
+
+
+def _sinyal_kedaluwarsa(order: Dict[str, Any]) -> None:
+    """DS-T5 — job `reservation_expiry` menulis di luar HTTP (spec §5.2-2): roll dilepas ke stok, pesanan `expired`,
+    persetujuan menunggu ditutup → satu sinyal "data seketika" ber-PT pesanan. Tidak pernah melempar."""
+    try:
+        from services.live_bus import bus
+        pt = order.get("entity_id")
+        bus.publish(["sales-orders", "approvals", "wms", "inventory"], entity_ids=[pt] if pt else (),
+                    exact=bool(pt), ids=[order["id"]], rule=1 if pt else 4)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[live] sinyal pesanan kedaluwarsa %s gagal diabaikan: %s", order.get("id"), exc)
 
 
 async def _beri_tahu_lewat_batas(order: Dict[str, Any], sebab: str, batas_iso: str, nomor: Any = None) -> None:

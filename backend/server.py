@@ -15,7 +15,7 @@ from entity_write_guard import EntityWriteGuardMiddleware
 
 # Import all routers
 from routers import (
-    auth, users, dashboard, products, customers, warehouses, uoms,
+    auth, users, dashboard, products, customers, customer_addresses, warehouses, uoms,
     inventory, sales_orders_extra, sales_orders, invoices, wms, documents, admin,
     reporting, audit, cycle_count, onboarding, label_printer, transfers,
     po_board,        # FASE P — papan PO per lini (urutan pendaftaran penting)
@@ -56,9 +56,15 @@ from routers import (
     rnd,             # FASE F  — R&D & Desain (spesifikasi · labdip/proofing · lifecycle produk)
     rnd_org,         # PS-17 — Divisi sebagai aktor R&D (divisi + matriks persetujuan)
     approvals_matrix,  # PS-20 — Matriks persetujuan MENGIKAT + antrean "Persetujuan Saya"
+    customer_picker,   # PLB-T2 — pemilih toko di server (pemegang + belanja terakhir)
+    customer_dormancy,   # PLB-T6 — keputusan kasus toko tanpa belanja
+    customer_claims,   # PLB-T8 — permintaan pegang toko lepas
+    customer_verification,   # PLB-T9 — verifikasi toko (foto + lokasi)
+    customer_movement,   # PLB-T11 — laporan pergerakan pelanggan
     customer_prices,   # F1b — Daftar Harga per Pelanggan (harga langganan per pelanggan×produk)
     work_desks,        # FASE E-8 (E8.7/E8.13/E8.15/E8.20) — Meja Admin Sales & Meja Finance
     access_review,     # Utang migrasi (ii) E-8 — "Cek Kenyataan Peran" berbasis bukti
+    live,              # DS-T4 — saluran SSE "data seketika" (`/api/live`, `/api/live/status`)
 )
 
 # ─── App factory ─────────────────────────────────────────────────────────────
@@ -173,6 +179,9 @@ app.add_middleware(AiCardMiddleware)
 # (`nominal.*`, "Rp ••••"). Di luar `IdempotencyMiddleware`: balasan ulang ikut tersamar.
 from services.redaksi_respons import RedaksiResponsMiddleware  # noqa: E402
 app.add_middleware(RedaksiResponsMiddleware)
+# DS-T3 — sinyal "data seketika" untuk tulis 2xx (PT pemilik berlapis §5.4a); di dalam CORS, di luar redaksi.
+from live_middleware import LiveSignalMiddleware  # noqa: E402
+app.add_middleware(LiveSignalMiddleware)
 
 # T-02 (audit 2026-09) — CORS gagal BERISIK, bukan diam-diam permisif: tanpa
 # CORS_ORIGINS backend menolak start; '*' dilarang bersama allow_credentials=True.
@@ -196,7 +205,7 @@ app.add_middleware(
 
 # Register all routers
 for module in [
-    auth, users, dashboard, products, customers, warehouses, uoms,
+    auth, users, dashboard, products, customers, customer_addresses, warehouses, uoms,
     inventory, sales_orders_extra, sales_orders, invoices, wms, documents, admin,
     reporting, audit, cycle_count, onboarding, label_printer, transfers,
     # FASE P — papan PO per lini. DIDAFTARKAN SEBELUM `purchase_orders` supaya
@@ -221,6 +230,7 @@ for module in [
     uom_conversions,  # Fase B (D-06/D-07) — registry konversi satuan GLOBAL + toleransi
     posting_failures,  # P03 lanjutan — Panel Posting Gagal
     ap_payments,       # PK-05 — niat bayar hutang (status, rekening, lanjutkan, batalkan)
+    live,              # DS-T4 — saluran SSE "data seketika"
 ]:
     app.include_router(module.router)
 from routers import hr_compensation as _hr_compensation  # noqa: E402 — PY-T2 riwayat kompensasi & penugasan PT
@@ -246,6 +256,8 @@ from routers import product_routes as _product_routes  # noqa: E402 — MP-T1 ru
 app.include_router(_product_routes.router)
 from routers import stock_figures as _stock_figures  # noqa: E402 — FIX-2 dua angka stok (lokal + global) + rincian
 app.include_router(_stock_figures.router)
+from routers import movement_report as _movement_report  # noqa: E402 — ADAPTASI P2 laporan mutasi & kartu stok
+app.include_router(_movement_report.router)
 app.include_router(_so_override.router)
 from routers import gl_mappings as _gl_mappings  # noqa: E402 — GL-01 pemetaan akun terpusat
 app.include_router(_gl_mappings.router)
@@ -308,6 +320,8 @@ app.include_router(process_recipes.router)
 app.include_router(makloon_orders.router)
 from routers import makloon_wip as _makloon_wip  # noqa: E402 — G2-F stok WIP di mitra (posisi, rantai, progres)
 app.include_router(_makloon_wip.router)
+from routers import makloon_daftar_kirim as _makloon_daftar_kirim  # noqa: E402 — GRG saran roll utuh + daftar kirim
+app.include_router(_makloon_daftar_kirim.router)
 from routers import makloon_hasil as _makloon_hasil  # noqa: E402 — G5-D aturan hasil makloon + perkiraan hasil jadi
 app.include_router(_makloon_hasil.router)
 # Digitalisasi Formulir Sukacita — Cash Advance/Settlement + Kendaraan
@@ -380,6 +394,12 @@ app.include_router(rnd.router)
 app.include_router(rnd_org.router)
 # PS-20 (D-14) — Matriks persetujuan MENGIKAT: antrean "Persetujuan Saya" + jejak keputusan
 app.include_router(approvals_matrix.router)
+# PLB-T2 — pemilih toko di server (pemegang + belanja terakhir)
+app.include_router(customer_picker.router)
+app.include_router(customer_dormancy.router)   # PLB-T6
+app.include_router(customer_claims.router)   # PLB-T8
+app.include_router(customer_verification.router)   # PLB-T9
+app.include_router(customer_movement.router)   # PLB-T11
 # F1b — Daftar Harga per Pelanggan: harga langganan (pelanggan → PT → global) + impor/ekspor CSV
 app.include_router(customer_prices.router)
 # FASE E-8 (E8.7/E8.13/E8.15/E8.20) — MEJA KERJA berbasis antrean: Admin Sales & Finance.
@@ -433,6 +453,22 @@ from routers import supplier_prepayments as _supplier_prepayments  # noqa: E402 
 app.include_router(_supplier_prepayments.router)
 from routers import subledger_check as _subledger_check  # noqa: E402 — G6-D cek harian buku pembantu (E8)
 app.include_router(_subledger_check.router)
+from routers import bs as _bs  # noqa: E402 — BSK-T3 Barang BS: Stok BS, karung kiloan, jenis
+app.include_router(_bs.router)
+# RQC — retur QC dua tahap
+from routers import sales_returns_qc2 as _sales_returns_qc2  # noqa: E402 — RQC-T1 pemeriksaan awal retur (HP sales)
+app.include_router(_sales_returns_qc2.router)
+from routers import return_manifests as _return_manifests  # noqa: E402 — RQC-T6 kiriman retur ke Rancamalang
+app.include_router(_return_manifests.router)
+from routers import return_claims as _return_claims  # noqa: E402 — RQC-T9 draf klaim retur ke pemasok/makloon
+app.include_router(_return_claims.router)
+# ADAPTASI — mode adaptasi inventory (stok tanpa PO/SO)
+from routers import manual_receipt as _manual_receipt  # noqa: E402 — ADAPTASI P1a Barang Masuk Manual (BMM)
+app.include_router(_manual_receipt.router)
+from routers import manual_receipt_import as _manual_receipt_import  # noqa: E402 — BMM-IMPOR impor Excel opname
+app.include_router(_manual_receipt_import.router)
+from routers import manual_issue as _manual_issue  # noqa: E402 — ADAPTASI P1b Barang Keluar Manual (BKL)
+app.include_router(_manual_issue.router)
 
 
 @app.get("/api/")

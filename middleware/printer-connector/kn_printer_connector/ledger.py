@@ -51,6 +51,17 @@ class Ledger:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")   # durable: tulisan SENDING selamat dari mati listrik
         self.db.executescript(SCHEMA)
+        cols = {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}
+        if "needs_check" not in cols:                # ledger lama (0.1.x) → tambah kolom, isi bawaan 0
+            self.db.execute("ALTER TABLE jobs ADD COLUMN needs_check INTEGER NOT NULL DEFAULT 0")
+        if "start_k" not in cols:                    # 0.2.2: label per start untuk job ini (B4/P4); NULL = hitung lagi
+            self.db.execute("ALTER TABLE jobs ADD COLUMN start_k INTEGER")
+        icols = {r["name"] for r in self.db.execute("PRAGMA table_info(items)")}
+        if "start_n" not in icols:                   # 0.2.2: jumlah label dalam panggilan start item (>1 = kelompok)
+            self.db.execute("ALTER TABLE items ADD COLUMN start_n INTEGER NOT NULL DEFAULT 0")
+        # 0.2.2 (M1 tinjauan): hasil tertunda & EPC terakhir dikirim lewat indeks, bukan memindai seluruh ledger
+        self.db.execute("CREATE INDEX IF NOT EXISTS items_state ON items(state, outcome_at)")
+        self.db.execute("CREATE INDEX IF NOT EXISTS items_sending ON items(sending_at)")
 
     def close(self) -> None:
         with self._lock:
@@ -73,19 +84,19 @@ class Ledger:
                             (now(), level, job_id, item_id, message[:1000]))
 
     # ── job ──
-    def upsert_job(self, job: Dict[str, Any], server_offset_s: float = 0.0) -> None:
+    def upsert_job(self, job: Dict[str, Any], server_offset_s: float = 0.0, start_k: Optional[int] = None) -> None:
         lease = job.get("lease") or {}
         with self._lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
                 self.db.execute(
                     "INSERT INTO jobs(job_id,attempt_id,job_number,kind,revision,expected_json,state,claimed_at,"
-                    "lease_expires_at,server_offset_s) VALUES(?,?,?,?,?,?,?,?,?,?) "
+                    "lease_expires_at,server_offset_s,start_k) VALUES(?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(job_id,attempt_id) DO UPDATE SET lease_expires_at=excluded.lease_expires_at, "
                     "revision=excluded.revision",
                     (job["id"], lease.get("attempt_id"), job.get("job_number"), job.get("kind"), job.get("revision"),
                      json.dumps(job.get("expected_responses") or {}), "active", now(), lease.get("expires_at"),
-                     server_offset_s))
+                     server_offset_s, start_k))
                 for seq, it in enumerate(job.get("items") or []):
                     st = CLAIMED if it.get("printable") else SKIPPED
                     self.db.execute(
@@ -108,6 +119,10 @@ class Ledger:
             return bool(self.db.execute("SELECT 1 FROM jobs WHERE job_id=? AND attempt_id=?",
                                         (job_id, attempt_id)).fetchone())
 
+    def active_jobs(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self.db.execute("SELECT * FROM jobs WHERE state='active' ORDER BY claimed_at")]
+
     def active_job(self) -> Optional[Dict[str, Any]]:
         with self._lock:
             row = self.db.execute("SELECT * FROM jobs WHERE state='active' ORDER BY claimed_at LIMIT 1").fetchone()
@@ -117,6 +132,38 @@ class Ledger:
         with self._lock:
             self.db.execute("UPDATE jobs SET state=?, done_at=?, note=? WHERE job_id=? AND attempt_id=?",
                             (state, now(), note[:300], job_id, attempt_id))
+
+    def job_state(self, job_id: str, attempt_id: str) -> Optional[str]:
+        with self._lock:
+            r = self.db.execute("SELECT state FROM jobs WHERE job_id=? AND attempt_id=?",
+                                (job_id, attempt_id)).fetchone()
+            return r["state"] if r else None
+
+    def reactivate_job(self, job_id: str, attempt_id: str) -> bool:
+        """Klaim yang dilepas karena printer tidak siap (P10) diaktifkan lagi bila ERP masih memberi attempt SAMA."""
+        with self._lock:
+            cur = self.db.execute("UPDATE jobs SET state='active', done_at=NULL, note=? WHERE job_id=? AND "
+                                  "attempt_id=? AND state='released'", ("diaktifkan lagi", job_id, attempt_id))
+            return cur.rowcount == 1
+
+    def set_needs_check(self, job_id: str, attempt_id: str, on: bool) -> None:
+        """M3 — tanda durable "status attempt belum dicek sesudah lease sempat habis": selama ada, tidak ada label
+        job ini yang dikirim (operator mungkin sudah memutus item STARTED selama lease habis)."""
+        with self._lock:
+            self.db.execute("UPDATE jobs SET needs_check=? WHERE job_id=? AND attempt_id=?",
+                            (1 if on else 0, job_id, attempt_id))
+
+    def set_revision(self, job_id: str, attempt_id: str, revision: int) -> None:
+        with self._lock:
+            self.db.execute("UPDATE jobs SET revision=? WHERE job_id=? AND attempt_id=?",
+                            (int(revision), job_id, attempt_id))
+
+    def recent_epcs(self, n: int = 20) -> List[str]:
+        """EPC label yang terakhir dikirim ke printer ini — untuk mengenali balasan ^HV basi (K3)."""
+        with self._lock:
+            return [r["epc"] for r in self.db.execute(
+                "SELECT epc FROM items WHERE epc IS NOT NULL AND epc != '' AND sending_at IS NOT NULL "
+                "ORDER BY sending_at DESC LIMIT ?", (n,))]
 
     # ── item ──
     def items(self, job_id: str, attempt_id: str) -> List[Dict[str, Any]]:
@@ -137,9 +184,9 @@ class Ledger:
                             (job_id, it["item_id"], attempt_id, 9999, it.get("roll_no"), it.get("epc"),
                              it.get("payload_sha256"), "", state))
 
-    def transition(self, job_id: str, item_id: str, attempt_id: str, to: str, *, from_states: Optional[List[str]] = None,
-                   **fields: Any) -> bool:
-        """Ubah status item secara atomik (prasyarat `from_states`). Kembali False bila prasyarat tidak cocok."""
+    @staticmethod
+    def _transition_sql(job_id: str, item_id: str, attempt_id: str, to: str, from_states: Optional[List[str]],
+                        fields: Dict[str, Any]) -> tuple:
         stamp = {INTENT: "intent_at", STARTED: "start_at", SENDING: "sending_at", SENT: "sent_at",
                  OUTCOME: "outcome_at", REPORTED: "reported_at"}.get(to)
         sets = ["state=?"]
@@ -155,9 +202,34 @@ class Ledger:
         if from_states:
             sql += f" AND state IN ({','.join('?' * len(from_states))})"
             vals += list(from_states)
+        return sql, vals
+
+    def transition(self, job_id: str, item_id: str, attempt_id: str, to: str, *, from_states: Optional[List[str]] = None,
+                   **fields: Any) -> bool:
+        """Ubah status item secara atomik (prasyarat `from_states`). Kembali False bila prasyarat tidak cocok."""
+        sql, vals = self._transition_sql(job_id, item_id, attempt_id, to, from_states, fields)
         with self._lock:
             cur = self.db.execute(sql, vals)
             return cur.rowcount == 1
+
+    def transition_many(self, job_id: str, attempt_id: str, item_ids: List[str], to: str, *,
+                        from_states: Optional[List[str]] = None, **fields: Any) -> int:
+        """0.2.2 (B4) — `transition` untuk beberapa item dalam SATU transaksi durable (satu fsync, bukan satu per item).
+        Kembali: jumlah item yang berubah."""
+        if not item_ids:
+            return 0
+        with self._lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                n = 0
+                for iid in item_ids:
+                    sql, vals = self._transition_sql(job_id, iid, attempt_id, to, from_states, fields)
+                    n += self.db.execute(sql, vals).rowcount
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
+        return n
 
     def record_outcome(self, job_id: str, item_id: str, attempt_id: str, print_status: str, encode_status: str,
                        evidence: Dict[str, Any]) -> str:
@@ -167,19 +239,37 @@ class Ledger:
                         evidence_json=evidence, result_event_id=rid)
         return rid
 
-    def pending_results(self) -> List[Dict[str, Any]]:
+    def pending_count(self) -> int:
+        """0.2.2 (B2) — jumlah hasil belum terlapor, lewat indeks `items_state` (tidak memindai seluruh ledger)."""
         with self._lock:
-            return [dict(r) for r in self.db.execute(
-                "SELECT * FROM items WHERE state=? ORDER BY outcome_at", (OUTCOME,))]
+            return int(self.db.execute("SELECT COUNT(*) FROM items WHERE state=?", (OUTCOME,)).fetchone()[0] or 0)
 
-    def recover_after_crash(self) -> List[Dict[str, Any]]:
-        """Item yang sedang/selesai dikirim tanpa hasil → unknown (bukan dikirim ulang)."""
+    def pending_results(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        sql, args = "SELECT * FROM items WHERE state=? ORDER BY outcome_at", [OUTCOME]
+        if limit:
+            sql += " LIMIT ?"
+            args.append(int(limit))
         with self._lock:
-            rows = [dict(r) for r in self.db.execute(
-                "SELECT * FROM items WHERE state IN (?,?)", (SENDING, SENT))]
+            return [dict(r) for r in self.db.execute(sql, args)]
+
+    def recover_after_crash(self, job_id: Optional[str] = None, attempt_id: Optional[str] = None,
+                            runtime: bool = False) -> List[Dict[str, Any]]:
+        """Item yang sedang/selesai dikirim tanpa hasil → unknown (bukan dikirim ulang). Dipanggil saat start proses
+        dan (P1) saat berjalan untuk job aktif — item SENDING/SENT tanpa hasil di tengah jalan = galat connector."""
+        sql, args = "SELECT * FROM items WHERE state IN (?,?)", [SENDING, SENT]
+        if job_id:
+            sql += " AND job_id=? AND attempt_id=?"
+            args += [job_id, attempt_id]
+        with self._lock:
+            rows = [dict(r) for r in self.db.execute(sql, args)]
         for r in rows:
-            detail = ("Connector berhenti saat payload sedang dikirim" if r["state"] == SENDING
-                      else "Connector berhenti setelah payload terkirim, sebelum hasil diketahui")
+            if runtime:
+                detail = ("Label sudah mulai dikirim tetapi hasilnya tidak tercatat (galat connector saat berjalan)"
+                          if r["state"] == SENDING else
+                          "Label terkirim tetapi hasilnya tidak tercatat (galat connector saat berjalan)")
+            else:
+                detail = ("Connector berhenti saat payload sedang dikirim" if r["state"] == SENDING
+                          else "Connector berhenti setelah payload terkirim, sebelum hasil diketahui")
             self.record_outcome(r["job_id"], r["item_id"], r["attempt_id"], "unknown",
                                 "unknown" if r.get("epc") else "not_applicable",
                                 {"source": "connector_recovery", "detail": detail + " — TIDAK dicetak ulang otomatis."})

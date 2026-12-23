@@ -5,6 +5,8 @@
  * (`settings-devices`, `embedded`; KP-T9); alamat lama `cs-rfid-devices` = alias ke tab itu. L-02: kepala
  * halaman baku (`PageHeader`); L-03: form "Perangkat Baru" yang dulu diselipkan di tengah halaman → `FormModal`.
  * PREP-D1: tombol "Integrasi reader U300" (gerbang/pembaca tetap) membuka panel gate V2 di `DetailModal`.
+ * RFID-C: pembaca genggam C5 pindah ke bagian "Perangkat handheld (C5)" (`HandheldDevicesPanel`: QR pemasangan, ganti
+ * kunci, cabut, aktifkan kembali, Radio) — tidak lagi di kartu umum maupun pilihan tipe "Tambah Perangkat".
  */
 import { useEffect, useState } from "react";
 import { Wifi, RefreshCw, Trash2, Plus, Cpu, Router, Power, RadioTower } from "lucide-react";
@@ -13,10 +15,14 @@ import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
 import DetailModal from "../../components/DetailModal";
 import U300Operations from "./U300Operations";
+import HandheldDevicesPanel from "./HandheldDevicesPanel";   // RFID-C — C5 (Radio DS-T21 ikut pindah ke sana)
+import { canCurrent } from "../../config/roles";
 import { PageHeader } from "../../components/ListPageParts";
 import axios, { API } from "../../services/apiClient";
 import { askConfirm } from "../../services/confirmService";
 import { Stat, EmptyBox, Pill, SectionCard, fmtTime, useWarehouses } from "./rfidShared";
+import { useLoadTurn } from "../../hooks/useLiveList";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 
@@ -26,7 +32,6 @@ const TYPE_LABEL = { gate: "Gerbang", fixed_reader: "Pembaca tetap", handheld: "
 const TYPE_OPTS = [
   { value: "gate", label: "Gerbang (pintu masuk/keluar)" },
   { value: "fixed_reader", label: "Pembaca tetap (zona)" },
-  { value: "handheld", label: "Pembaca genggam" },
   { value: "printer", label: "Printer RFID (cetak tag)" },
 ];
 const DIR_OPTS = [{ value: "in", label: "Masuk (in)" }, { value: "out", label: "Keluar (out)" }];
@@ -60,21 +65,29 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
     });
     return out;
   })();
-  const isAdmin = currentUser?.role === "admin";
+  // PRN-ERP K6 — wewenang dari izin `rfid_device.configure` (sama dengan backend), bukan nama peran (02_STANDAR §3 Z2).
+  const isAdmin = canCurrent("rfid_device", "configure");
 
-  const load = async () => {
-    setLoading(true); setError(null);
+  // DS-T17 — `{quiet}` (sinyal `rfid`/`handheld`): tanpa spinner/banner galat; daftar lama tetap bila gagal.
+  const loadTurn = useLoadTurn();
+  const load = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) { setLoading(true); setError(null); }
     try {
       const params = whId ? { warehouse_id: whId } : {};
       const r = await axios.get(`${API}/rfid/devices`, { params });
+      if (!turn.current()) return;
       setDevices(r.data.devices || []);
       setDevMeta(r.data.total !== undefined ? { total: r.data.total, truncated: !!r.data.truncated,
         shown: (r.data.devices || []).length, skip: 0 } : null);
       setSimMode(!!r.data.rfid_simulation);
-    } catch (e) { setError(e.response?.data?.detail || e.message || "Gagal memuat perangkat RFID"); }
-    finally { setLoading(false); }
+    } catch (e) {
+      if (!turn.current() || turn.quiet) return;
+      setError(e.response?.data?.detail || e.message || "Gagal memuat perangkat RFID");
+    } finally { if (turn.end()) setLoading(false); }
   };
   useEffect(() => { load(); }, [whId]); // eslint-disable-line
+  useRfidLive(RFID_TOPICS.devices, load);
 
   const flash = (m) => { setMsg(m); setTimeout(() => setMsg(""), 2500); };
   const issueKey = async (d) => {
@@ -152,6 +165,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
   const online = devices.filter((d) => d.status === "online").length;
   const gates = devices.filter((d) => d.type === "gate").length;
   const readers = devices.filter((d) => d.type !== "gate").length;
+  const cards = devices.filter((d) => d.type !== "handheld");   // RFID-C — C5 di bagian Perangkat handheld
   const whFormOpts = warehouses.map((w) => ({ value: w.id, label: w.name }));
   const headActions = (
     <>
@@ -177,7 +191,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
 
       {error && <ErrorNotice message={error} onRetry={load} />}
       {msg && <div className="rounded-lg bg-[#E7F7EC] text-[#1B7E3B] text-[12px] font-semibold px-3 py-2">{msg}</div>}
-      {!isAdmin && <div className="rounded-lg bg-[#FFF6E5] text-[#8A5A00] text-[11px] px-3 py-2">Mode baca-saja. Perubahan perangkat memerlukan peran admin.</div>}
+      {!isAdmin && <div className="rounded-lg bg-[#FFF6E5] text-[#8A5A00] text-[11px] px-3 py-2">Mode baca-saja. Perubahan perangkat memerlukan izin konfigurasi perangkat RFID.</div>}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat icon={Cpu} label="Total Perangkat" value={devMeta?.total ?? devices.length} color="#0058CC" loading={loading} />
@@ -200,7 +214,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
       )}
 
       <FormModal open={showForm && isAdmin} onClose={closeForm} testId="rfid-device-form" icon={Wifi} size="lg"
-        title="Perangkat Baru" subtitle="Gerbang, pembaca tetap/genggam, atau printer RFID di satu gudang."
+        title="Perangkat Baru" subtitle="Gerbang, pembaca tetap, atau printer RFID di satu gudang. Pembaca genggam C5: tombol Daftarkan C5 di bagian Perangkat handheld."
         onSubmit={submit} busy={busy} error={formErr} submitDisabled={!formValid} submitLabel="Simpan"
         submitTestId="rfid-form-submit" cancelTestId="rfid-form-cancel">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -236,10 +250,10 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
           filters={[whId && ["warehouse_id", "eq", whId]]} />}>
         <ListLimitNote meta={devMeta} noun="perangkat" hint="pilih gudang untuk mempersempit." testId="rfid-devices-limit" />
         {loading ? <div className="h-16 bg-[#F5F5F7] rounded animate-pulse" />
-          : devices.length === 0 ? <EmptyBox icon={Wifi} text="Belum ada perangkat. Klik 'Buat Perangkat Bawaan' untuk mulai." />
+          : cards.length === 0 ? <EmptyBox icon={Wifi} text="Belum ada perangkat. Klik 'Buat Perangkat Bawaan' untuk mulai." />
             : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {devices.map((d) => (
+                {cards.map((d) => (
                   <div key={d.id} data-testid={`rfid-device-${d.id}`} className="rounded-lg border border-[#EFF0F2] p-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[12px] font-mono font-semibold">{d.code}</span>
@@ -309,6 +323,8 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
               </div>
             )}
       </SectionCard>
+
+      <HandheldDevicesPanel whId={whId} warehouses={warehouses} onChanged={() => load({ quiet: true })} />
     </div>
   );
 }

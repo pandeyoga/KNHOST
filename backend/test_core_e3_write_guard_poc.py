@@ -103,15 +103,24 @@ def main() -> int:
     if len(ents) < 2:
         return 1
     home = admin.get(f"{BASE}/api/auth/context", timeout=30).json().get("home_entity_id")
-    other = next((e["id"] for e in ents if e["id"] != home), ents[0]["id"])
-    print(f"  konteks: home={home} · badan usaha lain={other}\n")
 
-    # POST /customers kini WAJIB PIC internal (sales penanggung jawab) — ambil satu akun sales.
-    _sales = [u for u in (admin.get(f"{BASE}/api/users", timeout=30).json() or [])
-              if isinstance(u, dict) and u.get("role") == "sales" and u.get("active", True)]
-    cust_body = {"name": f"POC E3 {tag}", "pic_name": "PIC POC", "phone": "081200000000",
+    # POST /customers kini WAJIB PIC internal (sales penanggung jawab). PLG-T4 — pemegang wajib aktif di DAFTAR SALES PT
+    # pelanggan (`GET /api/sales-users?entity_id=` = `incentive_targets.sales_roster`), jadi badan usaha "lain" dipilih
+    # yang punya sales (bukan akun ber-peran sales pertama dari PT mana pun → 400 SALES_BUKAN_DAFTAR).
+    def _daftar_sales(eid: str) -> list:
+        rr = admin.get(f"{BASE}/api/sales-users", params={"entity_id": eid}, headers=h(eid), timeout=30)
+        rows = rr.json() if rr.status_code == 200 else []
+        return rows if isinstance(rows, list) else []
+    lain = [e["id"] for e in ents if e["id"] != home] or [ents[0]["id"]]
+    other = next((e for e in lain if _daftar_sales(e)), lain[0])
+    _sales = _daftar_sales(other)
+    ok(bool(_sales), f"prasyarat: badan usaha {other} punya sales aktif di daftar sales PT")
+    print(f"  konteks: home={home} · badan usaha lain={other}\n")
+    # HP acak per jalan + alasan kembar: data demo/sisa jalan lain ber-HP sama memicu peringatan "mungkin kembar" (PLG-T4).
+    cust_body = {"name": f"POC E3 {tag}", "pic_name": "PIC POC", "phone": f"0813{int(tag, 16) % 10 ** 8:08d}",
                  "address": "Jl. Uji Pagar 1", "city": "Bandung",
-                 "assigned_sales_id": (_sales[0]["id"] if _sales else None)}
+                 "assigned_sales_id": (_sales[0]["id"] if _sales else None),
+                 "alasan_kembar": "uji POC E3 berulang"}
 
     # ── 1. BUKTI-MERAH: buat data di mode gabungan harus DITOLAK ─────────────
     print("── 1. Mode gabungan: membuat data DITOLAK dengan pesan menuntun ──")
@@ -189,8 +198,9 @@ def main() -> int:
     # ── 6. Aksi atas dokumen yang SUDAH ada tetap boleh ─────────────────────
     print("\n── 6. Menindak dokumen yang sudah ada tetap boleh ──")
     if created.get("id"):
+        # PLG-T4 — kota/alamat lewat daftar alamat (PATCH pelanggan menolak `city` → 400 LEWAT_ALAMAT); isian bertipe.
         r = admin.patch(f"{BASE}/api/customers/{created['id']}", headers=h("all"), timeout=30,
-                        json={"data": {"city": "Jakarta"}})
+                        json={"data": {"tags": ["poc-e3"]}})
         ok(r.status_code == 200,
            "PATCH /api/customers/{id} (mode gabungan) → 200 (badan usaha dari dokumen)",
            f"dapat {r.status_code}: {r.text[:160]}")
@@ -217,6 +227,10 @@ def main() -> int:
     for coll, _id in CLEANUP:
         if _id:
             removed += db[coll].delete_many({"id": _id}).deleted_count
+    # PLG-T4 — baris riwayat pemilik toko uji (`customer_owner_history`, ditulis pintu buat) ikut dibersihkan.
+    poc_ids = [i for c, i in CLEANUP if c == "customers" and i]
+    if poc_ids:
+        db.customer_owner_history.delete_many({"customer_id": {"$in": poc_ids}})
     removed += db.customers.delete_many({"name": {"$regex": "^POC E3 "}}).deleted_count
     removed += db.uoms.delete_many({"name": {"$regex": "^Satuan POC "}}).deleted_count
     removed += db.product_categories.delete_many(
