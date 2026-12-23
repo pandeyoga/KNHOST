@@ -11,13 +11,13 @@ export function rollCheckState(roll = {}) {
 }
 
 const MD = {
-  ok: ["MDQ ✓", "bg-[#E8F6EE] text-[#1B7F4B]", "Sudah dicek MD Quality"],
-  sampling: ["MDQ sampling", "bg-[#FFF4E0] text-[#8A5300]", "Lolos karantina tanpa dicek MD Quality (ikut sampel SPK)"],
-  none: ["MDQ belum", "bg-[#F2F2F5] text-[#6B6B73]", "Belum dicek MD Quality"],
+  ok: ["MDQ ✓", "text-kn-success-text", "Sudah dicek MD Quality"],
+  sampling: ["MDQ sampling", "text-kn-warning-text", "Lolos karantina tanpa dicek MD Quality (ikut sampel SPK)"],
+  none: ["MDQ belum", "text-kn-text-2", "Belum dicek MD Quality"],
 };
 const FP = {
-  ok: ["4-pt ✓", "bg-[#E8F6EE] text-[#1B7F4B]", "Sudah diinspeksi QC 4-point"],
-  none: ["4-pt belum", "bg-[#F2F2F5] text-[#6B6B73]", "Belum diinspeksi QC 4-point"],
+  ok: ["4-pt ✓", "text-kn-success-text", "Sudah diinspeksi QC 4-point"],
+  none: ["4-pt belum", "text-kn-text-2", "Belum diinspeksi QC 4-point"],
 };
 
 export default function RollCheckChips({ roll, testId = "roll-check", className = "" }) {
@@ -26,10 +26,10 @@ export default function RollCheckChips({ roll, testId = "roll-check", className 
   const spk = roll.md_quality_spk || (roll.md_quality_via_sampling || {}).spk || "";
   const chip = ([label, cls, title], key, extra = "") => (
     <span key={key} data-testid={`${testId}-${key}`} title={`${title}${extra}`}
-      className={`whitespace-nowrap rounded-full px-1.5 py-[1px] text-[10px] font-bold ${cls}`}>{label}</span>
+      className={`whitespace-nowrap text-fs-12 ${cls}`}>{label}</span>
   );
   return (
-    <span className={`inline-flex flex-wrap items-center gap-1 ${className}`} data-testid={testId}>
+    <span className={`inline-flex flex-wrap items-center gap-x-2 ${className}`} data-testid={testId}>
       {chip(MD[md], "md", spk ? ` · ${spk}` : "")}
       {chip(FP[fp], "4p", roll.inspected_4point_spk ? ` · ${roll.inspected_4point_spk}` : "")}
     </span>

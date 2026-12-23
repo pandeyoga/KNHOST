@@ -10,7 +10,7 @@ function UnitLines({ byUnit }) {
     .sort(([a], [b]) => a.localeCompare(b));
   if (!parts.length) return <span>0</span>;
   return parts.map(([unit, qty]) => (
-    <span key={unit} className="block">{formatQty(qty)} <span className="text-[11px] font-semibold">{unit}</span></span>
+    <span key={unit} className="block">{formatQty(qty)} <span className="text-fs-13 font-normal">{unit}</span></span>
   ));
 }
 
@@ -27,15 +27,14 @@ export default function InventorySummaryCards({ onHandByUnit, availByUnit, reser
     { label: "Stok Rendah", value: lowCount, icon: AlertTriangle, hint: lowHint, zero: !Number(lowCount) },
   ];
   return (
-    <div data-testid="inventory-summary-cards" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div data-testid="inventory-summary-cards" className="kn-metrics sm:grid-cols-4">
       {cards.map(({ label, value, icon: Icon, hint, title, zero }) => (
-        <div key={label} data-testid={`summary-card-${label.toLowerCase().replace(/\s+/g, "-")}`} title={title || undefined}
-          className="metric-card !cursor-default !items-start">
-          <div className="metric-icon"><Icon size={16} /></div>
+        <div key={label} data-testid={`summary-card-${label.toLowerCase().replace(/\s+/g, "-")}`} title={title || undefined} className="metric-card">
+          <div className="metric-icon"><Icon size={15} aria-hidden="true" /></div>
           <div className="metric-body">
             <div className="metric-label">{label}</div>
-            <div className={`metric-value tabular-nums !text-[16px] leading-tight ${zero ? "metric-zero" : ""}`.trim()}>{value}</div>
-            {hint && <p className="text-[10px] leading-tight text-[#6B6B73]" data-testid="summary-card-hint">{hint}</p>}
+            <div className={`metric-value tabular-nums${zero ? " metric-zero" : ""}`}>{value}</div>
+            {hint && <div className="metric-hint" data-testid="summary-card-hint">{hint}</div>}
           </div>
         </div>
       ))}
