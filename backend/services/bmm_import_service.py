@@ -351,12 +351,14 @@ def _periksa_isian(m: Dict[str, Any], boleh_hpp: bool) -> Tuple[Optional[Dict[st
 
 # ─── Pencocokan master (hanya membaca) ───────────────────────────────────────────────────────────────────────────────
 def _cari_pt(t: str, ents: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], str]:
-    """Kolom PT → badan usaha: kode produk (CS/KF/ST), awalan dokumen/kode/nama singkat (CST/KANDA/KSC), atau nama."""
+    """Kolom PT → badan usaha: kode produk (CT/KF/ST), kode produk lama (`kode_produk_lama`, mis. CS untuk Cipta Sandang
+    sebelum 23 Des 2026 — berkas opname lama tetap terbaca), awalan dokumen/kode/nama singkat (CST/KANDA/KSC), atau nama."""
     k = kunci_nama(t)
     if not k:
         return None, "Kolom PT kosong."
-    persis = [e for e in ents if k in {kunci_nama(e.get(f)) for f in
-                                       ("kode_produk", "doc_prefix", "code", "short_name", "legal_name", "id")} - {""}]
+    persis = [e for e in ents if k in ({kunci_nama(e.get(f)) for f in
+                                        ("kode_produk", "doc_prefix", "code", "short_name", "legal_name", "id")}
+                                       | {kunci_nama(x) for x in e.get("kode_produk_lama") or []}) - {""}]
     calon = persis
     if not persis and len(k) >= 4:
         calon = [e for e in ents if k in kunci_nama(e.get("legal_name")) or k in kunci_nama(e.get("short_name"))]
@@ -364,8 +366,8 @@ def _cari_pt(t: str, ents: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any
         return calon[0], ""
     if len(calon) > 1:
         return None, (f"PT “{t}” cocok ke beberapa PT ({', '.join(e.get('short_name') or e['id'] for e in calon)}) — "
-                      "tulis kode PT (mis. CS, KF, ST).")
-    return None, f"PT “{t}” tidak dikenal — tulis kode PT (mis. CS, KF, ST) atau nama singkatnya."
+                      "tulis kode PT (mis. CT, KF, ST).")
+    return None, f"PT “{t}” tidak dikenal — tulis kode PT (mis. CT, KF, ST) atau nama singkatnya."
 
 
 def _cari_kategori(t: str, cats: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -554,7 +556,7 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
     allowed = set(await allowed_entities_for(user))
     ents = [e async for e in db.business_entities.find(
         {"status": {"$in": ["active", None]}}, {"_id": 0, "id": 1, "legal_name": 1, "short_name": 1, "kode_produk": 1,
-                                               "doc_prefix": 1, "code": 1})]
+                                               "kode_produk_lama": 1, "doc_prefix": 1, "code": 1})]
     cats = [c async for c in db.product_categories.find({"status": {"$ne": "inactive"}},
                                                         {"_id": 0, "id": 1, "name": 1, "code": 1, "kode2": 1})]
     sups = [s async for s in db.suppliers.find({}, {"_id": 0})]
@@ -1342,7 +1344,7 @@ PETUNJUK_TEMPLAT = [
     "",
     "1. Satu lembar = satu kelompok barang. Nama lembar dipakai sebagai kategori bila kolom Kelompok kosong "
     "(nama kategori harus ada di master Kategori Produk, mis. Woven; WOVEN PRINT = Printing).",
-    "2. PT: kode produk PT (CS, KF, ST), awalan dokumen/nama singkat (CST, KANDA, KSC), atau nama PT.",
+    "2. PT: kode produk PT (CT, KF, ST), awalan dokumen/nama singkat (CST, KANDA, KSC), atau nama PT.",
     "3. Import / Lokal wajib (Lokal atau Import). Grade kosong = A.",
     "4. SUPLIER = nama pemasok (berkas opname lama memakai kolom Keterangan). Pemasok baru dibuat saat konfirmasi; "
     "kode singkat 3 huruf diisi di layar pratinjau.",
@@ -1370,7 +1372,7 @@ def templat_xlsx() -> bytes:
     for c in ws[1]:
         c.font = Font(bold=True)
         c.fill = PatternFill("solid", fgColor="DDEBF7")
-    ws.append(["CS", "", "Woven", "Lokal", "A", "CERUTY CONTOH", "000000", "", "HITAM", "YARD", "CONTOH",
+    ws.append(["CT", "", "Woven", "Lokal", "A", "CERUTY CONTOH", "000000", "", "HITAM", "YARD", "CONTOH",
                "PEMASOK CONTOH", 1.48, 160, None, 3, 180, 60, 58, 62])
     ws["G2"].number_format = "@"
     ws.freeze_panes = "A2"

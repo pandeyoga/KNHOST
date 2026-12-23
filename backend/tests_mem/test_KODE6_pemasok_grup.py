@@ -74,7 +74,7 @@ async def siap(db):
     ])
     cst = (await db.business_entities.find_one({"doc_prefix": "CST"}, {"_id": 0, "id": 1}))["id"]
     pt = {e["id"]: e.get("kode_produk") async for e in db.business_entities.find({}, {"_id": 0})}
-    assert (pt[KANDA], pt[KSC], pt[cst]) == ("KF", "ST", "CS"), pt
+    assert (pt[KANDA], pt[KSC], pt[cst]) == ("KF", "ST", "CT"), pt
     return {"cst": cst, "kanda_st": _sg(KSC, KANDA), "kanda_cs": _sg(cst, KANDA), "ksc_kf": _sg(KANDA, KSC),
             "ksc_cs": _sg(cst, KSC), "cs_st": _sg(KSC, cst), "cs_kf": _sg(KANDA, cst)}
 

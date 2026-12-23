@@ -17,7 +17,7 @@
  * KP-T6 — Profil PT = satu sumber identitas kop surat: isian baru **Nama di kop surat** (kosong = nama legal),
  * **Slogan**, **Situs web** (dulu teks terpisah di perancang dokumen).
  *
- * KODE (22 Des, spec kode produk baru §5.1) — bagian **Kode produk**: kode PT 2 huruf (KF/ST/CS) = segmen PT di kode
+ * KODE (22 Des, spec kode produk baru §5.1) — bagian **Kode produk**: kode PT 2 huruf (KF/ST/CT) = segmen PT di kode
  * produk `KF-WV26000001-L-ABC`. Sesudah dipakai satu kode artikel kodenya terkunci: isian non-aktif beserta alasannya
  * (`kode_produk_kunci` dari server; server menolak 409 `KODE_SUDAH_DIPAKAI`).
  */

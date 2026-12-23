@@ -54,9 +54,9 @@ MASALAH: Dict[str, Tuple[str, str]] = {
     "KODE_KATEGORI_BELUM": ("Kategori induk tidak ada di master Kategori Produk atau belum punya kode 2 huruf.",
                             "Isi kode 2 huruf kategori (mis. WV) di master Kategori Produk, lalu jalankan rencana lagi."),
     "KODE_PT_BELUM": ("PT pendaftar belum punya kode produk 2 huruf.",
-                      "Isi kode produk PT (KF/ST/CS) di Pengaturan › Perusahaan (PT), lalu jalankan rencana lagi."),
+                      "Isi kode produk PT (KF/ST/CT) di Pengaturan › Perusahaan (PT), lalu jalankan rencana lagi."),
     "PT_RAGU": ("PT pendaftar artikel tidak bisa dipastikan (tidak tercatat, tercatat di lebih dari satu PT, atau isian "
-                "tidak dikenal).", "Isi kolom pt di baris induk dengan kode PT pendaftar (KF, ST, atau CS) — R-3."),
+                "tidak dikenal).", "Isi kolom pt di baris induk dengan kode PT pendaftar (KF, ST, atau CT) — R-3."),
     "ASAL_X": ("Asal barang belum diketahui (X), asal varian berbeda-beda, atau varian hanya beda asal.",
                "Isi kolom asal di baris induk: L (lokal) atau I (impor). Varian yang hanya beda asal tidak bisa disatukan "
                "otomatis — pisahkan dulu."),

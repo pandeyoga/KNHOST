@@ -57,7 +57,7 @@ def kode_khusus(sku: Any) -> bool:
 
 
 #: Isi awal (migrasi `MIGRASI_ID`): potongan nama PT → kode PT (P-1); kode/nama kategori → kode2 (§5.1).
-PT_AWAL = (("Kanda", "KF"), ("Sukacita", "ST"), ("Cipta Sandang", "CS"))
+PT_AWAL = (("Kanda", "KF"), ("Sukacita", "ST"), ("Cipta Sandang", "CT"))
 KATEGORI_AWAL = {"WOVEN": "WV", "KNITTING": "KN", "PRINTING": "PR"}
 
 #: jenis master → (koleksi, field kode, label manusia, pola, teks aturan format)
@@ -97,8 +97,10 @@ async def tolak_kode_ganda(jenis: str, kode: str, kecuali_id: str = "") -> None:
         await tolak_kode_pemasok_ganda(kode, identitas_pemasok(sup) if sup else kecuali_id)
         return
     coll, field, label, _, _ = MASTER[jenis]
-    lain = await db[coll].find_one({field: kode, "id": {"$ne": kecuali_id}}, {"_id": 0, "id": 1, "name": 1,
-                                                                             "legal_name": 1})
+    # PT: kode produk LAMA PT lain (`kode_produk_lama`, mis. CS Cipta Sandang sebelum 23 Des 2026) juga tidak boleh dipakai —
+    # kode artikel lama berawalan itu masih bisa dicari (`products.kode_lama`) dan kolom PT impor BMM masih menerimanya.
+    sama = {"$or": [{field: kode}, {"kode_produk_lama": kode}]} if jenis == "pt" else {field: kode}
+    lain = await db[coll].find_one({**sama, "id": {"$ne": kecuali_id}}, {"_id": 0, "id": 1, "name": 1, "legal_name": 1})
     if lain:
         nama = lain.get("legal_name") or lain.get("name") or lain.get("id")
         raise HTTPException(status_code=409, detail=f"{label} “{kode}” sudah dipakai “{nama}”. Pilih kode lain.")
@@ -943,7 +945,7 @@ async def migrasi_izin_pemasok() -> Dict[str, Any]:
 # ─── migrasi isi awal (dipanggil bootstrap) ───────────────────────────────────────────────────────────────────────────
 
 async def isi_awal_master() -> Dict[str, Any]:
-    """Isi kode PT dari nama (KF/ST/CS) dan kode kategori WOVEN/KNITTING/PRINTING bila masih kosong. Tidak menimpa isian
+    """Isi kode PT dari nama (KF/ST/CT) dan kode kategori WOVEN/KNITTING/PRINTING bila masih kosong. Tidak menimpa isian
     yang ada; nama PT yang cocok ke lebih dari satu PT (atau satu PT cocok ke dua kode) dilewati sebagai `ragu`."""
     hasil: Dict[str, Any] = {"pt": {}, "kategori": {}, "ragu": []}
     pts = await db.business_entities.find({"is_test": {"$ne": True}}, {"_id": 0}).to_list(1000)
