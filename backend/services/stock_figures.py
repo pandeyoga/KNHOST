@@ -668,6 +668,21 @@ async def available_by_owner(product_ids: Optional[Iterable[str]] = None,
     return out
 
 
+async def available_by_warehouse(product_id: str) -> Dict[str, List[Dict[str, Any]]]:
+    """{PT pemilik: [{warehouse_id, warehouse_name, available_qty}]} Tersedia per gudang, terbanyak dulu — jumlahnya sama
+    persis dengan `available_by_owner`. G1-D (SO-01): dipakai layar pemenuhan, yang dulu membaca saldo mentah (gudang
+    nonaktif dan cadangan makloon ikut ditawarkan)."""
+    names = {wid: w.get("name") or wid for wid, w in (await warehouse_map()).items()}
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for s in sorted(await segments([product_id]), key=lambda x: (-x["available_qty"], x["warehouse_id"])):
+        qty = round(float(s["available_qty"]), 2)
+        if qty > EPS:
+            out.setdefault(s["owner_entity_id"], []).append({
+                "warehouse_id": s["warehouse_id"], "warehouse_name": names.get(s["warehouse_id"], s["warehouse_id"]),
+                "available_qty": qty})
+    return out
+
+
 def segment_index(segs: List[Dict[str, Any]]) -> Dict[tuple, Dict[str, Any]]:
     """{(product_id, warehouse_id, owner_entity_id): segmen} — untuk endpoint yang menampilkan baris saldo."""
     return {(s["product_id"], s["warehouse_id"], s["owner_entity_id"]): s for s in segs}

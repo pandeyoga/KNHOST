@@ -11,19 +11,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import safe_doc
-
-
-async def _available_by_owner(product_id: str) -> Dict[str, List[Dict[str, Any]]]:
-    out: Dict[str, List[Dict[str, Any]]] = {}
-    wh_names = {w["id"]: w.get("name", w["id"]) async for w in
-                db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1})}
-    async for b in db.inventory_balances.find(
-            {"product_id": product_id, "available_qty": {"$gt": 0}}, {"_id": 0}):
-        out.setdefault(b["owner_entity_id"], []).append({
-            "warehouse_id": b["warehouse_id"],
-            "warehouse_name": wh_names.get(b["warehouse_id"], b["warehouse_id"]),
-            "available_qty": b["available_qty"]})
-    return out
+from services import stock_figures   # G1-D (SO-01) — satu sumber angka stok tersedia
 
 
 async def analyze(so_id: str, scope_ids: List[str]) -> Dict[str, Any]:
@@ -42,15 +30,17 @@ async def analyze(so_id: str, scope_ids: List[str]) -> Dict[str, Any]:
     needs_procurement: List[Dict[str, Any]] = []
     for it in so.get("items") or []:
         pid = it.get("product_id")
-        qty = float(it.get("quantity") or 0)
-        avail = await _available_by_owner(pid)
+        # G1-D (SO-01) — kebutuhan dalam SATUAN DASAR (satuan stok); dulu jumlah meter dibandingkan dengan yard.
+        qty = round(float(it.get("base_quantity") or it.get("quantity") or 0), 2)
+        unit = it.get("base_unit") or it.get("unit", "")
+        avail = await stock_figures.available_by_warehouse(pid)
         own_rows = avail.get(buyer, [])
-        own_total = sum(r["available_qty"] for r in own_rows)
+        own_total = round(sum(r["available_qty"] for r in own_rows), 2)
         others = []
         for ent, rows in avail.items():
             if ent == buyer:
                 continue
-            total = sum(r["available_qty"] for r in rows)
+            total = round(sum(r["available_qty"] for r in rows), 2)
             # Kontrak internal HARUS spesifik pasangan (penjual=ent, pembeli=buyer) +
             # masa berlaku — pakai resolusi yang sama dengan penegakan interco.
             from services.interco_service import _find_active_internal_contract
@@ -78,7 +68,7 @@ async def analyze(so_id: str, scope_ids: List[str]) -> Dict[str, Any]:
                      "Konfirmasi → ship → receive (kepemilikan pindah, jurnal kembar otomatis)",
                      "Alokasikan ke SO → picking → loading check → kirim"]
             needs_interco.setdefault(src["entity_id"], []).append(
-                {"product_id": pid, "quantity": qty - own_total})
+                {"product_id": pid, "quantity": round(qty - own_total, 2)})
         else:
             rec, scen = "pengadaan", "S5" if not others else "S1"
             label = ("Stok tidak ada di entitas mana pun — buat PR/PO baru. "
@@ -89,10 +79,10 @@ async def analyze(so_id: str, scope_ids: List[str]) -> Dict[str, Any]:
                      "Set routing CROSS-DOCK → staging → loading check → kirim"]
             needs_procurement.append({"product_id": pid, "sku": it.get("sku", ""),
                                       "product_name": it.get("product_name", ""),
-                                      "quantity": qty - own_total, "unit": it.get("unit", "")})
+                                      "quantity": round(qty - own_total, 2), "unit": unit})
         items_out.append({
             "product_id": pid, "sku": it.get("sku", ""), "product_name": it.get("product_name", ""),
-            "qty_needed": qty, "unit": it.get("unit", ""),
+            "qty_needed": qty, "unit": unit,
             "own_available": own_total, "own_warehouses": own_rows,
             "other_entities": others,
             "recommendation": rec, "scenario": scen, "label": label, "steps": steps,
@@ -141,11 +131,13 @@ async def _pr_warehouse_for_so(so: Dict[str, Any]) -> str:
     if wid:
         return wid
     from services import warehouse_scope_service as whs
-    city = (so.get("shipping_city") or so.get("customer_city") or "").strip().lower()
+    from services.kota import kota_gudang, kunci_kota   # G1-D — "Kota Bandung" = "Bandung"; kota gudang = kota lokasinya
+    city = kunci_kota(so.get("shipping_city") or so.get("customer_city") or "")
     if city:
+        sites = {s["id"]: s async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "city": 1, "city_code": 1})}
         rows = await whs.list_for_entity(so.get("entity_id", ""), only_active=True)
         own = sorted(rows, key=lambda w: so.get("entity_id") not in (w.get("entity_ids") or []))
-        wid = next((w["id"] for w in own if (w.get("city") or "").strip().lower() == city), "")
+        wid = next((w["id"] for w in own if kota_gudang(w, sites) == city), "")
         if wid:
             return wid
     from services.special_order_phase2 import default_warehouse_id

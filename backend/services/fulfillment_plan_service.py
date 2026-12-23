@@ -20,13 +20,9 @@ async def _entity_names() -> Dict[str, str]:
 
 
 async def _own_by_warehouse(product_id: str, entity_id: str) -> List[Dict[str, Any]]:
-    names = {w["id"]: w.get("name", w["id"]) async for w in db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1})}
-    out = []
-    async for b in db.inventory_balances.find(
-            {"product_id": product_id, "owner_entity_id": entity_id, "available_qty": {"$gt": 0}}, {"_id": 0}):
-        out.append({"warehouse_id": b["warehouse_id"], "warehouse_name": names.get(b["warehouse_id"], b["warehouse_id"]),
-                    "available_qty": round(float(b.get("available_qty") or 0), 2)})
-    return out
+    # G1-D (SO-01) — rincian = definisi yang sama dengan totalnya (`own_available`); dulu saldo mentah.
+    from services.stock_figures import available_by_warehouse
+    return (await available_by_warehouse(product_id)).get(entity_id, [])
 
 
 async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_for: str = "") -> List[Dict[str, Any]]:
@@ -34,10 +30,12 @@ async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_fo
     UAT 24 Okt (P10.6) — `usable_for` = PT pembeli: tiap roll diberi tanda `usable` (gudangnya boleh dipakai pembeli →
     bisa langsung berganti pemilik) beserta lokasinya; roll di gudang khusus penjual harus dipindah dulu."""
     from services import warehouse_scope_service as _whs
+    from services.stock_figures import counted_warehouse_ids
     whs = {w["id"]: w async for w in db.warehouses.find({}, {"_id": 0})}
     sites = {s["id"]: s.get("name", "") async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1})}
     rows = await db.inventory_rolls.find(
         {"product_id": product_id, "owner_entity_id": entity_id, "status": "available",
+         "active_movement": None, "warehouse_id": {"$in": sorted(await counted_warehouse_ids())},   # G1-D (SO-01)
          "earmarked_for": {"$in": [None, ""]}, "length_remaining": {"$gt": EPS}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "grade": 1, "length_remaining": 1, "length_reserved": 1,
          "warehouse_id": 1, "unit": 1, "received_date": 1, "created_at": 1},
