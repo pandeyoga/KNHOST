@@ -15,7 +15,7 @@ import { PosFeatured, PosRecommended } from "../pos/PosHighlightStrips";   // UA
 import CheckoutDrawer from "../pos/CheckoutDrawer";
 import CreateCustomerModal from "../pos/CreateCustomerModal";
 import PosStartGate, { loadPosCtx, savePosCtx } from "../pos/PosStartGate";
-import { useSites } from "../../components/SiteSelect";
+import { useKotaJual } from "../../components/KotaSelect";
 import { LOCATION_SCOPE_KEY } from "../../components/LocationScopeBar";
 import { useCreditStatus } from "./mobile/MobileCustomerBar";
 import ProductQuickView from "../../components/ProductQuickView";
@@ -64,16 +64,15 @@ export function SalesPortal({
 }) {
   const [facets, setFacets] = useState(DEFAULT_FACETS);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  // UAT 24 Okt (P8, keputusan pemilik) — "Mulai jualan": LOKASI gudang + PELANGGAN wajib dipilih sebelum katalog.
-  // M7 (pemilik 16 Nov) — bila bilah atas memilih AREA ("Lokasi: Rancamalang"), POS ikut area itu (stok "Hanya yang ada
-  // di {lokasi}" dihitung per area). Bilah atas mengganti kunci layar, jadi nilai awal ini cukup.
-  const [siteId, setSiteId] = useState(() => headerSiteId() || loadPosCtx().site_id || "");
+  // UAT 24 Okt (P8, keputusan pemilik) — "Mulai jualan": LOKASI (kota) + PELANGGAN wajib dipilih sebelum katalog.
+  // M7 (pemilik 16 Nov) — bila bilah atas memilih AREA ("Lokasi: Rancamalang"), POS ikut kota area itu (stok "Hanya yang ada
+  // di {kota}" dihitung per kota). Bilah atas mengganti kunci layar, jadi nilai awal ini cukup.
+  const [awalKota] = useState(() => { const h = headerSiteId(); return h ? { site_id: h } : loadPosCtx(); });
+  const { city, setCity, cityName } = useKotaJual(awalKota);   // G1-D — "Lokasi" = kota
   const [gateForce, setGateForce] = useState(false);
   const [newCustOpen, setNewCustOpen] = useState(false);
   const [siteStock, setSiteStock] = useState(null);
   const [onlySite, setOnlySite] = useState(false);
-  const sites = useSites();
-  const siteName = (sites.find((x) => x.id === siteId) || {}).name || "";
   const [quickView, setQuickView] = useState({ open: false, group: null, expand: false });
   const PAGE_SIZE = 12;
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -174,21 +173,21 @@ export function SalesPortal({
     }
   }, [data.customers]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!siteId) { setSiteStock(null); return undefined; }
+    if (!city) { setSiteStock(null); return undefined; }
     let live = true;
-    axios.get(`${API}/pos/site-stock`, { params: { site_id: siteId, ...(catalogEntityId ? { entity_id: catalogEntityId } : {}) } })
+    axios.get(`${API}/pos/site-stock`, { params: { city, ...(catalogEntityId ? { entity_id: catalogEntityId } : {}) } })
       .then((r) => { if (live) setSiteStock(r.data?.stock || {}); }).catch(() => { if (live) setSiteStock({}); });
     return () => { live = false; };
-  }, [siteId, catalogEntityId]);
-  const gateOpen = gateForce || !siteId || !selectedCustomer;
-  const startSelling = ({ siteId: sid, customer }) => {
-    setSiteId(sid);
+  }, [city, catalogEntityId]);
+  const gateOpen = gateForce || !city || !selectedCustomer;
+  const startSelling = ({ city: kota, customer }) => {
+    setCity(kota);
     pickCustomer(customer.id, customer);
-    savePosCtx({ site_id: sid, customer_id: customer.id });
+    savePosCtx({ city: kota, customer_id: customer.id });
     setGateForce(false);
   };
-  // SO membawa lokasi pemenuhan (alokasi roll: lokasi dulu, lalu FIFO).
-  const submitWithSite = (extra = {}) => onSubmitOrder({ ...extra, fulfillment_site_id: siteId });
+  // SO membawa kota pemenuhan (alokasi roll: kota itu dulu, lalu urutan kota cadangan).
+  const submitWithCity = (extra = {}) => onSubmitOrder({ ...extra, fulfillment_city: city });
 
   const customerPriceCount = Object.values(specialMap)
     .filter((v) => v?.source === "customer").length;
@@ -198,7 +197,7 @@ export function SalesPortal({
   if (gateOpen) {
     return (
       <div data-testid="sales-portal-view">
-        <PosStartGate user={user} customers={data.customers || []} initialSiteId={siteId} entityId={selectedEntity}
+        <PosStartGate user={user} customers={data.customers || []} initialCity={city} entityId={selectedEntity}
           initialCustomerId={selectedCustomer?.id || loadPosCtx().customer_id || ""}
           onStart={startSelling} onCreateCustomer={onCreateCustomer ? () => setNewCustOpen(true) : null} />
         <CreateCustomerModal open={newCustOpen} onClose={() => setNewCustOpen(false)} user={user} selectedEntity={selectedEntity}
@@ -223,15 +222,15 @@ export function SalesPortal({
           </div>
           <div className="w-[280px]">
             <TokoPicker compact testId="pos-customer-select" entityId={selectedEntity} value={selectedCustomer}
-              onPick={(row) => { pickCustomer(row.id, row); savePosCtx({ site_id: siteId, customer_id: row.id }); }} />
+              onPick={(row) => { pickCustomer(row.id, row); savePosCtx({ city, customer_id: row.id }); }} />
           </div>
           <PosCreditChip customerId={selectedCustomer?.id} />
           <span data-testid="pos-site-chip" className="inline-flex items-center gap-1 rounded-full bg-[#EEF4FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#0058CC]">
-            <MapPin size={12} /> {siteName || "Lokasi"}
+            <MapPin size={12} /> {cityName || "Lokasi"}
           </span>
           <button type="button" className="secondary-button !py-1 text-[11.5px]" data-testid="pos-context-change" onClick={() => setGateForce(true)}>Ganti lokasi / pelanggan</button>
           <label className="inline-flex items-center gap-1 text-[11.5px]" data-testid="pos-only-site-label">
-            <input type="checkbox" checked={onlySite} onChange={(e) => setOnlySite(e.target.checked)} data-testid="pos-only-site" /> Hanya yang ada di {siteName || "lokasi ini"}
+            <input type="checkbox" checked={onlySite} onChange={(e) => setOnlySite(e.target.checked)} data-testid="pos-only-site" /> Hanya yang ada di {cityName || "lokasi ini"}
           </label>
           <p data-testid="pos-customer-hint" className="text-[11.5px]">
             {selectedCustomer ? (
@@ -284,7 +283,7 @@ export function SalesPortal({
             <div className="px-4 pt-2"><SupersedeHintList hints={localSupersedeHints(search, allProducts)} testId="pos-supersede-hint"
               pickable={allProducts.filter((p) => !p.superseded_by)} onPick={(t) => setSearch(t.sku)} /></div>
             <p data-testid="sales-portal-subtitle" className="px-4 py-2 text-[12px] text-[#6B6B73]">
-              {groups.length} produk · {groups.reduce((t, g) => t + g.variants.length, 0)} varian · stok di {siteName || "lokasi pilihan"} ditonjolkan; lokasi lain perlu transfer. Klik produk untuk pilih varian, qty & satuan.
+              {groups.length} produk · {groups.reduce((t, g) => t + g.variants.length, 0)} varian · stok di {cityName || "lokasi pilihan"} ditonjolkan; lokasi lain perlu transfer. Klik produk untuk pilih varian, qty & satuan.
             </p>
           </div>
 
@@ -301,7 +300,7 @@ export function SalesPortal({
             {!loading && groups.length === 0 && <div data-testid="products-empty" className="col-span-full py-10 text-center text-[13px] text-[#6B6B73]">Tidak ada produk yang cocok dengan filter/pencarian.</div>}
             {!loading && groups.slice(0, visibleCount).map((group) => (
               <PosProductCard key={group.key} group={group} specialMap={specialMap} onOpen={openQuickView}
-                rndEnforcement={rndEnforcement} siteStock={siteStock} siteName={siteName} siteId={siteId} />
+                rndEnforcement={rndEnforcement} siteStock={siteStock} siteName={cityName} city={city} />
             ))}
           </div>
 
@@ -359,7 +358,7 @@ export function SalesPortal({
         cart={cart} setCart={setCart} customers={data.customers || []}
         selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer}
         selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress}
-        onCreateCustomer={onCreateCustomer} onSubmitOrder={submitWithSite}
+        onCreateCustomer={onCreateCustomer} onSubmitOrder={submitWithCity} city={city}
         settings={settings} paymentTerms={paymentTerms} selectedEntity={selectedEntity} onShowDetail={onShowDetail} user={user}
       />
     </div>

@@ -11,7 +11,7 @@ import { notifLink } from "../../mobile/notifText";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
 import PosStartGate, { loadPosCtx, savePosCtx } from "../../pos/PosStartGate";
 import CreateCustomerModal from "../../pos/CreateCustomerModal";
-import { useSites } from "../../../components/SiteSelect";
+import { useKotaJual } from "../../../components/KotaSelect";
 
 /**
  * Aplikasi HP Sales & Admin Sales. Fase 3 · P7 (L-09) — memakai kerangka bersama `MobileShell` v2 (app bar, lonceng
@@ -44,12 +44,11 @@ export default function MobileSalesApp(props) {
   const [moreSub, setMoreSub] = useState(initialSub);
   const openOrder = (id) => { setOrderFocus(id); setTab("orders"); };
   const openSubWith = (s, param) => { setSubParam(param || null); setMoreSub(s); setTab("more"); };
-  // UAT 24 Okt (P8) — konteks jualan (lokasi + pelanggan) bersama dengan POS desktop (sessionStorage).
-  const [siteId, setSiteId] = useState(() => loadPosCtx().site_id || "");
+  // UAT 24 Okt (P8) — konteks jualan (kota + pelanggan) bersama dengan POS desktop (sessionStorage).
+  const [awalKota] = useState(loadPosCtx);
+  const { city, setCity, cityName } = useKotaJual(awalKota);   // G1-D — "Lokasi" = kota
   const [gateForce, setGateForce] = useState(false);
   const [newCustOpen, setNewCustOpen] = useState(false);
-  const sites = useSites();
-  const siteName = (sites.find((x) => x.id === siteId) || {}).name || "";
 
   // Lonceng (kerangka v2): tautan notifikasi → layar HP bila ada, selain itu tampilan penuh. false = lembar tetap.
   const openNotif = (n) => {
@@ -66,7 +65,7 @@ export default function MobileSalesApp(props) {
 
   const cartCount = (cart || []).length;   // L01 — jumlah BARIS, bukan qty
   const goCatalog = () => setTab("catalog");
-  const gated = gateForce || !siteId || !selectedCustomer;
+  const gated = gateForce || !city || !selectedCustomer;
 
   const home = isAdmin
     ? { id: "home", label: "Meja", icon: ClipboardCheck, render: () => (
@@ -78,12 +77,12 @@ export default function MobileSalesApp(props) {
   const catalog = { id: "catalog", label: "Katalog", icon: Store, flush: true, render: () => (gated ? (
     <div className="p-3">
       {/* UAT 24 Okt (P8) — "Mulai jualan": lokasi + pelanggan dulu, baru katalog. */}
-      <PosStartGate user={user} customers={data?.customers || []} initialSiteId={siteId} entityId={selectedEntity}
+      <PosStartGate user={user} customers={data?.customers || []} initialCity={city} entityId={selectedEntity}
         initialCustomerId={selectedCustomer?.id || loadPosCtx().customer_id || ""} testPrefix="m-pos-gate"
         onCreateCustomer={onCreateCustomer ? () => setNewCustOpen(true) : null}
-        onStart={({ siteId: sid, customer }) => {
-          setSiteId(sid); setSelectedCustomer?.(customer); setSelectedAddress?.(customer?.addresses?.[0]?.id || "");
-          savePosCtx({ site_id: sid, customer_id: customer.id }); setGateForce(false);
+        onStart={({ city: kota, customer }) => {
+          setCity(kota); setSelectedCustomer?.(customer); setSelectedAddress?.(customer?.addresses?.[0]?.id || "");
+          savePosCtx({ city: kota, customer_id: customer.id }); setGateForce(false);
         }} />
       {/* D-05 — form pelanggan LENGKAP (CustomerFormModal lewat CreateCustomerModal), layar penuh di HP. */}
       <CreateCustomerModal open={newCustOpen} onClose={() => setNewCustOpen(false)} user={user} selectedEntity={selectedEntity}
@@ -93,8 +92,8 @@ export default function MobileSalesApp(props) {
     <MobileCatalog data={data} loading={loading} onAdd={onAdd} onInspect={onInspect}
       entityId={selectedEntity} cart={cart} onOpenCart={() => setTab("cart")}
       allowRollPick={allowRollPick}
-      selectedCustomer={selectedCustomer} siteId={siteId} siteName={siteName} onChangeContext={() => setGateForce(true)}
-      onSelectCustomer={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(c?.addresses?.[0]?.id || ""); savePosCtx({ site_id: siteId, customer_id: c?.id || "" }); }} />
+      selectedCustomer={selectedCustomer} city={city} cityName={cityName} onChangeContext={() => setGateForce(true)}
+      onSelectCustomer={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(c?.addresses?.[0]?.id || ""); savePosCtx({ city, customer_id: c?.id || "" }); }} />
   )) };
   const tabs = [
     home,
@@ -103,7 +102,7 @@ export default function MobileSalesApp(props) {
       <MobileCart cart={cart} setCart={setCart} data={data}
         selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer}
         selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress}
-        paymentTerms={paymentTerms} onSubmitOrder={(extra = {}) => onSubmitOrder({ ...extra, fulfillment_site_id: siteId })} onAdd={onAdd} user={user} onRefresh={onRefresh}
+        paymentTerms={paymentTerms} onSubmitOrder={(extra = {}) => onSubmitOrder({ ...extra, fulfillment_city: city })} city={city} onAdd={onAdd} user={user} onRefresh={onRefresh}
         settings={settings} onCreateCustomer={onCreateCustomer}
         entityId={selectedEntity} onBrowse={goCatalog} onDone={() => setTab("orders")} />) },
     { id: "orders", label: "Pesanan", icon: ClipboardList, render: () => (

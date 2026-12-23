@@ -65,7 +65,7 @@ export function sumFigures(variants = []) {
   return acc;
 }
 
-/** Dua angka untuk satu KELUARGA produk (kartu katalog POS/HP). LOKAL = stok di lokasi jualan pilihan (`siteStock`
+/** Dua angka untuk satu KELUARGA produk (kartu katalog POS/HP). LOKAL = stok di kota jualan pilihan (`siteStock`
  *  dari `/pos/site-stock`, definisi tunggal yang sama) bila ada, selain itu `stock_figures.local`; GLOBAL =
  *  `stock_figures.global`. Mengembalikan {local, global, unit, localLabel, badge}. */
 export function figuresForGroup(group, { siteStock = null, siteName = "", entityName = "" } = {}) {
@@ -114,7 +114,7 @@ function FigureLine({ kind, fig, unit, label, big, testId }) {
 
 export default function StockFigures({
   local = null, global = null, unit = "", localLabel = "", globalLabel = "Total grup (semua PT)", productIds = [],
-  productLabels = {}, siteId = "", size = "md", title = "Tersedia", showState = false, testId = "stock-figures",
+  productLabels = {}, city = "", size = "md", title = "Tersedia", showState = false, testId = "stock-figures",
   className = "",
 }) {
   const [open, setOpen] = useState(false);
@@ -151,7 +151,7 @@ export default function StockFigures({
       {open && (
         // Klik di dalam pop-up tidak boleh merambat ke baris/kartu induk (mis. baris papan stok yang bisa dibuka-tutup).
         <span onClick={(e) => e.stopPropagation()} role="presentation">
-          <StockFiguresDetail productIds={ids} productLabels={productLabels} siteId={siteId} big={big}
+          <StockFiguresDetail productIds={ids} productLabels={productLabels} city={city} big={big}
             onClose={() => setOpen(false)} testId={`${testId}-detail`} />
         </span>
       )}
@@ -177,7 +177,7 @@ function Qty({ rolls, qty, unit }) {
 }
 
 /** Panel rincian (pop-up baku DetailModal). Dipisah agar bisa dipakai layar yang membuka rincian sendiri. */
-export function StockFiguresDetail({ productIds = [], productLabels = {}, siteId = "", onClose, big = false,
+export function StockFiguresDetail({ productIds = [], productLabels = {}, city = "", onClose, big = false,
   testId = "stock-figures-detail" }) {
   const [pid, setPid] = useState(productIds[0] || "");
   const [data, setData] = useState(null);
@@ -186,11 +186,11 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, siteId
     if (!pid) return undefined;
     let alive = true;
     setData(null); setErr("");
-    axios.get(`${API}/stock/figures/${pid}`, { params: siteId ? { site_id: siteId } : {} })
+    axios.get(`${API}/stock/figures/${pid}`, { params: city ? { city } : {} })
       .then((r) => { if (alive) setData(r.data); })
       .catch((e) => { if (alive) setErr(e?.response?.data?.detail || "Rincian stok tidak bisa dimuat — coba lagi."); });
     return () => { alive = false; };
-  }, [pid, siteId]);
+  }, [pid, city]);
   const unit = data?.unit || "";
   const txt = big ? "text-[14px]" : "text-[12px]";
   const statusRows = useMemo(() => {

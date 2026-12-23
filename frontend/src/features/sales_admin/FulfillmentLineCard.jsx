@@ -81,6 +81,9 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
   const sumOf = (rolls, ids) => Math.round(rolls.filter((r) => ids.includes(r.id)).reduce((s, r) => s + Number(r.length_remaining || 0), 0) * 100) / 100;
   const used = v.stock + v.reorder + v.wait + Object.values(v.ic).reduce((s, q) => s + q, 0);
   const left = Math.round((line.backorder_qty - used) * 100) / 100;
+  // G1-D — toko "wajib satu lot": stok dari lot lain tidak ditawarkan sebelum toko setuju (`own_lot` dihitung server).
+  const lotLain = Number(line.own_lot?.blocked_qty || 0);
+  const stokBoleh = lotLain > 0 ? Number(line.own_lot.usable_qty || 0) : line.own_available;
   const room = (cur) => Math.max(0, Math.round((left + cur) * 100) / 100);
   const pid = line.product_id;
   const proposed = new Set((line.proposal || []).map((p) => p.entity_id));
@@ -92,8 +95,13 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
           {line.planned_qty > 0 && <span className="ml-2 text-kn-warning-text">· sudah direncanakan sebelumnya {formatQty(line.planned_qty)}</span>}</p>
       </div>
       <QtyRow label="Ambil dari stok sendiri" testId={`fulfill-stock-${pid}`} value={v.stock} unit={line.unit}
-        max={Math.min(line.own_available, room(v.stock))} onChange={(q) => onChange({ ...v, stock: q })}
+        max={Math.min(stokBoleh, room(v.stock))} onChange={(q) => onChange({ ...v, stock: q })}
         hint={line.own_by_warehouse.length ? line.own_by_warehouse.map((w) => `${w.warehouse_name} ${formatQty(w.available_qty)}`).join(" · ") : "Tidak ada stok tersedia di entitas penjual."} />
+      {lotLain > 0 && (
+        <p data-testid={`fulfill-lot-note-${pid}`} className="mb-1 rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text">
+          Toko ini wajib satu lot. {formatQty(lotLain)} {line.unit} ada di lot lain dan baru bisa dipakai sesudah persetujuan toko dicatat di detail pesanan.
+        </p>
+      )}
       <RollPick rolls={line.own_rolls} picked={v.stockRolls || []} unit={line.unit} testId={`fulfill-stock-pick-${pid}`}
         onChange={(ids) => onChange({ ...v, stockRolls: ids, stock: ids.length ? Math.min(sumOf(line.own_rolls || [], ids), room(v.stock)) : 0 })} />
       {line.other_entities.map((o) => (

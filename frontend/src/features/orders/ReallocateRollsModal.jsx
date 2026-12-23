@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { X, Layers, Loader2, AlertTriangle, Check, Repeat } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
+import { apiErrorText } from "../../utils/apiError";
+import { tanyaPenyetuju } from "../pos/PilihanLot";
 
 /**
  * ReallocateRollsModal — ALOKASI MANUAL Admin Sales (Ganti Roll) untuk 1 baris SO.
  * Roll lama tercentang (uncheck = dilepas kembali ke stok); roll available (FEFO)
  * bisa dipilih menggantikannya — roll terakhir otomatis DIPOTONG agar pas kebutuhan.
+ * G1-D — toko "wajib satu lot": roll dari lot lain ditandai; menyimpannya butuh persetujuan toko yang dicatat di sini.
  * Submit → POST /sales-orders/{id}/items/{product_id}/reallocate (izin inventory.pegging).
  */
 export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
@@ -28,13 +31,15 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [lotRule, setLotRule] = useState(null);
+  const [butuhToko, setButuhToko] = useState(null);   // penolakan 409 "lot berbeda" yang menunggu persetujuan toko
   const [sel, setSel] = useState(() => currentRolls.map((r) => r.id)); // urutan pilih dijaga
   const byId = useMemo(() => {
     const m = {};
     currentRolls.forEach((r) => { m[r.id] = r; });
     avail.forEach((r) => {
       if (!m[r.id]) m[r.id] = { id: r.id, roll_no: r.roll_no, lot: r.lot, grade: r.grade,
-        length: Number(r.length_remaining || 0), warehouse_name: r.warehouse_name, current: false };
+        length: Number(r.length_remaining || 0), warehouse_name: r.warehouse_name, current: false, other_lot: r.other_lot };
     });
     return m;
   }, [currentRolls, avail]);
@@ -47,6 +52,7 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
         setAvail(items.filter((x) => x.eligible && !x.current && x.status === "available"));
         setBlocked(items.filter((x) => !x.eligible));
         setReco(r.data?.recommendation || null);
+        setLotRule(r.data?.lot_rule || null);
       })
       .catch((e) => setError(e.response?.data?.detail || "Gagal memuat daftar roll."))
       .finally(() => setLoading(false));
@@ -72,6 +78,7 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
   }, [sel, byId, target]);
 
   const toggle = (id) => {
+    setButuhToko(null);
     setSel((cur) => cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
   };
 
@@ -86,9 +93,22 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
         { roll_lines });
       onDone?.();
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal mengganti roll.");
+      const d = e.response?.data?.detail;
+      setButuhToko(d?.code === "LOT_NEEDS_APPROVAL" ? d : null);
+      setError(apiErrorText(e, "Gagal mengganti roll."));
       setSaving(false);
     }
+  };
+  const catatPersetujuan = async () => {
+    const nama = await tanyaPenyetuju(butuhToko.message);
+    if (nama === null) return;
+    setSaving(true); setError("");
+    try {
+      await axios.post(`${API}/sales-orders/${order.id}/lot-approval`,
+        { product_id: item.product_id, approved_by: nama, lots: butuhToko.lots || [] });
+      setButuhToko(null);
+    } catch (e) { setError(apiErrorText(e, "Persetujuan belum tercatat.")); setSaving(false); return; }
+    await submit();
   };
 
   // 23 Okt — fungsi render, bukan komponen di dalam render (dulu tombol baris dibuat ulang tiap render → fokus
@@ -109,6 +129,7 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
               <span className="text-[12px] font-semibold text-[#1C1C1E]">{r.roll_no || r.id}</span>
               <span className="text-[10px] text-[#8E8E93]">· Lot {r.lot || "—"}{r.grade ? ` · Grade ${r.grade}` : ""}</span>
               {r.current && <span className="rounded-full bg-[#E6F6EC] px-1.5 py-0.5 text-[9px] font-bold text-[#126E2C]">dipakai sekarang</span>}
+              {lotRule?.mode === "strict_single" && r.other_lot && <span data-testid={`so-realloc-other-lot-${r.id}`} className="rounded-full bg-kn-warning-soft px-1.5 py-0.5 text-[9px] font-bold text-kn-warning-text">lot lain — perlu persetujuan toko</span>}
               {unused && <span className="rounded-full bg-[#F5F5F7] px-1.5 py-0.5 text-[9px] font-bold text-[#8E8E93]">tidak terpakai — kebutuhan sudah penuh</span>}
             </div>
             <p className="mt-0.5 text-[10.5px] text-[#6B6B73]">{r.warehouse_name || "—"}</p>
@@ -189,6 +210,10 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
             <p data-testid="so-realloc-error" className="mb-2 flex items-start gap-1.5 rounded-md bg-[#FDECEA] px-2 py-1.5 text-[11px] text-[#C0392B]">
               <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {error}
             </p>
+          )}
+          {butuhToko && (
+            <button type="button" data-testid="so-realloc-lot-approve" className="secondary-button mb-2 w-full justify-center" disabled={saving}
+              onClick={catatPersetujuan}>Toko setuju lot berbeda</button>
           )}
           <div className="mb-2 flex items-center justify-between text-[11.5px]">
             <span className="text-[#6B6B73]">Total teralokasi</span>

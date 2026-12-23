@@ -11,17 +11,17 @@ import { useEffectivePrices, pickPrice } from "../../../hooks/useEffectivePrices
 import MobileCustomerBar from "./MobileCustomerBar";
 
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
-  selectedCustomer = null, allowRollPick = true, onSelectCustomer, siteId = "", siteName = "", onChangeContext }) {
+  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext }) {
   const [search, setSearch] = useState("");
-  // UAT 24 Okt (P8) — stok per lokasi pilihan (gerbang "Mulai jualan").
+  // UAT 24 Okt (P8) — stok per kota pilihan (gerbang "Mulai jualan").
   const [siteStock, setSiteStock] = useState(null);
   useEffect(() => {
-    if (!siteId) { setSiteStock(null); return undefined; }
+    if (!city) { setSiteStock(null); return undefined; }
     let live = true;
-    axios.get(`${API}/pos/site-stock`, { params: { site_id: siteId, ...(entityId && entityId !== "all" ? { entity_id: entityId } : {}) } })
+    axios.get(`${API}/pos/site-stock`, { params: { city, ...(entityId && entityId !== "all" ? { entity_id: entityId } : {}) } })
       .then((r) => { if (live) setSiteStock(r.data?.stock || {}); }).catch(() => { if (live) setSiteStock({}); });
     return () => { live = false; };
-  }, [siteId, entityId]);
+  }, [city, entityId]);
   const [cat, setCat] = useState("all");
   const [activeGroup, setActiveGroup] = useState(null);
 
@@ -68,9 +68,9 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
             placeholder="Cari produk, SKU, warna…"
             className="w-full bg-transparent text-[13px] text-[#1C1C1E] outline-none placeholder:text-[#8E8E93]" />
         </div>
-        {siteId && (
+        {city && (
           <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px]" data-testid="mobile-site-bar">
-            <span className="inline-flex items-center gap-1 font-semibold text-[#0058CC]"><MapPin size={12} /> {siteName || "Lokasi"}</span>
+            <span className="inline-flex items-center gap-1 font-semibold text-[#0058CC]"><MapPin size={12} /> {cityName || "Lokasi"}</span>
             {onChangeContext && <button type="button" className="font-semibold text-[#0058CC] underline" data-testid="mobile-context-change" onClick={onChangeContext}>Ganti lokasi / pelanggan</button>}
           </div>
         )}
@@ -106,7 +106,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
           <div className="grid grid-cols-2 gap-2.5">
             {groups.map((g) => (
               <MobileProductCard specialMap={priceMap} key={g.key} group={g} onOpen={handleOpen}
-                rndEnforcement={data?.rnd_policy?.lifecycle_enforcement || "block"} siteStock={siteStock} siteName={siteName} siteId={siteId} />
+                rndEnforcement={data?.rnd_policy?.lifecycle_enforcement || "block"} siteStock={siteStock} siteName={cityName} city={city} />
             ))}
           </div>
         )}

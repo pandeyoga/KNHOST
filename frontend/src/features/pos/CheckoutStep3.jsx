@@ -8,10 +8,11 @@ import { Row } from "./CheckoutItemCard";
 import CreditOverrideRequest from "./CreditOverrideRequest";
 import CreditGateBox from "./CreditGateBox";   // CR-T3 — hasil satu mesin gerbang kredit
 import CheckoutNonPpn from "./CheckoutNonPpn";
+import TempatAmbil from "./TempatAmbil";
 
 export default function CheckoutStep3({
   fulfillmentMethod, setFulfillmentMethod, pickupDate, setPickupDate,
-  deliveryDate, setDeliveryDate,
+  tempatAmbil = { lokasi: [], siteId: "", siteName: "" }, setPickupSite, deliveryDate, setDeliveryDate,
   selectedCustomer, addresses, selectedAddress, p, cart, pricedCart, paymentTerm,
   needsTaxInvoice, setNeedsTaxInvoice, credit, creditBlocked, spReq = {}, requestedGrand = null,
   hasBackorderLine, allowBackorder, requiresLotConfirmation, mixedLotLines, sampleCount = 0,
@@ -42,7 +43,8 @@ export default function CheckoutStep3({
           </button>
         </div>
         {fulfillmentMethod === "ambil" && (
-          <div className="mt-2">
+          <div className="mt-2 space-y-2">
+            <TempatAmbil lokasi={tempatAmbil.lokasi} siteId={tempatAmbil.siteId} onChange={setPickupSite} />
             <label className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Tanggal Pengambilan</label>
             {/* Cek UI UAT v3 — tanggal ambil di masa lalu dulu bisa dipilih (beda dengan tanggal kirim). */}
             <KNDatePicker data-testid="pickup-date-input" min={today} value={pickupDate} onChange={setPickupDate} />
@@ -88,7 +90,7 @@ export default function CheckoutStep3({
         <div className="rounded-md border border-[#EFF0F2] bg-white p-3">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Diambil oleh</p>
           <p className="text-[13px] font-semibold">{selectedCustomer?.name}</p>
-          <p className="text-[11.5px] text-[#6B6B73]">Ambil di gudang{pickupDate ? ` · ${pickupDate}` : " · pilih tanggal dahulu"}</p>
+          <p className="text-[11.5px] text-[#6B6B73]">Ambil di {tempatAmbil.siteName || "gudang"}{pickupDate ? ` · ${pickupDate}` : " · pilih tanggal dahulu"}</p>
         </div>
       )}
       <div className="rounded-md bg-black p-3 text-white">

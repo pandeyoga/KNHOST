@@ -23,6 +23,7 @@ import PodProgressNote from "./PodProgressNote";
 import SoApprovalsPanel from "./SoApprovalsPanel";
 import OrderPaymentInstructionCard from "./OrderPaymentInstructionCard";   // PM-T2 — cara bayar, rekening, kode bayar
 import OrderFulfillmentBadges from "./OrderFulfillmentBadges";
+import OrderLotApproval from "./OrderLotApproval";   // G1-D — persetujuan toko atas lot berbeda
 // FASE E-9 (E9.2 · US23/US24) — pita "diambil dari PT lain lewat KSC/IC-000xx".
 import OrderIntercoSupplyPanel from "./OrderIntercoSupplyPanel";
 import OrderTransferLinks from "./OrderTransferLinks";
@@ -277,6 +278,8 @@ export function OrderDetailPanel({
             </div>
           </div>
         )}
+
+        <OrderLotApproval order={sel} user={user} onChanged={onRefresh} />
 
         {/* FASE E-9 (E9.2 · US24) — kekurangan yang diurus lewat PEMBELIAN INTERNAL:
             sebutkan dari PT mana & lewat dokumen apa, supaya tidak ada yang menerbitkan
