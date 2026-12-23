@@ -115,6 +115,9 @@ def _job_view(job: Dict[str, Any], profile: Dict[str, Any], *, redelivered: bool
     started = any(i.get("status") == "started" for i in job.get("items") or [])
     return safe_doc({
         "id": job["id"], "job_number": job.get("job_number"), "kind": job.get("kind"), "revision": job.get("revision") or 1,
+        # PRN-CEPAT (24 Des) — asal job (`retag`/`reprint`/`manual_receipt:…`) & alasan ganti tag: connector ≥ 0.2.2 mencetak
+        # job ganti tag / cetak ulang satu per label (start per label), hanya label baru yang di-start per kelompok.
+        "source": job.get("source") or "", "reason_code": job.get("reason_code") or "",
         "warehouse_id": job.get("warehouse_id"), "owner_entity_id": job.get("owner_entity_id"),
         "status": job.get("status"), "lease": job.get("lease"), "print_attempts": job.get("print_attempts", 0),
         "items": items, "item_count": job.get("item_count", len(items)), "redelivered": redelivered,
