@@ -279,7 +279,8 @@ MORE = [
       "employee_name:Karyawan|period:Periode|metric:Metrik|target:Target:n|actual:Aktual:n|score:Skor:n|weight:Bobot:n|status:Status"
       "|entity_id:ID badan usaha"),
     S("hr_visits", "Kunjungan Sales", "SDM", "hr_visits", H,
-      "employee_name:Karyawan|customer_name:Pelanggan|date:Tanggal:d|outcome:Hasil|duration_min:Durasi (mnt):n|status:Status"
+      "employee_name:Karyawan|customer_name:Pelanggan|date:Tanggal:d|outcome:Hasil|linked_so_number:No. pesanan|notes:Catatan"
+      "|duration_min:Durasi (mnt):n|status:Status"
       "|entity_id:ID badan usaha", "date:Tanggal kunjungan:d",
       owner_open="Daftar kunjungan karyawan hanya untuk pemegang izin SDM, per PT"),
     S("hr_org_units", "Struktur Organisasi", "SDM", "hr_org_units", H,
