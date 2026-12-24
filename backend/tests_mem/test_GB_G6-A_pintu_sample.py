@@ -102,7 +102,8 @@ async def test_versi_warna_per_pemasok_bernomor_sama_di_semua_daftar(klien, d):
     harap = {"Blue 77": ("mitra-1", "Pemasok 1"), "Navy 9": ("mitra-2", "Pemasok 2")}
     assert await versi(f"/api/color-library/{d['warna']}/links", lambda j: j["supplier_variants"]) == harap
     assert await versi("/api/color-library/supplier-variants", lambda j: [v for v in j if v["color_id"] == d["warna"]]) == harap
-    assert await versi(f"/api/products/{d['produk']}", lambda j: j["supplier_colors"]) == harap
+    # Di data barang, warna menurut pemasok tidak dikirim sama sekali (aturan G5-D).
+    assert "supplier_colors" not in (await klien.get(f"/api/products/{d['produk']}", headers=d["h_sales"])).json()
 
 
 async def test_riwayat_labdip_menyebut_huruf_yang_sama_dengan_rinciannya(klien, d):
