@@ -730,7 +730,7 @@ async def resolve_special_order(doc, db):
         "meta": [{"label": "Judul", "value": doc.get("title") or ci.get("description") or "-"},
                  {"label": "Email", "value": doc.get("customer_email") or "-"},
                  {"label": "Estimasi Kirim", "value": fmt_date(doc.get("expected_delivery")) or "-"},
-                 *([{"label": "Sudah dikirim", "value": kiriman}] if kiriman else []),
+                 *([{"label": "Pengiriman", "value": kiriman}] if kiriman else []),
                  {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
         "columns": [_col("no", "No", "num"), _col("desc", "Barang"), _col("spec", "Spesifikasi"),
                     _col("qty", "Jumlah", "num"), _col("total", "Nilai", "num")],

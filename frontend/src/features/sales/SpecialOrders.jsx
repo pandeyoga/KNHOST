@@ -15,7 +15,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { AlertCircle, CheckCircle2, Clock, Loader2, Package, Plus, Sparkles, X } from "lucide-react";
 import CreateSpecialOrderForm from "./CreateSpecialOrderForm";
 import SpecialOrderDetail from "./SpecialOrderDetail";
-import { StatusPill, fmtDay, odPhaseOf, tahapLabel, tahapOptions } from "./SpecialOrderShared";
+import { StatusPill, fmtDay, odPhaseOf, sisaDitutup, tahapLabel, tahapOptions } from "./SpecialOrderShared";
 import { SearchBox } from "../../components/ListControls";
 import { ListToolbar, MetricRow, PageHeader } from "../../components/ListPageParts";   // pola UI 16 Nov
 import usePagedRows from "../../hooks/usePagedRows";
@@ -243,7 +243,7 @@ function SpecialOrderList({ orders, onOpen }) {
               {order.custom_item?.description || "-"}{(order.items || []).length > 1 ? ` · ${order.items.length} item` : ""}
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px]">
-              <span className="text-muted">{order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "Tenggat —"}</span>
+              <span className="text-muted">{order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "Tenggat —"}{sisaDitutup(order) ? ` · ${sisaDitutup(order)}` : ""}</span>
               <b className="tabular-nums">{formatCurrency(order.total_amount)}</b>
             </div>
           </button>
@@ -319,6 +319,7 @@ function SpecialOrderList({ orders, onOpen }) {
                 </td>
                 <td>
                   <StatusPill status={order.status} phase={odPhaseOf(order)} />
+                  {sisaDitutup(order) && <div className="mt-0.5 text-[10.5px] text-[#8A5300]" data-testid={`special-order-closed-${order.id}`}>{sisaDitutup(order)}</div>}
                 </td>
                 <td className="whitespace-nowrap text-muted">
                   {order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "—"}

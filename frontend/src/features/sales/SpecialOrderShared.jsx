@@ -73,14 +73,26 @@ export const tahapOptions = (stats = {}) => [
   ...TAHAP.map((t) => ({ value: t.value, label: `${t.label} (${stats[t.value]?.count || 0})` }))];
 export const tahapLabel = (value) => TAHAP.find((t) => t.value === value)?.label || "";
 
-/** Jumlah terkirim & sisa pesanan khusus yang baru sebagian dikirim (komputer & HP). */
+/** Keterangan sisa yang ditutup: "Ditutup, kurang 13,36 yard" ("" = tidak ada sisa yang ditutup). */
+export const sisaDitutup = (order) => {
+  const c = order?.closed_short;
+  return c ? `Ditutup, kurang ${`${formatQty(c.qty)} ${c.unit || ""}`.trim()}` : "";
+};
+
+/** Jumlah terkirim & sisa pesanan khusus yang baru sebagian dikirim, dan sisa yang sudah ditutup (komputer & HP). */
 export function PartialShipping({ order, className = "text-[11px]" }) {
   const p = odPhaseOf(order) === "partially_shipped" ? order.shipping_progress : null;
-  if (!p) return null;
+  const tutup = sisaDitutup(order);
+  if (!p && !tutup) return null;
   return (
-    <p className={`mt-1 font-semibold text-[#8A5300] ${className}`} data-testid="od-shipping-partial">
-      Dikirim sebagian: {formatQty(p.shipped_qty)} dari {formatQty(p.total_qty)} {p.unit}. Sisa {formatQty(p.remaining_qty)} {p.unit} belum dikirim.
-    </p>
+    <>
+      {p && <p className={`mt-1 font-semibold text-[#8A5300] ${className}`} data-testid="od-shipping-partial">
+        Dikirim sebagian: {formatQty(p.shipped_qty)} dari {formatQty(p.total_qty)} {p.unit}. Sisa {formatQty(p.remaining_qty)} {p.unit} belum dikirim.
+      </p>}
+      {tutup && <p className={`mt-1 font-semibold text-[#8A5300] ${className}`} data-testid="od-shipping-closed">
+        {tutup}.{order.closed_short.reason ? ` Alasan: ${order.closed_short.reason}` : ""}
+      </p>}
+    </>
   );
 }
 

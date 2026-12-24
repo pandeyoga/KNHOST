@@ -33,12 +33,14 @@ def saring(status: str) -> Dict[str, Any]:
 
 
 def keterangan_kiriman(od: Dict[str, Any]) -> str:
-    """"96 dari 109,36 yard, sisa 13,36 yard" selama baru sebagian terkirim; selain itu kosong."""
-    if status_tampil(od) != SEBAGIAN:
-        return ""
-    p = od["shipping_progress"]
-    satuan = f" {p['unit']}" if p.get("unit") else ""
-    return f"{angka(p['shipped_qty'])} dari {angka(p['total_qty'])}{satuan}, sisa {angka(p['remaining_qty'])}{satuan}"
+    """"96 dari 109,36 yard, sisa 13,36 yard" selama baru sebagian terkirim; "ditutup, kurang 13,36 yard" sesudah sisanya
+    ditutup; selain itu kosong."""
+    def jumlah(n: Any, p: Dict[str, Any]) -> str:
+        return f"{angka(n)} {p.get('unit') or ''}".strip()
+    p, tutup = od.get("shipping_progress") or {}, od.get("closed_short") or {}
+    sebagian = f"{angka(p['shipped_qty'])} dari {jumlah(p['total_qty'], p)}, sisa {jumlah(p['remaining_qty'], p)}" \
+        if status_tampil(od) == SEBAGIAN else ""
+    return "; ".join(x for x in (sebagian, f"ditutup, kurang {jumlah(tutup['qty'], tutup)}" if tutup else "") if x)
 
 
 def angka(n: Any) -> str:

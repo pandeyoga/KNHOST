@@ -72,3 +72,16 @@ test("saringan tahap menawarkan Dikirim sebagian dengan jumlah dari server, di k
   expect(q("m-special-tahap").textContent).toContain("Semua tahap (5)");
   expect(q("m-special-o1").textContent).toContain("Dikirim sebagian");
 });
+
+test("sisa ditutup: keterangan kurangnya tampil di daftar dan rincian, komputer dan HP", async () => {
+  const tutup = { ...OD, status: "shipped", shipping_progress: undefined, closed_short: { qty: 13.36, unit: "yard", reason: "Cukup 96" } };
+  const axios = require("../../../services/apiClient").default;
+  axios.get.mockResolvedValue({ data: { items: [tutup], by_status: {} } });
+  await pasang(<><SpecialOrders currentUser={{}} /><MobileSpecialOrders /><SpecialOrderShippingPanel order={tutup} currentUser={{}} /></>);
+  for (const id of ["special-order-closed-o1", "special-order-card-o1", "m-special-closed-o1", "od-shipping-closed"]) expect(q(id).textContent).toContain("Ditutup, kurang 13,36 yard");
+  expect(q("od-shipping-partial")).toBeNull();
+  axios.get.mockResolvedValue({ data: tutup });
+  act(() => root.unmount());
+  await pasang(<MobileSpecialOrderDetail id="o1" onBack={() => {}} />);
+  expect(q("od-shipping-closed").textContent).toContain("Ditutup, kurang 13,36 yard");
+});

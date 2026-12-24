@@ -936,23 +936,23 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
     from services import rnd_sample_service as smp
     from services import design_request_service as dreq
     from services import so_line_cancel_service as so_line
+    so = await db.sales_orders.find_one({"id": od["linked_sales_order_id"]}, {"_id": 0}) if od.get("linked_sales_order_id") else None
+    if so and so.get("status") in ("cancelled", "expired"):
+        so = None
+    # G1-H — data lama: pesanan khusus telanjur "Dikirim" saat kiriman pertama, padahal pesanan penjualannya baru sebagian.
+    telanjur = od.get("status") == "shipped" and (so or {}).get("status") == "partially_shipped"
     try:
-        item = p2.check_item_cancellable(od, item_id)
+        item = p2.check_item_cancellable({**od, "status": "ready"} if telanjur else od, item_id)
     except p2.ODConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except p2.ODError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     reason = payload.reason.strip()
-    so = None
-    if od.get("linked_sales_order_id"):
-        so = await db.sales_orders.find_one({"id": od["linked_sales_order_id"]}, {"_id": 0})
-        if so and so.get("status") in ("cancelled", "expired"):
-            so = None
-        if so:
-            try:
-                await so_line.check(so, item_id)
-            except so_line.SoLineError as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if so:
+        try:
+            await so_line.check(so, item_id)
+        except so_line.SoLineError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     need = next((r for r in (await ful.progress(od))["items"] if r["key"] == item_id), None)
     live = (need or {}).get("active_docs") or []
     # Dokumen yang sudah ada penerimaan/bahan terkirim TIDAK dibatalkan (barang sudah datang/berjalan):
@@ -1001,14 +1001,15 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
     note = f"Item {item.get('line_no')} ({item.get('description', '')}) dibatalkan — {reason}"
     res = await db.special_orders.update_one(
         {"id": order_id, "items": {"$elemMatch": {"id": item_id, "status": {"$ne": "cancelled"}}}},
-        {"$set": {**sets, "items.$[it].status": "cancelled", "items.$[it].cancelled_at": stamp,
-                  "items.$[it].cancelled_by": user.get("name", ""), "items.$[it].cancel_reason": reason,
+        {"$set": {**sets, "items.$.status": "cancelled", "items.$.cancelled_at": stamp,
+                  "items.$.cancelled_by": user.get("name", ""), "items.$.cancel_reason": reason,
                   "updated_at": stamp},
          "$push": {"status_history": {"status": fresh.get("status"), "timestamp": stamp,
-                                      "user": user.get("email", ""), "note": note}}},
-        array_filters=[{"it.id": item_id}])
+                                      "user": user.get("email", ""), "note": note}}})
     if res.matched_count == 0:
         raise HTTPException(status_code=409, detail="Item ini baru saja dibatalkan pengguna lain. Muat ulang.")
+    if so:   # G1-H — angka sisa kiriman ikut turun; bila yang tersisa sudah terkirim semua, statusnya ikut "Dikirim"/"Selesai"
+        await p2.on_delivered(so["id"])
     await audit(user.get("name", ""), "special_order_item_cancelled", "special_order", order_id,
                 {"item": item_id, "line_no": item.get("line_no"), "docs": docs, "left_docs": left_docs,
                  "samples": cancelled_samples, "design_request": cancelled_request,

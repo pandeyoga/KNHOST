@@ -792,10 +792,11 @@ async def mark_ready_if_all_received(od_id: str, actor: str = "Sistem (PO diteri
     od = await db.special_orders.find_one({"id": od_id}, {"_id": 0, "status": 1})
     if not od or od.get("status") != "in_production":
         return False
+    from services.special_order_tutup_sisa import MKO_SELESAI, PO_SELESAI
     open_po = await db.purchase_orders.count_documents(
-        {"special_order_id": od_id, "status": {"$nin": ["completed", "closed", "cancelled", "rejected"]}})
+        {"special_order_id": od_id, "status": {"$nin": list(PO_SELESAI)}})
     open_mko = await db.makloon_orders.count_documents(
-        {"special_order_id": od_id, "status": {"$nin": ["completed", "done", "received", "closed", "cancelled"]}})
+        {"special_order_id": od_id, "status": {"$nin": list(MKO_SELESAI)}})
     if open_po or open_mko:
         return False
     from services.special_order_service import transition_special_order_status

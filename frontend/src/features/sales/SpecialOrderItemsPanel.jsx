@@ -21,7 +21,9 @@ export default function SpecialOrderItemsPanel({ order, canEdit, onCreated, canC
   const activeCount = items.filter((it) => it.status !== "cancelled").length;
   // Sama dengan aturan server: OD belum batal/terkirim/selesai dan masih ada item aktif lain. Sesudah SO pun boleh
   // (keputusan owner) — syarat baris SO (belum terbit/dipick) diperiksa server dan alasannya tampil di modal.
-  const cancelOpen = canCancelItem && !ITEM_CANCEL_BLOCKED.includes(order.status) && activeCount > 1;
+  // G1-H — data lama: telanjur "Dikirim" saat kiriman pertama, padahal pesanan penjualannya baru terkirim sebagian.
+  const telanjur = order.status === "shipped" && order.chain?.so?.status === "partially_shipped";
+  const cancelOpen = canCancelItem && (telanjur || !ITEM_CANCEL_BLOCKED.includes(order.status)) && activeCount > 1;
   const [cancelDlg, setCancelDlg] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
 
