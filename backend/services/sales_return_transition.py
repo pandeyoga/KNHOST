@@ -19,10 +19,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, Optional, Union
 
-from pymongo import ReturnDocument
-
 from core_utils import now_iso
-from db import db
+from services import pintu_status
 from services import return_state as st
 from services import status_history as sh
 
@@ -44,6 +42,6 @@ async def transition(return_id: str, frm: Union[str, Iterable[str]], to: str, *,
                            "$push": {"status_history": history_entry(to, actor_name, note, action)}}
     if unset:
         upd["$unset"] = {k: "" for k in unset}
-    return await db.sales_returns.find_one_and_update(
-        {"id": return_id, "status": {"$in": froms}, **(extra_filter or {})}, upd,
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    return await pintu_status.ambil(
+        "sales_returns", {"id": return_id, "status": {"$in": froms}, **(extra_filter or {})}, upd,
+        aktor=actor_name, catatan=note, dari=frm if isinstance(frm, str) else None)

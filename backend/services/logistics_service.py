@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services import storage_service as storage
 from services import fleet_service as fleet
@@ -671,7 +672,7 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
         upd["fail_reason"] = ""
         note = note or "Dijadwalkan ulang setelah gagal kirim"
     # FIX-3b (STM-OUT-6) — CAS status asal: dua transisi bersamaan (diterima ↔ gagal) tidak saling menimpa.
-    res = await db[COLL].update_one({"id": delivery_id, "status": cur}, {
+    res = await pintu_status.tulis(COLL, {"id": delivery_id, "status": cur}, {
         "$set": upd, "$push": {"timeline": _event("status", actor_name, note, from_status=cur, to_status=to)}})
     if not res.modified_count:
         raise ValueError("Status pengiriman baru saja berubah oleh pengguna lain — muat ulang layar.")
@@ -719,7 +720,7 @@ async def pickup_handover(delivery_id: str, payload: Dict[str, Any], actor_name:
         raise ValueError("Nama pengambil wajib diisi.")
     pod = {"receiver_name": picker, "id_no": id_no, "received_at": now_iso(), "note": (payload.get("note") or "").strip(),
            "by": actor_name, "at": now_iso(), "verified_by_code": True}
-    res = await db[COLL].update_one({"id": delivery_id, "status": "prepared"}, {   # FIX-3b (STM-OUT-6) — CAS
+    res = await pintu_status.tulis(COLL, {"id": delivery_id, "status": "prepared"}, {   # FIX-3b (STM-OUT-6) — CAS
         "$set": {"status": "delivered", "delivered_at": now_iso(), "pod": pod, "updated_at": now_iso()},
         "$push": {"timeline": _event("status", actor_name,
                                      f"Diserahkan ke {picker}" + (f" (ID {id_no})" if id_no else "") + " — kode pickup tervalidasi",

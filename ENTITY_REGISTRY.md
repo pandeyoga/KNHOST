@@ -6553,6 +6553,27 @@ Penerima:    `order_briefs[]` di `md_samples`, `purchase_requisitions`, `purchas
 Foto:        GET `/api/rnd/samples|purchase-requisitions|purchase-orders|makloon-orders/{id}/order-references/{file_id}`.
 ```
 
+### doc_events — catatan kejadian dokumen  [G2-B, 24 Des 2026]
+
+```
+Collection:  doc_events (hanya-tambah; `_id` = `id` = turunan dokumen + versi + perpindahan, jadi permintaan terulang tidak ganda)
+Fields:      id, at, entity_id, warehouse_id, customer_id, doc_type, doc_id, doc_no, event (dibuat|status|ditugaskan|tenggat|…),
+             status_dari, status_ke, actor {id, name}, pic_id, due_at, note
+Kamus:       `backend/doc_status_registry.py` — SATU sumber jenis dokumen, status, label, selesai/belum, kolom pemegang, tenggat,
+             gudang. Layar: `frontend/src/utils/kamusStatus.json` (dibangkitkan `scripts/buat_kamus_status.py`) dan
+             `GET /api/enums` → `doc_status`. Kode di luar kamus tetap terbaca.
+Pemegang:    `doc_status_registry.pemegang(jenis, dok)` → {pemilik: orang|gudang, pic_id, warehouse_id, due_at}. Kolom `pic_id`
+             pada dokumen (bila diisi) menang atas kolom lamanya (sales_id, assigned_to, …). Tugas gudang dimiliki gudangnya.
+Penulis:     `services/doc_events.catat_kejadian(...)` — tidak pernah menggagalkan aksi utama. Dipanggil `services/pintu_status.py`
+             (`tulis` | `ambil` | `tulis_banyak`, pintu menulis status dokumen) dan jaring `sesudah_audit` (dokumen baru +
+             penulis status yang belum lewat pintu). Penjaga INV-STATUS-01.
+Pembaca:     `doc_events.linimasa(jenis, dok)` · `GET /api/documents/kejadian/{doc_type}/{doc_id}` (jendela Jejak Dokumen).
+             Dokumen lama: riwayat dari `status_history` miliknya; tidak dimigrasi.
+Kesehatan:   `doc_events.kesehatan()` di `GET /api/config/health` → `kejadian` {gagal, tertunda, contoh, …}.
+Notifikasi:  `notifications.doc_type`, `notifications.doc_id` = dokumen yang dibicarakan (notifikasi lama: diturunkan saat dibaca).
+             Giliran kerja selesai pada `resolved_at`, bukan `read`.
+```
+
 ### Permintaan perubahan pesanan — G6-B (24 Des 2026)
 
 ```

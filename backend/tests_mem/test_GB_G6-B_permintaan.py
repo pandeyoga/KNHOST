@@ -532,6 +532,19 @@ async def test_G6B_bukti_diunggah(klien, db, dunia, kain):
     assert r.status_code == 409, r.text
 
 
+async def test_G6B_perpindahan_status_tercatat(klien, db, dunia, kain):
+    """Putusan, penerapan, dan nota otomatis meninggalkan kejadian di riwayat status dokumen (pintu G2-B)."""
+    so = await pesan(klien, db, dunia, kain, faktur=True)
+    amd = (await ajukan(klien, dunia["h_sales"], so["id"], JENIS["jumlah_naik"](kain))).json()
+    assert (await putus(klien, dunia["h_man"], amd["id"])).status_code == 200
+    nota = await db.credit_notes.find_one({"order_id": so["id"]})
+
+    async def jejak(doc_id):
+        return [(e["status_dari"], e["status_ke"]) async for e in db.doc_events.find({"doc_id": doc_id, "event": "status"})]
+    assert {("pending_approval", "approved"), ("approved", "applied")} <= set(await jejak(amd["id"]))
+    assert ("issued", "posted") in await jejak(nota["id"])
+
+
 async def test_G6B_pintu_lama_ikut_aturan_baru(klien, db, dunia, kain):
     """Layar lama memanggil `/override`: perubahan bernilai kini jadi permintaan menunggu, bukan langsung berlaku."""
     so = await pesan(klien, db, dunia, kain)

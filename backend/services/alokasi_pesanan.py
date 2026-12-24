@@ -26,10 +26,10 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 
 from core_utils import new_id, now_iso
 from db import db
+from services import pintu_status
 from services import roll_service
 from services.kota import sama_kota
 
@@ -344,8 +344,7 @@ async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Option
     ditulis). Baris kekurangan yang dihapus, terisi, ditutup, atau mengecil melepas roll tahanannya di sini, supaya tidak
     ada jalan yang lupa (dulu Ubah Pesanan dan Ganti Roll meninggalkan roll tertahan)."""
     from services.so_approvals import DEAD_TRANSITIONS
-    order = await db.sales_orders.find_one_and_update(saring, ubah, projection={"_id": 0},
-                                                      return_document=ReturnDocument.AFTER)
+    order = await pintu_status.ambil("sales_orders", saring, ubah)
     isi = ubah.get("$set") or {}
     if order and ("backorders" in isi or isi.get("status") in DEAD_TRANSITIONS):
         await rapikan_tahanan(order)

@@ -1,0 +1,219 @@
+"""Satu kamus jenis dokumen dan statusnya (G2-B).
+
+KENAPA. Nama status dulu ditulis di banyak tempat (layar, cetakan, tiap modul), sehingga status yang sama tampil berbeda
+antar layar. Kamus ini satu-satunya sumber: server membacanya langsung, layar membaca salinannya
+`frontend/src/utils/kamusStatus.json` (dibangkitkan `scripts/buat_kamus_status.py`, kesesuaiannya dijaga INV-STATUS-01).
+
+ISI per jenis (kunci = `doc_type` yang sama dengan `services/doc_refs_service.DOC_TYPES`):
+* `koleksi` + `saring` — tempat dokumennya; `field` = nama kolom statusnya (prospek memakai `stage`);
+* `status` — kode → (label, selesai). `selesai` = tidak ada lagi yang harus dikerjakan pada dokumen itu;
+* `nomor`, `pic`, `tenggat`, `gudang` — kolom yang SUDAH ADA di dokumen (yang pertama berisi dipakai), tanpa menyalin nilai;
+* `pemilik` — "orang" atau "gudang". Tugas gudang dimiliki gudangnya, bukan orang (siapa pun di gudang itu boleh mengerjakan);
+* `ranah` — nama kelompok label di layar (`statusVocab.js`).
+
+Kode yang tidak ada di kamus tetap boleh tersimpan dan terbaca (dokumen lama): `label()` merapikan kodenya.
+Modul ini murni data: tidak mengimpor basis data atau layanan lain.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+ORANG, GUDANG = "orang", "gudang"
+
+
+def _S(berjalan: Dict[str, str], selesai: Dict[str, str]) -> Dict[str, Tuple[str, bool]]:
+    return {**{k: (v, False) for k, v in berjalan.items()}, **{k: (v, True) for k, v in selesai.items()}}
+
+
+def _J(label: str, koleksi: str, ranah: str, status: Dict[str, Tuple[str, bool]], *, nomor: Iterable[str] = ("number",),
+       field: str = "status", pic: Iterable[str] = (), tenggat: Iterable[str] = (), gudang: Iterable[str] = (),
+       pemilik: str = ORANG, saring: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    return {"label": label, "koleksi": koleksi, "ranah": ranah, "status": status, "nomor": tuple(nomor), "field": field,
+            "pic": ("pic_id", *pic), "tenggat": tuple(tenggat), "gudang": tuple(gudang), "pemilik": pemilik,
+            "saring": dict(saring or {})}
+
+
+_BATAL = {"rejected": "Ditolak", "cancelled": "Dibatalkan"}
+
+JENIS: Dict[str, Dict[str, Any]] = {
+    "sales_order": _J("Pesanan", "sales_orders", "sales_order", _S(
+        {"draft": "Draf", "reserved": "Dipesan", "waiting_approval": "Menunggu persetujuan", "approved": "Disetujui",
+         "waiting_stock": "Menunggu stok", "confirmed": "Terkonfirmasi", "partially_picked": "Sebagian diambil",
+         "picked": "Sudah diambil", "partially_shipped": "Sebagian dikirim", "shipped": "Dikirim"},
+        {"done": "Selesai", "delivered": "Selesai", "expired": "Kedaluwarsa", **_BATAL}),
+        pic=("sales_id",), tenggat=("delivery_date", "pickup_date"), gudang=("fulfillment_site_id",)),
+    "special_order": _J("Pesanan khusus", "special_orders", "special_order", _S(
+        {"draft": "Draf", "pending_approval": "Menunggu persetujuan", "confirmed": "Terkonfirmasi",
+         "in_production": "Dalam produksi", "ready": "Siap", "shipped": "Dikirim"},
+        {"done": "Selesai", **_BATAL}), pic=("sales_id", "created_by_id"), tenggat=("expected_delivery",)),
+    "design_request": _J("Permintaan desain", "design_requests", "design_request", _S(
+        {"draft": "Draf", "submitted": "Menunggu penugasan", "assigned": "Ditugaskan", "in_progress": "Dikerjakan",
+         "delivered": "Menunggu keputusan", "revision": "Minta revisi"},
+        {"approved": "Disetujui (ACC)", "cancelled": "Dibatalkan"}), pic=("assigned_to",), tenggat=("due_date",)),
+    # Labdip dan sample satu koleksi; jenisnya di `sample_types` dokumennya.
+    "md_sample": _J("Labdip / sample", "md_samples", "md_sample", _S(
+        {"draft": "Draf", "sent": "Terkirim ke supplier", "in_progress": "Dikerjakan", "assessed": "Ada yang ACC",
+         "pending_pic": "Gagal, menunggu PIC"},
+        {"decided": "Pemenang dipilih", "cancelled": "Dibatalkan"}), pic=("created_by_id",), tenggat=("target_date",)),
+    "purchase_requisition": _J("Permintaan beli", "purchase_requisitions", "purchase_requisition", _S(
+        {"draft": "Draf", "pending_approval": "Menunggu persetujuan", "approved": "Disetujui"},
+        {"converted": "Jadi PO", **_BATAL}), pic=("created_by_id",), tenggat=("needed_by_date",), gudang=("warehouse_id",)),
+    "purchase_order": _J("Pesanan pembelian (PO)", "purchase_orders", "purchase_order", _S(
+        {"draft": "Draf", "waiting_approval": "Menunggu persetujuan", "pending": "Menunggu barang",
+         "receiving": "Sedang diterima", "partial": "Diterima sebagian", "active": "Aktif (kontrak)"},
+        {"completed": "Selesai", "closed_short": "Ditutup kurang", "closed": "Ditutup", **_BATAL}),
+        nomor=("po_number", "number"), pic=("created_by_id",), tenggat=("expected_delivery_date",), gudang=("warehouse_id",)),
+    "goods_receipt": _J("Kedatangan barang", "goods_receipts", "grn", _S(
+        {"draft": "Draf", "reading": "Membaca SJ", "review": "Tinjau SJ", "counting": "Hitung fisik",
+         "reconcile": "Rekonsiliasi", "closing": "Memposting"},
+        {"closed": "Ditutup", **_BATAL}), gudang=("warehouse_id",), pemilik=GUDANG),
+    "makloon_order": _J("SPK makloon", "makloon_orders", "makloon_order", _S(
+        {"draft": "Draf", "in_process": "Diproses", "partially_received": "Diterima sebagian"},
+        {"completed": "Selesai", "cancelled": "Dibatalkan"}), nomor=("mko_number", "number"), pic=("created_by_id",),
+        tenggat=("due_date", "expected_date"), gudang=("target_warehouse_id",)),
+    "grn": _J("Tugas terima barang", "wms_tasks", "task_in", _S(
+        {"waiting_goods": "Menunggu barang", "receiving": "Sedang diterima", "qc_check": "Cek QC",
+         "put_away": "Penempatan rak", "escalated": "Dieskalasi", "qc_pending": "Menunggu QC"},
+        {"completed": "Selesai", "qc_rejected": "Ditolak QC", "cancelled": "Dibatalkan", "closed": "Ditutup"}),
+        nomor=("po_number", "id"), tenggat=("due_date",), gudang=("warehouse_id",), pemilik=GUDANG,
+        saring={"flow_type": "inbound"}),
+    "picking_task": _J("Tugas ambil barang", "wms_tasks", "task_out", _S(
+        {"scheduled": "Terjadwal", "created": "Siap diambil", "picking": "Pengambilan", "packing": "Pengemasan",
+         "staging": "Siap muat", "partially_shipped": "Terkirim sebagian", "escalated": "Dieskalasi"},
+        {"dispatched": "Terkirim", "completed": "Selesai", "cancelled": "Dibatalkan"}),
+        nomor=("order_number", "id"), tenggat=("due_date",), gudang=("warehouse_id",), pemilik=GUDANG,
+        saring={"flow_type": "outbound"}),
+    "shipment": _J("Surat jalan", "shipments", "shipment", _S(
+        {}, {"dispatched": "Dikirim", "void": "Dianulir", "cancelled": "Dibatalkan"}),
+        nomor=("shipment_no",), gudang=("warehouse_id",), pemilik=GUDANG),
+    "logistics_delivery": _J("Kiriman", "logistics_deliveries", "delivery", _S(
+        {"prepared": "Disiapkan", "loaded": "Dimuat", "in_transit": "Dalam perjalanan", "delivered": "Terkirim",
+         "failed": "Gagal kirim"},
+        {"completed": "Selesai"}), pic=("driver_user_id",), tenggat=("eta", "pickup_date")),
+    "tax_invoice": _J("Faktur pajak", "tax_invoices", "tax_invoice", _S(
+        {"draf": "Draf"},
+        {"normal": "Normal", "pengganti": "Pengganti", "diganti": "Diganti", "batal": "Batal"})),
+    "input_tax_invoice": _J("Faktur pajak masukan", "tax_invoices_in", "input_tax", _S(
+        {}, {"recorded": "Tercatat", "cancelled": "Batal"})),
+    "ar_receipt": _J("Kwitansi", "ar_receipts", "ar_receipt", _S(
+        {}, {"posted": "Terposting", "void": "Dianulir"}), pic=("created_by_id",)),
+    "sales_return": _J("Retur jual", "sales_returns", "sales_return", _S(
+        {"draft": "Draf", "pending_approval": "Menunggu persetujuan", "approved": "Disetujui", "inspecting": "Inspeksi",
+         "inspected": "Siap diselesaikan"},
+        {"refund_settled": "Selesai", "credit_settled": "Selesai", "nego_settled": "Selesai", "settled": "Selesai",
+         **_BATAL}), pic=("created_by_id",)),
+    "purchase_return": _J("Retur beli", "purchase_returns", "purchase_return", _S(
+        {"draft": "Draf", "pending_approval": "Menunggu persetujuan"},
+        {"approved": "Disetujui", **_BATAL}), pic=("created_by_id",), gudang=("warehouse_id",)),
+    "doc_amendment": _J("Koreksi dokumen", "doc_amendments", "doc_amendment", _S(
+        {"pending_approval": "Menunggu persetujuan", "approved": "Disetujui"},
+        {"applied": "Diterapkan", "auto_applied": "Diterapkan otomatis", "rejected": "Ditolak"}),
+        pic=("proposed_by_id",)),
+    "credit_note": _J("Nota kredit", "credit_notes", "credit_note", _S(
+        {"pending_finance": "Menunggu Finance", "issued": "Terbit"}, {"posted": "Selesai", "void": "Batal"})),
+    "cycle_count": _J("Opname", "cycle_count_sessions", "cycle_count", _S(
+        {"open": "Terbuka", "submitted": "Diajukan",
+         "draft": "Draf", "running": "Berjalan", "pending_approval": "Menunggu persetujuan"},   # sesi pendaftaran awal
+        {"approved": "Disetujui", "approved_with_exceptions": "Disetujui, ada pengecualian", "rejected": "Ditolak",
+         "completed": "Selesai"}),
+        nomor=("number", "name"), gudang=("warehouse_id",), pemilik=GUDANG),
+    "inspection": _J("Inspeksi & QC", "inspections", "inspection", _S(
+        {"draft": "Draf (belum ditugaskan)", "assigned": "Ditugaskan", "in_progress": "Sedang diperiksa"},
+        {"done": "Selesai (sudah diputuskan)", "closed": "Ditutup"}), pic=("assigned_to",), tenggat=("due_date",),
+        gudang=("warehouse_id",)),
+    "visit_plan": _J("Rencana kunjungan", "visit_plans", "visit_plan", _S(
+        {"rencana": "Direncanakan"}, {"selesai": "Selesai", "batal": "Batal"}), nomor=("customer_name", "id"),
+        pic=("sales_id",), tenggat=("date",)),
+    "visit": _J("Kunjungan", "hr_visits", "visit", _S(
+        {"ongoing": "Sedang berlangsung"}, {"done": "Selesai"}), nomor=("customer_name", "id"), pic=("user_id", "sales_id"),
+        tenggat=("date",)),
+    "lead": _J("Prospek", "crm_leads", "lead", _S(
+        {"new": "Baru", "qualified": "Kualifikasi", "proposal": "Penawaran"},
+        {"won": "Menang", "lost": "Kalah"}), nomor=("name", "id"), field="stage", pic=("owner_id",)),
+}
+
+#: Koleksi → jenis-jenisnya. Tugas gudang satu koleksi berisi dua jenis, dibedakan `saring`.
+KOLEKSI: Dict[str, List[str]] = {}
+for _k, _m in JENIS.items():
+    KOLEKSI.setdefault(_m["koleksi"], []).append(_k)
+
+#: Nama kejadian baku. Kejadian lain boleh dicatat; layar menampilkan teksnya apa adanya.
+KEJADIAN: Dict[str, str] = {
+    "dibuat": "Dibuat", "status": "Status berubah", "ditugaskan": "Ditugaskan", "tenggat": "Tenggat diubah",
+    "dihapus": "Dihapus",
+}
+
+
+def jenis_dari(koleksi: str, doc: Optional[Dict[str, Any]] = None) -> str:
+    """Jenis dokumen dari koleksi (dan isinya bila satu koleksi memuat beberapa jenis); "" = tidak dicatat."""
+    calon = KOLEKSI.get(koleksi) or []
+    for k in calon:
+        syarat = JENIS[k]["saring"]
+        if all((doc or {}).get(f) == v for f, v in syarat.items()):
+            return k
+    return ""
+
+
+def _rapikan(kode: str) -> str:
+    t = str(kode or "").replace("_", " ").strip()
+    return t[:1].upper() + t[1:]
+
+
+def label(jenis: str, status: Any) -> str:
+    """Label status; kode di luar kamus (dokumen lama) dirapikan, tidak pernah mentah."""
+    if status in (None, ""):
+        return ""
+    m = JENIS.get(jenis) or {}
+    return (m.get("status") or {}).get(str(status), (_rapikan(status), False))[0]
+
+
+def selesai(jenis: str, status: Any) -> bool:
+    """True bila pada status ini tidak ada lagi yang harus dikerjakan pada dokumennya."""
+    return ((JENIS.get(jenis) or {}).get("status") or {}).get(str(status or ""), ("", False))[1]
+
+
+def _isi(doc: Dict[str, Any], kolom: Iterable[str]) -> str:
+    for k in kolom:
+        v = doc.get(k)
+        if v not in (None, "") and not isinstance(v, (dict, list)):
+            return str(v)
+    return ""
+
+
+def kolom(jenis: str) -> List[str]:
+    """Kolom dokumen yang dibaca pencatat kejadian (untuk proyeksi kecil)."""
+    m = JENIS.get(jenis) or {}
+    return sorted({"id", "entity_id", "customer_id", "updated_at", "version", m.get("field", "status"),
+                   *m.get("nomor", ()), *m.get("pic", ()), *m.get("tenggat", ()), *m.get("gudang", ()),
+                   *m.get("saring", {})})
+
+
+def kolom_koleksi(koleksi: str) -> List[str]:
+    return sorted({k for j in KOLEKSI.get(koleksi, []) for k in kolom(j)})
+
+
+def pemegang(jenis: str, doc: Dict[str, Any]) -> Dict[str, str]:
+    """Siapa yang memegang dokumen dan tenggatnya: {pemilik, pic_id, warehouse_id, due_at}. Tugas gudang → gudangnya;
+    `pic_id` di sana hanya terisi bila tugas itu sengaja diserahkan ke satu orang."""
+    m = JENIS.get(jenis) or {}
+    return {"pemilik": m.get("pemilik", ORANG), "pic_id": _isi(doc, m.get("pic", ("pic_id",))),
+            "warehouse_id": _isi(doc, m.get("gudang", ())), "due_at": _isi(doc, m.get("tenggat", ()))}
+
+
+def nomor(jenis: str, doc: Dict[str, Any]) -> str:
+    return _isi(doc, (JENIS.get(jenis) or {}).get("nomor", ("number",))) or str(doc.get("id") or "")
+
+
+def snapshot() -> Dict[str, Any]:
+    """Bentuk yang dikirim ke layar (`GET /api/enums` → `doc_status`)."""
+    return {k: {"label": m["label"], "ranah": m["ranah"], "pemilik": m["pemilik"],
+                "status": [{"value": s, "label": t, "selesai": b} for s, (t, b) in m["status"].items()]}
+            for k, m in JENIS.items()}
+
+
+def kamus_layar() -> Dict[str, Any]:
+    """Isi `frontend/src/utils/kamusStatus.json`: label per ranah + jenis dokumen → ranahnya."""
+    return {"_catatan": "Dibangkitkan dari backend/doc_status_registry.py. Jangan disunting; jalankan "
+                        "`python scripts/buat_kamus_status.py`.",
+            "jenis": {k: {"label": m["label"], "ranah": m["ranah"]} for k, m in JENIS.items()},
+            "ranah": {m["ranah"]: {s: t for s, (t, _b) in m["status"].items()} for m in JENIS.values()}}

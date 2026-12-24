@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from db import db
+from services import pintu_status
 from dependencies import has_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, rupiah, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
@@ -522,7 +523,7 @@ async def submit_special_order(order_id: str, request: Request) -> Dict[str, Any
     if od.get("status") != "draft":
         raise HTTPException(status_code=400, detail="Hanya OD draft yang bisa diajukan.")
     chain, _cfg = await amx.special_order_chain(od, od.get("entity_id", ""))
-    await db.special_orders.update_one({"id": order_id}, {
+    await pintu_status.tulis("special_orders", {"id": order_id}, {
         "$set": {"status": "pending_approval", "approval_requested_at": now_iso(), "approval_chain": chain,
                  "approval_level_current": (chain[0]["level"] if chain else 0),
                  "required_approval_role": ((chain[0].get("roles") or ["manager"])[0] if chain else ""),
@@ -1530,8 +1531,8 @@ async def delete_special_order(
             detail="Hanya special order dengan status draft yang dapat dihapus"
         )
     
-    result = await db.special_orders.find_one_and_update(
-        {"id": order_id},
+    result = await pintu_status.ambil(
+        "special_orders", {"id": order_id},
         {
             "$set": {
                 "status": "cancelled",
@@ -1539,8 +1540,7 @@ async def delete_special_order(
                 "cancelled_by": user["email"],
                 "updated_at": now_iso()
             }
-        },
-        return_document=True
+        }
     )
     
     result.pop("_id", None)

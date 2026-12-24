@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry, rupiah
 from db import db
 from services import config_service
+from services import pintu_status
 from services.config_resolver import resolve
 from services.tax_config_service import potret_dokumen
 
@@ -813,10 +814,10 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
 
     now = now_iso()
     if action == "reject":
-        res = await db[AMD_COLL].update_one({"id": amd_id, "status": "pending_approval"}, {"$set": {
+        res = await pintu_status.tulis(AMD_COLL, {"id": amd_id, "status": "pending_approval"}, {"$set": {
             "status": "rejected", "decided_by": actor.get("name", ""),
             "decided_by_id": actor.get("id", ""), "decided_at": now,
-            "decision_note": note, "updated_at": now, "kontrol_dua_orang": kontrol}})
+            "decision_note": note, "updated_at": now, "kontrol_dua_orang": kontrol}}, aktor=actor)
         if not res.modified_count:
             raise AmendmentError(f"Amandemen {amd['number']} sudah diputus pihak lain.")
         await _close_approval_notice(amd_id, "ditolak", actor)
@@ -842,10 +843,10 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
         from services import credit_note_service as cns
         await cns.assert_cap(await _load_order(amd["doc_id"]), abs(float(amd["impact"]["delta"] or 0)))
 
-    res = await db[AMD_COLL].update_one({"id": amd_id, "status": "pending_approval"}, {"$set": {
+    res = await pintu_status.tulis(AMD_COLL, {"id": amd_id, "status": "pending_approval"}, {"$set": {
         "status": "approved", "decided_by": actor.get("name", ""),
         "decided_by_id": actor.get("id", ""), "decided_at": now,
-        "decision_note": note, "updated_at": now, "kontrol_dua_orang": kontrol}})
+        "decision_note": note, "updated_at": now, "kontrol_dua_orang": kontrol}}, aktor=actor)
     if not res.modified_count:   # KN-E04(c) — klik ganda / dua penyetuju
         raise AmendmentError(f"Amandemen {amd['number']} sudah diputus pihak lain.")
     amd = safe_doc(await db[AMD_COLL].find_one({"id": amd_id}, {"_id": 0}))
@@ -856,9 +857,9 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
         # PK-32 — kalah balapan batas nota: usulan kembali menunggu putusan. G6-B — permintaan perubahan yang tidak jadi
         # tersimpan (barang keburu disiapkan, pesanan sudah berubah, nota gagal) juga: tidak ada yang berlaku.
         if isinstance(exc, CreditNoteError) or amd.get("jenis") == JENIS_PERUBAHAN:
-            await db[AMD_COLL].update_one({"id": amd_id, "status": "approved"}, {"$set": {
+            await pintu_status.tulis(AMD_COLL, {"id": amd_id, "status": "approved"}, {"$set": {
                 "status": "pending_approval", "decided_by": "", "decided_by_id": "", "decided_at": "",
-                "decision_note": "", "updated_at": now_iso()}})
+                "decision_note": "", "updated_at": now_iso()}}, aktor=actor)
         raise
     await _close_approval_notice(amd_id, "disetujui", actor)
     return safe_doc(await db[AMD_COLL].find_one({"id": amd["id"]}, {"_id": 0}))
@@ -953,7 +954,7 @@ async def _tandai_berlaku(amd: Dict[str, Any], refs: List[Dict[str, Any]], auto:
     # Dulu `"refs": salinan.refs + refs` dengan `$set` menimpa tautan balik itu (amandemen auto lahir dengan refs kosong
     # → kehilangan `amends`; nota → amandemen satu arah) dan menambah baris tak baku (`issued`→`debit_note`,
     # `applied_to`) — INV-REF-02 / INV-AMD-01. Hasil penerapan tetap di `result_refs`.
-    await db[AMD_COLL].update_one({"id": amd["id"]}, {"$set": {
+    await pintu_status.tulis(AMD_COLL, {"id": amd["id"]}, {"$set": {
         "status": "auto_applied" if auto else "applied",
         "applied_at": now, "result_refs": refs, "updated_at": now, **(tambahan or {}),
     }})
