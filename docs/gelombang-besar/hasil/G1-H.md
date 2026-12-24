@@ -34,10 +34,14 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1, 2, dan 3. Status: menungg
 | Sisa ditutup, 88,64 dari 100 yard | cetakan Rp2.500.000 | Rp2.459.760 di semua tempat, sama dengan tagihannya |
 | Makloon dialihkan ke beli Rp65.000/yard | biaya lama, tidak bisa membuat PR | biaya Rp65.000 di harga, SKU, dan pesanan penjualan; laba nyata −Rp4.900.000 |
 
-Server nyata putaran 4 (SORD-261224-0010): PR kedua sesudah terbeli penuh → ditahan; beralasan → panel "lebih 60 yard". "Buat PR" dan 3 PR manual (juga
-Realisasi) ditekan bersamaan, 7 putaran → tepat satu berhasil, lebih 0. Dua PR lama dijadikan PO bersamaan → satu PO. PR/PO campur dibatalkan, diganti
-jalurnya, atau direalisasikan → barang lain (Batik Mega 20, 10, 7, dan 5 yard) tetap hidup. 60 yard ditolak QC → PO pengganti lahir. PR 60 + 40 → PO 60 + 40.
-@@UJI@@
+Server nyata putaran 4 (SORD-261224-0010): PR kedua sesudah terbeli penuh → ditahan; beralasan → panel "lebih 60 yard". "Buat PR", PR manual, dan Realisasi
+ditekan bersamaan oleh empat orang, 7 putaran → tepat satu berhasil, lebih 0. Dua PR lama dijadikan PO bersamaan → satu PO. PR/PO campur dibatalkan,
+diganti jalurnya, atau direalisasikan → barang lain (20, 10, 7, dan 5 yard) tetap hidup. 60 yard ditolak QC → PO pengganti lahir. PR 60 + PR 40 digabung satu
+PO → tercatat 100 (dulu hanya jumlah PR pertama). Rantai makloon 100 yard dari sample sampai "Siap" diulang: utuh, jurnal seimbang.
+Uji: 22 uji baru dijalankan tanpa perbaikannya → 21 merah. Sesudahnya lulus, sedikit berkas sekali jalan: seluruh `test_GB_{G1H,G6-A}_*`, G7-T (titik mati,
+posting terhenti), G7-L2, G1-A, G5-B, G5-C, G8-B, rute makloon, PR; termasuk server mati di tiap tulisan saat PR dipisah. Uji layar 141 lulus, 9 penjaga lulus.
+Layar dilihat di 1366 dan 390 px (jadikan PO, gabung, rincian PR, panel): tidak melebar, tombol HP ≥ 44 px. Pembantu uji G7-T kini juga menuakan kunci
+barang pesanan khusus. Belum: `tests_mem` penuh, jest penuh, gate (integrator).
 
 ## Dampak ke fitur lain
 - Nilai PR jalur makloon = bahan + jasa: bisa melewati batas persetujuan. Data lama tidak diubah; nilai berlaku dihitung saat dibaca.
@@ -50,9 +54,7 @@ jalurnya, atau direalisasikan → barang lain (Batik Mega 20, 10, 7, dan 5 yard)
 3. Membeli lebih boleh dengan alasan, tanpa izin tambahan. PR hasil pemisahan tetap atas nama pembuat asalnya (kendali dua orang tidak berubah).
 
 ## Belum / temuan di luar unit
-- Barang yang sudah diambil gudang tetapi belum dikirim tidak punya cara "kembalikan"; batal barang belum melepas cadangan potong pada roll; order
-  makloon dengan klaim kekurangan yang belum diputus menahan tutup sisa.
+- Barang diambil belum dikirim tidak bisa "dikembalikan"; batal barang belum melepas cadangan potong roll; MKO berklaim terbuka menahan tutup sisa.
 - PO yang diketik langsung tanpa PR belum tertaut; PO yang dinaikkan di atas PR-nya, dan RFQ untuk PR lama tanpa alasan, belum ditahan (panel memperingatkan
   bila PR-nya berlebih). PR manual jalur makloon ikut dihitung, tetapi ordernya belum tertaut. "Laba nyata" belum memperhitungkan retur.
-- Belum punya pelanjut bila server mati di tengah: `rfq_service.award_rfq`, "Siap" sesudah terima makloon tanpa QC, dan penyamaan PR dengan PO-nya
-  (`pr_sourcing_service`, dikerjakan G6-A).
+- Belum punya pelanjut bila server mati: `rfq_service.award_rfq`, "Siap" sesudah terima makloon tanpa QC, penyamaan PR dengan PO (fungsinya milik G6-A).
