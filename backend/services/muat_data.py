@@ -51,7 +51,7 @@ async def jumlah_per_akun_bulan(saring: Dict[str, Any]) -> Dict[str, Dict[str, D
     out: Dict[str, Dict[str, Dict[str, float]]] = {}
     async for r in db.journal_entries.aggregate([
             {"$match": saring},
-            {"$project": {"_id": 0, "b": {"$substrCP": ["$date", 0, 7]}, "lines.account_code": 1, "lines.debit": 1, "lines.credit": 1}},
+            {"$project": {"_id": 0, "b": {"$substr": ["$date", 0, 7]}, "lines.account_code": 1, "lines.debit": 1, "lines.credit": 1}},
             {"$unwind": "$lines"},
             {"$group": {"_id": {"b": "$b", "a": "$lines.account_code"}, "debit": {"$sum": "$lines.debit"},
                         "credit": {"$sum": "$lines.credit"}}}], allowDiskUse=True):
