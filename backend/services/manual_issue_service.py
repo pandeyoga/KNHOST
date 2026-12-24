@@ -271,6 +271,8 @@ async def tampil(doc: Dict[str, Any]) -> Dict[str, Any]:
                                              entity_id=doc.get("entity_id") or "", issue_id=doc.get("id") or "")
         baris.append({**ln, **info.get(ln.get("roll_id"), {}), "tersedia": not alasan, "alasan_tidak_tersedia": alasan})
     out["lines"] = baris
+    out["peringatan_lot"] = ((await aturan_lot(doc.get("entity_id") or "", doc.get("customer_id") or "", ids))["pesan"]
+                             if doc.get("status") == "draft" else "")
     return out
 
 
@@ -379,6 +381,38 @@ def _isi_tersimpan(doc: Dict[str, Any], akhir: str) -> Dict[str, Any]:
             "line_count": len(lines)}
 
 
+async def aturan_lot(entity_id: str, customer_id: str, roll_ids: List[str]) -> Dict[str, Any]:
+    """G1-D — aturan lot toko (`customers.lot_policy`) untuk barang keluar ke pelanggan: satu dokumen = satu kiriman. Barang
+    yang sama dari lebih dari satu lot → {"pesan", "tolak"}: toko wajib satu lot = ditolak, toko yang mengutamakan satu lot
+    = diperingatkan. Tanpa pelanggan, atau toko boleh campur → pesan kosong."""
+    from services.config_service import get_allocation_policy
+    from services.field_visibility import pelaku_boleh_lihat
+    from services.roll_service import kelompok_lot, wajib_satu_lot
+    kosong = {"pesan": "", "tolak": False}
+    toko = await db.customers.find_one({"id": customer_id}, {"_id": 0}) if customer_id and len(roll_ids) > 1 else None
+    if not toko:
+        return kosong
+    aturan = await get_allocation_policy(entity_id, toko)
+    wajib = wajib_satu_lot(aturan)
+    if not wajib and aturan.get("lot_mode") != "prefer_single":
+        return kosong
+    per: Dict[str, List[str]] = {}
+    async for r in db.inventory_rolls.find({"id": {"$in": roll_ids}}, {"_id": 0, "product_id": 1, "lot": 1, "dye_lot": 1}):
+        per.setdefault(r.get("product_id") or "", []).append(kelompok_lot(r, aturan))
+    campur = {pid: list(dict.fromkeys(x)) for pid, x in per.items() if len(set(x)) > 1}
+    if not campur:
+        return kosong
+    nama = {p["id"]: p.get("name") or p["id"] async for p in db.products.find({"id": {"$in": list(campur)}}, {"_id": 0, "id": 1, "name": 1})}
+    sebut = await pelaku_boleh_lihat("lot")
+    barang = "; ".join(f"{nama.get(pid, pid)}{' (' + ', '.join(lots) + ')' if sebut else ''}"
+                       for pid, lots in campur.items())
+    if wajib:
+        return {"tolak": True, "pesan": f"{toko.get('name') or 'Toko ini'} wajib satu lot per kiriman, sedangkan barang ini "
+                                        f"diambil dari lot berbeda: {barang}. Buat dokumen terpisah untuk tiap lot."}
+    return {"tolak": False, "pesan": f"{toko.get('name') or 'Toko ini'} mengutamakan satu lot, sedangkan barang ini diambil dari "
+                                     f"lot berbeda: {barang}. Pastikan toko sudah tahu."}
+
+
 async def _rencana(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """PERIKSA posting tanpa tulisan apa pun (sebelum dan sesudah klaim).
 
@@ -411,6 +445,9 @@ async def _rencana(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]
                                                  issue_id=doc["id"])
             if alasan:
                 raise _galat(409, "ROLL_TIDAK_TERSEDIA", f"Roll {(r or {}).get('roll_no') or ln['roll_id']}: {alasan}")
+        lot = await aturan_lot(eid, isi["customer_id"], list(rolls))
+        if lot["tolak"]:
+            raise _galat(409, "LOT_CAMPUR", lot["pesan"])
         await registration_freeze.assert_rolls_movable(list(rolls.values()), "mengeluarkan Barang Keluar Manual")
     await periksa_periode_dokumen_409(eid, isi["date"], jenis=JENIS)
     return isi
