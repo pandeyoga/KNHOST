@@ -16,6 +16,7 @@ from pagination import is_paged, get_page_params, build_search, merge_query, fet
 from schemas import VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision
 from services.config_service import compute_order_pricing, get_effective_settings
 from services import gl_service
+from services import pintu_status
 from services import vendor_kind as vk
 from services.vendor_bill_service import (
     evaluate_match, bill_financials, next_bill_number, sync_po_billing,
@@ -617,26 +618,25 @@ async def _do_submit(bill_id: str, actor: Dict[str, Any], locked: bool = False) 
                                billed_so_far, tol["qty"], tol["price"], value_tol=tol["value"],
                                returned_unbilled=await returned_unbilled_map(bill["po_id"]))   # PK-28
         needs_approval = match["match_status"] == "warning"
-        await db.vendor_bills.update_one({"id": bill_id}, {"$set": {
+        await pintu_status.tulis("vendor_bills", {"id": bill_id}, {"$set": {
             "items": match["items"], "match_status": match["match_status"],
             "match_exceptions": match["exceptions"], "within_tolerance": match["within_tolerance"],
             "approval_required": needs_approval,
             "required_approval_role": "manager" if needs_approval else "",
-            "updated_at": now_iso()}})
+            "updated_at": now_iso()}}, hanya_dari="draft")   # G2-C — draf yang baru dibatalkan tidak hidup lagi
         bill["match_status"] = match["match_status"]
         bill["approval_required"] = needs_approval
     if bill.get("match_status") == "blocked":
         raise HTTPException(status_code=400, detail=_lebih_tagih_msg(match if po else {}, draft=True))
     if bill.get("approval_required"):
-        updated = await db.vendor_bills.find_one_and_update(
-            {"id": bill_id},
+        updated = await pintu_status.ambil(
+            "vendor_bills", {"id": bill_id},
             {"$set": {"status": "pending_approval", "approval_status": "pending", "updated_at": now_iso()},
              "$push": {"timeline": timeline_entry(
                  # S2 (pelatihan 18 Nov) — dulu "Menunggu persetujuan manager · ada selisih qty/harga dalam toleransi"
                  # padahal selisih harga justru MELEBIHI toleransi; penyetuju ditentukan Aturan Persetujuan.
                  "submitted_for_approval", "Menunggu persetujuan", actor.get("name", ""),
-                 "ada selisih qty/harga terhadap PO/penerimaan — perlu disetujui orang lain")}},
-            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+                 "ada selisih qty/harga terhadap PO/penerimaan — perlu disetujui orang lain")}}, hanya_dari="draft")
         await audit(actor["name"], "vendor_bill_submitted", "vendor_bill", bill_id,
                     {"bill_number": bill.get("bill_number"), "to": "pending_approval"})
         return _hydrate(safe_doc(updated))

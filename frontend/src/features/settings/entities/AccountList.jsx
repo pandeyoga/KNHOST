@@ -18,6 +18,7 @@ import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
+import useAturanSandi from "../../../hooks/useAturanSandi";
 import { formatDate, formatDateTime } from "../../../utils/formatters";
 import Rincian from "../Rincian";
 import AccountFormDrawer from "./AccountFormDrawer";
@@ -29,6 +30,7 @@ const NO_MANAGE = "Peran Anda tidak diberi wewenang mengelola akun/peran ini.";
 
 export default function AccountList({ entities = [], currentUser, selectedEntity,
   onChanged, onError, bantuan = null, muatUlang = null, versi = 0 }) {
+  const minimalSandi = useAturanSandi();
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -151,15 +153,15 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
     const pwd = await askText({
       title: `Setel ulang kata sandi ${u.name}?`,
       message: "Semua sesi lama akun ini dicabut dan dia harus masuk lagi dengan kata sandi baru.",
-      reasonLabel: "Kata sandi baru (minimal 8 karakter)",
+      reasonLabel: `Kata sandi baru (minimal ${minimalSandi} karakter)`,
       inputType: "password",
       confirmLabel: "Setel Ulang",
       danger: true,
       testId: "account-reset-pwd",
     });
     if (pwd === null) return;
-    if (pwd.length < 8) {
-      onError?.("Kata sandi baru minimal 8 karakter.");
+    if (pwd.length < minimalSandi) {
+      onError?.(`Kata sandi baru minimal ${minimalSandi} karakter.`);
       return;
     }
     setBusy(u.id);

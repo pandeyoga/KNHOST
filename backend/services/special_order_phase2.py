@@ -228,7 +228,9 @@ async def _customer_decide(od: Dict[str, Any], payload: Dict[str, Any], actor: D
         "$set": sets,
         "$push": {"customer_decisions": entry,
                   "status_history": {"status": sets.get("status", od.get("status")), "timestamp": now_iso(),
-                                     "user": actor.get("email", ""), "note": history_note}}}, aktor=actor, catatan=history_note)
+                                     "user": actor.get("email", ""), "note": history_note}}}, aktor=actor, catatan=history_note,
+        # G2-C — ACC/tolak hanya dari status yang tadi diperiksa; revisi sudah melahirkan sample-nya, jadi tetap dicatat.
+        **({} if decision == "revisi" else {"hanya_dari": od.get("status")}))
     return entry
 
 
@@ -862,7 +864,8 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
         if have and missing:
             tasks = await create_outbound_tasks_for_order(so_id, "Sistem (OD)", only_products=missing)
     if tasks:
-        await pintu_status.tulis("sales_orders", {"id": so_id}, {"$set": {"status": "confirmed", "confirmed_at": now_iso(), "confirmed_by": "Sistem (OD)",
+        # G2-C — pesanan yang dibatalkan di sela penerimaan tidak dihidupkan lagi oleh pekerjaan otomatis ini.
+        await pintu_status.tulis("sales_orders", {"id": so_id, "status": {"$ne": "cancelled"}}, {"$set": {"status": "confirmed", "confirmed_at": now_iso(), "confirmed_by": "Sistem (OD)",
                                                                   "admin_verified": True, "updated_at": now_iso()},
                                                          "$push": {"timeline": {"id": new_id("tl"), "event": "confirmed", "label": "Dikonfirmasi otomatis — barang pesanan khusus diterima gudang",
                                                                                 "by": "Sistem (OD)", "at": now_iso()}}},

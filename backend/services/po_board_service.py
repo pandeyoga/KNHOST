@@ -46,6 +46,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core_utils import now_iso, safe_doc, timeline_entry
+from pagination import search_pattern
 from db import db
 from services import line_scope
 from services.muat_data import per_kelompok
@@ -475,7 +476,7 @@ async def board(*, query: Dict[str, Any], page: int = 1, page_size: int = 50,
         else:
             q["status"] = status
     if search:
-        rx = {"$regex": search.strip(), "$options": "i"}
+        rx = {"$regex": search_pattern(search), "$options": "i"}
         q["$or"] = [{"po_number": rx}, {"supplier_name": rx}, {"sales_name": rx},
                     {"pr_number": rx}, {"items.product_name": rx}]
 

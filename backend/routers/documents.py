@@ -15,6 +15,7 @@ from core_utils import new_id, now_iso, safe_doc
 from schemas import BarcodeGenerate, DocumentGenerate, GenericPatch, TemplatePayload
 from services.inventory_service import render_order_html
 from services.document_relations_service import build_relations, SUPPORTED as RELATION_TYPES
+from services import master_status
 from services import doc_events, doc_refs_service as refs_svc, dokumen_kerja
 from services.data_scope import own_scoped, owner_ids
 from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
@@ -314,6 +315,7 @@ async def update_template(template_id: str, payload: GenericPatch, request: Requ
                "paper_size", "orientation", "margin_mm", "signature_left", "signature_right",
                "section_order", "status"]
     data = {k: v for k, v in payload.data.items() if k in allowed}
+    await master_status.periksa("document_templates", data, template_id)
     data["updated_at"] = now_iso()
     template = await db.document_templates.find_one_and_update(
         {"id": template_id}, {"$set": data},

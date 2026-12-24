@@ -7,6 +7,7 @@ Status: draft → open → awarded | cancelled.
 from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, Request
 from db import db
+from services import pintu_status
 # FASE U — baris RFQ distempel `qty_rolls` di `rfq_service.build_items_from_products()`,
 # jadi router ini TIDAK memanggil `dual_qty_service` sendiri (importnya dulu ada di sini
 # tanpa pemakai dan terbaca `validate_compliance` sebagai import mati).
@@ -157,10 +158,10 @@ async def send_rfq(rfq_id: str, request: Request) -> Dict[str, Any]:
     assert_entity_access(rfq, "rfqs", await entity_ctx(request))   # G3 D4-RFQ-02
     if rfq["status"] != "draft":
         raise HTTPException(status_code=400, detail=f"Hanya RFQ draft yang bisa dikirim (status: {rfq['status']})")
-    await db.rfqs.update_one({"id": rfq_id}, {
+    await pintu_status.tulis("rfqs", {"id": rfq_id}, {
         "$set": {"status": "open", "updated_at": now_iso()},
         "$push": {"timeline": timeline_entry("open", "RFQ dikirim ke supplier", actor["name"],
-                  f"{len(rfq.get('suppliers', []))} supplier")}})
+                  f"{len(rfq.get('suppliers', []))} supplier")}}, hanya_dari="draft")
     return await _get(rfq_id)
 
 
@@ -190,11 +191,12 @@ async def submit_quote(rfq_id: str, payload: RFQQuoteSubmit, request: Request) -
                 "lead_time_days": int(payload.lead_time_days or 0), "note": payload.note or "",
                 "quote_status": "quoted", "quoted_at": now_iso()})
     sup["total"] = supplier_total(rfq, sup)
-    new_status = "open" if rfq["status"] == "draft" else rfq["status"]
-    await db.rfqs.update_one({"id": rfq_id}, {
-        "$set": {"suppliers": rfq["suppliers"], "status": new_status, "updated_at": now_iso()},
+    # G2-C — hanya baris pemasok ini yang ditulis: dua penawaran yang dicatat bersamaan sama-sama tersimpan (dulu seluruh
+    # daftar pemasok ditimpa), dan RFQ yang baru diputus atau dibatalkan tidak terbuka lagi.
+    await pintu_status.tulis("rfqs", {"id": rfq_id, "suppliers.supplier_id": payload.supplier_id}, {
+        "$set": {"suppliers.$": sup, "status": "open", "updated_at": now_iso()},
         "$push": {"timeline": timeline_entry("quoted", f"Penawaran {sup['supplier_name']} masuk",
-                  actor["name"], f"Total {rupiah(sup['total'])}")}})
+                  actor["name"], f"Total {rupiah(sup['total'])}")}}, hanya_dari=OPEN_STATUSES)
     await audit(actor["name"], "rfq_quoted", "rfq", rfq_id,
                 {"supplier": sup["supplier_name"], "total": sup["total"]})
     return await _get(rfq_id)
@@ -229,10 +231,10 @@ async def cancel_rfq(rfq_id: str, payload: RFQDecision, request: Request) -> Dic
     assert_entity_access(rfq, "rfqs", await entity_ctx(request))   # G3 D4-RFQ-02
     if rfq["status"] in ("awarded", "cancelled"):
         raise HTTPException(status_code=409, detail=f"RFQ sudah {rfq['status']}.")
-    await db.rfqs.update_one({"id": rfq_id}, {
+    await pintu_status.tulis("rfqs", {"id": rfq_id}, {
         "$set": {"status": "cancelled", "cancel_reason": (payload.reason or "").strip(),
                  "updated_at": now_iso()},
         "$push": {"timeline": timeline_entry("cancelled", "RFQ dibatalkan", actor["name"],
-                  (payload.reason or "").strip())}})
+                  (payload.reason or "").strip())}}, hanya_dari=rfq["status"])
     await audit(actor["name"], "rfq_cancelled", "rfq", rfq_id, {"reason": payload.reason})
     return await _get(rfq_id)

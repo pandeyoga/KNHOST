@@ -331,9 +331,9 @@ async def submit_requisition(pr_id: str) -> Dict[str, Any]:
         sets["approved_by"] = "system (auto)"
         sets["approved_at"] = now_iso()
     otomatis = {"aktor": "Sistem", "catatan": "Disetujui otomatis: tidak perlu persetujuan"} if new_status == "approved" else {}
-    r = await pintu_status.tulis("purchase_requisitions", {"id": pr_id, "status": "draft", "updated_at": pr.get("updated_at")}, {"$set": sets}, **otomatis)
-    if not r.matched_count:   # G1-H — isinya berubah sesudah dinilai
-        raise ValueError(f"PR {pr['number']} baru saja diubah orang lain. Muat ulang lalu coba lagi.")
+    # Dinilai dari isi yang tadi dibaca: PR yang isinya berubah sesudah itu tidak ikut diajukan (409).
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets},
+                             hanya_dari={"status": "draft", "updated_at": pr.get("updated_at")}, **otomatis)
     if new_status == "approved":
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(pr_id)  # W2-REQ-07

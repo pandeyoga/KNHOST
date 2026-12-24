@@ -9,6 +9,7 @@ CATATAN storage: `storage_service.get_object()` MENGEMBALIKAN TUPLE (data, ctype
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc
 from services import storage_service as storage
 from services import hr_ai_service
@@ -409,8 +410,8 @@ async def bump_version(gallery_id: str, payload: Dict[str, Any], actor_name: str
     for num, caster in (("repeat_cm", float), ("color_count", int), ("screen_count", int)):
         if payload.get(num) is not None:
             updates[num] = caster(payload[num])
-    await db.design_gallery.update_one({"id": gallery_id},
-                                      {"$set": updates, "$push": {"versions": entry}})
+    await pintu_status.tulis("design_gallery", {"id": gallery_id}, {"$set": updates, "$push": {"versions": entry}},
+                             hanya_dari={"status": cur.get("status"), "version": cur.get("version")})
     return await get_gallery(gallery_id)
 
 
@@ -433,10 +434,10 @@ async def submit_design(gallery_id: str, actor_name: str) -> Dict[str, Any]:
     if not artworks(cur):
         raise ValueError("Desain wajib punya minimal 1 berkas artwork sebelum diajukan "
                          "(ilustrasi AI tidak dihitung — itu arahan, bukan karya).")
-    await db.design_gallery.update_one({"id": gallery_id}, {"$set": {
+    await pintu_status.tulis("design_gallery", {"id": gallery_id}, {"$set": {
         "status": "pending_approval", "submitted_by": actor_name,
         "submitted_at": now_iso(), "reject_reason": "", "rejected_by": "",
-        "rejected_at": "", "updated_at": now_iso()}})
+        "rejected_at": "", "updated_at": now_iso()}}, hanya_dari="draft")
     return await get_gallery(gallery_id)
 
 
@@ -454,9 +455,9 @@ async def reject_design(gallery_id: str, actor_name: str, reason: str) -> Dict[s
     hist.append({"action": "rejected", "by": actor_name, "at": now_iso(),
                  "reason": reason.strip(), "from_status": "pending_approval",
                  "to_status": "draft"})
-    await db.design_gallery.update_one({"id": gallery_id}, {"$set": {
+    await pintu_status.tulis("design_gallery", {"id": gallery_id}, {"$set": {
         "status": "draft", "reject_reason": reason.strip(), "rejected_by": actor_name,
-        "rejected_at": now_iso(), "decision_history": hist, "updated_at": now_iso()}})
+        "rejected_at": now_iso(), "decision_history": hist, "updated_at": now_iso()}}, hanya_dari="pending_approval")
     return await get_gallery(gallery_id)
 
 
@@ -477,9 +478,9 @@ async def approve_design(gallery_id: str, actor_name: str, note: str = "") -> Di
     if not artworks(cur):
         raise ValueError("Desain wajib punya minimal 1 berkas artwork sebelum disahkan "
                          "(ilustrasi AI tidak dihitung).")
-    await db.design_gallery.update_one({"id": gallery_id}, {"$set": {
+    await pintu_status.tulis("design_gallery", {"id": gallery_id}, {"$set": {
         "status": "approved", "approved_by": actor_name, "approved_at": now_iso(),
-        "approve_note": note, "updated_at": now_iso()}})
+        "approve_note": note, "updated_at": now_iso()}}, hanya_dari="pending_approval")
     return await get_gallery(gallery_id)
 
 

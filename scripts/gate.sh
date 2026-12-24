@@ -820,6 +820,10 @@ if [ $AUTH_READY -eq 1 ]; then
   # penulis lama di luar pintu dihitung per berkas dan hanya boleh berkurang. Label status layar = kamus server.
   run_gate "guard:pintu_status SELF-TEST (bukti-merah penulis status di luar pintu)" "python scripts/guardrails/verify_pintu_status.py --self-test"
   run_gate "guard:pintu_status (INV-STATUS-01, status dokumen lewat pintunya)" "python scripts/guardrails/verify_pintu_status.py"
+  # INV-PUTUS-01 (G2-C, 24 Des 2026) — setujui/tolak/batal/kirim menulis hanya bila statusnya masih seperti yang diperiksa;
+  # tulisan lama yang belum begitu dihitung per berkas dan hanya boleh berkurang.
+  run_gate "guard:keputusan_sekali SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_keputusan_sekali.py --self-test"
+  run_gate "guard:keputusan_sekali (INV-PUTUS-01, keputusan hanya berhasil sekali)" "python scripts/guardrails/verify_keputusan_sekali.py"
   # D2 (2026-08-25) — POC PERILAKU untuk Papan PO Custom. Papan ini lahir sesi
   # 2026-08-24 dan hijau di seluruh gate, lalu audit mandiri menemukan 6 cacat yang
   # tak satu pun tertangkap: buktinya hanya penjaga statik/HTTP terhadap data demo
