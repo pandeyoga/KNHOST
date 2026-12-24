@@ -243,7 +243,6 @@ export default function InspectionsView({ currentUser, selectedEntity = "all", f
               if (fresh?.id) getInspection(fresh.id).then((d) => { if (d) setDetail(d); }).catch(() => {});
               refreshAll();
             }}
-            onClose={() => { setDetail(null); refreshAll(); }}
           />
         </DetailModal>
       )}

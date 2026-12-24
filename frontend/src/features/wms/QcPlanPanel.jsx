@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
-import { ListChecks, Percent } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import KNSelect from "../../components/KNSelect";
+import StatusBadge from "../../components/StatusBadge";
+import { apiErrorText } from "../../utils/apiError";
+import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
 
-// PG01 — pilihan rencana inspeksi: "Cek semua" (default) atau "Sampling" + cakupan tercatat.
+const CARA = [{ value: "all", label: "Semua roll" }, { value: "sampling", label: "Sebagian roll" }, { value: "none", label: "Tidak wajib diperiksa" }];
+
+// PG01 — cara periksa: semua roll (bawaan) atau sebagian, dengan jumlah roll yang sudah diperiksa.
 export default function QcPlanPanel({ taskId, onCoverage, onOpenRolls }) {
   const [cov, setCov] = useState(null);
   const [mode, setMode] = useState("all");
@@ -17,7 +24,7 @@ export default function QcPlanPanel({ taskId, onCoverage, onOpenRolls }) {
       apply(r.data); setMode(r.data.mode || "all");
       if (r.data.sample_pct) setPct(String(r.data.sample_pct));
       if (r.data.sample_min) setMin(String(r.data.sample_min));
-    }).catch((e) => setErr(e.response?.data?.detail || "Gagal memuat rencana QC"));
+    }).catch((e) => setErr(apiErrorText(e, "Cara periksa belum bisa dimuat.")));
   }, [taskId]); // eslint-disable-line
 
   const save = async () => {
@@ -26,56 +33,30 @@ export default function QcPlanPanel({ taskId, onCoverage, onOpenRolls }) {
       const r = await axios.put(`${API}/inbound/qc/tasks/${taskId}/plan`,
         { mode, sample_pct: Number(pct) || 0, sample_min: Number(min) || 0 });
       apply(r.data);
-    } catch (e) { setErr(e.response?.data?.detail || "Gagal menyimpan rencana QC"); } finally { setBusy(false); }
+    } catch (e) { setErr(apiErrorText(e, "Cara periksa belum tersimpan.")); } finally { setBusy(false); }
   };
 
   const dirty = cov && (mode !== cov.mode || (mode === "sampling"
     && (Number(pct) !== Number(cov.sample_pct) || Number(min) !== Number(cov.sample_min))));
-  const opt = (v, label, Icon) => (
-    <button type="button" data-testid={`qc-plan-mode-${v}`} onClick={() => setMode(v)}
-      className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-fs-12 font-semibold transition-colors ${mode === v ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider text-kn-neutral hover:bg-kn-neutral-soft"}`}>
-      <Icon size={13} /> {label}
-    </button>
-  );
-
   return (
-    <div className="grid gap-2 rounded-lg border border-kn-divider bg-kn-neutral-soft p-3" data-testid="qc-plan-panel">
-      <span className="text-fs-12 font-bold text-kn-text-2">Rencana inspeksi</span>
-      <div className="flex gap-2">{opt("all", "Cek semua", ListChecks)}{opt("sampling", "Sampling", Percent)}{opt("none", "Tidak wajib (QC kapan saja)", ListChecks)}</div>
-      {mode === "sampling" && (
-        <div className="grid grid-cols-2 gap-2">
-          <label className="grid gap-1 text-fs-12 text-kn-text-2">% roll per lot
-            <input data-testid="qc-plan-pct" type="number" min="1" max="100" className="form-input" value={pct} onChange={(e) => setPct(e.target.value)} />
-          </label>
-          <label className="grid gap-1 text-fs-12 text-kn-text-2">Minimal roll
-            <input data-testid="qc-plan-min" type="number" min="1" className="form-input" value={min} onChange={(e) => setMin(e.target.value)} />
-          </label>
+    <Bagian judul="Yang diperiksa" testId="qc-plan-panel" kanan={cov && (
+      <span data-testid="qc-plan-met"><StatusBadge tone={cov.met ? "success" : "warning"} label={cov.met ? "Sudah cukup" : "Belum cukup"} /></span>)}>
+      <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_110px_110px_auto]">
+        <Isian label="Cara periksa" className={mode === "sampling" ? "max-sm:col-span-2" : "col-span-2"}><KNSelect data-testid="qc-plan-mode" className="field" value={mode} onValueChange={setMode} options={CARA} /></Isian>
+        {mode === "sampling" && <Isian label="Persen roll per lot"><Angka penuh min="1" max="100" label="Persen roll per lot" testId="qc-plan-pct" value={pct} onChange={setPct} /></Isian>}
+        {mode === "sampling" && <Isian label="Paling sedikit, roll"><Angka penuh min="1" label="Paling sedikit roll" testId="qc-plan-min" value={min} onChange={setMin} /></Isian>}
+        {dirty && <Button testId="qc-plan-save" onClick={save} sibuk={busy}>Simpan cara</Button>}
+      </div>
+      {cov && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-fs-14 text-kn-text-2" data-testid="qc-plan-coverage">
+            <span data-testid="qc-plan-inspected">{cov.inspected_rolls}</span> dari {cov.total_rolls} roll sudah diperiksa, wajib <span data-testid="qc-plan-required">{cov.required_rolls}</span>
+            {cov.mode === "sampling" && cov.met && cov.inspected_rolls < cov.total_rolls ? ". Hasilnya berlaku untuk sisa lot" : ""}
+          </p>
+          <Button testId="qc-plan-open-rolls" onClick={onOpenRolls}>{cov.met ? "Lihat per roll" : "Periksa per roll"}</Button>
         </div>
       )}
-      {dirty && (
-        <button data-testid="qc-plan-save" className="btn-secondary btn-sm" onClick={save} disabled={busy}>
-          {busy ? "Menyimpan…" : "Simpan rencana"}
-        </button>
-      )}
-      {cov && (
-        <div className="flex items-center justify-between gap-2 text-fs-12" data-testid="qc-plan-coverage">
-          <span>
-            Terinspeksi <b data-testid="qc-plan-inspected">{cov.inspected_rolls}</b>/{cov.total_rolls} roll · wajib{" "}
-            <b data-testid="qc-plan-required">{cov.required_rolls}</b>
-            {cov.mode === "sampling" && cov.met && cov.inspected_rolls < cov.total_rolls
-              ? " · keputusan sample berlaku untuk sisa lot" : ""}
-          </span>
-          <span data-testid="qc-plan-met" className={`rounded-full px-2 py-0.5 text-fs-12 font-bold ${cov.met ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-warning-soft text-kn-warning-text"}`}>
-            {cov.met ? "Cakupan terpenuhi" : "Belum terpenuhi"}
-          </span>
-        </div>
-      )}
-      {cov && (
-        <button data-testid="qc-plan-open-rolls" className="btn-secondary btn-sm" onClick={onOpenRolls}>
-          {cov.met ? "Lihat roll (inspeksi · tahan / lepas tahan)" : "Inspeksi roll (4-Point / grade manual)"}
-        </button>
-      )}
-      {err && <p className="text-fs-12 text-kn-danger-text" data-testid="qc-plan-error">{err}</p>}
-    </div>
+      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="qc-plan-error" />
+    </Bagian>
   );
 }

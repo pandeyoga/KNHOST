@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { parseDecimal } from "../../utils/decimalInput";
-import { Printer, Save } from "lucide-react";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import { Bagian } from "../purchasing/daftarBagian";
 import { apiText, inspectLine } from "./inspectionsApi";
 import KNSelect from "../../components/KNSelect";
 import useGrades, { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI-49) — galat grade terlihat
@@ -68,9 +70,9 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
   async function saveAll() {
     const dirty = lines.filter((ln) => rows[ln.id]?.dirty);
     const invalid = dirty.flatMap((ln) => Object.entries(rows[ln.id].cells).flatMap(([iv, c]) => parseCell(c).bad.map((b) => `${ln.roll_no} ${iv * IV}-${(Number(iv) + 1) * IV}: "${b}"`)));
-    if (invalid.length) { setErr(`Isian sel tidak dikenali (tulis KODE+POIN, mis. CG2): ${invalid.join("; ")}`); return; }
+    if (invalid.length) { setErr(`Ada isian yang tidak dikenali. Tulis kode dan poinnya, misalnya CG2: ${invalid.join("; ")}`); return; }
     const noGrade = gradeAuto ? [] : dirty.filter((ln) => !rows[ln.id].grade).map((ln) => ln.roll_no);
-    if (noGrade.length) { setErr(`Pilih grade roll: ${noGrade.join(", ")} — grade ditentukan petugas QC dari total poin.`); return; }
+    if (noGrade.length) { setErr(`Pilih grade roll: ${noGrade.join(", ")}.`); return; }
     setBusy(true); setErr("");
     try {
       let fresh = null;
@@ -86,7 +88,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
         });
       }
       if (fresh) onSaved?.(fresh);
-    } catch (e) { setErr(apiText(e, "Gagal menyimpan lembar inspect.")); }
+    } catch (e) { setErr(apiText(e, "Lembar pemeriksaan belum tersimpan.")); }
     finally { setBusy(false); }
   }
 
@@ -108,28 +110,23 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
   const cell = "border border-kn-divider px-1 py-0.5 text-center";
   const inp = "w-full min-w-[44px] bg-transparent text-center text-fs-12 outline-none";
   return (
-    <div data-testid="ins-sheet" className="section-card overflow-hidden">
+    <Bagian testId="ins-sheet" judul="Lembar pemeriksaan 4 titik" kanan={(
+      <span className="flex gap-2">
+        <Button kecil testId="ins-sheet-print" onClick={printSheet}>Cetak lembar</Button>
+        {editable && <Button kecil jenis="utama" sibuk={busy} testId="ins-sheet-save" onClick={saveAll}>Simpan lembar</Button>}
+      </span>)}>
       <GradeLoadNote error={gradesError} testId="ins-sheet-grade-load-note" />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kn-divider px-3 py-2">
-        <div className="text-fs-12 text-kn-neutral">
-          <b className="text-fs-12">Data hasil inspect</b> · Periode {doc.spk_date || "—"} · Supplier {doc.supplier_name || "—"} · Artikel {lines[0]?.article || "—"}
-        </div>
-        <div className="flex gap-2">
-          <button type="button" className="secondary-button !h-8" onClick={printSheet} data-testid="ins-sheet-print"><Printer size={13} /> Cetak lembar</button>
-          {editable && <button type="button" className="primary-button !h-8" disabled={busy} onClick={saveAll} data-testid="ins-sheet-save"><Save size={13} /> {busy ? "Menyimpan…" : "Simpan lembar"}</button>}
-        </div>
-      </div>
-      {err && <p data-testid="ins-sheet-error" className="bg-kn-danger-soft px-3 py-1.5 text-fs-12 text-kn-danger-text">{err}</p>}
+      {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="ins-sheet-error" />}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-fs-12">
           <thead className="bg-kn-neutral-soft text-fs-12 text-kn-text-2">
             <tr>
-              <th rowSpan={2} className={cell}>No roll</th><th rowSpan={2} className={cell}>Yds</th><th rowSpan={2} className={cell}>Lebar (inci)</th>
-              <th colSpan={cols} className={cell}>Posisi cacat (yard) — isi KODE+POIN, mis. CG2 KO1</th>
+              <th rowSpan={2} className={cell}>No roll</th><th rowSpan={2} className={cell}>Yard</th><th rowSpan={2} className={cell}>Lebar, inci</th>
+              <th colSpan={cols} className={cell}>Letak cacat, yard</th>
               <th rowSpan={2} className={cell}>Poin</th><th rowSpan={2} className={cell}>STDRT</th>
               <th rowSpan={2} className={cell}>Grade roll{gradeAuto ? "" : " *"}</th>
-              <th colSpan={2} className={cell}>Grade A (yds)</th><th rowSpan={2} className={cell}>B yds</th>
-              <th rowSpan={2} className={cell}>Perbaikan</th><th rowSpan={2} className={cell}>Ket.</th><th rowSpan={2} className={cell}>Tolak</th>
+              <th colSpan={2} className={cell}>Grade A, yard</th><th rowSpan={2} className={cell}>B, yard</th>
+              <th rowSpan={2} className={cell}>Perbaikan</th><th rowSpan={2} className={cell}>Keterangan</th><th rowSpan={2} className={cell}>Tolak</th>
             </tr>
             <tr>
               {Array.from({ length: cols }, (_, i) => <th key={i} className={cell}>{i * IV}-{(i + 1) * IV}</th>)}
@@ -160,7 +157,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
                   <td className={`${cell} ${!gradeAuto && r.dirty && !r.grade ? "bg-kn-warning-soft" : ""}`}>
                     <KNSelect className={`${inp} min-w-[52px] !h-auto`} disabled={ro} value={r.grade || ""} data-testid={`ins-sheet-grade-${ln.id}`}
                       onValueChange={(v) => upd(ln.id, { grade: v })} aria-label={`Grade ${ln.roll_no || ""}`}
-                      options={[{ value: "", label: gradeAuto ? "saran" : "—" }, ...grades.map((g) => ({ value: g.code, label: g.code }))]} />
+                      options={[{ value: "", label: gradeAuto ? "Menurut poin" : "—" }, ...grades.map((g) => ({ value: g.code, label: g.code }))]} />
                   </td>
                   {["A", "A1", "B"].map((k) => (
                     <td key={k} className={cell}><input className={inp} readOnly={ro} value={r[k]} onChange={(e) => upd(ln.id, { [k]: e.target.value })} /></td>
@@ -175,12 +172,11 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
         </table>
         <datalist id="ins-defect-codes">{codes.flatMap((c) => [1, 2, 3, 4].map((n) => <option key={`${c}${n}`} value={`${c}${n}`} />))}</datalist>
       </div>
-      <div data-testid="ins-sheet-legend" className="flex flex-wrap gap-x-5 gap-y-1 border-t border-kn-divider px-3 py-2 text-fs-12 text-kn-text-2">
-        <span>Poin: 1 = s.d. 3" · 2 = 3–6" · 3 = 6–9" · 4 = &gt;9" / lubang</span>
-        <span>Kode cacat: {(meta?.defect_codes || []).map((c) => (c.label ? `${c.code} (${c.label})` : c.code)).join(" · ") || "—"}</span>
-        <span>STDRT = poin × 3600 ÷ (yds × lebar inci)</span>
-        <span data-testid="ins-sheet-grade-rule">{gradeAuto ? "Grade roll kosong = saran sistem dari total poin" : "Grade roll diisi petugas QC dari total poin — sistem tidak mengisi otomatis"} · Grade A/A1/B (yds) = catatan pembagian panjang</span>
+      <div data-testid="ins-sheet-legend" className="mt-2 grid gap-1 text-fs-12 text-kn-text-2">
+        <span>Isi tiap kotak dengan kode cacat dan poinnya, misalnya CG2. Poin 1 untuk cacat sampai 3 inci, 2 untuk 3–6, 3 untuk 6–9, 4 untuk lebih dari 9 inci atau lubang.</span>
+        <span>Kode cacat: {(meta?.defect_codes || []).map((c) => (c.label ? `${c.code} ${c.label}` : c.code)).join(", ") || "belum ada"}.</span>
+        <span data-testid="ins-sheet-grade-rule">{gradeAuto ? "Grade yang dikosongkan mengikuti total poin." : "Grade roll diisi petugas QC dari total poin."} STDRT = poin × 3600 ÷ (yard × lebar inci). Yard grade A, A1, dan B hanya catatan.</span>
       </div>
-    </div>
+    </Bagian>
   );
 }

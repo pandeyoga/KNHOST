@@ -146,7 +146,7 @@ test("B1 peringatan (bawaan): Diterima seluruhnya + roll ditahan → dialog; Bat
   const { host, root } = await mount(<InspectionDetailPanel doc={SPK} currentUser={QC_USER} onChanged={jest.fn()}
     meta={{ decisions: DECISIONS, policy: { accept_all_with_hold_action: "peringatkan" } }} />);
   await pick(q(host, "ins-decision-select"), "terima");
-  expect(q(host, "ins-held-warning").textContent).toMatch(/1 roll masih ditahan\/gagal QC \(RL-00005\)/);
+  expect(q(host, "ins-held-warning").textContent).toMatch(/1 roll masih ditahan \(RL-00005\)/);
   expect(q(host, "ins-finish-button").disabled).toBe(false);
   await act(async () => { q(host, "ins-finish-button").click(); });
   expect(confirm.askConfirm).toHaveBeenCalledTimes(1);
@@ -162,7 +162,7 @@ test("B1 setelan blokir: tombol mati + alasan; tanpa roll ditahan tidak ada peri
     meta={{ decisions: DECISIONS, policy: { accept_all_with_hold_action: "blokir" } }} />);
   await pick(q(host, "ins-decision-select"), "terima");
   expect(q(host, "ins-finish-button").disabled).toBe(true);
-  expect(q(host, "ins-held-warning").textContent).toMatch(/diblokir pengaturan QC/);
+  expect(q(host, "ins-held-warning").textContent).toMatch(/Pengaturan QC tidak membolehkannya/);
   await pick(q(host, "ins-decision-select"), "terima_sebagian");
   expect(q(host, "ins-held-warning")).toBeNull();
   await act(async () => { root.unmount(); });

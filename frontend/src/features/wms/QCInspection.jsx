@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
-import {
-  ShieldCheck, CheckCircle2, XCircle,
-  RotateCcw, Trash2,
-} from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { formatQty } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
@@ -20,13 +17,13 @@ import { ListToolbar, PageHeader, SearchInput } from "../../components/ListPageP
 import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
+import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
 import ReturnRemedyChoice, { remedyProblem } from "./ReturnRemedyChoice";   // FIX-6 (D2) — ganti barang / potong tagihan
 
 /**
- * QC Inspection (Depth #3a) — antrian inspeksi QC barang masuk.
- * Barang yang diterima (GR) ditahan di KARANTINA; inspektur memutuskan:
- *   - Terima (accept) → stok available + auto-fulfill backorder
- *   - Tolak (reject)  → Barang Rusak (damaged) ATAU Retur ke Supplier (Nota Debit)
+ * Antrean pemeriksaan barang datang. Barang yang diterima gudang ditahan dulu; pemeriksa memutuskan:
+ *   - terima → bisa dijual, pesanan yang menunggu langsung diisi;
+ *   - tolak  → disimpan sebagai barang rusak, atau dikembalikan ke pemasok (nota debit).
  */
 const DISPOSITION_OPTIONS = [
   { value: "damaged", label: "Simpan di gudang sebagai barang rusak" },
@@ -58,7 +55,7 @@ export function formatTotals(byUnit) {
 }
 
 export default function QCInspection({ currentUser, selectedEntity, onOpenSpk }) {
-  const { options: enumOptions, labelOf } = useDomainEnums();
+  const { options: enumOptions } = useDomainEnums();
   const gradeOptions = enumOptions("grade");
   const [rows, setRows] = useState([]);
   const [cari, setCari] = useState("");
@@ -89,7 +86,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
       setRows(Array.isArray(res.data) ? res.data : []);
       setError("");
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat antrian QC.");
+      setError(e.response?.data?.detail || "Antrean pemeriksaan belum bisa dimuat.");
     } finally { setLoading(false); }
   }
 
@@ -161,7 +158,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
       setActive(null);
       await load();
     } catch (e) {
-      setFormErr(apiErrorText(e, "Keputusan QC gagal."));   // FIX-3a (FRM-16) — galat 422 terbaca, bukan objek mentah
+      setFormErr(apiErrorText(e, "Keputusan belum tersimpan."));   // FIX-3a (FRM-16) — galat 422 terbaca, bukan objek mentah
     } finally { setBusy(false); }
   }
 
@@ -221,102 +218,44 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
             </div>
           )}>
           {activeMixed && (
-            <div className="notice-bar warning" data-testid="qc-unit-mixed"><span>Roll karantina bersatuan campuran — keputusan satu angka tidak bisa dipakai. Putuskan per roll lewat 4-Point.</span></div>
+            <div className="notice-bar warning" data-testid="qc-unit-mixed"><span>Roll yang ditahan satuannya berbeda-beda, jadi tidak bisa diputuskan dengan satu angka. Putuskan per roll lewat Periksa per roll di bawah.</span></div>
           )}
           {!activeMixed && activeUnit && activeUnit !== "yard" && (
-            <p className="text-fs-12 text-kn-text-2" data-testid="qc-unit-note">
-              Qty keputusan dalam satuan stok tugas ini (<b>{activeUnit}</b>). Interval inspeksi 4-Point di mesin tetap dalam yard dan tidak dikonversi.
-            </p>
+            <p className="text-fs-12 text-kn-text-2" data-testid="qc-unit-note">Jumlah di sini dalam {activeUnit}. Panjang di lembar 4 titik tetap dalam yard.</p>
           )}
-          <div className="grid gap-3 mt-2">
+          <div className="mt-2 grid gap-5">
             <QcPlanPanel taskId={active.id} onCoverage={setCoverage}
               onOpenRolls={() => { const t = active; setActive(null); setRoll4pTask({ ...t, _fromDecision: true }); }} />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="grid gap-1.5">
-                <label className="text-fs-12 font-bold text-kn-success-text flex items-center gap-1">
-                  <CheckCircle2 size={13} /> Diterima ({activeUnit || "satuan"})
-                </label>
-                <input data-testid="qc-accept-input" type="number" min="0" step="0.01"
-                       className="form-input" value={accept}
-                       onChange={(e) => setAccept(e.target.value)} />
+            <Bagian judul="Keputusan" kanan={(
+              <span className="flex gap-2">
+                <Button kecil testId="qc-accept-all" onClick={() => { setAccept(String(maxQty)); setReject("0"); }}>Terima semua</Button>
+                <Button kecil testId="qc-reject-all" onClick={() => { setReject(String(maxQty)); setAccept("0"); }}>Tolak semua</Button>
+              </span>)}>
+              <div className="grid grid-cols-2 gap-3">
+                <Isian label={`Diterima, ${activeUnit || "satuan"}`}><Angka penuh min="0" step="0.01" label="Jumlah diterima" testId="qc-accept-input" value={accept} onChange={setAccept} /></Isian>
+                <Isian label={`Ditolak, ${activeUnit || "satuan"}`}><Angka penuh min="0" step="0.01" label="Jumlah ditolak" testId="qc-reject-input" value={reject} onChange={setReject} /></Isian>
               </div>
-              <div className="grid gap-1.5">
-                <label className="text-fs-12 font-bold text-kn-danger-text flex items-center gap-1">
-                  <XCircle size={13} /> Ditolak ({activeUnit || "satuan"})
-                </label>
-                <input data-testid="qc-reject-input" type="number" min="0" step="0.01"
-                       className="form-input" value={reject}
-                       onChange={(e) => setReject(e.target.value)} />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between text-fs-12 px-1">
-              <span className="text-kn-text-2">Sudah dibagi</span>
-              <span className={`tabular-nums font-semibold ${overAllocated ? "text-kn-danger-text" : "text-kn-text"}`}>
-                {formatQty(allocated)} / {formatQty(maxQty)} {activeUnit}
-              </span>
-            </div>
+              <p className={`mt-1.5 text-fs-12 tabular-nums ${overAllocated ? "text-kn-danger-text" : "text-kn-text-2"}`}>Sudah dibagi {formatQty(allocated)} dari {formatQty(maxQty)} {activeUnit}</p>
+            </Bagian>
 
             {acceptNum > 0.01 && (
-              <div className="grid gap-1.5 rounded-md bg-kn-success-soft p-2.5">
-                <label className="text-fs-12 font-bold text-kn-success-text">Grade hasil pemeriksaan</label>
-                <KNSelect
-                  data-testid="qc-accept-grade-select"
-                  className="form-input"
-                  value={acceptGrade}
-                  onValueChange={setAcceptGrade}
-                  options={gradeOptions}
-                />
-                <p className="text-fs-12 text-kn-success-text">
-                  Urutan mutu (D-01): A → A1 → A2 → B → BS. Grade terpilih:{" "}
-                  <b data-testid="qc-accept-grade-label">{labelOf("grade", acceptGrade)}</b>
-                </p>
-                <label className="text-fs-12 font-bold text-kn-success-text mt-1">Cacat yang terlihat (boleh kosong, pisahkan dengan koma)</label>
-                <input data-testid="qc-defects-input" className="form-input" placeholder="Contoh: belang, noda kuning"
-                       value={defects} onChange={(e) => setDefects(e.target.value)} />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Isian label="Grade barang yang diterima"><KNSelect data-testid="qc-accept-grade-select" className="field" value={acceptGrade} onValueChange={setAcceptGrade} options={gradeOptions} /></Isian>
+                <Isian label="Cacat yang terlihat"><input data-testid="qc-defects-input" className="field" placeholder="Boleh kosong, pisahkan dengan koma" value={defects} onChange={(e) => setDefects(e.target.value)} /></Isian>
               </div>
             )}
 
             {rejectNum > 0.01 && (
-              <div className="grid gap-1.5 rounded-md bg-kn-warning-soft p-2.5">
-                <label className="text-fs-12 font-bold text-kn-warning-text">Barang yang ditolak</label>
-                <KNSelect
-                  data-testid="qc-disposition-select"
-                  className="form-input"
-                  value={disposition}
-                  onValueChange={setDisposition}
-                  options={DISPOSITION_OPTIONS}
-                />
-                <p className="text-fs-12 text-kn-warning-text flex items-center gap-1">
-                  {disposition === "return"
-                    ? <><RotateCcw size={12} /> Membuat retur beli (Nota Debit) ke {active.supplier_name || "pemasok"}.</>
-                    : <><Trash2 size={12} /> Barang dicatat sebagai rusak & tetap di gudang.</>}
-                </p>
+              <div className="grid gap-3">
+                <Isian label="Barang yang ditolak"><KNSelect data-testid="qc-disposition-select" className="field" value={disposition} onValueChange={setDisposition} options={DISPOSITION_OPTIONS} /></Isian>
                 {disposition === "return" && (
-                  <ReturnRemedyChoice testId="qc-return-remedy" value={remedy} reason={remedyReason}
-                    onChange={setRemedy} onReason={setRemedyReason} />
+                  <ReturnRemedyChoice testId="qc-return-remedy" value={remedy} reason={remedyReason} onChange={setRemedy} onReason={setRemedyReason} />
                 )}
               </div>
             )}
 
-            <div className="grid gap-1.5">
-              <label className="text-fs-12 font-bold text-kn-text-2">Catatan atau alasan menolak</label>
-              <input data-testid="qc-reason-input" className="form-input" placeholder="Contoh: 5 yard luntur, sisanya baik"
-                     value={reason} onChange={(e) => setReason(e.target.value)} />
-            </div>
-
-            <div className="flex gap-2 pt-1">
-              <button type="button" data-testid="qc-accept-all" className="btn-secondary btn-sm flex-1"
-                      onClick={() => { setAccept(String(maxQty)); setReject("0"); }}>
-                Terima semua
-              </button>
-              <button type="button" data-testid="qc-reject-all" className="btn-secondary btn-sm flex-1"
-                      onClick={() => { setReject(String(maxQty)); setAccept("0"); }}>
-                Tolak semua
-              </button>
-            </div>
+            <Isian label={rejectNum > 0.01 ? "Alasan menolak *" : "Catatan"}><input data-testid="qc-reason-input" className="field" placeholder="Contoh: 5 yard luntur, sisanya baik" value={reason} onChange={(e) => setReason(e.target.value)} /></Isian>
           </div>
-
         </FormModal>
       )}
       {/* 4-Point per-roll inspection modal (Fase 6.2) */}
@@ -327,7 +266,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
           taskLabel={`${roll4pTask.po_number || ""} · ${roll4pTask.product_name || roll4pTask.sku || ""}`}
           entityId={selectedEntity}
           onClose={() => { const t = roll4pTask; setRoll4pTask(null); load(); if (t._fromDecision) openInspect(t); }}
-          onDone={() => flash("Grade roll diperbarui dari inspeksi 4-Point.")}
+          onDone={() => flash("Grade roll diperbarui.")}
         />
       )}
     </div>
