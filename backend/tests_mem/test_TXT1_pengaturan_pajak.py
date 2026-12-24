@@ -16,6 +16,7 @@ import datetime
 import pytest
 
 from core_utils import now_iso
+from pembantu import awal_bulan_mendatang
 
 pytestmark = pytest.mark.anyio
 
@@ -109,12 +110,14 @@ async def test_TXT1_U1b_potret_pajak_tersimpan(klien, db, uji):
 # ── U2 — tarif dijadwalkan: pesanan hari ini tetap; hitungan pada tanggal berlaku memakai tarif baru ──────────────────
 async def test_TXT1_U2_tarif_berjadwal_berlaku_sejak_tanggalnya(klien, db, uji):
     from services.config_service import compute_tax
-    baris = await atur(klien, uji["adm"], "tax.ppn_rate", 13, effective_from="2027-01-01T00:00:00+07:00")
+    sejak = awal_bulan_mendatang()   # belum tiba, jadi pesanan hari ini tetap tarif lama dan jadwalnya bisa dibatalkan
+    baris = await atur(klien, uji["adm"], "tax.ppn_rate", 13, effective_from=f"{sejak.isoformat()}T00:00:00+07:00")
     try:
         o = await pesan_ok(klien, uji["adm"])
         assert o["ppn_amount"] == 1_320_000   # hari ini: 12 % × 11/12
-        # 15 Jan 2027: 12.000.000 × 13 % × 11/12 = 1.430.000
-        hasil = await compute_tax(12_000_000, KSC, at=datetime.datetime(2027, 1, 15, tzinfo=datetime.timezone.utc))
+        # tanggal 15 bulan itu: 12.000.000 × 13 % × 11/12 = 1.430.000
+        hasil = await compute_tax(12_000_000, KSC, at=datetime.datetime(sejak.year, sejak.month, 15,
+                                                                        tzinfo=datetime.timezone.utc))
         assert (hasil["ppn_rate"], hasil["ppn_amount"]) == (13.0, 1_430_000), hasil
         hari_ini = await compute_tax(12_000_000, KSC)
         assert hari_ini["ppn_amount"] == 1_320_000

@@ -172,9 +172,9 @@ async def test_PLG5_U6_lead_tanpa_nama_alamat(klien, db, uji):
     _kode(r, "NAMA_TOKO_KOSONG")
     assert r.json()["detail"]["message"] == "Isi nama toko / brand (minimal 2 huruf)."
     # kunci klaim dilepas: konversi berikutnya tidak 409.
-    r = await klien.post(url, headers=adm, json={"name": "Toko Dewi Enam"})
-    assert r.status_code == 400, r.text           # nama ada, alamat tidak
-    assert "Alamat" in str(r.json()["detail"])
+    # G1-C (keputusan S2: cukup sampai kota) — yang wajib KOTA; alamat jalan boleh menyusul (dulu alamat wajib).
+    r = await klien.post(url, headers=adm, json={"name": "Toko Dewi Enam", "address": "Jl. Enam 6"})
+    _kode(r, "KOTA_WAJIB")
     assert (await db.crm_leads.find_one({"id": lead["id"]})).get("customer_id") in (None, "")
     r = await klien.post(url, headers=adm, json={"name": "Toko Dewi Enam", "address": "Jl. Enam 6", "city": "Bandung"})
     assert r.status_code == 200, r.text

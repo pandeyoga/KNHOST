@@ -78,14 +78,9 @@ async def sales_return_eligibility(
 ) -> Dict[str, Any]:
     """Evaluasi kelayakan & deadline retur jual untuk sebuah order (R0)."""
     await require_permission(request, "sales_return", "view")
-    ctx = await entity_ctx(request)
-    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
-    if not order:
-        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    # Isolasi entitas: order harus dalam cakupan pengguna.
-    ent = order.get("entity_id")
-    if ent and ent not in ctx.allowed_entity_ids:
-        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan untuk entitas ini")
+    # Isolasi entitas + G1-E cakupan pemilik: order harus dalam cakupan pengguna.
+    from services import owner_scope
+    order = await owner_scope.ambil_dokumen(request, "sales_orders", order_id, tidak_ada="Pesanan tidak ditemukan")
     return await rps.check_sales_return_eligibility(order, return_type=return_type, hangtag_missing=hangtag_missing,
                                                     cut_by_customer=cut_by_customer,
                                                     replacement_proof=replacement_proof)

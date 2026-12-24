@@ -6,7 +6,7 @@ import {
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import axios, { API } from "../../../services/apiClient";
 import WaitingQueueBoard from "../../../components/WaitingQueueBoard";
-import { boardLook, boardRowLink, isLinkBoard, LINK_BOARD_PRESET, selectWaitingBoards } from "../../../config/waitingBoards";
+import { boardLook, boardRowLink, boardTitle, isLinkBoard, LINK_BOARD_PRESET, selectWaitingBoards } from "../../../config/waitingBoards";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { formatCurrency } from "../../../utils/formatters";
 import { getStage, stageMeta } from "../../../utils/soStatus";
@@ -92,7 +92,6 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
   const boards = selectWaitingBoards(data, boardsUnreadable)
     .filter((b) => !(isSalesRole && !boardsUnreadable && b.key === "special_order" && !b.owner_scoped
       && !(b.rows || []).some((r) => r.action)));
-  const boardTitle = (b, look) => (isSalesRole && b.owner_scoped ? `${look.title} · pelanggan Anda` : look.title);
   const goBoard = (view, preset) => {
     if (view === "orders") return onOpenTab?.("orders");
     if (BOARD_SUB[view]) return onOpenSub?.(BOARD_SUB[view]);
@@ -162,7 +161,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
         {!tanpaMesin && <MiniKpi icon={TrendingUp} label="Proyeksi" value={formatCurrency(comm.projection_month_end)} sub="Akhir bulan" color="#007AFF" loading={loading} />}
         <MiniKpi icon={Banknote} label="Pesanan bulan ini, termasuk PPN" value={formatCurrency(kpi.total_sales)} sub={`${kpi.orders_count || 0} pesanan`} color="#FF9500" loading={loading} />
         <MiniKpi icon={ArrowUpRight} label="Tertagih" value={formatCurrency(kpi.total_collected)} sub={`${Math.round((kpi.collection_rate || 0) * 1000) / 10}% tertagih`} color="#30D158" loading={loading} />
-        <MiniKpi icon={Receipt} label="Belum Lunas" value={formatCurrency(kpi.ar_outstanding)} sub={`Ledger ${formatCurrency(kpi.ar_ledger || 0)} · eksposur ${formatCurrency(kpi.exposure || 0)}`} color="#007AFF" loading={loading} />
+        <MiniKpi icon={Receipt} label="Belum Lunas" value={formatCurrency(kpi.ar_outstanding)} sub={`Tercatat ${formatCurrency(kpi.ar_ledger || 0)} · belum dikirim ${formatCurrency(kpi.exposure || 0)}`} color="#007AFF" loading={loading} />
         <MiniKpi icon={AlertTriangle} label="Lewat Jatuh Tempo" value={formatCurrency(kpi.overdue_amount)} sub="Lewat ≥ 1 hari (definisi Piutang)" color="#FF3B30" loading={loading} />
         <MiniKpi icon={Users} label="Pelanggan Saya" value={kpi.customers_count || 0} sub={`${kpi.new_customers || 0} baru bulan ini`} color="#8E8E93" loading={loading} />
         {!tanpaMesin && <MiniKpi icon={Target} label="Capaian Target" value={`${target.achievement_pct || 0}%`} sub={formatCurrency(target.amount)} color="#5856D6" loading={loading} />}

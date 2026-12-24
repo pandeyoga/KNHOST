@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
+import { useZLapis } from "@/utils/lapisan";
 
 /**
  * ConfirmModal — dialog konfirmasi generik (pengganti `window.confirm` / `window.prompt`).
@@ -79,6 +80,7 @@ export default function ConfirmModal({
   // Esc = Batal (lewat tumpukan lapisan `useEscapeClose` — INV-UI-10, supaya Esc di
   // dalam dropdown/pemilih tidak ikut membatalkan dialog ini) + kunci scroll latar.
   useEscapeClose(open, onCancel, busy);
+  const z = useZLapis(open);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -134,7 +136,7 @@ export default function ConfirmModal({
   }
 
   return (
-    <div className="modal-overlay kn-sheet-overlay" style={{ zIndex: 90 }} data-testid={testId} {...overlayDismiss(busy ? undefined : onCancel)}>
+    <div className="modal-overlay kn-sheet-overlay" style={{ zIndex: z }} data-testid={testId} {...overlayDismiss(busy ? undefined : onCancel)}>
       <div className="modal-card small kn-sheet" role="dialog" aria-modal="true" aria-label={title}>
         <p className="modal-title">{title}</p>
         {message && <p className="modal-subtitle" data-testid={`${testId}-message`}>{message}</p>}

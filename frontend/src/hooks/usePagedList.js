@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios, { API } from "../services/apiClient";
 import { useLive } from "./useLive";
+import { MUAT_ULANG_EVENT } from "../utils/refreshSignal";
 import { useFreshIds } from "./useLiveList";   // DS-T9 — satu implementasi sorot baris baru (juga layar yang memuat sendiri)
 
 /**
@@ -139,6 +140,13 @@ export function usePagedList(endpoint, opts = {}) {
   useLive(liveTopics, () => fetchPage({ quiet: true }), {
     enabled: Boolean(enabled) && liveTopics.length > 0, anyEntity: Boolean(liveAnyEntity),
   });
+  // Des 2026 — sinyal "muat ulang" kerangka (halaman dibuka lagi sesudah ditinggal, menu aktif ditekan lagi): diam-diam.
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const muat = () => fetchPage({ quiet: true });
+    window.addEventListener(MUAT_ULANG_EVENT, muat);
+    return () => window.removeEventListener(MUAT_ULANG_EVENT, muat);
+  }, [enabled, fetchPage]);
 
   /**
    * SELURUH baris hasil filter — untuk "Unduh CSV → Semua hasil filter" (FASE P6).

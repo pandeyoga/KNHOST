@@ -40,6 +40,8 @@ from pembantu import pt_uji as _pt_uji
 
 POTRET = Path(__file__).resolve().parent / "data" / "pratinjau_sebelum_PYT3.json"
 NOV = "2026-11"
+#: G3-B (4d) — kunci lembur `hr.overtime.*` dibaca pada AKHIR periode gaji; pengaturan uji berlaku sejak awal November.
+SEJAK = f"{NOV}-01"
 HARI_INI = datetime.datetime(2026, 12, 15, 3, 0, tzinfo=datetime.timezone.utc)
 EMP = ("emp_pyt3s_s1", "emp_pyt3s_s2", "emp_pyt3s_s3", "emp_pyt3s_s4", "emp_pyt3s_s5")
 KOLOM = ("base_salary", "allowances", "overtime", "overtime_min", "overtime_auto_min", "overtime_filed_min",
@@ -140,14 +142,14 @@ async def _dua_keadaan(klien, db, h, pt) -> dict:
     await db.system_settings.update_one({"scope": "hr"}, {"$set": {"overtime.mode": "flat",
                                                                    "overtime.work_days_per_week": 6}}, upsert=True)
     await resolver.set_value("hr.overtime.multiplier", 1.75, scope_type="entity", scope_id=pt, actor="uji",
-                             reason="uji setara PY-T3")
+                             reason="uji setara PY-T3", effective_from=SEJAK)
     try:
         hasil["lama_flat_enam_hari"] = await _keadaan(klien, h, pt)
     finally:
         await db.system_settings.update_one({"scope": "hr"}, {"$unset": {"overtime.mode": "",
                                                                          "overtime.work_days_per_week": ""}})
         await resolver.set_value("hr.overtime.multiplier", 1.5, scope_type="entity", scope_id=pt, actor="uji",
-                                 reason="pulihkan uji setara PY-T3")
+                                 reason="pulihkan uji setara PY-T3", effective_from=SEJAK)
     return json.loads(json.dumps(hasil, sort_keys=True))
 
 
@@ -163,12 +165,13 @@ async def test_PYT3_setara_kode_lama_dengan_sumber_absensi(klien, db, sesi, pt):
     from services import config_resolver as resolver
     h = await sesi("admin@kainnusantara.id", entitas=pt)
     await resolver.set_value("hr.overtime.sumber", "absensi", scope_type="entity", scope_id=pt, actor="uji",
-                             reason="uji setara PY-T3: cara lama")
+                             reason="uji setara PY-T3: cara lama", effective_from=SEJAK)
     try:
         data = await _dua_keadaan(klien, db, h, pt)
     finally:
-        await resolver.clear_layer("hr.overtime.sumber", scope_type="entity", scope_id=pt, actor="uji",
-                                   reason="pulihkan uji setara PY-T3")
+        # Barisnya dibuang, bukan dicabut (`clear_layer` = berlaku mulai hari ini): slip November uji berikutnya harus
+        # membaca bawaan sistem lagi.
+        await db.config_values.delete_many({"key": "hr.overtime.sumber", "scope_type": "entity", "scope_id": pt})
     if os.environ.get("KN_PYT3_TULIS_POTRET") == "1":   # potret hanya ditulis dari kode lama (lihat docstring modul)
         pytest.skip("potret hanya ditulis dari kode lama")
     lama = _lama()

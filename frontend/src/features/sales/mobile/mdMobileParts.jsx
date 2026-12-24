@@ -3,6 +3,7 @@
  * per berkas). Isi sama persis dengan versi sebelumnya di MobileMdViews.jsx.
  */
 import { ArrowLeft } from "lucide-react";
+import { useSubpageBack } from "./subpageBack";
 import { badgeClass } from "../../sales_admin/workDeskApi";
 
 export const list = (d) => (Array.isArray(d) ? d : d?.items || []);
@@ -19,7 +20,9 @@ export function Chips({ items, value, onChange, prefix }) {
   );
 }
 export const Pill = ({ label, tone = "mute", testId }) => <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${badgeClass(tone)}`} data-testid={testId}>{label}</span>;
-export const Back = ({ label, onClick, testId }) => <button className="m-subpage-back" onClick={onClick} data-testid={testId}><ArrowLeft size={17} /> {label}</button>;
+/** Kembali dari rincian ke daftar: dipegang kepala layar HP; tombolnya sendiri hanya digambar di luar kerangka HP. */
+export const Back = ({ label, onClick, testId }) => (useSubpageBack(onClick) ? null
+  : <button type="button" className="m-subpage-back" onClick={onClick} data-testid={testId}><ArrowLeft size={17} /> {label}</button>);
 // UAT 24 Okt (audit UI tahap 2, G5-59) — form HP berlabel di atas isian (dulu placeholder sebagai label).
 export const Field = ({ label, req, hint, children }) => (
   <label className="block space-y-1 text-[11.5px] font-semibold text-[#4A4B53]">

@@ -121,12 +121,15 @@ test("K-03: pratinjau — server lama tanpa bruto & pesanan tanpa PPN tetap kons
   expect(q(host, "lg-dpp")).toBeNull();
 });
 
-test("K-03: daftar Pesanan — kolom 'Total (termasuk PPN)' + DPP; kartu tahap ber-PPN; ekspor CSV", async () => {
+// Rancangan tampilan Des 2026 (disetujui pemilik): kepala kolom disingkat "Total + PPN" supaya muat satu baris; angkanya tetap
+// termasuk PPN dan DPP tetap terbaca di keterangan sel & rincian. Berkas unduhan memakai nama lengkap.
+test("K-03: daftar Pesanan — kolom 'Total + PPN' + DPP; kartu tahap ber-PPN; ekspor CSV", async () => {
   global.__d4Orders = [SO, { ...SO, id: "so_np", number: "KSC/SO-NP", ppn_amount: 0, dpp: 1045000, grand_total: 1045000 }];
   routeGet({ "/sales-orders/stats/summary": { total_orders: 2, by_status: {
     reserved: { count: 2, total_amount: 2400000, grand_total: 2204950 } } } });
   const { host } = await mount(<OrdersView orders={[]} user={{ role: "admin", permissions: {} }} />);
-  expect(q(host, "orders-col-total").textContent).toBe("Total (termasuk PPN)");
+  expect(q(host, "orders-col-total").textContent).toBe("Total + PPN");
+  expect(q(host, "orders-col-total").title).toMatch(/termasuk PPN/);
   expect(q(host, "orders-col-total-dpp")).toBeNull();
   expect(rupiah(q(host, "order-total-so_d4").textContent)).toBe(1159950);   // dulu total_amount bruto 1.200.000
   expect(rupiah(q(host, "order-dpp-so_d4").textContent)).toBe(1045000);

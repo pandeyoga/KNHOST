@@ -67,15 +67,20 @@ async def list_earmarked(request: Request) -> List[Dict[str, Any]]:
     return await _enrich([safe_doc(r) for r in rolls])
 
 
+async def _roll(roll_id: str, request: Request) -> Dict[str, Any]:
+    """Roll yang boleh dipasang/dilepas pegging-nya: pemeriksaan yang SAMA untuk pasang dan lepas (FASE E-0 L17, G1-E)."""
+    roll = safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
+    if not roll:
+        raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
+    assert_entity_access(roll, "inventory_rolls", await entity_ctx(request))
+    return roll
+
+
 @router.post("/inventory/rolls/{roll_id}/earmark")
 async def earmark_roll(roll_id: str, payload: EarmarkIn, request: Request) -> Dict[str, Any]:
     """Pegging satu roll ke customer/order. Hanya roll `available` yang bisa di-pegging."""
     actor = await require_permission(request, *PEG_PERM)
-    ctx = await entity_ctx(request)
-    roll = safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
-    if not roll:
-        raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
-    assert_entity_access(roll, "inventory_rolls", ctx)   # FASE E-0 (L17)
+    roll = await _roll(roll_id, request)
     if roll.get("status") != "available":
         raise HTTPException(status_code=409, detail="Hanya roll berstatus 'available' yang bisa di-pegging.")
     if payload.ref_type not in ("customer", "order"):
@@ -110,9 +115,7 @@ async def earmark_roll(roll_id: str, payload: EarmarkIn, request: Request) -> Di
 async def unearmark_roll(roll_id: str, request: Request) -> Dict[str, Any]:
     """Lepas pegging dari satu roll."""
     actor = await require_permission(request, *PEG_PERM)
-    roll = safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
-    if not roll:
-        raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
+    roll = await _roll(roll_id, request)
     await db.inventory_rolls.update_one(
         {"id": roll_id}, {"$set": {"earmarked_for": None, "updated_at": now_iso()}})
     await audit(actor.get("name", "system"), "unearmark", "inventory_roll", roll_id,

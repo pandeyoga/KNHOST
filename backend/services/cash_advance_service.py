@@ -47,7 +47,7 @@ from pymongo import ReturnDocument
 from db import db
 from core_utils import new_id, now_iso, next_doc_number, rupiah, safe_doc
 from dependencies import audit, has_permission
-from entity_scope import EntityContext, resolve_list_scope, assert_entity_access, assert_active_entity_access
+from entity_scope import EntityContext, resolve_list_scope, assert_active_entity_access
 from services import gl_service
 from services.book_date import tanggal_buku, tanggal_panjang
 # Kas & Bank 4 — status karyawan HR yang tidak bisa memegang uang muka (sudah keluar): daftar pemilih opname kas.
@@ -233,10 +233,12 @@ async def create_cash_advance(payload, ctx: EntityContext, actor: Dict[str, Any]
     return safe_doc(doc)
 
 
-def cash_advance_query(ctx: EntityContext, entity_id: Optional[str] = None,
-                       status: Optional[str] = None) -> Dict[str, Any]:
-    """Kueri daftar PD yang boleh dilihat pemanggil (aturan PT satu tempat: daftar PD dan daftar kerja kas kecil)."""
-    q = resolve_list_scope(CA_COLL, {}, ctx, entity_id)
+async def cash_advance_query(ctx: EntityContext, entity_id: Optional[str] = None,
+                             status: Optional[str] = None) -> Dict[str, Any]:
+    """Kueri daftar PD yang boleh dilihat pemanggil (aturan PT satu tempat: daftar PD dan daftar kerja kas kecil).
+    G1-E — peran bercakupan terbatas: hanya PD yang ia buat atau yang uangnya ia pegang (`owner_scope`)."""
+    from services.owner_scope import saring_daftar
+    q = await saring_daftar(CA_COLL, {}, ctx, entity_id)
     if status:
         q["status"] = status
     return q
@@ -246,7 +248,7 @@ async def list_cash_advances(ctx: EntityContext, entity_id: Optional[str] = None
                              status: Optional[str] = None,
                              actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Daftar PD + bidang turunan Kas & Bank 4 (`_hiasi`: pemegang, tenggat LPJ, boleh diajukan)."""
-    q = cash_advance_query(ctx, entity_id, status)
+    q = await cash_advance_query(ctx, entity_id, status)
     rows = await db[CA_COLL].find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
     return await _hiasi(rows, actor, list(ctx.allowed_entity_ids or []))
 
@@ -256,6 +258,8 @@ async def get_cash_advance(ca_id: str, ctx: EntityContext) -> Dict[str, Any]:
     if not doc:
         raise HTTPException(status_code=404, detail="Pengajuan Dana tidak ditemukan")
     assert_active_entity_access(doc, CA_COLL, ctx)   # KN-B35 — penjaga KETAT (jalur tulis memakai loader ini)
+    from services.owner_scope import pagari_dokumen
+    await pagari_dokumen(ctx.user, CA_COLL, doc)     # G1-E — pembuat atau pemegang uangnya (peran bercakupan terbatas)
     return safe_doc(doc)
 
 
@@ -1150,10 +1154,12 @@ async def create_settlement(payload, ctx: EntityContext, actor: Dict[str, Any]) 
     return safe_doc(doc)
 
 
-def settlement_query(ctx: EntityContext, entity_id: Optional[str] = None, cash_advance_id: Optional[str] = None,
-                     status: Optional[str] = None) -> Dict[str, Any]:
-    """Kueri daftar LPJ yang boleh dilihat pemanggil (aturan PT satu tempat: daftar LPJ dan daftar kerja kas kecil)."""
-    q = resolve_list_scope(STL_COLL, {}, ctx, entity_id)
+async def settlement_query(ctx: EntityContext, entity_id: Optional[str] = None, cash_advance_id: Optional[str] = None,
+                           status: Optional[str] = None) -> Dict[str, Any]:
+    """Kueri daftar LPJ yang boleh dilihat pemanggil (aturan PT satu tempat: daftar LPJ dan daftar kerja kas kecil).
+    G1-E — peran bercakupan terbatas: LPJ yang ia buat atau LPJ dari PD-nya (`owner_scope`)."""
+    from services.owner_scope import saring_daftar
+    q = await saring_daftar(STL_COLL, {}, ctx, entity_id)
     if cash_advance_id:
         q["cash_advance_id"] = cash_advance_id
     if status:
@@ -1164,7 +1170,7 @@ def settlement_query(ctx: EntityContext, entity_id: Optional[str] = None, cash_a
 async def list_settlements(ctx: EntityContext, entity_id: Optional[str] = None,
                            cash_advance_id: Optional[str] = None,
                            status: Optional[str] = None) -> List[Dict[str, Any]]:
-    q = settlement_query(ctx, entity_id, cash_advance_id, status)
+    q = await settlement_query(ctx, entity_id, cash_advance_id, status)
     return await db[STL_COLL].find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
 
 
@@ -1173,6 +1179,8 @@ async def get_settlement(stl_id: str, ctx: EntityContext) -> Dict[str, Any]:
     if not doc:
         raise HTTPException(status_code=404, detail="Pertanggungjawaban tidak ditemukan")
     assert_active_entity_access(doc, STL_COLL, ctx)  # KN-B35
+    from services.owner_scope import pagari_dokumen
+    await pagari_dokumen(ctx.user, STL_COLL, doc)    # G1-E — ikut PD-nya (peran bercakupan terbatas)
     return safe_doc(doc)
 
 
@@ -1621,7 +1629,8 @@ async def reimburse_payables(ctx: EntityContext, entity_id: Optional[str] = None
     Finance yang hutangnya terbuka ikut dihitung (sumber `klaim`, umur sejak disetujui), supaya laporan = saldo hutang
     reimburse yang sama akunnya. Baris LPJ ber-`sumber` `lpj`."""
     from datetime import datetime, timezone
-    q = resolve_list_scope(STL_COLL, {"status": "posted_to_gl", "hutang_reimburse.status": "open"}, ctx, entity_id)
+    from services.owner_scope import saring_daftar
+    q = await saring_daftar(STL_COLL, {"status": "posted_to_gl", "hutang_reimburse.status": "open"}, ctx, entity_id)
     now = datetime.now(timezone.utc)
     blank = {label: 0.0 for label, _ in REIMBURSE_BUCKETS}
     by_emp: Dict[str, Dict[str, Any]] = {}
@@ -1782,11 +1791,11 @@ async def petty_cash_worklist(ctx: EntityContext, *, entity_id: Optional[str] = 
     if stage and stage not in WORKLIST_STAGES:
         raise HTTPException(status_code=400, detail="Tahap tidak dikenal.")
     per_pd: Dict[str, List[Dict[str, Any]]] = {}
-    async for d in db[STL_COLL].find(settlement_query(ctx, entity_id), {"_id": 0}):
+    async for d in db[STL_COLL].find(await settlement_query(ctx, entity_id), {"_id": 0}):
         per_pd.setdefault(d.get("cash_advance_id") or "", []).append(d)
     cari = (q or "").strip().lower()
     terpilih: List[tuple] = []
-    async for ca in db[CA_COLL].find(cash_advance_query(ctx, entity_id), {"_id": 0}):
+    async for ca in db[CA_COLL].find(await cash_advance_query(ctx, entity_id), {"_id": 0}):
         stl = _lpj_terpilih(per_pd.get(ca.get("id") or "", []))
         if not lihat_pd and not stl:
             continue

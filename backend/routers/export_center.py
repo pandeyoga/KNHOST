@@ -41,6 +41,8 @@ class ExportSpec(BaseModel):
     entity_id: Optional[str] = Field(None, max_length=80)
     location_view: bool = False
     search: Optional[str] = Field(None, max_length=100)   # kotak cari daftar (jalur cari dari registry dataset)
+    # G1-C — nama saringan layar yang dihitung server ("nama" / "nama:pilihan", `services/saringan_layar.py`).
+    screen_filter: Optional[str] = Field(None, max_length=80, pattern=r"^[a-z0-9_]+(:[a-z0-9_]+)?$")
 
 
 class PreviewIn(ExportSpec):

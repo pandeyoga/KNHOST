@@ -50,6 +50,18 @@ export function useLocationScopeSummary(choice, entityKey = "") {
   return summary;
 }
 
+/** Pilihan lokasi dari ringkasan server (dipakai bilah ini dan pemilih PT di bilah atas). */
+export function locationOptions(summary) {
+  return (summary?.options || []).map((o) => (o.kind === "home"
+    ? { ...o, label: summary.home_set ? `Lokasi kerja saya · ${summary.home_label || ""}` : "Lokasi kerja saya (belum diatur)" } : o));
+}
+
+/** Nama cakupan lokasi yang sedang dipakai. */
+export function locationLabel(summary) {
+  const v = summary?.view || {};
+  return (v.mode === "restricted" && summary.restricted ? v.label || summary.home_label : v.label) || "Semua lokasi";
+}
+
 export default function LocationScopeBar({ value = "", onChange, compact = false, quiet = false, testId = "location-scope-bar",
   entityKey = "" }) {
   const summary = useLocationScopeSummary(value, entityKey);
@@ -64,13 +76,10 @@ export default function LocationScopeBar({ value = "", onChange, compact = false
   const view = summary.view || {};
   const unset = view.mode === "unset";
   const restricted = !!summary.restricted;
-  const homeLabel = summary.home_label || "";
-  const options = (summary.options || []).map((o) => (o.kind === "home"
-    ? { ...o, label: summary.home_set ? `Lokasi kerja saya · ${homeLabel}` : "Lokasi kerja saya (belum diatur)" }
-    : o));
+  const options = locationOptions(summary);
   const current = view.choice || "";
   const pick = (v) => { setOpen(false); if (v !== current) onChange?.(v); };
-  const label = restricted && view.mode === "restricted" ? (view.label || homeLabel) : (view.label || "—");
+  const label = locationLabel(summary);
   const canPick = options.length > 1;
   return (
     <div className={`entity-switcher location-scope-bar${compact ? " location-scope-compact" : ""}`} ref={ref} data-testid={testId}>
@@ -79,7 +88,7 @@ export default function LocationScopeBar({ value = "", onChange, compact = false
         title={unset ? "Lokasi kerja akun Anda belum diatur — minta admin mengisinya di Pengaturan › Pengguna & Hak Akses › Akun."
           : restricted ? "Anda dibatasi ke lokasi tugas ini." : "Cakupan lokasi daftar tugas & stok gudang"}
         style={canPick ? undefined : { cursor: "default" }}>
-        {unset ? <AlertTriangle size={14} className="text-[#8C4A00]" /> : <MapPin size={14} />}
+        {unset ? <AlertTriangle size={14} className="text-kn-warning-text" /> : <MapPin size={14} />}
         <span className="entity-switcher-label" data-testid={`${testId}-label`}>Lokasi: {label}</span>
         {restricted && <Lock size={12} aria-label="dibatasi" />}
         {canPick && <ChevronDown size={13} className={open ? "rotate-180 transition-transform" : "transition-transform"} />}
@@ -107,7 +116,7 @@ export default function LocationScopeBar({ value = "", onChange, compact = false
               className={`entity-switcher-item ${o.value === current ? "active" : ""}`}
               onClick={() => pick(o.value)}>
               <span className="truncate">{o.label}</span>
-              {o.value === current && <Check size={14} className="shrink-0 text-[#007AFF]" />}
+              {o.value === current && <Check size={14} className="shrink-0 text-kn-action" />}
             </button>
           ))}
         </div>

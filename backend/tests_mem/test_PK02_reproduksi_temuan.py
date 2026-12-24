@@ -48,11 +48,13 @@ async def test_PK02_GL01_dibalik_dua_kali(db):
 
 async def test_PK02_GL04_tutup_bulan_berjalan(aplikasi):
     from services import closing_service as cs
+    from services.book_date import tanggal_buku
+    hari_ini = tanggal_buku()   # bulan berjalan menurut WIB; bulan UTC tanggal 1 dini hari adalah bulan lalu
     eid = await pt_uji("G04")
     with pytest.raises(ValueError):
-        await cs.close_period("month", now_iso()[:7], AKTOR_UJI, eid,
+        await cs.close_period("month", hari_ini[:7], AKTOR_UJI, eid,
                               suspense_override_reason="uji kerangka", can_override_suspense=True)
-    await jurnal(eid, now_iso()[:10], [("6-2000", 1000, 0), ("1-1100", 0, 1000)], "jurnal hari ini", "g04")
+    await jurnal(eid, hari_ini, [("6-2000", 1000, 0), ("1-1100", 0, 1000)], "jurnal hari ini", "g04")
 
 
 async def test_PK02_GL05_tanggal_buku_wib(aplikasi):

@@ -760,8 +760,10 @@ async def _resume_payment(p: Dict[str, Any], item: Dict[str, Any], actor: Dict[s
 
 # ── Pembacaan & invarian ──────────────────────────────────────────────
 async def list_penalties(entity_id: str = "", status: str = "", doc_id: str = "",
-                        q: str = "", limit: int = 200, customer_id: str = "") -> List[Dict[str, Any]]:
-    flt: Dict[str, Any] = {}
+                        q: str = "", limit: int = 200, customer_id: str = "",
+                        pemilik: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """`pemilik` = klausa cakupan pemilik pemanggil (`owner_scope.klausa_pemilik`; `None` = tanpa saringan)."""
+    flt: Dict[str, Any] = {"$and": [pemilik]} if pemilik else {}
     if customer_id:   # CR-T5 — kartu pelanggan › tab Tagihan (nota denda satu pelanggan)
         flt["customer_id"] = customer_id
     # FASE E-0 (L4) — dukung filter entitas siap-pakai dari `entity_scope.scope_value()`.
@@ -781,8 +783,8 @@ async def list_penalties(entity_id: str = "", status: str = "", doc_id: str = ""
     return [safe_doc(r) for r in rows]
 
 
-async def stats(entity_id: Any = "") -> Dict[str, Any]:
-    flt: Dict[str, Any] = {}
+async def stats(entity_id: Any = "", pemilik: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    flt: Dict[str, Any] = {"$and": [pemilik]} if pemilik else {}
     if isinstance(entity_id, dict):
         flt["entity_id"] = entity_id
     elif entity_id and entity_id != "all":

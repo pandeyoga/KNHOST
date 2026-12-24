@@ -190,6 +190,11 @@
     "send",
     "manage"
    ],
+   "ekatalog": [
+    "view",
+    "create",
+    "update"
+   ],
    "entity": [
     "view",
     "create",
@@ -1036,6 +1041,11 @@
     "send",
     "manage"
    ],
+   "ekatalog": [
+    "view",
+    "create",
+    "update"
+   ],
    "entity": [
     "view"
    ],
@@ -1711,6 +1721,11 @@
     "view",
     "send",
     "manage"
+   ],
+   "ekatalog": [
+    "view",
+    "create",
+    "update"
    ],
    "entity": [
     "view"
@@ -2577,6 +2592,11 @@
     "view",
     "send"
    ],
+   "ekatalog": [
+    "view",
+    "create",
+    "update"
+   ],
    "esign": [
     "view",
     "sign"
@@ -2778,6 +2798,11 @@
    "document_delivery": [
     "view",
     "send"
+   ],
+   "ekatalog": [
+    "view",
+    "create",
+    "update"
    ],
    "esign": [
     "view",
@@ -4807,6 +4832,9 @@
    "integration",
    "settings"
   ],
+  "ekatalog": [
+   "ekatalog"
+  ],
   "entities-access": [
    "entity",
    "permission",
@@ -5347,6 +5375,7 @@
   "penjualan": [
    "color",
    "customer",
+   "ekatalog",
    "internal_request",
    "od_fulfillment",
    "od_pricing",

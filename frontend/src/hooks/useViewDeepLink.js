@@ -23,7 +23,7 @@
  * `useRndDeepLink`, `useCaseDeepLink`) tidak diganggu — parameter lain di query string
  * dipertahankan apa adanya.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { resolveDeepLinkTarget } from "../config/navigationConfig";
 import axios, { API } from "../services/apiClient";
 import { docLinkTarget } from "../features/sales_admin/workDeskApi";
@@ -78,7 +78,7 @@ export default function useViewDeepLink({ role, ready, activeView, activeEntity,
           try {
             const url = new URL(window.location.href);
             url.searchParams.delete("doc");
-            window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+            window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
           } catch (_) { /* noop */ }
         });
       return;
@@ -93,6 +93,14 @@ export default function useViewDeepLink({ role, ready, activeView, activeEntity,
   }, [ready, role]);
 
   // ─── 2) TULIS alamat agar layar aktif selalu bisa dibagikan ────────────────
+  // Des 2026 — `kn-alamat-segarkan` = tombol Kembali HP baru mengembalikan alamat lama; ditulis ulang sesuai layarnya.
+  // Catatan riwayat (`history.state`) dipertahankan: dipakai langkah Kembali (`utils/riwayatKembali.js`).
+  const [segar, setSegar] = useState(0);
+  useEffect(() => {
+    const tulis = () => setSegar((n) => n + 1);
+    window.addEventListener("kn-alamat-segarkan", tulis);
+    return () => window.removeEventListener("kn-alamat-segarkan", tulis);
+  }, []);
   useEffect(() => {
     if (!ready || !activeView) return;
     try {
@@ -104,9 +112,9 @@ export default function useViewDeepLink({ role, ready, activeView, activeEntity,
       url.searchParams.set("view", activeView);
       // P18 AUTH-06 — badan usaha aktif ikut di alamat: tautan yang dibagikan/di-refresh tetap ter-scope.
       if (activeEntity && activeEntity !== "all" && ENTITY_ID_RE.test(activeEntity)) url.searchParams.set("entity", activeEntity);
-      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     } catch (_) {
       /* peramban tanpa History API — abaikan, navigasi tetap jalan */
     }
-  }, [ready, activeView, activeEntity]);
+  }, [ready, activeView, activeEntity, segar]);
 }

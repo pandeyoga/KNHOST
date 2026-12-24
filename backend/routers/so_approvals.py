@@ -22,7 +22,8 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, require_any_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
-from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids, assert_entity_access
+from entity_scope import entity_ctx, resolve_scope_ids
+from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision
 from services import so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
@@ -43,7 +44,7 @@ async def _load_so(order_id: str, ctx) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", ctx)
+    await owner_scope.pagari(order, "sales_orders", ctx, ubah=True)   # G1-E — PT + pemilik pesanan
     return order
 
 
@@ -496,9 +497,10 @@ async def approvals_backlog(request: Request, entity_id: str = None,
     Izin: MEMBACA antrean ≠ MEMUTUSKAN (`approval.view` cukup — Admin Sales yang
     tugasnya mengejar persetujuan nyangkut ikut boleh melihat).
     """
-    await require_any_permission(request, [("order", "approve"), ("approval", "view")])
+    actor = await require_any_permission(request, [("order", "approve"), ("approval", "view")])
     ctx = await entity_ctx(request)
     from services import approval_backlog_service as abl
+    from services.data_scope import sekali_hitung
     # Mode "Semua Entitas" → tanpa saringan (angka gabungan, sama dengan KPI beranda).
     # Selain itu: hanya badan usaha yang memang ditugaskan ke pengguna ini.
     ids = resolve_scope_ids(ctx, entity_id)
@@ -509,7 +511,8 @@ async def approvals_backlog(request: Request, entity_id: str = None,
     # `?oldest=N` → sekalian bawa N dokumen yang PALING LAMA menunggu (umur tunggu),
     # supaya layar bisa menyebut "PO-00010 — menunggu 12 hari", bukan cuma angka.
     n = max(0, min(int(oldest or 0), 25))
-    return await abl.backlog(scope, with_oldest=bool(n), oldest_limit=n or 5)
+    with sekali_hitung():   # G1-E — cakupan pemilik peran bercakupan terbatas, sekali baca untuk semua antrean
+        return await abl.backlog(scope, with_oldest=bool(n), oldest_limit=n or 5, actor=actor)
 
 
 @router.get("/approvals/queue-board/{key}")
@@ -551,9 +554,9 @@ async def approvals_queue(request: Request, type: str = None, entity_id: str = N
     await require_any_permission(request, [("order", "approve"), ("approval", "view")])
     ctx = await entity_ctx(request)
     # Fase 4 · R8 — SO mati tidak menunggu siapa pun (sama dengan antrean `sales_order` & KPI beranda).
-    query = resolve_list_scope("sales_orders", {"pending_approvals.status": "pending",
-                                                "status": {"$nin": list(so_approvals.dead_statuses())}},
-                               ctx, entity_id)
+    query = await owner_scope.saring_daftar("sales_orders", {"pending_approvals.status": "pending",
+                                                             "status": {"$nin": list(so_approvals.dead_statuses())}},
+                                            ctx, entity_id)   # G1-E — PT + pemilik, sama dengan papannya
     orders = await db.sales_orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
     out: List[Dict[str, Any]] = []
     for o in orders:

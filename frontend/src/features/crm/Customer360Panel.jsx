@@ -14,6 +14,7 @@ import { apiErrorText } from "../../utils/apiError";
 import AssignSalesDialog from "../sales_admin/AssignSalesDialog";   // PLB-T7 — satu dialog pindah sales/PT (meja & kartu)
 import OwnerHistoryList from "./OwnerHistoryList";
 import CustomerFormModal from "./CustomerFormModal";
+import AlamatPelanggan from "./alamat/AlamatPelanggan";   // G2-A
 import CustomerColorsSection from "./CustomerColorsSection";
 import CustomerMergeSection from "./CustomerMergeSection";
 import AuditHistoryPanel from "../../components/AuditHistoryPanel";
@@ -244,7 +245,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
             </CustomerExposureBox>
             {/* KF-T5 — aturan Pusat Pengaturan yang bisa dibedakan per pelanggan (denda, masa tenggang, selisih bayar). */}
             <ScopedRulesSection scopeType="customer" scopeId={data.id} scopeLabel={data.name} entityId={data.entity_id || ""} />
-            <ProfileCard data={data} />
+            <ProfileCard data={data} onAlamat={done} />
           </div>
           {body}
         </div>
@@ -287,7 +288,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
   );
 }
 
-function ProfileCard({ data }) {
+function ProfileCard({ data, onAlamat }) {
   const pp = data.payment_profile || {};
   const ms = pp.allowed_methods || [];
   return (
@@ -304,10 +305,12 @@ function ProfileCard({ data }) {
             <span className="font-semibold">{ct.name}</span><span className="text-kn-text-2">{ct.role === "PIC" ? "PIC toko" : ct.role}</span>
             <span className="ml-auto text-kn-text-2">{ct.phone}</span></div>
         )) : <p className="text-kn-text-2" data-testid="customer-360-pic">{data.phone}</p>}
-        {(data.addresses || []).map((ad, i) => (
-          <div key={i} className="flex items-start gap-2"><MapPin size={12} className="mt-0.5 text-kn-text-2" aria-hidden="true" />
-            <span>{ad.address}, {ad.city}</span></div>
-        ))}
+        <div className="flex items-start gap-2" data-testid="customer-360-kota"><MapPin size={12} className="mt-0.5 text-kn-text-2" aria-hidden="true" />
+          <span>{data.city || "Kota belum diisi"}</span></div>
+        <div className="border-t border-kn-divider pt-2">
+          <p className="field-label">Alamat</p>
+          <AlamatPelanggan customer={data} onUbah={(_, pesan) => onAlamat?.(pesan)} testId="customer-360-alamat" />
+        </div>
         <div className="border-t border-kn-divider pt-2">
           <p className="field-label">Profil Pembayaran</p>
           <p data-testid="customer-360-pay-default">Metode utama: <b>{pp.default_method ? paymentMethodLabel(pp.default_method) : "—"}</b>

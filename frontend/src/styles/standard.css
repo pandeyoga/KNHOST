@@ -214,3 +214,6 @@
 
 /* — Kepala detail sebaris baku (`DetailParts.DetailHeader`, B1b UI-60, B4 §3.7): aksi merusak dipisah di ujung — */
 .kn-detail-danger { display: inline-flex; flex-wrap: wrap; gap: 8px; padding-left: 12px; border-left: 1px solid var(--kn-divider); }
+/* Kotak cari sentuh (HP): 48 px, huruf 16 px supaya layar tidak membesar sendiri saat diketik. */
+.search-box.kn-search-touch { min-height: var(--touch-min); padding: 0 12px; }
+.search-box.kn-search-touch input { font-size: var(--fs-16); }

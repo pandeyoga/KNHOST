@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { X, Loader2 } from "lucide-react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
+import { useZLapis } from "@/utils/lapisan";
 import { isianBeda, rekamIsian } from "@/utils/isianBerubah";
 import { askConfirm } from "@/services/confirmService";
 
@@ -144,6 +145,7 @@ export default function FormModal({
   // diketik (pemasok, gudang, 12 roll · 540 yard) HILANG. Kembaran INV-UI-01
   // untuk jalur papan tombol.
   useEscapeClose(open, tutup, busy);
+  const z = useZLapis(open);   // yang terakhir dibuka tampil paling atas
 
   // Kunci scroll halaman di belakang selama modal terbuka.
   useEffect(() => {
@@ -178,7 +180,7 @@ export default function FormModal({
   };
 
   return (
-    <div className="modal-overlay kn-modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
+    <div className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(busy ? undefined : tutup)}>
       <div ref={cardRef} role="dialog" aria-modal="true" aria-label={title}
         data-testid={testId}

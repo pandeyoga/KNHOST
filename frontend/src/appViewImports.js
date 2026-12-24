@@ -90,6 +90,7 @@ export const MakloonClaimRecapView = lazy(() => import("./features/purchasing/ma
 // G2-F — Stok di Mitra Makloon (posisi WIP per mitra × SPK × tahap, tenggat, progres, rantai).
 export const TodoView = lazy(() => import("./features/todo/TodoView"));   // G4-E (N5-1)
 export const DasborPenjualan = lazy(() => import("./features/sales/dashboard/DasborPenjualan"));   // G5-A
+export const EkatalogView = lazy(() => import("./features/sales/ekatalog/EkatalogView"));   // G8-A
 export const PenjualanSayaView = lazy(() => import("./features/sales/PenjualanSayaView"));   // G4-E (N2-b)
 export const MakloonWipView = lazy(() => import("./features/purchasing/makloon/MakloonWipView"));
 export const BarangBsView = lazy(() => import("./features/inventory/bs/BarangBsView"));   // BSK-T9

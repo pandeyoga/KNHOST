@@ -18,6 +18,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { ListToolbar, MetricRow, PageHeader, SearchInput, StatusTabs } from "../../components/ListPageParts";
 import { usePagedList } from "../../hooks/usePagedList";
 import { can } from "../../config/roles";
+import { sortFromParam } from "../../utils/exportSpec";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import DocLink from "../documents/preview/DocLink";
 
@@ -63,6 +64,8 @@ const CSV = {
     { key: "days_late", header: "Hari lewat" }],
 };
 const FILE = { pesanan: "penjualan-saya-pesanan", retur: "penjualan-saya-retur", outstanding: "penjualan-saya-outstanding" };
+/** Excel per tab lewat Pusat Export; saringan "milik saya" + kelompok status dihitung server (G1-C). */
+const UNDUH = { pesanan: { dataset: "sales_orders" }, retur: { dataset: "sales_returns" } };
 const TEKS_BANTU = "Pesanan, retur, dan sisa tagihan yang menjadi milik Anda: pesanan buatan Anda, atas nama Anda, atau tempat "
   + "Anda co-sales. Outstanding = sisa tagihan yang Anda tagih (penanggung jawab tagih) atau yang Anda lihat sebagai co-sales. "
   + "Keep = pesanan belum diverifikasi Admin Sales; Pending stok = ada sisa backorder. Pantau seluruh tim di daftar Pesanan (SO).";
@@ -242,8 +245,8 @@ export default function PenjualanSayaView({ currentUser, selectedEntity }) {
                 ? [{ key: "customer_name", header: "Pelanggan" }, { key: "so_count", header: "SO" }, { key: "outstanding", header: "Sisa tagihan" },
                   { key: "nearest_due", header: "Jatuh tempo terdekat", type: "date" }] : CSV[tab],
                 rows, fetchAll: paged.fetchAll, filename: FILE[tab] }}
-              exportSpec={tab === "pesanan" ? { dataset: "sales_orders", label: FILE.pesanan, search: cari, filters: [] }
-                : tab === "retur" ? { dataset: "sales_returns", label: FILE.retur, search: cari, filters: [] } : null} />
+              exportSpec={UNDUH[tab] ? { ...UNDUH[tab], label: FILE[tab], search: cari, sort: sortFromParam(urutAktif),
+                screenFilter: tab === "pesanan" ? `penjualan_saya:${kelompok}` : "penjualan_saya" } : null} />
           </div>
         )}
       </div>

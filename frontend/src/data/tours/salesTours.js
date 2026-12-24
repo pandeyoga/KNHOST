@@ -57,12 +57,6 @@ export const approveOrder = {
       placement: "right",
     },
     {
-      target: "orders-toolbar",
-      title: "Saring daftar pesanan",
-      content: "Pilih tahap untuk melihat pesanan yang masih perlu diproses.",
-      placement: "bottom",
-    },
-    {
       target: "orders-search-input",
       title: "Cari Pesanan (Opsional)",
       content: "Gunakan search untuk filter cepat berdasarkan nomor order, customer, atau produk.",
@@ -71,7 +65,7 @@ export const approveOrder = {
     {
       target: "[data-testid^='order-card-']",
       title: "Pilih Pesanan",
-      content: "Klik salah satu order pada tabel untuk membuka detail di panel kanan.",
+      content: "Klik salah satu pesanan untuk membuka jendela rinciannya.",
       placement: "right",
       optional: true,
     },

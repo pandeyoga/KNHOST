@@ -10,7 +10,7 @@ import {
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import KeepPendingPanel from "../sales_admin/KeepPendingPanel";
-import { selectWaitingBoards } from "../../config/waitingBoards";
+import { boardTitle, selectWaitingBoards } from "../../config/waitingBoards";
 import HomeWaitingBoards from "./HomeWaitingBoards";
 import MyIncentiveCard from "../incentive/MyIncentiveCard";
 import { MODE_TANPA_MESIN } from "../incentive/incentiveModes";   // KA-9 — satu tempat konstanta mode
@@ -108,10 +108,10 @@ export default function SalesHome({ token, user, onNavigate, onOpenDocument }) {
           onRetry={load} onActed={load} onNavigate={onNavigate} onOpenDocument={onOpenDocument}
           testId="sales-home-boards" className="mb-3 grid gap-2"
           ids={(b) => ({ testIdBase: `sales-home-board-${b.key}`, rowTestIdBase: `sales-home-board-${b.key}-row` })}
-          /* K-11 (permintaan D3) — papan PO Custom yang disaring server ke pelanggan sales ini diberi label cakupan. */
+          /* K-11 (permintaan D3), E8.10 — papan yang disaring server ke sales ini diberi label cakupannya. */
           look={(b, look) => ({
             emptyText: b.owner_scoped && b.key === "special_order" ? "Tidak ada PO custom pelanggan Anda yang menunggu keputusan" : look.empty,
-            title: b.owner_scoped ? `${look.title} · pelanggan Anda` : look.title,
+            title: boardTitle(b, look),
           })} />
 
         {/* KPI */}

@@ -497,6 +497,14 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
     "resources": ["vendor_biaya", "expense_bill"], "nav": ["keuangan", "accounts-payable", "expense-vendors",
                                                            "vendor-bills", "recurring-bills"]})
 
+# G8-A — modul "E-katalog" di grup Penjualan (sesudah Pelanggan & CRM): tab Pelanggan › E-katalog (`ekatalog`).
+MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "customer") + 1, {
+    "id": "ekatalog", "group": "Penjualan", "label": "E-katalog",
+    "description": ("Menyusun pilihan barang untuk pelanggan menjadi tautan dan PDF: buat, perbarui isi, cabut tautan, dan "
+                    "lihat kapan dibuka serta barang apa yang dilihat."),
+    # Tab di menu Pelanggan; menunya sendiri tetap menuntut `customer.view` (VIEW_RESOURCE_OVERRIDES di bawah).
+    "resources": ["ekatalog"], "nav": ["penjualan", "customers-crm", "ekatalog"]})
+
 # BSK (Barang BS, spec §12) — modul "Barang BS": Stok BS, karung kiloan, jenis BS (sumber daya `bs`).
 MODULE_CATALOG.append({"id": "barang_bs", "group": "Gudang", "label": "Barang BS",
                        "description": "Stok barang sortir (BS) per roll dan per karung kiloan, terima karung dari SPK "
@@ -768,6 +776,10 @@ ACTION_LABEL.update({"sales_return.post": "Proses uang retur ke pelanggan (nota 
 # CR-T1 — profil kredit pelanggan (modul Uang Masuk, Piutang & Faktur Pajak).
 RESOURCE_LABEL["credit_profile"] = "Profil Kredit Pelanggan"
 RESOURCE_LABEL["bs"] = "Barang BS"   # BSK
+RESOURCE_LABEL["ekatalog"] = "E-katalog"   # G8-A
+ACTION_LABEL.update({"ekatalog.view": "Lihat e-katalog, jejak dibuka, dan PDF-nya",
+                     "ekatalog.create": "Buat e-katalog dan tautannya untuk pelanggan",
+                     "ekatalog.update": "Perbarui isi dan cabut tautan e-katalog"})
 # BSK-T4 (spec §12) — aksi berisiko `bs.approve`.
 SENSITIVE_ACTIONS[("bs", "approve")] = ("menyetujui penghapusan BS, menerima BS dari PO, dan menurunkan nilai barang — "
                                         "membebankan nilai persediaan")
@@ -1051,6 +1063,7 @@ VIEW_RESOURCE_OVERRIDES["gr-ir"] = ["vendor_bill"]
 VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
 # BSK-T9 — tab Stok & ATP › Barang BS dibuka izin `bs` (GET /api/bs/stok = `bs.view`).
 VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"]
+VIEW_RESOURCE_OVERRIDES["ekatalog"] = ["ekatalog"]   # G8-A
 # G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
 # Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
 VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]

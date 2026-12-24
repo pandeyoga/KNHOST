@@ -259,15 +259,23 @@ async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
         {"customer_id": customer_id},
         {"_id": 0, "id": 1, "number": 1, "status": 1, "payment_status": 1,
          "grand_total": 1, "total_amount": 1, "created_at": 1, "sales_name": 1, "payments": 1,
-         "extra_billing_lines": 1},   # PK-32 — nilai tagihan
+         "extra_billing_lines": 1,   # PK-32 — nilai tagihan
+         "entity_id": 1, "payment_profile_method": 1, "payment_term_code": 1},   # G1-C — piutang atau tunai
     ).sort("created_at", -1).to_list(100)
     from services.customer_activity import aktivitas_toko
+    from services.credit_note_service import outstanding
+    from services.report_basis import pesanan_piutang
     order_history = []
     for o in orders:
+        sisa = 0.0 if o.get("status") in DEAD_STATUSES else outstanding(o)
         order_history.append({
             "id": o.get("id"), "number": o.get("number"), "status": o.get("status"),
             "payment_status": o.get("payment_status"), "grand_total": _order_grand_total(o),
             "paid": _order_paid(o), "created_at": o.get("created_at"), "sales_name": o.get("sales_name", ""),
+            # G1-C — sisa RESMI per pesanan: pesanan yang tidak jadi (batal, ditolak, draf, kedaluwarsa) tidak bersisa;
+            # `is_receivable` = ikut piutang (bukan tunai), aturan yang sama dengan `credit.ar_outstanding`.
+            "entity_id": o.get("entity_id", ""), "outstanding": sisa, "is_open": sisa > 0.01,
+            "is_receivable": pesanan_piutang(o),
         })
     docs = await db.generated_documents.find(
         {"customer_id": customer_id}, {"_id": 0}
@@ -452,10 +460,29 @@ async def can_collect_customer(user: Dict[str, Any], customer: Dict[str, Any]) -
     return any(penilai.peran(o, ids) == ptg.PERAN_PJ for o in terbuka)
 
 
-def can_view_credit(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
-    """Status kredit saat checkout: sales boleh melihat pelanggan mana pun yang bisa ia pesankan (entitas sama)."""
+async def can_read_customer_orders(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
+    """G1-E (O1-6) — MEMBACA tagihan & kredit satu toko: yang menagihnya (`can_collect_customer`) ATAU yang punya pesanan
+    di toko itu menurut aturan "Pesanan Saya" (`sales_ownership.owner_clause`), termasuk co-sales pesanan: ia melihat,
+    tidak menagih. Menagih dan mencatat tetap `can_collect_customer`."""
+    if await can_collect_customer(user, customer):
+        return True
+    pts = _pt_pengguna(user)
+    if not own_scoped(user) or not customer.get("id") or not pts:
+        return False
+    from services.sales_ownership import merge, owner_clause
+    return bool(await db.sales_orders.find_one(
+        merge({"customer_id": customer["id"], "entity_id": {"$in": pts}}, owner_clause(user)), {"_id": 1}))
+
+
+async def can_view_credit(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
+    """Plafon, eksposur, saldo piutang, dan aturan denda satu pelanggan. G1-E — peran bercakupan terbatas (bawaan Sales):
+    toko yang ia pegang / ia tagih / yang punya pesanannya (`can_read_customer_orders`); toko sales lain "terkunci" tanpa
+    piutang dan harga (rancangan toko §6.4, 11 Des; sejak itu checkout toko sales lain memang ditolak). Peran lain:
+    PT pengelola, seperti sebelumnya."""
     if user.get("role") in CROSS_ENTITY_ROLES:   # PR-T6
         return True
+    if own_scoped(user):
+        return await can_read_customer_orders(user, customer)
     return _entity_allowed(user, customer)
 
 

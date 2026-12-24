@@ -15,11 +15,12 @@ from fastapi import APIRouter, HTTPException, Request
 
 from db import db
 from dependencies import audit, current_user, require_permission
-from entity_scope import entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
 from pagination import envelope, get_page_params, is_paged
 from schemas_contracts import (ContractStatusIn, MakloonPolicyIn, SupplierContractCreate,
                                SupplierContractPatch, TariffPreviewIn)
 from services import contract_service as cs
+from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from services import doc_refs_service as _refs  # INV-REF-04 — sapu tautan sebelum hapus
 from services import makloon_claim_service as mcs
 from services.uom_rules_service import UomRuleError
@@ -29,6 +30,11 @@ router = APIRouter(prefix="/api")
 
 def _err(exc: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
+
+
+async def _pagari(contract_id: str, request: Request) -> Dict[str, Any]:
+    """Kontrak ada dan milik PT yang ditugaskan ke pengguna — sama dengan daftarnya (404)."""
+    return await owner_scope.ambil_dokumen(request, cs.COLL, contract_id, tidak_ada="Kontrak tidak ditemukan")
 
 
 # ── Daftar & statistik ───────────────────────────────────────────────
@@ -121,6 +127,7 @@ async def tariff_preview(payload: TariffPreviewIn, request: Request) -> Dict[str
 @router.get("/supplier-contracts/{contract_id}")
 async def get_contract(contract_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "supplier_contract", "view")
+    await _pagari(contract_id, request)
     doc = await cs.get_contract(contract_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Kontrak tidak ditemukan")
@@ -132,7 +139,7 @@ async def create_contract(payload: SupplierContractCreate, request: Request) -> 
     actor = await require_permission(request, "supplier_contract", "create")
     ctx = await entity_ctx(request)
     data = payload.model_dump()
-    entity_id = data.get("entity_id") or ctx.active_entity_id
+    entity_id = resolve_requested_entity(ctx, data.get("entity_id"))
     try:
         doc = await cs.create_contract(data, entity_id=entity_id, actor=actor.get("name", ""))
     except cs.ContractError as exc:
@@ -148,6 +155,7 @@ async def create_contract(payload: SupplierContractCreate, request: Request) -> 
 async def patch_contract(contract_id: str, payload: SupplierContractPatch,
                          request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "supplier_contract", "update")
+    await _pagari(contract_id, request)
     try:
         doc = await cs.patch_contract(contract_id, payload.model_dump(exclude_none=True),
                                       actor=actor.get("name", ""))
@@ -162,6 +170,7 @@ async def patch_contract(contract_id: str, payload: SupplierContractPatch,
 async def set_contract_status(contract_id: str, payload: ContractStatusIn,
                               request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "supplier_contract", "update")
+    await _pagari(contract_id, request)
     try:
         doc = await cs.set_status(contract_id, payload.status, reason=payload.reason,
                                   actor=actor.get("name", ""))
@@ -175,6 +184,7 @@ async def set_contract_status(contract_id: str, payload: ContractStatusIn,
 @router.delete("/supplier-contracts/{contract_id}")
 async def delete_contract(contract_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "supplier_contract", "delete")
+    await _pagari(contract_id, request)
     doc = await cs.get_contract(contract_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Kontrak tidak ditemukan")

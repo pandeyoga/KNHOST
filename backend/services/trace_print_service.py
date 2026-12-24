@@ -26,8 +26,9 @@ def _nilai(n: Dict[str, Any]) -> str:
 
 
 async def build_trace_doc(doc_type: str, doc_id: str, depth: Optional[int], printed_by: str,
-                          viewer_perms: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
-    tr = await refs.trace(doc_type, doc_id, depth=depth, viewer_perms=viewer_perms)
+                          viewer_perms: Optional[Dict[str, List[str]]] = None,
+                          pembaca: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    tr = await refs.trace(doc_type, doc_id, depth=depth, viewer_perms=viewer_perms, pembaca=pembaca)
     a = tr["anchor"] or {}
     num = {n["key"]: n["number"] for n in tr["nodes"]}
     items = [{"no": i, "stage": n["label"], "number": n["number"] + (" ★" if n.get("is_anchor") else ""),
@@ -67,9 +68,11 @@ async def build_trace_doc(doc_type: str, doc_id: str, depth: Optional[int], prin
 
 
 async def render_trace(doc_type: str, doc_id: str, depth: Optional[int], printed_by: str, fmt: str = "pdf",
-                       viewer_perms: Optional[Dict[str, List[str]]] = None):
-    """PK-17 — `viewer_perms` = izin peran pencetak (`None` = sistem): nominal disaring seperti layar jejak."""
-    doc = await build_trace_doc(doc_type, doc_id, depth, printed_by, viewer_perms)
+                       viewer_perms: Optional[Dict[str, List[str]]] = None,
+                       pembaca: Optional[Dict[str, Any]] = None):
+    """PK-17 — `viewer_perms` = izin peran pencetak (`None` = sistem): nominal disaring seperti layar jejak. G1-E —
+    `pembaca` = akun pencetak: simpul di luar cakupan pemiliknya terkunci."""
+    doc = await build_trace_doc(doc_type, doc_id, depth, printed_by, viewer_perms, pembaca)
     cfg = await svc.get_template_cfg(svc.DEFAULT_CODE)
     branding = await svc.get_branding(doc.pop("entity_id") or None)
     html = render_html(cfg, branding, doc)

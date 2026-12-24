@@ -82,7 +82,7 @@ async def customer_balance(customer_id: str, request: Request, entity_id: Option
     actor = await require_any_permission(request, [("payment_plan", "view"), ("credit_profile", "view")],
                                          detail=PESAN_SALDO)
     customer = await _pelanggan(customer_id)
-    if not can_view_credit(actor, customer):
+    if not await can_view_credit(actor, customer):
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     eid = resolve_requested_entity(await entity_ctx(request), entity_id)
     return await cbs.get(customer_id, eid)

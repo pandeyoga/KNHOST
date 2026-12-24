@@ -420,6 +420,7 @@ STATIK=(
   # DP-02 (audit 22 Des) — INV-UI-LUAR-01: halaman aplikasi tidak memuat skrip, gaya, atau huruf dari pihak luar (dulu ada
   # perekam sesi peninggalan alat pembuat awal). Self-test = bukti-merah.
   "guard:tanpa_skrip_luar (INV-UI-LUAR-01, tanpa berkas pihak luar)|python scripts/guardrails/verify_tanpa_skrip_luar.py --self-test"
+  "guard:pemilih_alamat (INV-ALAMAT-01, satu pemilih alamat pelanggan)|python scripts/guardrails/verify_pemilih_alamat.py --self-test"
   # INV-ROLE-01 — peran hanya dari REGISTRY & wewenang hanya dari IZIN.
   # Terukur 2026-08-14 (FASE E-8): dua peran baru membongkar 3 kebiasaan lama —
   # (a) peta label peran lokal berisi 4 peran → layar menampilkan "Sales_admin";
@@ -438,6 +439,10 @@ STATIK=(
   # `== / != "admin"`; audit 06 §6 Fase 0). Self-test menyisipkan dua gerbang nama peran → wajib memerah.
   "guard:role_gate_api SELF-TEST (bukti-merah sisipan role_in/== admin)|python scripts/guardrails/verify_role_gate_api.py --self-test"
   "guard:role_gate_api (INV-ROLE-03, wewenang backend dari izin)|python scripts/guardrails/verify_role_gate_api.py"
+  # G1-E — INV-SCOPE-02: pintu yang mengambil dokumen terdaftar wajib memeriksa badan usaha & pemiliknya lewat
+  # `services/owner_scope` (atau pagar cakupan lain). Ratchet per berkas: garis dasar hanya boleh menyusut.
+  "guard:doc_fence SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_doc_fence.py --self-test"
+  "guard:doc_fence (INV-SCOPE-02, dokumen lewat pagar PT & pemilik)|python scripts/guardrails/verify_doc_fence.py"
   # PR-T5 — INV-PERM-01: tiap pasangan izin di katalog diperiksa server (literal, katalog persetujuan, atau daftar
   # "diperiksa dinamis" bertanda berkas pemeriksanya); tiap sumber daya tepat satu modul & berlabel; tiap aksi berlabel.
   "guard:permission_checked SELF-TEST (bukti-merah sisipan izin tanpa pemeriksa)|python scripts/guardrails/verify_permission_checked.py --self-test"

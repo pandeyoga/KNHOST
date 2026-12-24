@@ -201,7 +201,8 @@ async def _gabung_alamat(source: Dict[str, Any], tgt: str, *, actor: str, reason
                 if a.get("id") and sama:
                     alih[a["id"]] = sama
                 continue
-            tambah.append({**a, "is_primary": not alamat and not tambah})
+            utama = not alamat and not a.get("archived_at") and not any(x["is_primary"] for x in tambah)
+            tambah.append({**a, "is_primary": utama, "is_billing": False})   # G2-A — alamat tagih tetap milik target
             if a.get("id"):
                 ids.add(a["id"])
             if _teks_alamat(a):

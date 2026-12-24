@@ -34,7 +34,7 @@ export const PAGE_META = {
   "sample-orders":        { kicker: "Penjualan",      title: "Pesanan Sample (SOS) \u00b7 Terpisah dari SO Biasa" },
   amendments:             { kicker: "Keuangan \u00b7 Kendali", title: "Pusat Amandemen \u00b7 Koreksi Ber-alasan & Ber-jejak" },
   "tax-invoices":         { kicker: "Keuangan \u00b7 Pajak", title: "Faktur Pajak Keluaran" },
-  "returns":              { kicker: "Retur",          title: "Retur Pelanggan & Barang Sisa" },
+  "returns":              { kicker: "Retur",          title: "Retur Pelanggan" },
   "returns-hub":          { kicker: "Retur",          title: "Retur \u00b7 Pelanggan \u00b7 Antar-PT \u00b7 Supplier" },
   "return-manifests":     { kicker: "Retur",          title: "Kiriman Retur ke Rancamalang" },   // RQC-T13
   "return-claims":        { kicker: "Retur",          title: "Klaim Retur ke Pemasok & Makloon" },   // RQC-T13
@@ -46,6 +46,7 @@ export const PAGE_META = {
   "internal-requests":    { kicker: "Antar-PT", title: "Permintaan Internal (PIN)" },
   "todo-tasks":           { kicker: "Kerja saya",     title: "Tugas Saya · tugas manual & berulang" },
   "sales-dashboard":      { kicker: "Penjualan",      title: "Dasbor Penjualan" },
+  "ekatalog":             { kicker: "Penjualan",      title: "E-katalog untuk pelanggan" },   // G8-A
   "my-sales":             { kicker: "Penjualan",      title: "Penjualan Saya · pesanan, retur & outstanding" },
   "keep-pending":         { kicker: "Penjualan",      title: "Keep & Pending · pesanan menunggu" },
   "repair-orders":        { kicker: "Gudang",         title: "Perbaikan · repair, celup ulang, finishing ulang" },

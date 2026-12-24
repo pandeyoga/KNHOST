@@ -19,6 +19,7 @@ import { entityShortFromCtx } from "../../../utils/entityLabel";   // FIX-8 (UI-
 import { useLive, useLoadTurn } from "../../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_REGISTRATION } from "../../wms/liveWmsTopics";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — label RFID tag opname yang belum ditulis
+import { CetakUlangButton } from "../../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 
 export default function RegistrationDetail({ sessionId, onChanged }) {
   const [s, setS] = useState(null);
@@ -75,7 +76,7 @@ export default function RegistrationDetail({ sessionId, onChanged }) {
   };
   const approve = async (groupKeys, acceptExceptions = false) => {
     const groups = (rec?.groups || []).filter((g) => !groupKeys.length || groupKeys.includes(g.key));
-    const noCost = groups.filter((g) => g.new > 0 && !(g.unit_cost > 0) && !g.result);
+    const noCost = groups.filter((g) => g.new > 0 && g.unit_cost !== undefined && !(g.unit_cost > 0) && !g.result);
     const reason = await askReason({ title: groupKeys.length ? "Setujui produk ini?" : "Setujui seluruh sesi?", confirmLabel: "Setujui",
       message: "Roll baru & tag dibuat, roll lama yang cocok dipakai ulang, roll lama tak terdaftar dihapus, selisih dijurnal per produk." });
     if (!reason) return;
@@ -153,6 +154,7 @@ export default function RegistrationDetail({ sessionId, onChanged }) {
           {["approved", "approved_with_exceptions"].includes(s.status) && p.pending_write > 0 && (
             <PrintRfidButton source={`reg:${s.id}`} label={`Cetak label RFID (${p.pending_write} tag belum ditulis)`}
               testId="reg-print-rfid" title={`Cetak label RFID — Opname ${s.number || ""}`.trim()} />)}
+          {["approved", "approved_with_exceptions"].includes(s.status) && <CetakUlangButton source={`reg:${s.id}`} testId="reg-cetak-ulang" />}
         </div>
         <table className="w-full text-[12px]">
           <thead><tr className="text-left text-[#8E8E93]"><th>Rak</th><th>Zona</th><th className="text-right">Bin</th><th className="text-right">Roll terdaftar</th><th className="text-right">Selesai</th></tr></thead>
@@ -192,7 +194,7 @@ export default function RegistrationDetail({ sessionId, onChanged }) {
                     <td><QtyDual rolls={g.old_rolls} measure={g.old_qty} unit={g.unit} /></td>
                     <td><QtyDual rolls={g.registered_rolls} measure={g.registered_qty} unit={g.unit} />{g.unverified_length ? <div className="text-[10.5px] text-amber-700">{g.unverified_length} panjang belum terverifikasi</div> : null}</td>
                     <td className="text-right tabular-nums">{g.reuse} / {g.new} / {g.missing_rolls}</td>
-                    <td className="text-right tabular-nums">{formatCurrency(g.value_net)}<div className="text-[10.5px] text-[#8E8E93]">biaya rata-rata {formatCurrency(g.unit_cost)} · {g.cost_basis || "—"}</div></td>
+                    <td className="text-right tabular-nums">{formatCurrency(g.value_net)}<div className="text-[10.5px] text-[#8E8E93]">{g.unit_cost !== undefined ? `biaya rata-rata ${formatCurrency(g.unit_cost)} · ` : ""}{g.cost_basis || "—"}</div></td>
                     <td className="text-right">
                       {g.result ? <span className="text-[11px] font-semibold" data-testid={`reg-group-result-${g.product_id}`}>{GROUP_RESULT[g.result.status] || g.result.status}</span>
                         : (canApplyNow &&

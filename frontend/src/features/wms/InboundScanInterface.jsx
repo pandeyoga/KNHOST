@@ -13,6 +13,7 @@ import useReceivingUom from "../../hooks/useReceivingUom";
 import { formatQty } from "../../utils/formatters";
 import RollLabelActions from "../../components/RollLabelActions";
 import { PrintRfidButton } from "../rfid/PrintRfidDialog";   // Paket B — cetak label RFID hasil penerimaan
+import { CetakUlangButton } from "../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 import { kgPerBaseUnit } from "../../utils/uom";
 import { parseDecimal } from "../../utils/decimalInput";
 import ScanLabelStatsCard from "./inbound/ScanLabelStatsCard";
@@ -366,6 +367,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
                 <PrintRfidButton source={`grn:${lotResult.task?.id || ""}`} rollIds={lotResult.rolls.map((r) => r.id)}
                   testId="gr-print-rfid" title="Cetak label RFID — hasil penerimaan" />
               )}
+              {(lotResult.rolls || []).length > 0 && lotResult.task?.id && <CetakUlangButton source={`grn:${lotResult.task.id}`} testId="gr-cetak-ulang" />}
             </div>
             <button data-testid="gr-lot-result-close" className="text-[#6B6B73]"
               onClick={() => setLotResult(null)}><X size={14} /></button>

@@ -5,7 +5,6 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
-import { askConfirm } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
 
@@ -124,19 +123,12 @@ export function useDaftarDokumen(endpoint, { params = {}, search = "", kunci = "
 }
 
 
-/** Tinjauan akhir m6 — tutup formulir BMM/BKL (Esc, klik luar, ✕, Batal) dengan isian yang belum disimpan → tanya
- *  "Buang perubahan?" dulu. `isi` = keadaan formulir (dibandingkan dengan keadaan saat dibuka; kunci React `key`
- *  diabaikan). Tanpa perubahan → langsung tertutup. Hanya formulir yang memakainya — FormModal lain tidak berubah. */
-export function useTutupAman(isi, onClose) {
+/** Tinjauan akhir m6 — true bila isian formulir BMM/BKL sudah berubah dari saat dibuka (kunci React `key` diabaikan). Dikirim ke
+ *  `FormModal dirty={…}`: daftar roll hasil pindai bukan kotak isian, jadi tidak terbaca sendiri oleh FormModal. Pertanyaannya
+ *  ("Buang isian?") sama dengan semua form lain — dulu formulir ini bertanya sendiri. */
+export function useIsianBerubah(isi) {
   const teks = JSON.stringify(isi, (k, v) => (k === "key" ? undefined : v));
   const awal = useRef(null);
   if (awal.current === null) awal.current = teks;
-  const berubah = teks !== awal.current;
-  return useCallback(async () => {
-    if (berubah && !(await askConfirm({
-      title: "Buang perubahan?", message: "Isian formulir ini belum disimpan dan akan hilang bila ditutup.",
-      confirmLabel: "Buang perubahan", cancelLabel: "Lanjut mengisi", tone: "danger", testId: "form-buang-konfirmasi",
-    }))) return;
-    onClose?.();
-  }, [berubah, onClose]);
+  return teks !== awal.current;
 }

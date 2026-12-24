@@ -10,7 +10,8 @@ import AmendmentProposeModal from "../finance/amendments/AmendmentProposeModal";
 import { autoReasonFor } from "../finance/amendments/AmendmentItemRows";
 import { MobilePurchaseRequisitions, prCreatedText, prRealizationText } from "../sales/mobile/MobileMdViews";
 import { MobileMdProducts } from "../sales/mobile/MobileMdProducts";
-import { CustomerAddressSheet, CustomerFollowupSheet } from "../sales/mobile/MobileSalesFlows";
+import { CustomerFollowupSheet } from "../sales/mobile/MobileSalesFlows";
+import AlamatForm from "../crm/alamat/AlamatForm";   // G2-A — satu form alamat untuk HP dan komputer
 import MobileMdApp from "../sales/mobile/MobileMdApp";
 import MobileOrders from "../sales/mobile/MobileOrders";
 import { HUB_TABS } from "../../config/hubTabs";
@@ -254,11 +255,13 @@ test("Ubah SKU MD HP = VariantEditor desktop: varian dari induk (harga DASAR, ve
 
 test("Alamat kirim & tindak lanjut HP → FormModal; pilihan hasil berlabel, isian ≥ desktop", async () => {
   routeGet({});
-  const addr = await mount(<CustomerAddressSheet customer={{ id: "c1", name: "Toko A", pic_name: "Bu Ani" }} onClose={() => {}} />);
+  const addr = await mount(<AlamatForm customer={{ id: "c1", name: "Toko A", pic_name: "Bu Ani" }} onClose={() => {}} testId="m-address-form" />);
   expect(q(addr.host, "m-address-form").className).toMatch(/\bkn-modal-card\b/);
   expect(q(addr.host, "m-address-form-close")).not.toBeNull();
-  expect(q(addr.host, "m-address-form-save").disabled).toBe(true);
-  for (const t of ["Label alamat", "Nama penerima", "No. HP penerima", "Alamat lengkap", "Jadikan alamat utama"]) expect(addr.host.textContent).toContain(t);
+  await click(q(addr.host, "m-address-form-simpan"));
+  expect(q(addr.host, "m-address-form-kurang").textContent).toContain("alamat jalan");
+  expect(mockPost).not.toHaveBeenCalled();
+  for (const t of ["Nama alamat", "Nama penerima", "No. HP penerima", "Jalan dan nomor", "Catatan untuk pengirim", "Alamat kirim utama", "Dipakai untuk faktur"]) expect(addr.host.textContent).toContain(t);
   const fu = await mount(<CustomerFollowupSheet customer={{ id: "c1", name: "Toko A" }} orders={[{ id: "so1", number: "SO-1", grand_total: 1000 }]} onClose={() => {}} />);
   expect(q(fu.host, "m-followup-form").className).toMatch(/\bkn-modal-card\b/);
   expect(q(fu.host, "m-followup-form").querySelector("#m-followup-outcome-label").textContent).toBe("Hasil");
@@ -272,6 +275,8 @@ test("Menu HP MD: Labdip/Handfeel/Proofing → SATU baris R&D Produk Baru (label
   const onOpenFull = jest.fn();
   const { host } = await mount(<MobileMdApp user={{ id: "u3", role: "md", name: "Rina", permissions: { product: ["view"] } }} onOpenFull={onOpenFull} />);
   await click(q(host, "m-md-tab-more"));
+  // Des 2026 — daftar menu HP diturunkan dari menu komputer dan terlipat per kelompok: buka dulu semua kelompoknya.
+  for (const b of host.querySelectorAll('[data-testid^="mobile-more-section-toggle-"][aria-expanded="false"]')) await click(b);
   for (const v of ["rnd-labdip", "rnd-handfeel", "rnd-proofing"]) expect(q(host, `m-md-full-${v}`)).toBeNull();
   const row = q(host, "m-md-full-rnd-samples");
   const desktopLabel = HUB_TABS["rnd-hub"].find((t) => t.view === "rnd-samples").label;
@@ -280,7 +285,7 @@ test("Menu HP MD: Labdip/Handfeel/Proofing → SATU baris R&D Produk Baru (label
   await click(row);
   expect(onOpenFull).toHaveBeenCalledWith("rnd-hub", "rnd-samples", { preset: { mode: "gallery", type: "", purpose: "all" } });
   await click(q(host, "m-md-full-rnd-designs"));
-  expect(onOpenFull).toHaveBeenLastCalledWith("designer-hub", "rnd-designs");   // baris lain tetap tanpa preset
+  expect(onOpenFull).toHaveBeenLastCalledWith("designer-hub", "rnd-designs", undefined);   // baris lain tetap tanpa preset
 });
 
 test("PR HP (G5-60, temuan R7): nomor dokumen realisasi dari data server — PO atau Order Makloon; 'belum tercatat' hanya bila kosong", () => {

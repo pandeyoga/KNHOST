@@ -87,6 +87,7 @@ test("D-17: satu kontrol status — tab tahap ber-nilai Rp, tanpa kartu pipeline
     reserved: { count: 2, grand_total: 200000 }, waiting_approval: { count: 1, grand_total: 100000 } } } });
   const { host } = await mount(<OrdersView orders={[]} user={{ role: "admin", permissions: {} }} />);
   expect(q(host, "orders-pipeline")).toBeNull();
+  expect(q(host, "tab-list")).toBeNull();                             // rancangan Des 2026: bukan deret tab
   // M17 — tahap = dropdown "Tahap" (nilai di label opsi), bukan deret tab.
   expect([...q(host, "orders-stage").options].find((o) => o.value.startsWith("reserved")).textContent).toContain("300.000");
   expect(q(host, "orders-status-detail")).toBeNull();                 // "Semua tahap" tidak punya sub-status
@@ -109,7 +110,8 @@ test("D-17 → G5-A: Pesanan menunjuk satu Dasbor Penjualan; tautan lama tetap s
       <ViewPresetProvider preset={preset}><OrdersView orders={[]} user={{ role, permissions: {} }} /></ViewPresetProvider>
     </AppNavProvider>);
   const a = await mount(layar(null));
-  await click(q(a.host, "orders-buka-dasbor"));
+  expect(q(a.host, "tab-dashboard").textContent).toContain("Analitik");   // rancangan Des 2026: tombol di bilah daftar
+  await click(q(a.host, "tab-dashboard"));
   expect(go).toHaveBeenCalledWith("sales-dashboard", expect.anything());
   go.mockClear();
   await mount(layar({ view: "orders", nonce: 1, tab: "dashboard" }));
@@ -117,7 +119,7 @@ test("D-17 → G5-A: Pesanan menunjuk satu Dasbor Penjualan; tautan lama tetap s
   const c = await mount(layar({ view: "orders", nonce: 2, stage: "done" }));
   expect(q(c.host, "orders-stage").value).toBe("done");
   const d = await mount(layar(null, "sample_admin"));                 // peran tanpa Dasbor Penjualan: tanpa tombol
-  expect(q(d.host, "orders-buka-dasbor")).toBeNull();
+  expect(q(d.host, "tab-dashboard")).toBeNull();
 });
 
 test("D-17: Analitik › Ringkasan tanpa widget pesanan ganda — kartu tautan ke Dasbor Penjualan", async () => {

@@ -1521,6 +1521,23 @@ for _role, _mods in KODE_DEFAULT_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G8-A — E-KATALOG (tautan umum & PDF pilihan barang untuk pelanggan). Sumber daya baru `ekatalog` (modul akses "E-katalog",
+# tab Pelanggan › E-katalog):
+#   * `view`   — melihat katalog dalam cakupan data peran (milik sendiri / tim / semua), jejak dibuka, dan PDF-nya;
+#   * `create` — menyusun katalog baru dan mendapat tautannya (dengan harga hanya bila juga memegang `nominal.harga_jual`);
+#   * `update` — memperbarui isi (tautan tetap, masa berlaku mulai lagi) dan mencabut tautan.
+# Bawaan: Admin, Manajer, Admin Sales, Sales, dan Finance (K-FIN-01: setara Manajer — ditulis eksplisit karena blok ini
+# sesudah blok K-FIN-01). Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules`
+# (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+G8A_DEFAULT_PAIRS = {r: {"ekatalog": ("view", "create", "update")} for r in ("admin", "manager", "finance", "sales_admin",
+                                                                             "sales")}
+for _role, _mods in G8A_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # Gelombang besar G5-A — Dasbor Penjualan (`/api/penjualan/*`): `sales_dashboard.view` melihat angka penjualan dalam
 # cakupan data perannya, `sales_dashboard.export` mengunduh laporannya. Penerima bawaan = peran yang hari ini melihat angka
 # penjualan: Admin, Manajer, Finance (K-FIN-01: setara Manajer, ditulis eksplisit), Sales, Admin Sales. Sales hanya melihat

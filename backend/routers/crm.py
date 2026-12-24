@@ -176,13 +176,8 @@ async def list_credit_override_reasons(request: Request) -> List[Dict[str, Any]]
 
 async def _cakupan_izin(actor: Dict[str, Any], query: Dict[str, Any]) -> Dict[str, Any]:
     """PR-T4 — cakupan data peran: pengguna "milik sendiri/tim" melihat izin yang ia ajukan atau milik pelanggannya."""
-    if own_scoped(actor):
-        from services.customer_service import scope_query
-        cids = await db.customers.distinct("id", scope_query(actor, {}))
-        ands = list(query.pop("$and", []) or [])
-        ands.append({"$or": [{"requested_by_id": in_clause(await owner_ids(actor))}, {"customer_id": {"$in": cids}}]})
-        query["$and"] = ands
-    return query
+    from services import pemilik_dokumen
+    return await pemilik_dokumen.saring("credit_overrides", query, actor)
 
 
 @router.get("/credit-overrides")
@@ -305,7 +300,7 @@ async def get_credit_status(customer_id: str, request: Request, amount: float = 
     if not customer:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
     # INV-ENTITY-01 (KN-079-IDOR-CREDIT-STATUS P1): konsisten dgn /360 — cegah bocor kredit/AR lintas-PT.
-    if not can_view_credit(actor, customer):
+    if not await can_view_credit(actor, customer):
         raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
     from entity_scope import resolve_requested_entity
     from services import credit_gate as cg

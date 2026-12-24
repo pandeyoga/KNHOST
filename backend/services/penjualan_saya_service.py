@@ -48,6 +48,7 @@ KELOMPOK_URUT = tuple(KELOMPOK_STATUS)
 #: kolom urut daftar pesanan saya (daftar putih; `grand_total` hanya bila harga jual tidak tersamar).
 PESANAN_SORT = ("created_at", "updated_at", "number", "customer_name", "status", "grand_total")
 PESANAN_SORT_NOMINAL = ("grand_total",)
+PESANAN_CARI = ("number", "customer_name", "sales_name")      # kotak cari layar & unduhannya (G1-C)
 RETUR_SORT = ("created_at", "updated_at", "number", "customer_name", "status", "order_number")
 OUTSTANDING_SORT_SO = ("days_late", "outstanding", "due_date", "customer_name", "order_number")
 OUTSTANDING_SORT_PEL = ("outstanding", "max_days_late", "nearest_due", "customer_name", "so_count")

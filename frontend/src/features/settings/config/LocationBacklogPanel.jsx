@@ -31,7 +31,7 @@ export default function LocationBacklogPanel({ canEdit = true }) {
   const [tried, setTried] = useState(false);
   const startEdit = (r) => { setEditing(`${r.collection}/${r.doc_id}`); setDraft({ ...r, country_code: r.country_code || "ID" }); setErr(""); setTried(false); };
   const save = async (r) => {
-    const miss = locationIncomplete(draft);
+    const miss = locationIncomplete(draft, { kodePosOpsional: r.collection === "customers" });   // G2-A — pelanggan cukup sampai kota
     if (miss) { setErr(`Alamat: ${miss}`); setTried(true); return; }
     setSaving(true); setErr("");
     try {
@@ -53,7 +53,7 @@ export default function LocationBacklogPanel({ canEdit = true }) {
         <div>
           <h3 data-testid="location-backlog-headline">{data ? `${data.total} alamat belum terverifikasi` : "Memuat…"}</h3>
           <p>Data lama yang belum punya provinsi, kota/kabupaten, dan kode pos yang sah menurut registry Kemendagri 2025.
-            Lengkapi satu per satu — pilih dari daftar atau ketik kode pos untuk isi otomatis. Alamat utama pelanggan ikut dilengkapi.</p>
+            Lengkapi satu per satu: pilih dari daftar atau ketik kode pos untuk isi otomatis. Pelanggan cukup sampai kota; alamat utama di kota yang sama ikut dilengkapi.</p>
         </div>
         <button className="btn-secondary btn-sm" onClick={load} disabled={busy} data-testid="location-backlog-refresh">
           {busy ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Muat ulang
@@ -77,7 +77,7 @@ export default function LocationBacklogPanel({ canEdit = true }) {
                   <td style={{ minWidth: 320 }}>
                     {isEdit ? (
                       <div style={{ maxWidth: 560 }}>
-                        <LocationFields testId={`locfix-${r.doc_id}`} compact showErrors={tried} value={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} />
+                        <LocationFields testId={`locfix-${r.doc_id}`} compact showErrors={tried} kodePosOpsional={r.collection === "customers"} value={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} />
                       </div>
                     ) : (
                       <span data-testid={`location-backlog-current-${r.doc_id}`}>{[r.address, r.city, r.province, r.postal_code].filter(Boolean).join(", ") || "—"}</span>

@@ -12,7 +12,7 @@
  *     dua format, tanpa varian tombol kedua.
  *
  * Props: dataset · label (kata benda, mis. "kedatangan") · scope ("work"|"active"|"all") · filters · search
- * (teks) · sort · dateRange · entityId · locationView · columns · legacyCsv (fungsi) · disabled · testId ·
+ * (teks) · sort · dateRange · entityId · locationView · columns · screenFilter (saringan layar milik server) · legacyCsv (fungsi) · disabled · testId ·
  * unsupported (teks alasan: saringan layar yang belum bisa diikuti berkas server → butir Excel/CSV server dinonaktifkan
  * dengan alasan tertulis, bukan diam-diam mengunduh data yang lebih luas dari layar) ·
  * sumber (G5-A) = { url: (format) => alamat GET, formats: [{ key, label, hint }] } untuk layar yang berkasnya disusun
@@ -65,7 +65,7 @@ function saveBlob(blob, name) {
 
 export default function ExportMenu({
   dataset, label = "data", scope = "active", filters, search, sort, dateRange, entityId, locationView = false,
-  columns, legacyCsv = null, disabled = false, testId = "export", className = "", unsupported = "", requires = null, sumber = null,
+  columns, legacyCsv = null, disabled = false, testId = "export", className = "", unsupported = "", requires = null, screenFilter = "", sumber = null,
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState("");
@@ -98,7 +98,7 @@ export default function ExportMenu({
     if (format === "csv" && legacyCsv) { await legacyCsv(); return; }
     setBusy(format);
     try {
-      const body = buildExportSpec({ dataset, format, label, scope, filters, search, sort, dateRange, entityId, locationView, columns });
+      const body = buildExportSpec({ dataset, format, label, scope, filters, search, sort, dateRange, entityId, locationView, columns, screenFilter });
       const res = sumber ? await axios.get(sumber.url(format), { responseType: "blob" })
         : await axios.post(`${API}/export-center/quick`, body, { responseType: "blob" });
       if (res.status === 202) {

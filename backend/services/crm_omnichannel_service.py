@@ -10,18 +10,23 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
+from domain_registry import enum_items, values_of
 
-STAGES = ["new", "qualified", "proposal", "won", "lost"]
-STAGE_LABELS = {
-    "new": "Baru", "qualified": "Kualifikasi", "proposal": "Penawaran",
-    "won": "Menang", "lost": "Kalah",
-}
+# G1-C — tahap prospek dari registri enum (sumber yang sama dengan layar komputer & HP lewat `/api/enums`).
+STAGES = values_of("lead_stage")
+STAGE_LABELS = {v["value"]: v["label"] for v in enum_items("lead_stage")}
+TAHAP_BERJALAN = [v["value"] for v in enum_items("lead_stage") if not v.get("closed")]
 CHANNELS = ["phone", "email", "whatsapp", "meeting", "chat", "sms", "other"]
 
 
 # ═══════════════════════════════════════════════════════════════════════════
 #  LEADS
 # ═══════════════════════════════════════════════════════════════════════════
+
+def _tahap(lead: Dict[str, Any]) -> str:
+    """Tahap prospek; tahap lama yang tidak dikenal dibaca sebagai tahap pertama supaya tidak hilang dari papan."""
+    return lead.get("stage") if lead.get("stage") in STAGES else STAGES[0]
+
 
 async def list_leads(scope: Dict[str, Any], stage: Optional[str] = None,
                      owner_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -37,7 +42,7 @@ async def board(scope: Dict[str, Any]) -> Dict[str, Any]:
     rows = await db.crm_leads.find(scope, {"_id": 0}).sort("updated_at", -1).to_list(2000)
     columns = []
     for s in STAGES:
-        items = [r for r in rows if r.get("stage") == s]
+        items = [r for r in rows if _tahap(r) == s]
         columns.append({
             "stage": s,
             "label": STAGE_LABELS[s],
@@ -52,7 +57,7 @@ async def pipeline_stats(scope: Dict[str, Any]) -> Dict[str, Any]:
     rows = await db.crm_leads.find(scope, {"_id": 0}).to_list(5000)
     by_stage: Dict[str, Any] = {}
     for s in STAGES:
-        items = [r for r in rows if r.get("stage") == s]
+        items = [r for r in rows if _tahap(r) == s]
         by_stage[s] = {
             "count": len(items),
             "value": round(sum(float(r.get("est_value", 0) or 0) for r in items), 2),
@@ -60,7 +65,7 @@ async def pipeline_stats(scope: Dict[str, Any]) -> Dict[str, Any]:
     won = by_stage["won"]["count"]
     lost = by_stage["lost"]["count"]
     decided = won + lost
-    open_stages = ["new", "qualified", "proposal"]
+    open_stages = TAHAP_BERJALAN
     return {
         "by_stage": by_stage,
         "win_rate": round(won / decided * 100, 1) if decided > 0 else 0.0,
@@ -121,7 +126,8 @@ async def update_lead(lead_id: str, data: Dict[str, Any]) -> Optional[Dict[str, 
         upd["est_value"] = float(upd["est_value"] or 0)
     if "stage" in upd:
         if upd["stage"] not in STAGES:
-            raise ValueError("stage tidak valid")
+            nama = [STAGE_LABELS[k] for k in STAGES]
+            raise ValueError(f"Tahap prospek tidak dikenal. Pilih: {', '.join(nama[:-1])}, atau {nama[-1]}.")
         if upd["stage"] != existing.get("stage"):
             upd["stage_changed_at"] = now_iso()
     if upd.get("owner_id") and not upd.get("owner_name"):
@@ -141,8 +147,9 @@ async def convert_lead(lead_id: str, actor: Dict[str, Any],
                        existing_customer_id: Optional[str] = None, *, isian: Optional[Dict[str, Any]] = None):
     """Lead → pelanggan. Ke toko yang ada: `assert_customer_usable` + `can_access_customer`, pemegang tidak diubah. Ke toko
     baru (PLG-T5): lewat `customer_write_service.create_customer(sumber="lead")` — nama toko = `isian.name` atau perusahaan
-    lead (kosong → 400 `NAMA_TOKO_KOSONG`, tanpa cadangan "Pelanggan Baru"), alamat wajib (isian atau lead), pemegang = pemilik
-    lead yang harus aktif di daftar sales PT (→ 400 `SALES_BUKAN_DAFTAR`). Semua validasi sebelum klaim; galat sesudah klaim
+    lead (kosong → 400 `NAMA_TOKO_KOSONG`, tanpa cadangan "Pelanggan Baru"), PIC & HP = isian atau kontak lead, kota wajib
+    (→ 400 `KOTA_WAJIB`; keputusan S2: cukup sampai kota, alamat jalan boleh menyusul), pemegang = pemilik lead yang harus
+    aktif di daftar sales PT (→ 400 `SALES_BUKAN_DAFTAR`). Semua validasi sebelum klaim; galat sesudah klaim
     melepas kunci lead."""
     from fastapi import HTTPException
     from services import customer_ownership as co
@@ -170,13 +177,14 @@ async def convert_lead(lead_id: str, actor: Dict[str, Any],
         customer_id = None
         ent = lead.get("entity_id") or DEFAULT_ENTITY_ID
         nama = (isian.get("name") or "").strip() or (lead.get("company") or "").strip()
-        periksa_nama_toko(nama, lead.get("name") or "")                   # 400 NAMA_TOKO_KOSONG / NAMA_SAMA_PIC
+        pic = (isian.get("pic_name") or "").strip() or (lead.get("name") or "").strip()
+        periksa_nama_toko(nama, pic)                                      # 400 NAMA_TOKO_KOSONG / NAMA_SAMA_PIC
         alamat = (isian.get("address") or lead.get("address") or "").strip()
-        if len(alamat.strip("-").strip()) < 3:
-            raise cws._galat(400, "ALAMAT_WAJIB", "Alamat toko wajib diisi (minimal 3 huruf).")
+        if not any((x or "").strip() for x in (isian.get("city"), isian.get("city_code"), lead.get("city"))):
+            raise cws._galat(400, "KOTA_WAJIB", cws.PESAN_KOTA_WAJIB)
         await co.periksa_daftar_sales([lead.get("owner_id") or ""], ent)    # 400 SALES_BUKAN_DAFTAR
         data = {**{k: v for k, v in isian.items() if k not in ("name", "address", "alasan_kembar") and v},
-                "name": nama, "pic_name": lead.get("name") or "", "phone": lead.get("phone") or "",
+                "name": nama, "pic_name": pic, "phone": (isian.get("phone") or "").strip() or lead.get("phone") or "",
                 "email": lead.get("email") or "", "address": alamat, "assigned_sales_id": lead["owner_id"]}
         data.setdefault("city", lead.get("city") or "")
     # INV-ATOMIC-01 — klaim lead (belum punya customer_id) sebelum customer/interaksi ditulis:

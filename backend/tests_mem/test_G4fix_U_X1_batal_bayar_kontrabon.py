@@ -15,9 +15,9 @@ kontrabon = 1.400.000 = Σ sisa dua tagihan (700.000 + 700.000) → selisih reko
 """
 import pytest
 
-from core_utils import now_iso
 from pembantu import saldo_akun, tutup_periode
 from services import config_resolver as resolver
+from services.book_date import tanggal_buku
 
 KSC = "ent_ksc"
 REK = "rek_x1"
@@ -44,7 +44,7 @@ async def _kontrabon_lunas(klien, db, s):
     for _ in range(2):
         s["n"] += 1
         r = await klien.post("/api/expense-bills", headers=s["h"], json={
-            "vendor_id": s["vid"], "supplier_invoice_no": f"INV-X1-{s['n']}", "bill_date": now_iso()[:10],
+            "vendor_id": s["vid"], "supplier_invoice_no": f"INV-X1-{s['n']}", "bill_date": tanggal_buku(),
             "lines": BARIS, "tax_mode": "non_ppn"})
         assert r.status_code == 200, r.text
         r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=s["h"])
@@ -56,7 +56,7 @@ async def _kontrabon_lunas(klien, db, s):
     cb = r.json()
     await db.contra_bons.update_one({"id": cb["id"]}, {"$set": {"status": "approved"}})
     r = await klien.post(f"/api/contra-bons/{cb['id']}/pay", headers={**s["h"], "Idempotency-Key": f"x1-{cb['id']}"},
-                         json={"amount": 1400000, "paid_at": now_iso()[:10], "bank_account_id": REK,
+                         json={"amount": 1400000, "paid_at": tanggal_buku(), "bank_account_id": REK,
                                "method": "transfer"})
     assert r.status_code == 200 and r.json()["status"] == "paid", r.text
     cb = await db.contra_bons.find_one({"id": cb["id"]}, {"_id": 0})
@@ -115,7 +115,7 @@ async def test_G4fix_X1_batal_di_tingkat_kontrabon_membuka_semua_tagihan(klien, 
     # Kontrabon bisa dibayar lagi (kunci saga lepas; pembayaran batal tidak dihitung).
     assert "saga_lock" not in await db.contra_bons.find_one({"id": cb["id"]}, {"_id": 0})
     r = await klien.post(f"/api/contra-bons/{cb['id']}/pay", headers={**siap["h"], "Idempotency-Key": f"x1b-{cb['id']}"},
-                         json={"amount": 1400000, "paid_at": now_iso()[:10], "bank_account_id": REK,
+                         json={"amount": 1400000, "paid_at": tanggal_buku(), "bank_account_id": REK,
                                "method": "transfer"})
     assert r.status_code == 200 and r.json()["status"] == "paid", r.text
     assert await saldo_akun("2-1120", KSC) == hutang_awal
@@ -153,7 +153,7 @@ async def test_G4fix_X1_periksa_tanpa_tulisan(klien, db, siap, akun, sesi, peran
     await db.cash_transactions.update_one({"id": bayar["cash_txn_id"]}, {"$set": {"reconciled_amount": 0}})
     await utuh()
     # Periode tanggal pembalik (hari ini) ditutup → 409, tanpa klaim.
-    bulan = now_iso()[:7]
+    bulan = tanggal_buku()[:7]   # bulan WIB, sama dengan tanggal pembaliknya
     await tutup_periode(KSC, bulan)
     r = await klien.post(url, headers=siap["h"], json={"note": "salah rekening bayar"})
     assert r.status_code == 409, r.text

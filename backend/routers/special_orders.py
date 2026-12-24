@@ -147,7 +147,7 @@ async def list_special_orders(
     - customer_id: Filter by customer
     - entity_id: Filter by entity
     """
-    await require_permission(request, "order", "view")
+    user = await require_permission(request, "order", "view")
     ctx = await entity_ctx(request)
     
     query = {}
@@ -160,6 +160,8 @@ async def list_special_orders(
     elif origin == "special_order":
         query["origin"] = {"$ne": "redesign"}
     query = resolve_list_scope("special_orders", query, ctx, entity_id)
+    from services import pemilik_dokumen   # G1-C — satu aturan pemilik untuk daftar, angka status, dan unduhan
+    query = await pemilik_dokumen.saring("special_orders", query, user)
     
     special_orders = await db.special_orders.find(
         query,
@@ -167,7 +169,8 @@ async def list_special_orders(
     ).sort("created_at", -1).to_list(500)
     
     # Aggregate stats (ter-scope entitas, lepas dari filter status/customer)
-    stats_match = resolve_list_scope("special_orders", {}, ctx, entity_id)
+    stats_match = await pemilik_dokumen.saring("special_orders", resolve_list_scope("special_orders", {}, ctx, entity_id),
+                                               user)
     pipeline = [
         {"$match": stats_match},
         {"$group": {
@@ -229,14 +232,8 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
     
     # Get shipping address
-    address = {}
-    if payload.shipping_address_id:
-        address = next(
-            (a for a in customer.get("addresses", []) if a["id"] == payload.shipping_address_id),
-            customer.get("addresses", [{}])[0] if customer.get("addresses") else {}
-        )
-    else:
-        address = customer.get("addresses", [{}])[0] if customer.get("addresses") else {}
+    from services.customer_identity import alamat_kirim   # G2-A — dulu alamat PERTAMA, bukan alamat utama
+    address = alamat_kirim(customer, payload.shipping_address_id) or {}
     
     entity_id = payload.entity_id or customer.get("entity_id") or ctx.active_entity_id
     from services.customer_order_guard import periksa_pelanggan_pesanan   # PLG-T10 (KP-5)
@@ -1085,6 +1082,7 @@ async def approve_special_order_endpoint(
     await require_permission(request, "order", "approve")
     user = await current_user(request)
 
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     special_order = safe_doc(await db.special_orders.find_one({"id": order_id}, {"_id": 0}))
     if not special_order:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
@@ -1175,6 +1173,7 @@ async def reject_special_order_endpoint(
     await require_permission(request, "order", "approve")
     user = await current_user(request)
     
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     # Check if user can reject
     special_order = safe_doc(await db.special_orders.find_one({"id": order_id}, {"_id": 0}))
     if not special_order:
@@ -1244,6 +1243,7 @@ async def create_pr_from_special_order(
     await require_permission(request, "purchase_requisition", "create")
     user = await current_user(request)
 
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     so = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     if not so:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
@@ -1516,6 +1516,7 @@ async def delete_special_order(
     await require_permission(request, "order", "delete")
     user = await current_user(request)
     
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     special_order = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     if not special_order:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")

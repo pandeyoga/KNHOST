@@ -2040,7 +2040,8 @@ async def seed_sales_extras_foundation() -> None:
     if await db.special_orders.count_documents({"entity_id": entity_id}) == 0:
         cust = await db.customers.find_one({"entity_id": entity_id}, {"_id": 0}) or await db.customers.find_one({}, {"_id": 0})
         if cust:
-            addr = (cust.get("addresses") or [{}])[0]
+            from services.customer_identity import alamat_utama
+            addr = alamat_utama(cust) or {}
             samples = [
                 {"desc": "Kain jacquard custom motif logo perusahaan", "qty": 500, "unit": "yard", "price": 85000, "status": "draft", "umur_hari": 0},
                 {"desc": "Sutra dobby warna Pantone khusus (indent 6 minggu)", "qty": 300, "unit": "yard", "price": 145000, "status": "pending_approval", "umur_hari": 9},

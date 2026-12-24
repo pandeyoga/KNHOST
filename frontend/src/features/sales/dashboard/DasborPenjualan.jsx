@@ -4,7 +4,6 @@
  * memakai saringan yang sama. "Pesanan" dan "Terkirim" = `services/definisi_penjualan.py`; layar ini tidak menghitung.
  */
 import { useCallback, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import ExportMenu from "../../../components/ExportMenu";
@@ -61,13 +60,10 @@ export default function DasborPenjualan({ user, onOpenOrder }) {
   return (
     <div className="flex flex-col gap-4 max-sm:pt-1" data-testid="dasbor-penjualan">
       <SaringanPenjualan saringan={saringan} onSaringan={(s) => ubah({ saringan: s })} daftarPt={daftarPt} tanpaSales={tanpaSales}
-        aksi={<>
-          <Button jenis="teks" icon={RefreshCw} onClick={muatUlang} sibuk={Boolean(d) && loading} testId="penjualan-muat-ulang">Muat ulang</Button>
-          {d?.bisa_unduh && (
-            <ExportMenu label="laporan penjualan" disabled={Boolean(galat)} testId="penjualan-unduh"
-              sumber={{ formats: Object.values(FORMAT_UNDUH), url: (format) => `${API}/penjualan/unduh?${kueri(pakai, { format, belah: st.belah, butir: st.butir })}` }} />
-          )}
-        </>} />
+        aksi={d?.bisa_unduh && (
+          <ExportMenu label="laporan penjualan" disabled={Boolean(galat)} testId="penjualan-unduh"
+            sumber={{ formats: Object.values(FORMAT_UNDUH), url: (format) => `${API}/penjualan/unduh?${kueri(pakai, { format, belah: st.belah, butir: st.butir })}` }} />
+        )} />
       {error && <ErrorNotice message={error} onRetry={muatUlang} />}
       {!d && loading && <div className="h-28 animate-pulse rounded-lg bg-kn-neutral-soft" aria-label="Memuat angka penjualan" />}
       {d && (

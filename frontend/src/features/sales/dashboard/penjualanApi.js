@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import { NOMINAL_MASK_RP, formatCompactIDR, formatCurrency, formatQty, todayWib } from "../../../utils/formatters";
+import { MUAT_ULANG_EVENT } from "../../../utils/refreshSignal";
 
 export const PERIODE = [
   { key: "hari_ini", label: "Hari ini" }, { key: "kemarin", label: "Kemarin" }, { key: "7_hari", label: "7 hari terakhir" },
@@ -101,6 +102,12 @@ export function useAmbil(jalur) {
       .catch((e) => { if (id === urut.current) setSt({ data: null, loading: false, error: e }); });
   }, [jalur]);
   useEffect(() => { muat(); return () => { urut.current += 1; }; }, [muat]);
+  // Halaman dibuka lagi atau menu yang aktif ditekan: semua bagian layar memuat ulang bersama (tanpa tombol sendiri).
+  useEffect(() => {
+    if (!jalur) return undefined;
+    window.addEventListener(MUAT_ULANG_EVENT, muat);
+    return () => window.removeEventListener(MUAT_ULANG_EVENT, muat);
+  }, [jalur, muat]);
   return { ...st, muatUlang: muat };
 }
 

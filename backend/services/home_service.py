@@ -140,6 +140,8 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
         so_q: Dict[str, Any] = {"customer_id": {"$in": cust_ids}}
         if ent_scope:
             so_q["entity_id"] = ent_scope
+        from services.sales_ownership import apply_scope
+        so_q = apply_scope(so_q, actor)   # G1-E (E8.10) — tokonya sendiri pun bisa punya pesanan sales lain
         raw = await db.sales_orders.find(so_q, {"_id": 0}).sort("created_at", -1).to_list(8)
         for o in raw:
             recent_orders.append({

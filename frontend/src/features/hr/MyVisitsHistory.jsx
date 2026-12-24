@@ -16,7 +16,8 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNMonthPicker from "@/components/KNMonthPicker";
 import { apiErrorText } from "../../utils/apiError";
 import { myVisitsHistory } from "../sales_admin/workDeskApi";
-import { OUTCOME_PILL, VISIT_STATUS_PILL, fmtMin, fmtTime, monthStr } from "./trackingUtils";
+import { VISIT_STATUS_PILL, fmtMin, fmtTime, monthStr } from "./trackingUtils";
+import { VisitOutcomePill } from "./VisitResultFields";
 
 export default function MyVisitsHistory() {
   const [month, setMonth] = useState(monthStr());
@@ -83,7 +84,6 @@ export default function MyVisitsHistory() {
       ) : (
         <div className="max-h-[420px] divide-y divide-[#EFF0F2] overflow-y-auto">
           {rows.map((v) => {
-            const oc = OUTCOME_PILL[v.outcome] || OUTCOME_PILL[""];
             const st = VISIT_STATUS_PILL[v.status] || VISIT_STATUS_PILL.done;
             return (
               <div key={v.id} data-testid={`my-visit-hist-${v.id}`}
@@ -94,7 +94,7 @@ export default function MyVisitsHistory() {
                 <span className="text-[11.5px] tabular-nums">{fmtTime(v.check_in?.ts)}</span>
                 <span className="text-[11.5px] tabular-nums">{fmtTime(v.check_out?.ts)}</span>
                 <span className="text-right text-[11.5px] tabular-nums">{fmtMin(v.duration_min)}</span>
-                <span><span className={`status-pill ${oc.cls}`}>{oc.label}</span></span>
+                <span><VisitOutcomePill visit={v} /></span>
                 <span><span className={`status-pill ${st.cls}`}>{st.label}</span></span>
               </div>
             );

@@ -6,6 +6,7 @@ import MobileTokoPicker from "../../sales/mobile/MobileTokoPicker";
 import { PosFBT } from "../PosFBT";
 import { SalesTeamEditor, salesTeamError, customerDefaultTeam, useSalesTeamRules } from "../SalesTeamEditor";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
+import { alamatAktif, alamatUtama } from "../../../utils/alamatPelanggan";
 import { onImageError, productImage } from "../../../utils/productImage";
 
 const lineTotal = (it) => Number(it.product?.price || 0) * Number(it.quantity || 0);
@@ -35,7 +36,7 @@ export function MobileCartSheet({
   const removeItem = (pid) => setCart((cur) => cur.filter((it) => it.product.id !== pid));
 
   const customer = customers.find((c) => c.id === selectedCustomer?.id) || selectedCustomer;
-  const addresses = customer?.addresses || [];
+  const addresses = alamatAktif(customer);
 
   async function placeOrder() {
     if (!selectedCustomer?.id) { setStep("checkout"); return; }
@@ -106,7 +107,7 @@ export function MobileCartSheet({
                   entityId={entityId}
                   value={selectedCustomer}
                   testId="mobile-customer-select"
-                  onPick={(row) => { setSelectedCustomer(row); setSelectedAddress(row?.addresses?.[0]?.id || ""); }}
+                  onPick={(row) => { setSelectedCustomer(row); setSelectedAddress(alamatUtama(row)?.id || ""); }}
                   onClear={() => { setSelectedCustomer(null); setSelectedAddress(""); }}
                 />
               </div>
