@@ -21,12 +21,12 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
 | G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | antre | |
 | G2-C | 2 | Sisa satu-sumber, ganti sandi sendiri, penjaga | antre | |
-| G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | antre | |
+| G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | jalan | |
 | G3-B | 3 | Aplikasi HP gudang lengkap | antre | |
 | G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | antre | |
 | G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | antre | |
 | G4-B | 4 | Info perjalanan retur | antre | |
-| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | antre | |
+| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | jalan | |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | antre | |
 | G5-D | 5 | Siap data besar | antre | |
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | antre | |

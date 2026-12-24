@@ -94,7 +94,7 @@ export function DaftarAturan({ s, blocks, entities = [], tid = "cfg", pickEntity
   // PY-T3 — butir lain yang termuat (kunci → butir) untuk keterangan kunci pasangan di kartu (`SettingKeyExtra`).
   const peers = useMemo(() => Object.fromEntries(s.items.map((i) => [i.key, i])), [s.items]);
   return blocks.map((sec, n) => (
-    <div key={sec.id} className="contents">
+    <div key={sec.kunci || sec.id} className="contents">
       {sec.kepala ? (
         <div className="cfg-group-line" data-testid={`cfg-group-head-${sec.kepala.id}`}>
           <b>{sec.kepala.label}</b>
@@ -155,7 +155,7 @@ export default function SettingsBrowser({ s, entities = [], groupNav = "side", e
   // Hasil cari / tema lintas kelompok: per kelompok; "Semua kelompok": per kelompok lalu per sub-judul; selain itu per
   // sub-judul kelompok aktif.
   const semuaBlok = () => groups.flatMap((g) => bySection(aktif.filter((i) => i.group === g.id), sectionsOf(g.id))
-    .map((sec, n) => (n === 0 && groups.length > 1 ? { ...sec, id: sec.id, kepala: g } : sec)));
+    .map((sec, n) => ({ ...sec, kunci: `${g.id}|${sec.id}`, ...(n === 0 && groups.length > 1 && { kepala: g }) })));
   const blocks = term || crossTheme || s.tema ? perKelompok(aktif) : s.semua ? semuaBlok() : bySection(aktif, sectionsOf(group));
   const lipat = !term && s.semua && aktif.length > BATAS_TERBUKA;
   const kosong = !s.loading && !s.denied && !s.error && shown.length - (domain && !term ? shown.length - aktif.length : 0) === 0;
