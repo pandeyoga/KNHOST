@@ -58,6 +58,9 @@ export const AUDIT_ACTION_LABEL = {
   design_gallery_ai_illustrate: "Ilustrasi AI galeri dibuat", design_gallery_ai_comment: "Komentar ilustrasi AI",
   design_gallery_ai_comment_delete: "Komentar ilustrasi AI dihapus", design_gallery_autotag: "Auto-tag AI galeri",
   integrations_update: "Integrasi AI diubah", integrations_gemini_test: "Uji koneksi Gemini",
+  penyimpanan_foto_disimpan: "Pengaturan penyimpanan foto diubah", penyimpanan_foto_diuji: "Sambungan penyimpanan foto diuji",
+  penyimpanan_foto_dihidupkan: "Penyimpanan foto di Cloudflare dihidupkan", penyimpanan_foto_dimatikan: "Penyimpanan foto di Cloudflare dimatikan",
+  penyimpanan_foto_dipindahkan: "Foto lama dipindahkan ke Cloudflare", penyimpanan_foto_server_dikosongkan: "Salinan foto di server dikosongkan",
   document_generated: "Dokumen dihasilkan", journal_entry_created: "Jurnal dibuat", gl_posted: "Diposting ke GL",
   // UAT 24 Okt (audit UI tahap 2) — G0-16: kunci yang tampil di Jejak Audit dengan humanize Inggris
   // ("Reservation Expired", "Login") atau tak cocok dengan pola <sumber daya>_<kata kerja> di bawah.

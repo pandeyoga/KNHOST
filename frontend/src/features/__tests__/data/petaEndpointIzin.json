@@ -6,6 +6,7 @@
 "GET /access/roles/*/history": {"salah_satu": [], "semua": [["permission", "view"]]},
 "GET /access/roles/*/summary": {"salah_satu": [["permission", "view"], ["user", "view"]], "semua": []},
 "GET /admin/integrations": {"salah_satu": [], "semua": [["integration", "manage"]]},
+"GET /admin/integrations/penyimpanan-foto": {"salah_satu": [], "semua": [["integration", "manage"]]},
 "GET /admin/integrations/whatsapp": {"salah_satu": [], "semua": [["integration", "manage"]]},
 "GET /ai/actions": {"salah_satu": [], "semua": [["ai", "view"]]},
 "GET /ai/facts/status": {"salah_satu": [], "semua": [["ai", "manage"]]},
