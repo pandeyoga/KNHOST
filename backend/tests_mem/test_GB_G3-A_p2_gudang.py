@@ -410,6 +410,89 @@ async def test_periksa_barang_retur_ikut_tempat_barangnya(db, uji):
     await wajib_barang_retur(await db.users.find_one({"id": uji["luar"]["_id"]}), {"id": "rt_belum_ada_barang"}, "memeriksa")
 
 
+# ─── Pagar menilai gudang hanya bila dokumennya dibaca beserta kolom gudangnya ─────────────────────────────────────
+
+async def _tugas_potong(db, ent, n):
+    tid = f"tk_gp2_potong_{ent}_{n}"
+    so = f"so_gp2_potong_{ent}_{n}"
+    await db.sales_orders.insert_one({"id": so, "number": so.upper(), "entity_id": ent, "customer_id": f"cus_gp2_{ent}", "status": "confirmed",
+                                      "items": [{"product_id": KAIN, "quantity": 2.0, "unit": "meter", "price": JUAL}], "created_at": now_iso()})
+    await db.inventory_rolls.insert_one(_roll(f"r2_potong_{ent}_{n}", ent))
+    await db.wms_tasks.insert_one({"id": tid, "flow_type": "outbound", "source_type": "sales_order", "task_subtype": "sample_cut", "status": "created",
+                                   "quantity": 2.0, "picked_qty": 0.0, "order_id": so, "order_number": so.upper(), "product_id": KAIN, "sku": "GP2-1",
+                                   "product_name": "Kain Pagar", "warehouse_id": WH, "entity_id": ent, "unit": "meter",
+                                   "suggested_roll_id": f"r2_potong_{ent}_{n}", "suggested_roll_no": f"R2_POTONG_{ent}_{n}".upper(), "created_at": now_iso()})
+    return tid, so
+
+
+async def test_potong_contoh_ikut_gudang_bukan_pt(klien, db, uji):
+    tid, so = await _tugas_potong(db, KANDA, 1)
+    isi = {"roll_id": f"r2_potong_{KANDA}_1", "actual_length": 2.0}
+    r = await klien.post(f"/api/outbound/tasks/{tid}/cut-sample", headers=_h(uji, "luar"), json=isi)
+    assert r.status_code in (403, 404), r.text[:200]
+    for gudang in (WH, ""):   # paket potong satu pesanan: gudangnya disebut maupun tidak
+        r = await klien.post(f"/api/outbound/so/{so}/cut-samples", headers=_h(uji, "luar"), json={"warehouse_id": gudang})
+        assert r.status_code in (403, 404) or not r.json()["cut"], (gudang, r.text[:200])
+    assert (await db.wms_tasks.find_one({"id": tid}))["status"] == "created"
+    assert (await db.inventory_rolls.find_one({"id": isi["roll_id"]}))["length_remaining"] == 40.0
+    tid, so = await _tugas_potong(db, CST, 1)
+    _ok(await klien.post(f"/api/outbound/tasks/{tid}/cut-sample", headers=_h(uji, "petugas"), json={"roll_id": f"r2_potong_{CST}_1", "actual_length": 2.0}))
+    tid, so = await _tugas_potong(db, CST, 2)
+    assert len(_ok(await klien.post(f"/api/outbound/so/{so}/cut-samples", headers=_h(uji, "petugas"), json={"warehouse_id": WH}))["cut"]) == 1
+
+
+async def test_kirim_sekaligus_untuk_pt_mana_pun(klien, uji):
+    """Petugas gudangnya sampai ke pemeriksaan muatannya, bukan ditolak karena PT pesanannya."""
+    r = await klien.post(f"/api/outbound/so/so_gp2_{CST}/dispatch-batch?warehouse_id={WH}", headers=_h(uji, "petugas"))
+    assert r.status_code not in (403, 404), r.text[:200]
+    r = await klien.post(f"/api/outbound/so/so_gp2_{KANDA}/dispatch-batch?warehouse_id={WH}", headers=_h(uji, "luar"))
+    assert r.status_code == 403, r.text[:200]
+
+
+async def test_lot_roll_dan_makloon_ikut_gudangnya(klien, db, uji):
+    _ok(await klien.get(f"/api/rolls/r2_stok_{CST}_0/lot", headers=_h(uji, "petugas")))
+    assert (await klien.get(f"/api/rolls/r2_stok_{KANDA}_0/lot", headers=_h(uji, "luar"))).status_code == 404
+    for e in (CST, KANDA):
+        await db.makloon_orders.insert_one({"id": f"mko_gp2_{e}", "mko_number": f"MKO-GP2-{e}", "entity_id": e, "status": "in_progress", "steps": [],
+                                            "from_warehouse_id": WH, "target_warehouse_id": WH, "created_at": now_iso()})
+    assert (await klien.get(f"/api/makloon-wip/rantai/mko_gp2_{CST}", headers=_h(uji, "petugas"))).status_code == 200
+    assert (await klien.get(f"/api/makloon-wip/rantai/mko_gp2_{KANDA}", headers=_h(uji, "luar"))).status_code == 404
+
+
+def test_dokumen_dibaca_beserta_kolom_pagarnya():
+    """Penjaga: pintu yang membaca sebagian kolom lalu memagari dokumennya wajib ikut membaca kolom yang dinilai pagar
+    (`entity_scope.proyeksi_pagar`)."""
+    import ast
+    from pathlib import Path
+    from services.lingkup_gudang import KLAUSA
+    from services.location_scope import WAREHOUSE_FIELDS
+    PAGAR, kurang = {"assert_entity_access", "assert_active_entity_access", "pastikan_akses", "guard_doc", "pagari"}, []
+    for f in sorted((Path(__file__).parents[1] / "routers").glob("*.py")):
+        for fn in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if not isinstance(fn, ast.AsyncFunctionDef):
+                continue
+            sempit = {}
+            for n in ast.walk(fn):
+                if not (isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)):
+                    continue
+                for c in ast.walk(n.value):
+                    if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "find_one" and isinstance(c.func.value, ast.Attribute) \
+                            and len(c.args) > 1 and isinstance(c.args[1], ast.Dict) and None not in c.args[1].keys:
+                        ambil = {k.value for k, v in zip(c.args[1].keys, c.args[1].values) if isinstance(k, ast.Constant) and getattr(v, "value", 0) == 1}
+                        if ambil:
+                            sempit[n.targets[0].id] = (c.func.value.attr, ambil)
+            for c in ast.walk(fn):
+                nama = getattr(getattr(c, "func", None), "attr", "") or getattr(getattr(c, "func", None), "id", "")
+                if not isinstance(c, ast.Call) or nama not in PAGAR:
+                    continue
+                for a in c.args:
+                    kol, ambil = sempit.get(getattr(a, "id", ""), ("", set()))
+                    perlu = set(WAREHOUSE_FIELDS.get(kol, ())) | ({"id"} if kol in KLAUSA and nama != "assert_entity_access" else set())
+                    if perlu - ambil:
+                        kurang.append(f"{f.name}:{c.lineno} {kol} tanpa {sorted(perlu - ambil)}")
+    assert not kurang, "\n".join(kurang)
+
+
 # ─── Lampiran, pemberian sifat, ringkasan, nilai tersamar ─────────────────────────────────────────────────────────
 
 async def test_lampiran_ikut_pagar_dokumennya(klien, db, uji):

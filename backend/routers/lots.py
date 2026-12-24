@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from db import db
 from dependencies import audit, current_user, require_permission
-from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx, pastikan_akses, resolve_list_scope
+from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx, pastikan_akses, proyeksi_pagar, resolve_list_scope
 from pagination import envelope, get_page_params, is_paged
 from schemas_lots import (LotAttachRollsIn, LotCreateIn, LotLabelIn, LotMergeIn,
                           LotPatchIn, LotReworkIn, LotSettingsIn, LotSplitIn,
@@ -358,7 +358,7 @@ async def roll_lot(roll_id: str, request: Request) -> Dict[str, Any]:
     ctx = await entity_ctx(request)
     roll = await db.inventory_rolls.find_one(
         {"id": roll_id},
-        {"_id": 0, "lot_id": 1, "lot": 1, "roll_no": 1, "owner_entity_id": 1})
+        proyeksi_pagar("inventory_rolls", "lot_id", "lot", "roll_no"))
     if not roll:
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
     assert_entity_access(roll, "inventory_rolls", ctx)   # FASE E-0 (L8)

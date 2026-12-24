@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, audit
-from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, resolve_work_scope
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, proyeksi_pagar, resolve_work_scope
 from core_utils import new_id, now_iso, safe_doc
 from services.shipment_service import dispatch_task
 from services.fulfillment_status import recompute_so_status
@@ -641,7 +641,7 @@ async def dispatch_order_batch(order_id: str, request: Request, warehouse_id: st
     """Trial 22 Okt (A2) — kirim semua tugas pesanan ini di satu gudang yang siap kirim dengan SATU nomor Surat Jalan
     (dulu tiap baris satu SJ). Gerbang yang sama dengan kirim per tugas (bayar, QC, serah potong, cek muat)."""
     actor = await require_permission(request, "wms", "update")
-    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "entity_id": 1, "number": 1}))
+    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number")))
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
     ctx = await entity_ctx(request)
