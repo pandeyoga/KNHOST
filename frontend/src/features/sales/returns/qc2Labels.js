@@ -7,6 +7,27 @@ export const isQc2 = (ret) => ret?.flow === "qc2";
 export const UANG_SELESAI_LABEL = "Uang pelanggan selesai";
 export const MONEY_SETTLED = ["refund_settled", "credit_settled", "nego_settled", "settled"];
 
+/** Barang belum sampai di gudang KN mana pun (= `BELUM_TIBA` di backend `return_qc2_desk.py`). Uangnya bisa sudah selesai. */
+const BELUM_TIBA = ["at_customer", "with_holder"];
+const BARANG_BERAKHIR = ["returned_to_customer", "not_returning", "lost"];
+export const BELUM_KEMBALI_LABEL = "Barang belum kembali";
+export const barangBelumKembali = (ret) => isQc2(ret) && BELUM_TIBA.includes(ret.goods_stage)
+  && !["draft", "pending_approval", "rejected", "cancelled"].includes(ret.status);
+
+/** Tahap barang untuk peta langkah: tiap langkah selesai menurut barangnya sendiri, bukan menurut status uang. */
+export function langkahBarang(ret) {
+  const tahap = ret?.goods_stage || "at_customer";
+  const akhir = BARANG_BERAKHIR.includes(tahap);
+  const n = Object.values(ret?.goods_counts || {}).reduce((a, x) => a + (Number(x) || 0), 0);
+  const sudahQc = ["qc_done", "done"].reduce((a, k) => a + (Number(ret?.goods_counts?.[k]) || 0), 0);
+  return {
+    tahap, n, sudahQc,
+    tiba: akhir || !BELUM_TIBA.includes(tahap),
+    qc: akhir || ["qc_done", "done"].includes(tahap),
+    nasib: akhir || tahap === "done",
+  };
+}
+
 /** Teks tahap barang persis spec §5.3; `{pemegang}` = nama pemegang, `{nama}` = nama gudang. */
 export const GOODS_STAGE_LABEL = {
   at_customer: "Masih di pelanggan",

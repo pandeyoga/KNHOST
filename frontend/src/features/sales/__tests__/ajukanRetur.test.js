@@ -238,9 +238,54 @@ test("HP: retur dari antrean terkirim → daftar dimuat lagi", async () => {
 test("lewat batas retur: diberi tahu, tidak ditahan", async () => {
   jawab["/api/sales-returns-form/pesanan/o1"] = { ...FORM, window: { within: false, blocked: true, deadline: "2026-12-01", days: 7 } };
   await mount(<AjukanRetur orderAwal={PESANAN} onClose={() => {}} onSaved={() => {}} />);
-  expect(q("retur-batas").textContent).toMatch(/lewat/);
+  expect(q("retur-batas").textContent).toMatch(/lewat.*penyetuju menulis alasannya saat menyetujui/);
   await lengkapi();
   expect(q("retur-simpan").disabled).toBe(false);
+});
+
+test("barang lama tanpa nomor roll: satu baris berisi jumlah, dikirim dengan produknya", async () => {
+  jawab["/api/sales-returns-form/pesanan/o1"] = { ...FORM, unnumbered: [{ product_id: "p9", product_name: "Kain lama", sku: "KL", color: "Putih", unit: "yard", remaining: 60 }] };
+  await mount(<AjukanRetur orderAwal={PESANAN} onClose={() => {}} onSaved={() => {}} />);
+  await klik("retur-roll-produk:p9");
+  expect(q("retur-produk-p9").textContent).toContain("Tanpa nomor roll");
+  await isi("retur-roll-produk:p9-jumlah", "75");
+  expect(q("retur-kurang").textContent).toContain("jumlah Kain lama");
+  await isi("retur-roll-produk:p9-jumlah", "25");
+  expect(q("retur-roll-produk:p9-potong")).toBeNull();          // tidak ada roll yang "dipotong"
+  await isi("retur-alasan", "warna_beda"); await foto(); await klik("retur-minta-nota_kredit"); await klik("retur-cara-dikirim_toko"); await klik("retur-simpan");
+  const [x] = mockPost.mock.calls[0][1].items;
+  expect(x).toMatchObject({ product_id: "p9", quantity: 25, unit: "yard", reason: "warna_beda" });
+  expect(x).not.toHaveProperty("roll_id");
+});
+
+test("satu roll diberi alasan sendiri lewat tautan; isiannya tidak tampil dari awal", async () => {
+  await mount(<AjukanRetur orderAwal={PESANAN} onClose={() => {}} onSaved={() => {}} />);
+  await lengkapi();
+  expect(q("retur-roll-r1-alasan-lain")).toBeNull();            // satu roll: alasannya yang di bawah
+  await klik("retur-roll-r2");
+  expect(q("retur-roll-r2-alasan")).toBeNull();
+  await klik("retur-roll-r2-alasan-lain"); await isi("retur-roll-r2-alasan", "lain");
+  expect(q("retur-kurang").textContent).toContain("catatan");
+  await klik("retur-roll-r2-alasan-samakan"); expect(q("retur-kurang")).toBeNull();
+  await klik("retur-roll-r2-alasan-lain"); await isi("retur-roll-r2-alasan", "salah_pesan"); await klik("retur-simpan");
+  expect(mockPost.mock.calls[0][1].items.map((x) => [x.roll_id, x.reason])).toEqual([["r1", "warna_beda"], ["r2", "salah_pesan"]]);
+});
+
+test("roll yang sudah punya retur: diberi tahu nomornya, tetap boleh lanjut", async () => {
+  jawab["/api/sales-returns-form/pesanan/o1"] = { ...FORM, rolls: [{ ...roll("r1", "R-1", "p1", 60, 100), returns: [{ number: "KSC/RTN-7", quantity: 40 }] }] };
+  await mount(<AjukanRetur orderAwal={PESANAN} onClose={() => {}} onSaved={() => {}} />);
+  await lengkapi();
+  expect(q("retur-roll-r1-sudah").textContent).toContain("Sudah ada retur KSC/RTN-7 (40 yard) untuk roll ini.");
+  expect(q("retur-roll-r1-sudah").textContent).not.toContain("sama");
+  await isi("retur-roll-r1-jumlah", "40");
+  expect(q("retur-roll-r1-sudah").textContent).toContain("Jumlahnya sama");
+  expect(q("retur-simpan").disabled).toBe(false);
+});
+
+test("kebijakan yang tidak menerima permintaan apa pun dijelaskan, bukan pilihan kosong", async () => {
+  jawab["/api/sales-returns-form/pesanan/o1"] = { ...FORM, wishes: [] };
+  await mount(<AjukanRetur orderAwal={PESANAN} onClose={() => {}} onSaved={() => {}} />);
+  expect(q("retur-minta-kosong").textContent).toContain("Kebijakan Retur");
 });
 
 const SALES = { id: "s1", role: "sales", name: "Sari", permissions: { sales_return: ["view", "create"] } };
