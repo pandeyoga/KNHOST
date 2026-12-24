@@ -42,6 +42,6 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G7-L6 | 7 | Layar pengaturan | tergabung | [hasil](hasil/G7-L6.md) |
 | G7-L7 | 7 | Kerja harian, analitik, dokumen, persetujuan | tergabung | [hasil](hasil/G7-L7.md) |
 | G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
-| G8-B | 8 | WorkHub | ditinjau | [hasil](hasil/G8-B.md) |
+| G8-B | 8 | WorkHub | diperbaiki sesudah ditinjau | [hasil](hasil/G8-B.md) |
 | G9-A | 9 | Foto dan berkas besar bisa disimpan di Cloudflare R2 (mati sampai kunci diisi) | jalan | |
 | X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | antre | |
