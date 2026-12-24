@@ -260,12 +260,12 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
             titik = _tp.berlaku(p_, bw)[0]
             if titik > 0:
                 prods[p_["id"]] = {**p_, "reorder_point": titik}
-        agg = db.inventory_balances.aggregate([{"$match": {"owner_entity_id": ents, "product_id": {"$in": list(prods)}}},
-                                                {"$group": {"_id": "$product_id", "avail": {"$sum": "$available_qty"}}}])
-        async for a in agg:
-            pr = prods[a["_id"]]
-            if a["avail"] < pr["reorder_point"]:
-                rows.append({"product": pr.get("name"), "available": a["avail"], "reorder_point": pr["reorder_point"], "unit": pr.get("base_unit")})
+        from services import stock_availability as _sa   # G2-D — Tersedia yang sama dengan layar stok
+        idx = await _sa.available_index(list(prods), sc.entity_ids) if prods else {}
+        for pid, avail in (await _sa.available_by_product(idx=idx)).items():
+            pr = prods[pid]
+            if avail < pr["reorder_point"]:
+                rows.append({"product": pr.get("name"), "available": avail, "reorder_point": pr["reorder_point"], "unit": pr.get("base_unit")})
         cols = [_txt("product", "Produk"), _col("available", "Tersedia", "qty"), _col("reorder_point", "Titik pesan ulang", "qty"), _txt("unit", "Satuan")]
         title = "Stok di bawah titik pesan ulang"
     elif rt == "makloon_orders":

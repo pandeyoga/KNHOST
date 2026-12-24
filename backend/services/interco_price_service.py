@@ -45,10 +45,8 @@ async def _seller_stock(seller: str) -> Dict[str, float]:
     aktif → "21 tanpa harga dari 135" vs "6 belum · 116 sudah". Kini saldo milik barang yang
     tidak ada/nonaktif di master dikeluarkan di sini, sehingga keduanya memakai himpunan sama.
     """
-    out: Dict[str, float] = {}
-    async for b in db.inventory_balances.find({"owner_entity_id": seller, "available_qty": {"$gt": 0}},
-                                              {"_id": 0, "product_id": 1, "available_qty": 1}):
-        out[b["product_id"]] = round(out.get(b["product_id"], 0.0) + float(b.get("available_qty") or 0), 2)
+    from services.stock_availability import available_by_product   # G2-D — Tersedia yang sama dengan layar stok
+    out = {pid: q for pid, q in (await available_by_product(seller)).items() if q > 0} if seller else {}
     if not out:
         return out
     live = {p["id"] async for p in db.products.find(
