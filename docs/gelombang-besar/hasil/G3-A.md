@@ -48,7 +48,7 @@ Cabang `kerja/G3-A`, tiga putaran (dua yang terakhir sesudah ditinjau). Rincian 
 ## Bukti uji
 * Tiap temuan dibuktikan dengan uji yang merah di kode sebelumnya, lalu hijau.
 * Putaran 3: 638 uji backend lulus (opname, cetakan, meja kerja, pagar gudang, lintas PT, niat, giliran, pendaftaran awal, antrean
-  persetujuan) dan 30 uji layar. Putaran 2: 108 dan 274 lulus di dua pohon gabungan.
+  persetujuan) dan 30 uji layar; sesudah digabung dengan ujung `ca078206`, 300 uji yang tersentuh dan 30 uji layar lulus lagi.
 * Penjaga status, klaim atomik, dan pagar cakupan hijau; sembilan penjaga lain dan `audit_warehouse_scope` (12) merah, sama dengan pohon dasar.
 * Aplikasi sungguhan (salinan data latihan): setujui dan buka kembali ditekan bersamaan lima kali, selalu tepat satu yang jadi; gagal di tengah lalu
   stok bergerak dituntaskan lewat Hitung ulang; server dimatikan paksa di tengah lalu dilanjutkan. Roll, saldo, mutasi, dan jurnal selalu cocok.
