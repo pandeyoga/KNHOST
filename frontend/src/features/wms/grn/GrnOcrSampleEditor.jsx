@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { FileCheck2, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import Button, { IconButton } from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
-import { inputCls } from "./GrnBits";
 import { errText, sampleApi } from "./grnApi";
 import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
@@ -16,6 +16,21 @@ const blank = () => ({ description: "", qty: "", unit: "yard", rolls: "", po_ref
 /** Ubah kunci jawaban sample: nomor & tanggal SJ + baris (qty, satuan, roll, PO).
  *  Fase 4 · R3 (L-03) — lapisan buatan sendiri → FormModal (layar penuh di HP, Esc berlapis, galat di kaki pop-up).
  *  Testid `ocr-sample-editor`, `ocr-sample-editor-close`, `ocr-sample-save` tetap. */
+/** Foto halaman pertama surat jalan, supaya jawaban diisi sambil melihat aslinya. */
+function Foto({ id }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    let obj = "";
+    sampleApi.fileBlob(id, 1).then((b) => { obj = URL.createObjectURL(b); setUrl(obj); }).catch(() => {});
+    return () => { if (obj) URL.revokeObjectURL(obj); };
+  }, [id]);
+  if (!url) return null;
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="block" data-testid="ocr-sample-foto" title="Buka foto ukuran penuh">
+      <img src={url} alt="Foto surat jalan" className="max-h-56 w-full rounded-lg object-contain" /></a>
+  );
+}
+
 export default function GrnOcrSampleEditor({ sample, onClose, onSaved }) {
   const a = sample.answer || {};
   const [label, setLabel] = useState(sample.label || "");
@@ -32,32 +47,33 @@ export default function GrnOcrSampleEditor({ sample, onClose, onSaved }) {
     try { onSaved(await sampleApi.patch(sample.id, { label, answer: { dn_number: dn, dn_date: date, supplier_name: a.supplier_name, lines } })); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   };
   return (
-    <FormModal open onClose={onClose} size="lg" icon={FileCheck2} title="Apa yang BENAR tertulis di SJ ini?"
-      subtitle="Kunci jawaban" testId="ocr-sample-editor" onSubmit={save} busy={busy} error={err}
-      submitLabel={busy ? "Menyimpan…" : "Simpan jawaban"} submitTestId="ocr-sample-save">
-      <div className="space-y-3 text-[11px]">
-        <div className="grid gap-2 sm:grid-cols-3">
-          <label className="sm:col-span-3"><span className="font-semibold">Nama sample</span><input data-testid="ocr-sample-label" className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} /></label>
-          <label className="sm:col-span-2"><span className="font-semibold">Nomor SJ</span><input data-testid="ocr-sample-dn" className={`${inputCls} font-mono`} value={dn} onChange={(e) => setDn(e.target.value)} /></label>
-          <div><span className="font-semibold">Tanggal SJ</span><KNDatePicker data-testid="ocr-sample-date" value={date || ""} onChange={setDate} placeholder="Pilih tanggal SJ" /></div>
+    <FormModal open onClose={onClose} size="lg" title="Apa yang benar tertulis di surat jalan ini?"
+      subtitle="Jawaban ini dibandingkan dengan hasil baca saat diuji" testId="ocr-sample-editor" onSubmit={save} busy={busy} error={err}
+      submitLabel="Simpan jawaban" submitTestId="ocr-sample-save">
+      <div className="grid gap-3 text-fs-13">
+        <Foto id={sample.id} />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <label className="grid gap-1 sm:col-span-3"><span className="form-label">Nama contoh</span><input data-testid="ocr-sample-label" className="field" value={label} onChange={(e) => setLabel(e.target.value)} /></label>
+          <label className="grid gap-1 sm:col-span-2"><span className="form-label">Nomor surat jalan</span><input data-testid="ocr-sample-dn" className="field" value={dn} onChange={(e) => setDn(e.target.value)} /></label>
+          <div className="grid gap-1"><span className="form-label">Tanggal surat jalan</span><KNDatePicker data-testid="ocr-sample-date" value={date || ""} onChange={setDate} placeholder="Kosong bila tidak jelas" /></div>
         </div>
-        <div className="space-y-2" data-testid="ocr-sample-lines">
-          <div className="hidden grid-cols-[1fr_90px_90px_60px_130px_50px_24px] gap-1 text-[10px] font-bold uppercase text-[#6B6B73] sm:grid"><span>Barang</span><span>Qty</span><span>Satuan</span><span>Roll</span><span>No. PO</span><span>Non-stok</span><span /></div>
+        <div className="grid gap-2" data-testid="ocr-sample-lines">
+          <div className="hidden grid-cols-[minmax(0,1fr)_90px_110px_70px_150px_70px_36px] gap-2 sm:grid"><span className="form-label">Barang</span><span className="form-label">Jumlah</span><span className="form-label">Satuan</span><span className="form-label">Roll</span><span className="form-label">Nomor PO</span><span className="form-label">Bukan stok</span><span /></div>
           {lines.map((l, i) => (
-            <div key={i} data-testid={`ocr-sample-line-${i}`} className="grid grid-cols-3 gap-1 rounded-lg border border-[#EFF0F2] p-2 sm:grid-cols-[1fr_90px_90px_60px_130px_50px_24px] sm:items-center sm:border-0 sm:p-0">
-              <input className={`${inputCls} col-span-3 sm:col-span-1`} placeholder="Barang" value={l.description} onChange={(e) => set(i, "description", e.target.value)} />
-              <input data-testid={`ocr-sample-line-qty-${i}`} type="number" inputMode="decimal" placeholder="Qty" className={`${inputCls} font-mono`} value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
-              <KNSelect data-testid={`ocr-sample-line-unit-${i}`} className={inputCls} value={l.unit} onValueChange={(v) => set(i, "unit", v)} aria-label="Satuan"
+            <div key={i} data-testid={`ocr-sample-line-${i}`} className="cfg-ed-level grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_90px_110px_70px_150px_70px_36px] sm:items-center sm:border-0 sm:p-0">
+              <input className="field col-span-2 sm:col-span-1" placeholder="Barang" aria-label={`Barang baris ${i + 1}`} value={l.description} onChange={(e) => set(i, "description", e.target.value)} />
+              <input data-testid={`ocr-sample-line-qty-${i}`} type="number" inputMode="decimal" placeholder="Jumlah" aria-label={`Jumlah baris ${i + 1}`} className="field" value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
+              <KNSelect data-testid={`ocr-sample-line-unit-${i}`} className="field" value={l.unit} onValueChange={(v) => set(i, "unit", v)} aria-label="Satuan"
                 options={unitOptions} />
-              <input type="number" inputMode="numeric" placeholder="Roll" className={`${inputCls} font-mono`} value={l.rolls} onChange={(e) => set(i, "rolls", e.target.value)} />
-              <input className={`${inputCls} col-span-2 font-mono sm:col-span-1`} value={l.po_ref} placeholder="No. PO, mis. 7460/CST/0726" onChange={(e) => set(i, "po_ref", e.target.value)} />
-              <label className="flex items-center justify-center gap-1 text-[10.5px]"><input type="checkbox" checked={l.is_non_stock} onChange={(e) => set(i, "is_non_stock", e.target.checked)} /><span className="sm:hidden">Non-stok</span></label>
-              <button type="button" aria-label="Hapus baris" data-testid={`ocr-sample-line-remove-${i}`} className="col-span-3 flex items-center justify-end gap-1 text-[10.5px] text-[#B4231F] sm:col-span-1" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}><Trash2 size={13} /><span className="sm:hidden">Hapus baris</span></button>
+              <input type="number" inputMode="numeric" placeholder="Roll" aria-label={`Roll baris ${i + 1}`} className="field" value={l.rolls} onChange={(e) => set(i, "rolls", e.target.value)} />
+              <input className="field" value={l.po_ref} placeholder="Nomor PO" aria-label={`Nomor PO baris ${i + 1}`} onChange={(e) => set(i, "po_ref", e.target.value)} />
+              <label className="flex min-h-[32px] items-center gap-2 sm:justify-center"><input type="checkbox" checked={l.is_non_stock} onChange={(e) => set(i, "is_non_stock", e.target.checked)} /><span className="sm:hidden">Bukan stok</span></label>
+              <IconButton kecil icon={Trash2} label={`Hapus baris ${i + 1}`} testId={`ocr-sample-line-remove-${i}`} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} />
             </div>
           ))}
         </div>
-        <button type="button" data-testid="ocr-sample-line-add" className="inline-flex items-center gap-1 font-semibold text-[#0058CC]" onClick={() => setLines((ls) => [...ls, blank()])}><Plus size={13} /> Tambah baris</button>
-        <p className="text-[10.5px] text-[#6B6B73]">Isi PO hanya bila nomor PO tertulis di baris itu. Kosongkan tanggal bila memang tidak jelas di foto — field kosong tidak dinilai.</p>
+        <div><Button kecil icon={Plus} testId="ocr-sample-line-add" onClick={() => setLines((ls) => [...ls, blank()])}>Tambah baris</Button></div>
+        <p className="text-fs-12 text-kn-text-2">Isi nomor PO hanya bila tertulis di baris itu. Isian yang kosong tidak dinilai.</p>
       </div>
     </FormModal>
   );

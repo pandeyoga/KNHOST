@@ -8,8 +8,9 @@
  * `GET /api/settings/effective` (kunci `returns.*` dibuka untuk semua pengguna, `sensitif_baca=False`).
  */
 import { useEffect, useState } from "react";
-import { Info, SlidersHorizontal } from "lucide-react";
+import { Info } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import { HelpTip } from "../../components/ListPageParts";
 import { SettingsBrowser, SettingsNotice, useSettingsBrowser } from "../settings/config/SettingsHub";
 
 export const RETURN_LIMIT_GROUPS = ["retur"];
@@ -17,6 +18,11 @@ export const RETURN_LIMIT_KEYS = [
   "returns.customer_window_days", "returns.supplier_window_days", "returns.supplier_reminder_days",
   "returns.bill_first", "returns.grade_price_factors",
 ];
+
+const PENJELASAN = "Batas pelanggan dihitung dari tanggal surat jalan, batas pemasok dari tanggal roll diterima gudang; keduanya "
+  + "terpisah. Yang dinilai tanggal pengajuan (pelanggan) dan tanggal klaim dikirim (pemasok). Hangtag hilang atau kain "
+  + "dipotong hanya dicatat sebagai peringatan; Finance memutus saat penyelesaian. Kebijakan di daftar atas boleh menimpa "
+  + "batas pelanggan ini.";
 
 /** Baris hanya-baca bagi yang tidak membuka Pusat Pengaturan. */
 function ReadOnlyLimits() {
@@ -44,25 +50,15 @@ export default function ReturnGeneralLimits({ selectedEntity, entities = [] }) {
   const s = useSettingsBrowser({ selectedEntity, groupIds: RETURN_LIMIT_GROUPS, includeKeys: RETURN_LIMIT_KEYS });
   const readOnly = !!s.denied || (!s.loading && !s.error && s.groups.length === 0);
   return (
-    <section className="section-card mb-4" data-testid="return-general-limits">
-      <div className="section-head">
-        <div className="flex items-center gap-2"><SlidersHorizontal size={14} className="text-kn-action" /><h2>Batas retur umum</h2></div>
-      </div>
-      <div className="section-body cfg-hub cfg-group-view">
-        {readOnly ? <ReadOnlyLimits /> : (
-          <>
-            <p className="cfg-group-intro">
-              Batas pelanggan dihitung dari tanggal surat jalan, batas pemasok dari tanggal roll diterima gudang —
-              keduanya terpisah. Batas dinilai pada tanggal pengajuan (pelanggan) dan tanggal klaim dikirim (pemasok).
-              Hangtag hilang atau kain dipotong hanya dicatat sebagai daftar periksa dan peringatan; Finance memutus saat
-              penyelesaian. Kebijakan di daftar bawah boleh menimpa batas pelanggan ini. Setiap perubahan tercatat di
-              riwayat dan bisa dibuat khusus per PT.
-            </p>
-            <SettingsNotice s={s} />
-            <SettingsBrowser s={s} entities={entities} groupNav="chips" searchPlaceholder="Cari batas retur…" />
-          </>
-        )}
-      </div>
+    <section className="cfg-hub cfg-group-view mt-5" data-testid="return-general-limits">
+      <h3 className="cfg-section-title flex items-center gap-1">Batas retur umum
+        <HelpTip text={PENJELASAN} testId="return-limits-help" label="Tentang batas retur umum" /></h3>
+      {readOnly ? <ReadOnlyLimits /> : (
+        <>
+          <SettingsNotice s={s} />
+          <SettingsBrowser s={s} entities={entities} groupNav="chips" tanpaCari />
+        </>
+      )}
     </section>
   );
 }

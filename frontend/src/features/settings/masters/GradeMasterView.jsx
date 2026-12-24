@@ -1,114 +1,163 @@
+/**
+ * GradeMasterView (L01 LN-012) — Pengaturan › Gudang › Grade Mutu: tambah, ubah, aktif/nonaktif (hak terpisah), tanpa
+ * hapus fisik. Endpoint `/master/grades`; izin `grade_master.create|update|activate`.
+ *
+ * G7-L6 — tabel baku; ubah dan tambah lewat jendela (dulu isian di sel tabel dan form tambah selalu terbuka);
+ * konfirmasi menonaktifkan menyebut akibatnya: roll yang memakai, pelanggan yang mensyaratkannya, dan form yang terpengaruh.
+ */
 import { useCallback, useEffect, useState } from "react";
-import { Award, Loader2, Plus, Power, Save } from "lucide-react";
+import { Pencil, Plus, Power } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
+import FormModal from "../../../components/FormModal";
+import { HelpTip } from "../../../components/ListPageParts";
+import ListToolbar from "../../../components/ListToolbar";
+import OkNotice from "../../../components/OkNotice";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
 import { can } from "../../../config/roles";
 import { invalidateDomainEnums } from "../../../hooks/useDomainEnums";
 import { askReason } from "../../../services/confirmService";
-import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";
 import { formatQty } from "../../../utils/formatters";   // FIX-2 (B1b UI-59) — pemisah ribuan
+import Rincian from "../Rincian";
 
 const EMPTY = { code: "", name: "", rank: "", description: "", max_points: "" };
+const BANTUAN = "Urutan 1 adalah mutu terbaik. Grade nonaktif tidak bisa dipilih di form baru; roll dan dokumen lama tetap "
+  + "terbaca. Batas poin hanya untuk pemeriksaan 4-point; bila kosong, dipakai ambang di Aturan Gudang & Mutu.";
 
-function GradeRow({ g, perms, onSaved, onError }) {
-  const [edit, setEdit] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const run = async (fn) => {
-    setBusy(true); onError("");
-    try { await fn(); setEdit(null); onSaved(); } catch (e) { onError(apiErrorText(e, "Gagal menyimpan grade.")); } finally { setBusy(false); }
-  };
-  const save = () => run(() => axios.patch(`${API}/master/grades/${g.code}`, {
-    name: edit.name, rank: Number(edit.rank), description: edit.description,
-    max_points: edit.max_points === "" || edit.max_points === null ? null : Number(edit.max_points) }));
-  // UAT 24 Okt (audit UI tahap 2, G5-27) — alasan dulu isian permanen di SETIAP baris; kini diminta saat aksi.
-  const toggle = async () => {
-    const reason = await askReason({
-      title: `${g.active ? "Nonaktifkan" : "Aktifkan"} grade ${g.code}?`,
-      message: g.active ? `Grade ${g.code} tidak bisa dipilih lagi di form baru; ${g.rolls_using || 0} roll yang memakainya tetap terbaca.`
-        : `Grade ${g.code} kembali bisa dipilih di form.`,
-      confirmLabel: g.active ? "Nonaktifkan" : "Aktifkan", danger: g.active,
-      reasonLabel: "Alasan", reasonMinLength: 5, reasonPlaceholder: "mis. digabung ke grade A2",
-    });
-    if (reason === null) return;
-    run(() => axios.post(`${API}/master/grades/${g.code}/active`, { active: !g.active, reason }));
-  };
-  return (
-    <tr data-testid={`grade-row-${g.code}`} className={g.active ? "" : "opacity-60"}>
-      <td className="px-3 py-2 font-semibold">{g.code}</td>
-      <td className="px-3 py-2">{edit ? <input className="input" data-testid={`grade-edit-name-${g.code}`} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /> : g.name}</td>
-      <td className="px-3 py-2 text-right">{edit ? <input className="input w-20" type="number" data-testid={`grade-edit-rank-${g.code}`} value={edit.rank} onChange={(e) => setEdit({ ...edit, rank: e.target.value })} /> : g.rank}</td>
-      <td className="px-3 py-2 text-right">{edit ? <input className="input w-20" type="number" data-testid={`grade-edit-points-${g.code}`} value={edit.max_points ?? ""} onChange={(e) => setEdit({ ...edit, max_points: e.target.value })} /> : (g.max_points ?? "—")}</td>
-      <td className="px-3 py-2 text-right" data-testid={`grade-usage-${g.code}`}>{formatQty(g.rolls_using ?? 0)}</td>
-      <td className="px-3 py-2"><span data-testid={`grade-status-${g.code}`} className={g.active ? "pill-success" : "pill-muted"}>{g.active ? "Aktif" : (g.historical ? "Nonaktif (riwayat)" : "Nonaktif")}</span></td>
-      <td className="px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {can(perms, "grade_master", "update") && (edit
-            ? <><button type="button" disabled={busy} data-testid={`grade-save-${g.code}`} className="primary-button !py-1 text-[11px]" onClick={save}><Save size={12} /> Simpan</button><button type="button" disabled={busy} data-testid={`grade-cancel-${g.code}`} className="secondary-button !py-1 text-[11px]" onClick={() => setEdit(null)}>Batal</button></>
-            : <button type="button" data-testid={`grade-edit-${g.code}`} className="secondary-button !py-1 text-[11px]" onClick={() => setEdit({ name: g.name, rank: g.rank, description: g.description || "", max_points: g.max_points ?? "" })}>Ubah</button>)}
-          {can(perms, "grade_master", "activate") && (
-            <button type="button" disabled={busy || !!edit} data-testid={`grade-toggle-${g.code}`} className="secondary-button !py-1 text-[11px] disabled:opacity-50" onClick={toggle}>
-              <Power size={12} /> {g.active ? "Nonaktifkan" : "Aktifkan"}
-            </button>
-          )}
-        </div>
-      </td>
-    </tr>
-  );
+/** Kalimat akibat sebelum sebuah grade dinonaktifkan/diaktifkan. */
+export function akibatGrade(g) {
+  if (!g.active) return `Grade ${g.code} kembali bisa dipilih di penerimaan, pemeriksaan mutu, dan form lain.`;
+  const roll = Number(g.rolls_using || 0);
+  return [
+    `Grade ${g.code} tidak bisa dipilih lagi di penerimaan, pemeriksaan mutu, dan form lain.`,
+    roll > 0 ? `${formatQty(roll)} roll yang sudah ber-grade ${g.code} tidak berubah dan tetap bisa dijual.` : "Belum ada roll yang memakainya.",
+    g.customers_minimum > 0
+      ? `${g.customers_minimum} pelanggan mensyaratkan mutu terendah ${g.code}; ubah dulu aturan pelanggan itu, kalau tidak permintaan ini ditolak.` : "",
+  ].filter(Boolean).join(" ");
 }
 
-/** L01 LN-012 — Master Grade Mutu: tambah · ubah · aktif/nonaktif (hak terpisah), tanpa hapus fisik. */
+const Status = ({ g }) => (
+  <StatusBadge testId={`grade-status-${g.code}`} tone={g.active ? "success" : "neutral"}
+    label={g.active ? "Aktif" : g.historical ? "Nonaktif, hanya riwayat" : "Nonaktif"} />
+);
+
 export default function GradeMasterView({ currentUser }) {
   const perms = currentUser?.permissions || {};
   const [rows, setRows] = useState([]);
-  const [form, setForm] = useState(EMPTY);
+  const [form, setForm] = useState(null);      // { baru, ...isian }
+  const [formErr, setFormErr] = useState("");
+  const [buka, setBuka] = useState(null);
+  const [status, setStatus] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const load = useCallback(async () => {
     setLoading(true);
-    try { setRows((await axios.get(`${API}/master/grades`)).data || []); } catch (e) { setErr(apiErrorText(e, "Gagal memuat master grade.")); } finally { setLoading(false); }
+    try { setRows((await axios.get(`${API}/master/grades`)).data || []); setErr(""); } catch (e) { setErr(apiErrorText(e, "Gagal memuat daftar grade.")); } finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
-  const saved = () => { invalidateDomainEnums(); setMsg("Tersimpan — semua form grade memakai daftar terbaru."); load(); };
-  const create = async () => {
-    setErr(""); setMsg("");
+  const saved = (teks) => { invalidateDomainEnums(); setMsg(teks); setForm(null); setBuka(null); return load(); };
+  const isi = (k) => (e) => setForm((f) => ({ ...f, [k]: k === "code" ? e.target.value.toUpperCase() : e.target.value }));
+
+  const simpan = async () => {
+    setBusy(true); setFormErr("");
+    const body = { name: form.name, rank: Number(form.rank), description: form.description,
+      max_points: form.max_points === "" || form.max_points === null ? null : Number(form.max_points) };
     try {
-      await axios.post(`${API}/master/grades`, { ...form, rank: Number(form.rank),
-        max_points: form.max_points === "" ? null : Number(form.max_points) });
-      setForm(EMPTY); saved();
-    } catch (e) { setErr(apiErrorText(e, "Gagal menambah grade.")); }
+      if (form.baru) await axios.post(`${API}/master/grades`, { ...body, code: form.code });
+      else await axios.patch(`${API}/master/grades/${form.code}`, body);
+      await saved(`Grade ${form.code} tersimpan. Semua form memakai daftar terbaru.`);
+    } catch (e) { setFormErr(apiErrorText(e, "Gagal menyimpan grade.")); } finally { setBusy(false); }
   };
-  return (
+  // UAT 24 Okt (G5-27) — alasan diminta saat aksi; G7-L6 — akibatnya disebut di dialog yang sama.
+  const toggle = async (g) => {
+    const reason = await askReason({
+      title: `${g.active ? "Nonaktifkan" : "Aktifkan"} grade ${g.code}?`, message: akibatGrade(g),
+      confirmLabel: g.active ? "Nonaktifkan" : "Aktifkan", danger: g.active, testId: "grade-toggle-confirm",
+      reasonLabel: "Alasan", reasonMinLength: 5, reasonPlaceholder: "mis. digabung ke grade A2",
+    });
+    if (reason === null) return;
+    setBusy(true);
+    try {
+      await axios.post(`${API}/master/grades/${g.code}/active`, { active: !g.active, reason });
+      await saved(`Grade ${g.code} ${g.active ? "dinonaktifkan" : "diaktifkan"}.`);
+    } catch (e) { setBuka(null); setErr(apiErrorText(e, "Gagal mengubah status grade.")); } finally { setBusy(false); }
+  };
+  const bukaUbah = (g) => { setFormErr(""); setBuka(null); setForm({ baru: false, code: g.code, name: g.name, rank: g.rank, description: g.description || "", max_points: g.max_points ?? "" }); };
+  const bolehUbah = can(perms, "grade_master", "update");
+  const bolehStatus = can(perms, "grade_master", "activate");
+  const tombol = (g, di = "") => (
     <>
-    <DesktopOnlyNotice testId="settings-desktop-notice" what="Pengaturan" />
-    <section className="section-card" data-testid="grade-master-view">
-      <div className="section-head"><div className="flex items-center gap-2"><Award size={15} className="text-[#0058CC]" /><h2>Master Grade Mutu</h2></div></div>
-      <p className="px-3 pt-2 text-[11.5px] text-[#3C3C43]">Urutan mutu memakai rank (1 = terbaik). Grade nonaktif tidak bisa dipilih di form baru mana pun; roll & dokumen lama tetap terbaca. Batas poin 4-point opsional — kosong = pakai ambang Pengaturan QC.</p>
-      {loading ? <div className="p-4"><Loader2 className="animate-spin" size={16} /></div> : (
-        <div className="overflow-x-auto p-3">
-          <table className="w-full text-[12px]" data-testid="grade-master-table">
-            <thead><tr className="text-left text-[#8E8E93]"><th className="px-3 py-1">Kode</th><th className="px-3 py-1">Nama</th><th className="px-3 py-1 text-right">Urutan</th><th className="px-3 py-1 text-right">Maks. poin</th><th className="px-3 py-1 text-right">Roll memakai</th><th className="px-3 py-1">Status</th><th className="w-[210px] px-3 py-1">Aksi</th></tr></thead>
-            <tbody>{rows.map((g) => <GradeRow key={g.code} g={g} perms={perms} onSaved={saved} onError={setErr} />)}</tbody>
-          </table>
-        </div>
+      {bolehUbah && <Button kecil={!di} icon={Pencil} testId={`grade-edit-${g.code}${di}`} onClick={() => bukaUbah(g)}>Ubah</Button>}
+      {bolehStatus && (
+        <Button jenis={di && g.active ? "bahaya" : di ? "biasa" : "teks"} kecil={!di} icon={Power} disabled={busy} testId={`grade-toggle-${g.code}${di}`}
+          onClick={() => toggle(g)}>{g.active ? "Nonaktifkan" : "Aktifkan"}</Button>
       )}
-      {can(perms, "grade_master", "create") && (
-        <div className="flex flex-wrap items-end gap-2 border-t border-[#E5E7EB] p-3 text-[11.5px]" data-testid="grade-create-form">
-          {/* Audit UI 104 — isian berlabel (dulu placeholder-sebagai-label). */}
-          <label className="grid gap-1"><span className="field-label">Kode *</span>
-            <input className="input w-20" placeholder="mis. A3" maxLength={2} data-testid="grade-new-code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} /></label>
-          <label className="grid gap-1"><span className="field-label">Nama *</span>
-            <input className="input w-48" placeholder="mis. A3 — Baik minus" data-testid="grade-new-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-          <label className="grid gap-1"><span className="field-label">Urutan *</span>
-            <input className="input w-28" type="number" placeholder="1 = terbaik" data-testid="grade-new-rank" value={form.rank} onChange={(e) => setForm({ ...form, rank: e.target.value })} /></label>
-          <label className="grid gap-1"><span className="field-label">Maks. poin</span>
-            <input className="input w-24" type="number" placeholder="mis. 20" data-testid="grade-new-points" value={form.max_points} onChange={(e) => setForm({ ...form, max_points: e.target.value })} /></label>
-          <button type="button" className="primary-button !py-1.5 text-[12px]" data-testid="grade-new-submit" disabled={!form.code || !form.name || !form.rank} onClick={create}><Plus size={13} /> Tambah Grade</button>
-        </div>
-      )}
-      {msg && <p className="px-3 pb-3 text-[11px] text-[#126E2C]" data-testid="grade-master-msg">{msg}</p>}
-      {err && <p className="px-3 pb-3 text-[11px] text-[#C0392B]" data-testid="grade-master-error">{err}</p>}
-    </section>
     </>
+  );
+  const tampil = status ? rows.filter((g) => (status === "aktif") === !!g.active) : rows;
+  const kolom = [
+    { key: "code", header: "Kode", mobile: "title", render: (g) => <span className="font-semibold">{g.code}</span> },
+    { key: "name", header: "Nama", mobile: "subtitle" },
+    { key: "rank", header: "Urutan mutu", align: "right", mobile: "field" },
+    { key: "max_points", header: "Batas poin", align: "right", mobile: "field", render: (g) => g.max_points ?? "Ikut aturan mutu" },
+    { key: "rolls_using", header: "Roll memakai", align: "right", mobile: "amount",
+      render: (g) => <span data-testid={`grade-usage-${g.code}`}>{formatQty(g.rolls_using ?? 0)}</span> },
+    { key: "active", header: "Status", mobile: "badge", render: (g) => <Status g={g} /> },
+  ];
+
+  return (
+    <div data-testid="grade-master-view">
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="grade-master-msg" />
+      <ErrorNotice message={err} onRetry={load} onDismiss={() => setErr("")} testId="grade-master-error" />
+      <ListToolbar testId="grade-bilah" count={loading ? "" : `${tampil.length} grade`}
+        actions={can(perms, "grade_master", "create")
+          ? <Button jenis="utama" icon={Plus} testId="grade-new" onClick={() => { setFormErr(""); setForm({ ...EMPTY, baru: true }); }}>Tambah grade</Button> : null}>
+        <FilterSelect testId="grade-status-filter" ariaLabel="Status" value={status} onChange={setStatus}
+          options={[{ key: "", label: "Semua status" }, { key: "aktif", label: "Aktif" }, { key: "nonaktif", label: "Nonaktif" }]} />
+        <HelpTip text={BANTUAN} testId="grade-help" label="Tentang grade mutu" />
+      </ListToolbar>
+      <ResponsiveTable testId="grade-master-table" rows={tampil} rowKey="code" columns={kolom} loading={loading} what="grade"
+        rowTestId={(g) => `grade-row-${g.code}`} onRowClick={setBuka} activeKey={buka?.code}
+        actions={bolehUbah || bolehStatus ? (g) => tombol(g) : undefined} filtered={!!status} onReset={() => setStatus("")}
+        empty={status ? null : "Belum ada grade mutu."} />
+
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka ? `Grade ${buka.code}` : ""} subtitle={buka?.name}
+        badges={buka ? <Status g={buka} /> : null} testId="grade-rincian" maxWidth="max-w-lg"
+        footer={buka && (bolehUbah || bolehStatus) ? tombol(buka, "-rincian") : null}>
+        {buka ? (
+          <Rincian isi={[["Urutan mutu", buka.rank === 1 ? "1, terbaik" : buka.rank], ["Batas poin", buka.max_points ?? "Ikut Aturan Gudang & Mutu"],
+            ["Roll memakai", formatQty(buka.rolls_using ?? 0)],
+            ["Syarat pelanggan", buka.customers_minimum > 0 ? `Mutu terendah untuk ${buka.customers_minimum} pelanggan` : "Tidak ada"],
+            ["Keterangan", buka.description], [buka.active ? "Kalau dinonaktifkan" : "Kalau diaktifkan", akibatGrade(buka)]]} />
+        ) : null}
+      </DetailPopup>
+
+      <FormModal open={!!form} onClose={() => setForm(null)} testId="grade-form" size="md" onSubmit={simpan} busy={busy} error={formErr}
+        title={form?.baru ? "Tambah grade mutu" : `Ubah grade ${form?.code || ""}`} submitLabel="Simpan" submitTestId="grade-save"
+        cancelTestId="grade-cancel" submitDisabled={!form?.code || !form?.name || !form?.rank}>
+        {form ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="grid content-start gap-1"><span className="form-label">Kode <span className="text-kn-danger-text">*</span></span>
+              <input className="field" placeholder="mis. A3" maxLength={2} disabled={!form.baru} data-testid="grade-new-code" value={form.code} onChange={isi("code")} />
+              <span className="text-fs-12 text-kn-text-2">Ikut tertulis di kode barang dan tidak bisa diganti lagi.</span></label>
+            <label className="grid content-start gap-1"><span className="form-label">Nama <span className="text-kn-danger-text">*</span></span>
+              <input className="field" placeholder="mis. A3, baik dengan catatan" data-testid="grade-new-name" value={form.name} onChange={isi("name")} /></label>
+            <label className="grid content-start gap-1"><span className="form-label">Urutan mutu <span className="text-kn-danger-text">*</span></span>
+              <input className="field" type="number" min="1" placeholder="1 = terbaik" data-testid="grade-new-rank" value={form.rank} onChange={isi("rank")} /></label>
+            <label className="grid content-start gap-1"><span className="form-label">Batas poin</span>
+              <input className="field" type="number" min="0" placeholder="Kosong = ikut aturan mutu" data-testid="grade-new-points" value={form.max_points ?? ""} onChange={isi("max_points")} /></label>
+            <label className="grid gap-1 sm:col-span-2"><span className="form-label">Keterangan</span>
+              <input className="field" maxLength={200} data-testid="grade-new-description" value={form.description || ""} onChange={isi("description")} /></label>
+          </div>
+        ) : null}
+      </FormModal>
+    </div>
   );
 }
