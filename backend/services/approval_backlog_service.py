@@ -48,12 +48,17 @@ Q_TAGIHAN_MENUNGGU_ACC: Dict[str, Any] = {
     "status": {"$in": ["pending_approval", "awaiting_invoice"]},
     "$nor": [{"status": "awaiting_invoice", "invoice_variance_request.status": {"$ne": "menunggu"}}]}
 
+#: SATU definisi "pesanan menunggu keputusan" (antrean, beranda, Tanya KN). SSOT = `pending_approvals`; `status` lama tetap
+#: dihitung supaya dokumen tahap sebelumnya tidak hilang. SO mati tidak menunggu siapa pun (R5). SO yang permintaannya sudah
+#: DITOLAK tanpa ada yang masih menunggu = giliran sales (ajukan ulang / harga normal / batal), bukan antrean pemutus.
+Q_SO_MENUNGGU_ACC: Dict[str, Any] = {
+    "status": {"$nin": list(SO_DEAD_STATUSES)},
+    "$or": [{"pending_approvals.status": "pending"},
+            {"status": "waiting_approval", "pending_approvals.status": {"$ne": "rejected"}}]}
+
 QUEUES: List[tuple] = [
     ("sales_order", "Pesanan penjualan menunggu ACC", "approval-inbox", "sales_orders",
-     # SSOT persetujuan SO = `pending_approvals`; `status` lama tetap dihitung supaya
-     # dokumen tahap sebelumnya tidak hilang dari antrean. SO mati tidak menunggu siapa pun (R5).
-     {"status": {"$nin": list(SO_DEAD_STATUSES)},
-      "$or": [{"status": "waiting_approval"}, {"pending_approvals.status": "pending"}]}),
+     Q_SO_MENUNGGU_ACC),
     ("so_cancel", "Pembatalan/tutup sisa pesanan menunggu ACC", "approval-inbox", "sales_orders",
      {"cancel_request.status": "pending"}),
     ("purchase_order", "Pesanan pembelian menunggu ACC", "purchase-approval",

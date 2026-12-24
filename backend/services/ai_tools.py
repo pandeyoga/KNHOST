@@ -301,8 +301,9 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         title = "Perkiraan hasil jadi (stok · di mitra · PO bahan)"
     elif rt == "pending_approvals":
         # KN-E31 — SO ikut pagar pemilik sales; PO hanya bila berhak purchase_order.view.
+        from services.approval_backlog_service import Q_SO_MENUNGGU_ACC
         srcs = [("sales_orders", "number", "Pesanan penjualan",
-                 apply_scope({"entity_id": ents, "status": "waiting_approval", **_fq("sales_orders")}, user))]
+                 apply_scope({"$and": [{"entity_id": ents, **_fq("sales_orders")}, Q_SO_MENUNGGU_ACC]}, user))]
         if await sc.allowed((("purchase_order", "view"),)):
             srcs.append(("purchase_orders", "po_number", "Purchase order",
                          {"entity_id": ents, "status": "waiting_approval", **_fq("purchase_orders")}))
