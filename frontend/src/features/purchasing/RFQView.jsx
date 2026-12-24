@@ -12,7 +12,8 @@ import DetailModal from "../../components/DetailModal";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { can } from "../../config/roles";
-import { canWriteInScope, WRITE_BLOCK_HINT } from "../../utils/writeScope";
+import { WRITE_BLOCK_HINT } from "../../utils/writeScope";
+import { usePtBelumDipilih } from "../../components/EntityGatedButton";
 
 /**
  * RFQView (Fase 6.1 — P1 Sourcing) — RFQ / Quotation.
@@ -72,7 +73,7 @@ export default function RFQView({ currentUser, selectedEntity, focusDoc, onClear
   const [q, setQ] = useState("");
 
   const canCreate = can(currentUser?.permissions, "rfq", "create");   // Sisir gerbang peran (2026-10-20) — POST /rfqs
-  const writable = canWriteInScope(selectedEntity);
+  const writable = !usePtBelumDipilih(selectedEntity || "all");
 
   useEffect(() => { load(); }, [selectedEntity]); // eslint-disable-line
 

@@ -26,7 +26,7 @@ import pagination as pg
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import audit, has_permission, require_any_permission, require_permission
-from entity_scope import assert_active_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import cakupan_daftar, entity_ctx, resolve_list_scope
 from schemas_inspection import (InspectionAssign, InspectionCreate, InspectionFinish,
                                 InspectionLineInspect, InspectionReason, QcFourPointCreate, RandomCheckCreate)
 from services import inspection_service as svc
@@ -44,8 +44,10 @@ async def _guarded(ins_id: str, request: Request, actor: Dict[str, Any]) -> Dict
     doc = await svc.get_one(ins_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen inspeksi tidak ditemukan.")
-    # T3 audit training 2026-06 — detail/PDF seketat daftar: badan usaha AKTIF.
-    assert_active_entity_access(doc, svc.COLL, ctx)
+    # T3 audit training 2026-06 — detail/PDF seketat daftar: badan usaha AKTIF. G3-A — orang gudang (QC, MD Quality):
+    # SPK PT mana pun yang rollnya di gudangnya; PT permintaan ini mengikuti PT SPK-nya.
+    from entity_scope import guard_doc
+    await guard_doc(request, svc.COLL, doc, strict=True)
     from services import location_scope   # FIX-1 (STM-IN-02) — pagar lokasi lewat gudang tugas penerimaan
     await location_scope.assert_inspection(ctx.user, doc)
     line_scope.assert_can_touch(actor, doc)
@@ -91,13 +93,36 @@ _PART_PERM = {"md_quality": ("md_quality", "inspect"), "qc": ("qc", "inspect"),
               "": ("inspection", "inspect")}
 
 
+async def _qc4_per_pt(payload: QcFourPointCreate, actor: Dict[str, Any], ctx) -> Dict[str, Any]:
+    """G3-A — SPK QC 4-point untuk roll PT mana pun di gudangnya: PT dari SPK/tugas/roll sumbernya; roll beberapa PT →
+    satu SPK per PT (jawaban = SPK pertama + `pecahan`)."""
+    from services.lingkup_gudang import pt_dari_roll, wajib_di_gudang
+    isi = payload.model_dump()
+    if payload.inspection_id:
+        sumber = await svc.get_one(payload.inspection_id) or {}
+        if sumber:
+            await wajib_di_gudang(ctx, ((sumber.get("lines") or [{}])[0] or {}).get("warehouse_id"), "memeriksa barang ini")
+        return await svc.create_qc_4point(isi, actor, sumber.get("entity_id") or ctx.active_entity_id)
+    if payload.task_id:
+        tugas = await db.wms_tasks.find_one({"id": payload.task_id}, {"_id": 0, "entity_id": 1, "warehouse_id": 1}) or {}
+        await wajib_di_gudang(ctx, tugas.get("warehouse_id"), "memeriksa barang datang di gudang ini")
+        return await svc.create_qc_4point(isi, actor, tugas.get("entity_id") or ctx.active_entity_id)
+    per_pt = await pt_dari_roll(ctx, payload.roll_ids, aksi="memeriksa roll ini")
+    docs = [await svc.create_qc_4point({**isi, "roll_ids": ids}, actor, pt) for pt, ids in per_pt.items()]
+    if not docs:
+        raise svc.InspectionError("Tidak ada roll untuk diperiksa QC 4-point.")
+    return {**docs[0], **({"pecahan": [{k: d.get(k) for k in ("id", "number", "entity_id")} for d in docs]}
+                          if len(docs) > 1 else {})}
+
+
 @router.post("/inspections/qc-4point")
 async def create_qc_4point(payload: QcFourPointCreate, request: Request) -> Dict[str, Any]:
     """Trial 22 Okt (E9) — SPK QC 4-point tersendiri (kapan saja): dari SPK MD Quality / tugas penerimaan / roll."""
     actor = await require_permission(request, "qc", "inspect")
     ctx = await entity_ctx(request)
     try:
-        doc = await svc.create_qc_4point(payload.model_dump(), actor, ctx.active_entity_id)
+        doc = await _qc4_per_pt(payload, actor, ctx) if ctx.lintas_pt_gudang else \
+            await svc.create_qc_4point(payload.model_dump(), actor, ctx.active_entity_id)
     except svc.InspectionError as exc:
         raise _fail(exc) from exc
     await audit(actor["name"], "inspection_qc4_created", "inspection", doc["id"],
@@ -111,7 +136,12 @@ async def create_random_check(payload: RandomCheckCreate, request: Request) -> D
     actor = await require_permission(request, "qc", "random_check")
     ctx = await entity_ctx(request)
     try:
-        doc = await svc.create_random_check(payload.model_dump(), actor, ctx.active_entity_id)
+        if ctx.lintas_pt_gudang:   # G3-A — roll gudangnya, PT mana pun; SPK terbit per PT pemilik
+            from services.lingkup_gudang import wajib_di_gudang
+            await wajib_di_gudang(ctx, payload.warehouse_id, "mengecek barang di gudang ini")
+        doc = await svc.create_random_check(payload.model_dump(), actor, ctx.active_entity_id,
+                                            pt_boleh=ctx.allowed_entity_ids if ctx.lintas_pt_gudang else None,
+                                            gudang_boleh=ctx.warehouse_ids if ctx.lintas_pt_gudang else None)
     except svc.InspectionError as exc:
         raise _fail(exc) from exc
     await audit(actor["name"], "inspection_random_check_created", "inspection", doc["id"],
@@ -129,7 +159,7 @@ async def list_inspections(request: Request, entity_id: Optional[str] = Query(No
     """Daftar inspeksi (berhalaman opsional, `?page=&page_size=` — kontrak P2)."""
     actor = await require_any_permission(request, _VIEW_ANY)   # PR-T5 — + md_quality.view / qc.view
     ctx = await entity_ctx(request)
-    scope = resolve_list_scope(svc.COLL, {}, ctx, entity_id)
+    scope = await cakupan_daftar(svc.COLL, {}, ctx, entity_id)
     scope = line_scope.narrow(scope, actor, line)      # FASE L
     # FIX-1 (K-B1-01, B2a STM-IN-02) — SPK per lokasi kerja (lewat gudang tugas penerimaan); petugas berpagar tidak
     # lagi melihat 118 SPK lintas lokasi. SPK tanpa tugas (cek acak/retur) tetap terlihat.
@@ -160,7 +190,7 @@ async def export_inspections(request: Request, entity_id: Optional[str] = Query(
     """Unduh CSV daftar inspeksi (`;` + BOM + desimal koma — gaya Indonesia)."""
     actor = await require_any_permission(request, _VIEW_ANY)   # PR-T5 — + md_quality.view / qc.view
     ctx = await entity_ctx(request)
-    scope = resolve_list_scope(svc.COLL, {}, ctx, entity_id)
+    scope = await cakupan_daftar(svc.COLL, {}, ctx, entity_id)
     scope = line_scope.narrow(scope, actor, line)
     from services import location_scope   # FIX-1 — unduhan mengikuti cakupan lokasi yang sama dengan daftar
     _loc = await location_scope.inspection_clause((await location_scope.view_for(ctx)).get("ids"))
@@ -221,7 +251,10 @@ async def create_inspection(payload: InspectionCreate, request: Request) -> Dict
     actor = await require_permission(request, "inspection", "create")
     ctx = await entity_ctx(request)
     try:
-        doc = await svc.create(payload.model_dump(), actor, ctx.active_entity_id)
+        pt = ctx.active_entity_id
+        if ctx.lintas_pt_gudang:   # G3-A — PT dari dokumen yang diperiksa
+            pt = await svc.pt_sumber(payload.kind, payload.ref_doc_id) or pt
+        doc = await svc.create(payload.model_dump(), actor, pt)
     except svc.InspectionError as exc:
         raise _fail(exc) from exc
     await audit(actor["name"], "inspection_created", "inspection", doc["id"],
@@ -383,12 +416,12 @@ async def ref_doc_options(request: Request, kind: str = Query(""),
     want = (kind or "").strip().lower()
     out: List[Dict[str, str]] = []
 
-    def _scoped(coll: str) -> Dict[str, Any]:
-        return resolve_list_scope(coll, {}, ctx, entity_id)
+    async def _scoped(coll: str) -> Dict[str, Any]:
+        return await cakupan_daftar(coll, {}, ctx, entity_id)
 
     if want in (svc.KIND_RETURN_CUSTOMER, svc.KIND_REPLACEMENT):
         rows = await db.sales_returns.find(
-            _scoped("sales_returns"),
+            await _scoped("sales_returns"),
             {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "complaint_label": 1}
         ).sort("created_at", -1).to_list(150)
         out = [{"value": r["id"],
@@ -398,7 +431,7 @@ async def ref_doc_options(request: Request, kind: str = Query(""),
     elif want == svc.KIND_SALES_ORDER:
         # L05 LN-050-T01 — HANYA SO yang meminta QC di checkout & belum lulus QC.
         from services.loading_check_service import qc_uncovered
-        q = {**_scoped("sales_orders"), "qc_request.mode": {"$in": ["full", "sampling"]},
+        q = {**await _scoped("sales_orders"), "qc_request.mode": {"$in": ["full", "sampling"]},
              "status": {"$nin": ["cancelled", "shipped", "delivered", "completed", "done"]}}
         rows = await db.sales_orders.find(q, {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "qc_request": 1}
                                           ).sort("created_at", -1).to_list(150)
@@ -417,7 +450,7 @@ async def ref_doc_options(request: Request, kind: str = Query(""),
                 o.update({"spk_number": open_spk.get("number", ""), "spk_status": open_spk.get("status", "")})
     elif want == svc.KIND_RETURN_SUPPLIER:
         rows = await db.purchase_returns.find(
-            _scoped("purchase_returns"),
+            await _scoped("purchase_returns"),
             {"_id": 0, "id": 1, "number": 1, "supplier_name": 1}
         ).sort("created_at", -1).to_list(150)
         out = [{"value": r["id"],
@@ -429,7 +462,7 @@ async def ref_doc_options(request: Request, kind: str = Query(""),
         # empat sub-field yang diambil — tarif, nilai, dan biaya jasa tidak dikirim ke
         # layar inspeksi.
         rows = await db.makloon_orders.find(
-            _scoped("makloon_orders"),
+            await _scoped("makloon_orders"),
             {"_id": 0, "id": 1, "mko_number": 1, "number": 1,
              "steps.seq": 1, "steps.makloon_id": 1, "steps.makloon_name": 1,
              "steps.output_lot_ids": 1, "steps.output_lot_id": 1}
@@ -535,8 +568,8 @@ async def mdq_cut_ep(ins_id: str, line_id: str, payload: MdqCutIn, request: Requ
     doc = await db.inspections.find_one({"id": ins_id}, {"_id": 0, "id": 1, "entity_id": 1})
     if not doc:
         raise HTTPException(status_code=404, detail="Inspeksi tidak ditemukan.")
-    ctx = await entity_ctx(request)
-    assert_active_entity_access(doc, "inspections", ctx)
+    from entity_scope import guard_doc   # G3-A — sama dengan rincian SPK
+    await guard_doc(request, "inspections", doc, strict=True)
     out = await mcs.cut(ins_id, line_id, cut_yard=payload.cut_yard, weight_kg=payload.weight_kg,
                         reason=payload.reason, actor=actor)
     if not out.get("replayed"):

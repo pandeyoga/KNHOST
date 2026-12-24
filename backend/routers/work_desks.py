@@ -62,7 +62,7 @@ async def _scope(request: Request, entity_id: Optional[str]):
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("sales_orders", {}, ctx, entity_id)
     ids = ([entity_id] if entity_id and entity_id != "all"
-           else list(ctx.allowed_entity_ids) if getattr(ctx, "view_all", False)
+           else list(ctx.allowed_entity_ids) if getattr(ctx, "view_all", False) or ctx.lintas_pt_gudang   # G3-A
            else [ctx.active_entity_id])
     return ctx, scope, ids
 

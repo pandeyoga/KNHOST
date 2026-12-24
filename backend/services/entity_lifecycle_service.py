@@ -577,6 +577,9 @@ async def writable_entity_ids(user: Dict[str, Any]) -> set:
               if info["status"] not in WRITE_LOCKED_STATUSES}
     if user.get("role") in CROSS_ENTITY_ROLES:
         return active | {"all"}      # 'all' = baris global (mis. aturan approval)
+    from request_context import pt_gudang   # G3-A — bekerja per gudang: PT dari barangnya, semua PT aktif sah
+    if pt_gudang(user):
+        return active
     home = user.get("home_entity_id") or ""
     stored = user.get("allowed_entity_ids") or ([home] if home else [])
     return {e for e in stored if e in active}
@@ -626,6 +629,9 @@ async def readable_entity_ids(user: Dict[str, Any]) -> List[str]:
               if info["status"] not in WRITE_LOCKED_STATUSES]
     home = user.get("home_entity_id") or ""
     if user.get("role") in CROSS_ENTITY_ROLES:
+        return active or ([home] if home else [])
+    from request_context import pt_gudang   # G3-A
+    if pt_gudang(user):
         return active or ([home] if home else [])
     stored = user.get("allowed_entity_ids") or ([home] if home else [])
     out = [e for e in stored if e in active]

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from db import db
 from dependencies import require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, pastikan_akses, resolve_list_scope
 from core_utils import safe_doc
 
 router = APIRouter(prefix="/api")
@@ -35,7 +35,7 @@ async def list_shipment_loads(request: Request, order_id: str) -> List[Dict[str,
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "entity_id": 1})
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await pastikan_akses(order, "sales_orders", await entity_ctx(request))
     from services import shipment_load_service as sls
     return await sls.loads_for_order(order_id)
 
@@ -65,5 +65,5 @@ async def generate_surat_jalan(order_id: str, request: Request, warehouse_id: st
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "entity_id": 1}))
     if not order:
         raise HTTPException(status_code=404, detail="Sales Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await pastikan_akses(order, "sales_orders", await entity_ctx(request))
     return RedirectResponse(f"/api/pdf/render/delivery_note/{order_id}?format=html&download=false", status_code=307)

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, require_permission
-from entity_scope import entity_ctx, resolve_requested_entity
+from entity_scope import assert_entity_access, entity_ctx, resolve_requested_entity
 from services import etalase_service as svc
 from services.catalog_access import product_for
 
@@ -63,8 +63,9 @@ async def _satu(request: Request, bagian_id: str) -> Dict[str, Any]:
     d = await db.etalase_bagian.find_one({"id": bagian_id}, {"_id": 0, "entity_id": 1})
     # Sorotan & Terlaris yang belum pernah diubah belum punya dokumen: PT-nya = PT aktif.
     b = await svc.ambil((d or {}).get("entity_id") or ctx.active_entity_id, bagian_id)
-    if not b or b["entity_id"] not in ctx.allowed_entity_ids:
+    if not b:
         raise HTTPException(status_code=404, detail="Bagian etalase tidak ditemukan.")
+    assert_entity_access(b, "etalase_bagian", ctx)
     return b
 
 

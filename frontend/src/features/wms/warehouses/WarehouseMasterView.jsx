@@ -41,6 +41,7 @@ import {
 import WarehouseModeDrawer from "./WarehouseModeDrawer";
 import WarehouseProfileDrawer from "./WarehouseProfileDrawer";
 import { gateSummary, rulesSummary } from "./warehouseProfileUtils";
+import { usePemilikBarang } from "../../../components/PemilikBarang";
 import WarehouseCreateModal from "./WarehouseCreateModal";
 import KNSelect from "../../../components/KNSelect";
 import { askConfirm } from "../../../services/confirmService";
@@ -58,6 +59,8 @@ const SCOPE_FILTERS = [{ key: "usable", label: "Boleh dipakai" }, { key: "all", 
 
 export default function WarehouseMasterView({ entities = [], selectedEntity, currentUser }) {
   const { canWrite, writeBlockHint } = useEntityScope();
+  const pemilik = usePemilikBarang();   // G3-A — akun gudang menyebut PT-nya di formulir (gudang khusus satu PT)
+  const ptKhusus = pemilik.tampil ? pemilik.nilai : selectedEntity;
   // FE-05 — `scope=all` (semua gudang + lencana mode) hanya untuk peran master di server
   // (MASTER_SCOPE_CATEGORIES, sifat peran). Peran lain (mis. Admin Gudang) memuat gudang yang
   // boleh dipakai PT aktif — scope sah dari server, BUKAN dibuka seluruhnya.
@@ -139,6 +142,7 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
     }
     const locErr = locationIncomplete(pickLoc(form));
     if (locErr) { setLocTried(true); setError(`Alamat gudang: ${locErr}`); return; }
+    if (form.sharing_mode === "dedicated" && pemilik.kurang) { setError("Pilih dulu gudang ini khusus untuk PT mana."); return; }
     setSaving(true);
     try {
       const payload = {
@@ -148,12 +152,12 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
         lat: form.lat === "" ? null : Number(form.lat),
         lng: form.lng === "" ? null : Number(form.lng),
         sharing_mode: form.sharing_mode,
-        entity_ids: form.sharing_mode === "dedicated" && selectedEntity && selectedEntity !== "all"
-          ? [selectedEntity] : [],
+        entity_ids: form.sharing_mode === "dedicated" && ptKhusus && ptKhusus !== "all"
+          ? [ptKhusus] : [],
       };
       const created = await createWarehouse(payload);
       setNotice(form.sharing_mode === "dedicated"
-        ? `${created.name} dibuat sebagai gudang khusus ${entityShort(entities.find((e) => e.id === selectedEntity))}.`
+        ? `${created.name} dibuat sebagai gudang khusus ${entityShort(entities.find((e) => e.id === ptKhusus))}.`
         : `${created.name} dibuat sebagai gudang bersama.`);
       setForm(EMPTY_FORM); setShowCreate(false); setLocTried(false);
       load();
@@ -310,7 +314,7 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
           {/* Fase 3 · P5 (L-03) — "Gudang baru" dulu form inline yang mendorong tabel; kini FormModal (WarehouseCreateModal). */}
           <WarehouseCreateModal open={showCreate && canCreate} onClose={() => setShowCreate(false)}
             form={form} setForm={setForm} pickLoc={pickLoc} locTried={locTried} saving={saving}
-            canWrite={canWrite} writeBlockHint={writeBlockHint} entities={entities} selectedEntity={selectedEntity}
+            canWrite={canWrite} writeBlockHint={writeBlockHint} entities={entities} selectedEntity={ptKhusus} pemilik={pemilik}
             onSubmit={submit} error={showCreate ? error : ""} />
 
           {loading ? (

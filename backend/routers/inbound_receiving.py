@@ -29,7 +29,9 @@ class EscalateIn(KNIn):
 
 @router.get("/inbound/tasks")
 async def list_inbound_tasks(request: Request, status: str = None, entity_id: str = None,
-                             limit: int = 200, skip: int = 0) -> Any:
+                             limit: int = 200, skip: int = 0, warehouse_id: str = "", kapan: str = "", dari: str = "",
+                             sampai: str = "", pemasok: str = "", cari: str = "", urut: str = "",
+                             terbuka: bool = False) -> Any:
     """List all inbound receiving tasks, optionally filtered by status.
 
     FIX-7 (B3b LST-01) — `skip`/`limit` (bawaan 200 = batas lama, maks 500) + jumlah sungguhan di header
@@ -38,32 +40,44 @@ async def list_inbound_tasks(request: Request, status: str = None, entity_id: st
     await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
     
-    query = {"flow_type": "inbound", "source_type": "purchase_order"}
+    from services import saringan_gudang as sg
+    query: Dict[str, Any] = {"flow_type": "inbound", "source_type": "purchase_order"}
     if status:
         query["status"] = status
+    elif terbuka:   # G3-A — "barang mau datang": tugas yang barangnya belum selesai diterima
+        query["status"] = {"$nin": list(sg.SELESAI_MASUK)}
+    if warehouse_id:
+        query["warehouse_id"] = warehouse_id
     # FIX-1 (K-B1-02, B2a FLW-IN-07) — tugas terima per GEDUNG dalam lokasi kerja, lintas PT yang ditugaskan.
     query = await resolve_work_scope("wms_tasks", query, ctx, entity_id)
     
     from pagination import clamp_limit, window_meta, window_headers
     lim, sk = clamp_limit(limit, 200, 500), clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    total = await db.wms_tasks.count_documents(query)
-    tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort("created_at", -1)
-                   .skip(sk).limit(lim).to_list(lim))
-
-    # Enrich with PO info
-    po_ids = list(set(t.get("po_id") for t in tasks if t.get("po_id")))
-    pos = {p["id"]: p for p in await db.purchase_orders.find({"id": {"$in": po_ids}},
-                                                              {"_id": 0, "id": 1, "supplier_name": 1}).to_list(len(po_ids) or 1)}
-    
-    for task in tasks:
-        if task.get("po_id"):
-            po = pos.get(task["po_id"], {})
-            task["supplier_name"] = po.get("supplier_name", "")
+    # G3-A (G2 pemilik) — saringan tanggal datang, pemasok, dan kata cari dikerjakan server, sama di komputer dan HP.
+    ids = await sg.saring_datang(query, sg.SaringDatang(kapan=kapan, dari=dari, sampai=sampai, pemasok=pemasok, cari=cari, urut=urut))
+    if ids is not None:
+        total, tasks = len(ids), await sg.halaman(ids, sk, lim)
+    else:
+        total = await db.wms_tasks.count_documents(query)
+        tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort("created_at", -1)
+                       .skip(sk).limit(lim).to_list(lim))
+    await sg.lengkapi_datang(tasks)
     from services.work_labels import label_rows
     await label_rows(tasks)
     from fastapi.encoders import jsonable_encoder
     from starlette.responses import JSONResponse
     return JSONResponse(jsonable_encoder(tasks), headers=window_headers(window_meta(total, len(tasks), sk, lim)))
+
+
+@router.get("/inbound/filter-options")
+async def inbound_filter_options(request: Request, entity_id: str = None, warehouse_id: str = "") -> Dict[str, Any]:
+    """G3-A — isi saringan "barang mau datang" (tanggal, pemasok) + jumlahnya, untuk gudang tempat kerja pembaca."""
+    await require_permission(request, "wms", "view")
+    from services import saringan_gudang as sg
+    query: Dict[str, Any] = {"flow_type": "inbound", "source_type": "purchase_order"}
+    if warehouse_id:
+        query["warehouse_id"] = warehouse_id
+    return await sg.pilihan_datang(await resolve_work_scope("wms_tasks", query, await entity_ctx(request), entity_id))
 
 
 @router.post("/inbound/tasks/{task_id}/scan-receive")

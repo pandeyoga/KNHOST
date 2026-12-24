@@ -45,7 +45,7 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "klaim_desain": ("services/design_ownership_service.py:decide_claim",),
     "registrasi_stok_awal": ("services/initial_registration_service.py:assert_finance_ready",),
     "transfer_gudang": ("routers/transfers.py:approve_transfer",),
-    "stok_opname": ("routers/cycle_count.py:approve_session",),
+    "stok_opname": ("services/opname_per_pt.py:periksa_wewenang",),   # G3-A — satu pintu untuk opname per barang & per roll
     "retur_penjualan": ("routers/sales_returns.py:approve_return",),
     "retur_pembelian": ("routers/purchase_returns.py:approve_purchase_return",),
     "cuti": ("services/hr_leave_service.py:approve_leave",),
