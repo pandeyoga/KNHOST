@@ -174,7 +174,7 @@ export default function POAmendModal({
         {hasReceipt && (
           <p className="notice-bar info" data-testid="po-amend-receipt-note"><span>Sebagian barang sudah diterima. Lokasi kirim dan baris yang sudah diterima terkunci; jumlahnya hanya bisa diturunkan tepat sebanyak yang sudah datang.</span></p>
         )}
-        <Isian label="Alasan revisi"><textarea data-testid="po-amend-reason" value={reason} rows={2} onChange={(e) => setReason(e.target.value)} className="field" placeholder="Contoh: jumlah dan harga menurut konfirmasi pemasok" /></Isian>
+        <Isian label="Alasan revisi *"><textarea data-testid="po-amend-reason" value={reason} rows={2} onChange={(e) => setReason(e.target.value)} className="field" placeholder="Contoh: jumlah dan harga menurut konfirmasi pemasok" /></Isian>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Isian label="Pemasok">
