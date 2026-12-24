@@ -1,30 +1,41 @@
 /**
- * RfidDevicesView — perangkat RFID (pembaca / gerbang / printer) per gudang.
+ * RfidDevicesView — perangkat RFID (pembaca / gerbang / printer) per gudang: Pengaturan › Sistem › Perangkat RFID
+ * (`settings-devices`, `embedded`); alamat lama `cs-rfid-devices` = alias ke tab itu.
  *
- * Fase 3 · P2 — D-29: dirender sebagai tab Pengaturan › Sistem › Perangkat RFID
- * (`settings-devices`, `embedded`; KP-T9); alamat lama `cs-rfid-devices` = alias ke tab itu. L-02: kepala
- * halaman baku (`PageHeader`); L-03: form "Perangkat Baru" yang dulu diselipkan di tengah halaman → `FormModal`.
- * PREP-D1: tombol "Integrasi reader U300" (gerbang/pembaca tetap) membuka panel gate V2 di `DetailModal`.
- * RFID-C: pembaca genggam C5 pindah ke bagian "Perangkat handheld (C5)" (`HandheldDevicesPanel`: QR pemasangan, ganti
- * kunci, cabut, aktifkan kembali, Radio) — tidak lagi di kartu umum maupun pilihan tipe "Tambah Perangkat".
+ * G7-L6 — 27 kartu menjadi satu tabel yang bisa dicari dan disaring (gudang, jenis); kartu angka = saringan keadaan. Semua
+ * aksi perangkat ada di jendela rincian (klik baris); kunci sambungan tampil sekali di jendelanya sendiri.
+ * PREP-D1: "Setelan pembaca" (gerbang/pembaca tetap) membuka panel gate V2 di `DetailModal`.
+ * RFID-C: pembaca genggam C5 ada di bagian "Pembaca genggam (C5)" (`HandheldDevicesPanel`), bukan di tabel ini.
  */
-import { useEffect, useState } from "react";
-import { Wifi, RefreshCw, Trash2, Plus, Cpu, Router, Power, RadioTower } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Copy, KeyRound, Plus, Power, RadioTower, RefreshCw, Trash2, Wifi } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
 import DetailModal from "../../components/DetailModal";
+import DetailPopup from "../../components/DetailPopup";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
 import U300Operations from "./U300Operations";
 import HandheldDevicesPanel from "./HandheldDevicesPanel";   // RFID-C — C5 (Radio DS-T21 ikut pindah ke sana)
 import { canCurrent } from "../../config/roles";
-import { PageHeader } from "../../components/ListPageParts";
+import { HelpTip, PageHeader } from "../../components/ListPageParts";
 import axios, { API } from "../../services/apiClient";
 import { askConfirm } from "../../services/confirmService";
-import { Stat, EmptyBox, Pill, SectionCard, fmtTime, useWarehouses } from "./rfidShared";
+import { apiErrorText } from "../../utils/apiError";
+import { fmtTime, useWarehouses } from "./rfidShared";
 import { useLoadTurn } from "../../hooks/useLiveList";
+import useListSearch from "../../hooks/useListSearch";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import Rincian from "../settings/Rincian";
 
 const EMPTY_FORM = { code: "", name: "", type: "gate", direction: "out", warehouse_id: "", location: "" };
 
@@ -34,7 +45,26 @@ const TYPE_OPTS = [
   { value: "fixed_reader", label: "Pembaca tetap (zona)" },
   { value: "printer", label: "Printer RFID (cetak tag)" },
 ];
-const DIR_OPTS = [{ value: "in", label: "Masuk (in)" }, { value: "out", label: "Keluar (out)" }];
+const DIR_OPTS = [{ value: "in", label: "Masuk" }, { value: "out", label: "Keluar" }];
+const arah = (d) => (d.type === "gate" ? (d.direction === "in" ? "masuk" : d.direction === "out" ? "keluar" : d.direction || "") : "");
+const jenisArah = (d) => [TYPE_LABEL[d.type] || "Perangkat lain", arah(d)].filter(Boolean).join(" ");
+const PEMBACA = ["gate", "fixed_reader"];
+
+/** Keadaan satu perangkat untuk kartu angka & lencana: nonaktif | menyala | mati. */
+export const keadaan = (d) => (d.enabled === false ? "nonaktif" : d.status === "online" ? "menyala" : "mati");
+const KEADAAN = { menyala: ["Menyala", "success"], mati: ["Mati", "neutral"], nonaktif: ["Nonaktif", "danger"] };
+const LencanaKeadaan = ({ d }) => (
+  <>
+    <StatusBadge testId={`rfid-device-status-${d.id}`} tone={KEADAAN[keadaan(d)][1]} label={KEADAAN[keadaan(d)][0]} />
+    {d.test_device && <StatusBadge testId={`rfid-device-test-${d.id}`} tone="special" label="Uji" title="Simulator gerbang boleh dijalankan di perangkat ini." />}
+  </>
+);
+const Kunci = ({ d }) => (
+  <span className="inline-flex flex-wrap items-center gap-1.5" data-testid={`rfid-apikey-hint-${d.id}`}>
+    {d.has_api_key ? `Berakhiran …${d.api_key_hint || "????"}` : "Belum ada"}
+    {d.key_rotation_required && <StatusBadge testId={`rfid-apikey-rotate-warn-${d.id}`} tone="danger" label="Wajib diganti" title="Kunci lama pernah terlihat di layar." />}
+  </span>
+);
 
 export default function RfidDevicesView({ currentUser, embedded = false }) {
   const { warehouses, whId, setWhId, whOpts } = useWarehouses();
@@ -47,13 +77,17 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
   const [error, setError] = useState(null);
   const [msg, setMsg] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [jenis, setJenis] = useState("");
+  const [saring, setSaring] = useState("");             // "" | menyala | mati | nonaktif | kunci
+  const [bukaId, setBukaId] = useState("");
+  const [copied, setCopied] = useState(false);
   const [revealed, setRevealed] = useState(null); // RF-12 — key tampil sekali, hanya di memori layar
   const [form, setForm] = useState(EMPTY_FORM);
   const [formErr, setFormErr] = useState("");
   // Aturan gudang: lokasi perangkat mengikuti master zona/rak/bin gudang — bukan ketik bebas.
   const locOpts = (() => {
     const wh = (warehouses || []).find((w) => w.id === form.warehouse_id);
-    const out = [{ value: "", label: "— Pilih lokasi —" }];
+    const out = [{ value: "", label: "Belum dipilih" }];
     const DOCKS = ["Dock Terima", "Dock Kirim", "Gate Utama"];
     DOCKS.forEach((d) => out.push({ value: d, label: `${d} (area)` }));
     (wh?.zones || []).forEach((z) => {
@@ -83,7 +117,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
       setSimMode(!!r.data.rfid_simulation);
     } catch (e) {
       if (!turn.current() || turn.quiet) return;
-      setError(e.response?.data?.detail || e.message || "Gagal memuat perangkat RFID");
+      setError(apiErrorText(e, "Gagal memuat perangkat RFID"));
     } finally { if (turn.end()) setLoading(false); }
   };
   useEffect(() => { load(); }, [whId]); // eslint-disable-line
@@ -94,14 +128,15 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
     setBusy(true); setError(null);
     try {
       if (d.has_api_key && !(await askConfirm({
-        title: `Rotasi API key ${d.code}?`, danger: true,
-        message: "Key lama langsung tidak berlaku. Middleware harus diperbarui dengan key baru.",
+        title: `Ganti kunci ${d.code}?`, danger: true, confirmLabel: "Ganti kunci",
+        message: "Kunci lama langsung tidak berlaku. Aplikasi penghubung harus diisi kunci baru.",
       }))) return;
       const r = await axios.post(`${API}/rfid/devices/${d.id}/api-key`, null, { params: { regenerate: !!d.has_api_key } });
-      setRevealed({ id: d.id, key: r.data.api_key });
-      flash(d.has_api_key ? "API key dirotasi." : "API key diterbitkan.");
+      setBukaId(""); setCopied(false);
+      setRevealed({ id: d.id, code: d.code, key: r.data.api_key });
+      flash(d.has_api_key ? "Kunci diganti." : "Kunci dibuat.");
       await load();
-    } catch (e) { setError(e.response?.data?.detail || "Gagal menerbitkan API key"); } finally { setBusy(false); }
+    } catch (e) { setError(apiErrorText(e, "Gagal membuat kunci")); } finally { setBusy(false); }
   };
   // UAT 24 Okt (audit UI tahap 2) — dulu langsung POST sekali klik. Server membuat untuk SEMUA gudang (bukan hanya
   // gudang terpilih): 2 gerbang + 1 pembaca tetap per gudang yang belum punya (rfid_service.seed_default_devices).
@@ -114,12 +149,12 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
     }))) return;
     setBusy(true); setError(null);
     try { const r = await axios.post(`${API}/rfid/devices/seed-defaults`); flash(`${r.data.created} perangkat bawaan dibuat.`); await load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal membuat perangkat bawaan"); } finally { setBusy(false); }
+    catch (e) { setError(apiErrorText(e, "Gagal membuat perangkat bawaan")); } finally { setBusy(false); }
   };
   const toggleStatus = async (d) => {
     setBusy(true); setError(null);
     try { await axios.patch(`${API}/rfid/devices/${d.id}`, { status: d.status === "online" ? "offline" : "online" }); await load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal mengubah status perangkat"); } finally { setBusy(false); }
+    catch (e) { setError(apiErrorText(e, "Gagal mengubah status perangkat")); } finally { setBusy(false); }
   };
   const toggleEnabled = async (d) => {
     if (d.enabled && !(await askConfirm({
@@ -128,17 +163,17 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
     }))) return;
     setBusy(true); setError(null);
     try { await axios.patch(`${API}/rfid/devices/${d.id}`, { enabled: !d.enabled }); await load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal mengubah aktivasi perangkat"); } finally { setBusy(false); }
+    catch (e) { setError(apiErrorText(e, "Gagal mengubah aktivasi perangkat")); } finally { setBusy(false); }
   };
   // FIX-3b (B2b RFID-1/4/9, K-B2b-09) — simulator gate hanya di perangkat bertanda UJI (dan PT bermode simulasi).
   const toggleTestDevice = async (d) => {
     if (!d.test_device && !(await askConfirm({
-      title: `Tandai ${d.code} sebagai perangkat UJI?`, danger: true,
-      message: "Simulator gate boleh dijalankan di perangkat ini (hanya untuk PT yang Mode simulasi RFID-nya menyala). Jangan tandai reader produksi.",
+      title: `Tandai ${d.code} sebagai perangkat uji?`, danger: true,
+      message: "Simulator gerbang boleh dijalankan di perangkat ini (hanya untuk PT yang mode simulasi RFID-nya menyala). Jangan tandai perangkat yang dipakai bekerja.",
     }))) return;
     setBusy(true); setError(null);
     try { await axios.patch(`${API}/rfid/devices/${d.id}`, { test_device: !d.test_device }); await load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal mengubah penanda perangkat uji"); } finally { setBusy(false); }
+    catch (e) { setError(apiErrorText(e, "Gagal mengubah penanda perangkat uji")); } finally { setBusy(false); }
   };
   const remove = async (d) => {
     if (!(await askConfirm({
@@ -146,185 +181,139 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
       message: `${d.name || d.code} di ${d.warehouse_name || "gudang ini"} dihapus dari daftar; kunci aksesnya ikut tidak berlaku.`,
     }))) return;
     setBusy(true); setError(null);
-    try { await axios.delete(`${API}/rfid/devices/${d.id}`); flash("Perangkat dihapus."); await load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal menghapus perangkat"); } finally { setBusy(false); }
+    try { await axios.delete(`${API}/rfid/devices/${d.id}`); setBukaId(""); flash("Perangkat dihapus."); await load(); }
+    catch (e) { setError(apiErrorText(e, "Gagal menghapus perangkat")); } finally { setBusy(false); }
   };
   const formValid = !!(form.name.trim() && form.warehouse_id);
   const submit = async () => {
-    if (!formValid) { setFormErr("Nama & gudang wajib diisi"); return; }
+    if (!formValid) { setFormErr("Nama dan gudang wajib diisi"); return; }
     setBusy(true); setFormErr("");
     try {
       await axios.post(`${API}/rfid/devices`, { ...form, direction: form.type === "gate" ? form.direction : undefined });
       flash("Perangkat dibuat."); setShowForm(false);
       setForm(EMPTY_FORM);
       await load();
-    } catch (e) { setFormErr(e.response?.data?.detail || "Gagal membuat perangkat"); } finally { setBusy(false); }
+    } catch (e) { setFormErr(apiErrorText(e, "Gagal membuat perangkat")); } finally { setBusy(false); }
   };
   const closeForm = () => { setShowForm(false); setFormErr(""); };
 
-  const online = devices.filter((d) => d.status === "online").length;
-  const gates = devices.filter((d) => d.type === "gate").length;
-  const readers = devices.filter((d) => d.type !== "gate").length;
-  const cards = devices.filter((d) => d.type !== "handheld");   // RFID-C — C5 di bagian Perangkat handheld
+  const cards = useMemo(() => devices.filter((d) => d.type !== "handheld"), [devices]);   // RFID-C — C5 di bagian Pembaca genggam
+  const cocok = (d) => (!jenis || d.type === jenis) && (!saring || (saring === "kunci" ? !!d.key_rotation_required : keadaan(d) === saring));
+  const srch = useListSearch(cards.filter(cocok), ["code", "name", "warehouse_name", "location"], { testId: "rfid-devices" });
+  const buka = cards.find((d) => d.id === bukaId);
+  const hitung = (k) => cards.filter((d) => (k === "kunci" ? d.key_rotation_required : keadaan(d) === k)).length;
+  const kartu = (k, label, hint, testId, tone) => ({ label, value: loading ? "" : hitung(k), hint, testId, tone, active: saring === k,
+    onClick: hitung(k) || saring === k ? () => setSaring(saring === k ? "" : k) : undefined });
   const whFormOpts = warehouses.map((w) => ({ value: w.id, label: w.name }));
-  const headActions = (
+  const kolom = [
+    { key: "name", header: "Perangkat", mobile: "title", render: (d) => <><span className="font-semibold">{d.name || d.code}</span>{d.name && d.name !== d.code ? <span className="text-kn-text-2"> {d.code}</span> : null}</> },
+    { key: "type", header: "Jenis", mobile: "subtitle", render: jenisArah },
+    { key: "warehouse_name", header: "Gudang", mobile: "field", render: (d) => d.warehouse_name || "Belum dipilih" },
+    { key: "location", header: "Letak", mobile: "field", render: (d) => d.location || "Belum diisi" },
+    { key: "last_heartbeat", header: "Sinyal terakhir", mobile: "field", render: (d) => (d.last_heartbeat ? fmtTime(d.last_heartbeat) : "Belum pernah") },
+    { key: "has_api_key", header: "Kunci sambungan", mobile: "field", render: (d) => <Kunci d={d} /> },
+    { key: "status", header: "Keadaan", mobile: "badge", render: (d) => <span className="inline-flex gap-1"><LencanaKeadaan d={d} /></span> },
+  ];
+  const setelan = (d, di = "") => (PEMBACA.includes(d.type)
+    ? <Button kecil={!di} icon={RadioTower} testId={`rfid-u300-${d.id}${di}`} onClick={() => { setBukaId(""); setReaderDevice(d); }}>Setelan pembaca</Button> : null);
+  const aksi = (d) => (
     <>
-      <KNSelect data-testid="rfid-dev-wh" value={whId} onValueChange={setWhId} options={whOpts}
-        className="field !py-1 !px-2 text-[12px] w-auto" placeholder="Gudang" />
-      <button data-testid="rfid-dev-refresh" onClick={load} className="secondary-button">
-        <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Muat ulang
-      </button>
+      {isAdmin && <Button jenis="teks" icon={Trash2} testId={`rfid-del-device-${d.id}`} disabled={busy} onClick={() => remove(d)}>Hapus</Button>}
+      {isAdmin && <Button testId={`rfid-test-toggle-${d.id}`} disabled={busy} onClick={() => toggleTestDevice(d)}>{d.test_device ? "Bukan perangkat uji" : "Tandai uji"}</Button>}
+      {isAdmin && <Button jenis={d.enabled ? "bahaya" : "utama"} testId={`rfid-enable-toggle-${d.id}`} disabled={busy} onClick={() => toggleEnabled(d)}>{d.enabled ? "Nonaktifkan" : "Aktifkan"}</Button>}
+      {isAdmin && (d.status === "online" || simMode) && <Button icon={Power} testId={`rfid-toggle-${d.id}`} disabled={busy || !d.enabled} onClick={() => toggleStatus(d)}>{d.status === "online" ? "Matikan sementara" : "Nyalakan (simulasi)"}</Button>}
+      {isAdmin && <Button icon={KeyRound} testId={`rfid-apikey-${d.id}`} disabled={busy} onClick={() => issueKey(d)}>{d.has_api_key ? "Ganti kunci" : "Buat kunci"}</Button>}
+      {setelan(d, "-rincian")}
     </>
   );
 
   return (
-    <div data-testid="rfid-devices-view" className="space-y-4">
-      {embedded ? (
-        <div className="flex flex-wrap items-center justify-between gap-2" data-testid="rfid-devices-head">
-          <p className="text-[11.5px] text-[#6B6B73]">Perangkat RFID per gudang. Nyalakan/matikan, tambah gerbang &amp; pembaca.</p>
-          <div className="flex flex-wrap items-center gap-2">{headActions}</div>
-        </div>
-      ) : (
-        <PageHeader icon={Wifi} testId="rfid-devices-head" title="Perangkat (Pembaca / Gerbang)"
-          subtitle="Perangkat RFID per gudang. Nyalakan/matikan, tambah gerbang & pembaca." actions={headActions} />
-      )}
+    <div data-testid="rfid-devices-view">
+      {!embedded && <PageHeader icon={Wifi} testId="rfid-devices-head" title="Perangkat RFID" />}
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError(null)} testId="rfid-devices-error" />
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="rfid-devices-msg" />
+      <MetricRow testId="rfid-dev-angka" items={[
+        kartu("menyala", "Menyala", "Sinyal terakhir masih baru", "rfid-dev-online", "var(--kn-success-text)"),
+        kartu("mati", "Mati", "Terdaftar, tidak mengirim sinyal", "rfid-dev-offline"),
+        kartu("nonaktif", "Nonaktif", "Kirimannya ditolak", "rfid-dev-disabled"),
+        kartu("kunci", "Kunci wajib diganti", "Pernah terlihat di layar", "rfid-dev-rotate", "var(--kn-danger-text)"),
+      ]} />
+      <ListToolbar testId="rfid-devices-bilah" count={loading ? "" : `${srch.shown.length} perangkat`} actions={(
+        <>
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="rfid-dev-refresh" onClick={() => load()} disabled={loading} />
+          <ExportMenu dataset="rfid_devices" label="perangkat-rfid" testId="rfid-devices-export" filters={[whId && ["warehouse_id", "eq", whId]]} />
+          {isAdmin && <Button testId="rfid-seed-devices" disabled={busy} onClick={seedDefaults}>Buat perangkat bawaan</Button>}
+          {isAdmin && <Button jenis="utama" icon={Plus} testId="rfid-add-device" onClick={() => { setFormErr(""); setShowForm(true); }}>Tambah perangkat</Button>}
+        </>
+      )}>
+        <FilterSelect testId="rfid-dev-wh" ariaLabel="Gudang" value={whId} onChange={setWhId} options={whOpts.map((o) => ({ key: o.value, label: o.label }))} />
+        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari nama, kode, atau letak" testId="rfid-devices-search" />
+        <FilterSelect testId="rfid-dev-type" ariaLabel="Jenis" value={jenis} onChange={setJenis}
+          options={[{ key: "", label: "Semua jenis" }, ...["gate", "fixed_reader", "printer"].map((k) => ({ key: k, label: TYPE_LABEL[k], count: cards.filter((d) => d.type === k).length }))]} />
+        {!isAdmin && <HelpTip testId="rfid-devices-readonly" label="Hanya lihat" text="Anda dapat melihat, tetapi tidak dapat mengubah perangkat RFID." />}
+      </ListToolbar>
+      <ListLimitNote meta={devMeta} noun="perangkat" hint="pilih gudang untuk mempersempit." testId="rfid-devices-limit" />
+      <ResponsiveTable testId="rfid-device" rows={srch.pageRows} columns={kolom} loading={loading && !devices.length} what="perangkat"
+        rowTestId={(d) => `rfid-device-${d.id}`} onRowClick={(d) => setBukaId(d.id)} activeKey={bukaId} footer={srch.pager} actions={(d) => setelan(d)}
+        filtered={!!(srch.q.trim() || jenis || saring || whId)} onReset={() => { srch.setQ(""); setJenis(""); setSaring(""); setWhId(""); }}
+        empty={(srch.q.trim() || jenis || saring || whId) ? null : isAdmin ? "Belum ada perangkat. Pakai Buat perangkat bawaan untuk membuat gerbang tiap gudang sekaligus." : "Belum ada perangkat RFID terdaftar."} />
 
-      {error && <ErrorNotice message={error} onRetry={load} />}
-      {msg && <div className="rounded-lg bg-[#E7F7EC] text-[#1B7E3B] text-[12px] font-semibold px-3 py-2">{msg}</div>}
-      {!isAdmin && <div className="rounded-lg bg-[#FFF6E5] text-[#8A5A00] text-[11px] px-3 py-2">Mode baca-saja. Perubahan perangkat memerlukan izin konfigurasi perangkat RFID.</div>}
+      <DetailPopup open={!!buka} onClose={() => setBukaId("")} title={buka?.name || buka?.code || ""} subtitle={buka?.code} testId="rfid-device-rincian"
+        maxWidth="max-w-2xl" badges={buka ? <LencanaKeadaan d={buka} /> : null} footer={buka ? aksi(buka) : null}>
+        {buka ? (
+          <Rincian isi={[["Jenis", jenisArah(buka)], ["Gudang", buka.warehouse_name || "Belum dipilih"], ["Letak", buka.location || "Belum diisi"],
+            ["Sinyal terakhir", buka.last_heartbeat ? fmtTime(buka.last_heartbeat) : "Belum pernah"], ["Kunci sambungan", <Kunci key="k" d={buka} />],
+            PEMBACA.includes(buka.type) ? ["Cara kirim bacaan", buka.protocol === "v2" ? "Per lintasan (V2)" : "Per bacaan"] : null]} />
+        ) : null}
+      </DetailPopup>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat icon={Cpu} label="Total Perangkat" value={devMeta?.total ?? devices.length} color="#0058CC" loading={loading} />
-        <Stat icon={Power} label="Menyala" value={online} color="#34C759" loading={loading} testId="rfid-dev-online" />
-        <Stat icon={RadioTower} label="Gerbang" value={gates} color="#5856D6" loading={loading} />
-        <Stat icon={Router} label="Pembaca" value={readers} color="#FF9500" loading={loading} />
-      </div>
+      {/* RF-12 — kunci tampil sekali, hanya di ingatan layar. */}
+      <FormModal open={!!revealed && isAdmin} onClose={() => setRevealed(null)} testId="rfid-apikey-modal" size="sm" dirty={false} title="Kunci sambungan"
+        subtitle={revealed?.code || ""} footer={<Button jenis="utama" testId={`rfid-apikey-dismiss-${revealed?.id}`} onClick={() => setRevealed(null)}>Sudah disimpan</Button>}>
+        {revealed ? (
+          <div className="grid gap-3" data-testid={`rfid-apikey-once-${revealed.id}`}>
+            <p className="cfg-pita"><AlertTriangle size={14} className="shrink-0 text-kn-warning-text" aria-hidden="true" /><b>Kunci hanya ditampilkan sekali. Simpan sekarang.</b></p>
+            <code data-testid={`rfid-apikey-val-${revealed.id}`} className="block break-all rounded-md bg-kn-neutral-soft px-3 py-2 text-fs-13 text-kn-text">X-Device-Key: {revealed.key}</code>
+            <Button icon={copied ? CheckCircle2 : Copy} testId={`rfid-apikey-copy-${revealed.id}`}
+              onClick={() => { navigator.clipboard?.writeText(revealed.key); setCopied(true); }}>{copied ? "Kunci disalin" : "Salin kunci"}</Button>
+          </div>
+        ) : null}
+      </FormModal>
 
-      {isAdmin && (
-        <div className="flex flex-wrap gap-2">
-          <button data-testid="rfid-seed-devices" disabled={busy} onClick={seedDefaults}
-            className="secondary-button flex items-center gap-1">
-            <RadioTower size={14} /> Buat Perangkat Bawaan (per gudang)
-          </button>
-          <button data-testid="rfid-add-device" onClick={() => { setFormErr(""); setShowForm(true); }}
-            className="primary-button flex items-center gap-1">
-            <Plus size={14} /> Tambah Perangkat
-          </button>
-        </div>
-      )}
-
-      <FormModal open={showForm && isAdmin} onClose={closeForm} testId="rfid-device-form" icon={Wifi} size="lg"
-        title="Perangkat Baru" subtitle="Gerbang, pembaca tetap, atau printer RFID di satu gudang. Pembaca genggam C5: tombol Daftarkan C5 di bagian Perangkat handheld."
+      <FormModal open={showForm && isAdmin} onClose={closeForm} testId="rfid-device-form" size="lg"
+        title="Tambah perangkat RFID" subtitle="Pembaca genggam C5 didaftarkan di bagian Pembaca genggam di bawah tabel."
         onSubmit={submit} busy={busy} error={formErr} submitDisabled={!formValid} submitLabel="Simpan"
         submitTestId="rfid-form-submit" cancelTestId="rfid-form-cancel">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div><label className="text-[11px] text-[#6B6B73]">Kode <span className="text-[#8E8E93]">(opsional)</span></label>
+            <div><span className="form-label mb-1 block">Kode <span className="font-normal text-kn-text-2">(opsional)</span></span>
               <input data-testid="rfid-form-code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })}
-                className="field mt-1 text-[12px]" placeholder="mis. GATE-JKT-OUT" /></div>
-            <div><label className="text-[11px] text-[#6B6B73]">Nama *</label>
+                className="field" placeholder="mis. GATE-JKT-OUT" /></div>
+            <div><span className="form-label mb-1 block">Nama <span className="text-kn-danger-text">*</span></span>
               <input data-testid="rfid-form-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="field mt-1 text-[12px]" placeholder="mis. Gerbang Keluar Jakarta" /></div>
-            <div><label className="text-[11px] text-[#6B6B73]">Tipe *</label>
-              <KNSelect data-testid="rfid-form-type" value={form.type} onValueChange={(v) => setForm({ ...form, type: v })} options={TYPE_OPTS} className="field mt-1 text-[12px]" /></div>
+                className="field" placeholder="mis. Gerbang Keluar Jakarta" /></div>
+            <div><span className="form-label mb-1 block">Jenis <span className="text-kn-danger-text">*</span></span>
+              <KNSelect data-testid="rfid-form-type" value={form.type} onValueChange={(v) => setForm({ ...form, type: v })} options={TYPE_OPTS} className="field" /></div>
             {form.type === "gate" && (
-              <div><label className="text-[11px] text-[#6B6B73]">Arah *</label>
-                <KNSelect data-testid="rfid-form-dir" value={form.direction} onValueChange={(v) => setForm({ ...form, direction: v })} options={DIR_OPTS} className="field mt-1 text-[12px]" /></div>
+              <div><span className="form-label mb-1 block">Arah <span className="text-kn-danger-text">*</span></span>
+                <KNSelect data-testid="rfid-form-dir" value={form.direction} onValueChange={(v) => setForm({ ...form, direction: v })} options={DIR_OPTS} className="field" /></div>
             )}
-            <div><label className="text-[11px] text-[#6B6B73]">Gudang *</label>
-              <KNSelect data-testid="rfid-form-wh" value={form.warehouse_id} onValueChange={(v) => setForm({ ...form, warehouse_id: v })} options={whFormOpts} className="field mt-1 text-[12px]" placeholder="Pilih gudang" /></div>
-            <div><label className="text-[11px] text-[#6B6B73]">Lokasi <span className="text-[#8E8E93]">(opsional, dari master zona/bin gudang)</span></label>
+            <div><span className="form-label mb-1 block">Gudang <span className="text-kn-danger-text">*</span></span>
+              <KNSelect data-testid="rfid-form-wh" value={form.warehouse_id} onValueChange={(v) => setForm({ ...form, warehouse_id: v })} options={whFormOpts} className="field" placeholder="Pilih gudang" /></div>
+            <div><span className="form-label mb-1 block">Letak <span className="font-normal text-kn-text-2">(opsional)</span></span>
               <KNSelect data-testid="rfid-form-loc" value={form.location} onValueChange={(v) => setForm({ ...form, location: v })}
-                options={locOpts} searchable disabled={!form.warehouse_id} className="field mt-1 text-[12px]"
-                placeholder={form.warehouse_id ? "Pilih zona / bin" : "Pilih gudang dahulu"} /></div>
+                options={locOpts} searchable disabled={!form.warehouse_id} className="field"
+                placeholder={form.warehouse_id ? "Pilih zona atau rak" : "Pilih gudang dulu"} /></div>
           </div>
-          {/* UAT 24 Okt (audit UI tahap 2) — Simpan nonaktif sampai isian wajib (Nama, Gudang) lengkap. */}
       </FormModal>
 
       <DetailModal open={!!readerDevice} onClose={() => setReaderDevice(null)} framed size="xl"
-        label="Integrasi reader U300" testId="rfid-u300-modal">
+        label="Setelan pembaca" testId="rfid-u300-modal">
         {readerDevice && <U300Operations device={readerDevice} isAdmin={isAdmin} />}
       </DetailModal>
 
-      <SectionCard title="Daftar Perangkat" right={
-        <ExportMenu dataset="rfid_devices" label="perangkat-rfid" testId="rfid-devices-export"
-          filters={[whId && ["warehouse_id", "eq", whId]]} />}>
-        <ListLimitNote meta={devMeta} noun="perangkat" hint="pilih gudang untuk mempersempit." testId="rfid-devices-limit" />
-        {loading ? <div className="h-16 bg-[#F5F5F7] rounded animate-pulse" />
-          : cards.length === 0 ? <EmptyBox icon={Wifi} text="Belum ada perangkat. Klik 'Buat Perangkat Bawaan' untuk mulai." />
-            : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {cards.map((d) => (
-                  <div key={d.id} data-testid={`rfid-device-${d.id}`} className="rounded-lg border border-[#EFF0F2] p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[12px] font-mono font-semibold">{d.code}</span>
-                      <span className="flex items-center gap-1">
-                        {!d.enabled && <Pill color="red" testId={`rfid-device-disabled-${d.id}`}>nonaktif</Pill>}
-                        {d.test_device && <Pill color="purple" testId={`rfid-device-test-${d.id}`}>uji</Pill>}
-                        <Pill color={d.status === "online" ? "green" : "gray"} testId={`rfid-device-status-${d.id}`}>{d.status === "online" ? "menyala" : d.status === "offline" ? "mati" : d.status}</Pill>
-                      </span>
-                    </div>
-                    <p className="text-[12px] font-semibold mt-1">{d.name}</p>
-                    <p className="text-[11px] text-[#6B6B73]">{TYPE_LABEL[d.type] || d.type}{d.type === "gate" ? ` · ${d.direction === "in" ? "masuk" : d.direction === "out" ? "keluar" : d.direction}` : ""} · {d.warehouse_name || "—"}</p>
-                    <p className="text-[10px] text-[#8E8E93]">{d.location || "—"} · sinyal terakhir {fmtTime(d.last_heartbeat)}</p>
-                    {["gate", "fixed_reader"].includes(d.type) && (
-                      <button type="button" data-testid={`rfid-u300-${d.id}`} onClick={() => setReaderDevice(d)}
-                        className="mt-2 flex items-center gap-1 rounded-lg border border-[#EFF0F2] px-2 py-1 text-[11px] font-semibold text-[#5856D6] hover:bg-[#EEEEFB]">
-                        <RadioTower size={12} /> Integrasi reader U300
-                        {d.protocol === "v2" && <Pill color="purple">V2</Pill>}
-                      </button>
-                    )}
-                    {isAdmin && (
-                      <div className="flex gap-2 mt-2">
-                        {(d.status === "online" || simMode) && <button data-testid={`rfid-toggle-${d.id}`} disabled={busy || !d.enabled} onClick={() => toggleStatus(d)}
-                          title={d.status === "online" ? "Matikan sementara (mis. perawatan). Perangkat tetap terdaftar."
-                            : "Detak SIMULASI (mode simulasi RFID) — status online sungguhan hanya dari detak perangkat."}
-                          className="flex-1 flex items-center justify-center gap-1 rounded-lg border border-[#EFF0F2] px-2 py-1 text-[11px] font-semibold hover:bg-[#F5F5F7] disabled:opacity-40">
-                          <Power size={12} /> {d.status === "online" ? "Matikan" : "Nyalakan (simulasi)"}
-                        </button>}
-                        <button data-testid={`rfid-apikey-${d.id}`} disabled={busy} onClick={() => issueKey(d)}
-                          title="Kunci akses untuk aplikasi penghubung pembaca RFID"
-                          className="rounded-lg border border-[#EFF0F2] px-2 py-1 text-[11px] font-semibold text-[#6B219A] hover:bg-[#F3E9FA] disabled:opacity-40">
-                          {d.has_api_key ? "Ganti Kunci" : "Buat Kunci"}
-                        </button>
-                        <button data-testid={`rfid-enable-toggle-${d.id}`} disabled={busy} onClick={() => toggleEnabled(d)}
-                          title={d.enabled ? "Blokir perangkat: semua kiriman bacaan & tugas cetaknya ditolak sampai diaktifkan lagi." : "Cabut blokir perangkat."}
-                          className={`rounded-lg border border-[#EFF0F2] px-2 py-1 text-[11px] font-semibold disabled:opacity-40 ${d.enabled ? "text-[#C0341D] hover:bg-[#FBE9E7]" : "text-[#1B7E3B] hover:bg-[#E7F7EC]"}`}>
-                          {d.enabled ? "Nonaktifkan" : "Aktifkan"}
-                        </button>
-                        <button data-testid={`rfid-test-toggle-${d.id}`} disabled={busy} onClick={() => toggleTestDevice(d)}
-                          title="Perangkat uji: satu-satunya tempat simulator gate boleh dijalankan"
-                          className="rounded-lg border border-[#EFF0F2] px-2 py-1 text-[11px] font-semibold text-[#5856D6] hover:bg-[#EEEEFB] disabled:opacity-40">
-                          {d.test_device ? "Bukan uji" : "Tandai uji"}
-                        </button>
-                        <button data-testid={`rfid-del-device-${d.id}`} disabled={busy} onClick={() => remove(d)} title="Hapus perangkat" aria-label="Hapus perangkat"
-                          className="rounded-lg border border-[#EFF0F2] px-2 py-1 text-[#C0341D] hover:bg-[#FBE9E7] disabled:opacity-40"><Trash2 size={12} /></button>
-                      </div>
-                    )}
-                    {d.has_api_key && (
-                      <p data-testid={`rfid-apikey-hint-${d.id}`} className="mt-1 text-[10px] text-[#6B6B73]">
-                        Kunci aktif ••••{d.api_key_hint || "????"}
-                        {d.key_rotation_required && <span data-testid={`rfid-apikey-rotate-warn-${d.id}`} className="ml-1 font-semibold text-[#C0341D]">· wajib diganti (kunci lama pernah terlihat)</span>}
-                      </p>
-                    )}
-                    {revealed?.id === d.id && isAdmin && (
-                      <div data-testid={`rfid-apikey-once-${d.id}`} className="mt-1 rounded bg-[#FFF6E5] px-1.5 py-1">
-                        <p className="text-[10px] font-semibold text-[#8A5A00]">Salin sekarang — key tidak akan ditampilkan lagi.</p>
-                        <p data-testid={`rfid-apikey-val-${d.id}`} className="break-all font-mono text-[9.5px] text-[#3C3C43]">X-Device-Key: {revealed.key}</p>
-                        <div className="mt-1 flex gap-2">
-                          <button data-testid={`rfid-apikey-copy-${d.id}`} onClick={() => { navigator.clipboard?.writeText(revealed.key); flash("Key disalin."); }}
-                            className="rounded border border-[#EFF0F2] bg-white px-2 py-0.5 text-[10px] font-semibold">Salin</button>
-                          <button data-testid={`rfid-apikey-dismiss-${d.id}`} onClick={() => setRevealed(null)}
-                            className="rounded border border-[#EFF0F2] bg-white px-2 py-0.5 text-[10px] font-semibold">Sudah disimpan</button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-      </SectionCard>
-
-      <HandheldDevicesPanel whId={whId} warehouses={warehouses} onChanged={() => load({ quiet: true })} />
+      <div className="mt-6">
+        <HandheldDevicesPanel whId={whId} warehouses={warehouses} onChanged={() => load({ quiet: true })} />
+      </div>
     </div>
   );
 }
