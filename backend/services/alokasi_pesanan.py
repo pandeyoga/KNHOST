@@ -401,12 +401,13 @@ def penanda_lama(order: Dict[str, Any], product_id: str) -> Dict[str, Any]:
     return {k: b[k] for k in ("lot_wait", "lot_hold", "kedatangan") if b.get(k)}
 
 
-async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None,
+                         catatan: str = "") -> Optional[Dict[str, Any]]:
     """Tulis satu pesanan yang kekurangannya ikut berubah → pesanan sesudahnya (None = tidak ada yang cocok, tidak ada yang
     ditulis). Baris kekurangan yang dihapus, terisi, ditutup, atau mengecil melepas roll tahanannya di sini, supaya tidak
     ada jalan yang lupa (dulu Ubah Pesanan dan Ganti Roll meninggalkan roll tertahan)."""
     from services.so_approvals import DEAD_TRANSITIONS
-    order = await pintu_status.ambil("sales_orders", saring, ubah)
+    order = await pintu_status.ambil("sales_orders", saring, ubah, aktor=aktor, catatan=catatan)
     isi = ubah.get("$set") or {}
     if order and ({"backorders", "fulfillment_method", "fulfillment_site_id"} & isi.keys()
                   or isi.get("status") in DEAD_TRANSITIONS):

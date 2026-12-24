@@ -29,6 +29,7 @@ from fastapi import HTTPException
 
 from db import db
 from services import pintu_status
+from services.doc_events import catat_dibuat
 from core_utils import new_id, now_iso, next_doc_number, safe_doc, DEFAULT_ENTITY_ID, rupiah
 
 # Re-use kontrak AR yang sama dengan engine kredit (SSOT tunggal — hindari drift).
@@ -1101,6 +1102,7 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
     tunggu = await _cds_r2.menunggu_kwitansi(doc, max(0.0, round(amount - applied_total, 2))) if unapplied > EPS else []
     await _adjust_deposit(customer["id"], unapplied, entity_id, menunggu=tunggu, sekali=f"{receipt_id}:sisa")
     await db.ar_receipts.update_one({"id": receipt_id}, {"$set": {"deposit_credited": True, "effects_done": True}})
+    await catat_dibuat("ar_receipts", doc, actor)   # sesudah sah: kwitansi yang gagal lahir dihapus lagi
 
     # ── FASE G-3 — selesaikan selisih pembayaran ────────────────────────────
     # Di dalam toleransi → diputus OTOMATIS (tetap berlabel, tetap bisa diaudit).

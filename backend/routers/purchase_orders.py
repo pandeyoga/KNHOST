@@ -20,6 +20,7 @@ from services import po_board_service as _po_board       # FASE P — papan PO p
 from services.alokasi_pesanan import kedatangan_berubah  # G5-B — ikatan pesanan yang menunggu barang PO
 # FASE E/F-1 — katalog barang supplier (nama/kode + satuan supplier) untuk baris PO
 from services import supplier_item_service as _sis
+from services.doc_events import catat_dibuat, catat_tingkat, nama_pelaku
 from domain_registry import DomainValidationError
 logger = logging.getLogger(__name__)
 
@@ -207,7 +208,7 @@ async def _create_inbound_tasks_for_po(po: Dict[str, Any]) -> None:
             continue
         stages = ["waiting_goods", "receiving", "qc_check", "put_away", "completed"]
         task_id = new_id("wms")
-        await db.wms_tasks.insert_one({
+        tugas = {
             "id": task_id,
             "entity_id": entity_id,
             "flow_type": "inbound",
@@ -250,9 +251,11 @@ async def _create_inbound_tasks_for_po(po: Dict[str, Any]) -> None:
             "bin_id": "", "batch": "", "lot": "", "roll_id": "",
             "status": stages[0], "stages": stages, "scan_log": [],
             "escalation": None,
-            "created_by": po.get("created_by", "system"),
+            "created_by": nama_pelaku() or po.get("created_by", "system"),   # G2-B — penyetujunya, bukan pembuat PO
             "created_at": now_iso(), "updated_at": now_iso(),
-        })
+        }
+        await db.wms_tasks.insert_one(tugas)
+        await catat_dibuat("wms_tasks", tugas, tugas["created_by"])
         # FASE G-4 — tugas penerimaan (GRN) menaut ke PO induknya, dua arah.
         from services import doc_refs_service as _refs
         await _refs.safe_link(("grn", task_id), ("purchase_order", po["id"]),
@@ -1029,6 +1032,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
             aktor=actor)
         if not updated:
             raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang.")
+        await catat_tingkat("purchase_orders", updated, pending, next_pending, actor)
         try:
             from services.notification_service import (notify_po_awaiting_approval,
                                                        resolve_action)

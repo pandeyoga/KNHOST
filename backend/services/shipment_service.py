@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional, Tuple, List
 from fastapi import HTTPException
 from db import db
 from services import pintu_status
+from services.doc_events import catat_dibuat
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
@@ -174,6 +175,7 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
                                         "rolls": [r["roll_id"] for r in res["rolls"]], "qty": shipped_now}}})
         await db.shipments.update_one({"id": shipment_id}, {"$setOnInsert": dict(shipment)}, upsert=True)
         shipment = await db.shipments.find_one({"id": shipment_id}, {"_id": 0})
+        await catat_dibuat("shipments", shipment, actor_name)
         updated = await pintu_status.ambil("wms_tasks",
             {"id": task["id"], f"{_saga.LOCK}.token": fresh[_saga.LOCK]["token"]},
             {**_saga.finish_set({"shipped_qty": new_shipped, "status": new_status, "updated_at": now_iso(),
