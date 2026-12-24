@@ -19,9 +19,10 @@ export default function MobileCart({
 }) {
   const [checkout, setCheckout] = useState(false);
   const sampleCart = isSampleCart(cart);
+  const ptHarga = entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || "");
   const { priceMap } = useEffectivePrices({
     customerId: selectedCustomer?.id || "",
-    entityId: entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || ""),
+    entityId: ptHarga,
     productIds: cart.map((i) => i.product.id),
     enabled: cart.length > 0 && !!selectedCustomer?.id,
   });
@@ -96,7 +97,7 @@ export default function MobileCart({
         })}
       </div>
       {onAdd && cart[0] && !sampleCart && (
-        <PosFBT productId={cart[0].product.id} entityId={entityId} onAdd={onAdd} customerId={selectedCustomer?.id || ""} excludeIds={cart.map((it) => it.product.id)} />
+        <PosFBT productId={cart[0].product.id} entityId={ptHarga} onAdd={onAdd} customerId={selectedCustomer?.id || ""} excludeIds={cart.map((it) => it.product.id)} />
       )}
 
       {!sampleCart && <MobileCustomerBar selectedCustomer={selectedCustomer} entityId={entityId} onSelect={selectCustomer} amount={subtotal} />}

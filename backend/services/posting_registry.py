@@ -17,6 +17,9 @@ koleksi, saringan "jurnal gagal", nomor, nominal, dan jalur ulang tiap jenis (`0
   per_step         (opsional) satu baris panel per unsur larik yang gagal; id baris = `<id dokumen>:<seq>`. Lariknya
                    `items_field` (bawaan `steps`), nominal unsur `item_amount` (bawaan `makloon_step_panel_amount`), sebutan
                    unsur di nomor baris `item_label` (bawaan "langkah") — PK-28 memakai `grir_clearings[]`
+  terhenti         (opsional, G7-T) saringan dokumen yang prosesnya berhenti di status ANTARA (`posting`, `voiding`, …).
+                   Tanpa isian: `failed_query` dengan "failed" diganti "pending". Hanya yang lebih tua dari
+                   `niat.BASI_MENIT` yang tampil (`terhenti()`); `retry` jenis itu harus bisa melanjutkannya
   link             (opsional) tujuan tautan tetap bila jenis dokumennya tidak ada di `DOC_TYPES`; `link_id_field`
                    (opsional) = field id dokumen tujuan (bawaan `id`), mis. entri penyusutan → asetnya
 
@@ -94,6 +97,9 @@ async def _retry_goods_receipt(doc: Dict[str, Any], actor: Dict[str, Any]) -> No
 async def _retry_shipment(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     """PK-18 (GL-12) — `posted` hanya bila jurnal pendapatan surat jalan (`shipment_revenue`) memang ada."""
     from services import gl_service as gl
+    if doc.get("gl_status") == "pending":   # G7-T — kirim mati sesudah surat jalan terbit: langkah sesudahnya belum jalan
+        from services.shipment_service import sesudah_kirim
+        await sesudah_kirim(doc, doc.get("created_by") or (actor or {}).get("name") or "system")
     await gl.post_durable("shipments", doc["id"], lambda: gl.post_order_revenue_and_cogs(doc["order_id"]),
                           source_type="shipment_revenue", source_id=doc["id"], raise_on_fail=True)
     from services import billing_schedule_service as bss   # CR-T2 — baris tagihan lahir dari jurnal yang baru terbit
@@ -146,8 +152,8 @@ async def _retry_interco_return(doc: Dict[str, Any], actor: Dict[str, Any]) -> N
 
 
 async def _retry_interco_settlement(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    from services.interco_service import repost_settlement_gl
-    _gagal_dari(await repost_settlement_gl(doc["id"], actor["name"]))
+    from services.interco_service import lanjutkan_pelunasan
+    _gagal_dari(await lanjutkan_pelunasan(doc, actor["name"]))
 
 
 # ── PK-18 — resep posting yang memanggil BEBERAPA fungsi `post_*` (dipakai aksi dokumen DAN ulang) ─────────────────────
@@ -155,6 +161,9 @@ async def _retry_roll_correction(doc: Dict[str, Any], actor: Dict[str, Any]) -> 
     """ADAPTASI P4 — jurnal selisih qty Ubah data roll yang gagal: diulang dari `gl_plan` (nilai & label saat koreksi),
     source_id yang sama → tidak pernah dobel. Masih gagal → melempar (panel: 409)."""
     from services import gl_service as gl
+    if doc.get("status") == "processing":   # G7-T (KB-15) — prosesnya mati, bukan jurnalnya gagal
+        from services.roll_correction_service import lanjutkan
+        return await lanjutkan(doc)
     plan = doc.get("gl_plan") or {}
     sid = plan.get("source_id") or doc["id"]
     await gl.post_durable(
@@ -898,6 +907,44 @@ async def _retry_return_roll_fate_writeoff(doc: Dict[str, Any], actor: Dict[str,
     await nasib.post_writeoff(doc, raise_on_fail=True)
 
 
+# ── G7-T (GJ-02, 03, 04, 07) — proses yang berhenti di status antara karena server mati ───────────────────────────────
+async def _retry_gaji_terhenti(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.hr_payroll_service import lanjutkan_terhenti
+    run = await lanjutkan_terhenti(doc, actor)
+    if run.get("gl_status") == "failed":
+        raise RuntimeError(run.get("gl_error") or "jurnal gaji gagal")
+
+
+async def _retry_setoran_gaji(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.hr_remittance_service import lanjutkan_terhenti
+    await lanjutkan_terhenti(doc, actor)
+
+
+async def _retry_batal_kas(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.kas_void_klaim import lanjutkan_batal
+    await lanjutkan_batal(doc, actor)
+
+
+async def _retry_anulir_kas_kecil(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.petty_expense_service import anulir
+    niat = doc.get("anulir_niat") or {}
+    await anulir(doc["id"], niat.get("alasan") or "Dilanjutkan sesudah terhenti", niat.get("pelaku") or actor)
+
+
+async def _retry_sisa_uang_muka(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.cash_advance_service import lanjutkan_sisa
+    await lanjutkan_sisa(doc, actor)
+
+
+async def _retry_niat(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services import niat
+    await niat.lanjutkan(doc["id"], actor)
+
+
+#: Jenis yang hanya punya keadaan "terhenti" (gagalnya dilempar langsung ke layar asal).
+_TANPA_GAGAL = {"id": "__tidak_ada__"}
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -931,6 +978,7 @@ KINDS: Dict[str, Dict[str, Any]] = {
     # CR-T2 — jadwal tagihan surat jalan (bukan jurnal: kait sesudah jurnal pendapatan `shipment_revenue` terbit)
     "shipment_billing": {
         "label": "Jadwal Tagihan Surat Jalan", "collection": "shipments", "failed_query": {"billing_status": "failed"},
+        "terhenti": {"billing_status": "pending", "gl_status": {"$in": ["posted", "not_required"]}},
         "entity_field": "entity_id", "number_field": "shipment_no", "amount_field": _NOMINAL_LAMA,
         "status_field": "billing_status", "error_field": "billing_error", "failed_at_field": "billing_failed_at",
         "doc_type": "shipment", "posters": (), "retry": _retry_shipment_billing},
@@ -963,6 +1011,7 @@ KINDS: Dict[str, Dict[str, Any]] = {
     "interco_settlement_payer": {
         "label": "Pelunasan Antar-PT (pembayar)", "collection": "interco_settlements",
         "failed_query": {"gl_status_payer": "failed"}, "entity_field": "payer_entity_id", "number_field": "number",
+        "terhenti": {"$or": [{"status": "pending"}, {"gl_status_payer": "pending"}]},   # G7-T (KB-09) — juga yang mati sebelum jurnal
         "amount_field": _NOMINAL_LAMA, "status_field": "gl_status_payer", "error_field": "gl_error_payer",
         "failed_at_field": "updated_at", "doc_type": "interco_settlement", "posters": (),
         "retry": _retry_interco_settlement},
@@ -1093,7 +1142,9 @@ KINDS: Dict[str, Dict[str, Any]] = {
     # ── PK-24 — pertanggungjawaban kas kecil (LPJ) yang disetujui; jurnal beban per kategori / Cr uang muka ──
     "petty_cash_settlement": {
         "label": "Pertanggungjawaban Kas Kecil (LPJ)", "collection": "cash_advance_settlements",
-        "failed_query": {"gl_status": "failed"}, "entity_field": "entity_id", "number_field": "number",
+        "failed_query": {"gl_status": "failed"},
+        "terhenti": {"status": "approved", "gl_status": {"$in": ["pending", "posted"]}},   # G7-T (GJ-07)
+        "entity_field": "entity_id", "number_field": "number",
         "amount_field": "total_pengeluaran", "status_field": "gl_status", "error_field": "gl_error",
         "failed_at_field": "gl_failed_at", "doc_type": "cash_settlement",
         "posters": ("post_petty_cash_settlement",), "retry": _retry_petty_cash_settlement},
@@ -1277,6 +1328,7 @@ KINDS: Dict[str, Dict[str, Any]] = {
     "bs_penghapusan": {
         "label": "Penghapusan BS", "collection": "bs_penghapusan",
         "failed_query": {"status": "disetujui"},
+        "terhenti": {"status": "disetujui", "gl_status": {"$ne": "failed"}},   # G7-T — baris tanpa galat diberi alasan
         "entity_field": "entity_id", "number_field": "number", "amount_field": "total_nilai",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "bs_penghapusan", "posters": ("post_bs_penghapusan",), "retry": _retry_bs_penghapusan},
@@ -1289,8 +1341,9 @@ KINDS: Dict[str, Dict[str, Any]] = {
     #    (`return_qc2_stock.penanda_mulai`); `landed` tanpa penanda = terputus sebelum penanda itu ada.
     "return_transit_value": {
         "label": "Retur Tiba di Gudang (Persediaan Dalam Perjalanan)", "collection": "return_transit_values",
-        "failed_query": {"$or": [{"gl_status": {"$in": ["failed", "pending"]}, "status": {"$in": ["open", "landed"]}},
-                                 {"gl_status": {"$in": ["", None]}, "status": "landed"}]},
+        "failed_query": {"gl_status": "failed", "status": {"$in": ["open", "landed"]}},
+        "terhenti": {"$or": [{"gl_status": "pending", "status": {"$in": ["open", "landed"]}},
+                             {"gl_status": {"$in": ["", None]}, "status": "landed"}]},
         "entity_field": "entity_id", "number_field": "return_number",
         "amount_field": "amount", "status_field": "gl_status", "error_field": "gl_error",
         "failed_at_field": "gl_failed_at", "doc_type": "",
@@ -1345,9 +1398,49 @@ KINDS: Dict[str, Dict[str, Any]] = {
     #    `posters` kosong: `post_cycle_count_variance` tetap di garis dasar `fungsi` (pemanggil opname masih telanjang).
     "roll_correction": {
         "label": "Koreksi Data Roll", "collection": "roll_corrections", "failed_query": {"gl_status": "failed"},
+        "terhenti": {"$or": [{"gl_status": "pending"}, {"status": "processing", "lanjut": True}]},   # G7-T (KB-15)
         "entity_field": "entity_id", "number_field": "number", "amount_field": "gl_plan.amount_signed",
         "amount_abs": True, "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "", "posters": (), "retry": _retry_roll_correction},
+    # ── G7-T — proses yang berhenti di status ANTARA karena server mati (bukan jurnal gagal); ulang = lanjutkan ──
+    "niat_transaksi": {   # kwitansi, pesanan, dan dokumen lain yang lahir lewat `services/niat.py`
+        "label": "Proses Terhenti", "collection": "niat_transaksi", "failed_query": {"gl_status": "failed"},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "amount", "status_field": "gl_status",
+        "error_field": "gl_error", "failed_at_field": "updated_at", "doc_type": "", "posters": (),
+        "retry": _retry_niat},
+    "payroll_terhenti": {
+        "label": "Proses Penggajian Terhenti", "collection": "hr_payroll_runs", "failed_query": _TANPA_GAGAL,
+        "terhenti": {"$or": [{"status": {"$in": ["posting", "paying", "voiding"]}},
+                             {"proses_berjalan": {"$exists": True}}, {"recalc_claim": {"$exists": True}}]},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "totals.net", "status_field": "status",
+        "error_field": "gl_error", "failed_at_field": "updated_at", "doc_type": "payroll_run", "posters": (),
+        "retry": _retry_gaji_terhenti},
+    "statutory_remittance": {
+        "label": "Setoran BPJS/PPh 21 Terhenti", "collection": "hr_statutory_remittances", "failed_query": _TANPA_GAGAL,
+        "terhenti": {"status": {"$in": ["pending", "voiding"]}, "gl_status": {"$ne": "failed"}},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "amount", "status_field": "status",
+        "error_field": "gl_error", "failed_at_field": "updated_at", "doc_type": "",
+        "link": {"view": "hr-payroll-remittances", "tab": "", "focus_type": "statutory_remittance"}, "posters": (),
+        "retry": _retry_setoran_gaji},
+    "cash_void": {
+        "label": "Pembatalan Kas Terhenti", "collection": "cash_transactions", "failed_query": _TANPA_GAGAL,
+        "terhenti": {"voiding": True, "voiding_dokumen": {"$in": [None, ""]}},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "amount",
+        "status_field": "void_gl_status", "error_field": "void_gl_error", "failed_at_field": "updated_at",
+        "doc_type": "cash_transaction", "posters": (), "retry": _retry_batal_kas},
+    "petty_expense_void": {
+        "label": "Anulir Pengeluaran Kas Kecil Terhenti", "collection": "petty_expenses", "failed_query": _TANPA_GAGAL,
+        "terhenti": {"status": "dicatat", "anulir_niat": {"$exists": True}},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "amount", "status_field": "status",
+        "error_field": "gl_error", "failed_at_field": "updated_at", "doc_type": "",
+        "link": {"view": "petty-cash", "tab": "", "focus_type": "petty_expense"}, "posters": (),
+        "retry": _retry_anulir_kas_kecil},
+    "cash_advance_return": {
+        "label": "Pengembalian Sisa Uang Muka Terhenti", "collection": "cash_advance_settlements",
+        "failed_query": _TANPA_GAGAL, "terhenti": {"sisa_dikembalikan.status": "returning"},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": "sisa_dikembalikan.amount",
+        "status_field": "sisa_dikembalikan.status", "error_field": "sisa_dikembalikan.last_error",
+        "failed_at_field": "updated_at", "doc_type": "cash_settlement", "posters": (), "retry": _retry_sisa_uang_muka},
 }
 
 LABELS: Dict[str, str] = {k: v["label"] for k, v in KINDS.items()}
@@ -1379,7 +1472,39 @@ def _link(spec: Dict[str, Any], doc: Dict[str, Any], number: str) -> Dict[str, A
 
 
 #: Baris tanpa galat yang statusnya masih `pending`: prosesnya mati di tengah, bukan ditolak.
-PESAN_TERHENTI = "Prosesnya terhenti sebelum jurnalnya terbit. Tekan Ulang untuk melanjutkan."
+PESAN_TERHENTI = "Prosesnya terhenti di tengah jalan. Tekan Lanjutkan untuk menuntaskannya."
+#: Waktu tulisan terakhir dokumen (mutasi persediaan memakai `timestamp`).
+FIELD_WAKTU = ("updated_at", "created_at", "timestamp")
+
+
+def _jadi_pending(q: Any) -> Any:
+    if isinstance(q, dict):
+        return {k: _jadi_pending(v) for k, v in q.items()}
+    if isinstance(q, list):
+        return [_jadi_pending(v) for v in q]
+    return "pending" if q == "failed" else q
+
+
+def terhenti(kind: str) -> Dict[str, Any]:
+    """G7-T (GJ-05, KB-09) — dokumen jenis ini yang berhenti di status antara lebih lama dari `niat.BASI_MENIT`: prosesnya
+    mati, jadi tidak pernah sempat menulis "gagal"."""
+    from services.niat import batas_basi
+    spec, basi = KINDS[kind], batas_basi()
+    return {"$and": [spec.get("terhenti") or _jadi_pending(spec["failed_query"]),
+                     {f: {"$not": {"$gt": basi}} for f in FIELD_WAKTU}]}
+
+
+def panel_query(kind: str) -> Dict[str, Any]:
+    """Saringan panel: jurnal gagal ATAU proses terhenti."""
+    return {"$or": [KINDS[kind]["failed_query"], terhenti(kind)]}
+
+
+def sesudah(kind: str, waktu: str) -> Dict[str, Any]:
+    return {"$or": [{f: {"$gt": waktu}} for f in FIELD_WAKTU]}
+
+
+#: Status unsur larik (jenis `per_step`) yang berbaris di panel.
+_UNSUR_TAMPIL = ("failed", "pending")
 
 
 def rows_of(kind: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1391,15 +1516,36 @@ def rows_of(kind: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
             "updated_at": doc.get("updated_at") or doc.get("created_at") or "", "link": _link(spec, doc, number)}
     if spec.get("per_step"):
         amount_of, unsur = spec.get("item_amount") or makloon_step_panel_amount, spec.get("item_label") or "langkah"
+        muda = not _basi(doc)   # langkah yang jurnalnya sedang diterbitkan belum terhenti
         return [{**base, "id": f"{doc['id']}:{st.get('seq')}", "number": f"{number} · {unsur} {st.get('seq')}",
-                 "amount": amount_of(st), "error": st.get("gl_error") or "",
+                 "amount": amount_of(st), "terhenti": st.get("gl_status") == "pending",
+                 "error": st.get("gl_error") or (PESAN_TERHENTI if st.get("gl_status") == "pending" else ""),
                  "failed_at": st.get("gl_failed_at") or base["updated_at"]}
-                for st in doc.get(_items_field(spec)) or [] if st.get("gl_status") == "failed"]
-    return [{**base, "id": doc["id"], "number": number, "amount": _amount(spec, doc),
-             "error": pick(doc, spec["error_field"]) or doc.get("gl_error") or doc.get("reversal_gl_error")
-             or (PESAN_TERHENTI if {"pending", "", None} & {pick(doc, spec["status_field"])} or doc.get("status") == "pending"
-                 else ""),
+                for st in doc.get(_items_field(spec)) or []
+                if st.get("gl_status") == "failed" or (st.get("gl_status") == "pending" and not muda)]
+    berhenti = _cocok(spec.get("terhenti"), doc) or "pending" in (pick(doc, spec["status_field"]), doc.get("status"))
+    galat = pick(doc, spec["error_field"]) or ""
+    if not berhenti:
+        galat = galat or doc.get("gl_error") or doc.get("reversal_gl_error") or ""
+    return [{**base, "id": doc["id"], "number": number, "amount": _amount(spec, doc), "terhenti": berhenti,
+             "error": galat or (PESAN_TERHENTI if berhenti else ""),
              "failed_at": pick(doc, spec["failed_at_field"]) or base["updated_at"]}]
+
+
+def _cocok(q: Optional[Dict[str, Any]], doc: Dict[str, Any]) -> bool:
+    """Saringan `terhenti` jenis ini terhadap dokumen yang sudah dibaca (nilai tetap, `$in`, `$ne`, `$exists`,
+    `$or`)."""
+    def nilai(f: str, v: Any) -> bool:
+        ada = pick(doc, f)
+        if not isinstance(v, dict):
+            return ada == v
+        return (ada in v["$in"] if "$in" in v else ada != v["$ne"] if "$ne" in v else (ada is not None) == v["$exists"])
+    return bool(q) and all(any(_cocok(x, doc) for x in v) if f == "$or" else nilai(f, v) for f, v in q.items())
+
+
+def _basi(doc: Dict[str, Any]) -> bool:
+    from services.niat import batas_basi
+    return not any(str(doc.get(f) or "") > batas_basi() for f in FIELD_WAKTU)
 
 
 def lookup(kind: str, row_id: str) -> Dict[str, Any]:
@@ -1408,7 +1554,7 @@ def lookup(kind: str, row_id: str) -> Dict[str, Any]:
         doc_id, _, seq = str(row_id).rpartition(":")
         if not doc_id or not seq.isdigit():
             return {"id": "__tidak_ada__"}
-        return {"id": doc_id, _items_field(KINDS[kind]): {"$elemMatch": {"seq": int(seq), "gl_status": "failed"}}}
+        return {"id": doc_id, _items_field(KINDS[kind]): {"$elemMatch": {"seq": int(seq), "gl_status": {"$in": list(_UNSUR_TAMPIL)}}}}
     return {"id": row_id}
 
 
@@ -1418,8 +1564,12 @@ def _items_field(spec: Dict[str, Any]) -> str:
 
 def count_pipeline(kind: str, query: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Hitungan baris (bukan dokumen) untuk jenis `per_step`."""
-    arr = _items_field(KINDS[kind])
-    return [{"$match": query}, {"$unwind": f"${arr}"}, {"$match": {f"{arr}.gl_status": "failed"}}, {"$count": "n"}]
+    from services.niat import batas_basi
+    arr, basi = _items_field(KINDS[kind]), batas_basi()
+    return [{"$match": query}, {"$unwind": f"${arr}"},
+            {"$match": {"$or": [{f"{arr}.gl_status": "failed"},
+                                {f"{arr}.gl_status": "pending", **{f: {"$not": {"$gt": basi}} for f in FIELD_WAKTU}}]}},
+            {"$count": "n"}]
 
 
 def sort_spec(kind: str) -> List[tuple]:

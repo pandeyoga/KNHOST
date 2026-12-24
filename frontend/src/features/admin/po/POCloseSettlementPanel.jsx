@@ -7,7 +7,7 @@ import { formatCurrency } from "../../../utils/formatters";
 
 const ROWS = [
   ["ordered_value", "Nilai order"], ["received_value", "Nilai diterima"], ["cancelled_value", "Sisa dibatalkan"],
-  ["billed_total", "Sudah ditagih supplier"], ["paid_total", "Sudah dibayar"],
+  ["billed_total", "Sudah ditagih pemasok"], ["paid_total", "Sudah dibayar"],
 ];
 
 export const POCloseSettlementPanel = ({ po }) => {
@@ -18,9 +18,9 @@ export const POCloseSettlementPanel = ({ po }) => {
   const s = data?.current;
   if (!s) return null;
   return (
-    <div data-testid="po-close-settlement" className="rounded-md border border-stone-200 bg-white p-2.5 text-[11px] space-y-1.5">
+    <div data-testid="po-close-settlement" className="rounded-md border border-stone-200 bg-white p-2.5 text-fs-12 space-y-1.5">
       <p className="font-bold text-stone-700">Rekonsiliasi tutup-kurang
-        <span data-testid="po-close-settlement-balanced" className={`ml-2 rounded px-1.5 text-[10px] ${s.balanced ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
+        <span data-testid="po-close-settlement-balanced" className={`ml-2 rounded px-1.5 text-fs-12 ${s.balanced ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-danger-soft text-kn-danger-text"}`}>
           {s.balanced ? "seimbang" : "tidak seimbang"}
         </span>
       </p>
@@ -33,7 +33,7 @@ export const POCloseSettlementPanel = ({ po }) => {
       {s.follow_ups.length > 0 && (
         <ul className="space-y-0.5">
           {s.follow_ups.map((f) => (
-            <li key={f.code} data-testid={`po-close-follow-${f.code}`} className="text-amber-800">
+            <li key={f.code} data-testid={`po-close-follow-${f.code}`} className="text-kn-warning-text">
               • {f.label} <b className="tabular-nums">{formatCurrency(f.amount)}</b> ({f.owner === "finance" ? "Finance" : "MD"})
             </li>
           ))}

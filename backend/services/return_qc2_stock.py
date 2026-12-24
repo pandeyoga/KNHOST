@@ -18,7 +18,6 @@ sebelum nota kredit dijurnal (`apply_valuation`), sehingga jurnal (`journal_kwar
 sama. Idempoten per roll: `settlements.$.restocked` + baris transit ber-id tetap + karantina yang sudah `valued`.
 """
 import logging
-from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from pymongo import ReturnDocument
@@ -188,23 +187,21 @@ async def apply_valuation(ret: Dict[str, Any], settlement_id: str, plan: Dict[st
 VALUE_PENDING, VALUE_CLAIMED, VALUE_DONE, VALUE_FAILED = "pending", "valuing", "done", "failed"
 #: RQC-T5 — penyelesaian dibalik saat roll sedang dinilai: nilai roll yang baru ditulis dibatalkan (`unvalue_landed`)
 VALUE_CANCELLED = "cancelled"
-#: G6-C — penilaian yang tidak selesai dalam waktu ini dianggap terputus (server mati): "Ulang" di Posting Gagal boleh
-#: mengambil alih klaimnya. Batas teknis, bukan aturan bisnis: menilai satu roll hanya beberapa puluh milidetik.
-BASI_DETIK = 60
 PESAN_TERPUTUS = ("Penerimaan roll {roll} terputus di tengah: rollnya sudah dipindai diterima, tetapi nilainya belum masuk "
-                  "persediaan. Tekan Ulang untuk menuntaskannya.")
+                  "persediaan. Tekan Lanjutkan untuk menuntaskannya.")
 
 
 def penanda_mulai(roll_no: str, at: str) -> Dict[str, Any]:
     """Penanda "sedang diproses" yang ditulis SEBELUM pekerjaannya dan hilang saat jurnalnya terbit: bila servernya mati
-    di tengah, baris ini tampil di Posting Gagal beserta sebabnya."""
+    di tengah, baris ini tampil di Posting Gagal beserta sebabnya dan diteruskan `niat.sapu`."""
     return {"gl_status": "pending", "gl_error": PESAN_TERPUTUS.format(roll=roll_no or "ini"), "gl_failed_at": at,
             "updated_at": at}
 
 
 def _terputus(cur: Dict[str, Any]) -> bool:
-    batas = (datetime.now(timezone.utc) - timedelta(seconds=BASI_DETIK)).isoformat()
-    return cur.get("value_state") == VALUE_CLAIMED and str(cur.get("updated_at") or "") < batas
+    """Penilaiannya diklaim tetapi prosesnya sudah tidak berjalan (ukuran yang sama dengan proses terhenti lain)."""
+    from services.niat import batas_basi
+    return cur.get("value_state") == VALUE_CLAIMED and str(cur.get("updated_at") or "") < batas_basi()
 
 
 async def _claim(flt: Dict[str, Any], upd: Dict[str, Any]) -> Optional[Dict[str, Any]]:

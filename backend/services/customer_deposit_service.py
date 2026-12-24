@@ -141,16 +141,31 @@ def saringan_bertitipan(entity_id: Optional[str] = None) -> Dict[str, Any]:
                     {"entity_id": entity_id, "deposit_balance": {"$gt": EPS}}]}
 
 
+#: G7-T — tanda langkah yang sudah mengubah titipan pelanggan ini (200 terakhir).
+FIELD_SEKALI = "titipan_langkah"
+
+
+async def sudah_langkah(customer_id: str, tanda: str) -> bool:
+    return bool(await db.customers.find_one({"id": customer_id, FIELD_SEKALI: tanda}, {"_id": 1}))
+
+
 async def ubah(customer_id: str, entity_id: str, delta: float, *,
-               menunggu: Optional[List[Dict[str, Any]]] = None, cabut: str = "") -> None:
+               menunggu: Optional[List[Dict[str, Any]]] = None, cabut: str = "", sekali: str = "") -> None:
     """Tambah (+) / kurangi (−) titipan pelanggan di PT `entity_id`. PT kosong → PT pemilik data pelanggan.
 
     G5-A R2 — dua ember. Penambahan: `menunggu` = entri ember menunggu `{receipt_id, nominal, sebab, nomor, sumber}`
     (Σ nominal ≤ delta; sisanya siap), satu `$inc` tanpa syarat versi. Pengurangan: dibatasi titipan SIAP PT itu (+ nilai
     efektif entri `cabut` — kwitansi asal yang dibatalkan, entrinya dihapus di tulisan yang sama), bersyarat `titipan_rev`;
-    kurang → 409 (`pesan_kurang`) tanpa tulisan; kalah balapan → baca ulang (≤ `PERCOBAAN`) → 409 `PESAN_BERSAING`."""
+    kurang → 409 (`pesan_kurang`) tanpa tulisan; kalah balapan → baca ulang (≤ `PERCOBAAN`) → 409 `PESAN_BERSAING`.
+
+    G7-T (UANG-07) — `sekali` = tanda langkah pemanggil, ditulis bersama saldonya: panggilan kedua dengan tanda yang sama
+    (dilanjutkan sesudah server mati) tidak mengubah apa pun."""
     d = round(float(delta or 0), 2)
     if abs(d) < EPS and not cabut:
+        return
+    belum = {FIELD_SEKALI: {"$ne": sekali}} if sekali else {}
+    tandai = {"$push": {FIELD_SEKALI: {"$each": [sekali], "$slice": -200}}} if sekali else {}
+    if sekali and await sudah_langkah(customer_id, sekali):
         return
     if d > 0 and not cabut:   # G5-A R1 (T1 M-1) — penambahan tanpa syarat versi
         c = await baca(customer_id)
@@ -176,7 +191,7 @@ async def ubah(customer_id: str, entity_id: str, delta: float, *,
                               f"{kunci}.sumber": e.get("sumber") or "kwitansi",
                               f"{kunci}.sejak": (lama.get(rid) or {}).get("sejak") or now_iso()})
                 sisa = round(sisa - nom, 2)
-        await db.customers.update_one({"id": customer_id}, {"$inc": inc, "$set": setel})
+        await db.customers.update_one({"id": customer_id, **belum}, {"$inc": inc, "$set": setel, **tandai})
         from services import customer_balance_service as _cbs
         await _cbs.refresh_safe(customer_id, eid or None)
         return
@@ -203,10 +218,10 @@ async def ubah(customer_id: str, entity_id: str, delta: float, *,
                 inc[f"{FIELD_PT}.{eid}"] = -dari_buku
         elif d > 0 and eid:
             inc[f"{FIELD_PT}.{eid}"] = d
-        ops: Dict[str, Any] = {"$inc": inc, "$set": {"updated_at": now_iso()}}
+        ops: Dict[str, Any] = {"$inc": inc, "$set": {"updated_at": now_iso()}, **tandai}
         if cabut and cabut in ent:
             ops["$unset"] = {f"{FIELD_MENUNGGU}.{eid}.{cabut}": ""}
-        res = await db.customers.update_one({"id": customer_id, FIELD_REV: c.get(FIELD_REV)}, ops)
+        res = await db.customers.update_one({"id": customer_id, FIELD_REV: c.get(FIELD_REV), **belum}, ops)
         if res.modified_count:
             from services import customer_balance_service as _cbs   # CR-T2 — titipan di saldo tersimpan (turunan)
             await _cbs.refresh_safe(customer_id, eid or None)

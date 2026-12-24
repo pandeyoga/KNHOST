@@ -41,6 +41,8 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       "petty_expenses",
                       # G5-C (KK-1) — klaim reimbursement: Bayar mengklaim dokumennya.
                       "reimbursement_claims",
+                      # G7-T (KB-08, KB-06) — kunci yang dulu tidak terlihat di sini.
+                      "supplier_prepayments", "return_supplier_claims", "return_manifests",
                       # G1-I — terima hasil perbaikan / celup ulang (`repair_order_service.receive`).
                       "repair_orders"]
 
@@ -51,8 +53,15 @@ async def list_saga_locks(request: Request) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for coll in LOCKED_COLLECTIONS:
         async for d in db[coll].find({LOCK: {"$exists": True}}, {"_id": 0, "id": 1, "number": 1, "status": 1, LOCK: 1}):
-            out.append({"collection": coll, **d})
+            out.append({"collection": coll, **d, "bisa_dilanjutkan": bisa_dilanjutkan(d[LOCK])})
     return out
+
+
+def bisa_dilanjutkan(lock: Dict[str, Any]) -> bool:
+    """Kunci terhenti yang menyimpan niatnya dan aksinya punya pelanjut (tombol Lanjutkan)."""
+    from services import niat
+    from services.atomic_claim import terhenti
+    return "niat" in lock and terhenti(lock) and bool(niat.pelanjut_kunci(lock.get("action")))
 
 
 LOCK_ACTIVE_SECONDS = 300
@@ -91,7 +100,7 @@ async def kiriman_setengah_jalan(doc_id: str) -> List[Dict[str, Any]]:
 async def inspect_effects(collection: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Efek yang tercatat SESUDAH kunci diklaim dan merujuk dokumen ini (id atau nomor dokumen)."""
     lock = doc.get(LOCK) or {}
-    since = lock.get("started_at") or ""
+    since = lock.get("sejak") or lock.get("started_at") or ""
     keys = [k for k in {doc.get("id"), doc.get("number"), doc.get("task_number"), doc.get("order_number")} if k]
     mko = collection == "makloon_orders" and doc.get("id")
     sources = EFFECT_SOURCES + (MAKLOON_EXTRA_SOURCES if mko else [])
@@ -109,11 +118,55 @@ async def inspect_effects(collection: str, doc: Dict[str, Any]) -> List[Dict[str
                         "samples": [x.get("number") or x.get("bill_number") or x.get("shipment_no") or x.get("id")
                                     for x in sample]})
     out = await _efek_uang(collection, doc, since) + out
+    out = await _efek_lain(collection, doc, since, {e["collection"] for e in out}) + out
+    if lock.get("langkah"):   # G7-T — langkah yang dicatat prosesnya sendiri
+        out.insert(0, {"collection": "langkah", "count": len(lock["langkah"]), "samples": list(lock["langkah"])[:5]})
     if mko:
         tertunda = await kiriman_setengah_jalan(doc["id"])
         if tertunda:
             out.append({"collection": "kiriman_setengah_jalan", "count": len(tertunda),
                         "samples": [f"langkah {t['seq']}: {t['grn_number']}" for t in tertunda]})
+    return out
+
+
+#: G7-T (KB-09) — koleksi yang ditulis alur stok/uang: (koleksi, bidang waktu).
+EFEK_LAIN = [("journal_entries", "created_at"), ("cash_transactions", "created_at"), ("inventory_movements", "timestamp"),
+             ("inventory_rolls", "updated_at"), ("shipments", "created_at"), ("wms_tasks", "updated_at"),
+             ("goods_receipts", "updated_at"), ("purchase_orders", "updated_at"), ("sales_orders", "updated_at"),
+             ("vendor_bills", "updated_at"), ("purchase_returns", "created_at"), ("sales_returns", "updated_at"),
+             ("credit_notes", "created_at"), ("store_credit_ledger", "created_at"), ("ar_receipts", "updated_at"),
+             ("payment_plans", "updated_at"), ("contra_bons", "updated_at"), ("supplier_prepayments", "updated_at"),
+             ("interco_transactions", "updated_at"), ("interco_returns", "updated_at"), ("makloon_orders", "updated_at"),
+             ("material_reservations", "updated_at"), ("return_supplier_claims", "updated_at"),
+             ("return_manifests", "updated_at"), ("inspections", "created_at")]
+#: Satu permintaan selesai jauh sebelum ini; tulisan sesudahnya milik orang lain (batas teknis).
+JENDELA_EFEK_MENIT = 15
+
+
+async def _efek_lain(collection: str, doc: Dict[str, Any], since: str, sudah: set) -> List[Dict[str, Any]]:
+    """G7-T (KB-09) — jaring kedua: dokumen yang ditulis selama proses itu berjalan dan MENYEBUT dokumen ini di bidang apa
+    pun (id, nomor, atau pasangannya). Dulu alur yang rujukannya di bidang lain terbaca "tidak ada efek", lalu kuncinya
+    dilepas dan barang/uangnya tercatat dua kali."""
+    import json
+    from datetime import datetime, timedelta
+    penuh = await db[collection].find_one({"id": doc["id"]}, {"_id": 0}) or doc
+    kunci = {str(penuh[f]) for f in ("id", "number", "task_number", "order_number", "pair_id", "return_pair_id",
+                                     "order_id", "po_id", "po_number", "grn_id") if penuh.get(f)}
+    try:
+        sampai = (datetime.fromisoformat(since.replace("Z", "+00:00")) + timedelta(minutes=JENDELA_EFEK_MENIT)).isoformat()
+    except ValueError:
+        return []
+    out: List[Dict[str, Any]] = []
+    for coll, waktu in EFEK_LAIN:
+        if coll in sudah:
+            continue
+        kena = []
+        async for d in db[coll].find({waktu: {"$gte": since, "$lte": sampai}}, {"_id": 0}).limit(2000):
+            isi = json.dumps(d, default=str)
+            if not (coll == collection and d.get("id") == doc["id"]) and any(f'"{k}' in isi for k in kunci):
+                kena.append(d.get("number") or d.get("roll_no") or d.get("po_number") or d.get("id"))
+        if kena:
+            out.append({"collection": coll, "count": len(kena), "samples": kena[:5]})
     return out
 
 
@@ -174,10 +227,27 @@ async def inspect_saga_lock(collection: str, doc_id: str, request: Request) -> D
     doc = await _locked_doc(collection, doc_id)
     lock = doc[LOCK]
     return {"collection": collection, "id": doc_id, "status": doc.get("status"), "lock": lock,
+            "bisa_dilanjutkan": bisa_dilanjutkan(lock),
             "active": _lock_age_seconds(lock) < LOCK_ACTIVE_SECONDS and not lock.get("failed_at"),
             "effects": await inspect_effects(collection, doc),
             # I-2 — layar memperingatkan: tuntaskan dengan menutup ulang GRN-nya, bukan menjalankan penerimaan lain.
             "kiriman_tertunda": await kiriman_setengah_jalan(doc_id) if collection == "makloon_orders" else []}
+
+
+@router.post("/saga-locks/{collection}/{doc_id}/resume")
+async def resume_saga_lock(collection: str, doc_id: str, request: Request) -> Dict[str, Any]:
+    """G7-T — teruskan proses yang mati di tengah dari niat yang tersimpan di kuncinya; tanpa mengulang dari nol."""
+    # tanpa-pagar: alat Administrator Sistem (`system_tools.configure`) untuk dokumen macet di PT mana pun
+    from services import niat
+    actor = await require_permission(request, "system_tools", "configure")
+    doc = await _locked_doc(collection, doc_id)
+    lock = doc[LOCK]
+    if not bisa_dilanjutkan(lock):
+        raise HTTPException(status_code=409, detail="Proses ini masih berjalan atau tidak punya jalan lanjut. Muat ulang, "
+                                                    "lalu periksa efeknya.")
+    await niat.lanjutkan_kunci(collection, doc_id, {**actor, "name": lock.get("by") or actor["name"]})
+    await audit(actor["name"], "saga_lock_resumed", collection, doc_id, {"lock": lock})
+    return {"resumed": True, "collection": collection, "id": doc_id}
 
 
 @router.post("/saga-locks/{collection}/{doc_id}/release")

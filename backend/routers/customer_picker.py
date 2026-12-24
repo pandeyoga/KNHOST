@@ -15,7 +15,8 @@ router = APIRouter(prefix="/api", tags=["customer-picker"])
 
 
 @router.get("/customer-picker")
-async def pilih_toko(request: Request, entity_id: Optional[str] = None):
+async def pilih_toko(request: Request, entity_id: Optional[str] = None, id: str = ""):
+    """`?id=` = satu toko yang sudah dipilih di layar sebelumnya (baris & aturan kunci sama dengan hasil pencarian)."""
     await require_permission(request, "customer", "view")
     ctx = await entity_ctx(request)
     page, page_size, q, _ = get_page_params(request, default_size=30)
@@ -25,4 +26,4 @@ async def pilih_toko(request: Request, entity_id: Optional[str] = None):
         pt = [ctx.active_entity_id]
     else:
         pt = resolve_scope_ids(ctx, None)
-    return await customer_picker.cari_toko(ctx.user, pt, q=q, page=page, page_size=page_size)
+    return await customer_picker.cari_toko(ctx.user, pt, q=q, page=page, page_size=page_size, toko_id=id.strip())

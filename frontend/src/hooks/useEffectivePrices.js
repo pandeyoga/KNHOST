@@ -16,6 +16,9 @@
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../services/apiClient";
 
+/** Alamat permintaan dibatasi server; katalog yang menampilkan lebih banyak barang dipecah menjadi beberapa panggilan. */
+const ID_PER_PANGGILAN = 300;
+
 export const PRICE_SOURCE_META = {
   special_approval: { label: "Harga khusus", short: "Khusus", fg: "#6B219A", bg: "#F3E9FA" },
   customer: { label: "Harga pelanggan", short: "Pelanggan", fg: "#0058CC", bg: "#E7F0FF" },
@@ -66,12 +69,15 @@ export function useEffectivePrices({
     setError("");
     const timer = setTimeout(async () => {
       try {
-        const params = { customer_id: customerId, product_ids: idsKey };
+        const params = { customer_id: customerId };
         if (entityId) params.entity_id = entityId;
         if (quantity != null) params.quantity = quantity;
-        const res = await axios.get(`${API}/customer-prices/quote`, { params });
+        const ids = idsKey.split(",");
+        const res = await Promise.all(Array.from({ length: Math.ceil(ids.length / ID_PER_PANGGILAN) }, (_, i) =>
+          axios.get(`${API}/customer-prices/quote`, { params: { ...params,
+            product_ids: ids.slice(i * ID_PER_PANGGILAN, (i + 1) * ID_PER_PANGGILAN).join(",") } })));
         if (cancelled) return;
-        const prices = res.data?.prices || {};
+        const prices = Object.assign({}, ...res.map((r) => r.data?.prices || {}));
         const out = {};
         Object.entries(prices).forEach(([pid, v]) => {
           out[pid] = {

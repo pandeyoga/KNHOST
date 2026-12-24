@@ -12,13 +12,13 @@ export const IMAGE_FAIL_TEXT = "Gambar tidak dapat dimuat";
 export default function DesignImage({ src, alt = "", className = "", loading, compact = false, "data-testid": testId }) {
   const { src: blob, status } = useProofBlob(src, !!src);
   const [broken, setBroken] = useState("");
-  if (src && status === "loading") return <span className={`flex items-center justify-center bg-[#F5F5F7] text-[#B5B5BC] ${className}`} data-testid={testId}><Loader2 size={14} className="animate-spin" /></span>;
+  if (src && status === "loading") return <span className={`flex items-center justify-center bg-kn-neutral-soft text-kn-text-2 ${className}`} data-testid={testId}><Loader2 size={14} className="animate-spin" /></span>;
   if (!src || status === "error" || !blob || broken === blob) {
     return (
-      <span className={`flex flex-col items-center justify-center gap-0.5 overflow-hidden bg-[#F5F5F7] px-1 text-center text-[#9A9BA3] ${className}`}
+      <span className={`flex flex-col items-center justify-center gap-0.5 overflow-hidden bg-kn-neutral-soft px-1 text-center text-kn-text-2 ${className}`}
         title={IMAGE_FAIL_TEXT} role="img" aria-label={IMAGE_FAIL_TEXT} data-testid={testId} data-image-failed="true">
         <ImageOff size={compact ? 12 : 16} className="shrink-0" />
-        {!compact && <span className="text-[9.5px] font-medium leading-tight" data-testid={testId ? `${testId}-fail` : undefined}>{IMAGE_FAIL_TEXT}</span>}
+        {!compact && <span className="text-fs-12 font-medium leading-tight" data-testid={testId ? `${testId}-fail` : undefined}>{IMAGE_FAIL_TEXT}</span>}
       </span>
     );
   }

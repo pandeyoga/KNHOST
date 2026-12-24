@@ -315,6 +315,7 @@ EXCLUDED_MORE = {
     "hr_field_tracks": "Jejak lokasi pribadi karyawan (privasi; layar Live Tracking)",
     "ocr_samples": "Sample uji OCR (teknis)", "ocr_sample_runs": "Hasil uji OCR (teknis)",
     "supplier_dn_profiles": "Profil OCR surat jalan pemasok (teknis)",
+    "niat_transaksi": "Catatan teknis proses yang sedang berjalan (layar Posting Gagal)",
     "store_credit_redemptions": "Turunan saldo kredit (lihat Uang Masuk/Retur)",
     "intercompany_eliminations": "Jurnal eliminasi konsolidasi (turunan dari transaksi antar-PT)",
 }

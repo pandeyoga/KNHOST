@@ -9,12 +9,12 @@ import { Plus, ChevronDown, Boxes, ShoppingBag, GitBranch } from "lucide-react";
 import { useEscapeClose } from "@/utils/escapeLayers";
 
 const MODES = [
-  { key: "finished", testId: "mode-finished-goods", icon: ShoppingBag, title: "Beli Barang Jadi",
-    hint: "Beli putus barang jadi dari supplier (PO standar)." },
-  { key: "buy_process", testId: "mode-raw-process", icon: Boxes, title: "Beli Bahan + Proses Makloon",
-    hint: "Beli bahan baku lalu kirim langsung ke makloon (barang setengah jadi di mitra)." },
-  { key: "process_only", testId: "mode-process-only", icon: GitBranch, title: "Proses Makloon Saja",
-    hint: "Bahan dari stok sendiri, kirim ke makloon (sama dengan menu Order Makloon)." },
+  { key: "finished", testId: "mode-finished-goods", icon: ShoppingBag, title: "Beli barang jadi",
+    hint: "PO biasa ke pemasok." },
+  { key: "buy_process", testId: "mode-raw-process", icon: Boxes, title: "Beli bahan lalu makloon",
+    hint: "Bahan dikirim langsung ke mitra makloon." },
+  { key: "process_only", testId: "mode-process-only", icon: GitBranch, title: "Makloon saja",
+    hint: "Bahannya dari stok sendiri." },
 ];
 
 export default function POCreateMenu({ onPick }) {
@@ -36,13 +36,13 @@ export default function POCreateMenu({ onPick }) {
       </button>
       {open && (
         <div data-testid="procure-mode-menu" role="menu"
-          className="absolute right-0 z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[#EFF0F2] bg-white py-1 shadow-2xl">
-          <p className="px-3 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">Cara pengadaan</p>
+          className="absolute right-0 z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-kn-divider bg-white py-1 shadow-2xl">
+          <p className="px-3 pb-1 pt-1.5 text-fs-12 text-kn-text-2">Pilih cara beli</p>
           {MODES.map(({ key, testId, icon: Icon, title, hint }) => (
-            <button key={key} data-testid={testId} role="menuitem" className="flex w-full items-start gap-2.5 px-3 py-2 text-left hover:bg-[#F5F8FF]"
+            <button key={key} data-testid={testId} role="menuitem" className="flex w-full items-start gap-2.5 px-3 py-2 text-left hover:bg-kn-action-soft"
               onClick={() => { setOpen(false); onPick?.(key); }}>
-              <Icon size={15} className="mt-0.5 shrink-0 text-[#0058CC]" />
-              <span><span className="block text-[12.5px] font-semibold text-[#1B2733]">{title}</span><span className="block text-[11px] text-[#6B6B73]">{hint}</span></span>
+              <Icon size={15} className="mt-0.5 shrink-0 text-kn-action" />
+              <span><span className="block text-fs-14 font-semibold text-kn-text">{title}</span><span className="block text-fs-12 text-kn-text-2">{hint}</span></span>
             </button>
           ))}
         </div>

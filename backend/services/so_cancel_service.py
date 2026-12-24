@@ -227,41 +227,93 @@ async def _assert_cancellable(order: Dict[str, Any]) -> None:
 async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, request_id: str = "") -> Dict[str, Any]:
     """Batalkan pesanan — isi lama endpoint batal sesudah pemeriksaan izin/kepemilikan/alasan, TANPA perubahan
     perilaku. Status & Faktur Pajak diperiksa lagi di sini (keadaan bisa berubah selama permintaan menunggu)."""
-    from dependencies import audit
-    from services.roll_service import release_order_rolls
-    from services.sales_order_helpers import so_transition as _transition
     order = await _load(order_id)
     await _assert_cancellable(order)
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll dilepas + task gudang dibatalkan
     # + jurnal dibalik (3 koleksi tanpa transaksi). Kunci dicabut oleh `so_transition`.
     from services import atomic_claim as _saga
-    order = await _saga.claim("sales_orders", order_id, "order_cancel",
-                              precondition={"status": order["status"]}, actor=actor["name"])
-    if order.get("replacement_for_return"):   # G6-C — saldo retur kembali SEBELUM pesanan mati; gagal = tidak jadi batal
+    kunci = await _saga.claim("sales_orders", order_id, "order_cancel",
+                              precondition={"status": order["status"]}, actor=actor["name"],
+                              niat={"dari": order["status"], "reason": reason, "request_id": request_id,
+                                    "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
+    if await db.wms_tasks.find_one({"order_id": order_id, "saga_lock.action": "dispatch"}, {"_id": 0, "id": 1}):
+        await _saga.release("sales_orders", order_id, kunci[_saga.LOCK]["token"])
+        raise HTTPException(status_code=409, detail="Barang pesanan ini sedang dikirim dari gudang. Tunggu sampai "
+                                                    "pengirimannya selesai, lalu muat ulang.")
+    try:
+        return await _jalankan_batal(kunci, actor)
+    except Exception as exc:
+        kini = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "status": 1}) or {}
+        if kini.get("status") == "cancelled":   # sudah batal: sisanya diteruskan `lanjutkan_batal`
+            await _saga.mark_failed("sales_orders", order_id, str(getattr(exc, "detail", exc)))
+        else:                                   # belum ada yang berubah
+            await _saga.release("sales_orders", order_id, kunci[_saga.LOCK]["token"])
+        raise
+
+
+async def lanjutkan_batal(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T (SKM-01) — teruskan pembatalan yang prosesnya mati; permintaan yang menunggu ikut ditutup sebagai disetujui."""
+    from services import niat as _niat
+    kunci = await _niat.ambil_kunci("sales_orders", doc, "order_cancel")
+    n = kunci["saga_lock"]["niat"]
+    pelaku = await db.users.find_one({"id": n["pelaku"].get("id") or "__none__"}, {"_id": 0, "password_hash": 0}) or {}
+    actor = {**pelaku, **{k: v for k, v in n["pelaku"].items() if v}}
+    hasil = await _jalankan_batal(kunci, actor)
+    req = (await db.sales_orders.find_one({"id": kunci["id"]}, {"_id": 0, "cancel_request": 1}) or {}).get("cancel_request") or {}
+    if n["request_id"] and req.get("id") == n["request_id"]:
+        await _close(kunci["id"], req, _final(req, "approved", _actor_name(actor), str(actor.get("id") or ""), "",
+                                              self_approved=False, result=_summary(hasil)), respect_marker=False)
+    return hasil
+
+
+async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah batal di bawah kunci `order_cancel`; tiap langkah aman diulang. G7-T (SKM-01) — status berganti DULU, lalu
+    tugas gudang ditutup, baru roll dilepas: tidak pernah ada pesanan hidup yang rollnya sudah bebas."""
+    from dependencies import audit
+    from services import atomic_claim as _saga
+    from services.roll_service import release_order_rolls
+    from services.sales_order_helpers import so_transition as _transition
+    kunci = order[_saga.LOCK]
+    n, order_id = kunci["niat"], order["id"]
+    reason, request_id = n["reason"], n["request_id"]
+    pengganti = bool(order.get("replacement_for_return"))
+    if pengganti:
         from services import return_replacement_service as rpl
-        try:
+    if order["status"] != "cancelled":
+        if pengganti:   # G6-C — saldo retur kembali SEBELUM pesanan mati; gagal = tidak jadi batal
             await rpl.kembalikan_saldo(order, "dibatalkan", actor)
-        except Exception:
-            await _saga.release("sales_orders", order_id, order[_saga.LOCK]["token"])
-            raise
+        result = await _transition(order_id, [n["dari"]], "cancelled", actor["name"], "order_cancelled",
+                                   {"cancel_reason": reason, "cancelled_by": actor["name"], "cancelled_at": now_iso(),
+                                    # penanda eksekusi permintaan ini (bukan jalur batal lain) — dibaca `_execute_and_finalize`
+                                    **({"cancel_request_id": request_id} if request_id else {})}, lepas_kunci=False)
+    else:   # dilanjutkan: ekor `so_transition` yang mungkin belum jalan
+        from services import billing_schedule_service as _bss, so_approvals
+        result = dict(order)
+        tutup = [p for p in order.get("pending_approvals") or [] if p.get("previous_status") == "pending" and p.get("status") == "cancelled"]
+        await so_approvals.close_detail_docs(db, tutup, reason, actor["name"])
+        await _bss.kait_aman("pesanan berubah", _bss.on_order_changed, order_id)
+    result.pop(_saga.LOCK, None)
+    if pengganti:   # retur langsung boleh membuat pengganti baru
+        await rpl.on_replacement_cancelled(order, actor)
+    # S-4 (Gelombang 2) — batalkan task picking gudang yang masih aktif utk order ini
+    # (antrean gudang bersih; barang order batal tidak ikut disiapkan).
+    # FIX-3b (STM-OUT-2) — lewat tabel transisi (CAS daftar-izin); eskalasi yang menunggu ikut ditutup.
+    from services import outbound_task_state as _ots
+    n_cancelled = await _ots.cancel_for_order(order_id, actor["name"], "SO dibatalkan")
     # FIX-3b — (STM-OUT-4) roll SELALU dilepas untuk status non-terminal mana pun, termasuk `draft` (Ganti Roll pada
     # draf dulu meninggalkan roll `reserved` untuk pesanan mati). (FLW-OUT-4) roll yang SUDAH diambil dari rak →
     # "kembalikan ke rak" (bin dikosongkan, antrean Penempatan Rak), bukan langsung tampil di bin asal yang kosong.
     picked_ids: List[str] = []
     async for t in db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound",
-                                      "status": {"$nin": ["dispatched", "cancelled", "completed"]}},
+                                      "$or": [{"status": {"$nin": ["dispatched", "cancelled", "completed"]}},
+                                              {"status": "cancelled", "cancelled_at": {"$gte": kunci.get("sejak") or kunci["started_at"]}}]},
                                      {"_id": 0, "scan_log": 1, "roll_id": 1, "task_subtype": 1}):
         picked_ids += [e.get("roll_id") for e in t.get("scan_log") or []
                        if e.get("scan_type") == "pick" and e.get("roll_id")]
         if t.get("task_subtype") == "sample_cut" and t.get("roll_id"):
             picked_ids.append(t["roll_id"])
-    await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}")
-    result = await _transition(order_id, [order["status"]], "cancelled", actor["name"], "order_cancelled",
-                               {"cancel_reason": reason, "cancelled_by": actor["name"], "cancelled_at": now_iso(),
-                                # penanda eksekusi permintaan ini (bukan jalur batal lain) — dibaca `_execute_and_finalize`
-                                **({"cancel_request_id": request_id} if request_id else {})})
-    if order.get("replacement_for_return"):   # retur langsung boleh membuat pengganti baru
-        await rpl.on_replacement_cancelled(order, actor)
+    for _ in range(2):   # putaran kedua: roll yang sedang dipindai saat putaran pertama lewat
+        await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}")
     # S3 (pelatihan 18 Nov) — uang muka yang sudah diterima pesanan ini menjadi TITIPAN pelanggan (tanpa jurnal:
     # sama-sama 2-1400). Dulu tertinggal di pesanan mati: tidak bisa dikembalikan maupun dipakai pesanan lain.
     from services import ar_receipt_service as _ar
@@ -282,11 +334,6 @@ async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, requ
     from services.so_override_service import notify_sales
     await notify_sales(order, actor, f"{order.get('number')} dibatalkan oleh {actor['name']}",
                        f"Alasan: {reason or '-'}")
-    # S-4 (Gelombang 2) — batalkan task picking gudang yang masih aktif utk order ini
-    # (antrean gudang bersih; barang order batal tidak ikut disiapkan).
-    # FIX-3b (STM-OUT-2) — lewat tabel transisi (CAS daftar-izin); eskalasi yang menunggu ikut ditutup.
-    from services import outbound_task_state as _ots
-    n_cancelled = await _ots.cancel_for_order(order_id, actor["name"], "SO dibatalkan")
     if n_cancelled:
         await audit(actor["name"], "outbound_tasks_cancelled", "sales_order", order_id,
                     {"count": n_cancelled, "reason": "SO dibatalkan",
@@ -315,6 +362,7 @@ async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, requ
                 recipient_role="finance")
         except Exception:  # noqa: BLE001
             pass
+    await _saga.release("sales_orders", order_id, kunci["token"])
     return result
 
 
@@ -483,13 +531,21 @@ async def _claim_new(order: Dict[str, Any], req: Dict[str, Any]) -> None:
     try:
         await _saga.claim("sales_orders", order["id"], "cancel_request_submit",
                           precondition={"status": order["status"], "cancel_request.status": {"$ne": "pending"}},
-                          actor=req.get("requested_by") or "")
+                          actor=req.get("requested_by") or "", niat={})
     except HTTPException:
         cur = await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0, "number": 1, "cancel_request": 1}) or {}
         if (cur.get("cancel_request") or {}).get("status") == "pending":
             raise HTTPException(status_code=409, detail=_pending_message(cur, cur["cancel_request"]))
         raise
     await db.sales_orders.update_one({"id": order["id"]}, _saga.finish_set({"cancel_request": req}))
+
+
+async def lepas_pengajuan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
+    """G7-T — permintaan yang prosesnya mati sebelum tersimpan tidak pernah terjadi: kuncinya saja yang dilepas."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci("sales_orders", doc, "cancel_request_submit")
+    await _saga.release("sales_orders", lk["id"], lk[_saga.LOCK]["token"])
 
 
 async def _mark_deciding(order_id: str, req_id: str, actor: Dict[str, Any]) -> str:
@@ -666,7 +722,13 @@ async def submit(order_id: str, action: str, actor: Dict[str, Any], reason: str)
     order = await _load(order_id)
     cur = order.get("cancel_request") or {}
     if cur.get("status") == "pending":
-        raise HTTPException(status_code=409, detail=_pending_message(order, cur))
+        tanda = cur.get("deciding") or {}
+        if not (tanda.get("by_id") and tanda["by_id"] == cur.get("requested_by_id") == str(actor.get("id") or "")
+                and str(tanda.get("at") or "") < _stale_cutoff() and not order.get("saga_lock")):
+            raise HTTPException(status_code=409, detail=_pending_message(order, cur))
+        # G7-T — disetujui sendiri, prosesnya mati sebelum pesanan berubah: tidak pernah menunggu siapa pun, ulangi dari awal
+        await _release_marker(order_id, cur["id"], tanda["token"], drop=True)
+        order = await _load(order_id)
     assessed = await ASSESSORS[a](order)
     verdict = await needs_approval(order, a, amount=assessed["amount"], excess=float(assessed.get("excess") or 0))
     name, uid = _actor_name(actor), str(actor.get("id") or "")

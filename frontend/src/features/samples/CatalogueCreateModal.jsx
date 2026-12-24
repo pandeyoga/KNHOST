@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { BookOpen } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
@@ -7,8 +6,10 @@ import { KNSelect } from "../../components/KNSelect";
 import TokoPicker from "../crm/picker/TokoPicker";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 import { alamatSiapKirim } from "../../utils/alamatPelanggan";
+import { formatQty } from "../../utils/formatters";
 import { cataloguePreview, catalogueTemplates, createCatalogueOrder } from "./sampleApi";
 
+const SATUAN = "yard";   // sample katalog selalu dihitung per yard (aturan L06), bukan satuan dokumen
 const rows = (d) => (Array.isArray(d) ? d : d?.items || []);
 
 /** L06 LN-060 — Pesanan Sample Katalog: 1 yd tiap warna TERSEDIA + 2 yd satu warna soft (komponen terpisah).
@@ -28,7 +29,12 @@ export default function CatalogueCreateModal({ open, onClose, entityId, onCreate
     if (!open) return;
     setErr(""); setPreview(null);
     if (initialTemplateId || initialCustomerId) setForm((f) => ({ ...f, template_id: initialTemplateId || f.template_id, customer_id: initialCustomerId || f.customer_id, soft: "" }));
-    if (initialCustomerId) axios.get(`${API}/customers/${initialCustomerId}`).then((r) => setCustomer(r.data || null)).catch(() => {});
+    // G7-L2 — toko dari keranjang dibaca lewat pemilih toko (dulu alamat yang tidak ada: gagal diam-diam, pelanggan kosong).
+    if (initialCustomerId) {
+      axios.get(`${API}/customer-picker`, { params: { id: initialCustomerId, page: 1, page_size: 1, ...(entityId && entityId !== "all" ? { entity_id: entityId } : {}) } })
+        .then((r) => { const toko = rows(r.data)[0]; if (toko?.bisa_pilih) setCustomer(toko); else { setForm((f) => ({ ...f, customer_id: "" })); setErr("Pelanggan dari keranjang tidak bisa dipakai di PT ini. Pilih pelanggan."); } })
+        .catch((e) => setErr(apiErrorText(e, "Pelanggan dari keranjang belum bisa dimuat. Pilih pelanggan.")));
+    }
     catalogueTemplates(entityId ? { entity_id: entityId } : {}).then((r) => setTemplates(rows(r))).catch(() => setTemplates([]));
   }, [open, entityId, initialTemplateId, initialCustomerId]);
   useEffect(() => {
@@ -51,30 +57,31 @@ export default function CatalogueCreateModal({ open, onClose, entityId, onCreate
         order_type: "sample", sample_billing: form.billing, items: [],
         catalogue: { template_id: form.template_id, soft_product_id: form.soft } });
       onCreated?.(so); onClose();
-    } catch (e) { setErr(apiErrorText(e, "Gagal membuat pesanan katalog.")); } finally { setBusy(false); }
+    } catch (e) { setErr(apiErrorText(e, "Pesanan katalog belum terbuat. Coba lagi.")); } finally { setBusy(false); }
   };
 
   return (
-    <FormModal open={open} onClose={onClose} title="Sample Katalog Baru" subtitle="1 yard tiap warna tersedia + 2 yard satu warna soft"
-      icon={BookOpen} testId="catalogue-create" onSubmit={submit} submitLabel="Buat Pesanan Katalog" busy={busy} error={err}>
-      <div className="grid gap-3 text-[12px]">
-        <div className="grid gap-1"><span className="field-label">Pelanggan <span className="text-red-500">*</span></span>
+    <FormModal open={open} onClose={onClose} title="Buat sample katalog" subtitle="1 yard tiap warna yang ada, ditambah 2 yard untuk satu warna soft"
+      testId="catalogue-create" onSubmit={submit} submitLabel="Buat pesanan katalog" busy={busy} error={err}>
+      <div className="grid gap-4 text-fs-14">
+        <div className="grid gap-1"><span className="field-label">Pelanggan</span>
           <TokoPicker testId="catalogue-customer" entityId={entityId} value={customer}
             onPick={(row) => { setCustomer(row); set("customer_id", row.id); }} /></div>
         {customer && (
           <div className="grid gap-1"><span className="field-label">Alamat kirim</span>
             <PilihAlamatKirim customer={customer} value={alamat} onChange={setAlamat} onCustomer={setCustomer} testId="catalogue-alamat" /></div>)}
-        <label className="grid gap-1"><span className="field-label">Artikel (woven, yard) <span className="text-red-500">*</span></span>
-          <KNSelect data-testid="catalogue-template" aria-label="Artikel" placeholder={templates.length ? "— Pilih artikel —" : "Tidak ada artikel ber-stok di badan usaha ini"}
+        <label className="grid gap-1"><span className="field-label">Artikel woven</span>
+          <KNSelect data-testid="catalogue-template" aria-label="Artikel" placeholder={templates.length ? "Pilih artikel" : "Tidak ada artikel yang punya stok di PT ini"}
             value={form.template_id} onValueChange={(v) => { if (v) setForm((f) => ({ ...f, template_id: v, soft: "" })); }}
             options={templates.map((t) => ({ value: t.id, label: t.name || t.code || t.id }))} /></label>
         <div className="grid gap-1">
-          <span className="field-label">Skema biaya</span>
-          <div className="inline-flex w-full rounded-lg border border-[#E5E5EA] bg-[#F5F5F7] p-0.5" role="radiogroup" aria-label="Skema biaya">
+          <span className="field-label">Biaya</span>
+          <div className="flex flex-wrap gap-x-5" role="radiogroup" aria-label="Biaya">
             {["free", "paid"].map((b) => (
-              <button key={b} type="button" role="radio" aria-checked={form.billing === b} data-testid={`catalogue-billing-${b}`} onClick={() => set("billing", b)}
-                className={`flex-1 rounded-md px-2 py-1.5 font-semibold transition-colors ${form.billing === b ? "bg-white text-[#0058CC] shadow-sm" : "text-[#6B6B73]"}`}>
-                {b === "free" ? "Gratis" : "Berbayar"}</button>
+              <label key={b} className="inline-flex min-h-touch cursor-pointer items-center gap-2 sm:min-h-0">
+                <input type="radio" name="catalogue-billing" className="h-4 w-4 accent-kn-action" checked={form.billing === b} onChange={() => set("billing", b)} data-testid={`catalogue-billing-${b}`} />
+                {b === "free" ? "Gratis" : "Berbayar"}
+              </label>
             ))}
           </div>
         </div>
@@ -86,21 +93,21 @@ export default function CatalogueCreateModal({ open, onClose, entityId, onCreate
 
 function CataloguePreview({ preview, soft, onSoft }) {
   return (
-    <div data-testid="catalogue-preview" className="rounded-md border border-[#F3D9A4] bg-[#FFF9EC] p-2.5">
-      <p className="text-[11px] text-[#6B6B73]">{preview.colors_available} dari {preview.colors_total} warna tersedia
-        {preview.unavailable?.length ? ` · tidak tersedia: ${preview.unavailable.join(", ")}` : ""}</p>
-      <ul className="mt-1.5 grid gap-1">
+    <div data-testid="catalogue-preview" className="grid gap-1">
+      <span className="field-label">Warna soft</span>
+      <p className="text-fs-12 text-kn-text-2">{preview.colors_available} dari {preview.colors_total} warna ada stoknya{preview.unavailable?.length ? `. Tidak ada: ${preview.unavailable.join(", ")}` : ""}. Pilih satu warna untuk ditambah 2 yard.</p>
+      <ul className="divide-y divide-kn-row border-y border-kn-divider">
         {preview.base.map((c) => (
-          <li key={c.product_id} className="flex items-center justify-between gap-2">
-            <span>{c.color || c.product_name} <span className="text-[#8E8E93]">· dasar 1 yd</span></span>
-            <button type="button" data-testid={`catalogue-soft-${c.product_id}`} onClick={() => onSoft(c.product_id)}
-              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${soft === c.product_id ? "border-[#9A5B00] bg-[#9A5B00] text-white" : "border-[#F3D9A4] bg-white text-[#9A5B00]"}`}>
-              {soft === c.product_id ? "Soft +2 yd" : "Jadikan soft"}</button>
+          <li key={c.product_id}>
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 sm:min-h-0 sm:py-1.5">
+              <input type="radio" name="catalogue-soft" className="h-4 w-4 accent-kn-action" checked={soft === c.product_id} onChange={() => onSoft(c.product_id)} data-testid={`catalogue-soft-${c.product_id}`} />
+              <span className="min-w-0 flex-1 truncate">{c.color || c.product_name}</span>
+              <span className="text-kn-text-2 tabular-nums">{soft === c.product_id ? 3 : 1} {SATUAN}</span>
+            </label>
           </li>
         ))}
       </ul>
-      <p data-testid="catalogue-total" className="mt-2 text-right text-[12px] font-bold">Total {preview.soft ? preview.total_qty : preview.base.length} yd
-        {!preview.soft && <span className="font-normal text-[#B23B14]"> · pilih warna soft (+2 yd)</span>}</p>
+      <p data-testid="catalogue-total" className="text-right font-semibold tabular-nums">Total {formatQty(preview.soft ? preview.total_qty : preview.base.length)} {SATUAN}</p>
     </div>
   );
 }

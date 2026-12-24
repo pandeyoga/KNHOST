@@ -14,6 +14,9 @@ Pakai:
   Pekerjaan belakang yang masih berjalan sesudah bloknya selesai dianggap tidak memegang lagi dan harus meminta sendiri.
 * Beberapa pesanan sekaligus (satu uang masuk untuk banyak pesanan) → kirim semuanya dalam satu panggilan; urutannya
   dirapikan di sini supaya dua orang tidak saling menunggu.
+* URUTAN: kunci ini SELALU diambil lebih dulu, baru klaim saga (`atomic_claim`) dan niatnya, dan dilepas paling akhir.
+  Tidak boleh memegang klaim saga satu dokumen lalu menunggu kunci pesanan: dua orang bisa saling menunggu. Pelanjut
+  proses terhenti (`services/niat.py`) mengambil kunci pesanan yang sama sebelum melanjutkan.
 * Kunci diperpanjang selama pemiliknya hidup dan lepas sendiri `UMUR` detik sesudah servernya mati. Pemulihan pekerjaan
   yang putus di tengah tetap urusan klaim saga; kunci ini hanya memastikan satu orang pada satu waktu.
 """
