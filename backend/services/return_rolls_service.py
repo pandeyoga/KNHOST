@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Tuple
 
+from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
 from db import db
@@ -22,7 +23,11 @@ async def order_lock(order_id: str):
     try:
         await db.return_create_locks.insert_one({"_id": order_id, "at": now_iso()})
     except DuplicateKeyError:
-        raise ValueError("Retur lain untuk pesanan ini sedang disimpan — coba lagi sebentar.")
+        # G6-C — bukan salah isi: jawabannya tidak boleh disimpan sebagai hasil kunci kirim (`idempotency.KODE_SEMENTARA`),
+        # sehingga antrean HP mencoba lagi sendiri dengan kunci yang sama.
+        raise HTTPException(status_code=409, detail={
+            "code": "SAGA_IN_PROGRESS",
+            "message": "Retur lain untuk pesanan ini sedang disimpan. Tunggu sebentar lalu coba lagi."})
     try:
         yield
     finally:
@@ -34,7 +39,44 @@ def _roll_claims(item: Dict[str, Any], shipped_len: Dict[str, float]) -> Dict[st
     return {rid: float(qtys.get(rid) if qtys.get(rid) is not None else shipped_len.get(rid, 0)) for rid in item.get("roll_ids") or []}
 
 
+TANPA_ROLL = {"$or": [{"rolls": {"$exists": False}}, {"rolls": None}, {"rolls": []}]}
+
+
+async def _kirim_tanpa_roll(ships: List[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], float]]:
+    """G6-C — kiriman lama yang suratnya tidak mencatat roll → [(kiriman, jumlah dalam satuan dasar produk)]. Satuan yang
+    tidak bisa dikonversi (mis. "roll") dilewati: jumlahnya tidak ditebak."""
+    from services.roll_service import to_base_qty
+    lepas = [s for s in ships if not s.get("rolls")]
+    prods = {p["id"]: p async for p in db.products.find({"id": {"$in": list({s.get("product_id") for s in lepas})}}, {"_id": 0})}
+    out = []
+    for s in lepas:
+        qty = float(s.get("qty") or s.get("quantity") or 0)
+        prod = prods.get(s.get("product_id"))
+        if qty <= 0 or not prod:
+            continue
+        try:
+            out.append((s, round(float(await to_base_qty(prod, qty, s.get("unit"))), 2)))
+        except HTTPException:
+            continue
+    return out
+
+
+async def terkirim_tanpa_roll() -> Dict[str, float]:
+    """G6-C — jumlah terkirim tanpa roll per pesanan (pemilih pesanan retur, `GET /sales-returns/eligible-orders`)."""
+    ships = await db.shipments.aggregate([
+        {"$match": {"status": {"$ne": "cancelled"}, **TANPA_ROLL}},
+        {"$group": {"_id": {"o": "$order_id", "p": "$product_id", "u": "$unit"},
+                    "qty": {"$sum": {"$ifNull": ["$qty", "$quantity"]}}}}]).to_list(None)
+    out: Dict[str, float] = {}
+    for s, qty in await _kirim_tanpa_roll([{"order_id": x["_id"].get("o"), "product_id": x["_id"].get("p"),
+                                            "unit": x["_id"].get("u"), "qty": x["qty"]} for x in ships]):
+        out[s["order_id"]] = round(out.get(s["order_id"], 0.0) + qty, 2)
+    return out
+
+
 async def returnable(order_id: str, exclude_id: str = "") -> Dict[str, Any]:
+    """Barang terkirim yang masih bisa diretur: `rolls[]` (per roll; `returns[]` = retur aktif yang sudah memuat roll itu)
+    dan `products[]`. `unnumbered` per produk (G6-C) = sisa yang tidak punya nomor roll: hanya bisa diisi jumlahnya."""
     ships = await db.shipments.find({"order_id": order_id, "status": {"$ne": "cancelled"}}, {"_id": 0}).to_list(500)
     pids = list({s["product_id"] for s in ships})
     prods = {p["id"]: p async for p in db.products.find({"id": {"$in": pids}},
@@ -52,18 +94,22 @@ async def returnable(order_id: str, exclude_id: str = "") -> Dict[str, Any]:
         {"id": {"$in": [r["roll_id"] for r in rows]}}, {"_id": 0, "id": 1, "roll_no": 1})}
     shipped_len = {r["roll_id"]: r["shipped_qty"] for r in rows}
     roll_ret: Dict[str, float] = {}
+    roll_dok: Dict[str, List[Dict[str, Any]]] = {}
     prod_ret: Dict[str, float] = {}
-    async for rt in db.sales_returns.find({"order_id": order_id, "status": {"$in": ACTIVE}}, {"_id": 0, "id": 1, "items": 1}):
+    async for rt in db.sales_returns.find({"order_id": order_id, "status": {"$in": ACTIVE}},
+                                          {"_id": 0, "id": 1, "number": 1, "items": 1}):
         if rt["id"] == exclude_id:
             continue
         for it in rt.get("items") or []:
             prod_ret[it.get("product_id")] = prod_ret.get(it.get("product_id"), 0) + float(it.get("quantity_returned") or 0)
             for rid, q in _roll_claims(it, shipped_len).items():
                 roll_ret[rid] = roll_ret.get(rid, 0) + q
+                roll_dok.setdefault(rid, []).append({"number": rt.get("number") or "", "quantity": round(q, 2)})
     for r in rows:
         p = prods.get(r["product_id"]) or {}
         r.update({"roll_no": rnos.get(r["roll_id"], ""), "product_name": p.get("name", ""), "sku": p.get("sku", ""),
-                  "color": p.get("color", ""), "returned_qty": round(roll_ret.get(r["roll_id"], 0), 2)})
+                  "color": p.get("color", ""), "returned_qty": round(roll_ret.get(r["roll_id"], 0), 2),
+                  "returns": roll_dok.get(r["roll_id"], [])})
         r["remaining"] = round(max(r["shipped_qty"] - r["returned_qty"], 0), 2)
     by_product: Dict[str, Dict[str, Any]] = {}
     for r in rows:
@@ -72,9 +118,20 @@ async def returnable(order_id: str, exclude_id: str = "") -> Dict[str, Any]:
                                                     "shipped_qty": 0.0, "roll_count": 0})
         b["shipped_qty"] = round(b["shipped_qty"] + r["shipped_qty"], 2)
         b["roll_count"] += 1
+    for s, qty in await _kirim_tanpa_roll(ships):
+        p = prods.get(s["product_id"]) or {}
+        b = by_product.setdefault(s["product_id"], {
+            "product_id": s["product_id"], "product_name": p.get("name", ""), "sku": p.get("sku", ""),
+            "color": p.get("color", ""), "unit": p.get("base_unit") or s.get("unit"), "shipped_qty": 0.0, "roll_count": 0})
+        b["shipped_qty"] = round(b["shipped_qty"] + qty, 2)
+    bernomor: Dict[str, float] = {}
+    for r in rows:
+        if r["roll_no"]:
+            bernomor[r["product_id"]] = bernomor.get(r["product_id"], 0.0) + r["remaining"]
     for b in by_product.values():
         b["returned_qty"] = round(prod_ret.get(b["product_id"], 0), 2)
         b["remaining"] = round(max(b["shipped_qty"] - b["returned_qty"], 0), 2)
+        b["unnumbered"] = round(max(b["remaining"] - bernomor.get(b["product_id"], 0.0), 0), 2)
     return {"order_id": order_id, "rolls": rows, "products": list(by_product.values()),
             "note": "Hanya barang yang sudah keluar lewat Surat Jalan yang bisa diretur."}
 

@@ -57,7 +57,7 @@ WH_B = os.environ.get("POC_WH_B") or __import__("pymongo").MongoClient(os.enviro
 # (`sup_<hex>`), jadi id yang di-hardcode akan basi pada setiap seed ulang — POC harus
 # tetap jalan di kontainer baru tanpa disentuh.
 SUP_B_NAME = os.environ.get("POC_SUP_B", "PT Kain Jadi Nusantara")  # supplier luar Entitas B
-CUST_A_NAME = "Butik Bali Indah"    # pelanggan Entitas A (tidak terblokir kredit)
+CUST_A_NAME = os.environ.get("POC_CUST_A", "Butik Bali Indah")    # pelanggan Entitas A (tidak terblokir kredit)
 
 MARK = "FASEE9POC"
 TPL_ID = "tpl_e9_rantai"
@@ -323,6 +323,31 @@ async def make_product(db):
         "restock_source": {"mode": "supplier", "note": MARK, "updated_at": now_iso()}}}, upsert=True)
 
 
+def tutup_spk(sesi, task_id):
+    """Keputusan penerimaan lewat SPK inspeksi (pintu lama `qc-decision` sudah ditutup): tugaskan → mulai → isi tiap baris →
+    terima. → jawaban langkah terakhir (atau langkah yang gagal)."""
+    import pymongo
+    d = pymongo.MongoClient(MONGO_URL)[DB_NAME]
+    spk = d.inspections.find_one({"task_id": task_id}, {"_id": 0})
+    md = bool(spk.get("md_only"))
+    petugas = d.users.find_one({"email": f"{'mdquality' if md else 'qc'}@kainnusantara.id"})
+    url = f"{API}/inspections/{spk['id']}"
+    langkah = []
+    if spk["status"] == "draft":
+        langkah.append((f"{url}/assign", {"assigned_to": petugas["id"], **({} if md else {"bagian": "QC"})}))
+    if not md:
+        langkah.append((f"{url}/start", {}))
+    langkah += [(f"{url}/lines/{ln['id']}/inspect", {"part": "md_quality" if md else "qc", "defects": [], "grade": "A",
+                                                     "color_result": "sesuai", "handfeel_result": "sesuai", "remark": MARK})
+                for ln in spk["lines"]]
+    langkah.append((f"{url}/finish", {"decision": "terima", "remark": f"{MARK} lolos"}))
+    for u, badan in langkah:
+        r = sesi.post(u, json=badan, timeout=90)
+        if r.status_code != 200:
+            return r
+    return r
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 #  LANGKAH 1 — Entitas B beli dari supplier (jejak asal barang lahir di sini)
 # ═══════════════════════════════════════════════════════════════════════════
@@ -371,7 +396,7 @@ def step1_supplier_receipt(adm_b, wh_b):
         return x if isinstance(x, list) else (x.get("items") or x.get("rolls") or [])
     qrolls = _rolls()
     for rr in qrolls:
-        ri = wh_b.post(f"{API}/inbound/rolls/{rr['id']}/inspect", json={"defects": [], "note": f"{MARK} 4-point",
+        ri = wh_b.post(f"{API}/inbound/rolls/{rr['id']}/inspect", json={"defects": [], "grade": "A", "note": f"{MARK} 4-point",
                                                                         "supplier_lot": SUP_LOT}, timeout=60)
         if ri.status_code != 200:
             bad(f"Inspeksi roll {rr.get('roll_no')} gagal ({ri.status_code} {ri.text[:200]})")
@@ -382,9 +407,7 @@ def step1_supplier_receipt(adm_b, wh_b):
     # Barang masuk KARANTINA dulu (kebijakan QC bawaan) — barang yang belum lolos
     # inspeksi memang tidak boleh dijanjikan ke PT lain. Jadi QC diputuskan di sini,
     # sama seperti yang dilakukan gudang sungguhan.
-    rq = wh_b.post(f"{API}/inbound/tasks/{task['id']}/qc-decision", json={
-        "accept_qty": PO_QTY, "reject_qty": 0, "accept_grade": "A",
-        "reason": f"{MARK} lolos QC"}, timeout=90)
+    rq = tutup_spk(wh_b, task["id"])
     if rq.status_code != 200:
         bad(f"Keputusan QC penerimaan gagal ({rq.status_code} {rq.text[:200]})")
         return False
@@ -396,7 +419,7 @@ def step1_supplier_receipt(adm_b, wh_b):
 # ═══════════════════════════════════════════════════════════════════════════
 #  LANGKAH 2 — Customer A pesan di Entitas A; stok A kosong
 # ═══════════════════════════════════════════════════════════════════════════
-def step2_customer_order(adm_a):
+def step2_customer_order(adm_a, sales_a):
     head("LANGKAH 2 — Customer A pesan di Entitas A, stoknya KOSONG → menunggu stok")
     r = adm_a.post(f"{API}/sales-orders", json={
         "customer_id": ST["cust_a"], "shipping_address_id": ST["cust_addr"],
@@ -404,7 +427,8 @@ def step2_customer_order(adm_a):
                    "price": PRICE_CUST}],
         # Backorder DIIZINKAN: inilah pintu masuk keputusan "beli internal atau tidak".
         "allow_backorder": True,
-        "sales_name": "Ayu Permatasari",
+        # Pesanan milik sales@: rantai returnya hanya terbuka bagi sales pemilik pesanannya (E9.6c).
+        "sales_team": [{"sales_id": sales_a.get(f"{API}/auth/me", timeout=30).json()["id"], "role": "pic", "split_pct": 100}],
         "notes": f"{MARK} pesanan Customer A"}, timeout=60)
     if r.status_code != 200:
         bad(f"Pesanan pelanggan gagal dibuat ({r.status_code} {r.text[:300]})")
@@ -644,9 +668,13 @@ def step4_customer_return(adm_a, mgr_a):
     ST["sret"] = sret
     ok(f"Retur pelanggan {sret['number']} terbit ({RET_QTY:g} yard · {sret['status']})")
 
-    for path, body in (("approve", {"notes": f"{MARK} setuju"}),
-                       ("inspect/start", {"notes": f"{MARK} mulai inspeksi"})):
-        rr = mgr_a.post(f"{API}/sales-returns/{sret['id']}/{path}", json=body, timeout=60)
+    # Barang dicatat berangkat lalu tiba sebelum diperiksa (QC tidak bisa dimulai untuk barang yang belum sampai).
+    for sesi, cara, path, body in (
+            (mgr_a, "post", "approve", {"notes": f"{MARK} setuju"}),
+            (adm_a, "put", "return-shipment", {"method": "customer_dropoff", "shipped": True, "note": MARK}),
+            (adm_a, "post", "milestone", {"milestone": "goods_arrived", "note": MARK}),
+            (mgr_a, "post", "inspect/start", {"notes": f"{MARK} mulai inspeksi"})):
+        rr = getattr(sesi, cara)(f"{API}/sales-returns/{sret['id']}/{path}", json=body, timeout=60)
         if rr.status_code != 200:
             bad(f"{path} retur gagal ({rr.status_code} {rr.text[:250]})")
             return False
@@ -990,7 +1018,7 @@ async def run():
     # dibersihkan, setiap jalan-ulang menumpuk residu permanen — persis yang dijaga
     # gate INV-GATE-01.
     ST["audit_before"] = {d["id"] async for d in db.audit_logs.find({}, {"_id": 0, "id": 1})}
-    ST["notif_before"] = await db.notifications.count_documents({})
+    ST["notif_before"] = {n["_id"] async for n in db.notifications.find({}, {"_id": 1})}
     # POC-RESIDU-04 — langkah "retur diselesaikan dengan KREDIT TOKO" menulis satu
     # baris `store_credit_ledger`. Itu SALDO UANG pelanggan: kalau tertinggal, saldo
     # kredit pelanggan demo naik tiap kali POC/gate dijalankan, dan POC lain yang
@@ -1017,7 +1045,7 @@ async def run():
             return
         if not step1_supplier_receipt(adm_b, wh_b):
             return
-        if not step2_customer_order(adm_a):
+        if not step2_customer_order(adm_a, sales_a):
             return
         if not step3_internal_purchase(adm_all, adm_a, wh_b):
             return
@@ -1056,11 +1084,13 @@ async def run():
         if new_audit:
             await db.audit_logs.delete_many({"id": {"$in": list(new_audit)}})
         left_audit = await db.audit_logs.count_documents({"id": {"$in": list(new_audit)}})
-        notif_after = await db.notifications.count_documents({})
-        d_notif = notif_after - int(ST.get("notif_before") or 0)
+        # Pemberitahuan antar-PT merujuk nomor dokumen, bukan id yang disapu `wipe` → dibandingkan himpunannya, seperti audit.
+        baru = [n["_id"] async for n in db.notifications.find({}, {"_id": 1}) if n["_id"] not in ST["notif_before"]]
+        if baru:
+            await db.notifications.delete_many({"_id": {"$in": baru}})
+        d_notif = await db.notifications.count_documents({"_id": {"$in": baru}})
         if left_audit == 0 and d_notif == 0:
-            ok(f"Nol residu jejak (dihapus {len(new_audit)} baris audit & sesi POC · "
-               f"notifikasi kembali seperti semula)")
+            ok(f"Nol residu jejak (dihapus {len(new_audit)} baris audit & sesi POC, {len(baru)} notifikasi)")
         else:
             bad(f"POC meninggalkan jejak: audit tersisa {left_audit} · notifikasi +{d_notif}")
         for s in (adm_all, adm_a, adm_b, mgr_a, sales_a, wh_user):

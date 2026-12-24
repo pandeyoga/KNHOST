@@ -19,6 +19,9 @@
  * peran (tersamar untuk sales), nama, ATAU kode lama yang sama persis (produk yang kodenya sudah diganti) → baris itu
  * diberi tanda "ditemukan lewat kode lama". Kecocokan kategori tetap dari daftar yang sudah dimuat. Selama jawaban server
  * belum datang (atau gagal), daftar disaring di sini seperti dulu.
+ *
+ * G6-B — `params` = saringan tambahan ke server (mis. `{ orderable_only: true }` untuk barang yang boleh dipesan) dan
+ * `kecuali` = id yang tidak ditawarkan (sudah ada di pesanan).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -35,6 +38,7 @@ export const STAGE_LABELS = { yarn: "Benang", grey: "Grey", finished: "Finished"
 export default function ProductSelect({
   value = "", valueName = "", onSelect, stage = "",
   label = "Pilih produk…", triggerTestId = "product-select-trigger", disabled = false, supplierId = "",
+  params, kecuali,
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -46,14 +50,14 @@ export default function ProductSelect({
         <ChevronDown size={14} className="text-[#9A9BA3]" />
       </button>
       {open && createPortal(
-        <ProductPickerModal stage={stage} selectedId={value} supplierId={supplierId}
+        <ProductPickerModal stage={stage} selectedId={value} supplierId={supplierId} params={params} kecuali={kecuali}
           onClose={() => setOpen(false)} onPick={(p) => { onSelect?.(p); setOpen(false); }} />,
         document.body)}
     </>
   );
 }
 
-function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "" }) {
+function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "", params, kecuali }) {
   // Esc menutup PEMILIH ini saja (lapisan teratas) — pop-up induknya tetap terbuka
   // dan isian yang sudah diketik tidak hilang. INV-UI-10.
   useEscapeClose(true, onClose);
@@ -62,38 +66,39 @@ function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [hits, setHits] = useState(null);   // { q, rows } — jawaban server untuk teks cari `q`
+  const tambahan = JSON.stringify(params || {});   // teks: pemanggil boleh mengirim objek baru tiap gambar ulang
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const res = await axios.get(`${API}/products`);
+      const res = await axios.get(`${API}/products`, ...(tambahan === "{}" ? [] : [{ params: JSON.parse(tambahan) }]));
       setRows(Array.isArray(res.data) ? res.data : []);
     } catch (e) { setError(e.response?.data?.detail || "Gagal memuat produk."); }
     finally { setLoading(false); }
-  }, []);
+  }, [tambahan]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const s = q.trim();
     if (!s) { setHits(null); return undefined; }
     let live = true;
     const t = setTimeout(() => {
-      axios.get(`${API}/products`, { params: { q: s } })
+      axios.get(`${API}/products`, { params: { ...JSON.parse(tambahan), q: s } })
         .then((res) => { if (live) setHits({ q: s, rows: Array.isArray(res.data) ? res.data : [] }); })
         .catch(() => { if (live) setHits(null); });   // gagal → saringan lokal tetap jalan
     }, 250);
     return () => { live = false; clearTimeout(t); };
-  }, [q]);
+  }, [q, tambahan]);
 
   const filtered = useMemo(() => {
     const s = q.trim();
     const low = s.toLowerCase();
-    const tahap = (p) => !stage || (p.stage || "finished") === stage;
+    const tahap = (p) => (!stage || (p.stage || "finished") === stage) && !(kecuali || []).includes(p.id);
     if (!s) return rows.filter(tahap);
     if (!hits || hits.q !== s) return rows.filter((p) => tahap(p) && `${p.sku}${p.name}${p.category}`.toLowerCase().includes(low));
     const ada = new Set(hits.rows.map((p) => p.id));
     const perKategori = rows.filter((p) => !ada.has(p.id) && String(p.category || "").toLowerCase().includes(low));
     return [...hits.rows, ...perKategori].filter(tahap);
-  }, [rows, hits, q, stage]);
+  }, [rows, hits, q, stage, kecuali]);
 
   return (
     <div data-testid="product-select-modal" className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4" {...overlayDismiss(onClose)}>

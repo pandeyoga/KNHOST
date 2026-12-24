@@ -154,6 +154,7 @@ ANTREAN.update({
     ("finance", "retur_ongkir_tagih"): ("harga_jual", "piutang"),
     ("finance", "retur_klaim_periksa"): ("harga_beli", "harga_pokok"),
     ("warehouse_admin", "retur_qc2_menunggu_kiriman"): None, ("warehouse_admin", "retur_qc2_kembalikan"): None,
+    ("sales_admin", "retur_belum_kembali"): None, ("me", "retur_belum_kembali"): None,   # G6-C — jumlah barang
 })
 #: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
@@ -193,6 +194,7 @@ SUMBER: Dict[str, List[Alternatif]] = {
         (("customer", "view"),),         # /customers/{id}/360 riwayat pesanan & harga khusus
         (("sales_force", "view"),),      # /sales/leaderboard
         (("manager_home", "view"),),     # /home/manager · /home/admin (KPI penjualan)
+        (("finance_amendment", "propose"),),   # G6-B — /amendments (nilai permintaan perubahan pesanan)
     ],
     # Izin biaya lama yang mendapat syarat tambahan "harga pokok" (M41 b) + layar yang sudah memakai `costing.view`.
     "harga_pokok": [(("costing", "view"),), (("od_pricing", "view_cost"),), (("ai", "view_margin"),),
@@ -225,7 +227,7 @@ PRASYARAT: Dict[Pasangan, str] = {
     # bernilai — izin tulis/setujui harga jual berlaku bersama izin lihat harga jual.
     # Tinjauan akhir G3 (I-4): `order.override` BUKAN prasyarat — override juga mengubah alamat, tanggal, termin, catatan,
     # qty, dan baris (pekerjaan inti Admin Sales); syarat lihat harga jual ditegakkan HANYA saat harga/diskon baris
-    # berubah (`so_override_service.apply` → `nominal.wajib_lihat`).
+    # berubah (G6-B: `permintaan_perubahan_service` → `nominal.wajib_lihat`).
     ("order", "approve"): "harga_jual", ("order", "approve_price_edit"): "harga_jual",
     ("price_approval", "create"): "harga_jual", ("price_approval", "update"): "harga_jual",
     ("price_approval", "approve"): "harga_jual", ("price_approval", "reject"): "harga_jual",
@@ -342,6 +344,10 @@ KUNCI_PENJUALAN_SAYA = KUNCI_PENJUALAN | frozenset({"exposure", "total"})
 #: Gelombang besar G5-A (`services/dasbor_penjualan.py`) — kunci uang di kartu, tren, rincian, dan daftar dokumen.
 KUNCI_DASBOR_PENJUALAN = frozenset({"nilai", "banding", "selisih", "pct", "porsi_pct", "pesanan", "terkirim", "rata_rata",
                                     "jumlah_nilai", "sample_terkirim"})
+#: G6-B — permintaan perubahan pesanan: selisih, nota otomatis (namanya memuat "note", dikecualikan pola), sisa bayar.
+#: Harga lama → baru di `changes[]` berkunci `from`/`to` disamarkan `permintaan_perubahan_service._saring_harga`.
+KUNCI_PERUBAHAN_PESANAN = KUNCI_PENJUALAN | frozenset({"delta", "note_amount", "note_net", "note_ppn", "due_before",
+                                                       "due_after", "overpaid_after", "gross_amount", "net_amount"})
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
@@ -367,7 +373,20 @@ KUNCI_HPP_GLOBAL = frozenset({
     "landed_cost_refs", "cogs_amount", "cogs", "wac", "margin", "margin_pct",
     "cogs_base", "cogs_landed",   # Tanya KN F0.4 — pecahan HPP di /finance/profitability
     "cogs_returned",              # PK-41 — HPP barang retur yang dikurangkan di /finance/profitability
+    # G6-C — nilai barang retur: pembagian HPP penyelesaian, turun grade, koreksi panjang, hapus-buku roll, klaim pemasok
+    "cogs_stock", "cogs_transit", "impairment_amount", "grade_impairment_amount", "grade_impairment_total", "adjust_amount",
+    "book_unit_before", "book_unit_after", "book_unit_cost", "writeoff_amount", "writeoff_total",
+    "wac_base", "wac_landed",
 })
+#: G6-C — nama umum yang berarti harga modal hanya di dalam objek ini: {kunci induk: kunci anak}.
+KUNCI_HPP_DI_DALAM: Dict[str, frozenset] = {
+    "pieces": frozenset({"value"}),                          # potongan roll cacat = jumlah × harga modal
+    "_writeoff_reversal_summary": frozenset({"amount"}),
+}
+#: G6-C — jalur tempat nama di atas berarti lain (bukan harga modal): {regex awal jalur: kunci yang tidak disentuh}.
+HPP_ARTI_LAIN: Dict[str, frozenset] = {
+    r"^/api/payment-variances(/|$)": frozenset({"writeoff_amount"}),   # sisa piutang pelanggan yang dihapus
+}
 #: G1-E (O3-4) — nama lain harga modal di respons barang & harga. Bersama `KUNCI_HPP_GLOBAL` DIBUANG dari SEMUA respons
 #: `/api` untuk pembaca tanpa kelompok "harga pokok" (`nominal.buang_hpp`, dipasang di `redaksi_respons`): layar baru
 #: tertutup sejak lahir, tidak bergantung pada rute yang ingat memanggil `strip_cost_fields`.
@@ -495,6 +514,7 @@ KUNCI_BUTIR_REKON_WIP = KUNCI_REKON_WIP | frozenset({"value"})
 #: lain tersebut (kelompoknya sendiri), terlepas dari kelompok jenis induk (daftar periksa tutup buku).
 JENIS: Dict[str, Dict[str, Any]] = {
     "dokumen_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
+    "perubahan_pesanan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PERUBAHAN_PESANAN, "pola": True, "teks": True},  # G6-B
     "dasbor": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True, "di": ("orders",)},
     "pelacak": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True, "di": ("rows",)},
     "kartu_pelanggan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True,
@@ -572,6 +592,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
 JALUR: List[Tuple[str, str]] = [
+    (r"^/api/sales-orders/[^/]+/(changes|change-preview|change-context)$", "perubahan_pesanan"),   # G6-B
+    (r"^/api/amendments(/|$)", "perubahan_pesanan"),
     (r"^/api/sales-orders(/|$)", "dokumen_penjualan"),
     (r"^/api/sample-orders/desk$", "meja:sample"),
     (r"^/api/sample-orders(/|$)", "dokumen_penjualan"),

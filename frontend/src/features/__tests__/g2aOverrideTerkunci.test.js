@@ -1,6 +1,6 @@
-// G2-A T3 (keputusan pemilik M4 "tidak bisa") — Koreksi Pesanan: bila server menyebut harga/jumlah/termin terkunci
-// (`override-context.value_locked_reason`: instruksi bayar berlaku atau laporan bayar menunggu), dialog menampilkan
-// alasannya; isian lain (alamat, tanggal, catatan) tetap tampil.
+// G2-A T3 (keputusan pemilik M4 "tidak bisa") — Ubah pesanan: bila server menyebut harga/jumlah/termin terkunci
+// (`change-context.value_locked_reason`: instruksi bayar berlaku atau laporan bayar menunggu), jendelanya menampilkan
+// alasannya; isian lain (alamat, tanggal, catatan) tetap tampil. (G6-B: jendela lama diganti satu pintu permintaan perubahan.)
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -22,10 +22,10 @@ jest.mock("../../components/KNSelect", () => {
   return { __esModule: true, default: Sel, KNSelect: Sel };
 });
 jest.mock("../../components/KNDatePicker", () => () => null);
-jest.mock("../orders/OverrideLinesEditor", () => ({ OverrideLinesEditor: () => null }));
+jest.mock("../../components/ProductSelect", () => ({ __esModule: true, default: () => null }));
 
 // eslint-disable-next-line import/first
-import SalesOrderOverrideDialog from "../orders/SalesOrderOverrideDialog";
+import PermintaanPerubahan from "../orders/perubahan/PermintaanPerubahan";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
@@ -47,66 +47,61 @@ afterEach(async () => {
 });
 
 const ORDER = { id: "so_1", number: "SO-1", customer_name: "Toko", payment_term_code: "CBD", items: [] };
+const BOLEH = { mode: "semua", blocked: null, pending: null, reasons: [], variants: {}, paid: 0, customer: { id: "c1", name: "Toko", addresses: [] },
+  can: { terms: true, loosen_term: true, price: true, line_discount: false, order_discount: false } };
 const ALASAN = "Instruksi bayar pesanan SO-1 sudah dikirim ke pelanggan (kode KN-7F3K2 Rp 1.000.000). Harga, jumlah, "
   + "dan termin tidak bisa diubah selama instruksi itu belum dibayar.";
 
 function stubApi(ctx) {
+  mockPost.mockResolvedValue({ data: { lines: [], changes: [], changes_value: false, requires_approval: false } });
   mockGet.mockImplementation((url) => {
-    if (url.endsWith("/override-context")) return Promise.resolve({ data: ctx });
+    if (url.endsWith("/change-context")) return Promise.resolve({ data: ctx });
     if (url.endsWith("/payment-terms")) return Promise.resolve({ data: [] });
     return Promise.resolve({ data: {} });
   });
 }
 
-describe("G2-A — Koreksi Pesanan saat instruksi bayar berlaku", () => {
+describe("G2-A — Ubah pesanan saat instruksi bayar berlaku", () => {
   test("alasan terkunci tampil, isian alamat tetap ada", async () => {
-    stubApi({ locked_reason: "", value_locked_reason: ALASAN, addresses: [], can_loosen_term: true,
-      current_term: { code: "CBD", dp_percent: 100, net_days: 0 } });
-    await mount(<SalesOrderOverrideDialog order={ORDER} onClose={() => {}} onDone={() => {}} />);
-    expect(q("so-override-value-locked").textContent).toBe(ALASAN);
-    expect(q("override-address")).not.toBeNull();
-    expect(q("override-notes")).not.toBeNull();
+    stubApi({ ...BOLEH, value_locked_reason: ALASAN, current_term: { code: "CBD", dp_percent: 100, net_days: 0 } });
+    await mount(<PermintaanPerubahan order={ORDER} onClose={() => {}} onDone={() => {}} />);
+    expect(q("ubah-nilai-terkunci").textContent).toBe(ALASAN);
+    expect(q("ubah-alamat")).not.toBeNull();
+    expect(q("ubah-catatan-pesanan")).not.toBeNull();
   });
 
   test("tanpa alasan dari server: tidak ada catatan terkunci", async () => {
-    stubApi({ locked_reason: "", value_locked_reason: "", addresses: [], can_loosen_term: true,
-      current_term: { code: "CBD", dp_percent: 100, net_days: 0 } });
-    await mount(<SalesOrderOverrideDialog order={ORDER} onClose={() => {}} onDone={() => {}} />);
-    expect(q("so-override-value-locked")).toBeNull();
+    stubApi({ ...BOLEH, value_locked_reason: "", current_term: { code: "CBD", dp_percent: 100, net_days: 0 } });
+    await mount(<PermintaanPerubahan order={ORDER} onClose={() => {}} onDone={() => {}} />);
+    expect(q("ubah-nilai-terkunci")).toBeNull();
   });
 });
 
 describe("G2-A — alamat kirim di Ubah Pesanan", () => {
-  const CTX = { locked_reason: "", value_locked_reason: "", can_loosen_term: true, current_term: { code: "CBD", dp_percent: 100, net_days: 0 } };
+  const CTX = { ...BOLEH, value_locked_reason: "", current_term: { code: "CBD", dp_percent: 100, net_days: 0 } };
   const LENGKAP = { id: "a1", label: "Gudang", recipient_name: "Dedi", phone: "081222333444", address: "Jl. Industri No. 9", city: "Kota Bandung" };
-  const tulis = async (id, v) => {
-    const el = q(id);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor((el.tagName === "TEXTAREA" ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(el, v);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  const simpan = async () => { await act(async () => { q("so-override-submit").click(); }); await flush(); };
+  const hitung = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 520)); }); await flush(); };   // pratinjau 450 ms
 
   test("alamat yang baru dilengkapi ikut dikirim walau pilihannya sama; alamat pesanan yang sudah lengkap tidak dikirim ulang", async () => {
     stubApi({ ...CTX, addresses: [LENGKAP], customer: { id: "c1", name: "Toko", addresses: [LENGKAP] } });
     const pesanan = { ...ORDER, fulfillment_method: "kirim", shipping_address_id: "a1", shipping_address: { ...LENGKAP, address: "" } };
-    await mount(<SalesOrderOverrideDialog order={pesanan} onClose={() => {}} onDone={() => {}} />);
-    await tulis("override-reason", "alamat sudah dilengkapi");
-    await simpan();
+    await mount(<PermintaanPerubahan order={pesanan} onClose={() => {}} onDone={() => {}} />);
+    await hitung();
+    expect(mockPost.mock.calls[0][0]).toBe("/api/sales-orders/so_1/change-preview");
     expect(mockPost.mock.calls[0][1].header).toEqual({ shipping_address_id: "a1" });
 
-    document.body.innerHTML = ""; mockPost.mockClear();
-    await mount(<SalesOrderOverrideDialog order={{ ...pesanan, shipping_address: LENGKAP }} onClose={() => {}} onDone={() => {}} />);
-    await tulis("override-reason", "koreksi catatan saja");
-    await simpan();
-    expect(mockPost.mock.calls[0]?.[1]?.header || {}).toEqual({});
+    for (const r of roots) await act(async () => { r.unmount(); });
+    roots = []; document.body.innerHTML = ""; mockPost.mockClear();
+    await mount(<PermintaanPerubahan order={{ ...pesanan, shipping_address: LENGKAP }} onClose={() => {}} onDone={() => {}} />);
+    await hitung();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(q("ubah-belum-ada")).not.toBeNull();
   });
 
   test("ambil sendiri: isian alamat tidak tampil", async () => {
     stubApi({ ...CTX, addresses: [], customer: { id: "c1", name: "Toko", addresses: [] } });
-    await mount(<SalesOrderOverrideDialog order={{ ...ORDER, fulfillment_method: "ambil", shipping_address: {} }} onClose={() => {}} onDone={() => {}} />);
-    expect(q("override-address")).toBeNull();
-    expect(q("override-notes")).not.toBeNull();
+    await mount(<PermintaanPerubahan order={{ ...ORDER, fulfillment_method: "ambil", shipping_address: {} }} onClose={() => {}} onDone={() => {}} />);
+    expect(q("ubah-alamat")).toBeNull();
+    expect(q("ubah-catatan-pesanan")).not.toBeNull();
   });
 });

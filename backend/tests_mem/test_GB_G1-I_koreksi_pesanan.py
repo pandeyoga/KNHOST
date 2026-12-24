@@ -19,6 +19,7 @@ import pytest
 
 from pembantu_bsk import produk, roll, uid
 from pembantu_plg import pelanggan
+from pembantu_ubah import nilai_langsung
 
 pytestmark = pytest.mark.anyio
 KSC = "ent_ksc"
@@ -52,7 +53,8 @@ async def _pesanan(klien, db, h, pid: str, qty: float) -> Dict[str, Any]:
 
 
 async def _koreksi(klien, h, oid: str, **isi: Any):
-    return await klien.post(f"/api/sales-orders/{oid}/override", headers=h, json={"note": "uji koreksi pesanan", **isi})
+    async with nilai_langsung():   # G6-B — stoknya yang diuji, bukan persetujuan perubahannya
+        return await klien.post(f"/api/sales-orders/{oid}/override", headers=h, json={"note": "uji koreksi pesanan", **isi})
 
 
 async def test_G1I_P2_1_U1_turun_jumlah_dan_barang_nol(klien, db, kepala_admin):

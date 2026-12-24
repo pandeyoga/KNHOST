@@ -34,12 +34,16 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry, rupiah
 from db import db
-from services import config_service, pintu_status
+from services import config_service
+from services import pintu_status
 from services.config_resolver import resolve
 from services.tax_config_service import potret_dokumen
 
 AMD_COLL = "doc_amendments"
 REASON_COLL = "amendment_reasons"
+#: G6-B — dokumen dari satu pintu "Permintaan perubahan" (`permintaan_perubahan_service`): barang, warna, jumlah, alamat,
+#: tanggal, cara kirim, harga. Diterapkan oleh mesin ubah pesanan, bukan `_apply_re_derive`.
+JENIS_PERUBAHAN = "perubahan_pesanan"
 
 # Field baris dokumen yang boleh dikoreksi lewat amandemen.
 EDITABLE_FIELDS = {"quantity", "price", "discount_percent"}
@@ -65,6 +69,9 @@ DEFAULT_REASONS: List[Dict[str, Any]] = [
      "affects_master": False},
     {"code": "discount_grant", "label": "Pemberian diskon tambahan",
      "help": "Diskon di luar skema standar, mis. kompensasi keterlambatan.",
+     "affects_master": False},
+    {"code": "permintaan_toko", "label": "Permintaan toko",   # G6-B
+     "help": "Toko mengubah barang, warna, alamat, tanggal, atau cara kirim sebelum barangnya disiapkan.",
      "affects_master": False},
     {"code": "master_price_update", "label": "Harga master berubah",
      "help": "Harga acuan produk diperbarui dan dokumen terbuka ikut disesuaikan.",
@@ -279,6 +286,7 @@ async def policy_snapshot(entity_id: str = "") -> Dict[str, Any]:
         "dual_control": await _dual_control_aktif(entity_id),
         "require_note_above": float(await _cfg("amendment.require_note_above", entity_id)),
         "issued_doc_policy": str(await _cfg("amendment.issued_doc_policy", entity_id)),
+        "perubahan_nilai_wajib_setuju": bool(await _cfg("amendment.perubahan_nilai_wajib_setuju", entity_id)),   # G6-B
         "captured_at": now_iso(),
     }
 
@@ -414,6 +422,9 @@ def evaluate_policy(delta: float, base_amount: float, policy: Dict[str, Any],
         method = "re_derive"
 
     reasons: List[str] = []
+    if method == "re_derive" and policy.get("perubahan_nilai_wajib_setuju"):   # G6-B, keputusan pemilik 6
+        requires_approval = True
+        reasons.append("Perubahan yang mengubah nilai pesanan menunggu persetujuan.")
     if over_amount:
         reasons.append(
             f"Dampak {rupiah(abs_delta)} mencapai ambang Rp "
@@ -666,10 +677,15 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
 async def propose(doc_type: str, doc_id: str, reason_code: str,
                   changes: List[Dict[str, Any]], actor: Dict[str, Any],
                   note: str = "", attachments: Optional[List[Dict[str, Any]]] = None,
-                  order_discount_percent: Optional[float] = None) -> Dict[str, Any]:
+                  order_discount_percent: Optional[float] = None, wajib_setuju: bool = False) -> Dict[str, Any]:
+    """`wajib_setuju` (G6-B) — dari satu pintu "Permintaan perubahan": nota pun menunggu persetujuan bila pengaturannya
+    menyala, bukan hanya di atas ambang."""
     reason = await _reason_or_fail(reason_code, doc_type)
     pv = await preview(doc_type, doc_id, changes, reason_code, order_discount_percent)
     policy = pv["policy"]
+    if wajib_setuju and policy["perubahan_nilai_wajib_setuju"] and not pv["requires_approval"]:
+        pv.update({"requires_approval": True, "required_role": policy["approver_role"],
+                   "explain": ["Perubahan yang mengubah nilai pesanan menunggu persetujuan."]})
     abs_delta = abs(pv["impact"]["delta"])
 
     if policy["require_note_above"] > 0 and abs_delta >= policy["require_note_above"] \
@@ -746,24 +762,6 @@ async def _amd_doc(pv: Dict[str, Any], reason_code: str, reason_label: str, affe
 
 
 PRICE_EDIT_PERMISSION = "order.approve_price_edit"
-PRICE_EDIT_ROLES = ("manager", "admin", "finance")
-
-
-async def propose_price_edit(doc_id: str, changes: List[Dict[str, Any]], actor: Dict[str, Any],
-                             note: str = "") -> Dict[str, Any]:
-    """2026-10 — harga/diskon hasil override Admin SELALU menunggu pemegang izin
-    `order.approve_price_edit` (bawaan: manager · admin · finance), tanpa ambang."""
-    pv = await preview("sales_order", doc_id, changes, "admin_override_price")
-    pv.update({"requires_approval": True, "required_role": ""})
-    amd = await _amd_doc(pv, "admin_override_price", "Override harga/diskon oleh Admin", False, actor, note)
-    amd["approval_permission"] = PRICE_EDIT_PERMISSION
-    await db[AMD_COLL].insert_one(dict(amd))
-    from services import doc_refs_service as _refs
-    await _refs.safe_link(("doc_amendment", amd["id"]), ("sales_order", doc_id), "amends",
-                          note=amd["reason_label"])
-    for role in PRICE_EDIT_ROLES:
-        await _notify_approvers({**amd, "required_role": role})
-    return safe_doc(await db[AMD_COLL].find_one({"id": amd["id"]}, {"_id": 0}))
 
 
 async def record_event(order: Dict[str, Any], reason_code: str, reason_label: str,
@@ -845,14 +843,18 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
 
     now = now_iso()
     if action == "reject":
-        res = await db[AMD_COLL].update_one({"id": amd_id, "status": "pending_approval"}, {"$set": {
+        res = await pintu_status.tulis(AMD_COLL, {"id": amd_id, "status": "pending_approval"}, {"$set": {
             "status": "rejected", "decided_by": actor.get("name", ""),
             "decided_by_id": actor.get("id", ""), "decided_at": now,
-            "decision_note": note, "updated_at": now, "kontrol_dua_orang": kontrol}})
+            "decision_note": note, "updated_at": now, "kontrol_dua_orang": kontrol}}, aktor=actor)
         if not res.modified_count:
             raise AmendmentError(f"Amandemen {amd['number']} sudah diputus pihak lain.")
         await _close_approval_notice(amd_id, "ditolak", actor)
-        return safe_doc(await db[AMD_COLL].find_one({"id": amd_id}, {"_id": 0}))
+        ditolak = safe_doc(await db[AMD_COLL].find_one({"id": amd_id}, {"_id": 0}))
+        if ditolak.get("jenis") == JENIS_PERUBAHAN:
+            from services import permintaan_perubahan_service as pps
+            await pps.kabari_ditolak(ditolak, actor)
+        return ditolak
 
     if action != "approve":
         raise AmendmentError("Aksi harus 'approve' atau 'reject'.")
@@ -866,27 +868,31 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
         await periksa_periode_dokumen_409(amd.get("entity_id") or "", None, jenis="nota kredit")
     if amd.get("method") in _NOTE_METHODS:
         await _assert_note_still_valid(amd)
+    elif amd.get("jenis") != JENIS_PERUBAHAN and amd.get("doc_type") == "sales_order":
+        _assert_isi_masih_sama(amd, await _load_order(amd["doc_id"]))
     if amd.get("method") == "credit_note":   # PK-32 (FX-12) — batas total nota kredit, sebelum putusan ditulis (409)
         from services import credit_note_service as cns
         await cns.assert_cap(await _load_order(amd["doc_id"]), abs(float(amd["impact"]["delta"] or 0)))
 
-    res = await db[AMD_COLL].update_one({"id": amd_id, "status": "pending_approval"}, {"$set": {
+    res = await pintu_status.tulis(AMD_COLL, {"id": amd_id, "status": "pending_approval"}, {"$set": {
         "status": "approved", "decided_by": actor.get("name", ""),
         "decided_by_id": actor.get("id", ""), "decided_at": now,
-        "decision_note": note, "updated_at": now, "kontrol_dua_orang": kontrol}})
+        "decision_note": note, "updated_at": now, "kontrol_dua_orang": kontrol}}, aktor=actor)
     if not res.modified_count:   # KN-E04(c) — klik ganda / dua penyetuju
         raise AmendmentError(f"Amandemen {amd['number']} sudah diputus pihak lain.")
     amd = safe_doc(await db[AMD_COLL].find_one({"id": amd_id}, {"_id": 0}))
     try:
         amd = await _apply(amd, actor, auto=False)
     except Exception as exc:
-        from services.credit_note_service import CreditNoteError
         from services.atomic_claim import sedang_dikunci
+        from services.credit_note_service import CreditNoteError
         # PK-32 — kalah balapan batas nota: usulan kembali menunggu putusan. G1-D — sama bila pesanannya sedang diproses.
-        if isinstance(exc, CreditNoteError) or sedang_dikunci(exc):
-            await db[AMD_COLL].update_one({"id": amd_id, "status": "approved"}, {"$set": {
+        # G6-B — permintaan perubahan yang tidak jadi tersimpan (barang keburu disiapkan, pesanan sudah berubah, nota
+        # gagal) juga: tidak ada yang berlaku.
+        if isinstance(exc, CreditNoteError) or sedang_dikunci(exc) or amd.get("jenis") == JENIS_PERUBAHAN:
+            await pintu_status.tulis(AMD_COLL, {"id": amd_id, "status": "approved"}, {"$set": {
                 "status": "pending_approval", "decided_by": "", "decided_by_id": "", "decided_at": "",
-                "decision_note": "", "updated_at": now_iso()}})
+                "decision_note": "", "updated_at": now_iso()}}, aktor=actor)
         raise
     await _close_approval_notice(amd_id, "disetujui", actor)
     return safe_doc(await db[AMD_COLL].find_one({"id": amd["id"]}, {"_id": 0}))
@@ -919,8 +925,38 @@ async def _assert_note_still_valid(amd: Dict[str, Any]) -> None:
                 "lain sejak usulan ini dibuat. Tolak usulan ini lalu ajukan ulang dari nilai terbaru.")
 
 
+def _assert_isi_masih_sama(amd: Dict[str, Any], order: Dict[str, Any]) -> None:
+    """G6-B — koreksi yang disetujui belakangan: angka yang mau diganti harus masih angka saat diajukan. Perubahan orang lain
+    pada angka yang SAMA tidak ditimpa; angka lain yang berubah di antaranya (mis. barang kurang saat diambil) tidak
+    menghalangi (KN-E04(b), yang ditulis hanya selisihnya)."""
+    by_pid = {it.get("product_id"): it for it in order.get("items") or []}
+    for c in amd.get("changes") or []:
+        f = c.get("field")
+        if f != "order_discount_percent" and f not in EDITABLE_FIELDS:
+            continue
+        kini = float((order if f == "order_discount_percent" else by_pid.get(c.get("product_id")) or {}).get(f) or 0)
+        if abs(kini - float(c.get("from") or 0)) > 0.0001:
+            raise AmendmentError(f"{c.get('label') or 'Angka'} {c.get('product_name') or ''}".strip() + " sudah berubah sejak "
+                                 "permintaan ini diajukan. Tolak permintaan ini, lalu ajukan lagi dari isi yang terbaru.")
+
+
 # ── Penerapan ────────────────────────────────────────────────────────────────
 async def _apply(amd: Dict[str, Any], actor: Dict[str, Any], auto: bool) -> Dict[str, Any]:
+    if amd.get("jenis") == JENIS_PERUBAHAN:   # G6-B — kait kredit, jadwal, dan tahan bayar dijalankan mesin ubah pesanan
+        from services import permintaan_perubahan_service as pps
+        peringatan = ""
+        try:
+            refs = await pps.terapkan(amd, actor)
+        except Exception as exc:  # noqa: BLE001
+            if not await pps.sudah_berlaku(amd):
+                raise
+            import logging
+            logging.getLogger(__name__).error("[G6-B] langkah lanjutan %s gagal sesudah pesanan tersimpan: %s",
+                                              amd.get("number"), exc)
+            peringatan = "Pesanan sudah berubah, tetapi langkah lanjutannya belum lengkap. Minta Admin memeriksa pesanan ini."
+            refs = [{"rel": "applied_to", "doc_type": "sales_order", "doc_id": amd["doc_id"],
+                     "doc_number": amd.get("doc_number", ""), "note": "pesanan diperbarui"}]
+        return await _tandai_berlaku(amd, refs, auto, {"warning": peringatan} if peringatan else {})
     sebelum = await _load_order(amd["doc_id"])   # CR-T3 — nilai tagihan sebelum diterapkan (titik `pesanan_diubah`)
     if amd["method"] == "re_derive":
         refs = await _apply_re_derive(amd, actor)
@@ -941,14 +977,19 @@ async def _apply(amd: Dict[str, Any], actor: Dict[str, Any], auto: bool) -> Dict
     from services import pay_hold_service as _phs
     await _phs.segarkan_sesudah_ubah(amd["doc_id"], actor, why=f"amandemen {amd.get('number', '')}".strip())
 
+    return await _tandai_berlaku(amd, refs, auto)
+
+
+async def _tandai_berlaku(amd: Dict[str, Any], refs: List[Dict[str, Any]], auto: bool,
+                          tambahan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     now = now_iso()
     # `refs` TIDAK ditulis di sini: tautan dua arah (amends, issued) sudah didorong `doc_refs_service` selama penerapan.
     # Dulu `"refs": salinan.refs + refs` dengan `$set` menimpa tautan balik itu (amandemen auto lahir dengan refs kosong
     # → kehilangan `amends`; nota → amandemen satu arah) dan menambah baris tak baku (`issued`→`debit_note`,
     # `applied_to`) — INV-REF-02 / INV-AMD-01. Hasil penerapan tetap di `result_refs`.
-    await db[AMD_COLL].update_one({"id": amd["id"]}, {"$set": {
+    await pintu_status.tulis(AMD_COLL, {"id": amd["id"]}, {"$set": {
         "status": "auto_applied" if auto else "applied",
-        "applied_at": now, "result_refs": refs, "updated_at": now,
+        "applied_at": now, "result_refs": refs, "updated_at": now, **(tambahan or {}),
     }})
     return safe_doc(await db[AMD_COLL].find_one({"id": amd["id"]}, {"_id": 0}))
 
@@ -1161,6 +1202,6 @@ async def notes_for_amendment(amd_id: str) -> List[Dict[str, Any]]:
 
 async def notes_for_order(order_id: str) -> List[Dict[str, Any]]:
     rows = await db.credit_notes.find(   # + nota kredit batal item OD (keputusan owner 2026-10-21)
-        {"order_id": order_id, "source": {"$in": ["amendment", "od_item_cancel"]}}, {"_id": 0}).to_list(500)
+        {"order_id": order_id, "source": {"$in": ["amendment", "od_item_cancel", "perubahan_pesanan"]}}, {"_id": 0}).to_list(500)
     from services.credit_note_service import normalize   # PK-32 — status kosakata baru (`offset` = posted)
     return [safe_doc(normalize(r)) for r in rows]

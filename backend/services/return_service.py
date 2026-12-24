@@ -555,11 +555,14 @@ async def create_return(
     cut_by_customer: bool = False,
     replacement_proof: bool = False,
     extra: Optional[Dict[str, Any]] = None,
+    tanpa_roll: bool = False,
 ) -> Dict[str, Any]:
     """
     Buat dokumen sales_return.
     items: [{product_id, product_name, quantity_returned, unit, reason, condition}]
     RQC — `flow` dipotret dari `returns.alur_dua_tahap` PT ini; `extra` digabung ke dokumen (mis. `precheck`).
+    G6-C — `tanpa_roll`: ada barang lama tanpa nomor roll; perjalanannya tidak bisa dilacak per roll, jadi memakai alur
+    lama (uang sesudah QC) walau sakelar dua tahap menyala.
     """
     order = await db.sales_orders.find_one({"id": order_id})
     if not order:
@@ -574,7 +577,7 @@ async def create_return(
     if not entity_id:
         entity_id = order.get("entity_id", "")
     from services import return_qc2_flow as _qc2, return_qc2_precheck as _rqp   # RQC — penanda alur (pemasangan)
-    flow = await _qc2.flow_for_new(entity_id)
+    flow = "" if tanpa_roll else await _qc2.flow_for_new(entity_id)
     if flow:
         _qc2.wajib_roll(items)
 

@@ -4,10 +4,13 @@ Aturannya (`alokasi_pesanan.gudang_luar`): toko mengambil sendiri hanya dari kot
 diubah jadi ambil sendiri, roll yang sudah dipegang di kota lain dilepas, dicarikan gantinya di kota tempat ambil, dan
 sisanya jadi kekurangan. Orang yang mengubah melihat dampaknya SEBELUM menyimpan (`rencana`) dan di jawabannya (`hasil`).
 
+G6-B — pesanan DIKIRIM yang alamatnya pindah kota boleh tetap memakai roll kota asal, jadi di sana orangnya yang memilih:
+`kota_kirim` diisi hanya bila ia memilih melepasnya. Rollnya dicari lagi mulai dari kota tujuan dan boleh kembali ke kota asal.
+
   rencana(lama, baru, qty_plan)   baca saja: dampak per barang bila kepala pesanan jadi `baru`; hanya bila cara kirim atau
                                   kotanya memang berganti (perubahan lain tidak memindahkan roll diam-diam)
   lepas(order_id, dampak)         lepas roll kota lain itu; dijalankan `so_override_service` di bawah kunci pesanan
-  hasil(dampak, items)            angka sesudah digantikan
+  hasil(dampak, items, alokasi)   angka sesudah digantikan
   pratinjau(order, header, lines) `rencana` untuk isian dialog yang belum disimpan
 Dipakai dari `services/so_override_service.py`. Roll per kota dihitung dari roll yang benar-benar dipegang, bukan dari
 potret alokasi.
@@ -51,24 +54,26 @@ def _berpindah(lama: Dict[str, Any], baru: Dict[str, Any]) -> bool:
     return any((lama.get(k) or "") != (baru.get(k) or "") for k in ("fulfillment_method", "fulfillment_city"))
 
 
-async def rencana(lama: Dict[str, Any], order: Dict[str, Any], qty_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Dampak per barang. [] = tidak ada roll di kota lain (atau pesanan dikirim)."""
-    if not _berpindah(lama, order):
+async def rencana(lama: Dict[str, Any], order: Dict[str, Any], qty_plan: Dict[str, Any],
+                  kota_kirim: str = "") -> List[Dict[str, Any]]:
+    """Dampak per barang. [] = tidak ada roll di kota lain (atau pesanan dikirim). `kota_kirim` = pesanan dikirim yang roll
+    di luar kota itu dipilih untuk dilepas; barang yang dibeli per roll tetap dipegang."""
+    if not (kota_kirim or _berpindah(lama, order)):
         return []
     ctx = await ap.dari_pesanan(order)
-    luar = await ap.gudang_luar(ctx)
+    luar = await ap.gudang_di_luar(kota_kirim) if kota_kirim else await ap.gudang_luar(ctx)
     if not luar:
         return []
-    kota, pegang, out = nama_kota(await ap.kota_ambil(ctx)), await _dipegang(order["id"]), []
+    kota, pegang, out = nama_kota(kota_kirim or await ap.kota_ambil(ctx)), await _dipegang(order["id"]), []
     for it in order.get("items") or []:
         pid, jumlah = it.get("product_id"), _jumlah_baru(it, qty_plan)
         jauh = [r for r in pegang.get(pid) or [] if r["warehouse_id"] in luar]
-        if not jauh or jumlah is None:
+        if not jauh or jumlah is None or (kota_kirim and it.get("purchase_mode") == "roll"):
             continue
-        dari: Dict[str, float] = {}
+        gudang: Dict[str, float] = {}
         for r in jauh:
-            dari[luar[r["warehouse_id"]]] = round(dari.get(luar[r["warehouse_id"]], 0.0) + r["qty"], 2)
-        lepas_ = round(sum(dari.values()), 2)
+            gudang[r["warehouse_id"]] = round(gudang.get(r["warehouse_id"], 0.0) + r["qty"], 2)
+        lepas_ = round(sum(gudang.values()), 2)
         tetap = round(sum(r["qty"] for r in pegang[pid]) - lepas_, 2)
         # Yang dicari gantinya: jumlah baru bila baris ini ikut diubah; selain itu hanya sebanyak yang dilepas
         # (kekurangan lama tetap menunggu seperti sebelumnya).
@@ -79,10 +84,20 @@ async def rencana(lama: Dict[str, Any], order: Dict[str, Any], qty_plan: Dict[st
         ganti = min(float(stok.get("usable_qty") or 0), butuh)
         out.append(_lengkap({
             "product_id": pid, "product_name": it.get("product_name") or it.get("sku") or pid,
-            "unit": it.get("base_unit") or it.get("unit") or "", "city": kota, "from_cities": dari, "released_qty": lepas_,
+            "unit": it.get("base_unit") or it.get("unit") or "", "city": kota,
+            "from_cities": _per_kota(gudang, luar), "released_qty": lepas_,
             "needed_qty": butuh, "kept_qty": tetap, "other_lot_qty": round(float(stok.get("lot_blocked_qty") or 0), 2),
-            "warehouses": sorted({r["warehouse_id"] for r in jauh}),
+            "warehouses": dict(sorted(gudang.items())), "warehouse_cities": luar,
             "blocked": it.get("purchase_mode") == "roll"}, ganti, selesai=False))
+    return out
+
+
+def _per_kota(gudang: Dict[str, float], nama: Dict[str, str]) -> Dict[str, float]:
+    """{nama kota: jumlah} dari {id gudang: jumlah}; hanya gudang yang ada di `nama`."""
+    out: Dict[str, float] = {}
+    for w, q in gudang.items():
+        if w in nama:
+            out[nama[w]] = round(out.get(nama[w], 0.0) + q, 2)
     return out
 
 
@@ -99,6 +114,8 @@ def kalimat(d: Dict[str, Any], selesai: bool) -> str:
     bagian = [f"{d['released_qty']:g} {d['unit']} dari {dari} {'dilepas' if selesai else 'akan dilepas'}"]
     if d["replaced_qty"] > EPS:
         bagian.append(f"{d['replaced_qty']:g} {'diganti dari' if selesai else 'tersedia di'} {d['city']}")
+    if d.get("elsewhere_qty", 0) > EPS:
+        bagian.append(f"{d['elsewhere_qty']:g} diambil dari kota lain")
     if d["waiting_qty"] > EPS:
         bagian.append(f"{d['waiting_qty']:g} menunggu barang")
     lot = (f" Di {d['city']} masih ada {d['other_lot_qty']:g} dari lot berbeda, perlu persetujuan toko."
@@ -108,19 +125,36 @@ def kalimat(d: Dict[str, Any], selesai: bool) -> str:
 
 async def lepas(order_id: str, dampak: List[Dict[str, Any]]) -> None:
     for d in dampak:
-        for wid in d["warehouses"]:
-            await release_order_rolls_partial(order_id, d["product_id"], wid, d["released_qty"])
+        for wid, qty in d["warehouses"].items():
+            await release_order_rolls_partial(order_id, d["product_id"], wid, qty)
 
 
-def hasil(dampak: List[Dict[str, Any]], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Dampak dengan angka yang benar-benar terjadi: ganti = yang dipegang sekarang dikurangi yang memang tetap."""
+def hasil(dampak: List[Dict[str, Any]], items: List[Dict[str, Any]], alokasi: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Dampak dengan angka yang benar-benar terjadi: ganti = yang dipegang sekarang dikurangi yang memang tetap. Pesanan
+    dikirim boleh mengambil lagi dari luar kota tujuan; yang kembali ke kota asalnya tidak dihitung dilepas."""
     dicadangkan = {i["product_id"]: float(i.get("reserved_qty") or 0) for i in items}
-    return [_lengkap(d, max(0.0, dicadangkan.get(d["product_id"], 0.0) - d["kept_qty"]), selesai=True) for d in dampak]
+    out = []
+    for d in dampak:
+        gudang: Dict[str, float] = {}
+        for a in alokasi:
+            if a.get("product_id") == d["product_id"]:
+                gudang[a["warehouse_id"]] = gudang.get(a["warehouse_id"], 0.0) + float(a.get("quantity") or 0)
+        kini = _per_kota(gudang, d["warehouse_cities"])                      # dipegang di luar kota tujuan sesudah perubahan
+        dari = {k: round(q - kini.get(k, 0.0), 2) for k, q in d["from_cities"].items() if q - kini.get(k, 0.0) > EPS}
+        if not dari:
+            continue
+        luar = round(sum(kini.values()), 2)
+        d = {**d, "from_cities": dari, "released_qty": round(sum(dari.values()), 2),
+             "needed_qty": round(d["needed_qty"] - luar, 2), "elsewhere_qty": round(
+                 sum(max(0.0, q - d["from_cities"].get(k, 0.0)) for k, q in kini.items()), 2)}
+        out.append(_lengkap(d, max(0.0, dicadangkan.get(d["product_id"], 0.0) - d["kept_qty"] - luar), selesai=True))
+    return out
 
 
 def dari_menjadi(d: Dict[str, Any]) -> Tuple[str, str]:
     """Isian "dari → menjadi" untuk catatan perubahan pesanan."""
     ke = [f"{d['replaced_qty']:g} {d['unit']} di {d['city']}"] if d["replaced_qty"] > EPS else []
+    ke += [f"{d['elsewhere_qty']:g} {d['unit']} di kota lain"] if d.get("elsewhere_qty", 0) > EPS else []
     ke += [f"{d['waiting_qty']:g} {d['unit']} menunggu barang"] if d["waiting_qty"] > EPS else []
     return ", ".join(f"{q:g} {d['unit']} di {k}" for k, q in d["from_cities"].items()), ", ".join(ke) or "dilepas"
 

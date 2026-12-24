@@ -79,6 +79,12 @@ async def record(ret: Dict[str, Any], roll: Dict[str, Any], old_grade: str, new_
     return doc
 
 
-async def list_for_return(return_id: str) -> Dict[str, Any]:
+#: G6-C — kerugian dibatasi nilai buku, jadi angkanya bisa sama dengan harga modal.
+ANGKA_KERUGIAN = ("amount", "unit_loss", "capped_to_book")
+
+
+async def list_for_return(return_id: str, biaya_terlihat: bool) -> Dict[str, Any]:
     items = await db[COLL].find({"return_id": return_id}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    if not biaya_terlihat:
+        return {"items": [{k: v for k, v in i.items() if k not in ANGKA_KERUGIAN} for i in items], "cost_hidden": True}
     return {"items": items, "total": round(sum(i["amount"] for i in items), 2)}
