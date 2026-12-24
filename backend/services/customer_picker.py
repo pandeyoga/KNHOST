@@ -142,7 +142,7 @@ def _milik(p: Optional[Dict[str, str]], actor: Dict[str, Any]) -> Optional[Dict[
 
 
 async def cari_toko(actor: Dict[str, Any], entity_ids: List[str], *, q: str = "", page: int = 1,
-                    page_size: int = 30, hari_ini: Optional[str] = None) -> Dict[str, Any]:
+                    page_size: int = 30, hari_ini: Optional[str] = None, toko_id: str = "") -> Dict[str, Any]:
     """Halaman toko untuk pemilih pesanan (amplop `pagination.envelope`). Lihat kepala modul untuk bentuk baris."""
     from services.book_date import tanggal_buku
     from services.customer_activity import aktivitas_toko
@@ -153,6 +153,8 @@ async def cari_toko(actor: Dict[str, Any], entity_ids: List[str], *, q: str = ""
     aktif = set(await active_entity_ids())
     pt_ids = [e for e in dict.fromkeys(entity_ids or []) if e in aktif]
     dasar: Dict[str, Any] = {"entity_id": {"$in": pt_ids}, "status": {"$nin": ["inactive", "merged"]}}
+    if toko_id:
+        dasar["id"] = toko_id
     cari = _filter_cari(q)
     if cari:
         dasar = {"$and": [dasar, cari]}

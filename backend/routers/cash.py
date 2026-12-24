@@ -8,7 +8,6 @@ direction: in (masuk) | out (keluar). Saldo = Σ(in) − Σ(out).
 """
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Body, HTTPException, Request
-from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
@@ -348,40 +347,23 @@ async def void_cash_transaction(txn_id: str, request: Request,
     tgl_balik = tanggal_pembalik(txn.get("txn_date"))
     try:
         await _gl.preflight_posting(txn.get("entity_id", ""), tgl_balik or now_iso())
-        claimed = await db.cash_transactions.find_one_and_update(
-            {"id": txn_id, "status": {"$ne": "void"}, "voiding": {"$ne": True}},
-            {"$set": {"voiding": True}}, projection={"_id": 0})
-        if not claimed:
+        # G7-T (GJ-04) — satu jalan batal kas; klaim yang tertinggal karena server mati bisa diteruskan.
+        from services.cash_ledger import CashPostingError
+        from services.kas_void_klaim import batal_kas
+        updated = await batal_kas(txn_id, alasan=reason, pelaku=actor, tgl=tgl_balik)
+        if not updated:
             raise HTTPException(status_code=409, detail="Transaksi kas ini sedang atau sudah dibatalkan.")
-        # Pastikan jurnal asli ada (kas lama pra-FN-07 / jurnal gagal) lalu balik — pembalik idempotent.
-        from services import cash_ledger
-        try:
-            await cash_ledger.ensure_posted(claimed["id"])
-        except cash_ledger.CashPostingError as exc:   # bukan HTTPException biasa: penanda `voiding` harus dilepas
-            raise RuntimeError(f"jurnal asal kas belum bisa diterbitkan ({exc.error})") from exc
-        # PK-20 — pembalik lewat pintu tahan-gagal: hasilnya ditulis ke `void_gl_status` kas; gagal tetap dilempar
-        # (kas TIDAK di-void, penanda `voiding` dilepas di bawah).
-        res = await _gl.post_durable(
-            "cash_transactions", txn_id,
-            lambda: _gl.post_cash_void(txn_id, label=txn.get("number", ""), created_by=actor["name"], date=tgl_balik),
-            source_type="cash_transaction_void", source_id=txn_id, field="void_gl_status", raise_on_fail=True)
-        rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else None)
     except _gl.ClosedPeriodError as exc:
-        await db.cash_transactions.update_one({"id": txn_id}, {"$unset": {"voiding": ""}})
         raise HTTPException(status_code=409, detail=str(exc))
+    except CashPostingError as exc:
+        raise HTTPException(status_code=409, detail="Jurnal pembalik gagal, kas tidak di-void: jurnal asal kas belum "
+                                                    f"bisa diterbitkan ({exc.error})") from exc
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
-        await db.cash_transactions.update_one({"id": txn_id}, {"$unset": {"voiding": ""}})
         raise HTTPException(status_code=409, detail=f"Jurnal pembalik gagal, kas tidak di-void: {exc}")
-    updated = await db.cash_transactions.find_one_and_update(
-        {"id": txn_id}, {"$set": {"status": "void", "updated_at": now_iso(),
-                                  "void_journal_entry_id": (rev or {}).get("id", ""),
-                                  "void_reason": reason, "voided_by": actor.get("name", ""),
-                                  "voided_at": now_iso()},
-                         "$unset": {"voiding": ""}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-    )
+    rev = await db.journal_entries.find_one({"id": updated.get("void_journal_entry_id") or "__none__"},
+                                            {"_id": 0, "number": 1})
     await audit(actor["name"], "cash_transaction_voided", "cash_transaction", txn_id,
                 {"reversal_je": (rev or {}).get("number", ""), "reason": reason})
     return safe_doc(updated)

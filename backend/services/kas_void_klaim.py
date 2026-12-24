@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from core_utils import now_iso
+from core_utils import new_id, now_iso
 from db import db
 
 COLL = "cash_transactions"
@@ -86,6 +86,57 @@ async def selesai(txn_id: str, token: str, void_journal_entry_id: str) -> None:
     await db[COLL].update_one({"id": txn_id, PENANDA: token},
                               {"$set": {"void_journal_entry_id": void_journal_entry_id, "updated_at": now_iso()},
                                "$unset": {PENANDA: "", STATUS_LAMA: ""}})
+
+
+# ── G7-T (GJ-04) — batal kas satu dokumen (kas manual, pengeluaran kas kecil): kas tetap hidup sampai pembaliknya terbit ──
+async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: str, label: str = "",
+                    dokumen: str = "") -> Dict[str, Any]:
+    """Klaim `voiding` → jurnal asal dipastikan → pembalik → `void`. → kas sesudah batal, atau {} bila kas sedang/sudah
+    dibatalkan. Gagal → klaim dilepas dan galatnya dilempar; kas tidak berubah.
+
+    Proses mati di tengah meninggalkan `voiding: True` + niatnya (`voiding_niat`). Klaim yang lebih tua dari
+    `niat.BASI_MENIT` diambil alih; pembaliknya satu kali saja (`gl_service._reverse_once_ex`). `dokumen` = jenis dokumen
+    pemilik yang punya jalan lanjut sendiri."""
+    from pymongo import ReturnDocument
+
+    from services import cash_ledger
+    from services import gl_service as gl
+    from services.niat import batas_basi
+    basi, token = batas_basi(), new_id("vk")
+    niat = {"token": token, "alasan": alasan, "tgl": tgl, "label": label,
+            "pelaku": {k: pelaku.get(k) for k in ("id", "name", "role") if pelaku.get(k)}}
+    kas = await db[COLL].find_one_and_update(
+        {"id": txn_id, "status": {"$ne": "void"}, "$or": [
+            {"voiding": {"$ne": True}}, {"voiding": True, "updated_at": {"$not": {"$gt": basi}}}]},
+        {"$set": {"voiding": True, "voiding_niat": niat, "voiding_dokumen": dokumen, "updated_at": now_iso()}},
+        projection={"_id": 0})
+    if not kas:
+        return {}
+    buang = {"voiding": "", "voiding_niat": "", "voiding_dokumen": ""}
+    oleh = pelaku.get("name") or "system"
+    try:
+        await cash_ledger.ensure_posted(txn_id)   # kas lama / jurnal yang gagal: terbit dulu supaya pembaliknya berpasangan
+        res = await gl.post_durable(
+            COLL, txn_id, lambda: gl.post_cash_void(txn_id, label=label or kas.get("number", ""), created_by=oleh, date=tgl),
+            source_type="cash_transaction_void", source_id=txn_id, field="void_gl_status", raise_on_fail=True)
+    except Exception:
+        await db[COLL].update_one({"id": txn_id, "voiding_niat.token": token}, {"$unset": buang})
+        raise
+    return await db[COLL].find_one_and_update(
+        {"id": txn_id}, {"$set": {"status": "void", "void_journal_entry_id": res.get("journal_entry_id") or "",
+                                  "void_reason": alasan, "voided_by": oleh, "voided_at": now_iso(),
+                                  "updated_at": now_iso()}, "$unset": buang},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+
+
+async def lanjutkan_batal(kas: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Posting Gagal › Pembatalan Kas: teruskan batal kas yang prosesnya mati."""
+    from services.posting_registry import tanggal_pembalik
+    n = kas.get("voiding_niat") or {}
+    if not await batal_kas(kas["id"], alasan=n.get("alasan") or "Dilanjutkan sesudah terhenti",
+                           pelaku=n.get("pelaku") or actor, tgl=n.get("tgl") or tanggal_pembalik(kas.get("txn_date")),
+                           label=n.get("label") or ""):
+        raise RuntimeError("Kas ini sedang atau sudah dibatalkan. Muat ulang.")
 
 
 class KasTidakDibatalkan(Exception):

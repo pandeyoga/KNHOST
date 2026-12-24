@@ -10,6 +10,7 @@ from dependencies import require_permission, current_user, audit
 from core_utils import now_iso, safe_doc
 from services.book_date import tanggal_buku
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
+from pagination import halaman_berstatus, is_paged
 from schemas import (
     PurchaseRequisitionCreate, PurchaseRequisitionDecision, PurchaseRequisitionConvert,
     PRRealizePoIn, PRRealizeMakloonIn, PRLineQtyIn,
@@ -49,13 +50,17 @@ async def list_requisitions(
 ) -> Dict[str, Any]:
     actor = await require_permission(request, "purchase_requisition", "view")
     ctx = await entity_ctx(request)
+    halaman = is_paged(request)   # opt-in ?page= : saringan status dipisah supaya hitungan per status tetap utuh
     q: Dict[str, Any] = {}
-    if status:
+    if status and not halaman:
         q["status"] = status
     if source:
         q["source"] = source
     q = resolve_list_scope("purchase_requisitions", q, ctx, entity_id)
     q = line_scope.narrow(q, actor, line, field=line_scope.LINES_FIELD)   # FASE L
+    if halaman:
+        return await halaman_berstatus(request, db.purchase_requisitions, q, status=status or "",
+                                       cari=("number", "warehouse_name", "created_by", "items.product_name", "items.sku", "po_number"))
     docs = await db.purchase_requisitions.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
     # ringkas stat per status
     by_status: Dict[str, int] = {}

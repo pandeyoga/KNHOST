@@ -4,6 +4,7 @@
                       dengan checkout dan layar pemenuhan: tanpa grade BS, gudang retur, yang disisihkan, cadangan makloon).
 * Dipesan           = sudah dicadangkan atau disiapkan untuk pesanan (belum keluar gudang).
 * Akan datang bebas = barang yang sedang datang dikurangi bagian yang sudah milik pesanan (`pasokan_bebas`).
+Stok di gudang = Tersedia + Dipesan + Ditahan untuk makloon + Belum bisa dipesan (BS, diperiksa, dipindah, disisihkan).
 Ketiganya milik PT penjual. Stok PT lain ditulis terpisah: hanya bisa dipakai lewat Admin Sales.
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ DEFINISI = {
 }
 TANPA_KOTA = "Lokasi belum ditentukan"
 _DIPESAN = ("reserved_qty", "committed_qty", "picked_qty", "packed_qty")
+_JUMLAH_KOTA = ("tersedia", "dipesan", "akan_datang", "untuk_makloon", "di_gudang", "tidak_bisa_dipesan")
 
 
 def _terdekat(tanggal: Iterable[str]) -> str:
@@ -55,18 +57,18 @@ async def tiga_angka(product_id: str, scope: Dict[str, Any], segs: List[Dict[str
 
     def slot(k: str) -> Dict[str, Any]:
         return per.setdefault(k, {"kota": k, "nama": _kota.nama_kota(k) or TANPA_KOTA, "dipilih": bool(k) and k == pilihan,
-                                  "tersedia": 0.0, "roll": 0, "dipesan": 0.0, "akan_datang": 0.0, "perkiraan": ""})
+                                  "tersedia": 0.0, "roll": 0, "dipesan": 0.0, "untuk_makloon": 0.0, "di_gudang": 0.0,
+                                  "akan_datang": 0.0, "perkiraan": ""})
     if pilihan:
         slot(pilihan)
     bersaldo = sorted({s["owner_entity_id"] for s in segs if s["balance_available_qty"] > EPS})
-    tersedia, roll, lain, tercatat = 0.0, 0, 0.0, 0.0
+    tersedia, roll, lain = 0.0, 0, 0.0
     for ent in bersaldo:
         if ent not in penjual:
             lain += (await _tersedia(product_id, ent, customer_id))["available"]
             continue
         st = await _tersedia(product_id, ent, customer_id)
         tersedia += st["available"]
-        tercatat += sum(max(s["available_qty"], 0.0) for s in segs if s["owner_entity_id"] == ent)
         for w in st["by_warehouse"]:
             slot(kota_wh.get(w["warehouse_id"], ""))["tersedia"] += w["available_qty"]
         roll += len(st["rolls"])
@@ -74,10 +76,13 @@ async def tiga_angka(product_id: str, scope: Dict[str, Any], segs: List[Dict[str
             slot(kota_wh.get(r["warehouse_id"], ""))["roll"] += 1
     dipesan = 0.0
     for s in segs:
-        n = sum(float(s.get(b) or 0) for b in _DIPESAN)
-        if s["owner_entity_id"] in penjual and n > EPS:
-            slot(kota_wh.get(s["warehouse_id"], ""))["dipesan"] += n
-            dipesan += n
+        if s["owner_entity_id"] not in penjual or s["on_hand_qty"] <= EPS:
+            continue
+        n, k = sum(float(s.get(b) or 0) for b in _DIPESAN), slot(kota_wh.get(s["warehouse_id"], ""))
+        k["dipesan"] += n
+        dipesan += n
+        k["untuk_makloon"] += s["makloon_reserved_qty"]
+        k["di_gudang"] += s["on_hand_qty"]
     kedatangan, datang_lain = [], 0.0
     for r in pasokan:
         if not bisa_dijanjikan(r):
@@ -95,15 +100,18 @@ async def tiga_angka(product_id: str, scope: Dict[str, Any], segs: List[Dict[str
                            "qty": r["qty"], "qty_bebas": r["qty_bebas"], "qty_terikat": r["qty_terikat"],
                            "pt": nama_pt.get(r["owner_entity_id"], "") if len(penjual) > 1 else ""})
     for k in per.values():
-        for f in ("tersedia", "dipesan", "akan_datang"):
+        for f in _JUMLAH_KOTA[:-1]:
             k[f] = round(k[f], 2)
+        k["tidak_bisa_dipesan"] = round(max(k["di_gudang"] - k["tersedia"] - k["dipesan"] - k["untuk_makloon"], 0.0), 2)
+    makloon, di_gudang = (round(sum(k[f] for k in per.values()), 2) for f in ("untuk_makloon", "di_gudang"))
     urut = sorted(per.values(), key=lambda k: (not k["dipilih"], not k["kota"], -k["tersedia"], -k["akan_datang"], k["nama"]))
     return {"pt": [nama_pt.get(e, e) for e in penjual], "kota": pilihan, "definisi": DEFINISI,
             "tersedia": {"qty": round(tersedia, 2), "rolls": roll}, "dipesan": {"qty": round(dipesan, 2)},
             "akan_datang": {"qty": round(sum(d["qty_bebas"] for d in kedatangan), 2), "perkiraan": _terdekat(d["perkiraan"] for d in kedatangan)},
-            "per_kota": [k for k in urut if k["dipilih"] or k["tersedia"] or k["dipesan"] or k["akan_datang"]],
+            "per_kota": [k for k in urut if k["dipilih"] or k["akan_datang"] or k["di_gudang"]],
             "kedatangan": kedatangan, "pt_lain": {"tersedia": round(lain, 2), "akan_datang": round(datang_lain, 2)},
-            "tidak_bisa_dipesan": round(max(tercatat - tersedia, 0.0), 2)}
+            "untuk_makloon": makloon, "di_gudang": di_gudang,
+            "tidak_bisa_dipesan": round(max(di_gudang - tersedia - dipesan - makloon, 0.0), 2)}
 
 
 async def satu_barang(product_id: str, scope: Dict[str, Any], *, city: str = "", customer_id: str = "") -> Dict[str, Any]:
@@ -126,8 +134,8 @@ def gabung(daftar: List[Dict[str, Any]]) -> Dict[str, Any]:
         return round(n, 2)
     per: Dict[str, Dict[str, Any]] = {}
     for k in (k for d in daftar for k in d["per_kota"]):
-        a = per.setdefault(k["kota"], {**k, "tersedia": 0.0, "roll": 0, "dipesan": 0.0, "akan_datang": 0.0})
-        for f in ("tersedia", "roll", "dipesan", "akan_datang"):
+        a = per.setdefault(k["kota"], {**k, "roll": 0, **{f: 0.0 for f in _JUMLAH_KOTA}})
+        for f in ("roll", *_JUMLAH_KOTA):
             a[f] = round(a[f] + k[f], 2)
         a["perkiraan"] = _terdekat((a["perkiraan"], k["perkiraan"]))
     return {**daftar[0],
@@ -138,4 +146,4 @@ def gabung(daftar: List[Dict[str, Any]]) -> Dict[str, Any]:
             "per_kota": sorted(per.values(), key=lambda k: (not k["dipilih"], not k["kota"], -k["tersedia"], -k["akan_datang"], k["nama"])),
             "kedatangan": [k for d in daftar for k in d["kedatangan"]],
             "pt_lain": {"tersedia": jumlah("pt_lain", "tersedia"), "akan_datang": jumlah("pt_lain", "akan_datang")},
-            "tidak_bisa_dipesan": jumlah("tidak_bisa_dipesan")}
+            **{k: jumlah(k) for k in ("untuk_makloon", "di_gudang", "tidak_bisa_dipesan")}}

@@ -107,7 +107,7 @@ describe("L-03 — PR: Konversi & Tolak = FormModal; galat di DALAM pop-up; alas
     await act(async () => { q("pr-action-convert").click(); });
     expect(isFormModal("pr-convert-modal")).toBe(true);
     await act(async () => { q("pr-convert-confirm").click(); });
-    expect(q("pr-convert-modal-error").textContent).toMatch(/Pilih supplier/);
+    expect(q("pr-convert-modal-error").textContent).toMatch(/Pilih pemasoknya/);
   });
 });
 

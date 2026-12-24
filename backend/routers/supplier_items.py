@@ -15,7 +15,7 @@ from fastapi.responses import Response
 
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
-from pagination import envelope, get_page_params, is_paged
+from pagination import halaman_baris, is_paged
 from schemas_supplier_items import (SupplierItemCreate, SupplierItemImportIn,
                                     SupplierItemPatch)
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
@@ -57,12 +57,10 @@ async def list_supplier_items(request: Request, q: str = "", supplier_id: str = 
         if val:
             flt[key] = val
     if is_paged(request):
-        page, size, term, sort = get_page_params(request)
-        rows = await sis.list_items(flt, q=q or term, limit=size, skip=(page - 1) * size,
-                                    sort=sort or "-created_at")
-        total = await sis.count_items(flt) if not (q or term) else len(
-            await sis.list_items(flt, q=q or term, limit=1000))
-        return envelope(rows, total, page, size)
+        # `status=perlu` = perlu diperiksa: ditandai saat impor, atau konversi satuannya janggal (dihitung dari master satuan).
+        flt.pop("status", None)
+        rows = await sis.tandai_konversi(await sis.list_items(flt, limit=5000))
+        return halaman_baris(request, rows, cari=sis.teks_cari, status=status, status_dari=sis.status_tampil)
     return await sis.list_items(flt, q=q, limit=limit)
 
 

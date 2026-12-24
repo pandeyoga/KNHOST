@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Pencil } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
+import { apiErrorText } from "../../utils/apiError";
 import FormModal from "../../components/FormModal";
+import { Angka, DaftarNilai, Isian } from "./daftarBagian";
 
 /**
  * PrLineQtyModal (AS-02) — MD/pembelian mengubah qty beli satu baris PR. Qty boleh NAIK
@@ -24,7 +26,7 @@ export default function PrLineQtyModal({ pr, line, onClose, onDone }) {
       await axios.patch(`${API}/purchase-requisitions/${pr.id}/lines/${line.line_no}`, { quantity: n, reason: reason.trim() });
       onDone?.();
     } catch (e) {
-      setErr(e.response?.data?.detail || "Gagal mengubah qty.");
+      setErr(apiErrorText(e, "Jumlah tidak bisa diubah."));
     } finally { setBusy(false); }
   };
 
@@ -32,32 +34,24 @@ export default function PrLineQtyModal({ pr, line, onClose, onDone }) {
   // pop-up). Testid `pr-line-qty-modal/-close/-cancel/-confirm/-error`, isian tetap.
   return (
     <FormModal open onClose={onClose} size="sm" icon={Pencil} testId="pr-line-qty-modal"
-      title={`Ubah Qty Beli — baris ${line.line_no}`} subtitle={`${line.product_name || line.description || ""} · ${pr.number}`}
+      title={`Ubah jumlah beli baris ${line.line_no}`} subtitle={`${line.product_name || line.description || ""} · ${pr.number}`}
       onSubmit={save} busy={busy} error={err} submitDisabled={!canSave}
-      submitTestId="pr-line-qty-confirm" cancelTestId="pr-line-qty-cancel" submitLabel={busy ? "Menyimpan…" : "Simpan Qty"}>
+      submitTestId="pr-line-qty-confirm" cancelTestId="pr-line-qty-cancel" submitLabel={busy ? "Menyimpan…" : "Simpan jumlah"}>
       <div className="grid gap-3">
-        <div className="grid grid-cols-2 gap-2 text-[11.5px]">
-          <div className="rounded-md bg-[#FAFBFC] p-2"><p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">Qty sekarang</p><p className="font-bold tabular-nums">{formatQty(line.quantity)} {line.unit}</p></div>
-          <div className="rounded-md bg-[#FAFBFC] p-2" data-testid="pr-line-qty-order">
-            <p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">Kebutuhan pesanan (SO)</p>
-            <p className="font-bold tabular-nums">{orderQty != null ? `${formatQty(orderQty)} ${line.unit}` : "— (bukan dari SO)"}</p>
-          </div>
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Qty beli baru ({line.unit}) *</label>
-          <input type="number" min="0" step="0.01" className="form-input" value={qty} onChange={(e) => setQty(e.target.value)} data-testid="pr-line-qty-input" />
-          {orderQty != null && n > orderQty && (
-            <p className="text-[10.5px] text-[#126E2C]" data-testid="pr-line-qty-extra">Kelebihan untuk stok: +{formatQty(n - orderQty)} {line.unit} di atas kebutuhan pesanan.</p>
-          )}
-          {orderQty != null && n > 0 && n < orderQty && (
-            <p className="text-[10.5px] text-[#C0392B]">Di bawah kebutuhan pesanan — akan ditolak server.</p>
-          )}
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Alasan (wajib, min. 5 huruf) *</label>
-          <textarea className="form-input" rows="2" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="pr-line-qty-reason"
-            placeholder="Mis. MOQ supplier 200 m; tambah stok penyangga untuk repeat order." />
-        </div>
+        <DaftarNilai kolom={1} isi={[
+          ["Jumlah sekarang", `${formatQty(line.quantity)} ${line.unit}`],
+          ["Kebutuhan pesanan", orderQty != null ? `${formatQty(orderQty)} ${line.unit}` : "bukan dari pesanan", "pr-line-qty-order"],
+        ]} />
+        <Isian label={`Jumlah beli baru (${line.unit}) *`}>
+          <Angka penuh testId="pr-line-qty-input" label="Jumlah beli baru" min="0" step="0.01" value={qty} onChange={setQty} />
+        </Isian>
+        {orderQty != null && n > orderQty && (
+          <p className="text-fs-14 text-kn-text-2" data-testid="pr-line-qty-extra">Kelebihan {formatQty(n - orderQty)} {line.unit} masuk stok.</p>)}
+        {orderQty != null && n > 0 && n < orderQty && <p className="text-fs-14 text-kn-danger-text">Tidak boleh di bawah kebutuhan pesanan.</p>}
+        <Isian label="Alasan * (minimal 5 huruf)">
+          <textarea className="field" rows="2" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="pr-line-qty-reason"
+            placeholder="Contoh: batas pesan pemasok 200 m" />
+        </Isian>
       </div>
     </FormModal>
   );

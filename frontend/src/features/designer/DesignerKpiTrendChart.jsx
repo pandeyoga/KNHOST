@@ -71,7 +71,7 @@ export default function DesignerKpiTrendChart({ params = {}, testId = "designer-
     <section className="section-card" data-testid={testId}>
       <div className="section-head">
         <div className="flex items-center gap-2">
-          <TrendingUp size={16} className="text-[#0058CC]" />
+          <TrendingUp size={16} className="text-kn-action" />
           <h2>Tren nilai desainer per bulan</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -85,7 +85,7 @@ export default function DesignerKpiTrendChart({ params = {}, testId = "designer-
       <div className="section-body">
         <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")}
           testId={`${testId}-error`} />
-        <p className="mb-1 text-[11.5px] text-[#6B6B73]" data-testid={`${testId}-note`}>
+        <p className="mb-1 text-fs-12 text-kn-text-2" data-testid={`${testId}-note`}>
           {metric === "grade"
             ? "Nilai komposit (0–100) bila desainer dinilai dari pekerjaan bulan itu — rumus sama dengan tabel."
             : "Rata-rata skor mutu ronde (0–100) yang disetor pada bulan itu."}
@@ -93,12 +93,12 @@ export default function DesignerKpiTrendChart({ params = {}, testId = "designer-
         </p>
 
         {loading && !data ? (
-          <p className="py-10 text-center text-[12px] text-[#6B6B73]"
+          <p className="py-10 text-center text-fs-12 text-kn-text-2"
             data-testid={`${testId}-loading`}>Memuat grafik tren…</p>
         ) : !hasData ? (
           <div className="py-10 text-center" data-testid={`${testId}-empty`}>
-            <p className="text-[12px] font-semibold text-[#4A4B52]">Belum ada data tren</p>
-            <p className="text-[11.5px] text-[#9A9BA3]">
+            <p className="text-fs-12 font-semibold text-kn-text">Belum ada data tren</p>
+            <p className="text-fs-12 text-kn-text-2">
               Ronde sample yang sudah dinilai akan muncul sebagai titik bulanan di sini.
             </p>
           </div>
@@ -138,7 +138,7 @@ export default function DesignerKpiTrendChart({ params = {}, testId = "designer-
           <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1"
             data-testid={`${testId}-avg-legend`}>
             {series.map((s, idx) => (
-              <span key={s.designer_key || s.designer} className="inline-flex items-center gap-1 text-[11px] text-[#4A4B52]">
+              <span key={s.designer_key || s.designer} className="inline-flex items-center gap-1 text-fs-12 text-kn-text">
                 <span className="inline-block h-2 w-2 rounded-full"
                   style={{ background: PALETTE[idx % PALETTE.length] }} />
                 {actorLabel(s.designer)}

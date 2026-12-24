@@ -44,7 +44,7 @@ test("tab bawah tiap peran = rancangan yang disetujui", () => {
     manager: ["Persetujuan", "Ringkas", "Pesanan", "Tanya"], admin: ["Persetujuan", "Ringkas", "Pesanan", "Tanya"],
   };
   Object.entries(uji).forEach(([role, tab]) => expect([role, label({ role, permissions: semua })]).toEqual([role, tab]));
-  expect(label({ role: "designer", permissions: {} })).toEqual(["Permintaan", "Galeri"]);
+  expect(label({ role: "designer", permissions: {} })).toEqual(["Permintaan saya", "Galeri"]);
   expect(label({ role: "sample_admin", permissions: {} })).toEqual(["Meja sample", "Pelanggan", "Pengiriman"]);
 });
 

@@ -286,6 +286,10 @@ async def _post_task(grn: Dict[str, Any], task_id: str, lines: List[Dict[str, An
     from schemas import GRCompletePayload
     from services.inbound_complete_service import complete_task
     task = await db.wms_tasks.find_one({"id": task_id}, {"_id": 0}) or {}
+    if (task.get("saga_lock") or {}).get("action") == "inbound_complete":   # G7-T — terima tugas ini mati di tengah
+        from services.inbound_complete_service import lanjutkan_terima
+        await lanjutkan_terima(task, actor)
+        task = await db.wms_tasks.find_one({"id": task_id}, {"_id": 0}) or {}
     pending = await db.inventory_rolls.count_documents({"grn_id": grn["id"], "grn_task_id": task_id,
                                                         "status": "receiving"})
     if not (task.get("status") in ("qc_pending", "completed") and pending == 0):   # sudah terposting (ulang close)
@@ -375,6 +379,8 @@ async def _post_mko(grn: Dict[str, Any], mko_id: str, seq: int, lines: List[Dict
         return
     mko = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "steps": 1}) or {}
     step = next((s for s in mko.get("steps") or [] if s.get("seq") == seq), {})
+    if step.get("status") == "received" and step.get("receive_grn_id") == grn["id"]:   # G7-T — sudah diterima lewat tutup ini
+        return
     await receive_step(mko_id, seq, {
         "colors": int(step.get("colors") or 0), "repeats": int(step.get("repeats") or 0),
         "output_warehouse_id": grn.get("warehouse_id") or "",
@@ -394,6 +400,8 @@ async def close_grn(grn_id: str, expected_version: int, actor: Dict[str, Any], c
     if expected_version != grn.get("version"):
         from services.goods_receipt_service import state_changed
         raise state_changed()
+    # G7-T (KB-04) — kunci yang tertinggal karena server mati: Tutup lagi meneruskan penutupan yang sama.
+    niat_ = {"pelaku": {k: actor.get(k) for k in ("id", "name", "role")}}
     if grn["status"] == "reconcile":
         lines, discs = await compute_recon(grn)
         blockers = open_blockers(discs)
@@ -407,10 +415,24 @@ async def close_grn(grn_id: str, expected_version: int, actor: Dict[str, Any], c
             raise HTTPException(status_code=400, detail={"code": "NOT_POSTABLE", "errors": pre,
                                                          "message": " ".join(pre)})
         grn = await cas(grn, ["reconcile"], expected_version,
-                        {"status": "closing", "lines": lines, "discrepancies": discs, "closing_started_at": now_iso()},
-                        action="close_begin")
-    grn = await _saga.claim("goods_receipts", grn_id, "grn_close", precondition={"status": "closing"},
-                            actor=actor["name"])
+                        {"status": "closing", "lines": lines, "discrepancies": discs, "closing_started_at": now_iso(),
+                         "saga_lock": _saga.kunci_baru("grn_close", actor["name"], niat_)}, action="close_begin")
+        return await _jalankan_tutup(grn, actor)
+    grn = await _saga.ambil_alih("goods_receipts", grn_id, "grn_close") or await _saga.claim(
+        "goods_receipts", grn_id, "grn_close", precondition={"status": "closing"}, actor=actor["name"], niat=niat_)
+    return await _jalankan_tutup(grn, actor)
+
+
+async def lanjutkan_tutup(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T (KB-04) — teruskan penutupan kedatangan yang prosesnya mati (kunci `grn_close` terhenti)."""
+    from services import niat
+    lk = await niat.ambil_kunci("goods_receipts", doc, "grn_close")
+    return await _jalankan_tutup(lk, {**actor, **{k: v for k, v in lk["saga_lock"]["niat"]["pelaku"].items() if v}})
+
+
+async def _jalankan_tutup(grn: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import atomic_claim as _saga
+    grn_id = grn["id"]
     results: List[Dict[str, Any]] = []
     try:
         todo = [ln for ln in grn["lines"] if (ln.get("posted") or {}).get("status") != "done"]
@@ -441,16 +463,18 @@ async def close_grn(grn_id: str, expected_version: int, actor: Dict[str, Any], c
                 err = exc.detail if isinstance(exc.detail, str) else (exc.detail or {}).get("message", str(exc.detail))
                 await _mark_lines(grn_id, nos, {"status": "failed", "at": now_iso(), "error": err, "result_ref": ""})
                 results.append({"lines": nos, "status": "failed", "error": err})
-    finally:
-        await db.goods_receipts.update_one({"id": grn_id}, {"$unset": {_saga.LOCK: ""}})
-    fresh = await db.goods_receipts.find_one({"id": grn_id}, {"_id": 0})
-    if all((ln.get("posted") or {}).get("status") in ("done", "skipped") for ln in fresh["lines"]):
-        fresh = await cas(fresh, ["closing"], None, {"status": "closed", "closed_by": actor["name"],
-                                                     "closed_at": now_iso()}, action="close_done")
-        await release_tasks(grn_id)
-        await _learn_profile(fresh)
-        from services import po_variance_task_service as _pvt
-        await _pvt.ensure_for_grn(fresh, actor["name"])  # W2-REQ-06
+        fresh = await db.goods_receipts.find_one({"id": grn_id}, {"_id": 0})
+        if all((ln.get("posted") or {}).get("status") in ("done", "skipped") for ln in fresh["lines"]):
+            if fresh["status"] == "closing":
+                fresh = await cas(fresh, ["closing"], None, {"status": "closed", "closed_by": actor["name"],
+                                                             "closed_at": now_iso()}, action="close_done")
+            await release_tasks(grn_id)
+            await _learn_profile(fresh)
+            from services import po_variance_task_service as _pvt
+            await _pvt.ensure_for_grn(fresh, actor["name"])  # W2-REQ-06
+    finally:   # G7-T — kunci dilepas paling akhir: yang mati sebelum ini tetap punya niat untuk diteruskan
+        await _saga.release("goods_receipts", grn_id, grn[_saga.LOCK]["token"])
+    fresh = {k: v for k, v in fresh.items() if k != _saga.LOCK}
     await audit(actor["name"], "grn_closed" if fresh["status"] == "closed" else "grn_close_partial",
                 "goods_receipt", grn_id, {"results": results}, scope_entity_id=grn["entity_id"])
     return {"grn": fresh, "results": results}

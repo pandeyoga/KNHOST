@@ -177,7 +177,7 @@ async def list_inspections(request: Request, entity_id: Optional[str] = Query(No
             skip=(page - 1) * page_size, limit=page_size)
         return {"items": rows, "total": total, "page": page, "page_size": page_size,
                 "has_more": (page * page_size) < total,
-                "stats": await svc.stats(scope)}
+                "stats": await svc.stats(svc.saring_daftar(scope, kind=kind, assigned_to=assigned_to, q=q or q_param))}
     rows, total = await svc.list_inspections(
         scope, kind=kind, status=status, assigned_to=assigned_to,
         hold_only=hold_only, q=q, limit=limit)

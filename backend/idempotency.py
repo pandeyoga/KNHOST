@@ -260,6 +260,8 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             request.scope["headers"] = [(n, kunci.encode() if n.lower() == HEADER.encode() else v)
                                         for n, v in request.scope["headers"]]
         milik = {"_id": doc_id, "jalan": jalan}
+        from services.niat import KUNCI_KIRIM
+        KUNCI_KIRIM.set({"kunci": doc_id, "ke": {}})   # G7-T — niat dokumen baru menyimpan kunci ini: kirim ulang meneruskan dokumen pertama
         try:
             response = await call_next(request)
         except Exception:

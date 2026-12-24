@@ -8,33 +8,38 @@
  * saringan kepemilikan/diproduksi, hanya desain ACC). Klik kartu di mode mana pun membuka rincian desain yang
  * SAMA (`DesignDetailPage`; kepemilikan & klaim = tab di rincian). Alias `cs-design-gallery` → `rnd-designs`
  * preset `{ mode: "gallery", status: "acc" }` diaktifkan P8 dan dibaca lewat `useViewPreset`.
+ * G7-L2 — lima baris saringan menjadi satu bilah: cari, status, lini, dan tombol Saring untuk 13 saringan lainnya.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Filter, Layers, Plus, RefreshCw, Search, Tags, X } from "lucide-react";
+import { Plus, SlidersHorizontal } from "lucide-react";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
-import OkNotice from "../../components/OkNotice";
-import LineFilter from "../../components/LineFilter";
-import KNSelect from "../../components/KNSelect";
-import PageTabs from "../../components/PageTabs";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
-import useViewPreset from "../../hooks/useViewPreset";
+import KNSelect from "../../components/KNSelect";
+import LineFilter from "../../components/LineFilter";
+import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import PageTabs from "../../components/PageTabs";
+import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
+import useIsMobile from "../../hooks/useIsMobile";
+import usePagedRows from "../../hooks/usePagedRows";
+import useViewPreset from "../../hooks/useViewPreset";
+import { actorLabel } from "../../utils/actorLabel";
+import { cakupan } from "../purchasing/daftarBagian";
 import DesignFormModal from "./DesignFormModal";
-import DesignDetailPage from "./design/DesignDetailPage";
 import CategoryManagerModal from "./design/CategoryManagerModal";
 import DateQuickNav from "./design/DateQuickNav";
-import { DesignCard, FilterField, Kpi, ShowcaseCard } from "./design/DesignCards";
+import { DesignCard, FilterField, ShowcaseCard } from "./design/DesignCards";
+import DesignDetailPage from "./design/DesignDetailPage";
 import {
-  activeFilterCount, ARTWORK_OPTS, DESIGN_MODES, designStats, EMPTY_DATE, EMPTY_FILTER, filterDesigns, HOLD_OPTS,
-  ORIGIN_OPTS, OWN_OPTS, PROD_OPTS, PROOFING_OPTS, REVISION_OPTS, rowsForMode, SCORE_OPTS, statusCounts, statusOptions,
+  activeFilterCount, ARTWORK_OPTS, DESIGN_MODES, designStats, EMPTY_DATE, EMPTY_FILTER, filterDesigns, HOLD_OPTS, ORIGIN_OPTS, OWN_OPTS,
+  PERLU_DINILAI, PROD_OPTS, PROOFING_OPTS, REVISION_OPTS, rowsForMode, SCORE_OPTS, statusCounts, statusOptions, SUDAH_ACC,
 } from "./design/designFilters";
 import { listDesigns, studioCategories } from "./rndApi";
-import { DESIGN_STATUS_META, errMsg } from "./rndMeta";
-import { can } from "../../config/roles";
-import { actorLabel } from "../../utils/actorLabel";
+import { errMsg } from "./rndMeta";
 
-// Audit UI 24 Okt (049) — di HP 11 dropdown saringan (±1.300px) dilipat dulu; layar lebar tetap terbuka.
-const wideScreen = () => (typeof window === "undefined" || !window.matchMedia ? true : window.matchMedia("(min-width: 768px)").matches);
 const MODE_KEYS = DESIGN_MODES.map((m) => m.key);
 const presetStatus = (s) => (s && s !== "acc" ? s : "");
 
@@ -55,7 +60,8 @@ export default function RndDesignsView({ currentUser, selectedEntity, focus, onF
   const [okMsg, setOkMsg] = useState("");
   const [f, setF] = useState(() => ({ ...EMPTY_FILTER, status: presetStatus(preset?.status) }));
   const [date, setDate] = useState(EMPTY_DATE);
-  const [showFilters, setShowFilters] = useState(wideScreen);
+  const [showFilters, setShowFilters] = useState(false);
+  const hp = useIsMobile();
   const [modal, setModal] = useState(null);
   const [openId, setOpenId] = useState(focus?.designId || null);
   const [catModal, setCatModal] = useState(false);
@@ -87,13 +93,10 @@ export default function RndDesignsView({ currentUser, selectedEntity, focus, onF
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params = {};
-      if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
-      if (f.line) params.line = f.line;
-      const res = await listDesigns(params);
+      const res = await listDesigns({ ...cakupan(selectedEntity), ...(f.line ? { line: f.line } : {}) });
       setRows(Array.isArray(res) ? res : res?.items || []);
       setError("");
-    } catch (e) { setError(errMsg(e, "Gagal memuat master desain.")); } finally { setLoading(false); }
+    } catch (e) { setError(errMsg(e, "Daftar desain belum bisa dimuat.")); } finally { setLoading(false); }
   }, [selectedEntity, f.line]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { studioCategories({ status: "all" }).then(setCats).catch(() => setCats([])); }, [catModal]);
@@ -104,138 +107,97 @@ export default function RndDesignsView({ currentUser, selectedEntity, focus, onF
   const products = useMemo(() => {
     const m = new Map(); modeRows.forEach((r) => (r.recommended_products || []).forEach((p) => m.set(p.id, p))); return [...m.values()];
   }, [modeRows]);
-  const catOpts = useMemo(() => [{ value: "", label: "Semua kategori pattern" },
-    ...cats.filter((c) => c.design_type === "pattern").map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))], [cats]);
-  const dcatOpts = useMemo(() => [{ value: "", label: "Semua kategori desain" },
-    ...cats.filter((c) => c.design_type === "design").map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))], [cats]);
+  const catOpts = useMemo(() => [{ value: "", label: "Semua" },
+    ...cats.filter((c) => c.design_type === "pattern").map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))], [cats]);
+  const dcatOpts = useMemo(() => [{ value: "", label: "Semua" },
+    ...cats.filter((c) => c.design_type === "design").map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))], [cats]);
 
   const filtered = useMemo(() => filterDesigns(modeRows, f, date), [modeRows, f, date]);
   const stats = useMemo(() => designStats(rows), [rows]);
-  const activeFilters = activeFilterCount(f, date, mode);
+  // Status punya pilihannya sendiri di bilah, jadi tidak dihitung lagi di tombol Saring (kecuali di HP, semuanya di satu tombol).
+  const lain = activeFilterCount({ ...f, status: "" }, date, mode);
+  const saringan = lain + (hp ? [f.status, f.line].filter(Boolean).length : 0);
   // UAT 24 Okt (audit UI tahap 2) — G5-41: hitungan per chip status = jumlah desain berstatus itu.
   const counts = useMemo(() => statusCounts(modeRows), [modeRows]);
-  const resetFilters = () => { setF({ ...EMPTY_FILTER, line: f.line, status: gallery ? f.status : "" }); setDate(EMPTY_DATE); };
+  const resetFilters = () => { setF({ ...EMPTY_FILTER }); setDate(EMPTY_DATE); };
+  const { pageRows, pager } = usePagedRows(filtered, { pageSize: 24, testId: "rnd-designs-pager" });
 
   if (openId) {
     return <DesignDetailPage designId={openId} currentUser={currentUser} onBack={() => setOpenId(null)} onChanged={load} />;
   }
 
+  const statusSaring = (
+    <FilterSelect testId="rnd-filter-status" ariaLabel="Status desain" value={f.status} onChange={(v) => set("status", v || "")}
+      options={statusOptions(mode).map((o) => ({ ...o, count: counts[o.key] || 0, testId: `rnd-filter-status-${o.key || "all"}` }))} />
+  );
+  const liniSaring = <LineFilter value={f.line} onChange={(v) => set("line", v)} storageKey="rnd-designs" allowed={currentUser?.allowed_line_codes} testId="rnd-designs-line-filter" />;
+  const kartuStatus = (label, value, key, tid) => ({ label, value, testId: tid, active: f.status === key, onClick: () => set("status", f.status === key ? "" : key) });
+  const disaring = Boolean(f.q.trim() || f.status || f.line || lain);
+
   return (
-    <div data-testid="rnd-designs-view" data-mode={mode}>
+    <div data-testid="rnd-designs-view" data-mode={mode} className="view-container">
+      <PageHeader title={<span data-testid="rnd-designs-title">Desain & Pattern</span>}
+        help="Kode desain terbentuk sendiri dari inisial desainer, jenis, dan kategorinya. Galeri hanya memuat desain yang sudah ACC; klik gambarnya untuk rincian, kepemilikan, dan klaim." />
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="rnd-designs-error" />
+      <OkNotice message={okMsg} onDismiss={() => setOkMsg("")} testId="rnd-designs-ok" />
+      {!gallery && (
+        <MetricRow testId="rnd-designs-stats" items={[
+          kartuStatus("Menunggu penilaian", stats.review, PERLU_DINILAI, "rnd-designs-kpi-review"),
+          kartuStatus("Perlu revisi", stats.revision, "revision", "rnd-designs-kpi-revision"),
+          kartuStatus("Sudah ACC", stats.acc, SUDAH_ACC, "rnd-designs-kpi-acc"),
+          { label: "Sedang ditahan", value: stats.hold, testId: "rnd-designs-kpi-hold", active: f.hold === "yes", onClick: () => set("hold", f.hold === "yes" ? "" : "yes") },
+        ]} />
+      )}
+      <PageTabs testId="rnd-designs-tabs" value={mode} onChange={switchMode} tabs={modeTabs} ariaLabel="Tampilan desain" />
+      <ListToolbar testId="rnd-designs-toolbar" count={<span data-testid="gallery-count">{filtered.length} desain</span>}
+        actions={<>
+          {canAssess && <Button testId="rnd-designs-categories" onClick={() => setCatModal(true)}>Kategori</Button>}
+          {canCreate && <Button jenis="utama" icon={Plus} testId="design-create-button" onClick={() => setModal({ mode: "create" })}>Buat desain</Button>}
+        </>}>
+        <SearchInput testId="rnd-designs-search" className="sm:!w-60" placeholder="Cari kode, judul, tag, desainer" value={f.q} onChange={(v) => set("q", v)} />
+        {!hp && statusSaring}
+        {!hp && liniSaring}
+        <Button icon={SlidersHorizontal} testId="rnd-designs-toggle-filters" aria-expanded={showFilters} onClick={() => setShowFilters(true)}>Saring{saringan ? ` (${saringan})` : ""}</Button>
+      </ListToolbar>
 
-      <div className="section-card mb-3">
-        {/* Audit UI 24 Okt (049) — kepala boleh turun baris: "Desain Baru" dulu keluar layar di HP. */}
-        <div className="section-head flex-wrap">
-          <div className="flex items-center gap-2">
-            <Layers size={16} className="text-[#0058CC]" />
-            <h2 data-testid="rnd-designs-title">Desain & Pattern (Master)</h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {canAssess && (
-              <button className="secondary-button" onClick={() => setCatModal(true)} data-testid="rnd-designs-categories"><Tags size={13} /> Kategori</button>
-            )}
-            <button className="secondary-button" onClick={load} data-testid="rnd-designs-refresh"><RefreshCw size={13} /> Muat ulang</button>
-            {canCreate && (
-              <button className="primary-button" data-testid="design-create-button" onClick={() => setModal({ mode: "create" })}>
-                <Plus size={13} /> Desain Baru
-              </button>
-            )}
-          </div>
+      {loading ? (
+        <p className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="rnd-designs-loading">Memuat desain…</p>
+      ) : filtered.length === 0 ? (
+        <div className="px-4 py-10 text-center text-fs-14 text-kn-text-2" data-testid="rnd-designs-empty">
+          {disaring ? <><p>Tidak ada desain yang cocok dengan saringan.</p><button type="button" className="link-button mt-1" data-testid="rnd-designs-clear" onClick={resetFilters}>Hapus saringan</button></>
+            : gallery ? <p data-testid="gallery-empty">Belum ada desain yang ACC. Desain tampil di sini sesudah disetujui.</p> : <p>Belum ada desain. Buat desain baru, kodenya terbentuk sendiri.</p>}
         </div>
-        <PageTabs testId="rnd-designs-tabs" value={mode} onChange={switchMode} tabs={modeTabs} ariaLabel="Tampilan desain" className="!mb-0 px-3" />
-        <div className="section-body space-y-2.5">
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-8" data-testid="rnd-designs-stats">
-            <Kpi label="Total desain" value={stats.total} />
-            <Kpi label="Menunggu review" value={stats.review} tone="#0058CC" />
-            <Kpi label="Perlu revisi" value={stats.revision} tone="#C62828" />
-            <Kpi label="Tahap final" value={stats.final} tone="#A05000" />
-            <Kpi label="ACC / Aktif" value={stats.acc} tone="#1B7F4B" />
-            <Kpi label="Sedang ditahan" value={stats.hold} tone="#B24A00" testId="rnd-designs-kpi-hold" onClick={() => set("hold", f.hold === "yes" ? "" : "yes")} active={f.hold === "yes"} />
-            <Kpi label="Proofing berjalan" value={stats.proofing} tone="#6B219A" testId="rnd-designs-kpi-proofing" onClick={() => set("proofing", f.proofing === "in_progress" ? "" : "in_progress")} active={f.proofing === "in_progress"} />
-            <Kpi label="Jadi master produk" value={stats.master} tone="#0058CC" testId="rnd-designs-kpi-master" onClick={() => set("proofing", f.proofing === "master" ? "" : "master")} active={f.proofing === "master"} />
-          </div>
-          <OkNotice message={okMsg} onDismiss={() => setOkMsg("")} testId="rnd-designs-ok" />
-          {gallery && (
-            <p className="text-[11px] text-[#6B6B73]" data-testid="rnd-designs-gallery-note">
-              Galeri hanya memuat desain yang sudah disetujui penilai (ACC / final / aktif). Klik kartu untuk rincian, kepemilikan &amp; klaim.
-            </p>
-          )}
-          <DateQuickNav value={date} onChange={setDate} testId="design-date-nav" />
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] max-w-sm flex-1">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input data-testid="rnd-designs-search" value={f.q} onChange={(e) => set("q", e.target.value)} className="field !pl-8"
-                placeholder="Cari kode / judul / tag / desainer / SKU master…" />
-            </div>
-            <LineFilter value={f.line} onChange={(v) => set("line", v)} storageKey="rnd-designs"
-              allowed={currentUser?.allowed_line_codes} testId="rnd-designs-line-filter" />
-            <button className={`secondary-button ${activeFilters ? "!border-[#0058CC] !text-[#0058CC]" : ""}`} onClick={() => setShowFilters((s) => !s)}
-              data-testid="rnd-designs-toggle-filters">
-              <Filter size={13} /> Filter {activeFilters ? `(${activeFilters})` : ""}
-            </button>
-            {activeFilters > 0 && (
-              <button className="text-[11px] text-[#0058CC] underline" onClick={resetFilters} data-testid="rnd-designs-reset-filter">
-                <X size={10} className="inline" /> reset
-              </button>
-            )}
-          </div>
-          {/* L-01: status = FilterChips (dulu tab garis di dalam panel saringan). */}
-          <FilterSelect testId="rnd-filter-status" ariaLabel="Status desain" value={f.status} onChange={(v) => set("status", v || "")}
-            options={statusOptions(mode).map((o) => ({ ...o, count: counts[o.key] || 0, testId: `rnd-filter-status-${o.key || "all"}` }))} />
-          {showFilters && (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5" data-testid="rnd-designs-filters">
-              {/* G5-41: setiap saringan diberi label ringkas di atasnya (dulu 11 dropdown tanpa label). */}
-              {gallery && <FilterField label="Kepemilikan"><KNSelect data-testid="rnd-filter-ownership" className="field" value={f.own} options={OWN_OPTS} onValueChange={(v) => set("own", v)} /></FilterField>}
-              {gallery && <FilterField label="Produksi"><KNSelect data-testid="rnd-filter-produced" className="field" value={f.produced} options={PROD_OPTS} onValueChange={(v) => set("produced", v)} /></FilterField>}
-              <FilterField label="Ditahan"><KNSelect data-testid="rnd-filter-hold" className="field" value={f.hold} options={HOLD_OPTS} onValueChange={(v) => set("hold", v)} /></FilterField>
-              <FilterField label="Asal desain"><KNSelect data-testid="rnd-filter-origin" className="field" value={f.origin} options={ORIGIN_OPTS} onValueChange={(v) => set("origin", v)} /></FilterField>
-              <FilterField label="Proofing"><KNSelect data-testid="rnd-filter-proofing" className="field" value={f.proofing} options={PROOFING_OPTS} onValueChange={(v) => set("proofing", v)} /></FilterField>
-              <FilterField label="Kategori pattern"><KNSelect data-testid="rnd-filter-category" className="field" value={f.cat} options={catOpts} onValueChange={(v) => set("cat", v)} searchable /></FilterField>
-              <FilterField label="Kategori desain"><KNSelect data-testid="rnd-filter-dcategory" className="field" value={f.dcat} options={dcatOpts} onValueChange={(v) => set("dcat", v)} /></FilterField>
-              <FilterField label="Desainer"><KNSelect data-testid="rnd-filter-designer" className="field" value={f.designer} searchable
-                options={[{ value: "", label: "Semua desainer" }, ...designers.map((n) => ({ value: n, label: actorLabel(n) }))]} onValueChange={(v) => set("designer", v)} /></FilterField>
-              <FilterField label="Tag"><KNSelect data-testid="rnd-filter-tag" className="field" value={f.tag} searchable
-                options={[{ value: "", label: "Semua tag" }, ...tags.map((t) => ({ value: t, label: t }))]} onValueChange={(v) => set("tag", v)} /></FilterField>
-              <FilterField label="Peruntukan produk"><KNSelect data-testid="rnd-filter-product" className="field" value={f.product} searchable
-                options={[{ value: "", label: "Semua peruntukan produk" }, ...products.map((p) => ({ value: p.id, label: `${p.sku} — ${p.name}` }))]} onValueChange={(v) => set("product", v)} /></FilterField>
-              <FilterField label="Ronde revisi"><KNSelect data-testid="rnd-filter-revision" className="field" value={f.revision} options={REVISION_OPTS} onValueChange={(v) => set("revision", v)} /></FilterField>
-              <FilterField label="Nilai ACC"><KNSelect data-testid="rnd-filter-score" className="field" value={f.score} options={SCORE_OPTS} onValueChange={(v) => set("score", v)} /></FilterField>
-              <FilterField label="Berkas desain"><KNSelect data-testid="rnd-filter-artwork" className="field" value={f.artwork} options={ARTWORK_OPTS} onValueChange={(v) => set("artwork", v)} /></FilterField>
-            </div>
-          )}
-          {gallery && <p className="text-[11px] text-[#6B6B73]" data-testid="gallery-count"><b>{filtered.length}</b> dari {modeRows.length} desain ACC</p>}
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid={gallery ? "gallery-grid" : "design-grid"}>
+          {pageRows.map((d) => (gallery ? <ShowcaseCard key={d.id} g={d} onOpen={() => setOpenId(d.id)} /> : <DesignCard key={d.id} d={d} onOpen={() => setOpenId(d.id)} />))}
         </div>
-      </div>
+      )}
+      {filtered.length > 24 && <div className="mt-3">{pager}</div>}
 
-      <div className="section-card">
-        <div className="section-body">
-          {loading ? (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, i) => <div key={i} className="h-[230px] animate-pulse rounded-lg bg-[#F5F5F7]" />)}
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="rnd-designs-empty">
-              <Layers className="mx-auto mb-2 text-gray-300" size={28} />
-              {(f.status && activeFilters === (gallery ? 0 : 1) && !f.q.trim()) ? (
-                <p>Tidak ada desain berstatus <b>{DESIGN_STATUS_META[f.status]?.label || f.status}</b>.{" "}
-                  <button type="button" className="link-button" data-testid="rnd-designs-show-all" onClick={() => set("status", "")}>Tampilkan semua</button></p>
-              ) : (activeFilters || f.q.trim()) ? <p>Tidak ada desain yang cocok dengan saringan saat ini.{" "}
-                  <button type="button" className="link-button" data-testid="rnd-designs-clear" onClick={resetFilters}>Hapus saringan</button></p>
-                : gallery ? <p data-testid="gallery-empty">Belum ada desain yang di-ACC. Desain tampil di sini otomatis setelah disetujui penilai.</p>
-                  : <p>Belum ada desain. Buat desain baru — kode terbentuk otomatis dari inisial desainer, jenis, dan kategori.</p>}
-            </div>
-          ) : gallery ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid="gallery-grid">
-              {filtered.map((g) => <ShowcaseCard key={g.id} g={g} onOpen={() => setOpenId(g.id)} />)}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-              {filtered.map((d) => <DesignCard key={d.id} d={d} onOpen={() => setOpenId(d.id)} />)}
-            </div>
-          )}
+      <DetailPopup open={showFilters} onClose={() => setShowFilters(false)} title="Saring desain" testId="rnd-designs-saring" maxWidth="max-w-3xl"
+        footer={<>
+          {saringan > 0 && <Button testId="rnd-designs-reset-filter" onClick={() => { resetFilters(); setShowFilters(false); }}>Hapus saringan</Button>}
+          <Button jenis="utama" testId="rnd-designs-pakai-filter" onClick={() => setShowFilters(false)}>Tampilkan {filtered.length} desain</Button>
+        </>}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="rnd-designs-filters">
+          {hp && <FilterField label="Status">{statusSaring}</FilterField>}
+          {hp && <FilterField label="Lini">{liniSaring}</FilterField>}
+          {gallery && <FilterField label="Kepemilikan"><KNSelect data-testid="rnd-filter-ownership" className="field" value={f.own} options={OWN_OPTS} onValueChange={(v) => set("own", v)} /></FilterField>}
+          {gallery && <FilterField label="Produksi"><KNSelect data-testid="rnd-filter-produced" className="field" value={f.produced} options={PROD_OPTS} onValueChange={(v) => set("produced", v)} /></FilterField>}
+          <FilterField label="Ditahan"><KNSelect data-testid="rnd-filter-hold" className="field" value={f.hold} options={HOLD_OPTS} onValueChange={(v) => set("hold", v)} /></FilterField>
+          <FilterField label="Proofing"><KNSelect data-testid="rnd-filter-proofing" className="field" value={f.proofing} options={PROOFING_OPTS} onValueChange={(v) => set("proofing", v)} /></FilterField>
+          <FilterField label="Asal desain"><KNSelect data-testid="rnd-filter-origin" className="field" value={f.origin} options={ORIGIN_OPTS} onValueChange={(v) => set("origin", v)} /></FilterField>
+          <FilterField label="Kategori motif"><KNSelect data-testid="rnd-filter-category" className="field" value={f.cat} options={catOpts} onValueChange={(v) => set("cat", v)} searchable /></FilterField>
+          <FilterField label="Kategori desain"><KNSelect data-testid="rnd-filter-dcategory" className="field" value={f.dcat} options={dcatOpts} onValueChange={(v) => set("dcat", v)} /></FilterField>
+          <FilterField label="Desainer"><KNSelect data-testid="rnd-filter-designer" className="field" value={f.designer} options={[{ value: "", label: "Semua" }, ...designers.map((n) => ({ value: n, label: actorLabel(n) }))]} onValueChange={(v) => set("designer", v)} searchable /></FilterField>
+          <FilterField label="Tag"><KNSelect data-testid="rnd-filter-tag" className="field" value={f.tag} options={[{ value: "", label: "Semua" }, ...tags.map((t) => ({ value: t, label: t }))]} onValueChange={(v) => set("tag", v)} searchable /></FilterField>
+          <FilterField label="Untuk barang"><KNSelect data-testid="rnd-filter-product" className="field" value={f.product} options={[{ value: "", label: "Semua" }, ...products.map((p) => ({ value: p.id, label: `${p.name} (${p.sku})` }))]} onValueChange={(v) => set("product", v)} searchable /></FilterField>
+          <FilterField label="Ronde revisi"><KNSelect data-testid="rnd-filter-revision" className="field" value={f.revision} options={REVISION_OPTS} onValueChange={(v) => set("revision", v)} /></FilterField>
+          <FilterField label="Nilai ACC"><KNSelect data-testid="rnd-filter-score" className="field" value={f.score} options={SCORE_OPTS} onValueChange={(v) => set("score", v)} /></FilterField>
+          <FilterField label="Berkas desain"><KNSelect data-testid="rnd-filter-artwork" className="field" value={f.artwork} options={ARTWORK_OPTS} onValueChange={(v) => set("artwork", v)} /></FilterField>
         </div>
-      </div>
+        <div className="mt-4"><p className="field-label">Tanggal</p><DateQuickNav value={date} onChange={setDate} testId="design-date-nav" /></div>
+      </DetailPopup>
 
       {modal && (
         <DesignFormModal mode={modal.mode} design={modal.design} canManageMaster={canAssess} onClose={() => setModal(null)}

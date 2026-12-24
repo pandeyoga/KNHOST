@@ -1,29 +1,31 @@
-import { useEffect, useMemo, useState } from "react";
-import KNDatePicker from "@/components/KNDatePicker";
-import MoneyInput from "@/components/MoneyInput";
-import axios, { API } from "../../services/apiClient";
-import { Ship, Plus, Trash2, Layers, Loader2 } from "lucide-react";
-import FormModal from "@/components/FormModal";
-import { formatCurrency, formatQty } from "../../utils/formatters";
-import KNSelect from "../../components/KNSelect";
-
 /**
- * LandedCostCreateModal (Fase 5.4) — buat voucher landed cost dari 1+ PO.
- * Preview alokasi dihitung client-side (panduan); kebenaran final = server saat approve.
- *
- * Audit UI 24 Okt (033): kaki modal distandarkan lewat FormModal (Batal · Simpan Draf ·
- * Kirim di kanan), galat tampil di dalam modal, istilah Inggris diganti.
+ * LandedCostCreateModal — buat biaya masuk dari satu PO atau lebih.
+ * Pembagian ke roll di sini hanya perkiraan; angka akhirnya dihitung server saat disetujui.
  */
-const BASIS_OPTIONS = [
-  { value: "value", label: "Proporsional Nilai (biaya × panjang)" },
-  { value: "quantity", label: "Proporsional Kuantitas (panjang)" },
-];
-const CATEGORY_OPTIONS = [
-  { value: "freight", label: "Ongkos Angkut" },
-  { value: "duty", label: "Bea Masuk" },
-  { value: "insurance", label: "Asuransi" },
-  { value: "handling", label: "Bongkar Muat" },
-  { value: "other", label: "Lainnya" },
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import axios, { API } from "../../services/apiClient";
+import { apiErrorText } from "../../utils/apiError";
+import { formatCurrency, formatQty } from "../../utils/formatters";
+import Button, { IconButton } from "../../components/Button";
+import FormModal from "../../components/FormModal";
+import KNDatePicker from "../../components/KNDatePicker";
+import KNSelect from "../../components/KNSelect";
+import MoneyInput from "../../components/MoneyInput";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { Bagian, Isian } from "./daftarBagian";
+
+const BASIS_OPTIONS = [{ value: "value", label: "Menurut nilai barang" }, { value: "quantity", label: "Menurut panjang roll" }];
+export const KATEGORI_BIAYA = { freight: "Ongkos angkut", duty: "Bea masuk", insurance: "Asuransi", handling: "Bongkar muat", other: "Lainnya" };
+const CATEGORY_OPTIONS = Object.entries(KATEGORI_BIAYA).map(([value, label]) => ({ value, label }));
+
+const KOLOM_ROLL = [
+  { key: "roll_no", header: "Roll", mobile: "title" },
+  { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 240 },
+  { key: "length", header: "Panjang", align: "right", render: (a) => `${formatQty(a.length)}${a.unit ? ` ${a.unit}` : ""}` },
+  { key: "current_unit_cost", header: "Harga pokok kini", align: "right", render: (a) => formatCurrency(a.current_unit_cost) },
+  { key: "per_unit", header: "Tambahan per satuan", align: "right", mobile: "amount", render: (a) => `+${formatCurrency(a.per_unit)}` },
+  { key: "new_unit_cost", header: "Harga pokok baru", align: "right", render: (a) => <b>{formatCurrency(a.new_unit_cost)}</b> },
 ];
 
 const round2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
@@ -102,7 +104,7 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
       }
       setRolls(merged);
     } catch (e) {
-      fail(e.response?.data?.detail || "Gagal memuat roll PO.");
+      fail(apiErrorText(e, "Roll PO tidak bisa dimuat."));
     } finally { setLoadingCtx(false); }
   }
 
@@ -115,11 +117,11 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
   function removeLine(i) { setLines((arr) => (arr.length > 1 ? arr.filter((_, idx) => idx !== i) : arr)); }
 
   async function submit(now) {
-    if (!selectedPoIds.length) { fail("Pilih minimal 1 PO."); return; }
+    if (!selectedPoIds.length) { fail("Pilih dulu PO yang menanggung biaya ini."); return; }
     const costLines = lines.filter((l) => Number(l.amount) > 0)
       .map((l) => ({ category: l.category, description: l.description, amount: Number(l.amount) }));
-    if (!costLines.length) { fail("Minimal 1 baris biaya dengan nominal > 0."); return; }
-    if (!rolls.length) { fail("PO terpilih belum punya roll diterima (GR). Selesaikan penerimaan dulu."); return; }
+    if (!costLines.length) { fail("Isi paling sedikit satu biaya dengan nilai lebih dari 0."); return; }
+    if (!rolls.length) { fail("Barang PO yang dipilih belum diterima, jadi biayanya belum bisa dibagi."); return; }
     setErr("");
     setBusy(true);
     try {
@@ -133,146 +135,65 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
       onCreated?.(r.data);
       reset();
     } catch (e) {
-      fail(e.response?.data?.detail || "Gagal membuat dokumen biaya masuk.");
+      fail(apiErrorText(e, "Biaya masuk tidak bisa disimpan."));
     } finally { setBusy(false); }
   }
 
   if (!open) return null;
 
-  const footer = (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      <button type="button" data-testid="lc-create-close" onClick={onClose} disabled={busy} className="secondary-button">Batal</button>
-      <button type="button" data-testid="lc-save-draft" onClick={() => submit(false)} disabled={busy} className="secondary-button">Simpan Draf</button>
-      <button type="button" data-testid="lc-submit-now" onClick={() => submit(true)} disabled={busy} className="primary-button">
-        {busy && <Loader2 size={13} className="animate-spin" />} Kirim ke Manajer
-      </button>
-    </div>
-  );
+  const kolomBiaya = [
+    { key: "category", header: "Jenis biaya", mobile: "title",
+      render: (l, i) => <KNSelect data-testid={`lc-line-category-${i}`} value={l.category} onValueChange={(v) => updateLine(i, { category: v })} className="field" options={CATEGORY_OPTIONS} /> },
+    { key: "description", header: "Keterangan", mobile: "field",
+      render: (l, i) => <input data-testid={`lc-line-desc-${i}`} aria-label={`Keterangan biaya ${i + 1}`} value={l.description} onChange={(e) => updateLine(i, { description: e.target.value })} className="field w-full" /> },
+    { key: "amount", header: "Nilai (Rp)", align: "right", mobile: "field",
+      render: (l, i) => <MoneyInput testId={`lc-line-amount-${i}`} value={l.amount} onChange={(v) => updateLine(i, { amount: v })} className="field text-right" placeholder="0" /> },
+    { key: "hapus", header: "", mobile: "amount",
+      render: (_, i) => <IconButton icon={Trash2} label="Hapus baris biaya" testId={`lc-line-remove-${i}`} disabled={lines.length === 1} onClick={() => removeLine(i)} /> },
+  ];
 
   return (
-    <FormModal open={open} onClose={onClose} size="lg" icon={Ship} busy={busy}
-      testId="landed-cost-create-modal"
-      title="Buat Biaya Masuk"
-      subtitle="Ongkos angkut, bea, asuransi & bongkar muat dibebankan ke HPP roll setelah disetujui manajer."
-      error={err} footer={footer}>
-        <div className="space-y-3">
-          {/* PO selection */}
-          <Field label={`Pesanan Pembelian (bisa lebih dari satu)${selectedPoIds.length ? ` · ${selectedPoIds.length} dipilih` : ""}`} req>
-            {pos.length > 6 && (
-              <input data-testid="lc-po-search" className="field mb-1.5" value={poQ} onChange={(e) => setPoQ(e.target.value)}
-                placeholder="Cari nomor PO / supplier…" aria-label="Cari PO" />
-            )}
-            <div className="rounded-md border border-[#EFF0F2] max-h-[220px] overflow-y-auto p-1" data-testid="lc-po-list">
-              {pos.length === 0 && <p className="text-[11px] text-[#9A9BA3] px-2 py-2">Tidak ada PO diterima yang bisa dibebani.</p>}
-              {pos.length > 0 && shownPos.length === 0 && <p className="text-[11px] text-[#9A9BA3] px-2 py-2">Tidak ada PO yang cocok dengan “{poQ.trim()}”.</p>}
-              {shownPos.map((p) => (
-                <label key={p.id} data-testid={`lc-po-option-${p.id}`}
-                       className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-[#FAFBFC] cursor-pointer text-[11.5px]">
-                  <input type="checkbox" checked={selectedPoIds.includes(p.id)} onChange={() => togglePo(p.id)} />
-                  <span className="font-semibold text-[#0058CC]">{p.po_number}</span>
-                  <span className="text-[#6B6B73] truncate">· {p.supplier_name}</span>
-                </label>
-              ))}
-            </div>
-          </Field>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field label="Penyedia Jasa">
-              <input data-testid="lc-provider-input" value={provider} onChange={(e) => setProvider(e.target.value)}
-                className="field" placeholder="mis. Forwarder / Bea Cukai" />
-            </Field>
-            <Field label="No. Faktur Penyedia">
-              <input data-testid="lc-invoice-input" value={invNo} onChange={(e) => setInvNo(e.target.value)}
-                className="field" placeholder="opsional — mencegah faktur tercatat dua kali" />
-            </Field>
-            <Field label="Basis Alokasi">
-              <KNSelect data-testid="lc-basis-select" value={basis} onValueChange={setBasis} className="field" options={BASIS_OPTIONS} />
-            </Field>
+    <FormModal open={open} onClose={onClose} size="lg" busy={busy} testId="landed-cost-create-modal" title="Buat biaya masuk"
+      subtitle="Dibebankan ke nilai roll sesudah disetujui." error={err}
+      footer={<div className="kn-modal-actions">
+        <Button testId="lc-create-close" onClick={onClose} disabled={busy}>Batal</Button>
+        <Button testId="lc-save-draft" onClick={() => submit(false)} disabled={busy}>Simpan draf</Button>
+        <Button jenis="utama" testId="lc-submit-now" onClick={() => submit(true)} sibuk={busy}>Kirim untuk disetujui</Button>
+      </div>}>
+      <div className="space-y-4">
+        <Bagian judul="PO yang menanggung biaya" kanan={selectedPoIds.length > 0 && <span className="text-fs-14 text-kn-text-2">{selectedPoIds.length} dipilih</span>}>
+          {pos.length > 6 && <input data-testid="lc-po-search" className="field mb-1.5 w-full" value={poQ} onChange={(e) => setPoQ(e.target.value)} placeholder="Cari nomor PO atau pemasok" aria-label="Cari PO" />}
+          <div className="max-h-[220px] overflow-y-auto rounded-md border border-kn-row p-1" data-testid="lc-po-list">
+            {shownPos.length === 0 && <p className="px-2 py-2 text-fs-14 text-kn-text-2">{pos.length === 0 ? "Belum ada PO yang barangnya sudah diterima." : `Tidak ada PO yang cocok dengan “${poQ.trim()}”.`}</p>}
+            {shownPos.map((p) => (
+              <label key={p.id} data-testid={`lc-po-option-${p.id}`} className="flex min-h-8 cursor-pointer items-center gap-2 rounded px-2 text-fs-14 hover:bg-kn-neutral-soft max-sm:min-h-11">
+                <input type="checkbox" className="h-4 w-4 shrink-0 accent-kn-action" checked={selectedPoIds.includes(p.id)} onChange={() => togglePo(p.id)} />
+                <span className="shrink-0 font-semibold">{p.po_number}</span><span className="truncate text-kn-text-2">{p.supplier_name}</span>
+              </label>
+            ))}
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field label="Tanggal Dokumen">
-              <KNDatePicker data-testid="lc-voucher-date" value={voucherDate} onChange={setVoucherDate} />
-            </Field>
-            <Field label="Jatuh Tempo">
-              <KNDatePicker data-testid="lc-due-date" value={dueDate} onChange={setDueDate} />
-            </Field>
-            <Field label="Catatan">
-              <input value={notes} onChange={(e) => setNotes(e.target.value)} className="field" placeholder="opsional" />
-            </Field>
-          </div>
-
-          {/* Cost lines */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="field-label !mb-0">Baris Biaya Tambahan <span className="req">*</span></label>
-              <button type="button" data-testid="lc-add-line" onClick={addLine} className="secondary-button !px-2 !py-1 text-[11px]"><Plus size={11} /> Tambah</button>
-            </div>
-            <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
-             <div className="min-w-[520px]">
-              <div className="grid grid-cols-[150px_1fr_140px_36px] whitespace-nowrap px-2.5 py-1.5 bg-[#FAFBFC] text-[11px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-                <span>Kategori</span><span>Deskripsi</span><span className="text-right">Nominal (Rp)</span><span></span>
-              </div>
-              {lines.map((l, i) => (
-                <div key={i} data-testid={`lc-line-${i}`} className="grid grid-cols-[150px_1fr_140px_36px] gap-1 items-center px-2.5 py-1.5 border-b border-[#EFF0F2] last:border-0">
-                  <KNSelect data-testid={`lc-line-category-${i}`} value={l.category} onValueChange={(v) => updateLine(i, { category: v })} className="field" options={CATEGORY_OPTIONS} />
-                  <input data-testid={`lc-line-desc-${i}`} value={l.description} onChange={(e) => updateLine(i, { description: e.target.value })} className="field" placeholder="keterangan" />
-                  <MoneyInput testId={`lc-line-amount-${i}`} value={l.amount} onChange={(v) => updateLine(i, { amount: v })} className="field text-right" placeholder="0" />
-                  <button type="button" data-testid={`lc-line-remove-${i}`} onClick={() => removeLine(i)} className="icon-button !w-7 !h-7" title="Hapus"><Trash2 size={13} className="text-red-500" /></button>
-                </div>
-              ))}
-              <div className="grid grid-cols-[150px_1fr_140px_36px] px-2.5 py-1.5 bg-[#FAFBFC] border-t border-[#EFF0F2]">
-                <span className="text-[11px] font-bold uppercase text-[#6B6B73] col-span-2 text-right pr-2">Total Biaya</span>
-                <span className="text-[12px] font-bold tabular-nums text-right" data-testid="lc-total-cost">{formatCurrency(totalCost)}</span>
-                <span></span>
-              </div>
-             </div>
-            </div>
-          </div>
-
-          {/* Allocation preview */}
-          {loadingCtx && <div className="py-4 text-center text-[12px] text-[#6B6B73]">Memuat roll...</div>}
-          {!loadingCtx && selectedPoIds.length > 0 && (
-            <div className="rounded-md border border-[#EFF0F2] overflow-hidden" data-testid="lc-alloc-preview">
-              <div className="flex items-center justify-between px-3 py-2 bg-[#FAFBFC] border-b border-[#EFF0F2]">
-                <div className="flex items-center gap-1.5">
-                  <Layers size={13} className="text-[#0058CC]" />
-                  <span className="text-[11px] font-bold text-[#3C3C43]">Pratinjau Alokasi — {rolls.length} roll · basis {preview.basis === "quantity" ? "kuantitas" : "nilai"}</span>
-                </div>
-                <span className="text-[11px] text-[#6B6B73]">Nilai dasar: {formatCurrency(totalBaseValue)}</span>
-              </div>
-              {rolls.length === 0 ? (
-                <div className="py-4 text-center text-[11.5px] text-amber-600">PO terpilih belum punya roll diterima (GR).</div>
-              ) : (
-                <div className="max-h-[200px] overflow-auto">
-                 <div className="min-w-[600px]">
-                  <div className="grid grid-cols-[90px_1.4fr_80px_100px_100px_110px] whitespace-nowrap px-2.5 py-1 bg-white text-[11px] font-bold uppercase text-[#9A9BA3] border-b border-[#EFF0F2] sticky top-0">
-                    <span>Roll</span><span>Produk</span><span className="text-right">Panjang</span><span className="text-right">HPP Kini</span><span className="text-right">+ Biaya/unit</span><span className="text-right">HPP Baru</span>
-                  </div>
-                  {preview.allocations.map((a, i) => (
-                    <div key={a.roll_id} data-testid={`lc-alloc-row-${i}`} className="grid grid-cols-[90px_1.4fr_80px_100px_100px_110px] items-center px-2.5 py-1 border-b border-[#F2F3F5] last:border-0 text-[11px]">
-                      <span className="font-mono">{a.roll_no}</span>
-                      <span className="truncate">{a.product_name}</span>
-                      <span className="tabular-nums text-right">{formatQty(a.length)}</span>
-                      <span className="tabular-nums text-right text-[#6B6B73]">{formatCurrency(a.current_unit_cost)}</span>
-                      <span className="tabular-nums text-right text-[#0058CC]">+{formatCurrency(a.per_unit)}</span>
-                      <span className="tabular-nums text-right font-semibold">{formatCurrency(a.new_unit_cost)}</span>
-                    </div>
-                  ))}
-                 </div>
-                </div>
-              )}
-            </div>
-          )}
+        </Bagian>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Isian label="Penyedia jasa"><input data-testid="lc-provider-input" value={provider} onChange={(e) => setProvider(e.target.value)} className="field w-full" placeholder="Contoh: jasa angkut, bea cukai" /></Isian>
+          <Isian label="No. faktur penyedia"><input data-testid="lc-invoice-input" value={invNo} onChange={(e) => setInvNo(e.target.value)} className="field w-full" /></Isian>
+          <Isian label="Dibagi ke roll"><KNSelect data-testid="lc-basis-select" value={basis} onValueChange={setBasis} className="field" options={BASIS_OPTIONS} /></Isian>
+          <Isian label="Tanggal"><KNDatePicker data-testid="lc-voucher-date" value={voucherDate} onChange={setVoucherDate} /></Isian>
+          <Isian label="Jatuh tempo"><KNDatePicker data-testid="lc-due-date" value={dueDate} onChange={setDueDate} /></Isian>
+          <Isian label="Catatan"><input data-testid="lc-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="field w-full" /></Isian>
         </div>
+        <Bagian judul="Biaya" kanan={<Button kecil icon={Plus} testId="lc-add-line" onClick={addLine}>Tambah biaya</Button>}>
+          <ResponsiveTable testId="lc-lines" rows={lines} rowKey={(_, i) => `l${i}`} columns={kolomBiaya} rowTestId={(_, i) => `lc-line-${i}`} />
+          <p className="mt-2 text-right text-fs-14">Total <b className="ml-2 tabular-nums" data-testid="lc-total-cost">{formatCurrency(totalCost)}</b></p>
+        </Bagian>
+        {loadingCtx && <p className="text-fs-14 text-kn-text-2">Memuat roll…</p>}
+        {!loadingCtx && selectedPoIds.length > 0 && (
+          <Bagian testId="lc-alloc-preview" judul={`Perkiraan pembagian ke ${rolls.length} roll`}
+            kanan={<span className="text-fs-14 text-kn-text-2">{preview.basis === "quantity" ? "Menurut panjang" : "Menurut nilai"}, nilai barang {formatCurrency(totalBaseValue)}</span>}>
+            <ResponsiveTable testId="lc-alloc" rows={preview.allocations} rowKey="roll_id" columns={KOLOM_ROLL} rowTestId={(_, i) => `lc-alloc-row-${i}`}
+              empty="Barang PO yang dipilih belum diterima." />
+          </Bagian>
+        )}
+      </div>
     </FormModal>
-  );
-}
-
-function Field({ label, req, children }) {
-  return (
-    <div>
-      <label className="field-label">{label} {req && <span className="req">*</span>}</label>
-      {children}
-    </div>
   );
 }
