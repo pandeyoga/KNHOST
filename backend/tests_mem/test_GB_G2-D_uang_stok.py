@@ -115,7 +115,7 @@ async def test_termin_nonaktif_tidak_dipilih_untuk_po_dan_kontrak_baru(klien, db
     kontrak = {"supplier_id": sup, "warehouse_id": wh, "entity_id": KSC, "payment_term_code": kode,
                "items": [{"product_id": pid, "contract_qty": 100, "contract_price": 1000}]}
     po = {"supplier_id": sup, "warehouse_id": wh, "entity_id": KSC, "payment_term_code": kode,
-          "items": [{"product_id": pid, "quantity": 10, "price": 1000, "unit": "yard"}]}
+          "items": [{"product_id": pid, "quantity": 10, "price": 1000, "unit": "yard", "expected_grade": "A"}]}
     k = await klien.post("/api/purchase-orders/blanket", headers=h, json=kontrak)
     assert k.status_code == 200, k.text
     await db.payment_terms.update_one({"code": kode}, {"$set": {"active": False}})

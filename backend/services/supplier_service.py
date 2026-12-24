@@ -19,6 +19,8 @@ Fungsi murni-orchestration (async I/O ke DB), tanpa JSX/HTTP — mudah diuji.
 from typing import Any, Dict, List, Optional, Sequence
 from datetime import datetime, timezone
 
+from fastapi import HTTPException
+
 from db import db
 from core_utils import now_iso, safe_doc
 
