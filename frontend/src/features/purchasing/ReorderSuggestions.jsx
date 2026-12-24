@@ -18,6 +18,7 @@ import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
 import { Angka, CentangBaris, DaftarNilai, Isian, Samping, cakupan } from "./daftarBagian";
+import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 
 const BANTUAN = "Proyeksi = tersedia + dipesan (PO terbuka) + diminta (permintaan terbuka). Tersedia sama dengan papan stok: roll siap "
   + "jual di gudang terdaftar, dikurangi yang sudah dipesan pelanggan dan cadangan makloon. Barang muncul bila proyeksinya tidak "
@@ -30,6 +31,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [galatAksi, setGalatAksi] = useState("");
+  const lebih = useAlasanLebih();   // G1-H — barang pesanan khusus yang sudah cukup dibeli atau diminta
   const [toast, setToast] = useState("");
   const [checked, setChecked] = useState({});       // product_id -> bool
   const [editQty, setEditQty] = useState({});       // product_id -> jumlah yang diubah
@@ -90,14 +92,14 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
         entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
         needed_by_date: tiba.length ? tiba[tiba.length - 1] : "",
         preferred_supplier_id: pemasok.length === 1 ? pemasok[0] : "",
-        source: "reorder", reason: "Replenishment otomatis (di bawah reorder point)",
+        source: "reorder", over_reason: lebih.kirim, reason: "Replenishment otomatis (di bawah reorder point)",
         submit_now: true,
       });
       setToast(`${res.data.number} dibuat (${terpilih.length} barang). Lihat di Permintaan Pembelian.`);
-      setSaring("");
+      setSaring(""); lebih.kosongkan();
       load();
     } catch (e) {
-      setGalatAksi(apiErrorText(e, "Permintaan pembelian tidak bisa dibuat."));
+      setGalatAksi(lebih.galat(e, "Permintaan pembelian tidak bisa dibuat."));
     } finally { setBusy(false); }
   }
 
@@ -140,6 +142,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
       ]} />
       <OkNotice message={toast} onDismiss={() => setToast("")} testId="reorder-toast" />
       <ErrorNotice message={galatAksi} onDismiss={() => setGalatAksi("")} testId="reorder-error" />
+      {terpilih.length > 0 && <AlasanLebih lebih={lebih} testId="reorder-over-reason" className="mb-3" />}
       <ListToolbar testId="reorder-bilah" count={`${shown.length} barang`}
           actions={terpilih.length > 0 && (
             <div className="flex flex-wrap items-center gap-2" data-testid="reorder-pr-target">

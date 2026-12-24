@@ -188,7 +188,8 @@ def _titik(monkeypatch, db, titik: str):
 
 @pytest.mark.parametrize("titik", ["jurnal", "saldo", "mutasi"])
 @pytest.mark.parametrize("beda", ["kurang", "lebih"])
-async def test_opname_per_barang_dilanjutkan(klien, db, op, barang, monkeypatch, titik, beda):
+@pytest.mark.parametrize("dibuka", [False, True], ids=["langsung", "dibuka_dulu"])
+async def test_opname_per_barang_dilanjutkan(klien, db, op, barang, monkeypatch, titik, beda, dibuka):
     fisik = {KSC: 48, KANDA: 44 if beda == "kurang" else 53, CST: 47}
     sid = await _sesi_barang(klien, op["petugas"], barang["prod"], fisik)
     with monkeypatch.context() as mp:
@@ -196,10 +197,13 @@ async def test_opname_per_barang_dilanjutkan(klien, db, op, barang, monkeypatch,
         r = await klien.post(f"/api/cycle-count/sessions/{sid}/approve", headers=op["kepala"], json={"reason": "Selisih opname bulanan"})
         assert r.status_code >= 400 and sisa["n"] == 0, (r.status_code, r.text[:300], sisa)
     assert (await db.cycle_count_sessions.find_one({"id": sid}))["status"] == "submitted"
-    # sebagian stok sudah berubah: tidak boleh ditolak atau dihitung ulang, hanya dilanjutkan
-    for url, isi in (("reject", {"reason": "batal saja semuanya"}), ("reopen", {})):
-        r = await klien.post(f"/api/cycle-count/sessions/{sid}/{url}", headers=op["kepala"], json=isi)
-        assert r.status_code == 409, (url, r.status_code, r.text[:300])
+    # sebagian stok sudah berubah: tidak boleh ditolak. Putaran 3: "Hitung ulang" kini boleh (dulu 409, sehingga sesi buntu
+    # bila stok sisanya bergerak); yang sudah atau sedang disesuaikan tidak ikut dihitung lagi, jadi hasil akhirnya sama.
+    r = await klien.post(f"/api/cycle-count/sessions/{sid}/reject", headers=op["kepala"], json={"reason": "batal saja semuanya"})
+    assert r.status_code == 409, r.text[:300]
+    if dibuka:
+        assert not (await _ok(await klien.post(f"/api/cycle-count/sessions/{sid}/reopen", headers=op["kepala"], json={})))["recount_items"]
+        await _ok(await klien.post(f"/api/cycle-count/sessions/{sid}/submit", headers=op["petugas"]))
     j = await _ok(await klien.post(f"/api/cycle-count/sessions/{sid}/approve", headers=op["kepala"], json={"reason": "Selisih opname bulanan"}))
     assert j["status"] == "approved" and not j.get("saga_lock"), j.get("exceptions")
     assert all(i["adjustment"]["status"] == "applied" and i["adjustment"]["journal_id"] for i in j["items"])

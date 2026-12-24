@@ -910,7 +910,8 @@ ID_INDEX_COLLECTIONS_MORE: List[str] = [
 # kueri `reserved_ref.id`). Parsial `$gt ""` → hanya roll yang punya rujukan itu yang masuk index (kecil).
 ROLL_REF_FIELDS = ("reserved_ref.id", "transfer_ref.id", "last_transfer.ref_id", "returned_from_transfer.ref_id",
                    "active_movement.id", "bucket_ref.id", "length_reservations.id", "length_reservations.ref.id",
-                   "earmarked_for.id", "acquired.ref_id")
+                   "earmarked_for.id", "acquired.ref_id",
+                   "return_id")   # G3-A — roll retur per gudang (meja petugas, `lingkup_gudang`)
 # Kas & Bank 1 (tinjauan akhir Minor 2, T2-M3) — kas yang menumpang jurnal dicari per id jurnal
 # (`gl_service.kas_jurnal`: `$or journal_entry_id | parent_journal`; dipanggil pindah saldo per jurnal non-kas yang
 # menyentuh akun kas lama, dan pembalik kas lama). Tiap cabang `$or` wajib ber-index agar bukan pindai penuh. Non-unik,

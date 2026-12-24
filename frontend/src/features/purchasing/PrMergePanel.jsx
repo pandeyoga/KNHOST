@@ -15,6 +15,7 @@ import FormModal from "../../components/FormModal";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { isGroupEntityPartner } from "../../components/GroupEntityBadge";
 import { AlasanPemasok } from "./PemasokPesananKhusus";
+import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 
 const openLines = (pr) => (pr.items || []).filter((it) => it.fulfillment_mode !== "makloon" && it.product_id
   && Number(it.quantity || 0) - Number(it.realized_qty || 0) > 0.0005);
@@ -58,6 +59,7 @@ export function MergeModal({ prs, suppliers, presetSupplier = "", presetSupplier
     return opts;
   }, [suppliers, presetSupplier, presetSupplierLabel]);
   const [busy, setBusy] = useState(false);
+  const lebih = useAlasanLebih();
   const [alasan, setAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
   const [err, setErr] = useState("");
   const rows = useMemo(() => {
@@ -78,9 +80,9 @@ export function MergeModal({ prs, suppliers, presetSupplier = "", presetSupplier
     setBusy(true); setErr("");
     try {
       const r = await axios.post(`${API}/purchase-requisitions/realize-many`, {
-        pr_refs: prs.map((p) => ({ pr_id: p.id, line_nos: [] })), supplier_id: supplierId, supplier_reason: alasan.trim() });
+        pr_refs: prs.map((p) => ({ pr_id: p.id, line_nos: [] })), supplier_id: supplierId, supplier_reason: alasan.trim(), over_reason: lebih.kirim });
       onDone?.(r.data);
-    } catch (e) { setErr(apiErrorText(e, "PO gabungan tidak bisa dibuat.")); }
+    } catch (e) { setErr(lebih.galat(e, "PO gabungan tidak bisa dibuat.")); }
     finally { setBusy(false); }
   };
   // Fase 4 · R3 (L-03) — `.modal-card` buatan sendiri → FormModal (layar penuh di HP, Esc berlapis, latar tidak
@@ -96,6 +98,7 @@ export function MergeModal({ prs, suppliers, presetSupplier = "", presetSupplier
           options={supplierOptions} placeholder="Pilih pemasok" />
       </Isian>
       <AlasanPemasok prs={prs} value={alasan} onChange={setAlasan} testId="pr-merge-supplier-reason" className="mb-3" />
+      <AlasanLebih lebih={lebih} testId="pr-merge-over-reason" className="mb-3" />
       <ResponsiveTable testId="pr-merge-preview" rows={rows} rowKey="product_id" rowTestId={(r) => `pr-merge-row-${r.product_id}`} empty="Tidak ada barang yang bisa digabung."
         columns={[
           { key: "name", header: "Barang", render: (r) => <>{r.name}{r.unitMismatch && <Samping perlu>satuannya beda</Samping>}</> },

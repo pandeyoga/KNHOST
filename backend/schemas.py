@@ -1104,6 +1104,7 @@ class PurchaseRequisitionCreate(BaseModel):
     submit_now: bool = False          # True = langsung pending_approval (atau approved bila tak butuh approval)
     created_by: str = "Admin"
     route_reason: str = ""            # P05 DEC-07 — alasan jalur untuk artikel 'supplier atau makloon'
+    over_reason: str = ""             # G1-H — wajib bila melebihi kebutuhan pesanan khusus barang itu
 
 
 class PurchaseRequisitionDecision(BaseModel):
@@ -1136,11 +1137,13 @@ class PurchaseRequisitionConvert(BaseModel):
     expected_delivery_date: str = ""
     notes: str = ""
     supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
+    over_reason: str = ""             # G1-H — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
 
 
 class SpecialOrderToPR(BaseModel):
     """Jembatan Special Order → PR pengadaan (Depth #2c)."""
     item_key: str = ""                             # G1-H — satu barang saja; kosong = semua barang yang belum punya PR
+    route_reason: str = ""                         # G1-H — alasan jalur, diisi di samping tombolnya bila diminta
     est_price: float = Field(0.0, ge=0)            # estimasi biaya pengadaan per unit (default target_price)
     warehouse_id: str = ""
     needed_by_date: str = ""
