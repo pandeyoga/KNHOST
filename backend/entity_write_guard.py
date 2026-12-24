@@ -84,6 +84,9 @@ GROUP_LEVEL_EXACT: frozenset = frozenset({
     # (S) gudang: belum punya kolom badan usaha (FASE E-4 menambah sharing_mode);
     #     tetap master tingkat grup supaya admin bisa mendaftarkannya lebih dulu.
     "/api/warehouses",
+    # (G) G3-A — opname satu kali jalan per GUDANG untuk semua PT: pemilik barang dari rollnya, penyesuaian & jurnalnya
+    #     per PT pemilik (`services/opname_per_pt.py`), jadi tidak ada satu PT yang harus dipilih lebih dulu.
+    "/api/cycle-count/sessions",
     # (G) tarif insentif: badan usahanya dari payload (`entity_id`, bawaan "all")
     "/api/incentive-rates",
     # (G) FASE E-4 (E4.7) — harga per badan usaha: layar Pricelist SELALU mengirim
@@ -200,6 +203,20 @@ def _route_template(app, scope) -> str:
     return ""
 
 
+async def _gudang_tanpa_pt(request: Request) -> bool:
+    """G3-A — akun yang bekerja per gudang tidak memilih PT: di pintu gudang, PT dokumen diambil dari barang atau dokumen
+    sumbernya. Peran lain tetap wajib memilih satu PT."""
+    from services.lingkup_gudang import bekerja_per_gudang, pintu_gudang
+    if not pintu_gudang(request.url.path, request.method):
+        return False
+    from db import db
+    from dependencies import extract_token
+    token = extract_token(request)
+    sess = await db.sessions.find_one({"token": token}, {"_id": 0, "user_id": 1}) if token else None
+    user = await db.users.find_one({"id": sess["user_id"]}, {"_id": 0, "role": 1}) if sess else None
+    return bool(user) and bekerja_per_gudang(user)
+
+
 class EntityWriteGuardMiddleware(BaseHTTPMiddleware):
     """Menolak pembuatan data baru selagi pengguna berada di mode gabungan."""
 
@@ -208,7 +225,7 @@ class EntityWriteGuardMiddleware(BaseHTTPMiddleware):
         if (header or "").strip().lower() == "all" \
                 and request.method.upper() in WRITE_METHODS:
             template = _route_template(request.app, request.scope)
-            if not decide(request.method, template, header):
+            if not decide(request.method, template, header) and not await _gudang_tanpa_pt(request):
                 return JSONResponse(status_code=409, content={"detail": MESSAGE})
         return await call_next(request)
 
@@ -224,6 +241,7 @@ def _self_test() -> int:
         ("POST", "/api/hr/employees", "all", False, "karyawan DITOLAK"),
         ("POST", "/api/customers", "ent_ksc", True, "setelah memilih badan usaha: BOLEH"),
         ("POST", "/api/customers", "", True, "tanpa header (bawaan home): BOLEH"),
+        ("POST", "/api/cycle-count/sessions", "all", True, "opname satu gudang untuk semua PT: BOLEH"),
         ("GET", "/api/customers", "all", True, "membaca gabungan: BOLEH"),
         ("POST", "/api/products", "all", True, "master katalog bersama: BOLEH"),
         ("POST", "/api/uoms", "all", True, "master satuan bersama: BOLEH"),
