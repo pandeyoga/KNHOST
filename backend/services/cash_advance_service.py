@@ -1452,6 +1452,11 @@ async def _post_and_finish(doc: Dict[str, Any], actor: Dict[str, Any], *, raise_
     total = float(doc.get("total_pengeluaran") or 0)
     excess = _r(max(total - advance, 0.0))
     remainder = _r(max(advance - total, 0.0))
+    # G7-T (GJ-07) — PD induk ditutup LEBIH DULU: LPJ yang masih `approved` tetap tampil di Posting Gagal dan bisa
+    # diteruskan bila proses mati di sini. Dulu terbalik: LPJ selesai, PD "belum dipertanggungjawabkan" selamanya.
+    await db[CA_COLL].update_one({"id": doc["cash_advance_id"], "settling_stl_id": stl_id},
+                                 {"$set": {"status": "settled", "settled_by_stl_id": stl_id,
+                                           "updated_at": now_iso()}})
     updated = await db[STL_COLL].find_one_and_update(
         {"id": stl_id, "status": "approved"},
         {"$set": {"status": "posted_to_gl", "journal_entry_id": je.get("id", ""),
@@ -1467,10 +1472,6 @@ async def _post_and_finish(doc: Dict[str, Any], actor: Dict[str, Any], *, raise_
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not updated:   # sudah diselesaikan pemanggil lain (ulang bersamaan)
         return safe_doc(await db[STL_COLL].find_one({"id": stl_id}, {"_id": 0}))
-    # Tandai PD induk sebagai settled
-    await db[CA_COLL].update_one({"id": doc["cash_advance_id"], "settling_stl_id": stl_id},
-                                 {"$set": {"status": "settled", "settled_by_stl_id": stl_id,
-                                           "updated_at": now_iso()}})
     await audit(actor.get("name", ""), "settlement_posted", "cash_advance_settlement", stl_id,
                 {"je_id": je.get("id"), "total": doc.get("total_pengeluaran")})
     return safe_doc(updated)
@@ -1538,6 +1539,13 @@ def _pesan_tanpa_sisa(doc: Dict[str, Any]) -> str:
     return f"LPJ {doc.get('number', '')} tidak punya sisa uang muka yang belum dikembalikan."
 
 
+async def lanjutkan_sisa(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T (GJ-07) — pengembalian sisa yang berhenti di `returning` karena server mati: diteruskan dari niatnya."""
+    sr = doc.get("sisa_dikembalikan") or {}
+    niat = {"txn_date": sr.get("returning_at") or now_iso(), **(sr.get("niat") or {})}
+    return await _terima_sisa(doc, niat, niat.pop("pelaku", None) or actor)
+
+
 async def return_remainder(stl_id: str, payload, ctx: EntityContext, actor: Dict[str, Any]) -> Dict[str, Any]:
     """PK-24 (SL-09) — terima pengembalian SISA uang muka (uang muka − pengeluaran) dari karyawan: satu kas MASUK
     Dr Kas / Cr uang muka karyawan (pemetaan `kas_bank.uang_muka_karyawan`, bawaan 1-1400) → saldo uang muka PD = 0.
@@ -1551,11 +1559,20 @@ async def return_remainder(stl_id: str, payload, ctx: EntityContext, actor: Dict
     if doc.get("status") != "posted_to_gl" or amount <= 0 or sr.get("status") not in ("open", "returning"):
         raise HTTPException(status_code=409, detail=_pesan_tanpa_sisa(doc))
     if sr.get("status") == "returning":
+        from services.niat import batas_basi
+        if str(doc.get("updated_at") or "") < batas_basi():
+            return await lanjutkan_sisa(doc, actor)
         raise HTTPException(status_code=409, detail=(
             f"Pengembalian sisa LPJ {doc.get('number', '')} sedang diproses. Muat ulang sebentar lagi."))
-    cash_type = getattr(payload, "cash_type", "") or ""
-    cash_type = cash_type if cash_type in ("kas_kecil", "kas_besar") else "kas_kecil"
-    txn_date = getattr(payload, "txn_date", None) or now_iso()
+    return await _terima_sisa(doc, {"cash_type": getattr(payload, "cash_type", "") or "",
+                                    "txn_date": getattr(payload, "txn_date", None) or now_iso(),
+                                    "account_id": getattr(payload, "account_id", "") or ""}, actor)
+
+
+async def _terima_sisa(doc: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    stl_id, amount = doc["id"], _r((doc.get("sisa_dikembalikan") or {}).get("amount"))
+    cash_type = isi.get("cash_type") if isi.get("cash_type") in ("kas_kecil", "kas_besar") else "kas_kecil"
+    txn_date = isi["txn_date"]
     entity_id = doc["entity_id"]
     try:
         await gl_service.preflight_posting(entity_id, txn_date)
@@ -1563,11 +1580,15 @@ async def return_remainder(stl_id: str, payload, ctx: EntityContext, actor: Dict
         raise HTTPException(status_code=409, detail=str(exc))
     from services import cash_ledger
     from services import gl_mapping_service as _glm
-    rek = await cash_ledger.periksa_rekening(entity_id, getattr(payload, "account_id", "") or "", cash_type)
+    rek = await cash_ledger.periksa_rekening(entity_id, isi.get("account_id") or "", cash_type)
     lawan = await _glm.account_for("kas_bank.uang_muka_karyawan", entity_id)
+    from services.niat import batas_basi
     claimed = await db[STL_COLL].find_one_and_update(
-        {"id": stl_id, "status": "posted_to_gl", "sisa_dikembalikan.status": "open"},
+        {"id": stl_id, "status": "posted_to_gl", "$or": [
+            {"sisa_dikembalikan.status": "open"},
+            {"sisa_dikembalikan.status": "returning", "updated_at": {"$not": {"$gt": batas_basi()}}}]},
         {"$set": {"sisa_dikembalikan.status": "returning", "sisa_dikembalikan.returning_at": now_iso(),
+                  "sisa_dikembalikan.niat": {**isi, "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}},
                   "sisa_dikembalikan.returning_by": actor.get("name", ""), "updated_at": now_iso()}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not claimed:
