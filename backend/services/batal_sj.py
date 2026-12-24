@@ -52,6 +52,11 @@ async def periksa(baris: List[Dict[str, Any]]) -> None:
         raise rk.galat("SUDAH_BERANGKAT", (
             f"{nomor} sudah dalam perjalanan ({jalan['number']}). Bila barangnya dibawa pulang, tandai Gagal kirim dulu, baru batalkan."
             if jalan["status"] == "in_transit" else f"{nomor} sudah diterima toko ({jalan['number']}). Barang yang kembali dicatat sebagai retur."), 409)
+    # Server mati di tengah keberangkatan: truknya sudah tercatat berangkat, kirimannya belum. Tuntaskan dulu.
+    pj = {s["perjalanan_id"] for s in baris if s.get("perjalanan_id")}
+    if pj and await db.perjalanan_kirim.find_one({"id": {"$in": list(pj)}, "status": "berangkat"}, {"_id": 1}) and await db.logistics_deliveries.find_one(
+            {"id": {"$in": list(lg_ids)}, "status": {"$in": ["prepared", "loaded"]}, "departed_at": {"$in": [None, ""]}}, {"_id": 1}):
+        raise rk.galat("SEDANG_BERANGKAT", f"Truk yang membawa {nomor} sedang diberangkatkan. Tekan Berangkat lagi di perjalanannya sampai selesai.", 409)
     if any(s.get("status") != "dispatched" for s in baris):
         raise rk.galat("SUDAH_DITERIMA", f"{nomor} sudah diterima toko. Barang yang kembali dicatat sebagai retur.", 409)
     if await db.sales_returns.find_one({"order_id": order_id, "status": {"$nin": ["cancelled", "rejected"]},

@@ -367,11 +367,13 @@ async def rinci(perjalanan_id: str, *, pesanan: Optional[List[str]] = None) -> D
     async for s in db.shipments.find({"perjalanan_id": perjalanan_id, "status": {"$nin": list(sls.INACTIVE)}}, {"_id": 0}):
         sj.setdefault((s["order_id"], s.get("rencana_id") or ""), []).append(s)
     kirim = [k for k in await pengiriman(perjalanan_id) if pesanan is None or set(k.get("order_ids") or [k.get("order_id")]) & set(pesanan)]
+    from services.work_labels import entity_names
+    pt = await entity_names(m.get("entity_id") for m in p["muatan"])   # sopir bisa membawa barang PT di luar penugasannya
     muatan = []
     for m in sorted(p["muatan"], key=lambda x: x.get("urut") or 0):
         r = next((x for x in per.get(m["order_id"]) or [] if x["id"] == m["rencana_id"]), None)
         milik = sj.get((m["order_id"], m["rencana_id"]), [])
-        muatan.append({**m, "ada": bool(r), **({k: r[k] for k in ("keadaan", "keadaan_label", "versi", "jumlah", "tanggal", "kalimat",
+        muatan.append({**m, "entity_name": pt.get(m.get("entity_id"), ""), "ada": bool(r), **({k: r[k] for k in ("keadaan", "keadaan_label", "versi", "jumlah", "tanggal", "kalimat",
                                                                   "alamat_ringkas", "ke", "dari", "status")} if r else {}),
                        "barang": _barang_muatan(m, r), "semua_barang": _barang_muatan({}, r),
                        "surat_jalan": [{**{k: x[k] for k in ("id", "shipment_no", "qty_text", "qty_rolls", "created_at", "logistics_id")},
@@ -393,7 +395,8 @@ def _barang_muatan(m: Dict[str, Any], r: Optional[Dict[str, Any]]) -> List[Dict[
 
 # ── berangkat, foto, selesai ────────────────────────────────────────────────────────────────────────────────────────
 async def pengiriman(perjalanan_id: str) -> List[Dict[str, Any]]:
-    return await db.logistics_deliveries.find({"perjalanan_id": perjalanan_id}, {"_id": 0}).sort(
+    """Pengiriman yang masih berlaku di perjalanan ini; yang surat jalannya dibatalkan tidak ikut."""
+    return await db.logistics_deliveries.find({"perjalanan_id": perjalanan_id, "status": {"$ne": "cancelled"}}, {"_id": 0}).sort(
         [("route_order", 1), ("created_at", 1)]).to_list(MAKS_MUATAN * 2)
 
 

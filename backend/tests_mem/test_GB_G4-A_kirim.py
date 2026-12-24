@@ -123,6 +123,12 @@ async def test_satu_truk_dua_pt_berangkat_bersama(klien, db, d):
     assert x.status_code == 409 and x.json()["detail"]["code"] == "SJ_BELUM_TERBIT", x.text
     await ambil_semua(klien, db, d, so2["id"])
     assert (await _terbit(klien, d, p["id"]))["perjalanan"]["siap_berangkat"]
+    # surat jalan yang sudah terbit lalu dibatalkan: truk tidak bisa berangkat sebelum penggantinya terbit
+    assert (await _batal(klien, d, (await sj(db, so1["id"]))[0]["id"])).status_code == 200
+    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", **h)
+    assert x.status_code == 409 and x.json()["detail"]["code"] == "SJ_BELUM_TERBIT", x.text
+    kini = (await _terbit(klien, d, p["id"]))["perjalanan"]
+    assert kini["siap_berangkat"] and len(kini["pengiriman"]) == 2
     s1, s2 = (await sj(db, so1["id"]))[0], (await sj(db, so2["id"]))[0]
     assert (s1["entity_id"], s2["entity_id"]) == (KSC, KANDA) and s1["shipment_no"] != s2["shipment_no"]
     rekap = await _rekap(db, p["id"])
@@ -209,6 +215,11 @@ async def test_batal_satu_dari_dua_armada(klien, db, d):
     await _terbit(klien, d, p1["id"])
     await _terbit(klien, d, p2["id"])
     dua = next(s for s in await sj(db, so["id"]) if s["perjalanan_id"] == p2["id"])
+    # server mati di tengah keberangkatan: truk tercatat berangkat, kirimannya belum → tuntaskan dulu, jangan batalkan
+    await db.perjalanan_kirim.update_one({"id": p2["id"]}, {"$set": {"status": "berangkat"}})
+    x = await _batal(klien, d, dua["id"])
+    assert x.status_code == 409 and x.json()["detail"]["code"] == "SEDANG_BERANGKAT", x.text
+    await db.perjalanan_kirim.update_one({"id": p2["id"]}, {"$set": {"status": "disusun"}})
     assert (await _batal(klien, d, dua["id"])).status_code == 200
     satu, = await sj(db, so["id"])
     assert satu["perjalanan_id"] == p1["id"] and await _keluar(db, so["id"]) == 50
