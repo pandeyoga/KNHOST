@@ -312,7 +312,7 @@ describe("M24 — SPK Inspeksi: chip jenis & status → dropdown, kartu angka = 
     expect(toolbarOrder("ins-filters")).toEqual(["ins-search", "ins-status-filter", "ins-kind-filter"]);
     expect(q("ins-filters").contains(q("ins-create-button"))).toBe(true);
     expect(q("ins-policy-note")).toBeNull();   // kebijakan di ? kepala, bukan paragraf permanen
-    expect([...q("ins-kind-filter").options].map((o) => o.textContent)).toEqual(["Semua jenis", "Penerimaan PO", "Random Check"]);
+    expect([...q("ins-kind-filter").options].map((o) => o.textContent)).toEqual(["Semua jenis", "Penerimaan PO", "Cek Acak"]);
     // G7-L2 — bawaan layar = yang belum selesai (dulu semua status, SPK selesai menutupi yang masih harus dikerjakan).
     expect(listCalls()[0].status).toBe("draft,assigned,in_progress");
     await pilih(q("ins-kind-filter"), "random_check");

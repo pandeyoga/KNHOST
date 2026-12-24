@@ -70,7 +70,7 @@ KIND_LABEL: Dict[str, str] = {
     KIND_RETURN_CUSTOMER: "Inspeksi Retur Pelanggan",
     KIND_RETURN_SUPPLIER: "Inspeksi Retur ke Supplier",
     KIND_REPLACEMENT: "Inspeksi Barang Pengganti",
-    KIND_RANDOM_CHECK: "Random Check Stok (QC)",
+    KIND_RANDOM_CHECK: "Cek Acak Stok",
     KIND_SALES_ORDER: "QC Permintaan Pesanan (SO)",
     KIND_QC_4POINT: "SPK QC 4-point",
 }
