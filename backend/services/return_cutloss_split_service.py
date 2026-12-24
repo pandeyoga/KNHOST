@@ -161,9 +161,10 @@ def _child(parent: Dict[str, Any], piece: Dict[str, Any], ret: Dict[str, Any], s
     return c
 
 
-async def _post(lines_keys: List[tuple], amount: float, sid: str, entity: str, label: str) -> Dict[str, Any]:
+async def _post(lines_keys: List[tuple], amount: float, sid: str, entity: str, label: str,
+                tanpa: bool = False) -> Dict[str, Any]:
     (dr, cr) = lines_keys
-    if dr in PENYESUAIAN and await penyesuaian_tanpa_jurnal(entity):   # G1-I — PT mode adaptasi
+    if dr in PENYESUAIAN and tanpa:   # G1-I — PT mode adaptasi (keputusan tersimpan di `split.tanpa_jurnal`)
         return {}
     return await gl_service._insert_entry(
         lines=[{"account_key": dr, "debit": amount, "credit": 0.0, "description": label},
@@ -198,7 +199,7 @@ def _grade_entry(parent: Dict[str, Any], pc: Dict[str, Any], num: str, actor: st
 
 
 async def _impair_piece(ret: Dict[str, Any], e: Dict[str, Any], doc: Dict[str, Any], pc: Dict[str, Any],
-                        actor: str) -> float:
+                        actor: str, tanpa: bool) -> float:
     """RQC-T8 — potongan retur qc2 yang masuk stok (BS, atau potongan baik bila grade QC-nya di bawah grade jual):
     penurunan nilai grade saat dijual (`sold_grade` entri) → grade potongan lewat `return_grade_impairment.record`
     (faktor `returns.grade_price_factors`, dibatasi nilai buku; grade tidak turun → tanpa jurnal). → nominal."""
@@ -206,7 +207,7 @@ async def _impair_piece(ret: Dict[str, Any], e: Dict[str, Any], doc: Dict[str, A
     sold = e.get("sold_grade") or "A"
     if sold == pc["grade"]:
         return 0.0
-    imp = await _rgi.record(ret, {**doc, "length_remaining": pc["qty"]}, sold, pc["grade"], actor)
+    imp = await _rgi.record(ret, {**doc, "length_remaining": pc["qty"]}, sold, pc["grade"], actor, tanpa=tanpa)
     pc["impairment_amount"] = float((imp or {}).get("amount") or 0)
     return pc["impairment_amount"]
 
@@ -236,7 +237,9 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
         if pc["treatment"] == "dispose":
             _rs.assert_allowed([st_pc], "damaged")
     # G1-I — PT mode adaptasi: mutasi potongan dibuang bertanda, jurnalnya tidak ada (dibaca sebelum roll dikunci)
-    tanpa = await penyesuaian_tanpa_jurnal(parent.get("owner_entity_id") or ret.get("entity_id", ""))
+    # Pecah dari nasib retur qc2 memakai keputusan nasibnya (`tanpa_jurnal` entri).
+    tanpa = e["tanpa_jurnal"] if "tanpa_jurnal" in e else \
+        await penyesuaian_tanpa_jurnal(parent.get("owner_entity_id") or ret.get("entity_id", ""))
     claim = await db.inventory_rolls.find_one_and_update(
         {"id": parent["id"], "length_remaining": parent.get("length_remaining"), "cutloss_split_lock": {"$exists": False}},
         {"$set": {"cutloss_split_lock": ctl_id}})
@@ -271,7 +274,7 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
         lbl = f"Cutloss {num} · {doc.get('roll_no', '')}"
         if pc["treatment"] == "dispose" and pc["value"] > 0 and not good_to_stock:   # qc2: `post_split_values`
             je = await _post(("retur.cutloss_dibuang", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:dispose",
-                             entity, f"Potongan cacat dibuang · {lbl}")
+                             entity, f"Potongan cacat dibuang · {lbl}", tanpa)
             pc["journal_entry_number"] = je.get("number", "")
         if pc["treatment"] == "dispose":
             await _rs.transition(doc["id"], "damaged", from_=status, actor=actor.get("name", ""), action="cutloss_dispose",
@@ -289,12 +292,13 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
         if pc["treatment"] == "bs" and pc["value"] > 0 and not good_to_stock and \
                 await gl_service.account_for("retur.cutloss_bs", entity) != await gl_service.account_for("persediaan.persediaan", entity):
             je = await _post(("retur.cutloss_bs", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:bs",
-                             entity, f"Reklas potongan BS · {lbl}")
+                             entity, f"Reklas potongan BS · {lbl}", tanpa)
             pc["journal_entry_number"] = je.get("number", "")
         out.append(pc)
     await db.inventory_rolls.update_one({"id": parent["id"]}, {"$unset": {"cutloss_split_lock": ""}})
     await rebuild_balance(parent["product_id"], parent.get("warehouse_id", ""), entity)
-    split = {"status": "done", "pieces": out, "summary": plan["summary"], "by": actor.get("name", ""), "at": now_iso()}
+    split = {"status": "done", "pieces": out, "summary": plan["summary"], "by": actor.get("name", ""), "at": now_iso(),
+             "tanpa_jurnal": tanpa}
     if good_to_stock:   # RQC-T8 — potongan baik sudah masuk stok (tanpa Surat Jalan kirim balik)
         split.update(good_to_stock=True, source="qc2")
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id},
@@ -310,10 +314,10 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
     return split
 
 
-async def _post_once(keys: tuple, amount: float, sid: str, entity: str, label: str) -> Dict[str, Any]:
+async def _post_once(keys: tuple, amount: float, sid: str, entity: str, label: str, tanpa: bool) -> Dict[str, Any]:
     prior = await db.journal_entries.find_one({"source_type": "return_cutloss", "source_id": sid,
                                                "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "number": 1})
-    return prior or await _post(keys, amount, sid, entity, label)
+    return prior or await _post(keys, amount, sid, entity, label, tanpa)
 
 
 async def post_split_values(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -330,19 +334,21 @@ async def post_split_values(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, A
     for pc in pieces:
         doc = await db.inventory_rolls.find_one({"id": pc["roll_id"]}, {"_id": 0}) or {"id": pc["roll_id"]}
         entity, lbl = doc.get("owner_entity_id") or ret.get("entity_id", ""), f"Cutloss {num} · {pc.get('roll_no', '')}"
+        # G1-I — keputusan saat pecah; pecah lama (tanpa field) diputuskan sekarang
+        tanpa = split["tanpa_jurnal"] if "tanpa_jurnal" in split else await penyesuaian_tanpa_jurnal(entity)
         if pc["treatment"] == "dispose" and pc["value"] > 0:
             je = await _post_once(("retur.cutloss_dibuang", "persediaan.persediaan"), pc["value"],
-                                  f"{ctl_id}:{pc['roll_id']}:dispose", entity, f"Potongan cacat dibuang · {lbl}")
+                                  f"{ctl_id}:{pc['roll_id']}:dispose", entity, f"Potongan cacat dibuang · {lbl}", tanpa)
             pc["journal_entry_number"] = je.get("number", "")
         if pc.get("status") != "available":
             continue
         # penurunan nilai DULU (keluar dari 1-1300), reklas BS hanya sisa nilainya
-        reklas = round(pc["value"] - await _impair_piece(ret, e, doc, pc, who), 2)
+        reklas = round(pc["value"] - await _impair_piece(ret, e, doc, pc, who, tanpa), 2)
         beda = (await gl_service.account_for("retur.cutloss_bs", entity)
                 != await gl_service.account_for("persediaan.persediaan", entity))
         if pc["treatment"] == "bs" and reklas > 0 and beda:
             je = await _post_once(("retur.cutloss_bs", "persediaan.persediaan"), reklas, f"{ctl_id}:{pc['roll_id']}:bs",
-                                  entity, f"Reklas potongan BS · {lbl}")
+                                  entity, f"Reklas potongan BS · {lbl}", tanpa)
             pc["journal_entry_number"] = je.get("number", "")
     split.update(pieces=pieces, values_at=now_iso())
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id},

@@ -140,8 +140,13 @@ async def apply_group(session: Dict[str, Any], g: Dict[str, Any], actor: str, ac
     from services.roll_service import rebuild_balance
     sid = session["id"]
     old_ids = {r["id"] for r in g["old"]}
-    # G1-I (X1-17) — PT mode adaptasi: dibaca sebelum menulis; mutasinya bertanda `adaptasi`, sama dengan opname
-    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(g["owner_entity_id"])
+    # G1-I (X1-17) — PT mode adaptasi: dibaca sebelum menulis; mutasinya bertanda `adaptasi`, sama dengan opname.
+    # Disimpan per kelompok: kelompok yang dilanjutkan sesudah gangguan memakai keputusan yang sama.
+    tanpa = ((session.get("registration") or {}).get("tanpa_jurnal") or {}).get(g["key"])
+    if tanpa is None:
+        tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(g["owner_entity_id"])
+        await db.cycle_count_sessions.update_one(
+            {"id": sid}, {"$set": {f"registration.tanpa_jurnal.{g['key']}": tanpa}})
     tanda = {"adaptasi": True} if tanpa else {}
     lines_out: List[Dict[str, Any]] = []
     exceptions: List[Dict[str, Any]] = []
@@ -166,7 +171,7 @@ async def apply_group(session: Dict[str, Any], g: Dict[str, Any], actor: str, ac
         if e["id"] in wos:
             continue
         adj = await rcs.write_off_missing(session, {"roll_id": e["id"], "bin_id": e.get("bin_id"), "qty": float(e["length_remaining"])},
-                                          actor, post_journal=False, label="tak terdaftar")
+                                          actor, post_journal=False, label="tak terdaftar", tanpa_jurnal=tanpa)
         if adj.get("status") != "applied":
             exceptions.append({"roll_id": e["id"], "roll_no": e.get("roll_no"), "message": adj.get("message")})
             continue

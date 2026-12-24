@@ -1514,7 +1514,7 @@ async def release_quarantine(return_id: str, actor: str,
         if action != "scrap" and grade != sold_grade:
             from services import return_grade_impairment as _rgi
             imp = await _rgi.record({"id": return_id, "number": ret_number, "entity_id": _ret_doc.get("entity_id", "")},
-                                    r, sold_grade, grade, actor)
+                                    r, sold_grade, grade, actor, tanpa=adaptasi[r.get("owner_entity_id") or ""])
             if imp:
                 impairment_total = round(impairment_total + imp["amount"], 2)
         await db.inventory_movements.insert_one({
@@ -2184,6 +2184,21 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
             "Tidak ada roll write-off (scrap) yang bisa dibatalkan untuk retur ini "
             "(hanya roll ber-status 'damaged' dengan jurnal write-off & belum dibalik).")
 
+    # G1-I — scrap mode adaptasi tidak punya jurnal. Batalnya melihat buku: saldo awal sudah dicatat sesudah scrap →
+    # berjurnal (`tanpa_asal`), diperiksa dulu sebelum apa pun berubah; belum → tetap tanpa jurnal.
+    from services.adaptasi_service import pembatalan_tanpa_jurnal
+    tanpa_jurnal: Dict[str, bool] = {}
+    tanpa_asal: Dict[str, Dict[str, Any]] = {}
+    for r in targets:
+        ent, asli = r.get("owner_entity_id") or "", bool(r.get("writeoff_tanpa_jurnal"))
+        tanpa_jurnal[r["id"]] = await pembatalan_tanpa_jurnal(ent, asli_tanpa_jurnal=asli,
+                                                              waktu_asli=r.get("writeoff_at") or "")
+        if asli and not tanpa_jurnal[r["id"]]:
+            lbl = f"{r.get('roll_no') or r['id']} (retur {ret.get('number', '')})"
+            lines = await gl_service.baris_batal_hapus_persediaan(ent, float(r.get("writeoff_amount") or 0), lbl)
+            await gl_service.preflight_entry(lines=lines, entity_id=ent, source_type="inventory_writeoff_reversal")
+            tanpa_asal[r["id"]] = {"entity_id": ent, "lines": lines, "label": lbl}
+
     # INV-ATOMIC-01 — klaim retur SESUDAH target ditentukan, SEBELUM JE dibalik/roll dipulihkan:
     # dua un-scrap bersamaan tidak boleh sama-sama membalik jurnal write-off.
     from services import atomic_claim as _saga
@@ -2194,9 +2209,8 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
     total = 0.0
     for r in targets:
         rid = r["id"]
-        # G1-I — scrap mode adaptasi tidak berjurnal, jadi tidak ada jurnal yang dibalik
-        rev = None if r.get("writeoff_tanpa_jurnal") else await gl_service.reverse_document(
-            "inventory_writeoff", rid,
+        rev = None if tanpa_jurnal[rid] else await gl_service.reverse_document(
+            "inventory_writeoff", rid, tanpa_asal=tanpa_asal.get(rid),
             reason=reason or "Batalkan write-off (un-scrap) roll retur", actor_name=actor)
         rev_je = rev[0] if rev else {}
         qty = round(float(r.get("length_remaining", r.get("length", 0)) or 0), 2)
@@ -2231,7 +2245,7 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
             "ref_type": "sales_return", "ref_id": return_id, "source_document": return_id,
             "notes": f"Batalkan write-off (un-scrap) roll {r.get('roll_no') or rid} — "
                      f"kembali ke stok ({restore_status})",
-            "timestamp": now, **({"adaptasi": True} if r.get("writeoff_tanpa_jurnal") else {})})
+            "timestamp": now, **({"adaptasi": True} if tanpa_jurnal[rid] else {})})
         total = round(total + float(r.get("writeoff_amount", 0) or 0), 2)
         detail.append({"roll_id": rid, "roll_no": r.get("roll_no", ""),
                        "reversal_je": rev_je.get("number", ""),

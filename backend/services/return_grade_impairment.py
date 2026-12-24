@@ -33,8 +33,9 @@ def compute(list_price: float, book_unit: float, f_old: float, f_new: float, qty
 
 
 async def record(ret: Dict[str, Any], roll: Dict[str, Any], old_grade: str, new_grade: str,
-                 actor: str) -> Optional[Dict[str, Any]]:
-    """Dipanggil saat release karantina dengan regrade. `roll` = dokumen SEBELUM nilai diubah."""
+                 actor: str, *, tanpa: Optional[bool] = None) -> Optional[Dict[str, Any]]:
+    """Dipanggil saat release karantina dengan regrade. `roll` = dokumen SEBELUM nilai diubah. `tanpa` = keputusan mode
+    adaptasi yang tersimpan di dokumen pemanggil (G1-I); kosong → diputuskan di sini."""
     prior = await db[COLL].find_one({"return_id": ret["id"], "roll_id": roll["id"]}, {"_id": 0})
     if prior:
         return prior
@@ -52,7 +53,8 @@ async def record(ret: Dict[str, Any], roll: Dict[str, Any], old_grade: str, new_
     sid = f"{ret['id']}:{roll['id']}"
     label = f"{roll.get('roll_no') or roll['id']} (retur {ret.get('number', '')}) {old_grade}→{new_grade}"
     # G1-I — PT mode adaptasi: nilai roll tetap turun, buku besar tidak disentuh
-    tanpa = await penyesuaian_tanpa_jurnal(owner)
+    if tanpa is None:
+        tanpa = await penyesuaian_tanpa_jurnal(owner)
     je = None if tanpa else await gl_service.post_return_grade_impairment(
         source_id=sid, entity_id=owner, amount=calc["amount"], label=label)
     new_unit = round(book - calc["unit_loss"], 2)
