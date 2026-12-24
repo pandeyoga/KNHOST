@@ -17,9 +17,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Eye } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 import OkNotice from "../../components/OkNotice";
 import { askReason } from "@/services/confirmService";
+import useViewPreset from "../../hooks/useViewPreset";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { can } from "../../config/roles";
 import ApprovalPoliciesView from "./ApprovalPoliciesView";
@@ -31,7 +31,10 @@ export function editMode(kind, entityId) {
   return kind.source === "pt" ? "edit" : "create";
 }
 
-export default function ApprovalRulesSettings({ currentUser }) {
+export default function ApprovalRulesSettings({ currentUser, bagian: bagianAwal = "" }) {
+  // G7-L6 — layar "Persetujuan R&D" digabung ke sini: tautan lamanya (alias `rnd-divisions`) membuka kelompok R&D.
+  const [bagian, setBagian] = useState(bagianAwal);
+  useViewPreset("approval-rules", (p) => { if (p.bagian) setBagian(p.bagian); });
   const canEdit = can(currentUser?.permissions, "settings", "manage");
   const { entities } = useEntityScope();
   const [roles, setRoles] = useState([]);
@@ -81,7 +84,8 @@ export default function ApprovalRulesSettings({ currentUser }) {
     const mode = editMode(kind, entityId);
     const buatKhusus = entityId !== "all" && mode === "create";
     return (
-      <button type="button" className="btn-secondary btn-sm"
+      <button type="button" className="cfg-card-toggle"
+        aria-label={`Ubah ${kind.label}`}
         data-testid={buatKhusus ? `appol-create-${kind.doc_kind}` : `appol-edit-${kind.doc_kind}`}
         title={buatKhusus ? "Buat aturan khusus PT ini (PT lain tetap mengikuti aturan grup)" : undefined}
         onClick={() => { setOk(""); setEditor({ kind, entityId, mode }); }}>Ubah</button>
@@ -121,7 +125,6 @@ export default function ApprovalRulesSettings({ currentUser }) {
 
   return (
     <div className="page-shell" data-testid="approval-rules-settings">
-      <DesktopOnlyNotice />
       {!canEdit && (
         <p className="cfg-readonly-line mb-2" data-testid="approval-rules-readonly">
           <Eye size={13} aria-hidden="true" /> Hanya baca — mengubah aturan persetujuan butuh izin kelola pengaturan.
@@ -130,7 +133,7 @@ export default function ApprovalRulesSettings({ currentUser }) {
       <OkNotice message={ok} onDismiss={() => setOk("")} testId="appol-ok" />
       {error && <div className="notice-bar danger" data-testid="appol-action-error">{error}</div>}
       <ApprovalPoliciesView renderActions={renderActions} renderDetailActions={renderDetailActions}
-        renderEditor={renderEditor} reloadKey={reloadKey} />
+        renderEditor={renderEditor} reloadKey={reloadKey} bagian={bagian} />
     </div>
   );
 }

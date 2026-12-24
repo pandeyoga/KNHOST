@@ -198,6 +198,7 @@ async def fix_location(collection: str, doc_id: str, data: Dict[str, Any], actor
     if collection == "customers" and isinstance(doc.get("addresses"), list) and data.get("apply_to_primary", True) \
             and loc["location_status"] in ("verified", "foreign"):
         # G2-A — domisili bukan alamat kirim: alamat utama hanya ikut dilengkapi bila kotanya memang sama (atau kosong).
+        # Sengaja bukan `kota.sama_kota`: untuk stok Kab. Bandung = Bandung, untuk alamat kirim kode posnya berbeda.
         sekota = {"", str(doc.get("city") or ""), loc["city"]}
         addrs = [{**a, **loc} if a.get("is_primary") and str(a.get("city") or "") in sekota
                  and (not a.get("postal_code") or _loc_status(a) not in ("verified", "foreign")) else a

@@ -1,185 +1,105 @@
 /**
- * SchedulerPolicy (R6.6) — panel kebijakan alert:
- *  - Eskalasi bertingkat: alert penting yang belum dibaca melewati batas waktu
- *    dinaikkan otomatis ke atasan (sales/gudang → manager → admin).
+ * SchedulerPolicy (R6.6) — kebijakan pemberitahuan:
+ *  - Naik ke atasan: pemberitahuan penting yang belum dibaca melewati batas waktu dinaikkan otomatis (sales/gudang → manajer
+ *    → admin). G7-L6 — satu baris ringkas + jendela Ubah (dulu panel besar di atas tabel).
  *  - Pratinjau Ringkasan Harian (isi pesan WhatsApp gabungan) sebelum diaktifkan.
  */
-import { useEffect, useState } from "react";
-import { ArrowUpCircle, ShieldAlert, Clock4, Save, Loader2 } from "lucide-react";
+import { useState } from "react";
+import Button from "../../../components/Button";
+import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
-import { inputCls, labelCls } from "./SchedulerParts";
+import LoadingLine from "../../../components/LoadingLine";
+import MetricRow from "../../../components/MetricRow";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import { HelpTip } from "../../../components/ListPageParts";
+import { formatQty } from "../../../utils/formatters";
 
 const SEVERITY_OPTS = [
-  { value: "warning", label: "Perhatian & Penting (disarankan)" },
-  { value: "critical", label: "Hanya Penting" },
-  { value: "info", label: "Semua tingkat (paling agresif)" },
+  { value: "warning", label: "Perhatian dan penting (disarankan)" },
+  { value: "critical", label: "Hanya penting" },
+  { value: "info", label: "Semua tingkat" },
 ];
 const LEVEL_OPTS = [
-  { value: "1", label: "1 tingkat (→ manager)" },
-  { value: "2", label: "2 tingkat (→ manager → admin)" },
-  { value: "3", label: "3 tingkat (rantai penuh)" },
+  { value: "1", label: "1 tingkat, sampai manajer" },
+  { value: "2", label: "2 tingkat, sampai admin" },
+  { value: "3", label: "3 tingkat, seluruh rantai" },
 ];
-
-function Stat({ label, value, testId, tone = "#6B219A" }) {
-  return (
-    <div className="rounded-lg border border-[#EFF0F2] bg-[#FCFCFD] px-3 py-2" data-testid={testId}>
-      <div className="text-[10px] font-bold uppercase tracking-wide text-[#9A9BA3]">{label}</div>
-      <div className="mt-0.5 text-[15px] font-bold tabular-nums" style={{ color: tone }}>{value}</div>
-    </div>
-  );
-}
+const TINGKAT = { info: ["Info", "info"], warning: ["Perhatian", "warning"], critical: ["Penting", "danger"] };
+const BANTUAN = "Pemberitahuan penting yang belum dibaca melewati batas waktu dinaikkan otomatis ke atasan: sales atau gudang, lalu manajer, "
+  + "lalu admin. Yang sudah naik selalu dikirim seketika lewat WhatsApp walau cara kirimnya ringkasan harian. Diperiksa tiap 2 jam oleh pengingat Eskalasi.";
 
 export function EscalationPanel({ esc = {}, stats = {}, perms, saving, onSave }) {
-  const [form, setForm] = useState({
-    enabled: esc.enabled !== false,
-    after_hours: esc.after_hours ?? 8,
-    min_severity: esc.min_severity || "warning",
-    max_level: String(esc.max_level ?? 2),
-  });
-  useEffect(() => {
-    setForm({
-      enabled: esc.enabled !== false,
-      after_hours: esc.after_hours ?? 8,
-      min_severity: esc.min_severity || "warning",
-      max_level: String(esc.max_level ?? 2),
-    });
-  }, [esc.enabled, esc.after_hours, esc.min_severity, esc.max_level]);
-
+  const [form, setForm] = useState(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const submit = () => onSave({
-    enabled: form.enabled,
-    after_hours: Number(form.after_hours),
-    min_severity: form.min_severity,
-    max_level: Number(form.max_level),
-  });
-
+  const aktif = esc.enabled !== false;
+  const buka = () => setForm({ enabled: aktif, after_hours: esc.after_hours ?? 8, min_severity: esc.min_severity || "warning", max_level: String(esc.max_level ?? 2) });
+  const submit = async () => {
+    await onSave({ enabled: form.enabled, after_hours: Number(form.after_hours), min_severity: form.min_severity, max_level: Number(form.max_level) });
+    setForm(null);
+  };
   return (
-    <div className="rounded-xl border border-[#EFF0F2] bg-white p-3.5" data-testid="esc-panel">
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FDECEC]">
-          <ArrowUpCircle size={16} className="text-[#C0392B]" />
-        </div>
-        <div className="mr-auto min-w-[220px]">
-          <div className="text-[13px] font-bold text-[#1C1C1E]">Eskalasi Bertingkat</div>
-          <p className="mt-0.5 max-w-[560px] text-[11.5px] leading-snug text-[#8E8E93]">
-            Alert penting yang <b>belum dibaca</b> melewati batas waktu dinaikkan otomatis ke
-            atasan: <b>sales/gudang → manager → admin</b>. Notifikasi eskalasi selalu bertingkat
-            <b> Penting</b> sehingga tetap dikirim WhatsApp seketika walau mode Ringkasan aktif.
-          </p>
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          <Stat label="Eskalasi hari ini" value={stats.today ?? 0} testId="esc-stat-today" />
-          <Stat label="Belum ditindak" value={stats.open ?? 0} testId="esc-stat-open" tone="#C0392B" />
-          <Stat label="Calon naik" value={stats.pending_next_scan ?? 0} testId="esc-stat-pending" tone="#C77700" />
-        </div>
-      </div>
-
-      <div className="mt-3 grid gap-3 border-t border-[#F2F2F5] pt-3 md:grid-cols-4">
-        <label className="flex items-center gap-2 text-[12px] font-semibold text-[#1C1C1E]">
-          <input data-testid="esc-enabled-toggle" type="checkbox" checked={form.enabled}
-                 disabled={!perms.configure}
-                 onChange={(e) => set("enabled", e.target.checked)}
-                 className="h-4 w-4 accent-[#6B219A]" />
-          Aktifkan eskalasi
-        </label>
-        <div>
-          <label className={labelCls}>
-            <Clock4 size={10} className="mr-1 inline align-[-1px]" /> Batas belum ditindak (jam)
-          </label>
-          <input data-testid="esc-hours-input" type="number" min="1" max="72"
-                 className={inputCls} value={form.after_hours} disabled={!perms.configure}
-                 onChange={(e) => set("after_hours", e.target.value)} />
-        </div>
-        <div>
-          <label className={labelCls}>
-            <ShieldAlert size={10} className="mr-1 inline align-[-1px]" /> Naikkan mulai tingkat
-          </label>
-          <KNSelect data-testid="esc-severity-select" value={form.min_severity}
-                    onValueChange={(v) => set("min_severity", v)} options={SEVERITY_OPTS}
-                    className={inputCls} disabled={!perms.configure} />
-        </div>
-        <div>
-          <label className={labelCls}>Kedalaman rantai</label>
-          <KNSelect data-testid="esc-level-select" value={form.max_level}
-                    onValueChange={(v) => set("max_level", v)} options={LEVEL_OPTS}
-                    className={inputCls} disabled={!perms.configure} />
-        </div>
-      </div>
-
-      {perms.configure && (
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <span className="text-[10.5px] text-[#9A9BA3]">
-            Pemindaian berjalan lewat job <b>Eskalasi Alert Belum Ditindak</b> (tiap 2 jam).
-          </span>
-          <button data-testid="esc-save-button" disabled={saving} onClick={submit}
-                  className="primary-button inline-flex items-center gap-1.5">
-            {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-            Simpan Kebijakan
-          </button>
-        </div>
-      )}
+    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-13" data-testid="esc-panel">
+      <span>{aktif ? <>Belum dibaca lebih dari <b>{esc.after_hours ?? 8} jam</b> naik ke atasan.</> : "Pemberitahuan yang belum dibaca tidak naik ke atasan."}</span>
+      {aktif ? (
+        <span className="text-kn-text-2">
+          <span data-testid="esc-stat-open">{formatQty(stats.open ?? 0)} sudah naik dan belum ditindak</span>,{" "}
+          <span data-testid="esc-stat-pending">{formatQty(stats.pending_next_scan ?? 0)} akan naik</span>,{" "}
+          <span data-testid="esc-stat-today">{formatQty(stats.today ?? 0)} naik hari ini</span>
+        </span>
+      ) : null}
+      <HelpTip text={BANTUAN} testId="esc-help" label="Tentang naik ke atasan" />
+      {perms.configure ? <Button jenis="teks" kecil testId="esc-edit" onClick={buka}>Ubah aturan</Button> : null}
+      <FormModal open={!!form} onClose={() => setForm(null)} title="Naik ke atasan" size="md" testId="esc-modal" busy={saving} onSubmit={submit}
+        submitLabel="Simpan" submitTestId="esc-save-button">
+        {form ? (
+          <div className="grid gap-3">
+            <label className="flex min-h-[40px] items-center gap-2 text-fs-14">
+              <input data-testid="esc-enabled-toggle" type="checkbox" checked={form.enabled} onChange={(e) => set("enabled", e.target.checked)} />
+              Naikkan pemberitahuan yang belum dibaca ke atasan
+            </label>
+            <label className="grid gap-1"><span className="form-label">Naik sesudah belum dibaca (jam)</span>
+              <input data-testid="esc-hours-input" type="number" min="1" max="72" className="field" value={form.after_hours} disabled={!form.enabled} onChange={(e) => set("after_hours", e.target.value)} /></label>
+            <div className="grid gap-1"><span className="form-label">Pemberitahuan yang dinaikkan</span>
+              <KNSelect data-testid="esc-severity-select" value={form.min_severity} onValueChange={(v) => set("min_severity", v)} options={SEVERITY_OPTS} className="field" disabled={!form.enabled} /></div>
+            <div className="grid gap-1"><span className="form-label">Naik sampai</span>
+              <KNSelect data-testid="esc-level-select" value={form.max_level} onValueChange={(v) => set("max_level", v)} options={LEVEL_OPTS} className="field" disabled={!form.enabled} /></div>
+          </div>
+        ) : null}
+      </FormModal>
     </div>
   );
 }
 
-// ── Isi modal pratinjau Ringkasan Harian ────────────────────────────────────
+// ── Isi jendela pratinjau Ringkasan Harian ────────────────────────────────────
 export function DigestPreview({ data, role, onRole, loading }) {
   return (
-    <div className="space-y-3" data-testid="digest-preview-panel">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-bold text-[#3A3A3C]">Pratinjau untuk peran</span>
-        <KNSelect data-testid="digest-preview-role" value={role} onValueChange={onRole}
-                  className={`${inputCls} w-44`}
-                  options={[{ value: "admin", label: "Admin" },
-                            { value: "manager", label: "Manager" },
-                            { value: "sales", label: "Sales" },
-                            { value: "warehouse", label: "Gudang" }]} />
-        {loading && <Loader2 size={13} className="animate-spin text-[#6B219A]" />}
-      </div>
-
-      {!loading && data && (
+    <div className="grid gap-3" data-testid="digest-preview-panel">
+      <label className="grid max-w-xs gap-1"><span className="form-label">Contoh untuk peran</span>
+        <KNSelect data-testid="digest-preview-role" value={role} onValueChange={onRole} className="field"
+          options={[{ value: "admin", label: "Admin" }, { value: "manager", label: "Manajer" }, { value: "sales", label: "Sales" }, { value: "warehouse", label: "Gudang" }]} />
+      </label>
+      {loading ? <LoadingLine /> : null}
+      {!loading && data ? (
         <>
-          <div className="grid grid-cols-3 gap-2">
-            <Stat label="Total alert" value={data.total ?? 0} testId="digest-total" />
-            <Stat label="Belum dibaca" value={data.unread ?? 0} testId="digest-unread" tone="#C77700" />
-            <Stat label="Kelompok" value={(data.groups || []).length} testId="digest-groups" tone="#0058CC" />
-          </div>
-          {(data.groups || []).length === 0 ? (
-            <div className="rounded-lg border border-[#EFF0F2] bg-[#FCFCFD] px-3 py-6 text-center text-[11.5px] text-[#8E8E93]"
-                 data-testid="digest-preview-empty">
-              Belum ada pemberitahuan baru sejak ringkasan terakhir untuk peran ini, jadi ringkasan tidak dikirim.
+          <MetricRow items={[{ label: "Pemberitahuan sejak ringkasan terakhir", value: data.total ?? 0, testId: "digest-total" }, { label: "Belum dibaca", value: data.unread ?? 0, testId: "digest-unread" }]} />
+          <ResponsiveTable testId="digest-groups" rows={data.groups || []} rowKey="type" rowTestId={(g) => `digest-group-${g.type}`} what="kelompok" columns={[
+            { key: "label", header: "Jenis", mobile: "title" },
+            { key: "severity", header: "Tingkat", mobile: "badge", render: (g) => <StatusBadge tone={(TINGKAT[g.severity] || TINGKAT.info)[1]} label={(TINGKAT[g.severity] || TINGKAT.info)[0]} /> },
+            { key: "count", header: "Jumlah", align: "right", mobile: "amount" },
+          ]} empty={<span data-testid="digest-preview-empty">Belum ada pemberitahuan baru sejak ringkasan terakhir untuk peran ini, jadi ringkasannya tidak dikirim.</span>} />
+          {(data.groups || []).length ? (
+            <div>
+              <h4 className="cfg-section-title">Isi pesan WhatsApp</h4>
+              <pre data-testid="digest-preview-text" style={{ fontFamily: "inherit" }}
+                className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-kn-neutral-soft p-3 text-fs-13 leading-relaxed text-kn-text">{data.text}</pre>
             </div>
-          ) : (
-            <>
-              <div className="space-y-1">
-                {(data.groups || []).map((g) => (
-                  <div key={g.type} data-testid={`digest-group-${g.type}`}
-                       className="flex items-center gap-2 rounded-lg border border-[#F2F2F5] px-2.5 py-1.5 text-[11.5px]">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${
-                      g.severity === "critical" ? "bg-[#C0392B]"
-                        : g.severity === "warning" ? "bg-[#C77700]" : "bg-[#0058CC]"}`} />
-                    <span className="font-semibold text-[#1C1C1E]">{g.label}</span>
-                    <span className="ml-auto tabular-nums font-bold text-[#3A3A3C]">{g.count}</span>
-                  </div>
-                ))}
-              </div>
-              <div>
-                <div className="mb-1 text-[11px] font-bold text-[#3A3A3C]">Isi pesan WhatsApp</div>
-                <pre data-testid="digest-preview-text"
-                     style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", monospace' }}
-                     className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-[#EFF0F2] bg-[#FCFCFD] p-3 text-[11px] leading-relaxed text-[#1C1C1E]">
-{data.text}
-                </pre>
-              </div>
-            </>
-          )}
-          <p className="text-[10.5px] text-[#9A9BA3]">
-            Mode saat ini: <b>{data.delivery_mode === "digest" ? "Ringkasan harian" : "Instan (per alert)"}</b>
-            {" · "}kanal WhatsApp {data.wa_enabled ? "aktif" : "nonaktif"}
-            {" · "}ambang {data.min_severity}.
+          ) : null}
+          <p className="text-fs-13 text-kn-text-2">
+            Cara kirim sekarang: {data.delivery_mode === "digest" ? "ringkasan harian" : "satu pesan tiap pemberitahuan"}. WhatsApp {data.wa_enabled ? "menyala" : "mati"}, mulai tingkat {(TINGKAT[data.min_severity] || TINGKAT.info)[0].toLowerCase()}.
           </p>
         </>
-      )}
+      ) : null}
     </div>
   );
 }

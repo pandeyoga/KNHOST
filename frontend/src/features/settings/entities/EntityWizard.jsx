@@ -20,20 +20,22 @@ import { WizardCompletionStep } from "./EntityCompletionSteps";
 import LocationFields from "../../../components/LocationFields";
 const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
 const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
-import { Building2, Loader2, X, ArrowLeft, ArrowRight, Save, ShieldCheck,
-  Hash, ClipboardCheck, AlertTriangle, ListChecks, Check } from "lucide-react";
+import { Building2, ArrowLeft, ArrowRight, Save, AlertTriangle, Check } from "lucide-react";
 
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
 import { BULAN_ID, createEntity, entityTypes, errText, fiscalYearText, NPWP_MESSAGE, npwpValid,
   profileSettingItems } from "./entityApi";
 import { PREVIEW_KINDS, useDocNumberPreview } from "./docNumberPreview";   // KP-T5 — contoh nomor dari server
 
 const STEPS = [
-  { key: 1, label: "Identitas", icon: Building2 },
-  { key: 2, label: "Pajak & Keuangan", icon: ShieldCheck },
-  { key: 3, label: "Penomoran & Dokumen", icon: Hash },
-  { key: 4, label: "Ringkasan & Kesiapan", icon: ClipboardCheck },
-  { key: 5, label: "Lengkapi PT", icon: ListChecks },   // KP-T2 — sesudah PT tersimpan
+  { key: 1, label: "Identitas" },
+  { key: 2, label: "Pajak & Keuangan" },
+  { key: 3, label: "Penomoran & Dokumen" },
+  { key: 4, label: "Ringkasan & Kesiapan" },
+  { key: 5, label: "Lengkapi PT" },   // KP-T2 — sesudah PT tersimpan
 ];
 const LAST_STEP = STEPS.length;
 
@@ -67,9 +69,9 @@ function slugPrefix(shortName) {
 function Field({ label, hint, children, testId }) {
   return (
     <div className="grid gap-1" data-testid={testId}>
-      <label className="kicker">{label}</label>
+      <label className="form-label">{label}</label>
       {children}
-      {hint && <p className="text-[10px] text-[#8E8E93]">{hint}</p>}
+      {hint && <p className="text-fs-13 text-kn-neutral">{hint}</p>}
     </div>
   );
 }
@@ -96,6 +98,9 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
     }).catch(() => setProfile(null));   // tanpa akses baca pengaturan: tampil keterangan "mengikuti grup"
   }, []);
 
+  // Mata uang & tahun buku diisi otomatis dari pengaturan grup, jadi tidak dihitung sebagai isian pengguna.
+  const berubah = Object.keys(form).some((k) => !["base_currency", "fiscal_year_end_month"].includes(k)
+    && String(form[k] ?? "") !== String(EMPTY[k] ?? ""));
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const isPersonal = PERSONAL_TYPES.includes(form.type);
   const isPkp = form.default_tax_mode === "ppn";
@@ -128,10 +133,10 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
       }
       if (!isPersonal && !form.legal_name.trim()) errs.push("Nama legal wajib diisi.");
       if (!form.short_name.trim()) errs.push("Nama singkat wajib diisi.");
-      if (shortTaken) errs.push(`Nama singkat “${form.short_name}” sudah dipakai badan usaha lain.`);
+      if (shortTaken) errs.push(`Nama singkat “${form.short_name}” sudah dipakai PT lain.`);
     }
     if (step === 2 && isPkp && !form.npwp.trim()) {
-      errs.push("Badan usaha PKP wajib mengisi NPWP karena akan menerbitkan faktur pajak. "
+      errs.push("PT yang PKP wajib mengisi NPWP karena akan menerbitkan faktur pajak. "
         + "Kalau belum PKP, pilih “Non-PKP”.");
     }
     if (step === 2 && form.npwp.trim() && !npwpValid(form.npwp)) errs.push(NPWP_MESSAGE);
@@ -146,7 +151,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
       if (effectivePrefix && !/^[A-Z0-9]{2,10}$/.test(effectivePrefix)) {
         errs.push("Kode dokumen hanya boleh huruf/angka, 2–10 karakter.");
       }
-      if (prefixTaken) errs.push(`Kode dokumen “${effectivePrefix}” sudah dipakai badan usaha lain.`);
+      if (prefixTaken) errs.push(`Kode dokumen “${effectivePrefix}” sudah dipakai PT lain.`);
     }
     return errs;
   }, [step, form, isPersonal, isPkp, effectivePrefix, prefixTaken, shortTaken]);
@@ -165,7 +170,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
       setStep(LAST_STEP);
       onCreated?.(saved);
     } catch (e) {
-      setError(errText(e, "Gagal membuat badan usaha."));
+      setError(errText(e, "Gagal membuat PT."));
     } finally {
       setBusy(false);
     }
@@ -175,55 +180,43 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
   const close = () => (created ? finish() : onClose?.());
 
   return (
-    <div className="modal-overlay" data-testid="entity-wizard"
-         onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="modal-card" style={{ maxWidth: 720, width: "95vw" }}>
-        <div className="flex items-start gap-2 border-b border-[#EFF0F2] px-4 py-3">
-          <Building2 size={16} className="mt-0.5 text-[#0058CC]" />
-          <div className="min-w-0 flex-1">
-            <h3 className="text-[13.5px] font-bold">Tambah PT</h3>
-            <p className="text-[11px] text-[#6B6B73]">
-              Langkah {step} dari {LAST_STEP} · {STEPS[step - 1].label}
-            </p>
-          </div>
-          <button type="button" className="icon-button" aria-label="Tutup"
-                  data-testid="entity-wizard-close" onClick={close}>
-            <X size={14} />
-          </button>
+    // G7-L6 — jendela form baku: layar penuh di HP, Esc menutup, isian yang belum disimpan ditanya dulu.
+    <FormModal open onClose={close} testId="entity-wizard" size="lg" icon={Building2} busy={busy} dirty={!created && berubah}
+      title="Tambah PT" subtitle={`Langkah ${step} dari ${LAST_STEP} · ${STEPS[step - 1].label}`}
+      footer={({ tutup }) => (created ? (
+        <div className="kn-modal-actions">
+          <Button jenis="utama" icon={Check} testId="entity-wizard-done" onClick={finish}>Selesai</Button>
         </div>
-
+      ) : (
+        <div className="kn-modal-actions">
+          <Button testId="entity-wizard-cancel" onClick={tutup} disabled={busy}>Batal</Button>
+          <Button icon={ArrowLeft} testId="entity-wizard-back" disabled={step === 1} onClick={() => setStep((s) => Math.max(1, s - 1))}>Kembali</Button>
+          {step < 4 ? (
+            <Button jenis="utama" icon={ArrowRight} testId="entity-wizard-next" disabled={stepErrors.length > 0}
+              onClick={() => setStep((s) => Math.min(4, s + 1))}>Lanjut</Button>
+          ) : (
+            <Button jenis="utama" icon={Save} sibuk={busy} testId="entity-wizard-submit" disabled={stepErrors.length > 0}
+              onClick={submit}>Simpan PT</Button>
+          )}
+        </div>
+      ))}>
         {/* Progres: jelas di mana kita, dan bisa mundur ke langkah yang sudah dilewati */}
-        <div className="flex flex-wrap gap-1.5 border-b border-[#EFF0F2] px-4 py-2"
-             data-testid="entity-wizard-steps">
-          {STEPS.map((s) => {
-            const Icon = s.icon;
-            const done = s.key < step;
-            const active = s.key === step;
-            return (
-              <button
-                key={s.key}
-                type="button"
-                data-testid={`entity-wizard-step-${s.key}`}
-                disabled={created ? s.key !== LAST_STEP : s.key > step}
-                onClick={() => setStep(s.key)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-45 ${
-                  active ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]"
-                    : done ? "border-[#BFE3CC] bg-[#EEF9F1] text-[#1B7F4B]"
-                      : "border-[#E5E5EA] bg-white text-[#8E8E93]"
-                }`}
-              >
-                <Icon size={11} /> {s.key}. {s.label}
-              </button>
-            );
-          })}
+        <div className="mb-3 flex flex-wrap gap-1.5" data-testid="entity-wizard-steps">
+          {STEPS.map((s) => (
+            <button key={s.key} type="button" data-testid={`entity-wizard-step-${s.key}`} aria-current={s.key === step ? "step" : undefined}
+              disabled={created ? s.key !== LAST_STEP : s.key > step} onClick={() => setStep(s.key)}
+              className={`min-h-[36px] rounded-md border px-3 text-fs-13 font-semibold disabled:opacity-45 ${s.key === step
+                ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-field-border bg-white text-kn-text-2"}`}>
+              {s.key}. {s.label}
+            </button>
+          ))}
         </div>
 
-        <div className="space-y-3 p-4" style={{ maxHeight: "58vh", overflowY: "auto" }}>
+        <div className="grid gap-3">
           {step === 1 && (
             <div className="grid gap-2.5" data-testid="entity-wizard-panel-1">
               <Field label="Jenis badan hukum" testId="entity-wizard-type"
-                     hint={typeMeta?.description
-                       || "Jenis TIDAK menentukan PKP — status PKP diatur di langkah berikutnya."}>
+                     hint={typeMeta?.description || "Status PKP diatur di langkah berikutnya."}>
                 <KNSelect
                   className="field"
                   data-testid="entity-wizard-type-select"
@@ -238,7 +231,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
               {isPersonal ? (
                 <>
                   <Field label="Nama pemilik (wajib)" testId="entity-wizard-owner"
-                         hint="Usaha perorangan tidak berbadan hukum terpisah — nama legalnya nama Anda.">
+                         hint="Nama legal usaha perorangan adalah nama pemiliknya.">
                     <input className="field" data-testid="entity-wizard-owner-input"
                            placeholder="mis. Sutrisno"
                            value={form.owner_name}
@@ -250,7 +243,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                            value={form.business_label}
                            onChange={(e) => set({ business_label: e.target.value })} />
                   </Field>
-                  <p className="rounded-md bg-[#F2F7FF] px-2.5 py-1.5 text-[11px] text-[#0058CC]"
+                  <p className="rounded-md bg-kn-action-soft px-2.5 py-1.5 text-fs-13 text-kn-action"
                      data-testid="entity-wizard-legal-preview">
                     Nama legal yang akan tersimpan: <b>{effectiveLegalName || "—"}</b>
                   </p>
@@ -270,7 +263,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                        value={form.short_name}
                        onChange={(e) => set({ short_name: e.target.value })} />
               </Field>
-              <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <LocationFields testId="entity-wizard-loc" compact required={false} value={pickLoc(form)} onChange={(patch) => set(patch)} />
                 <Field label="Telepon" testId="entity-wizard-phone">
                   <input className="field" data-testid="entity-wizard-phone-input"
@@ -292,7 +285,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
           {step === 2 && (
             <div className="grid gap-2.5" data-testid="entity-wizard-panel-2">
               <Field label="Status pajak" testId="entity-wizard-tax-mode">
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {[
                     { v: "ppn", t: "PKP (memungut PPN)",
                       d: "Menerbitkan faktur pajak. NPWP wajib. PPN mengikuti tarif di Pusat Pengaturan." },
@@ -306,12 +299,12 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                       onClick={() => set({ default_tax_mode: o.v })}
                       className={`rounded-md border p-2.5 text-left transition-colors ${
                         form.default_tax_mode === o.v
-                          ? "border-[#0058CC] bg-[#EAF2FF]"
-                          : "border-[#E5E5EA] bg-white hover:border-[#0058CC]/40"
+                          ? "border-kn-action bg-kn-action-soft"
+                          : "border-kn-field-border bg-white hover:border-kn-action"
                       }`}
                     >
-                      <p className="text-[12px] font-bold text-[#1C1C1E]">{o.t}</p>
-                      <p className="text-[10.5px] text-[#6B6B73]">{o.d}</p>
+                      <p className="text-fs-13 font-bold text-kn-text">{o.t}</p>
+                      <p className="text-fs-13 text-kn-text-2">{o.d}</p>
                     </button>
                   ))}
                 </div>
@@ -323,7 +316,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                        value={form.npwp} onChange={(e) => set({ npwp: e.target.value })} />
               </Field>
               {profile ? (
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <Field label="Mata uang pembukuan" testId="entity-wizard-currency">
                     <KNSelect
                       className="field"
@@ -345,12 +338,12 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                   </Field>
                 </div>
               ) : profile === null ? (
-                <p className="text-fs-12 text-kn-text-2" data-testid="entity-wizard-profile-readonly">
+                <p className="text-fs-13 text-kn-text-2" data-testid="entity-wizard-profile-readonly">
                   Mata uang pembukuan dan tahun buku mengikuti pengaturan grup. Pemegang akses pengaturan keuangan
                   bisa mengubahnya khusus untuk PT ini dari detail PT.
                 </p>
               ) : null}
-              <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <Field label="PT induk (konsolidasi)" testId="entity-wizard-group"
                        hint="PT induk tidak ikut dijumlahkan sebagai baris di laporan konsolidasi dan tidak muncul di pilihan PT pada tutup buku.">
                   <label className="flex items-center gap-2 text-fs-13 text-kn-text">
@@ -366,7 +359,7 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                          value={form.ownership_pct} onChange={(e) => set({ ownership_pct: e.target.value })} />
                 </Field>
               </div>
-              <p className="text-fs-12 text-kn-text-2" data-testid="entity-wizard-coa-note">
+              <p className="text-fs-13 text-kn-text-2" data-testid="entity-wizard-coa-note">
                 Bagan akun dipakai bersama semua PT — kode akun sama, bukunya terpisah.
               </p>
             </div>
@@ -381,23 +374,22 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                        value={form.doc_prefix}
                        onChange={(e) => set({ doc_prefix: e.target.value.toUpperCase() })} />
               </Field>
-              <div className="rounded-md border border-[#C9DBF7] bg-[#F2F7FF] p-2.5"
+              <div className="rounded-md border border-kn-action bg-kn-action-soft p-2.5"
                    data-testid="entity-wizard-number-preview">
-                <p className="kicker mb-1">Pratinjau nomor dokumen</p>
-                <div className="grid gap-1 sm:grid-cols-2">
+                <p className="form-label mb-1">Pratinjau nomor dokumen</p>
+                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                   {PREVIEW_KINDS.map(([kind, l, n]) => (
-                    <p key={kind} className="text-[11.5px] text-[#3C3C43]">
+                    <p key={kind} className="text-fs-13 text-kn-text">
                       {l}: <b className="font-mono" data-testid={`entity-wizard-number-${kind}`}>{contohNomor(kind, n)}</b>
                     </p>
                   ))}
                 </div>
               </div>
-              <div className="flex items-start gap-1.5 rounded-md border border-[#F0C88A] bg-[#FEF7EC] p-2.5">
-                <AlertTriangle size={13} className="mt-0.5 shrink-0 text-[#8C4A00]" />
-                <p className="text-[11px] text-[#3C3C43]">
-                  <b>Kode ini akan TERKUNCI</b> begitu badan usaha menerbitkan dokumen
-                  pertamanya. Alasannya: kalau kode berubah di tengah jalan, nomor dokumen
-                  lama dan baru tidak bisa dibedakan lagi saat audit pajak. Pastikan sekarang.
+              <div className="flex items-start gap-1.5 rounded-md border border-kn-warning-text bg-kn-warning-soft p-2.5">
+                <AlertTriangle size={13} className="mt-0.5 shrink-0 text-kn-warning-text" />
+                <p className="text-fs-13 text-kn-text">
+                  <b>Kode ini terkunci</b> begitu PT menerbitkan dokumen pertamanya, supaya nomor dokumen lama dan
+                  baru tetap satu deret. Pastikan sekarang.
                 </p>
               </div>
             </div>
@@ -405,9 +397,9 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
 
           {step === 4 && (
             <div className="grid gap-2.5" data-testid="entity-wizard-panel-4">
-              <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-3"
+              <div className="rounded-md border border-kn-divider bg-kn-neutral-soft p-3"
                    data-testid="entity-wizard-summary">
-                <p className="kicker mb-1.5">Ringkasan sebelum disimpan</p>
+                <p className="form-label mb-1.5">Ringkasan sebelum disimpan</p>
                 {[
                   ["Jenis", form.type],
                   ["Nama legal", effectiveLegalName || "—"],
@@ -424,19 +416,17 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
                   ["Kode dokumen", effectivePrefix],
                   ["Contoh nomor", contohNomor("so", "SO-00001")],
                 ].map(([k, v]) => (
-                  <p key={k} className="flex justify-between gap-2 border-b border-[#F5F5F7] py-1 text-[11.5px] last:border-0">
-                    <span className="text-[#6B6B73]">{k}</span>
-                    <b className="text-right text-[#1C1C1E]">{v}</b>
+                  <p key={k} className="flex justify-between gap-2 border-b border-kn-divider py-1 text-fs-13 last:border-0">
+                    <span className="text-kn-text-2">{k}</span>
+                    <b className="text-right text-kn-text">{v}</b>
                   </p>
                 ))}
               </div>
-              <div className="rounded-md border border-[#C9DBF7] bg-[#F2F7FF] p-2.5">
-                <p className="text-[11.5px] font-bold text-[#1C1C1E]">Setelah disimpan</p>
-                <p className="text-[10.5px] text-[#6B6B73]">
-                  Badan usaha langsung siap dipakai: bagan akun tersedia, penomoran aktif,
-                  dan lapisan konfigurasinya dibuat. Langkah berikutnya, <b>Lengkapi PT</b>, menampilkan
-                  daftar kesiapan — alamat, pengguna, gudang, rekening, akun kas, pemetaan akun, kop, penanda
-                  tangan, dan lainnya — beserta tombol yang mengantar ke layar pengisiannya.
+              <div className="rounded-md border border-kn-action bg-kn-action-soft p-2.5">
+                <p className="text-fs-13 font-bold text-kn-text">Setelah disimpan</p>
+                <p className="text-fs-13 text-kn-text-2">
+                  PT langsung siap dipakai: bagan akun tersedia dan penomoran aktif. Langkah berikutnya, <b>Lengkapi PT</b>,
+                  menampilkan yang masih perlu diisi beserta tombol ke layarnya.
                 </p>
               </div>
             </div>
@@ -445,56 +435,15 @@ export default function EntityWizard({ entities = [], onClose, onCreated, onDone
           {step === LAST_STEP && created && <WizardCompletionStep created={created} canManage={canManage} />}
 
           {stepErrors.length > 0 && (
-            <ul className="space-y-1 rounded-md border border-[#F0B5AE] bg-[#FCEBEA] p-2.5"
+            <ul className="space-y-1 rounded-md border border-kn-danger-text bg-kn-danger-soft p-2.5"
                 data-testid="entity-wizard-step-errors">
               {stepErrors.map((e, i) => (
-                <li key={i} className="text-[11px] text-[#A8221A]">• {e}</li>
+                <li key={i} className="text-fs-13 text-kn-danger-text">• {e}</li>
               ))}
             </ul>
           )}
-          {error && (
-            <div className="notice-bar danger !py-1.5" data-testid="entity-wizard-error">
-              <span className="text-[11.5px]">{error}</span>
-            </div>
-          )}
+          <ErrorNotice message={error} testId="entity-wizard-error" />
         </div>
-
-        {created ? (<div className="flex items-center justify-end gap-2 border-t border-kn-divider px-4 py-3">
-          <button type="button" className="primary-button" data-testid="entity-wizard-done" onClick={finish}>
-            <Check size={13} /> Selesai</button></div>
-        ) : (
-        <div className="flex items-center justify-between gap-2 border-t border-[#EFF0F2] px-4 py-3">
-          <button type="button" className="secondary-button"
-                  data-testid="entity-wizard-back"
-                  disabled={step === 1}
-                  onClick={() => setStep((s) => Math.max(1, s - 1))}>
-            <ArrowLeft size={13} /> Kembali
-          </button>
-          <div className="flex gap-2">
-            <button type="button" className="secondary-button"
-                    data-testid="entity-wizard-cancel" onClick={onClose}>
-              Batal
-            </button>
-            {step < 4 ? (
-              <button type="button" className="primary-button"
-                      data-testid="entity-wizard-next"
-                      disabled={stepErrors.length > 0}
-                      onClick={() => setStep((s) => Math.min(4, s + 1))}>
-                Lanjut <ArrowRight size={13} />
-              </button>
-            ) : (
-              <button type="button" className="primary-button"
-                      data-testid="entity-wizard-submit"
-                      disabled={busy || stepErrors.length > 0}
-                      onClick={submit}>
-                {busy ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-                Simpan Badan Usaha
-              </button>
-            )}
-          </div>
-        </div>
-        )}
-      </div>
-    </div>
+    </FormModal>
   );
 }

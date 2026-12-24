@@ -26,6 +26,15 @@ export const isBackorderSo = (order) => order?.status === "waiting_stock";
 export const hasPartialBackorder = (order) => Boolean(order?.has_backorder) && !isBackorderSo(order)
   && !SO_STOCK_CLOSED.includes(order?.status);
 
+/** G1-D — kekurangan yang barangnya sudah ditahan (lot lain) menunggu persetujuan toko, bukan menunggu barang masuk. */
+export function kalimatKekurangan(order) {
+  const kurang = (order?.backorders || []).filter((b) => Number(b.backorder_qty) > 0);
+  const ditahan = kurang.filter((b) => b.lot_hold).length;
+  if (ditahan && ditahan === kurang.length) return "Sisanya ada di lot lain, menunggu persetujuan toko.";
+  const masuk = "Sebagian item menunggu barang masuk, dan dicadangkan otomatis saat barangnya diterima.";
+  return ditahan ? `${masuk} Sebagian lagi ada di lot lain, menunggu persetujuan toko.` : masuk;
+}
+
 const LOT_MODE = { single: "Satu lot", mixed: "Campur lot", prefer_single: "Utamakan satu lot", strict_single: "Wajib satu lot", any: "Bebas" };
 const LOT_SELECTION = { fifo: "FIFO (masuk pertama)", fefo: "FEFO (kedaluwarsa pertama)", lifo: "LIFO", manual: "Manual" };
 export const lotModeLabel = (v) => LOT_MODE[String(v || "").toLowerCase()] || String(v || "").replaceAll("_", " ");

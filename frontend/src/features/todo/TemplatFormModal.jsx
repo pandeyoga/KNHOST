@@ -5,16 +5,7 @@ import { Repeat } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import { apiErrorText } from "../../utils/apiError";
-import { buatTemplat, daftarOrang, HARI, PRIORITAS } from "./todoApi";
-
-//: Izin yang umum dijadikan sasaran rutinitas (pemegang izin, bukan nama peran). `resource.action` harus dikenal server.
-const IZIN = [
-  { value: "cash.create", label: "Mencatat kas (Kasir)" },
-  { value: "cash.approve", label: "Menyetujui kas (Keuangan)" },
-  { value: "tax_remittance.create", label: "Setor pajak" },
-  { value: "order.confirm", label: "Memverifikasi pesanan (Admin Sales)" },
-  { value: "wms.scan", label: "Pekerjaan gudang" },
-];
+import { buatTemplat, daftarOrang, HARI, IZIN, PRIORITAS } from "./todoApi";
 
 export default function TemplatFormModal({ onClose, onDone }) {
   const [f, setF] = useState({ title: "", note: "", priority: "normal", jenis: "harian", hari_minggu: 0, tanggal: "1",

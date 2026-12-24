@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Target, TrendingUp } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
-import { scoreCls, scoreBadge, weightedAvg } from "./kpiUtils";
+import FilterSelect from "../../components/FilterSelect";
+import { Kotak } from "../../components/Kotak";
+import { formatPeriod, formatQty } from "../../utils/formatters";
+import { scoreBadge, weightedAvg } from "./kpiUtils";
 
 // ESS — kartu "KPI Saya" (karyawan lihat KPI sendiri). FASE H5 keputusan 4a.
-export function MyKpiCard() {
+/** `hideWhenEmpty` — tanpa nilai KPI sama sekali, kartunya tidak digambar (Profil Saya). */
+export function MyKpiCard({ hideWhenEmpty = false } = {}) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState("");
@@ -26,39 +28,36 @@ export function MyKpiCard() {
   const avg = period === data?.latest_period || !period ? (data?.latest_score ?? null) : weightedAvg(shown);
   const badge = scoreBadge(avg);
 
+  if (hideWhenEmpty && !loading && all.length === 0 && (data?.latest || []).length === 0) return null;
+  const jumlah = (v, satuan) => (typeof v === "number" || (v !== "" && v !== null && !Number.isNaN(Number(v))) ? `${formatQty(v)}${satuan ? ` ${satuan}` : ""}` : v || "—");
+
   return (
-    <div className="section-card !p-4" data-testid="ess-kpi-card">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2"><Target size={15} className="text-[#0058CC]" /><h3 className="text-[12.5px] font-bold">KPI Saya</h3></div>
-        {periods.length > 0 && (
-          <div className="w-[120px]">
-            <KNSelect data-testid="ess-kpi-period" value={period} onValueChange={setPeriod} options={periods.map((p) => ({ value: p, label: p }))} className="field !h-7 !text-[11px]" />
-          </div>
-        )}
-      </div>
+    <Kotak judul="KPI saya" testId="ess-kpi-card" kanan={periods.length > 0 && (
+      <FilterSelect testId="ess-kpi-period" ariaLabel="Periode KPI" value={period} onChange={setPeriod}
+        options={periods.map((p) => ({ key: p, label: formatPeriod(p) }))} />)}>
       {loading ? (
-        <p className="text-[12px] text-[#6B6B73] py-3" data-testid="ess-kpi-loading">Memuat…</p>
+        <p className="py-3 text-fs-13 text-kn-text-2" data-testid="ess-kpi-loading">Memuat…</p>
       ) : shown.length === 0 ? (
-        <p className="text-[11px] text-[#9A9BA3] py-3" data-testid="ess-kpi-empty">Belum ada KPI manual tercatat untuk Anda. (KPI desainer/R&D dihitung otomatis — lihat kartunya sendiri.)</p>
+        <p className="py-3 text-fs-13 text-kn-text-2" data-testid="ess-kpi-empty">Belum ada KPI yang dicatat untuk Anda. KPI desainer dihitung sendiri di kartunya.</p>
       ) : (
         <div data-testid="ess-kpi-content">
-          <div className="rounded-lg bg-[#F7F8FA] p-2.5 mb-2 flex items-center justify-between">
+          <div className="mb-2 flex items-center justify-between rounded-lg bg-kn-neutral-soft p-2.5">
             <div>
-              <p className="text-[10px] uppercase font-semibold text-[#9A9BA3]">Skor Rata-rata {period}</p>
-              <p className={`text-[22px] font-bold tabular-nums leading-tight ${scoreCls(avg)}`} data-testid="ess-kpi-score">{avg ?? "—"}</p>
+              <p className="text-fs-12 text-kn-text-2">Nilai rata-rata {formatPeriod(period)}</p>
+              <p className="text-fs-16 font-semibold tabular-nums" data-testid="ess-kpi-score">{avg === null ? "—" : formatQty(avg)}</p>
             </div>
-            <span className={`px-2 py-1 rounded text-[11px] font-semibold ${badge.cls}`}>{badge.label}</span>
+            <span className={`status-pill ${badge.cls}`}>{badge.label}</span>
           </div>
-          <div className="space-y-1 max-h-[150px] overflow-y-auto" data-testid="ess-kpi-list">
+          <ul className="text-fs-12" data-testid="ess-kpi-list">
             {shown.map((r) => (
-              <div key={r.id} className="flex items-center justify-between text-[11.5px] gap-2">
-                <span className="flex items-center gap-1 min-w-0"><TrendingUp size={11} className="text-[#0058CC] shrink-0" /><span className="truncate">{r.metric}</span></span>
-                <span className="flex items-center gap-2 shrink-0"><span className="text-[#9A9BA3] tabular-nums">{r.actual}/{r.target}</span><span className={`font-bold tabular-nums ${scoreCls(r.score)}`}>{r.score}</span></span>
-              </div>
+              <li key={r.id} className="border-b border-kn-divider py-1.5 last:border-0">
+                <span className="flex items-baseline justify-between gap-2 text-fs-13"><span className="min-w-0">{r.metric}</span><b className="tabular-nums">{formatQty(r.score)}</b></span>
+                <span className="text-kn-text-2">Tercapai {jumlah(r.actual, r.unit)} dari target {jumlah(r.target, r.unit)}</span>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
-    </div>
+    </Kotak>
   );
 }

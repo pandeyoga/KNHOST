@@ -69,7 +69,7 @@ test("baris menyebut pelanggan; rincian menyebut SKU; kartu ukuran tetap", async
   routeGet({ "/cutting/desk": DATA, "/cutting/locations": [{ id: "w1", name: "Gudang A" }] });
   await mount(<CuttingDesk canReceive />);
   expect(teks(q("cutting-title-t9"))).toBe("Butik Melati");
-  expect(q("cutting-queue-to_receive").className).toContain("sm:h-[412px]");
+  expect(q("cutting-queue-to_receive").className).toContain("sm:h-[440px]");
   await klik("cutting-row-t9");
   expect(teks(q("cutting-detail-field-subtitle"))).toMatch(/Kain Batik · KB-9/);
 });
@@ -160,5 +160,5 @@ test("Terlambat tampil sebagai lencana baris", async () => {
 test("ringkasan 'menunggu dipotong' sama ukuran tetap dengan kartu lain", async () => {
   routeGet({ "/cutting/desk": DATA, "/cutting/locations": [] });
   await mount(<CuttingDesk canReceive />);
-  expect(q("cutting-queue-to_cut").className).toContain("sm:h-[412px]");
+  expect(q("cutting-queue-to_cut").className).toContain("sm:h-[440px]");
 });

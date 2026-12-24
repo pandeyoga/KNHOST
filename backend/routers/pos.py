@@ -19,11 +19,14 @@ async def _scope(request: Request, entity_id: Optional[str]) -> List[str]:
 @router.get("/pos/site-stock")
 async def get_site_stock(
     request: Request,
-    site_id: str = Query(...),
+    site_id: str = Query(""),
     entity_id: Optional[str] = Query(None),
     product_ids: str = Query("", description="koma; kosong = semua produk ber-stok di lokasi itu"),
+    city: str = Query("", description="kota pilihan sales: semua lokasi di kota itu"),
 ) -> Dict[str, Any]:
-    """UAT 24 Okt (P8) — stok per LOKASI untuk katalog POS/HP: milik PT penjual vs PT lain grup, satuan per produk."""
+    """UAT 24 Okt (P8) — stok per LOKASI untuk katalog POS/HP: milik PT penjual vs PT lain grup, satuan per produk.
+    G1-D (keputusan pemilik Sales 8) — sales memilih KOTA: `city` menjumlah semua lokasi di kota itu; `site_id` (klien
+    lama) tetap satu lokasi."""
     await require_permission(request, "order", "view")
     from entity_scope import entity_ctx
     from services import site_stock_service as sss
@@ -32,7 +35,12 @@ async def get_site_stock(
     # ∈ penugasan akun (403), kosong = PT aktif.
     ent = resolve_requested_entity(await entity_ctx(request), entity_id)
     ids = [x for x in (product_ids or "").split(",") if x.strip()]
-    return {"site_id": site_id, "entity_id": ent, "stock": await sss.site_stock(site_id, ent, ids or None)}
+    from services.kota import kunci_kota
+    kota = kunci_kota(city)
+    if not kota and not site_id:
+        raise HTTPException(status_code=400, detail="Pilih lokasi (kota) dulu.")
+    return {"site_id": site_id, "city": kota, "entity_id": ent,
+            "stock": await sss.site_stock(site_id, ent, ids or None, city=kota)}
 
 
 async def _active_entity(request: Request, entity_id: Optional[str]) -> str:

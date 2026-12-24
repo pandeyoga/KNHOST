@@ -5,7 +5,8 @@
 * U3  galat lain di jalur yang sama (barang tidak ada, barang kembar, jumlah terlalu kecil) juga sebelum stok berubah.
 * U4  galat sesudah stok mulai berubah → stok yang dipegang kembali seperti semula, dan pesanan bisa dikoreksi lagi.
 * U5  jalur sah tetap jalan: turun jumlah + tambah barang + hapus baris dalam satu koreksi.
-U4–U6 memakai roll utuh 100 yd: melepas sebagian panjang roll tidak didukung basis data tiruan; versi sebagiannya
+* U7  galat sesudah pesanan tersimpan: stok mengikuti pesanan yang baru, tidak dikembalikan.
+U4–U7 memakai roll utuh 100 yd: melepas sebagian panjang roll tidak didukung basis data tiruan; versi sebagiannya
 (300 → 60, 250 → 30) dibuktikan di MongoDB asli.
 
     python -m pytest backend/tests_mem/test_GB_G1-I_koreksi_pesanan.py -n 0 -q
@@ -127,10 +128,11 @@ async def test_G1I_P2_1_U5_koreksi_sah(klien, db, kepala_admin):
 
 
 async def test_G1I_P2_1_U6_alokasi_ikut_stok_yang_dipulihkan(klien, db, kepala_admin, monkeypatch):
-    """Sesudah koreksi gagal, daftar alokasi pesanan menunjuk roll yang memang dipegang pesanan itu."""
+    """Sesudah koreksi gagal, pesanan memegang lagi roll yang sama dan daftar alokasinya menunjuk roll itu."""
     from services import so_override_service as svc
     a, d = await _barang(db, 20_000, (100.0,) * 5), await _barang(db, 11_000)
     so = await _pesanan(klien, db, kepala_admin, a, 300)
+    semula = {r["id"] async for r in db.inventory_rolls.find({"reserved_ref.id": so["id"]})}
     asli = svc._reserve
 
     async def gagal(*arg, **kw):
@@ -145,5 +147,22 @@ async def test_G1I_P2_1_U6_alokasi_ikut_stok_yang_dipulihkan(klien, db, kepala_a
     doc = await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0})
     dipegang = {r["id"] async for r in db.inventory_rolls.find(
         {"$or": [{"reserved_ref.id": so["id"]}, {"length_reservations.ref.id": so["id"]}]})}
-    assert {r["roll_id"] for x in doc["allocations"] for r in x["rolls"]} == dipegang
+    assert {r["roll_id"] for x in doc["allocations"] for r in x["rolls"]} == dipegang == semula
     assert round(sum(x["quantity"] for x in doc["allocations"]), 2) == 300.0 and not doc.get("saga_lock")
+
+
+async def test_G1I_P2_1_U7_galat_sesudah_tersimpan(klien, db, kepala_admin, monkeypatch):
+    """Galat saat merapikan roll tahanan, sesudah pesanan tersimpan: koreksinya berlaku, stok mengikuti pesanan baru."""
+    from services import alokasi_pesanan, so_override_service as svc
+    a = await _barang(db, 20_000)
+    so = await _pesanan(klien, db, kepala_admin, a, 300)
+
+    async def putus(order):
+        raise RuntimeError("putus")
+    monkeypatch.setattr(alokasi_pesanan, "rapikan_tahanan", putus)
+    with pytest.raises(RuntimeError):
+        await svc.apply(so["id"], {"note": "uji koreksi pesanan", "lines": [{"product_id": a, "quantity": 100}]},
+                        {"id": "usr_admin", "name": "Uji"})
+    doc = await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0})
+    assert doc["items"][0]["quantity"] == 100.0 and await _pegang(db, so["id"]) == {a: 100.0}
+    assert not doc.get("saga_lock")

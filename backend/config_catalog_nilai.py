@@ -244,9 +244,11 @@ E("finance.rounding_tolerance_rupiah", group="keuangan-dasar", section="tutup-bu
   label="Selisih yang dianggap pembulatan (Rp)",
   help="Selisih pencocokan nilai persediaan dengan pembukuan sampai angka ini ditandai sebagai pembulatan, bukan "
        "kesalahan. 0 = tidak ada toleransi.",
-  impact="Layar pencocokan persediaan menyebut \"cocok\" atau \"pembulatan\" untuk selisih sampai angka ini.",
+  impact="Layar pencocokan persediaan menyebut \"cocok\" atau \"pembulatan\" untuk selisih sampai angka ini; sisa tagihan "
+         "sampai angka ini tidak masuk daftar tagih Meja Admin Sales.",
   example="1 → selisih Rp 0,40 ditandai pembulatan; selisih Rp 5 harus dijelaskan",
-  consumers=("services/gl_service.py:inventory_reconciliation", "services/gl_service.py:inventory_drift_explain"),
+  consumers=("services/gl_service.py:inventory_reconciliation", "services/gl_service.py:inventory_drift_explain",
+             "services/work_desk_service.py:_tanpa_sisa_pembulatan"),
   **_P)
 
 E("periode.suspense_reason_min_chars", group="keuangan-dasar", section="tutup-buku", type="int", default=5, min=1,

@@ -1,109 +1,116 @@
 /**
- * FASE G-8 — ReconRulesPanel: aturan pencocokan yang DIPELAJARI sistem dari kebiasaan
- * Anda, tetapi baru berlaku setelah DISETUJUI manusia.
+ * ReconRulesPanel (FASE G-8) — aturan pencocokan yang dipelajari sistem dari kebiasaan, tetapi baru berlaku sesudah disetujui
+ * orang (`POST …/rules/{id}/decide`). Sistem hanya menawarkan sesudah pola yang sama dicocokkan manual beberapa kali
+ * (ambangnya di Aturan Keuangan).
  *
- * Prinsip: tidak ada aturan yang aktif sendiri. Sistem hanya menawarkan setelah pola
- * yang sama dicocokkan manual beberapa kali (ambangnya diatur di Pusat Pengaturan).
+ * G7-L6 — sebelum menyetujui, mutasi yang akan kena bisa dilihat dulu (`GET …/rules/{id}/matches`, hanya membaca).
  */
-import { useState } from "react";
-import { Sparkles, Check, X, PauseCircle, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, Eye, PauseCircle, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import FilterSelect from "../../../components/FilterSelect";
+import { HelpTip } from "../../../components/ListPageParts";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import useListSearch from "../../../hooks/useListSearch";
+import { formatCurrency, formatDate } from "../../../utils/formatters";
+import Rincian from "../../settings/Rincian";
 
-const STATUS = {
-  suggested: ["bg-[#FFF4E5] text-[#B26A00]", "Menunggu persetujuan"],
-  active: ["bg-[#EAF7EE] text-[#1B7F4B]", "Aktif"],
-  rejected: ["bg-[#F0F0F2] text-[#8E8E93]", "Ditolak"],
-};
+const STATUS = { suggested: ["Menunggu persetujuan", "warning"], active: ["Aktif", "success"], rejected: ["Ditolak", "neutral"] };
+const statusDari = (r) => STATUS[r.status] || STATUS.suggested;
+const Status = ({ r }) => <StatusBadge testId={`recon-rule-status-${r.id}`} tone={statusDari(r)[1]} label={statusDari(r)[0]} />;
+const arah = (r) => (r.direction === "in" ? "Uang masuk" : "Uang keluar");
+const pola = (r) => r.sample_desc || r.desc_key;
+const BANTUAN = "Bila pola berita transfer yang sama dicocokkan beberapa kali, sistem menawarkan aturan. Sesudah disetujui, mutasi berikutnya "
+  + "dari pola itu lebih mudah tercocok sendiri. Aturan tidak pernah aktif tanpa persetujuan.";
+
+function ContohMutasi({ rule }) {
+  const [d, setD] = useState(null);
+  const [error, setError] = useState(null);
+  const muat = () => {
+    setD(null); setError(null);
+    axios.get(`${API}/bank-reconciliation/rules/${rule.id}/matches`).then((r) => setD(r.data)).catch(setError);
+  };
+  useEffect(muat, [rule.id]);
+  const rows = d?.rows || [];
+  return (
+    <section className="mt-4" data-testid="recon-rule-contoh">
+      <h4 className="cfg-section-title">Mutasi yang akan kena aturan ini</h4>
+      {d ? (
+        <p className="mb-2 text-fs-13" data-testid="recon-rule-contoh-jumlah">
+          {d.waiting > 0 ? `${d.waiting} mutasi menunggu dicocokkan` : "Tidak ada mutasi yang menunggu dicocokkan"}{d.account_name ? ` di ${d.account_name}` : ""}.
+          {d.matched > 0 ? ` ${d.matched} mutasi berpola sama sudah dicocokkan.` : ""}{d.waiting > rows.length ? ` Tampil ${rows.length} terbaru.` : ""}
+        </p>
+      ) : null}
+      <ResponsiveTable testId="recon-rule-contoh-tabel" rows={rows} loading={!d && !error} error={error} onRetry={muat} what="mutasi" columns={[
+        { key: "stmt_date", header: "Tanggal", mobile: "subtitle", render: (x) => formatDate(x.stmt_date) },
+        { key: "description", header: "Berita transfer", mobile: "title", wrap: true },
+        { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (x) => formatCurrency(x.amount) },
+      ]} empty="Belum ada mutasi baru berpola ini. Aturan akan dipakai untuk mutasi berikutnya." />
+    </section>
+  );
+}
 
 export default function ReconRulesPanel({ rules, onReload, onError, onNotify }) {
   const [busy, setBusy] = useState("");
+  const [status, setStatus] = useState("");
+  const [bukaId, setBukaId] = useState("");
+  const buka = (rules || []).find((r) => r.id === bukaId);
 
   async function decide(rule, action, label) {
     setBusy(rule.id + action);
     try {
       await axios.post(`${API}/bank-reconciliation/rules/${rule.id}/decide`, { action });
-      onNotify(`Aturan “${rule.counterparty || rule.desc_key}” ${label}.`);
+      onNotify(`Aturan “${rule.counterparty || pola(rule)}” ${label}.`);
+      setBukaId("");
       await onReload();
-    } catch (e) { onError(e); } finally { setBusy(""); }
+    } catch (e) { setBukaId(""); onError(e); } finally { setBusy(""); }
   }
-
+  const tersaring = useMemo(() => (rules || []).filter((r) => !status || r.status === status), [rules, status]);
+  const srch = useListSearch(tersaring, ["sample_desc", "desc_key", "counterparty"], { testId: "recon-rules" });
+  // Yang menunggu persetujuan hanya bisa disetujui sesudah contohnya dibuka: tombol di baris membuka jendela itu.
+  const tombol = (r) => (
+    <>
+      {r.status !== "rejected" && <Button jenis="bahaya" icon={X} testId={`recon-rule-reject-${r.id}`} disabled={!!busy} onClick={() => decide(r, "reject", "ditolak")}>Tolak</Button>}
+      {r.status === "active" && <Button icon={PauseCircle} testId={`recon-rule-suspend-${r.id}`} disabled={!!busy} onClick={() => decide(r, "suspend", "ditangguhkan")}>Tangguhkan</Button>}
+      {r.status !== "active" && <Button jenis="utama" icon={Check} testId={`recon-rule-activate-${r.id}`} sibuk={busy === r.id + "activate"} onClick={() => decide(r, "activate", "disetujui")}>Setujui</Button>}
+    </>
+  );
+  const kolom = [
+    { key: "sample_desc", header: "Berita transfer", mobile: "title", render: (r) => <span title={pola(r)}>{pola(r)}</span> },
+    { key: "counterparty", header: "Pihak", mobile: "subtitle", render: (r) => r.counterparty || "Tidak dikenali" },
+    { key: "direction", header: "Arah", mobile: "field", render: arah },
+    { key: "hits", header: "Kali dicocokkan", align: "right", mobile: "field", render: (r) => r.hits || 0 },
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <Status r={r} /> },
+  ];
   return (
     <div data-testid="recon-rules-panel">
-      <div className="mb-3 rounded-lg border border-[#E5E5EA] bg-[#FAFBFC] px-3 py-2 text-[12px] text-[#1C1C1E]">
-        <Sparkles size={13} className="inline mr-1 text-[#0058CC]" />
-        Bila Anda mencocokkan pola berita transfer yang sama beberapa kali, sistem menawarkan
-        aturan. Setelah <b>Anda setujui</b>, mutasi berikutnya dari pola itu mendapat tambahan
-        poin sehingga bisa tercocok otomatis. Sistem tidak pernah mengaktifkan aturan sendiri.
-      </div>
-
-      <div className="rounded-lg border border-[#E5E5EA] overflow-hidden" data-testid="recon-rules-table">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-              <th className="px-3 py-2">Pola berita transfer</th>
-              <th className="px-3 py-2">Pihak</th>
-              <th className="px-3 py-2">Arah</th>
-              <th className="px-3 py-2 text-right">Kali dicocokkan</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2 text-right">Tindakan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(rules || []).length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-3 py-8 text-center text-[#8E8E93]">
-                  Belum ada aturan. Aturan muncul sendiri setelah Anda mencocokkan pola yang
-                  sama beberapa kali secara manual.
-                </td>
-              </tr>
-            ) : rules.map((r) => {
-              const [pill, label] = STATUS[r.status] || STATUS.suggested;
-              return (
-                <tr key={r.id} data-testid={`recon-rule-${r.id}`}
-                  className="border-b border-[#F5F5F7] last:border-0">
-                  <td className="px-3 py-2 max-w-[300px]">
-                    <p className="truncate" title={r.sample_desc}>{r.sample_desc || r.desc_key}</p>
-                    <p className="text-[10px] text-[#8E8E93] truncate">Kunci: {r.desc_key}</p>
-                  </td>
-                  <td className="px-3 py-2">{r.counterparty || "—"}</td>
-                  <td className="px-3 py-2">{r.direction === "in" ? "Masuk" : "Keluar"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{r.hits || 0}×</td>
-                  <td className="px-3 py-2">
-                    <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${pill}`}
-                      data-testid={`recon-rule-status-${r.id}`}>{label}</span>
-                  </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">
-                    <div className="flex justify-end gap-2 flex-wrap">
-                      {r.status !== "active" && (
-                        <button data-testid={`recon-rule-activate-${r.id}`} className="link-button"
-                          style={{ color: "#1B7F4B" }} disabled={busy === r.id + "activate"}
-                          onClick={() => decide(r, "activate", "diaktifkan")}>
-                          {busy === r.id + "activate"
-                            ? <RefreshCw size={12} className="spin" /> : <Check size={12} />} Setujui
-                        </button>
-                      )}
-                      {r.status === "active" && (
-                        <button data-testid={`recon-rule-suspend-${r.id}`} className="link-button"
-                          style={{ color: "#B26A00" }} disabled={busy === r.id + "suspend"}
-                          onClick={() => decide(r, "suspend", "ditangguhkan")}>
-                          <PauseCircle size={12} /> Tangguhkan
-                        </button>
-                      )}
-                      {r.status !== "rejected" && (
-                        <button data-testid={`recon-rule-reject-${r.id}`} className="link-button"
-                          style={{ color: "#B4231F" }} disabled={busy === r.id + "reject"}
-                          onClick={() => decide(r, "reject", "ditolak")}>
-                          <X size={12} /> Tolak
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <ListToolbar testId="recon-rules-bilah" count={rules ? `${srch.shown.length} aturan` : ""}>
+        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari berita transfer atau pihak" testId="recon-rules-search" />
+        <FilterSelect testId="recon-rules-status" ariaLabel="Status" value={status} onChange={setStatus}
+          options={[{ key: "", label: "Semua status" }, ...Object.entries(STATUS).map(([key, [label]]) => ({ key, label }))]} />
+        <HelpTip text={BANTUAN} testId="recon-rules-help" label="Tentang aturan pencocokan" />
+      </ListToolbar>
+      <ResponsiveTable testId="recon-rules-table" rows={srch.pageRows} columns={kolom} loading={!rules} what="aturan"
+        rowTestId={(r) => `recon-rule-${r.id}`} onRowClick={(r) => setBukaId(r.id)} activeKey={bukaId} footer={srch.pager}
+        actions={(r) => <Button kecil icon={Eye} testId={`recon-rule-open-${r.id}`} onClick={() => setBukaId(r.id)}>{r.status === "suggested" ? "Periksa" : "Lihat"}</Button>}
+        filtered={!!(srch.q.trim() || status)} onReset={() => { srch.setQ(""); setStatus(""); }}
+        empty={(srch.q.trim() || status) ? null : "Belum ada aturan. Aturan muncul sendiri sesudah pola yang sama dicocokkan beberapa kali di Rekonsiliasi Bank."} />
+      <DetailPopup open={!!buka} onClose={() => setBukaId("")} title={buka?.counterparty || "Aturan pencocokan"} testId="recon-rule-rincian"
+        maxWidth="max-w-3xl" badges={buka ? <Status r={buka} /> : null} footer={buka ? tombol(buka) : null}>
+        {buka ? (
+          <>
+            <Rincian isi={[["Contoh berita transfer", pola(buka)], ["Pola yang dicari", buka.desc_key], ["Arah", arah(buka)],
+              ["Sudah dicocokkan manual", `${buka.hits || 0} kali`],
+              buka.decided_by ? ["Diputuskan oleh", `${buka.decided_by}, ${formatDate(buka.decided_at)}`] : null]} />
+            <ContohMutasi rule={buka} />
+          </>
+        ) : null}
+      </DetailPopup>
     </div>
   );
 }

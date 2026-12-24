@@ -292,8 +292,8 @@ async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -
     statuses = list(PHYSICAL_ROLL_STATUSES) + ["in_transit_transfer"]
     rolls = await db.inventory_rolls.find(
         {"product_id": product_id, "status": {"$in": statuses}, "length_remaining": {"$gt": 0}},
-        {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "grade": 1, "status": 1, "length_remaining": 1, "unit": 1,
-         "warehouse_id": 1, "owner_entity_id": 1, "reserved_ref": 1, "created_at": 1}).sort(
+        {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "dye_lot": 1, "grade": 1, "status": 1, "length_remaining": 1,
+         "unit": 1, "warehouse_id": 1, "owner_entity_id": 1, "reserved_ref": 1, "created_at": 1}).sort(
         [("status", 1), ("created_at", 1)]).to_list(limit)
     whs = {w["id"]: w.get("name", w["id"]) async for w in db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1})}
     ents = {e["id"]: e.get("short_name") or e["id"] async for e in db.business_entities.find({}, {"_id": 0, "id": 1, "short_name": 1})}
@@ -302,6 +302,12 @@ async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -
         {"_id": 0, "roll_id": 1})}
     ref_ids = list({(r.get("reserved_ref") or {}).get("id") for r in rolls if r.get("reserved_ref")} - {None, order["id"]})
     so_nums = {s["id"]: s.get("number") async for s in db.sales_orders.find({"id": {"$in": ref_ids}}, {"_id": 0, "id": 1, "number": 1})}
+    # G1-D — toko "wajib satu lot": tandai roll yang lotnya berbeda dari yang dipegang/dikirim & belum disetujui toko.
+    from services import alokasi_pesanan as ap
+    from services.roll_service import kelompok_lot
+    lot_ctx = await ap.dari_pesanan(order)
+    lot_acuan = await ap.lot_acuan(lot_ctx, product_id) if lot_ctx.wajib_satu else []
+    lot_boleh = {*lot_acuan, *lot_ctx.disetujui(product_id)}
     out, by_grade = [], {}
     for r in rolls:
         ref = r.get("reserved_ref") or {}
@@ -324,9 +330,12 @@ async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -
         out.append({**{k: r.get(k) for k in ("id", "roll_no", "lot", "grade", "status", "unit", "owner_entity_id")},
                     "length_remaining": round(float(r["length_remaining"]), 2),
                     "warehouse_name": whs.get(r.get("warehouse_id"), ""), "owner_entity_name": ents.get(r.get("owner_entity_id"), ""),
-                    "current": mine, "eligible": eligible or mine, "reasons": reasons})
+                    "current": mine, "eligible": eligible or mine, "reasons": reasons,
+                    "other_lot": bool(lot_acuan) and kelompok_lot(r, lot_ctx.kebijakan) not in lot_boleh})
     return {"order_id": order["id"], "product_id": product_id, "unit": item.get("base_unit") or item.get("unit") or "",
-            "line_is_bs": line_is_bs, "rule": rule, "recommendation": recommend(rule, by_grade), "items": out}
+            "line_is_bs": line_is_bs, "rule": rule, "recommendation": recommend(rule, by_grade), "items": out,
+            "lot_rule": {"mode": "strict_single" if lot_ctx.wajib_satu else lot_ctx.kebijakan.get("lot_mode", ""),
+                         "lots": lot_acuan, "approvals": [p for p in lot_ctx.persetujuan if p.get("product_id") == product_id]}}
 
 
 async def assert_rolls_allowed(order: Dict[str, Any], product_id: str, roll_ids: List[str]) -> None:

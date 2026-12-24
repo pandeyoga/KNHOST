@@ -280,6 +280,14 @@ test("draf dengan roll yang tak tersedia: alasan per baris, Posting nonaktif ber
   expect(teks("bkl-post-blocked")).toContain("1 roll tidak tersedia");
 });
 
+test("draf ke toko wajib satu lot yang rollnya beda lot: peringatannya tampil; tanpa peringatan tidak ada kotaknya", async () => {
+  const pesan = "Toko ini wajib satu lot per kiriman, sedangkan rollnya dari lot A, B. Buat dokumen terpisah per lot.";
+  rute({ "/api/inventory/manual-issues/bkl1": () => ok({ ...DRAFT, peringatan_lot: pesan }), "/api/inventory/manual-issues": () => ok(DAFTAR) });
+  await tampil();
+  await klik(q("bkl-row-bkl1"));
+  expect(teks("bkl-peringatan-lot")).toBe(pesan);
+});
+
 const RIWAYAT = (id, outdated, prints = 1) => ({ roll_id: id, roll_no: id.toUpperCase(), prints_count: prints,
   last_printed_qty: 50.292, current_qty: 29.792, unit: "yard", label_outdated: outdated });
 

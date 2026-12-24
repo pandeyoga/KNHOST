@@ -207,6 +207,11 @@
      "advanced": false
     },
     {
+     "id": "kota-pengambilan",
+     "label": "Kota pengambilan stok",
+     "advanced": false
+    },
+    {
      "id": "potong",
      "label": "Potong & sisa potong",
      "advanced": false
@@ -230,7 +235,7 @@
   },
   {
    "id": "persetujuan",
-   "label": "Persetujuan, pengingat & dokumen",
+   "label": "Persetujuan",
    "sections": [
     {
      "id": "umum",
@@ -240,31 +245,6 @@
     {
      "id": "rnd",
      "label": "Persetujuan R&D",
-     "advanced": false
-    },
-    {
-     "id": "pemberitahuan",
-     "label": "Pemberitahuan",
-     "advanced": false
-    },
-    {
-     "id": "tenggat-pengingat",
-     "label": "Kapan pengingat dikirim",
-     "advanced": false
-    },
-    {
-     "id": "meja-kerja",
-     "label": "Meja kerja: jendela & warna umur",
-     "advanced": false
-    },
-    {
-     "id": "rujukan-dokumen",
-     "label": "Rujukan antar dokumen",
-     "advanced": false
-    },
-    {
-     "id": "tanda-tangan",
-     "label": "Tanda tangan elektronik",
      "advanced": false
     },
     {
@@ -468,6 +448,11 @@
      "advanced": false
     },
     {
+     "id": "tanya-kn-peringatan",
+     "label": "Tanya KN: peringatan otomatis",
+     "advanced": false
+    },
+    {
      "id": "tanya-kn-tindakan",
      "label": "Tanya KN: kartu tindakan",
      "advanced": false
@@ -475,6 +460,11 @@
     {
      "id": "tanya-kn-privasi",
      "label": "Tanya KN: penyamaran nama",
+     "advanced": false
+    },
+    {
+     "id": "gambar-desain",
+     "label": "Pengenal gambar desain",
      "advanced": false
     },
     {
@@ -506,6 +496,37 @@
     {
      "id": "masuk",
      "label": "Salah sandi & lama sesi",
+     "advanced": false
+    }
+   ]
+  },
+  {
+   "id": "pengingat-dokumen",
+   "label": "Pengingat & dokumen",
+   "sections": [
+    {
+     "id": "pemberitahuan",
+     "label": "Pemberitahuan",
+     "advanced": false
+    },
+    {
+     "id": "tenggat-pengingat",
+     "label": "Kapan pengingat dikirim",
+     "advanced": false
+    },
+    {
+     "id": "meja-kerja",
+     "label": "Meja kerja: jendela & warna umur",
+     "advanced": false
+    },
+    {
+     "id": "rujukan-dokumen",
+     "label": "Rujukan antar dokumen",
+     "advanced": false
+    },
+    {
+     "id": "tanda-tangan",
+     "label": "Tanda tangan elektronik",
      "advanced": false
     }
    ]
@@ -549,7 +570,7 @@
    "koreksi"
   ],
   "dokumen": [
-   "persetujuan",
+   "pengingat-dokumen",
    "rujukan-dokumen"
   ],
   "bank": [
@@ -569,7 +590,7 @@
    "antar-pt"
   ],
   "notifikasi": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "asisten-analitik": [
@@ -930,6 +951,10 @@
    "stok",
    "memilih-stok"
   ],
+  "allocation.city_fallback_order": [
+   "stok",
+   "kota-pengambilan"
+  ],
   "allocation.allow_intercompany": [
    "stok",
    "memilih-stok"
@@ -1035,59 +1060,59 @@
    "menu"
   ],
   "notif.low_stock_division": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "notif.po_stage_stuck_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "notif.ap_due_soon_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.wo_released_stale_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.wo_draft_stale_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.warehouse_task_stale_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.ar_due_soon_offsets": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.po_arrival_lookback_hours": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.max_alerts_per_run": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "notif.turn_stale_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.content_reminder_window_minutes": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.content_on_time_grace_minutes": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.campaign_budget_near_pct": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "notif.printer_stuck_minutes": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "inventory.drift_critical_multiplier": [
@@ -1095,7 +1120,7 @@
    "tutup-buku"
   ],
   "approval.reminder_max_listed": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "rnd.design_due_soon_days": [
@@ -1103,19 +1128,19 @@
    "nilai-desainer"
   ],
   "notif.reminder_recipients": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "notif.escalation_chain": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "notif.wa_broadcast_roles": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "notif.wa_pic_number": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "uom.warn_pct": [
@@ -1659,27 +1684,27 @@
    "uang-muka-karyawan"
   ],
   "docref.autolink_enabled": [
-   "persetujuan",
+   "pengingat-dokumen",
    "rujukan-dokumen"
   ],
   "docref.trace_max_depth": [
-   "persetujuan",
+   "pengingat-dokumen",
    "rujukan-dokumen"
   ],
   "docref.require_parent": [
-   "persetujuan",
+   "pengingat-dokumen",
    "rujukan-dokumen"
   ],
   "docref.show_in_pdf": [
-   "persetujuan",
+   "pengingat-dokumen",
    "rujukan-dokumen"
   ],
   "docref.qr_in_pdf": [
-   "persetujuan",
+   "pengingat-dokumen",
    "rujukan-dokumen"
   ],
   "docref.pdf_max_refs": [
-   "persetujuan",
+   "pengingat-dokumen",
    "rujukan-dokumen"
   ],
   "payment.plan_required_above_amount": [
@@ -2156,23 +2181,23 @@
   ],
   "ai.anomaly_enabled": [
    "sistem",
-   "tanya-kn"
+   "tanya-kn-peringatan"
   ],
   "ai.anomaly_drop_pct": [
    "sistem",
-   "tanya-kn"
+   "tanya-kn-peringatan"
   ],
   "ai.anomaly_cover_days": [
    "sistem",
-   "tanya-kn"
+   "tanya-kn-peringatan"
   ],
   "integrations.anthropic.enabled": [
    "sistem",
-   "tanya-kn"
+   "gambar-desain"
   ],
   "integrations.anthropic.model": [
    "sistem",
-   "tanya-kn"
+   "gambar-desain"
   ],
   "rfid.evidence_retention_mode": [
    "sistem",
@@ -2187,23 +2212,23 @@
    "rfid-proses"
   ],
   "ops.log_retention_mode": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "ops.scheduler_runs_retention_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "ops.scheduler_runs_failed_retention_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "ops.wa_outbox_retention_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "ops.digest_claims_retention_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "rnd.lifecycle_enforcement": [
@@ -2779,7 +2804,7 @@
    "kerja-gudang"
   ],
   "notif.reservation_expiry_warn_hours": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tenggat-pengingat"
   ],
   "receiving.dn_profile_min_confirmed": [
@@ -2823,11 +2848,11 @@
    "masuk"
   ],
   "esign.otp_ttl_minutes": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tanda-tangan"
   ],
   "esign.max_attempts": [
-   "persetujuan",
+   "pengingat-dokumen",
    "tanda-tangan"
   ],
   "ap.aging_buckets": [
@@ -2839,7 +2864,7 @@
    "laris-lambat"
   ],
   "notif.ar_overdue_critical_days": [
-   "persetujuan",
+   "pengingat-dokumen",
    "pemberitahuan"
   ],
   "ar.followup_cooldown_days": [
@@ -2863,15 +2888,15 @@
    "penagihan"
   ],
   "sales.meja_ditolak_hari": [
-   "persetujuan",
+   "pengingat-dokumen",
    "meja-kerja"
   ],
   "desk.umur_jingga_hari": [
-   "persetujuan",
+   "pengingat-dokumen",
    "meja-kerja"
   ],
   "desk.umur_merah_hari": [
-   "persetujuan",
+   "pengingat-dokumen",
    "meja-kerja"
   ],
   "bank.kwitansi_otomatis_selisih_rp": [
@@ -2979,15 +3004,15 @@
    "aset-tetap"
   ],
   "tugas.tenggat_bawaan_hari": [
-   "persetujuan",
+   "pengingat-dokumen",
    "meja-kerja"
   ],
   "tugas.lewat_tenggat_beri_tahu": [
-   "persetujuan",
+   "pengingat-dokumen",
    "meja-kerja"
   ],
   "tugas.berulang_hari_kerja": [
-   "persetujuan",
+   "pengingat-dokumen",
    "meja-kerja"
   ],
   "tagihan_biaya.aktif": [

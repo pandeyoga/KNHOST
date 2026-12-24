@@ -2721,7 +2721,8 @@ async def _auto_fulfill_after_interco_receipt(
             if moved:
                 try:
                     r1 = await _fill_order(linked_so, pid, buyer_entity, actor_name=actor or "system",
-                                           reason="Barang antar-PT tiba untuk SO peminta", roll_ids=moved)
+                                           reason="Barang antar-PT tiba untuk SO peminta", roll_ids=moved,
+                                           saring_lot=True)   # G1-D — lot berbeda menunggu persetujuan toko
                     if r1.get("got", 0) > 0:
                         out["orders_touched"] += 1
                         out["orders_completed"] += 1 if r1.get("completed") else 0

@@ -33,7 +33,18 @@ import { DOC_TYPES, RETIRED_DOC_TYPES } from "../approvalRulesConstants";
 // KP-T3 — "Diskon (%)" bukan pilihan lagi, tetapi baris lama tetap terbaca berlabel.
 const DOC_TYPE_LABELS = Object.fromEntries([...DOC_TYPES, ...RETIRED_DOC_TYPES].map((t) => [t.value, t.label]));
 // G1-fix (Z-M7) — templat Surat Jalan mesin lama dipensiunkan G1-E (410); baris lama tetap terbaca berlabel.
-const TEMPLATE_DOC_LABELS = { invoice: "Faktur (Invoice)", surat_jalan: "Surat Jalan (dipensiunkan)" };
+// G7-L6 — jenis lain yang pernah tersimpan ikut bernama biasa (dulu tampil `delivery_note`); jenis tak dikenal dirapikan.
+const TEMPLATE_DOC_LABELS = {
+  invoice: "Faktur", surat_jalan: "Surat Jalan (tidak dipakai lagi)", delivery_note: "Rekap Pengiriman",
+  sales_order: "Pesanan Penjualan", purchase_order: "Pesanan Pembelian", receipt: "Kuitansi", kontrabon: "Kontrabon",
+  quotation: "Penawaran", picking_list: "Daftar Ambil Barang", return_note: "Nota Retur",
+};
+/** Nama biasa sebuah jenis dokumen; kode yang belum bernama dirapikan ("work_order" → "Work order"). */
+export const namaJenisDokumen = (kode) => {
+  if (!kode) return "";
+  const t = String(kode).replace(/_/g, " ");
+  return TEMPLATE_DOC_LABELS[kode] || t.charAt(0).toUpperCase() + t.slice(1);
+};
 const FABRIC_LABELS = { woven: "Woven (tenun)", knit: "Knit (rajut)" };
 const STAGE_STEP_LABELS = {
   ...PROCESS_TYPE_FALLBACK, benang: "Benang", pfp: "PFP", pfd: "PFD", grey: "Grey", inspect: "Inspeksi",
@@ -66,9 +77,9 @@ export const COLUMNS = {
     { key: "active", label: "Status", labels: { true: "Aktif", false: "Nonaktif" } },
   ],
   "document-templates": [
-    { key: "document_type", label: "Jenis dokumen", labels: TEMPLATE_DOC_LABELS },
-    { key: "name", label: "Nama template" },
-    { key: "header", label: "Kop surat" },
+    { key: "document_type", label: "Jenis dokumen", format: (v) => namaJenisDokumen(v) },
+    { key: "name", label: "Nama template", wrap: true },
+    { key: "header", label: "Judul kop", wrap: true },
     { key: "paper_size", label: "Kertas" },
   ],
   "sales-return-policies": [

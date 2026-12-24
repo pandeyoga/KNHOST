@@ -16,7 +16,7 @@ import { variantLabel } from "../../utils/variants";
  * FASE F — varian yang masih di alur R&D (lifecycle ≠ produksi) ditandai jelas
  * "Belum boleh dijual" supaya sales tidak menabrak penolakan di ujung checkout.
  */
-export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnforcement = "block", siteStock = null, siteName = "", siteId = "" }) {
+export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnforcement = "block", siteStock = null, siteName = "", city = "" }) {
   const rep = group.base;
   const makloonQty = group.variants.reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
   const incRestock = group.variants.reduce((s, v) => s + Number(v.incoming_restock_qty || 0), 0);
@@ -105,7 +105,7 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
             per lokasi/PT/status/akan datang/ATP. Dulu tiga baris (Di {site} · PT · Grup) dengan rumus berbeda. */}
         <StockFigures className="mt-1.5" testId={`product-stock-figures-${rep.id}`} unit={fig.unit}
           local={fig.local} global={fig.global} localLabel={fig.localLabel} globalLabel="Total grup (semua PT)"
-          productIds={group.variants.map((v) => v.id)} siteId={siteId}
+          productIds={group.variants.map((v) => v.id)} city={city}
           productLabels={Object.fromEntries(group.variants.map((v) => [v.id, variantLabel(v)]))} />
         {(incRestock > 0 || incSo > 0) && (
           <div className="mt-1 flex flex-wrap gap-1">

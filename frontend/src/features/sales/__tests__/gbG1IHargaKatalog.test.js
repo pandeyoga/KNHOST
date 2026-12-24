@@ -7,7 +7,7 @@ import { idHargaKatalog } from "../../pos/hargaKartu";
 
 jest.mock("../../../services/apiClient", () => ({ __esModule: true, default: { get: jest.fn() }, API: "/api" }));
 jest.mock("../../../components/SiteSelect", () => ({ __esModule: true, default: () => null,
-  useSites: () => [{ id: "s1", name: "Rancamalang" }] }));
+  useSites: () => [{ id: "s1", name: "Rancamalang", city_key: "bandung", city_name: "Bandung" }] }));
 jest.mock("../../pos/PosStartGate", () => ({ __esModule: true, default: () => null,
   loadPosCtx: () => ({ site_id: "s1" }), savePosCtx: () => {} }));
 jest.mock("../../pos/CheckoutDrawer", () => ({ __esModule: true, default: () => null }));

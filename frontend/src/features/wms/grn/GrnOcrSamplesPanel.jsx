@@ -1,55 +1,41 @@
+/**
+ * GrnOcrSamplesPanel — tab "Uji ketepatan baca": surat jalan nyata beserta jawaban yang benar, dipakai mengukur ketepatan
+ * mesin baca sebelum dipakai harian. G7-L6 — tabel baku; hasil uji terakhir satu baris, rinciannya di jendela.
+ */
 import { useCallback, useEffect, useState } from "react";
-import { FlaskConical, GraduationCap, Pencil, Play, Trash2 } from "lucide-react";
+import { FileSearch, Pencil, Play, Trash2 } from "lucide-react";
 import { askConfirm } from "../../../services/confirmService";
-import { ErrorBox } from "./GrnBits";
-import GrnOcrRunReport from "./GrnOcrRunReport";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import ErrorNotice from "../../../components/ErrorNotice";
+import { HelpTip } from "../../../components/ListPageParts";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import useListSearch from "../../../hooks/useListSearch";
+import { formatDate } from "../../../utils/formatters";
+import GrnOcrRunReport, { RingkasanUji } from "./GrnOcrRunReport";
 import GrnOcrSampleEditor from "./GrnOcrSampleEditor";
 import { errText, sampleApi } from "./grnApi";
 
 const TARGET = 20;
+const BANTUAN = "Kumpulkan surat jalan nyata beserta jawaban yang benar, lalu jalankan uji untuk mengukur ketepatan baca. Target: nomor "
+  + "surat jalan 98%, jumlah dan satuan 95%. Contoh ditambah dari kedatangan yang sudah dicek (tombol “Jadikan sample uji”); koreksi di "
+  + "sana sekaligus menjadi petunjuk untuk surat jalan mitra yang sama.";
+const jumlahBaris = (s) => ((s.answer || {}).lines || []).filter((l) => !l.is_non_stock).length;
 
-function Thumb({ id }) {
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    let obj = "";
-    sampleApi.fileBlob(id, 1).then((b) => { obj = URL.createObjectURL(b); setUrl(obj); }).catch(() => {});
-    return () => { if (obj) URL.revokeObjectURL(obj); };
-  }, [id]);
-  return url ? <img src={url} alt="" className="h-16 w-16 rounded-lg object-cover" /> : <span className="h-16 w-16 rounded-lg bg-[#F2F2F7]" />;
-}
-
-function SampleCard({ s, checked, onCheck, onEdit, onDelete }) {
-  const a = s.answer || {};
-  const n = (a.lines || []).filter((l) => !l.is_non_stock).length;
-  const r = s.last_result;
-  return (
-    <div data-testid={`ocr-sample-${s.id}`} className={`flex min-w-0 gap-3 rounded-xl border bg-white p-2.5 ${checked ? "border-[#0058CC]" : "border-[#EFF0F2]"}`}>
-      <input type="checkbox" data-testid={`ocr-sample-check-${s.id}`} checked={checked} onChange={onCheck} className="mt-1" />
-      <Thumb id={s.id} />
-      <div className="min-w-0 flex-1 text-[11px]">
-        <p className="truncate font-semibold">{s.label}</p>
-        <p className="truncate text-[10.5px] text-[#6B6B73]">SJ <span className="font-mono">{a.dn_number || "—"}</span> · {a.dn_date || "tanpa tanggal"} · {n} baris{s.source_grn_number ? ` · dari ${s.source_grn_number}` : ""}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-          {r && <span data-testid={`ocr-sample-last-${s.id}`} className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${r.ok === r.total ? "bg-[#E7F6F3] text-[#0F766E]" : "bg-[#FFF6E5] text-[#B26A00]"}`}>terakhir {r.ok}/{r.total} benar</span>}
-          <button data-testid={`ocr-sample-edit-${s.id}`} onClick={onEdit} className="inline-flex items-center gap-1 font-semibold text-[#0058CC]"><Pencil size={11} /> Jawaban</button>
-          <button data-testid={`ocr-sample-delete-${s.id}`} onClick={onDelete} className="inline-flex items-center gap-1 font-semibold text-[#B4231F]"><Trash2 size={11} /> Hapus</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Sample Uji OCR: SJ nyata + kunci jawaban → ukur ketepatan baca AI sebelum dipakai harian. */
 export default function GrnOcrSamplesPanel() {
-  const [samples, setSamples] = useState([]);
+  const [samples, setSamples] = useState(null);
   const [sel, setSel] = useState([]);
   const [run, setRun] = useState(null);
   const [edit, setEdit] = useState(null);
+  const [hasil, setHasil] = useState(false);
   const [err, setErr] = useState("");
   const load = useCallback(() => Promise.all([sampleApi.list(), sampleApi.runs()]).then(([s, runs]) => {
-    setSamples(s);
-    if (runs[0]) sampleApi.run(runs[0].id).then(setRun);
-  }).catch((e) => setErr(errText(e))), []);
+    setSamples(s); setErr("");
+    if (runs[0]) sampleApi.run(runs[0].id).then(setRun).catch(() => {});
+  }).catch((e) => { setSamples((x) => x || []); setErr(errText(e)); }), []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (run?.status !== "running") return undefined;
@@ -58,33 +44,55 @@ export default function GrnOcrSamplesPanel() {
   }, [run?.status, run?.id]);
   const start = async () => { setErr(""); try { setRun(await sampleApi.startRun(sel)); } catch (e) { setErr(errText(e)); } };
   const remove = async (s) => {
-    if (!(await askConfirm({ title: "Hapus sample?", message: `"${s.label}" tidak ikut diuji lagi. Foto di kedatangan asal tetap ada.`, confirmLabel: "Hapus" }))) return;
+    if (!(await askConfirm({ title: "Hapus contoh ini?", message: `“${s.label}” tidak ikut diuji lagi. Foto di kedatangan asalnya tetap ada.`, confirmLabel: "Hapus", danger: true }))) return;
     try { await sampleApi.del(s.id); setSamples((xs) => xs.filter((x) => x.id !== s.id)); setSel((xs) => xs.filter((x) => x !== s.id)); } catch (e) { setErr(errText(e)); }
   };
   const busy = run?.status === "running";
+  const srch = useListSearch(samples || [], (s) => `${s.label} ${s.answer?.dn_number || ""} ${s.source_grn_number || ""}`, { testId: "ocr-samples" });
+  const pilih = (id) => setSel((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]));
+  const kolom = [
+    { key: "_pilih", header: "Pilih", mobile: "field", render: (s) => (
+      <input type="checkbox" data-testid={`ocr-sample-check-${s.id}`} aria-label={`Pilih ${s.label}`} checked={sel.includes(s.id)}
+        onClick={(e) => e.stopPropagation()} onChange={() => pilih(s.id)} />) },
+    { key: "label", header: "Contoh", mobile: "title", render: (s) => <span className="font-semibold">{s.label}</span> },
+    { key: "dn_number", header: "Nomor surat jalan", mobile: "subtitle", render: (s) => s.answer?.dn_number || "Belum diisi" },
+    { key: "dn_date", header: "Tanggal", mobile: "field", render: (s) => (s.answer?.dn_date ? formatDate(s.answer.dn_date) : "Tidak dinilai") },
+    { key: "lines", header: "Baris barang", align: "right", mobile: "field", render: jumlahBaris },
+    { key: "source_grn_number", header: "Dari kedatangan", mobile: "field", render: (s) => s.source_grn_number || "" },
+    { key: "last_result", header: "Hasil terakhir", mobile: "badge", render: (s) => (s.last_result
+      ? <StatusBadge testId={`ocr-sample-last-${s.id}`} tone={s.last_result.ok === s.last_result.total ? "success" : "warning"} label={`${s.last_result.ok} dari ${s.last_result.total} benar`} />
+      : <StatusBadge tone="neutral" label="Belum diuji" />) },
+  ];
   return (
-    <div className="space-y-3" data-testid="ocr-samples-panel">
-      <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#EFF0F2] bg-white p-3">
-        <div className="max-w-2xl space-y-1 text-[11px] text-[#3C3C43]">
-          <p className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#1C1C1E]"><FlaskConical size={14} /> Sample Uji OCR</p>
-          <p>Kumpulan surat jalan nyata beserta jawaban yang benar. Jalankan uji untuk mengukur ketepatan baca sebelum dipakai harian. Target: nomor SJ ≥ 98%, qty & satuan ≥ 95%.</p>
-          <p className="text-[#0F766E]"><GraduationCap size={12} className="mr-1 inline -mt-0.5" />Tambah sample dari kedatangan yang sudah dicek (tombol <b>Jadikan sample uji</b>) — koreksi Anda sekaligus menjadi petunjuk AI untuk SJ mitra yang sama.</p>
-          <div className="flex items-center gap-2 pt-1">
-            <div className="h-1.5 w-40 overflow-hidden rounded-full bg-[#EFF0F2]"><div className="h-full rounded-full bg-[#0058CC]" style={{ width: `${Math.min(100, (samples.length / TARGET) * 100)}%` }} /></div>
-            <span data-testid="ocr-samples-count" className="text-[10.5px] font-semibold">{samples.length}/{TARGET} sample disarankan</span>
-          </div>
-        </div>
-        <button data-testid="ocr-samples-run" className="primary-button max-sm:w-full max-sm:justify-center" disabled={busy || !samples.length} onClick={start}>
-          <Play size={13} /> {sel.length ? `Uji ${sel.length} sample terpilih` : "Uji semua sample"}
-        </button>
-      </div>
-      <ErrorBox text={err} />
-      {run && <GrnOcrRunReport run={run} />}
-      <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-        {samples.map((s) => <SampleCard key={s.id} s={s} checked={sel.includes(s.id)} onCheck={() => setSel((xs) => (xs.includes(s.id) ? xs.filter((x) => x !== s.id) : [...xs, s.id]))}
-          onEdit={() => setEdit(s)} onDelete={() => remove(s)} />)}
-      </div>
-      {!samples.length && <p data-testid="ocr-samples-empty" className="text-[11px] text-[#6B6B73]">Belum ada sample di badan usaha ini.</p>}
+    <div data-testid="ocr-samples-panel">
+      <ErrorNotice message={err} onRetry={load} onDismiss={() => setErr("")} testId="ocr-samples-error" />
+      {run ? (
+        <p className="cfg-pita" data-testid="ocr-run-ringkas">
+          <RingkasanUji run={run} />
+          <Button kecil icon={FileSearch} testId="ocr-run-open" onClick={() => setHasil(true)}>Lihat hasil uji</Button>
+        </p>
+      ) : null}
+      <ListToolbar testId="ocr-samples-bilah" count={samples ? <span data-testid="ocr-samples-count">{samples.length} contoh{samples.length < TARGET ? `, disarankan ${TARGET}` : ""}</span> : ""}
+        actions={(
+          <Button jenis="utama" icon={Play} testId="ocr-samples-run" disabled={busy || !samples?.length} sibuk={busy} onClick={start}>
+            {busy ? "Sedang diuji" : sel.length ? `Uji ${sel.length} contoh terpilih` : "Uji semua contoh"}
+          </Button>
+        )}>
+        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari contoh atau nomor surat jalan" testId="ocr-samples-search" />
+        <HelpTip text={BANTUAN} testId="ocr-samples-help" label="Tentang uji ketepatan baca" />
+      </ListToolbar>
+      <ResponsiveTable testId="ocr-sample" rows={srch.pageRows} columns={kolom} loading={!samples} what="contoh"
+        rowTestId={(s) => `ocr-sample-${s.id}`} onRowClick={setEdit} activeKey={edit?.id} filtered={!!srch.q.trim()} onReset={() => srch.setQ("")} footer={srch.pager}
+        actions={(s) => (
+          <>
+            <Button kecil icon={Pencil} testId={`ocr-sample-edit-${s.id}`} onClick={() => setEdit(s)}>Jawaban</Button>
+            <Button jenis="teks" kecil icon={Trash2} testId={`ocr-sample-delete-${s.id}`} onClick={() => remove(s)}>Hapus</Button>
+          </>
+        )}
+        empty={srch.q.trim() ? null : <span data-testid="ocr-samples-empty">Belum ada contoh di PT ini. Buka kedatangan yang sudah dicek, lalu pilih “Jadikan sample uji”.</span>} />
+      <DetailPopup open={hasil && !!run} onClose={() => setHasil(false)} title="Hasil uji ketepatan baca" testId="ocr-run" maxWidth="max-w-3xl">
+        {run ? <GrnOcrRunReport run={run} /> : null}
+      </DetailPopup>
       {edit && <GrnOcrSampleEditor sample={edit} onClose={() => setEdit(null)} onSaved={(s) => { setSamples((xs) => xs.map((x) => (x.id === s.id ? s : x))); setEdit(null); }} />}
     </div>
   );

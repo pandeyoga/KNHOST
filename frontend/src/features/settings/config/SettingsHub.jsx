@@ -11,7 +11,10 @@
  *
  * IA: kelompok disusun berdasarkan **PERTANYAAN BISNIS** (bukan nama modul).
  *
- * Fase 3 · P2 (keputusan pemilik P16-K1) — layar ini kini "Cari Semua Pengaturan" (Pengaturan › Sistem; KP-T9).
+ * G7-L6 — layar ini kini "Riwayat & Kesehatan" (Pengaturan › Sistem): riwayat perubahan, kesehatan, daftar semua
+ * pengaturan, kunci proses, kebersihan data. Mencari pengaturan = kotak cari di atas SEMUA halaman Pengaturan
+ * (`features/settings/cari/PengaturanCari.jsx`; di layar `settings-cfg-*` kotak itu ada di bilahnya).
+ *
  * Mesinnya diekspor (`useSettingsBrowser` + `SettingsBrowser`) supaya tiap kelompok menu domain merender Pusat
  * Pengaturan yang DIKUNCI ke kelompok registrinya (`SettingsGroupView` / `settings-cfg-*`) dan Komisi & Insentif
  * merender kunci `commission.*` (D-03) — satu mesin, tanpa salinan form. Kunci komisi disembunyikan di tempat lain
@@ -20,18 +23,17 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  SlidersHorizontal, ShieldCheck, History, Loader2, RefreshCw, Lock, Sparkles, Wand2,
+  SlidersHorizontal, ShieldCheck, History, Lock, Sparkles, Wand2,
 } from "lucide-react";
 import PageTabs from "../../../components/PageTabs";
 import LinkCard from "../../../components/LinkCard";
-import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";
 import { SettingsNotice } from "./SettingsScopeBar";
 import SettingsBrowser from "./SettingsBrowser";
 import ConfigHealthPanel from "./ConfigHealthPanel";
 import SagaLocksPanel from "./SagaLocksPanel";
 import DataHygienePanel from "./DataHygienePanel";
 import LocationBacklogPanel from "./LocationBacklogPanel";
-import { ChangeHistoryDrawer, ChangeHistoryInline } from "./ConfigDrawers";
+import { ChangeHistoryInline } from "./ConfigDrawers";
 import { cleanCfgText, configApi, errMsg, formatValue } from "./configApi";
 import { pesanTersimpanBertanggal } from "./BerlakuSejakModal";
 
@@ -44,11 +46,11 @@ import { can, canCurrent } from "../../../config/roles";
 import { askConfirm, askReason } from "../../../services/confirmService";
 
 const TABS = [
-  { k: "settings", label: "Pengaturan", icon: SlidersHorizontal },
-  { k: "health", label: "Kesehatan Pengaturan", icon: ShieldCheck, perm: ["settings", "view"] },
-  { k: "history", label: "Riwayat Perubahan", icon: History },
-  { k: "saga", label: "Kunci Proses", icon: Lock, adminOnly: true },
-  { k: "hygiene", label: "Kebersihan Data", icon: Sparkles },
+  { k: "history", label: "Riwayat perubahan", icon: History },
+  { k: "health", label: "Kesehatan pengaturan", icon: ShieldCheck, perm: ["settings", "view"] },
+  { k: "settings", label: "Semua pengaturan", icon: SlidersHorizontal },
+  { k: "saga", label: "Kunci proses", icon: Lock, adminOnly: true },
+  { k: "hygiene", label: "Kebersihan data", icon: Sparkles },
 ];
 
 /** Kunci komisi (D-03) disembunyikan dari Semua pengaturan & Aturan Penjualan — rumahnya Komisi & Insentif. */
@@ -67,11 +69,16 @@ const byPrefix = (list, key) => (list || []).some((p) => String(key || "").start
 
 /**
  * Mesin data Pusat Pengaturan. `groupIds` mengunci kelompok (layar domain); `includeKeys`/`excludeKeys` = prefiks
- * kunci yang ditampilkan/disembunyikan. Pencarian di layar terkunci hanya mencari di kelompoknya sendiri.
+ * kunci yang ditampilkan/disembunyikan. Pencarian di layar terkunci hanya mencari di kelompoknya sendiri, kecuali
+ * `cariSemua` (layar `settings-cfg-*`): kotak carinya mencari di SEMUA pengaturan.
+ *
+ * G7-L6 — `semuaKelompok`: layar berkelompok banyak membuka semuanya sekaligus (pilihan "Semua kelompok"); `tema`: juga
+ * memuat kunci bertema itu dari kelompok lain; `hanyaCari`: tidak memuat apa pun sampai ada yang dicari.
  */
 export function useSettingsBrowser({
   selectedEntity, groupIds = null, includeKeys = null, excludeKeys = null,
   focusKey = "", focusGroup = "", focusSection = "", focusNonce = 0, onFocusConsumed, focusWithoutSearch = false,
+  semuaKelompok = false, tema = "", cariSemua = false, hanyaCari = false, cariAwal = "",
 }) {
   // KF-T4 — layar yang mengunci id kelompok LAMA (Komisi & Insentif `harga-diskon`, Kebijakan Retur `retur`, Jadwal Bayar
   // antar-PT `antar-entitas`) tetap jalan: id lama diterjemahkan ke kelompok barunya (`GROUP_ALIASES`).
@@ -84,8 +91,9 @@ export function useSettingsBrowser({
   const [group, setGroup] = useState("");
   const [items, setItems] = useState([]);
   const [hiddenCount, setHiddenCount] = useState(0);
-  const [q, setQ] = useState("");
-  const [term, setTerm] = useState("");           // q yang sudah di-debounce
+  const [semua, setSemua] = useState(!!semuaKelompok);   // G7-L6 — "Semua kelompok" (hanya layar ber-`semuaKelompok`)
+  const [q, setQ] = useState(cariAwal);
+  const [term, setTerm] = useState(cariAwal.trim());     // q yang sudah di-debounce
   // FASE E-4 (E4.6) — scope BAWAAN = badan usaha aktif, bukan global (pita di atas kartu menyebut nilai siapa).
   const singleEntity = selectedEntity && selectedEntity !== "all" ? selectedEntity : "";
   const [scopeType, setScopeType] = useState(singleEntity ? "entity" : "global");
@@ -195,7 +203,7 @@ export function useSettingsBrowser({
     const tujuan = focusGroup ? resolveGroupId(focusGroup) : { group: groupForKey(key), section: sectionForKey(key) };
     let g = tujuan.group;
     if (allow && g && !allow.has(g)) g = "";
-    if (g) setGroup(g);
+    if (g) { setGroup(g); if (!key) setSemua(false); }   // G7-L6 — tautan ke satu kelompok = kelompok itu dipilih
     setSection(focusSection || tujuan.section || "");
     setLockedGroup(!key && g && (!allow || allow.size > 1) ? g : "");
     // Komisi per artikel (tinjauan akhir T9) — bagian tertanam tanpa kotak cari (`focusWithoutSearch`): kartunya dibuka
@@ -215,18 +223,24 @@ export function useSettingsBrowser({
 
   // KF-T4 — di "Semua pengaturan" saringan tema berlaku lintas kelompok (semua kunci dimuat lalu disaring).
   const crossTheme = !allow && !term && ["persetujuan", "pengingat", "toleransi"].includes(filter);
+  // G7-L6 — kelompok yang terbaca di layar ini (dikirim sekaligus saat "Semua kelompok" dipilih).
+  const semuaId = groups.map((g) => g.id).join(",");
   const load = useCallback(async () => {
+    if (hanyaCari && !term) { setItems([]); setLoading(false); return; }
     if (!group && !term && !crossTheme) return;
     setLoading(true);
     setError("");
     try {
       const d = await configApi.effective({
-        ...(term ? { q: term } : crossTheme ? {} : { group }),
+        ...(term ? { q: term } : crossTheme ? {}
+          : tema ? { group: semuaId || group, tema } : { group: semua ? semuaId || group : group }),
         entity_id: ctx.entity_id || "",
         ...(scopeType === "global" ? { scope: "global" } : {}),
       });
-      const rows = (d.items || []).filter((it) => !allow || !it.group || allow.has(it.group));
-      const kept = rows.filter((it) => keyOk(it.key));
+      const lintas = (term && cariSemua) || (tema && !term);
+      const rows = (d.items || []).filter((it) => lintas || !allow || !it.group || allow.has(it.group));
+      // G7-L6 — hasil cari lintas pengaturan: hanya kunci komisi yang tetap di layarnya sendiri (D-03).
+      const kept = rows.filter((it) => (term && cariSemua ? !byPrefix(COMMISSION_EXCLUDE, it.key) : keyOk(it.key)));
       setHiddenCount(rows.length - kept.length);
       setItems(kept);
       if (d.groups?.length) setGroups(d.groups);
@@ -237,18 +251,23 @@ export function useSettingsBrowser({
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [group, term, ctx.entity_id, scopeType, crossTheme, allow, keyOk]);
+  }, [group, term, ctx.entity_id, scopeType, crossTheme, allow, keyOk, semua, semua || tema ? semuaId : "", tema]);
 
   useEffect(() => { load(); }, [load]);
 
   /* scroll ke kartu yang dituju deep-link setelah data siap */
   useEffect(() => {
     if (!pendingScroll || loading) return;
+    // G7-L6 — tautan ke kunci yang tidak tampil di daftar layar ini (mis. sudah tidak dipakai): cari namanya.
+    if (cariSemua && !term && items.length && !items.some((i) => i.key === pendingScroll && i.status !== "not_used")) {
+      setQ(pendingScroll); setTerm(pendingScroll); return;
+    }
     const el = cardRefs.current[pendingScroll];
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
       setPendingScroll("");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingScroll, loading, items]);
 
   const onSave = async (payload, opsi = {}) => {
@@ -335,9 +354,11 @@ export function useSettingsBrowser({
     return ok;
   };
   const pickGroup = async (id) => {
-    if (id === group && !term) return;
+    const keSemua = semuaKelompok && !id;   // G7-L6
+    if (!term && (keSemua ? semua : !semua && id === group)) return;
     if (!(await confirmLeave())) return;
-    setGroup(id); setQ(""); setSection("");
+    if (!keSemua) setGroup(id);
+    setSemua(keSemua); setQ(""); setSection("");
   };
   const pickEntity = (id) => { setScopeType("entity"); setScopeId(id); };
 
@@ -370,7 +391,7 @@ export function useSettingsBrowser({
     groups, group, setGroup, items, hiddenCount, q, setQ, term, scopeType, setScopeType, scopeId, setScopeId,
     health, caps, loading, error, denied, notice, setNotice, why, setWhy, sim, setSim, hist, setHist, cardRefs,
     highlight, lockedGroup, setLockedGroup, ctx, load, onSave, onReset, onClearEntity, onCancelScheduled,
-    locked: !!allow,
+    locked: !!allow, semua, bolehSemua: !!semuaKelompok, tema, cariSemua: !!cariSemua,
     // KF-T4
     filter, setFilter, openKeys, toggleOpen, onDirty, section, setSection, restore, setRestore, pickGroup,
     pickEntity, confirmLeave, setEntities: (list) => { entitiesRef.current = list || []; },
@@ -385,7 +406,8 @@ export default function SettingsHub({
   const isAdmin = can(currentUser?.permissions, "system_tools", "configure");
   // UAT 24 Okt (G5-15) — tab ber-izin (Kesehatan = settings.view) hanya untuk peran pemegangnya. Izin belum termuat → tampil.
   const permOk = (t) => !t.perm || !currentUser?.permissions || can(currentUser.permissions, t.perm[0], t.perm[1]);
-  const [tab, setTab] = useState("settings");
+  // G7-L6 — dibuka lewat tautan sebuah pengaturan → daftar; dari menu → riwayat perubahan.
+  const [tab, setTab] = useState(focusNonce ? "settings" : "history");
   const s = useSettingsBrowser({
     selectedEntity, excludeKeys: COMMISSION_EXCLUDE, focusKey, focusGroup, focusNonce,
     onFocusConsumed: () => { setTab("settings"); onFocusConsumed?.(); },
@@ -393,31 +415,21 @@ export default function SettingsHub({
 
   return (
     <div className="cfg-hub" data-testid="settings-hub">
-      <DesktopOnlyNotice testId="settings-desktop-notice" what="Pengaturan" />
-      <header className="cfg-hub-head">
-        <div>
-          <p className="cfg-sub-lead">
-            Semua aturan yang dipakai sistem ada di sini — bisa dicari, dijelaskan, dicoba dulu, dijadwalkan, dan dilihat
-            riwayatnya. Tidak perlu developer. Aturan per domain juga tersedia di menu Pengaturan masing-masing.
-          </p>
-        </div>
-        <button className="btn-secondary btn-sm" onClick={s.load} disabled={s.loading} data-testid="cfg-refresh">
-          {s.loading ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Muat ulang
-        </button>
-      </header>
-
       {/* L-01 — tab tingkat-2 baku (dulu `.tab-pills` buatan sendiri); testid `cfg-tab-<k>` dipertahankan. */}
       <PageTabs testId="cfg-tabs" value={tab} onChange={setTab} ariaLabel="Tab Pusat Pengaturan"
         tabs={TABS.filter((t) => (!t.adminOnly || isAdmin) && permOk(t))
           .map((t) => ({ key: t.k, label: t.label, icon: t.icon, testId: `cfg-tab-${t.k}` }))} />
 
       <SettingsNotice s={s} />
-      {s.caps.impact_apply ? (
-        <LinkCard testId="cfg-price-corrections-link" icon={Wand2} what="Koreksi Harga & Daftar Dampak"
-          where="Produk & Harga › Koreksi Harga" view="price-corrections" hideWhenDenied />
+      {tab === "settings" ? (
+        <>
+          <SettingsBrowser s={s} entities={entities} excludeLink={COMMISSION_LINK} />
+          {s.caps.impact_apply ? (
+            <LinkCard testId="cfg-price-corrections-link" icon={Wand2} what="Koreksi Harga & Daftar Dampak"
+              where="Produk & Harga › Koreksi Harga" view="price-corrections" hideWhenDenied />
+          ) : null}
+        </>
       ) : null}
-
-      {tab === "settings" ? <SettingsBrowser s={s} entities={entities} excludeLink={COMMISSION_LINK} /> : null}
 
       {tab === "health" ? (
         <ConfigHealthPanel onOpenSetting={(row) => { setTab("settings"); s.setGroup(row.group); s.setQ(row.key); }} />
@@ -426,7 +438,6 @@ export default function SettingsHub({
       {tab === "hygiene" ? <><DataHygienePanel isAdmin={isAdmin} /><LocationBacklogPanel canEdit /></> : null}
       {tab === "history" ? (
         <section className="cfg-history-tab" data-testid="cfg-history-tab">
-          <p className="cfg-hint">Semua perubahan pengaturan, terbaru dulu. Nilai lama tidak pernah dihapus.</p>
           <ChangeHistoryInline entities={entities} groups={s.groups} />
         </section>
       ) : null}

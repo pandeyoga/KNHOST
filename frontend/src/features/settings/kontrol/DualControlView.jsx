@@ -9,7 +9,7 @@
  * alasan) — validasi, wajib-alasan, riwayat, dan jejak audit sama dengan Pusat Pengaturan; tidak ada jalur tulis baru.
  *
  * Pola UI 16 Nov (`docs/blueprint/04_POLA_UI.md` §2.D, pemilik M43): daftar padat, SATU baris per aksi — nama (?) ·
- * jumlah orang ▾ · batas nominal (hanya bila berlaku: aksi bernominal yang "Cukup satu orang") · sumber. Tanpa baris
+ * jumlah orang ▾ · batas nominal (hanya bila berlaku: aksi bernominal yang "Cukup satu orang") · sumber. G7-L6: ada kepala kolom, dan garis "—" diganti kalimat. Tanpa baris
  * gema "Rp 0" di bawah isian; paragraf pengantar pindah ke ikon ?; satu tombol Simpan di bilah simpan bawah.
  *
  * G2-C1 (keputusan pemilik M7 b dan O0-1) — bagian "Memutuskan dokumen sendiri" (dulu "Pengecualian Admin"): siapa yang
@@ -19,10 +19,12 @@
  * selalu dua orang (`kontrol.admin_tetap_dua_orang`).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, ChevronDown, ChevronRight, Eye, MapPin, Save, Users } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, MapPin, Save, Users } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { askConfirm, askReason } from "../../../services/confirmService";
+import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import ListToolbar from "../../../components/ListToolbar";
 import KNSelect from "../../../components/KNSelect";
 import LoadingLine from "../../../components/LoadingLine";
 import MoneyInput from "../../../components/MoneyInput";
@@ -34,7 +36,7 @@ import { formatCurrency } from "../../../utils/formatters";
 import { openConfig } from "../config/configDeepLink";   // G5-C R1 — batas per lokasi di kartu pengaturannya
 
 export const SEMUA_PT = "all";
-const OPSI_ORANG = [{ value: "1", label: "Cukup satu orang" }, { value: "2", label: "Harus dua orang" }];
+const OPSI_ORANG = [{ value: "1", label: "Cukup satu orang" }, { value: "2", label: "Selalu dua orang" }];
 
 /** Label sumber nilai — tanpa istilah teknis (L1). */
 export function sumberLabel(sumber, layerAll) {
@@ -47,11 +49,11 @@ const SUMBER_TONE = { entity: "badge-purple", global: "badge-blue" };
 
 const BANTUAN = "Atur aksi mana yang harus diputuskan orang lain selain pengajunya. \"Cukup satu orang\" berarti pengaju "
   + "boleh memutuskan dokumennya sendiri; di atas batas nominal, dokumen selalu butuh orang kedua (0 = tanpa batas). "
-  + "\"Harus dua orang\" berarti selalu orang lain yang memutuskan.";
+  + "\"Selalu dua orang\" berarti selalu orang lain yang memutuskan, berapa pun nilainya.";
 
 /** Penjelasan satu baris aksi (ikon ? di nama) — kalimat dampak yang sama dengan registri pengaturan. */
 export function bantuanAksi(r) {
-  return `Harus dua orang: pengaju “${r.label}” tidak bisa memutuskannya sendiri — rekan lain yang berwenang yang `
+  return `Selalu dua orang: pengaju “${r.label}” tidak bisa memutuskannya sendiri — rekan lain yang berwenang yang `
     + `memutuskan. Cukup satu orang: pengaju boleh memutuskan sendiri${r.punya_nominal
       ? ", kecuali nilainya di atas batas nominal (0 = tanpa batas)." : "."}`;
 }
@@ -159,7 +161,7 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
 
   const timKecil = async () => {
     const reason = await askReason({
-      title: "Tim kecil — semua cukup satu orang",
+      title: "Tim kecil: semua cukup satu orang",
       message: `Semua aksi untuk ${namaLapisan} akan cukup diputuskan satu orang. Batas nominal tidak diubah. Lanjutkan?`,
       confirmLabel: "Lanjutkan", testId: "dual-small-team-confirm",
     });
@@ -188,28 +190,30 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
       </>
     );
   };
-  // Kolom batas: isian hanya bila berlaku; selain itu "—" (aksi tanpa nominal, atau "Harus dua orang").
+  // Kolom batas: isian hanya bila berlaku; selain itu kalimat yang menjawab "siapa yang memutuskan" (dulu "—").
   const kolomBatasIsi = (r) => {
     if (!batasBerlaku(r, nilai(r, "min_orang"))) {
       return (
-        <span className="text-kn-text-2" data-testid={`dual-limit-${r.aksi}`}
-          title={r.punya_nominal ? "Selalu dua orang — batas nominal tidak dipakai" : "Aksi ini tanpa nominal"}>—</span>
+        <span className="text-kn-text-2" data-testid={`dual-limit-${r.aksi}`}>
+          {String(nilai(r, "min_orang")) === "1" ? "Pengaju boleh memutuskan sendiri"
+            : r.punya_nominal ? "Orang lain, berapa pun nilainya" : "Orang lain yang memutuskan"}
+        </span>
       );
     }
     if (!canEdit) {
       const batas = Number(r.batas_nominal || 0);
       return (
         <span data-testid={`dual-limit-${r.aksi}`}>
-          {batas > 0 ? `dua orang di atas ${formatCurrency(batas)}` : "tanpa batas nominal"}
+          {batas > 0 ? `Dua orang bila di atas ${formatCurrency(batas)}` : "Pengaju boleh memutuskan sendiri, tanpa batas nilai"}
         </span>
       );
     }
     return (
       <span className="cfg-dual-amount">
-        <span className="whitespace-nowrap">dua orang di atas</span>
+        <span className="whitespace-nowrap">Dua orang bila di atas</span>
         <span className="cfg-dual-money">
           <MoneyInput value={nilai(r, "batas_nominal")} disabled={busy} showPreview={false}
-            aria-label={`${r.label}: dua orang di atas (Rp)`}
+            aria-label={`${r.label}: dua orang bila di atas (Rp), 0 berarti tanpa batas`}
             onChange={(v) => ubahBaris(r.aksi, { batas_nominal: v })} testId={`dual-limit-${r.aksi}`} />
         </span>
       </span>
@@ -220,20 +224,18 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
   const jumlahTetap = adminTetap.filter((a) => (data?.rows || []).some((r) => r.aksi === a)).length;
   return (
     <div className="cfg-hub cfg-group-view" data-testid="dual-control-view">
-      <div className="cfg-toolbar">
-        <div className="cfg-scope-box" data-testid="dual-scope-box">
-          <span className="cfg-scope-caption"><Building2 size={13} /> Berlaku untuk</span>
+      <ListToolbar testId="dual-bilah" count={data ? `${data.rows.length} aksi` : ""}
+        actions={canEdit ? (
+          <Button icon={Users} onClick={timKecil} disabled={busy || loading} testId="dual-small-team"
+            title="Semua aksi cukup diputuskan satu orang">Tim kecil</Button>
+        ) : null}>
+        <span className="cfg-scope-box" data-testid="dual-scope-box">
+          <span className="cfg-scope-caption">Berlaku untuk</span>
           <KNSelect value={layer} onValueChange={(v) => { setOk(""); setLayer(v || SEMUA_PT); }} options={opsiLapisan}
-            className="field cfg-select-sm" data-testid="dual-scope" />
-        </div>
+            className="field cfg-select-sm" data-testid="dual-scope" aria-label="Berlaku untuk" />
+        </span>
         <HelpTip text={BANTUAN} testId="dual-help" label="Tentang kontrol dua orang" />
-        {canEdit ? (
-          <button type="button" className="btn-secondary btn-sm ml-auto" onClick={timKecil} disabled={busy || loading}
-            data-testid="dual-small-team">
-            <Users size={13} /> Tim kecil — semua cukup satu orang
-          </button>
-        ) : null}
-      </div>
+      </ListToolbar>
 
       {error ? <ErrorNotice message={error} onRetry={load} testId="dual-error" /> : null}
       {ok ? <OkNotice message={ok} testId="dual-ok" /> : null}
@@ -241,8 +243,7 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
       {data && !canEdit ? (
         <p className="cfg-readonly-line" data-testid="dual-readonly">
           <Eye size={13} aria-hidden="true" />
-          Hanya baca — Anda dapat melihat aturan ini, tetapi tidak dapat mengubahnya
-          {layerAll ? " untuk Semua PT (khusus peran lintas PT dengan akses kelola pengaturan)." : "."}
+          Anda dapat melihat aturan ini, tetapi tidak dapat mengubahnya{layerAll ? " untuk semua PT." : "."}
         </p>
       ) : null}
 
@@ -255,6 +256,9 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
               <section key={b} className="cfg-section" data-testid={`dual-section-${b}`}>
                 <h4 className="cfg-section-title">{b}</h4>
                 <div className="cfg-rows">
+                  <div className="cfg-dual-row cfg-dual-head" aria-hidden="true" data-testid={`dual-head-${b}`}>
+                    <span>Aksi</span><span>Berapa orang</span><span>Siapa yang memutuskan</span><span className="cfg-dual-source">Asal aturan</span>
+                  </div>
                   {baris.map((r) => (
                     <div key={r.aksi} className="cfg-dual-row" data-testid={`dual-row-${r.aksi}`}>
                       <span className="cfg-row-name">
@@ -321,10 +325,10 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
                   </span>
                   <span className="cfg-row-val" data-testid="dual-admin-keep-count">
                     {adminBoleh || satuPemegang ? `${jumlahTetap} aksi`
-                      : "tidak berlaku — semua aksi mengikuti aturan dua orang"}
+                      : "tidak berlaku, semua aksi mengikuti aturan dua orang"}
                   </span>
-                  <button type="button" className="btn-secondary btn-sm" onClick={() => setAdminOpen((v) => !v)}
-                    data-testid="dual-admin-keep-open">{adminOpen ? "Tutup" : (canEdit ? "Ubah" : "Lihat")}</button>
+                  <Button kecil onClick={() => setAdminOpen((v) => !v)} testId="dual-admin-keep-open">
+                    {adminOpen ? "Tutup" : (canEdit ? "Ubah" : "Lihat")}</Button>
                 </div>
                 {adminOpen ? (
                   <div className="cfg-row-body cfg-check-grid" data-testid="dual-admin-keep-list">
@@ -353,12 +357,9 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
                   {perubahan.length} perubahan belum disimpan
                 </span>
               ) : null}
-              <button type="button" className="btn-secondary btn-sm" onClick={batal} disabled={!perubahan.length || busy}
-                data-testid="dual-discard">Buang perubahan</button>
-              <button type="button" className="btn-primary btn-sm" onClick={simpan} disabled={!perubahan.length || busy}
-                data-testid="dual-save">
-                <Save size={13} /> Simpan perubahan
-              </button>
+              <Button kecil onClick={batal} disabled={!perubahan.length || busy} testId="dual-discard">Buang perubahan</Button>
+              <Button jenis="utama" kecil icon={Save} onClick={simpan} disabled={!perubahan.length || busy} sibuk={busy}
+                testId="dual-save">Simpan perubahan</Button>
             </div>
           ) : null}
         </>

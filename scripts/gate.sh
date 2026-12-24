@@ -341,6 +341,10 @@ STATIK=(
   # penulis `status` inventory_rolls di luar roll_state hanya boleh turun (baseline 0); berkas baru = MERAH.
   "guard:roll_status_writer SELF-TEST (bukti-merah dua arah, 14 kasus + ratchet)|python scripts/guardrails/verify_roll_status_writer.py --self-test"
   "guard:roll_status_writer (INV-ROLL-02, satu penulis status roll)|python scripts/guardrails/verify_roll_status_writer.py"
+  # G1-D (keputusan pemilik 7) — INV-LOT-01. Roll pesanan hanya dicadangkan lewat `services/alokasi_pesanan.py`, yang
+  # wajib menerima konteks pesanan (aturan lot toko); memanggil mesin roll langsung dari router/layanan lain = MERAH.
+  "guard:alokasi_pesanan SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_alokasi_pesanan.py --self-test"
+  "guard:alokasi_pesanan (INV-LOT-01, pencadangan roll pesanan satu pintu)|python scripts/guardrails/verify_alokasi_pesanan.py"
   # FASE P5 — baseline UX (loading/empty/chart) akhirnya jadi GATE. Sebelum ini
   # `ux_audit.py` hanya dijalankan manual, tak punya `--self-test`, dan angkanya tak
   # pernah dibuktikan: dari 22 "ERROR" yang dilaporkannya, 17 ternyata TUDUHAN PALSU

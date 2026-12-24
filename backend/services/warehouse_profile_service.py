@@ -250,8 +250,11 @@ async def list_sites() -> List[Dict[str, Any]]:
     counts: Dict[str, int] = {}
     async for w in db.warehouses.find({"site_id": {"$nin": [None, ""]}}, {"_id": 0, "site_id": 1}):
         counts[w["site_id"]] = counts.get(w["site_id"], 0) + 1
+    from services.kota import kota_lokasi   # G1-D — kota lokasi (turunan, tidak disimpan) untuk pemilih "Lokasi" POS
     for s in sites:
         s["warehouse_count"] = counts.get(s["id"], 0)
+        s["city_key"] = kota_lokasi(s)
+        s["city_name"] = s["city_key"].title()
     return [safe_doc(s) for s in sites]
 
 

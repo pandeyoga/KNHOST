@@ -22,6 +22,7 @@ Gate menyeluruh (memindai SELURUH repo) tetap di `scripts/audit_config_wiring.py
 import ast
 import os
 import re
+import threading
 from typing import Any, Dict, List, Optional
 
 import config_registry as registry
@@ -187,10 +188,30 @@ def check_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def report() -> Dict[str, Any]:
+    """Pindai ulang dari berkas (dipakai gate & uji). Layar memakai `laporan_tersimpan()`."""
     _CACHE.clear()
     _TREES.clear()
     _BARIS.clear()   # KF-T8
     _FUNGSI.clear()
+    return _susun()
+
+
+_LAPORAN: Dict[str, Any] = {}
+_KUNCI_LAPORAN = threading.Lock()
+
+
+def laporan_tersimpan() -> Dict[str, Any]:
+    """G7-L6 — laporan yang sama, dipindai SEKALI selama server menyala. Daftar pengaturan dan kode server tidak berubah
+    sampai server dinyalakan ulang, sedangkan memindainya makan ±8 detik prosesor dan dulu diulang tiap kali siapa pun
+    membuka halaman Pengaturan, sambil menahan permintaan pengguna lain. Panggil lewat `asyncio.to_thread`.
+    Penyimpanan berkas tidak dikosongkan di sini: pembaca lain (`check_entry`) bisa sedang memakainya."""
+    with _KUNCI_LAPORAN:
+        if not _LAPORAN:
+            _LAPORAN.update(_susun())
+        return dict(_LAPORAN)
+
+
+def _susun() -> Dict[str, Any]:
     rows = [check_entry(e) for e in registry.all_entries()]
     summary: Dict[str, int] = {}
     for r in rows:

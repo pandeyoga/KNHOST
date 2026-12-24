@@ -1,79 +1,74 @@
-import { useEffect, useState } from "react";
+/**
+ * GrnOcrUsagePanel — tab "Biaya baca otomatis": pemakaian dan biaya membaca surat jalan per bulan, sisa anggaran, per mesin
+ * baca dan PT (hak `goods_receipt.approve`, `GET /goods-receipts/usage`). G7-L6 — kartu angka & tabel baku.
+ */
+import { useCallback, useEffect, useState } from "react";
 import { useEntityScope } from "../../../context/EntityScopeContext";
-import { entityShortById } from "../../../utils/entityLabel";
-import { ErrorBox } from "./GrnBits";
-import { errText, grnApi } from "./grnApi";
+import DetailPopup from "../../../components/DetailPopup";
+import ErrorNotice from "../../../components/ErrorNotice";
 import KNMonthPicker from "../../../components/KNMonthPicker";
+import ListToolbar from "../../../components/ListToolbar";
+import MetricRow from "../../../components/MetricRow";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import { entityShortById } from "../../../utils/entityLabel";
 import { todayWib } from "../../../utils/formatters";
+import Rincian from "../../settings/Rincian";
+import { errText, grnApi } from "./grnApi";
 
 // UAT 24 Okt (audit UI tahap 2) — dulu "US$12.34" (toFixed, titik) berhuruf mono; kini format id-ID.
-const usd = (v) => (v == null ? "—" : Number(v).toLocaleString("id-ID", {
-  style: "currency", currency: "USD", minimumFractionDigits: Number(v) >= 1 ? 2 : 4, maximumFractionDigits: Number(v) >= 1 ? 2 : 4 }));
+const usd = (v) => (v == null ? "Belum diatur" : Number(v).toLocaleString("id-ID", {
+  style: "currency", currency: "USD", minimumFractionDigits: Number(v) >= 1 || !Number(v) ? 2 : 4, maximumFractionDigits: Number(v) >= 1 ? 2 : 4 }));
 const n = (v) => Number(v || 0).toLocaleString("id-ID");
 
-function Kpi({ label, value, testId, tone = "" }) {
-  return (
-    <div className="rounded-xl border border-[#EFF0F2] bg-white p-3">
-      <p className="text-[10px] font-bold uppercase text-[#6B6B73]">{label}</p>
-      <p data-testid={testId} className={`mt-0.5 text-[16px] font-bold tabular-nums ${tone}`}>{value}</p>
-    </div>
-  );
-}
-
-/** Biaya OCR surat jalan per bulan: token, biaya, lembar, sisa anggaran per model & badan usaha (hak approve). */
 export default function GrnOcrUsagePanel() {
   const [month, setMonth] = useState(todayWib().slice(0, 7));
   const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
+  const [buka, setBuka] = useState(null);
   const { entities } = useEntityScope();
-  // UX-03 — nama badan usaha, bukan ID teknis; record lama tanpa entitas dikenal diberi label jelas.
-  const entName = (id) => (id ? entityShortById(entities, id, "Badan usaha tidak dikenal") : "Tanpa badan usaha");
-  useEffect(() => { setErr(""); grnApi.usage(month).then(setData).catch((e) => setErr(errText(e))); }, [month]);
-  const rows = data?.rows || [];
+  // UX-03 — nama PT, bukan ID teknis; catatan lama tanpa PT dikenal diberi label jelas.
+  const entName = (id) => (id ? entityShortById(entities, id, "PT tidak dikenal") : "Tanpa PT");
+  const muat = useCallback(() => {
+    setErr(""); setLoading(true);
+    return grnApi.usage(month).then(setData).catch((e) => { setData(null); setErr(errText(e)); }).finally(() => setLoading(false));
+  }, [month]);
+  useEffect(() => { muat(); }, [muat]);
+  const rows = (data?.rows || []).map((r) => ({ ...r, id: `${r.model}-${r.entity_id || "none"}` }));
   const pct = data?.budget_usd ? Math.min(100, ((data.budget_usd - (data.remaining_usd ?? 0)) / data.budget_usd) * 100) : 0;
+  const kolom = [
+    { key: "entity_id", header: "PT", mobile: "title", render: (r) => <span data-testid={`grn-ocr-usage-entity-${r.model}-${r.entity_id || "none"}`}>{entName(r.entity_id)}</span> },
+    { key: "model", header: "Mesin baca", mobile: "subtitle" },
+    { key: "pages", header: "Lembar", align: "right", mobile: "field", render: (r) => n(r.pages) },
+    { key: "calls", header: "Kali baca", align: "right", mobile: "field", render: (r) => n(r.calls) },
+    { key: "ok", header: "Berhasil", align: "right", mobile: "field", render: (r) => n(r.ok) },
+    { key: "cost_per_page", header: "Biaya per lembar", align: "right", mobile: "field", render: (r) => usd(r.cost_per_page) },
+    { key: "cost_usd", header: "Biaya", align: "right", mobile: "amount", render: (r) => usd(r.cost_usd) },
+  ];
   return (
-    <div className="space-y-3" data-testid="grn-ocr-usage">
-      <div className="flex items-center gap-2">
-        <span className="text-[11px] font-semibold text-[#3C3C43]">Bulan</span>
-        <KNMonthPicker data-testid="grn-ocr-usage-month" value={month} onChange={(v) => v && setMonth(v)} className="!w-44" />
-      </div>
-      <ErrorBox text={err} />
-      {data && (<>
-        <div className="grid gap-2 sm:grid-cols-4">
-          <Kpi label="Anggaran bulanan" value={usd(data.budget_usd)} testId="grn-ocr-usage-budget" />
-          <Kpi label="Terpakai (badan usaha ini)" value={usd(data.spent_usd)} testId="grn-ocr-usage-spent" />
-          <Kpi label="Sisa anggaran (semua)" value={usd(data.remaining_usd)} testId="grn-ocr-usage-remaining" tone={pct >= 80 ? "text-[#B4231F]" : "text-[#0F766E]"} />
-          <Kpi label="Panggilan" value={n(rows.reduce((s, r) => s + r.calls, 0))} testId="grn-ocr-usage-calls" />
-        </div>
-        {data.budget_usd > 0 && (
-          <div className="h-1.5 overflow-hidden rounded-full bg-[#EFF0F2]" data-testid="grn-ocr-usage-bar">
-            <div className={`h-full rounded-full ${pct >= 80 ? "bg-[#B4231F]" : "bg-[#0F766E]"}`} style={{ width: `${pct}%` }} />
-          </div>
-        )}
-        <div className="overflow-x-auto rounded-xl border border-[#EFF0F2] bg-white">
-          <table className="w-full text-left text-[11px]" data-testid="grn-ocr-usage-table">
-            <thead className="bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73]">
-              <tr>{["Model", "Badan usaha", "Panggilan", "Berhasil", "Lembar", "Token masuk", "Token keluar", "Biaya", "Per lembar"].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.model}-${r.entity_id}`} data-testid={`grn-ocr-usage-row-${r.model}`} className="border-t border-[#EFF0F2]">
-                  <td className="px-2 py-1.5 font-mono">{r.model}</td>
-                  <td className="px-2" title={r.entity_id || ""} data-testid={`grn-ocr-usage-entity-${r.model}-${r.entity_id || "none"}`}>{entName(r.entity_id)}</td>
-                  <td className="px-2 tabular-nums">{n(r.calls)}</td>
-                  <td className="px-2 tabular-nums">{n(r.ok)}</td>
-                  <td className="px-2 tabular-nums">{n(r.pages)}</td>
-                  <td className="px-2 tabular-nums">{n(r.input)}</td>
-                  <td className="px-2 tabular-nums">{n(r.output)}</td>
-                  <td className="px-2 tabular-nums">{usd(r.cost_usd)}</td>
-                  <td className="px-2 tabular-nums">{usd(r.cost_per_page)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!rows.length && <p className="p-3 text-[11px] text-[#6B6B73]" data-testid="grn-ocr-usage-empty">Belum ada pembacaan OCR pada bulan ini.</p>}
-        </div>
-      </>)}
+    <div data-testid="grn-ocr-usage">
+      {data && (
+        <MetricRow testId="grn-ocr-usage-angka" items={[
+          { label: "Anggaran bulan ini", value: usd(data.budget_usd), testId: "grn-ocr-usage-budget" },
+          { label: "Dipakai PT ini", value: usd(data.spent_usd), testId: "grn-ocr-usage-spent" },
+          { label: "Sisa untuk semua PT", value: usd(data.remaining_usd), testId: "grn-ocr-usage-remaining",
+            hint: data.budget_usd > 0 ? `${Math.round(pct)}% sudah terpakai` : "", tone: pct >= 80 ? "var(--kn-danger-text)" : undefined },
+          { label: "Kali baca", value: n(rows.reduce((s, r) => s + r.calls, 0)), testId: "grn-ocr-usage-calls" },
+        ]} />
+      )}
+      <ErrorNotice message={err} onRetry={muat} testId="grn-ocr-usage-error" />
+      <ListToolbar testId="grn-ocr-usage-bilah" count={loading ? "" : `${rows.length} baris`}>
+        <KNMonthPicker data-testid="grn-ocr-usage-month" aria-label="Bulan" value={month} onChange={(v) => v && setMonth(v)} className="!w-44" />
+      </ListToolbar>
+      <ResponsiveTable testId="grn-ocr-usage-table" rows={rows} columns={kolom} loading={loading} what="pemakaian"
+        rowTestId={(r) => `grn-ocr-usage-row-${r.model}`} onRowClick={setBuka} activeKey={buka?.id}
+        empty={<span data-testid="grn-ocr-usage-empty">Belum ada surat jalan yang dibaca otomatis pada bulan ini.</span>} />
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka ? entName(buka.entity_id) : ""} subtitle={buka?.model}
+        testId="grn-ocr-usage-rincian" maxWidth="max-w-md">
+        {buka ? <Rincian isi={[["Lembar dibaca", n(buka.pages)], ["Kali baca", n(buka.calls)], ["Berhasil", n(buka.ok)],
+          ["Teks masuk", `${n(buka.input)} satuan hitung mesin baca`], ["Teks keluar", `${n(buka.output)} satuan hitung mesin baca`],
+          ["Biaya", usd(buka.cost_usd)], ["Biaya per lembar", usd(buka.cost_per_page)]]} /> : null}
+      </DetailPopup>
     </div>
   );
 }

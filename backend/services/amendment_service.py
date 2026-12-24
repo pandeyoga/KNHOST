@@ -961,7 +961,8 @@ async def _apply_re_derive(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[D
         patch["backorders"] = _sync_backorders(order["backorders"], cur_items)
         patch["has_backorder"] = any(float(b.get("backorder_qty") or 0) > 0.0001 for b in patch["backorders"])
 
-    await db.sales_orders.update_one({"id": order["id"]}, {
+    from services import alokasi_pesanan as ap   # G1-D — kekurangan berubah: roll tahanan lot ikut dirapikan
+    await ap.simpan_pesanan({"id": order["id"]}, {
         "$set": patch,
         "$inc": {"amendment_count": 1},
         "$push": {

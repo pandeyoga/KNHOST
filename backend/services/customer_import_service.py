@@ -20,6 +20,7 @@ from fastapi import HTTPException
 from db import db
 from services import customer_write_service as cws
 from services.customer_identity import SEGMENTS, kunci_nama, npwp_digits
+from services.kota import kunci_kota
 
 POLA_KODE = re.compile(r"^CUST-(\d+)$")
 KODE_DUA_TOKO = "Kode dan nama menunjuk dua pelanggan berbeda"
@@ -121,7 +122,7 @@ def _cocok_berkas(virtual: List[Dict[str, Any]], data: Dict[str, Any], ent: str)
     hp = cws._hp_aman(data.get("phone"))
     nd = npwp_digits(data.get("npwp") or "")
     kunci = kunci_nama(data["name"])
-    kota = (data.get("city") or "").strip().casefold()
+    kota = kunci_kota(data.get("city"))   # G1-D — satu penyeragam kota
     out = []
     for v in virtual:
         sebab = []
@@ -205,7 +206,7 @@ async def impor_pelanggan(rows: List[Dict[str, str]], actor: Dict[str, Any], ent
                 await cws.periksa_kembar(_cocok_berkas(virtual, data, ent), entity_id=ent, alasan_kembar=alasan)
                 virtual.append({"id": f"baris-{baris}", "name": nama, "hp": cws._hp_aman(data.get("phone")),
                                 "npwp": npwp_digits(data.get("npwp") or ""), "kunci": kunci,
-                                "kota": (data.get("city") or "").strip().casefold(), "city_asli": data.get("city") or "",
+                                "kota": kunci_kota(data.get("city")), "city_asli": data.get("city") or "",
                                 "sales": sales.get("name") or ""})
             hasil["created"] += 1
             if code:

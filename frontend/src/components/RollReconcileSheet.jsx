@@ -10,13 +10,18 @@ const META = {
   exact_cut:   { label: "Potong roll (pas)", icon: Scissors, tone: "#A8221A", bg: "#FBEAE8", desc: "Opsi terakhir — potong sebagian 1 roll agar pas. Minimalkan." },
   take_all:    { label: "Ambil semua + backorder", icon: AlertTriangle, tone: "#A8221A", bg: "#FBEAE8", desc: "Stok roll kurang dari permintaan." },
 };
+/** G1-D — `lot_short`: kainnya ada, tetapi tidak dalam satu lot (aturan toko). Jumlah tetap; pilihan lot ditanya di checkout. */
+const labelOpsi = (k, opt, unit) => (opt.lot_short ? `Tetap ${formatQty(opt.total_qty)} ${unit}, pilih lot saat checkout` : META[k].label);
+const rincianOpsi = (k, opt, unit) => (opt.lot_short
+  ? `Toko ini wajib satu lot per kiriman; lot terbesar ${formatQty(opt.lot_short.largest_lot_qty)} ${unit}`
+  : `${opt.roll_count} roll${k === "exact_cut" ? ` · potong ${formatQty(opt.cut_qty)} dari ${opt.cut_roll_no}` : ""}${k === "take_all" ? ` · backorder ${formatQty(opt.backorder_qty)}` : ""}`);
 const ORDER = ["exact_whole", "round_up", "round_down", "exact_cut", "take_all"];
 
 /**
  * RollReconcileSheet — SALES REVAMP V2 (C2). Genapkan pesanan per-yard ke roll utuh.
  * Tampilkan opsi genapkan ke atas/bawah + potong (opsi terakhir). onConfirm(rollLines, totalQty, snapshot, key).
  */
-export default function RollReconcileSheet({ open, productId, entityId, targetQty, unitPrice = 0, baseUnit = "meter", onConfirm, onClose }) {
+export default function RollReconcileSheet({ open, productId, entityId, targetQty, unitPrice = 0, baseUnit = "meter", customerId = "", city = "", onConfirm, onClose }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
@@ -32,6 +37,7 @@ export default function RollReconcileSheet({ open, productId, entityId, targetQt
     axios.post(`${API}/sales-orders/preview-roll-reconcile`, {
       items: [{ product_id: productId, quantity: Number(targetQty) }],
       entity_id: eff, all_entities: cross,
+      customer_id: customerId, fulfillment_city: city,   // G1-D — saran mengikuti aturan lot toko & kota pilihan
     }).then((r) => {
       if (cancel) return;
       const rec = (r.data || [])[0] || null;
@@ -41,7 +47,7 @@ export default function RollReconcileSheet({ open, productId, entityId, targetQt
     }).catch((e) => { if (!cancel) setError(e.response?.data?.detail || "Gagal menghitung opsi roll."); })
       .finally(() => { if (!cancel) setLoading(false); });
     return () => { cancel = true; };
-  }, [open, productId, targetQty, entityId]);
+  }, [open, productId, targetQty, entityId, customerId, city]);
 
   if (!open) return null;
   const options = data?.options || {};
@@ -80,7 +86,7 @@ export default function RollReconcileSheet({ open, productId, entityId, targetQt
                 className={`mb-2 block w-full rounded-lg border px-3 py-2.5 text-left transition disabled:opacity-50 ${on ? "border-[#0058CC] ring-1 ring-[#0058CC]" : "border-[#E5E5EA] hover:border-[#9A9BA3]"}`}>
                 <div className="flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-full" style={{ background: m.bg, color: m.tone }}><Icon size={13} /></span>
-                  <span className="text-[12.5px] font-bold text-[#1C1C1E]">{m.label}</span>
+                  <span className="text-[12.5px] font-bold text-[#1C1C1E]">{labelOpsi(k, opt, baseUnit)}</span>
                   {k === "exact_cut" && <span className="rounded-full bg-[#FBEAE8] px-1.5 py-0.5 text-[9px] font-bold text-[#A8221A]">opsi terakhir</span>}
                   <span className="ml-auto text-right">
                     <span className="block text-[13px] font-bold tabular-nums" style={{ color: m.tone }}>{formatQty(opt.total_qty)} {baseUnit}</span>
@@ -90,7 +96,7 @@ export default function RollReconcileSheet({ open, productId, entityId, targetQt
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between pl-8">
-                  <span className="text-[10.5px] text-[#6B6B73]">{opt.roll_count} roll{k === "exact_cut" ? ` · potong ${formatQty(opt.cut_qty)} dari ${opt.cut_roll_no}` : ""}{k === "take_all" ? ` · backorder ${formatQty(opt.backorder_qty)}` : ""}</span>
+                  <span className="text-[10.5px] text-[#6B6B73]">{rincianOpsi(k, opt, baseUnit)}</span>
                   <span className="text-[11.5px] font-semibold tabular-nums text-[#1C1C1E]">{formatCurrency(subtotal)}</span>
                 </div>
                 {/* roll chips */}
@@ -109,7 +115,7 @@ export default function RollReconcileSheet({ open, productId, entityId, targetQt
 
         <div className="flex-shrink-0 border-t border-[#EFF0F2] px-4 pt-3" style={{ paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
           <p data-testid="reconcile-summary" className="mb-2 text-[11px] text-[#6B6B73]">
-            {chosen ? <>Final <b className="tabular-nums">{chosen.roll_count} roll · {formatQty(chosen.total_qty)} {baseUnit}</b> · selisih <b className="tabular-nums">{chosen.delta > 0 ? "+" : ""}{formatQty(chosen.delta || 0)}</b> vs diminta {formatQty(targetQty)}</> : "Pilih salah satu opsi pembulatan — qty faktur mengikuti hasil final."}
+            {chosen?.lot_short ? <>Jumlah tetap <b className="tabular-nums">{formatQty(chosen.total_qty)} {baseUnit}</b>. Bagi kiriman, campur lot, atau tunggu dipilih saat checkout.</> : chosen ? <>Final <b className="tabular-nums">{chosen.roll_count} roll · {formatQty(chosen.total_qty)} {baseUnit}</b> · selisih <b className="tabular-nums">{chosen.delta > 0 ? "+" : ""}{formatQty(chosen.delta || 0)}</b> vs diminta {formatQty(targetQty)}</> : "Pilih salah satu opsi pembulatan — qty faktur mengikuti hasil final."}
           </p>
           <button data-testid="reconcile-confirm" disabled={!chosen} onClick={confirm} className="primary-button w-full justify-center py-2.5 disabled:opacity-50">
             <Check size={15} /> Pakai Opsi Ini

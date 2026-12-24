@@ -60,6 +60,7 @@ function barisMeja(row, queueId, perms) {
   if (queueId === "jatuh_tempo" && row.customer_id && !row.reminded && can(perms, "order", "update")) {
     return { ...row, action: "Catat sudah diingatkan", action_kind: "mark_reminded" };
   }
+  if (queueId === "jatuh_tempo" && row.action === "Follow-up") return { ...row, action: "Tindak lanjuti" };
   // `POST /internal-requests/{id}/reject` — `internal_request.reject` (backend/routers/internal_requests.py:165).
   // "Tindak" (konversi) tetap pindah layar; "Tolak" ikut sebagai aksi tambahan di pop-up.
   if (queueId === "permintaan_internal" && can(perms, "internal_request", "reject")) {

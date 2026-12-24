@@ -167,18 +167,18 @@ test("jatuh tempo: belum diingatkan + order.update → 'Catat sudah diingatkan' 
   expect(jumlahMuat()).toBeGreaterThan(awal);
 });
 
-test("jatuh tempo: sudah diingatkan atau tanpa order.update → tetap Follow-up (navigasi lama)", async () => {
+test("jatuh tempo: sudah diingatkan atau tanpa order.update → tetap tindak lanjut (navigasi lama)", async () => {
   routeGet(PETA);
   const open = jest.fn();
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={open} />);
-  expect(teks(q("desk-action-so2"))).toBe("Follow-up");
+  expect(teks(q("desk-action-so2"))).toBe("Tindak lanjuti");   // G7-L7: bahasa Indonesia, tujuannya sama
   await klik("desk-action-so2");
   expect(q("desk-detail")).not.toBeNull();
   expect(mockPost).not.toHaveBeenCalled();
   await act(async () => { q("desk-detail-close-x").click(); });
   for (const r of roots) await act(async () => r.unmount()); roots = [];
   await mount(<SalesAdminDesk currentUser={TANPA_IZIN} selectedEntity="ent_ksc" onOpenDocument={open} />);
-  expect(teks(q("desk-action-so1"))).toBe("Follow-up");
+  expect(teks(q("desk-action-so1"))).toBe("Tindak lanjuti");
 });
 
 test("jatuh tempo: galat catat tampil di kotak galat meja, tanpa toast", async () => {

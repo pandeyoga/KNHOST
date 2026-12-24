@@ -6,6 +6,7 @@ import { apiErrorText } from "../../utils/apiError";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
 import { OverrideLinesEditor } from "./OverrideLinesEditor";
+import TempatAmbil, { useTempatAmbil } from "../pos/TempatAmbil";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 import { alamatAktif, kekuranganAlamat } from "../../utils/alamatPelanggan";
 import { accountText, PESAN_REKENING_KOSONG } from "../pos/CheckoutPaymentDestination";
@@ -46,6 +47,7 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
   const hv = (k) => header[k] ?? order[k] ?? "";
   const setH = (k, v) => setHeader((cur) => ({ ...cur, [k]: v }));
   const locked = ctx?.locked_reason;
+  const tempat = useTempatAmbil(order.fulfillment_city, hv("fulfillment_site_id"));   // G1-D — ambil sendiri = satu lokasi
   // G2-A — alamat diminta hanya bila dikirim. Alamat pesanan yang baru dilengkapi di sini ikut dikirim walau pilihannya sama.
   const dikirim = (hv("fulfillment_method") || "kirim") !== "ambil";
   const pelanggan = { ...(ctx?.customer || {}), addresses: ctx?.customer?.addresses || ctx?.addresses || [] };
@@ -77,7 +79,8 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
     try {
       const body = {
         note,
-        header: Object.fromEntries(Object.entries({ ...alamatDisusulkan, ...header }).map(([k, v]) => [k, v ?? ""])),
+        header: Object.fromEntries(Object.entries({ ...alamatDisusulkan, ...header,
+          ...(hv("fulfillment_method") === "ambil" && tempat.siteId ? { fulfillment_site_id: tempat.siteId } : {}) }).map(([k, v]) => [k, v ?? ""])),
         lines: Object.entries(lines).map(([product_id, v]) => ({
           product_id, remove: !!v.remove, quantity: num(v.quantity), price: num(v.price), discount_percent: num(v.discount_percent),
         })),
@@ -156,6 +159,9 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
                   ? <KNDatePicker data-testid="override-pickup-date" value={hv("pickup_date")} onChange={(v) => setH("pickup_date", v)} />
                   : <KNDatePicker data-testid="override-delivery-date" value={hv("delivery_date")} onChange={(v) => setH("delivery_date", v)} />}
               </div>
+              {hv("fulfillment_method") === "ambil" && (
+                <TempatAmbil lokasi={tempat.lokasi} siteId={tempat.siteId} onChange={(v) => setH("fulfillment_site_id", v)} testId="override-pickup-site" />
+              )}
               <textarea data-testid="override-notes" className="field sm:col-span-2" rows={2} placeholder="Catatan pesanan" value={hv("notes")} onChange={(e) => setH("notes", e.target.value)} />
             </div>
             <OverrideLinesEditor items={order.items || []} lines={lines} setLines={setLines} adds={adds} setAdds={setAdds} />

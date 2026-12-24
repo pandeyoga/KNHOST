@@ -162,6 +162,12 @@ def _text(e):
     return d.get("message", "") if isinstance(d, dict) else str(d)
 
 
+def _ctx_pesanan(oid):
+    """G1-D — mencadangkan roll pesanan wajib membawa konteks pesanan (tanpa toko = tanpa aturan lot khusus)."""
+    from services import alokasi_pesanan as ap
+    return ap.dari_checkout(order_id=oid, entity_id=ENT, customer_id="", kota_pelanggan="", kebijakan={}, grade_wajib={})
+
+
 # ── 1. Kunci saat lahir ─────────────────────────────────────────────────────────────────────────────────────────
 def test_kunci_saat_mko_lahir_gudang_sumber_fifo_roll_utuh_dulu():
     r_old = _roll(WH_A, 40, 1)
@@ -405,7 +411,7 @@ def test_pemilih_roll_dan_so_menolak_panjang_terkunci_menyebut_mko():
     assert _locked(_r(r1["id"])) == 40
     # beli per roll: minta lebih dari panjang bebas roll terkunci → 409 menyebut MKO
     e = _err(soh.reserve_roll_mode_item(oid, P, [{"roll_id": r2["id"], "take_qty": 25}], ENT, "uji", {}, {},
-                                        policy={"makloon_reserve_mode": "block"}))
+                                        policy={"makloon_reserve_mode": "block"}, ctx=_ctx_pesanan(oid)))
     assert e.status_code == 409 and mko["mko_number"] in _text(e)
     # transfer / pilihan roll utuh lain
     e = _err(roll_service.reserve_specific_rolls([{"roll_id": r1["id"], "take_qty": 0}],
@@ -435,7 +441,7 @@ def test_mode_approve_persetujuan_manajer_meminjam_kunci():
     oid = f"so_TEST_FIX9_{TAG}_{_nx()}"
     # tanpa persetujuan → minta persetujuan (409 MAKLOON_RESERVED_APPROVAL), kunci utuh
     e = _err(soh.reserve_roll_mode_item(oid, P, [{"roll_id": r2["id"], "take_qty": 25}], ENT, "uji", {}, {},
-                                        policy=pol))
+                                        policy=pol, ctx=_ctx_pesanan(oid)))
     assert e.detail["code"] == "MAKLOON_RESERVED_APPROVAL" and mko["mko_number"] in e.detail["message"]
     assert _res(mko["id"])["locked_qty"] == 60
     # dengan persetujuan (alokasi otomatis) → kunci DIPINJAM sebanyak kekurangan

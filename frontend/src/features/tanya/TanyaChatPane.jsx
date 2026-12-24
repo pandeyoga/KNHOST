@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, Sparkles } from "lucide-react";
+import { ArrowDown } from "lucide-react";
 import { TanyaChatBox } from "./TanyaChatBox";
 
-/** Tinggi panel = sisa layar dari posisinya (pesan bergulir di dalam, komposer selalu di dasar — tak pernah tumpang tindih). */
+/** Tinggi panel = sisa layar dari posisinya (kotak tanya tetap di atas, pesan bergulir di bawahnya). */
 export function useFillHeight(ref, gap = 16, ready = true) {
   useLayoutEffect(() => {
     const fit = () => {
@@ -17,23 +17,23 @@ export function useFillHeight(ref, gap = 16, ready = true) {
   }, [ref, gap, ready]);
 }
 
+/** Contoh pertanyaan, tepat di bawah kotak tanya; klik = langsung ditanyakan. */
 export function TanyaWelcome({ prompts, onPick }) {
   return (
     <div className="tanya-welcome" data-testid="tanya-empty-state">
-      <div className="tanya-welcome-mark"><Sparkles className="h-5 w-5" /></div>
-      <h2 className="tanya-welcome-title">Apa yang ingin Anda ketahui hari ini?</h2>
-      <p className="tanya-welcome-sub">Angka dihitung server sesuai hak akses Anda — lengkap dengan grafik, tabel, dan unduhan Excel.</p>
+      <h2 className="tanya-welcome-title">Contoh pertanyaan</h2>
       <div className="tanya-welcome-prompts">
         {prompts.map((p, i) => (
           <button key={i} type="button" className="tanya-welcome-prompt" onClick={() => onPick(p)} title={p.label}
             data-testid={`tanya-welcome-prompt-${i}`}>{p.label}</button>
         ))}
       </div>
+      <p className="tanya-welcome-sub">Angka dihitung dari data aplikasi sesuai hak akses Anda, dilengkapi grafik, tabel, dan unduhan Excel.</p>
     </div>
   );
 }
 
-/** Panel chat gaya Claude: area pesan bergulir + komposer menempel di bawah. */
+/** Panel tanya jawab: satu kotak tanya di atas, percakapan bergulir di bawahnya. */
 export function TanyaChatPane({ children, scrollKey, composer }) {
   const paneRef = useRef(null);
   const scrollRef = useRef(null);
@@ -53,6 +53,7 @@ export function TanyaChatPane({ children, scrollKey, composer }) {
   };
   return (
     <div className="tanya-chat" ref={paneRef} data-testid="tanya-chat-pane">
+      <div className="tanya-composer-wrap"><div className="tanya-col"><TanyaChatBox {...composer} /></div></div>
       <div className="tanya-scroll" ref={scrollRef} onScroll={onScroll} data-testid="tanya-chat-scroll">
         <div className="tanya-col">{children}</div>
       </div>
@@ -61,7 +62,6 @@ export function TanyaChatPane({ children, scrollKey, composer }) {
           <ArrowDown className="h-4 w-4" />
         </button>
       )}
-      <div className="tanya-composer-wrap"><div className="tanya-col"><TanyaChatBox {...composer} /></div></div>
     </div>
   );
 }

@@ -150,7 +150,8 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
                                fulfillment_method=method,
                                # Cek UI UAT v3 (S15) — SO asal "ambil sendiri": pengganti dulu gagal (tanggal ambil kosong).
                                pickup_date=(datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat() if method == "ambil" else "",
-                               payment_term_code=term)
+                               payment_term_code=term,
+                               lot_choice="split")   # G1-D — toko wajib satu lot: sisanya menunggu persetujuan toko
     # PLG-T10 (KP-5, Review Focus 2) — pengganti = LANJUTAN pesanan asal: penjaga pesanan tidak memeriksa PT pengelola
     # dan pemegang toko (toko yang sudah pindah PT/sales tetap mendapat penggantinya di PT pesanan asal).
     from services.customer_order_guard import PENGGANTI_RETUR, pesanan_lanjutan

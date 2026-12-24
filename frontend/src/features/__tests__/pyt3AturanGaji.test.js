@@ -66,7 +66,7 @@ describe("aturan murni", () => {
     expect(alasanTambahLibur({ canWrite: false, canManage: true })).toBe("Pilih satu PT dulu untuk menambah hari libur.");
     expect(alasanTambahLibur({ canWrite: true, canManage: false })).toMatch(/izin mengatur absensi/);
     expect(Object.values(JENIS).map((j) => j.label)).toEqual(["Nasional", "Cuti bersama", "Perusahaan"]);
-    Object.values(JENIS).forEach((j) => { expect(j.Icon).toBeTruthy(); expect(j.cls).toMatch(/^status-/); });
+    Object.values(JENIS).forEach((j) => { expect(j.Icon).toBeTruthy(); expect(j.tone).toBeTruthy(); });
   });
   test("galat saldo awal pajak", () => {
     expect(galatSaldoAwal({ months: "0" })).toBe("Jumlah masa harus 1 sampai 11.");
@@ -98,7 +98,8 @@ describe("Kalender Libur", () => {
     mockGet.mockResolvedValue({ data: { rows: [], total: 0 } });
     const { host } = await mount(<HolidaysView />);
     expect(mockGet).toHaveBeenCalledWith("/api/hr/holidays", expect.objectContaining({ params: expect.any(Object) }));
-    expect(q(host, "hr-holidays-note").textContent).toBe(KETERANGAN);
+    await click(q(host, "hr-holidays-note"));   // G7-L6 — keterangan pindah ke ikon ?
+    expect(q(host, "hr-holidays-note-text").textContent).toContain(KETERANGAN);   // G7-L6 — ditambah akibatnya ke hitungan gaji
     expect(q(host, "hr-holidays-empty").textContent).toBe(KOSONG);
     expect(q(host, "hr-holidays-add").disabled).toBe(false);
     expect(q(host, "hr-holidays-add").textContent).toMatch("Tambah hari libur");
@@ -118,9 +119,9 @@ describe("Kalender Libur", () => {
     expect(row.textContent).toMatch("Natal");
     const pill = q(host, "hr-holidays-kind-hhol_1");
     expect(pill.textContent).toBe("Nasional");
-    expect(pill.className).toMatch("status-pill");
+    expect(pill.className).toMatch("kn-badge");   // G7-L6 — lencana & tabel baku (dulu `status-pill`, `col-sticky-end`)
     expect(pill.querySelector("svg")).toBeTruthy();
-    expect(q(host, "hr-holidays-table").querySelector("th.col-sticky-end")).toBeTruthy();
+    expect(q(host, "hr-holidays-table").querySelector("th.rt-actions")).toBeTruthy();
     await click(q(host, "hr-holidays-del-hhol_1"));
     expect(mockConfirm.mock.calls[0][0].message).toMatch(/Natal/);
     expect(mockConfirm.mock.calls[0][0].message).toMatch(/PT Kain Sejahtera Cemerlang/);

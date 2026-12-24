@@ -80,7 +80,7 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
           <>
             <KodeSkuAcc kodeSku={item.kode_sku} sku={form.sku} onSku={(v) => setForm({ ...form, sku: v })}
               inputTestId="my-approvals-sku" testId="my-approvals-kode-sku" placeholder="mis. KN-RAYON-PARANG" />
-            <label className="grid gap-1 text-fs-12 font-semibold text-[#4A4B52]">
+            <label className="grid gap-1 text-fs-12 font-semibold text-kn-text">
               Nama produk
               <input className="field" data-testid="my-approvals-name"
                 value={form.name}
@@ -93,14 +93,14 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
           </>
         )}
         {approve ? (
-          <label className="grid gap-1 text-fs-12 font-semibold text-[#4A4B52]">
+          <label className="grid gap-1 text-fs-12 font-semibold text-kn-text">
             Catatan (opsional)
             <textarea className="field !h-16" data-testid="my-approvals-note"
               value={form.note}
               onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </label>
         ) : (
-          <label className="grid gap-1 text-fs-12 font-semibold text-[#4A4B52]">
+          <label className="grid gap-1 text-fs-12 font-semibold text-kn-text">
             Alasan penolakan (wajib, min. {REASON_MIN_LENGTH} huruf)
             <textarea className="field !h-16" data-testid="my-approvals-reason"
               value={form.reason}

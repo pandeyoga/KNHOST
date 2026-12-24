@@ -94,22 +94,30 @@ async def _ar_orders(sc: engine.Scope, overdue_only: bool, limit: int,
     return out
 
 
+async def kota_pelanggan(nilai: List[Any]) -> List[str]:
+    """Semua tulisan kota di data pelanggan yang berarti kota yang sama ("Surabaya" → "Surabaya", "Kota Surabaya")."""
+    from services.kota import kunci_kota
+    cari = {kunci_kota(v) for v in nilai}
+    return sorted({k for k in await db.customers.distinct("city") if k and kunci_kota(k) in cari} | {str(v) for v in nilai})
+
+
 async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
     rt = args.get("record_type")
     sc = await engine.build_scope(user, ctx)
     filters = [f for f in (args.get("filters") or []) if f.get("values")]
+    kota = {i: await kota_pelanggan(f["values"]) for i, f in enumerate(filters) if f.get("dimension") == "customer_city"}
     used: set = set()
 
     def _fq(coll: str) -> Dict[str, Any]:
         """KN-E37 — terapkan `filters` ke kueri; dimensi yang tidak didukung ditolak jujur."""
         fields = _FILTER_FIELDS.get(coll, {})
         out: Dict[str, Any] = {}
-        for f in filters:
+        for i, f in enumerate(filters):
             fld = fields.get(f["dimension"])
             if not fld:
                 continue
             used.add(f["dimension"])
-            out[fld] = {"$nin" if f.get("op") == "not_in" else "$in": list(f["values"])}
+            out[fld] = {"$nin" if f.get("op") == "not_in" else "$in": list(kota.get(i) or f["values"])}
         return out
 
     limit = max(1, min(int(args.get("limit") or 20), cat.ROW_RETURN_LIMIT))
@@ -308,8 +316,9 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         title = "Perkiraan hasil jadi (stok · di mitra · PO bahan)"
     elif rt == "pending_approvals":
         # KN-E31 — SO ikut pagar pemilik sales; PO hanya bila berhak purchase_order.view.
+        from services.approval_backlog_service import Q_SO_MENUNGGU_ACC
         srcs = [("sales_orders", "number", "Pesanan penjualan",
-                 apply_scope({"entity_id": ents, "status": "waiting_approval", **_fq("sales_orders")}, user))]
+                 apply_scope({"$and": [{"entity_id": ents, **_fq("sales_orders")}, Q_SO_MENUNGGU_ACC]}, user))]
         if await sc.allowed((("purchase_order", "view"),)):
             srcs.append(("purchase_orders", "po_number", "Purchase order",
                          {"entity_id": ents, "status": "waiting_approval", **_fq("purchase_orders")}))
