@@ -84,7 +84,7 @@ export default function RndSpecsView({ currentUser, selectedEntity, focus, onFoc
 
   return (
     <div data-testid="rnd-specs-view" className="view-container">
-      <PageHeader title={<span data-testid="rnd-specs-title">Spesifikasi barang</span>} help={bantuan}
+      <PageHeader title={<span data-testid="rnd-specs-title">Spesifikasi Barang</span>} help={bantuan}
         // G5-61: buka KELOMPOK R&D saja di Pusat Pengaturan.
         actions={canManage && <Button testId="rnd-specs-policy-button" onClick={() => openConfig({ group: "rnd" })}>Aturan R&D</Button>} />
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="rnd-specs-error" />

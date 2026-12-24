@@ -50,7 +50,7 @@ export const PAGE_META = {
   "keep-pending":         { kicker: "Penjualan",      title: "Keep & Pending · pesanan menunggu" },
   "repair-orders":        { kicker: "Gudang",         title: "Perbaikan · repair, celup ulang, finishing ulang" },
   // FASE D — papan pekerjaan desain (CHECK 5 `check_nav_map`: setiap layar wajib berjudul).
-  "design-requests":      { kicker: "Desain",         title: "Permintaan Desain (DSR)" },
+  "design-requests":      { kicker: "Desain",         title: "Permintaan Desain" },
   "marketing-hub":        { kicker: "Marketing",      title: "Marketing & Sosial Media" },
   "mkt-calendar":         { kicker: "Marketing",      title: "Kalender Konten \u00b7 Rencana, Review & Jadwal Tayang" },
   "mkt-campaigns":        { kicker: "Marketing",      title: "Kampanye \u00b7 Tema & Periode Konten" },
@@ -58,7 +58,7 @@ export const PAGE_META = {
   "mkt-accounts":         { kicker: "Marketing", title: "Akun Sosmed \u00b7 per PT" },
   // FASE I — dokumen inspeksi & QC (SPK). Tanpa baris ini judul layar jatuh ke
   // cadangan "Kain Nusantara" dan CHECK 5 `check_nav_map` memerah.
-  "inspections":          { kicker: "Kualitas",       title: "SPK Inspeksi & QC (INS)" },
+  "inspections":          { kicker: "Kualitas",       title: "SPK Inspeksi & QC" },
   "pricelist":            { kicker: "Produk & Harga", title: "Harga per PT" },
   "color-library":        { kicker: "Produk & Harga", title: "Pustaka Warna" },
   "domain-registry":      { kicker: "Pengaturan · Sistem", title: "Kamus Aturan Kain" },
@@ -93,7 +93,7 @@ export const PAGE_META = {
   "supplier-items":       { kicker: "Pembelian",      title: "Barang Pemasok" },
   "md-products":          { kicker: "Produk & Harga", title: "Produk & Varian" },
   // FASE F — R&D (hulu rantai: spesifikasi → labdip/proofing → kontrak).
-  "rnd-specs":            { kicker: "R&D",             title: "Spesifikasi Produk" },
+  "rnd-specs":            { kicker: "R&D",             title: "Spesifikasi Barang" },
   "rnd-samples":          { kicker: "R&D",             title: "Sample R&D" },
   "rnd-revalidation":     { kicker: "R&D",             title: "Uji Ulang SKU" },
   "rnd-labdip":           { kicker: "R&D",             title: "Labdip (Master) \u00b7 Sample Warna per Supplier" },

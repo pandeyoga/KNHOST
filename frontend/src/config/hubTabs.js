@@ -141,7 +141,7 @@ export const HUB_TABS = {
     // 23 Okt — tab tetap TIDAK tampil (keputusan pemilik di atas), tetapi alamatnya hidup kembali sebagai alias
     // tersembunyi: antrean "Spesifikasi produk menunggu ACC" (dasbor/Pusat Persetujuan Manajer) & Jejak Dokumen
     // menautkan ke `rnd-specs` — dulu tautan itu melempar pengguna ke Beranda.
-    { view: "rnd-specs", label: "Spesifikasi Produk", roles: ["admin", "manager", "sales", "md", "sales_admin"], hidden: true, aliasOf: "rnd-samples" },
+    { view: "rnd-specs", label: "Spesifikasi Barang", roles: ["admin", "manager", "sales", "md", "sales_admin"], hidden: true, aliasOf: "rnd-samples" },
     // Fase 3 · P8 (D-24b, keputusan pemilik 26 Okt) — tab Labdip/Handfeel/Proofing dicabut: galeri per jenis = mode
     // Galeri + chip jenis di R&D Produk Baru (alias `rnd-labdip` dkk. → `rnd-samples` {mode:"gallery", type}).
     { view: "rnd-reports", label: "Laporan R&D",        roles: ["admin", "manager"] },

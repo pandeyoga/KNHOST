@@ -1587,7 +1587,7 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any],
     picked = await db.inventory_rolls.aggregate(
         [{"$match": flt}, {"$sample": {"size": count}}, {"$project": {"_id": 0}}]).to_list(count)
     if not picked:
-        raise InspectionError("Tidak ada roll Tersedia (bebas peg) di gudang itu untuk di-random check.")
+        raise InspectionError("Tidak ada roll bebas di gudang itu yang bisa dicek acak.")
     held: List[Dict[str, Any]] = []
     for r in picked:
         try:
