@@ -19,6 +19,7 @@ import { loadWmsSlice } from "./appSliceLoaders";
 import { moneyPost } from "../utils/moneyRequest";
 import { confirmBillApprove } from "../utils/moneyConfirm";
 import { alamatUtama } from "../utils/alamatPelanggan";
+import { kalimatTerikat } from "../utils/pasokan";
 
 // G0-11 — nama resource API → kata benda Indonesia untuk dialog & pesan Master Data.
 const RESOURCE_LABEL = {
@@ -445,7 +446,8 @@ export function useAppActions(state) {
         : `${o.number} dibuat (${soStatusText(o)})${tail}. Grand total Rp ${formatQty(o.grand_total)}`
           + ((o.pending_approvals || []).some((x) => x.type === "special_price" && x.status === "pending")
             ? " (harga normal) — harga khusus diminta untuk pesanan ini; belum masuk gudang sampai Manajer memutuskan."
-            : "."));
+            : ".")
+          + (o.pasokan?.length ? ` Pending: ${kalimatTerikat(o.pasokan)}.` : ""));   // G5-B — yang benar-benar terikat
       setCart([]);
       setActiveView(isSmp ? "sample-orders" : "orders");
       await loadAll();

@@ -3159,6 +3159,15 @@ Service:     services/cash_count_service.py (`_urutan`, `_majukan_urutan`, `_nai
 Bukan dokumen bisnis; tidak ada pembangun ulang (hilang = semua opname menunggu dinilai basi → tolak lalu hitung ulang).
 ```
 
+### order_work_locks  [kunci bersama satu pesanan: koreksi, batal, faktur, uang masuk, retur, pindai]
+```
+Collection:  order_work_locks   `_id` = id pesanan (satu kunci per pesanan)
+Service:     services/kunci_pesanan.py (`kunci_pesanan`, `dipegang`)
+  _id · token · aksi · sejak · sampai — diperpanjang tiap 15 dtk selama pemiliknya hidup, lepas sendiri 60 dtk sesudah
+  servernya mati; penunggu menunggu 8 dtk lalu 409 sementara. Bukan `saga_lock` (tidak tampil di Kunci Saga).
+Bukan dokumen bisnis.
+```
+
 ### petty_float_locks  [Kas & Bank 3, C2 — kunci isi ulang dana tetap per rekening kas kecil]
 ```
 Collection:  petty_float_locks  `_id` = id rekening kas kecil (satu kunci per rekening)
@@ -5566,6 +5575,11 @@ Aturan:      `sorotan` membaca tanda lama `products.is_featured*` sampai isinya 
              otomatis (definisi_penjualan); nyala/matinya = pengaturan `pos.best_sellers.enabled` PT itu.
 Indeks:      (entity_id, urutan); uq_id
 ```
+
+ℹ️ G5-B — `sales_orders.backorders[].kedatangan` = [{source (po | interco | transfer | makloon), doc_id, label, number, eta, qty, at}]:
+bagian Pending yang sudah dijanjikan dari barang yang akan datang. Ditulis hanya oleh `alokasi_pesanan.ikat_kedatangan` (pembagian dari
+`pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. Yang belum ada
+pasokannya = `backorder_qty` dikurangi ini, dihitung `pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`).
 
 #### todo_tasks / todo_templates  [G4-E (N5-1) — Tugas manual & berulang per staf]
 ```

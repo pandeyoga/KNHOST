@@ -33,6 +33,7 @@ import { NON_PPN_MIN_LETTERS, countLetters } from "./CheckoutNonPpn";
 import { apiErrorText } from "../../utils/apiError";
 import { alamatSiapKirim, alamatUtama } from "../../utils/alamatPelanggan";   // G2-A — alamat diminta di langkah kirim
 import { INTERNAL_REQUEST_REASON } from "../../components/FulfillmentInfo";
+import { bagiBaris, kalimatPasokan } from "../../utils/pasokan";
 
 const STEPS = [
   { n: 1, label: "Pelanggan", icon: Users },
@@ -215,12 +216,15 @@ export default function CheckoutDrawer({
   // G1-D — ambil sendiri: stok kota lain tidak ikut, jadi kekurangannya dihitung dari kota itu (pratinjau lot).
   const kurangKota = Object.fromEntries((lotPlan?.lines || []).filter((l) => l.stock_elsewhere?.length).map((l) => [l.product_id, Number(l.backorder_qty) || 0]));
   const adaKurangKota = Object.values(kurangKota).some((n) => n > 0);
-  const backorderByUnit = stockCart.reduce((m, i) => {
+  // G5-B — bagian dari kedatangan juga Pending (server menyimpannya sebagai kekurangan), jadi ikut dihitung dan disebut asalnya.
+  const barisKurang = stockCart.map((i) => {
     const l = allocation.map?.[i.product.id];
-    const q = Math.max((Number(l?.breakdown?.backorder) || 0) + (Number(l?.breakdown?.inter_company) || 0), kurangKota[i.product.id] || 0);
-    const u = l?.unit || i.product.base_unit || "";
-    return q > 0 ? { ...m, [u]: (m[u] || 0) + q } : m;
-  }, {});
+    const bagi = bagiBaris(l);
+    const unit = l?.unit || i.product.base_unit || "";
+    const qty = bagi.datang + bagi.ptLain + bagi.kurang;
+    return { id: i.product.id, nama: i.product.name, unit, qty: Math.max(qty, kurangKota[i.product.id] || 0), kalimat: qty > 0 ? kalimatPasokan(bagi, unit) : "" };
+  }).filter((b) => b.qty > 0);
+  const backorderByUnit = barisKurang.reduce((m, b) => ({ ...m, [b.unit]: (m[b.unit] || 0) + b.qty }), {});
   const backorderQtyTotal = Object.values(backorderByUnit).reduce((s, q) => s + q, 0);
   const hasBackorderLine = backorderQtyTotal > 0;
   // Stok sales = global: kekurangan di entitas penjual otomatis diteruskan ke admin (transfer/PO).
@@ -300,7 +304,10 @@ export default function CheckoutDrawer({
         <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[#A8221A]" />
         <div>
           <p className="text-[11.5px] font-semibold text-[#8C4A00]">{formatUnitTotals(backorderByUnit)} belum ada di {adaKurangKota
-            ? tempatAmbil.cityName || "kota ini" : `stok ${allocation.entityName || "PT penjual"}`} — Admin Sales yang mengatur pemenuhannya.</p>
+            ? tempatAmbil.cityName || "kota ini" : `stok ${allocation.entityName || "PT penjual"}`}, jadi Pending dan diatur Admin Sales.</p>
+          {barisKurang.filter((b) => b.kalimat).map((b) => (
+            <p key={b.id} data-testid={`backorder-line-${b.id}`} className="mt-1 text-fs-12 text-kn-text"><b>{b.nama}</b>: {b.kalimat}</p>
+          ))}
           <label className="mt-1.5 flex cursor-pointer items-center gap-2">
             <input data-testid="allow-backorder-checkbox" type="checkbox" className="h-3.5 w-3.5 accent-[#0058CC]" checked={allowBackorder} onChange={(e) => setAllowBackorder(e.target.checked)} />
             <span className="text-[11.5px] font-medium text-[#1C1C1E]">Teruskan ke Admin Sales untuk dipenuhi</span>
@@ -561,7 +568,7 @@ export default function CheckoutDrawer({
               nonPpn={canNonPpn ? { on: nonPpn, setOn: setNonPpn, reason: nonPpnReason, setReason: setNonPpnReason } : null}
               credit={credit} creditBlocked={creditBlocked} entityId={entityFor && entityFor !== "all" ? entityFor : ""}
               onRecheckCredit={() => setCreditTick((t) => t + 1)}
-              hasBackorderLine={hasBackorderLine} allowBackorder={allowBackorder}
+              hasBackorderLine={hasBackorderLine} allowBackorder={allowBackorder} barisKurang={barisKurang}
               requiresLotConfirmation={requiresLotConfirmation} mixedLotLines={mixedLotLines}
               spReq={spReq} requestedGrand={pReq?.grand ?? null}
               sampleCount={sampleCount} sampleMode={sampleMode} sampleBilling={sampleBilling}

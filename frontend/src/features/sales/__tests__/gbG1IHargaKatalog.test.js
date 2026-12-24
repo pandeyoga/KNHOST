@@ -11,7 +11,7 @@ jest.mock("../../../components/SiteSelect", () => ({ __esModule: true, default: 
 jest.mock("../../pos/PosStartGate", () => ({ __esModule: true, default: () => null,
   loadPosCtx: () => ({ site_id: "s1" }), savePosCtx: () => {} }));
 jest.mock("../../pos/CheckoutDrawer", () => ({ __esModule: true, default: () => null }));
-jest.mock("../../pos/PosHighlightStrips", () => ({ PosFeatured: () => null, PosRecommended: () => null }));
+jest.mock("../../pos/PosHighlightStrips", () => ({ DeretanEtalase: () => null, PosRecommended: () => null }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const barang = Array.from({ length: 70 }, (_, i) => ({ id: `p${i + 1}`, name: `Kain nomor ${i + 1}.`, sku: `S${i + 1}`,
