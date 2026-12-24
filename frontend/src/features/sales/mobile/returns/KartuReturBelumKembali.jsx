@@ -2,6 +2,7 @@
  *  tidak ditampilkan. Barisnya sama dengan antrean "Barang retur belum kembali" di Meja Saya. */
 import { useEffect, useState } from "react";
 import { ChevronRight, Truck } from "lucide-react";
+import Button from "../../../../components/Button";
 import axios, { API } from "../../../../services/apiClient";
 
 const TAMPIL = 3;
@@ -28,7 +29,7 @@ export default function KartuReturBelumKembali({ onBuka }) {
           {r.badge === "terlambat" && <span className="shrink-0 text-fs-12 font-semibold text-kn-danger-text">Terlambat {r.age_days} hari</span>}
           <ChevronRight size={16} className="shrink-0 text-kn-text-2" aria-hidden="true" />
         </button>))}
-      {rows.length > TAMPIL && <button type="button" className="min-h-[44px] w-full px-3 text-left text-fs-13 font-semibold text-kn-action" onClick={() => onBuka(null)}>Lihat semua retur</button>}
+      {rows.length > TAMPIL && <Button jenis="teks" onClick={() => onBuka(null)}>Lihat semua retur</Button>}
     </div>
   );
 }
