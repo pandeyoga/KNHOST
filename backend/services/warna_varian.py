@@ -136,8 +136,9 @@ def saran(nama: Any, pus: Dict[str, Any], n: int = 3) -> List[Dict[str, Any]]:
     return [{"id": c["id"], "kode": c.get("code") or "", "nama": c.get("name") or "", "hex": c["hex"]} for *_, c in nilai[:n]]
 
 
-async def pencocokan(tampil: str = "belum") -> Dict[str, Any]:
-    """Nama warna di barang aktif: yang `belum` punya padanan (beserta saran) atau yang sudah `cocok` (dan dari mana)."""
+async def pencocokan(tampil: str = "belum", cari: str = "") -> Dict[str, Any]:
+    """Nama warna di barang aktif: yang `belum` punya padanan (beserta saran) atau yang sudah `cocok` (dan dari mana).
+    `cari` menyaring baris menurut nama warna, artikel, atau contoh barangnya; `ringkas` selalu menghitung semuanya."""
     pus = await pustaka()
     per: Dict[str, Dict[str, Any]] = {}
     async for p in db.products.find({"status": {"$ne": "inactive"}, "color": {"$nin": ["", None]}}, {
@@ -159,6 +160,9 @@ async def pencocokan(tampil: str = "belum") -> Dict[str, Any]:
     cocok = [x for x in per.values() if x["hex"]]
     belum = [x for x in per.values() if not x["hex"]]
     rows = cocok if tampil == "cocok" else belum
+    kata = (cari or "").strip().lower()
+    if kata:
+        rows = [x for x in rows if kata in f"{x['nama']} {x['artikel_nama']} {' '.join(x['contoh'])}".lower()]
     for x in rows:
         x["saran"] = [] if x["hex"] else saran(x["nama"], pus)
     rows.sort(key=lambda x: (not x["saran"], -x["jumlah_barang"], x["nama"].lower()))   # yang tinggal diterima didahulukan

@@ -117,3 +117,38 @@ async def test_sales_tidak_menemukan_barang_lewat_kode_yang_disamarkan(isi, klie
                 assert "prd_kat_samar" not in json.dumps(r)
     finally:
         await db.products.delete_one({"id": "prd_kat_samar"})
+
+
+async def test_margin_katalog_per_halaman_sama_dengan_seluruhnya(isi, klien, kepala_admin):
+    async def ambil(**p):
+        return (await klien.get("/api/costing/wac", headers=kepala_admin, params=p)).json()
+    semua = [r for r in await ambil() if r["sku"].startswith("KATG-")]
+    hal = await ambil(page=2, page_size=100, q="KATG-")
+    assert hal["total"] == len(semua) == BANYAK - 1 and hal["items"] == semua[100:200]
+    r = await ambil(ringkas=True, segar=True)
+    lengkap = await ambil()
+    persen = [x["margin_pct"] for x in lengkap if x["margin_pct"] is not None]
+    assert (r["products"], r["tanpa"], r["rendah"]) == (
+        len(lengkap), sum(x["source"] == "none" for x in lengkap), sum(p < 15 for p in persen))
+    assert {"Uji Besar", "Uji Genap"} <= set(r["kategori"])
+    assert (await ambil(page=1, masalah="tanpa", kategori="Uji Besar", q="KATG-"))["total"] == sum(
+        x["source"] == "none" and x["category"] == "Uji Besar" for x in semua)
+
+
+async def test_cocokkan_warna_per_halaman_dan_dicari(isi, klien, kepala_admin):
+    async def ambil(**p):
+        return (await klien.get("/api/color-library/pencocokan", headers=kepala_admin, params=p)).json()
+    semua = await ambil()
+    hal = await ambil(page=1, page_size=2)
+    assert hal["items"] == semua["items"][:2] and hal["total"] == len(semua["items"]) and hal["ringkas"] == semua["ringkas"]
+    cari = await ambil(page=1, q="warna 3")
+    assert [x["nama"].lower() for x in cari["items"]] == ["warna 3"] and cari["ringkas"] == semua["ringkas"]
+
+
+async def test_ekatalog_memuat_barang_paling_akhir_berikut_isi_lengkapnya(isi, klien, kepala_admin, db):
+    from services import ekatalog_barang as eb
+    aktor = {"id": "user_uji", "role": "admin"}
+    ringkas = {p["id"]: p for p in await eb.daftar_tawar(aktor)}
+    assert isi in ringkas and "price" not in ringkas[isi]                     # daftar awal ringkas, tanpa batas jumlah
+    [(artikel, _, varian)] = await eb.pilih_artikel(aktor, KSC, "", {"barang": [{"artikel": "tpl_g5d", "warna": []}]})
+    assert artikel == "tpl_g5d" and [(v["id"], v["price"]) for v in varian] == [(f"prd_kat_{i:04d}", 1000 + i) for i in (10, 11, 12)]

@@ -335,7 +335,7 @@ async def status_board(
     """
     product_ids = [product_id] if product_id else None
     products_cur = await db.products.find(
-        {"id": product_id} if product_id else {}, {"_id": 0}).to_list(None)
+        {"id": product_id} if product_id else {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "image": 1}).to_list(None)
     products = {p["id"]: p for p in products_cur}
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
     entities = await _entity_map()

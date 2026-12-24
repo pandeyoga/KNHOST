@@ -237,8 +237,12 @@ async def inventory_status_board(
     product_id: Optional[str] = None,
     owner_entity_id: Optional[str] = None,
     site_id: Optional[str] = None,
-) -> List[Dict[str, Any]]:
+    tab: str = "",
+) -> Any:
     """Sub-fase 1.4 — Inventory Status Board.
+
+    G5-D — dengan `page`: satu halaman (`tab`, cari lewat `q`) + `ringkas` (hitungan tab dan total); tanpa `page` semua barang
+    sebagai larik seperti dulu.
 
     Ringkasan per produk: on_hand / available / reserved / incoming / ATP,
     di-breakdown per entitas pemilik & gudang, plus indikator peluang
@@ -279,6 +283,11 @@ async def inventory_status_board(
     for r in rows:
         r["stock_figures"] = figs.get(r["product_id"])
         r["stock_scope_label"] = _scope["label"]
+    if "page" in request.query_params:
+        from pagination import get_page_params
+        from services.papan_stok import halaman
+        page, page_size, q, _ = get_page_params(request)
+        return halaman(rows, tab, q, page, page_size)
     return rows
 
 
