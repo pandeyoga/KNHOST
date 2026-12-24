@@ -154,8 +154,18 @@ MORE = [
       "|target_collection_amount:Target tagihan:m|target_new_customers:Target pelanggan baru:n|entity_id:ID badan usaha",
       owner_scope="sales_targets"),
     S("tax_invoices", "Faktur Pajak Keluaran", "Keuangan", "tax_invoices", ("tax_invoice", "view"),
-      "number:No. faktur|customer_name:Pelanggan|dpp:DPP:m|ppn_amount:PPN:m|status:Status|entity_id:ID badan usaha",
-      owner_scope="tax_invoices"),
+      "number:No. faktur|customer_name:Pelanggan|dpp:DPP:m|ppn_amount:PPN:m|status:Status|entity_id:ID badan usaha"
+      "|nsfp:Nomor seri pajak|faktur_date:Tanggal faktur:d",
+      stages=[{"$match": {"doc_kind": {"$ne": "retur"}}}], owner_scope="tax_invoices"),
+    # G5-D — dokumen pajak retur MENGURANGI PPN keluaran (rekap PPN: `saringan_retur_aktif`); dulu tercampur sebagai baris
+    # faktur biasa, jadi jumlah kolom PPN di Excel lebih besar daripada rekapnya.
+    S("tax_invoice_returns", "Retur Faktur Pajak Keluaran", "Keuangan", "tax_invoices", ("tax_invoice", "view"),
+      "number:No. dokumen|credit_note_number:No. nota kredit|customer_name:Pelanggan|dpp:DPP retur:m|ppn_amount:PPN retur:m"
+      "|status:Status|entity_id:ID badan usaha|faktur_date:Tanggal dokumen:d",
+      stages=[{"$match": {"doc_kind": "retur"}}], owner_scope="tax_invoices"),
+    S("tax_invoices_in", "Faktur Pajak Masukan", "Keuangan", "tax_invoices_in", ("input_tax", "view"),
+      "number:No. catatan|nsfp:Nomor seri pajak|faktur_date:Tanggal faktur:d|supplier_name:Pemasok|supplier_npwp:NPWP pemasok"
+      "|bill_number:No. tagihan|po_number:No. PO|dpp:DPP:m|ppn_amount:PPN:m|status:Status|entity_id:ID badan usaha"),
     S("credit_notes", "Nota Kredit", "Keuangan", "credit_notes", ("sales_return", "view"),
       "number:No.|customer_name:Pelanggan|amount:Nilai:m|status:Status|entity_id:ID badan usaha",
       owner_scope="credit_notes"),
