@@ -37,6 +37,7 @@ RUTE = [
     ("kn7/price_approvals/", "price_approvals", "attachments", "storage_path", "/api/price-approvals/{d}/attachments/{a}/download"),
     ("kn7/so_approvals/", "sales_orders", "evidence", "storage_path", "/api/sales-orders/{d}/approvals/apr1/evidence/{a}/download"),
     ("doc_amendments/", "doc_amendments", "attachments", "path", "/api/amendments/{d}/attachments/{a}"),
+    ("kn7/obrolan/", "kerja_pesan", "berkas", "path", "/api/kerja/berkas/{d}/{a}"),
 ]
 
 
@@ -74,6 +75,11 @@ async def _siapkan(db, awalan, koleksi, kolom, kolom_path, alamat):
         doc["pending_approvals"] = [{"id": "apr1", kolom: [lampiran]}]
     else:
         doc[kolom] = [lampiran]
+    if koleksi == "kerja_pesan":
+        from services.kanal_service import SEMUA
+        kanal = {"id": f"knl_{did}", "entity_id": KSC, "nama": "Uji", "cakupan": SEMUA}
+        await db.kerja_kanal.insert_one(dict(kanal))
+        doc.update(ruang_tipe="kanal", ruang_id=kanal["id"])
     if koleksi == "vendor_bills":
         from services.expense_bill_service import BILL_TYPE
         doc["bill_type"] = BILL_TYPE
@@ -86,7 +92,7 @@ async def _siapkan(db, awalan, koleksi, kolom, kolom_path, alamat):
 
 
 def test_setiap_jenis_pribadi_dan_uang_ada_di_daftar_uji():
-    perlu = {a for j in ("verifikasi_toko", "kunjungan", "bukti_uang", "laporan_bayar", "persetujuan") for a in PETA[j].awalan}
+    perlu = {a for j in ("verifikasi_toko", "kunjungan", "bukti_uang", "laporan_bayar", "persetujuan", "obrolan") for a in PETA[j].awalan}
     assert perlu == {r[0] for r in RUTE}
 
 

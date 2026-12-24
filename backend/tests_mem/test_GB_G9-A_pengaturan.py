@@ -62,7 +62,7 @@ async def test_izin_dan_mode_semua_pt(klien, sesi, akun, kepala_admin, r2):
 async def test_bawaan(klien, kepala_admin, r2):
     j = (await klien.get(URL, headers=kepala_admin)).json()
     assert (j["aktif"], j["lengkap"], j["punya_rahasia"], j["lama_simpan_hari"]) == (False, False, False, 30)
-    assert len(j["jenis"]) == 15 and all(x["dipilih"] for x in j["jenis"])   # semua ikut, termasuk bukti uang dan foto toko
+    assert len(j["jenis"]) == 16 and all(x["dipilih"] for x in j["jenis"])   # semua ikut, termasuk bukti uang dan foto toko
     assert r2.panggilan == []
 
 

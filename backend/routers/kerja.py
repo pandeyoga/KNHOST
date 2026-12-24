@@ -22,7 +22,7 @@ from services import obrolan_service as svc
 from services import storage_service as storage
 from services import todo_service as td
 from services.doc_refs_service import DOC_TYPES
-from services.return_attachment_service import disposition
+from services.return_attachment_service import kepala_berkas
 
 router = APIRouter(prefix="/api/kerja")
 
@@ -131,7 +131,7 @@ async def buka_berkas(pesan_id: str, berkas_id: str, request: Request, download:
         data, _ = await storage.get_object(b["path"])
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Berkasnya tidak ada di penyimpanan.") from exc
-    return Response(content=data, media_type=b["content_type"], headers={"Content-Disposition": disposition(b, download)})
+    return Response(content=data, media_type=b["content_type"], headers=kepala_berkas(b, download))
 
 
 # ── Kotak Kerja ───────────────────────────────────────────────────────────────────────────────────────────────────

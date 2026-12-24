@@ -39,6 +39,7 @@ JENIS: Tuple[Jenis, ...] = (
     Jenis("laporan_bayar", "Laporan pembayaran pelanggan", ("kn7/payment_reports/",), simpan_terus=True),
     Jenis("persetujuan", "Lampiran persetujuan", (
         "kn7/price_approvals/", "kn7/so_approvals/", "doc_amendments/"), simpan_terus=True),
+    Jenis("obrolan", "Foto dan berkas obrolan", ("kn7/obrolan/",)),
     Jenis("pendaftaran_awal", "Foto pendaftaran stok awal", ("initial_registration/",)),
 )
 PETA: Dict[str, Jenis] = {j.id: j for j in JENIS}

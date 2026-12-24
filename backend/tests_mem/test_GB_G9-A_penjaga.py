@@ -8,7 +8,7 @@ from pathlib import Path
 from services.penyimpanan_jenis import JENIS, jenis_dari
 
 BACKEND = Path(__file__).resolve().parents[1]
-_PUT = re.compile(r"(?:(?:storage_service|storage|st)\.put_object|(?<!def )simpan_berkas)\(\s*([^,]+),")
+_PUT = re.compile(r"(?:(?:storage_service|storage|st)\.put_object|(?<!def )\bsimpan_berkas)\(\s*([^,]+),")
 _AWALAN_TEKS = re.compile(r"""^f?["']([^"'{]+/)""")
 #: Awalan yang datang dari peubah: berkas → nilai yang mungkin (diperiksa masih benar di bawah).
 _LEWAT_PEUBAH = {

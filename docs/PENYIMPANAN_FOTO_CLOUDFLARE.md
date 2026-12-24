@@ -1,7 +1,7 @@
 # Menyimpan foto di Cloudflare R2
 
 Bawaannya mati: semua foto disimpan di server sampai kunci di bawah diisi dan sakelarnya dihidupkan. Sesudah dihidupkan, semua jenis
-ikut: foto barang, desain, sample, retur, surat jalan, dan juga foto toko, foto kunjungan, bukti uang, serta lampiran persetujuan.
+ikut: foto barang, desain, sample, retur, surat jalan, dan juga foto toko, foto kunjungan, berkas obrolan, bukti uang, serta lampiran persetujuan.
 Satu jenis bisa dikeluarkan kapan saja dengan menghapus centangnya. Hasil Pusat Export dan arsip RFID selalu di server.
 
 ## 1. Menyiapkan di Cloudflare
