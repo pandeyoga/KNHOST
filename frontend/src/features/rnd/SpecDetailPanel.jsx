@@ -16,6 +16,7 @@ import { specOverride } from "./requiredTests";
 import { Bagian, DaftarNilai, Isian, KakiPanel, RiwayatDaftar } from "../purchasing/daftarBagian";
 import { errMsg, fabricLabel, lifecycleMeta, nadaPil, SAMPLE_STATUS_META, SPEC_STATUS_META } from "./rndMeta";
 import { sampleTypesOf, typeLabel } from "./sampleTypeMeta";
+import SpecFormModal from "./SpecFormModal";
 import KodeSkuAcc, { bolehAccSku, skuKirimAcc } from "./KodeSkuAcc";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import useDomainEnums from "../../hooks/useDomainEnums";
@@ -29,6 +30,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
+  const [ubah, setUbah] = useState(false);
 
   const { canWrite, writeBlockHint } = useEntityScope();
   const canSubmit = (currentUser?.permissions?.rnd || []).includes('create');
@@ -69,6 +71,9 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
   const t = spec.target || {};
   const lahir = spec.product && lifecycleMeta(spec.product.lifecycle);
   const bisaAjukan = spec.status === "draft" && canSubmit;
+  const bisaUbah = ["draft", "review"].includes(spec.status) && canSubmit;
+  // Ronde sample yang sudah berjalan memakai warna dan desain ini, jadi keduanya tidak diubah lagi.
+  const sampleBerjalan = (spec.samples || []).some((s) => !["draft", "cancelled"].includes(s.status));
   const bisaPutus = spec.status === "review" && canApprove;
   const bisaRilis = spec.status === "approved" && spec.lifecycle !== "produksi" && canRelease;
 
@@ -146,14 +151,17 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
         <RiwayatDaftar testId="spec-detail-timeline" isi={(spec.timeline || []).slice().reverse().map((x) => ({ judul: x.label, catatan: x.note, oleh: x.actor, kapan: formatDateTime(x.at) }))} />
       </Bagian>
 
-      {(bisaAjukan || bisaPutus || bisaRilis) && (
+      {(bisaUbah || bisaPutus || bisaRilis) && (
         <KakiPanel>
+          {bisaUbah && <Button testId="spec-edit-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={() => setUbah(true)}>Ubah</Button>}
           {bisaPutus && <Button testId="spec-reject-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={tolak}>Tolak</Button>}
           {bisaPutus && <Button jenis="utama" testId="spec-approve-button" disabled={busy || !canWrite || !bolehAccSku(spec.kode_sku, sku)} title={writeBlockHint || undefined} onClick={setujui}>Setujui dan buat barang</Button>}
           {bisaAjukan && <Button jenis="utama" testId="spec-submit-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={() => act(() => submitSpec(spec.id))}>Ajukan persetujuan</Button>}
           {bisaRilis && <Button jenis="utama" testId="spec-release-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={rilis}>Rilis supaya boleh dijual</Button>}
         </KakiPanel>
       )}
+      {ubah && <SpecFormModal spec={spec} types={types} lockLinks={sampleBerjalan} templateName={spec.kode_sku?.induk_nama || ""}
+        onClose={() => setUbah(false)} onSaved={() => { setUbah(false); load(); onChanged?.(); }} />}
     </div>
   );
 }

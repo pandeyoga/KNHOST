@@ -65,7 +65,11 @@ jest.mock("../../components/KNSelect", () => {
   return { __esModule: true, default: M, KNSelect: M };
 });
 const opt = (tid, v) => [...(document.querySelector(`[data-testid="${tid}"]`)?.options || [])].find((o) => o.value === v) || null;
-jest.mock("../catalog/SpecVariantFields", () => ({ SpecVariantFields: () => <div data-testid="spec-variant-link" /> }));
+jest.mock("../catalog/SpecVariantFields", () => ({ SpecVariantFields: ({ onChange, onInherit }) => (
+  <div data-testid="spec-variant-link"><button type="button" data-testid="pilih-induk-uji" onClick={() => {
+    onInherit({ title: "Nama induk", stage: "finished", fabric_type: "knit", gramasi: 200, lebar: "150", base_unit: "kg", category: "Kaos" });
+    onChange({ template_id: "tpl_9", target_product_id: "", variant_attrs: { color: "Merah" }, variant_options: { color: "MRH" }, color_target: { code: "KN-RED-01" }, invalid: "", new_axis_values: {} });
+  }} /></div>) }));
 jest.mock("../rnd/design/DesignImage", () => ({ __esModule: true, default: () => null, IMAGE_FAIL_TEXT: "" }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -227,6 +231,29 @@ test("D-24c: Ubah spesifikasi = FormModal form lengkap (bukan 6 isian), induk ba
   expect(body).toMatchObject({ title: "Katun 135", sku_hint: "KTN-135", notes: "awal" });
   expect(body.color_target).toBeUndefined();
   expect(onSaved).toHaveBeenCalled();
+});
+
+const TANPA_INDUK = { ...SPEC, template_id: "", variant_attrs: {} };
+test("spesifikasi tanpa induk: induknya dipilih lewat Ubah, isian yang sudah ditulis tidak ditimpa", async () => {
+  mockPatchSpec.mockResolvedValue({ id: "spec_1" });
+  mockListDesigns.mockResolvedValue([]);
+  await mount(<SpecFormModal spec={TANPA_INDUK} types={[]} onClose={() => {}} onSaved={() => {}} />);
+  expect(q("spec-edit-variant")).toBeNull();
+  await click(q("pilih-induk-uji"));
+  await click(q("spec-form-save"));
+  const [, body] = mockPatchSpec.mock.calls[0];
+  expect(body).toMatchObject({ title: "Katun 135", base_unit: "kg", template_id: "tpl_9", variant_options: { color: "MRH" }, color_target: { code: "KN-RED-01" } });
+  expect(body.target).toMatchObject({ fabric_type: "knit", gramasi: "135", lebar: "150" });
+});
+
+test("spesifikasi tanpa induk yang samplenya sudah berjalan: induk tersimpan, warnanya tidak ikut diganti", async () => {
+  mockPatchSpec.mockResolvedValue({ id: "spec_1" });
+  mockListDesigns.mockResolvedValue([]);
+  await mount(<SpecFormModal spec={TANPA_INDUK} lockLinks types={[]} onClose={() => {}} onSaved={() => {}} />);
+  await click(q("pilih-induk-uji"));
+  await click(q("spec-form-save"));
+  expect(mockPatchSpec.mock.calls[0][1].template_id).toBe("tpl_9");
+  expect(mockPatchSpec.mock.calls[0][1].color_target).toBeUndefined();
 });
 
 // ── D-09 ─────────────────────────────────────────────────────────────────────────────────────────────

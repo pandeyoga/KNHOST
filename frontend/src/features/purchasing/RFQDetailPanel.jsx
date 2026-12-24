@@ -4,7 +4,7 @@ import { Award, Pencil, Send } from "lucide-react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency, formatDate } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { can } from "../../config/roles";
 import { askConfirm, askReason } from "../../services/confirmService";
@@ -201,7 +201,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
         onSubmit={submitQuote} submitLabel="Simpan penawaran" submitTestId="rfq-quote-save" busy={busy} error={quoteFor ? err : ""}>
         <div className="grid gap-3">
           {(rfq.items || []).map((it) => (
-            <Isian key={it.line_id} label={`${it.sku} ${it.product_name || ""}, ${it.quantity} ${it.unit || ""}`}>
+            <Isian key={it.line_id} label={`${it.sku} ${it.product_name || ""}, ${formatQty(it.quantity)} ${it.unit || ""}`}>
               <MoneyInput testId={`rfq-quote-price-${it.line_id}`} value={quoteLines[it.line_id] || ""} className="field text-right"
                 onChange={(v) => setQuoteLines((q) => ({ ...q, [it.line_id]: v }))} placeholder={`Harga per ${it.unit || "satuan"}`} />
             </Isian>

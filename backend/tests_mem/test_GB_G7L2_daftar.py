@@ -260,3 +260,18 @@ async def test_resep_grup_tampil_di_tiap_pt(klien, db, kepala_admin):
     assert [x["name"] for x in d["items"]] == ["Celup semua PT"] and d["total"] == 1
     lama = (await klien.get("/api/process-recipes", params={"entity_id": PT}, headers=kepala_admin)).json()
     assert "prcp_grup" in [x["id"] for x in lama] and "prcp_lain" not in [x["id"] for x in lama]
+
+
+async def test_induk_dipilih_saat_mengubah_spesifikasi(klien, db, kepala_admin):
+    """Spesifikasi lama tanpa induk tidak bisa disetujui. Induk dan warna barunya kini bisa dipilih lewat Ubah."""
+    await db.product_templates.insert_one({"id": "tpl_uji_ubah", "name": "Katun Uji Ubah", "status": "active", "entity_id": PT, "stage": "finished", "fabric_type": "woven",
+                                           "base_unit": "meter", "axes": [{"key": "color", "label": "Warna", "options": [{"code": "MRH", "label": "Merah", "value": "MRH"}]}]})
+    await db.md_specs.insert_one({"id": "spc_ubah", "number": "SPEC-UBAH-1", "title": "Katun lama", "entity_id": PT, "status": "review", "base_unit": "meter", "template_id": "",
+                                  "target": {"stage": "finished", "fabric_type": "woven", "gramasi": 120, "lebar": 150}, "timeline": [], "created_at": now_iso()})
+    baru = {"color": {"code": "BIRU", "label": "Biru", "value": "BIRU"}}
+    r = await klien.patch("/api/rnd/specs/spc_ubah", headers=kepala_admin,
+                          json={"template_id": "tpl_uji_ubah", "variant_attrs": {"color": "Biru"}, "variant_options": {"color": "BIRU"}, "new_axis_values": baru})
+    assert r.status_code == 200, r.text
+    simpan = await db.md_specs.find_one({"id": "spc_ubah"}, {"_id": 0})
+    assert simpan["template_id"] == "tpl_uji_ubah" and simpan["variant_options"] == {"color": "BIRU"}
+    assert simpan["new_axis_values"]["color"]["label"] == "Biru" and simpan["title"] == "Katun lama"

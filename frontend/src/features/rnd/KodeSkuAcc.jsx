@@ -40,7 +40,7 @@ export default function KodeSkuAcc({ kodeSku, sku = "", onSku, inputTestId, test
   if (mode === "tanpa_induk") {
     return (
       <p data-testid={`${testId}-tanpa-induk`} role="alert" className="notice-bar warning">
-        <span>Spesifikasi ini belum punya induk artikel. Ubah spesifikasinya dan pilih induknya dulu, karena kode barang dibuat dari induk itu.</span>
+        <span>Spesifikasi ini belum punya induk artikel. Tekan Ubah di spesifikasinya dan pilih induknya dulu, karena kode barang dibuat dari induk itu.</span>
       </p>
     );
   }

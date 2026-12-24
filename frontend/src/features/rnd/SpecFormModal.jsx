@@ -11,8 +11,8 @@
  *  · D-24c (keputusan pemilik 26 Okt) — "Ubah spesifikasi" di rincian sample dulu form kecil 6 isian
  *    (`EditSpecModal`). Kini mode UBAH memakai form yang SAMA dengan mode buat (`spec` = dokumen yang diubah):
  *    semua isian target kain, benang, kain dasar, warna, desain, SKU usulan, kategori, satuan, grade & catatan.
- *    Induk produk & kombinasi varian tampil baca-saja (pemilihnya `SpecVariantFields` belum bisa memuat
- *    pilihan yang tersimpan — lihat laporan P6 "Butuh paket lain"); `lockLinks` (dari rincian sample) mengunci
+ *    Induk & varian yang SUDAH dipilih tampil baca-saja; spesifikasi tanpa induk bisa memilihnya di sini (tanpa induk
+ *    barangnya tidak bisa disetujui). `lockLinks` (dari rincian sample) mengunci
  *    warna & desain karena ronde sample sudah berjalan di atas keduanya.
  *  · L-03 — cangkang lapisan layar penuh buatan sendiri → `FormModal` (layar penuh di HP, Esc/latar aman).
  */
@@ -108,9 +108,19 @@ export function editPayload(f, spec, { colorLocked = false, designLocked = false
   return body;
 }
 
+/** Induk dan varian yang baru dipilih untuk spesifikasi lama yang belum punya induk. */
+const indukTerpilih = (c, warnaDikunci) => ({
+  template_id: c.template_id, target_product_id: c.target_product_id || "", variant_attrs: c.variant_attrs || {},
+  variant_options: c.variant_options || {}, new_axis_values: c.new_axis_values || {}, ...(c.color_target && !warnaDikunci ? { color_target: c.color_target } : {}),
+});
+// Saat mengubah, judul dan isian yang sudah ditulis tidak ditimpa data induk; yang harus sama dengan induk ikut induk.
+const warisUbah = (prev, patch) => ({ ...prev, ...Object.fromEntries(Object.entries(patch).filter(([k, v]) => v !== undefined
+  && (["stage", "fabric_type", "base_unit", "category"].includes(k) || (["gramasi", "lebar", "grade"].includes(k) && !prev[k])))) });
+
 export default function SpecFormModal({ selectedEntity, types = [], onClose, onSaved, initial, spec = null,
   lockLinks = false, templateName = "" }) {
   const editing = Boolean(spec?.id);
+  const pilihInduk = !editing || !spec.template_id;   // induk yang sudah tersimpan tidak diganti di sini
   const { options: enumOptions } = useDomainEnums();
   const [catalog, setCatalog] = useState({ invalid: !editing && initial?.templateId ? "Memuat kombinasi induk…" : "" });
   const [colors, setColors] = useState([]);
@@ -124,7 +134,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
   const selColor = useMemo(() => colors.find((c) => c.id === f.color_id), [colors, f.color_id]);
   const selDesign = useMemo(() => designs.find((d) => d.id === f.design_id), [designs, f.design_id]);
   // Warna dari sumbu varian (mode buat: pilihan induk; mode ubah: varian tersimpan) / dikunci rincian sample.
-  const colorFromVariant = editing ? Boolean(spec?.variant_attrs?.color) : Boolean(catalog.color_target);
+  const colorFromVariant = pilihInduk ? Boolean(catalog.color_target) : Boolean(spec?.variant_attrs?.color);
   const colorLocked = colorFromVariant || (editing && lockLinks);
   const designLocked = editing && lockLinks;
 
@@ -156,11 +166,11 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
   const submit = async () => {
     setErr("");
     if (!f.title.trim()) { setErr("Judulnya belum diisi."); return; }
-    if (!editing && catalog.invalid) { setErr(catalog.invalid); return; }
+    if (pilihInduk && catalog.invalid) { setErr(catalog.invalid); return; }
     setSaving(true);
     try {
       const saved = editing
-        ? await patchSpec(spec.id, editPayload(f, spec, { colorLocked, designLocked }))
+        ? await patchSpec(spec.id, { ...editPayload(f, spec, { colorLocked, designLocked }), ...(pilihInduk && catalog.template_id ? indukTerpilih(catalog, lockLinks) : {}) })
         : await createSpec({
           title: f.title, category: f.category, base_unit: f.base_unit,
           template_id: catalog.template_id || "", target_product_id: catalog.target_product_id || "",
@@ -188,7 +198,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
       footer={(
         <div className="kn-modal-actions">
           <Button testId="spec-form-cancel" onClick={onClose} disabled={saving}>Batal</Button>
-          <Button jenis="utama" testId="spec-form-save" sibuk={saving} disabled={!editing && !!catalog.invalid} onClick={submit}>{editing ? "Simpan perubahan" : "Simpan draf"}</Button>
+          <Button jenis="utama" testId="spec-form-save" sibuk={saving} disabled={pilihInduk && !!catalog.invalid} onClick={submit}>{editing ? "Simpan perubahan" : "Simpan draf"}</Button>
         </div>
       )}>
       <div className="grid gap-4">
@@ -198,14 +208,15 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
             onChange={(e) => set("title", e.target.value)}
             placeholder="Contoh: Katun premium 135 gsm" />
         </Field>
-        {editing ? (
+        {!pilihInduk ? (
           <div data-testid="spec-edit-variant">
-            <DaftarNilai isi={[["Induk artikel", templateName || (spec.template_id ? "Sudah dipilih" : "Belum dipilih, wajib sebelum ACC")], ["Varian", variantText(spec.variant_attrs)]]} />
+            <DaftarNilai isi={[["Induk artikel", templateName || "Sudah dipilih"], ["Varian", variantText(spec.variant_attrs)]]} />
             <p className="mt-1 text-fs-12 text-kn-text-2">Bila induk atau variannya beda, buat spesifikasi baru.{lockLinks ? " Warna dan desain mengikuti permintaan samplenya." : ""}</p>
           </div>
         ) : (
           <>
-            <SpecVariantFields initial={initial} onChange={setCatalog} onInherit={(patch) => setF((prev) => ({ ...prev, ...patch }))} />
+            <SpecVariantFields initial={editing ? { specId: spec.id } : initial} mode={editing ? "edit" : "create"} onChange={setCatalog}
+              onInherit={(patch) => setF((prev) => (editing ? warisUbah(prev, patch) : { ...prev, ...patch }))} />
             {catalog.invalid && <p data-testid="spec-combination-error" className="text-fs-14 text-kn-danger-text">{catalog.invalid}</p>}
           </>
         )}
@@ -313,7 +324,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
                 <span>{selColor.code} {selColor.name}</span>
               </div>
             )}
-            {!editing && catalog.color_target && <p data-testid="spec-inherited-color" className="mt-1.5 text-fs-12 text-kn-text-2">Dari varian: {[catalog.variant_attrs?.color, catalog.color_target.code].filter(Boolean).join(", ")}</p>}
+            {pilihInduk && catalog.color_target && <p data-testid="spec-inherited-color" className="mt-1.5 text-fs-12 text-kn-text-2">Dari varian: {[catalog.variant_attrs?.color, catalog.color_target.code].filter(Boolean).join(", ")}</p>}
             {editing && !selColor && spec.color_target?.name && (
               <p className="mt-1.5 text-fs-12 text-kn-text-2" data-testid="spec-edit-color-current">Tersimpan: {colorText(spec.color_target)}</p>
             )}
