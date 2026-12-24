@@ -1,10 +1,9 @@
 // G2-C (keputusan D9) — ganti kata sandi sendiri: satu jendela untuk Profil Saya (komputer) dan tab Lainnya (HP).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { Simulate } from "react-dom/test-utils";
 
-const mockGet = jest.fn(() => Promise.resolve({ data: { min_length: 10 } }));
-const mockPost = jest.fn(() => Promise.resolve({ data: { sessions_revoked: 2 } }));
+const mockGet = jest.fn();
+const mockPost = jest.fn();
 const mockNotify = jest.fn();
 jest.mock("../../services/apiClient", () => ({ __esModule: true, default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a) }, API: "/api" }));
 jest.mock("../../utils/feedback", () => ({ __esModule: true, notifySuccess: (...a) => mockNotify(...a), default: (...a) => mockNotify(...a) }));
@@ -18,12 +17,20 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let akar; let wadah;
 const cari = (id) => document.querySelector(`[data-testid="${id}"]`);
 const klik = async (id) => { await act(async () => { cari(id).click(); }); await act(async () => {}); };
-const isi = async (id, value) => { await act(async () => { const el = cari(id); el.value = value; Simulate.change(el, { target: el }); }); };
+const isi = async (id, value) => act(async () => {
+  const el = cari(id);
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+});
 async function pasang(el) {
   wadah = document.createElement("div"); document.body.appendChild(wadah); akar = createRoot(wadah);
   await act(async () => { akar.render(el); });
 }
-afterEach(async () => { await act(async () => { akar.unmount(); }); wadah.remove(); mockPost.mockClear(); mockNotify.mockClear(); });
+beforeEach(() => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: { min_length: 10 } }));
+  mockPost.mockImplementation(() => Promise.resolve({ data: { sessions_revoked: 2 } }));
+});
+afterEach(async () => { if (akar) await act(async () => { akar.unmount(); }); wadah?.remove(); akar = null; });
 
 test("aturan isian: sandi lama wajib, panjang, berbeda, dan ulangan sama", () => {
   expect(periksaSandi({ lama: "", baru: "abcdefghij", ulang: "abcdefghij" }, 10)).toMatch(/sekarang/);
