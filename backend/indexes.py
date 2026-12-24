@@ -1477,6 +1477,12 @@ BSK_INDEXES: List[Dict[str, Any]] = [
     # BSK-T10 — daftar Penghapusan BS (saringan status, terbaru dulu) dan antrean `bs_hapus`.
     {"collection": "bs_penghapusan", "name": "ix_hbs_status",
      "keys": [("entity_id", A), ("status", A), ("created_at", A)]},
+    # G7-T — proses terhenti (penyapu tiap 10 menit, panel Posting Gagal), kunci kirim ulangnya, dan potongan roll yang
+    # belum lahir (hanya roll yang sedang dibelah masuk indeks).
+    {"collection": "niat_transaksi", "name": "ix_niat_status", "keys": [("gl_status", A), ("updated_at", A)]},
+    {"collection": "niat_transaksi", "name": "ix_niat_kunci", "keys": [("kunci", A)], "partial": {"kunci": {"$gt": ""}}},
+    {"collection": "inventory_rolls", "name": "ix_belah_tertunda", "keys": [("belah_tertunda.at", A)],
+     "partial": {"belah_tertunda.at": {"$exists": True}}},
 ]
 
 

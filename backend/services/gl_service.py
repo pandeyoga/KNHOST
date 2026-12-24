@@ -1589,7 +1589,10 @@ async def _reverse_once_ex(je: Dict[str, Any], *, source_type: str, source_id: s
     """Balik `je` TEPAT SEKALI. → (jurnal pembalik, baru dibuat?). `strict`: tipe pembalik / sudah dibalik → ValueError.
 
     Klaim di jurnal asal (`reversed_by_entry_id: "pending"`) sebelum sisip; gagal sisip → klaim dicabut. Sesudah
-    sisip semua penanda (acuan + cermin warisan) ditulis pada jurnal asal; pembalik membawa `ref.reverses_entry_id`."""
+    sisip semua penanda (acuan + cermin warisan) ditulis pada jurnal asal; pembalik membawa `ref.reverses_entry_id`.
+
+    G7-T (GJ-01) — klaim yang tertinggal karena proses mati diambil alih sesudah `niat.BASI_MENIT`. Klaim yang masih
+    jalan → ValueError: dulu dijawab "tidak ada jurnal" sehingga dokumennya ditandai tidak perlu jurnal."""
     if is_reversal_type(je.get("source_type")):
         if strict:
             raise ValueError("Jurnal penutup / jurnal pembalik tidak dapat dibalik.")
@@ -1597,20 +1600,32 @@ async def _reverse_once_ex(je: Dict[str, Any], *, source_type: str, source_id: s
     prior = await reversal_of(je) or await db.journal_entries.find_one(
         {"source_type": source_type, "source_id": source_id, "status": {"$ne": "void"}}, {"_id": 0})
     if prior:
+        if (prior.get("ref") or {}).get("reverses_entry_id") == je["id"]:   # mati sesudah sisip, sebelum ditandai
+            await _tandai_dibalik(je["id"], prior, reason, created_by, {"reversed_by_entry_id": "pending"})
         if strict:
             raise ValueError(f"Jurnal sudah dibalik oleh {prior.get('number') or prior.get('id')}.")
         return prior, False
+    from services.niat import batas_basi
+    basi, saat = batas_basi(), now_iso()
     claim = await db.journal_entries.find_one_and_update(
-        {"id": je["id"], "status": {"$ne": "void"}, "reversed_by_entry_id": {"$exists": False},
-         "reversed": {"$ne": True}},
-        {"$set": {"reversed_by_entry_id": "pending", "updated_at": now_iso()}})
+        {"id": je["id"], "status": {"$ne": "void"}, "reversed": {"$ne": True}, "$or": [
+            {"reversed_by_entry_id": {"$exists": False}},
+            {"reversed_by_entry_id": "pending", "reversed_claim_at": {"$lt": basi}},
+            {"reversed_by_entry_id": "pending", "reversed_claim_at": None, "updated_at": {"$lt": basi}}]},
+        {"$set": {"reversed_by_entry_id": "pending", "reversed_claim_at": saat, "updated_at": saat}})
     if not claim:
         fresh = await db.journal_entries.find_one({"id": je["id"]}, {"_id": 0}) or je
         prior = await reversal_of(fresh)
+        if prior and not strict:
+            return prior, False
+        if prior:
+            raise ValueError(f"Jurnal sudah dibalik oleh {prior.get('number') or prior.get('id')}.")
+        if fresh.get("reversed_by_entry_id") == "pending":
+            raise ValueError(f"Jurnal {fresh.get('number') or fresh['id']} sedang dibalik proses lain dan pembaliknya "
+                             "belum terbit. Coba lagi beberapa menit lagi")
         if strict:
-            raise ValueError(f"Jurnal sudah dibalik oleh {prior.get('number') or prior.get('id')}." if prior
-                             else "Jurnal sedang/sudah dibalik — muat ulang.")
-        return prior, False
+            raise ValueError("Jurnal sedang/sudah dibalik — muat ulang.")
+        return None, False
     ref = {**(je.get("ref") or {}), **(extra_ref or {}),
            "reverses_entry_id": je["id"], "reverses_entry_number": je.get("number", "")}
     try:
@@ -1632,14 +1647,21 @@ async def _reverse_once_ex(je: Dict[str, Any], *, source_type: str, source_id: s
             description=description, date=date or now_iso(), source_type=source_type, source_id=source_id,
             entity_id=je.get("entity_id", ""), created_by=created_by, source_label=source_label, ref=ref)
     except Exception:
-        await db.journal_entries.update_one({"id": je["id"], "reversed_by_entry_id": "pending"},
-                                            {"$unset": {"reversed_by_entry_id": ""}})
+        await db.journal_entries.update_one({"id": je["id"], "reversed_by_entry_id": "pending", "reversed_claim_at": saat},
+                                            {"$unset": {"reversed_by_entry_id": "", "reversed_claim_at": ""}})
         raise
-    await db.journal_entries.update_one({"id": je["id"]}, {"$set": {
+    await _tandai_dibalik(je["id"], rev, reason, created_by)
+    return rev, True
+
+
+async def _tandai_dibalik(entry_id: str, rev: Dict[str, Any], reason: str, created_by: str,
+                          syarat: Optional[Dict[str, Any]] = None) -> None:
+    """Penanda "sudah dibalik" di jurnal asal. `syarat` dipakai saat merapikan klaim yang tertinggal (G7-T)."""
+    await db.journal_entries.update_one({"id": entry_id, **(syarat or {})}, {"$set": {
         "reversed_by_entry_id": rev["id"], "reversed_by_entry_number": rev.get("number", ""),
         "reversed": True, "reversed_at": now_iso(), "reversal_id": rev["id"],
-        "reversal_reason": reason, "reversed_by": created_by, "updated_at": now_iso()}})
-    return rev, True
+        "reversal_reason": reason, "reversed_by": created_by, "updated_at": now_iso()},
+        "$unset": {"reversed_claim_at": ""}})
 
 
 async def _reverse_once(je: Dict[str, Any], **kw: Any) -> Optional[Dict[str, Any]]:

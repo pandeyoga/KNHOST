@@ -22,7 +22,8 @@ import { canCurrent } from "../../config/roles";
 import SubledgerCheckPanel from "./SubledgerCheckPanel";
 
 const PAGE_SIZE = 50;
-export const KETERANGAN = "Dokumen yang jurnalnya gagal tercatat. Perbaiki penyebabnya lalu tekan “Ulang Posting”.";
+export const KETERANGAN = "Dokumen yang jurnalnya gagal tercatat: perbaiki penyebabnya lalu tekan “Ulang Posting”. "
+  + "Dokumen yang prosesnya terhenti di tengah jalan: tekan “Lanjutkan”, langkah yang sudah tercatat tidak diulang.";
 export const TEKS_KOSONG = "Tidak ada dokumen dengan jurnal gagal. Semua posting tercatat.";
 export const TEKS_GALAT = "Daftar posting gagal tidak bisa dimuat.";
 const ALASAN_TANPA_IZIN = "Ulang posting butuh akses kelola Akuntansi.";
@@ -64,7 +65,13 @@ export default function PostingFailuresView() {
 
   const retry = async (it) => {
     // G1-16 — Ulang Posting menerbitkan jurnal nyata → konfirmasi yang menyebut dokumen & nilai.
-    if (!(await askConfirm({
+    // G7-T — proses yang terhenti dilanjutkan dari langkah terakhirnya (server menolak bila ternyata masih berjalan).
+    if (!(await askConfirm(it.terhenti ? {
+      title: `Lanjutkan ${it.number}?`,
+      message: `${it.kind_label || "Proses"} senilai ${formatCurrency(Number(it.amount) || 0)} terhenti sebelum selesai. `
+        + "Langkah yang belum sempat berjalan akan dituntaskan. Yang sudah tercatat tidak dicatat dua kali.",
+      confirmLabel: "Lanjutkan",
+    } : {
       title: `Ulang posting ${it.number}?`,
       message: `${it.kind_label || "Dokumen"} senilai ${formatCurrency(Number(it.amount) || 0)} akan dicoba diposting ulang ke buku besar. `
         + "Pastikan penyebab galatnya sudah diperbaiki.",
@@ -74,10 +81,10 @@ export default function PostingFailuresView() {
     try {
       const r = await axios.post(`${API}/finance/posting-failures/${it.kind}/${encodeURIComponent(it.id)}/retry`);
       const st = r.data?.gl_status;
-      setMsg(`${it.number}: ${st === "posted" ? "jurnal terbit." : st === "not_required" ? "tidak memerlukan jurnal." : "status jurnal diperbarui."}`);
+      setMsg(`${it.number}: ${it.terhenti ? "proses dilanjutkan." : st === "posted" ? "jurnal terbit." : st === "not_required" ? "tidak memerlukan jurnal." : "status jurnal diperbarui."}`);
       await load();
       window.dispatchEvent(new CustomEvent("kn-posting-failures-changed"));
-    } catch (e) { setMsg(`${it.number}: ${apiErrorText(e) || "ulang posting gagal"}`); } finally { setBusy(""); }
+    } catch (e) { setMsg(`${it.number}: ${apiErrorText(e) || (it.terhenti ? "belum bisa dilanjutkan" : "ulang posting gagal")}`); } finally { setBusy(""); }
   };
 
   const counts = data.counts || {};
@@ -127,7 +134,7 @@ export default function PostingFailuresView() {
           <div className="overflow-x-auto">
             <table className="data-table head-wrap w-full text-[12px]" data-testid="pf-table">
               <thead>
-                <tr><th>Jenis</th><th>Nomor</th><th>PT</th><th className="text-right">Nilai</th><th>Galat</th>
+                <tr><th>Jenis</th><th>Nomor</th><th>PT</th><th className="text-right">Nilai</th><th>Keterangan</th>
                   <th className="col-sticky-end text-right">Aksi</th></tr>
               </thead>
               <tbody>
@@ -145,12 +152,12 @@ export default function PostingFailuresView() {
                     </td>
                     <td>{it.entity_id ? <EntityBadge entityId={it.entity_id} /> : "—"}</td>
                     <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(Number(it.amount) || 0)}</td>
-                    <td className="max-w-[320px] break-words text-kn-danger-text" title={it.error}>{it.error || "—"}</td>
+                    <td className={`max-w-[320px] break-words ${it.terhenti ? "text-kn-text-2" : "text-kn-danger-text"}`} title={it.error}>{it.error || "—"}</td>
                     <td className="col-sticky-end text-right">
                       <button type="button" data-testid={`pf-retry-${it.id}`} disabled={busy === it.id || !canRetry}
                         onClick={() => retry(it)} title={canRetry ? "" : ALASAN_TANPA_IZIN}
                         className="secondary-button btn-sm whitespace-nowrap">
-                        {busy === it.id ? "Memproses…" : "Ulang Posting"}</button>
+                        {busy === it.id ? "Memproses…" : it.terhenti ? "Lanjutkan" : "Ulang Posting"}</button>
                     </td>
                   </tr>
                 ))}

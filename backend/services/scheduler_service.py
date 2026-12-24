@@ -18,7 +18,7 @@ import asyncio
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
@@ -328,7 +328,10 @@ JOBS: List[Dict[str, Any]] = [
                     "induk yang dikunci dan memberi tahu admin bila umur kunci melewati "
                     "ambang di Pusat Pengaturan (saga.stuck_lock_minutes, bawaan 10 menit) — "
                     "menyebut dokumen, aksi, siapa, sejak kapan, dan alasan gagal bila ada. "
-                    "Job ini TIDAK melepas kunci. Idempotent: satu notifikasi per hari per kunci.",
+                    "Job ini TIDAK melepas kunci. Idempotent: satu notifikasi per hari per kunci. "
+                    "Proses yang mati di tengah dan menyimpan niatnya (kirim, terima, kwitansi, "
+                    "gaji, batal kas, dan sejenisnya) diteruskan lebih dulu sampai tuntas; yang "
+                    "tidak bisa diteruskan tampil di Posting Gagal atau Kunci Saga.",
      "kind": "interval", "interval_minutes": 10, "fn": sagawatch.job_saga_lock_watch,
      "link": "settings-config"},
     # ── KODE perbaikan M-3 (22 Des) — pindah varian grade yang terhenti di tengah ──────────────────────────────
@@ -749,6 +752,10 @@ async def _boot_scheduler() -> Dict[str, Any]:
     from apscheduler.triggers.interval import IntervalTrigger
     _scheduler = AsyncIOScheduler(timezone=TZ)
     active = await _apply_jobs()
+    # G7-T — server baru menyala: teruskan proses yang mati bersama server lama, tanpa menunggu jadwal berikutnya.
+    if (await effective_config()).get("saga_lock_watch", {}).get("enabled", True):
+        _scheduler.add_job(run_job, trigger="date", run_date=datetime.now(TZ) + timedelta(seconds=60), id="__saat_menyala__",
+                           args=["saga_lock_watch"], kwargs={"trigger": "startup"}, replace_existing=True)
     _scheduler.add_job(_heartbeat, trigger=IntervalTrigger(seconds=HEARTBEAT_SECONDS),
                        id="__heartbeat__", replace_existing=True, max_instances=1)
     _scheduler.start()
