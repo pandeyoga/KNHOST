@@ -29,6 +29,7 @@ TABEL TRANSISI `return_intake.state` (daftar-izin; tulisan CAS pada state asal):
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -103,15 +104,37 @@ async def _stage_for(warehouse_id: str) -> str:
     return await _iqc.initial_journey_stage(warehouse_id)
 
 
+def id_tetap(awalan: str, *bagian: Any) -> str:
+    """Id yang sama setiap kali langkah yang sama diulang (sesudah server mati di tengah): barisnya tidak kembar."""
+    return f"{awalan}_" + hashlib.sha256("|".join(str(b) for b in bagian).encode()).hexdigest()[:24]
+
+
+async def catat_mutasi(baris: Dict[str, Any], kunci: Tuple[Any, ...]) -> str:
+    """Satu baris buku mutasi per `kunci` (retur, penyelesaian, roll, jenis gerak). → id barisnya."""
+    mid = id_tetap("mov", *kunci)
+    await db.inventory_movements.update_one({"id": mid}, {"$setOnInsert": baris}, upsert=True)
+    return mid
+
+
+async def saldo_ulang(return_id: str) -> None:
+    """Saldo semua segmen yang pernah digerakkan retur ini dihitung ulang: proses yang diteruskan bisa jadi mati sesudah
+    rollnya berubah, sebelum saldonya dihitung."""
+    segs = set()
+    async for m in db.inventory_movements.find({"ref_type": "sales_return", "ref_id": return_id},
+                                               {"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1}):
+        segs.add((m.get("product_id"), m.get("warehouse_id"), m.get("owner_entity_id") or ""))
+    await _rebuild(segs)
+
+
 async def _movement(roll: Dict[str, Any], ret: Dict[str, Any], mtype: str, direction: str, qty: float,
-                    warehouse_id: str, notes: str, doc_no: str = "") -> None:
-    await db.inventory_movements.insert_one({
-        "id": new_id("mov"), "product_id": roll.get("product_id"), "warehouse_id": warehouse_id,
+                    warehouse_id: str, notes: str, doc_no: str = "", kunci: Tuple[Any, ...] = ()) -> str:
+    return await catat_mutasi({
+        "product_id": roll.get("product_id"), "warehouse_id": warehouse_id,
         "owner_entity_id": roll.get("owner_entity_id") or ret.get("entity_id", ""), "type": mtype,
         "movement_type": mtype, "direction": direction, "quantity": round(abs(float(qty or 0)), 2),
         "unit": roll.get("unit") or "", "roll_id": roll["id"], "qty_rolls": 1, "lot": roll.get("lot", ""),
         "ref_type": "sales_return", "ref_id": ret["id"], "source_document": doc_no or ret.get("number", ret["id"]),
-        "notes": notes, "timestamp": now_iso()})
+        "notes": notes, "timestamp": now_iso()}, kunci or (new_id("mov"),))
 
 
 async def _rebuild(segs: Iterable[Tuple[str, str, str]]) -> None:
@@ -250,6 +273,10 @@ async def reverse(ret: Dict[str, Any], source_roll_ids: Optional[List[str]], act
     async for r in db.inventory_rolls.find(q, {"_id": 0}):
         _assert("reverse", state_of(r))
         info = r.get(KEY) or {}
+        # Mutasi dulu (id tetap), baru rollnya: server yang mati di antaranya mengulang dari sini tanpa baris kembar.
+        mid = await _movement(r, ret, "return_reversal_out", "out", float(r.get("length_remaining") or 0),
+                              r.get("warehouse_id", ""), f"Karantina retur {ret.get('number', '')} dibalik: {why}",
+                              kunci=(ret["id"], r["id"], info.get("received_at"), "karantina_dibalik"))
         if info.get("mode") == "whole":
             snap = dict(r.get("return_restore") or {})
             hist = list(r.get("acquired_history") or [])
@@ -266,10 +293,10 @@ async def reverse(ret: Dict[str, Any], source_roll_ids: Optional[List[str]], act
         else:
             n = (await db.inventory_rolls.delete_one({"id": r["id"], "status": "quarantine",
                                                     f"{KEY}.state": "received"})).deleted_count
-        if not n:
+        if not n:   # rollnya berubah bersamaan; dibalik orang lain → baris mutasinya memang miliknya
+            if state_of(await db.inventory_rolls.find_one({"id": r["id"]}, {"_id": 0, KEY: 1})) in ("received", "valued"):
+                await db.inventory_movements.delete_one({"id": mid})
             continue
-        await _movement(r, ret, "return_reversal_out", "out", float(r.get("length_remaining") or 0),
-                        r.get("warehouse_id", ""), f"Karantina retur {ret.get('number', '')} dibalik: {why}")
         segs.add((r.get("product_id"), r.get("warehouse_id"), r.get("owner_entity_id", "")))
         out.append({"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "source_roll_id": info.get("source_roll_id"),
                     "mode": info.get("mode")})

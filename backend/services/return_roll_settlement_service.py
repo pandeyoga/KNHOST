@@ -21,7 +21,7 @@ from services import pintu_status
 from services import gl_service
 from services import return_qc2_flow as qflow   # RQC-T4 — cabang retur pemeriksaan dua tahap (`flow="qc2"`)
 from services import return_state as st
-from services.kunci_uang_retur import uang_retur_terkunci
+from services.kunci_uang_retur import klaim_uang, terputus, uang_retur_terkunci
 
 OUTCOMES: Dict[str, Dict[str, Any]] = {
     "refund": {"label": "Pengembalian Dana", "group": "refund", "family": "refund", "stock": True},
@@ -34,6 +34,9 @@ OUTCOMES: Dict[str, Dict[str, Any]] = {
 FAMILY_STATE = {"refund": st.REFUND_SETTLED, "credit": st.CREDIT_SETTLED, "nego": st.NEGO_SETTLED}
 FAMILY_OUTCOME = {"refund": st.OUTCOME_REFUND, "credit": st.OUTCOME_STORE_CREDIT, "nego": st.OUTCOME_NEGO}
 # Urutan pemotongan sisa tagihan SO asal (LN-091): saldo tukar barang dipertahankan paling akhir.
+#: G6-C — aksi klaim dokumen retur (nama yang tampil di Kunci Saga); "Lengkapi" meneruskan tinggalan keduanya
+SELESAIKAN, LENGKAPI, BALIK = "sales_return_roll_settle", "sales_return_roll_settle_complete", "sales_return_roll_reverse"
+LENGKAPI_DARI = (SELESAIKAN, LENGKAPI)
 BILL_ORDER = ("nego", "refund", "store_credit", "exchange")
 OPEN_STATUSES = ("inspected", "approved")
 
@@ -351,20 +354,22 @@ async def execute(return_id: str, decisions: List[Dict[str, Any]], actor: Dict[s
             ret.get("entity_id", ""), refund_account_id,
             _cl.cash_type_for(plan["refund_account_code"])))["account_id"]
     seq = int(ret.get("settlement_seq") or 0) + 1
-    await saga.claim("sales_returns", return_id, "sales_return_roll_settle",
-                     precondition={"status": ret["status"], "settlement_seq": ret.get("settlement_seq")},
-                     actor=actor.get("name", ""))
     event = {"id": new_id("rst"), "seq": seq, "status": "posting", "at": now_iso(), "by": actor.get("name", ""),
              "by_role": actor.get("role", ""), "decision_note": (decision_note or "").strip(), "notes": notes or "",
              "attachment_ids": list(attachment_ids or []), "payout": payout, "plan": plan, "restocked": [],
              # G6-C — pilihan orangnya tetap diingat walau rencana ini belum mengeluarkan tunai (`_nilai_ulang`)
              "refund_pilihan": {"account_id": refund_account_id or "", "code": refund_account_code or ""}}
+    # Niatnya = penyelesaian ini; rencananya tersimpan di `settlements`. Klaim tinggalan proses mati boleh diganti di sini:
+    # tidak ada baris `posting` (diperiksa di atas), jadi uangnya belum disentuh atau sudah tuntas.
+    await klaim_uang(return_id, SELESAIKAN, niat={"settlement_id": event["id"]}, actor=actor.get("name", ""),
+                     penerus_dari=LENGKAPI_DARI,
+                     precondition={"status": ret["status"], "settlement_seq": ret.get("settlement_seq")})
     await db.sales_returns.update_one({"id": return_id}, {"$push": {"settlements": event},
                                                          "$set": {"settlement_seq": seq, "updated_at": now_iso()}})
     try:
         return await _apply(return_id, event["id"], actor)
     except Exception as exc:   # noqa: BLE001 — kunci dibiarkan (terlihat di Kunci Saga), penyelesaian bisa dilengkapi
-        await saga.mark_failed("sales_returns", return_id, str(exc))
+        await saga.mark_failed("sales_returns", return_id, str(getattr(exc, "detail", "") or exc))
         raise
 
 
@@ -378,6 +383,8 @@ async def complete(return_id: str, settlement_id: str, actor: Dict[str, Any], *,
     ev = next((e for e in (ret or {}).get("settlements") or [] if e["id"] == settlement_id), None)
     if not ev:
         raise RollSettlementError("Penyelesaian tidak ditemukan")
+    if ev.get("status") == "done" and terputus(ret, LENGKAPI_DARI):   # mati di pekerjaan akhirnya
+        await _penutup(return_id, settlement_id, actor)
     if ev.get("status") == "done" and qflow.is_qc2(ret) and ev.get("credit_note_id"):
         # RQC-T4 — retur qc2: "Lengkapi" juga menuntaskan jurnal nota kredit yang gagal (02 §1 ULANG; idempoten)
         from services import credit_note_service as _cns
@@ -386,14 +393,53 @@ async def complete(return_id: str, settlement_id: str, actor: Dict[str, Any], *,
     if ev.get("status") == "done":
         return ret
     from services import atomic_claim as saga
-    await saga.release("sales_returns", return_id)
-    await saga.claim("sales_returns", return_id, "sales_return_roll_settle_complete", actor=actor.get("name", ""))
+    await klaim_uang(return_id, LENGKAPI, niat={"settlement_id": settlement_id}, actor=actor.get("name", ""),
+                     penerus_dari=LENGKAPI_DARI)
     try:
         await _nilai_ulang(return_id, settlement_id, actor, refund_account_id=refund_account_id)
-        return await _apply(return_id, settlement_id, actor)
+        return await _apply(return_id, settlement_id, actor, diteruskan=True)
     except Exception as exc:   # noqa: BLE001 — sama dengan `execute`: tetap terlihat di Kunci Saga dan bisa dilengkapi lagi
         await saga.mark_failed("sales_returns", return_id, str(getattr(exc, "detail", "") or exc))
         raise
+
+
+async def lanjutkan(doc: Dict[str, Any], aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut `niat.PELANJUT_KUNCI`: penyelesaian yang servernya mati di tengah dituntaskan sama dengan "Lengkapi"
+    (rencananya dinilai ulang). Bila rekening tunainya harus dipilih orang, penyelesaiannya menunggu tombol Lengkapi."""
+    return await _lanjutkan(doc["id"], aktor)
+
+
+@uang_retur_terkunci
+async def _lanjutkan(return_id: str, aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import atomic_claim as saga
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0}) or {}
+    kunci = ret.get(saga.LOCK) or {}
+    if not terputus(ret, LENGKAPI_DARI):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=409, detail="Proses ini masih berjalan atau sudah tuntas. Muat ulang sebentar lagi.")
+    sid = (kunci.get("niat") or {}).get("settlement_id") or ""
+    if any(e["id"] == sid for e in ret.get("settlements") or []):
+        return await complete(return_id, sid, aktor)
+    await saga.release("sales_returns", return_id, kunci.get("token") or "")   # mati sebelum ada yang ditulis
+    return await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
+
+
+async def _penutup(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> None:
+    """Pekerjaan sesudah uangnya tuntas: SPK QC yang tidak perlu ditutup, tahap barang dihitung ulang, lalu kuncinya
+    dilepas (terakhir, supaya yang mati di sini masih diteruskan). Aman diulang."""
+    from services import atomic_claim as saga
+    ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0}) or {}
+    ev = next((e for e in ret.get("settlements") or [] if e["id"] == settlement_id), {})
+    try:
+        if ev.get("tanpa_qc"):
+            from services import inspection_service as ins
+            await ins.close_unneeded_return_spk(return_id, actor, "Diselesaikan tanpa QC fisik (diskon dari foto/video / klaim ditolak)")
+        if qflow.is_qc2(ret):   # RQC-T4 — keputusan "Diskon" mengubah roll yang ditunggu (penulis tunggal, INV-RQC-01)
+            await qflow.refresh_goods_stage(return_id)
+    finally:
+        kunci = ret.get(saga.LOCK) or {}
+        if kunci.get("action") in LENGKAPI_DARI:
+            await saga.release("sales_returns", return_id, kunci["token"])
 
 
 async def _nota_penyelesaian(return_id: str, settlement_id: str) -> Optional[Dict[str, Any]]:
@@ -585,8 +631,7 @@ async def issue_settlement_note(ret: Dict[str, Any], settlement_id: str, plan: D
     return await cns.settle(cn["id"], actor)
 
 
-async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    from services import atomic_claim as saga
+async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any], *, diteruskan: bool = False) -> Dict[str, Any]:
     from services import return_service as rs
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     ev = next(e for e in ret.get("settlements") or [] if e["id"] == settlement_id)
@@ -610,7 +655,8 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
                 "quantity_returned": r["actual_qty"], "condition": r["condition"],
                 "inspection": {**insp, "grade": ((insp.get("roll_results") or {}).get(r["roll_id"]) or {}).get("grade") or insp.get("grade"),
                                "roll_actuals": {r["roll_id"]: r["actual_qty"]}}}
-        await rs._restock_returned_items(ret, [item], now, owner_entity_id=ret.get("entity_id", ""))
+        await rs._restock_returned_items(ret, [item], now, owner_entity_id=ret.get("entity_id", ""),
+                                         penyelesaian=settlement_id)
         await db.sales_returns.update_one({"id": return_id, "settlements.id": settlement_id},
                                           {"$addToSet": {"settlements.$.restocked": r["roll_id"]},
                                            "$unset": {"quarantine_released": ""}})
@@ -685,6 +731,8 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
                                      and not x.get("used_by") else x for x in comp["lines"]]
     _push: Dict[str, Any] = {}
     if final:
+        if ret.get("status") == "approved" and not qflow.is_qc2(ret):   # RQC-T4 — SPK qc2 dipakai Rancamalang
+            upd["settlements.$[ev].tanpa_qc"] = True
         from services import sales_return_transition as _srt
         _push = {"status_history": _srt.history_entry(final, actor.get("name", ""), "", "roll_settle")}
         upd.update({"status": final, "outcome": outcome, "settled_by": actor.get("name", ""), "settled_at": now,
@@ -693,13 +741,12 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
         if final == st.REJECTED:
             upd.update({"rejected_by": actor.get("name", ""), "rejected_at": now,
                         "reject_reason": "Semua roll ditolak saat penyelesaian"})
-    await pintu_status.tulis("sales_returns", {"id": return_id}, {**saga.finish_set(upd), **({"$push": _push} if _push else {})},
-                                              array_filters=[{"ev.id": settlement_id}])
-    if final and ret.get("status") == "approved" and not qflow.is_qc2(ret):   # RQC-T4 — SPK qc2 dipakai Rancamalang
-        from services import inspection_service as ins
-        await ins.close_unneeded_return_spk(return_id, actor, "Diselesaikan tanpa QC fisik (diskon dari foto/video / klaim ditolak)")
-    if qflow.is_qc2(ret):   # RQC-T4 — keputusan "Diskon" mengubah roll yang ditunggu (penulis tunggal, INV-RQC-01)
-        await qflow.refresh_goods_stage(return_id)
+    if diteruskan:
+        await _intake.saldo_ulang(return_id)
+    # Kuncinya belum dilepas di sini: `_penutup` yang melepasnya sesudah pekerjaan ikutannya selesai.
+    await pintu_status.tulis("sales_returns", {"id": return_id}, {"$set": upd, **({"$push": _push} if _push else {})},
+                             array_filters=[{"ev.id": settlement_id}])
+    await _penutup(return_id, settlement_id, actor)
     return await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
 
 
@@ -715,6 +762,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
     if qc2:
         from services import return_qc2_transit as _rq2t
         await _rq2t.assert_reversible(ret)
+    if any(e.get("status") == "posting" for e in ret.get("settlements") or []):
+        raise RollSettlementError("Ada penyelesaian yang belum tuntas — tekan 'Lengkapi' dulu.")
     if ret.get("quarantine_released"):
         raise RollSettlementError("Roll retur sudah dilepas dari karantina — koreksi otomatis tidak aman.")
     rolls = await db.inventory_rolls.find({"return_id": rid, "origin_type": "return"}, {"_id": 0}).to_list(500)
@@ -732,7 +781,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
             bal = await _sc.balance(info["customer_id"], info.get("entity_id", ""))
             if bal + 0.01 < float(info.get("amount") or 0):
                 raise RollSettlementError("Saldo dari retur ini sudah dipakai (mis. pesanan pengganti). Batalkan pemakaiannya dulu.")
-    await saga.claim("sales_returns", rid, "sales_return_roll_reverse", precondition={"reversed": {"$ne": True}}, actor=actor)
+    kunci = (await klaim_uang(rid, BALIK, niat={"reason": reason, "settlement_ids": [e["id"] for e in events]}, actor=actor,
+                              penerus_dari=(BALIK, *LENGKAPI_DARI), precondition={"reversed": {"$ne": True}}))[saga.LOCK]
     now = now_iso()
     rev_jes: List[Dict[str, Any]] = []
     for e in events:
@@ -756,7 +806,7 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
             from services import return_qc2_ongkir as _ong   # RQC-T6 — potongan ongkir penyelesaian ini → terbuka
             await _ong.undo_deductions(rid, [e["id"] for e in events])
         except Exception:
-            await saga.release("sales_returns", rid)
+            await saga.release("sales_returns", rid, kunci["token"])
             raise
     combos = set()
     fully = ret.get("status") in st.SETTLED_STATES
@@ -770,21 +820,23 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
             continue
         if _intake.state_of(r) == "received":
             continue   # belum pernah dinilai — tetap karantina retur (retur tetap terbuka / dibalik saat ditolak)
-        if r.get("returned_identity"):
-            await _rid.restore_identity_roll(r, now)
-        else:
-            await db.inventory_rolls.delete_one({"id": r["id"]})
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r.get("product_id"), "warehouse_id": r.get("warehouse_id"),
+        await _intake.catat_mutasi({   # mutasi dulu, baru rollnya: roll yang sudah hilang tidak bisa dicatat belakangan
+            "product_id": r.get("product_id"), "warehouse_id": r.get("warehouse_id"),
             "owner_entity_id": r.get("owner_entity_id"), "type": "return_reversal_out", "movement_type": "return_reversal_out",
             "direction": "out", "quantity": round(float(r.get("length_remaining", r.get("length", 0)) or 0), 2),
             "unit": r.get("unit") or "", "roll_id": r["id"], "qty_rolls": 1, "ref_type": "sales_return", "ref_id": rid,
             "notes": f"Koreksi penyelesaian retur {ret.get('number', rid)} — roll {r.get('roll_no') or r['id']} dibatalkan",
-            "source_document": rid, "timestamp": now})
+            "source_document": rid, "timestamp": now}, (rid, events[-1]["id"], r["id"], "return_reversal_out"))
+        if r.get("returned_identity"):
+            await _rid.restore_identity_roll(r, now)
+        else:
+            await db.inventory_rolls.delete_one({"id": r["id"]})
         if r.get("product_id") and r.get("warehouse_id"):
             combos.add((r["product_id"], r["warehouse_id"], r.get("owner_entity_id", "")))
     for (pid, wid, eid) in combos:
         await rebuild_balance(pid, wid, eid)
+    if kunci.get("sejak"):   # meneruskan pembalikan yang servernya mati di tengah
+        await _intake.saldo_ulang(rid)
     comp = ret.get("compensation") or {}
     upd: Dict[str, Any] = {"roll_outcomes": {}, "exchange_pending": False, "exchange_credit_open": 0.0,
                            "credit_note_ids": [], "credit_note_number": "", "credit_note_amount": 0.0, "credit_note_id": "",
@@ -793,12 +845,12 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
                            "settlements": [], "reversal_je_ids": [j.get("id") for j in rev_jes], "updated_at": now}
     if comp.get("lines"):
         upd["compensation.lines"] = [{k: v for k, v in x.items() if k != "used_by"} for x in comp["lines"]]
-    _fin = saga.finish_set(upd)
+    _fin: Dict[str, Any] = {"$set": upd}
     if fully and qc2:   # RQC-T5 — P14: uang dibatalkan, retur tetap disetujui (Finance mengulang), `TRANSITIONS_QC2`
         from services import sales_return_transition as _srt
         st.assert_transition(ret["status"], st.APPROVED, st.FLOW_QC2)
         upd.update({"status": st.APPROVED, "outcome": ""})
-        _fin["$unset"].update({"settlement": "", "settled_by": "", "settled_at": ""})
+        _fin["$unset"] = {"settlement": "", "settled_by": "", "settled_at": ""}
         _fin["$push"] = {"status_history": _srt.history_entry(st.APPROVED, actor, reason, "roll_reverse")}
     elif fully:
         st.assert_transition(ret["status"], st.CANCELLED)
@@ -806,12 +858,21 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
         from services import sales_return_transition as _srt
         _fin["$push"] = {"status_history": _srt.history_entry(st.CANCELLED, actor, reason, "roll_reverse")}
     await pintu_status.tulis("sales_returns", {"id": rid}, _fin)
-    if qc2:   # RQC-T5 — keputusan "Diskon" terhapus → roll yang ditunggu berubah (penulis tunggal, INV-RQC-01)
-        await qflow.refresh_goods_stage(rid)
+    await penutup_balik(rid, kunci["token"])
     out = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
     out["_reversal_summary"] = {"reversal_jes": len(rev_jes), "rolls_removed": len(rolls), "outcome": ret.get("outcome", ""),
                                 "settlements": len(events)}
     return out
+
+
+async def penutup_balik(return_id: str, token: str) -> None:
+    """Sesudah uangnya dibalik: tahap barang dihitung ulang, lalu kuncinya dilepas (terakhir). Aman diulang."""
+    from services import atomic_claim as saga
+    try:   # RQC-T5 — keputusan "Diskon" terhapus → roll yang ditunggu berubah (penulis tunggal, INV-RQC-01)
+        if qflow.is_qc2(await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "flow": 1}) or {}):
+            await qflow.refresh_goods_stage(return_id)
+    finally:
+        await saga.release("sales_returns", return_id, token)
 
 
 async def back_shipment(ret: Dict[str, Any], roll_ids: List[str], actor: Dict[str, Any]) -> Dict[str, Any]:

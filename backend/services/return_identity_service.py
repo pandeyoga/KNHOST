@@ -78,6 +78,20 @@ async def _insert_return_child(child: Dict[str, Any], parent_no: str) -> Dict[st
     return doc
 
 
+async def _sudah_masuk(return_id: str, roll_id: str) -> Optional[Tuple[Dict[str, Any], float, Optional[float]]]:
+    """Roll klaim ini sudah masuk (dan bernilai) untuk retur yang sama → bentuk yang sama dengan hasil `restock_identity`."""
+    r = await db.inventory_rolls.find_one({
+        "return_id": return_id, "origin_type": "return", "status": "quarantine",
+        "return_intake.state": {"$ne": "received"},
+        "$or": [{"return_intake.source_roll_id": roll_id}, {"id": roll_id, "returned_identity": True},
+                {"parent_roll_id": roll_id}]}, {"_id": 0})
+    if not r:
+        return None
+    info = r.get("return_intake") or {}
+    pindai = float(info.get("qty") or 0) if info.get("state") == "valued" else None
+    return r, float(r.get("length_remaining") or 0), pindai
+
+
 async def restock_identity(ret: Dict[str, Any], item: Dict[str, Any], template: Dict[str, Any],
                            qty: float, now: str, only_intake: str = "") -> List[Tuple[Dict[str, Any], float, Optional[float]]]:
     """Masukkan roll terkirim yang kembali ke karantina TANPA membuat identitas baru.
@@ -100,6 +114,10 @@ async def restock_identity(ret: Dict[str, Any], item: Dict[str, Any], template: 
             continue
         orig = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
         if not orig:
+            continue
+        sudah = None if only_intake else await _sudah_masuk(ret["id"], rid)
+        if sudah:   # G6-C — percobaan sebelumnya mati sesudah rollnya masuk: roll itu yang dipakai, bukan roll kedua
+            out.append(sudah)
             continue
         ship_no = await _shipment_no(ret.get("order_id", ""), rid)
         # 23 Okt — grade & cacat PER ROLL dari SPK QC retur (dulu satu grade baris untuk semua roll).
