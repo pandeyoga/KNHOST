@@ -59,7 +59,7 @@ export function FulfillmentInfo({ line, loading, reqStatus, onRequestTransfer })
       </div>
       {bo > 0 && (
         <p className="mt-1 text-[10px] font-semibold text-[#A8221A] tabular-nums">
-          Backorder (menunggu barang masuk) {formatQty(bo)} {line.unit}
+          Belum ada pasokannya (perlu dibeli) {formatQty(bo)} {line.unit}
         </p>
       )}
       <p className="mt-1 text-[10px] leading-snug text-[#8E8E93]">{line.explanation}</p>

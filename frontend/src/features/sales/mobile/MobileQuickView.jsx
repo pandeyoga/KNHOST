@@ -13,6 +13,7 @@ import { blocksOrder, lifecycleLabel, notOrderableReason } from "../../../utils/
 import { sampleLimit, clampSampleQty, canSample } from "../../../utils/sampleOrder";
 import SampleKindChooser from "../../../components/SampleKindChooser";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "../../../components/StokSales";
+import { bagiPasokan } from "../../../utils/pasokan";
 import SalesStockSummary from "../../../components/SalesStockSummary";
 
 /** EPIC-VAR — bottom-sheet detail produk + pemilih varian (versi MOBILE).
@@ -66,7 +67,9 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const isSample = kind === "sample";
   const dariDatang = !blocked && !isSample && bisaPesanDatang(stok, (Number(qty) || 0) * factor);   // G5-B — lihat ProductQuickView
   const adaDiPt = avail > 0 && (!stok.sales || stok.sales.tersedia.qty > 0);
-  const pesanDatang = () => { onAdd(selected, qty, unit); onClose(); };
+  const qtyDasar = Math.round((Number(qty) || 0) * factor * 100) / 100;
+  const pesanDatang = (jumlah) => { onAdd(selected, ...(jumlah < qtyDasar ? [jumlah, baseUnit] : [qty, unit])); onClose(); };
+  const adaSisa = dariDatang && bagiPasokan(stok.sales, qtyDasar).kurang > 0;
   const chooseKind = (k) => { setKind(k); setMode("qty"); if (k === "sample" && selected) { setQty(sampleLimit(selected, sampleKind).max_qty); setUnit(selected.base_unit || "meter"); } else setQty(1); };
 
   return (
@@ -86,7 +89,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
           <div className="mt-2 flex items-end justify-between">
             <p data-testid="mobile-quickview-price" className="text-[20px] font-bold tabular-nums">{selected ? formatCurrency(unitPrice) : "—"}{selected && <span className="text-[11px] font-medium text-[#8E8E93]">/{unit}</span>}</p>
           </div>
-          {selected && <StokSales key={selected.id} stok={stok} className="mt-2" testId="mobile-quickview-stok" onPesanDatang={dariDatang ? pesanDatang : undefined} />}
+          {selected && <StokSales key={selected.id} stok={stok} className="mt-2" testId="mobile-quickview-stok" qty={isSample || blocked ? 0 : qtyDasar} onPesanDatang={dariDatang ? pesanDatang : undefined} />}
           {selected && <div className="mt-2 empty:hidden"><SalesStockSummary productId={selected.id} entityId={entityId} hanyaBs /></div>}
           {isSpecial && <p className="mt-1 inline-block rounded-full bg-[#F3E9FA] px-2 py-0.5 text-[10.5px] font-bold text-[#6B219A]">Harga khusus · normal {formatCurrency(special.normal_price)}</p>}
           {selected?.base_fabric_name && <p data-testid="mobile-quickview-base-fabric" className="mt-1 text-[11px] m-muted">Kain dasar: <b className="text-[#1C1C1E]">{selected.base_fabric_name}</b></p>}
@@ -200,7 +203,8 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
                 else { onAdd(selected, qty, unit); onClose(); }
               }}>
               <ShoppingBag size={16} /> {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual"
-                : avail > 0 ? `Tambah ${qty} ${unit}, ${formatCurrency(lineTotal)}` : dariDatang ? "Pesan dari yang akan datang" : "Stok Habis"}
+                : avail > 0 ? `Tambah ${qty} ${unit}, ${formatCurrency(lineTotal)}` : !dariDatang ? "Stok Habis"
+                  : adaSisa ? `Pesan ${formatQty(qty)} ${unit}, sisanya Pending` : "Pesan dari yang akan datang"}
             </button>
             )}
           </div>

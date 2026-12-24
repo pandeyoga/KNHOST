@@ -621,6 +621,10 @@ async def _pending_demand_lines(product_id: str, owner_entity_id: str) -> List[D
     return out
 
 
+def _doc_masuk(i: Dict[str, Any]) -> str:
+    return i.get("po_id") or i.get("interco_id") or i.get("doc_id") or ""
+
+
 def _match_supply(need: float, incoming: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Cocokkan demand `need` ke incoming (urut ETA) → coverage + promise_date (ETA
     saat kumulatif incoming menutupi need)."""
@@ -714,6 +718,10 @@ async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     }).sort("created_at", 1).to_list(2000)
     products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
     entities = {e["id"]: e for e in await db.business_entities.find({}, {"_id": 0}).to_list(100)}
+    # G5-B — kedatangan yang sudah diikat saat pesanan disimpan tetap milik pesanan itu; hanya sisanya yang dibagi FIFO.
+    from services.pasokan_bebas import dijanjikan
+    diikat = await dijanjikan(sorted({bo.get("product_id") for so in sos for bo in so.get("backorders") or []
+                                               if bo.get("product_id")}))
     # cache incoming per (product, entity) agar tak query berulang
     incoming_cache: Dict[str, List[Dict[str, Any]]] = {}
     # G3 D4-PLAN-05 — pasokan masuk = PERKIRAAN (tidak dicadangkan). Dibagi FIFO: SO tertua
@@ -731,7 +739,24 @@ async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
             if ck not in incoming_cache:
                 incoming_cache[ck] = await _incoming_supply(pid, ent)
                 remaining[ck] = [dict(i) for i in incoming_cache[ck]]
-            left = [i for i in remaining[ck] if i["qty"] > 0.01]
+            punya = diikat.get((pid, ent)) or {}
+            milik = {k["doc_id"]: k for k in punya.pop(so["id"], [])}
+            lain: Dict[str, float] = {}
+            for k in (k for ks in punya.values() for k in ks):
+                lain[k["doc_id"]] = lain.get(k["doc_id"], 0.0) + k["qty"]
+            ada = {_doc_masuk(i) for i in remaining[ck]}
+            tambahan = [{"qty": k["qty"], "eta": k["eta"], "source": k["source"], "doc_id": d}   # makloon, pindahan
+                        for d, k in milik.items() if d not in ada]
+            incoming_cache[ck] += [dict(i) for i in tambahan]
+            remaining[ck] += tambahan
+            left = []
+            for i in remaining[ck]:
+                d = _doc_masuk(i)
+                pakai = min(i["qty"], lain.get(d, 0.0))
+                lain[d] = lain.get(d, 0.0) - pakai
+                if i["qty"] - pakai > 0.01:
+                    left.append({**i, "asal": i, "qty": round(i["qty"] - pakai, 4)})
+            left.sort(key=lambda i: _doc_masuk(i) not in milik)
             match = _match_supply(qty, left)
             all_total = round(sum(i["qty"] for i in incoming_cache[ck]), 2)
             match["incoming_total_all"] = all_total
@@ -743,7 +768,7 @@ async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
             need = qty
             for i in left:
                 take = min(i["qty"], need)
-                i["qty"] = round(i["qty"] - take, 4)
+                i["asal"]["qty"] = round(i["asal"]["qty"] - take, 4)
                 need -= take
                 if need <= 0.01:
                     break
