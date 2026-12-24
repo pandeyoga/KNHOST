@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso
 from services import storage_service as storage
 
@@ -224,8 +225,9 @@ async def transition(pid: str, to: str, actor: Dict[str, Any], note: str = "", p
             sets["published_url"] = published_url.strip()
     if to == "approved":
         sets.update({"approved_by": actor.get("name", ""), "approved_at": now_iso()})
-    await db.mkt_posts.update_one({"id": pid}, {"$set": sets, "$push": {"history": {
-        "status": to, "from": frm, "at": now_iso(), "by": actor.get("name", ""), "note": note.strip()}}})
+    await pintu_status.tulis("mkt_posts", {"id": pid}, {"$set": sets, "$push": {"history": {
+        "status": to, "from": frm, "at": now_iso(), "by": actor.get("name", ""), "note": note.strip()}}},
+        hanya_dari=cur.get("status"))
     if to == "review":
         await _notify(roles=("manager", "admin"), entity_id=cur.get("entity_id", ""), notif_type="mkt_review",
                       title=f"Konten menunggu review: {cur['title']}", body=f"{', '.join(cur.get('platforms') or [])} · tayang {cur.get('publish_at') or '-'}",

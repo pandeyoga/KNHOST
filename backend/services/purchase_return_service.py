@@ -789,9 +789,9 @@ async def supplier_reject(return_id: str, actor: str, reason: str = "") -> Dict[
         raise ValueError("Aksi RMA hanya untuk retur beli ber-alur supplier.")
     prs.assert_transition(ret.get("supplier_status"), prs.REJECTED)
     now = now_iso()
-    await db.purchase_returns.update_one({"id": return_id}, {"$set": {
+    await pintu_status.tulis("purchase_returns", {"id": return_id}, {"$set": {
         "supplier_status": prs.REJECTED, "supplier_rejected_at": now, "supplier_rejected_by": actor,
-        "supplier_reject_reason": reason, "updated_at": now}})
+        "supplier_reject_reason": reason, "updated_at": now}}, hanya_dari={"supplier_status": ret.get("supplier_status")})
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 

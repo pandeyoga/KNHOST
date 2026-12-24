@@ -1,0 +1,28 @@
+{
+ "_catatan": "INV-PUTUS-01 — tulisan status keputusan tanpa syarat; jumlahnya hanya boleh turun.",
+ "total": 34,
+ "files": {
+  "routers/special_orders.py": 3,
+  "services/ar_receipt_service.py": 1,
+  "services/bank_line_booking_service.py": 2,
+  "services/bank_recon_service.py": 2,
+  "services/cash_advance_service.py": 1,
+  "services/closing_service.py": 2,
+  "services/customer_claims.py": 3,
+  "services/customer_dormancy_cases.py": 1,
+  "services/fixed_asset_service.py": 1,
+  "services/gl_service.py": 1,
+  "services/handheld_sync.py": 1,
+  "services/hr_remittance_service.py": 1,
+  "services/interco_charge_service.py": 1,
+  "services/interco_service.py": 2,
+  "services/interco_tax_service.py": 1,
+  "services/kas_void_klaim.py": 1,
+  "services/makloon_daftar_kirim.py": 3,
+  "services/payment_plan_service.py": 1,
+  "services/purchase_return_service.py": 1,
+  "services/return_roll_settlement_service.py": 1,
+  "services/store_credit_service.py": 3,
+  "services/supplier_prepayment_service.py": 1
+ }
+}

@@ -150,6 +150,10 @@ for _k, _m in JENIS.items():
 TANPA_KEJADIAN: Dict[str, str] = {
     "rfid_verify_sessions": "Sesi pindai RFID, bukan surat: hasilnya di `rfid_cycle_counts`, perjalanannya di `status_history` "
                             "sesinya. Tabel transisinya bersama sesi opname (`cycle_count_state`).",
+    # G2-C (SKM-15) — keputusannya lewat pintu supaya hanya berhasil sekali; riwayatnya tetap di dokumennya sendiri.
+    **{k: "Dokumen tanpa linimasa di Jejak Dokumen: riwayatnya di `timeline`/`history` dokumennya dan di audit." for k in (
+        "price_approvals", "landed_cost_vouchers", "rfqs", "design_gallery", "md_specs", "hr_overtime", "vendor_bills",
+        "supplier_contracts", "mkt_posts", "payment_plans", "bank_match_rules")},
 }
 
 #: Nama kejadian baku. Kejadian lain boleh dicatat; layar menampilkan teksnya apa adanya.

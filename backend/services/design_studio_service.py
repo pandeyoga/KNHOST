@@ -8,6 +8,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc
 from services.config_resolver import value_of
 # PR-T4 — "desainer" = kategori kerja (sifat peran), bukan nama peran. RV-05: diimpor sebagai modul karena berkas ini punya
@@ -685,8 +686,9 @@ async def new_version(gallery_id: str, actor: Dict[str, Any], note: str,
         if patch.get(num) is not None:
             updates[num] = caster(patch[num])
     ev = event(actor, "new_version", note, from_status=cur.get("status"), to_status="draft", version=nextv)
-    await db.design_gallery.update_one({"id": gallery_id}, {
-        "$set": updates, "$push": {"versions": entry, "timeline": ev}})
+    await pintu_status.tulis("design_gallery", {"id": gallery_id}, {
+        "$set": updates, "$push": {"versions": entry, "timeline": ev}},
+        hanya_dari={"status": cur.get("status"), "version": cur.get("version")})
     return enrich(safe_doc(await _doc(gallery_id)))
 
 

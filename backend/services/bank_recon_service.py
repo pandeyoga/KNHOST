@@ -45,6 +45,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, rupiah
 from ai_card_context import card_field
 from services import bank_statement_parser as parser
@@ -1714,9 +1715,9 @@ async def decide_rule(rule_id: str, action: str, actor: str,
     mapping = {"activate": "active", "reject": "rejected", "suspend": "suggested"}
     if action not in mapping:
         raise ValueError("Aksi aturan tidak dikenal (activate|reject|suspend)")
-    await db.bank_match_rules.update_one({"id": rule_id}, {"$set": {
+    await pintu_status.tulis("bank_match_rules", {"id": rule_id}, {"$set": {
         "status": mapping[action], "decided_by": actor, "decided_at": now_iso(),
-        "updated_at": now_iso()}})
+        "updated_at": now_iso()}}, hanya_dari=r.get("status"))
     return safe_doc(await db.bank_match_rules.find_one({"id": rule_id}, {"_id": 0}))
 
 
