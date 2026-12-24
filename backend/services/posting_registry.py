@@ -366,6 +366,16 @@ async def post_receipt_void(receipt: Dict[str, Any], created_by: str = "system")
     return next((je for je in hasil if isinstance(je, dict) and je.get("id")), None)
 
 
+async def post_nota_debit(note: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """G6-B — jurnal nota debit, lalu uang muka pesanannya yang masih menunggu menutup piutang tambahan itu. Aman diulang."""
+    from services import gl_service as gl
+    je = await gl.post_amendment_debit_note(note)
+    order = await db.sales_orders.find_one({"id": note.get("order_id")}, {"_id": 0})
+    if order:
+        await gl.post_advance_reclass(order)
+    return je
+
+
 async def durable_receipt_void(receipt: Dict[str, Any], created_by: str = "system", *,
                                raise_on_fail: bool = False) -> Dict[str, Any]:
     from services import gl_service as gl

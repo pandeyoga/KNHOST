@@ -573,13 +573,9 @@ async def _jurnal(note: Dict[str, Any], *, raise_on_fail: bool) -> Dict[str, Any
         return {"gl_status": cn.get("gl_status"), "gl_error": cn.get("gl_error", ""),
                 "journal_entry_id": cn.get("journal_entry_id", "")}
     if note_kind(note) == "debit_note":
-        async def _tambah() -> Optional[Dict[str, Any]]:
-            je = await gl.post_amendment_debit_note(note)
-            # G6-B — uang muka yang masih menunggu menutup piutang tambahan ini juga
-            await gl.post_advance_reclass(await _pesanan(note["order_id"]))
-            return je
-        return await gl.post_durable("credit_notes", nid, _tambah, source_type="amendment_debit_note", source_id=nid,
-                                     raise_on_fail=raise_on_fail)
+        from services.posting_registry import post_nota_debit
+        return await gl.post_durable("credit_notes", nid, lambda: post_nota_debit(note), source_type="amendment_debit_note",
+                                     source_id=nid, raise_on_fail=raise_on_fail)
     return await gl.post_durable(
         "credit_notes", nid,
         lambda: gl.post_amendment_credit_note(note, ar_part=float(note.get("ar_part") or 0),

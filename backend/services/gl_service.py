@@ -1943,18 +1943,6 @@ async def _order_shipments(order_id: str) -> List[Dict[str, Any]]:
     ).sort("created_at", 1).to_list(500)
 
 
-async def _sum_lines(flt: Dict[str, Any], account: str, side: str) -> float:
-    """Σ debit/credit satu akun dari JE non-void yang cocok filter."""
-    return await _sum_lines_any(flt, [account], side)
-
-
-async def _sum_lines_any(flt: Dict[str, Any], codes: Sequence[str], side: str) -> float:   # BSK
-    """BSK — `_sum_lines` untuk sekumpulan akun (mis. semua kode satu kebutuhan pemetaan, `known_codes`)."""
-    from services.muat_data import jumlah_per_akun
-    per = await jumlah_per_akun({**flt, "status": {"$ne": "void"}}, set(codes))   # G5-D — dijumlah di database
-    return round(sum(v[side] for v in per.values()), 2)
-
-
 async def kode_akun_rekening(entity_id: str) -> set:
     """Kas & Bank 1 — kode akun rekening (akun bagan PT ber-`bank_account_id`) PT `entity_id`."""
     if not entity_id:
@@ -2007,9 +1995,12 @@ async def order_revenue_recognized(order_id: str, order: Optional[Dict[str, Any]
     flt = {"$or": [{"source_type": "sales_order", "source_id": order_id},
                    {**JURNAL_SJ, "ref.order_id": order_id}]}
     from services import bs_penjualan as _bsp   # BSK
-    rev = await _sum_lines_any(flt, await _bsp.kode_pendapatan_pesanan(order, order_id), "credit")   # BSK
-    ppn = await _sum_lines(flt, ACC_PPN_OUT, "credit")
-    ar = await _sum_lines(flt, ACC_PIUTANG, "debit") + await _sum_lines(flt, ACC_KAS_BESAR, "debit")
+    from services.muat_data import jumlah_per_akun
+    kode = set(await _bsp.kode_pendapatan_pesanan(order, order_id))   # BSK
+    per = await jumlah_per_akun({**flt, "status": {"$ne": "void"}}, kode | {ACC_PPN_OUT, ACC_PIUTANG, ACC_KAS_BESAR})
+    rev = sum(v["credit"] for a, v in per.items() if a in kode)
+    ppn = (per.get(ACC_PPN_OUT) or {}).get("credit", 0.0)
+    ar = sum((per.get(a) or {}).get("debit", 0.0) for a in (ACC_PIUTANG, ACC_KAS_BESAR))
     amd = await order_amendment_recognized(order_id)
     return {"revenue": round(rev + amd["revenue"], 2), "ppn": round(ppn + amd["ppn"], 2),
             "ar": round(ar + amd["ar"], 2)}
@@ -2092,9 +2083,9 @@ async def order_advance_reclassed(order_id: str) -> float:
     flt = {"source_type": {"$in": ["advance_reclass", "advance_reclass_reversal", "amendment_credit_note"]},
            "$or": [{"ref.order_id": order_id}, {"source_id": order_id},
                    {"source_id": {"$regex": f"^{re.escape(order_id)}:"}}]}
-    plus = await _sum_lines(flt, ACC_UANG_MUKA_PELANGGAN, "debit")
-    minus = await _sum_lines(flt, ACC_UANG_MUKA_PELANGGAN, "credit")
-    return round(plus - minus, 2)
+    from services.muat_data import jumlah_per_akun
+    per = (await jumlah_per_akun({**flt, "status": {"$ne": "void"}}, {ACC_UANG_MUKA_PELANGGAN})).get(ACC_UANG_MUKA_PELANGGAN)
+    return round(per["debit"] - per["credit"], 2) if per else 0.0
 
 
 #: G6-B — penanda baris bayar pesanan yang mungkin punya uang di 2-1400: uang muka, dan nota kredit yang membuat uang yang

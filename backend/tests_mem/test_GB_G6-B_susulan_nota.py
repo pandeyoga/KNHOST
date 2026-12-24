@@ -5,6 +5,7 @@ penuh DAN kredit toko terbit, sedangkan piutang di buku dan jadwal tagihan terti
 
 Aturan yang diperiksa sesudah SETIAP langkah (`Toko.cocok`), dengan
   V = nilai pesanan − nota kredit + nota debit      R = pendapatan + PPN yang sudah dibukukan (yang sudah terkirim)
+      + ongkos kirim yang ditagihkan                    + ongkos kirim (diakui penuh begitu ditagih)
   U = uang yang diterima dari pelanggan             K = kredit toko yang terbit dari nota
     piutang buku 1-1200 = sisa jadwal tagihan = max(0, R + K − U)
     uang muka 2-1400    = max(0, U − R − K)
@@ -58,7 +59,7 @@ class Toko:
 
     def __init__(self, klien, db, d, ent: str):
         self.klien, self.db, self.d, self.ent, self.log, self.kwitansi = klien, db, d, ent, [], []
-        self.kirim_m = 0.0
+        self.kirim_m = self.ongkir_net = 0.0
 
     async def buka(self, harga: float = 10_000) -> "Toko":
         from services import config_service
@@ -99,7 +100,7 @@ class Toko:
 
     async def batal_bayar(self, ke: int = -1) -> None:
         rid = self.kwitansi.pop(ke)
-        r = await self.klien.post(f"/api/ar-receipts/{rid}/void", headers=self.d["adm"], json={"reason": "salah catat"})
+        r = await self.klien.post(f"/api/ar-receipts/{rid}/void", headers={**self.d["adm"], "X-Entity-Id": self.ent}, json={"reason": "salah catat"})
         assert r.status_code == 200, r.text
         self.log.append(("batal bayar", rid))
 
@@ -129,17 +130,27 @@ class Toko:
                                                                          "allocation_amount", "allocation_deferred")}))
         return n
 
+    async def ongkir(self, net: float) -> None:
+        """Ongkos kirim ditagihkan ke toko, langkah yang sama dengan `ongkir_nota.tagih`."""
+        from services import credit_note_service as cns, gl_service as gl
+        n = await cns.issue(kind="debit_note", source=cns.SUMBER_ONGKIR, order=await self.so(), number=uid("DN"), net=net,
+                            ppn=round(net * TARIF[self.ent], 2), actor=AKTOR_UJI, lines=[])
+        n = await cns.settle(n["id"], AKTOR_UJI)
+        assert n["status"] == "posted", n
+        await gl.post_advance_reclass(await self.so())
+        self.ongkir_net += net
+        self.log.append(("ongkir", net))
+
     async def buku(self) -> dict:
-        kini = {k: round(await saldo_akun(a, self.ent) - self.awal[k], 2) for k, a in self.AKUN.items()}
-        return {k: (v if k == "piutang" else -v) + 0.0 for k, v in kini.items()}
+        return {k: round(await saldo_akun(a, self.ent) - self.awal[k], 2) + 0.0 for k, a in self.AKUN.items()}   # sisi normalnya
 
     async def cocok(self) -> dict:
         from services import gl_service as gl, payment_plan_service as plans
         o, b = await self.so(), await self.buku()
-        V = (await gl.order_effective_totals(o))["grand"]
+        V = round((await gl.order_effective_totals(o))["grand"] + self.ongkir_net * (1 + TARIF[self.ent]), 2)
         U = round(sum(p["amount"] for p in o["payments"] if p.get("kind") != "nota_kredit"), 2)
         K = round(sum([float(n.get("store_credit_part") or 0) async for n in self.db.credit_notes.find({"order_id": self.oid})]), 2)
-        R = round(b["jual"] + b["ppn"], 2)
+        R = round(b["jual"] + b["ppn"] + self.ongkir_net, 2)
         await plans.recompute_for_doc("sales_order", self.oid)
         plan = await plans.get_active("sales_order", self.oid) or {}
         jadwal = round(sum(float(x["amount"]) - float(x.get("paid_amount") or 0) for x in plan.get("lines") or []), 2)
@@ -270,18 +281,34 @@ async def test_N7_kwitansi_dibatalkan_sesudah_nota(klien, db, dunia, ent):
     assert k["sisa"] == pytest.approx(800_000 * g) and k["piutang"] == pytest.approx(400_000 * g), k
 
 
+@pytest.mark.parametrize("ent", [KSC, KANDA])
+async def test_N8_ongkos_kirim_ditagih_sesudah_nota(klien, db, dunia, ent):
+    """Lunas, sebagian terkirim, turun 100.000, lalu ongkir 60.000 ditagihkan: kelebihannya menutup ongkir itu sekali."""
+    g = 1 + TARIF[ent]
+    t = await _toko(klien, db, dunia, ent)
+    await t.bayar(1_000_000 * g)
+    await t.kirim(50)
+    await t.nota(-100_000)
+    await t.ongkir(60_000)
+    k = await t.cocok()
+    assert k["sisa"] == 0, k
+    await t.kirim(50)
+    k = await t.cocok()
+    assert (k["sisa"], k["piutang"], k["uang_muka"]) == (0, 0, pytest.approx(40_000 * g)), k
+
+
 # ── rangkaian acak ──────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("ent", [KSC, KANDA])
 @pytest.mark.parametrize("kelompok", range(4))
 async def test_N9_rangkaian_acak(klien, db, dunia, ent, kelompok):
-    """12 rangkaian per kelompok: uang muka, lunas, kirim sebagian, harga turun/naik, batal uang masuk; diperiksa tiap langkah."""
+    """12 rangkaian per kelompok: uang muka, lunas, kirim sebagian, harga turun/naik, ongkir, batal uang masuk; diperiksa tiap langkah."""
     for benih in range(kelompok * 12, kelompok * 12 + 12):
         R = random.Random(f"{ent}-{benih}")
         t = await _toko(klien, db, dunia, ent, harga=10_000 + 1000 * R.randint(0, 6))
         t.log.append(("benih", benih))
         for _ke in range(R.randint(6, 9)):
             sisa = await t.sisa()
-            pilih = R.choice(["bayar", "bayar", "lunas", "kirim", "kirim", "turun", "turun", "naik", "batal"])
+            pilih = R.choice(["bayar", "bayar", "lunas", "kirim", "kirim", "turun", "turun", "naik", "batal", "ongkir"])
             if pilih == "bayar" and sisa > 1000:
                 await t.bayar(round(sisa * R.choice((.2, .3, .5)), 0))
             elif pilih == "lunas" and sisa > 1:
@@ -292,6 +319,8 @@ async def test_N9_rangkaian_acak(klien, db, dunia, ent, kelompok):
                 await t.nota(-round(1_000_000 * R.choice((.03, .05, .08)), 0))
             elif pilih == "naik":
                 await t.nota(round(1_000_000 * R.choice((.04, .1)), 0))
+            elif pilih == "ongkir":
+                await t.ongkir(R.choice((25_000, 60_000)))
             elif pilih == "batal" and t.kwitansi:
                 await t.batal_bayar(R.randrange(len(t.kwitansi)))
             else:

@@ -26,7 +26,7 @@ from core_utils import new_id, now_iso, safe_doc, strip_cost_fields, DEFAULT_ENT
 from entity_scope import entity_ctx, resolve_scope_ids
 from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision, LotApprovalIn
-from services import so_approvals, storage_service as storage
+from services import pintu_status, so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
 from services.kunci_pesanan import kunci_pesanan
 from services.tax_config_service import potret_dokumen
@@ -84,7 +84,7 @@ async def _recompute_so_totals(order: Dict[str, Any], actor: Optional[Dict[str, 
         order.get("items", []), order.get("entity_id"),
         order.get("order_discount_percent", 0) or 0,
         snapshot=potret_dokumen(order))   # TX-T1 — aturan pajak saat pesanan dibuat (pesanan tanpa PPN: bukan PKP)
-    await db.sales_orders.update_one({"id": order["id"]}, {"$set": {
+    await pintu_status.tulis("sales_orders", {"id": order["id"]}, {"$set": {
         "items": pricing["items"], "total_amount": pricing["total_amount"],
         "items_discount_total": pricing["items_discount_total"],
         "order_discount_amount": pricing["order_discount_amount"],
@@ -94,7 +94,7 @@ async def _recompute_so_totals(order: Dict[str, Any], actor: Optional[Dict[str, 
         "ppn_amount": pricing["ppn_amount"],
         "grand_total": pricing["grand_total"], "approval_amount": pricing["grand_total"],
         **(ikut or {}), "updated_at": now_iso(),
-    }})
+    }}, aktor=actor)
     await _ubah._sesudah_ubah(order["id"], _order_grand_total(lama), lama.get("payment_term_code") or "", actor or {})
 
 

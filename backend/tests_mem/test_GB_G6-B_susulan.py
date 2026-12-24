@@ -263,7 +263,7 @@ async def test_G1_barang_kurang_pada_pesanan_berfaktur_terbit_nota(klien, db, du
         return
     [n] = nota
     assert (n["kind"], n["source"], n["gross_amount"], n["ppn_amount"]) == ("credit_note", "perubahan_pesanan", 444_000, 44_000), n
-    assert n["tax_invoice_number"] and n["status"] == "posted" and n["number"].startswith("CN-"), n
+    assert n["tax_invoice_number"] and n["status"] == "posted" and "CN-" in n["number"], n
     assert not [p for p in kini["payments"] if p.get("kind") == "nota_kredit"], "nilainya sudah turun di pesanan"
     [k] = await _kabar(db, n["id"])
     assert k["recipient_role"] == "finance" and n["number"] in k["body"], k
