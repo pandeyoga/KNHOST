@@ -170,11 +170,12 @@ async def list_special_orders(
     from services import special_order_status as sos
     query = await pemilik_dokumen.saring("special_orders", query, user)
     
+    belum_dihitung = await perkiraan.lengkapi(query)
     telat = {"perkiraan.terlambat": True, "status": {"$nin": list(perkiraan.SELESAI)}}
     saringan = [query] + ([sos.saring(status)] if status else []) + ([telat] if terlambat else [])
     special_orders = await db.special_orders.find(
         {"$and": saringan} if len(saringan) > 1 else query,
-        {"_id": 0}
+        {"_id": 0, "perkiraan.sebab": 0}   # teks bebas dari data lama
     ).sort("created_at", -1).to_list(500)
     
     # Angka tiap keadaan mengikuti saringan yang sama kecuali keadaannya sendiri → angka di pilihan = isi daftarnya.
@@ -199,6 +200,7 @@ async def list_special_orders(
         "count": len(special_orders),
         "by_status": status_counts,
         "terlambat": await db.special_orders.count_documents({"$and": [query, telat]}),
+        "belum_dihitung": belum_dihitung,
         "approval_threshold": await aps.lowest_threshold("special_order", entity_id or None),   # KP-T4
     }
 
@@ -409,7 +411,7 @@ async def get_special_order(order_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "order", "view")
     ctx = await entity_ctx(request)
     
-    special_order = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
+    special_order = await db.special_orders.find_one({"id": order_id}, {"_id": 0, "perkiraan.sebab": 0})
     if not special_order:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
     assert_entity_access(special_order, "special_orders", ctx)
@@ -527,7 +529,7 @@ async def _with_names(od: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _fresh(order_id: str) -> Dict[str, Any]:
-    od = safe_doc(await db.special_orders.find_one({"id": order_id}, {"_id": 0}))
+    od = safe_doc(await db.special_orders.find_one({"id": order_id}, {"_id": 0, "perkiraan.sebab": 0}))
     od["chain"] = await routing.chain_of(od)
     return await _with_names(od)
 
@@ -823,6 +825,7 @@ async def fulfillment_set_route(order_id: str, item_key: str, payload: Fulfillme
     await audit(user.get("name", ""), "special_order_fulfillment_route", "special_order", order_id,
                 {"item": item_key, "route": payload.route, "deviation": st.get("deviation"), "version": st.get("version")},
                 reason=payload.reason)
+    await perkiraan.segarkan(order_id)   # jalur beli dan makloon punya lama bawaan sendiri
     return {"state": st, "fulfillment": await ful.progress(await _fresh(order_id))}
 
 
@@ -867,6 +870,7 @@ async def fulfillment_cancel(order_id: str, item_key: str, payload: FulfillmentC
     if not n["active_docs"]:
         raise HTTPException(status_code=400, detail="Tidak ada PO/MKO aktif untuk item ini.")
     done = await _cancel_item_docs(od, n, payload.reason, user, request)
+    await perkiraan.segarkan(order_id)
     return {"cancelled": done, "fulfillment": await ful.progress(await _fresh(order_id))}
 
 
