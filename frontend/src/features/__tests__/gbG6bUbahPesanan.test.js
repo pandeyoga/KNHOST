@@ -181,7 +181,7 @@ test("diubah orang lain lebih dulu: ditolak, muat ulang mengambil isi terbaru, i
 });
 
 test("riwayat dibuka sebagai jendela: penyetuju melihat dampak yang sama, bukti, dan siapa yang memutus; izin harga ikut disyaratkan", async () => {
-  const amd = { ...DAMPAK, id: "amd1", number: "AMD-1", jenis: "perubahan_pesanan", status: "pending_approval", doc_number: "KSC/SO-1", reason_label: "Permintaan toko",
+  const amd = { ...DAMPAK, stock: undefined, payment: undefined, invoice: undefined, id: "amd1", number: "AMD-1", jenis: "perubahan_pesanan", status: "pending_approval", doc_number: "KSC/SO-1", reason_label: "Permintaan toko",
     lines: [{ product_id: "p1", product_name: "Katun Merah", action: "ganti", to_product_name: "Katun Hijau", before: { quantity: 100, unit: "meter", price: 10000 },
       after: { quantity: 100, unit: "meter", price: 12000 }, delta: 222000 }], stock_impact: { lines: [] }, payment_impact: { paid: 500000, due_after: 700000, overpaid_after: 0 },
     invoice_impact: { number: "KSC/INV-1", note_kind: "debit_note", note_amount: 222000 }, extra_permission: "order.approve_price_edit",
