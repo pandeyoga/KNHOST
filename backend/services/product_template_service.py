@@ -545,10 +545,12 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
     if search:
         rx = {"$regex": re.escape(search.strip()), "$options": "i"}
         q = {"$and": [q, {"$or": [{"name": rx}, {"category": rx}, {"sku_prefix": rx}]}]}
+    from services.warna_varian import pustaka as pustaka_warna
+    warna = await pustaka_warna()
     visible = []
     async for t in db.product_templates.find(q, {"_id": 0}).sort("created_at", -1):
         try:
-            out = await template_for(actor, t['id'], manage=manage)
+            out = await template_for(actor, t['id'], manage=manage, pustaka=warna)
         except HTTPException as exc:
             if exc.status_code == 404:
                 continue

@@ -395,5 +395,7 @@ async def compute_frequent_products(customer_id: str, limit: int, actor: Dict[st
     # (stok global: tersedia, roll, dipesan, incoming). Dulu dokumen produk mentah tanpa `roll_count`
     # → kartu checkout menulis "0 roll tersedia" padahal stoknya ada.
     from services import sales_stock_service
+    from services.warna_varian import pasang_warna   # G5-B (S16)
     await sales_stock_service.apply_global(out)
+    await pasang_warna(out)
     return strip_cost_fields([safe_doc(x) for x in out], (actor or {}).get("role"))

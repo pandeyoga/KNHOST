@@ -191,6 +191,8 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     from services.supplier_item_service import attach_supplier_codes
     if products:
         await attach_supplier_codes(products)
+        from services.warna_varian import pasang_warna   # G5-B (S16) — titik warna di kartu kasir & katalog HP
+        await pasang_warna(products)
     if not may["inventory"]:   # PR-T3 (S1) — angka stok: kunci tetap, isi 0 / kosong
         total_available = total_reserved = 0
         available_rolls = 0

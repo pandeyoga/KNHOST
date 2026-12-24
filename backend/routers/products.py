@@ -104,6 +104,8 @@ async def list_products(request: Request, orderable_only: bool = False,
     for p in products:
         if p.get('template_id') in parent_names:
             p['template_name'] = parent_names[p['template_id']]
+    from services.warna_varian import pasang_warna   # G5-B (S16) — `warna_hex` dari Pustaka Warna, dihitung saat dibaca
+    await pasang_warna(products)
     return [public_product(p, actor, manage=manage) for p in products]
 
 
@@ -310,6 +312,8 @@ async def get_product(product_id: str, request: Request) -> Dict[str, Any]:
     line_scope.assert_can_touch(actor, product, what=f"Produk '{product.get('name', product_id)}'")
     from dependencies import has_permission
     from services.catalog_access import public_product
+    from services.warna_varian import pasang_warna
+    await pasang_warna([product])
     return public_product(safe_doc(product), actor, manage=await has_permission(actor, "product", "update"))
 
 
