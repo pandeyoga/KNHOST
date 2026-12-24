@@ -1,7 +1,8 @@
 import axios from "axios";
 import { API } from "../services/apiClient";
 import { apiErrorText } from "./apiError";
-import { belumPasti, kunciTertahan, lepasKunci, tahanKunci } from "./intentKeys";
+import { kalimatTercatat, keteranganDari } from "../services/putarUlang";
+import { belumPasti, catatPengirim, dariFormBaru, kunciTerakhir, kunciTertahan, lepasKunci, lupakanPengirim, tahanKunci } from "./intentKeys";
 
 /**
  * Antrean kirim HP — aksi disimpan lokal saat sinyal hilang, dikirim berurutan saat tersambung lagi.
@@ -13,6 +14,8 @@ import { belumPasti, kunciTertahan, lepasKunci, tahanKunci } from "./intentKeys"
  *  · server menolak atau galat → tetap di antrean dengan `galat` ("Perlu diperbaiki"), menunggu Buka / Kirim lagi / Hapus.
  *    Aksi berikutnya untuk TUGAS yang sama ikut menunggu (Selesai tidak boleh mendahului Terima yang gagal).
  * Kunci lama dipakai lagi selama hasilnya belum pasti; ditolak pasti atau isinya diubah → kunci baru (`intentKeys.js`).
+ * Kiriman otomatis bertanda `X-Idempotency-Auto`: dokumen lamanya sudah batal → server menolak, pemakainya yang memutuskan.
+ * Butir ber-`tanya` (kuncinya dari form lama) yang ternyata sudah tercatat juga tidak ditulis berhasil begitu saja.
  */
 const Q_KEY = "kn_offline_queue";
 const R_KEY = "kn_offline_results";
@@ -97,9 +100,14 @@ export async function syncQueue() {
       }
       try {
         const res = await axios({ method: it.method || "post", url: it.url, data: it.data, params: it.params,
-                                  headers: { "Idempotency-Key": it.key, "X-Entity-Id": it.entity_id } });
+                                  headers: { "Idempotency-Key": it.key, "X-Entity-Id": it.entity_id, "X-Idempotency-Auto": "true" } });
+        const replay = res.headers?.["x-idempotent-replay"] === "true";
+        if (replay && it.tanya) {
+          tandai(it, { status: 409, pasti: true, detail: `${kalimatTercatat(it.url, keteranganDari(res))}. Tekan Hapus bila memang yang itu, atau Kirim lagi bila ini yang lain.` });
+          continue;
+        }
         removePending(it.key);
-        pushResult({ ok: true, label: it.label, key: it.key, status: res.status, replay: res.headers?.["x-idempotent-replay"] === "true", detail: res.data?.message || "" });
+        pushResult({ ok: true, label: it.label, key: it.key, status: res.status, replay, detail: res.data?.message || "" });
         sent += 1;
       } catch (e) {
         const status = e.response?.status || 0;
@@ -142,19 +150,21 @@ export async function perbaikiIsi(key, { data, params, baris }) {
  *  baris barang untuk ditampilkan bila isiannya perlu diperbaiki. */
 export async function offlinePost(url, data, { params, label, idempotencyKey, baris } = {}) {
   const niat = idempotencyKey ? null : [`hp:${url}`, JSON.stringify({ data, params })];
-  const key = idempotencyKey || kunciTertahan(...niat) || newKey();  // KN-E49 — kunci per niat, bukan per ketukan
-  if (niat) tahanKunci(...niat, key);
+  const lama = niat ? kunciTertahan(...niat) : "";
+  const key = idempotencyKey || lama || newKey();  // KN-E49 — kunci per niat, bukan per ketukan
+  if (niat) { catatPengirim(key, niat[0], !lama); tahanKunci(...niat, key); }
+  const lepas = () => { if (niat) { lepasKunci(...niat); lupakanPengirim(key); } };
   try {
     const res = await axios.post(url, data, { params, headers: { "Idempotency-Key": key } });
-    if (niat) lepasKunci(...niat);
+    lepas();
     return { queued: false, data: res.data, status: res.status };
   } catch (e) {
     if (!isNetworkError(e)) {
-      if (niat && !belumPasti(e)) lepasKunci(...niat);
+      if (!belumPasti(e)) lepas();
       throw e;
     }
-    enqueue({ key, method: "post", url, data, params, label, ...(baris ? { baris } : {}) });
-    if (niat) lepasKunci(...niat);   // kuncinya kini milik antrean; isian sama berikutnya = aksi baru
+    enqueue({ key: kunciTerakhir(key), method: "post", url, data, params, label, ...(baris ? { baris } : {}), ...(dariFormBaru(key) ? { tanya: true } : {}) });
+    lepas();   // kuncinya kini milik antrean; isian sama berikutnya = aksi baru
     return { queued: true, key };
   }
 }

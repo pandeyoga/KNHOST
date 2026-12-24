@@ -5,8 +5,10 @@ Hanya aktif bila klien mengirim header `Idempotency-Key` pada POST. Kunci diikat
 user_id sesi sah+entitas; payload berbeda dengan kunci sama → 409 (GN-01). Rekaman kedaluwarsa 7 hari.
 """
 import hashlib
-import re
+import itertools
 import json
+import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
@@ -18,6 +20,8 @@ from starlette.responses import JSONResponse
 from db import db
 from core_utils import now_iso
 
+logger = logging.getLogger(__name__)
+
 HEADER = "idempotency-key"
 # PK-12 — jawaban 4xx yang menandai keadaan SEMENTARA ("dokumen tercatat, jurnal gagal — kirim ulang"; "berubah saat
 # diproses") membawa header ini dan TIDAK disimpan, supaya kirim ulang dengan kunci sama benar-benar dijalankan lagi.
@@ -28,6 +32,8 @@ KODE_SEMENTARA = frozenset({"SAGA_IN_PROGRESS"})
 # G1-F (UANG-02) — permintaan yang belum selesai selama ini dianggap terputus (proses mati di tengah). Kirim ulang pertama
 # diminta memeriksa datanya dulu, kirim ulang berikutnya dijalankan. Tanpa ini kuncinya terkunci sampai 7 hari.
 PUTUS_MENIT = 10
+# G1-F (tinjauan P1) — dikirim antrean HP yang mengirim sendiri. Dokumen lamanya sudah batal → jangan dicatat ulang diam-diam.
+AUTO_HEADER = "x-idempotency-auto"
 IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/rfid/lookup", "/api/rfid/roll-scans", "/api/rfid/print-jobs",
                        "/api/hr/visits", "/api/sales-orders", "/api/price-approvals",
@@ -159,6 +165,30 @@ async def _ambil_alih(doc_id: str, jalan: str, now: datetime) -> str:
     return "jalan"
 
 
+async def _keterangan(rekaman: Dict[str, Any], path: str, kunci: str) -> Dict[str, Any]:
+    """Dokumen di balik jawaban yang diputar ulang. Gagal membacanya tidak boleh menggagalkan putar ulang."""
+    if not 200 <= int(rekaman.get("code") or 0) < 300:
+        return {}
+    try:
+        from services import idempotency_doc
+        return await idempotency_doc.keterangan(rekaman.get("body"), path, kunci, rekaman.get("done_at") or "")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[idempotency] keterangan dokumen putar ulang gagal dibaca: %s", exc)
+        return {}
+
+
+def _putar(rekaman: Dict[str, Any], ket: Dict[str, Any]) -> JSONResponse:
+    from services.idempotency_doc import header
+    return JSONResponse(status_code=rekaman["code"], content=rekaman["body"],
+                        headers={"X-Idempotent-Replay": "true", **header(ket)})
+
+
+def kunci_berikut(kunci: str, ke: int) -> str:
+    """Kunci pengganti sesudah dokumen dari kunci lama batal. Tetap (bukan acak): kirim ulang berikutnya menemukan
+    rekaman yang sama, dan layanan yang menurunkan id dokumen dari kunci mendapat id baru."""
+    return f"{kunci[:100]}~{ke}"
+
+
 def _kode(parsed: Any) -> str:
     d = parsed.get("detail") if isinstance(parsed, dict) else None
     return str(d.get("code") or "") if isinstance(d, dict) else ""
@@ -185,32 +215,47 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
                 body_bytes = body_bytes.replace(batas.encode(), b"")
         payload_hash = hashlib.sha256(
             request.url.query.encode() + b"\n" + body_bytes).hexdigest()
-        doc_id = f"{key}|{request.method}|{request.url.path}|{user_id}|{entity}"
         now = datetime.now(timezone.utc)
         jalan = uuid.uuid4().hex   # tanda jalannya permintaan ini: yang terlambat selesai tidak menimpa pengambil alih
-        try:
-            await db.idempotency_keys.insert_one({
-                "_id": doc_id, "key": key, "path": request.url.path, "status": "in_progress", "jalan": jalan,
-                "user_id": user_id, "entity": entity, "payload_hash": payload_hash,
-                "created_at": now_iso(), "expires_at": now + timedelta(days=TTL_DAYS)})
-        except Exception:
-            existing = await db.idempotency_keys.find_one({"_id": doc_id})
-            if existing and existing.get("payload_hash") not in (None, payload_hash):
-                return JSONResponse(status_code=409, content={"detail": {
-                    "code": "IDEMPOTENCY_KEY_REUSED",
-                    "message": "Pengiriman sebelumnya memakai isian yang berbeda. Periksa dulu apakah datanya sudah tercatat, "
-                               "lalu kirim lagi."}})
-            if existing and existing.get("status") == "done":
-                resp = JSONResponse(status_code=existing["code"], content=existing["body"])
-                resp.headers["X-Idempotent-Replay"] = "true"
-                return resp
-            keadaan = await _ambil_alih(doc_id, jalan, now) if existing else "jalan"
-            if keadaan == "putus":
-                return _sementara("IDEMPOTENT_STALE", "Pengiriman sebelumnya terputus di tengah jalan. Periksa dulu apakah "
-                                  "datanya sudah tercatat. Kalau belum, kirim sekali lagi.")
-            if keadaan != "ambil":
+        kunci = key
+        for ke in itertools.count(1):
+            doc_id = f"{kunci}|{request.method}|{request.url.path}|{user_id}|{entity}"
+            try:
+                await db.idempotency_keys.insert_one({
+                    "_id": doc_id, "key": kunci, "path": request.url.path, "status": "in_progress", "jalan": jalan,
+                    "user_id": user_id, "entity": entity, "payload_hash": payload_hash,
+                    "created_at": now_iso(), "expires_at": now + timedelta(days=TTL_DAYS)})
+                break
+            except Exception:
+                existing = await db.idempotency_keys.find_one({"_id": doc_id})
+                if existing and existing.get("payload_hash") not in (None, payload_hash):
+                    return JSONResponse(status_code=409, content={"detail": {
+                        "code": "IDEMPOTENCY_KEY_REUSED",
+                        "message": "Pengiriman sebelumnya memakai isian yang berbeda. Periksa dulu apakah datanya sudah "
+                                   "tercatat, lalu kirim lagi."}})
+                if existing and existing.get("status") == "done":
+                    ket = await _keterangan(existing, request.url.path, kunci)
+                    if not (ket.get("batal") and request.method == "POST"):
+                        return _putar(existing, ket)
+                    # Dokumen lamanya sudah batal: jawaban "berhasil" yang lama tidak berlaku lagi → kiriman baru.
+                    if (request.headers.get(AUTO_HEADER) or "").lower() == "true":
+                        return JSONResponse(status_code=409, content={"detail": {
+                            "code": "IDEMPOTENT_DOC_CANCELLED",
+                            "message": f"Data ini sudah pernah tercatat sebagai {ket.get('number') or 'dokumen'} lalu "
+                                       "dibatalkan. Kirim lagi hanya bila memang perlu dicatat ulang."}})
+                    kunci = kunci_berikut(key, ke)
+                    continue
+                keadaan = await _ambil_alih(doc_id, jalan, now) if existing else "jalan"
+                if keadaan == "ambil":
+                    break
+                if keadaan == "putus":
+                    return _sementara("IDEMPOTENT_STALE", "Pengiriman sebelumnya terputus di tengah jalan. Periksa dulu "
+                                      "apakah datanya sudah tercatat. Kalau belum, kirim sekali lagi.")
                 return _sementara("IDEMPOTENT_IN_PROGRESS", "Pengiriman sebelumnya masih diproses. Tunggu sebentar lalu "
                                   "coba lagi — tidak akan tercatat dua kali.")
+        if kunci != key:   # rute dan layanannya memakai kunci pengganti, bukan kunci dokumen yang sudah batal
+            request.scope["headers"] = [(n, kunci.encode() if n.lower() == HEADER.encode() else v)
+                                        for n, v in request.scope["headers"]]
         milik = {"_id": doc_id, "jalan": jalan}
         try:
             response = await call_next(request)

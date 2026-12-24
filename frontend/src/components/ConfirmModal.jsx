@@ -134,7 +134,7 @@ export default function ConfirmModal({
   }
 
   return (
-    <div className="modal-overlay" style={{ zIndex: 90 }} data-testid={testId} {...overlayDismiss(busy ? undefined : onCancel)}>
+    <div className="modal-overlay" style={{ zIndex: 90 }} data-testid={testId} data-konfirmasi="" {...overlayDismiss(busy ? undefined : onCancel)}>
       <div className="modal-card small" role="dialog" aria-modal="true" aria-label={title}>
         <p className="modal-title">{title}</p>
         {message && <p className="modal-subtitle" data-testid={`${testId}-message`}>{message}</p>}
@@ -218,7 +218,7 @@ export default function ConfirmModal({
             data-testid={`${testId}-error`}>{error}</p>
         )}
         <div className="modal-actions">
-          <button className="btn-secondary" onClick={onCancel} disabled={busy}
+          <button className={hasChoices ? "btn-secondary btn-touch" : "btn-secondary"} onClick={onCancel} disabled={busy}
             data-testid={`${testId}-cancel`}>{cancelLabel}</button>
           {!hasChoices && (
             <button

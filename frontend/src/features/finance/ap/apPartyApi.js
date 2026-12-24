@@ -8,7 +8,7 @@
  */
 import { useRef } from "react";
 import { formatCurrency } from "../../../utils/formatters";
-import { belumPasti, kunciBaru, kunciTertahan, lepasKunci, tahanKunci } from "../../../utils/intentKeys";
+import { belumPasti, catatPengirim, kunciBaru, kunciTerakhir, kunciTertahan, lepasKunci, lupakanPengirim, tahanKunci } from "../../../utils/intentKeys";
 import { cekNominalBayar, rpSen } from "../payments/PaySupplierModal";
 
 export const AP_BUCKETS = [
@@ -181,12 +181,16 @@ export function makeBatchKeys(prefix = "vbpay") {
   const keyFor = (id, payload) => {
     const body = JSON.stringify(payload);
     const cur = map.get(id);
-    if (cur && cur.body === body) return cur.key;
-    const key = kunciTertahan(`${prefix}-${id}`, body) || kunciBaru(`${prefix}-${id}`);
+    const lama = cur && cur.body === body ? kunciTerakhir(cur.key) : kunciTertahan(`${prefix}-${id}`, body);
+    const key = lama || kunciBaru(`${prefix}-${id}`);
     map.set(id, { body, key });
+    catatPengirim(key, map, !lama);
     return key;
   };
-  const done = (id) => { const c = map.get(id); if (c) lepasKunci(`${prefix}-${id}`, c.body); map.delete(id); };
+  const done = (id) => {
+    const c = map.get(id); map.delete(id);
+    if (c) { lepasKunci(`${prefix}-${id}`, c.body); lupakanPengirim(c.key); }
+  };
   /** Gagal: jawaban pasti → kunci dibuang; belum pasti (jaringan putus, server galat, masih diproses) → ditahan. */
   const settle = (id, e) => {
     const c = map.get(id);

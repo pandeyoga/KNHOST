@@ -15,6 +15,7 @@ import NotificationCenter from "./components/NotificationCenter";
 import { PAGE_META, breadcrumbFor, buildNavGroups, isComingSoonView, isHomeView, resolveActiveNavId, hubForView } from "./config/navigationConfig";
 import CommandPalette from "./components/CommandPalette";
 import useDeepLinks from "./hooks/useDeepLinks";
+import useBukaDokumen from "./hooks/useBukaDokumen";
 import useViewDeepLink from "./hooks/useViewDeepLink";
 import { useAppActions } from "./hooks/useAppActions";
 import useLiveAppSlices from "./hooks/useLiveAppSlices";   // DS-T8 — saluran seketika + lonceng ikut sinyal
@@ -126,6 +127,8 @@ function App() {
   // Test affordance (default OFF): set localStorage kn_force_mobile="1" untuk merender
   // MobileSalesApp di lebar berapa pun (verifikasi UI mobile saat automasi memaksa desktop).
   const [forceMobile] = useState(() => typeof window !== "undefined" && localStorage.getItem("kn_force_mobile") === "1");
+
+  const layarKe = useBukaDokumen((link) => { if (isMobile || forceMobile) setMobileVisit(true); openDocument(link); });   // G1-F
 
   const onSelectEntity = (id) => {
     if (id !== selectedEntity) {
@@ -262,7 +265,7 @@ function App() {
   // MD → MobileMdApp · sales/Admin Sales → MobileSalesApp · gudang → MobileWarehouseApp · lainnya → MobileOpsApp.
   if (wantMobile && !responsiveWorkspace) {
     return (
-      <MobileAppSwitch user={user} token={token} entities={entities} selectedEntity={selectedEntity} onSelectEntity={onSelectEntity} locationChoice={loc.choice} onLocationChange={loc.setChoice}
+      <MobileAppSwitch key={layarKe} user={user} token={token} entities={entities} selectedEntity={selectedEntity} onSelectEntity={onSelectEntity} locationChoice={loc.choice} onLocationChange={loc.setChoice}
         notifications={notifications} unreadCount={unreadCount} notifProps={notifProps} onMarkAllRead={markAllNotificationsRead}
         onMarkRead={markNotificationRead} onPollNotifications={actions.loadNotifications}
         onOpenFull={openFullView} onLogout={logout} onForceDesktop={goDesktop} onNavigate={handleNavSelect} wantsTanya={wantsTanya}
@@ -405,7 +408,7 @@ function App() {
           {/* U-04 — ErrorBoundary: satu layar rusak tidak mematikan seluruh aplikasi */}
           <ErrorBoundary resetKey={`${selectedEntity}:${loc.choice}:${activeView}`}>
           <AppViewRouter
-            key={`${selectedEntity}|${loc.choice}`}
+            key={`${selectedEntity}|${loc.choice}|${layarKe}`}
             hubInfo={hubInfo}
             activeView={activeView}
             onNavSelect={handleNavSelect}

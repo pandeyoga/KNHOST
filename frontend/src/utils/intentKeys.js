@@ -7,14 +7,14 @@ import axios from "axios";
  * belum pasti (jaringan putus, server sibuk/galat, "masih diproses", harus masuk lagi) kuncinya ditahan — juga kalau
  * form ditutup lalu dibuka lagi dengan isi yang sama — supaya percobaan berikutnya tidak membuat dokumen kedua.
  */
-const KODE_SEMENTARA = new Set(["IDEMPOTENT_IN_PROGRESS", "IDEMPOTENT_STALE", "SAGA_IN_PROGRESS"]);
+const KODE_SEMENTARA = new Set(["IDEMPOTENT_IN_PROGRESS", "IDEMPOTENT_STALE", "SAGA_IN_PROGRESS", "SUDAH_TERCATAT"]);
 const STATUS_SEMENTARA = new Set([401, 408, 425, 429]);
 const SIMPANAN = "kn_niat_kirim";
 const UMUR_MS = 24 * 60 * 60 * 1000;
 const PALING_BANYAK = 60;
 
 export const kodeGalat = (e) => { const d = e?.response?.data?.detail; return (d && typeof d === "object" && d.code) || ""; };
-const headerOf = (h, nama) => (typeof h?.get === "function" ? h.get(nama) : h?.[nama]);
+export const headerOf = (h, nama) => (typeof h?.get === "function" ? h.get(nama) : h?.[nama]);
 
 /** true = belum pasti tercatat atau tidak → pakai kunci yang SAMA untuk mencoba lagi. */
 export function belumPasti(e) {
@@ -61,8 +61,58 @@ function tulis(m) {
 }
 
 export const kunciTertahan = (prefix, body) => { const a = alamat(prefix, body); return (a && baca()[a]?.k) || ""; };
-export const tahanKunci = (prefix, body, key) => { const a = alamat(prefix, body); if (a) tulis({ ...baca(), [a]: { k: key, t: Date.now() } }); };
+export const tahanKunci = (prefix, body, key) => {
+  const a = alamat(prefix, body); if (a) tulis({ ...baca(), [a]: { k: kunciTerakhir(key), t: Date.now() } });
+};
 export const lepasKunci = (prefix, body) => {
   const a = alamat(prefix, body); if (!a) return;
   const m = baca(); if (m[a]) { delete m[a]; tulis(m); }
 };
+
+/* ── Form yang sama atau form baru? (tinjauan P1) ─────────────────────────────────────────────────────────────────
+ * Kunci yang ditahan membuat server memutar ulang jawaban lama. Di form yang SAMA itulah yang dimau: orang menekan ulang
+ * karena jaringannya putus. Di form yang DIBUKA BARU, isian yang sama bisa berarti uang lain (toko membayar dua kali
+ * jumlah yang sama), jadi jawabannya tidak boleh diterima begitu saja: `services/putarUlang.js` bertanya dulu.
+ * Yang diingat: siapa pemakai pertama kunci itu (hook + wadah formnya di layar). Wadahnya sudah hilang dari layar, atau
+ * hook-nya lain = form baru; ini juga mengenali modal yang kuncinya dipegang layar induk. */
+const asal = new Map();       // kunci → { pemilik, wadah } pemakai pertamanya
+const peminta = new Map();    // kunci → pemakai terakhirnya
+const formBaru = new Set();   // kunci yang terakhir dipakai dari form yang dibuka baru
+const pengganti = new Map();  // kunci lama → kunci sesudah "Ini pembayaran lain"
+const POPUP = '[role="dialog"], .modal-overlay';
+let klikan = null;            // tombol terakhir yang ditekan; Safari tidak memindahkan fokus ke tombol
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t?.closest && !t.closest("[data-konfirmasi]")) klikan = t.closest("button, a, [role='button']") || t;
+  }, true);
+}
+function wadahKirim() {
+  if (typeof document === "undefined") return null;
+  const titik = [klikan, document.activeElement].find((x) => x?.isConnected && x !== document.body);
+  const popup = [...document.querySelectorAll(POPUP)].filter((x) => !x.closest("[data-konfirmasi]"));
+  return titik?.closest?.(`${POPUP}, form`) || popup[popup.length - 1] || titik || null;
+}
+
+export const kunciTerakhir = (key) => { let k = key; while (pengganti.has(k)) k = pengganti.get(k); return k; };
+/** Dipanggil tiap kali kunci dipakai mengirim. `baru` = kuncinya baru dibuat. */
+export function catatPengirim(key, pemilik, baru) {
+  const ini = { pemilik, wadah: wadahKirim() };
+  peminta.set(key, ini);
+  if (baru) asal.set(key, ini);
+  const a = asal.get(key);
+  if (a && a.pemilik === pemilik && a.wadah?.isConnected !== false) formBaru.delete(key); else formBaru.add(key);
+}
+export const dariFormBaru = (key) => formBaru.has(key);
+/** Pengguna menyatakan "ini lain" → kunci baru milik form yang sedang bertanya; ingatan niatnya ikut pindah. */
+export function gantiKunci(key) {
+  const baru = kunciBaru(String(key).split("-")[0]);
+  pengganti.set(key, baru);
+  asal.set(baru, peminta.get(key) || {}); peminta.set(baru, asal.get(baru));
+  tulis(Object.fromEntries(Object.entries(baca()).map(([a, v]) => [a, v.k === key ? { ...v, k: baru } : v])));
+  return baru;
+}
+/** Niatnya selesai (berhasil / ditolak pasti): catatan pemakainya tidak diperlukan lagi. */
+export function lupakanPengirim(key) {
+  for (let k = key; k;) { const lanjut = pengganti.get(k); [asal, peminta, formBaru, pengganti].forEach((x) => x.delete(k)); k = lanjut; }   // eslint-disable-line no-loop-func
+}

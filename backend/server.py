@@ -201,7 +201,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # KN-D25 — penanda daftar terpotong · G1-F — jawaban diputar ulang / keadaan sementara (dibaca layar)
-    expose_headers=["X-Total-Count", "X-Truncated", "X-Idempotent-Replay", "X-Idempotency-Retry"],
+    expose_headers=["X-Total-Count", "X-Truncated", "X-Idempotent-Replay", "X-Idempotent-Doc",
+                    "X-Idempotency-Retry"],
 )
 
 # Register all routers
