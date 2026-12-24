@@ -1,13 +1,11 @@
 // Fase 4 · R1 — form HP = form desktop (keputusan pemilik: form INPUT di HP tidak diringkas).
-// Kwitansi (ARReceiptModal), Amandemen (AmendmentProposeModal), PR bahan MD (PrCreateModal), Ubah SKU MD (VariantEditor),
+// Kwitansi (ARReceiptModal), Ubah pesanan (PermintaanPerubahan), PR bahan MD (PrCreateModal), Ubah SKU MD (VariantEditor),
 // lembar alamat & tindak lanjut → FormModal, menu HP MD Labdip/Handfeel/Proofing → satu baris R&D Produk Baru.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ARReceiptModal from "../finance/payments/ReceivePaymentModal";   // MN-T3 — dulu crm/ARReceiptModal
 import MobileArReceipt from "../sales/mobile/MobileArReceipt";
-import MobileAmendSheet from "../sales/mobile/MobileAmendSheet";
-import AmendmentProposeModal from "../finance/amendments/AmendmentProposeModal";
-import { autoReasonFor } from "../finance/amendments/AmendmentItemRows";
+import PermintaanPerubahan from "../orders/perubahan/PermintaanPerubahan";
 import { MobilePurchaseRequisitions, prCreatedText, prRealizationText } from "../sales/mobile/MobileMdViews";
 import { MobileMdProducts } from "../sales/mobile/MobileMdProducts";
 import { CustomerFollowupSheet } from "../sales/mobile/MobileSalesFlows";
@@ -20,8 +18,6 @@ import { EntityScopeProvider } from "../../context/EntityScopeContext";
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockOfflinePost = jest.fn();
-const mockPreview = jest.fn();
-const mockPropose = jest.fn();
 jest.mock("../../services/apiClient", () => ({
   __esModule: true,
   default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), patch: () => Promise.resolve({ data: {} }),
@@ -38,18 +34,6 @@ jest.mock("../finance/payments/paymentApi", () => ({
   assessVariance: async () => ({ needs_decision: false, direction: "none" }),
   varianceMeta: async () => ({ reasons: [] }),
   directionMeta: () => ({ label: "", bg: "#fff", fg: "#000" }),
-}));
-jest.mock("../finance/amendments/amendmentApi", () => ({
-  ...jest.requireActual("../finance/amendments/amendmentApi"),
-  errText: (e, fb) => fb,
-  listReasons: async () => [
-    { code: "qty_adjustment", label: "Penyesuaian jumlah", help: "Jumlah keliru" },
-    { code: "price_correction", label: "Koreksi harga", help: "" },
-    { code: "discount_grant", label: "Pemberian diskon", help: "" },
-  ],
-  previewAmendment: (...a) => mockPreview(...a),
-  proposeAmendment: (...a) => mockPropose(...a),
-  statusMeta: () => ({ label: "Diterapkan otomatis", bg: "#fff", fg: "#000" }),
 }));
 jest.mock("../catalog/VariantEditor", () => ({
   VariantEditor: (p) => { global.__r1Variant = p; return <div data-testid="stub-variant-editor" />; },
@@ -89,7 +73,7 @@ function routeGet(map) {
   });
 }
 afterEach(() => {
-  [mockGet, mockPost, mockOfflinePost, mockPreview, mockPropose].forEach((m) => m.mockReset());
+  [mockGet, mockPost, mockOfflinePost].forEach((m) => m.mockReset());
   document.body.innerHTML = "";
   delete global.__r1Variant;
 });
@@ -173,47 +157,48 @@ test("Kwitansi di mode Semua PT (MN-T3 §A): Simpan kwitansi mati dengan petunju
 
 const ORDER = { id: "so1", number: "KSC/SO-0001", customer_name: "Toko A", grand_total: 100000, order_discount_percent: 0,
   items: [{ product_id: "p1", product_name: "Ceruty", sku: "CR-1", unit: "meter", quantity: 10, price: 10000, discount_percent: 0 }] };
-const PREVIEW = { impact: { delta: -10000, amount_before: 100000, amount_after: 90000 }, method: "re_derive", requires_approval: false, policy: {} };
+const KONTEKS = { mode: "semua", blocked: null, pending: null, value_locked_reason: "", variants: {}, customer: { id: "c1", addresses: [] },
+  reasons: [{ code: "qty_adjustment", label: "Penyesuaian jumlah" }, { code: "discount_grant", label: "Pemberian diskon" }],
+  can: { terms: false, loosen_term: false, price: true, line_discount: true, order_discount: true } };
+const PRATINJAU = { lines: [{ product_id: "p1", product_name: "Ceruty", action: "ubah", before: { quantity: 10, unit: "meter", price: 10000, discount_percent: 0 },
+  after: { quantity: 9, unit: "meter", price: 10000, discount_percent: 0 }, delta: -11100 }], changes: [], before: { grand_total: 111000 },
+  after: { grand_total: 97902 }, impact: { delta: -13098 }, requires_approval: true, approvers: ["Manajer"], changes_value: true, stock: { lines: [] } };
 
-test("Amandemen HP = AmendmentProposeModal: diskon pesanan + tautan bukti, alasan otomatis (bisa diganti), hasil → onClose(true)", async () => {
-  mockPreview.mockResolvedValue(PREVIEW);
-  mockPropose.mockResolvedValue({ number: "AMD-1", status: "auto_applied", method_label: "Dihitung ulang", impact: { delta: -10000 } });
+// G6-B (keputusan pemilik 6) — form koreksi lama & jendela ubah pesanan Admin Sales diganti SATU jendela "Permintaan perubahan" di
+// komputer dan HP; aturan yang dijaga uji ini tetap: form HP tidak diringkas, alasan boleh terisi sendiri, hasilnya memberi tahu pemanggil.
+test("Ubah pesanan HP = jendela komputer: diskon pesanan, bukti berkas, alasan boleh terisi sendiri, hasil → onClose(true)", async () => {
+  routeGet({ "/sales-orders/so1/change-context": KONTEKS, "/warehouse-sites": [] });
+  mockPost.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/change-preview") ? PRATINJAU
+    : url.endsWith("/attachments") ? { attachments: [] } : { ...PRATINJAU, id: "amd1", number: "AMD-1", status: "pending_approval", doc_number: "KSC/SO-0001" } }));
   const onClose = jest.fn();
-  const { host } = await mount(<MobileAmendSheet order={ORDER} user={{ name: "Sari Sales" }} onClose={onClose} />);
-  expect(q(host, "m-amd-sheet").className).toMatch(/\bkn-modal-card\b/);
-  for (const id of ["amd-principle-banner", "amd-reason-select", "amd-order-discount", "amd-note", "amd-att-name", "amd-att-url", "amd-att-add",
-    "amd-item-qty-p1", "amd-item-price-p1", "amd-item-disc-p1"]) expect(q(host, id)).not.toBeNull();
-  expect(q(host, "m-amd-submit")).toBeNull();                                // lembar HP ringkas lama sudah tidak ada
-  expect(host.textContent).toContain("Diusulkan oleh Sari Sales");
-  await act(async () => { typeInto(q(host, "amd-item-qty-p1"), "9"); });
-  await act(async () => { typeInto(q(host, "amd-order-discount"), "2"); });
-  await act(async () => { typeInto(q(host, "amd-att-name"), "Chat WA"); });
-  await act(async () => { typeInto(q(host, "amd-att-url"), "https://contoh/1"); });
-  await click(q(host, "amd-att-add"));
+  const { host } = await mount(<PermintaanPerubahan order={ORDER} onClose={onClose} />);
+  const d = document.body;
+  await act(async () => {});
+  expect(q(d, "ubah-pesanan").className).toMatch(/\bkn-modal-card\b/);
+  for (const id of ["ubah-alasan", "ubah-diskon-pesanan", "ubah-catatan", "ubah-bukti-pilih", "ubah-jumlah-p1", "ubah-harga-p1", "ubah-diskon-p1",
+    "ubah-cara-kirim", "ubah-alamat"]) expect(q(d, id)).not.toBeNull();
+  expect(q(d, "ubah-kirim").disabled).toBe(true);                            // belum ada yang diubah
+  await act(async () => { typeInto(q(d, "ubah-jumlah-p1"), "9"); });
+  await act(async () => { typeInto(q(d, "ubah-diskon-pesanan"), "2"); });
+  const foto = new File(["x"], "chat-toko.jpg", { type: "image/jpeg" });
+  await act(async () => {
+    const isi = q(d, "ubah-bukti-berkas");
+    Object.defineProperty(isi, "files", { value: [foto], configurable: true });
+    isi.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(q(d, "ubah-bukti-daftar").textContent).toContain("chat-toko.jpg");
   await wait(520);                                                           // pratinjau di-debounce 450 ms
-  expect(q(host, "amd-reason-auto")).not.toBeNull();                         // alur HP: alasan dipilih otomatis
-  expect(q(host, "amd-preview-impact")).not.toBeNull();
-  await click(q(host, "amd-propose-submit"));
-  expect(mockPropose).toHaveBeenCalledWith(expect.objectContaining({
-    doc_id: "so1", reason_code: "discount_grant", order_discount_percent: 2,
-    changes: [{ product_id: "p1", field: "quantity", to: 9 }],
-    attachments: [{ name: "Chat WA", url: "https://contoh/1" }],
-  }));
-  expect(q(host, "amd-result-status")).not.toBeNull();
-  await click(q(host, "amd-result-done"));
+  expect(q(d, "ubah-dampak-persetujuan").textContent).toContain("Disetujui oleh Manajer");
+  await click(q(d, "ubah-kirim"));
+  await act(async () => {});
+  const kirim = mockPost.mock.calls.find(([u]) => u === "/api/sales-orders/so1/changes");
+  expect(kirim[1]).toEqual(expect.objectContaining({ order_discount_percent: 2, lines: [{ product_id: "p1", quantity: 9 }], reason_code: "" }));
+  const unggah = mockPost.mock.calls.find(([u]) => u === "/api/amendments/amd1/attachments");
+  expect(unggah[1].get("file").name).toBe("chat-toko.jpg");
+  expect(q(d, "ubah-hasil").textContent).toContain("sampai disetujui Manajer");
+  await click(q(d, "ubah-selesai"));
   expect(onClose).toHaveBeenCalledWith(true);
-});
-
-test("Amandemen desktop: tanpa `autoReason` alasan tetap wajib dipilih manual (perilaku lama)", async () => {
-  mockPreview.mockResolvedValue(PREVIEW);
-  const { host } = await mount(<AmendmentProposeModal order={ORDER} currentUser={{ name: "Budi" }} onClose={() => {}} />);
-  expect(q(host, "amd-propose-modal").className).toMatch(/\bkn-modal-card\b/);
-  await act(async () => { typeInto(q(host, "amd-item-qty-p1"), "9"); });
-  await wait(520);
-  expect(q(host, "amd-reason-auto")).toBeNull();
-  expect(q(host, "amd-propose-submit").disabled).toBe(true);
-  expect(autoReasonFor([{ field: "price" }], false, [{ code: "price_correction" }])).toBe("price_correction");
-  expect(autoReasonFor([{ field: "quantity" }], false, [{ code: "price_correction" }])).toBe("");   // kode tak aktif → manual
+  expect(host).not.toBeNull();
 });
 
 test("PR MD HP = PrCreateModal desktop: artikel → warna, supplier, alasan jalur, lokasi kirim; master seperti desktop", async () => {

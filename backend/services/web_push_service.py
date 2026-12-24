@@ -61,7 +61,10 @@ async def _user_may_see(user: Dict[str, Any], note: Dict[str, Any]) -> bool:
     from services.notification_scope import relevance_filter
     ent = note.get("entity_id")
     if ent and ent not in (user.get("allowed_entity_ids") or [user.get("home_entity_id")]):
-        return False
+        from services.lingkup_gudang import klausa_kabar
+        gudang = await klausa_kabar(user)   # G3-A — sama dengan kotak notifikasinya
+        if not gudang or not await db.notifications.count_documents({"$and": [{"id": note["id"]}, gudang]}, limit=1):
+            return False
     audience = await relevance_filter(user)
     return bool(await db.notifications.count_documents({"$and": [{"id": note["id"]}, audience]}, limit=1))
 

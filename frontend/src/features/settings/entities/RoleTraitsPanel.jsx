@@ -1,18 +1,28 @@
 /**
  * RoleTraitsPanel — PR-T4: bagian "Sifat peran" di editor peran (kolom kanan, di bawah "Akses semua badan usaha").
- * Empat isian yang dulu melekat pada nama peran dasar: data yang terlihat, halaman awal, kategori kerja, dan
+ * Isian yang dulu melekat pada nama peran dasar: data yang terlihat, lingkup kerja (G3-A), halaman awal, kategori kerja, dan
  * notifikasi peran lain yang ikut diterima. Nilai yang tidak disimpan = turunan ("Mengikuti …").
  *
  * `draft` = perubahan yang belum disimpan: { kunci: nilai } atau { kunci: null } (= kembali ke turunan).
  */
 import KNSelect from "../../../components/KNSelect";
 
-export const TRAIT_KEYS = ["data_scope", "home_view", "kategori_kerja", "notify_like"];
+export const TRAIT_KEYS = ["data_scope", "lingkup_kerja", "home_view", "kategori_kerja", "notify_like"];
 export const SCOPE_OPTIONS = [
   { value: "milik_sendiri", label: "Milik sendiri" },
   { value: "tim", label: "Milik sendiri dan timnya" },
   { value: "semua", label: "Semua di PT yang boleh dibuka" },
 ];
+/** G3-A — sama dengan `role_registry.WORK_SCOPE_LABEL`. */
+export const WORK_SCOPE_OPTIONS = [
+  { value: "pt", label: "Per PT yang ditugaskan" },
+  { value: "gudang", label: "Per gudang, semua PT" },
+];
+export const WORK_SCOPE_EFFECT = {
+  pt: "Akun hanya melihat dan mengerjakan PT yang ditugaskan kepadanya.",
+  gudang: "Di layar gudang, akun melihat dan mengerjakan barang semua PT yang ada di gudangnya tanpa memilih PT. "
+    + "Harga jual, harga pokok, dan nilai uang tidak ditampilkan.",
+};
 export const CATEGORY_OPTIONS = [
   { value: "", label: "Tidak ada" },
   { value: "sales", label: "Sales" },
@@ -34,7 +44,7 @@ export const CATEGORY_EFFECT = {
   pengawas: "Tidak menerima notifikasi giliran pelaksana; boleh meminta daftar seluruh gudang; Meja Saya · Manajer.",
 };
 export const TRAIT_LABEL = {
-  data_scope: "Data yang terlihat", home_view: "Halaman awal", kategori_kerja: "Kategori kerja",
+  data_scope: "Data yang terlihat", lingkup_kerja: "Lingkup kerja", home_view: "Halaman awal", kategori_kerja: "Kategori kerja",
   notify_like: "Ikut menerima notifikasi untuk",
 };
 const FOLLOW = "__ikut__";
@@ -80,7 +90,7 @@ export function derivedTraits({ role, baseRole, roles }) {
   if (role?.traits_default && !baseChanged(role, baseRole)) return role.traits_default;
   const base = (roles || []).find((r) => r.id === baseRole);
   if (base?.traits) return { ...base.traits, notify_like: base.custom ? (base.traits.notify_like || []) : [base.id] };
-  return { data_scope: "semua", home_view: PROFILE_HOME, kategori_kerja: "", notify_like: [] };
+  return { data_scope: "semua", lingkup_kerja: "pt", home_view: PROFILE_HOME, kategori_kerja: "", notify_like: [] };
 }
 
 /** Nilai yang tampil di editor: draft → simpanan → turunan. `isDerived[k]` = tampil "Mengikuti …". */
@@ -114,6 +124,7 @@ export function traitPayload({ role, draft }) {
 
 export function traitValueLabel(key, value, { roles, choices } = {}) {
   if (key === "data_scope") return SCOPE_OPTIONS.find((o) => o.value === value)?.label || value || "—";
+  if (key === "lingkup_kerja") return WORK_SCOPE_OPTIONS.find((o) => o.value === (value || "pt"))?.label || value;
   if (key === "kategori_kerja") return CATEGORY_OPTIONS.find((o) => o.value === (value || ""))?.label || value;
   if (key === "home_view") return (choices || []).find((c) => c.view === value)?.label || value || "—";
   const names = (value || []).map((id) => (roles || []).find((r) => r.id === id)?.label || id);
@@ -164,6 +175,13 @@ export default function RoleTraitsPanel({ role, baseRole, roles, perms, draft, o
                   value={selectValue("data_scope")} options={withFollow(SCOPE_OPTIONS, "data_scope")}
                   onValueChange={(v) => set("data_scope", v)} />
         <p className="text-fs-12 text-kn-text-2">Berlaku untuk pelanggan, pesanan, pengajuan harga, prospek, pengiriman, dan permintaan desain.</p>
+      </div>
+      <div className="grid gap-1" data-testid="role-traits-work-scope">
+        <label className="text-fs-12 font-semibold text-kn-text">Lingkup kerja</label>
+        <KNSelect className="field" data-testid="role-traits-work-scope-select" disabled={disabled}
+                  value={selectValue("lingkup_kerja")} options={withFollow(WORK_SCOPE_OPTIONS, "lingkup_kerja")}
+                  onValueChange={(v) => set("lingkup_kerja", v)} />
+        <p className="text-fs-12 text-kn-text-2" data-testid="role-traits-work-scope-effect">{WORK_SCOPE_EFFECT[values.lingkup_kerja || "pt"]}</p>
       </div>
       <div className="grid gap-1" data-testid="role-traits-home">
         <label className="text-fs-12 font-semibold text-kn-text">Halaman awal</label>

@@ -36,6 +36,8 @@ GUARD_RE = re.compile(
     r"_load_session\(|_session\(|_qc_task\(|_roll\w*\(|pa\._get\(|resolve_scope_ids\(|_scope\(request\)|"
     r"require_permission\(request, [\"']rfid_device[\"']|_guarded\(|ctx\.can_access\(|can_access\(|_act\(|_doc_scope\(|_grn\(|_load\(|"
     r"resolve_list_scope\(|resolve_work_scope\(|"
+    # G3-A — `assert_entity_access` + kaitan fisik gudang (orang gudang bekerja per gudang, lintas PT)
+    r"pastikan_akses\(|wajib_di_gudang\(|"
     # kanal PERANGKAT (X-Device-Key) — identitas = perangkat terdaftar di gedungnya, bukan sesi pengguna
     r"_device\(request\)|ing\.authenticate\(")
 # Endpoint ber-parameter path yang SENGAJA tanpa penjaga dokumen — WAJIB beralasan.

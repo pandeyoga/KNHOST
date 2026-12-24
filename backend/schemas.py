@@ -430,6 +430,7 @@ class WMSTaskCreate(BaseModel):
     # BUKAN "0 roll" yang menyesatkan). Diisi manual saat memesan (rencana), atau
     # DIHITUNG dari roll nyata saat penerimaan/pengiriman/retur (lihat §U.D rencana).
     qty_rolls: Optional[int] = Field(None, ge=0)
+    owner_entity_id: str = ""   # G3-A — pemilik barang untuk tugas manual orang gudang (kosong = PT aktif)
 
 
 class ScannerScan(BaseModel):
@@ -941,6 +942,8 @@ class SalesReturnDecision(BaseModel):
     ack_flags: bool = False
     ack_note: str = ""
     roll_qty_overrides: Dict[str, float] = {}
+    # G6-C — alasan tetap menerima retur yang lewat batas (`return_exception_service.periksa_batas`).
+    window_reason: str = ""
 
 
 # ─── R1 — Inspeksi & Settle (state machine + 4 outcome + partial) ────────────

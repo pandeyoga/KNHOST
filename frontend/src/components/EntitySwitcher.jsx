@@ -17,16 +17,19 @@ import { locationLabel, locationOptions, useLocationScopeSummary } from "./Locat
  *  5. **Cakupan lokasi selalu terbaca** di tombolnya; lokasi kerja yang belum diatur bertanda segitiga + anjuran.
  *
  * Props: entities · archived · value · onChange · canSwitch · homeEntityId · lokasi `{ value, onChange, entityKey, quiet }`
- * (kosong = akun tanpa urusan gudang).
+ * (kosong = akun tanpa urusan gudang) · hanyaLokasi (G3-A: akun yang bekerja per gudang — tanpa nama dan pilihan PT, bilah
+ * atas hanya menyebut gudangnya).
  */
 const SEARCH_THRESHOLD = 8;
 
 export default function EntitySwitcher({ lokasi = null, ...props }) {
+  if (props.hanyaLokasi && !lokasi) return null;
   return lokasi ? <DenganLokasi lokasi={lokasi} {...props} /> : <Pemilih {...props} />;
 }
 
 function DenganLokasi({ lokasi, ...props }) {
   const summary = useLocationScopeSummary(lokasi.value, lokasi.entityKey);
+  if (props.hanyaLokasi && !summary?.view) return null;
   return <Pemilih {...props} lokasi={summary?.view ? { ...lokasi, summary } : null} />;
 }
 
@@ -41,7 +44,7 @@ const Pilihan = ({ aktif, testId, onClick, icon: Icon, children }) => (
   </button>
 );
 
-function Pemilih({ entities = [], archived = [], value = "all", onChange, canSwitch = true, homeEntityId = "", lokasi = null }) {
+function Pemilih({ entities = [], archived = [], value = "all", onChange, canSwitch = true, homeEntityId = "", lokasi = null, hanyaLokasi = false }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useRef(null);
@@ -61,6 +64,7 @@ function Pemilih({ entities = [], archived = [], value = "all", onChange, canSwi
     || archived.find((e) => e.id === value) || (canSwitch ? null : selectable[0] || entities[0]);
   const archivedActive = archived.some((e) => e.id === value);
   const viewAll = canSwitch && value === "all";
+  const namaPt = !hanyaLokasi;
   const label = viewAll ? "Semua PT" : entityShort(active, "PT");
 
   const lokasiOpsi = lokasi ? locationOptions(lokasi.summary) : [];
@@ -70,14 +74,14 @@ function Pemilih({ entities = [], archived = [], value = "all", onChange, canSwi
   const bisaBuka = canSwitch || lokasiOpsi.length > 1;
   const isi = (
     <>
-      {viewAll ? <Eye size={14} aria-hidden="true" /> : <Building2 size={14} aria-hidden="true" />}
-      <span className="entity-switcher-label">{label}</span>
+      {!namaPt ? <MapPin size={14} aria-hidden="true" /> : viewAll ? <Eye size={14} aria-hidden="true" /> : <Building2 size={14} aria-hidden="true" />}
+      {namaPt && <span className="entity-switcher-label">{label}</span>}
       {(viewAll || archivedActive) && (
         <span className="entity-switcher-ro-tag" data-testid="entity-switcher-readonly-tag">{archivedActive ? "arsip · baca saja" : "hanya lihat"}</span>
       )}
       {lokasi && (
-        <span className="entity-switcher-lokasi" data-semua={semuaGudang || undefined} data-testid="location-scope-bar-label">
-          <span aria-hidden="true">· </span>{semuaGudang ? "Semua gudang" : locationLabel(lokasi.summary)}
+        <span className="entity-switcher-lokasi" data-semua={(namaPt && semuaGudang) || undefined} data-testid="location-scope-bar-label">
+          {namaPt && <span aria-hidden="true">· </span>}{semuaGudang ? "Semua gudang" : locationLabel(lokasi.summary)}
           {lokasiBelum && !lokasi.quiet && <AlertTriangle size={14} className="text-kn-warning-text" aria-label="Lokasi kerja belum diatur" />}
           {lokasi.summary.restricted && <Lock size={12} aria-label="dibatasi" />}
         </span>
@@ -89,7 +93,7 @@ function Pemilih({ entities = [], archived = [], value = "all", onChange, canSwi
   if (!bisaBuka) {
     return (
       <div className="entity-switcher" data-testid="entity-switcher-locked">
-        <div className="entity-switcher-trigger" title={`Anda bekerja di ${label}`} style={{ cursor: "default" }}>{isi}</div>
+        <div className="entity-switcher-trigger" title={namaPt ? `Anda bekerja di ${label}` : `Gudang: ${semuaGudang ? "semua gudang" : locationLabel(lokasi.summary)}`} style={{ cursor: "default" }}>{isi}</div>
       </div>
     );
   }

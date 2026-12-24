@@ -2,6 +2,7 @@
  * RiwayatDokumen — perjalanan status satu surat di jendela Jejak Dokumen: kapan, dari status apa ke status apa, oleh siapa,
  * dan siapa yang memegangnya sekarang (G2-B). Sumber: `GET /documents/kejadian/{jenis}/{id}`.
  * Surat yang jenisnya tidak punya status tidak menampilkan bagian ini. Terbaru di atas; yang lama dibuka dengan satu tombol.
+ * Yang tidak tercatat dikatakan apa adanya: `terputus` = perjalanan ke status sekarang, `lubang` = sebelum satu kejadian.
  */
 import { useCallback, useEffect, useState } from "react";
 import Button from "../../../components/Button";
@@ -50,7 +51,7 @@ export default function RiwayatDokumen({ docType, docId }) {
       </div>
       {data.terputus && (
         <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="riwayat-terputus">
-          Sekarang {data.status_label}. Kapan dan oleh siapa berpindah ke status itu belum terekam.
+          Sekarang {data.status_label}. Perjalanannya sampai ke status itu tidak tercatat.
         </p>
       )}
       <ol className="mt-2 divide-y divide-kn-divider">
@@ -59,6 +60,7 @@ export default function RiwayatDokumen({ docType, docId }) {
             <p className="font-medium">{teksKejadian(k)}</p>
             <p className="text-fs-12 text-kn-text-2">{[when(k.at), k.actor_name].filter(Boolean).join(" · ")}</p>
             {k.note && <p className="text-fs-12">{k.note}</p>}
+            {k.lubang && <p className="text-fs-12 text-kn-text-2" data-testid="riwayat-lubang">Ada perpindahan sebelum ini yang tidak tercatat.</p>}
           </li>
         ))}
       </ol>

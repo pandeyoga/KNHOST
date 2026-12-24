@@ -9,7 +9,7 @@ from fastapi.responses import Response
 
 from dependencies import require_permission, audit
 from db import db
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, pastikan_akses
 from schemas_logistics import (DeliveryCreateIn, DeliveryUpdateIn, MyRouteIn, PickupHandoverIn, PositionIn,
                                TransitionIn, VehicleIn, VehicleStatusIn, VehicleUpdateIn)
 from services import logistics_service as lg
@@ -25,10 +25,21 @@ async def _guard(delivery_id: str, ctx) -> Dict[str, Any]:
     doc = await lg.get_delivery(delivery_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Pengiriman tidak ditemukan.")
-    assert_entity_access(doc, lg.COLL, ctx)
+    from entity_scope import pastikan_akses   # G3-A — pengiriman PT lain dari gudangnya
+    await pastikan_akses(doc, lg.COLL, ctx)
     from services import location_scope   # FIX-1 (B3a SCP-2) — pagar lokasi lewat gudang surat jalan
     await location_scope.assert_delivery(ctx.user, doc)
     return doc
+
+
+async def _cakupan(coll: str, ctx, entity_id: Optional[str]) -> Dict[str, Any]:
+    from entity_scope import cakupan_daftar   # G3-A — orang gudang: semua PT di gudangnya
+    return await cakupan_daftar(coll, {}, ctx, entity_id)
+
+
+def _pt_sopir(ctx, entity_id: Optional[str]) -> str:
+    """PT penyaring daftar sopir; "" = semua PT (orang gudang memilih sopir untuk surat jalan PT mana pun)."""
+    return entity_id or ("" if ctx.lintas_pt_gudang else ctx.active_entity_id)
 
 
 def _guard_driver_write(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
@@ -49,7 +60,7 @@ async def logistics_meta(request: Request) -> Dict[str, Any]:
 async def logistics_summary(request: Request, entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    return await lg.summary(resolve_list_scope(lg.COLL, {}, ctx, entity_id))
+    return await lg.summary(await _cakupan(lg.COLL, ctx, entity_id))
 
 
 @router.get("/dashboard")
@@ -57,9 +68,8 @@ async def logistics_dashboard(request: Request, entity_id: Optional[str] = Query
     """Dasbor Pengiriman: KPI, visual status/moda, antrean aksi cepat, armada, riwayat singkat."""
     actor = await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    data = await lg.dashboard(resolve_list_scope(lg.COLL, {}, ctx, entity_id),
-                              resolve_list_scope("shipments", {}, ctx, entity_id),
-                              entity_id or ctx.active_entity_id)
+    data = await lg.dashboard(await _cakupan(lg.COLL, ctx, entity_id), await _cakupan("shipments", ctx, entity_id),
+                              _pt_sopir(ctx, entity_id))
     boleh = await lg.boleh_lihat_kode_ambil(actor)   # G2-C1 Fase 0 (W2) — izin, bukan nama peran
     data["active"] = [lg.redact_for(r, boleh) for r in data["active"]]
     return data
@@ -72,7 +82,7 @@ async def logistics_history(request: Request, entity_id: Optional[str] = Query(N
                             page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=200)) -> Dict[str, Any]:
     await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    return await lg.history(resolve_list_scope(lg.COLL, {}, ctx, entity_id), date_from, date_to, mode, status, q, page, size)
+    return await lg.history(await _cakupan(lg.COLL, ctx, entity_id), date_from, date_to, mode, status, q, page, size)
 
 
 # ─── Armada internal ──────────────────────────────────────────────────────────
@@ -80,7 +90,7 @@ async def logistics_history(request: Request, entity_id: Optional[str] = Query(N
 async def fleet_availability(request: Request, entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    return await fleet.availability(resolve_list_scope(fleet.COLL, {}, ctx, entity_id), entity_id or ctx.active_entity_id)
+    return await fleet.availability(await _cakupan(fleet.COLL, ctx, entity_id), _pt_sopir(ctx, entity_id))
 
 
 @router.get("/fleet/vehicles")
@@ -91,7 +101,7 @@ async def list_vehicles(request: Request, entity_id: Optional[str] = Query(None)
     ctx = await entity_ctx(request)
     from pagination import clamp_limit, window_meta, window_headers
     lim, sk = clamp_limit(limit, 500, 500), clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    scope = resolve_list_scope(fleet.COLL, {}, ctx, entity_id)
+    scope = await _cakupan(fleet.COLL, ctx, entity_id)
     rows = await fleet.list_vehicles(scope, skip=sk, limit=lim)
     total = await db[fleet.COLL].count_documents(scope)
     from fastapi.encoders import jsonable_encoder
@@ -104,7 +114,10 @@ async def create_vehicle(payload: VehicleIn, request: Request) -> Dict[str, Any]
     actor = await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
     try:
-        doc = await fleet.create_vehicle(payload.model_dump(), actor["name"], ctx.active_entity_id)
+        from services.lingkup_gudang import pt_isian   # G3-A — kendaraan milik satu PT
+        ent = pt_isian(ctx, payload.entity_id, "Pilih dulu kendaraan ini milik PT mana.") if ctx.lintas_pt_gudang \
+            else ctx.active_entity_id
+        doc = await fleet.create_vehicle(payload.model_dump(), actor["name"], ent)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "fleet_vehicle_create", fleet.COLL, doc["id"], {"plate": doc["plate"]})
@@ -118,7 +131,7 @@ async def update_vehicle(vehicle_id: str, payload: VehicleUpdateIn, request: Req
     cur = await db.fleet_vehicles.find_one({"id": vehicle_id}, {"_id": 0})
     if not cur:
         raise HTTPException(status_code=404, detail="Kendaraan tidak ditemukan.")
-    assert_entity_access(cur, fleet.COLL, ctx)
+    await pastikan_akses(cur, fleet.COLL, ctx)
     try:
         doc = await fleet.update_vehicle(vehicle_id, payload.model_dump(exclude_unset=True), actor["name"])
     except ValueError as e:
@@ -134,7 +147,7 @@ async def set_vehicle_status(vehicle_id: str, payload: VehicleStatusIn, request:
     cur = await db.fleet_vehicles.find_one({"id": vehicle_id}, {"_id": 0})
     if not cur:
         raise HTTPException(status_code=404, detail="Kendaraan tidak ditemukan.")
-    assert_entity_access(cur, fleet.COLL, ctx)
+    await pastikan_akses(cur, fleet.COLL, ctx)
     try:
         doc = await fleet.set_vehicle_status(vehicle_id, payload.status, payload.note, actor["name"])
     except ValueError as e:
@@ -154,7 +167,8 @@ def _scope_ids(ctx) -> List[str]:
 @router.get("/trip/candidates")
 async def trip_candidates(request: Request) -> List[Dict[str, Any]]:
     await require_permission(request, "logistics", "manage")
-    return await trips.trip_candidates(_scope_ids(await entity_ctx(request)))
+    ctx = await entity_ctx(request)
+    return await trips.trip_candidates(_scope_ids(ctx), ctx.warehouse_ids if ctx.lintas_pt_gudang else None)
 
 
 @router.post("/trip/picking-list")
@@ -179,7 +193,7 @@ async def delivery_manifest(delivery_id: str, request: Request) -> Dict[str, Any
 async def unassigned_shipments(request: Request, entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
     await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
-    return await lg.unassigned_shipments(resolve_list_scope("shipments", {}, ctx, entity_id))
+    return await lg.unassigned_shipments(await _cakupan("shipments", ctx, entity_id))
 
 
 @router.get("/drivers")
@@ -187,7 +201,7 @@ async def list_drivers(request: Request, entity_id: Optional[str] = Query(None))
     """Daftar akun sopir (peran `driver`) untuk ditugaskan ke pengiriman."""
     await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
-    return await lg.list_drivers(entity_id or ctx.active_entity_id)
+    return await lg.list_drivers(_pt_sopir(ctx, entity_id))
 
 
 @router.post("/my-route")
@@ -241,8 +255,20 @@ async def list_deliveries(request: Request, entity_id: Optional[str] = Query(Non
 async def create_delivery(payload: DeliveryCreateIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
+    pt = ctx.active_entity_id
+    if ctx.lintas_pt_gudang:   # G3-A — PT dari surat jalannya, gudangnya wajib tempat kerja petugas
+        from services.lingkup_gudang import pt_tunggal, wajib_di_gudang
+        sjs = await db.shipments.find({"id": {"$in": payload.shipment_ids}},
+                                      {"_id": 0, "entity_id": 1, "warehouse_id": 1}).to_list(None)
+        for w in {s.get("warehouse_id") for s in sjs}:
+            await wajib_di_gudang(ctx, w, "mengirim barang dari gudang ini")
+        pt = pt_tunggal(sjs, "entity_id")
+        if sjs and not pt:
+            raise HTTPException(status_code=400, detail=(
+                "Surat jalan yang dipilih milik lebih dari satu PT. Buat satu pengiriman per PT; mobilnya boleh sama."))
+        pt = pt or ctx.active_entity_id
     try:
-        doc = await lg.create_delivery(payload.model_dump(), actor, ctx.active_entity_id)
+        doc = await lg.create_delivery(payload.model_dump(), actor, pt, armada_bersama=ctx.lintas_pt_gudang)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_create", lg.COLL, doc["id"],

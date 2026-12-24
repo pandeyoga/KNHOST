@@ -8,7 +8,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G1-A | 1 | Isi pesanan khusus sampai utuh ke Desain, R&D, sample, PO | tergabung | [hasil](hasil/G1-A.md) |
 | G1-B | 1, 3 | Printer bebas gudang, cetak ulang per barang | tergabung | [hasil](hasil/G1-B.md) |
 | G1-C | 1 | Prospek, belum lunas, hasil kunjungan, unduhan sales | tergabung | [hasil](hasil/G1-C.md) |
-| G1-D | 1, 2 | Stok per kota, aturan lot di semua jalur, pemenuhan jujur | diperbaiki sesudah ditinjau | [hasil](hasil/G1-D.md) |
+| G1-D | 1, 2 | Stok per kota, aturan lot di semua jalur, pemenuhan jujur | tergabung | [hasil](hasil/G1-D.md) |
 | G1-E | 1, 2 | Cakupan data ditegakkan di satu pintu | tergabung | [hasil](hasil/G1-E.md) |
 | G1-F | 1 | Uang: klaim dokumen bersama, kirim ulang aman | tergabung | [hasil](hasil/G1-F.md) |
 | G1-G | 1 | Cetakan, retur beli, umpan balik desain, skrip luar | tergabung | [hasil](hasil/G1-G.md) |
@@ -16,31 +16,31 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | X1 | — | Pemeriksaan bagian yang belum pernah diaudit: 20 temuan (5 tinggi, 9 sedang, 6 rendah) | selesai | dikerjakan G1-H, G1-I |
 | T0 | 1 | 11 uji yang sudah merah di `main` | tergabung | [hasil](hasil/T0.md) |
 | G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | diperbaiki sesudah ditinjau | [hasil](hasil/G1-H.md) |
-| G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | diperbaiki sesudah ditinjau | [hasil](hasil/G1-I.md) |
+| G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | ditinjau ulang | [hasil](hasil/G1-I.md) |
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | tergabung | [hasil](hasil/G5-A.md) |
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
-| G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | jalan | |
+| G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | ditinjau ulang | [hasil](hasil/G2-B.md) |
 | G2-C | 2 | Sisa satu-sumber, ganti sandi sendiri, penjaga | antre | |
-| G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | jalan | |
-| G3-B | 3 | Aplikasi HP gudang lengkap | antre | |
+| G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | diperbaiki sesudah ditinjau | [hasil](hasil/G3-A.md) |
+| G3-B | 3 | Aplikasi HP gudang lengkap | jalan | |
 | G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | antre | |
 | G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | antre | |
 | G4-B | 4 | Info perjalanan retur | antre | |
-| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | jalan | |
-| G5-C | 5 | Keep dan Pending, rincian pelanggan | antre | |
-| G5-D | 5 | Siap data besar | antre | |
-| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | jalan | |
-| G6-B | 6 | Koreksi pesanan satu pintu | jalan | |
-| G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
+| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | diperbaiki sesudah ditinjau | [hasil](hasil/G5-B.md) |
+| G5-C | 5 | Keep dan Pending, rincian pelanggan | jalan | |
+| G5-D | 5 | Siap data besar | jalan | |
+| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | diperbaiki sesudah ditinjau | [hasil](hasil/G6-A.md) |
+| G6-B | 6 | Koreksi pesanan satu pintu | ditinjau | [hasil](hasil/G6-B.md) |
+| G6-C | 6 | Retur ringkas satu alur | ditinjau ulang | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
 | G7-T | 7 | Tahan mati di tengah transaksi | jalan | |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | jalan | |
 | G7-L3 | 7 | Layar gudang dan logistik | antre | |
-| G7-L4 | 7 | Layar keuangan | jalan | |
+| G7-L4 | 7 | Layar keuangan | tergabung | [hasil](hasil/G7-L4.md) |
 | G7-L5 | 7 | Layar akuntansi, pajak, SDM | tergabung | [hasil](hasil/G7-L5.md) |
 | G7-L6 | 7 | Layar pengaturan | tergabung | [hasil](hasil/G7-L6.md) |
 | G7-L7 | 7 | Kerja harian, analitik, dokumen, persetujuan | tergabung | [hasil](hasil/G7-L7.md) |
 | G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
-| G8-B | 8 | WorkHub | antre | |
+| G8-B | 8 | WorkHub | jalan | |
 | X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | antre | |

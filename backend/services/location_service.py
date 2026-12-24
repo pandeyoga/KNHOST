@@ -47,6 +47,26 @@ async def _bin_occupancy(warehouse_id: str) -> Dict[str, Dict[str, Any]]:
     return occ
 
 
+async def isi_rak(warehouses: List[Dict[str, Any]]) -> Dict[str, Dict[str, int]]:
+    """G3-A — "Isi gudang" Papan Manajer: {gudang: rak terisi, jumlah rak, roll di gudang, roll belum dirak}. Rak dan roll
+    milik gudang, jadi isinya dihitung dari semua PT. Dulu jumlah kain (yard/kg) dibandingkan dengan kapasitas rak yang
+    satuannya lain, sehingga persennya tidak berarti."""
+    from services.roll_service import PHYSICAL_STATUS_TO_BUCKET
+    rak = {w["id"]: {b["bin_id"] for b in flatten_bins(w) if b["bin_id"]} for w in warehouses}
+    out = {wid: {"rak_terisi": 0, "rak_total": len(s), "roll_total": 0, "roll_belum_dirak": 0} for wid, s in rak.items()}
+    async for g in db.inventory_rolls.aggregate([
+            {"$match": {"warehouse_id": {"$in": list(rak)}, "length_remaining": {"$gt": 0},
+                        "status": {"$in": list(PHYSICAL_STATUS_TO_BUCKET.keys())}}},
+            {"$group": {"_id": {"w": "$warehouse_id", "b": "$bin_id"}, "n": {"$sum": 1}}}]):
+        wid, bin_id = g["_id"]["w"], g["_id"].get("b")
+        out[wid]["roll_total"] += g["n"]
+        if bin_id in rak[wid]:
+            out[wid]["rak_terisi"] += 1
+        else:
+            out[wid]["roll_belum_dirak"] += g["n"]
+    return out
+
+
 def _merge_units(rows: List[Dict[str, float]]) -> Dict[str, float]:
     out: Dict[str, float] = {}
     for r in rows:

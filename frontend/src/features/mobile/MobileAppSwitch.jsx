@@ -26,7 +26,7 @@ import { DocPreviewHost } from "../documents/preview/DocPreviewModal";
 import { mobileAppKind } from "./mobileLayout";
 
 export default function MobileAppSwitch({
-  user, token, entities, selectedEntity, onSelectEntity, locationChoice = "", onLocationChange,
+  user, token, entities, lingkupGudang = false, selectedEntity, onSelectEntity, locationChoice = "", onLocationChange,
   notifications, unreadCount, notifProps, onMarkAllRead, onMarkRead, onPollNotifications,
   onOpenFull, onOpenDocument, onNavigateTo, onLogout, onForceDesktop, onNavigate, wantsTanya, initialTab, onTabHp,
   // MobileSalesApp
@@ -35,14 +35,14 @@ export default function MobileAppSwitch({
 }) {
   // Props kerangka HP — identik untuk keempat aplikasi.
   const shell = {
-    user, entities, selectedEntity, onSelectEntity,
+    user, entities, lingkupGudang, selectedEntity, onSelectEntity,
     notifications, unreadCount, notifProps, onMarkAllRead, onMarkRead, onPollNotifications,
     onOpenFull, onOpenDocument, onLogout, onForceDesktop,
     initialTab, onTabHp,   // tab yang dibuka lagi saat kembali dari layar bersama & pencatat tab yang sedang tampil
     locationChoice, onLocationChange,   // FIX-1 (K-B1-01) — bilah cakupan lokasi di app bar HP
   };
   const wrap = (app) => (
-    <EntityScopeProvider selectedEntity={selectedEntity} entities={entities} canSwitch pickEntity={onSelectEntity}>
+    <EntityScopeProvider selectedEntity={selectedEntity} entities={entities} canSwitch lingkupGudang={lingkupGudang} pickEntity={onSelectEntity}>
       <AppNavProvider role={user?.role} onNavigateTo={onNavigateTo} onOpenDocument={onOpenDocument}>
         {app}
         {/* G5-C — nomor dokumen di dalam aplikasi HP (rincian pelanggan) membuka ringkasannya; dulu tidak ada yang menggambarnya. */}

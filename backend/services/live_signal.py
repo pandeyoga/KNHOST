@@ -64,10 +64,15 @@ async def resolve(path: str, entity_header: str, holder: dict, body: Optional[by
     pt = _pt_dari_badan(body)
     if pt:
         return Resolution(2, pt, True, None)
+    actor = holder.get("actor")
+    if actor:   # G3-A — petugas gudang mengerjakan barang PT mana pun; PT aktifnya bukan petunjuk PT dokumennya
+        from services.lingkup_gudang import semua_pt
+        semua = await semua_pt(actor)
+        if semua:
+            return Resolution(4, [], False, semua)
     aktif = holder.get("active_entity")
     if aktif and (entity_header or "").strip().lower() != "all" and not (path or "").startswith(HANDHELD_PREFIX):
         return Resolution(3, [aktif], True, None)
-    actor = holder.get("actor")
     scope = None
     if actor:
         import entity_scope  # impor lambat: entity_scope menarik dependencies/db

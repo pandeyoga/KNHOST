@@ -76,6 +76,24 @@ test("dokumen lama yang riwayatnya terputus menyebut status sekarang apa adanya"
   expect(q("riwayat-terputus").textContent).toContain("Sekarang Sudah diambil");
 });
 
+test("dokumen lama tanpa riwayat: tanggal dibuat tanpa status, lalu status sekarang yang tidak tercatat jalannya", async () => {
+  mockGet.mockResolvedValue({ data: { terputus: true, status_label: "Selesai", pemegang: {},
+    kejadian: [{ ...kejadian(1)[0], label_ke: "", status_ke: "", lubang: false }] } });
+  await pasang(<RiwayatDokumen docType="sales_order" docId="so_1" />);
+  expect(q("riwayat-terputus").textContent).toBe("Sekarang Selesai. Perjalanannya sampai ke status itu tidak tercatat.");
+  expect(semua("riwayat-baris")).toHaveLength(1);
+  expect(q("riwayat-baris").textContent).toMatch(/^Dibuat/);
+  expect(q("riwayat-baris").textContent).not.toContain("Selesai");
+});
+
+test("lubang di tengah linimasa bertanda pada kejadian sesudahnya saja", async () => {
+  const [a, b, c] = kejadian(3);
+  mockGet.mockResolvedValue({ data: { kejadian: [a, { ...b, lubang: true }, c], pemegang: {} } });
+  await pasang(<RiwayatDokumen docType="sales_order" docId="so_1" />);
+  expect(semua("riwayat-lubang")).toHaveLength(1);
+  expect(semua("riwayat-baris")[1].textContent).toContain("Ada perpindahan sebelum ini yang tidak tercatat.");
+});
+
 test("riwayat gagal dimuat: pesannya tampil", async () => {
   mockGet.mockRejectedValue(new Error("putus"));
   await pasang(<RiwayatDokumen docType="sales_order" docId="so_1" />);
@@ -100,6 +118,10 @@ test("kesehatan: catatan kejadian yang tertunda terlihat; tanpa kegagalan tidak 
   await pasang(<ConfigHealthPanel onOpenSetting={() => {}} />);
   expect(q("cfg-health-kejadian").textContent).toContain("2 riwayat dokumen belum tercatat");
   expect(q("cfg-health-kejadian").textContent).toContain("SO-1");
+  await lepas();
+  mockGet.mockResolvedValue({ data: { ...isi, kejadian: { gagal: 0, tertunda: 0, dibuang: 3, contoh: [] } } });
+  await pasang(<ConfigHealthPanel onOpenSetting={() => {}} />);
+  expect(q("cfg-health-kejadian").textContent.trim()).toBe("3 riwayat dokumen tidak bisa disusulkan; linimasa dokumennya diberi tanda.");
   await lepas();
   mockGet.mockResolvedValue({ data: { ...isi, kejadian: { gagal: 0, tertunda: 0, contoh: [] } } });
   await pasang(<ConfigHealthPanel onOpenSetting={() => {}} />);

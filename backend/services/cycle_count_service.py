@@ -76,9 +76,13 @@ async def complete(session_id: str, actor_name: str, scope_ids: List[str]) -> Di
     if sess["status"] != "open":
         raise HTTPException(status_code=400, detail="Sesi sudah selesai")
     # Sesi 14 — klaim saga sesi (status open) sesudah validasi; klik ganda/balapan → 409, satu CC saja.
+    # G2-B — sesi yang tertinggal terkunci padahal hasilnya sudah tersimpan diteruskan: tinggal sesinya yang ditutup.
     from services import atomic_claim as _saga
-    await _saga.claim("rfid_verify_sessions", session_id, "cycle_count_complete", actor=actor_name,
-                      precondition={"status": "open"})
+    tertinggal = (sess.get(_saga.LOCK) or {}).get("action") == "cycle_count_complete" and \
+        await db.rfid_cycle_counts.find_one({"session_id": session_id}, {"_id": 0, "id": 1})
+    if not tertinggal:
+        await _saga.claim("rfid_verify_sessions", session_id, "cycle_count_complete", actor=actor_name,
+                          precondition={"status": "open"})
     sess = await db.rfid_verify_sessions.find_one({"id": session_id}, {"_id": 0})  # RF-10 — snapshot sesudah klaim
     simulated = "simulated" in (sess.get("scan_sources") or [])  # RF-07 — laporan ditandai simulasi
     expected = {e["epc"]: e for e in sess.get("expected", [])}
@@ -117,12 +121,15 @@ async def complete(session_id: str, actor_name: str, scope_ids: List[str]) -> Di
                "extra_rate_pct": pct(len(extra_items), found + len(extra_items)),
                "unresolved_count": len(missing) + len(extra_items) + untagged_n}
     now = now_iso()
+    isi_sesi = {"result": "simulated" if simulated else (
+                    "clean" if not missing and not extra_items and not untagged_n else "with_issues"),
+                "missing": [m["epc"] for m in missing], "extra": extra_epcs}
     # G3 D4-CC-01 — satu sesi = satu hasil: retry (ack hilang / update sesi gagal) MENGADOPSI hasil lama.
     prior = await db.rfid_cycle_counts.find_one({"session_id": session_id}, {"_id": 0})
     if prior:
         await ccs.transition(session_id, "rfid_complete", "completed", actor_name=actor_name, claimed=True, return_doc=False,
                              collection="rfid_verify_sessions", extra_filter={"kind": "cycle_count"},
-                             set_fields={"completed_at": prior.get("created_at", now), "cycle_count_id": prior["id"]})
+                             set_fields={**isi_sesi, "completed_at": prior.get("created_at", now), "cycle_count_id": prior["id"]})
         return safe_doc(prior)
     cc = {
         "id": f"rcc_{session_id}",
@@ -147,11 +154,8 @@ async def complete(session_id: str, actor_name: str, scope_ids: List[str]) -> Di
         cc = won
     # FIX-10 — tulisan akhir klaim lewat tabel `cycle_count_state`: CAS `open` + kunci dipegang, riwayat status.
     await ccs.transition(session_id, "rfid_complete", "completed", actor_name=actor_name, claimed=True, return_doc=False,
-                         collection="rfid_verify_sessions", extra_filter={"kind": "cycle_count"}, set_fields={
-                             "result": "simulated" if simulated else (
-                                 "clean" if not missing and not extra_items and not untagged_n else "with_issues"),
-                             "missing": [m["epc"] for m in missing], "extra": extra_epcs,
-                             "completed_at": now, "cycle_count_id": cc["id"]})
+                         collection="rfid_verify_sessions", extra_filter={"kind": "cycle_count"},
+                         set_fields={**isi_sesi, "completed_at": now, "cycle_count_id": cc["id"]})
     return safe_doc(cc)
 
 

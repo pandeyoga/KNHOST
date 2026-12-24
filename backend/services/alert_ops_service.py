@@ -178,7 +178,7 @@ async def notify_po_arrival(task: Dict[str, Any]) -> int:
         "po_arrival_gudang", task.get("entity_id"),
         notif_type="po_arrival", ref=f"po_arrival_wh:{task.get('id', '')}",
         title=f"Penerimaan selesai: {po_number or prod_name}",
-        body=body, severity="info", link="operations", dedupe_scope="day",
+        body=body, severity="info", link="operations", dedupe_scope="day", warehouse_id=task.get("warehouse_id") or "",
     ))
 
     # Sales yang pesanannya Pending atas barang ini perlu tahu barangnya sudah tiba. Yang benar-benar terisi dikabari

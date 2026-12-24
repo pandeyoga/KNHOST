@@ -102,7 +102,7 @@ function useJejakTab(tab, pertama, pilih) {
 }
 
 export default function MobileShell({
-  user, entities = [], selectedEntity, onSelectEntity, locationChoice = "", onLocationChange,
+  user, entities = [], lingkupGudang = false, selectedEntity, onSelectEntity, locationChoice = "", onLocationChange,
   tabs = [], tab: tabProp, onTabChange, onTabHp, initialTab, moreTab,
   notifications = [], unreadCount = 0, notifProps = {}, onMarkAllRead, onMarkRead, onPollNotifications, onOpenNotif,
   notifDecideOf, initialNotifOpen = false, onOpenFull, onForceDesktop, onLogout, topSlot = null,
@@ -149,7 +149,7 @@ export default function MobileShell({
     setNotifOpen(false);
   };
 
-  // PT di kepala: yang boleh dipilih akun ini. Satu PT → hanya nama (tanpa pilihan).
+  // PT di kepala: yang boleh dipilih akun ini. Satu PT → hanya nama (tanpa pilihan). Akun gudang (G3-A) → hanya lokasinya.
   const boleh = user?.allowed_entity_ids || [];
   const pilihan = entities.filter((e) => !boleh.length || boleh.includes(e.id));
   const judul = [...lapisan].reverse().find((l) => l.judul)?.judul || active.judul || active.label;
@@ -163,7 +163,7 @@ export default function MobileShell({
         )}
         <h1 className={`m-title${String(judul).length > 18 ? " judul-panjang" : ""}`} data-testid="mobile-appbar-title">{judul}</h1>
         {pilihan.length > 0 && onSelectEntity && (
-          <EntitySwitcher entities={pilihan} value={selectedEntity} onChange={onSelectEntity} canSwitch={pilihan.length > 1}
+          <EntitySwitcher entities={pilihan} value={selectedEntity} onChange={onSelectEntity} canSwitch={pilihan.length > 1 && !lingkupGudang} hanyaLokasi={lingkupGudang}
             homeEntityId={user?.home_entity_id || ""}
             lokasi={onLocationChange && showsLocationScope(user)
               ? { value: locationChoice, onChange: onLocationChange, entityKey: selectedEntity, quiet: !can(user?.permissions, "wms", "view") } : null} />
