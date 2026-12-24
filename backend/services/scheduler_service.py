@@ -21,6 +21,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from pymongo.errors import DuplicateKeyError
+
 from db import db
 from core_utils import new_id, now_iso
 from services.book_date import awal_hari
@@ -704,7 +706,18 @@ def _owner_alive(owner: str) -> bool:
 
 
 async def _try_acquire_lock() -> bool:
-    doc = await db.system_settings.find_one({"scope": SETTINGS_SCOPE}, {"_id": 0, "lock": 1}) or {}
+    """Ambil kunci penjadwal. G1-I (K4) — atomik: putusan dibuat dari kunci yang terbaca, lalu ditulis HANYA bila kunci
+    itu belum berubah; dari beberapa proses yang mulai bersamaan tepat satu yang mendapatkannya (dulu baca lalu tulis,
+    dua proses bisa sama-sama merasa mendapat kunci dan semua tugas jalan dua kali)."""
+    doc = await db.system_settings.find_one({"scope": SETTINGS_SCOPE}, {"_id": 0, "lock": 1})
+    if doc is None:
+        # `_id` tetap: dua proses di basis data baru tidak melahirkan dua dokumen pengaturan
+        try:
+            await db.system_settings.insert_one({"_id": f"system_settings:{SETTINGS_SCOPE}", "id": new_id("set"),
+                                                 "scope": SETTINGS_SCOPE, "created_at": now_iso()})
+        except DuplicateKeyError:
+            logger.info("[scheduler] dokumen pengaturan baru saja dibuat proses lain.")
+        doc = {}
     lock = doc.get("lock") or {}
     fresh = (_epoch() - float(lock.get("heartbeat", 0) or 0)) < LOCK_TTL_SECONDS
     owner = lock.get("owner") or ""
@@ -716,18 +729,28 @@ async def _try_acquire_lock() -> bool:
         # Heartbeat masih segar tetapi PROSES pemegangnya sudah mati (mis. akibat
         # hot-reload uvicorn) → ambil alih sekarang, jangan tunggu TTL habis.
         logger.info("[scheduler] lock basi (proses %s mati) — diambil alih %s.", owner, _OWNER)
-    await db.system_settings.update_one(
-        {"scope": SETTINGS_SCOPE},
-        {"$set": {"lock": {"owner": _OWNER, "heartbeat": _epoch(), "since": now_iso()}},
-         "$setOnInsert": {"id": new_id("set"), "scope": SETTINGS_SCOPE,
-                          "created_at": now_iso()}},
-        upsert=True)
-    return True
+    res = await db.system_settings.update_one(
+        {"scope": SETTINGS_SCOPE, "lock.owner": lock.get("owner"), "lock.heartbeat": lock.get("heartbeat")},
+        {"$set": {"lock": {"owner": _OWNER, "heartbeat": _epoch(), "since": now_iso()}}})
+    if not res.matched_count:
+        logger.info("[scheduler] lock baru saja diambil proses lain — instance ini tidak menjadwalkan job.")
+    return bool(res.matched_count)
 
 
 async def _heartbeat() -> None:
-    await db.system_settings.update_one(
-        {"scope": SETTINGS_SCOPE}, {"$set": {"lock.owner": _OWNER, "lock.heartbeat": _epoch()}})
+    """Perpanjang kunci milik sendiri. Kunci sudah pindah (proses ini sempat membeku melewati TTL) → berhenti
+    menjadwalkan dan antre lagi; dulu kuncinya direbut balik sehingga dua proses menjalankan semua tugas."""
+    global _owns_lock, _scheduler
+    res = await db.system_settings.update_one(
+        {"scope": SETTINGS_SCOPE, "lock.owner": _OWNER}, {"$set": {"lock.heartbeat": _epoch()}})
+    if res.matched_count:
+        return
+    logger.warning("[scheduler] lock tidak lagi dipegang %s — penjadwal proses ini dihentikan, antre lagi.", _OWNER)
+    _owns_lock = False
+    if _scheduler is not None and _scheduler.running:
+        _scheduler.pause()   # tugas yang sedang jalan dibiarkan selesai (`shutdown` memotongnya)
+    _scheduler = None
+    asyncio.create_task(_lock_retry_loop())  # noqa: RUF006 — task siklus hidup app
 
 
 # ═══ Start / reschedule ══════════════════════════════════════════════════
