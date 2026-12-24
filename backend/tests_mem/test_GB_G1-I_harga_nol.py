@@ -199,23 +199,40 @@ async def test_G1I_X118_U9_diskon_sampai_nol_ditolak(klien, db, kepala_admin, me
             await sakelar(False)
 
 
-async def test_G1I_X118_U10_usulan_lama_diskon_penuh_ditolak_saat_disetujui(klien, db, kepala_admin):
-    """Usulan yang tersimpan sebelum aturan ini tidak lolos lewat persetujuan; baris yang memang Rp0 tidak menahan."""
+@pytest.mark.parametrize("jalur", ["permintaan", "koreksi"])
+async def test_G1I_X118_U10_usulan_lama_diskon_penuh_ditolak_saat_disetujui(klien, db, kepala_admin, jalur):
+    """Usulan yang tersimpan sebelum aturan ini tidak lolos lewat persetujuan; baris yang memang Rp0 tidak menahan.
+    G6-B: usul harga dari koreksi admin kini `permintaan_perubahan_service.ajukan`; koreksi (`propose`) yang disimpan
+    sebelum satu pintu itu ikut diuji."""
     from services import amendment_service as amd
-    cus, brg = await pelanggan(db, nama="Toko Harga Sepuluh Jaya"), await _barang(db, KSC, 20_000)
+    from services import permintaan_perubahan_service as pps
+    cus, brg = await pelanggan(db, nama=f"Toko Harga {uid('s')[-5:]}"), await _barang(db, KSC, 20_000)
     r = await klien.post("/api/sales-orders", headers=kepala_admin, json=_isi(cus, brg["id"]))
     assert r.status_code == 200, r.text
     so = r.json()["id"]
     aktor = {"id": "usr_uji_pengusul", "name": "Pengusul Uji", "role": "sales_admin"}
-    d = await amd.propose_price_edit(so, [{"product_id": brg["id"], "field": "price", "to": 10_000}], aktor, "uji")
-    await db.doc_amendments.update_one({"id": d["id"]}, {"$set": {"changes": [{**d["changes"][0],
+    pemutus = {"id": "usr_admin", "name": "Pemutus Uji", "role": "admin"}
+    pesanan = await db.sales_orders.find_one({"id": so}, {"_id": 0})
+    if jalur == "permintaan":
+        d = await pps.ajukan(pesanan, {"lines": [{"product_id": brg["id"], "price": 10_000}], "note": "uji"}, aktor)
+        lama = {"payload.permintaan.lines": [{"product_id": brg["id"], "discount_percent": 100}]}
+    else:
+        d = await amd.propose("sales_order", so, "price_correction", [
+            {"product_id": brg["id"], "field": "price", "to": 10_000}], aktor, note="uji", wajib_setuju=True)
+        lama = {}
+    assert d["status"] == "pending_approval"
+    await db.doc_amendments.update_one({"id": d["id"]}, {"$set": {**lama, "changes": [{**d["changes"][0],
         "field": "discount_percent", "from": 0, "to": 100}]}})
     with pytest.raises(amd.AmendmentError) as e:
-        await amd.decide(d["id"], "approve", {"id": "usr_admin", "name": "Pemutus Uji", "role": "admin"})
+        await amd.decide(d["id"], "approve", pemutus)
     assert "menjadi Rp0" in str(e.value)
     assert (await db.doc_amendments.find_one({"id": d["id"]}))["status"] == "pending_approval"
-    await amd.decide(d["id"], "reject", {"id": "usr_admin", "name": "Pemutus Uji", "role": "admin"})
+    kini = await db.sales_orders.find_one({"id": so}, {"_id": 0})
+    assert (kini["items"], kini["grand_total"]) == (pesanan["items"], pesanan["grand_total"])
+    await amd.decide(d["id"], "reject", pemutus)
     await db.sales_orders.update_one({"id": so}, {"$set": {"items.0.price": 0}})   # baris lama yang memang Rp0
     order = await db.sales_orders.find_one({"id": so}, {"_id": 0})
     from services.harga_pesanan import alasan_harga_akhir_nol
     assert alasan_harga_akhir_nol(order["items"], 0, [{**order["items"][0], "quantity": 5}], 0) == ""
+    r = await pps.pratinjau(order, {"lines": [{"product_id": brg["id"], "quantity": 5}]}, aktor)
+    assert r["after"]["grand_total"] == 0

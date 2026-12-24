@@ -11,7 +11,8 @@ Pemakai: `routers/sales_orders.create_order` (kasir komputer & HP, admin sales, 
 `so_override_service._new_item` (barang ditambahkan ke pesanan yang sudah ada); `routers/dashboard` memakai penandanya.
 Pesanan BS punya pemeriksaan sendiri (`bs_penjualan.periksa_harga`). Amandemen (juga usul harga dari koreksi admin)
 menolak harga ≤ 0, dan menolak diskon yang membuat HARGA AKHIR barang Rp0 (`alasan_harga_akhir_nol`), tanpa
-bergantung pada sakelar "boleh memberi diskon".
+bergantung pada sakelar "boleh memberi diskon". Satu pintu "Ubah pesanan" (`permintaan_perubahan_service`) memakai aturan yang
+sama saat pratinjau, diajukan, dan disetujui.
 """
 from __future__ import annotations
 
@@ -63,13 +64,17 @@ def harga_akhir(item: Dict[str, Any], diskon_pesanan: float = 0) -> float:
 
 
 def alasan_harga_akhir_nol(lama: Iterable[Dict[str, Any]], diskon_lama: float,
-                           baru: Iterable[Dict[str, Any]], diskon_baru: float) -> str:
+                           baru: Iterable[Dict[str, Any]], diskon_baru: float,
+                           tambahan: Iterable[Dict[str, Any]] = ()) -> str:
     """Kalimat penolakan bila perubahan membuat harga akhir barang yang tadinya berharga menjadi Rp0, atau "".
     Baris yang sejak semula Rp0 (sample gratis, pengganti retur, PT yang boleh menjual dengan harga nol) tidak menahan
-    koreksi lain."""
+    koreksi lain. `tambahan` (G6-B) = barang yang baru masuk pesanan (ditambah atau pengganti): yang berharga tidak boleh
+    berakhir Rp0; yang belum berharga diputus `alasan_tolak`."""
+    def nama(it: Dict[str, Any]) -> str:
+        return str(it.get("product_name") or it.get("sku") or it.get("product_id") or "")
     semula = {it.get("product_id"): harga_akhir(it, diskon_lama) for it in lama or []}
-    nol = [str(it.get("product_name") or it.get("sku") or it.get("product_id") or "") for it in baru or []
-           if semula.get(it.get("product_id"), 0) > 0 and harga_akhir(it, diskon_baru) <= 0]
+    nol = [nama(it) for it in baru or [] if semula.get(it.get("product_id"), 0) > 0 and harga_akhir(it, diskon_baru) <= 0]
+    nol += [nama(it) for it in tambahan or [] if float(it.get("price") or 0) > 0 and harga_akhir(it, diskon_baru) <= 0]
     return (f"Harga akhir {', '.join(nol[:3])} menjadi Rp0. Barang tidak bisa dijual Rp0: kurangi diskonnya."
             if nol else "")
 

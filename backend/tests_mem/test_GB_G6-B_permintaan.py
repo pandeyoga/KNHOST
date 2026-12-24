@@ -790,3 +790,177 @@ async def test_G6B_konteks_varian_dan_harga_tersamar(klien, db, dunia, kain, aku
     assert "10000" not in r.text and "15000" not in r.text and r.json()["version"] != ctx["version"]
     r = await pratinjau(klien, h, so["id"], {**JENIS["jumlah_naik"](kain), "version": r.json()["version"]})
     assert r.status_code == 200 and not any(x in r.text for x in ("10000", "15000", "1942500", "555000")), r.text
+
+
+# ── Harga akhir Rp0 (aturan G1-I) ───────────────────────────────────────────────────────────────────────────────────
+HARGA_NOL = {   # isian → nama barang yang disebut
+    "baris": (lambda k: {"lines": [{"product_id": k["merah"], "discount_percent": 100}]}, "Katun Merah"),
+    "hampir_penuh": (lambda k: {"lines": [{"product_id": k["merah"], "discount_percent": 99.99999}]}, "Katun Merah"),
+    "pesanan": (lambda k: {"order_discount_percent": 100}, "Katun Merah, Linen Polos"),
+    "gabungan": (lambda k: {"lines": [{"product_id": k["merah"], "discount_percent": 99.9}], "order_discount_percent": 99.99},
+                 "Katun Merah"),
+    "tambah": (lambda k: {"add_items": [{"product_id": k["biru"], "quantity": 5, "discount_percent": 100}]}, "Katun Biru"),
+    "tambah_gabungan": (lambda k: {"add_items": [{"product_id": k["biru"], "quantity": 5, "discount_percent": 99.9}],
+                                   "order_discount_percent": 99.99}, "Katun Biru"),
+    "ganti": (lambda k: {"lines": [{"product_id": k["merah"], "replace_with": k["biru"], "discount_percent": 100}]},
+              "Katun Biru"),
+    "ganti_dan_diskon_pesanan": (lambda k: {"lines": [{"product_id": k["merah"], "replace_with": k["biru"]},
+                                                      {"product_id": k["linen"], "remove": True}],
+                                            "order_discount_percent": 100}, "Katun Biru"),
+}
+
+
+@pytest.fixture
+async def kedua_diskon():
+    from services import config_resolver as resolver
+    kunci = ("sales.allow_item_discount", "sales.allow_order_discount")
+    for k in kunci:
+        await resolver.set_value(k, True, scope_type="entity", scope_id=KSC, reason="uji G6-B", actor="uji")
+    yield
+    for k in kunci:
+        await resolver.clear_layer(k, scope_type="entity", scope_id=KSC, actor="uji", reason="pulihkan")
+
+
+async def _belum_berubah(db, so: dict, kain: Dict[str, str], usulan: int = 0) -> None:
+    kini = await so_kini(db, so["id"])
+    assert (kini["items"], kini["allocations"], kini["grand_total"], kini["status"]) == (
+        so["items"], so["allocations"], so["grand_total"], so["status"])
+    assert "saga_lock" not in kini and await db.credit_notes.count_documents({"order_id": so["id"]}) == 0
+    assert await db.doc_amendments.count_documents({"doc_id": so["id"]}) == usulan
+    await stok_seimbang(db, kini, kain)
+
+
+async def _ditolak_harga_akhir(klien, d, oid: str, body: dict, nama: str) -> None:
+    kalimat = f"Harga akhir {nama} menjadi Rp0. Barang tidak bisa dijual Rp0: kurangi diskonnya."
+    for r in (await pratinjau(klien, d["h_sales"], oid, body), await ajukan(klien, d["h_sales"], oid, body)):
+        assert r.status_code == 400 and r.json()["detail"] == kalimat, r.text
+
+
+@pytest.mark.parametrize("jenis", list(HARGA_NOL))
+async def test_G6B_harga_akhir_nol_ditolak_sakelar_mati(klien, db, dunia, kain, jenis):
+    """Sebab yang disebut tetap harga akhir Rp0, bukan sakelar diskonnya."""
+    so = await pesan(klien, db, dunia, kain)
+    isi, nama = HARGA_NOL[jenis]
+    await _ditolak_harga_akhir(klien, dunia, so["id"], isi(kain), nama)
+    await _belum_berubah(db, so, kain)
+
+
+@pytest.mark.parametrize("jenis", list(HARGA_NOL))
+async def test_G6B_harga_akhir_nol_ditolak_sakelar_menyala(klien, db, dunia, kain, kedua_diskon, jenis):
+    so = await pesan(klien, db, dunia, kain)
+    isi, nama = HARGA_NOL[jenis]
+    await _ditolak_harga_akhir(klien, dunia, so["id"], isi(kain), nama)
+    await _belum_berubah(db, so, kain)
+
+
+@pytest.mark.parametrize("jenis", ["baris", "pesanan", "gabungan"])
+async def test_G6B_harga_akhir_nol_ditolak_sesudah_disiapkan(klien, db, dunia, kain, kedua_diskon, jenis):
+    """Barang sudah disiapkan: hanya harga yang bisa dikoreksi, aturannya sama."""
+    so = await pesan(klien, db, dunia, kain)
+    await db.wms_tasks.update_one({"order_id": so["id"], "product_id": kain["merah"]}, {"$set": {"status": "picking"}})
+    isi, nama = HARGA_NOL[jenis]
+    await _ditolak_harga_akhir(klien, dunia, so["id"], isi(kain), nama)
+    await _belum_berubah(db, so, kain)
+
+
+@pytest.mark.parametrize("jenis", ["baris", "pesanan", "tambah", "ganti"])
+async def test_G6B_harga_akhir_nol_ditolak_saat_disetujui(klien, db, dunia, kain, kedua_diskon, jenis):
+    """Permintaan yang tersimpan sebelum aturan ini tidak lolos lewat persetujuan: tetap menunggu, tidak ada yang berubah."""
+    so = await pesan(klien, db, dunia, kain, faktur=True)
+    wajar = {"baris": {"lines": [{"product_id": kain["merah"], "discount_percent": 10}]},
+             "pesanan": {"order_discount_percent": 10},
+             "tambah": {"add_items": [{"product_id": kain["biru"], "quantity": 5, "discount_percent": 10}]},
+             "ganti": {"lines": [{"product_id": kain["merah"], "replace_with": kain["biru"], "discount_percent": 10}]}}[jenis]
+    amd = (await ajukan(klien, dunia["h_sales"], so["id"], wajar)).json()
+    assert amd["status"] == "pending_approval", amd
+    tempat = {"baris": "payload.permintaan.lines.0.discount_percent", "pesanan": "payload.permintaan.order_discount_percent",
+              "tambah": "payload.permintaan.add_items.0.beku.discount_percent",
+              "ganti": "payload.permintaan.add_items.0.beku.discount_percent"}[jenis]
+    await db.doc_amendments.update_one({"id": amd["id"]}, {"$set": {tempat: 100}})
+    r = await putus(klien, dunia["h_man"], amd["id"])
+    assert r.status_code == 400 and r.json()["detail"].startswith(f"Harga akhir {HARGA_NOL[jenis][1]} menjadi Rp0."), r.text
+    assert (await db.doc_amendments.find_one({"id": amd["id"]}))["status"] == "pending_approval"
+    await _belum_berubah(db, so, kain, usulan=1)
+    assert (await putus(klien, dunia["h_man"], amd["id"], "reject")).status_code == 200
+
+
+@pytest.mark.parametrize("sebab", ["harga", "diskon"])
+async def test_G6B_baris_yang_memang_nol_tidak_menahan(klien, db, dunia, kain, kedua_diskon, sebab):
+    """Baris yang sejak awal Rp0 (mis. pengganti retur) tidak menghalangi koreksi barang lain, juga saat disetujui."""
+    so = await pesan(klien, db, dunia, kain)
+    letak = next(n for n, i in enumerate(so["items"]) if i["product_id"] == kain["linen"])
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {
+        f"items.{letak}.price": 0} if sebab == "harga" else {f"items.{letak}.discount_percent": 100}})
+    for body in ({"lines": [{"product_id": kain["merah"], "quantity": 50}]},
+                 {"lines": [{"product_id": kain["merah"], "discount_percent": 10}], "order_discount_percent": 5},
+                 {"add_items": [{"product_id": kain["biru"], "quantity": 50}]}):
+        r = await ajukan(klien, dunia["h_sales"], so["id"], body)
+        assert r.status_code == 200, r.text
+        r = await putus(klien, dunia["h_man"], r.json()["id"])
+        assert r.status_code == 200, r.text
+    akhir = {i["product_id"]: i for i in (await so_kini(db, so["id"]))["items"]}
+    assert akhir[kain["merah"]]["quantity"] == 50 and akhir[kain["merah"]]["discount_percent"] == 10 and kain["biru"] in akhir
+    # barang penggantinya barang baru: tidak ikut boleh Rp0
+    r = await ajukan(klien, dunia["h_sales"], so["id"], {"lines": [{
+        "product_id": kain["linen"], "replace_with": kain["hijau"], "discount_percent": 100}]})
+    assert r.status_code == 400 and "Harga akhir Katun Hijau menjadi Rp0" in r.text, r.text
+
+
+async def test_G6B_baris_diganti_tidak_dihitung_lagi(klien, db, dunia, kain, kedua_diskon):
+    """Baris yang dihapus atau diganti tidak ikut dinilai: permintaan yang diterima saat diajukan juga bisa disetujui."""
+    so = await pesan(klien, db, dunia, kain)
+    letak = next(n for n, i in enumerate(so["items"]) if i["product_id"] == kain["merah"])
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {f"items.{letak}.discount_percent": 99.9}})
+    r = await ajukan(klien, dunia["h_sales"], so["id"], {
+        "lines": [{"product_id": kain["merah"], "remove": True}], "order_discount_percent": 99.99})
+    assert r.status_code == 200, r.text
+    r = await putus(klien, dunia["h_man"], r.json()["id"])
+    assert r.status_code == 200, r.text
+
+
+async def test_G6B_harga_nol_dan_barang_tanpa_harga(klien, db, dunia, kain):
+    """Harga ≤ 0 yang diketik ditolak di kedua rute; barang tanpa harga jual ikut sakelar PT "boleh menjual harga nol"."""
+    from services import config_resolver as resolver
+    kosong = await barang(db, dunia, "Kain Belum Berharga", 0)
+    so = await pesan(klien, db, dunia, kain)
+    tambah = {"add_items": [{"product_id": kosong, "quantity": 5}]}
+    for body, kata in (({"lines": [{"product_id": kain["merah"], "price": 0}]}, "Harga Katun Merah harus lebih dari nol"),
+                       ({"lines": [{"product_id": kain["merah"], "replace_with": kain["biru"], "price": 0}]},
+                        "Harga Katun Biru harus lebih dari nol"),
+                       ({"add_items": [{"product_id": kain["biru"], "quantity": 5, "price": 0}]},
+                        "Harga Katun Biru harus lebih dari nol"),
+                       (tambah, "Harga Kain Belum Berharga belum ditetapkan"),
+                       ({"lines": [{"product_id": kain["merah"], "replace_with": kosong}]},
+                        "Harga Kain Belum Berharga belum ditetapkan")):
+        for r in (await pratinjau(klien, dunia["h_sales"], so["id"], body),
+                  await ajukan(klien, dunia["h_sales"], so["id"], body)):
+            assert r.status_code == 400 and kata in r.text, (body, r.text)
+    for harga in (0, -5000):
+        r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=dunia["adm"], json={
+            "note": "uji harga nol", "lines": [{"product_id": kain["merah"], "price": harga}]})
+        assert r.status_code in (400, 422), r.text
+    await _belum_berubah(db, so, kain)
+    await resolver.set_value("sales.boleh_harga_nol", True, scope_type="entity", scope_id=KSC, reason="uji G6-B", actor="uji")
+    try:
+        assert (await pratinjau(klien, dunia["h_sales"], so["id"], tambah)).status_code == 200
+        r = await pratinjau(klien, dunia["h_sales"], so["id"], HARGA_NOL["baris"][0](kain))
+        assert r.status_code == 400 and "menjadi Rp0" in r.text, r.text   # sakelar itu untuk barang tanpa harga, bukan diskon
+    finally:
+        await resolver.clear_layer("sales.boleh_harga_nol", scope_type="entity", scope_id=KSC, actor="uji", reason="pulihkan")
+
+
+async def test_G6B_sample_berbayar_tidak_bisa_jadi_nol(klien, db, dunia, kain):
+    """Pesanan sample tidak diubah lewat pintu ini, jadi sample berbayar tidak bisa dinolkan di sini."""
+    r = await klien.post("/api/sales-orders", headers=dunia["adm"], json={
+        "customer_id": dunia["cus"], "shipping_address_id": dunia["adr"], "entity_id": KSC, "order_type": "sample",
+        "sample_billing": "paid", "items": [{"product_id": kain["merah"], "quantity": 2, "unit": "yard", "sample_price": 7000}]})
+    assert r.status_code == 200, r.text
+    so = await so_kini(db, r.json()["id"])
+    for ubah in ({"price": 0}, {"discount_percent": 100}):
+        body = {"note": "uji sample", "lines": [{"product_id": kain["merah"], **ubah}]}
+        for r in (await pratinjau(klien, dunia["adm"], so["id"], body), await ajukan(klien, dunia["adm"], so["id"], body),
+                  await klien.post(f"/api/sales-orders/{so['id']}/override", headers=dunia["adm"], json=body)):
+            assert r.status_code in (400, 409) and "Order Sample" in r.text, r.text
+    kini = await so_kini(db, so["id"])
+    assert kini["items"] == so["items"] and kini["grand_total"] == so["grand_total"] > 0
+    assert await db.doc_amendments.count_documents({"doc_id": so["id"]}) == 0

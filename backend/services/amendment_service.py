@@ -555,8 +555,10 @@ def _tolak_harga_akhir_nol(lama: List[Dict[str, Any]], diskon_lama: float,
 def _periksa_usulan_tersimpan(order: Dict[str, Any], amd: Dict[str, Any]) -> None:
     """G1-I — usulan yang diajukan sebelum aturan harga akhir berlaku tetap diperiksa saat disetujui."""
     ubah = {(c.get("product_id"), c.get("field")): c.get("to") for c in amd.get("changes") or []}
+    # G6-B — baris yang dihapus atau diganti barang lain tidak dinilai; barang penggantinya diperiksa saat diterapkan
     baru = [{**it, **{f: ubah[(it.get("product_id"), f)] for f in ("price", "discount_percent")
-                      if (it.get("product_id"), f) in ubah}} for it in order.get("items") or []]
+                      if (it.get("product_id"), f) in ubah}} for it in order.get("items") or []
+            if not any((it.get("product_id"), f) in ubah for f in ("remove", "replace"))]
     diskon = float(order.get("order_discount_percent") or 0)
     _tolak_harga_akhir_nol(order.get("items") or [], diskon, baru,
                            float(ubah.get(("", "order_discount_percent"), diskon) or 0))

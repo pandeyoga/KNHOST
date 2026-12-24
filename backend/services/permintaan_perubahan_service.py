@@ -43,6 +43,7 @@ from services import amendment_service as amd_svc
 from services import pesanan_ganti_kota as ganti_kota
 from services import so_override_service as mesin
 from services.config_service import compute_order_pricing, get_effective_settings
+from services.harga_pesanan import alasan_harga_akhir_nol
 from services.kota import daftar_kota, kunci_kota, nama_kota
 from services.tax_config_service import potret_dokumen
 
@@ -330,7 +331,8 @@ async def _barang(order: Dict[str, Any], sisa: List[Dict[str, Any]], add: Dict[s
                 await _wajib_lihat_harga(actor)
             beku[f] = float(add[f])
             beku["price_source"] = "permintaan_perubahan"
-    if beku["price"] <= 0 < float(baru["price"]):   # harga daftar nol sudah diputus aturan PT di `mesin._new_item`
+    # harga daftar nol sudah diputus aturan PT di `mesin._new_item`
+    if beku["price"] < 0 or beku["price"] <= 0 < float(baru["price"]):
         raise tolak(f"Harga {nama} harus lebih dari nol.")
     return {**baru, **beku, "_beku": beku, "_ganti_dari": add.get("ganti_dari") or "", "_hanya_stok": hanya_stok,
             "_template": prod.get("template_id") or ""}
@@ -422,6 +424,9 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
     semua = items + [{k: v for k, v in b.items() if not k.startswith("_")} for b in baru]
     if not semua:
         raise tolak("Semua barang dihapus. Bila pesanannya tidak jadi, batalkan pesanan ini.")
+    # G1-I — sebelum pesan sakelar diskon: harga akhir Rp0 ditolak dinyalakan atau tidak sakelarnya
+    if alasan := alasan_harga_akhir_nol(order.get("items") or [], diskon_lama, items, diskon, tambahan=baru):
+        raise tolak(alasan)
     baris_berubah = bool(qty_plan or baru or harga or diskon_ganti)
     dihitung = await _hitung(order, semua, diskon) if baris_berubah else order
     if harga or baru or diskon_ganti:
