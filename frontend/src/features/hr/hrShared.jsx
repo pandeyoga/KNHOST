@@ -25,6 +25,11 @@ const KARYAWAN = {
   resigned: { tone: "danger", icon: "x", label: "Keluar" },
 };
 
+/** Label status sebagai teks (Unduh CSV). */
+export const labelKaryawan = (s) => (KARYAWAN[s || "active"] || KARYAWAN.inactive).label;
+export const labelPengajuan = (s) => (PENGAJUAN[s] || PENGAJUAN.pending).label;
+export const labelKehadiran = (s) => (KEHADIRAN[s] || KEHADIRAN.hadir).label;
+
 /** Lencana status karyawan. */
 export const StatusKaryawan = ({ status, testId }) => <StatusBadge {...(KARYAWAN[status || "active"] || KARYAWAN.inactive)} testId={testId} />;
 /** Lencana pengajuan cuti atau lembur. */

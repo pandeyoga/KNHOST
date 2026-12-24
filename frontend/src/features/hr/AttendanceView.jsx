@@ -24,6 +24,7 @@ import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { can } from "../../config/roles";
+import { CSV_KEHADIRAN, unduhExcel } from "./hrCsv";
 
 // UAT 24 Okt (audit UI tahap 2) — G5-31: istilah Indonesia ("Perlu ditinjau", "Alpa"; dulu "Perlu Review"/"Alpha").
 export const STATUS_PILL = {
@@ -184,7 +185,7 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
             </div>
           )}
           <div className="mb-3"><MetricRow testId="attendance-stats" items={[
-            { label: "Belum absen", icon: UserX, value: belum ? String(belum.total) : "—", onClick: () => setLihatBelum(true), testId: "attendance-stat-belum" },
+            { label: "Belum absen", icon: UserX, value: belum ? String(belum.total) : "—", onClick: () => setLihatBelum(true), testId: "attendance-stat-belum", hint: belum?.libur ? `Libur: ${belum.libur}` : undefined },
             { label: "Hadir", icon: CheckCircle2, value: angka(jumlah.hadir), testId: "attendance-stat-hadir", ...saringKartu("hadir") },
             { label: "Telat", icon: Clock, value: angka(jumlah.telat), testId: "attendance-stat-telat", ...saringKartu("telat") },
             { label: "Perlu ditinjau", icon: AlertTriangle, value: angka(jumlah.flagged), testId: "attendance-stat-flagged", ...saringKartu("flagged") },
@@ -221,7 +222,7 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
 
           <ResponsiveTable testId="attendance-table" rows={harian.items} loading={harian.loading} error={harian.error} onRetry={loadDaily} what="kehadiran"
             rowTestId={(r) => `attendance-row-${r.id}`} onRowClick={setDetail} filtered={tersaring} onReset={() => { setCari(""); setStatusFilter(""); }}
-            empty={tersaring ? "Tidak ada kehadiran yang cocok." : <EmptyState compact testId="attendance-empty" title={`Belum ada kehadiran pada ${formatDate(date)}.`} text="Pilih tanggal lain, atau catat absen manual." />}
+            empty={tersaring ? "Tidak ada kehadiran yang cocok." : <EmptyState compact testId="attendance-empty" title={`Belum ada kehadiran pada ${formatDate(date)}.`} text={belum?.libur ? `Hari itu libur: ${belum.libur}. Pilih tanggal lain, atau catat absen manual.` : "Pilih tanggal lain, atau catat absen manual."} />}
             columns={[
               { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <><b>{r.employee_name}</b> {semuaPt && <EntityBadge entityId={r.entity_id} />}</> },
               { key: "employee_code", header: "Kode", priority: 5 },
@@ -235,12 +236,14 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
             ]}
             actions={canManage ? (r) => (r.status === "flagged"
               ? <Button kecil testId={`approve-attendance-${r.id}`} onClick={() => setApproveTarget(r)}>Setujui</Button> : null) : undefined}
-            footer={<PaginationBar {...propHalaman(harian)} testId="attendance-pager" label="kehadiran" />} />
+            footer={<PaginationBar {...propHalaman(harian)}
+              exportConfig={{ columns: CSV_KEHADIRAN, rows: harian.items, fetchAll: harian.fetchAll, filename: "kehadiran" }}
+              exportSpec={unduhExcel("hr_attendance", "kehadiran", [["date", "eq", date], statusFilter && ["status", "eq", statusFilter]], Boolean(cari))} testId="attendance-pager" label="kehadiran" />} />
 
           <DetailPopup open={lihatBelum} onClose={() => setLihatBelum(false)} testId="attendance-belum-daftar" maxWidth="max-w-xl"
             title={`Belum absen, ${formatDate(date)}`} subtitle={belum?.cuti ? `${belum.cuti} karyawan yang sedang cuti atau izin tidak dihitung.` : "Karyawan aktif yang hari itu masuk kerja tetapi belum tercatat."}>
             <ResponsiveTable testId="attendance-belum-table" rows={belum?.items || []} rowKey="employee_id" rowTestId={(r) => `attendance-belum-${r.employee_id}`}
-              empty="Semua karyawan yang masuk kerja hari itu sudah absen."
+              empty={belum?.libur ? `Hari itu libur: ${belum.libur}.` : "Semua karyawan yang masuk kerja hari itu sudah absen."}
               columns={[
                 { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <><b>{r.employee_name}</b> {semuaPt && <EntityBadge entityId={r.entity_id} />}</> },
                 { key: "employee_code", header: "Kode", mobile: "subtitle" },

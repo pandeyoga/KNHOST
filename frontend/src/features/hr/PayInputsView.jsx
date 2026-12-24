@@ -171,9 +171,9 @@ export default function PayInputsView() {
         error={listState === "error" ? `Masukan tidak bisa dimuat. ${listErr}`.trim() : ""} onRetry={loadList}
         empty={<span data-testid="payinput-empty">{period ? "Belum ada masukan untuk periode ini." : "Belum ada masukan."}</span>}
         columns={[
-          { key: "employee_name", header: "Karyawan", mobile: "title", render: (d) => <b className="text-kn-action">{d.employee_name || "—"}</b> },
-          { key: "component", header: "Komponen", mobile: "subtitle", render: (d) => d.component_name || d.component_code },
-          { key: "label", header: "Keterangan", mobile: "field", lebar: 220, priority: 1 },
+          { key: "employee_name", header: "Karyawan", mobile: "title", lebar: 180, render: (d) => <b className="text-kn-action">{d.employee_name || "—"}</b> },
+          { key: "component", header: "Komponen", mobile: "subtitle", lebar: 170, render: (d) => d.component_name || d.component_code },
+          { key: "label", header: "Keterangan", mobile: "field", mobileWrap: true, lebar: 180, priority: 1 },
           { key: "pay_period", header: "Periode bayar", mobile: "subtitle", priority: 2, render: (d) => (d.pay_period ? formatPeriod(d.pay_period) : "—") },
           { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (d) => <b>{formatCurrency(d.amount)}</b> },
           { key: "source_type", header: "Sumber", mobile: "field", render: (d) => SOURCE_LABEL[d.source_type] || "—" },

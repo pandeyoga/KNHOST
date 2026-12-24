@@ -25,6 +25,7 @@ import { DaftarFakta, StatusPengajuan, pilihanStatus } from "./hrShared";
 import { can } from "../../config/roles";
 import { askConfirm } from "../../services/confirmService";
 import { formatDate, formatPeriod } from "../../utils/formatters";
+import { CSV_CUTI, unduhExcel } from "./hrCsv";
 
 const WEEKDAYS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
@@ -221,12 +222,14 @@ export default function LeaveView({ currentUser, selectedEntity }) {
               { key: "leave_type", header: "Jenis", mobile: "subtitle", render: jenisCuti },
               { key: "tanggal", header: "Tanggal", mobile: "subtitle", render: tanggalCuti },
               { key: "days", header: "Hari kerja", align: "right", mobile: "amount", render: (r) => <>{r.days}<span className="md:hidden"> hari</span></> },
-              { key: "reason", header: "Alasan", mobile: "field", priority: 1, lebar: 240, render: (r) => <span title={r.reason}>{r.reason || "—"}</span> },
+              { key: "reason", header: "Alasan", mobile: "field", mobileWrap: true, priority: 1, lebar: 240, render: (r) => <span title={r.reason}>{r.reason || "—"}</span> },
               { key: "saldo", header: "Sisa cuti", align: "right", mobile: "field", priority: 2, render: (r) => <span data-testid={`leave-sisa-${r.id}`}>{sisaCuti(r)}</span> },
               { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusPengajuan status={r.status} /> },
             ]}
             actions={canManage ? aksi : undefined}
-            footer={<PaginationBar {...propHalaman(daftar)} testId="leave-pager" label="pengajuan" />} />
+            footer={<PaginationBar {...propHalaman(daftar)}
+              exportConfig={{ columns: CSV_CUTI, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "cuti-izin" }}
+              exportSpec={unduhExcel("hr_leave_requests", "cuti-izin", [status && ["status", "eq", status]], Boolean(q || month))} testId="leave-pager" label="pengajuan" />} />
         </>
       )}
 
@@ -306,7 +309,7 @@ export default function LeaveView({ currentUser, selectedEntity }) {
             detail.number && { label: "Nomor", value: detail.number },
             { label: "Diajukan", value: formatDate(detail.created_at) },
             detail.approver && { label: "Diputuskan oleh", value: detail.approver },
-            detail.reject_reason && { label: "Alasan ditolak", value: detail.reject_reason },
+            detail.reject_reason && { label: detail.status === "cancelled" ? "Alasan dibatalkan" : "Alasan ditolak", value: detail.reject_reason },
             detail.cancel_reason && { label: "Alasan dibatalkan", value: detail.cancel_reason },
           ]} />
         )}

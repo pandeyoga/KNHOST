@@ -21,6 +21,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import { usePagedList } from "../../hooks/usePagedList";
 import { rp, pct, recentMonths, openPayslipPdf, runTypeLabel, slipDeductions, slipGroups } from "./payrollUtils";
 import { formatPeriod } from "../../utils/formatters";
+import { CSV_SLIP, unduhExcel } from "./hrCsv";
 
 const ketPph = (slip, c) => {
   if (c.code !== "PPH21") return "";
@@ -102,7 +103,9 @@ export default function PayslipsView({ selectedEntity }) {
           { key: "potongan", header: "Potongan + PPh 21", align: "right", mobile: "field", render: (s) => rp(slipDeductions(s) + Number(s.pph21 || 0)) },
           { key: "net", header: "Gaji bersih", align: "right", mobile: "amount", render: (s) => <b>{rp(s.net)}</b> },
         ]}
-        footer={<PaginationBar {...propHalaman(daftar)} testId="payslips-pager" label="slip" />} />
+        footer={<PaginationBar {...propHalaman(daftar)}
+          exportConfig={{ columns: CSV_SLIP, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "slip-gaji" }}
+          exportSpec={unduhExcel("hr_payslips", "slip-gaji", [period && ["period", "eq", period]], Boolean(cari))} testId="payslips-pager" label="slip" />} />
       <SlipPopup slip={sel} onClose={() => setSel(null)} />
     </div>
   );

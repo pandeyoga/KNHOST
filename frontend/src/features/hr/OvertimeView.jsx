@@ -23,6 +23,7 @@ import { REQ_STATUS, recentMonths, wibToday, employeeOptions } from "./leaveUtil
 import { can } from "../../config/roles";
 import { formatDate, formatDecimal, formatPeriod } from "../../utils/formatters";
 import { askConfirm } from "../../services/confirmService";
+import { CSV_LEMBUR, unduhExcel } from "./hrCsv";
 
 const jam = (n) => `${formatDecimal(n)} jam`;
 
@@ -136,7 +137,7 @@ export default function OvertimeView({ currentUser, selectedEntity }) {
           { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <><b>{r.employee_name}</b> {semuaPt && <EntityBadge entityId={r.entity_id} />}</> },
           { key: "date", header: "Tanggal", mobile: "subtitle", render: (r) => formatDate(r.date) },
           { key: "hours", header: "Lama", align: "right", mobile: "amount", render: (r) => <b>{jam(r.hours)}</b> },
-          { key: "reason", header: "Alasan", mobile: "field", priority: 1, lebar: 380, render: (r) => <span title={r.reason}>{r.reason || "—"}</span> },
+          { key: "reason", header: "Alasan", mobile: "field", mobileWrap: true, priority: 1, lebar: 380, render: (r) => <span title={r.reason}>{r.reason || "—"}</span> },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusPengajuan status={r.status} /> },
         ]}
         actions={canManage ? (r) => (r.status === "pending" ? (
@@ -146,7 +147,9 @@ export default function OvertimeView({ currentUser, selectedEntity }) {
               { key: "tolak", label: "Tolak", icon: X, bahaya: true, testId: `overtime-reject-${r.id}`, onClick: () => setRejectTarget(r) }]} />
           </span>
         ) : null) : undefined}
-        footer={<PaginationBar {...propHalaman(daftar)} testId="overtime-pager" label="pengajuan" />} />
+        footer={<PaginationBar {...propHalaman(daftar)}
+          exportConfig={{ columns: CSV_LEMBUR, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "lembur" }}
+          exportSpec={unduhExcel("hr_overtime", "lembur", [status && ["status", "eq", status]], Boolean(q || month))} testId="overtime-pager" label="pengajuan" />} />
 
       <DetailPopup open={Boolean(detail)} onClose={() => setDetail(null)} testId="overtime-detail" maxWidth="max-w-lg"
         title={detail?.employee_name || "Pengajuan lembur"} subtitle={detail ? `${formatDate(detail.date)}, ${jam(detail.hours)}` : ""}
@@ -164,7 +167,7 @@ export default function OvertimeView({ currentUser, selectedEntity }) {
             detail.number && { label: "Nomor", value: detail.number },
             { label: "Diajukan", value: formatDate(detail.created_at) },
             detail.approver && { label: "Diputuskan oleh", value: detail.approver },
-            detail.reject_reason && { label: "Alasan ditolak", value: detail.reject_reason },
+            detail.reject_reason && { label: detail.status === "cancelled" ? "Alasan dibatalkan" : "Alasan ditolak", value: detail.reject_reason },
           ]} />
         )}
       </DetailPopup>

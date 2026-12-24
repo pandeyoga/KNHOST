@@ -17,6 +17,8 @@ jest.mock("../../components/KNSelect", () => () => null);
 jest.mock("../../components/EntityBadge", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+/** G7-L5 — Tandai keluar ada di menu "Aksi lain" baris: buka dulu. */
+const bukaMenu = async () => { await act(async () => { document.querySelector('[data-testid="employee-menu-emp_1"]').click(); }); };
 const EMP = [{ id: "emp_1", code: "EMP-00001", name: "Andi Pratama", status: "active", entity_id: "ent_ksc", base_salary: 7500000 }];
 async function mount(user) {
   mockGet.mockImplementation((url) => Promise.resolve({ data: url === "/api/hr/employees" ? EMP : [] }));
@@ -37,7 +39,8 @@ test("K-FIN-01: Finance bawaan = Manajer — memuat daftar akun, Tambah, Ubah & 
   const host = await mount({ role: "finance", permissions: builtin.permissions.finance });
   expect(mockGet.mock.calls.map((c) => c[0])).toContain("/api/users");
   expect(host.querySelector('[data-testid="create-employee-button"]')).toBeTruthy();
-  expect(host.querySelector('[data-testid="deactivate-employee-emp_1"]')).toBeTruthy();
+  await bukaMenu();
+  expect(document.querySelector('[data-testid="deactivate-employee-emp_1"]')).toBeTruthy();
 });
 
 test("Finance tanpa izin akun & hapus (bentuk K-SDM-01): tanpa GET /api/users; Tambah & Ubah tampil, Tandai keluar tidak", async () => {
@@ -45,7 +48,9 @@ test("Finance tanpa izin akun & hapus (bentuk K-SDM-01): tanpa GET /api/users; T
   expect(mockGet.mock.calls.map((c) => c[0])).not.toContain("/api/users");
   expect(host.querySelector('[data-testid="create-employee-button"]')).toBeTruthy();
   expect(host.querySelector('[data-testid="edit-employee-emp_1"]')).toBeTruthy();
-  expect(host.querySelector('[data-testid="deactivate-employee-emp_1"]')).toBeNull();
+  await bukaMenu();
+  expect(document.querySelector('[data-testid="detail-employee-emp_1"]')).toBeTruthy();
+  expect(document.querySelector('[data-testid="deactivate-employee-emp_1"]')).toBeNull();
 });
 
 test("Manajer (berizin akun pengguna) tetap memuat daftar akun", async () => {

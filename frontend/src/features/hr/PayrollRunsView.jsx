@@ -50,6 +50,7 @@ import { rp, pct, RUN_STATUS, CAN_CANCEL, CAN_RECALC, CAN_VOID, RUN_TYPE_OPTIONS
   slipDeductions } from "./payrollUtils";
 import { entityFullById, entityOptions } from "../../utils/entityLabel";
 import { formatDate, formatPeriod } from "../../utils/formatters";
+import { CSV_PROSES_GAJI, unduhExcel } from "./hrCsv";
 
 /** Status proses gaji: ikon + teks + warna (bukan warna saja). */
 export const PayrollRunStatus = StatusGaji;
@@ -304,7 +305,9 @@ export default function PayrollRunsView({ selectedEntity, focusDoc, onClearFocus
           { key: "paid_date", header: "Dibayar", priority: 1, render: (r) => (r.paid_date ? formatDate(r.paid_date) : "—") },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <PayrollRunStatus status={r.status} /> },
         ]}
-        footer={<PaginationBar {...propHalaman(daftar)} testId="payroll-runs-pager" label="proses gaji" />} />
+        footer={<PaginationBar {...propHalaman(daftar)}
+          exportConfig={{ columns: CSV_PROSES_GAJI, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "proses-gaji" }}
+          exportSpec={unduhExcel("hr_payroll_runs", "proses-gaji", [status && ["status", "eq", status]])} testId="payroll-runs-pager" label="proses gaji" />} />
 
       <FormModal open={buat && perms.create} onClose={() => { if (busy !== "create") setBuat(false); }} title="Hitung gaji" subtitle="Slip dihitung dari data karyawan, lembur, dan masukan bulan itu." icon={Calculator} size="sm"
         testId="payroll-create-form" onSubmit={createRun} submitLabel={tombolBuat} submitTestId="payroll-create-submit" busy={busy === "create"} submitDisabled={!form.entity_id || !form.period} error={buatErr}>

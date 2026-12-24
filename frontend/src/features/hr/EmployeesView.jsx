@@ -19,6 +19,7 @@ import { formatCurrency } from "../../utils/formatters";
 import { EmployeeFormDrawer } from "./EmployeeFormDrawer";
 import Employee360Panel from "./Employee360Panel";
 import { can, roleLabel } from "../../config/roles";
+import { CSV_KARYAWAN, unduhExcel } from "./hrCsv";
 
 const EMP_TYPE_LABEL = { tetap: "Tetap", kontrak: "Kontrak", harian: "Harian", borongan: "Borongan" };
 
@@ -140,7 +141,9 @@ export default function EmployeesView({ currentUser, selectedEntity }) {
             ]} />
           </span>
         )}
-        footer={<PaginationBar {...propHalaman(daftar)} testId="employees-pager" label="karyawan" />} />
+        footer={<PaginationBar {...propHalaman(daftar)}
+          exportConfig={{ columns: CSV_KARYAWAN, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "karyawan" }}
+          exportSpec={unduhExcel("hr_employees", "karyawan", [filterStatus && ["status", "eq", filterStatus]], Boolean(search || filterDept))} testId="employees-pager" label="karyawan" />} />
 
       {detailId && (
         <Employee360Panel employeeId={detailId} currentUser={currentUser} onError={setError}

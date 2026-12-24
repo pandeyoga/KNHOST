@@ -255,9 +255,9 @@ async def belum_absen(emp_query: Dict[str, Any], date: str) -> Dict[str, Any]:
     """G7-L5 — karyawan aktif yang belum punya catatan kehadiran pada satu tanggal (WIB) di lingkup PT yang dilihat.
 
     Yang sedang cuti/izin disetujui dan yang bukan hari kerjanya (hari libur PT, hari istirahat, jadwal shift) tidak
-    dihitung. Tanggal yang belum tiba → kosong. Hanya identitas kerja (nama, kode, PT); tidak ada data gaji."""
+    dihitung; `libur` = nama hari libur PT pada tanggal itu (sebab jumlahnya nol). Tanggal yang belum tiba → kosong. Hanya identitas kerja (nama, kode, PT); tidak ada data gaji."""
     from services import hr_work_calendar as wc
-    kosong: Dict[str, Any] = {"date": date, "total": 0, "items": [], "cuti": 0}
+    kosong: Dict[str, Any] = {"date": date, "total": 0, "items": [], "cuti": 0, "libur": ""}
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", date or "") or date > wib_today():
         return kosong
     emps = await db.hr_employees.find(
@@ -285,7 +285,9 @@ async def belum_absen(emp_query: Dict[str, Any], date: str) -> Dict[str, Any]:
         if kerja:
             items.append({"employee_id": e["id"], "employee_name": e.get("name", ""), "employee_code": e.get("code", ""),
                           "entity_id": ent})
-    return {"date": date, "total": len(items), "items": items, "cuti": len(cuti - sudah)}
+    libur = sorted({str(h.get("name") or "Hari libur") async for h in db[wc.COLL].find(
+        {"date": date, "entity_id": {"$in": sorted({e.get("entity_id", "") for e in emps})}}, {"_id": 0, "name": 1})})
+    return {"date": date, "total": len(items), "items": items, "cuti": len(cuti - sudah), "libur": ", ".join(libur)}
 
 
 def month_range(month: str):
