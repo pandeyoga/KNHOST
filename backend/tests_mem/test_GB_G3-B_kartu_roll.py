@@ -89,7 +89,7 @@ async def test_lepas_tahanan_hanya_yang_berizin(klien, uji):
 
 async def test_kode_asing_ditolak_dengan_kalimat_jelas(klien, uji):
     r = await klien.get("/api/wms/hp/kartu-roll", params={"code": "XX-TIDAK-ADA"}, headers=uji["staf"])
-    assert r.status_code == 404 and "tidak dikenal" in r.text
+    assert r.status_code == 404 and "Tidak ada roll dengan nomor" in r.text
 
 
 async def test_ringkas_menghitung_yang_perlu_dikerjakan(klien, uji):

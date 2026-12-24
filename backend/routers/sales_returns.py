@@ -555,10 +555,15 @@ async def mark_return_milestone(
 
     Izin `update` (bukan `approve`): ini pencatatan pekerjaan gudang/admin, bukan
     keputusan. Karena itu ia juga TIDAK terdaftar di `approval_backlog_service.QUEUES`.
+
+    G3-B — barang lama TANPA nomor roll tidak bisa dipindai, jadi kedatangannya dicatat di sini oleh petugas gudang dengan
+    izin yang sama dengan pindai terima retur (`wms.scan`, F-11). Yang bernomor roll tetap lewat pindai.
     """
-    user = await require_permission(request, "sales_return", "update")
-    ctx = await entity_ctx(request)
     existing = await db.sales_returns.find_one({"id": return_id})
+    tanpa_roll = any(not (i.get("roll_ids") or []) for i in (existing or {}).get("items") or [])
+    kedatangan = tanpa_roll and payload.milestone in ("shipped_to_store", "goods_arrived")
+    user = await require_any_permission(request, [("sales_return", "update")] + ([("wms", "scan")] if kedatangan else []))
+    ctx = await entity_ctx(request)
     if not existing:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)

@@ -123,7 +123,7 @@ test("terima retur: roll dalam kiriman dicatat tiba; barang lama tanpa nomor rol
   jawab["/api/sales-returns"] = [r1, r2]; jawab["/api/sales-returns/rt1"] = r1; jawab["/api/sales-returns/rt2"] = r2;
   const kirim = []; http.defaults.adapter = async (c) => { kirim.push([c.url, JSON.parse(c.data)]); return { data: {}, status: 200, statusText: "OK", headers: {}, config: c }; };
   mockPost.mockResolvedValue({ data: {} });
-  await pasang({ ...staf, permissions: { ...IZIN, sales_return: ["view", "update"] } }, { initialTab: "terima-retur" });
+  await pasang(staf, { initialTab: "terima-retur" });   // izin gudang saja sudah cukup
   expect(teks("hp-retur-rt2")).toContain("12 yard Voile, tanpa nomor roll");
   await klik("hp-retur-terima-rt1"); await klik("hp-retur-roll-RL-1");
   expect(kirim.map(([u, d]) => [u, d.stage, d.warehouse_id])).toEqual([["/api/sales-returns/rt1/journey/scan", "arrived", "w1"]]);

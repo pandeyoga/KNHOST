@@ -82,7 +82,7 @@ function Rincian({ awal, user, buka, onTutup }) {
       {tanpaNomor(r).length > 0 && (
         <div className="m-card space-y-3 p-3" data-testid="hp-retur-tanpa-nomor"><p className="kn-hp-info">{kalimatTanpaNomor(r)}</p>
           {r.goods_arrived_at ? <p className="kn-hp-support">Sudah dicatat sampai di gudang.</p>
-            : can(user?.permissions, "sales_return", "update") ? <Button jenis="utama" className="btn-touch btn-primary-cta w-full" sibuk={sibuk} onClick={barangSampai} testId="hp-retur-sampai">Barang sudah sampai</Button>
+            : can(user?.permissions, "sales_return", "update") || can(user?.permissions, "wms", "scan") ? <Button jenis="utama" className="btn-touch btn-primary-cta w-full" sibuk={sibuk} onClick={barangSampai} testId="hp-retur-sampai">Barang sudah sampai</Button>
               : <p className="kn-hp-support">Belum dicatat sampai. Minta Admin Gudang mencatatnya.</p>}</div>)}
       <Keadaan muat={m} apa="roll retur" jumlah={rolls.length + tanpaNomor(r).length} kosong="Retur ini tidak punya barang yang harus diterima." testId="hp-retur-roll">
         {rolls.length > 0 && <div className="m-card px-3" data-testid="hp-retur-rolls">
