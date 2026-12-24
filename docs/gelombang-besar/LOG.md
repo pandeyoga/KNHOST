@@ -14,7 +14,6 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 | Pesanan khusus dan Kirim Barang antar-sales | Semua sales di satu PT bisa melihat pesanan khusus dan kiriman rekan. Tetap terbuka, atau hanya milik sendiri? | Tetap terbuka, dan unduhannya disamakan dengan layar |
 | Label gagal cetak | Label yang gagal harus diputuskan kepala gudang dulu sebelum roll itu dicetak ulang. Bolehkah petugas langsung mencetak ulang kalau chip-nya pasti belum ditulis? Saran: boleh | Tetap lewat kepala gudang |
 | Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
-| Pemulihan cadangan server | Perintah pulihkan mengembalikan data, tetapi tidak mengembalikan foto dan lampiran. Boleh dibetulkan? Ini berkas jalur produksi | Ya, dibetulkan dan dicoba di salinan. Belum disentuh |
 
 ## Diputuskan pelaksana
 
@@ -109,6 +108,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 
 - 24 Des, pesanan khusus: laba di layar diberi label "Perkiraan laba"; "Laba nyata" muncul di sebelahnya sesudah semua barang terkirim,
   hanya untuk yang berizin melihat HPP. Nilai pesanan sesudah barang batal atau sisa ditutup mengikuti SO dan tagihannya, juga di cetakan.
+
+- 24 Des, cadangan server: pemilik mengizinkan perbaikan. `deploy/backup.sh` kini memulihkan data beserta foto, berhenti sebelum
+  mengubah apa pun bila salah satu arsip rusak, dan cadangan foto yang gagal bersuara tanpa membuang arsip lama. Terbukti dengan
+  `scripts/uji_cadangan_pulih.sh` (22 pemeriksaan) di wadah sekali pakai. Server produksi belum disentuh.
 
 ## Temuan di luar unit
 
