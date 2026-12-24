@@ -17,7 +17,6 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `cd59aec9`, cabang
 - **Janji mengikuti barangnya.** PO ditutup kurang, batal, atau ditolak periksa mutu: bagiannya kembali "belum ada pasokannya", barang pesanan lain tidak
   tersentuh, dan salesnya mendapat "Pasokan pesanan berkurang". Barang yang sedang diperiksa tetap milik pesanannya ("sudah tiba, menunggu periksa mutu").
   PO yang disetujui sesudah pesanan disimpan langsung terikat menurut antrean.
-- Kartu barang HP tidak lagi memotong angka stok; ringkasan checkout berlatar terang.
 ## Cara kerjanya
 - `services/pasokan_bebas.py` = satu hitungan terikat/bebas **per jumlah** (dulu satu PO dianggap terikat seluruhnya): tautan permintaan pembelian dulu, lalu
   antrean kekurangan pesanan mengambil kedatangan paling awal; draf antar-PT dan retur tidak dijanjikan. `services/stok_sales.py` = tiga angka;
@@ -34,14 +33,17 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `cd59aec9`, cabang
 ## Bukti uji
 - Putaran 1: tahap gagal di kode lama tidak terbukti kecuali untuk pencocokan nomor per artikel. Putaran 2: gagal dulu (server 10, layar 9), lalu lulus.
   Balapan HTTP di MongoDB asli 11 kali: selalu satu pesanan terikat penuh dan satu 0; dibatalkan, bebasnya kembali utuh.
-- Putaran 3: hasil ditulis sesudah uji selesai.
+- Putaran 3 (`test_GB_G5-B_janji.py`, 10 uji): 9 gagal di kode lama; satu lagi penjaga kabar palsu yang memang sudah lulus. HTTP di MongoDB asli: PO Januari
+  datang 150 dari 300 lalu ditutup → B 150, A 400 utuh; 300 ditolak → B 0, A 400; 400 di karantina dan pesanan naik 300 → 320 → 320 tetap miliknya;
+  dua PO dan satu pesanan bersamaan 3 kali → tidak ada PO yang dijanjikan melebihi isinya. Uji server
+  354 + 286 lulus, 209 diulang sesudah gabungan; uji layar 42 lulus. Peramban 1366 dan 390 px memakai bangunan sebelum gabungan katalog per halaman.
 - Peramban 1366 px dan HP 390 px (tanpa galat, tanpa geser samping): ketik 550 dan 4.000 kg atas stok 0 dan bebas 350 → pembagiannya tertulis; keranjang, ringkasan,
   simpan, dan rincian pesanan menyebut 350 kg terikat ke KSC/PO-00034. Katalog HP dengan 278 kartu: harga semua kartu cocok dengan harga berlaku (102 di antaranya
   harga PT). "Semua PT" dengan pelanggan Kanda: harga, sorotan, rekomendasi, dan stok kota semuanya meminta PT Kanda.
 - Tiga angka: untuk 285 barang di data uji, jumlah per barang dan per kota sama dengan stok gudang.
-- Penjaga: delapan merah di cabang ini dan juga di `6905862f`, tanpa pelanggaran baru (`verify_auth_coverage`, `verify_entity_label`, `verify_no_secrets`,
-  `verify_numeric_bounds`, `verify_qty_dual`, `verify_ref_unlink`, `verify_to_list_bound`, `verify_ui_standard`). Gagal juga di dasarnya: 2 uji `test_g3_phase02b.py`
-  (tag RFID, asal retur) dan 6 uji `test_global_stock.py` (jumlah lot tetap).
+- Penjaga: `verify_alokasi_pesanan`, `doc_fence`, `pintu_status`, `atomic_claim`, `ui_baku`, `line_scope` lulus. Yang merah sama persis dengan dasarnya
+  `6e0a8bbe`: `verify_auth_coverage`, `entity_label`, `no_secrets`, `numeric_bounds`, `qty_dual`, `ref_unlink`, `ui_standard`.
+  Gagal juga di dasarnya: 2 uji `test_g3_phase02b.py` (tag RFID, asal retur) dan 6 uji `test_global_stock.py` (jumlah lot tetap).
 ## Dampak ke fitur lain
 - `/api/pos/*` sekarang menolak pelanggan di luar cakupan sales dan tidak menampilkan barang khusus pelanggan/sales lain.
 - "Produk Terlaris" tidak lagi menghitung sample dan pengganti retur; nilai rupiahnya tidak dikirim. `POST /api/pos/featured/{id}` tetap berjalan.
@@ -57,4 +59,3 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `cd59aec9`, cabang
 - **Usulan:** harga khusus per lokasi belum ada di mesin harga (urutannya sekarang: harga khusus disetujui, harga
   pelanggan, harga PT, harga umum). Perlu keputusan di mana harga lokasi diletakkan.
 - Dari 285 barang di data uji, sekitar 180 belum punya warna (kebanyakan nomor warna pemasok); perlu dicocokkan MD.
-- "Sering dibeli" masih memuat harga umum dari server; layar menimpanya dengan harga berlaku bila sudah dimuat.
