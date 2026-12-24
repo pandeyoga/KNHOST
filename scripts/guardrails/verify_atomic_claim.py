@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _common import Guard, BACKEND, ROOT, G, R, X  # noqa: E402
+from _common import Guard, BACKEND, ROOT, G, R, X, buka_pintu_status  # noqa: E402
 import inventaris_multi_koleksi as inv  # noqa: E402
 
 # Baseline "BELUM DITINJAU" saat penjaga lahir (2026-09-05). Turunkan angka ini setiap
@@ -308,7 +308,9 @@ RE_KEY = re.compile(r"^(POST|PUT|PATCH|DELETE) /")
 # `family_lock(` = context manager di product_variant_service yang MEMBUNGKUS
 # atomic_claim.claim() + release() (klaim per keluarga produk). Diakui sebagai klaim
 # + pencabut kunci yang sah — bukan allowlist per fungsi.
-RE_CLAIM = re.compile(r"atomic_claim|_saga\.claim\(|family_lock\(")
+# G1-D — `claim_terbaca(` (klaim + isi masih sama dengan yang dibaca) dan `claim_tunggu(` (klaim dengan coba lagi) = klaim.
+RE_CLAIM = re.compile(r"atomic_claim|_saga\.claim(_\w+)?\(|family_lock\(")
+RE_CLAIM_LINE = re.compile(r"(saga|atomic_claim)\.claim(_terbaca|_tunggu)?\(")
 # PK-33 — pencabut kunci lewat alias modul (`from services import atomic_claim as saga` → `saga.release(`) dan nama
 # kanoniknya (`atomic_claim.release(`) juga sah; dulu hanya `_saga.release(` yang dikenali.
 # FIX-10 — `claimed=True` (`cycle_count_state.transition`) & `_pst.finish_claimed(` (`putaway_state`) = tulisan akhir
@@ -354,7 +356,7 @@ def validation_after_claim(src: str) -> str | None:
     lines = src.splitlines()
     # PK-33 — `saga.claim(` (alias tanpa garis bawah) juga klaim; raise di dalam `try:` yang `finally:`-nya melepas
     # kunci (≤4 baris sesudah raise) juga sudah menangani kunci.
-    idx = next((i for i, l in enumerate(lines) if "saga.claim(" in l or "atomic_claim.claim(" in l), None)
+    idx = next((i for i, l in enumerate(lines) if RE_CLAIM_LINE.search(l)), None)
     if idx is None:
         return None
     for j in range(idx + 1, len(lines)):
@@ -375,7 +377,7 @@ def service_function_source(ref: str) -> str | None:
     f = BACKEND / "services" / f"{mod}.py"
     if not f.exists():
         return None
-    src = f.read_text(errors="ignore")
+    src = buka_pintu_status(f.read_text(errors="ignore"))
     tree = ast.parse(src)
     lines = src.splitlines()
     for n in tree.body:
@@ -390,7 +392,7 @@ def _router_index() -> tuple[dict, dict]:
     out: dict[tuple[str, str], str] = {}
     helpers: dict[tuple[str, str], list[str]] = {}
     for f in sorted((BACKEND / "routers").glob("*.py"), key=lambda p: p.name):
-        src = f.read_text(errors="ignore")
+        src = buka_pintu_status(f.read_text(errors="ignore"))
         try:
             tree = ast.parse(src)
         except SyntaxError:

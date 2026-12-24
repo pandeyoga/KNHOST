@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import has_permission, require_permission, audit
-from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
+from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx
 from schemas import (
     MakloonOrderCreate, MakloonIssueIn, MakloonReceiveIn, MakloonOrderCancel,
     MakloonClaimIn, MakloonClaimDecisionIn, MakloonEstimateIn, MakloonServiceIn,
@@ -19,6 +19,7 @@ from schemas import (
 from services import contract_service as cs
 from services import makloon_claim_service as mclaim
 from services import master_registry as mreg
+from services.lingkup_gudang import pt_isian   # G3-A
 from services.makloon_order_service import (
     create_makloon_order, issue_step, receive_step, cancel_order, return_cancelled_material, partner_rolls,
     list_makloon_orders, makloon_order_detail, estimate_step_preview,
@@ -96,7 +97,7 @@ async def list_orders(request: Request, entity_id: str = None, status: str = Non
         query["status"] = status
     if mode:
         query["mode"] = mode
-    query = resolve_list_scope("makloon_orders", query, ctx, entity_id)
+    query = await cakupan_daftar("makloon_orders", query, ctx, entity_id)
     from services import line_scope as _lines
     query = _lines.narrow(query, actor, line)   # FASE L — pagar & penyaring lini
     from pagination import clamp_limit, window_meta, window_headers
@@ -113,7 +114,9 @@ async def create_order(payload: MakloonOrderCreate, request: Request) -> Dict[st
     actor = await require_permission(request, "makloon_order", "create")
     ctx = await entity_ctx(request)
     data = payload.model_dump()
-    entity_id = data.get("entity_id") or ctx.active_entity_id
+    from entity_scope import resolve_requested_entity
+    entity_id = pt_isian(ctx, data.get("entity_id") or "", "Pilih dulu SPK ini untuk PT mana.") if ctx.lintas_pt_gudang \
+        else resolve_requested_entity(ctx, data.get("entity_id"))   # G3-A — PT isian diadu dengan PT penugasan
     # FASE D (PS-03) — pagar "override yield wajib beralasan" TIDAK lagi berdiri di sini.
     # Ia pindah ke `services/makloon_order_service.assert_yield_reason()` supaya SEMUA
     # penulis mematuhinya (API, seed, migrasi, realisasi PR), bukan hanya yang lewat
@@ -138,7 +141,8 @@ async def estimate_step(payload: MakloonEstimateIn, request: Request) -> Dict[st
     await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
     data = payload.model_dump()
-    data["entity_id"] = data.get("entity_id") or ctx.active_entity_id
+    from entity_scope import resolve_requested_entity
+    data["entity_id"] = resolve_requested_entity(ctx, data.get("entity_id"))
     return await estimate_step_preview(data)
 
 
@@ -161,7 +165,7 @@ async def list_claims(request: Request, status: str = "", entity_id: Optional[st
                       limit: int = 200) -> List[Dict[str, Any]]:
     await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
-    flt = resolve_list_scope("makloon_orders", {}, ctx, entity_id)
+    flt = await cakupan_daftar("makloon_orders", {}, ctx, entity_id)
     from pagination import clamp_limit   # FIX-5 (B3b LST-03)
     return await mclaim.list_claims(flt, status=status, limit=clamp_limit(limit, 200, 500))
 
@@ -170,7 +174,7 @@ async def list_claims(request: Request, status: str = "", entity_id: Optional[st
 async def claim_stats(request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
     await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
-    flt = resolve_list_scope("makloon_orders", {}, ctx, entity_id)
+    flt = await cakupan_daftar("makloon_orders", {}, ctx, entity_id)
     return await mclaim.claim_stats(flt)
 
 
@@ -350,7 +354,7 @@ async def issue_order_step(mko_id: str, payload: MakloonIssueIn, request: Reques
     await _assert_access(mko_id, ctx)
     if payload.from_warehouse_id:   # E4.1 — bahan keluar dari gudang yang boleh dipakai
         from services import warehouse_scope_service as whscope
-        await whscope.assert_usable(payload.from_warehouse_id, ctx.active_entity_id,
+        await whscope.assert_usable(payload.from_warehouse_id, ctx.pt_izin_gudang,
                                    action="mengeluarkan bahan dari sini",
                                    field_label="Gudang asal")
     order = await issue_step(mko_id, payload.step_seq,

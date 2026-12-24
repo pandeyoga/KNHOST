@@ -241,9 +241,8 @@ async def reserve_roll_mode_item(
             await _makloon_locked_pick(roll, take, policy, makloon_override, order_id)
         norm.append({"roll_id": rid, "take_qty": take, "owner": roll.get("owner_entity_id")})
 
-    # G1-D — aturan lot toko atas SEMUA roll pilihan (termasuk milik PT lain) sebelum ada yang dicadangkan.
-    if not campur:
-        await ap.periksa_roll(ctx, product_id, [n["roll_id"] for n in norm])
+    # G1-D — kota tempat ambil + aturan lot toko atas SEMUA roll pilihan sebelum ada yang dicadangkan.
+    await ap.periksa_roll(ctx, product_id, [n["roll_id"] for n in norm], campur=campur)
     own_lines = [{"roll_id": n["roll_id"], "take_qty": n["take_qty"]} for n in norm if n["owner"] == selling_entity_id]
     cross_by_owner: Dict[str, List[Dict[str, Any]]] = {}
     for n in norm:
@@ -395,5 +394,7 @@ async def compute_frequent_products(customer_id: str, limit: int, actor: Dict[st
     # (stok global: tersedia, roll, dipesan, incoming). Dulu dokumen produk mentah tanpa `roll_count`
     # → kartu checkout menulis "0 roll tersedia" padahal stoknya ada.
     from services import sales_stock_service
+    from services.warna_varian import pasang_warna   # G5-B (S16)
     await sales_stock_service.apply_global(out)
+    await pasang_warna(out)
     return strip_cost_fields([safe_doc(x) for x in out], (actor or {}).get("role"))

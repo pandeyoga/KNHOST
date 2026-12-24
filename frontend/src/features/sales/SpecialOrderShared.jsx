@@ -1,5 +1,7 @@
 /** Shared helpers & components for the Special Order feature. */
 import { CheckCircle2, Clock, Package, XCircle } from "lucide-react";
+import StatusBadge from "../../components/StatusBadge";
+import { LEGACY_TONE } from "../../utils/statusVocab";
 import { formatDate, formatDateTime, formatQty } from "../../utils/formatters";
 
 export function fmtNum(n, d = 0) {
@@ -27,13 +29,14 @@ export const docStatus = (s) => DOC_STATUS[s] || (s ? String(s).replace(/_/g, " 
 
 export const STATUS_STYLE = {
   draft:             { cls: "pill-muted",   label: "Draf", icon: Clock },
-  pending_approval:  { cls: "pill-warning", label: "Menunggu Persetujuan", icon: Clock },
+  pending_approval:  { cls: "pill-warning", label: "Menunggu persetujuan", icon: Clock },
   confirmed:         { cls: "pill-info",    label: "Terkonfirmasi", icon: CheckCircle2 },
-  in_production:     { cls: "pill-purple",  label: "Dalam Produksi", icon: Package },
+  in_production:     { cls: "pill-purple",  label: "Dalam produksi", icon: Package },
   ready:             { cls: "pill-success", label: "Siap", icon: CheckCircle2 },
-  shipped:           { cls: "pill-primary", label: "Dikirim", icon: Package },
+  shipped:           { cls: "pill-info", label: "Dikirim", icon: Package },
   done:              { cls: "pill-success", label: "Selesai", icon: CheckCircle2 },
   cancelled:         { cls: "pill-danger",  label: "Dibatalkan", icon: XCircle },
+  rejected:          { cls: "pill-danger",  label: "Ditolak", icon: XCircle },
 };
 
 // 23 Okt — fase OD terstruktur (lini masa). Status teknis "confirmed" berlaku sejak OD disetujui, padahal
@@ -71,7 +74,6 @@ const TAHAP = [["draft"], ["pending_approval"], ["confirmed", "Disetujui"], ["in
 export const tahapOptions = (stats = {}) => [
   { value: "", label: `Semua tahap (${Object.values(stats).reduce((n, v) => n + (v.count || 0), 0)})` },
   ...TAHAP.map((t) => ({ value: t.value, label: `${t.label} (${stats[t.value]?.count || 0})` }))];
-export const tahapLabel = (value) => TAHAP.find((t) => t.value === value)?.label || "";
 
 /** Nilai yang berlaku sekarang, dihitung server (`nilai`): sesudah menjadi pesanan penjualan sama dengan tagihannya. Layar tidak
  *  menghitungnya sendiri; hanya data yang belum membawanya (mis. baru dibuat) yang memakai nilai awalnya. */
@@ -87,7 +89,7 @@ export const sisaDitutup = (order) => {
 };
 
 /** Jumlah terkirim & sisa pesanan khusus yang baru sebagian dikirim, dan sisa yang sudah ditutup (komputer & HP). */
-export function PartialShipping({ order, className = "text-[11px]" }) {
+export function PartialShipping({ order, className = "text-fs-12" }) {
   const p = odPhaseOf(order) === "partially_shipped" ? order.shipping_progress : null;
   const tutup = sisaDitutup(order);
   if (!p && !tutup) return null;
@@ -103,12 +105,12 @@ export function PartialShipping({ order, className = "text-[11px]" }) {
   );
 }
 
-export function StatusPill({ status, phase }) {
-  const s = (phaseLabelOf(status, phase) && PHASE_STYLE[phase]) || STATUS_STYLE[status] || { cls: "pill-muted", label: status, icon: Clock };
-  const Icon = s.icon;
-  return (
-    <span className={`status-pill ${s.cls}`} data-testid={`so-status-pill-${status}`}>
-      <Icon size={11} /> {s.label}
-    </span>
-  );
+const gaya = (status, phase) => (phaseLabelOf(status, phase) && PHASE_STYLE[phase]) || STATUS_STYLE[status];
+/** Nama tahap satu pesanan (lencana, unduhan). */
+export const labelTahapPesanan = (o) => gaya(o?.status, odPhaseOf(o))?.label || docStatus(o?.status);
+
+/** Lencana tahap pesanan khusus; komputer dan HP sama. */
+export function StatusPill({ status, phase, testId = `so-status-pill-${status}` }) {
+  const s = gaya(status, phase);
+  return <StatusBadge status={status} label={s?.label || docStatus(status)} tone={LEGACY_TONE[s?.cls]} testId={testId} />;
 }

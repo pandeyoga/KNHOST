@@ -239,7 +239,7 @@ async def test_pemenangnya_sendiri_tanpa_alasan_dan_tanpa_perubahan_biaya(klien,
 
 
 async def test_satu_po_untuk_dua_pesanan_khusus(klien, kepala_admin, db, d):
-    from services import special_order_beli as beli
+    from services import special_order_fulfillment as ful
     from services.qc_service import process_qc_decision
     ods, prs = [], []
     for _ in range(2):
@@ -253,7 +253,7 @@ async def test_satu_po_untuk_dua_pesanan_khusus(klien, kepala_admin, db, d):
                          json={"pr_refs": [{"pr_id": p["id"]} for p in prs], "supplier_id": d["sup"]})
     assert r.status_code == 200, r.text
     po = r.json()["po"]
-    assert sorted(beli.pesanan_po(po)) == sorted(o["id"] for o in ods)
+    assert sorted(ful.pesanan_khusus_po(po)) == sorted(o["id"] for o in ods)
     tugas = [await _terima(klien, kepala_admin, db, d, po["id"], o["v"]) for o in ods]
     assert [(await _od(db, o))["status"] for o in ods] == ["in_production"] * 2   # masih menunggu QC
     for n, t in enumerate(reversed(tugas), 1):   # barang pesanan kedua lulus lebih dulu: tidak tertahan pesanan pertama

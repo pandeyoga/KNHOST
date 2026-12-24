@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry
 from db import db
+from services import pintu_status
 from services import line_scope
 from services import inspection_state as _ist   # FIX-10 — tabel transisi SPK (CAS + riwayat status)
 logger = logging.getLogger(__name__)
@@ -344,7 +345,8 @@ async def _save(doc: Dict[str, Any], event: str, label: str, actor: Dict[str, An
     push: Dict[str, Any] = {"history": timeline_entry(event, label, actor.get("name", ""), note)}
     if to != frm:
         push["status_history"] = _ist.history_entry(to, actor.get("name", ""), note, action, frm)
-    res = await db[COLL].update_one(_ist.cas_filter(doc["id"], action), {"$set": fields, "$push": push})
+    res = await pintu_status.tulis(COLL, _ist.cas_filter(doc["id"], action), {"$set": fields, "$push": push},
+                                   aktor=actor, catatan=note)
     if not res.matched_count:
         raise InspectionError("Inspeksi ini baru saja ditutup/diubah orang lain. Muat ulang layar.")
     return safe_doc(await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}))
@@ -711,7 +713,8 @@ async def _officer_ok(u: Dict[str, Any], roles: set, entity_id: str) -> bool:
     from entity_scope import allowed_entities_for
     if (u.get("status") or "active") != "active" or u.get("role") not in roles:
         return False
-    return not entity_id or entity_id in await allowed_entities_for(u)
+    from services.lingkup_gudang import bekerja_per_gudang   # G3-A — QC/MD Quality bekerja untuk semua PT di gudangnya
+    return not entity_id or bekerja_per_gudang(u) or entity_id in await allowed_entities_for(u)
 
 
 async def dedicated_officer_roles() -> set:
@@ -748,6 +751,19 @@ async def _resolve_assignee(user_id: str, entity_id: str = "") -> Tuple[str, str
         raise InspectionError(f"{u.get('name') or 'Akun ini'} tidak berwenang/tidak ditugaskan sebagai petugas inspeksi "
                               "di badan usaha ini.")
     return u.get("id", ""), u.get("name", ""), u.get("division", "") or ""
+
+
+#: Jenis SPK → koleksi dokumen yang diperiksa (`ref_doc_id`).
+KOLEKSI_SUMBER = {KIND_RETURN_CUSTOMER: "sales_returns", KIND_REPLACEMENT: "sales_returns",
+                  KIND_SALES_ORDER: "sales_orders", KIND_RETURN_SUPPLIER: "purchase_returns",
+                  KIND_MAKLOON_OUTPUT: "makloon_orders"}
+
+
+async def pt_sumber(kind: str, ref_id: str) -> str:
+    """G3-A — PT pemilik dokumen yang mau diperiksa ("" bila dokumennya tidak ada; `create` yang menjelaskan)."""
+    coll = KOLEKSI_SUMBER.get(str(kind or "").strip().lower())
+    doc = await db[coll].find_one({"id": ref_id}, {"_id": 0, "entity_id": 1}) if coll and ref_id else None
+    return (doc or {}).get("entity_id") or ""
 
 
 async def create(payload: Dict[str, Any], actor: Dict[str, Any],
@@ -1191,8 +1207,8 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
         # FIX-10 — status berganti lewat tabel `inspection_state` (CAS status persis seperti dibaca + riwayat status),
         # terpisah dari tulisan baris: pemeriksa kedua yang bersamaan tidak membuat riwayat ganda.
         _ist.check("inspect_line", doc["status"], STATUS_IN_PROGRESS)
-        await db[COLL].update_one(
-            {"id": doc["id"], "status": doc["status"]},
+        await pintu_status.tulis(
+            COLL, {"id": doc["id"], "status": doc["status"]},
             {"$set": {"status": STATUS_IN_PROGRESS, "updated_at": now_iso()},
              "$push": {"status_history": _ist.history_entry(STATUS_IN_PROGRESS, actor.get("name", ""),
                                                             "baris pertama diperiksa", "inspect_line",
@@ -1554,11 +1570,15 @@ async def finish(ins_id: str, decision: str, remark: str,
 RANDOM_CHECK_HOLD_PREFIX = "Random check QC"
 
 
-async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any],
-                              entity_id: str) -> Dict[str, Any]:
-    """Ambil N roll Tersedia secara acak dari satu gudang, TAHAN selama dicek, terbitkan SPK."""
+async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *,
+                              pt_boleh: Optional[List[str]] = None,
+                              gudang_boleh: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Ambil N roll Tersedia secara acak dari satu gudang, TAHAN selama dicek, terbitkan SPK.
+
+    `pt_boleh` (G3-A, orang gudang) = roll PT mana pun di daftar ini ikut diundi; SPK terbit satu per PT pemilik (jawaban
+    = SPK pertama + `pecahan`). `gudang_boleh` = gudang tempat kerjanya (None = semua)."""
     from services import roll_hold_service as rh
-    if not entity_id or entity_id == "all":
+    if pt_boleh is None and (not entity_id or entity_id == "all"):
         raise InspectionError("Pilih satu badan usaha dulu — random check milik satu badan usaha.")
     scan = str(payload.get("scan_code") or "").strip()
     if scan:   # L05 LN-050-T03 — random dimulai dari SCAN roll fisik: identitas & lokasi dari hasil scan sah
@@ -1567,7 +1587,8 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any],
         roll = await db.inventory_rolls.find_one(q, {"_id": 0})
         if not roll:
             raise InspectionError(f"Kode '{scan}' tidak dikenali sebagai roll.")
-        if roll.get("owner_entity_id") != entity_id:
+        if roll.get("owner_entity_id") not in (pt_boleh or [entity_id]) or (
+                gudang_boleh is not None and roll.get("warehouse_id") not in gudang_boleh):
             raise InspectionError("Roll hasil scan di luar badan usaha/cakupan Anda — tidak bisa di-random check.")
         if roll.get("status") != "available" or roll.get("earmarked_for"):
             raise InspectionError(f"Roll {roll.get('roll_no')} berstatus '{roll.get('status')}' / sudah dipesan — tidak bisa di-random check.")
@@ -1578,7 +1599,7 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any],
         raise InspectionError("Pilih gudang yang mau di-random check.")
     count = max(1, min(int(payload.get("count") or 3), 30))
     flt: Dict[str, Any] = {"warehouse_id": wh_id, "status": "available",
-                           "owner_entity_id": entity_id,
+                           "owner_entity_id": {"$in": list(pt_boleh)} if pt_boleh else entity_id,
                            "earmarked_for": {"$in": [None, ""]}}
     if payload.get("product_id"):
         flt["product_id"] = str(payload["product_id"])
@@ -1596,6 +1617,15 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any],
             continue
     if not held:
         raise InspectionError("Roll terpilih berubah status bersamaan — coba lagi.")
+    from services.lingkup_gudang import pisah_per_pt
+    docs = [await _spk_random_check(rolls, pt, wh_id, scan, payload, actor) for pt, rolls in pisah_per_pt(held).items()]
+    return {**docs[0], **({"pecahan": [{k: d.get(k) for k in ("id", "number", "entity_id")} for d in docs]}
+                          if len(docs) > 1 else {})}
+
+
+async def _spk_random_check(held: List[Dict[str, Any]], entity_id: str, wh_id: str, scan: str, payload: Dict[str, Any],
+                            actor: Dict[str, Any]) -> Dict[str, Any]:
+    """SPK cek acak satu PT atas roll yang sudah ditahan."""
     wh = await db.warehouses.find_one({"id": wh_id}, {"_id": 0, "name": 1, "code": 1}) or {}
     assigned = await _resolve_assignee(str(payload.get("assigned_to") or actor.get("id") or ""), entity_id)
     doc = await _new_doc(kind=KIND_RANDOM_CHECK, entity_id=entity_id, actor=actor,

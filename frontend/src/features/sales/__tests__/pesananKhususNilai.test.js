@@ -38,8 +38,9 @@ async function pasang(el) {
 afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHTML = ""; jest.clearAllMocks(); });
 
 test("rincian: jumlah, nilai, dan keterangan mengikuti hitungan server; barang batal tidak dijumlah", async () => {
-  await pasang(<SpecialOrderInfoPanels order={OD} />);
-  expect(q("od-item-qty").textContent).toContain("88,64");
+  await pasang(<><SpecialOrderInfoPanels order={OD} /><SpecialOrderItemsPanel order={OD} /></>);
+  expect(q("special-order-item-1").textContent).toContain("88,64 yard");
+  expect(q("special-order-item-1").textContent).not.toContain("100 yard ·");
   expect(q("od-item-total").textContent).toContain("2.459.760");
   expect(q("od-item-total-note").textContent).toContain("Semula Rp 2.775.000");
 });
@@ -100,11 +101,15 @@ test("alasan pemasok hanya untuk PR pesanan khusus; peringatan ikut tampil", asy
   expect(denganPeringatan("Jadi PO-1.", {})).toBe("Jadi PO-1.");
 });
 
-test("daftar dan HP: harga satuan dan total memakai yang berlaku, bukan harga target atau total saat dikunci", async () => {
+test("daftar dan HP: jumlah, nilai, dan total memakai yang berlaku, bukan nilai awal atau total saat dikunci", async () => {
   const od = { ...OD, custom_item: { ...OD.custom_item, target_price: 60000 }, chain: { phases: [], pricing: { locked: true, unit: "yard", price_per_unit: 25000, total: 2500000 } } };
   axios.get.mockImplementation((u) => Promise.resolve({ data: /special-orders\/o1/.test(u) ? od : { items: [od], total: 1, by_status: {} } }));
   await pasang(<><SpecialOrders currentUser={{}} /><MobileSpecialOrderDetail id="o1" onBack={() => {}} /></>);
-  expect(q("special-order-qty-o1").textContent).toContain("25.000");
-  expect(q("special-order-qty-o1").textContent).not.toContain("60.000");
+  const baris = q("special-order-row-o1").textContent;
+  expect(q("special-order-total-o1").textContent).toContain("2.459.760");
+  expect(baris).toContain("88,64 yard");
+  expect(baris).toContain("Semula Rp 2.775.000");
+  expect(baris).not.toContain("2.500.000");
+  expect(q("m-od-item-0-value").textContent).toContain("2.216.000");
   expect(q("m-od-final-price").textContent).toContain("total Rp 2.216.000".replace(" 2", "\u00a02"));
 });

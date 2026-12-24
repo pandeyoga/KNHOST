@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, next_doc_number, now_iso, rupiah, safe_doc, timeline_entry
 from db import db
+from services import pintu_status
 from services import interco_service as ics
 from services.input_tax_service import kunci_aktif_masukan, next_input_number, normalize_nsfp, period_of
 
@@ -337,8 +338,8 @@ async def issue(pair_id: str, actor: str = "", nsfp: str = "",
             from fastapi import HTTPException
             raise HTTPException(status_code=409, detail="Faktur ini sudah pernah diganti.")
     if cancel_in:      # (2) faktur masukan lama dibatalkan (kuncinya dicabut) sebelum pasangan baru lahir
-        await db[COLL_IN].update_one(
-            {"id": cancel_in["id"], "status": {"$in": list(ACTIVE_IN)}},
+        await pintu_status.tulis(
+            COLL_IN, {"id": cancel_in["id"], "status": {"$in": list(ACTIVE_IN)}},
             {"$set": {"status": "cancelled", "cancel_reason": f"Diganti: {replace_reason}",
                       "cancelled_by": actor or "system", "cancelled_at": now_iso(), "updated_at": now_iso()},
              "$unset": dict(tis.KUNCI_FAKTUR),
@@ -372,12 +373,12 @@ async def _kembalikan(out_baru_id: str, replaces: Optional[Dict[str, Any]], out_
         if out_baru_id:
             await db[COLL_OUT].delete_one({"id": out_baru_id})
         if replaces:
-            await db[COLL_OUT].update_one({"id": replaces["id"], "replaced_by_id": out_id},
-                                          {"$set": {"replaced_by_id": None, "updated_at": now_iso(), **kunci_asli}})
+            await pintu_status.tulis(COLL_OUT, {"id": replaces["id"], "replaced_by_id": out_id},
+                                               {"$set": {"replaced_by_id": None, "updated_at": now_iso(), **kunci_asli}})
         if cancel_in:
             kunci_in = kunci_aktif_masukan({**cancel_in, "status": "recorded"})
-            await db[COLL_IN].update_one(
-                {"id": cancel_in["id"], "status": "cancelled"},
+            await pintu_status.tulis(
+                COLL_IN, {"id": cancel_in["id"], "status": "cancelled"},
                 {"$set": {"status": "recorded", "updated_at": now_iso(), **kunci_in},
                  "$unset": {"cancel_reason": "", "cancelled_by": "", "cancelled_at": ""}, "$pop": {"timeline": 1}})
     except Exception as exc:  # noqa: BLE001
@@ -454,13 +455,13 @@ async def cancel(pair_id: str, reason: str, actor: str = "") -> Dict[str, Any]:
     if inn:
         await assert_masa_terbuka(inn.get("entity_id"), inn.get("faktur_date"), aksi="pembatalan faktur")
     if out:
-        await db[COLL_OUT].update_one(
-            {"id": out["id"]},
+        await pintu_status.tulis(
+            COLL_OUT, {"id": out["id"]},
             {"$set": {"status": "batal", "cancel_reason": reason, "updated_at": now_iso()},
              "$unset": {"active_key": "", "nsfp_key": ""}})
     if inn:
-        await db[COLL_IN].update_one(
-            {"id": inn["id"]},
+        await pintu_status.tulis(
+            COLL_IN, {"id": inn["id"]},
             {"$set": {"status": "cancelled", "cancel_reason": reason,
                       "cancelled_by": actor or "system", "cancelled_at": now_iso(),
                       "updated_at": now_iso()},

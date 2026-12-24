@@ -715,7 +715,10 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               age_kind="overdue" if r.get("overdue") else "wait",
               badge="lewat" if r.get("overdue") else "segera",
               action="Catat kwitansi", action_kind="receipt",
-              extra={"order_id": r["order_id"], "row_key": r["order_id"]}, entity_id=r.get("entity_id", "")) for r in tagih],
+              extra={"order_id": r["order_id"], "row_key": r["order_id"],
+                     # G7-L4 — tunai yang barangnya sudah keluar = sudah dibayar, tinggal dicatat (kartu "Uang masuk").
+                     **({"tunai_belum_dicatat": True} if r.get("cash_unrecorded") else {})},
+              entity_id=r.get("entity_id", "")) for r in tagih],
         action_label="Catat kwitansi", owner="finance"))
 
     # 2b — cek UI UAT v3 (S2): SO bertermin CBD/DP yang TERTAHAN menunggu bayar (F-10). Sejak F-16 SO yang belum

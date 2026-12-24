@@ -16,6 +16,7 @@ import FormModal from "../../../components/FormModal";
 import KNDatePicker from "../../../components/KNDatePicker";
 import KNSelect from "../../../components/KNSelect";
 import MoneyInput from "../../../components/MoneyInput";
+import PemilikBarang, { usePemilikBarang } from "../../../components/PemilikBarang";   // G3-A
 import { can } from "../../../config/roles";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -49,6 +50,7 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
   const [baris, setBaris] = useState(() => (doc?.lines?.length ? doc.lines.map(dariDokumen) : [barisBaru()]));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const pemilik = usePemilikBarang();   // draf baru saja: PT draf yang sudah ada tetap
   const berubah = useIsianBerubah({ kepala, baris });   // tinjauan akhir m6
 
   const produkById = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products]);
@@ -70,6 +72,7 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
 
   function periksa() {
     if (!kepala.warehouse_id) return "Pilih gudang tujuan barang masuk.";
+    if (!doc && pemilik.kurang) return pemilik.kurang;
     if (!kepala.date) return "Isi tanggal barang datang.";
     if (kepala.date > todayWib()) return "Tanggal barang datang tidak boleh sesudah hari ini.";
     for (let i = 0; i < baris.length; i += 1) {
@@ -91,7 +94,7 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
     const salah = periksa();
     if (salah) { setErr(salah); return; }
     const body = {
-      ...kepala, supplier_name: kepala.supplier_name.trim(), supplier_dn_number: kepala.supplier_dn_number.trim(),
+      ...(doc ? {} : pemilik.isian()), ...kepala, supplier_name: kepala.supplier_name.trim(), supplier_dn_number: kepala.supplier_dn_number.trim(),
       note: kepala.note.trim(),
       lines: baris.map((b, i) => ({
         line_id: b.line_id, product_id: b.product_id, lot: b.lot.trim(), grade: b.grade, unit: b.unit,
@@ -124,6 +127,7 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
             <KNSelect data-testid="bmm-form-warehouse" value={kepala.warehouse_id} options={opsiGudang}
               placeholder="Pilih gudang…" onValueChange={(v) => ubahKepala("warehouse_id", v || "")} />
           </label>
+          {!doc && <PemilikBarang pemilik={pemilik} testId="bmm-form-pemilik" />}
           <label><span className="field-label">Tanggal datang <span className="req">*</span></span>
             <KNDatePicker data-testid="bmm-form-date" value={kepala.date} max={todayWib()} clearable={false}
               onChange={(v) => ubahKepala("date", v || "")} />

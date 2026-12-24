@@ -42,13 +42,17 @@ async def _entity_names(entity_ids: List[str]) -> List[Dict[str, str]]:
 
 
 async def finance_bi(year: int, scope: Optional[Dict[str, Any]],
-                     entity_ids: List[str]) -> Dict[str, Any]:
+                     entity_ids: List[str], sampai: Optional[str] = None) -> Dict[str, Any]:
+    """`sampai` (YYYY-MM-DD) = batas tanggal seperti Laporan Keuangan (dipakai layar Posisi); kosong = setahun penuh,
+    termasuk jurnal yang sudah dicatat untuk tanggal mendatang."""
+    batas = f"{year}-12-31"
+    akhir = min(batas, sampai) if sampai else batas
     # ── Tren bulanan (operasional) ──
     monthly: List[Dict[str, Any]] = []
     ytd_rev = ytd_cogs = ytd_opex = 0.0
     for m in range(1, 13):
         s, e = _month_bounds(year, m)
-        stmt = await fs.income_statement(start=s, end=e, scope=scope)
+        stmt = await fs.income_statement(start=s, end=min(e, akhir), scope=scope) if s <= akhir else {}
         rev = float(stmt.get("revenue_total", 0) or 0)
         cogs = float(stmt.get("cogs_total", 0) or 0)
         opex = float(stmt.get("opex_total", 0) or 0)
@@ -76,7 +80,7 @@ async def finance_bi(year: int, scope: Optional[Dict[str, Any]],
     net_margin = round(ytd_net / ytd_rev * 100, 1) if ytd_rev > 0 else 0.0
 
     # ── Rasio neraca (posisi akhir tahun, termasuk jurnal penutup) ──
-    bs = await fs.balance_sheet(as_of=f"{year}-12-31", scope=scope)
+    bs = await fs.balance_sheet(as_of=akhir, scope=scope)
     current_assets = _section_total(bs.get("assets", {}).get("sections", []), "current")
     current_liab = _section_total(bs.get("liabilities", {}).get("sections", []), "current")
     assets_total = float(bs.get("assets_total", 0) or 0)
@@ -90,7 +94,7 @@ async def finance_bi(year: int, scope: Optional[Dict[str, Any]],
     names = await _entity_names(entity_ids)
     for ent in names:
         eid = ent["id"]
-        st = await fs.income_statement(start=f"{year}-01-01", end=f"{year}-12-31",
+        st = await fs.income_statement(start=f"{year}-01-01", end=akhir,
                                        scope={"entity_id": eid})
         rev = float(st.get("revenue_total", 0) or 0)
         exp = round(float(st.get("cogs_total", 0) or 0) + float(st.get("opex_total", 0) or 0), 2)

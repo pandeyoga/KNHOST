@@ -12,11 +12,13 @@ import SpecialOrderShippingPanel from "./SpecialOrderShippingPanel";
 import SpecialOrderFulfillmentPanel from "./SpecialOrderFulfillmentPanel";
 import SpecialOrderItemsPanel from "./SpecialOrderItemsPanel";
 import {
-  AlertCircle, Check, CheckCircle2, ClipboardList, Clock, Loader2,
-  ShoppingCart, Sparkles, Tag, X, XCircle
+  AlertCircle, Check, CheckCircle2, ClipboardList, Loader2,
+  ShoppingCart, Tag, X, XCircle
 } from "lucide-react";
+import StatusBadge from "../../components/StatusBadge";
 import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
 import { StatusPill, STATUS_STYLE, fmtDate, docStatus, odPhaseOf } from "./SpecialOrderShared";
+import { RingkasLacak, useLacak } from "./LacakPesanan";   // G6-A
 import { SpecialOrderInfoPanels } from "./SpecialOrderInfoPanels";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { askConfirm } from "@/services/confirmService";
@@ -37,10 +39,9 @@ export default function SpecialOrderDetail({
   token,
   currentUser,
   onBack,
-  onUpdate,
-  notice,
-  onClearNotice
+  onUpdate
 }) {
+  const lacak = useLacak(order);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [okMsg, setOkMsg] = useState(null);
@@ -209,15 +210,7 @@ export default function SpecialOrderDetail({
   return (
     <div data-testid="special-order-detail-view" className="view-container">
       {/* Back */}
-      <DetailBack onBack={onBack} label="Kembali ke Daftar Pesanan Khusus" />
-
-      {/* Notice */}
-      {notice && (
-        <div className="notice-bar success">
-          <CheckCircle2 size={14} /> {notice}
-          <button onClick={onClearNotice}><X size={12} /></button>
-        </div>
-      )}
+      <DetailBack onBack={onBack} label="Kembali ke daftar pesanan khusus" testId="special-order-back-btn" />
 
       {/* F3 success notice (lokal) */}
       {okMsg && (
@@ -239,17 +232,14 @@ export default function SpecialOrderDetail({
       <div className="detail-header">
         <div>
           <div className="flex items-center gap-3 flex-wrap">
-            <h2 className="detail-title flex items-center gap-2" data-testid="special-order-number">
-              <Sparkles size={18} className="text-purple-500" /> {order.number}
-            </h2>
+            <h2 className="detail-title" data-testid="special-order-number">{order.number}</h2>
             <StatusPill status={order.status} phase={odPhaseOf(order)} />
             {order.origin === "redesign" && (
-              <span className="feature-badge badge-orange" data-testid="special-order-origin-badge">Redesign</span>
+              <StatusBadge tone="neutral" icon="tag" label="Ubah motif" testId="special-order-origin-badge" />
             )}
           </div>
           <p className="detail-subtitle">
-            Pelanggan: <strong>{order.customer_name}</strong>
-            {" "}• Dibuat: {fmtDate(order.created_at)} oleh {order.created_by_name || order.created_by}
+            <strong>{order.customer_name}</strong>, dibuat {fmtDate(order.created_at)} oleh {order.created_by_name || order.created_by}
           </p>
         </div>
 
@@ -382,29 +372,21 @@ export default function SpecialOrderDetail({
         </div>
       </div>
 
-      {/* PS-20 — rantai persetujuan berjenjang (Manager → Direksi bila nilai besar).
-          Pembuat dokumen bisa melihat sampai tingkat mana pesanannya sudah disetujui. */}
-      {(order.approval_chain || []).length > 0 && (
-        <div className="mb-3 rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2"
-          data-testid="special-order-approval-chain">
-          <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">
-            Persetujuan berjenjang ({(order.approval_chain || []).filter((l) => l.status === "approved").length}
-            /{(order.approval_chain || []).length} tingkat)
-          </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {(order.approval_chain || []).map((lv) => (
-              <span key={lv.level}
-                data-testid={`special-order-chain-level-${lv.level}`}
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                  lv.status === "approved"
-                    ? "bg-[#E9F7EF] text-[#1B7F4B]"
-                    : "bg-[#FFF4E5] text-[#B45309]"}`}>
-                {lv.status === "approved" ? <Check size={10} /> : <Clock size={10} />} {lv.level}. {lv.label}
-                {lv.status === "approved" && lv.approved_by ? ` · ${lv.approved_by}` : ""}
-              </span>
-            ))}
-          </div>
-        </div>
+      {/* G6-A — layar lacak: kapan selesai, sedang di siapa, lalu tahap tiap barang di bawahnya.
+          PS-20 — di bawahnya: sampai tingkat mana pesanan ini sudah disetujui (Manager → Direksi bila nilainya besar). */}
+      {(lacak || (order.approval_chain || []).length > 0) && (
+        <section className="section-card mb-3 !p-4">
+          <RingkasLacak lacak={lacak} status={order.status} />
+          {(order.approval_chain || []).length > 0 && (
+            <div className={`flex flex-wrap items-center gap-1.5 ${lacak ? "mt-3" : ""}`} data-testid="special-order-approval-chain">
+              <span className="text-fs-12 text-kn-text-2">Persetujuan</span>
+              {order.approval_chain.map((lv) => (
+                <StatusBadge key={lv.level} testId={`special-order-chain-level-${lv.level}`} tone={lv.status === "approved" ? "success" : "warning"} icon={lv.status === "approved" ? "check" : "clock"}
+                  label={`${lv.level}. ${lv.label}${lv.status === "approved" && lv.approved_by ? ` · ${lv.approved_by}` : ""}`} />
+              ))}
+            </div>
+          )}
+        </section>
       )}
       {/* Dokumen: pratinjau / unduh PDF / e-sign / kirim WA */}
       <DocumentActionsBar docType="special_order" sourceId={order.id} entityId={order.entity_id}
@@ -413,14 +395,14 @@ export default function SpecialOrderDetail({
         className="mb-3 rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2" />
 
       {/* Main content */}
-      <SpecialOrderItemsPanel order={order} canEdit={can(perms, "order", "create")}
-        onCreated={(o) => { setOkMsg(`Pesanan redesign ${o.number} dibuat (draf) dengan tautan ke ${order.number}.`); onUpdate && onUpdate(o); }}
+      <SpecialOrderItemsPanel order={order} lacak={lacak} canEdit={can(perms, "order", "create")}
+        onCreated={(o) => { setOkMsg(`Pesanan ubah motif ${o.number} dibuat sebagai draf dari ${order.number}.`); onUpdate && onUpdate(o); }}
         canCancelItem={can(perms, "order", "update")}
         onItemCancelled={(res) => {
           const extra = [...(res.cancelled_docs || []), ...(res.cancelled_samples || [])];
           const so = res.sales_order_line;
-          setOkMsg(`Item dibatalkan.${extra.length ? ` Ikut dibatalkan: ${extra.join(", ")}.` : ""}`
-            + (so ? ` Baris SO dibatalkan, total SO kini ${formatCurrency(so.grand_total_after || 0)}.` : "")
+          setOkMsg(`Barang dibatalkan.${extra.length ? ` Ikut dibatalkan: ${extra.join(", ")}.` : ""}`
+            + (so ? ` Barisnya di pesanan penjualan ikut dibatalkan, totalnya kini ${formatCurrency(so.grand_total_after || 0)}.` : "")
             + ((res.left_docs || []).length ? ` Perlu tindak lanjut (sudah berjalan): ${res.left_docs.join(", ")}.` : "")
             + " MD sudah diberi tahu.");
           onUpdate && onUpdate(res.special_order);
@@ -430,17 +412,18 @@ export default function SpecialOrderDetail({
           {(order.redesigns || []).map((r) => (
             <button key={r.id} className="secondary-button !py-1 text-[11px]" data-testid={`special-order-open-redesign-${r.id}`}
               onClick={async () => { try { const x = await axios.get(`${API}/special-orders/${r.id}`); onUpdate && onUpdate(x.data); } catch { /* tetap */ } }}>
-              Buka redesign {r.number}
+              Buka {r.number} (ubah motif)
             </button>
           ))}
         </div>
       )}
-      <SpecialOrderChainPanel order={order} canEdit={can(perms, "order", "create")} canRoute={can(perms, "order", "approve")} onChanged={refreshFull} />
+      <SpecialOrderChainPanel order={order} canEdit={can(perms, "order", "create")} canRoute={can(perms, "order", "approve")} ringkas={Boolean(lacak)} onChanged={refreshFull} />
       {!["draft", "pending_approval"].includes(order.status) && (
         <div className="mt-3 grid gap-3">
-          <SpecialOrderCustomerApprovalPanel order={order} canEdit={can(perms, "order", "update")} onUpdated={(o) => onUpdate && onUpdate(o)} />
-          <SpecialOrderPricingPanel order={order} currentUser={currentUser} onUpdated={(o) => onUpdate && onUpdate(o)} />
-          <SpecialOrderFulfillmentPanel order={order} onUpdated={(o) => onUpdate && onUpdate(o)} />
+          {/* G6-A — yang belum gilirannya tidak ditampilkan; tahap di atas sudah menyebut sedang menunggu siapa. */}
+          {(!lacak || order.chain?.review?.ready || order.customer_decision || (order.customer_decisions || []).length > 0) && <SpecialOrderCustomerApprovalPanel order={order} canEdit={can(perms, "order", "update")} onUpdated={(o) => onUpdate && onUpdate(o)} />}
+          {(!lacak || order.customer_decision === "acc" || order.pricing?.locked || order.chain?.pricing?.locked) && <SpecialOrderPricingPanel order={order} currentUser={currentUser} onUpdated={(o) => onUpdate && onUpdate(o)} />}
+          {(!lacak || priceLocked || order.status !== "confirmed" || Object.keys(order.fulfillment || {}).length > 0 || !(structured || (order.items || []).length)) && <SpecialOrderFulfillmentPanel order={order} onUpdated={(o) => onUpdate && onUpdate(o)} />}
           <SpecialOrderShippingPanel order={order} currentUser={currentUser} onUpdated={(o) => onUpdate && onUpdate(o)} />
         </div>
       )}

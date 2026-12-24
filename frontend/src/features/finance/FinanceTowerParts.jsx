@@ -23,7 +23,7 @@ import FinReportLink from "./FinReportLink";
 export function PanelLink({ onClick, label, testId }) {
   if (!onClick) return null;
   return (
-    <button type="button" className="link-button" onClick={onClick} data-testid={testId}>
+    <button type="button" className="link-button text-left" onClick={onClick} data-testid={testId}>
       {label} <ChevronRight size={12} aria-hidden="true" />
     </button>
   );
@@ -34,10 +34,10 @@ export function MonthlyTrendPanel({ monthly }) {
   const empty = rows.length === 0 || !rows.some((m) => m.revenue || m.expense || m.net_income);
   const withExpense = rows.map((m) => ({ ...m, expense: (m.cogs || 0) + (m.opex || 0) }));
   return (
-    <Panel title="Tren Bulanan — Pendapatan · Beban · Laba Bersih" icon={TrendingUp} testId="tower-monthly"
-      actions={<FinReportLink testId="tower-monthly-link" label="Laba-Rugi" />}>
+    <Panel title="Tren bulanan" icon={TrendingUp} testId="tower-monthly"
+      actions={<FinReportLink testId="tower-monthly-link" label="Laba rugi" />}>
       {empty ? (
-        <EmptyState icon={TrendingUp} title="Belum ada aktivitas GL tahun ini" testId="tower-monthly-empty" />
+        <EmptyState icon={TrendingUp} title="Belum ada pendapatan atau beban tahun ini" testId="tower-monthly-empty" />
       ) : (
         <ResponsiveContainer width="100%" height={280}>
           <ComposedChart data={withExpense} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
@@ -78,8 +78,8 @@ export function RatiosStrip({ ratios, openReport = () => undefined }) {
     { k: "net", label: "Marjin Bersih", value: fmtPctId(r.net_margin), icon: Percent, hint: "laba bersih ÷ pendapatan, tahun berjalan", tab: "pl" },
     { k: "current", label: "Rasio Lancar", value: fmtRatio(r.current_ratio), icon: Scale, tab: "bs",
       hint: capped(r.current_ratio) ? "kewajiban lancar hampir nol" : "aset lancar ÷ kewajiban lancar" },
-    { k: "der", label: "Utang thd Ekuitas", value: fmtRatio(r.debt_to_equity), icon: Landmark, tab: "bs",
-      hint: "total kewajiban ÷ ekuitas" },
+    { k: "der", label: "Hutang dibanding modal", value: fmtRatio(r.debt_to_equity), icon: Landmark, tab: "bs",
+      hint: "total kewajiban ÷ modal" },
   ];
   return (
     <MetricRow testId="tower-ratios" items={items.map((it) => ({
@@ -114,11 +114,11 @@ export function ArAgingPanel({ ar, onOpen }) {
     { key: "current", name: lbl.current || "Belum jatuh tempo", value: a.current || 0, color: FC.revenue },
     { key: "b1_30", name: lbl.b1_30 || "1–30 hari", value: a.b1_30 || 0, color: FC.teal },
     { key: "b31_60", name: lbl.b31_60 || "31–60 hari", value: a.b31_60 || 0, color: FC.amber },
-    { key: "b61_90", name: lbl.b61_90 || "61–90 hari", value: a.b61_90 || 0, color: "#E67E22" },
+    { key: "b61_90", name: lbl.b61_90 || "61–90 hari", value: a.b61_90 || 0, color: "var(--kn-warning-text)" },
     { key: "b90_plus", name: lbl.b90_plus || "> 90 hari", value: a.b90_plus || 0, color: FC.expense },
   ].filter((d) => pakai(d.key));
   return (
-    <Panel title="Umur Piutang (AR Aging)" icon={Users} testId="tower-ar-aging"
+    <Panel title="Umur piutang" icon={Users} testId="tower-ar-aging"
       actions={<PanelLink onClick={onOpen} label="Buka Piutang" testId="tower-ar-aging-open" />}>
       <AgingBars data={data} testId="tower-ar-aging-chart" />
     </Panel>
@@ -134,7 +134,7 @@ export function apAgingData(ap) {
   return [
     { key: "d0_30", name: lbl.d0_30 || "0-30", value: a.d0_30 || 0, color: FC.teal },
     { key: "d31_60", name: lbl.d31_60 || "31-60", value: a.d31_60 || 0, color: FC.amber },
-    { key: "d61_90", name: lbl.d61_90 || "61-90", value: a.d61_90 || 0, color: "#E67E22" },
+    { key: "d61_90", name: lbl.d61_90 || "61-90", value: a.d61_90 || 0, color: "var(--kn-warning-text)" },
     { key: "d90_plus", name: lbl.d90_plus || ">90", value: a.d90_plus || 0, color: FC.expense },
   ].filter((d) => pakai(d.key));
 }
@@ -142,7 +142,7 @@ export function apAgingData(ap) {
 export function ApAgingPanel({ ap, onOpen }) {
   const data = apAgingData(ap);
   return (
-    <Panel title="Umur Hutang (AP Aging)" icon={Truck} testId="tower-ap-aging"
+    <Panel title="Umur hutang" icon={Truck} testId="tower-ap-aging"
       actions={<PanelLink onClick={onOpen} label="Buka Tagihan Pemasok" testId="tower-ap-aging-open" />}>
       <AgingBars data={data} testId="tower-ap-aging-chart" />
     </Panel>
@@ -152,17 +152,17 @@ export function ApAgingPanel({ ap, onOpen }) {
 export function TopArPanel({ ar, onOpen, perms }) {
   const rows = ar?.top || [];
   return (
-    <Panel title="Piutang Terbesar" icon={Users} testId="tower-top-ar"
+    <Panel title="Piutang terbesar" icon={Users} testId="tower-top-ar"
       actions={<PanelLink onClick={onOpen} label="Buka Piutang" testId="tower-top-ar-open" />}>
-      {rows.length === 0 ? <p className="text-[11px] text-[#9A9BA3] py-3 text-center">Tidak ada piutang.</p> : (
+      {rows.length === 0 ? <p className="text-fs-12 text-kn-text-2 py-3 text-center">Tidak ada piutang.</p> : (
         <div className="space-y-1.5">
           {rows.map((c, i) => (
-            <div key={i} data-testid={`tower-ar-row-${i}`} className="flex items-center justify-between gap-2 text-[12px] border-b border-[#F5F5F7] last:border-0 pb-1.5">
+            <div key={i} data-testid={`tower-ar-row-${i}`} className="flex items-center justify-between gap-2 text-fs-12 border-b border-kn-divider last:border-0 pb-1.5">
               {/* M32 — nama pelanggan membuka kartu pelanggan (piutang, tagihan, riwayat). */}
               <CustomerCardLink id={c.customer_id} name={c.customer_name} perms={perms} testId={`tower-ar-card-${i}`}
-                className="font-semibold truncate max-w-[150px]" />
-              <div className="text-right"><span className="tabular-nums font-semibold text-[#1B7F4B]">{formatCurrency(c.outstanding)}</span>
-                {c.oldest_days > 0 && <span className="block text-[9px] text-[#C0392B]">telat {c.oldest_days}h</span>}</div>
+                className="min-w-0 flex-1 break-words text-left font-semibold" />
+              <div className="shrink-0 text-right"><span className="tabular-nums font-semibold text-kn-success-text">{formatCurrency(c.outstanding)}</span>
+                {c.oldest_days > 0 && <span className="block text-fs-12 text-kn-danger-text">telat {c.oldest_days} hari</span>}</div>
             </div>
           ))}
         </div>
@@ -174,17 +174,17 @@ export function TopArPanel({ ar, onOpen, perms }) {
 export function TopApPanel({ ap, onOpen, perms }) {
   const rows = ap?.top || [];
   return (
-    <Panel title="Hutang Terbesar" icon={Truck} testId="tower-top-ap"
+    <Panel title="Hutang terbesar" icon={Truck} testId="tower-top-ap"
       actions={<PanelLink onClick={onOpen} label="Buka Tagihan Pemasok" testId="tower-top-ap-open" />}>
-      {rows.length === 0 ? <p className="text-[11px] text-[#9A9BA3] py-3 text-center">Tidak ada hutang.</p> : (
+      {rows.length === 0 ? <p className="text-fs-12 text-kn-text-2 py-3 text-center">Tidak ada hutang.</p> : (
         <div className="space-y-1.5">
           {rows.map((b, i) => (
-            <div key={i} data-testid={`tower-ap-row-${i}`} className="flex items-center justify-between gap-2 text-[12px] border-b border-[#F5F5F7] last:border-0 pb-1.5">
+            <div key={i} data-testid={`tower-ap-row-${i}`} className="flex items-center justify-between gap-2 text-fs-12 border-b border-kn-divider last:border-0 pb-1.5">
               <SupplierCardLink id={b.party_id} name={b.party || b.number} perms={perms} testId={`tower-ap-card-${i}`}
-                className="font-semibold truncate max-w-[150px]" />
+                className="min-w-0 flex-1 break-words text-left font-semibold" />
               {/* G1-38 — per pemasok (bukan per tagihan): sisa + jumlah tagihan, seperti panel piutang. */}
-              <div className="text-right"><span className="tabular-nums font-semibold text-[#C0392B]">{formatCurrency(b.amount)}</span>
-                {(b.bill_count || 0) > 0 && <span className="block text-[9px] text-[#8E8E93]">{b.bill_count} tagihan</span>}</div>
+              <div className="shrink-0 text-right"><span className="tabular-nums font-semibold text-kn-danger-text">{formatCurrency(b.amount)}</span>
+                {(b.bill_count || 0) > 0 && <span className="block text-fs-12 text-kn-text-2">{b.bill_count} tagihan</span>}</div>
             </div>
           ))}
         </div>
@@ -198,19 +198,18 @@ export function TopApPanel({ ap, onOpen, perms }) {
 export function CashPanel({ cash, onOpen }) {
   const accounts = cash?.accounts || [];
   return (
-    <Panel title="Rincian Kas per Akun (GL)" icon={PieIcon} testId="tower-cash-panel"
+    <Panel title="Kas per akun" icon={PieIcon} testId="tower-cash-panel"
       actions={<PanelLink onClick={onOpen} label="Rekening & Saldo" testId="tower-cash-open" />}>
-      {accounts.length === 0 ? <p className="text-[11px] text-[#9A9BA3] py-3 text-center">Belum ada akun kas/bank bersaldo.</p> : (
+      {accounts.length === 0 ? <p className="text-fs-12 text-kn-text-2 py-3 text-center">Belum ada akun kas/bank bersaldo.</p> : (
         <div className="space-y-1.5">
           {accounts.map((a) => (
-            <div key={a.code} className="flex items-center justify-between gap-3 text-[12px] border-b border-[#F5F5F7] last:border-0 pb-1.5">
-              <span className="text-[#6B6B73]"><span className="text-[10px] text-[#9A9BA3] mr-1.5">{a.code}</span>{a.name}</span>
-              <span className="tabular-nums font-semibold text-[#1C1C1E]">{formatCurrency(a.balance)}</span>
+            <div key={a.code} className="flex items-center justify-between gap-3 text-fs-12 border-b border-kn-divider last:border-0 pb-1.5">
+              <span className="text-kn-text-2"><span className="text-fs-12 text-kn-text-2 mr-1.5">{a.code}</span>{a.name}</span>
+              <span className="tabular-nums font-semibold text-kn-text">{formatCurrency(a.balance)}</span>
             </div>
           ))}
         </div>
       )}
-      <p className="mt-2 text-[10.5px] text-[#9A9BA3]">Jumlahnya = Posisi Kas di kartu atas.</p>
     </Panel>
   );
 }
@@ -219,14 +218,14 @@ export function CashPanel({ cash, onOpen }) {
  * Fase 3 · P4 (D-10) — SATU kartu ringkas Laba-Rugi YTD (dulu 4 kartu KPI terpisah + Marjin Bersih ganda).
  * Rincian laba-rugi hanya di Laporan Keuangan (tautan di kepala kartu).
  */
-function PlStat({ label, value, sub, tone = "text-[#1C1C1E]", testId }) {
+function PlStat({ label, value, sub, tone = "text-kn-text", testId }) {
   const zero = isZeroMetric(value);
   return (
     <div className="min-w-0" data-testid={testId}>
-      <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-      <p className={`text-[15px] sm:text-[17px] font-bold tabular-nums break-words ${zero ? "text-[#8E8E93]" : tone}`}
+      <p className="text-fs-12 font-bold text-kn-text-2">{label}</p>
+      <p className={`text-fs-16 font-bold tabular-nums break-words ${zero ? "text-kn-text-2" : tone}`}
         data-testid={`${testId}-value`}>{value}</p>
-      {sub && <p className="text-[10px] text-[#9A9BA3] mt-0.5">{sub}</p>}
+      {sub && <p className="text-fs-12 text-kn-text-2 mt-0.5">{sub}</p>}
     </div>
   );
 }
@@ -234,15 +233,15 @@ function PlStat({ label, value, sub, tone = "text-[#1C1C1E]", testId }) {
 export function PlYtdCard({ ytd = {}, mtd = {}, year }) {
   const net = ytd.net_income ?? 0;
   return (
-    <Panel title={`Laba-Rugi YTD ${year || ""}`.trim()} icon={PiggyBank} testId="tower-pl-ytd"
+    <Panel title={`Laba rugi ${year || ""}`.trim()} icon={PiggyBank} testId="tower-pl-ytd"
       actions={<FinReportLink testId="tower-pl-link" />}>
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <PlStat testId="tower-kpi-rev-ytd" label="Pendapatan YTD" value={formatCurrency(ytd.revenue)} tone="text-[#1B7F4B]" />
-        <PlStat testId="tower-kpi-net-ytd" label="Laba Bersih YTD" value={formatCurrency(net)} tone={net >= 0 ? "text-[#1C1C1E]" : "text-[#C0392B]"} />
+        <PlStat testId="tower-kpi-rev-ytd" label="Pendapatan tahun ini" value={formatCurrency(ytd.revenue)} tone="text-kn-success-text" />
+        <PlStat testId="tower-kpi-net-ytd" label={net >= 0 ? "Laba bersih tahun ini" : "Rugi bersih tahun ini"} value={formatCurrency(net)} tone={net >= 0 ? "text-kn-text" : "text-kn-danger-text"} />
         {/* Audit UI 24 Okt (085↔092): pendapatan JURNAL bulan berjalan (diakui saat kirim) — beda dengan
             "Nilai Pesanan 30 Hari" di Analitik › Ringkasan. */}
-        <PlStat testId="tower-kpi-rev-mtd" label="Pendapatan Bulan Ini (Jurnal)" value={formatCurrency(mtd.revenue)}
-          sub={`diakui saat kirim · laba ${formatCurrency(mtd.net_income)}`} />
+        <PlStat testId="tower-kpi-rev-mtd" label="Pendapatan bulan ini" value={formatCurrency(mtd.revenue)}
+          sub={`${(mtd.net_income ?? 0) >= 0 ? "laba" : "rugi"} bersih ${formatCurrency(mtd.net_income)}`} />
       </div>
     </Panel>
   );

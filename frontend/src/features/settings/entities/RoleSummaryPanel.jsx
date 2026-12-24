@@ -13,7 +13,9 @@ import { AlertTriangle, ListChecks, RotateCcw } from "lucide-react";
 const rupiah = (n) => `Rp ${Math.round(Number(n) || 0).toLocaleString("id-ID")}`;
 
 /** "PT: semua PT aktif" / "PT: hanya yang ditugaskan per akun". */
-export const ptText = (cross) => (cross ? "PT: semua PT aktif" : "PT: hanya yang ditugaskan per akun");
+/** `lingkup` (G3-A) = sifat "Lingkup kerja": per gudang berarti semua PT di gudangnya untuk layar gudang. */
+export const ptText = (cross, lingkup) => (cross ? "PT: semua PT aktif"
+  : lingkup?.value === "gudang" ? "PT: semua PT di gudangnya (layar gudang)" : "PT: hanya yang ditugaskan per akun");
 
 /** Kalimat batas persetujuan: daftar "{jenis} — {jenjang}, sampai Rp …|tanpa batas", atau "Mengikuti tingkat …". */
 export function approvalLines(approvals) {
@@ -66,7 +68,7 @@ export default function RoleSummaryPanel({ summary, loading, error, onRetry, hea
             <span className="text-kn-text-2" aria-hidden="true">·</span>
             <span className="text-kn-text-2" data-testid="role-summary-scope">Data yang terlihat: <b>{summary.data_scope?.label}</b></span>
             <span className="text-kn-text-2" aria-hidden="true">·</span>
-            <span className="text-kn-text-2" data-testid="role-summary-pt">{ptText(summary.cross_entity)}</span>
+            <span className="text-kn-text-2" data-testid="role-summary-pt">{ptText(summary.cross_entity, summary.lingkup)}</span>
           </>
         )}
       </div>

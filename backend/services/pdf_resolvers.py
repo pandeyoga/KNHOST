@@ -187,6 +187,7 @@ async def resolve_md_sample_work_order(doc, db) -> dict:
         meta.append({"label": "Kelompok labdip", "value": f"warna {doc.get('color_batch_index')} dari {doc.get('color_batch_size')}"})
     extra, swatches, images = [], [], []
     if "labdip" in types:
+        from services import rnd_flow_service as _flow
         ct = doc.get("color_target") or {}
         pantone = ct.get("pantone_code") or ""
         if not pantone and ct.get("color_id"):
@@ -195,8 +196,10 @@ async def resolve_md_sample_work_order(doc, db) -> dict:
         extra.append({"title": "LABDIP — warna target", "columns": [_col("code", "Kode KN"), _col("name", "Nama warna"),
                                                                       _col("pantone", "Pantone"), _col("hex", "Hex")],
                       "items": [{"code": ct.get("code") or "(baru — dibuat saat ACC)", "name": ct.get("name", ""),
-                                 "pantone": pantone or "BELUM ADA — wajib diisi", "hex": ct.get("hex", "")}],
-                      "note": "Cocokkan warna dengan kode Pantone di atas; kotak warna hanya acuan layar/cetak."})
+                                 "pantone": pantone or "—", "hex": ct.get("hex", "") or "—"}],
+                      "note": ("Cocokkan warna dengan kode Pantone di atas; kotak warna hanya acuan layar/cetak." if pantone
+                               else "Cocokkan warna dengan foto/contoh kain pesanan." if _flow.foto_warna(doc)
+                               else "Cocokkan warna dengan kode warna (hex) di atas; minta contoh fisik bila ragu.")})
         swatches.append({"hex": ct.get("hex") or "#ffffff", "label": ct.get("name") or "Warna target",
                          "sub": f"Pantone {pantone}" if pantone else "Pantone —"})
     if "handfeel" in types or "labdip" in types:

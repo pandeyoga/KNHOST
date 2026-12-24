@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from typing import Dict, Any, List
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, parse_decimal
 import domain_registry as _dr        # Fase A · R7 — SSOT domain (stamp defaults)
 from services import status_history as sh
@@ -147,8 +148,8 @@ async def approve_special_order(special_order_id: str, approved_by: str) -> Dict
     Returns:
         Updated special order document
     """
-    result = await db.special_orders.find_one_and_update(
-        {"id": special_order_id, "status": STATUS_PENDING_APPROVAL},
+    result = await pintu_status.ambil(
+        "special_orders", {"id": special_order_id, "status": STATUS_PENDING_APPROVAL},
         {
             "$set": {
                 "status": STATUS_CONFIRMED,
@@ -159,8 +160,7 @@ async def approve_special_order(special_order_id: str, approved_by: str) -> Dict
             # 23 Okt — dulu persetujuan tidak masuk riwayat status (riwayat berhenti di "Menunggu Persetujuan").
             "$push": {"status_history": {"status": STATUS_CONFIRMED, "timestamp": now_iso(),
                                          "user": approved_by, "note": "Disetujui"}},
-        },
-        return_document=True
+        }
     )
     
     if not result:
@@ -190,8 +190,8 @@ async def reject_special_order(special_order_id: str, rejected_by: str, reason: 
     Returns:
         Updated special order document
     """
-    result = await db.special_orders.find_one_and_update(
-        {"id": special_order_id, "status": STATUS_PENDING_APPROVAL},
+    result = await pintu_status.ambil(
+        "special_orders", {"id": special_order_id, "status": STATUS_PENDING_APPROVAL},
         {
             "$set": {
                 "status": STATUS_CANCELLED,
@@ -202,8 +202,7 @@ async def reject_special_order(special_order_id: str, rejected_by: str, reason: 
             },
             "$push": {"status_history": {"status": STATUS_CANCELLED, "timestamp": now_iso(),
                                          "user": rejected_by, "note": f"Ditolak: {reason}"}},
-        },
-        return_document=True
+        }
     )
     
     if not result:
@@ -379,8 +378,8 @@ async def transition_special_order_status(
                          "saat pengadaan item direalisasi.")
     
     # KN-B10 — CAS berprasyarat status saat ini: dua transisi bersamaan → tepat satu lolos.
-    result = await db.special_orders.find_one_and_update(
-        {"id": special_order_id, "status": current_status},
+    result = await pintu_status.ambil(
+        "special_orders", {"id": special_order_id, "status": current_status},
         {
             "$set": {
                 "status": new_status,
@@ -394,11 +393,12 @@ async def transition_special_order_status(
                     "user": updated_by
                 }
             }
-        },
-        return_document=True
+        }
     )
     if not result:
         raise HTTPException(status_code=409,
                             detail=f"Status special order berubah dari '{current_status}' oleh proses lain. Muat ulang.")
     result.pop("_id", None)
+    from services.special_order_perkiraan import segarkan
+    await segarkan(special_order_id)   # G6-A — tahap yang selesai ikut menggeser perkiraan
     return result

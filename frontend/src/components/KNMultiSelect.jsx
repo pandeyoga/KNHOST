@@ -33,7 +33,7 @@ export default function KNMultiSelect({ label, semua = "Semua", value = [], onCh
           <ChevronDown size={14} className="shrink-0 text-kn-text-2" aria-hidden="true" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" collisionPadding={12} className="w-[min(22rem,calc(100vw-24px))] p-0"
+      <PopoverContent align="start" collisionPadding={12} className="w-[max(var(--radix-popover-trigger-width),min(22rem,calc(100vw-24px)))] p-0"
         data-testid={testId ? `${testId}-daftar` : undefined}>
         <Command shouldFilter={false}>
           <CommandInput value={cari} onValueChange={ketik} placeholder={`Cari ${label.toLowerCase()}`} aria-label={`Cari ${label.toLowerCase()}`} />

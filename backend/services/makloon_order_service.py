@@ -2136,6 +2136,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                 await _p2.on_goods_received(order["special_order_id"])
         except Exception as exc:  # noqa: BLE001 — stok tetap diterima; error terlihat di OD
             await db.special_orders.update_one({"id": order["special_order_id"]}, {"$set": {"shipping_error": str(exc)}})
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(order)   # G6-A
     # Cek UI UAT v3 (S9) — hasil makloon langsung tersedia, tetapi SO backorder yang menunggunya dulu tidak
     # dicadangkan (jalur PO/QC/antar-PT sudah memanggil ini). Gagal mencadangkan tidak membatalkan penerimaan.
     # Hasil dikarantina → backorder dipenuhi saat QC meluluskan (sama dengan PO).

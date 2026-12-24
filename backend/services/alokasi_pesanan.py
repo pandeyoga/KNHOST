@@ -25,12 +25,12 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 
 from core_utils import new_id, now_iso
 from db import db
+from services import pintu_status
 from services import roll_service
-from services.kota import sama_kota
+from services.kota import kota_dari_lokasi, nama_kota, sama_kota
 
 EPS = 0.01
 #: Pilihan saat tidak ada satu lot yang cukup (keputusan pemilik: tunggu, bagi kiriman per lot, atau minta persetujuan).
@@ -99,13 +99,32 @@ def dari_checkout(*, order_id: str, entity_id: str, customer_id: str, kota_pelan
                           kebijakan=dict(kebijakan or {}), persetujuan=(), grade_wajib=dict(grade_wajib))
 
 
-async def lot_acuan(ctx: KonteksPesanan, product_id: str) -> List[str]:
-    """Lot yang sudah dipegang atau dikirim pesanan ini untuk barang itu (terbanyak dulu)."""
+async def kota_ambil(ctx: KonteksPesanan) -> str:
+    """Kota tempat toko mengambil sendiri; "" = pesanan dikirim (atau pesanan lama tanpa kota): semua kota boleh."""
+    k = ctx.kebijakan
+    return (k.get("_kota") or await kota_dari_lokasi(k.get("_site_id") or "")) if k.get("_ambil") else ""
+
+
+async def gudang_luar(ctx: KonteksPesanan) -> Dict[str, str]:
+    """{id gudang: nama kotanya} yang TIDAK boleh melayani pesanan ini: ambil sendiri hanya memakai stok kota tempat
+    ambilnya. {} = tidak ada larangan. Satu-satunya aturan kota untuk roll yang ditunjuk (layar pemenuhan, Ganti Roll,
+    beli per roll) dan untuk melepas roll saat pesanan jadi ambil sendiri; pencadangan otomatis menyaringnya di
+    `roll_service._build_allocation_plan`."""
+    kota = await kota_ambil(ctx)
+    if not kota:
+        return {}
+    return {wid: nama_kota(w.get("_kota")) or w.get("name") or "kota lain"
+            for wid, w in (await roll_service._gudang_alokasi()).items() if not sama_kota(w.get("_kota"), kota)}
+
+
+async def lot_acuan(ctx: KonteksPesanan, product_id: str, tanpa: Iterable[str] = ()) -> List[str]:
+    """Lot yang sudah dipegang atau dikirim pesanan ini untuk barang itu (terbanyak dulu). `tanpa` = roll yang akan
+    dilepas, jadi tidak ikut mengikat."""
     if not ctx.order_id:
         return []
     per: Dict[str, float] = {}
     async for r in db.inventory_rolls.find(
-            {"product_id": product_id, "$or": [{"reserved_ref.id": ctx.order_id, "status": {"$in": STATUS_ACUAN}},
+            {"id": {"$nin": list(tanpa)}, "product_id": product_id, "$or": [{"reserved_ref.id": ctx.order_id, "status": {"$in": STATUS_ACUAN}},
                                                {"length_reservations.ref.id": ctx.order_id}]},
             {"_id": 0, "lot": 1, "dye_lot": 1, "length_remaining": 1, "reserved_ref": 1, "length_reservations": 1}):
         n = (float(r.get("length_remaining") or 0) if (r.get("reserved_ref") or {}).get("id") == ctx.order_id else
@@ -122,28 +141,32 @@ async def lot_barang(ctx: KonteksPesanan, product_id: str) -> set:
         {"product_id": product_id, "owner_entity_id": ctx.entity_id}, {"_id": 0, "lot": 1, "dye_lot": 1})}
 
 
-async def _kebijakan(ctx: KonteksPesanan, product_id: str, campur: bool, tunggu: bool) -> Dict[str, Any]:
-    return {**ctx.kebijakan, "_lot_acuan": await lot_acuan(ctx, product_id), "_lot_disetujui": ctx.disetujui(product_id),
+async def _kebijakan(ctx: KonteksPesanan, product_id: str, campur: bool, tunggu: bool,
+                     tanpa: Iterable[str] = ()) -> Dict[str, Any]:
+    return {**ctx.kebijakan, "_lot_acuan": await lot_acuan(ctx, product_id, tanpa), "_lot_disetujui": ctx.disetujui(product_id),
             "_lot_campur": bool(campur), "_lot_tunggu": bool(tunggu)}
 
 
-async def pratinjau(ctx: KonteksPesanan, product_id: str, qty: float) -> Dict[str, Any]:
-    """Rencana satu baris tanpa mencadangkan. `lot_blocked_qty` > 0 = ada di lot lain, perlu pilihan/persetujuan toko."""
+async def pratinjau(ctx: KonteksPesanan, product_id: str, qty: float, tanpa: Iterable[str] = (),
+                    tunggu: bool = False) -> Dict[str, Any]:
+    """Rencana satu baris tanpa mencadangkan. `lot_blocked_qty` > 0 = ada di lot lain, perlu pilihan/persetujuan toko.
+    `tanpa` = roll pesanan ini yang akan dilepas; `tunggu` seperti `cadangkan`."""
     return await roll_service.preview_line_allocation(
-        product_id, qty, ctx.kota_pelanggan, ctx.entity_id, await _kebijakan(ctx, product_id, False, False),
+        product_id, qty, ctx.kota_pelanggan, ctx.entity_id, await _kebijakan(ctx, product_id, False, tunggu, tanpa),
         order_id=ctx.order_id, customer_id=ctx.customer_id, required_grade=ctx.grade_wajib.get(product_id, ""))
 
 
-async def stok_layak(ctx: KonteksPesanan, product_id: str, qty: float) -> Dict[str, Any]:
+async def stok_layak(ctx: KonteksPesanan, product_id: str, qty: float, tanpa: Iterable[str] = (),
+                     tunggu: bool = False) -> Dict[str, Any]:
     """Stok sendiri yang BENAR-BENAR bisa dicadangkan pesanan ini (kelayakan roll, cadangan makloon, dan kota ambil sama
     dengan `cadangkan`) untuk layar pemenuhan: `available`, `by_warehouse` (jumlahnya sama), `rolls`, `usable_qty` &
     `lot_blocked_qty` (aturan lot toko untuk `qty`), `stock_elsewhere`, `city_note`."""
-    plan = await pratinjau(ctx, product_id, qty)
+    plan = await pratinjau(ctx, product_id, qty, tanpa, tunggu)
     rolls = await roll_service.roll_layak(product_id, ctx.entity_id, ctx.order_id, ctx.customer_id,
                                           ctx.grade_wajib.get(product_id, ""))
     whs = await roll_service._gudang_alokasi()
-    if ctx.kebijakan.get("_ambil") and ctx.kebijakan.get("_kota"):
-        rolls = [r for r in rolls if sama_kota(whs.get(r["warehouse_id"], {}).get("_kota"), ctx.kebijakan["_kota"])]
+    luar = await gudang_luar(ctx)
+    rolls = [r for r in rolls if r["warehouse_id"] not in luar]
     guard = await roll_service.makloon_guard(product_id, ctx.entity_id, plan["total_available"], qty)
     per: Dict[str, float] = {}
     for r in rolls:
@@ -180,9 +203,9 @@ async def sebab_tidak_layak(ctx: KonteksPesanan, product_id: str, roll_id: str) 
     sisih = r.get("earmarked_for") or {}
     if sisih.get("id") and sisih["id"] not in (ctx.order_id, ctx.customer_id):
         return f"sudah disisihkan untuk {sisih.get('name') or 'pesanan lain'}"
-    if ctx.kebijakan.get("_ambil") and ctx.kebijakan.get("_kota") and not sama_kota(
-            ((await roll_service._gudang_alokasi()).get(r["warehouse_id"]) or {}).get("_kota"), ctx.kebijakan["_kota"]):
-        return "ada di kota lain, sedangkan toko mengambil sendiri. Ubah dulu tempat ambilnya"
+    luar = await gudang_luar(ctx)
+    if r["warehouse_id"] in luar:
+        return kalimat_kota(luar[r["warehouse_id"]], await kota_ambil(ctx))
     layak = {x["id"] for x in await roll_service.roll_layak(product_id, ctx.entity_id, ctx.order_id, ctx.customer_id,
                                                             ctx.grade_wajib.get(product_id, ""))}
     if roll_id in layak:
@@ -219,6 +242,30 @@ async def kelompok_roll(ctx: KonteksPesanan, roll_ids: Iterable[str]) -> List[st
     return list(dict.fromkeys(roll_service.kelompok_lot(r, ctx.kebijakan) for r in await _baris_roll(roll_ids)))
 
 
+def kalimat_kota(di: str, ambil: str) -> str:
+    return f"ada di {di}, sedangkan toko mengambil sendiri di {nama_kota(ambil)}"
+
+
+async def periksa_kota(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[str]) -> None:
+    """409 `ROLL_OTHER_CITY` bila roll pilihan (stok sendiri) ada di luar kota tempat ambil. Roll PT lain tidak diperiksa:
+    ia dipindah dulu lewat Keputusan Pemenuhan."""
+    luar = await gudang_luar(ctx)
+    ids = [x for x in roll_ids or [] if x]
+    if not (luar and ids):
+        return
+    salah = [r async for r in db.inventory_rolls.find(
+        {"id": {"$in": ids}, "owner_entity_id": ctx.entity_id, "warehouse_id": {"$in": list(luar)}},
+        {"_id": 0, "id": 1, "roll_no": 1, "warehouse_id": 1})]
+    if not salah:
+        return
+    p, kota = await db.products.find_one({"id": product_id}, {"_id": 0, "name": 1}) or {}, await kota_ambil(ctx)
+    di = " dan ".join(dict.fromkeys(luar[r["warehouse_id"]] for r in salah))
+    raise HTTPException(status_code=409, detail={
+        "code": "ROLL_OTHER_CITY", "product_id": product_id, "roll_ids": [r["id"] for r in salah],
+        "message": (f"{p.get('name') or 'Barang ini'}: roll {', '.join(r.get('roll_no') or r['id'] for r in salah)} "
+                    f"{kalimat_kota(di, kota)}. Pilih roll di {nama_kota(kota)}.")})
+
+
 async def lot_baru(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[str],
                    acuan: Optional[List[str]] = None) -> List[str]:
     """Lot pada `roll_ids` yang menambah lot baru tanpa persetujuan toko. [] = boleh. `acuan` None = dibaca dari roll."""
@@ -242,9 +289,11 @@ async def boleh_mencatat() -> bool:
 
 
 async def periksa_roll(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[str],
-                       acuan: Optional[List[str]] = None) -> None:
-    """409 `LOT_NEEDS_APPROVAL` bila roll pilihan mencampur lot tanpa persetujuan toko."""
-    lots = await lot_baru(ctx, product_id, roll_ids, acuan)
+                       acuan: Optional[List[str]] = None, campur: bool = False) -> None:
+    """Satu pemeriksaan roll yang ditunjuk orang: kota tempat ambil (409 `ROLL_OTHER_CITY`), lalu lot toko (409
+    `LOT_NEEDS_APPROVAL` bila mencampur lot tanpa persetujuan). `campur` = toko sudah setuju campur."""
+    await periksa_kota(ctx, product_id, roll_ids)
+    lots = [] if campur else await lot_baru(ctx, product_id, roll_ids, acuan)
     if not lots:
         return
     from services.field_visibility import pelaku_boleh_lihat
@@ -260,18 +309,23 @@ async def periksa_roll(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[
 
 async def cadangkan_roll(ctx: KonteksPesanan, product_id: str, lines: List[Dict[str, Any]], *,
                          acuan: Optional[List[str]] = None, campur: bool = False) -> List[Dict[str, Any]]:
-    """Cadangkan roll PILIHAN orang ({roll_id, take_qty}) sesudah aturan lot diperiksa. `campur` = toko setuju campur."""
+    """Cadangkan roll PILIHAN orang ({roll_id, take_qty}) sesudah `periksa_roll`. `campur` = toko setuju campur."""
     if not lines:
         return []
-    if not campur:
-        await periksa_roll(ctx, product_id, [ln["roll_id"] for ln in lines], acuan)
+    await periksa_roll(ctx, product_id, [ln["roll_id"] for ln in lines], acuan, campur)
     return await roll_service.reserve_specific_rolls(lines, {"type": "sales_order", "id": ctx.order_id},
                                                      product_id=product_id)
 
 
 async def saring_roll(ctx: KonteksPesanan, product_id: str, roll_ids: List[str], qty: float) -> Tuple[List[str], List[str]]:
     """(roll yang boleh langsung dicadangkan, roll yang menunggu persetujuan toko) — untuk barang yang datang khusus
-    pesanan ini. Tanpa lot acuan: satu lot yang cukup, bila tidak ada lot terbesar."""
+    pesanan ini. Tanpa lot acuan: satu lot yang cukup, bila tidak ada lot terbesar. Yang tiba di luar kota tempat ambil
+    tidak dicadangkan dan tidak ditahan (kekurangannya tetap terlihat di layar pemenuhan)."""
+    luar = await gudang_luar(ctx)
+    if luar:
+        di_luar = {r["id"] async for r in db.inventory_rolls.find(
+            {"id": {"$in": list(roll_ids)}, "warehouse_id": {"$in": list(luar)}}, {"_id": 0, "id": 1})}
+        roll_ids = [x for x in roll_ids if x not in di_luar]
     if not ctx.wajib_satu:
         return list(roll_ids), []
     rows = await _baris_roll(roll_ids)
@@ -343,28 +397,35 @@ async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Option
     ditulis). Baris kekurangan yang dihapus, terisi, ditutup, atau mengecil melepas roll tahanannya di sini, supaya tidak
     ada jalan yang lupa (dulu Ubah Pesanan dan Ganti Roll meninggalkan roll tertahan)."""
     from services.so_approvals import DEAD_TRANSITIONS
-    order = await db.sales_orders.find_one_and_update(saring, ubah, projection={"_id": 0},
-                                                      return_document=ReturnDocument.AFTER)
+    order = await pintu_status.ambil("sales_orders", saring, ubah)
     isi = ubah.get("$set") or {}
-    if order and ("backorders" in isi or isi.get("status") in DEAD_TRANSITIONS):
+    if order and ({"backorders", "fulfillment_method", "fulfillment_site_id"} & isi.keys()
+                  or isi.get("status") in DEAD_TRANSITIONS):
         await rapikan_tahanan(order)
     return order
 
 
 async def rapikan_tahanan(order: Dict[str, Any]) -> int:
     """Lepas roll tahanan lot yang tidak lagi dibutuhkan: per barang, yang tetap ditahan cukup menutup kekurangan yang masih
-    terbuka (lot terkecil dilepas dulu). Penyisihan oleh orang (`/pegging`) tidak disentuh. → jumlah roll yang dilepas."""
+    terbuka (lot terkecil dilepas dulu); yang ada di luar kota tempat ambil dilepas semua. Penyisihan oleh orang
+    (`/pegging`) tidak disentuh. → jumlah roll yang dilepas."""
     from services.so_approvals import DEAD_TRANSITIONS
     kurang: Dict[str, float] = {}
     for b in [] if order.get("status") in DEAD_TRANSITIONS else order.get("backorders") or []:
         if b.get("status") not in ("fulfilled", "closed"):
             kurang[b.get("product_id")] = kurang.get(b.get("product_id"), 0.0) + float(b.get("backorder_qty") or 0)
     per: Dict[str, List[Dict[str, Any]]] = {}
+    lepas: List[str] = []
+    luar: Optional[Dict[str, str]] = None
     async for r in db.inventory_rolls.find(
             {"earmarked_for.id": order["id"], "earmarked_for.source": roll_service.TAHAN_LOT},
-            {"_id": 0, "id": 1, "product_id": 1, "lot": 1, "dye_lot": 1, "length_remaining": 1, "length_reserved": 1}):
-        per.setdefault(r["product_id"], []).append(r)
-    lepas: List[str] = []
+            {"_id": 0, "id": 1, "product_id": 1, "lot": 1, "dye_lot": 1, "length_remaining": 1, "length_reserved": 1,
+             "warehouse_id": 1}):
+        luar = await gudang_luar(await dari_pesanan(order)) if luar is None else luar
+        if r.get("warehouse_id") in luar:
+            lepas.append(r["id"])
+        else:
+            per.setdefault(r["product_id"], []).append(r)
     for pid, rolls in per.items():
         lot: Dict[str, float] = {}
         for r in rolls:

@@ -467,6 +467,7 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
         raise SourcingError("Pilih minimal satu PR.")
     want_lines = {r["pr_id"]: list(r.get("line_nos") or []) for r in pr_refs if r.get("pr_id")}
     multi = len(seen_ids) > 1
+    from services import special_order_fulfillment as _ful
     from services import special_order_link as _odl
     prs: List[Dict[str, Any]] = []
     lines_by_pr: Dict[str, List[Dict[str, Any]]] = {}
@@ -689,6 +690,7 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
         # P-0 — kolom "Nama Sales" papan PO: DIRUNUT dari SO asal, tidak diketik.
         # Sengaja KOSONG untuk PO pembelian rutin (lihat `_sales_of_so_ids`).
         **_origin,
+        **await _ful.tautan_po_dari_pr(prs),   # G6-A — QC, status Siap, dan surat jalan membaca pesanan khusus PO
         # FASE P — papan PO per lini: progres tahap ADA sejak PO lahir (kosong).
         **_board.PO_BOARD_EMPTY,
         "contract_ids": sorted(used_contracts),

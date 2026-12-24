@@ -207,11 +207,12 @@ test("CR-T1 U17 (manajer): Kredit & Plafon menampilkan antrean pengajuan dan tom
   await mount(<CreditProfileRequestsPanel currentUser={MGR} />);
   expect(mockGet).toHaveBeenCalledWith("/api/credit-profile-requests", { params: { status: "diajukan", page: 1, page_size: 50 } });
   expect(q("credit-requests-count").textContent).toBe("2 menunggu");
+  await click(q("credit-request-review-cpr_2"));                             // G7-L4: memutus dari jendela "Tinjau"
   expect(q("credit-request-approve-cpr_2").disabled).toBe(false);
   expect(q("credit-request-reject-cpr_2")).not.toBeNull();
+  await click(q("credit-request-row-cpr_3"));
   expect(q("credit-request-approve-cpr_3").disabled).toBe(true);
   expect(q("credit-request-blocked-cpr_3").textContent).toContain("rekan lain yang memutus");
-  expect(q("credit-requests-table").querySelector("th.col-sticky-end").textContent).toBe("Keputusan");
   expect(q("credit-requests-search")).not.toBeNull();
 });
 

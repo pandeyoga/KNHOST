@@ -7,6 +7,7 @@ import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import StockFigures from "../../components/StockFigures";
 import ProductColorChip from "../../components/ProductColorChip";
+import TitikWarna from "../../components/TitikWarna";
 import { variantLabel } from "../../utils/variants";
 import { CatalogMenu } from "./CatalogMenu";
 import { MasterUsageLine, useMasterUsage } from "./MasterUsagePanel";
@@ -22,7 +23,7 @@ export function VariantHeader({ family, selected, stock, canUpdate, canPurge, on
   return (
     <div className="catalog-variant-header">
       <div className="flex min-w-0 items-start gap-3">
-        {selected.color_hex && <span className="variant-header-dot" style={{ background: selected.color_hex }} />}
+        <TitikWarna barang={selected} ukuran={20} className="mt-2" />
         <div className="min-w-0">
           <span data-testid="catalog-selected-sku" className="font-mono text-fs-12 text-kn-text-2">{selected.sku}</span>
           <h2 data-testid="catalog-selected-name">{variantLabel(selected)}</h2>

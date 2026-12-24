@@ -30,6 +30,7 @@ EPS = 0.01
 # "kirim sebagian → sisa jadi backorder"). Dulu daftar ini berhenti di `confirmed` → SO macet `partially_shipped`.
 ACTIVE = ["waiting_stock", "reserved", "waiting_approval", "approved", "confirmed",
           "partially_picked", "picked", "partially_shipped"]
+ISI_TERTUNDA = "backorder_fill_retry"   # G1-D — barang yang pengisiannya tertunda karena pesanannya sedang terkunci
 COMMITTED_FLOW = ("approved", "confirmed", "partially_picked", "picked", "partially_shipped")
 
 
@@ -42,8 +43,10 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
     from fastapi import HTTPException as _HE
     from services import atomic_claim as _saga
     try:
-        fresh = await _saga.claim("sales_orders", order["id"], "backorder_fill",
-                                  precondition={"status": {"$in": ACTIVE}}, actor=actor_name)
+        # G1-D — pesanan yang sedang disimpan orang ditunggu sebentar; dulu langsung dilewati, sehingga barang yang baru
+        # tiba jatuh ke antrean berikutnya atau menganggur.
+        fresh = await _saga.claim_tunggu("sales_orders", order["id"], "backorder_fill",
+                                         precondition={"status": {"$in": ACTIVE}}, actor=actor_name)
     except _HE:
         # FIX-3b (FLW-OUT-2) — bedakan "status tidak bisa diisi" dari "sedang dikunci proses lain" (dulu dua-duanya
         # "sedang diproses pemenuhan lain").
@@ -51,6 +54,8 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
         st = (cur or {}).get("status")
         if st not in ACTIVE:
             return {"got": 0.0, "exhausted": False, "completed": False, "busy": False, "not_active": st or "?"}
+        if cap is None:   # pengisian otomatis: masih terkunci sesudah ditunggu → dicoba lagi terjadwal (`isi_yang_tertunda`)
+            await db.sales_orders.update_one({"id": order["id"]}, {"$addToSet": {ISI_TERTUNDA: product_id}})
         return {"got": 0.0, "exhausted": False, "completed": False, "busy": True}
     try:
         return await _fill_order_locked(fresh, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot)
@@ -199,6 +204,18 @@ async def auto_fulfill_backorders(product_id: str, owner_entity_id: str) -> Dict
     if result["orders_touched"]:
         result["cross_dock_rolls"] = await mark_cross_dock(product_id, owner_entity_id)
     return result
+
+
+async def isi_yang_tertunda() -> int:
+    """G1-D — pesanan yang tadinya terkunci saat barangnya tiba: isi lagi. Dipanggil job "Barang Pendingan Siap".
+    Tandanya dicabut lebih dulu; bila masih terkunci, `auto_fulfill_backorders` memasangnya lagi. → pasangan barang × PT."""
+    antre = set()
+    while o := await db.sales_orders.find_one_and_update(
+            {ISI_TERTUNDA: {"$exists": True}}, {"$unset": {ISI_TERTUNDA: ""}}, {"_id": 0, "entity_id": 1, ISI_TERTUNDA: 1}):
+        antre |= {(pid, o.get("entity_id") or "") for pid in o[ISI_TERTUNDA]}
+    for pid, ent in sorted(antre):
+        await auto_fulfill_backorders(pid, ent)
+    return len(antre)
 
 
 async def mark_cross_dock(product_id: str, owner_entity_id: str) -> int:

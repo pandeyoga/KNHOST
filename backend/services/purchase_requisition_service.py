@@ -14,6 +14,7 @@ Invarian (verify_data_integrity L4-PR):
 import re
 from typing import Any, Dict, List, Optional
 from db import db
+from services import pintu_status
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, timeline_entry, next_doc_number
 from services.config_service import evaluate_approval, compute_order_pricing
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
@@ -295,8 +296,8 @@ async def update_line_qty(pr_id: str, line_no: int, quantity: float, reason: str
                         "approval_required": True, "required_approval_role": appr["required_role"],
                         "approved_by": None, "approved_at": None})
             note += " — nilai naik, kembali menunggu persetujuan"
-    await db.purchase_requisitions.update_one(
-        {"id": pr_id}, {"$set": upd, "$push": {"timeline": timeline_entry(
+    await pintu_status.tulis(
+        "purchase_requisitions", {"id": pr_id}, {"$set": upd, "$push": {"timeline": timeline_entry(
             "line_qty_changed", note, actor.get("name", ""), reason.strip())}})
     # W2-REQ-07 — replan: reservasi PR (yang belum pindah ke MKO) dihitung ulang dari qty baru.
     from services import material_reservation_service as _mres
@@ -318,7 +319,7 @@ async def submit_requisition(pr_id: str) -> Dict[str, Any]:
     if new_status == "approved":
         sets["approved_by"] = "system (auto)"
         sets["approved_at"] = now_iso()
-    await db.purchase_requisitions.update_one({"id": pr_id}, {"$set": sets})
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets})
     if new_status == "approved":
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(pr_id)  # W2-REQ-07
@@ -352,7 +353,7 @@ async def approve_requisition(pr_id: str, actor: Dict[str, Any], notes: str = ""
     if _dcr["ditolak"]:
         raise ValueError(_dcr["pesan"])
     now = now_iso()
-    await db.purchase_requisitions.update_one({"id": pr_id}, {"$set": {
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": {
         "status": "approved", "approval_status": "approved",
         "approved_by": actor.get("name", "Admin"), "approved_at": now,
         "decision_notes": notes, "updated_at": now,
@@ -370,7 +371,7 @@ async def reject_requisition(pr_id: str, actor: Dict[str, Any], reason: str = ""
         raise ValueError(f"PR {pr['number']} sudah {pr['status']}")
     await _assert_policy(pr, actor, "reject")   # KP-T4 — Aturan Persetujuan
     now = now_iso()
-    await db.purchase_requisitions.update_one({"id": pr_id}, {"$set": {
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": {
         "status": "rejected", "approval_status": "rejected",
         "rejected_by": actor.get("name", "Admin"), "rejected_at": now,
         "reject_reason": reason, "updated_at": now,
@@ -394,7 +395,7 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
     if reason or actor_name:
         patch.update({"cancel_reason": (reason or "").strip()[:500], "cancelled_by": actor_name,
                       "cancelled_at": now})
-    await db.purchase_requisitions.update_one({"id": pr_id}, {"$set": patch})
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": patch})
     from services import material_reservation_service as _mres
     await _mres.release(pr_id, f"PR dibatalkan: {reason.strip()}" if reason and reason.strip() else "PR dibatalkan",
                         actor_name or "Sistem")  # W2-REQ-07

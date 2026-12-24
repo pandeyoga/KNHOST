@@ -9,11 +9,12 @@
 import { Save, Warehouse } from "lucide-react";
 import FormModal from "../../../components/FormModal";
 import LocationFields from "../../../components/LocationFields";
+import PemilikBarang from "../../../components/PemilikBarang";
 import { entityFullById } from "../../../utils/entityLabel";
 
 export default function WarehouseCreateModal({
   open, onClose, form, setForm, pickLoc, locTried, saving, canWrite, writeBlockHint, entities, selectedEntity,
-  onSubmit, error,
+  pemilik = null, onSubmit, error,
 }) {
   return (
     <FormModal open={open} onClose={onClose} title="Gudang baru" icon={Warehouse} size="lg" testId="wh-create-form"
@@ -72,7 +73,7 @@ export default function WarehouseCreateModal({
             onClick={() => setForm({ ...form, sharing_mode: "dedicated" })}
             className={`rounded-md border px-2.5 py-2 text-left text-[12px] ${
               form.sharing_mode === "dedicated" ? "border-[#6B219A] bg-[#F3E9FA]" : "border-[#E5E5EA] bg-white"}`}>
-            <span className="block font-bold">Khusus {entityFullById(entities, selectedEntity)}</span>
+            <span className="block font-bold">Khusus {pemilik?.tampil && !selectedEntity ? "satu PT" : entityFullById(entities, selectedEntity)}</span>
             <span className="block text-[11px] text-[#6B6B73]">Bawaan — badan usaha lain tidak melihat gudang ini.</span>
           </button>
           <button type="button" data-testid="wh-form-mode-shared"
@@ -83,6 +84,7 @@ export default function WarehouseCreateModal({
             <span className="block text-[11px] text-[#6B6B73]">Dipakai bergantian oleh semua badan usaha.</span>
           </button>
         </div>
+        {form.sharing_mode === "dedicated" && <PemilikBarang pemilik={pemilik} label="Khusus untuk PT" testId="wh-form-pt" />}
       </div>
     </FormModal>
   );

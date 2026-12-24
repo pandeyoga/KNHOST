@@ -42,8 +42,9 @@ import { compareFilledQueues } from "../sales_admin/deskQueueOrder";   // perapi
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
+import useIsMobile from "../../hooks/useIsMobile";
 import { apiErrorText } from "../../utils/apiError";
-import { isMasked, NOMINAL_MASK } from "../../utils/formatters";
+import { isMasked, NOMINAL_MASK, sumMoney } from "../../utils/formatters";
 import { can, viewActionNeed } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
 import { toast } from "@/hooks/use-toast";
@@ -51,10 +52,12 @@ import { boardRowLink } from "../../config/waitingBoards";
 import DeskQueueCard, { DeskQueueCardSkeleton, inPlaceOf } from "../sales_admin/DeskQueueCard";
 import SoTrackerCard from "../sales_admin/SoTrackerCard";
 import ReturnDeskSummaryCard, { returnSummaryHasContent, useReturnDeskSummary } from "../home/ReturnDeskSummaryCard";
+import DeskRowDetail from "../desks/DeskRowDetail";
 import DeskFrame, { DESK_GRID_CLASS } from "../desks/DeskFrame";
 import { markDeskReturn } from "../desks/deskSession";
 import { dedupeFinanceGroups } from "../desks/deskDedupe";
 import { financeDesk, issueTaxInvoice, rowLink, soTrackerLink } from "../sales_admin/workDeskApi";
+import KeuanganHariIni, { KelompokHp } from "./KeuanganHariIni";
 import ReceivePaymentModal from "./payments/ReceivePaymentModal";
 import TaxIssueDialog from "./TaxIssueDialog";
 import PaymentVarianceDecideDialog from "./payments/PaymentVarianceDecideDialog";
@@ -66,6 +69,7 @@ import CashCountForm from "./cashcount/CashCountForm";   // Kas & Bank 3 (Tugas 
 import { labelJenisKas } from "./jenisKas";   // Kas & Bank 3 — label jenis kas di petunjuk jarak opname
 
 export const TEKS_KOSONG = "Tidak ada yang perlu ditindak hari ini.";
+const TEKS_TANPA_AKSES = "Anda belum punya akses ke antrean keuangan. Minta Admin menambahkan akses yang sesuai.";
 const POSTING_ROWS = 20;
 
 /**
@@ -74,12 +78,12 @@ const POSTING_ROWS = 20;
  */
 export const PERLU_TINDAKAN = [
   { key: "uang_masuk", label: "Uang masuk perlu dicatat", izin: [["ar_receipt", "create"], ["payment_report", "decide"]],
-    queues: ["uang_masuk", "bayar_sebelum_kirim", "lapor_bayar", "mutasi_berkode"],
+    queues: ["uang_masuk", "bayar_sebelum_kirim", "lapor_bayar", "mutasi_berkode"],   // yang belum dibayar dipisah: `pisahMenungguBayar`
     // LB-T8 — antrean yang butuh izin sendiri di dalam kelompok: laporan bayar hanya untuk pemutusnya (server pun hanya mengirimnya ke mereka).
     // F1 — mutasi berkode: SEMUA izin dalam daftar (kas + kwitansi), sama dengan server (`work_desk_service` 2d).
     queueIzin: { uang_masuk: ["ar_receipt", "create"], bayar_sebelum_kirim: ["ar_receipt", "create"], lapor_bayar: ["payment_report", "decide"],
       mutasi_berkode: [["cash", "create"], ["ar_receipt", "create"]] },
-    hint: "Catat kwitansi lalu alokasikan ke tagihan; termasuk pesanan CBD/DP yang tertahan menunggu bayar, laporan bayar dari sales yang menunggu dicek, dan mutasi bank berkode bayar yang belum bisa menjadi kwitansi otomatis." },
+    hint: "Uang yang sudah dibayar pelanggan dan tinggal dicatat: laporan bayar dari sales, mutasi bank berkode bayar yang belum bisa menjadi kwitansi otomatis, dan penjualan tunai yang barangnya sudah keluar." },
   { key: "selisih_bayar", label: "Selisih bayar perlu diputus", izin: [["payment_variance", "decide"]],
     queues: ["selisih_bayar"], hint: "Lebih/kurang bayar yang belum diputus. Di luar batas kewenangan → manajer." },
   { key: "faktur_pajak", label: "Faktur pajak perlu terbit", izin: [["tax_invoice", "create"]],
@@ -213,6 +217,33 @@ export function susunKelompok(perms, { desk, boards, posting }, canOpen = () => 
   return out;
 }
 
+/** Baris yang uangnya SUDAH dibayar pelanggan: laporan bayar, mutasi bank berkode, dan tunai yang barangnya sudah keluar. */
+const sudahDibayar = (r) => r._queue === "lapor_bayar" || r._queue === "mutasi_berkode" || Boolean(r.tunai_belum_dicatat);
+
+/**
+ * G7-L4 — kartu "Uang masuk" hanya berisi yang sudah dibayar. Tagihan yang belum dibayar (belum jatuh tempo, CBD/DP yang
+ * menahan kiriman) pindah ke kartu "Menunggu pembayaran pelanggan" dengan tombol yang sama. Dipanggil sesudah
+ * `dedupeFinanceGroups` (yang lewat tempo sudah di kartu Piutang). Baris yang tidak ikut terkirim server (antrean lebih
+ * panjang dari batasnya) dihitung di kartu yang belum dibayar.
+ */
+export function pisahMenungguBayar(groups) {
+  const masuk = groups.find((g) => g.id === "uang_masuk");
+  const belum = (masuk?.rows || []).filter((r) => !sudahDibayar(r));
+  if (!belum.length) return groups;
+  const sudah = masuk.rows.filter(sudahDibayar);
+  const kartu = (dasar, rows, count) => ({ ...dasar, rows, count, shown: rows.length,
+    total_value: sumMoney(rows.map((r) => r.value)),   // ada yang tersamar → jumlahnya ikut tersamar
+    oldest_age_days: Math.max(0, ...rows.map((r) => Number(r.age_days) || 0)) });
+  const baru = kartu({ ...masuk, id: "belum_dibayar", label: "Menunggu pembayaran pelanggan",
+    hint: "Tagihan yang belum dibayar, termasuk pesanan yang kirimannya tertahan sampai dibayar (CBD/DP). Tekan Terima "
+      + "pembayaran begitu uangnya masuk." }, belum, Math.max(belum.length, (Number(masuk.count) || 0) - sudah.length));
+  return groups.flatMap((g) => (g !== masuk ? [g] : sudah.length ? [kartu(masuk, sudah, sudah.length), baru] : [baru]));
+}
+
+/** Nama pihak ditulis utuh (dua baris bila panjang), tidak dipotong di tengah. */
+const namaUtuh = (r) => (r._titleNode || typeof r.title !== "string" ? r
+  : { ...r, _titleNode: <span className="-mt-0.5 line-clamp-2 whitespace-normal text-fs-14 leading-tight sm:text-fs-12 sm:leading-[14px]">{r.title}</span> });
+
 const DESK_KEY = "finance";
 const P = "fin-desk";
 const IN_PLACE = inPlaceOf(["issue_tax", "receipt", "receipt_from_line", "supplier_card", "decide_variance", "issue_penalty",
@@ -240,6 +271,10 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
   const [busyRef, setBusyRef] = useState("");   // baris yang aksinya langsung jalan (terbit denda, catat ditagih)
   const { issue: terbitkanDenda } = useIssuePenalty();
   const [variRow, setVariRow] = useState(null);     // { row, qid } — putuskan selisih bayar di pop-up bersama
+  const hp = useIsMobile(640) && !pantauTab;
+  const [hpBuka, setHpBuka] = useState("");       // kelompok yang dibuka dari "Keuangan hari ini"
+  const [hpBaris, setHpBaris] = useState(null);   // pembayaran masuk yang dibuka rinciannya
+  const pakaiSetoran = hp && can(perms, "cash_holding", "view");
   const [sampleRow, setSampleRow] = useState(null); // pesanan sample untuk dialog setujui bayar
   const [payRow, setPayRow] = useState(null);
   const [issueRow, setIssueRow] = useState(null);   // { row, qid } — pop-up pratinjau terbit faktur pajak
@@ -254,6 +289,9 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
       boards: pakaiPapan ? axios.get(`${API}/home/finance`, { params }).then((r) => r.data) : null,
       posting: pakaiPosting ? axios.get(`${API}/finance/posting-failures`, { params: { page: 1, page_size: POSTING_ROWS } })
         .then((r) => r.data) : null,
+      // HP saja: setoran tunai sales yang menunggu diterima (di komputer ada di Kas & Bank › Titipan Sales).
+      setoran: pakaiSetoran ? axios.get(`${API}/cash-deposits`, { params: { ...params, status: "diajukan", page: 1, page_size: 50 } })
+        .then((r) => r.data) : null,
     };
     const hasil = await Promise.all(Object.entries(tugas).map(async ([k, p]) => {
       if (!p) return [k, null, ""];
@@ -266,13 +304,13 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     setSrc(Object.fromEntries(hasil.map(([k, d]) => [k, d])));
     setErrors(Object.fromEntries(hasil.filter(([, , e]) => e).map(([k, , e]) => [k, e])));
     if (!quiet) setLoading(false);
-  }, [selectedEntity, pakaiDesk, pakaiPapan, pakaiPosting]);
+  }, [selectedEntity, pakaiDesk, pakaiPapan, pakaiPosting, pakaiSetoran]);
   useEffect(() => { load(); }, [load]);
 
-  const groups = useMemo(() => dedupeFinanceGroups(susunKelompok(perms, src, canOpen).map((g) => ({ ...g, rows: g.rows.map((r) => {
+  const groups = useMemo(() => pisahMenungguBayar(dedupeFinanceGroups(susunKelompok(perms, src, canOpen).map((g) => ({ ...g, rows: g.rows.map((r) => {
     if (r.action_kind === "receipt") {
-      return { ...r, action: "Terima pembayaran", _titleNode: <CustomerCardLink id={r.ref_id} name={r.title} perms={perms}
-        testId={`fin-desk-customer-${r.row_key || r.ref_id}`} /> };
+      return { ...r, action: "Terima pembayaran", _titleNode: <span className="-mt-0.5 line-clamp-2 whitespace-normal text-fs-14 leading-tight sm:text-fs-12 sm:leading-[14px]">
+        <CustomerCardLink id={r.ref_id} name={r.title} perms={perms} testId={`fin-desk-customer-${r.row_key || r.ref_id}`} /></span> };
     }
     // "Catat sudah ditagih" memakai izin yang sama dengan server (`order.update`); tanpa izin baris tetap pindah ke Aging.
     if (r._queue === "jatuh_tempo" && r.customer_id && !r.reminded && can(perms, "order", "update")) {
@@ -295,7 +333,8 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     // Kas & Bank 4 — "Buka" = pop-up fakta baris; satu tombol kaki ke rincian PD (tanpa tombol aksi kedua yang sama).
     if (r._queue === "lpj_uang_muka_lewat_tenggat") return { ...r, action_kind: "view", _openFullLabel: "Buka PD di Kas Kecil" };
     return r;
-  }) })))
+  }) }))))
+    .map((g) => ({ ...g, rows: g.rows.map(namaUtuh) }))
     // Hapus ganda (§5.6) — sesudah penyaringan izin kelompok (`susunKelompok`): hanya antar kartu yang terlihat.
     // Perapian Meja Finance (14 Nov, cabang gifted-cori `01ce23b`): kelompok berisi diurutkan umur tertua → nilai →
     // jumlah; seri mengikuti urutan `PERLU_TINDAKAN`. Kelompok kosong memang tidak tampil (MN-T2), jadi lipatan
@@ -385,28 +424,45 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
 
   const reloadAll = () => { load(); setTick((t) => t + 1); };
   const SUMBER = { desk: "antrean uang masuk & pajak", boards: "antrean hutang pemasok", posting: "posting gagal",
-    aksi: "aksi" };
+    setoran: "setoran sales", aksi: "aksi" };
   const galat = Object.entries(errors);
   const adaSumber = pakaiDesk || pakaiPapan || pakaiPosting;
+
+  // G7-L4 — HP: "Keuangan hari ini" (daftar pekerjaan); kelompok yang dibuka memakai kartu meja yang sama.
+  const kartu = (g) => (
+    <DeskQueueCard key={g.id} queue={g} busyRef={busyRef} loading={loading || refreshingId === g.id}
+      testPrefix={P} rowTestPrefix={`${P}-${g.id}`} stateKey={`${DESK_KEY}:${g.id}`} inPlace={IN_PLACE} currentUser={currentUser}
+      onAction={handleAction} onOpenFull={(row) => navigate(row)} canOpenFull={bolehBukaPenuh}
+      onRowChanged={(row, queue) => reloadQueue(queue?.id)} />
+  );
+  const terbuka = hp && groups.find((g) => g.id === hpBuka);
+  const isiHp = terbuka ? <KelompokHp onKembali={() => setHpBuka("")}>{kartu(terbuka)}</KelompokHp> : (
+    <>
+      <KeuanganHariIni groups={groups} setoran={src.setoran}
+        kosong={galat.length ? "Sebagian daftar belum bisa dimuat." : adaSumber ? TEKS_KOSONG : TEKS_TANPA_AKSES}
+        onBuka={(id) => { if (id === "setoran") { markDeskReturn(DESK_KEY); go("cash-holdings", { preset: { from: { view: "finance-desk" } } }); } else setHpBuka(id); }}
+        onCocokkan={(r) => (IN_PLACE(r) ? handleAction(r, { id: "uang_masuk" }) : setHpBaris(r))} />
+      {hpBaris && (
+        <DeskRowDetail row={hpBaris} queue={groups.find((g) => g.id === "uang_masuk")} testPrefix={P} inPlace={IN_PLACE} currentUser={currentUser}
+          onAction={handleAction} onOpenFull={(row) => navigate(row)} canOpenFull={bolehBukaPenuh}
+          onRowChanged={() => reloadQueue("uang_masuk")} onClose={() => setHpBaris(null)} />
+      )}
+    </>
+  );
 
   const antrean = pantauTab ? null : loading && groups.length === 0 ? (
     <div data-testid={`${P}-loading`} className={DESK_GRID_CLASS}>
       {[0, 1, 2, 3].map((i) => <DeskQueueCardSkeleton key={i} testPrefix={P} index={i} />)}
     </div>
-  ) : groups.length === 0 ? (
+  ) : hp ? isiHp : groups.length === 0 ? (
     !galat.length && (
       <div className="section-card section-pad text-center text-fs-13 text-kn-text-2" data-testid={`${P}-empty`}>
-        {adaSumber ? TEKS_KOSONG : "Anda belum punya akses ke antrean keuangan. Minta Admin menambahkan akses yang sesuai."}
+        {adaSumber ? TEKS_KOSONG : TEKS_TANPA_AKSES}
       </div>
     )
   ) : (
     <div className={DESK_GRID_CLASS} data-testid={`${P}-groups`}>
-      {groups.map((g) => (
-        <DeskQueueCard key={g.id} queue={g} busyRef={busyRef} loading={loading || refreshingId === g.id}
-          testPrefix={P} rowTestPrefix={`${P}-${g.id}`} stateKey={`${DESK_KEY}:${g.id}`} inPlace={IN_PLACE} currentUser={currentUser}
-          onAction={handleAction} onOpenFull={(row) => navigate(row)} canOpenFull={bolehBukaPenuh}
-          onRowChanged={(row, queue) => reloadQueue(queue?.id)} />
-      ))}
+      {groups.map(kartu)}
     </div>
   );
 
@@ -420,7 +476,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
       onNavigate={(t) => { markDeskReturn(DESK_KEY); go(t); }} />
   );
   const tracker = pantauTab && can(perms, "order", "view") && (
-    <SoTrackerCard key="tracker" desk="finance" selectedEntity={selectedEntity} testPrefix={P} refreshKey={tick}
+    <SoTrackerCard key="tracker" desk="finance" selectedEntity={selectedEntity} testPrefix={P} refreshKey={tick} sisaTagihan pageSize={20}
       showRefresh={false} currentUser={currentUser}
       onOpen={(r) => open(soTrackerLink(r))} onOpenFull={(r) => open(soTrackerLink(r))} />
   );

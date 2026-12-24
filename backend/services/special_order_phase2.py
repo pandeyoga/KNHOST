@@ -794,9 +794,9 @@ async def mark_ready_if_all_received(od_id: str, actor: str = "Sistem (PO diteri
     if not od or od.get("status") != "in_production":
         return False
     from services.special_order_tutup_sisa import MKO_SELESAI, PO_SELESAI
-    from services.special_order_beli import milik
+    from services.special_order_fulfillment import milik_pesanan
     open_po = await db.purchase_orders.count_documents(
-        {**milik(od_id), "status": {"$nin": list(PO_SELESAI)}})
+        {**milik_pesanan(od_id), "status": {"$nin": list(PO_SELESAI)}})
     open_mko = await db.makloon_orders.count_documents(
         {"special_order_id": od_id, "status": {"$nin": list(MKO_SELESAI)}})
     from services.special_order_status import belum_cukup

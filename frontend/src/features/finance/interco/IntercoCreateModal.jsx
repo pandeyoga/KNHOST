@@ -201,18 +201,18 @@ export default function IntercoCreateModal({
 
         <div>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-medium text-[#1D1D1F]">Barang <span className="text-[#C0392B]">*</span></h3>
+            <h3 className="text-fs-13 font-medium text-kn-text">Barang <span className="text-kn-danger-text">*</span></h3>
             <button
               type="button"
               onClick={addLine}
               data-testid="interco-create-add-line"
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-[#E5E5EA] hover:bg-[#F2F2F5]"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-fs-12 rounded-md border border-kn-divider hover:bg-kn-neutral-soft"
             >
               <Plus size={12} /> Tambah baris
             </button>
           </div>
           <div className="space-y-2">
-            <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold uppercase tracking-wide text-[#8E8E93]" data-testid="interco-create-line-head">
+            <div className="grid grid-cols-12 gap-2 text-fs-12 font-semibold text-kn-text-2" data-testid="interco-create-line-head">
               <span className="col-span-6">Produk</span><span className="col-span-2">Qty</span>
               <span className="col-span-3">Harga satuan</span><span className="col-span-1" />
             </div>
@@ -234,7 +234,7 @@ export default function IntercoCreateModal({
                   onChange={(e) => setItem(i, { quantity: e.target.value })}
                   placeholder="Qty"
                   data-testid={`interco-create-qty-${i}`}
-                  className="col-span-2 px-3 py-2 text-sm border border-[#E5E5EA] rounded-lg focus:outline-none focus:border-[#0058CC]"
+                  className="col-span-2 px-3 py-2 text-fs-13 border border-kn-divider rounded-lg focus:outline-none focus:border-kn-action"
                 />
                 <input
                   type="number"
@@ -246,13 +246,13 @@ export default function IntercoCreateModal({
                   disabled={!canOverride}
                   title={canOverride ? undefined : "Harga mengikuti kontrak internal"}
                   data-testid={`interco-create-price-${i}`}
-                  className="col-span-3 px-3 py-2 text-sm border border-[#E5E5EA] rounded-lg focus:outline-none focus:border-[#0058CC]"
+                  className="col-span-3 px-3 py-2 text-fs-13 border border-kn-divider rounded-lg focus:outline-none focus:border-kn-action"
                 />
                 <button
                   type="button"
                   onClick={() => removeLine(i)}
                   disabled={items.length <= 1}
-                  className="col-span-1 p-2 text-[#8E8E93] hover:text-[#9B1C1C] disabled:opacity-30"
+                  className="col-span-1 p-2 text-kn-text-2 hover:text-kn-danger-text disabled:opacity-30"
                   data-testid={`interco-create-remove-${i}`}
                 >
                   <Trash2 size={15} />
@@ -266,9 +266,9 @@ export default function IntercoCreateModal({
               {" "}&lsquo;Ubah harga/PPN di luar kontrak&rsquo;.
             </p>
           )}
-          <div className="mt-3 text-right text-sm text-[#6E6E73]">
-            Perkiraan subtotal: <span className="font-medium text-[#1D1D1F] tabular-nums">{formatCurrency(subtotalPreview)}</span>
-            <span className="text-xs ml-1">(final dihitung sistem)</span>
+          <div className="mt-3 text-right text-fs-13 text-kn-text-2">
+            Perkiraan subtotal: <span className="font-medium text-kn-text tabular-nums">{formatCurrency(subtotalPreview)}</span>
+            <span className="text-fs-12 ml-1">(final dihitung sistem)</span>
           </div>
         </div>
 
@@ -291,11 +291,11 @@ export default function IntercoCreateModal({
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
             data-testid="interco-create-notes"
-            className="w-full px-3 py-2 text-sm border border-[#E5E5EA] rounded-lg focus:outline-none focus:border-[#0058CC]"
+            className="w-full px-3 py-2 text-fs-13 border border-kn-divider rounded-lg focus:outline-none focus:border-kn-action"
           />
         </Field>
 
-        <label className="flex items-center gap-2 text-sm text-[#3C3C43] cursor-pointer">
+        <label className="flex items-center gap-2 text-fs-13 text-kn-neutral cursor-pointer">
           <input
             type="checkbox"
             checked={submitNow}
@@ -304,7 +304,7 @@ export default function IntercoCreateModal({
           />
           Langsung dikonfirmasi (post jurnal & saldo antar-PT segera bergerak)
         </label>
-        <p className="-mt-4 pl-6 text-xs text-[#8E8E93]" data-testid="interco-create-submit-now-hint">
+        <p className="-mt-4 pl-6 text-fs-12 text-kn-text-2" data-testid="interco-create-submit-now-hint">
           {submitNow
             ? "Jurnal diposting saat diterbitkan."
             : "Tidak dicentang: disimpan sebagai draf tanpa jurnal — konfirmasi nanti dari daftar transaksi."}
@@ -317,9 +317,9 @@ export default function IntercoCreateModal({
 function Field({ label, hint, required = false, children }) {
   return (
     <div>
-      <label className="block text-xs font-medium text-[#3C3C43] mb-1">{label}{required && <span className="text-[#C0392B]"> *</span>}</label>
+      <label className="block text-fs-12 font-medium text-kn-neutral mb-1">{label}{required && <span className="text-kn-danger-text"> *</span>}</label>
       {children}
-      {hint && <div className="text-xs text-[#8E8E93] mt-1">{hint}</div>}
+      {hint && <div className="text-fs-12 text-kn-text-2 mt-1">{hint}</div>}
     </div>
   );
 }

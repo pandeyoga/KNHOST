@@ -61,7 +61,7 @@ async def belum_cukup(od: Dict[str, Any]) -> List[str]:
     from services import special_order_fulfillment as ful
     from services.config_service import get_effective_settings
     from services.roll_hold_service import HOLD_STATUS
-    from services.special_order_beli import milik as po_milik
+    from services.special_order_fulfillment import milik_pesanan
     from services.special_order_tutup_sisa import MKO_SELESAI, PO_SELESAI
     so = await db.sales_orders.find_one({"id": od.get("linked_sales_order_id") or "-", "status": {"$nin": ["cancelled", "expired"]}},
                                         {"_id": 0, "id": 1, "items": 1, "allocations": 1}) or {}
@@ -91,7 +91,7 @@ async def belum_cukup(od: Dict[str, Any]) -> List[str]:
         nama.setdefault(pid, sebutan)
     terima: Dict[str, float] = {}
     dokumen: List[str] = []
-    async for po in db.purchase_orders.find({**po_milik(od["id"]), "status": {"$nin": list(ful.PO_DEAD)}}, {"_id": 0, "id": 1, "items": 1}):
+    async for po in db.purchase_orders.find({**milik_pesanan(od["id"]), "status": {"$nin": list(ful.PO_DEAD)}}, {"_id": 0, "id": 1, "items": 1}):
         dokumen.append(po["id"])
         for it in po.get("items") or []:
             dasar = float(it.get("quantity_base") or 0) / float(it.get("quantity") or 1) if it.get("quantity_base") and it.get("quantity") else 1.0

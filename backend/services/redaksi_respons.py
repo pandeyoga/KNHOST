@@ -80,10 +80,12 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         # ── nominal (G3-C) ─────────────────────────────────────────────────────────────────────────────────────
         jenis = nominal.jalur_untuk(path)
         tersembunyi = await nominal.tersembunyi_token(token)
-        hidden_nom = nominal.kena_jalur(jenis, tersembunyi) if jenis else frozenset()
+        hidden_nom = nominal.kena_jalur(jenis, tersembunyi) if jenis and not path.endswith(nreg.HITUNGAN_DOKUMEN) else frozenset()
         # ── harga modal di semua respons (G1-E, O3-4) ──────────────────────────────────────────────────────────
         hpp = nominal.saring_hpp(path, tersembunyi)
-        if not (hidden_attr or od_redact or hidden_nom or hpp):
+        # ── uang di pintu gudang (G3-A) ────────────────────────────────────────────────────────────────────────
+        gudang = nominal.saring_gudang(path) and await nominal.pembaca_gudang_token(token)
+        if not (hidden_attr or od_redact or hidden_nom or hpp or gudang):
             return await call_next(request)
         response = await call_next(request)
         if "application/json" not in response.headers.get("content-type", ""):
@@ -92,11 +94,11 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         hpp = hpp and nominal.mungkin_ada_hpp(body)
         data = None
         try:
-            data = json.loads(body) if (hidden_attr or od_redact or hidden_nom or hpp) else None
+            data = json.loads(body) if (hidden_attr or od_redact or hidden_nom or hpp or gudang) else None
         except ValueError:   # badan bukan JSON (berkas, teks) — diteruskan apa adanya, tidak ada yang disamarkan
             content = body
         else:
-            if not (hidden_attr or od_redact or hidden_nom or hpp):   # tidak memuat harga modal → dikirim apa adanya
+            if not (hidden_attr or od_redact or hidden_nom or hpp or gudang):   # tidak memuat harga modal → dikirim apa adanya
                 return _ulang(response, body)
             # Tinjauan akhir G3 (M-2) — galat di langkah penyamaran = GAGAL-TERTUTUP: badan asli tidak pernah dikirim
             # (dulu satu `try` membungkus urai + penyamaran, dan `ValueError` redaktor mengirim angka utuh).
@@ -109,6 +111,8 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
                     data = nominal.samarkan_jalur(data, jenis, hidden_nom, path=path)
                 if hpp:
                     data = nominal.buang_hpp(data)
+                if gudang:
+                    data = nominal.samarkan_gudang(data, path)
                 content = json.dumps(data, ensure_ascii=False, default=str).encode()
             except Exception:  # noqa: BLE001 — apa pun galatnya, angka asli tidak boleh lolos
                 _log.exception("[redaksi] penyamaran %s gagal — respons ditahan", path)
@@ -120,6 +124,8 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
             headers.append((b"x-kn-fields-hidden", ",".join(sorted(hidden_attr)).encode()))
         if od_redact:
             headers.append((b"x-kn-od-cost-hidden", b"1"))
+        if gudang and not hidden_nom:
+            headers.append((nreg.HEADER.lower().encode(), b"gudang"))
         if hidden_nom:   # kelompok yang BENAR-BENAR disamarkan (meja: per antrean); tanpa penanda = tidak ada yang kena
             kena = data.get(nreg.FLAG) if isinstance(data, dict) and content is not body else sorted(hidden_nom)
             if kena:

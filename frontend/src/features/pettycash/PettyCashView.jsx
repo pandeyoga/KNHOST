@@ -15,10 +15,8 @@
  * Alamat lama (`cash-advances`, `settlements`, `reimburse-payables`) = alias dengan `preset.bagian` → chip tahap
  * (`BAGIAN_KE_TAHAP`); rute cadangannya merender layar ini (`bagianAwal`). Tautan dokumen PD/LPJ (PK-44) membuka panelnya.
  *
- * Lebar tabel (cek layar MN-T2, kartu ±740 px di 1024 / ±1010 px di 1280, sidebar 220 px): Nomor (nomor + tanggal
- * diperbarui; di < 1280 px + keperluan · pemegang) ±136 · Keperluan · Pemegang (≥ 1280 px saja) ±204 · Jumlah ±118 ·
- * Tahap ±203 · Pertanggungjawaban (nomor LPJ + status + sisa kembali / hutang reimburse, dua baris) ±172 · Aksi
- * (menempel kanan) ±88 → 1024: ±717 px · 1280: ±900 px.
+ * G7-L4 — satu bilah (cari · tahap · Ajukan dana) dan satu baris per pengajuan; lencana = tahap sebenarnya (`TahapBaris`:
+ * "Ditolak", "Dibatalkan", "Menunggu Atasan"), nomor LPJ dan statusnya di kolom Pertanggungjawaban bila tak ada tenggat/sisa.
  *
  * Kas & Bank 3 (Tugas 4a, rancangan §5.4, §7 butir 7) — chip bagian "Pengajuan dana" | **"Dana tetap"** (`FilterChips`
  * sebagai pemilih bagian: layar ini sendiri tab hub Kas & Bank, jadi tingkat berikutnya = chip, bukan PageTabs —
@@ -33,7 +31,7 @@
  * Kas & Bank 4 (Tugas 4a, rancangan §5.2, §5.6, §7.9.3–4) — kolom Pertanggungjawaban membawa **lencana tenggat LPJ**
  * (`TenggatBadge`: "LPJ jatuh tempo 5 Des" · "LPJ jatuh tempo besok, 5 Des" · "Lewat 3 hari"; bidang server baris daftar
  * kerja) untuk PD cair yang LPJ-nya belum diajukan; kolom pemohon menulis **pemegang uang** (karyawan HR bila pembuat PD
- * memilihnya). PD dibatalkan = tahap Selesai bertanda "Dibatalkan". Rincian PD SELALU dibaca dari `GET /cash-advances/{id}`
+ * memilihnya). PD dibatalkan berlencana "Dibatalkan". Rincian PD SELALU dibaca dari `GET /cash-advances/{id}`
  * (bidang turunan `bisa_ajukan`/`alasan_ajukan`, `pemegang`, tenggat) — juga sesudah simpan form dan sesudah aksi, karena
  * jawaban aksi server adalah dokumen mentah tanpa bidang turunan.
  *
@@ -43,15 +41,17 @@
  * statusnya.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, CheckCheck, FileText, FolderOpen, HandCoins, Plus, ReceiptText, RefreshCw, Send, Wallet } from "lucide-react";
+import { Banknote, CheckCheck, FileText, Plus, ReceiptText, RefreshCw, Send, Wallet } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate } from "../../utils/formatters";
+import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import OkNotice from "../../components/OkNotice";
+import { ListToolbar, PageHeader, SearchInput } from "../../components/ListPageParts";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
 import ResponsiveTable from "../../components/ResponsiveTable";
 import KNPager from "../../components/KNPager";
-import { SearchBox } from "../../components/ListControls";
 import DetailModal from "../../components/DetailModal";
 import EntityBadge from "../../components/EntityBadge";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
@@ -60,6 +60,7 @@ import FocusNotice from "../../components/FocusNotice";
 import useFocusDoc from "../../hooks/useFocusDoc";
 import useViewPreset from "../../hooks/useViewPreset";
 import { can } from "../../config/roles";
+import { Angka } from "../finance/tabelUang";
 import { CA_STATUS, STL_STATUS, StatusPill, TenggatBadge, namaPemegang, tenggatLencana } from "./pettyCashShared";
 import CashAdvanceForm from "./CashAdvanceForm";
 import CashAdvanceDetail from "./CashAdvanceDetail";
@@ -88,6 +89,8 @@ export const BAGIAN_KE_TAHAP = { pengajuan: "", pertanggungjawaban: "dipertanggu
 export const tahapAwal = (preset, bagianAwal = "") => (preset?.tahap !== undefined ? preset.tahap
   : BAGIAN_KE_TAHAP[preset?.bagian || bagianAwal] ?? "");
 export const TEKS_KOSONG = "Belum ada pengajuan dana.";
+export const TEKS_BANTU = "Satu baris = satu pengajuan dana beserta pertanggungjawabannya (LPJ). Tahapnya: diajukan, dicairkan, "
+  + "dipertanggungjawabkan, selesai. Klik baris untuk menyetujui, mencairkan, atau mempertanggungjawabkan.";
 /** Kas & Bank 3 — bagian Kas Kecil (chip). */
 export const BAGIAN_DANA_TETAP = "dana-tetap";
 /** Kas & Bank 4 — bagian Kas Kecil (chip) "Uang muka terbuka". */
@@ -105,6 +108,28 @@ export function StagePill({ stage, testId }) {
   return (
     <span className={`status-pill ${s.cls}`} data-testid={testId}>
       <Icon size={12} aria-hidden="true" />{s.label}
+    </span>
+  );
+}
+
+/** Lencana satu baris = tahap SEBENARNYA: PD yang belum cair memakai status persetujuannya (Draf, Menunggu Atasan, Ditolak…),
+ *  PD yang dibatalkan tertulis "Dibatalkan" (dulu "Selesai" / "Diajukan" dengan keterangan kecil di bawahnya). */
+export function TahapBaris({ r, testId }) {
+  return (r.stage === "diajukan" || r.status === "cancelled") && CA_STATUS[r.status]
+    ? <StatusPill status={r.status} map={CA_STATUS} testId={testId} /> : <StagePill stage={r.stage} testId={testId} />;
+}
+
+/** Pertanggungjawaban satu baris: tenggat bila LPJ belum diajukan, sisa / hutang reimburse bila ada, selain itu status LPJ. */
+function KetLpj({ r }) {
+  const s = r.settlement;
+  const sisa = sisaText(s);
+  const status = s ? STL_STATUS[s.status]?.label || s.status : "";
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 max-sm:flex-wrap" data-testid={`pc-stl-${r.id}`} title={s ? `${s.number} · ${status}` : undefined}>
+      {tenggatLencana(r) ? (
+        <>{s && <span className="text-kn-text-2">LPJ {status.toLowerCase()}</span>}<TenggatBadge row={r} testId={`pc-tenggat-${r.id}`} /></>
+      ) : sisa ? <span className="truncate font-semibold text-kn-warning-text" data-testid={`pc-sisa-${r.id}`}>{sisa}</span>
+        : <span className="truncate text-kn-text-2">{s ? `${s.number} · ${status}` : "Belum ada"}</span>}
     </span>
   );
 }
@@ -206,7 +231,8 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
     }
     setPanel({ ca, stl, stlError, stlId: stlId || "" });
   }, [lihatLpj]);
-  const bukaBaris = (r) => openPanel(r.id, r.settlement?.id).catch((e) => flash(apiErrorText(e, "Gagal memuat rincian.")));
+  const [galatBuka, setGalatBuka] = useState("");
+  const bukaBaris = (r) => { setGalatBuka(""); return openPanel(r.id, r.settlement?.id).catch((e) => setGalatBuka(apiErrorText(e, "Rincian belum bisa dimuat."))); };
   const muatUlangPanel = () => panel && openPanel(panel.ca.id, panel.stl?.id || panel.stlId).catch(() => {});
   // Kas & Bank 4 — jawaban aksi PD = dokumen mentah: tampilkan dulu, lalu baca ulang rinciannya (bidang turunan server).
   const pdBerubah = (rec) => {
@@ -274,106 +300,49 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
   return (
     <div className="grid gap-3" data-testid="petty-cash-view">
       {tabBagian}
-      {toast && <div className="notice-bar success" data-testid="pc-toast"><span>{toast}</span><button type="button" onClick={() => setToast("")} aria-label="Tutup">×</button></div>}
+      <PageHeader icon={Wallet} title={<span data-testid="pc-title">Kas Kecil</span>} help={TEKS_BANTU} testId="pc-header" />
+      <OkNotice message={toast} onDismiss={() => setToast("")} testId="pc-toast" />
+      <ErrorNotice message={galatBuka} onDismiss={() => setGalatBuka("")} testId="pc-open-error" />
       <FocusNotice {...fokus} testId="pc-focus-notice" />
       <EntityScopeBanner testId="pc-scope" />
-
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex min-w-0 items-center gap-2">
-            <Wallet size={15} aria-hidden="true" className="text-kn-action" />
-            <h2 data-testid="pc-title">Kas Kecil</h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" data-testid="pc-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-              <RefreshCw size={14} className={state === "loading" ? "animate-spin" : ""} /></button>
+      <ListToolbar testId="pc-toolbar" count={data ? <span data-testid="pc-total">{data.total || 0} pengajuan dana</span> : null}
+        actions={(
+          <>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="pc-refresh" onClick={load} />
             {canCreate && (
               <EntityGatedButton selectedEntity={selectedEntity} what="mengajukan dana" hint={false}
                 aria-describedby="pc-create-scope-note" data-testid="pc-create-btn"
-                className="primary-button btn-sm whitespace-nowrap" onClick={() => setForm({ kind: "pd" })}>
-                <Plus size={14} aria-hidden="true" /> Ajukan dana</EntityGatedButton>
+                className="primary-button whitespace-nowrap" onClick={() => setForm({ kind: "pd" })}>
+                <Plus size={16} aria-hidden="true" /> Ajukan dana</EntityGatedButton>
             )}
-          </div>
-        </div>
-        <div className="section-body grid gap-3">
-          {canCreate && <EntityGateNote selectedEntity={selectedEntity} what="mengajukan dana" testId="pc-create-scope-note" />}
-          <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor PD/LPJ, keperluan, pemohon…"
-            testId="pc-search" />
-          <FilterSelect testId="pc-stage" ariaLabel="Tahap kas kecil" value={stage || "all"}
-            onChange={(k) => { setStage(k === "all" ? "" : k); setPage(1); }}
-            options={[{ key: "all", label: "Semua", count: data ? semua : undefined },
-              ...STAGES.map((s) => ({ key: s.key, label: s.label, icon: s.icon, count: data ? Number(counts[s.key]) || 0 : undefined }))]} />
-        </div>
-      </section>
+          </>)}>
+        <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor PD atau LPJ, keperluan, pemegang" testId="pc-search" />
+        <FilterSelect testId="pc-stage" ariaLabel="Tahap kas kecil" value={stage || "all"}
+          onChange={(k) => { setStage(k === "all" ? "" : k); setPage(1); }}
+          options={[{ key: "all", label: "Semua", count: data ? semua : undefined },
+            ...STAGES.map((s) => ({ key: s.key, label: s.label, count: data ? Number(counts[s.key]) || 0 : undefined }))]} />
+      </ListToolbar>
+      {canCreate && <EntityGateNote selectedEntity={selectedEntity} what="mengajukan dana" testId="pc-create-scope-note" />}
 
-      {state === "error" && <ErrorNotice testId="pc-error" message={error} onRetry={load} />}
-      {state !== "error" && (
-        <section className="section-card" data-testid="pc-list">
-          <ResponsiveTable testId="pc-table" rows={rows} rowKey="id" rowTestId={(r) => `pc-row-${r.id}`}
-            loading={state === "loading" && !data} empty={<span data-testid="pc-empty">{kosong}</span>}
-            onRowClick={bukaBaris} stickyActions
-            columns={[
-              { key: "number", header: "Nomor", mobile: "title", render: (r) => (
-                <span className="block min-w-0">
-                  <span className="block whitespace-nowrap font-bold text-kn-action">{r.number}</span>
-                  <span className="block whitespace-nowrap text-fs-12 text-kn-text-2">{formatDate(r.updated_at) || "—"}</span>
-                  <span className="block max-w-[112px] truncate text-fs-12 text-kn-text-2 xl:hidden" title={`${r.purpose || ""} · ${pemohon(r)}`}>
-                    {r.purpose || "—"} · {pemohon(r) || "—"}</span>
-                  {showEntity && r.entity_id && <span className="mt-0.5 block"><EntityBadge entityId={r.entity_id} /></span>}
-                </span>) },
-              { key: "purpose", header: "Keperluan · Pemegang", mobile: "hidden", className: "hidden xl:table-cell",
-                headerClassName: "hidden xl:table-cell", render: (r) => (
-                  <span className="block min-w-0">
-                    <span className="block max-w-[180px] truncate font-semibold text-kn-text" title={r.purpose}>{r.purpose || "—"}</span>
-                    <span className="block max-w-[180px] truncate text-fs-12 text-kn-text-2">{pemohon(r) || "—"}{r.divisi ? ` · ${r.divisi}` : ""}</span>
-                  </span>) },
-              { key: "amount", header: "Jumlah", align: "right", mobile: "field", priority: 1,
-                render: (r) => <span className="tabular-nums font-semibold whitespace-nowrap">{formatCurrency(r.amount)}</span> },
-              { key: "stage", header: "Tahap", mobile: "badge", render: (r) => (
-                <span className="block">
-                  <StagePill stage={r.stage} testId={`pc-row-stage-${r.id}`} />
-                  {(r.stage === "diajukan" || r.status === "cancelled") && CA_STATUS[r.status] && (
-                    <span className="mt-0.5 block whitespace-nowrap text-fs-12 text-kn-text-2"
-                      data-testid={`pc-row-stage-sub-${r.id}`}>{CA_STATUS[r.status].label}</span>)}
-                </span>) },
-              { key: "settlement", header: "Pertanggungjawaban", mobile: "field", priority: 2, render: (r) => {
-                const s = r.settlement;
-                // Kas & Bank 4 — tenggat LPJ (PD cair, LPJ belum diajukan: tanpa LPJ, draf, atau ditolak).
-                const tenggat = tenggatLencana(r)
-                  ? <span className="mt-0.5 block"><TenggatBadge row={r} testId={`pc-tenggat-${r.id}`} /></span> : null;
-                if (!s) {
-                  return (
-                    <span className="block min-w-0">
-                      <span className="block text-fs-12 text-kn-text-2">Belum ada</span>
-                      {tenggat}
-                    </span>);
-                }
-                const sisa = sisaText(s);
-                return (
-                  <span className="block min-w-0" data-testid={`pc-stl-${r.id}`}>
-                    <span className="block whitespace-nowrap font-semibold">{s.number}</span>
-                    <span className="mt-0.5 block"><StatusPill status={s.status} map={STL_STATUS} testId={`pc-stl-status-${r.id}`} /></span>
-                    {sisa && <span className="block text-fs-12 font-semibold text-kn-warning-text" data-testid={`pc-sisa-${r.id}`}>{sisa}</span>}
-                    {tenggat}
-                  </span>);
-              } },
-            ]}
-            actions={(r) => (canPay && bolehBayarBaris(r) ? (
-              <button type="button" data-testid={`pc-pay-${r.id}`} className="primary-button btn-sm whitespace-nowrap"
-                onClick={() => setBayar(r)}><HandCoins size={13} aria-hidden="true" /> Bayar</button>
-            ) : (
-              <button type="button" data-testid={`pc-open-${r.id}`} className="secondary-button btn-sm whitespace-nowrap"
-                onClick={() => bukaBaris(r)}><FolderOpen size={13} aria-hidden="true" /> Buka</button>
-            ))}
-            footer={data && data.total > 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-fs-12 text-kn-text-2">
-                <span data-testid="pc-total">{data.total} pengajuan dana</span>
-                <KNPager page={page} pageSize={PAGE_SIZE} total={data.total} onChange={setPage} testId="pc-pager" />
-              </div>
-            ) : null}
-          />
-        </section>
-      )}
+      <ResponsiveTable testId="pc-table" rows={rows} rowKey="id" rowTestId={(r) => `pc-row-${r.id}`} what="kas kecil"
+        loading={state === "loading" && !data} error={state === "error" ? error : ""} onRetry={load} activeKey={panel?.ca?.id}
+        filtered={Boolean(qDebounced || stage)} onReset={() => { setQ(""); setStage(""); setPage(1); }}
+        empty={<span data-testid="pc-empty">{kosong}</span>} onRowClick={bukaBaris}
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (r) => <span className="font-semibold text-kn-action">{r.number}</span> },
+          showEntity && { key: "entity_id", header: "PT", render: (r) => <EntityBadge entityId={r.entity_id} /> },
+          { key: "updated_at", header: "Diperbarui", mobile: "hidden", render: (r) => formatDate(r.updated_at) || "–" },
+          { key: "purpose", header: "Keperluan", lebar: 190, render: (r) => r.purpose || "–" },
+          { key: "requester", header: "Pemegang", mobile: "subtitle", lebar: 130, value: (r) => `${pemohon(r) || "–"}${r.divisi ? ` · ${r.divisi}` : ""}`, render: (r) => pemohon(r) || "–" },
+          { key: "amount", header: "Jumlah (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.amount} tebal /> },
+          { key: "stage", header: "Tahap", mobile: "badge", render: (r) => <TahapBaris r={r} testId={`pc-row-stage-${r.id}`} /> },
+          { key: "settlement", header: "Pertanggungjawaban", lebar: 200, render: (r) => <KetLpj r={r} /> },
+        ]}
+        actions={(r) => (canPay && bolehBayarBaris(r)
+          ? <Button kecil jenis="biasa" testId={`pc-pay-${r.id}`} onClick={() => setBayar(r)}>Bayar</Button>
+          : <Button kecil jenis="teks" testId={`pc-open-${r.id}`} onClick={() => bukaBaris(r)}>Buka</Button>)}
+        footer={data && data.total > 0
+          ? <KNPager page={page} pageSize={PAGE_SIZE} total={data.total} onChange={setPage} testId="pc-pager" label="pengajuan dana" /> : null} />
 
       {panel && (
         <DetailModal framed size="xl" label={`Rincian ${panel.ca.number || "Pengajuan Dana"}`} testId="pc-detail-modal"

@@ -920,9 +920,10 @@ async def label_context(child: Dict[str, Any], parent: Optional[Dict[str, Any]] 
             "parent_roll_no": (parent or {}).get("roll_no", ""), "ref_number": (so or {}).get("order_number", "")}
 
 
-async def unverified_cut_list(scope_ids: List[str]) -> List[Dict[str, Any]]:
+async def unverified_cut_list(scope_ids: List[str], warehouse_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     rows = await db.inventory_rolls.find(
-        {"cut.identity_verified": False, "owner_entity_id": {"$in": scope_ids}, "length_remaining": {"$gt": 0}},
+        {"cut.identity_verified": False, "owner_entity_id": {"$in": scope_ids}, "length_remaining": {"$gt": 0},
+         **({"warehouse_id": {"$in": list(warehouse_ids)}} if warehouse_ids is not None else {})},
         {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "warehouse_id": 1, "length_remaining": 1, "unit": 1,
          "reserved_ref": 1, "rfid_tag_id": 1, "cut.at": 1, "parent_roll_id": 1, "lot": 1, "grade": 1,
          "dye_lot": 1}).to_list(500)
@@ -931,12 +932,16 @@ async def unverified_cut_list(scope_ids: List[str]) -> List[Dict[str, Any]]:
     return rows
 
 
-async def pending_cuts(order_id: Optional[str] = None, scope_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+async def pending_cuts(order_id: Optional[str] = None, scope_ids: Optional[List[str]] = None,
+                       warehouse_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """Reservasi panjang yang belum dipotong. `warehouse_ids` = gudang tempat kerja pembaca (G3-A; None = semua)."""
     q: Dict[str, Any] = {"length_reserved": {"$gt": 0}}
     if order_id:
         q["length_reservations.ref.id"] = order_id
     if scope_ids is not None:
         q["owner_entity_id"] = {"$in": scope_ids}
+    if warehouse_ids is not None:
+        q["warehouse_id"] = {"$in": list(warehouse_ids)}
     out = []
     async for r in db.inventory_rolls.find(q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "warehouse_id": 1,
                                                "owner_entity_id": 1, "length_remaining": 1, "length_reserved": 1,

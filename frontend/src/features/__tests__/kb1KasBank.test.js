@@ -150,7 +150,7 @@ const pindahDana = (perms) => mount(<FundTransfersView currentUser={{ role: "fin
 /** Tangkapan 27 Nov (temuan 1): kalimat alasan/anulir di sel aksi `text-right` (mewarisi `white-space: nowrap` dari
  *  components.css untuk kolom angka) harus membungkus sendiri — kalau tidak, tabel melebar dan kalimatnya terpotong. */
 function expectBungkus(el) {
-  expect(el.closest("td").classList.contains("text-right")).toBe(true);
+  expect(el.closest("td").className).toMatch(/text-right|rt-actions/);   // G7-L4 — kolom aksi tabel baku
   expect(el.classList.contains("whitespace-normal")).toBe(true);
   expect(el.className).toMatch(/max-w-\[\d+px\]/);
 }
@@ -160,7 +160,9 @@ describe("Pindah Dana — daftar, izin, satu pop-up", () => {
     const tabs = HUB_TABS["cash-bank"];
     expect(tabs.filter((t) => !t.hidden).map((t) => t.label)).toEqual(
       ["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales", "Pindah Dana"]);
-    expect(tabs.find((t) => t.view === "kas-per-rekening")).toMatchObject({ hidden: true, aliasOf: "bank-accounts" });
+    // G7-L4 — alat sekali pakai pindah ke Pengaturan › Keuangan & Pajak.
+    expect(tabs.find((t) => t.view === "kas-per-rekening")).toBeUndefined();
+    expect(HUB_TABS["settings-finance"].find((t) => t.view === "kas-per-rekening")).toMatchObject({ label: "Akun per Rekening" });
   });
 
   test("antrean Persetujuan Menunggu di beranda membuka Pindah Dana dengan saringan dari server", () => {
@@ -200,13 +202,27 @@ describe("Pindah Dana — daftar, izin, satu pop-up", () => {
       ["ft-cancel-pdn_1", "ft-cancel-pdn_2", "ft-cancel-pdn_3"]);
   });
 
+  test("dana dalam perjalanan yang lewat rencana tibanya ditandai Tersangkut; kepala tabel tetap ada saat kosong", async () => {
+    pasangDaftar([{ ...DOK.perjalanan, tanggal_terima: "2020-01-05" }]);
+    let host = await pindahDana(izinPenuh);
+    expect(q(host, "ft-status-pdn_2").textContent).toMatch(/Tersangkut \d+ hari/);
+    await click(q(host, "ft-row-pdn_2"));
+    expect(q(document.body, "ft-stuck-pdn_2").textContent).toMatch(/seharusnya tiba/);
+    document.body.innerHTML = "";
+    pasangDaftar([]);
+    host = await pindahDana(izinPenuh);
+    expect(q(host, "ft-table").querySelectorAll("thead th").length).toBeGreaterThan(6);
+    expect(q(host, "ft-table-empty").textContent).toContain("Belum ada Pindah Dana.");
+  });
+
   test("Setujui nonaktif dengan alasan tertulis bila kontrol dua orang menolak pembuatnya", async () => {
     const pesan = "Pindah dana antar rekening harus diputuskan orang lain: Anda yang mengajukannya.";
     pasangDaftar([{ ...DOK.menunggu, kontrol: { dua_orang: true, sendiri: true, ditolak: true, pesan } }]);
     const host = await pindahDana(izinPenuh);
     expect(q(host, "ft-approve-pdn_1").disabled).toBe(true);
-    expect(q(host, "ft-action-note-pdn_1").textContent).toBe(pesan);
-    expectBungkus(q(host, "ft-action-note-pdn_1"));
+    await click(q(host, "ft-row-pdn_1"));                                   // G7-L4: alasannya tertulis di rincian baris
+    expect(q(document.body, "ft-action-note-pdn_1").textContent).toBe(pesan);
+    expect(q(document.body, "ft-rinci-approve-pdn_1").disabled).toBe(true);
   });
 
   test("Setujui: konfirmasi menyebut nominal & rekening → POST approve berkunci idempotensi", async () => {
@@ -605,6 +621,7 @@ describe("Rekening & Saldo — akun buku besar per rekening", () => {
       return Promise.resolve({ data: null });
     });
     let host = await mount(<BankAccountsView selectedEntity="ent_ksc" currentUser={{ role: "finance", permissions: izinPenuh }} />);
+    await click(q(host, "bank-row-bank_bca"));   // G7-L4: akun buku besar rekening di jendela rincian baris
     expect(q(host, "bank-gl-bank_bca").textContent).toBe("PT belum memakai akun per rekening");
     expect(q(host, "bank-gl-mode").textContent).toMatch(/PT belum memakai akun per rekening/);
     await click(q(host, "bank-gl-mode-link"));
@@ -658,9 +675,9 @@ describe("Transaksi Kas — Transfer/Top-up ditutup, kas Pindah Dana bertautan d
     expect(q(host, "cash-source-cash_1").textContent).toBe("Pindah Dana KSC/PDN-00001");
     await click(q(host, "cash-source-cash_1"));
     expect(mockPreview).toHaveBeenCalledWith({ docType: "fund_transfer", docId: "pdn_1", number: "KSC/PDN-00001", entityId: "ent_ksc" });
-    expect(q(host, "void-cash-cash_1")).toBeNull();
-    expect(q(host, "void-cash-note-cash_1").textContent).toBe("Anulir lewat Pindah Dana KSC/PDN-00001");
-    expectBungkus(q(host, "void-cash-note-cash_1"));
+    await click(q(host, "cash-row-cash_1"));      // G7-L4: anulir / alasannya di jendela rincian baris
+    expect(q(document.body, "void-cash-cash_1")).toBeNull();
+    expect(q(document.body, "void-cash-note-cash_1").textContent).toBe("Anulir lewat Pindah Dana KSC/PDN-00001");
   });
 });
 

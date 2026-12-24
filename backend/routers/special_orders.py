@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from db import db
+from services import pintu_status
 from dependencies import has_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, rupiah, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
@@ -24,6 +25,7 @@ from services import approval_policy_service as aps   # KP-T4 — ambang & penye
 from services import purchase_requisition_service as pr_svc
 from services import approval_matrix_service as amx  # PS-20 — PO Custom 2 tingkat (Manager → Direksi)
 from services import special_order_routing as routing
+from services import special_order_perkiraan as perkiraan
 from services import special_order_phase2 as p2
 from services import special_order_items as so_items
 from fastapi import UploadFile, File, Form
@@ -83,6 +85,9 @@ class SpecialOrderItemIn(BaseModel):
     source_design_id: str = ""
     color_id: str = ""
     color_targets: list[WarnaPesanan] = Field(default_factory=list)
+    fabric_type: str = ""   # G6-A — kain per barang; kosong = spesifikasi pesanan (data lama)
+    gramasi: Optional[float] = Field(default=None, gt=0)
+    lebar: Optional[float] = Field(default=None, gt=0)
     quantity: float = Field(..., gt=0)
     unit: str = "meter"
     target_price: float = Field(default=0, ge=0)
@@ -138,7 +143,8 @@ async def list_special_orders(
     status: Optional[str] = None,
     customer_id: Optional[str] = None,
     entity_id: Optional[str] = None,
-    origin: Optional[str] = None
+    origin: Optional[str] = None,
+    terlambat: bool = False
 ) -> Dict[str, Any]:
     """List special orders with optional filters.
     
@@ -146,6 +152,7 @@ async def list_special_orders(
     - status: Filter by status (`partially_shipped` = baru sebagian terkirim)
     - customer_id: Filter by customer
     - entity_id: Filter by entity
+    - terlambat: hanya yang perkiraannya lewat dari tanggal dibutuhkan atau tahapnya lewat target (G6-A)
     """
     user = await require_permission(request, "order", "view")
     ctx = await entity_ctx(request)
@@ -163,8 +170,10 @@ async def list_special_orders(
     from services import special_order_status as sos
     query = await pemilik_dokumen.saring("special_orders", query, user)
     
+    telat = {"perkiraan.terlambat": True, "status": {"$nin": list(perkiraan.SELESAI)}}
+    saringan = [query] + ([sos.saring(status)] if status else []) + ([telat] if terlambat else [])
     special_orders = await db.special_orders.find(
-        {"$and": [query, sos.saring(status)]} if status else query,
+        {"$and": saringan} if len(saringan) > 1 else query,
         {"_id": 0}
     ).sort("created_at", -1).to_list(500)
     
@@ -190,6 +199,7 @@ async def list_special_orders(
         "items": await sn.pasang(special_orders),
         "count": len(special_orders),
         "by_status": status_counts,
+        "terlambat": await db.special_orders.count_documents({"$and": [query, telat]}),
         "approval_threshold": await aps.lowest_threshold("special_order", entity_id or None),   # KP-T4
     }
 
@@ -408,6 +418,13 @@ async def get_special_order(order_id: str, request: Request) -> Dict[str, Any]:
     return await _with_names(special_order)
 
 
+@router.get("/special-orders/{order_id}/lacak")
+async def lacak_pesanan(order_id: str, request: Request) -> Dict[str, Any]:
+    """G6-A — layar lacak: tahap tiap barang, pemegangnya, target, dan perkiraan selesainya (dihitung saat dibuka)."""
+    await require_permission(request, "order", "view")
+    return await perkiraan.hitung(await _od_or_404(order_id, request))
+
+
 @router.post("/special-orders/{order_id}/references")
 async def upload_od_reference(order_id: str, request: Request, file: UploadFile = File(...), caption: str = Form(""),
                               item_id: str = Form("")) -> Dict[str, Any]:
@@ -527,7 +544,7 @@ async def submit_special_order(order_id: str, request: Request) -> Dict[str, Any
     if od.get("status") != "draft":
         raise HTTPException(status_code=400, detail="Hanya OD draft yang bisa diajukan.")
     chain, _cfg = await amx.special_order_chain(od, od.get("entity_id", ""))
-    await db.special_orders.update_one({"id": order_id}, {
+    await pintu_status.tulis("special_orders", {"id": order_id}, {
         "$set": {"status": "pending_approval", "approval_requested_at": now_iso(), "approval_chain": chain,
                  "approval_level_current": (chain[0]["level"] if chain else 0),
                  "required_approval_role": ((chain[0].get("roles") or ["manager"])[0] if chain else ""),
@@ -563,12 +580,15 @@ async def redesign_special_order(order_id: str, payload: RedesignBody, request: 
         {"_id": 0, "number": 1})
     if dup:
         raise HTTPException(status_code=409, detail=f"Redesign untuk item ini sudah diajukan: {dup['number']}.")
-    new_item = {**{k: item.get(k) for k in ("quantity", "unit", "target_price", "color_id", "color_targets")},
+    new_item = {**{k: item.get(k) for k in ("quantity", "unit", "target_price", "color_id", "color_targets",
+                                            "fabric_type", "gramasi", "lebar")},
                 "id": new_id("soi"), "line_no": 1, "source_type": "redesign",
                 "source_type_label": so_items.SOURCE_TYPES["redesign"],
                 "description": payload.description.strip() or f"Redesign {design.get('code') or ''} — {item.get('description') or ''}".strip(),
                 "request_types": ["printing"], "notes": payload.reason.strip(),
-                "source_product_id": "", "source_template_id": "", "source_design_id": design["id"],
+                # G6-A — kain dasarnya tetap: yang diubah hanya motifnya
+                "source_product_id": item.get("source_product_id") or "", "source_template_id": item.get("source_template_id") or "",
+                "source_design_id": design["id"],
                 "source_design_code": design.get("code", ""),
                 "source_label": f"{design.get('code') or ''} {design.get('title') or ''}".strip(),
                 "design_request_id": "", "sample_ids": []}
@@ -586,7 +606,7 @@ async def redesign_special_order(order_id: str, payload: RedesignBody, request: 
                         "design_id": design["id"], "design_code": design.get("code", ""),
                         "reason": payload.reason.strip(), "by": user.get("name", ""), "at": now_iso()},
         "detail_level": od.get("detail_level", "reference"), "reference_notes": payload.reason.strip(),
-        "spec": od.get("spec") or {}, "references": [],
+        "spec": od.get("spec") or {}, "references": routing.foto_ubah_motif(od, item.get("id", ""), new_item["id"]),
         "pattern_category_code": od.get("pattern_category_code", ""), "design_category_code": od.get("design_category_code", ""),
         "customer_id": od.get("customer_id"), "customer_name": od.get("customer_name"),
         "customer_email": od.get("customer_email", ""), "customer_phone": od.get("customer_phone", ""),
@@ -630,6 +650,7 @@ async def customer_decision(order_id: str, payload: CustomerDecisionBody, reques
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(user.get("name", ""), f"special_order_customer_{payload.decision}", "special_order", order_id,
                 {"number": od.get("number"), "decision_id": entry["id"]}, reason=payload.note or "")
+    await perkiraan.segarkan(order_id)
     return {"decision": entry, "special_order": await _fresh(order_id)}
 
 
@@ -743,6 +764,7 @@ async def lock_price(order_id: str, payload: LockPriceBody, request: Request) ->
             await convert_special_order_to_so(order_id, request)
         except HTTPException as exc:
             await db.special_orders.update_one({"id": order_id}, {"$set": {"shipping_error": f"SO otomatis gagal: {exc.detail}"}})
+    await perkiraan.segarkan(order_id)
     return {"pricing": pricing, "special_order": await _fresh(order_id)}
 
 
@@ -1023,6 +1045,7 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
                                       "user": user.get("email", ""), "note": note}}})
     if res.matched_count == 0:
         raise HTTPException(status_code=409, detail="Item ini baru saja dibatalkan pengguna lain. Muat ulang.")
+    await perkiraan.segarkan(order_id)
     if so:   # G1-H — angka sisa kiriman ikut turun; bila yang tersisa sudah terkirim semua, statusnya ikut "Dikirim"/"Selesai"
         await p2.on_delivered(so["id"])
     await p2.mark_ready_if_all_received(order_id, "Sistem (batal item)")   # tinggal barang yang sudah tersedia → "Siap"
@@ -1457,6 +1480,7 @@ async def convert_special_order_to_so(order_id: str, request: Request) -> Dict[s
         lot_choice="split",           # G1-D — toko wajib satu lot: lot terbesar dulu, sisanya menunggu persetujuan toko
         source_special_order_id=order_id,
         sales_name=so.get("created_by", "Sales"),
+        delivery_date=(await perkiraan.hitung(so))["tanggal"],   # G6-A — sales & gudang melihat tanggal yang sama
     )
 
     # Klaim atomik SESUDAH semua validasi: special_orders (belum tertaut SO) sebelum SO lahir.
@@ -1557,8 +1581,8 @@ async def delete_special_order(
             detail="Hanya special order dengan status draft yang dapat dihapus"
         )
     
-    result = await db.special_orders.find_one_and_update(
-        {"id": order_id},
+    result = await pintu_status.ambil(
+        "special_orders", {"id": order_id},
         {
             "$set": {
                 "status": "cancelled",
@@ -1566,8 +1590,7 @@ async def delete_special_order(
                 "cancelled_by": user["email"],
                 "updated_at": now_iso()
             }
-        },
-        return_document=True
+        }
     )
     
     result.pop("_id", None)

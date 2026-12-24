@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bus, Plus, Wrench, CheckCircle2, UserRound, Save, X } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
+import PemilikBarang, { usePemilikBarang } from "../../components/PemilikBarang";   // G3-A
 import ErrorNotice from "../../components/ErrorNotice";
 import useListSearch from "@/hooks/useListSearch";
 import { askReason } from "../../services/confirmService";
@@ -16,6 +17,7 @@ export default function FleetPanel({ params, canManage, onOpen, refreshKey }) {
   const [msg, setMsg] = useState("");
   const [form, setForm] = useState(null);   // null | {…} (baru) | {id,…} (ubah)
   const [busy, setBusy] = useState(false);
+  const pemilik = usePemilikBarang();   // kendaraan baru milik satu PT
 
   async function load() {
     try { setD(await fleetAvailability(params)); setErr(""); }
@@ -24,10 +26,11 @@ export default function FleetPanel({ params, canManage, onOpen, refreshKey }) {
   useEffect(() => { load(); }, [params, refreshKey]); // eslint-disable-line
 
   async function save() {
+    if (!form.id && pemilik.kurang) { setErr("Pilih dulu kendaraan ini milik PT mana."); return; }
     setBusy(true); setErr(""); setMsg("");
     try {
       if (form.id) { const { id, ...rest } = form; await updateVehicle(id, rest); setMsg("Kendaraan diperbarui."); }
-      else { await createVehicle(form); setMsg("Kendaraan ditambahkan."); }
+      else { await createVehicle({ ...form, ...pemilik.isian("entity_id") }); setMsg("Kendaraan ditambahkan."); }
       setForm(null); await load();
     } catch (e) { setErr(e.response?.data?.detail || "Gagal menyimpan kendaraan."); }
     finally { setBusy(false); }
@@ -69,6 +72,7 @@ export default function FleetPanel({ params, canManage, onOpen, refreshKey }) {
           {form && (
             <div className="grid gap-2 sm:grid-cols-3 mt-2 rounded-lg border border-[#E1E4EA] p-2.5 bg-[#FAFBFC]" data-testid="fleet-form">
               <div className="grid gap-1"><label className="text-[10.5px] font-bold uppercase text-[#6B6B73]">Plat *</label><input data-testid="fleet-plate" className="form-input" placeholder="B 1234 XYZ" value={form.plate} onChange={(e) => setForm({ ...form, plate: e.target.value })} /></div>
+              {!form.id && <PemilikBarang pemilik={pemilik} label="Milik PT" testId="fleet-pemilik" className="grid gap-1" labelClassName="text-fs-12 font-semibold text-kn-text-2" />}
               <div className="grid gap-1"><label className="text-[10.5px] font-bold uppercase text-[#6B6B73]">Jenis</label><KNSelect data-testid="fleet-type" value={form.type} onValueChange={(v) => setForm({ ...form, type: v })} className="field" options={types} /></div>
               <div className="grid gap-1"><label className="text-[10.5px] font-bold uppercase text-[#6B6B73]">Nama / merk</label><input data-testid="fleet-name" className="form-input" placeholder="mis. Hino Dutro" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
               <div className="grid gap-1"><label className="text-[10.5px] font-bold uppercase text-[#6B6B73]">Kapasitas</label><input data-testid="fleet-capacity" className="form-input" placeholder="mis. 2 ton / 40 roll" value={form.capacity_note} onChange={(e) => setForm({ ...form, capacity_note: e.target.value })} /></div>

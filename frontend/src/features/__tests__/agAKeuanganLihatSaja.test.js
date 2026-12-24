@@ -107,24 +107,37 @@ describe("Rekonsiliasi bank", () => {
   const AKSI = ["recon-import-toggle", "recon-auto-match", "recon-unmatch-m1", "recon-matchbtn-u1", "recon-holding-u1",
     "recon-ignore-u1", "recon-interest-u1", "recon-charge-u2", "recon-pick-u1", "recon-accept-u1-k9"];
 
+  /** G7-L4 — tindakan ada di jendela rincian mutasi: buka tiap baris, kumpulkan tombol yang tampil. */
+  const terlihat = async (host) => {
+    const ada = new Set();
+    for (const id of ["m1", "u1", "u2"]) {
+      await act(async () => { q(host, `recon-line-${id}`).click(); });
+      AKSI.filter((a) => q(host, a)).forEach((a) => ada.add(a));
+    }
+    return AKSI.filter((a) => ada.has(a));
+  };
+
   test("lihat saja (cash.view): tidak ada tombol yang menulis (semuanya cash.create di server)", async () => {
     const { host } = await buka(LIHAT);
     expect(q(host, "recon-line-u1")).not.toBeNull();   // daftar tetap terbaca
-    expect(AKSI.filter((id) => q(host, id))).toEqual([]);
+    expect(await terlihat(host)).toEqual([]);
   });
   test("pemegang cash.create + bank_line.post: semua tombol tetap ada", async () => {
     // G3-E1 (RB-1) — catat biaya/bunga bank dari mutasi kini izin `bank_line.post` (pemegang `cash.create` lama diberi
     // izin itu sekali lewat migrasi `g3e1:izin-catat-mutasi`, M44).
     const { host } = await buka({ role: "cr_uji_kas", permissions: { cash: ["view", "create"], bank_line: ["post"] } });
-    expect(AKSI.filter((id) => !q(host, id))).toEqual([]);
+    expect(await terlihat(host)).toEqual(AKSI);
+    await act(async () => { q(host, "recon-line-u1").click(); });
     expect(q(host, "recon-catat-u1")).not.toBeNull();
   });
   test("G3-E1 — cash.create tanpa bank_line.post: pintasan biaya/bunga bank tidak tampil, Catat dari mutasi tetap",
     async () => {
       const { host } = await buka({ role: "cr_uji_kas2", permissions: { cash: ["view", "create"] } });
+      await act(async () => { q(host, "recon-line-u2").click(); });
       expect(q(host, "recon-charge-u2")).toBeNull();
-      expect(q(host, "recon-interest-u1")).toBeNull();
       expect(q(host, "recon-catat-u2")).not.toBeNull();   // jenis dokumen (Pindah Dana dll.) = `cash.create`
+      await act(async () => { q(host, "recon-line-u1").click(); });
+      expect(q(host, "recon-interest-u1")).toBeNull();
     });
 });
 

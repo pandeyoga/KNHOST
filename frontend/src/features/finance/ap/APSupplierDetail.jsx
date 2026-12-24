@@ -4,7 +4,7 @@
  *
  *  · Kepala: nama pemasok (tautan kartu pemasok) · PT · kartu angka yang menyaring tabel tagihan (Sisa hutang · Lewat jatuh
  *    tempo · Bisa dibayar langsung · Lewat kontrabon).
- *  · Bilah: cari tagihan · saringan · jumlah · [Unduh rekap] (CSV, `utils/csvExport`) · [Bayar terpilih].
+ *  · Bilah: cari tagihan · saringan · pilih semua · jumlah · [Bayar terpilih]. Unduh rekap (CSV) di kaki tabel.
  *  · Tabel tagihan terbuka: centang (hanya tagihan yang bisa dibayar langsung) · umur · sisa · [Bayar] (form satu tagihan
  *    `PaySupplierModal`). Tagihan yang dipegang kontrabon aktif tidak bisa dicentang/dibayar langsung (PK-05) — ditulis
  *    "Bayar lewat kontrabon …".
@@ -16,27 +16,29 @@
  *  · Semua PT: tombol bayar mati + alasan tertulis (L4).
  */
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FileText, Layers, PiggyBank, Route, Wallet, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileText, Layers, PiggyBank, Route, Wallet, X } from "lucide-react";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { ListToolbar, MetricRow, SearchInput } from "../../../components/ListPageParts";
-import KNSelect from "../../../components/KNSelect";
-import PagedRows from "../../../components/PagedRows";
+import Button, { IconButton } from "../../../components/Button";
+import FilterSelect from "../../../components/FilterSelect";
+import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { can } from "../../../config/roles";
-import { buildCsv, csvFilename, downloadCsv } from "../../../utils/csvExport";
 import { openTrace } from "../../documents/trace/traceDeepLink";
 import DocLink from "../../documents/preview/DocLink";   // Meja gelombang 2 — nomor tagihan/kontrabon membuka rincian barang
 import { DocPill, SupplierCardLink } from "../cards/partyCards";
 import StatusBadge from "../../../components/StatusBadge";
 import EmptyState from "../../../components/EmptyState";
+import { Angka, useHalaman } from "../tabelUang";
 import { TEKS_PILIH_PT } from "../payments/ReceivePaymentModal";
 import { CSV_TAGIHAN, bisaDibayarLangsung } from "./apPartyApi";
 import SupplierPrepaymentsPanel from "./SupplierPrepaymentsPanel";
 
 const SARING_TAGIHAN = [
-  { value: "semua", label: "Semua tagihan" },
-  { value: "lewat", label: "Lewat jatuh tempo" },
-  { value: "langsung", label: "Bisa dibayar langsung" },
-  { value: "kontrabon", label: "Lewat kontrabon" },
+  { key: "semua", label: "Semua tagihan" },
+  { key: "lewat", label: "Lewat jatuh tempo" },
+  { key: "langsung", label: "Bisa dibayar langsung" },
+  { key: "kontrabon", label: "Lewat kontrabon" },
 ];
 
 /** Umur tagihan: ikon + teks + warna (StatusBadge), bukan warna saja. */
@@ -48,6 +50,10 @@ function UmurPill({ b }) {
       label={lewat ? `Lewat ${b.days_past_due} hari` : b.days_past_due === 0 ? "Jatuh tempo hari ini" : `${-b.days_past_due} hari lagi`} />
   );
 }
+
+const Jejak = ({ docType, id, number, testId }) => (
+  <IconButton icon={Route} kecil label={`Jejak dokumen ${number}`} testId={testId} onClick={() => openTrace({ docType, docId: id, number })} />
+);
 
 export default function APSupplierDetail({ detail, loading, error, onRetry, onClose, currentUser, allPt, ptName,
   onPayOne, onPayMany, notice = "", vendorKind = "" }) {
@@ -78,10 +84,7 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
   const semuaDipilih = bisaTampil.length > 0 && bisaTampil.every((b) => pilih[b.bill_id]);
   const toggleSemua = () => setPilih((p) => ({ ...p, ...Object.fromEntries(bisaTampil.map((b) => [b.bill_id, !semuaDipilih])) }));
 
-  function unduh() {
-    const base = `rekap-hutang-${(detail?.supplier?.code || nama).replace(/[^\w-]+/g, "-").toLowerCase()}`;
-    downloadCsv(csvFilename(base, "all"), buildCsv(bills, CSV_TAGIHAN));
-  }
+  const h = useHalaman(rows, { pageSize: 10 });
 
   const kartu = [
     { k: "semua", label: "Sisa hutang", value: formatCurrency(t.outstanding), icon: Wallet, hint: `${t.bill_count || 0} tagihan`, testId: "ap-detail-total" },
@@ -121,86 +124,56 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
             <MetricRow testId="ap-detail-metrics" items={kartu} />
             {(canPayBill || canPayCb) && allPt && <p className="text-fs-12 text-kn-text-2" data-testid="ap-detail-pay-scope-note">{TEKS_PILIH_PT}</p>}
             <ListToolbar testId="ap-detail-toolbar" count={`${rows.length} tagihan`}
-              actions={<>
-                <button type="button" className="secondary-button btn-sm whitespace-nowrap" onClick={unduh} disabled={!bills.length}
-                  data-testid="ap-detail-download"><Download size={13} aria-hidden="true" /> Unduh rekap</button>
-                {canPayBill && (
-                  <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid="ap-detail-pay-many"
-                    disabled={allPt || !terpilih.length} title={!terpilih.length ? "Centang tagihan yang akan dibayar." : undefined}
-                    onClick={() => onPayMany?.(terpilih)}>
-                    <Wallet size={13} aria-hidden="true" /> Bayar terpilih ({terpilih.length}){terpilih.length ? ` · ${formatCurrency(totalPilih)}` : ""}
-                  </button>
-                )}
-              </>}>
+              actions={canPayBill && (
+                <Button jenis="utama" testId="ap-detail-pay-many" disabled={allPt || !terpilih.length}
+                  title={!terpilih.length ? "Centang tagihan yang akan dibayar." : undefined} onClick={() => onPayMany?.(terpilih)}>
+                  Bayar terpilih ({terpilih.length}){terpilih.length ? ` · ${formatCurrency(totalPilih)}` : ""}
+                </Button>
+              )}>
               <SearchInput testId="ap-detail-search" placeholder="Cari no. tagihan / faktur / PO…" value={q} onChange={setQ}
                 className="min-w-[200px] flex-1 sm:max-w-[300px]" />
-              <KNSelect data-testid="ap-detail-filter" aria-label="Saringan tagihan" value={saring} onValueChange={(v) => setSaring(v || "semua")}
-                options={SARING_TAGIHAN} className="!h-auto !w-auto min-w-[190px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13" />
+              <FilterSelect testId="ap-detail-filter" ariaLabel="Saringan tagihan" value={saring} onChange={(v) => setSaring(v || "semua")} options={SARING_TAGIHAN} />
+              {canPayBill && bisaTampil.length > 0 && (
+                <label className="flex min-h-[36px] items-center gap-2 text-fs-13 max-sm:min-h-[44px] max-sm:text-fs-14">
+                  <input type="checkbox" className="max-sm:h-5 max-sm:w-5" aria-label="Pilih semua tagihan yang bisa dibayar langsung" checked={semuaDipilih}
+                    disabled={allPt} onChange={toggleSemua} data-testid="ap-detail-check-all" /> Pilih semua
+                </label>
+              )}
             </ListToolbar>
             {!rows.length ? (
               <EmptyState compact kind={bills.length ? "filtered" : "empty"} what="tagihan terbuka"
                 title={bills.length ? undefined : "Tidak ada tagihan terbuka."} onReset={() => { setQ(""); setSaring("semua"); }}
                 testId={bills.length ? "ap-detail-nomatch" : "ap-detail-empty"} />
             ) : (
-              <div className="table-wrap">
-                <table className="data-table head-wrap min-w-[860px]" data-testid="ap-detail-bills">
-                  <thead>
-                    <tr>
-                      <th className="w-8">
-                        {canPayBill && bisaTampil.length > 0 && (
-                          <input type="checkbox" aria-label="Pilih semua tagihan yang bisa dibayar langsung" checked={semuaDipilih}
-                            disabled={allPt} onChange={toggleSemua} data-testid="ap-detail-check-all" />
-                        )}
-                      </th>
-                      <th>Tagihan</th><th>PO</th><th>Jatuh tempo</th><th>Umur</th>
-                      <th className="text-right">Total</th><th className="text-right">Dibayar</th><th className="text-right">Sisa</th>
-                      <th className="col-sticky-end text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <PagedRows rows={rows} pageSize={10} testId="ap-detail-bills-pager">{(b) => (
-                      <tr key={b.bill_id} data-testid={`ap-detail-bill-${b.bill_id}`}>
-                        <td>
-                          {canPayBill && bisaDibayarLangsung(b) && (
-                            <input type="checkbox" aria-label={`Pilih ${b.bill_number}`} checked={!!pilih[b.bill_id]} disabled={allPt}
-                              onChange={(e) => setPilih((p) => ({ ...p, [b.bill_id]: e.target.checked }))} data-testid={`ap-detail-check-${b.bill_id}`} />
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap">
-                          <DocLink docType="vendor_bill" docId={b.bill_id} number={b.bill_number} entityId={b.entity_id} perms={perms}
-                            className="font-semibold" testId={`ap-detail-bill-doc-${b.bill_id}`} />
-                          {b.bill_id && (
-                            <button type="button" className="icon-button ml-1 align-middle" title="Jejak Dokumen"
-                              aria-label={`Jejak dokumen ${b.bill_number}`} data-testid={`ap-detail-bill-trace-${b.bill_id}`}
-                              onClick={() => openTrace({ docType: "vendor_bill", docId: b.bill_id, number: b.bill_number })}>
-                              <Route size={13} aria-hidden="true" />
-                            </button>
-                          )}
-                          {b.supplier_invoice_no && <span className="block text-fs-12 text-kn-text-2">{b.supplier_invoice_no}</span>}
-                        </td>
-                        <td className="whitespace-nowrap">{b.po_number || "—"}</td>
-                        <td className="whitespace-nowrap">{b.due_date ? formatDate(b.due_date) : "—"}</td>
-                        <td><UmurPill b={b} /></td>
-                        <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(b.grand_total)}</td>
-                        <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(b.amount_paid)}</td>
-                        <td className="whitespace-nowrap text-right font-semibold tabular-nums" data-testid={`ap-detail-sisa-${b.bill_id}`}>{formatCurrency(b.outstanding)}</td>
-                        <td className="col-sticky-end text-right">
-                          {b.contra_bon ? (
-                            <span className="text-fs-12 text-kn-text-2" data-testid={`ap-detail-held-${b.bill_id}`}>
-                              Bayar lewat kontrabon{b.contra_bon.number ? ` ${b.contra_bon.number}` : ""}
-                            </span>
-                          ) : canPayBill ? (
-                            <button type="button" className="secondary-button btn-sm whitespace-nowrap" disabled={allPt}
-                              data-testid={`ap-detail-pay-${b.bill_id}`} onClick={() => onPayOne?.({ type: "vendor_bill", id: b.bill_id })}>
-                              <Wallet size={12} aria-hidden="true" /> Bayar
-                            </button>
-                          ) : <span className="text-fs-12 text-kn-text-2">—</span>}
-                        </td>
-                      </tr>
-                    )}</PagedRows>
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable testId="ap-detail-bills" rows={h.pageRows} rowKey="bill_id" rowTestId={(b) => `ap-detail-bill-${b.bill_id}`} what="tagihan terbuka"
+                columns={[
+                  canPayBill && bisaTampil.length > 0 && { key: "pilih", header: "", mobile: "title", render: (b) => (bisaDibayarLangsung(b)
+                    ? <input type="checkbox" className="max-sm:h-5 max-sm:w-5" aria-label={`Pilih ${b.bill_number}`} checked={!!pilih[b.bill_id]} disabled={allPt}
+                      onChange={(e) => setPilih((p) => ({ ...p, [b.bill_id]: e.target.checked }))} data-testid={`ap-detail-check-${b.bill_id}`} />
+                    : <span />) },
+                  { key: "bill_number", header: "Tagihan", mobile: "title", render: (b) => (
+                    <DocLink docType="vendor_bill" docId={b.bill_id} number={b.bill_number} entityId={b.entity_id} perms={perms}
+                      className="font-semibold" testId={`ap-detail-bill-doc-${b.bill_id}`} />) },
+                  { key: "supplier_invoice_no", header: "Faktur pemasok", mobile: "subtitle", lebar: 150, render: (b) => b.supplier_invoice_no || "–" },
+                  { key: "po_number", header: "PO", render: (b) => b.po_number || "–" },
+                  { key: "due_date", header: "Jatuh tempo", priority: 1, render: (b) => (b.due_date ? formatDate(b.due_date) : "–") },
+                  { key: "umur", header: "Umur", mobile: "badge", render: (b) => <UmurPill b={b} /> },
+                  { key: "grand_total", header: "Total (Rp)", align: "right", priority: 2, render: (b) => <Angka v={b.grand_total} /> },
+                  bills.some((b) => Number(b.amount_paid) > 0) && { key: "amount_paid", header: "Dibayar (Rp)", align: "right", render: (b) => <Angka v={b.amount_paid} /> },
+                  { key: "outstanding", header: "Sisa (Rp)", align: "right", mobile: "amount", render: (b) => <Angka v={b.outstanding} tebal testId={`ap-detail-sisa-${b.bill_id}`} /> },
+                ]}
+                cardFields={2} stickyActions
+                actions={(b) => (<span className="inline-flex items-center gap-1.5">
+                  {b.bill_id && <Jejak docType="vendor_bill" id={b.bill_id} number={b.bill_number} testId={`ap-detail-bill-trace-${b.bill_id}`} />}
+                  {b.contra_bon ? (
+                    <span className="text-fs-13 text-kn-text-2" data-testid={`ap-detail-held-${b.bill_id}`}>
+                      Bayar lewat kontrabon{b.contra_bon.number ? ` ${b.contra_bon.number}` : ""}
+                    </span>
+                  ) : canPayBill ? (
+                    <Button kecil disabled={allPt} testId={`ap-detail-pay-${b.bill_id}`} onClick={() => onPayOne?.({ type: "vendor_bill", id: b.bill_id })}>Bayar</Button>
+                  ) : null}
+                </span>)}
+                footer={<PaginationBar {...h.bar} testId="ap-detail-bills-pager" label="tagihan" exportConfig={{ columns: CSV_TAGIHAN, ...h.unduh, filename: `rekap-hutang-${(detail?.supplier?.code || nama).replace(/[^\w-]+/g, "-").toLowerCase()}` }} />} />
             )}
 
             {detail.contra_bons !== null && (
@@ -209,45 +182,27 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
                 {!(detail.contra_bons || []).length ? (
                   <EmptyState compact kind="empty" what="kontrabon" title="Tidak ada kontrabon terbuka." testId="ap-detail-cb-empty" />
                 ) : (
-                  <div className="table-wrap">
-                    <table className="data-table head-wrap" data-testid="ap-detail-cb-table">
-                      <thead><tr><th>Nomor</th><th>Status</th><th className="text-right">Faktur</th><th className="text-right">Bersih</th>
-                        <th className="text-right">Sisa</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-                      <tbody>
-                        {(detail.contra_bons || []).map((c) => (
-                          <tr key={c.id} data-testid={`ap-detail-cb-${c.id}`}>
-                            <td className="whitespace-nowrap">
-                              <DocLink docType="contra_bon" docId={c.id} number={c.number} entityId={c.entity_id} perms={perms}
-                                className="font-semibold" testId={`ap-detail-cb-doc-${c.id}`} />
-                              {c.id && (
-                                <button type="button" className="icon-button ml-1 align-middle" title="Jejak Dokumen"
-                                  aria-label={`Jejak dokumen ${c.number}`} data-testid={`ap-detail-cb-trace-${c.id}`}
-                                  onClick={() => openTrace({ docType: "contra_bon", docId: c.id, number: c.number })}>
-                                  <Route size={13} aria-hidden="true" />
-                                </button>
-                              )}
-                            </td>
-                            <td><DocPill status={c.status === "scheduled_payment" ? "scheduled" : c.status} label={c.status_label} /></td>
-                            <td className="text-right tabular-nums">{c.bill_count}</td>
-                            <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(c.net_payable)}</td>
-                            <td className="whitespace-nowrap text-right font-semibold tabular-nums">{formatCurrency(c.outstanding)}</td>
-                            <td className="col-sticky-end text-right">
-                              {c.payable && canPayCb && Number(c.outstanding) > 0.005 ? (
-                                <button type="button" className="secondary-button btn-sm whitespace-nowrap" disabled={allPt}
-                                  data-testid={`ap-detail-cb-pay-${c.id}`} onClick={() => onPayOne?.({ type: "contra_bon", id: c.id })}>
-                                  <Wallet size={12} aria-hidden="true" /> Bayar
-                                </button>
-                              ) : (
-                                <span className="text-fs-12 text-kn-text-2" data-testid={`ap-detail-cb-wait-${c.id}`}>
-                                  {c.payable ? "—" : "Belum bisa dibayar — selesaikan dulu langkah kontrabonnya"}
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ResponsiveTable testId="ap-detail-cb-table" rows={detail.contra_bons || []} rowTestId={(c) => `ap-detail-cb-${c.id}`} what="kontrabon"
+                    columns={[
+                      { key: "number", header: "Nomor", mobile: "title", render: (c) => (
+                        <DocLink docType="contra_bon" docId={c.id} number={c.number} entityId={c.entity_id} perms={perms}
+                          className="font-semibold" testId={`ap-detail-cb-doc-${c.id}`} />) },
+                      { key: "status", header: "Status", mobile: "badge", render: (c) => <DocPill status={c.status === "scheduled_payment" ? "scheduled" : c.status} label={c.status_label} /> },
+                      { key: "bill_count", header: "Faktur", align: "right", render: (c) => c.bill_count },
+                      { key: "net_payable", header: "Bersih (Rp)", align: "right", render: (c) => <Angka v={c.net_payable} /> },
+                      { key: "outstanding", header: "Sisa (Rp)", align: "right", mobile: "amount", render: (c) => <Angka v={c.outstanding} tebal /> },
+                    ]}
+                    actions={(c) => (<span className="inline-flex items-center gap-1.5">
+                      {c.id && <Jejak docType="contra_bon" id={c.id} number={c.number} testId={`ap-detail-cb-trace-${c.id}`} />}
+                      {c.payable && canPayCb && Number(c.outstanding) > 0.005 ? (
+                        <Button kecil disabled={allPt} testId={`ap-detail-cb-pay-${c.id}`} onClick={() => onPayOne?.({ type: "contra_bon", id: c.id })}>Bayar</Button>
+                      ) : (
+                        <span className="text-fs-13 text-kn-text-2" data-testid={`ap-detail-cb-wait-${c.id}`}
+                          title={c.payable ? undefined : "Belum bisa dibayar — selesaikan dulu langkah kontrabonnya"}>
+                          {c.payable ? "–" : "Belum bisa dibayar"}
+                        </span>
+                      )}
+                    </span>)} />
                 )}
               </div>
             )}
@@ -259,20 +214,13 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
                   testId="ap-detail-credits-empty" />
               ) : (
                 <>
-                  <div className="table-wrap">
-                    <table className="data-table head-wrap" data-testid="ap-detail-credits-table">
-                      <thead><tr><th>Dokumen</th><th>Tanggal</th><th className="text-right">Sisa belum dipotong</th></tr></thead>
-                      <tbody>
-                        {(detail.credits || []).map((c) => (
-                          <tr key={c.ref_id} data-testid={`ap-detail-credit-${c.ref_id}`}>
-                            <td>{c.label}{c.po_number ? <span className="block text-fs-12 text-kn-text-2">PO {c.po_number}</span> : null}</td>
-                            <td className="whitespace-nowrap">{c.date ? formatDate(c.date) : "—"}</td>
-                            <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(c.amount)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ResponsiveTable testId="ap-detail-credits-table" rows={detail.credits || []} rowKey="ref_id" rowTestId={(c) => `ap-detail-credit-${c.ref_id}`} what="potongan"
+                    columns={[
+                      { key: "label", header: "Dokumen", mobile: "title", lebar: 320 },
+                      { key: "po_number", header: "PO", render: (c) => c.po_number || "–" },
+                      { key: "date", header: "Tanggal", mobile: "subtitle", render: (c) => (c.date ? formatDate(c.date) : "–") },
+                      { key: "amount", header: "Sisa belum dipotong (Rp)", align: "right", mobile: "amount", render: (c) => <Angka v={c.amount} tebal /> },
+                    ]} />
                   <p className="mt-1 text-fs-12 text-kn-text-2">Nota debit dipotong lewat kontrabon (Hutang › Kontrabon). Uang muka
                     dipotong otomatis saat membayar tagihan berikutnya pemasok ini di PT yang sama, atau lewat kontrabon.</p>
                 </>

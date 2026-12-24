@@ -151,8 +151,13 @@ DATASETS: List[Dict[str, Any]] = [
      # Nilai = yang berlaku (sama dengan pesanan penjualan & tagihannya).
      "stages": [{"$addFields": {"status_tampil": _KEADAAN_PESANAN_KHUSUS}}, *_NILAI_PESANAN_KHUSUS],
      "columns": [C("number", "No."), C("status", "Status", path="status_tampil"), C("customer_name", "Pelanggan"),
-                 C("total_amount", "Nilai", "money", path="nilai_tampil"), C("expected_delivery", "Perkiraan kirim", "date"),
+                 C("title", "Barang"), C("total_amount", "Nilai", "money", path="nilai_tampil"), C("expected_delivery", "Tanggal dibutuhkan", "date"),
+                 # G6-A — perkiraan dari jalur paling lambat; `special_order_perkiraan` yang menghitung.
+                 C("perkiraan_selesai", "Perkiraan selesai", "date", path="perkiraan.tanggal"),
+                 C("terlambat", "Terlambat", "bool", path="perkiraan.terlambat"),
+                 C("origin", "Asal (saringan)", default=False),
                  C("created_at", "Dibuat", "datetime"), C("entity_id", "ID badan usaha")],
+     "search_fields": ["number", "customer_name", "title", "custom_item.description", "items.description"],
      "joins": [CUSTOMER_JOIN, ENTITY_JOIN()]},
     {"id": "shipments", "label": "Pengiriman (Surat Jalan)", "group": "Gudang & Logistik", "collection": "shipments",
      "grain": "1 baris = 1 surat jalan per produk", "key": "id", "perm": ("order", "view"), "owner_scope": "shipments",
@@ -449,6 +454,7 @@ EXCLUDED: Dict[str, str] = {
     "number_sequences": "Penomoran dokumen (teknis)", "counters": "Penomoran dokumen (teknis)",
     "migrations": "Catatan migrasi (teknis)", "sys_scheduler_runs": "Log penjadwal (teknis)",
     "sys_wa_outbox": "Antrean pesan WhatsApp (teknis)", "turn_marks": "Penanda notifikasi (teknis)",
+    "doc_events": "Catatan kejadian dokumen; dibaca di linimasa dokumennya",
     "notifications": "Pesan pribadi pengguna", "audit_logs": "Jejak audit — layar Jejak Audit (admin)",
     "export_jobs": "Pekerjaan export itu sendiri", "export_templates": "Template export pribadi pengguna", "material_reservation_locks": "Kunci transaksi (teknis)",
     "data_hygiene_runs": "Log job kebersihan data (teknis)", "ai_fact_state": "Status sinkron Tanya KN (teknis)",

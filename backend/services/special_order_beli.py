@@ -22,16 +22,6 @@ ALASAN_MINIMAL = 5
 Barang = Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any]]   # (pesanan khusus, kebutuhan barangnya, baris PR, PR-nya)
 
 
-def pesanan_po(po: Dict[str, Any]) -> List[str]:
-    """Id semua pesanan khusus di balik satu PO."""
-    return [i for i in dict.fromkeys([*(po.get("special_order_ids") or []), po.get("special_order_id")]) if i]
-
-
-def milik(od_id: str) -> Dict[str, Any]:
-    """Syarat PO milik satu pesanan khusus."""
-    return {"$or": [{"special_order_id": od_id}, {"special_order_ids": od_id}]}
-
-
 async def _dibeli(od_id: str, product_id: str) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
     od = await db.special_orders.find_one({"id": od_id, "status": {"$in": list(BERJALAN)}}, {"_id": 0}) if od_id and product_id else None
     return [(od, n) for n in await ful.needs(od) if n["product_id"] == product_id and n["effective_route"] == "purchase"] if od else []
@@ -113,11 +103,14 @@ async def tautkan_po(barang: List[Barang], po: Dict[str, Any], supplier: Dict[st
     od0, n0 = barang[0][:2]
     unik = list({(b[0]["id"], b[1]["key"]): b[1] for b in barang}.values())
     kunci, item = [n["key"] for n in unik], [n["item_id"] for n in unik]
-    tautan = {"special_order_id": od0["id"], "special_order_number": od0.get("number", ""), "special_order_item_key": n0["key"],
-              "special_order_item_id": n0["item_id"], "exclusive_customer_id": od0.get("customer_id", ""),
-              "exclusive_customer_name": od0.get("customer_name", ""),
-              **({"special_order_item_keys": kunci, "special_order_item_ids": item} if len(kunci) > 1 else {}),
-              **({"special_order_ids": ids} if len(ids) > 1 else {})}
+    # Bentuknya sama dengan `ful.tautan_po_dari_pr` (PO dari PR pesanan khusus sudah membawanya sejak dibuat); di sini PR manual
+    # ikut. Pelanggan eksklusif hanya bila SEMUA barang PO itu miliknya.
+    pelanggan = {(b[0].get("customer_id", ""), b[0].get("customer_name", "")) for b in barang}
+    satu = {it.get("product_id") for it in po.get("items") or []} <= {b[1]["product_id"] for b in barang} and len(pelanggan) == 1
+    cid, cnama = next(iter(pelanggan)) if satu else ("", "")
+    tautan = {"special_order_id": od0["id"], "special_order_number": od0.get("number", ""), "special_order_ids": ids,
+              "special_order_item_key": n0["key"], "special_order_item_id": n0["item_id"], "exclusive_customer_id": cid, "exclusive_customer_name": cnama,
+              **({"special_order_item_keys": kunci, "special_order_item_ids": item} if len(kunci) > 1 else {})}
     po.update(tautan)
     await db.purchase_orders.update_one({"id": po["id"]}, {"$set": tautan})
     peringatan: List[str] = []
@@ -150,7 +143,7 @@ async def _harga_beli(od_id: str, n: Dict[str, Any]) -> Tuple[Optional[float], L
     (belum ada yang diterima: jumlah yang dipesan). Hitungan harganya sama dengan nilai persediaan saat diterima."""
     from services.po_pricing import po_line_net_unit_price
     baris: List[Tuple[Dict[str, Any], float, float, float]] = []
-    async for po in db.purchase_orders.find({**milik(od_id), "status": {"$nin": list(ful.PO_DEAD)}, "items.product_id": n["product_id"]}, {"_id": 0}):
+    async for po in db.purchase_orders.find({**ful.milik_pesanan(od_id), "status": {"$nin": list(ful.PO_DEAD)}, "items.product_id": n["product_id"]}, {"_id": 0}):
         it = next(i for i in po["items"] if i.get("product_id") == n["product_id"])
         qty = float(it.get("quantity") or 0)
         per = float(it.get("quantity_base") or 0) / qty if qty and it.get("quantity_base") else 1.0

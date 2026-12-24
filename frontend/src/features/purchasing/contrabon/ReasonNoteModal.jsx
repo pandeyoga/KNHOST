@@ -80,7 +80,7 @@ export default function ReasonNoteModal({ cb, kind, meta, onClose, onDone, onErr
       <div className="space-y-3">
         {copy.needReason && (
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Alasan berlabel (wajib)
             </label>
             <KNSelect data-testid={`cb-${kind}-reason`} value={reason} onValueChange={setReason}
@@ -88,12 +88,12 @@ export default function ReasonNoteModal({ cb, kind, meta, onClose, onDone, onErr
           </div>
         )}
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Catatan</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Catatan</label>
           <textarea data-testid={`cb-${kind}-note`} className="textarea w-full" rows={3}
             value={note} onChange={(e) => setNote(e.target.value)}
             placeholder="Ceritakan apa yang keliru supaya rekan lain paham tanpa bertanya." />
         </div>
-        <p className="text-[10.5px] text-[#9A9BA3]">{copy.hint}</p>
+        <p className="text-fs-12 text-kn-text-2">{copy.hint}</p>
       </div>
     </FormModal>
   );

@@ -215,6 +215,7 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     # PR membawa `pr_id`; PR itu yang menyimpan jejak SO asal (`source="so_repeat"`).
     from services.pr_sourcing_service import po_origin_from_pr
     from services import po_board_service as _board      # FASE P — papan PO per lini
+    from services import special_order_fulfillment as _ful
     _pr_doc = (await db.purchase_requisitions.find_one({"id": rfq["pr_id"]}, {"_id": 0})
                if rfq.get("pr_id") else None)
     _origin = await po_origin_from_pr(_pr_doc, source="pr")
@@ -251,6 +252,7 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
         # berdiri sendiri; kalau dari PR, rantai SO-nya ikut terbawa sehingga papan PO
         # bisa menyebut sales-nya tanpa mengetik.
         **_origin,
+        **await _ful.tautan_po_dari_pr([_pr_doc] if _pr_doc else []),   # G6-A — PR pesanan khusus yang ditenderkan
         # FASE P — papan PO per lini: progres tahap ADA sejak PO lahir (kosong).
         **_board.PO_BOARD_EMPTY,
         "timeline": [timeline_entry("created", f"PO dibuat dari {rfq['rfq_number']}",

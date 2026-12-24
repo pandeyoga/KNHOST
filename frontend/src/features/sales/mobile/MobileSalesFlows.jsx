@@ -11,8 +11,12 @@ import { WantedColors } from "../../../components/OrderBrief";   // G1-A
 import { useEffect, useState } from "react";
 import { ArrowLeft, Camera, Check, ClipboardPen, MessageCircle, Phone, Plus, RotateCcw, Send, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { diffMoney, formatCurrency, formatDate, formatQty, todayWib } from "../../../utils/formatters";
-import { barisPesanan, nilaiPesanan, odPhaseOf, PartialShipping, phaseLabelOf } from "../SpecialOrderShared";
+import { diffMoney, formatCurrency, formatDate, todayWib } from "../../../utils/formatters";
+import { docStatus, odPhaseOf, PartialShipping, STATUS_STYLE, StatusPill } from "../SpecialOrderShared";
+import SpecialOrderItemsPanel, { alamatFoto, fotoLain } from "../SpecialOrderItemsPanel";
+import { RingkasLacak, useLacak } from "../LacakPesanan";
+import { can } from "../../../config/roles";
+import Button from "../../../components/Button";
 import { useSubpageBack } from "./subpageBack";
 import { sisaPesanan } from "./tagihanPelanggan";
 import KNSelect from "../../../components/KNSelect";
@@ -128,17 +132,6 @@ export function CustomerFollowupSheet({ customer, orders = [], onClose, onSaved 
 
 /* ───────────────────────── Pesanan Khusus (OD) ───────────────────────── */
 
-export const OD_STATUS = {
-  draft: ["Draf", "#6B6B73", "#F2F3F5"], pending_approval: ["Menunggu persetujuan", "#8A5300", "#FFF4E5"], approved: ["Disetujui", "#1B7F4B", "#E6F6EC"],
-  confirmed: ["Terkonfirmasi", "#0058CC", "#EAF2FF"], in_production: ["Dalam produksi", "#6B219A", "#F3E8FA"], ready: ["Siap", "#1B7F4B", "#E6F6EC"],
-  partially_shipped: ["Dikirim sebagian", "var(--kn-warning-text)", "var(--kn-warning-soft)"], shipped: ["Dikirim", "#0058CC", "#EAF2FF"], done: ["Selesai", "#1B7F4B", "#E6F6EC"], cancelled: ["Dibatalkan", "#C0392B", "#FDEDE7"], rejected: ["Ditolak", "#C0392B", "#FDEDE7"],
-};
-// 23 Okt — `phase` (fase OD terstruktur) mengganti "Terkonfirmasi" selama desain/sample/harga berjalan.
-export const OdStatus = ({ status, phase, testId }) => {
-  const [l0, fg, bg] = OD_STATUS[phase === "partially_shipped" ? phase : status] || [status, "#6B6B73", "#F2F3F5"];
-  const l = phaseLabelOf(status, phase) || l0;
-  return <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ color: fg, background: bg }} data-testid={testId}>{l}</span>;
-};
 const DECISIONS = [["acc", "ACC", Check], ["revisi", "Minta revisi", RotateCcw], ["tolak", "Tolak", X]];
 
 function PhotoPicker({ files, setFiles, testId }) {
@@ -207,7 +200,7 @@ function OdCustomerDecision({ od, onChanged }) {
           {mode && (
             <div className="mt-2 space-y-2">
               <input className="field" placeholder="Nama kontak pelanggan" value={contact} onChange={(e) => setContact(e.target.value)} data-testid="m-od-decision-contact" />
-              <input type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} data-testid="m-od-decision-date" />
+              <KNDatePicker clearable={false} max={todayWib()} value={date} onChange={setDate} data-testid="m-od-decision-date" />
               <textarea className="field" rows={2} placeholder={mode === "revisi" ? "Apa yang perlu direvisi?" : "Catatan"} value={note} onChange={(e) => setNote(e.target.value)} data-testid="m-od-decision-note" />
               <PhotoPicker files={files} setFiles={setFiles} testId="m-od-decision-photo" />
               <button className="primary-button w-full py-2.5" disabled={busy || (mode !== "acc" && !note.trim())} onClick={submit} data-testid="m-od-decision-submit">{busy ? "Menyimpan…" : "Simpan keputusan"}</button>
@@ -227,12 +220,16 @@ function OdCustomerDecision({ od, onChanged }) {
   );
 }
 
-export function MobileSpecialOrderDetail({ id, onBack }) {
+const PERISTIWA = { confirmed: "Disetujui" };
+
+/** Rincian = layar lacak (G6-A): kapan selesai, sedang di siapa, lalu isi, foto, dan tahap tiap barang. `kendala` = foto yang belum terunggah saat dibuat. */
+export function MobileSpecialOrderDetail({ id, user, kendala = "", onBack }) {
   const headerBack = useSubpageBack(onBack);   // satu tombol kembali (kepala subhalaman)
   const [od, setOd] = useState(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(kendala);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const lacak = useLacak(od);
   const load = () => axios.get(`${API}/special-orders/${id}`).then((r) => setOd(r.data)).catch((e) => setErr(errText(e, "Gagal memuat pesanan khusus.")));
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async () => {
@@ -241,82 +238,51 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
     catch (e) { setErr(errText(e, "Gagal mengajukan.")); } finally { setBusy(false); }
   };
   if (!od) return <div className="p-3">{err ? <div className="notice-bar danger text-xs">{err}</div> : <p className="text-xs m-muted">Memuat…</p>}</div>;
-  const item = od.custom_item || {};
-  const nilai = Object.fromEntries((od.nilai ? barisPesanan(od, { batal: true }) : []).map((b) => [b.item_id, b]));   // G1-H — jumlah & nilai yang berlaku
+  // Pesanan lama tanpa daftar barang: satu barang dari isian lamanya.
+  const isi = (od.items || []).length ? od : { ...od, items: [{ ...(od.custom_item || {}), description: od.custom_item?.description || od.custom_item?.name }] };
   const pricing = od.chain?.pricing || {};
-  const phases = od.chain?.phases || [];
-  const phaseIdx = phases.findIndex(([k]) => k === (od.chain?.phase || od.status));
+  const total = od.nilai?.dari_so ? od.nilai.subtotal : pricing.total;   // G1-H — nilai yang berlaku, sama dengan pesanan penjualannya
+  const spek = [["fabric_type", "Jenis kain"], ["gramasi", "Gramasi"], ["lebar", "Lebar"], ["color_new_note", "Warna"], ["sku_hint", "Petunjuk SKU"], ["notes", "Catatan"]]
+    .filter(([k]) => od.spec?.[k]).map(([k, l]) => [l, od.spec[k]]).concat(Object.entries(od.custom_item?.specifications || {}));
+  const catatan = [od.notes, od.reference_notes].filter(Boolean).join(" · ");
   return (
     <div className="space-y-2 p-3" data-testid="m-od-detail">
       {!headerBack && <button className="m-subpage-back" onClick={onBack} data-testid="m-od-back"><ArrowLeft size={17} /> Pesanan khusus</button>}
       <div className="m-card p-4">
-        <div className="flex items-start justify-between gap-2"><p className="text-[15px] font-bold">{od.number}</p><OdStatus status={od.status} phase={odPhaseOf(od)} testId="m-od-status" /></div>
-        <p className="text-[12px] text-[#3C3C43]">{od.customer_name}</p>
-        {od.title && <p className="mt-1 text-[13px] font-semibold" data-testid="m-od-title">{od.title}</p>}
-        {(od.items || []).length > 0 ? (
-          <div className="mt-1.5 space-y-1.5" data-testid="m-od-items">
-            {od.items.map((it, i) => (
-              <div key={it.key || i} className="rounded-lg border border-[#EFF0F2] p-2 text-[11.5px]" data-testid={`m-od-item-${i}`}>
-                <p className="font-semibold"><span className={it.status === "cancelled" ? "line-through" : ""}>{i + 1}. {it.description || "-"}</span>{it.status === "cancelled" && <span className="ml-1 text-[color:var(--kn-danger-text)]">Batal</span>}</p>
-                {nilai[it.id] && <p className="tabular-nums" data-testid={`m-od-item-value-${i}`}>{formatCurrency(nilai[it.id].line_total)}{nilai[it.id].keterangan ? ` · ${nilai[it.id].keterangan}` : ""}</p>}
-                <p className="m-muted">{formatQty(it.status === "cancelled" ? it.quantity : nilai[it.id]?.quantity ?? it.quantity)} {it.unit}{it.target_price ? ` · target ${formatCurrency(it.target_price)}/${it.unit}` : ""}{(it.request_types || []).length ? ` · ${it.request_types.join(", ")}` : ""}</p>
-                {it.notes && <p className="m-muted">{it.notes}</p>}
-                <WantedColors colors={it.color_targets} testId={`m-od-item-colors-${i}`} className="mt-1" />
-              </div>
-            ))}
-            <p className="text-[11px] m-muted">Target kirim {fmtDate(od.expected_delivery)}</p>
-          </div>
-        ) : (<>
-          <p className="mt-1 text-[13px] font-semibold">{item.description || item.name}</p>
-          <p className="text-[11.5px] m-muted">{formatQty(item.quantity)} {item.unit} · target kirim {fmtDate(od.expected_delivery)}{item.target_price ? ` · target ${formatCurrency(item.target_price)}/${item.unit}` : ""}</p>
-        </>)}
-        {od.spec && Object.values(od.spec).some((v) => (Array.isArray(v) ? v.length : v)) && (
-          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl bg-[#F7F8FA] p-2.5 text-[11px]" data-testid="m-od-spec">
-            {[["fabric_type", "Jenis kain"], ["gramasi", "Gramasi"], ["lebar", "Lebar"], ["color_new_note", "Warna"], ["sku_hint", "Petunjuk SKU"], ["notes", "Catatan"]]
-              .filter(([k]) => od.spec[k]).map(([k, l]) => <p key={k}><span className="m-muted">{l}: </span>{String(od.spec[k])}</p>)}
-            <WantedColors colors={od.spec.color_targets} testId="m-od-spec-colors" className="col-span-2" />
+        <div className="flex items-start justify-between gap-2"><p className="text-fs-16 font-bold text-kn-text">{od.number}</p><StatusPill status={od.status} phase={odPhaseOf(od)} testId="m-od-status" /></div>
+        <p className="text-fs-13 text-kn-text">{od.customer_name}</p>
+        {lacak ? <RingkasLacak lacak={lacak} status={od.status} className="mt-3" />
+          : od.expected_delivery && <p className="mt-1 text-fs-12 text-kn-text-2">Dibutuhkan {fmtDate(od.expected_delivery)}</p>}
+        {catatan && <p className="mt-2 break-words text-fs-12 text-kn-text-2" data-testid="m-od-notes">{catatan}</p>}
+        {(spek.length > 0 || (od.spec?.color_targets || []).length > 0) && (
+          <div className="mt-2 text-fs-12 text-kn-text" data-testid="m-od-spec">
+            {spek.map(([l, v]) => <p key={l}><span className="text-kn-text-2">{l}: </span>{String(v)}</p>)}
+            <WantedColors colors={od.spec?.color_targets} testId="m-od-spec-colors" />
           </div>
         )}
-        {item.specifications && Object.keys(item.specifications).length > 0 && (
-          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl bg-[#F7F8FA] p-2.5 text-[11px]" data-testid="m-od-specs">
-            {Object.entries(item.specifications).map(([k, v]) => <p key={k}><span className="m-muted capitalize">{k}: </span>{String(v)}</p>)}
-          </div>
-        )}
-        {/* Cek UI UAT v3 (S13) — OD multi-item dulu tampil "Harga final Rp 0/meter": harga ada per item. */}
+        {/* Cek UI UAT v3 (S13) — harga pesanan banyak barang ada per barang. */}
         {pricing.locked && (pricing.mode === "items" && (pricing.items || []).length
-          ? <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final {pricing.items.map((i) => <span key={i.line_no}>{i.line_no}. <b>{formatCurrency(i.price_per_unit || i.final_unit_price)}</b>/{i.unit} · </span>)}total {formatCurrency(od.nilai?.dari_so ? od.nilai.subtotal : pricing.total)}</p>
-          : <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final <b>{formatCurrency(pricing.price_per_unit || pricing.final_unit_price)}</b>/{pricing.unit} · total {formatCurrency(od.nilai?.dari_so ? od.nilai.subtotal : pricing.total)}</p>)}
-        {od.chain?.so && <p className="mt-1 text-[11.5px] text-[#1B7F4B]">Sudah menjadi pesanan {od.chain.so.number}</p>}
-        <p className="mt-1 text-[12px]" data-testid="m-od-total">Nilai pesanan <b className="tabular-nums">{formatCurrency(nilaiPesanan(od))}</b>{od.nilai?.keterangan && <span className="block text-[11px] m-muted">{od.nilai.keterangan}</span>}</p>
-        <PartialShipping order={od} className="text-[11.5px]" />
-        {od.status === "draft" && <button className="primary-button mt-3 flex w-full items-center justify-center gap-1.5 py-2.5" disabled={busy} onClick={submit} data-testid="m-od-submit"><Send size={14} /> Ajukan untuk persetujuan</button>}
+          ? <p className="mt-2 text-fs-13" data-testid="m-od-final-price">Harga final {pricing.items.map((i) => <span key={i.line_no}>{i.line_no}. <b>{formatCurrency(i.price_per_unit || i.final_unit_price)}</b>/{i.unit} · </span>)}total {formatCurrency(total)}</p>
+          : <p className="mt-2 text-fs-13" data-testid="m-od-final-price">Harga final <b>{formatCurrency(pricing.price_per_unit || pricing.final_unit_price)}</b>/{pricing.unit} · total {formatCurrency(total)}</p>)}
+        {od.chain?.so && <p className="mt-1 text-fs-13 text-kn-success-text">Sudah menjadi pesanan {od.chain.so.number}</p>}
+        <PartialShipping order={od} className="text-fs-12" />
+        {od.status === "draft" && <Button jenis="utama" icon={Send} sibuk={busy} className="mt-3 w-full" onClick={submit} testId="m-od-submit">Ajukan persetujuan</Button>}
       </div>
       {msg && <div className="notice-bar success text-xs" data-testid="m-od-msg">{msg}</div>}
       {err && <div className="notice-bar danger text-xs" data-testid="m-od-error">{err}</div>}
-      {phases.length > 0 && (
-        <div className="m-card p-3" data-testid="m-od-phases">
-          <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Tahapan</p>
-          {/* 23 Okt — geser (hanya horizontal) ke tahap aktif; dulu tahap berjalan terpotong di luar layar. */}
-          <div className="no-scrollbar flex gap-1.5 overflow-x-auto" data-testid="m-od-phase-strip"
-            ref={(el) => { const a = el?.children[phaseIdx]; if (a) el.scrollLeft += a.getBoundingClientRect().left - el.getBoundingClientRect().left - el.clientWidth / 2 + a.clientWidth / 2; }}>
-            {phases.map(([k, l], i) => (
-              <span key={k} className={`shrink-0 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${i < phaseIdx ? "bg-[#E6F6EC] text-[#1B7F4B]" : i === phaseIdx ? "bg-[#0058CC] text-white" : "bg-[#F2F3F5] text-[#8E8E93]"}`}>{l}</span>
-            ))}
-          </div>
-        </div>
-      )}
+      <SpecialOrderItemsPanel hp order={isi} lacak={lacak} canEdit={can(user?.permissions, "order", "create")} canCancelItem={false}
+        onCreated={(o) => { setMsg(`Pesanan ubah motif ${o.number} dibuat sebagai draf.`); load(); }} />
       <OdReferences od={od} onChanged={load} />
-      <OdCustomerDecision od={od} onChanged={(m) => { setMsg(m); load(); }} />
+      {/* Sama dengan komputer: keputusan pelanggan tampil saat gilirannya; tahap di atas sudah menyebut menunggu siapa. */}
+      {(!lacak || od.chain?.review?.ready || od.customer_decision || (od.customer_decisions || []).length > 0) && <OdCustomerDecision od={od} onChanged={(m) => { setMsg(m); load(); }} />}
       {(od.status_history || []).length > 0 && (
         <div className="m-card p-3" data-testid="m-od-history">
-          <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Riwayat</p>
-          {/* 23 Okt — sama dengan desktop: entri PERISTIWA (status tak berubah) berjudul peristiwanya, bukan
-              "Terkonfirmasi" berulang; persetujuan (menunggu → confirmed) berjudul "Disetujui". */}
+          <p className="mb-1 text-fs-13 font-semibold text-kn-text">Riwayat</p>
+          {/* 23 Okt — sama dengan komputer: entri PERISTIWA (status tak berubah) berjudul peristiwanya; menunggu → confirmed = "Disetujui". */}
           {od.status_history.map((h, i, all) => {
-            const prev = i > 0 ? all[i - 1].status : null;
-            const event = prev === h.status && !!h.note;
-            const title = event ? h.note : (h.status === "confirmed" && prev === "pending_approval" ? "Disetujui" : (OD_STATUS[h.status] || [h.status])[0]);
-            return <p key={i} className="text-[11px]"><b>{title}</b> · {fmtDate(h.timestamp)} · {h.user_name || h.user}{!event && h.note ? ` — ${h.note}` : ""}</p>;
+            const event = i > 0 && all[i - 1].status === h.status && !!h.note;
+            const title = event ? h.note : PERISTIWA[h.status] || STATUS_STYLE[h.status]?.label || docStatus(h.status);
+            return <p key={i} className="text-fs-12 text-kn-text-2"><b className="text-kn-text">{title}</b> · {fmtDate(h.timestamp)} · {h.user_name || h.user}{!event && h.note && h.note !== title ? ` · ${h.note}` : ""}</p>;
           }).reverse()}
         </div>
       )}
@@ -324,34 +290,33 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
   );
 }
 
+/** Foto yang tidak menempel ke satu barang; foto per barang tampil di barangnya. */
 function OdReferences({ od, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const refs = od.references || [];
+  const foto = fotoLain(od);
   const upload = async (files) => {
     setBusy(true); setErr("");
     try {
       for (const f of Array.from(files || [])) {
-        const fd = new FormData(); fd.append("file", f, f.name || `referensi-${Date.now()}.jpg`);
+        const fd = new FormData(); fd.append("file", f, f.name || `foto-${Date.now()}.jpg`);
         await axios.post(`${API}/special-orders/${od.id}/references`, fd, { headers: { "Content-Type": "multipart/form-data" } });
       }
       onChanged?.();
-    } catch (e) { setErr(errText(e, "Gagal mengunggah gambar.")); } finally { setBusy(false); }
+    } catch (e) { setErr(errText(e, "Gagal mengunggah foto.")); } finally { setBusy(false); }
   };
   return (
     <div className="m-card p-3" data-testid="m-od-references">
-      <div className="mb-2 flex items-center justify-between">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Gambar referensi ({refs.length})</p>
-        <label className={`inline-flex items-center gap-1 rounded-lg border border-[#0058CC] px-2.5 py-1 text-[11px] font-semibold text-[#0058CC] ${busy ? "opacity-50" : ""}`} data-testid="m-od-ref-camera">
-          <Camera size={12} /> {busy ? "Mengunggah…" : "Tambah foto"}
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-fs-13 font-semibold text-kn-text">Foto lain</p>
+        <label className={`secondary-button btn-sm cursor-pointer ${busy ? "opacity-50" : ""}`} data-testid="m-od-ref-camera">
+          <Camera size={14} aria-hidden="true" /> {busy ? "Mengunggah…" : "Tambah foto"}
           <input type="file" accept="image/*" capture="environment" className="hidden" disabled={busy} data-testid="m-od-ref-input" onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
         </label>
       </div>
       {/* UAT 24 Okt (P17) — referensi OD bisa diketuk untuk dilihat besar (dulu thumbnail mati). */}
-      {refs.length === 0 ? <p className="text-[11px] m-muted">Belum ada foto swatch / pattern dari pelanggan.</p>
-        : <AttachmentGallery size={68} testId="m-od-ref"
-          items={refs.map((r) => ({ url: `${API}/special-orders/${od.id}/references/${r.id}`, filename: r.filename, content_type: r.content_type }))} />}
-      {err && <p className="mt-1 text-[11px] text-[#C62828]" data-testid="m-od-ref-error">{err}</p>}
+      {foto.length > 0 && <div className="mt-2"><AttachmentGallery size={68} testId="m-od-ref" items={foto.map((r) => alamatFoto(od, r))} /></div>}
+      {err && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid="m-od-ref-error">{err}</p>}
     </div>
   );
 }

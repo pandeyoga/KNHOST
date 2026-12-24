@@ -7,7 +7,7 @@
  * kaki kartu satu untuk semua aksi kartu (`RekeningKasParts.RekeningKartuAksi`, bersama Isi ulang — tinjauan akhir Minor 1:
  * dulu dua kaki bertumpuk ber-testid kembar). Tanpa aksi → tidak merender apa pun.
  */
-import { Calculator } from "lucide-react";
+import Button from "../../../components/Button";
 import { can } from "../../../config/roles";
 import { useAppNav } from "../../../context/AppNavContext";
 
@@ -21,10 +21,7 @@ export default function OpnameKartuAksi({ a, perms, currentUser }) {
   const { go, canOpen } = useAppNav();
   if (!tampilOpname(a, perms ?? currentUser?.permissions, canOpen)) return null;
   return (
-    <button type="button" className="secondary-button btn-sm" data-testid={`bank-opname-${a.id}`}
-      title="Hitung uang fisik rekening ini dan cocokkan dengan saldo bukunya"
-      onClick={() => go("cash-counts", { preset: { hitung: a.id, account_id: a.id } })}>
-      <Calculator size={13} aria-hidden="true" /> Opname
-    </button>
+    <Button kecil testId={`bank-opname-${a.id}`} title="Hitung uang fisik rekening ini dan cocokkan dengan saldo bukunya"
+      onClick={() => go("cash-counts", { preset: { hitung: a.id, account_id: a.id } })}>Opname</Button>
   );
 }

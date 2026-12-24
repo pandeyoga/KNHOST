@@ -73,6 +73,12 @@ export async function searchDocs(q, entityId = "", limit = 20) {
   return Array.isArray(r.data) ? r.data : [];
 }
 
+/** G2-B — linimasa satu dokumen: `{status_label, pemegang, kejadian: [{at, label_dari, label_ke, actor_name, note}]}`. */
+export async function fetchKejadian(docType, docId) {
+  const r = await axios.get(`${API}/documents/kejadian/${docType}/${docId}`);
+  return r.data || {};
+}
+
 export async function fetchRefTypes() {
   const r = await axios.get(`${API}/documents/ref-types`);
   return r.data || { types: [], rel_labels: {} };

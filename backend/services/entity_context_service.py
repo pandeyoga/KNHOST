@@ -103,6 +103,8 @@ async def build_entity_context(user: Dict[str, Any],
     - active_entity_id : entitas aktif (header X-Entity-Id jika valid, else home).
     - entities : ringkasan entitas yang diizinkan (untuk switcher).
     - can_switch_entity : true bila >1 entitas diizinkan.
+    - lingkup_gudang : G3-A — akun ini bekerja per gudang: tidak memilih PT, dan `entities` memuat semua PT aktif (untuk
+      nama pemilik barang). `allowed_entity_ids` tetap penugasannya (dokumen di luar gudang tetap menurut penugasan).
     """
     role = user.get("role", "")
     all_ids = await all_active_entity_ids()
@@ -124,14 +126,17 @@ async def build_entity_context(user: Dict[str, Any],
     else:
         active = home if home in allowed else (allowed[0] if allowed else home)
     from services.entity_lifecycle_service import archived_readable_ids
+    from services.lingkup_gudang import bekerja_per_gudang
     archived = await archived_readable_ids(user)
+    gudang = bekerja_per_gudang(user)
     return {
         "home_entity_id": home,
         "allowed_entity_ids": allowed,
         "active_entity_id": active,
-        "can_switch_entity": len(allowed) > 1,
+        "can_switch_entity": len(allowed) > 1 and not gudang,
+        "lingkup_gudang": gudang,
         "is_cross_entity": user.get("role") in CROSS_ENTITY_ROLES,
-        "entities": await entity_summaries(allowed, home_entity_id=home),
+        "entities": await entity_summaries(list(all_ids) if gudang else allowed, home_entity_id=home),
         "archived_entities": await entity_summaries(archived) if archived else [],
     }
 

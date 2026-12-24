@@ -588,7 +588,8 @@ async def mark_delivered(order_id: str, request: Request) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
+    from entity_scope import pastikan_akses   # S#074 IDOR; G3-A — petugas gudang: PT mana pun yang barangnya dari gudangnya
+    await pastikan_akses(order, "sales_orders", await entity_ctx(request))
     if order["status"] != "shipped":
         raise HTTPException(status_code=409,
                             detail=f"Hanya order 'shipped' yang bisa ditandai diterima (saat ini '{order['status']}').")
@@ -673,8 +674,8 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll baru direservasi/roll lama dilepas;
     # dua "Ganti Roll" bersamaan pada baris yang sama tidak saling menimpa. Kunci dicabut finish_set.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order_id, "so_line_reallocate",
-                      precondition={"status": order["status"]}, actor=actor["name"])
+    await _saga.claim_terbaca("sales_orders", order, "so_line_reallocate",   # G1-D — hitungan dari isi lama ditolak
+                              precondition={"status": order["status"]}, actor=actor["name"])
     # Urutan aman: reserve roll BARU dulu (atomik, rollback internal saat gagal),
     # baru lepas roll lama — gagal di tengah tidak meninggalkan baris tanpa reservasi.
     try:
@@ -809,8 +810,8 @@ async def release_line_rolls(order_id: str, product_id: str, payload: SoReleaseR
     reason = payload.reason.strip()
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll dilepas + mutasi ditulis; tulisan akhir finish_set.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order_id, "so_rolls_release_partial",
-                      precondition={"status": order["status"]}, actor=actor["name"])
+    await _saga.claim_terbaca("sales_orders", order, "so_rolls_release_partial",
+                              precondition={"status": order["status"]}, actor=actor["name"])
     segments = set()
     released_qty = 0.0
     from services import roll_state as _rs   # FIX-10 (SSOT-1)
@@ -888,8 +889,8 @@ async def release_reservation(order_id: str, request: Request) -> Dict[str, Any]
         raise HTTPException(status_code=409, detail="Order tidak dalam status yang di-reserve")
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll dilepas; tulisan akhir mencabut kunci.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order_id, "release_reservation",
-                      precondition={"status": order["status"]}, actor=actor["name"])
+    order = await _saga.claim("sales_orders", order_id, "release_reservation",
+                              precondition={"status": order["status"]}, actor=actor["name"])
     # Release reservations di level ROLL (KN_15)
     await release_order_rolls(order_id)
     # Update order to draft status

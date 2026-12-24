@@ -9,7 +9,7 @@ import {
   Boxes, ArrowRight, PackageCheck, Send, XCircle,
   Factory, Clock, Receipt, Wallet, Layers, TriangleAlert, Wrench,
 } from "lucide-react";
-import { formatCurrency, formatDateTime, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import { MATERIAL_FLOW_BADGE } from "../../constants/makloonVocab";
 import ConfirmModal from "../../components/ConfirmModal";
@@ -365,7 +365,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
                     <MiniStat label={s.status === "received" ? "Output Aktual" : "Est. Output"} node={<QtyDual rolls={s.status === "received" ? s.qty_rolls_out : null} measure={s.status === "received" ? s.actual_output_qty : s.expected_output_qty} unit={s.output_unit || ""} compact />} />
                     <MiniStat label={s.status === "received" ? "Sisa Aktual" : "Est. Sisa"} value={formatQty(s.status === "received" ? s.actual_byproduct_qty : s.expected_byproduct_qty)} />
                   </div>
-                  {s.status === "issued" && <p className="mt-1.5 text-[10.5px] text-[#0058CC]">Di makloon: <b>{formatQty(s.subcon_qty)} {s.input_unit}</b> · nilai bahan {formatCurrency(Number(s.material_value || 0) - (s.material_returns || []).reduce((t, r) => t + Number(r.value || 0), 0) - (s.material_losses || []).filter((x) => x.status === "posted").reduce((t, x) => t + Number(x.value || 0), 0))}</p>}
+                  {s.status === "issued" && <p className="mt-1.5 text-[10.5px] text-[#0058CC]">Di makloon: <b>{formatQty(s.subcon_qty)} {s.input_unit}</b> · nilai bahan {formatCurrency(isMasked(s.material_value) ? s.material_value : Number(s.material_value || 0) - (s.material_returns || []).reduce((t, r) => t + Number(r.value || 0), 0) - (s.material_losses || []).filter((x) => x.status === "posted").reduce((t, x) => t + Number(x.value || 0), 0))}</p>}
                   {s.status === "received" && (
                     <div className="mt-1.5 text-[10.5px] text-[#6B6B73]">
                       HPP output: <b className="text-[#0058CC]">{formatCurrency(s.output_value)}</b>

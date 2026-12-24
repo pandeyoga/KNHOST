@@ -17,6 +17,15 @@ ditahan menunggu persetujuan toko dilepas di sana; tulisan langsung ke `sales_or
 pesanan yang sudah tidak membutuhkannya. Yang diikuti: variabel yang diisi kunci "backorders" dan fungsi berkas yang sama
 yang mengembalikannya. Pesanan baru (`insert_one`) belum punya tahanan, jadi tidak diperiksa.
 
+Dan: hasil `atomic_claim.claim("sales_orders", …)` tidak boleh dibuang. Fungsi yang membaca pesanan, menguncinya, lalu
+menulis hasil hitungan dari bacaan lama menghapus perubahan orang lain yang selesai di antaranya. Yang sah: memakai dokumen
+hasil kunci (`order = await claim(…)`), atau `claim_terbaca(…)` yang menolak bila isinya sudah berbeda. Yang memang tidak
+menulis isi dari bacaan lama dicatat di `KUNCI_SAJA` beserta alasannya.
+
+Dan: roll yang ditunjuk orang selalu melewati pemeriksaan kota tempat ambil. `cadangkan_roll` (satu-satunya pintu roll
+pilihan) wajib memanggil `periksa_roll`, dan `periksa_roll` wajib memanggil `periksa_kota`, keduanya tanpa syarat (bukan di
+dalam `if`) — dulu persetujuan campur lot melewati seluruh pemeriksaan.
+
     python scripts/guardrails/verify_alokasi_pesanan.py
     python scripts/guardrails/verify_alokasi_pesanan.py --self-test   # bukti-merah dua arah
 """
@@ -28,7 +37,7 @@ from pathlib import Path
 from typing import List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import BACKEND, Guard, ROOT, G, R, X  # noqa: E402
+from _common import BACKEND, Guard, ROOT, G, R, X, buka_pintu_status  # noqa: E402
 
 MESIN = {"allocate_and_reserve_rolls", "preview_line_allocation", "reserve_specific_rolls"}
 #: `reserve_specific_rolls` boleh dari barang keluar manual; dua fungsi otomatis tidak boleh dari siapa pun.
@@ -100,7 +109,7 @@ def _ternoda(fungsi: ast.AST, asal: set) -> set:
 
 
 def periksa_kekurangan(sumber: str, nama: str) -> List[str]:
-    pohon = ast.parse(sumber)
+    pohon = ast.parse(buka_pintu_status(sumber))
     fungsi = [n for n in ast.walk(pohon) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     asal: set = set()
     while True:   # fungsi berkas ini yang mengembalikan isian kekurangan ikut dianggap membawa
@@ -119,6 +128,49 @@ def periksa_kekurangan(sumber: str, nama: str) -> List[str]:
                 out.add(f"{nama}:{n.lineno} menulis `backorders` pesanan langsung — lewat `alokasi_pesanan.simpan_pesanan` "
                         "(roll tahanan lot ikut dilepas).")
     return sorted(out)
+
+
+#: (berkas, fungsi) → alasan hasil kunci boleh dibuang: tidak ada isi pesanan yang ditulis dari bacaan sebelum kunci.
+KUNCI_SAJA = {
+    ("services/so_cancel_service.py", "_claim_new"): "hanya memasang `cancel_request`; belum adanya permintaan = prasyarat kunci",
+    ("routers/wms.py", "create_outbound_from_order"): "tugas gudang dibuat dari pesanan yang dibaca ulang sesudah kunci",
+}
+
+
+def _kunci_dibuang(fungsi: ast.AST) -> List[int]:
+    return [n.lineno for n in ast.walk(fungsi) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Await)
+            and isinstance(c := n.value.value, ast.Call) and isinstance(c.func, ast.Attribute)
+            and c.func.attr in ("claim", "claim_tunggu") and c.args and isinstance(c.args[0], ast.Constant)
+            and c.args[0].value == "sales_orders"]
+
+
+def periksa_kunci(sumber: str, nama: str) -> List[str]:
+    return [f"{nama}:{baris} hasil kunci pesanan dibuang — pakai dokumennya, atau `claim_terbaca` (menolak isi yang sudah "
+            "diubah orang lain)."
+            for f in ast.walk(ast.parse(sumber)) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and (nama, f.name) not in KUNCI_SAJA for baris in _kunci_dibuang(f)]
+
+
+def kunci_saja_basi() -> List[str]:
+    out = []
+    for (nama, fungsi), _ in KUNCI_SAJA.items():
+        f = next((n for n in ast.walk(ast.parse((BACKEND / nama).read_text(encoding="utf-8")))
+                  if isinstance(n, ast.AsyncFunctionDef) and n.name == fungsi), None)
+        if f is None or not _kunci_dibuang(f):
+            out.append(f"KUNCI_SAJA {nama} {fungsi}: tidak lagi membuang hasil kunci — hapus entrinya.")
+    return out
+
+
+def periksa_kota_roll(sumber: str) -> List[str]:
+    fungsi = {n.name: n for n in ast.parse(sumber).body if isinstance(n, ast.AsyncFunctionDef)}
+    out = []
+    for nama, wajib in (("cadangkan_roll", "periksa_roll"), ("periksa_roll", "periksa_kota")):
+        langsung = {n.value.value.func.id for n in (fungsi[nama].body if nama in fungsi else [])
+                    if isinstance(n, ast.Expr) and isinstance(n.value, ast.Await) and isinstance(n.value.value, ast.Call)
+                    and isinstance(n.value.value.func, ast.Name)}
+        if wajib not in langsung:
+            out.append(f"{PINTU}: `{nama}` tidak selalu memanggil `{wajib}` — roll kota lain bisa masuk ke pesanan ambil sendiri.")
+    return out
 
 
 def isian_berbawaan(sumber: str) -> List[str]:
@@ -140,7 +192,9 @@ def periksa() -> List[str]:
         sumber = p.read_text(encoding="utf-8")
         out += periksa_sumber(sumber, rel, BOLEH.get(rel, set()))
         out += periksa_kekurangan(sumber, rel) if "backorders" in sumber and rel != PINTU else []
-    return out + isian_berbawaan((BACKEND / PINTU).read_text(encoding="utf-8"))
+        out += periksa_kunci(sumber, rel) if ".claim" in sumber else []
+    pintu = (BACKEND / PINTU).read_text(encoding="utf-8")
+    return out + kunci_saja_basi() + periksa_kota_roll(pintu) + isian_berbawaan(pintu)
 
 
 def self_test() -> int:
@@ -160,6 +214,7 @@ def self_test() -> int:
         ("kekurangan ditulis langsung", "async def f(o, b):\n" + tulis % "{'backorders': b}", 1),
         ("kekurangan lewat variabel", "async def f(o, b):\n    p = {}\n    p['backorders'] = b\n    q = {**p}\n" + tulis % "q", 1),
         ("kekurangan lewat fungsi lain", "def g():\n    return {'backorders': []}\nasync def f(o):\n    p = {}\n    p.update(g())\n" + tulis % "p", 1),
+        ("kekurangan lewat pintu status", "async def f(o, b):\n    await pintu_status.tulis('sales_orders', {'id': o}, {'$set': {'backorders': b}})\n", 1),
         ("kekurangan lewat pembungkus kunci", "async def f(o, b):\n    p = {'backorders': b}\n    await db.sales_orders.find_one_and_update({'id': o}, {**saga.finish_set(p)})\n", 1),
         ("hasil fungsi lain yang menerima isian", "async def f(o, b):\n    p = {'backorders': b}\n    n = await nota(o, p)\n" + tulis % "{'nota': n['id']}", 0),
         ("kekurangan lewat pintu", "async def f(o, b):\n    await ap.simpan_pesanan({'id': o}, {'$set': {'backorders': b}})\n", 0),
@@ -167,6 +222,18 @@ def self_test() -> int:
         ("kekurangan hanya dibaca", "async def f(o):\n    return await db.sales_orders.find_one({'id': o}, {'backorders': 1})\n", 0),
     ]
     gagal += [n for n, src, harap in kekurangan if bool(periksa_kekurangan(src, "x.py")) != bool(harap)]
+    kunci = [
+        ("hasil kunci dibuang", "async def f(o):\n    await saga.claim('sales_orders', o, 'x')\n", 1),
+        ("hasil kunci dipakai", "async def f(o):\n    d = await saga.claim('sales_orders', o, 'x')\n", 0),
+        ("kunci membandingkan isi", "async def f(d):\n    await saga.claim_terbaca('sales_orders', d, 'x')\n", 0),
+        ("kunci dokumen lain", "async def f(o):\n    await saga.claim('wms_tasks', o, 'x')\n", 0),
+    ]
+    gagal += [n for n, src, harap in kunci if bool(periksa_kunci(src, "x.py")) != bool(harap)]
+    kota = "async def periksa_roll(c):\n    await periksa_kota(c)\nasync def cadangkan_roll(c, campur):\n    await periksa_roll(c)\n"
+    if periksa_kota_roll(kota):
+        gagal.append("pemeriksaan kota yang lengkap ikut dituduh")
+    if not periksa_kota_roll(kota.replace("    await periksa_roll(c)", "    if not campur:\n        await periksa_roll(c)")):
+        gagal.append("pemeriksaan kota bersyarat tidak tertangkap")
     if not isian_berbawaan("class KonteksPesanan:\n    order_id: str\n    customer_id: str = ''\n"):
         gagal.append("isian berbawaan tidak tertangkap")
     if isian_berbawaan("class KonteksPesanan:\n    order_id: str\n    customer_id: str\n"):
@@ -175,7 +242,7 @@ def self_test() -> int:
         gagal.append("kelas hilang tidak tertangkap")
     for n in gagal:
         print(f"  {R}✗{X} {n}")
-    print(f"{R}[SELF-TEST GAGAL]{X}" if gagal else f"{G}[SELF-TEST OK]{X} {len(kasus) + len(kekurangan) + 3} kasus.")
+    print(f"{R}[SELF-TEST GAGAL]{X}" if gagal else f"{G}[SELF-TEST OK]{X} {len(kasus) + len(kekurangan) + len(kunci) + 5} kasus.")
     return 1 if gagal else 0
 
 

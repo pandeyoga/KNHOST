@@ -7,7 +7,7 @@ from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from dependencies import has_permission, require_any_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah
-from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc
+from entity_scope import assert_entity_access, entity_ctx, guard_doc, pastikan_akses, resolve_list_scope
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import PurchaseOrderCreate, PurchaseOrderAmend
 from services.config_service import build_approval_chain, current_pending_level, get_effective_settings, compute_order_pricing
@@ -110,13 +110,14 @@ async def recompute_po_status(po_id: str) -> None:
                 "received", "Barang diterima sebagian", "Sistem",
                 f"Diterima {total_received:g}")}
         await db.purchase_orders.update_one({"id": po_id}, update_ops)
-        from services import special_order_beli as _odb
-        for od_id in _odb.pesanan_po(po) if total_received > 0 else []:   # G1-H — biaya, laba, dan dasar margin = harga belinya
+        from services.special_order_beli import samakan_biaya
+        from services.special_order_fulfillment import pesanan_khusus_po
+        for od_id in pesanan_khusus_po(po) if total_received > 0 else []:   # G1-H — biaya, laba, dan dasar margin = harga belinya
             try:
-                await _odb.samakan_biaya(od_id, {"name": "Sistem (barang diterima)", "email": ""})
+                await samakan_biaya(od_id, {"name": "Sistem (barang diterima)", "email": ""})
             except Exception as exc:  # noqa: BLE001 — penerimaan barang tidak boleh gagal karena hitungan biaya pesanan
                 logger.warning("[recompute_po_status] biaya pesanan khusus %s belum disamakan: %s", od_id, exc)
-        for od_id in _odb.pesanan_po(po) if new_status == "completed" else []:
+        for od_id in (pesanan_khusus_po(po) if new_status == "completed" else []):   # G6-A — PO gabungan: tiap pesanannya
             # Fase 3/4 OD — barang pesanan khusus diterima gudang → OD Siap → SO OD dipenuhi & Surat Jalan (tugas outbound) lahir otomatis.
             try:
                 from services import special_order_phase2 as _p2r
@@ -128,6 +129,8 @@ async def recompute_po_status(po_id: str) -> None:
                 await _p2.on_goods_received(od_id)
             except Exception as exc:  # noqa: BLE001
                 await db.special_orders.update_one({"id": od_id}, {"$set": {"shipping_error": str(exc)}})
+        from services.special_order_perkiraan import segarkan_dokumen
+        await segarkan_dokumen(po)   # G6-A
 
 
 async def recompute_po_payment_status(po_id: str) -> None:
@@ -852,6 +855,8 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
     assert_entity_access(_po, "purchase_orders", await entity_ctx(request))   # KN-E46
     result = await amend_po_service(po_id, payload, actor)
     updated = result["po"]
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(updated)   # G6-A — tanggal kirim PO berubah → perkiraan pesanan khususnya ikut
     from services import po_variance_task_service as _pvt
     await _pvt.close_amendment_tasks(po_id, actor["name"])  # W2-REQ-06
     if result["needs_approval"]:
@@ -1091,7 +1096,7 @@ async def get_order_reference(po_id: str, file_id: str, request: Request):
     doc = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
-    assert_entity_access(doc, "purchase_orders", ctx)
+    await pastikan_akses(doc, "purchase_orders", ctx)
     from services.special_order_brief import jawab_foto
     return await jawab_foto(doc, file_id)
 
@@ -1104,7 +1109,7 @@ async def get_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     po = safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
     if not po:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
-    assert_entity_access(po, "purchase_orders", ctx)
+    await pastikan_akses(po, "purchase_orders", ctx)
     from services.supplier_item_service import attach_line_aliases   # dualisme nama/warna KN ↔ supplier
     await attach_line_aliases(po.get("items") or [], po.get("supplier_id", ""))
     await _attach_peringatan(po, actor)   # KODE R-9

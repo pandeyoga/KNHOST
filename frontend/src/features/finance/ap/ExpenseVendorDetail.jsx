@@ -15,7 +15,7 @@ import { bankSummary } from "../../purchasing/SupplierBankFields";
 function Fakta({ label, children, testId }) {
   return (
     <div className="min-w-0">
-      <dt className="text-fs-11 font-semibold uppercase text-kn-text-2">{label}</dt>
+      <dt className="text-fs-12 font-semibold text-kn-text-2">{label}</dt>
       <dd className="truncate text-fs-13" data-testid={testId}>{children || "—"}</dd>
     </div>
   );
