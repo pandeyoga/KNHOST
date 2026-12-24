@@ -36,7 +36,7 @@ COMMITTED_FLOW = ("approved", "confirmed", "partially_picked", "picked", "partia
 
 async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: str,
                       cap: Optional[float] = None, actor_name: str = "system",
-                      reason: str = "Auto-fulfill backorder saat barang masuk (GR)",
+                      reason: str = "Pending terisi saat barang masuk",
                       roll_ids: Optional[List[str]] = None, saring_lot: bool = False) -> Dict[str, Any]:
     """G3 D4-BACKORDER-01 — demand SO DIKLAIM (kunci saga) lalu dibaca ULANG sebelum reservasi, sehingga
     dua pemenuhan bersamaan tidak sama-sama mereservasi kekurangan yang sama (80+80 > 100)."""
@@ -65,7 +65,7 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
 
 async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entity_id: str,
                              cap: Optional[float] = None, actor_name: str = "system",
-                             reason: str = "Auto-fulfill backorder saat barang masuk (GR)",
+                             reason: str = "Pending terisi saat barang masuk",
                              roll_ids: Optional[List[str]] = None, saring_lot: bool = False) -> Dict[str, Any]:
     """Isi backorder (produk) satu pesanan dari stok entitas. `cap` = batas qty (None = sebanyak mungkin).
     `roll_ids` (Trial 22 Okt E5) = roll pilihan Admin Sales, dipakai berurutan (roll terakhir dipotong bila perlu).
@@ -207,7 +207,7 @@ async def auto_fulfill_backorders(product_id: str, owner_entity_id: str) -> Dict
 
 
 async def isi_yang_tertunda() -> int:
-    """G1-D — pesanan yang tadinya terkunci saat barangnya tiba: isi lagi. Dipanggil job "Barang Pendingan Siap".
+    """G1-D — pesanan yang tadinya terkunci saat barangnya tiba: isi lagi. Dipanggil job "Barang Pending Siap".
     Tandanya dicabut lebih dulu; bila masih terkunci, `auto_fulfill_backorders` memasangnya lagi. → pasangan barang × PT."""
     antre = set()
     while o := await db.sales_orders.find_one_and_update(

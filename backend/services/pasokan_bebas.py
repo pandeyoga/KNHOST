@@ -109,7 +109,8 @@ async def _pindahan_dipesan(rows: List[Dict[str, Any]]) -> Dict[Tuple[str, str, 
 
 
 async def baris(product_ids: Iterable[str], *, include_tentative: bool = False) -> List[Dict[str, Any]]:
-    """Semua pasokan (`stock_figures.incoming_rows`) + `qty_terikat`, `qty_bebas`, dan `bound_so` (tidak ada sisa bebas).
+    """Semua pasokan (`stock_figures.incoming_rows`) + `qty_terikat`, `qty_bebas`, `bound_so` (tidak ada sisa bebas), dan
+    `untuk` = pesanan mana yang menunggu bagiannya ([{so_id, qty}]; dipakai layar Keep & Pending, G5-C).
     Selalu dihitung dari SEMUA sumber supaya hasilnya sama di layar mana pun; pemanggil menyaring sesudahnya."""
     from services.stock_figures import incoming_rows
     ids = [p for p in dict.fromkeys(product_ids or []) if p]
@@ -121,8 +122,17 @@ async def baris(product_ids: Iterable[str], *, include_tentative: bool = False) 
     kurang = await _kekurangan(ids)
     po, mko, pindah = await _tautan_po(rows), await _tautan_makloon(rows), await _pindahan_dipesan(rows)
     khusus = await _khusus_berjalan([x for t in po.values() for j, x, _ in t if j == "khusus"] + list(mko.values()))
+
+    def untuk(r: Dict[str, Any], so: str, n: float) -> None:
+        if n > EPS:
+            ada = next((u for u in r["untuk"] if u["so_id"] == so), None)
+            if ada:
+                ada["qty"] = round(ada["qty"] + n, 2)
+            else:
+                r["untuk"].append({"so_id": so, "qty": round(n, 2)})
+
     for r in rows:
-        r["qty_terikat"] = 0.0
+        r["qty_terikat"], r["untuk"] = 0.0, []
         dijanjikan = r["source"] in DIJANJIKAN and not r["tentative"]
         per = kurang.get((r["product_id"], r["owner_entity_id"]), {}) if dijanjikan else {}
 
@@ -138,6 +148,7 @@ async def baris(product_ids: Iterable[str], *, include_tentative: bool = False) 
             r["qty_terikat"] = round(r["qty_terikat"] + max(n, 0.0), 4)
             if siapa in per:
                 per[siapa] = max(round(per[siapa] - n, 4), 0.0)
+                untuk(r, siapa, n)
 
         if r["source"] == "po":
             for jenis, siapa, batas in po.get((r["doc_id"], r["product_id"]), []):
@@ -155,6 +166,7 @@ async def baris(product_ids: Iterable[str], *, include_tentative: bool = False) 
                 n = min(round(r["qty"] - r["qty_terikat"], 4), per[so])
                 if n > 0:
                     r["qty_terikat"], per[so] = round(r["qty_terikat"] + n, 4), round(per[so] - n, 4)
+                    untuk(r, so, n)
         r["qty_terikat"] = round(r["qty_terikat"], 2)
         r["qty_bebas"] = round(max(r["qty"] - r["qty_terikat"], 0.0), 2)
         r["bound_so"] = r["qty_bebas"] <= EPS

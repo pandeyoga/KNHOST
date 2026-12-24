@@ -1403,7 +1403,7 @@ def _build_allocation_plan(rolls: List[Dict[str, Any]], quantity: float, city: s
     if blocked > 0.01:
         reason += f" {blocked:g} lagi ada di lot lain dan menunggu persetujuan toko."
     elif backorder > 0.01:
-        reason += f" Sisa {backorder:g} menunggu stok."
+        reason += f" Sisa {backorder:g} Pending, menunggu barang datang."
     if actual_lot_mode == "mixed":
         reason += f" Lot dipakai: {', '.join(lots_used)}."
     kota_cukup = (max if strict else sum)(di_kota.values()) + 0.01 >= Q
@@ -1566,7 +1566,7 @@ async def allocate_and_reserve_rolls(
         raise HTTPException(
             status_code=409,
             detail=f"Stok milik entitas tidak mencukupi (tersedia {round(total_available,2)} dari {quantity}). "
-                   f"Aktifkan backorder untuk memesan sisa stok yang akan datang. {plan['city_note']}".strip(),
+                   f"Pilih tetap pesan supaya sisanya menjadi Pending dan menunggu barang datang. {plan['city_note']}".strip(),
         )
 
     if plan["lot_blocked_qty"] > QTY_EPS and not allow_partial:

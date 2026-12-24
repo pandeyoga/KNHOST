@@ -70,7 +70,7 @@ DEFINITIONS: Dict[str, str] = {
                 "tujuan), antar-PT dikonfirmasi, hasil makloon berjalan (termasuk SPK yang baru sebagian diterima; "
                 "ETA makloon tanpa tenggat = perkiraan dari lead time mitra/kontrak), retur disetujui belum diterima.",
     "atp": "ATP = Tersedia + barang masuk dalam horizon (PO, roll menuju gudang, antar-PT dikonfirmasi) − sisa "
-           "pesanan yang menunggu (backorder). Antar-PT tidak dihitung di angka GLOBAL (sudah ada di stok PT penjual).",
+           "pesanan yang menunggu (Pending). Antar-PT tidak dihitung di angka GLOBAL (sudah ada di stok PT penjual).",
 }
 
 
@@ -611,6 +611,7 @@ async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Opt
     ents_out.sort(key=lambda r: (not r["own"], -r["available_qty"]))
 
     for r in incoming:
+        r.pop("untuk", None)   # G5-C — pesanan siapa yang menunggu hanya untuk layar Keep & Pending
         w = wm.get(r.get("warehouse_id") or "", {})
         r["warehouse_name"] = w.get("name") or ("" if not r.get("warehouse_id") else r["warehouse_id"])
         r["warehouse_active"] = bool(w) and w.get("active") is not False

@@ -55,11 +55,12 @@ E("ar.default_credit_limit", group="uang-masuk", section="kredit", type="money",
 # ── Penjualan (#5, #6, #8, #9, #51) ────────────────────────────────────────────────────────────────────────────────
 E("sales.reservation_days", group="harga-diskon", section="alur-pesanan", type="duration", default=3, min=1, max=60,
   step=1, unit="hari", scopes=_GE,
-  label="Masa reservasi stok pesanan (hari)",
-  help="Pesanan yang belum disetujui melepas stok cadangannya setelah sekian hari.",
-  impact="Berlaku untuk pesanan yang dibuat sesudah perubahan; pesanan lama tetap memakai tanggal kedaluwarsanya.",
+  label="Lama barang ditahan untuk pesanan (Keep, hari)",
+  help="Barang yang ditahan untuk pesanan yang belum disetujui dilepas setelah sekian hari. Tombol Perpanjang di layar "
+       "Keep & Pending menambah waktu sebanyak ini, dihitung dari saat ditekan.",
+  impact="Berlaku untuk pesanan dan perpanjangan sesudah perubahan; pesanan lama tetap memakai tanggalnya.",
   example="3 → pesanan dibuat Senin pukul 10.00 dan belum disetujui melepas stoknya Kamis pukul 10.00",
-  consumers=("services/inventory_service.py:reservation_expires_at",), **_P)
+  consumers=("services/inventory_service.py:reservation_expires_at", "services/keep_pending.py:batas_pt"), **_P)
 
 # LB-T1 — Lapor Bayar CBD & DP: lama pesanan yang wajib bayar dulu menunggu bukti bayar sebelum tahannya jatuh tempo.
 # Pembaca SATU-SATUNYA: `services/pay_hold_service.py:due_at` (dipanggil `start` saat tahan dimulai → `pay_hold.due_at`,

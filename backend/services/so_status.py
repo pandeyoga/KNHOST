@@ -31,9 +31,16 @@ STAGE_FLOW: List[str] = [
 ]
 VALID_STAGES = set(STAGE_FLOW) | {STAGE_CANCELLED}
 
-# R8 (keputusan pemilik #2) — dua sub-status stok: backorder penuh (status `waiting_stock`) vs sisa di tahap lain.
+# R8 (keputusan pemilik #2) — dua sub-status stok: seluruhnya menunggu (status `waiting_stock`) vs sisa di tahap lain.
+# G5-C — keduanya berlabel "Pending" (barangnya belum ada); kodenya tetap supaya data lama terbaca.
 SUB_BACKORDER = "menunggu_stok"
 SUB_PARTIAL_STOCK = "sebagian_menunggu_stok"
+
+
+def sudah_diverifikasi(order: Dict[str, Any]) -> bool:
+    """Admin Sales sudah memeriksa pesanan ini (atau pesanannya lahir dari Pesanan Khusus yang sudah diperiksa)."""
+    v = (order or {}).get("verification")
+    return bool((order or {}).get("admin_verified")) or (isinstance(v, dict) and v.get("status") == "verified")
 
 
 def _approval_subs(order: Dict[str, Any]) -> List[str]:
@@ -122,7 +129,8 @@ def _derive_dasar(order: Dict[str, Any]) -> Tuple[str, List[str]]:
         # F5 — bila ada pending_approvals (harga/kredit/nilai) → tampilkan alasannya.
         if any(p.get("status") == "pending" for p in (o.get("pending_approvals") or [])):
             return STAGE_RESERVED, _approval_subs(o)
-        return (STAGE_RESERVED, ["menunggu_validasi"]) if appr_required else (STAGE_RESERVED, ["siap_disahkan"])
+        belum = appr_required and not sudah_diverifikasi(o)   # G5-C — yang sudah diperiksa tidak disebut "belum"
+        return STAGE_RESERVED, ["menunggu_validasi" if belum else "siap_disahkan"]
     # fallback aman
     return STAGE_RESERVED, []
 
@@ -136,6 +144,8 @@ def read_sub_status(order: Dict[str, Any]) -> List[str]:
     if not isinstance(subs, list):
         return derive_stage_substatus(o)[1]
     status = o.get("status")
+    if status in ("reserved", "draft") and "menunggu_validasi" in subs and sudah_diverifikasi(o):
+        subs = ["siap_disahkan" if k == "menunggu_validasi" else k for k in subs]   # G5-C — tersimpan sebelum diperiksa
     if not status or status == "waiting_stock":
         return list(subs)
     out: List[str] = []
@@ -161,15 +171,15 @@ def stage_index(stage: str) -> int:
 
 # Label manusiawi (dipakai juga sebagai referensi FE / dokumentasi).
 SUBSTATUS_LABELS: Dict[str, str] = {
-    "menunggu_validasi": "Menunggu validasi admin",
+    "menunggu_validasi": "Belum diverifikasi Admin Sales",
     "menunggu_approval_nilai": "Menunggu approval nilai",
     "menunggu_approval_kredit": "Menunggu approval kredit",
     "menunggu_approval_harga": "Menunggu approval harga khusus",
     "menunggu_approval_makloon": "Menunggu approval stok cadangan makloon",
     "menunggu_persetujuan_bayar_sample": "Menunggu persetujuan bayar sample (Finance/Admin Sample)",
     "siap_disahkan": "Siap disahkan",
-    "menunggu_stok": "Menunggu stok (backorder)",          # hanya status `waiting_stock` (R8)
-    "sebagian_menunggu_stok": "Sebagian menunggu stok",    # SO tahap lain yang masih bersisa kurang stok (R8)
+    "menunggu_stok": "Pending (menunggu barang)",          # hanya status `waiting_stock` (R8)
+    "sebagian_menunggu_stok": "Sebagian Pending",          # SO tahap lain yang masih bersisa kurang stok (R8)
     "siap_confirm": "Stok siap — bisa di-confirm",
     "siap_pick": "Siap pick (gudang)",
     "sedang_pick": "Sedang dipick",
@@ -188,7 +198,8 @@ async def backfill_so_status(database) -> Dict[str, int]:
     Tidak menyentuh `status`. Return statistik {updated, total, invalid}."""
     orders = await database.sales_orders.find(
         {}, {"_id": 0, "id": 1, "status": 1, "has_backorder": 1, "backorders": 1, "credit_hold": 1, "pay_hold": 1,
-             "approval_required": 1, "required_approval_role": 1, "pending_approvals": 1}
+             "approval_required": 1, "required_approval_role": 1, "pending_approvals": 1, "verification.status": 1,
+             "admin_verified": 1}
     ).to_list(100000)
     updated = 0
     invalid = 0
@@ -208,7 +219,7 @@ def allowed_action_hint(status: str) -> str:
         "draft": "Pesan ulang / reservasi stok terlebih dulu sebelum diajukan.",
         "reserved": "Ajukan untuk persetujuan (Submit), atau lepas reservasi/batalkan.",
         "waiting_approval": "Menunggu persetujuan admin/manager — setujui atau tolak dari Pusat Persetujuan.",
-        "waiting_stock": "Pesanan menunggu stok (backorder). Akan otomatis lanjut saat barang masuk.",
+        "waiting_stock": "Pesanan ini Pending: menunggu barang datang. Akan otomatis lanjut saat barang masuk.",
         "approved": "Confirm pesanan saat stok siap untuk membuat tugas gudang (outbound).",
         "confirmed": "Proses pengambilan barang (pick) di gudang.",
         "partially_picked": "Lanjutkan pick sisa barang, lalu kirim.",
