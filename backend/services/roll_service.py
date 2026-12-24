@@ -406,7 +406,7 @@ async def rebuild_all_balances() -> int:
     """Drop semua balances lalu rebuild dari rolls (segmen unik)."""
     segments = await db.inventory_rolls.aggregate([
         {"$group": {"_id": {"p": "$product_id", "w": "$warehouse_id", "o": "$owner_entity_id"}}}
-    ]).to_list(100000)
+    ]).to_list(None)   # G5-D — segmen ke-100.001 dulu terhapus tanpa dibangun lagi
     await db.inventory_balances.delete_many({})
     for s in segments:
         k = s["_id"]
@@ -420,14 +420,14 @@ async def backfill_roll_counts() -> int:
     Aman dipanggil di seed maupun sebagai migrasi terpisah."""
     balances = await db.inventory_balances.find(
         {}, {"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1}
-    ).to_list(100000)
+    ).to_list(None)
     updated = 0
     for b in balances:
         q = {"product_id": b["product_id"], "warehouse_id": b["warehouse_id"],
              "owner_entity_id": b["owner_entity_id"]}
         rolls = await db.inventory_rolls.find(
             q, {"_id": 0, "status": 1, "length_remaining": 1}
-        ).to_list(10000)
+        ).to_list(None)
         roll_counts = {bk: 0 for bk in ALL_BUCKETS}
         for r in rolls:
             length = float(r.get("length_remaining", 0) or 0)

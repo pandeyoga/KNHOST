@@ -1430,10 +1430,17 @@ async def backfill_epic6_pr_po_links() -> None:
     async for pr in db.purchase_requisitions.find({"po_id": {"$nin": ["", None]}}, {"_id": 0, "po_id": 1}):
         if pr.get("po_id"):
             claimed.add(pr["po_id"])
-    pos = await db.purchase_orders.find({}, {"_id": 0}).sort("created_at", 1).to_list(2000)
     unlinked = await db.purchase_requisitions.find(
         {"$or": [{"po_id": {"$in": ["", None]}}, {"po_id": {"$exists": False}}]}, {"_id": 0}
-    ).to_list(2000)
+    ).to_list(None)
+    if not unlinked:
+        return
+    # G5-D — hanya PO badan usaha & gudang yang dipunyai PR tanpa tautan, dan hanya kolom yang dibandingkan
+    pos = await db.purchase_orders.find(
+        {"entity_id": {"$in": list({pr.get("entity_id") for pr in unlinked})},
+         "warehouse_id": {"$in": list({pr.get("warehouse_id") for pr in unlinked})}},
+        {"_id": 0, "id": 1, "po_number": 1, "entity_id": 1, "supplier_id": 1, "warehouse_id": 1, "items.product_id": 1},
+    ).sort("created_at", 1).to_list(None)
     for pr in unlinked:
         pr_prods = {i.get("product_id") for i in pr.get("items", []) if i.get("product_id")}
         sup = pr.get("preferred_supplier_id")
@@ -1857,7 +1864,7 @@ async def seed_hr_tracking_foundation() -> None:
     # 2) Visits (kunjungan) — hanya bila kosong
     if await db.hr_visits.count_documents({}) == 0:
         custs = await db.customers.find(
-            {}, {"_id": 0, "id": 1, "name": 1}).to_list(4)
+            {}, {"_id": 0, "id": 1, "name": 1}).limit(4).to_list(4)
         if custs:
             visits = []
             for ei, emp in enumerate(field_emps[:2]):

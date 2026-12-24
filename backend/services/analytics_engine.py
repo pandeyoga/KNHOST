@@ -287,7 +287,7 @@ async def _src_ar(metrics, dims, grain, p, filters, sc: Scope, w, _s):
     snap = await snapshot_for("fact_ar_daily", p.date_to)
     if snap:
         q = {"date": snap, "entity_id": {"$in": sc.entity_ids}, **({"sales_id": sc.sales_only} if sc.sales_only else {})}
-        recs = await db.fact_ar_daily.find(q, {"_id": 0, "date": 0}).to_list(50000)
+        recs = await db.fact_ar_daily.find(q, {"_id": 0, "date": 0}).to_list(None)
         w.append(f"Posisi piutang per {snap} dari snapshot harian 23.55 WIB.")
     if not snap and p.date_to < now_wib().date():   # KN-E36 — jangan diam-diam memakai posisi kini
         w.append(f"Snapshot piutang per {p.date_to.isoformat()} belum ada — angka di bawah adalah "
