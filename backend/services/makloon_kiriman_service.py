@@ -461,3 +461,5 @@ async def _sesudah(order: Dict[str, Any], step: Dict[str, Any], kir: Dict[str, A
                 await auto_fulfill_backorders(pid, order.get("entity_id") or "")
         except Exception as exc:  # noqa: BLE001
             logger.warning("auto_fulfill_backorders sesudah kiriman makloon %s gagal: %s", order.get("id"), exc)
+    from services.makloon_order_service import janji_ikut
+    await janji_ikut(order)

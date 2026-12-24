@@ -1611,6 +1611,8 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
         held = f"dipegang dokumen lain ({hold_text(roll)})" if roll_locked_qty(roll) > 0 else "dipesan pesanan lain"
         raise RndError(f"Roll {roll.get('roll_no')}: {roll.get('length_reserved')} {roll.get('unit', 'meter')} sudah "
                        f"{held} — panjang bebas {free_length(roll):g} kurang dari {qty:g}.")
+    from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan yang menunggu
+    await hak_roll.tolak({roll["id"]: qty})
     # G1-I — PT mode adaptasi: bahan keluar tanpa jurnal, mutasinya bertanda (dibaca sebelum roll berubah)
     from services.adaptasi_service import penyesuaian_tanpa_jurnal
     tanpa = await penyesuaian_tanpa_jurnal(roll.get("owner_entity_id") or "")
