@@ -399,6 +399,9 @@ KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
 #: dibaca `party_card`). Bagian kartu yang tertutup sama sekali tetap K-18; angka di bagian terbuka ikut redaktor.
 #: G4-A — kunci uang daftar Surat Jalan kartu (harga pesanan per barang, nilai tagihan SJ).
 KUNCI_KARTU_SJ = frozenset({"price", "billed_amount"})
+#: Gelombang besar G5-C (S15) — rincian pelanggan (`services/rincian_pelanggan.py`): belanja, barang, faktur, harga, retur.
+KUNCI_RINCIAN_PELANGGAN = frozenset({"nilai", "nilai_sebelumnya", "nilai_semua", "rata_rata", "harga_terakhir", "belum_lunas",
+                                     "lewat", "berikutnya_jumlah"})
 #: G4-A — kunci uang daftar kartu kelompok piutang (denda, kasus, rekening koran) — `debit` tidak cocok pola uang.
 KUNCI_KARTU_PIUTANG = frozenset({"amount", "debit", "credit", "balance", "opening_balance", "closing_balance",
                                  "penalty_amount", "base_amount", "accrued", "paid_amount", "outstanding"})
@@ -495,6 +498,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # Kunci akar amplop berhalaman (mis. `totals` jadwal tagihan) ikut disamarkan oleh `nominal._akar_amplop`.
     "kartu_pesanan": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN | KUNCI_KARTU_SJ, "pola": True,
                       "teks": True},
+    # Gelombang besar G5-C (S15) — ringkasan belanja, barang yang sering dibeli, faktur, harga khusus, dan retur satu toko.
+    "rincian_pelanggan": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN | KUNCI_RINCIAN_PELANGGAN,
+                          "pola": True, "teks": True},
     # Denda, kasus, rekening koran pelanggan — kelompok `piutang` (rencana; izin lahir G9-A).
     "kartu_piutang": {"kelompok": ("piutang",), "kunci": KUNCI_KARTU_PIUTANG, "pola": True, "teks": True},
     # Kartu pemasok: kepala `/360`, tagihan, kontrabon, pembayaran — `hutang` (+ `harga_beli` untuk PO di `/360`).
@@ -589,6 +595,7 @@ JALUR: List[Tuple[str, str]] = [
     #   (jadwal tagihan & rekening koran: entri M36 d di atas menang — rantai harga jual × piutang.)
     (r"^/api/customers/[^/]+/card/(orders|shipments)$", "kartu_pesanan"),
     (r"^/api/customers/[^/]+/card/(penalties|cases)$", "kartu_piutang"),
+    (r"^/api/customers/[^/]+/card/(summary|products|invoices|prices|returns)$", "rincian_pelanggan"),   # G5-C (S15)
     (r"^/api/suppliers/[^/]+/360$", "kartu_hutang"),
     (r"^/api/suppliers/[^/]+/card/(tagihan|kontrabon|pembayaran)$", "kartu_hutang"),
     (r"^/api/suppliers/[^/]+/card/(po|retur|biaya_masuk)$", "kartu_pembelian"),
