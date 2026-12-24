@@ -30,6 +30,7 @@ from services import special_order_phase2 as p2
 from services import special_order_items as so_items
 from fastapi import UploadFile, File, Form
 from fastapi.responses import Response
+from services.doc_events import catat_tingkat
 from services.rnd_spec_service import RndError
 from schemas import (
     PurchaseRequisitionCreate, PurchaseRequisitionItem, SpecialOrderToPR,
@@ -1168,6 +1169,7 @@ async def approve_special_order_endpoint(
                           f"lanjut ke {nxt.get('label', '')}")}}})
         if not _cas_res:
             raise HTTPException(status_code=409, detail="Tingkat persetujuan sudah diputus pihak lain. Muat ulang.")
+        await catat_tingkat("special_orders", _cas_res, level, nxt, user)
         await amx.record(stage="po_custom", action="approve", actor=user, doc=special_order,
                          entity_id=entity_id, level=level["level"],
                          level_label=level.get("label", ""),

@@ -24,6 +24,7 @@ from services import gl_service
 from services import return_state as _st
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 from services.adaptasi_service import penyesuaian_tanpa_jurnal
+from services.doc_events import catat_dibuat
 from services.roll_service import PHYSICAL_ROLL_STATUSES, insert_child_roll, rebuild_balance, to_base_qty
 
 TREATMENTS = {"bs": "Masuk stok BS", "dispose": "Dibuang"}
@@ -410,6 +411,7 @@ async def create_return_sj(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, An
            "ship_to": await potret_kiriman(ret.get("order_id", ""), ret.get("customer_id", "")),
            "status": "dispatched", "created_by": actor.get("name", ""), "created_at": now_iso(), "logistics_id": ""}
     await db.shipments.insert_one(dict(doc))
+    await catat_dibuat("shipments", doc, actor)
     await db.sales_returns.update_one({"id": ret["id"], "cutloss.id": ctl_id}, {"$set": {
         "cutloss.$.split.shipment_no": no, "cutloss.$.split.shipment_id": doc["id"], "updated_at": now_iso()}})
     doc.pop("_id", None)

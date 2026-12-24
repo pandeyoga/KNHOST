@@ -154,7 +154,8 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
                "has_backorder": still_bo, "status": new_status, "updated_at": now_iso()}
     from services.so_status import stage_fields
     _bo_set.update(stage_fields({**order, **_bo_set}))
-    await ap.simpan_pesanan({"id": order["id"]}, {"$set": _bo_set, "$push": {"allocations": {"$each": new_allocs}}})
+    await ap.simpan_pesanan({"id": order["id"]}, {"$set": _bo_set, "$push": {"allocations": {"$each": new_allocs}}},
+                            aktor=actor_name, catatan=reason)
     if prev_status == "waiting_stock" and new_status == "reserved":
         # Trial 22 Okt (E8) — SO backorder murni yang sudah diperiksa Admin Sales dilepas otomatis saat stok tiba.
         from services import so_release_service as _rel
