@@ -100,6 +100,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des, pesanan khusus: jalur mengikuti jenis pemenang sample; memilih yang bukan pemenang butuh alasan dan izin. Sisa pesanan tidak
   bisa ditutup selama order makloon, produksi, atau PO-nya masih terbuka. Biaya yang belum lengkap: harga jual diisi petugas.
 
+- 24 Des, mode adaptasi dimatikan sebelum saldo awal persediaan dicatat: tidak ditahan, tetapi diperingatkan. Saldo awal pertama tetap
+  boleh dicatat walaupun sudah ada penyesuaian; nilainya nilai stok dikurangi saldo buku saat itu, rinciannya tampil sebelum disimpan.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
