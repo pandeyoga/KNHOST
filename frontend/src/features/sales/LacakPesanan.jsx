@@ -76,7 +76,7 @@ export function TahapBarang({ tahap, testId = "od-tahap" }) {
           <div className="min-w-0 flex-1">
             <p className={`text-fs-13 ${t.keadaan === "berjalan" ? "font-semibold text-kn-text" : t.keadaan === "selesai" ? "text-kn-text" : "text-kn-text-2"}`}>{t.nama}</p>
             <p className="break-words text-fs-12 text-kn-text-2">{[t.keadaan !== "selesai" && t.pemegang, t.dokumen?.nomor].filter(Boolean).join(" · ")}</p>
-            {t.keadaan !== "selesai" && t.alasan && <p className="break-words text-fs-12 text-kn-text-2" data-testid={`${testId}-${t.tahap}-alasan`}>{t.alasan}</p>}
+            {t.keadaan !== "selesai" && t.sebab && <p className="break-words text-fs-12 text-kn-text-2" data-testid={`${testId}-${t.tahap}-sebab`}>{t.sebab}</p>}
           </div>
           <div className="shrink-0 text-right">
             <p className={`text-fs-13 tabular-nums ${t.terlambat ? "font-semibold text-kn-danger-text" : t.keadaan === "menunggu" ? "text-kn-text-2" : "text-kn-text"}`}>
@@ -92,6 +92,7 @@ export function TahapBarang({ tahap, testId = "od-tahap" }) {
 /** Untuk daftar: tanggal perkiraan, merah bila terlambat, dan tahap yang sedang berjalan. */
 export function PerkiraanTeks({ order }) {
   const p = order?.perkiraan;
-  if (!p?.tanggal || [...TANPA_LACAK, "draft", "pending_approval", "done"].includes(order.status)) return "—";
+  if (!order || [...TANPA_LACAK, "draft", "pending_approval", "done"].includes(order.status)) return "—";
+  if (!p?.tanggal) return <span className="text-kn-text-2" data-testid={`od-perkiraan-${order.id}`}>Belum dihitung</span>;   // bukan "tidak terlambat"
   return <span className={p.terlambat ? "font-semibold text-kn-danger-text" : ""} data-testid={`od-perkiraan-${order.id}`}>{formatDate(p.tanggal)}</span>;
 }

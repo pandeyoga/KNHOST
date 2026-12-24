@@ -6616,14 +6616,22 @@ Notifikasi:  `notifications.doc_type`, `notifications.doc_id` = dokumen yang dib
 Penghitung:  `services/special_order_perkiraan.py` — satu-satunya. Tahap: desain · labdip/sample · ACC pelanggan · bahan/PO · makloon
              · QC · kirim. Perkiraan pesanan = barang yang jalurnya paling lambat; dihitung ulang tiap dokumennya berubah + 07.10.
 Lama bawaan: pengaturan `sales.special_order_lama_*` (hari).
-Pesanan:     `special_orders.perkiraan` = {tanggal, tahap, nama_tahap, pemegang, terlambat, lewat_hari, tahap_terlambat[], sebab, rinci,
-             dihitung_at} (simpanan hasil hitung untuk daftar); `special_orders.rencana_tahap` = target tiap tahap, dibekukan saat disetujui.
+Pesanan:     `special_orders.perkiraan` = {tanggal, tahap, nama_tahap, pemegang, terlambat, lewat_hari, tahap_terlambat[], sebab_umum,
+             rinci, dihitung_at} (simpanan hasil hitung untuk daftar); `special_orders.rencana_tahap` = target tiap tahap, dibekukan saat disetujui.
              `special_orders.items[].fabric_type|gramasi|lebar` = kain per barang (kosong = spesifikasi pesanan, data lama).
-Isian divisi: `perkiraan_selesai`, `perkiraan_alasan`, `perkiraan_at`, `perkiraan_oleh` di `design_requests`, `md_samples`,
+             `special_orders.arahan` = arahan untuk pembuat (tampil di desain, R&D, PO, makloon; tercetak di surat pemasok).
+             `special_orders.notes` = catatan internal, tidak pernah tercetak.
+Isian divisi: `perkiraan_selesai`, `perkiraan_sebab` (kode dari daftar `SEBAB`; sales membaca labelnya), `perkiraan_alasan` (catatan
+             internal, tidak ikut ke sales), `perkiraan_at`, `perkiraan_oleh` di `design_requests`, `md_samples`,
              `purchase_orders` lewat PATCH `/api/perkiraan-selesai/{desain|sample|po}/{id}`. Tanggal dokumennya sendiri (`due_date`,
              `target_date`, `expected_delivery_date`) TIDAK berubah; tanggal PO resmi tetap lewat amandemen.
 Baca:        GET `/api/special-orders/{id}/lacak` (tahap tiap barang) · GET `/api/special-orders?terlambat=true`.
-Pemberitahuan: `special_order_perkiraan` ke sales pemilik saat perkiraan mundur, beserta sebabnya.
+Pemberitahuan: `special_order_perkiraan` ke sales pemegang tokonya dan pembuat pesanan saat perkiraan mundur, beserta sebab umumnya.
+Realisasi PR: `services/pr_sourcing_service.py` satu-satunya penulis `purchase_requisitions.items[].realized_qty|realizations[]`: PO
+             biasa, PO gabungan, PO dari RFQ (`kunci_pr_rfq` → `catat_po_rfq`), makloon. PO diamandemen, ditutup kurang, diretur,
+             ditolak, atau batal → `samakan_realisasi_po` (`realizations[].qty_awal|disamakan_at|disamakan_oleh`).
+             Status pemenuhan `partial` + `sisa_beli` = bagian yang masih perlu dibeli. `rfqs.items[].pr_line_no` = baris PR asalnya.
+Spesifikasi: `md_specs.jenis_kain_belum_tahu` = jenis kain di spesifikasi masih sementara; surat menulis "Belum ditentukan".
 ```
 
 ### Permintaan perubahan pesanan — G6-B (24 Des 2026)

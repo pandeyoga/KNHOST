@@ -91,11 +91,11 @@ async def test_divisi_memundurkan_perkiraan_sales_diberi_tahu_sebabnya(klien, db
     await db.design_requests.update_one({"id": dsr["id"]}, {"$set": {"assigned_name": "Desainer Uji"}})
     assert (await _lacak(klien, d["h_sales"], od["id"]))["pemegang"] == "Desainer Uji"
     url = f"/api/perkiraan-selesai/desain/{dsr['id']}"
-    # sales tidak boleh mengisi pekerjaan divisi lain; mundur wajib beralasan
+    # sales tidak boleh mengisi pekerjaan divisi lain; mundur wajib bersebab (pilihan umum; catatan bebasnya tidak ke sales)
     assert (await klien.patch(url, headers=d["h_sales"], json={"tanggal": hari(12)})).status_code == 403
     r = await klien.patch(url, headers=d["h_md"], json={"tanggal": hari(12)})
-    assert r.status_code == 400 and "alasan" in r.json()["detail"]
-    r = await klien.patch(url, headers=d["h_md"], json={"tanggal": hari(12), "alasan": "desainer sakit"})
+    assert r.status_code == 400 and "sebab" in r.json()["detail"]
+    r = await klien.patch(url, headers=d["h_md"], json={"tanggal": hari(12), "sebab": "antrean", "alasan": "desainer sakit"})
     assert r.status_code == 200, r.text
     j = await _lacak(klien, d["h_sales"], od["id"])
     # sebelumnya 42 hari, desain mundur 5 hari → 47 hari, lewat 4 hari dari yang dibutuhkan pelanggan
@@ -104,7 +104,7 @@ async def test_divisi_memundurkan_perkiraan_sales_diberi_tahu_sebabnya(klien, db
     r = (await klien.get("/api/special-orders", headers=d["h_sales"], params={"terlambat": True})).json()   # kartu Terlambat di daftar
     assert [x["id"] for x in r["items"]] == [od["id"]] and r["terlambat"] == 1
     n = await _notif(db, d, od["id"])
-    assert len(n) == 1 and "Desain mundur dari" in n[0]["body"] and "desainer sakit" in n[0]["body"], n
+    assert len(n) == 1 and "Desain mundur dari" in n[0]["body"] and "antrean desain sedang penuh" in n[0]["body"] and "sakit" not in n[0]["body"], n
     # Labdip mundur tetapi jalurnya masih lebih cepat → perkiraan pesanan tetap, sales tidak diganggu
     r = await klien.patch(f"/api/perkiraan-selesai/sample/{smp['id']}", headers=d["h_md"],
                           json={"tanggal": hari(9), "alasan": "mesin celup antre"})
@@ -130,7 +130,7 @@ async def test_tahap_lewat_tanggal_ditandai_dan_diberitahukan_sekali(klien, db, 
     await svc.job_harian()
     simpan = (await db.special_orders.find_one({"id": od["id"]}, {"_id": 0}))["perkiraan"]
     assert simpan["tanggal"] == hari(28) and simpan["terlambat"] and simpan["tahap_terlambat"] == ["Labdip"]
-    assert simpan["sebab"].startswith("Labdip belum selesai, seharusnya")
+    assert simpan["sebab_umum"].startswith("Labdip belum selesai, seharusnya")
     assert len(await _notif(db, d, od["id"])) == 1
 
 
@@ -150,10 +150,10 @@ async def test_perkiraan_po_dan_tanggal_kirim_pesanan_penjualan(klien, db, kepal
     assert [(t["tahap"], t["keadaan"]) for t in j["barang"][0]["tahap"]] == [
         ("labdip", "selesai"), ("acc", "selesai"), ("bahan", "berjalan"), ("qc", "menunggu"), ("kirim", "menunggu")]
     assert j["tanggal"] == hari(24)   # PO tiba 20 + QC 2 + kirim 2
-    r = await klien.patch(f"/api/perkiraan-selesai/po/{po}", headers=kepala_admin, json={"tanggal": hari(26), "alasan": "kapal telat"})
+    r = await klien.patch(f"/api/perkiraan-selesai/po/{po}", headers=kepala_admin, json={"tanggal": hari(26), "sebab": "pengiriman", "alasan": "kapal telat"})
     assert r.status_code == 200, r.text
     segar = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
-    assert segar["perkiraan"]["tanggal"] == hari(30) and "kapal telat" in segar["perkiraan"]["sebab"]
+    assert segar["perkiraan"]["tanggal"] == hari(30) and "pengiriman pemasok terlambat" in segar["perkiraan"]["sebab_umum"]
     assert (await db.purchase_orders.find_one({"id": po}))["expected_delivery_date"] == hari(20)   # janji PO tidak berubah
     # Isi yang dibaca sales tidak memuat nama pemasok atau harga
     teks = str(await _lacak(klien, kepala_admin, od["id"]))
