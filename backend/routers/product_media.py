@@ -78,11 +78,16 @@ async def content(product_id: str, media_id: str, request: Request):
     m = next((m for m in p.get('media', []) if m['id'] == media_id and not m.get('deleted')), None)
     if not m or (m.get('status') != 'approved' and not (caps['update'] or caps['review'])):
         raise HTTPException(404, 'Foto tidak ditemukan.')
+    # G9-A — isi satu foto tidak pernah berubah (foto baru = id baru), jadi peramban boleh menyimpannya sebentar, sama dengan
+    # lampiran lain. Izin dan status di atas tetap diperiksa setiap kali peramban bertanya lagi.
+    kepala = {'Cache-Control': 'private, max-age=300', 'ETag': f'"{media_id}"', 'X-Content-Type-Options': 'nosniff'}
+    if kepala['ETag'] in (request.headers.get('if-none-match') or ''):
+        return Response(status_code=304, headers=kepala)
     try:
         data, mime = await storage.get_object(m['path'])
     except FileNotFoundError as exc:
         raise HTTPException(404, 'Berkas foto tidak tersedia.') from exc
-    return Response(data, media_type=mime, headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+    return Response(data, media_type=mime, headers=kepala)
 
 
 @router.patch('/products/{product_id}/media/{media_id}')
