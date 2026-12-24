@@ -10,11 +10,11 @@ import logging
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 
 import domain_registry as _dr
 from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, safe_doc
 from db import db
+from services import pintu_status
 from dependencies import audit
 
 _LEN_FACTOR = {"meter": 1.0, "m": 1.0, "yard": 0.9144, "yd": 0.9144}
@@ -134,10 +134,10 @@ async def attach_roll_to_task(task: Dict[str, Any], roll_doc: Dict[str, Any], *,
     scan_entry = {"id": new_id("scan"), "actual_qty": task_qty,
                   "lot": supplier_lot, "roll_id": roll_doc["id"], "roll_no": roll_doc["roll_no"],
                   **scan_entry_extra, "actor": actor["name"], "timestamp": now_iso()}
-    updated = await db.wms_tasks.find_one_and_update(
-        {"id": task_id, "status": {"$in": ["waiting_goods", "receiving", "qc_check"]}},
+    updated = await pintu_status.ambil(
+        "wms_tasks", {"id": task_id, "status": {"$in": ["waiting_goods", "receiving", "qc_check"]}},
         {"$set": upd, "$inc": _inc, "$push": {"scan_log": scan_entry}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        projection={"_id": 0})
     if not updated:
         # IX-12 — kompensasi kelahiran roll LENGKAP: tag dimatikan DULU (crash di tengah meninggalkan
         # roll + tag retired, bukan tag aktif tanpa roll; sisa yatim disapu retire_orphan_tags), lalu roll
@@ -415,10 +415,10 @@ async def undo_receiving_roll(roll: Dict[str, Any], task: Dict[str, Any]) -> Opt
     if new_recv <= 0.0001 and task.get("status") in ("receiving", "qc_check") \
             and not await db.inventory_rolls.count_documents({"grn_task_id": task["id"], "status": "receiving"}):
         upd["status"] = "waiting_goods"   # KN-E09 — roll terakhir dibatalkan → kembali menunggu barang
-    t = await db.wms_tasks.find_one_and_update(
-        {"status": {"$in": ["waiting_goods", "receiving", "qc_check"]}, "id": task["id"]},
+    t = await pintu_status.ambil(
+        "wms_tasks", {"status": {"$in": ["waiting_goods", "receiving", "qc_check"]}, "id": task["id"]},
         {"$set": upd, "$inc": {"received_qty": -qty, "qty_rolls_scanned": -1}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        projection={"_id": 0})
     if t and (float(t.get("received_qty") or 0) < 0 or int(t.get("qty_rolls_scanned") or 0) < 0):
         await db.wms_tasks.update_one({"id": task["id"]}, {"$set": {
             "received_qty": max(0.0, float(t.get("received_qty") or 0)),

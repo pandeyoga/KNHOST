@@ -20,6 +20,7 @@ from pymongo import ReturnDocument
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
+from services import pintu_status
 from domain_registry import is_valid, kanon
 from services import sales_ownership
 from services import tindak_lanjut as tl
@@ -272,13 +273,12 @@ async def selesai(v: Dict[str, Any], actor: Dict[str, Any], p: Any, pt: List[str
     }
     if p.notes:
         isi["notes"] = (v.get("notes", "") + "\n" + p.notes).strip()
-    baru = await db.hr_visits.find_one_and_update({"id": v["id"], "status": "ongoing"}, {"$set": isi}, projection={"_id": 0},
-                                                  return_document=ReturnDocument.AFTER)
+    baru = await pintu_status.ambil("hr_visits", {"id": v["id"], "status": "ongoing"}, {"$set": isi}, projection={"_id": 0})
     if not baru:
         raise HTTPException(status_code=409, detail="Kunjungan sudah selesai.")
     if v.get("plan_id"):
-        await db.visit_plans.update_one({"id": v["plan_id"], "status": "rencana"},
-                                        {"$set": {"status": "selesai", "visit_id": v["id"], "updated_at": now_iso()}})
+        await pintu_status.tulis("visit_plans", {"id": v["plan_id"], "status": "rencana"},
+                                                {"$set": {"status": "selesai", "visit_id": v["id"], "updated_at": now_iso()}})
     await tl.selesaikan(tutup, actor, "Dibereskan saat kunjungan", visit_id=v["id"])
     lead = await db.crm_leads.find_one({"id": v["lead_id"]}, {"_id": 0}) if v.get("lead_id") else None
     if lanjut:

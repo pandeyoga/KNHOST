@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso
 from services import placement_rules as pr
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
@@ -158,9 +159,9 @@ async def _rehome_allocation(so_id: str, roll: Dict[str, Any], dest: Dict[str, A
         return
     left = round(float(src_task.get("quantity") or 0) - ln, 2)
     if left <= 0.01:
-        await db.wms_tasks.update_one({"id": src_task["id"]}, {"$set": {"status": "cancelled", "quantity": 0.0,
-                                      "cancel_reason": f"Roll dipindah ke {dest.get('name')} ({transfer.get('code')})",
-                                      "updated_at": now_iso()}})
+        await pintu_status.tulis("wms_tasks", {"id": src_task["id"]}, {"$set": {"status": "cancelled", "quantity": 0.0,
+                                              "cancel_reason": f"Roll dipindah ke {dest.get('name')} ({transfer.get('code')})",
+                                              "updated_at": now_iso()}})
     else:
         await db.wms_tasks.update_one({"id": src_task["id"]}, {"$set": {"quantity": left, "updated_at": now_iso()}})
     got = await db.wms_tasks.find_one_and_update({"allocation_id": dst["id"], "flow_type": "outbound", "status": "created"},

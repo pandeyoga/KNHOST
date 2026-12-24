@@ -8,6 +8,7 @@ Semua qty dalam BASE UNIT (konsisten Roll-as-SSOT & UOM-safe untuk Sub-fase 1.13
 """
 from typing import Any, Dict, List, Optional, Set
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc
 
 EPS = 0.01
@@ -70,7 +71,7 @@ async def recompute_so_status(order_id: str) -> str:
     # F4 — sinkronkan stage + sub_status (turunan dari status fulfillment final).
     from services.so_status import stage_fields
     set_doc.update(stage_fields({**order, **set_doc}))
-    await db.sales_orders.update_one({"id": order_id}, {"$set": set_doc})
+    await pintu_status.tulis("sales_orders", {"id": order_id}, {"$set": set_doc})
     return new_status
 
 

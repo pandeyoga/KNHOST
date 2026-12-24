@@ -1,7 +1,8 @@
 """U-2 (2026-09) — Meja Saya: satu layar tiap pagi berisi apa yang menunggu tindakan pemegangnya.
 
 Pola sama dengan Meja Admin Sales/Finance/MD/Gudang (`_queue`/`_row`), ditambah antrean
-"Giliran saya" dari notifikasi giliran (turn) yang belum dibaca.
+"Giliran saya" dari notifikasi giliran (turn) yang belum selesai. G2-B — terbaca tidak sama dengan selesai: pekerjaan
+tetap tampil sampai dokumennya pindah tahap; yang hanya kabar (pesanan dibatalkan, retur selesai) hilang saat dibaca.
 
 G3-A (06-D1, langkah 3e) — meja DIRAKIT dari antrean berizin. Antrean dikelompokkan per **sumber** (`SUMBER_ANTREAN`:
 eskalasi, persetujuan, pesanan saya, gudang, desain, kiriman, kas, makloon); **tata letak** = urutan sumber yang digambar.
@@ -68,17 +69,19 @@ def _scope_q(scope: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:
 
 
 async def _turn_queue(actor: Dict[str, Any], *, skip_sample_orders: bool = False) -> Dict[str, Any]:
+    from services.turn_notification_service import giliran_kerja, stage_text, sudah_beres, urai_ref
     notes = await db.notifications.find(
-        {"recipient_user": actor["id"], "type": "turn", "read": {"$ne": True}}, {"_id": 0}
-    ).sort("created_at", -1).limit(100).to_list(100)
+        {"recipient_user": actor["id"], "type": "turn", "resolved_at": {"$exists": False}}, {"_id": 0}
+    ).sort("created_at", -1).limit(300).to_list(300)
+    tahap = {id(n): urai_ref(n.get("ref")) for n in notes}   # (koleksi, id, status) saat giliran dibuat
+    notes = [n for n in notes if not n.get("read") or (tahap[id(n)] and giliran_kerja(tahap[id(n)][0], tahap[id(n)][2]))]
     # Masukan 16 Nov — baris giliran yang dokumennya SUDAH pindah tahap tidak ditampilkan (dulu tampil 40 hari berlencana
     # "Info"); lencana = tahap dokumen saat giliran dibuat, bukan tingkat notifikasi.
-    from services.turn_notification_service import stage_text
-    want: Dict[str, Dict[str, str]] = {}
-    for n in notes:
-        parts = str(n.get("ref") or "").split("#", 1)[0].split(":")
-        if len(parts) == 4 and parts[0] == "turn":
-            want.setdefault(parts[1], {})[parts[2]] = parts[3]
+    want: Dict[str, set] = {}
+    per_tahap: Dict[tuple, set] = {}
+    for coll_name, doc_id, st in filter(None, (tahap[id(n)] for n in notes)):
+        want.setdefault(coll_name, set()).add(doc_id)
+        per_tahap.setdefault((coll_name, st), set()).add(doc_id)
     now_status: Dict[str, Dict[str, str]] = {}
     sample_ids: set = set()   # id pesanan sample (SOS) — bukan giliran meja manajer (§5.6)
     for coll_name, ids in want.items():
@@ -92,15 +95,18 @@ async def _turn_queue(actor: Dict[str, Any], *, skip_sample_orders: bool = False
                 if coll_name == "sales_orders" and d.get("order_type") == "sample":
                     sample_ids.add(d["id"])
         except Exception:  # noqa: BLE001 — koleksi tak dikenal: biarkan baris tampil apa adanya
-            continue
+            now_status.pop(coll_name, None)
+    # pekerjaan yang selesai tanpa dokumennya pindah status (mis. faktur sudah terbit, pesanan tetap "Dikirim")
+    terbaca = {tahap[id(n)][1] for n in notes if n.get("read") and tahap[id(n)]}
+    beres = {k: await sudah_beres(*k, list(ids), terbaca & ids) for k, ids in per_tahap.items()}
     rows, seen = [], set()
     for n in notes:
         key = n.get("action_id") or n.get("id")
         if key in seen:   # L10 LN-102-T02 — satu dokumen = satu baris walau notifikasinya berulang
             continue
-        parts = str(n.get("ref") or "").split("#", 1)[0].split(":")
-        st = parts[3] if len(parts) == 4 and parts[0] == "turn" else ""
-        if st and parts[1] in now_status and now_status[parts[1]].get(parts[2], st) != st:
+        kunci = tahap[id(n)]
+        st = kunci[2] if kunci else ""
+        if kunci and kunci[0] in now_status and (now_status[kunci[0]].get(kunci[1], st) != st or kunci[1] in beres[(kunci[0], st)]):
             continue
         coll, doc_id = (str(n.get("action_id") or ":").split(":", 1) + [""])[:2]
         if skip_sample_orders and coll == "sales_orders" and doc_id in sample_ids:

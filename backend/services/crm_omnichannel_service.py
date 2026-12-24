@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from domain_registry import enum_items, is_valid, values_of
 from services import tindak_lanjut as tl
@@ -226,11 +227,11 @@ async def update_lead(lead_id: str, data: Dict[str, Any], actor: Optional[Dict[s
         u = await db.users.find_one({"id": upd["owner_id"]}, {"_id": 0, "name": 1})
         upd["owner_name"] = (u or {}).get("name", "")
     upd["updated_at"] = now_iso()
-    await db.crm_leads.update_one({"id": lead_id}, {"$set": upd, **({"$push": dorong} if dorong else {})})
+    await pintu_status.tulis("crm_leads", {"id": lead_id}, {"$set": upd, **({"$push": dorong} if dorong else {})})
     if upd.get("owner_id") and upd["owner_id"] != existing.get("owner_id"):      # tindak lanjut ikut pemilik baru; rencana pemilik lama batal
         await db.crm_interactions.update_many(tl.terbuka({"lead_id": lead_id}),
                                               {"$set": {"owner_id": upd["owner_id"], "owner_name": upd.get("owner_name") or ""}})
-        await db.visit_plans.update_many({"lead_id": lead_id, "status": "rencana"}, {"$set": {"status": "batal", "updated_at": now_iso()}})
+        await pintu_status.tulis_banyak("visit_plans", {"lead_id": lead_id, "status": "rencana"}, {"$set": {"status": "batal", "updated_at": now_iso()}})
     baru = safe_doc(await db.crm_leads.find_one({"id": lead_id}, {"_id": 0}))
     return (await lengkapi([baru]))[0] if baru else None
 
@@ -313,8 +314,8 @@ async def convert_lead(lead_id: str, actor: Dict[str, Any],
         await db.customers.update_one({"id": customer["id"]}, {"$set": {"source_lead_id": lead_id}})
         customer_id = customer["id"]
     langkah = [] if lead.get("stage") == "won" else [_langkah(lead.get("stage") or "", "won", actor, catatan="Menjadi pelanggan")]
-    await db.crm_leads.update_one(
-        {"id": lead_id},
+    await pintu_status.tulis(
+        "crm_leads", {"id": lead_id},
         {**_saga.finish_set({"customer_id": customer_id, "stage": "won", "lost_reason": None, "lost_note": "",
                              "updated_at": now_iso(), "stage_changed_at": now_iso()}),
          "$push": {"stage_history": {"$each": ([] if lead.get("stage_history") else riwayat(lead)) + langkah}}},

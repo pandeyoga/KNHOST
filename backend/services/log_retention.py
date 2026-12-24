@@ -51,7 +51,7 @@ RULES: List[Dict[str, Any]] = [
 ]
 DELETABLE = frozenset(r["coll"] for r in RULES)
 PROTECTED = frozenset((
-    "audit_logs", "journal_entries", "gl_postings", "inventory_movements", "inventory_rolls", "roll_cost_history",
+    "audit_logs", "doc_events", "journal_entries", "gl_postings", "inventory_movements", "inventory_rolls", "roll_cost_history",
     "data_hygiene_log", "data_hygiene_runs", "approval_matrix_log", "rfid_tag_events", "ai_usage_log", "notifications",
     "sales_orders", "purchase_orders", "hr_payroll_runs", "migrations",
 ))

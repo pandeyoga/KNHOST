@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry
 from db import db
+from services import pintu_status
 from services import line_scope
 from services import inspection_state as _ist   # FIX-10 — tabel transisi SPK (CAS + riwayat status)
 logger = logging.getLogger(__name__)
@@ -344,7 +345,8 @@ async def _save(doc: Dict[str, Any], event: str, label: str, actor: Dict[str, An
     push: Dict[str, Any] = {"history": timeline_entry(event, label, actor.get("name", ""), note)}
     if to != frm:
         push["status_history"] = _ist.history_entry(to, actor.get("name", ""), note, action, frm)
-    res = await db[COLL].update_one(_ist.cas_filter(doc["id"], action), {"$set": fields, "$push": push})
+    res = await pintu_status.tulis(COLL, _ist.cas_filter(doc["id"], action), {"$set": fields, "$push": push},
+                                   aktor=actor, catatan=note)
     if not res.matched_count:
         raise InspectionError("Inspeksi ini baru saja ditutup/diubah orang lain. Muat ulang layar.")
     return safe_doc(await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}))
@@ -1191,8 +1193,8 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
         # FIX-10 — status berganti lewat tabel `inspection_state` (CAS status persis seperti dibaca + riwayat status),
         # terpisah dari tulisan baris: pemeriksa kedua yang bersamaan tidak membuat riwayat ganda.
         _ist.check("inspect_line", doc["status"], STATUS_IN_PROGRESS)
-        await db[COLL].update_one(
-            {"id": doc["id"], "status": doc["status"]},
+        await pintu_status.tulis(
+            COLL, {"id": doc["id"], "status": doc["status"]},
             {"$set": {"status": STATUS_IN_PROGRESS, "updated_at": now_iso()},
              "$push": {"status_history": _ist.history_entry(STATUS_IN_PROGRESS, actor.get("name", ""),
                                                             "baris pertama diperiksa", "inspect_line",
