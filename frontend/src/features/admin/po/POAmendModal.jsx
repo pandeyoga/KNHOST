@@ -9,6 +9,7 @@ import { formatCurrency } from "../../../utils/formatters";
 import { computeOrderPreview } from "../../../utils/pricing";
 import SiteSelect from "../../../components/SiteSelect";
 import KNSelect from "../../../components/KNSelect";
+import { milikPesananKhusus, SEBAB } from "../../../components/PerkiraanSelesai";   // G6-A
 import { supplierCodesLabel } from "../../../utils/productSearch";   // MD-08
 import ProductSelect from "../../../components/ProductSelect";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
@@ -58,6 +59,10 @@ export default function POAmendModal({
   const [supplierContact, setSupplierContact] = useState(po.supplier_contact || "");
   const [siteId, setSiteId] = useState(po.ship_to_site_id || "");
   const [eta, setEta] = useState(String(po.expected_delivery_date || "").slice(0, 10));
+  const [sebab, setSebab] = useState("");
+  const etaLama = String(po.perkiraan_selesai || po.expected_delivery_date || "").slice(0, 10);
+  // Sales pesanan khusus membaca sebab umum ini; alasan revisi di atas (bisa memuat harga atau nama pemasok) tidak sampai ke sales.
+  const perluSebab = milikPesananKhusus(po) && Boolean(eta && etaLama && eta > etaLama);
   const [notes, setNotes] = useState(po.notes || "");
   const [orderDisc, setOrderDisc] = useState(Number(po.order_discount_percent || 0));
   const [taxMode, setTaxMode] = useState(po.tax_mode || "");
@@ -133,6 +138,7 @@ export default function POAmendModal({
 
   function validateAndSubmit() {
     if (!reason.trim()) { setLocalErr("Isi alasan revisinya dulu."); return; }
+    if (perluSebab && !sebab) { setLocalErr("Tanggalnya mundur. Pilih sebabnya supaya sales bisa menjelaskan ke pelanggan."); return; }
     if (items.length === 0) { setLocalErr("PO harus punya paling sedikit satu barang."); return; }
     for (const it of items) {
       if (Number(it.quantity) < Number(it.received_qty || 0) - 0.001) {
@@ -153,6 +159,7 @@ export default function POAmendModal({
       // P9 — ganti lokasi kirim (gudang penerimaan diturunkan server); kosong = tidak berubah.
       ship_to_site_id: siteId && siteId !== po.ship_to_site_id ? siteId : null,
       expected_delivery_date: eta,
+      sebab_mundur: perluSebab ? sebab : "",
       notes,
       order_discount_percent: clampPct(orderDisc),
       tax_mode: taxMode,
@@ -193,6 +200,12 @@ export default function POAmendModal({
             {!po.ship_to_site_id && po.warehouse_name && <p className="mt-0.5 text-fs-12 text-kn-text-2">Sekarang: {po.warehouse_name}</p>}
           </div>
           <Isian label="Perkiraan datang"><KNDatePicker data-testid="po-amend-eta" value={eta || ""} onChange={setEta} /></Isian>
+          {perluSebab && (
+            <Isian label="Sebab mundur, dibaca sales *">
+              <KNSelect data-testid="po-amend-sebab" value={sebab} onValueChange={setSebab} className="field" placeholder="Pilih sebab"
+                options={Object.entries(SEBAB.po).map(([value, label]) => ({ value, label }))} />
+            </Isian>
+          )}
           <Isian label="Catatan"><input data-testid="po-amend-notes" type="text" value={notes || ""} onChange={(e) => setNotes(e.target.value)} className="field" placeholder="Boleh kosong" /></Isian>
         </div>
 

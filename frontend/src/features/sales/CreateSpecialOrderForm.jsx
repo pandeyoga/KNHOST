@@ -3,7 +3,7 @@
  * layar gulir. Isiannya tersimpan sendiri di perangkat; tahap desain, labdip, dan sample lahir saat pesanannya disetujui.
  */
 import { useEffect, useRef, useState } from "react";
-import { Send } from "lucide-react";
+import { Plus, Send } from "lucide-react";
 import useUomConversions from "../../hooks/useUomConversions";   // INV-UOM-02 — satuan dari master
 import useDrafOtomatis, { bacaDraf, kunciDraf } from "../../hooks/useDrafOtomatis";
 import useIntentKey from "../../hooks/useIntentKey";
@@ -20,19 +20,20 @@ import { useEntityScope } from "../../context/EntityScopeContext";
 import { BarangEditor, blankItem, Isian, itemProblems, susunBarang, WarnaMotifEditor } from "./SpecialOrderItemsEditor";
 
 const MOTIF_SIAP = ["approved", "final_submitted", "active"];
-const kosong = () => ({ pelanggan: null, items: [blankItem()], dibutuhkan: "", alamat: "", catatan: "" });
+const kosong = () => ({ pelanggan: null, items: [blankItem()], dibutuhkan: "", alamat: "", arahan: "", catatan: "" });
 const tanpaKunci = (items) => items.map(({ key, warna, ...it }) => ({ ...it, warna: warna.map(({ k, ...w }) => w) }));
-const terisi = (f) => Boolean(f.pelanggan || f.dibutuhkan || f.catatan)
+const terisi = (f) => Boolean(f.pelanggan || f.dibutuhkan || f.arahan || f.catatan)
   || JSON.stringify(tanpaKunci(f.items)) !== JSON.stringify(tanpaKunci([blankItem()]));
 
-/** Isian form → badan `POST /special-orders`. Judul = nama barangnya, tidak ditanyakan dua kali. */
-export function susunPesanan(f, ajukan) {
-  const items = f.items.map(susunBarang);
+/** Isian form → badan `POST /special-orders`. Judul = nama barangnya, tidak ditanyakan dua kali. `arahan` tercetak di surat ke
+ *  pemasok; `notes` hanya untuk orang dalam. */
+export function susunPesanan(f, ajukan, templates = []) {
+  const items = f.items.map((it) => susunBarang(it, templates));
   const lain = items.length - 1;
   return {
     customer_id: f.pelanggan?.id || "", title: `${items[0].description}${lain ? ` dan ${lain} barang lain` : ""}`, items,
     detail_level: items.every((i) => i.source_template_id || (i.fabric_type && i.gramasi)) ? "full" : "reference",
-    expected_delivery: f.dibutuhkan, shipping_address_id: f.alamat, notes: f.catatan.trim(), submit_for_approval: ajukan,
+    expected_delivery: f.dibutuhkan, shipping_address_id: f.alamat, arahan: f.arahan.trim(), notes: f.catatan.trim(), submit_for_approval: ajukan,
   };
 }
 
@@ -45,6 +46,7 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
   const [foto, setFoto] = useState({});   // kunci barang → berkas; diunggah sesudah pesanannya tersimpan
   const [templates, setTemplates] = useState([]);
   const [artworks, setArtworks] = useState([]);
+  const [catatanBuka, setCatatanBuka] = useState(Boolean(f.catatan));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const intent = useIntentKey("pesanan-khusus");
@@ -82,7 +84,7 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
 
   const simpan = async (ajukan) => {
     setBusy(true); setErr("");
-    const badan = susunPesanan(f, ajukan);
+    const badan = susunPesanan(f, ajukan, templates);
     let pesanan;
     try {
       pesanan = (await intent.send(badan, (k) => axios.post(`${API}/special-orders`, badan, withKey({}, k)))).data;
@@ -100,7 +102,7 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
     if (hidup.current) setBusy(false);
     onCreated(pesanan, gagal.length ? `${gagal.length} foto belum terunggah (${gagal.join(", ")}). Unggah lagi di rincian pesanannya.` : "");
   };
-  const mulaiBaru = () => { setF(kosong()); setFoto({}); setDraf(null); };
+  const mulaiBaru = () => { setF(kosong()); setFoto({}); setDraf(null); setCatatanBuka(false); };
 
   return (
     <FormModal open onClose={onCancel} testId="special-order-form" title="Pesanan khusus baru" error={err} busy={busy} dirty={banyakFoto > 0}
@@ -132,10 +134,16 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
                 <PilihAlamatKirim bolehNanti customer={f.pelanggan} value={f.alamat} onChange={(v) => isi("alamat", v)} onCustomer={(c) => isi("pelanggan", c)} testId="od-address" />
               </Isian>
             )}
-            <Isian label="Catatan" className="sm:col-span-2">
-              <textarea className="textarea" rows={3} data-testid="od-notes" value={f.catatan} onChange={(e) => isi("catatan", e.target.value)}
-                placeholder="mis. contoh kain diterima 19 Sep, warna sedikit lebih tua dari contohnya" />
+            <Isian label="Arahan untuk pembuat" className="sm:col-span-2">
+              <textarea className="textarea" rows={3} data-testid="od-arahan" value={f.arahan} onChange={(e) => isi("arahan", e.target.value)}
+                placeholder="mis. warna sedikit lebih tua dari contohnya. Ikut tercetak di surat ke pemasok." />
             </Isian>
+            {catatanBuka ? (
+              <Isian label="Catatan internal" className="sm:col-span-2">
+                <textarea className="textarea" rows={2} data-testid="od-notes" value={f.catatan} onChange={(e) => isi("catatan", e.target.value)}
+                  placeholder="Hanya dibaca orang dalam, tidak pernah tercetak" />
+              </Isian>
+            ) : <Button jenis="teks" kecil icon={Plus} className="w-fit" onClick={() => setCatatanBuka(true)} testId="od-notes-open">Tambah catatan internal</Button>}
           </div>
         </Bagian>
         {kurang.length > 0 && terisi(f) && <p className="text-fs-12 text-kn-text-2" data-testid="od-problems">Belum diisi: {kurang.join(", ")}.</p>}

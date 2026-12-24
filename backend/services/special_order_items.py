@@ -55,6 +55,23 @@ async def _parent_of(item: Dict[str, Any]) -> Dict[str, str]:
     raise ItemError("Item bersumber induk produk wajib memilih induk/produk.")
 
 
+SIFAT_KAIN = ("fabric_type", "gramasi", "lebar")
+
+
+async def sifat_kain(item: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-A — jenis kain, gramasi, dan lebar (cm) dari kain dasar yang dipilih; yang kosong di masternya tidak ikut. Master
+    menyimpan lebar dalam meter."""
+    out: Dict[str, Any] = {}
+    for koleksi, kunci in (("products", "source_product_id"), ("product_templates", "source_template_id")):
+        dok = await db[koleksi].find_one({"id": item[kunci]}, {"_id": 0, **{k: 1 for k in SIFAT_KAIN}}) if item.get(kunci) else None
+        for k in SIFAT_KAIN:
+            if (dok or {}).get(k) and not out.get(k):
+                out[k] = dok[k]
+    if out.get("lebar") and float(out["lebar"]) <= 10:
+        out["lebar"] = round(float(out["lebar"]) * 100, 1)
+    return out
+
+
 async def rapikan_warna(sumber: Dict[str, Any], types: List[str], di_mana: str) -> Dict[str, Any]:
     """G1-A — warna yang diminta pada satu item (atau spesifikasi pesanan): warna Pustaka (`color_id`) dan/atau warna bebas
     (`{name, hex, pantone_code, note}`). Hasil: `color_targets[]` terpotret + `color_id` = warna Pustaka pertama."""
@@ -113,6 +130,7 @@ async def build_items(raw: List[Dict[str, Any]], entity_id: str, customer_id: st
             item.update({**kain, "source_design_id": d["id"], "source_design_code": d.get("code", ""),
                          "source_label": " · ".join(x for x in (f"{d.get('code') or ''} {d.get('title') or ''}".strip(),
                                                                 kain.get("source_label", "")) if x)})
+        item.update(await sifat_kain(item))   # G6-A — kain dasar yang menentukan; isian form hanya melengkapi yang kosong
         item["subtotal"] = round(qty * item["target_price"], 2)
         out.append(item)
     return out

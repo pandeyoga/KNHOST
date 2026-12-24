@@ -294,9 +294,12 @@ async def update_line_qty(pr_id: str, line_no: int, quantity: float, reason: str
                         "approval_required": True, "required_approval_role": appr["required_role"],
                         "approved_by": None, "approved_at": None})
             note += " — nilai naik, kembali menunggu persetujuan"
-    await pintu_status.tulis(
-        "purchase_requisitions", {"id": pr_id}, {"$set": upd, "$push": {"timeline": timeline_entry(
-            "line_qty_changed", note, actor.get("name", ""), reason.strip())}})
+    # G6-A — isi baris ditulis utuh: yang sedang/baru dibeli orang lain tidak boleh tertimpa catatan lama.
+    hasil = await pintu_status.tulis(
+        "purchase_requisitions", {"id": pr_id, "updated_at": pr.get("updated_at"), "saga_lock": {"$exists": False}},
+        {"$set": upd, "$push": {"timeline": timeline_entry("line_qty_changed", note, actor.get("name", ""), reason.strip())}})
+    if not hasil.matched_count:
+        raise ValueError(f"{pr.get('number') or 'Permintaan ini'} baru saja dibeli atau diubah orang lain. Muat ulang lalu coba lagi.")
     # W2-REQ-07 — replan: reservasi PR (yang belum pindah ke MKO) dihitung ulang dari qty baru.
     from services import material_reservation_service as _mres
     await _mres.release(pr_id, f"replan qty baris {line_no}", actor.get("name", ""))
@@ -487,10 +490,14 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
             pid = it.get("product_id")
             if not pid:
                 continue
+            # G6-A — hanya sisa yang belum dibeli: yang sudah jadi PO sudah terhitung di `on_order`.
+            sisa = max(float(it.get("quantity", 0) or 0) - float(it.get("realized_qty") or 0), 0.0)
+            if sisa <= 0:
+                continue
             try:
-                jml = await uomr.jumlah_dasar(it, prod_by_id.get(pid) or {}, engine=mesin)
+                jml = await uomr.jumlah_dasar(it, prod_by_id.get(pid) or {}, sisa, engine=mesin)
             except uomr.UomRuleError:   # PR lama bersatuan tanpa aturan: angka dokumennya, seperti sebelumnya
-                jml = float(it.get("quantity", 0) or 0)
+                jml = sisa
             on_request[pid] = on_request.get(pid, 0.0) + jml
             lst = existing_prs.setdefault(pid, [])
             if pr.get("number") and pr["number"] not in lst:
