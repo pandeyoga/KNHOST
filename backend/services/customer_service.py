@@ -197,7 +197,7 @@ async def compute_customer_credit(customer: Dict[str, Any], entity_id: Optional[
     # tidak pernah telat. Pesanan bertermin tunai tanpa DP tetap DILEWATI (perilaku hari ini; CR-T3 yang mengubahnya):
     # tercatat = `ar_delivered − cash_term_amount`, belum dikirim = `open_orders_amount − cash_term_open_amount`.
     from services import customer_balance_service as cbs
-    tot = await cbs.get_many(cid, [pt] if pt else None)
+    tot = await cbs.get_many(cid, [pt] if pt else None, siap=(cache or {}).get("saldo"))
     ledger = to_cents(tot["ar_delivered"]) - to_cents(tot["cash_term_amount"])
     ar = ledger + to_cents(tot["open_orders_amount"]) - to_cents(tot["cash_term_open_amount"])
     overdue = to_cents(tot["overdue_amount"])
@@ -226,22 +226,48 @@ async def compute_customer_credit(customer: Dict[str, Any], entity_id: Optional[
     }
 
 
-async def enrich_customer(customer: Dict[str, Any], with_credit: bool = True) -> Dict[str, Any]:
-    """Tambah assigned_sales_name + ringkasan kredit ke dokumen customer."""
+async def _nama_akun(uid: str, cache: Optional[Dict[str, Any]] = None) -> str:
+    nama = (cache or {}).setdefault("nama_akun", {}) if cache is not None else {}
+    if uid not in nama:
+        nama[uid] = ((await db.users.find_one({"id": uid}, {"_id": 0, "name": 1})) or {}).get("name", "")
+    return nama[uid]
+
+
+async def siapkan_kredit(customers: List[Dict[str, Any]], entity_id: Optional[str] = None, *, periksa: bool = True) -> Dict[str, Any]:
+    """G5-D — cache untuk menghitung kredit BANYAK pelanggan: profil kredit dan saldo tersimpan diambil massal, ambang &
+    plafon bawaan sekali per PT. Diteruskan ke `compute_customer_credit(..., cache=)` / `enrich_customer(..., cache=)`.
+    `periksa` = lihat `customer_balance_service.muat` (ringkasan beranda: False)."""
+    from services import credit_profile_service as cps
+    from services import customer_balance_service as cbs
+    cache = cps.cache_baru()
+    await cps.muat_profil(cache, [c.get("id") for c in customers])
+    pt = entity_id if entity_id and entity_id != "all" else ""
+    await cbs.muat(cache, [(c.get("id") or "", pt or c.get("entity_id") or "") for c in customers], periksa=periksa)
+    return cache
+
+
+async def enrich_banyak(customers: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`enrich_customer` (dengan kredit) untuk daftar — kueri massal, hasil sama dengan satu per satu."""
+    cache = await siapkan_kredit(customers)
+    return [await enrich_customer(c, cache=cache) for c in customers]
+
+
+async def enrich_customer(customer: Dict[str, Any], with_credit: bool = True,
+                          cache: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Tambah assigned_sales_name + ringkasan kredit ke dokumen customer. `cache` = lihat `siapkan_kredit`."""
     c = safe_doc(customer)
     if c.get("assigned_sales_id") and not c.get("assigned_sales_name"):
-        u = await db.users.find_one({"id": c["assigned_sales_id"]}, {"_id": 0, "name": 1})
-        c["assigned_sales_name"] = (u or {}).get("name", "")
+        c["assigned_sales_name"] = await _nama_akun(c["assigned_sales_id"], cache)
     if not c.get("assigned_sales_name"):
         # M19 (pemilik 16 Nov) — sales penanggung jawab tampil "—" walau pelanggan punya tim sales: jatuh ke PIC tim.
         pic = pic_of(c.get("sales_team") or [])
         if pic:
             nm = pic.get("name") or ""
             if not nm and pic.get("sales_id"):
-                nm = ((await db.users.find_one({"id": pic["sales_id"]}, {"_id": 0, "name": 1})) or {}).get("name", "")
+                nm = await _nama_akun(pic["sales_id"], cache)
             c["assigned_sales_name"] = nm
     if with_credit:
-        c["credit"] = await compute_customer_credit(c)
+        c["credit"] = await compute_customer_credit(c, cache=cache)
     return c
 
 

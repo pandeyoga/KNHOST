@@ -30,7 +30,7 @@ import { fmtDate, fmtTgl, list, Notice } from "./mdMobileParts";
 // diajukan) DIGANTI form desktop `purchasing/PrCreateModal` (keputusan pemilik: form input HP tidak diringkas): pemilih
 // artikel → warna (nama KN / supplier), pemenuhan beli/makloon, roll, lokasi kirim, supplier preferensi (disaring ke yang
 // berkontrak / terdaftar, bisa "Tampilkan semua"), alasan jalur restock, "Langsung ajukan" opsional, total estimasi.
-// Data master dimuat SAMA dengan desktop (`PurchaseRequisitions.loadMasters`: /products, /warehouses, /suppliers;
+// Data master dimuat SAMA dengan desktop (`PurchaseRequisitions.loadMasters`: /warehouses, /suppliers;
 // gagal = daftar kosong) — bedanya hanya waktunya: saat "Buat PR bahan" pertama diketuk (hemat kuota HP).
 const PR_STATUS_TEXT = { approved: "diajukan & langsung disetujui", pending_approval: "diajukan — menunggu persetujuan", draft: "tersimpan sebagai draf" };
 export const prCreatedText = (pr) => `${pr?.number || "PR"} ${PR_STATUS_TEXT[pr?.status] || "tersimpan"}.`;
@@ -63,9 +63,9 @@ function usePrMasters(wanted, onGalat) {
     if (!wanted || masters) return;
     let gagal = false;   // 403 = memang bukan haknya; selain itu orangnya diberi tahu, bukan disuguhi pilihan kosong
     const ambil = (p) => axios.get(`${API}/${p}`).then((r) => list(r.data)).catch((e) => { gagal = gagal || e?.response?.status !== 403; return []; });
-    Promise.all(["products", "warehouses", "suppliers"].map(ambil)).then(([products, warehouses, suppliers]) => {
-      setMasters({ products, warehouses, suppliers });
-      if (gagal) onGalat("Sebagian pilihan barang, gudang, atau pemasok belum bisa dimuat. Buka lagi halaman ini.");
+    Promise.all(["warehouses", "suppliers"].map(ambil)).then(([warehouses, suppliers]) => {
+      setMasters({ warehouses, suppliers });
+      if (gagal) onGalat("Sebagian pilihan gudang atau pemasok belum bisa dimuat. Buka lagi halaman ini.");
     });
   }, [wanted, masters]);   // eslint-disable-line react-hooks/exhaustive-deps
   return masters;
@@ -110,7 +110,7 @@ export function MobilePurchaseRequisitions({ focusId, selectedEntity, user }) {
         footer={h.total > 20 && <PaginationBar testId="m-pr-halaman" label="permintaan" {...propHalaman(h)}
           exportConfig={{ filename: "permintaan-pembelian", columns: KOLOM_UNDUH_PR, rows: h.items, fetchAll: h.fetchAll }} />} />
       {buka && masters && (
-        <PrCreateModal products={masters.products} warehouses={masters.warehouses} suppliers={masters.suppliers} selectedEntity={selectedEntity}
+        <PrCreateModal warehouses={masters.warehouses} suppliers={masters.suppliers} selectedEntity={selectedEntity}
           onCancel={() => setBuka(false)} onCreated={(pr) => { setBuka(false); setMsg({ ok: true, text: prCreatedText(pr) }); h.refresh(); }} />
       )}
       {rinci && (

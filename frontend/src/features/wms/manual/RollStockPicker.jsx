@@ -12,12 +12,12 @@
 import { useMemo, useState } from "react";
 import { ListPlus, X } from "lucide-react";
 import BinSelect from "../../../components/BinSelect";
-import KNSelect from "../../../components/KNSelect";
 import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { SearchInput } from "../../../components/ListPageParts";
 import { usePagedList } from "../../../hooks/usePagedList";
 import { formatQty } from "../../../utils/formatters";
+import ProductSelect from "../../../components/ProductSelect";
 
 //: INV-UI-07 — Unduh CSV kolom-layar (selain Excel lewat `exportSpec`): seluruh roll hasil saringan, bukan hanya halaman ini.
 const CSV_KOLOM = [
@@ -30,7 +30,7 @@ const CSV_KOLOM = [
   { key: "unit", header: "Satuan" },
 ];
 
-export default function RollStockPicker({ warehouseId, entityId, products = [], sudahAda, onTambah, onClose }) {
+export default function RollStockPicker({ warehouseId, entityId, sudahAda, onTambah, onClose }) {
   const [produk, setProduk] = useState("");
   const [rak, setRak] = useState("");
   const [cari, setCari] = useState("");
@@ -44,8 +44,6 @@ export default function RollStockPicker({ warehouseId, entityId, products = [], 
   }), [warehouseId, entityId, produk, rak]);
   const paged = usePagedList("/inventory/rolls", { pageSize: 20, params, search: cari });
   const rows = paged.items || [];
-  const opsiProduk = useMemo(() => [{ value: "", label: "Semua produk" },
-    ...products.map((p) => ({ value: p.id, label: `${p.sku} — ${p.name}` }))], [products]);
   const dipilih = Object.values(pilih);
   const bisaDipilih = (r) => !sudahAda.has(r.id);
   const halamanBisa = rows.filter(bisaDipilih);
@@ -98,8 +96,9 @@ export default function RollStockPicker({ warehouseId, entityId, products = [], 
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <SearchInput testId="bkl-pick-search" placeholder="Cari nomor roll atau lot" value={cari} onChange={setCari}
           className="min-w-[180px] flex-1" />
-        <KNSelect data-testid="bkl-pick-product" aria-label="Produk" className="field !w-auto min-w-[180px]" value={produk}
-          options={opsiProduk} searchable onValueChange={(v) => setProduk(v || "")} />
+        <div className="min-w-[180px] max-w-[260px]">
+          <ProductSelect compact triggerTestId="bkl-pick-product" value={produk} label="Semua produk" onSelect={(p) => setProduk(p.id)} onClear={() => setProduk("")} />
+        </div>
         <BinSelect data-testid="bkl-pick-bin" aria-label="Rak" className="field !w-auto min-w-[160px]" warehouseId={warehouseId}
           value={rak} emptyLabel="Semua rak" onChange={(v) => setRak(v || "")} />
       </div>

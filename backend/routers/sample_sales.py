@@ -38,7 +38,7 @@ class OrderCutIn(BaseModel):
 @router.get("/sample-prices")
 async def list_sample_prices(request: Request) -> List[Dict[str, Any]]:
     await require_permission(request, "product", "view")
-    tpls = await db.product_templates.find({}, {"_id": 0, "id": 1, "name": 1, "base_unit": 1, "base_price": 1}).to_list(2000)
+    tpls = await db.product_templates.find({}, {"_id": 0, "id": 1, "name": 1, "base_unit": 1, "base_price": 1}).to_list(None)
     masters = {m["template_id"]: m for m in await db.sample_price_master.find({}, {"_id": 0}).to_list(2000)}
     return [{"template_id": t["id"], "template_name": t.get("name"), "unit": t.get("base_unit") or "yard",
              "list_price": float(t.get("base_price") or 0),

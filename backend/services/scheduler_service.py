@@ -49,6 +49,7 @@ from services import rfid_v2_health as rfidhealth         # PREP-D1 — kesehata
 from services import gate_txn_service as gatetxn          # PREP-H — ulang transaksi gate tertunda/gagal
 from services import rfid_v2_retention as rfidretention   # PREP-H — masa simpan bukti gate (arsip → hapus)
 from services import log_retention as logretention         # FIX-7 — masa simpan log teknis (runs/outbox)
+from services import penyimpanan_foto as _foto_awan      # G9-A — kirim & bersihkan foto di Cloudflare
 from services import wa_alert_service as wa
 from services import analytics_facts as _facts           # Tanya KN F1 — fakta penjualan
 from services import incentive_facts as _incentive_facts  # KM-T1 — fakta insentif (omzet terkirim & pencairan)
@@ -408,6 +409,16 @@ JOBS: List[Dict[str, Any]] = [
                     "dihapus. Mode uji coba hanya menghitung. Setelan: ops.log_retention_* / ops.*_retention_days.",
      "kind": "daily", "hour": 3, "minute": 40, "fn": logretention.job_log_retention,
      "link": "settings-config"},
+    # ── G9-A — penyimpanan foto di Cloudflare (tidak melakukan apa pun selama belum dihidupkan) ──
+    {"id": "foto_awan_kirim", "label": "Kirim Foto ke Cloudflare",
+     "description": "Mengirim foto yang masih di server ke Cloudflare: foto lama yang dipindahkan lewat tombol, dan foto baru "
+                    "yang terpaksa disimpan di server saat Cloudflare tidak bisa dihubungi. Setiap foto dicocokkan isinya "
+                    "sebelum salinan di server boleh dihapus.",
+     "kind": "interval", "interval_minutes": 10, "fn": _foto_awan.tugas_kirim, "link": "admin"},
+    {"id": "foto_terhapus_buang", "label": "Buang Foto Terhapus di Cloudflare",
+     "description": "Foto yang dihapus pengguna disimpan dulu di Cloudflare selama masa simpannya (Pengaturan: masa simpan "
+                    "foto terhapus), lalu dibuang.",
+     "kind": "daily", "hour": 3, "minute": 50, "fn": _foto_awan.tugas_buang_terhapus, "link": "admin"},
     # ── 2026-09 — giliran Anda ───────────────────────────────────────────
     {"id": "turn_scan", "label": "Pemberitahuan Giliran Anda",
      "description": "Menyapu SO, PO, retur penjualan/pembelian, dan permintaan sample: setiap dokumen "

@@ -35,6 +35,7 @@ import { LIVE_TOPICS_WMS } from "../liveWmsTopics";
 import useMovementTypes, { movementTypeOptions } from "./useMovementTypes";
 import { formatQty, movTone, CounterpartyBadge, teksLot } from "./inventoryConstants";
 import StockCardPanel from "./StockCardPanel";
+import ProductSelect from "../../../components/ProductSelect";
 
 const PAGE = 50;
 const MAX_LIMIT = 200;      // = batas `limit` server per permintaan
@@ -243,7 +244,7 @@ function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, on
   );
 }
 
-export default function MovementReport({ warehouseId = "", search = "", products = [], perms = {}, refreshKey = 0 }) {
+export default function MovementReport({ warehouseId = "", search = "", perms = {}, refreshKey = 0 }) {
   const [dari, setDari] = useState(awalBulanWib);
   const [sampai, setSampai] = useState(todayWib);
   const [productId, setProductId] = useState("");
@@ -331,9 +332,6 @@ export default function MovementReport({ warehouseId = "", search = "", products
     } catch (e) { setActionError(apiErrorText(e, "Gagal mengunduh ringkasan Excel.")); } finally { setXlsxBusy(false); }
   };
 
-  const productOptions = useMemo(() => [{ value: "", label: "Semua produk" },
-    ...products.map((p) => ({ value: p.id, label: [p.sku, p.name].filter(Boolean).join(" · ") || "Produk tanpa nama" }))],
-  [products]);
   const filtered = Boolean(productId || lot.trim() || arah || jenis || cari || warehouseId);
   const resetFilters = () => { setProductId(""); setLot(""); setArah(""); setJenis(""); };
   // Pita peringatan: ringkasan (selisih buku, jenis asing, …) + rincian (kata cari terpotong) tanpa kembar.
@@ -348,8 +346,7 @@ export default function MovementReport({ warehouseId = "", search = "", products
         <span className="text-fs-12 text-kn-text-2">s/d</span>
         <div className="w-[170px]"><KNDatePicker value={sampai} onChange={(v) => setSampai(v || todayWib())} min={dari}
           clearable={false} data-testid="mutasi-sampai" placeholder="Sampai tanggal" /></div>
-        <div className="w-[220px]"><KNSelect data-testid="mutasi-produk" value={productId} onValueChange={setProductId}
-          options={productOptions} searchable aria-label="Saring produk" placeholder="Semua produk" /></div>
+        <div className="w-[220px]"><ProductSelect compact triggerTestId="mutasi-produk" value={productId} label="Semua produk" onSelect={(p) => setProductId(p.id)} onClear={() => setProductId("")} /></div>
         <input className="form-input w-[130px]" data-testid="mutasi-lot" value={lot} onChange={(e) => setLot(e.target.value)}
           placeholder="Lot" aria-label="Saring lot" />
         <div className="w-[190px]"><KNSelect data-testid="mutasi-arah" value={arah} onValueChange={setArah}

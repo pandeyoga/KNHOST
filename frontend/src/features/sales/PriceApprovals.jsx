@@ -16,7 +16,9 @@ import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
-import KNSelect from "../../components/KNSelect";
+import ProductSelect from "../../components/ProductSelect";
+import TokoPicker from "../crm/picker/TokoPicker";
+import { ambilBarang } from "../../hooks/useKatalog";
 import ListToolbar from "../../components/ListToolbar";
 import PaginationBar from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -31,7 +33,7 @@ import { notifySuccess } from "../../utils/feedback";
 import { apiErrorText } from "../../utils/apiError";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { hariSejak, lamaTunggu, nadaTunggu } from "../approvals/queueActions";
-import { customerOptionLabel, discountInfo, requesterName } from "./priceApprovals/priceApprovalText";
+import { discountInfo, requesterName } from "./priceApprovals/priceApprovalText";
 
 const STATUS = ["pending", "approved", "rejected", "draft", "superseded", "revoked", "cancelled"];
 const EMPTY_FORM = { customer_id: "", product_id: "", requested_price: "", min_quantity: "", valid_until: "", reason: "" };
@@ -66,8 +68,9 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
   const canReject = can(currentUser?.permissions, "price_approval", "reject");
 
   const [rows, setRows] = useState([]);
-  const [customers, setCustomers] = useState([]);
-  const [products, setProducts] = useState([]);
+  // G5-D — toko & barang dicari di server; yang disimpan hanya pilihannya.
+  const [toko, setToko] = useState(null);
+  const [barang, setBarang] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("pending");
@@ -124,20 +127,16 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
     return () => window.removeEventListener(MUAT_ULANG_EVENT, load);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Pilihan pelanggan & barang hanya dipakai form, jadi dimuat saat form dibuka.
-  useEffect(() => {
-    if (!showForm || customers.length || products.length) return;
-    Promise.all([axios.get(`${API}/customers`), axios.get(`${API}/products`)])
-      .then(([cu, pr]) => { setCustomers(Array.isArray(cu.data) ? cu.data : []); setProducts(Array.isArray(pr.data) ? pr.data : []); })
-      .catch((e) => setFormErr(apiErrorText(e, "Gagal memuat pilihan pelanggan dan barang.")));
-  }, [showForm]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kosongkan = () => { setForm(EMPTY_FORM); setToko(null); setBarang(null); setEditId(""); setFormErr(""); };
+  const resetForm = () => { kosongkan(); setShowForm(false); };
 
-  const resetForm = () => { setForm(EMPTY_FORM); setEditId(""); setShowForm(false); setFormErr(""); };
-
-  const openCreate = () => { setForm(EMPTY_FORM); setEditId(""); setFormErr(""); setShowForm(true); };
+  const openCreate = () => { kosongkan(); setShowForm(true); };
 
   const openEdit = (r) => {
     setEditId(r.id);
+    setToko({ id: r.customer_id, name: r.customer_name || "Pelanggan tanpa nama" });
+    setBarang({ id: r.product_id, name: r.product_name || "", sku: r.sku || r.product_sku || "" });
+    ambilBarang([r.product_id], { jalur: "/products" }).then(([p]) => { if (p) setBarang(p); }).catch(() => {});   // harga normal
     setForm({
       customer_id: r.customer_id, product_id: r.product_id,
       requested_price: String(r.requested_price ?? ""),
@@ -268,24 +267,19 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
         {!editId ? (
           <div className="grid gap-3" data-testid="price-approvals-create">
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1">
+              <div className="grid content-start gap-1">
                 <span className="field-label">Pelanggan *</span>
-                <KNSelect data-testid="price-approvals-customer" className="field" searchable aria-label="Pelanggan"
-                  value={form.customer_id} onValueChange={(v) => setForm((f) => ({ ...f, customer_id: v }))}
-                  placeholder="Pilih pelanggan"
-                  options={customers.map((c) => ({ value: c.id, label: customerOptionLabel(c) }))} />
-              </label>
-              <label className="grid gap-1">
+                <TokoPicker testId="price-approvals-customer" label="Pilih pelanggan" daftar={{}} value={toko} onPick={setToko} onClear={() => setToko(null)} />
+              </div>
+              <div className="grid content-start gap-1">
                 <span className="field-label">Barang *</span>
-                <KNSelect data-testid="price-approvals-product" className="field" searchable aria-label="Barang"
-                  value={form.product_id} onValueChange={(v) => setForm((f) => ({ ...f, product_id: v }))}
-                  placeholder="Pilih barang"
-                  options={products.map((p) => ({ value: p.id, label: `${p.name} (${p.sku})` }))} />
-              </label>
+                <ProductSelect triggerTestId="price-approvals-product" label="Pilih barang" value={barang?.id || ""}
+                  valueName={barang ? `${barang.name} (${barang.sku})` : ""} onSelect={setBarang} />
+              </div>
             </div>
             <SpecialPriceRequestForm allowDraft
-              product={products.find((p) => p.id === form.product_id)}
-              customer={customers.find((c) => c.id === form.customer_id)}
+              product={barang || undefined}
+              customer={toko || undefined}
               onSubmitted={() => { resetForm(); load(); }} onCancel={resetForm} />
           </div>
         ) : (
@@ -296,8 +290,8 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
           setForm={setForm}
           formErr={formErr}
           busyId={busyId}
-          customers={customers}
-          products={products}
+          toko={toko}
+          barang={barang}
           onClose={resetForm}
           onSubmit={submitForm}
         />

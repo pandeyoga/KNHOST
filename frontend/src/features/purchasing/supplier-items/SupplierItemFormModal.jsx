@@ -13,9 +13,11 @@ import { createSupplierItem, patchSupplierItem } from "./supplierItemsApi";
 import FormModal from "../../../components/FormModal";
 
 import useDomainEnums from "../../../hooks/useDomainEnums";
+import ProductSelect from "../../../components/ProductSelect";
+import { useBarangDikenal } from "../../../hooks/useKatalog";
 
 export default function SupplierItemFormModal({
-  editing, suppliers, products, selectedEntity, onClose, onSaved,
+  editing, suppliers, selectedEntity, onClose, onSaved,
 }) {
   const { options: enumOptions } = useDomainEnums();   // GRN Fase 0.4 — grade dari SSOT
   const isEdit = Boolean(editing?.id);
@@ -54,8 +56,8 @@ export default function SupplierItemFormModal({
   }, [editing]);
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
-  const product = useMemo(
-    () => products.find((p) => p.id === form.product_id) || null, [products, form.product_id]);
+  const [barang, ingatBarang] = useBarangDikenal([form.product_id]);   // G5-D — barang dicari di server
+  const product = barang.find((p) => p.id === form.product_id) || null;
   const baseUnit = product?.base_unit || "";
   const convPreview = useMemo(() => {
     const f = parseFloat(form.conv_factor);
@@ -113,8 +115,8 @@ export default function SupplierItemFormModal({
       <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
         <Isian label="Pemasok *"><KNSelect data-testid="supplier-item-supplier" className="field" value={form.supplier_id} onValueChange={(v) => set("supplier_id", v)}
           placeholder="Pilih pemasok" disabled={isEdit} options={suppliers.map((s) => ({ value: s.id, label: s.name }))} /></Isian>
-        <Isian label="Barang kita *"><KNSelect data-testid="supplier-item-product" className="field" value={form.product_id} onValueChange={(v) => set("product_id", v)}
-          placeholder="Pilih barang" options={products.filter((p) => p.status !== "inactive").map((p) => ({ value: p.id, label: `${p.name}, ${p.sku}` }))} /></Isian>
+        <Isian label="Barang kita *"><ProductSelect triggerTestId="supplier-item-product" value={form.product_id} label="Pilih barang" params={{ aktif: true }}
+          valueName={product ? `${product.name}, ${product.sku}` : ""} onSelect={(p) => { ingatBarang(p); set("product_id", p.id); }} /></Isian>
         <Isian label="Kode dari pemasok *"><input data-testid="supplier-item-sku" className="field" value={form.supplier_sku} onChange={(e) => set("supplier_sku", e.target.value)} placeholder="Contoh: TX-COT-30S" /></Isian>
         <Isian label="Nama dari pemasok"><input data-testid="supplier-item-name" className="field" value={form.supplier_item_name} onChange={(e) => set("supplier_item_name", e.target.value)} placeholder="Contoh: Cotton Combed 30s" /></Isian>
         <Isian label="Warna dari pemasok"><input data-testid="supplier-item-color" className="field" value={form.supplier_color || ""} onChange={(e) => set("supplier_color", e.target.value)} placeholder="Contoh: Navy Dark" /></Isian>

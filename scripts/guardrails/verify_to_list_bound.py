@@ -11,11 +11,18 @@ daftar-kecuali tidak menjadi kuburan alasan basi.
 Cakupan: backend/**/*.py KECUALI berkas uji/POC/seed/skrip migrasi (`backend/scripts/`,
 `backend/tests/`, `*test*`, `*_poc*`, `seed_*`, `_smoke*`, `poc_*`).
 
+G5-D — aturan kedua: membaca SELURUH koleksi besar (saringan kosong) dengan batas angka, `db.products.find({}).to_list(2000)`,
+juga dilarang: di data besar barang ke-2.001 dianggap tidak ada (nama kosong, "Produk tidak ditemukan", jumlah kurang).
+Pakai `services/muat_data.py` (`produk_untuk`, `peta_dokumen`, `per_kelompok`), agregasi, atau `to_list(None)` dengan
+proyeksi kolom. Bacaan berbatas yang memang "sekian baris saja" ditulis `.limit(n).to_list(n)`. Bacaan bersaring yang tetap
+terpotong saat berjalan ditandai `backend/batas_baca.py`.
+
 Pakai:  python3 scripts/guardrails/verify_to_list_bound.py
         python3 scripts/guardrails/verify_to_list_bound.py --self-test
 """
 from __future__ import annotations
 
+import ast
 import os
 import re
 import sys
@@ -32,13 +39,48 @@ EXCLUDE_NAME = re.compile(r"(test|_poc|^poc_|^seed_|^_smoke|^_)", re.I)
 # Kunci: (path relatif ke backend, n). Nilai: (jumlah kejadian yang DIIZINKAN, alasan ≥20 huruf).
 # Menambah kejadian baru di berkas yang sama dengan n sama → jumlah naik → MERAH.
 ALLOWLIST: dict[tuple[str, int], tuple[int, str]] = {
-    ("services/lot_migration.py", 100000): (3, "migrasi lot satu-kali (dipicu admin), bukan jalur request harian — hutang T-03 Lapis 4"),
-    ("services/roll_service.py", 100000): (2, "rebuild inventory_balances dari rolls (seed/migrasi), proyeksi 3 field — hutang T-03"),
-    ("services/so_status.py", 100000): (1, "migrasi status SO massal (proyeksi sempit), bukan endpoint daftar — hutang T-03"),
-    ("services/stock_analytics_service.py", 100000): (1, "roll fisik ber-sisa (length_remaining>0) per scope untuk aging — hutang T-03 agregasi"),
-    ("services/financial_statement_service.py", 100000): (1, "laporan keuangan: journal_entries tersaring tanggal/entitas, proyeksi lines — hutang T-03 agregasi"),
-    ("services/gl_service.py", 50000): (2, "trial balance / buku besar per akun: journal_entries tersaring status+tanggal — hutang T-03 agregasi"),
 }
+
+# G5-D — koleksi yang tumbuh sampai puluhan/ratusan ribu baris (master & transaksi).
+KOLEKSI_BESAR = frozenset({
+    "products", "product_templates", "customers", "entity_prices", "customer_prices", "sales_orders", "shipments", "wms_tasks",
+    "journal_entries", "inventory_rolls", "inventory_movements", "inventory_balances", "inventory_lots", "cash_transactions",
+    "ar_receipts", "purchase_orders", "vendor_bills", "payment_plans", "customer_balances", "credit_notes"})
+# Pengisian awal basis data (bukan jalur permintaan): (berkas, koleksi) → alasan.
+BOLEH_UTUH: dict[tuple[str, str], str] = {}
+
+
+def _utuh_berbatas(src: str) -> list[tuple[int, str, int]]:
+    """[(baris, koleksi, n)] pembacaan `db.<koleksi besar>.find({}…).to_list(n)` tanpa `.limit(...)`."""
+    out = []
+    for node in ast.walk(ast.parse(src)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "to_list" and node.args
+                and isinstance(node.args[0], ast.Constant) and type(node.args[0].value) is int):
+            continue
+        x, berlimit = node.func.value, False
+        while isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute) and x.func.attr != "find":
+            berlimit |= x.func.attr == "limit"
+            x = x.func.value
+        if berlimit or not (isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute)):
+            continue
+        k = x.func.value
+        nama = k.attr if isinstance(k, ast.Attribute) else (
+            k.slice.value if isinstance(k, ast.Subscript) and isinstance(k.slice, ast.Constant) else "")
+        kosong = not x.args or (isinstance(x.args[0], ast.Dict) and not x.args[0].keys)
+        if nama in KOLEKSI_BESAR and kosong:
+            out.append((node.lineno, nama, node.args[0].value))
+    return out
+
+
+def scan_utuh(root: Path = BACKEND) -> dict[tuple[str, str], list[tuple[int, int]]]:
+    found: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    for f in sorted(root.rglob("*.py")):
+        rel = str(f.relative_to(root))
+        if any(p in f"/{rel}" for p in EXCLUDE_PARTS) or EXCLUDE_NAME.search(f.name) or "/tests_mem/" in f"/{rel}":
+            continue
+        for ln, kol, n in _utuh_berbatas(f.read_text(errors="ignore")):
+            found.setdefault((rel, kol), []).append((ln, n))
+    return found
 
 
 def scan(root: Path = BACKEND) -> dict[tuple[str, int], list[int]]:
@@ -78,6 +120,22 @@ def check(found: dict[tuple[str, int], list[int]], allow=ALLOWLIST) -> Guard:
     return g
 
 
+def check_utuh(g: Guard, found: dict[tuple[str, str], list[tuple[int, int]]], boleh=None) -> Guard:
+    boleh = BOLEH_UTUH if boleh is None else boleh
+    for (rel, kol), titik in sorted(found.items()):
+        g.bump()
+        if len(boleh.get((rel, kol), "").strip()) >= 20:
+            continue
+        for ln, n in titik:
+            g.add(f"backend/{rel}:{ln} — `{kol}` dibaca utuh tetapi berhenti di {n} baris: selebihnya dianggap tidak ada. Pakai "
+                  "services/muat_data.py, agregasi, atau `.limit(n)` bila memang hanya sekian baris yang dimaksud.")
+    for rel, kol in boleh:
+        g.bump()
+        if (rel, kol) not in found:
+            g.add(f"backend/{rel} `{kol}` ada di BOLEH_UTUH tetapi tidak lagi di kode — hapus entrinya (ratchet).")
+    return g
+
+
 def self_test() -> int:
     fails = 0
 
@@ -104,7 +162,22 @@ def self_test() -> int:
          {("services/x.py", 50000): (1, "alasan yang cukup panjang untuk lolos")}, True)
     case("berkas uji/POC/seed dikecualikan → hijau",
          scan_fake("x = await db.a.find().to_list(999999)\n", name="test_core_x_poc.py"), {}, False)
-    real = check(scan())
+
+    def utuh(name, src, red, boleh=None):
+        nonlocal fails
+        found = {("services/x.py", kol): [(ln, n)] for ln, kol, n in _utuh_berbatas(src)}
+        merah = bool(check_utuh(Guard("INV-PERF-01", "uji"), found, boleh or {}).violations)
+        fails += 0 if merah == red else 1
+        print(f"  [{G if merah == red else R}{'PASS' if merah == red else 'FAIL'}{X}] {name} → {'MERAH' if merah else 'hijau'}")
+
+    utuh("peta semua barang berbatas 2000 → MERAH", "async def f():\n x = await db.products.find({}, {'_id': 0}).to_list(2000)\n", True)
+    utuh("bentuk db['products'].sort(...) → MERAH", "async def f():\n x = await db['products'].find().sort('a', 1).to_list(500)\n", True)
+    utuh("to_list(None) → hijau", "async def f():\n x = await db.products.find({}).to_list(None)\n", False)
+    utuh("`.limit(20)` disengaja → hijau", "async def f():\n x = await db.products.find({}).limit(20).to_list(20)\n", False)
+    utuh("bersaring → hijau (ditandai saat berjalan)", "async def f():\n x = await db.products.find({'id': 1}).to_list(20)\n", False)
+    utuh("koleksi kecil → hijau", "async def f():\n x = await db.warehouses.find({}).to_list(100)\n", False)
+    utuh("entri BOLEH_UTUH basi → MERAH", "x = 1\n", True, {("services/y.py", "products"): "alasan yang cukup panjang untuk lolos"})
+    real = check_utuh(check(scan()), scan_utuh())
     ok = not real.violations
     fails += 0 if ok else 1
     print(f"  [{G if ok else R}{'PASS' if ok else 'FAIL'}{X}] kode nyata saat ini HIJAU ({len(real.violations)} pelanggaran)")
@@ -126,7 +199,7 @@ def scan_fake(src: str, name: str = "services/fake_service.py") -> dict:
 def main() -> int:
     if "--self-test" in sys.argv:
         return self_test()
-    return check(scan()).finish()
+    return check_utuh(check(scan()), scan_utuh()).finish()
 
 
 if __name__ == "__main__":

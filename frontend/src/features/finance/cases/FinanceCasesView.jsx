@@ -43,7 +43,6 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
   const [playbooks, setPlaybooks] = useState([]);
   const [reasons, setReasons] = useState([]);
   const [policy, setPolicy] = useState(null);
-  const [customers, setCustomers] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [active, setActive] = useState(null);
@@ -82,18 +81,16 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
     const ok = (res, act) => !perms || can(perms, res, act);
     try {
       const kosong = Promise.resolve({ data: [] });
-      const [pb, rs, pol, cust, acc] = await Promise.all([
+      const [pb, rs, pol, acc] = await Promise.all([
         axios.get(`${API}/finance-cases/playbooks`),
         axios.get(`${API}/finance-cases/reasons`),
         axios.get(`${API}/finance-cases/policy`),
-        ok("customer", "view") ? axios.get(`${API}/customers`).catch(() => ({ data: [] })) : kosong,
         ok("cash", "view") ? axios.get(`${API}/bank-accounts`).catch(() => ({ data: [] })) : kosong,
       ]);
       setPlaybooks(Array.isArray(pb.data) ? pb.data : []);
       setReasons(Array.isArray(rs.data) ? rs.data : []);
       setPolicy(pol.data || null);
       const list = (d) => (Array.isArray(d) ? d : (d?.items || []));
-      setCustomers(list(cust.data));
       setAccounts(list(acc.data));
     } catch (e) { fail(e); }
     /**
@@ -306,7 +303,7 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
 
       {wizard && policy && (
         <CasePlaybookWizard caseData={wizard} reasons={reasons} entities={entities}
-          customers={customers} suppliers={suppliers} accounts={accounts} policy={policy}
+          suppliers={suppliers} accounts={accounts} policy={policy}
           onClose={() => setWizard(null)}
           onDone={async (updated) => {
             setWizard(null);
@@ -327,7 +324,7 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
       )}
 
       {creating && (
-        <CaseCreateModal playbooks={playbooks} customers={customers} suppliers={suppliers}
+        <CaseCreateModal playbooks={playbooks} suppliers={suppliers}
           onClose={() => setCreating(false)}
           onCreated={async (c) => {
             setCreating(false);

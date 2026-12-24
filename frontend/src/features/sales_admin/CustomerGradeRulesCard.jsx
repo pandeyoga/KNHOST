@@ -4,10 +4,10 @@ import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import KNSelect from "../../components/KNSelect";
+import PelangganSelect from "../crm/picker/PelangganSelect";
 
 /** P04 IMP-11 / DEC-04 — form aturan grade per pelanggan (belum ada data; diisi Admin Sales). */
 export default function CustomerGradeRulesCard({ selectedEntity = "all" }) {
-  const [customers, setCustomers] = useState([]);
   const [cid, setCid] = useState("");
   const [rule, setRule] = useState({ min_grade: "", preferred_grades: [], accept_bs: false, note: "" });
   const { options, gradeRank } = useDomainEnums();
@@ -16,12 +16,6 @@ export default function CustomerGradeRulesCard({ selectedEntity = "all" }) {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    const params = selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity, with_credit: false } : { with_credit: false };
-    axios.get(`${API}/customers`, { params }).then((r) => setCustomers(Array.isArray(r.data) ? r.data : r.data?.items || []))
-      .catch(() => setCustomers([]));
-  }, [selectedEntity]);
 
   useEffect(() => {
     if (!cid) return;
@@ -62,8 +56,8 @@ export default function CustomerGradeRulesCard({ selectedEntity = "all" }) {
     <section className="section-card" data-testid="grade-rules-card">
       <div className="section-head"><div className="flex items-center gap-2"><Award size={15} className="text-kn-action" /><h2>Aturan Grade Pelanggan</h2></div></div>
       <div className="grid gap-2.5 p-3 text-fs-12">
-        <KNSelect data-testid="grade-rule-customer" className="input" value={cid} onValueChange={setCid} placeholder="Pilih pelanggan…" aria-label="Pelanggan"
-          options={customers.map((c) => ({ value: c.id, label: c.name }))} />
+        <PelangganSelect testId="grade-rule-customer" value={cid} label="Pilih pelanggan…" wajib onSelect={(c) => setCid(c.id)}
+          daftar={selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : undefined} />
         {cid && (
           <>
             <div><p className="mb-1 font-semibold">Minimum grade <span className="font-normal text-kn-text-2">(grade lebih tinggi boleh; lebih rendah ditolak · kosong = semua non-BS)</span></p>

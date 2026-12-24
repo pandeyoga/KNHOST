@@ -13,6 +13,18 @@ export const MASTER_CUSTOMER_CSV = [
   { header: "Status", get: (r) => r.status || "active" },
 ];
 
+/** Kolom Unduh CSV daftar produk Master Data (seluruh hasil saringan, bukan hanya halaman yang tampil). */
+export const MASTER_PRODUCT_CSV = [
+  { key: "sku", header: "SKU" },
+  { key: "name", header: "Nama" },
+  { key: "category", header: "Kategori" },
+  { header: "Grade", get: (r) => r.grade || r.variant_attrs?.grade || "" },
+  { header: "Warna", get: (r) => r.color_name || r.color || "" },
+  { key: "base_unit", header: "Satuan" },
+  { key: "price", header: "Harga" },
+  { header: "Status", get: (r) => r.status || "active" },
+];
+
 /**
  * PLG-T11 — daftar pelanggan Master Data, BERHALAMAN di server (`GET /customers?page&page_size&q`, kolom pencarian
  * tab = `q`). Umpan dasbor (`data.customers`) hanya memuat pelanggan yang boleh dipakai di pemilih (tanpa

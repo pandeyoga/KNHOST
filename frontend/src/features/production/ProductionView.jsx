@@ -28,7 +28,6 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
   const [boms, setBoms] = useState([]);
   const [wos, setWos] = useState([]);
   const [summary, setSummary] = useState(null);
-  const [products, setProducts] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [balances, setBalances] = useState([]);
 
@@ -69,12 +68,10 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
 
   const loadRefs = useCallback(async () => {
     try {
-      const [p, wh, bal] = await Promise.all([
-        axios.get(`${API}/products`),
+      const [wh, bal] = await Promise.all([
         axios.get(`${API}/warehouses`),
         axios.get(`${API}/inventory/balances`, { params: eParam }),
       ]);
-      setProducts(Array.isArray(p.data) ? p.data : p.data?.items || []);
       setWarehouses(Array.isArray(wh.data) ? wh.data : wh.data?.items || []);
       const bd = bal.data;
       setBalances(Array.isArray(bd) ? bd : bd?.items || bd?.balances || []);
@@ -246,7 +243,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
       {/* Modals */}
       {bomModal && (
         <Modal title={bomModal.mode === "edit" ? "Ubah BOM" : "BOM Baru"} onClose={() => setBomModal(null)}>
-          <BOMFormModal bom={bomModal.bom} products={products} onCancel={() => setBomModal(null)} onSave={saveBom} />
+          <BOMFormModal bom={bomModal.bom} onCancel={() => setBomModal(null)} onSave={saveBom} />
         </Modal>
       )}
       {woModal && (

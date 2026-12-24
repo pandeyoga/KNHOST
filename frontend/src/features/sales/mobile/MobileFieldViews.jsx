@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
-import KNSelect from "../../../components/KNSelect";
+import ProductSelect from "../../../components/ProductSelect";
+import TokoPicker from "../../crm/picker/TokoPicker";
 import SpecialPriceRequestForm from "../../pricing/SpecialPriceRequestForm";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { formatQty } from "../../../utils/formatters";
@@ -8,14 +9,9 @@ import KunjunganView from "../../kunjungan/KunjunganView";
 
 /** §3-A Tahap 1 — tiga layar lapangan: Minta Harga Khusus · Kunjungan · Status Stok. */
 export function MobileSpecialPrice({ selectedEntity }) {
-  const [custs, setCusts] = useState([]); const [prods, setProds] = useState([]);
-  const [cid, setCid] = useState(""); const [pid, setPid] = useState("");
-  useEffect(() => {
-    // UAT 24 Okt (P14) — pemilih pelanggan untuk pesanan: sales hanya pelanggannya sendiri (+ walk-in PT); pelanggan
-    // tanpa sales masuk antrean "Pelanggan tanpa sales" di Meja Admin Sales.
-    axios.get(`${API}/customers`, { params: { for_order: true, with_credit: false } }).then((r) => setCusts(Array.isArray(r.data) ? r.data : r.data.items || [])).catch(() => {});
-    axios.get(`${API}/products`).then((r) => setProds(Array.isArray(r.data) ? r.data : r.data.items || [])).catch(() => {});
-  }, []);
+  // UAT 24 Okt (P14) — pemilih pelanggan untuk pesanan: sales hanya pelanggannya sendiri (+ walk-in PT); pelanggan
+  // tanpa sales masuk antrean "Pelanggan tanpa sales" di Meja Admin Sales. G5-D — toko & barang dicari di server.
+  const [toko, setToko] = useState(null); const [barang, setBarang] = useState(null);
   // Audit UI 24 Okt (HP Minta Harga Khusus) — dulu hanya 2 dropdown tanpa label/penjelasan dan tombol kirim baru
   // muncul setelah keduanya dipilih. Kini: penjelasan singkat, label bertanda *, dropdown satu gaya (keduanya
   // bisa dicari), dan form harga + bukti + tombol "Ajukan" selalu terlihat.
@@ -23,15 +19,16 @@ export function MobileSpecialPrice({ selectedEntity }) {
     <div className="p-3 space-y-3" data-testid="m-special-price">
       <div className="m-card p-3 space-y-3">
         <p className="text-[12px] leading-snug text-[#6B6B73]" data-testid="m-sp-intro">Ajukan harga nego untuk satu pelanggan &amp; produk, lalu lampirkan bukti chat/penawaran. Diputus Manajer; statusnya ada di <b>Harga Khusus Saya</b>.</p>
-        <label className="grid gap-1">
+        <div className="grid gap-1">
           <span className="field-label">Pelanggan *</span>
-          <KNSelect data-testid="m-sp-customer" className="field" searchable aria-label="Pelanggan" placeholder="Pilih pelanggan" value={cid} onValueChange={setCid} options={custs.map((c) => ({ value: c.id, label: c.name }))} />
-        </label>
-        <label className="grid gap-1">
+          <TokoPicker testId="m-sp-customer" label="Pilih pelanggan" entityId={selectedEntity} value={toko} onPick={setToko} onClear={() => setToko(null)} />
+        </div>
+        <div className="grid gap-1">
           <span className="field-label">Produk *</span>
-          <KNSelect data-testid="m-sp-product" className="field" searchable aria-label="Produk" placeholder="Pilih produk" value={pid} onValueChange={setPid} options={prods.map((p) => ({ value: p.id, label: `${p.name}${p.variant_label ? ` · ${p.variant_label}` : ""}` }))} />
-        </label>
-        <SpecialPriceRequestForm compact product={prods.find((p) => p.id === pid)} customer={custs.find((c) => c.id === cid)} entityId={selectedEntity || ""} />
+          <ProductSelect triggerTestId="m-sp-product" label="Pilih produk" value={barang?.id || ""} onSelect={setBarang}
+            valueName={barang ? `${barang.name}${barang.variant_label ? ` · ${barang.variant_label}` : ""}` : ""} />
+        </div>
+        <SpecialPriceRequestForm compact product={barang || undefined} customer={toko || undefined} entityId={selectedEntity || ""} />
       </div>
     </div>
   );

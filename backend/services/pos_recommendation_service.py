@@ -29,13 +29,25 @@ async def highlights_config(entity_id: str) -> Dict[str, Any]:
     return out
 
 
-async def _live_orders(scope_ids: List[str], window_days: int = 0, customer_id: str = "") -> List[Dict[str, Any]]:
+def _saring_hidup(scope_ids: List[str], window_days: int = 0, customer_id: str = "") -> Dict[str, Any]:
     q: Dict[str, Any] = {"entity_id": {"$in": list(scope_ids)}}  # GN-10 — scope wajib, tanpa fallback global
     if window_days and window_days > 0:
         q["created_at"] = {"$gte": (datetime.now(timezone.utc) - timedelta(days=int(window_days))).isoformat()}
     if customer_id:
         q["customer_id"] = customer_id
-    return await db.sales_orders.find(penjualan.saring_pesanan(q), {"_id": 0, "items": 1, "status": 1, "id": 1}).to_list(8000)
+    return penjualan.saring_pesanan(q)
+
+
+async def _barang_pesanan(q: Dict[str, Any]) -> List[set]:
+    """Himpunan barang tiap pesanan. G5-D — semua pesanan yang cocok, hanya kolom barangnya (dulu 8.000 pesanan pertama)."""
+    return [{it["product_id"] for it in o.get("items") or [] if it.get("product_id")}
+            async for o in db.sales_orders.find(q, {"_id": 0, "items.product_id": 1})]
+
+
+#: Kolom yang dibaca `visible_for` dan penilai calon — dokumen utuh hanya dibaca untuk yang terpilih.
+KOLOM_CALON = {"_id": 0, "id": 1, "status": 1, "lifecycle": 1, "dibuat_dari": 1, "needs_review": 1, "needs_review_reasons": 1,
+               "superseded_by": 1, "exclusive_customer_id": 1, "exclusive_allow_customer_ids": 1, "category": 1, "grade": 1,
+               "design_code": 1, "design_category_code": 1, "pattern_category_code": 1}
 
 
 def visible_for(p: Optional[Dict[str, Any]], customer_id: str = "") -> bool:
@@ -69,6 +81,15 @@ async def _available_many(ids: List[str]) -> Dict[str, float]:
     if not ids:
         return {}
     return await global_available_many(ids)
+
+
+async def _yang_ada_stok() -> Dict[str, float]:
+    """G5-D — `{barang: tersedia semua PT}` hanya yang tersedianya > 0 (definisi `stock_figures`): calon yang bisa ditawarkan."""
+    from services.stock_figures import segments, sum_segments
+    per: Dict[str, List[Dict[str, Any]]] = {}
+    for s in await segments():
+        per.setdefault(s["product_id"], []).append(s)
+    return {pid: q for pid, ss in per.items() if (q := sum_segments(ss)["available_qty"]) > 0}
 
 
 async def _harga(prods: List[Dict[str, Any]], entity_id: str, customer_id: str,
@@ -109,21 +130,17 @@ async def _baris(isi: List[Tuple[Dict[str, Any], Dict[str, Any]]], entity_id: st
 
 
 async def _peringkat(scope_ids: List[str], window_days: int = 0) -> List[Tuple[str, Dict[str, float]]]:
-    """Barang paling sering dipesan: jumlah pesanan, lalu qty, lalu nilai."""
-    agg: Dict[str, Dict[str, float]] = {}
-    for o in await _live_orders(scope_ids, window_days):
-        counted = set()
-        for it in (o.get("items") or []):
-            pid = it.get("product_id")
-            if not pid:
-                continue
-            a = agg.setdefault(pid, {"order_count": 0.0, "qty": 0.0, "revenue": 0.0})
-            a["qty"] += float(it.get("base_quantity") or it.get("quantity") or 0)
-            a["revenue"] += float(it.get("line_total") or it.get("subtotal") or 0)
-            if pid not in counted:
-                a["order_count"] += 1
-                counted.add(pid)
-    return sorted(agg.items(), key=lambda kv: (kv[1]["order_count"], kv[1]["qty"], kv[1]["revenue"]), reverse=True)
+    """Barang paling sering dipesan: jumlah pesanan, lalu qty, lalu nilai. G5-D — dijumlah database atas semua pesanan
+    (dulu 8.000 pesanan TERTUA, sehingga "Terlaris" di data besar tidak pernah berubah)."""
+    qty = {"$cond": [{"$gt": [{"$ifNull": ["$items.base_quantity", 0]}, 0]}, "$items.base_quantity", {"$ifNull": ["$items.quantity", 0]}]}
+    nilai = {"$cond": [{"$gt": [{"$ifNull": ["$items.line_total", 0]}, 0]}, "$items.line_total", {"$ifNull": ["$items.subtotal", 0]}]}
+    agg = {r["_id"]: {"order_count": float(r["order_count"]), "qty": float(r["qty"] or 0), "revenue": float(r["revenue"] or 0)}
+           async for r in db.sales_orders.aggregate([
+               {"$match": _saring_hidup(scope_ids, window_days)}, {"$unwind": "$items"},
+               {"$match": {"items.product_id": {"$nin": [None, ""]}}},
+               {"$group": {"_id": {"o": "$id", "p": "$items.product_id"}, "qty": {"$sum": qty}, "revenue": {"$sum": nilai}}},
+               {"$group": {"_id": "$_id.p", "order_count": {"$sum": 1}, "qty": {"$sum": "$qty"}, "revenue": {"$sum": "$revenue"}}}])}
+    return sorted(agg.items(), key=lambda kv: (kv[1]["order_count"], kv[1]["qty"], kv[1]["revenue"], kv[0]), reverse=True)
 
 
 async def _terlaris(scope_ids: List[str], limit: int, window_days: int, customer_id: str,
@@ -188,8 +205,7 @@ async def recommended_for_customer(customer_id: str, scope_ids: List[str], limit
     dengan barang yang pernah dibeli pelanggan itu, belum pernah ia beli, dan boleh ia pesan."""
     if not customer_id:
         return []
-    orders = await _live_orders(scope_ids, customer_id=customer_id)
-    bought = {it.get("product_id") for o in orders for it in o.get("items") or [] if it.get("product_id")}
+    bought = set().union(*await _barang_pesanan(_saring_hidup(scope_ids, customer_id=customer_id)))
     if not bought:
         return []
     hist = await _products(bought)
@@ -197,29 +213,30 @@ async def recommended_for_customer(customer_id: str, scope_ids: List[str], limit
     ors = [{f: {"$in": list(v)}} for f, v in keys.items() if v]
     if not ors:
         return []
-    q: Dict[str, Any] = {"$or": ors, "id": {"$nin": list(bought)}, "status": {"$ne": "inactive"}, "special_order_id": {"$in": [None, ""]}}
+    avail = await _yang_ada_stok()
+    q: Dict[str, Any] = {"$or": ors, "id": {"$in": [i for i in avail if i not in bought]}, "status": {"$ne": "inactive"}, "special_order_id": {"$in": [None, ""]}}
     if actor:
         from services.catalog_access import visible_query
         q = visible_query(actor, q)
-    cands = [p for p in await db.products.find(q, {"_id": 0}).to_list(600) if visible_for(p, customer_id)]
-    avail = await _available_many([p["id"] for p in cands])
     scored = []
-    for p in cands:
+    async for p in db.products.find(q, KOLOM_CALON):   # G5-D — semua calon berstok (dulu 600 barang pertama, berstok atau tidak)
+        if not visible_for(p, customer_id):
+            continue
         hits = [f for f in REC_WEIGHT if p.get(f) and p.get(f) in keys[f]]
         if hits and avail.get(p["id"], 0) > 0:
             scored.append((sum(REC_WEIGHT[f] for f in hits), avail[p["id"]], p, REC_LABEL[max(hits, key=REC_WEIGHT.get)]))
     scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    return await _baris([(p, {"reason": why}) for _, _, p, why in scored[:limit]], entity_id, customer_id, actor, avail)
+    utuh = await _products((p["id"] for _, _, p, _ in scored[:limit]))
+    return await _baris([(utuh[p["id"]], {"reason": why}) for _, _, p, why in scored[:limit] if p["id"] in utuh],
+                        entity_id, customer_id, actor, avail)
 
 
 async def frequently_bought_together(product_id: str, scope_ids: List[str], limit: int = 6, *, entity_id: str = "",
                                      customer_id: str = "", actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     co: Dict[str, int] = {}
-    for o in await _live_orders(scope_ids):
-        pids = {it.get("product_id") for it in (o.get("items") or []) if it.get("product_id")}
-        if product_id in pids:
-            for pid in pids - {product_id}:
-                co[pid] = co.get(pid, 0) + 1
+    for pids in await _barang_pesanan({"$and": [_saring_hidup(scope_ids), {"items.product_id": product_id}]}):
+        for pid in pids - {product_id}:
+            co[pid] = co.get(pid, 0) + 1
     ranked = sorted(co.items(), key=lambda kv: kv[1], reverse=True)[:limit * 4]
     prods = await _products((pid for pid, _ in ranked), actor)
     return await _baris([(prods[pid], {"together_count": n}) for pid, n in ranked if visible_for(prods.get(pid), customer_id)][:limit],
@@ -233,21 +250,22 @@ async def substitutes(product_id: str, scope_ids: List[str], limit: int = 6, *, 
     base = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not base:
         return []
-    q: Dict[str, Any] = {"id": {"$ne": product_id}, "status": {"$ne": "inactive"}}
+    avail = await _yang_ada_stok()
+    q: Dict[str, Any] = {"id": {"$in": [i for i in avail if i != product_id]}, "status": {"$ne": "inactive"}}
     if actor:
         from services.catalog_access import visible_query
         q = visible_query(actor, q)
-    cands = [p for p in await db.products.find(q, {"_id": 0}).to_list(5000) if visible_for(p, customer_id)]
-    avail = await _available_many([p["id"] for p in cands])
     scored = []
-    for p in cands:
-        ada = avail.get(p["id"], 0)
-        if ada <= 0:
+    async for p in db.products.find(q, KOLOM_CALON):   # G5-D — semua barang berstok (dulu 5.000 barang pertama)
+        if not visible_for(p, customer_id):
             continue
+        ada = avail[p["id"]]
         same_cat = p.get("category") == base.get("category")
         same_grade = p.get("grade") == base.get("grade")
         reason = "kategori" if same_cat else ("grade" if same_grade else "populer")
         scored.append(((2 if same_cat else 0) + (1 if same_grade else 0), ada, p,
                        {"same_category": same_cat, "same_grade": same_grade, "match_reason": reason}))
     scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    return await _baris([(p, extra) for _, _, p, extra in scored[:limit]], entity_id, customer_id, actor, avail)
+    utuh = await _products((p["id"] for _, _, p, _ in scored[:limit]))
+    return await _baris([(utuh[p["id"]], extra) for _, _, p, extra in scored[:limit] if p["id"] in utuh],
+                        entity_id, customer_id, actor, avail)

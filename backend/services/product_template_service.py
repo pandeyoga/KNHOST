@@ -534,9 +534,9 @@ async def _variant_counts() -> Dict[str, int]:
     return {r["_id"]: r["count"] for r in rows}
 
 
-async def list_templates(search: str = "", *, actor, manage=False, offset=0, limit=500, paginate=False, filters=None):
-    from services.catalog_access import visible_query, template_for
-    from fastapi import HTTPException
+async def _induk_terlihat(search: str, actor, manage: bool, filters, kolom):
+    """Induk yang boleh dilihat pelaku menurut saringan, terbaru dulu (satu aturan untuk daftar dan pilihan formulir)."""
+    from services.catalog_access import visible_query
     f = filters or {}
     q = visible_query(actor, {"status": "archived"} if f.get("lifecycle") == "archived" else {"status": {"$ne": "archived"}})
     extra = await _template_filters(f)
@@ -545,16 +545,38 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
     if search:
         rx = {"$regex": re.escape(search.strip()), "$options": "i"}
         q = {"$and": [q, {"$or": [{"name": rx}, {"category": rx}, {"sku_prefix": rx}]}]}
-    from services.warna_varian import pustaka as pustaka_warna
-    warna = await pustaka_warna()
-    visible = []
-    async for t in db.product_templates.find(q, {"_id": 0}).sort("created_at", -1):
-        try:
-            out = await template_for(actor, t['id'], manage=manage, pustaka=warna)
-        except HTTPException as exc:
-            if exc.status_code == 404:
-                continue
-            raise
+    rows = [t async for t in db.product_templates.find(q, {"_id": 0, "id": 1, **{k: 1 for k in kolom}}).sort([("created_at", -1), ("id", 1)])]
+    if not manage:   # tanpa izin kelola, induk tanpa varian terlihat tidak ditampilkan
+        punya = set(await db.products.distinct("template_id", visible_query(actor, {"template_id": {"$nin": [None, ""]}})))
+        rows = [t for t in rows if t["id"] in punya]
+    return rows
+
+
+KOLOM_PILIHAN = ("name", "code", "sku_prefix", "category", "base_unit", "stage", "status")
+
+
+async def pilihan_induk(search: str = "", *, actor, manage=False, filters=None):
+    """G5-D — semua induk untuk kotak pilihan formulir (dulu memakai daftar yang berhenti di 500 induk terbaru)."""
+    return await _induk_terlihat(search, actor, manage, filters, KOLOM_PILIHAN)
+
+
+async def list_templates(search: str = "", *, actor, manage=False, offset=0, limit=500, paginate=False, filters=None):
+    from services.catalog_access import susun_induk, visible_query
+    from services.warna_varian import pasang_warna, pustaka as pustaka_warna
+    # G5-D — hanya induk pada halaman ini yang dibaca lengkap (dulu dua kueri untuk SETIAP induk: 4.405 induk = 8.800 kueri).
+    ids = [t["id"] for t in await _induk_terlihat(search, actor, manage, filters, ())]
+    hal = ids[offset:offset + limit]
+    induk = {t["id"]: t async for t in db.product_templates.find({"id": {"$in": hal}}, {"_id": 0})}
+    anak = [p async for p in db.products.find(visible_query(actor, {"template_id": {"$in": hal}}), {"_id": 0}).sort("sku", 1)]
+    await pasang_warna(anak, await pustaka_warna())
+    per_induk = {}
+    for p in anak:
+        per_induk.setdefault(p["template_id"], []).append(p)
+    result = []
+    for tid in hal:
+        if tid not in induk:   # terhapus di sela dua bacaan
+            continue
+        out = susun_induk(induk[tid], per_induk.get(tid, []), actor, manage=manage)
         variants = out.pop('variants')
         prices = [float(v.get('price') or 0) for v in variants]
         out['price_min'] = min(prices) if prices else out.get('base_price', 0)
@@ -562,9 +584,8 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
         cover = next((v for v in variants if any(m.get('status') == 'approved' for m in v.get('media', []))), None)
         out['cover_product'] = cover or next((v for v in variants if v.get('image')), None)
         out['media_count'] = sum(len(v.get('media', [])) for v in variants)
-        visible.append(out)
-    result = visible[offset:offset+limit]
-    return {"items": result, "total": len(visible), "offset": offset, "limit": limit} if paginate else result
+        result.append(out)
+    return {"items": result, "total": len(ids), "offset": offset, "limit": limit} if paginate else result
 
 
 async def get_template(template_id: str, *, actor, manage=False):

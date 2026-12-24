@@ -228,7 +228,7 @@ async def _hitung(order: Dict[str, Any], step: Dict[str, Any], *, q: float, roll
     sisa_perkiraan = perkiraan - sum(float(k.get("out_qty") or 0) for k in lalu)
     f = 1.0 if sisa_perkiraan <= q else round(q / sisa_perkiraan, 6)
     di_mitra = await db.inventory_rolls.find({"bucket_ref.id": step["issue_ref"], "status": "subcon"},
-                                             {"_id": 0}).to_list(10000)
+                                             {"_id": 0}).to_list(None)
     rencana = _rencana_konsumsi(di_mitra, f)
     pakai = round(sum(p["pakai"] for p in rencana), 4)
     jasa, jejak = await _jasa_kiriman(

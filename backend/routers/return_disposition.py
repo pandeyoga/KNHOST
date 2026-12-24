@@ -137,8 +137,9 @@ async def download_disposition_photo(return_id: str, att_id: str, request: Reque
     att = next((a for a in ret.get("disposition_photos") or [] if a["id"] == att_id), None)
     if not att:
         raise HTTPException(status_code=404, detail="Foto tidak ditemukan")
-    data, _ = await storage.get_object(att["path"])
-    return Response(content=data, media_type=att["content_type"])
+    from services.return_attachment_service import isi_berkas
+    data, _ = await isi_berkas(att["path"])
+    return Response(content=data, media_type=att["content_type"], headers=storage.TANPA_SIMPAN)
 
 
 @router.get("/return-dispositions/summary")

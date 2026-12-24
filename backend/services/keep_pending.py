@@ -210,7 +210,7 @@ async def isi(scope: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     """Isi `GET /api/sales/keep-pending`. `scope` = saringan PT + pemilik dari pintunya."""
     from services import sales_p04_service as p04
     orders = await db.sales_orders.find({**scope, "status": {"$in": [*BELUM_JALAN, *SUDAH_JALAN]}}, _KOLOM
-                                        ).sort("created_at", 1).to_list(3000)
+                                        ).sort("created_at", 1).to_list(None)   # G5-D — hitungannya untuk semua pesanan
     batas, sekarang = await batas_pt(entity_id), datetime.now(timezone.utc)
     tahan = await ditahan(orders)
     kurang = {o["id"]: k for o in orders if (k := kekurangan(o))}

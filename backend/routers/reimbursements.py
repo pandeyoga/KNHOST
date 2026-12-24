@@ -154,9 +154,9 @@ async def get_reimbursement_attachment(doc_id: str, att_id: str, request: Reques
     actor = await require_permission(request, "reimbursement", "view")
     await _dokumen(request, doc_id, actor, tulis=False)
     att, data = await rms.ambil_lampiran(doc_id, att_id)
-    from services.return_attachment_service import disposition
+    from services.return_attachment_service import kepala_berkas
     return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
-                    headers={"Content-Disposition": disposition(att, download)})
+                    headers=kepala_berkas(att, download))
 
 
 @router.delete("/{doc_id}/lampiran/{att_id}")

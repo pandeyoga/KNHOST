@@ -138,8 +138,11 @@ test("rincian pesanan: Pending dibagi menjadi dari kedatangan yang mana dan yang
 describe("katalog: harga dan PT", () => {
   const barang = Array.from({ length: 70 }, (_, i) => ({ id: `b${i + 1}`, name: `Kain nomor ${i + 1}.`, sku: `S${i + 1}`, category: "Batik",
     color: "Hitam", grade: "A", price: 1000, base_unit: "yard", available_qty: 5 }));
+  // G5-D — kartu datang dari server per halaman (dulu dari daftar barang di dasbor), jadi tiruannya juga per halaman.
+  const halaman = ({ page = 1, page_size: n = 20 }) => ({ items: barang.slice((page - 1) * n, page * n), total: barang.length, has_more: page * n < barang.length });
   const harga = () => axios.get.mockImplementation(async (url, { params } = {}) => ({ data: url.endsWith("/customer-prices/quote")
-    ? { prices: Object.fromEntries(params.product_ids.split(",").map((id) => [id, { price: 30000, source: "customer" }])) } : {} }));
+    ? { prices: Object.fromEntries(params.product_ids.split(",").map((id) => [id, { price: 30000, source: "customer" }])) }
+    : url.endsWith("/products/katalog") ? halaman(params) : {} }));
 
   test("HP: tidak ada kartu yang tampil dengan harga umum, juga sesudah 'Muat lebih banyak'", async () => {
     harga();
@@ -149,11 +152,11 @@ describe("katalog: harga dan PT", () => {
     const awal = kartu().length;
     expect(awal).toBeGreaterThan(0);
     expect(kartu().filter((k) => !k.textContent.includes("30.000"))).toEqual([]);
-    await klik("mobile-catalog-load-more"); await wait(520);
+    while (q("mobile-catalog-load-more")) { await klik("mobile-catalog-load-more"); await wait(520); }
     expect(kartu().length).toBe(70);
     expect(kartu().filter((k) => !k.textContent.includes("30.000"))).toEqual([]);
     ["sorotan", "rekomendasi"].forEach((n) => expect(q(`pt-${n}`).textContent).toBe("ent_kanda"));
-    axios.get.mock.calls.filter(([u]) => /site-stock|quote/.test(u)).forEach(([, o]) => expect(o.params.entity_id).toBe("ent_kanda"));
+    axios.get.mock.calls.filter(([u]) => /site-stock|quote|products\/katalog$/.test(u)).forEach(([, o]) => expect(o.params.entity_id).toBe("ent_kanda"));
   });
 
   test("komputer & keranjang HP: 'Semua PT' memakai PT pelanggan di semua deretan", async () => {

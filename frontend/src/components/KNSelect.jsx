@@ -51,6 +51,8 @@ import {
 
 // Aktifkan pencarian otomatis bila opsi >= ambang ini.
 const SEARCH_THRESHOLD = 6;
+// G5-D — daftar sangat panjang (mis. 4.400 induk artikel): yang digambar paling banyak sekian; sisanya ditemukan lewat kotak cari.
+const TAMPIL_MAKS = 200;
 // Sentinel internal untuk menggantikan empty string yang dilarang Radix Select.
 const EMPTY_SENTINEL = "__empty__";
 
@@ -85,6 +87,14 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
   // G0-04 — opsi bernilai "" hanya tampil (abu, tanpa ✓) bila nilai sudah terisi: jalan untuk mengosongkan.
   const listed = options.filter((o) => !isBlank(o.value) || valueStr !== "");
   const realCount = options.filter((o) => !isBlank(o.value)).length;
+  const [cari, setCari] = useState("");
+  const panjang = listed.length > TAMPIL_MAKS;
+  const cocok = !panjang ? listed : (() => {
+    const kata = cari.toLowerCase().split(/\s+/).filter(Boolean);
+    const hasil = kata.length ? listed.filter((o) => { const t = `${itemValue(o)} ${(o.keywords || []).join(" ")}`.toLowerCase(); return kata.every((k) => t.includes(k)); }) : listed;
+    return !kata.length && selected && !hasil.slice(0, TAMPIL_MAKS).includes(selected) ? [selected, ...hasil.filter((o) => o !== selected)] : hasil;
+  })();
+  const gambar = panjang ? cocok.slice(0, TAMPIL_MAKS) : listed;
 
   const handleSelect = (val) => {
     if (typeof onValueChange === "function") onValueChange(val);
@@ -143,14 +153,14 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
         data-testid={testId ? `${testId}-popover` : undefined}
       >
         {/* G0-04 — sorotan awal di nilai aktif (cmdk menggulirnya ke tampilan saat dibuka), bukan butir pertama. */}
-        <Command defaultValue={selected && !isBlank(selected.value) ? itemValue(selected) : undefined}>
-          <CommandInput placeholder="Cari..." onValueChange={onSearchChange} data-testid={testId ? `${testId}-search` : undefined} />
+        <Command shouldFilter={!panjang} defaultValue={selected && !isBlank(selected.value) ? itemValue(selected) : undefined}>
+          <CommandInput placeholder="Cari..." onValueChange={(t) => { setCari(t); onSearchChange?.(t); }} data-testid={testId ? `${testId}-search` : undefined} />
           <CommandList data-testid={testId ? `${testId}-listbox` : undefined}>
             <CommandEmpty data-testid={testId ? `${testId}-empty-state` : undefined}>
               {realCount === 0 ? (emptyText || "Belum ada pilihan") : "Tidak ada hasil."}
             </CommandEmpty>
             <CommandGroup>
-              {listed.map((opt) => {
+              {gambar.map((opt) => {
                 const blank = isBlank(opt.value);
                 const chosen = !blank && String(opt.value) === valueStr;
                 return (
@@ -171,6 +181,10 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
                 );
               })}
             </CommandGroup>
+            {cocok.length > gambar.length && (
+              <p className="px-3 py-2 text-fs-12 text-kn-text-2" data-testid={testId ? `${testId}-sisa` : undefined}>
+                Masih ada {(cocok.length - gambar.length).toLocaleString("id-ID")} pilihan lain. Ketik untuk mempersempit.</p>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>

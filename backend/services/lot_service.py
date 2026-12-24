@@ -341,6 +341,35 @@ async def recompute(lot_id: str) -> Dict[str, Any]:
     return await get_lot(lot_id)
 
 
+async def lot_tidak_cocok() -> List[str]:
+    """Id lot yang angka tersimpannya berbeda dari jumlah roll-nya (rumus yang sama dengan `recompute`)."""
+    hitung: Dict[str, Dict[str, Any]] = {}
+    async for g in db[ROLLS].aggregate([
+            {"$match": {"lot_id": {"$gt": ""}}},
+            {"$group": {"_id": {"lot": "$lot_id", "status": {"$ifNull": ["$status", ""]}}, "n": {"$sum": 1},
+                        "awal": {"$sum": {"$ifNull": ["$length_initial", 0]}},
+                        "sisa": {"$sum": {"$ifNull": ["$length_remaining", 0]}}}}], allowDiskUse=True):
+        st = g["_id"]["status"] or "unknown"
+        h = hitung.setdefault(g["_id"]["lot"], {"n": 0, "aktif": 0, "awal": 0.0, "sisa": 0.0, "bebas": 0.0, "per": {}})
+        h["n"] += g["n"]
+        h["aktif"] += 0 if st in DEAD_STATUSES else g["n"]
+        h["awal"] += float(g["awal"] or 0)
+        h["sisa"] += float(g["sisa"] or 0)
+        h["bebas"] += float(g["sisa"] or 0) if st == "available" else 0.0
+        h["per"][st] = h["per"].get(st, 0.0) + float(g["sisa"] or 0)
+    kosong = {"n": 0, "aktif": 0, "awal": 0.0, "sisa": 0.0, "bebas": 0.0, "per": {}}
+    beda = lambda a, b: abs(float(a or 0) - float(b or 0)) > 0.01  # noqa: E731
+    out: List[str] = []
+    async for l in db[COLL].find({}, {"_id": 0, "id": 1, "roll_count": 1, "active_roll_count": 1, "qty_initial": 1,
+                                      "qty_remaining": 1, "qty_available": 1, "status_breakdown": 1}):
+        h, per = hitung.get(l["id"], kosong), l.get("status_breakdown") or {}
+        if (l.get("roll_count") != h["n"] or l.get("active_roll_count") != h["aktif"] or beda(l.get("qty_initial"), h["awal"])
+                or beda(l.get("qty_remaining"), h["sisa"]) or beda(l.get("qty_available"), h["bebas"])
+                or set(per) != set(h["per"]) or any(beda(per[k], v) for k, v in h["per"].items())):
+            out.append(l["id"])
+    return out
+
+
 async def recompute_many(lot_ids: List[str]) -> int:
     done = 0
     for lid in {l for l in lot_ids if l}:

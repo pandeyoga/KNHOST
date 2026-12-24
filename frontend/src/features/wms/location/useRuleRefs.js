@@ -11,7 +11,7 @@ function load() {
   if (!pending) {
     pending = Promise.all([
       axios.get(`${API}/entities`).then((r) => (Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => []),
-      axios.get(`${API}/product-templates`).then((r) => (Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => []),
+      axios.get(`${API}/product-templates`, { params: { ringkas: true } }).then((r) => (Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => []),
     ]).then(([ents, tpls]) => {
       cache = {
         owners: ents.map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.name || "PT tanpa nama" })),

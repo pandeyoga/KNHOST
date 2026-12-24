@@ -76,7 +76,7 @@ async def product_purchase_history(
     await require_permission(request, "product", "view")
 
     q = resolve_list_scope("inventory_rolls", {"product_id": product_id}, ctx, entity_id)
-    rolls = await db.inventory_rolls.find(q, _HISTORY_PROJECTION).to_list(20000)
+    rolls = await db.inventory_rolls.find(q, _HISTORY_PROJECTION).to_list(None)
 
     po_idx = await _po_supplier_index(
         [r.get("po_id") or (r.get("acquired") or {}).get("ref_id") for r in rolls], ctx)
@@ -208,7 +208,7 @@ async def build_returnable_rolls(product_id, supplier_id=None, po_id=None, wareh
     if supplier_id:
         sup_or: List[Dict[str, Any]] = [{"supplier_id": supplier_id}]
         lot_ids = [l["id"] for l in await db.inventory_lots.find(
-            {"supplier_id": supplier_id}, {"_id": 0, "id": 1}).to_list(20000)]
+            {"supplier_id": supplier_id}, {"_id": 0, "id": 1}).to_list(None)]
         if lot_ids:
             sup_or.append({"lot_id": {"$in": lot_ids}})
         ands.append({"$or": sup_or})
@@ -224,7 +224,7 @@ async def build_returnable_rolls(product_id, supplier_id=None, po_id=None, wareh
         q = resolve_list_scope("inventory_rolls", q, ctx, entity_id)
     elif entity_id and entity_id != "all":
         q["owner_entity_id"] = entity_id
-    rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(20000)
+    rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(None)
     po_idx = await _po_supplier_index(
         [r.get("po_id") or (r.get("acquired") or {}).get("ref_id") for r in rolls], ctx)
     items = []

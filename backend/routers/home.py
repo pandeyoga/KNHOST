@@ -45,7 +45,7 @@ async def _own_entity(request: Request,
 
 @router.get("/sales")
 async def home_sales(request: Request, entity_id: Optional[str] = Query(None),
-                     sales_id: Optional[str] = Query(None)) -> Dict[str, Any]:
+                     sales_id: Optional[str] = Query(None), bagian: str = Query("")) -> Dict[str, Any]:
     """Performa Saya. Sales melihat dirinya sendiri; sales lain hanya bila boleh melihat KPI & komisinya.
 
     G2-C1 Fase 0 (audit 06 S4) — `sales_id` dipakai bila pemanggil boleh melihat komisi sales itu (satu aturan dengan
@@ -55,15 +55,15 @@ async def home_sales(request: Request, entity_id: Optional[str] = Query(None),
     from services.sales_force_service import boleh_lihat_komisi_sales
     target = sales_id if (sales_id and await boleh_lihat_komisi_sales(user, sales_id)) else user["id"]
     eid = await _own_entity(request, entity_id)
-    return await home_service.sales_home(target, eid, await _allowed(request), user)
+    return await home_service.sales_home(target, eid, await _allowed(request), user, bagian)
 
 
 @router.get("/admin")
-async def home_admin(request: Request, entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
+async def home_admin(request: Request, entity_id: Optional[str] = Query(None), bagian: str = Query("")) -> Dict[str, Any]:
     """Control Tower. Izin `manager_home.view` (PR-T2; bawaan admin + manager)."""
     await require_permission(request, "manager_home", "view")
     return await home_service.admin_home(await _scope_entity(request, entity_id), await _allowed(request),
-                                         await current_user(request))
+                                         await current_user(request), bagian)
 
 
 @router.get("/manager")

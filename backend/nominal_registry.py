@@ -788,6 +788,7 @@ EKSPOR: Dict[str, Dict[str, Any]] = {
     "sales_orders": _e("harga_jual"), "sales_order_items": _e("harga_jual"), "sales_returns": _e("harga_jual"),
     "crm_leads": _e("harga_jual"),   # G6-D: nilai perkiraan prospek
     "special_orders": _e("harga_jual"), "sales_finance": _e("harga_jual", "piutang"), "sales_report": _e("harga_jual"),
+    "tax_invoice_returns": _e("harga_jual"), "tax_invoices_in": _e("harga_beli"),   # G5-D — unduhan retur & faktur masukan
     "tax_invoices": _e("harga_jual"), "credit_notes": _e("harga_jual"), "design_sales": _e("harga_jual"),
     "payment_variance_decisions": _e("harga_jual", "piutang"),
     "return_grade_impairments": _e("harga_jual"),   # rugi turun grade dinilai harga daftar (rantai harga jual)

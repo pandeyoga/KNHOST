@@ -156,7 +156,7 @@ async def resolve_target_rolls(po_ids: List[str], entity_id: str = "") -> List[D
                              "status": {"$nin": ["scrapped", "cancelled"]}}
     if entity_id and entity_id != "all":
         query["owner_entity_id"] = entity_id
-    rolls = await db.inventory_rolls.find(query, {"_id": 0}).to_list(5000)
+    rolls = await db.inventory_rolls.find(query, {"_id": 0}).to_list(None)
     # FN-01 — target = SELURUH fragmen fisik (disjoint by length_initial): potongan lama yang tak
     # mewarisi acquired.ref_id ikut disertakan, sehingga tidak perlu propagasi ke turunan.
     seen = {r["id"] for r in rolls}
@@ -164,7 +164,7 @@ async def resolve_target_rolls(po_ids: List[str], entity_id: str = "") -> List[D
     while frontier:
         kids = await db.inventory_rolls.find(
             {"$or": [{"parent_roll_id": {"$in": frontier}}, {"root_roll_id": {"$in": frontier}}],
-             "id": {"$nin": list(seen)}, "status": {"$nin": ["scrapped", "cancelled"]}}, {"_id": 0}).to_list(5000)
+             "id": {"$nin": list(seen)}, "status": {"$nin": ["scrapped", "cancelled"]}}, {"_id": 0}).to_list(None)
         kids = [k for k in kids if not entity_id or entity_id == "all" or k.get("owner_entity_id") == entity_id]
         rolls += kids
         frontier = [k["id"] for k in kids]

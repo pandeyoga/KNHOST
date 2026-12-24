@@ -27,6 +27,7 @@ import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3
 import { ListToolbar, SearchInput } from "../../components/ListPageParts";
 import EmptyState, { listStateKind } from "../../components/EmptyState";
 import { OpsCount, OpsList, OpsRow, OpsSelect, OpsSplit, warehouseOptions } from "./OpsListParts";   // pola UI M26
+import { useBarangDikenal } from "../../hooks/useKatalog";
 
 function MiniBar({ pct, status }) {
   const color = status === 'completed' ? 'bg-[#34C759]' : status === 'escalated' ? 'bg-red-400' : 'bg-[#007AFF]';
@@ -71,7 +72,6 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   const [submitting, setSubmitting] = useState(false);
 
   // Fase 8 (Catch-weight) — entri roll saat Goods Receipt (panjang m + berat kg per roll).
-  const [products, setProducts] = useState({});
   const [showGRModal, setShowGRModal] = useState(false);
   const [grRolls, setGrRolls] = useState([]);
   // FASE C (D-10/D-27) — identitas lot batch penerimaan + kebijakan penegakan
@@ -85,13 +85,9 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   // FASE F-1 — opsi satuan (termasuk satuan supplier) + pratinjau konversi dari server
   const uom = useReceivingUom(selectedTask?.id);
 
-  useEffect(() => {
-    axios.get(`${API}/products`).then((r) => {
-      const m = {};
-      (r.data || []).forEach((p) => { m[p.id] = p; });
-      setProducts(m);
-    }).catch(() => { /* opsional */ });
-  }, []);
+  // G5-D — hanya barang tugas yang dibuka (berat per satuan, warna); dulu 500 barang pertama sehingga sisanya tanpa berat.
+  const [barangTugas] = useBarangDikenal([selectedTask?.product_id]);
+  const products = Object.fromEntries(barangTugas.map((p) => [p.id, p]));
 
   useEffect(() => { fetchTasks(); }, [filterStatus, kerja.param]);   // eslint-disable-line react-hooks/exhaustive-deps
 

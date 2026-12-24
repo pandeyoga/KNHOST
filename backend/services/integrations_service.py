@@ -39,8 +39,9 @@ DEFAULT_INTEGRATIONS: Dict[str, Any] = {
 
 _PROVIDERS = ("anthropic", "gemini", "openai")
 _ENC_PREFIX = secret_box.PREFIX
-#: KP-T8 — kunci dokumen yang bukan konfigurasi penyedia (koneksi WhatsApp tunggal: `wa_connection`).
-_BUKAN_PENYEDIA = ("scope", "id", "created_at", "updated_at", "updated_by", "whatsapp")
+#: KP-T8 — kunci dokumen yang bukan konfigurasi penyedia (koneksi WhatsApp tunggal: `wa_connection`; penyimpanan
+#: foto: `penyimpanan_foto`).
+_BUKAN_PENYEDIA = ("scope", "id", "created_at", "updated_at", "updated_by", "whatsapp", "cloudflare_r2")
 
 
 async def get_integrations(strict: bool = True) -> Dict[str, Any]:

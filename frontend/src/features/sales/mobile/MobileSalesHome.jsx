@@ -54,13 +54,17 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
+  const [riwayat, setRiwayat] = useState(null);   // G5-D — grafik 6 bulan menyusul; null = masih dihitung, false = gagal dimuat
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await axios.get(`${API}/home/sales`);
+      const minta = (bagian) => axios.get(`${API}/home/sales`, { params: { bagian } });
+      const res = await minta("utama");
       setData(res.data);
       setError("");
+      setLoading(false);
+      await minta("riwayat").then((r) => setRiwayat(r.data?.history || [])).catch(() => setRiwayat(false));
     } catch (e) {
       setError(e.response?.data?.detail || "Gagal memuat performa. Coba lagi.");
     } finally {
@@ -74,6 +78,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
   // Komisi MTD, Proyeksi, Capaian Target, kartu target penagihan, rincian & tren komisi diganti kartu "Capaian & Insentif
   // Saya" (versi HP). PT bermode komisi otomatis: tetap seperti dulu (kartu ada di Penagihan & Target › Target).
   const tanpaMesin = !!data && (MODE_TANPA_MESIN.includes(data.incentive_mode) || data.commission === null);
+  const isi = (nilai) => (data ? nilai : "–");   // angka yang belum datang tidak ditulis sebagai nol
   const comm = data?.commission || {};
   const target = data?.target || {};
   const kpi = data?.kpi || {};
@@ -81,7 +86,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
   const recent = data?.recent_orders || [];
   const collections = data?.collections || [];
   const customers = data?.customers || [];
-  const history = (data?.history || []).map((h) => ({ period: (h.period || "").slice(5), incentive: h.total_incentive ?? h.commission ?? 0 }));
+  const history = (riwayat || []).map((h) => ({ period: (h.period || "").slice(5), incentive: h.total_incentive ?? h.commission ?? 0 }));
   const boardsUnreadable = !loading && (!data || !!error);
   // UAT 24 Okt (audit UI tahap 2) — G2-23: untuk peran SALES, papan "PO Custom — menunggu keputusan" dulu berisi
   // pesanan pelanggan rekan yang hanya bisa diputus Manajer. Keputusan pemilik K-11 (26 Okt): sales hanya melihat
@@ -161,14 +166,14 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
-        {!tanpaMesin && <MiniKpi icon={Wallet} label="Komisi MTD" value={formatCurrency(comm.mtd_accrual)} sub="Akrual berjalan" color="#34C759" loading={loading} />}
-        {!tanpaMesin && <MiniKpi icon={TrendingUp} label="Proyeksi" value={formatCurrency(comm.projection_month_end)} sub="Akhir bulan" color="#007AFF" loading={loading} />}
-        <MiniKpi icon={Banknote} label="Pesanan bulan ini, termasuk PPN" value={formatCurrency(kpi.total_sales)} sub={`${kpi.orders_count || 0} pesanan`} color="#FF9500" loading={loading} />
-        <MiniKpi icon={ArrowUpRight} label="Tertagih" value={formatCurrency(kpi.total_collected)} sub={`${Math.round((kpi.collection_rate || 0) * 1000) / 10}% tertagih`} color="#30D158" loading={loading} />
-        <MiniKpi icon={Receipt} label="Belum Lunas" value={formatCurrency(kpi.ar_outstanding)} sub={`Tercatat ${formatCurrency(kpi.ar_ledger || 0)} · belum dikirim ${formatCurrency(kpi.exposure || 0)}`} color="#007AFF" loading={loading} />
-        <MiniKpi icon={AlertTriangle} label="Lewat Jatuh Tempo" value={formatCurrency(kpi.overdue_amount)} sub="Lewat ≥ 1 hari (definisi Piutang)" color="#FF3B30" loading={loading} />
-        <MiniKpi icon={Users} label="Pelanggan Saya" value={kpi.customers_count || 0} sub={`${kpi.new_customers || 0} baru bulan ini`} color="#8E8E93" loading={loading} />
-        {!tanpaMesin && <MiniKpi icon={Target} label="Capaian Target" value={`${target.achievement_pct || 0}%`} sub={formatCurrency(target.amount)} color="#5856D6" loading={loading} />}
+        {!tanpaMesin && <MiniKpi icon={Wallet} label="Komisi MTD" value={isi(formatCurrency(comm.mtd_accrual))} sub="Akrual berjalan" color="#34C759" loading={loading} />}
+        {!tanpaMesin && <MiniKpi icon={TrendingUp} label="Proyeksi" value={isi(formatCurrency(comm.projection_month_end))} sub="Akhir bulan" color="#007AFF" loading={loading} />}
+        <MiniKpi icon={Banknote} label="Pesanan bulan ini, termasuk PPN" value={isi(formatCurrency(kpi.total_sales))} sub={isi(`${kpi.orders_count || 0} pesanan`)} color="#FF9500" loading={loading} />
+        <MiniKpi icon={ArrowUpRight} label="Tertagih" value={isi(formatCurrency(kpi.total_collected))} sub={isi(`${Math.round((kpi.collection_rate || 0) * 1000) / 10}% tertagih`)} color="#30D158" loading={loading} />
+        <MiniKpi icon={Receipt} label="Belum Lunas" value={isi(formatCurrency(kpi.ar_outstanding))} sub={isi(`Tercatat ${formatCurrency(kpi.ar_ledger || 0)} · belum dikirim ${formatCurrency(kpi.exposure || 0)}`)} color="#007AFF" loading={loading} />
+        <MiniKpi icon={AlertTriangle} label="Lewat Jatuh Tempo" value={isi(formatCurrency(kpi.overdue_amount))} sub="Lewat ≥ 1 hari (definisi Piutang)" color="#FF3B30" loading={loading} />
+        <MiniKpi icon={Users} label="Pelanggan Saya" value={isi(kpi.customers_count || 0)} sub={isi(`${kpi.new_customers || 0} baru bulan ini`)} color="#8E8E93" loading={loading} />
+        {!tanpaMesin && <MiniKpi icon={Target} label="Capaian Target" value={isi(`${target.achievement_pct || 0}%`)} sub={isi(formatCurrency(target.amount))} color="#5856D6" loading={loading} />}
       </div>
 
       {tanpaMesin && <MyIncentiveCard variant="mobile" testId="m-home-my-incentive" />}
@@ -177,14 +182,14 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
       {!tanpaMesin && <div className="m-card p-4">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[13px] font-bold">Capaian Target Penagihan</h3>
-          <span className="text-[12px] font-bold tabular-nums text-[#5856D6]">{target.achievement_pct || 0}%</span>
+          <span className="text-[12px] font-bold tabular-nums text-[#5856D6]">{isi(`${target.achievement_pct || 0}%`)}</span>
         </div>
         <div className="h-2.5 overflow-hidden rounded-full bg-[#EFF0F2]">
           <div className="h-full rounded-full bg-[#5856D6] transition-all" style={{ width: `${achievement}%` }} />
         </div>
         <div className="mt-2 flex items-center justify-between text-[11px] m-muted">
-          <span>Tertagih {formatCurrency(kpi.total_collected)}</span>
-          <span>Target {formatCurrency(target.amount)}</span>
+          <span>Tertagih {isi(formatCurrency(kpi.total_collected))}</span>
+          <span>Target {isi(formatCurrency(target.amount))}</span>
         </div>
       </div>}
 
@@ -212,7 +217,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
         <h3 className="mb-2 text-[13px] font-bold">Tren Komisi (6 bulan)</h3>
         {/* Audit UI 24 Okt (HP Beranda) — grafik datar bernilai 0 dulu berlabel "0k" lima kali & sumbu bulan "05…10";
             kini: tanpa komisi → pesan kosong; sumbu Y ringkas (rb/jt), sumbu X nama bulan. */}
-        {loading ? <div className="h-28 animate-pulse rounded bg-[#F1F2F4]" /> : history.some((h) => Number(h.incentive) > 0) ? (
+        {riwayat === null && !error ? <div className="h-28 animate-pulse rounded bg-[#F1F2F4]" /> : history.some((h) => Number(h.incentive) > 0) ? (
           <ResponsiveContainer width="100%" height={130}>
             <LineChart data={history} margin={{ top: 4, right: 6, left: -10, bottom: 0 }}>
               <XAxis dataKey="period" tick={{ fontSize: 10 }} tickFormatter={monthLabel} />
@@ -221,7 +226,8 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
               <Line type="monotone" dataKey="incentive" stroke="#34C759" strokeWidth={2} dot={{ r: 2 }} />
             </LineChart>
           </ResponsiveContainer>
-        ) : <p className="py-6 text-center text-[12px] m-muted" data-testid="m-home-trend-empty">Belum ada komisi dalam 6 bulan terakhir — komisi terbentuk saat pembayaran pelanggan masuk.</p>}
+        ) : !riwayat ? <p className="py-6 text-center text-[12px] m-muted" data-testid="m-home-trend-error">Grafik belum bisa dimuat. Ketuk tombol muat ulang untuk mencoba lagi.</p>
+          : <p className="py-6 text-center text-[12px] m-muted" data-testid="m-home-trend-empty">Belum ada komisi dalam 6 bulan terakhir — komisi terbentuk saat pembayaran pelanggan masuk.</p>}
       </div>}
 
       {/* Recent orders */}

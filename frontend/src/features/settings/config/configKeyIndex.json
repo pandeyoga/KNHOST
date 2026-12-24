@@ -468,6 +468,11 @@
      "advanced": false
     },
     {
+     "id": "penyimpanan-foto",
+     "label": "Penyimpanan foto",
+     "advanced": false
+    },
+    {
      "id": "tanya-kn-teknis",
      "label": "Tanya KN: model & anggaran",
      "advanced": true
@@ -2238,6 +2243,10 @@
   "ops.digest_claims_retention_days": [
    "pengingat-dokumen",
    "pemberitahuan"
+  ],
+  "ops.deleted_photo_retention_days": [
+   "sistem",
+   "penyimpanan-foto"
   ],
   "rnd.lifecycle_enforcement": [
    "rnd",
