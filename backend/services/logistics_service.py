@@ -767,7 +767,7 @@ async def pickup_handover(delivery_id: str, payload: Dict[str, Any], actor_name:
         await db[COLL].update_one({"id": delivery_id}, {
             "$inc": {"pickup_attempts": 1}, "$set": {"updated_at": now_iso()},
             "$push": {"timeline": _event("pickup_code_rejected", actor_name, f"Kode salah oleh pengambil '{picker or '-'}'")}})
-        raise ValueError("KODE PICKUP SALAH — barang tidak boleh diserahkan. Minta pelanggan menunjukkan kode dari sales/konfirmasi pesanan.")
+        raise ValueError("Kodenya tidak cocok, jadi barang belum boleh diserahkan. Minta pelanggan menunjukkan kode dari sales.")
     if len(picker) < 2:
         raise ValueError("Nama pengambil wajib diisi.")
     pod = {"receiver_name": picker, "id_no": id_no, "received_at": now_iso(), "note": (payload.get("note") or "").strip(),

@@ -48,7 +48,7 @@ function Muatan({ m, i, n, ubah, geser, hapus }) {
             </label>))}
           <Button jenis="teks" kecil className="justify-self-start" onClick={() => ubah(i, { bagian: null })}>Bawa semuanya</Button>
         </div>
-      ) : m.utuh ? <p className="text-fs-12 text-kn-text-2">Gagal kirim sebelumnya. Barangnya dibawa utuh dengan surat jalan yang sama.</p> : (
+      ) : m.utuh ? <p className="text-fs-12 text-kn-text-2">Barang yang gagal dikirim dibawa lagi dengan surat jalan yang sama.</p> : (
         <Button jenis="teks" kecil className="justify-self-start" testId={`${t}-sebagian`}
           onClick={() => ubah(i, { bagian: Object.fromEntries(m.barang.map((b) => [b.line_id, toDecimalText(b.qty, 4)])) })}>Bawa sebagian saja</Button>)}
     </li>

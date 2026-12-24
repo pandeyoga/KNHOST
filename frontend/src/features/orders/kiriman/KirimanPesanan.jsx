@@ -72,10 +72,7 @@ export default function KirimanPesanan({ order, onChanged, bolehUbah = false, te
     catch (e) { setGalat(apiErrorText(e, "Kiriman pesanan ini belum bisa dimuat.")); }
   }, [order.id]);
   useEffect(() => { muat(); }, [muat, order.updated_at, order.status]);
-  const buka = async () => {
-    try { setUbah({ pelanggan: (await axios.get(`${API}/customers/${order.customer_id}`)).data }); }
-    catch (e) { setGalat(apiErrorText(e, "Alamat pelanggan belum bisa dimuat.")); }
-  };
+  const buka = () => setUbah({ pelanggan: data.pelanggan });
   if (galat) return <ErrorNotice message={galat} onRetry={muat} testId={`${testId}-galat`} />;
   if (!data?.rencana || order.order_type === "sample") return null;
   return (
@@ -87,7 +84,7 @@ export default function KirimanPesanan({ order, onChanged, bolehUbah = false, te
       </div>
       <ol className="mt-2 grid grid-cols-1 gap-2.5">
         {data.rencana.map((r) => (
-          <li key={r.id} className="grid gap-1 border-t border-kn-divider pt-2.5 first:border-t-0 first:pt-0" data-testid={`${testId}-${r.ke}`}>
+          <li key={r.id} className="grid grid-cols-1 gap-1 border-t border-kn-divider pt-2.5 first:border-t-0 first:pt-0" data-testid={`${testId}-${r.ke}`}>
             <div className="flex flex-wrap items-center gap-2">
               {data.dipecah && <span className="text-fs-13 font-semibold text-kn-text">Kiriman {r.ke}</span>}
               <StatusBadge status={r.keadaan} domain="kiriman" testId={`${testId}-${r.ke}-keadaan`} />

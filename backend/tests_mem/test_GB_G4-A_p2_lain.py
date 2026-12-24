@@ -145,6 +145,10 @@ async def test_cek_siap_menyebut_sebabnya(klien, db, d):
     per = {r["order_number"]: r for r in x["rows"]}
     assert not x["ready"] and per[a["number"]]["ready"] and per[b["number"]]["reason"] == "Barangnya belum diambil gudang."
     assert (per[a["number"]]["diambil"], per[b["number"]]["diambil"], per[b["number"]]["butuh"]) == (50, 0, 50)
+    await db.wms_tasks.update_one({"order_id": b["id"]}, {"$set": {"picked_qty": 20}})
+    x = (await klien.post(f"{LG}/trip/check", headers=d["h_log"], json=pilih)).json()
+    sebagian = {r["order_number"]: r for r in x["rows"]}[b["number"]]
+    assert sebagian["ready"] and sebagian["diambil"] == 20 and "Baru sebagian diambil" in sebagian["reason"], sebagian
     await db.sales_orders.update_one({"id": a["id"]}, {"$set": {"qc_request": {"status": "required", "note": "cek warna"}}})
     x = (await klien.post(f"{LG}/trip/check", headers=d["h_log"], json=pilih)).json()
     sebab = {r["order_number"]: r for r in x["rows"]}[a["number"]]
@@ -218,3 +222,16 @@ async def _nomori(kursor):
     async for x in kursor:
         i += 1
         yield i, x
+
+
+async def test_rincian_pesanan_membawa_alamat_pelanggan_untuk_mengubah_kiriman(klien, db, d):
+    """Layar Ubah kiriman memilih alamat dari jawaban ini. Alamat yang diarsipkan dan akun yang tidak boleh mengubah tidak menerimanya."""
+    a = await pesan(klien, db, d, [(await barang(db, d, "Ubah Alamat"), 50)], jadi=False)
+    t = d["toko"][KSC]
+    x = (await klien.get(f"/api/sales-orders/{a['id']}/rencana-kirim", headers=d["h_sales"])).json()
+    assert x["boleh_diubah"] and x["pelanggan"]["id"] == t["id"] and {k["id"] for k in x["pelanggan"]["addresses"]} == {t["a"], t["b"]}
+    await db.customers.update_one({"id": t["id"], "addresses.id": t["b"]}, {"$set": {"addresses.$.archived_at": "2026-01-01"}})
+    x = (await klien.get(f"/api/sales-orders/{a['id']}/rencana-kirim", headers=d["h_sales"])).json()
+    assert [k["id"] for k in x["pelanggan"]["addresses"]] == [t["a"]]
+    x = (await klien.get(f"/api/sales-orders/{a['id']}/rencana-kirim", headers=d["h_gdg"])).json()
+    assert not x["boleh_diubah"] and x["pelanggan"] is None

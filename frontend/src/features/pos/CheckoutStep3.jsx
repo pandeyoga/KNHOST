@@ -51,12 +51,12 @@ export default function CheckoutStep3({
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button type="button" data-testid="fulfillment-kirim"
             onClick={() => { setFulfillmentMethod("kirim"); setPickupDate(""); }}
-            className={`flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold ${fulfillmentMethod === "kirim" ? "border-[#0058CC] bg-[#EFF4FF] text-[#0058CC]" : "border-[#EFF0F2] bg-white text-[#6B6B73]"}`}>
+            className={`flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold sm:min-h-0 ${fulfillmentMethod === "kirim" ? "border-[#0058CC] bg-[#EFF4FF] text-[#0058CC]" : "border-[#EFF0F2] bg-white text-[#6B6B73]"}`}>
             <Truck size={14} /> Kirim
           </button>
           <button type="button" data-testid="fulfillment-ambil"
             onClick={() => setFulfillmentMethod("ambil")}
-            className={`flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold ${fulfillmentMethod === "ambil" ? "border-[#0058CC] bg-[#EFF4FF] text-[#0058CC]" : "border-[#EFF0F2] bg-white text-[#6B6B73]"}`}>
+            className={`flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[12px] font-semibold sm:min-h-0 ${fulfillmentMethod === "ambil" ? "border-[#0058CC] bg-[#EFF4FF] text-[#0058CC]" : "border-[#EFF0F2] bg-white text-[#6B6B73]"}`}>
             <PackageCheck size={14} /> Ambil di Gudang
           </button>
         </div>

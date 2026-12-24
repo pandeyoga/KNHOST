@@ -165,7 +165,8 @@ async def trip_check(order_ids: List[str], entity_ids: List[str], warehouse_ids:
             except HTTPException as e:
                 reason = e.detail if isinstance(e.detail, str) else str((e.detail or {}).get("message") or "Belum bisa dikirim.")
         rows.append({"order_id": oid, "order_number": sos[oid].get("number", ""), "customer_name": sos[oid].get("customer_name", ""),
-                     "rencana_id": rid, "warehouse_id": wid, "warehouse_name": r["name"], "ready": not reason, "reason": reason,
+                     "rencana_id": rid, "warehouse_id": wid, "warehouse_name": r["name"], "ready": not reason,
+                     "reason": reason or ("Baru sebagian diambil. Surat jalannya hanya memuat yang sudah diambil." if r["butuh"] - r["diambil"] > EPS else ""),
                      "butuh": round(r["butuh"], 2), "diambil": round(r["diambil"], 2), "unit": r["unit"]})
     ada = {k[0] for k in per}
     return {"ready": bool(rows) and all(r["ready"] for r in rows), "rows": rows,

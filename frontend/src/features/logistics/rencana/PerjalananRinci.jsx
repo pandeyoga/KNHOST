@@ -116,7 +116,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
   const kurangArmada = p && (p.mode === "own_fleet" ? !(p.vehicle_plate && p.driver_name) : !p.tracking_no);
   const tuntaskan = Boolean(p?.belum_tuntas);      // keberangkatannya terhenti di tengah: diteruskan, bukan diulang
   const langkah = tuntaskan ? "lanjut" : !p || !disusun ? "" : !p.siap_berangkat ? "terbit" : p.muatan.length && !p.photos.length ? "foto" : "berangkat";
-  const petunjuk = langkah === "lanjut" ? "Keberangkatannya terhenti sebelum semua kiriman tercatat. Tekan Lanjutkan keberangkatan." : langkah === "terbit" ? (siapMuat ? `${siapMuat} kiriman siap dibuatkan surat jalan.` : "Menunggu gudang selesai mengambil barangnya.")
+  const petunjuk = langkah === "lanjut" ? "Keberangkatannya terhenti sebelum semua kiriman tercatat. Tekan Lanjutkan keberangkatan." : langkah === "terbit" ? (siapMuat ? `${siapMuat} kiriman siap dibuatkan surat jalan.` : "Menunggu gudang selesai mengambil barangnya. Kiriman yang tidak jadi ikut bisa dikeluarkan.")
     : langkah && kurangArmada ? (p.mode === "own_fleet" ? "Isi kendaraan dan sopirnya lewat Ubah." : "Isi nomor resinya lewat Ubah.")
       : langkah === "foto" ? "Ambil foto muat sebelum berangkat." : langkah === "berangkat" ? (p.muatan.length ? "Semua surat jalan sudah terbit. Truk siap berangkat." : "Tinggal menjemput barang retur. Truk siap berangkat.") : "";
   const menu = [
