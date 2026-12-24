@@ -87,7 +87,7 @@ function DataKurang({ fkt, onOpen, ringkas = false }) {
 
 /** TX-T2 — sumber faktur: pesanan (bisa dibuka) + surat jalan / nota kredit di belakangnya. */
 function SumberFaktur({ fkt, perms }) {
-  const ket = [fkt.trigger === "surat_jalan" && fkt.shipment_no && `surat jalan ${fkt.shipment_no}`,
+  const ket = [fkt.trigger === "ongkir" && `ongkos kirim, nota ${fkt.credit_note_number || "—"}`, fkt.trigger === "surat_jalan" && fkt.shipment_no && `surat jalan ${fkt.shipment_no}`,
     isRetur(fkt) && `nota ${fkt.credit_note_number || "—"} atas ${fkt.ref_tax_invoice_number || "—"}`].filter(Boolean).join(" · ");
   return (
     <span title={ket || undefined}>

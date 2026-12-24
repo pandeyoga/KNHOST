@@ -125,7 +125,6 @@
   "features/logistics/DispatchDashboard.jsx": 4,
   "features/logistics/DriverTodayPanel.jsx": 1,
   "features/logistics/FleetPanel.jsx": 2,
-  "features/logistics/TripPlannerPanel.jsx": 2,
   "features/manager/EscalationManagement.jsx": 4,
   "features/marketing/Campaigns.jsx": 1,
   "features/marketing/ContentCalendar.jsx": 2,

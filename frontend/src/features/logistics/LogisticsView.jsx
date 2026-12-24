@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Truck, Plus, Search, RefreshCw, AlertTriangle, LayoutDashboard, ListOrdered, Bus, ListChecks, CalendarDays, Route, Building2, Coins } from "lucide-react";
+import { Truck, Plus, Search, RefreshCw, AlertTriangle, LayoutDashboard, ListOrdered, Bus, CalendarDays, Route, Building2, Coins } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
 import PageTabs from "../../components/PageTabs";
 import { PageHeader } from "../../components/ListPageParts";
@@ -16,14 +16,14 @@ import DispatchDashboard from "./DispatchDashboard";
 import HistoryPanel from "./HistoryPanel";
 import FleetPanel from "./FleetPanel";
 import { can, categoryOf } from "../../config/roles";
-import TripPlannerPanel from "./TripPlannerPanel";
 import RencanaKirimPanel from "./rencana/RencanaKirimPanel";   // G4-A
 import PerjalananPanel from "./rencana/PerjalananPanel";
 import EkspedisiPanel from "./rencana/EkspedisiPanel";
 import OngkirPanel from "./rencana/OngkirPanel";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 
-// FB-02 — Modul Logistik: Dasbor (aksi cepat + visual) · Daftar · Armada · Picking & Trip.
+// FB-02 — Modul Logistik: Dasbor (aksi cepat + visual) · Rencana kirim · Perjalanan · Daftar · Armada.
+// G4-A — tab "Picking & Trip" dilebur ke Rencana kirim (daftar ambil gabungan, cek siap, ambil sendiri); alamat lamanya diarahkan ke sana.
 // Fase 3 · P5 — D-19: tab "Riwayat" DILEBUR ke Daftar. Saringan status "Terkirim/Selesai/Gagal" dan kartu
 // "Riwayat" memakai mesin riwayat server (rentang tanggal, moda, statistik, CSV, halaman); status berjalan
 // memakai daftar aktif. Satu tombol "Buat Pengiriman" di kepala halaman (dulu juga di kartu KPI Dasbor).
@@ -38,7 +38,6 @@ const TABS = [
   { id: "fleet", label: "Armada", icon: Bus, kantor: true },
   { id: "ongkir", label: "Ongkir", icon: Coins, kantor: true },
   { id: "ekspedisi", label: "Ekspedisi", icon: Building2, kantor: true },
-  { id: "trip", label: "Picking & Trip", icon: ListChecks, manageOnly: true },
 ];
 
 // FIX-4 (B3b EXP-03, B1 UI-30) — CSV buatan sendiri (pemisah koma, tanpa BOM, baris tampil saja) diganti tombol
@@ -118,7 +117,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
   // Preset navigasi: `{ tab: "history" }` (tab Riwayat lama) → Daftar dengan saringan Riwayat.
   useViewPreset("logistics", (p) => {
     if (p.tab === HISTORY) { setTab("list"); setStatus(HISTORY); }
-    else if (p.tab) setTab(p.tab);
+    else if (p.tab) setTab(p.tab === "trip" ? "rencana" : p.tab);
     if (p.status !== undefined) setStatus(p.status);
   });
 
@@ -151,7 +150,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
 
       {/* L-01 — dulu pil hitam buatan sendiri; kini PageTabs baku (testid lama dipertahankan). */}
       <PageTabs testId="logistics-tabs" value={tab} onChange={setTab} ariaLabel="Tab pengiriman"
-        tabs={TABS.filter((t) => (!isDriver || !t.kantor) && (!t.manageOnly || canManage))
+        tabs={TABS.filter((t) => !isDriver || !t.kantor)
           .map((t) => ({ key: t.id, label: t.label, icon: t.icon, testId: `logistics-tab-${t.id}` }))} />
 
       {readOnly && (
@@ -163,11 +162,10 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
           onOpen={setOpenId} onCreate={openCreate} onGotoList={gotoList} onGotoFleet={() => setTab("fleet")} />
       )}
       {tab === "fleet" && <FleetPanel params={params} canManage={canManage} onOpen={setOpenId} refreshKey={tick} />}
-      {tab === "rencana" && <RencanaKirimPanel params={params} canManage={canManage} />}
+      {tab === "rencana" && <RencanaKirimPanel params={params} canManage={canManage} canUpdate={canUpdate} />}
       {tab === "perjalanan" && <PerjalananPanel currentUser={currentUser} canManage={canManage} canUpdate={canUpdate} />}
       {tab === "ongkir" && <OngkirPanel currentUser={currentUser} params={params} />}
       {tab === "ekspedisi" && <EkspedisiPanel canManage={canManage} />}
-      {tab === "trip" && canManage && <TripPlannerPanel params={params} />}
 
       {tab === "list" && (<>
         {sum && (

@@ -22,14 +22,14 @@ function Kartu({ k, i, barang, sisa, kiriman, setKiriman, customer, onCustomer, 
   const adaSisa = barang.some((b) => sisa[b.line_id] > 0.005);
   const satuLokasi = lokasi.length === 1 ? lokasi[0].id : "";
   return (
-    <section className="grid gap-2.5 rounded-lg border border-kn-divider bg-white p-3" data-testid={testId} aria-label={`Kiriman ${i + 1}`}>
+    <section className="grid grid-cols-1 gap-2.5 rounded-lg border border-kn-divider bg-white p-3" data-testid={testId} aria-label={`Kiriman ${i + 1}`}>
       <header className="flex items-center justify-between gap-2">
         <h4 className="text-fs-14 font-semibold text-kn-text">Kiriman {i + 1}</h4>
         {dikunci ? <span className="text-fs-12 text-kn-text-2">Sudah disiapkan gudang</span>
           : kiriman.length > 1 && <IconButton icon={Trash2} label={`Hapus kiriman ${i + 1}`} testId={`${testId}-hapus`}
             onClick={() => setKiriman(kiriman.filter((x) => x.kunci !== k.kunci))} />}
       </header>
-      <ul className="grid gap-1.5">
+      <ul className="grid grid-cols-1 gap-1.5">
         {barang.map((b) => (
           <li key={b.line_id} className="grid grid-cols-[minmax(0,1fr)_132px] items-center gap-2">
             <span className="min-w-0 text-fs-13 text-kn-text">{b.nama}
@@ -42,7 +42,7 @@ function Kartu({ k, i, barang, sisa, kiriman, setKiriman, customer, onCustomer, 
       {!dikunci && adaSisa && (
         <Button kecil className="justify-self-start" testId={`${testId}-sisa`} onClick={() => setKiriman(isiSisanya(barang, kiriman, k.kunci))}>
           Masukkan yang belum dibagi ke sini</Button>)}
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="block"><span className="field-label">Cara</span>
           <KNSelect className="field" value={k.cara} options={CARA} disabled={dikunci} data-testid={`${testId}-cara`}
             onValueChange={(v) => ubah({ cara: v, ...(v === "ambil" ? { lokasi_ambil: k.lokasi_ambil || satuLokasi } : {}) })} /></label>
@@ -65,7 +65,7 @@ export default function PecahKiriman({ barang, kiriman, setKiriman, customer, on
   dasar = {}, testId = "pecah" }) {
   const sisa = sisaBarang(barang, kiriman);
   return (
-    <div className="grid gap-2.5" data-testid={testId}>
+    <div className="grid grid-cols-1 gap-2.5" data-testid={testId}>
       {kiriman.map((k, i) => (
         <Kartu key={k.kunci} k={k} i={i} barang={barang} sisa={sisa} kiriman={kiriman} setKiriman={setKiriman} customer={customer}
           onCustomer={onCustomer} lokasi={lokasi} ekspedisi={ekspedisi} dikunci={Boolean(k.id) && terkunci.includes(k.id)} testId={`${testId}-${i + 1}`} />))}

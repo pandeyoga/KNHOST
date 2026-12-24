@@ -18,9 +18,6 @@ export const unassignedShipments = (params) => axios.get(`${L}/shipments/unassig
 /** G1-E (SJ-2) — nomor SJ unik sebuah pengiriman (data lama menyimpan satu nomor per baris barang). */
 export const uniqueNos = (d) => [...new Set((d?.shipment_nos || []).filter(Boolean))];
 export const createDelivery = (payload) => axios.post(`${L}/deliveries`, payload).then((r) => r.data);
-export const tripCandidates = (params) => axios.get(`${L}/trip/candidates`, { params }).then((r) => r.data);
-export const tripPickingList = (order_ids) => axios.post(`${L}/trip/picking-list`, { order_ids }).then((r) => r.data);
-export const tripCheck = (order_ids) => axios.post(`${L}/trip/check`, { order_ids }).then((r) => r.data);
 export const deliveryManifest = (id) => axios.get(`${L}/deliveries/${id}/manifest`).then((r) => r.data);
 export const updateDelivery = (id, payload) => axios.patch(`${L}/deliveries/${id}`, payload).then((r) => r.data);
 export const addPosition = (id, payload) => axios.post(`${L}/deliveries/${id}/positions`, payload).then((r) => r.data);

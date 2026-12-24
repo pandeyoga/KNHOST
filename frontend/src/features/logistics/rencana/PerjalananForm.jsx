@@ -19,7 +19,8 @@ import { barangTeks, daftarKendaraan, daftarSopir, MODE_PERJALANAN, returJemput,
 
 /** Baris papan / muatan lama → bentuk isian. `bagian` null = seluruh sisa kiriman. */
 const keMuatan = (r) => ({ kunci: `${r.order_id}:${r.rencana_id}`, id: r.muatan_id || "", order_id: r.order_id, rencana_id: r.rencana_id, versi: r.versi, order_number: r.order_number,
-  customer_name: r.customer_name, kota: r.kota, tanggal: r.tanggal, barang: r.baris || [], bagian: r.bagian || null });
+  customer_name: r.customer_name, kota: r.kota, tanggal: r.tanggal, barang: r.baris || [], bagian: r.bagian || null,
+  utuh: r.keadaan === "gagal" });
 
 function Muatan({ m, i, n, ubah, geser, hapus }) {
   const t = `perjalanan-muatan-${i + 1}`;
@@ -47,19 +48,19 @@ function Muatan({ m, i, n, ubah, geser, hapus }) {
             </label>))}
           <Button jenis="teks" kecil className="justify-self-start" onClick={() => ubah(i, { bagian: null })}>Bawa semuanya</Button>
         </div>
-      ) : (
+      ) : m.utuh ? <p className="text-fs-12 text-kn-text-2">Gagal kirim sebelumnya. Barangnya dibawa utuh dengan surat jalan yang sama.</p> : (
         <Button jenis="teks" kecil className="justify-self-start" testId={`${t}-sebagian`}
           onClick={() => ubah(i, { bagian: Object.fromEntries(m.barang.map((b) => [b.line_id, toDecimalText(b.qty, 4)])) })}>Bawa sebagian saja</Button>)}
     </li>
   );
 }
 
-export default function PerjalananForm({ kiriman = [], perjalanan = null, onClose, onSaved }) {
+export default function PerjalananForm({ kiriman = [], perjalanan = null, alasanAwal = "", onClose, onSaved }) {
   const p = perjalanan;
   const [f, setF] = useState(() => ({ mode: p?.mode || (kiriman[0]?.kurir?.jenis === "ekspedisi" ? "expedition" : "own_fleet"),
     tanggal: p?.tanggal || kiriman.map((k) => k.tanggal).filter((x) => x >= todayWib()).sort()[0] || todayWib(), vehicle_id: p?.vehicle_id || "", driver_user_id: p?.driver_user_id || "",
     ekspedisi_id: p?.ekspedisi_id || kiriman[0]?.kurir?.ekspedisi_id || "", service_level: p?.service_level || kiriman[0]?.kurir?.layanan || "", tracking_no: p?.tracking_no || "",
-    catatan: p?.catatan || "", alasan: "" }));
+    catatan: p?.catatan || "", alasan: alasanAwal }));
   const [muatan, setMuatan] = useState(() => (p ? p.muatan.map((m) => keMuatan({ ...m, muatan_id: m.id, baris: m.semua_barang || m.barang,
     bagian: m.baris?.length ? Object.fromEntries(m.baris.map((b) => [b.line_id, toDecimalText(b.qty, 4)])) : null })) : kiriman.map(keMuatan)));
   const [armada, setArmada] = useState({ kendaraan: [], sopir: [] });
@@ -98,8 +99,8 @@ export default function PerjalananForm({ kiriman = [], perjalanan = null, onClos
   return (
     <FormModal open onClose={onClose} icon={Truck} title={p ? `Ubah ${p.number}` : kiriman.length ? "Susun perjalanan" : "Jemput barang retur"} testId="perjalanan-form" busy={sibuk} error={galat}
       onSubmit={simpan} submitLabel={p ? "Simpan perjalanan" : "Buat perjalanan"} submitDisabled={Boolean(kurang) || !(muatan.length || (jemput.length && f.mode === "own_fleet"))} dirty={!p}>
-      <div className="grid gap-3">
-        <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block"><span className="field-label">Diangkut oleh</span>
             <KNSelect className="field" value={f.mode} options={MODE_PERJALANAN} onValueChange={ubah("mode")} data-testid="perjalanan-mode" /></label>
           <label className="block"><span className="field-label">Tanggal berangkat</span>

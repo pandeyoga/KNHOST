@@ -35,7 +35,7 @@ export default function CheckoutStep3({
     <div data-testid="checkout-step-3" className="space-y-3">
       {/* G4-A — pesanan dibagi ke beberapa kiriman: alamat, tanggal, dan kurir diisi per kiriman. */}
       {kirim?.kiriman && (
-        <div data-testid="checkout-pecah" className="grid gap-2.5">
+        <div data-testid="checkout-pecah" className="grid grid-cols-1 gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-fs-14 font-semibold text-kn-text">{kirim.kiriman.length} kiriman</h3>
             <Button kecil testId="checkout-gabung" onClick={kirim.gabung}>Jadikan satu kiriman</Button>
