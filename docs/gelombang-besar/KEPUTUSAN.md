@@ -50,4 +50,5 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 | Cadangan di luar server | Lokasi salinan dan jam pengerjaan di server (D10) | Skrip dan petunjuk disiapkan, tidak dijalankan |
 | Data pribadi | Siapa yang boleh melihat rekening, NIK, KTP pengambil barang (D11, D12) | Hanya aturan yang sudah tertulis yang ditegakkan |
 | Kontrak pemasok lama | Bolehkah salinan catatan internal di kontrak pemasok lama dibersihkan? | Data lama dibiarkan; kontrak baru tidak menyalinnya lagi |
+| Batas rupiah harga khusus | Apakah harga khusus bernilai besar juga harus disetujui Admin, seperti koreksi pesanan? | Sama seperti hari ini: cukup izin menyetujui harga khusus |
 | Data produksi | Menghitung data yang telanjur salah (D19) | Kueri baca disiapkan, dijalankan pemilik |
