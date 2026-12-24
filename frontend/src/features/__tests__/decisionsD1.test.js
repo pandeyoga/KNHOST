@@ -237,5 +237,7 @@ test("FIX-2 (B3a STK-2): papan 'Stok Perlu Reorder' membaca `available` dari ser
   });
   const { host } = await mount(<AdminHome token="t" selectedEntity="ent_ksc" onNavigate={jest.fn()} />);
   const cell = q(host, "admin-home-stock-available-p1");
-  expect(cell.textContent).toMatch(/^Tersedia 42,5$/);   // dulu: "Stok fisik 0" (field on_hand tak dikirim server)
+  expect(cell.textContent).toBe("42,5");   // dulu: "Stok fisik 0" (field on_hand tak dikirim server)
+  // G7-L7: papan menjadi tabel, kata "Tersedia" pindah ke kepala kolomnya.
+  expect([...q(host, "admin-home-lowstock-table").querySelectorAll("th")].map((t) => t.textContent)).toContain("Tersedia");
 });

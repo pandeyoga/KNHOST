@@ -34,12 +34,13 @@ export const DUAL_CONTROL_LINK = {
 
 /**
  * `view` layar domain → { nav (menu Pengaturan), groups (id kelompok registri), excludeKeys }.
- * KF-T4 — 13 kelompok bersub-judul (`backend/config_registry.py` GROUPS); delapan layar. Dua layar lama kehilangan
- * kelompoknya dan menjadi alias (`config/viewAliases.js`): `settings-cfg-documents` → sub-judul "Rujukan antar dokumen",
- * `settings-cfg-notify` → sub-judul "Pemberitahuan", keduanya di `settings-cfg-approval`.
+ * KF-T4 — kelompok bersub-judul (`backend/config_registry.py` GROUPS). G7-L6 — "Pengingat & dokumen" berdiri sendiri di
+ * `settings-cfg-documents` (Dokumen & Notifikasi); `settings-cfg-notify` = alias ke sub-judul "Pemberitahuan" di sana.
+ * `tema` = layar itu juga memuat kunci bertema itu dari kelompok lain (server `themes`): "Kapan Perlu Persetujuan"
+ * mengumpulkan semua aturan yang memutuskan perlu-tidaknya persetujuan; rumah kuncinya tetap layar domainnya.
  */
 export const CONFIG_GROUP_VIEWS = {
-  "settings-cfg-approval":   { nav: "settings-approval", groups: ["persetujuan"],
+  "settings-cfg-approval":   { nav: "settings-approval", groups: ["persetujuan"], tema: "persetujuan",
     excludeKeys: [DUAL_CONTROL_PREFIX], excludeLink: DUAL_CONTROL_LINK },   // KF-T6
   "settings-cfg-sales":      { nav: "settings-sales", groups: ["penjualan", "retur-koreksi"],
     excludeKeys: [COMMISSION_PREFIX] },
@@ -49,6 +50,7 @@ export const CONFIG_GROUP_VIEWS = {
     groups: ["pembayaran-pelanggan", "pajak-pembukuan", "bank-kasus"] },
   "settings-cfg-hr":         { nav: "settings-hr", groups: ["sdm"] },
   "settings-cfg-rnd":        { nav: "settings-warehouse", groups: ["rnd"] },          // KP-T9 — dulu hub R&D
+  "settings-cfg-documents":  { nav: "settings-documents", groups: ["pengingat-dokumen"] },   // G7-L6
   "settings-cfg-system":     { nav: "settings-system", groups: ["sistem", "keamanan"] },   // KF-T7 — + Keamanan akun & sesi
 };
 
@@ -68,6 +70,13 @@ export const SETTINGS_LINKS = {
   ],
   "settings-cfg-warehouse": [
     { what: "Daftar gudang dan lokasi", view: "md-warehouses", where: "Gudang & Logistik › Data Gudang" },
+  ],
+  // G7-L6 — penempatan orang R&D ke divisi pindah dari layar aturan ini ke Pengguna & Hak Akses.
+  "settings-cfg-rnd": [
+    { what: "Tim R&D per divisi", view: "settings-rnd-team", where: "Pengaturan › Pengguna & Hak Akses › Tim R&D" },
+  ],
+  "settings-cfg-approval": [
+    { what: "Siapa menyetujui apa", view: "approval-rules", where: "Pengaturan › Persetujuan › Aturan Persetujuan" },
   ],
   "settings-whatsapp": [
     { what: "WhatsApp untuk mengirim dokumen dan aturan kirim otomatis", view: "document-center",

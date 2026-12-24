@@ -3,7 +3,7 @@ import MobileShell from "./MobileShell";
 import { susunTab } from "./mobileTabs";
 import DriverTodayPanel from "../logistics/DriverTodayPanel";
 import DeliveryDetailModal from "../logistics/DeliveryDetailModal";
-import { linkView } from "./notifText";
+import { bukaDokumenNotif, linkView } from "./notifText";
 
 /**
  * MobileDriverApp — aplikasi HP SOPIR (FIX-1, audit B1 UI-23 · keputusan K-B1-08: "Pengiriman saja").
@@ -18,7 +18,13 @@ export default function MobileDriverApp(props) {
   const [openId, setOpenId] = useState(null);
   const [tick, setTick] = useState(0);
   const openFull = (navId, view, opts) => { if (props.onOpenFull) props.onOpenFull(navId, view, opts); else props.onNavigate?.(navId, view); };
-  const openNotif = (n) => { const view = linkView(n); if (!view) return false; openFull(view, view); return true; };
+  const openNotif = (n) => {
+    if (bukaDokumenNotif(n, { role: props.user?.role, onOpenDocument: props.onOpenDocument })) return true;
+    const view = linkView(n);
+    if (!view) return false;
+    openFull(view, view);
+    return true;
+  };
   const tabs = susunTab(props.user, {
     delivery: { render: () => (
       <div className="p-3 space-y-3" data-testid="mobile-driver-deliveries">

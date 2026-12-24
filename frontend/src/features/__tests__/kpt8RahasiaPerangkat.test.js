@@ -94,32 +94,32 @@ const DEVICES = [
 ];
 
 describe("KP-T8 mesin absen", () => {
-  test("baris tanpa token; Ganti token → konfirmasi → token tampil sekali", async () => {
+  test("baris tanpa kunci utuh; Ganti kunci → konfirmasi → kunci tampil sekali", async () => {
     routeGet({ "/hr/devices": DEVICES });
     mockPost.mockResolvedValue({ data: { device_id: "dev_a", device_token: "at_0123456789abcdef0123456789abcdef",
       device_token_hint: "cdef", shown_once: true } });
     await mount(<AttendanceSetupView currentUser={ADMIN} selectedEntity="ent_ksc" only="device" />);
-    expect(teks()).not.toContain("Salin token perangkat");
-    expect(q("device-token-dev_a").textContent).toContain("Token berakhiran …9f3c");
+    expect(teks()).not.toMatch(/Salin (token|kunci)/);   // G7-L6 — di layar "token" ditulis "kunci"
+    expect(q("device-token-dev_a").textContent).toContain("Berakhiran …9f3c");
     expect(q("device-token-warn-dev_a")).toBeNull();
-    expect(q("device-token-warn-dev_lama").textContent).toContain("Disarankan ganti — token lama pernah tampil di layar.");
+    expect(q("device-token-warn-dev_lama").textContent).toContain("Perlu diganti");
     await click(q("device-rotate-dev_a"));
     expect(q("device-rotate-modal").textContent).toContain(
-      "Ganti token Mesin A?");
+      "Ganti kunci Mesin A?");
     expect(q("device-rotate-modal-message").textContent).toBe(
-      "Mesin yang masih memakai token lama berhenti mengirim absen sampai diisi token baru.");
+      "Mesin yang masih memakai kunci lama berhenti mengirim absen sampai diisi kunci baru.");
     expect(mockPost).not.toHaveBeenCalled();
     await click(q("device-rotate-modal-confirm"));
     expect(mockPost).toHaveBeenCalledWith("/api/hr/devices/dev_a/rotate-token");
-    expect(q("device-token-modal-title").textContent).toBe("Token perangkat");
+    expect(q("device-token-modal-title").textContent).toBe("Kunci mesin absen");
     expect(q("device-token-value").textContent).toBe("at_0123456789abcdef0123456789abcdef");
     expect(q("device-token-copy")).not.toBeNull();
-    expect(q("device-token-modal").textContent).toContain("Token hanya ditampilkan sekali. Simpan sekarang.");
+    expect(q("device-token-modal").textContent).toContain("Kunci hanya ditampilkan sekali. Simpan sekarang.");
     await click(q("device-token-done"));
     expect(q("device-token-modal")).toBeNull();
   });
 
-  test("lihat saja: tanpa tombol Ganti token", async () => {
+  test("lihat saja: tanpa tombol Ganti kunci", async () => {
     routeGet({ "/hr/devices": DEVICES });
     await mount(<AttendanceSetupView currentUser={{ role: "x", permissions: { hr: ["view"] } }} selectedEntity="ent_ksc" only="device" />);
     expect(q("device-token-dev_a")).not.toBeNull();
@@ -163,9 +163,9 @@ describe("KP-T8 integrasi", () => {
         documents: r("meta_cloud", "Meta WhatsApp Cloud", { phone_number_id: "1098", has_access_token: true }) },
       secrets_key_configured: true, secret_error: "" } });
     await mount(<WhatsAppConnectionPanel canManage />);
-    expect(q("wa-connection-conflict").textContent).toContain("Ada dua koneksi WhatsApp berbeda");
+    expect(q("wa-connection-conflict").textContent).toContain("Ada dua sambungan WhatsApp berbeda");
     expect(q("wa-conflict-documents").textContent).toContain("nomor pengirim 1098");
-    expect(teks()).not.toContain("Dipakai oleh: Pengingat · Kirim dokumen");
+    expect(teks()).not.toContain("Dipakai oleh pengingat dan kirim dokumen.");
     await click(q("wa-adopt-alerts"));
     expect(q("wa-adopt-modal-confirm").disabled).toBe(true);        // alasan wajib
     await type(q("wa-adopt-modal-reason"), "Satu nomor");
@@ -174,7 +174,7 @@ describe("KP-T8 integrasi", () => {
     await click(q("wa-adopt-modal-confirm"));
     expect(mockPost).toHaveBeenCalledWith("/api/admin/integrations/whatsapp/adopt", { from: "alerts", reason: "Satu nomor" });
     expect(q("wa-connection-conflict")).toBeNull();
-    expect(q("wa-connection-used-by").textContent).toBe("Dipakai oleh: Pengingat · Kirim dokumen");
+    expect(q("wa-connection-used-by").textContent).toBe("Dipakai oleh pengingat dan kirim dokumen.");
     expect(q("wa-connection-token").value).toBe("");
     expect(q("wa-connection-token-state").textContent).toContain("Sudah terisi");
     mockPut.mockResolvedValue({ data: { ...r("fonnte", "Fonnte", { has_fonnte_token: true }), used_by: { alerts: true, documents: true } } });

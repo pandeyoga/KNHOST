@@ -3,8 +3,8 @@ import { MapPin } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { categoryOf } from "../../../config/roles";
 
-const chip = (on) => `rounded-md border px-2 py-1 text-[11px] font-semibold ${on
-  ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]" : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`;
+const chip = (on) => `rounded-md border px-2 py-1 text-fs-13 font-semibold ${on
+  ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-field-border bg-white text-kn-text-2"}`;
 
 const toggle = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
@@ -18,7 +18,7 @@ export function AccountLocationScope({ role, siteIds, warehouseIds, onChange }) 
   }, []);
   const inSite = whs.filter((w) => siteIds.includes(w.site_id));
   return (
-    <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5" data-testid="account-form-locations">
+    <div className="rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5" data-testid="account-form-locations">
       <p className="kicker mb-1 flex items-center gap-1"><MapPin size={12} />Lokasi kerja gudang</p>
       <div className="flex flex-wrap gap-1.5">
         {sites.map((s) => (
@@ -31,7 +31,7 @@ export function AccountLocationScope({ role, siteIds, warehouseIds, onChange }) 
       </div>
       {inSite.length > 0 && (
         <div className="mt-2" data-testid="account-form-warehouses">
-          <p className="text-[10.5px] text-[#6B6B73]">Persempit ke gudang (kosong = semua gudang di site terpilih):</p>
+          <p className="text-fs-12 text-kn-text-2">Persempit ke gudang (kosong = semua gudang di site terpilih):</p>
           <div className="mt-1 flex flex-wrap gap-1.5">
             {inSite.map((w) => (
               <button key={w.id} type="button" data-testid={`account-form-wh-${w.code || w.id}`} className={chip(warehouseIds.includes(w.id))}
@@ -42,7 +42,7 @@ export function AccountLocationScope({ role, siteIds, warehouseIds, onChange }) 
           </div>
         </div>
       )}
-      <p className="mt-1 text-[10px] text-[#8E8E93]" data-testid="account-form-locations-help">
+      <p className="mt-1 text-fs-12 text-kn-neutral" data-testid="account-form-locations-help">
         {categoryOf(role) === "gudang"
           ? "Saat pembatasan lokasi aktif, petugas ini hanya melihat dan mengerjakan tugas, stok, putaway, dan transfer di lokasi terpilih. Tanpa lokasi = tidak melihat pekerjaan gudang mana pun."
           : "Lokasi kerja = saringan bawaan daftar tugas, stok & roll gudang untuk akun ini (bilah \"Lokasi\" di atas layar). Peran ini tidak dibatasi: ia boleh memilih \"Semua lokasi\" atau lokasi lain dengan sengaja. Tanpa lokasi kerja, layar menampilkan semua lokasi beserta anjuran mengisinya."}

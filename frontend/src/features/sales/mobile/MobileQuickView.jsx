@@ -18,7 +18,7 @@ import StockFigures from "../../../components/StockFigures";
  * SALES REVAMP V2: mode "Per yard" / "Beli per Roll"; inventory = total global saja.
  * FASE F: varian yang belum dirilis ke produksi tidak bisa ditambahkan. */
 export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose, entityId = "",
-  rndEnforcement = "block", allowRollPick = true, customerId = "" }) {
+  rndEnforcement = "block", allowRollPick = true, customerId = "", city = "" }) {
   useEscapeClose(true, onClose);   // Esc / tombol Kembali HP menutup lembar ini, bukan aplikasinya
   const variants = useMemo(() => group?.variants || [], [group]);
   const [selectedId, setSelectedId] = useState(null);
@@ -225,6 +225,8 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
         targetQty={Math.round((Number(qty) || 0) * factor * 100) / 100}
         unitPrice={baseUnitPrice}
         baseUnit={baseUnit}
+        customerId={customerId}
+        city={city}
         onClose={() => setShowReconcile(false)}
         onConfirm={(rollLines, totalQty, snapshot, choice) => {
           if (blocked) return;

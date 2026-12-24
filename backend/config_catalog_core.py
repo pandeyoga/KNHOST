@@ -989,7 +989,10 @@ E("allocation.mode", group="stok", section="memilih-stok", type="enum", default=
   help="Menentukan seberapa besar campur tangan petugas saat sistem memilih roll untuk pesanan.",
   impact="Mengubah alur kerja gudang: otomatis langsung terpilih, manual harus dipilih sendiri.",
   example="Diusulkan sistem → sistem mengusulkan 3 roll, petugas menyetujui atau menukar",
-  consumers=("services/config_service.py:get_allocation_policy", "services/roll_service.py"),
+  status="not_used",
+  not_used_reason=("Sistem selalu memilih stok sendiri. Untuk memilih roll dengan tangan, pakai Ganti Roll di detail "
+                   "pesanan atau beli per roll di kasir; aturannya di pengaturan 'Sales boleh memilih roll saat "
+                   "memesan'."),
   risk="medium")
 
 E("allocation.roll_pick_sales", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
@@ -1022,7 +1025,10 @@ E("allocation.priority_order", group="stok", section="memilih-stok", type="list"
        "efisiensi sisa.",
   impact="Mengubah roll mana yang dipilih lebih dulu: kesamaan lot, kedekatan gudang, atau efisiensi sisa.",
   example="PT pemilik stok, Lokasi gudang, Lot yang sama → utamakan gudang terdekat sebelum kesamaan lot",
-  consumers=("services/config_service.py:_sanitize_alloc", "services/roll_service.py"),
+  status="not_used",
+  not_used_reason=("Urutannya tetap: stok milik PT sendiri, aturan lot toko, lokasi, lalu yang masuk lebih dulu. Yang "
+                   "bisa diatur: 'Kebijakan campur lot', 'Preferensi gudang pengambilan', dan 'Urutan kota pengambilan "
+                   "stok'."),
   risk="medium",
   items="options",
   ordered=True,
@@ -1068,6 +1074,27 @@ E("allocation.location_pref", group="stok", section="memilih-stok", type="enum",
   example="Gudang terdekat pelanggan → ambil dari gudang Solo untuk pelanggan Yogyakarta",
   consumers=("services/config_service.py:get_allocation_policy", "services/roll_service.py"),
   risk="low")
+
+# G1-D — dulu konstanta `WAREHOUSE_PRIORITY` di `schemas.py` (nama kota dibandingkan mentah, jadi "Kota Bandung" jatuh ke
+# urutan umum Jakarta dulu). Bawaan = isi konstanta itu; nama kota diseragamkan `services/kota.py`.
+E("allocation.city_fallback_order", group="stok", section="kota-pengambilan", type="table", row_shape="list",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  default=[{"kota": "Jakarta", "cadangan": "Bandung, Surabaya"},
+           {"kota": "Bandung", "cadangan": "Jakarta, Surabaya"},
+           {"kota": "Surabaya", "cadangan": "Bandung, Jakarta"},
+           {"kota": "Denpasar", "cadangan": "Surabaya, Jakarta, Bandung"},
+           {"kota": "Kota lain", "cadangan": "Jakarta, Bandung, Surabaya"}],
+  columns=({"name": "kota", "label": "Kota pelanggan", "type": "text", "default": "", "width": "170px"},
+           {"name": "cadangan", "label": "Lalu ambil dari kota (berurutan, pisahkan koma)", "type": "text",
+            "default": ""}),
+  label="Urutan kota pengambilan stok",
+  help=("Bila stok di kota yang dipilih sales tidak cukup, sistem mengambil dari gudang di kota pelanggan, lalu dari "
+        "kota-kota di tabel ini menurut urutannya. Tulisan \"Kota\", \"Kab.\", dan huruf besar kecil tidak berpengaruh. "
+        "Baris \"Kota lain\" berlaku untuk kota yang tidak punya baris sendiri."),
+  impact="Mengubah gudang kota mana yang dipakai lebih dulu untuk pesanan baru dan pengisian kekurangan.",
+  example="Bandung · Jakarta, Surabaya → pelanggan Kota Bandung dilayani gudang Bandung, lalu Jakarta, lalu Surabaya",
+  consumers=("services/kota.py:baris_cadangan", "services/roll_service.py:_lengkapi_lokasi"),
+  related=("allocation.location_pref",), risk="medium")
 
 E("allocation.allow_intercompany", group="stok", section="memilih-stok", type="bool", default=True,
   scopes=("global", "entity"),

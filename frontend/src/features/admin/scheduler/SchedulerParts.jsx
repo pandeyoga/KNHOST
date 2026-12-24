@@ -1,19 +1,28 @@
 /**
- * SchedulerParts (R6.5) — komponen bersama view Penjadwal & Notifikasi:
- * Modal, badge status, tabel job (dengan editor jadwal inline), tabel riwayat run.
+ * SchedulerParts (R6.5) — bagian layar Pengingat Otomatis: keadaan mesin pengingat, tabel pengingat + rinciannya (jadwal,
+ * penerima, batas), dan riwayat jalan.
+ *
+ * G7-L6 — tabel sembilan kolom yang terpotong diringkas; ubah jadwal, penerima, dan batas ada di jendela rincian.
  */
-import { useEffect, useState } from "react";
-import { X, Play, Clock, CheckCircle2, AlertTriangle, Loader2, Save, ExternalLink } from "lucide-react";
-import { Badge } from "../../finance/financeShared";
-import useListSearch from "@/hooks/useListSearch";
+import { useEffect, useMemo, useState } from "react";
+import { Play } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import useListSearch from "../../../hooks/useListSearch";
 import { can } from "../../../config/roles";
+import { formatDateTime, formatQty } from "../../../utils/formatters";
 import { openConfig } from "../../settings/config/configDeepLink";   // KP-T7 — tautan Ubah ke Penerima Notifikasi
-
-export const inputCls = "w-full rounded-lg border border-[#E2E2E7] bg-white px-2.5 py-1.5 text-[12px] text-[#1C1C1E] focus:border-[#6B219A] focus:outline-none";
-export const labelCls = "block text-[11px] font-bold text-[#3A3A3C] mb-1";
+import Rincian from "../../settings/Rincian";
 
 /**
- * Audit UI 098 — deskripsi job datang dari server dan masih memuat kunci konfigurasi & jargon pengembang
+ * Audit UI 098 — deskripsi pengingat datang dari server dan masih memuat kunci konfigurasi & jargon pengembang
  * ("(antar_entitas.settlement_reminder_days)", "config periode.unlock_window_hours", "Idempotent: …",
  * status mentah 'reclosed'/'expired'). Untuk layar, bagian itu dibersihkan; teks aslinya tetap di server.
  */
@@ -26,9 +35,12 @@ export function jobDesc(text) {
     .replace(/\(?\b[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*_(?:days|hours|minutes)\b\)?/g, "batas di Pusat Pengaturan")
     .replace(/\s*Idempotent:?[^.]*\./gi, "")
     .replace(/'(reclosed|expired|basi)'/g, (m, k) => `“${RAW_STATUS[k]}”`)
+    .replace(/\s*→\s*/g, ", ")
     .replace(/\s{2,}/g, " ")
     .trim();
 }
+/** Rincian hasil berupa data mentah server ("[{'entity_id': …}]") tidak ditampilkan apa adanya. */
+export const hasilTeks = (t) => (/^\s*[[{]/.test(String(t || "")) ? "" : String(t || ""));
 
 // ── RBAC UI (selaras permissions_config: resource "scheduler") ───────────────
 export function schedPerms(perms) {
@@ -36,48 +48,38 @@ export function schedPerms(perms) {
   return { view: can(perms, "scheduler", "view"), run: can(perms, "scheduler", "run"), configure: can(perms, "scheduler", "configure") };
 }
 
-/**
- * Semua waktu di view ini ditampilkan dalam zona **WIB (Asia/Jakarta)** — sama dengan
- * zona scheduler backend. Tanpa `timeZone` eksplisit, browser/server memakai UTC
- * sehingga job "Harian 08:00 WIB" tampil "01.00" → menyesatkan operator.
- */
-export function fmtWaktu(iso) {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return `${d.toLocaleString("id-ID", {
-    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
-    timeZone: "Asia/Jakarta",
-  })} WIB`;
+const HASIL = { success: ["Berhasil", "success"], failed: ["Gagal", "danger"], running: ["Sedang jalan", "info"] };
+export function RunStatusBadge({ status }) {
+  const [label, tone] = HASIL[status] || ["Belum pernah jalan", "neutral"];
+  return <StatusBadge tone={tone} label={label} testId={status ? `run-status-${status}` : undefined} />;
 }
 
-export function Modal({ title, children, onClose, wide }) {
+// ── Keadaan mesin pengingat ─────────────────────────────────────────────────
+/** Kalimat jujur tentang mesin pengingat: berjalan, atau tidak dan apa akibatnya. */
+export function keadaanMesin(status) {
+  if (!status) return null;
+  const hidup = status.engine_alive ?? status.running;
+  const terakhir = status.last_auto_run_at ? `Terakhir jalan sendiri ${formatDateTime(status.last_auto_run_at)}.` : "Belum pernah jalan sendiri.";
+  return hidup
+    ? { hidup: true, judul: "Mesin pengingat berjalan", teks: status.last_auto_run_at ? terakhir : "" }
+    : { hidup: false, judul: "Mesin pengingat tidak berjalan",
+      teks: `${terakhir} Tidak ada pengingat yang terkirim sesuai jadwal sampai mesinnya dinyalakan di server. Tombol Jalankan tetap bisa dipakai.` };
+}
+export function MesinPengingat({ status }) {
+  const m = keadaanMesin(status);
+  if (!m) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-         data-testid="sched-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`mt-10 w-full ${wide ? "max-w-3xl" : "max-w-lg"} rounded-2xl border border-[#E7E7EC] bg-white shadow-xl`}>
-        <div className="flex items-center gap-2 border-b border-[#F0F0F3] px-4 py-3">
-          <h3 className="text-[13px] font-bold text-[#1C1C1E]">{title}</h3>
-          <button data-testid="sched-modal-close" onClick={onClose}
-                  className="ml-auto rounded-lg p-1 text-[#8E8E93] hover:bg-[#F2F2F5]"><X size={16} /></button>
-        </div>
-        <div className="p-4">{children}</div>
-      </div>
+    <div className="mb-3 flex flex-wrap items-center gap-2 text-fs-13" data-testid="scheduler-running-state" role="status">
+      <StatusBadge tone={m.hidup ? "success" : "danger"} label={m.judul} />
+      {m.teks ? <span className={m.hidup ? "text-kn-text-2" : "text-kn-text"}>{m.teks}</span> : null}
     </div>
   );
 }
 
-export function RunStatusBadge({ status }) {
-  if (status === "success") return <Badge tone="ok" testId="run-status-success">Sukses</Badge>;
-  if (status === "failed") return <Badge tone="over" testId="run-status-failed">Gagal</Badge>;
-  if (status === "running") return <Badge tone="purple" testId="run-status-running">Berjalan</Badge>;
-  return <Badge tone="neutral">Belum pernah</Badge>;
-}
-
-// ── Editor jadwal 1 job (harian jam:menit ATAU selang menit/jam) ────────────
+// ── Editor jadwal 1 pengingat (harian jam:menit ATAU selang menit/jam) ────────────
 // KP-T7 (KP-09) — satuan selang dari server (`interval_unit`); nilai awal = selang yang DIPAKAI pemicu
-// (`interval_value`). Dulu semua job berselang mengirim `interval_hours` dan menampilkan "jam", sehingga job bersatuan
-// menit tidak pernah bisa diubah. Job teknis (`locked`) hanya-baca.
+// (`interval_value`). Dulu semua pengingat berselang mengirim `interval_hours` dan menampilkan "jam", sehingga yang
+// bersatuan menit tidak pernah bisa diubah. Pengingat teknis (`locked`) hanya-baca.
 export function ScheduleEditor({ job, onSave, saving }) {
   const menit = job.interval_unit === "menit";
   const awal = job.interval_value ?? (menit ? job.interval_minutes : job.interval_hours) ?? 4;
@@ -88,279 +90,151 @@ export function ScheduleEditor({ job, onSave, saving }) {
     setHour(job.hour ?? 8); setMinute(job.minute ?? 0); setInterval(awal);
   }, [job.hour, job.minute, awal]);
 
-  if (job.locked) {
-    return (
-      <span className="text-fs-12 text-kn-text-2" data-testid={`job-locked-${job.id}`}>
-        Jadwal teknis — tidak diubah dari layar.
-      </span>
-    );
-  }
+  if (job.locked) return <span data-testid={`job-locked-${job.id}`}>{job.schedule_label ? `${job.schedule_label}. ` : ""}Jadwal teknis, tidak diubah dari layar.</span>;
+  const angka = (testId, label, value, set, min, max) => (
+    <input data-testid={testId} type="number" aria-label={label} min={min} max={max} value={value}
+      onChange={(e) => set(e.target.value)} className="field !w-20 text-center tabular-nums" />
+  );
   return (
-    <div className="flex items-center gap-1.5">
+    <span className="inline-flex flex-wrap items-center gap-1.5">
       {job.kind === "daily" ? (
         <>
-          <input data-testid={`job-hour-${job.id}`} type="number" min="0" max="23"
-                 value={hour} onChange={(e) => setHour(e.target.value)}
-                 className="w-14 rounded-lg border border-[#E2E2E7] bg-white px-1.5 py-1 text-center text-[11.5px]" />
-          <span className="text-[11px] text-[#8E8E93]">:</span>
-          <input data-testid={`job-minute-${job.id}`} type="number" min="0" max="59"
-                 value={minute} onChange={(e) => setMinute(e.target.value)}
-                 className="w-14 rounded-lg border border-[#E2E2E7] bg-white px-1.5 py-1 text-center text-[11.5px]" />
-          <span className="text-[10px] text-[#9A9BA3]">WIB</span>
+          <span>Tiap hari pukul</span>{angka(`job-hour-${job.id}`, "Jam", hour, setHour, "0", "23")}<span>:</span>
+          {angka(`job-minute-${job.id}`, "Menit", minute, setMinute, "0", "59")}<span>WIB</span>
         </>
       ) : (
         <>
-          <span className="text-[11px] text-[#8E8E93]">tiap</span>
-          <input data-testid={`job-interval-${job.id}`} type="number" min="1" max={menit ? 1440 : 24}
-                 value={interval} onChange={(e) => setInterval(e.target.value)}
-                 className="w-14 rounded-lg border border-[#E2E2E7] bg-white px-1.5 py-1 text-center text-[11.5px]" />
-          <span className="text-[10px] text-[#9A9BA3]" data-testid={`job-interval-unit-${job.id}`}>{menit ? "menit" : "jam"}</span>
+          <span>Tiap</span>{angka(`job-interval-${job.id}`, "Selang", interval, setInterval, "1", menit ? "1440" : "24")}
+          <span data-testid={`job-interval-unit-${job.id}`}>{menit ? "menit" : "jam"}</span>
         </>
       )}
-      <button data-testid={`job-schedule-save-${job.id}`} disabled={saving}
-              onClick={() => onSave(job.kind === "daily"
-                ? { hour: Number(hour), minute: Number(minute) }
-                : menit ? { interval_minutes: Number(interval) } : { interval_hours: Number(interval) })}
-              title="Simpan jadwal"
-              className="rounded-lg border border-[#E2E2E7] p-1 text-[#6B219A] hover:bg-[#F7F2FB] disabled:opacity-40">
-        <Save size={13} />
-      </button>
-    </div>
+      <Button kecil testId={`job-schedule-save-${job.id}`} disabled={saving}
+        onClick={() => onSave(job.kind === "daily"
+          ? { hour: Number(hour), minute: Number(minute) }
+          : menit ? { interval_minutes: Number(interval) } : { interval_hours: Number(interval) })}>Simpan jadwal</Button>
+    </span>
   );
 }
 
-// ── KP-T7 — kolom Penerima & Ambang (nilai untuk PT aktif; Ubah → Pengaturan › Persetujuan › Ketegasan, Pengingat & Dokumen) ─────────
-function PolicyCell({ text, title, cfgKey, group, canEdit, testId }) {
-  if (!text) return <span className="text-kn-text-2" data-testid={testId}>—</span>;
+// ── KP-T7 — Penerima & batas (nilai untuk PT aktif; Ubah → Pengaturan › Dokumen & Notifikasi › Aturan Pengingat & Dokumen) ──
+function Kebijakan({ text, cfgKey, group, canEdit, testId, kosong }) {
+  if (!text) return <span className="text-kn-text-2" data-testid={testId}>{kosong}</span>;
   return (
-    <div className="text-fs-12 text-kn-text" data-testid={testId}>
-      <span title={title || undefined}>{text}</span>
-      {canEdit && cfgKey ? (
-        <button type="button" className="link-button ml-1" data-testid={`${testId}-edit`}
-                onClick={() => openConfig({ key: cfgKey, group })}>
-          Ubah
-        </button>
-      ) : null}
-    </div>
+    <span data-testid={testId}>
+      <span>{text}</span>
+      {canEdit && cfgKey ? <button type="button" className="cfg-link-btn ml-2" data-testid={`${testId}-edit`} onClick={() => openConfig({ key: cfgKey, group })}>Ubah</button> : null}
+    </span>
   );
 }
-
-export function JobPolicyCells({ job, canEdit }) {
+export const PenerimaPengingat = ({ job, canEdit }) => (
+  <Kebijakan text={job.recipients} cfgKey={job.recipient_key} group="notifikasi" canEdit={canEdit}
+    testId={`job-recipients-${job.id}`} kosong="Tidak mengirim pemberitahuan" />
+);
+export function BatasPengingat({ job, canEdit }) {
   const th = job.thresholds || [];
+  return <Kebijakan text={th.map((t) => `${t.label}: ${t.text}`).join("; ")} cfgKey={th[0]?.key} group={th[0]?.group} canEdit={canEdit}
+    testId={`job-thresholds-${job.id}`} kosong="Tidak memakai batas" />;
+}
+
+// ── Tabel pengingat ────────────────────────────────────────────────────────
+const NamaLayar = { "ar-aging": "Umur Piutang", "vendor-bills": "Tagihan Pemasok", "fixed-assets": "Aset Tetap", budget: "Anggaran",
+  production: "Produksi", operations: "Operasi Gudang" };
+
+export function JobTable({ jobs, loading, status, perms, busyId, onRun, onPatch, onNavigate, saring, onSaring, actions }) {
+  const [bukaId, setBukaId] = useState("");
+  const rows = useMemo(() => (jobs || []).filter((j) => (saring !== "aktif" || j.enabled) && (saring !== "nonaktif" || !j.enabled) && (saring !== "gagal" || j.last_status === "failed")), [jobs, saring]);
+  const srch = useListSearch(rows, (j) => [j.label, j.description, j.recipients], { testId: "jobs", pageSize: 20 });
+  const buka = (jobs || []).find((j) => j.id === bukaId);
+  const hidup = !!(status?.engine_alive ?? status?.running);
+  const berikutnya = (j) => (!j.enabled ? "Dinonaktifkan" : j.next_run ? formatDateTime(j.next_run) : hidup ? "Menunggu jadwal" : "Mesin pengingat tidak berjalan");
+  const jalankan = (j, di = "") => (perms.run
+    ? <Button kecil={!di} jenis={di ? "utama" : "biasa"} icon={Play} sibuk={busyId === j.id} testId={`job-run-${j.id}${di}`} onClick={() => onRun(j.id)}>Jalankan</Button> : null);
+  const kolom = [
+    { key: "label", header: "Pengingat", mobile: "title", wrap: true, render: (j) => <span className="font-semibold">{j.label}</span> },
+    { key: "schedule_label", header: "Jadwal", mobile: "subtitle" },
+    { key: "recipients", header: "Penerima", mobile: "field", wrap: true, render: (j) => j.recipients || "Tidak mengirim pemberitahuan" },
+    { key: "last_run_at", header: "Terakhir jalan", mobile: "field", render: (j) => (j.last_run_at ? formatDateTime(j.last_run_at) : "Belum pernah") },
+    { key: "last_status", header: "Hasil", mobile: "badge", render: (j) => <RunStatusBadge status={j.last_status} /> },
+    { key: "enabled", header: "Aktif", mobile: "field", render: (j) => (
+      <span onClick={(e) => e.stopPropagation()} role="presentation">
+        <Switch data-testid={`job-toggle-${j.id}`} aria-label={`${j.enabled ? "Nonaktifkan" : "Aktifkan"} ${j.label}`} checked={!!j.enabled}
+          disabled={!perms.configure || busyId === j.id} onCheckedChange={() => onPatch(j.id, { enabled: !j.enabled })} />
+      </span>) },
+  ];
   return (
     <>
-      <td className="px-3 py-2.5">
-        <PolicyCell text={job.recipients} cfgKey={job.recipient_key} group="notifikasi" canEdit={canEdit}
-                    testId={`job-recipients-${job.id}`} />
-      </td>
-      <td className="px-3 py-2.5">
-        <PolicyCell text={th.map((t) => t.text).join(" · ")} title={th.map((t) => `${t.label}: ${t.text}`).join("\n")}
-                    cfgKey={th[0]?.key} group={th[0]?.group} canEdit={canEdit}
-                    testId={`job-thresholds-${job.id}`} />
-      </td>
+      <ListToolbar testId="job-bilah" count={loading ? "" : `${srch.shown.length} pengingat`} actions={actions}>
+        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari pengingat atau penerima" testId="jobs-search" />
+        <FilterSelect testId="job-saring" ariaLabel="Tampilkan" value={saring} onChange={onSaring}
+          options={[{ key: "", label: "Semua pengingat" }, { key: "aktif", label: "Aktif" }, { key: "nonaktif", label: "Nonaktif" }, { key: "gagal", label: "Terakhir gagal" }]} />
+      </ListToolbar>
+      <ResponsiveTable testId="job-table" rows={srch.pageRows} columns={kolom} loading={loading} what="pengingat" footer={srch.pager}
+        rowTestId={(j) => `job-row-${j.id}`} onRowClick={(j) => setBukaId(j.id)} activeKey={bukaId} actions={perms.run ? (j) => jalankan(j) : undefined}
+        filtered={!!(srch.q.trim() || saring)} onReset={() => { srch.setQ(""); onSaring(""); }}
+        empty={(srch.q.trim() || saring) ? null : <span data-testid="job-empty">Belum ada pengingat yang terdaftar.</span>} />
+      <DetailPopup open={!!buka} onClose={() => setBukaId("")} title={buka?.label || ""} testId="job-detail-panel" maxWidth="max-w-2xl"
+        badges={buka ? <RunStatusBadge status={buka.last_status} /> : null}
+        footer={buka ? (
+          <>
+            {buka.link && onNavigate ? <Button testId="job-detail-open-module" onClick={() => { setBukaId(""); onNavigate(buka.link); }}>{NamaLayar[buka.link] ? `Buka ${NamaLayar[buka.link]}` : "Buka layarnya"}</Button> : null}
+            {jalankan(buka, "-rincian")}
+          </>
+        ) : null}>
+        {buka ? (
+          <>
+            <p className="mb-3 text-fs-14 text-kn-text">{jobDesc(buka.description)}</p>
+            {buka.last_error ? <ErrorNotice message={`Terakhir gagal: ${buka.last_error}`} testId="job-detail-error" /> : null}
+            <Rincian isi={[
+              ["Jadwal", perms.configure ? <ScheduleEditor key="j" job={buka} saving={busyId === buka.id} onSave={(patch) => onPatch(buka.id, patch)} /> : buka.schedule_label],
+              ["Jalan berikutnya", <span key="n" data-testid="job-detail-next">{berikutnya(buka)}</span>],
+              ["Penerima", <PenerimaPengingat key="p" job={buka} canEdit={perms.configure} />],
+              ["Batas", <BatasPengingat key="b" job={buka} canEdit={perms.configure} />],
+              ["Terakhir jalan", buka.last_run_at ? `${formatDateTime(buka.last_run_at)}, ${formatQty(buka.last_created || 0)} pemberitahuan` : "Belum pernah"],
+              hasilTeks(buka.last_detail) ? ["Hasil terakhir", hasilTeks(buka.last_detail)] : null,
+            ]} />
+          </>
+        ) : null}
+      </DetailPopup>
     </>
   );
 }
 
-// ── Tabel job ────────────────────────────────────────────────────────
-export function JobTable({ jobs, perms, busyId, onRun, onPatch, onOpenDetail }) {
-  const srch = useListSearch(jobs, (j) => [j.id, j.label, j.description, j.module], { testId: "jobs", pageSize: 20, placeholder: "Cari job…" });
-  return (
-    <div className="overflow-x-auto rounded-xl border border-[#EFF0F2] bg-white" data-testid="job-table">
-      <table className="w-full text-[12px]">
-        <thead>
-          <tr className="bg-[#FAFAFC] text-left text-[10.5px] uppercase tracking-wide text-[#8E8E93]">
-            <th className="px-3 py-2.5 font-bold">Job</th>
-            <th className="px-3 py-2.5 font-bold">Jadwal</th>
-            <th className="px-3 py-2.5 font-bold">Penerima</th>
-            <th className="px-3 py-2.5 font-bold">Ambang</th>
-            <th className="px-3 py-2.5 font-bold">Berikutnya</th>
-            <th className="px-3 py-2.5 font-bold">Terakhir Jalan</th>
-            <th className="px-3 py-2.5 font-bold text-center">Hasil</th>
-            <th className="px-3 py-2.5 font-bold text-center">Aktif</th>
-            <th className="px-3 py-2.5 font-bold text-right">Aksi</th>
-          </tr>
-        </thead>
-        <caption className="caption-top px-3 py-2 text-left">{srch.toolbar}</caption>
-        <tbody className="divide-y divide-[#F2F2F5]">
-          {srch.pageRows.map((j) => (
-            <tr key={j.id} data-testid={`job-row-${j.id}`} className="hover:bg-[#FCFAFE]">
-              <td className="px-3 py-2.5">
-                <button data-testid={`job-detail-${j.id}`} onClick={() => onOpenDetail(j)}
-                        className="text-left font-semibold text-[#6B219A] hover:underline">
-                  {j.label}
-                </button>
-                <div className="mt-0.5 max-w-[420px] text-[11px] leading-snug text-[#8E8E93]">
-                  {jobDesc(j.description)}
-                </div>
-              </td>
-              <td className="px-3 py-2.5">
-                {perms.configure ? (
-                  <>
-                    <ScheduleEditor job={j} saving={busyId === j.id}
-                                    onSave={(patch) => onPatch(j.id, patch)} />
-                    <div className="mt-0.5 text-[10px] text-[#9A9BA3]">
-                      Tersimpan: {j.schedule_label}
-                    </div>
-                  </>
-                ) : (
-                  <span className="text-[#3A3A3C]">{j.schedule_label}</span>
-                )}
-              </td>
-              <JobPolicyCells job={j} canEdit={perms.configure} />
-              <td className="px-3 py-2.5 text-[#3A3A3C]">
-                {j.enabled ? fmtWaktu(j.next_run) : <span className="text-[#9A9BA3]">Nonaktif</span>}
-              </td>
-              <td className="px-3 py-2.5 text-[#3A3A3C]">
-                {fmtWaktu(j.last_run_at)}
-                {j.last_detail && (
-                  // Audit UI 098 — rincian berupa data mentah server ("[{'entity_id': …}]") tidak ditampilkan apa adanya.
-                  <div className="mt-0.5 max-w-[260px] truncate text-[10px] text-[#9A9BA3]"
-                       title={j.last_detail}>{/^\s*[[{]/.test(String(j.last_detail)) ? "Rincian teknis tersedia (arahkan kursor)" : j.last_detail}</div>
-                )}
-              </td>
-              <td className="px-3 py-2.5 text-center">
-                <RunStatusBadge status={j.last_status} />
-                <div className="mt-0.5 text-[10px] text-[#9A9BA3]">
-                  {j.last_status ? `${j.last_created} notifikasi` : "—"}
-                </div>
-              </td>
-              <td className="px-3 py-2.5 text-center">
-                <button data-testid={`job-toggle-${j.id}`}
-                        disabled={!perms.configure || busyId === j.id}
-                        onClick={() => onPatch(j.id, { enabled: !j.enabled })}
-                        title={j.enabled ? "Nonaktifkan job" : "Aktifkan job"}
-                        className={`inline-flex h-5 w-9 items-center rounded-full transition ${j.enabled ? "bg-[#1B7F4B]" : "bg-[#D1D1D6]"} disabled:opacity-50`}>
-                  <span className={`h-4 w-4 rounded-full bg-white transition ${j.enabled ? "translate-x-4" : "translate-x-0.5"}`} />
-                </button>
-              </td>
-              <td className="px-3 py-2.5 text-right">
-                <button data-testid={`job-run-${j.id}`} disabled={!perms.run || busyId === j.id}
-                        onClick={() => onRun(j.id)} title="Jalankan sekarang"
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E2E2E7] px-2 py-1 text-[11.5px] font-semibold text-[#6B219A] hover:bg-[#F7F2FB] disabled:opacity-40">
-                  {busyId === j.id ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-                  Jalankan
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
+// ── Riwayat jalan ─────────────────────────────────────────────────
+const detik = (ms) => (ms >= 1000 ? `${(ms / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} detik` : "kurang dari 1 detik");
+const pemicu = (r) => (r.trigger === "manual" ? `Tombol, oleh ${r.actor || "pengguna"}` : "Sesuai jadwal");
 
-// ── Tabel riwayat run ─────────────────────────────────────────────────
-export function RunTable({ runs }) {
-  const srch = useListSearch(runs, null, { testId: "runs", pageSize: 20, placeholder: "Cari eksekusi…" });
+export function RunTable({ runs, loading, jobs, jobId, onJob, saring, onSaring, batas }) {
+  const [buka, setBuka] = useState(null);
+  const rows = useMemo(() => (runs || []).filter((r) => !saring || r.status === saring), [runs, saring]);
+  const srch = useListSearch(rows, ["job_label", "actor", "detail", "error"], { testId: "runs", pageSize: 20 });
+  const kolom = [
+    { key: "started_at", header: "Waktu", mobile: "subtitle", render: (r) => formatDateTime(r.started_at) },
+    { key: "job_label", header: "Pengingat", mobile: "title", render: (r) => <span className="font-semibold">{r.job_label || "Pengingat lama"}</span> },
+    { key: "trigger", header: "Dijalankan", mobile: "field", render: pemicu },
+    { key: "created", header: "Pemberitahuan", align: "right", mobile: "field", render: (r) => formatQty(r.created ?? 0) },
+    { key: "wa_queued", header: "Pesan WhatsApp", align: "right", mobile: "field", render: (r) => formatQty(r.wa_queued ?? 0) },
+    { key: "status", header: "Hasil", mobile: "badge", render: (r) => <RunStatusBadge status={r.status} /> },
+  ];
   return (
-    <div className="overflow-hidden rounded-xl border border-[#EFF0F2] bg-white" data-testid="run-table">
-      <table className="w-full text-[12px]">
-        <thead>
-          <tr className="bg-[#FAFAFC] text-left text-[10.5px] uppercase tracking-wide text-[#8E8E93]">
-            <th className="px-3 py-2.5 font-bold">Waktu</th>
-            <th className="px-3 py-2.5 font-bold">Job</th>
-            <th className="px-3 py-2.5 font-bold">Pemicu</th>
-            <th className="px-3 py-2.5 font-bold text-center">Status</th>
-            <th className="px-3 py-2.5 font-bold text-right">Notifikasi</th>
-            <th className="px-3 py-2.5 font-bold text-right">WA</th>
-            <th className="px-3 py-2.5 font-bold text-right">Durasi</th>
-            <th className="px-3 py-2.5 font-bold">Keterangan</th>
-          </tr>
-        </thead>
-        <caption className="caption-top px-3 py-2 text-left">{srch.toolbar}</caption>
-        <tbody className="divide-y divide-[#F2F2F5]">
-          {srch.pageRows.map((r) => (
-            <tr key={r.id} data-testid={`run-row-${r.id}`} className="hover:bg-[#FCFAFE]">
-              <td className="px-3 py-2 whitespace-nowrap text-[#3A3A3C]">{fmtWaktu(r.started_at)}</td>
-              <td className="px-3 py-2 font-semibold text-[#1C1C1E]">{r.job_label || r.job_id}</td>
-              <td className="px-3 py-2 text-[#8E8E93]">
-                {r.trigger === "manual" ? `Manual · ${r.actor || "-"}` : "Terjadwal"}
-              </td>
-              <td className="px-3 py-2 text-center"><RunStatusBadge status={r.status} /></td>
-              <td className="px-3 py-2 text-right tabular-nums">{r.created ?? 0}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{r.wa_queued ?? 0}</td>
-              <td className="px-3 py-2 text-right tabular-nums text-[#8E8E93]">{r.duration_ms ?? 0} ms</td>
-              <td className="px-3 py-2 text-[11px] text-[#8E8E93]">
-                {r.error ? <span className="font-semibold text-[#C0392B]">{r.error}</span> : (r.detail || "—")}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// ── Panel detail job ─────────────────────────────────────────────────
-// Label modul tujuan untuk tombol deep-link (memakai field `link` dari backend).
-export const LINK_LABEL = {
-  "ar-aging": "Piutang (AR Aging)",
-  "vendor-bills": "Tagihan Supplier",
-  "fixed-assets": "Aset Tetap",
-  budget: "Anggaran vs Realisasi",
-  production: "Produksi (BOM & WO)",
-  operations: "Operasi WMS",
-};
-
-export function JobDetail({ job, runs, onRun, busy, perms, onNavigate }) {
-  const mine = runs.filter((r) => r.job_id === job.id).slice(0, 8);
-  return (
-    <div className="space-y-3" data-testid="job-detail-panel">
-      <p className="text-[12px] leading-relaxed text-[#3A3A3C]">{jobDesc(job.description)}</p>
-      <div className="grid grid-cols-2 gap-2 text-[11.5px]">
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FCFCFD] px-3 py-2">
-          <div className="text-[10px] font-bold uppercase text-[#9A9BA3]">Jadwal</div>
-          <div className="mt-0.5 flex items-center gap-1 font-semibold text-[#1C1C1E]">
-            <Clock size={12} /> {job.schedule_label}
-          </div>
-        </div>
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FCFCFD] px-3 py-2">
-          <div className="text-[10px] font-bold uppercase text-[#9A9BA3]">Jalan berikutnya</div>
-          <div className="mt-0.5 font-semibold text-[#1C1C1E]" data-testid="job-detail-next">
-            {job.enabled ? fmtWaktu(job.next_run) : "Job nonaktif"}
-          </div>
-        </div>
-      </div>
-      {job.last_error && (
-        <div className="flex items-start gap-2 rounded-lg border border-[#F3D6D6] bg-[#FDECEC] px-3 py-2 text-[11.5px] text-[#C0392B]">
-          <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-          <span><b>Error terakhir:</b> {job.last_error}</span>
-        </div>
-      )}
-      <div>
-        <div className="mb-1.5 text-[11px] font-bold text-[#3A3A3C]">8 eksekusi terakhir</div>
-        {mine.length === 0 ? (
-          <div className="rounded-lg border border-[#EFF0F2] bg-[#FCFCFD] px-3 py-4 text-center text-[11.5px] text-[#8E8E93]">
-            Belum pernah dijalankan.
-          </div>
-        ) : (
-          <div className="space-y-1">
-            {mine.map((r) => (
-              <div key={r.id} className="flex items-center gap-2 rounded-lg border border-[#F2F2F5] px-2.5 py-1.5 text-[11.5px]">
-                {r.status === "success"
-                  ? <CheckCircle2 size={13} className="text-[#1B7F4B]" />
-                  : <AlertTriangle size={13} className="text-[#C0392B]" />}
-                <span className="text-[#3A3A3C]">{fmtWaktu(r.started_at)}</span>
-                <span className="text-[#8E8E93]">· {r.created ?? 0} notifikasi</span>
-                <span className="ml-auto text-[10px] text-[#9A9BA3]">{r.duration_ms} ms</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="flex items-center justify-end gap-2 pt-1">
-        {job.link && onNavigate && (
-          <button data-testid="job-detail-open-module" onClick={() => onNavigate(job.link)}
-                  className="mr-auto inline-flex items-center gap-1.5 rounded-lg border border-[#E2E2E7] px-3 py-2 text-[12px] font-semibold text-[#6B219A] hover:bg-[#F7F2FB]">
-            <ExternalLink size={13} /> Buka {LINK_LABEL[job.link] || job.link}
-          </button>
-        )}
-        <button data-testid="job-detail-run" disabled={!perms.run || busy} onClick={() => onRun(job.id)}
-                className="primary-button inline-flex items-center gap-1.5">
-          {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Jalankan sekarang
-        </button>
-      </div>
-    </div>
+    <>
+      <ListToolbar testId="run-bilah" count={<span data-testid="run-count">{srch.shown.length} dari {batas} terbaru</span>}>
+        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari pengingat atau hasil" testId="runs-search" />
+        <FilterSelect testId="run-job-filter" ariaLabel="Pengingat" value={jobId} onChange={onJob}
+          options={[{ key: "", label: "Semua pengingat" }, ...(jobs || []).map((j) => ({ key: j.id, label: j.label }))]} />
+        <FilterSelect testId="run-status-filter" ariaLabel="Hasil" value={saring} onChange={onSaring}
+          options={[{ key: "", label: "Semua hasil" }, { key: "success", label: "Berhasil" }, { key: "failed", label: "Gagal" }]} />
+      </ListToolbar>
+      <ResponsiveTable testId="run-table" rows={srch.pageRows} columns={kolom} loading={loading} what="riwayat jalan" footer={srch.pager}
+        rowTestId={(r) => `run-row-${r.id}`} onRowClick={setBuka} activeKey={buka?.id}
+        filtered={!!(srch.q.trim() || jobId || saring)} onReset={() => { srch.setQ(""); onJob(""); onSaring(""); }}
+        empty={(srch.q.trim() || jobId || saring) ? null : <span data-testid="run-empty">Belum ada pengingat yang jalan. Jalankan satu dari tab Pengingat, atau tunggu jadwalnya.</span>} />
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka?.job_label || ""} testId="run-rincian" maxWidth="max-w-xl" badges={buka ? <RunStatusBadge status={buka.status} /> : null}>
+        {buka ? (
+          <Rincian isi={[["Waktu", formatDateTime(buka.started_at)], ["Dijalankan", pemicu(buka)], ["Diperiksa", `${formatQty(buka.scanned ?? 0)} data`],
+            ["Pemberitahuan dibuat", formatQty(buka.created ?? 0)], ["Pesan WhatsApp", formatQty(buka.wa_queued ?? 0)], ["Lama", detik(buka.duration_ms || 0)],
+            buka.error ? ["Sebab gagal", buka.error] : hasilTeks(buka.detail) ? ["Hasil", hasilTeks(buka.detail)] : null]} />
+        ) : null}
+      </DetailPopup>
+    </>
   );
 }

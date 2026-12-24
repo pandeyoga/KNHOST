@@ -188,19 +188,19 @@ E("ai.glossary", group="sistem", section="tanya-kn", type="text", default="", sc
   impact="Istilah yang salah arti membuat asisten memilih metrik yang salah.",
   example="bon = piutang pelanggan\ngulungan = roll", consumers=("services/ai_chat_service.py:_glossary",), risk="low",
   value_format="multiline")
-E("ai.anomaly_enabled", group="sistem", section="tanya-kn", type="bool", default=True, scopes=_G,
+E("ai.anomaly_enabled", group="sistem", section="tanya-kn-peringatan", type="bool", default=True, scopes=_G,
   label="Peringatan anomali otomatis",
   help="Tiap pagi 07.00 WIB memindai penjualan turun, piutang mulai macet, stok akan habis, dan PO terlambat, lalu mengirim notifikasi. Tanpa biaya AI.",
   impact="Mati = tab Peringatan tidak diperbarui otomatis.", example="Aktif",
   consumers=("services/ai_insights.py:job_ai_anomaly_scan",), risk="low")
-E("ai.anomaly_drop_pct", group="sistem", section="tanya-kn", type="int", default=30, min=5, max=90, scopes=_G,
+E("ai.anomaly_drop_pct", group="sistem", section="tanya-kn-peringatan", type="int", default=30, min=5, max=90, scopes=_G,
   label="Batas penurunan penjualan (%)",
   help="Seorang sales ditandai bila penjualannya 7 hari terakhir lebih rendah sekian persen dari rata-rata mingguan "
        "4 minggu sebelumnya.",
   impact="Terlalu kecil → terlalu banyak peringatan.", example="30 → rata-rata Rp 100 juta/minggu, minggu ini Rp 65 "
                                                                "juta → ditandai", consumers=("services/ai_insights.py:scan",), risk="low",
   unit="%")
-E("ai.anomaly_cover_days", group="sistem", section="tanya-kn", type="int", default=14, min=1, max=90, scopes=_G,
+E("ai.anomaly_cover_days", group="sistem", section="tanya-kn-peringatan", type="int", default=14, min=1, max=90, scopes=_G,
   label="Batas stok akan habis (hari)",
   help="Produk ditandai bila stok tersedia hanya cukup untuk kurang dari sekian hari penjualan.",
   impact="Lebih besar = peringatan lebih awal tetapi lebih banyak.", example="14 → stok 100 yard, terjual 10 "
@@ -213,13 +213,13 @@ E("ai.anomaly_cover_days", group="sistem", section="tanya-kn", type="int", defau
 # Integrasi (rahasia, bukan pengaturan).
 from services.integrations_service import ANTHROPIC_MODELS as _ANT_MODELS, DEFAULT_MODEL as _ANT_DEFAULT  # noqa: E402
 
-E("integrations.anthropic.enabled", group="sistem", section="tanya-kn", type="bool", default=False, scopes=_G,
+E("integrations.anthropic.enabled", group="sistem", section="gambar-desain", type="bool", default=False, scopes=_G,
   label="Pengenal gambar desain aktif",
   help="Menyalakan pemberian tag otomatis pada gambar di galeri desain. Butuh kunci penyedia di Integrasi.",
   impact="Mati = unggahan desain tidak diberi tag otomatis; galeri tetap berjalan.",
   example="Aktif → desain baru mendapat tag motif dan warna dalam beberapa detik",
   consumers=("services/hr_ai_service.py:is_enabled",), risk="low", permission=("integration", "manage"))
-E("integrations.anthropic.model", group="sistem", section="tanya-kn", type="enum", default=_ANT_DEFAULT, scopes=_G,
+E("integrations.anthropic.model", group="sistem", section="gambar-desain", type="enum", default=_ANT_DEFAULT, scopes=_G,
   options=tuple({"value": m, "label": m} for m in _ANT_MODELS),
   label="Model pengenal gambar desain",
   help="Model yang dipakai memberi tag gambar desain.",

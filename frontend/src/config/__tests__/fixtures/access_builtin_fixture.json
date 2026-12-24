@@ -5721,15 +5721,16 @@
    "scheduler"
   ],
   "settings-access": [
+   "design_ownership",
+   "design_request",
    "permission",
+   "rnd",
    "user"
   ],
   "settings-accounts": [
    "user"
   ],
   "settings-approval": [
-   "design_ownership",
-   "design_request",
    "integration",
    "settings"
   ],
@@ -5739,10 +5740,10 @@
   ],
   "settings-cfg-approval": [
    "rnd",
-   "scheduler",
    "settings"
   ],
   "settings-cfg-documents": [
+   "scheduler",
    "settings"
   ],
   "settings-cfg-finance": [
@@ -5931,6 +5932,9 @@
    "repair_order",
    "warehouse",
    "wms"
+  ],
+  "settings-rnd-team": [
+   "rnd"
   ],
   "settings-role-check": [
    "permission"

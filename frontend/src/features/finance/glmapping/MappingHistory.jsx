@@ -1,25 +1,27 @@
+/** Riwayat perubahan satu pemetaan akun (`GET /gl/account-mappings/history`). */
 import { useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
-import FormModal from "../../../components/FormModal";
-import LoadingLine from "../../../components/LoadingLine";
+import DetailPopup from "../../../components/DetailPopup";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { formatDateTime } from "../../../utils/formatters";
 
 export function MappingHistory({ mkey, label, entityId, onClose }) {
   const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
   useEffect(() => {
     axios.get(`${API}/gl/account-mappings/history`, { params: { key: mkey, ...(entityId ? { entity_id: entityId } : { entity_id: "" }) } })
-      .then((r) => setRows(r.data || [])).catch(() => setRows([]));
+      .then((r) => setRows(r.data || [])).catch((e) => { setError(e); setRows([]); });
   }, [mkey, entityId]);
+  const akun = (c) => c || "Belum dipilih";
   return (
-    <FormModal open onClose={onClose} title={label ? `Riwayat perubahan akun · ${label}` : "Riwayat perubahan akun"} testId="glmap-history-modal">
-      {rows === null ? <LoadingLine />
-        : rows.length === 0 ? <p className="text-[12px] text-[#6B6B73]" data-testid="glmap-history-empty">Belum ada perubahan.</p>
-        : <div className="divide-y divide-[#EFF0F2] text-[12px]">{rows.map((h) => (
-          <div key={h.id} className="py-2" data-testid={`glmap-history-row-${h.id}`}>
-            <p><b>{h.from_code}</b> → <b>{h.to_code}</b> {h.action === "reset" && <span className="text-[#6B6B73]">(dikembalikan)</span>}</p>
-            <p className="text-[#6B6B73]">{h.by} · {formatDateTime(h.at)} · {h.scope_type === "entity" ? "khusus PT" : "global"}</p>
-            <p className="italic">“{h.reason}”</p>
-          </div>))}</div>}
-    </FormModal>
+    <DetailPopup open onClose={onClose} title="Riwayat perubahan akun" subtitle={label} testId="glmap-history-modal" maxWidth="max-w-3xl">
+      <ResponsiveTable testId="glmap-history" rows={rows || []} loading={rows === null} error={error} what="perubahan" columns={[
+        { key: "at", header: "Waktu", mobile: "subtitle", render: (h) => formatDateTime(h.at) },
+        { key: "by", header: "Oleh", mobile: "field" },
+        { key: "kode", header: "Perubahan", mobile: "title", render: (h) => `${akun(h.from_code)} menjadi ${akun(h.to_code)}${h.action === "reset" ? ", dikembalikan" : ""}` },
+        { key: "scope_type", header: "Berlaku untuk", mobile: "field", render: (h) => (h.scope_type === "entity" ? "PT ini" : "Semua PT") },
+        { key: "reason", header: "Alasan", wrap: true, mobile: "field" },
+      ]} empty={<span data-testid="glmap-history-empty">Belum pernah diubah.</span>} />
+    </DetailPopup>
   );
 }

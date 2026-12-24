@@ -13,7 +13,7 @@ import AntreanCetakModal from "../rfid/AntreanCetakModal";   // G1-B — label m
 import { CetakUlangButton } from "../rfid/CetakUlangDialog";
 import { PrintRfidButton } from "../rfid/PrintRfidDialog";
 import PageTabs from "../../components/PageTabs";
-import { linkView } from "./notifText";
+import { linkView, bukaDokumenNotif } from "./notifText";
 import { InboundActions, OutboundActions, SampleCutActions } from "./MobileTaskActions";
 import ErrorNotice from "../../components/ErrorNotice";
 import { formatDateTime, formatQty } from "../../utils/formatters";
@@ -379,8 +379,14 @@ export default function MobileWarehouseApp(props) {
     if (props.onOpenFull) { props.onOpenFull(navId, view, opts); return; }
     props.onNavigate?.(navId, view);
   };
-  // Lonceng (L-09): tautan notifikasi → layar penuh sementara (tombol kembali ke aplikasi HP).
-  const openNotif = (n) => { const view = linkView(n); if (!view) return false; openFull(view, view); return true; };
+  // Lonceng (L-09): dokumennya bila ditunjuk, selain itu tautan notifikasi → layar penuh sementara (tombol kembali ke aplikasi HP).
+  const openNotif = (n) => {
+    if (bukaDokumenNotif(n, { role: props.user?.role, onOpenDocument: props.onOpenDocument })) return true;
+    const view = linkView(n);
+    if (!view) return false;
+    openFull(view, view);
+    return true;
+  };
   // FIX-1 — ganti cakupan lokasi (tombol PT di kepala) → daftar dimuat ulang (key).
   const list = (type) => <TaskList key={`${type}|${props.locationChoice || ""}`} type={type} focusTaskId={focus?.type === type ? focus.taskId : ""} onFocused={() => setFocus(null)}
     currentUser={props.user} />;   // G3-A — bar Surat Pengambilan Barang menurut izin pengguna

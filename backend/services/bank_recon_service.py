@@ -1664,6 +1664,26 @@ async def list_rules(entity_ids: Optional[List[str]] = None, bank_account_id: st
     return [safe_doc(r) for r in rows]
 
 
+async def rule_matches(rule_id: str, entity_ids: Optional[List[str]] = None, limit: int = 20) -> Dict[str, Any]:
+    """G7-L6 — mutasi yang akan kena sebuah aturan (syarat sama dengan `_rule_for`: rekening, pola berita, arah), supaya bisa
+    dilihat SEBELUM aturannya disetujui. Hanya membaca: tidak menghitung ulang skor dan tidak mengubah apa pun."""
+    r = await db.bank_match_rules.find_one({"id": rule_id}, {"_id": 0})
+    if not r:
+        raise HTTPException(status_code=404, detail="Aturan tidak ditemukan")
+    ent = r.get("entity_id") or ""
+    if entity_ids is not None and ent and ent != GROUP_ENTITY and ent not in entity_ids:
+        raise HTTPException(status_code=403, detail="Aturan milik PT lain")
+    q = {"bank_account_id": r["bank_account_id"], "desc_key": r["desc_key"], "direction": _norm_dir(r.get("direction")),
+         **_scope_q(entity_ids)}
+    rows = await db.bank_statement_lines.find({**q, "status": "unmatched"}, {
+        "_id": 0, "id": 1, "stmt_date": 1, "description": 1, "counterparty": 1, "amount": 1, "direction": 1, "ref": 1,
+    }).sort("stmt_date", -1).to_list(max(1, min(int(limit), 100)))
+    acc = await db.bank_accounts.find_one({"id": r["bank_account_id"]}, {"_id": 0, "name": 1}) or {}
+    return {"rule_id": rule_id, "account_name": acc.get("name", ""), "rows": rows,
+            "waiting": await db.bank_statement_lines.count_documents({**q, "status": "unmatched"}),
+            "matched": await db.bank_statement_lines.count_documents({**q, "status": "matched"})}
+
+
 async def decide_rule(rule_id: str, action: str, actor: str,
                       entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     r = await db.bank_match_rules.find_one({"id": rule_id}, {"_id": 0})

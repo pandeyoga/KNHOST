@@ -61,6 +61,25 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   masuk Terkirim tetapi tidak menambah dasar insentif.
 - 24 Des: dasbor penjualan dibuka juga untuk Finance dan Admin Sales. MD dan gudang tidak. Bisa diubah di Peran & Akses.
 
+- 24 Des, kerja harian: menghapus lampiran harga khusus dan template ekspor kini bertanya dulu. Lencana Persetujuan di HP menghitung
+  semua jenis, sama dengan komputer; jenis yang tidak bisa diputus dari HP membuka dokumennya. Pusat Dokumen menampilkan 150 terbaru,
+  atau sampai 1.000 bila ada kata cari. Istilah di Analitik Stok memakai bahasa sehari-hari, cara hitungnya sama.
+
+- 24 Des, pengaturan: Persetujuan R&D dilebur ke Aturan Persetujuan. Pengingat dan dokumen punya kelompok sendiri. "Global" ditulis
+  "Semua PT". Penomoran menampilkan dulu yang berbeda dari bawaan.
+
+- 24 Des, angka di beranda: "Pesanan hari ini" dan "Pesanan bulan ini" milik admin serta nilai 30 hari di Papan Manajer memakai angka
+  dasbor (tanpa PPN, tanpa pesanan batal). Angka tim dan angka sales masih memakai hitungan target (termasuk PPN), dan tertulis begitu.
+
+- 24 Des, ekspor prospek: nilai perkiraan prospek digolongkan sebagai angka harga jual, jadi peran tanpa izin harga jual tidak melihatnya.
+
+- 24 Des, stok per kota: roll dicari dari kota kirim, bukan kota toko. Dalam satu kota lot tertua dulu. Persetujuan toko untuk lot
+  campur dicatat siapa pun yang boleh mengubah pesanan, dan nama orang tokonya wajib diisi. Barang Keluar Manual untuk toko wajib
+  satu lot ditolak bila lotnya campur; dibuat dokumen terpisah per lot.
+
+- 24 Des, nama kota di dasbor penjualan dan Tanya KN diseragamkan ("Kota Bandung" dan "Bandung" satu baris). Jakarta Pusat, Barat,
+  dan seterusnya terbaca Jakarta, sama dengan pilihan kota saat memilih stok.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

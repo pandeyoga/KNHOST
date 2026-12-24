@@ -34,6 +34,17 @@ export function groupKinds(kinds) {
   return out;
 }
 
+/** G7-L6 — cari jenis dokumen menurut nama, kelompok, atau peran penyetujunya (semua kata harus cocok). */
+export function cariJenis(kinds, teks) {
+  const kata = String(teks || "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (!kata.length) return kinds || [];
+  return (kinds || []).filter((k) => {
+    const penyetuju = (k.levels || []).flatMap((lv) => (lv.tiers || []).flatMap((t) => t.role_labels || t.roles || []));
+    const isi = [k.label, k.group, k.note, ...penyetuju].filter(Boolean).join(" ").toLowerCase();
+    return kata.every((w) => isi.includes(w));
+  });
+}
+
 /** Teks kolom "Yang boleh menyetujui". */
 export function approverText(tier) {
   if (tier.any_holder) return ANY_HOLDER_LABEL;

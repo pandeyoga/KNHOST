@@ -116,18 +116,18 @@ describe("StockFigures", () => {
     expect(q("sf-detail-atp").textContent).toMatch(/Global.*= 2\.350 kg/);
   });
 
-  test("rincian memakai site jualan bila diberikan & bisa berganti varian", async () => {
+  test("rincian memakai kota jualan bila diberikan & bisa berganti varian", async () => {
     const api = require("../../services/apiClient").default;
     api.get.mockClear();
     await mount(<StockFigures testId="sf" unit="kg" local={DETAIL.local} global={DETAIL.global} productIds={["p1", "p2"]}
-      productLabels={{ p1: "NAVY", p2: "HITAM" }} siteId="s_srg" />);
+      productLabels={{ p1: "NAVY", p2: "HITAM" }} city="bandung" />);
     await act(async () => { q("sf").click(); });
     await act(async () => { await Promise.resolve(); });
-    expect(api.get).toHaveBeenLastCalledWith("/api/stock/figures/p1", { params: { site_id: "s_srg" } });
+    expect(api.get).toHaveBeenLastCalledWith("/api/stock/figures/p1", { params: { city: "bandung" } });
     const chips = q("sf-detail-variants").querySelectorAll("button");
     expect(chips.length).toBe(2);
     await act(async () => { chips[1].click(); });
     await act(async () => { await Promise.resolve(); });
-    expect(api.get).toHaveBeenLastCalledWith("/api/stock/figures/p2", { params: { site_id: "s_srg" } });
+    expect(api.get).toHaveBeenLastCalledWith("/api/stock/figures/p2", { params: { city: "bandung" } });
   });
 });

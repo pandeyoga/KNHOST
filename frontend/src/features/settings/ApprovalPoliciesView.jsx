@@ -11,22 +11,32 @@
  * kecil, aksi lanjutan, dan isian ubah (`renderEditor`). "Coba nilai" = SATU penguji di bilah atas (jenis ▾ · nominal ·
  * Coba), bukan isian di tiap kartu. Dulu: satu kartu bertabel per jenis + lencana "Aturan bawaan (belum disimpan)".
  *
+ * G7-L6 — ada kotak cari jenis dokumen (juga peran penyetuju), dan layar "Persetujuan R&D" digabung ke sini: kelompok R&D
+ * memuat aturan mainnya (penegakan, cakupan, pengaju) dan tiap barisnya keterangan tahapnya.
+ *
  * Baca: `GET /api/approval-policies` (+ `/check`), izin `settings.view`. Nilai yang tampil = nilai yang dipakai mesin
  * (`services/approval_policy_service.py`, dipanggil semua pintu persetujuan).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Building2, ChevronDown, ChevronRight, FlaskConical } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ChevronDown, ChevronRight, FlaskConical } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import KNSelect from "../../components/KNSelect";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
+import KNSelect from "../../components/KNSelect";
+import ListToolbar from "../../components/ListToolbar";
 import MoneyInput from "../../components/MoneyInput";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
 import { HelpTip } from "../../components/ListPageParts";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { useAppNav } from "../../context/AppNavContext";
+import { approvalMatrix } from "../approvals/approvalsMatrixApi";
 import { entityOptions } from "../../utils/entityLabel";
 import { parseDecimal } from "../../utils/decimalInput";
 import {
-  SOURCE_BADGE, approverText, fmtAngka, fmtBatasAtas, groupKinds, issueCount, passingText, ruleSummary, tableRows,
+  SOURCE_BADGE, approverText, cariJenis, fmtAngka, fmtBatasAtas, groupKinds, issueCount, passingText, ruleSummary,
+  tableRows,
 } from "./approvalPolicyHelpers";
 
 export const SEMUA_PT = "all";
@@ -72,17 +82,15 @@ function CobaNilaiControls({ t, kinds }) {
   const opsi = useMemo(() => kinds.map((k) => ({ value: k.doc_kind, label: k.label })), [kinds]);
   return (
     <div className="cfg-try" data-testid="appol-try">
-      <span className="cfg-scope-caption"><FlaskConical size={13} /> Coba nilai</span>
       <KNSelect data-testid="appol-try-kind" className="field cfg-select-sm" value={t.kindId} onValueChange={t.setKindId}
-        options={opsi} placeholder="Pilih jenis dokumen" aria-label="Jenis dokumen yang dicoba" />
+        options={opsi} placeholder="Coba satu dokumen" aria-label="Jenis dokumen yang dicoba" />
       {t.kind?.has_amount ? (
         <span className="cfg-try-money">
           <MoneyInput value={t.nilai} onChange={t.setNilai} showPreview={false} testId="appol-try-amount"
             placeholder="Nominal" aria-label="Nominal dokumen (Rp)" />
         </span>
       ) : null}
-      <button type="button" className="btn-secondary btn-sm" onClick={t.coba} disabled={t.busy || !t.kind}
-        data-testid="appol-try-btn">Coba</button>
+      <Button kecil icon={FlaskConical} onClick={t.coba} disabled={t.busy || !t.kind} testId="appol-try-btn">Coba nilai</Button>
     </div>
   );
 }
@@ -107,50 +115,38 @@ function CobaNilaiHasil({ t }) {
 }
 
 function KindTable({ kind }) {
-  const rows = tableRows(kind);
+  const kolom = [
+    { key: "level", header: "Jenjang", mobile: "title", render: (r) => (r.first ? `${r.level}. ${r.label}` : "") },
+    ...(kind.has_amount ? [
+      { key: "min", header: "Mulai dari (Rp)", align: "right", mobile: "field", render: (r) => fmtAngka(r.tier.min_amount) },
+      { key: "max", header: "Sampai di bawah (Rp)", align: "right", mobile: "field", render: (r) => fmtBatasAtas(r.tier.max_amount) },
+    ] : []),
+    { key: "boleh", header: "Yang boleh menyetujui", wrap: true, mobile: "field", render: (r) => approverText(r.tier) },
+    { key: "lolos", header: "Siapa saja yang lolos", wrap: true, mobile: "field", render: (r) => (
+      <>
+        {passingText(r.tier)}
+        {(r.tier.no_permission_labels || []).map((l) => (
+          <span key={l} className="block text-fs-12 text-kn-warning-text" data-testid={`appol-noperm-${kind.doc_kind}`}>
+            {l}: belum punya akses {kind.permission_label}
+          </span>
+        ))}
+      </>
+    ) },
+  ];
   return (
-    <div className="table-container">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Jenjang</th>
-            {kind.has_amount && <th className="text-right">Mulai dari (Rp)</th>}
-            {kind.has_amount && <th className="text-right">Sampai di bawah (Rp)</th>}
-            <th>Yang boleh menyetujui</th>
-            <th>Siapa saja yang lolos</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} data-testid={`appol-row-${kind.doc_kind}-${r.level}`}>
-              <td>{r.first ? `${r.level} · ${r.label}` : ""}</td>
-              {kind.has_amount && <td className="text-right tabular-nums">{fmtAngka(r.tier.min_amount)}</td>}
-              {kind.has_amount && <td className="text-right tabular-nums">{fmtBatasAtas(r.tier.max_amount)}</td>}
-              <td>{approverText(r.tier)}</td>
-              <td>
-                {passingText(r.tier)}
-                {(r.tier.no_permission_labels || []).map((l) => (
-                  <div key={l} className="text-fs-12 text-kn-warning-text" data-testid={`appol-noperm-${kind.doc_kind}`}>
-                    {l}: belum punya akses {kind.permission_label}
-                  </div>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId={`appol-jenjang-${kind.doc_kind}`} rows={tableRows(kind)} rowKey="key" columns={kolom} what="jenjang"
+      rowTestId={(r) => `appol-row-${kind.doc_kind}-${r.level}`} />
   );
 }
 
 /** Satu baris jenis dokumen (daftar padat). `editor` = isian ubah di tempat (menggantikan tabel selama dibuka). */
-export function KindRow({ kind, open, onToggle, actions = null, detailActions = null, editor = null }) {
+export function KindRow({ kind, open, onToggle, actions = null, detailActions = null, editor = null, keterangan = "" }) {
   const badge = SOURCE_BADGE[kind.source] || SOURCE_BADGE.bawaan;
   const masalah = issueCount(kind);
   const terbuka = open || Boolean(editor);
   return (
     <div data-testid={`appol-card-${kind.doc_kind}`}>
-      <div className={`cfg-row${terbuka ? " is-open" : ""}`}>
+      <div className={`cfg-row cfg-row-susun${terbuka ? " is-open" : ""}`}>
         <button type="button" className="cfg-card-toggle" aria-expanded={terbuka} onClick={onToggle}
           aria-label={`${terbuka ? "Tutup" : "Buka"} rincian ${kind.label}`} data-testid={`appol-toggle-${kind.doc_kind}`}>
           {terbuka ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -176,6 +172,9 @@ export function KindRow({ kind, open, onToggle, actions = null, detailActions = 
           {editor || (
             <>
               <KindTable kind={kind} />
+              {keterangan ? (
+                <p className="cfg-row-line" data-testid={`appol-keterangan-${kind.doc_kind}`}>{keterangan}</p>
+              ) : null}
               {(kind.warnings || []).map((w, i) => (
                 <p key={`${w.code}-${i}`} className="cfg-row-line warn" data-testid={`appol-warning-${kind.doc_kind}-${w.code}`}>
                   <AlertTriangle size={12} /> <span>{w.message}</span>
@@ -190,8 +189,45 @@ export function KindRow({ kind, open, onToggle, actions = null, detailActions = 
   );
 }
 
+/** Aturan main persetujuan R&D (dulu layar tersendiri): penegakan, cakupan, dan keterangan per tahap. */
+function useAturanRnd(adaRnd, entityId) {
+  const [info, setInfo] = useState(null);
+  useEffect(() => {
+    if (!adaRnd) return undefined;
+    let hidup = true;
+    approvalMatrix(entityId && entityId !== SEMUA_PT ? { entity_id: entityId } : {})
+      .then((r) => { if (hidup) setInfo(r || null); })
+      .catch(() => { if (hidup) setInfo(null); });
+    return () => { hidup = false; };
+  }, [adaRnd, entityId]);
+  const keterangan = useMemo(() => {
+    const m = {};
+    (info?.stages || []).forEach((s) => {
+      if (!s.policy_kind || !s.note) return;
+      m[s.policy_kind] = [m[s.policy_kind], `${s.label}: ${s.note}`].filter(Boolean).join(" · ");
+    });
+    return m;
+  }, [info]);
+  return { cfg: info?.config || null, keterangan };
+}
+
+function BarisRnd({ cfg, onTim }) {
+  if (!cfg) return null;
+  return (
+    <p className="cfg-pita" data-testid="appol-rnd-aturan">
+      <span>
+        Penegakan: <b>{cfg.mode_label || "—"}</b> · Cakupan: <b>{cfg.scope_label || "—"}</b> · Pengaju tidak boleh menyetujui
+        sendiri: <b>{cfg.sod ? "aktif" : "nonaktif"}</b>
+        {onTim ? (
+          <> · <button type="button" className="cfg-link-btn" onClick={onTim} data-testid="appol-rnd-tim">Tim R&amp;D per divisi</button></>
+        ) : null}
+      </span>
+    </p>
+  );
+}
+
 export default function ApprovalPoliciesView({
-  renderActions = null, renderDetailActions = null, renderEditor = null, reloadKey = 0, onData = null,
+  renderActions = null, renderDetailActions = null, renderEditor = null, reloadKey = 0, onData = null, bagian = "",
 }) {
   const { entities, selectedEntity } = useEntityScope();
   const { go, canOpen } = useAppNav();
@@ -200,6 +236,8 @@ export default function ApprovalPoliciesView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [openKinds, setOpenKinds] = useState(() => new Set());
+  const [cari, setCari] = useState("");
+  const rndRef = useRef(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -221,7 +259,16 @@ export default function ApprovalPoliciesView({
   const opsi = useMemo(() => [{ value: SEMUA_PT, label: "Semua PT (aturan grup)" },
     ...entityOptions(entities).filter((o) => o.value && o.value !== SEMUA_PT)], [entities]);
   const kinds = useMemo(() => data?.kinds || [], [data]);
-  const groups = groupKinds(kinds);
+  const tampil = useMemo(() => cariJenis(kinds, cari), [kinds, cari]);
+  const groups = groupKinds(tampil);
+  const rnd = useAturanRnd(kinds.some((k) => k.group === "R&D"), entityId);
+  const adaIsi = kinds.length > 0;
+  useEffect(() => {
+    if (bagian !== "rnd" || !adaIsi) return undefined;
+    setCari("");
+    const t = setTimeout(() => rndRef.current?.scrollIntoView?.({ block: "start" }), 60);
+    return () => clearTimeout(t);
+  }, [bagian, adaIsi]);
   const coba = useCobaNilai(kinds, data?.entity_id || entityId);
   // Membuka baris juga memilih jenis itu di penguji "Coba nilai" (sama seperti daftar pengaturan: boleh beberapa terbuka).
   const toggle = (k) => {
@@ -236,21 +283,21 @@ export default function ApprovalPoliciesView({
 
   return (
     <div className="cfg-group-view" data-testid="approval-policies-view">
-      <div className="cfg-toolbar">
-        <div className="cfg-scope-box">
-          <span className="cfg-scope-caption"><Building2 size={13} /> Berlaku untuk</span>
+      <ListToolbar testId="appol-bilah" count={data ? `${tampil.length} jenis dokumen` : ""}
+        actions={kinds.length ? <CobaNilaiControls t={coba} kinds={kinds} /> : null}>
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari dokumen atau penyetuju" testId="appol-search" />
+        <span className="cfg-scope-box">
+          <span className="cfg-scope-caption">Berlaku untuk</span>
           <KNSelect data-testid="appol-entity" className="field cfg-select-sm" value={entityId}
             onValueChange={setEntityId} options={opsi} placeholder="Pilih PT" aria-label="Berlaku untuk" />
-        </div>
-        {kinds.length ? <CobaNilaiControls t={coba} kinds={kinds} /> : null}
-      </div>
+        </span>
+      </ListToolbar>
       <CobaNilaiHasil t={coba} />
       <div className="cfg-group-line">
         <b>Siapa menyetujui apa</b>
         <HelpTip text={BANTUAN} testId="appol-help" label="Tentang aturan persetujuan" />
-        {data ? <span className="cfg-hint-sm">{kinds.length} jenis dokumen</span> : null}
         <span className="cfg-hint-sm" data-testid="appol-dual-note">
-          · Jumlah orang &amp; menyetujui dokumen sendiri:{" "}
+          Jumlah orang &amp; menyetujui dokumen sendiri:{" "}
           {canOpen && canOpen("settings-dual-control") ? (
             <button type="button" className="cfg-link-btn" data-testid="appol-dual-link"
               onClick={() => go("settings-dual-control")}>Kontrol Dua Orang</button>
@@ -264,14 +311,21 @@ export default function ApprovalPoliciesView({
           {[0, 1, 2].map((i) => <div key={i} className="h-10 rounded-lg bg-kn-neutral-soft animate-pulse" />)}
         </div>
       ) : groups.length === 0 ? (
-        <p className="text-fs-13 text-kn-text-2" data-testid="appol-empty">Belum ada jenis dokumen.</p>
+        <EmptyState compact testId="appol-empty" what="jenis dokumen" kind={cari.trim() ? "filtered" : "empty"}
+          title={cari.trim() ? `Tidak ada jenis dokumen yang cocok dengan “${cari.trim()}”.` : undefined}
+          text="" onReset={() => setCari("")} />
       ) : (
         groups.map((g) => (
-          <section key={g.group} className="cfg-section" data-testid={`appol-group-${g.group}`}>
+          <section key={g.group} className="cfg-section" data-testid={`appol-group-${g.group}`}
+            ref={g.group === "R&D" ? rndRef : undefined}>
             <h4 className="cfg-section-title">{g.group}</h4>
+            {g.group === "R&D" ? (
+              <BarisRnd cfg={rnd.cfg} onTim={canOpen && canOpen("settings-rnd-team") ? () => go("settings-rnd-team") : null} />
+            ) : null}
             <div className="cfg-rows">
               {g.items.map((k) => (
                 <KindRow key={k.doc_kind} kind={k} open={openKinds.has(k.doc_kind)} onToggle={() => toggle(k)}
+                  keterangan={rnd.keterangan[k.doc_kind] || ""}
                   actions={renderActions ? renderActions(k, data, load) : null}
                   detailActions={renderDetailActions ? renderDetailActions(k, data, load) : null}
                   editor={renderEditor ? renderEditor(k, data) : null} />

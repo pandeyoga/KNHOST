@@ -48,12 +48,17 @@ Q_TAGIHAN_MENUNGGU_ACC: Dict[str, Any] = {
     "status": {"$in": ["pending_approval", "awaiting_invoice"]},
     "$nor": [{"status": "awaiting_invoice", "invoice_variance_request.status": {"$ne": "menunggu"}}]}
 
+#: SATU definisi "pesanan menunggu keputusan" (antrean, beranda, Tanya KN). SSOT = `pending_approvals`; `status` lama tetap
+#: dihitung supaya dokumen tahap sebelumnya tidak hilang. SO mati tidak menunggu siapa pun (R5). SO yang permintaannya sudah
+#: DITOLAK tanpa ada yang masih menunggu = giliran sales (ajukan ulang / harga normal / batal), bukan antrean pemutus.
+Q_SO_MENUNGGU_ACC: Dict[str, Any] = {
+    "status": {"$nin": list(SO_DEAD_STATUSES)},
+    "$or": [{"pending_approvals.status": "pending"},
+            {"status": "waiting_approval", "pending_approvals.status": {"$ne": "rejected"}}]}
+
 QUEUES: List[tuple] = [
     ("sales_order", "Pesanan penjualan menunggu ACC", "approval-inbox", "sales_orders",
-     # SSOT persetujuan SO = `pending_approvals`; `status` lama tetap dihitung supaya
-     # dokumen tahap sebelumnya tidak hilang dari antrean. SO mati tidak menunggu siapa pun (R5).
-     {"status": {"$nin": list(SO_DEAD_STATUSES)},
-      "$or": [{"status": "waiting_approval"}, {"pending_approvals.status": "pending"}]}),
+     Q_SO_MENUNGGU_ACC),
     ("so_cancel", "Pembatalan/tutup sisa pesanan menunggu ACC", "approval-inbox", "sales_orders",
      {"cancel_request.status": "pending"}),
     ("purchase_order", "Pesanan pembelian menunggu ACC", "purchase-approval",
@@ -1039,6 +1044,10 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
     rows = []
     hold_extra = await inspection_hold_extras(docs) if key == "inspection_hold" else {}
     tautan = await _row_links(key, docs)
+    # Alasan sengketa disimpan sebagai kode; di layar yang tampil labelnya (sumber: daftar alasan yang sama dengan kontrabon).
+    kode = {d.get("dispute_reason_code") for d in docs if d.get("dispute_reason_code")} if key == "contra_bon_dispute" else set()
+    alasan = {r["code"]: r.get("label") or "" async for r in db.amendment_reasons.find(
+        {"code": {"$in": sorted(kode)}}, {"_id": 0, "code": 1, "label": 1})} if kode else {}
     terlihat = None
     if coll == "contra_bons" and actor:
         from nominal_registry import MASK
@@ -1058,6 +1067,8 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
             "entity_id": d.get("entity_id", ""),
             "since": since, "days_waiting": days_waiting(since),
         }
+        if d.get("dispute_reason_code") in kode:
+            row["note"] = " · ".join(x for x in (alasan.get(d["dispute_reason_code"], ""), d.get("dispute_note") or "") if x)
         if coll == "contra_bons" and actor and not await boleh_nominal(actor, d, terlihat=terlihat):
             # G1-E (IA-03) — aturan nominal yang SAMA dengan layar Kontrabon (PK-17 §5); penanda "••••" seperti kartu.
             row.update(amount=MASK, note=samarkan_teks(row["note"]), amount_hidden=True)

@@ -128,6 +128,17 @@ def _row(*, ref_type: str, ref_id: str, number: str, title: str, subtitle: str =
             **({"at": at.isoformat() if hasattr(at, "isoformat") else str(at)} if at else {}), **(extra or {})}
 
 
+async def _tanpa_sisa_pembulatan(tagih: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Baris penagihan tanpa sisa yang hanya pembulatan (mis. Rp 1): tidak ada gunanya menagih pelanggan untuk itu.
+
+    Batasnya pengaturan yang sudah ada, `finance.rounding_tolerance_rupiah` ("Selisih yang dianggap pembulatan"). Piutangnya
+    sendiri tidak berubah dan tetap terbaca di layar Piutang; hanya daftar kerja Meja Admin Sales yang tidak menagihnya.
+    """
+    from services.nilai_pengaturan import nilai
+    batas = {e: float(await nilai("finance.rounding_tolerance_rupiah", e)) for e in {r.get("entity_id") or "" for r in tagih}}
+    return [r for r in tagih if float(r.get("outstanding") or 0) > batas[r.get("entity_id") or ""]]
+
+
 def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
            action_label: str = "", owner: str = "sales_admin",
            value_kind: str = "money", value_label: str = "Nilai", total: bool = True) -> Dict[str, Any]:
@@ -402,6 +413,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     tagih = await collection_reminders(actor, days_ahead=await jendela_tagih(),
                                        entity_id=entity_ids[0] if len(entity_ids) == 1 else None,
                                        entity_ids=entity_ids)
+    tagih = await _tanpa_sisa_pembulatan(tagih)
     queues.append(_queue(
         "jatuh_tempo", "Jatuh tempo & pengingat",
         "Tagihan lewat/nyaris jatuh tempo. Pencatatan uangnya di Meja Keuangan.",

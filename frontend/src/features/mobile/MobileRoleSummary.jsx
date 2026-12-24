@@ -7,10 +7,11 @@
  *                   (sumber: ringkasan server `GET /design-requests` — hanya permintaan yang ditugaskan ke dia).
  *  · Admin Sample → antrean pesanan sample (SOS) per tahap + menunggu persetujuan bayar
  *                   (sumber: `GET /sample-orders/desk` — antrean yang sama dengan Meja Sample).
- * Peran lain tetap memakai panel lama (`KpiPanel` di MobileOpsApp).
+ * Peran lain memakai `RingkasHp`.
  */
 import { useEffect, useState } from "react";
-import { ChevronRight, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import Button from "../../components/Button";
 import axios, { API } from "../../services/apiClient";
 import { summaryKindOf } from "./mobileLayout";
 import { formatCurrency, formatQty } from "../../utils/formatters";
@@ -58,7 +59,7 @@ export function sampleAdminTiles(desk = {}) {
   }));
 }
 
-const TONE = { danger: "text-[#C0392B]", warning: "text-[#B25E00]" };
+const TONE = { danger: "text-kn-danger-text", warning: "text-kn-warning-text" };
 
 const SOURCE = {
   designer: {
@@ -91,28 +92,25 @@ export default function MobileRoleSummary({ kind, selectedEntity, onOpen, deskto
   const tiles = src.tiles(data);
   return (
     <>
-      <div className="px-4 pt-3 text-[12px] font-semibold uppercase tracking-wide text-[#6E6E73]" data-testid="mo-role-kpi-title">{src.title}</div>
-      {err && <div className="notice-bar warning m-3 text-xs" data-testid="mo-role-kpi-error">{err}</div>}
+      <div className="px-4 pt-3 kn-hp-title" data-testid="mo-role-kpi-title">{src.title}</div>
+      {err && <div className="notice-bar warning m-3" data-testid="mo-role-kpi-error">{err}</div>}
       {tiles.length ? (
         <div className="grid grid-cols-2 gap-2 p-3" data-testid={`mo-role-kpi-${kind}`}>
           {tiles.map((t) => (
             <div key={t.key} className="m-card p-3" data-testid={`mo-role-kpi-${t.key}`}>
-              <div className="text-[11px] text-[#6E6E73]">{t.label}</div>
+              <div className="text-fs-14 text-kn-text-2">{t.label}</div>
               <div className={`text-xl font-bold tabular-nums ${TONE[t.tone] || ""}`}>
-                {formatQty(t.value)}<span className="ml-1 text-[11px] font-semibold text-[#6E6E73]">{t.unit}</span>
+                {formatQty(t.value)}<span className="ml-1 text-fs-14 font-semibold text-kn-text-2">{t.unit}</span>
               </div>
-              {t.hint && <div className="mt-0.5 text-[11px] text-[#6E6E73]">{t.hint}</div>}
+              {t.hint && <div className="mt-0.5 text-fs-14 text-kn-text-2">{t.hint}</div>}
             </div>
           ))}
         </div>
-      ) : !err && <div className="p-8 text-center text-sm text-[#6E6E73]" data-testid="mo-role-kpi-empty">Belum ada angka pekerjaan untuk ditampilkan.</div>}
-      <p className="px-4 text-[11px] text-[#6E6E73]" data-testid="mo-role-kpi-source">{src.caption}</p>
+      ) : !err && <div className="p-8 text-center text-sm text-kn-text-2" data-testid="mo-role-kpi-empty">Belum ada angka pekerjaan untuk ditampilkan.</div>}
+      <p className="px-4 text-fs-14 text-kn-text-2" data-testid="mo-role-kpi-source">{src.caption}</p>
       {onOpen && (
         <div className="px-3 pt-2">
-          <button type="button" className="secondary-button w-full justify-center" data-testid="mo-role-kpi-open"
-            onClick={() => onOpen(src.open[0], src.open[1])}>
-            {src.openLabel} <ChevronRight size={14} />
-          </button>
+          <Button className="w-full" testId="mo-role-kpi-open" onClick={() => onOpen(src.open[0], src.open[1])}>{src.openLabel}</Button>
         </div>
       )}
       {desktop}

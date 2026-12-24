@@ -12,6 +12,8 @@ inter-company transfer) adalah Fase 1. Di sini fondasi: owner-scoped + FEFO +
 single-warehouse preference + split roll saat reservasi parsial.
 """
 from typing import Any, Dict, List, Optional, Tuple
+import asyncio
+import random
 import re
 import logging
 from fastapi import HTTPException
@@ -19,7 +21,6 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
 from core_utils import now_iso, new_id, to_cents, DEFAULT_ENTITY_ID
-from schemas import WAREHOUSE_PRIORITY
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 logger = logging.getLogger(__name__)
@@ -1020,7 +1021,11 @@ async def _available_rolls_for_order(product_id: str, owner_entity_id: str, orde
     roll yang di-earmark untuk order/customer ini tetap masuk (diprioritaskan planner)."""
     # FIX-3b (B2b FLW-OUT-3, keputusan K-B2b-07) — Gedung Retur (peran `return`: tempat inspeksi/penampungan retur &
     # grade B/BS/C) DIKECUALIKAN dari alokasi otomatis SO; roll di sana tetap bisa dipilih manual (Pilih/Ganti Roll).
+    # G1-D (SO-01) — gudang nonaktif / data uji juga dikecualikan: layar pemenuhan menghitungnya 0 (`stock_figures`), jadi
+    # alokasi tidak boleh diam-diam mengambil kain dari sana.
+    from services.stock_figures import warehouse_map
     ret_wh = [w["id"] async for w in db.warehouses.find({"roles": "return"}, {"_id": 0, "id": 1})]
+    ret_wh = sorted({*ret_wh, *(wid for wid, w in (await warehouse_map()).items() if not w["counted"])})
     rolls = await db.inventory_rolls.find(
         {"product_id": product_id, "owner_entity_id": owner_entity_id, "status": "available",
          "active_movement": None,  # G3 D4-PA-01 — roll yang diklaim PA tidak boleh diambil SO
@@ -1048,24 +1053,60 @@ async def _available_rolls_for_order(product_id: str, owner_entity_id: str, orde
     return out
 
 
-async def _order_site(order_id: str) -> str:
-    """Lokasi pemenuhan SO (diisi POS/akun, P8) — dipakai peringkat gudang alokasi."""
-    if not order_id:
-        return ""
-    o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "fulfillment_site_id": 1})
-    return (o or {}).get("fulfillment_site_id") or ""
+async def roll_layak(product_id: str, owner_entity_id: str, order_id: str, customer_id: str = "",
+                     required_grade: str = "") -> List[Dict[str, Any]]:
+    """G1-D — SATU aturan kelayakan roll untuk pesanan: dipakai pencadangan, pratinjau, dan layar pemenuhan, supaya angka
+    yang ditawarkan sama dengan yang didapat. `length_remaining` = panjang BEBAS (`physical_length` = panjang di roll)."""
+    rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
+    from services import bs_penjualan as _bsp   # BSK — roll grade BS hanya untuk Pesanan BS (R8), dan sebaliknya
+    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)
+    # LN-090 — pengganti retur: hanya roll grade yang sama dengan yang dijual
+    return [r for r in rolls if not required_grade or (r.get("grade") or "") == required_grade]
 
 
-def _wh_rank_factory(warehouses: Dict[str, Any], city: str, site_id: str = ""):
-    """Peringkat gudang untuk alokasi. UAT 24 Okt (P9.6, keputusan pemilik): LOKASI pesanan dulu
-    (`fulfillment_site_id`), baru urutan kota pelanggan (perilaku lama) untuk gudang di luar lokasi itu."""
-    priority = WAREHOUSE_PRIORITY.get(city, [city, "Jakarta", "Bandung", "Surabaya"])
+async def _lengkapi_lokasi(policy: Optional[Dict[str, Any]], order_id: str, owner_entity_id: str) -> Dict[str, Any]:
+    """Kebijakan alokasi + konteks lokasi: `_site_id` (lokasi pesanan, P8), `_kota` (kota pilihan sales, G1-D; pesanan
+    lama = kota lokasinya), `_ambil` (toko mengambil sendiri), `_cadangan` (urutan kota cadangan PT dari pengaturan)."""
+    from services import kota as _kota
+    pol = {**DEFAULT_ALLOCATION_POLICY, **(policy or {})}
+    if order_id and not (pol.get("_site_id") or pol.get("_kota")):
+        o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "fulfillment_site_id": 1, "fulfillment_method": 1,
+                                                              "fulfillment_city": 1}) or {}
+        pol["_site_id"], pol["_kota"] = o.get("fulfillment_site_id") or "", o.get("fulfillment_city") or ""
+        pol["_ambil"] = o.get("fulfillment_method") == "ambil"
+    if pol.get("_site_id") and not pol.get("_kota"):
+        pol["_kota"] = await _kota.kota_dari_lokasi(pol["_site_id"])
+    if pol.get("_cadangan") is None:
+        pol["_cadangan"] = await _kota.baris_cadangan(owner_entity_id)
+    return pol
+
+
+async def _gudang_alokasi() -> Dict[str, Dict[str, Any]]:
+    """Gudang master + `_kota` (kota lokasinya) untuk peringkat alokasi."""
+    from services.kota import kota_gudang
+    sites = {s["id"]: s async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1, "city": 1,
+                                                                    "city_code": 1})}
+    whs = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+    for w in whs.values():
+        w["_kota"] = kota_gudang(w, sites)
+    return whs
+
+
+def _wh_rank_factory(warehouses: Dict[str, Any], city: str, site_id: str = "", kota: str = "",
+                     cadangan: Optional[List[Dict[str, Any]]] = None):
+    """Peringkat gudang untuk alokasi. Urutan: lokasi yang sudah ditentukan (`site_id`; P9.6) → SEMUA lokasi di kota
+    pilihan sales (`kota`; G1-D, keputusan pemilik Sales 8) → kota pelanggan → kota cadangannya (pengaturan
+    `allocation.city_fallback_order`). Nama kota dibandingkan lewat `services.kota` ("Kota Bandung" = "Bandung")."""
+    from services import kota as _kota
+    urut = _kota.urutan_cadangan(city, cadangan if cadangan is not None else _kota.baris_cadangan_bawaan())
+    pilihan = _kota.kunci_kota(kota)
+    priority = list(dict.fromkeys(([pilihan] if pilihan else []) + urut))
 
     def rank(wid: str) -> int:
         w = warehouses.get(wid, {})
         if site_id and w.get("site_id") == site_id:
             return 0
-        c = w.get("city", "")
+        c = _kota.kota_gudang(w)
         return (priority.index(c) + 1) if c in priority else 99
     return rank
 
@@ -1079,13 +1120,39 @@ def _lot_age(rolls_in_lot: List[Dict[str, Any]]) -> str:
     return min((_fifo_key(r) for r in rolls_in_lot), default="")
 
 
-def _order_rolls_in_lot(rolls: List[Dict[str, Any]], wh_rank, location_pref: str) -> List[Dict[str, Any]]:
+def _tingkat_kota(warehouses: Dict[str, Any], policy: Dict[str, Any], wh_rank):
+    """G1-D — kelompok kota satu roll terhadap KOTA PILIHAN: (urutan, kunci kota); urutan ≤ 1 = kota pilihan. Tanpa kota
+    pilihan semua roll satu kelompok (umur lot yang menentukan). Ambil sendiri: tempat ambilnya mendahului lokasi lain di
+    kota itu; dikirim: semua lokasi di kota itu setara."""
+    from services.kota import kota_gudang
+
+    def tingkat(r: Dict[str, Any]) -> "Tuple[int, str]":
+        if not policy.get("_kota"):
+            return (1, "")
+        n = wh_rank(r["warehouse_id"])
+        if n <= 1:
+            return (n if policy.get("_ambil") else 1, "")
+        return (n, kota_gudang(warehouses.get(r["warehouse_id"], {})))
+    return tingkat
+
+
+def _langkah_kota(rolls: List[Dict[str, Any]], tingkat) -> List[List[Dict[str, Any]]]:
+    """Kumpulan roll yang dicoba berurutan saat mencari SATU lot yang cukup: kota pilihan (tempat ambil dulu) → tiap kota
+    lain menurut urutannya → gabungan kota pilihan + kota lain, ditambah satu per satu."""
+    ada = sorted({tingkat(r) for r in rolls})
+    pilihan, lain = [t for t in ada if t[0] <= 1], [t for t in ada if t[0] > 1]
+    out = [pilihan[:i + 1] for i in range(len(pilihan))] + [[t] for t in lain]
+    out += [pilihan + lain[:i + 1] for i in range(len(lain)) if len(pilihan) + i > 0]
+    return [[r for r in rolls if tingkat(r) in t] for t in out]
+
+
+def _order_rolls_in_lot(rolls: List[Dict[str, Any]], wh_rank, location_pref: str, tingkat) -> List[Dict[str, Any]]:
     """Urutkan roll dalam satu lot: roll yang di-pegging (untuk demand ini) dulu →
     location_pref → FEFO/roll-eff."""
     def key(r):
         earmarked_here = 0 if r.get("earmarked_for") else 1
-        if location_pref == "fewest_splits":
-            return (earmarked_here, -float(r["length_remaining"]), wh_rank(r["warehouse_id"]), _fifo_key(r))
+        if location_pref == "fewest_splits":   # G1-D — gulungan paling sedikit, tetapi tetap kota pilihan dulu
+            return (earmarked_here, tingkat(r), -float(r["length_remaining"]), wh_rank(r["warehouse_id"]), _fifo_key(r))
         # single_warehouse & nearest_customer → lokasi pesanan / gudang prioritas dulu, FIFO, roll besar dulu
         return (earmarked_here, wh_rank(r["warehouse_id"]), _fifo_key(r), -float(r["length_remaining"]))
     return sorted(rolls, key=key)
@@ -1118,65 +1185,202 @@ def _select_single_lot(lots_enough: List[str], by_lot, per_lot_available, lot_se
     return min(pool, key=lambda l: _lot_age(by_lot[l]))  # fefo/fifo
 
 
+def kelompok_lot(r: Dict[str, Any], policy: Optional[Dict[str, Any]] = None) -> str:
+    """G1-D — nama kelompok lot satu roll menurut aturan toko: nomor lot; "wajib satu celupan" (`dye_lot_strict`) = nomor
+    celup (cadangan nomor lot). Satu definisi untuk perencana, acuan kiriman, dan pemeriksa roll pilihan."""
+    if (policy or {}).get("dye_lot_strict"):
+        return r.get("dye_lot") or r.get("lot") or "—"
+    return r.get("lot") or "—"
+
+
+def wajib_satu_lot(policy: Optional[Dict[str, Any]]) -> bool:
+    p = policy or {}
+    return bool(p.get("dye_lot_strict")) or p.get("lot_mode") == "strict_single"
+
+
+def _panjang(rolls: List[Dict[str, Any]]) -> float:
+    return round(sum(float(r["length_remaining"]) for r in rolls), 2)
+
+
+def _per_lot(rolls: List[Dict[str, Any]], policy: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for r in rolls:
+        out.setdefault(kelompok_lot(r, policy), []).append(r)
+    return out
+
+
+def _satu_lot(rolls: List[Dict[str, Any]], Q: float, langkah, policy: Dict[str, Any], lot_selection: str,
+              hanya: Optional[List[str]] = None) -> "List[Tuple[str, List[Dict[str, Any]]]]":
+    """G1-D — [(lot, roll)] satu lot yang cukup untuk `Q`, atau []. KOTA dulu, umur lot kedua: di tiap langkah kota
+    (`_langkah_kota`) dicari lot yang cukup dari roll langkah itu saja. `hanya` = batasi ke lot tertentu."""
+    if hanya is not None:
+        rolls = [r for r in rolls if kelompok_lot(r, policy) in hanya]
+    for bagian in langkah(rolls):
+        by_lot = _per_lot(bagian, policy)
+        per_lot = {x: _panjang(rs) for x, rs in by_lot.items()}
+        cukup = [x for x in by_lot if per_lot[x] + 0.01 >= Q]
+        if cukup:
+            satu = _select_single_lot(cukup, by_lot, per_lot, lot_selection)
+            return [(satu, by_lot[satu])]
+    return []
+
+
+def _campur_lot(rolls: List[Dict[str, Any]], Q: float, tingkat, policy: Dict[str, Any], lot_selection: str,
+                dulu: List[str]) -> "List[Tuple[str, List[Dict[str, Any]]]]":
+    """G1-D — [(lot, roll)] dari beberapa lot: kota pilihan dihabiskan dulu, baru kota berikutnya. Di tiap kota: lot yang
+    sudah dipakai (`dulu`), satu lot yang cukup untuk sisanya, baru campur menurut urutan lot. Dengan kota pilihan, roll
+    yang disisihkan untuk pesanan ini mendahului semuanya."""
+    out: List[Tuple[str, List[Dict[str, Any]]]] = []
+    sisih = [r for r in rolls if r.get("earmarked_for")] if policy.get("_kota") else []
+    lain = [r for r in rolls if not r.get("earmarked_for")] if sisih else rolls
+    kelompok = ([sisih] if sisih else []) + [[r for r in lain if tingkat(r) == t] for t in sorted({tingkat(r) for r in lain})]
+    dulu, sisa = list(dulu), Q
+    for bagian in kelompok:
+        if sisa <= 0.01:
+            break
+        satu = (_satu_lot(bagian, sisa, lambda rs: [rs], policy, lot_selection, dulu)
+                or _satu_lot(bagian, sisa, lambda rs: [rs], policy, lot_selection))
+        by_lot = _per_lot(bagian, policy)
+        urut = _order_lots(list(by_lot), by_lot, {x: _panjang(rs) for x, rs in by_lot.items()}, lot_selection)
+        urut = [x for x in dulu if x in by_lot] + [x for x in urut if x not in dulu]
+        out += satu or [(x, by_lot[x]) for x in urut]
+        dulu += [x for x in by_lot if x not in dulu]
+        sisa = 0.0 if satu else round(sisa - _panjang(bagian), 2)
+    return out
+
+
+def _pilih_lot(rolls: List[Dict[str, Any]], by_lot: Dict[str, List[Dict[str, Any]]], per_lot: Dict[str, float],
+               terbesar: str, Q: float, strict: bool, policy: Dict[str, Any], lot_selection: str,
+               tingkat) -> "Tuple[List[Tuple[str, List[Dict[str, Any]]]], str]":
+    """G1-D — lot (beserta rollnya) yang boleh dipakai, berurutan, + alasannya dalam bahasa sehari-hari.
+
+    `_lot_acuan` = lot yang sudah dipegang/dikirim pesanan ini untuk barang yang sama; `_lot_disetujui` = lot lain yang
+    disetujui toko; `_lot_campur` = toko setuju campur untuk pencadangan ini. Aturan pemilik: satu lot dihitung per
+    kiriman; sisa dari lot berbeda menunggu persetujuan toko. KOTA pilihan lebih dulu, umur lot kedua:
+      * wajib satu lot  → lot yang cukup di kota pilihan → di kota lain menurut urutan → gabungan kota → lot terbesar;
+      * selain itu      → kota pilihan dihabiskan dulu (satu lot bila cukup, campur bila perlu), baru kota lain."""
+    acuan = list(policy.get("_lot_acuan") or [])
+    punya = [x for x in acuan if x in by_lot]
+    sisihan = [x for x in by_lot if _lot_has_earmark(by_lot[x])]   # disisihkan untuk pesanan/toko ini
+
+    def satu(hanya: Optional[List[str]] = None, langkah=lambda rs: _langkah_kota(rs, tingkat)):
+        return _satu_lot(rolls, Q, langkah, policy, lot_selection, hanya)
+
+    if strict:
+        disetujui = set(policy.get("_lot_disetujui") or [])
+        setuju = [x for x in _order_lots(list(by_lot), by_lot, per_lot, lot_selection) if x in disetujui]
+        if acuan:
+            pilih = satu(punya) or satu(setuju)
+            if pilih:
+                return pilih, f"Lot {pilih[0][0]}: sama dengan yang sudah dipegang pesanan ini atau disetujui toko."
+            return ([(x, by_lot[x]) for x in dict.fromkeys(punya + setuju)],
+                    "Hanya lot yang sudah dipegang pesanan ini atau disetujui toko.")
+        pilih = satu(sisihan) or satu()
+        if pilih:
+            return pilih, f"Cukup dari satu lot: {pilih[0][0]}."
+        tambah = [x for x in setuju if x != terbesar]
+        return ([(x, by_lot[x]) for x in [terbesar, *tambah]],
+                f"Toko ini wajib satu lot: lot terbesar {terbesar} ({per_lot[terbesar]:g})"
+                + (", ditambah lot yang disetujui toko." if tambah else "."))
+
+    def di_kota(rs: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+        return _langkah_kota([r for r in rs if tingkat(r)[0] <= 1], tingkat)
+
+    lot_sama = policy.get("lot_mode") != "allow_mixed" or policy.get("_lot_campur")
+    pilih = satu(punya, di_kota) if lot_sama else []
+    if pilih:
+        return pilih, f"Lot {pilih[0][0]}: sama dengan yang sudah dipegang pesanan ini."
+    pilih = satu(sisihan) or satu(None, di_kota)
+    if pilih:
+        return pilih, f"Cukup dari satu lot: {pilih[0][0]}."
+    pilih = _campur_lot(rolls, Q, tingkat, policy, lot_selection, punya if lot_sama else [])
+    if len({x for x, _rs in pilih}) == 1 and _panjang([r for _x, rs in pilih for r in rs]) + 0.01 >= Q:
+        return pilih, f"Cukup dari satu lot: {pilih[0][0]}."
+    return pilih, "Tidak ada satu lot yang cukup, jadi diambil dari beberapa lot."
+
+
+def _kalimat_kota(policy: Dict[str, Any], strict: bool, cukup: bool, dari: Dict[str, float], lain: Dict[str, float],
+                  kurang: float) -> str:
+    """G1-D — kalimat asal kota untuk layar; "" bila semuanya dari kota pilihan. `cukup` = kota pilihan sebenarnya cukup
+    (yang dipakai: roll yang disisihkan, atau lot yang sama dengan kiriman sebelumnya)."""
+    from services.kota import nama_kota
+    pilihan = nama_kota(policy.get("_kota"))
+    if not pilihan:
+        return ""
+    if lain and kurang > 0.01:
+        ada = ", ".join(f"{k} {q:g}" for k, q in lain.items())
+        return (f"Ambil sendiri hanya dari {pilihan}: ada {dari.get(pilihan, 0):g}, kurang {kurang:g}. Di kota lain ada {ada}. "
+                "Pindahkan tempat ambil bila toko mau, atau sisanya menunggu.")
+    if not [k for k in dari if k != pilihan]:
+        return ""
+    sebab = "" if cukup else (f"Di {pilihan} tidak ada satu lot yang cukup. " if strict else f"Stok di {pilihan} tidak cukup. ")
+    return f"{sebab}Diambil dari {', '.join(f'{k} {q:g}' for k, q in dari.items())}."
+
+
 def _build_allocation_plan(rolls: List[Dict[str, Any]], quantity: float, city: str,
                            warehouses: Dict[str, Any], policy: Dict[str, Any],
                            order_id: str = "") -> Dict[str, Any]:
     """READ-ONLY: hasilkan urutan roll (`ordered_rolls`) + meta lot untuk 1 baris.
-    Menerapkan R1/R2/R3/R4 + location_pref. Tidak memutasi DB."""
+    Menerapkan R1/R2/R3/R4 + location_pref. Tidak memutasi DB.
+
+    G1-D — juga: `usable_available` (panjang yang boleh dipakai menurut aturan lot), `lot_blocked_qty` (bagian kebutuhan
+    yang ADA di lot lain tetapi menunggu persetujuan toko), `largest_lot`/`largest_lot_qty`, `other_lots`;
+    `from_cities` (asal kota), `stock_elsewhere` (ambil sendiri: stok kota lain yang TIDAK dipakai), `city_note`."""
+    from services.kota import kota_gudang
     lot_mode = policy.get("lot_mode", "prefer_single")
     from config_registry import default_of   # KF-T2 (KF-06) — cadangan = bawaan registry "fifo" (dulu "fefo", alias lama)
     lot_selection = policy.get("lot_selection", default_of("allocation.lot_selection"))
     location_pref = policy.get("location_pref", "single_warehouse")
-    dye_strict = bool(policy.get("dye_lot_strict", False))
-    wh_rank = _wh_rank_factory(warehouses, city, policy.get("_site_id", ""))
-
-    # P0-4 — bila dye_lot_strict: kelompokkan per DYE LOT aktual (tekstil) & paksa
-    # lot tunggal (strict_single). Default: kelompokkan per `lot` generik (perilaku lama).
-    if dye_strict:
+    wh_rank = _wh_rank_factory(warehouses, city, policy.get("_site_id", ""), policy.get("_kota", ""),
+                               policy.get("_cadangan"))
+    tingkat = _tingkat_kota(warehouses, policy, wh_rank)
+    # P0-4 — `dye_lot_strict`: kelompok per nomor celup dan wajib satu kelompok.
+    if policy.get("dye_lot_strict"):
         lot_mode = "strict_single"
-        def _grp(r):
-            return r.get("dye_lot") or r.get("lot") or "—"
-    else:
-        def _grp(r):
-            return r.get("lot") or "—"
+    strict = lot_mode == "strict_single" and not policy.get("_lot_campur")
 
-    by_lot: Dict[str, List[Dict[str, Any]]] = {}
-    for r in rolls:
-        by_lot.setdefault(_grp(r), []).append(r)
-    per_lot_available = {lot: round(sum(float(x["length_remaining"]) for x in rs), 2)
-                         for lot, rs in by_lot.items()}
+    def nama(r: Dict[str, Any]) -> str:
+        return kota_gudang(warehouses.get(r["warehouse_id"], {})).title() or "kota lain"
+
+    # G1-D — ambil sendiri: kain di kota lain bukan stok pesanan ini, hanya disebut supaya toko bisa pindah tempat ambil.
+    luar = [r for r in rolls if tingkat(r)[0] > 1] if policy.get("_ambil") else []
+    rolls = [r for r in rolls if tingkat(r)[0] <= 1] if luar else rolls
+    di_luar: Dict[str, float] = {}
+    for r in sorted(luar, key=tingkat):
+        di_luar[nama(r)] = round(di_luar.get(nama(r), 0.0) + float(r["length_remaining"]), 2)
+
+    by_lot = _per_lot(rolls, policy)
+    per_lot_available = {lot: _panjang(rs) for lot, rs in by_lot.items()}
+    di_kota = {lot: _panjang([r for r in rs if tingkat(r)[0] <= 1]) for lot, rs in by_lot.items()}
     total_available = round(sum(per_lot_available.values()), 2)
     Q = round(float(quantity), 2)
+    terbesar = max(by_lot, key=lambda x: (per_lot_available[x], di_kota[x])) if by_lot else ""
 
     base = {"total_available": total_available, "lot_selection": lot_selection,
-            "lot_mode_policy": lot_mode, "ordered_rolls": []}
+            "lot_mode_policy": lot_mode, "ordered_rolls": [], "usable_available": 0.0, "lot_blocked_qty": 0.0,
+            "largest_lot": terbesar, "largest_lot_qty": per_lot_available.get(terbesar, 0.0), "other_lots": [],
+            "from_cities": [], "stock_elsewhere": [{"city": k, "qty": q} for k, q in di_luar.items()], "city_note": ""}
     if Q <= 0.01 or total_available <= 0.01:
         return {**base, "reserved_qty": 0.0, "backorder_qty": round(max(Q, 0), 2),
                 "lot_mode": "single", "lots_used": [], "requires_confirmation": False,
-                "explanation": "Tidak ada stok tersedia." if total_available <= 0.01 else "Qty nol."}
+                "city_note": _kalimat_kota(policy, strict, False, {}, di_luar, Q),
+                "explanation": "Tidak ada stok tersedia." if total_available <= 0.01 else "Jumlah nol."}
 
-    lots_enough = [lot for lot in by_lot if per_lot_available[lot] + 0.01 >= Q]
+    pilih, reason = _pilih_lot(rolls, by_lot, per_lot_available, terbesar, Q, strict, {**policy, "lot_mode": lot_mode},
+                               lot_selection, tingkat)
+    usable = _panjang([r for _x, rs in pilih for r in rs])
+    if strict and policy.get("_lot_tunggu") and usable + 0.01 < Q:
+        pilih, usable, reason = [], 0.0, "Menunggu sampai ada satu lot yang cukup."
     ordered_rolls: List[Dict[str, Any]] = []
+    for _lot, rs in pilih:
+        ordered_rolls.extend(_order_rolls_in_lot(rs, wh_rank, location_pref, tingkat))
+    blocked = round(max(min(Q, total_available) - usable, 0.0), 2) if strict else 0.0
 
-    if lots_enough:
-        lot = _select_single_lot(lots_enough, by_lot, per_lot_available, lot_selection)
-        ordered_rolls = _order_rolls_in_lot(by_lot[lot], wh_rank, location_pref)
-        reason = f"Lot tunggal {lot} cukup (kebijakan {lot_selection.upper()})."
-    elif lot_mode == "strict_single":
-        best = max(by_lot, key=lambda l: per_lot_available[l])
-        ordered_rolls = _order_rolls_in_lot(by_lot[best], wh_rank, location_pref)
-        reason = (f"Kebijakan strict_single: hanya lot tunggal terbesar {best} "
-                  f"({per_lot_available[best]}); sisa → backorder/shipment terpisah.")
-    else:
-        lots_ordered = _order_lots(list(by_lot.keys()), by_lot, per_lot_available, lot_selection)
-        for lot in lots_ordered:
-            ordered_rolls.extend(_order_rolls_in_lot(by_lot[lot], wh_rank, location_pref))
-        reason = "Qty melebihi lot tunggal terbesar → pemenuhan lintas-lot (mixed)."
-
-    # Simulasi konsumsi untuk tahu lot AKTUAL & qty terpenuhi (tanpa mutasi)
-    effective = min(Q, total_available)
+    # Simulasi konsumsi untuk tahu lot AKTUAL, kota asal & qty terpenuhi (tanpa mutasi)
+    effective = min(Q, usable)
     consumed = 0.0
     lots_used: List[str] = []
+    dari: Dict[str, float] = {}
     for r in ordered_rolls:
         if consumed + 0.01 >= effective:
             break
@@ -1185,6 +1389,7 @@ def _build_allocation_plan(rolls: List[Dict[str, Any]], quantity: float, city: s
         if take <= 0.01:
             continue
         consumed = round(consumed + take, 2)
+        dari[nama(r)] = round(dari.get(nama(r), 0.0) + take, 2)
         lt = r.get("lot") or "—"
         if lt not in lots_used:
             lots_used.append(lt)
@@ -1192,13 +1397,32 @@ def _build_allocation_plan(rolls: List[Dict[str, Any]], quantity: float, city: s
     actual_lot_mode = "single" if len(lots_used) <= 1 else "mixed"
     requires_confirmation = (lot_mode == "prefer_single" and actual_lot_mode == "mixed")
     backorder = round(max(Q - consumed, 0.0), 2)
-    if backorder > 0.01 and "backorder" not in reason:
-        reason += f" Sisa {backorder} → backorder."
+    if blocked > 0.01:
+        reason += f" {blocked:g} lagi ada di lot lain dan menunggu persetujuan toko."
+    elif backorder > 0.01:
+        reason += f" Sisa {backorder:g} menunggu stok."
     if actual_lot_mode == "mixed":
         reason += f" Lot dipakai: {', '.join(lots_used)}."
-    return {**base, "ordered_rolls": ordered_rolls, "reserved_qty": round(consumed, 2),
+    kota_cukup = (max if strict else sum)(di_kota.values()) + 0.01 >= Q
+    catatan = _kalimat_kota(policy, strict, kota_cukup, dari, di_luar, backorder)
+    dipakai = {x for x, _rs in pilih}
+    return {**base, "ordered_rolls": ordered_rolls, "reserved_qty": round(consumed, 2), "usable_available": usable,
             "backorder_qty": backorder, "lot_mode": actual_lot_mode, "lots_used": lots_used,
-            "requires_confirmation": requires_confirmation, "explanation": reason}
+            "lot_blocked_qty": blocked if blocked > 0.01 else 0.0,
+            "other_lots": [{"lot": x, "qty": per_lot_available[x]}
+                           for x in sorted(by_lot, key=lambda y: (-per_lot_available[y], y)) if x not in dipakai],
+            "from_cities": [{"city": k, "qty": q} for k, q in dari.items()], "city_note": catatan,
+            "requires_confirmation": requires_confirmation, "explanation": f"{reason} {catatan}".strip()}
+
+
+def single_lot_detail(product_id: str, plan: Dict[str, Any], quantity: float, nama: str = "", unit: str = "",
+                      sebut_lot: bool = True) -> Dict[str, Any]:
+    """G1-D — 409 saat aturan lot toko tidak bisa dipenuhi: menyebut lot terbesar yang ada."""
+    sat = f" {unit}" if unit else ""
+    return {"code": "SINGLE_LOT_NOT_ENOUGH", "product_id": product_id, "requested_qty": round(float(quantity), 2),
+            "message": (f"{nama or 'Barang ini'}: toko ini wajib satu lot per kiriman, dan tidak ada satu lot yang cukup untuk "
+                        f"{quantity:g}{sat}. Lot terbesar yang ada {plan['largest_lot'] + ' ' if sebut_lot else ''}({plan['largest_lot_qty']:g}{sat})."),
+            "largest_lot": {"lot": plan["largest_lot"], "qty": plan["largest_lot_qty"]}}
 
 
 def _explain_allocation(qty: float, lots: List[str], wh: Dict[str, Any], owner: str,
@@ -1214,7 +1438,7 @@ def _explain_allocation(qty: float, lots: List[str], wh: Dict[str, Any], owner: 
         base = f"{qty} dari Lot {lot_txt} ({sel}) · {wh_name} — lot tunggal."
     if order_lot_mode == "mixed" and len(lots) <= 1:
         base += " Bagian dari pemenuhan lintas-lot (baris mixed)."
-    return base
+    return f"{base} {plan.get('city_note') or ''}".strip()   # G1-D — diambil dari kota mana
 
 
 async def preview_line_allocation(product_id: str, quantity: float, city: str,
@@ -1222,11 +1446,9 @@ async def preview_line_allocation(product_id: str, quantity: float, city: str,
                                   order_id: str = "", customer_id: str = "",
                                   required_grade: str = "") -> Dict[str, Any]:   # BSK — "BS" = Pesanan BS
     """READ-ONLY: rencana alokasi 1 baris (tanpa reservasi) — untuk preview & konfirmasi mixed-lot."""
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
-    rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
-    from services import bs_penjualan as _bsp   # BSK — kolam sama dengan alokasi: roll BS hanya untuk Pesanan BS
-    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)
-    pol = {**DEFAULT_ALLOCATION_POLICY, **(policy or {}), "_site_id": (policy or {}).get("_site_id") or await _order_site(order_id)}
+    warehouses = await _gudang_alokasi()
+    rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade)
+    pol = await _lengkapi_lokasi(policy, order_id, owner_entity_id)
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol, order_id)
     return {
         "product_id": product_id,
@@ -1238,6 +1460,11 @@ async def preview_line_allocation(product_id: str, quantity: float, city: str,
         "requires_confirmation": plan["requires_confirmation"],
         "explanation": plan["explanation"],
         "total_available": plan["total_available"],
+        # G1-D — bagian kebutuhan yang terhalang aturan lot toko + lot terbesar yang ada (dialog pilihan)
+        "lot_blocked_qty": plan["lot_blocked_qty"],
+        "largest_lot": plan["largest_lot"], "largest_lot_qty": plan["largest_lot_qty"], "other_lots": plan["other_lots"],
+        # G1-D — asal kota; ambil sendiri: stok kota lain yang tidak dipakai; kalimatnya untuk layar
+        "from_cities": plan["from_cities"], "stock_elsewhere": plan["stock_elsewhere"], "city_note": plan["city_note"],
         "lot_selection": pol["lot_selection"],
         "lot_mode_policy": pol["lot_mode"],
         "dye_lot_strict": bool(pol.get("dye_lot_strict", False)),
@@ -1285,6 +1512,7 @@ async def allocate_and_reserve_rolls(
     product_id: str, quantity: float, city: str, owner_entity_id: str, order_id: str,
     allow_partial: bool = False, policy: Optional[Dict[str, Any]] = None, customer_id: str = "",
     makloon_override: bool = False, makloon_prompt: bool = False, required_grade: str = "",
+    info: Optional[Dict[str, Any]] = None, _ulang: int = 3,
 ) -> List[Dict[str, Any]]:
     """Reservasi roll owner-scoped untuk 1 baris order — POLICY-AWARE (Sub-fase 1.7).
 
@@ -1296,15 +1524,20 @@ async def allocate_and_reserve_rolls(
     Sub-fase 1.6 — Backorder:
       - `allow_partial=False` (default): bila stok < quantity → 409.
       - `allow_partial=True`: reservasi hanya sebesar stok TERSEDIA; sisa = backorder.
-    """
-    pol = {**DEFAULT_ALLOCATION_POLICY, **(policy or {}), "_site_id": (policy or {}).get("_site_id") or await _order_site(order_id)}
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
 
-    rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
-    from services import bs_penjualan as _bsp   # BSK — roll grade BS hanya untuk Pesanan BS (R8), dan sebaliknya
-    rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)
-    if required_grade:  # LN-090 — pengganti retur: hanya roll grade yang sama dengan yang dijual
-        rolls = [r for r in rolls if (r.get("grade") or "") == required_grade]
+    G1-D — pesanan penjualan TIDAK memanggil fungsi ini langsung: lewat `services/alokasi_pesanan.py`, yang wajib
+    membawa konteks pesanan (toko, aturan lot, lot kiriman sebelumnya, persetujuan, kota); dijaga
+    `verify_alokasi_pesanan.py`. `info` (bila diberikan) diisi angka rencana: `lot_blocked_qty`, `other_lots`,
+    `largest_lot`, `largest_lot_qty`, `usable_available`, `total_available`, `stock_elsewhere`, `city_note`.
+
+    Roll rencana yang keburu diambil pesanan lain membuat hasil kurang dari rencana: yang baru dipegang panggilan ini
+    dilepas, lalu direncanakan ulang dari stok saat itu (paling banyak `_ulang` kali). Tanpa ini pesanan "wajib satu lot"
+    memegang separuh lot yang diperebutkan dan menunggu, padahal lot lain cukup untuk semuanya.
+    """
+    pol = await _lengkapi_lokasi(policy, order_id, owner_entity_id)
+    warehouses = await _gudang_alokasi()
+
+    rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade)
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
     if (makloon_override and pol.get("makloon_reserve_mode") == "approve"
             and plan["total_available"] + QTY_EPS < quantity):
@@ -1313,14 +1546,16 @@ async def allocate_and_reserve_rolls(
         from services import makloon_roll_lock as _mlk
         if await _mlk.borrow_for_order(product_id, owner_entity_id, quantity - plan["total_available"], order_id,
                                        actor="Persetujuan manajer (mode approve)"):
-            rolls = await _available_rolls_for_order(product_id, owner_entity_id, order_id, customer_id)
-            rolls = await _bsp.saring_alokasi(rolls, required_grade, order_id, product_id)   # BSK
-            if required_grade:
-                rolls = [r for r in rolls if (r.get("grade") or "") == required_grade]
+            _ulang = 0   # kunci makloon hanya dipinjam sekali per persetujuan
+            rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade)
             plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
     guard = await makloon_guard(product_id, owner_entity_id, plan["total_available"], quantity, pol,
                                 override=makloon_override, prompt=makloon_prompt)
     total_available = guard["sellable"]
+    usable = plan["usable_available"]
+    if info is not None:
+        info.update({k: plan[k] for k in ("lot_blocked_qty", "other_lots", "largest_lot", "largest_lot_qty",
+                                          "usable_available", "total_available", "stock_elsewhere", "city_note")})
 
     if total_available + QTY_EPS < quantity and not allow_partial:
         if guard["blocked"]:
@@ -1328,15 +1563,23 @@ async def allocate_and_reserve_rolls(
         raise HTTPException(
             status_code=409,
             detail=f"Stok milik entitas tidak mencukupi (tersedia {round(total_available,2)} dari {quantity}). "
-                   f"Aktifkan backorder untuk memesan sisa stok yang akan datang.",
+                   f"Aktifkan backorder untuk memesan sisa stok yang akan datang. {plan['city_note']}".strip(),
         )
 
-    effective_qty = round(min(quantity, total_available), 2)
+    if plan["lot_blocked_qty"] > QTY_EPS and not allow_partial:
+        # G1-D — stoknya cukup, tetapi tidak dalam satu lot (dulu: "Stok berubah saat reservasi. Silakan refresh katalog.")
+        p = await db.products.find_one({"id": product_id}, {"_id": 0, "name": 1, "base_unit": 1}) or {}
+        from services.field_visibility import pelaku_boleh_lihat
+        raise HTTPException(status_code=409, detail=single_lot_detail(
+            product_id, plan, quantity, p.get("name", ""), p.get("base_unit", ""), await pelaku_boleh_lihat("lot")))
+    effective_qty = round(min(quantity, total_available, usable), 2)
     if effective_qty <= QTY_EPS:
         return []  # full backorder (caller catat)
 
     remaining = effective_qty
     per_wh: Dict[str, Dict[str, Any]] = {}
+    mine: List[Dict[str, Any]] = []   # jejak yang dibuat panggilan ini (bentuk `_rollback_reserved`)
+    kalah = False
 
     # Reservasi mengikuti URUTAN dari planner (R1/R2/R3 + location_pref).
     # KN-B28 / KN-A13 — toleransi kuantitas SAMA dengan pemotong roll (QTY_EPS), bukan 0,01:
@@ -1350,7 +1593,9 @@ async def allocate_and_reserve_rolls(
         if rlen <= remaining + QTY_EPS and not roll.get("physical_length"):
             reserved = await _reserve_single_roll(roll["id"], order_id)
             if not reserved:
+                kalah = True
                 continue  # keburu diambil order lain → lewati
+            mine.append({"kind": "whole", "roll_id": reserved["id"]})
             take = float(reserved["length_remaining"])
             bucket["rolls"].append({"roll_id": reserved["id"], "roll_no": reserved.get("roll_no"),
                                     "lot": reserved.get("lot"), "dye_lot": reserved.get("dye_lot") or reserved.get("lot"),
@@ -1364,7 +1609,9 @@ async def allocate_and_reserve_rolls(
             take = round(min(rlen, remaining), 2)
             held = await _reserve_length(roll, take, order_id)
             if not held:
+                kalah = True
                 continue  # keburu diambil order lain (CAS panjang bebas) → roll berikutnya
+            mine.append({"kind": "length", "roll_id": held["id"], "reservation_id": held["reservation_id"]})
             bucket["rolls"].append({"roll_id": held["id"], "roll_no": held.get("roll_no"),
                                     "reservation_id": held["reservation_id"], "pending_cut": True,
                                     "lot": held.get("lot"), "dye_lot": held.get("dye_lot") or held.get("lot"),
@@ -1373,6 +1620,14 @@ async def allocate_and_reserve_rolls(
             bucket["dye_lots"].add(held.get("dye_lot") or held.get("lot"))
             bucket["qty"] += take
             remaining = round(remaining - take, 2)
+
+    # Roll yang disisihkan untuk pesanan ini tidak dilepas (penandanya hilang saat dipesan): hasil yang ada dipertahankan.
+    if remaining > QTY_EPS and kalah and _ulang > 0 and not any(r.get("earmarked_for") for r in plan["ordered_rolls"]):
+        await _rollback_reserved(mine, {"type": "sales_order", "id": order_id})
+        await asyncio.sleep(random.uniform(0.01, 0.08))   # dua pesanan yang saling berebut tidak mengulang bersamaan
+        return await allocate_and_reserve_rolls(
+            product_id, quantity, city, owner_entity_id, order_id, allow_partial, policy, customer_id,
+            makloon_override, makloon_prompt, required_grade, info, _ulang - 1)
 
     if remaining > 0.01 and not allow_partial:
         await release_order_rolls(order_id)
@@ -1421,6 +1676,19 @@ async def allocate_and_reserve_rolls(
     return allocations
 
 
+TAHAN_LOT = "lot_approval"   # G1-D — penanda roll yang ditahan untuk pesanan selama toko belum menyetujui lotnya
+
+
+async def lepas_tahanan_lot(order_id: str, roll_ids: Optional[List[str]] = None) -> int:
+    """G1-D — lepas roll yang ditahan untuk pesanan ini karena menunggu persetujuan lot; `roll_ids` None = semuanya (pesanan
+    batal/kedaluwarsa). Kekurangan yang berubah memakai `alokasi_pesanan.simpan_pesanan`. Penyisihan manual oleh orang
+    (`/pegging`) tidak disentuh."""
+    q: Dict[str, Any] = {"earmarked_for.id": order_id, "earmarked_for.source": TAHAN_LOT}
+    if roll_ids is not None:
+        q["id"] = {"$in": list(roll_ids)}
+    return (await db.inventory_rolls.update_many(q, {"$set": {"earmarked_for": None, "updated_at": now_iso()}})).modified_count
+
+
 async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[str]] = None,
                               why: str = "") -> float:
     """Lepas semua roll yang ter-reserve untuk order tertentu → kembali available.
@@ -1430,6 +1698,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
     `return_to_rack_ids` = roll yang SUDAH diambil dari rak (pindai-ambil): bin dikosongkan + penanda
     `return_to_rack{}` sehingga roll masuk antrean Penempatan Rak ("kembalikan ke rak", bin dipindai saat ditaruh) —
     bukan lagi menunjuk bin asal yang kosong."""
+    await lepas_tahanan_lot(order_id)
     held = await db.inventory_rolls.find(
         {"reserved_ref.id": order_id, "status": {"$in": RELEASABLE_HELD_STATUSES}}, {"_id": 0},
     ).to_list(10000)
@@ -2783,7 +3052,8 @@ async def record_reservation_movements(product_id: str, reserved_rolls: List[Dic
 
 
 async def compute_roll_reconcile(product_id: str, target_qty: float, selling_entity_id: str = "",
-                                 all_entities: bool = False) -> Dict[str, Any]:
+                                 all_entities: bool = False, policy: Optional[Dict[str, Any]] = None,
+                                 city: str = "") -> Dict[str, Any]:
     """SALES REVAMP V2 (FASE C2) — Rekonsiliasi roll untuk pesanan per-yard.
 
     Karena 1 roll = ±90–110 yd, kombinasi roll utuh (FEFO) jarang pas target. Hasilkan opsi:
@@ -2792,6 +3062,11 @@ async def compute_roll_reconcile(product_id: str, target_qty: float, selling_ent
       - exact_cut   : round_down (utuh) + POTONG 1 roll agar pas target (opsi terakhir).
       - exact_whole : bila kebetulan ada prefix yang pas (tak perlu rekonsiliasi).
     Bila stok roll < target → feasible=False + opsi take_all (sisanya backorder).
+
+    G1-D — `policy` (aturan toko + kota pilihan; `city` = kota pelanggan) membuat saran memakai urutan roll yang SAMA
+    dengan pencadangan. Dulu roll tertua se-PT: lot tercampur untuk toko "wajib satu lot" (pesanannya lalu ditolak) dan
+    roll kota lain disarankan walau kota pilihan cukup. Tidak ada satu lot yang cukup → `round_down` = seluruh lot
+    terbesar, `take_all` berisi `lot_short` (jumlah tetap; pilihan lotnya ditanya saat checkout).
     """
     data = await list_available_rolls(product_id, selling_entity_id if not all_entities else "",
                                        all_entities=all_entities, sort="fefo", skip=0, limit=0)
@@ -2800,6 +3075,11 @@ async def compute_roll_reconcile(product_id: str, target_qty: float, selling_ent
         r["is_cross_entity"] = bool(selling_entity_id and r.get("owner_entity_id") != selling_entity_id)
     target = round(float(target_qty or 0), 2)
     total_available = round(sum(float(r["length_remaining"]) for r in rolls), 2)
+    terhalang = 0.0
+    if policy is not None and target > 0:
+        plan = _build_allocation_plan(rolls, target, city, await _gudang_alokasi(),
+                                      await _lengkapi_lokasi(policy, "", selling_entity_id))
+        rolls, terhalang = plan["ordered_rolls"], plan["lot_blocked_qty"]
 
     def lines(rs, cut=None):
         out = [{"roll_id": r["id"], "take_qty": round(float(r["length_remaining"]), 2)} for r in rs]
@@ -2834,6 +3114,14 @@ async def compute_roll_reconcile(product_id: str, target_qty: float, selling_ent
     sum_up = round(cum, 2)
 
     options: Dict[str, Any] = {}
+    if sum_up < target - 0.01 and terhalang > QTY_EPS:
+        options["round_down"] = {"roll_lines": lines(rolls), "snapshot": snap(rolls), "total_qty": sum_up,
+                                 "delta": round(sum_up - target, 2), "roll_count": len(rolls)}
+        options["take_all"] = {"roll_lines": [], "snapshot": [], "total_qty": target, "delta": 0.0, "roll_count": 0,
+                               "backorder_qty": round(max(target - total_available, 0.0), 2),
+                               "lot_short": {"largest_lot_qty": sum_up}}
+        return {"product_id": product_id, "target_qty": target, "feasible": False,
+                "total_available": total_available, "options": options}
     if sum_up < target - 0.01:
         # tak cukup roll utuh untuk menutup target
         options["take_all"] = {"roll_lines": lines(rolls), "snapshot": snap(rolls),

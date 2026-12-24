@@ -55,7 +55,8 @@ test("U14 — Satu PT, nilai warisan: tanpa Default/Ikuti nilai grup; keterangan
   await m.render(card(kartu({ value: false, stored_value: false })));
   expect(m.host.textContent).not.toMatch(/Default/);
   expect(q(m.host, "cfg-clear-entity-tax.dpp_nilai_lain")).toBeNull();
-  expect(q(m.host, "cfg-inherited-tax.dpp_nilai_lain").textContent).toBe("Mengikuti nilai grup");
+  expect(q(m.host, "cfg-inherited-tax.dpp_nilai_lain").textContent)
+    .toContain("KANDA masih mengikuti nilai grup; menyimpan di sini membuat nilai khusus.");   // G7-L6 — berikut akibatnya
   expect(q(m.host, "cfg-layer-badge-tax.dpp_nilai_lain").textContent).toBe("Aturan grup");
   // nilai ≠ bawaan → tautan teks "Pakai nilai bawaan sistem untuk PT ini" → onReset(item, "entity")
   expect(q(m.host, "cfg-reset-tax.dpp_nilai_lain").textContent).toBe("Pakai nilai bawaan sistem untuk PT ini");
@@ -115,7 +116,7 @@ test("Semua PT: Pakai nilai bawaan sistem + daftar PT bernilai sendiri yang bisa
   { scopeType: "global", scopeId: "", onReset: reset, onPickEntity: pilih }));
   await act(async () => { q(m.host, "cfg-reset-tax.dpp_nilai_lain").click(); });
   expect(reset).toHaveBeenCalledWith(expect.objectContaining({ key: "tax.dpp_nilai_lain" }), "global");
-  expect(q(m.host, "cfg-entity-overrides-tax.dpp_nilai_lain").textContent).toContain("PT dengan nilai sendiri: KANDA = Ya / Aktif");
+  expect(q(m.host, "cfg-entity-overrides-tax.dpp_nilai_lain").textContent).toContain("PT dengan nilai sendiri: KANDA = Ya");
   await act(async () => { q(m.host, "cfg-entity-override-tax.dpp_nilai_lain-ent_kanda").click(); });
   expect(pilih).toHaveBeenCalledWith("ent_kanda");
 });
@@ -139,7 +140,7 @@ test("kartu ringkas satu baris terbuka saat diklik", async () => {
   const m = pasang();
   await m.render(card(kartu(), { collapsible: true, open: false, onToggle: buka }));
   expect(q(m.host, "cfg-value-tax.dpp_nilai_lain")).toBeNull();
-  expect(q(m.host, "cfg-compact-value-tax.dpp_nilai_lain").textContent).toBe("Ya / Aktif");
+  expect(q(m.host, "cfg-compact-value-tax.dpp_nilai_lain").textContent).toBe("Ya");
   await act(async () => { q(m.host, "cfg-card-toggle-tax.dpp_nilai_lain").click(); });
   expect(buka).toHaveBeenCalledWith("tax.dpp_nilai_lain");
 });
@@ -222,5 +223,5 @@ test("tautan langsung membaca indeks registry; id kelompok lama diterjemahkan", 
   window.addEventListener(CONFIG_EVENT, terima);
   openConfig({ group: "notifikasi" });
   window.removeEventListener(CONFIG_EVENT, terima);
-  expect(terima.mock.calls[0][0].detail).toEqual({ key: "", group: "persetujuan", section: "pemberitahuan" });
+  expect(terima.mock.calls[0][0].detail).toEqual({ key: "", group: "pengingat-dokumen", section: "pemberitahuan" });
 });
