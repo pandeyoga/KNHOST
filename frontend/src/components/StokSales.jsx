@@ -62,6 +62,10 @@ function Angka({ label, nilai, ket, warna = "text-kn-text", testId }) {
   );
 }
 
+const DuaBaris = ({ atas, bawah }) => (
+  <span className="inline-block">{atas}{bawah && <span className="block text-fs-12 font-normal text-kn-text-2">{bawah}</span>}</span>
+);
+
 /** `stok` = hasil `useAngkaStok`. `rincian` = tabel kota & kedatangan langsung terbuka. `qty` = jumlah yang sedang diketik
  *  (satuan dasar): bila melebihi yang tersedia, pembagiannya ditulis. `onPesanDatang(jumlah)` = tombol pesan, paling banyak
  *  sejumlah yang masih bebas. */
@@ -124,10 +128,10 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
             { key: "nama", header: "Kota", mobile: "title", render: (r) => (r.dipilih ? <b>{r.nama}</b> : r.nama) },
             { key: "tersedia", header: "Tersedia", align: "right", mobile: "amount", render: (r) => q(r.tersedia) },
             { key: "dipesan", header: "Dipesan", align: "right", render: (r) => q(r.dipesan) },
-            ...(makloon > 0 ? [{ key: "untuk_makloon", header: "Untuk makloon", align: "right", render: (r) => q(r.untuk_makloon) }] : []),
-            ...(tertahan > 0 ? [{ key: "tidak_bisa_dipesan", header: "Belum bisa dipesan", align: "right", render: (r) => q(r.tidak_bisa_dipesan) }] : []),
-            { key: "akan_datang", header: "Akan datang", align: "right", render: (r) => q(r.akan_datang) },
-            { key: "perkiraan", header: "Perkiraan", wrap: true, render: (r) => (r.akan_datang > 0 ? teksPerkiraan(r.perkiraan) : "–") },
+            ...(makloon + tertahan > 0 ? [{ key: "tertahan", header: "Tertahan", align: "right", render: (r) => (
+              <DuaBaris atas={q((r.untuk_makloon || 0) + (r.tidak_bisa_dipesan || 0))} bawah={r.untuk_makloon > 0 ? `${q(r.untuk_makloon)} untuk makloon` : ""} />) }] : []),
+            { key: "akan_datang", header: "Akan datang", align: "right", render: (r) => (
+              <DuaBaris atas={q(r.akan_datang)} bawah={r.akan_datang > 0 ? teksPerkiraan(r.perkiraan) : ""} />) },
           ]} />
       )}
       {buka && kedatangan.length > 0 && (

@@ -100,8 +100,8 @@ test("tiga angka bisa dijumlahkan: yang ditahan untuk makloon dan yang belum bis
     { kota: "bandung", nama: "Bandung", tersedia: 200, dipesan: 80, untuk_makloon: 150, tidak_bisa_dipesan: 70, di_gudang: 500, akan_datang: 0, perkiraan: "" }] });
   await pasang(<StokSales stok={{ sales, unit: "yard" }} testId="stok" rincian />);
   expect(q("stok-tertahan").textContent).toMatch(/Di gudang 500 yard: 200 yard tersedia, 80 yard dipesan, 150 yard ditahan untuk makloon, 70 yard belum bisa dipesan/);
-  expect(q("stok-kota").textContent).toMatch(/Untuk makloon/);
-  expect(q("stok-kota").textContent).toMatch(/150 yard/);
+  expect(q("stok-kota").textContent).toMatch(/Tertahan/);
+  expect(q("stok-kota").textContent).toMatch(/220 yard.*150 yard untuk makloon/);
 });
 
 const PELANGGAN = { id: "c1", name: "Toko Uji", entity_id: "ent_kanda", addresses: [{ id: "a1", label: "Toko", address: "Jl. Braga 1", city: "Bandung", recipient_name: "Bu Rina", phone: "08123456789" }] };
