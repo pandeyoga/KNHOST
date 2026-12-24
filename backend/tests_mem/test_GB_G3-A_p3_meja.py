@@ -66,7 +66,8 @@ async def m(db, akun, sesi, klien, kepala_admin):
     assert r.status_code == 200, r.text[:300]
     petugas = await akun("warehouse", entitas=(KSC,))
     await db.users.update_one({"id": petugas["id"]}, {"$set": {"location_warehouse_ids": [A]}})
-    yield {"petugas": await sesi(petugas), "kepala": await sesi(await akun("warehouse_admin", entitas=(KSC,))),
+    kepala = await akun("warehouse_admin", entitas=(KSC,))
+    yield {"petugas": await sesi(petugas), "kepala": await sesi(kepala), "id": {"petugas": petugas["id"], "kepala": kepala["id"]},
            "per_pt": await sesi(await akun(r.json()["id"], entitas=(KSC,)))}
     await set_value("wms.location_scope_enforced", False, scope_type="global", actor="Uji", reason="uji meja gudang")
     location_scope.invalidate()
@@ -91,6 +92,26 @@ async def test_meja_saya_mengikuti_gudang(klien, m, url, pt):
         assert q.get(antrean, DI_A) == DI_A, (antrean, q.get(antrean))
     assert q["tugas_wms"] == DI_A
     assert q["po_terima"] == MILIKNYA and q["retur_terima_qc"] == MILIKNYA, q
+
+
+async def test_giliran_saya_mengikuti_gudang(klien, db, m):
+    """Kabar giliran yang terlanjur dikirim menurut PT: yang barangnya hanya ada di gudang lain tidak tampil. Pesanan dikaitkan
+    lewat tugas dan rollnya, PO lewat kolom gudangnya, pindah gudang lewat asal atau tujuannya."""
+    jenis = {"sales_orders": ("so", "confirmed", KODE), "purchase_orders": ("po", "pending", KODE),
+             "warehouse_transfers": ("tr", "waiting_approval", {k for k in KODE if k[-1] != "x"})}
+    await db.notifications.insert_many([
+        {"id": f"nt_{siapa}_{a}_{k}", "type": "turn", "recipient_user": uid, "title": f"Giliran Anda: {a}-{k}", "body": "", "read": False,
+         "entity_id": PT[k[0]], "action_id": f"{coll}:{a}_{k}", "ref": f"turn:{coll}:{a}_{k}:{st}#{uid}", "created_at": now_iso()}
+        for siapa, uid in m["id"].items() for coll, (a, st, kode) in jenis.items() for k in kode])
+    try:
+        for siapa, boleh in (("petugas", {k for k in KODE if k[-1] != "b"}), ("kepala", KODE)):
+            r = await klien.get("/api/desks/me", headers=m[siapa])
+            assert r.status_code == 200, r.text[:300]
+            baris = {x["ref_id"] for q in r.json()["queues"] if q["id"] == "giliran_saya" for x in q["rows"]}
+            for a, _, kode in jenis.values():
+                assert {x[3:] for x in baris if x.startswith(f"{a}_")} == kode & boleh, (siapa, a)
+    finally:
+        await db.notifications.delete_many({"id": {"$regex": "^nt_(petugas|kepala)_"}})
 
 
 async def test_meja_sama_dengan_daftar_tugas(klien, m):

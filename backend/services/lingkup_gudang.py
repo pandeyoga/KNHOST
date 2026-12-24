@@ -34,7 +34,7 @@ jalan, roll) lewat `KLAUSA`; yang tidak berkaitan tetap dipagari PT penugasan.
 from __future__ import annotations
 
 import re
-from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from fastapi import HTTPException
 
@@ -405,10 +405,32 @@ class CakupanMeja(dict):
     def __init__(self, ctx: Any, entity_id: Optional[str] = None):
         self.ctx, self.entity_id = ctx, entity_id if entity_id and entity_id != "all" else None
         self.saringan: Dict[str, Dict[str, Any]] = {}   # per koleksi, sekali hitung untuk satu permintaan
+        self.klausa: Dict[str, Tuple[Any, Any]] = {}
         super().__init__(entity_id={"$in": [e for e in ctx.pt_tugas if self.entity_id in (None, e)]})
 
     def __repr__(self) -> str:   # kunci simpanan isi meja (`kotak_kerja_service`): gudang berganti = isi lain
         return f"CakupanMeja({dict(self)}, gudang={sorted(self.ctx.warehouse_ids or [])}, pt={self.entity_id})"
+
+
+async def _dua_klausa(scope: CakupanMeja, koleksi: str) -> Tuple[Any, Any]:
+    """(menyangkut gudangnya, menyangkut gudang lain); (None, None) = koleksi yang tidak dikaitkan dengan gudang."""
+    if koleksi not in scope.klausa:
+        from services.location_scope import query_for
+        ids = list(scope.ctx.warehouse_ids)
+        lain = await db.warehouses.distinct("id", {"id": {"$nin": ids}})
+        ini, luar = [await klausa_gudang(koleksi, w) or query_for(koleksi, w) for w in (ids, lain)]
+        scope.klausa[koleksi] = (ini, luar)
+    return scope.klausa[koleksi]
+
+
+async def di_gudang_lain(scope: Optional[Dict[str, Any]], koleksi: str, ids: Iterable[str]) -> Set[str]:
+    """Dari `ids`: dokumen yang barangnya diketahui hanya ada di gudang lain. Kosong untuk akun yang tidak dibatasi lokasi."""
+    if not isinstance(scope, CakupanMeja):
+        return set()
+    ini, luar = await _dua_klausa(scope, koleksi)
+    if not ini:
+        return set()
+    return set(await db[koleksi].distinct("id", {"$and": [{"id": {"$in": list(ids)}}, luar, {"$nor": [ini]}]}))
 
 
 async def saring_antrean(scope: Optional[Dict[str, Any]], koleksi: str) -> Dict[str, Any]:
@@ -422,10 +444,8 @@ async def saring_antrean(scope: Optional[Dict[str, Any]], koleksi: str) -> Dict[
     from entity_scope import resolve_work_scope
     q = await resolve_work_scope(koleksi, {}, scope.ctx, scope.entity_id)
     if koleksi in KLAUSA:
-        ids = list(scope.ctx.warehouse_ids)
-        lain = await db.warehouses.distinct("id", {"id": {"$nin": ids}})
-        q["$and"] = [*(q.get("$and") or []), {"$or": [await klausa_gudang(koleksi, ids),
-                                                      {"$nor": [await klausa_gudang(koleksi, lain)]}]}]
+        ini, luar = await _dua_klausa(scope, koleksi)
+        q["$and"] = [*(q.get("$and") or []), {"$or": [ini, {"$nor": [luar]}]}]
     scope.saringan[koleksi] = q
     return dict(q)
 

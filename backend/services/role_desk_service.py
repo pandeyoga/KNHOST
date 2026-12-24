@@ -69,7 +69,8 @@ def _scope_q(scope: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:
     return dict(scope or {})
 
 
-async def _turn_queue(actor: Dict[str, Any], *, skip_sample_orders: bool = False) -> Dict[str, Any]:
+async def _turn_queue(actor: Dict[str, Any], scope: Optional[Dict[str, Any]] = None, *, skip_sample_orders: bool = False) -> Dict[str, Any]:
+    from services.lingkup_gudang import di_gudang_lain
     from services.turn_notification_service import pola_kerja, stage_text, sudah_beres, urai_ref
     # Kabar yang sudah dibaca selesai, pekerjaan yang sudah dibaca belum. Disaring di basis data supaya kabar terbaca
     # tidak menghabiskan batas 300 baris dan menyembunyikan pekerjaan yang lebih lama.
@@ -101,6 +102,8 @@ async def _turn_queue(actor: Dict[str, Any], *, skip_sample_orders: bool = False
                     sample_ids.add(d["id"])
         except Exception:  # noqa: BLE001 — koleksi tak dikenal: biarkan baris tampil apa adanya
             now_status.pop(coll_name, None)
+    # G3-A — kabar yang dikirim menurut PT, atau sebelum petugasnya pindah gudang: pekerjaan gudang lain bukan gilirannya
+    luar = {(c, i) for c, ids in want.items() if now_status.get(c) for i in await di_gudang_lain(scope, c, ids)}
     # pekerjaan yang selesai tanpa dokumennya pindah status (mis. faktur sudah terbit, pesanan tetap "Dikirim")
     terbaca = {tahap[id(n)][1] for n in notes if n.get("read") and tahap[id(n)]}
     beres = {k: await sudah_beres(*k, list(ids), terbaca & ids) for k, ids in per_tahap.items()}
@@ -111,6 +114,8 @@ async def _turn_queue(actor: Dict[str, Any], *, skip_sample_orders: bool = False
             continue
         kunci = tahap[id(n)]
         st = kunci[2] if kunci else ""
+        if kunci and kunci[:2] in luar:
+            continue
         if kunci and kunci[0] in now_status and (now_status[kunci[0]].get(kunci[1], st) != st or kunci[1] in beres[(kunci[0], st)]):
             continue
         coll, doc_id = (str(n.get("action_id") or ":").split(":", 1) + [""])[:2]
@@ -645,7 +650,7 @@ async def role_desk(role: str, actor: Dict[str, Any], scope: Dict[str, Any], ids
     if sumber is None:
         sumber = TATA_LETAK.get(role, ())
     # pesanan sample (SOS) bukan giliran meja persetujuan (§5.6): giliran sample disaring bila sumber persetujuan dirakit
-    queues: List[Dict[str, Any]] = [await _turn_queue(actor, skip_sample_orders="persetujuan" in sumber)]
+    queues: List[Dict[str, Any]] = [await _turn_queue(actor, scope, skip_sample_orders="persetujuan" in sumber)]
 
     def tampil(qid: str) -> bool:
         """Predikat saringan di bawah untuk satu id antrean (rakit → izin kerja; tata letak bawaan → izin lihat)."""
