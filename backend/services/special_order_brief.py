@@ -17,11 +17,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from core_utils import now_iso, qty_num_id
 from db import db
 
-#: (kunci, judul, untuk orang dalam saja). Isi yang sama persis hanya muncul sekali, di judul yang lebih dulu; "Catatan
-#: pesanan" paling akhir karena sering menyalin catatan lain dan tidak ikut surat ke supplier.
+#: (kunci, judul, untuk orang dalam saja). Isi yang sama persis hanya muncul sekali, di judul yang lebih dulu. Dua kotak di
+#: form (G6-A): "Arahan untuk pembuat" tercetak di semua surat ke pemasok/mitra; "Catatan internal" (`notes`, termasuk catatan
+#: pesanan lama) tidak pernah.
 CATATAN: Tuple[Tuple[str, str, bool], ...] = (
-    ("warna_baru", "Catatan warna baru", False), ("spesifikasi", "Catatan spesifikasi", False),
-    ("referensi", "Catatan referensi", False), ("item", "Catatan item", False), ("pesanan", "Catatan pesanan", True))
+    ("arahan", "Arahan untuk pembuat", False), ("warna_baru", "Catatan warna baru", False), ("spesifikasi", "Catatan spesifikasi", False),
+    ("referensi", "Catatan referensi", False), ("item", "Catatan item", False), ("pesanan", "Catatan internal", True))
 JENIS_KAIN = {"woven": "Woven (tenun)", "knit": "Knit (rajut)"}
 #: Penerima ber-`order_briefs[]` → status yang tidak lagi menerima foto menyusul.
 PENERIMA: Dict[str, Tuple[str, ...]] = {
@@ -38,7 +39,7 @@ def _catatan(od: Dict[str, Any], item: Optional[Dict[str, Any]]) -> List[Dict[st
     spek = od.get("spec") or {}
     # Pesanan ber-item menyimpan salinan catatan pesanan di `custom_item.notes` → jangan disebut "Catatan item".
     butir = item if item is not None else ({} if od.get("items") else od.get("custom_item") or {})
-    sumber = {"warna_baru": spek.get("color_new_note"), "spesifikasi": spek.get("notes"),
+    sumber = {"arahan": od.get("arahan"), "warna_baru": spek.get("color_new_note"), "spesifikasi": spek.get("notes"),
               "referensi": od.get("reference_notes"), "item": butir.get("notes"), "pesanan": od.get("notes")}
     out: List[Dict[str, Any]] = []
     sudah = set()
@@ -50,14 +51,17 @@ def _catatan(od: Dict[str, Any], item: Optional[Dict[str, Any]]) -> List[Dict[st
     return out
 
 
-def spek_butir(od: Dict[str, Any], item: Dict[str, Any]) -> Dict[str, Any]:
-    """Kain satu barang: isian barangnya (G6-A), cadangan spesifikasi pesanan (pesanan lama mengisinya sekali untuk semua)."""
+async def spek_butir(od: Dict[str, Any], item: Dict[str, Any]) -> Dict[str, Any]:
+    """Kain satu barang: yang tersimpan di barangnya, lalu kain dasarnya (pesanan lama tidak menyalinnya), lalu spesifikasi
+    pesanan (pesanan lama mengisinya sekali untuk semua). Kosong = belum diketahui, tidak ditebak."""
+    from services.special_order_items import SIFAT_KAIN, sifat_kain
     umum = od.get("spec") or {}
-    return {**umum, **{k: item.get(k) or umum.get(k) for k in ("fabric_type", "gramasi", "lebar")}}
+    induk = {} if all(item.get(k) for k in SIFAT_KAIN) else await sifat_kain(item)
+    return {**umum, **{k: item.get(k) or induk.get(k) or umum.get(k) for k in SIFAT_KAIN}}
 
 
-def _spesifikasi(od: Dict[str, Any], item: Dict[str, Any]) -> List[Dict[str, str]]:
-    spek = spek_butir(od, item)
+async def _spesifikasi(od: Dict[str, Any], item: Dict[str, Any]) -> List[Dict[str, str]]:
+    spek = await spek_butir(od, item)
     baris = [("Dasar", item.get("source_label")),
              ("Jenis kain", JENIS_KAIN.get(spek.get("fabric_type") or "", spek.get("fabric_type"))),
              ("Gramasi", f"{qty_num_id(spek['gramasi'])} gsm" if spek.get("gramasi") else ""),
@@ -107,7 +111,7 @@ async def susun_brief(od: Dict[str, Any], item: Optional[Dict[str, Any]] = None)
         "special_order_item_id": (item or {}).get("id", ""), "line_no": (item or {}).get("line_no") or 0,
         "customer_name": od.get("customer_name", ""),
         "title": butir.get("description") or od.get("title") or "",
-        "notes": _catatan(od, item), "specs": _spesifikasi(od, butir), "colors": await _warna(od, butir),
+        "notes": _catatan(od, item), "specs": await _spesifikasi(od, butir), "colors": await _warna(od, butir),
         "quantity": butir.get("quantity") or 0, "unit": butir.get("unit") or "meter",
         "target_date": str(od.get("expected_delivery") or "")[:10],
         "references": _foto(od, (item or {}).get("id", "")),
@@ -155,6 +159,15 @@ def teks_untuk_supplier(dok: Dict[str, Any], kolom: str = "brief") -> str:
             if c.get("internal"):
                 teks = teks.replace("\n" + _baris_catatan(c), "")
     return teks
+
+
+def arahan_untuk_pemasok(dok: Dict[str, Any]) -> str:
+    """Arahan pembuat dari pesanan khusus yang dibawa PO / SPK makloon, untuk dicetak. Beberapa pesanan dengan arahan berbeda
+    disebut nomor dan barangnya."""
+    baris = [(c["text"], b) for b in dok.get("order_briefs") or [] for c in b.get("notes") or [] if c.get("key") == "arahan"]
+    if len({t for t, _b in baris}) <= 1:
+        return f"Arahan untuk pembuat: {baris[0][0]}" if baris else ""
+    return "\n".join(f"Arahan untuk pembuat ({b.get('special_order_number', '')} · {b.get('title', '')}): {t}" for t, b in baris)
 
 
 # ─── Foto ke penerima ────────────────────────────────────────────────────────

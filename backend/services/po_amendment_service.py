@@ -243,6 +243,11 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     reason = (payload.reason or "").strip()
     if not reason:
         raise HTTPException(status_code=400, detail="Alasan amandemen wajib diisi.")
+    from services import special_order_perkiraan as _kira
+    try:
+        sebab_mundur = _kira.kode_sebab("po", payload.sebab_mundur)
+    except _kira.PerkiraanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     po = safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
     if not po:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
@@ -359,7 +364,7 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
         "outstanding": round(max(grand_total - paid - returned, 0), 2),
         "version": new_version, "updated_at": now_iso(),
         # G6-A — tanggal kirim resmi yang baru menggantikan perkiraan yang pernah diisi Pembelian.
-        **({"perkiraan_selesai": "", "perkiraan_alasan": reason, "perkiraan_at": now_iso()}
+        **({"perkiraan_selesai": "", "perkiraan_sebab": sebab_mundur or "lain", "perkiraan_alasan": reason, "perkiraan_at": now_iso()}
            if new_eta != (po.get("expected_delivery_date") or "") else {}),
     }
     note = f"{reason} · {len(changes)} perubahan"

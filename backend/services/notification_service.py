@@ -282,10 +282,10 @@ async def generate_system_notifications() -> int:
         waiting_mgr = any(p.get("status") == "pending" for p in order.get("pending_approvals") or [])
         nasib = ("menunggu keputusan Manajer" if waiting_mgr else "belum diperiksa & dilepas Admin Sales")
         kw = dict(notif_type="reservation_expiring", ref=f"resv:{order['id']}",
-                  title=f"Booking stok segera habis: {order.get('number', '')}",
-                  body=(f"{order.get('number', '')} ({order.get('customer_name', '')}) {nasib}. Booking stok berakhir "
-                        f"{_wib(order.get('reservation_expires_at')) or f'≤ {jam_ingat} jam'} — lewat batas, pesanan gugur "
-                        f"dan stok dilepas."),
+                  title=f"Keep segera habis: {order.get('number', '')}",
+                  body=(f"{order.get('number', '')} ({order.get('customer_name', '')}) {nasib}. Barangnya ditahan sampai "
+                        f"{_wib(order.get('reservation_expires_at')) or f'≤ {jam_ingat} jam'} — lewat dari itu pesanan "
+                        f"gugur dan barangnya dilepas. Bisa diperpanjang di Keep & Pending."),
                   severity="warning", link="orders", entity_id=order.get("entity_id"))
         sales_user = order.get("sales_id") or order.get("assigned_sales_id") or ""
         notes = await create_addressed(permission=("order", "confirm"), also_users=(sales_user,), **kw)

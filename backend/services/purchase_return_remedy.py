@@ -109,7 +109,17 @@ async def apply_on_approve(ret: Dict[str, Any], actor: str) -> Dict[str, Any]:
     if po_id and not rem.get("po_applied"):
         out.update(await (_reopen_for_replacement(ret, ln, actor) if choice == "replace"
                           else _close_short_for_bill_cut(ret, ln, actor)))
+        await _samakan_permintaan(ret, actor)
     return out
+
+
+async def _samakan_permintaan(ret: Dict[str, Any], actor: str) -> None:
+    """G6-A — barang yang dikembalikan tanpa pengganti terbuka lagi di PR (dan pesanan khusus) asal PO-nya; dibuka atau
+    dikoreksi lagi → tertutup lagi. Satu pintu dengan amandemen dan tutup kurang."""
+    from services.pr_sourcing_service import samakan_realisasi_po
+    from services.special_order_perkiraan import segarkan_dokumen
+    await samakan_realisasi_po(ret["po_id"], actor_name=actor, alasan=f"Retur {ret.get('number', '')}")
+    await segarkan_dokumen(await db.purchase_orders.find_one({"id": ret["po_id"]}, {"_id": 0, "special_order_id": 1, "special_order_ids": 1}))
 
 
 async def _reopen_for_replacement(ret: Dict[str, Any], ln: Dict[str, Any], actor: str) -> Dict[str, Any]:
@@ -230,6 +240,7 @@ async def undo(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str, Any]:
     await db.purchase_returns.update_one({"id": ret["id"]}, {"$set": {"remedy.po_applied": False,
                                                                      "remedy.undone_at": now_iso(),
                                                                      "remedy.undo_result": out}})
+    await _samakan_permintaan(ret, actor)
     return out
 
 

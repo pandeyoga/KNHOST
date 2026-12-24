@@ -155,6 +155,9 @@ ANTREAN.update({
     ("finance", "retur_klaim_periksa"): ("harga_beli", "harga_pokok"),
     ("warehouse_admin", "retur_qc2_menunggu_kiriman"): None, ("warehouse_admin", "retur_qc2_kembalikan"): None,
     ("sales_admin", "retur_belum_kembali"): None, ("me", "retur_belum_kembali"): None,   # G6-C — jumlah barang
+    # G8-B — Kotak Kerja: tugas yang diberikan, dan ringkasan meja peran (nama antrean dan jumlahnya)
+    ("me", "tugas_minta"): None, **{("me", f"meja:{v}"): None for v in (
+        "finance-desk", "sales-admin-desk", "md-desk", "warehouse-admin-desk", "sample-admin-desk")},
 })
 #: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
@@ -328,6 +331,7 @@ HITUNGAN_JALUR: List[Tuple[str, Tuple[str, ...]]] = [
     (r"^/api/sales-returns$", ("total",)),                                       # daftar tanpa halaman
     (r"^/api/sales-orders/[^/]+/journey$", ("progress.total", "progress.done", "progress.skipped")),
     (r"^/api/sales-orders/[^/]+/pod-progress$", ("total",)),                     # "POD n dari {total} Surat Jalan"
+    (r"^/api/amendments/stats/summary$", ("total",)),                            # jumlah permintaan perubahan; `impact_total` = uang
     (r"^/api/home/(admin|manager)$", ("approvals.total",)),                      # jumlah persetujuan menunggu
 ]
 #: Kelompok rantai pesanan × piutang (sama dengan `CETAK["credit_note"]`, `CETAK["payment_plan"]`).
@@ -439,7 +443,9 @@ UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/product
 #: G3-A — layar tujuan kabar tentang uang penerimanya sendiri (uang muka, kas kecil): tidak disamarkan bagi orang gudang.
 KABAR_UANG_SENDIRI = ("petty-cash", "cash-management", "cash-counts", "cash-advance")
 #: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
-UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$")
+UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$",
+                     # G8-B — kalimat yang ditulis orang untuk rekannya di tugas ("ongkos bongkar Rp 50.000")
+                     r"^/api/todo/tasks(/|$)", r"^/api/kerja/obrolan/tugas/")
 #: UAT 24 Okt (P2.5) — biaya kontrak/margin/pemasok Pesanan Khusus yang dibuang tanpa `od_pricing.view_cost` (kelompok
 #: harga pokok; dibaca `od_pricing_service`).
 KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "supplier_id", "supplier_name",
@@ -454,6 +460,9 @@ KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
 #: dibaca `party_card`). Bagian kartu yang tertutup sama sekali tetap K-18; angka di bagian terbuka ikut redaktor.
 #: G4-A — kunci uang daftar Surat Jalan kartu (harga pesanan per barang, nilai tagihan SJ).
 KUNCI_KARTU_SJ = frozenset({"price", "billed_amount"})
+#: Gelombang besar G5-C (S15) — rincian pelanggan (`services/rincian_pelanggan.py`): belanja, barang, faktur, harga, retur.
+KUNCI_RINCIAN_PELANGGAN = frozenset({"nilai", "nilai_sebelumnya", "nilai_semua", "rata_rata", "harga_terakhir", "belum_lunas",
+                                     "lewat", "berikutnya_jumlah"})
 #: G4-A — kunci uang daftar kartu kelompok piutang (denda, kasus, rekening koran) — `debit` tidak cocok pola uang.
 KUNCI_KARTU_PIUTANG = frozenset({"amount", "debit", "credit", "balance", "opening_balance", "closing_balance",
                                  "penalty_amount", "base_amount", "accrued", "paid_amount", "outstanding"})
@@ -551,6 +560,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # Kunci akar amplop berhalaman (mis. `totals` jadwal tagihan) ikut disamarkan oleh `nominal._akar_amplop`.
     "kartu_pesanan": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN | KUNCI_KARTU_SJ, "pola": True,
                       "teks": True},
+    # Gelombang besar G5-C (S15) — ringkasan belanja, barang yang sering dibeli, faktur, harga khusus, dan retur satu toko.
+    "rincian_pelanggan": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN | KUNCI_RINCIAN_PELANGGAN,
+                          "pola": True, "teks": True},
     # Denda, kasus, rekening koran pelanggan — kelompok `piutang` (rencana; izin lahir G9-A).
     "kartu_piutang": {"kelompok": ("piutang",), "kunci": KUNCI_KARTU_PIUTANG, "pola": True, "teks": True},
     # Kartu pemasok: kepala `/360`, tagihan, kontrabon, pembayaran — `hutang` (+ `harga_beli` untuk PO di `/360`).
@@ -606,6 +618,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/sales-admin/desk$", "meja:sales_admin"),
     (r"^/api/finance/desk$", "meja:finance"),
     (r"^/api/desks/me$", "meja:me"),
+    (r"^/api/kerja/kotak$", "meja:me"),   # G8-B — antrean yang sama, disusun ulang
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
@@ -647,6 +660,7 @@ JALUR: List[Tuple[str, str]] = [
     #   (jadwal tagihan & rekening koran: entri M36 d di atas menang — rantai harga jual × piutang.)
     (r"^/api/customers/[^/]+/card/(orders|shipments)$", "kartu_pesanan"),
     (r"^/api/customers/[^/]+/card/(penalties|cases)$", "kartu_piutang"),
+    (r"^/api/customers/[^/]+/card/(summary|products|invoices|prices|returns)$", "rincian_pelanggan"),   # G5-C (S15)
     (r"^/api/suppliers/[^/]+/360$", "kartu_hutang"),
     (r"^/api/suppliers/[^/]+/card/(tagihan|kontrabon|pembayaran)$", "kartu_hutang"),
     (r"^/api/suppliers/[^/]+/card/(po|retur|biaya_masuk)$", "kartu_pembelian"),

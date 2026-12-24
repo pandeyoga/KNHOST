@@ -2,23 +2,23 @@
 // STAGE (induk linear) + SUB-STATUS (anak kontekstual). Dipakai sebagai FALLBACK
 // bila backend belum mengirim `stage`/`sub_status` (order legacy). Kode menang:
 // bila BE mengirim field, FE memakainya apa adanya.
-// Fase 4 · R8 (keputusan pemilik #2, 26 Okt 2026) — "Backorder"/"Menunggu stok" = SO berstatus `waiting_stock` SAJA
-// (`menunggu_stok`); SO tahap lain yang masih bersisa kurang stok = `sebagian_menunggu_stok` ("Sebagian menunggu stok"),
+// Fase 4 · R8 (keputusan pemilik #2, 26 Okt 2026) — "Pending" (dulu "Backorder"/"Menunggu stok") = SO berstatus
+// `waiting_stock` SAJA (`menunggu_stok`); SO tahap lain yang masih bersisa = `sebagian_menunggu_stok` ("Sebagian Pending"),
 // sama dengan `features/orders/soStatusView.hasPartialBackorder` & `alert_ops_service.BACKORDER_STATUS`.
 
 export const STAGE_FLOW = ["Reserved", "Approved", "Confirmed", "Picked", "Shipped", "Delivered"];
 export const STAGE_CANCELLED = "Cancelled";
 
 export const SUBSTATUS_LABELS = {
-  menunggu_validasi: "Menunggu validasi admin",
+  menunggu_validasi: "Belum diverifikasi Admin Sales",
   menunggu_approval_nilai: "Menunggu approval nilai",
   menunggu_approval_kredit: "Menunggu approval kredit",
   menunggu_approval_harga: "Menunggu approval harga khusus",
   menunggu_approval_makloon: "Menunggu approval stok cadangan makloon",
   menunggu_persetujuan_bayar_sample: "Menunggu persetujuan bayar sample (Finance/Admin Sample)",
   siap_disahkan: "Siap disahkan",
-  menunggu_stok: "Menunggu stok (backorder)",           // hanya status `waiting_stock` (R8)
-  sebagian_menunggu_stok: "Sebagian menunggu stok",     // SO tahap lain yang masih bersisa kurang stok (R8)
+  menunggu_stok: "Pending (menunggu barang)",           // hanya status `waiting_stock` (R8)
+  sebagian_menunggu_stok: "Sebagian Pending",     // SO tahap lain yang masih bersisa kurang stok (R8)
   siap_confirm: "Stok siap — bisa dikonfirmasi",
   siap_pick: "Siap diambil (gudang)",
   sedang_pick: "Sedang dipick",
@@ -64,6 +64,9 @@ export function stageMeta(stage) {
 export function stageIndex(stage) {
   return STAGE_FLOW.indexOf(stage); // -1 bila Cancelled / unknown
 }
+
+/** G5-C — Admin Sales sudah memeriksa pesanan ini (cermin `so_status.sudah_diverifikasi`). */
+export const sudahDiverifikasi = (o) => Boolean(o?.admin_verified) || o?.verification?.status === "verified";
 
 function approvalSubs(order) {
   const subs = [];
@@ -116,7 +119,7 @@ function deriveStageSubBase(order) {
     case "waiting_approval": return ["Reserved", approvalSubs(o)];
     case "waiting_stock": return ["Reserved", ["menunggu_stok"]];
     case "reserved":
-    case "draft": return apprReq ? ["Reserved", ["menunggu_validasi"]] : ["Reserved", ["siap_disahkan"]];
+    case "draft": return ["Reserved", [apprReq && !sudahDiverifikasi(o) ? "menunggu_validasi" : "siap_disahkan"]];
     default: return ["Reserved", []];
   }
 }
@@ -128,9 +131,12 @@ export function getStage(order) {
 }
 
 // R8 — `sub_status` tersimpan sebelum keputusan pemilik #2 (atau dari backend lama) bisa menyebut `menunggu_stok` untuk
-// SO tahap lain → dibaca "Sebagian menunggu stok" (mirror `so_status.read_sub_status`).
+// SO tahap lain → dibaca "Sebagian Pending" (mirror `so_status.read_sub_status`).
 function readSubStatus(order) {
-  const subs = order.sub_status;
+  let subs = order.sub_status;
+  if (["reserved", "draft"].includes(order.status) && sudahDiverifikasi(order)) {
+    subs = subs.map((k) => (k === "menunggu_validasi" ? "siap_disahkan" : k));   // tersimpan sebelum diperiksa
+  }
   if (!order.status || order.status === "waiting_stock") return subs;
   return [...new Set(subs.map((k) => (k === "menunggu_stok" ? "sebagian_menunggu_stok" : k)))];
 }

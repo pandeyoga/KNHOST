@@ -37,7 +37,7 @@ export default function PrinterStatusWidget({ warehouseId, compact = false }) {
               : <span className="ml-auto flex items-center gap-1 text-[11px] text-[#1B7F4B]"><CheckCircle2 size={12} /> {w.online_printers}/{w.printers.length} printer online</span>}
           </div>
           <div className="mt-1 text-xs text-[#3C3C43]" data-testid={`printer-queue-${w.warehouse_id}`}>
-            <b>{w.queued_labels}</b> label menunggu · {w.queued_jobs} job{w.oldest_queued_at ? ` · tertua ${ago(w.oldest_queued_at)}` : ""}
+            <b>{w.queued_labels}</b> label menunggu · {w.queued_jobs} cetakan{w.oldest_queued_at ? ` · tertua ${ago(w.oldest_queued_at)}` : ""}
           </div>
           {(w.review_items > 0) && (
             <div className="mt-1 text-[11px] font-semibold text-[#B23B14]" data-testid={`printer-review-${w.warehouse_id}`}>

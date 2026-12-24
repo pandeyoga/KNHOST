@@ -1,15 +1,11 @@
 import { AskKnButton } from "../../components/AskKnButton";
 import KNDatePicker from "@/components/KNDatePicker";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Edit3, UserCog, ShieldAlert, PhoneCall, MapPin, X, Wallet, Plus, PiggyBank } from "lucide-react";
+import { Edit3, UserCog, ShieldAlert, PhoneCall, MapPin, X, Wallet, PiggyBank } from "lucide-react";
 import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
-import { formatCurrency } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
-import FilterChips from "../../components/FilterChips";
-import PagedRows from "../../components/PagedRows";
-import { CreditStatusPill, SegmentBadge, OutcomePill, fmtDate, money, paymentMethodLabel, lotPolicyLabel } from "./crmUtils";
-import { docStatusLabel } from "../../utils/docStatus";
+import { CreditStatusPill, SegmentBadge, paymentMethodLabel, lotPolicyLabel } from "./crmUtils";
 import { apiErrorText } from "../../utils/apiError";
 import AssignSalesDialog from "../sales_admin/AssignSalesDialog";   // PLB-T7 — satu dialog pindah sales/PT (meja & kartu)
 import OwnerHistoryList from "./OwnerHistoryList";
@@ -24,12 +20,13 @@ import CustomerCreditTab from "./CustomerCreditTab";   // CR-T1
 import CreditOverrideModal from "./CreditOverrideModal";   // CR-T3 — pop-up izin kredit baku
 // CR-T5 — kotak Eksposur, tab Tagihan & Rekening Koran, bagian Izin kredit, janji bayar
 import CustomerExposureBox from "./CustomerExposureBox";
-import CustomerStatementTab from "./CustomerStatementTab";
-import CustomerBillingTab, { CustomerOverrideSection } from "./CustomerBillingTab";
-import { PromiseFields, PromiseStatusPill, promiseError, promiseText } from "./promiseUi";
+import { CustomerOverrideSection } from "./CustomerBillingTab";
+import { PromiseFields, promiseError } from "./promiseUi";
 // MN-T3 — kartu pelanggan: kepala empat angka, enam bagian per `sections_allowed`, satu form terima pembayaran.
-import { CustomerCardHead, CustomerCasesSection, CustomerPaymentsSection } from "./CustomerCardSections";
-import CustomerOrdersShipments from "./CustomerOrdersShipments";   // G4-A — Pesanan & Surat Jalan berbarang
+import { CustomerCardHead } from "./CustomerCardSections";
+import BagianRincian from "./rincian/BagianRincian";   // G5-C — bagian rincian, sama dengan HP
+import RingkasanBelanja from "./rincian/RingkasanBelanja";
+import { useAppNav } from "../../context/AppNavContext";
 import ReceivePaymentModal, { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 import LaporBayarDialog from "../orders/payReport/LaporBayarDialog";   // G5-A T7 — Lapor titipan (E6 + B3)
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -37,25 +34,6 @@ import DormancyBadge from "./dormancy/DormancyBadge";
 import VerificationCardSlot from "./verification/VerificationCardSlot";   // PLB-T10
 import { entityShortById } from "../../utils/entityLabel";
 import CustomerReturnFindings from "./CustomerReturnFindings";   // RQC-T12 — temuan QC retur
-
-/** MN-T3 — bagian kartu (urutan tampil). `sec` = kunci `sections_allowed` server (izin sumber, K-18).
- *  G4-A (E2) — "Pesanan & Surat Jalan" pertama dan bawaan saat kartu dibuka. */
-export const CARD_SECTIONS = [
-  { key: "pesanan_sj", label: "Pesanan & Surat Jalan" },
-  { key: "tagihan", label: "Tagihan & Jadwal" },
-  { key: "pembayaran", label: "Pembayaran" },
-  { key: "denda_kasus", label: "Denda & Kasus" },
-  { key: "tindak_lanjut", label: "Tindak Lanjut" },
-  { key: "rekening_koran", label: "Rekening Koran" },
-  { key: "riwayat", label: "Riwayat Lain" },
-];
-
-// G4-A (`02` D8) — chip "Pesanan" dicabut: pesanan kini bagian "Pesanan & Surat Jalan" (berbarang, berhalaman).
-const HIST_TABS = [
-  { key: "documents", label: "Dokumen" },
-  { key: "prices", label: "Harga Khusus" },
-  { key: "samples", label: "Sample" },
-];   // MN-T3 — isi tab lama, kini chip di bagian "Riwayat Lain"; "Penagihan" = bagian "Tindak Lanjut"
 
 /**
  * Kartu pelanggan (dulu "Detail pelanggan 360") — MN-T3.
@@ -75,8 +53,8 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
-  const [section, setSection] = useState("");
-  const [hist, setHist] = useState("documents");
+  const [minta, setMinta] = useState(null);   // bagian yang diminta dibuka dari ringkasan
+  const nav = useAppNav();
   const [showEdit, setShowEdit] = useState(false);
   const [modal, setModal] = useState(null); // 'reassign' | 'override' | 'followup' | 'receive'
   const [notice, setNotice] = useState("");
@@ -106,15 +84,6 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
     } finally { setLoading(false); }
   }
 
-  const sections = useMemo(() => {
-    const ok = new Set(data?.sections_allowed || []);
-    const list = CARD_SECTIONS.filter((s) => ok.has(s.key));
-    if (!isCard && canCredit) list.push({ key: "kredit", label: "Kredit" });
-    if (!isCard && canAudit) list.push({ key: "perubahan", label: "Riwayat Perubahan" });
-    return list;
-  }, [data, isCard, canCredit, canAudit]);
-  const active = sections.some((s) => s.key === section) ? section : sections[0]?.key || "";
-
   if (loading && !data) return <div className="section-card section-pad text-center text-fs-12 text-kn-text-2" data-testid="customer-360-loading">Memuat kartu pelanggan…</div>;
   if (loadErr) return <div className="section-card section-pad text-fs-13 text-kn-danger-text" role="alert" data-testid="customer-360-error">{loadErr}</div>;
   if (!data) return null;
@@ -135,51 +104,21 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
       <PiggyBank size={13} aria-hidden="true" /> Terima titipan</button>
   );
 
+  // G5-C (S15) — ringkasan belanja dan bagian-bagiannya satu komponen dengan HP (`crm/rincian/`).
+  const bukaBagian = (key) => setMinta((m) => ({ key, n: (m?.n || 0) + 1 }));
+  const pesanLagi = can(perms, "order", "create") && nav.pesanLagi ? (barang) => nav.pesanLagi(data, barang) : undefined;
+  const belanja = <RingkasanBelanja customerId={data.id} selectedEntity={selectedEntity} onPesanLagi={pesanLagi}
+    onLihatBarang={allowed.has("barang") ? () => bukaBagian("barang") : undefined} />;
   const body = (
-    <div className="section-card self-start" data-testid="customer-360-sections">
-      <div className="section-head">
-        <FilterChips testId="customer-360-section" ariaLabel="Bagian kartu pelanggan" value={active} onChange={setSection}
-          options={sections} chipTestId={(k) => `customer-360-tab-${k}`} />
-        {active === "tindak_lanjut" && (
-          <button data-testid="customer-360-followup" onClick={() => setModal("followup")} className="secondary-button btn-sm whitespace-nowrap">
-            <Plus size={13} aria-hidden="true" /> Tindak lanjut</button>
-        )}
-      </div>
-      <div className="section-body">
-        {!sections.length && <p className="py-4 text-center text-fs-12 text-kn-text-2" data-testid="customer-360-no-sections">Anda belum punya akses ke bagian keuangan pelanggan ini.</p>}
-        {active === "pesanan_sj" && <CustomerOrdersShipments customer={data} currentUser={currentUser} selectedEntity={selectedEntity} />}
-        {active === "tagihan" && <CustomerBillingTab customer={data} currentUser={currentUser} selectedEntity={selectedEntity} show="schedule" />}
-        {active === "pembayaran" && <CustomerPaymentsSection customerId={data.id} selectedEntity={selectedEntity} />}
-        {active === "denda_kasus" && (
-          <div className="grid gap-3">
-            {can(perms, "penalty", "view") && <CustomerBillingTab customer={data} currentUser={currentUser} selectedEntity={selectedEntity} show="penalty" />}
-            {can(perms, "finance_case", "view") && <CustomerCasesSection customerId={data.id} selectedEntity={selectedEntity} />}
-          </div>
-        )}
-        {active === "tindak_lanjut" && <HistoryTable data={data} tab="followups" />}
-        {active === "rekening_koran" && <CustomerStatementTab customer={data} currentUser={currentUser} selectedEntity={selectedEntity} bawaan="gabungan" />}
-        {active === "riwayat" && (
-          <div className="grid gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <FilterChips testId="customer-360-hist" ariaLabel="Riwayat lain" value={hist} onChange={setHist}
-                options={HIST_TABS.map((t) => ({ ...t, count: listFor(data, t.key).length }))} chipTestId={(k) => `customer-360-hist-${k}`} />
-              <span className="text-fs-12 text-kn-text-2" data-testid="customer-360-ltv">
-                {data.stats?.total_orders || 0} pesanan · nilai seluruh pesanan tanpa PPN {money(data.stats?.lifetime_value)}
-                {/* PLG-AKHIR (M2) — `cancelled_orders` = semua pesanan bukan belanja (definisi belanja §5.4) */}
-                {Number(data.stats?.cancelled_orders) > 0
-                  ? ` · ${data.stats.cancelled_orders} pesanan tidak dihitung (batal/draf/sampel/pengganti)` : ""}
-              </span>
-            </div>
-            <HistoryTable data={data} tab={hist} />
-          </div>
-        )}
-        {active === "kredit" && canCredit && (
+    <BagianRincian customer={data} currentUser={currentUser} selectedEntity={selectedEntity} minta={minta} tanpa={isCard ? [] : ["alamat"]}
+      onPesanLagi={pesanLagi} onTindakLanjut={() => setModal("followup")} onAlamat={done}
+      tambahan={isCard ? [] : [
+        canCredit && { key: "kredit", label: "Kredit", ket: "plafon, termin, izin kredit", render: () => (
           <><CustomerCreditTab customer={data} currentUser={currentUser} selectedEntity={selectedEntity} onChanged={load} />
-            <CustomerOverrideSection rows={data.credit_overrides || []} /></>
-        )}
-        {active === "perubahan" && canAudit && <AuditHistoryPanel entityType="customer" entityId={customerId} testIdPrefix="customer-360-changes" />}
-      </div>
-    </div>
+            <CustomerOverrideSection rows={data.credit_overrides || []} /></>) },
+        canAudit && { key: "perubahan", label: "Riwayat Perubahan",
+          render: () => <AuditHistoryPanel entityType="customer" entityId={customerId} testIdPrefix="customer-360-changes" /> },
+      ].filter(Boolean)} />
   );
 
   return (
@@ -220,12 +159,13 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
         {allowed.has("ringkasan") && (
           <div className="section-body pt-0">
             <CustomerCardHead customer={data} selectedEntity={selectedEntity} entityLabel={allPt ? headEntity : ""}
-              onOpenStatement={allowed.has("rekening_koran") ? () => setSection("rekening_koran") : undefined} />
+              onOpenStatement={allowed.has("rekening_koran") ? () => bukaBagian("rekening_koran") : undefined} />
           </div>
         )}
       </div>
 
       {can(perms, "customer", "view") && <CustomerReturnFindings customerId={data.id} />}
+      <div className="mb-3">{belanja}</div>
 
       {isCard ? body : (
         /* CR-T5 — dua kolom mulai 1280 px; di 1024 px ditumpuk supaya tabel bagian memakai lebar penuh. */
@@ -243,8 +183,11 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
                 <p className="px-3 pb-3 text-fs-12 text-kn-text-2" data-testid="customer-360-override-none">Izin kredit diajukan pemegang akses mengajukan izin kredit.</p>
               )}
             </CustomerExposureBox>
-            {/* KF-T5 — aturan Pusat Pengaturan yang bisa dibedakan per pelanggan (denda, masa tenggang, selisih bayar). */}
-            <ScopedRulesSection scopeType="customer" scopeId={data.id} scopeLabel={data.name} entityId={data.entity_id || ""} />
+            {/* KF-T5 — aturan Pusat Pengaturan yang bisa dibedakan per pelanggan (denda, masa tenggang, selisih bayar); hanya
+                untuk pemegang izin lihat pengaturan, yang lain tidak memanggil halaman aturannya (dulu ditolak tiap kartu dibuka). */}
+            {can(perms, "settings", "view") && (
+              <ScopedRulesSection scopeType="customer" scopeId={data.id} scopeLabel={data.name} entityId={data.entity_id || ""} />
+            )}
             <ProfileCard data={data} onAlamat={done} />
           </div>
           {body}
@@ -342,60 +285,6 @@ function ProfileCard({ data, onAlamat }) {
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-function listFor(data, tab) {
-  return ({ documents: data.document_history, prices: data.special_price_history,
-    samples: data.sample_history, followups: data.collection_followups }[tab]) || [];
-}
-
-function HistoryTable({ data, tab }) {
-  const rows = listFor(data, tab);
-  if (rows.length === 0) return <div className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="customer-360-history-empty">Belum ada data.</div>;
-  const Row = ({ r }) => (
-    <>
-      {tab === "documents" && (
-        <div className="flex items-center justify-between gap-2 py-2 text-fs-12">
-          <span className="font-semibold">{r.document_type || r.type || r.number || "Dokumen"}</span>
-          <span className="text-kn-text-2">{fmtDate(r.created_at)}</span>
-        </div>
-      )}
-      {tab === "prices" && (
-        <div className="flex items-center justify-between gap-2 py-2 text-fs-12">
-          <div className="min-w-0"><p className="font-semibold">{r.product_name || r.product_id}</p><p className="text-kn-text-2">{r.status_label || docStatusLabel(r.status)} · {fmtDate(r.created_at)}</p></div>
-          <span className="whitespace-nowrap font-semibold tabular-nums">{formatCurrency(r.approved_price || r.special_price || r.price)}</span>
-        </div>
-      )}
-      {tab === "samples" && (
-        <div className="flex items-center justify-between gap-2 py-2 text-fs-12" data-testid={`customer-360-sample-${r.id}`}>
-          <div className="min-w-0"><p className="font-semibold">{r.product_name} <span className="font-mono text-kn-text-2">{r.sku}</span></p>
-            <p className="text-kn-text-2">{r.number} · {r.length} {r.unit} · {r.status === "done" ? `dipotong ${fmtDate(r.cut_at)} (${r.child_roll_no})` : r.status === "cancelled" ? "dibatalkan" : "menunggu potong"}</p></div>
-          <span className="whitespace-nowrap font-semibold tabular-nums">{formatCurrency(r.amount)}</span>
-        </div>
-      )}
-      {tab === "followups" && (
-        <div className="flex items-start justify-between gap-2 py-2 text-fs-12">
-          <div className="min-w-0"><p className="truncate">{r.note}</p><p className="text-kn-text-2">{r.created_by} · {fmtDate(r.created_at)}</p>
-            {/* CR-T5 — janji bayar: tanggal + nominal + lencana status (dihitung server saat dibaca) */}
-            {r.promise_date && <p className="text-kn-text" data-testid={`customer-360-promise-${r.id}`}>{promiseText(r, fmtDate)}</p>}</div>
-          <div className="flex flex-wrap items-center justify-end gap-1">
-            <OutcomePill outcome={r.outcome} />
-            {r.promise_status && <PromiseStatusPill status={r.promise_status} testId={`customer-360-promise-status-${r.id}`} />}
-          </div>
-        </div>
-      )}
-    </>
-  );
-  return (
-    <div data-testid={`customer-360-history-${tab}`}>
-      <p className="mb-1 text-fs-12 text-kn-text-2" data-testid={`customer-360-history-${tab}-total`}>{rows.length} baris</p>
-      <table className="w-full"><tbody className="divide-y divide-kn-divider">
-        <PagedRows rows={rows} pageSize={10} testId={`customer-360-history-${tab}-pager`}>{(r, i) => (
-          <tr key={r.id || i}><td><Row r={r} /></td></tr>
-        )}</PagedRows>
-      </tbody></table>
     </div>
   );
 }

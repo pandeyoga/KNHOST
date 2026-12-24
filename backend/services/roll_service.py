@@ -997,8 +997,12 @@ async def pending_cuts(order_id: Optional[str] = None, scope_ids: Optional[List[
     # Cek UI UAT v3 (S6) — kartu Antrean Potong menyebut nomor pesanan (dulu hanya no. roll, gudang menebak SO-nya).
     nums = {o["id"]: o.get("number", "") for o in await db.sales_orders.find(
         {"id": {"$in": list({x["order_id"] for x in out})}}, {"_id": 0, "id": 1, "number": 1}).to_list(len(out) or 1)}
+    # G3-B — nama barang di antrean potong HP (nomor roll saja tidak cukup untuk mencari kainnya).
+    names = {p["id"]: p.get("name", "") for p in await db.products.find(
+        {"id": {"$in": list({x["product_id"] for x in out})}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(out) or 1)}
     for x in out:
         x["order_number"] = nums.get(x["order_id"], "")
+        x["product_name"] = names.get(x["product_id"], "")
     return out
 
 
@@ -1447,7 +1451,7 @@ def _build_allocation_plan(rolls: List[Dict[str, Any]], quantity: float, city: s
     if blocked > 0.01:
         reason += f" {blocked:g} lagi ada di lot lain dan menunggu persetujuan toko."
     elif backorder > 0.01:
-        reason += f" Sisa {backorder:g} menunggu stok."
+        reason += f" Sisa {backorder:g} Pending, menunggu barang datang."
     if actual_lot_mode == "mixed":
         reason += f" Lot dipakai: {', '.join(lots_used)}."
     kota_cukup = (max if strict else sum)(di_kota.values()) + 0.01 >= Q
@@ -1610,7 +1614,7 @@ async def allocate_and_reserve_rolls(
         raise HTTPException(
             status_code=409,
             detail=f"Stok milik entitas tidak mencukupi (tersedia {round(total_available,2)} dari {quantity}). "
-                   f"Aktifkan backorder untuk memesan sisa stok yang akan datang. {plan['city_note']}".strip(),
+                   f"Pilih tetap pesan supaya sisanya menjadi Pending dan menunggu barang datang. {plan['city_note']}".strip(),
         )
 
     if plan["lot_blocked_qty"] > QTY_EPS and not allow_partial:

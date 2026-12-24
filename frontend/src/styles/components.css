@@ -987,6 +987,13 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 /* ── Kepala bagian yang bisa dilipat (Tutup Buku). ── */
 .kn-lipat-bagian { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 8px; padding: 8px 12px; border: 0; background: none; font-size: 13px; color: inherit; text-align: left; cursor: pointer; }
 .kn-lipat-bagian:hover, .kn-lipat-bagian:focus-visible { background: var(--kn-side); outline: none; }
+/* Bagian di dalam kartu (rincian pelanggan): sejajar dengan isi kartunya; keterangan singkat di kanan, di luar nama tombol. */
+.kn-lipat-bagian.is-kartu { min-height: 48px; padding: 8px 16px; font-size: 14px; }
+.kn-lipat-ket { position: absolute; top: 0; right: 40px; bottom: 0; display: flex; align-items: center; font-size: 12px; color: var(--kn-text-2); pointer-events: none; }
+@media (max-width: 639px) { .kn-lipat-ket { display: none; } }
+/* Satu batang grafik bulanan yang bisa ditekan (rincian pelanggan): seluruh kolomnya sasaran, bukan hanya batangnya. */
+.kn-batang-bulan { display: flex; flex: 1 1 0; min-width: 0; align-items: flex-end; justify-content: center; padding: 0 1px; border: 0; background: none; cursor: pointer; }
+.kn-batang-bulan:focus-visible { outline: 2px solid var(--kn-action); outline-offset: -2px; }
 
 /* ── Tanda peringatan di samping nama (Faktur Keluaran: data pajak belum lengkap); tombol bila bisa dibuka. ── */
 .kn-tanda-peringatan { display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font-size: 12px; color: var(--kn-warning-text); }

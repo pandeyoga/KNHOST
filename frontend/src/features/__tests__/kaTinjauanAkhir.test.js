@@ -137,12 +137,16 @@ test("M3 mode Semua PT tanpa kemampuan lintas PT: daftar tarif Semua PT hanya ba
   let host = await mount(<GroupRatesList bolehUbahGrup={false} />, "all");
   expect(q(host, "group-rates-row-r_cat_all")).not.toBeNull();
   expect(q(host, "group-rates-edit-r_cat_all")).toBeNull();
-  expect(q(host, "group-rates-delete-r_cat_all")).toBeNull();
+  const menu = q(host, "group-rates-menu-r_cat_all");
+  if (menu) await klik(menu);                                             // menu terbuka pun tanpa Hapus
+  expect(document.body.querySelector(`[data-testid="group-rates-delete-r_cat_all"]`)).toBeNull();
+  if (menu) await klik(menu);
   expect(txt(q(host, "group-rates-locked"))).toBe(TEKS_GRUP_TARIF_TERKUNCI);
   document.body.innerHTML = "";
   host = await mount(<GroupRatesList bolehUbahGrup />, "all");
   expect(q(host, "group-rates-locked")).toBeNull();
-  await klik(q(host, "group-rates-delete-r_cat_all"));
+  await klik(q(host, "group-rates-menu-r_cat_all"));                      // hapus kini di menu baris
+  await klik(document.body.querySelector(`[data-testid="group-rates-delete-r_cat_all"]`));
   expect(mockReason.mock.calls[0][0].message).toBe("Tarif ini berlaku untuk semua PT yang tidak punya tarif sendiri di "
     + "tingkat ini. Sesudah dihapus, PT itu tidak mendapat komisi untuk kategori ini. Berlaku untuk pesanan yang dibuat "
     + "sesudah dihapus.");

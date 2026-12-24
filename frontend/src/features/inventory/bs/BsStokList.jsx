@@ -21,7 +21,8 @@ import { apiErrorText } from "../../../utils/apiError";
 import { queuedLabelText } from "../../../utils/labelQueue";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { can } from "../../../config/roles";
-import { BENTUK_OPSI, KEADAAN_LABEL, KEADAAN_OPSI, STOK_ENDPOINT, cetakLabel, turunkanNilai } from "./bsApi";
+import { KirimLabelQrModal } from "../../rfid/KirimLabelQr";
+import { BENTUK_OPSI, KEADAAN_LABEL, KEADAAN_OPSI, STOK_ENDPOINT, turunkanNilai } from "./bsApi";
 
 export const TEKS_KOSONG = "Belum ada barang BS di PT ini. BS (barang sortir) yang dicatat dari SPK makloon atau diturunkan dari roll akan muncul di sini.";
 const adaSaringan = (bentuk, keadaan, q) => Boolean(bentuk || keadaan || q);
@@ -87,13 +88,7 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
     ...(lihatNilai ? [{ header: "Nilai", key: "nilai", type: "num" }] : []),
   ];
 
-  async function cetak() {
-    setGalat(""); setInfo(""); setSibuk(true);
-    try {
-      const j = await cetakLabel(terpilih.map((r) => r.id));
-      setInfo(queuedLabelText(j));   // PRN-ERP M14
-    } catch (e) { setGalat(apiErrorText(e, "Label belum bisa dikirim ke antrean printer.")); } finally { setSibuk(false); }
-  }
+  const [cetak, setCetak] = useState(false);   // G3-B — pilih printer tujuannya dulu
 
   async function turunNilai() {
     setGalat(""); setInfo("");
@@ -128,7 +123,7 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
           <div className="flex flex-wrap items-center gap-2" data-testid="bs-aksi">
             <span className="text-fs-12 text-kn-text-2" data-testid="bs-terpilih">{terpilih.length} dipilih</span>
             {bolehCetak && (
-              <button type="button" className="secondary-button btn-sm" disabled={sibuk} onClick={cetak} data-testid="bs-cetak">
+              <button type="button" className="secondary-button btn-sm" disabled={sibuk} onClick={() => { setGalat(""); setInfo(""); setCetak(true); }} data-testid="bs-cetak">
                 <Printer size={13} aria-hidden="true" /> Cetak label</button>)}
             {bolehSetuju && bernilai.length > 0 && (
               <button type="button" className="secondary-button btn-sm" disabled={sibuk} onClick={turunNilai} data-testid="bs-turun-nilai">
@@ -155,6 +150,8 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
               pageSizeOptions={[20, 50, 100]}
               exportConfig={{ columns: csvKolom, rows: paged.items, fetchAll: paged.fetchAll, filename: "barang-bs" }} />)} />
       )}
+      {cetak && <KirimLabelQrModal rolls={terpilih.map((r) => ({ id: r.id, warehouse_id: r.warehouse_id }))} source="stok_bs" onClose={() => setCetak(false)}
+        onSent={(j) => { setCetak(false); setInfo(queuedLabelText(j)); }} />}
     </section>
   );
 }

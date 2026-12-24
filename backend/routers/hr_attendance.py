@@ -367,13 +367,13 @@ async def attendance_recap(request: Request, entity_id: str = None, month: str =
 
 @router.get("/hr/attendance/me")
 async def my_attendance(request: Request) -> Dict[str, Any]:
-    """ESS — kehadiran hari ini + 14 rekaman terakhir milik user login."""
+    """ESS — kehadiran hari ini + 14 rekaman terakhir milik user login (cuti yang baru akan datang tidak ikut)."""
     emp = await _emp_for_user(request)
     today = att.wib_today()
     today_rec = safe_doc(await db.hr_attendance.find_one(
         {"employee_id": emp["id"], "date": today}, {"_id": 0}))
     recent = await db.hr_attendance.find(
-        {"employee_id": emp["id"]}, {"_id": 0}).sort("date", -1).to_list(14)
+        {"employee_id": emp["id"], "date": {"$lte": today}}, {"_id": 0}).sort("date", -1).to_list(14)
     shift = await att.resolve_shift(emp, emp.get("entity_id", ""))
     return {"employee": {"id": emp["id"], "name": emp.get("name", ""), "code": emp.get("code", "")},
             "today": today_rec, "recent": recent,

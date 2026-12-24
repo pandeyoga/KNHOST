@@ -9,6 +9,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import useIsMobile from "./useIsMobile";
 import { defaultViewForRole } from "../config/navigationConfig";
+import { layarHpUntuk } from "../features/mobile/layarHp";
 import { tabHp } from "../features/mobile/mobileTabs";
 import { daftarKembali, jumlahLangkah } from "../utils/riwayatKembali";
 
@@ -28,12 +29,17 @@ export default function useTampilanHp({ user, rolesVersion, activeView, activeNa
   const tabTerakhir = useRef("");
   const akar = user ? defaultViewForRole(user.role) : "";
   // Tab pertama yang berupa layar bersama (mis. Hari ini Keuangan) = halaman awal akun itu di HP.
-  const akarBersama = tabs[0]?.buka?.view === activeView;
+  const akarBersama = tabs[0]?.buka?.view === activeView && !layarHpUntuk(user, activeView, tabs[0].buka.tab);
   const tampilApp = hp && !bersama && (Boolean(tabApp) || !(LAYAR_BERSAMA.includes(activeView) || akarBersama));
 
   const keBersama = () => { setBersama(true); setTabApp(""); };
-  const bukaLayar = (navId, view, opts = {}) => { keBersama(); handleNavSelect(navId, view, opts.tab, opts); };
   const keApp = (tab) => { setBersama(false); setTabApp(tab || tabTerakhir.current || ""); handleNavSelect("home"); };
+  // Layar yang punya layar HP sendiri dibuka di aplikasi HP; `opts.lengkap` = sengaja meminta tampilan lengkapnya.
+  const bukaLayar = (navId, view, opts = {}) => {
+    const milikHp = opts.lengkap ? null : layarHpUntuk(user, view, opts.tab);
+    if (milikHp) { keApp(milikHp.id); return; }
+    keBersama(); handleNavSelect(navId, view, opts.tab, opts);
+  };
   const pilihTab = (t) => { if (t.buka) bukaLayar(t.buka.nav, t.buka.view, { tab: t.buka.tab }); else keApp(t.id); };
 
   // ─── Langkah mundur antar layar ───
@@ -50,7 +56,7 @@ export default function useTampilanHp({ user, rolesVersion, activeView, activeNa
       mundur.current = true;
       setTimeout(() => { mundur.current = false; }, 400);   // jaga-jaga bila tujuannya ternyata layar yang sama
       if (dari.app) keAppRef.current(dari.tab);
-      else { bukaRef.current(dari.navId, dari.view); }
+      else { bukaRef.current(dari.navId, dari.view, { lengkap: true }); }
     });
   }, [kunci]);   // eslint-disable-line react-hooks/exhaustive-deps
   const keAppRef = useRef(keApp); keAppRef.current = keApp;
@@ -61,11 +67,17 @@ export default function useTampilanHp({ user, rolesVersion, activeView, activeNa
   return {
     isMobile, hp, tampilApp, tabs, tabAktif: tabBersama?.id || "more",
     tabApp: tabApp || undefined,
-    catatTab: (id) => { tabTerakhir.current = id; if (lalu.current?.app) lalu.current.tab = id; },
+    // Tab yang sedang tampil dicatat juga di `tabApp`, supaya membuka tab yang dulu dipilih (mis. dari notifikasi) tetap berpindah.
+    catatTab: (id) => { tabTerakhir.current = id; if (lalu.current?.app) lalu.current.tab = id; setTabApp((t) => (t ? id : t)); },
     bukaLayar, keBersama, pilihTab,
     // Layar yang menjadi tab tidak punya panah kembali (bilah bawah pintunya); layar lain punya.
     kembali: hp && !tabBersama ? kembali : null,
-    bukaDariAlamat: (navId, view, tab, opts) => { if (hp && view && view !== akar && view !== "tanya-kn") keBersama(); handleNavSelect(navId, view, tab, opts); },
+    bukaDariAlamat: (navId, view, tab, opts) => {
+      const milikHp = hp ? layarHpUntuk(user, view, tab) : null;
+      if (milikHp && (view !== akar || tab)) { keApp(milikHp.id); return; }
+      if (hp && view && view !== akar && view !== "tanya-kn") keBersama();
+      handleNavSelect(navId, view, tab, opts);
+    },
     keDesktop: () => { localStorage.setItem("kn_force_desktop", "1"); setForceDesktop(true); },
     keHp: () => { localStorage.removeItem("kn_force_desktop"); setForceDesktop(false); setBersama(false); },
     terkunciDesktop: isMobile && forceDesktop,

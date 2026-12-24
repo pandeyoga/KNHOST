@@ -139,6 +139,8 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001
         import logging
         logging.getLogger("server").warning("[tracking] hydrate dilewati: %s", exc)
+    from services import tugas_otomatis as _oto
+    _oto.pasang()   # G8-B — tugas otomatis ikut seketika sesudah dokumen berubah
     # R6.5 — Scheduler alert/notifikasi (APScheduler, zona Asia/Jakarta).
     # Guard single-instance via lock+heartbeat; nonaktifkan dgn KN_DISABLE_SCHEDULER=1.
     try:
@@ -261,6 +263,8 @@ from routers import stock_figures as _stock_figures  # noqa: E402 — FIX-2 dua 
 app.include_router(_stock_figures.router)
 from routers import movement_report as _movement_report  # noqa: E402 — ADAPTASI P2 laporan mutasi & kartu stok
 app.include_router(_movement_report.router)
+from routers import hp_gudang as _hp_gudang  # noqa: E402 — G3-B kartu roll & jumlah pekerjaan HP gudang
+app.include_router(_hp_gudang.router)
 app.include_router(_so_override.router)
 app.include_router(_order_changes.router)
 from routers import gl_mappings as _gl_mappings  # noqa: E402 — GL-01 pemetaan akun terpusat
@@ -451,6 +455,8 @@ from routers import dasbor_penjualan as _dasbor_penjualan  # noqa: E402 — G5-A
 app.include_router(_dasbor_penjualan.router)
 from routers import todo as _todo  # noqa: E402 — G4-E (N5-1) Tugas Saya (manual & berulang)
 app.include_router(_todo.router)
+from routers import kerja as _kerja  # noqa: E402 — G8-B Kotak Kerja: obrolan, kanal tim, asisten
+app.include_router(_kerja.router)
 from routers import expense_vendors as _expense_vendors  # noqa: E402 — G4-C (VB-1) vendor non-produk + ubah jenis
 app.include_router(_expense_vendors.router)
 from routers import expense_bills as _expense_bills  # noqa: E402 — G4-C (VB-2) tagihan biaya tanpa PO

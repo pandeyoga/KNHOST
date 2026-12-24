@@ -298,6 +298,7 @@ test("sesudah posting: Cetak surat jalan + Label sisa perlu dicetak ulang; semua
     "/api/pdf/render/manual_issue/bkl1": () => ok(new Blob(["%PDF"], { type: "application/pdf" })),
     "/api/rfid/rolls/r1/print-history": () => ok(RIWAYAT("r1", true)),
     "/api/rfid/rolls/r3/print-history": () => ok(RIWAYAT("r3", true)),
+    "/api/rfid/printers/tujuan": () => ok({ printers: [{ id: "prn_1", nama: "Printer RFID", lokasi: "Gudang", status: "siap", status_label: "Siap" }] }),
   });
   const buka = jest.fn(() => ({}));
   const asliOpen = window.open;
@@ -341,7 +342,7 @@ test("sesudah posting: Cetak surat jalan + Label sisa perlu dicetak ulang; semua
     expect(mockPost).toHaveBeenCalledTimes(2);
     const [url1, body1] = mockPost.mock.calls[0];
     expect(url1).toBe("/api/rfid/rolls/r1/reprint-label");
-    expect(body1).toEqual({ reason_code: "qty_changed", note: "Sisa roll sesudah Barang Keluar Manual BKL-2612-0001" });
+    expect(body1).toEqual({ reason_code: "qty_changed", note: "Sisa roll sesudah Barang Keluar Manual BKL-2612-0001", printer_id: "prn_1" });
     expect(mockPost.mock.calls[1][0]).toBe("/api/rfid/rolls/r3/reprint-label");
     await act(async () => { tunda.r3(); });
     await flush();

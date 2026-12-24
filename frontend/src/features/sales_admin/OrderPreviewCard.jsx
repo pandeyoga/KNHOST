@@ -120,7 +120,7 @@ export default function OrderPreviewCard({ preview, testPrefix = "order-preview"
             </span>
             <span className="text-right text-fs-12 text-kn-text-2">—</span>
             <span className="text-right text-fs-12 text-kn-text-2">—</span>
-            <span className="text-right text-fs-12 font-medium text-kn-warning-text">backorder</span>
+            <span className="text-right text-fs-12 font-medium text-kn-warning-text">Pending</span>
           </div>
         ))}
       </div>

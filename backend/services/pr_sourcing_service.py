@@ -21,8 +21,9 @@ Invarian (verify_data_integrity L4-SRC): INV-SRC-01..05.
 """
 from __future__ import annotations
 
+import logging
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, parse_decimal,
                         rupiah, safe_doc, timeline_entry)
@@ -32,10 +33,14 @@ from services import contract_service as cs
 from services import supplier_item_service as sis
 from services import uom_rules_service as uomr
 from services.config_service import compute_order_pricing, evaluate_approval
+from services.special_order_status import angka
+
+logger = logging.getLogger(__name__)
 
 FULFILLMENT_MODES = ("purchase", "makloon")
 REALIZATION_STATUSES = ("open", "partially_realized", "realized")
 EPS = 0.001
+BEDA_MIN = 0.01   # selisih pembulatan konversi satuan, bukan perubahan jumlah
 
 
 class SourcingError(ValueError):
@@ -241,6 +246,26 @@ def _open_lines(pr: Dict[str, Any], mode: str, line_nos: Optional[List[int]] = N
             continue
         out.append(it)
     return out
+
+
+def _baris_terkunci(pr: Dict[str, Any], terkunci: Dict[str, Any], dipilih: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """G6-A — PR dibaca dan dihitung SEBELUM dikunci. Sesudah terkunci, sisa baris yang dipilih harus masih sama: status PR
+    saja tidak cukup, karena PR yang baru dibeli sebagian tetap "Disetujui". `pr` diganti isinya dengan yang terkunci supaya
+    perubahan orang lain pada baris lain tidak tertimpa. Mengembalikan baris yang sama dari dokumen yang terkunci."""
+    def ringkas(baris: Dict[str, Any]) -> tuple:
+        return (baris.get("product_id"), baris.get("fulfillment_mode"), round(float(baris.get("quantity") or 0), 3),
+                round(float(baris.get("realized_qty") or 0), 3))
+    ensure_line_shape(terkunci)
+    kini = {int(it.get("line_no") or 0): it for it in terkunci.get("items") or []}
+    baris = [kini.get(int(it.get("line_no") or 0)) for it in dipilih]
+    if any(b is None or ringkas(b) != ringkas(a) for a, b in zip(dipilih, baris)):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=409, detail={
+            "code": "STATE_CHANGED", "current_status": terkunci.get("status"),
+            "message": f"{pr.get('number') or 'Permintaan ini'} baru saja dibeli atau diubah orang lain. Muat ulang untuk melihat sisanya."})
+    pr.clear()
+    pr.update(terkunci)
+    return baris
 
 
 def _record(it: Dict[str, Any], *, kind: str, ref_id: str, ref_number: str,
@@ -467,7 +492,7 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     prs: List[Dict[str, Any]] = []
     lines_by_pr: Dict[str, List[Dict[str, Any]]] = {}
     for pid in seen_ids:
-        pr = await _load_pr(pid)
+        pr = await segarkan_realisasi(pid)   # G6-A — PO yang sudah berubah sejak dicatat dihitung menurut keadaannya kini
         # PR dari Pesanan Khusus yang lahir sebelum SKU R&D ada → baris diisi SKU hasil R&D (bukan "non-katalog").
         if await _odl.repair_pr_lines(pr):
             pr = await _load_pr(pid)
@@ -725,6 +750,7 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
                                     precondition={"status": p.get("status")}, actor=actor.get("name", ""),
                                     niat={"po_id": po["id"]})   # G7-T (KB-11)
             claimed.append((p["id"], (got.get(_saga.LOCK) or {}).get("token", "")))
+            lines_by_pr[p["id"]] = _baris_terkunci(p, got, lines_by_pr[p["id"]])
     except Exception:
         for cid, tok in claimed:   # P15.1 — gagal klaim satu PR → lepas semua yang sudah diklaim
             await _saga.release("purchase_requisitions", cid, tok)
@@ -833,49 +859,305 @@ def _void_po_realizations(pr: Dict[str, Any], ref_id: str, *, actor: str, reason
     return lines, round(qty, 3), number
 
 
+async def _ubah_terkunci(pr_id: str, ubah: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]], *,
+                         actor_name: str) -> Optional[Dict[str, Any]]:
+    """G6-A — ubah catatan realisasi satu PR di bawah kunci yang sama dengan pembuatan PO/order makloon, supaya keduanya
+    tidak saling menimpa. `ubah(pr)` mengembalikan isian tambahan untuk disimpan, atau None bila tidak ada yang berubah."""
+    from services import atomic_claim as _saga
+    pr = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor_name)
+    token = pr.pop(_saga.LOCK)["token"]
+    try:
+        ensure_line_shape(pr)
+        extra = ubah(pr)
+        if extra is None:
+            await _saga.release("purchase_requisitions", pr_id, token)
+            return None
+        if pr.get("status") == "converted" and compute_realization(pr)["realization_status"] != "realized":
+            extra["status"] = "approved"
+        return await _save_realization(pr, extra=extra)
+    except Exception:
+        await _saga.release("purchase_requisitions", pr_id, token)
+        raise
+
+
+async def _sesudah_berubah(pr: Dict[str, Any], po_id: str, catatan: str, actor_name: str) -> None:
+    from services import special_order_fulfillment as _ful
+    await _ful.samakan_dokumen_po(pr, po_id, jumlah_tercatat(pr, po_id), catatan, actor_name)
+
+
 async def release_po_realizations(po_id: str, *, actor_name: str = "Sistem", reason: str = "",
                                   event: str = "dibatalkan") -> List[Dict[str, Any]]:
     """PO batal/ditolak → baris PR yang direalisasikan ke PO itu kembali TERBUKA; PR `converted` kembali
     `approved` (bisa direalisasikan lagi) dengan catatan di riwayat. Idempoten (realisasi `voided` dilewati).
-    Juga menangani PR hasil award RFQ yang hanya menyimpan `po_id` tanpa catatan realisasi baris."""
-    out: List[Dict[str, Any]] = []
-    async for pr in db.purchase_requisitions.find(
-            {"$or": [{"items.realizations.ref_id": po_id}, {"po_id": po_id}]}, {"_id": 0}):
-        ensure_line_shape(pr)
-        lines, qty, number = _void_po_realizations(pr, po_id, actor=actor_name, reason=reason)
+    Juga menangani PR lama hasil award RFQ yang hanya menyimpan `po_id` tanpa catatan realisasi baris."""
+    def lepas(pr: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        lines, _qty, number = _void_po_realizations(pr, po_id, actor=actor_name, reason=reason)
         if not lines and pr.get("po_id") != po_id:
-            continue
+            return None
         number = number or pr.get("po_number") or "PO"
         pr.setdefault("timeline", []).append(timeline_entry(
             "po_released", f"{number} {event} — "
             + (f"{lines} baris kembali terbuka" if lines else "PR kembali bisa direalisasikan"),
             actor_name, reason or ""))
         extra: Dict[str, Any] = {}
-        if pr.get("status") == "converted" and compute_realization(pr)["realization_status"] != "realized":
-            extra["status"] = "approved"
         if pr.get("po_id") == po_id:
             alive = [r for it in pr["items"] for r in it.get("realizations") or []
                      if r.get("type") == "purchase_order" and not r.get("voided")]
             extra["po_id"] = alive[-1]["ref_id"] if alive else ""
             extra["po_number"] = alive[-1].get("ref_number", "") if alive else ""
-        out.append(await _save_realization(pr, extra=extra))
+        return extra
+    out: List[Dict[str, Any]] = []
+    for pr_id in await db.purchase_requisitions.distinct("id", {"$or": [{"items.realizations.ref_id": po_id}, {"po_id": po_id}]}):
+        pr = await _ubah_terkunci(pr_id, lepas, actor_name=actor_name)
+        if pr:
+            out.append(pr)
+            await _sesudah_berubah(pr, po_id, f"PO {event}", actor_name)
     return out
+
+
+# ─── G6-A: catatan realisasi = PO yang masih berlaku ─────────────────────────
+def jumlah_tercatat(pr: Dict[str, Any], ref_id: str) -> float:
+    """Jumlah baris PR ini yang tercatat dibeli/dikerjakan lewat satu PO atau order makloon."""
+    return round(sum(float(r.get("qty") or 0) for it in pr.get("items") or [] for r in it.get("realizations") or []
+                     if r.get("ref_id") == ref_id and not r.get("voided")), 3)
+
+
+def jumlah_berlaku(po: Dict[str, Any], it: Dict[str, Any]) -> float:
+    """Jumlah satu baris PO yang masih akan (atau sudah) menjadi barang, satuan baris PO: PO batal/ditolak 0, PO ditutup
+    kurang = yang sudah diterima, selain itu yang dipesan. Barang yang dikembalikan dengan potong tagihan tidak dihitung."""
+    if po.get("status") in PO_DEAD_STATUSES:
+        return 0.0
+    dasar = it.get("received_qty") if po.get("status") == "closed_short" else it.get("quantity")
+    return round(max(float(dasar or 0) - float(it.get("returned_qty") or 0), 0.0), 3)
+
+
+async def _berlaku_di_satuan(po: Dict[str, Any], baris: Dict[str, Any], prod: Dict[str, Any]) -> Optional[float]:
+    """Jumlah PO yang masih berlaku untuk barang baris PR ini, dalam satuan baris PR; None = satuannya tidak bisa disamakan
+    (dibiarkan seperti tercatat, tidak ditebak 1:1)."""
+    total = 0.0
+    for it in po.get("items") or []:
+        if it.get("product_id") != baris.get("product_id"):
+            continue
+        q, q_pr = jumlah_berlaku(po, it), float(baris.get("quantity") or 0)
+        if q and (it.get("unit") or "") != (baris.get("unit") or ""):
+            try:
+                dasar_pr = await uomr.jumlah_dasar(baris, prod)
+                q = await uomr.jumlah_dasar(it, prod, q) * q_pr / dasar_pr if dasar_pr else 0.0
+            except uomr.UomRuleError as exc:
+                logger.warning("[realisasi] satuan %s dan PR tidak bisa disamakan: %s", po.get("po_number"), exc)
+                return None
+        total += q
+    return round(total, 3)
+
+
+def _sumber_rfq(po: Dict[str, Any], pr: Dict[str, Any]) -> bool:
+    return bool(po.get("source_rfq_id")) and pr["id"] in (po.get("pr_id"), po.get("source_pr_id"))
+
+
+def _bagi(prs: List[Dict[str, Any]], po: Dict[str, Any], berlaku: Dict[tuple, Optional[float]], actor: str) -> Dict[str, List[str]]:
+    """Samakan catatan realisasi `prs` (urutan pelayanan) dengan jumlah PO yang masih berlaku. PO gabungan melayani PR pertama
+    dulu; satu catatan tidak pernah melebihi sisa barisnya. Kembalian: {pr_id: keterangan perubahan}."""
+    sisa: Dict[str, float] = {}
+    ubah: Dict[str, List[str]] = {}
+    for pr in prs:
+        # Baris jalur beli didahulukan: barang yang sama di jalur makloon tidak ikut menyerap PO hasil RFQ.
+        for it in sorted(pr.get("items") or [], key=lambda x: x.get("fulfillment_mode") == "makloon"):
+            pid, hidup = it.get("product_id"), berlaku.get((pr["id"], it.get("line_no")))
+            milik = [r for r in it.get("realizations") or [] if r.get("type") == "purchase_order" and r.get("ref_id") == po["id"]]
+            rekam = next((r for r in milik if not r.get("voided")), None)
+            if not pid or hidup is None or (rekam is None and (milik or not _sumber_rfq(po, pr))):
+                continue   # baris ini tidak dibeli lewat PO tersebut
+            tersedia = sisa.setdefault(pid, hidup)
+            buka = max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0), 0.0)
+            dulu = float((rekam or {}).get("qty") or 0)
+            kini = round(min(tersedia, buka + dulu), 3)
+            sisa[pid] = round(tersedia - kini, 3)
+            if abs(kini - dulu) <= BEDA_MIN:
+                continue
+            if rekam is None:   # PO hasil RFQ: satu-satunya PO yang lahir tanpa menulis catatan di sini
+                _record(it, kind="purchase_order", ref_id=po["id"], ref_number=po.get("po_number", ""), qty=kini, actor=actor)
+            else:
+                rekam.setdefault("qty_awal", dulu)
+                rekam.update({"qty": kini, "disamakan_at": now_iso(), "disamakan_oleh": actor})
+                it["realized_qty"] = round(max(float(it.get("realized_qty") or 0) + kini - dulu, 0.0), 3)
+            ubah.setdefault(pr["id"], []).append(
+                f"{it.get('sku') or it.get('product_name') or 'Barang'} {angka(kini)} {it.get('unit') or ''}".strip())
+    return ubah
+
+
+async def _samakan(po_id: str, actor: str, alasan: str) -> List[Dict[str, Any]]:
+    async def baca() -> tuple:
+        po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
+        if not po or po.get("status") in PO_DEAD_STATUSES:
+            return None, [], {}
+        urut = [x for x in [*(po.get("pr_ids") or []), po.get("pr_id"), po.get("source_pr_id")] if x]
+        prs = await db.purchase_requisitions.find({"$or": [{"items.realizations.ref_id": po_id}, {"id": {"$in": urut}}]},
+                                                  {"_id": 0}).to_list(100)
+        prs.sort(key=lambda p: urut.index(p["id"]) if p["id"] in urut else len(urut))
+        berlaku, barang = {}, {}
+        for pr in prs:
+            ensure_line_shape(pr)
+            for it in pr.get("items") or []:
+                pid = it.get("product_id")
+                if pid and pid not in barang:
+                    barang[pid] = await db.products.find_one({"id": pid}, {"_id": 0}) or {}
+                if pid:
+                    berlaku[(pr["id"], it.get("line_no"))] = await _berlaku_di_satuan(po, it, barang[pid])
+        return po, prs, berlaku
+    po, prs, berlaku = await baca()
+    if not po or not _bagi(prs, po, berlaku, actor):
+        return []
+    from services import atomic_claim as _saga
+    kunci: Dict[str, str] = {}
+    out: List[Dict[str, Any]] = []
+    try:
+        for pr_id in sorted(p["id"] for p in prs):
+            got = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor)
+            kunci[pr_id] = got[_saga.LOCK]["token"]
+        po, prs, berlaku = await baca()   # dibaca ulang sesudah terkunci: PO dan PR bisa sudah berubah lagi
+        ubah = _bagi(prs, po, berlaku, actor) if po else {}
+        for pr in prs:
+            if pr["id"] not in ubah or pr["id"] not in kunci:
+                continue
+            pr.setdefault("timeline", []).append(timeline_entry(
+                "po_disamakan", f"{po.get('po_number')} kini {', '.join(ubah[pr['id']])}", actor, alasan or ""))
+            extra = {"po_id": pr.get("po_id") or po["id"], "po_number": pr.get("po_number") or po.get("po_number", "")}
+            if pr.get("status") not in ("approved", "converted"):   # PR yang dibatalkan tidak dihidupkan lagi
+                extra["status"] = pr.get("status")
+            elif compute_realization(pr)["realization_status"] != "realized":
+                extra["status"] = "approved"
+            out.append(await _save_realization(pr, extra=extra))
+            kunci.pop(pr["id"])
+    finally:
+        for pr_id, token in kunci.items():
+            await _saga.release("purchase_requisitions", pr_id, token)
+    for pr in out:
+        await _sesudah_berubah(pr, po_id, f"{po.get('po_number')} kini {', '.join(ubah[pr['id']])}", actor)
+    return out
+
+
+async def samakan_realisasi_po(po_id: str, *, actor_name: str = "Sistem", alasan: str = "") -> List[Dict[str, Any]]:
+    """SATU pintu: sesudah jumlah satu PO berubah (diamandemen, ditutup kurang, potong tagihan), catatan realisasi PR-nya dan
+    catatan dokumen di pesanan khususnya mengikuti jumlah yang masih berlaku. Sisanya terbuka lagi: PR kembali Disetujui dan
+    bisa dibeli lewat halaman PR maupun tombol di pesanan. PO dinaikkan lagi ikut naik, tidak melebihi PR-nya. Idempoten.
+    Kegagalannya tidak membatalkan perubahan PO: `segarkan_realisasi` mengulang sebelum PR itu dibeli lagi."""
+    try:
+        return await _samakan(po_id, actor_name, alasan)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[realisasi] PR milik PO %s belum disamakan: %s", po_id, getattr(exc, "detail", None) or exc)
+        return []
+
+
+async def segarkan_realisasi(pr_id: str) -> Dict[str, Any]:
+    """Sebelum PR dibeli/dikerjakan lagi: samakan dulu dengan semua dokumen yang pernah lahir darinya, termasuk data lama (PO
+    dikurangi sebelum aturan ini, PO hasil RFQ tanpa catatan) dan penyamaan yang dulu gagal."""
+    pr = await _load_pr(pr_id)
+    def rujukan(kind: str) -> set:
+        return {r.get("ref_id") for it in pr["items"] for r in it.get("realizations") or []
+                if r.get("type") == kind and not r.get("voided")}
+    rfq = {"$or": [{"pr_id": pr_id}, {"source_pr_id": pr_id}], "source_rfq_id": {"$nin": ["", None]}}
+    po_ids = rujukan("purchase_order") | set(await db.purchase_orders.distinct("id", rfq))
+    mko_ids = rujukan("makloon_order")
+    for po in await db.purchase_orders.find({"id": {"$in": sorted(po_ids)}}, {"_id": 0, "id": 1, "status": 1}).to_list(200) if po_ids else []:
+        if po.get("status") in PO_DEAD_STATUSES:
+            await release_po_realizations(po["id"], event="sudah tidak berlaku")
+        else:
+            await samakan_realisasi_po(po["id"])
+    for mko_id in await db.makloon_orders.distinct("id", {"id": {"$in": sorted(mko_ids)}, "status": "cancelled"}) if mko_ids else []:
+        await release_mko_realizations(mko_id, reason="order makloon sudah batal")
+    return await _load_pr(pr_id)
+
+
+# ─── G6-A: PO hasil RFQ ─────────────────────────────────────────────────────
+async def sisa_beli(pr_id: str) -> List[tuple]:
+    """[(baris PR, sisa yang belum dibeli, rencana rollnya)] untuk baris jalur beli."""
+    out = []
+    for it in _open_lines(await segarkan_realisasi(pr_id), "purchase"):
+        q, penuh = round(float(it["quantity"]) - float(it.get("realized_qty") or 0), 3), float(it["quantity"])
+        rolls = it.get("qty_rolls")
+        out.append((it, q, rolls if rolls in (None, "") or q >= penuh - EPS else int(round(int(rolls) * q / penuh))))
+    return out
+
+
+def _baris_rfq(pr: Dict[str, Any], ln: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Baris PR yang ditenderkan satu baris RFQ; RFQ lama tidak menyimpan nomor barisnya → dicocokkan dari barangnya."""
+    sama = [it for it in pr.get("items") or [] if it.get("product_id") == ln.get("product_id")]
+    return [it for it in sama if ln.get("pr_line_no") and it.get("line_no") == ln["pr_line_no"]] or sama
+
+
+async def kunci_pr_rfq(rfq: Dict[str, Any], baris: List[Dict[str, Any]], actor: str) -> Optional[Dict[str, Any]]:
+    """Kunci PR asal RFQ sebelum PO-nya lahir dan pastikan yang dimenangkan belum dibeli lewat PO lain. Dulu PR hanya
+    ditandai "Jadi PO" tanpa jumlahnya, sehingga barang yang sama bisa dibeli dua kali. None = tidak ada PR yang dicatat."""
+    from fastapi import HTTPException
+    from services import atomic_claim as _saga
+    pr = await db.purchase_requisitions.find_one({"id": rfq.get("pr_id") or ""}, {"_id": 0, "id": 1, "status": 1})
+    if not pr or pr.get("status") not in ("approved", "converted"):
+        return None
+    pr = await _saga.claim("purchase_requisitions", pr["id"], "rfq_award", precondition={"status": pr["status"]}, actor=actor)
+    try:
+        ensure_line_shape(pr)
+        for ln in baris:
+            asal = _baris_rfq(pr, ln)
+            total = sum(float(it.get("quantity") or 0) for it in asal)
+            sisa = sum(max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0), 0.0) for it in asal)
+            if not asal or sisa + BEDA_MIN >= min(float(ln.get("quantity") or 0), total):
+                continue
+            nomor = ", ".join(dict.fromkeys(r.get("ref_number") or "" for it in asal for r in it.get("realizations") or []
+                                            if not r.get("voided") and float(r.get("qty") or 0) > 0))
+            raise HTTPException(status_code=409, detail=(
+                f"{ln.get('product_name') or ln.get('sku')} di {pr.get('number')} sudah dibeli lewat {nomor}, sisanya "
+                f"{angka(sisa)} dari {angka(total)} {asal[0].get('unit') or ''}. Batalkan RFQ ini, lalu buat RFQ baru dari "
+                "permintaannya bila sisanya masih perlu dibeli."))
+        return pr
+    except Exception:
+        await _saga.release("purchase_requisitions", pr["id"], pr[_saga.LOCK]["token"])
+        raise
+
+
+async def catat_po_rfq(pr: Optional[Dict[str, Any]], pos: List[Dict[str, Any]], actor: Dict[str, Any]) -> None:
+    """Catat PO hasil RFQ di PR-nya (sudah dikunci `kunci_pr_rfq`) dengan catatan yang sama seperti PO biasa, lalu di pesanan
+    khusus asalnya."""
+    if not pr or not pos:
+        return
+    nama = actor.get("name", "Admin")
+    for po in pos:
+        berlaku = {}
+        for it in pr["items"]:
+            prod = await db.products.find_one({"id": it.get("product_id") or ""}, {"_id": 0}) or {}
+            berlaku[(pr["id"], it.get("line_no"))] = await _berlaku_di_satuan(po, it, prod)
+        _bagi([pr], po, berlaku, nama)
+    pr.setdefault("timeline", []).append(timeline_entry(
+        "realized_po", f"Direalisasi ke {', '.join(p['po_number'] for p in pos)} lewat {pos[0].get('source_rfq_number') or 'RFQ'}", nama, ""))
+    hidup = {r["ref_id"] for it in pr["items"] for r in it.get("realizations") or []
+             if r.get("type") == "purchase_order" and not r.get("voided")}
+    lama = pr.get("po_id") if pr.get("po_id") in hidup else ""
+    baru = await _save_realization(pr, extra={
+        "po_id": lama or pos[0]["id"], "po_number": pr.get("po_number") if lama else pos[0]["po_number"], "converted_by": nama})
+    from services import special_order_fulfillment as _ful
+    for po in pos:
+        await _ful.catat_po_dari_pr(baru, po, actor)
 
 
 async def release_mko_realizations(mko_id: str, *, actor_name: str = "Sistem", reason: str = "") -> List[Dict[str, Any]]:
     """G1-H (X1-01) — order makloon batal → baris PR-nya terbuka lagi, sama seperti PO batal (G4-12). Dulu baris itu tetap
     "terealisasi penuh" menunjuk order yang sudah batal, jadi kebutuhannya tidak bisa direalisasikan ulang. Idempoten."""
-    out: List[Dict[str, Any]] = []
-    async for pr in db.purchase_requisitions.find({"items.realizations.ref_id": mko_id}, {"_id": 0}):
-        ensure_line_shape(pr)
+    def lepas(pr: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         lines, _qty, number = _void_po_realizations(pr, mko_id, actor=actor_name, reason=reason, kind="makloon_order")
         if not lines:
-            continue
+            return None
         pr.setdefault("timeline", []).append(timeline_entry(
             "makloon_released", f"{number or 'Order makloon'} dibatalkan — {lines} baris kembali terbuka",
             actor_name, reason or ""))
-        buka = pr.get("status") == "converted" and compute_realization(pr)["realization_status"] != "realized"
-        out.append(await _save_realization(pr, extra={"status": "approved"} if buka else None))
+        return {}
+    out: List[Dict[str, Any]] = []
+    for pr_id in await db.purchase_requisitions.distinct("id", {"items.realizations.ref_id": mko_id}):
+        try:
+            pr = await _ubah_terkunci(pr_id, lepas, actor_name=actor_name)
+        except Exception as exc:  # noqa: BLE001 — ordernya sudah batal; `segarkan_realisasi` mengulang pelepasannya
+            logger.warning("[realisasi] PR %s belum dilepas dari order makloon %s: %s", pr_id, mko_id, getattr(exc, "detail", None) or exc)
+            continue
+        if pr:
+            out.append(pr)
     return out
 
 
@@ -1085,7 +1367,7 @@ async def realize_to_makloon(pr_id: str, line_no: int, payload: Dict[str, Any],
     ditautkan ke pesanan itu, dari pintu mana pun realisasinya."""
     from services import atomic_claim as _saga
 
-    awal = await _load_pr(pr_id)
+    awal = await segarkan_realisasi(pr_id)
     _baris_makloon(awal, line_no)
     got = await _saga.claim("purchase_requisitions", pr_id, "pr_realize_to_makloon",
                             precondition={"status": awal["status"]}, actor=actor.get("name", ""),

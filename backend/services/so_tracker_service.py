@@ -3,16 +3,14 @@ tahap berikutnya dan SIAPA yang menindaklanjuti. `can_act` = peran meja ini pemi
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
+import doc_status_registry
 from db import db
 
 CLOSED = ["done", "cancelled", "rejected", "expired", "void"]
-STATUS_LABEL = {
-    "draft": "Draft", "pending": "Draft", "waiting_approval": "Menunggu persetujuan",
-    "approved": "Disetujui", "reserved": "Dicadangkan", "waiting_stock": "Menunggu stok",
-    "confirmed": "Dikonfirmasi", "partially_picked": "Sebagian diambil", "picked": "Sudah diambil",
-    "packing": "Dikemas", "packed": "Dikemas", "partially_shipped": "Sebagian dikirim",
-    "shipped": "Dikirim", "dispatched": "Dikirim",
-}
+#: G5-C — kata statusnya dari kamus status pesanan (dulu daftar sendiri: "Dicadangkan" di sini, "Dipesan" di layar lain).
+#: Empat kode terakhir hanya ada di pesanan lama.
+STATUS_LABEL = {**{kode: teks for kode, (teks, selesai) in doc_status_registry.JENIS["sales_order"]["status"].items() if not selesai},
+                "pending": "Draf", "packing": "Dikemas", "packed": "Dikemas", "dispatched": "Dikirim"}
 DESK_ROLES = {
     "sales_admin": {"sales_admin"}, "finance": {"finance"}, "md": {"md"},
     "warehouse_admin": {"warehouse_admin", "warehouse"}, "sample_admin": {"sample_admin"},

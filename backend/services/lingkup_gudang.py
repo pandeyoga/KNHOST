@@ -67,6 +67,8 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
     (r"/api/home/warehouse$", "papan tunggu gudang"),
     (r"/api/dashboard$", "data awal aplikasi: gudang, stok, pesanan yang barangnya ada di gudang"),
     (r"/api/desks/me$", "Meja Saya petugas gudang"),
+    (r"/api/kerja/(kotak$|obrolan/(?!kanal/)|pesan/|berkas/)", "Kotak Kerja dan obrolan tugas/dokumen (kanal tetap per PT)"),   # G8-B
+    (r"/api/todo/tasks/", "satu tugas; PT lain hanya tugas tim gudangnya (`todo_service.saring_pt`)"),
     (r"/api/location-scope$", "bilah lokasi"),
     (r"/api/rfid(/|$)", "tag, printer, gerbang"),
     (r"/api/handheld(/|$)", "alat pindai gudang"),
@@ -89,6 +91,7 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
 #: Pintu yang hanya terbuka untuk MEMBACA satu dokumen yang barangnya ada di gudang (dokumennya tetap diperiksa kaitan
 #: gudangnya, nominalnya disamarkan). Mengubahnya tetap memakai aturan PT biasa.
 PINTU_BACA: Tuple[Tuple[str, str], ...] = (
+    (r"/api/todo/tasks$", "daftar tugas"),   # G8-B — membuat tugas tetap atas nama PT penugasannya
     # Hanya jenis cetak pekerjaan gudang; jenis lain (kontrabon, faktur, nota antar-PT, …) ikut aturan PT dokumennya.
     (r"/api/pdf/render/(transfer|cycle_count|picking_list|delivery_note|shipment|manual_issue|delivery_manifest|put_away|"
      r"po_receipt|goods_receipt|inspection_spk|makloon_sj|makloon_spk|purchase_return|sales_return)/", "cetak dokumen gudang"),
@@ -191,7 +194,7 @@ async def pt_pembaca(ctx: Any, *dokumen: Tuple[str, Optional[Dict[str, Any]]]) -
 # ─── Kabar (lonceng, dorongan HP, layar yang menyegarkan diri) ───────────────────────────────────────────────────────
 #: Layar tujuan kabar yang isinya pekerjaan gudang: petugas gudang menerimanya untuk PT mana pun, sepanjang gudangnya.
 LAYAR_KABAR = ("operations", "outbound", "inspections", "cs-rfid-gate", "logistics", "goods-receipts", "returns",
-               "purchase-returns", "stock-opname", "transfers")
+               "purchase-returns", "stock-opname", "transfers", "my-desk")
 
 
 async def semua_pt(user: Optional[Dict[str, Any]]) -> List[str]:

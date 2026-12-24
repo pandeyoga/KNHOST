@@ -19,6 +19,14 @@ export function pisahWarna(teks) {
   return /\d/.test(t) && PANTONE_RE.test(t) ? { name: "", pantone_code: t.toUpperCase() } : { name: t, pantone_code: "" };
 }
 
+/** Kode Pantone yang akhirannya belum ditulis → akhiran yang mungkin (kain: TCX; kertas: TPG/TPX; nilon: TN; tinta: C/U). */
+export function akhiranPantone(r) {
+  const t = r?.color_id ? "" : (r?.teks || "").trim();
+  if (!t || KODE.test(t)) return null;
+  if (/(^|\s)\d{2}-\d{4}$/.test(t)) return ["TCX", "TPG", "TPX", "TN"];
+  return /^(pantone\s+)?\d{3,5}$/i.test(t) ? ["C", "U"] : null;
+}
+
 /** Baris yang terisi → `color_targets` untuk server. */
 export const susunWarna = (rows) => (rows || []).filter((r) => r.color_id || r.teks?.trim() || r.hex)
   .map((r) => (r.color_id ? { color_id: r.color_id } : { ...pisahWarna(r.teks), hex: r.hex || "" }));
@@ -34,8 +42,9 @@ export default function WarnaDiminta({ value: rows, onChange, satu = false, test
       {rows.map((r, i) => {
         const id = i ? `${testId}-${i + 1}` : testId;
         const isi = Boolean(r.color_id || r.teks || r.hex);
+        const akhiran = akhiranPantone(r);
         return (
-          <div key={r.k || i} className="flex items-center gap-2">
+          <div key={r.k || i} className="flex flex-wrap items-center gap-2">
             <label className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-kn-field-border max-sm:h-11 max-sm:w-11" title="Pilih warna">
               {r.hex ? <TitikWarna hex={r.hex} nama={r.teks} ukuran={24} /> : <Pipette size={16} className="text-kn-text-2" aria-hidden="true" />}
               {!r.color_id && (
@@ -54,6 +63,12 @@ export default function WarnaDiminta({ value: rows, onChange, satu = false, test
             {isi && (
               <IconButton icon={X} label={`Hapus warna ${i + 1}`} testId={`${id}-hapus`}
                 onClick={() => onChange(rows.length > 1 ? rows.filter((_, j) => j !== i) : [warnaKosong()])} />
+            )}
+            {akhiran && (
+              <span className="flex w-full flex-wrap items-center gap-1.5 text-fs-12 text-kn-text-2" data-testid={`${id}-akhiran`}>
+                Akhiran kode Pantone:
+                {akhiran.map((a) => <Button key={a} kecil testId={`${id}-akhiran-${a}`} onClick={() => ubah(i, { teks: `${r.teks.trim()} ${a}` })}>{a}</Button>)}
+              </span>
             )}
           </div>
         );

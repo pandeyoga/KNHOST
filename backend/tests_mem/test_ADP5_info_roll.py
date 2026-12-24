@@ -292,7 +292,7 @@ async def test_status_label_dokumen(db):
             assert d["status_label"] and d["status_label"] != d["status"], d
     assert _docs(info, "print_job")["PJ-ADP5-L"]["status_label"] == "Tercetak"
     assert {d["status_label"] for d in info["documents"] if d["type"] == "child_roll"} == {"Dipesan"}
-    assert _docs(info, "so")["SO-ADP5-L"]["status_label"] == "Dikonfirmasi"   # reservasi panjang (length_reservations)
+    assert _docs(info, "so")["SO-ADP5-L"]["status_label"] == "Terkonfirmasi"   # kata dari kamus status (G5-C); reservasi panjang (length_reservations)
 
 
 async def test_petunjuk_pt_lain_tidak_bocor(db):
