@@ -131,6 +131,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("created_at", A)],
         [("sales_id", A), ("created_at", A)],
         [("created_by", A), ("created_at", A)],
+        [("sales_team.sales_id", A)],   # G8-B — "pesanan saya" (pembuat / sales / anggota tim): ketiganya berindeks, tidak memindai semua
         [("items.product_id", A)],
         [("updated_at", A)],
     ],
