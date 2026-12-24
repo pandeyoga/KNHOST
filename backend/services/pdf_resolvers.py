@@ -1920,7 +1920,8 @@ async def resolve_inspection_spk(doc, db):
 
 # ── Nota Kredit / Nota Debit Penjualan (G3-D) — dari credit_notes ───────────────────────────────────────────────────
 _SUMBER_NOTA = {"sales_return": "Retur penjualan", "sales_return_roll": "Retur penjualan (per roll)",
-                "amendment": "Amandemen pesanan", "od_item_cancel": "Batal item pesanan khusus"}
+                "amendment": "Amandemen pesanan", "od_item_cancel": "Batal item pesanan khusus",
+                "perubahan_pesanan": "Permintaan perubahan pesanan"}
 
 
 async def resolve_credit_note(doc, db):

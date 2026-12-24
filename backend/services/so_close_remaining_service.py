@@ -141,7 +141,7 @@ async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[st
             out.append(PESAN_FAKTUR.format(nomor=f.get("number") or "-"))
             break
     nota = await db.credit_notes.find_one(
-        {"order_id": oid, "status": {"$ne": "void"},
+        {"order_id": oid, "status": {"$ne": "void"}, "source": {"$ne": "perubahan_pesanan"},   # G6-B — dokumen selisih saja
          "$or": [{"source": "amendment"}, {"amendment_id": {"$nin": [None, ""]}}]}, {"_id": 0, "number": 1})
     if nota:
         out.append(PESAN_NOTA.format(nomor=nota.get("number") or "-"))

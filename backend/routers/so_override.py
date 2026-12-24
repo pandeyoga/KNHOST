@@ -1,14 +1,17 @@
-"""2026-10 — Router OVERRIDE SO (izin `order.override`; harga/diskon → `order.approve_price_edit`)."""
+"""2026-10 — pintu LAMA ubah pesanan (izin `order.override`). G6-B: layarnya sudah satu pintu "Permintaan perubahan"
+(`routers/order_changes.py`); rute ini tetap untuk pemakai lama dan meneruskan ke layanan yang sama, jadi perubahan yang
+mengubah nilai juga menunggu persetujuan di sini."""
 from typing import Any, Dict
 
 from fastapi import APIRouter, HTTPException, Request
 
 from db import db
 from core_utils import safe_doc, strip_cost_fields
-from dependencies import audit, has_permission, require_permission
+from dependencies import has_permission, require_permission
 from entity_scope import assert_entity_access, entity_ctx
+from routers.order_changes import catat, jalankan
 from schemas import SoOverrideIn
-from services import amendment_service as amd_svc
+from services import permintaan_perubahan_service as pps
 from services import payment_code_service as _pcs
 from services import so_override_service as svc
 from services.customer_identity import alamat_aktif
@@ -45,20 +48,18 @@ async def override_context(order_id: str, request: Request) -> Dict[str, Any]:
 @router.post("/sales-orders/{order_id}/override")
 async def override_order(order_id: str, payload: SoOverrideIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "order", "override")
-    await _order(order_id, request)
+    order = await _order(order_id, request)
+    if len(payload.note.strip()) < 5:
+        raise HTTPException(status_code=400, detail="Catatan wajib diisi (min. 5 huruf) sebagai jejak perubahan.")
     try:
-        # PK-38 (FX-16, K-14) — melonggarkan termin = izin setara pengecualian kirim-sebelum-bayar.
-        res = await svc.apply(order_id, payload.model_dump(), actor,
-                              can_loosen_term=await has_permission(actor, "order", "release_unpaid"))
-    except (svc.OverrideError, amd_svc.AmendmentError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    loosened = next((c for c in res["changes"] if c.get("field") == "payment_term_code" and c.get("loosened")), None)
-    if loosened:
-        await audit(actor.get("name", ""), "so_term_loosened", "sales_order", order_id,
-                    {"from": loosened.get("from"), "to": loosened.get("to"),
-                     "amendment": (res.get("amendment") or {}).get("number")}, reason=payload.note)
-    await audit(actor.get("name", ""), "so_override", "sales_order", order_id,
-                {"changes": res["changes"], "price_amendment": (res["price_amendment"] or {}).get("number")},
-                reason=payload.note)
-    res["order"] = strip_cost_fields(res["order"], actor.get("role"))
-    return res
+        amd = await jalankan(pps.ajukan, order, payload.model_dump(), actor)
+    except HTTPException as exc:   # layar lama membaca `detail` sebagai kalimat
+        if isinstance(exc.detail, dict):
+            raise HTTPException(status_code=400, detail=exc.detail.get("message", "")) from exc
+        raise
+    await catat(actor, order, amd)
+    amd = await pps.untuk_layar(amd, actor)
+    menunggu = amd if amd["status"] == "pending_approval" else None
+    baru = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
+    return {"order": strip_cost_fields(baru, actor.get("role")), "amendment": amd, "changes": amd["changes"],
+            "price_amendment": menunggu if amd.get("approval_permission") else None}

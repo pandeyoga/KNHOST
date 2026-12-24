@@ -34,6 +34,17 @@ E("amendment.approval_threshold_pct", group="retur-koreksi", section="koreksi", 
   consumers=("services/amendment_service.py:policy_snapshot",), risk="high",
   related=("amendment.approval_threshold_amount",))
 
+E("amendment.perubahan_nilai_wajib_setuju", group="retur-koreksi", section="koreksi", type="bool", default=True, scopes=G,
+  bertanggal=False, permission=("settings", "manage"),
+  label="Perubahan nilai pesanan wajib disetujui",
+  help="Barang, warna, jumlah, harga, atau diskon pesanan yang diubah sebelum barangnya disiapkan selalu menunggu "
+       "persetujuan. Alamat, tanggal, dan cara kirim tetap langsung berlaku.",
+  impact="Bila dimatikan, perubahan kecil langsung berlaku dan hanya yang mencapai batas rupiah atau persen di atas yang "
+         "menunggu persetujuan.",
+  example="Menyala: toko menambah 1 meter, permintaannya tetap menunggu Manajer",
+  consumers=("services/amendment_service.py:policy_snapshot",), risk="high",
+  related=("amendment.approval_threshold_amount", "amendment.approval_threshold_pct"))
+
 E("amendment.approver_role", group="retur-koreksi", section="koreksi", type="enum", default="manager",
   options=({"value": "manager", "label": "Manajer"},
            {"value": "admin", "label": "Admin / Direksi"}),

@@ -17,6 +17,7 @@ sampai toko menyetujui (`sales_orders.lot_approvals`: siapa di toko, siapa yang 
   baris_kekurangan, tahanan_lot, penanda_lama, penanda_segar   baris kekurangan pesanan + `lot_hold`/`lot_wait`.
   simpan_pesanan               SATU pintu tulis `sales_orders.backorders`: roll yang ditahan menunggu persetujuan toko
                                dilepas begitu kekurangannya hilang atau mengecil (dijaga penjaga yang sama).
+  roll_kota_lain / lepas_kota_lain   roll di luar kota pesanan sesudah alamat atau cara ambilnya berubah (G6-B).
 Pilihan saat checkout ada di `services/lot_checkout.py`; pencatatan persetujuan toko di `backorder_service.setujui_lot`.
 """
 from __future__ import annotations
@@ -349,6 +350,34 @@ async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Option
     if order and ("backorders" in isi or isi.get("status") in DEAD_TRANSITIONS):
         await rapikan_tahanan(order)
     return order
+
+
+async def roll_kota_lain(order_id: str, kota: str) -> List[Dict[str, Any]]:
+    """G6-B — roll yang dipegang pesanan di luar `kota` → [{product_id, warehouse_id, kota, qty}] (termasuk potongan yang
+    belum dipotong). Dipakai saat alamat atau cara ambil pesanan berubah."""
+    whs = await roll_service._gudang_alokasi()
+    per: Dict[Tuple[str, str], float] = {}
+    async for r in db.inventory_rolls.find(
+            {"reserved_ref.id": order_id, "status": {"$in": roll_service.RELEASABLE_HELD_STATUSES}},
+            {"_id": 0, "product_id": 1, "warehouse_id": 1, "length_remaining": 1}):
+        k = (r["product_id"], r["warehouse_id"])
+        per[k] = per.get(k, 0.0) + float(r.get("length_remaining") or 0)
+    for p in await roll_service.pending_cuts(order_id):
+        k = (p["product_id"], p["warehouse_id"])
+        per[k] = per.get(k, 0.0) + float(p.get("qty") or 0)
+    return [{"product_id": pid, "warehouse_id": wid, "kota": (whs.get(wid) or {}).get("_kota") or "", "qty": round(n, 2)}
+            for (pid, wid), n in sorted(per.items())
+            if n > EPS and not sama_kota((whs.get(wid) or {}).get("_kota"), kota)]
+
+
+async def lepas_kota_lain(order_id: str, kota: str, barang: Iterable[str]) -> List[str]:
+    """Lepas roll `barang` yang dipegang pesanan di luar `kota` → barang yang berkurang (pemanggil mencadangkan lagi)."""
+    barang, out = set(barang), []
+    for b in await roll_kota_lain(order_id, kota):
+        if b["product_id"] in barang and await roll_service.release_order_rolls_partial(
+                order_id, b["product_id"], b["warehouse_id"], b["qty"]) > EPS:
+            out.append(b["product_id"])
+    return list(dict.fromkeys(out))
 
 
 async def rapikan_tahanan(order: Dict[str, Any]) -> int:
