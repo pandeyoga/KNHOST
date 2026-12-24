@@ -6,6 +6,7 @@ import useReceivingMode from "../../hooks/useReceivingMode";
 import useReceivingUom from "../../hooks/useReceivingUom";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import { offlinePost } from "../../utils/offlineQueue";
+import { belumPasti } from "../../utils/intentKeys";
 import { parseDecimal } from "../../utils/decimalInput";
 import KNSelect from "../../components/KNSelect";
 import BinSelect from "../../components/BinSelect";
@@ -62,7 +63,9 @@ export function InboundActions({ task, onDone, onCompleted }) {
     return run(async () => {
       const body = { product_id: task.product_id, doc_uom: f.doc_uom || uom.options?.task_uom || "", doc_qty: f.doc_qty,
         batch: f.batch, lot: f.lot, dye_lot: f.dye_lot, grade: f.grade, roll_id: f.roll_id, bin_id: f.bin_id };
-      const r = await offlinePost(`${API}/inbound/tasks/${task.id}/scan-receive`, body, { label: `Terima ${task.product_name || task.sku || "tugas"} ${f.doc_qty} ${body.doc_uom}`, idempotencyKey: intent.current });
+      const r = await offlinePost(`${API}/inbound/tasks/${task.id}/scan-receive`, body, { label: `Terima ${task.product_name || task.sku || "tugas"} ${f.doc_qty} ${body.doc_uom}`, idempotencyKey: intent.current })
+        // ditolak pasti → percobaan berikutnya niat baru (kunci lama hanya memutar ulang penolakannya)
+        .catch((e) => { if (!belumPasti(e)) intent.current = null; throw e; });
       setF((p) => ({ ...EMPTY_RECEIVE, doc_uom: p.doc_uom })); intent.current = null;
       uom.reload?.();
       return r;
@@ -169,7 +172,7 @@ export function OutboundActions({ task, onDone, currentUser }) {
   const [qty, setQty] = useState("");   // KN-E51 — jalur darurat: jumlah wajib dihitung, tidak terisi otomatis
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
-  const run = async (fn, ok) => { setBusy(true); setMsg(null); try { const r = await fn(); setMsg(r?.queued ? { ok: true, text: "Offline — tersimpan di HP, akan dikirim saat sinyal kembali (tanpa dobel)." } : { ok: true, text: ok }); if (!r?.queued) { setCode(""); setQty(""); setReason(""); onDone?.(); } } catch (e) { setMsg({ ok: false, text: errText(e, "Gagal.") }); } finally { setBusy(false); } };
+  const run = async (fn, ok) => { setBusy(true); setMsg(null); try { const r = await fn(); setMsg(r?.queued ? { ok: true, text: "Offline — tersimpan di HP, akan dikirim saat sinyal kembali (tanpa dobel)." } : { ok: true, text: ok }); setCode(""); setQty(""); setReason(""); if (!r?.queued) onDone?.(); } catch (e) { setMsg({ ok: false, text: errText(e, "Gagal.") }); } finally { setBusy(false); } };
   const pick = () => run(() => offlinePost(`${API}/outbound/tasks/${task.id}/scan-pick`, null, {
     params: emergency ? { actual_qty: parseDecimal(qty) || 0, reason } : { roll_id: code.trim() },
     label: emergency ? `Ambil darurat ${task.product_name || task.sku || "tugas"} ${qty}` : `Ambil roll ${code.trim()}` }),
@@ -221,6 +224,7 @@ export function OutboundActions({ task, onDone, currentUser }) {
 export function SampleCutActions({ task, onCut, onDone }) {
   const [epc, setEpc] = useState(""); const [reason, setReason] = useState(""); const [length, setLength] = useState(String(task.quantity ?? ""));
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
+  const [antre, setAntre] = useState(false);   // G1-F — potongan sudah tersimpan di antrean HP: jangan sampai antre dua kali
   // Sudah dipotong (picked_qty > 0) → sisa langkahnya identik barang keluar (berangkatkan).
   if (Number(task.picked_qty || 0) > 0 || !["pending", "created", "picking"].includes(task.status)) {
     return (
@@ -235,7 +239,7 @@ export function SampleCutActions({ task, onCut, onDone }) {
     try {
       const body = useSuggested ? { roll_id: task.suggested_roll_id, actual_length: parseFloat(length) || undefined } : { epc, actual_length: parseFloat(length) || undefined, reason };
       const r = await offlinePost(`${API}/outbound/tasks/${task.id}/cut-sample`, body, { label: `Potong sample ${task.order_number || "tugas"}` });
-      if (r.queued) { setMsg({ ok: true, text: "Offline — potongan tersimpan di HP; label bisa dicetak setelah sinkron." }); return; }
+      if (r.queued) { setAntre(true); setMsg({ ok: true, text: "Offline — potongan tersimpan di HP; label bisa dicetak setelah sinkron." }); return; }
       // Hasil + tombol cetak diangkat ke induk (TaskList) supaya tetap tampil setelah kartu tugas hilang dari daftar.
       onCut?.(r.data.cut);
     } catch (e) { setMsg({ ok: false, text: errText(e, "Potong gagal.") }); } finally { setBusy(false); }
@@ -245,12 +249,12 @@ export function SampleCutActions({ task, onCut, onDone }) {
       <div className="kn-hp-info">Untuk {task.customer_name} · diminta {task.quantity} {task.unit} · saran FIFO: <b>{task.suggested_roll_no || "tidak ada"}</b></div>
       <label className="block kn-hp-support">Panjang aktual dipotong ({task.unit})
         <input type="number" step="0.1" className="kn-input-touch" value={length} onChange={(e) => setLength(e.target.value)} data-testid={`mw-sample-length-${task.id}`} /></label>
-      {task.suggested_roll_id && <button className="primary-button btn-touch btn-primary-cta w-full" disabled={busy} onClick={() => cut(true)} data-testid={`mw-sample-cut-suggested-${task.id}`}>Potong roll saran ({task.suggested_roll_no})</button>}
+      {task.suggested_roll_id && <button className="primary-button btn-touch btn-primary-cta w-full" disabled={busy || antre} onClick={() => cut(true)} data-testid={`mw-sample-cut-suggested-${task.id}`}>Potong roll saran ({task.suggested_roll_no})</button>}
       <div className="rounded-lg border p-2 space-y-2">
         <div className="kn-hp-support">Roll lain (pindai EPC / QR atau ketik nomor roll) — wajib alasan bila bukan saran:</div>
         <input className="kn-input-touch" placeholder="EPC tag / nomor roll" value={epc} onChange={(e) => setEpc(e.target.value)} data-testid={`mw-sample-epc-${task.id}`} />
         <input className="kn-input-touch" placeholder="Alasan (mis. roll saran tidak ditemukan)" value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`mw-sample-reason-${task.id}`} />
-        <button className="secondary-button btn-touch w-full" disabled={busy || !epc} onClick={() => cut(false)} data-testid={`mw-sample-cut-other-${task.id}`}>Potong roll ini</button>
+        <button className="secondary-button btn-touch w-full" disabled={busy || antre || !epc} onClick={() => cut(false)} data-testid={`mw-sample-cut-other-${task.id}`}>Potong roll ini</button>
       </div>
       {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"}`} data-testid={`mw-action-msg-${task.id}`}>{msg.text}</div>}
     </div>

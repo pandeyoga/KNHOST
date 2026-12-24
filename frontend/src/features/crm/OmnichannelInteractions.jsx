@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Plus, RefreshCw, X, Phone, Mail, MessageSquare, Users, MessageCircle,
+  MapPin, Plus, RefreshCw, X, Phone, Mail, MessageSquare, Users, MessageCircle,
   Smartphone, CircleDot, ArrowDownLeft, ArrowUpRight, CalendarClock, Trash2,
 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
@@ -14,12 +14,14 @@ import KNSelect from "../../components/KNSelect";
 import KNDateTimePicker from "@/components/KNDateTimePicker";
 import { askConfirm } from "@/services/confirmService";
 
+const BIRU = "#0058CC";
 const CHANNELS = [
-  { value: "phone", label: "Telepon", icon: Phone, color: "#0058CC" },
+  { value: "phone", label: "Telepon", icon: Phone, color: BIRU },
   { value: "email", label: "Email", icon: Mail, color: "#8A5A00" },
   { value: "whatsapp", label: "WhatsApp", icon: MessageSquare, color: "#1B7F4B" },
   { value: "meeting", label: "Meeting", icon: Users, color: "#6B219A" },
-  { value: "chat", label: "Chat", icon: MessageCircle, color: "#0058CC" },
+  { value: "visit", label: "Kunjungan", icon: MapPin, color: BIRU },
+  { value: "chat", label: "Chat", icon: MessageCircle, color: BIRU },
   { value: "sms", label: "SMS", icon: Smartphone, color: "#8A5A00" },
   { value: "other", label: "Lainnya", icon: CircleDot, color: "#6B6B73" },
 ];

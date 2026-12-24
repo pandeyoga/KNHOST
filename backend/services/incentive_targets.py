@@ -74,6 +74,7 @@ async def sales_roster(entity_id: str, period_type: str = "", period: str = "") 
     """Daftar sales PT untuk periode itu: punya fakta/target pada periode ∪ akun aktif penerima komisi (G2-B — izin
     `commission_earner.receive`, matriks dimuat sekali) yang ditugaskan di PT itu."""
     from dependencies import permission_matrix
+    from services.incentive_facts import BACA_INSENTIF
     from services.komisi_kb0 import penerima_dari_matriks
     matrix = await permission_matrix()
     ids: set = set()
@@ -81,7 +82,8 @@ async def sales_roster(entity_id: str, period_type: str = "", period: str = "") 
         pt, p = ip.normalize(period_type, period)
         months = await ip.months_of(pt, p, entity_id)
         for coll in ("fact_shipment_sales", "fact_collections"):
-            ids |= set(await db[coll].distinct("sales_id", {"entity_id": entity_id, "period": {"$in": months}}))
+            ids |= set(await db[coll].distinct("sales_id", {"entity_id": entity_id, "period": {"$in": months},
+                                                            **BACA_INSENTIF}))   # G5-A — bukan baris khusus dasbor
         ids |= set(await db[TARGETS].distinct("sales_id", {"entity_id": entity_id, "period_type": pt, "period": p}))
     ids.discard("")
     out: Dict[str, Dict[str, Any]] = {}

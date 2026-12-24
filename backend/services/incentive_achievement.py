@@ -290,11 +290,16 @@ async def _owner_map(customer_ids: Set[str]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+#: G5-A — pesanan tanpa rincian barang kini punya satu baris di tabel fakta (angka Pesanan); capaian insentif tetap tidak
+#: menghitungnya, sama seperti sebelumnya (nilai insentif tidak diubah).
+TANPA_BARIS_KOSONG = {"tanpa_rincian": {"$ne": True}}
+
+
 async def _baris_pesanan(entity_id: str, a: str, z: str, dasar: str) -> List[Dict[str, Any]]:
     """Baris `fact_sales_lines` untuk dasar omzet `pesanan` (tanggal pesanan) atau `lunas` (tanggal lunas terakhir)."""
     if dasar == "pesanan":
         return [r async for r in db.fact_sales_lines.find(
-            {"entity_id": entity_id, "is_live": True, "date_wib": {"$gte": a, "$lte": z}}, _PROJ_LINE)]
+            {"entity_id": entity_id, "is_live": True, "date_wib": {"$gte": a, "$lte": z}, **TANPA_BARIS_KOSONG}, _PROJ_LINE)]
     last: Dict[str, str] = {}
     async for r in db.fact_collections.find({"entity_id": entity_id, "settles_order": True},
                                             {"_id": 0, "so_id": 1, "date_wib": 1}):
@@ -304,7 +309,7 @@ async def _baris_pesanan(entity_id: str, a: str, z: str, dasar: str) -> List[Dic
     ids = sorted(so for so, d in last.items() if a <= d <= z)
     out: List[Dict[str, Any]] = []
     for i in range(0, len(ids), KELOMPOK):
-        async for r in db.fact_sales_lines.find({"so_id": {"$in": ids[i:i + KELOMPOK]}, "is_live": True}, _PROJ_LINE):
+        async for r in db.fact_sales_lines.find({"so_id": {"$in": ids[i:i + KELOMPOK]}, "is_live": True, **TANPA_BARIS_KOSONG}, _PROJ_LINE):
             r["date_wib"] = last[r["so_id"]]
             out.append(r)
     return out
@@ -318,8 +323,9 @@ async def _kumpulkan(entity_id: str, per: Periode, defn: Dict[str, Any], flt: Sa
     acuan_f = ACUAN_FIELD.get(defn.get("harga_acuan") or "daftar_pt", "list_value")
     semua_baris = (defn.get("isi_pencairan") or "uang_masuk") == "semua_baris"
     pemilik_pelanggan = (defn.get("pemilik_angka") or "sales_pesanan") == "pemilik_pelanggan"
+    from services.incentive_facts import BACA_INSENTIF   # G5-A — koreksi naik & pecahan nota milik dasbor tidak ikut
     rng = {"entity_id": entity_id, "date_wib": {"$gte": a, "$lte": z}}
-    ship = [r async for r in db.fact_shipment_sales.find(rng, _PROJ_SHIP)]
+    ship = [r async for r in db.fact_shipment_sales.find({**rng, **BACA_INSENTIF}, _PROJ_SHIP)]
     coll = [r async for r in db.fact_collections.find(rng, _PROJ_COLL)]
     lines = await _baris_pesanan(entity_id, a, z, dasar) if dasar in ("pesanan", "lunas") else []
     from services import bs_penjualan as _bs   # BSK-T8 — Pesanan BS keluar dari omzet/uang masuk bila pengaturan mati

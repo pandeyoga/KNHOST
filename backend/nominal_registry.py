@@ -301,6 +301,9 @@ KUNCI_PENJUALAN = frozenset({
     # Putaran susulan (M36 d) — piutang buku besar PER PESANAN di alur pesanan (`/sales-orders/{id}/journey`).
     "ar_ledger",
 })
+#: G5-A — kartu angka beranda & laporan: penjualan hari ini/bulan ini dan uang masuk bulan ini (nama kuncinya tidak memuat
+#: kata uang, jadi tidak tertangkap `POLA_UANG`).
+KUNCI_KPI_PENJUALAN = KUNCI_PENJUALAN | frozenset({"today", "mtd", "collected_mtd"})
 #: Putaran susulan (M36 d, keputusan pemilik) — sisa tagihan & nominal kwitansi PER PESANAN ikut tersamar bila harga jual
 #: tersamar ("angka dalam satu rantai disamarkan bersama"): rekening koran, naskah pengingat, jadwal tagihan, daftar &
 #: pengingat tagih, nota kredit, baris per pesanan Meja Kredit. Angka per PELANGGAN (`credit.*`, eksposur, saldo, total
@@ -336,6 +339,9 @@ MEJA_KREDIT_BARIS_PELANGGAN = frozenset({"ubah_profil"})
 #: Penjualan Saya (G4-E, N2-b) — kunci uang layar "Penjualan Saya": total pesanan (harga jual) + outstanding/eksposur/total tagihan
 #: (piutang; M36 d: sisa tagihan satu rantai dengan harga jual). `jumlah` bukan uang (jumlah SO/pelanggan).
 KUNCI_PENJUALAN_SAYA = KUNCI_PENJUALAN | frozenset({"exposure", "total"})
+#: Gelombang besar G5-A (`services/dasbor_penjualan.py`) — kunci uang di kartu, tren, rincian, dan daftar dokumen.
+KUNCI_DASBOR_PENJUALAN = frozenset({"nilai", "banding", "selisih", "pct", "porsi_pct", "pesanan", "terkirim", "rata_rata",
+                                    "jumlah_nilai", "sample_terkirim"})
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
@@ -460,8 +466,10 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "kartu_pelanggan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True,
                         "di": ("order_history", "document_history", "special_price_history", "sample_history",
                                "stats", "orders", "recent_orders")},
-    "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
+    "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_KPI_PENJUALAN, "pola": True, "teks": True},
     "penjualan_saya": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN_SAYA, "pola": True, "teks": True},
+    # Gelombang besar G5-A — Dasbor Penjualan: uang, persen perubahan, dan porsi (hitungan berkunci `angka`/`jumlah_…`).
+    "dasbor_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_DASBOR_PENJUALAN, "pola": True, "teks": True},
     "ekatalog": {"kelompok": ("harga_jual",), "kunci": frozenset({"harga"}), "pola": True, "teks": True},   # G8-A
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "perkiraan_hasil": {"kelompok": ("harga_pokok", "harga_beli"), "kunci": KUNCI_PERKIRAAN, "pola": False,
@@ -587,6 +595,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/suppliers/[^/]+/card/penerimaan$", "kartu_penerimaan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/penjualan-saya(/|$)", "penjualan_saya"),   # G4-E (N2-b)
+    (r"^/api/penjualan(/|$)", "dasbor_penjualan"),   # Gelombang besar G5-A — Dasbor Penjualan
     (r"^/api/ekatalog(/|$)", "ekatalog"),               # G8-A — e-katalog, sisi sales
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/makloon-perkiraan(/|$)", "perkiraan_hasil"),   # G5-D (O12-4) — HPP perkiraan hasil jadi

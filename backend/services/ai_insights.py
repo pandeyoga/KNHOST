@@ -13,9 +13,11 @@ from core_utils import new_id, now_iso
 from services import analytics_engine as engine
 from services.analytics_time import now_wib
 from services.config_resolver import value_of
+from services.definisi_penjualan import NILAI_FAKTA_PESANAN, saring_fakta_pesanan
 
 MGMT = ("admin", "manager")
-_NET = {"$multiply": ["$net_alloc", {"$ifNull": ["$split", 1]}]}
+# G5-A — `net_alloc` sudah bagian tiap sales; dulu dikalikan `split` sekali lagi sehingga pesanan berdua tercatat terlalu kecil.
+_NET = NILAI_FAKTA_PESANAN
 
 
 def _rp(v: float) -> str:
@@ -27,7 +29,7 @@ async def _sales_drop(eid: str, drop_pct: int) -> List[Dict[str, Any]]:
     d7, d35 = (today - timedelta(days=7)).isoformat(), (today - timedelta(days=35)).isoformat()
     per: Dict[str, Dict[str, Any]] = {}
     async for r in db.fact_sales_lines.aggregate([
-        {"$match": {"entity_id": eid, "is_live": True, "is_sample": False, "date_wib": {"$gte": d35}}},
+        {"$match": saring_fakta_pesanan({"entity_id": eid, "date_wib": {"$gte": d35}})},
         {"$group": {"_id": {"s": "$sales_id", "c": "$customer_id"}, "sn": {"$first": "$sales_name"}, "cn": {"$first": "$customer_name"},
                     "cur": {"$sum": {"$cond": [{"$gte": ["$date_wib", d7]}, _NET, 0]}},
                     "prev": {"$sum": {"$cond": [{"$lt": ["$date_wib", d7]}, _NET, 0]}}}}]):

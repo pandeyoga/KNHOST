@@ -45,6 +45,7 @@ export const PAGE_META = {
   // jatuh ke cadangan "Kain Nusantara" / kicker "Workspace" (pengguna kehilangan konteks).
   "internal-requests":    { kicker: "Antar-PT", title: "Permintaan Internal (PIN)" },
   "todo-tasks":           { kicker: "Kerja saya",     title: "Tugas Saya · tugas manual & berulang" },
+  "sales-dashboard":      { kicker: "Penjualan",      title: "Dasbor Penjualan" },
   "ekatalog":             { kicker: "Penjualan",      title: "E-katalog untuk pelanggan" },   // G8-A
   "my-sales":             { kicker: "Penjualan",      title: "Penjualan Saya · pesanan, retur & outstanding" },
   "keep-pending":         { kicker: "Penjualan",      title: "Keep & Pending · pesanan menunggu" },
@@ -228,7 +229,7 @@ export const PAGE_META = {
   "hr-attendance-setup":  { kicker: "Pengaturan · SDM", title: "Shift & Lokasi Absen" },
   "hr-holidays":          { kicker: "Pengaturan · SDM", title: "Kalender Libur" },   // PY-T3
   "hr-live-tracking":     { kicker: "SDM (HRD)",      title: "Lacak Lapangan · Live Tracking Sales" },
-  "hr-visits":            { kicker: "Penjualan",      title: "Kunjungan Sales (Visit)" },
+  "hr-visits":            { kicker: "Penjualan",      title: "Kunjungan Sales" },
   "hr-payroll-runs":      { kicker: "SDM (HRD)",      title: "Penggajian \u00b7 Proses Gaji" },   // MN-T1
   "hr-payslips":          { kicker: "SDM (HRD)",      title: "Penggajian \u00b7 Proses Gaji" },   // PY-T1 — alias ke Proses Gaji (Cari slip)
   "hr-payroll-remittances": { kicker: "SDM (HRD)",    title: "Penggajian \u00b7 Setoran & Pajak" },   // PK-22 · PY-T4

@@ -185,8 +185,8 @@ async def _kontrol_dua_orang(kind: str, doc: Dict[str, Any], actor: Dict[str, An
         cek = (("setujui_po", d, _po_nominal(doc), [doc.get("created_by_id")]),
                ("po_tingkat_berikut", d, 0.0, disetujui))
     elif kind == "sales_return":
-        from routers.sales_returns import _nilai_retur
-        cek = (("retur_penjualan", doc, _nilai_retur(doc), [doc.get("created_by_id"), doc.get("created_by")]),)
+        from services.return_service import nilai_retur
+        cek = (("retur_penjualan", doc, await nilai_retur(doc), [doc.get("created_by_id"), doc.get("created_by")]),)
     elif kind == "purchase_return":
         cek = (("retur_pembelian", doc, float(doc.get("grand_total") or doc.get("total_amount") or 0),
                 [doc.get("created_by_id"), doc.get("created_by")]),)

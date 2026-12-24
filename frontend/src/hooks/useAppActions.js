@@ -427,7 +427,8 @@ export function useAppActions(state) {
           return base;
         }),
       };
-      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${cart.length} baris)` });
+      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${cart.length} baris)`,
+        baris: cart.map((i) => i.product.name) });
       if (r.queued) {
         // Offline (HP sales): pesanan antre dengan Idempotency-Key — dikirim sekali saat sinyal kembali.
         setNotice("Offline — pesanan tersimpan di HP dan akan dikirim otomatis saat sinyal kembali (tanpa dobel).");

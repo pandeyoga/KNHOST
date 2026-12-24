@@ -61,6 +61,7 @@ Paling banyak **4** kartu, isinya hal yang perlu dikerjakan, dan diklik = menyar
 | Kebutuhan | Pakai | Catatan |
 |---|---|---|
 | Pilih satu | `KNSelect value onValueChange options=[{value,label}]` | 6 pilihan atau lebih otomatis bisa dicari |
+| Pilih banyak + cari | `KNMultiSelect value=[{value,label}] onChange options onSearch semua="Semua kota"` | saringan dengan banyak pilihan (pelanggan, barang, kota) |
 | Pilih saringan | `FilterSelect options=[{key,label,count}] onChange ariaLabel` | di dalam `ListToolbar`; lini barang = `LineFilter` |
 | Cari di daftar | `SearchInput value onChange(teks) placeholder testId` | isian cari di dalam form tidak dihitung "sudah diisi" |
 | Tanggal / bulan / jam | `KNDatePicker` · `KNMonthPicker` · `KNTimePicker` · `KNDateTimePicker` | nilai `YYYY-MM-DD` |

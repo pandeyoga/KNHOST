@@ -8,6 +8,7 @@
  */
 import { useRef } from "react";
 import { formatCurrency } from "../../../utils/formatters";
+import { belumPasti, catatPengirim, kunciBaru, kunciTerakhir, kunciTertahan, lepasKunci, lupakanPengirim, tahanKunci } from "../../../utils/intentKeys";
 import { cekNominalBayar, rpSen } from "../payments/PaySupplierModal";
 
 export const AP_BUCKETS = [
@@ -171,21 +172,31 @@ export const teksPotonganBanyak = (rencana) => (rencana?.total > 0.005
   : "");
 
 /**
- * Kunci idempoten PER TAGIHAN untuk satu niat "bayar beberapa sekaligus": isi sama (kirim ulang sesudah jaringan putus)
- * → kunci sama; sukses / ditolak 4xx / isi berubah → kunci baru. Pola yang sama dengan `useIntentKey`, satu per id.
+ * Kunci idempoten PER TAGIHAN untuk satu niat "bayar beberapa sekaligus": isi sama (kirim ulang sesudah jaringan putus
+ * atau "masih diproses") → kunci sama; sukses / ditolak karena isinya / isi berubah → kunci baru. Aturan yang sama
+ * dengan `useIntentKey` (`utils/intentKeys.js`), satu kunci per id.
  */
 export function makeBatchKeys(prefix = "vbpay") {
   const map = new Map();
   const keyFor = (id, payload) => {
     const body = JSON.stringify(payload);
     const cur = map.get(id);
-    if (cur && cur.body === body) return cur.key;
-    const key = `${prefix}-${id}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const lama = cur && cur.body === body ? kunciTerakhir(cur.key) : kunciTertahan(`${prefix}-${id}`, body);
+    const key = lama || kunciBaru(`${prefix}-${id}`);
     map.set(id, { body, key });
+    catatPengirim(key, map, !lama);
     return key;
   };
-  const done = (id) => map.delete(id);
-  return { keyFor, done };
+  const done = (id) => {
+    const c = map.get(id); map.delete(id);
+    if (c) { lepasKunci(`${prefix}-${id}`, c.body); lupakanPengirim(c.key); }
+  };
+  /** Gagal: jawaban pasti → kunci dibuang; belum pasti (jaringan putus, server galat, masih diproses) → ditahan. */
+  const settle = (id, e) => {
+    const c = map.get(id);
+    if (c && belumPasti(e)) tahanKunci(`${prefix}-${id}`, c.body, c.key); else done(id);
+  };
+  return { keyFor, done, settle };
 }
 
 export function useBatchKeys(prefix = "vbpay") {
@@ -213,7 +224,7 @@ export async function bayarBerurutan({ items, base, keys, post, api, errText = (
         message: `${d.status === "paid" ? "Lunas" : "Dibayar sebagian"}${dipotong > 0 ? ` · dipotong uang muka ${rpSen(dipotong)}` : ""}`
           + `${d.warning ? ` — ${d.warning}` : ""}` });
     } catch (e) {
-      if (e?.response && e.response.status < 500) keys.done(it.bill.bill_id);
+      keys.settle(it.bill.bill_id, e);
       out.push({ bill_id: it.bill.bill_id, bill_number: it.bill.bill_number, amount: it.amount, ok: false,
         status: "", outstanding: Number(it.bill.outstanding || 0), message: errText(e) });
     }

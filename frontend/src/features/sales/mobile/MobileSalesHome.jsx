@@ -12,6 +12,7 @@ import { formatCurrency } from "../../../utils/formatters";
 import { getStage, stageMeta } from "../../../utils/soStatus";
 import KeepPendingPanel from "../../sales_admin/KeepPendingPanel";
 import { dataScopeOf } from "../../../config/roles";
+import KartuHariIni from "../../kunjungan/KartuHariIni";   // G6-D
 import MobileCashHoldingCard from "./MobileCashHoldingCard";   // PM-T4 — kartu "Titipan Saya" (tunai belum disetor)
 import MyIncentiveCard from "../../incentive/MyIncentiveCard";   // KM-T5
 import { MODE_TANPA_MESIN } from "../../incentive/incentiveModes";   // KA-9 — satu tempat konstanta mode
@@ -129,6 +130,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="m-home-error" />
 
       <MobileCashHoldingCard selectedEntity={selectedEntity} />
+      <KartuHariIni onBuka={() => onOpenSub?.("visits")} />
 
       {boards.length > 0 && (
         <div className="space-y-2" data-testid="m-home-boards">
@@ -159,7 +161,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
       <div className="grid grid-cols-2 gap-2.5">
         {!tanpaMesin && <MiniKpi icon={Wallet} label="Komisi MTD" value={formatCurrency(comm.mtd_accrual)} sub="Akrual berjalan" color="#34C759" loading={loading} />}
         {!tanpaMesin && <MiniKpi icon={TrendingUp} label="Proyeksi" value={formatCurrency(comm.projection_month_end)} sub="Akhir bulan" color="#007AFF" loading={loading} />}
-        <MiniKpi icon={Banknote} label="Penjualan MTD" value={formatCurrency(kpi.total_sales)} sub={`${kpi.orders_count || 0} pesanan`} color="#FF9500" loading={loading} />
+        <MiniKpi icon={Banknote} label="Pesanan bulan ini, termasuk PPN" value={formatCurrency(kpi.total_sales)} sub={`${kpi.orders_count || 0} pesanan`} color="#FF9500" loading={loading} />
         <MiniKpi icon={ArrowUpRight} label="Tertagih" value={formatCurrency(kpi.total_collected)} sub={`${Math.round((kpi.collection_rate || 0) * 1000) / 10}% tertagih`} color="#30D158" loading={loading} />
         <MiniKpi icon={Receipt} label="Belum Lunas" value={formatCurrency(kpi.ar_outstanding)} sub={`Tercatat ${formatCurrency(kpi.ar_ledger || 0)} · belum dikirim ${formatCurrency(kpi.exposure || 0)}`} color="#007AFF" loading={loading} />
         <MiniKpi icon={AlertTriangle} label="Lewat Jatuh Tempo" value={formatCurrency(kpi.overdue_amount)} sub="Lewat ≥ 1 hari (definisi Piutang)" color="#FF3B30" loading={loading} />

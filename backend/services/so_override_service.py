@@ -128,6 +128,7 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
             if not term:
                 raise OverrideError("Termin bayar tidak dikenal.")
             patch["payment_term_name"] = term.get("name", new)
+            patch["payment_term_days"] = ems.hari_termin_dari(term)   # G1-F (SSOT-10) — potret hari ikut termin baru
             # PK-38 — termin lebih longgar dari yang sekarang butuh izin `order.release_unpaid` (403 sebelum apa pun).
             loosened = lebih_longgar(await current_term(order), term_shape(new, term))
             if loosened and not can_loosen_term:

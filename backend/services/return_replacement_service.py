@@ -162,7 +162,7 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
     so_id = so.get("id")
     await db.price_approvals.update_many({"id": {"$in": approvals}}, {"$set": {"so_id": so_id}})
     link = {"return_id": ret["id"], "return_number": ret.get("number", ""), "obligation": list(obl.values())}
-    await db.sales_orders.update_one({"id": so_id}, {"$set": {"replacement_for_return": link,
+    await db.sales_orders.update_one({"id": so_id}, {"$set": {"replacement_for_return": link, "updated_at": now_iso(),
                                                               **await _pemilik_asal(order)}})
     from services.customer_activity import segarkan_pesanan   # PLG-T6 — pengganti retur bukan belanja
     await segarkan_pesanan(so_id)

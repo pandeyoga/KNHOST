@@ -200,7 +200,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Total-Count", "X-Truncated", "X-Held-By-Others"],   # KN-D25 daftar terpotong · G1-E tagihan sales lain
+    # KN-D25 — penanda daftar terpotong · G1-E — tagihan sales lain · G1-F — jawaban diputar ulang / keadaan sementara
+    expose_headers=["X-Total-Count", "X-Truncated", "X-Held-By-Others", "X-Idempotent-Replay", "X-Idempotent-Doc",
+                    "X-Idempotency-Retry"],
 )
 
 # Register all routers
@@ -441,6 +443,8 @@ from routers import tax_remittances as _tax_remittances  # noqa: E402 — G1-B S
 app.include_router(_tax_remittances.router)
 from routers import penjualan_saya as _penjualan_saya  # noqa: E402 — G4-E (N2-b) layar Penjualan Saya
 app.include_router(_penjualan_saya.router)
+from routers import dasbor_penjualan as _dasbor_penjualan  # noqa: E402 — G5-A Dasbor Penjualan
+app.include_router(_dasbor_penjualan.router)
 from routers import todo as _todo  # noqa: E402 — G4-E (N5-1) Tugas Saya (manual & berulang)
 app.include_router(_todo.router)
 from routers import expense_vendors as _expense_vendors  # noqa: E402 — G4-C (VB-1) vendor non-produk + ubah jenis
@@ -453,6 +457,8 @@ from routers import supplier_prepayments as _supplier_prepayments  # noqa: E402 
 app.include_router(_supplier_prepayments.router)
 from routers import subledger_check as _subledger_check  # noqa: E402 — G6-D cek harian buku pembantu (E8)
 app.include_router(_subledger_check.router)
+from routers import visit_plans as _visit_plans  # noqa: E402 — G6-D rencana kunjungan, papan tim, tindak lanjut
+app.include_router(_visit_plans.router)
 from routers import ekatalog as _ekatalog  # noqa: E402 — G8-A e-katalog (susun, perbarui, cabut, PDF, jejak)
 app.include_router(_ekatalog.router)
 from routers import ekatalog_publik as _ekatalog_publik  # noqa: E402 — G8-A halaman e-katalog untuk pelanggan

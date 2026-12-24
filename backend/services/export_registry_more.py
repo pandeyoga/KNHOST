@@ -1,6 +1,7 @@
 """L11 lanjutan — dataset tambahan: analitik Finance (LN-111), rapor staf (LN-112), dan pemetaan sisa koleksi bisnis."""
 from typing import Any, Dict, List
 
+from services.definisi_penjualan import NILAI_BARIS, RASIO_BARIS, saring_pesanan
 from services.export_registry import C, CUSTOMER_JOIN, ENTITY_JOIN, J, PRODUCT_JOIN, SUPPLIER_JOIN, WAREHOUSE_JOIN
 
 _T = {"s": "string", "n": "number", "m": "money", "d": "date", "t": "datetime", "b": "bool"}
@@ -281,7 +282,11 @@ MORE = [
     S("hr_visits", "Kunjungan Sales", "SDM", "hr_visits", H,
       "employee_name:Karyawan|customer_name:Pelanggan|date:Tanggal:d", "date:Tanggal kunjungan:d",
       extra=[C("outcome", "Hasil", enum="domain:visit_outcome"),
-             *cols("linked_so_number:No. pesanan|notes:Catatan|duration_min:Durasi (mnt):n|status:Status|entity_id:ID badan usaha")],
+             *cols("linked_so_number:No. pesanan|notes:Catatan|duration_min:Durasi (mnt):n|status:Status|entity_id:ID badan usaha"),
+             C("purpose", "Tujuan", enum="domain:visit_purpose"),
+             C("distance_m", "Jarak ke toko saat masuk (m)", "number", path="check_in.distance_m"),
+             C("far", "Jauh dari toko", "bool", path="check_in.far"),
+             *cols("follow_up_date:Tindak lanjut:d|follow_up_note:Isi tindak lanjut")],
       owner_open="Daftar kunjungan karyawan hanya untuk pemegang izin SDM, per PT"),
     S("hr_org_units", "Struktur Organisasi", "SDM", "hr_org_units", H,
       "code:Kode|name:Nama|unit_type:Jenis|status:Status|entity_id:ID badan usaha"),
@@ -318,15 +323,15 @@ EXCLUDED_MORE = {
 _RET = ("sales_return", "view")
 # UAT 24 Okt (P6.4) — "Penjualan per desain": satu baris per desain → SKU, pelanggan, SO, qty, nilai, REPEAT.
 # Sumber sama dengan panel Pemakaian desain (P1.4): SO hidup yang memuat SKU ber-`design_id` desain itu.
-_LIVE_SO = {"status": {"$nin": ["cancelled", "draft", "rejected"]}}
+_LIVE_SO = saring_pesanan()   # G5-A — pesanan yang dihitung sebagai penjualan (satu definisi)
 DESIGN_SALES_STAGES = [
     {"$lookup": {"from": "products", "localField": "id", "foreignField": "design_id", "as": "_p"}},
     {"$lookup": {"from": "sales_orders", "let": {"pids": "$_p.id"}, "as": "_so", "pipeline": [
-        {"$match": _LIVE_SO}, {"$unwind": "$items"},
+        {"$match": _LIVE_SO}, {"$addFields": {"_rasio": RASIO_BARIS}}, {"$unwind": "$items"},
         {"$match": {"$expr": {"$in": ["$items.product_id", "$$pids"]}}},
         {"$group": {"_id": "$id", "customer_id": {"$first": "$customer_id"}, "created_at": {"$first": "$created_at"},
                     "qty": {"$sum": {"$ifNull": ["$items.quantity", 0]}},
-                    "value": {"$sum": {"$ifNull": ["$items.line_total", {"$ifNull": ["$items.subtotal", 0]}]}},
+                    "value": {"$sum": {"$multiply": [NILAI_BARIS, "$_rasio"]}},   # G5-A — angka Pesanan (tanpa PPN)
                     "units": {"$addToSet": "$items.unit"}}}]}},
     {"$addFields": {
         "sku_count": {"$size": "$_p"}, "so_count": {"$size": "$_so"},
@@ -420,4 +425,27 @@ MORE += [
              C("created_at", "Dibuat", "datetime"), C("berlaku_sampai", "Berlaku sampai", "datetime"),
              C("dicabut_at", "Dicabut", "datetime"), C("entity_id", "ID badan usaha")],
       search_fields=["judul", "customer_name", "sales_name"], owner_scope="ekatalog"),
+]
+
+# G6-D — rencana kunjungan sales (Kunjungan Sales › Minggu ini) dan prospek (CRM › Prospek).
+MORE += [
+    S("visit_plans", "Rencana Kunjungan Sales", "Penjualan", "visit_plans", ("customer", "view"),
+      "sales_name:Sales|date:Tanggal:d|customer_name:Toko atau prospek", "date:Tanggal kunjungan:d",
+      extra=[C("purpose", "Tujuan", enum="domain:visit_purpose"),
+             *cols("note:Catatan|reason:Alasan usulan|status:Status|entity_id:ID badan usaha")],
+      search_fields=["customer_name", "sales_name"], owner_scope="visit_plans"),
+    S("sales_visits", "Riwayat Kunjungan Sales", "Penjualan", "hr_visits", ("customer", "view"),
+      "date:Tanggal:d|employee_name:Sales|customer_name:Toko atau prospek", "date:Tanggal kunjungan:d",
+      extra=[C("check_in_at", "Masuk", "datetime", path="check_in.ts"), C("check_out_at", "Keluar", "datetime", path="check_out.ts"),
+             *cols("duration_min:Lama (menit):n"), C("distance_m", "Jarak ke toko (m)", "number", path="check_in.distance_m"),
+             C("far", "Jauh dari toko", "bool", path="check_in.far"), C("purpose", "Tujuan", enum="domain:visit_purpose"),
+             C("outcome", "Hasil", enum="domain:visit_outcome"),
+             *cols("linked_so_number:No. pesanan|notes:Catatan|follow_up_date:Tindak lanjut:d|follow_up_note:Isi tindak lanjut|entity_id:ID badan usaha")],
+      search_fields=["customer_name", "employee_name", "notes"], owner_scope="sales_visits"),
+    S("crm_leads", "Prospek", "Penjualan", "crm_leads", ("customer", "view"),
+      "name:Nama|company:Perusahaan|phone:Telepon|owner_name:Sales",
+      extra=[C("stage", "Tahap", enum="domain:lead_stage"), C("est_value", "Nilai perkiraan", "money"),
+             C("lost_reason", "Alasan gagal", enum="domain:lead_lost_reason"),
+             *cols("source:Sumber|owner_id:ID sales|lost_note:Catatan gagal|created_at:Dibuat:t|updated_at:Terakhir berubah:t|entity_id:ID badan usaha")],
+      search_fields=["name", "company", "phone"], owner_scope="crm_leads"),
 ]

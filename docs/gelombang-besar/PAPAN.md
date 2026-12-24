@@ -10,14 +10,14 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G1-C | 1 | Prospek, belum lunas, hasil kunjungan, unduhan sales | tergabung | [hasil](hasil/G1-C.md) |
 | G1-D | 1, 2 | Stok per kota, aturan lot di semua jalur, pemenuhan jujur | diperbaiki sesudah ditinjau | |
 | G1-E | 1, 2 | Cakupan data ditegakkan di satu pintu | tergabung | [hasil](hasil/G1-E.md) |
-| G1-F | 1 | Uang: klaim dokumen bersama, kirim ulang aman | diperbaiki sesudah ditinjau | |
+| G1-F | 1 | Uang: klaim dokumen bersama, kirim ulang aman | tergabung | [hasil](hasil/G1-F.md) |
 | G1-G | 1 | Cetakan, retur beli, umpan balik desain, skrip luar | tergabung | [hasil](hasil/G1-G.md) |
 | U1 | 2 | Komponen tampilan baku komputer dan HP | tergabung | [hasil](hasil/U1.md) |
 | X1 | — | Pemeriksaan bagian yang belum pernah diaudit: 20 temuan (5 tinggi, 9 sedang, 6 rendah) | selesai | dikerjakan G1-H, G1-I |
 | T0 | 1 | 11 uji yang sudah merah di `main` | tergabung | [hasil](hasil/T0.md) |
 | G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | diperbaiki sesudah ditinjau | |
-| G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | jalan | |
-| G5-A | 5 | Dasbor penjualan dengan satu definisi angka | diperbaiki sesudah ditinjau | |
+| G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | ditinjau | |
+| G5-A | 5 | Dasbor penjualan dengan satu definisi angka | tergabung | [hasil](hasil/G5-A.md) |
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
 | G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | antre | |
 | G2-C | 2 | Sisa satu-sumber, ganti sandi sendiri, penjaga | antre | |
@@ -32,12 +32,12 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | antre | |
 | G6-B | 6 | Koreksi pesanan satu pintu | antre | |
 | G6-C | 6 | Retur ringkas satu alur | antre | |
-| G6-D | 6 | Kunjungan dan prospek | jalan | |
-| G7-T | 7 | Tahan mati di tengah transaksi | antre | |
+| G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
+| G7-T | 7 | Tahan mati di tengah transaksi | jalan | |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | jalan | |
 | G7-L3 | 7 | Layar gudang dan logistik | antre | |
-| G7-L4 | 7 | Layar keuangan | antre | |
+| G7-L4 | 7 | Layar keuangan | jalan | |
 | G7-L5 | 7 | Layar akuntansi, pajak, SDM | jalan | |
 | G7-L6 | 7 | Layar pengaturan | jalan | |
 | G7-L7 | 7 | Kerja harian, analitik, dokumen, persetujuan | jalan | |

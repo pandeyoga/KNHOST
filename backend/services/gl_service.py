@@ -4486,6 +4486,24 @@ async def post_store_credit_redemption(*, redemption_id: str, entity_id: str, am
         ref={"customer_id": customer_id} if customer_id else None)
 
 
+def baris_penyesuaian_saldo_kredit(amt: float, lbl: str) -> List[Dict[str, Any]]:
+    """Baris jurnal penyesuaian saldo kredit: tambah → Dr 5-9500 / Cr 2-1450; kurangi → Dr 2-1450 / Cr 4-9000. Dipakai
+    jurnalnya dan pemeriksaan sebelum menulis (`store_credit_service.adjust`)."""
+    if amt > 0:
+        return [
+            {"account_code": ACC_WRITEOFF, "debit": amt, "credit": 0.0,
+             "description": f"Penambahan store credit {lbl}"},
+            {"account_code": ACC_STORE_CREDIT, "debit": 0.0, "credit": amt,
+             "description": f"Store credit bertambah {lbl}"},
+        ]
+    return [
+        {"account_code": ACC_STORE_CREDIT, "debit": -amt, "credit": 0.0,
+         "description": f"Store credit hangus/berkurang {lbl}"},
+        {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": -amt,
+         "description": f"Pendapatan store credit hangus {lbl}"},
+    ]
+
+
 async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_signed: float,
                                     customer_label: str = "", date: str = "",
                                     customer_id: str = "") -> Optional[Dict[str, Any]]:
@@ -4497,20 +4515,7 @@ async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_sig
     if not adjust_id or abs(amt) <= EPS or await _already_posted("store_credit_adjust", adjust_id):
         return None
     lbl = customer_label or adjust_id
-    if amt > 0:
-        lines = [
-            {"account_code": ACC_WRITEOFF, "debit": amt, "credit": 0.0,
-             "description": f"Penambahan store credit {lbl}"},
-            {"account_code": ACC_STORE_CREDIT, "debit": 0.0, "credit": amt,
-             "description": f"Store credit bertambah {lbl}"},
-        ]
-    else:
-        lines = [
-            {"account_code": ACC_STORE_CREDIT, "debit": -amt, "credit": 0.0,
-             "description": f"Store credit hangus/berkurang {lbl}"},
-            {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": -amt,
-             "description": f"Pendapatan store credit hangus {lbl}"},
-        ]
+    lines = baris_penyesuaian_saldo_kredit(amt, lbl)
     # G6-D T3 — penyesuaian tidak punya dokumen selain baris buku saldo kredit (ditulis sesudah jurnal): pelanggan dari
     # pemanggil, di baris (putaran 1) + `ref.customer_id`.
     lines = _baris_pelanggan(lines, customer_id)
@@ -4962,16 +4967,21 @@ async def post_incentive_accrual(entity_id: str, period: str,
                           sumber_rincian=sumber_rincian)
     await _simpan_dikeluarkan(entity_id, period, dikeluarkan)
     # P17 COMM-04 — komisi on-collection berubah (pembayaran batal/susulan) → jurnal koreksi selisih.
-    accrued = await _incentive_accrued(src_id)
+    accrued, koreksi_lalu = await _incentive_accrued_rincian(src_id)
     delta = round(total - accrued, 2)
     koreksi = None
     if abs(delta) > EPS:
         dr, cr = (ACC_BEBAN_INSENTIF, ACC_HUTANG_INSENTIF) if delta > 0 else (ACC_HUTANG_INSENTIF, ACC_BEBAN_INSENTIF)
         desc = f"Koreksi akrual insentif {period} ({accrued:,.0f} → {total:,.0f})"
-        try:   # kunci deterministik dari saldo saat ini: klik bersamaan → indeks unik menolak duplikat
+        # Kunci deterministik dari saldo saat ini: klik bersamaan → indeks unik menolak duplikat. G1-F (SSOT-08) — saldo
+        # yang kembali ke angka lama (100 → 150 → 100 → 150) memakai kunci berikutnya; dulu koreksi sah itu tertelan
+        # karena kuncinya sudah pernah dipakai.
+        kunci = f"{src_id}@{accrued:.2f}"
+        pernah = sum(1 for k in koreksi_lalu if k == kunci or k.startswith(f"{kunci}#"))
+        try:
             koreksi = await _insert_entry(
                 lines=_balanced_pair(dr, cr, abs(delta), desc), description=desc, date=tgl,
-                source_type="incentive_accrual_adj", source_id=f"{src_id}@{accrued:.2f}",
+                source_type="incentive_accrual_adj", source_id=f"{kunci}#{pernah}" if pernah else kunci,
                 entity_id=entity_id, created_by=created_by, source_label=f"INS-{period}-ADJ")
         except DuplicateKeyError:
             koreksi = None
@@ -5012,16 +5022,27 @@ async def _beritahu_dikeluarkan(entity_id: str, period: str, dikeluarkan: Option
 
 async def _incentive_accrued(src_id: str) -> float:
     """Saldo akrual insentif bersih (akrual + koreksi, non-void) untuk (entitas, periode)."""
-    total = 0.0
+    return (await _incentive_accrued_rincian(src_id))[0]
+
+
+async def _incentive_accrued_rincian(src_id: str) -> Tuple[float, List[str]]:
+    """`(saldo akrual bersih, [source_id jurnal koreksi])`. G1-F (SSOT-08) — sisi hutang dibaca dari SEMUA akun yang pernah
+    dipakai kebutuhan "Hutang insentif sales" PT itu (bawaan, pemetaan kini, riwayat): dulu hanya 2-1500, jadi sesudah
+    akunnya dipetakan akrual terbaca nol dan klik berikutnya membukukan beban yang sama sekali lagi."""
+    from services.gl_mapping_service import known_codes
+    hutang = set(await known_codes("penjualan.hutang_insentif", src_id.split(":", 1)[0]))
+    total, koreksi = 0.0, []
     async for je in db.journal_entries.find(
             {"status": {"$ne": "void"}, "$or": [
                 {"source_type": "incentive_accrual", "source_id": src_id},
                 {"source_type": "incentive_accrual_adj", "source_id": {"$regex": f"^{re.escape(src_id)}@"}}]},
-            {"_id": 0, "lines": 1}):
+            {"_id": 0, "lines": 1, "source_type": 1, "source_id": 1}):
+        if je.get("source_type") == "incentive_accrual_adj":
+            koreksi.append(je.get("source_id", ""))
         for ln in je.get("lines") or []:
-            if ln.get("account_code") == ACC_HUTANG_INSENTIF:
+            if ln.get("account_code") in hutang:
                 total += float(ln.get("credit") or 0) - float(ln.get("debit") or 0)
-    return round(total, 2)
+    return round(total, 2), koreksi
 
 
 async def incentive_accrual_rincian(entity_id: str, period: str) -> Tuple[float, List[Dict[str, Any]]]:
@@ -6175,6 +6196,10 @@ async def _entity_financials(entity_id: str, as_of: Optional[str] = None) -> Dic
     kas = await _rb.kode_kas(scope)
     from services.gl_mapping_service import known_codes as _kc
     kode_hutang_biaya = set(await _kc("hutang.biaya", entity_id or None))   # G4-C — bawaan + pemetaan + riwayat
+    # G1-F (SSOT-11) — piutang, persediaan, hutang usaha, PPN keluaran ikut Pemetaan Akun, seperti laporan lain
+    kode_piutang, kode_persediaan, kode_hutang, kode_ppn_keluaran = [
+        set(await _kc(k, entity_id or None)) for k in ("penjualan.piutang", "persediaan.persediaan", "pembelian.hutang",
+                                                       "penjualan.ppn_keluaran")]
     revenue = cogs = opex = 0.0
     assets = liabilities = equity = 0.0
     cash = ar = ap = ap_biaya = ppn_out = inventory = 0.0
@@ -6198,15 +6223,15 @@ async def _entity_financials(entity_id: str, as_of: Optional[str] = None) -> Dic
             equity += credit_net
         if code in kas:
             cash += debit_net
-        elif code == ACC_PIUTANG:
+        elif code in kode_piutang:
             ar += debit_net
-        elif code == "1-1300":
+        elif code in kode_persediaan:
             inventory += debit_net
-        elif code == ACC_HUTANG:
+        elif code in kode_hutang:
             ap += credit_net
         elif code in kode_hutang_biaya:
             ap_biaya += credit_net   # G4-C (VB-2) — Hutang Biaya terpisah dari hutang usaha (F1)
-        elif code == ACC_PPN_OUT:
+        elif code in kode_ppn_keluaran:
             ppn_out += credit_net
     revenue = round(revenue, 2)
     cogs = round(cogs, 2)
