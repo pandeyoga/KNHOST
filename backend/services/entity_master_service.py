@@ -485,6 +485,8 @@ async def _assert_deactivation_safe(s: MasterSpec, doc: Dict[str, Any],
     """
     if s.kind == "payment-terms":
         return await _assert_termin_aman(doc, upd)
+    if s.kind in PEMAKAI_KODE:
+        return await _assert_kode_tetap(s, doc, upd)
     if s.kind != "process-stages":
         return
     turning_off = (upd.get("active") is False
@@ -522,6 +524,37 @@ PEMAKAI_TERMIN: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
     ("credit_profile_requests", "changes.to", {"status": "diajukan"}, "pengajuan profil kredit"),
     ("payment_plans", "term_code", {}, "rencana bayar"),
 )
+#: G2-D — pemakai kode daftar induk lain, bentuk yang sama (koleksi, field kode, saringan tambahan, sebutan).
+PEMAKAI_KODE: Dict[str, Tuple[Tuple[str, str, Dict[str, Any], str], ...]] = {
+    "payment-terms": PEMAKAI_TERMIN,
+    "product-lines": (
+        ("products", "line_code", {}, "barang"), ("product_templates", "line_code", {}, "artikel"),
+        ("sales_orders", "line_codes", {}, "pesanan penjualan"), ("purchase_orders", "line_codes", {}, "PO"),
+        ("purchase_requisitions", "line_codes", {}, "permintaan pembelian"), ("rfqs", "line_codes", {}, "RFQ"),
+        ("internal_requests", "line_codes", {}, "permintaan barang"), ("makloon_orders", "line_code", {}, "SPK makloon"),
+        ("md_specs", "line_code", {}, "spesifikasi R&D"), ("md_samples", "line_code", {}, "sample R&D"),
+        ("design_requests", "line_code", {}, "permintaan desain"), ("design_gallery", "line_code", {}, "desain"),
+        ("users", "allowed_line_codes", {}, "pengguna (lini kerja)"),
+        ("sample_types", "applies_to_lines", {}, "jenis sampling"), ("process_stages", "applies_to_lines", {}, "tahap proses"),
+        ("complaint_reasons", "applies_to_lines", {}, "alasan keluhan")),
+    "sample-types": (
+        ("md_samples", "sample_types", {}, "sample R&D"), ("md_specs", "sample_type_hint", {}, "spesifikasi R&D"),
+        ("special_orders", "items.request_types", {}, "pesanan khusus"),
+        ("product_lines", "sample_types_default", {}, "lini produk (usulan jenis sampling)")),
+    "expense-categories": (
+        ("petty_expenses", "category", {}, "pengeluaran kas kecil"),
+        ("cash_advance_settlements", "expense_lines.category", {}, "penyelesaian uang muka"),
+        ("reimbursement_claims", "lines.category", {}, "penggantian biaya")),
+    "payment-methods": (
+        ("ar_receipts", "payment_method_code", {}, "kwitansi"), ("sales_orders", "payment_method_code", {}, "pesanan penjualan"),
+        ("sales_orders", "payments.method", {}, "pembayaran pesanan"), ("bank_accounts", "payment_method_codes", {}, "rekening"),
+        ("payment_reports", "method", {}, "laporan pembayaran"), ("ap_payment_intents", "method", {}, "pembayaran pemasok"),
+        ("vendor_bills", "payments.method", {}, "pembayaran tagihan pemasok"), ("contra_bons", "payments.method", {}, "pembayaran kontrabon"),
+        ("contra_bons", "schedule.method", {}, "jadwal kontrabon"), ("cash_advances", "payment_method", {}, "uang muka karyawan"),
+        ("supplier_prepayments", "pembayaran.method", {}, "uang muka pemasok"),
+        ("landed_cost_vouchers", "payments.method", {}, "biaya masuk"), ("interco_settlements", "method", {}, "pelunasan antar-PT"),
+        ("penalties", "payments.method", {}, "pembayaran denda"), ("cash_transactions", "method", {}, "mutasi kas & bank")),
+}
 
 
 async def _termin_bawaan_di(code: str, hanya: Optional[str], kecuali: List[str]) -> List[str]:
@@ -531,23 +564,35 @@ async def _termin_bawaan_di(code: str, hanya: Optional[str], kecuali: List[str])
     return [e for e in ids if (await default_payment_term_code(e)).strip().upper() == code.upper()]
 
 
-async def _pemakai_termin(doc: Dict[str, Any]) -> List[str]:
-    """Kalimat "12 pesanan penjualan", … untuk dokumen yang membaca baris termin INI. Baris khusus PT: dokumen PT itu.
+async def _pemakai_kode(s: MasterSpec, doc: Dict[str, Any]) -> List[str]:
+    """Kalimat "12 pesanan penjualan", … untuk dokumen yang membaca baris INI. Baris khusus PT: dokumen PT itu.
     Baris global: semua dokumen kecuali milik PT yang punya baris khusus berkode sama."""
     code = str(doc.get("code") or "").strip()
     pemilik = "" if is_global(doc) else str(doc.get("entity_id") or "")
-    khusus: List[str] = [] if pemilik else [e for e in await db.payment_terms.distinct(
+    khusus: List[str] = [] if pemilik else [e for e in await db[s.collection].distinct(
         "entity_id", {"code": code}) if e not in GLOBAL_VALUES]
     out = []
-    for koleksi, field, saring, sebutan in PEMAKAI_TERMIN:
+    for koleksi, field, saring, sebutan in PEMAKAI_KODE[s.kind]:
         n = await db[koleksi].count_documents({field: code, **saring,
                                                "entity_id": ({"$in": [pemilik, *GLOBAL_VALUES]} if pemilik
                                                              else {"$nin": khusus})})
         if n:
             out.append(f"{n} {sebutan}")
-    if await _termin_bawaan_di(code, pemilik or None, khusus):
+    if s.kind == "payment-terms" and await _termin_bawaan_di(code, pemilik or None, khusus):
         out.append("setelan Termin bawaan")
     return out
+
+
+async def _assert_kode_tetap(s: MasterSpec, doc: Dict[str, Any], upd: Dict[str, Any]) -> None:
+    """Kode yang dipakai dokumen tidak boleh diganti (409 dengan jumlah pemakai; nama dan isian lain tetap boleh)."""
+    code = str(doc.get("code") or "").strip()
+    if not code or "code" not in upd or str(upd["code"] or "").strip() == code:
+        return
+    pemakai = await _pemakai_kode(s, doc)
+    if pemakai:
+        raise HTTPException(status_code=409, detail=(
+            f"Kode {s.label} “{code}” tidak bisa diganti: masih dipakai {', '.join(pemakai)}. Ganti namanya saja, atau buat "
+            "yang baru lalu nonaktifkan yang lama."))
 
 
 async def _assert_termin_aman(doc: Dict[str, Any], upd: Dict[str, Any]) -> None:
@@ -556,12 +601,7 @@ async def _assert_termin_aman(doc: Dict[str, Any], upd: Dict[str, Any]) -> None:
     code = str(doc.get("code") or "").strip()
     if not code:
         return
-    if "code" in upd and str(upd["code"] or "").strip() != code:
-        pemakai = await _pemakai_termin(doc)
-        if pemakai:
-            raise HTTPException(status_code=409, detail=(
-                f"Kode termin “{code}” tidak bisa diganti: masih dipakai {', '.join(pemakai)}. Ganti namanya saja, atau "
-                "buat termin baru lalu nonaktifkan yang lama."))
+    await _assert_kode_tetap(MASTERS["payment-terms"], doc, upd)
     if upd.get("active") is False and doc.get("active", True) is not False:
         khusus = not is_global(doc)
         lain = [] if khusus else [e for e in await db.payment_terms.distinct("entity_id", {"code": code})
@@ -634,12 +674,12 @@ async def revert(kind: str, doc_id: str, ctx: EntityContext) -> Dict[str, Any]:
     owner = str(doc.get("entity_id") or "")
     if owner not in ctx.allowed_entity_ids:
         raise HTTPException(status_code=403, detail="Tidak berwenang atas badan usaha ini")
-    if s.kind == "payment-terms" and not await db.payment_terms.find_one(
+    if s.kind in PEMAKAI_KODE and not await db[s.collection].find_one(
             {"code": doc.get("code"), "entity_id": {"$in": list(GLOBAL_VALUES)}}, {"_id": 0, "id": 1}):
-        pemakai = await _pemakai_termin(doc)   # G1-F (SSOT-10) — tidak ada baris global yang menggantikan
+        pemakai = await _pemakai_kode(s, doc)   # G1-F (SSOT-10) — tidak ada baris global yang menggantikan
         if pemakai:
             raise HTTPException(status_code=409, detail=(
-                f"Termin “{doc.get('code')}” hanya ada di badan usaha ini dan masih dipakai {', '.join(pemakai)}. "
+                f"{s.label} “{doc.get('code')}” hanya ada di badan usaha ini dan masih dipakai {', '.join(pemakai)}. "
                 "Nonaktifkan saja supaya dokumen lama tetap terbaca."))
     await db[s.collection].delete_one({"id": doc_id})
     fallback = await db[s.collection].find_one(

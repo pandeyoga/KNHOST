@@ -30,6 +30,23 @@ RECEIVED_PO_STATUS = {"receiving", "partial", "completed", "closed_short"}
 COUNTED_RETURN_STATUS_EXCLUDE = {"cancelled", "rejected", "draft"}
 
 
+async def kode_pemasok_baru() -> str:
+    """Nomor pemasok `SUP-…` berikutnya yang belum dipakai — satu pembuat untuk semua pintu (pemasok, vendor biaya, impor,
+    PT grup). Deretnya atomik, tetapi disemai sekali: kode yang datang bersama data (impor, benih) bisa sudah lebih tinggi.
+    Bila bertemu kode terpakai, deret dinaikkan ke nomor tertinggi lalu diambil lagi."""
+    import re
+    from core_utils import next_doc_number
+    from services.doc_numbering_service import naikkan_deret
+    for _ in range(5):
+        kode = await next_doc_number("suppliers", "code", "SUP-", scheme="shared")
+        if not await db.suppliers.find_one({"code": kode}, {"_id": 1}):
+            return kode
+        awalan = re.sub(r"\d+$", "", kode)
+        angka = [re.fullmatch(re.escape(awalan) + r"(\d+)", str(c or "")) for c in await db.suppliers.distinct("code")]
+        await naikkan_deret("suppliers", "code", "SUP-", max((int(m.group(1)) for m in angka if m), default=0), scheme="shared")
+    raise ValueError("Nomor pemasok belum bisa dibuat. Coba simpan sekali lagi.")
+
+
 # ─── PB-01 — termin & PPN kontrak → turun ke PO ─────────────────────────────
 def ppn_mode_of(price_includes_ppn: Any) -> Optional[str]:
     """True → 'included' (harga sudah termasuk PPN), False → 'excluded', None → ikut config."""
@@ -53,6 +70,20 @@ async def resolve_payment_term(code: str, entity_id: str = "") -> Dict[str, Any]
     return {"code": row.get("code", code), "name": row.get("name", ""), "type": row.get("type", "credit"),
             "net_days": int(row.get("net_days") or 0), "dp_percent": float(row.get("dp_percent") or 0),
             "installment_count": int(row.get("installment_count") or 0)}
+
+
+async def tolak_termin_nonaktif(code: str, entity_id: str = "") -> None:
+    """G2-D — termin nonaktif tidak bisa DIPILIH untuk PO atau kontrak baru. Yang terbawa dari kontrak atau data pemasok
+    tidak lewat sini: dokumen lanjutannya memakai termin yang sudah disepakati."""
+    code = (code or "").strip().upper()
+    if not code:
+        return
+    from services import entity_master_service as ems
+    if await ems.resolve_row("payment-terms", code, entity_id or ""):
+        return
+    lama = await ems.resolve_row("payment-terms", code, entity_id or "", include_inactive=True)
+    if lama:
+        raise HTTPException(status_code=400, detail=f"Termin “{lama.get('name') or code}” sudah tidak dipakai. Pilih termin lain.")
 
 
 def payment_due_date(term: Dict[str, Any], anchor_date: str = "") -> str:
@@ -334,7 +365,8 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
     scorecard = await compute_scorecard(supplier_id)
 
     now = datetime.now(timezone.utc)
-    cur_year = str(now.year)
+    from services.book_date import hari_ini
+    cur_year = str(hari_ini().year)   # tahun berjalan di WIB
 
     # ── Ringkasan keuangan (AP / hutang) dari vendor bills ──
     ap_outstanding = 0.0

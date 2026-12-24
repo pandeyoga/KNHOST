@@ -31,9 +31,9 @@ router = APIRouter(prefix="/api")
 
 
 async def _next_supplier_code() -> str:
-    """KN-A12 / KN-D15 — sequence ATOMIK bersama, satu generator untuk seluruh pemanggil."""
-    from core_utils import next_doc_number
-    return await next_doc_number("suppliers", "code", "SUP-", scheme="shared")
+    """KN-A12 / KN-D15 — satu pembuat nomor untuk seluruh pemanggil; G2-D — melewati nomor yang sudah dipakai."""
+    from services.supplier_service import kode_pemasok_baru
+    return await kode_pemasok_baru()
 
 
 async def _boleh_non_produk(actor: Dict[str, Any]) -> bool:
