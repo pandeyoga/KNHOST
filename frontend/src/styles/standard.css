@@ -131,6 +131,12 @@
 /* — Bilah alat daftar (judul → cakupan → cari/saring → Unduh) — */
 .kn-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 
+/* — G5-A: baris daftar yang seluruhnya bisa diklik (bukan tabel) — */
+.kn-baris-klik { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 36px; padding: 4px; border: 0; border-radius: var(--r-md);
+  background: transparent; color: var(--kn-text); text-align: left; cursor: pointer; }
+.kn-baris-klik:hover, .kn-baris-klik:focus-visible { background: var(--kn-action-soft); }
+@media (max-width: 640px) { .kn-baris-klik { min-height: 44px; } }
+
 /* — PK-44 (IA-04): baris yang dibuka lewat tautan dokumen (Jejak Dokumen / Dokumen Terkait) — latar aksi lembut + garis
      kiri (bukan warna saja). Dipasang layar lewat `rowClassName`/`className` selama baris itu sedang disorot. — */
 .row-focus, .row-focus > td { background: var(--kn-action-soft) !important; }

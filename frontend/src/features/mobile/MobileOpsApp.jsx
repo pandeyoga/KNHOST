@@ -2,7 +2,8 @@ import { can } from "../../config/roles";
 import { homeViewOf } from "./mobileLayout";
 import { susunTab } from "./mobileTabs";
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, ExternalLink } from "lucide-react";
+import { BarChart3, Loader2, ExternalLink } from "lucide-react";
+import Button from "../../components/Button";
 import axios, { API } from "../../services/apiClient";
 import TanyaKnView from "../tanya/TanyaKnView";
 import MobileShell from "./MobileShell";
@@ -189,7 +190,18 @@ export default function MobileOpsApp(props) {
     // K-12 (26 Okt) — Ringkas per peran: Desainer & Admin Sample melihat angka pekerjaannya; peran lain panel umum.
     kpi: { render: () => (roleSummaryKind(user?.role)
       ? <MobileRoleSummary kind={roleSummaryKind(user?.role)} selectedEntity={props.selectedEntity} onOpen={openFull} />
-      : <KpiPanel />) },
+      : (
+        <>
+          {/* G5-A — angka penjualan rinci satu ketukan dari Ringkas; menunya juga ada di Lainnya. */}
+          {can(perms, "sales_dashboard", "view") && (
+            <div className="px-3 pt-3">
+              <Button className="btn-touch w-full" icon={BarChart3} onClick={() => openFull("sales-dashboard", "sales-dashboard")}
+                testId="mobile-open-sales-dashboard">Dasbor Penjualan</Button>
+            </div>
+          )}
+          <KpiPanel />
+        </>
+      )) },
   };
   if (canPrice || canSpecial || canQueue) {
     // R5 — lencana = SEMUA yang menunggu keputusan Anda di tab ini: harga & pesanan khusus (diputus di HP) + antrean

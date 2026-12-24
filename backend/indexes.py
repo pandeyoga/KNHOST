@@ -138,9 +138,11 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("created_at", A)],
         # G4-A — kartu pelanggan › Surat Jalan (id pesanan → muatan) dan SJ per pesanan (`shipment_load_service`).
         [("order_id", A), ("created_at", A)],
+        [("updated_at", A)], [("created_at", A)],   # G5-A — dokumen berubah sejak penyusulan fakta terakhir
     ],
     "credit_notes": [
         [("entity_id", A), ("created_at", A)],
+        [("updated_at", A)], [("created_at", A)],   # G5-A
     ],
     # Tanya KN F1 — tabel fakta penjualan.
     "fact_sales_lines": [
@@ -428,6 +430,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("receipt_date", D)],
         # PM-T3 — daftar "Belum terverifikasi lebih dari N hari" per PT.
         [("entity_id", A), ("bank_verified", A), ("receipt_date", A)],
+        [("updated_at", A)], [("created_at", A)], [("voided_at", A)],   # G5-A — penyusulan fakta insentif
         # LB-T4 — kwitansi dari laporan bayar (rujukan balik `payment_report_id`): unik parsial di REQUIRED_UNIQUE_INDEXES.
     ],
     "tax_invoices": [

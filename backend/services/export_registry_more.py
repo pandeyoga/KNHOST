@@ -1,6 +1,7 @@
 """L11 lanjutan — dataset tambahan: analitik Finance (LN-111), rapor staf (LN-112), dan pemetaan sisa koleksi bisnis."""
 from typing import Any, Dict, List
 
+from services.definisi_penjualan import NILAI_BARIS, RASIO_BARIS, saring_pesanan
 from services.export_registry import C, CUSTOMER_JOIN, ENTITY_JOIN, J, PRODUCT_JOIN, SUPPLIER_JOIN, WAREHOUSE_JOIN
 
 _T = {"s": "string", "n": "number", "m": "money", "d": "date", "t": "datetime", "b": "bool"}
@@ -322,15 +323,15 @@ EXCLUDED_MORE = {
 _RET = ("sales_return", "view")
 # UAT 24 Okt (P6.4) — "Penjualan per desain": satu baris per desain → SKU, pelanggan, SO, qty, nilai, REPEAT.
 # Sumber sama dengan panel Pemakaian desain (P1.4): SO hidup yang memuat SKU ber-`design_id` desain itu.
-_LIVE_SO = {"status": {"$nin": ["cancelled", "draft", "rejected"]}}
+_LIVE_SO = saring_pesanan()   # G5-A — pesanan yang dihitung sebagai penjualan (satu definisi)
 DESIGN_SALES_STAGES = [
     {"$lookup": {"from": "products", "localField": "id", "foreignField": "design_id", "as": "_p"}},
     {"$lookup": {"from": "sales_orders", "let": {"pids": "$_p.id"}, "as": "_so", "pipeline": [
-        {"$match": _LIVE_SO}, {"$unwind": "$items"},
+        {"$match": _LIVE_SO}, {"$addFields": {"_rasio": RASIO_BARIS}}, {"$unwind": "$items"},
         {"$match": {"$expr": {"$in": ["$items.product_id", "$$pids"]}}},
         {"$group": {"_id": "$id", "customer_id": {"$first": "$customer_id"}, "created_at": {"$first": "$created_at"},
                     "qty": {"$sum": {"$ifNull": ["$items.quantity", 0]}},
-                    "value": {"$sum": {"$ifNull": ["$items.line_total", {"$ifNull": ["$items.subtotal", 0]}]}},
+                    "value": {"$sum": {"$multiply": [NILAI_BARIS, "$_rasio"]}},   # G5-A — angka Pesanan (tanpa PPN)
                     "units": {"$addToSet": "$items.unit"}}}]}},
     {"$addFields": {
         "sku_count": {"$size": "$_p"}, "so_count": {"$size": "$_so"},

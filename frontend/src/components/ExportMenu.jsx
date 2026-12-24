@@ -14,7 +14,9 @@
  * Props: dataset · label (kata benda, mis. "kedatangan") · scope ("work"|"active"|"all") · filters · search
  * (teks) · sort · dateRange · entityId · locationView · columns · screenFilter (saringan layar milik server) · legacyCsv (fungsi) · disabled · testId ·
  * unsupported (teks alasan: saringan layar yang belum bisa diikuti berkas server → butir Excel/CSV server dinonaktifkan
- * dengan alasan tertulis, bukan diam-diam mengunduh data yang lebih luas dari layar).
+ * dengan alasan tertulis, bukan diam-diam mengunduh data yang lebih luas dari layar) ·
+ * sumber (G5-A) = { url: (format) => alamat GET, formats: [{ key, label, hint }] } untuk layar yang berkasnya disusun
+ * endpoint-nya sendiri (mis. Dasbor Penjualan: Excel dan PDF). Izin unduh dijaga pemanggil dan server.
  */
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
@@ -63,7 +65,7 @@ function saveBlob(blob, name) {
 
 export default function ExportMenu({
   dataset, label = "data", scope = "active", filters, search, sort, dateRange, entityId, locationView = false,
-  columns, legacyCsv = null, disabled = false, testId = "export", className = "", unsupported = "", requires = null, screenFilter = "",
+  columns, legacyCsv = null, disabled = false, testId = "export", className = "", unsupported = "", requires = null, screenFilter = "", sumber = null,
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState("");
@@ -73,7 +75,7 @@ export default function ExportMenu({
   const boxRef = useRef(null);
   // `requires` = [modul, aksi] izin LIHAT dataset sumber bila berbeda dari izin layar (mis. retur antar-PT →
   // interco_finance.view) — tombol tidak ditawarkan kepada yang pasti ditolak server.
-  const server = !!dataset && canCurrent("data_export", "export") && (!requires || canCurrent(requires[0], requires[1]));
+  const server = !!sumber || (!!dataset && canCurrent("data_export", "export") && (!requires || canCurrent(requires[0], requires[1])));
 
   // Esc menutup lapisan TERATAS saja (INV-UI-10) — menu ini di dalam pop-up tidak ikut menutup pop-up-nya.
   useEscapeClose(open, () => setOpen(false));
@@ -86,7 +88,7 @@ export default function ExportMenu({
 
   if (!server && !legacyCsv) return null;
 
-  const options = EXPORT_FORMATS.filter((f) => (f.key === "xlsx" ? server : (server || legacyCsv)));
+  const options = sumber ? sumber.formats : EXPORT_FORMATS.filter((f) => (f.key === "xlsx" ? server : (server || legacyCsv)));
 
   async function run(format) {
     setOpen(false);
@@ -97,7 +99,8 @@ export default function ExportMenu({
     setBusy(format);
     try {
       const body = buildExportSpec({ dataset, format, label, scope, filters, search, sort, dateRange, entityId, locationView, columns, screenFilter });
-      const res = await axios.post(`${API}/export-center/quick`, body, { responseType: "blob" });
+      const res = sumber ? await axios.get(sumber.url(format), { responseType: "blob" })
+        : await axios.post(`${API}/export-center/quick`, body, { responseType: "blob" });
       if (res.status === 202) {
         const info = JSON.parse(await blobText(res.data));
         setNotice(info.message || "Ekspor besar diproses di latar — unduh di Pusat Export → Pekerjaan.");
@@ -107,7 +110,7 @@ export default function ExportMenu({
       saveBlob(res.data, name);
       const rows = res.headers?.["x-export-rows"];
       notifySuccess(`${rows ? `${Number(rows).toLocaleString("id-ID")} baris` : "Berkas"} diunduh`,
-        format === "xlsx" ? "Excel — lembar Ringkasan memuat saringan & cakupan." : "CSV titik-koma untuk Excel Indonesia.");
+        format === "pdf" ? "PDF berkop PT." : format === "xlsx" ? "Excel — lembar Ringkasan memuat saringan & cakupan." : "CSV titik-koma untuk Excel Indonesia.");
     } catch (e) {
       setError(await blobErrorText(e));
     } finally {

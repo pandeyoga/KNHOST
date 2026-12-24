@@ -23,7 +23,7 @@ import { alamatUtama } from "../../../utils/alamatPelanggan";
 // Admin Sales mewarisi menu sales (ROLE_NAV) — beda satu: beranda = Meja Admin Sales.
 // link notifikasi (id view desktop) → layar HP.
 const NOTIF_SUB = { "internal-requests": "internal", "special-orders": "special", "price-approvals": "price-status", "sales-returns": "returns",
-  returns: "returns", amendments: "amendments", "customers-crm": "crm", crm: "crm", "sample-orders": "sample-orders", leads: "leads", "crm-leads": "leads", "hr-visits": "visits" };
+  returns: "returns", amendments: "amendments", "customers-crm": "crm", crm: "crm", "sample-orders": "sample-orders", leads: "leads", "crm-leads": "leads", "sales-dashboard": "order-dashboard", "hr-visits": "visits" };
 const NOTIF_ORDERS = ["orders", "pending-so", "sales-orders", "sales"];
 
 export default function MobileSalesApp(props) {

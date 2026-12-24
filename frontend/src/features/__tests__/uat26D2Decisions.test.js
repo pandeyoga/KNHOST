@@ -4,7 +4,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import StockAnalyticsView, { fmtCoverage, fmtMa } from "../inventory/StockAnalyticsView";
-import OrderDashboard from "../orders/OrderDashboard";
+import KeadaanPesanan from "../sales/dashboard/KeadaanPesanan";
 import InspectionDetailPanel from "../inspections/InspectionDetailPanel";
 import ReturnTimelinePanel from "../sales/ReturnTimelinePanel";
 import InventorySummaryCards from "../wms/inventory/InventorySummaryCards";
@@ -120,14 +120,13 @@ test("K-04 kartu Stok Rendah menyebut cakupan definisi tunggal", async () => {
 });
 
 // ── K-06 + B2 ─────────────────────────────────────────────────────────────────
+// G5-A — KPI ini pindah dari Dasbor Pesanan (dihapus) ke bagian "Keadaan pesanan" di Dasbor Penjualan; aturannya tetap.
 test("K-06 KPI Pesanan = Menunggu persetujuan saja (bukan + Dipesan + Disetujui)", async () => {
-  const summary = { pending_count: 4, pending_basis: "Pesanan berstatus Menunggu persetujuan · semua tanggal · tanpa pesanan sample",
-    by_status: { waiting_approval: { count: 4 }, reserved: { count: 9 }, approved: { count: 2 } }, expiring_soon_count: 0,
-    periods: { "7d": { revenue: 0, fulfilled_count: 0, orders: 0, by_status: {}, avg_order_value: 0, top_customers: [] } } };
-  const { host, root } = await mount(<OrderDashboard orders={[]} summary={summary} />);
-  expect(q(host, "order-dashboard-pending-label").textContent).toBe("Menunggu persetujuan");
-  expect(q(host, "order-dashboard-pending").textContent).toBe("4");
-  expect(q(host, "order-dashboard-pending-breakdown").textContent).toMatch(/tanpa pesanan sample/);
+  const summary = { pending_count: 4, by_status: { waiting_approval: { count: 4 }, reserved: { count: 9 }, approved: { count: 2 } }, expiring_soon_count: 0 };
+  axios.get.mockResolvedValue({ data: summary });
+  const { host, root } = await mount(<KeadaanPesanan />);
+  expect(q(host, "penjualan-perlu-persetujuan").textContent).toMatch(/^Menunggu persetujuan4$/);
+  expect(q(host, "penjualan-keadaan").textContent).toMatch(/tanpa pesanan sample/);
   expect(host.textContent).not.toMatch(/Belum diproses/);
   await act(async () => { root.unmount(); });
 });

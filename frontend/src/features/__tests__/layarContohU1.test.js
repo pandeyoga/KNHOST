@@ -19,7 +19,6 @@ jest.mock("../../hooks/usePagedList", () => ({
     prev: () => {}, next: () => {}, setPageSize: () => {}, refresh: () => {}, fetchAll: async () => [] }),
 }));
 jest.mock("../orders/OrderDetailPanel", () => ({ OrderDetailPanel: () => <div data-testid="isi-rincian" /> }));
-jest.mock("../orders/OrderDashboard", () => () => null);
 jest.mock("../sales/ReturnDetail", () => () => <div data-testid="isi-retur" />);
 jest.mock("../wms/RollJourneyPopup", () => ({ rollId }) => <div data-testid="isi-jejak">{rollId}</div>);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;

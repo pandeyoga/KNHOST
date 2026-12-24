@@ -45,6 +45,7 @@ export const PAGE_META = {
   // jatuh ke cadangan "Kain Nusantara" / kicker "Workspace" (pengguna kehilangan konteks).
   "internal-requests":    { kicker: "Antar-PT", title: "Permintaan Internal (PIN)" },
   "todo-tasks":           { kicker: "Kerja saya",     title: "Tugas Saya · tugas manual & berulang" },
+  "sales-dashboard":      { kicker: "Penjualan",      title: "Dasbor Penjualan" },
   "ekatalog":             { kicker: "Penjualan",      title: "E-katalog untuk pelanggan" },   // G8-A
   "my-sales":             { kicker: "Penjualan",      title: "Penjualan Saya · pesanan, retur & outstanding" },
   "keep-pending":         { kicker: "Penjualan",      title: "Keep & Pending · pesanan menunggu" },

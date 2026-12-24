@@ -643,6 +643,10 @@
     "report",
     "extend_rounds"
    ],
+   "sales_dashboard": [
+    "view",
+    "export"
+   ],
    "sales_force": [
     "view",
     "update",
@@ -1392,6 +1396,10 @@
     "report",
     "extend_rounds"
    ],
+   "sales_dashboard": [
+    "view",
+    "export"
+   ],
    "sales_force": [
     "view",
     "update",
@@ -2064,6 +2072,10 @@
     "report",
     "extend_rounds"
    ],
+   "sales_dashboard": [
+    "view",
+    "export"
+   ],
    "sales_force": [
     "view",
     "update",
@@ -2665,6 +2677,10 @@
     "view",
     "create"
    ],
+   "sales_dashboard": [
+    "view",
+    "export"
+   ],
    "sales_return": [
     "view",
     "create",
@@ -2908,6 +2924,10 @@
    ],
    "rnd": [
     "view"
+   ],
+   "sales_dashboard": [
+    "view",
+    "export"
    ],
    "sales_return": [
     "view",
@@ -5364,6 +5384,7 @@
    "pricelist",
    "product",
    "product_route",
+   "sales_dashboard",
    "sales_return",
    "sample_order",
    "template",
@@ -5679,6 +5700,9 @@
    "od_pricing",
    "order",
    "sales_return"
+  ],
+  "sales-dashboard": [
+   "sales_dashboard"
   ],
   "sales-orders": [
    "internal_request",

@@ -568,12 +568,10 @@ async def admin_home(entity_id: Optional[str] = None,
     if entity_id and entity_id != "all":
         scope["entity_id"] = entity_id
     live = {"status": {"$nin": list(DEAD_STATUSES)}}
-    month_orders = await db.sales_orders.find(
-        {**scope, **live, "created_at": _month_range()}, {"_id": 0}).to_list(20000)
-    today = _today_range()
-    live_today = [o for o in month_orders if today["$gte"] <= str(o.get("created_at") or "") < today["$lt"]]
-    today_sales = round(sum(_order_grand_total(o) for o in live_today), 2)
-    sales_mtd = round(sum(_order_grand_total(o) for o in month_orders), 2)
+    # G5-A (keputusan pemilik #2) — angka Pesanan: tanpa PPN, tanpa batal/draf/sample; sama dengan Dasbor Penjualan.
+    from services.definisi_penjualan import total_pesanan
+    jual_hari = await total_pesanan({**scope, "created_at": _today_range()})
+    jual_bulan = await total_pesanan({**scope, "created_at": _month_range()})
     period_paid = await db.sales_orders.find(
         {**scope, **live, "payments.0": {"$exists": True}}, {"_id": 0, "payments": 1}).to_list(20000)
     collected_mtd = round(sum(float(p.get("amount") or 0) for o in period_paid for p in (o.get("payments") or [])
@@ -606,8 +604,8 @@ async def admin_home(entity_id: Optional[str] = None,
     return {
         "period": period,
         "sales": {
-            "today": today_sales, "today_orders": len(live_today),
-            "mtd": sales_mtd, "collected_mtd": collected_mtd,
+            "today": jual_hari["nilai"], "today_orders": jual_hari["jumlah"],
+            "mtd": jual_bulan["nilai"], "mtd_orders": jual_bulan["jumlah"], "collected_mtd": collected_mtd,
         },
         "ar": {"outstanding": ar_all["outstanding"], "overdue": ar_all["overdue"],
                "ar_ledger": ar_all["ar_ledger"], "exposure": ar_all["exposure"],

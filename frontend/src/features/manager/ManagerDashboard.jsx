@@ -128,7 +128,7 @@ export default function ManagerDashboard({ token, selectedEntity }) {
           <KPICard icon={TrendingUp} label="Pesanan Hari Ini" value={summary?.orders_today ?? "—"} color="#007AFF" loading={loading} />
           {/* Audit UI 24 Okt (085↔092): angka ini = NILAI PESANAN (SO) yang masuk 30 hari terakhir,
               bukan pendapatan jurnal bulan berjalan di Posisi & Kontrol. */}
-          <KPICard icon={Star} label="Nilai Pesanan 30 Hari" value={summary?.monthly_revenue !== undefined ? fmtCur(summary.monthly_revenue) : "—"} sub="nilai SO masuk · bukan pendapatan jurnal" color="#34C759" loading={loading} />
+          <KPICard icon={Star} label="Nilai Pesanan 30 Hari" value={summary?.monthly_revenue !== undefined ? fmtCur(summary.monthly_revenue) : "—"} sub="pesanan tanpa PPN dan tanpa pesanan batal" color="#34C759" loading={loading} />
           {/* K-06 (26 Okt) — sama dengan KPI Pesanan: SO berstatus Menunggu persetujuan, tanpa pesanan sample. */}
           <KPICard icon={Clock} label="Menunggu Persetujuan" value={summary?.pending_approvals ?? "—"} sub="SO menunggu persetujuan · tanpa sample" color="#FF9500" loading={loading} />
           {/* K-04 (26 Okt) — definisi tunggal "Stok rendah": per produk per badan usaha, 0 < tersedia (papan stok) < 100. */}
@@ -136,10 +136,10 @@ export default function ManagerDashboard({ token, selectedEntity }) {
           <KPICard icon={CheckCircle} label="Stock Opname Menunggu" value={summary?.pending_cycle_counts ?? "—"} sub="Menunggu review" color="#5856D6" loading={loading} />
         </div>
 
-        {/* D-17 — analitik pesanan (corong, pelanggan teratas, kecepatan) = SATU dasbor di Pesanan. */}
+        {/* D-17, G5-A — angka penjualan (grafik, pelanggan, barang, tahap pesanan) = SATU layar di Penjualan. */}
         <LinkCard testId="manager-dashboard-orders-link" icon={BarChart2} className="mt-4"
-          what="Analitik pesanan (corong status, pelanggan teratas, kecepatan pesanan)"
-          where="Penjualan › Pesanan › Dasbor & Analitik" view="orders" label="Buka Dasbor Pesanan" />
+          what="Angka penjualan (grafik, pembanding, pelanggan, barang, tahap pesanan)"
+          where="Penjualan › Dasbor Penjualan" view="sales-dashboard" label="Buka Dasbor Penjualan" />
 
         {/* Row: Utilization + Stock Aging */}
         <div className="mt-4 grid gap-4 lg:grid-cols-2">

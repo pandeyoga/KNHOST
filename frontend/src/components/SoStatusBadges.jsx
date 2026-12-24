@@ -1,5 +1,5 @@
 // F4 — Lencana tahap + alasan berhenti berbasis STAGE+SUB-STATUS (SSOT 2-level). Urutan tahap lengkap: tab Perjalanan pesanan.
-// Reusable di OrderDetailPanel, OrdersView, OrderDashboard.
+// Reusable di OrderDetailPanel, OrdersView.
 import StatusBadge from "./StatusBadge";
 import { getStage, getSubStatus, stageMeta, subStatusLabel } from "../utils/soStatus";
 

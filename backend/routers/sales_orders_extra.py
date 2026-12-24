@@ -23,6 +23,7 @@ from services import sales_ownership        # FASE E-8 (E8.4/US11) — "Pesanan 
 from services import owner_scope            # G1-E — PT + cakupan pemilik satu pintu
 from services import so_cancel_service      # BTP-2 — permintaan batal + persetujuan
 from services import line_scope             # FASE L — pagar & penyaring lini produk
+from services import definisi_penjualan as penjualan   # G5-A — satu definisi angka penjualan
 from services import alert_ops_service as _alerts   # R5 — satu definisi Backorder (status) & baris pendingan
 from pagination import (is_paged, get_page_params, build_search, merge_query,
                        fetch_page, envelope, parse_sort)
@@ -264,43 +265,31 @@ async def get_orders_stats(request: Request, entity_id: str = None,
         return _n < dt < _n + timedelta(hours=_jam)
     expiring_soon = sum(1 for order in reserved_orders if order.get("reservation_expires_at") and _exp(order))
 
-    # KN-D18 — omzet dihitung di SERVER atas SELURUH pesanan ter-scope (bukan 20 baris
-    # halaman pertama) dan memakai grand_total (setelah diskon & PPN) — sama dengan layar
-    # pesanan & buku besar; kartu dasbor tidak lagi menjumlah `total_amount` bruto.
-    _fulfilled = ["confirmed", "partially_picked", "picked", "partially_shipped", "shipped", "dispatched", "done"]
+    # KN-D18 — dihitung di SERVER atas SELURUH pesanan ter-scope (bukan 20 baris halaman pertama). G5-A (keputusan
+    # pemilik #2) — angkanya = Pesanan (`definisi_penjualan`: tanpa PPN, tanpa batal), sama dengan Dasbor Penjualan;
+    # dulu memakai total termasuk PPN dari status terpenuhi saja.
     _now = datetime.now(timezone.utc)
     revenue: Dict[str, Any] = {}
     periods: Dict[str, Any] = {}
-    _gt = {"$ifNull": ["$grand_total", "$total_amount"]}
     # G3-C — "pelanggan teratas" menurut omzet membocorkan peringkat nilai bila harga jual tersamar: urut jumlah pesanan.
     from services.nominal import tersembunyi_untuk
-    top_sort = ({"count": -1, "_id": 1} if "harga_jual" in await tersembunyi_untuk(actor)
-                else {"revenue": -1, "_id": 1})
+    top_urut = "jumlah" if "harga_jual" in await tersembunyi_untuk(actor) else "nilai"
     for key, days in (("7d", 7), ("30d", 30), ("90d", 90)):
         cutoff = (_now - timedelta(days=days)).isoformat()
         pscope = {**scope, "created_at": {"$gte": cutoff}}
-        agg = await db.sales_orders.aggregate([
-            {"$match": {**pscope, "status": {"$in": _fulfilled}}},
-            {"$group": {"_id": None, "count": {"$sum": 1}, "grand_total": {"$sum": _gt}}},
-        ]).to_list(1)
-        row = agg[0] if agg else {}
-        cnt = int(row.get("count", 0) or 0)
-        gt = round(float(row.get("grand_total", 0) or 0), 2)
+        jual = await penjualan.total_pesanan(pscope)
+        cnt, gt = jual["jumlah"], jual["nilai"]
         revenue[key] = {"count": cnt, "grand_total": gt}
         # G3 D4-ORDER-01 — seluruh widget periode dihitung di SERVER pada scope yang sama.
-        top = await db.sales_orders.aggregate([
-            {"$match": {**pscope, "status": {"$in": _fulfilled}}},
-            {"$group": {"_id": "$customer_id", "name": {"$first": "$customer_name"},
-                        "count": {"$sum": 1}, "revenue": {"$sum": _gt}}},
-            {"$sort": top_sort}, {"$limit": 5}]).to_list(5)
+        top = await penjualan.nilai_per_pelanggan(pscope, limit=5, urut=top_urut)
         by_status = {d["_id"]: d["n"] for d in await db.sales_orders.aggregate([
             {"$match": pscope}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]).to_list(100)}
         periods[key] = {
             "orders": sum(by_status.values()), "by_status": by_status,
             "fulfilled_count": cnt, "revenue": gt,
             "avg_order_value": round(gt / cnt, 2) if cnt else 0.0,
-            "top_customers": [{"customer_id": t["_id"], "name": t.get("name") or "", "count": t["count"],
-                               "revenue": round(float(t["revenue"] or 0), 2)} for t in top],
+            "top_customers": [{"customer_id": t["customer_id"], "name": t["customer_name"], "count": t["jumlah"],
+                               "revenue": t["nilai"]} for t in top],
         }
 
     return {
@@ -327,8 +316,8 @@ async def get_orders_stats(request: Request, entity_id: str = None,
         # (dulu + reserved + approved = "Belum diproses"). Populasi = daftar Pesanan (tanpa sample, cakupan sama).
         "pending_count": int((status_counts.get("waiting_approval") or {}).get("count", 0)),
         "pending_basis": "Pesanan berstatus Menunggu persetujuan · semua tanggal · tanpa pesanan sample",
-        "avg_basis": "rata-rata = revenue status terpenuhi ÷ jumlah pesanan terpenuhi pada periode yang sama",
-        "revenue_basis": "grand_total (setelah diskon & PPN) · status terpenuhi · seluruh pesanan ter-scope",
+        "avg_basis": penjualan.KETERANGAN["rata_rata"],
+        "revenue_basis": penjualan.KETERANGAN[penjualan.PESANAN],
     }
 
 

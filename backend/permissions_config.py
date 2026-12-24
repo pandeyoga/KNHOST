@@ -1536,3 +1536,17 @@ for _role, _mods in G8A_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Gelombang besar G5-A — Dasbor Penjualan (`/api/penjualan/*`): `sales_dashboard.view` melihat angka penjualan dalam
+# cakupan data perannya, `sales_dashboard.export` mengunduh laporannya. Penerima bawaan = peran yang hari ini melihat angka
+# penjualan: Admin, Manajer, Finance (K-FIN-01: setara Manajer, ditulis eksplisit), Sales, Admin Sales. Sales hanya melihat
+# bagiannya sendiri (`data_scope`). Instalasi lama menerima pasangan baru sekali lewat
+# `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+G5A_DEFAULT_PAIRS = {r: {"sales_dashboard": ("view", "export")}
+                     for r in ("admin", "manager", "finance", "sales", "sales_admin")}
+for _role, _mods in G5A_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
