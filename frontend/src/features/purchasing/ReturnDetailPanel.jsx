@@ -38,7 +38,7 @@ const TETAP = "TETAP";
 /** Grade tiap roll saat barang kembali: pilihannya dari Master Grade; bawaan = grade tidak diubah (SSOT-15). */
 function GradeKembali({ roll, value, onChange, grades, testId }) {
   return (
-    <KNSelect data-testid={testId} className="field !py-1 min-w-[120px]" value={value || TETAP} onValueChange={onChange}
+    <KNSelect data-testid={testId} className="field !py-1 !w-[150px] shrink-0" value={value || TETAP} onValueChange={onChange}
       aria-label={`Grade roll ${roll.roll_no || roll.roll_id}`}
       options={[{ value: TETAP, label: roll.grade ? `Tetap ${roll.grade}` : "Grade tetap" },
         ...grades.filter((g) => g.code !== roll.grade).map((g) => ({ value: g.code, label: `Grade ${g.code}` }))]} />
