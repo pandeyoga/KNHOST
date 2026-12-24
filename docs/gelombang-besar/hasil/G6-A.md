@@ -31,22 +31,21 @@ Status: putaran 3 (perbaikan sesudah tinjauan ulang), menunggu tinjauan.
 - Putaran 1: uji server 15 + 201 + 112, layar 97 + 293 lulus; `tests/test_uat24_f3.py` 1 dari 15 gagal (klaim desain, bukan dari unit ini).
 - Putaran 2: 46 dari 61 uji baru gagal di kode lama; sesudahnya uji unit 69, uji terkait 785, layar 43 lulus. Merah yang juga merah tanpa
   putaran 2: `test_G6C2_nama_field_biaya_dikenal_saringan`, 7 dari 25 uji HTTP `test_l03_ln033_*` + `test_fe01_od_cancel_item`.
-- MongoDB asli, dua orang bersamaan: 16 dari 16 pemeriksaan lulus (pembelian dari dua pintu, amandemen, pembatalan, RFQ, SPK makloon): jumlah
-  dokumen hidup selalu pas, tidak pernah lebih, tidak ada kunci tertinggal.
-- Foto dilihat: form (1366, 1920, 390), daftar, rincian sales (1366, 390), panel "Beli sisa 40 yard", pilihan sebab, dan surat labdip berfoto.
-- Penjaga: ui_baku, detail_modal, pemilih_alamat, list_export, config_text, config_fallback, status_history, notification_audience, pintu_status,
-  atomic_claim lolos. `verify_ui_standard` merah pada berkas unit lain; tidak ada pelanggaran dari unit ini.
-- Putaran 3: @@P3@@
+- MongoDB asli, dua orang bersamaan (putaran 2): 16 dari 16 pemeriksaan lulus; jumlah dokumen hidup selalu pas, tidak ada kunci tertinggal.
+- Foto dilihat: form (1366, 1920, 390), daftar, rincian sales (1366, 390), panel "Beli sisa 40 yard", pilihan sebab, surat labdip berfoto.
+- Penjaga (putaran 3): pintu_status, doc_fence, atomic_claim, role_gate_api, scope_guard, ui_baku lolos.
+- Putaran 3: sapuan semua rute baca oleh tiga pembaca dan dua uji sisa beli gagal di kode lama, lulus sesudahnya. @@HIJAU@@ MongoDB asli: PO
+  dikurangi ke 60 selagi pencatatannya terhenti lalu dilanjutkan = 60; RFQ sisa 40 bersamaan tombol pesanan, 9 kali = 60 + 40. Foto dilihat.
 - Belum dijalankan: `tests_mem` penuh, jest penuh, gate (bagian integrator).
 
 ## Dampak ke fitur lain
 - Target sample dan tenggat desain dari pesanan khusus = lama tahapnya, bukan lagi tanggal yang dibutuhkan pelanggan.
-- Kolom unduhan "Perkiraan kirim" berganti nama "Tanggal dibutuhkan" (isinya memang itu), ditambah "Perkiraan selesai" dan "Terlambat".
+- Kolom unduhan "Perkiraan kirim" berganti nama "Tanggal dibutuhkan", ditambah "Perkiraan selesai" dan "Terlambat".
 - Data baru: `perkiraan`, `rencana_tahap`, `arahan` di pesanan khusus; `perkiraan_selesai`, `perkiraan_sebab`, `perkiraan_alasan` di desain,
   sample, PO; `special_order_ids` di PO; `pr_line_no` di baris RFQ. Data lama tidak diubah.
 - Permintaan Pembelian yang PO-nya berkurang kembali "disetujui" dengan sisa jumlahnya; Meja Kerja dan saran titik pesan memakai sisa itu.
-- 8 pengaturan baru `sales.special_order_lama_*` (Penjualan) dan tugas harian "Perkiraan Selesai Pesanan Khusus" pukul 07.10.
-- Peta modul: `special_order_perkiraan.py`, `perkiraan_selesai.py`, `{PerkiraanSelesai,DaftarPesananKhusus,LacakPesanan,WarnaDiminta}.jsx`.
+- 8 pengaturan baru `sales.special_order_lama_*` dan tugas harian "Perkiraan Selesai Pesanan Khusus" 07.10. Rute baru yang mengirim sample
+  wajib memakai `services/penyaji_sample.py`; modul lain: `special_order_perkiraan.py`, `perkiraan_selesai.py`.
 - Uji lama diubah karena aturannya berganti: `masukan16NovOD` (M10–M13), `pesananKhususSebagian`, `uat24F3` (layar & server);
   `test_GB_G1A_isi_pesanan_khusus` (judul "Catatan pesanan" menjadi "Catatan internal", ada baris arahan).
 

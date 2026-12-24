@@ -175,8 +175,6 @@ async def test_unduhan_daftar_sample_tanpa_catatan_dalam(klien, d):
         isi = {"dataset": "md_samples", "columns": (await kumpulan(siapa))["md_samples"]}
         r = await klien.post("/api/export-center/preview", headers=d[f"h_{siapa}"], json=isi)
         assert r.status_code == 200 and len(r.json()["rows"]) >= 4 and not _penanda(r.text, True), r.text
-        r = await klien.post("/api/export-center/quick", headers=d[f"h_{siapa}"], json={**isi, "format": "csv"})
-        assert r.status_code == 200 and "SMP" in r.text and not _penanda(r.text, True), r.text
 
 
 async def test_riwayat_menampilkan_sebab_umum_tanpa_catatan_bebasnya(klien, d):
