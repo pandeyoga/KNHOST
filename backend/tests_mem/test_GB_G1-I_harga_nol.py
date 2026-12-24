@@ -130,15 +130,17 @@ async def test_G1I_X118_U6_barang_impor_bmm_bertanda(klien, db, h):  # noqa: F81
 
 
 async def test_G1I_X118_U7_dasbor_menandai_barang_berharga_pt(klien, db, sesi):
-    """Kartu katalog membaca harga umum dari dasbor; harga PT ditandai supaya tidak ditulis "belum ditetapkan"."""
+    """Kartu katalog membaca harga umum; harga PT ditandai supaya tidak ditulis "belum ditetapkan" (G5-D: dari katalog
+    per halaman, dulu dari dasbor)."""
     ada, kosong, umum = await _barang(db, KANDA), await _barang(db, KANDA), await _barang(db, KANDA, 20_000)
     r = await klien.post("/api/pricelist", headers=await sesi("admin@kainnusantara.id", entitas=KANDA), json={
         "entity_id": KANDA, "product_id": ada["id"], "sell_price": 30_000})
     assert r.status_code == 200, r.text
     for pt, harap in ((KANDA, [True, None, None]), (KSC, [None, None, None]), ("all", [True, None, None])):
-        r = await klien.get("/api/dashboard", headers=await sesi("admin@kainnusantara.id", entitas=pt))
+        r = await klien.get("/api/products/katalog", headers=await sesi("admin@kainnusantara.id", entitas=pt),
+                            params={"per": "barang", "ids": ",".join(b["id"] for b in (ada, kosong, umum))})
         assert r.status_code == 200, r.text
-        p = {x["id"]: x for x in r.json()["products"]}
+        p = {x["id"]: x for x in r.json()["items"]}
         assert [p[b["id"]].get("harga_pt_ada") for b in (ada, kosong, umum)] == harap, pt
         assert p[ada["id"]]["price"] == 0   # angkanya tidak berubah: harga dasar tetap harga umum
 

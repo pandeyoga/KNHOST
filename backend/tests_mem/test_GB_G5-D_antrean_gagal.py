@@ -1,7 +1,5 @@
 """G5-D — lencana jurnal gagal dan pita "belum punya HPP" tampil di hampir setiap layar; pencariannya (yang hampir selalu nol)
 tidak boleh memindai koleksi yang tumbuh setiap hari. Kebijakan R&D dibaca sekali muat dengan isi yang sama."""
-import pytest
-
 TUMBUH = {"cash_transactions", "ar_receipts", "shipments", "wms_tasks", "vendor_bills", "inventory_movements", "purchase_orders",
           "interco_transactions", "interco_returns", "purchase_returns", "contra_bons", "credit_notes", "fin_depreciation_entries"}
 
@@ -26,16 +24,17 @@ def test_roll_tanpa_hpp_berindeks():
     assert {"unit_cost", "cost_missing"} <= awal
 
 
-@pytest.mark.parametrize("pt", ["", "ent_ksc"])
-async def test_kebijakan_rnd_sekali_muat_isinya_sama(aplikasi, monkeypatch, pt):
+async def test_kebijakan_rnd_sekali_muat_isinya_sama(aplikasi, monkeypatch):
     from services import config_resolver as cr, rnd_gate
-    satu = {k.split(".", 1)[1]: await cr.value_of(k, {"entity_id": pt}) for k in rnd_gate.POLICY_KEYS}
-    n = []
-    asli = cr._stored_rows
+    asli, n = cr._stored_rows, []
 
     async def hitung(*a, **k):
         n.append(1)
         return await asli(*a, **k)
-    monkeypatch.setattr(cr, "_stored_rows", hitung)
-    assert await rnd_gate.policy(pt) == satu
-    assert len(n) == 1
+    for pt in ("", "ent_ksc"):
+        satu = {k.split(".", 1)[1]: await cr.value_of(k, {"entity_id": pt}) for k in rnd_gate.POLICY_KEYS}
+        n.clear()
+        with monkeypatch.context() as m:
+            m.setattr(cr, "_stored_rows", hitung)
+            assert await rnd_gate.policy(pt) == satu
+        assert len(n) == 1, pt

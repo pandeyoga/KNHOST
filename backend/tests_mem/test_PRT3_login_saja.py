@@ -142,12 +142,15 @@ async def test_PRT3_U6_dasbor_hanya_bagian_berizin(klien, akun, sesi, db, peran_
     assert [o["id"] for o in j["orders"]] == ["so_uji_prt3"]
     assert j["metrics"]["active_orders"] == 1
     assert j["customers"] == [] and j["products"] == [] and j["warehouses"] == []
+    katalog = "/api/products/katalog?per=barang"   # G5-D — daftar barang pindah dari dasbor ke katalog per halaman
+    assert await _kode(klien, "GET", katalog, ta) == 403
     # bagian lain mengikuti izinnya sendiri (S1)
     tb = await _ta(akun, sesi, peran_tanpa_acuan, {"customer": ["view"], "product": ["view"], "warehouse": ["view"]},
                    "TA U6 master")
     j = (await klien.get("/api/dashboard", headers=tb)).json()
     assert j["orders"] == [] and j["metrics"]["active_orders"] == 0
-    assert j["customers"] and j["products"] and j["warehouses"]
+    assert j["customers"] and j["warehouses"] and j["metrics"]["products"] > 0 and j["products"] == []
+    assert (await klien.get(katalog, headers=tb)).json()["items"]
     assert j["metrics"]["available_by_unit"] == {} and j["stock_scope"] == {}
     tc = await _ta(akun, sesi, peran_tanpa_acuan, {"inventory": ["view"]}, "TA U6 stok")
     j = (await klien.get("/api/dashboard", headers=tc)).json()
