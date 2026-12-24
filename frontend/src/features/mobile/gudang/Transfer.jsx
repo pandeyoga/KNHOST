@@ -75,7 +75,7 @@ function Ajukan({ awal, onTutup, onJadi }) {
       <KotakPindai testId="hp-transfer-pindai" terus onKode={tambah} sibuk={sibuk === "pindai"} hasil={hasil} />
       <div className="m-card space-y-3 p-3">
         {rolls.length ? <Rinci isi={[["Dari", kerja.nama(dari)]]} /> : <PilihGudang label="Dari gudang" nilai={dari} onPilih={(v) => setAsal(v)} gudang={kerja.gudang} testId="hp-transfer-asal" />}
-        <PilihGudang label="Ke gudang" nilai={tujuan} onPilih={setTujuan} gudang={kerja.gudang} kecuali={dari} testId="hp-transfer-tujuan" />
+        <PilihGudang label="Ke gudang" nilai={tujuan} onPilih={setTujuan} gudang={kerja.semua} kecuali={dari} testId="hp-transfer-tujuan" />
         <label className="block"><span className="field-label">Catatan (boleh kosong)</span><input className="kn-input-touch" value={catatan} onChange={(e) => setCatatan(e.target.value)} data-testid="hp-transfer-catatan" /></label>
       </div>
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-transfer-galat" />

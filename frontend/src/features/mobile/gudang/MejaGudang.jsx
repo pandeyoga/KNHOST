@@ -65,8 +65,8 @@ export default function MejaGudang({ user, buka, bukaLengkap }) {
           {tunggu.map((r) => {
             const p = PUTUSAN[r.jenis];
             return (
-              <KartuKerja key={r.id} testId={`hp-meja-${r.id}`} judul={r.title} pt={r.entity_id} lencana={<StatusBadge tone="info" label={p.nama} />}
-                keterangan={[r.note, [r.number !== r.id && r.number, r.days_waiting > 0 && `menunggu ${r.days_waiting} hari`].filter(Boolean).join(", ")]}
+              <KartuKerja key={r.id} testId={`hp-meja-${r.id}`} judul={r.rute || r.title} pt={r.entity_id} lencana={<StatusBadge tone="info" label={p.nama} />}
+                keterangan={[r.rute && r.title, r.note, [r.jumlah_roll > 0 && `${r.jumlah_roll} roll`, r.number !== r.id && r.number, r.days_waiting > 0 && `menunggu ${r.days_waiting} hari`].filter(Boolean).join(", ")]}
                 aksi={<>
                   <Button className="btn-touch" onClick={() => p.buka(r)} testId={`hp-meja-lihat-${r.id}`}>Lihat</Button>
                   {p.boleh && <Button jenis="bahaya" className="btn-touch" sibuk={sibuk === `${r.id}-false`} disabled={Boolean(sibuk)} onClick={() => jalan(r, false)} testId={`hp-meja-tolak-${r.id}`}>Tolak</Button>}

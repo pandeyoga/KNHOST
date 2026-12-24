@@ -27,13 +27,21 @@ const jumlah = (t) => (Number(t.picked_qty) || 0) - (Number(t.shipped_qty) || 0)
 export function kalimatCek(h, simulasi = false) {
   if (!h) return null;
   const n = (k) => h[k]?.length || 0;
-  if (h.result === "clean") return { baik: true, teks: `Cek muat cocok: ${h.matched} dari ${h.expected} roll.` };
+  if (h.result === "clean") return { baik: true, teks: `Cek muat cocok: ${h.manifest?.length || h.expected || 0} roll.` };
   if (h.result === "override") return { baik: true, teks: `Boleh berangkat tanpa cek muat, disetujui ${h.by || "atasan"}: ${h.reason || ""}` };
   if (h.result === "simulated" && simulasi && !n("missing") && !n("extra") && !n("untagged_unresolved")) return { baik: true, teks: "Cek muat cocok (mode latihan)." };
   if (h.result === "simulated") return { baik: false, teks: "Cek muat ini hanya latihan, belum bisa dipakai berangkat." };
   if (h.result === "manual_unverified") return { baik: false, teks: "Rollnya baru dicatat dengan tangan. Pindai dengan alat pembaca label, atau minta persetujuan atasan." };
   return { baik: false, teks: [n("missing") && `${n("missing")} roll belum terbaca`, n("extra") && `${n("extra")} roll bukan milik pesanan ini`, n("untagged_unresolved") && `${n("untagged_unresolved")} roll tanpa label RFID`]
     .filter(Boolean).join(", ") || "Cek muat belum cocok." };
+}
+
+/** Penolakan berangkat karena cek muat atau label: kalimat server untuk kantor diganti kalimat gudang. Sebab lain (bayar, mutu) apa adanya. */
+export function kalimatDitolak(teks, d = {}) {
+  if (!/Loading Check|bertag/i.test(teks)) return teks;
+  const n = (d.untagged_rolls || []).length;
+  if (d.last_result) return `Belum boleh berangkat. ${kalimatCek(d.last_result, d.rfid_simulation).teks}`;
+  return n ? `Belum boleh berangkat. ${n} roll belum bertag: cetak labelnya, atau minta Admin Gudang mengecek muatannya.` : "Belum boleh berangkat. Cek dulu roll yang naik ke truk.";
 }
 
 export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
@@ -51,7 +59,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
   const izin = (a) => can(user?.permissions, "wms", a);
   const jalan = async (kunci, fn, kalimat = "Belum berhasil. Coba lagi.") => {
     setSibuk(kunci); setGalat("");
-    try { const r = await fn(); await cek.muat({ quiet: true }); return r; } catch (e) { setGalat(apiErrorText(e, kalimat)); return null; } finally { setSibuk(""); }
+    try { const r = await fn(); await cek.muat({ quiet: true }); return r; } catch (e) { setGalat(kalimatDitolak(apiErrorText(e, kalimat), cek.data || {})); return null; } finally { setSibuk(""); }
   };
   const mulai = () => { setHasil(null); return jalan("cek", () => axios.post(`${API}${dasar}/start`, null, { params: { warehouse_id: gudang } })); };
   const terbaca = new Set([...(sesi?.scanned_epcs || [])]);
@@ -119,7 +127,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
       {sesi && <KotakPindai testId="hp-muat-pindai" terus onKode={pindaiMuat} sibuk={sibuk === "pindai"} hasil={hasil} />}
       <div className="m-card space-y-3 p-3">
         <p className="kn-hp-title">{t.customer_name || t.order_number}</p>
-        <Rinci isi={[["Pesanan", t.order_number], ["Gudang", t.warehouse_name], ["Kirim ke", t.kota_tujuan], ["Pengantar", t.pengantar]]} />
+        <Rinci isi={[["Pesanan", t.customer_name && t.order_number], ["Gudang", t.warehouse_name], ["Kirim ke", t.kota_tujuan], ["Pengantar", t.pengantar]]} />
         <div className="space-y-1 border-t border-kn-divider pt-2">
           {muatan.tugas.map((x) => <p key={x.id} className="flex justify-between gap-2 kn-hp-info"><span className="min-w-0 break-words">{x.product_name}</span><b className="shrink-0 tabular-nums">{formatQty(jumlah(x))} {x.unit}</b></p>)}
         </div>
@@ -147,7 +155,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
         </section>
       )}
       <TombolBawah testId="hp-muat-bawah">
-        {sesi ? <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "selesai"} onClick={selesaiCek} testId="hp-muat-cek-selesai">Selesai cek {nAda} roll</Button>
+        {sesi ? <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "selesai"} disabled={!nAda} onClick={selesaiCek} testId="hp-muat-cek-selesai">Selesai cek {nAda} roll</Button>
           : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "berangkat"} onClick={berangkat} testId="hp-muat-berangkat">Berangkatkan</Button>}
       </TombolBawah>
     </Subhalaman>

@@ -50,7 +50,7 @@ const PINDAH = { potong: ["outbound", { bagian: "potong" }], sample: ["outbound"
 /** Notifikasi → layar HP dokumennya (jenis dari server, `notification_doc_ref`). `nomor` = daftar disaring nomor dokumennya:
  *  pesanan dan PO adalah dokumen kantor, di gudang keduanya berupa barang yang harus diambil atau diterima. */
 const KABAR = {
-  sales_order: { layar: "outbound", nomor: true }, purchase_order: { layar: "inbound", nomor: true }, wms_outbound: { layar: "outbound" }, wms_inbound: { layar: "inbound" },
+  sales_order: { layar: "outbound", nomor: true }, purchase_order: { layar: "inbound", nomor: true }, picking_task: { layar: "outbound" }, grn: { layar: "inbound" },
   goods_receipt: { layar: "surat-jalan" }, warehouse_transfer: { layar: "transfer" }, cycle_count: { layar: "opname" }, sales_return: { layar: "terima-retur" },
   repair_order: { layar: "perbaikan" }, logistics_delivery: { layar: "pengiriman" }, todo_task: { layar: "tugas" },
 };

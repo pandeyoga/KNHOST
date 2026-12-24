@@ -39,7 +39,9 @@ function Hasil({ task, hasil, buka, onTutup }) {
         <p className="kn-hp-support">{rolls.slice(0, 6).map((r) => r.roll_no).join(", ")}{rolls.length > 6 ? `, dan ${rolls.length - 6} lagi` : ""}</p>
       </div>
       {hasil.peringatan.map((p) => <p key={p} className="notice-bar warning">{p}</p>)}
-      <Button jenis="utama" className="btn-touch btn-primary-cta w-full" icon={MapPin} onClick={() => buka("rak", { rolls, dari: task.po_number || task.product_name })} testId="hp-terima-ke-rak">Taruh di rak</Button>
+      {hasil.karantina && <p className="notice-bar" data-testid="hp-terima-tunggu">Sesudah lolos periksa, roll ini muncul di Penempatan rak.</p>}
+      <Button jenis={hasil.karantina ? "biasa" : "utama"} className={`btn-touch w-full ${hasil.karantina ? "" : "btn-primary-cta"}`} icon={MapPin} onClick={() => buka("rak", { rolls, dari: task.po_number || task.product_name })} testId="hp-terima-ke-rak">
+        {hasil.karantina ? "Taruh di rak pemeriksaan" : "Taruh di rak"}</Button>
       <PrintRfidButton source={`grn:${task.id}`} rollIds={rolls.map((r) => r.id)} lastJob={null} className="secondary-button btn-touch w-full" testId="hp-terima-cetak" label="Cetak label roll"
         title="Cetak label roll hasil penerimaan" />
       <Button className="btn-touch w-full" icon={Printer} onClick={() => printInboundRollLabels(task, rolls)} testId="hp-terima-cetak-hp">Cetak lewat HP ini</Button>
@@ -107,7 +109,7 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
     try {
       const r = await offlinePost(`${API}/inbound/tasks/${task.id}/complete`, { rolls: [] }, { label: `Selesai terima ${task.product_name || ""}`.trim() });
       if (r.queued) { notifySuccess("Tersimpan di HP", "Diselesaikan begitu sinyal kembali."); onTutup(); return; }
-      const dibuat = r.data.created_rolls || [];
+      const dibuat = (r.data.created_rolls || []).map((x) => ({ ...x, warehouse_id: task.warehouse_id, product_id: task.product_id, product_name: task.product_name, length_remaining: x.length }));
       setHasil({ rolls: dibuat, karantina: r.data.status === "qc_pending" || dibuat.some((x) => x.status === "quarantine"), peringatan: r.data.placement_warnings || [] });
       onBerubah?.();
     } catch (e) { setGalat(apiErrorText(e, "Penerimaan belum bisa diselesaikan.")); } finally { setSibuk(false); }

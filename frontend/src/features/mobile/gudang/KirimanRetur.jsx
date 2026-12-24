@@ -44,7 +44,7 @@ function Baru({ onTutup, onJadi }) {
   const [f, setF] = useState({ kind: "gudang", mode: "own_fleet", dest: "", carrier: "", tracking_no: "", driver: "", vehicle: "" });
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
-  const tujuan = kerja.gudang.filter((g) => (g.roles || []).some((r) => ["inspection", "return"].includes(r)));
+  const tujuan = kerja.semua.filter((g) => (g.roles || []).some((r) => ["inspection", "return"].includes(r)));
   useEffect(() => { if (tujuan.length === 1 && !f.dest) setF((x) => ({ ...x, dest: tujuan[0].id })); }, [tujuan.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   const luar = f.mode === "third_party";
   const isian = (k, label) => <label className="block"><span className="field-label">{label}</span>
@@ -62,7 +62,7 @@ function Baru({ onTutup, onJadi }) {
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-kiriman-galat" />
       <ChipSaring testId="hp-kiriman-asal" nilai={f.kind} onPilih={(kind) => setF((x) => ({ ...x, kind }))} pilihan={[{ key: "gudang", label: "Dari gudang" }, { key: "toko", label: "Dari toko pelanggan" }]} />
       {f.kind === "gudang" && <PilihGudang label="Gudang asal" nilai={kerja.id} onPilih={kerja.pilih} gudang={kerja.gudang} kecuali={f.dest} testId="hp-kiriman-gudang" />}
-      <PilihGudang label="Tujuan" nilai={f.dest} onPilih={(dest) => setF((x) => ({ ...x, dest }))} gudang={tujuan.length ? tujuan : kerja.gudang} testId="hp-kiriman-tujuan" />
+      <PilihGudang label="Tujuan" nilai={f.dest} onPilih={(dest) => setF((x) => ({ ...x, dest }))} gudang={tujuan.length ? tujuan : kerja.semua} testId="hp-kiriman-tujuan" />
       <PemilikBarang pemilik={pemilik} testId="hp-kiriman-pemilik" selectClassName="kn-input-touch text-left" />
       <ChipSaring testId="hp-kiriman-cara" nilai={f.mode} onPilih={(mode) => setF((x) => ({ ...x, mode }))} pilihan={[{ key: "own_fleet", label: "Kendaraan sendiri" }, { key: "third_party", label: "Ekspedisi" }]} />
       <div className="grid grid-cols-2 gap-2">{luar ? <>{isian("carrier", "Ekspedisi")}{isian("tracking_no", "Nomor resi")}</> : <>{isian("driver", "Sopir")}{isian("vehicle", "Kendaraan")}</>}</div>

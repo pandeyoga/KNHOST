@@ -111,7 +111,9 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
             <Button className="btn-touch flex-1" disabled={!(parseDecimal(darurat.qty) > 0) || darurat.alasan.trim().length < 5} onClick={ambilDarurat} testId="hp-ambil-darurat-simpan">Catat</Button></div>
         </div>
       ) : <Button jenis="teks" className="btn-touch w-full" onClick={() => setDarurat({ qty: "", alasan: "" })} testId={`mw-pick-emergency-toggle-${task.id}`}>Label tidak bisa dipindai</Button>)}
-      {task.order_id && <DocumentActionsBar docType="picking_list" sourceId={task.order_id} number={task.order_number} label="Surat Pengambilan Barang" currentUser={user} compact autoCheckSignature={false} hideWhatsapp hideEsign />}
+      {task.order_id && (
+        <div className="m-card flex items-center gap-2 p-3" data-testid="hp-ambil-surat"><span className="min-w-0 flex-1 kn-hp-info">Surat pengambilan barang</span>
+          <DocumentActionsBar docType="picking_list" sourceId={task.order_id} number={task.order_number} label="Surat Pengambilan Barang" currentUser={user} compact autoCheckSignature={false} hideWhatsapp hideEsign /></div>)}
       {bisa && (Number(task.picked_qty) || 0) - (Number(task.shipped_qty) || 0) > 0 && (
         <TombolBawah testId="hp-ambil-bawah"><Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} onClick={onMuat} testId="hp-ambil-muat">
           {nSudah >= rolls.length ? "Lanjut muat" : `Muat ${nSudah} roll dulu`}</Button></TombolBawah>

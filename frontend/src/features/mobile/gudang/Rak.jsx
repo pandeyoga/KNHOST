@@ -50,7 +50,7 @@ export default function Rak({ muatan, selesaiMuatan }) {
     sudah: (_k, t) => (sudah.some((x) => x.id === t.roll.id && x.rak === t.rak.code) ? `${t.roll.roll_no} sudah di rak ${t.rak.code}` : ""),
     kirim: (_k, t) => ({ url: `${API}/inventory/putaway`, data: { roll_id: t.roll.id, bin_id: t.rak.bin_id, ...(t.alasan ? { override_reason: t.alasan } : {}) }, label: `Taruh ${t.roll.roll_no} di rak ${t.rak.code}` }),
     berhasil: (_d, _k, t) => { antre.muat({ quiet: true }); return { teks: `${t.roll.roll_no} di rak ${t.rak.code}` }; },
-    gagal: (e) => { penuh.current = e.response?.data?.detail?.code === "BIN_CAPACITY_FULL"; return penuh.current ? { jenis: "gagal", teks: "Rak ini sudah penuh" } : null; },
+    gagal: (e) => { penuh.current = e.response?.data?.detail?.code === "BIN_CAPACITY_FULL"; return { jenis: "gagal", teks: penuh.current ? "Rak ini sudah penuh" : apiErrorText(e, "Belum berhasil. Coba lagi.") }; },
   });
   const taruh = async (r, b) => {
     const kirim = (alasan) => pindai.terima(r.id, { roll: r, rak: b, alasan });
@@ -81,6 +81,7 @@ export default function Rak({ muatan, selesaiMuatan }) {
     try { r = await cariRoll(kode); } catch (e) {
       pindai.kabar("gagal", e.response?.status === 404 ? `${kode} bukan roll atau rak di gudang ini` : apiErrorText(e, "Belum terbaca."), roll ? "Pindai kode rak untuk roll ini." : ""); return;
     }
+    if (r.warehouse_id && !kerja.boleh(r.warehouse_id)) { pindai.kabar("gagal", `${r.roll_no} ada di ${kerja.nama(r.warehouse_id)}`, "Itu di luar gudang tugas Anda."); return; }
     if (r.warehouse_id && r.warehouse_id !== kerja.id) { kerja.pilih(r.warehouse_id); setRakTetap(null); pilihRoll(r); pindai.kabar("cocok", r.roll_no, `Ada di ${kerja.nama(r.warehouse_id)}. Pindai raknya.`); return; }
     if (rakTetap) { await taruh(r, rakTetap); return; }
     pilihRoll(r); pindai.kabar("cocok", `${r.roll_no} dipilih`, "Sekarang pindai raknya.");
