@@ -306,6 +306,7 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
             outcome=ret.get("supplier_outcome") or prs.OUTCOME_AP_CREDIT)
     if ret["status"] not in ("draft", "pending_approval"):
         raise ValueError(f"Retur {ret['number']} sudah {ret['status']}")
+    await _barang_retur_qc_ada(ret)
 
     now = now_iso()
     if ret.get("supplier_flow"):
@@ -321,6 +322,23 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
     # DIRECT — finalisasi penuh (stok + DN + AP + GL).
     return await _finalize_supplier_return_financials(
         ret, actor=approved_by, notes=notes, outcome=prs.OUTCOME_AP_CREDIT)
+
+
+async def _barang_retur_qc_ada(ret: Dict[str, Any]) -> None:
+    """G7-T (KB-12) — retur dari tolak QC memotong hutang tanpa mengambil stok lagi (rollnya sudah keluar saat QC), jadi
+    barang yang benar-benar keluar lewat retur ini diperiksa: retur kembar dari keputusan QC yang dulu terputus tidak
+    boleh menagih barang yang sama dua kali."""
+    if ret.get("source") != "qc_reject":
+        return
+    minta = round(sum(float(i.get("qty_base") or 0) for i in ret.get("items") or []), 2)
+    keluar = 0.0
+    async for m in db.inventory_movements.find({"ref_type": "purchase_return", "ref_id": ret["id"],
+                                                "movement_type": "qc_reject_return"}, {"_id": 0, "quantity": 1}):
+        keluar += abs(float(m.get("quantity") or 0))
+    if keluar < minta - 0.05:
+        raise ValueError(f"Barang retur {ret.get('number', '')} tidak lengkap: {keluar:g} dari {minta:g} keluar lewat retur "
+                         "ini. Keputusan QC-nya terputus di tengah jalan atau returnya kembar. Lanjutkan keputusan QC "
+                         "tugas itu, atau tolak retur ini.")
 
 
 async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, notes: str,

@@ -28,12 +28,24 @@ def open_backorder_qty(order: Dict[str, Any], product_id: str = "") -> float:
 
 
 async def recompute_so_status(order_id: str) -> str:
-    """Hitung ulang status SO dari task outbound. Return status final (atau lama bila tak berubah)."""
+    """Hitung ulang status SO dari task outbound. Return status final (atau lama bila tak berubah).
+
+    G7-T (SKM-01) — tulisannya bersyarat status yang dibaca dan tidak menyentuh pesanan yang sedang dibatalkan: dulu
+    pindai-ambil di sela pembatalan menghidupkan lagi pesanan yang rollnya sudah dilepas."""
+    for _ in range(5):
+        hasil = await _recompute_so_status(order_id)
+        if hasil is not None:
+            return hasil
+    return (await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "status": 1}) or {}).get("status") or ""
+
+
+async def _recompute_so_status(order_id: str) -> Optional[str]:
+    """Satu percobaan; None = pesanan berubah sejak dibaca (ulangi)."""
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         return ""
     cur = order.get("status")
-    if cur in TERMINAL_SO or cur in PRE_FULFILL:
+    if cur in TERMINAL_SO or cur in PRE_FULFILL or (order.get("saga_lock") or {}).get("action") == "order_cancel":
         return cur  # jangan ganggu pre-confirm / terminal
 
     tasks = await db.wms_tasks.find(
@@ -70,8 +82,9 @@ async def recompute_so_status(order_id: str) -> str:
     # F4 — sinkronkan stage + sub_status (turunan dari status fulfillment final).
     from services.so_status import stage_fields
     set_doc.update(stage_fields({**order, **set_doc}))
-    await db.sales_orders.update_one({"id": order_id}, {"$set": set_doc})
-    return new_status
+    res = await db.sales_orders.update_one({"id": order_id, "status": cur, "saga_lock.action": {"$ne": "order_cancel"}},
+                                           {"$set": set_doc})
+    return new_status if res.matched_count else None
 
 
 async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
