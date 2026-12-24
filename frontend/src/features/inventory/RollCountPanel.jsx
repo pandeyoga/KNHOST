@@ -48,7 +48,7 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
   const run = async (fn, okMsg) => {
     setErr(""); setMsg("");
     try { const r = await fn(); if (okMsg) setMsg(typeof okMsg === "function" ? okMsg(r.data) : okMsg); await load(); onChanged?.(); return r.data; }
-    catch (e) { setErr(apiErrorText(e)); return null; }
+    catch (e) { await load(); onChanged?.(); setErr(apiErrorText(e)); return null; }   // G3-A — sebagian bisa sudah diterapkan
   };
   const snapshot = () => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scope`, { node_id: node }), (d) => `Snapshot dibekukan: ${d.expected_rolls} roll diharapkan.`);
   const doScan = async () => {
@@ -64,7 +64,7 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
   const recountMissing = (rollId) => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-missing-recount`, { roll_id: rollId }),
     "Hitung ulang tercatat — roll akan dihapus dari stok saat finalisasi disetujui.");
   const finalize = () => {
-    const new_rolls = Object.entries(specs).filter(([, v]) => v.product_id && v.owner_entity_id)
+    const new_rolls = unknownLines.map((l) => [l.id, specs[l.id] || {}]).filter(([, v]) => v.product_id && v.owner_entity_id)
       .map(([scan_id, v]) => ({ scan_id, product_id: v.product_id, owner_entity_id: v.owner_entity_id, qty: v.qty === "" ? null : v.qty }));
     return run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-finalize`, { reason, new_rolls, zero_cost_reason: zeroCost }),
       (d) => (d.recount?.length ? d.message : "Opname per roll difinalisasi sesuai SOP — koreksi diterapkan sekali."));

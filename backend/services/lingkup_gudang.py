@@ -29,11 +29,12 @@ jalan, roll) lewat `KLAUSA`; yang tidak berkaitan tetap dipagari PT penugasan.
    Perlu tahu boleh/tidak:            `if await boleh_di_gudang(ctx, gudang_id): …`
    Perlu menolak dengan pesan jelas:  `await wajib_di_gudang(ctx, gudang_id, "memuat barang di gudang ini")`
    Memilih gudang untuk aksi tulis:   `await whscope.assert_usable(gudang_id, ctx.pt_izin_gudang, action="…")`
+   Menambah antrean gudang di meja:   `{**await saring_antrean(scope, "<koleksi>"), …}`, bukan `scope` langsung
 """
 from __future__ import annotations
 
 import re
-from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from fastapi import HTTPException
 
@@ -274,7 +275,7 @@ async def _pesanan(ids: List[str]) -> Dict[str, Any]:
     w = {"warehouse_id": {"$in": ids}}
     so = set(await db.wms_tasks.distinct("order_id", {**w, "flow_type": "outbound"}))
     so |= set(await db.shipments.distinct("order_id", w))
-    so |= set(await db.inventory_rolls.distinct("reserved_ref.id", w))
+    so |= set(await db.inventory_rolls.distinct("reserved_ref.id", {**w, "reserved_ref.id": {"$gt": ""}}))   # indeks parsial
     return {"id": {"$in": sorted(str(x) for x in so if x)}}
 
 
@@ -394,6 +395,59 @@ async def saring_kaitan(collection: str, query: Dict[str, Any], ctx: Any, kolom_
     q = dict(query)
     q["$and"] = [*(q.get("$and") or []), {"$or": [{kolom_pt: {"$in": list(ctx.pt_tugas or [])}}, klausa]}]
     return q
+
+
+# ─── Meja kerja (Meja Saya, Kotak Kerja, Meja Gudang) ───────────────────────────────────────────────────────────────
+class CakupanMeja(dict):
+    """Cakupan meja kerja petugas yang dibatasi lokasi. Isinya sendiri = PT penugasannya, untuk antrean yang bukan pekerjaan
+    gudang; antrean gudang mengambil saringannya dari `saring_antrean`."""
+
+    def __init__(self, ctx: Any, entity_id: Optional[str] = None):
+        self.ctx, self.entity_id = ctx, entity_id if entity_id and entity_id != "all" else None
+        self.saringan: Dict[str, Dict[str, Any]] = {}   # per koleksi, sekali hitung untuk satu permintaan
+        self.klausa: Dict[str, Tuple[Any, Any]] = {}
+        super().__init__(entity_id={"$in": [e for e in ctx.pt_tugas if self.entity_id in (None, e)]})
+
+    def __repr__(self) -> str:   # kunci simpanan isi meja (`kotak_kerja_service`): gudang berganti = isi lain
+        return f"CakupanMeja({dict(self)}, gudang={sorted(self.ctx.warehouse_ids or [])}, pt={self.entity_id})"
+
+
+async def _dua_klausa(scope: CakupanMeja, koleksi: str) -> Tuple[Any, Any]:
+    """(menyangkut gudangnya, menyangkut gudang lain); (None, None) = koleksi yang tidak dikaitkan dengan gudang."""
+    if koleksi not in scope.klausa:
+        from services.location_scope import query_for
+        ids = list(scope.ctx.warehouse_ids)
+        lain = await db.warehouses.distinct("id", {"id": {"$nin": ids}})
+        ini, luar = [await klausa_gudang(koleksi, w) or query_for(koleksi, w) for w in (ids, lain)]
+        scope.klausa[koleksi] = (ini, luar)
+    return scope.klausa[koleksi]
+
+
+async def di_gudang_lain(scope: Optional[Dict[str, Any]], koleksi: str, ids: Iterable[str]) -> Set[str]:
+    """Dari `ids`: dokumen yang barangnya diketahui hanya ada di gudang lain. Kosong untuk akun yang tidak dibatasi lokasi."""
+    if not isinstance(scope, CakupanMeja):
+        return set()
+    ini, luar = await _dua_klausa(scope, koleksi)
+    if not ini:
+        return set()
+    return set(await db[koleksi].distinct("id", {"$and": [{"id": {"$in": list(ids)}}, luar, {"$nor": [ini]}]}))
+
+
+async def saring_antrean(scope: Optional[Dict[str, Any]], koleksi: str) -> Dict[str, Any]:
+    """Saringan satu antrean gudang di meja kerja. Petugas yang dibatasi lokasi (`CakupanMeja`): pekerjaan PT mana pun di
+    gudangnya, tanpa pekerjaan gudang lain — sama dengan daftar kerjanya. Dokumen tanpa kolom gudang dinilai dari kaitan
+    fisiknya; yang gudangnya belum diketahui tetap tampil untuk PT penugasannya. Akun lain: `scope` apa adanya."""
+    if not isinstance(scope, CakupanMeja):
+        return dict(scope or {})
+    if koleksi in scope.saringan:
+        return dict(scope.saringan[koleksi])
+    from entity_scope import resolve_work_scope
+    q = await resolve_work_scope(koleksi, {}, scope.ctx, scope.entity_id)
+    if koleksi in KLAUSA:
+        ini, luar = await _dua_klausa(scope, koleksi)
+        q["$and"] = [*(q.get("$and") or []), {"$or": [ini, {"$nor": [luar]}]}]
+    scope.saringan[koleksi] = q
+    return dict(q)
 
 
 def tolak(pesan: str = "Data di luar lokasi tugas Anda") -> None:
