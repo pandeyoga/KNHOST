@@ -2462,11 +2462,10 @@ async def create_inbound_roll(
     # dikonversi, biaya per satuan dasar ikut dikonversi agar NILAI roll tidak berubah.
     if unit_cost is not None and quantity > 0 and abs(quantity - qty_in) > 1e-9:
         _uc = round(float(unit_cost) * qty_in / quantity, 4)
-    if roll_id:   # G3 V3-MKO-01 — identitas deterministik: retry mengembalikan roll yang sama
-        existing = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
-        if existing:
-            return existing
-    roll = {
+    # G3 V3-MKO-01 — identitas deterministik: retry mengembalikan roll yang sama. G7-T — beserta mutasi & saldonya, yang
+    # belum sempat ditulis bila prosesnya mati tepat sesudah roll lahir.
+    existing = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) if roll_id else None
+    roll = existing or {
         "id": roll_id or new_id("roll"), "product_id": product_id, "owner_entity_id": owner_entity_id,
         "ownership_type": "internal", "consignor_ref": None,
         "warehouse_id": warehouse_id, "bin_id": bin_id,
@@ -2489,20 +2488,22 @@ async def create_inbound_roll(
         "created_at": now_iso(), "updated_at": now_iso(),
         "created_by": created_by, "created_by_name": created_by,
     }
-    await db.inventory_rolls.insert_one(dict(roll))
+    if not existing:
+        await db.inventory_rolls.insert_one(dict(roll))
     # ADAPTASI P0 (B-7) — satu mutasi per roll lewat penulis baku; id tetap bila `roll_id` diberikan (retry idempoten).
     # FASE U — satu baris mutasi menunjuk SATU roll fisik (`qty_rolls` = 1 diisi penulis baku).
     from services.movement_service import record_movement
-    await record_movement(
-        movement_type=movement_type, quantity=round(float(quantity), qty_places),
-        unit=prod.get("base_unit") or unit or "meter", product_id=product_id, warehouse_id=warehouse_id,
-        owner_entity_id=owner_entity_id, roll_id=roll["id"], lot=_lot_doc["lot_number"], lot_id=_lot_doc["id"],
-        batch=batch, source_document=meta.get("source_document") or ref_id,
-        source_doc_type=meta.get("source_doc_type", ""), source_doc_id=meta.get("source_doc_id", ""),
-        actor=meta.get("actor"), reason=meta.get("reason", ""), adaptasi=bool(meta.get("adaptasi")),
-        tanggal=meta.get("tanggal"), to_warehouse_id=meta.get("to_warehouse_id", ""),
-        to_bin_id=meta.get("to_bin_id", ""), to_bin_code=meta.get("to_bin_code", ""),
-        movement_id=f"mov_{roll['id']}" if roll_id else "")
+    if not (existing and await db.inventory_movements.find_one({"roll_id": roll_id, "movement_type": movement_type}, {"_id": 1})):
+        await record_movement(
+            movement_type=movement_type, quantity=round(float(quantity), qty_places),
+            unit=prod.get("base_unit") or unit or "meter", product_id=product_id, warehouse_id=warehouse_id,
+            owner_entity_id=owner_entity_id, roll_id=roll["id"], lot=_lot_doc["lot_number"], lot_id=_lot_doc["id"],
+            batch=batch, source_document=meta.get("source_document") or ref_id,
+            source_doc_type=meta.get("source_doc_type", ""), source_doc_id=meta.get("source_doc_id", ""),
+            actor=meta.get("actor"), reason=meta.get("reason", ""), adaptasi=bool(meta.get("adaptasi")),
+            tanggal=meta.get("tanggal"), to_warehouse_id=meta.get("to_warehouse_id", ""),
+            to_bin_id=meta.get("to_bin_id", ""), to_bin_code=meta.get("to_bin_code", ""),
+            movement_id=f"mov_{roll['id']}" if roll_id else "")
     await _lots.recompute(_lot_doc["id"])
     await rebuild_balance(product_id, warehouse_id, owner_entity_id)
     return roll

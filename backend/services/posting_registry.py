@@ -161,6 +161,9 @@ async def _retry_roll_correction(doc: Dict[str, Any], actor: Dict[str, Any]) -> 
     """ADAPTASI P4 — jurnal selisih qty Ubah data roll yang gagal: diulang dari `gl_plan` (nilai & label saat koreksi),
     source_id yang sama → tidak pernah dobel. Masih gagal → melempar (panel: 409)."""
     from services import gl_service as gl
+    if doc.get("status") == "processing":   # G7-T (KB-15) — prosesnya mati, bukan jurnalnya gagal
+        from services.roll_correction_service import lanjutkan
+        return await lanjutkan(doc)
     plan = doc.get("gl_plan") or {}
     sid = plan.get("source_id") or doc["id"]
     await gl.post_durable(
@@ -1387,6 +1390,7 @@ KINDS: Dict[str, Dict[str, Any]] = {
     #    `posters` kosong: `post_cycle_count_variance` tetap di garis dasar `fungsi` (pemanggil opname masih telanjang).
     "roll_correction": {
         "label": "Koreksi Data Roll", "collection": "roll_corrections", "failed_query": {"gl_status": "failed"},
+        "terhenti": {"$or": [{"gl_status": "pending"}, {"status": "processing", "lanjut": True}]},   # G7-T (KB-15)
         "entity_field": "entity_id", "number_field": "number", "amount_field": "gl_plan.amount_signed",
         "amount_abs": True, "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "", "posters": (), "retry": _retry_roll_correction},

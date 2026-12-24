@@ -1280,14 +1280,14 @@ async def _jalankan_kirim_bahan(mko_id: str, lk: Dict[str, Any], order: Dict[str
     order.pop(_saga.LOCK, None)
     if seq == 1:   # G7-T — sebelum kuncinya dilepas (idempoten): mati sesudahnya tidak meninggalkan cadangan menggantung
         await _mres.consume_for_issue(mko_id, input_pid, input_qty, actor_name, op=ref["id"])   # FIX-9
+    try:   # MP-T5a — surat jalan kirim bahan (dokumen; kegagalan tidak membatalkan pengiriman yang sudah tercatat)
+        await _record_shipment(order, step, actor_name=actor_name, sent_from=sent_from)   # G7-T — sebelum kunci dilepas
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[issue_step] surat jalan kirim bahan gagal dicatat: %s", exc)
     # FIX-3b — CAS token; G4 MT I-1 — tulisan terarah (potret dibaca SEBELUM klaim: `replace_one` dulu menimpa lampiran
     # progres & baris Riwayat yang masuk sesudahnya).
     await db.makloon_orders.update_one({"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal))
     await _post_step_gl(order, step)   # PK-18
-    try:   # MP-T5a — surat jalan kirim bahan (dokumen; kegagalan tidak membatalkan pengiriman yang sudah tercatat)
-        await _record_shipment(order, step, actor_name=actor_name, sent_from=sent_from)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[issue_step] surat jalan kirim bahan gagal dicatat: %s", exc)
     return safe_doc(order)
 
 

@@ -190,7 +190,8 @@ async def _kunci(roll: Dict[str, Any], exp: Dict[str, Any], cor_id: str) -> Opti
     return await db.inventory_rolls.find_one_and_update(
         {"id": roll["id"], "status": roll.get("status"), "reserved_ref": {"$in": [None, {}]},
          "length_reserved": {"$not": {"$gt": 0}}, **_filter_expected(roll, exp),
-         "$or": [{KUNCI: None}, {f"{KUNCI}.at": {"$lt": basi}}]},
+         # G7-T (KB-15) — panjang yang sudah berubah tetapi belum dicatat (`qty`) dituntaskan `lanjutkan` dulu
+         "$or": [{KUNCI: None}, {f"{KUNCI}.at": {"$lt": basi}, f"{KUNCI}.qty": {"$ne": True}}]},
         {"$set": {KUNCI: {"id": cor_id, "at": now_iso()}}, "$inc": {"correction_seq": 1}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
 
@@ -205,6 +206,38 @@ def _cas(kunci: Dict[str, Any], cor_id: str) -> Dict[str, Any]:
 
 async def _lepas(roll_id: str, cor_id: str) -> None:
     await db.inventory_rolls.update_one({"id": roll_id, f"{KUNCI}.id": cor_id}, {"$unset": {KUNCI: ""}})
+
+
+async def lanjutkan(cor: Dict[str, Any]) -> None:
+    """G7-T (KB-15) — koreksi yang prosesnya mati. Panjang roll sudah berubah → mutasi, jurnal, saldo, dan tagnya
+    dituntaskan dengan id yang sama (tidak pernah dua kali). Isian yang belum sempat berlaku TIDAK diteruskan: roll bisa
+    sudah berubah, jadi koreksinya tercatat "sebagian"/"gagal" dan staf mengulangnya."""
+    roll = await db.inventory_rolls.find_one({"id": cor["roll_id"]}, {"_id": 0}) or {}
+    ubah, op = cor.get("changes") or {}, roll.get(KUNCI) or {}
+    src = {"type": "roll_correction", "id": cor["id"], "ref": cor["id"], "adaptasi": cor.get("adaptasi"),
+           "action": "roll_correction", "collection": KOLEKSI, "number": cor["number"],
+           "label": f"Koreksi roll {cor.get('roll_no') or ''}".strip()}
+    berlaku = {"lot": roll.get("dye_lot") == ubah.get("lot"), "grade": roll.get("grade") == ubah.get("grade"),
+               "bin_id": roll.get("bin_id") == ubah.get("bin_id"), "note": roll.get("note") == ubah.get("note"),
+               "qty": bool((op.get("id") == cor["id"] and op.get("qty")) or await db.inventory_movements.find_one(
+                   {"id": f"mov_{cor['id']}_qty"}, {"_id": 1}))}
+    if "qty" in ubah and berlaku["qty"]:
+        asal = {**roll, "product_id": cor["product_id"], "warehouse_id": cor["warehouse_id"], "owner_entity_id": cor["entity_id"]}
+        plan = adj.rencana(asal, ubah["qty"], cor["before"]["length_remaining"])
+        s = adj.Langkah(source=src, reason=cor.get("reason") or "", actor=cor.get("actor"))
+        await s.mutasi(asal, plan, "roll_correction")
+        if not cor.get("adaptasi"):
+            await s.jurnal(asal, plan)
+        await s.bangun_ulang(asal)
+        if plan["consumed"]:
+            await s.pensiun_tag(roll)
+    applied = [k for k in ubah if berlaku.get(k)]
+    status = "applied" if len(applied) == len(ubah) else "partial" if applied else "failed"
+    akhir = await db.inventory_rolls.find_one({"id": cor["roll_id"]}, {"_id": 0}) or {}
+    await db[KOLEKSI].update_one({"id": cor["id"], "status": "processing"}, {"$set": {
+        "status": status, "applied": applied, "after": bentuk(akhir), "updated_at": now_iso(),
+        **({} if status == "applied" else {"error": PESAN_PUTUS})}})
+    await _lepas(cor["roll_id"], cor["id"])
 
 
 async def _ubah_lot(roll: Dict[str, Any], lot: str, src: Dict[str, Any], reason: str, actor: Dict[str, Any],
@@ -331,7 +364,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
            "label": f"Koreksi roll {roll.get('roll_no') or ''}".strip()}
     try:
         await db[KOLEKSI].insert_one({
-            "id": cor_id, "number": src["number"], "status": "processing", "roll_id": roll_id,
+            "id": cor_id, "number": src["number"], "status": "processing", "lanjut": True, "roll_id": roll_id,
             "roll_no": roll.get("roll_no") or "", "entity_id": owner, "warehouse_id": roll.get("warehouse_id") or "",
             "product_id": roll.get("product_id") or "", "changes": baru, "reason": reason, "source": source,
             "actor": {"id": actor.get("id") or "", "name": actor.get("name") or ""}, "adaptasi": adaptasi,
@@ -358,6 +391,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
                 # status roll dicek Langkah lewat `from_status`/status saat dibaca (transisi consumed menolak status
                 # di `extra_filter`) — syarat CAS lain sama dengan langkah lain
                 langkah=adj.Langkah(source=src, reason=reason, actor=actor, from_status=(kunci.get("status"),),
+                                    set_extra={f"{KUNCI}.qty": True},   # G7-T — tanda panjang sudah berubah
                                     cas_extra={k: v for k, v in cas.items() if k != "status"}))
             applied.append("qty")
             movement_ids += [hasil["movement"]["id"]] if hasil.get("movement") else []

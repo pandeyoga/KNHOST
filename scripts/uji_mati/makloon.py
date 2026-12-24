@@ -57,7 +57,7 @@ def lihat(c):
 
 if sys.argv[1] in ("kirim", "roll"):
     b = tiap_titik("kirim bahan " + sys.argv[1], spk, lambda c: ("POST", f"/makloon-orders/{c['id']}/issue", {
-        "step_seq": 1, "from_warehouse_id": GD, **({"roll_ids": c["roll"][:2]} if sys.argv[1] == "roll" else {})}, {"ent": PT}), lihat, ks)
+        "step_seq": 1, "from_warehouse_id": GD, **({"roll_ids": c["roll"][:2], "deviation_reason": "uji titik mati"} if sys.argv[1] == "roll" else {})}, {"ent": PT}), lihat, ks)
 else:
     b = tiap_titik("terima hasil", terkirim, lambda c: ("POST", f"/makloon-orders/{c['id']}/receive", {
         "step_seq": 1, "actual_output_qty": 24, "output_warehouse_id": GD, "supplier_dn": "SJ-UJI",
