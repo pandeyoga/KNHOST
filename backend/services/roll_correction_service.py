@@ -367,7 +367,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
             try:   # CAS: kunci koreksi + grade yang dilihat — tidak menimpa regrade QC yang terjadi bersamaan
                 varian = (await grade_service.set_roll_grade(
                     roll_id, baru["grade"], source="roll_correction", reason=reason, actor=actor,
-                    extra={"correction_id": cor_id, "number": src["number"]}, bs_tanpa_jurnal=adaptasi,
+                    extra={"correction_id": cor_id, "number": src["number"]},
                     cas={**cas, "grade": _cocok(roll.get("grade"))})).get("varian")
             except grade_service.GradeChanged as exc:
                 raise adj.RollChanged(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})) from exc

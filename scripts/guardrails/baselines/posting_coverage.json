@@ -146,13 +146,6 @@
    "alasan": "penanda gaya lama gl_posting; jenis goods_receipt terdaftar"
   },
   {
-   "lokasi": "services/initial_registration_approve.py:apply_group",
-   "fungsi_gl": "post_cycle_count_variance",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "selisih pendaftaran awal"
-  },
-  {
    "lokasi": "services/interco_money_service.py:twin_je",
    "fungsi_gl": "post_paired_entry",
    "jumlah": 2,
@@ -307,14 +300,7 @@
    "alasan": "selisih opname per roll"
   },
   {
-   "lokasi": "services/stock_count_roll_service.py:create_found_roll",
-   "fungsi_gl": "post_cycle_count_variance",
-   "jumlah": 1,
-   "pemilik": "belum ada",
-   "alasan": "selisih opname per roll"
-  },
-  {
-   "lokasi": "services/stock_count_service.py:apply_line",
+   "lokasi": "services/stock_count_service.py:jurnal_selisih",
    "fungsi_gl": "post_cycle_count_variance",
    "jumlah": 1,
    "pemilik": "belum ada",

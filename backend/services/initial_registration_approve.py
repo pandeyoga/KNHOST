@@ -6,7 +6,8 @@ Per kelompok (rencana `initial_registration_plan.build_plan`, angka sama dengan 
   2. baris lain → roll BARU `create_inbound_roll(acquired_via="initial_registration")` ber-id deterministik
      (sesi:baris), biaya rata-rata beku (K-OPN-02), tag RFID ditautkan `rfid_service.encode_tag(..., epc=...)`;
   3. roll lama tanpa pasangan → dihapus (`write_off_missing` tanpa jurnal per roll);
-  4. SATU jurnal selisih per kelompok (`gl.post_cycle_count_variance`, idempoten per source_id `sesi:reg:kelompok`)
+  4. SATU jurnal selisih per kelompok (`stock_count_service.jurnal_selisih`, idempoten per source_id
+     `sesi:reg:kelompok`; PT bermode adaptasi: tanpa jurnal)
      — hanya bila kelompok tuntas (atau pengecualian diterima penyetuju).
 Semua langkah idempoten → aman diulang sesudah gangguan; klaim saga sesi mencegah dua penyetuju bersamaan
 (gagal di tengah: kunci dilepas supaya pengulangan MELANJUTKAN). Sesi tuntas → area "terverifikasi pendaftaran"
@@ -130,11 +131,12 @@ async def _create(session: Dict[str, Any], line: Dict[str, Any], cost: float, ac
 
 
 async def apply_group(session: Dict[str, Any], g: Dict[str, Any], actor: str, accept_exceptions: bool) -> Dict[str, Any]:
-    from services import gl_service as gl
     from services import stock_count_roll_service as rcs
+    from services import stock_count_service as scs
     from services.roll_service import rebuild_balance
     sid = session["id"]
     old_ids = {r["id"] for r in g["old"]}
+    tanpa = await scs.tanpa_jurnal(g["owner_entity_id"])   # G1-I (X1-17) — PT mode adaptasi, dibaca sebelum menulis
     lines_out: List[Dict[str, Any]] = []
     exceptions: List[Dict[str, Any]] = []
     for ln in g["lines"]:
@@ -174,12 +176,10 @@ async def apply_group(session: Dict[str, Any], g: Dict[str, Any], actor: str, ac
                            "written_off": sum(1 for e in g["missing"] if e["id"] in wos), "journal_id": None, "at": now_iso(), "by": actor}
     if not exceptions or accept_exceptions:
         src = f"{sid}:reg:{g['key']}"
-        je = await gl.post_cycle_count_variance(source_id=src, entity_id=g["owner_entity_id"], amount_signed=value,
-                                                label=f"Pendaftaran awal {session.get('number') or session.get('name')} · {g['sku']}")
-        if not je:
-            je = await db.journal_entries.find_one({"source_type": "cycle_count_variance", "source_id": src,
-                                                    "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
-        res.update({"journal_id": (je or {}).get("id"), "status": "applied" if not exceptions else "accepted_with_exceptions"})
+        jurnal = await scs.jurnal_selisih(
+            src, g["owner_entity_id"], value,
+            f"Pendaftaran awal {session.get('number') or session.get('name')} · {g['sku']}", tanpa=tanpa)
+        res.update({**jurnal, "status": "applied" if not exceptions else "accepted_with_exceptions"})
     await rebuild_balance(g["product_id"], session["warehouse_id"], g["owner_entity_id"])
     return res
 

@@ -74,15 +74,15 @@ class GradeChanged(LookupError):
 async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: str = "",
                         actor: Optional[Dict[str, Any]] = None,
                         extra: Optional[Dict[str, Any]] = None,
-                        write_audit: bool = True, bs_tanpa_jurnal: bool = False,
+                        write_audit: bool = True,
                         cas: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Ubah grade sebuah roll dengan jejak lengkap (PS-09).
 
     `source` WAJIB salah satu enum `grade_change_source`. Untuk
     `manager_override`: aktor wajib pemegang `inventory.override_grade` DAN `reason` wajib diisi (D-23).
-    ADAPTASI P4 (koreksi roll): `bs_tanpa_jurnal=True` (mode adaptasi PT aktif) — turun ke BS tetap menurunkan nilai
-    dengan aturan yang sama (`bs_nilai.turunkan_nilai`) tetapi tanpa jurnal (A-1). `cas` = syarat tulis tambahan (kunci
-    koreksi + grade yang dilihat); tidak cocok → `GradeChanged`, tanpa tulisan apa pun.
+    Turun ke BS menurunkan nilai lewat `bs_nilai.turunkan_nilai`, yang membaca sendiri mode adaptasi PT roll (tanpa
+    jurnal, A-1). ADAPTASI P4 (koreksi roll): `cas` = syarat tulis tambahan (kunci koreksi + grade yang dilihat); tidak
+    cocok → `GradeChanged`, tanpa tulisan apa pun.
     KODE Task 7 (P-13) — produk yang kodenya membawa grade (kode baru `…-002-B`, varian lama bersumbu grade): roll
     PINDAH ke varian grade baru di tulisan yang sama (`grade_variant_service`; roll dicadangkan / varian nonaktif → 409
     sebelum tulisan apa pun; roll menunggu QC kedatangan dipindah saat keputusan QC). Hasil `varian` = ringkasan pindah
@@ -154,7 +154,7 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     # menurunkan nilai lagi.
     from services import bs_regrade
     await bs_regrade.kait_grade(roll_id, grade_before, grade_after, source=source, actor=actor,
-                                changed_at=entry["changed_at"], alasan=entry["reason"], tanpa_jurnal=bs_tanpa_jurnal)
+                                changed_at=entry["changed_at"], alasan=entry["reason"])
     if lanjut_galat is not None:
         raise gvs.galat_lanjutan(lanjut_galat) from lanjut_galat
 
