@@ -35,7 +35,7 @@ JENIS: Tuple[Jenis, ...] = (
     Jenis("verifikasi_toko", "Foto pemeriksaan toko pelanggan", ("kn7/customer-verification/",)),
     Jenis("kunjungan", "Foto kunjungan sales", ("kn7/visit/",)),
     Jenis("bukti_uang", "Bukti kas, bank, pajak, dan tagihan", (
-        "bank_statement_lines/", "cash_advance_settlements/", "petty_expenses/", "reimbursement_claims/",
+        "bank_statement_lines/", "biaya_kirim/", "cash_advance_settlements/", "petty_expenses/", "reimbursement_claims/",
         "supplier_prepayments/", "tax_remittances/", "vendor_bills/"), simpan_terus=True),
     Jenis("laporan_bayar", "Laporan pembayaran pelanggan", ("kn7/payment_reports/",), simpan_terus=True),
     Jenis("persetujuan", "Lampiran persetujuan", (

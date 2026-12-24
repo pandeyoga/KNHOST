@@ -148,7 +148,7 @@ async def ringkas(actor: Dict[str, Any], ctx: Any) -> Dict[str, int]:
         await hitung("perbaikan", "repair_orders", await cakupan_daftar("repair_orders", {"status": {"$in": PERBAIKAN_JALAN}}, ctx))
     if await boleh("logistics", "manage"):
         rows = await db.shipments.aggregate([
-            {"$match": await cakupan_daftar("shipments", {"logistics_id": {"$in": [None, ""]}}, ctx)},
+            {"$match": await cakupan_daftar("shipments", {"logistics_id": {"$in": [None, ""]}, "status": {"$nin": ["cancelled", "void"]}}, ctx)},
             {"$group": {"_id": {"$ifNull": ["$shipment_no", "$id"]}}}, {"$count": "n"}]).to_list(1)
         out["pengiriman"] = rows[0]["n"] if rows else 0
     if await boleh("task", "view"):

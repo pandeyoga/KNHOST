@@ -119,7 +119,8 @@ async def hitung_aktivitas(customer_id: str, entity_id: str) -> Dict[str, str]:
     ids = [o["id"] for o in baris]
     kirim = ""
     for i in range(0, len(ids), rb.KELOMPOK):
-        async for s in db.shipments.find({"order_id": {"$in": ids[i:i + rb.KELOMPOK]}}, {"_id": 0, "created_at": 1}) \
+        async for s in db.shipments.find({"order_id": {"$in": ids[i:i + rb.KELOMPOK]}, "status": {"$nin": ["cancelled", "void"]}},
+                                         {"_id": 0, "created_at": 1}) \
                 .sort("created_at", -1).limit(1):
             if s.get("created_at"):
                 kirim = max(kirim, tanggal_buku(s["created_at"]))

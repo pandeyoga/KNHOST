@@ -130,6 +130,7 @@ KINDS_LIST: List[Dict[str, Any]] = [
        entity_field="owner_entity_id"),
     _k("rpr", "Perintah perbaikan", "Gudang", "repair_orders", "number", "RPR-"),
     _k("lg", "Pengiriman logistik", "Gudang", "logistics_deliveries", "number", "LG-"),
+    _k("jln", "Perjalanan kirim", "Gudang", "perjalanan_kirim", "number", "JLN-", scope=_B),   # G4-A — satu truk, bisa beberapa PT
     _k("vhl", "Catatan pemakaian kendaraan", "Gudang", "vehicle_usage_logs", "number", "VHL-"),
     _k("cc", "Hitung stok RFID", "Gudang", "rfid_cycle_counts", "cc_number", "CC", scope=_B, locked=True),
     _k("btg", "Kedatangan barang RFID", "Gudang", "putaway_orders", "btg_number", "BTG", scope=_B, locked=True),

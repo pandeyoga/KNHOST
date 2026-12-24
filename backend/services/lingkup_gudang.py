@@ -93,7 +93,7 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
 PINTU_BACA: Tuple[Tuple[str, str], ...] = (
     (r"/api/todo/tasks$", "daftar tugas"),   # G8-B — membuat tugas tetap atas nama PT penugasannya
     # Hanya jenis cetak pekerjaan gudang; jenis lain (kontrabon, faktur, nota antar-PT, …) ikut aturan PT dokumennya.
-    (r"/api/pdf/render/(transfer|cycle_count|picking_list|delivery_note|shipment|manual_issue|delivery_manifest|put_away|"
+    (r"/api/pdf/render/(transfer|cycle_count|picking_list|delivery_note|shipment|manual_issue|delivery_manifest|trip_recap|put_away|"
      r"po_receipt|goods_receipt|inspection_spk|makloon_sj|makloon_spk|purchase_return|sales_return)/", "cetak dokumen gudang"),
     (r"/api/documents/(relations|refs|trace)/", "riwayat dokumen gudang"),
     (r"/api/sales-orders/[^/]+$", "rincian pesanan yang barangnya ada di gudang"),

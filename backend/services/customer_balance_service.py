@@ -197,7 +197,7 @@ async def sidik_banyak(pasangan: Iterable[Tuple[str, str]]) -> Dict[Tuple[str, s
                                                                  {"$group": {"_id": kunci, "n": {"$sum": 1}}}]):
                         nj[r["_id"]] = nj.get(r["_id"], 0) + r["n"]
                 # PLG-T6 — masukan `last_shipped_at`: banyak + surat jalan terbaru atas pesanan pasangan ini
-                async for r in db.shipments.aggregate([{"$match": {"order_id": {"$in": grup}}},
+                async for r in db.shipments.aggregate([{"$match": {"order_id": {"$in": grup}, "status": {"$nin": ["cancelled", "void"]}}},
                                                        {"$group": {"_id": "$order_id", "n": {"$sum": 1},
                                                                    "akhir": {"$max": "$created_at"}}}]):
                     nsj[r["_id"]] = (r["n"], str(r.get("akhir") or ""))

@@ -206,6 +206,8 @@ _sisip_sub_kft7("persetujuan", _S("meja-kerja", "Meja kerja: jendela & warna umu
 _sisip_sub_kft7("pajak-pembukuan", _S("aset-tetap", "Aset tetap & penyusutan"), sesudah="setor-pajak")
 # G6-D (kartu pihak Bagian 4, E8) — ID pihak di baris jurnal & cek harian buku pembantu (`config_catalog_pihak.py`).
 _sisip_sub_kft7("pajak-pembukuan", _S("buku-pembantu", "Buku pembantu & pihak jurnal"), sesudah="tutup-buku")
+# G4-A — ongkir yang ditanggung pelanggan (`config_catalog_ongkir.py`).
+_sisip_sub_kft7("penjualan", _S("ongkir", "Ongkos kirim ke pelanggan"), sesudah="alur-pesanan")
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
@@ -1152,6 +1154,7 @@ import config_catalog_tax  # noqa: E402,F401  (G1-B TAX-S — jenis setor pajak 
 import config_catalog_aset  # noqa: E402,F401  (G3-E2 AT-1 — kategori aset, bulan pertama, penyusutan otomatis)
 import config_catalog_tugas  # noqa: E402,F401  (G4-E N5-1 — tugas manual & berulang)
 import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan biaya vendor non-produk)
+import config_catalog_ongkir  # noqa: E402,F401  (G4-A — ongkos kirim ke pelanggan)
 import config_catalog_uang_muka  # noqa: E402,F401  (G5-B — uang muka pemasok: potong otomatis)
 import config_catalog_pihak  # noqa: E402,F401  (G6-D — ID pihak di baris jurnal & cek harian buku pembantu)
 import config_catalog_pelanggan  # noqa: E402,F401  (PLG-T4 — pelanggan kembar: HP & NPWP)

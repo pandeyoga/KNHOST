@@ -186,6 +186,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # S-3 (Gelombang 2) — validasi Order Pengambilan di API (bukan hanya FE):
     # method 'ambil' WAJIB punya pickup_date valid (ISO, tidak di masa lalu).
     from services.analytics_time import now_wib
+    from services import rencana_kirim as _rk   # G4-A — kepala pesanan mengikuti rencana kirim (pesanan bisa dipecah)
+    _rk.isi_checkout(payload)
     fulfillment_method = (getattr(payload, "fulfillment_method", "kirim") or "kirim").strip().lower()
     # G2-A — alamat lengkap baru diminta di sini, saat barangnya dikirim; "ambil sendiri" tidak butuh alamat.
     from services.customer_identity import alamat_pesanan
@@ -512,7 +514,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # UAT 24 Okt (P9.6) + G1-D — alokasi roll: KOTA pesanan dulu (ambil sendiri: hanya kota itu), lalu kota cadangan;
     # umur lot menentukan di dalam satu kota.
     tempat = await _tempat_pesanan(payload, actor, entity_id)
-    alloc_policy = {**(alloc_policy or {}), **ap.tempat(tempat["city"], tempat["site_id"], fulfillment_method)}
+    rencana = await _rk.susun([m.model_dump() for m in payload.rencana_kirim], customer=customer, items=items,
+                              entity_id=entity_id, kota=tempat["city"], site_id=tempat["site_id"], actor=actor,
+                              lanjutan=lanjutan_berjalan()) if payload.rencana_kirim else []   # G4-A — sebelum roll dipegang
+    alloc_policy = {**(alloc_policy or {}), **ap.tempat(tempat["city"], tempat["site_id"], fulfillment_method,
+                                                        _rk.tempat_barang(rencana))}
     # SALES REVAMP V2 — peta item mode "Beli per Roll" (pilihan roll eksplisit) per produk.
     roll_mode_map: Dict[str, List[Dict[str, Any]]] = {}
     rounding_map: Dict[str, Dict[str, Any]] = {}
@@ -789,6 +795,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "pickup_date": (getattr(payload, "pickup_date", "") or "").strip(),
         # F-SHIP — request tanggal pengiriman (opsional; hanya relevan utk metode 'kirim').
         "delivery_date": delivery_date if fulfillment_method == "kirim" else "",
+        "rencana_kirim": rencana, "rencana_versi": 1 if rencana else 0,   # G4-A — kosong = satu kiriman dari kepala pesanan
         "reservation_expires_at": expires,
         # Sub-fase 1.6 — backorder lifecycle
         "allow_backorder": payload.allow_backorder,

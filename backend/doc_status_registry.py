@@ -91,7 +91,12 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "logistics_delivery": _J("Kiriman", "logistics_deliveries", "delivery", _S(
         {"prepared": "Disiapkan", "loaded": "Dimuat", "in_transit": "Dalam perjalanan", "delivered": "Terkirim",
          "failed": "Gagal kirim"},
-        {"completed": "Selesai"}), pic=("driver_user_id",), tenggat=("eta", "pickup_date")),
+        {"completed": "Selesai", "cancelled": "Dibatalkan"}), pic=("driver_user_id",), tenggat=("eta", "pickup_date")),
+    "perjalanan_kirim": _J("Perjalanan", "perjalanan_kirim", "perjalanan", _S(   # G4-A
+        {"disusun": "Disusun", "berangkat": "Dalam perjalanan"}, {"selesai": "Selesai", "batal": "Dibatalkan"}),
+        pic=("driver_user_id",), tenggat=("tanggal",)),
+    "biaya_kirim": _J("Ongkos kirim", "biaya_kirim", "ongkir", _S(   # G4-A
+        {}, {"dicatat": "Dicatat", "batal": "Dibatalkan"}), nomor=("sumber.number", "id")),
     "tax_invoice": _J("Faktur pajak", "tax_invoices", "tax_invoice", _S(
         {"draf": "Draf"},
         {"normal": "Normal", "pengganti": "Pengganti", "diganti": "Diganti", "batal": "Batal"})),

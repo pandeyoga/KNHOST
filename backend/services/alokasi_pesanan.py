@@ -71,10 +71,17 @@ class KonteksPesanan:
                                   for x in p.get("lots") or []))
 
 
-def tempat(kota: str, site_id: str, metode: Any) -> Dict[str, Any]:
+def tempat(kota: str, site_id: str, metode: Any, per_barang: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Isian tempat pada kebijakan: kota pilihan, lokasi (bila pasti), dan apakah toko mengambil sendiri — ambil sendiri
-    hanya boleh memakai stok kota itu; dikirim = kota itu dulu, baru kota lain."""
-    return {"_kota": kota or "", "_site_id": site_id or "", "_ambil": str(metode or "").strip().lower() == "ambil"}
+    hanya boleh memakai stok kota itu; dikirim = kota itu dulu, baru kota lain. G4-A — `per_barang` = barang yang diambil
+    sendiri pada pesanan yang sisanya dikirim (`rencana_kirim.tempat_barang`)."""
+    return {"_kota": kota or "", "_site_id": site_id or "", "_ambil": str(metode or "").strip().lower() == "ambil",
+            "_per_barang": per_barang or {}}
+
+
+def _tempat_barang(ctx: "KonteksPesanan", product_id: str) -> Dict[str, Any]:
+    """Kebijakan dengan isian tempat untuk barang itu."""
+    return {**ctx.kebijakan, **((ctx.kebijakan.get("_per_barang") or {}).get(product_id) or {})}
 
 
 def kota_kirim(order: Dict[str, Any]) -> str:
@@ -88,11 +95,12 @@ async def dari_pesanan(order: Dict[str, Any]) -> KonteksPesanan:
     customer = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0}) or {}
     policy = await get_allocation_policy(order.get("entity_id") or "", customer)
     bs = (order.get("quality_class") or "") == "bs"
+    from services import rencana_kirim as rk
     return KonteksPesanan(
         order_id=order["id"], entity_id=order.get("entity_id") or "", customer_id=order.get("customer_id") or "",
         kota_pelanggan=kota_kirim(order),
         kebijakan={**policy, **tempat(order.get("fulfillment_city"), order.get("fulfillment_site_id"),
-                                      order.get("fulfillment_method"))},
+                                      order.get("fulfillment_method"), rk.tempat_barang(rk.baca(order)))},
         persetujuan=tuple(order.get("lot_approvals") or []),
         grade_wajib={it["product_id"]: ("BS" if bs else it.get("required_grade") or "")
                      for it in order.get("items") or [] if it.get("product_id")})
@@ -105,18 +113,18 @@ def dari_checkout(*, order_id: str, entity_id: str, customer_id: str, kota_pelan
                           kebijakan=dict(kebijakan or {}), persetujuan=(), grade_wajib=dict(grade_wajib))
 
 
-async def kota_ambil(ctx: KonteksPesanan) -> str:
+async def kota_ambil(ctx: KonteksPesanan, product_id: str = "") -> str:
     """Kota tempat toko mengambil sendiri; "" = pesanan dikirim (atau pesanan lama tanpa kota): semua kota boleh."""
-    k = ctx.kebijakan
+    k = _tempat_barang(ctx, product_id)
     return (k.get("_kota") or await kota_dari_lokasi(k.get("_site_id") or "")) if k.get("_ambil") else ""
 
 
-async def gudang_luar(ctx: KonteksPesanan) -> Dict[str, str]:
+async def gudang_luar(ctx: KonteksPesanan, product_id: str = "") -> Dict[str, str]:
     """{id gudang: nama kotanya} yang TIDAK boleh melayani pesanan ini: ambil sendiri hanya memakai stok kota tempat
     ambilnya. {} = tidak ada larangan. Satu-satunya aturan kota untuk roll yang ditunjuk (layar pemenuhan, Ganti Roll,
     beli per roll) dan untuk melepas roll saat pesanan jadi ambil sendiri; pencadangan otomatis menyaringnya di
     `roll_service._build_allocation_plan`."""
-    kota = await kota_ambil(ctx)
+    kota = await kota_ambil(ctx, product_id)
     return await gudang_di_luar(kota) if kota else {}
 
 
@@ -152,7 +160,7 @@ async def lot_barang(ctx: KonteksPesanan, product_id: str) -> set:
 
 async def _kebijakan(ctx: KonteksPesanan, product_id: str, campur: bool, tunggu: bool,
                      tanpa: Iterable[str] = ()) -> Dict[str, Any]:
-    return {**ctx.kebijakan, "_lot_acuan": await lot_acuan(ctx, product_id, tanpa), "_lot_disetujui": ctx.disetujui(product_id),
+    return {**_tempat_barang(ctx, product_id), "_lot_acuan": await lot_acuan(ctx, product_id, tanpa), "_lot_disetujui": ctx.disetujui(product_id),
             "_lot_campur": bool(campur), "_lot_tunggu": bool(tunggu)}
 
 
@@ -174,7 +182,7 @@ async def stok_layak(ctx: KonteksPesanan, product_id: str, qty: float, tanpa: It
     rolls = await roll_service.roll_layak(product_id, ctx.entity_id, ctx.order_id, ctx.customer_id,
                                           ctx.grade_wajib.get(product_id, ""))
     whs = await roll_service._gudang_alokasi()
-    luar = await gudang_luar(ctx)
+    luar = await gudang_luar(ctx, product_id)
     rolls = [r for r in rolls if r["warehouse_id"] not in luar]
     guard = await roll_service.makloon_guard(product_id, ctx.entity_id, plan["total_available"], qty)
     per: Dict[str, float] = {}
@@ -212,9 +220,9 @@ async def sebab_tidak_layak(ctx: KonteksPesanan, product_id: str, roll_id: str) 
     sisih = r.get("earmarked_for") or {}
     if sisih.get("id") and sisih["id"] not in (ctx.order_id, ctx.customer_id):
         return f"sudah disisihkan untuk {sisih.get('name') or 'pesanan lain'}"
-    luar = await gudang_luar(ctx)
+    luar = await gudang_luar(ctx, product_id)
     if r["warehouse_id"] in luar:
-        return kalimat_kota(luar[r["warehouse_id"]], await kota_ambil(ctx))
+        return kalimat_kota(luar[r["warehouse_id"]], await kota_ambil(ctx, product_id))
     layak = {x["id"] for x in await roll_service.roll_layak(product_id, ctx.entity_id, ctx.order_id, ctx.customer_id,
                                                             ctx.grade_wajib.get(product_id, ""))}
     if roll_id in layak:
@@ -258,7 +266,7 @@ def kalimat_kota(di: str, ambil: str) -> str:
 async def periksa_kota(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[str]) -> None:
     """409 `ROLL_OTHER_CITY` bila roll pilihan (stok sendiri) ada di luar kota tempat ambil. Roll PT lain tidak diperiksa:
     ia dipindah dulu lewat Keputusan Pemenuhan."""
-    luar = await gudang_luar(ctx)
+    luar = await gudang_luar(ctx, product_id)
     ids = [x for x in roll_ids or [] if x]
     if not (luar and ids):
         return
@@ -267,7 +275,7 @@ async def periksa_kota(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[
         {"_id": 0, "id": 1, "roll_no": 1, "warehouse_id": 1})]
     if not salah:
         return
-    p, kota = await db.products.find_one({"id": product_id}, {"_id": 0, "name": 1}) or {}, await kota_ambil(ctx)
+    p, kota = await db.products.find_one({"id": product_id}, {"_id": 0, "name": 1}) or {}, await kota_ambil(ctx, product_id)
     di = " dan ".join(dict.fromkeys(luar[r["warehouse_id"]] for r in salah))
     raise HTTPException(status_code=409, detail={
         "code": "ROLL_OTHER_CITY", "product_id": product_id, "roll_ids": [r["id"] for r in salah],
@@ -330,7 +338,7 @@ async def saring_roll(ctx: KonteksPesanan, product_id: str, roll_ids: List[str],
     """(roll yang boleh langsung dicadangkan, roll yang menunggu persetujuan toko) — untuk barang yang datang khusus
     pesanan ini. Tanpa lot acuan: satu lot yang cukup, bila tidak ada lot terbesar. Yang tiba di luar kota tempat ambil
     tidak dicadangkan dan tidak ditahan (kekurangannya tetap terlihat di layar pemenuhan)."""
-    luar = await gudang_luar(ctx)
+    luar = await gudang_luar(ctx, product_id)
     if luar:
         di_luar = {r["id"] async for r in db.inventory_rolls.find(
             {"id": {"$in": list(roll_ids)}, "warehouse_id": {"$in": list(luar)}}, {"_id": 0, "id": 1})}
