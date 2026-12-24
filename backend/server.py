@@ -15,7 +15,7 @@ from entity_write_guard import EntityWriteGuardMiddleware
 
 # Import all routers
 from routers import (
-    auth, users, dashboard, products, customers, customer_addresses, warehouses, uoms,
+    auth, users, dashboard, katalog, products, customers, customer_addresses, warehouses, uoms,
     inventory, sales_orders_extra, sales_orders, invoices, wms, documents, admin,
     reporting, audit, cycle_count, onboarding, label_printer, transfers,
     po_board,        # FASE P — papan PO per lini (urutan pendaftaran penting)
@@ -183,6 +183,10 @@ app.add_middleware(RedaksiResponsMiddleware)
 from live_middleware import LiveSignalMiddleware  # noqa: E402
 app.add_middleware(LiveSignalMiddleware)
 
+# G5-D — jawaban yang dihitung dari bacaan terpotong diberi kepala `X-Data-Terpotong` (layar memberi tahu pengguna).
+from batas_baca import PenandaTerpotong  # noqa: E402
+app.add_middleware(PenandaTerpotong)
+
 # T-02 (audit 2026-09) — CORS gagal BERISIK, bukan diam-diam permisif: tanpa
 # CORS_ORIGINS backend menolak start; '*' dilarang bersama allow_credentials=True.
 _cors_raw = (os.environ.get("KN_ALLOWED_ORIGINS") or os.environ.get("CORS_ORIGINS", "")).strip()
@@ -202,12 +206,12 @@ app.add_middleware(
     allow_headers=["*"],
     # KN-D25 — penanda daftar terpotong · G1-E — tagihan sales lain · G1-F — jawaban diputar ulang / keadaan sementara
     expose_headers=["X-Total-Count", "X-Truncated", "X-Held-By-Others", "X-Idempotent-Replay", "X-Idempotent-Doc",
-                    "X-Idempotency-Retry"],
+                    "X-Idempotency-Retry", "X-Data-Terpotong"],
 )
 
 # Register all routers
 for module in [
-    auth, users, dashboard, products, customers, customer_addresses, warehouses, uoms,
+    auth, users, dashboard, katalog, products, customers, customer_addresses, warehouses, uoms,
     inventory, sales_orders_extra, sales_orders, invoices, wms, documents, admin,
     reporting, audit, cycle_count, onboarding, label_printer, transfers,
     # FASE P — papan PO per lini. DIDAFTARKAN SEBELUM `purchase_orders` supaya

@@ -102,6 +102,16 @@ def is_orderable(product: Optional[Dict[str, Any]]) -> bool:
     return dirilis(product) and not menunggu_harga_grade(product)
 
 
+def kueri_orderable() -> Dict[str, Any]:
+    """Saringan Mongo yang sama dengan `is_orderable` (G5-D — daftar berhalaman menghitung di server)."""
+    return {"$and": [
+        {"status": {"$in": ["active", None]}},
+        {"$or": [{"lifecycle": {"$in": [None, ""]}}, {"lifecycle": {"$regex": r"^\s*(" + "|".join(sorted(ORDERABLE)) + r")\s*$",
+                                                                    "$options": "i"}}]},
+        {"$nor": [{"dibuat_dari.sebab": SEBAB_VARIAN_GRADE, "needs_review": True,
+                   "needs_review_reasons": {"$regex": HARGA_GRADE_PENANDA}}]}]}
+
+
 def _label_harga(product: Dict[str, Any]) -> str:
     grade = str(product.get("grade") or (product.get("variant_attrs") or {}).get("grade") or "").strip()
     sku = product.get("sku") or product.get("id") or "produk"
