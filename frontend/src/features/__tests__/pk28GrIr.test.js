@@ -7,7 +7,7 @@
 //  · Rincian faktur: "Selisih harga terhadap PO" (sembunyi bila 0) + catatan bila selisih masih di GR/IR.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import GrIrView, { TEKS_GALAT, TEKS_KOSONG, TEKS_MEMUAT, TEKS_SEMUA_PT, alasanTidakKliring } from "../purchasing/GrIrView";
+import GrIrView, { TEKS_GALAT, TEKS_KOSONG, TEKS_SEMUA_PT, alasanTidakKliring } from "../purchasing/GrIrView";
 import { PriceVarianceRow } from "../purchasing/VendorBillDetailPanel";
 import { AppNavProvider } from "../../context/AppNavContext";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
@@ -97,13 +97,13 @@ test("Semua PT: petunjuk pilih PT, daftar tidak dimuat", async () => {
   const { host } = await mount(<GrIrView />, { entity: "all" });
   expect(q(host, "grir-entity-required").textContent).toContain(TEKS_SEMUA_PT);
   expect(mockGet).not.toHaveBeenCalled();
-  expect(q(host, "grir-table")).toBeNull();
+  expect(q(host, "grir")).toBeNull();
 });
 
 test("memuat, galat + Coba lagi (tanpa teks kosong), lalu kosong", async () => {
   mockGet.mockImplementationOnce(() => new Promise(() => {}));
   const a = await mount(<GrIrView />);
-  expect(q(a.host, "grir-loading").textContent).toBe(TEKS_MEMUAT);
+  expect(q(a.host, "grir-loading").textContent).toContain("Memuat");
   expect(q(a.host, "grir-empty")).toBeNull();
   document.body.innerHTML = "";
   mockGet.mockRejectedValueOnce({ response: { status: 503, data: { detail: "Server sibuk" } } });
@@ -115,24 +115,23 @@ test("memuat, galat + Coba lagi (tanpa teks kosong), lalu kosong", async () => {
   mockGet.mockResolvedValueOnce({ data: { ...ISI, items: [], total: 0, total_balance: 0, ledger_balance: 0, unlinked_balance: 0 } });
   await click([...galat.querySelectorAll("button")].find((b) => /Coba lagi/.test(b.textContent)));
   expect(q(host, "grir-error")).toBeNull();
-  expect(q(host, "grir-empty").textContent).toBe(TEKS_KOSONG);
+  expect(q(host, "grir-empty").textContent).toContain(TEKS_KOSONG);
 });
 
 test("kolom, status ikon+teks, kaki tabel, jurnal tak terhubung merah, tautan PO", async () => {
   mockGet.mockResolvedValue({ data: ISI });
   const open = jest.fn();
   const { host } = await mount(<GrIrView />, { open });
-  const kepala = [...q(host, "grir-table").querySelectorAll("thead th")].map((th) => th.textContent);
-  expect(kepala).toEqual(["PO / SPK", "Pemasok / mitra", "Status", "Nilai diterima", "Sudah ditagih", "Diretur / klaim",
-    "Dikliring", "Sisa GR/IR", "Umur (hari)", "Aksi"]);   // MP-T4b — baris SPK makloon ikut tampil
-  expect(q(host, "grir-table").className).toContain("head-wrap");
-  expect([...q(host, "grir-table").querySelectorAll("thead th")].pop().className).toContain("col-sticky-end");
+  // G7-L4: nilai diretur, dikliring, dan alasan tidak bisa dikliring ada di jendela rincian baris.
+  const kepala = [...q(host, "grir").querySelectorAll("thead th")].map((th) => th.textContent);
+  expect(kepala).toEqual(["PO / SPK", "Pemasok / mitra", "Status", "Umur (hari)", "Diterima (Rp)", "Ditagih (Rp)", "Sisa (Rp)", "Aksi"]);   // MP-T4b — baris SPK makloon ikut tampil
   const pil = q(q(host, "grir-row-po_1"), "grir-po-status");
-  expect(pil.className).toContain("status-pill");
+  expect(pil.className).toContain("kn-badge");
   expect(pil.querySelector("svg")).not.toBeNull();
   expect(pil.textContent).toBe("Ditutup-kurang");
   expect(q(host, "grir-row-po_2").textContent).not.toContain("receiving");
-  expect(q(host, "grir-variance-po_2").textContent).toMatch(/termasuk selisih harga Rp\s100\.000/);
+  await click(q(host, "grir-row-po_2"));
+  expect(q(document.body, "grir-variance-po_2").textContent).toMatch(/termasuk selisih harga Rp\s100\.000/);
   expect(q(host, "grir-total").textContent).toMatch(/-Rp\s90\.000|−Rp\s90\.000|Rp\s-90\.000/);
   expect(q(host, "grir-ledger").textContent).toMatch(/95\.000/);
   expect(q(host, "grir-unlinked").className).toContain("text-kn-danger-text");
@@ -158,8 +157,9 @@ test("baris SPK makloon: tautan SPK, menunggu faktur, petunjuk tanpa Kliring", a
   const row = q(host, "grir-row-mko-mko_1");
   expect(row.textContent).toContain("KSC/MKO-00012");
   expect(q(host, "grir-mko-status-mko_1").textContent).toContain("Makloon · diproses");
-  expect(q(host, "grir-awaiting-mko_1").textContent).toBe("menunggu faktur: VBM-00004");
-  expect(q(host, "grir-why-mko-mko_1").textContent).toBe("Cocokkan faktur di rincian SPK");
+  await click(row);
+  expect(q(document.body, "grir-awaiting-mko_1").textContent).toBe("menunggu faktur: VBM-00004");
+  expect(q(document.body, "grir-why-mko-mko_1").textContent).toBe("Cocokkan faktur di rincian SPK");
   expect(row.querySelector('[data-testid^="grir-clear-"]')).toBeNull();
   expect(q(host, "grir-count").textContent).toBe("1 dokumen");
   await click(q(host, "grir-open-mko-mko_1"));
@@ -173,7 +173,8 @@ test("Kliring hanya untuk baris boleh + accounting.manage; baris lain menulis al
   const { host } = await mount(<GrIrView />);
   expect(q(host, "grir-clear-po_1")).not.toBeNull();
   expect(q(host, "grir-clear-po_2")).toBeNull();
-  expect(q(host, "grir-why-po_2").textContent).toBe("PO masih berjalan");
+  await click(q(host, "grir-row-po_2"));
+  expect(q(document.body, "grir-why-po_2").textContent).toBe("PO masih berjalan");
   expect(q(host, "grir-no-manage")).toBeNull();
   document.body.innerHTML = "";
   setAccessContext({ role: "finance", permissions: { vendor_bill: ["view"], accounting: ["view"] } });

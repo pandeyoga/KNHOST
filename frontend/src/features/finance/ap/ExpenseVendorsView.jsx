@@ -7,15 +7,19 @@
  * status, "Tambah pemasok" (`vendor_biaya.create`, pop-up baku), klik baris → rincian (ubah / nonaktifkan).
  */
 import { useCallback, useMemo, useState } from "react";
-import { Building2, Plus, Receipt } from "lucide-react";
+import { Plus, Receipt } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import DetailModal from "../../../components/DetailModal";
-import EmptyState, { listStateKind } from "../../../components/EmptyState";
+import Button from "../../../components/Button";
+import FilterSelect from "../../../components/FilterSelect";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
 import ErrorNotice from "../../../components/ErrorNotice";
 import OkNotice from "../../../components/OkNotice";
 import PaginationBar from "../../../components/PaginationBar";
-import { ListToolbar, PageHeader, SearchInput, StatusTabs } from "../../../components/ListPageParts";
+import { ListToolbar, PageHeader, SearchInput } from "../../../components/ListPageParts";
 import { can } from "../../../config/roles";
+import { Angka } from "../tabelUang";
 import { usePagedList } from "../../../hooks/usePagedList";
 import apiErrorText from "../../../utils/apiError";
 import ExpenseVendorDetail from "./ExpenseVendorDetail";
@@ -29,7 +33,7 @@ const CSV = [
   { header: "Kode", get: (v) => v.code }, { header: "Nama", get: (v) => v.name },
   { header: "Jenis jasa", get: (v) => v.goods_type }, { header: "NPWP", get: (v) => v.npwp },
   { header: "Akun beban bawaan", get: (v) => v.default_expense_account_code },
-  { header: "Termin", get: (v) => v.payment_term_code }, { header: "Status", get: (v) => (v.status === "inactive" ? "Nonaktif" : "Aktif") },
+  { header: "Termin", get: (v) => v.payment_term_code }, { header: "Sisa hutang", type: "num", get: (v) => v.outstanding }, { header: "Status", get: (v) => (v.status === "inactive" ? "Nonaktif" : "Aktif") },
 ];
 
 export default function ExpenseVendorsView({ currentUser, selectedEntity = "all" }) {
@@ -44,8 +48,9 @@ export default function ExpenseVendorsView({ currentUser, selectedEntity = "all"
   const [err, setErr] = useState("");
   const params = useMemo(() => (status ? { status } : {}), [status]);
   const paged = usePagedList("/expense-vendors", { pageSize: 20, params, search: q });
-  const keadaan = listStateKind({ loading: paged.loading && !paged.items.length, error: paged.error || null,
-    count: paged.items.length, filtered: Boolean(q.trim()) || status !== "active" });
+  // Sisa hutang hanya dikirim server bagi pemegang izin lihat tagihan biaya.
+  const adaSisa = paged.items.some((v) => v.outstanding !== undefined);
+  const disaring = Boolean(q.trim()) || status !== "active";
 
   const muatRincian = useCallback(async (v) => {
     setDetailErr("");
@@ -72,55 +77,35 @@ export default function ExpenseVendorsView({ currentUser, selectedEntity = "all"
         subtitle="Dipakai semua PT; tagihannya per PT."
         help="Pemasok biaya (ATK, sewa, listrik, jasa, kurir) yang dikelola Keuangan — tanpa PO dan tanpa stok. Hutangnya dicatat sebagai tagihan biaya di Hutang Biaya, terpisah dari hutang pemasok produk."
         actions={can(perms, "vendor_biaya", "create") ? (
-          <button type="button" className="primary-button btn-sm" data-testid="expense-vendor-add" onClick={() => setForm({})}>
-            <Plus size={14} aria-hidden="true" /> Tambah pemasok</button>) : null} />
-      <p className="mb-2 flex items-center gap-1.5 text-fs-12 text-kn-text-2" data-testid="expense-vendors-scope">
-        <Building2 size={13} aria-hidden="true" /> Dipakai semua PT; tagihannya per PT.
-      </p>
+          <Button jenis="utama" icon={Plus} testId="expense-vendor-add" onClick={() => setForm({})}>Pemasok</Button>) : null} />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="expense-vendors-ok" />
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="expense-vendors-error" />
       <ListToolbar testId="expense-vendors-toolbar" count={`${paged.total} pemasok`}>
-        <SearchInput testId="expense-vendors-search" placeholder="Cari nama, kode, NPWP, jenis jasa…" value={q} onChange={setQ}
-          className="min-w-[220px] flex-1 sm:max-w-[320px]" />
-        <StatusTabs tabs={STATUS} value={status} onChange={setStatus} testIdPrefix="expense-vendors-status" />
+        <SearchInput testId="expense-vendors-search" placeholder="Cari nama, kode, NPWP, atau jenis jasa" value={q} onChange={setQ} />
+        <FilterSelect testId="expense-vendors-status" ariaLabel="Status pemasok" value={status} onChange={setStatus} options={STATUS} />
       </ListToolbar>
-      {keadaan ? (
-        <EmptyState kind={keadaan} what="pemasok non-produk" error={paged.error || null} onRetry={paged.refresh}
-          onReset={() => { setQ(""); setStatus("active"); }} icon={Receipt}
-          title={keadaan === "empty" ? "Belum ada pemasok non-produk." : undefined}
-          testId={keadaan === "loading" ? "expense-vendors-loading" : "expense-vendors-empty"} />
-      ) : (
-        <div className="table-wrap">
-          <table className="data-table min-w-[820px]" data-testid="expense-vendors-table">
-            <thead><tr><th>Pemasok</th><th>Jenis jasa</th><th>NPWP</th><th>Akun beban bawaan</th><th>Termin</th>
-              <th>Status</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-            <tbody>
-              {paged.items.map((v) => (
-                <tr key={v.id} className="cursor-pointer" data-testid={`expense-vendor-row-${v.id}`} onClick={() => muatRincian(v)}>
-                  <td><p className="font-semibold">{v.name}</p><p className="text-fs-12 text-kn-text-2">{v.code}</p></td>
-                  <td>{v.goods_type || "—"}</td>
-                  <td>{v.npwp || "—"}</td>
-                  <td>{v.default_expense_account_code || "—"}</td>
-                  <td>{v.payment_term_code || "—"}</td>
-                  <td>{v.status === "inactive" ? "Nonaktif" : "Aktif"}</td>
-                  <td className="col-sticky-end text-right">
-                    <button type="button" className="secondary-button btn-sm" data-testid={`expense-vendor-open-${v.id}`}
-                      onClick={(e) => { e.stopPropagation(); muatRincian(v); }}>Rincian</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div className="mt-2">
-        <PaginationBar testId="expense-vendors-pager" label="pemasok" page={paged.page} pageSize={paged.pageSize}
+      <ResponsiveTable testId="expense-vendors-table" rows={paged.items} rowTestId={(v) => `expense-vendor-row-${v.id}`} loading={paged.loading && !paged.items.length}
+        error={paged.error || null} onRetry={paged.refresh} what="pemasok non-produk" onRowClick={muatRincian} activeKey={open?.id} cardFields={2}
+        filtered={disaring} onReset={() => { setQ(""); setStatus("active"); }}
+        empty={disaring ? "Tidak ada pemasok yang cocok dengan saringan ini." : "Belum ada pemasok non-produk."}
+        columns={[
+          { key: "name", header: "Pemasok", mobile: "title", lebar: 240, render: (v) => <b className="font-semibold">{v.name}</b> },
+          { key: "code", header: "Kode", priority: 3 },
+          { key: "goods_type", header: "Jenis jasa", mobile: "subtitle", lebar: 180 },
+          { key: "npwp", header: "NPWP", priority: 2 },
+          { key: "default_expense_account_code", header: "Akun beban", priority: 1 },
+          { key: "payment_term_code", header: "Termin", priority: 2 },
+          { key: "status", header: "Status", mobile: "badge", render: (v) => <StatusBadge status={v.status === "inactive" ? "inactive" : "active"}
+            tone={v.status === "inactive" ? "neutral" : "success"} label={v.status === "inactive" ? "Nonaktif" : "Aktif"} /> },
+          adaSisa && { key: "outstanding", header: "Sisa hutang (Rp)", align: "right", mobile: "amount",
+            render: (v) => <Angka v={v.outstanding} tebal testId={`expense-vendor-sisa-${v.id}`} /> },
+        ]}
+        footer={<PaginationBar testId="expense-vendors-pager" label="pemasok" page={paged.page} pageSize={paged.pageSize}
           total={paged.total} hasMore={paged.hasMore} loading={paged.loading} onPrev={paged.prev} onNext={paged.next}
           onPageSize={paged.setPageSize}
           exportConfig={{ columns: CSV, rows: paged.items, fetchAll: paged.fetchAll, filename: "vendor-non-produk" }}
           exportSpec={{ dataset: "expense_vendors", label: "vendor-non-produk", search: q,
-            filters: status ? [["status", "eq", status]] : [], sort: [{ key: "name", dir: "asc" }] }} />
-      </div>
+            filters: status ? [["status", "eq", status]] : [], sort: [{ key: "name", dir: "asc" }] }} />} />
       {(open || detailErr) && (
         <DetailModal onClose={() => { setOpen(null); setDetailErr(""); }} label="Rincian pemasok non-produk"
           testId="expense-vendor-detail-modal" framed>

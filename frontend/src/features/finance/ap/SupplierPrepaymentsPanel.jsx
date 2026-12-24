@@ -99,7 +99,7 @@ function UmpFormModal({ row, ledger, pihakJenis, pihakId, pihakNama, allPt, onCl
           <MoneyInput testId="ump-form-amount" className="field" value={amount} onChange={setAmount} />
         </Isian>
         <Isian label="Alasan" hint={`Wajib, min. ${ALASAN_MIN} huruf — mis. "DP sewa gudang 3 bulan".`}>
-          <textarea className="field min-h-[64px]" data-testid="ump-form-alasan" value={alasan}
+          <textarea className="field" data-testid="ump-form-alasan" value={alasan}
             onChange={(e) => setAlasan(e.target.value)} />
         </Isian>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -203,7 +203,7 @@ function UmpUangModal({ mode, row, pihakNama, entities, onClose, onDone }) {
           <KNDatePicker data-testid={`ump-${mode}-date`} value={tanggal} onChange={setTanggal} clearable={false} />
         </Isian>
         <Isian label={mode === "hanguskan" ? "Alasan" : "Catatan (opsional)"}>
-          <textarea className="field min-h-[56px]" data-testid={`ump-${mode}-notes`} value={notes}
+          <textarea className="field" data-testid={`ump-${mode}-notes`} value={notes}
             onChange={(e) => setNotes(e.target.value)} />
         </Isian>
         {blok && <p className="text-fs-12 text-kn-text-2" data-testid={`ump-${mode}-blok`}>{blok}</p>}

@@ -75,17 +75,17 @@ export default function ExchangeScheduleModal({ row, meta, onClose, onSaved, onE
 
       <div className="space-y-3">
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Ritme siklus</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Ritme siklus</label>
           <KNSelect data-testid="cb-exchange-mode" value={mode} onValueChange={setMode}
             options={modeOptions} className="field" />
         </div>
 
         {(mode === "weekly" || mode === "biweekly") && (
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Hari</label>
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Hari</label>
             <KNSelect data-testid="cb-exchange-weekday" value={weekday}
               onValueChange={setWeekday} options={weekdayOptions} className="field" />
-            <p className="mt-1 text-[10px] text-[#8E8E93]">
+            <p className="mt-1 text-fs-12 text-kn-text-2">
               {mode === "biweekly"
                 ? "Dua pekan sekali dihitung dari tanggal acuan hari ini."
                 : "Berulang setiap pekan pada hari ini."}
@@ -95,20 +95,20 @@ export default function ExchangeScheduleModal({ row, meta, onClose, onSaved, onE
 
         {mode === "monthly" && (
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Tanggal dalam bulan (1–28)
             </label>
             <input data-testid="cb-exchange-dom" type="number" min={1} max={28}
               className="input-field w-full" value={dayOfMonth}
               onChange={(e) => setDayOfMonth(e.target.value)} />
-            <p className="mt-1 text-[10px] text-[#8E8E93]">
+            <p className="mt-1 text-fs-12 text-kn-text-2">
               Dibatasi 28 supaya jadwal tidak pernah hilang di bulan Februari.
             </p>
           </div>
         )}
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
             PIC dari pihak supplier
           </label>
           <input data-testid="cb-exchange-pic" className="input-field w-full" value={pic}
@@ -117,14 +117,14 @@ export default function ExchangeScheduleModal({ row, meta, onClose, onSaved, onE
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Catatan</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Catatan</label>
           <textarea data-testid="cb-exchange-notes" className="textarea w-full" rows={2}
             value={notes} onChange={(e) => setNotes(e.target.value)}
             placeholder="Mis. datang pagi sebelum jam 11, bawa nota debit sekalian." />
         </div>
 
         {row?.next_exchange_date && (
-          <p className="rounded-md bg-[#F2F7FF] px-2 py-1.5 text-[11px] text-[#1C1C1E]">
+          <p className="rounded-md bg-kn-neutral-soft px-2 py-1.5 text-fs-12 text-kn-text">
             Siklus tersimpan saat ini: <b>{row.schedule_label}</b> · berikutnya{" "}
             {fmtDate(row.next_exchange_date)}.
           </p>

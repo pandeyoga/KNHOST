@@ -4,11 +4,15 @@ import { moneyPost } from "../../utils/moneyRequest";
 import { confirmBillApprove } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import useIntentKey from "../../hooks/useIntentKey";
-import { Receipt, Plus, Send, Wallet, Scale, Clock, AlertTriangle, Loader2 } from "lucide-react";
+import { Receipt, Plus, RefreshCw, Scale } from "lucide-react";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
-import KNSelect from "../../components/KNSelect";
-import PagedRows from "../../components/PagedRows";
-import { formatCurrency } from "../../utils/formatters";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import FilterSelect from "../../components/FilterSelect";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { formatCurrency, formatDate, sumMoney, todayWib } from "../../utils/formatters";
+import { Angka, useHalaman } from "../finance/tabelUang";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityGatedButton from "../../components/EntityGatedButton";   // PK-42 (UX-05)
 import EntityBadge from "../../components/EntityBadge";
@@ -50,9 +54,9 @@ import { labelBerulang } from "../finance/recurring/recurringShared";   // G6-A 
  * tombol "Buat tagihan biaya" (`expense_bill.create`, satu PT); rekonsiliasi Hutang Biaya di bawah rekonsiliasi usaha.
  */
 const JENIS = [
-  { value: "", label: "Semua jenis" },
-  { value: "usaha", label: "Tagihan pemasok (Hutang Usaha)" },
-  { value: "biaya", label: "Tagihan biaya (Hutang Biaya)" },
+  { key: "", label: "Semua jenis" },
+  { key: "usaha", label: "Tagihan pemasok (Hutang Usaha)" },
+  { key: "biaya", label: "Tagihan biaya (Hutang Biaya)" },
 ];
 const biayaBill = (b) => b?.bill_type === "expense";
 const TABS = [
@@ -64,15 +68,11 @@ const TABS = [
   { key: "cancelled", label: "Dibatalkan" },
 ];
 
-function StatusPill({ status }) {
-  const map = {
-    draft: ["pill-muted", "Draf"], pending_approval: ["pill-warning", "Menunggu Persetujuan"],
-    awaiting_invoice: ["pill-warning", "Menunggu faktur"],   // tagihan jasa makloon (MP-T4b) — dulu kode mentah
-    posted: ["pill-info", "Terposting"], paid: ["pill-success", "Lunas"], cancelled: ["pill-danger", "Dibatalkan"],
-  };
-  const [cls, label] = map[status] || ["pill-muted", status];
-  return <span className={`status-pill ${cls}`}>{label}</span>;
-}
+const STATUS_LABEL = { draft: "Draf", pending_approval: "Menunggu persetujuan", posted: "Terposting", paid: "Lunas", cancelled: "Dibatalkan",
+  awaiting_invoice: "Menunggu faktur" };   // tagihan jasa makloon (MP-T4b) — dulu kode mentah
+const COCOK = { matched: { label: "Cocok", tone: "success", icon: "check" }, warning: { label: "Selisih", tone: "warning", icon: "alert" },
+  blocked: { label: "Lebih tagih", tone: "danger", icon: "ban" } };
+const LEWAT = ["1-30", "31-60", "61-90", ">90"];
 // PK-41 (RP-07) — judul kelompok umur hutang dari server (`aging_labels`); cadangan = judul baku.
 const AP_LABELS = { not_due: "Belum jatuh tempo", "1-30": "1–30 hari", "31-60": "31–60 hari", "61-90": "61–90 hari", ">90": "> 90 hari" };
 function apLabel(summary, key) {
@@ -84,7 +84,7 @@ function ApReconciliation({ rec }) {
   const rp = (v, testId) => <b className="whitespace-nowrap tabular-nums text-kn-text" data-testid={testId}>{formatCurrency(v || 0)}</b>;
   const beda = Math.abs(Number(rec.unexplained || 0)) >= 0.005;
   return (
-    <div className="section-card section-pad mt-2 text-fs-12 text-kn-text-2" data-testid="vb-ap-reconciliation">
+    <div className="text-fs-13 text-kn-text-2" data-testid="vb-ap-reconciliation">
       <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <span>Tagihan belum lunas</span>{" "}{rp(rec.bills_outstanding, "vb-rec-bills")}
         {" "}<span>+ Biaya masuk belum dibayar</span>{" "}{rp(rec.landed_cost_outstanding, "vb-rec-landed")}
@@ -101,12 +101,6 @@ function ApReconciliation({ rec }) {
   );
 }
 
-function MatchPill({ status }) {
-  const map = { matched: ["pill-success", "Cocok"], warning: ["pill-warning", "Selisih"], blocked: ["pill-danger", "Lebih tagih"] };
-  const [cls, label] = map[status] || ["pill-muted", "—"];
-  return <span className={`status-pill ${cls}`}>{label}</span>;
-}
-
 // KP-T4 — parameter pertanyaan "boleh memutus?" untuk tagihan yang menunggu persetujuan.
 const vbDecideParams = (b) => (b.status === "pending_approval"
   ? { docKind: b.bill_type === "campaign_expense" ? "vendor_bill.kampanye" : b.bill_type === "expense" ? "vendor_bill.biaya"
@@ -116,7 +110,7 @@ const vbDecideParams = (b) => (b.status === "pending_approval"
 function ApReconciliationBiaya({ rec }) {
   const beda = Math.abs(Number(rec.unexplained || 0)) >= 0.005;
   return (
-    <div className="section-card section-pad mt-2 text-fs-12 text-kn-text-2" data-testid="vb-ap-reconciliation-biaya">
+    <div className="mt-4 border-t border-kn-divider pt-4 text-fs-13 text-kn-text-2" data-testid="vb-ap-reconciliation-biaya">
       <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <span>Tagihan biaya belum lunas</span>{" "}
         <b className="whitespace-nowrap tabular-nums text-kn-text" data-testid="vb-rec-biaya-bills">{formatCurrency(rec.bills_outstanding || 0)}</b>
@@ -151,8 +145,9 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
   // (`QUEUE_PRESETS["vendor_bill"]`); tab "Menunggu Persetujuan" = definisi antrean yang sama di server.
   useViewPreset("vendor-bills", (p) => { if (p.status !== undefined) { setTab(p.status || "all"); } });
   // Pola UI 16 Nov — kartu umur hutang = saringan cepat ("" = daftar biasa; "open" = semua hutang terbuka; selain itu
-  // kunci kelompok umur `not_due`/`1-30`/…). Barisnya = `bills` ringkasan hutang, sumber yang sama dengan angka kartu.
+  // "lewat" = semua yang lewat jatuh tempo; atau kunci kelompok umur `not_due`/`1-30`/…). Barisnya = `bills` ringkasan hutang, sumber yang sama dengan angka kartu.
   const [aging, setAging] = useState("");
+  const [cocokkan, setCocokkan] = useState(false);   // jendela "Cocokkan buku besar"
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [showBiaya, setShowBiaya] = useState(false);   // G4-C T10 — pop-up Buat tagihan biaya
@@ -211,7 +206,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       setPos(billable);
       setSummary(sRes.data);
       setCounts(cRes.data || {});
-    } catch (e) { /* non-blocking */ }
+    } catch { /* tidak menghalangi daftar */ }
   }
 
   const reload = () => { paged.refresh(); loadMeta(); };
@@ -220,12 +215,14 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
   const agingRows = useMemo(() => {
     if (!aging) return null;
     const term = search.trim().toLowerCase();
-    return (summary?.bills || []).filter((r) => aging === "open" || r.aging_bucket === aging)
+    return (summary?.bills || []).filter((r) => aging === "open" || r.aging_bucket === aging || (aging === "lewat" && LEWAT.includes(r.aging_bucket)))
       .filter((r) => !term || [r.bill_number, r.supplier_name, r.po_number, r.supplier_invoice_no]
         .some((v) => String(v || "").toLowerCase().includes(term)))
       .map((r) => ({ ...r, id: r.bill_id }));
   }, [aging, summary, search]);
-  const rows = agingRows || filtered;
+  const h = useHalaman(agingRows || []);
+  const rows = agingRows ? h.pageRows : filtered;
+  const jumlah = agingRows ? `${agingRows.length} tagihan berhutang` : `${paged.total ?? 0} tagihan`;
 
   // Baris ringkasan hutang tidak membawa isi tagihan (item, linimasa) — rinciannya diambil dulu.
   async function openBill(b) {
@@ -292,46 +289,56 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
     } finally { setQuickBusy(""); }
   }
 
-  // Satu bentuk baris untuk daftar server dan daftar kartu umur hutang.
-  const renderRow = (b) => (
-    <tr key={b.id} data-testid={`vb-row-${b.id}`} onClick={() => openBill(b)} className="cursor-pointer">
-      <td><span className="font-mono font-semibold">{b.bill_number}</span>
-        {labelBerulang(b) && <p className="text-fs-11 text-kn-text-2" data-testid={`vb-berulang-${b.id}`}>{labelBerulang(b)}
-          {b.nominal_mode === "perkiraan" ? " · sesuaikan nominal" : ""}</p>}</td>
-      <td className="max-w-[340px]">
-        <p className="truncate font-medium"><SupplierCardLink id={b.supplier_id} name={b.supplier_name}
-          perms={currentUser?.permissions} testId={`vb-supplier-card-${b.id}`} /></p>
-        <p className="flex items-center gap-1 truncate text-xs text-muted"><EntityBadge entityId={b.entity_id} /><span className="truncate">{biayaBill(b) ? "tagihan biaya" : (b.po_number || "—")} · {b.aging_bucket ? (b.days_past_due > 0 ? `lewat ${b.days_past_due} hari` : "belum jatuh tempo") : `${b.items?.length || 0} item`}</span></p>
-      </td>
-      <td className="text-right font-semibold tabular-nums">{formatCurrency(b.grand_total)}</td>
-      {/* S2 (pelatihan 18 Nov) — hanya tagihan terposting yang menjadi hutang; draf/menunggu/dibatalkan dulu menampilkan
-          "sisa" merah sebesar total (mis. draf lebih tagih yang dibatalkan). */}
-      <td data-testid={`vb-sisa-${b.id}`} className={`text-right tabular-nums ${AP_STATUS.includes(b.status) && (b.financials?.outstanding ?? b.outstanding) > 0 ? "text-red-600" : "text-muted"}`}>
-        {AP_STATUS.includes(b.status) ? formatCurrency(b.financials?.outstanding ?? b.outstanding) : "—"}</td>
-      <td><MatchPill status={b.match_status} /></td>
-      <td><StatusPill status={b.status} /></td>
-      <td className="text-xs text-muted">{b.supplier_invoice_no || "—"}</td>
-      <td className="text-right" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-end gap-1.5">
-          {b.status === "draft" && canUpdate(b) && (
-            <button data-testid={`vb-quick-submit-${b.id}`} onClick={() => quickAct(b, "submit")} disabled={!!quickBusy} className="secondary-button !px-2 !py-1 text-[11px]"><Send size={11} /> Kirim</button>
-          )}
-          {b.status === "pending_approval" && canApproveDoc(b) && (
-            <button data-testid={`vb-quick-approve-${b.id}`} onClick={() => quickAct(b, "approve")} disabled={!!quickBusy} className="primary-button !px-2 !py-1 text-[11px]">Setujui</button>
-          )}
-          {/* M-1 — selisih faktur jasa makloon menunggu putusan: diputus di Order Makloon (tautan dari server) */}
-          {b.makloon_order_link && onOpenDocument && (
-            <button data-testid={`vb-open-mko-${b.id}`} onClick={() => onOpenDocument(b.makloon_order_link)}
-              className="secondary-button !px-2 !py-1 text-[11px] whitespace-nowrap" title="Selisih faktur menunggu keputusan">Putuskan selisih di Order Makloon</button>
-          )}
-          {b.status === "posted" && canPay(b) && (b.financials?.outstanding ?? b.outstanding) > 0.01 && (
-            <button data-testid={`vb-quick-pay-${b.id}`} onClick={() => setPayBill(b)} className="secondary-button btn-sm whitespace-nowrap"><Wallet size={12} /> Bayar</button>
-          )}
-          <button className="link-button" onClick={() => openBill(b)} data-testid={`vb-open-${b.id}`}>Detail →</button>
-        </div>
-      </td>
-    </tr>
-  );
+  const sisa = (b) => b.financials?.outstanding ?? b.outstanding;
+  const hariIni = todayWib();
+  const lewat = (b) => (b.aging_bucket ? b.days_past_due > 0 : b.status === "posted" && !!b.due_date && String(b.due_date).slice(0, 10) < hariIni);
+  // Satu susunan kolom untuk daftar server dan daftar kartu umur hutang. Kolom Sisa: hanya tagihan terposting yang menjadi
+  // hutang (S2, pelatihan 18 Nov); draf/menunggu/dibatalkan = "—".
+  const kolom = [
+    { key: "bill_number", header: "Nomor", mobile: "subtitle", render: (b) => (
+      <button type="button" className="link-button !inline !px-0 !text-[length:inherit] text-left font-semibold" data-testid={`vb-open-${b.id}`}
+        title={b.supplier_invoice_no ? `No. faktur pemasok ${b.supplier_invoice_no}` : undefined}
+        onClick={(e) => { e.stopPropagation(); openBill(b); }}>{b.bill_number}</button>) },
+    { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 210, render: (b) => (
+      <SupplierCardLink id={b.supplier_id} name={b.supplier_name} perms={perms} testId={`vb-supplier-card-${b.id}`} />) },
+    (!selectedEntity || selectedEntity === "all") && { key: "entity", header: "PT", priority: 3, render: (b) => <EntityBadge entityId={b.entity_id} /> },
+    { key: "po_number", header: "No. PO", priority: 2, lebar: 130, render: (b) => (labelBerulang(b)
+      ? <span data-testid={`vb-berulang-${b.id}`}>{labelBerulang(b)}{b.nominal_mode === "perkiraan" ? " · sesuaikan nominal" : ""}</span>
+      : biayaBill(b) ? "Tagihan biaya" : b.po_number) },
+    { key: "due_date", header: "Jatuh tempo", render: (b) => (b.due_date || b.aging_bucket ? (
+      <span className={lewat(b) ? "font-semibold text-kn-danger-text" : ""} data-testid={`vb-due-${b.id}`}>
+        {formatDate(b.due_date) || ""}{b.days_past_due > 0 ? `${b.due_date ? ", " : ""}lewat ${b.days_past_due} hari` : ""}</span>) : null) },
+    { key: "match_status", header: "Pencocokan", priority: 1, render: (b) => (COCOK[b.match_status]
+      ? <StatusBadge status={b.match_status} {...COCOK[b.match_status]} /> : null) },
+    { key: "status", header: "Status", mobile: "badge",
+      render: (b) => <StatusBadge status={b.status} domain="vendor_bill" label={STATUS_LABEL[b.status] || undefined} /> },
+    { key: "grand_total", header: "Total (Rp)", align: "right", priority: 1, render: (b) => <Angka v={b.grand_total} /> },
+    { key: "sisa", header: "Sisa (Rp)", align: "right", mobile: "amount", render: (b) => (AP_STATUS.includes(b.status)
+      ? <Angka v={sisa(b)} tebal testId={`vb-sisa-${b.id}`} /> : <span data-testid={`vb-sisa-${b.id}`}>—</span>) },
+  ];
+  // Satu tombol per baris: langkah berikutnya tagihan itu.
+  const aksi = (b) => {
+    if (b.status === "draft" && canUpdate(b)) {
+      return <Button kecil testId={`vb-quick-submit-${b.id}`} disabled={!!quickBusy} onClick={() => quickAct(b, "submit")}>Kirim</Button>;
+    }
+    if (b.status === "pending_approval" && canApproveDoc(b)) {
+      return <Button kecil testId={`vb-quick-approve-${b.id}`} disabled={!!quickBusy} onClick={() => quickAct(b, "approve")}>Setujui</Button>;
+    }
+    // M-1 — selisih faktur jasa makloon menunggu putusan: diputus di Order Makloon (tautan dari server)
+    if (b.makloon_order_link && onOpenDocument) {
+      return <Button kecil testId={`vb-open-mko-${b.id}`} title="Selisih faktur menunggu keputusan di Order Makloon"
+        onClick={() => onOpenDocument(b.makloon_order_link)}>Putuskan selisih</Button>;
+    }
+    if (b.status === "posted" && canPay(b) && sisa(b) > 0.01) {
+      return <Button kecil testId={`vb-quick-pay-${b.id}`} onClick={() => setPayBill(b)}>Bayar</Button>;
+    }
+    return null;
+  };
+  const rec = summary?.reconciliation;
+  const recBiaya = summary?.reconciliation_by_ledger?.biaya;
+  const bersihkan = () => { setSearch(""); setTab("all"); setAging(""); setLedger(""); };
+  const kartu = (k, label, value, testId, extra = {}) => ({ label, value: formatCurrency(value), testId, active: aging === k,
+    onClick: () => { setTab("all"); setAging(aging === k ? "" : k); }, ...extra });
 
   return (
     <div data-testid="vendor-bills-view" className="view-container">
@@ -343,86 +350,68 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
           saringan cepat (klik → tagihan berhutang di kelompok itu; klik lagi → daftar biasa), satu bilah daftar (cari ·
           status · jumlah · + Buat Tagihan) tepat di atas tabel. Dulu: subjudul, kartu pajangan, deret tab status, dan
           tombol buat di kepala halaman. */}
-      <PageHeader icon={Receipt} title={<span data-testid="vendor-bills-title">Tagihan Supplier</span>}
-        help="Tagihan dicocokkan PO ↔ penerimaan ↔ tagihan (3-way matching); yang terposting menjadi hutang usaha sampai dibayar." />
+      <PageHeader icon={Receipt} title={<span data-testid="vendor-bills-title">Tagihan Pemasok</span>}
+        help="Tagihan dicocokkan dengan pesanan dan penerimaan barangnya; yang terposting menjadi hutang usaha sampai dibayar." />
 
-      {/* PK-41 (RP-07) — kelompok umur = hari LEWAT jatuh tempo; kelompok pertama "Belum jatuh tempo" (judul dari server). */}
+      {/* PK-41 (RP-07) — kelompok umur = hari LEWAT jatuh tempo; judulnya dari server. G7-L4: empat kartu, kelompok umur
+          lengkap di saringan "Umur", pencocokan ke buku besar di jendela sendiri supaya daftar naik ke atas. */}
       {summary && (
         <MetricRow testId="vb-summary" items={[
-          { k: "open", label: "Total hutang (AP)", value: formatCurrency(summary.total_outstanding), icon: Wallet, tone: "var(--kn-danger-text)", hint: "belum dibayar", testId: "vb-summary-total" },
-          { k: "not_due", label: apLabel(summary, "not_due"), value: formatCurrency(summary.aging?.not_due), icon: Clock, testId: "vb-summary-not-due" },
-          { k: "1-30", label: `Lewat ${apLabel(summary, "1-30")}`, value: formatCurrency(summary.aging?.["1-30"]), icon: Clock, testId: "vb-summary-1-30" },
-          { k: "31-60", label: `Lewat ${apLabel(summary, "31-60")}`, value: formatCurrency(summary.aging?.["31-60"]), icon: Clock, testId: "vb-summary-31-60" },
-          { k: "61-90", label: `Lewat ${apLabel(summary, "61-90")}`, value: formatCurrency(summary.aging?.["61-90"]), icon: AlertTriangle, tone: "var(--kn-warning-text)", testId: "vb-summary-61-90" },
-          { k: ">90", label: `Lewat ${apLabel(summary, ">90")}`, value: formatCurrency(summary.aging?.[">90"]), icon: AlertTriangle, tone: "var(--kn-danger-text)", testId: "vb-summary-over-90" },
-        ].map(({ k, ...card }) => ({
-          ...card, active: aging === k,
-          onClick: () => { setTab("all"); setAging(aging === k ? "" : k); },
-        }))} />
+          kartu("open", "Total hutang", summary.total_outstanding, "vb-summary-total", { hint: "belum dibayar" }),
+          kartu("not_due", apLabel(summary, "not_due"), summary.aging?.not_due, "vb-summary-not-due"),
+          kartu("lewat", "Sudah lewat jatuh tempo", sumMoney(LEWAT.map((k) => summary.aging?.[k])), "vb-summary-overdue", { tone: "var(--kn-danger-text)" }),
+          kartu(">90", `Lewat ${apLabel(summary, ">90")}`, summary.aging?.[">90"], "vb-summary-over-90", { tone: "var(--kn-danger-text)" }),
+        ]} />
       )}
-      {summary?.reconciliation && <ApReconciliation rec={summary.reconciliation} />}
-      {summary?.reconciliation_by_ledger?.biaya && <ApReconciliationBiaya rec={summary.reconciliation_by_ledger.biaya} />}
 
-      <div className="mt-3">
-        <ListToolbar testId="vb-toolbar" count={aging ? `${rows.length} tagihan berhutang` : `${paged.total ?? 0} tagihan`}
-          actions={(canCreate || canCreateBiaya) && (
-            <>
-              {canCreateBiaya && (
-                <EntityGatedButton selectedEntity={selectedEntity} what="membuat tagihan biaya"
-                  data-testid="create-expense-bill-button" onClick={() => setShowBiaya(true)} className="secondary-button">
-                  <Plus size={14} /> Buat tagihan biaya
-                </EntityGatedButton>
-              )}
-              {canCreate && (
-                <EntityGatedButton selectedEntity={selectedEntity} what="membuat tagihan pemasok"
-                  data-testid="create-vendor-bill-button" onClick={() => setShowCreate(true)} className="primary-button">
-                  <Plus size={14} /> Buat Tagihan
-                </EntityGatedButton>
-              )}
-            </>
-          )}>
-          <SearchInput testId="vb-search" placeholder="Cari no. tagihan / supplier / PO / inv. supplier…" value={search}
-            onChange={setSearch} className="min-w-[220px] flex-1 sm:max-w-[360px]" />
-          <KNSelect data-testid="vb-status-filter" aria-label="Status"
-            className="!h-auto !w-auto min-w-[210px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
-            value={tab} onValueChange={(v) => { setAging(""); setTab(v || "all"); }}
-            options={TABS.map((t) => ({ value: t.key, label: `${t.key === "all" ? "Semua status" : t.label} (${counts[t.key] || 0})` }))} />
-          {duaJenis && (
-            <KNSelect data-testid="vb-ledger-filter" aria-label="Jenis"
-              className="!h-auto !w-auto min-w-[210px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
-              value={ledger} onValueChange={(v) => { setAging(""); setLedger(v || ""); }} options={JENIS} />
-          )}
-        </ListToolbar>
-      </div>
+      <ListToolbar testId="vb-toolbar" count={jumlah} actions={(<>
+        <IconButton icon={RefreshCw} label="Muat ulang" testId="vb-refresh" onClick={reload} />
+        {(rec || recBiaya) && <Button icon={Scale} testId="vb-reconcile" onClick={() => setCocokkan(true)}>Cocokkan buku besar</Button>}
+        {canCreateBiaya && (
+          <EntityGatedButton selectedEntity={selectedEntity} what="membuat tagihan biaya"
+            data-testid="create-expense-bill-button" onClick={() => setShowBiaya(true)} className="secondary-button">
+            <Plus size={14} /> Tagihan biaya
+          </EntityGatedButton>
+        )}
+        {canCreate && (
+          <EntityGatedButton selectedEntity={selectedEntity} what="membuat tagihan pemasok"
+            data-testid="create-vendor-bill-button" onClick={() => setShowCreate(true)} className="primary-button">
+            <Plus size={14} /> Tagihan
+          </EntityGatedButton>
+        )}
+      </>)}>
+        <SearchInput testId="vb-search" placeholder="Cari nomor tagihan, pemasok, PO, atau faktur" value={search} onChange={setSearch} />
+        <FilterSelect testId="vb-status-filter" ariaLabel="Status" value={tab} onChange={(v) => { setAging(""); setTab(v || "all"); }}
+          options={TABS.map((t) => ({ key: t.key, label: t.key === "all" ? "Semua status" : t.label, count: counts[t.key] || 0 }))} />
+        {summary && (
+          <FilterSelect testId="vb-aging-filter" ariaLabel="Umur hutang" value={aging} onChange={(k) => { setTab("all"); setAging(k); }}
+            options={[{ key: "", label: "Semua umur" }, { key: "open", label: "Semua yang belum lunas" }, { key: "not_due", label: apLabel(summary, "not_due") },
+              { key: "lewat", label: "Sudah lewat jatuh tempo" }, ...LEWAT.map((k) => ({ key: k, label: `Lewat ${apLabel(summary, k)}` }))]} />
+        )}
+        {duaJenis && (
+          <FilterSelect testId="vb-ledger-filter" ariaLabel="Jenis" value={ledger} onChange={(v) => { setAging(""); setLedger(v || ""); }} options={JENIS} />
+        )}
+      </ListToolbar>
 
-      {loading ? (
-        <div className="loading-state"><Loader2 size={22} className="spin" /><p>Memuat tagihan supplier…</p></div>
-      ) : rows.length === 0 ? (
-        <div className="empty-state" data-testid="vb-empty">
-          <Scale size={30} style={{ opacity: 0.3 }} />
-          <p className="font-semibold">{search || tab !== "all" || aging ? "Tidak ada tagihan yang cocok dengan filter ini." : "Belum ada tagihan supplier."}</p>
-          {canCreate && tab === "all" && !aging && <p className="text-sm text-muted">Buat tagihan dari PO yang sudah diterima untuk memulai 3-way matching.</p>}
-        </div>
-      ) : (
-        <div className="table-container">
-          <table className="data-table" style={{ minWidth: 980 }}>
-            <thead>
-              <tr><th>Nomor</th><th>Supplier / PO</th><th className="text-right">Total</th><th className="text-right">Sisa</th><th>Pencocokan</th><th>Status</th><th>Inv. supplier</th><th className="text-right">Aksi</th></tr>
-            </thead>
-            <tbody>
-              {agingRows ? <PagedRows rows={agingRows} testId="vb-aging-pager">{renderRow}</PagedRows> : filtered.map(renderRow)}
-            </tbody>
-          </table>
-        </div>
+      <ResponsiveTable testId="vb-table" rows={rows} rowTestId={(b) => `vb-row-${b.id}`} columns={kolom} actions={aksi} onRowClick={openBill}
+        activeKey={detail?.id} loading={loading && !agingRows} what="tagihan pemasok" cardFields={2}
+        filtered={!!search || tab !== "all" || !!aging || !!ledger} onReset={bersihkan}
+        empty={search || tab !== "all" || aging || ledger ? "Tidak ada tagihan yang cocok dengan saringan ini."
+          : canCreate ? "Belum ada tagihan pemasok. Buat dari pesanan pembelian yang barangnya sudah diterima." : "Belum ada tagihan pemasok."}
+        footer={agingRows ? (agingRows.length > 0 && (
+          <PaginationBar {...h.bar} testId="vb-aging-pager" label="tagihan" exportConfig={{ columns: CSV_COLUMNS, ...h.unduh, filename: "hutang-belum-lunas" }} />
+        )) : (
+          <PaginationBar testId="vb-pager" label="tagihan" page={paged.page} pageSize={paged.pageSize} total={paged.total}
+            hasMore={paged.hasMore} loading={paged.loading} onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize}
+            exportConfig={{ columns: CSV_COLUMNS, rows: filtered, fetchAll: paged.fetchAll, filename: "tagihan-supplier" }} />
+        )} />
+
+      {cocokkan && (
+        <DetailPopup open onClose={() => setCocokkan(false)} title="Cocokkan buku besar" subtitle="Sisa tagihan dibanding saldo akun hutang" testId="vb-reconcile-modal">
+          {rec && <ApReconciliation rec={rec} />}
+          {recBiaya && <ApReconciliationBiaya rec={recBiaya} />}
+        </DetailPopup>
       )}
-      {!aging && <PaginationBar
-        testId="vb-pager" label="tagihan"
-        page={paged.page} pageSize={paged.pageSize} total={paged.total}
-        hasMore={paged.hasMore} loading={paged.loading}
-        onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize}
-        exportConfig={{ columns: CSV_COLUMNS, rows: filtered,
-          fetchAll: paged.fetchAll, filename: "tagihan-supplier" }}
-      />}
 
       <VendorBillCreateModal
         open={showCreate}
@@ -437,7 +426,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
 
       {detail && (
         <DetailModal onClose={() => setDetail(null)}
-          label="Rincian tagihan supplier" testId="vb-detail-modal">
+          label="Rincian tagihan pemasok" testId="vb-detail-modal">
           <VendorBillDetailPanel
             bill={detail}
             canApprove={canApproveDoc(detail)}

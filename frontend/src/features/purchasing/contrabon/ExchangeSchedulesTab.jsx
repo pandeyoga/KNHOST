@@ -1,179 +1,81 @@
 /**
- * FASE G-7 · US1 — **JADWAL TUKAR FAKTUR** per supplier.
+ * FASE G-7 · US1 — **JADWAL TUKAR FAKTUR** per pemasok.
  *
- * Supplier tekstil datang pada hari tetap (mis. "setiap Selasa"). Kalau harinya
- * terlewat, fakturnya menumpuk satu siklus penuh dan pembayaran ikut tertunda.
- * Layar ini menyimpan jadwalnya, menghitung siklus berikutnya, dan menunjukkan
- * ANGKA yang bisa ditindak (siap dikontrabon · belum ditagih) supaya pengingat
- * H-n bukan basa-basi.
+ * Pemasok tekstil datang pada hari tetap (mis. "setiap Selasa"). Kalau harinya terlewat, fakturnya menumpuk satu siklus
+ * penuh dan pembayaran ikut tertunda. Layar ini menyimpan jadwalnya, menghitung siklus berikutnya, dan menunjukkan ANGKA
+ * yang bisa ditindak (siap dikontrabon · belum ditagih). Pengingat otomatis berjalan harian 07:30 WIB.
  */
-import { CalendarClock, BellRing, Plus, Pencil, AlertTriangle } from "lucide-react";
+import { BellRing } from "lucide-react";
+import { useState } from "react";
+import Button from "../../../components/Button";
+import HelpTip from "../../../components/HelpTip";
+import ListToolbar from "../../../components/ListToolbar";
+import MetricRow from "../../../components/MetricRow";
+import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
 import { formatCurrency } from "../../../utils/formatters";
+import { Angka, useHalaman } from "../../finance/tabelUang";
 import { fmtDate, humanDays } from "./contraBonApi";
 
-export default function ExchangeSchedulesTab({ data, loading, onEdit, onCreateFor, onRunReminder,
-  busy, canWrite = true }) {
-  const rows = data?.rows || [];
+const terjadwal = (r) => (r.invoice_exchange || {}).mode !== "none";
+
+export default function ExchangeSchedulesTab({ data, loading, onEdit, onCreateFor, onRunReminder, busy, canWrite = true }) {
+  const [cari, setCari] = useState("");
+  const [saring, setSaring] = useState("");   // "" | terjadwal | ingat | siap
+  const semua = data?.rows || [];
   const dueSoon = data?.due_soon || [];
+  const kata = cari.trim().toLowerCase();
+  const rows = semua.filter((r) => (saring === "terjadwal" ? terjadwal(r) : saring === "ingat" ? r.due_reminder : saring === "siap" ? r.billable_count > 0 : true))
+    .filter((r) => !kata || `${r.supplier_name} ${r.supplier_code || ""}`.toLowerCase().includes(kata));
+  const h = useHalaman(rows);
   // PK-17 — peran tanpa izin lihat tagihan pemasok: server mengosongkan nilai (`amount_hidden`), layar menulis "—".
   const hidden = !!data?.amount_hidden;
-
+  // G4-C R2 — GR belum ditagih = Hutang Usaha: `null` bagi pelaku yang hanya melihat Hutang Biaya → "—"
+  const grTutup = hidden || (semua.length > 0 && semua.every((r) => r.unbilled_gr_value == null));
+  const jumlah = (k) => formatCurrency(semua.reduce((a, r) => a + Number(r[k] || 0), 0));
+  const kartu = (k) => ({ active: saring === k, onClick: () => setSaring((v) => (v === k ? "" : k)) });
   return (
     <div data-testid="cb-schedules-tab">
-      <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="stat-card">
-          <p className="stat-label">Supplier terjadwal</p>
-          <p className="stat-value text-[#0058CC]" data-testid="cb-sched-count">
-            {data?.scheduled_count || 0}
-          </p>
-          <p className="text-[10px] text-[#8E8E93]">
-            {data?.unscheduled_count || 0} supplier belum punya jadwal
-          </p>
-        </div>
-        <div className={`stat-card ${dueSoon.length ? "ring-1 ring-[#FFE0B2]" : ""}`}>
-          <p className="stat-label">Perlu diingatkan</p>
-          <p className={`stat-value ${dueSoon.length ? "text-[#B26A00]" : "text-[#1B7F4B]"}`}
-            data-testid="cb-sched-duesoon">{dueSoon.length}</p>
-          <p className="text-[10px] text-[#8E8E93]">
-            H-{data?.reminder_days_before ?? 1} dari Pusat Pengaturan
-          </p>
-        </div>
-        <div className="stat-card">
-          <p className="stat-label">Siap dikontrabon</p>
-          <p className="stat-value" data-testid="cb-sched-billable">
-            {hidden ? "—" : formatCurrency(rows.reduce((a, r) => a + Number(r.billable_value || 0), 0))}
-          </p>
-          <p className="text-[10px] text-[#8E8E93]">tagihan supplier yang masih menggantung</p>
-        </div>
-        <div className="stat-card">
-          <p className="stat-label">Belum ditagih supplier</p>
-          <p className="stat-value" data-testid="cb-sched-unbilled">
-            {/* G4-C R2 — GR belum ditagih = Hutang Usaha: `null` bagi pelaku yang hanya melihat Hutang Biaya → "—" */}
-            {hidden || (rows.length && rows.every((r) => r.unbilled_gr_value == null)) ? "—"
-              : formatCurrency(rows.reduce((a, r) => a + Number(r.unbilled_gr_value || 0), 0))}
-          </p>
-          <p className="text-[10px] text-[#8E8E93]">barang sudah diterima, faktur belum datang</p>
-        </div>
-      </div>
-
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#CBDCF7] bg-[#F2F7FF] px-3 py-2">
-        <p className="text-[11.5px] text-[#1C1C1E]">
-          Pengingat otomatis berjalan harian 07:30 WIB. Isinya menyebut jumlah tagihan siap
-          dikontrabon dan nilai penerimaan yang belum ditagih — bukan sekadar “jangan lupa”.
-        </p>
-        <button className="secondary-button" data-testid="cb-run-reminder"
-          disabled={busy === "reminder" || !canWrite} onClick={onRunReminder}>
-          <BellRing size={14} className={busy === "reminder" ? "spin" : ""} />
-          Jalankan pengingat sekarang
-        </button>
-      </div>
-
-      <div className="overflow-hidden rounded-lg border border-[#E5E5EA] bg-white">
-        <div className="max-h-[520px] overflow-auto">
-          <table className="data-table w-full text-[12px]">
-            <thead className="sticky top-0 z-10 bg-[#FAFBFC]">
-              <tr className="text-left text-[10.5px] uppercase tracking-wide text-[#8E8E93]">
-                <th className="px-3 py-2">Supplier</th>
-                <th className="px-3 py-2">Jadwal tukar faktur</th>
-                <th className="px-3 py-2">Siklus berikutnya</th>
-                <th className="px-3 py-2 text-right">Siap dikontrabon</th>
-                <th className="px-3 py-2 text-right">Belum ditagih</th>
-                <th className="px-3 py-2 text-right">Tindakan</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr><td colSpan={6} className="px-3 py-8 text-center text-[#8E8E93]">
-                  Memuat jadwal tukar faktur…
-                </td></tr>
-              )}
-              {!loading && rows.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-8 text-center text-[#6B6B73]"
-                  data-testid="cb-sched-empty">
-                  Belum ada supplier pada PT ini.
-                </td></tr>
-              )}
-              {!loading && rows.map((r) => {
-                const scheduled = (r.invoice_exchange || {}).mode !== "none";
-                return (
-                  <tr key={r.supplier_id} data-testid={`cb-sched-row-${r.supplier_id}`}
-                    className={`border-t border-[#F2F2F5] hover:bg-[#F7F9FC] ${
-                      r.due_reminder ? "bg-[#FFFBF3]" : ""}`}>
-                    <td className="px-3 py-2">
-                      <p className="font-semibold text-[#1C1C1E]">{r.supplier_name}</p>
-                      <p className="text-[10px] text-[#8E8E93]">
-                        {r.supplier_code}{r.payment_term_code ? ` · termin ${r.payment_term_code}` : ""}
-                      </p>
-                    </td>
-                    <td className="px-3 py-2">
-                      {scheduled
-                        ? (
-                          <>
-                            <p className="font-semibold">{r.schedule_label}</p>
-                            <p className="text-[10px] text-[#8E8E93]">
-                              {(r.invoice_exchange || {}).pic_name
-                                ? `PIC ${(r.invoice_exchange || {}).pic_name}`
-                                : "tanpa PIC supplier"}
-                            </p>
-                          </>
-                        )
-                        : <span className="text-[#C7C7CC]">belum dijadwalkan</span>}
-                    </td>
-                    <td className="px-3 py-2">
-                      {r.next_exchange_date
-                        ? (
-                          <>
-                            <p className="font-semibold">{fmtDate(r.next_exchange_date)}</p>
-                            <p className={`flex items-center gap-1 text-[10px] ${
-                              r.due_reminder ? "font-bold text-[#B26A00]" : "text-[#8E8E93]"}`}>
-                              {r.due_reminder && <AlertTriangle size={9} />}
-                              {humanDays(r.days_left)} lagi
-                            </p>
-                          </>
-                        )
-                        : <span className="text-[#C7C7CC]">—</span>}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {hidden ? "—" : formatCurrency(r.billable_value)}
-                      <p className="text-[10px] text-[#8E8E93]">{r.billable_count} faktur</p>
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {hidden || r.unbilled_gr_value == null ? "—" : formatCurrency(r.unbilled_gr_value)}
-                      <p className="text-[10px] text-[#8E8E93]">{r.unbilled_gr_po_count} PO</p>
-                    </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
-                      {canWrite ? (
-                        <>
-                          <button className="link-button"
-                            data-testid={`cb-sched-edit-${r.supplier_id}`}
-                            onClick={() => onEdit(r)}>
-                            <Pencil size={11} /> {scheduled ? "Ubah jadwal" : "Atur jadwal"}
-                          </button>
-                          {r.billable_count > 0 && (
-                            <button className="link-button"
-                              data-testid={`cb-sched-make-${r.supplier_id}`}
-                              onClick={() => onCreateFor(r.supplier_id)}>
-                              <Plus size={11} /> Kontrabon
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <span className="text-[10px] text-[#C7C7CC]">diatur Keuangan</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <p className="mt-2 flex items-start gap-1 text-[11px] text-[#9A9BA3]">
-        <CalendarClock size={11} className="mt-[2px] shrink-0" />
-        Jadwal tersimpan sebagai atribut supplier, bukan tabel terpisah — satu supplier
-        satu ritme, dan pengingatnya memakai jadwal yang sama dengan yang Anda lihat di sini.
-      </p>
+      <MetricRow testId="cb-sched-kpi" items={[
+        { label: "Pemasok terjadwal", value: <span data-testid="cb-sched-count">{data?.scheduled_count || 0}</span>,
+          hint: `${data?.unscheduled_count || 0} belum punya jadwal`, ...kartu("terjadwal") },
+        { label: "Perlu diingatkan", value: <span data-testid="cb-sched-duesoon">{dueSoon.length}</span>,
+          tone: dueSoon.length ? "var(--kn-warning-text)" : undefined, hint: `${data?.reminder_days_before ?? 1} hari sebelum jadwal`, ...kartu("ingat") },
+        { label: "Siap dikontrabon", value: <span data-testid="cb-sched-billable">{hidden ? "—" : jumlah("billable_value")}</span>,
+          hint: "tagihan yang belum masuk kontrabon", ...kartu("siap") },
+        { label: "Belum ditagih pemasok", value: <span data-testid="cb-sched-unbilled">{grTutup ? "—" : jumlah("unbilled_gr_value")}</span>,
+          hint: "barang diterima, faktur belum datang" },
+      ]} />
+      <ListToolbar testId="cb-sched-toolbar" count={loading ? "" : `${rows.length} pemasok`} actions={canWrite && (
+        <Button icon={BellRing} sibuk={busy === "reminder"} testId="cb-run-reminder" onClick={onRunReminder}>Kirim pengingat sekarang</Button>)}>
+        <SearchInput value={cari} onChange={setCari} testId="cb-sched-search" placeholder="Cari pemasok" />
+        <HelpTip testId="cb-sched-help" text="Pengingat otomatis berjalan setiap hari pukul 07:30 WIB dan menyebut jumlah tagihan yang siap dikontrabon." />
+      </ListToolbar>
+      <ResponsiveTable testId="cb-sched-table" rows={h.pageRows} rowKey="supplier_id" rowTestId={(r) => `cb-sched-row-${r.supplier_id}`} loading={loading}
+        what="jadwal tukar faktur" onRowClick={canWrite ? onEdit : undefined} filtered={!!kata || !!saring} cardFields={2}
+        onReset={() => { setCari(""); setSaring(""); }}
+        empty={kata || saring ? "Tidak ada pemasok yang cocok." : "Belum ada pemasok pada PT ini."}
+        columns={[
+          { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 240, render: (r) => (
+            <b className="font-semibold" title={[r.supplier_code, r.payment_term_code && `termin ${r.payment_term_code}`].filter(Boolean).join(" · ") || undefined}>{r.supplier_name}</b>) },
+          { key: "schedule_label", header: "Jadwal", mobile: "subtitle", lebar: 200,
+            render: (r) => (terjadwal(r) ? r.schedule_label : <span className="text-kn-text-2">Belum dijadwalkan</span>) },
+          { key: "pic", header: "Petugas pemasok", priority: 3, render: (r) => (r.invoice_exchange || {}).pic_name },
+          { key: "next_exchange_date", header: "Berikutnya", priority: 1, render: (r) => (r.next_exchange_date ? fmtDate(r.next_exchange_date) : "") },
+          { key: "days_left", header: "Sisa hari", mobile: "badge", render: (r) => (!r.next_exchange_date ? null : r.due_reminder
+            ? <StatusBadge status="due_soon" tone="warning" icon="alert" label={`${humanDays(r.days_left)} lagi`} /> : `${humanDays(r.days_left)} lagi`) },
+          { key: "billable_count", header: "Faktur siap", align: "right", priority: 2, render: (r) => r.billable_count || "–" },
+          { key: "billable_value", header: "Siap dikontrabon (Rp)", align: "right", mobile: "amount", render: (r) => (hidden ? "—" : <Angka v={r.billable_value} tebal />) },
+          { key: "unbilled_gr_value", header: "Belum ditagih (Rp)", align: "right", priority: 2,
+            render: (r) => (hidden || r.unbilled_gr_value == null ? "—" : <Angka v={r.unbilled_gr_value} title={`${r.unbilled_gr_po_count || 0} pesanan pembelian`} />) },
+        ]}
+        actions={canWrite ? (r) => (<>
+          <Button kecil testId={`cb-sched-edit-${r.supplier_id}`} onClick={() => onEdit(r)}>{terjadwal(r) ? "Ubah jadwal" : "Atur jadwal"}</Button>
+          {r.billable_count > 0 && <Button kecil testId={`cb-sched-make-${r.supplier_id}`} onClick={() => onCreateFor(r.supplier_id)}>Kontrabon</Button>}
+        </>) : undefined}
+        footer={rows.length > 0 ? <PaginationBar {...h.bar} testId="cb-sched-pager" label="pemasok" /> : null} />
     </div>
   );
 }

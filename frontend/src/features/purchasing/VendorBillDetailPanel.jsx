@@ -108,15 +108,15 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
       className="mx-auto w-full max-w-[880px] rounded-2xl bg-white shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
       <div>
         {/* Header */}
-        <div className="flex items-start justify-between px-4 py-3 border-b border-[#EFF0F2] sticky top-0 bg-white z-10">
+        <div className="flex items-start justify-between px-4 py-3 border-b border-kn-divider sticky top-0 bg-white z-10">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-[15px] font-bold" data-testid="vb-detail-number">{bill.bill_number}</h2>
+              <h2 className="text-fs-16 font-bold" data-testid="vb-detail-number">{bill.bill_number}</h2>
               <StatusPill status={bill.status} />
               {!biaya && <MatchPill status={bill.match_status} />}
               <AskKnButton type="vendor_bill" id={bill.id} label={bill.bill_number} />
             </div>
-            <p className="text-[11.5px] text-[#6B6B73] mt-0.5" data-testid="vb-detail-subtitle">
+            <p className="text-fs-12 text-kn-text-2 mt-0.5" data-testid="vb-detail-subtitle">
               {biaya ? `${bill.supplier_name} · Tagihan biaya (pemasok non-produk)`
                 : `${bill.supplier_name} · PO ${bill.po_number} · ${bill.match_mode === "received" ? "basis diterima" : "basis dipesan"}`}
               {bill.supplier_invoice_no ? ` · Inv: ${bill.supplier_invoice_no}` : ""}
@@ -129,10 +129,10 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
           <ErrorNotice message={err} onDismiss={() => setErr("")} testId="vb-detail-error" />
           <JournalStatusBar doc={bill} testId="vb-journal-status" />
           <BudgetCheckNotice check={bill.budget_check} testId="vb-budget-check" />
-          {warn && <div className="notice-bar warning" data-testid="vb-pay-warning"><span className="text-[12px]">{warn}</span></div>}
+          {warn && <div className="notice-bar warning" data-testid="vb-pay-warning"><span className="text-fs-12">{warn}</span></div>}
           <DocumentActionsBar docType="vendor_bill" sourceId={bill.id} entityId={bill.entity_id}
             number={bill.bill_number} label="Tagihan Pemasok" esignable currentUser={currentUser}
-            className="rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2" />
+            className="rounded-lg border border-kn-divider bg-kn-neutral-soft px-2.5 py-2" />
           {/* FASE G-4 — 3-way match bisa ditelusuri: tagihan → PO → Penerimaan Barang */}
           <DocRefsPanel docType="vendor_bill" docId={bill.id} onOpenDocument={onOpenDocument} />
           {/* Financial cards */}
@@ -141,7 +141,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
             <Card label="Sudah Dibayar" value={formatCurrency(fin.amount_paid)} testId="vb-fin-paid" tone="text-green-700" />
             {/* S2 (pelatihan 18 Nov) — draf/menunggu persetujuan/dibatalkan belum (atau tidak lagi) menjadi hutang. */}
             <Card label="Sisa Hutang" value={["posted", "paid"].includes(bill.status) ? formatCurrency(fin.outstanding) : "— (belum hutang)"}
-              testId="vb-fin-outstanding" tone="text-red-600" />
+              testId="vb-fin-outstanding" tone="text-kn-danger-text" />
             <Card label="PPN Masukan" value={formatCurrency(bill.ppn_amount)} testId="vb-fin-ppn" />
           </div>
           <PriceVarianceRow bill={bill} />
@@ -151,18 +151,18 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
             <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2" data-testid="vb-match-exceptions">
               <div className="flex items-center gap-1.5 mb-1">
                 <AlertTriangle size={13} className="text-amber-600" />
-                <span className="text-[11.5px] font-bold text-amber-800">Selisih 3-Way Matching ({exceptions.length})</span>
+                <span className="text-fs-12 font-bold text-amber-800">Selisih 3-Way Matching ({exceptions.length})</span>
               </div>
               <ul className="space-y-0.5">
                 {exceptions.map((ex, i) => (
-                  <li key={i} data-testid={`vb-exception-${i}`} className="text-[10.5px] text-amber-800">• <b>{ex.sku || ex.product_name}</b>: {ex.detail}</li>
+                  <li key={i} data-testid={`vb-exception-${i}`} className="text-fs-12 text-amber-800">• <b>{ex.sku || ex.product_name}</b>: {ex.detail}</li>
                 ))}
               </ul>
             </div>
           )}
           {biaya && <ExpenseBillAttachments bill={bill} canUpload={canUpdate} onUploaded={() => onAction?.("attachment", bill)} />}
           {exceptions.length === 0 && bill.match_status === "matched" && (
-            <div className="flex items-center gap-1.5 text-[11.5px] text-green-700" data-testid="vb-match-clean">
+            <div className="flex items-center gap-1.5 text-fs-12 text-green-700" data-testid="vb-match-clean">
               <CheckCircle2 size={14} /> 3-way match bersih: qty & harga sesuai PO/penerimaan.
             </div>
           )}
@@ -171,26 +171,26 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
           {biaya && <ExpenseBillLines bill={bill} />}
           {/* Items table */}
           {/* Fase 4 · R3 — tabel baris bergulir di dalam kotaknya sendiri di HP (tidak melebarkan pop-up). */}
-          {!biaya && <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
+          {!biaya && <div className="rounded-md border border-kn-divider overflow-x-auto">
             <div className="min-w-[640px]">
-              <div className="grid grid-cols-[1.6fr_78px_78px_82px_84px_110px_110px] px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
+              <div className="grid grid-cols-[1.6fr_78px_78px_82px_84px_110px_110px] px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
                 <span>Produk</span><span className="text-right">Pesan</span><span className="text-right">Terima</span>
                 <span className="text-right">Tagih</span><span className="text-right">Harga PO</span><span className="text-right">Harga Bill</span><span className="text-right">Subtotal</span>
               </div>
               {(bill.items || []).map((it, i) => (
-                <div key={i} data-testid={`vb-detail-item-${i}`} className="grid grid-cols-[1.6fr_78px_78px_82px_84px_110px_110px] items-center px-2.5 py-1.5 border-b border-[#EFF0F2] last:border-0">
-                  <div className="min-w-0"><p className="text-[11.5px] font-semibold truncate">{it.product_name}</p><p className="text-[10px] text-[#9A9BA3]">{it.sku}</p></div>
-                  <span className="text-[11px] tabular-nums text-right">{formatQty(it.ordered_qty)}</span>
-                  <span className="text-[11px] tabular-nums text-right">{formatQty(it.received_qty)}</span>
-                  <span className="text-[11px] tabular-nums text-right font-semibold">{formatQty(it.billed_qty)}</span>
-                  <span className="text-[11px] tabular-nums text-right text-[#6B6B73]">{formatCurrency(it.po_price)}</span>
-                  <span className={`text-[11px] tabular-nums text-right ${it.match?.price_status === "price_variance" ? "text-amber-600 font-semibold" : ""}`}>{formatCurrency(it.price)}</span>
-                  <span className="text-[11px] tabular-nums text-right">{formatCurrency(it.line_total ?? it.subtotal)}</span>
+                <div key={i} data-testid={`vb-detail-item-${i}`} className="grid grid-cols-[1.6fr_78px_78px_82px_84px_110px_110px] items-center px-2.5 py-1.5 border-b border-kn-divider last:border-0">
+                  <div className="min-w-0"><p className="text-fs-12 font-semibold truncate">{it.product_name}</p><p className="text-fs-12 text-kn-text-2">{it.sku}</p></div>
+                  <span className="text-fs-12 tabular-nums text-right">{formatQty(it.ordered_qty)}</span>
+                  <span className="text-fs-12 tabular-nums text-right">{formatQty(it.received_qty)}</span>
+                  <span className="text-fs-12 tabular-nums text-right font-semibold">{formatQty(it.billed_qty)}</span>
+                  <span className="text-fs-12 tabular-nums text-right text-kn-text-2">{formatCurrency(it.po_price)}</span>
+                  <span className={`text-fs-12 tabular-nums text-right ${it.match?.price_status === "price_variance" ? "text-amber-600 font-semibold" : ""}`}>{formatCurrency(it.price)}</span>
+                  <span className="text-fs-12 tabular-nums text-right">{formatCurrency(it.line_total ?? it.subtotal)}</span>
                 </div>
               ))}
-              <div className="grid grid-cols-[1.6fr_78px_78px_82px_84px_110px_110px] px-2.5 py-1.5 bg-[#FAFBFC] border-t border-[#EFF0F2]">
-                <span className="text-[10.5px] font-bold uppercase text-[#6B6B73] col-span-6 text-right pr-2">Subtotal · PPN {bill.ppn_rate || 0}% · Grand Total</span>
-                <span className="text-[11.5px] font-bold tabular-nums text-right">{formatCurrency(bill.grand_total)}</span>
+              <div className="grid grid-cols-[1.6fr_78px_78px_82px_84px_110px_110px] px-2.5 py-1.5 bg-kn-neutral-soft border-t border-kn-divider">
+                <span className="text-fs-12 font-bold text-kn-text-2 col-span-6 text-right pr-2">Subtotal · PPN {bill.ppn_rate || 0}% · Grand Total</span>
+                <span className="text-fs-12 font-bold tabular-nums text-right">{formatCurrency(bill.grand_total)}</span>
               </div>
             </div>
           </div>}
@@ -199,13 +199,13 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
 
           {/* Timeline */}
           {(bill.timeline || []).length > 0 && (
-            <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
-              <div className="px-3 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73]">Riwayat</div>
+            <div className="rounded-md border border-kn-divider overflow-hidden">
+              <div className="px-3 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2">Riwayat</div>
               <ol className="p-2.5 space-y-1.5" data-testid="vb-timeline">
                 {bill.timeline.map((t, i) => (
-                  <li key={i} className="flex gap-2 text-[11px]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#0058CC] mt-1.5 shrink-0" />
-                    <div><span className="font-semibold">{t.label}</span> <span className="text-[#9A9BA3]">· {t.actor}</span>{t.note ? <span className="text-[#6B6B73]"> — {t.note}</span> : null}</div>
+                  <li key={i} className="flex gap-2 text-fs-12">
+                    <span className="w-1.5 h-1.5 rounded-full bg-kn-action mt-1.5 shrink-0" />
+                    <div><span className="font-semibold">{t.label}</span> <span className="text-kn-text-2">· {t.actor}</span>{t.note ? <span className="text-kn-text-2"> — {t.note}</span> : null}</div>
                   </li>
                 ))}
               </ol>
@@ -215,7 +215,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
         </div>
 
         {/* Actions footer */}
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[#EFF0F2] sticky bottom-0 bg-white">
+        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-kn-divider sticky bottom-0 bg-white">
           {bill.status === "draft" && canUpdate && (
             <>
               <button data-testid="vb-action-cancel" onClick={() => cancelBill()} disabled={busy} className="secondary-button"><Ban size={13} /> Batalkan</button>
@@ -229,7 +229,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
             </>
           )}
           {bill.status === "pending_approval" && !canApprove && (   /* KP-T4 — petunjuk dari Aturan Persetujuan */
-            <span className="text-[11px] text-[#9A9BA3]" data-testid="vb-decide-hint">{decideHint || "Menunggu persetujuan."}</span>
+            <span className="text-fs-12 text-kn-text-2" data-testid="vb-decide-hint">{decideHint || "Menunggu persetujuan."}</span>
           )}
           {bill.status === "posted" && (
             <>
@@ -241,8 +241,8 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
               )}
             </>
           )}
-          {bill.status === "paid" && <span className="text-[11.5px] font-semibold text-green-700 flex items-center gap-1"><CheckCircle2 size={14} /> Tagihan lunas.</span>}
-          {bill.status === "cancelled" && <span className="text-[11.5px] text-[#9A9BA3]">Bill dibatalkan.</span>}
+          {bill.status === "paid" && <span className="text-fs-12 font-semibold text-green-700 flex items-center gap-1"><CheckCircle2 size={14} /> Tagihan lunas.</span>}
+          {bill.status === "cancelled" && <span className="text-fs-12 text-kn-text-2">Bill dibatalkan.</span>}
         </div>
       </div>
       {payOpen && (
@@ -259,7 +259,7 @@ export function PriceVarianceRow({ bill }) {
   const v = Number(bill?.price_variance_amount) || 0;
   if (Math.abs(v) <= 0.005) return null;
   return (
-    <div className="rounded-md border border-kn-divider px-3 py-2 text-[12px]" data-testid="vb-price-variance">
+    <div className="rounded-md border border-kn-divider px-3 py-2 text-fs-12" data-testid="vb-price-variance">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-semibold">Selisih harga terhadap PO</span>
         <span className="tabular-nums font-semibold" data-testid="vb-price-variance-amount">{formatCurrency(v)}</span>
@@ -275,9 +275,9 @@ export function PriceVarianceRow({ bill }) {
 function Card({ label, value, tone, testId }) {
   const zero = isZeroMetric(value);   // L-08 — "Rp 0" netral (dulu "Sudah Dibayar" Rp 0 hijau, "Sisa Hutang" Rp 0 merah)
   return (
-    <div className="rounded-md border border-[#EFF0F2] px-3 py-2" data-testid={testId}>
-      <p className="text-[9.5px] font-bold uppercase text-[#6B6B73]">{label}</p>
-      <p className={`text-[14px] font-bold tabular-nums ${zero ? "text-[#8E8E93]" : (tone || "text-[#0F1115]")}`}>{value}</p>
+    <div className="rounded-md border border-kn-divider px-3 py-2" data-testid={testId}>
+      <p className="text-fs-12 font-bold text-kn-text-2">{label}</p>
+      <p className={`text-fs-14 font-bold tabular-nums ${zero ? "text-kn-text-2" : (tone || "text-kn-text")}`}>{value}</p>
     </div>
   );
 }

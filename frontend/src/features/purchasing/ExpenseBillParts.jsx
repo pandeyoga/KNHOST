@@ -18,7 +18,7 @@ export function ExpenseBillLines({ bill }) {
   return (
     <div className="rounded-md border border-kn-divider overflow-x-auto" data-testid="eb-detail-lines">
       <div className="min-w-[520px]">
-        <div className="grid grid-cols-[1.6fr_1.4fr_130px] px-2.5 py-1.5 bg-kn-neutral-soft text-fs-11 font-bold uppercase text-kn-text-2 border-b border-kn-divider">
+        <div className="grid grid-cols-[1.6fr_1.4fr_130px] px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
           <span>Uraian</span><span>Akun beban</span><span className="text-right">Nilai</span>
         </div>
         {items.map((it, i) => (

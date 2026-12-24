@@ -112,7 +112,7 @@ export const PAGE_META = {
   "purchase-approval":    { kicker: "Persetujuan",      title: "Persetujuan Pembelian" },
   "cash-management":      { kicker: "Keuangan",       title: "Transaksi Kas" },
   "purchase-returns":     { kicker: "Retur",          title: "Retur ke Supplier (Nota Debit)" },
-  "vendor-bills":         { kicker: "Pembelian",      title: "Tagihan Supplier · 3-Way Matching" },
+  "vendor-bills":         { kicker: "Pembelian",      title: "Tagihan Pemasok" },
   "landed-cost":          { kicker: "Pembelian",      title: "Biaya Masuk (landed cost) · Alokasi HPP Roll" },
   "input-tax":            { kicker: "Keuangan \u00b7 Pajak", title: "Faktur Pajak Masukan · PPN Masukan & Rekap" },
   "rfq":                  { kicker: "Pembelian",      title: "RFQ / Penawaran · Tender & Banding Harga Supplier" },
@@ -164,15 +164,15 @@ export const PAGE_META = {
   "profitability":        { kicker: "Keuangan",       title: "Profitabilitas & Margin · Realisasi & Margin Katalog (HPP/WAC)" },
   "cashflow-forecast":    { kicker: "Keuangan",       title: "Proyeksi Arus Kas · Likuiditas" },
   "budget":               { kicker: "Keuangan",       title: "Anggaran vs Realisasi · Commitment Control" },
-  "bank-accounts":        { kicker: "Keuangan",       title: "Kas & Bank · Rekening & Saldo" },
+  "bank-accounts":        { kicker: "Keuangan",       title: "Rekening & Saldo" },
   // FASE G-8 — tanpa entri ini TopBar jatuh ke fallback "Workspace · Kain Nusantara"
   // sehingga pengguna kehilangan jejak posisinya (temuan penutupan fase).
-  "bank-reconciliation":  { kicker: "Keuangan",       title: "Kas & Bank · Rekonsiliasi Bank Otomatis" },
+  "bank-reconciliation":  { kicker: "Keuangan",       title: "Rekonsiliasi Bank" },
   "finance-cases":        { kicker: "Keuangan",       title: "Pusat Kasus Keuangan" },
   // FASE G-7 — tanpa entri ini TopBar jatuh ke fallback "Workspace · Kain Nusantara"
   // sehingga pengguna kehilangan jejak posisinya (pelajaran penutupan G-8).
   "contra-bons":          { kicker: "Pembelian",      title: "Kontrabon \u00b7 Siklus Tukar Faktur Supplier" },
-  "gr-ir":                { kicker: "Keuangan",       title: "GR/IR \u00b7 Barang Diterima Belum Ditagih" },   // PK-28
+  "gr-ir":                { kicker: "Keuangan",       title: "Barang Diterima Belum Ditagih" },   // PK-28
   "ap-by-supplier":       { kicker: "Keuangan",       title: "Hutang per Pemasok" },   // S5 (pelatihan 18 Nov)
   "expense-vendors":      { kicker: "Keuangan",       title: "Pemasok Non-produk" },    // G4-C (VB-1)
   "recurring-bills":      { kicker: "Keuangan",       title: "Tagihan Berulang" },      // G6-A (VB-3)
