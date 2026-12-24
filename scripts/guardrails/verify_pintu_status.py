@@ -10,7 +10,10 @@ APA YANG DIPERIKSA (statik, tanpa basis data):
   1. `db.<koleksi terdaftar>.update_one/update_many/find_one_and_update/bulk_write` yang `$set`-nya memuat status dokumen
      (langsung, lewat variabel, `finish_set(...)`, atau lewat isian pemanggil yang tidak terbaca) di luar pintu → dihitung
      per berkas; jumlahnya hanya boleh TURUN (`baselines/pintu_status.json`).
-  2. `frontend/src/utils/kamusStatus.json` = hasil `scripts/buat_kamus_status.py` (kamus server `doc_status_registry`).
+  2. Nama koleksi pada setiap panggilan `pintu_status.tulis/ambil/tulis_banyak` ada di kamus (`KOLEKSI` atau
+     `TANPA_KEJADIAN`), juga bila datang lewat parameter fungsi: nilai bawaannya dan semua pemanggil yang mengisinya
+     diperiksa. Nama yang tidak terbaca = merah (dulu opname RFID gagal karena nama yang datang dari pemanggil).
+  3. `frontend/src/utils/kamusStatus.json` = hasil `scripts/buat_kamus_status.py` (kamus server `doc_status_registry`).
 
 Pakai: python scripts/guardrails/verify_pintu_status.py [--daftar] [--update] [--self-test]
 """
@@ -21,7 +24,7 @@ import collections
 import json
 import sys
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import ROOT, B, G, Guard, R, X, Y  # noqa: E402
@@ -168,6 +171,111 @@ def semua() -> Dict[str, List[Tuple[int, str, str]]]:
     return out
 
 
+# ─── Nama koleksi yang diberikan ke pintu ───────────────────────────────────────────────────────────────────────────
+PINTU = {"tulis", "ambil", "tulis_banyak"}
+
+
+def _berkas_backend() -> Dict[str, str]:
+    return {f"{sub}/{f.name}": f.read_text(encoding="utf-8") for sub in ("routers", "services")
+            for f in sorted((BACKEND / sub).glob("*.py")) if f"{sub}/{f.name}" not in BUKAN}
+
+
+def _fungsi_pemilik(tree: ast.Module) -> Dict[int, ast.AST]:
+    """id(simpul) → fungsi terdalam yang memuatnya."""
+    milik: Dict[int, ast.AST] = {}
+    for fn in ast.walk(tree):   # berurutan dari luar ke dalam: yang terdalam menimpa
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            milik.update({id(x): fn for x in ast.walk(fn) if x is not fn})
+    return milik
+
+
+def _isi_parameter(c: ast.Call, fn: ast.AST, nama: str) -> Optional[ast.AST]:
+    """Isian parameter `nama` pada panggilan `c` ke `fn`; None = memakai nilai bawaan."""
+    kata = next((k.value for k in c.keywords if k.arg == nama), None)
+    if kata is not None:
+        return kata
+    posisi = [a.arg for a in [*fn.args.posonlyargs, *fn.args.args]]
+    if nama not in posisi:
+        return None
+    i = posisi.index(nama) - (1 if posisi[:1] in (["self"], ["cls"]) else 0)
+    return c.args[i] if i < len(c.args) else None
+
+
+def koleksi_pintu(sumber: Optional[Dict[str, str]] = None) -> Tuple[List[Tuple[str, int, str]], List[str]]:
+    """Semua (berkas, baris, koleksi) yang diberikan ke pintu status + daftar pelanggarannya."""
+    sumber = _berkas_backend() if sumber is None else sumber
+    pohon: Dict[str, ast.Module] = {}
+    konst: Dict[str, Dict[str, str]] = {}
+    kenal = set(kamus.KOLEKSI) | set(kamus.TANPA_KEJADIAN)
+    ketemu: List[Tuple[str, int, str]] = []
+    salah: List[str] = []
+
+    def memuat(kata: str) -> List[Tuple[str, ast.Module]]:
+        """Berkas yang menyebut `kata`, diuraikan sekali saja."""
+        for rel, src in sumber.items():
+            if kata in src and rel not in pohon:
+                pohon[rel] = ast.parse(src)
+                konst[rel] = _teks_konstan(pohon[rel])
+        return [(rel, pohon[rel]) for rel, src in sumber.items() if kata in src]
+
+    def nama_panggilan(c: ast.Call) -> str:
+        return c.func.attr if isinstance(c.func, ast.Attribute) else getattr(c.func, "id", "")
+
+    def nilai(rel: str, n: Optional[ast.AST], pemilik: Optional[ast.AST], baris: int, dalam: int = 0) -> None:
+        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+            teks = n.value
+        elif isinstance(n, ast.Name) and n.id in konst[rel]:
+            teks = konst[rel][n.id]
+        elif isinstance(n, ast.Name) and pemilik is not None and dalam < 4 and \
+                n.id in {a.arg for a in [*pemilik.args.posonlyargs, *pemilik.args.args, *pemilik.args.kwonlyargs]}:
+            lewat_parameter(rel, pemilik, n.id, baris, dalam)
+            return
+        else:
+            salah.append(f"backend/{rel}:{baris} nama koleksi `{ast.unparse(n) if n is not None else '?'}` untuk pintu status "
+                         "tidak terbaca. Tulis namanya langsung atau lewat konstanta.")
+            return
+        ketemu.append((rel, baris, teks))
+        if teks not in kenal:
+            salah.append(f"backend/{rel}:{baris} koleksi `{teks}` tidak ada di `doc_status_registry` (KOLEKSI atau TANPA_KEJADIAN).")
+
+    def lewat_parameter(rel: str, fn: ast.AST, nama: str, baris: int, dalam: int) -> None:
+        a = fn.args
+        posisi = [*a.posonlyargs, *a.args]
+        bawaan = {x.arg: d for x, d in zip(posisi[len(posisi) - len(a.defaults):], a.defaults)}
+        bawaan.update({x.arg: d for x, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None})
+        if nama in bawaan:
+            nilai(rel, bawaan[nama], None, fn.lineno)
+        for lain, t in memuat(fn.name + "("):
+            milik = None
+            for c in ast.walk(t):
+                if not isinstance(c, ast.Call) or nama_panggilan(c) != fn.name:
+                    continue
+                isi = _isi_parameter(c, fn, nama)
+                if isi is None:
+                    continue   # memakai nilai bawaan, atau fungsi lain yang kebetulan senama
+                milik = milik or _fungsi_pemilik(t)
+                if lain != rel and not any(k.arg == nama for k in c.keywords) and not _kenal_modul(t, rel):
+                    continue
+                nilai(lain, isi, milik.get(id(c)), c.lineno, dalam + 1)
+
+    for rel, t in memuat("pintu"):
+        milik = None
+        for c in ast.walk(t):
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr in PINTU \
+                    and isinstance(c.func.value, ast.Name) and c.func.value.id in ("pintu_status", "pintu"):
+                milik = milik or _fungsi_pemilik(t)
+                nilai(rel, c.args[0] if c.args else next((k.value for k in c.keywords if k.arg == "koleksi"), None),
+                      milik.get(id(c)), c.lineno)
+    return ketemu, sorted(set(salah))
+
+
+def _kenal_modul(tree: ast.Module, rel: str) -> bool:
+    """True bila berkas ini mengimpor modul `rel` (panggilan berposisi ke fungsi senama di modul lain diabaikan)."""
+    modul = rel.rsplit("/", 1)[-1][:-3]
+    return any(modul in ([a.name.rsplit(".", 1)[-1] for a in n.names] + [(getattr(n, "module", "") or "").rsplit(".", 1)[-1]])
+               for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)))
+
+
 def self_test() -> int:
     P = "async def f(x, isi, **lagi):\n    "
     kasus = [
@@ -193,6 +301,20 @@ def self_test() -> int:
     gagal = 0
     for nama, src, harap in kasus:
         dapat = len(periksa_sumber(src))
+        gagal += dapat != harap
+        print(f"  [{G + 'PASS' + X if dapat == harap else R + 'FAIL' + X}] {nama} (harap={harap}, dapat={dapat})")
+    T = 'async def g(kol="sales_orders"):\n    await pintu_status.tulis(kol, {}, {})\n'
+    for nama, src, harap in [
+        ("pintu: koleksi terdaftar → hijau", 'async def f():\n    await pintu_status.tulis("sales_orders", {}, {})', 0),
+        ("pintu: koleksi asing → merah", 'async def f():\n    await pintu_status.ambil("rfid_x", {}, {})', 1),
+        ("pintu: parameter berbawaan benar → hijau", T, 0),
+        ("pintu: parameter diisi nama asing → merah", T + 'async def f():\n    await g(kol="rfid_x")', 1),
+        ("pintu: parameter diteruskan dua tingkat → merah",
+         T + 'async def h(k):\n    await g(kol=k)\nasync def f():\n    await h("rfid_x")', 1),
+        ("pintu: nama dari data → merah", 'async def f(d):\n    await pintu_status.tulis(d["k"], {}, {})', 1),
+        ("pintu: tanpa kejadian yang terdaftar → hijau", T + 'async def f():\n    await g(kol="rfid_verify_sessions")', 0),
+    ]:
+        dapat = len(koleksi_pintu({"services/uji.py": src})[1])
         gagal += dapat != harap
         print(f"  [{G + 'PASS' + X if dapat == harap else R + 'FAIL' + X}] {nama} (harap={harap}, dapat={dapat})")
     print((R + "SELF-TEST MERAH" if gagal else G + "SELF-TEST HIJAU") + X)
@@ -226,6 +348,11 @@ def main() -> int:
         print(f"{Y}  turun dari garis dasar (jalankan --update): "
               + ", ".join(f"{k} {a}→{b}" for k, (a, b) in turun.items()) + X)
     print(f"{B}  tulisan status di luar pintu: {sum(jumlah.values())} (garis dasar {sum(dasar.values())}){X}")
+    panggilan, salah = koleksi_pintu()
+    g.bump(len(panggilan))
+    for pesan in salah:
+        g.add(pesan)
+    print(f"{B}  nama koleksi yang diberikan ke pintu: {len(panggilan)} panggilan, {len({k for *_x, k in panggilan})} koleksi{X}")
     g.bump()
     sys.path.insert(0, str(ROOT / "scripts"))
     import buat_kamus_status as bks

@@ -54,7 +54,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "md_sample": _J("Labdip / sample", "md_samples", "md_sample", _S(
         {"draft": "Draf", "sent": "Terkirim ke supplier", "in_progress": "Dikerjakan", "assessed": "Ada yang ACC",
          "pending_pic": "Gagal, menunggu PIC"},
-        {"decided": "Pemenang dipilih", "cancelled": "Dibatalkan"}), pic=("created_by_id",), tenggat=("target_date",)),
+        {"decided": "Pemenang dipilih",   # uji ulang yang diputus PIC: `label()` dengan dokumennya
+         "cancelled": "Dibatalkan"}), pic=("created_by_id",), tenggat=("target_date",)),
     "purchase_requisition": _J("Permintaan beli", "purchase_requisitions", "purchase_requisition", _S(
         {"draft": "Draf", "pending_approval": "Menunggu persetujuan", "approved": "Disetujui"},
         {"converted": "Jadi PO", **_BATAL}), pic=("created_by_id",), tenggat=("needed_by_date",), gudang=("warehouse_id",)),
@@ -100,11 +101,12 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "sales_return": _J("Retur jual", "sales_returns", "sales_return", _S(
         {"draft": "Draf", "pending_approval": "Menunggu persetujuan", "approved": "Disetujui", "inspecting": "Inspeksi",
          "inspected": "Siap diselesaikan"},
-        {"refund_settled": "Selesai", "credit_settled": "Selesai", "nego_settled": "Selesai", "settled": "Selesai",
-         **_BATAL}), pic=("created_by_id",)),
+        {"refund_settled": "Selesai · refund", "credit_settled": "Selesai · store credit", "nego_settled": "Selesai · nego",
+         "settled": "Selesai · per roll (campuran)", **_BATAL}), pic=("created_by_id",)),
     "purchase_return": _J("Retur beli", "purchase_returns", "purchase_return", _S(
-        {"draft": "Draf", "pending_approval": "Menunggu persetujuan"},
-        {"approved": "Disetujui", **_BATAL}), pic=("created_by_id",), gudang=("warehouse_id",)),
+        {"draft": "Draf", "pending_approval": "Menunggu persetujuan",
+         "approved": "Disetujui"},   # barangnya masih harus dikirim ke pemasok; kapan beresnya: `_MASIH_JALAN`
+        _BATAL), pic=("created_by_id",), gudang=("warehouse_id",)),
     "doc_amendment": _J("Koreksi dokumen", "doc_amendments", "doc_amendment", _S(
         {"pending_approval": "Menunggu persetujuan", "approved": "Disetujui"},
         {"applied": "Diterapkan", "auto_applied": "Diterapkan otomatis", "rejected": "Ditolak"}),
@@ -137,6 +139,12 @@ KOLEKSI: Dict[str, List[str]] = {}
 for _k, _m in JENIS.items():
     KOLEKSI.setdefault(_m["koleksi"], []).append(_k)
 
+#: Koleksi yang status-nya boleh ditulis lewat `pintu_status` tanpa punya linimasa sendiri → alasannya.
+TANPA_KEJADIAN: Dict[str, str] = {
+    "rfid_verify_sessions": "Sesi pindai RFID, bukan surat: hasilnya di `rfid_cycle_counts`, perjalanannya di `status_history` "
+                            "sesinya. Tabel transisinya bersama sesi opname (`cycle_count_state`).",
+}
+
 #: Nama kejadian baku. Kejadian lain boleh dicatat; layar menampilkan teksnya apa adanya.
 KEJADIAN: Dict[str, str] = {
     "dibuat": "Dibuat", "status": "Status berubah", "ditugaskan": "Ditugaskan", "tenggat": "Tenggat diubah",
@@ -159,16 +167,41 @@ def _rapikan(kode: str) -> str:
     return t[:1].upper() + t[1:]
 
 
-def label(jenis: str, status: Any) -> str:
-    """Label status; kode di luar kamus (dokumen lama) dirapikan, tidak pernah mentah."""
+def label_khusus(jenis: str, status: Any, doc: Optional[Dict[str, Any]]) -> str:
+    """Label yang hanya benar untuk dokumen tertentu; "" = pakai label umumnya. Uji ulang kain memakai status yang sama
+    dengan sample biasa, tetapi tidak memilih pemenang."""
+    if jenis == "md_sample" and status == "decided" and (doc or {}).get("purpose") == "revalidation":
+        putusan = doc.get("decision") or {}
+        if putusan.get("result") == "pass":
+            return "Lulus uji ulang"
+        if putusan.get("result"):
+            return "Gagal, override PIC" if putusan.get("override") else "Gagal, diputus PIC"
+    return ""
+
+
+def label(jenis: str, status: Any, doc: Optional[Dict[str, Any]] = None) -> str:
+    """Label status; kode di luar kamus (dokumen lama) dirapikan, tidak pernah mentah. `doc` = isi dokumennya bila ada."""
     if status in (None, ""):
         return ""
+    khusus = label_khusus(jenis, status, doc)
+    if khusus:
+        return khusus
     m = JENIS.get(jenis) or {}
     return (m.get("status") or {}).get(str(status), (_rapikan(status), False))[0]
 
 
-def selesai(jenis: str, status: Any) -> bool:
-    """True bila pada status ini tidak ada lagi yang harus dikerjakan pada dokumennya."""
+#: Status akhir yang pekerjaannya masih berjalan di kolom lain: (jenis, status) → (kolom, isi yang berarti belum beres).
+_MASIH_JALAN: Dict[Tuple[str, str], Tuple[str, Tuple[str, ...]]] = {
+    ("purchase_return", "approved"): ("supplier_status", ("requested_supplier", "shipped_supplier", "rejected_supplier")),
+}
+
+
+def selesai(jenis: str, status: Any, doc: Optional[Dict[str, Any]] = None) -> bool:
+    """True bila pada status ini tidak ada lagi yang harus dikerjakan pada dokumennya. `doc` = isi dokumennya bila ada:
+    sebagian dokumen tetap di status akhirnya sementara pekerjaannya berjalan di kolom lain."""
+    lanjutan = _MASIH_JALAN.get((jenis, str(status or "")))
+    if lanjutan and doc is not None:
+        return str(doc.get(lanjutan[0]) or "") not in lanjutan[1]
     return ((JENIS.get(jenis) or {}).get("status") or {}).get(str(status or ""), ("", False))[1]
 
 

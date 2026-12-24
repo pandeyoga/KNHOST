@@ -7,16 +7,19 @@ import pytest
 
 import doc_status_registry as kamus
 from db import db
-from services import doc_events
+from services import doc_events, doc_refs_service
 
 pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture(autouse=True)
-def _pencatat_sehat():
-    """Gangguan yang dibuat satu uji tidak terbawa ke uji berikutnya."""
+def _pencatat_sehat(monkeypatch, tmp_path):
+    """Gangguan yang dibuat satu uji tidak terbawa ke uji berikutnya, juga tidak lewat berkas antreannya."""
+    monkeypatch.setattr(doc_events, "_berkas_antrean", lambda: tmp_path / "antrean" / "doc_events.jsonl")
     doc_events._JEDA["sampai"] = 0.0
     doc_events._TERTUNDA.clear()
+    doc_events._BERKAS.update(dimuat=False, berisi=False)
+
 
 KSC = "ent_ksc"
 
@@ -169,3 +172,102 @@ async def test_satu_kamus_untuk_server_dan_layar(klien, kepala_admin):
     assert set(enums) == set(kamus.JENIS)
     layar = json.loads((pathlib.Path(__file__).parents[2] / "frontend/src/utils/kamusStatus.json").read_text(encoding="utf-8"))
     assert layar == json.loads(json.dumps(kamus.kamus_layar()))
+
+
+# ── Putaran 2: yang tidak tercatat dikatakan tidak tercatat ────────────────────────────────────────────────────────
+async def _linimasa(jenis, doc_id):
+    m = kamus.JENIS[jenis]
+    return await doc_events.linimasa(jenis, await db[m["koleksi"]].find_one({"id": doc_id}, {"_id": 0}))
+
+
+async def _kejadian(jenis, doc_id, at, dari, ke, event="status"):
+    kid = f"evt_{doc_id}_{at}_{ke}"
+    await db.doc_events.insert_one({"_id": kid, "id": kid, "at": at, "doc_type": jenis, "doc_id": doc_id, "event": event,
+                                    "status_dari": dari, "status_ke": ke, "pic_id": "", "due_at": "",
+                                    "actor": {"id": "", "name": "Rina"}, "note": ""})
+
+
+async def test_dokumen_lama_tanpa_riwayat_ditampilkan_apa_adanya(aplikasi):
+    await _isi("sales_orders", id="so_tanpa", number="SO-T", status="done", created_by="Budi", created_at="2026-10-01T01:00:00+00:00")
+    d = await _linimasa("sales_order", "so_tanpa")
+    assert [(k["event"], k["label_ke"], k["at"][:10]) for k in d["kejadian"]] == [("dibuat", "", "2026-10-01")]
+    assert d["terputus"] is True and d["status_label"] == "Selesai"
+
+
+async def test_dokumen_yang_baru_dibuat_langsung_bertanggal(aplikasi):
+    await _isi("sales_orders", id="so_barusan", number="SO-B", status="draft", created_by="Budi", created_at=_kini())
+    d = await _linimasa("sales_order", "so_barusan")
+    assert [(k["event"], k["label_ke"]) for k in d["kejadian"]] == [("dibuat", "Draf")] and d["terputus"] is False
+    # riwayat dokumennya dan catatan kejadiannya sama-sama menyebut pembuatannya: satu baris saja
+    await _isi("sales_orders", id="so_barusan", number="SO-B", status="draft", created_by="Budi", created_at=_kini(),
+               status_history=[{"status": "draft", "timestamp": _kini(), "user": "Budi"}])
+    assert await doc_events.selaraskan("sales_orders", "so_barusan")
+    d = await _linimasa("sales_order", "so_barusan")
+    assert [(k["event"], k["label_ke"], k["lubang"]) for k in d["kejadian"]] == [("dibuat", "Draf", False)]
+
+
+async def test_kejadian_pertama_dokumen_lama_tidak_mengarang_status_awalnya(aplikasi):
+    """Dibuat Oktober, catatan pertamanya Desember: statusnya saat dibuat tidak diketahui."""
+    await _isi("sales_orders", id="so_des", number="SO-D", status="picked", created_at="2026-10-01T01:00:00+00:00")
+    await _kejadian("sales_order", "so_des", "2026-12-24T01:00:00+00:00", "confirmed", "picked")
+    d = await _linimasa("sales_order", "so_des")
+    assert [(k["event"], k["status_ke"], k["lubang"]) for k in d["kejadian"]] == [("dibuat", "", False), ("status", "picked", True)]
+    assert d["terputus"] is False
+
+
+async def test_lubang_di_tengah_linimasa_bertanda(aplikasi):
+    await _isi("sales_orders", id="so_lub", number="SO-L", status="done", created_at="2026-12-24T01:00:00+00:00")
+    await _kejadian("sales_order", "so_lub", "2026-12-24T01:00:01+00:00", "", "draft", "dibuat")
+    await _kejadian("sales_order", "so_lub", "2026-12-24T02:00:00+00:00", "draft", "confirmed")
+    await _kejadian("sales_order", "so_lub", "2026-12-24T05:00:00+00:00", "picked", "shipped")   # confirmed → picked hilang
+    await _kejadian("sales_order", "so_lub", "2026-12-24T06:00:00+00:00", "shipped", "shipped", "tenggat")
+    await _kejadian("sales_order", "so_lub", "2026-12-24T07:00:00+00:00", "shipped", "done")
+    d = await _linimasa("sales_order", "so_lub")
+    assert [(k["status_ke"], k["lubang"]) for k in d["kejadian"]] == [
+        ("draft", False), ("confirmed", False), ("shipped", True), ("shipped", False), ("done", False)]
+    assert d["terputus"] is False
+
+
+async def test_lubang_antara_riwayat_lama_dan_catatan_baru(aplikasi):
+    await _isi("sales_orders", id="so_smb2", number="SO-S2", status="shipped", created_at="2026-10-01T01:00:00+00:00",
+               status_history=[{"status": "reserved", "timestamp": "2026-10-01T01:00:00+00:00", "user": "Rina"}])
+    await _kejadian("sales_order", "so_smb2", "2026-12-24T01:00:00+00:00", "picked", "shipped")
+    d = await _linimasa("sales_order", "so_smb2")
+    assert [(k["status_ke"], k["lubang"]) for k in d["kejadian"]] == [("reserved", False), ("shipped", True)]
+
+
+async def test_dua_perpindahan_beradu_waktu_diurutkan_menurut_rantainya(aplikasi):
+    """Dua orang memindahkan hampir bersamaan; catatannya bisa bertukar sepersekian detik."""
+    await _isi("sales_orders", id="so_adu", number="SO-A", status="picked", created_at="2026-12-24T01:00:00+00:00")
+    await _kejadian("sales_order", "so_adu", "2026-12-24T01:00:01+00:00", "", "approved", "dibuat")
+    await _kejadian("sales_order", "so_adu", "2026-12-24T02:00:00.100000+00:00", "confirmed", "picked")
+    await _kejadian("sales_order", "so_adu", "2026-12-24T02:00:00.101000+00:00", "approved", "confirmed")
+    d = await _linimasa("sales_order", "so_adu")
+    assert [(k["status_ke"], k["lubang"]) for k in d["kejadian"]] == [
+        ("approved", False), ("confirmed", False), ("picked", False)]
+    assert d["terputus"] is False
+    assert await doc_events.selaraskan("sales_orders", "so_adu") is None, "yang terakhir menurut rantainya sudah sama"
+
+
+async def test_label_menyebut_cara_penyelesaiannya(aplikasi):
+    assert [kamus.label("sales_return", s) for s in ("refund_settled", "credit_settled", "nego_settled", "settled")] == [
+        "Selesai · refund", "Selesai · store credit", "Selesai · nego", "Selesai · per roll (campuran)"]
+    uji = {"number": "SMP-U", "status": "decided", "purpose": "revalidation", "created_at": "2026-12-01T00:00:00+00:00"}
+    for i, (putusan, harap) in enumerate((({"result": "pass"}, "Lulus uji ulang"), ({"result": "fail"}, "Gagal, diputus PIC"),
+                                          ({"result": "fail", "override": True}, "Gagal, override PIC"))):
+        await _isi("md_samples", id=f"smp_u{i}", decision=putusan, **uji)
+        await _kejadian("md_sample", f"smp_u{i}", "2026-12-02T00:00:00+00:00", "pending_pic", "decided")
+        d = await _linimasa("md_sample", f"smp_u{i}")
+        assert (d["status_label"], d["kejadian"][-1]["label_ke"]) == (harap, harap)
+        assert doc_refs_service.node_of("md_sample", {"id": f"smp_u{i}", "decision": putusan, **uji})["status_label"] == harap
+    assert kamus.label("md_sample", "decided") == "Pemenang dipilih", "sample biasa tetap"
+    assert "status_label" not in doc_refs_service.node_of("md_sample", {"id": "smp_b", "status": "decided"})
+
+
+async def test_retur_beli_disetujui_belum_selesai_sampai_barangnya_beres(klien, kepala_admin):
+    for i, (sup, selesai) in enumerate((("requested_supplier", False), ("shipped_supplier", False), ("rejected_supplier", False),
+                                        ("accepted_supplier", True), ("goods_back", True), ("", True))):
+        await _isi("purchase_returns", id=f"prt_u{i}", number=f"RB-{i}", status="approved", supplier_status=sup,
+                   created_at="2026-12-01T00:00:00+00:00")
+        r = await klien.get(f"/api/documents/kejadian/purchase_return/prt_u{i}", headers=kepala_admin)
+        assert r.status_code == 200 and r.json()["selesai"] is selesai, (sup, r.text)
