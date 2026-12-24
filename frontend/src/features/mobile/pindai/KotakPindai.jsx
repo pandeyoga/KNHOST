@@ -18,15 +18,16 @@ import HasilPindai from "./HasilPindai";
 import { bisaKamera, bukaKamera } from "./kamera";
 
 export const JEDA_SAMA_MS = 2500;
-const JEDA_KETIK_MS = 90;       // pembaca sinar jauh lebih cepat daripada jari
+const JEDA_KETIK_MS = 1000;     // longgar: HP yang sibuk atau pembaca nirkabel bisa tersendat di tengah kode; kode terpotong lebih berbahaya
 const PANJANG_MIN = 3;
 const tumpukan = [];            // kotak yang sedang terpasang; yang terakhir menerima pembaca sinar
 
 const sedangMengetik = (el) => el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
 
 /** Ketikan cepat pembaca sinar di luar isian → satu kode saat Enter. */
-function usePembacaSinar(terima) {
+function usePembacaSinar(terima, sebagian) {
   const ref = useRef(terima); ref.current = terima;
+  const refSebagian = useRef(sebagian); refSebagian.current = sebagian;
   useEffect(() => {
     const aku = {}; tumpukan.push(aku);
     let isi = ""; let akhir = 0;
@@ -37,7 +38,7 @@ function usePembacaSinar(terima) {
       if (kini - akhir > JEDA_KETIK_MS) isi = "";
       akhir = kini;
       if (e.key === "Enter") {
-        if (isi.length >= PANJANG_MIN) { e.preventDefault(); ref.current(isi); }
+        if (isi.length >= PANJANG_MIN) { e.preventDefault(); ref.current(isi); } else if (isi) refSebagian.current();
         isi = "";
       } else if (e.key.length === 1) isi += e.key;
     };
@@ -59,11 +60,11 @@ export default function KotakPindai({
   const kirim = useCallback((mentah) => {
     const kode = String(mentah || "").trim();
     if (!kode) return;
-    setKetik("");
+    setKetik(""); setGalat("");
     onKode(kode);
   }, [onKode]);
   const kirimRef = useRef(kirim); kirimRef.current = kirim;
-  usePembacaSinar((k) => kirimRef.current(k));
+  usePembacaSinar((k) => kirimRef.current(k), () => setGalat("Kode hanya terbaca sebagian. Pindai sekali lagi."));
 
   useEffect(() => {
     if (!kamera) return undefined;

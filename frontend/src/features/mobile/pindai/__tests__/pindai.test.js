@@ -44,6 +44,16 @@ test("pembaca sinar terbaca walau kotaknya tidak dipilih; pop-up dan isian lain 
   await tekan("RL-0004"); expect(atas).toHaveBeenCalledTimes(1);
 });
 
+test("pembaca sinar yang tersendat: kodenya tetap utuh, dan yang terbaca sebagian diberi tahu, bukan hilang diam-diam", async () => {
+  const onKode = jest.fn(); await pasang(<KotakPindai onKode={onKode} hasil={{ jenis: "cocok", teks: "RL-1 cocok" }} testId="k" />);
+  let jam = 1000;
+  const sinar = (kunci, jeda = {}) => act(async () => { [...kunci, "Enter"].forEach((key, i) => {
+    const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }); jam += jeda[i] || 5; Object.defineProperty(e, "timeStamp", { value: jam }); document.body.dispatchEvent(e); }); });
+  await sinar("RL-32205", { 4: 400 }); expect(onKode.mock.calls).toEqual([["RL-32205"]]);   // HP sibuk 0,4 detik di tengah kode
+  await sinar("05", { 0: 5000 }); expect(onKode).toHaveBeenCalledTimes(1); expect(q("k-galat").textContent).toContain("Pindai sekali lagi");
+  await sinar("RL-32206", { 0: 5000 }); expect(onKode).toHaveBeenCalledTimes(2); expect(q("k-galat")).toBeNull(); expect(q("k-hasil").textContent).toContain("RL-1 cocok");
+});
+
 test("tanpa pembaca bawaan (iPhone): kamera memakai pustaka di HP, dan kameranya dilepas saat ditutup", async () => {
   const stop = jest.fn(); const henti = jest.fn();
   navigator.mediaDevices = { getUserMedia: jest.fn(async () => ({ getTracks: () => [{ stop }] })) };
