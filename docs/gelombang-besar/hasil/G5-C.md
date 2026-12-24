@@ -1,6 +1,6 @@
 # G5-C — Keep dan Pending yang jelas; rincian pelanggan lengkap
 
-Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `f8060689`, cabang `kerja/G5-C`, sudah digabung dengan `33ff712f`.
+Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `f8060689`, cabang `kerja/G5-C`, sudah digabung dengan `1a980395`.
 ## Yang berubah bagi pengguna
 - **Satu kosakata** di semua layar, pemberitahuan, dan galat: **Keep** = barangnya ada dan ditahan; **Pending** = barangnya belum ada; **Belum diverifikasi
   Admin Sales** = status pesanan tersendiri. "Backorder", "pendingan", "booking", "ter-reservasi" tidak dipakai lagi.
@@ -33,7 +33,7 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `f8060689`, cabang
 - Uji terkait pada pohon gabungan: @@SERVER@@; layar 216 lulus (17 pola berkas).
 - Uji lama yang disesuaikan karena istilah, arti, atau susunan berubah: `phase4R1/R5/R8`, `trial22Okt`, `uatV3SpecialOrder`, `mnt3SatuForm`, `kartuPihak1PesananSj`,
   `test_MNT3_kartu_pintu` (bagian baru), acuan `test_KPT7_setara` (dua kunci pemberitahuan kini per penerima), `test_G4E_T1`, `test_ADP5_info_roll` (satu
-  label), `test_GB_G1-C_unduh_saringan_layar` (Keep 3 → 2: yang masih menunggu barang pindah ke Pending), dan dua uji `tests/` lama.
+  label), `test_GB_G1-C_unduh_saringan_layar` (Keep 3 → 2: yang masih menunggu barang pindah ke Pending), dan tiga uji `tests/` lama.
 - Server uji, empat penekan bersamaan pada pesanan yang sama: perpanjang, lepas, ajukan, dan lepas lawan ajukan masing-masing satu berhasil, tiga ditolak
   dengan kalimat jelas. Dua pesanan 300 yard bersamaan atas kedatangan 400: terikat 300 dan 100, dan kartu menulis 400 terikat + 200 belum ada pasokannya = 600.
 - Peramban 1366 dan HP 390, sales dan Admin Sales: Keep, Pending, aksi, dan semua bagian rincian pelanggan, tanpa galat dan tanpa geser samping.

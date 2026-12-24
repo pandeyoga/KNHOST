@@ -162,7 +162,7 @@ export default function InputTaxView({ currentUser, selectedEntity, focusDoc, on
   return (
     <div data-testid="input-tax-view">
       <PageHeader title="Faktur Pajak Masukan" testId="input-tax-title"
-        help="Faktur pajak dari supplier, dicatat dari tagihan supplier ber-PPN supaya PPN-nya bisa dikreditkan." />
+        help="Faktur pajak dari supplier, dicatat dari tagihan pemasok ber-PPN supaya PPN-nya bisa dikreditkan." />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="it-notice" />
       <FocusNotice {...fokus} testId="it-focus-notice" />
 
@@ -192,7 +192,7 @@ export default function InputTaxView({ currentUser, selectedEntity, focusDoc, on
         filtered={disaring} onReset={bersihkan} what="faktur masukan"
         empty={(
           <EmptyState testId="it-empty" title={`Tidak ada faktur pajak masukan${period ? ` pada ${fmtPeriod(period)}` : ""}.`}
-            text="Faktur dicatat dari tagihan supplier ber-PPN."
+            text="Faktur dicatat dari tagihan pemasok ber-PPN."
             {...(disaring ? { actionLabel: "Hapus saringan", onAction: bersihkan }
               : canCreate && entity ? { actionLabel: "Catat faktur", onAction: () => setShowCreate(true) } : {})} />
         )}
@@ -217,7 +217,7 @@ export default function InputTaxView({ currentUser, selectedEntity, focusDoc, on
               ["Tanggal faktur", formatDate(detail.faktur_date || detail.tax_date)],
               ["DPP", <span key="d" className="tabular-nums">{formatCurrency(detail.dpp)}</span>],
               ["PPN", <b key="p" className="tabular-nums">{formatCurrency(detail.ppn_amount)}</b>],
-              ["Tagihan supplier", <DocLink key="b" docType="vendor_bill" docId={detail.bill_id || detail.vendor_bill_id} number={detail.bill_number}
+              ["Tagihan pemasok", <DocLink key="b" docType="vendor_bill" docId={detail.bill_id || detail.vendor_bill_id} number={detail.bill_number}
                 entityId={detail.entity_id} perms={currentUser?.permissions} testId="it-detail-bill" />],
               ["Pesanan pembelian", <DocLink key="o" docType="purchase_order" docId={detail.po_id} number={detail.po_number}
                 entityId={detail.entity_id} perms={currentUser?.permissions} testId="it-detail-po" />],
@@ -239,7 +239,7 @@ export default function InputTaxView({ currentUser, selectedEntity, focusDoc, on
 
       <FormModal open={!!cancelTarget} onClose={() => !busy && setCancelTarget(null)} size="sm" icon={Ban}
         testId="it-cancel-modal" title={`Batalkan faktur masukan ${cancelTarget?.number || ""}`}
-        subtitle="NSFP dilepas & bisa dipakai ulang; tagihan supplier-nya kembali dapat dicatat."
+        subtitle="NSFP dilepas & bisa dipakai ulang; tagihan pemasok-nya kembali dapat dicatat."
         onSubmit={doCancel} submitLabel={busy ? "Memproses…" : "Batalkan faktur"} cancelLabel="Kembali"
         submitTestId="it-cancel-confirm" busy={busy} submitDisabled={!cancelReason.trim()} error={cancelErr}>
         <p className="mb-2 text-fs-13 text-kn-text-2">NSFP {cancelTarget?.nsfp}</p>

@@ -223,7 +223,15 @@ async def finish_remittance(rid: str) -> Dict[str, Any]:
     return safe_doc(await db[COLL].find_one({"id": rid}, {"_id": 0}))
 
 
-async def void_remittance(rid: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
+async def lanjutkan_terhenti(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T (GJ-03) — setoran yang berhenti di "Diproses" / "Sedang dibatalkan" karena server mati: diteruskan atas nama
+    pelaku aslinya. Kas dan jurnalnya ber-id setoran, jadi yang sudah terbit dipakai lagi."""
+    if doc.get("status") == "voiding":
+        return await void_remittance(doc["id"], doc.get("void_pelaku") or actor, doc.get("void_reason") or "", _lanjut=True)
+    return await finish_remittance(doc["id"])
+
+
+async def void_remittance(rid: str, actor: Dict[str, Any], reason: str, *, _lanjut: bool = False) -> Dict[str, Any]:
     """PY-T4 — batalkan setoran `done` yang salah catat. Galat: `RemittanceError` 400 (alasan), `RemittanceConflict`
     409 (status / kas sudah dicocokkan / jurnal pembalik gagal), `ClosedPeriodError` 409 (periode tanggal setor)."""
     from services import cash_ledger, gl_service as gl
@@ -231,7 +239,7 @@ async def void_remittance(rid: str, actor: Dict[str, Any], reason: str) -> Dict[
     if not doc:
         raise RemittanceError("Setoran tidak ditemukan.")
     # ── 1. PERIKSA (tanpa tulisan) ────────────────────────────────────────────────────────────────────────────────
-    if doc.get("status") != "done":
+    if doc.get("status") != ("voiding" if _lanjut else "done"):
         lbl = STATUS_LABEL.get(doc.get("status") or "", doc.get("status") or "")
         raise RemittanceConflict(f"Setoran {doc.get('number') or rid} berstatus {lbl}, jadi tidak bisa dibatalkan.")
     alasan = (reason or "").strip()
@@ -245,8 +253,11 @@ async def void_remittance(rid: str, actor: Dict[str, Any], reason: str) -> Dict[
         raise RemittanceConflict("Kas setoran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
     # ── 2. NIAT ────────────────────────────────────────────────────────────────────────────────────────────────────
     nama = actor.get("name", "system")
-    if not (await db[COLL].update_one({"id": rid, "status": "done"}, {"$set": {
-            "status": "voiding", "void_reason": alasan, "updated_at": now_iso()}})).matched_count:
+    # Dilanjutkan: tetap `voiding`, bersyarat belum disentuh pelanjut lain (G7-T).
+    milik = {"id": rid, "status": "voiding", "updated_at": doc.get("updated_at")} if _lanjut else {"id": rid, "status": "done"}
+    if not (await db[COLL].update_one(milik, {"$set": {
+            "status": "voiding", "void_reason": alasan, "updated_at": now_iso(),
+            "void_pelaku": {k: actor.get(k) for k in ("id", "name", "role") if actor.get(k)}}})).matched_count:
         fresh = await db[COLL].find_one({"id": rid}, {"_id": 0}) or doc
         lbl = STATUS_LABEL.get(fresh.get("status") or "", fresh.get("status") or "")
         raise RemittanceConflict(f"Setoran {doc.get('number') or rid} berstatus {lbl}, jadi tidak bisa dibatalkan.")
@@ -268,6 +279,8 @@ async def void_remittance(rid: str, actor: Dict[str, Any], reason: str) -> Dict[
                                                                       "$unset": {"void_reason": ""}})
         pesan = getattr(exc, "error", None) or str(exc)
         raise RemittanceConflict(f"Jurnal pembalik setoran gagal: {pesan}. Setoran tetap Tercatat.") from exc
+    if kas and not rev.get("id"):   # kas sudah batal sebelum terhenti: rujukan pembaliknya dari kas itu
+        rev = {"id": kas.get("void_journal_entry_id") or ""}
     if rev.get("id") and not rev.get("number"):
         rev = await db.journal_entries.find_one({"id": rev["id"]}, {"_id": 0, "id": 1, "number": 1}) or rev
     # ── 4. SELESAI ─────────────────────────────────────────────────────────────────────────────────────────────────

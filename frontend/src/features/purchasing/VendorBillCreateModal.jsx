@@ -141,7 +141,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
       onCreated?.(r.data, now);
       reset();
     } catch (e) {
-      fail(e.response?.data?.detail || "Gagal membuat tagihan supplier.");
+      fail(e.response?.data?.detail || "Gagal membuat tagihan pemasok.");
     } finally { setBusy(false); }
   }
 
@@ -173,7 +173,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
   return (
     <FormModal open={open} onClose={onClose} size="lg" icon={Scale} busy={busy}
       testId="vendor-bill-create-modal"
-      title="Buat Tagihan Supplier"
+      title="Buat Tagihan Pemasok"
       subtitle="Tagihan dicocokkan dengan PO dan penerimaan barang (3-way matching) sebelum menjadi hutang."
       error={err} footer={footer}>
         <div className="space-y-3">

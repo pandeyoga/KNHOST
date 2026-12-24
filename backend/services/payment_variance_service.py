@@ -847,6 +847,33 @@ def _pesan_klaim(receipt: Dict[str, Any], kind: str) -> str:
             f"({KIND_LABEL.get(kind, kind) or 'keputusan lain'}).")
 
 
+def _pelaku(actor: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: (actor or {}).get(k) for k in ("id", "name", "role")}
+
+
+async def _lepas_klaim_yatim(receipt: Dict[str, Any], *, langsung: bool = False) -> bool:
+    """G7-T — proses mati sesudah kwitansinya diklaim tetapi sebelum keputusannya tersimpan: klaimnya dilepas supaya bisa
+    diputus lagi (dulu "sudah diputus" selamanya). `langsung` = pemanggil memegang niat kwitansinya."""
+    from services.niat import batas_basi
+    did = (receipt.get("variance") or {}).get("decision_id")
+    if not did or await get(did) or not (langsung or str(receipt.get("updated_at") or "") < batas_basi()):
+        return False
+    await db.ar_receipts.update_one({"id": receipt["id"], "variance.decision_id": did}, {"$set": {
+        "variance.decision_id": "", "variance.decision_kind": "", "variance.decision_number": "", "variance.decision_status": ""}})
+    return True
+
+
+async def lanjutkan_keputusan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T — teruskan keputusan selisih yang prosesnya mati (langkahnya sudah aman diulang)."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci(COLL, doc, "variance_decide")
+    receipt = await db.ar_receipts.find_one({"id": lk.get("receipt_id")}, {"_id": 0}) or {}
+    d = safe_doc({k: v for k, v in lk.items() if k != _saga.LOCK})
+    pelaku = {k: v for k, v in ((lk[_saga.LOCK].get("niat") or {}).get("pelaku") or {}).items() if v}
+    return await _jalankan_ar(d, {**actor, **pelaku}, receipt=receipt, token=lk[_saga.LOCK]["token"])
+
+
 async def decide_receipt(receipt_id: str, payload: Dict[str, Any],
                          actor: Dict[str, Any]) -> Dict[str, Any]:
     """Terapkan keputusan selisih pada satu kwitansi (saat dibuat ATAU belakangan) — urutan `02_STANDAR.md` §1
@@ -862,6 +889,8 @@ async def decide_receipt(receipt_id: str, payload: Dict[str, Any],
     receipt = safe_doc(receipt)
     if receipt.get("status") == "void":
         raise VarianceError("Kwitansi sudah dibatalkan — tidak ada selisih untuk diputus.")
+    if await _lepas_klaim_yatim(receipt):
+        receipt = safe_doc(await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0}))
     v = receipt.get("variance") or {}
     if not v:
         raise VarianceError(
@@ -1049,9 +1078,8 @@ async def decide_receipt(receipt_id: str, payload: Dict[str, Any],
     # Keputusan lahir TERKUNCI milik permintaan ini (INV-ATOMIC-01): panggilan ulang bersamaan tidak bisa ikut
     # menjalankan efeknya sebelum permintaan ini selesai (kalah → 409).
     from services import atomic_claim as _saga
-    token = new_id("lk")
-    doc[_saga.LOCK] = {"action": "variance_decide", "by": actor.get("name", ""), "started_at": now_iso(),
-                       "token": token}
+    doc[_saga.LOCK] = _saga.kunci_baru("variance_decide", actor.get("name", ""), {"pelaku": _pelaku(actor)})
+    token = doc[_saga.LOCK]["token"]
     saved = await _insert_decision(doc)
     return await _jalankan_ar(saved, actor, receipt=receipt, token=token)
 
@@ -1062,9 +1090,9 @@ async def _jalankan_ar(d: Dict[str, Any], actor: Dict[str, Any], *, receipt: Dic
     from services import atomic_claim as _saga
     if not token:
         try:
-            lk = await _saga.claim(COLL, d["id"], "variance_decide",
-                                   precondition={"status": {"$in": ["pending", "failed"]}},
-                                   actor=actor.get("name", ""))
+            lk = await _saga.ambil_alih(COLL, d["id"], "variance_decide") or await _saga.claim(
+                COLL, d["id"], "variance_decide", precondition={"status": {"$in": ["pending", "failed"]}},
+                actor=actor.get("name", ""), niat={"pelaku": _pelaku(actor)})
         except HTTPException as exc:
             raise VarianceConflict(_pesan_klaim(receipt, d.get("kind", ""))) from exc
         token = (lk.get(_saga.LOCK) or {}).get("token", "")
@@ -1162,6 +1190,8 @@ async def auto_resolve_receipt(receipt: Dict[str, Any], actor: Dict[str, Any]) -
     G1-A (10-IZ-03) — dulu pelaku ditempa menjadi `{**aktor, "role": "admin"}` (jejak keputusan "admin" palsu). Kini
     pelakunya sistem (`AKTOR_PEMBULATAN`); pencatat kwitansi tercatat sebagai `pemicu`. Pilihan pembulatan bukan pilihan
     sensitif (tanpa batas peran) dan keputusan otomatis tidak dinilai kontrol dua orang, jadi wewenangnya tidak berubah."""
+    if await _lepas_klaim_yatim(receipt, langsung=True):
+        receipt = safe_doc(await db.ar_receipts.find_one({"id": receipt["id"]}, {"_id": 0}))
     v = receipt.get("variance") or {}
     if v.get("direction") != DIR_ROUNDING or v.get("decision_id"):
         return None
@@ -1177,6 +1207,13 @@ async def auto_resolve_receipt(receipt: Dict[str, Any], actor: Dict[str, Any]) -
 
 
 # ── Pembatalan keputusan (dipakai saat kwitansi di-void) ──────────────────
+async def lanjutkan_batal_keputusan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T — teruskan pembatalan keputusan yang prosesnya mati."""
+    n = doc["saga_lock"].get("niat") or {}
+    return await reverse_decision(doc["id"], n.get("reason") or "Dilanjutkan sesudah terhenti",
+                                  {**actor, **{k: v for k, v in (n.get("pelaku") or {}).items() if v}})
+
+
 async def reverse_decision(decision_id: str, reason: str,
                            actor: Dict[str, Any]) -> Dict[str, Any]:
     """Anulir keputusan selisih: efeknya dibalik, jejaknya TETAP ada (append-only).
@@ -1203,8 +1240,9 @@ async def reverse_decision(decision_id: str, reason: str,
     # T-01 Opsi B (INV-ATOMIC-01) — klaim keputusan sebelum payments SO / deposit / kas / JE dibalik;
     # dua pembatalan bersamaan (tombol + void kwitansi) tidak membalik jurnal dua kali.
     from services import atomic_claim as _saga
-    lk = await _saga.claim(COLL, decision_id, "variance_reverse",
-                           precondition={"status": {"$ne": "reversed"}}, actor=actor.get("name", "system"))
+    lk = await _saga.ambil_alih(COLL, decision_id, "variance_reverse") or await _saga.claim(   # G7-T — yang terputus
+        COLL, decision_id, "variance_reverse", precondition={"status": {"$ne": "reversed"}}, actor=actor.get("name", "system"),
+        niat={"reason": reason, "pelaku": _pelaku(actor)})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         from services import ar_allocation_service as aas
@@ -1223,7 +1261,7 @@ async def reverse_decision(decision_id: str, reason: str,
                 kembali = round(sum(float(r.get("amount") or 0) for r in d.get("plan") or [] if r.get("deposit_taken"))
                                 if d.get("plan") else float(d.get("amount") or 0), 2)
                 if kembali > EPS and not steps.get("deposit_restored"):
-                    await ars.adjust_deposit(d.get("customer_id", ""), kembali, d.get("entity_id", ""))
+                    await ars.adjust_deposit(d.get("customer_id", ""), kembali, d.get("entity_id", ""), sekali=f"{decision_id}:batal")
                     await _tandai(decision_id, {"reversal_steps.deposit_restored": True})
                 undone["deposit_restored"] = kembali
         elif kind == "refund":
@@ -1234,7 +1272,7 @@ async def reverse_decision(decision_id: str, reason: str,
                     {"id": cash_id, "status": {"$ne": "void"}}, {"$set": {"status": "void", "updated_at": now_iso()}})
             amt = round(float(d.get("amount") or 0), 2)
             if (ref.get("deposit_taken", True)) and not steps.get("deposit_restored"):
-                await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""))
+                await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""), sekali=f"{decision_id}:batal")
                 await _tandai(decision_id, {"reversal_steps.deposit_restored": True})
             undone = {"cash_voided": cash_id, "deposit_restored": amt}
         elif kind in AP_WRITEOFF_KINDS:
@@ -1264,16 +1302,16 @@ async def reverse_decision(decision_id: str, reason: str,
             if jr.get("journal_entry_id") and not rev_je.get("number"):
                 rev_je = await db.journal_entries.find_one({"id": jr["journal_entry_id"]},
                                                            {"_id": 0, "id": 1, "number": 1}) or {}
-        await db[COLL].update_one({"id": decision_id}, _saga.finish_set({
-            "status": "reversed", "reversal_je_id": rev_je.get("id", ""),
-            "reversal_je_number": rev_je.get("number", ""), "updated_at": now_iso()}))
-        if d.get("receipt_id"):
+        if d.get("receipt_id"):   # G7-T — sebelum status akhir: mati di antaranya tetap bisa diteruskan
             await db.ar_receipts.update_one({"id": d["receipt_id"], "variance.decision_id": decision_id}, {"$set": {
                 "variance.decision_id": "", "variance.decision_kind": "",
                 "variance.decision_number": "", "variance.decision_status": "", "variance.resolved": False,
                 "variance.reversed_decision_id": decision_id,
                 "variance.needs_decision": (d.get("direction") in (DIR_UNDER, DIR_OVER)),
                 "updated_at": now_iso()}})
+        await db[COLL].update_one({"id": decision_id}, _saga.finish_set({
+            "status": "reversed", "reversal_je_id": rev_je.get("id", ""),
+            "reversal_je_number": rev_je.get("number", ""), "updated_at": now_iso()}))
     finally:
         await _saga.release(COLL, decision_id, token)
     return await get(decision_id)

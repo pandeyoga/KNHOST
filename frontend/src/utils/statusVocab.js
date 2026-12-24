@@ -76,6 +76,14 @@ export const DOMAIN_LABELS = {
   /** Pembayaran sebuah pesanan/faktur (`components/PaymentBadge.jsx`). */
   payment: { unpaid: "Belum bayar", partial: "Bayar Sebagian", partially_paid: "Bayar Sebagian", paid: "Lunas",
     overdue: "Lewat jatuh tempo", void: "Dianulir" },
+  // ── Pembelian (G7-L2); PR, PO, dan order makloon ada di kamus server ──
+  rfq: { draft: "Draf", open: "Berjalan", siap: "Siap diputuskan", awarded: "Pemenang dipilih", cancelled: "Dibatalkan" },
+  /** Kontrak pembelian bertahap (dulu "Blanket PO"); status dihitung server dari masa berlaku dan sisanya. */
+  kontrak_po: { active: "Aktif", exhausted: "Habis", expired: "Lewat masa berlaku", closed: "Ditutup" },
+  kontrak_harga: { draft: "Draf", active: "Aktif", expired: "Lewat masa berlaku", terminated: "Dihentikan" },
+  landed_cost: { draft: "Draf", pending_approval: "Menunggu persetujuan", applied: "Diterapkan", paid: "Lunas", cancelled: "Dibatalkan" },
+  /** Master mitra/pemasok/resep. */
+  mitra: { active: "Aktif", inactive: "Nonaktif" },
   // G7-L5 — akuntansi, pajak, SDM
   journal: { posted: "Terposting", void: "Dianulir" },
   recurring: { aktif: "Aktif", jeda: "Dijeda", selesai: "Selesai" },
@@ -129,6 +137,14 @@ export const DOMAIN_TONE = {
   payment: { unpaid: "neutral" },
   etalase: { tampil: "success", terjadwal: "info", selesai: "neutral", mati: "neutral" },
   ekatalog: { aktif: "success", kedaluwarsa: "warning", dicabut: "danger" },
+  // G7-L2 — dokumen batal di Pembelian = abu (tidak perlu tindakan), hanya yang ditolak merah.
+  purchase_requisition: { approved: "info", converted: "success" },
+  purchase_order: { pending: "neutral", receiving: "info", partial: "info", closed_short: "neutral" },
+  rfq: { siap: "warning", awarded: "success" },
+  kontrak_po: { exhausted: "warning", expired: "warning", closed: "neutral" },
+  kontrak_harga: { expired: "warning", terminated: "neutral" },
+  landed_cost: { applied: "info", paid: "success" },
+  makloon_order: { in_process: "info", partially_received: "info" },
   // G2-B — status dokumen dari kamus server
   special_order: { confirmed: "info", in_production: "info", ready: "warning", cancelled: "neutral" },
   design_request: { submitted: "warning", delivered: "warning", revision: "danger", approved: "success" },

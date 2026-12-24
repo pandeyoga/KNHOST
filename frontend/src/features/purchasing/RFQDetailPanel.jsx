@@ -1,18 +1,25 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+/** Jendela rincian RFQ: banding harga, isi penawaran tiap pemasok, pilih pemenang (satu pemasok atau per barang) → PO. */
+import { useCallback, useEffect, useState } from "react";
+import { Award, Pencil, Send } from "lucide-react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
-import { X, Send, Award, Ban, CheckCircle2, Pencil } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import { apiErrorText } from "../../utils/apiError";
+import { can } from "../../config/roles";
+import { askConfirm, askReason } from "../../services/confirmService";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
-import FormModal from "../../components/FormModal";
-import { can } from "../../config/roles";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { DaftarNilai, Isian, Samping } from "./daftarBagian";
 
-/**
- * RFQDetailPanel (Fase 6.1) — detail RFQ: input penawaran per supplier,
- * banding harga (matriks), dan award (penuh / per-baris) → PO.
- */
 export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged }) {
   const [rfq, setRfq] = useState(null);
   const [compare, setCompare] = useState(null);
@@ -37,7 +44,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
         axios.get(`${API}/rfqs/${rfqId}/compare`).catch(() => ({ data: null })),
       ]);
       setRfq(d.data); setCompare(c.data); setErr("");
-    } catch (e) { setErr(e.response?.data?.detail || "Gagal memuat RFQ."); }
+    } catch (e) { setErr(apiErrorText(e, "RFQ tidak bisa dimuat.")); }
   }, [rfqId]);
 
   useEffect(() => { load(); }, [load]);
@@ -59,7 +66,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
   async function action(fn, okMsg) {
     setBusy(true); setErr("");
     try { await fn(); if (okMsg) onChanged?.(okMsg); await load(); onChanged?.(); }
-    catch (e) { setErr(e.response?.data?.detail || "Operasi gagal."); }
+    catch (e) { setErr(apiErrorText(e, "Tindakan gagal.")); }
     finally { setBusy(false); }
   }
 
@@ -77,193 +84,137 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
     }, "Penawaran tersimpan.");
   }
 
+  const batalkan = async () => {
+    const reason = await askReason({ title: `Batalkan ${rfq.rfq_number}?`, message: "Penawaran yang sudah masuk tetap tersimpan, tetapi tidak bisa dipilih lagi.",
+      reasonLabel: "Alasan pembatalan", confirmLabel: "Batalkan RFQ", danger: true });
+    if (reason !== null) action(() => axios.post(`${API}/rfqs/${rfqId}/cancel`, { reason }), "RFQ dibatalkan.");
+  };
+
   async function doAward() {
+    const ok = await askConfirm({ title: "Pilih pemenang dan buat PO?", message: "RFQ ditutup dan PO dibuat dari harga pemenang.", confirmLabel: "Buat PO" });
+    if (!ok) return;
     const body = awardMode === "full"
       ? { mode: "full", full_supplier_id: fullSupplier }
       : { mode: "line", line_awards: (rfq.items || []).map((it) => ({ line_id: it.line_id, supplier_id: lineAwards[it.line_id] })) };
-    await action(async () => { await axios.post(`${API}/rfqs/${rfqId}/award`, body); }, "RFQ di-award → PO dibuat.");
+    await action(async () => { await axios.post(`${API}/rfqs/${rfqId}/award`, body); }, "Pemenang dipilih, PO dibuat.");
   }
 
-  // Fase 3 · P5 (L-03/L-04) — panel ini dulu merakit `modal-overlay`/`modal-card` SENDIRI padahal RFQView sudah
-  // membungkusnya dengan DetailModal (dua lapisan latar; di HP 390 px kartu 96vw dengan matriks lebar). Kini
-  // hanya KARTU; lapisan, Esc, kunci gulir & layar penuh di HP milik DetailModal.
-  const CARD = "rfq-detail-card w-full rounded-2xl bg-white shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto";
   if (!rfq) {
     return (
-      <div className={`${CARD} p-8 text-center text-[12px]`} data-testid="rfq-detail-loading">
-        {err ? <span className="text-[#C0392B]">{err}</span> : "Memuat RFQ..."}
-      </div>
+      <DetailPopup open onClose={onClose} title="RFQ" testId="rfq-detail-panel">
+        <EmptyState kind={err ? "error" : "loading"} what="RFQ" error={err} onRetry={load} testId="rfq-detail-loading" />
+      </DetailPopup>
     );
   }
 
-  const quotedSuppliers = (rfq.suppliers || []).filter((s) => s.quote_status === "quoted");
+  const pemasok = rfq.suppliers || [];
+  const quotedSuppliers = pemasok.filter((s) => s.quote_status === "quoted");
   const lowest = compare?.lowest_per_line || {};
   const priceMap = compare?.price_map || {};
+  const totalDari = (id) => compare?.suppliers?.find((x) => x.supplier_id === id)?.total;
+  const terbuka = ["draft", "open"].includes(rfq.status);
+  const memilih = rfq.status === "open" && canAward && quotedSuppliers.length > 0;
+
+  const kolomHarga = [
+    { key: "barang", header: "Barang", mobile: "title", lebar: 240, render: (it) => <><b>{it.sku}</b><Samping>{it.product_name}</Samping></> },
+    { key: "qty", header: "Jumlah", align: "right", mobile: "subtitle",
+      render: (it) => <QtyDual rolls={it.qty_rolls} measure={it.quantity} unit={it.unit} factor={it.unit_factor} factorTo={it.unit_factor_to} /> },
+    ...pemasok.map((s) => ({
+      key: s.supplier_id, header: s.supplier_name, align: "right",
+      render: (it) => {
+        const harga = priceMap[s.supplier_id]?.[it.line_id];
+        if (harga == null) return "—";
+        return lowest[it.line_id]?.supplier_id === s.supplier_id ? <><Samping>termurah </Samping><b>{formatCurrency(harga)}</b></> : formatCurrency(harga);
+      },
+    })),
+  ];
 
   return (
-    <div className={CARD} data-testid="rfq-detail-panel">
-      <div>
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#EFF0F2] sticky top-0 bg-white z-10">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-[15px] font-bold text-[#0058CC]">{rfq.rfq_number}</h2>
-              <StatusPill status={rfq.status} />
-            </div>
-            <p className="text-[11px] text-[#6B6B73] truncate">{rfq.title} · {rfq.source === "pr" ? `Dari ${rfq.pr_number}` : "Manual"} · {rfq.warehouse_name}</p>
-          </div>
-          <button data-testid="rfq-detail-close" onClick={onClose} className="icon-button"><X size={16} /></button>
-        </div>
+    <>
+      <DetailPopup open onClose={onClose} testId="rfq-detail-panel" maxWidth="max-w-5xl" title={rfq.rfq_number} subtitle={rfq.title}
+        badges={<StatusBadge status={rfq.siap_diputuskan ? "siap" : rfq.status} domain="rfq" />}
+        footer={canAct && terbuka && <>
+          <Button testId="rfq-cancel" disabled={busy} onClick={batalkan}>Batalkan</Button>
+          {rfq.status === "draft" && <Button jenis="utama" icon={Send} testId="rfq-send" sibuk={busy}
+            onClick={() => action(() => axios.post(`${API}/rfqs/${rfqId}/send`), "RFQ dikirim.")}>Kirim ke pemasok</Button>}
+        </>}>
+        <div className="grid gap-4">
+          <ErrorNotice message={quoteFor ? "" : err} onDismiss={() => setErr("")} testId="rfq-detail-error" />
+          <DaftarNilai isi={[
+            ["Asal", rfq.source === "pr" ? rfq.pr_number : "Manual"], ["Gudang", rfq.warehouse_name],
+            ["Batas waktu penawaran", rfq.due_date ? formatDate(rfq.due_date) : ""], ["Dibutuhkan", rfq.needed_by_date ? formatDate(rfq.needed_by_date) : ""],
+            rfq.status === "awarded" && ["PO", (rfq.award?.po_numbers || []).join(", "), "rfq-award-result"],
+            rfq.status === "awarded" && ["Cara memilih", rfq.award?.mode === "full" ? "Satu pemasok" : "Per barang"],
+          ]} />
 
-        <div className="p-4 space-y-4">
-          {err && <div className="notice-bar error" data-testid="rfq-detail-error"><span>{err}</span><button onClick={() => setErr("")}>×</button></div>}
+          <section>
+            <h3 className="mb-2 text-fs-14 font-bold">Banding harga</h3>
+            <ResponsiveTable testId="rfq-compare-matrix" columns={kolomHarga} rows={rfq.items || []} rowKey="line_id" empty="Belum ada barang." />
+          </section>
 
-          {/* Aksi status */}
-          <div className="flex items-center gap-2">
-            {rfq.status === "draft" && canAct && (
-              <button data-testid="rfq-send" disabled={busy} onClick={() => action(() => axios.post(`${API}/rfqs/${rfqId}/send`), "RFQ dikirim.")} className="primary-button"><Send size={13} /> Kirim ke Supplier</button>
-            )}
-            {["draft", "open"].includes(rfq.status) && canAct && (
-              <button data-testid="rfq-cancel" disabled={busy} onClick={() => action(() => axios.post(`${API}/rfqs/${rfqId}/cancel`, { reason: "Dibatalkan dari panel" }), "RFQ dibatalkan.")} className="secondary-button text-red-600"><Ban size={13} /> Batalkan</button>
-            )}
-          </div>
+          <section>
+            <h3 className="mb-2 text-fs-14 font-bold">Pemasok</h3>
+            <ResponsiveTable testId="rfq-pemasok" rows={pemasok} rowKey="supplier_id" rowTestId={(s) => `rfq-supplier-card-${s.supplier_id}`} empty="Belum ada pemasok diundang."
+              columns={[
+                { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 260 },
+                { key: "tawar", header: "Penawaran", mobile: "subtitle", render: (s) => (s.quote_status === "quoted" ? "Sudah masuk" : "Belum masuk") },
+                { key: "lead", header: "Lama kirim", align: "right", mobile: "subtitle", render: (s) => (s.quote_status === "quoted" ? `${s.lead_time_days || 0} hari` : "—") },
+                { key: "total", header: "Total", align: "right", mobile: "amount",
+                  render: (s) => { const t = totalDari(s.supplier_id); return (
+                    <span data-testid={`rfq-total-${s.supplier_id}`}>{compare?.recommended_full_supplier_id === s.supplier_id && <Samping>termurah </Samping>}
+                      <b>{t != null ? formatCurrency(t) : "—"}</b></span>); } },
+              ]}
+              actions={terbuka && canQuote ? (s) => (
+                <Button kecil icon={Pencil} testId={`rfq-quote-btn-${s.supplier_id}`} onClick={() => openQuote(s)}>
+                  {s.quote_status === "quoted" ? "Ubah" : "Isi"} penawaran</Button>) : undefined} />
+          </section>
 
-          {/* Banding harga (matriks) */}
-          <div>
-            <h3 className="text-[12px] font-bold mb-2 flex items-center gap-1.5"><Award size={14} className="text-[#0058CC]" /> Perbandingan Harga</h3>
-            <div className="overflow-x-auto border border-[#EFF0F2] rounded-md" data-testid="rfq-compare-matrix">
-              <table className="w-full text-[11.5px]">
-                <thead>
-                  <tr className="bg-[#FAFBFC] text-[10px] uppercase text-[#6B6B73]">
-                    <th className="text-left px-3 py-2">Item</th>
-                    <th className="text-center px-2 py-2">Qty</th>
-                    {(rfq.suppliers || []).map((s) => (
-                      <th key={s.supplier_id} className="text-right px-3 py-2 min-w-[110px]">
-                        {s.supplier_name}{s.quote_status === "quoted" ? "" : " (—)"}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(rfq.items || []).map((it) => (
-                    <tr key={it.line_id} className="border-t border-[#F4F5F6]">
-                      <td className="px-3 py-2"><p className="font-semibold">{it.sku}</p><p className="text-[10px] text-[#9A9BA3] truncate max-w-[160px]">{it.product_name}</p></td>
-                      <td className="text-center px-2 py-2 tabular-nums"><QtyDual rolls={it.qty_rolls} measure={it.quantity} unit={it.unit} factor={it.unit_factor} factorTo={it.unit_factor_to} /></td>
-                      {(rfq.suppliers || []).map((s) => {
-                        const price = priceMap[s.supplier_id]?.[it.line_id];
-                        const isLow = lowest[it.line_id]?.supplier_id === s.supplier_id;
-                        return (
-                          <td key={s.supplier_id} className={`text-right px-3 py-2 tabular-nums ${isLow ? "bg-[#E9F9EF] font-bold text-emerald-700" : ""}`}>
-                            {price != null ? formatCurrency(price) : "—"}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                  <tr className="border-t-2 border-[#EFF0F2] bg-[#FAFBFC]">
-                    <td className="px-3 py-2 font-bold" colSpan={2}>Total Penawaran</td>
-                    {(rfq.suppliers || []).map((s) => {
-                      const t = compare?.suppliers?.find((x) => x.supplier_id === s.supplier_id);
-                      const isRec = compare?.recommended_full_supplier_id === s.supplier_id;
-                      return (
-                        <td key={s.supplier_id} className="text-right px-3 py-2 tabular-nums font-bold" data-testid={`rfq-total-${s.supplier_id}`}>
-                          {t ? formatCurrency(t.total) : "—"}
-                          {isRec && <span className="ml-1 inline-flex items-center gap-0.5 text-[9px] text-emerald-600"><CheckCircle2 size={10} /> termurah</span>}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Supplier + input penawaran */}
-          <div>
-            <h3 className="text-[12px] font-bold mb-2">Supplier Diundang</h3>
-            <div className="space-y-1.5">
-              {(rfq.suppliers || []).map((s) => (
-                <div key={s.supplier_id} data-testid={`rfq-supplier-card-${s.supplier_id}`} className="flex items-center justify-between px-3 py-2 rounded-md border border-[#EFF0F2]">
-                  <div>
-                    <p className="text-[12px] font-semibold">{s.supplier_name} {s.quote_status === "quoted" && <span className="status-pill pill-success ml-1">Sudah menawar</span>}</p>
-                    <p className="text-[10.5px] text-[#6B6B73]">{s.quote_status === "quoted" ? `Total ${formatCurrency(s.total)} · lead ${s.lead_time_days || 0} hari` : "Belum mengisi penawaran"}</p>
-                  </div>
-                  {["draft", "open"].includes(rfq.status) && canQuote && (
-                    <button data-testid={`rfq-quote-btn-${s.supplier_id}`} onClick={() => openQuote(s)} className="secondary-button text-[11px]"><Pencil size={11} /> {s.quote_status === "quoted" ? "Ubah" : "Isi"} Penawaran</button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Form penawaran — Fase 3 · P5 (L-03): dulu kartu inline di bawah daftar supplier (di HP di luar
-              pandangan setelah klik "Isi Penawaran"); kini FormModal di atas rincian. Isian sama. */}
-          <FormModal open={!!quoteFor} onClose={() => setQuoteFor(null)} size="md" testId="rfq-quote-form"
-            title={`Input Penawaran — ${(rfq.suppliers.find((s) => s.supplier_id === quoteFor) || {}).supplier_name || ""}`}
-            subtitle={`${rfq.rfq_number} · harga per satuan per baris; kosong = tidak tersedia`}
-            onSubmit={submitQuote} submitLabel="Simpan Penawaran" submitTestId="rfq-quote-save" cancelLabel="Tutup"
-            busy={busy} error={quoteFor ? err : ""}>
-            <div className="space-y-1.5">
-              {(rfq.items || []).map((it) => (
-                <div key={it.line_id} className="grid grid-cols-[minmax(0,1fr)_140px] items-center gap-2">
-                  <span className="text-[11.5px] min-w-0 break-words">{it.sku} × {it.quantity} {it.unit}</span>
-                  <MoneyInput testId={`rfq-quote-price-${it.line_id}`} value={quoteLines[it.line_id] || ""}
-                    onChange={(v) => setQuoteLines((q) => ({ ...q, [it.line_id]: v }))}
-                    className="field text-right" placeholder="Harga/unit" />
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-2 gap-2 mt-2">
-              <input type="number" value={quoteMeta.lead_time_days} onChange={(e) => setQuoteMeta((m) => ({ ...m, lead_time_days: e.target.value }))} className="field" placeholder="Lead time (hari)" aria-label="Lead time (hari)" />
-              <KNDatePicker data-testid="rfq-quote-valid-until" placeholder="Penawaran berlaku s/d" value={quoteMeta.valid_until} onChange={(v) => setQuoteMeta((m) => ({ ...m, valid_until: v }))} />
-            </div>
-          </FormModal>
-
-          {/* Award */}
-          {rfq.status === "open" && canAward && quotedSuppliers.length > 0 && (
-            <div className="section-card !p-3 border border-emerald-300 bg-[#F6FEF9]" data-testid="rfq-award-section">
-              <h3 className="text-[12px] font-bold mb-2 flex items-center gap-1.5"><Award size={14} className="text-emerald-600" /> Award → Buat PO</h3>
-              <div className="flex gap-2 mb-2">
-                <button data-testid="rfq-award-mode-full" onClick={() => setAwardMode("full")} className={`flex-1 py-1.5 rounded-md text-[11.5px] font-semibold border ${awardMode === "full" ? "border-emerald-500 bg-emerald-50 text-emerald-700" : "border-[#EFF0F2] text-[#6B6B73]"}`}>Penuh (1 supplier)</button>
-                <button data-testid="rfq-award-mode-line" onClick={() => setAwardMode("line")} className={`flex-1 py-1.5 rounded-md text-[11.5px] font-semibold border ${awardMode === "line" ? "border-emerald-500 bg-emerald-50 text-emerald-700" : "border-[#EFF0F2] text-[#6B6B73]"}`}>Per-baris (split)</button>
+          {memilih && (
+            <section data-testid="rfq-award-section" className="grid gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-fs-14 font-bold">Pilih pemenang</h3>
+                <FilterSelect testId="rfq-award-mode" ariaLabel="Cara memilih" value={awardMode} onChange={setAwardMode}
+                  options={[{ key: "full", label: "Satu pemasok untuk semua" }, { key: "line", label: "Per barang" }]} />
               </div>
               {awardMode === "full" ? (
-                <KNSelect value={fullSupplier} onValueChange={setFullSupplier}
-                  options={quotedSuppliers.map((s) => ({ value: s.supplier_id, label: `${s.supplier_name} · ${formatCurrency(s.total)}` }))}
-                  className="field" placeholder="Pilih supplier pemenang..." data-testid="rfq-award-full-select" />
-              ) : (
-                <div className="space-y-1.5">
-                  {(rfq.items || []).map((it) => (
-                    <div key={it.line_id} className="grid grid-cols-[1fr_220px] items-center gap-2">
-                      <span className="text-[11.5px]">{it.sku} × {it.quantity}</span>
-                      <KNSelect value={lineAwards[it.line_id] || ""} onValueChange={(v) => setLineAwards((l) => ({ ...l, [it.line_id]: v }))}
-                        options={quotedSuppliers.filter((s) => priceMap[s.supplier_id]?.[it.line_id] != null)
-                          .map((s) => ({ value: s.supplier_id, label: `${s.supplier_name} · ${formatCurrency(priceMap[s.supplier_id][it.line_id])}` }))}
-                        className="field" placeholder="Pilih supplier..." data-testid={`rfq-award-line-${it.line_id}`} />
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="flex justify-end mt-2">
-                <button data-testid="rfq-award-submit" disabled={busy} onClick={doAward} className="primary-button bg-emerald-600 hover:bg-emerald-700"><Award size={13} /> {busy ? "Memproses..." : "Award & Buat PO"}</button>
+                <KNSelect value={fullSupplier} onValueChange={setFullSupplier} className="field" placeholder="Pilih pemasok pemenang" data-testid="rfq-award-full-select"
+                  options={quotedSuppliers.map((s) => ({ value: s.supplier_id, label: `${s.supplier_name}, ${formatCurrency(s.total)}` }))} />
+              ) : (rfq.items || []).map((it) => (
+                <Isian key={it.line_id} label={`${it.sku}, ${it.quantity} ${it.unit || ""}`}>
+                  <KNSelect value={lineAwards[it.line_id] || ""} onValueChange={(v) => setLineAwards((l) => ({ ...l, [it.line_id]: v }))}
+                    className="field" placeholder="Pilih pemasok" data-testid={`rfq-award-line-${it.line_id}`}
+                    options={quotedSuppliers.filter((s) => priceMap[s.supplier_id]?.[it.line_id] != null)
+                      .map((s) => ({ value: s.supplier_id, label: `${s.supplier_name}, ${formatCurrency(priceMap[s.supplier_id][it.line_id])}` }))} />
+                </Isian>
+              ))}
+              <div className="flex justify-end">
+                <Button jenis="utama" icon={Award} testId="rfq-award-submit" sibuk={busy} onClick={doAward}>Pilih pemenang, buat PO</Button>
               </div>
-            </div>
-          )}
-
-          {/* Hasil award */}
-          {rfq.status === "awarded" && rfq.award && (
-            <div className="section-card !p-3 border border-emerald-300 bg-[#F6FEF9]" data-testid="rfq-award-result">
-              <p className="text-[12px] font-bold text-emerald-700 flex items-center gap-1.5"><CheckCircle2 size={14} /> RFQ di-award ({rfq.award.mode === "full" ? "Penuh" : "Per-baris"})</p>
-              <p className="text-[11.5px] text-[#4A4B53] mt-1">PO dibuat: <span className="font-semibold">{(rfq.award.po_numbers || []).join(", ")}</span></p>
-            </div>
+            </section>
           )}
         </div>
-      </div>
-    </div>
-  );
-}
+      </DetailPopup>
 
-function StatusPill({ status }) {
-  const map = { draft: ["pill-muted", "Draf"], open: ["pill-info", "Berjalan"], awarded: ["pill-success", "Pemenang dipilih"], cancelled: ["pill-muted", "Batal"] };
-  const [cls, label] = map[status] || ["pill-muted", status];
-  return <span className={`status-pill ${cls}`}>{label}</span>;
+      <FormModal open={!!quoteFor} onClose={() => { setQuoteFor(null); setErr(""); }} size="md" testId="rfq-quote-form"
+        title={`Penawaran ${pemasok.find((s) => s.supplier_id === quoteFor)?.supplier_name || ""}`}
+        subtitle={`${rfq.rfq_number}. Harga per satuan; kosong berarti tidak tersedia.`}
+        onSubmit={submitQuote} submitLabel="Simpan penawaran" submitTestId="rfq-quote-save" busy={busy} error={quoteFor ? err : ""}>
+        <div className="grid gap-3">
+          {(rfq.items || []).map((it) => (
+            <Isian key={it.line_id} label={`${it.sku} ${it.product_name || ""}, ${formatQty(it.quantity)} ${it.unit || ""}`}>
+              <MoneyInput testId={`rfq-quote-price-${it.line_id}`} value={quoteLines[it.line_id] || ""} className="field text-right"
+                onChange={(v) => setQuoteLines((q) => ({ ...q, [it.line_id]: v }))} placeholder={`Harga per ${it.unit || "satuan"}`} />
+            </Isian>
+          ))}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Isian label="Lama kirim (hari)">
+              <input type="number" value={quoteMeta.lead_time_days} className="field text-right" data-testid="rfq-quote-lead"
+                onChange={(e) => setQuoteMeta((m) => ({ ...m, lead_time_days: e.target.value }))} /></Isian>
+            <Isian label="Berlaku sampai">
+              <KNDatePicker data-testid="rfq-quote-valid-until" value={quoteMeta.valid_until} onChange={(v) => setQuoteMeta((m) => ({ ...m, valid_until: v }))} /></Isian>
+          </div>
+        </div>
+      </FormModal>
+    </>
+  );
 }

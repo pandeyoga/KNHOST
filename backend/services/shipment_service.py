@@ -75,9 +75,19 @@ async def dispatch_task(
     from services.alamat_cetak import potret_kiriman
     ship_to = await potret_kiriman(task.get("order_id") or "")
     # Sesi 12 — klaim saga SESUDAH semua validasi, SEBELUM roll dipindah/surat jalan ditulis.
+    # G7-T (UANG-06) — id surat jalan, jumlah, dan alamat ditulis sebagai niat bersama klaimnya, sebelum roll pertama
+    # berpindah: proses yang mati di titik mana pun diteruskan `lanjutkan_kirim` ke surat jalan yang SAMA.
     from services import atomic_claim as _saga
-    fresh = await _saga.claim("wms_tasks", task["id"], "dispatch", actor=actor_name,
-                              precondition={"status": {"$nin": list(NON_DISPATCHABLE)}})
+    fresh = await _saga.claim(
+        "wms_tasks", task["id"], "dispatch", actor=actor_name, precondition={"status": {"$nin": list(NON_DISPATCHABLE)}},
+        niat={"shipment_id": new_id("shp"), "qty": qty, "ship_to": ship_to, "batch_id": batch_id,
+              "shipment_no": shipment_no or "", "actor": actor_name, "waktu": now_iso()})
+    # G7-T (SKM-01) — pesanan yang sedang/sudah dibatalkan tidak dikirim (pembatalan memeriksa kebalikannya).
+    batal = await db.sales_orders.find_one({"id": task.get("order_id") or "__none__", "$or": [
+        {"status": "cancelled"}, {"saga_lock.action": "order_cancel"}]}, {"_id": 0, "id": 1})
+    if batal:
+        await _saga.release("wms_tasks", task["id"], fresh[_saga.LOCK]["token"])
+        raise HTTPException(status_code=409, detail="Pesanan ini sedang atau sudah dibatalkan. Barangnya jangan dikirim.")
     # AX-03 — progres dibaca ulang dari dokumen hasil klaim (bukan snapshot sebelum kunci).
     quantity = round(float(fresh.get("quantity", 0) or 0), 2)
     already = round(float(fresh.get("shipped_qty", 0) or 0), 2)
@@ -86,12 +96,32 @@ async def dispatch_task(
         await _saga.release("wms_tasks", task["id"])
         raise HTTPException(status_code=409, detail=(
             f"Progres tugas berubah (siap kirim kini {max(fresh_max, 0)}) — muat ulang lalu kirim lagi."))
+    return await _jalankan_kirim(fresh)
+
+
+async def lanjutkan_kirim(doc: Dict[str, Any], actor: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """G7-T (UANG-06) — teruskan kirim yang prosesnya mati (kunci `dispatch` terhenti)."""
+    from services import niat
+    return await _jalankan_kirim(await niat.ambil_kunci("wms_tasks", doc, "dispatch"))
+
+
+async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Langkah kirim di bawah klaim `dispatch`; tiap langkah aman diulang dengan id surat jalan di niatnya."""
+    from services import atomic_claim as _saga
+    task, niat = fresh, fresh[_saga.LOCK]["niat"]
+    qty, actor_name, shipment_id = niat["qty"], niat["actor"], niat["shipment_id"]
+    langkah = fresh[_saga.LOCK].get("langkah") or {}
+    quantity = round(float(fresh.get("quantity", 0) or 0), 2)
+    already = round(float(fresh.get("shipped_qty", 0) or 0), 2)
     try:
         # AX-01 — roll yang DIPINDAI saat pick adalah roll yang dikirim (bukan dipilih ulang).
         res = await ship_order_rolls(task["order_id"], task["product_id"], task["warehouse_id"], qty,
-                                     roll_ids=picked_roll_ids(fresh))
-    except Exception:
-        await _saga.release("wms_tasks", task["id"])
+                                     roll_ids=picked_roll_ids(fresh), shipment_id=shipment_id)
+    except Exception as exc:
+        if await db.inventory_rolls.find_one({"ship_ref": shipment_id, "status": "in_transit_sales"}, {"_id": 0, "id": 1}):
+            await _saga.mark_failed("wms_tasks", task["id"], f"kirim berhenti sesudah sebagian roll berangkat: {exc}")
+        else:
+            await _saga.release("wms_tasks", task["id"])
         raise
     shipped_now = round(res["shipped"], 2)
     new_shipped = round(already + shipped_now, 2)
@@ -100,31 +130,37 @@ async def dispatch_task(
     # AX-02 — surat jalan DITULIS sebelum tugas dinyatakan dispatched & kunci dilepas. Gagal di
     # tengah → kunci saga dibiarkan + ditandai gagal (terlihat di Kunci Saga), bukan task palsu.
     try:
+        nomor = niat["shipment_no"] or langkah.get("shipment_no")
+        if not nomor:
+            nomor = await _next_shipment_no(task.get("entity_id"))
+            await _saga.catat("wms_tasks", fresh, shipment_no=nomor)
         shipment = {
-            "id": new_id("shp"), "shipment_no": shipment_no or await _next_shipment_no(task.get("entity_id")),
+            "id": shipment_id, "shipment_no": nomor,
             # Trial 22 Okt (A2) — satu keberangkatan (pesanan × gudang) = SATU nomor SJ walau beberapa baris/produk.
-            "batch_id": batch_id,
+            "batch_id": niat["batch_id"],
             "entity_id": task.get("entity_id"),
             "order_id": task["order_id"], "order_number": task.get("order_number", ""),
             "task_id": task["id"], "allocation_id": task.get("allocation_id"),
             "warehouse_id": task["warehouse_id"], "warehouse_name": task.get("warehouse_name", ""),
             "warehouse_city": task.get("warehouse_city", ""),
-            "ship_to": ship_to,   # alamat tujuan saat berangkat — cetakan tidak ikut berubah bila alamat diganti nanti
+            "ship_to": niat["ship_to"],   # alamat tujuan saat berangkat — cetakan tidak ikut berubah bila alamat diganti nanti
             "product_id": task["product_id"], "product_name": task.get("product_name", ""),
             "sku": task.get("sku", ""), "qty": shipped_now, "unit": task.get("unit", "meter"),
             # FASE U — dua satuan pada surat jalan: jumlah roll DIHITUNG dari roll yang
             # benar-benar keluar gudang (`res["rolls"]`), ukurannya tetap `qty` + `unit`.
             "qty_rolls": (len(res["rolls"]) if res.get("rolls") else None),
             "rolls": res["rolls"], "is_partial": new_status == "partially_shipped",
-            "status": "dispatched", "created_by": actor_name, "created_at": now_iso(),
+            "status": "dispatched", "created_by": actor_name, "created_at": niat["waktu"],
             "gl_status": "pending",   # PK-18 — surat jalan terbit, jurnal pendapatan & HPP belum dicoba
+            "billing_status": "pending",   # G7-T — baris tagihannya belum dibuat (`after_shipment_journal`)
         }
         await db.wms_tasks.update_one({"id": task["id"]}, {"$set": {
             f"{_saga.LOCK}.operation": {"shipment_id": shipment["id"], "shipment_no": shipment["shipment_no"],
                                         "rolls": [r["roll_id"] for r in res["rolls"]], "qty": shipped_now}}})
-        await db.shipments.insert_one(dict(shipment))
+        await db.shipments.update_one({"id": shipment_id}, {"$setOnInsert": dict(shipment)}, upsert=True)
+        shipment = await db.shipments.find_one({"id": shipment_id}, {"_id": 0})
         updated = await db.wms_tasks.find_one_and_update(
-            {"id": task["id"]},
+            {"id": task["id"], f"{_saga.LOCK}.token": fresh[_saga.LOCK]["token"]},
             {**_saga.finish_set({"shipped_qty": new_shipped, "status": new_status, "updated_at": now_iso(),
                                  "last_shipment_id": shipment["id"]}),
              "$push": {"scan_log": {"id": new_id("scan"), "scan_type": "dispatch",
@@ -136,6 +172,17 @@ async def dispatch_task(
     except Exception as exc:
         await _saga.mark_failed("wms_tasks", task["id"], f"dispatch setelah roll dipindah: {exc}")
         raise
+    if not updated:
+        raise HTTPException(status_code=409, detail="Pengiriman ini sudah diteruskan proses lain. Muat ulang.")
+    await sesudah_kirim(shipment, actor_name)
+    return safe_doc(updated), safe_doc(shipment)
+
+
+async def sesudah_kirim(shipment: Dict[str, Any], actor_name: str) -> None:
+    """Langkah sesudah surat jalan terbit dan kunci tugas dilepas: tautan, status pesanan, jurnal, draf faktur, tagihan.
+    Aman diulang. Surat jalan tetap `gl_status: pending` sampai jurnalnya, jadi yang terhenti di sini tampil di Posting
+    Gagal dan diteruskan dari awal fungsi ini (G7-T)."""
+    task = {"id": shipment["task_id"], "order_id": shipment["order_id"]}
     # FASE G-4 — jejak dua arah: surat jalan ↔ pesanan (dan tugas pengambilannya).
     from services import doc_refs_service as _refs
     await _refs.safe_link(("shipment", shipment["id"]), ("sales_order", task["order_id"]),
@@ -172,7 +219,6 @@ async def dispatch_task(
     # Posting Gagal), surat jalan tetap sah.
     from services import billing_schedule_service as _bss
     shipment["billing_status"] = await _bss.after_shipment_journal(shipment)
-    return safe_doc(updated), safe_doc(shipment)
 
 
 async def dispatch_order_batch(order_id: str, warehouse_id: str, actor_name: str) -> Dict[str, Any]:

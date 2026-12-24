@@ -1,29 +1,29 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Edit3, Truck, Building2, Clock, MapPin, PhoneCall, Wallet, AlertTriangle, PiggyBank, FileText, Scale } from "lucide-react";
-import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
+import { Truck, Building2, Clock, Wallet, AlertTriangle, PiggyBank, FileText, Scale } from "lucide-react";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import RecordDetailModal from "../documents/RecordDetailModal";
 import SupplierPriceList from "./SupplierPriceList";
 import SupplierScorecard from "./SupplierScorecard";
 import AuditHistoryPanel from "../../components/AuditHistoryPanel";
 import FilterChips from "../../components/FilterChips";
-import PagedRows from "../../components/PagedRows";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import usePagedRows from "../../hooks/usePagedRows";
 import { MetricRow } from "../../components/ListPageParts";
 import { can } from "../../config/roles";
 import { docStatusLabel } from "../../utils/docStatus";
-import { DocPill, SectionState } from "../finance/cards/partyCards";
+import { DocPill } from "../finance/cards/partyCards";
 import PaySupplierModal from "../finance/payments/PaySupplierModal";
 import { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 // G4-A (Kartu Bagian 1) — daftar kartu pemasok berhalaman di server, barang di baris.
 import { SupplierBills, SupplierContraBons, SupplierLanded, SupplierPayments, SupplierPos, SupplierReceipts,
   SupplierReturns } from "./SupplierCardLists";
+import { Bagian, DaftarNilai } from "./daftarBagian";
 import SupplierStatementTab from "./SupplierStatementTab";   // G5-A T7 — rekening koran pemasok (E5)
 
 /**
- * Kartu pemasok (dulu "Supplier 360°") — MN-T3.
- *  · `variant="card"`: dibuka dari baris mana pun lewat `openSupplierCard(id)` (pop-up rincian `PartyCardHost`).
- *  · `variant="page"` (bawaan): layar Pemasok — komponen sama, ditambah kolom profil & tombol Ubah.
+ * Kartu pemasok (dulu "Supplier 360°") — MN-T3: dibuka dari baris mana pun lewat `openSupplierCard(id)` (pop-up rincian
+ * `PartyCardHost`), termasuk dari menu Pemasok. Profil & kontak ada di Lainnya › Profil.
  * Kepala: nama, PT, tiga angka "Saldo hutang" · "Jatuh tempo 7 hari" · "Uang muka ke pemasok" (`payables` dari
  * `GET /suppliers/{id}/360`; Semua PT = angka per PT berlabel, tanpa dijumlah). Bagian (menurut `sections_allowed`):
  * Tagihan · Kontrabon · Pembayaran · Retur · PO & Biaya Masuk · Penerimaan · Lainnya (harga, dokumen, skor, riwayat).
@@ -51,8 +51,9 @@ const SECTIONS = [
   { key: "lainnya", label: "Lainnya" },
 ];
 /** G5-A T7 — label jenis vendor (bawaan produk; isian `vendor_kind` lahir di paket vendor biaya). */
-const JENIS_VENDOR = { produk: "Pemasok produk", non_produk: "Vendor non-produk" };
+const JENIS_VENDOR = { produk: "Pemasok barang", non_produk: "Vendor non-produk" };
 const OTHER = [
+  { key: "profil", label: "Profil" },
   { key: "prices", label: "Daftar harga" },
   { key: "documents", label: "Dokumen" },
   { key: "scorecard", label: "Skor" },
@@ -64,9 +65,9 @@ const CB_PAYABLE = new Set(["approved", "scheduled_payment", "verified"]);
 const money = (v) => formatCurrency(v === null || v === undefined || v === "" ? 0 : v);
 const fmtDate = (s) => (s ? formatDate(s) : "—");
 
-export default function Supplier360Panel({ supplierId, currentUser, selectedEntity, onBack, onEdit, onError, variant = "page" }) {
-  const isCard = variant === "card";
+export default function Supplier360Panel({ supplierId, currentUser, selectedEntity }) {
   const [data, setData] = useState(null);
+  const dokumen = usePagedRows(data?.documents, { pageSize: 10, testId: "supplier-360-list-documents-pager" });
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
   const [section, setSection] = useState("");
@@ -102,8 +103,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
     setLoading(true);
     try { const r = await axios.get(`${API}/suppliers/${supplierId}/360`); setData(r.data); setLoadErr(""); }
     catch (e) {
-      const msg = e.response?.data?.detail || "Kartu pemasok belum bisa dimuat.";
-      if (isCard) setLoadErr(msg); else { onError?.(msg); onBack?.(); }
+      setLoadErr(e.response?.data?.detail || "Kartu pemasok belum bisa dimuat.");
     } finally { setLoading(false); }
   }
 
@@ -114,13 +114,12 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const active = sections.some((s) => s.key === section) ? section : sections[0]?.key || "";
 
   if (loading && !data) return <div className="section-card section-pad text-center text-fs-12 text-kn-text-2" data-testid="supplier-360-loading">Memuat kartu pemasok…</div>;
-  if (loadErr) return <div className="section-card section-pad text-fs-13 text-kn-danger-text" role="alert" data-testid="supplier-360-error">{loadErr}</div>;
+  if (loadErr) return <div className="section-card section-pad text-fs-14 text-kn-danger-text" role="alert" data-testid="supplier-360-error">{loadErr}</div>;
   if (!data) return null;
 
   const allowed = new Set(data.sections_allowed || []);
   const pay = data.payables;
   const entityId = data.entity_id;
-  const docs = data.documents || [];
   const counts = data.counts || {};
   const canPo = can(perms, "purchase_order", "view");          // = GET /suppliers/{id}/card/po
   const canLanded = can(perms, "landed_cost", "view");         // = GET /suppliers/{id}/card/biaya_masuk
@@ -170,15 +169,14 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
           </div>
           <p className="mt-0.5 flex flex-wrap items-center gap-2 text-fs-12 text-kn-text-2">
             {data.city && <span className="flex items-center gap-1"><Building2 size={12} aria-hidden="true" />{data.city}</span>}
-            {entityId && <span>· PT {ptOf(entityId) || entityId}</span>}
+            {entityId && <span>· {entityId === "all" ? "Semua PT" : `PT ${ptOf(entityId) || entityId}`}</span>}
             {data.goods_type && <span>· {data.goods_type}</span>}
             {data.vendor_kind && data.vendor_kind !== "produk" && (
               <span data-testid="supplier-360-kind">· {JENIS_VENDOR[data.vendor_kind] || data.vendor_kind}</span>
             )}
-            {data.lead_time_days > 0 && <span className="flex items-center gap-1"><Clock size={12} aria-hidden="true" />{data.lead_time_days} hari lead</span>}
+            {data.lead_time_days > 0 && <span className="flex items-center gap-1"><Clock size={12} aria-hidden="true" />kirim ±{data.lead_time_days} hari</span>}
           </p>
         </div>
-        {!isCard && canManage && <button data-testid="supplier-360-edit" onClick={() => onEdit?.(data)} className="secondary-button btn-sm whitespace-nowrap"><Edit3 size={13} /> Ubah</button>}
       </div>
       {allowed.has("ringkasan") && pay && (
         <div className="section-body pt-0" data-testid="supplier-card-head">
@@ -227,8 +225,8 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
         {active === "retur" && <SupplierReturns {...listProps} />}
         {active === "po_biaya" && (
           <div className="grid gap-4">
-            {canPo && <div><h4 className="mb-1 text-fs-13 font-bold">Pesanan pembelian</h4><SupplierPos {...listProps} /></div>}
-            {canLanded && <div><h4 className="mb-1 text-fs-13 font-bold">Biaya masuk barang</h4><SupplierLanded {...listProps} /></div>}
+            {canPo && <div><h4 className="mb-1 text-fs-14 font-bold">Pesanan pembelian</h4><SupplierPos {...listProps} /></div>}
+            {canLanded && <div><h4 className="mb-1 text-fs-14 font-bold">Biaya masuk barang</h4><SupplierLanded {...listProps} /></div>}
           </div>
         )}
         {active === "penerimaan" && <SupplierReceipts {...listProps} />}
@@ -237,14 +235,21 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
           <div className="grid gap-2">
             <FilterChips testId="supplier-360-other" ariaLabel="Lainnya" value={other} onChange={setOther}
               options={[...OTHER, ...(canAudit ? [{ key: "changes", label: "Riwayat perubahan" }] : [])]} chipTestId={(k) => `supplier-360-other-${k}`} />
+            {other === "profil" && <ProfilPemasok data={data} />}
             {other === "prices" && (
               <div className="space-y-3" data-testid="supplier-360-prices">
                 <SupplierPriceList supplierId={data.id} canManage={canManage} />
                 <PriceHistory history={data.price_history || []} />
               </div>
             )}
-            {other === "documents" && <RowList testId="supplier-360-list-documents" rows={docs} onClick={openDoc}
-              render={(d) => ({ id: d.source_id, title: `${d.label} · ${d.number}`, sub: `${fmtDate(d.date)} · ${docStatusLabel(d.status)}`, amount: money(d.amount) })} />}
+            {other === "documents" && (
+              <ResponsiveTable testId="supplier-360-list-documents" what="dokumen" rows={dokumen.pageRows} rowKey="source_id" rowTestId={(d) => `supplier-360-list-documents-row-${d.source_id}`} onRowClick={openDoc} columns={[
+                { key: "number", header: "Nomor", mobile: "title", render: (d) => <b>{d.number}</b> },
+                { key: "label", header: "Jenis", mobile: "subtitle" },
+                { key: "date", header: "Tanggal", render: (d) => fmtDate(d.date) },
+                { key: "amount", header: "Nilai", align: "right", render: (d) => money(d.amount) },
+                { key: "status", header: "Status", mobile: "badge", render: (d) => docStatusLabel(d.status) },
+              ]} footer={dokumen.pager} />)}
             {other === "scorecard" && <SupplierScorecard supplierId={data.id} />}
             {other === "changes" && canAudit && <AuditHistoryPanel entityType="supplier" entityId={data.id} testIdPrefix="supplier-360-changes" />}
           </div>
@@ -254,20 +259,14 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   );
 
   return (
-    <div data-testid={isCard ? "supplier-card-panel" : "supplier-360-panel"}>
-      {!isCard && <DetailBack onBack={onBack} label="Kembali ke daftar" testId="supplier-360-back" className="secondary-button btn-sm mb-3" iconSize={13} />}
+    <div data-testid="supplier-card-panel">
       {notice && (
         <div className="notice-bar success mb-3" data-testid="supplier-360-notice">
           <span>{notice}</span><button type="button" onClick={() => setNotice("")} aria-label="Tutup">×</button>
         </div>
       )}
       {head}
-      {isCard ? body : (
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[320px_1fr]">
-          <ProfileCard data={data} />
-          {body}
-        </div>
-      )}
+      {body}
       <RecordDetailModal open={!!record} onClose={() => setRecord(null)} currentUser={currentUser} onChanged={load} {...(record || {})} />
       {payFor && (
         <PaySupplierModal target={payFor} onClose={() => setPayFor(null)}
@@ -277,73 +276,29 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   );
 }
 
-function ProfileCard({ data }) {
+/** Profil & kontak pemasok (dulu hanya ada di halaman rincian menu Pemasok; kini satu kartu untuk semua layar). */
+function ProfilPemasok({ data }) {
   const fin = data.finance || {};
   return (
-    <div className="section-card self-start">
-      <div className="section-head"><h3 className="text-fs-13 font-bold">Profil & Kontak</h3></div>
-      <div className="section-body space-y-2 text-fs-12">
-        <p className="flex items-center gap-2"><PhoneCall size={12} className="text-kn-text-2" aria-hidden="true" /><span className="font-semibold">{data.pic_name || "—"}</span>{data.phone ? <span className="ml-auto text-kn-text-2">{data.phone}</span> : null}</p>
-        {data.email && <p className="pl-5 text-kn-text-2">{data.email}</p>}
-        <p className="flex items-start gap-2"><MapPin size={12} className="mt-0.5 text-kn-text-2" aria-hidden="true" /><span>{[data.address, data.city].filter(Boolean).join(", ") || "—"}</span></p>
-        <div className="space-y-1 border-t border-kn-divider pt-2">
-          {data.npwp && <p><span className="text-kn-text-2">NPWP:</span> {data.npwp}</p>}
-          <p><span className="text-kn-text-2">Jenis Barang:</span> {data.goods_type || "—"}</p>
-          <p><span className="text-kn-text-2">Termin Pembayaran:</span> {data.payment_term_code || fin.payment_term_code || "—"}</p>
-          <p><span className="text-kn-text-2">Lead time:</span> {fin.lead_time_days || 0} hari{fin.avg_lead_time_days != null ? ` (rata-rata ${fin.avg_lead_time_days})` : ""}</p>
-          {fin.rating != null && <p><span className="text-kn-text-2">Rating:</span> {fin.rating} / 5</p>}
-        </div>
-        {data.notes && <p className="border-t border-kn-divider pt-2">{data.notes}</p>}
-      </div>
-    </div>
+    <DaftarNilai testId="supplier-360-profil" isi={[
+      ["Kontak", data.pic_name], ["Telepon", data.phone], ["Email", data.email], ["Alamat", [data.address, data.city].filter(Boolean).join(", ")], ["NPWP", data.npwp],
+      ["Jenis barang", data.goods_type], ["Termin bayar", data.payment_term_code || fin.payment_term_code],
+      ["Lama kirim", `${fin.lead_time_days || data.lead_time_days || 0} hari${fin.avg_lead_time_days != null ? `, kenyataannya rata-rata ${fin.avg_lead_time_days} hari` : ""}`],
+      fin.rating != null && ["Penilaian", `${fin.rating} dari 5`], data.notes && ["Catatan", data.notes],
+    ]} />
   );
 }
 
-function RowList({ rows, render, onClick, testId }) {
-  if (!rows.length) return <p className="py-4 text-center text-fs-12 text-kn-text-2" data-testid={`${testId}-empty`}>Belum ada data.</p>;
-  return (
-    <div data-testid={testId}>
-      <table className="w-full"><tbody className="divide-y divide-kn-divider">
-        <PagedRows rows={rows} pageSize={10} testId={`${testId}-pager`}>{(row, i) => {
-          const r = render(row);
-          return (
-            <tr key={r.id || i}><td>
-              <button type="button" data-testid={`${testId}-row-${r.id || i}`} onClick={() => onClick(row)}
-                className="ghost-button flex w-full items-center justify-between gap-2 text-left text-fs-12">
-                <span className="min-w-0"><span className="block truncate font-semibold text-kn-action">{r.title}</span><span className="block text-kn-text-2">{r.sub}</span></span>
-                <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums">{r.amount}</span>
-              </button>
-            </td></tr>
-          );
-        }}</PagedRows>
-      </tbody></table>
-      <p className="mt-1 text-fs-12 text-kn-text-2">{rows.length} baris</p>
-    </div>
-  );
-}
-
+/** Riwayat harga dari PO: satu baris per barang, harga terbaru dulu. */
 function PriceHistory({ history }) {
   if (!history.length) return null;
   return (
-    <div className="section-card" data-testid="supplier-360-price-history">
-      <div className="section-head"><h3 className="text-fs-13 font-bold">Riwayat Harga (dari PO)</h3></div>
-      <div className="section-body space-y-2">
-        {history.map((h) => (
-          <div key={h.product_id} className="rounded-lg border border-kn-divider p-2">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <p className="text-fs-12 font-semibold">{h.product_name}</p>
-              <span className="text-fs-12 text-kn-text-2">terakhir <b className="text-kn-action">{money(h.last_price)}</b> · {h.points} titik</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {h.entries.slice(0, 8).map((e, i) => (
-                <span key={i} className="status-pill status-draft" title={`${e.po_number} · ${fmtDate(e.date)}`}>
-                  {money(e.price)} · {fmtDate(e.date)}
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+    <Bagian judul="Riwayat harga dari PO" testId="supplier-360-price-history">
+      <ResponsiveTable testId="supplier-360-price-history-table" what="barang" rows={history} rowKey="product_id" columns={[
+        { key: "product_name", header: "Barang", mobile: "title", lebar: 260, render: (h) => <b>{h.product_name}</b> },
+        { key: "last_price", header: "Harga terakhir", align: "right", render: (h) => money(h.last_price) },
+        { key: "entries", header: "Sebelumnya", lebar: 420, render: (h) => h.entries.slice(1, 5).map((e) => `${money(e.price)} (${fmtDate(e.date)})`).join(", ") || "—" },
+      ]} />
+    </Bagian>
   );
 }

@@ -48,7 +48,7 @@ export const KATALOG_TAB_HP = {
   sample: { label: "Sample", icon: FlaskConical },
   design: { label: "Desain", icon: Palette },
   products: { label: "Produk", icon: Package },
-  permintaan: { label: "Permintaan", icon: Palette, buka: { view: "design-requests" } },
+  permintaan: { label: "Permintaan saya", icon: Palette, buka: { view: "design-requests" } },
   galeri: { label: "Galeri", icon: Images, buka: { view: "rnd-designs" } },
   "meja-sample": { label: "Meja sample", icon: FlaskConical, buka: { view: "sample-admin-desk" } },
   pelanggan: { label: "Pelanggan", icon: Users, buka: { view: "customers-crm" } },

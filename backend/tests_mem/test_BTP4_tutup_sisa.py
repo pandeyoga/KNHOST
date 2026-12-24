@@ -125,7 +125,7 @@ async def _kirim_sebagian(klien, db, siap, monkeypatch, *, qty: float = 100.0, k
         t2 = _tugas(sisa, ambil_sisa, "picking" if ambil_sisa else "created", a2, [r2["id"]] if ambil_sisa else [])
     await db.wms_tasks.insert_many([dict(t) for t in (t1, t2) if t])
 
-    async def _kirim_roll(order_id, product_id, warehouse_id, jumlah, roll_ids=None):
+    async def _kirim_roll(order_id, product_id, warehouse_id, jumlah, roll_ids=None, shipment_id=""):
         await db.inventory_rolls.update_one({"id": r1["id"]}, {"$set": {"status": "in_transit_sales"}})
         keluar = {"roll_id": r1["id"], "length": float(jumlah), "unit_cost": 60_000,
                   "extended_cost": float(jumlah) * 60_000}

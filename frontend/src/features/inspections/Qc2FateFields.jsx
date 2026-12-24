@@ -62,29 +62,30 @@ export default function Qc2FateFields({ value, onChange, actualQty = 0 }) {
   const masalah = qc2Problem(v, actualQty);
   const f = "block";
   return (
-    <div className="rounded-lg border border-[#DCE6F7] bg-[#F5F9FF] p-3" data-testid="qc2-fate-fields">
-      <p className="mb-2 text-[12px] font-semibold text-[#1C1C1E]">Usulan nasib barang (diputuskan Admin/QC di panel Nasib barang retur)</p>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <section data-testid="qc2-fate-fields">
+      <h4 className="text-fs-14 font-semibold">Usulan nasib barang</h4>
+      <p className="mb-2 text-fs-12 text-kn-text-2">Keputusannya diambil di panel Nasib barang retur.</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className={f}><span className="field-label">Usulan nasib</span>
-          <KNSelect data-testid="qc2-fate" className="field" searchable={false} value={v.fate} placeholder="Pilih nasib…"
+          <KNSelect data-testid="qc2-fate" className="field" searchable={false} value={v.fate} placeholder="Pilih nasib"
             onValueChange={(x) => set({ fate: x || "" })} options={opsi(FATE_LABEL)} /></label>
         <label className={f}><span className="field-label">Penyebab</span>
-          <KNSelect data-testid="qc2-cause" className="field" searchable={false} value={v.cause} placeholder="Pilih penyebab…"
+          <KNSelect data-testid="qc2-cause" className="field" searchable={false} value={v.cause} placeholder="Pilih penyebab"
             onValueChange={(x) => set({ cause: x || "" })} options={opsi(CAUSE_LABEL)} /></label>
         {v.fate === "potong" && (<>
-          <label className={f}><span className="field-label">Cacat dari (yard)</span>
+          <label className={f}><span className="field-label">Cacat dari, yard</span>
             <input data-testid="qc2-cut-from" type="number" min="0" step="0.01" className="field text-right tabular-nums" value={v.cut_from} onChange={(e) => set({ cut_from: e.target.value })} /></label>
-          <label className={f}><span className="field-label">Cacat sampai (yard)</span>
+          <label className={f}><span className="field-label">Cacat sampai, yard</span>
             <input data-testid="qc2-cut-to" type="number" min="0" step="0.01" className="field text-right tabular-nums" value={v.cut_to} onChange={(e) => set({ cut_to: e.target.value })} /></label>
           <label className={`${f} sm:col-span-2`}><span className="field-label">Potongan cacat</span>
-            <KNSelect data-testid="qc2-cut-treatment" className="field" searchable={false} value={v.cut_treatment} placeholder="Pilih perlakuan…"
+            <KNSelect data-testid="qc2-cut-treatment" className="field" searchable={false} value={v.cut_treatment} placeholder="Pilih perlakuan"
               onValueChange={(x) => set({ cut_treatment: x || "" })} options={opsi(CUT_TREATMENT_LABEL)} /></label>
         </>)}
-        <label className={`${f} sm:col-span-2`}><span className="field-label">Catatan temuan{v.cause === "pelanggan" ? " (wajib, dicatat di kartu pelanggan)" : ""}</span>
+        <label className={`${f} sm:col-span-2`}><span className="field-label">Catatan temuan{v.cause === "pelanggan" ? ", wajib karena dicatat di kartu pelanggan" : ""}</span>
           <textarea data-testid="qc2-finding" rows={2} className="field" maxLength={500} value={v.finding} onChange={(e) => set({ finding: e.target.value })}
-            placeholder="mis. Kain sudah dipotong pelanggan sebelum dikembalikan." /></label>
+            placeholder="Contoh: kain sudah dipotong pelanggan sebelum dikembalikan" /></label>
       </div>
-      {masalah && <p className="mt-2 text-[11.5px] text-[#A8221A]" role="alert" data-testid="qc2-fate-error">{masalah}</p>}
-    </div>
+      {masalah && <p className="mt-2 text-fs-12 text-kn-danger-text" role="alert" data-testid="qc2-fate-error">{masalah}</p>}
+    </section>
   );
 }

@@ -944,6 +944,11 @@ async def submit_run(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                          f"'{run['status']}').")
     if not await db.hr_payslips.count_documents({"run_id": run_id}):
         raise ValueError("Payroll ini belum punya slip gaji — hitung dulu sebelum diajukan.")
+    # G7-T (GJ-09) — pembuatan/hitung ulang yang terhenti meninggalkan total proses yang tidak sama dengan slipnya.
+    slip = await db.hr_payslips.find({"run_id": run_id}, {"_id": 0, "net": 1}).to_list(None)
+    if abs(sum(float(s.get("net") or 0) for s in slip) - float((run.get("totals") or {}).get("net") or 0)) > 0.01:
+        raise PayrollConflict(f"Total penggajian {run.get('number')} tidak sama dengan jumlah slipnya. Hitung ulang dulu "
+                              "sebelum diajukan.")
     if run.get("inputs_stale_at"):   # PY-T1 — masukan yang dipakai dibatalkan sesudah dihitung
         raise PayrollConflict(f"Ada masukan yang dibatalkan sesudah penggajian {run.get('number')} dihitung — "
                               f"hitung ulang dulu sebelum diajukan.")
@@ -985,9 +990,12 @@ async def recalculate_run(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     elif not (await _pi.inputs_for_run(run_id) or await _pi.approved_for(run["entity_id"], run["period"], rt)):
         raise ValueError(_no_input_msg(run["period"], rt))
     # INV-ATOMIC-01 — klaim bersyarat (draf & tidak sedang dihitung ulang); ajukan/batal menunggu klaim lepas.
+    # G7-T (GJ-02) — klaim hitung ulang yang prosesnya mati diambil alih; mengajukan tetap menunggu hitung ulang tuntas.
+    from services.niat import batas_basi
     claimed = await db.hr_payroll_runs.find_one_and_update(
-        {"id": run_id, "status": "draft", "recalc_claim": {"$exists": False}},
-        {"$set": {"recalc_claim": now_iso()}}, projection={"_id": 0, "id": 1})
+        {"id": run_id, "status": "draft", "$or": [{"recalc_claim": {"$exists": False}},
+                                                  {"recalc_claim": {"$lt": batas_basi()}}]},
+        {"$set": {"recalc_claim": now_iso(), "updated_at": now_iso()}}, projection={"_id": 0, "id": 1})
     if not claimed:
         fresh = await db.hr_payroll_runs.find_one({"id": run_id}, {"_id": 0}) or run
         if fresh.get("status") != "draft":
@@ -1045,6 +1053,8 @@ async def cancel_run(run_id: str, actor: Dict[str, Any], reason: str) -> Dict[st
     run = await db.hr_payroll_runs.find_one({"id": run_id}, {"_id": 0})
     if not run:
         raise ValueError("Payroll run tidak ditemukan.")
+    if run["status"] == "cancelled" and not run.get("cancelled_at"):   # G7-T (GJ-10) — batal terhenti: tuntaskan
+        return await _tuntaskan_batal(run, actor, _min_reason(reason))
     if run["status"] not in CANCELLABLE:
         raise _status_conflict(run, "dibatalkan")
     alasan = _min_reason(reason)
@@ -1052,21 +1062,31 @@ async def cancel_run(run_id: str, actor: Dict[str, Any], reason: str) -> Dict[st
     if run["status"] == "draft":
         flt["recalc_claim"] = {"$exists": False}
     # PY-T1 — proses yang batal melepas kunci "satu reguler hidup per PT per periode" dan masukan yang dipakainya.
-    if not (await db.hr_payroll_runs.update_one(flt, {"$set": {"status": "cancelled"},
+    if not (await db.hr_payroll_runs.update_one(flt, {"$set": {"status": "cancelled", "cancelled_from": run["status"],
+                                                               "proses_berjalan": _niat("batal", actor, alasan=alasan),
+                                                               "updated_at": now_iso()},
                                                       "$unset": {"active_key": ""}})).modified_count:
         fresh = await db.hr_payroll_runs.find_one({"id": run_id}, {"_id": 0}) or run
         raise _status_conflict(fresh, "dibatalkan")
+    return await _tuntaskan_batal(run, actor, alasan)
+
+
+async def _tuntaskan_batal(run: Dict[str, Any], actor: Dict[str, Any], alasan: str) -> Dict[str, Any]:
+    run_id = run["id"]
     from services import hr_pay_inputs as _pi
     from services import interco_charge_service as _icc
     await _pi.release_for_run(run_id)
     await _icc.batal_tertunda(run_id, actor.get("name", "system"))   # KM-T4 — niat tagihan antar-PT ikut batal
+    asal = run["status"] if run["status"] != "cancelled" else run.get("cancelled_from") or "draft"
     hist = list(run.get("decision_history") or [])
     hist.append({"action": "cancelled", "by": actor.get("name", "system"), "at": now_iso(), "reason": alasan,
-                 "from_status": run["status"], "to_status": "cancelled"})
-    return await _set_run(run_id, {
+                 "from_status": asal, "to_status": "cancelled"})
+    await _set_run(run_id, {
         "status": "cancelled", "cancel_reason": alasan, "cancelled_by": actor.get("name", "system"),
-        "cancelled_by_id": actor.get("id", ""), "cancelled_at": now_iso(), "cancelled_from": run["status"],
+        "cancelled_by_id": actor.get("id", ""), "cancelled_at": now_iso(), "cancelled_from": asal,
         "decision_history": hist})
+    await _niat_tuntas(run_id)
+    return await get_run(run_id)
 
 
 async def approve_run(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -1159,9 +1179,11 @@ async def post_run_gl(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         raise PayrollConflict(str(exc)) from exc
     await _kontrol_dua_orang(run, actor)
     # P20 HR-05 — klaim CAS: posting bersamaan → satu menang, sisanya 400 (bukan 500 duplikat jurnal).
+    # G7-T (GJ-02) — `proses_berjalan` = niat yang dilanjutkan `lanjutkan_terhenti` bila proses server mati di tengah.
     if not (await db.hr_payroll_runs.update_one(
             {"id": run_id, "status": "approved"},
-            {"$set": {"status": "posting", "journal_date": journal_date, "gl_status": "pending"}})).modified_count:
+            {"$set": {"status": "posting", "journal_date": journal_date, "gl_status": "pending",
+                      "proses_berjalan": _niat("posting", actor), "updated_at": now_iso()}})).modified_count:
         raise ValueError("Payroll ini sedang/sudah diposting — muat ulang.")
     run["journal_date"] = journal_date
     name = actor.get("name", "system")
@@ -1172,10 +1194,10 @@ async def post_run_gl(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         res = await gl_service.post_durable("hr_payroll_runs", run_id, lambda: _reg.post_payroll(run, name),
                                             source_type="payroll_run", source_id=src_id)
     except Exception:
-        await db.hr_payroll_runs.update_one({"id": run_id, "status": "posting"}, {"$set": {"status": "approved"}})
+        await db.hr_payroll_runs.update_one({"id": run_id, "status": "posting"}, _kembali("approved"))
         raise
     if res["gl_status"] == "failed":
-        await db.hr_payroll_runs.update_one({"id": run_id, "status": "posting"}, {"$set": {"status": "approved"}})
+        await db.hr_payroll_runs.update_one({"id": run_id, "status": "posting"}, _kembali("approved"))
         return await get_run(run_id)
     je = res.get("journal") or {}
     if not je and res.get("journal_entry_id"):
@@ -1186,14 +1208,71 @@ async def post_run_gl(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         patch["journal_id"] = je.get("id", "")
         patch["journal_number"] = je.get("number", "")
         patch["incentive_journal_id"] = je.get("incentive_journal_id", "")
+    return await _tuntaskan_posting(run_id, patch, actor)
+
+
+async def _tuntaskan_posting(run_id: str, patch: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     out = await _set_run(run_id, patch)
     # KM-T4 — sesudah jurnal gaji terbit: jurnal tagihan antar-PT di PT tertagih + baris Lembar Insentif dibayar.
     from services import incentive_payroll as _ipay
     await _ipay.sesudah_posting(out, actor)
+    await _niat_tuntas(run_id)
     return await get_run(run_id)
 
 
-async def void_run(run_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
+# ── G7-T (GJ-02) — proses gaji yang berhenti di status antara karena server mati ─────────────────────────────────────
+#: Status antara → (status sebelum klaim, aksi).
+STATUS_ANTARA = {"posting": ("approved", "posting"), "paying": ("posted", "bayar"), "voiding": ("posted", "anulir")}
+
+
+def _niat(aksi: str, actor: Dict[str, Any], **isi: Any) -> Dict[str, Any]:
+    return {"aksi": aksi, "pelaku": {k: actor.get(k) for k in ("id", "name", "role") if actor.get(k)}, **isi,
+            "mulai": now_iso()}
+
+
+def _kembali(status: str) -> Dict[str, Any]:
+    """Aksi gagal (bukan mati): status sebelum klaim, niatnya dihapus."""
+    return {"$set": {"status": status, "updated_at": now_iso()}, "$unset": {"proses_berjalan": ""}}
+
+
+async def _niat_tuntas(run_id: str) -> None:
+    await db.hr_payroll_runs.update_one({"id": run_id}, {"$unset": {"proses_berjalan": ""}})
+
+
+async def lanjutkan_terhenti(run: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Teruskan posting / bayar / anulir yang terhenti, atas nama pelaku aslinya. Klaimnya dikembalikan ke status
+    sebelumnya (bersyarat dokumen belum berubah) lalu aksinya diulang: jurnal dan kasnya ber-kunci id proses, jadi yang
+    sudah terbit dipakai lagi."""
+    st, niat = run.get("status") or "", run.get("proses_berjalan") or {}
+    sebelum, aksi = STATUS_ANTARA.get(st, ("", niat.get("aksi") or ""))
+    pelaku = niat.get("pelaku") or actor
+    if st == "draft" and run.get("recalc_claim"):
+        return await recalculate_run(run["id"], pelaku)
+    if not sebelum:   # status akhir sudah tertulis; tinggal langkah sesudahnya
+        if aksi == "batal" and not run.get("cancelled_at"):
+            return await _tuntaskan_batal(run, pelaku, niat.get("alasan") or "Dilanjutkan sesudah terhenti")
+        if aksi == "posting" and st == "posted":
+            return await _tuntaskan_posting(run["id"], {"status": "posted"}, pelaku)
+        await db.hr_payslips.update_many({"run_id": run["id"]}, {"$set": {"status": st, "updated_at": now_iso()}})
+        await _niat_tuntas(run["id"])
+        return await get_run(run["id"])
+    from services import hr_payroll_pay as _bayar
+    if aksi == "bayar" and await _bayar.lanjutkan_kas(run):   # uangnya sudah keluar: tidak kembali ke "belum dibayar"
+        return await get_run(run["id"])
+    milik = {"id": run["id"], "status": st, "updated_at": run.get("updated_at")}
+    if aksi == "anulir":   # ambil alih, tetap `voiding`: jurnalnya mungkin sudah terbalik
+        if not (await db.hr_payroll_runs.update_one(milik, {"$set": {"updated_at": now_iso()}})).matched_count:
+            raise _status_conflict(run, "dilanjutkan")
+        return await void_run(run["id"], pelaku, niat.get("alasan") or "Dilanjutkan sesudah terhenti", _lanjut=True)
+    if not (await db.hr_payroll_runs.update_one(milik, {"$set": {"status": sebelum, "updated_at": now_iso()}})
+            ).matched_count:
+        raise _status_conflict(run, "dilanjutkan")
+    if aksi == "posting":
+        return await post_run_gl(run["id"], pelaku)
+    return await _bayar.pay_run(run["id"], pelaku, run.get("pay_account_id") or "", run.get("paid_date") or "")
+
+
+async def void_run(run_id: str, actor: Dict[str, Any], reason: str, *, _lanjut: bool = False) -> Dict[str, Any]:
     """PK-22 (FY-06) — void proses `posted`: jurnal gaji dibalik bertanggal buku jurnal asal, proses & slip `void`.
 
     PERIKSA status `posted` (gaji yang sudah dibayar tidak bisa di-void — koreksinya proses susulan PY-T1) + alasan +
@@ -1204,7 +1283,7 @@ async def void_run(run_id: str, actor: Dict[str, Any], reason: str) -> Dict[str,
     run = await get_run(run_id)
     if not run:
         raise ValueError("Payroll run tidak ditemukan.")
-    if run["status"] != "posted":
+    if run["status"] != ("voiding" if _lanjut else "posted"):
         raise _status_conflict(run, "dianulir")
     alasan = _min_reason(reason)
     # PY-T4 — kas pembayaran yang jurnalnya gagal menahan proses di `posted`; anulir sekarang membuat jurnal bayar yang
@@ -1228,8 +1307,9 @@ async def void_run(run_id: str, actor: Dict[str, Any], reason: str) -> Dict[str,
         await _icc.periksa_void(run, journal_date)
     except _icc.ChargeError as exc:
         raise PayrollConflict(str(exc)) from exc
-    if not (await db.hr_payroll_runs.update_one({"id": run_id, "status": "posted"},
-                                                {"$set": {"status": "voiding"}})).modified_count:
+    if not _lanjut and not (await db.hr_payroll_runs.update_one({"id": run_id, "status": "posted"}, {"$set": {
+            "status": "voiding", "proses_berjalan": _niat("anulir", actor, alasan=alasan),
+            "updated_at": now_iso()}})).modified_count:
         fresh = await db.hr_payroll_runs.find_one({"id": run_id}, {"_id": 0}) or run
         raise _status_conflict(fresh, "dianulir")
     name = actor.get("name", "system")
@@ -1240,7 +1320,7 @@ async def void_run(run_id: str, actor: Dict[str, Any], reason: str) -> Dict[str,
                                                 date=journal_date),
             source_type="payroll_run_reversal", source_id=src_id, field="void_gl_status", raise_on_fail=True)
     except Exception as exc:
-        await db.hr_payroll_runs.update_one({"id": run_id, "status": "voiding"}, {"$set": {"status": "posted"}})
+        await db.hr_payroll_runs.update_one({"id": run_id, "status": "voiding"}, _kembali("posted"))
         raise PayrollConflict(f"Jurnal pembalik gaji gagal: {exc}. Penggajian tetap berstatus Diposting.") from exc
     rev = await db.journal_entries.find_one({"source_type": "payroll_run_reversal", "source_id": src_id,
                                              "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "number": 1}) or {}
@@ -1255,10 +1335,12 @@ async def void_run(run_id: str, actor: Dict[str, Any], reason: str) -> Dict[str,
     from services import hr_pay_inputs as _pi
     await db.hr_payroll_runs.update_one({"id": run_id}, {"$unset": {"active_key": ""}})
     await _pi.release_for_run(run_id)
-    return await _set_run(run_id, {
+    await _set_run(run_id, {
         "status": "void", "void_reason": alasan, "voided_by": name, "voided_by_id": actor.get("id", ""),
         "voided_at": now_iso(), "void_journal_id": rev.get("id", ""), "void_journal_number": rev.get("number", ""),
         "decision_history": hist})
+    await _niat_tuntas(run_id)
+    return await get_run(run_id)
 
 
 # PY-T4 (PY-11) — bayar gaji pindah ke `services/hr_payroll_pay.py` (`pay_run`): rekening berperuntukan Gaji, tanggal
