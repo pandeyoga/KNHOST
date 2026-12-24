@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Wand2 } from "lucide-react";
+import { Download, AlertTriangle, CheckCircle2, Wand2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
@@ -7,7 +7,6 @@ import { formatCurrency, todayWib } from "../../utils/formatters";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
-import ExportMenu from "../../components/ExportMenu";
 import usePagedRows from "../../hooks/usePagedRows";
 import { buildCsv, csvFilename, downloadCsv } from "../../utils/csvExport";
 import FilterSelect from "../../components/FilterSelect";
@@ -132,8 +131,8 @@ export default function TaxOutputRecon({ currentUser, canRebuild = can(currentUs
         actions={(
           <>
             {data && semua.length > 0 && (
-              <ExportMenu testId="fkt-recon-unduh" label="pencocokan PPN"
-                legacyCsv={() => downloadCsv(csvFilename("pencocokan-ppn-keluaran", period), buildCsv(rows, KOLOM_CSV))} />
+              <Button icon={Download} testId="fkt-recon-unduh"
+                onClick={() => downloadCsv(csvFilename(`pencocokan-ppn-keluaran-${period}`, "all"), buildCsv(rows, KOLOM_CSV))}>Unduh CSV</Button>
             )}
             {canRebuild && satuPt && (
               <Button icon={Wand2} sibuk={busy} onClick={rebuild} testId="fkt-recon-rebuild">Bangun ulang draf masa ini</Button>
