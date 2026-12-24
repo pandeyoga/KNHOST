@@ -8,18 +8,18 @@ import logging
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, HTTPException, Request
-from pymongo import ReturnDocument
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 
 from db import db
-from dependencies import require_permission, current_user, audit
-from core_utils import new_id, now_iso, safe_doc
-from domain_registry import is_valid, kanon
-from entity_scope import entity_ctx, resolve_list_scope
+from dependencies import require_any_permission, require_permission, current_user, audit
+from core_utils import safe_doc
+from entity_scope import entity_ctx, guard_doc, resolve_list_scope
 from pagination import is_paged, get_page_params, fetch_page, envelope
 from schemas_hr_tracking import PositionInput, VisitCheckIn, VisitCheckOut
-from services import sales_ownership
+from services import kunjungan_service as kj
 from services import tracking_service as trk
+from services.data_scope import owns
 logger = logging.getLogger(__name__)
 
 
@@ -119,8 +119,8 @@ async def list_visits(request: Request, entity_id: str = None, date_from: str = 
     if is_paged(request):
         page, page_size, _, _ = get_page_params(request, default_size=50)
         items, total = await fetch_page(db.hr_visits, q, page, page_size, sort_field="created_at", sort_dir=-1)
-        return envelope(items, total, page, page_size)
-    return await db.hr_visits.find(q, {"_id": 0}).sort("created_at", -1).to_list(3000)
+        return envelope([kj.tampil(v) for v in items], total, page, page_size)
+    return [kj.tampil(v) for v in await db.hr_visits.find(q, {"_id": 0}).sort("created_at", -1).to_list(3000)]
 
 
 @router.get("/hr/visits/summary")
@@ -133,8 +133,9 @@ async def visits_summary(request: Request, entity_id: str = None, month: str = N
     rows = await db.hr_visits.find(q, {"_id": 0}).to_list(20000)
     by_emp: Dict[str, Dict[str, Any]] = {}
     for r in rows:
-        e = by_emp.setdefault(r["employee_id"], {
-            "employee_id": r["employee_id"], "employee_name": r.get("employee_name", ""),
+        eid = r.get("employee_id") or ""
+        e = by_emp.setdefault(eid, {
+            "employee_id": eid, "employee_name": r.get("employee_name", ""),
             "total": 0, "done": 0, "with_order": 0, "total_minutes": 0})
         e["total"] += 1
         if r.get("status") == "done":
@@ -153,12 +154,12 @@ async def my_visits(request: Request) -> Dict[str, Any]:
     """ESS — kunjungan hari ini + kunjungan berjalan (ongoing) milik user login."""
     emp = await _emp_for_user(request)
     today = _wib_today()
-    ongoing = safe_doc(await db.hr_visits.find_one(
+    ongoing = kj.tampil(await db.hr_visits.find_one(
         {"employee_id": emp["id"], "status": "ongoing"}, {"_id": 0}))
     todays = await db.hr_visits.find(
         {"employee_id": emp["id"], "date": today}, {"_id": 0}).sort("created_at", -1).to_list(100)
     return {"employee": {"id": emp["id"], "name": emp.get("name", "")},
-            "ongoing": ongoing, "today": todays, "count_today": len(todays)}
+            "ongoing": ongoing, "today": [kj.tampil(v) for v in todays], "count_today": len(todays)}
 
 
 @router.get("/hr/visits/mine")
@@ -180,7 +181,7 @@ async def my_visits_history(request: Request, month: str = None) -> Dict[str, An
     rows = await db.hr_visits.find(
         {"employee_id": emp["id"], "date": {"$regex": f"^{bulan}"}},
         {"_id": 0}).sort("created_at", -1).to_list(2000)
-    rows = [safe_doc(r) for r in rows]
+    rows = [kj.tampil(r) for r in rows]
     selesai = [r for r in rows if r.get("status") == "done"]
     berbuah = [r for r in rows if r.get("outcome") == "order" or r.get("linked_so_id")]
     menit = sum(int(r.get("duration_min") or 0) for r in rows)
@@ -195,83 +196,73 @@ async def my_visits_history(request: Request, month: str = None) -> Dict[str, An
     }
 
 
+async def _kunjungan_saya(request: Request, visit_id: str) -> tuple:
+    """(akun, karyawan, kunjungan) — hanya kunjungan milik akun yang masuk."""
+    emp = await _emp_for_user(request)
+    v = safe_doc(await db.hr_visits.find_one({"id": visit_id}, {"_id": 0}))
+    if not v:
+        raise HTTPException(status_code=404, detail="Kunjungan tidak ditemukan")
+    if v["employee_id"] != emp["id"]:
+        raise HTTPException(status_code=403, detail="Bukan kunjungan Anda")
+    return await current_user(request), emp, v
+
+
 @router.post("/hr/visits/check-in")
 async def visit_check_in(payload: VisitCheckIn, request: Request) -> Dict[str, Any]:
-    """Sales check-in di customer (mulai kunjungan)."""
+    """Mulai kunjungan ke toko atau prospek (`services/kunjungan_service.mulai`)."""
     emp = await _emp_for_user(request)
-    existing = await db.hr_visits.find_one(
-        {"employee_id": emp["id"], "status": "ongoing"}, {"_id": 0})
-    if existing:
-        raise HTTPException(status_code=409, detail="Selesaikan kunjungan yang sedang berjalan dulu.")
-    cust_name = payload.customer_name
-    if payload.customer_id and not cust_name:
-        cust = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0, "name": 1})
-        cust_name = (cust or {}).get("name", "")
-    now = datetime.now(WIB)
-    doc = {
-        "id": new_id("visit"), "employee_id": emp["id"], "employee_name": emp.get("name", ""),
-        "customer_id": payload.customer_id or "", "customer_name": cust_name or "(tanpa customer)",
-        "date": now.date().isoformat(),
-        "check_in": {"ts": now.isoformat(), "lat": payload.lat, "lon": payload.lon,
-                     "photo_url": payload.photo_url or ""},
-        "check_out": None, "notes": payload.notes or "", "outcome": "", "linked_so_id": "",
-        "status": "ongoing", "duration_min": 0, "entity_id": emp.get("entity_id", ""),
-        "created_at": now_iso(), "updated_at": now_iso(),
-    }
-    await db.hr_visits.insert_one(dict(doc))
+    doc = await kj.mulai(await current_user(request), emp, payload)
     await audit(emp.get("name", ""), "hr_visit_checkin", "hr_visit", doc["id"],
-                {"customer": cust_name})
-    return safe_doc(doc)
-
-
-async def _hasil_kunjungan(request: Request, visit: Dict[str, Any], payload: VisitCheckOut) -> Dict[str, Any]:
-    """G1-C — hasil kunjungan yang disimpan. Pesanan dikenali dari id atau nomornya, harus milik sales itu dan milik
-    pelanggan yang dikunjungi; belum ada pesanannya → boleh kosong."""
-    outcome = kanon("visit_outcome", payload.outcome) or "other"
-    if not is_valid("visit_outcome", outcome):
-        raise HTTPException(status_code=400, detail="Hasil kunjungan tidak dikenal. Pilih dari daftar.")
-    kosong = {"outcome": outcome, "linked_so_id": "", "linked_so_number": ""}
-    ref = (payload.linked_so_id or "").strip()
-    if outcome != "order" or not ref:
-        return kosong
-    ctx = await entity_ctx(request)
-    q: Dict[str, Any] = {"$or": [{"id": ref}, {"number": ref}], "entity_id": {"$in": list(ctx.allowed_entity_ids)}}
-    if visit.get("customer_id"):
-        q["customer_id"] = visit["customer_id"]
-    q = sales_ownership.apply_scope(q, ctx.user)
-    so = await db.sales_orders.find_one(q, {"_id": 0, "id": 1, "number": 1})
-    if not so:
-        raise HTTPException(status_code=400, detail="Pesanan itu tidak ditemukan untuk pelanggan yang dikunjungi.")
-    return {**kosong, "linked_so_id": so["id"], "linked_so_number": so.get("number", "")}
+                {"customer": doc["customer_name"], "distance_m": doc["check_in"]["distance_m"], "far": doc["check_in"]["far"]})
+    return kj.tampil(doc)
 
 
 @router.post("/hr/visits/{visit_id}/check-out")
 async def visit_check_out(visit_id: str, payload: VisitCheckOut, request: Request) -> Dict[str, Any]:
-    """Sales check-out (selesai kunjungan) + hasil (`visit_outcome`) + pesanan yang dihasilkan."""
-    emp = await _emp_for_user(request)
-    cur = safe_doc(await db.hr_visits.find_one({"id": visit_id}, {"_id": 0}))
-    if not cur:
-        raise HTTPException(status_code=404, detail="Kunjungan tidak ditemukan")
-    if cur["employee_id"] != emp["id"]:
-        raise HTTPException(status_code=403, detail="Bukan kunjungan Anda")
+    """Selesai kunjungan: hasil, dokumen yang terjadi, dan tindak lanjut bertanggal (`services/kunjungan_service.selesai`)."""
+    user, emp, cur = await _kunjungan_saya(request, visit_id)
     if cur.get("status") != "ongoing":
         raise HTTPException(status_code=409, detail="Kunjungan sudah selesai.")
-    hasil = await _hasil_kunjungan(request, cur, payload)
-    now = datetime.now(WIB)
-    dur = 0
-    try:
-        ci = datetime.fromisoformat(cur["check_in"]["ts"])
-        dur = max(0, int((now - ci).total_seconds() // 60))
-    except (ValueError, KeyError, TypeError) as exc:
-        logger.warning("[visit_check_out] efek samping gagal diabaikan: %s", exc)  # KN-C10
-    updates = {
-        "check_out": {"ts": now.isoformat(), "lat": payload.lat, "lon": payload.lon},
-        "status": "done", "duration_min": dur, **hasil, "updated_at": now_iso(),
-    }
-    if payload.notes:
-        updates["notes"] = (cur.get("notes", "") + "\n" + payload.notes).strip()
-    updated = await db.hr_visits.find_one_and_update(
-        {"id": visit_id}, {"$set": updates}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    v = await kj.selesai(cur, user, payload, list((await entity_ctx(request)).allowed_entity_ids))
     await audit(emp.get("name", ""), "hr_visit_checkout", "hr_visit", visit_id,
-                {"duration_min": dur, "outcome": updates["outcome"]})
-    return safe_doc(updated)
+                {"duration_min": v["duration_min"], "outcome": v["outcome"], "follow_up_date": v["follow_up_date"]})
+    return kj.tampil(v)
+
+
+@router.get("/hr/visits/{visit_id}/linkable")
+async def visit_linkable(visit_id: str, request: Request) -> Dict[str, Any]:
+    """Isi awal form selesai: dokumen toko itu yang dibuat sejak hari kunjungan, dan tindak lanjut yang masih terbuka."""
+    user, _, v = await _kunjungan_saya(request, visit_id)
+    return {"documents": await kj.dokumen_kunjungan(v, user, list((await entity_ctx(request)).allowed_entity_ids)),
+            "follow_ups": await kj.janji_terbuka(v, user)}
+
+
+@router.post("/hr/visits/{visit_id}/photo")
+async def visit_photo_add(visit_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
+    _, _, v = await _kunjungan_saya(request, visit_id)
+    return kj.tampil(await kj.tambah_foto(v, data=await file.read(), filename=file.filename or "foto.jpg",
+                                          content_type=file.content_type or ""))
+
+
+@router.get("/hr/visits/{visit_id}/photo/{photo_id}")
+async def visit_photo(visit_id: str, photo_id: str, request: Request):
+    """Foto kunjungan: pemilik kunjungan, sales dalam cakupan data pembaca, atau pemegang izin SDM di PT itu."""
+    actor = await require_any_permission(request, [("customer", "view"), ("hr", "view")])
+    v = await db.hr_visits.find_one({"id": visit_id}, {"_id": 0})
+    if not v:
+        raise HTTPException(status_code=404, detail="Kunjungan tidak ditemukan")
+    pemilik = await kj.akun_kunjungan(v)
+    if pemilik != actor["id"]:
+        await guard_doc(request, "hr_visits", v, strict=False)
+        if not await owns(actor, pemilik):
+            raise HTTPException(status_code=403, detail="Foto kunjungan ini di luar cakupan Anda.")
+    foto = next((f for f in v.get("photos") or [] if f["id"] == photo_id), None)
+    if not foto:
+        raise HTTPException(status_code=404, detail="Foto tidak ditemukan")
+    from services import storage_service as st
+    try:
+        isi = await st.get_object(foto["path"])
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Berkas foto tidak ditemukan")
+    data = isi[0] if isinstance(isi, tuple) else isi
+    return Response(content=data, media_type=foto.get("content_type") or "image/jpeg", headers={"Cache-Control": "private, max-age=3600"})

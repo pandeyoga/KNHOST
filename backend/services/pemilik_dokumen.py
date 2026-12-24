@@ -73,6 +73,11 @@ async def _retur(actor: Dict[str, Any]) -> Klausa:
     return await sales_ownership.return_clause(actor, mine=True)
 
 
+async def _kunjungan(actor: Dict[str, Any]) -> Klausa:
+    from services.kunjungan_service import klausa_sales
+    return await klausa_sales(await owner_ids(actor) or [str(actor.get("id") or "")])
+
+
 #: nama koleksi → aturan pemiliknya (satu-satunya tempat).
 ATURAN: Dict[str, Callable[[Dict[str, Any]], Awaitable[Klausa]]] = {
     "sales_orders": _pesanan,
@@ -92,6 +97,9 @@ ATURAN: Dict[str, Callable[[Dict[str, Any]], Awaitable[Klausa]]] = {
     "sales_targets": _atas(akun=("sales_id",)),
     "design_requests": _atas(akun=("assigned_to",)),
     "ekatalog": _atas(akun=("sales_id",)),   # G8-A
+    "visit_plans": _atas(akun=("sales_id",)),   # G6-D
+    "crm_leads": _atas(akun=("owner_id",)),   # G6-D
+    "sales_visits": _kunjungan,   # G6-D: dataset atas `hr_visits`; kunjungan lama dikenali lewat karyawannya
 }
 
 #: Koleksi yang DAFTAR LAYARNYA terbuka untuk semua yang berizin di PT itu (belum ada keputusan pemilik yang menutup).

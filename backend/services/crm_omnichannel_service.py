@@ -6,17 +6,19 @@ Pencatatan manual (tanpa integrasi API eksternal). Dua koleksi:
 
 Scoping per-entitas; row-level: sales hanya data miliknya (owner/creator).
 """
-from typing import Any, Dict, List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Iterable, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
-from domain_registry import enum_items, values_of
+from domain_registry import enum_items, is_valid, values_of
+from services import tindak_lanjut as tl
 
 # G1-C — tahap prospek dari registri enum (sumber yang sama dengan layar komputer & HP lewat `/api/enums`).
 STAGES = values_of("lead_stage")
 STAGE_LABELS = {v["value"]: v["label"] for v in enum_items("lead_stage")}
 TAHAP_BERJALAN = [v["value"] for v in enum_items("lead_stage") if not v.get("closed")]
-CHANNELS = ["phone", "email", "whatsapp", "meeting", "chat", "sms", "other"]
+CHANNELS = ["phone", "email", "whatsapp", "meeting", "visit", "chat", "sms", "other"]
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -28,18 +30,85 @@ def _tahap(lead: Dict[str, Any]) -> str:
     return lead.get("stage") if lead.get("stage") in STAGES else STAGES[0]
 
 
-async def list_leads(scope: Dict[str, Any], stage: Optional[str] = None,
-                     owner_id: Optional[str] = None) -> List[Dict[str, Any]]:
+def riwayat(lead: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Riwayat tahap; prospek lama (sebelum G6-D) yang belum punya riwayat dibaca sebagai satu baris: tahapnya sekarang."""
+    if lead.get("stage_history"):
+        return lead["stage_history"]
+    return [{"from": "", "to": _tahap(lead), "at": lead.get("stage_changed_at") or lead.get("created_at") or "", "by": "",
+             "by_id": "", "reason": lead.get("lost_reason") or "", "note": lead.get("lost_note") or ""}]
+
+
+def _langkah(dari: str, ke: str, actor: Dict[str, Any], alasan: str = "", catatan: str = "") -> Dict[str, Any]:
+    return {"from": dari, "to": ke, "at": now_iso(), "by": actor.get("name") or "", "by_id": actor.get("id") or "",
+            "reason": alasan or "", "note": (catatan or "").strip()}
+
+
+async def batas_diam(entity_id: str) -> int:
+    from services.nilai_pengaturan import nilai
+    return int(await nilai("prospek.hari_diam", entity_id or ""))
+
+
+def _hari_sejak(ts: Any) -> int:
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    return max(0, (datetime.now(timezone.utc) - (d if d.tzinfo else d.replace(tzinfo=timezone.utc))).days)
+
+
+async def klausa_diam(pt: Iterable[str]) -> Dict[str, Any]:
+    """Kueri "prospek diam": berjalan, tidak disentuh `prospek.hari_diam` hari (per PT), tanpa tindak lanjut yang menunggu."""
+    ors = []
+    for e in pt:
+        n = await batas_diam(e)
+        if n > 0:
+            ors.append({"entity_id": e, "updated_at": {"$lt": (datetime.now(timezone.utc) - timedelta(days=n)).isoformat()}})
+    if not ors:
+        return {"id": "__tidak_ada__"}
+    menunggu = await db.crm_interactions.distinct("lead_id", tl.terbuka(
+        {"lead_id": {"$nin": [None, ""]}, "follow_up_date": {"$gte": tl.tanggal_buku()}}))
+    return {"$and": [{"stage": {"$nin": [k for k in STAGES if k not in TAHAP_BERJALAN]}}, {"$or": ors}, {"id": {"$nin": menunggu}}]}
+
+
+async def hitung_diam(pt: Iterable[str]) -> Dict[str, int]:
+    """Pemilik → jumlah prospek diam (papan tim)."""
+    out: Dict[str, int] = {}
+    async for x in db.crm_leads.find(await klausa_diam(pt), {"_id": 0, "owner_id": 1}):
+        out[x.get("owner_id") or ""] = out.get(x.get("owner_id") or "", 0) + 1
+    return out
+
+
+async def lengkapi(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Tambahan untuk layar: tindak lanjut berikut, lama diam, dan tanda diam. Riwayat hanya ikut di rincian."""
+    lanjut = await tl.berikut_per_prospek(r["id"] for r in rows)
+    batas = {e: await batas_diam(e) for e in {r.get("entity_id") or "" for r in rows}}
+    for r in rows:
+        r.pop("stage_history", None)
+        r["next_follow_up"] = lanjut.get(r["id"])
+        r["silent_days"] = _hari_sejak(r.get("updated_at"))
+        n = batas[r.get("entity_id") or ""]
+        menunggu = bool(r["next_follow_up"]) and r["next_follow_up"]["state"] != "terlambat"
+        r["silent"] = bool(n > 0 and _tahap(r) in TAHAP_BERJALAN and r["silent_days"] >= n and not menunggu)
+    return rows
+
+
+def saring_prospek(scope: Dict[str, Any], stage: Optional[str] = None, owner_id: Optional[str] = None) -> Dict[str, Any]:
     q = dict(scope)
     if stage:
         q["stage"] = stage
-    if owner_id:
-        q["owner_id"] = owner_id
-    return await db.crm_leads.find(q, {"_id": 0}).sort("updated_at", -1).to_list(1000)
+    if owner_id:      # digabung, bukan menimpa: `scope` bisa sudah membatasi pemilik ke milik sendiri / tim
+        q = {"$and": [q, {"owner_id": owner_id}]}
+    return q
+
+
+async def list_leads(scope: Dict[str, Any], stage: Optional[str] = None,
+                     owner_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    q = saring_prospek(scope, stage, owner_id)
+    return await lengkapi(await db.crm_leads.find(q, {"_id": 0}).sort("updated_at", -1).to_list(1000))
 
 
 async def board(scope: Dict[str, Any]) -> Dict[str, Any]:
-    rows = await db.crm_leads.find(scope, {"_id": 0}).sort("updated_at", -1).to_list(2000)
+    rows = await lengkapi(await db.crm_leads.find(scope, {"_id": 0}).sort("updated_at", -1).to_list(2000))
     columns = []
     for s in STAGES:
         items = [r for r in rows if _tahap(r) == s]
@@ -103,6 +172,7 @@ async def create_lead(data: Dict[str, Any], actor: Dict[str, Any], entity_id: st
         "created_at": now_iso(),
         "updated_at": now_iso(),
         "stage_changed_at": now_iso(),
+        "stage_history": [_langkah("", stage, actor)],
     }
     await db.crm_leads.insert_one(dict(doc))
     return safe_doc(doc)
@@ -112,12 +182,24 @@ async def get_lead(lead_id: str) -> Optional[Dict[str, Any]]:
     return await db.crm_leads.find_one({"id": lead_id}, {"_id": 0})
 
 
-async def update_lead(lead_id: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+async def rincian(lead: Dict[str, Any]) -> Dict[str, Any]:
+    """Prospek dengan riwayat tahap, semua catatan, kunjungan, dan rencananya (akses dijaga pemanggil lewat pemilik prospek)."""
+    from services.kunjungan_service import tampil
+    lid, tahap = lead["id"], riwayat(lead)
+    catatan = [x async for x in db.crm_interactions.find({"lead_id": lid}, {"_id": 0}).sort("occurred_at", -1).limit(300)]
+    lanjut = [tl.tampil(x) for x in catatan if tl.tanggal(x.get("follow_up_date")) and not x.get("follow_up_done_at")]
+    kunjungan = [tampil(x) async for x in db.hr_visits.find({"lead_id": lid}, {"_id": 0}).sort("created_at", -1).limit(200)]
+    rencana = [x async for x in db.visit_plans.find({"lead_id": lid, "status": "rencana"}, {"_id": 0}).sort("date", 1).limit(50)]
+    return {"lead": (await lengkapi([dict(lead)]))[0], "stage_history": tahap, "interactions": catatan, "visits": kunjungan,
+            "plans": rencana, "follow_ups": sorted(lanjut, key=lambda x: x["date"])}
+
+
+async def update_lead(lead_id: str, data: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     existing = await db.crm_leads.find_one({"id": lead_id}, {"_id": 0})
     if not existing:
         return None
     allowed = ["name", "company", "phone", "email", "source", "est_value",
-               "owner_id", "owner_name", "notes", "stage", "lost_reason"]
+               "owner_id", "owner_name", "notes", "stage", "lost_reason", "lost_note"]
     upd: Dict[str, Any] = {}
     for k in allowed:
         if k in data and data[k] is not None:
@@ -128,14 +210,43 @@ async def update_lead(lead_id: str, data: Dict[str, Any]) -> Optional[Dict[str, 
         if upd["stage"] not in STAGES:
             nama = [STAGE_LABELS[k] for k in STAGES]
             raise ValueError(f"Tahap prospek tidak dikenal. Pilih: {', '.join(nama[:-1])}, atau {nama[-1]}.")
-        if upd["stage"] != existing.get("stage"):
-            upd["stage_changed_at"] = now_iso()
+    if upd.get("lost_reason") and not is_valid("lead_lost_reason", upd["lost_reason"]):
+        raise ValueError("Alasan gagal tidak dikenal. Pilih dari daftar.")
+    akhir = upd.get("stage") or existing.get("stage")
+    dorong: Dict[str, Any] = {}
+    if akhir != existing.get("stage"):
+        upd["stage_changed_at"] = now_iso()
+        langkah = _langkah(existing.get("stage") or "", akhir, actor or {}, upd.get("lost_reason") if akhir == "lost" else "",
+                           upd.get("lost_note") if akhir == "lost" else "")
+        # Prospek lama: tahap sebelumnya ikut ditulis sekali supaya riwayatnya tidak mulai dari tengah.
+        dorong = {"stage_history": {"$each": ([] if existing.get("stage_history") else riwayat(existing)) + [langkah]}}
+    if akhir != "lost":
+        upd.update(lost_reason=None, lost_note="")
     if upd.get("owner_id") and not upd.get("owner_name"):
         u = await db.users.find_one({"id": upd["owner_id"]}, {"_id": 0, "name": 1})
         upd["owner_name"] = (u or {}).get("name", "")
     upd["updated_at"] = now_iso()
-    await db.crm_leads.update_one({"id": lead_id}, {"$set": upd})
-    return safe_doc(await db.crm_leads.find_one({"id": lead_id}, {"_id": 0}))
+    await db.crm_leads.update_one({"id": lead_id}, {"$set": upd, **({"$push": dorong} if dorong else {})})
+    if upd.get("owner_id") and upd["owner_id"] != existing.get("owner_id"):      # tindak lanjut ikut pemilik baru; rencana pemilik lama batal
+        await db.crm_interactions.update_many(tl.terbuka({"lead_id": lead_id}),
+                                              {"$set": {"owner_id": upd["owner_id"], "owner_name": upd.get("owner_name") or ""}})
+        await db.visit_plans.update_many({"lead_id": lead_id, "status": "rencana"}, {"$set": {"status": "batal", "updated_at": now_iso()}})
+    baru = safe_doc(await db.crm_leads.find_one({"id": lead_id}, {"_id": 0}))
+    return (await lengkapi([baru]))[0] if baru else None
+
+
+async def _bawa_ke_pelanggan(lead: Dict[str, Any], customer_id: str, actor: Dict[str, Any]) -> None:
+    """Sesudah konversi: catatan, tindak lanjut, kunjungan, dan rencana prospek menunjuk ke pelanggannya. Aman diulang."""
+    cus = await db.customers.find_one({"id": customer_id}, {"_id": 0, "name": 1}) or {}
+    ke = {"customer_id": customer_id, "customer_name": cus.get("name") or ""}
+    for kol in ("crm_interactions", "hr_visits", "visit_plans"):
+        await db[kol].update_many({"lead_id": lead["id"]}, {"$set": ke})
+    if (lead.get("notes") or "").strip():
+        await db.crm_interactions.update_one({"id": f"intx_{lead['id']}"}, {"$setOnInsert": {
+            "id": f"intx_{lead['id']}", "entity_id": lead.get("entity_id"), **ke, "lead_id": lead["id"], "channel": "other",
+            "direction": "outbound", "subject": "Catatan saat masih prospek", "notes": lead["notes"].strip(), "follow_up_date": None,
+            "occurred_at": lead.get("created_at") or now_iso(), "created_by": lead.get("owner_name") or actor.get("name") or "",
+            "created_by_id": lead.get("owner_id") or actor.get("id"), "created_at": now_iso()}}, upsert=True)
 
 
 async def delete_lead(lead_id: str) -> bool:
@@ -201,13 +312,14 @@ async def convert_lead(lead_id: str, actor: Dict[str, Any],
             raise
         await db.customers.update_one({"id": customer["id"]}, {"$set": {"source_lead_id": lead_id}})
         customer_id = customer["id"]
+    langkah = [] if lead.get("stage") == "won" else [_langkah(lead.get("stage") or "", "won", actor, catatan="Menjadi pelanggan")]
     await db.crm_leads.update_one(
         {"id": lead_id},
-        _saga.finish_set({"customer_id": customer_id, "stage": "won",
-                          "updated_at": now_iso(), "stage_changed_at": now_iso()}),
+        {**_saga.finish_set({"customer_id": customer_id, "stage": "won", "lost_reason": None, "lost_note": "",
+                             "updated_at": now_iso(), "stage_changed_at": now_iso()}),
+         "$push": {"stage_history": {"$each": ([] if lead.get("stage_history") else riwayat(lead)) + langkah}}},
     )
-    # tautkan interaksi lead ini ke customer
-    await db.crm_interactions.update_many({"lead_id": lead_id}, {"$set": {"customer_id": customer_id}})
+    await _bawa_ke_pelanggan(lead, customer_id, actor)
     updated = safe_doc(await db.crm_leads.find_one({"id": lead_id}, {"_id": 0}))
     return {"lead": updated, "customer_id": customer_id}, None
 
@@ -249,11 +361,14 @@ async def create_interaction(data: Dict[str, Any], actor: Dict[str, Any], entity
         "notes": (data.get("notes") or "").strip(),
         "occurred_at": data.get("occurred_at") or now_iso(),
         "follow_up_date": data.get("follow_up_date") or None,
+        "follow_up_done_at": "",
+        "owner_id": actor["id"], "owner_name": actor.get("name", ""),
         "created_by": actor.get("name", "system"),
         "created_by_id": actor["id"],
         "created_at": now_iso(),
     }
     await db.crm_interactions.insert_one(dict(doc))
+    await tl.sentuh_prospek(doc["lead_id"] or "")
     return safe_doc(doc)
 
 
