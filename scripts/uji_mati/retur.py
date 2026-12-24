@@ -116,10 +116,12 @@ def lengkapi(c):
     return call(m, p, b, **kw)
 
 
+LAMPAU = "2000-01-01T00:00:00+00:00"
+
+
 def lepas_giliran():
     """Pengganti menunggu 60 detik: kunci pesanan milik server yang mati kedaluwarsa."""
-    mdb.order_work_locks.update_many({}, {"$set": {"sampai": "2000"}})
-    mdb.sales_orders.update_many({"credit_note_lock_until": {"$gt": "2000"}}, {"$set": {"credit_note_lock_until": "2000"}})
+    mdb.order_work_locks.update_many({}, {"$set": {"sampai": LAMPAU}})
 
 
 def cocok(so, awal):

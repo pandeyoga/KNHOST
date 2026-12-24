@@ -235,8 +235,6 @@ def mundurkan(sejak, koleksi=(), menit=11):
     for x in mdb.order_work_locks.find({}):
         mdb.order_work_locks.update_one({"_id": x["_id"]}, {"$set": {"sampai": (datetime.fromisoformat(x["sampai"]) - d).isoformat()}})
     mdb.material_reservation_locks.update_many({"exp": {"$gt": time.time()}}, {"$inc": {"exp": -60 * menit}})   # kedaluwarsa 60 detik
-    mdb.order_work_locks.update_many({"sejak": {"$gt": sejak}}, {"$set": {"sampai": sejak}})   # giliran pesanan: 60 detik
-    mdb.sales_orders.update_many({"credit_note_lock_until": {"$gt": sejak}}, {"$set": {"credit_note_lock_until": sejak}})   # kunci nota: 30 detik
     mdb.idempotency_keys.update_many({"status": "in_progress"}, [{"$set": {"expires_at": {
         "$dateSubtract": {"startDate": "$expires_at", "unit": "minute", "amount": menit}}}}])
 
