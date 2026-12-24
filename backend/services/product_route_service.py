@@ -581,6 +581,15 @@ async def kontrak_langkah(s: Dict[str, Any], out_pid: str, entity_id: str,
     return sendiri[0] if sendiri else None
 
 
+async def rute_makloon(product_id: str, template_id: str, entity_id: str) -> List[Dict[str, Any]]:
+    """Rute makloon aktif yang berlaku untuk satu varian (khusus varian itu atau semua varian artikelnya), utama atau bukan."""
+    if not template_id:
+        return []
+    rows = await db[COLL].find({"entity_id": entity_id, "template_id": template_id, "status": "active",
+                                "product_id": {"$in": [product_id, ""]}}, {"_id": 0}).sort("created_at", 1).to_list(200)
+    return [r for r in rows if route_mode(r) == "makloon"]
+
+
 async def rantai_rute(product_id: str, entity_id: str, kontrak_pilihan: str = "") -> Dict[str, Any]:
     """G5-D — rantai langkah makloon dari rute utama varian (dipecah dari `plan_makloon`; dipakai juga perkiraan hasil
     jadi, supaya rantainya satu). → `{reason, prod, route, buy, material_pid, out_steps, explain}`; `reason` terisi bila
@@ -597,9 +606,7 @@ async def rantai_rute(product_id: str, entity_id: str, kontrak_pilihan: str = ""
                                  "Atur di Master Produk › Rute."}
     mode, utama = route_mode(route), route
     if mode != "makloon":   # G1-H — barangnya sengaja dilewatkan makloon (dengan alasan): pakai rute makloonnya yang bukan utama
-        lain = [r for r in await db[COLL].find({"entity_id": entity_id, "template_id": prod["template_id"], "status": "active",
-                                                "product_id": {"$in": [product_id, ""]}}, {"_id": 0}).sort("created_at", 1).to_list(200)
-                if route_mode(r) == "makloon"]
+        lain = await rute_makloon(product_id, prod["template_id"], entity_id)
         route = min(lain, key=lambda r: (not r.get("product_id"), not r.get("is_primary")), default=route)
         mode = route_mode(route)
     out["route"] = route
@@ -724,37 +731,60 @@ async def plan_makloon(product_id: str, qty: float, entity_id: str, kontrak_pili
 
 async def ensure_rnd_makloon_route(product_id: str, partner_id: str, contract_id: str, process_type: str,
                                    entity_id: str, actor_name: str, sample: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """MP-T3 — putusan R&D (pemenang mitra makloon) → rute "<tahap> di <mitra>" bila artikel belum punya rute di PT itu.
-    Bahan masuk = varian kain dasar spesifikasi yang bertahap asal tahap itu (bila ada). Aturan rute tetap berlaku: bila
-    kontrak/bahan tidak lolos, rute dibuat tanpa bagian itu; bila tahapnya tidak berakhir di tahap produk, tidak dibuat."""
+    """MP-T3 — putusan R&D (pemenang mitra makloon) → rute "<tahap> di <mitra>" bila artikel belum punya rute MAKLOON di PT
+    itu. G1-H — rute lain (misalnya beli jadi) tidak menghalangi dan tetap utama; dulu artikel seperti itu tidak dibuatkan
+    rute, sehingga jalur makloon pesanan khususnya buntu. Bila tahapnya tidak berakhir di tahap produk, tidak dibuat."""
     prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "template_id": 1, "stage": 1,
                                                            "base_fabric_template_id": 1})
     if not prod or not prod.get("template_id") or not entity_id or not process_type:
         return None
-    if await db[COLL].find_one({"entity_id": entity_id, "template_id": prod["template_id"], "status": "active"},
-                               {"_id": 1}):
+    if await rute_makloon(product_id, prod["template_id"], entity_id):
         return None
+    body = await usulan_makloon(prod, partner_id, contract_id, process_type, entity_id)
+    if not body["steps"][0]["stage_code"]:
+        return None
+    try:
+        return await create(prod["template_id"], body, {"name": actor_name}, entity_id, origin="rnd",
+                            origin_ref={"kind": "sample", "id": sample.get("id", ""), "number": sample.get("number", "")})
+    except RouteError:
+        return None
+
+
+async def usulan_makloon(prod: Dict[str, Any], partner_id: str, contract_id: str, process_type: str,
+                         entity_id: str) -> Dict[str, Any]:
+    """Usulan rute satu langkah makloon untuk satu varian: `{name, steps}`. Bahan masuk = varian kain dasar spesifikasi yang
+    bertahap asal tahap itu (bila ada). Kontrak atau bahan yang tidak lolos aturan rute dikosongkan. Tanpa `process_type`:
+    tahapnya diisi hanya bila satu-satunya tahap yang berakhir di tahap barang ini."""
     goal = _stage_of(prod, "finished")
     tu = "print" if goal == "pfp" else ("dye" if goal == "pfd" else "")
-    meta = await mreg.stage_by_process_type(process_type, entity_id, tu)
+    meta = await mreg.stage_by_process_type(process_type, entity_id, tu) if process_type else None
+    if not process_type:
+        pilihan = [o for o in (await step_options(entity_id))["stages"] if o["to_stage"] == goal and o["from_stage"] != goal]
+        meta = await mreg.stage_meta(pilihan[0]["stage_code"], entity_id) if len(pilihan) == 1 else None
     if not meta or meta.get("kind") != "makloon":
-        return None
+        meta = {}
     src = dr.normalize_stage(meta.get("from_stage")) or ""
-    input_pid = ""
+    input_pid, input_label = "", ""
     if prod.get("base_fabric_template_id") and src:
         base = await db.products.find_one({"template_id": prod["base_fabric_template_id"], "stage": src,
-                                           "status": {"$ne": "archived"}}, {"_id": 0, "id": 1})
-        input_pid = (base or {}).get("id", "")
-    mk = await db.makloons.find_one({"id": partner_id}, {"_id": 0, "name": 1}) or {}
-    step = {"kind": "makloon", "stage_code": meta["value"], "partner_id": partner_id, "contract_id": contract_id,
-            "input_product_id": input_pid}
-    ref = {"kind": "sample", "id": sample.get("id", ""), "number": sample.get("number", "")}
-    name = f"{meta.get('label') or meta['value']} di {mk.get('name') or 'mitra pemenang'}"
-    for drop in ((), ("contract_id",), ("contract_id", "input_product_id")):
-        body = {"name": name, "steps": [{k: v for k, v in step.items() if k not in drop}]}
+                                           "status": {"$ne": "archived"}}, {"_id": 0, "id": 1, "sku": 1, "name": 1})
+        if base:
+            input_pid, input_label = base["id"], f"{base.get('sku', '')} · {base.get('name', '')}"
+    mk = await db.makloons.find_one({"id": partner_id}, {"_id": 0, "name": 1}) if partner_id else None
+    step = {"kind": "makloon", "stage_code": meta.get("value", ""), "partner_id": partner_id, "contract_id": contract_id,
+            "input_product_id": input_pid, "input_product_label": input_label}
+    tahap = meta.get("label") or meta.get("value") or "Makloon"
+    name = _txt(f"{tahap} di {(mk or {}).get('name') or 'mitra pemenang'}" if partner_id else f"{tahap} lewat makloon", 80)
+    if not step["stage_code"]:
+        return {"name": name, "steps": [step]}
+    tpl = await _template(prod["template_id"])
+    for kosong in ((), ("contract_id",), ("contract_id", "input_product_id", "input_product_label")):
+        body = {"name": name, "steps": [{**step, **{k: "" for k in kosong}}]}
         try:
-            return await create(prod["template_id"], body, {"name": actor_name}, entity_id, origin="rnd",
-                                origin_ref=ref)
+            await validate_with_warnings(tpl, body, entity_id)
+            break
         except RouteError:
             continue
-    return None
+    return body
+
+

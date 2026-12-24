@@ -114,15 +114,23 @@ async def samakan_dengan_jalur(od_id: str, key: str, jalur: str, actor: Dict[str
     """Barang `key` dipenuhi lewat `jalur` yang bukan jalur saat harganya dikunci → biaya, laba, harga pokok SKU, dan biaya
     di baris pesanan penjualan dihitung ulang; harga jual ke pelanggan tetap. Menjadi rugi → pemberitahuan rugi terkirim.
 
-    `cost_at_lock` menyimpan biaya saat dikunci: kembali ke jalur itu = kembali ke angka itu."""
+    `cost_at_lock` menyimpan biaya saat dikunci: kembali ke jalur itu = kembali ke angka itu. Biaya yang belum lengkap saat
+    dikunci bukan patokan: dihitung lagi begitu datanya ada, walau jalurnya sama. Yang sudah lengkap tidak bergeser."""
     from services import special_order_fulfillment as ful
     k = await _harga_terkunci(od_id, key, jalur)
     tuju = "makloon" if k and lewat_makloon(k["n"]) else "kontrak"
-    if not k or tuju == ("kontrak" if k["jenis"] == "beli" else k["jenis"]):
+    sama = bool(k) and tuju == ("kontrak" if k["jenis"] == "beli" else k["jenis"])
+    if not k or (sama and not k["lama"].get("cost_incomplete")):
         return
     prod = await db.products.find_one({"id": k["n"]["product_id"]}, {"_id": 0})
-    biaya = {**{x: None for x in KUNCI}, **k["awal"]} if k["awal"]["cost_kind"] == tuju else \
+    biaya = {**{x: None for x in KUNCI}, **k["awal"]} if k["awal"]["cost_kind"] == tuju and not k["awal"].get("cost_incomplete") else \
         await biaya_barang(k["n"], prod, k["od"].get("entity_id") or "")
+    if sama:
+        if all(biaya.get(x) == k["lama"].get(x) for x in ("cost_price", "cost_incomplete", "cost_note")):
+            return
+        await _terapkan(k, biaya, actor, sebab="Biaya dilengkapi", catatan=(
+            f"Item {k['n'].get('line_no') or 1}: biaya barang yang belum lengkap saat harga dikunci dihitung ulang, harga jual ke pelanggan tetap."))
+        return
     await _terapkan(k, biaya, actor, sebab="Jalur diganti", catatan=(
         f"Item {k['n'].get('line_no') or 1} dipenuhi lewat {ful.ROUTE_LABEL['makloon' if lewat_makloon(k['n']) else 'purchase']}, "
         "berbeda dari saat harga dikunci: biaya barang dihitung ulang, harga jual ke pelanggan tetap."))

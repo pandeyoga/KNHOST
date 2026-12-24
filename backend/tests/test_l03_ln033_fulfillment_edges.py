@@ -159,22 +159,18 @@ def test_bad_warehouse_releases_lock(H):
     assert _get(H, od_id)["items"][0]["status"] == "realized"
 
 
-# needs_data (artikel supplier dipaksa makloon tanpa resep) → ganti ke purchase → PR makloon dibatalkan, PR baru purchase → PO
+# Artikel supplier dipaksa makloon tanpa resep → ditolak tanpa PR (G1-H, tinjauan 5) → ganti ke purchase → PR purchase → PO
 def test_needs_data_then_switch_back_to_purchase(H):
     od_id, (k1,) = _od(H, [P_SUP])
     assert _route(H, od_id, k1, "makloon", "coba makloon").status_code == 200
     r = _realize(H, od_id, k1)
-    assert r.status_code == 200 and r.json()["result"].get("status") == "needs_data", r.text
-    old_pr = DB.special_orders.find_one({"id": od_id})["fulfillment"][k1]["pr_id"]
+    assert r.status_code == 400, r.text
+    assert DB.purchase_requisitions.count_documents({"source_ref_id": od_id}) == 0
     r = _route(H, od_id, k1, "purchase")
     assert r.status_code == 200, r.text
-    pr_old = DB.purchase_requisitions.find_one({"id": old_pr})
-    print("old PR status", pr_old["status"])
-    assert pr_old["source_item_key"].endswith("#retired")
     r = _realize(H, od_id, k1)
     assert r.status_code == 200 and r.json()["result"]["doc"]["type"] == "po", r.text
     new_pr = r.json()["result"]["pr_id"]
-    assert new_pr != old_pr
     assert DB.purchase_requisitions.find_one({"id": new_pr})["items"][0]["fulfillment_mode"] == "purchase"
     assert DB.purchase_orders.count_documents({"special_order_id": od_id}) == 1
 
