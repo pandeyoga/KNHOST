@@ -26,7 +26,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | antre | |
 | G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | antre | |
 | G4-B | 4 | Info perjalanan retur | antre | |
-| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | antre | |
+| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | jalan | |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | antre | |
 | G5-D | 5 | Siap data besar | antre | |
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | antre | |
