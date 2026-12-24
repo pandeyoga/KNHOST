@@ -1,9 +1,11 @@
 // G1-H (X1-07) — pesanan khusus yang baru sebagian terkirim: lencana "Dikirim sebagian" + sisa, di komputer dan HP.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { docStatus, odPhaseOf, StatusPill } from "../SpecialOrderShared";
+import { docStatus, odPhaseOf, StatusPill, tahapOptions } from "../SpecialOrderShared";
+import SpecialOrders from "../SpecialOrders";
 import SpecialOrderShippingPanel from "../SpecialOrderShippingPanel";
 import { MobileSpecialOrderDetail } from "../mobile/MobileSalesFlows";
+import { MobileSpecialOrders } from "../mobile/MobileSalesNative";
 
 jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: jest.fn(), post: jest.fn() } }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,4 +56,19 @@ test("HP: harga final ditulis per satuan pesanan, bukan per satuan dasar barang"
   require("../../../services/apiClient").default.get.mockResolvedValue({ data: { ...OD, chain: { ...OD.chain, pricing: { ...satu, mode: "items", items: [{ line_no: 1, ...satu }] } } } });
   await pasang(<MobileSpecialOrderDetail id="o1" onBack={() => {}} />);
   expect(q("m-od-final-price").textContent).toMatch(/27\.340\/meter/);
+});
+
+test("saringan tahap menawarkan Dikirim sebagian dengan jumlah dari server, di komputer dan HP", async () => {
+  const by_status = { ready: { count: 1 }, partially_shipped: { count: 3 }, cancelled: { count: 1 } };
+  const label = tahapOptions(by_status).map((o) => o.label);
+  expect(label).toEqual(expect.arrayContaining(["Semua tahap (5)", "Siap (1)", "Dikirim sebagian (3)", "Dikirim (0)"]));
+  const axios = require("../../../services/apiClient").default;
+  axios.get.mockResolvedValue({ data: { items: [OD], by_status } });
+  localStorage.setItem("kn_token", "uji");
+  await pasang(<SpecialOrders currentUser={{}} />);
+  expect(q("special-order-status-filter").textContent).toContain("Semua tahap (5)");
+  act(() => root.unmount());
+  await pasang(<MobileSpecialOrders />);
+  expect(q("m-special-tahap").textContent).toContain("Semua tahap (5)");
+  expect(q("m-special-o1").textContent).toContain("Dikirim sebagian");
 });

@@ -871,9 +871,7 @@ async def _catat_kiriman_sebagian(od: Dict[str, Any], so: Dict[str, Any]) -> Non
     unit = next(iter(satuan)) if len(satuan) == 1 else ""   # barang bersatuan campur → angka tanpa satuan
 
     akhir = f" {unit}" if unit else ""
-
-    def angka(n: float) -> str:
-        return f"{n:,.2f}".rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
+    from services.special_order_status import angka
     kini = {"shipped_qty": kirim, "total_qty": total, "remaining_qty": sisa, "unit": unit, "updated_at": now_iso()}
     await db.special_orders.update_one({"id": od["id"], "status": od["status"]}, {
         "$set": {"shipping_progress": kini, "updated_at": now_iso()},

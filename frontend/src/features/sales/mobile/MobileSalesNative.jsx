@@ -5,9 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Search, ChevronRight, ArrowLeft, Plus } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
+import KNSelect from "../../../components/KNSelect";
 import MobileTokoPicker from "./MobileTokoPicker";
 import { MobileReturnActions, MobileSpecialOrderDetail, OdStatus } from "./MobileSalesFlows";
-import { odPhaseOf } from "../SpecialOrderShared";
+import { odPhaseOf, tahapOptions } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
 import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -95,8 +96,12 @@ export function MobileSpecialOrders({ focusId = null }) {
   const [create, setCreate] = useState(false);
   const [openId, setOpenId] = useState(focusId);
   const [loadErr, setLoadErr] = useState(null);
-  const load = () => axios.get(`${API}/special-orders`).then((r) => setRows(Array.isArray(r.data) ? r.data : r.data.items || [])).catch((e) => { setRows([]); setLoadErr(e); });
-  useEffect(() => { load(); }, []);
+  const [tahap, setTahap] = useState("");
+  const [stats, setStats] = useState({});
+  const load = () => axios.get(`${API}/special-orders`, { params: tahap ? { status: tahap } : {} })
+    .then((r) => { setRows(Array.isArray(r.data) ? r.data : r.data.items || []); setStats(r.data?.by_status || {}); })
+    .catch((e) => { setRows([]); setLoadErr(e); });
+  useEffect(() => { load(); }, [tahap]); // eslint-disable-line react-hooks/exhaustive-deps
   if (openId) return <MobileSpecialOrderDetail id={openId} onBack={() => { setOpenId(null); load(); }} />;
   if (create) {
     return <MobileSpecialOrderCreate onBack={() => setCreate(false)} onDone={() => { setCreate(false); load(); }} />;
@@ -105,8 +110,9 @@ export function MobileSpecialOrders({ focusId = null }) {
     <div className="space-y-2 p-3" data-testid="m-special-orders">
       {loadErr && <ErrorNotice message={loadErr} onRetry={() => { setLoadErr(""); load(); }} testId="m-special-load-error" />}
       <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => setCreate(true)} data-testid="m-special-new"><Plus size={16} /> Ajukan pesanan khusus</button>
+      <KNSelect className="field" aria-label="Tahap" value={tahap} onValueChange={setTahap} options={tahapOptions(stats)} data-testid="m-special-tahap" />
       {rows === null && <LoadingLine />}
-      {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-special-empty">Belum ada pesanan khusus.</p>}
+      {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-special-empty">{tahap ? "Tidak ada pesanan khusus di tahap ini." : "Belum ada pesanan khusus."}</p>}
       {(rows || []).map((s) => (
         <button key={s.id} className="m-card m-press w-full p-3 text-left" onClick={() => setOpenId(s.id)} data-testid={`m-special-${s.id}`}>
           <div className="flex items-center justify-between gap-2 text-[13px]"><b>{s.number || s.id}</b><OdStatus status={s.status} phase={odPhaseOf(s)} /></div>

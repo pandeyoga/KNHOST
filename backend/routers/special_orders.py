@@ -143,7 +143,7 @@ async def list_special_orders(
     """List special orders with optional filters.
     
     Query params:
-    - status: Filter by status
+    - status: Filter by status (`partially_shipped` = baru sebagian terkirim)
     - customer_id: Filter by customer
     - entity_id: Filter by entity
     """
@@ -151,8 +151,6 @@ async def list_special_orders(
     ctx = await entity_ctx(request)
     
     query = {}
-    if status:
-        query["status"] = status
     if customer_id:
         query["customer_id"] = customer_id
     if origin == "redesign":
@@ -161,20 +159,19 @@ async def list_special_orders(
         query["origin"] = {"$ne": "redesign"}
     query = resolve_list_scope("special_orders", query, ctx, entity_id)
     from services import pemilik_dokumen   # G1-C — satu aturan pemilik untuk daftar, angka status, dan unduhan
+    from services import special_order_status as sos
     query = await pemilik_dokumen.saring("special_orders", query, user)
     
     special_orders = await db.special_orders.find(
-        query,
+        {"$and": [query, sos.saring(status)]} if status else query,
         {"_id": 0}
     ).sort("created_at", -1).to_list(500)
     
-    # Aggregate stats (ter-scope entitas, lepas dari filter status/customer)
-    stats_match = await pemilik_dokumen.saring("special_orders", resolve_list_scope("special_orders", {}, ctx, entity_id),
-                                               user)
+    # Angka tiap keadaan mengikuti saringan yang sama kecuali keadaannya sendiri → angka di pilihan = isi daftarnya.
     pipeline = [
-        {"$match": stats_match},
+        {"$match": query},
         {"$group": {
-            "_id": "$status",
+            "_id": sos.EKSPRESI,
             "count": {"$sum": 1},
             "total_amount": {"$sum": "$total_amount"}
         }}

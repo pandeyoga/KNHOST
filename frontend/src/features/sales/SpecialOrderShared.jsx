@@ -63,6 +63,16 @@ export const PHASE_LABEL = Object.fromEntries(Object.entries(PHASE_STYLE).map(([
 /** Fase mengganti label status: selama "Terkonfirmasi" (desain/sample/harga) dan saat baru sebagian terkirim. */
 export const phaseLabelOf = (status, phase) => (status === "confirmed" || phase === "partially_shipped" ? PHASE_LABEL[phase] : undefined);
 
+// Pilihan saringan tahap daftar (komputer & HP); jumlahnya = isi daftarnya (`GET /special-orders` → `by_status`).
+// 23 Okt — status "confirmed" berlaku sejak pesanan disetujui (desain/sample/harga masih berjalan; lencana baris menyebut
+// fasenya) → pilihannya berlabel "Disetujui", bukan "Terkonfirmasi" yang terbaca seolah harga sudah final.
+const TAHAP = [["draft"], ["pending_approval"], ["confirmed", "Disetujui"], ["in_production", "Produksi"], ["ready"],
+  ["partially_shipped", PHASE_LABEL.partially_shipped], ["shipped"], ["done"]].map(([value, label]) => ({ value, label: label || STATUS_STYLE[value].label }));
+export const tahapOptions = (stats = {}) => [
+  { value: "", label: `Semua tahap (${Object.values(stats).reduce((n, v) => n + (v.count || 0), 0)})` },
+  ...TAHAP.map((t) => ({ value: t.value, label: `${t.label} (${stats[t.value]?.count || 0})` }))];
+export const tahapLabel = (value) => TAHAP.find((t) => t.value === value)?.label || "";
+
 /** Jumlah terkirim & sisa pesanan khusus yang baru sebagian dikirim (komputer & HP). */
 export function PartialShipping({ order, className = "text-[11px]" }) {
   const p = odPhaseOf(order) === "partially_shipped" ? order.shipping_progress : null;
