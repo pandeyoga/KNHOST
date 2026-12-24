@@ -200,7 +200,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Total-Count", "X-Truncated"],   # KN-D25 — penanda daftar terpotong
+    expose_headers=["X-Total-Count", "X-Truncated", "X-Held-By-Others"],   # KN-D25 daftar terpotong · G1-E tagihan sales lain
 )
 
 # Register all routers

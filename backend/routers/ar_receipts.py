@@ -6,7 +6,7 @@ Respons: ARRAY/OBJEK telanjang (kontrak KN3).
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Request, Query
+from fastapi import APIRouter, Depends, Request, Response, Query
 from pydantic import BaseModel, Field
 
 from dependencies import require_permission, audit
@@ -56,13 +56,15 @@ class ReceiptPayload(BaseModel):
 
 
 @router.get("/ar-receipts/open-orders")
-async def open_orders(request: Request, customer_id: str = Query(...)) -> List[Dict[str, Any]]:
-    """Order AR terbuka customer (untuk alokasi pembayaran)."""
+async def open_orders(request: Request, response: Response, customer_id: str = Query(...)) -> List[Dict[str, Any]]:
+    """Order AR terbuka customer (untuk alokasi pembayaran). Header `X-Held-By-Others` = jumlah tagihan toko sendiri yang
+    masih dipegang sales sebelumnya (tidak tampil di daftar), supaya form tidak berkata "belum ada tagihan"."""
     actor = await require_permission(request, "ar_receipt", "view")
     from entity_scope import entity_ctx, resolve_scope_ids  # CX-02
     await owner_scope.pagari_pelanggan(actor, customer_id)
     rows = await ar_receipt_service.list_open_orders(customer_id, resolve_scope_ids(await entity_ctx(request), None))
-    rows = await owner_scope.saring_baris_pesanan(actor, customer_id, rows)
+    semua, rows = rows, await owner_scope.saring_baris_pesanan(actor, customer_id, rows)
+    response.headers["X-Held-By-Others"] = str(await owner_scope.tagihan_dipegang_lain(actor, customer_id, semua, rows))
     return await ar_receipt_service.isi_tagih_sekarang(rows)   # S3 — `due_now` uang muka termin DP (isian bawaan form)
 
 
