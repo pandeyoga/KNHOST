@@ -8,6 +8,7 @@ import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { Panel, Cell } from "../../components/DetailParts";
 import ReturnChainPanel from "../sales/ReturnChainPanel";
 import KNSelect from "../../components/KNSelect";
+import useGrades, { GradeLoadNote } from "../../hooks/useGrades";
 import ReturnRollsPanel from "../sales/ReturnRollsPanel";
 import DetailModal from "../../components/DetailModal";
 import FormModal from "../../components/FormModal";
@@ -32,9 +33,26 @@ const SUP_PILL = {
   rejected_supplier: ["pill-danger", "Ditolak Supplier"],
   goods_back: ["pill-muted", "Barang Kembali (regrade)"],
 };
-const GRADES = ["A", "B", "C"];
+const TETAP = "TETAP";
 
-const REASON_LABEL = { cacat: "Barang Cacat", salah_kirim: "Salah Kirim", kelebihan: "Kelebihan Kirim", lain: "Lain-lain" };
+/** Grade tiap roll saat barang kembali: pilihannya dari Master Grade; bawaan = grade tidak diubah (SSOT-15). */
+function GradeKembali({ roll, value, onChange, grades, testId }) {
+  return (
+    <KNSelect data-testid={testId} className="field !py-1 min-w-[120px]" value={value || TETAP} onValueChange={onChange}
+      aria-label={`Grade roll ${roll.roll_no || roll.roll_id}`}
+      options={[{ value: TETAP, label: roll.grade ? `Tetap ${roll.grade}` : "Grade tetap" },
+        ...grades.filter((g) => g.code !== roll.grade).map((g) => ({ value: g.code, label: `Grade ${g.code}` }))]} />
+  );
+}
+
+/** Alasan retur beli, dipakai juga form pembuatannya (`PurchaseReturns`). */
+export const ALASAN_RETUR_BELI = [
+  { value: "cacat", label: "Barang Cacat" },
+  { value: "salah_kirim", label: "Salah Kirim" },
+  { value: "kelebihan", label: "Kelebihan Kirim" },
+  { value: "lain", label: "Lain-lain" },
+];
+const REASON_LABEL = Object.fromEntries(ALASAN_RETUR_BELI.map((r) => [r.value, r.label]));
 
 /** Baris retur supplier → bentuk baris panel roll (sama dengan retur pelanggan). */
 const toPanelItems = (ret) => (ret.items || []).map((it) => ({
@@ -89,7 +107,10 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
   const [supRejected, setSupRejected] = useState({});   // roll_id -> alasan
   useEffect(() => { setSupRejected({}); }, [ret?.id]);
   const [rejectReason, setRejectReason] = useState("");
-  const [regradeMap, setRegradeMap] = useState({});   // roll_id -> grade
+  const [regradeMap, setRegradeMap] = useState({});   // roll_id -> grade (kosong = tetap)
+  const { grades, error: gradesError } = useGrades();
+  const pilihGrade = (id) => (v) => setRegradeMap((m) => ({ ...m, [id]: v === TETAP ? "" : v }));
+  const gradeDipilih = (rolls) => rolls.filter((r) => regradeMap[r.roll_id]).map((r) => ({ roll_id: r.roll_id, grade: regradeMap[r.roll_id] }));
   const [cashAccounts, setCashAccounts] = useState([]);
   const [refundAccount, setRefundAccount] = useState("");
   const [refundAccountId, setRefundAccountId] = useState("");   // PK-20
@@ -334,16 +355,13 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
               {allRolls.map((r) => (
                 <div key={r.roll_id} className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-mono text-[#6B219A]">{r.roll_no || r.roll_id} <span className="text-[#8E8E93]">· {formatQty(r.length_remaining)}{r.unit ? ` ${r.unit}` : ""}</span></span>
-                  <KNSelect data-testid={`goods-back-grade-${r.roll_id}`}
-                    className="field !py-1 min-w-[64px]"
-                    value={regradeMap[r.roll_id] || "B"}
-                    onValueChange={(v) => setRegradeMap((m) => ({ ...m, [r.roll_id]: v }))}
-                    aria-label={`Grade roll ${r.roll_id}`}
-                    options={GRADES.map((g) => ({ value: g, label: `Grade ${g}` }))} />
+                  <GradeKembali testId={`goods-back-grade-${r.roll_id}`} roll={r} grades={grades}
+                    value={regradeMap[r.roll_id]} onChange={pilihGrade(r.roll_id)} />
                 </div>
               ))}
+              <GradeLoadNote error={gradesError} testId="goods-back-grade-error" />
               <button data-testid="rma-goods-back-btn" className="primary-button w-full justify-center"
-                onClick={() => onGoodsBack && onGoodsBack(ret, allRolls.map((r) => ({ roll_id: r.roll_id, grade: regradeMap[r.roll_id] || "B" })))}>
+                onClick={() => onGoodsBack && onGoodsBack(ret, gradeDipilih(allRolls))}>
                 <Undo2 size={13} /> Barang Kembali ke Gudang (regrade)
               </button>
             </div>
@@ -359,13 +377,12 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
             <div key={r.roll_id} className="flex items-center justify-between gap-2 text-[11px]">
               <span className="min-w-0"><span className="font-mono text-[#6B219A]">{r.roll_no || r.roll_id}</span>
                 <span className="text-[#8E8E93]"> · {formatQty(r.qty)}{r.unit ? ` ${r.unit}` : ""} · {r.reason}</span></span>
-              <KNSelect data-testid={`partial-back-grade-${r.roll_id}`} className="field !py-1 min-w-[64px]"
-                value={regradeMap[r.roll_id] || "B"} onValueChange={(v) => setRegradeMap((m) => ({ ...m, [r.roll_id]: v }))}
-                aria-label={`Grade roll ${r.roll_no || r.roll_id}`} options={GRADES.map((g) => ({ value: g, label: `Grade ${g}` }))} />
+              <GradeKembali testId={`partial-back-grade-${r.roll_id}`} roll={r} grades={grades}
+                value={regradeMap[r.roll_id]} onChange={pilihGrade(r.roll_id)} />
             </div>
           ))}
           <button data-testid="partial-goods-back-btn" className="primary-button w-full justify-center"
-            onClick={() => onPartialGoodsBack && onPartialGoodsBack(ret, pendingBack.map((r) => ({ roll_id: r.roll_id, grade: regradeMap[r.roll_id] || "B" })))}>
+            onClick={() => onPartialGoodsBack && onPartialGoodsBack(ret, gradeDipilih(pendingBack))}>
             <Undo2 size={13} /> Roll Tolakan Supplier Kembali ke Gudang
           </button>
         </div>

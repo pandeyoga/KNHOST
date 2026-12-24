@@ -41,7 +41,7 @@ const CSV_COLUMNS = [
 ];
 import FormModal from "../../components/FormModal";
 import ConfirmModal from "../../components/ConfirmModal";
-import ReturnDetailPanel from "./ReturnDetailPanel";
+import ReturnDetailPanel, { ALASAN_RETUR_BELI } from "./ReturnDetailPanel";
 import ShipToSupplierModal from "./ShipToSupplierModal";
 import { shipMethodLabel } from "./shipToSupplier";
 import RollPickerModal from "./RollPickerModal";
@@ -69,13 +69,6 @@ const TABS = [
   { key: "approved", label: "Disetujui" },
   { key: "rejected", label: "Ditolak" },
 ];
-const REASONS = [
-  { value: "cacat", label: "Barang Cacat" },
-  { value: "salah_kirim", label: "Salah Kirim" },
-  { value: "kelebihan", label: "Kelebihan Kirim" },
-  { value: "lain", label: "Lain-lain" },
-];
-
 function StatusPill({ status }) {
   const map = {
     draft: ["pill-muted", "Draf"], pending_approval: ["pill-warning", "Menunggu Persetujuan"],
@@ -437,7 +430,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                       <MoneyInput testId={`return-item-price-${i}`} value={it.price} onChange={(v) => updateItem(i, { price: v })}
                         disabled={picked > 0 || lingkupGudang} title={picked > 0 || lingkupGudang ? "Harga otomatis dari roll atau PO asalnya" : ""}
                         className={`field !py-1 ${picked > 0 || lingkupGudang ? "opacity-70 cursor-not-allowed" : ""}`} placeholder={lingkupGudang ? "otomatis" : "harga"} />
-                      <KNSelect value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field !py-1" options={REASONS} />
+                      <KNSelect value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field !py-1" options={ALASAN_RETUR_BELI} />
                       {picked > 0 ? (
                         <span className="text-[10.5px] text-[#6B6B73]" title="Kondisi diisi per roll di bawah">per roll ↓</span>
                       ) : (
