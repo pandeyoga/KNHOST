@@ -503,7 +503,8 @@ async def test_retag_candidates_cakupan_saring_dan_lokasi(db, klien, kepala_admi
     assert category_of(adm["role"]) == location_scope.SCOPED_CATEGORY
     h = await sesi(await db.users.find_one({"id": adm["id"]}, {"_id": 0}))
     r = await klien.get("/api/rfid/retag-candidates", headers=h, params={"q": nama})
-    assert r.status_code == 200 and {x["id"] for x in r.json()["rolls"]} == {x["id"] for x in lil}, r.text
+    # G3-A — orang gudang bekerja per gudang: roll PT lain di gudang tugasnya ikut tampil, gudang lain tetap tidak
+    assert r.status_code == 200 and {x["id"] for x in r.json()["rolls"]} == {*(x["id"] for x in lil), pt_lain["id"]}, r.text
     assert (await klien.get("/api/rfid/retag-candidates", headers=h, params={"warehouse_id": wh_b})).status_code == 403
     r = await klien.post("/api/rfid/rolls/replace-tag", headers=h,
                          json={"roll_ids": [di_b["id"]], "reason_code": "print_issue", "note": "cetak ulang per batch"})
