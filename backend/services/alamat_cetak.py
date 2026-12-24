@@ -88,16 +88,17 @@ def potret_tagih(pelanggan: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def alamat_faktur(pesanan: Optional[Dict[str, Any]], pelanggan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """`{alamat, lengkap}` untuk kotak "Tagihan Kepada". Urutan: potret alamat tagih pesanan → alamat kirim pesanan lama
-    (sebelum ada potret tagih) → alamat tagih pelanggan sekarang → kota domisili + keterangan belum lengkap."""
+    """`{alamat, telepon, lengkap}` untuk kotak "Tagihan Kepada" (telepon milik alamat yang sama, boleh kosong).
+    Urutan: potret alamat tagih pesanan → alamat kirim pesanan lama (sebelum ada potret tagih) → alamat tagih pelanggan
+    sekarang → kota domisili + keterangan belum lengkap."""
     d, p = pesanan or {}, pelanggan or {}
     for alamat in (d.get("billing_address"), None if "billing_address" in d else d.get("shipping_address"), alamat_tagih(p)):
         if _berjalan(alamat):
-            return {"alamat": teks_alamat(alamat), "lengkap": True}
+            return {"alamat": teks_alamat(alamat), "telepon": alamat.get("phone") or "", "lengkap": True}
         if isinstance(alamat, str) and alamat.strip():   # pesanan lama: alamat berupa teks
-            return {"alamat": alamat.strip(), "lengkap": True}
+            return {"alamat": alamat.strip(), "telepon": "", "lengkap": True}
     kota = p.get("city") or d.get("customer_city") or (alamat_tagih(p) or {}).get("city") or ""
-    return {"alamat": f"{kota} ({TAGIH_KURANG})" if kota else TAGIH_KURANG.capitalize(), "lengkap": False}
+    return {"alamat": f"{kota} ({TAGIH_KURANG})" if kota else TAGIH_KURANG.capitalize(), "telepon": "", "lengkap": False}
 
 
 def alamat_pemasok(pemasok: Optional[Dict[str, Any]]) -> str:

@@ -111,7 +111,8 @@ async def _pihak_pesanan(judul: str, pesanan: dict, db, nama: str = "", *, tagih
         return _pihak(judul, pesanan, nama)
     cust = await db.customers.find_one({"id": pesanan.get("customer_id")}, {
         "_id": 0, "city": 1, "addresses": 1, "pic_name": 1, "phone": 1, "contacts": 1}) if pesanan.get("customer_id") else None
-    return {**_pihak(judul, pesanan, nama, pelanggan=cust), "address": alamat_faktur(pesanan, cust)["alamat"]}
+    pihak, faktur = _pihak(judul, pesanan, nama, pelanggan=cust), alamat_faktur(pesanan, cust)
+    return {**pihak, "address": faktur["alamat"], "phone": faktur["telepon"] or pihak.get("phone")}
 
 
 def _pihak_pemasok(judul: str, pemasok: dict, nama: str = "", telepon: str = "") -> dict:

@@ -276,7 +276,7 @@ async def test_ambil_sendiri_diganti_kirim_butuh_alamat(klien, db, uji, barang):
 async def test_alamat_tagih_dipakai_faktur_dan_potretnya_tetap(klien, db, uji, barang):
     from services.tax_config_service import customer_tax
     c = await pelanggan(db, nama="Toko Tagih Beda", sales_id=uji["s1"]["id"])
-    kantor = await _tambah(klien, uji["h1"], c["id"], label="Kantor", address="Jl. Kantor 9", city="Cimahi")
+    kantor = await _tambah(klien, uji["h1"], c["id"], label="Kantor", address="Jl. Kantor 9", city="Cimahi", phone="081211119999")
     url = f"/api/customers/{c['id']}/addresses/{kantor['id']}"
     r = await klien.post(f"{url}/billing", headers=uji["h1"])
     assert r.status_code == 200 and [a["label"] for a in r.json()["addresses"] if a.get("is_billing")] == ["Kantor"], r.text
@@ -287,6 +287,7 @@ async def test_alamat_tagih_dipakai_faktur_dan_potretnya_tetap(klien, db, uji, b
     await klien.patch(url, headers=uji["h1"], json={"address": "Jl. Sudah Pindah 1"})
     teks = await _cetak(klien, uji["adm"], "invoice", so["id"])
     assert "Jl. Kantor 9" in teks and "Sudah Pindah" not in teks and "belum lengkap" not in teks
+    assert "6281211119999" in teks, "telepon di kotak tagihan = telepon alamat faktur, bukan penerima di alamat kirim"
     assert "Jl. Uji No. 1" in await _cetak(klien, uji["adm"], "sales_order", so["id"])
 
 
