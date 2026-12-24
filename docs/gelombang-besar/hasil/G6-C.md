@@ -10,12 +10,7 @@ jendela pesanan, HP › Lainnya › Retur Penjualan, dan kartu pesanan HP. Form 
 3. **Cara barang kembali** (dijemput, dikirim toko, diantar sales) beserta tanggal dan alamat jemput dipilih saat mengajukan.
 4. **HP tanpa sinyal**: retur berikut fotonya tersimpan di HP, terkirim sendiri saat sinyal kembali, dan langsung muncul di daftar.
 
-## Jumlah isian (contoh: 2 roll dari satu barang, warna tidak sesuai)
-| | Sebelum | Sesudah |
-|---|---|---|
-| Isian yang ditampilkan | 22 | 14 |
-| Alasan · bukti ditanya | 4 kali · 3 kali | 1 kali · 1 kali |
-| Yang harus diisi | 6, lalu cara kembali di layar lain | 7, termasuk permintaan toko dan cara kembali (10 roll sekaligus: 6) |
+Contoh 2 roll dari satu barang: isian yang tampil 22 → 14; alasan ditanya 4 → 1 kali, bukti 3 → 1 kali; yang harus diisi 7.
 
 ## Putaran 2 (sesudah tinjauan)
 1. **Rincian retur** menuntun menurut keadaan barang, bukan status uang. Rencana cara kembali dari form ditampilkan, tidak ditanya lagi.
@@ -32,6 +27,18 @@ jendela pesanan, HP › Lainnya › Retur Penjualan, dan kartu pesanan HP. Form 
 9. **Hangtag dan label** satu tanda per roll ("Hangtag atau label hilang/rusak"), menonjol di dialog Setujui dan wajib dicentang sudah diperiksa.
 10. Kiriman HP yang kalah bentrok dicoba lagi sendiri. Dialog Setujui menyebut sebab tombolnya belum bisa ditekan.
 
+## Putaran 3 (uang retur)
+1. **Dua retur dari satu pesanan** diproses bergiliran (`kunci_uang_retur.py`, memakai `kunci_pesanan`): proses uang, Lengkapi, pembalikan,
+   dan retur gaya lama. Sisa tagihan dibaca dan pembagiannya dihitung ulang di dalam giliran itu.
+2. **Nota retur tidak memotong lebih sedikit diam-diam.** Bila sisa tagihan sudah berkurang, kelebihannya masuk ke tunai atau saldo sesuai
+   putusan. "Lengkapi" menilai ulang yang belum tertulis, dan meminta rekening bila kini ada uang tunai yang harus keluar.
+3. **Membatalkan pesanan pengganti** (juga kedaluwarsa) mengembalikan saldo retur lebih dulu, lalu pesanannya batal dan retur bisa dibuatkan
+   pengganti lagi. Bila saldonya gagal kembali, pesanannya tidak jadi batal. Uang lain di pesanan itu tetap menjadi titipan.
+4. **Server mati di tengah**: proses uang, "Selesaikan" gaya lama, dan pembalikannya menyimpan niat (`services/niat.py`) dan diteruskan sendiri
+   sesudah 10 menit, atau langsung lewat "Lengkapi" atau tombol yang sama. Pembagiannya dinilai ulang; barang, nota, dan uang tidak kembar.
+5. **Penerimaan roll yang terputus** tampil di Posting Gagal sesudah 10 menit dengan sebabnya; "Lanjutkan" menuntaskannya dari langkah terakhir.
+6. Retur gaya lama yang nota atau saldonya gagal tercatat tidak lagi berstatus selesai. Tolak menunggu proses uang yang belum tuntas.
+
 ## Aturan yang ditegakkan
 * Satu kiriman = satu retur utuh yang langsung menunggu persetujuan. Isian salah tidak menyimpan apa pun; kiriman ulang tidak menggandakan.
 * Pesanan sales lain ditolak tanpa menyebut nama tokonya. Alasan "Lain-lain" wajib disertai catatan. Foto minimal ikut pengaturan.
@@ -39,22 +46,24 @@ jendela pesanan, HP › Lainnya › Retur Penjualan, dan kartu pesanan HP. Form 
 * Data untuk linimasa: `return_plan {cara, cara_label, date, address_id, address, set_by, set_at}` dan `customer_wish` di dokumen retur.
 
 ## Bukti uji
-* Backend: 21 uji baru dijalankan pada kode lama (19 gagal) lalu pada kode ini (lulus). Sesudah digabung dengan cabang kerja: 659 lulus, 5 gagal;
-  lima uji yang sama juga gagal di cabang kerja tanpa unit ini (`G1-E_perbaikan_tinjauan` 2, `G2B_linimasa` 1, `KFT1` 2).
-* Layar (jest): 54 berkas yang memakai layar terkait: 405 lulus, 1 gagal (`phase4R4`, susunan kolom `catalog/etalase/BagianForm.jsx`, bukan unit ini). Uji layar
-  baru tidak dijalankan pada kode lama. Kalimat sebab di dialog Setujui dan label status di rincian baris meja belum difoto.
+* Putaran 2: backend 659 lulus, 5 gagal (juga gagal di cabang kerja tanpa unit ini); layar 54 berkas, 405 lulus, 1 gagal (`phase4R4`, bukan
+  unit ini). Kalimat sebab di dialog Setujui dan label status di rincian baris meja belum difoto.
+@@P3@@
 * `test_core_rantai_retur_poc.py` diperbaiki (SPK penerimaan, grade, barang tiba sebelum diperiksa, pesanan milik sales): 46 lulus, 0 gagal, dengan
   `POC_CUST_A` karena pelanggan bawaannya punya tagihan telat di data salinan.
-* MongoDB asli dan peramban (1366 dan 390 px): uang diproses lalu returnya muncul di dua meja dan beranda HP; lewat batas disetujui satu langkah;
-  barang tanpa nomor roll diajukan dengan jumlah. Penjaga layar, status, dan pengaturan tidak bertambah; `gate.sh` dan uji penuh tidak dijalankan.
+* MongoDB asli dan peramban (1366 dan 390 px, putaran 2): uang diproses lalu returnya muncul di dua meja dan beranda HP; lewat batas disetujui satu
+  langkah; barang tanpa nomor roll diajukan dengan jumlah. `gate.sh` dan uji penuh tidak dijalankan.
 
 ## Dampak ke fitur lain
-* Logika form di `return_ringkas_service.py` dan `routers/sales_returns_form.py`; `POST /sales-returns` dan `/sales-returns-precheck*` tetap ada untuk
-  aplikasi HP versi lama. Uji alur lama dan `seed_uat_retur_keputusan_kn.py` memilih alur lama secara tegas; skrip datanya belum dijalankan.
+* `POST /sales-returns` dan `/sales-returns-precheck*` tetap ada untuk aplikasi HP versi lama. `seed_uat_retur_keputusan_kn.py` memilih alur lama
+  secara tegas; belum dijalankan.
+* Putaran 3 menyentuh `so_cancel_service`, `inventory_service` (kedaluwarsa), `credit_note_service` (hanya nota retur), `store_credit_service`
+  (kunci saldo tinggalan server mati bisa diteruskan), `posting_registry`, dan `niat`.
 
 ## Keputusan yang diambil
 * **Perlu diketahui pemilik**: dengan alur ringkas sebagai bawaan, uang retur baru di semua PT diproses Finance sebelum QC Rancamalang.
 * Satu retur untuk satu pesanan; bila memuat barang tanpa nomor roll, seluruhnya memakai alur lama. Retur lewat batas butuh minimal satu foto. Alasan campur: penanggung ongkir mengikuti alasan yang ditanggung KN lebih dulu.
 
 ## Belum dikerjakan
+* Angka retur yang terlanjur salah sebelum putaran 3 tidak dibetulkan otomatis; perlu diperiksa Finance.
 * Materi pelatihan retur (`docs/pelatihan/2026-12-17_sales`, `2026-11-18_keuangan`) masih bergambar form lama; skrip fotonya perlu disesuaikan.
