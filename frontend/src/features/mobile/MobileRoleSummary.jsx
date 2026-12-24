@@ -10,11 +10,11 @@
  * Peran lain tetap memakai panel lama (`KpiPanel` di MobileOpsApp).
  */
 import { useEffect, useState } from "react";
-import { ChevronRight, Loader2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { summaryKindOf } from "./mobileLayout";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
+import Button from "../../components/Button";
 
 /** Jenis ringkasan untuk peran ini — "" = pakai panel umum. */
 export function roleSummaryKind(role) {
@@ -58,19 +58,19 @@ export function sampleAdminTiles(desk = {}) {
   }));
 }
 
-const TONE = { danger: "text-[#C0392B]", warning: "text-[#B25E00]" };
+const TONE = { danger: "text-kn-danger-text", warning: "text-kn-warning-text" };
 
 const SOURCE = {
   designer: {
     url: "/design-requests", params: { mine: true, page: 1, page_size: 1 }, pick: (d) => d?.summary || {},
     tiles: designerTiles, title: "Pekerjaan desain saya",
-    caption: "Sumber: Permintaan Desain (DSR) yang ditugaskan ke Anda, di badan usaha yang Anda pegang.",
+    caption: "Hanya permintaan yang ditugaskan ke Anda.",
     open: ["designer-hub", "design-requests"], openLabel: "Buka Permintaan Desain",
   },
   sample_admin: {
     url: "/sample-orders/desk", params: {}, pick: (d) => d || {},
-    tiles: sampleAdminTiles, title: "Antrean pesanan sample (SOS)",
-    caption: "Sumber: Meja Sample — antrean per tahap yang sama dengan layar desktop.",
+    tiles: sampleAdminTiles, title: "Antrean pesanan sample",
+    caption: "Angkanya sama dengan Meja Sample.",
     open: ["sample-admin-desk", "sample-admin-desk"], openLabel: "Buka Meja Sample",
   },
 };
@@ -87,32 +87,26 @@ export default function MobileRoleSummary({ kind, selectedEntity, onOpen, deskto
       .catch((e) => { setData({}); setErr(apiErrorText(e, "Ringkasan tidak bisa dimuat.")); });
   }, [src, selectedEntity]);
   if (!src) return null;
-  if (!data) return <div className="p-6 text-center text-sm"><Loader2 className="animate-spin inline" size={16} /> Memuat…</div>;
+  if (!data) return <div className="p-6 text-center text-fs-14 text-kn-text-2">Memuat</div>;
   const tiles = src.tiles(data);
   return (
     <>
-      <div className="px-4 pt-3 text-[12px] font-semibold uppercase tracking-wide text-[#6E6E73]" data-testid="mo-role-kpi-title">{src.title}</div>
-      {err && <div className="notice-bar warning m-3 text-xs" data-testid="mo-role-kpi-error">{err}</div>}
+      <div className="px-4 pt-3 text-fs-16 font-semibold" data-testid="mo-role-kpi-title">{src.title}</div>
+      <p className="px-4 text-fs-14 text-kn-text-2" data-testid="mo-role-kpi-source">{src.caption}</p>
+      {err && <div className="notice-bar warning m-3" data-testid="mo-role-kpi-error"><span>{err}</span></div>}
       {tiles.length ? (
-        <div className="grid grid-cols-2 gap-2 p-3" data-testid={`mo-role-kpi-${kind}`}>
+        <ul className="m-card m-3 divide-y divide-kn-row" data-testid={`mo-role-kpi-${kind}`}>
           {tiles.map((t) => (
-            <div key={t.key} className="m-card p-3" data-testid={`mo-role-kpi-${t.key}`}>
-              <div className="text-[11px] text-[#6E6E73]">{t.label}</div>
-              <div className={`text-xl font-bold tabular-nums ${TONE[t.tone] || ""}`}>
-                {formatQty(t.value)}<span className="ml-1 text-[11px] font-semibold text-[#6E6E73]">{t.unit}</span>
-              </div>
-              {t.hint && <div className="mt-0.5 text-[11px] text-[#6E6E73]">{t.hint}</div>}
-            </div>
+            <li key={t.key} className="flex items-center justify-between gap-3 px-4 py-3" data-testid={`mo-role-kpi-${t.key}`}>
+              <span className="min-w-0 text-fs-14">{t.label}{t.hint && <span className="block text-fs-14 text-kn-text-2">{t.hint}</span>}</span>
+              <span className={`shrink-0 text-fs-16 font-semibold tabular-nums ${TONE[t.tone] || ""}`}>{formatQty(t.value)} <span className="text-fs-14 font-normal text-kn-text-2">{t.unit}</span></span>
+            </li>
           ))}
-        </div>
-      ) : !err && <div className="p-8 text-center text-sm text-[#6E6E73]" data-testid="mo-role-kpi-empty">Belum ada angka pekerjaan untuk ditampilkan.</div>}
-      <p className="px-4 text-[11px] text-[#6E6E73]" data-testid="mo-role-kpi-source">{src.caption}</p>
+        </ul>
+      ) : !err && <div className="p-8 text-center text-fs-14 text-kn-text-2" data-testid="mo-role-kpi-empty">Belum ada pekerjaan.</div>}
       {onOpen && (
-        <div className="px-3 pt-2">
-          <button type="button" className="secondary-button w-full justify-center" data-testid="mo-role-kpi-open"
-            onClick={() => onOpen(src.open[0], src.open[1])}>
-            {src.openLabel} <ChevronRight size={14} />
-          </button>
+        <div className="px-3 pt-1">
+          <Button jenis="utama" className="w-full" testId="mo-role-kpi-open" onClick={() => onOpen(src.open[0], src.open[1])}>{src.openLabel}</Button>
         </div>
       )}
       {desktop}
