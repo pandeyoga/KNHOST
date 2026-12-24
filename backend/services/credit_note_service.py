@@ -481,28 +481,25 @@ async def pakai_sisa_nota(order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not oid or order.get("status") in DEAD_STATUSES or outstanding(order) <= EPS:
         return None
     from services import ar_allocation_service as aas
-    hasil = None
     async for note in db.credit_notes.find({"order_id": oid, "source": "amendment", "excess_payment": {"$gt": EPS},
                                             "effects.allocation": {"$in": ["done", "skipped"]}, "status": {"$ne": "void"}},
                                            {"_id": 0}).sort("created_at", 1):
-        kini = hasil or order
-        milik = [p for p in kini.get("payments") or [] if p.get("receipt_id") == note["id"]]
+        milik = [p for p in order.get("payments") or [] if p.get("receipt_id") == note["id"]]
         dibalik = float(note.get("revenue_reversed_net") or 0) + float(note.get("revenue_reversed_ppn") or 0)
         ruang = {BUCKET_KOREKSI: dibalik - float(note.get("store_credit_part") or 0),
                  BUCKET_TANGGUH: float(note.get("deferred_net") or 0) + float(note.get("deferred_ppn") or 0)}
         sisa = round(min(float(note["excess_payment"]) - sum(float(p.get("amount") or 0) for p in milik if p.get("susulan")),
-                         outstanding(kini)), 2)
+                         outstanding(order)), 2)
         for bucket, batas in ruang.items():
             jumlah = round(min(sisa, batas - sum(float(p.get("amount") or 0) for p in milik if p.get("gl_bucket") == bucket)), 2)
             if jumlah <= EPS:
                 continue
             await aas.allocate(kind="nota_kredit", order_id=oid, amount=jumlah, source_id=note["id"],
-                               source_number=note.get("number", ""), customer_id=kini.get("customer_id") or "",
-                               entity_id=kini.get("entity_id") or "", date=now_iso(), actor="system", method="credit_note",
+                               source_number=note.get("number", ""), customer_id=order.get("customer_id") or "",
+                               entity_id=order.get("entity_id") or "", date=now_iso(), actor="system", method="credit_note",
                                seq=f"susulan:{len(milik)}:{bucket}", extra={"gl_bucket": bucket, "susulan": True})
-            sisa = round(sisa - jumlah, 2)
-            hasil = await _pesanan(oid)
-    return hasil
+            return await _pesanan(oid)   # `allocate` menyegarkan pesanannya = fungsi ini lagi, yang memakai sisa berikutnya
+    return None
 
 
 async def due_date_of(note: Dict[str, Any], order: Dict[str, Any]) -> str:
