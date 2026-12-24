@@ -18,6 +18,7 @@ from dependencies import require_permission, require_any_permission, audit
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import entity_ctx
 from schemas import SalesReturnPolicyCreate, GenericPatch, SALES_RETURN_TYPES, SALES_RETURN_OUTCOMES
+from services import master_status
 from services import return_policy_service as rps
 
 router = APIRouter(prefix="/api")
@@ -180,6 +181,7 @@ async def update_sales_return_policy(policy_id: str, payload: GenericPatch,
                "enforce_window", "link_to_supplier_window", "condition_requirements",
                "custom_fields", "valid_from", "valid_until", "entity_id", "notes", "status"}
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
+    await master_status.periksa("sales_return_policies", updates, policy_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     # Normalisasi & validasi numerik/enum

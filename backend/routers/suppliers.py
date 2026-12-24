@@ -16,6 +16,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_access
+from services import master_status
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import SupplierCreate, SupplierPriceListCreate, GenericPatch
@@ -234,6 +235,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
                "goods_type", "payment_term_code", "lead_time_days", "entity_id", "notes", "status",
                "origin_type", "country", "return_policy", "bank", "label_pattern", "kode_singkat", *LOCATION_KEYS}
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
+    await master_status.periksa("suppliers", updates, supplier_id)
     if "name" in updates:
         updates["name"] = nama_usaha(str(updates["name"] or ""))
     if "pic_name" in updates:
@@ -424,6 +426,7 @@ async def update_supplier_price(entry_id: str, payload: GenericPatch,
     allowed = {"price", "unit", "min_qty", "lead_time_days", "valid_from",
                "valid_until", "currency", "notes", "status"}
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
+    await master_status.periksa("supplier_price_lists", updates, entry_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     if "price" in updates:

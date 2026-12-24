@@ -436,6 +436,8 @@ async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[D
     for k in allowed:
         if k in patch and patch[k] is not None:
             upd[k] = patch[k]
+    from services import master_status   # SEK-11
+    await master_status.periksa("product_templates", upd, template_id)
     if "axes" in patch and patch["axes"] is not None:
         upd["axes"] = _normalize_axes(patch["axes"])
     if patch.get("base_fabric_template_id") is not None:
