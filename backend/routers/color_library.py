@@ -17,6 +17,7 @@ from schemas import ColorCreate, ColorPatch
 from services import color_service as svc
 from services import color_lock_service as lock
 from services.color_card_pdf import render_customer_color_card
+from services.penyaji_sample import sajikan
 
 router = APIRouter(prefix="/api")
 
@@ -171,11 +172,12 @@ async def cocokkan_warna(payload: CocokIn, request: Request) -> Dict[str, Any]:
 @router.get("/color-library/{color_id}/links")
 async def color_links(color_id: str, request: Request) -> Dict[str, Any]:
     """Keterkaitan satu warna: warna internal ↔ versi supplier ↔ master produk (via spesifikasi) ↔ sample R&D."""
-    await require_permission(request, "color", "view")
+    actor = await require_permission(request, "color", "view")
     try:
-        return await svc.color_links(color_id)
+        out = await svc.color_links(color_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    return {**out, "samples": await sajikan(actor, out["samples"])}
 
 
 @router.post("/color-library")

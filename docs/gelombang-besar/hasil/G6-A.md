@@ -1,6 +1,6 @@
 # G6-A — Pesanan khusus: form pendek, warna bebas, perkiraan selesai
 
-Status: putaran 2 (perbaikan sesudah tinjauan), menunggu tinjauan ulang.
+Status: putaran 3 (perbaikan sesudah tinjauan ulang), menunggu tinjauan.
 
 ## Yang berubah untuk pengguna
 - **Satu form** di komputer dan HP: Barang · Warna & motif · Kebutuhan, satu kolom gulir. Isian mengikuti yang diminta (labdip: satu warna;
@@ -9,7 +9,9 @@ Status: putaran 2 (perbaikan sesudah tinjauan), menunggu tinjauan ulang.
 - **Perkiraan selesai:** tiap tahap punya target dan perkiraan. Pesanan mengikuti jalur paling lambat dan dihitung ulang saat dokumennya
   berubah serta tiap pagi. Mundur → sales pemegang tokonya (dan pembuat pesanannya) menerima tanggal baru dan sebab umumnya, sekali per kejadian.
 - **Divisi mengisi perkiraannya** lewat satu baris di permintaan desain, sample, dan PO (komputer & HP). Memundurkan tanggal wajib memilih
-  sebab dari daftar; itulah yang dibaca sales. Catatan bebasnya tetap di dokumen divisi.
+  sebab dari daftar; itulah yang dibaca sales. Catatan bebasnya hanya terbaca pemegang izin menilai, memutus, atau mengelola sample.
+- **Sample** disajikan satu fungsi menurut izin pembacanya: catatan divisi, harga pemenang dan biaya, serta nama pemasok masing-masing
+  mengikuti izinnya, di daftar, rincian, spesifikasi, desain, dan warna. Riwayatnya tetap menampilkan tanggal dan sebab umum.
 - **Layar lacak** = rincian pesanan: kapan selesai, dibutuhkan kapan, sedang di siapa, lalu isi, foto, dan tahap tiap barang. Terlambat = merah.
   Panel yang belum gilirannya tidak tampil. Nama pemasok dan harga beli tidak ada di sini.
 - **Daftar** memakai komponen baku yang sama di komputer & HP: kartu Terlambat, saringan, halaman, unduhan Excel dengan perkiraan.
@@ -22,20 +24,19 @@ Status: putaran 2 (perbaikan sesudah tinjauan), menunggu tinjauan ulang.
 - **Ubah motif** membawa foto dan kain dasar pesanan asal; kategori desain yang tidak dipilih dibiarkan kosong untuk diisi tim desain.
 - **PO dari Permintaan Pembelian**, PO gabungan, dan RFQ tercatat di pesanan khususnya; PO gabungan beberapa pesanan tercatat di semuanya.
 - **PO dikurangi, ditutup kurang, atau batal:** pesanan dan permintaannya mencatat jumlah yang berlaku; sisanya bisa dibeli lagi dari halaman
-  permintaan atau tombol "Beli sisa …" di pesanannya. PO dari RFQ mengikuti pencatatan yang sama.
+  permintaan atau tombol "Beli sisa …" di pesanannya. PO dari RFQ mengikuti pencatatan yang sama, juga bila prosesnya sempat terhenti.
 - **Pesanan lama** yang belum pernah dihitung dihitung saat daftar dibuka; yang belum sempat ditulis "Belum dihitung".
 
 ## Bukti
 - Putaran 1: uji server 15 + 201 + 112, layar 97 + 293 lulus; `tests/test_uat24_f3.py` 1 dari 15 gagal (klaim desain, bukan dari unit ini).
-- Putaran 2, uji ditulis dulu dan gagal di kode lama: realisasi 15 dari 21, arahan/kain/foto/kabar 21 dari 22, layar 10 dari 18.
-- Sesudahnya: G6-A, amandemen, dan realisasi makloon 69 lulus; uji terkait 93 (G1-H) + 316 + 165 + 211 lulus; layar 43 lulus. Merah yang juga
-  merah tanpa putaran 2: `test_G6C2_nama_field_biaya_dikenal_saringan`, 7 dari 25 uji HTTP `test_l03_ln033_*` + `test_fe01_od_cancel_item`.
-- MongoDB asli, dua orang bersamaan: 16 dari 16 pemeriksaan lulus. Permintaan 100 yard dibeli 6 kali sekaligus dari dua pintu, sisa 40 dibeli 6
-  kali sekaligus, amandemen dan pembatalan bersamaan dengan pembelian, RFQ dimenangkan dua kali bersama pembelian langsung, SPK makloon
-  dibuat 3 kali sekaligus lalu batal dan dibuat ulang: jumlah dokumen hidup selalu pas, tidak pernah lebih, tidak ada kunci tertinggal.
+- Putaran 2: 46 dari 61 uji baru gagal di kode lama; sesudahnya uji unit 69, uji terkait 785, layar 43 lulus. Merah yang juga merah tanpa
+  putaran 2: `test_G6C2_nama_field_biaya_dikenal_saringan`, 7 dari 25 uji HTTP `test_l03_ln033_*` + `test_fe01_od_cancel_item`.
+- MongoDB asli, dua orang bersamaan: 16 dari 16 pemeriksaan lulus (pembelian dari dua pintu, amandemen, pembatalan, RFQ, SPK makloon): jumlah
+  dokumen hidup selalu pas, tidak pernah lebih, tidak ada kunci tertinggal.
 - Foto dilihat: form (1366, 1920, 390), daftar, rincian sales (1366, 390), panel "Beli sisa 40 yard", pilihan sebab, dan surat labdip berfoto.
 - Penjaga: ui_baku, detail_modal, pemilih_alamat, list_export, config_text, config_fallback, status_history, notification_audience, pintu_status,
   atomic_claim lolos. `verify_ui_standard` merah pada berkas unit lain; tidak ada pelanggaran dari unit ini.
+- Putaran 3: @@P3@@
 - Belum dijalankan: `tests_mem` penuh, jest penuh, gate (bagian integrator).
 
 ## Dampak ke fitur lain
@@ -52,9 +53,9 @@ Status: putaran 2 (perbaikan sesudah tinjauan), menunggu tinjauan ulang.
 ## Keputusan yang diambil
 1. Perkiraan PO terpisah dari tanggal resminya (tetap lewat amandemen); sebabnya masuk riwayat dokumen yang ada, bukan catatan baru.
 2. Lama bawaan (hari): desain 7, sample 7, labdip 7, ACC & harga 3, bahan 21, makloon 14, QC 2, kirim 2.
+3. Gudang (hanya menyetor hasil sample) tidak membaca catatan divisi; catatan hasil ronde dan alasan batal tetap terbaca semua pembaca.
 
 ## Belum / temuan di luar unit
-- Form amandemen PO (layar G7-L2) belum punya pilihan sebab mundur; server sudah menerima `sebab_mundur`, tanpa itu sales membaca "Jadwal
-  pembelian berubah". Kalimat "Catatan pesanan" di rincian sample (R&D) perlu menjadi "Catatan internal".
+- Nama pemasok sebagai rekanan dokumen (surat perintah kerja sample, kontrak di jejak dokumen) mengikuti aturan lama: tetap tercantum.
 - Titik warna bersama (G5-B): pasang di `WarnaDiminta.jsx`, `components/OrderBrief.jsx` (`WantedColors`), dan `ColorChip` di `PantoneFinder.jsx`.
 - Daftar pesanan khusus tetap terbuka untuk semua sales di PT itu (`pemilik_dokumen.py:80`, menunggu keputusan pemilik).

@@ -63,19 +63,27 @@ def _catatan_riwayat(e: Dict[str, Any]) -> str:
     return e.get("note") or ""
 
 
+def _tanpa_identitas(o: Any) -> Any:
+    from services.field_visibility import KEYS
+    if isinstance(o, dict):
+        return {k: _tanpa_identitas(v) for k, v in o.items() if k not in KEYS["supplier"]}
+    return [_tanpa_identitas(x) for x in o] if isinstance(o, list) else o
+
+
 def _tanpa_nama(s: Dict[str, Any]) -> Dict[str, Any]:
+    """Tanpa identitas pemasok: isiannya dibuang, namanya di dalam kalimat diganti sebutan umum."""
     baris = [*(s.get("participants") or []), *(s.get("rounds") or []), s.get("decision") or {}, s.get("revalidation") or {}]
     nama = sorted({str(b.get("supplier_name") or "").strip() for b in baris} - {""}, key=len, reverse=True)
     if not nama:
-        return s
+        return _tanpa_identitas(s)
     pola = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, nama)) + r")(?!\w)", re.IGNORECASE)
 
     def ganti(o: Any) -> Any:
         if isinstance(o, dict):
             return {k: ganti(v) for k, v in o.items()}
         return pola.sub(SEBUTAN_MITRA, o) if isinstance(o, str) else o
-    return {k: [{kk: ganti(vv) if kk in KALIMAT[k] else vv for kk, vv in b.items()} for b in v] if k in KALIMAT and isinstance(v, list) else v
-            for k, v in s.items()}
+    return _tanpa_identitas({k: [{kk: ganti(vv) if kk in KALIMAT[k] else vv for kk, vv in b.items()} for b in v] if k in KALIMAT and isinstance(v, list) else v
+            for k, v in s.items()})
 
 
 def saring(s: Dict[str, Any], hak: Hak) -> Dict[str, Any]:
@@ -89,6 +97,27 @@ def saring(s: Dict[str, Any], hak: Hak) -> Dict[str, Any]:
         if isinstance(s.get("master_data"), dict):
             s["master_data"] = _buang(s["master_data"], {"": (), "contract": ("price",)})
     return s if hak.pemasok else _tanpa_nama(s)
+
+
+def saring_desain(d: Dict[str, Any], hak: Hak) -> Dict[str, Any]:
+    """Desain yang memuat kabar sample-nya: riwayat (`timeline`, kejadian ber-`sample_id`) dan ringkasan `proofing`."""
+    def kejadian(e: Dict[str, Any]) -> Dict[str, Any]:
+        if not e.get("sample_id"):
+            return e
+        nama = "" if hak.pemasok else (e.get("supplier_name") or "")
+        return {**{k: v for k, v in e.items() if (k != "price" or hak.harga) and (k != "supplier_name" or hak.pemasok)},
+                "note": (e.get("note") or "").replace(nama, SEBUTAN_MITRA) if nama else e.get("note")}
+    d = {**d, "timeline": [kejadian(e) for e in d["timeline"]]} if isinstance(d.get("timeline"), list) else d
+    if hak.pemasok or not isinstance(d.get("proofing"), dict):
+        return d
+    return {**d, "proofing": {**d["proofing"], "samples": [{**s, "winner": ""} for s in d["proofing"].get("samples") or []]}}
+
+
+async def sajikan_desain(aktor: Optional[Dict[str, Any]], data: Any) -> Any:
+    hak = await hak_baca(aktor)
+    if all(hak) or not data:
+        return data
+    return [saring_desain(d, hak) for d in data] if isinstance(data, list) else saring_desain(data, hak)
 
 
 async def sajikan(aktor: Optional[Dict[str, Any]], data: Any) -> Any:

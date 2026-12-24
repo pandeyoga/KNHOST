@@ -242,7 +242,7 @@ async def get_spec(spec_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "rnd", "view")
     ctx = await entity_ctx(request)
     doc = await _spec_guard(spec_id, ctx)
-    doc["samples"] = await smp.list_samples({"spec_id": spec_id}, limit=50)
+    doc["samples"] = await penyaji.sajikan(actor, await smp.list_samples({"spec_id": spec_id}, limit=50))
     doc["kode_sku"] = await spec_svc.kode_sku_acc(doc)   # KODE (Task 3) — layar ACC: SKU otomatis / wajib / tanpa induk
     if doc.get("product_id"):
         from services.catalog_access import product_for, public_product

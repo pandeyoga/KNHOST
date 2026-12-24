@@ -968,17 +968,17 @@ async def _berlaku_di_satuan(po: Dict[str, Any], baris: Dict[str, Any], prod: Di
     return round(total, 3)
 
 
-async def jumlah_dari_po(pr: Dict[str, Any], po_id: str) -> float:
-    """Jumlah satu PO untuk PR ini selama belum tercatat di PR-nya, karena proses yang melahirkan PO itu (PO dari PR, RFQ)
-    belum selesai. Yang sudah tercatat dibaca `jumlah_tercatat`."""
-    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) or {}
-    total = 0.0
+async def dengan_po_belum_tercatat(pr: Dict[str, Any], po_id: str) -> Dict[str, Any]:
+    """Salinan PR seolah satu PO sudah tercatat di barisnya, untuk PO yang lahir dari proses yang belum selesai mencatat (RFQ
+    yang baru dimenangkan, PO dari PR). Jumlahnya milik PO itu, bukan seluruh kebutuhan; tidak disimpan."""
+    po, items = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) or {}, []
+    jatah = [a for i in po.get("items") or [] for a in i.get("pr_allocations") or [] if a.get("pr_id") == pr["id"]]
     for it in pr.get("items") or []:
         prod = await db.products.find_one({"id": it.get("product_id") or ""}, {"_id": 0}) or {}
-        jatah = sum(float(a.get("qty") or 0) for i in po.get("items") or [] for a in i.get("pr_allocations") or []
-                    if a.get("pr_id") == pr["id"] and a.get("line_no") == it.get("line_no"))
-        total += min(await _berlaku_di_satuan(po, it, prod) or 0.0, jatah or float(it.get("quantity") or 0))
-    return round(total, 3)
+        batas = sum(float(a.get("qty") or 0) for a in jatah if a.get("line_no") == it.get("line_no")) if jatah else float(it.get("quantity") or 0)
+        qty = min(await _berlaku_di_satuan(po, it, prod) or 0.0, batas)
+        items.append({**it, "realizations": [*(it.get("realizations") or []), {"type": "purchase_order", "ref_id": po_id, "qty": qty}]})
+    return {**pr, "items": items}
 
 
 def _sumber_rfq(po: Dict[str, Any], pr: Dict[str, Any]) -> bool:

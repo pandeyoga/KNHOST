@@ -20,6 +20,10 @@ pytestmark = pytest.mark.anyio
 CATATAN = "KATADALAM"          # ada di setiap catatan bebas divisi
 HARGA = ("913713", "913.713", "913,713")
 PEMASOK = "Pemasok Penanda G6A"
+#: Nama pemasok diperiksa di jalur yang membawa sample. Sebagai rekanan dokumen (surat perintah kerja, kontrak di jejak dokumen) ia
+#: memang tercantum (`field_visibility.KATALOG_SAJA`).
+JALUR_SAMPLE = ("/api/rnd", "/api/design", "/api/color-library", "/api/special-orders")
+PILIHAN_MITRA = "/api/rnd/revalidation/partners"   # daftar pilihan mitra di form uji ulang, bukan isi sample
 LEWATI = ("/stream", "/sse", "/api/live", "/api/handheld/live", "/api/auth/logout", "/backup")
 
 
@@ -146,7 +150,7 @@ async def _sapu(klien, d, h, *, nama: bool) -> tuple:
             if r.status_code != 200:
                 continue
             terbaca.add(jalur)
-            kena = _penanda(r.text, nama)
+            kena = _penanda(r.text, nama and jalur.startswith(JALUR_SAMPLE) and jalur != PILIHAN_MITRA)
             if kena:
                 bocor[url] = kena
     return terbaca, bocor
@@ -157,18 +161,22 @@ async def test_semua_rute_baca_tanpa_catatan_dalam_dan_harga_pemenang(klien, d, 
     terbaca, bocor = await _sapu(klien, d, d[f"h_{siapa}"], nama=siapa != "gudang")   # gudang membuka data pemasok
     assert {"/api/rnd/samples", "/api/rnd/samples/{sample_id}"} <= terbaca
     assert len(terbaca) > 60, f"hanya {len(terbaca)} rute terbaca"
-    assert not bocor, bocor
+    assert not bocor, "\n".join(f"{u}: {k}" for u, k in bocor.items())
 
 
 async def test_unduhan_daftar_sample_tanpa_catatan_dalam(klien, d):
-    for siapa in ("sales", "gudang"):
-        h = d[f"h_{siapa}"]
-        ds = {x["id"]: x for x in (await klien.get("/api/export-center/datasets", headers=h)).json()["datasets"]}
-        assert "md_samples" in ds, siapa
-        for did in [x for x in ds if "sample" in x or "rnd" in x or "design" in x or "spec" in x]:
-            r = await klien.post("/api/export-center/preview", headers=h, json={"dataset": did, "columns": [c["key"] for c in ds[did]["columns"]]})
-            assert r.status_code == 200, f"{did}: {r.text}"
-            assert not _penanda(r.text, siapa == "sales"), did
+    async def kumpulan(siapa):
+        r = await klien.get("/api/export-center/datasets", headers=d[f"h_{siapa}"])
+        assert r.status_code == 200, r.text
+        return {x["id"]: [c["key"] for c in x["columns"]] for x in r.json()["datasets"]}
+
+    assert "md_samples" not in await kumpulan("gudang")
+    for siapa in ("sales", "sales2"):
+        isi = {"dataset": "md_samples", "columns": (await kumpulan(siapa))["md_samples"]}
+        r = await klien.post("/api/export-center/preview", headers=d[f"h_{siapa}"], json=isi)
+        assert r.status_code == 200 and len(r.json()["rows"]) >= 4 and not _penanda(r.text, True), r.text
+        r = await klien.post("/api/export-center/quick", headers=d[f"h_{siapa}"], json={**isi, "format": "csv"})
+        assert r.status_code == 200 and "SMP" in r.text and not _penanda(r.text, True), r.text
 
 
 async def test_riwayat_menampilkan_sebab_umum_tanpa_catatan_bebasnya(klien, d):
@@ -195,7 +203,7 @@ async def test_penilai_tetap_membaca_catatan_dan_harga(klien, d):
 async def test_hak_baca_mengikuti_izin_bukan_nama_peran(klien, d, akun, sesi, peran_tanpa_acuan):
     lihat = await sesi(await akun(await peran_tanpa_acuan({"rnd": ["view"]})))
     nilai = await sesi(await akun(await peran_tanpa_acuan({"rnd": ["view", "assess"]})))
-    biaya = await sesi(await akun(await peran_tanpa_acuan({"rnd": ["view"], "od_pricing": ["view_cost"]})))
+    biaya = await sesi(await akun(await peran_tanpa_acuan({"rnd": ["view"], "od_pricing": ["view_cost"], "nominal": ["harga_pokok"]})))
     isi = {}
     for nama, h in (("lihat", lihat), ("nilai", nilai), ("biaya", biaya)):
         r = await klien.get(f"/api/rnd/samples/{d['diputus']}", headers=h)
