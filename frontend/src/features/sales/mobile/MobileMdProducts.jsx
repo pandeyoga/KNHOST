@@ -24,6 +24,7 @@ import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { VariantEditor } from "../../catalog/VariantEditor";
 import { catalogApi, catalogError } from "../../catalog/catalogApi";
+import { MASTER_PRODUCT_CSV } from "../../admin/useMasterCustomers";
 import { DaftarNilai } from "../../purchasing/daftarBagian";
 import { Back, Kotak, list, Notice } from "./mdMobileParts";
 
@@ -116,7 +117,8 @@ export function MobileMdProducts({ canEdit, bolehSorot = false }) {
           { key: "stok", header: "Stok PT saya", mobile: "badge", align: "right",
             render: (p) => { const s = stokDuaAngka(p); return <span className="text-fs-12 tabular-nums" data-testid={`m-md-product-stok-${p.id}`}><b>{s.sendiri}</b>{s.grup && <span className="text-kn-text-2">, {s.grup}</span>}</span>; } },
         ]}
-        footer={daftar.total > 40 ? <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[40, 100]} label="produk" testId="m-md-products-halaman" exportSpec={{ dataset: "products", label: "produk", search: q, filters: [["category", "eq", cat]] }} /> : null} />
+        footer={daftar.total > 40 ? <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[40, 100]} label="produk" testId="m-md-products-halaman" 
+          exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_PRODUCT_CSV, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "produk" }} /> : null} />
     </div>
   );
 }

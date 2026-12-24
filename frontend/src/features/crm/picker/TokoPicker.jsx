@@ -92,7 +92,7 @@ export default function TokoPicker({ entityId = "", value = null, onPick, onClea
         </div>
       ) : !buka ? (
         <button type="button" disabled={disabled} data-testid={`${testId}-open`} onClick={() => setBuka(true)}
-          className="field flex w-full items-center gap-2 text-left text-[#8E8E93] disabled:opacity-50"><Search size={13} /> {label}</button>
+          className="field flex w-full items-center gap-2 text-left text-kn-text-2 disabled:opacity-50"><Search size={13} /> {label}</button>
       ) : (
         <div className={`rounded-md border border-[#E5E5EA] bg-white ${compact ? "absolute left-0 top-0 z-30 w-[380px] shadow-lg" : ""}`}>
           <div className="flex items-center gap-1.5 border-b border-[#EFF0F2] px-2.5 py-1.5">

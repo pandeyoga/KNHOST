@@ -134,7 +134,7 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
 
   const openEdit = (r) => {
     setEditId(r.id);
-    setToko({ id: r.customer_id, name: r.customer_name || r.customer_id });
+    setToko({ id: r.customer_id, name: r.customer_name || "Pelanggan tanpa nama" });
     setBarang({ id: r.product_id, name: r.product_name || "", sku: r.sku || r.product_sku || "" });
     ambilBarang([r.product_id], { jalur: "/products" }).then(([p]) => { if (p) setBarang(p); }).catch(() => {});   // harga normal
     setForm({

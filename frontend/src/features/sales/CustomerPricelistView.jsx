@@ -35,9 +35,9 @@ import TokoPicker from "../crm/picker/TokoPicker";
 
 const KOLOM_UNDUH = [
   { key: "sku", header: "SKU" }, { key: "product_name", header: "Produk" }, { key: "category", header: "Kategori" },
-  { key: "base_unit", header: "Satuan" }, { key: "global_price", header: "Harga umum", type: "number" },
-  { key: "entity_price", header: "Harga PT", type: "number" }, { key: "customer_price", header: "Harga pelanggan", type: "number" },
-  { key: "special_price", header: "Harga khusus", type: "number" }, { key: "effective_price", header: "Harga efektif", type: "number" },
+  { key: "base_unit", header: "Satuan" }, { key: "global_price", header: "Harga umum", type: "num" },
+  { key: "entity_price", header: "Harga PT", type: "num" }, { key: "customer_price", header: "Harga pelanggan", type: "num" },
+  { key: "special_price", header: "Harga khusus", type: "num" }, { key: "effective_price", header: "Harga efektif", type: "num" },
 ];
 
 export default function CustomerPricelistView({
@@ -233,7 +233,7 @@ export default function CustomerPricelistView({
 
           {customerId && daftar.total > 0 && (
             <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="customer-pricelist-pager"
-              exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${customer?.name || "pelanggan"}` }} />
+              exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${customer?.name || "pelanggan"}` }} />
           )}
           {rows.length > 0 && (
             <p className="mt-2 text-[11px] text-[#8E8E93]">

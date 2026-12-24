@@ -78,7 +78,7 @@ export default function CocokkanWarnaTab({ bolehUbah = false, onRingkas }) {
       <ErrorNotice message={gagal} onDismiss={() => setGagal("")} testId="cocok-gagal" />
       <ResponsiveTable testId="cocok" columns={kolom} rows={daftar.items} rowKey="kunci" what="warna" loading={daftar.loading} error={daftar.error} onRetry={() => daftar.refresh()}
         footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="warna" testId="cocok-halaman"
-          exportConfig={{ columns: KOLOM_UNDUH, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "cocokkan-warna" }} />}
+          exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "cocokkan-warna" }} />}
         filtered={Boolean(cari)} onReset={() => setCari("")}
         empty={cari ? "Tidak ada nama warna yang sesuai pencarian." : tampil === "belum" ? "Semua warna barang sudah punya padanan di Pustaka Warna." : "Belum ada warna yang cocok."}
         actions={bolehUbah ? (x) => (tampil === "belum" ? lain(x) : x.sumber === "dicocokkan"

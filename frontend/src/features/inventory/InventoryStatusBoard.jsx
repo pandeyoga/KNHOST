@@ -170,7 +170,7 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
               </thead>
               <caption className="caption-bottom px-3 py-2">{daftar.total > 25 && (
                 <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="inventory-board-pager"
-                  exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: "papan-stok" }} />)}</caption>
+                  exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: "papan-stok" }} />)}</caption>
               <tbody>
                 {rows.map((r) => (
                   <RowGroup key={r.product_id} row={r} open={!!expanded[r.product_id]}

@@ -50,9 +50,9 @@ const SOURCE_META = {
 
 const KOLOM_UNDUH = [
   { key: "sku", header: "SKU" }, { key: "product_name", header: "Produk" }, { key: "category", header: "Kategori" },
-  { key: "base_unit", header: "Satuan" }, { key: "global_price", header: "Harga global", type: "number" },
-  { key: "entity_price", header: "Harga badan usaha", type: "number" },
-  { key: "effective_price", header: "Harga efektif", type: "number" },
+  { key: "base_unit", header: "Satuan" }, { key: "global_price", header: "Harga global", type: "num" },
+  { key: "entity_price", header: "Harga badan usaha", type: "num" },
+  { key: "effective_price", header: "Harga efektif", type: "num" },
   { key: "price_source", header: "Asal harga", get: (r) => (SOURCE_META[r.price_source] || SOURCE_META.global).label },
 ];
 
@@ -328,7 +328,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
           )}
           {daftar.total > 0 && (
             <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="pricelist-pager"
-              exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${entityName}` }} />
+              exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${entityName}` }} />
           )}
         </div>
       </div>

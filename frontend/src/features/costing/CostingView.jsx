@@ -97,7 +97,7 @@ export default function CostingView({ selectedEntity }) {
             ? <StatusBadge tone="warning" icon="alert" label={SOURCE_LABEL.none} /> : SOURCE_LABEL[r.source] || r.source) },
         ]}
         footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="costing-pager"
-          exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: "margin-katalog" }} />} />
+          exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: "margin-katalog" }} />} />
     </div>
   );
 }

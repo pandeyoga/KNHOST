@@ -431,13 +431,13 @@ export default function AdminView({
               <PaginationBar testId="admin-products-pager" label="produk" page={prodList.page} pageSize={prodList.pageSize}
                 total={prodList.total} hasMore={prodList.hasMore} loading={prodList.loading}
                 onPrev={prodList.prev} onNext={prodList.next} onPageSize={prodList.setPageSize}
-                exportConfig={{ columns: MASTER_PRODUCT_CSV, rows: prodList.items, fetchAll: prodList.fetchAll, filename: "produk" }} />
+                exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_PRODUCT_CSV, rows: prodList.items, fetchAll: prodList.fetchAll, filename: "produk" }} />
             )}
             {tab === "customers" && !custList.error && (
               <PaginationBar testId="admin-customers-pager" label="pelanggan" page={custList.page} pageSize={custList.pageSize}
                 total={custList.total} hasMore={custList.hasMore} loading={custList.loading}
                 onPrev={custList.prev} onNext={custList.next} onPageSize={custList.setPageSize}
-                exportConfig={{ columns: MASTER_CUSTOMER_CSV, rows: custList.items, fetchAll: custList.fetchAll, filename: "pelanggan" }} />
+                exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_CUSTOMER_CSV, rows: custList.items, fetchAll: custList.fetchAll, filename: "pelanggan" }} />
             )}
           </div>
           </div>
