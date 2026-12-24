@@ -38,14 +38,14 @@ def _bentrok(pesan: str) -> HTTPException:
     return rk.galat("STATE_CHANGED", pesan, 409)
 
 
-async def _baca(order_id: str) -> Dict[str, Any]:
+async def _baca(order_id: str, *, ulang: bool = False) -> Dict[str, Any]:
     from services import amendment_service
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
     if order.get("status") in MATI:
         raise rk.galat("PESANAN_MATI", "Pesanan ini sudah batal, jadi kirimannya tidak bisa diubah.", 409)
-    if order.get("status") in SELESAI:
+    if order.get("status") in SELESAI and not (ulang and order["status"] == "shipped"):
         raise rk.galat("SUDAH_DIKIRIM", "Semua barang pesanan ini sudah dikirim, jadi kirimannya tidak bisa diubah.", 409)
     await amendment_service.tolak_bila_belum_tuntas(order_id)
     return order
@@ -131,6 +131,18 @@ async def _simpan(order: Dict[str, Any], baru: List[Dict[str, Any]], actor: Dict
         await lepas_tahan(order["id"])
         raise
     return await _terapkan(doc)
+
+
+async def _simpan_jadwal(order: Dict[str, Any], baru: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Semua barangnya sudah keluar gudang dan gagal kirim: hanya tanggal dan kurirnya yang berganti. Tugas gudang, alokasi,
+    dan status pesanannya tidak disentuh, jadi cukup satu tulisan."""
+    from services import atomic_claim as saga
+    versi = int(order.get("rencana_versi") or 0)
+    hasil = await ap.simpan_pesanan({"id": order["id"], "status": order["status"], saga.LOCK: {"$exists": False}, "rencana_versi": versi if versi else {"$in": [0, None]}}, {
+        "$set": {"rencana_kirim": baru, "rencana_versi": versi + 1, **rk.kepala([r for r in baru if r["status"] != rk.BATAL]), "updated_at": now_iso()}})
+    if not hasil:
+        raise _bentrok("Pesanan ini baru saja diubah orang lain. Muat ulang lalu coba lagi.")
+    return hasil
 
 
 async def _terapkan(doc: Dict[str, Any]) -> Dict[str, Any]:
@@ -227,12 +239,13 @@ async def ubah(order_id: str, masukan: List[Dict[str, Any]], versi: int, actor: 
 
 
 # ── logistik ────────────────────────────────────────────────────────────────────────────────────────────────────────
-async def tetapkan(order_id: str, rencana_id: str, isi: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Alamat, cara, tanggal, dan kurir final satu kiriman. `isi.versi` = versi kiriman yang dilihat layar."""
+async def tetapkan(order_id: str, rencana_id: str, isi: Dict[str, Any], actor: Dict[str, Any], *, ulang: bool = False) -> Dict[str, Any]:
+    """Alamat, cara, tanggal, dan kurir final satu kiriman. `isi.versi` = versi kiriman yang dilihat layar. `ulang` = barangnya
+    gagal kirim dan dibawa truk lain: tanggal dan kurirnya boleh berganti walau seluruh pesanannya sudah keluar gudang."""
     from services import rencana_keadaan as keadaan
     from services.so_override_service import notify_sales
     async with kunci_pesanan(order_id, "menetapkan pengiriman"):
-        order = await _baca(order_id)
+        order = await _baca(order_id, ulang=ulang)
         mulai = await rt.rencana_mulai(order)
         lama = rk.baca(order, mulai)
         r = next((x for x in lama if x["id"] == rencana_id), None)
@@ -263,8 +276,11 @@ async def tetapkan(order_id: str, rencana_id: str, isi: Dict[str, Any], actor: D
                                                    "pada": now_iso(), **({"semula": semula, "alasan": alasan} if berubah else {})}})
         _catat(jadi, "ditetapkan", actor, alasan if berubah else "", semula if berubah else "")
         baru = [_bersih(jadi if x["id"] == rencana_id else x) for x in lama]
-        hasil = await _simpan(order, baru, actor, jauh={}, alokasi=[])
-        await keadaan.ikutkan(hasil, rencana_id, actor)
+        if order["status"] == "shipped":
+            hasil = await _simpan_jadwal(order, baru)
+        else:
+            hasil = await _simpan(order, baru, actor, jauh={}, alokasi=[])
+            await keadaan.ikutkan(hasil, rencana_id, actor)
     if berubah:
         await notify_sales(hasil, actor, f"Pengiriman pesanan {hasil.get('number', '')} diubah logistik",
                            f"Semula: {semula}. Menjadi: {rk.kalimat(jadi)}. Alasan: {alasan}.")

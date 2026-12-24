@@ -29,7 +29,7 @@ export function RingkasKiriman({ r, testId }) {
       <p className="text-fs-12 text-kn-text-2">{(r.baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit}`).join(", ")}</p>
       {(r.surat_jalan || []).length > 0 && (
         <p className="text-fs-12 text-kn-text">Surat jalan {r.surat_jalan.map((s) => s.shipment_no).join(", ")}</p>)}
-      {r.sisa && r.sisa.jumlah && <p className="text-fs-12 text-kn-warning-text" data-testid={testId ? `${testId}-sisa` : undefined}>Belum berangkat: {(r.sisa.baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit}`).join(", ")}</p>}
+      {r.sisa && <p className="text-fs-12 text-kn-warning-text" data-testid={testId ? `${testId}-sisa` : undefined}>Belum berangkat: {(r.sisa.baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit}`).join(", ")}</p>}
       {(r.pengiriman || []).filter((k) => k.fail_reason && !k.digantikan).map((k) => (
         <p key={k.id} className="text-fs-12 text-kn-danger-text">Gagal kirim: {k.fail_reason}</p>))}
       {r.final?.semula && (

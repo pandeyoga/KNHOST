@@ -30,6 +30,7 @@ from services.kunci_pesanan import kunci_pesanan
 
 logger = logging.getLogger(__name__)
 COLL = "perjalanan_kirim"
+BELUM_JALAN = ["prepared", "loaded"]      # pengiriman yang belum berangkat
 STATUS = {"disusun": "Disusun", "berangkat": "Dalam perjalanan", "selesai": "Selesai", "batal": "Dibatalkan"}
 MODE = {"own_fleet": "Armada sendiri", "expedition": "Ekspedisi"}
 MAKS_MUATAN = 60
@@ -228,7 +229,8 @@ async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str 
                 continue      # dibagi ke beberapa armada: tanggal & kurir tiap armada ada di perjalanannya
             v = versi_layar.get((m["order_id"], m["rencana_id"]))
             await rencana_ubah.tetapkan(m["order_id"], m["rencana_id"], {
-                "versi": r["versi"] if v is None else v, "tanggal": tgl, "kurir": mau, "alasan": isi.get("alasan") or ""}, actor)
+                "versi": r["versi"] if v is None else v, "tanggal": tgl, "kurir": mau, "alasan": isi.get("alasan") or ""}, actor,
+                ulang=bool(m.get("kirim_ulang")))
         kini = now_iso()
         doc = {**angkut, "tanggal": tanggal or (lama or {}).get("tanggal", ""), "muatan": muatan, "jemput": jemput,
                "entity_ids": sorted({m["entity_id"] for m in (*muatan, *jemput)}), "gudang_ids": await muat_truk.gudang_muatan(muatan),
@@ -436,7 +438,8 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
     from services import logistics_service as lg
     return {**_ringkas(label(p)), "timeline": p.get("timeline") or [], "photos": [{k: f[k] for k in ("id", "kind", "filename", "at", "by")} for f in p["photos"]],
             "muatan": muatan, "pengiriman": [{k: v for k, v in lg._enrich(d).items() if k not in ("timeline", "pickup_code")} for d in kirim],
-            "belum_tuntas": p["status"] == "berangkat" and any(d["status"] in ("prepared", "loaded") and not d.get("departed_at") for d in semua),
+            "belum_tuntas": p["status"] == "berangkat" and (any(d["status"] in BELUM_JALAN and not d.get("departed_at") for d in semua) or any(
+                s.get("logistics_status") in BELUM_JALAN and status.get(s.get("logistics_id")) == "in_transit" for rows in sj.values() for s in rows)),
             "siap_berangkat": disusun and bool(muatan or p.get("jemput")) and all(m["surat_jalan"] for m in muatan)}
 
 
@@ -546,7 +549,10 @@ async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, setuju_kurang:
                     await lg.transition(d["id"], {"to": "in_transit"}, actor.get("name", ""))
             except ValueError as exc:
                 raise rk.galat("BERANGKAT_TERTAHAN", f"{d['number']}: {exc}", 409)
-        if not kirim and p["vehicle_id"]:      # hanya menjemput retur: tidak ada pengiriman yang menandai kendaraannya
+        jalan = [d["id"] for d in await pengiriman(perjalanan_id) if d["status"] == "in_transit"]
+        if jalan:      # surat jalan yang belum ikut mencatat keberangkatannya karena server terhenti
+            await db.shipments.update_many({"logistics_id": {"$in": jalan}, "logistics_status": {"$in": BELUM_JALAN}}, {"$set": {"logistics_status": "in_transit"}})
+        if p["vehicle_id"] and (jalan or not kirim):      # hanya menjemput retur: tidak ada pengiriman yang menandai kendaraannya
             await fleet_service.mark_on_trip(p["vehicle_id"], perjalanan_id)
     return label(await ambil(perjalanan_id))
 

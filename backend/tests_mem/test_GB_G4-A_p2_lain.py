@@ -149,7 +149,7 @@ async def test_cek_siap_menyebut_sebabnya(klien, db, d):
     x = (await klien.post(f"{LG}/trip/check", headers=d["h_log"], json=pilih)).json()
     sebagian = {r["order_number"]: r for r in x["rows"]}[b["number"]]
     assert sebagian["ready"] and sebagian["diambil"] == 20 and "Baru sebagian diambil" in sebagian["reason"], sebagian
-    await db.sales_orders.update_one({"id": a["id"]}, {"$set": {"qc_request": {"status": "required", "note": "cek warna"}}})
+    await db.sales_orders.update_one({"id": a["id"]}, {"$set": {"qc_request": {"mode": "full", "status": "pending", "note": "cek warna"}}})
     x = (await klien.post(f"{LG}/trip/check", headers=d["h_log"], json=pilih)).json()
     sebab = {r["order_number"]: r for r in x["rows"]}[a["number"]]
     assert not sebab["ready"] and sebab["reason"], sebab
@@ -191,9 +191,10 @@ async def test_pesanan_sample_di_papan_dan_dimuat(klien, db, d):
     assert r.status_code == 200, r.text
     oid = r.json()["id"]
     so = await so_kini(db, oid)
-    if so["status"] == "approved":
-        x = await klien.post(f"/api/sales-orders/{oid}/confirm", headers=d["adm"])
-        assert x.status_code == 200, x.text
+    if so["status"] == "approved":      # sample gratis: disetujui sejak dibuat, admin sales tetap memeriksa kelengkapannya
+        for langkah, isi in (("verify", {"note": "uji"}), ("confirm", {})):
+            x = await klien.post(f"/api/sales-orders/{oid}/{langkah}", headers=d["adm"], json=isi)
+            assert x.status_code == 200, (langkah, x.text)
     papan = (await klien.get(f"{LG}/rencana", headers=d["h_log"], params={"q": so["number"], "page_size": 100})).json()["items"]
     baris, = [x for x in papan if x["order_id"] == oid]
     assert baris["sample"] and baris["dari"] == 1 and baris["bisa_dimuat"], baris

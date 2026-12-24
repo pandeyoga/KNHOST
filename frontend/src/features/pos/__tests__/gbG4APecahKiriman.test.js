@@ -136,7 +136,7 @@ describe("Kiriman di rincian pesanan", () => {
   const RENCANA = { order_id: "so1", order_number: "SO-1", versi: "v1", dipecah: true, boleh_diubah: true, pelanggan: TOKO, kota: "bandung", lokasi_ambil: SITES,
     barang: [{ line_id: "p1", product_name: "Kain A", unit: "yard", quantity: 100 }],
     rencana: [{ id: "rk1", ke: 1, dari: 2, cara: "kirim", address_id: "a1", alamat_ringkas: "Jl. Braga 1, Bandung", tanggal: "2030-01-02", keadaan: "disiapkan", gudang_mulai: true, baris: [{ line_id: "p1", product_name: "Kain A", unit: "yard", qty: 60 }],
-      surat_jalan: [{ shipment_no: "SJ-9" }] },
+      surat_jalan: [{ shipment_no: "SJ-9" }], sisa: { baris: [{ line_id: "p1", product_name: "Kain A", unit: "yard", qty: 20 }] } },
     { id: "rk2", ke: 2, dari: 2, cara: "ambil", lokasi_ambil: "s1", tanggal: "2030-01-03", keadaan: "final", gudang_mulai: false, baris: [{ line_id: "p1", product_name: "Kain A", unit: "yard", qty: 40 }],
       final: { semula: "Dikirim ke Jakarta", alasan: "Toko minta ambil", oleh: "Logistik" } }] };
   beforeEach(() => {
@@ -146,7 +146,7 @@ describe("Kiriman di rincian pesanan", () => {
 
   test("tiap kiriman menyebut tujuan, surat jalan, dan perubahan logistik", async () => {
     await pasang(<KirimanPesanan order={{ id: "so1", customer_id: "c1", status: "processing" }} bolehUbah={false} />);
-    expect(q("kiriman-pesanan-1").textContent).toMatch(/Disiapkan gudang.*Jl\. Braga 1.*Surat jalan SJ-9/);
+    expect(q("kiriman-pesanan-1").textContent).toMatch(/Disiapkan gudang.*Jl\. Braga 1.*Surat jalan SJ-9.*Belum berangkat: Kain A 20 yard/);
     expect(q("kiriman-pesanan-2").textContent).toMatch(/Diubah logistik \(Logistik\): Toko minta ambil\. Semula Dikirim ke Jakarta/);
     expect(q("kiriman-pesanan-ubah")).toBeNull();
   });

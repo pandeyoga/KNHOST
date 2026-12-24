@@ -129,7 +129,7 @@ async def banyak(orders: Iterable[Dict[str, Any]]) -> Dict[str, List[Dict[str, A
             sisa = None
             if keluar and belum and not mati:
                 k_sisa = _keadaan(r, t_r, [s for s in s_r if s["id"] not in keluar], [k for k in k_r if k["id"] not in jalan_id])
-                sisa = {"jumlah": round(sum(b["qty_dasar"] for b in belum), 2), "satuan": belum[0]["satuan_dasar"], "baris": belum,
+                sisa = {"qty": round(sum(b["qty_dasar"] for b in belum), 2), "satuan": belum[0]["satuan_dasar"], "baris": belum,
                         "keadaan": k_sisa, "keadaan_label": KEADAAN[k_sisa]}
             rows.append({
                 **r, "ke": i, "dari": len(semua), "keadaan": keadaan, "keadaan_label": KEADAAN[keadaan], "kalimat": rk.kalimat(r),

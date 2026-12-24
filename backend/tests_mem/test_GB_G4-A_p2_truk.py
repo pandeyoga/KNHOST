@@ -125,6 +125,10 @@ async def test_gagal_kirim_dikirim_ulang_truk_lain_surat_jalan_sama(klien, db, d
     m, = p2["muatan"]
     nomor = semula[2][0]
     assert [x["shipment_no"] for x in m["surat_jalan"]] == [nomor] and m["surat_jalan"][0]["dikirim_ulang"] and p2["siap_berangkat"]
+    # berangkat di hari lain walau semua barangnya sudah keluar gudang: tanggalnya ikut berganti, tugas gudang dan pesanannya tidak
+    r = (await _kiriman(klien, d, so))[0]
+    assert (r["tanggal"], r["riwayat"][-1]["alasan"], (await so_kini(db, so["id"]))["status"]) == (hari(2), "Ikut jadwal truk", "shipped")
+    assert {t["status"] for t in await pk.tugas(db, so["id"])} == {"dispatched"}
     # truk ketiga tidak bisa ikut mengambil barang yang sama
     x = await pk.perjalanan(klien, d, armada(d, 0), [_muat(so, r)], status=409)
     assert x["detail"]["code"] == "SUDAH_DIMUAT", x
@@ -191,8 +195,7 @@ async def test_server_mati_saat_ganti_truk_diteruskan(klien, db, d, monkeypatch)
     async def putus(*_a, **_k):
         raise RuntimeError("server mati")
     monkeypatch.setattr(lg, "transition", putus)
-    with pytest.raises(RuntimeError):
-        await _berangkat(klien, d, p2["id"])
+    assert (await _berangkat(klien, d, p2["id"])).status_code == 500
     monkeypatch.setattr(lg, "transition", asli)
     x = await _berangkat(klien, d, p2["id"], foto=False)
     assert x.status_code == 200, x.text
@@ -202,6 +205,23 @@ async def test_server_mati_saat_ganti_truk_diteruskan(klien, db, d, monkeypatch)
 
 
 # ── 3 · berangkat kurang muat ───────────────────────────────────────────────────────────────────────────────────────
+async def test_server_mati_sesudah_pengiriman_berangkat_surat_jalannya_menyusul(klien, db, d):
+    """Pengirimannya sudah tercatat berangkat, surat jalan dan kendaraannya belum: Berangkat sekali lagi menuntaskan keduanya."""
+    so, _r, _p1, _lama = await _gagal(klien, db, d, "Gagal Tanggung")
+    r = (await _kiriman(klien, d, so))[0]
+    p2 = await pk.perjalanan(klien, d, armada(d, 1), [_muat(so, r)])
+    assert (await _berangkat(klien, d, p2["id"])).status_code == 200
+    semula = await _buku(db, so["id"])
+    await db.shipments.update_many({"order_id": so["id"]}, {"$set": {"logistics_status": "loaded"}})
+    await db.fleet_vehicles.update_many({"id": d["mobil"][1]}, {"$set": {"status": "available", "current_delivery_id": ""}})
+    assert (await _lihat(klien, d, p2["id"]))["belum_tuntas"], "layar menawarkan Berangkat sekali lagi"
+    x = await _berangkat(klien, d, p2["id"], foto=False)
+    assert x.status_code == 200 and not x.json()["belum_tuntas"], x.text
+    assert {z["logistics_status"] for z in await sj(db, so["id"])} == {"in_transit"}
+    assert (await db.fleet_vehicles.find_one({"id": d["mobil"][1]}))["status"] == "on_trip"
+    assert await _buku(db, so["id"]) == semula
+
+
 async def test_berangkat_kurang_muat_disebut_dan_sisanya_kembali_ke_papan(klien, db, d):
     from tests_mem.pembantu_kirim import tugas
     a = await barang(db, d, "Katun Kurang", rol=(50, 40, 35))
@@ -233,7 +253,7 @@ async def test_berangkat_kurang_muat_disebut_dan_sisanya_kembali_ke_papan(klien,
     assert sisa["sisa"] and sisa["bisa_dimuat"] and [b["qty"] for b in sisa["baris"]] == [50] and sisa["keadaan"] in ("final", "disiapkan")
     assert not any(z["id"] == p["id"] for z in sisa["perjalanan"])
     r = (await _kiriman(klien, d, so))[0]
-    assert r["sisa"]["jumlah"] == 50
+    assert (r["sisa"]["qty"], [b["qty"] for b in r["sisa"]["baris"]]) == (50, [50]), "jumlah barang bukan nominal: tidak disamarkan"
     p2 = await pk.perjalanan(klien, d, armada(d, 1, driver_user_id="", tanggal=hari(2)), [_muat(so, r)])
     x = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=d["h_gdg"], params={"roll_id": tinggal["id"]})
     assert x.status_code == 200, x.text
