@@ -391,6 +391,7 @@ export function useAppActions(state) {
         lot_approval: extra.lot_approval || null,
         pickup_date: extra.pickup_date || "",
         delivery_date: extra.delivery_date || "",
+        rencana_kirim: extra.rencana_kirim || [],               // G4-A — kosong = satu kiriman dari isian di atas
         sales_team: Array.isArray(extra.sales_team) ? extra.sales_team : [],
         payment_term_code: extra.payment_term_code || "",
         payment_method_code: extra.payment_method_code || "",      // PM-T2 — cara bayar (kode daftar induk)

@@ -231,6 +231,7 @@ def mundurkan(sejak, koleksi=(), menit=11):
             mdb[nama].update_one({"_id": x["_id"]}, {"$set": {"mulai": (datetime.fromisoformat(x["mulai"]) - d).isoformat()}})
     for x in mdb.inventory_rolls.find({"correction_op.at": {"$gt": sejak}}, {"correction_op": 1}):   # kunci ubah data roll: 2 menit
         mdb.inventory_rolls.update_one({"_id": x["_id"]}, {"$set": {"correction_op.at": (datetime.fromisoformat(x["correction_op"]["at"]) - d).isoformat()}})
+    mdb.order_work_locks.update_many({"sejak": {"$gt": sejak}}, {"$set": {"sampai": sejak}})   # kunci pesanan: lepas sendiri sesudah 60 detik
     mdb.material_reservation_locks.update_many({"exp": {"$gt": time.time()}}, {"$inc": {"exp": -60 * menit}})   # kedaluwarsa 60 detik
     mdb.idempotency_keys.update_many({"status": "in_progress"}, [{"$set": {"expires_at": {
         "$dateSubtract": {"startDate": "$expires_at", "unit": "minute", "amount": menit}}}}])
@@ -266,10 +267,11 @@ def nyalakan_lagi():
     return json.loads(isi or b"{}")
 
 
-def tiap_titik(nama, siap, aksi, keadaan, ks=None, rinci=False):
+def tiap_titik(nama, siap, aksi, keadaan, ks=None, rinci=False, bertahap=None):
     """Untuk tiap tulisan k: matikan → (umur dimajukan) → proses baru melanjutkan → pengguna mengirim ulang permintaan yang
     sama. Harapan: sesudah dilanjutkan keadaannya UTUH (sama dengan tanpa mati) atau sama sekali belum terjadi; sesudah
-    dikirim ulang SELALU utuh — tidak pernah dua kali, tidak pernah separuh."""
+    dikirim ulang SELALU utuh — tidak pernah dua kali, tidak pernah separuh. `bertahap(keadaan)` = benar bila keadaan
+    sesudah dilanjutkan adalah sebagian langkah yang masing-masing utuh (satu permintaan yang menerbitkan beberapa dokumen)."""
     c = siap()
     kosong = keadaan(c)
     m, p, b, kw = aksi(c)
@@ -294,9 +296,9 @@ def tiap_titik(nama, siap, aksi, keadaan, ks=None, rinci=False):
         if ul[0] == 409 and "terputus" in pendek(ul[1], 400):   # kunci kirim ulang: percobaan pertama hanya memberi tahu
             ul = sehat()(m, p, b, **kw)
         z = keadaan(c)
-        ok = (mati or r[0] == 200) and t in (utuh, kosong) and z == utuh
+        ok = (mati or r[0] == 200) and (t in (utuh, kosong) or bool(bertahap and bertahap(t))) and z == utuh
         buruk += not ok
-        ket = "utuh" if t == utuh else "belum terjadi" if t == kosong else "SEPARUH"
+        ket = "utuh" if t == utuh else "belum terjadi" if t == kosong else "sebagian utuh" if bertahap and bertahap(t) else "SEPARUH"
         print(f"{'OK ' if ok else 'BURUK'} k={k:2} {log[k - 1]:48} mati={'utuh' if a == utuh else 'belum' if a == kosong else 'separuh'} → lanjut={ket} "
               f"→ ulang {ul[0]} {'utuh' if z == utuh else 'RUSAK'}", flush=True)
         if not ok or rinci:

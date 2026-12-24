@@ -20,6 +20,7 @@ import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { StagePill, SubStatusChips } from "../../../components/SoStatusBadges";
 import { bisaDiretur, hasPartialBackorder, isBackorderSo, isClosedSo, visibleSubs } from "../../orders/soStatusView";
 import { can } from "../../../config/roles";
+import KirimanPesanan, { bisaAturKiriman } from "../../orders/kiriman/KirimanPesanan";   // G4-A — status tiap kiriman
 import { subStatusLabel } from "../../../utils/soStatus";
 import { KEADAAN } from "../../../utils/keepPending";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
@@ -162,6 +163,7 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
                       ? <p className="mt-1.5 text-[11px] m-muted" data-testid={`mobile-order-pickup-${o.id}`}>Diambil di {tempatPesanan(o).lokasi || "gudang"}{o.pickup_date ? ` · ${o.pickup_date}` : ""}</p>
                       : o.shipping_address && <p className="mt-1.5 text-fs-12 m-muted">{teksAlamat(o.shipping_address) ? `Kirim ke: ${[o.shipping_address.recipient_name, teksAlamat(o.shipping_address)].filter(Boolean).join(" · ")}` : "Alamat kirim belum diisi"}</p>}
                     {tempatPesanan(o).kota && <p className="text-[11px] m-muted" data-testid={`mobile-order-city-${o.id}`}>Lokasi: {tempatPesanan(o).kota}</p>}
+                    <div className="mt-2"><KirimanPesanan order={o} bolehUbah={bisaAturKiriman(user?.permissions, can, o)} onChanged={onRefresh} testId={`mobile-order-kiriman-${o.id}`} /></div>
                     {o.payment_term_name && <p className="text-[11px] m-muted">Termin: {o.payment_term_name}</p>}
                     {(isBackorderSo(o) || hasPartialBackorder(o)) && (
                       <div className="mt-2 rounded-md bg-kn-warning-soft p-2"><PasokanPesanan order={o} testId={`mobile-order-pasokan-${o.id}`} /></div>
