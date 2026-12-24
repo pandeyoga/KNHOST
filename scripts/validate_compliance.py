@@ -433,6 +433,7 @@ def check_entity_registry_sync():
         "hr_employees", "hr_attendance", "hr_devices", "hr_field_tracks",
         "hr_geofences", "hr_kpi", "hr_leave_requests", "hr_org_units",
         "hr_overtime", "hr_shifts", "hr_visits",
+        "visit_plans",  # G6-D rencana kunjungan sales
         # Makloon / Subkontrak (registered in ENTITY_REGISTRY.md)
         "makloons", "process_recipes", "makloon_orders",
         # Fase D/E — Kontrak mitra & supplier (registered in ENTITY_REGISTRY.md)

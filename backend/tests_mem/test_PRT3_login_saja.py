@@ -302,7 +302,8 @@ async def test_PRT3_U13_daftar_login_only_menunjuk_rute(aplikasi):
     # + PM-T4: `GET /api/cash-holdings/me/summary` (ringkasan titipan tunai milik sendiri)
     # + KM-T5: `GET /api/incentive/me` (kartu "Capaian & Insentif Saya", milik sendiri)
     # + PR-T8b: 6 putusan temuan penjaga matriks T8-01…05
-    assert len(lo.LOGIN_ONLY) == 53 + 1 + 1 + 1 + 1 + 6
+    # + G6-D: dokumen & foto kunjungan yang sedang berjalan (milik sendiri, sama dengan masuk/keluarnya)
+    assert len(lo.LOGIN_ONLY) == 53 + 1 + 1 + 1 + 1 + 6 + 2
     assert set(lo.LOGIN_ONLY.values()) <= {"milik_sendiri", "rujukan", "sesi"}
     rute = {(m, rt.path) for rt in aplikasi.routes for m in (getattr(rt, "methods", None) or ())}
     hilang = [k for k in lo.LOGIN_ONLY if k not in rute]

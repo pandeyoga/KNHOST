@@ -95,10 +95,6 @@ export const orderJourney = (orderId) =>
 export const issueTaxInvoice = (orderId, body = {}) =>
   axios.post(`${API}/sales-orders/${orderId}/tax-invoice`, body).then((r) => r.data);
 
-/** E8.3 — riwayat kunjungan MILIK SENDIRI + KPI ringkasnya (tanpa izin HR). */
-export const myVisitsHistory = (month = "") =>
-  axios.get(`${API}/hr/visits/mine`, { params: month ? { month } : {} }).then((r) => r.data);
-
 // ─── KAMUS TAMPILAN ANTREAN ─────────────────────────────────────────────────
 // `tone` dipakai untuk ikon & angka; `bg` untuk latar lencana ikon — keduanya token `var(--kn-*)` (ungu lama → `special`).
 export const QUEUE_META = {

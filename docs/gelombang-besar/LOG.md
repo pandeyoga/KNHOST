@@ -51,6 +51,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des: penghapusan BS di mode adaptasi juga tanpa jurnal, sama dengan pendaftaran awal, turun mutu, dan opname.
 - 24 Des: tagihan pemasok yang belum dibukukan tidak bisa dibayar. Uang yang keluar lebih dulu dicatat sebagai Uang Muka Pemasok.
 - 24 Des: barang pengganti retur dikecualikan dari aturan harga nol. Barang bertanda titik pesan lama 300/500 mengikuti bawaan PT.
+- 24 Des: kunjungan sales. Bawaan: masuk lebih dari 300 m dari toko diberi tanda jauh, prospek diam 14 hari, toko lama tidak dikunjungi
+  30 hari, belanja turun 30% dalam 60 hari, target kunjungan per minggu belum diatur. Semua bisa diubah di Pengaturan.
+- 24 Des: menu Kunjungan Sales dibuka lagi untuk Admin Sales, karena layar barunya cukup izin pelanggan.
 
 ## Temuan di luar unit
 

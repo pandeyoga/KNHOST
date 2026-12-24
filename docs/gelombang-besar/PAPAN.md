@@ -32,7 +32,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | antre | |
 | G6-B | 6 | Koreksi pesanan satu pintu | antre | |
 | G6-C | 6 | Retur ringkas satu alur | antre | |
-| G6-D | 6 | Kunjungan dan prospek | jalan | |
+| G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
 | G7-T | 7 | Tahan mati di tengah transaksi | antre | |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | jalan | |
