@@ -1,35 +1,28 @@
-/** L03 LN-034 — antrean "Menunggu keputusan PIC": uji ulang GAGAL yang belum diputus tindak lanjutnya. */
+/** L03 LN-034 — uji ulang GAGAL yang belum diputus tindak lanjutnya. Tidak ada antrean = tidak ada yang ditampilkan. */
 import { useEffect, useState } from "react";
-import { Gavel } from "lucide-react";
+import Button from "../../components/Button";
 import { picQueue } from "./rndRevalidationApi";
 
 export default function PicQueuePanel({ refreshKey, onOpen }) {
-  const [items, setItems] = useState(null);
+  const [items, setItems] = useState([]);
   useEffect(() => {
-    picQueue().then((r) => setItems(r?.items || [])).catch(() => setItems(null));
+    picQueue().then((r) => setItems(r?.items || [])).catch(() => setItems([]));
   }, [refreshKey]);
-  if (!items) return null;
+  if (!items.length) return null;
   return (
-    <div className="section-card section-pad" data-testid="pic-queue-panel">
-      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#C0392B]">
-        <Gavel size={13} /> Menunggu keputusan PIC <span className="rounded-full bg-[#FDEDE7] px-1.5 tabular-nums" data-testid="pic-queue-count">{items.length}</span>
-      </p>
-      {items.length === 0 ? (
-        <p className="mt-1 text-[11px] text-[#8E8E93]" data-testid="pic-queue-empty">Tidak ada uji ulang gagal yang menunggu keputusan.</p>
-      ) : (
-        <ul className="mt-1.5 divide-y divide-[#F2F3F5]">
-          {items.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-2 py-1.5 text-[11.5px]" data-testid={`pic-queue-row-${s.id}`}>
-              <b>{s.number}</b>
-              <span className="font-mono text-[10.5px]">{s.product_sku}</span>
-              <span>{s.revalidation?.supplier_name}</span>
-              <span className="text-[10.5px] text-[#6B6B73]">siklus {s.revalidation?.cycle_no} · {(s.sample_types || []).join("+")}</span>
-              <span className="line-clamp-1 max-w-[260px] text-[10.5px] text-[#A8221A]">{s.decision?.note}</span>
-              <button className="link-button ml-auto" data-testid={`pic-queue-open-${s.id}`} onClick={() => onOpen(s.id)}>Buka</button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <section className="rounded-lg border border-kn-divider bg-white px-4 py-3" data-testid="pic-queue-panel">
+      <h3 className="text-fs-14 font-semibold">Uji ulang gagal, menunggu keputusan PIC (<span data-testid="pic-queue-count">{items.length}</span>)</h3>
+      <ul className="mt-1 divide-y divide-kn-row">
+        {items.map((s) => (
+          <li key={s.id} className="flex min-w-0 items-center justify-between gap-3 py-2 text-fs-14" data-testid={`pic-queue-row-${s.id}`}>
+            <span className="min-w-0 truncate" title={s.decision?.note}>
+              <b>{s.number}</b> {s.product_name || s.product_sku}
+              <span className="text-kn-text-2"> {[s.revalidation?.supplier_name, s.revalidation?.cycle_no && `uji ke-${s.revalidation.cycle_no}`, s.decision?.note].filter(Boolean).join(", ")}</span>
+            </span>
+            <Button kecil testId={`pic-queue-open-${s.id}`} onClick={() => onOpen(s.id)}>Buka</Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

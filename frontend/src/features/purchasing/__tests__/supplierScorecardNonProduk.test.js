@@ -30,11 +30,11 @@ test("pemasok non-produk: kalimat tidak dinilai dari server, tanpa galat", async
   await mount(<SupplierScorecard supplierId="s1" />);
   expect(q("scorecard-error")).toBeNull();
   expect(q("scorecard-empty").textContent).toContain(pesan);
-  expect(q("scorecard-empty").textContent).not.toContain("Belum ada transaksi PO");
+  expect(q("scorecard-empty").textContent).not.toContain("Belum ada PO");
 });
 
 test("pemasok produk tanpa PO: tetap kalimat kosong lama", async () => {
   mockGet.mockResolvedValue({ data: { supplier_id: "s2", has_data: false, metrics: {} } });
   await mount(<SupplierScorecard supplierId="s2" />);
-  expect(q("scorecard-empty").textContent).toContain("Belum ada transaksi PO untuk supplier ini.");
+  expect(q("scorecard-empty").textContent).toContain("Belum ada PO untuk pemasok ini.");
 });

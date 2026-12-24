@@ -159,6 +159,7 @@ class CallOffCreate(BaseModel):
     expected_delivery_date: str = ""
     notes: str = ""
     price_override_reason: str = ""    # WAJIB bila ada override harga (3.b)
+    route_reason: str = ""             # G7-L2 — alasan membeli barang yang biasa dibuat di makloon (sama dengan PO biasa)
     order_discount_percent: float = Field(0, ge=0, le=100)
     tax_mode: str = ""
     created_by: str = "Admin"

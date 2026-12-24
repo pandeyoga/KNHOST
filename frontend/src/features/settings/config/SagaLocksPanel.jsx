@@ -4,11 +4,11 @@
  * ditolak 409 supaya tidak menulis dua kali. Admin memeriksa data hilir lalu melepas kunci.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Lock, LockOpen, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import { Lock, LockOpen, Loader2, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { notifySuccess } from "../../../utils/feedback";
-import { askReason } from "../../../services/confirmService";
+import { askConfirm, askReason } from "../../../services/confirmService";
 import { errMsg } from "./configApi";
 
 const COLL_LABEL = {
@@ -24,6 +24,11 @@ const COLL_LABEL = {
   interco_transactions: "Transaksi antar-PT", interco_returns: "Retur antar-PT", contra_bons: "Kontrabon",
   master_cleanup_batches: "Pembersihan data master", md_samples: "Permintaan sample R&D",
   cash_counts: "Opname kas",   // Kas & Bank 3 — opname kas (diklaim saat selisih disetujui/ditolak)
+  goods_receipts: "Penerimaan barang", purchase_orders: "Pesanan pembelian", purchase_requisitions: "Permintaan pembelian",
+  internal_requests: "Permintaan internal", customers: "Pelanggan", bank_statement_lines: "Baris rekening koran",
+  petty_expenses: "Pengeluaran kas kecil", reimbursement_claims: "Klaim ganti uang", supplier_prepayments: "Uang muka pemasok",
+  return_supplier_claims: "Klaim ke pemasok", return_manifests: "Surat jalan retur", hr_employees: "Karyawan",
+  finance_cases: "Kasus keuangan", mkt_campaign_costs: "Biaya kampanye", md_specs: "Spesifikasi kain", mfg_work_orders: "Perintah produksi",
   supplier_advance_cutovers: "Pindah saldo uang muka pemasok",   // Kas & Bank 4 — usulan per PT (diklaim saat disetujui)
 };
 
@@ -44,6 +49,24 @@ export default function SagaLocksPanel() {
 
   useEffect(() => { load(); }, [load]);
 
+  // G7-T — proses yang menyimpan niatnya bisa diteruskan dari langkah terakhir, tanpa melepas kunci.
+  const resume = async (r) => {
+    const key = `${r.collection}/${r.id}`;
+    const nama = r.number || COLL_LABEL[r.collection] || "ini";
+    if (!(await askConfirm({
+      title: `Lanjutkan proses ${nama}?`,
+      message: "Langkah yang belum sempat berjalan akan dituntaskan. Yang sudah tercatat tidak dicatat dua kali.",
+      confirmLabel: "Lanjutkan",
+    }))) return;
+    setReleasing(key); setErr("");
+    try {
+      await axios.post(`${API}/saga-locks/${r.collection}/${r.id}/resume`);
+      notifySuccess("Proses dilanjutkan", `${nama} sudah tuntas.`);
+      load();
+    } catch (e) { setErr(errMsg(e, "Proses belum bisa dilanjutkan.")); }
+    finally { setReleasing(""); }
+  };
+
   const release = async (r) => {
     const key = `${r.collection}/${r.id}`;
     setReleasing(key); setErr("");
@@ -55,15 +78,17 @@ export default function SagaLocksPanel() {
       // Tinjauan akhir G6 I-2 — kiriman makloon per kiriman yang gagal di tengah: dituntaskan dengan menutup ulang
       // penerimaannya (melanjutkan catatannya), bukan dengan penerimaan lain.
       const kir = ins.kiriman_tertunda || [];
-      const fxLain = fx.filter((e) => e.collection !== "kiriman_setengah_jalan");
+      const fxLain = fx.filter((e) => e.collection !== "kiriman_setengah_jalan" && e.collection !== "langkah");
+      const langkah = fx.find((e) => e.collection === "langkah");
+      const pesanLangkah = langkah ? `Langkah yang sudah jalan: ${langkah.samples.join(", ")}. ` : "";
       const pesanKir = kir.length
         ? `KIRIMAN SETENGAH JALAN: ${kir.map((k) => `langkah ${k.seq} lewat penerimaan ${k.grn_number}`).join(", ")} — bahan di mitra mungkin sudah terpotong. Sesudah kunci dilepas, tutup ulang penerimaan itu untuk menuntaskannya. Kiriman lain, penerimaan akhir, tutup langkah, dan pembatalan langkah itu ditolak sampai tuntas. `
         : "";
       const reason = await askReason({
         title: `Lepas kunci "${r.saga_lock?.action}" pada ${r.id}?`,
-        message: pesanKir + (fxLain.length
+        message: pesanLangkah + pesanKir + (fxLain.length
           ? `EFEK SUDAH TERPOSTING: ${fxLain.map((e) => `${e.count} ${e.collection} (${e.samples.join(", ")})`).join(" · ")}. Aksi ulang bisa menggandakan — lanjut hanya bila sudah dikompensasi/diperiksa.`
-          : kir.length ? "" : "Tidak ditemukan efek hilir sesudah kunci diklaim. Aksi dapat dijalankan ulang sesudah kunci dilepas."),
+          : kir.length || langkah ? "" : "Tidak ditemukan efek hilir sesudah kunci diklaim. Aksi dapat dijalankan ulang sesudah kunci dilepas."),
         reasonLabel: "Alasan pelepasan (min. 10 karakter)", reasonRequired: true, reasonMinLength: 10,
         confirmLabel: fx.length ? "Saya sudah memeriksa — lepas" : "Lepas kunci", danger: fx.length > 0,
         testId: "saga-lock-release-confirm",
@@ -88,7 +113,8 @@ export default function SagaLocksPanel() {
           <p>
             Aksi multi-koleksi (selesaikan GR, batalkan SO, setujui transfer, reversal retur, …) diklaim
             dulu lalu dicabut saat selesai. Kunci yang tersisa berarti prosesnya mati di tengah: aksi ulang
-            ditolak agar tidak tercatat dua kali. Periksa dokumen lanjutannya, lalu lepas kunci bila aman.
+            ditolak agar tidak tercatat dua kali. Tekan Lanjutkan bila tombolnya ada. Bila tidak ada, periksa
+            dokumen lanjutannya, lalu lepas kunci bila aman.
           </p>
         </div>
         <button className="btn-secondary btn-sm" onClick={load} disabled={busy} data-testid="saga-locks-refresh">
@@ -122,6 +148,12 @@ export default function SagaLocksPanel() {
                   </td>
                   <td><span className="badge-orange">{r.status || "—"}</span></td>
                   <td>
+                    {r.bisa_dilanjutkan ? (
+                      <button className="btn-primary btn-sm" onClick={() => resume(r)}
+                        disabled={releasing === key} data-testid={`saga-lock-resume-${r.id}`}>
+                        <Play size={13} /> Lanjutkan
+                      </button>
+                    ) : null}{" "}
                     <button className="btn-secondary btn-sm" onClick={() => release(r)}
                       disabled={releasing === key} data-testid={`saga-lock-release-${r.id}`}>
                       {releasing === key ? <Loader2 size={13} className="spin" /> : <LockOpen size={13} />} Lepas kunci

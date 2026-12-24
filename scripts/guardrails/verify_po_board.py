@@ -33,7 +33,7 @@ STATIK  (tanpa basis data)
   S1. Keempat penulis `purchase_orders` men-spread `PO_BOARD_EMPTY`.
   S2. `po_board_service` masih MENOLAK tahap turunan (`DERIVED_STAGES` dipakai di
       `set_stage`, bukan cuma didefinisikan) & `inspect` masih terdaftar turunan.
-  S3. Layar papan (`features/purchasing/PoBoardView.jsx`) ada dan **menonaktifkan**
+  S3. Bagian tahap di jendela PO (`features/admin/po/POTahap.jsx`; dulu PoBoardView) ada dan **menonaktifkan**
       kontrol untuk tahap ber-`locked` — layar yang menawarkan tombol yang server
       PASTI tolak adalah jebakan, bukan fitur.
 RUNTIME (Mongo langsung — opini kedua, tidak lewat API yang sedang diuji)
@@ -73,7 +73,7 @@ BE = ROOT / "backend"
 FE = ROOT / "frontend" / "src"
 
 SERVICE_REL = "services/po_board_service.py"
-BOARD_VIEW_REL = "features/purchasing/PoBoardView.jsx"
+BOARD_VIEW_REL = "features/admin/po/POTahap.jsx"
 
 #: Berkas yang MENYISIPKAN dokumen `purchase_orders` (empat pintu lahirnya PO).
 PO_WRITERS = (

@@ -6,6 +6,7 @@ Job ini memindai koleksi induk yang dikunci; kunci yang umurnya melewati ambang
 (`saga.stuck_lock_minutes`, bawaan 10 menit) diberitahukan ke admin lewat notifikasi
 (`create_addressed(roles=("admin",))`, dedupe per hari per kunci). Job ini TIDAK melepas
 kunci — keputusan itu tetap milik admin sesudah memeriksa data hilir.
+G7-T — sebelum memindai, proses terhenti yang menyimpan niatnya diteruskan (`niat.sapu`); yang tersisa diberitahukan.
 """
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -87,7 +88,12 @@ async def scan() -> Dict[str, Any]:
 
 
 async def job_saga_lock_watch() -> Dict[str, Any]:
+    from services import niat
+    lanjut = await niat.sapu()
     res = await scan()
     detail = (f"{res['stuck']} kunci saga menggantung > {res['threshold_minutes']:g} menit"
               if res["stuck"] else "tidak ada kunci saga menggantung")
-    return {"scanned": res["scanned"], "created": res["created"], "detail": detail, "rows": res["rows"]}
+    if lanjut["ditemukan"]:
+        detail += f"; {lanjut['beres']} dari {lanjut['ditemukan']} proses terhenti dilanjutkan"
+    return {"scanned": res["scanned"], "created": res["created"], "detail": detail, "rows": res["rows"],
+            "dilanjutkan": lanjut}

@@ -214,7 +214,8 @@ test("PK44 — detail pesanan & PO: satu panel relasi (tanpa linimasa proses ter
     expect(s).not.toMatch(/<ProcessTimeline/);
     expect((s.match(/<DocRefsPanel/g) || []).length).toBe(1);
     expect(s).toMatch(/<DocRefsPanel[^>]*withStages/);
-    expect(s).toMatch(/title="Cetak Dokumen/);
+    // G7-L2 — di jendela PO tombol cetak ada di kepala jendela (`DocumentActionsBar`), tanpa judul bagian sendiri.
+    expect(s).toMatch(/title="Cetak Dokumen|<DocumentActionsBar docType="purchase_order"/);
   }
   for (const f of ["purchasing/VendorBillDetailPanel.jsx", "purchasing/contrabon/ContraBonDetailPanel.jsx",
     "wms/inbound/InboundTaskPanel.jsx"]) {

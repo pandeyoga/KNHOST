@@ -148,7 +148,7 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
     const done = !initial?.productId && axes.every(x => combo[x.key]) && isTaken(hit);
     return { value: o.code, label: `${o.label}${o.isNew ? " · BARU (dari labdip)" : ""}${done ? ` · sudah ada (SKU ${hit.sku})` : ""}`, disabled: done };
   });
-  const allTaken = family && axes.length && (family.variants || []).filter(isTaken).length >= axes.reduce((n, a) => n * Math.max(a.options.length, 1), 1);
+  const allTaken = Boolean(family && axes.length) && (family.variants || []).filter(isTaken).length >= axes.reduce((n, a) => n * Math.max(a.options.length, 1), 1);
   const takenTarget = family && (family.variants || []).find(v => axes.length && axes.every(a => v.variant_options?.[a.key] === choices[a.key]));
 
   return <section data-testid="spec-variant-link" aria-busy={loading} className="space-y-3 rounded-md border border-blue-100 bg-blue-50/40 p-3">

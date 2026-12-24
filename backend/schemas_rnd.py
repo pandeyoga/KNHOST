@@ -76,6 +76,7 @@ class SpecPatch(BaseModel):
     target_product_id: Optional[str] = None
     variant_attrs: Optional[Dict[str, str]] = None
     variant_options: Optional[Dict[str, str]] = None
+    new_axis_values: Optional[Dict[str, Dict[str, str]]] = None   # induk yang baru dipilih saat mengubah
     title: Optional[str] = None
     category: Optional[str] = None
     base_unit: Optional[str] = None

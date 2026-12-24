@@ -70,7 +70,7 @@ test("SPK penerimaan: Diterima sebagian wajib tindakan + roll ditolak, lalu diki
   const { host, root } = await mount(<InspectionDetailPanel doc={doc} meta={{ can_qc_release: true, decisions: [
     { value: "terima", label: "Diterima seluruhnya" }, { value: "terima_sebagian", label: "Diterima sebagian" },
     { value: "tolak", label: "Ditolak" }] }} currentUser={qcUser} onChanged={jest.fn()} onClose={jest.fn()} />);
-  expect(q(host, "ins-quarantine-note").textContent).toMatch(/langsung memutus karantina/);
+  expect(q(host, "ins-quarantine-note").textContent).toMatch(/langsung berlaku untuk barang yang ditahan/);
   await pick(q(host, "ins-decision-select"), "terima_sebagian");
   expect(q(host, "ins-finish-button").disabled).toBe(true);                     // tindakan & roll belum dipilih
   await pick(q(host, "ins-reject-disposition"), "return");
@@ -97,7 +97,7 @@ test("SPK sudah memutus karantina: ringkasan tampil, tombol buka kembali tidak a
     quarantine_result: { accepted_qty: 100, rejected_qty: 50, purchase_return: { number: "KSC/PRT-00004" } } };
   const admin = { role: "admin", permissions: { inspection: ["view", "decide", "reopen"] } };
   const { host, root } = await mount(<InspectionDetailPanel doc={doc} meta={{}} currentUser={admin} onChanged={jest.fn()} onClose={jest.fn()} />);
-  expect(q(host, "ins-quarantine-result").textContent).toMatch(/diterima 100 · ditolak 50 → retur KSC\/PRT-00004/);
+  expect(q(host, "ins-quarantine-result").textContent).toMatch(/Diterima 100, ditolak 50 lewat retur KSC\/PRT-00004/);
   expect(q(host, "ins-reopen-button")).toBeNull();
   await act(async () => { root.unmount(); });
 });

@@ -5,13 +5,13 @@
  */
 import KNDatePicker from "@/components/KNDatePicker";
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Search, Send } from "lucide-react";
+import { SearchInput } from "../../components/ListPageParts";
 import FormModal from "../../components/FormModal";
 import axios, { API } from "@/services/apiClient";
 import { errMsg } from "./rndMeta";
 import { Field, Footer, Hint } from "./RndField";
 import { roundTypeOf, sampleTypesOf, typeLabel } from "./sampleTypeMeta";
-import GroupEntityBadge, { isGroupEntityPartner } from "../../components/GroupEntityBadge";
+import { isGroupEntityPartner } from "../../components/GroupEntityBadge";
 
 // MP-T3 — tujuan kirim = pemasok + mitra makloon yang mengerjakan proses jenis sample (labdip → celup, proofing →
 // printing). Dibaca dari R&D (izin rnd.submit), bukan /suppliers, sehingga tidak butuh izin supplier.view.
@@ -32,7 +32,7 @@ export default function SampleSendModal({ mode = "send", sample, participant, ty
   useEffect(() => {
     if (!isSend) return;
     listPartners(sample?.id).then((r) => setSuppliers(Array.isArray(r) ? r : r?.items || []))
-      .catch((e) => setErr(errMsg(e, "Gagal memuat daftar pemasok & mitra.")));
+      .catch((e) => setErr(errMsg(e, "Daftar pemasok dan mitra belum bisa dimuat.")));
   }, [isSend, sample?.id]);
 
   const covered = useMemo(() => {
@@ -59,83 +59,59 @@ export default function SampleSendModal({ mode = "send", sample, participant, ty
     : onConfirm({ supplier_id: participant?.supplier_id, type_code: typeCode, due_date: due, note, reason }));
 
   return (
-    <FormModal open onClose={onClose} size="md" testId="sample-send-modal" icon={isSend ? Send : Plus} error={err || error}
-      title={isSend ? "Kirim Permintaan ke Supplier" : `Buka ronde ${nextNo} · ${typeLabel(typeCode, types)}`}
-      subtitle={isSend ? `${sample?.number} · ronde 1 dibuka untuk tiap supplier × jenis` : `${participant?.supplier_name || ""} · ${sample?.number}`}
-      footer={<Footer onClose={onClose} onConfirm={confirm} busy={busy} disabled={disabled} icon={isSend ? Send : Plus} testId="sample-send-confirm"
-        confirmLabel={isSend ? `Kirim · ${newRounds} ronde` : `Buka ronde ${nextNo}`} />}>
-      <div className="grid gap-3">
+    <FormModal open onClose={onClose} size="md" testId="sample-send-modal" error={err || error}
+      title={isSend ? "Kirim ke pemasok" : `Buka ronde ${nextNo}`}
+      subtitle={isSend ? sample?.number : `${typeLabel(typeCode, types)}, ${participant?.supplier_name || ""}, ${sample?.number}`}
+      footer={<Footer onClose={onClose} onConfirm={confirm} busy={busy} disabled={disabled} testId="sample-send-confirm" confirmLabel={isSend ? "Kirim" : `Buka ronde ${nextNo}`} />}>
+      <div className="grid gap-4">
         {isSend ? (
           <>
-            <Hint>Pilih <b>lebih dari satu supplier</b> bila ingin membandingkan hasil, dan <b>jenis mana saja</b> yang dikirim sekarang. Setiap kombinasi supplier × jenis mendapat ronde 1 sendiri dengan tenggat yang sama. Badan usaha grup (berlencana “Entitas grup”) tidak bisa dipilih.</Hint>
-            <div>
-              <p className="mb-1 text-[10.5px] font-semibold text-[#6B6B73]">Jenis yang dikirim sekarang</p>
-              <div className="flex flex-wrap gap-1.5" data-testid="sample-send-types">
-                {kinds.map((c) => {
-                  const on = pickedTypes.includes(c);
-                  return (
-                    <button key={c} type="button" onClick={() => toggleType(c)} data-testid={`sample-send-type-${c}`}
-                      className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${on ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white text-[#3C3C43] hover:border-[#0058CC]"}`}>
-                      {typeLabel(c, types)}
-                    </button>
-                  );
-                })}
+            {kinds.length > 1 && (
+              <div>
+                <span className="field-label">Jenis yang dikirim sekarang</span>
+                <div className="flex flex-wrap gap-x-5" data-testid="sample-send-types">
+                  {kinds.map((c) => (
+                    <label key={c} className="inline-flex min-h-touch cursor-pointer items-center gap-2 text-fs-14 sm:min-h-0">
+                      <input type="checkbox" className="h-4 w-4 accent-kn-action" checked={pickedTypes.includes(c)} onChange={() => toggleType(c)} data-testid={`sample-send-type-${c}`} />{typeLabel(c, types)}
+                    </label>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
             <div>
-              <p className="mb-1 text-[10.5px] font-semibold text-[#6B6B73]">Supplier tujuan *</p>
-              <div className="relative">
-                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-                <input className="field !pl-8" data-testid="sample-send-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari pemasok atau mitra makloon…" />
-              </div>
-              <div className="mt-1.5 max-h-[240px] divide-y divide-[#F4F5F7] overflow-y-auto rounded-lg border border-[#EFF0F2]" data-testid="sample-send-supplier-list">
-                {filtered.length === 0 && <p className="px-3 py-6 text-center text-[11.5px] text-[#6B6B73]">Tidak ada pemasok atau mitra yang cocok.</p>}
+              <SearchInput value={q} onChange={setQ} placeholder="Cari pemasok atau mitra makloon" testId="sample-send-search" />
+              <div className="mt-2 max-h-[240px] divide-y divide-kn-row overflow-y-auto rounded-md border border-kn-divider" data-testid="sample-send-supplier-list">
+                {filtered.length === 0 && <p className="px-3 py-4 text-fs-14 text-kn-text-2">Tidak ada pemasok atau mitra yang cocok.</p>}
                 {filtered.map((s) => {
-                  // UAT 24 Okt (audit UI tahap 2) — G5-47: badan usaha grup tidak dipilih sebagai supplier sample
-                  // (dulu "PT Uji Provisioning …" tampil seperti supplier biasa; di Buat RFQ dikunci berlencana).
+                  // UAT 24 Okt (audit UI tahap 2) — G5-47: badan usaha grup tidak dipilih sebagai pemasok sample.
                   const group = isGroupEntityPartner(s);
-                  const done = group || (pickedTypes.length > 0 && pickedTypes.every((t) => covered.has(`${s.id}|${t}`)));
-                  const on = picked.includes(s.id);
                   const partial = pickedTypes.filter((t) => covered.has(`${s.id}|${t}`)).length;
+                  const done = group || (pickedTypes.length > 0 && partial === pickedTypes.length);
+                  const ket = [s.kind_label, s.city, group ? "badan usaha grup, tidak bisa dipilih" : done ? "sudah dikirimi" : partial > 0 ? `${partial} jenis sudah berjalan` : ""].filter(Boolean).join(", ");
                   return (
-                    <button key={s.id} type="button" disabled={done} data-testid={`sample-send-supplier-${s.id}`} onClick={() => toggle(s.id)}
-                      className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left ${done ? "cursor-not-allowed bg-[#FAFBFC] opacity-60" : on ? "bg-[#EFF4FF]" : "hover:bg-[#FAFBFC]"}`}>
-                      <span className="min-w-0">
-                        <span className="flex min-w-0 items-center gap-1"><span className="truncate text-[12px] font-semibold">{s.name}</span><GroupEntityBadge partner={s} /></span>
-                        <span className="block truncate text-[10.5px] text-[#6B6B73]">{s.kind_label ? `${s.kind_label} · ` : ""}{s.code || "—"}{s.city ? ` · ${s.city}` : ""}{!done && partial > 0 ? ` · ${partial} jenis sudah berjalan` : ""}</span>
-                      </span>
-                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${done ? "border-[#E5E5EA] text-[#8E8E93]" : on ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] text-[#6B6B73]"}`}>
-                        {group ? "tidak bisa dipilih" : done ? "sudah semua jenis" : on ? "dipilih" : "pilih"}
-                      </span>
-                    </button>
+                    <label key={s.id} className={`flex min-h-touch items-center gap-3 px-3 py-1.5 ${done ? "text-kn-text-2" : "cursor-pointer hover:bg-kn-neutral-soft"}`}>
+                      <input type="checkbox" className="h-4 w-4 shrink-0 accent-kn-action" checked={picked.includes(s.id)} disabled={done} onChange={() => toggle(s.id)} data-testid={`sample-send-supplier-${s.id}`} />
+                      <span className="min-w-0"><span className="block truncate text-fs-14 font-semibold">{s.name}</span><span className="block truncate text-fs-12 text-kn-text-2">{ket || s.code || ""}</span></span>
+                    </label>
                   );
                 })}
               </div>
-              <p className="mt-1.5 text-[11px] text-[#6B6B73]" data-testid="sample-send-count">
-                {picked.length} supplier × {pickedTypes.length} jenis → <b>{newRounds} ronde baru</b> akan dibuka.
+              <p className="mt-1.5 text-fs-12 text-kn-text-2" data-testid="sample-send-count">
+                {newRounds > 0 ? `${newRounds} ronde pertama dibuka: ${picked.length} pemasok, ${pickedTypes.length} jenis.` : "Pilih lebih dari satu pemasok bila hasilnya ingin dibandingkan."}
               </p>
             </div>
           </>
-        ) : (
-          <Hint tone={overLimit ? "warn" : "info"} testId="sample-round-limit-note">
-            {overLimit
-              ? <>Ronde {nextNo} jenis <b>{typeLabel(typeCode, types)}</b> MELEWATI batas {maxRounds} iterasi. Hanya manager/admin yang boleh membukanya dan alasan tertulis WAJIB (batas diubah di Pusat Pengaturan → R&amp;D &amp; Desain).</>
-              : <>Ronde {nextNo} dari batas {maxRounds} iterasi untuk jenis <b>{typeLabel(typeCode, types)}</b>. Kuota dihitung per jenis — perbaikan warna tidak menghabiskan kuota perbaikan handfeel.</>}
-          </Hint>
-        )}
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <Field label={`Tenggat ronde (kosong = SLA ${policy?.round_sla_days || 7} hari)`}>
+        ) : overLimit ? (
+          <Hint tone="warn" testId="sample-round-limit-note">Batasnya {maxRounds} ronde untuk tiap jenis. Ronde tambahan hanya bisa dibuka manajer dan alasannya wajib.</Hint>
+        ) : <p className="text-fs-14 text-kn-text-2" data-testid="sample-round-limit-note">Ronde ke-{nextNo} dari paling banyak {maxRounds} untuk jenis ini.</p>}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Tenggat">
             <KNDatePicker data-testid="sample-send-due" value={due} onChange={setDue} />
+            <span className="mt-1 block text-fs-12 text-kn-text-2">Kosong berarti {policy?.round_sla_days || 7} hari lagi.</span>
           </Field>
-          <Field label="Catatan untuk supplier">
-            <input className="field" data-testid="sample-send-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="mis. kirim swatch 3 meter" />
-          </Field>
+          <Field label="Catatan untuk pemasok"><input className="field" data-testid="sample-send-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: kirim contoh kain 3 meter" /></Field>
         </div>
-        {!isSend && (
-          <Field label={`Alasan ronde tambahan${overLimit ? " *" : " (opsional)"}`}>
-            <input className="field" data-testid="sample-round-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="mis. pelanggan minta warna sedikit lebih muda" />
-          </Field>
-        )}
+        {!isSend && <Field label={overLimit ? "Alasan ronde tambahan" : "Alasan"}><input className="field" data-testid="sample-round-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={overLimit ? "Contoh: pelanggan minta warna sedikit lebih muda" : "Boleh kosong"} /></Field>}
       </div>
     </FormModal>
   );

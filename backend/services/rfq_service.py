@@ -391,3 +391,24 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
                 "updated_at": now_iso()}}, aktor=actor)
 
     return {"rfq": safe_doc(await db.rfqs.find_one({"id": rfq["id"]}, {"_id": 0})), "pos": pos}
+
+
+# ── Ringkasan daftar (G7-L2) ─────────────────────────────────────────────────
+
+def ringkas_rfq(rfq: Dict[str, Any]) -> Dict[str, Any]:
+    """Kolom turunan daftar RFQ. `siap_diputuskan` = masih berjalan dan (semua pemasok sudah menawar, atau batas waktunya
+    lewat dan sudah ada penawaran)."""
+    from services.book_date import tanggal_buku
+    diundang = rfq.get("suppliers") or []
+    menawar = sum(1 for s in diundang if s.get("quote_status") == "quoted")
+    batas = str(rfq.get("due_date") or "")[:10]
+    lewat = bool(batas) and batas < tanggal_buku()
+    berjalan = rfq.get("status") == "open"
+    return {"supplier_count": len(diundang), "quoted_count": menawar, "lewat_batas": berjalan and lewat,
+            "siap_diputuskan": berjalan and menawar > 0 and (menawar == len(diundang) or lewat)}
+
+
+def urut_rfq(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Yang siap diputuskan di atas → berjalan → draf → selesai/batal; urutan dalam kelompok tidak berubah (stabil)."""
+    kelompok = {"open": 1, "draft": 2}
+    return sorted(rows, key=lambda r: 0 if r.get("siap_diputuskan") else kelompok.get(r.get("status"), 3))

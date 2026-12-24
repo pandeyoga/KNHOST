@@ -14,7 +14,8 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import MyIncentiveCard, { adaIsi, jamWib, persen, pilihanBulan } from "../incentive/MyIncentiveCard";
 import IncentiveSchemeView from "../incentive/IncentiveSchemeView";
-import { rencanaAkrual } from "../incentive/KartuAkrual";
+import { peringatanBulanBerjalan, rencanaAkrual } from "../incentive/KartuAkrual";
+import { bulanIni } from "../incentive/MyIncentiveCard";
 import { komisiOtomatisJalan } from "../incentive/incentiveModes";
 import SalesHome from "../home/SalesHome";
 import EmployeeSelfService from "../hr/EmployeeSelfService";
@@ -282,6 +283,11 @@ test("U16 Skema & Tarif: kartu akrual komisi tampil di PT bermode bawaan, tidak 
   const arg = mockConfirm.mock.calls[0][0];
   expect(arg.message.replace(/\u00a0/g, " ")).toContain("Beban komisi Rp 1.250.000 dibukukan ke buku CV Kanda Suka");
   expect(mockPost.mock.calls[0][0]).toBe("/api/sales/incentive/post-gl");
+  // SSOT-21 — bawaannya bulan yang sudah selesai; bulan berjalan diberi peringatan bahwa bulan itu ditutup
+  expect(mockPost.mock.calls[0][2].params.period < bulanIni()).toBe(true);
+  expect(q(host, "ins-accrual-running")).toBeNull();
+  expect(peringatanBulanBerjalan("2026-12", "2026-12")).toMatch(/^Desember 2026 belum berakhir\./);
+  expect(peringatanBulanBerjalan("2026-11", "2026-12")).toBe("");
   document.body.innerHTML = "";
   rute({ "/incentive/targets": TARGETS("sheet") });
   host = await mount(<IncentiveSchemeView />);

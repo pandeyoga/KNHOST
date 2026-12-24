@@ -837,7 +837,6 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
     """`POST …/{id}/anulir` — pengeluaran yang sudah dicatat: jurnal balik kas (tanggal pembalik = tanggal kas bila di
     depan hari ini) lalu kas `void` → `dianulir`. Kas tercocok mutasi bank → 409 (lepas dulu). Pembalik gagal → kas
     tidak di-void, dokumen tetap `dicatat` (ulangi)."""
-    from services import cash_ledger
     from services import gl_service as gl
     from services.posting_registry import tanggal_pembalik
     teks = (alasan or "").strip()
@@ -860,32 +859,26 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
             await gl.preflight_posting(doc["entity_id"], tgl or now_iso())
         except gl.ClosedPeriodError as exc:
             raise _galat(409, str(exc)) from exc
-        claimed = await db.cash_transactions.find_one_and_update(
-            {"id": kas["id"], "status": {"$ne": "void"}, "voiding": {"$ne": True}}, {"$set": {"voiding": True}},
-            projection={"_id": 0})
-        if not claimed:
-            raise _galat(409, f"Kas {kas.get('number', '')} sedang atau sudah dibatalkan. Muat ulang.")
+        # G7-T (GJ-04) — niat anulir ditulis dulu: proses yang mati sesudah kasnya batal tetap tampil dan bisa diteruskan.
+        await db[COLL].update_one({"id": doc_id, "status": DICATAT}, {"$set": {"anulir_niat": {
+            "alasan": teks, "pelaku": {k: (actor or {}).get(k) for k in ("id", "name", "role")}},
+            "updated_at": now_iso()}})
+        from services.kas_void_klaim import batal_kas
         try:
-            await cash_ledger.ensure_posted(kas["id"])
-            res = await gl.post_durable(
-                "cash_transactions", kas["id"],
-                lambda: gl.post_cash_void(kas["id"], label=f"anulir {doc.get('number', '')}", created_by=nama, date=tgl),
-                source_type="cash_transaction_void", source_id=kas["id"], field="void_gl_status", raise_on_fail=True)
-        except Exception as exc:  # noqa: BLE001 — penanda `voiding` dilepas; kas TIDAK di-void
-            await db.cash_transactions.update_one({"id": kas["id"]}, {"$unset": {"voiding": ""}})
+            batal = await batal_kas(kas["id"], alasan=teks, pelaku=actor or {}, tgl=tgl,
+                                    label=f"anulir {doc.get('number', '')}", dokumen=COLL)
+        except Exception as exc:  # noqa: BLE001 — kas TIDAK di-void
+            await db[COLL].update_one({"id": doc_id}, {"$unset": {"anulir_niat": ""}})
             pesan = getattr(exc, "error", None) or str(exc) or exc.__class__.__name__
             raise _galat(409, f"Jurnal pembalik kas {kas.get('number', '')} gagal, pengeluaran tidak dianulir: "
                               f"{pesan}") from exc
-        rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
-        await db.cash_transactions.update_one({"id": kas["id"]}, {
-            "$set": {"status": "void", "void_journal_entry_id": (rev or {}).get("id", ""), "void_reason": teks,
-                     "voided_by": nama, "voided_at": now_iso(), "updated_at": now_iso()},
-            "$unset": {"voiding": ""}})
+        if not batal:
+            raise _galat(409, f"Kas {kas.get('number', '')} sedang atau sudah dibatalkan. Muat ulang.")
     res_doc = await db[COLL].find_one_and_update(
         {"id": doc_id, "status": DICATAT},
         {"$set": {"status": DIANULIR, "alasan_anulir": teks[:500], "dianulir_oleh": nama,
                   "dianulir_oleh_id": (actor or {}).get("id") or "", "dianulir_pada": now_iso(), "updated_at": now_iso()},
-         "$push": {"jejak": _jejak("anulir", actor, teks[:500])}},
+         "$unset": {"anulir_niat": ""}, "$push": {"jejak": _jejak("anulir", actor, teks[:500])}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not res_doc:
         return await rincian(doc_id)

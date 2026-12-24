@@ -13,6 +13,7 @@ from services import approval_policy_service as _aps   # KP-T4 — satu tabel ke
 from dependencies import require_permission, audit
 from core_utils import now_iso, safe_doc, timeline_entry
 from entity_scope import entity_ctx, resolve_list_scope
+from pagination import halaman_baris, is_paged
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from schemas import POPaymentCreate, POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest
 from services import blanket_po_service
@@ -33,12 +34,16 @@ async def create_blanket_po(payload: BlanketPOCreate, request: Request) -> Dict[
 
 
 @router.get("/purchase-orders/blanket")
-async def list_blanket_pos(request: Request, entity_id: str = None) -> List[Dict[str, Any]]:
+async def list_blanket_pos(request: Request, entity_id: str = None, status: str = "") -> Any:
     """P2 — daftar Blanket PO + drawdown ringkas (called/remaining/status)."""
     await require_permission(request, "purchase_order", "view")
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("purchase_orders", {}, ctx, entity_id)
-    return await blanket_po_service.list_blankets(scope=scope)
+    rows = await blanket_po_service.list_blankets(scope=scope)
+    if is_paged(request):   # status kontrak dihitung layanan (masa berlaku & sisa), jadi disaring sesudahnya
+        return halaman_baris(request, rows, status=status, status_dari=lambda b: b.get("contract_status") or "active",
+                             cari=lambda b: [b.get("po_number"), b.get("supplier_name"), b.get("warehouse_name")])
+    return rows
 
 
 @router.post("/purchase-orders/{blanket_id}/call-off")

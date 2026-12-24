@@ -18,6 +18,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_access
+from pagination import halaman_berstatus, is_paged
 from schemas import MakloonCreate, GenericPatch
 from services.wilayah_service import normalize_location
 from services.makloon_service import makloon_360, compute_makloon_scorecard
@@ -86,13 +87,17 @@ async def _next_makloon_code() -> str:
 
 
 @router.get("/makloons")
-async def list_makloons(request: Request, entity_id: str = None, status: str = None) -> List[Dict[str, Any]]:
+async def list_makloons(request: Request, entity_id: str = None, status: str = None) -> Any:
     actor = await require_permission(request, "makloon", "view")
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = {}
-    if status:
+    halaman = is_paged(request)
+    if status and not halaman:
         query["status"] = status
     query = resolve_list_scope_inherit("makloons", query, ctx, entity_id)   # mitra grup ("all") ikut tampil
+    if halaman:
+        hal = await halaman_berstatus(request, db.makloons, query, status=status or "", cari=("name", "code", "city", "pic_name"))
+        return {**hal, "items": await _dengan_pemasok(hal["items"], actor)}
     return await _dengan_pemasok(await db.makloons.find(query, {"_id": 0}).sort("created_at", -1).to_list(500), actor)
 
 

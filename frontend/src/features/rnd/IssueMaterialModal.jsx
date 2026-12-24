@@ -40,7 +40,7 @@ export default function IssueMaterialModal({ onClose, onConfirm, busy, error = "
             <input className="field" type="number" min="0" step="any" data-testid="issue-qty" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="3" />
           </Field>
           <Field label="Catatan">
-            <input className="field" data-testid="issue-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="mis. swatch labdip" />
+            <input className="field" data-testid="issue-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: swatch labdip" />
           </Field>
         </div>
         {roll && qty && (
