@@ -10,7 +10,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker, { formatDateId } from "../../components/KNDatePicker";
 import { WantedColors } from "../../components/OrderBrief";   // G1-A
-import PerkiraanSelesai from "../../components/PerkiraanSelesai";   // G6-A
+import PerkiraanSelesai, { catatanRiwayat } from "../../components/PerkiraanSelesai";   // G6-A
 import { designRequestRounds, RevisionBadge, ROUND_RESULT_STYLE } from "../../components/RevisionProgress";
 import StatusBadge from "../../components/StatusBadge";
 import { canCurrent } from "../../config/roles";
@@ -163,7 +163,7 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged }) {
       </Bagian>
 
       <Bagian judul="Riwayat">
-        <RiwayatDaftar testId="dsr-detail-history" isi={(doc.history || []).slice().reverse().map((h) => ({ judul: h.label, catatan: h.note, oleh: h.actor, kapan: formatDateTime(h.at) }))} />
+        <RiwayatDaftar testId="dsr-detail-history" isi={(doc.history || []).slice().reverse().map((h) => ({ judul: h.label, catatan: catatanRiwayat(h), oleh: h.actor, kapan: formatDateTime(h.at) }))} />
       </Bagian>
 
       {adaTindakan && <KakiPanel>

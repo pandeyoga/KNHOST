@@ -19,6 +19,7 @@ from schemas_design_gallery import (DesignAiIllustrateIn, DesignApproveIn, Desig
                                     DesignRejectIn, DesignTransitionIn, DesignVersionIn, GalleryInput,
                                     GalleryUpdate, IllustrationCommentIn)
 from services import design_gallery_service as gallery
+from services.penyaji_sample import sajikan_desain
 logger = logging.getLogger(__name__)
 
 
@@ -103,12 +104,13 @@ async def list_gallery(request: Request, entity_id: Optional[str] = Query(None),
     # FASE L — galeri desain ikut berpagar lini (artwork printing bukan urusan staf woven).
     from services import line_scope as _lines
     scope = _lines.narrow(scope, viewer, line)
-    return await gallery.list_gallery(scope, tag, q, viewer_id=viewer.get("id"),
+    rows = await gallery.list_gallery(scope, tag, q, viewer_id=viewer.get("id"),
                                       filters={"status": status, "design_type": design_type,
                                                "category_code": category_code, "created_by": created_by,
                                                "product_id": product_id, "color_id": color_id,
                                                "on_hold": on_hold, "origin": origin, "ownership": ownership,
                                                "owner_customer_id": owner_customer_id, "produced": produced})
+    return await sajikan_desain(viewer, rows)
 
 
 @router.post("/design-gallery")
@@ -130,7 +132,7 @@ async def get_gallery(gallery_id: str, request: Request) -> Dict[str, Any]:
     viewer = await _perm_view(request)
     ctx = await entity_ctx(request)
     await _guard(gallery_id, ctx)
-    return await gallery.get_gallery(gallery_id, viewer_id=viewer.get("id"))
+    return await sajikan_desain(viewer, await gallery.get_gallery(gallery_id, viewer_id=viewer.get("id")))
 
 
 @router.put("/design-gallery/{gallery_id}")
@@ -195,7 +197,7 @@ async def design_claim(gallery_id: str, payload: DesignClaimIn, request: Request
         raise _own_fail(exc) from exc
     await audit(actor["name"], "design_claim_requested", "design_gallery", gallery_id,
                 {"customer_id": payload.customer_id, "reason": payload.reason})
-    return await gallery.get_gallery(gallery_id, viewer_id=actor.get("id"))
+    return await sajikan_desain(actor, await gallery.get_gallery(gallery_id, viewer_id=actor.get("id")))
 
 
 @router.post("/design-gallery/{gallery_id}/claims/{claim_id}/decide")
@@ -211,7 +213,7 @@ async def design_claim_decide(gallery_id: str, claim_id: str, payload: DesignCla
         raise _own_fail(exc) from exc
     await audit(actor["name"], "design_claim_decided", "design_gallery", gallery_id,
                 {"claim_id": claim_id, "approve": payload.approve, "reason": payload.reason})
-    return await gallery.get_gallery(gallery_id, viewer_id=actor.get("id"))
+    return await sajikan_desain(actor, await gallery.get_gallery(gallery_id, viewer_id=actor.get("id")))
 
 
 @router.post("/design-gallery/{gallery_id}/ownership/white")
@@ -224,7 +226,7 @@ async def design_release_white(gallery_id: str, payload: DesignOwnerIn, request:
     except own.OwnershipError as exc:
         raise _own_fail(exc) from exc
     await audit(actor["name"], "design_released_white", "design_gallery", gallery_id, {"reason": payload.reason})
-    return await gallery.get_gallery(gallery_id, viewer_id=actor.get("id"))
+    return await sajikan_desain(actor, await gallery.get_gallery(gallery_id, viewer_id=actor.get("id")))
 
 
 @router.post("/design-gallery/{gallery_id}/ownership/customer")
@@ -241,7 +243,7 @@ async def design_set_customer(gallery_id: str, payload: DesignOwnerIn, request: 
         raise _own_fail(exc) from exc
     await audit(actor["name"], "design_set_customer", "design_gallery", gallery_id,
                 {"customer_id": payload.customer_id, "reason": payload.reason})
-    return await gallery.get_gallery(gallery_id, viewer_id=actor.get("id"))
+    return await sajikan_desain(actor, await gallery.get_gallery(gallery_id, viewer_id=actor.get("id")))
 
 
 @router.post("/design-gallery/{gallery_id}/products")

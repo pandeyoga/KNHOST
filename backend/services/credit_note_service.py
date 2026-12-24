@@ -34,9 +34,8 @@ Cr 1-1200) ber-`gl_bucket="nota_koreksi"`; bagian yang pendapatannya belum diaku
 Keduanya mengurangi sisa tagihan tetapi tidak dihitung `gl_service.order_direct_ar_paid` — piutang yang dikurangi
 nota amandemen sudah dihitung dari jurnalnya sendiri (`order_revenue_recognized`).
 """
-import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
@@ -44,6 +43,7 @@ from fastapi import HTTPException
 from core_utils import new_id, now_iso, rupiah
 from db import db
 from services import pintu_status
+from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 
 _log = logging.getLogger(__name__)
 
@@ -69,8 +69,6 @@ EFFECTIVE_SOURCES = ("amendment",)
 #: refundnya memakai angka itu; potongannya tidak boleh berkurang sendiri (`SisaTagihanBerubah`)
 SUMBER_RETUR = ("sales_return", "sales_return_roll")
 #: lama kunci penerbitan per pesanan (batas teknis: proses yang terhenti tidak mengunci pesanan selamanya)
-_KUNCI_DETIK = 30
-_KUNCI_COBA, _KUNCI_JEDA = 80, 0.05
 
 LABEL_STATUS = {"pending_finance": "Menunggu Finance", "issued": "Terbit", "posted": "Selesai", "void": "Batal"}
 
@@ -221,30 +219,6 @@ async def assert_cap(order: Dict[str, Any], new_gross: float, exclude_id: str = 
             f"{rupiah(after)}, melebihi nilai pesanan {rupiah(cap)}. Periksa nota yang sudah terbit.")
 
 
-async def _kunci(order_id: str) -> str:
-    """Kunci penerbitan nota kredit per pesanan (klaim bersyarat). Dua penerbitan bersamaan: yang kedua menunggu
-    sebentar lalu memeriksa batas terhadap nota yang pertama."""
-    token = new_id("cnk")
-    for _ in range(_KUNCI_COBA):
-        now = now_iso()
-        until = (datetime.now(timezone.utc) + timedelta(seconds=_KUNCI_DETIK)).isoformat()
-        res = await db.sales_orders.update_one(
-            {"id": order_id, "$or": [{"credit_note_lock": {"$exists": False}}, {"credit_note_lock": {"$in": [None, ""]}},
-                                     {"credit_note_lock_until": {"$lt": now}}]},
-            {"$set": {"credit_note_lock": token, "credit_note_lock_until": until}})
-        if res.modified_count:
-            return token
-        if not await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1}):
-            raise CreditNoteError("Pesanan asal nota tidak ditemukan.", 404)
-        await asyncio.sleep(_KUNCI_JEDA)
-    raise CreditNoteError("Pesanan ini sedang menerbitkan nota lain. Muat ulang lalu coba lagi.")
-
-
-async def _lepas(order_id: str, token: str) -> None:
-    await db.sales_orders.update_one({"id": order_id, "credit_note_lock": token},
-                                     {"$set": {"credit_note_lock": "", "credit_note_lock_until": ""}})
-
-
 # ── RENCANA: bagian yang dijurnal sekarang ────────────────────────────────────────────────────────────────────────────
 async def shipped_share(order: Dict[str, Any]) -> float:
     """Porsi nilai pesanan yang pendapatannya sudah lahir: 1 bila pesanan terkirim penuh atau pendapatannya diakui di
@@ -379,9 +353,11 @@ async def issue(*, kind: str, source: str, order: Dict[str, Any], number: str, n
         from services.book_date import periksa_periode_dokumen_409
         await periksa_periode_dokumen_409(eid, None, jenis="nota debit" if kind == "debit_note" else "nota kredit")
     capped = kind == "credit_note" and source in CAPPED_SOURCES
-    token = await _kunci(oid) if capped else ""
-    try:
-        fresh = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or order
+    async with kunci_pesanan(oid, "terbit nota"):   # G6-B — kunci bersama (dulu `credit_note_lock` milik nota saja)
+        fresh = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
+        if capped and not fresh:
+            raise CreditNoteError("Pesanan asal nota tidak ditemukan.", 404)
+        fresh = fresh or order
         if capped:
             await assert_cap(fresh, gross)
         plan: Dict[str, Any] = {}
@@ -408,15 +384,17 @@ async def issue(*, kind: str, source: str, order: Dict[str, Any], number: str, n
         if status == "issued":
             doc["issued_at"] = now
         await db.credit_notes.insert_one(dict(doc))
-    finally:
-        if token:
-            await _lepas(oid, token)
     return doc
 
 
 async def release(note_id: str, actor: Any, *, issue_note: str = "") -> Dict[str, Any]:
     """Nota `pending_finance` (batal item) diterbitkan: rencana dihitung saat ini (PERIKSA periode bila ada jurnal),
     status `issued` (bersyarat masih `pending_finance`), lalu `settle`."""
+    async with kunci_pesanan((await _nota(note_id))["order_id"], "terbit nota"):   # G6-B
+        return await _terbitkan(note_id, actor, issue_note)
+
+
+async def _terbitkan(note_id: str, actor: Any, issue_note: str) -> Dict[str, Any]:
     doc = await _nota(note_id)
     if note_status(doc) != "pending_finance":
         raise CreditNoteError(f"Nota {doc.get('number')} sudah berstatus "
@@ -542,7 +520,9 @@ async def _baris_tagihan(note: Dict[str, Any], order: Dict[str, Any]) -> Tuple[s
                        .strip() for ln in note.get("lines") or [] if ln)
     row = {"id": new_id("xbl"), "debit_note_id": note["id"], "debit_note_number": note.get("number", ""),
            "description": note.get("reason_label") or labels or "Nota debit", "net": round(gross - ppn, 2),
-           "ppn": ppn, "gross": gross, "due_date": await due_date_of(note, order), "created_at": now_iso()}
+           "ppn": ppn, "gross": gross, "due_date": await due_date_of(note, order), "created_at": now_iso(),
+           # G6-B — bagian yang pendapatannya baru diakui (dan ditagih) bersama surat jalan berikutnya
+           "deferred": min(gross, round(float(note.get("deferred_net") or 0) + float(note.get("deferred_ppn") or 0), 2))}
     await db.sales_orders.update_one(
         {"id": order["id"], "extra_billing_lines.debit_note_id": {"$ne": note["id"]}},
         {"$push": {"extra_billing_lines": row}, "$set": {"updated_at": now_iso()}})
@@ -599,7 +579,12 @@ async def settle(note_id: str, actor: Any, *, raise_on_fail: bool = False) -> Di
     """Jalankan langkah yang belum `done` (alokasi → saldo kredit → jurnal); semuanya tuntas → `posted`. Aman diulang:
     alokasi ber-id dari id nota, saldo kredit idempoten per rujukan nota, baris tagihan bersyarat id nota, jurnal
     idempoten per (`source_type`, id nota). Jurnal gagal → nota tetap `issued`, `gl_status="failed"` (`raise_on_fail`
-    = lempar, dipakai Ulang Posting panel)."""
+    = lempar, dipakai Ulang Posting panel). G6-B — sambil memegang kunci pesanannya."""
+    async with kunci_pesanan((await _nota(note_id)).get("order_id") or "", "terbit nota"):
+        return await _tuntaskan(note_id, actor, raise_on_fail)
+
+
+async def _tuntaskan(note_id: str, actor: Any, raise_on_fail: bool) -> Dict[str, Any]:
     note = await _nota(note_id)
     st = note_status(note)
     eff = _effects_of(note)

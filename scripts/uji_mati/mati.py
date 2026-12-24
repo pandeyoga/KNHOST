@@ -41,7 +41,8 @@ mdb = MongoClient(os.environ["MONGO_URL"], connect=False)[DBN]
 
 # Tulisan yang tidak menentukan isi uang/stok: tidak dihitung sebagai titik mati.
 ABAIKAN = {"audit_logs", "notifications", "sessions", "activity_logs", "login_attempts", "ai_fact_state", "turn_marks",
-           "data_hygiene_log", "customer_balances", "journal_posting_cache", "doc_events"}
+           "data_hygiene_log", "customer_balances", "journal_posting_cache", "doc_events",
+           "order_work_locks"}   # kunci pendek per pesanan: lepas sendiri 60 detik sesudah prosesnya mati
 TULIS = ("insert_one", "insert_many", "update_one", "update_many", "delete_one", "delete_many", "replace_one",
          "find_one_and_update", "find_one_and_replace", "find_one_and_delete", "bulk_write")
 _hitung = {"aktif": False, "n": 0, "k": 0, "log": None}
@@ -231,6 +232,8 @@ def mundurkan(sejak, koleksi=(), menit=11):
             mdb[nama].update_one({"_id": x["_id"]}, {"$set": {"mulai": (datetime.fromisoformat(x["mulai"]) - d).isoformat()}})
     for x in mdb.inventory_rolls.find({"correction_op.at": {"$gt": sejak}}, {"correction_op": 1}):   # kunci ubah data roll: 2 menit
         mdb.inventory_rolls.update_one({"_id": x["_id"]}, {"$set": {"correction_op.at": (datetime.fromisoformat(x["correction_op"]["at"]) - d).isoformat()}})
+    for x in mdb.order_work_locks.find({}):
+        mdb.order_work_locks.update_one({"_id": x["_id"]}, {"$set": {"sampai": (datetime.fromisoformat(x["sampai"]) - d).isoformat()}})
     mdb.material_reservation_locks.update_many({"exp": {"$gt": time.time()}}, {"$inc": {"exp": -60 * menit}})   # kedaluwarsa 60 detik
     mdb.order_work_locks.update_many({"sejak": {"$gt": sejak}}, {"$set": {"sampai": sejak}})   # giliran pesanan: 60 detik
     mdb.sales_orders.update_many({"credit_note_lock_until": {"$gt": sejak}}, {"$set": {"credit_note_lock_until": sejak}})   # kunci nota: 30 detik

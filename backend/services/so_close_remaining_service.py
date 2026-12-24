@@ -470,7 +470,17 @@ async def execute_close_remaining(order_id: str, actor: Dict[str, Any], reason: 
                                   request_id: str = "") -> Dict[str, Any]:
     """Tutup sisa pesanan `partially_shipped` — §5.6 langkah 1–8 (lihat kepala modul). Izin, kepemilikan, dan alasan
     sudah diperiksa pemanggil; penolak diperiksa LAGI di sini (keadaan bisa berubah selama permintaan menunggu).
-    → dokumen pesanan sesudahnya + ringkasan (`advance_to_deposit`, `closed_value`, `released_qty`, `tasks_*`)."""
+    → dokumen pesanan sesudahnya + ringkasan (`advance_to_deposit`, `closed_value`, `released_qty`, `tasks_*`).
+    G6-B — berjalan sambil memegang kunci pesanan."""
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(order_id, "tutup sisa pesanan"):
+        hasil = await _tutup_sisa(order_id, actor, reason, request_id)
+        from services import permintaan_perubahan_service as pps   # tidak ada lagi yang bisa dikoreksi
+        await pps.tutup_yang_mustahil(order_id)
+        return hasil
+
+
+async def _tutup_sisa(order_id: str, actor: Dict[str, Any], reason: str, request_id: str) -> Dict[str, Any]:
     from services import atomic_claim as _saga
     from services import special_order_tutup_sisa as _odk
     from services.fulfillment_status import recompute_so_status

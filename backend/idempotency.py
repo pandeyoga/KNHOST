@@ -36,6 +36,7 @@ PUTUS_MENIT = 10
 AUTO_HEADER = "x-idempotency-auto"
 IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/rfid/lookup", "/api/rfid/roll-scans", "/api/rfid/print-jobs",
+                       "/api/inspections",   # G3-C — hasil periksa roll, SPK, dan keputusan dari HP: kirim ulang = satu tulisan
                        # G6-D — rencana kunjungan, tindak lanjut, dan prospek dari HP: kirim ulang sesudah sinyal kembali = satu tulisan.
                        "/api/hr/visits", "/api/visit-plans", "/api/follow-ups", "/api/crm/leads", "/api/sales-orders", "/api/price-approvals",
                        "/api/amendments",   # G6-B — putusan & bukti permintaan perubahan: kirim ulang = satu tulisan

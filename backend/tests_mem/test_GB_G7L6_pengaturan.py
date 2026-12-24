@@ -26,7 +26,8 @@ def test_kelompok_pengingat_dokumen_memuat_semua_yang_pindah():
     assert {s["id"] for s in g["sections"]} == SUB_PINDAH
     isi = registry.by_group("pengingat-dokumen")
     # Jumlah kunci sebelum dipindah: 14 pemberitahuan + 12 tenggat + 6 meja kerja + 6 rujukan + 2 tanda tangan.
-    assert len(isi) == 40
+    # Kunci baru sesudahnya: aturan tugas otomatis WorkHub (G8-B, meja kerja).
+    assert len([e for e in isi if e["key"] != "tugas.aturan_otomatis"]) == 40
     assert {e["section"] for e in isi} == SUB_PINDAH
     # Katalog lama yang masih menulis kelompok "persetujuan" dengan sub-judul yang pindah tetap sah.
     assert registry.get("tugas.tenggat_bawaan_hari")["group"] == "pengingat-dokumen"

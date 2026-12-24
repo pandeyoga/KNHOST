@@ -98,7 +98,7 @@ test("menu komputer yang punya layar HP dibuka di aplikasi HP; tampilan lengkapn
   setAccessContext(staf);
   expect(layarHpUntuk(staf, "operations", "transfer")?.id).toBe("transfer"); expect(layarHpUntuk(staf, "operations", "opname")?.id).toBe("opname");
   expect(layarHpUntuk({ ...staf, role: "sales" }, "operations", "transfer")).toBeNull();
-  expect(new Set(LAYAR_HP.map((l) => l.id)).size).toBe(LAYAR_HP.length);
+  expect(new Set(LAYAR_HP.map((l) => `${l.app}:${l.id}`)).size).toBe(LAYAR_HP.length);
   const onOpenFull = jest.fn(); await pasang(staf, { initialTab: "transfer", onOpenFull });
   expect(teks("mobile-appbar-title")).toBe("Transfer gudang"); expect(q("mobile-sub-back")).not.toBeNull(); expect(onOpenFull).not.toHaveBeenCalled();
 });
