@@ -1,17 +1,19 @@
 /**
  * LabdipHistoryModal (MD-06) — riwayat labdip per WARNA pustaka / BARANG lintas
- * permintaan: tanggal butuh per putaran, hasil, skor, mitra — klik baris membuka
- * rincian putaran (deep-link `openRnd`).
+ * permintaan: tanggal butuh per ronde, hasil, nilai, mitra — klik baris membuka
+ * rincian ronde (deep-link `openRnd`).
  *
  * Fase 3 · P6 (L-03) — cangkang kartu pop-up buatan sendiri → `DetailModal` baku (layar penuh di HP, Esc &
- * klik latar lewat tumpukan lapisan). Tabel bergulir ke samping DI DALAM pop-up (lebar minimum 640 px).
+ * klik latar lewat tumpukan lapisan).
  */
 import { useEffect, useState } from "react";
-import { CalendarClock, ExternalLink, History, X } from "lucide-react";
 import { labdipHistory } from "./rndApi";
 import { errMsg, ROUND_RESULT_META, SAMPLE_STATUS_META } from "./rndMeta";
 import { openRnd } from "./rndDeepLink";
 import DetailModal from "../../components/DetailModal";
+import ErrorNotice from "../../components/ErrorNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { formatDate } from "../../utils/formatters";
 
 export default function LabdipHistoryModal({ colorId = "", productId = "", label = "", entityId, onClose }) {
@@ -21,7 +23,7 @@ export default function LabdipHistoryModal({ colorId = "", productId = "", label
   useEffect(() => {
     const params = { color_id: colorId, product_id: productId };
     if (entityId && entityId !== "all") params.entity_id = entityId;
-    labdipHistory(params).then(setData).catch((e) => setErr(errMsg(e, "Gagal memuat riwayat labdip.")));
+    labdipHistory(params).then(setData).catch((e) => setErr(errMsg(e, "Riwayat labdip belum bisa dimuat.")));
   }, [colorId, productId, entityId]);
 
   const rows = data?.items || [];
@@ -30,86 +32,34 @@ export default function LabdipHistoryModal({ colorId = "", productId = "", label
   const waiting = data?.waiting || [];
   const s = data?.summary || {};
   const go = (r) => { openRnd({ view: "rnd-samples", sampleId: r.sample_id, roundId: r.round_id }); onClose?.(); };
-
+  const isi = [...rows.map((r) => ({ ...r, kunci: r.round_id })), ...waiting.map((w) => ({ ...w, kunci: `w-${w.sample_id}`, tunggu: true, due_date: w.target_date }))];
+  const ringkas = [`${s.samples_shown ?? s.samples ?? 0} permintaan`, `${s.rounds || 0} ronde`, `${s.acc || 0} ACC`, `${s.revisi || 0} revisi`, `${s.tolak || 0} ditolak`, s.best_score != null && `nilai terbaik ${s.best_score}`].filter(Boolean).join(", ");
   return (
-    <DetailModal framed showClose={false} size="lg" onClose={onClose} label="Riwayat Labdip" testId="labdip-history-modal">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 text-fs-14 font-bold text-kn-text"><History size={15} className="text-kn-action" /> Riwayat Labdip</p>
-            <p className="text-fs-12 text-kn-text-2" data-testid="labdip-history-label">{label || "—"}</p>
-          </div>
-          <button type="button" className="icon-button" aria-label="Tutup" onClick={onClose} data-testid="labdip-history-close"><X size={16} /></button>
+    <DetailModal framed size="lg" onClose={onClose} label="Riwayat labdip" testId="labdip-history-modal">
+      <h3 className="text-fs-16 font-semibold">Riwayat labdip</h3>
+      <p className="text-fs-14 text-kn-text-2" data-testid="labdip-history-label">{label || "—"}</p>
+      {err && <ErrorNotice message={err} testId="labdip-history-error" />}
+      {!data && !err && <p className="mt-4 text-fs-14 text-kn-text-2" data-testid="labdip-history-loading">Memuat</p>}
+      {data && isi.length === 0 && <p className="mt-4 text-fs-14 text-kn-text-2" data-testid="labdip-history-empty">Belum pernah ada labdip untuk {label || "warna ini"}.</p>}
+      {data && isi.length > 0 && (
+        <div className="mt-3 grid gap-2">
+          <p className="text-fs-14 text-kn-text-2" data-testid="labdip-history-summary">{ringkas}</p>
+          <ResponsiveTable testId="labdip-history" what="ronde" rows={isi} rowKey="kunci" onRowClick={go}
+            rowTestId={(r) => (r.tunggu ? `labdip-history-waiting-${r.sample_id}` : `labdip-history-row-${r.round_id}`)} columns={[
+              { key: "sample_number", header: "Permintaan", mobile: "title", render: (r) => <b>{r.sample_number}</b> },
+              { key: "sample_title", header: "Judul", mobile: "subtitle", lebar: 200 },
+              { key: "supplier_name", header: "Pemasok", lebar: 170, render: (r) => r.supplier_name || (r.tunggu && r.sample_status === "draft" ? "Belum dikirim" : "—") },
+              { key: "round_no", header: "Ronde", align: "right", render: (r) => r.round_no },
+              { key: "performed_by", header: "Dikerjakan", render: (r) => (r.performed_by ? <span data-testid={`labdip-history-performer-${r.round_id}`} title={r.recorded_by && r.recorded_by !== r.performed_by ? `Dicatat ${r.recorded_by}` : undefined}>{r.performed_by}</span> : "—") },
+              { key: "due_date", header: "Tenggat", render: (r) => <span data-testid={`labdip-history-due-${r.kunci}`} className={r.overdue ? "text-kn-danger-text" : ""}>{r.due_date ? formatDate(r.due_date) : "—"}</span> },
+              { key: "received_at", header: "Diterima", render: (r) => (r.received_at ? formatDate(r.received_at) : "—") },
+              { key: "result", header: "Hasil", mobile: "badge", render: (r) => {
+                if (r.tunggu) return SAMPLE_STATUS_META[r.sample_status]?.label || "Belum ada ronde";
+                const rm = ROUND_RESULT_META[r.result || ""] || ROUND_RESULT_META[""];
+                return <StatusBadge tone={rm.nada || "neutral"} label={`${rm.label}${r.score != null ? `, ${r.score}` : ""}`} />; } },
+            ]} />
         </div>
-        {err && <div className="notice-bar danger mt-2" data-testid="labdip-history-error"><span>{err}</span></div>}
-        {data && (
-          <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6 text-fs-12" data-testid="labdip-history-summary">
-            <Kpi label="Permintaan" value={s.samples_shown ?? s.samples ?? 0} />
-            <Kpi label="Putaran" value={s.rounds || 0} />
-            <Kpi label="ACC" value={s.acc || 0} tone="#1A7A3A" />
-            <Kpi label="Revisi" value={s.revisi || 0} tone="#B26A00" />
-            <Kpi label="Tolak" value={s.tolak || 0} tone="#C62828" />
-            <Kpi label="Skor terbaik" value={s.best_score ?? "—"} />
-          </div>
-        )}
-        <div className="mt-3 max-h-[52vh] overflow-auto rounded-md border border-kn-divider">
-          <div className="min-w-[640px]">
-          <div className="grid grid-cols-[1.3fr_1fr_60px_110px_110px_90px] bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
-            <span>Permintaan</span><span>Mitra</span><span>Ronde</span><span>Tgl butuh</span><span>Diterima</span><span className="text-right">Hasil</span>
-          </div>
-          {!data && !err && <p className="px-3 py-4 text-center text-fs-12 text-kn-text-2" data-testid="labdip-history-loading">Memuat riwayat…</p>}
-          {data && rows.length === 0 && waiting.length === 0 && (
-            <p className="px-3 py-5 text-center text-fs-12 text-kn-text-2" data-testid="labdip-history-empty">
-              Belum ada putaran labdip untuk {label || "objek ini"}.
-            </p>
-          )}
-          {rows.map((r) => {
-            const rm = ROUND_RESULT_META[r.result || ""] || ROUND_RESULT_META[""];
-            return (
-              <button key={r.round_id} type="button" onClick={() => go(r)} data-testid={`labdip-history-row-${r.round_id}`}
-                className="grid w-full grid-cols-[1.3fr_1fr_60px_110px_110px_90px] items-center border-t border-kn-divider px-3 py-2 text-left text-fs-12 hover:bg-kn-neutral-soft">
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1 font-semibold text-kn-action">{r.sample_number} <ExternalLink size={10} /></span>
-                  <span className="block truncate text-fs-12 text-kn-text-2">{r.sample_title}</span>
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate">{r.supplier_name || "—"}</span>
-                  {r.performed_by && <span className="block truncate text-fs-12 text-kn-text-2" data-testid={`labdip-history-performer-${r.round_id}`}>oleh {r.performed_by}{r.recorded_by && r.recorded_by !== r.performed_by ? ` · dicatat ${r.recorded_by}` : ""}</span>}
-                </span>
-                <span className="tabular-nums">ronde {r.round_no}</span>
-                <span className="flex items-center gap-1 tabular-nums" data-testid={`labdip-history-due-${r.round_id}`}>
-                  <CalendarClock size={11} className={r.overdue ? "text-kn-danger-text" : "text-kn-text-2"} />
-                  {r.due_date ? formatDate(r.due_date) : "—"}
-                </span>
-                <span className="tabular-nums text-kn-text-2">{r.received_at ? formatDate(r.received_at) : "—"}</span>
-                <span className="text-right font-bold" style={{ color: rm.tone }}>{rm.label}{r.score != null ? ` · ${r.score}` : ""}</span>
-              </button>
-            );
-          })}
-          {waiting.map((w) => (
-            <button key={`w-${w.sample_id}`} type="button" onClick={() => go(w)} data-testid={`labdip-history-waiting-${w.sample_id}`}
-              className="grid w-full grid-cols-[1.3fr_1fr_60px_110px_110px_90px] items-center border-t border-kn-divider px-3 py-2 text-left text-fs-12 hover:bg-kn-neutral-soft">
-              <span className="min-w-0">
-                <span className="flex items-center gap-1 font-semibold text-kn-action">{w.sample_number} <ExternalLink size={10} /></span>
-                <span className="block truncate text-fs-12 text-kn-text-2">{w.sample_title}</span>
-              </span>
-              <span className="text-kn-text-2">{w.sample_status === "draft" ? "belum dikirim" : "—"}</span>
-              <span className="text-kn-text-2">—</span>
-              <span className="tabular-nums">{w.target_date ? formatDate(w.target_date) : "—"}</span>
-              <span className="text-kn-text-2">—</span>
-              <span className="text-right text-fs-12 font-semibold text-kn-text-2">{SAMPLE_STATUS_META[w.sample_status]?.label || "Belum ada putaran"}</span>
-            </button>
-          ))}
-          </div>
-        </div>
+      )}
     </DetailModal>
-  );
-}
-
-function Kpi({ label, value, tone = "#1C1C1E" }) {
-  return (
-    <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2">
-      <p className="text-fs-12 font-bold text-kn-text-2">{label}</p>
-      <p className="text-fs-13 font-bold tabular-nums leading-tight" style={{ color: tone }}>{value}</p>
-    </div>
   );
 }
