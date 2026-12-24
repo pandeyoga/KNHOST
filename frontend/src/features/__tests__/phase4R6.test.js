@@ -49,14 +49,14 @@ test("Jejak Audit: baris menyebut nomor dokumen dari server, bukan id teknis", a
     { id: "a2", action: "order_confirmed", actor: "Budi", entity_type: "sales_order", entity_id: "so_dead00000000",
       timestamp: "2026-10-26T01:00:00Z" },
   ];
-  const onShowDetail = jest.fn();
-  const { host, root } = await mount(<AdminAuditList auditLogs={logs} onShowDetail={onShowDetail} />);
+  // G7-L6 — daftar diambil sendiri dari server per halaman (dulu 500 baris lewat prop), rincian di jendela sendiri.
+  mockGet.mockImplementation(() => Promise.resolve({ data: { items: logs, total: 2, pilihan: {} } }));
+  const { host, root } = await mount(<AdminAuditList />);
   expect(q(host, "audit-row-doc-a1").textContent).toContain("Pesanan penjualan KSC/SO-00012");
   expect(q(host, "audit-row-doc-a2").textContent).toContain("Pesanan penjualan");
   expect(host.textContent).not.toMatch(/so_3ee0456e1a42|so_dead/);
   await act(async () => { q(host, "audit-row-a1").click(); });
-  const detail = onShowDetail.mock.calls[0][0];
-  expect(detail.facts).toEqual(expect.arrayContaining([{ label: "Nomor / nama", value: "KSC/SO-00012" }]));
+  expect(document.querySelector('[data-testid="audit-rincian"]').textContent).toContain("KSC/SO-00012");
   await act(async () => { root.unmount(); });
 });
 

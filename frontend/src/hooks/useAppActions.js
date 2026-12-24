@@ -45,9 +45,9 @@ export function useAppActions(state) {
   // PK-12 — setujui tagihan vendor dari notifikasi (memposting hutang) ber-Idempotency-Key.
   const billApproveIntent = useIntentKey("vbapn");
   const {
-    user, token, auditFilters, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
+    user, token, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
     setUser, setToken, setActiveView, setNotice,
-    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions, setAuditLogs,
+    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions,
     setSelectedCustomer, setSelectedAddress, setSelectedProduct, setBreakdown,
     setCart, setLastLabel, setPreviewHtml,   // C-1 — setLastDocument tidak dipakai lagi (cetak lewat /pdf/render)
     setActiveDetail, setLoading, setEntities, setNotifications, setUnreadCount,
@@ -235,25 +235,21 @@ export function useAppActions(state) {
         // FASE F-6 — SATU izin tidak boleh menarik panggilan yang bukan wewenangnya.
         // Keputusan F-2 memberi `manager + user.view` (BACA) supaya kolom "akun tertaut"
         // di layar Karyawan tidak lagi kosong. Efek sampingnya: manajer ikut masuk blok
-        // ini lalu memanggil `/permissions` (butuh `permission.view`) & `/audit-logs`
-        // (butuh `audit.view`) → DUA 403 di konsol setiap kali beranda dimuat, ditelan
-        // `.catch()` menjadi "matriks izin kosong" & "tidak ada jejak audit". Persis
+        // ini lalu memanggil `/permissions` (butuh `permission.view`) → 403 di konsol setiap kali
+        // beranda dimuat, ditelan `.catch()` menjadi "matriks izin kosong". Persis
         // kelas "panel mati" yang diaudit F-2: layar diam, orangnya tak pernah tahu.
         // Obatnya sesuai doktrin repo: JANGAN memanggil yang tak boleh dipakai —
         // tiap panggilan dipagari IZINNYA SENDIRI, bukan izin tetangganya.
-        const [userResp, permissionResp, auditResp] = await Promise.all([
+        // G7-L6 — catatan audit tidak lagi ikut dimuat di sini (500 baris tiap masuk); layarnya memuat per halaman.
+        const [userResp, permissionResp] = await Promise.all([
           axios.get(`${API}/users`).catch(() => ({ data: [] })),
           can(myPerms, "permission", "view")
             ? axios.get(`${API}/permissions`).catch(() => ({ data: { matrix: {}, actions: [] } }))
             : Promise.resolve({ data: { matrix: {}, actions: [] } }),
-          can(myPerms, "audit", "view")
-            ? axios.get(`${API}/audit-logs`).catch(() => ({ data: [] }))
-            : Promise.resolve({ data: [] }),
         ]);
         setUsers(userResp.data || []);
         permVersion.current = permissionResp.data?.version ?? 0;
         setPermissions(permissionResp.data || { matrix: {}, actions: [] });
-        setAuditLogs(auditResp.data || []);
       }
 
       // UAT 24 Okt (P8) — pelanggan TIDAK lagi dipilih otomatis (dulu pelanggan pertama daftar): pemilik meminta
@@ -686,17 +682,6 @@ export function useAppActions(state) {
     }
   };
 
-  const refreshAudit = async () => {
-    try {
-      const params = new URLSearchParams(Object.entries(auditFilters).filter(([, value]) => value));
-      const response = await axios.get(`${API}/audit-logs?${params.toString()}`);
-      setAuditLogs(response.data);
-      setNotice(`${response.data.length} audit/history record ditampilkan.`);
-    } catch (error) {
-      setNotice(error.response?.data?.detail || "Gagal mengambil audit/history.");
-    }
-  };
-
   const createInboundTask = async (payload) => {
     try {
       const response = await axios.post(`${API}/wms/tasks`, { ...payload, flow_type: "inbound", source_type: "supplier" });
@@ -854,7 +839,7 @@ export function useAppActions(state) {
     releaseReservation, markDelivered, generateDocument, generateLabel,
     approvePurchaseOrder,
     adminCreate, adminPatch, adminDelete, importMaster, exportMaster,
-    seedDemo, previewTemplate, refreshAudit,
+    seedDemo, previewTemplate,
     createInboundTask, createOutboundTasks, scanTask, advanceTask,
     loadNotifications, loadMoreNotifications,
     markNotificationRead, markAllNotificationsRead, generateNotifications,

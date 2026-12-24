@@ -349,8 +349,8 @@ export const HUB_TABS = {
   // Bagian layar wadah yang dinaikkan menjadi tab hub (`settings-pt-*`, `settings-accounts`, `settings-role-check`,
   // `settings-attendance-devices`, `settings-whatsapp`) merender komponen yang sama dengan prop `only` (AppViewRouter) dan
   // membawa `inheritsHiddenFrom`: tersembunyi bila id wadah lamanya ada di `hidden_views` peran (navigationConfig).
-  // `roles` tiap tab = `roles` tab/bagian lamanya. "Cari Semua Pengaturan" (`settings-config`) tetap satu-satunya tempat
-  // cari lintas kelompok, riwayat, kesehatan, kunci proses & kebersihan data (Q6) — WAJIB di menu (audit_config_wiring).
+  // `roles` tiap tab = `roles` tab/bagian lamanya. `settings-config` = riwayat, kesehatan, kunci proses &
+  // kebersihan data (Q6) — WAJIB di menu (audit_config_wiring).
   "settings-company": [
     // Bagian "Badan Usaha" dan "Kesiapan" layar Badan Usaha & Akses (`entities-access` = alias ke Profil PT).
     { view: "settings-pt-profile",   label: "Profil PT",     roles: ["admin", "manager"], inheritsHiddenFrom: "entities-access" },
@@ -363,13 +363,15 @@ export const HUB_TABS = {
     { view: "settings-accounts",   label: "Akun",              roles: ["admin", "manager"], inheritsHiddenFrom: "entities-access" },
     { view: "permission-matrix",   label: "Peran & Hak Akses", roles: ["admin", "manager"], inheritsHiddenFrom: "entities-access" },
     { view: "settings-role-check", label: "Cek Peran",         roles: ["admin", "manager"], inheritsHiddenFrom: "entities-access" },
+    // G7-L6 — penempatan orang ke divisi R&D (dulu di bawah R&D & Desain); menulis tetap `rnd.manage_org`.
+    { view: "settings-rnd-team",   label: "Tim R&D",           roles: ["admin", "manager"], inheritsHiddenFrom: "settings-cfg-rnd" },
   ],
   "settings-approval": [
     // D-04 — manajer membaca aturan (dulu lewat Master per PT); tombol ubah hanya bagi izin settings.manage.
     { view: "approval-rules",    label: "Aturan Persetujuan",    roles: ["admin", "manager"] },
-    // Matriks approver R&D (DivisionsView bagian "matriks"); penempatan tim di Gudang, Pembelian & Produksi › R&D & Desain.
-    { view: "rnd-divisions",     label: "Persetujuan R&D",       roles: ["admin", "manager"] },
-    { view: "settings-cfg-approval", label: "Ketegasan, Pengingat & Dokumen", roles: ["admin", "manager"] },
+    // G7-L6 — tab "Persetujuan R&D" (`rnd-divisions`) digabung ke Aturan Persetujuan (alias viewAliases).
+    // Semua aturan yang memutuskan perlu-tidaknya persetujuan; pengingat & dokumen pindah ke Dokumen & Notifikasi.
+    { view: "settings-cfg-approval", label: "Kapan Perlu Persetujuan", roles: ["admin", "manager"] },
     // KF-T6 — satu tabel aturan "pengaju tidak boleh memutuskan sendiri" per PT (GET /api/kontrol/aturan).
     { view: "settings-dual-control", label: "Kontrol dua orang", roles: ["admin", "manager"] },
   ],
@@ -387,7 +389,7 @@ export const HUB_TABS = {
     { view: "grade-master",      label: "Grade Mutu",            roles: ["admin", "manager", "md", "sales_admin", "warehouse_admin", "md_quality", "qc"] },
     // KP-T9 — dulu hub ber-tab tunggal Pembelian & Produksi dan R&D (`settings-purchasing`, `settings-rnd` = alias).
     { view: "settings-cfg-purchasing", label: "Aturan Pembelian & Makloon", roles: ["admin", "manager"] },
-    // Aturan R&D (kelompok registri `rnd`) + penempatan tim R&D (bagian "tim" DivisionsView).
+    // Aturan R&D (kelompok registri `rnd`); penempatan tim di Pengguna & Hak Akses › Tim R&D.
     { view: "settings-cfg-rnd",  label: "R&D & Desain",          roles: ["admin", "manager"] },
   ],
   "settings-finance": [
@@ -415,7 +417,8 @@ export const HUB_TABS = {
     { view: "settings-whatsapp", label: "WhatsApp",              roles: ["admin", "manager"], inheritsHiddenFrom: "scheduler" },
     // KP-T5 — format nomor dokumen per jenis per PT (GET /api/doc-numbering = settings.view; ubah settings.manage).
     { view: "settings-doc-numbering", label: "Penomoran Dokumen", roles: ["admin", "manager"] },
-    // KF-T4 — tab "Aturan Dokumen" & "Penerima Notifikasi" dicabut: sub-judul di Persetujuan (alias viewAliases).
+    // G7-L6 — kelompok registri "Pengingat & dokumen" (dulu menumpang di Persetujuan).
+    { view: "settings-cfg-documents", label: "Aturan Pengingat & Dokumen", roles: ["admin", "manager"], inheritsHiddenFrom: "settings-cfg-approval" },
   ],
   "settings-system": [
     { view: "admin",             label: "Integrasi & Audit",     roles: ["admin"] },
@@ -425,7 +428,8 @@ export const HUB_TABS = {
     { view: "domain-registry",   label: "Kamus Aturan Kain",     roles: ["admin", "manager"] },
     { view: "client-dataset-import", label: "Impor Data Awal",   roles: ["admin"] },
     { view: "settings-cfg-system", label: "AI & Tampilan",       roles: ["admin", "manager"] },
-    // Q6 — Pusat Pengaturan penuh (cari lintas kelompok, kesehatan, riwayat, kunci proses, kebersihan data).
-    { view: "settings-config",   label: "Cari Semua Pengaturan", roles: ["admin", "manager"] },
+    // Q6 — riwayat, kesehatan, kunci proses, kebersihan data, dan daftar semua pengaturan. G7-L6 — mencarinya lewat
+    // kotak cari di atas semua halaman Pengaturan (`features/settings/cari/PengaturanCari.jsx`), jadi tab ini bernama isinya.
+    { view: "settings-config",   label: "Riwayat & Kesehatan", roles: ["admin", "manager"] },
   ],
 };

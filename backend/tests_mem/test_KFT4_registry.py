@@ -23,7 +23,8 @@ POTRET = Path(__file__).resolve().parent / "data" / "potret_registry_sebelum_KFT
 #: Tabel (c) unit — 13 kelompok. KF-T7 (digabung sesudah unit ini) menambah kelompok ke-14 "Keamanan akun & sesi"
 #: (`keamanan`, spesifikasi KF-T7; layar Integrasi & Sistem bersama `sistem`).
 KELOMPOK_BARU = ["penjualan", "pembayaran-pelanggan", "retur-koreksi", "pembelian", "penerimaan", "kualitas", "stok",
-                 "persetujuan", "pajak-pembukuan", "bank-kasus", "sdm", "rnd", "sistem", "keamanan"]
+                 "persetujuan", "pajak-pembukuan", "bank-kasus", "sdm", "rnd", "sistem", "keamanan",
+                 "pengingat-dokumen"]   # G7-L6 — pemberitahuan, tenggat, rujukan dokumen & tanda tangan keluar dari "persetujuan"
 #: KF-T7 — dua kunci kredit baru (`ar.overdue_block_days`, `ar.credit_warning_pct`) di "Pembayaran pelanggan".
 KFT7_PEMBAYARAN_PELANGGAN = 2
 #: CR-T1 — satu kunci baru `ar.default_credit_limit` (plafon bawaan PT) di "Pembayaran pelanggan" › "Peringatan & blokir
@@ -172,7 +173,7 @@ async def test_KFT4_U4_effective_menerima_id_kelompok_lama(klien, kepala_admin):
         + PMT4_PEMBAYARAN_PELANGGAN + CRT3_PEMBAYARAN_PELANGGAN + G1A_PEMBAYARAN_PELANGGAN + G2D_PEMBAYARAN_PELANGGAN
     r = await klien.get("/api/config/effective", headers=kepala_admin, params={"group": "dokumen"})
     assert r.status_code == 200, r.text
-    assert {it["group"] for it in r.json()["items"]} == {"persetujuan"}
+    assert {it["group"] for it in r.json()["items"]} == {"pengingat-dokumen"}   # G7-L6 — dulu {"persetujuan"}
 
 
 async def test_KFT4_U4b_butir_membawa_data_kartu(klien, kepala_admin):
@@ -221,7 +222,7 @@ def test_KFT4_layar_kelompok_tepat_satu_layar():
     views = dict(re.findall(r'"(settings-cfg-[a-z]+)":\s*\{[^}]*?groups:\s*\[([^\]]*)\]', js, re.S))
     peta = {v: re.findall(r'"([a-z-]+)"', g) for v, g in views.items()}
     assert peta == {
-        "settings-cfg-approval": ["persetujuan"], "settings-cfg-sales": ["penjualan", "retur-koreksi"],
+        "settings-cfg-approval": ["persetujuan"], "settings-cfg-documents": ["pengingat-dokumen"], "settings-cfg-sales": ["penjualan", "retur-koreksi"],
         "settings-cfg-warehouse": ["penerimaan", "kualitas", "stok"], "settings-cfg-purchasing": ["pembelian"],
         "settings-cfg-finance": ["pembayaran-pelanggan", "pajak-pembukuan", "bank-kasus"],
         "settings-cfg-hr": ["sdm"], "settings-cfg-rnd": ["rnd"],

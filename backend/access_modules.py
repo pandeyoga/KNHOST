@@ -88,14 +88,16 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      # rute cadangan, sah sebagai `hidden_views` (menyembunyikan chip jenisnya), dan dipakai `canOpen` layar.
      "nav": ["rnd-hub", "rnd-specs", "rnd-samples", "rnd-revalidation", "rnd-labdip", "rnd-handfeel",
              "rnd-proofing", "rnd-reports",
-             "settings-hub", "settings-rnd", "settings-cfg-rnd"]},
+             "settings-hub", "settings-rnd", "settings-cfg-rnd",
+             "settings-access", "settings-rnd-team"]},   # G7-L6 — Tim R&D (dulu di bawah R&D & Desain)
     {"id": "design", "group": "Produk & Desain", "label": "Desain & Desainer",
      "description": "Permintaan desain, galeri desain & pattern, KPI desainer.",
      "resources": ["design_request", "design_ownership"],
      "nav": ["designer-hub", "design-requests", "designer-kpi", "rnd-designs",
              "cs-design-gallery", "rnd-divisions",   # fase 3 · P8 (D-09) — cs-design-gallery = alias mode Galeri
-             # Pengaturan › Persetujuan (Persetujuan R&D) + Gudang, Pembelian & Produksi › R&D & Desain (aturan & tim).
-             "settings-hub", "settings-approval", "settings-rnd", "settings-cfg-rnd"]},
+             # G7-L6 — `rnd-divisions` = alias ke Aturan Persetujuan; divisi, tim, dan matriksnya kini di Pengguna & Hak
+             # Akses › Tim R&D. Aturan R&D tetap di Gudang, Pembelian & Produksi › R&D & Desain.
+             "settings-hub", "settings-access", "settings-rnd-team", "settings-rnd", "settings-cfg-rnd"]},
     {"id": "marketing", "group": "Penjualan", "label": "Marketing & Sosial Media",
      "description": "Kalender konten, kampanye, persetujuan konten, performa post.",
      "resources": ["marketing"],
@@ -276,9 +278,8 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["settings", "integration"],
      "nav": ["settings-hub", "settings-system", "settings-config", "settings-cfg-system", "admin",
              "settings-approval", "approval-rules", "settings-cfg-approval", "settings-masters", "domain-registry",
-             # KF-T4 — `settings-cfg-documents` & `settings-cfg-notify` kini alias ke `settings-cfg-approval` (sub-judul
-             # "Rujukan antar dokumen" / "Pemberitahuan"), jadi grup induknya (`settings-documents`, `settings-notify`)
-             # tidak lagi diberikan modul ini: grup itu milik modul Dokumen dan Penjadwal (PR-T5 tetap).
+             # G7-L6 — `settings-cfg-documents` kembali menjadi tab (Dokumen & Notifikasi › Aturan Pengingat & Dokumen);
+             # grup induknya `settings-documents` sudah ditambahkan di bawah (KP-T5). `settings-cfg-notify` = alias.
              "settings-cfg-documents", "settings-cfg-notify"],
      "sensitive": True},
     # G4-E (N5-1) — Tugas Saya: tugas manual & berulang per staf (menu `todo-tasks`; antrean `tugas_saya` di Meja Saya).
@@ -988,6 +989,8 @@ VIEW_RESOURCE_OVERRIDES: Dict[str, List[str]] = {
     # PR-T2 — menu hanya untuk pemegang izinnya (bukan semua pemegang modul Laporan / Penjualan).
     "costing": ["costing"],
 }
+# G7-L6 — tab Tim R&D dibuka izin `rnd` (GET /api/rnd/divisions = `rnd.view`; menempatkan orang = `rnd.manage_org`).
+VIEW_RESOURCE_OVERRIDES["settings-rnd-team"] = ["rnd"]
 # KF-T6 — tab Kontrol dua orang dibuka izin `settings` (GET /api/kontrol/aturan = `settings.view`).
 VIEW_RESOURCE_OVERRIDES["settings-dual-control"] = ["settings"]
 # KP-T5 — tab Penomoran Dokumen dibuka izin `settings` (GET /api/doc-numbering = `settings.view`).
@@ -1005,7 +1008,8 @@ VIEW_RESOURCE_OVERRIDES["settings-cfg-finance"] = ["settings", "entity"]
 VIEW_RESOURCE_OVERRIDES["settings-cfg-finance"].append("cash")
 # KP-T7 — kunci pengingat/penjadwal (izin `scheduler.configure`) masuk kelompok "notifikasi", "keuangan-dasar",
 # "persetujuan", dan "rnd"; aturan KF-T1 (U14): tab kelompok itu juga terbuka bagi pemegang izin pengubah kuncinya.
-for _v in ("settings-cfg-notify", "settings-cfg-finance", "settings-cfg-approval", "settings-cfg-rnd"):
+# G7-L6 — kunci pengingat pindah dari kelompok "persetujuan" ke "pengingat-dokumen" (layar `settings-cfg-documents`).
+for _v in ("settings-cfg-notify", "settings-cfg-documents", "settings-cfg-finance", "settings-cfg-rnd"):
     VIEW_RESOURCE_OVERRIDES[_v] = [*VIEW_RESOURCE_OVERRIDES[_v], "scheduler"]
 del _v
 # PK-36 — kunci `gl.jurnal_manual_akun_kontrol` (kelompok "keuangan-dasar") diubah pemegang `accounting.manage`; aturan

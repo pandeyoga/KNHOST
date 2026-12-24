@@ -343,7 +343,7 @@ export default function SettingEditor({ entry, value, onChange, disabled, testId
             <span className="cfg-switch-knob" />
           </button>
           <span className={`cfg-switch-label ${value ? "on" : ""}`}>
-            {value ? "Ya / Aktif" : "Tidak / Mati"}
+            {value ? "Ya" : "Tidak"}
           </span>
         </div>
       );

@@ -8,34 +8,22 @@
  * Ketiganya sengaja memakai bahasa awam, bukan istilah teknis.
  */
 import { useEffect, useState } from "react";
-import { X, Layers, FlaskConical, History, Play, Check, AlertTriangle, Ban, Clock } from "lucide-react";
+import { Play, Check, AlertTriangle, Ban, Clock } from "lucide-react";
+import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { configApi, errMsg, formatValue, idNum, scopeText, shortVal, LAYER_TONE, VERDICT_TONE } from "./configApi";
 import { formatDateTime } from "../../../utils/formatters";
 import { waktuBerlaku } from "./BerlakuSejakModal";
 
-function Shell({ title, subtitle, icon, onClose, children, testId }) {
+/** Jendela penjelas = pop-up rincian baku (G7-L6; dulu laci buatan sendiri). */
+function Shell({ title, subtitle, onClose, children, testId }) {
   return (
-    <div className="cfg-drawer-backdrop" data-testid={`${testId}-backdrop`}>
-      <div className="cfg-drawer" data-testid={testId} role="dialog" aria-label={title}>
-        <div className="cfg-drawer-head">
-          <div className="cfg-drawer-title">
-            {icon}
-            <div>
-              <h3>{title}</h3>
-              {subtitle ? <p>{subtitle}</p> : null}
-            </div>
-          </div>
-          <button className="icon-button" onClick={onClose} data-testid={`${testId}-close`}
-            aria-label="Tutup">
-            <X size={16} />
-          </button>
-        </div>
-        <div className="cfg-drawer-body">{children}</div>
-      </div>
-    </div>
+    <DetailPopup open onClose={onClose} title={title} subtitle={subtitle} testId={testId} maxWidth="max-w-4xl">
+      <div className="cfg-drawer-body">{children}</div>
+    </DetailPopup>
   );
 }
 
@@ -78,7 +66,6 @@ export function WhyThisValueDrawer({ entry, ctx, onClose }) {
   return (
     <Shell
       testId="cfg-why-drawer"
-      icon={<Layers size={18} />}
       title="Kenapa nilainya begini?"
       subtitle={entry.label}
       onClose={onClose}
@@ -207,7 +194,6 @@ export function SimulatorPanel({ entry, ctx, draftValue, onClose }) {
   return (
     <Shell
       testId="cfg-simulator"
-      icon={<FlaskConical size={18} />}
       title="Coba dulu — lihat akibatnya"
       subtitle={entry.label}
       onClose={onClose}
@@ -323,50 +309,39 @@ function RentangBerlaku({ r }) {
   );
 }
 
-function HistoryTable({ rows, onRestore, testId }) {
+function HistoryTable({ rows, loading, onRestore, testId, empty }) {
+  const pulih = (r) => (!r.cleared && !r.cancelled ? (
+    <button type="button" className="cfg-link-btn" onClick={() => onRestore(r)}
+      data-testid={`cfg-history-restore-${r.id}`}>Pulihkan nilai ini</button>
+  ) : null);
   return (
-    <div className="cfg-table-wrap">
-      <table className="data-table" data-testid={testId}>
-        <thead>
-          <tr>
-            <th>Waktu</th><th>Pengaturan</th><th>Berlaku untuk</th>
-            <th>Dari → Ke</th><th>Oleh</th><th>Alasan</th>{onRestore ? <th aria-label="Aksi" /> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} data-testid={`cfg-history-row-${r.id}`}>
-              <td className="cfg-nowrap">
-                {formatDateTime(r.changed_at)}
-                {r.scheduled ? <span className="badge-orange cfg-ml">terjadwal</span> : null}
-                {r.cancelled ? (
-                  <span className="badge-muted cfg-ml" data-testid={`cfg-history-cancelled-${r.id}`}
-                    title={r.cancel_reason ? `Alasan pembatalan: ${r.cancel_reason}` : undefined}>dibatalkan</span>
-                ) : null}
-              </td>
-              <td>{r.label}</td>
-              <td><span className="badge-muted">{scopeText(r.scope_type, r.scope_id, r.scope_label)}</span></td>
-              <td className="tabular-nums">
-                <span className="cfg-from">{nilai(r, dariRiwayat(r))}</span>
-                {" → "}
-                <b>{r.cleared ? "dicabut (ikut nilai grup)" : nilai(r, r.value)}</b>
-                {r.bertanggal ? <RentangBerlaku r={r} /> : null}
-              </td>
-              <td>{r.changed_by || "—"}</td>
-              <td>{r.reason || "—"}</td>
-              {onRestore ? (
-                <td>
-                  {!r.cleared && !r.cancelled ? (
-                    <button type="button" className="cfg-link-btn" onClick={() => onRestore(r)}
-                      data-testid={`cfg-history-restore-${r.id}`}>Pulihkan nilai ini</button>
-                  ) : null}
-                </td>
-              ) : null}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId={testId} rows={rows} rowKey="id" loading={loading} empty={empty} what="perubahan"
+      rowTestId={(r) => `cfg-history-row-${r.id}`} actions={onRestore ? pulih : undefined}
+      columns={[
+        { key: "label", header: "Pengaturan", mobile: "title", wrap: true },
+        { key: "nilai", header: "Dari → Ke", wrap: true, priority: 1, render: (r) => (
+          <>
+            <span className="cfg-from">{nilai(r, dariRiwayat(r))}</span>
+            {" → "}
+            <b>{r.cleared ? "dicabut (ikut nilai grup)" : nilai(r, r.value)}</b>
+            {r.bertanggal ? <RentangBerlaku r={r} /> : null}
+          </>
+        ) },
+        { key: "scope", header: "Berlaku untuk", mobile: "subtitle",
+          render: (r) => scopeText(r.scope_type, r.scope_id, r.scope_label) },
+        { key: "changed_at", header: "Waktu", wrap: true, priority: 2, render: (r) => (
+          <>
+            {formatDateTime(r.changed_at)}
+            {r.scheduled ? <span className="badge-orange cfg-ml">terjadwal</span> : null}
+            {r.cancelled ? (
+              <span className="badge-muted cfg-ml" data-testid={`cfg-history-cancelled-${r.id}`}
+                title={r.cancel_reason ? `Alasan pembatalan: ${r.cancel_reason}` : undefined}>dibatalkan</span>
+            ) : null}
+          </>
+        ) },
+        { key: "changed_by", header: "Oleh", priority: 3 },
+        { key: "reason", header: "Alasan", wrap: true, priority: 4 },
+      ]} />
   );
 }
 
@@ -426,9 +401,9 @@ function HistoryBody({ h, onRestore, testId, empty }) {
   return (
     <>
       <ErrorNotice message={h.err} />
-      {h.rows === null && !h.err ? <p className="cfg-hint">Memuat…</p> : null}
-      {h.rows && h.rows.length === 0 ? <p className="cfg-empty" data-testid={`${testId}-empty`}>{empty}</p> : null}
-      {h.rows && h.rows.length > 0 ? <HistoryTable rows={h.rows} onRestore={onRestore} testId={testId} /> : null}
+      {h.err ? null : (
+        <HistoryTable rows={h.rows || []} loading={h.rows === null} onRestore={onRestore} testId={testId} empty={empty} />
+      )}
       <p className="cfg-hint-sm" data-testid={`${testId}-total`}>
         {idNum((h.rows || []).length, 0)} dari {idNum(h.total, 0)} perubahan
         {h.rows && h.rows.length < h.total ? (
@@ -440,12 +415,11 @@ function HistoryBody({ h, onRestore, testId, empty }) {
   );
 }
 
-export function ChangeHistoryDrawer({ entry, group = "", groupLabel = "", entities = [], onClose, onRestore = null }) {
-  const h = useHistory(entry?.key ? { key: entry.key } : group ? { group } : {});
+export function ChangeHistoryDrawer({ entry, group = "", tema = "", groupLabel = "", entities = [], onClose, onRestore = null }) {
+  const h = useHistory(entry?.key ? { key: entry.key } : group ? { group, ...(tema ? { tema } : {}) } : {});
   return (
     <Shell
       testId="cfg-history"
-      icon={<History size={18} />}
       title="Riwayat perubahan"
       subtitle={entry?.label || groupLabel || "Semua pengaturan"}
       onClose={onClose}

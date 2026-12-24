@@ -185,9 +185,9 @@ export const PAGE_META = {
   "settings-role-check":   { kicker: "Pengaturan · Pengguna & Hak Akses", title: "Cek Peran" },
   "settings-attendance-devices": { kicker: "Pengaturan · SDM", title: "Mesin Absen" },
   "settings-whatsapp":     { kicker: "Pengaturan · Dokumen & Notifikasi", title: "WhatsApp" },
-  "settings-config":      { kicker: "Pengaturan · Sistem", title: "Cari Semua Pengaturan" },
+  "settings-config":      { kicker: "Pengaturan · Sistem", title: "Riwayat & Kesehatan Pengaturan" },
   // Fase 3 · P2 (P16-K1) — Pusat Pengaturan terkunci ke kelompok registri tiap domain (configGroupViews.js).
-  "settings-cfg-approval":   { kicker: "Pengaturan · Persetujuan", title: "Ketegasan, Pengingat & Dokumen \u00b7 Persetujuan, pengingat & dokumen" },
+  "settings-cfg-approval":   { kicker: "Pengaturan · Persetujuan", title: "Kapan Perlu Persetujuan" },
   "settings-dual-control":   { kicker: "Pengaturan · Persetujuan", title: "Kontrol Dua Orang \u00b7 Pengaju dan Pemutus" },
   "settings-doc-numbering":  { kicker: "Pengaturan · Dokumen & Notifikasi", title: "Penomoran Dokumen \u00b7 Awalan, Lebar, dan Deret per PT" },
   "settings-cfg-sales":      { kicker: "Pengaturan · Penjualan", title: "Aturan Penjualan \u00b7 Penjualan & harga, Retur & koreksi dokumen" },
@@ -196,8 +196,9 @@ export const PAGE_META = {
   "settings-cfg-finance":    { kicker: "Pengaturan · Keuangan & Pajak", title: "Aturan Keuangan & Pajak \u00b7 Pembayaran pelanggan, Pajak, pembukuan & antar-PT, Bank & uang yang nyangkut" },
   "settings-cfg-hr":         { kicker: "Pengaturan · SDM", title: "Aturan SDM & Penggajian \u00b7 Gaji & SDM" },
   "settings-cfg-rnd":        { kicker: "Pengaturan · Gudang, Pembelian & Produksi", title: "R&D & Desain \u00b7 R&D & desain" },
-  "settings-cfg-documents":  { kicker: "Pengaturan · Persetujuan", title: "Aturan Dokumen \u00b7 Referensi, Jejak & Tanda Tangan" },
-  "settings-cfg-notify":     { kicker: "Pengaturan · Persetujuan", title: "Penerima Notifikasi \u00b7 Siapa Menerima Peringatan Apa" },
+  "settings-cfg-documents":  { kicker: "Pengaturan · Dokumen & Notifikasi", title: "Aturan Pengingat & Dokumen" },
+  "settings-cfg-notify":     { kicker: "Pengaturan · Dokumen & Notifikasi", title: "Aturan Pengingat & Dokumen" },
+  "settings-rnd-team":       { kicker: "Pengaturan · Pengguna & Hak Akses", title: "Tim R&D" },
   "settings-cfg-system":     { kicker: "Pengaturan · Sistem", title: "AI & Tampilan \u00b7 Sistem, AI & tampilan" },
   // D-29 — layar Perangkat (mesin absen + RFID); KP-T9 — bagian RFID kini tab sendiri, mesin absen di SDM.
   "settings-devices":        { kicker: "Pengaturan · Sistem", title: "Perangkat RFID" },

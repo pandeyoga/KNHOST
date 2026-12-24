@@ -103,12 +103,14 @@ describe("P16-K1 → KP-T9 — menu Pengaturan sembilan hub", () => {
 });
 
 describe("kelompok registri → layar domain (tanpa yatim)", () => {
-  test("14 kelompok registri masing-masing tepat di SATU layar settings-cfg-*", () => {
+  test("15 kelompok registri masing-masing tepat di SATU layar settings-cfg-*", () => {
     // KF-T4 — 13 kelompok bersub-judul; daftar dibaca dari configKeyIndex.json (dibangkitkan dari registry; uji
     // backend test_KFT4_registry.py menegaskan berkas = keluaran skrip). KF-T7 — + "Keamanan akun & sesi"
-    // (`keamanan`) di layar Integrasi & Sistem bersama `sistem`.
+    // (`keamanan`) di layar Integrasi & Sistem bersama `sistem`. G7-L6 — + "Pengingat & dokumen" (`pengingat-dokumen`,
+    // dulu sub-judul di kelompok "persetujuan") di layar Dokumen & Notifikasi.
     const ids = CONFIG_GROUPS.map((g) => g.id);
-    expect(ids).toHaveLength(14);
+    expect(ids).toHaveLength(15);
+    expect(configViewForGroup("pengingat-dokumen")).toBe("settings-cfg-documents");
     expect(configViewForGroup("keamanan")).toBe("settings-cfg-system");
     const owners = ids.map((g) => [g, CONFIG_GROUP_VIEW_IDS.filter((v) => CONFIG_GROUP_VIEWS[v].groups.includes(g))]);
     expect(owners.filter(([, v]) => v.length !== 1)).toEqual([]);
@@ -139,7 +141,8 @@ describe("kelompok registri → layar domain (tanpa yatim)", () => {
     expect(configDeepLinkTarget({ key: "ai.sales_definition", group: "asisten-analitik" }, "manager"))
       .toEqual({ view: "settings-cfg-system", nav: "settings-system" });
     // KF-T4 — id kelompok lama diterjemahkan (GROUP_ALIASES); kunci → kelompoknya dari indeks registry.
-    expect(configTargetFor({ group: "dokumen" })).toEqual({ view: "settings-cfg-approval", nav: "settings-approval" });
+    // G7-L6 — rujukan dokumen kini di layar Dokumen & Notifikasi.
+    expect(configTargetFor({ group: "dokumen" })).toEqual({ view: "settings-cfg-documents", nav: "settings-documents" });
     expect(configTargetFor({ key: "receiving.ocr_enabled" })).toEqual({ view: "settings-cfg-system", nav: "settings-system" });
     expect(configTargetFor({ key: "payment.variance_ap_tolerance_rupiah" }))
       .toEqual({ view: "settings-cfg-purchasing", nav: "settings-warehouse" });
@@ -163,12 +166,16 @@ describe("D-03 — kunci commission.* tidak tampil ganda", () => {
     jest.spyOn(configApi, "registry").mockResolvedValue({ groups, entries: items, caps: { settings_manage: true, global_write: true } });
     jest.spyOn(configApi, "health").mockResolvedValue({ rows: [] });
     return jest.spyOn(configApi, "effective").mockImplementation(async ({ group, q: term }) => ({
-      items: items.filter((i) => (term ? i.key.includes(term) : i.group === group)) }));
+      // G7-L6 — layar berkelompok banyak meminta beberapa kelompok sekaligus (id dipisah koma).
+      items: items.filter((i) => (term ? i.key.includes(term) : String(group).split(",").includes(i.group))) }));
   }
 
   test("Semua pengaturan: kunci komisi disembunyikan + tautan ke Komisi & Insentif; tab Koreksi Harga dicabut", async () => {
     spy();
     const { host } = await mount(<SettingsHub currentUser={{ role: "admin" }} entities={[]} />);
+    // G7-L6 — dari menu yang terbuka lebih dulu Riwayat perubahan; daftar aturan satu klik.
+    await act(async () => { q(host, "cfg-tab-settings").click(); });
+    await act(async () => {});
     expect(q(host, "cfg-card-wrap-pricing.max_discount")).not.toBeNull();
     expect(q(host, "cfg-card-wrap-commission.strategy")).toBeNull();
     expect(q(host, "cfg-commission-link-readonly") || q(host, "cfg-commission-link")).not.toBeNull();
@@ -179,12 +186,13 @@ describe("D-03 — kunci commission.* tidak tampil ganda", () => {
   test("Aturan Penjualan (settings-cfg-sales): hanya kelompok domainnya, tanpa kunci komisi", async () => {
     const eff = spy();
     const { host } = await mount(<SettingsGroupView view="settings-cfg-sales" currentUser={{ role: "admin" }} entities={[]} />);
-    expect(q(host, "cfg-group-penjualan")).not.toBeNull();
-    expect(q(host, "cfg-group-retur-koreksi")).not.toBeNull();
-    expect(q(host, "cfg-group-pajak-pembukuan")).toBeNull();
+    // G7-L6 — semua kelompok layar ini terbuka sekaligus dengan judul (dulu kolom kelompok di kiri `cfg-group-<id>`).
+    expect(q(host, "cfg-group-head-penjualan")).not.toBeNull();
+    expect(q(host, "cfg-group-head-retur-koreksi")).not.toBeNull();
+    expect(q(host, "cfg-group-head-pajak-pembukuan")).toBeNull();
     expect(q(host, "cfg-card-wrap-commission.strategy")).toBeNull();
     expect(q(host, "cfg-card-wrap-pricing.max_discount")).not.toBeNull();
-    expect(eff.mock.calls.every(([p]) => p.group !== "pajak-pembukuan")).toBe(true);
+    expect(eff.mock.calls.every(([p]) => !String(p.group).includes("pajak-pembukuan"))).toBe(true);
   });
 });
 

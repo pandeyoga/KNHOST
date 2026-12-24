@@ -204,6 +204,9 @@ test("K-08/K-11: Pusat Pengaturan menampilkan jumlah bobot 100% dan batas baca M
   ];
   const { host } = await mount(<SettingsHub currentUser={{ role: "md", permissions: { rnd: ["view", "manage"] } }} entities={[]} />);
   await act(async () => {});
+  // G7-L6 — dari menu, layar ini membuka Riwayat perubahan lebih dulu; daftar aturannya di tab Daftar aturan.
+  await act(async () => { q(host, "cfg-tab-settings").click(); });
+  await act(async () => {});
   expect(q(host, "cfg-read-scope").textContent).toContain("R&D & Desain");
   expect(q(host, "cfg-limited-rights")).toBeNull();
   expect(q(host, "cfg-weight-total-rnd-designer-grade-sum").textContent).toBe("100%");

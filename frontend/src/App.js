@@ -59,8 +59,6 @@ function App() {
   const [uoms, setUoms] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [permissions, setPermissions] = useState({ matrix: {}, actions: [] });
-  const [auditLogs, setAuditLogs] = useState([]);
-  const [auditFilters, setAuditFilters] = useState({ actor: "", module: "", action: "", date_from: "", date_to: "" });
 
   // Guided Tour state
   const [activeTour, setActiveTour] = useState(null);
@@ -179,10 +177,10 @@ function App() {
   // All async actions + side-effects live in this hook (SSOT for business logic).
   const actions = useAppActions({
     // values
-    user, token, auditFilters, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
+    user, token, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
     // setters
     setUser, setToken, setActiveView, setNotice,
-    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions, setAuditLogs,
+    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions,
     setSelectedCustomer, setSelectedAddress, setSelectedProduct, setBreakdown,
     setCart, setLastDocument, setLastLabel, setPreviewHtml,
     setActiveDetail, setLoading, setEntities, setNotifications, setUnreadCount,
@@ -423,9 +421,6 @@ function App() {
             templates={templates}
             permissions={permissions}
             previewHtml={previewHtml}
-            auditLogs={auditLogs}
-            auditFilters={auditFilters}
-            setAuditFilters={setAuditFilters}
             movements={movements}
             tasks={tasks}
             wmsInitialTab={wmsInitialTab}

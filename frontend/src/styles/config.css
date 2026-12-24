@@ -255,28 +255,8 @@
 }
 .cfg-link-btn:hover { text-decoration: underline; }
 
-/* ── Drawer (Kenapa / Coba dulu / Riwayat) ───────────────────────────────── */
-.cfg-drawer-backdrop {
-  position: fixed; inset: 0; z-index: 1200;
-  background: rgba(15, 23, 42, .45); display: flex; justify-content: flex-end;
-}
-.cfg-drawer {
-  width: min(660px, 100%); height: 100%; background: #fff;
-  display: flex; flex-direction: column; box-shadow: var(--shadow-3);
-  border-left: 1px solid var(--line);
-}
-.cfg-drawer-head {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3);
-  padding: var(--sp-4); border-bottom: 1px solid var(--line); background: #f8fafc;
-}
-.cfg-drawer-title { display: flex; align-items: flex-start; gap: 10px; }
-.cfg-drawer-title svg { color: var(--ios-blue); margin-top: 2px; }
-.cfg-drawer-title h3 { margin: 0; font-size: 1.05rem; font-weight: 700; }
-.cfg-drawer-title p { margin: 2px 0 0; font-size: .82rem; color: var(--ios-muted); }
-.cfg-drawer-body {
-  flex: 1; overflow-y: auto; padding: var(--sp-4);
-  display: flex; flex-direction: column; gap: var(--sp-3);
-}
+/* ── Isi jendela Kenapa / Coba dulu / Riwayat (jendelanya `DetailPopup`) ─────────────── */
+.cfg-drawer-body { display: flex; flex-direction: column; gap: 12px; }
 .cfg-sub { margin: var(--sp-2) 0 0; font-size: .82rem; font-weight: 700; color: var(--ios-muted); }
 
 .cfg-why-answer {
@@ -428,7 +408,6 @@
   .cfg-group-btn svg { display: none; }
 }
 @media (max-width: 640px) {
-  .cfg-drawer { width: 100%; }
   .cfg-edit-row { flex-direction: column; align-items: stretch; }
   .cfg-input, .cfg-select { max-width: 100%; }
 }
@@ -565,12 +544,13 @@
 
 /* ── KF-T4 — sub-judul, kartu ringkas, editor daftar, saringan riwayat (warna lewat token kn-*) ─────────────────── */
 .cfg-section { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.cfg-section-title { margin: 6px 0 0; font-size: .86rem; font-weight: 700; color: var(--kn-text); }
-.cfg-section-toggle { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px dashed var(--kn-divider);
-  border-radius: 8px; background: var(--kn-neutral-soft); color: var(--kn-neutral); font-size: .84rem; text-align: left; }
+.cfg-section-title { display: flex; align-items: center; gap: 4px; margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 700;
+  color: var(--kn-text); }
+.cfg-section-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 6px 12px;
+  border: 1px solid var(--kn-divider); border-radius: 12px; background: #fff; color: var(--kn-text); font-size: 14px;
+  font-weight: 700; text-align: left; }
 .cfg-card-compact { padding-top: 8px; padding-bottom: 8px; }
 .cfg-card-toggle { display: inline-flex; align-items: center; color: var(--kn-neutral); }
-.cfg-card-compact-val { margin-left: 8px; font-size: .84rem; font-weight: 600; color: var(--kn-action); }
 .cfg-example { display: flex; gap: 6px; align-items: flex-start; }
 .cfg-check-grid { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .cfg-check { display: inline-flex; align-items: center; gap: 6px; font-size: .84rem; color: var(--kn-text); }
@@ -602,13 +582,30 @@
 }
 .cfg-cards .cfg-card.dirty { border-left-color: var(--ios-orange); background: #fffdf7; }
 .cfg-cards .cfg-card:not(.cfg-card-compact) { background: var(--kn-neutral-soft); padding: 10px 12px 12px; }
-.cfg-cards .cfg-card-head { align-items: center; flex-wrap: nowrap; }
-.cfg-cards .cfg-card-title { flex-direction: row; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
-.cfg-cards .cfg-card-title h3 { font-size: 13px; font-weight: 600; font-family: inherit; }
-.cfg-cards .cfg-card-compact-val { margin-left: auto; padding-left: 12px; font-size: 13px; white-space: nowrap; }
-.cfg-cards .cfg-card-badges { flex: 0 0 auto; }
-.cfg-cards .cfg-value-row { padding: 6px 10px; }
-.cfg-cards .cfg-value { font-size: 15px; }
+/* G7-L6 (gambar contoh pemilik) — nama + ? di kiri; nilai tebal rata kanan, asalnya, lalu tautan Ubah di kolom tetap. */
+.cfg-card-head { align-items: center; flex-wrap: nowrap; }
+.cfg-card-title { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 8px; flex: 1 1 auto; min-width: 0; }
+.cfg-cards .cfg-card-title h3 { font-size: 14px; line-height: 20px; font-weight: 500; }
+.cfg-cards .cfg-card:not(.cfg-card-compact) .cfg-card-title h3 { font-weight: 600; }
+.cfg-card-sisi {
+  display: grid; grid-template-columns: minmax(0, 1fr) 128px 48px; align-items: center; gap: 12px;
+  flex: 0 0 min(560px, 56%); min-width: 0;
+}
+.cfg-card-compact-val {
+  margin: 0; min-width: 0; font-size: 14px; line-height: 20px; font-weight: 700; color: var(--kn-text); text-align: right;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.cfg-card:not(.cfg-card-compact) .cfg-card-compact-val { -webkit-line-clamp: unset; }
+.cfg-card-asal { font-size: 13px; line-height: 18px; color: var(--kn-text-2); overflow-wrap: anywhere; }
+.cfg-card-toggle { justify-content: flex-end; min-height: 28px; font-size: 13px; font-weight: 600; color: var(--kn-action); }
+.cfg-card-toggle:hover { text-decoration: underline; }
+.cfg-risk { display: inline-flex; color: var(--kn-danger); }
+.cfg-akibat { margin: 0; font-size: 13px; line-height: 18px; color: var(--kn-text-2); }
+.cfg-pita { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 13px; line-height: 18px; color: var(--kn-text-2); }
+.cfg-pita svg { flex: 0 0 auto; margin-top: 2px; }
+.cfg-pita.warn { color: var(--kn-warning-text); font-weight: 600; }
+.cfg-section-count { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--kn-text-2); }
 
 /* Pola UI 16 Nov — bilah atas pengaturan = satu baris polos (cari · Berlaku untuk · Tampilkan), bukan kotak berbayang;
    pita "nilai siapa yang diubah" menjadi satu baris kecil, bukan bilah penuh. */
@@ -616,9 +613,12 @@
 .cfg-search-wrap { flex: 1 1 260px; max-width: 420px; background: #fff; }
 .cfg-scope-ribbon { margin: 0 0 8px; padding: 0; background: transparent !important; border: 0 !important; font-size: 12px; }
 .cfg-group-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 8px; font-size: 13px; }
+.cfg-cari { flex: 0 1 260px; }
+.kn-toolbar .cfg-scope-box { flex-wrap: nowrap; }
+.kn-toolbar .cfg-scope-box .field { width: auto !important; min-width: 170px; }
 .cfg-toolbar .cfg-scope-box { flex-wrap: nowrap; }
 .cfg-toolbar .cfg-select-sm, .cfg-toolbar .field { width: auto !important; min-width: 170px; flex: 0 0 auto; }
-.cfg-scope-caption { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.cfg-scope-caption { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 400; color: var(--kn-text-2); white-space: nowrap; }
 
 /* ── Pola UI 16 Nov — gelombang Pengaturan (M43): Aturan Persetujuan, Kontrol dua orang, Peran & Hak Akses ─────────
    Daftar padat yang sama dengan daftar pengaturan pilot: satu kartu bergaris pemisah, satu baris per butir; rincian,
@@ -651,16 +651,18 @@
 
 /* Kontrol dua orang — nama (?) · jumlah orang ▾ · batas (hanya bila berlaku) · sumber. */
 .cfg-dual-row {
-  display: grid; grid-template-columns: minmax(160px, 1fr) 170px minmax(0, 250px) minmax(90px, max-content); align-items: center;
+  display: grid; grid-template-columns: minmax(160px, 1fr) 180px minmax(0, 320px) 140px; align-items: center;
   gap: 6px 12px; min-height: 44px; padding: 6px 12px; font-size: 13px;
 }
 .cfg-dual-row .cfg-select-sm { min-width: 0; width: 100%; }
+.cfg-dual-head { min-height: 34px; background: var(--kn-side); font-size: 12px; font-weight: 600; color: var(--kn-text-2); }
 .cfg-dual-limit { min-width: 0; }
 .cfg-dual-amount { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--kn-text-2); }
 .cfg-dual-money { flex: 0 1 150px; min-width: 110px; }
 .cfg-dual-source { text-align: right; }
 @media (max-width: 900px) {
   .cfg-dual-row { grid-template-columns: minmax(0, 1fr) 180px; }
+  .cfg-dual-head { display: none; }
   .cfg-dual-source { text-align: left; }
 }
 
@@ -728,3 +730,34 @@
 .cfg-role-line-clamp { display: block; min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfg-role-more > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--kn-action); width: fit-content; }
 .cfg-role-more[open] > summary { margin-bottom: 4px; }
+
+/* ── G7-L6 — kotak "Cari di semua pengaturan" di atas semua halaman Pengaturan. Saat ada yang dicari, isi halaman di
+   bawahnya disembunyikan (tidak dilepas: isian yang sedang dikerjakan tetap ada) dan hasil cari tampil menggantikannya. ── */
+.cfg-cari-global { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.cfg-cari-global.is-aktif ~ * { display: none !important; }
+.cfg-halaman-cocok { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: 13px; line-height: 20px;
+  color: var(--kn-text-2); }
+
+@media (max-width: 760px) {
+  .cfg-cards .cfg-card { padding: 10px 12px; }
+  .cfg-card-head { flex-wrap: wrap; gap: 4px 12px; }
+  .cfg-card-title { flex: 1 1 100%; }
+  .cfg-card-sisi { flex: 1 1 100%; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; }
+  .cfg-card-compact-val { text-align: left; }
+  .cfg-card-toggle, .cfg-section-toggle { min-height: 44px; }
+  .cfg-card-toggle { min-width: 44px; font-size: 14px; }
+  .cfg-link-btn { min-height: 44px; font-size: 14px; }
+  .cfg-card-foot { gap: 0 16px; }
+  .kn-toolbar .cfg-scope-box, .kn-toolbar .cfg-scope-box .field { flex: 1 1 100%; width: 100% !important; min-width: 0; }
+  .kn-toolbar .cfg-scope-box { flex-wrap: wrap; gap: 4px; }
+  .cfg-hub input.form-input, .cfg-hub textarea { font-size: 16px; }
+}
+
+/* G7-L6 — daftar rincian satu baris data di jendela (akun, perangkat, akun GL, …): nama isian kiri, isinya kanan. */
+.cfg-rincian { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14px; line-height: 20px; }
+.cfg-rincian dt { color: var(--kn-text-2); }
+.cfg-rincian dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--kn-text); }
+@media (max-width: 640px) {
+  .cfg-rincian { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .cfg-rincian dd { margin-bottom: 8px; }
+}

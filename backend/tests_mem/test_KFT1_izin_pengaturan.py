@@ -523,7 +523,8 @@ def test_U14_tab_pengaturan_mengikuti_izin_kuncinya():
         for g in groups:
             res |= {e["permission"][0] for e in registry.by_group(g) if not e["key"].startswith("commission.")}
         hitung[view] = res
-    # KF-T4 — delapan layar kelompok (+ Semua pengaturan); `settings-cfg-documents` / `settings-cfg-notify` jadi alias.
-    assert len(hitung) == 9
+    # KF-T4 — delapan layar kelompok (+ Semua pengaturan). G7-L6 — `settings-cfg-documents` kembali jadi layar sendiri
+    # (kelompok "Pengingat & dokumen"), jadi sembilan; `settings-cfg-notify` tetap alias.
+    assert len(hitung) == 10
     for view, res in hitung.items():
         assert set(VIEW_RESOURCE_OVERRIDES.get(view, [])) == res, view
