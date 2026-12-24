@@ -25,7 +25,8 @@ from db import db
 from services import pintu_status
 from core_utils import now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry
 from services import doc_refs_service as _refs   # INV-REF-04 — sapu tautan sebelum hapus
-from services.config_service import build_approval_chain, compute_order_pricing, get_effective_settings
+from services.config_service import build_approval_chain, compute_order_pricing
+from services.po_persetujuan import nilai as _build_approval   # G1-H — penilai yang sama dengan PO baru
 from services.supplier_service import ppn_mode_of   # PB-01 — harga termasuk/belum termasuk PPN
 
 AMENDABLE_STATUSES = {"waiting_approval", "pending", "receiving", "partial"}
@@ -205,33 +206,6 @@ async def _build_items(payload, old_items, received_map, supplier_id, old_suppli
                                          or (old or {}).get("inspection_requested")),
         })
     return raw_items
-
-
-async def _build_approval(entity_id, total_amount, supplier_id, items) -> Dict[str, Any]:
-    """Bangun ulang rantai approval dari nilai baru (2.a) + cek deviasi harga."""
-    from services.supplier_service import assess_price_deviation
-
-    appr = await build_approval_chain("purchase_order", total_amount, entity_id)
-    approval_chain = appr["approval_chain"]
-    needs_approval = appr["requires_approval"]
-    required_role = appr["required_role"]
-    approval_reason = "amount_threshold" if needs_approval else ""
-
-    settings = await get_effective_settings(entity_id)
-    threshold = float(settings.get("purchasing", {}).get("price_deviation_approval_percent", 10.0) or 10.0)
-    price_deviation = await assess_price_deviation(supplier_id, items, threshold) if supplier_id else \
-        {"flagged": False, "threshold_pct": threshold, "max_deviation_pct": 0.0, "items": []}
-    if price_deviation["flagged"]:
-        if not approval_chain:
-            appr = await build_approval_chain("purchase_order", total_amount, entity_id, force_level1_role="manager")
-            approval_chain = appr["approval_chain"]
-        needs_approval = True
-        required_role = approval_chain[0]["required_role"] if approval_chain else "manager"
-        approval_reason = "price_deviation" if approval_reason == "" else "amount_threshold+price_deviation"
-    return {
-        "approval_chain": approval_chain, "needs_approval": needs_approval,
-        "required_role": required_role, "approval_reason": approval_reason, "price_deviation": price_deviation,
-    }
 
 
 async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]:

@@ -17,7 +17,8 @@ import logging
 from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, timeline_entry, next_doc_number, rupiah
-from services.config_service import evaluate_approval, compute_order_pricing, get_effective_settings
+from services import po_persetujuan
+from services.config_service import compute_order_pricing
 logger = logging.getLogger(__name__)
 
 
@@ -207,9 +208,8 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     total_amount = pricing["total_amount"]
     grand_total = pricing["grand_total"]
 
-    appr = await evaluate_approval("purchase_order", total_amount, entity_id)
-    needs_approval = appr["requires_approval"]
-    required_role = appr["required_role"]
+    appr = await po_persetujuan.nilai(entity_id, total_amount, supplier_id, pricing["items"], periksa_harga=False)
+    needs_approval = appr["needs_approval"]
 
     sup_contact = " | ".join([x for x in [supplier.get("pic_name", ""), supplier.get("phone", "")] if x])
     now = now_iso()
@@ -240,11 +240,7 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
         "grand_total": grand_total, "tax_mode": "",
         "expected_delivery_date": rfq.get("needed_by_date", ""),
         "notes": f"Dari {rfq['rfq_number']}",
-        "status": "waiting_approval" if needs_approval else "pending",
-        "approval_required": needs_approval, "required_approval_role": required_role,
-        "approval_status": "pending" if needs_approval else "not_required",
-        "approval_amount": total_amount, "approval_reason": "amount_threshold" if needs_approval else "",
-        "price_deviation": {"flagged": False},
+        **po_persetujuan.kolom(appr, total_amount),
         "amount_paid": 0.0, "returned_amount": 0.0, "outstanding": round(grand_total, 2),
         "payment_status": "unpaid", "payments": [],
         "source_rfq_id": rfq["id"], "source_rfq_number": rfq["rfq_number"],
