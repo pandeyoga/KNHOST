@@ -204,7 +204,7 @@ export default function WaitingQueueBoard({
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {Icon ? <Icon size={15} className="shrink-0 text-kn-action" aria-hidden="true" /> : null}
-          <h3 className="line-clamp-2 text-fs-14 font-bold sm:line-clamp-1">
+          <h3 className="text-fs-14 font-bold sm:line-clamp-1">
             {judul} {unreadable ? "(—)" : `(${board.count ?? 0})`}
           </h3>
         </div>

@@ -51,12 +51,15 @@ const INBOX_CSV_COLUMNS = [
 const LAIN = "antrean:";                       // awalan kunci jenis yang isinya dari antrean server
 const CUPLIKAN = 5;
 
+const HARGA_SATUAN = new Set(["so_special_price", "price"]); // nilainya harga per satuan yang diminta, bukan nilai dokumen
 const keterangan = (it) => [it.subtitle, it.meta].filter(Boolean).join(" · ");
 const kolomInbox = (semua) => [
   { key: "title", header: "Dokumen", mobile: "title", lebar: 180, render: (it) => <span className="font-semibold">{it.title}</span> },
   semua && { key: "kind", header: "Jenis", mobile: "badge", lebar: 130, render: (it) => KIND_META[it.kind]?.label || it.kind },
   { key: "ket", header: "Pihak dan alasan", mobile: "subtitle", lebar: semua ? 240 : 220, render: keterangan },
-  { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (it) => (it.amount != null ? formatCurrency(it.amount) : null) },
+  { key: "amount", header: "Nilai", align: "right", mobile: "amount",
+    render: (it) => (it.amount == null ? null
+      : <>{formatCurrency(it.amount)}{HARGA_SATUAN.has(it.kind) && <span className="text-fs-12 text-kn-text-2"> /satuan</span>}</>) },
   // Pengaju dan pemutus tampil saat satu jenis dipilih dan di jendela putusannya; di "Semua" tempatnya untuk jenis dan alasan.
   !semua && { key: "requester", header: "Pengaju", priority: 1, lebar: 120, render: (it) => actorLabel(it.requester) },
   !semua && { key: "butuh", header: "Pemutus", priority: 2, lebar: 110, render: (it) => butuhLabel(it) },
