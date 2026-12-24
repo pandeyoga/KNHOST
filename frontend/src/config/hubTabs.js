@@ -136,14 +136,14 @@ export const HUB_TABS = {
     // "Spesifikasi Produk" DIKONSOLIDASIKAN ke form Permintaan Sample (bagian 3) & panel
     // "Master data" di rincian sample — tab terpisah dihapus (permintaan pemilik 2026-09).
     // UAT 24 Okt (P4.1, permintaan pemilik) — DUA PINTU: produk baru (handfeel → labdip → produk) & uji ulang SKU.
-    { view: "rnd-samples", label: "R&D Produk Baru",  roles: ["admin", "manager", "sales", "warehouse", "md", "sales_admin"] },
+    { view: "rnd-samples", label: "Sample R&D",  roles: ["admin", "manager", "sales", "warehouse", "md", "sales_admin"] },
     { view: "rnd-revalidation", label: "Uji Ulang", roles: ["admin", "manager", "sales", "warehouse", "md", "sales_admin"] },
     // 23 Okt — tab tetap TIDAK tampil (keputusan pemilik di atas), tetapi alamatnya hidup kembali sebagai alias
     // tersembunyi: antrean "Spesifikasi produk menunggu ACC" (dasbor/Pusat Persetujuan Manajer) & Jejak Dokumen
     // menautkan ke `rnd-specs` — dulu tautan itu melempar pengguna ke Beranda.
     { view: "rnd-specs", label: "Spesifikasi Barang", roles: ["admin", "manager", "sales", "md", "sales_admin"], hidden: true, aliasOf: "rnd-samples" },
     // Fase 3 · P8 (D-24b, keputusan pemilik 26 Okt) — tab Labdip/Handfeel/Proofing dicabut: galeri per jenis = mode
-    // Galeri + chip jenis di R&D Produk Baru (alias `rnd-labdip` dkk. → `rnd-samples` {mode:"gallery", type}).
+    // Galeri + chip jenis di Sample R&D (alias `rnd-labdip` dkk. → `rnd-samples` {mode:"gallery", type}).
     { view: "rnd-reports", label: "Laporan R&D",        roles: ["admin", "manager"] },
   ],
   // MARKETING — sosial media & kalender konten.
