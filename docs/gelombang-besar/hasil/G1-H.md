@@ -1,6 +1,5 @@
 # G1-H — Pesanan khusus jalur makloon benar dari sample sampai laba
-
-Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 dan 2. Status: menunggu tinjauan ulang.
+Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 dan 2. Status: menunggu tinjauan ulang (tergabung dengan G7-L2, G7-T, G6-A putaran 2).
 
 ## Yang berubah untuk pengguna
 - **Realisasi (X1-01).** Realisasi dari pesanan khusus maupun Permintaan Pembelian (PR) melahirkan order makloon atau PO yang tertaut ke barangnya.
@@ -15,33 +14,35 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 dan 2. Status: menunggu ti
 
 ### Putaran 3
 - **Satu nilai di semua tempat.** Daftar, rincian, pratinjau, cetakan + terbilang, unduhan, meja kerja, dan HP membaca satu hitungan server
-  (`special_order_nilai`): sesudah menjadi pesanan penjualan angkanya sama dengan pesanan itu dan tagihannya. Barang batal tetap tercetak, bertanda "Batal",
-  tidak dijumlah; barang yang sisanya ditutup menulis jumlah berlaku; nilai awal disebut "Semula …" bila berbeda.
-- **Dari makloon ke beli tidak buntu.** Tombol Buat PR dinilai per barang; barang yang jalurnya diputus beli tidak menunggu rilis R&D; PR/PO dari pintu mana pun
-  (pesanan, halaman PR, gabungan, RFQ, PR manual) tercatat di barangnya. Sesudah barang diterima, biaya, tanda rugi, dan HPP baris pesanan penjualan
-  mengikuti harga belinya; harga jual yang sudah dikunci tetap.
+  (`special_order_nilai`), sama dengan pesanan penjualan dan tagihannya. Barang batal tercetak bertanda "Batal", tidak dijumlah; nilai awal = "Semula …".
+- **Dari makloon ke beli tidak buntu.** Tombol Buat PR per barang, tidak menunggu rilis R&D; PR/PO dari pintu mana pun tercatat di barangnya. Biaya, tanda
+  rugi, dan HPP baris pesanan penjualan mengikuti harga belinya; harga jual yang sudah dikunci tetap.
 - **"Siap"** hanya bila semua barang yang tidak batal/ditutup tersedia cukup, termasuk yang belum punya dokumen dan yang masih ditahan QC.
-- **Nama pemasok/mitra** di kalimat alasan, penghalang, dan riwayat ikut disamarkan dengan izin yang sama dengan kolomnya.
-- **Pemasok bukan pemenang** lewat halaman PR: wajib beralasan, peringatannya sama dengan pintu realisasi.
-- **Eskalasi gudang** tanpa kiriman tidak lagi menulis "Ditutup"; **batal barang** saat "Terkonfirmasi" menyegarkan jumlah dan sisanya.
+- **Pemasok bukan pemenang** lewat halaman PR wajib beralasan. Nama pemasok/mitra di alasan dan riwayat disamarkan dengan izin yang sama dengan kolomnya.
 - **Laba** berlabel "Perkiraan laba"; bila seluruhnya terkirim, "Laba nyata" dari HPP yang sudah dijurnal tampil di sebelahnya (hanya yang berizin melihat HPP).
 
-## Bukti
-Server nyata (salinan data audit):
+### Penggabungan dengan G7-L2, G7-T, dan G6-A putaran 2
+- **Jumlah terbeli satu sumber:** catatan realisasi di PR (G6-A). `tautkan_po` hanya menaut, mencatat pemasok lain per PO, dan memperingatkan. PR manual
+  ikut: PO-nya dikurangi, ditutup, batal, atau lahir dari RFQ → jumlah, "Beli sisa …", dan biaya di pesanannya ikut, dalam satuan pesanannya.
+- **Server mati di tengah:** PO dari PR tetap tertaut tepat sekali dengan harga dan alasannya; pesanan yang barangnya lulus QC tetap menjadi "Siap".
+  Barang yang ditolak QC tidak terhitung tersedia.
+- **Tombol di pesanan** hanya membeli barang pesanan itu, bukan seluruh isi PR manualnya. Di HP, PR bisa dicentang untuk digabung.
+- **Lacak:** tahap Kirim selesai saat pesanan "Dikirim". **Saran beli ulang** hanya menghitung sisa permintaan yang belum menjadi PO.
 
-| Kasus | Dulu | Sekarang |
+## Bukti
+| Kasus (server nyata, salinan data audit) | Dulu | Sekarang |
 |---|---|---|
 | Rp9.000/meter, 100 meter, jual Rp25.000/yard | untung 177,78 % | rugi 9,59 % (biaya Rp27.652/yard; HPP nyata Rp28.706) |
 | Borongan Rp2.000.000/lot, 100 yard | jasa Rp822.960; permintaan Rp200.000.000 | jasa Rp2.000.000; permintaan Rp3.942.256 |
 | Sisa ditutup, 88,64 dari 100 yard | cetakan Rp2.500.000 | Rp2.459.760 di semua tempat, sama dengan tagihannya |
 | Makloon dialihkan ke beli Rp65.000/yard | biaya lama, tidak bisa membuat PR | biaya Rp65.000 di harga, SKU, dan pesanan penjualan; laba nyata −Rp4.900.000 |
 
-Pesanan baru dijalankan utuh di server sesudah digabung dengan G6-A: makloon dialihkan ke beli, PR per barang, PO tertaut, biaya mengikuti PO, "Siap"
-baru muncul sesudah barang terakhir lulus QC, neraca seimbang. Uji: 151 `test_GB_G1H_*`/`test_GB_G6-A_*` dan 422 uji terkait lulus (perbaikannya merah dulu);
-170 uji layar terkait lulus; 16 penjaga lolos (doc_fence, pintu_status, scope_guard, atomic_claim, list_export, dan lain-lain). Layar dibuka di 1366 dan 390 px:
-daftar, rincian, harga, pratinjau cetakan, Meja MD, Meja Admin Sales (komputer), halaman PR; tidak ada galat, tidak ada yang melebar. Sesudah itu keterangan
-kolom Nilai di daftar dipendekkan menjadi "Semula …" (lulus uji layar, belum dibangun ulang). Uji lama yang diubah karena aturannya berubah:
-`mejaG2DocPreviewPenjualan` (barang batal tetap tampil bertanda "Batal"). Belum dijalankan: seluruh `tests_mem`, seluruh jest, gate (bagian integrator).
+Pesanan utuh di server nyata: makloon dialihkan ke beli, PR per barang, PO, "Siap" sesudah barang terakhir lulus QC, neraca seimbang. Sesudah penggabungan
+terakhir: PR manual 54,86 m → PO pemasok lain → dikurangi → "Beli sisa 27,19 yard" → batal → RFQ → batal; jumlah dan biayanya benar di tiap langkah.
+UJI_BELUM
+Layar di 1366 dan 390 px: daftar, rincian, harga, cetakan, Meja MD, Meja Admin Sales, dan halaman PR (daftar, gabung, rincian, kedua dialog PO); tidak ada
+galat, tidak melebar. Belum dibangun ulang: tombol saran gabung PR (ukurannya diuji di peramban) dan panel pemenuhan. Uji lama yang diubah karena aturannya
+berubah: `mejaG2DocPreviewPenjualan` (barang batal tampil bertanda "Batal"). Belum dijalankan: `tests_mem` penuh, jest penuh, gate (bagian integrator).
 
 ## Dampak ke fitur lain
 - "Siap" kini menunggu lulus QC: pesanan yang dulu langsung "Siap" saat barang tiba menunggu keputusan QC.
@@ -55,6 +56,5 @@ kolom Nilai di daftar dipendekkan menjadi "Semula …" (lulus uji layar, belum d
 ## Belum / temuan di luar unit
 - Barang yang sudah diambil gudang tetapi belum dikirim tidak punya cara "kembalikan"; batal barang belum melepas cadangan potong pada roll.
 - Order makloon dengan klaim kekurangan yang belum diputus masih terbuka, jadi menahan tutup sisa.
-- Saran beli ulang (`purchase_requisition_service.py`) bisa dobel; PO yang diketik langsung tanpa PR belum tertaut ke pesanan khusus.
-- "Laba nyata" belum memperhitungkan retur. Tahap "Kirim" di layar lacak baru selesai saat pesanan "Selesai", jadi pesanan "Dikirim" masih
-  tertulis "Sekarang: Kirim di Gudang" (`special_order_perkiraan.py:205-207`).
+- PO yang diketik langsung tanpa PR belum tertaut ke pesanan khusus. "Laba nyata" belum memperhitungkan retur.
+- Keputusan RFQ dan "Siap" sesudah terima makloon tanpa QC belum punya pelanjut bila server mati di tengah (`rfq_service.award_rfq`).

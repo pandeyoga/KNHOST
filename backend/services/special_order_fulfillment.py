@@ -663,7 +663,7 @@ async def _dok_po(po: Dict[str, Any], pr: Dict[str, Any], n: Dict[str, Any]) -> 
 async def samakan_dokumen_po(pr: Dict[str, Any], po_id: str, catatan: str, actor_name: str) -> None:
     """G6-A — jumlah satu PO berubah (`pr_sourcing_service.samakan_realisasi_po`) → catatan dokumennya di pesanan khusus ikut,
     dengan jejak di riwayat pesanan. G1-H — termasuk pesanan yang barangnya dibeli lewat PR manual."""
-    from services.special_order_beli import barang_dari_pr
+    from services.special_order_beli import barang_dari_pr, samakan_biaya
     try:
         for od, n, _it, _pr in await barang_dari_pr(pr):
             lama = next((d for d in n["state"].get("docs") or [] if d.get("type") == "po" and d.get("id") == po_id), None)
@@ -673,6 +673,7 @@ async def samakan_dokumen_po(pr: Dict[str, Any], po_id: str, catatan: str, actor
             await db.special_orders.update_one({"id": od["id"], f"fulfillment.{n['key']}.docs.id": po_id}, {
                 "$set": {f"fulfillment.{n['key']}.docs.$.quantity": jumlah, "updated_at": now_iso()},
                 "$push": {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": actor_name, "note": catatan}}})
+            await samakan_biaya(od["id"], {"name": actor_name, "email": ""})   # rata-rata beberapa PO bergeser
     except Exception as exc:  # noqa: BLE001 — catatan turunan; panel membaca jumlah PO yang berlaku saat ditampilkan
         logger.warning("[fulfillment] catatan PO %s di pesanan belum disamakan: %s", po_id, exc)
 

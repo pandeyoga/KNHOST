@@ -26,7 +26,8 @@ async def _pr_manual(klien, h, db, d, *, tambahan=(), qty=100.0, unit="yard"):
     await db.md_samples.update_one({"id": od["sample_ids"][0]}, {"$set": {"decision.partner_kind": "supplier"}})
     await db.products.update_one({"id": w["v"]}, {"$set": {"special_order_id": od["id"]}})
     r = await klien.post("/api/purchase-requisitions", headers=h, json={
-        "entity_id": KSC, "source": "manual", "warehouse_id": d["wh"], "reason": "beli jadi", "submit_now": True, "items": [
+        "entity_id": KSC, "source": "manual", "warehouse_id": d["wh"], "reason": "beli jadi", "route_reason": "beli jadi",
+        "submit_now": True, "items": [
             {"product_id": v, "quantity": q, "unit": u, "est_price": 40000, "fulfillment_mode": "purchase"}
             for v, q, u in ((w["v"], qty, unit), *tambahan)]})
     assert r.status_code == 200, r.text
@@ -77,6 +78,10 @@ async def test_pr_manual_po_dikurangi_sisanya_dari_pemenang(klien, kepala_admin,
     assert [it["realized_qty"] for it in (await baca_pr(db, pr))["items"]] == [100, 0]
     # Biaya = rata-rata tertimbang jumlah yang masih berlaku: 60 × 36.000 + 40 × 40.000.
     assert (await db.special_orders.find_one({"id": od["id"]}))["pricing"]["cost_price"] == 37600
+    r = await klien.post(f"/api/purchase-orders/{pos[1]['id']}/cancel", headers=kepala_admin, json={"reason": "tidak jadi dibeli"})
+    assert r.status_code == 200, r.text
+    assert await _tercatat(db, od) == [60, 0] and (await _barang(klien, kepala_admin, od))["sisa_beli"] == 40
+    assert (await db.special_orders.find_one({"id": od["id"]}))["pricing"]["cost_price"] == 36000
 
 
 async def test_pr_manual_satuan_lain_dicatat_dalam_satuan_pesanan(klien, kepala_admin, db, d):  # noqa: F811
