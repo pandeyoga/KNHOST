@@ -72,18 +72,17 @@ const ID_LABEL = { npwp: "NPWP", nik: "NIK" };
 const StatusFaktur = ({ status }) => <StatusBadge domain="tax_invoice" status={status} testId="fkt-status" />;
 
 /** Data pajak pembeli belum lengkap — teks oranye di samping nama; membuka kartu pelanggan (lengkapi di sana). */
-function DataKurang({ fkt, onOpen }) {
+function DataKurang({ fkt, onOpen, ringkas = false }) {
   if (!(fkt.data_incomplete || []).length) return null;
-  const teks = (fkt.data_incomplete || []).map((k) => KURANG_LABEL[k] || k).join(" · ");
-  const isi = <><AlertTriangle size={12} aria-hidden="true" className="shrink-0" />Data pajak belum lengkap</>;
-  const cls = "inline-flex items-center gap-1 text-fs-12 text-kn-warning-text";
+  const teks = `Data pajak belum lengkap: ${(fkt.data_incomplete || []).map((k) => KURANG_LABEL[k] || k).join(", ")}`;
+  const isi = <><AlertTriangle size={12} aria-hidden="true" className="shrink-0" /><span className={ringkas ? "sr-only" : ""}>Data pajak belum lengkap</span></>;
   if (onOpen && fkt.customer_id) {
     return (
-      <button type="button" className={`${cls} hover:underline`} data-testid={`fkt-incomplete-${fkt.id}`}
-        title={`${teks} — buka kartu pelanggan`} onClick={(e) => { e.stopPropagation(); onOpen(fkt); }}>{isi}</button>
+      <button type="button" className="kn-tanda-peringatan" data-testid={`fkt-incomplete-${fkt.id}`}
+        title={`${teks}. Klik untuk membuka kartu pelanggan.`} onClick={(e) => { e.stopPropagation(); onOpen(fkt); }}>{isi}</button>
     );
   }
-  return <span className={cls} data-testid={`fkt-incomplete-${fkt.id}`} title={teks}>{isi}</span>;
+  return <span className="kn-tanda-peringatan" data-testid={`fkt-incomplete-${fkt.id}`} title={teks}>{isi}</span>;
 }
 
 /** TX-T2 — sumber faktur: pesanan (bisa dibuka) + surat jalan / nota kredit di belakangnya. */
@@ -259,7 +258,7 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
   const columns = [
     { key: "number", header: "Nomor", mobile: "subtitle", render: (f) => <b className="text-kn-action">{f.number}</b> },
     { key: "customer_name", header: "Pembeli", mobile: "title", lebar: 230,
-      render: (f) => <span title={f.customer_name}>{f.customer_name || "—"} <DataKurang fkt={f} onOpen={openCustomer} /></span> },
+      render: (f) => <span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate" title={f.customer_name}>{f.customer_name || "—"}</span><DataKurang fkt={f} onOpen={openCustomer} ringkas /></span> },
     { key: "source", header: "Sumber", priority: 2, lebar: 190, render: (f) => <SumberFaktur fkt={f} perms={perms} /> },
     { key: "nsfp", header: "NSFP", priority: 1,
       render: (f) => <span data-testid={`fkt-nsfp-text-${f.id}`} className={f.nsfp ? "tabular-nums" : "text-kn-warning-text"}>{f.nsfp || "Belum diisi"}</span> },

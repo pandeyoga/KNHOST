@@ -287,7 +287,7 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
 
   return (
     <div data-testid="closing-view">
-      <DesktopOnlyNotice testId="closing-desktop-notice" what="Tutup Buku" />
+      <DesktopOnlyNotice testId="closing-desktop-notice" what="Tutup Buku" hint="Semua fungsi tetap bisa dipakai di HP." />
       <ListToolbar testId="closing-toolbar" actions={entityId ? (
         <>
           {/* AG-T3 — "Tanya soal layar ini" untuk periode terpilih (Asisten Keuangan; tampil menurut izin). */}

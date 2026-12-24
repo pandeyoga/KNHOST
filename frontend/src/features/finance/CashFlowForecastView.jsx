@@ -60,12 +60,16 @@ export default function CashFlowForecastView({ selectedEntity }) {
 
   return (
     <div data-testid="cashflow-forecast-view">
-      <ListToolbar testId="fcst-toolbar" actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="fcst-refresh" onClick={load} />}>
+      <ListToolbar testId="fcst-toolbar" actions={(
+        <>
+          <HelpTip label="Proyeksi kas" text="Uang masuk = tagihan pelanggan yang belum lunas, jatuh tempo menurut termin pelanggan. Uang keluar = tagihan pemasok dan tagihan biaya yang sudah dicatat, menurut jatuh temponya. Kas awal = saldo buku besar akun kas dan bank." />
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="fcst-refresh" onClick={load} />
+        </>
+      )}>
         <FilterSelect testId="fcst-daftar" ariaLabel="Daftar yang dilihat" value={daftar} onChange={setDaftar} options={[
           { key: "ar", label: "Uang masuk", count: ar.length }, { key: "ap", label: "Uang keluar", count: ap.length }]} />
         <FilterSelect testId="fcst-waktu" ariaLabel="Jatuh tempo" value={waktu} onChange={(v) => setWaktu(v || "")}
           options={[{ key: "", label: "Semua jatuh tempo" }, ...buckets.map((b) => ({ key: b.key, label: b.label }))]} />
-        <HelpTip label="Proyeksi kas" text="Uang masuk = tagihan pelanggan yang belum lunas, jatuh tempo menurut termin pelanggan. Uang keluar = tagihan pemasok dan tagihan biaya yang sudah dicatat, menurut jatuh temponya. Kas awal = saldo buku besar akun kas dan bank." />
       </ListToolbar>
       <EntityScopeBanner meta={data?.scope_meta} />
       <div className="kn-metrics mb-3" data-jumlah="4">

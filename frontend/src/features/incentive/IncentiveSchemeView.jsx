@@ -322,7 +322,7 @@ function IsiSkema({ entityId, entities, cfgFocus }) {
           <p className="text-fs-12 text-kn-warning-text" data-testid="scheme-rates-strategy">
             {`Cara menghitung komisi PT ini “${labelStrategi || "Berjenjang dari pencapaian target"}”: tarif di bawah tidak dipakai. Ubah di baris Cara menghitung komisi.`}</p>
         )}
-        <p className="text-fs-12 text-kn-text-2" data-testid="scheme-rates-effective">{TEKS_BERLAKU}</p>
+        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="scheme-rates-effective">{TEKS_BERLAKU}</p>
         <ArticleRatesTable entityId={entityId} pt={pt} ptPendek={ptPendek} bawaanBatas={bawaanBatas}
           bolehSemuaPt={info.lintasPt === true} dasarHarga={info.dasarHarga} />
       </Bagian>

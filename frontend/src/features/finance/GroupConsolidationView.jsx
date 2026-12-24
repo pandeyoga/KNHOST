@@ -232,15 +232,19 @@ export default function GroupConsolidationView({ entities = [] }) {
 
   return (
     <div data-testid="group-consolidation-view">
-      <DesktopOnlyNotice testId="cons-desktop-notice" what="Konsolidasi grup" />
-      <ListToolbar testId="cons-toolbar" actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="cons-refresh" onClick={load} />}>
+      <DesktopOnlyNotice testId="cons-desktop-notice" what="Konsolidasi grup" hint="Semua fungsi tetap bisa dipakai di HP." />
+      <ListToolbar testId="cons-toolbar" actions={(
+        <>
+          <HelpTip label="Konsolidasi" testId="cons-pnl-caption" text="Grup = jumlah semua PT ditambah eliminasi antar-PT. Eliminasi menghapus transaksi antar-PT supaya tidak terhitung dua kali; hanya mengubah laporan grup, bukan jurnal tiap PT." />
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="cons-refresh" onClick={load} />
+        </>
+      )}>
         <FilterSelect testId="cons-tab" ariaLabel="Laporan" value={tab} onChange={setTab} options={[
           { key: "pnl", label: "Laba Rugi" }, { key: "bs", label: "Neraca" }, { key: "elim", label: "Eliminasi antar-PT", count: manualElims.length + autoElims.length }]} />
         {tab === "pnl"
           ? <FilterSelect testId="cons-year" ariaLabel="Tahun" value={year} onChange={setYear} options={years.map((y) => ({ key: y.value, label: y.label }))} />
           : <span className="inline-flex items-center gap-2 text-fs-13"><span className="text-kn-text-2">Per tanggal</span>
             <KNDatePicker data-testid="cons-asof" className="w-[164px]" clearable={false} value={asOf} onChange={setAsOf} /></span>}
-        <HelpTip label="Konsolidasi" testId="cons-pnl-caption" text="Grup = jumlah semua PT ditambah eliminasi antar-PT. Eliminasi menghapus transaksi antar-PT supaya tidak terhitung dua kali; hanya mengubah laporan grup, bukan jurnal tiap PT." />
       </ListToolbar>
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="cons-error" />
       {/* Fase 4 · R2 (G1-33) — entri eliminasi basi dari server (R6); diam bila field tidak ada. */}

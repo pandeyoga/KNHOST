@@ -70,7 +70,7 @@ export default function FinancialStatementsView({ selectedEntity }) {
 
   return (
     <div data-testid="financial-statements-view">
-      <DesktopOnlyNotice testId="fs-desktop-notice" what="Laporan Keuangan" />
+      <DesktopOnlyNotice testId="fs-desktop-notice" what="Laporan Keuangan" hint="Semua fungsi tetap bisa dipakai di HP." />
       <TraceNotice notice={traceNotice} onDismiss={() => setTraceNotice("")} testId="fs-trace-notice" />
       {tab === "pl" && <IncomeStatementTab selectedEntity={selectedEntity} drill={drill} restore={restore} pemilih={pemilih} />}
       {tab === "bs" && <BalanceSheetTab selectedEntity={selectedEntity} drill={drill} restore={restore} pemilih={pemilih} />}
@@ -140,6 +140,7 @@ function IncomeStatementTab({ selectedEntity, drill, restore, pemilih }) {
     <div data-testid="fs-income-statement">
       <ListToolbar testId="fs-pl-toolbar" actions={(
         <>
+          <HelpTip label="Laba Rugi" text="Diturunkan dari jurnal yang tidak dianulir. Laba bersih = pendapatan dikurangi HPP dan beban operasional. Klik nama akun untuk melihat mutasinya di buku besar." />
           <IconButton icon={RefreshCw} label="Muat ulang" testId="fs-pl-refresh" onClick={load} />
           <Button icon={Download} testId="fs-pl-export" onClick={doExport}>Unduh</Button>
         </>
@@ -150,7 +151,6 @@ function IncomeStatementTab({ selectedEntity, drill, restore, pemilih }) {
         {mode === "month" && <KNMonthPicker data-testid="fs-pl-period-month" value={bulan} onChange={setBulan} className="w-[180px]" />}
         {mode === "year" && <FilterSelect testId="fs-pl-period-year" ariaLabel="Tahun" value={tahun} onChange={setTahun}
           options={years.map((y) => ({ key: y.value, label: y.label }))} />}
-        <HelpTip label="Laba Rugi" text="Diturunkan dari jurnal yang tidak dianulir. Laba bersih = pendapatan dikurangi HPP dan beban operasional. Klik nama akun untuk melihat mutasinya di buku besar." />
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
       <div className="mb-3"><MetricRow testId="fs-pl-angka" items={[
@@ -218,6 +218,10 @@ function BalanceSheetTab({ selectedEntity, drill, restore, pemilih }) {
     <div data-testid="fs-balance-sheet">
       <ListToolbar testId="fs-bs-toolbar" actions={(
         <>
+          {/* Keputusan pemilik K-01/K-02 (26 Okt) — Neraca = buku besar; layar operasional memakai sub-buku. Disebut terang. */}
+          <HelpTip label="Neraca" testId="bs-source-label" text={"Sumber: saldo buku besar. Ekuitas termasuk laba tahun berjalan sehingga aset = kewajiban + ekuitas. "
+            + "Piutang Usaha hanya memuat penjualan yang sudah dikirim, sedangkan layar Piutang dan Dasbor Keuangan memakai dokumen yang belum lunas "
+            + "(termasuk pesanan yang belum dikirim), jadi angkanya bisa lebih besar. Kas dan setara kas = saldo buku besar akun kas dan bank."} />
           <IconButton icon={RefreshCw} label="Muat ulang" testId="fs-bs-refresh" onClick={load} />
           <Button icon={Download} testId="fs-bs-export" onClick={doExport}>Unduh</Button>
         </>
@@ -230,10 +234,6 @@ function BalanceSheetTab({ selectedEntity, drill, restore, pemilih }) {
           Bandingkan dengan
         </label>
         {comparative && <KNDatePicker data-testid="fs-bs-compare-asof" className="w-[164px]" clearable={false} value={compareAsOf} onChange={setCompareAsOf} />}
-        {/* Keputusan pemilik K-01/K-02 (26 Okt) — Neraca = buku besar; layar operasional memakai sub-buku. Disebut terang. */}
-        <HelpTip label="Neraca" testId="bs-source-label" text={"Sumber: saldo buku besar. Ekuitas termasuk laba tahun berjalan sehingga aset = kewajiban + ekuitas. "
-          + "Piutang Usaha hanya memuat penjualan yang sudah dikirim, sedangkan layar Piutang dan Dasbor Keuangan memakai dokumen yang belum lunas "
-          + "(termasuk pesanan yang belum dikirim), jadi angkanya bisa lebih besar. Kas dan setara kas = saldo buku besar akun kas dan bank."} />
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
       <div className="mb-3"><MetricRow testId="fs-bs-angka" items={[

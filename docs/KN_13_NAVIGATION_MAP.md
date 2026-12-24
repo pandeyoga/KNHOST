@@ -588,6 +588,12 @@ Penjualan tanpa Komisi & Insentif. Alamat lama: `sales-performance` → Capaian 
 `incentive-schemes` → Target & Aturan (`incentive-setup`), `since: "KM-T5"`; rute cadangan merender layar tujuan. Kunci
 `commission.*` dari Pusat Pengaturan membuka Target & Aturan (`COMMISSION_HOME`).
 
+G7-L5 (Des 2026) — tiga tab baru, izinnya sama dengan layar asalnya dan ikut tersembunyi bila layar asalnya disembunyikan:
+**Aturan Insentif** (`incentive-rules`: komponen, definisi angka, pencocokan; `incentive-setup` kini **Target Sales**),
+**Masukan Bulanan** (`hr-pay-inputs`; `hr-pay-components` kini **Komponen Gaji**), dan **Pencocokan PPN** di hub Pajak
+(`tax-output-recon`, dulu tab di Faktur Keluaran). Alamat lama tetap membuka layar asalnya. Nama "Target & Aturan" dan
+"Komponen & Masukan" di catatan lama berkas ini = pasangan tab baru tersebut.
+
 KA-9 — hub Kinerja & Insentif lima tab (Capaian · Lembar Insentif · **Skema & Tarif** · Target & Aturan · KPI Karyawan).
 `incentive-rates` dan `incentive-schemes` kini alias ke Skema & Tarif (`incentive-scheme`, `since: "KA-9"`); kunci
 `commission.*` (`COMMISSION_HOME`, tautan "Bawaan komisi sales" di Pengaturan, Master per Badan Usaha › tarif insentif)
@@ -879,7 +885,7 @@ SIDEBAR (grouped, collapsible, role-filtered)
   (💼 Kas & Aset — DIHAPUS MN-T1: Kas Kecil → Keuangan › Kas & Bank, Kendaraan → Gudang & Logistik, Aset Tetap →
      Akuntansi & Pajak; alamat `?view=kas-aset` → Kas Kecil)
   👥 SDM (HRD) ✅
-     ├── Karyawan · Kehadiran · Penggajian (Proses Gaji · Setoran & Pajak — PK-22, PY-T4 · Komponen & Masukan — PY-T1; Slip Gaji = panel "Cari slip") · Kinerja & Insentif (MN-T1; KM-T5/KA-9: Capaian · Lembar Insentif · Skema & Tarif · Target & Aturan · KPI Karyawan)
+     ├── Karyawan · Kehadiran · Penggajian (Proses Gaji · Setoran & Pajak — PK-22, PY-T4 · Komponen Gaji · Masukan Bulanan — G7-L5; Slip Gaji = panel "Cari slip") · Kinerja & Insentif (MN-T1; KM-T5/KA-9: Capaian · Lembar Insentif · Skema & Tarif · Target Sales · Aturan Insentif — G7-L5 · KPI Karyawan)
   📊 Analitik (BI)
      └── Sales / Stock / Finance / HR dashboards 🆕
   📝 Dokumen

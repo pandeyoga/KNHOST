@@ -25,7 +25,7 @@ const KELAS = { judul: "kn-lap-judul", jumlah: "kn-lap-jumlah", akhir: "kn-lap-a
 function NamaAkun({ row, onAkun }) {
   const isi = (
     <>
-      {row.kode ? <span className="inline-block w-[84px] tabular-nums text-kn-text-2">{row.kode}</span> : null}
+      {row.kode ? <span className="inline-block w-[84px] tabular-nums text-kn-text-2 max-sm:block max-sm:text-fs-12 max-sm:font-normal">{row.kode}</span> : null}
       {row.nama}
       {row.catatan ? <span className="ml-2 text-fs-12 font-normal text-kn-text-2" data-testid={row.catatanId}>{row.catatan}</span> : null}
     </>

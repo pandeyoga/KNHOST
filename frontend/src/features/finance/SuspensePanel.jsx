@@ -8,7 +8,11 @@ import MoneyInput from "../../components/MoneyInput";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, AlertTriangle, CheckCircle2, ArrowLeftRight } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import { HelpTip } from "../../components/ListPageParts";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { angkaRp } from "./ReportTable";
 import KNSelect from "../../components/KNSelect";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import KNDatePicker from "../../components/KNDatePicker";
@@ -102,104 +106,79 @@ export default function SuspensePanel({ refreshKey, accounts = [], entities = []
     }
   };
 
-  if (loading) return <p className="text-[12px] text-[#8E8E93] py-6 text-center" data-testid="suspense-loading">Memuat saldo suspense…</p>;
+  if (loading) return <p className="text-fs-12 text-kn-text-2 py-6 text-center" data-testid="suspense-loading">Memuat saldo suspense…</p>;
 
   return (
     <div data-testid="suspense-panel">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="suspense-error" />
 
       {/* Banner saldo */}
-      <div className={`mb-3 rounded-md border text-[12px] px-3 py-2.5 flex items-center gap-2 ${isZero ? "bg-[#E6F6EC] border-[#BDE5CC] text-[#1B7F4B]" : "bg-[#FDF3E7] border-[#F0D9B8] text-[#B9770E]"}`} data-testid="suspense-banner">
-        {isZero ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
-        <div>
-          <span className="font-bold">Akun Suspense (1-9999): </span>
-          <span data-testid="suspense-balance" className="tabular-nums font-bold">{formatCurrency(balance)}</span>
-          <span className="ml-2 text-[11px] opacity-80">
-            {isZero ? "Sudah nol — aman untuk tutup buku." : "Belum nol — reklasifikasi ke akun yang benar sebelum tutup buku."}
-          </span>
-        </div>
-        <button data-testid="suspense-refresh" className="icon-button ml-auto" onClick={load} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={13} /></button>
+      <div className={`mb-3 flex items-center gap-2 rounded-lg px-3 py-2 text-fs-14 ${isZero ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-warning-soft text-kn-warning-text"}`} data-testid="suspense-banner">
+        {isZero ? <CheckCircle2 size={16} aria-hidden="true" className="shrink-0" /> : <AlertTriangle size={16} aria-hidden="true" className="shrink-0" />}
+        <span className="min-w-0">
+          <b>Akun sementara 1-9999: <span data-testid="suspense-balance" className="tabular-nums">{formatCurrency(balance)}</span>.</b>{" "}
+          {isZero ? "Sudah nol, aman untuk tutup buku." : "Pindahkan ke akun yang benar sebelum tutup buku."}
+        </span>
+        <span className="ml-auto inline-flex shrink-0 items-center gap-2">
+          <HelpTip label="Akun sementara" testId="suspense-help" text="Menampung transaksi yang belum jelas alokasinya, misalnya kas masuk tanpa identitas. Pindahkan ke akun yang benar supaya Laba Rugi dan Neraca tepat sebelum tutup buku." />
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="suspense-refresh" onClick={load} />
+        </span>
       </div>
 
       {/* Form reklasifikasi */}
       {!isZero && (
-        <div className="rounded-lg border border-[#EFF0F2] p-3 mb-4 bg-[#FCFCFD]" data-testid="suspense-reclass-form">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93] mb-2 flex items-center gap-1"><ArrowLeftRight size={13} /> Reklasifikasi Saldo Suspense</p>
+        <div className="mb-4 rounded-lg border border-kn-divider p-3" data-testid="suspense-reclass-form">
+          <h4 className="mb-2 text-fs-14 font-bold text-kn-text">Pindahkan saldo akun sementara</h4>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            <Field label="Entitas (PT)" required error={touched ? fieldErr.entity_id : ""}>
-              <KNSelect data-testid="suspense-entity" className="field py-1.5 text-[12px]" value={form.entity_id}
+            <Field label="PT" required error={touched ? fieldErr.entity_id : ""}>
+              <KNSelect data-testid="suspense-entity" className="field w-full" value={form.entity_id}
                 onValueChange={(v) => setF("entity_id", v)} placeholder="Pilih PT" options={entityOptions} />
             </Field>
-            <Field label="Posisi Saldo">
-              <KNSelect data-testid="suspense-side" className="field py-1.5 text-[12px]" value={form.side}
+            <Field label="Posisi saldo">
+              <KNSelect data-testid="suspense-side" className="field w-full" value={form.side}
                 onValueChange={(v) => setF("side", v)}
                 options={[{ value: "credit", label: "Kredit (mis. kas masuk tak dikenal)" }, { value: "debit", label: "Debit (mis. kas keluar tak dikenal)" }]} />
             </Field>
             <Field label="Nominal" required error={touched ? fieldErr.amount : ""}>
-              <MoneyInput testId="suspense-amount" className="field py-1.5 text-[12px] w-full" value={form.amount}
+              <MoneyInput testId="suspense-amount" className="field w-full" value={form.amount}
                 onChange={(v) => setF("amount", v)} placeholder="0" />
             </Field>
-            <Field label="Akun Tujuan" required error={touched ? fieldErr.target_account : ""}>
-              <KNSelect data-testid="suspense-target" className="field py-1.5 text-[12px]" value={form.target_account}
+            <Field label="Akun tujuan" required error={touched ? fieldErr.target_account : ""}>
+              <KNSelect data-testid="suspense-target" className="field w-full" value={form.target_account}
                 onValueChange={(v) => setF("target_account", v)} placeholder="Pilih akun" options={targetOptions} />
             </Field>
             <Field label="Tanggal jurnal">
               <KNDatePicker data-testid="suspense-date" clearable={false} max={todayWib()} value={form.date}
                 onChange={(v) => setF("date", v)} />
-              <span className="text-[10.5px] text-[#8E8E93]" data-testid="suspense-date-hint">
+              <span className="text-fs-12 text-kn-text-2" data-testid="suspense-date-hint">
                 Saldo bulan lalu yang belum ditutup: pilih tanggal di bulan itu.</span>
             </Field>
             <Field label="Catatan (opsional)" className="md:col-span-2">
-              <input data-testid="suspense-note" className="field py-1.5 text-[12px] w-full" value={form.note}
+              <input data-testid="suspense-note" className="field w-full" value={form.note}
                 onChange={(e) => setF("note", e.target.value)} placeholder="mis. Pelunasan piutang pelanggan X" />
             </Field>
           </div>
           <div className="mt-3 flex items-center gap-2">
-            <button data-testid="suspense-submit" onClick={submit} disabled={busy || !canSubmit}
-              title={canSubmit ? undefined : "Lengkapi entitas, nominal, dan akun tujuan"}
-              className="btn-primary text-[12px] py-1.5 px-4 inline-flex items-center gap-1">
-              <ArrowLeftRight size={13} /> {busy ? "Memproses…" : "Reklasifikasi"}
-            </button>
-            <span className="text-[11px] text-[#9A9BA3]">
-              {form.side === "credit" ? "Jurnal: Dr Suspense / Cr Akun Tujuan" : "Jurnal: Dr Akun Tujuan / Cr Suspense"}
+            <Button jenis="utama" icon={ArrowLeftRight} testId="suspense-submit" onClick={submit} sibuk={busy} disabled={!canSubmit}
+              title={canSubmit ? undefined : "Lengkapi PT, nominal, dan akun tujuan"}>Pindahkan</Button>
+            <span className="text-fs-12 text-kn-text-2">
+              {form.side === "credit" ? "Jurnal: debit akun sementara, kredit akun tujuan" : "Jurnal: debit akun tujuan, kredit akun sementara"}
             </span>
           </div>
         </div>
       )}
 
       {/* Daftar jurnal menyentuh suspense */}
-      <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93] mb-2">
-        Jurnal Menyentuh Suspense ({report?.entry_count || 0})
-      </p>
-      {(report?.items || []).length === 0 ? (
-        <div data-testid="suspense-empty" className="py-8 text-center text-[12px] text-[#8E8E93]">Tidak ada jurnal yang menyentuh akun suspense.</div>
-      ) : (
-        <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-                <th className="px-3 py-2">No</th>
-                <th className="px-3 py-2">Tanggal</th>
-                <th className="px-3 py-2">Keterangan</th>
-                <th className="px-3 py-2 text-right">Debit</th>
-                <th className="px-3 py-2 text-right">Kredit</th>
-              </tr>
-            </thead>
-            <tbody>
-              {report.items.map((it) => (
-                <tr key={it.id} data-testid={`suspense-row-${it.id}`} className="border-b border-[#F5F5F7] last:border-0">
-                  <td className="px-3 py-2 font-mono text-[11px] font-semibold text-[#3C3C43]">{it.number}</td>
-                  <td className="px-3 py-2 text-[#3C3C43]">{fmtDate(it.date)}</td>
-                  <td className="px-3 py-2 text-[#1C1C1E] max-w-[320px] truncate">{it.description}{it.source_label ? <span className="ml-1 text-[10px] text-[#9A9BA3]">· {it.source_label}</span> : null}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{it.suspense_debit > 0 ? formatCurrency(it.suspense_debit) : "—"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{it.suspense_credit > 0 ? formatCurrency(it.suspense_credit) : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="text-[10.5px] text-[#8E8E93] mt-2">Akun Suspense (1-9999) menampung transaksi yang belum jelas alokasinya (mis. kas masuk tanpa identitas). Reklasifikasikan ke akun yang benar agar Laba-Rugi & Neraca akurat sebelum tutup buku.</p>
+      <h4 className="mb-1 text-fs-14 font-bold text-kn-text">Jurnal di akun sementara ({report?.entry_count || 0})</h4>
+      <ResponsiveTable testId="suspense" rows={report?.items || []} rowKey="id" rowTestId={(it) => `suspense-row-${it.id}`}
+        empty="Tidak ada jurnal di akun sementara."
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (it) => <b>{it.number}</b> },
+          { key: "date", header: "Tanggal", mobile: "subtitle", render: (it) => fmtDate(it.date) },
+          { key: "description", header: "Keterangan", mobile: "field", mobileWrap: true, lebar: 420, priority: 1, render: (it) => [it.description, it.source_label].filter(Boolean).join(" · ") },
+          { key: "suspense_debit", header: "Debit (Rp)", align: "right", mobile: "field", priority: 2, render: (it) => (it.suspense_debit > 0 ? angkaRp(it.suspense_debit) : "—") },
+          { key: "suspense_credit", header: "Kredit (Rp)", align: "right", mobile: "field", priority: 3, render: (it) => (it.suspense_credit > 0 ? angkaRp(it.suspense_credit) : "—") },
+        ]} />
     </div>
   );
 }
@@ -207,9 +186,9 @@ export default function SuspensePanel({ refreshKey, accounts = [], entities = []
 function Field({ label, children, className = "", required = false, error = "" }) {
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
-      <span className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}{required && <span className="text-[#C0392B]"> *</span>}</span>
+      <span className="text-fs-13 font-semibold text-kn-text">{label}{required && <span className="text-kn-danger-text"> *</span>}</span>
       {children}
-      {error && <span className="text-[10.5px] text-[#C0392B]" data-testid="suspense-field-error">{error}</span>}
+      {error && <span className="text-fs-12 text-kn-danger-text" data-testid="suspense-field-error">{error}</span>}
     </div>
   );
 }

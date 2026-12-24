@@ -47,12 +47,12 @@ import JournalProposalsPanel, { JournalProposalBanner } from "./JournalProposals
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
 import EntityGatedButton, { EntityGateNote } from "../../components/EntityGatedButton";   // PK-42 (UX-05)
 
-const TONE_GRAY = "bg-gray-100 text-gray-600";
+const TONE_GRAY = "bg-kn-neutral-soft text-gray-600";
 const SOURCE_META_BASE = {
-  manual: { label: "Manual", tone: "bg-[#F3EAFB] text-[#6B219A]" },
-  sales_order: { label: "Penjualan", tone: "bg-[#E6F6EC] text-[#1B7F4B]" },
-  cash_transaction: { label: "Kas", tone: "bg-[#E7F0FF] text-[#0058CC]" },
-  reversal: { label: "Pembalik", tone: "bg-[#FFF4E5] text-[#B45309]" },
+  manual: { label: "Manual", tone: "bg-kn-action-soft text-kn-action" },
+  sales_order: { label: "Penjualan", tone: "bg-kn-success-soft text-kn-success-text" },
+  cash_transaction: { label: "Kas", tone: "bg-kn-action-soft text-kn-action" },
+  reversal: { label: "Pembalik", tone: "bg-kn-warning-soft text-kn-warning-text" },
 };
 // Audit UI 24 Okt (069): kolom Sumber dulu menampilkan kode mentah ("shipment_cogs", …). Peta label kini di
 // glSourceLabels.js (G1-07: dipakai juga panel "Kenapa berselisih?"); kode baru tetap dibaca manusiawi.
@@ -178,7 +178,7 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
   return (
     <div data-testid="gl-view">
       {/* Fase 3 · P4 (L-04 kelas C) — akuntansi: cukup pemberitahuan "paling nyaman di desktop" di HP. */}
-      <DesktopOnlyNotice testId="gl-desktop-notice" what="Jurnal & Buku Besar" />
+      <DesktopOnlyNotice testId="gl-desktop-notice" what="Jurnal & Buku Besar" hint="Semua fungsi tetap bisa dipakai di HP." />
       {fromReport && (
         <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="gl-back-bar">
           <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="gl-back-to-report"
@@ -206,7 +206,7 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
           tabs={TABS.map((t) => ({ key: t.id, label: t.label, icon: t.icon, testId: `gl-tab-${t.id}` }))} />
         {/* MN-T2 — dua tab lama kini di Tutup Buku (tautan hanya bila peran boleh membukanya). */}
         {bukaTutupBuku && (
-          <button type="button" className="link-button inline-flex items-center gap-1 text-fs-12" data-testid="gl-moved-link"
+          <button type="button" className="link-button inline-flex min-w-0 flex-1 items-center gap-1 text-left text-fs-12 md:flex-none" data-testid="gl-moved-link"
             onClick={() => go("closing")}>{TEKS_PINDAH} <ArrowRight size={12} aria-hidden="true" /></button>
         )}
         <IconButton icon={RefreshCw} label="Muat ulang" testId="gl-refresh" onClick={refreshAll} />

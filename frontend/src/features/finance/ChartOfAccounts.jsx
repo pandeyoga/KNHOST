@@ -202,7 +202,7 @@ export default function ChartOfAccounts({ entities = [], currentUser, selectedEn
 
   return (
     <div data-testid="coa-view">
-      <DesktopOnlyNotice testId="coa-desktop-notice" what="Bagan Akun" />
+      <DesktopOnlyNotice testId="coa-desktop-notice" what="Bagan Akun" hint="Semua fungsi tetap bisa dipakai di HP." />
       <PageHeader icon={BookOpen} testId="coa-header" help={teksLingkup(scopeEntityId, scopeLabel)}
         title={<span data-testid="coa-title">Bagan Akun <span className="font-normal text-kn-text-2">· {scopeLabel}</span></span>} />
 
@@ -245,8 +245,8 @@ export default function ChartOfAccounts({ entities = [], currentUser, selectedEn
           { key: "code", header: "Kode", mobile: "subtitle", lebar: 220,
             render: (a) => <TreeCell pohon={pohon} row={a} testId={`coa-lipat-${a.code}`} label={a.name}><span className="tabular-nums text-kn-action">{a.code}</span></TreeCell> },
           { key: "name", header: "Nama akun", mobile: "title", lebar: 420 },
-          { key: "type", header: "Tipe", render: (a) => TYPE_META[a.type]?.label || a.type },
-          { key: "normal_balance", header: "Saldo normal", render: (a) => (a.normal_balance === "debit" ? "Debit" : "Kredit") },
+          { key: "type", header: "Tipe", mobile: "badge", render: (a) => TYPE_META[a.type]?.label || a.type },
+          { key: "normal_balance", header: "Saldo normal", mobile: "field", priority: 1, render: (a) => (a.normal_balance === "debit" ? "Debit" : "Kredit") },
           { key: "ket", header: "Keterangan", mobile: "badge", render: (a) => {
             const khusus = scopeEntityId && a.entity_id === scopeEntityId;
             const isi = [

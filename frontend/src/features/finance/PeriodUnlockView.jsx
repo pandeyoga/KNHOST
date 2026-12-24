@@ -206,7 +206,7 @@ export default function PeriodUnlockView({ selectedEntity, entities = [], curren
 
   return (
     <div data-testid="period-unlock-view">
-      <DesktopOnlyNotice testId="plu-desktop-notice" what="Buka Periode" />
+      <DesktopOnlyNotice testId="plu-desktop-notice" what="Buka Periode" hint="Semua fungsi tetap bisa dipakai di HP." />
       {!entityId ? (
         <div data-testid="plu-no-entity">
           <EntityRequiredNotice when what="buka periode" testId="plu-entity-required" />

@@ -346,7 +346,7 @@ export default function CapaianView({ currentUser }) {
           <FilterSelect testId="cap-period" ariaLabel="Periode" value={periodeTampil} options={opsi(pilihanPeriode(view.jenis, periodeTampil))} onChange={setPeriode} />
         )}
         <FilterSelect testId="cap-group" ariaLabel="Kelompokkan menurut" value={view.kelompok} options={KELOMPOK.map((o) => ({ key: o.value, label: `Per ${o.label.toLowerCase()}` }))} onChange={(v) => ubah({ kelompok: v })} />
-        <SearchInput testId="cap-search" placeholder="Cari nama" ariaLabel="Cari nama" value={view.cari} onChange={(v) => ubah({ cari: v })} />
+        <SearchInput className="sm:!max-w-[200px]" testId="cap-search" placeholder="Cari nama" ariaLabel="Cari nama" value={view.cari} onChange={(v) => ubah({ cari: v })} />
         <Button icon={SlidersHorizontal} testId="cap-view-options" aria-expanded={bukaTampilan} onClick={() => setBukaTampilan((v) => !v)}>
           {jumlahUbahan ? `Tampilan (${jumlahUbahan} diubah)` : "Tampilan"}</Button>
       </ListToolbar>

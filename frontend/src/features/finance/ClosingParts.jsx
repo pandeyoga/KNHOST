@@ -58,7 +58,7 @@ export default function ClosingSections({ ctl, entityId, entities = [], onError,
         return (
           <section key={sx.key} ref={(el) => { ctl.refs.current[sx.key] = el; }} data-testid={`closing-section-${sx.key}`} data-open={buka ? "1" : "0"}>
             <button type="button" aria-expanded={buka} data-testid={`closing-section-${sx.key}-toggle`}
-              className="flex min-h-[44px] w-full items-center gap-2 px-3 py-2 text-left text-fs-13" onClick={() => ctl.toggle(sx.key)}>
+              className="kn-lipat-bagian" onClick={() => ctl.toggle(sx.key)}>
               <Ikon size={16} aria-hidden="true" className="shrink-0 text-kn-text-2" />
               <span className="min-w-0"><b>{sx.label}</b><span className="ml-2 text-kn-text-2">{sx.hint}</span></span>
             </button>

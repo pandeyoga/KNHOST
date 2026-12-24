@@ -141,7 +141,7 @@ export default function TaxOutputRecon({ currentUser, canRebuild = can(currentUs
           </>
         )}>
         <KNMonthPicker data-testid="fkt-recon-period" value={period} onChange={(v) => setPeriod(v || "")} placeholder="Pilih masa" className="!w-[170px]" />
-        <SearchInput testId="fkt-recon-search" value={cari} onChange={setCari} placeholder="Cari pesanan, surat jalan, atau nota" />
+        <SearchInput className="sm:!max-w-[260px]" testId="fkt-recon-search" value={cari} onChange={setCari} placeholder="Cari pesanan, surat jalan, atau nota" />
         <FilterSelect testId="fkt-recon-sebab" ariaLabel="Sebab selisih" value={sebab} onChange={setSebab}
           options={[{ key: "", label: "Semua sebab" }, ...SEBAB.map((s) => ({ key: s.key, label: s.label,
             count: data ? semua.filter((r) => r.sebab === s.key).length : undefined }))]} />

@@ -297,7 +297,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
   return (
     <div data-testid="fixed-assets-view">
       {/* Fase 3 · P4 (L-04 kelas C) — akuntansi aset: cukup pemberitahuan di HP, layar tetap bisa dipakai. */}
-      <DesktopOnlyNotice testId="fa-desktop-notice" what="Aset Tetap" />
+      <DesktopOnlyNotice testId="fa-desktop-notice" what="Aset Tetap" hint="Semua fungsi tetap bisa dipakai di HP." />
       <div className="kn-metrics mb-3" data-jumlah="4">
         <KpiCard testId="summary-count" label="Jumlah aset" icon={Layers3} value={`${s.count || 0}`}
           sub={`${s.active || 0} dimiliki, ${s.transferred || 0} pindah PT, ${s.disposed || 0} dilepas`} />

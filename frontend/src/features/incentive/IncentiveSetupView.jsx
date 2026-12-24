@@ -172,7 +172,7 @@ export default function IncentiveSetupView() {
           onChange={(v) => { setJenis(v); setPeriode(""); }} />
         <FilterSelect testId="ins-target-period" ariaLabel="Periode" value={periode} onChange={setPeriode}
           options={pilihanPeriode(jenis, periode || (data?.period_type === jenis ? data?.period : "")).map((o) => ({ key: o.value, label: o.label }))} />
-        <SearchInput testId="ins-target-search" placeholder="Cari sales" ariaLabel="Cari sales" value={cari} onChange={setCari} />
+        <SearchInput className="sm:!max-w-[200px]" testId="ins-target-search" placeholder="Cari sales" ariaLabel="Cari sales" value={cari} onChange={setCari} />
       </ListToolbar>
       <p className="mb-2 text-fs-13 text-kn-text-2">
         {data?.bounds && <span data-testid="ins-target-bounds">{formatDate(data.bounds.start)} sampai {formatDate(data.bounds.end)}. </span>}

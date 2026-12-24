@@ -197,7 +197,7 @@ graph LR
         H1["Karyawan ✅"]
         H2["Kehadiran ✅"]
         H3["Penggajian ✅ (Proses Gaji · Slip Gaji)"]
-        H4["Kinerja & Insentif ✅ (Kinerja Sales · Target & Aturan · Skema (Arsip) · KPI Karyawan)"]
+        H4["Kinerja & Insentif ✅ (Capaian · Lembar Insentif · Skema & Tarif · Target Sales · Aturan Insentif · KPI Karyawan)"]
     end
 
     subgraph G8["📊 Analitik (BI)"]

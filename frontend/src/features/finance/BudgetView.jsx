@@ -180,7 +180,7 @@ export default function BudgetView({ selectedEntity, currentUser }) {
 
   return (
     <div data-testid="budget-view">
-      <DesktopOnlyNotice testId="budget-desktop-notice" what="Anggaran vs Realisasi" />
+      <DesktopOnlyNotice testId="budget-desktop-notice" what="Anggaran vs Realisasi" hint="Semua fungsi tetap bisa dipakai di HP." />
       <EntityScopeBanner meta={data?.scope_meta} />
       <div className="kn-metrics mb-3" data-jumlah="4">
         <KpiCard testId="budget-kpi-total" label={`Anggaran ${year} ${dimLabel}`} value={formatCurrency(tot.budget)} icon={Target}
@@ -196,7 +196,7 @@ export default function BudgetView({ selectedEntity, currentUser }) {
       <ListToolbar testId="budget-toolbar" count={loading ? null : `${rows.length} pagu`} actions={(
         <><IconButton icon={RefreshCw} label="Muat ulang" testId="budget-refresh" onClick={load} />{tombolTambah}</>
       )}>
-        <SearchInput testId="budget-search" value={search} onChange={setSearch} placeholder="Cari akun, kategori, atau PT" />
+        <SearchInput testId="budget-search" className="sm:!max-w-[230px]" value={search} onChange={setSearch} placeholder="Cari akun, kategori, atau PT" />
         <FilterSelect testId="budget-year" ariaLabel="Tahun" value={year} onChange={setYear} options={years.map((y) => ({ key: y.value, label: y.label }))} />
         <FilterSelect testId="budget-dim" ariaLabel="Anggaran menurut" value={tab} onChange={gantiDimensi} options={DIM_TABS.map((t) => ({ key: t.value, label: t.label }))} />
         <FilterSelect testId="budget-status" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")} options={[

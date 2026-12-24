@@ -128,7 +128,7 @@ export default function PostingFailuresView() {
             { key: "kind_label", header: "Jenis", mobile: "subtitle" },
             { key: "entity_id", header: "PT", priority: 2, render: (it) => (it.entity_id ? <EntityBadge entityId={it.entity_id} /> : "—") },
             { key: "amount", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (it) => angkaRp(Number(it.amount)) },
-            { key: "error", header: "Yang harus diperbaiki", lebar: 360, priority: 1, render: (it) => <span className="text-kn-danger-text" title={it.error}>{it.error || "—"}</span> },
+            { key: "error", header: "Yang harus diperbaiki", lebar: 360, mobileWrap: true, priority: 1, render: (it) => <span className="text-kn-danger-text" title={it.error}>{it.error || "—"}</span> },
           ]}
           actions={(it) => aksi(it)} />
       )}

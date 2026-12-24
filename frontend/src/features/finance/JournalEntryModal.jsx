@@ -71,16 +71,16 @@ function PartyPicker({ index, types, required, partyType, partyId, onChange }) {
   return (
     <div className="mt-1 grid grid-cols-1 gap-1" data-testid={`je-line-party-box-${index}`}>
       {types.length > 1 && (
-        <KNSelect data-testid={`je-line-party-type-${index}`} className="field py-1 text-[12px]" value={jenis}
+        <KNSelect data-testid={`je-line-party-type-${index}`} className="field py-1 text-fs-12" value={jenis}
           onValueChange={(v) => onChange({ party_type: v, party_id: "" })}
           options={types.map((t) => ({ value: t, label: JENIS_PIHAK[t] || t }))} placeholder="Jenis pihak" />
       )}
       {jenis && (
         <>
-          <input data-testid={`je-line-party-q-${index}`} className="field py-1 text-[12px]" value={q}
+          <input data-testid={`je-line-party-q-${index}`} className="field py-1 text-fs-12" value={q}
             onChange={(e) => setQ(e.target.value)} aria-label={`Cari ${JENIS_PIHAK[jenis] || "pihak"} baris ${index + 1}`}
             placeholder={`Cari ${(JENIS_PIHAK[jenis] || "pihak").toLowerCase()}…`} />
-          <KNSelect data-testid={`je-line-party-${index}`} className="field py-1 text-[12px]" value={partyId}
+          <KNSelect data-testid={`je-line-party-${index}`} className="field py-1 text-fs-12" value={partyId}
             onValueChange={(v) => onChange({ party_type: jenis, party_id: v })} options={options} searchable
             placeholder={loading ? "Memuat…" : `${JENIS_PIHAK[jenis] || "Pihak"}${required ? " (wajib)" : " (boleh kosong)"}`} />
         </>
@@ -186,11 +186,11 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mb-3">
         <div>
           <label className="field-label">Tanggal</label>
-          <KNDatePicker data-testid="je-date" className="text-[12px]" clearable={false} value={date} onChange={setDate} />
+          <KNDatePicker data-testid="je-date" className="text-fs-12" clearable={false} value={date} onChange={setDate} />
         </div>
         <div className="md:col-span-2">
           <label className="field-label">Keterangan</label>
-          <input data-testid="je-description" className="field py-1.5 text-[12px]" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="mis. Penyesuaian beban sewa" />
+          <input data-testid="je-description" className="field py-1.5 text-fs-12" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="mis. Penyesuaian beban sewa" />
         </div>
       </div>
 
@@ -211,10 +211,10 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-md border border-[#EFF0F2]">
-        <table className="w-full text-[12px]">
+      <div className="overflow-x-auto rounded-md border border-kn-divider">
+        <table className="w-full text-fs-12">
           <thead>
-            <tr className="text-left text-fs-12 font-bold uppercase text-kn-text-2 bg-[#FAFBFC] border-b border-[#EFF0F2]">
+            <tr className="text-left text-fs-12 font-bold uppercase text-kn-text-2 bg-kn-neutral-soft border-b border-kn-divider">
               <th className="px-2 py-2 min-w-[220px]">Akun</th>
               <th className="px-2 py-2 text-right w-[160px]">Debit</th>
               <th className="px-2 py-2 text-right w-[160px]">Kredit</th>
@@ -223,9 +223,9 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
           </thead>
           <tbody>
             {lines.map((l, i) => (
-              <tr key={i} data-testid={`je-line-${i}`} className="border-b border-[#F5F5F7] last:border-0">
+              <tr key={i} data-testid={`je-line-${i}`} className="border-b border-kn-divider last:border-0">
                 <td className="px-2 py-1.5 align-top">
-                  <KNSelect data-testid={`je-line-account-${i}`} className="field py-1 text-[12px]" value={l.account_code}
+                  <KNSelect data-testid={`je-line-account-${i}`} className="field py-1 text-fs-12" value={l.account_code}
                     onValueChange={(v) => {
                       const t = typesOf(v);
                       setLine(i, { account_code: v, party_type: t.length === 1 ? t[0] : "", party_id: "" });
@@ -247,14 +247,14 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
                     onChange={(v) => setLine(i, { credit: v, debit: v ? "" : l.debit })} placeholder="0" />
                 </td>
                 <td className="px-2 py-1.5 text-center align-top">
-                  <button type="button" data-testid={`je-line-remove-${i}`} className="icon-button text-[#C0392B]" onClick={() => removeLine(i)} aria-label="Hapus baris" disabled={lines.length <= 2}><Trash2 size={13} /></button>
+                  <button type="button" data-testid={`je-line-remove-${i}`} className="icon-button text-kn-danger-text" onClick={() => removeLine(i)} aria-label="Hapus baris" disabled={lines.length <= 2}><Trash2 size={13} /></button>
                 </td>
               </tr>
             ))}
           </tbody>
           <tfoot>
-            <tr className="bg-[#FAFBFC] border-t border-[#EFF0F2] font-semibold">
-              <td className="px-2 py-2 text-right text-[11px] text-[#6B6B73]">Total</td>
+            <tr className="bg-kn-neutral-soft border-t border-kn-divider font-semibold">
+              <td className="px-2 py-2 text-right text-fs-12 text-kn-text-2">Total</td>
               <td className="px-2 py-2 text-right tabular-nums" data-testid="je-total-debit">{formatCurrency(totals.debit)}</td>
               <td className="px-2 py-2 text-right tabular-nums" data-testid="je-total-credit">{formatCurrency(totals.credit)}</td>
               <td></td>
@@ -275,9 +275,9 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
         {/* G1-46 — jurnal masih kosong (Σ debit = Σ kredit = 0) tampil netral, bukan "Selisih Rp 0" merah. */}
         {(() => {
           const empty = !balanced && twoSidedLines === 0 && Math.abs(totals.diff) < 0.005;
-          const cls = balanced ? "bg-[#E6F6EC] text-[#1B7F4B]" : empty ? "bg-[#F2F2F5] text-[#6B6B73]" : "bg-[#FDEDE7] text-[#C0392B]";
+          const cls = balanced ? "bg-kn-success-soft text-kn-success-text" : empty ? "bg-kn-neutral-soft text-kn-text-2" : "bg-kn-danger-soft text-kn-danger-text";
           return (
-            <span data-testid="je-balance-indicator" className={`ml-auto text-[12px] font-semibold inline-flex items-center gap-1 rounded-full px-3 py-1 ${cls}`}>
+            <span data-testid="je-balance-indicator" className={`ml-auto text-fs-12 font-semibold inline-flex items-center gap-1 rounded-full px-3 py-1 ${cls}`}>
               <Scale size={13} />{balanced ? "Seimbang" : twoSidedLines > 0 ? "Baris berisi debit & kredit" : empty ? "Belum ada nominal" : `Selisih ${formatCurrency(Math.abs(totals.diff))}`}
             </span>
           );
