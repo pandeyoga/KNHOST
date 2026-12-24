@@ -156,9 +156,10 @@ async def _id_baris(kind: str, ref_type: str, ref_id: str) -> str:
 async def _append(*, customer_id: str, entity_id: str, kind: str, amount_signed: float,
                   ref_type: str, ref_id: str, ref_number: str = "", note: str = "",
                   actor: Any = None, je_id: str = "", customer_name: str = "",
-                  sekali: bool = False, gl_status: str = "") -> Dict[str, Any]:
+                  sekali: bool = False, gl_status: str = "", id_tetap: str = "") -> Dict[str, Any]:
     """SATU pintu baris buku saldo kredit. Baris yang mengurangi saldo ditulis di bawah kunci pelanggan dan ditolak bila
-    saldonya tidak cukup. `sekali=True`: satu baris per (jenis, rujukan) — yang kedua mengembalikan baris yang ada."""
+    saldonya tidak cukup. `sekali=True`: satu baris per (jenis, rujukan) — yang kedua mengembalikan baris yang ada.
+    `id_tetap` = id baris yang ditentukan pemanggil (penebusan: rujukannya boleh milik pemanggil lain, mis. retur)."""
     amount_signed = round(amount_signed, 2)
     if amount_signed < 0:
         async with kunci_saldo(customer_id, f"store_credit_{kind}", actor):
@@ -167,18 +168,19 @@ async def _append(*, customer_id: str, entity_id: str, kind: str, amount_signed:
                 raise HTTPException(status_code=400, detail=(
                     f"Saldo kredit tidak cukup (tersedia {rupiah(avail)}, dibutuhkan {rupiah(-amount_signed)})."))
             return await _sisip(customer_id, entity_id, kind, amount_signed, ref_type, ref_id, ref_number, note, actor,
-                                je_id, customer_name, sekali, gl_status)
+                                je_id, customer_name, sekali, gl_status, id_tetap)
     return await _sisip(customer_id, entity_id, kind, amount_signed, ref_type, ref_id, ref_number, note, actor, je_id,
                         customer_name, sekali, gl_status)
 
 
 async def _sisip(customer_id: str, entity_id: str, kind: str, amount_signed: float, ref_type: str, ref_id: str,
                  ref_number: str, note: str, actor: Any, je_id: str, customer_name: str, sekali: bool,
-                 gl_status: str) -> Dict[str, Any]:
+                 gl_status: str, id_tetap: str = "") -> Dict[str, Any]:
     cur = await balance(customer_id, entity_id)
     by = actor.get("name") if isinstance(actor, dict) else (str(actor) if actor else "system")
+    sekali = sekali or bool(id_tetap)
     entry = {
-        "id": await _id_baris(kind, ref_type, ref_id) if sekali else new_id("scl"),
+        "id": id_tetap or (await _id_baris(kind, ref_type, ref_id) if sekali else new_id("scl")),
         "customer_id": customer_id,
         "customer_name": customer_name or "",
         "entity_id": entity_id or "",
@@ -270,13 +272,11 @@ async def redeem(*, customer_id: str, entity_id: Optional[str], amount: float,
     # dan saldo diperiksa SETELAH kunci dipegang sehingga tak bisa negatif.
     # G1-F (UANG-01) — kunci yang sama dipakai semua pintu yang mengurangi saldo (`kunci_saldo`).
     async with kunci_saldo(customer_id, "store_credit_redeem", actor):
-        avail = await balance(customer_id, entity_id)
-        if amount > avail + EPS:
-            raise HTTPException(status_code=400,
-                                detail=f"Saldo store credit tidak cukup (tersedia {rupiah(avail)})")
-        hasil = await _redeem_locked(customer_id=customer_id, entity_id=entity_id, amount=amount,
-                                     allocations=allocations, note=note, actor=actor, ref_type=ref_type,
-                                     ref_id=ref_id, ref_number=ref_number, customer=customer, sumber=sumber)
+        # K1 — pemakaian sebelumnya yang prosesnya mati di tengah: isi sama = ulangannya → langkah yang kurang saja.
+        terhenti = await _yang_terhenti(customer_id, entity_id, amount, allocations)
+        hasil = await _tuntaskan_tebus(terhenti, actor) if terhenti else await _redeem_locked(
+            customer_id=customer_id, entity_id=entity_id, amount=amount, allocations=allocations, note=note, actor=actor,
+            ref_type=ref_type, ref_id=ref_id, ref_number=ref_number, customer=customer, sumber=sumber)
     from services import ar_receipt_service as _ars
     hasil["released_order_ids"] = await _ars.buka_tahan_bayar(
         [a.get("order_id") for a in hasil.get("allocations") or []], _aktor_dict(actor),
@@ -288,6 +288,9 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
                          allocations: Optional[List[Dict[str, Any]]], note: str, actor: Any,
                          ref_type: str, ref_id: str, ref_number: str,
                          customer: Dict[str, Any], sumber: str = "") -> Dict[str, Any]:
+    avail = await balance(customer_id, entity_id)
+    if amount > avail + EPS:
+        raise HTTPException(status_code=400, detail=f"Saldo store credit tidak cukup (tersedia {rupiah(avail)})")
     redemption_id = new_id("scr")
     number = await next_doc_number("store_credit_redemptions", "number", "SCR-", entity_id=entity_id)
     now = now_iso()
@@ -340,22 +343,111 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
             await audit(_aktor_dict(actor).get("name", "") or "system", "store_credit_b3_exempt", "sales_order", oid,
                         {"sumber": sumber, "amount": amt, "ref_type": ref_type, "ref_id": ref_id,
                          "ref_number": ref_number, "customer_id": customer_id})
-    for i, (order_id, amt) in enumerate(planned):
+    if not planned:
+        raise HTTPException(status_code=400,
+                            detail="Tidak ada order piutang terbuka untuk dialokasikan store credit")
+    # K1 — NIAT ditulis sebelum pesanan pertama berkurang (`status: pending`): proses yang mati di tengah meninggalkan
+    # jejak yang tampil di Posting Gagal, dan mengulangnya melanjutkan pemakaian ini, bukan membuat yang kedua.
+    doc = {
+        "id": redemption_id,
+        "number": number,
+        "customer_id": customer_id,
+        "customer_name": customer.get("name", ""),
+        "entity_id": entity_id,
+        "requested_amount": amount,
+        "applied_amount": 0.0,
+        "unapplied_amount": amount,
+        "planned": [{"order_id": oid, "amount": amt} for oid, amt in planned],
+        "chosen_orders": bool(allocations),   # pesanan dipilih pengguna (bukan urutan tertua)
+        "allocations": [{"order_id": oid, "applied": 0.0} for oid, _amt in planned],   # nilainya diisi saat tuntas
+        "note": note,
+        "ref_type": ref_type or "redemption",
+        "ref_id": ref_id or redemption_id,
+        "ref_number": ref_number or number,
+        "status": "pending",
+        "gl_status": "pending",
+        "created_by": _actor_name(actor),
+        "created_at": now,
+        "updated_at": now,
+    }
+    await db.store_credit_redemptions.insert_one(dict(doc))
+    return await _tuntaskan_tebus(doc, actor)
+
+
+async def _yang_terhenti(customer_id: str, entity_id: str, amount: float,
+                         allocations: Optional[List[Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
+    """Pemakaian saldo pelanggan ini yang belum tuntas (dibaca di bawah kunci pelanggan, jadi prosesnya sudah mati). Isi
+    sama dengan permintaan ini → dokumennya, untuk dilanjutkan. Isi lain → 409: selesaikan dulu di Posting Gagal."""
+    doc = await db.store_credit_redemptions.find_one(
+        {"customer_id": customer_id, "entity_id": entity_id, "status": "pending"}, {"_id": 0})
+    if not doc:
+        return None
+    minta: Dict[str, float] = {}
+    for a in allocations or []:
+        oid = a.get("order_id") or ""
+        minta[oid] = round(minta.get(oid, 0.0) + float(a.get("amount") or 0), 2)
+    rencana = {p["order_id"]: p["amount"] for p in doc.get("planned") or []} if doc.get("chosen_orders") else {}
+    if abs(float(doc.get("requested_amount") or 0) - amount) <= EPS and minta == rencana:
+        return doc
+    raise HTTPException(status_code=409, detail=(
+        f"Pemakaian saldo kredit {doc.get('number', '')} sebesar {rupiah(doc.get('requested_amount') or 0)} untuk pelanggan "
+        "ini terhenti di tengah. Lanjutkan dulu di Keuangan › Posting Gagal, lalu ulangi yang ini."))
+
+
+async def lanjutkan_tebus(redemption_id: str, actor: Any = None) -> Dict[str, Any]:
+    """Posting Gagal (`store_credit_redeem`) — tuntaskan pemakaian saldo yang terhenti, di bawah kunci pelanggan."""
+    red = await db.store_credit_redemptions.find_one({"id": redemption_id}, {"_id": 0}) or {}
+    async with kunci_saldo(red.get("customer_id", ""), "store_credit_redeem", actor):
+        red = await db.store_credit_redemptions.find_one({"id": redemption_id}, {"_id": 0}) or {}
+        if red.get("status") != "pending":
+            return safe_doc(red)
+        hasil = await _tuntaskan_tebus(red, actor)
+    from services import ar_receipt_service as _ars
+    await _ars.buka_tahan_bayar([a.get("order_id") for a in hasil.get("allocations") or []], _aktor_dict(actor),
+                                f"saldo kredit {hasil.get('number', '')}".strip())
+    return hasil
+
+
+async def _tuntaskan_tebus(doc: Dict[str, Any], actor: Any) -> Dict[str, Any]:
+    """Langkah pemakaian saldo sesudah niatnya tertulis; tiap langkah ber-id tetap dari id pemakaiannya, jadi diulang =
+    hanya yang kurang: alokasi pesanan → jurnal → baris buku saldo → dokumen `posted`."""
+    from services import ar_allocation_service as _aas
+    redemption_id, number, now = doc["id"], doc["number"], doc["created_at"]
+    customer_id, entity_id = doc["customer_id"], doc.get("entity_id") or ""
+    applied: List[Dict[str, Any]] = []
+
+    async def urungkan() -> None:
+        """Belum pernah sah: baris pesanannya dicabut dan niatnya dihapus (tidak ada pemakaian setengah jadi)."""
+        await _aas.remove_unborn(redemption_id)
+        await db.store_credit_redemptions.delete_one({"id": redemption_id, "status": "pending"})
+
+    berjurnal = await gl_service._already_posted("store_credit_redeem", redemption_id)   # lanjutan sesudah jurnalnya terbit
+    id_baris = "scl_" + hashlib.sha256(f"redeem|{redemption_id}".encode()).hexdigest()[:24]
+    entry = await db.store_credit_ledger.find_one({"id": id_baris}, {"_id": 0})
+    if not entry:   # saldonya bisa terpakai pintu lain selama pemakaian ini terhenti
+        perlu = round(sum(float(p["amount"]) for p in doc.get("planned") or []), 2)
+        avail = await balance(customer_id, entity_id)
+        if perlu > avail + EPS:
+            if not berjurnal:
+                await urungkan()
+            raise HTTPException(status_code=409 if berjurnal else 400, detail=(
+                f"Saldo kredit tinggal {rupiah(avail)}, kurang untuk menuntaskan pemakaian {number} ({rupiah(perlu)}). "
+                + ("Tambah dulu saldonya, lalu ulangi." if berjurnal else "Pemakaian itu dibatalkan; tagihannya kembali "
+                   "seperti semula.")))
+
+    for i, p in enumerate(doc.get("planned") or []):
         try:
             applied.append(await _aas.allocate(
-                kind="saldo_kredit", order_id=order_id, amount=amt, source_id=redemption_id, source_number=number,
-                customer_id=customer_id, entity_id=entity_id or "", date=now, actor=actor, method="store_credit",
-                seq=str(i)))
+                kind="saldo_kredit", order_id=p["order_id"], amount=p["amount"], source_id=redemption_id,
+                source_number=number, customer_id=customer_id, entity_id=entity_id, date=now, actor=actor,
+                method="store_credit", seq=str(i)))
         except HTTPException:
-            await _aas.remove_unborn(redemption_id)   # penebusan belum lahir → barisnya dicabut
+            if not berjurnal:
+                await urungkan()
             raise
 
     applied_total = round(sum(a["applied"] for a in applied), 2)
-    if applied_total <= EPS:
-        raise HTTPException(status_code=400,
-                            detail="Tidak ada order piutang terbuka untuk dialokasikan store credit")
-
-    label = f"{number} — {customer.get('name', '')}"
+    label = f"{number} — {doc.get('customer_name', '')}"
     adv_orders: List[str] = []
     # CX-03 — jurnal gagal → alokasi AR yang sudah ditulis DIKOMPENSASI (tidak ada AR terbayar tanpa
     # kredit terpotong), lalu galat dilempar; retry memakai saldo yang masih utuh secara konsisten.
@@ -371,40 +463,35 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
                 advance = round(advance + amt_al, 2)
                 adv_orders.append(oid)
                 await gl_service.tag_advance_payment(oid, redemption_id)
-        je = await gl_service.post_store_credit_redemption(
+        await gl_service.post_store_credit_redemption(
             redemption_id=redemption_id, entity_id=entity_id, amount=applied_total,
             customer_label=label, date=now, advance=advance, customer_id=customer_id)   # G6-D — ID pihak jurnal
     except Exception as exc:
-        await _aas.remove_unborn(redemption_id)   # PK-19 — penebusan tidak pernah sah → barisnya dicabut
+        if await gl_service._already_posted("store_credit_redeem", redemption_id):   # jurnalnya hidup: jangan diurungkan
+            raise HTTPException(status_code=409, detail=f"Pemakaian saldo kredit {number} belum tuntas: {exc}. Ulangi dari "
+                                                        "Keuangan › Posting Gagal.") from exc
+        await urungkan()   # PK-19 — penebusan tidak pernah sah → barisnya dicabut
         raise HTTPException(status_code=409, detail=f"Jurnal store credit gagal, penebusan dibatalkan: {exc}")
+    je = await db.journal_entries.find_one({"source_type": "store_credit_redeem", "source_id": redemption_id,
+                                            "status": {"$ne": "void"}}, {"_id": 0, "id": 1}) or {}
 
-    entry = await _append(
+    entry = entry or await _append(
         customer_id=customer_id, entity_id=entity_id, kind="redeem", amount_signed=-applied_total,
-        ref_type=ref_type or "redemption", ref_id=ref_id or redemption_id,
-        ref_number=ref_number or number, note=note or "Pemakaian store credit",
-        actor=actor, je_id=(je or {}).get("id", ""), customer_name=customer.get("name", ""))
+        ref_type=doc.get("ref_type") or "redemption", ref_id=doc.get("ref_id") or redemption_id,
+        ref_number=doc.get("ref_number") or number, note=doc.get("note") or "Pemakaian store credit",
+        actor=actor, je_id=je.get("id", ""), customer_name=doc.get("customer_name", ""), id_tetap=id_baris)
 
-    by = actor.get("name") if isinstance(actor, dict) else (str(actor) if actor else "system")
-    doc = {
-        "id": redemption_id,
-        "number": number,
-        "customer_id": customer_id,
-        "customer_name": customer.get("name", ""),
-        "entity_id": entity_id,
-        "requested_amount": amount,
+    await db.store_credit_redemptions.update_one({"id": redemption_id}, {"$set": {
         "applied_amount": applied_total,
-        "unapplied_amount": round(amount - applied_total, 2),
+        "unapplied_amount": round(float(doc.get("requested_amount") or 0) - applied_total, 2),
         "allocations": applied,
-        "note": note,
-        "journal_entry_id": (je or {}).get("id", ""),
+        "journal_entry_id": je.get("id", ""),
         "ledger_entry_id": entry["id"],
         "balance_after": entry["balance_after"],
         "status": "posted",
-        "created_by": by,
-        "created_at": now,
-        "updated_at": now,
-    }
-    await db.store_credit_redemptions.insert_one(dict(doc))
+        "gl_status": "posted",
+        "updated_at": now_iso(),
+    }})
     # Pesanan yang SUDAH sebagian berpendapatan: porsi uang muka yang piutangnya sudah lahir direklas ke piutang
     # sekarang (Dr 2-1400 / Cr 1-1200), bukan menunggu surat jalan berikutnya — pola kwitansi kas (`_post_cash_transaction`
     # sesudah `_receipt_lines`). Pesanan belum dikirim: tidak ada yang direklas. Gagal reklas tidak membatalkan
@@ -563,6 +650,10 @@ async def _reverse_redemption_locked(redemption_id: str, reason: str, actor: Any
     red = await db.store_credit_redemptions.find_one({"id": redemption_id}, {"_id": 0}) or {}   # dibaca lagi di bawah kunci
     if red.get("status") == "void":
         return safe_doc(red)   # idempotent
+    if red.get("status") == "pending":   # K1 — belum tuntas: dilanjutkan dulu, baru bisa dibatalkan utuh
+        raise HTTPException(status_code=409, detail=(
+            f"Pemakaian saldo kredit {red.get('number', '')} terhenti di tengah. Lanjutkan dulu di Keuangan › Posting Gagal, "
+            "lalu batalkan."))
 
     applied_total = round(float(red.get("applied_amount", 0) or 0), 2)
     # Uang muka (pesanan belum berpendapatan saat ditebus) per pesanan — dibaca SEBELUM baris dibalik
