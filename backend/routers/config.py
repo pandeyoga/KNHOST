@@ -572,11 +572,13 @@ async def read_layers(request: Request, key: str = "", scope_type: str = "") -> 
 
 @router.get("/health")
 async def read_health(request: Request) -> Dict[str, Any]:
-    """Kesehatan wiring: setiap setting aktif WAJIB punya kode pembaca yang nyata."""
+    """Kesehatan wiring: setiap setting aktif WAJIB punya kode pembaca yang nyata. G2-B — ditambah kesehatan catatan
+    kejadian dokumen (`kejadian`): berapa yang gagal tercatat dan yang masih menunggu disusulkan."""
     await require_permission(request, "settings", "view")
+    from services import doc_events
     rep = await asyncio.to_thread(config_health.laporan_tersimpan)
     pending = await resolver.apply_due_values()
-    return {**rep, "scheduled_applied": pending}
+    return {**rep, "scheduled_applied": pending, "kejadian": await doc_events.kesehatan()}
 
 
 @router.post("/impact-preview")

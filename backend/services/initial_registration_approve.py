@@ -22,6 +22,7 @@ from fastapi import HTTPException
 
 from core_utils import now_iso
 from db import db
+from services import pintu_status
 from services import adaptasi_service
 from services import initial_registration_plan as plan_svc
 
@@ -253,7 +254,7 @@ async def approve(session: Dict[str, Any], keys: List[str], actor: str, allowed:
             await _saga.mark_failed("cycle_count_sessions", session["id"], "status berubah di luar klaim (reg_approve)")
             raise HTTPException(status_code=409, detail="Sesi berubah bersamaan — muat ulang (kunci saga terlihat).")
     else:
-        await db.cycle_count_sessions.update_one({"id": session["id"]}, _saga.finish_set(final))
+        await pintu_status.tulis("cycle_count_sessions", {"id": session["id"]}, _saga.finish_set(final))
     return {"results": results, "complete": complete, "session": await load(session["id"])}
 
 

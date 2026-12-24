@@ -27,11 +27,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, Optional
 
-from pymongo import ReturnDocument
-
 from core_utils import now_iso
-from db import db
-from services import status_history as sh
+from services import pintu_status, status_history as sh
 
 REG_OPEN = ("draft", "running", "pending_approval")
 FINAL = ("approved", "approved_with_exceptions")
@@ -122,12 +119,11 @@ async def transition(session_id: str, action: str, to: str, *, actor_name: str, 
         if uns:
             upd["$unset"] = uns
         if not return_doc:
-            res = await db[collection].update_one(flt, upd)
+            res = await pintu_status.tulis(collection, flt, upd, aktor=actor_name, catatan=note)
             if res.matched_count:
                 return res.matched_count
             continue
-        out = await db[collection].find_one_and_update(flt, upd, projection={"_id": 0},
-                                                       return_document=ReturnDocument.AFTER)
+        out = await pintu_status.ambil(collection, flt, upd, aktor=actor_name, catatan=note)
         if out:
             return out
     return out

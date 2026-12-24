@@ -16,7 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, GitBranch, Loader2, Lock, RefreshCw, Route } from "lucide-react";
 import { canOpenNode, errText, fetchRefs, relFamily } from "./traceApi";
 import { openTrace } from "./traceDeepLink";
-import { docStatusLabel } from "../../../utils/docStatus";
+import { ranahDokumen, statusLabel } from "../../../utils/statusVocab";
 import { sourceLabel } from "../../finance/glSourceLabels";
 import { useAppNav } from "../../../context/AppNavContext";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -77,7 +77,7 @@ export default function DocRefsPanel({ docType, docId, onOpenDocument, compact =
           </span>
         </div>
         <p className="truncate text-fs-12 text-kn-text-2">
-          {r.label}{r.status ? ` · ${docStatusLabel(r.status)}` : ""}{r.alive === false ? " · dokumen sudah tidak ada" : ""}
+          {r.label}{r.status ? ` · ${statusLabel(r.status, ranahDokumen(r.doc_type))}` : ""}{r.alive === false ? " · dokumen sudah tidak ada" : ""}
           {/* A2 (pelatihan 18 Nov) — catatan jurnal = kode sumber ("vendor_bill") → label, sama dengan Jejak Dokumen. */}
           {r.note ? ` · ${/^[a-z][a-z0-9_]*$/.test(String(r.note)) ? sourceLabel(r.note) : r.note}` : ""}
         </p>

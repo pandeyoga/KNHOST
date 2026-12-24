@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _common import Guard, BACKEND, ROOT, G, R, X  # noqa: E402
+from _common import Guard, BACKEND, ROOT, G, R, X, buka_pintu_status  # noqa: E402
 import inventaris_multi_koleksi as inv  # noqa: E402
 
 # Baseline "BELUM DITINJAU" saat penjaga lahir (2026-09-05). Turunkan angka ini setiap
@@ -375,7 +375,7 @@ def service_function_source(ref: str) -> str | None:
     f = BACKEND / "services" / f"{mod}.py"
     if not f.exists():
         return None
-    src = f.read_text(errors="ignore")
+    src = buka_pintu_status(f.read_text(errors="ignore"))
     tree = ast.parse(src)
     lines = src.splitlines()
     for n in tree.body:
@@ -390,7 +390,7 @@ def _router_index() -> tuple[dict, dict]:
     out: dict[tuple[str, str], str] = {}
     helpers: dict[tuple[str, str], list[str]] = {}
     for f in sorted((BACKEND / "routers").glob("*.py"), key=lambda p: p.name):
-        src = f.read_text(errors="ignore")
+        src = buka_pintu_status(f.read_text(errors="ignore"))
         try:
             tree = ast.parse(src)
         except SyntaxError:

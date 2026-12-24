@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Tuple
 from fastapi import HTTPException
 
 from db import db
+from services import pintu_status
 from services import pr_sourcing_service as _pr_sourcing  # P-0 — asal dokumen PO
 from services import po_board_service as _po_board       # FASE P — papan PO per lini
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah
@@ -341,7 +342,7 @@ async def close_blanket(blanket_id: str, reason: str, actor: Dict[str, Any]) -> 
         raise HTTPException(status_code=400, detail="PO ini bukan kontrak Blanket PO")
     if blanket.get("status") == "closed":
         raise HTTPException(status_code=400, detail="Kontrak sudah ditutup")
-    await db.purchase_orders.update_one({"id": blanket_id}, {"$set": {
+    await pintu_status.tulis("purchase_orders", {"id": blanket_id}, {"$set": {
         "status": "closed", "contract_status": "closed", "close_reason": reason,
         "closed_by": actor.get("name", "Admin"), "closed_at": now_iso(), "updated_at": now_iso()},
         "$push": {"timeline": timeline_entry("closed", "Kontrak ditutup", actor.get("name", "Admin"), reason or "")}})

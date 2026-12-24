@@ -15,10 +15,11 @@ import { AngkaPendukung } from "../../../components/Kotak";
 import RowMenu from "../../../components/RowMenu";
 import StatusBadge from "../../../components/StatusBadge";
 import { can } from "../../../config/roles";
-import { docStatusLabel } from "../../../utils/docStatus";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatCurrency } from "../../../utils/formatters";
+import { ranahDokumen } from "../../../utils/statusVocab";
 import { openConfig } from "../../settings/config/configDeepLink";
+import RiwayatDokumen from "./RiwayatDokumen";
 import TraceBackfill from "./TraceBackfill";
 import TraceGraph from "./TraceGraph";
 import TraceSearch from "./TraceSearch";
@@ -108,7 +109,7 @@ export default function DocTraceView({ currentUser, selectedEntity, anchor, anch
       {cur && (
         <DetailPopup open onClose={tutup} title={`Jejak ${nomor}`} testId="trace-detail" maxWidth="max-w-4xl"
           subtitle={a ? [a.label, a.title, shortDate(a.date)].filter(Boolean).join(" · ") : ""}
-          badges={a ? <>{a.status ? <StatusBadge status={a.status} label={docStatusLabel(a.status)} /> : null}<EntityBadge entityId={a.entity_id} /></> : null}
+          badges={a ? <>{a.status ? <StatusBadge status={a.status} domain={ranahDokumen(a.doc_type)} /> : null}<EntityBadge entityId={a.entity_id} /></> : null}
           footer={<>
             {history.length > 0 && <Button icon={ArrowLeft} onClick={back} testId="trace-back">Kembali</Button>}
             <Button icon={Copy} onClick={copyLink} testId="trace-copy-link">Salin tautan</Button>
@@ -147,6 +148,7 @@ export default function DocTraceView({ currentUser, selectedEntity, anchor, anch
               )}
               <TraceGraph trace={trace} onAnchor={buka}
                 onOpen={(n) => onOpenDocument && onOpenDocument({ ...n.link, from_trace: { docType: cur.docType, docId: cur.docId, number: nomor } })} />
+              <RiwayatDokumen key={a.key} docType={a.doc_type || cur.docType} docId={a.doc_id || cur.docId} />
               <p className="mt-3 text-fs-12 text-kn-text-2" data-testid="trace-public-url">QR pada dokumen cetak membuka jejak ini.</p>
             </div>
           )}

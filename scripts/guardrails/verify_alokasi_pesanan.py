@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import BACKEND, Guard, ROOT, G, R, X  # noqa: E402
+from _common import BACKEND, Guard, ROOT, G, R, X, buka_pintu_status  # noqa: E402
 
 MESIN = {"allocate_and_reserve_rolls", "preview_line_allocation", "reserve_specific_rolls"}
 #: `reserve_specific_rolls` boleh dari barang keluar manual; dua fungsi otomatis tidak boleh dari siapa pun.
@@ -100,7 +100,7 @@ def _ternoda(fungsi: ast.AST, asal: set) -> set:
 
 
 def periksa_kekurangan(sumber: str, nama: str) -> List[str]:
-    pohon = ast.parse(sumber)
+    pohon = ast.parse(buka_pintu_status(sumber))
     fungsi = [n for n in ast.walk(pohon) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     asal: set = set()
     while True:   # fungsi berkas ini yang mengembalikan isian kekurangan ikut dianggap membawa
@@ -160,6 +160,7 @@ def self_test() -> int:
         ("kekurangan ditulis langsung", "async def f(o, b):\n" + tulis % "{'backorders': b}", 1),
         ("kekurangan lewat variabel", "async def f(o, b):\n    p = {}\n    p['backorders'] = b\n    q = {**p}\n" + tulis % "q", 1),
         ("kekurangan lewat fungsi lain", "def g():\n    return {'backorders': []}\nasync def f(o):\n    p = {}\n    p.update(g())\n" + tulis % "p", 1),
+        ("kekurangan lewat pintu status", "async def f(o, b):\n    await pintu_status.tulis('sales_orders', {'id': o}, {'$set': {'backorders': b}})\n", 1),
         ("kekurangan lewat pembungkus kunci", "async def f(o, b):\n    p = {'backorders': b}\n    await db.sales_orders.find_one_and_update({'id': o}, {**saga.finish_set(p)})\n", 1),
         ("hasil fungsi lain yang menerima isian", "async def f(o, b):\n    p = {'backorders': b}\n    n = await nota(o, p)\n" + tulis % "{'nota': n['id']}", 0),
         ("kekurangan lewat pintu", "async def f(o, b):\n    await ap.simpan_pesanan({'id': o}, {'$set': {'backorders': b}})\n", 0),

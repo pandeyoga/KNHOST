@@ -7,11 +7,17 @@ Retur Pembelian, Permintaan Sample.
 Mekanisme (tahan terhadap jalur transisi yang tersebar):
   * `after_audit()` — dipanggil dari `dependencies.audit()` (fire-and-forget) → cek 1 dokumen seketika.
   * `scan()` — job terjadwal (tiap 5 menit) menyapu semua dokumen; menangkap transisi yang
-    tidak lewat audit. Tanda "sudah diberi tahu" disimpan di `turn_marks` (doc, status).
+    tidak lewat audit. Tanda tahap TERAKHIR yang sudah diberi tahu disimpan di `turn_marks` (doc, status).
+
+G2-B — terbaca tidak sama dengan selesai:
+  * giliran KERJA (aturan ber-`permission`) tetap di "Giliran saya" sampai dokumennya pindah tahap atau pekerjaannya beres
+    (`sudah_beres`), walau notifikasinya sudah dibaca; giliran KABAR (hanya untuk pembuatnya: ditolak, selesai) hilang saat
+    dibaca;
+  * dokumen yang kembali ke tahap yang sama memberi tahu lagi (dulu hanya sekali seumur dokumen).
 """
 import asyncio
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from db import db
 from core_utils import now_iso, rupiah
@@ -141,11 +147,90 @@ async def _owner_user_id(doc: Dict[str, Any]) -> str:
 
 
 async def _mark(coll: str, doc_id: str, status: str) -> bool:
-    """True bila (doc, status) BELUM pernah diberi tahu (dan kini ditandai)."""
-    res = await db.turn_marks.update_one(
-        {"collection": coll, "doc_id": doc_id, "status": status},
-        {"$setOnInsert": {"created_at": now_iso()}}, upsert=True)
+    """True bila dokumen BARU masuk tahap ini, termasuk kembali ke tahap yang pernah dilewati. Dua pemeriksaan bersamaan:
+    satu yang menang (syarat pada tanda lamanya)."""
+    dok = {"collection": coll, "doc_id": doc_id}
+    akhir = await db.turn_marks.find_one(dok, {"_id": 0, "status": 1}, sort=[("created_at", -1)])
+    if akhir and akhir["status"] == status:
+        return False
+    lama = await db.turn_marks.find_one({**dok, "status": status}, {"_id": 1, "created_at": 1})
+    if lama:
+        res = await db.turn_marks.update_one({"_id": lama["_id"], "created_at": lama.get("created_at")},
+                                             {"$set": {"created_at": now_iso()}})
+        return bool(res.modified_count)
+    res = await db.turn_marks.update_one({**dok, "status": status}, {"$setOnInsert": {"created_at": now_iso()}}, upsert=True)
     return res.upserted_id is not None
+
+
+def giliran_kerja(coll: str, status: str) -> bool:
+    """True = pekerjaan (menunggu tindakan pemegang izin); False = kabar untuk pembuat dokumen."""
+    rule = TURN_MAP.get(coll, {}).get(status) or {}
+    return bool(rule.get("permission"))
+
+
+async def _pesanan_berfaktur(ids: List[str], terbaca: set) -> set:
+    """Faktur sudah terbit; pesanan yang tidak meminta faktur cukup diketahui (penagihannya punya antrean sendiri)."""
+    beres = set(await db.tax_invoices.distinct("order_id", {"order_id": {"$in": ids},
+                                                            "status": {"$nin": ["draf", "batal", "diganti"]}}))
+    return beres | set(await db.sales_orders.distinct("id", {"id": {"$in": sorted(terbaca)},
+                                                             "needs_tax_invoice": {"$ne": True}}))
+
+
+async def _po_bertagihan(ids: List[str], _terbaca: set) -> set:
+    return set(await db.vendor_bills.distinct("po_id", {"po_id": {"$in": ids},
+                                                        "status": {"$nin": ["void", "cancelled", "rejected"]}}))
+
+
+async def _retur_beli_terkirim(ids: List[str], _terbaca: set) -> set:
+    return set(await db.purchase_returns.distinct("id", {"id": {"$in": ids}, "supplier_status": {
+        "$nin": [None, "", "requested_supplier"]}}))
+
+
+#: Tahap yang pekerjaannya selesai TANPA dokumennya pindah status (status akhirnya memang di situ).
+BERES_TANPA_PINDAH = {("sales_orders", "shipped"): _pesanan_berfaktur, ("purchase_orders", "completed"): _po_bertagihan,
+                      ("purchase_returns", "approved"): _retur_beli_terkirim}
+
+
+async def sudah_beres(coll: str, status: str, ids: List[str], terbaca: Iterable[str] = ()) -> set:
+    """Id dokumen yang gilirannya pada tahap ini sudah dikerjakan walau statusnya tetap. `terbaca` = id yang
+    notifikasinya sudah dibaca penerimanya."""
+    periksa = BERES_TANPA_PINDAH.get((coll, status))
+    return await periksa(ids, set(terbaca)) if periksa and ids else set()
+
+
+def urai_ref(ref: Any) -> Optional[tuple]:
+    """`turn:<koleksi>:<id>:<status>#<akun>` → (koleksi, id, status)."""
+    p = str(ref or "").split("#", 1)[0].split(":")
+    return (p[1], p[2], p[3]) if len(p) == 4 and p[0] == "turn" else None
+
+
+#: Batas waktu notifikasi yang terakhir diperiksa `tutup_yang_beres`; sapuan berikutnya melanjutkan dari sini.
+_SAMPAI = {"created_at": ""}
+
+
+async def tutup_yang_beres(batas: int = 500) -> int:
+    """Tutup giliran yang dokumennya sudah pindah tahap, sudah dikerjakan, atau sudah tidak ada. Tiap sapuan memeriksa
+    paling banyak `batas` notifikasi, dari yang terlama, lalu melanjutkan pada sapuan berikutnya."""
+    from services.notification_service import resolve_action
+    rows = await db.notifications.find(
+        {"type": "turn", "resolved_at": {"$exists": False}, "created_at": {"$gt": _SAMPAI["created_at"]}},
+        {"_id": 0, "ref": 1, "read": 1, "created_at": 1}).sort("created_at", 1).limit(batas).to_list(batas)
+    _SAMPAI["created_at"] = str(rows[-1].get("created_at") or "") if len(rows) == batas else ""
+    per: Dict[tuple, set] = {}
+    terbaca: set = set()
+    for n in rows:
+        u = urai_ref(n.get("ref"))
+        if u and u[0] in TURN_MAP:
+            per.setdefault((u[0], u[2]), set()).add(u[1])
+            if n.get("read"):
+                terbaca.add(u[1])
+    n_tutup = 0
+    for (coll, status), ids in per.items():
+        masih = set(await db[coll].distinct("id", {"id": {"$in": list(ids)}, "status": status}))
+        beres = (ids - masih) | await sudah_beres(coll, status, list(masih), terbaca & masih)
+        for doc_id in beres:
+            n_tutup += await resolve_action("turn", f"{coll}:{doc_id}", outcome="sudah dikerjakan", actor="sistem")
+    return n_tutup
 
 
 def _is_stale(doc: Dict[str, Any], days: int) -> bool:
@@ -176,9 +261,10 @@ async def notify_turn(coll: str, doc: Dict[str, Any], *, stale_days: int = 0) ->
         return 0
     if not await _mark(coll, doc["id"], status):
         return 0
+    ref = f"turn:{coll}:{doc['id']}:{status}"
     # Tutup pemberitahuan giliran tahap sebelumnya untuk dokumen ini — SEBELUM lompatan dokumen lama (dulu sesudahnya,
     # sehingga dokumen lama yang berpindah tahap meninggalkan giliran lama terbuka).
-    await resolve_action("turn", f"{coll}:{doc['id']}", outcome=f"tahap → {status}", actor="sistem")
+    await resolve_action("turn", f"{coll}:{doc['id']}", outcome=f"tahap → {status}", actor="sistem", kecuali_ref=ref)
     if stale_days and _is_stale(doc, stale_days):
         return 0   # dokumen lama saat sapuan pertama: ditandai diam-diam, tidak membanjiri lonceng
     owner = await _owner_user_id(doc) if rule.get("owner") else ""
@@ -186,10 +272,10 @@ async def notify_turn(coll: str, doc: Dict[str, Any], *, stale_days: int = 0) ->
     body = " · ".join(x for x in [_party(doc), rupiah(float(total)) if total else "", f"tahap: {stage_text(status)}"] if x)
     made = await create_addressed(
         roles=await turn_roles(rule), also_users=(owner,) if owner else (),
-        notif_type="turn", ref=f"turn:{coll}:{doc['id']}:{status}",
+        notif_type="turn", ref=ref,
         title=f"Giliran Anda — {rule['title']}: {_number(doc)}",
         body=body, severity=rule.get("severity", "info"), link=rule.get("link", ""),
-        entity_id=doc.get("entity_id"), dedupe_scope="ever",
+        entity_id=doc.get("entity_id"), dedupe_scope="terbuka",
         action_type="turn", action_id=f"{coll}:{doc['id']}")
     return len(made)
 
@@ -235,8 +321,12 @@ async def scan(limit_per_coll: int = 500) -> Dict[str, Any]:
 
 
 async def job_turn_scan() -> Dict[str, Any]:
+    from services import doc_events
     res = await scan()
-    return {**res, "detail": f"{res['created']} pemberitahuan giliran baru dari {res['scanned']} dokumen"}
+    ditutup = await tutup_yang_beres()
+    susulan = await doc_events.susulkan()   # kejadian dokumen yang tadi gagal dicatat
+    return {**res, "ditutup": ditutup, "kejadian_susulan": susulan,
+            "detail": f"{res['created']} pemberitahuan giliran baru dari {res['scanned']} dokumen, {ditutup} ditutup"}
 
 
 def turn_map_public() -> List[Dict[str, Any]]:
