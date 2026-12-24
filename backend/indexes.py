@@ -107,6 +107,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         # FIX-7 (FIX-5 §8.3) — daftar mutasi petugas berpagar lokasi (`warehouse_id ∈ gedung lokasi kerja`, urut waktu):
         # dulu index (owner_entity_id, timestamp) memindai mutasi SEMUA gedung PT lalu menyaring gedung.
         [("warehouse_id", A), ("timestamp", D)],
+        [("source_document", A)],   # G5-D — mutasi per dokumen asal (dulu memindai seluruh mutasi)
     ],
     "inventory_balances": [
         [("product_id", A), ("warehouse_id", A), ("owner_entity_id", A)],
@@ -133,12 +134,16 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("created_by", A), ("created_at", A)],
         [("items.product_id", A)],
         [("updated_at", A)],
+        [("allocations.rolls.roll_id", A)],   # G5-D — pesanan pemegang satu roll
     ],
     "shipments": [
         [("entity_id", A), ("created_at", A)],
         # G4-A — kartu pelanggan › Surat Jalan (id pesanan → muatan) dan SJ per pesanan (`shipment_load_service`).
         [("order_id", A), ("created_at", A)],
         [("updated_at", A)], [("created_at", A)],   # G5-A — dokumen berubah sejak penyusulan fakta terakhir
+        # G5-D — surat jalan pemuat satu roll (gerbang & kartu roll) dan daftar per status terbaru dulu
+        [("rolls.roll_id", A)],
+        [("status", A), ("created_at", D)],
     ],
     "credit_notes": [
         [("entity_id", A), ("created_at", A)],
@@ -217,6 +222,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("created_at", D)],
         # FIX-7 (butir 4) — Meja Cutting & saringan tugas potong (`task_subtype` + status terbuka, terbaru dulu)
         [("task_subtype", A), ("status", A), ("created_at", D)],
+        [("order_id", A), ("flow_type", A)],   # G5-D — tugas ambil satu pesanan
     ],
     # FIX-7 (butir 4) — daftar berhalaman server: urutan & hitung atas status/tanggal
     "logistics_deliveries": [
@@ -236,6 +242,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("lines.party_id", A), ("date", A)],       # G6-D — baris jurnal per pihak (rekening koran, cek)
         [("number", A)],
         [("date", D)],
+        [("ref.order_id", A), ("source_type", A)],   # G5-D — jurnal satu pesanan
     ],
     "subledger_checks": [            # G6-D — cek harian buku pembantu (satu per PT per hari; id `slc:<PT>:<tanggal>`)
         [("entity_id", A), ("tanggal", D)],
@@ -388,9 +395,13 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("lines.line_id", A)],
         [("origin", A), ("status", A)],
         [("customer_id", A), ("status", A)],
+        # G5-D — jadwal satu dokumen apa pun statusnya (indeks uniknya parsial, tidak dipakai kueri `status != void`)
+        [("doc_id", A), ("doc_type", A), ("status", A)],
+        [("customer_id", A), ("entity_id", A)],
     ],
     "customer_balances": [           # CR-T2 — saldo piutang tersimpan (unik pasangan: REQUIRED_UNIQUE_INDEXES)
         [("entity_id", A), ("overdue_as_of", A)],
+        [("customer_id", A), ("entity_id", A)],   # G5-D — indeks uniknya parsial, tidak dipakai kueri biasa
     ],
     "customer_owner_history": [      # PLG-T2 — riwayat pemilik toko (satu baris terbuka: REQUIRED_UNIQUE_INDEXES)
         [("customer_id", A), ("valid_from", A)],
@@ -435,6 +446,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("bank_verified", A), ("receipt_date", A)],
         [("updated_at", A)], [("created_at", A)], [("voided_at", A)],   # G5-A — penyusulan fakta insentif
         # LB-T4 — kwitansi dari laporan bayar (rujukan balik `payment_report_id`): unik parsial di REQUIRED_UNIQUE_INDEXES.
+        [("allocations.order_id", A)],   # G5-D — kwitansi yang membayar satu pesanan
     ],
     "tax_invoices": [
         [("entity_id", A), ("status", A)],
@@ -645,9 +657,16 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "ai_finance_packs": [
         [("user_id", A), ("created_at", D)],
     ],
+    "entity_prices": [               # G5-D — harga PT satu barang (dibaca di tiap cari harga dan daftar barang)
+        [("entity_id", A), ("product_id", A), ("status", A)],
+        [("product_id", A), ("status", A)],
+    ],
     # PK-20 — kas dicari per rujukan dokumen induknya (`cash_ledger.create_cash`); id kas tetap dijaga `uq_id`.
     "cash_transactions": [
         [("ref_type", A), ("ref_id", A), ("direction", A)],
+        # G5-D — buku kas per PT dan per rekening, terbaru dulu
+        [("entity_id", A), ("status", A), ("txn_date", D)],
+        [("account_id", A), ("txn_date", D)],
     ],
     # ── FIX-8 (K-B4-12) — tampilan tersimpan daftar: dibaca per daftar, disaring pemilik/berbagi di layanan ──
     "saved_views": [
