@@ -362,6 +362,8 @@ def larik_bertapis():
 
     def update_one(self, filter, update, upsert=False, bypass_document_validation=False, collation=None,
                    array_filters=None, hint=None, session=None, let=None):
+        if isinstance(update, list):   # pembaruan ber-pipeline (pelepasan roll pesanan): tanpa larik bersaringan
+            return asli(self, filter, update, upsert=upsert)
         posisi = any(".$." in j for op, isi in update.items() if op != "$set" for j in isi)
         doc = self.find_one(filter) if (array_filters or posisi) else None
         if array_filters or (posisi and doc is not None):

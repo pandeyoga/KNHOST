@@ -57,6 +57,8 @@ async def test_G6C3_komisi_tiap_putusan(klien, h_sales, kepala_admin, db, dunia)
     assert kini == 135_000
     for i, (putus, potong) in enumerate(PUTUSAN.items()):
         rid = await retur(klien, h_sales, kepala_admin, db, dunia, f"K{i}")
+        if putus == "reject":   # retur dua tahap menolak roll sebelum disetujui; alur lama menolaknya di penyelesaian
+            await db.sales_returns.update_one({"id": rid}, {"$set": {"status": "inspected"}, "$unset": {"flow": ""}})
         r = await proses_uang(klien, kepala_admin, rid, {dunia["rolls"][f"K{i}"]["id"]: putus},
                               refund_account_id=dunia["rekening"], payout="store_credit" if putus == "discount" else "")
         assert r.status_code == 200, (putus, r.text)

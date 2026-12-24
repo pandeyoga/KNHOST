@@ -1,5 +1,5 @@
 """G6-C putaran 3 — penerimaan roll retur yang terputus di tengah (server mati) tampil di Posting Gagal dengan sebabnya,
-dan "Ulang" menuntaskannya: roll di karantina, nilainya masuk persediaan, jurnal pendaratan satu kali.
+dan "Lanjutkan" (atau penyapu otomatis) menuntaskannya: roll di karantina, nilainya masuk persediaan, jurnal pendaratan satu kali.
 
 Roll 10 yd @ biaya 30.000 (B1/B2 dunia RQC): Dr persediaan 300.000 / Cr persediaan retur dalam perjalanan 300.000.
 """
@@ -50,6 +50,12 @@ async def di_jalan(klien, h_sales, h, db, dunia) -> dict:
     return tv
 
 
+async def tuakan(db, tv) -> None:
+    """Pengganti menunggu: prosesnya dianggap mulai 11 menit lalu (di bawah 10 menit dianggap masih berjalan)."""
+    lama = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
+    await db.return_transit_values.update_one({"id": tv["id"]}, {"$set": {"updated_at": lama, "created_at": lama}})
+
+
 async def terima(klien, h, dunia, tv, gudang="rcm"):
     return await klien.post(f"/api/sales-returns/{tv['return_id']}/journey/scan", headers=h, json={
         "stage": "received", "codes": [tv["roll_no"]], "warehouse_id": dunia[gudang]})
@@ -82,17 +88,20 @@ async def test_G6C3_terima_terputus_tampil_dan_bisa_diulang(klien, h_sales, kepa
             m.setattr(modul, langkah, mati)
             with pytest.raises(BaseException):
                 await terima(klien, kepala_admin, dunia, tv)
+        assert await baris_panel(klien, kepala_admin, "return_transit_value", tv["id"]) is None   # baru mulai
+        await tuakan(db, tv)
         baris = await baris_panel(klien, kepala_admin, "return_transit_value", tv["id"])
         assert baris, f"terputus di {langkah}: tidak tampil di Posting Gagal"
-        assert tv["roll_no"] in baris["error"] and "terputus" in baris["error"] and "Ulang" in baris["error"], baris
-        assert baris["amount"] == 300_000 and not await jurnal_dari("return_transit_landing", tv["id"])
-        if langkah == "_restock_returned_items":   # baru saja mulai: mungkin masih dikerjakan → belum boleh diambil alih
+        assert tv["roll_no"] in baris["error"] and "terputus" in baris["error"] and "Lanjutkan" in baris["error"], baris
+        assert baris["terhenti"] and baris["amount"] == 300_000, baris
+        assert not await jurnal_dari("return_transit_landing", tv["id"])
+        if langkah == "land_transit":   # tidak ada yang menekan apa pun: penyapu berkala yang meneruskan
+            from services import niat
+            s = await niat.sapu()
+            assert not [x for x in s["sisa"] if x["id"] == tv["id"]], s
+        else:
             r = await klien.post(f"{PANEL}/return_transit_value/{tv['id']}/retry", headers=kepala_admin)
-            assert r.status_code >= 400 and "dinilai pengguna lain" in r.text, r.text
-            lama = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
-            await db.return_transit_values.update_one({"id": tv["id"]}, {"$set": {"updated_at": lama}})
-        r = await klien.post(f"{PANEL}/return_transit_value/{tv['id']}/retry", headers=kepala_admin)
-        assert r.status_code == 200, (langkah, r.text)
+            assert r.status_code == 200, (langkah, r.text)
         await tuntas(db, dunia, tv)
         assert await baris_panel(klien, kepala_admin, "return_transit_value", tv["id"]) is None
         assert round(sebelum - await transit_terbuka(), 2) in (0, 300_000)
@@ -110,6 +119,7 @@ async def test_G6C3_data_terputus_sebelum_penanda_ada(klien, h_sales, kepala_adm
         with pytest.raises(BaseException):
             await terima(klien, kepala_admin, dunia, tv)
     await db.return_transit_values.update_one({"id": tv["id"]}, {"$set": {"gl_status": "", "gl_error": "", "gl_failed_at": ""}})
+    await tuakan(db, tv)
     baris = await baris_panel(klien, kepala_admin, "return_transit_value", tv["id"])
     assert baris and "terhenti" in baris["error"].lower(), baris
     assert (await klien.post(f"{PANEL}/return_transit_value/{tv['id']}/retry", headers=kepala_admin)).status_code == 200
