@@ -69,12 +69,14 @@ def _scope_q(scope: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:
 
 
 async def _turn_queue(actor: Dict[str, Any], *, skip_sample_orders: bool = False) -> Dict[str, Any]:
-    from services.turn_notification_service import giliran_kerja, stage_text, sudah_beres, urai_ref
+    from services.turn_notification_service import pola_kerja, stage_text, sudah_beres, urai_ref
+    # Kabar yang sudah dibaca selesai, pekerjaan yang sudah dibaca belum. Disaring di basis data supaya kabar terbaca
+    # tidak menghabiskan batas 300 baris dan menyembunyikan pekerjaan yang lebih lama.
     notes = await db.notifications.find(
-        {"recipient_user": actor["id"], "type": "turn", "resolved_at": {"$exists": False}}, {"_id": 0}
+        {"recipient_user": actor["id"], "type": "turn", "resolved_at": {"$exists": False},
+         "$or": [{"read": {"$ne": True}}, {"ref": {"$regex": pola_kerja()}}]}, {"_id": 0}
     ).sort("created_at", -1).limit(300).to_list(300)
     tahap = {id(n): urai_ref(n.get("ref")) for n in notes}   # (koleksi, id, status) saat giliran dibuat
-    notes = [n for n in notes if not n.get("read") or (tahap[id(n)] and giliran_kerja(tahap[id(n)][0], tahap[id(n)][2]))]
     # Masukan 16 Nov — baris giliran yang dokumennya SUDAH pindah tahap tidak ditampilkan (dulu tampil 40 hari berlencana
     # "Info"); lencana = tahap dokumen saat giliran dibuat, bukan tingkat notifikasi.
     want: Dict[str, set] = {}

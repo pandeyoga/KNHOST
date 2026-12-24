@@ -129,5 +129,5 @@ test("kosong = sebab + SATU tombol biasa; galat terbaca pembaca layar; lencana s
   expect(q("e-action").className).toBe("secondary-button");
   expect(q("g").getAttribute("role")).toBe("alert");
   expect([q("s1"), q("s2"), q("s3"), q("s4")].map((x) => [x.textContent, x.dataset.tone])).toEqual(
-    [["Dipesan", "neutral"], ["Selesai", "success"], ["Menunggu persetujuan", "warning"], ["Selesai", "success"]]);
+    [["Dipesan", "neutral"], ["Selesai", "success"], ["Menunggu persetujuan", "warning"], ["Selesai · refund", "success"]]);
 });

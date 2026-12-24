@@ -153,6 +153,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   Sesudah faktur, nota debit atau kredit terbit sendiri sebagai dokumen selisih. Faktur Pajak yang sudah dibuat tidak diganti otomatis;
   Finance diberi tahu.
 
+- 24 Des, riwayat dokumen: dokumen lama yang perjalanannya tidak pernah tercatat ditulis apa adanya ("tidak tercatat"), tidak dikarang.
+  Kejadian yang hilang diberi tanda di riwayatnya. Dua orang memutus satu permintaan pembelian bersamaan: putusan pertama yang berlaku.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
