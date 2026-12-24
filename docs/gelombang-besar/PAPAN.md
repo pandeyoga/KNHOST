@@ -15,11 +15,11 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | U1 | 2 | Komponen tampilan baku komputer dan HP | tergabung | [hasil](hasil/U1.md) |
 | X1 | — | Pemeriksaan bagian yang belum pernah diaudit: 20 temuan (5 tinggi, 9 sedang, 6 rendah) | selesai | dikerjakan G1-H, G1-I |
 | T0 | 1 | 11 uji yang sudah merah di `main` | tergabung | [hasil](hasil/T0.md) |
-| G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | diperbaiki sesudah ditinjau | |
-| G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | diperbaiki sesudah ditinjau | |
+| G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | ditinjau | [hasil](hasil/G1-H.md) |
+| G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | ditinjau | [hasil](hasil/G1-I.md) |
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | tergabung | [hasil](hasil/G5-A.md) |
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
-| G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | antre | |
+| G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | jalan | |
 | G2-C | 2 | Sisa satu-sumber, ganti sandi sendiri, penjaga | antre | |
 | G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | jalan | |
 | G3-B | 3 | Aplikasi HP gudang lengkap | antre | |
@@ -29,7 +29,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | jalan | |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | antre | |
 | G5-D | 5 | Siap data besar | antre | |
-| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | antre | |
+| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | jalan | |
 | G6-B | 6 | Koreksi pesanan satu pintu | jalan | |
 | G6-C | 6 | Retur ringkas satu alur | jalan | |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |

@@ -91,6 +91,15 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   ambil, dan menyebut dampaknya sebelum disimpan. Orang kedua yang menyimpan pesanan yang sudah berubah diminta memuat ulang, supaya
   perubahan orang pertama tidak hilang.
 
+- 24 Des, mode adaptasi: satu penentu "tanpa jurnal" untuk semua penyesuaian. Biaya celup ulang, perbaikan, makloon, dan biaya angkut
+  pembelian tetap berjurnal karena menyangkut pihak luar.
+
+- 24 Des, ringkasan WhatsApp: "Gagal" hanya bila tidak satu pun terkirim; bila sebagian, statusnya "Sebagian gagal" dan ulangannya hanya
+  mengirim yang gagal.
+
+- 24 Des, pesanan khusus: jalur mengikuti jenis pemenang sample; memilih yang bukan pemenang butuh alasan dan izin. Sisa pesanan tidak
+  bisa ditutup selama order makloon, produksi, atau PO-nya masih terbuka. Biaya yang belum lengkap: harga jual diisi petugas.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
