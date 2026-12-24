@@ -239,7 +239,8 @@ async def daftar_retur(actor: Dict[str, Any], customer: Dict[str, Any], ctx: Any
         "entity_id": d.get("entity_id", ""), "created_at": d.get("created_at", ""), "status": d.get("status", ""),
         "return_type": d.get("return_type", ""), "outcome": d.get("outcome", ""),
         "credit_note_amount": d.get("credit_note_amount"), "estimated_value": d.get("estimated_value"),
-        "items": [{k: it.get(k) for k in ("product_id", "product_name", "sku", "quantity", "unit")}
+        "items": [{**{k: it.get(k) for k in ("product_id", "product_name", "sku", "unit")},
+                   "quantity": it.get("quantity_returned", it.get("quantity"))}
                   for it in (d.get("items") or [])[:pcl.MAKS_BARANG] if isinstance(it, dict)],
     } for d in docs], total, page, page_size)
 

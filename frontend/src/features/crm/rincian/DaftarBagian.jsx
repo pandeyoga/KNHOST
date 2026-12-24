@@ -8,7 +8,6 @@ import { useState } from "react";
 import { Phone, RotateCcw } from "lucide-react";
 import Button from "../../../components/Button";
 import FilterChips from "../../../components/FilterChips";
-import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import useDaftarLokal from "../../../hooks/useDaftarLokal";
@@ -176,12 +175,10 @@ export function BagianAlamat({ customer, onAlamat }) {
 
 function DaftarLokal({ rows, columns, testId, kosong, label }) {
   const d = useDaftarLokal(rows, null, { pageSize: 10 });
-  const unduh = columns.map(({ key, header, unduh: get }) => ({ key, header, get, type: /_(at|date)$/.test(key) && !get ? "date" : undefined }));
   return (
     <div data-testid={testId}>
       <ResponsiveTable testId={`${testId}-tabel`} rows={d.pageRows} columns={columns} empty={kosong}
-        footer={d.shown.length > d.pager.pageSize ? <PaginationBar {...d.pager} label={label} testId={`${testId}-pager`}
-          exportConfig={{ columns: unduh, rows: d.pageRows, fetchAll: async () => d.shown, filename: `pelanggan-${label}` }} /> : null} />
+        footer={<CardListFoot list={{ page: d.page, pageSize: d.pager.pageSize, total: d.shown.length, setPage: d.setPage }} testId={testId} label={label} />} />
     </div>
   );
 }
@@ -196,7 +193,7 @@ export function BagianTindakLanjut({ customer, onTambah }) {
           { key: "created_by", header: "Oleh", mobile: "subtitle" },
           { key: "outcome", header: "Hasil", mobile: "badge", render: (r) => <OutcomePill outcome={r.outcome} /> },
           { key: "note", header: "Catatan", wrap: true, mobileWrap: true },
-          { key: "promise_date", header: "Janji bayar", mobileWrap: true, unduh: (r) => promiseText(r, formatDate), render: (r) => (r.promise_date
+          { key: "promise_date", header: "Janji bayar", mobileWrap: true, render: (r) => (r.promise_date
             ? <span className="inline-flex flex-wrap items-center gap-1"><span data-testid={`customer-360-promise-${r.id}`}>{promiseText(r, formatDate)}</span>
               {r.promise_status && <PromiseStatusPill status={r.promise_status} testId={`customer-360-promise-status-${r.id}`} />}</span> : "") },
           { key: "next_action_date", header: "Berikutnya", render: (r) => (r.next_action_date ? formatDate(r.next_action_date) : "") },
@@ -226,7 +223,7 @@ export function BagianRiwayat({ customer }) {
       {pilih === "documents" ? (
         <DaftarLokal key="documents" testId="customer-360-history-documents" label="dokumen" kosong="Belum ada dokumen." rows={isi.documents}
           columns={[
-            { key: "document_type", header: "Dokumen", mobile: "title", unduh: (r) => r.document_type || r.type || "", render: (r) => r.document_type || r.type || r.number || "Dokumen" },
+            { key: "document_type", header: "Dokumen", mobile: "title", render: (r) => r.document_type || r.type || r.number || "Dokumen" },
             { key: "number", header: "Nomor", mobile: "subtitle" },
             { key: "created_at", header: "Tanggal", render: (r) => formatDate(r.created_at) },
           ]} />
@@ -236,7 +233,7 @@ export function BagianRiwayat({ customer }) {
             { key: "number", header: "Nomor", mobile: "subtitle" },
             { key: "product_name", header: "Barang", mobile: "title", render: (r) => <Barang r={r} /> },
             { key: "length", header: "Panjang", align: "right", render: (r) => `${formatQty(r.length)} ${r.unit || ""}`.trim() },
-            { key: "status", header: "Keadaan", unduh: teksSample, render: teksSample },
+            { key: "status", header: "Keadaan", render: teksSample },
             { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (r) => formatCurrency(r.amount) },
           ]} />
       )}

@@ -73,7 +73,7 @@ async def dunia(db, aplikasi, akun):
     await db.sales_returns.insert_many([
         {"id": "rtj_g5cr_1", "number": "RTJ-G5C-1", "customer_id": TOKO, "order_id": "so_g5cr_1", "order_number": "SO_G5CR_1",
          "entity_id": KSC, "status": "submitted", "return_type": "damaged", "created_at": _lalu(0.01),
-         "items": [{"product_id": MERAH, "product_name": "Kain Merah", "sku": "MRH", "quantity": 2, "unit": "yard"}]},
+         "items": [{"product_id": MERAH, "product_name": "Kain Merah", "sku": "MRH", "quantity_returned": 2, "unit": "yard"}]},   # nama kolom di data nyata
         {"id": "rtj_g5cr_2", "number": "RTJ-G5C-2", "customer_id": TOKO, "order_id": "so_g5cr_7", "order_number": "SO_G5CR_7",
          "entity_id": KSC, "status": "submitted", "return_type": "damaged", "created_at": _lalu(0.02), "items": []}])
     await db.hr_visits.insert_many([
@@ -143,7 +143,9 @@ async def test_harga_khusus(klien, sesi, dunia):
 
 async def test_retur_dan_kunjungan_ikut_cakupan(klien, sesi, kepala_admin, dunia):
     h = await sesi(dunia["ani"])
-    assert [x["id"] for x in (await _baca(klien, h, "returns"))["items"]] == ["rtj_g5cr_1"]
+    retur = (await _baca(klien, h, "returns"))["items"]
+    assert [x["id"] for x in retur] == ["rtj_g5cr_1"]
+    assert (retur[0]["items"][0]["quantity"], retur[0]["items"][0]["unit"]) == (2, "yard")   # jumlahnya ikut, bukan 0
     assert (await _baca(klien, kepala_admin, "returns"))["total"] == 2
     k = await _baca(klien, h, "visits")
     assert [x["id"] for x in k["items"]] == ["visit_g5cr_1"] and "photos" not in k["items"][0]

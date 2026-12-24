@@ -38,7 +38,7 @@ function BelanjaBulanan({ bulan }) {
           <button key={x.bulan} type="button" onClick={() => { setTekan(i); setSorot(null); }} onMouseEnter={() => setSorot(i)}
             aria-pressed={i === pilih} data-testid={`customer-belanja-bulan-${x.bulan}`}
             aria-label={`${x.label}: ${x.jumlah ? `${formatCurrency(x.nilai)}, ${x.jumlah} pesanan` : "tidak ada pesanan"}`}
-            className="flex min-w-0 flex-1 items-end justify-center px-px">
+            className="kn-batang-bulan">
             <span className={`block w-full max-w-8 rounded-t bg-kn-action ${i === pilih ? "" : "opacity-40"}`}
               style={{ height: x.jumlah ? `${Math.max((ukur(x) / maks) * 100, 3)}%` : 0 }} />
           </button>

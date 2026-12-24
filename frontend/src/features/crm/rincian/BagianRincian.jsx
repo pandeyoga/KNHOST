@@ -78,14 +78,15 @@ export default function BagianRincian({ customer, currentUser, selectedEntity, t
           return (
             <section key={s.key} data-bagian={s.key} className="scroll-mt-20 border-b border-kn-divider last:border-b-0">
               {/* Seluruh baris kepala bisa ditekan; keterangan singkatnya di luar nama tombol. */}
-              <div className="relative flex min-h-touch items-center gap-3 px-4 py-2 hover:bg-kn-neutral-soft">
-                <h3 className="min-w-0 text-fs-14 font-semibold text-kn-text">
+              <div className="relative">
+                <h3 className="text-fs-14 font-semibold text-kn-text">
                   <button type="button" data-testid={`customer-360-tab-${s.key}`} aria-expanded={ya} aria-controls={`bagian-${customer.id}-${s.key}`}
-                    onClick={() => setBuka((b) => ({ ...b, [s.key]: !ya }))}
-                    className="text-left after:absolute after:inset-0 after:content-['']">{s.label}</button>
+                    onClick={() => setBuka((b) => ({ ...b, [s.key]: !ya }))} className="kn-lipat-bagian is-kartu">
+                    <span className="min-w-0 flex-1">{s.label}</span>
+                    <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-kn-text-2 transition-transform ${ya ? "rotate-180" : ""}`} />
+                  </button>
                 </h3>
-                {s.ket && <span className="min-w-0 flex-1 truncate text-right text-fs-12 text-kn-text-2 max-sm:hidden">{s.ket}</span>}
-                <ChevronDown size={16} aria-hidden="true" className={`ml-auto shrink-0 text-kn-text-2 transition-transform ${ya ? "rotate-180" : ""}`} />
+                {s.ket && <span className="kn-lipat-ket">{s.ket}</span>}
               </div>
               {ya && <div id={`bagian-${customer.id}-${s.key}`} className="px-4 pb-4 pt-1">{isi(s.key)}</div>}
             </section>
