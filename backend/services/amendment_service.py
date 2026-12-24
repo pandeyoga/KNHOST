@@ -961,13 +961,11 @@ async def _putuskan(amd_id: str, action: str, actor: Dict[str, Any], note: str) 
         pesanan = await _load_order(amd["doc_id"])
         await _tolak_bila_terkunci(pesanan)
         _periksa_usulan_tersimpan(pesanan, amd)
+        await _periksa_periode(amd)   # sebelum dinilai ulang: periode tertutup = tidak ada yang ditulis
         from services import permintaan_perubahan_service as pps
         lama, amd = amd, await pps.nilai_ulang(amd, actor)
         await _wewenang_sesudah_dinilai_ulang(amd, lama, actor)
-    if amd.get("method") == "credit_note":
-        # PK-37 (K-03) — nota kredit berjurnal hari ini: PERIKSA periode sebelum keputusan ditulis (HTTP 409).
-        from services.book_date import periksa_periode_dokumen_409
-        await periksa_periode_dokumen_409(amd.get("entity_id") or "", None, jenis="nota kredit")
+    await _periksa_periode(amd)   # caranya bisa baru menjadi nota kredit
     if amd.get("method") in _NOTE_METHODS:
         await _assert_note_still_valid(amd)
     elif amd.get("jenis") != JENIS_PERUBAHAN and amd.get("doc_type") == "sales_order":
@@ -984,6 +982,13 @@ async def _putuskan(amd_id: str, action: str, actor: Dict[str, Any], note: str) 
     if not res.modified_count:   # KN-E04(c) — klik ganda / dua penyetuju
         raise AmendmentError(f"Amandemen {amd['number']} sudah diputus pihak lain.")
     return await jalankan(safe_doc(await db[AMD_COLL].find_one({"id": amd_id}, {"_id": 0})), actor, auto=False)
+
+
+async def _periksa_periode(amd: Dict[str, Any]) -> None:
+    """PK-37 (K-03) — nota kredit berjurnal hari ini: PERIKSA periode sebelum keputusan ditulis (HTTP 409)."""
+    if amd.get("method") == "credit_note":
+        from services.book_date import periksa_periode_dokumen_409
+        await periksa_periode_dokumen_409(amd.get("entity_id") or "", None, jenis="nota kredit")
 
 
 async def jalankan(amd: Dict[str, Any], actor: Dict[str, Any], *, auto: bool) -> Dict[str, Any]:
