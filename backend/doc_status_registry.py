@@ -101,7 +101,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "sales_return": _J("Retur jual", "sales_returns", "sales_return", _S(
         {"draft": "Draf", "pending_approval": "Menunggu persetujuan", "approved": "Disetujui", "inspecting": "Inspeksi",
          "inspected": "Siap diselesaikan"},
-        {"refund_settled": "Selesai · refund", "credit_settled": "Selesai · store credit", "nego_settled": "Selesai · nego",
+        {"refund_settled": "Selesai · refund", "credit_settled": "Selesai · saldo pelanggan", "nego_settled": "Selesai · nego",
          "settled": "Selesai · per roll (campuran)", **_BATAL}), pic=("created_by_id",)),
     "purchase_return": _J("Retur beli", "purchase_returns", "purchase_return", _S(
         {"draft": "Draf", "pending_approval": "Menunggu persetujuan",

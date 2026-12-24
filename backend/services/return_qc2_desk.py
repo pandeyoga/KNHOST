@@ -52,7 +52,7 @@ KLAIM_DRAF = "draf"             # = return_supplier_claim_service.DRAF
 STAGE_KIRIM = ("with_holder", "at_warehouse")
 BELUM_TIBA = ("at_customer", "with_holder")   # = BELUM_TIBA di frontend `returns/qc2Labels.js`
 
-HINT_UANG = ("Retur sudah diputus boleh. Proses uang pelanggan per roll (pengembalian dana, store credit, tukar, "
+HINT_UANG = ("Retur sudah diputus boleh. Proses uang pelanggan per roll (pengembalian dana, saldo pelanggan, tukar, "
              "diskon); barang boleh diperiksa QC Rancamalang lebih dulu, tetapi nasibnya menunggu uang diproses.")
 HINT_ONGKIR = ("Ongkir kiriman retur yang ditanggung pelanggan tidak bisa dipotong dari pengembaliannya. Buat nota "
                "debit ke pelanggan, lalu tandai ditagih dengan nomor nota debitnya.")

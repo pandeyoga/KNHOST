@@ -109,7 +109,7 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
         if ret.get("return_type") != "penggantian":
             raise ValueError("Pesanan pengganti hanya untuk retur jenis 'penggantian' (tukar barang).")
         if ret.get("status") != "credit_settled":
-            raise ValueError("Selesaikan retur sebagai Store Credit dulu (QC selesai) — nilainya menjadi saldo pengganti.")
+            raise ValueError("Selesaikan retur sebagai Saldo pelanggan dulu (QC selesai); nilainya dipakai pesanan pengganti.")
         if ret.get("replacement_order_id"):
             raise ValueError(f"Pesanan pengganti sudah dibuat: {ret.get('replacement_order_number')}")
     order = await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {}

@@ -253,7 +253,7 @@ async def test_dua_perpindahan_beradu_waktu_diurutkan_menurut_rantainya(aplikasi
 
 async def test_label_menyebut_cara_penyelesaiannya(aplikasi):
     assert [kamus.label("sales_return", s) for s in ("refund_settled", "credit_settled", "nego_settled", "settled")] == [
-        "Selesai · refund", "Selesai · store credit", "Selesai · nego", "Selesai · per roll (campuran)"]
+        "Selesai · refund", "Selesai · saldo pelanggan", "Selesai · nego", "Selesai · per roll (campuran)"]
     uji = {"number": "SMP-U", "status": "decided", "purpose": "revalidation", "created_at": "2026-12-01T00:00:00+00:00"}
     for i, (putusan, harap) in enumerate((({"result": "pass"}, "Lulus uji ulang"), ({"result": "fail"}, "Gagal, diputus PIC"),
                                           ({"result": "fail", "override": True}, "Gagal, override PIC"))):

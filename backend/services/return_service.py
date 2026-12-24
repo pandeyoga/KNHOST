@@ -1832,7 +1832,7 @@ async def _settlement_type(ret: Dict[str, Any], outcome: str, nego_payout: str =
     return settlement_type
 
 
-SETTLE_SPLIT_LABEL = {"cash": "Refund tunai ke pelanggan", "store_credit": "Jadi saldo pelanggan (store credit)",
+SETTLE_SPLIT_LABEL = {"cash": "Refund tunai ke pelanggan", "store_credit": "Jadi saldo pelanggan",
                       "ar": "Pengurang piutang", "nego": "Pengurang piutang"}
 
 
@@ -2207,8 +2207,8 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         sc_info = await _sc.issued_from_return(return_id)
         if sc_info.get("has_issue") and not sc_info.get("fully_available"):
             raise ValueError(
-                f"Store credit dari retur ini sudah dipakai sebagian (saldo {rupiah(sc_info.get('balance', 0))} "
-                f"< terbit {rupiah(sc_info.get('issued', 0))}). Batalkan pemakaian store credit-nya lebih dulu.")
+                f"Saldo pelanggan dari retur ini sudah dipakai sebagian (saldo {rupiah(sc_info.get('balance', 0))} "
+                f"< terbit {rupiah(sc_info.get('issued', 0))}). Batalkan pemakaiannya lebih dulu.")
 
     # ── ACTIONS (idempotent) ────────────────────────────────────────────────
     # INV-ATOMIC-01 (T-01 Opsi B) — klaim retur SESUDAH semua guard, SEBELUM JE dibalik/roll

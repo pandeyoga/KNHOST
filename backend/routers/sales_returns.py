@@ -668,7 +668,7 @@ async def settle_return(
                     {"status": existing.get("status"), "outcome": payload.outcome,
                      "permission": "sales_return.approve", "decision_note": payload.decision_note})
         raise HTTPException(status_code=400, detail=(
-            "Keputusan akhir (refund / store credit / nego) baru bisa diambil sesudah QC selesai. "
+            "Keputusan akhir (refund / saldo pelanggan / nego) baru bisa diambil sesudah QC selesai. "
             f"Status retur sekarang: {existing.get('status')}."))
     # PK-37 (K-03) — PERIKSA periode buku hari ini (nota kredit, stok, kas retur) sebelum ada yang ditulis.
     from services.book_date import periksa_periode_dokumen_409
@@ -703,7 +703,7 @@ async def settle_return(
             raise HTTPException(status_code=409, detail=chk["problem"])
     if payload.exchange:
         if payload.outcome != st.OUTCOME_STORE_CREDIT:
-            raise HTTPException(status_code=400, detail="Tukar barang diselesaikan sebagai Store Credit (saldo untuk pesanan pengganti).")
+            raise HTTPException(status_code=400, detail="Tukar barang diselesaikan sebagai Saldo pelanggan (dipakai pesanan pengganti).")
         _exchange_allowed(existing)
     try:
         doc = await return_service.settle_return(

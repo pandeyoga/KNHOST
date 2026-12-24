@@ -25,7 +25,7 @@ from services.kunci_uang_retur import klaim_uang, terputus, uang_retur_terkunci
 
 OUTCOMES: Dict[str, Dict[str, Any]] = {
     "refund": {"label": "Pengembalian Dana", "group": "refund", "family": "refund", "stock": True},
-    "store_credit": {"label": "Store Credit", "group": "store_credit", "family": "credit", "stock": True},
+    "store_credit": {"label": "Saldo pelanggan", "group": "store_credit", "family": "credit", "stock": True},
     "exchange": {"label": "Tukar Barang", "group": "exchange", "family": "credit", "stock": True},
     "cutloss": {"label": "Cutloss", "group": "nego", "family": "nego", "stock": False},
     "discount": {"label": "Diskon", "group": "nego", "family": "nego", "stock": False},
@@ -176,7 +176,7 @@ async def _bagi_uang(ret: Dict[str, Any], order: Dict[str, Any], group_net: Dict
     ) if x["amount"] > 0] + q6.pop("_split", [])   # RQC-T6 — "Dipotong ongkir retur (ditanggung pelanggan)"
     credits = [(gl_service.ACC_PIUTANG, bill_total + ar_rest, "Pengurang piutang"),
                (cash_acc, cash, "Refund tunai"),
-               (gl_service.ACC_STORE_CREDIT, saldo, "Saldo kredit pelanggan (store credit)")] + q6.pop("_credits", [])
+               (gl_service.ACC_STORE_CREDIT, saldo, "Saldo pelanggan")] + q6.pop("_credits", [])
     return {"split": split, "credits": credits, "problem": problem,
             "refund_account_code": cash_acc if cash > 0 else "", "bill_total": bill_total, "cash_total": round(cash, 2),
             "saldo_total": round(saldo, 2), "ar_rest": round(ar_rest, 2), "exchange_credit": rest["exchange"],
@@ -563,7 +563,7 @@ async def _settlement_credits(ret: Dict[str, Any], plan: Dict[str, Any]) -> List
     from services import return_qc2_ongkir as _ong   # RQC-T6 — Cr pendapatan penggantian ongkir (potongan rencana qc2)
     return [(gl_service.ACC_PIUTANG, plan["bill_total"] + plan["ar_rest"], "Pengurang piutang"),
             (kas, plan["cash_total"], "Refund tunai"),
-            (gl_service.ACC_STORE_CREDIT, plan["saldo_total"], "Saldo kredit pelanggan (store credit)")] + \
+            (gl_service.ACC_STORE_CREDIT, plan["saldo_total"], "Saldo pelanggan")] + \
         (_ong.credit_lines(plan) if qflow.is_qc2(ret) else [])
 
 
