@@ -430,7 +430,8 @@ _KOLOM_SARAN = {k: 1 for k in (
     "gramasi", "lebar", "lebar_inch", "kg_per_meter", "dibuat_dari", "needs_review", "needs_review_reasons")}
 
 
-async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) -> Dict[str, Any]:
+async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, *,
+                              idx: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Saran replenishment: produk dgn titik pesan berlaku > 0 (`services/titik_pesan.py`) yang proyeksi stok
     (available + on_order + on_request) <= reorder_point. Menghindari double-order
     via on_order (PO terbuka) DAN double-request via on_request (PR terbuka belum
@@ -445,7 +446,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
     # (`services/stock_availability.py`): roll siap jual (bukan diblokir/karantina/ditahan) dikurangi yang dipesan,
     # gudang terdaftar saja (G4-24: saldo yatim gudang uji yang dihapus tidak ikut), dikurangi cadangan makloon.
     from services.stock_availability import available_by_product
-    avail: Dict[str, float] = await available_by_product(entity_id)
+    avail: Dict[str, float] = await available_by_product(entity_id, idx=idx)
 
     # on_order per produk (Σ qty-received pada PO terbuka), owner-scoped bila entity_id
     po_q: Dict[str, Any] = {"status": {"$in": list(OPEN_PO_STATUSES)}}

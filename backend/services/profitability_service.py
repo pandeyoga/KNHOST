@@ -21,11 +21,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
 from core_utils import from_cents, now_iso, to_cents
-from services.costing_service import wac_for_product
+from services.costing_service import wac_for_product, wac_for_products
 from services.customer_activity import saring_belanja
 from services.analytics_time import to_wib_date
 from services.analytics_facts import attribute_sales, snapshot_attribution
 from services.atribusi_sales import pemilik_tanggal_pesanan, sales_utama
+from services.muat_data import per_kelompok, produk_untuk
 
 EPS = 0.005
 #: PK-41 — status nota kredit yang tidak (lagi/belum) mengurangi penjualan: batal, atau menunggu putusan Finance (belum
@@ -150,6 +151,7 @@ class _Ctx:
         self.cmap: Dict[str, Dict[str, Any]] = {}
         self.emap: Dict[str, str] = {}
         self.wac: Dict[str, Tuple[float, float]] = {}
+        self.wac_siap: Dict[Tuple[str, str], Dict[str, Any]] = {}   # G5-D — WAC yang sudah dihitung sekaligus
         self.users: Optional[Dict[str, Dict[str, Any]]] = None
         self.pemilik: Dict[str, str] = {}   # PLG-T8 — order_id → pemilik toko pada tanggal pesanan
 
@@ -170,10 +172,23 @@ class _Ctx:
                                                      "short_name": 1, "legal_name": 1}).to_list(None):
                 self.emap[e["id"]] = e.get("short_name") or e.get("legal_name") or e["id"]
 
+    async def siapkan_wac(self, orders: List[Dict[str, Any]]) -> None:
+        """G5-D — WAC semua barang pesanan-pesanan ini sekaligus per PT (dulu satu kueri roll per barang per PT)."""
+        perlu: Dict[str, set] = {}
+        for o in orders:
+            ent = o.get("entity_id") or self.entity_id or ""
+            for it in o.get("items") or []:
+                pid = it.get("product_id") or ""
+                if pid and (pid, ent) not in self.wac_siap:
+                    perlu.setdefault(ent, set()).add(pid)
+        for ent, pids in perlu.items():
+            for pid, w in (await wac_for_products(list((await produk_untuk(pids)).values()), entity_id=ent or None)).items():
+                self.wac_siap[(pid, ent)] = w
+
     async def wac_split(self, pid: str, ent: Optional[str], it: Dict[str, Any]) -> Tuple[float, float]:
         ck = f"{pid}::{ent or ''}"
         if ck not in self.wac:
-            w = await wac_for_product(pid, entity_id=ent)
+            w = self.wac_siap.get((pid, ent or "")) or await wac_for_product(pid, entity_id=ent)
             wac = float(w.get("wac", 0) or 0)
             wb, wl = float(w.get("wac_base", 0) or 0), float(w.get("wac_landed", 0) or 0)
             if wac <= 0:
@@ -210,6 +225,12 @@ async def _order_rows(ctx: _Ctx, o: Dict[str, Any], date: str):
         yield ctx.row(o, it, alloc[idx], round(wb * qty, 2), round(wl * qty, 2), qty, date)
 
 
+def _snapshot_lengkap(sh: Dict[str, Any]) -> bool:
+    """Semua roll surat jalan membawa biaya saat kirim (HPP tidak perlu cadangan WAC)."""
+    snap = sh.get("rolls") or []
+    return bool(snap) and all(float(r.get("unit_cost") or 0) > 0 for r in snap)
+
+
 async def _shipment_row(ctx: _Ctx, o: Dict[str, Any], sh: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     from services import gl_service as gl
     it = gl._order_item_for(o, sh.get("product_id", ""))
@@ -220,7 +241,7 @@ async def _shipment_row(ctx: _Ctx, o: Dict[str, Any], sh: Dict[str, Any]) -> Opt
     net = round(sum(alloc), 2)
     revenue = round(net * gl.shipment_value_share(o, sh), 2)
     snap = sh.get("rolls") or []
-    if snap and all(float(r.get("unit_cost") or 0) > 0 for r in snap):
+    if _snapshot_lengkap(sh):
         cb = round(sum(float(r.get("extended_cost") or float(r["unit_cost"]) * float(r.get("length") or 0))
                        for r in snap), 2)
         cl = 0.0  # snapshot roll sudah memuat landed cost yang terbebankan saat kirim
@@ -341,6 +362,15 @@ def _section(acc: Dict[str, Any]) -> Dict[str, Any]:
     return {"totals": _totals(acc), **{d: _finalize(acc[d]) for d in DIMS}, "monthly": _trend(acc["monthly"])}
 
 
+async def _pesanan_sah(ids: List[Any], scope: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    from services import gl_service as gl
+    unik = list({i for i in ids if i})
+    if not unik:
+        return {}
+    return {o["id"]: o async for o in db.sales_orders.find(
+        {"id": {"$in": unik}, "status": {"$nin": list(gl.DEAD_STATUSES)}, **(scope or {})}, {"_id": 0})}
+
+
 async def profitability(start: Optional[str] = None, end: Optional[str] = None,
                         scope: Optional[Dict[str, Any]] = None,
                         entity_id: Optional[str] = None) -> Dict[str, Any]:
@@ -352,53 +382,52 @@ async def profitability(start: Optional[str] = None, end: Optional[str] = None,
     sq: Dict[str, Any] = {"status": {"$nin": list(gl.SHIPMENT_DEAD)}}
     if date_f:
         sq["created_at"] = date_f
-    ships = await db.shipments.find(sq, {"_id": 0}).to_list(None)
-    oids = list({s.get("order_id") for s in ships if s.get("order_id")})
-    ship_orders: Dict[str, Dict[str, Any]] = {}
-    if oids:
-        rows = await db.sales_orders.find({"id": {"$in": oids}, "status": {"$nin": list(gl.DEAD_STATUSES)},
-                                           **(scope or {})}, {"_id": 0}).to_list(None)
-        ship_orders = {o["id"]: o for o in rows}
+    # G5-D (SKL-08) — dibaca per kelompok: dulu semua surat jalan dan semua pesanan dimuat utuh sekaligus (3 GB, aplikasi mati).
+    real = _new_acc()
+    async for ships in per_kelompok(db.shipments.find(sq, {"_id": 0})):
+        ship_orders = await _pesanan_sah([s.get("order_id") for s in ships], scope)
+        await ctx.load(list(ship_orders.values()))
+        await ctx.siapkan_wac([ship_orders[s["order_id"]] for s in ships
+                               if s.get("order_id") in ship_orders and not _snapshot_lengkap(s)])
+        for sh in ships:
+            o = ship_orders.get(sh.get("order_id"))
+            r = await _shipment_row(ctx, o, sh) if o else None
+            if r:
+                _add(real, r)
     # pesanan lama shipped/done TANPA surat jalan sama sekali → diakui per pesanan
-    lq: Dict[str, Any] = {"status": {"$in": SHIPPED_STATUSES}, **(scope or {})}
-    legacy_cand = await db.sales_orders.find(lq, {"_id": 0}).to_list(None)
-    has_ship = set(await db.shipments.distinct("order_id", {"order_id": {"$in": [o["id"] for o in legacy_cand]},
-                                                            "status": {"$nin": list(gl.SHIPMENT_DEAD)}})) \
-        if legacy_cand else set()
-    legacy = []
-    for o in legacy_cand:
-        if o["id"] in has_ship:
-            continue
-        d = o.get("delivered_at") or o.get("shipped_at") or o.get("created_at") or ""
-        if ("$gte" in date_f and d < date_f["$gte"]) or ("$lte" in date_f and d > date_f["$lte"]):
-            continue
-        legacy.append((o, d))
+    n_legacy = 0
+    async for calon in per_kelompok(db.sales_orders.find({"status": {"$in": SHIPPED_STATUSES}, **(scope or {})}, {"_id": 0})):
+        has_ship = set(await db.shipments.distinct("order_id", {"order_id": {"$in": [o["id"] for o in calon]},
+                                                                "status": {"$nin": list(gl.SHIPMENT_DEAD)}}))
+        legacy = []
+        for o in calon:
+            if o["id"] in has_ship:
+                continue
+            d = o.get("delivered_at") or o.get("shipped_at") or o.get("created_at") or ""
+            if ("$gte" in date_f and d < date_f["$gte"]) or ("$lte" in date_f and d > date_f["$lte"]):
+                continue
+            legacy.append((o, d))
+        n_legacy += len(legacy)
+        await ctx.load([o for o, _ in legacy])
+        await ctx.siapkan_wac([o for o, _ in legacy])
+        for o, d in legacy:
+            async for r in _order_rows(ctx, o, d):
+                _add(real, r)
+    async for r in _credit_note_rows(ctx, date_f, scope):   # PK-41 (RP-08) — nota kredit periode ini
+        _add(real, r)
 
     # ── Estimasi nilai pesanan: tanggal pesanan, WAC kini ──
     # PLG-T7 — "dipesan" = definisi belanja yang sama dengan kartu pelanggan (`customer_activity.saring_belanja`).
     eq: Dict[str, Any] = saring_belanja(scope)
     if date_f:
         eq["created_at"] = date_f
-    booked = await db.sales_orders.find(eq, {"_id": 0}).to_list(None)
-
-    await ctx.load(list(ship_orders.values()) + [o for o, _ in legacy] + booked)
-
-    real = _new_acc()
-    for sh in ships:
-        o = ship_orders.get(sh.get("order_id"))
-        if o:
-            r = await _shipment_row(ctx, o, sh)
-            if r:
-                _add(real, r)
-    for o, d in legacy:
-        async for r in _order_rows(ctx, o, d):
-            _add(real, r)
-    async for r in _credit_note_rows(ctx, date_f, scope):   # PK-41 (RP-08) — nota kredit periode ini
-        _add(real, r)
     est = _new_acc()
-    for o in booked:
-        async for r in _order_rows(ctx, o, o.get("created_at") or ""):
-            _add(est, r)
+    async for booked in per_kelompok(db.sales_orders.find(eq, {"_id": 0})):
+        await ctx.load(booked)
+        await ctx.siapkan_wac(booked)
+        for o in booked:
+            async for r in _order_rows(ctx, o, o.get("created_at") or ""):
+                _add(est, r)
 
     real_section = _section(real)
     return {
@@ -407,7 +436,7 @@ async def profitability(start: Optional[str] = None, end: Optional[str] = None,
         "metric_label": "Realisasi = barang terkirim (tanggal & HPP saat kirim), dikurangi nota kredit",
         **real_section,
         "reconciliation": await _reconciliation(start, end, scope, real_section["totals"]["margin"]),
-        "legacy_orders": len(legacy),
+        "legacy_orders": n_legacy,
         "estimate": {"label": "Nilai pesanan (estimasi, tanggal pesanan · HPP WAC kini)", **_section(est)},
         "cost_basis": "HPP snapshot roll saat kirim (fallback WAC), dikurangi barang retur yang kembali ke stok",
         "tz": "Asia/Jakarta",

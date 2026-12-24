@@ -4,6 +4,7 @@ Reuse service existing (sales_force, customer credit, reorder, approvals).
 Payload SALES sengaja TANPA biaya/HPP (role tightening EPIC 1).
 """
 from calendar import monthrange
+import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -119,9 +120,8 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
     customers = [c async for c in db.customers.find(cust_filter, {"_id": 0})]   # 08-DP-C5 (G2-B T1) — tanpa potong
     cust_rows: List[Dict[str, Any]] = []
     ent_scope = entity_id if entity_id and entity_id != "all" else None
-    from services import credit_profile_service as _cps
-    kc = _cps.cache_baru()   # KF-T7/CR-T1 — ambang & plafon bawaan dibaca sekali per PT; profil kredit satu kueri
-    await _cps.muat_profil(kc, [c.get("id") for c in customers])
+    from services.customer_service import siapkan_kredit
+    kc = await siapkan_kredit(customers, ent_scope, periksa=False)   # KF-T7/CR-T1, G5-D — profil & saldo tersimpan diambil massal
     for c in customers:
         cc = await compute_customer_credit(c, ent_scope, cache=kc)  # G3 D4-SALES-02 — AR hanya entitas aktif
         cust_rows.append({
@@ -214,7 +214,9 @@ async def manager_home(period: Optional[str] = None, entity_id: Optional[str] = 
     Semua angka dihitung dari data nyata; tidak ada satu pun yang diketik manual.
     """
     period = period or _current_month()
-    board = await sf.leaderboard(period, entity_id)
+    from services.ar_aging_service import piutang_per_pesanan
+    piutang = await piutang_per_pesanan(_scope_pt(entity_id))   # G5-D — sekali untuk papan sales dan kartu piutang
+    board = await sf.leaderboard(period, entity_id, piutang=piutang)
     totals = {
         "total_sales": round(sum(r["total_sales"] for r in board), 2),
         "total_collected": round(sum(r["total_collected"] for r in board), 2),
@@ -238,7 +240,7 @@ async def manager_home(period: Optional[str] = None, entity_id: Optional[str] = 
     approvals = await approval_backlog(entity_id)
     # K-01 (26 Okt) — KPI piutang Beranda manajer & baris "Piutang lewat jatuh tempo" = SEMUA pelanggan, sumber
     # layar Piutang (sub-buku). `totals` (papan tim per sales aktif) tetap ada sebagai rincian kinerja tim.
-    ar_all = await ar_all_customers(entity_id)
+    ar_all = await ar_all_customers(entity_id, piutang)
     # 2026-06 — papan antrean mahal kini ADA JUGA di Dasbor Manajer. Sebelum ini hanya
     # beranda pemilik memilikinya, padahal yang menandatangani PO custom & sengketa
     # kontrabon justru manajer: pemilik melihat pekerjaannya, orangnya tidak.
@@ -454,7 +456,7 @@ async def _designer_snapshot(entity_id: Optional[str]) -> Dict[str, Any]:
 AR_SOURCE_LABEL = "Sub-buku piutang (dokumen belum lunas) · semua pelanggan — sama dengan layar Piutang"
 
 
-async def ar_all_customers(entity_id: Optional[str]) -> Dict[str, Any]:
+async def ar_all_customers(entity_id: Optional[str], baris: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """K-01 — piutang SEMUA pelanggan dari sumber yang sama dengan layar Piutang (`ar_aging_service.aging_report`).
 
     Dulu (G1-13) KPI Control Tower = Σ papan sales (hanya pelanggan milik sales AKTIF) dengan jatuh tempo
@@ -471,7 +473,8 @@ async def ar_all_customers(entity_id: Optional[str]) -> Dict[str, Any]:
     from services.ar_aging_service import piutang_per_pesanan
     from services.atribusi_sales import porsi_piutang
 
-    baris = await piutang_per_pesanan(_scope_pt(entity_id))
+    if baris is None:
+        baris = await piutang_per_pesanan(_scope_pt(entity_id))
     tot = {k: sum(r[k] for r in baris) for k in ("outstanding", "overdue", "ar_ledger")}
     lewat_toko: Dict[str, int] = {}
     for r in baris:
@@ -533,7 +536,7 @@ async def _incentive_payout(board: List[Dict[str, Any]], period: str, entity_id:
     if not lembar:
         payout = 0.0
         for r in board:
-            c = await sf.compute_commission(r["sales_id"], period, entity_id)
+            c = await sf.compute_commission(r["sales_id"], period, entity_id, kpi=r)
             payout += c["total_incentive"]
         return payout, LABEL_ESTIMASI
     payout = 0.0
@@ -555,11 +558,13 @@ async def admin_home(entity_id: Optional[str] = None,
     """Admin Control Tower — penjualan hari/MTD, AR aging ringkas, approval pending,
     low-stock/reorder, ringkasan payout insentif."""
     period = _current_month()
-    board = await sf.leaderboard(period, entity_id)
+    from services.ar_aging_service import piutang_per_pesanan
+    piutang = await piutang_per_pesanan(_scope_pt(entity_id))   # G5-D — sekali untuk papan sales dan kartu piutang
+    board = await sf.leaderboard(period, entity_id, piutang=piutang)
 
     # Keputusan pemilik K-01 (26 Okt) — KPI piutang & papan "Lewat Tempo per Sales" menghitung SEMUA pelanggan
     # (termasuk tanpa sales / sales nonaktif) dari sumber layar Piutang. Dulu (G1-13) = Σ papan sales aktif saja.
-    ar_all = await ar_all_customers(entity_id)
+    ar_all = await ar_all_customers(entity_id, piutang)
 
     # Penjualan hari ini & bulan ini — UAT 24 Okt (audit UI Beranda): keduanya dari populasi SO yang SAMA (semua SO
     # hidup di entitas). Dulu "Bulan Ini" = jumlah leaderboard (hanya pelanggan yang ber-sales aktif), sehingga SO POS /
@@ -570,32 +575,37 @@ async def admin_home(entity_id: Optional[str] = None,
     live = {"status": {"$nin": list(DEAD_STATUSES)}}
     # G5-A (keputusan pemilik #2) — angka Pesanan: tanpa PPN, tanpa batal/draf/sample; sama dengan Dasbor Penjualan.
     from services.definisi_penjualan import total_pesanan
-    jual_hari = await total_pesanan({**scope, "created_at": _today_range()})
-    jual_bulan = await total_pesanan({**scope, "created_at": _month_range()})
-    period_paid = await db.sales_orders.find(
-        {**scope, **live, "payments.0": {"$exists": True}}, {"_id": 0, "payments": 1}).to_list(20000)
-    collected_mtd = round(sum(float(p.get("amount") or 0) for o in period_paid for p in (o.get("payments") or [])
-                              if sf._in_period(p.get("created_at") or p.get("date"), period)), 2)
+    from services.stock_availability import available_index, low_stock_summary
+    pt = [entity_id] if entity_id and entity_id != "all" else None
+    idx = await available_index(None, pt)   # G5-D — stok tersedia dibaca sekali untuk saran pesan ulang dan stok rendah
+    # G5-D — bagian-bagian beranda tidak saling bergantung: diminta bersamaan, bukan berurutan.
+    jual_hari, jual_bulan, approvals, waiting_boards, reorder, low = await asyncio.gather(
+        total_pesanan({**scope, "created_at": _today_range()}), total_pesanan({**scope, "created_at": _month_range()}),
+        approval_backlog(entity_id), _waiting_boards(entity_id, HOME_BOARD_KEYS, allowed, actor), reorder_suggestions(entity_id, idx=idx),
+        low_stock_summary(pt, limit=8, idx=idx))
+    # G5-D (SKL-04) — hanya pesanan yang punya pembayaran sejak awal bulan (dulu 20.000 pesanan TERTUA: hasilnya selalu 0
+    # di data besar). Batasnya dilonggarkan dua hari untuk beda zona waktu; bulannya tetap diputuskan `_in_period`.
+    sejak = (datetime.fromisoformat(f"{period}-01") - timedelta(days=2)).strftime("%Y-%m-%d")
+    collected_mtd = round(sum([
+        float(p.get("amount") or 0)
+        async for o in db.sales_orders.find({**scope, **live, "payments": {"$elemMatch": {"$or": [
+            {"created_at": {"$gte": sejak}}, {"date": {"$gte": sejak}}]}}}, {"_id": 0, "payments": 1})
+        for p in (o.get("payments") or []) if sf._in_period(p.get("created_at") or p.get("date"), period)]), 2)
 
-    # KPI "Persetujuan Menunggu" di Control Tower memakai antrean NYATA yang sama
+    # `approvals` — KPI "Persetujuan Menunggu" di Control Tower memakai antrean NYATA yang sama
     # dengan Beranda Manajer, plus rinciannya supaya bisa diklik ke tempat kerjanya
     # (dulu: satu angka dari koleksi generik yang tak pernah terisi → selalu 0).
-    approvals = await approval_backlog(entity_id)
 
     # PAPAN PO CUSTOM — kain yang dipesan khusus tidak bisa dijual ke pelanggan lain,
     # jadi terlambat memutuskannya paling mahal. Di kartu "Paling Lama Menunggu"
     # dokumen ini bisa TIDAK PERNAH muncul (5 baris, dicampur 33 antrean), karena itu
     # ia punya papannya sendiri — lengkap dengan UMUR TUNGGU tiap dokumen.
-    waiting_boards = await _waiting_boards(entity_id, HOME_BOARD_KEYS, allowed, actor)
     special_orders_waiting = waiting_boards[0]
 
-    reorder = await reorder_suggestions(entity_id)
     reorder_items = reorder.get("items", [])
     # K-04 (keputusan pemilik 26 Okt, permintaan D2) — KPI "Stok Rendah" = definisi TUNGGAL `low_stock_summary`
     # (per produk × badan usaha, 0 < Tersedia < 100) = Dasbor Manajer & Operasi Gudang. Dulu = jumlah saran reorder
     # (di bawah ROP) — konsep lain; daftar saran reorder tetap dikirim sebagai `reorder` (papan "Stok Perlu Reorder").
-    from services.stock_availability import low_stock_summary
-    low = await low_stock_summary([entity_id] if entity_id and entity_id != "all" else None, limit=8)
 
     payout, payout_label = await _incentive_payout(board, period, entity_id)
 
