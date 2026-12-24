@@ -119,7 +119,7 @@ async def _qc(db, siap, *, tolak=0.0):
     od, a, _b = await _dua_barang(db, cadangan={1: 60.0})
     did, tid, roll = uid("po"), uid("wt"), uid("roll")
     await db.wms_tasks.insert_one({"id": tid, "flow_type": "inbound", "po_id": did, "po_number": did, "product_id": a[1], "warehouse_id": siap["wid"], "entity_id": KSC,
-                                   "quantity": 100.0, "received_qty": 100.0, "unit": "meter", "status": "qc_pending", "created_at": now_iso()})
+                                   "quantity": 100.0, "received_qty": 100.0, "unit": "meter", "status": "qc_pending", "qc_plan": {"mode": "none"}, "created_at": now_iso()})
     await db.inventory_rolls.insert_one({"id": roll, "roll_no": roll, "product_id": a[1], "warehouse_id": siap["wid"], "owner_entity_id": KSC, "qc_task_id": tid,
                                          "status": "quarantine", "length_remaining": 100.0, "length_initial": 100.0, "unit": "meter", "lot": "L1", "grade": "A",
                                          "active_movement": None, "created_at": now_iso()})
