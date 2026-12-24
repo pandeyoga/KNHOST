@@ -16,6 +16,7 @@ from fastapi import APIRouter, Request
 
 from dependencies import current_user, extract_token, require_permission
 from entity_scope import allowed_entities_for
+from services.lingkup_gudang import semua_pt
 from services import live_stream
 from services.live_bus import bus
 from services.tracking_service import auth_ws_token
@@ -32,13 +33,13 @@ async def live_status(request: Request) -> Dict[str, Any]:
 @router.get("/live")
 async def live(request: Request, topics: str = ""):
     user = await current_user(request)
-    entities = await allowed_entities_for(user)
+    entities = await semua_pt(user) or await allowed_entities_for(user)   # G3-A — petugas gudang mendengar semua PT
     token = extract_token(request)
 
     async def reauth() -> Optional[List[str]]:
         # Kontrak kedaluwarsa sama dengan HTTP, tanpa memperpanjang sesi: koneksi SSE saja tidak membuat sesi abadi.
         masih = await auth_ws_token(token)
-        return await allowed_entities_for(masih) if masih else None
+        return (await semua_pt(masih) or await allowed_entities_for(masih)) if masih else None
 
     return live_stream.live_response(request, user_id=user["id"], entities=entities, kind="web", topics=topics,
                                      reauth=reauth)
