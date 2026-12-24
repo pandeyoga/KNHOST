@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { ListChecks } from "lucide-react";
 import FormModal from "../../components/FormModal";
+import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
 import { apiErrorText } from "../../utils/apiError";
 import { buatTugas, daftarOrang, PRIORITAS } from "./todoApi";
@@ -41,10 +42,9 @@ export default function TodoFormModal({ bolehMenugaskan, onClose, onDone }) {
           <textarea className="field mt-1" rows={2} maxLength={2000} data-testid="todo-form-note" value={form.note}
             onChange={(e) => set("note", e.target.value)} />
         </label>
-        <label className="text-fs-12 font-semibold">Tenggat
-          <input className="field mt-1" type="date" data-testid="todo-form-due" value={form.due_date}
-            onChange={(e) => set("due_date", e.target.value)} />
-        </label>
+        <div className="text-fs-12 font-semibold">Tenggat
+          <KNDatePicker data-testid="todo-form-due" className="mt-1" value={form.due_date} onChange={(v) => set("due_date", v || "")} />
+        </div>
         <div className="text-fs-12 font-semibold">Prioritas
           <KNSelect data-testid="todo-form-priority" aria-label="Prioritas" className="field mt-1" value={form.priority}
             options={PRIORITAS} onValueChange={(v) => set("priority", v || "normal")} />

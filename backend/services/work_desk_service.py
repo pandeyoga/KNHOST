@@ -103,6 +103,14 @@ async def return_claim_values(returns: List[Dict[str, Any]]) -> Dict[str, float]
     return out
 
 
+def _harga_per_satuan(p: Dict[str, Any]) -> str:
+    """Biaya → harga final pesanan khusus per SATUAN PESANAN (tersimpan per satuan dasar; G1-H X1-04)."""
+    faktor = float(p.get("unit_factor") or 1)
+    biaya, final = (float(p.get(k) or 0) * faktor for k in ("cost_price", "final_unit_price"))
+    return (f"{'biaya' if p.get('cost_kind') == 'makloon' else 'kontrak'} Rp {biaya:,.0f} → "
+            f"final Rp {final:,.0f}/{p.get('unit', 'meter')}")
+
+
 def _row(*, ref_type: str, ref_id: str, number: str, title: str, subtitle: str = "",
          value: Optional[float] = 0.0, age_days: int = 0, badge: str = "",
          action: str = "", action_kind: str = "open", extra: Optional[Dict[str, Any]] = None,
@@ -118,6 +126,17 @@ def _row(*, ref_type: str, ref_id: str, number: str, title: str, subtitle: str =
             "action": action, "action_kind": action_kind,
             "entity_id": entity_id or "", "age_kind": age_kind,
             **({"at": at.isoformat() if hasattr(at, "isoformat") else str(at)} if at else {}), **(extra or {})}
+
+
+async def _tanpa_sisa_pembulatan(tagih: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Baris penagihan tanpa sisa yang hanya pembulatan (mis. Rp 1): tidak ada gunanya menagih pelanggan untuk itu.
+
+    Batasnya pengaturan yang sudah ada, `finance.rounding_tolerance_rupiah` ("Selisih yang dianggap pembulatan"). Piutangnya
+    sendiri tidak berubah dan tetap terbaca di layar Piutang; hanya daftar kerja Meja Admin Sales yang tidak menagihnya.
+    """
+    from services.nilai_pengaturan import nilai
+    batas = {e: float(await nilai("finance.rounding_tolerance_rupiah", e)) for e in {r.get("entity_id") or "" for r in tagih}}
+    return [r for r in tagih if float(r.get("outstanding") or 0) > batas[r.get("entity_id") or ""]]
 
 
 def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
@@ -394,6 +413,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     tagih = await collection_reminders(actor, days_ahead=await jendela_tagih(),
                                        entity_id=entity_ids[0] if len(entity_ids) == 1 else None,
                                        entity_ids=entity_ids)
+    tagih = await _tanpa_sisa_pembulatan(tagih)
     queues.append(_queue(
         "jatuh_tempo", "Jatuh tempo & pengingat",
         "Tagihan lewat/nyaris jatuh tempo. Pencatatan uangnya di Meja Keuangan.",
@@ -468,20 +488,26 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         action_label="Proses"))
 
     # Cek UI UAT v3 (S15) — retur tukar barang sudah Store Credit tapi pesanan pengganti belum dibuat (dulu tak ada antrean).
-    tukar = await db.sales_returns.find(
-        {"$and": [dict(scope or {}), {"$or": [   # UAT 23 Okt — + roll Tukar Barang (penyelesaian per roll)
-            {"return_type": "penggantian", "status": "credit_settled", "replacement_order_id": {"$in": [None, ""]}},
-            {"exchange_pending": True}]}]},
-        {"_id": 0}).sort("updated_at", 1).to_list(200)
+    # G6-C — syaratnya `return_state.menunggu_pengganti`, sama dengan `return_replacement_service.create`.
+    from services import return_state as _rst
+    tukar = [r for r in await db.sales_returns.find(
+        {"$and": [dict(scope or {}), _rst.SARING_MENUNGGU_PENGGANTI]},
+        {"_id": 0}).sort("updated_at", 1).to_list(200) if _rst.menunggu_pengganti(r)]
     tukar_val = await return_claim_values(tukar) if tukar else {}
     queues.append(_queue(
         "retur_tukar", "Retur tukar — buat pesanan pengganti",
-        "Retur penggantian sudah diselesaikan sebagai saldo: buat pesanan pengganti di panel \"Pesanan pengganti\".",
+        "Finance sudah memutus barangnya ditukar: buat pesanan pengganti di panel \"Pesanan pengganti\".",
         [_row(ref_type="sales_return", ref_id=r["id"], number=r.get("number", "—"), title=r.get("customer_name", "—"),
               subtitle=f"atas {r.get('order_number') or '—'}", value=tukar_val.get(r["id"], 0.0),
               age_days=_age_days(r.get("updated_at") or r.get("created_at")), at=r.get("updated_at") or r.get("created_at"), badge="tukar barang",
               action="Buat pengganti", action_kind="open", entity_id=r.get("entity_id", "")) for r in tukar],
         action_label="Buat pengganti"))
+
+    # G6-C — uang retur bisa keluar sebelum barangnya kembali: barang yang belum tiba di gudang selalu ada yang diingatkan.
+    from services import return_qc2_desk as _rqd
+    queues.append(_queue(
+        "retur_belum_kembali", "Barang retur belum kembali", _rqd.HINT_BELUM_KEMBALI,
+        await _rqd.not_back_rows(scope), action_label="Buka", value_kind="count", value_label="Retur"))
 
     # 8 — permintaan internal dari sales (E8.8) → jadikan transaksi antar-PT
     pin = await db.internal_requests.find(
@@ -524,7 +550,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         [_row(ref_type="special_order", ref_id=o["id"], number=o.get("number", "—"), title=o.get("customer_name", "—"),
               # 12-CC-01 — harga kontrak (HPP OD) hanya untuk pemegang `od_pricing.view_cost` (izin yang sama dengan
               # penyaring biaya OD `od_pricing_service`); selain itu subjudul tanpa angka biaya.
-              subtitle=(f"kontrak Rp {float((o.get('pricing_preview') or {}).get('cost_price') or 0):,.0f} → final Rp {float((o.get('pricing_preview') or {}).get('final_unit_price') or 0):,.0f}/{(o.get('pricing_preview') or {}).get('unit', 'meter')}"
+              subtitle=(_harga_per_satuan(o.get("pricing_preview") or {})
                         if boleh_biaya_od and float((o.get("pricing_preview") or {}).get("cost_price") or 0) > 0
                         else f"{len([i for i in o.get('items') or [] if i.get('status') != 'cancelled']) or 1} item · harga per item di rincian OD"),
               value=(o.get("pricing_preview") or {}).get("total") or 0, age_days=_age_days(o.get("customer_decision_at") or o.get("updated_at")), at=o.get("customer_decision_at") or o.get("updated_at"),
@@ -695,7 +721,10 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               age_kind="overdue" if r.get("overdue") else "wait",
               badge="lewat" if r.get("overdue") else "segera",
               action="Catat kwitansi", action_kind="receipt",
-              extra={"order_id": r["order_id"], "row_key": r["order_id"]}, entity_id=r.get("entity_id", "")) for r in tagih],
+              extra={"order_id": r["order_id"], "row_key": r["order_id"],
+                     # G7-L4 — tunai yang barangnya sudah keluar = sudah dibayar, tinggal dicatat (kartu "Uang masuk").
+                     **({"tunai_belum_dicatat": True} if r.get("cash_unrecorded") else {})},
+              entity_id=r.get("entity_id", "")) for r in tagih],
         action_label="Catat kwitansi", owner="finance"))
 
     # 2b — cek UI UAT v3 (S2): SO bertermin CBD/DP yang TERTAHAN menunggu bayar (F-10). Sejak F-16 SO yang belum

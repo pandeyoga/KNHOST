@@ -15,6 +15,7 @@ from pymongo.errors import DuplicateKeyError
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc
 from db import db
+from services import pintu_status
 from dependencies import audit, has_permission
 from entity_scope import EntityContext, assert_active_entity_access
 from services.config_resolver import value_of
@@ -83,8 +84,7 @@ async def cas(grn: Dict[str, Any], statuses: List[str], expected_version: Option
             ops["$push"] = {"status_history": grn_state.history_entry(to, who, note, action)}
     for k, v in (extra or {}).items():
         ops[k] = {**ops.get(k, {}), **v}
-    doc = await db.goods_receipts.find_one_and_update(flt, ops, projection={"_id": 0},
-                                                      return_document=ReturnDocument.AFTER)
+    doc = await pintu_status.ambil("goods_receipts", flt, ops, catatan=note, dari=grn.get("status"))
     if not doc:
         raise state_changed()
     return doc
@@ -167,10 +167,38 @@ async def open_mkos(entity_id: str, makloon_id: str) -> List[Dict[str, Any]]:
         {"_id": 0, "id": 1, "mko_number": 1}).to_list(500)
 
 
+async def _pt_kedatangan(body: Any, ctx: EntityContext) -> List[str]:
+    """G3-A — PT pemilik kedatangan: dari PO/order makloon yang dipilih; tanpa pilihan = PT yang punya dokumen terbuka
+    mitra ini untuk gudang yang dipilih (gudangnya sendiri dipagari lokasi kerja di `create_grn`)."""
+    sup = body.partner_type == "supplier"
+    coll, ids = ("purchase_orders", body.po_ids) if sup else ("makloon_orders", body.mko_ids)
+    if ids:
+        return sorted(set(await db[coll].distinct("entity_id", {"id": {"$in": list(ids)}})) & set(ctx.allowed_entity_ids))
+    out = []
+    for pt in ctx.allowed_entity_ids:
+        docs = await (open_pos if sup else open_mkos)(pt, body.partner_id)
+        kolom = "warehouse_id" if sup else "target_warehouse_id"
+        if docs and await db[coll].find_one({"id": {"$in": [d["id"] for d in docs]},
+                                             kolom: {"$in": [body.warehouse_id, "", None]}}, {"_id": 1}):
+            out.append(pt)
+    return out
+
+
 async def create_grn(body: Any, actor: Dict[str, Any], ctx: EntityContext,
                      entity_override: str = "") -> Dict[str, Any]:
     """`entity_override` — FIX-6 (D9): GRN untuk PT pemilik PO dalam satu kedatangan lintas PT (`create_arrival`);
     PT itu sudah diperiksa ∈ penugasan akun (pagar PT) oleh pemanggil."""
+    if not entity_override and ctx.lintas_pt_gudang:   # G3-A — PT dari PO/order makloon yang barangnya datang
+        pts = await _pt_kedatangan(body, ctx)
+        if len(pts) > 1 and body.partner_type == "supplier" and body.po_ids:
+            from types import SimpleNamespace
+            res = await create_arrival(SimpleNamespace(partner_id=body.partner_id, po_ids=body.po_ids), actor, ctx)
+            return res["grns"][0]   # satu catatan petugas → GRN per PT (`arrival.siblings` memuat saudaranya)
+        if len(pts) != 1:
+            raise HTTPException(status_code=400, detail=(
+                "Pilih dulu PO atau order makloon yang barangnya datang." if len(pts) > 1 else
+                "Tidak ada PO atau order makloon mitra ini yang sedang menunggu barang di gudang Anda."))
+        entity_override = pts[0]
     ent = entity_override or ctx.active_entity_id
     if not entity_override and (ctx.view_all or not ent or ent == "all"):
         raise HTTPException(status_code=400, detail="Pilih satu badan usaha aktif sebelum mencatat kedatangan barang.")
@@ -1028,28 +1056,35 @@ async def delete_roll(grn_id: str, roll_id: str, actor: Dict[str, Any], ctx: Ent
 async def list_partners(partner_type: str, ctx: EntityContext) -> List[Dict[str, Any]]:
     """Mitra yang punya PO/MKO terbuka menunggu barang di badan usaha aktif (langkah 1 wizard)."""
     from routers.purchase_orders import TERMINAL_PO_STATUSES
-    ent = ctx.active_entity_id
+    # G3-A — orang gudang: dokumen semua PT yang barangnya datang ke gudangnya (`entity_id` = label pemiliknya)
+    ent: Any = {"$in": list(ctx.allowed_entity_ids)} if ctx.lintas_pt_gudang else ctx.active_entity_id
+    gudang = ctx.warehouse_ids if ctx.lintas_pt_gudang else None
     out: Dict[str, Dict[str, Any]] = {}
     if partner_type == "makloon":
         for o in await db.makloon_orders.find({"entity_id": ent, "status": {"$nin": ["completed", "cancelled"]}},
-                                              {"_id": 0, "id": 1, "mko_number": 1, "steps": 1,
+                                              {"_id": 0, "id": 1, "mko_number": 1, "steps": 1, "entity_id": 1,
                                                "target_warehouse_id": 1}).to_list(1000):
+            if gudang is not None and (o.get("target_warehouse_id") or "") not in {"", *gudang}:
+                continue
             for s in o.get("steps") or []:
                 if s.get("status") == "issued" and s.get("makloon_id"):
                     p = out.setdefault(s["makloon_id"], {"partner_id": s["makloon_id"],
                                                          "partner_name": s.get("makloon_name", ""), "open_docs": []})
                     if not any(d["id"] == o["id"] for d in p["open_docs"]):
-                        p["open_docs"].append({"id": o["id"], "number": o.get("mko_number", ""),
+                        p["open_docs"].append({"id": o["id"], "number": o.get("mko_number", ""), "entity_id": o.get("entity_id"),
                                                "warehouse_id": o.get("target_warehouse_id", "")})
         return sorted(out.values(), key=lambda x: x["partner_name"])
     po_ids = await db.wms_tasks.distinct("po_id", {"entity_id": ent, "flow_type": "inbound",
                                                    "status": {"$in": ACTIVE_TASK}, "po_id": {"$gt": ""}})
     for po in await db.purchase_orders.find(
             {"id": {"$in": po_ids}, "status": {"$nin": list(TERMINAL_PO_STATUSES)}},
-            {"_id": 0, "id": 1, "po_number": 1, "supplier_id": 1, "supplier_name": 1, "warehouse_id": 1}).to_list(1000):
+            {"_id": 0, "id": 1, "po_number": 1, "supplier_id": 1, "supplier_name": 1, "warehouse_id": 1,
+             "entity_id": 1}).to_list(1000):
+        if gudang is not None and (po.get("warehouse_id") or "") not in {"", *gudang}:
+            continue
         p = out.setdefault(po["supplier_id"], {"partner_id": po["supplier_id"],
                                                "partner_name": po.get("supplier_name", ""), "open_docs": []})
-        p["open_docs"].append({"id": po["id"], "number": po.get("po_number", ""),
+        p["open_docs"].append({"id": po["id"], "number": po.get("po_number", ""), "entity_id": po.get("entity_id"),
                                "warehouse_id": po.get("warehouse_id", "")})
     return sorted(out.values(), key=lambda x: x["partner_name"])
 

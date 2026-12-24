@@ -1,40 +1,44 @@
 import { useEffect, useState } from "react";
 import { MapPin, Store, UserPlus, Users } from "lucide-react";
 import TokoPicker from "../crm/picker/TokoPicker";
-import SiteSelect, { useSites } from "../../components/SiteSelect";
+import KotaSelect, { daftarKota, kotaDariLokasi, kotaDikenal } from "../../components/KotaSelect";
+import { useSites } from "../../components/SiteSelect";
 import axios, { API } from "../../services/apiClient";
 
 const KEY = "kn_pos_ctx";
-/** Konteks jualan (lokasi + pelanggan) per sesi tab — bertahan saat muat ulang, hilang saat tab ditutup. */
+/** Konteks jualan (kota + pelanggan) per sesi tab — bertahan saat muat ulang, hilang saat tab ditutup. Isi lama yang
+ *  hanya memuat `site_id` tetap dibaca (kota lokasi itu, lewat `useKotaJual`). */
 export const loadPosCtx = () => {
   try { return JSON.parse(sessionStorage.getItem(KEY) || "{}") || {}; } catch { return {}; }
 };
-/** FIX-2 (B3a keputusan #3) — lokasi jualan juga DISIMPAN DI SERVER (`PUT /stock/my-site`) karena angka stok LOKAL
- *  dihitung server dari lokasi itu; pelanggan tetap per sesi tab. Gagal simpan tidak menghalangi jualan. */
+/** FIX-2 (B3a keputusan #3) — kota jualan juga DISIMPAN DI SERVER (`PUT /stock/my-site`) karena angka stok LOKAL
+ *  dihitung server dari kota itu; pelanggan tetap per sesi tab. Gagal simpan tidak menghalangi jualan. */
 export const savePosCtx = (ctx) => {
   const prev = loadPosCtx();
   try { sessionStorage.setItem(KEY, JSON.stringify(ctx || {})); } catch { /* penyimpanan sesi tidak tersedia */ }
-  const sid = (ctx || {}).site_id || "";
-  if (sid && sid !== prev.site_id) {
-    Promise.resolve(axios.put?.(`${API}/stock/my-site`, { site_id: sid })).catch(() => { /* tetap jalan */ });
+  const city = (ctx || {}).city || "";
+  if (city && city !== prev.city) {
+    Promise.resolve(axios.put?.(`${API}/stock/my-site`, { city })).catch(() => { /* tetap jalan */ });
   }
 };
 
 /**
- * UAT 24 Okt (P8, keputusan pemilik) — "Mulai jualan": pilih LOKASI gudang + PELANGGAN dulu, baru katalog.
+ * UAT 24 Okt (P8, keputusan pemilik) — "Mulai jualan": pilih LOKASI + PELANGGAN dulu, baru katalog.
  * Dulu pelanggan opsional di atas katalog dan lokasi tidak ada sama sekali (stok = total global semua lokasi).
- * Lokasi bawaan = lokasi jualan terakhir yang tersimpan di server (`pos_site_id`, FIX-2) → lokasi akun
+ * G1-D (keputusan pemilik Sales 8) — "Lokasi" = KOTA; tempat ambil (satu lokasi) baru ditanya saat ambil sendiri.
+ * Bawaan = kota jualan terakhir di server (`pos_city`; data lama `pos_site_id`, FIX-2) → kota lokasi akun
  * (`location_site_ids[0]`); pelanggan = milik sales (+ walk-in PT) atau pelanggan baru.
  */
-export default function PosStartGate({ user, customers = [], initialSiteId = "", initialCustomerId = "", entityId = "", onStart, onCreateCustomer, testPrefix = "pos-gate" }) {
-  // FIX-2 (keputusan #3) — bawaan: lokasi jualan tersimpan di server → lokasi akun → kosong.
-  const [siteId, setSiteId] = useState(initialSiteId || user?.pos_site_id || (user?.location_site_ids || [])[0] || "");
+export default function PosStartGate({ user, customers = [], initialCity = "", initialCustomerId = "", entityId = "", onStart, onCreateCustomer, testPrefix = "pos-gate" }) {
+  const sites = useSites();
+  const kota = daftarKota(sites);
+  const [pilih, setPilih] = useState("");
+  // FIX-2 (keputusan #3) — bawaan: kota jualan tersimpan di server → kota lokasi akun → satu-satunya kota → kosong.
+  const city = [pilih, initialCity, user?.pos_city, kotaDariLokasi(sites, user?.pos_site_id),
+    kotaDariLokasi(sites, (user?.location_site_ids || [])[0]), kota.length === 1 ? kota[0].key : ""]
+    .find((k) => kotaDikenal(kota, k)) || "";
   // PLB-T3 — pelanggan dipilih lewat pemilih server (pemegang + belanja terakhir); `customer` = baris pemilih.
   const [customer, setCustomer] = useState(() => customers.find((c) => c.id === initialCustomerId) || null);
-  const sites = useSites();
-  useEffect(() => {
-    if (!siteId && sites.length === 1) setSiteId(sites[0].id);
-  }, [sites, siteId]);
   useEffect(() => {
     if (initialCustomerId) setCustomer((cur) => (cur?.id === initialCustomerId ? cur : customers.find((c) => c.id === initialCustomerId) || cur));
   }, [initialCustomerId, customers]);
@@ -43,12 +47,12 @@ export default function PosStartGate({ user, customers = [], initialSiteId = "",
     <section className="section-card mb-3" data-testid={`${testPrefix}`}>
       <div className="section-head">
         <div className="flex items-center gap-2"><Store size={15} className="text-[#0058CC]" /><h2>Mulai jualan</h2></div>
-        <span className="text-[11px] text-[#6B6B73]">Pilih lokasi gudang & pelanggan — harga, kredit, dan stok mengikuti pilihan ini.</span>
+        <span className="text-[11px] text-[#6B6B73]">Pilih lokasi & pelanggan — harga, kredit, dan stok mengikuti pilihan ini.</span>
       </div>
       <div className="grid gap-3 p-4 sm:grid-cols-2">
         <div>
-          <SiteSelect value={siteId} onChange={setSiteId} label="Lokasi gudang" showReceiving={false} testId={`${testPrefix}-site`} />
-          <p className="mt-1 flex items-center gap-1 text-[11px] text-[#6B6B73]"><MapPin size={11} /> Stok di lokasi ini ditonjolkan; lokasi lain tetap terlihat sebagai "perlu transfer".</p>
+          <KotaSelect value={city} onChange={setPilih} testId={`${testPrefix}-site`} />
+          <p className="mt-1 flex items-center gap-1 text-[11px] text-[#6B6B73]"><MapPin size={11} /> Semua stok di kota ini ditonjolkan; kota lain tetap terlihat sebagai "perlu transfer".</p>
         </div>
         <div>
           <span className="field-label">Pelanggan *</span>
@@ -68,8 +72,8 @@ export default function PosStartGate({ user, customers = [], initialSiteId = "",
         </div>
       </div>
       <div className="flex items-center justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
-        <button type="button" className="primary-button" data-testid={`${testPrefix}-start`} disabled={!siteId || !customer}
-          onClick={() => onStart?.({ siteId, customer })}>
+        <button type="button" className="primary-button" data-testid={`${testPrefix}-start`} disabled={!city || !customer}
+          onClick={() => onStart?.({ city, customer })}>
           Buka katalog
         </button>
       </div>

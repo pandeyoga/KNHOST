@@ -22,13 +22,16 @@
  * Pola UI (`docs/blueprint/04_POLA_UI.md` §2.D, pemilik 16 Nov — M43 "bertele-tele"): mode daftar = SATU BARIS per
  * pengaturan (nama · ? · nilai · asal) dalam satu kartu bergaris pemisah; dibuka di tempat → nilai + isian + Simpan
  * dulu. Penjelasan (Artinya · Kalau diubah · Contoh · Bisa dibedakan · detail teknis) tetap ada di registri, dibaca
- * lewat ikon ? (Artinya) dan tombol "Penjelasan" — tidak lagi dipajang terbuka. Lencana "Aktif & tersambung" hanya
- * tampil bila TIDAK tersambung.
+ * lewat ikon ? dan tombol "Penjelasan" — tidak lagi dipajang terbuka. Lencana sambungan hanya tampil bila TIDAK tersambung.
+ *
+ * G7-L6 (gambar contoh pemilik) — nilai tebal rata kanan, asalnya teks biasa, tautan Ubah atau Tutup di ujung baris
+ * (Lihat bila tidak boleh mengubah). Lencana tingkat risiko di setiap baris diganti satu ikon kecil, hanya untuk aturan
+ * yang benar-benar berisiko (`tanda_risiko` dari registri); akibat mengubah ditulis di ikon ? dan di bawah isian.
  */
 import { useEffect, useState } from "react";
 import {
   Layers, FlaskConical, History, Save, RotateCcw, Info, Zap,
-  CalendarClock, ShieldAlert, Ban, ChevronDown, ChevronUp, ChevronRight, ExternalLink, Lightbulb,
+  CalendarClock, ShieldAlert, Ban, ChevronDown, ChevronUp, ExternalLink, Lightbulb,
 } from "lucide-react";
 import SettingEditor from "./SettingEditor";
 import { ScopedRulesSummary } from "./ScopedRulesSection";   // KF-T5
@@ -42,7 +45,7 @@ import { askConfirm } from "../../../services/confirmService";
 import { openConfig } from "./configDeepLink";
 import { HelpTip } from "../../../components/ListPageParts";
 import {
-  cleanCfgText, formatValue, isDeprecatedSetting, KETERANGAN_BERTANGGAL, LAYER_TONE, RISK_LABEL, SCOPE_CAN,
+  cleanCfgText, formatValue, isDeprecatedSetting, KETERANGAN_BERTANGGAL, peringatanUbah, SCOPE_CAN,
   WIRING_LABEL, WIRING_TONE,
 } from "./configApi";
 
@@ -139,11 +142,12 @@ export default function SettingCard({
     // G3-B (P1-I3, keputusan lead) — kunci BERTANGGAL (berisiko apa pun): selalu lewat dialog "Berlaku sejak" (bawaan hari
     // ini) yang menulis bahwa dokumen bertanggal sebelum tanggal itu tetap memakai nilai lama.
     if (item.bertanggal) { setTanyaTanggal(true); return; }
-    if (item.risk === "high") {
+    const awas = peringatanUbah(item, draft);   // G1-I
+    if (item.risk === "high" || awas) {
       const ok = await askConfirm({
-        title: "Ubah pengaturan berisiko tinggi?",
+        title: item.risk === "high" ? "Ubah pengaturan berisiko tinggi?" : "Ubah pengaturan?",
         message: `Ubah '${cleanCfgText(item.label)}'? Dari ${formatValue(item, baseValue)} menjadi `
-          + `${formatValue(item, draft)} untuk ${scopeName}. ${cleanCfgText(item.impact)}`,
+          + `${formatValue(item, draft)} untuk ${scopeName}. ${awas || cleanCfgText(item.impact)}`,
         confirmLabel: "Ubah", cancelLabel: "Batal", danger: true, testId: `cfg-confirm-save-${item.key}`,
       });
       if (!ok) return;
@@ -154,46 +158,51 @@ export default function SettingCard({
 
   const valueText = formatValue(item, item.value);
   const origin = originLabel(item, scopeLabel);
+  const tekan = collapsible ? () => onToggle && onToggle(item.key) : undefined;
+  // G7-L6 — ikon ?: arti aturan DAN akibatnya bila diubah (dulu akibatnya hanya di "Penjelasan").
+  const bantuan = [cleanCfgText(item.help), item.impact ? `Kalau diubah: ${cleanCfgText(item.impact)}` : ""]
+    .filter(Boolean).join(" ");
+  // G7-L6 (gambar contoh) — satu baris: nama + ? · nilai tebal di kanan · asalnya · tautan Ubah / Tutup.
   const head = (
     <header className="cfg-card-head">
       <div className="cfg-card-title">
-        {collapsible ? (
-          <button type="button" className="cfg-card-toggle" onClick={() => onToggle && onToggle(item.key)}
-            aria-expanded={expanded} data-testid={`cfg-card-toggle-${item.key}`}>
-            {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          </button>
-        ) : null}
         {/* G5-61 — kunci teknis pindah ke "Detail teknis" + tooltip. */}
-        <h3 data-testid={`cfg-card-label-${item.key}`} title={item.key}
-          onClick={collapsible ? () => onToggle && onToggle(item.key) : undefined}
+        <h3 data-testid={`cfg-card-label-${item.key}`} title={item.key} onClick={tekan}
           className={collapsible ? "cursor-pointer" : ""}>{cleanCfgText(item.label)}</h3>
-        <HelpTip text={cleanCfgText(item.help)} testId={`cfg-help-tip-${item.key}`} label="Artinya pengaturan ini" />
-        {collapsible && !expanded ? (
-          <span className="cfg-card-compact-val" data-testid={`cfg-compact-value-${item.key}`}>{valueText}</span>
+        <HelpTip text={bantuan} testId={`cfg-help-tip-${item.key}`} label="Arti dan akibat aturan ini" />
+        {item.tanda_risiko ? (
+          <span className="cfg-risk" role="img" title="Berisiko: alasan wajib diisi saat mengubah"
+            aria-label="Berisiko: alasan wajib diisi saat mengubah" data-testid={`cfg-risk-${item.key}`}>
+            <ShieldAlert size={14} aria-hidden="true" />
+          </span>
         ) : null}
-      </div>
-      <div className="cfg-card-badges">
-        <span className={`badge-${LAYER_TONE[item.source_layer] || "muted"}`}
-          title="Asal nilai yang berlaku sekarang" data-testid={`cfg-layer-badge-${item.key}`}>
-          {origin}
-        </span>
-        {expanded && wStatus !== "OK" ? (
+        {notUsed ? <span className="badge-muted">Tidak dipakai</span> : null}
+        {dirty ? <span className="badge-orange" data-testid={`cfg-dirty-badge-${item.key}`}>belum disimpan</span> : null}
+        {expanded && wStatus !== "OK" && !notUsed ? (
           <span className={`badge-${WIRING_TONE[wStatus]}`} title="Tersambung ke sistem?"
             data-testid={`cfg-wiring-badge-${item.key}`}>
             {WIRING_LABEL[wStatus]}
           </span>
         ) : null}
-        {dirty ? <span className="badge-orange" data-testid={`cfg-dirty-badge-${item.key}`}>belum disimpan</span> : null}
-        {item.risk !== "low" ? (
-          <span className={`badge-${item.risk === "high" ? "red" : "orange"}`}>
-            <ShieldAlert size={11} /> {RISK_LABEL[item.risk]}
-          </span>
-        ) : null}
         {/* G3-B (4d) — kunci bertanggal dibaca menurut tanggal dokumennya. */}
         {expanded && item.bertanggal ? (
           <span className="badge-blue" title={KETERANGAN_BERTANGGAL} data-testid={`cfg-bertanggal-badge-${item.key}`}>
-            <CalendarClock size={11} /> Ikut tanggal dokumen
+            <CalendarClock size={12} aria-hidden="true" /> Ikut tanggal dokumen
           </span>
+        ) : null}
+      </div>
+      <div className="cfg-card-sisi">
+        <span className="cfg-card-compact-val" title={valueText}
+          data-testid={expanded ? `cfg-value-${item.key}` : `cfg-compact-value-${item.key}`}>{valueText}</span>
+        <span className="cfg-card-asal" title="Asal nilai yang berlaku sekarang" data-testid={`cfg-layer-badge-${item.key}`}>
+          {origin}
+        </span>
+        {collapsible ? (
+          <button type="button" className="cfg-card-toggle" onClick={tekan} aria-expanded={expanded}
+            aria-label={`${expanded ? "Tutup" : editable ? "Ubah" : "Lihat"} ${cleanCfgText(item.label)}`}
+            data-testid={`cfg-card-toggle-${item.key}`}>
+            {expanded ? "Tutup" : editable ? "Ubah" : "Lihat"}
+          </button>
         ) : null}
       </div>
     </header>
@@ -212,25 +221,16 @@ export default function SettingCard({
       data-testid={`cfg-card-${item.key}`}>
       {head}
 
-      <div className="cfg-value-row">
-        <span className="cfg-value-label">Nilai berlaku sekarang</span>
-        <span className="cfg-value" data-testid={`cfg-value-${item.key}`}>{valueText}</span>
-        {/* Tinjauan akhir G3 (B-I1) — kunci bertanggal: sejak kapan nilai yang menang berlaku. */}
-        {item.bertanggal && item.effective_from ? (
-          <span className="cfg-hint-sm" data-testid={`cfg-value-sejak-${item.key}`}>
-            sejak {waktuBerlaku(item.effective_from)}
-          </span>
-        ) : null}
-        {over ? (
-          <span className="badge-red" data-testid={`cfg-overridden-${item.key}`}
-            title="Nilai ini ditentukan aturan lain, bukan nilai yang tersimpan">Ditimpa</span>
-        ) : null}
-        {inheritedGlobal ? (
-          <span className="badge-muted" data-testid={`cfg-inherited-${item.key}`}>Mengikuti nilai grup</span>
-        ) : null}
-      </div>
+      {/* Tinjauan akhir G3 (B-I1) — kunci bertanggal: sejak kapan nilai yang menang berlaku. */}
+      {item.bertanggal && item.effective_from ? (
+        <p className="cfg-hint-sm" data-testid={`cfg-value-sejak-${item.key}`}>
+          Berlaku sejak {waktuBerlaku(item.effective_from)}
+        </p>
+      ) : null}
       {over ? (
         <p className="cfg-override-box" data-testid={`cfg-override-note-${item.key}`}>
+          <span className="badge-red" data-testid={`cfg-overridden-${item.key}`}
+            title="Nilai ini ditentukan aturan lain, bukan nilai yang tersimpan">Ditimpa</span>
           <span>
             Ditimpa oleh: {over.label}. Nilai yang tersimpan ({formatValue(item, item.stored_value)}) tidak dipakai.
           </span>
@@ -272,6 +272,14 @@ export default function SettingCard({
       ) : null}
       {/* PY-T3 — catatan pengali tunggal saat mode bertingkat; "Lihat dampaknya" di bawah sumber lembur. */}
       <SettingKeyExtra item={item} peers={peers} scopeType={scopeType} scopeId={scopeId} />
+      {/* G1-I — keadaan data yang dipengaruhi kunci ini, dari server (mis. berapa barang ikut titik pesan bawaan). */}
+      {item.catatan ? <p className="cfg-hint-sm" data-testid={`cfg-catatan-${item.key}`}>{item.catatan}</p> : null}
+      {item.catatan_aksi && nav.canOpen(item.catatan_aksi.view) ? (
+        <button type="button" className="cfg-link-btn" data-testid={`cfg-catatan-aksi-${item.key}`}
+          onClick={() => nav.go(item.catatan_aksi.view, { preset: item.catatan_aksi.preset || undefined })}>
+          {item.catatan_aksi.label}
+        </button>
+      ) : null}
 
       {notUsed ? (
         <div className="cfg-notused-box" data-testid={`cfg-notused-${item.key}`}>
@@ -322,13 +330,13 @@ export default function SettingCard({
               disabled={busy}
             />
             <div className="cfg-edit-actions">
-              <button className="btn-primary btn-sm" disabled={!dirty || busy || reasonMissing}
+              <button type="button" className="btn-primary btn-sm" disabled={!dirty || busy || reasonMissing}
                 onClick={submit} data-testid={`cfg-save-${item.key}`}
                 title={reasonMissing && dirty ? "Isi alasan dulu — pengaturan ini berisiko tinggi" : undefined}>
                 <Save size={13} /> {busy ? "Menyimpan…" : "Simpan"}
               </button>
               {ownedByEntity ? (
-                <button className="btn-secondary btn-sm" disabled={busy}
+                <button type="button" className="btn-secondary btn-sm" disabled={busy}
                   onClick={() => onClearEntity && onClearEntity(item)}
                   data-testid={`cfg-clear-entity-${item.key}`}
                   title={`Cabut nilai khusus ${scopeLabel || "PT ini"} — kembali mengikuti nilai grup`}>
@@ -336,7 +344,7 @@ export default function SettingCard({
                 </button>
               ) : null}
               {!forPt && notDefault && onReset ? (
-                <button className="btn-secondary btn-sm" disabled={busy}
+                <button type="button" className="btn-secondary btn-sm" disabled={busy}
                   onClick={() => onReset(item, "global")} data-testid={`cfg-reset-${item.key}`}>
                   <RotateCcw size={13} /> Pakai nilai bawaan sistem
                 </button>
@@ -348,6 +356,15 @@ export default function SettingCard({
               onClick={() => onReset(item, "entity")} data-testid={`cfg-reset-${item.key}`}>
               Pakai nilai bawaan sistem untuk PT ini
             </button>
+          ) : null}
+          {!dirty ? (
+            <p className="cfg-akibat" data-testid={`cfg-akibat-${item.key}`}>
+              {cleanCfgText(item.impact)}
+              {inheritedGlobal ? (
+                <span data-testid={`cfg-inherited-${item.key}`}> {scopeLabel || "PT ini"} masih mengikuti nilai grup; menyimpan di
+                  sini membuat nilai khusus.</span>
+              ) : null}
+            </p>
           ) : null}
           {dirty ? (
             <div className="cfg-dirty-box" data-testid={`cfg-dirty-${item.key}`}>

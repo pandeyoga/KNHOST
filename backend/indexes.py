@@ -138,9 +138,11 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("created_at", A)],
         # G4-A — kartu pelanggan › Surat Jalan (id pesanan → muatan) dan SJ per pesanan (`shipment_load_service`).
         [("order_id", A), ("created_at", A)],
+        [("updated_at", A)], [("created_at", A)],   # G5-A — dokumen berubah sejak penyusulan fakta terakhir
     ],
     "credit_notes": [
         [("entity_id", A), ("created_at", A)],
+        [("updated_at", A)], [("created_at", A)],   # G5-A
     ],
     # Tanya KN F1 — tabel fakta penjualan.
     "fact_sales_lines": [
@@ -321,10 +323,32 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "todo_templates": [
         [("entity_id", A), ("active", A)],
     ],
+    # G6-D — rencana mingguan per sales; kunjungan per sales/toko; tindak lanjut terbuka per pemilik.
+    "visit_plans": [
+        [("sales_id", A), ("date", A), ("status", A)],
+        [("entity_id", A), ("date", A)],
+        [("lead_id", A)],
+    ],
+    "hr_visits": [
+        [("employee_id", A), ("date", D)],
+        [("customer_id", A), ("date", D)],
+        [("entity_id", A), ("date", D)],
+    ],
+    "crm_interactions": [
+        [("created_by_id", A), ("follow_up_date", A)],
+        [("customer_id", A), ("occurred_at", D)],
+        [("lead_id", A)],
+    ],
+    "crm_leads": [
+        [("entity_id", A), ("owner_id", A), ("updated_at", D)],
+    ],
     # G8-A — daftar e-katalog per PT & pemilik; kunjungan per katalog; token = pintu halaman umum.
     "ekatalog": [
         [("token", A)],
         [("entity_id", A), ("sales_id", A), ("created_at", D)],
+    ],
+    "etalase_bagian": [   # gelombang besar G5-B — bagian sorotan etalase per PT, urut tampil
+        [("entity_id", A), ("urutan", A)],
     ],
     "ekatalog_kunjungan": [
         [("ekatalog_id", A), ("terakhir", D)],
@@ -409,6 +433,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("receipt_date", D)],
         # PM-T3 — daftar "Belum terverifikasi lebih dari N hari" per PT.
         [("entity_id", A), ("bank_verified", A), ("receipt_date", A)],
+        [("updated_at", A)], [("created_at", A)], [("voided_at", A)],   # G5-A — penyusulan fakta insentif
         # LB-T4 — kwitansi dari laporan bayar (rujukan balik `payment_report_id`): unik parsial di REQUIRED_UNIQUE_INDEXES.
     ],
     "tax_invoices": [
@@ -533,6 +558,14 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("resource", A), ("resource_id", A)],
         [("user_id", A)],
         [("timestamp", D)],
+    ],
+    # G2-B — catatan kejadian dokumen: linimasa satu dokumen, sapuan per PT, dan riwayat satu toko. Tanpa indeks unik
+    # tambahan: kembar dicegah `_id` yang diturunkan dari dokumen + versinya (`services/doc_events.py`).
+    "doc_events": [
+        [("doc_type", A), ("doc_id", A), ("at", D)],
+        [("entity_id", A), ("at", D)],
+        [("customer_id", A), ("at", D)],
+        [("at", D)],
     ],
     "notifications": [
         [("recipient_user", A), ("read", A)],
@@ -768,8 +801,12 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "cash_vouchers",
     # G4-E (N5-1) — tugas: id turunan templat+periode+penerima (upsert bersamaan = satu tugas) atau kunci klien.
     "todo_tasks", "todo_templates",
+    # G6-D — rencana kunjungan: id turunan PT+sales+tanggal+toko (kirim ulang = satu baris).
+    "visit_plans",
     # G8-A — katalog (`ekt_…`) dan kunjungan (id turunan katalog + penanda pengunjung: kiriman bersamaan = satu baris).
     "ekatalog", "ekatalog_kunjungan",
+    # Gelombang besar G5-B — bagian sorotan (`etl_…`); Sorotan & Terlaris ber-id tetap per PT (simpan bersamaan = satu baris).
+    "etalase_bagian",
     # G6-A (VB-3) — templat berulang (draf turunannya ber-id tetap di `vendor_bills` / `journal_proposals`).
     "recurring_templates",
     # G5-B — uang muka pemasok (dicari per `id` di setiap aksi; kas menunjuknya lewat `ref_id`). Pemakaiannya dan kunci
@@ -1513,6 +1550,9 @@ ADP_INDEXES: List[Dict[str, Any]] = [
     # ADAPTASI P2 — penyaring periode Laporan Mutasi / Kartu Stok / Pusat Export (`movement_report_service.saring_periode`):
     # cabang `book_date` (tanggal buku WIB) per PT. Belum ada index ber-`book_date` (diperiksa: `INDEX_SPECS`, indeks bernama).
     {"collection": "inventory_movements", "name": "ix_adp_mov_book", "keys": [("owner_entity_id", A), ("book_date", A)]},
+    # G1-I — mutasi mode adaptasi per PT (`adaptasi_service.saldo_awal_pertama`, penjelas selisih persediaan).
+    {"collection": "inventory_movements", "name": "ix_g1i_mov_adaptasi",
+     "keys": [("owner_entity_id", A), ("timestamp", A)], "partial": {"adaptasi": True}},
 ]
 
 

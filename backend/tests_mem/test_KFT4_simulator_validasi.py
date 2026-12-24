@@ -82,12 +82,15 @@ async def test_KFT4_U10_isi_daftar_divalidasi(klien, kepala_admin):
         assert "'Kelompok umur piutang (hari)'" in _detail(r), _detail(r)
     r = await klien.put("/api/config/values", headers=h, json=_put("ar.aging_buckets", [14, 30, 60]))
     assert r.status_code == 200, r.text
-    r = await klien.put("/api/config/values", headers=h, json=_put("allocation.priority_order", ["lot", "owner"]))
-    assert r.status_code == 400, r.text
-    assert "harus di urutan pertama" in _detail(r)
-    r = await klien.put("/api/config/values", headers=h,
-                        json=_put("allocation.priority_order", ["owner", "lot", "lot"]))
-    assert r.status_code == 400 and "dua kali" in _detail(r)
+    # G1-D — `allocation.priority_order` tidak pernah dibaca mesin alokasi → `not_used`: PUT ditolak karena tidak dipakai;
+    # pemeriksa butir berurutan diuji langsung (cara yang sama dengan `ai.margin_roles` di bawah).
+    r = await klien.put("/api/config/values", headers=h, json=_put("allocation.priority_order", ["owner", "lot"]))
+    assert r.status_code == 400 and "tidak dipakai" in _detail(r)
+    urut = registry.get("allocation.priority_order")
+    with pytest.raises(ValueError, match="harus di urutan pertama"):
+        registry.coerce(urut, ["lot", "owner"])
+    with pytest.raises(ValueError, match="dua kali"):
+        registry.coerce(urut, ["owner", "lot", "lot"])
     # `ai.margin_roles` kini `not_used` (Peran & Hak Akses, PR-T2/KP-T4): PUT ditolak karena tidak dipakai —
     # pemeriksa butir peran diuji langsung (usulan koreksi U10 di laporan).
     r = await klien.put("/api/config/values", headers=h, json=_put("ai.margin_roles", ["admin", "manager"]))

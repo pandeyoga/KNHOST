@@ -1,84 +1,88 @@
 /**
- * AccountList (FASE E-3 / E-2) — daftar akun dengan LENCANA badan usaha.
+ * AccountList (FASE E-3 / E-2) — daftar akun: siapa bekerja di PT mana, tertaut ke data karyawan atau tidak, dan masih
+ * dipakai atau tidak (terakhir masuk). Kolom "Data karyawan" sengaja menampilkan peringatan: akun tanpa tautan itu adalah
+ * sumber utama PT akun yang berbeda dari PT penggajian.
  *
- * Pertanyaan yang harus bisa dijawab dalam sekali lihat: siapa bekerja di badan
- * usaha mana, apakah akunnya tertaut data karyawan (HR), dan apakah dia masih
- * dipakai (login terakhir). Kolom “Taut HR” sengaja menampilkan PERINGATAN, karena
- * akun tanpa tautan HR adalah sumber utama badan usaha akun ≠ badan usaha payroll.
+ * G7-L6 — 21 tombol saringan (PT, status, peran) menjadi tiga kotak pilihan di satu bilah. Klik baris membuka rincian;
+ * semua aksi akun ada di sana, dan **Ubah** juga di barisnya. Kolom PT yang diizinkan dan lini produk ringkas di tabel.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { can, roleLabel } from "../../../config/roles";
-import { Search, UserPlus, KeyRound, Power, RotateCcw, LogOut, AlertTriangle,
-  Loader2, Pencil } from "lucide-react";
+import { UserPlus, KeyRound, Power, RotateCcw, LogOut, Pencil } from "lucide-react";
 
-import EntityBadge from "../../../components/EntityBadge";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
 import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import { formatDate, formatDateTime } from "../../../utils/formatters";
+import Rincian from "../Rincian";
 import AccountFormDrawer from "./AccountFormDrawer";
 import { listUsers, deactivateUser, reactivateUser, resetUserPassword,
   revokeUserSessions, ROLE_OPTIONS, errText } from "./entityApi";
 import { askConfirm, askText } from "@/services/confirmService";
 
-const STATUSES = [
-  { key: "", label: "Semua status" },
-  { key: "active", label: "Aktif" },
-  { key: "inactive", label: "Nonaktif" },
-];
-
-function fmtDate(iso) {
-  if (!iso) return "belum pernah";
-  try {
-    return new Date(iso).toLocaleDateString("id-ID",
-      { day: "2-digit", month: "short", year: "2-digit" });
-  } catch { return "—"; }
-}
+const NO_MANAGE = "Peran Anda tidak diberi wewenang mengelola akun/peran ini.";
 
 export default function AccountList({ entities = [], currentUser, selectedEntity,
-  onChanged, onError }) {
+  onChanged, onError, bantuan = null, muatUlang = null, versi = 0 }) {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  // FASE P6 — 15 diganti 20 + bisa diubah pengguna, supaya layar ini memakai kontrol
-  // halaman yang SAMA dengan 11 daftar berhalaman lain (dulu pagernya buatan sendiri,
-  // dan karena itu satu-satunya yang tak akan pernah kebagian tombol Unduh).
   const [pageSize, setPageSize] = useState(20);
-  const [q, setQ] = useState("");
+  const [cari, setCari] = useState("");
+  const [q, setQ] = useState("");                 // `cari` yang sudah ditunda, dikirim ke server
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
   const [entityFilter, setEntityFilter] = useState("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [busy, setBusy] = useState("");
   const [editing, setEditing] = useState(null);   // {} = akun baru
+  const [buka, setBuka] = useState("");           // id akun yang rinciannya terbuka
 
   // FE-04 — POST /users → user.create · ubah/reset/cabut sesi/aktifkan → user.update · nonaktifkan → user.delete.
   const canAddUser = can(currentUser?.permissions, "user", "create");
   const canEditUser = can(currentUser?.permissions, "user", "update");
   const canDeactivateUser = can(currentUser?.permissions, "user", "delete");
   // PR-T1 — server menolak mengelola akun yang perannya di luar daftar kelola pelaku (`can_manage` per baris).
-  const NO_MANAGE = "Peran Anda tidak diberi wewenang mengelola akun/peran ini.";
   const blockedOf = (u) => u.can_manage === false;
   const activeEntities = useMemo(
     () => entities.filter((e) => e.status === "active"), [entities]);
 
+  useEffect(() => {
+    const t = setTimeout(() => { setQ((lama) => { if (lama !== cari.trim()) setPage(1); return cari.trim(); }); }, 300);
+    return () => clearTimeout(t);
+  }, [cari]);
+
+  const saringan = useMemo(() => ({
+    ...(q ? { q } : {}),
+    ...(role ? { role } : {}),
+    ...(status ? { status } : {}),
+    ...(entityFilter ? { entity_id: entityFilter } : {}),
+  }), [q, role, status, entityFilter]);
+  const saring = (atur) => (v) => { atur(v || ""); setPage(1); };
+  const tersaring = Object.keys(saringan).length > 0;
+  const ulang = () => { setCari(""); setQ(""); setRole(""); setStatus(""); setEntityFilter(""); setPage(1); };
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await listUsers({
-        page, page_size: pageSize,
-        ...(q ? { q } : {}),
-        ...(role ? { role } : {}),
-        ...(status ? { status } : {}),
-        ...(entityFilter ? { entity_id: entityFilter } : {}),
-      });
+      const res = await listUsers({ page, page_size: pageSize, ...saringan });
       setRows(res?.items || []);
       setTotal(res?.total || 0);
+      setError(null);
     } catch (e) {
-      onError?.(errText(e, "Gagal memuat daftar akun."));
+      setError(e);
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, q, role, status, entityFilter, onError]);
+  }, [page, pageSize, saringan]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, versi]);
 
   // ── FASE P6 — Unduh CSV ────────────────────────────────────────────────────
   const entityName = useCallback((id) => {
@@ -87,19 +91,12 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
     return e?.short_name || e?.legal_name || "";
   }, [entities]);
 
-  // Penyusur halaman memakai `listUsers` dengan filter yang SAMA seperti daftar di layar
-  // (q/role/status/entity), hanya halamannya yang berjalan.
+  // Penyusur halaman memakai saringan yang SAMA seperti daftar di layar, hanya halamannya yang berjalan.
   const fetchAllAccounts = useCallback(async ({ onProgress, isCancelled } = {}) => {
-    const base = {
-      ...(q ? { q } : {}),
-      ...(role ? { role } : {}),
-      ...(status ? { status } : {}),
-      ...(entityFilter ? { entity_id: entityFilter } : {}),
-    };
     const out = [];
     let p = 1;
     for (;;) {
-      const res = await listUsers({ ...base, page: p, page_size: 200 });
+      const res = await listUsers({ ...saringan, page: p, page_size: 200 });
       const items = res?.items || [];
       out.push(...items);
       const grand = res?.total ?? out.length;
@@ -109,10 +106,13 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
       p += 1;
     }
     return out;
-  }, [q, role, status, entityFilter]);
+  }, [saringan]);
 
-  // Nama badan usaha, BUKAN id-nya (INV-UI-02): kolom berisi `ent_ksc` tidak berarti
-  // apa pun bagi yang membuka berkasnya di Excel.
+  const ptIzin = (u) => (u.allowed_entity_ids || []).map(entityName).filter(Boolean);
+  // FASE L — kosong = boleh SEMUA lini, jangan tampil sebagai sel kosong.
+  const lini = (u) => ((u.allowed_line_codes || []).length ? u.allowed_line_codes.join(", ") : "Semua lini");
+  const karyawan = (u) => [u.employee?.code, u.employee?.name].filter(Boolean).join(" ");
+
   const accountCsvColumns = useMemo(() => [
     { key: "name", header: "Nama" },
     { key: "email", header: "Email" },
@@ -121,7 +121,7 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
     { header: "Badan Usaha Utama", get: (u) => entityName(u.home_entity_id) },
     { header: "Badan Usaha Diizinkan",
       get: (u) => (u.allowed_entity_ids || []).map(entityName).filter(Boolean).join(", ") },
-    { header: "Lini Produk",     // FASE L — kosong = semua lini, jangan kirim sel kosong
+    { header: "Lini Produk",
       get: (u) => ((u.allowed_line_codes || []).length
         ? (u.allowed_line_codes || []).join(", ") : "Semua lini") },
     { header: "Taut HR",
@@ -147,9 +147,7 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
   };
 
   const doReset = async (u) => {
-    // FASE P5 — dulu `window.prompt`: kata sandi baru diketik sebagai TEKS TERBUKA di kotak
-    // bawaan peramban (terlihat siapa pun di dekat layar, bisa tersimpan di riwayat sesi
-    // peramban). `askText` dengan `inputType: "password"` menyamarkan karakternya.
+    // FASE P5 — kata sandi baru diketik tersamar (`inputType: "password"`), bukan di kotak bawaan peramban.
     const pwd = await askText({
       title: `Setel ulang kata sandi ${u.name}?`,
       message: "Semua sesi lama akun ini dicabut dan dia harus masuk lagi dengan kata sandi baru.",
@@ -169,249 +167,79 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
       const res = await resetUserPassword(u.id, pwd);
       onChanged?.(`${res.message} (${res.sessions_revoked} sesi dicabut)`);
     } catch (e) {
-      onError?.(errText(e, "Gagal reset password."));
+      onError?.(errText(e, "Gagal menyetel ulang kata sandi."));
     } finally {
       setBusy("");
     }
   };
+  const doRevoke = async (u) => {
+    if (!(await askConfirm({ title: `Cabut semua sesi ${u.name}?`,
+      message: "Akun ini keluar dari semua perangkat dan harus masuk lagi.", confirmLabel: "Cabut sesi" }))) return;
+    act(revokeUserSessions, u.id, (r) => `${r.sessions_revoked} sesi ${u.name} dicabut.`);
+  };
+  const doDeactivate = async (u) => {
+    if (!(await askConfirm({ title: `Nonaktifkan akun ${u.name}?`,
+      message: "Akun tidak bisa masuk lagi; datanya tetap tersimpan dan bisa diaktifkan kembali.",
+      confirmLabel: "Nonaktifkan", danger: true }))) return;
+    act(deactivateUser, u.id, `Akun ${u.name} dinonaktifkan. Datanya tetap tersimpan.`);
+  };
+
+  const ubah = (u) => { setBuka(""); setEditing(u); };
+  const tombolUbah = (u, testId) => (
+    <Button kecil icon={Pencil} testId={testId} disabled={blockedOf(u)} title={blockedOf(u) ? NO_MANAGE : undefined}
+      onClick={() => ubah(u)}>Ubah</Button>
+  );
+  const statusAkun = (u) => (
+    <StatusBadge testId={`account-status-pill-${u.id}`} tone={u.status === "active" ? "success" : "neutral"}
+      icon={u.status === "active" ? "check" : "ban"} label={u.status === "active" ? "Aktif" : "Nonaktif"} />
+  );
+  const akun = rows.find((u) => u.id === buka) || null;
 
   return (
-    <div className="section-card" data-testid="account-list-card">
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <h2 data-testid="account-list-title" className="whitespace-nowrap">Akun & Akses</h2>
-          <span className="whitespace-nowrap text-[10.5px] text-[#9A9BA3] tabular-nums"
-                data-testid="account-list-count">{total} akun</span>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1" data-testid="account-entity-filter">
-            <button type="button" data-testid="account-entity-all"
-                    onClick={() => { setEntityFilter(""); setPage(1); }}
-                    className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
-                      !entityFilter ? "bg-[#007AFF] text-white"
-                        : "border border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-              Semua badan usaha
-            </button>
-            {activeEntities.map((e) => (
-              <button key={e.id} type="button" data-testid={`account-entity-${e.id}`}
-                      onClick={() => { setEntityFilter(e.id); setPage(1); }}
-                      className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
-                        entityFilter === e.id ? "bg-[#007AFF] text-white"
-                          : "border border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-                {e.short_name || e.legal_name}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-1" data-testid="account-status-filter">
-            {STATUSES.map((s) => (
-              <button key={s.key || "all"} type="button"
-                      data-testid={`account-status-${s.key || "all"}`}
-                      onClick={() => { setStatus(s.key); setPage(1); }}
-                      className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
-                        status === s.key ? "bg-[#007AFF] text-white"
-                          : "border border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-                {s.label}
-              </button>
-            ))}
-          </div>
-          <div className="relative">
-            <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-            <input data-testid="account-search-input" className="field !pl-7 !py-1 !text-[12px]"
-                   placeholder="Cari nama / email…" value={q}
-                   onChange={(e) => { setQ(e.target.value); setPage(1); }} />
-          </div>
-          {canAddUser && (
-            <button type="button" className="primary-button" data-testid="account-add-button"
-                    onClick={() => setEditing({})}>
-              <UserPlus size={14} /> Buat Akun
-            </button>
-          )}
-        </div>
-      </div>
+    <div data-testid="account-list-card">
+      <ListToolbar testId="account-list" count={`${total} akun`}
+        actions={(
+          <>
+            {muatUlang}
+            {canAddUser && (
+              <Button jenis="utama" icon={UserPlus} testId="account-add-button" onClick={() => setEditing({})}>Buat Akun</Button>
+            )}
+          </>
+        )}>
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari nama atau email" testId="account-search-input" />
+        <FilterSelect testId="account-status-filter" ariaLabel="Status akun" value={status} onChange={saring(setStatus)}
+          options={[{ key: "", label: "Semua status" }, { key: "active", label: "Aktif" }, { key: "inactive", label: "Nonaktif" }]} />
+        <FilterSelect testId="account-entity-filter" ariaLabel="PT" value={entityFilter} onChange={saring(setEntityFilter)}
+          options={[{ key: "", label: "Semua PT" }, ...activeEntities.map((e) => ({ key: e.id, label: e.short_name || e.legal_name }))]} />
+        <FilterSelect testId="account-role-filter" ariaLabel="Peran" value={role} onChange={saring(setRole)}
+          options={[{ key: "", label: "Semua peran" }, ...ROLE_OPTIONS.map((r) => ({ key: r.value, label: roleLabel(r.value) }))]} />
+        {bantuan}
+      </ListToolbar>
 
-      <div className="section-body">
-        <div className="mb-2 flex flex-wrap items-center gap-1" data-testid="account-role-filter">
-          <span className="text-[10px] font-bold uppercase text-[#8E8E93]">Peran</span>
-          <button type="button" data-testid="account-role-all"
-                  onClick={() => { setRole(""); setPage(1); }}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                    !role ? "bg-[#1C1C1E] text-white"
-                      : "border border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-            Semua
-          </button>
-          {ROLE_OPTIONS.map((r) => (
-            <button key={r.value} type="button" data-testid={`account-role-${r.value}`}
-                    onClick={() => { setRole(r.value); setPage(1); }}
-                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                      role === r.value ? "bg-[#007AFF] text-white"
-                        : "border border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-              {roleLabel(r.value)}
-            </button>
-          ))}
-        </div>
-
-        {loading ? (
-          <div className="grid gap-2" data-testid="account-list-loading">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-11 animate-pulse rounded bg-[#F5F5F7]" />
-            ))}
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="py-12 text-center text-[12px] text-[#8E8E93]"
-               data-testid="account-list-empty">
-            Tidak ada akun yang cocok dengan filter ini.
-          </div>
-        ) : (
-          <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-            <table className="w-full text-[12px]" data-testid="account-list-table">
-              <thead>
-                <tr className="border-b border-[#EFF0F2] bg-[#FAFBFC] text-left text-[10px] font-bold uppercase text-[#8E8E93]">
-                  <th className="px-3 py-2">Nama & email</th>
-                  <th className="px-3 py-2">Peran</th>
-                  <th className="px-3 py-2">Badan usaha utama</th>
-                  <th className="px-3 py-2">Badan usaha diizinkan</th>
-                  <th className="px-3 py-2">Lini produk</th>
-                  <th className="px-3 py-2">Taut HR</th>
-                  <th className="px-3 py-2">Terakhir masuk</th>
-                  <th className="px-3 py-2">Status</th>
-                  {/* Audit UI tahap 2 (verifikasi) — kolom aksi menempel di kanan: tombol Nonaktifkan dulu terdorong ke luar
-                      layar pada 1440 px karena tabel bergulir samping. */}
-                  <th className="sticky right-0 bg-[#FAFBFC] px-3 py-2 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((u) => (
-                  <tr key={u.id} data-testid={`account-row-${u.id}`}
-                      className="border-b border-[#F5F5F7] last:border-0 hover:bg-[#FAFBFF]">
-                    <td className="px-3 py-2">
-                      <p className="font-semibold text-[#1C1C1E]">{u.name}</p>
-                      <p className="text-[10px] text-[#9A9BA3]">{u.email}</p>
-                    </td>
-                    <td className="px-3 py-2 text-[#3C3C43]" data-testid={`account-role-cell-${u.id}`}>
-                      <span className="whitespace-nowrap" title={roleLabel(u.role, true)}>{roleLabel(u.role)}</span>
-                    </td>
-                    <td className="px-3 py-2" data-testid={`account-home-${u.id}`}>
-                      <EntityBadge entityId={u.home_entity_id} entities={entities} />
-                    </td>
-                    <td className="px-3 py-2" data-testid={`account-allowed-${u.id}`}>
-                      <div className="flex flex-wrap gap-1">
-                        {(u.allowed_entity_ids || []).map((id) => (
-                          <EntityBadge key={id} entityId={id} entities={entities} />
-                        ))}
-                      </div>
-                    </td>
-                    {/* FASE L — kolom lini: "Semua lini" bukan sel kosong. Sel kosong
-                        terbaca "belum diatur / tidak boleh apa-apa"; kenyataannya
-                        kosong = boleh SEMUA, dan itu harus terbaca sekali lihat. */}
-                    <td className="px-3 py-2" data-testid={`account-lines-${u.id}`}>
-                      {(u.allowed_line_codes || []).length === 0 ? (
-                        <span className="text-[10.5px] text-[#8E8E93]">Semua lini</span>
-                      ) : (
-                        <div className="flex flex-wrap gap-1">
-                          {(u.allowed_line_codes || []).map((c) => (
-                            <span key={c}
-                                  className="rounded bg-[#F3E9FA] px-1.5 py-0.5 text-[9.5px] font-bold text-[#6B219A]">
-                              {c}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-2" data-testid={`account-hr-${u.id}`}>
-                      {u.hr_link_warning ? (
-                        <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#B45309]"
-                              title={u.hr_link_warning}>
-                          <AlertTriangle size={11} /> {u.hr_link_warning}
-                        </span>
-                      ) : (
-                        <span className="text-[10.5px] text-[#1B7F4B]">
-                          {u.employee?.code} {u.employee?.name}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-[10.5px] text-[#6B6B73] tabular-nums">
-                      {fmtDate(u.last_login_at)}
-                      {u.has_active_session && (
-                        <span className="ml-1 rounded bg-[#E6F6EC] px-1 text-[9px] font-bold text-[#1B7F4B]">
-                          sesi aktif
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className="status-pill" data-testid={`account-status-pill-${u.id}`}
-                            style={u.status === "active"
-                              ? { background: "#E6F6EC", color: "#1B7F4B" }
-                              : { background: "#F2F2F7", color: "#6B6B73" }}>
-                        {u.status === "active" ? "Aktif" : "Nonaktif"}
-                      </span>
-                    </td>
-                    <td className="sticky right-0 bg-white px-3 py-2 shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.12)]">
-                      <div className="flex flex-nowrap items-center justify-end gap-1">
-                        {canEditUser && (
-                          <button type="button" className="secondary-button !py-1 !px-2 !text-[10.5px]"
-                                  data-testid={`account-edit-${u.id}`}
-                                  disabled={blockedOf(u)} title={blockedOf(u) ? NO_MANAGE : undefined}
-                                  onClick={() => setEditing(u)}>
-                            <Pencil size={11} /> Ubah
-                          </button>
-                        )}
-                        {canEditUser && (
-                          <button type="button" className="secondary-button !py-1 !px-2 !text-[10.5px]"
-                                  data-testid={`account-reset-${u.id}`}
-                                  title={blockedOf(u) ? NO_MANAGE : "Setel ulang kata sandi"} aria-label={`Setel ulang kata sandi ${u.name}`}
-                                  disabled={busy === u.id || blockedOf(u)} onClick={() => doReset(u)}>
-                            <KeyRound size={12} />
-                          </button>
-                        )}
-                        {canEditUser && u.has_active_session && (
-                          <button type="button" className="secondary-button !py-1 !px-2 !text-[10.5px]"
-                                  data-testid={`account-revoke-${u.id}`}
-                                  title={blockedOf(u) ? NO_MANAGE : "Cabut semua sesi"} aria-label={`Cabut semua sesi ${u.name}`}
-                                  disabled={busy === u.id || blockedOf(u)}
-                                  onClick={async () => {
-                                    if (!(await askConfirm({ title: `Cabut semua sesi ${u.name}?`,
-                                      message: "Akun ini keluar dari semua perangkat dan harus masuk lagi.",
-                                      confirmLabel: "Cabut sesi" }))) return;
-                                    act(revokeUserSessions, u.id, (r) => `${r.sessions_revoked} sesi ${u.name} dicabut.`);
-                                  }}>
-                            <LogOut size={12} />
-                          </button>
-                        )}
-                        {canDeactivateUser && u.status === "active" && (
-                          <button type="button" className="secondary-button !py-1 !px-2 !text-[10.5px]"
-                                  data-testid={`account-deactivate-${u.id}`}
-                                  title={blockedOf(u) ? NO_MANAGE : "Nonaktifkan akun"} aria-label={`Nonaktifkan akun ${u.name}`}
-                                  disabled={busy === u.id || blockedOf(u)}
-                                  onClick={async () => {
-                                    if (!(await askConfirm({ title: `Nonaktifkan akun ${u.name}?`,
-                                      message: "Akun tidak bisa masuk lagi; datanya tetap tersimpan dan bisa diaktifkan kembali.",
-                                      confirmLabel: "Nonaktifkan", danger: true }))) return;
-                                    act(deactivateUser, u.id, `Akun ${u.name} dinonaktifkan — datanya tetap tersimpan.`);
-                                  }}>
-                            {busy === u.id ? <Loader2 size={12} className="animate-spin" />
-                                           : <Power size={12} />}
-                          </button>
-                        )}
-                        {canEditUser && u.status !== "active" && (
-                          <button type="button" className="secondary-button !py-1 !px-2 !text-[10.5px]"
-                                  data-testid={`account-reactivate-${u.id}`}
-                                  disabled={busy === u.id || blockedOf(u)} title={blockedOf(u) ? NO_MANAGE : undefined}
-                                  onClick={() => act(reactivateUser, u.id,
-                                    `Akun ${u.name} aktif kembali.`)}>
-                            <RotateCcw size={11} /> Aktifkan
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {rows.length > 0 && (
-          <div className="mt-2" data-testid="account-list-pager">
+      <ResponsiveTable testId="account-list-table" rows={rows} rowKey="id" rowTestId={(u) => `account-row-${u.id}`} what="akun"
+        loading={loading} error={error} onRetry={load} filtered={tersaring} onReset={ulang} empty={tersaring ? null : "Belum ada akun."}
+        onRowClick={(u) => setBuka(u.id)} activeKey={buka}
+        columns={[
+          { key: "name", header: "Nama", mobile: "title", render: (u) => (
+            <><b>{u.name}</b>{u.hr_link_warning ? (
+              <span className="ml-1.5 text-fs-12 font-semibold text-kn-warning-text" title={u.hr_link_warning} data-testid={`account-hr-${u.id}`}>Data karyawan belum cocok</span>) : null}</>) },
+          { key: "status", header: "Status", mobile: "badge", render: statusAkun },
+          { key: "email", header: "Email", mobile: "subtitle" },
+          { key: "role", header: "Peran", priority: 1,
+            render: (u) => <span data-testid={`account-role-cell-${u.id}`} title={roleLabel(u.role, true)}>{roleLabel(u.role)}</span> },
+          { key: "home_entity_id", header: "PT utama", priority: 2,
+            render: (u) => <span data-testid={`account-home-${u.id}`}>{entityName(u.home_entity_id) || "—"}</span> },
+          { key: "allowed", header: "PT diizinkan", priority: 4, render: (u) => {
+            const pt = ptIzin(u);
+            return <span data-testid={`account-allowed-${u.id}`} title={pt.join(", ")}>{pt.length > 1 ? `${pt.length} PT` : pt[0] || "—"}</span>;
+          } },
+          { key: "last_login_at", header: "Terakhir masuk", priority: 3,
+            render: (u) => (u.last_login_at
+              ? <span title={formatDateTime(u.last_login_at)}>{formatDate(u.last_login_at)}</span> : "Belum pernah") },
+        ]}
+        actions={canEditUser ? (u) => tombolUbah(u, `account-edit-${u.id}`) : undefined}
+        footer={rows.length > 0 ? (
+          <div data-testid="account-list-pager">
             <PaginationBar
               testId="account-pager" label="akun"
               page={page} pageSize={pageSize} total={total}
@@ -423,8 +251,44 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
                 fetchAll: fetchAllAccounts, filename: "akun-pengguna" }}
             />
           </div>
-        )}
-      </div>
+        ) : null} />
+
+      <DetailPopup open={!!akun} onClose={() => setBuka("")} title={akun?.name || ""} subtitle={akun?.email || ""}
+        testId="account-rincian" maxWidth="max-w-xl" badges={akun ? statusAkun(akun) : null}
+        footer={akun && (canEditUser || canDeactivateUser) ? (
+          <>
+            {canDeactivateUser && akun.status === "active" && (
+              <Button jenis="bahaya" icon={Power} testId={`account-deactivate-${akun.id}`} disabled={busy === akun.id || blockedOf(akun)}
+                title={blockedOf(akun) ? NO_MANAGE : undefined} onClick={() => doDeactivate(akun)}>Nonaktifkan</Button>
+            )}
+            {canEditUser && akun.status !== "active" && (
+              <Button icon={RotateCcw} testId={`account-reactivate-${akun.id}`} disabled={busy === akun.id || blockedOf(akun)}
+                title={blockedOf(akun) ? NO_MANAGE : undefined}
+                onClick={() => act(reactivateUser, akun.id, `Akun ${akun.name} aktif kembali.`)}>Aktifkan</Button>
+            )}
+            {canEditUser && akun.has_active_session && (
+              <Button icon={LogOut} testId={`account-revoke-${akun.id}`} disabled={busy === akun.id || blockedOf(akun)}
+                title={blockedOf(akun) ? NO_MANAGE : undefined} onClick={() => doRevoke(akun)}>Cabut sesi</Button>
+            )}
+            {canEditUser && (
+              <Button icon={KeyRound} testId={`account-reset-${akun.id}`} disabled={busy === akun.id || blockedOf(akun)}
+                title={blockedOf(akun) ? NO_MANAGE : undefined} onClick={() => doReset(akun)}>Setel ulang sandi</Button>
+            )}
+            {canEditUser && (
+              <Button jenis="utama" icon={Pencil} testId="account-rincian-ubah" disabled={blockedOf(akun)}
+                title={blockedOf(akun) ? NO_MANAGE : undefined} onClick={() => ubah(akun)}>Ubah</Button>
+            )}
+          </>
+        ) : null}>
+        {akun ? (
+          <Rincian testId="account-rincian-isi" isi={[["Peran", roleLabel(akun.role, true)],
+            ["PT utama", entityName(akun.home_entity_id) || "—"], ["PT yang diizinkan", ptIzin(akun).join(", ") || "—"],
+            ["Lini produk", lini(akun)], ["Data karyawan", akun.hr_link_warning || karyawan(akun) || "—"],
+            ["Terakhir masuk", akun.last_login_at ? formatDateTime(akun.last_login_at) : "Belum pernah"],
+            ["Sesi", akun.has_active_session ? "Sedang masuk" : "Tidak ada sesi aktif"]]} />
+        ) : null}
+        {akun && blockedOf(akun) ? <p className="cfg-pita">{NO_MANAGE}</p> : null}
+      </DetailPopup>
 
       {editing && (
         <AccountFormDrawer

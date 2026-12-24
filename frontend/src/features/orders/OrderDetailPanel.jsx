@@ -4,7 +4,7 @@ import { XCircle, Clock3, PackageX, ShieldAlert, Send, FileText, AlertTriangle, 
 import { can, roleLabel } from "../../config/roles";
 import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 import { taxBreakdownRows, taxRuleRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
-import { hasPartialBackorder, isBackorderSo, isClosedSo, lotModeLabel, lotSelectionLabel, allocationExplain } from "./soStatusView";
+import { hasPartialBackorder, isBackorderSo, isClosedSo, kalimatKekurangan, lotModeLabel, lotSelectionLabel, allocationExplain } from "./soStatusView";
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { QcStatusBadge, soQcStatus } from "../../components/QcStatusBadge";
 import PaymentBadge from "../../components/PaymentBadge";
@@ -24,6 +24,7 @@ import PodProgressNote from "./PodProgressNote";
 import SoApprovalsPanel from "./SoApprovalsPanel";
 import OrderPaymentInstructionCard from "./OrderPaymentInstructionCard";   // PM-T2 — cara bayar, rekening, kode bayar
 import OrderFulfillmentBadges from "./OrderFulfillmentBadges";
+import OrderLotApproval from "./OrderLotApproval";   // G1-D — persetujuan toko atas lot berbeda
 // FASE E-9 (E9.2 · US23/US24) — pita "diambil dari PT lain lewat KSC/IC-000xx".
 import OrderIntercoSupplyPanel from "./OrderIntercoSupplyPanel";
 import OrderTransferLinks from "./OrderTransferLinks";
@@ -37,7 +38,8 @@ import { billingTotal, extraBillingTotal } from "../../utils/orderBilling";
 import ReallocateRollsModal from "./ReallocateRollsModal";
 // AS-03 — Lepas reservasi SEBAGIAN per baris (Admin Sales, alasan wajib, status SO tetap).
 import ReleaseRollsModal from "./ReleaseRollsModal";
-import SalesOrderOverrideDialog from "./SalesOrderOverrideDialog";
+import PermintaanPerubahan from "./perubahan/PermintaanPerubahan";   // G6-B — satu pintu ubah pesanan
+import { bolehAjukanPerubahan } from "./perubahan/perubahanApi";
 import CancelOrderDialog from "./CancelOrderDialog";
 import CloseRemainingDialog from "./CloseRemainingDialog";
 import CancelRequestBar from "./CancelRequestBar";
@@ -82,7 +84,8 @@ export function OrderDetailPanel({
   const nav = useAppNav();
   const [reallocItem, setReallocItem] = useState(null);   // Ganti Roll (alokasi manual)
   const [releaseItem, setReleaseItem] = useState(null);   // AS-03 — Lepas roll sebagian
-  const [showOverride, setShowOverride] = useState(false);
+  const [ubahPesanan, setUbahPesanan] = useState(false);
+  const [putaranJejak, setPutaranJejak] = useState(0);   // permintaan baru → riwayatnya dimuat ulang
   const [showCancel, setShowCancel] = useState(false);
   const [showCloseRemaining, setShowCloseRemaining] = useState(false);
   const [flash, setFlash] = useState("");
@@ -111,9 +114,7 @@ export function OrderDetailPanel({
   // Sekarang: tidak dipanggil bila tak berhak, dan layarnya menunjuk ke tab
   // "Perjalanan Pesanan" (E8.14) yang memang dirancang untuk sales.
   const canSeeShipments = can(perms, "wms", "view");
-  // 2026-10 — override SO (Admin Sales/Manager/Admin) & pembatalan ber-alasan — izin bisa diatur di matriks peran.
-  const canOverride = can(perms, "order", "override") && sel?.order_type !== "sample" &&
-    ["draft", "reserved", "waiting_approval", "approved", "waiting_stock", "confirmed"].includes(sel?.status);
+  const canUbah = bolehAjukanPerubahan(perms, sel);   // G6-B — tahap & isi yang masih boleh diubah dijawab server di jendelanya
   const canCancel = can(perms, "order", "cancel");
   const cancelPending = sel?.cancel_request?.status === "pending";
   // Ganti Roll = KEPUTUSAN PEMENUHAN (izin inventory.pegging — Admin Sales/manajer/admin,
@@ -242,7 +243,7 @@ export function OrderDetailPanel({
               <p className="text-fs-13 font-bold text-kn-warning-text">{isBackorderSo(sel) ? "Menunggu Stok (Backorder)" : "Sebagian Menunggu Stok"}</p>
             </div>
             <p className="text-fs-12 text-kn-warning-text mb-2">
-              Sebagian item menunggu barang masuk. Akan otomatis ter-reservasi saat barang diterima (Goods Receipt).
+              {kalimatKekurangan(sel)}
             </p>
             <div className="space-y-1">
               {(sel.backorders || []).filter((b) => Number(b.backorder_qty) > 0).map((b) => (
@@ -258,6 +259,8 @@ export function OrderDetailPanel({
             </div>
           </div>
         )}
+
+        <OrderLotApproval order={sel} user={user} onChanged={onRefresh} />
 
         {/* Rancangan Des 2026 — yang paling sering dicari (barang & harga) di atas; dokumen, bayar, dan jejak menyusul. */}
         <div className="rounded-md border border-kn-divider overflow-hidden">
@@ -410,7 +413,7 @@ export function OrderDetailPanel({
         <OrderIntercoSupplyPanel orderId={sel.id} fallback={sel.interco_supply} />
 
         {/* PS-21 — pendingan + repeat/restock 1 klik (SO → PR + notifikasi MD) */}
-        <RestockPanel order={sel} currentUser={user} onNavigate={onOpenDocument}
+        <RestockPanel key={`${sel.id}-${(sel.lot_approvals || []).length}`} order={sel} currentUser={user} onNavigate={onOpenDocument}
           onChanged={onRefresh} />
 
         {/* CR-T3 — gerbang kredit: lencana Tahan kredit + alasan + Periksa ulang kredit */}
@@ -628,7 +631,7 @@ export function OrderDetailPanel({
         {sel.status === "shipped" && <PodProgressNote key={sel.id} orderId={sel.id} />}
 
         {/* FASE G-1 — Koreksi & Amandemen: tidak ada perubahan angka secara diam-diam. */}
-        <AmendmentTrailPanel order={sel} currentUser={user} onRefresh={onRefresh} />
+        <AmendmentTrailPanel key={`${sel.id}-${putaranJejak}`} order={sel} currentUser={user} onRefresh={onRefresh} />
 
 
         {/* BTP-6 — permintaan batal / tutup sisa yang menunggu keputusan */}
@@ -649,11 +652,7 @@ export function OrderDetailPanel({
 
         <div className="sticky -bottom-4 z-[1] -mx-[18px] !-mb-4 flex flex-wrap gap-2 empty:hidden border-t border-kn-divider bg-white px-[18px] py-3" data-testid="order-actions">
           {flash && <p data-testid="order-flash" className="w-full rounded-md bg-kn-success-soft px-2.5 py-1.5 text-fs-12 font-semibold text-kn-success-text">{flash}</p>}
-          {canOverride && (
-            <button data-testid={`override-order-button-${sel.id}`} className="secondary-button" onClick={() => setShowOverride(true)}>
-              <PencilLine size={13} /> Edit / Override SO
-            </button>
-          )}
+          {canUbah && <Button icon={PencilLine} onClick={() => setUbahPesanan(true)} testId={`ubah-pesanan-tombol-${sel.id}`}>Ubah pesanan</Button>}
           {/* Trial 22 Okt (E8) — satu langkah Admin Sales menggantikan Ajukan + Confirm. */}
           {canConfirm && sel.order_type !== "sample" && ["reserved", "waiting_stock", "waiting_approval", "approved"].includes(sel.status) && !sel.release?.requested && (
             <button data-testid={`review-release-button-${sel.id}`} className="primary-button" onClick={() => setReviewOpen(true)}>
@@ -712,9 +711,9 @@ export function OrderDetailPanel({
           onClose={() => setReleaseItem(null)}
           onDone={() => { setReleaseItem(null); onRefresh?.(); }} />
       )}
-      {showOverride && (
-        <SalesOrderOverrideDialog order={sel} onClose={() => setShowOverride(false)}
-          onDone={(msg) => { setShowOverride(false); setFlash(msg); onRefresh?.(); }} />
+      {ubahPesanan && (
+        <PermintaanPerubahan order={sel} onClose={() => setUbahPesanan(false)}
+          onDone={() => { setPutaranJejak((n) => n + 1); onRefresh?.(); }} />
       )}
       {showCloseRemaining && (
         <CloseRemainingDialog order={sel} onClose={() => setShowCloseRemaining(false)}

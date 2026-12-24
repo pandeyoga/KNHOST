@@ -167,7 +167,7 @@ CANONICAL_COLLECTIONS = {
     # ── FASE H0/H1/H2 (HRD: Employee Master + Org + Absensi + Tracking) ──
     "hr_employees", "hr_org_units",
     "hr_shifts", "hr_geofences", "hr_attendance", "hr_devices",
-    "hr_field_tracks", "hr_visits",
+    "hr_field_tracks", "hr_visits", "visit_plans",
     # ── Fase 5 (RFID Simulator — tag↔roll, devices reader/gate, read events) ──
     "rfid_tags", "rfid_devices", "rfid_reads",
     # ── Digitalisasi Formulir Sukacita (Cash Advance/Settlement + Kendaraan) ──
@@ -179,7 +179,7 @@ CANONICAL_COLLECTIONS = {
     "sales_return_policies",
     # ── PK-18 — koleksi dokumen yang menjurnal, terdaftar di registri posting (ENTITY_REGISTRY.md sudah memuatnya) ──
     "contra_bons", "interco_transactions", "interco_returns", "interco_settlements",
-    "credit_notes", "fin_fixed_assets",
+    "credit_notes", "store_credit_ledger", "store_credit_redemptions", "fin_fixed_assets",
     # ── PK-23 — entri penyusutan menjurnal (jenis `asset_depreciation` registri posting) ──
     "fin_depreciation_entries",
     # ── PK-19 — keputusan selisih bayar menjurnal lewat pintu tahan-gagal (jenis registri `payment_variance`) ──

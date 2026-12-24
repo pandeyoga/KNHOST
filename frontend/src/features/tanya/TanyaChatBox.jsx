@@ -32,7 +32,7 @@ function TanyaModeBar({ mode, onMode, financeScope, chatOn = true }) {
   );
 }
 
-/** Komposer gaya Claude: textarea tumbuh otomatis, tombol kirim bulat di dalam kotak. */
+/** Kotak tanya: isian tumbuh otomatis, tombol kirim di dalam kotak. */
 export function TanyaChatBox({ status, busy, statusText, onAsk, entityLabel, context, onClearContext,
   mode = "umum", onMode, financeScope }) {
   const [q, setQ] = useState("");
@@ -54,7 +54,7 @@ export function TanyaChatBox({ status, busy, statusText, onAsk, entityLabel, con
   const note = busy ? statusText || "Memproses…"
     : finance ? "Angka diperiksa terhadap data sebelum jawaban ditampilkan."
       : status?.chat_enabled ? `Jawaban memakai data ${entityLabel || "entitas aktif"} sesuai hak akses Anda.`
-        : "Chat AI belum aktif — pertanyaan diarahkan ke laporan yang cocok.";
+        : "Chat AI belum aktif. Pertanyaan diarahkan ke laporan yang cocok.";
   const placeholder = context ? `Tanya tentang ${context.label || context.id}…`
     : finance ? "Tanya soal laba rugi, neraca, piutang, hutang, kas, pajak…"
       : "Tanya apa saja tentang penjualan, stok, piutang…";

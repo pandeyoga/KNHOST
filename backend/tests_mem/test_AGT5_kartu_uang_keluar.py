@@ -307,9 +307,10 @@ async def test_AGT5_U10_menunggu_kedaluwarsa(klien, db, siap):
 # ── U11 — tagihan dibayar sebagian lewat layar sambil menunggu → stale, tetap satu kas ───────────────────────────────
 async def test_AGT5_U11_data_berubah_stale(klien, db, siap):
     from services.ai_cards import MSG_STALE
+    from services.book_date import tanggal_buku   # G1-I (X1-08): bayar tidak mendahului hutangnya (tanggal WIB)
     b, k = await _menunggu(klien, db, siap)
     r = await klien.post(f"/api/vendor-bills/{b['id']}/pay", headers=siap["h_fin"], json={   # ALUR — bayar layar
-        "amount": 3 * JT, "bank_account_id": REK, "paid_at": now_iso()[:10], "method": "transfer"})
+        "amount": 3 * JT, "bank_account_id": REK, "paid_at": tanggal_buku(), "method": "transfer"})
     assert r.status_code == 200, r.text
     r = await _kedua(klien, siap["h_mgr"], k["id"])
     assert r.status_code == 200, r.text

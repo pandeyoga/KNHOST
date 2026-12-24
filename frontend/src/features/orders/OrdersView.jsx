@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, BarChart2, Plus } from "lucide-react";
+import { BarChart2, Plus } from "lucide-react";
 import Button from "../../components/Button";
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
@@ -15,12 +15,12 @@ import { usePagedList } from "../../hooks/usePagedList";
 // berisi `ent_ksc` tidak berarti apa pun bagi yang membuka berkasnya.
 import { qtyDualCsvColumns } from "../../utils/qtyDualCsv";   // FASE U — dua satuan di CSV
 import LineFilter from "../../components/LineFilter";   // FASE L
-import OrderDashboard from "./OrderDashboard";
 import OrderWindow from "./OrderWindow";   // rincian & aksi + perjalanan pesanan (E8.14), satu jendela
 import KNSelect from "../../components/KNSelect";
 import { scopeSuffix } from "../../utils/entityLabel";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { useAppNav } from "../../context/AppNavContext";
+import useViewPreset from "../../hooks/useViewPreset";
 import { can } from "../../config/roles";
 import { ORDER_STAGES, STATUS_FILTER_LABEL, orderColumns, subStatusOptions } from "./orderListParts";
 import { hasPartialBackorder, isBackorderSo } from "./soStatusView";
@@ -50,9 +50,10 @@ const CSV_COLUMNS = [
 
 /**
  * OrdersView — Penjualan › Pesanan (SO), bentuk "Daftar" baku (rancangan Des 2026): bilah daftar satu baris · tabel satu baris
- * teks · klik baris = jendela rincian (`OrderWindow`), sama di komputer dan HP. Analitik dibuka dari tombol di bilah.
+ * teks · klik baris = jendela rincian (`OrderWindow`), sama di komputer dan HP. Tombol Analitik membuka layar
+ * Dasbor Penjualan (G5-A). Preset navigasi `{ stage, status }` membuka daftar pada tahap itu.
  * Fase 3 · P3 (D-17): SATU kontrol status = dropdown tahap (hitungan + nilai Rp); dropdown "Sub-status" hanya status rinci
- * tahap aktif. Testid tur `tab-dashboard`/`tab-list` tetap (tombol Analitik / kembali ke daftar).
+ * tahap aktif. Testid tur `tab-dashboard` tetap (tombol Analitik).
  */
 export default function OrdersView({
   orders,
@@ -78,20 +79,22 @@ export default function OrdersView({
   // supaya "belum ada pesanan" tidak dikira data hilang padahal salah konteks.
   const { selectedEntity, entities } = useEntityScope();
   const [searchQuery, setSearchQuery] = useState("");
-  const [viewMode, setViewMode] = useState("list");
   const { go, canOpen } = useAppNav();
+  useViewPreset("orders", (p) => {
+    if (p.tab === "dashboard") { go("sales-dashboard"); return; }   // tautan lama ke tab dasbor
+    if (p.stage) { setStage(p.stage); setSubStatus(p.status || ""); setSearchQuery(""); }
+  });
   const semuaPt = selectedEntity === "all" && (entities || []).length > 1;
   const kolom = useMemo(() => orderColumns({ semuaPt }), [semuaPt]);
 
   // ── P2 — DAFTAR pesanan dipaginasi & dicari di SERVER ────────────────────────
-  // Tab "Dasbor & Analitik" TETAP memakai prop `orders` (analitik butuh seluruh periode); yang berpindah ke server
-  // hanya DAFTARNYA. FASE L — chip lini ikut dikirim ke SERVER (daftar berhalaman; saring klien = data "hilang").
+  // FASE L — chip lini ikut dikirim ke SERVER (daftar berhalaman; saring klien = data "hilang").
   const [lineFilter, setLineFilter] = useState("");
   const listParams = useMemo(
     () => ({ ...(statusFilter === "all" ? {} : { status: statusFilter }),
              ...(lineFilter ? { line: lineFilter } : {}) }), [statusFilter, lineFilter]);
   const paged = usePagedList("/sales-orders", {
-    params: listParams, search: searchQuery, pageSize: 20, enabled: viewMode === "list",
+    params: listParams, search: searchQuery, pageSize: 20,
   });
   // Hitungan tab & nilai Rp memakai AGREGAT server supaya angkanya tidak menyusut mengikuti isi halaman.
   const [summary, setSummary] = useState(null);
@@ -106,7 +109,6 @@ export default function OrdersView({
   // EPIC6 — deep-link: auto-pilih order saat dinavigasi dari Document Hub.
   useEffect(() => {
     if (focusDoc?.focus_type === "sales_order" && focusDoc?.focus_id) {
-      setViewMode("list");
       setStage("all");
       setSubStatus("");
       if (focusDoc.number) setSearchQuery(`"${focusDoc.number}"`);   // tanda kutip = nomor tepat (bukan substring)
@@ -165,20 +167,12 @@ export default function OrdersView({
     : <span title="Total termasuk PPN">{countOf(tahapAktif)} pesanan<span className="sr-only">, total termasuk PPN</span>, {formatCurrency(amtOf(tahapAktif.statuses))}</span>;
   const bersihkan = () => { setSearchQuery(""); setStage("all"); setSubStatus(""); };
 
-  if (viewMode === "dashboard") {
-    return (
-      <div data-testid="orders-view" className="flex flex-col gap-3">
-        <div><Button icon={ArrowLeft} onClick={() => setViewMode("list")} testId="tab-list">Daftar pesanan</Button></div>
-        <OrderDashboard orders={orders} loading={loading} summary={summary} />
-      </div>
-    );
-  }
   return (
     <div data-testid="orders-view" className="flex flex-col gap-3">
       <ListToolbar testId="orders-toolbar"
         actions={(
           <>
-            <Button icon={BarChart2} onClick={() => setViewMode("dashboard")} testId="tab-dashboard">Analitik</Button>
+            {canOpen("sales-dashboard") && <Button icon={BarChart2} onClick={() => go("sales-dashboard")} testId="tab-dashboard">Analitik</Button>}
             {can(user?.permissions || {}, "order", "create") && canOpen("sales") && (
               <Button jenis="utama" icon={Plus} onClick={() => go("sales")} testId="orders-new">Buat pesanan</Button>
             )}

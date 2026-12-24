@@ -90,6 +90,9 @@ async def current_user(request: Request) -> Dict[str, Any]:
         await refresh_hidden_stages()
     from services.data_scope import prime as _prime_scope
     await _prime_scope(user)
+    # G3-A — peran yang bekerja per gudang: di pintu gudang semua PT aktif boleh dikerjakan (pagarnya gudang, bukan PT).
+    from services.lingkup_gudang import siapkan as _lingkup_gudang
+    await _lingkup_gudang(request, user)
     # FASE E-1 (E1.5) — konteks entitas yang diminta WAJIB sah untuk SEMUA metode.
     # Dipasang sebelum resolusi supaya tidak ada lagi "jatuh diam-diam ke HOME".
     from services.entity_lifecycle_service import archived_read_target, assert_requested_entity_allowed
@@ -292,3 +295,6 @@ async def audit(
         after_audit(entity_type, entity_id)
     except Exception:  # noqa: BLE001
         pass
+    # G2-B — jaring catatan kejadian dokumen: dokumen baru + status yang ditulis di luar pintunya (di latar, tidak melempar).
+    from services.doc_events import sesudah_audit
+    sesudah_audit(entity_type, entity_id)

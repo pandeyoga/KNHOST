@@ -13,6 +13,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 | Batas klaim di surat jalan | Surat jalan mencetak "maksimal 7 hari", aturan retur di sistem 21 hari. Mana yang benar? | Tidak diubah |
 | Pesanan khusus dan Kirim Barang antar-sales | Semua sales di satu PT bisa melihat pesanan khusus dan kiriman rekan. Tetap terbuka, atau hanya milik sendiri? | Tetap terbuka, dan unduhannya disamakan dengan layar |
 | Label gagal cetak | Label yang gagal harus diputuskan kepala gudang dulu sebelum roll itu dicetak ulang. Bolehkah petugas langsung mencetak ulang kalau chip-nya pasti belum ditulis? Saran: boleh | Tetap lewat kepala gudang |
+| Harga per lokasi | Belum ada di mesin harga. Urutan sekarang: khusus disetujui, pelanggan, PT, umum. Perlu harga per kota, dan di urutan mana? | Belum dibuat |
+| Lama tiap tahap pesanan khusus | Bawaan (hari): desain, sample, dan labdip 7, ACC dan harga 3, bahan 21, makloon 14, QC 2, kirim 2. Sudah pas? | Dipakai, bisa diubah di pengaturan |
+| Angka uang bagi orang gudang di luar pintu gudang | Permintaan pembelian, RFQ, antar-PT (termasuk margin), produksi, tarif makloon, kontrabon, dan R&D masih menampilkan angka uang menurut izin perannya. Ditutup juga? | Margin dan harga modal ditutup, sisanya tetap menurut izin (G2-C) |
 | Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
 
 ## Diputuskan pelaksana
@@ -47,6 +50,108 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   ada lagi order makloon, produksi, atau pembelian yang masih terbuka untuk barang itu. Sebelumnya tidak ada jalan menutupnya.
 - 24 Des: laba pesanan khusus jalur makloon = harga jual dikurangi bahan dan jasa. Bila harga pokok bahan belum ada, laba dikosongkan beserta
   alasannya. Nilai permintaan pembeliannya jadi bahan + jasa, sehingga bisa butuh persetujuan yang lebih tinggi.
+- 24 Des: penghapusan BS di mode adaptasi juga tanpa jurnal, sama dengan pendaftaran awal, turun mutu, dan opname.
+- 24 Des: tagihan pemasok yang belum dibukukan tidak bisa dibayar. Uang yang keluar lebih dulu dicatat sebagai Uang Muka Pemasok.
+- 24 Des: barang pengganti retur dikecualikan dari aturan harga nol. Barang bertanda titik pesan lama 300/500 mengikuti bawaan PT.
+- 24 Des: kunjungan sales. Bawaan: masuk lebih dari 300 m dari toko diberi tanda jauh, prospek diam 14 hari, toko lama tidak dikunjungi
+  30 hari, belanja turun 30% dalam 60 hari, target kunjungan per minggu belum diatur. Semua bisa diubah di Pengaturan.
+- 24 Des: menu Kunjungan Sales dibuka lagi untuk Admin Sales, karena layar barunya cukup izin pelanggan.
+- 24 Des: pembayaran yang dikirim ulang dari formulir baru dengan isian yang sama tidak lagi ditulis berhasil diam-diam. Layar bertanya: buka
+  yang sudah ada, atau ini pembayaran lain. Kalau dokumen lamanya sudah batal, kiriman itu dicatat sebagai dokumen baru.
+- 24 Des: batal transaksi antar-PT ditolak bila bulannya sudah dikunci di salah satu PT, supaya jurnalnya tidak terbit di satu buku saja.
+- 24 Des: koreksi nilai atas barang yang belum terkirim baru masuk angka Terkirim bersama kirimannya, sama dengan pembukuan. Koreksi naik
+  masuk Terkirim tetapi tidak menambah dasar insentif.
+- 24 Des: dasbor penjualan dibuka juga untuk Finance dan Admin Sales. MD dan gudang tidak. Bisa diubah di Peran & Akses.
+
+- 24 Des, kerja harian: menghapus lampiran harga khusus dan template ekspor kini bertanya dulu. Lencana Persetujuan di HP menghitung
+  semua jenis, sama dengan komputer; jenis yang tidak bisa diputus dari HP membuka dokumennya. Pusat Dokumen menampilkan 150 terbaru,
+  atau sampai 1.000 bila ada kata cari. Istilah di Analitik Stok memakai bahasa sehari-hari, cara hitungnya sama.
+
+- 24 Des, pengaturan: Persetujuan R&D dilebur ke Aturan Persetujuan. Pengingat dan dokumen punya kelompok sendiri. "Global" ditulis
+  "Semua PT". Penomoran menampilkan dulu yang berbeda dari bawaan.
+
+- 24 Des, angka di beranda: "Pesanan hari ini" dan "Pesanan bulan ini" milik admin serta nilai 30 hari di Papan Manajer memakai angka
+  dasbor (tanpa PPN, tanpa pesanan batal). Angka tim dan angka sales masih memakai hitungan target (termasuk PPN), dan tertulis begitu.
+
+- 24 Des, ekspor prospek: nilai perkiraan prospek digolongkan sebagai angka harga jual, jadi peran tanpa izin harga jual tidak melihatnya.
+
+- 24 Des, stok per kota: roll dicari dari kota kirim, bukan kota toko. Dalam satu kota lot tertua dulu. Persetujuan toko untuk lot
+  campur dicatat siapa pun yang boleh mengubah pesanan, dan nama orang tokonya wajib diisi. Barang Keluar Manual untuk toko wajib
+  satu lot ditolak bila lotnya campur; dibuat dokumen terpisah per lot.
+
+- 24 Des, nama kota di dasbor penjualan dan Tanya KN diseragamkan ("Kota Bandung" dan "Bandung" satu baris). Jakarta Pusat, Barat,
+  dan seterusnya terbaca Jakarta, sama dengan pilihan kota saat memilih stok.
+
+- 24 Des, layar akuntansi, pajak, dan SDM: Konsolidasi tidak menulis "Total Beban" karena HPP dan beban operasional sudah tampil;
+  setoran gaji diurutkan belum disetor, siap dibayar, setoran per masa, rekap setahun; KPI bisa diberi arah "makin kecil makin baik"
+  tanpa mengubah skor lama. Faktur Keluaran dan Masukan sementara diunduh sebagai CSV.
+
+- 24 Des, formulir karyawan: isian yang tersembunyi bagi penggunanya tidak ikut disimpan kosong. NIK mengikuti izin data pribadi yang
+  sama dengan NPWP dan rekening.
+
+- 24 Des, tinjauan kedua stok per kota: pesanan yang diubah menjadi ambil sendiri melepas roll dari kota lain, mencari gantinya di kota
+  ambil, dan menyebut dampaknya sebelum disimpan. Orang kedua yang menyimpan pesanan yang sudah berubah diminta memuat ulang, supaya
+  perubahan orang pertama tidak hilang.
+
+- 24 Des, mode adaptasi: satu penentu "tanpa jurnal" untuk semua penyesuaian. Biaya celup ulang, perbaikan, makloon, dan biaya angkut
+  pembelian tetap berjurnal karena menyangkut pihak luar.
+
+- 24 Des, ringkasan WhatsApp: "Gagal" hanya bila tidak satu pun terkirim; bila sebagian, statusnya "Sebagian gagal" dan ulangannya hanya
+  mengirim yang gagal.
+
+- 24 Des, pesanan khusus: jalur mengikuti jenis pemenang sample; memilih yang bukan pemenang butuh alasan dan izin. Sisa pesanan tidak
+  bisa ditutup selama order makloon, produksi, atau PO-nya masih terbuka. Biaya yang belum lengkap: harga jual diisi petugas.
+
+- 24 Des, mode adaptasi dimatikan sebelum saldo awal persediaan dicatat: tidak ditahan, tetapi diperingatkan. Saldo awal pertama tetap
+  boleh dicatat walaupun sudah ada penyesuaian; nilainya nilai stok dikurangi saldo buku saat itu, rinciannya tampil sebelum disimpan.
+
+- 24 Des, retur: satu form untuk komputer dan HP, dan pemeriksaan dua tahap menjadi bawaan (keputusan 8 dan RQ-1 sampai RQ-6). Artinya
+  uang retur baru diproses Finance sesudah disetujui, sebelum QC, di PT yang belum mengatur sendiri. Bisa dimatikan per PT, dan retur
+  yang sudah berjalan tidak berpindah alur. Satu retur untuk satu pesanan; lewat batas hari retur hanya diberi tahu.
+
+- 24 Des, pesanan khusus: laba di layar diberi label "Perkiraan laba"; "Laba nyata" muncul di sebelahnya sesudah semua barang terkirim,
+  hanya untuk yang berizin melihat HPP. Nilai pesanan sesudah barang batal atau sisa ditutup mengikuti SO dan tagihannya, juga di cetakan.
+
+- 24 Des, cadangan server: pemilik mengizinkan perbaikan. `deploy/backup.sh` kini memulihkan data beserta foto, berhenti sebelum
+  mengubah apa pun bila salah satu arsip rusak, dan cadangan foto yang gagal bersuara tanpa membuang arsip lama. Terbukti dengan
+  `scripts/uji_cadangan_pulih.sh` (22 pemeriksaan) di wadah sekali pakai. Server produksi belum disentuh.
+
+- 24 Des, retur sesudah ditinjau: pilihan "Perbaikan" disembunyikan sampai ada alurnya; retur yang lewat batas hari disetujui sekaligus
+  dengan pengecualiannya dalam satu langkah (alasan wajib); barang yang belum kembali diingatkan ke Admin Sales dan sales, terlambat
+  sesudah 7 hari (pengaturan per PT); barang lama tanpa nomor roll tetap bisa diretur dengan mengisi jumlah, uangnya sesudah QC.
+- 24 Des, perbaikan cadangan masuk ke `main` atas izin pemilik (`1c123ad6`), tanpa pekerjaan gelombang.
+
+- 24 Des, pesanan diganti jadi ambil sendiri: roll dari kota lain dilepas dan dicari ulang di kota ambil, dengan peringatan sebelum disimpan.
+  Baris yang rollnya dipilih orang satu per satu tidak dilepas otomatis; rollnya harus diganti dulu. Bila dua orang mengubah pesanan yang
+  sama, yang menyimpan belakangan diminta memuat ulang.
+- 24 Des, daftar kerja: pesanan yang pelanggannya tidak meminta faktur tidak lagi menggantung di Finance. Pemegang pesanan khusus, sample,
+  dan SPK makloon baru adalah pembuatnya bila belum ditunjuk.
+- 24 Des, pesanan khusus: perkiraan selesai PO terpisah dari tanggal resminya. Target sample adalah lama tahapnya, bukan lagi tanggal
+  kebutuhan pelanggan.
+- 24 Des, etalase: Sorotan Etalase menjadi menu sendiri di Penjualan, disusun per PT; Finance mendapat izin yang sama dengan Manajer. Stok
+  PT lain ditulis terpisah dan tidak dijumlahkan ke "Tersedia".
+- 24 Des, **angka berubah**: tren, marjin, dan rasio di layar Posisi keuangan dihitung sampai hari ini, sama dengan labanya. Dulu setahun
+  penuh, termasuk jurnal bertanggal mendatang.
+
+- 24 Des, gudang: orang gudang bekerja menurut gudangnya, melihat barang semua PT di gudang itu tanpa angka harga. Satu opname untuk semua
+  PT; selisih, persetujuan, dan jurnalnya tetap per PT, dan penyetujunya harus berwenang di semua PT yang ada di sesi itu. Pindah gudang,
+  barang keluar manual, SPK QC, cek acak, dan retur beli dipecah otomatis per PT. Satu surat jalan tetap untuk satu PT.
+
+- 24 Des, etalase sesudah ditinjau: memesan melebihi barang yang akan datang tidak ditolak, tetapi yang dijanjikan dari kedatangan diikat
+  ke PO-nya, dan sisanya ditulis "belum ada pasokannya" sebelum pesanan disimpan. Barang yang sama tidak dijanjikan dua kali.
+- 24 Des, pesanan khusus sesudah ditinjau: kotak "Arahan untuk pembuat" tercetak di surat pemasok; catatan internal dipisah dan tidak
+  pernah tercetak. Sales menerima tanggal baru dan sebab umum bila PO mundur, bukan catatan pembeliannya.
+
+- 24 Des, retur satu alur: bawaan dua tahap berarti uang retur keluar sebelum barangnya diperiksa QC, di semua PT (keputusan pemilik
+  tentang retur; bisa dikembalikan per PT di pengaturan `returns.alur_dua_tahap`). Barang yang tidak kembali dalam 7 hari sesudah
+  tanggal rencana atau tanggal disetujui (mana yang lebih akhir) ditandai terlambat; harinya diatur per PT. Retur yang memuat barang
+  tanpa nomor roll memakai alur lama. Retur lewat batas waktu butuh minimal satu foto.
+- 24 Des, saldo awal saat mode adaptasi: saldo awal pertama hanya sekali, dan sesudah itu terkunci juga bila mode adaptasi dinyalakan
+  lagi. Boleh dicatat walau sudah ada jurnal opname atau perbaikan, dan rinciannya tampil sebelum disimpan.
+- 24 Des, koreksi pesanan: perubahan yang mengubah nilai selalu menunggu persetujuan (pengaturan baru, bawaan menyala, keputusan 6),
+  juga lewat rute lama. Hanya harga atau diskon: cukup izin menyetujui harga. Satu permintaan bernilai yang menunggu per pesanan.
+  Sesudah faktur, nota debit atau kredit terbit sendiri sebagai dokumen selisih. Faktur Pajak yang sudah dibuat tidak diganti otomatis;
+  Finance diberi tahu.
 
 ## Temuan di luar unit
 

@@ -116,22 +116,25 @@ test("Lengkapi PT: 16 langkah bernomor, ringkasan, petunjuk hanya untuk yang bel
   expect(q("cs-howto-warehouses")).toBeNull();                       // baris siap: tanpa petunjuk
   expect(q("cs-goto-provisioning")).toBeNull();                      // penyiapan awal tanpa layar tujuan
   expect(q("cs-retry").textContent).toContain("Ulangi penyiapan");
-  expect(q("cs-goto-warehouses").textContent).toContain("Lengkapi");
+  // G7-L6 — Lengkapi hanya di baris yang belum siap; baris siap dibuka lewat namanya.
+  expect(q("cs-goto-bank_account").textContent).toContain("Lengkapi");
+  expect(q("cs-goto-warehouses")).toBeNull();
+  expect(q("cs-buka-warehouses")).not.toBeNull();
 });
 
 test("Lengkapi: mengganti PT aktif lebih dulu lalu membuka layar (dengan preset tab bila ada)", async () => {
   await mount(<EntityCompletionSteps entityId="ent_baru" data={READINESS()} testId="cs" />);
   expect(q("cs-retry")).toBeNull();                                  // tanpa izin ubah PT: tanpa tombol ulang
-  await click(q("cs-goto-warehouses"));
+  await click(q("cs-buka-warehouses"));
   expect(scope.pickEntity).toHaveBeenCalledWith("ent_baru");
   expect(nav.go).toHaveBeenCalledWith("md-warehouses", {});
   expect(scope.pickEntity.mock.invocationCallOrder[0]).toBeLessThan(nav.go.mock.invocationCallOrder[0]);
-  await click(q("cs-goto-users"));
+  await click(q("cs-buka-users"));
   expect(nav.go).toHaveBeenLastCalledWith("settings-accounts", {});   // KP-T9 — tab Akun (tanpa preset)
   scope.selectedEntity = "ent_baru";                                 // dipasang ulang dengan PT aktif = PT ini
   scope.pickEntity.mockClear();
   await mount(<EntityCompletionSteps entityId="ent_baru" data={READINESS()} testId="cs2" />);
-  await click(q("cs2-goto-address"));
+  await click(q("cs2-buka-address"));
   expect(scope.pickEntity).not.toHaveBeenCalled();                  // PT sudah aktif
   expect(nav.go).toHaveBeenLastCalledWith("settings-pt-profile", { preset: { entity_id: "ent_baru" } });   // KP-T9
 });
@@ -181,13 +184,13 @@ test("Wizard: simpan → langkah 5 Lengkapi PT (tidak menutup); Lengkapi Gudang 
   expect(q("entity-wizard").textContent).toContain("Langkah 5 dari 5 · Lengkapi PT");
   expect(q("entity-wizard-completion-title").textContent).toBe("Lengkapi PT");
   expect(q("entity-wizard-completion-summary").textContent).toBe("14 dari 16 hal sudah siap");
-  expect(q("entity-wizard-later").textContent).toBe("Langkah ini bisa dilanjutkan kapan saja dari tab Kesiapan.");
+  expect(q("entity-wizard-later").textContent).toBe("Langkah ini bisa dilanjutkan kapan saja dari tab Kesiapan PT.");
   expect(q("entity-wizard-completion-retry")).not.toBeNull();       // canManage → boleh ulangi penyiapan
   expect(q("entity-wizard-submit")).toBeNull();                      // tidak bisa simpan ganda
   expect(q("entity-wizard-step-1").disabled).toBe(true);
   expect(q("entity-wizard-step-4").disabled).toBe(true);
 
-  await click(q("entity-wizard-completion-goto-warehouses"));
+  await click(q("entity-wizard-completion-buka-warehouses"));
   expect(scope.pickEntity).toHaveBeenCalledWith("ent_baru");
   expect(nav.go).toHaveBeenCalledWith("md-warehouses", {});
 
@@ -200,9 +203,9 @@ test("Panel Kesiapan PT: judul baru, pilihan awal = PT aktif, daftar dari kompon
   mockGet.mockImplementation((url) => Promise.resolve({ data: url.includes("ent_kanda") ? READINESS([]) : READINESS() }));
   const ents = [{ id: "ent_ksc", short_name: "KSC", status: "active" }, { id: "ent_kanda", short_name: "Kanda", status: "active" }];
   await mount(<EntityReadinessPanel entities={ents} selectedEntity="ent_kanda" canManage />);
-  expect(q("entity-readiness-title").textContent).toBe("Kesiapan PT");
+  expect(q("readiness-pick").tagName).toBe("SELECT");               // G7-L6 — judul layar sudah di kepala halaman; PT dipilih di bilah
   expect(mockGet).toHaveBeenCalledWith("/api/entities/ent_kanda/readiness");
-  expect(q("readiness-steps-title").textContent).toBe("Lengkapi PT");
+  expect(q("readiness-steps-title")).toBeNull();                     // tanpa judul kedua
   expect(q("readiness-summary").textContent).toContain("16 dari 16 hal sudah siap");
   expect(document.body.querySelectorAll("[data-testid^='readiness-steps-item-']").length).toBe(16);
 });

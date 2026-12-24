@@ -50,16 +50,16 @@ describe("U1 — Keuangan 5 entri + Akuntansi & Pajak 5 entri (admin); grup Kas 
 
 describe("U2 — jumlah tab tampak per hub (admin)", () => {
   test.each([
-    // PK-28 — Hutang mendapat tab ketiga GR/IR (Diterima Belum Ditagih). S5 (pelatihan 18 Nov) — + Hutang per Pemasok.
+    // PK-28 — Hutang mendapat tab ketiga Barang Belum Ditagih (dulu "GR/IR", G7-L4). S5 (pelatihan 18 Nov) — + Hutang per Pemasok.
     // Meja gelombang 1 (R4) — + Pantau (tab hub saudara Meja Keuangan, bukan tab tingkat ketiga).
     // Kas & Bank 1 (Tugas 6) — + Pindah Dana (tab keenam; Akun per rekening = tab tersembunyi).
-    // G4-B T5 (B12) — Buku Besar + "Akun per Rekening"; G4-C — Hutang + "Vendor Non-produk".
+    // G7-L4 — "Akun per Rekening" (G4-B T5) pindah dari Buku Besar ke Pengaturan › Keuangan & Pajak. G4-C — Hutang + "Vendor Non-produk".
     // G6-A (VB-3) — Hutang + "Tagihan Berulang" (tab ke-6), Buku Besar + "Jurnal Berulang".
-    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 6], ["cash-bank", 6], ["closing", 3], ["ledger", 4],
+    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 6], ["cash-bank", 6], ["closing", 3], ["ledger", 3],
     // KM-T1 — + Target & Aturan (Meja Insentif); KM-T2 — + Capaian; KM-T5 — − Kinerja Sales, − Komisi Otomatis.
-    // KA-9 — + Skema & Tarif.
+    // KA-9 — + Skema & Tarif. G7-L5 — Target & Aturan dipisah: Target Sales · Aturan Insentif (batas enam tab).
     // G7-L2 — Papan PO per Lini digabung ke Pesanan Pembelian (alamat lamanya tetap membuka daftar PO).
-    ["hr-kpi-hub", 5], ["purchase-orders", 6],
+    ["hr-kpi-hub", 6], ["purchase-orders", 6],
   ])("%s = %i tab", (hub, n) => {
     expect(hubTabsForRole(hub, "admin")).toHaveLength(n);
   });
@@ -67,25 +67,25 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     expect(labels("finance-tower")).toEqual(["Meja Keuangan", "Pantau", "Posisi", "Analisis"]);
     expect(labels("ar-aging")).toEqual(["Saldo & Umur", "Penagihan & Penerimaan", "Rencana & Denda",
       "Titipan & Saldo Kredit", "Kredit & Plafon", "Kasus"]);
-    expect(labels("accounts-payable")).toEqual(["Tagihan", "Kontrabon", "GR/IR (Diterima Belum Ditagih)",   // PK-28
+    expect(labels("accounts-payable")).toEqual(["Tagihan", "Kontrabon", "Barang Belum Ditagih",   // PK-28
       "Hutang per Pemasok", "Pemasok Non-produk", "Tagihan Berulang"]);   // S5 (pelatihan 18 Nov) · G4-C (VB-1) · G6-A
     // PM-T4 — + Titipan Sales (setoran titipan tunai sales).
     expect(labels("cash-bank")).toEqual(["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales",
       "Pindah Dana"]);   // Kas & Bank 1 (Tugas 6)
     expect(labels("closing")).toEqual(["Daftar Periksa & Tutup", "Buka Periode", "Posting Gagal"]);
-    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Akun per Rekening", "Jurnal Berulang"]);   // G4-B T5 · G6-A
+    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Jurnal Berulang"]);   // G6-A · G7-L4
     expect(labels("fin-reports")).toEqual(["Laba-Rugi, Neraca & Arus Kas", "Profitabilitas", "Proyeksi Kas", "Anggaran", "Konsolidasi"]);
-    expect(labels("tax-hub")).toEqual(["Faktur Keluaran", "Faktur Masukan", "PPN & PPh"]);
+    expect(labels("tax-hub")).toEqual(["Faktur Keluaran", "Faktur Masukan", "Pencocokan PPN", "PPN & PPh"]);
     // PK-22 (Setoran Kewajiban) · PY-T1 (Komponen & Masukan; tab Slip Gaji dihapus — panel "Cari slip" di Proses Gaji).
     // PY-T4 — tab setoran berlabel "Setoran & Pajak" (bayar gaji + setoran BPJS/PPh 21).
-    expect(labels("hr-payroll-hub")).toEqual(["Proses Gaji", "Setoran & Pajak", "Komponen & Masukan"]);
+    expect(labels("hr-payroll-hub")).toEqual(["Proses Gaji", "Setoran & Pajak", "Komponen Gaji", "Masukan Bulanan"]);
     // KM-T1 — tab Meja Insentif "Target & Aturan" (`incentive-setup`); tab lama `incentive-rates` berlabel "Komisi Otomatis".
     // KM-T2 — tab "Capaian" (`incentive-capaian`) di urutan pertama.
     // KM-T3 — tab "Lembar Insentif" (`incentive-sheets`) sesudah Capaian; "Skema (Arsip)" tersembunyi (batas enam tab L3,
     // layarnya tetap terbuka lewat tautan di Lembar Insentif).
     // KM-T5 — "Kinerja Sales", "Komisi Otomatis", dan "Skema (Arsip)" dicabut (alias ke Capaian / Target & Aturan).
     // KA-9 — tab "Skema & Tarif" (`incentive-scheme`) sesudah Lembar Insentif; Komisi Otomatis & Skema (Arsip) aliasnya.
-    expect(labels("hr-kpi-hub")).toEqual(["Capaian", "Lembar Insentif", "Skema & Tarif", "Target & Aturan", "KPI Karyawan"]);
+    expect(labels("hr-kpi-hub")).toEqual(["Capaian", "Lembar Insentif", "Skema & Tarif", "Target Sales", "Aturan Insentif", "KPI Karyawan"]);
     expect(HUB_TABS["purchase-orders"].map((t) => t.view)).toContain("landed-cost");
     expect(HUB_TABS["settings-sales"].map((t) => t.view)).not.toContain("incentive-rates");
     expect(HUB_TABS["petty-cash"]).toBeUndefined();
@@ -198,7 +198,7 @@ describe("U7–U10 — menu per peran", () => {
     expect(m.keuangan["finance-tower"]).toEqual(["finance-desk", "finance-desk-pantau", "finance-tower", "bi-finance"]);
     // KM-T1, KM-T2; KM-T3 — + Lembar Insentif; KM-T5 — Kinerja Sales, Komisi Otomatis, Skema (Arsip) dicabut; KA-9 — +
     // Skema & Tarif.
-    expect(m.hrd["hr-kpi-hub"]).toEqual(["incentive-capaian", "incentive-sheets", "incentive-scheme", "incentive-setup", "cs-kpi"]);
+    expect(m.hrd["hr-kpi-hub"]).toEqual(["incentive-capaian", "incentive-sheets", "incentive-scheme", "incentive-setup", "incentive-rules", "cs-kpi"]);
     expect(m.akuntansi.closing).toEqual(["closing", "period-unlock", "posting-failures"]);
   });
 });

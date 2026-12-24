@@ -7,11 +7,12 @@ import { Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { formatDateShort } from "../../utils/formatters";
 import { can } from "../../config/roles";
-import { canWriteInScope, WRITE_BLOCK_HINT } from "../../utils/writeScope";
+import { WRITE_BLOCK_HINT } from "../../utils/writeScope";
 import { domainLabels } from "../../utils/statusVocab";
 import useFocusDoc from "../../hooks/useFocusDoc";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
+import { usePtBelumDipilih } from "../../components/EntityGatedButton";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import FocusNotice from "../../components/FocusNotice";
@@ -59,7 +60,7 @@ export default function RFQView({ currentUser, selectedEntity, focusDoc, onClear
   const h = useDaftarBerstatus("/rfqs", { params, status, search });
 
   const canCreate = can(currentUser?.permissions, "rfq", "create");
-  const writable = canWriteInScope(selectedEntity);
+  const writable = !usePtBelumDipilih(selectedEntity || "all");
   const fokus = useFocusDoc(focusDoc, "rfq", async (id) => {   // PK-44 — tautan dokumen
     await axios.get(`${API}/rfqs/${id}`);
     setDetailId(id);

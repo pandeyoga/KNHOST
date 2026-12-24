@@ -1143,7 +1143,8 @@ def durable_fields(field: str = "gl_status") -> Dict[str, str]:
 
 async def post_durable(collection: str, doc_id: str, post: Callable[[], Awaitable[Any]], *,
                        source_type: str, source_id: str, field: str = "gl_status",
-                       match: Optional[Dict[str, Any]] = None, raise_on_fail: bool = False) -> Dict[str, Any]:
+                       match: Optional[Dict[str, Any]] = None, raise_on_fail: bool = False,
+                       tanpa_jurnal: bool = False) -> Dict[str, Any]:
     """PK-18 (GL-02, IV-04) — satu pintu tahan-gagal untuk jurnal dokumen apa pun (`02_STANDAR.md` §1 P1, langkah 4).
 
     `post` = fungsi tanpa argumen yang memanggil satu fungsi `post_*` (atau resep `posting_registry`). Urutan:
@@ -1151,11 +1152,13 @@ async def post_durable(collection: str, doc_id: str, post: Callable[[], Awaitabl
     `raise_on_fail`; (c) selesai → jurnal tidak-void ber-(`source_type`, `source_id`) ada → `posted` + id jurnalnya,
     tidak ada → `not_required` (fungsi posting sengaja tidak menjurnal, mis. nominal nol). Status ditulis dari HASIL,
     bukan dianggap berhasil. `match` = saringan tambahan untuk unsur larik (`{"steps.seq": 2}` dengan
-    `field="steps.$.gl_status"`). → `{"gl_status", "gl_error", "journal_entry_id", "journal"}`."""
+    `field="steps.$.gl_status"`). `tanpa_jurnal` = kejadiannya sudah diputuskan tanpa jurnal (mode adaptasi): `post`
+    tidak dipanggil, juga saat diulang sesudah mode dimatikan.
+    → `{"gl_status", "gl_error", "journal_entry_id", "journal"}`."""
     f = durable_fields(field)
     flt = {"id": doc_id, **(match or {})}
     try:
-        je = await post()
+        je = await post() if not tanpa_jurnal else None
     except Exception as exc:
         pesan = str(exc)[:300] or exc.__class__.__name__
         await db[collection].update_one(flt, {"$set": {f["status"]: "failed", f["error"]: pesan,
@@ -2582,13 +2585,18 @@ async def reverse_document(source_type: str, source_id: str, *, reason: str = ""
                            actor_name: str = "system",
                            extra_source_types: Optional[List[str]] = None,
                            rev_suffix: str = "_reversal",
-                           date: str = "") -> List[Dict[str, Any]]:
+                           date: str = "", tanpa_asal: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """R5.4 — Reversal generik: balik SEMUA JE non-void utk (source_type[+extra], source_id)
     dengan reversing entry (Dr↔Cr). Append-only (JE asal tetap 'posted', ditandai reversed=True)
     agar audit trail utuh. Idempotent per (f'{type}{rev_suffix}', source_id).
 
     Dipakai R5.4 untuk membatalkan settle retur, redeem/adjust store credit, dll. tanpa
-    menghapus data — trial balance otomatis nol (asal + reversal saling meniadakan)."""
+    menghapus data — trial balance otomatis nol (asal + reversal saling meniadakan).
+
+    `tanpa_asal` = `{entity_id, lines, label}` — dokumennya dicatat TANPA jurnal (mode adaptasi) tetapi pembatalannya
+    harus berjurnal (`adaptasi_service.pembatalan_tanpa_jurnal`): `lines` (sudah dibalik,
+    `baris_batal_hapus_persediaan`) diterbitkan sebagai jurnal pembaliknya, sekali per (`{source_type}{rev_suffix}`,
+    `source_id`)."""
     out: List[Dict[str, Any]] = []
     if not source_id:
         return out
@@ -2605,6 +2613,14 @@ async def reverse_document(source_type: str, source_id: str, *, reason: str = ""
             source_label=je.get("source_label", ""), line_prefix="Reversal:", reason=reason)
         if rev and rev not in out:
             out.append(rev)
+    if tanpa_asal and not entries:
+        rev_type = f"{source_type}{rev_suffix}"
+        ada = await db.journal_entries.find_one(
+            {"source_type": rev_type, "source_id": source_id, "status": {"$ne": "void"}}, {"_id": 0})
+        out.append(ada or await _insert_entry(
+            lines=tanpa_asal["lines"], date=date or now_iso(), source_type=rev_type, source_id=source_id,
+            description=f"Reversal {tanpa_asal['label']} — {reason or 'koreksi/pembatalan'}",
+            entity_id=tanpa_asal["entity_id"], created_by=actor_name, source_label=tanpa_asal["label"]))
     return out
 
 
@@ -3253,6 +3269,7 @@ async def reverse_vendor_bill(bill: Dict[str, Any], reason: str = "",
         source_label=je.get("source_label", ""), line_prefix="Reversal:", reason=reason)
     return rev if created else None
 
+
 async def post_cycle_count_variance(*, source_id: str, entity_id: str, amount_signed: float,
                                     label: str = "") -> Optional[Dict[str, Any]]:
     """FN-14 — selisih stock opname per baris hitung (idempoten per source_id = sesi:baris).
@@ -3300,6 +3317,17 @@ async def post_inventory_writeoff(*, roll_id: str, entity_id: str, amount: float
         lines=lines, description=f"Write-off persediaan {lbl}",
         date=date or now_iso(), source_type="inventory_writeoff",
         source_id=sid, entity_id=entity_id or "", created_by="system", source_label=lbl)
+
+
+async def baris_batal_hapus_persediaan(entity_id: str, amount: float, label: str) -> List[Dict[str, Any]]:
+    """Kebalikan baris `post_inventory_writeoff` pada akun pemetaan PT itu (jenis `…_reversal` tidak dipetakan ulang
+    `remap_lines`). Dipakai batal scrap yang aslinya tanpa jurnal: PERIKSA (`preflight_entry`) dan terbitnya."""
+    from services import gl_mapping_service as _glm
+    return await _glm.remap_lines([
+        {"account_code": ACC_PERSEDIAAN, "debit": amount, "credit": 0.0,
+         "description": f"Reversal: Penghapusan stok {label}"},
+        {"account_code": ACC_WRITEOFF, "debit": 0.0, "credit": amount,
+         "description": f"Reversal: Write-off persediaan {label}"}], entity_id or "", "inventory_writeoff")
 
 
 async def post_return_grade_impairment(*, source_id: str, entity_id: str, amount: float,
@@ -4486,6 +4514,24 @@ async def post_store_credit_redemption(*, redemption_id: str, entity_id: str, am
         ref={"customer_id": customer_id} if customer_id else None)
 
 
+def baris_penyesuaian_saldo_kredit(amt: float, lbl: str) -> List[Dict[str, Any]]:
+    """Baris jurnal penyesuaian saldo kredit: tambah → Dr 5-9500 / Cr 2-1450; kurangi → Dr 2-1450 / Cr 4-9000. Dipakai
+    jurnalnya dan pemeriksaan sebelum menulis (`store_credit_service.adjust`)."""
+    if amt > 0:
+        return [
+            {"account_code": ACC_WRITEOFF, "debit": amt, "credit": 0.0,
+             "description": f"Penambahan store credit {lbl}"},
+            {"account_code": ACC_STORE_CREDIT, "debit": 0.0, "credit": amt,
+             "description": f"Store credit bertambah {lbl}"},
+        ]
+    return [
+        {"account_code": ACC_STORE_CREDIT, "debit": -amt, "credit": 0.0,
+         "description": f"Store credit hangus/berkurang {lbl}"},
+        {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": -amt,
+         "description": f"Pendapatan store credit hangus {lbl}"},
+    ]
+
+
 async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_signed: float,
                                     customer_label: str = "", date: str = "",
                                     customer_id: str = "") -> Optional[Dict[str, Any]]:
@@ -4497,20 +4543,7 @@ async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_sig
     if not adjust_id or abs(amt) <= EPS or await _already_posted("store_credit_adjust", adjust_id):
         return None
     lbl = customer_label or adjust_id
-    if amt > 0:
-        lines = [
-            {"account_code": ACC_WRITEOFF, "debit": amt, "credit": 0.0,
-             "description": f"Penambahan store credit {lbl}"},
-            {"account_code": ACC_STORE_CREDIT, "debit": 0.0, "credit": amt,
-             "description": f"Store credit bertambah {lbl}"},
-        ]
-    else:
-        lines = [
-            {"account_code": ACC_STORE_CREDIT, "debit": -amt, "credit": 0.0,
-             "description": f"Store credit hangus/berkurang {lbl}"},
-            {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": -amt,
-             "description": f"Pendapatan store credit hangus {lbl}"},
-        ]
+    lines = baris_penyesuaian_saldo_kredit(amt, lbl)
     # G6-D T3 — penyesuaian tidak punya dokumen selain baris buku saldo kredit (ditulis sesudah jurnal): pelanggan dari
     # pemanggil, di baris (putaran 1) + `ref.customer_id`.
     lines = _baris_pelanggan(lines, customer_id)
@@ -4962,16 +4995,21 @@ async def post_incentive_accrual(entity_id: str, period: str,
                           sumber_rincian=sumber_rincian)
     await _simpan_dikeluarkan(entity_id, period, dikeluarkan)
     # P17 COMM-04 — komisi on-collection berubah (pembayaran batal/susulan) → jurnal koreksi selisih.
-    accrued = await _incentive_accrued(src_id)
+    accrued, koreksi_lalu = await _incentive_accrued_rincian(src_id)
     delta = round(total - accrued, 2)
     koreksi = None
     if abs(delta) > EPS:
         dr, cr = (ACC_BEBAN_INSENTIF, ACC_HUTANG_INSENTIF) if delta > 0 else (ACC_HUTANG_INSENTIF, ACC_BEBAN_INSENTIF)
         desc = f"Koreksi akrual insentif {period} ({accrued:,.0f} → {total:,.0f})"
-        try:   # kunci deterministik dari saldo saat ini: klik bersamaan → indeks unik menolak duplikat
+        # Kunci deterministik dari saldo saat ini: klik bersamaan → indeks unik menolak duplikat. G1-F (SSOT-08) — saldo
+        # yang kembali ke angka lama (100 → 150 → 100 → 150) memakai kunci berikutnya; dulu koreksi sah itu tertelan
+        # karena kuncinya sudah pernah dipakai.
+        kunci = f"{src_id}@{accrued:.2f}"
+        pernah = sum(1 for k in koreksi_lalu if k == kunci or k.startswith(f"{kunci}#"))
+        try:
             koreksi = await _insert_entry(
                 lines=_balanced_pair(dr, cr, abs(delta), desc), description=desc, date=tgl,
-                source_type="incentive_accrual_adj", source_id=f"{src_id}@{accrued:.2f}",
+                source_type="incentive_accrual_adj", source_id=f"{kunci}#{pernah}" if pernah else kunci,
                 entity_id=entity_id, created_by=created_by, source_label=f"INS-{period}-ADJ")
         except DuplicateKeyError:
             koreksi = None
@@ -5012,16 +5050,27 @@ async def _beritahu_dikeluarkan(entity_id: str, period: str, dikeluarkan: Option
 
 async def _incentive_accrued(src_id: str) -> float:
     """Saldo akrual insentif bersih (akrual + koreksi, non-void) untuk (entitas, periode)."""
-    total = 0.0
+    return (await _incentive_accrued_rincian(src_id))[0]
+
+
+async def _incentive_accrued_rincian(src_id: str) -> Tuple[float, List[str]]:
+    """`(saldo akrual bersih, [source_id jurnal koreksi])`. G1-F (SSOT-08) — sisi hutang dibaca dari SEMUA akun yang pernah
+    dipakai kebutuhan "Hutang insentif sales" PT itu (bawaan, pemetaan kini, riwayat): dulu hanya 2-1500, jadi sesudah
+    akunnya dipetakan akrual terbaca nol dan klik berikutnya membukukan beban yang sama sekali lagi."""
+    from services.gl_mapping_service import known_codes
+    hutang = set(await known_codes("penjualan.hutang_insentif", src_id.split(":", 1)[0]))
+    total, koreksi = 0.0, []
     async for je in db.journal_entries.find(
             {"status": {"$ne": "void"}, "$or": [
                 {"source_type": "incentive_accrual", "source_id": src_id},
                 {"source_type": "incentive_accrual_adj", "source_id": {"$regex": f"^{re.escape(src_id)}@"}}]},
-            {"_id": 0, "lines": 1}):
+            {"_id": 0, "lines": 1, "source_type": 1, "source_id": 1}):
+        if je.get("source_type") == "incentive_accrual_adj":
+            koreksi.append(je.get("source_id", ""))
         for ln in je.get("lines") or []:
-            if ln.get("account_code") == ACC_HUTANG_INSENTIF:
+            if ln.get("account_code") in hutang:
                 total += float(ln.get("credit") or 0) - float(ln.get("debit") or 0)
-    return round(total, 2)
+    return round(total, 2), koreksi
 
 
 async def incentive_accrual_rincian(entity_id: str, period: str) -> Tuple[float, List[Dict[str, Any]]]:
@@ -5661,6 +5710,7 @@ async def assert_trueup_allowed(entity_id: str, *, entity_name: Optional[str] = 
                                 codes: Optional[List[str]] = None) -> None:
     """PK-29 (K-06) — bila `inventory.trueup_hanya_saldo_awal` benar untuk PT ini DAN PT sudah punya jurnal persediaan
     selain saldo awal → `TrueupNotAllowed` (pesan siap tampil). Pengaturan salah → lolos (perilaku sebelum PK-29).
+    G1-I — PT yang pernah bermode adaptasi dan belum bersaldo awal tetap boleh SEKALI (`saldo_awal_pertama`).
     Dipanggil endpoint true-up dan baris rekonsiliasi (`trueup_allowed`); `post_inventory_opening_balance` (skrip impor
     stok awal, seed) tidak menegakkannya. `entity_name`/`codes` opsional (sudah dibaca pemanggil)."""
     from services.config_resolver import value_of
@@ -5669,6 +5719,9 @@ async def assert_trueup_allowed(entity_id: str, *, entity_name: Optional[str] = 
     if codes is None:
         codes = await _inventory_codes(entity_id)
     if not await _has_inventory_transactions(entity_id, codes):
+        return
+    from services.adaptasi_service import saldo_awal_pertama
+    if await saldo_awal_pertama(entity_id):   # G1-I — keluar dari mode adaptasi: saldo awal pertama selalu boleh
         return
     if entity_name is None:
         ent = await db.business_entities.find_one({"id": entity_id}, {"_id": 0, "name": 1, "legal_name": 1}) or {}
@@ -5701,6 +5754,7 @@ async def inventory_reconciliation(entity_ids: Optional[List[str]] = None) -> Di
     dan PT B kurang dengan jumlah sama tidak lagi "sinkron". `total_difference` (jumlah aljabar) dipertahankan;
     `total_abs_difference` = Σ |selisih|. `trueup_allowed`/`trueup_blocked_reason` = aturan K-06 (`assert_trueup_allowed`).
     """
+    from services.adaptasi_service import saldo_awal_pertama
     from services.nilai_pengaturan import nilai
     toleransi = float(await nilai("finance.rounding_tolerance_rupiah"))   # KF-T7
     tol_cents = to_cents(toleransi)
@@ -5720,6 +5774,7 @@ async def inventory_reconciliation(entity_ids: Optional[List[str]] = None) -> Di
                      "rounding_only": bool(0 < abs(diff_cents) <= tol_cents),
                      "reconciled": abs(diff_cents) <= tol_cents,
                      "inventory_accounts": codes,
+                     "saldo_awal_pertama": await saldo_awal_pertama(e["id"]),   # G1-I — keluar dari mode adaptasi
                      "trueup_allowed": not alasan, "trueup_blocked_reason": alasan})
     out_of_sync = sum(1 for r in rows if not r["reconciled"])
     return {"rows": rows,
@@ -5733,8 +5788,9 @@ async def inventory_reconciliation(entity_ids: Optional[List[str]] = None) -> Di
 
 
 #: PK-27 — roll yang sudah dihapus-buku (scrap retur, jurnal `inventory_writeoff` belum dibalik) memang bernilai 0;
-#: bukan "roll berbiaya 0" yang perlu diperbaiki datanya.
-WRITEOFF_ACTIVE: Dict[str, Any] = {"writeoff_je_id": {"$nin": [None, ""]}, "writeoff_reversed": {"$ne": True}}
+#: bukan "roll berbiaya 0" yang perlu diperbaiki datanya. G1-I — scrap di PT mode adaptasi (tanpa jurnal) sama.
+WRITEOFF_ACTIVE: Dict[str, Any] = {"$or": [{"writeoff_je_id": {"$nin": [None, ""]}}, {"writeoff_tanpa_jurnal": True}],
+                                   "writeoff_reversed": {"$ne": True}}
 ZERO_COST: Dict[str, Any] = {"unit_cost": {"$in": [0, None]}, "base_unit_cost": {"$in": [0, None]}}
 
 
@@ -5819,6 +5875,7 @@ ROLL_ORIGIN_LABEL: Dict[str, str] = {
     "subcon_receipt_byproduct": "Hasil sampingan makloon", "return": "Retur penjualan",
     "cycle_count_found": "Temuan stock opname", "cut": "Hasil potong roll", "split": "Pecahan roll",
     "pod_auto": "Konfirmasi terima otomatis", "tidak tercatat": "Asal tidak tercatat",
+    "manual_receipt": "Barang Masuk Manual",
 }
 JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "inventory_opening": "Saldo Awal Persediaan", "goods_receipt": "Penerimaan Barang", "landed_cost": "Biaya Masuk",
@@ -5854,6 +5911,10 @@ JOURNAL_SOURCE_LABEL["return_transit_loss_reversal"] = "Pembalik Retur Hilang di
 # RQC-T6 — biaya kiriman retur ke Rancamalang (manifes) + pembaliknya saat biaya diubah
 JOURNAL_SOURCE_LABEL["return_manifest"] = "Biaya Kiriman Retur"
 JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur"
+# G1-I — sumber jurnal yang menyentuh akun persediaan, tampil di rincian saldo awal dan penjelas selisih
+JOURNAL_SOURCE_LABEL.update({
+    "repair_order": "Perbaikan", "inventory_writeoff_reversal": "Pembalik Hapus Persediaan",
+    "bs_penurunan_mutu": "Penurunan Nilai BS", "bs_penghapusan": "Penghapusan BS"})
 # RQC-T8 — koreksi panjang hasil QC saat nasib barang retur qc2 diterapkan
 JOURNAL_SOURCE_LABEL["return_qc_qty_adjust"] = "Koreksi Panjang Hasil QC Retur"
 
@@ -5897,7 +5958,7 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
     roll_q = {"owner_entity_id": entity_id, "status": {"$in": OWNED_ROLL_STATUSES}}
     roll_fields = {"_id": 0, "id": 1, "roll_no": 1, "length_remaining": 1, "unit_cost": 1,
                    "base_unit_cost": 1, "acquired": 1, "origin_type": 1, "writeoff_je_id": 1,
-                   "writeoff_reversed": 1}
+                   "writeoff_tanpa_jurnal": 1, "writeoff_reversed": 1}
 
     per_origin: Dict[str, Dict[str, Any]] = {}
     zero_cost: Dict[str, Any] = {"count": 0, "length": 0.0, "examples": []}
@@ -5929,7 +5990,8 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
         slot["value"] = from_cents(slot["value_cents"])
         if value > float((biggest_per_origin.get(via) or {}).get("value") or 0):
             biggest_per_origin[via] = {"roll": r, "value": value}
-        if cost <= 0 and not (r.get("writeoff_je_id") and not r.get("writeoff_reversed")):   # PK-27 — scrap
+        dihapus = (r.get("writeoff_je_id") or r.get("writeoff_tanpa_jurnal")) and not r.get("writeoff_reversed")
+        if cost <= 0 and not dihapus:   # PK-27 — scrap (`WRITEOFF_ACTIVE`)
             zero_cost["count"] += 1
             zero_cost["length"] = round(zero_cost["length"] + length, 2)
             if len(zero_cost["examples"]) < 5:
@@ -5967,8 +6029,24 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
         "subcon_receipt": ("subcon_receipt",),
         "subcon_receipt_byproduct": ("subcon_receipt",),
         "return": ("sales_return", "interco_return"),
+        "manual_receipt": ("inventory_opening",),   # G1-I — Barang Masuk Manual hanya ada di mode adaptasi
     }
     suspects: List[Dict[str, Any]] = []
+    # G1-I — stok yang dicatat dalam mode adaptasi sejak saldo awal terakhir memang belum masuk buku: disebut pertama.
+    saldo_awal = await db.journal_entries.find_one(
+        {"entity_id": entity_id, "source_type": "inventory_opening", "status": {"$ne": "void"},
+         "reversed": {"$ne": True}}, {"_id": 0, "created_at": 1}, sort=[("created_at", -1)]) or {}
+    q_adaptasi = {"owner_entity_id": entity_id, "adaptasi": True,
+                  **({"timestamp": {"$gt": saldo_awal["created_at"]}} if saldo_awal.get("created_at") else {})}
+    n_adaptasi = await db.inventory_movements.count_documents(q_adaptasi) if abs(difference) > toleransi else 0
+    if n_adaptasi:
+        from services import adaptasi_service as _ads
+        suspects.append({
+            "kind": "mode_adaptasi", "value": difference,
+            "label": f"{n_adaptasi} mutasi stok dicatat dalam mode adaptasi (tanpa jurnal)",
+            "hint": (_ads.SALDO_AWAL_BELUM if not saldo_awal else
+                     "Mutasi itu dicatat sesudah saldo awal persediaan, jadi nilainya belum masuk buku. Bahas "
+                     "koreksinya dengan akuntan.")})
     #: Roll yang nilainya PERSIS sebesar selisih adalah petunjuk terkuat yang bisa
     #: diberikan tanpa menebak: ia menunjuk satu dokumen untuk diperiksa, bukan kategori.
     if abs(difference) > 1:
@@ -5976,6 +6054,9 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
             cost = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
             nilai = round(float(r.get("length_remaining", 0) or 0) * cost, 2)
             if nilai <= 0 or abs(nilai - abs(difference)) > 1:
+                continue
+            if n_adaptasi and await db.inventory_movements.find_one({**q_adaptasi, "roll_id": r["id"]},
+                                                                    {"_id": 0, "id": 1}):
                 continue
             acq = r.get("acquired") or {}
             suspects.append({
@@ -6046,7 +6127,7 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
             "hint": "Tidak perlu true-up; ambang peringatan sudah menyaringnya."})
     # Selisih yang MASIH belum tertunjuk tidak boleh berakhir tanpa arah: sebutkan
     # roll yang paling baru masuk supaya ada dokumen konkret untuk diperiksa.
-    tertunjuk = {"tanpa_jurnal", "nilai_cocok_selisih", "roll_tanpa_hpp", "pembulatan"}
+    tertunjuk = {"tanpa_jurnal", "nilai_cocok_selisih", "roll_tanpa_hpp", "pembulatan", "mode_adaptasi"}
     if abs(difference) > toleransi and not any(s["kind"] in tertunjuk for s in suspects):
         terbaru_rolls = [r for _, _, r in terbaru_rolls]
         terbaru = [{"roll_no": r.get("roll_no") or "(tanpa nomor)",
@@ -6112,6 +6193,7 @@ async def post_inventory_opening_balance(actor_name: str = "system",
     yang tidak ada di tempat yang dibaca sama saja tidak ada.
     """
     await seed_default_coa()
+    from services.book_date import tanggal_buku
     recon = await inventory_reconciliation(entity_ids)
     posted: List[Dict[str, Any]] = []
     dasar = (reason or "").strip()
@@ -6124,7 +6206,7 @@ async def post_inventory_opening_balance(actor_name: str = "system",
         diff = r["difference"]
         if abs(diff) <= minimum:
             continue
-        hari = now_iso()[:10]
+        hari = tanggal_buku()   # G1-I (X1-13) — tanggal WIB, sama dengan tanggal jurnalnya
         base = f"{r['entity_id']}:{hari}" + (f":{tag}" if tag else "")
         seq = await db.journal_entries.count_documents(
             {"source_type": "inventory_opening", "entity_id": r["entity_id"],
@@ -6175,6 +6257,10 @@ async def _entity_financials(entity_id: str, as_of: Optional[str] = None) -> Dic
     kas = await _rb.kode_kas(scope)
     from services.gl_mapping_service import known_codes as _kc
     kode_hutang_biaya = set(await _kc("hutang.biaya", entity_id or None))   # G4-C — bawaan + pemetaan + riwayat
+    # G1-F (SSOT-11) — piutang, persediaan, hutang usaha, PPN keluaran ikut Pemetaan Akun, seperti laporan lain
+    kode_piutang, kode_persediaan, kode_hutang, kode_ppn_keluaran = [
+        set(await _kc(k, entity_id or None)) for k in ("penjualan.piutang", "persediaan.persediaan", "pembelian.hutang",
+                                                       "penjualan.ppn_keluaran")]
     revenue = cogs = opex = 0.0
     assets = liabilities = equity = 0.0
     cash = ar = ap = ap_biaya = ppn_out = inventory = 0.0
@@ -6198,15 +6284,15 @@ async def _entity_financials(entity_id: str, as_of: Optional[str] = None) -> Dic
             equity += credit_net
         if code in kas:
             cash += debit_net
-        elif code == ACC_PIUTANG:
+        elif code in kode_piutang:
             ar += debit_net
-        elif code == "1-1300":
+        elif code in kode_persediaan:
             inventory += debit_net
-        elif code == ACC_HUTANG:
+        elif code in kode_hutang:
             ap += credit_net
         elif code in kode_hutang_biaya:
             ap_biaya += credit_net   # G4-C (VB-2) — Hutang Biaya terpisah dari hutang usaha (F1)
-        elif code == ACC_PPN_OUT:
+        elif code in kode_ppn_keluaran:
             ppn_out += credit_net
     revenue = round(revenue, 2)
     cogs = round(cogs, 2)

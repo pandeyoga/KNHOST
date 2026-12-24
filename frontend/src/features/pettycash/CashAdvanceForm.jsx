@@ -208,27 +208,27 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, curr
           </div>
 
           {/* Lines — Audit UI 24 Okt (063): rincian biaya wajib (≥1 baris) ditandai *, HP digulir di dalam kotak. */}
-          <p className="text-[11px] font-bold uppercase text-[#6B6B73] -mb-1">Rincian Biaya <span className="req">*</span></p>
-          <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
+          <p className="text-fs-12 font-bold text-kn-text-2 -mb-1">Rincian Biaya <span className="req">*</span></p>
+          <div className="rounded-md border border-kn-divider overflow-x-auto">
            <div className="min-w-[640px]">
-            <div className="grid grid-cols-[1.6fr_90px_110px_130px_120px_36px] whitespace-nowrap bg-[#FAFBFC] px-3 py-1.5 text-[11px] font-bold uppercase text-[#6B6B73]">
+            <div className="grid grid-cols-[1.6fr_90px_110px_130px_120px_36px] whitespace-nowrap bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
               <span>Uraian</span><span className="text-right">Qty</span><span>Satuan</span><span className="text-right">Harga</span><span className="text-right">Jumlah</span><span></span>
             </div>
             {lines.map((l, i) => (
-              <div key={i} data-testid={`ca-line-${i}`} className="grid grid-cols-[1.6fr_90px_110px_130px_120px_36px] items-center gap-1 px-3 py-2 border-t border-[#F4F5F7]">
+              <div key={i} data-testid={`ca-line-${i}`} className="grid grid-cols-[1.6fr_90px_110px_130px_120px_36px] items-center gap-1 px-3 py-2 border-t border-kn-divider">
                 <input data-testid={`ca-line-desc-${i}`} className="form-input" value={l.description} onChange={(e) => updLine(i, "description", e.target.value)} placeholder="Uraian item / biaya" />
                 <input type="number" data-testid={`ca-line-qty-${i}`} className="form-input text-right" value={l.qty} onChange={(e) => updLine(i, "qty", e.target.value)} placeholder="0" />
                 <KNSelect data-testid={`ca-line-satuan-${i}`} className="form-input" value={l.satuan} onValueChange={(v) => updLine(i, "satuan", v)} options={SATUAN_OPTIONS} searchable={false} />
                 <MoneyInput testId={`ca-line-price-${i}`} className="form-input text-right" value={l.unit_price} placeholder="0" onChange={(v) => updLine(i, "unit_price", v)} />
-                <span className="text-[12px] tabular-nums text-right font-semibold">{formatCurrency((Number(l.qty) || 0) * (Number(l.unit_price) || 0))}</span>
+                <span className="text-fs-12 tabular-nums text-right font-semibold">{formatCurrency((Number(l.qty) || 0) * (Number(l.unit_price) || 0))}</span>
                 <button type="button" className="icon-button text-red-500" onClick={() => rmLine(i)} aria-label="Hapus baris"><Trash2 size={14} /></button>
               </div>
             ))}
-            <div className="flex items-center justify-between px-3 py-2 border-t border-[#EFF0F2] bg-[#FAFBFC]">
+            <div className="flex items-center justify-between px-3 py-2 border-t border-kn-divider bg-kn-neutral-soft">
               <button type="button" data-testid="ca-add-line" className="btn-secondary btn-xs" onClick={addLine}><Plus size={13} /> Tambah Baris</button>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold uppercase text-[#6B6B73]">Total</span>
-                <span data-testid="ca-form-total" className="text-[16px] font-bold tabular-nums text-[#0058CC]">{formatCurrency(total)}</span>
+                <span className="text-fs-12 font-bold text-kn-text-2">Total</span>
+                <span data-testid="ca-form-total" className="text-fs-16 font-bold tabular-nums text-kn-action">{formatCurrency(total)}</span>
               </div>
             </div>
            </div>
@@ -246,7 +246,7 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, curr
           </div>
 
           {paymentMethod === "transfer" && (
-            <div data-testid="ca-bank-detail" className="grid gap-3 sm:grid-cols-2 rounded-md border border-[#EFF0F2] p-3 bg-[#FAFBFC]">
+            <div data-testid="ca-bank-detail" className="grid gap-3 sm:grid-cols-2 rounded-md border border-kn-divider p-3 bg-kn-neutral-soft">
               <Field label="Bank Tujuan"><input data-testid="ca-bank-name" className="form-input" value={bank.bank} onChange={(e) => setBank({ ...bank, bank: e.target.value })} placeholder="mis. BCA" /></Field>
               <Field label="No. Rekening"><input data-testid="ca-bank-no" className="form-input" value={bank.no_account} onChange={(e) => setBank({ ...bank, no_account: e.target.value })} placeholder="1234567890" /></Field>
               <Field label="Atas Nama"><input data-testid="ca-bank-nama" className="form-input" value={bank.nama} onChange={(e) => setBank({ ...bank, nama: e.target.value })} placeholder="Nama penerima" /></Field>
@@ -265,7 +265,7 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, curr
 function Field({ label, req, children }) {
   return (
     <div className="grid gap-1.5">
-      <label className="text-[11px] font-bold uppercase text-[#6B6B73]">{label}{req && <span className="req"> *</span>}</label>
+      <label className="text-fs-12 font-bold text-kn-text-2">{label}{req && <span className="req"> *</span>}</label>
       {children}
     </div>
   );

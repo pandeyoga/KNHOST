@@ -1,0 +1,26 @@
+{
+  "_catatan": "INV-STATUS-01 — tulisan status di luar pintu per berkas; hanya boleh turun.",
+  "files": {
+    "routers/outbound_picking.py": 1,
+    "routers/purchase_orders.py": 4,
+    "routers/purchase_orders_extra.py": 3,
+    "routers/wms.py": 1,
+    "services/ar_receipt_service.py": 2,
+    "services/goods_receipt_service.py": 2,
+    "services/inbound_complete_service.py": 2,
+    "services/makloon_claim_service.py": 1,
+    "services/makloon_loss_service.py": 2,
+    "services/makloon_order_service.py": 2,
+    "services/pr_sourcing_service.py": 1,
+    "services/purchase_return_service.py": 2,
+    "services/qc_service.py": 1,
+    "services/return_rolls_service.py": 1,
+    "services/return_service.py": 3,
+    "services/rfq_service.py": 1,
+    "services/rnd_sample_service.py": 6,
+    "services/shipment_service.py": 1,
+    "services/so_line_cancel_service.py": 1,
+    "services/special_order_phase2.py": 2,
+    "services/special_order_routing.py": 1
+  }
+}

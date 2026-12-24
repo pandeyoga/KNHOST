@@ -19,7 +19,7 @@ PHYSICAL_ROLL_STATUSES = tuple(_PHYS)
 RESERVED_ROLL_STATUSES = ("reserved", "committed", "picked", "packed")
 RECEIPT_MOVEMENTS = ("inbound_receiving", "subcon_receipt", "subcon_receipt_byproduct")
 PO_DEAD = ("draft", "cancelled", "rejected")
-REVENUE_ACCOUNT = "4-1000"
+REVENUE_KEYS = ("penjualan.pendapatan", "penjualan.pendapatan_bs")   # kebutuhan Pemetaan Akun, bukan kode akun
 
 DIMENSIONS: Dict[str, str] = {
     "date": "Tanggal", "entity": "Entitas", "sales_person": "Sales", "customer": "Pelanggan",
@@ -95,7 +95,8 @@ METRICS: Dict[str, Dict[str, Any]] = {
     "returns_value": M("Nilai retur", "returns", "sum", "idr", "Σ nilai bersih nota kredit",
                        date_basis="tanggal nota (WIB)"),
     "recognized_revenue": M("Pendapatan diakui", "journal", "sum", "idr",
-                            "Σ kredit − debit akun 4-1000 di jurnal posted, tanpa jurnal penutup (diakui saat barang dikirim, "
+                            "Σ kredit − debit akun pendapatan penjualan (termasuk Penjualan BS, menurut Pemetaan Akun) di jurnal "
+                            "posted, tanpa jurnal penutup (diakui saat barang dikirim, "
                             "sudah dikurangi retur)",
                             perms=GL_PERMS, date_basis="tanggal jurnal (WIB)"),
     "sample_orders_count": M("Pesanan sample", "fact_sample", "orders", "count",

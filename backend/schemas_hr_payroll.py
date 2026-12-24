@@ -97,10 +97,12 @@ class PayInputCancel(BaseModel):
 
 
 class HolidayCreate(BaseModel):
-    """PY-T3 — hari libur PT aktif (`02` N1: PT = PT aktif). Format & isi diperiksa layanan (pesan Indonesia)."""
+    """PY-T3 — hari libur PT aktif (`02` N1: PT = PT aktif). Format & isi diperiksa layanan (pesan Indonesia).
+    G7-L6 — `entity_ids` (opsional): hari libur yang sama untuk beberapa PT sekaligus; kosong = PT aktif."""
     date: str = Field(default="", max_length=20)
     name: str = Field(default="", max_length=200)
     kind: str = Field(default="", max_length=30)
+    entity_ids: List[str] = Field(default_factory=list, max_length=50)
 
 
 class TaxOpeningInput(BaseModel):

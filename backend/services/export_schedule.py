@@ -88,7 +88,7 @@ async def job_export_schedule_dispatch() -> Dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
     due = await db.export_templates.find({"schedule.active": True, "schedule.next_run_at": {"$lte": now, "$ne": ""}},
                                          {"_id": 0}).to_list(100)
-    ran = 0
+    ran, gagal = 0, []
     for t in due:
         nxt = next_run(t["schedule"])
         claimed = await db.export_templates.update_one(
@@ -98,8 +98,11 @@ async def job_export_schedule_dispatch() -> Dict[str, Any]:
         try:
             await run_template(t)
             ran += 1
-        except HTTPException:
-            pass
+        except HTTPException as exc:   # G1-I (X1-15) — dulu ditelan tanpa jejak
+            log.warning("template %s ditolak: %s", t["id"], exc.detail)
+            gagal.append(str(t.get("name") or t["id"]))
         except Exception:  # noqa: BLE001 — satu template gagal tidak menghentikan dispatcher
             log.exception("template %s gagal", t["id"])
-    return {"scanned": len(due), "created": ran, "detail": f"{ran} export terjadwal dibuat"}
+            gagal.append(str(t.get("name") or t["id"]))
+    return {"scanned": len(due), "created": ran, "gagal": len(gagal),
+            "detail": f"{ran} export terjadwal dibuat" + (f", gagal: {', '.join(gagal[:5])}" if gagal else "")}

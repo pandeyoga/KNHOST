@@ -1,16 +1,18 @@
 /**
- * creditDeskParts (CR-T5) — tabel enam antrean daftar kerja "Kredit & Plafon" (`CreditDeskView.jsx`).
+ * creditDeskParts (CR-T5) — enam antrean daftar kerja "Kredit & Plafon" (`CreditDeskView.jsx`).
  *
- * Satu tabel baku per antrean (`table-wrap` + `data-table head-wrap`, judul kolom boleh dua baris). Lebar dihitung
- * terhadap kartu 1280 px (±1018) dan 1024 px (±760): tiap antrean ≤ 760 px; kolom aksi `col-sticky-end` dengan tombol
- * `btn-sm` yang boleh turun baris di dalam selnya (tombol tidak pernah terpotong). "Buka kartu pelanggan" = tautan di
- * sel pelanggan (semua antrean). Status = ikon + teks + warna (`status-pill` berkelas yang ada). Nominal rata kanan,
- * `tabular-nums`, `whitespace-nowrap` (saldo negatif tidak patah).
+ * G7-L4 — tiap antrean = definisi kolom untuk `ResponsiveTable` (satu baris teks, di HP jadi dua baris): `QueueTable`
+ * merender daftarnya dengan tombol netral, `RincianAntrean` isi jendelanya (data kredit pelanggan tampil SEBELUM memutus).
+ * Tombol mati selalu disertai alasan tertulis.
  */
-import { AlertTriangle, BadgeDollarSign, Ban, CheckCircle2, ChevronDown, ChevronRight, Clock3, Copy, FileWarning,
-  HandCoins, RefreshCw, Send, ShieldCheck, ShieldQuestion, Truck, XCircle } from "lucide-react";
+import { Copy, FileWarning, HandCoins, RefreshCw } from "lucide-react";
+import Button from "../../components/Button";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { formatCurrency, formatDate, isMasked } from "../../utils/formatters";
+import CustomerExposureBox from "../crm/CustomerExposureBox";
 import { PromiseStatusPill } from "../crm/promiseUi";
+import { Angka } from "./tabelUang";
 
 export const QUEUES = [
   { key: "menunggu_keputusan", label: "Menunggu keputusan" },
@@ -22,226 +24,23 @@ export const QUEUES = [
 ];
 
 const KIND = {
-  izin_kredit: { label: "Izin kredit", cls: "status-pending", Icon: ShieldCheck },
-  ubah_profil: { label: "Ubah profil", cls: "status-shipped", Icon: ShieldQuestion },
-  pesanan_ditahan: { label: "Ditahan", cls: "status-pending", Icon: Truck },
-  pesanan_ditolak: { label: "Ditolak", cls: "status-rejected", Icon: XCircle },
-  plafon: { label: "Plafon", cls: "status-shipped", Icon: ShieldCheck },
-  bebas_denda: { label: "Bebas denda", cls: "status-draft", Icon: BadgeDollarSign },
+  izin_kredit: { label: "Izin kredit", tone: "info" }, ubah_profil: { label: "Ubah profil", tone: "special" },
+  pesanan_ditahan: { label: "Ditahan", tone: "warning" }, pesanan_ditolak: { label: "Ditolak", tone: "danger" },
+  plafon: { label: "Plafon", tone: "info" }, bebas_denda: { label: "Bebas denda", tone: "neutral" },
 };
-const STATE = {
-  lewat: { label: "Lewat", cls: "status-rejected", Icon: AlertTriangle },
-  mendekati: { label: "Mendekati", cls: "status-pending", Icon: Clock3 },
-};
+const STATE = { lewat: { label: "Lewat", tone: "danger" }, mendekati: { label: "Mendekati", tone: "warning" } };
+const PETUNJUK_PT = "Pilih satu PT di kepala aplikasi dulu.";
 
-function Pill({ meta, testId }) {
-  if (!meta) return null;
-  const { Icon } = meta;
-  return (
-    <span className={`status-pill ${meta.cls} inline-flex items-center gap-1`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{meta.label}
-    </span>
-  );
-}
+const Jenis = ({ meta, testId }) => (meta ? <StatusBadge status="waiting" icon="tag" label={meta.label} tone={meta.tone} testId={testId} /> : null);
+/** Telat (positif) atau "N hari lagi" (negatif) — ikon + teks + warna. */
+const Telat = ({ days }) => (days > 0 ? <StatusBadge status="overdue" label={`Telat ${days} hari`} />
+  : <StatusBadge status="waiting" label={days === 0 ? "Jatuh tempo hari ini" : `${-days} hari lagi`} />);
+const nominal = (v) => (isMasked(v) || v > 0 ? <Angka v={v} tebal /> : "–");
 
-const Money = ({ v, strong = false }) => (
-  <span className={`whitespace-nowrap tabular-nums ${strong ? "font-semibold" : ""}`}>{formatCurrency(v)}</span>
-);
-
-function CustomerCell({ row, ctx }) {
-  return (
-    <div className="min-w-0">
-      <p className="font-semibold text-kn-text break-words">{row.customer_name || "—"}</p>
-      {ctx.combined && <p className="text-fs-12 text-kn-text-2">{ctx.ptName(row.entity_id)}</p>}
-      <button type="button" className="link-button text-left text-fs-12" data-testid={`credit-desk-open-${row.id}`}
-        onClick={() => ctx.openCustomer(row)}>Buka kartu pelanggan</button>
-    </div>
-  );
-}
-
-/** Telat (positif) atau "jatuh tempo N hari lagi" (negatif) — ikon + teks + warna. */
-function LatePill({ days }) {
-  if (days > 0) {
-    return (
-      <span className="status-pill status-rejected inline-flex items-center gap-1">
-        <AlertTriangle size={12} aria-hidden="true" />Telat {days} hari
-      </span>
-    );
-  }
-  return (
-    <span className="status-pill status-pending inline-flex items-center gap-1">
-      <Clock3 size={12} aria-hidden="true" />{days === 0 ? "Jatuh tempo hari ini" : `${-days} hari lagi`}
-    </span>
-  );
-}
-
-/** Alasan tombol mati, ditulis di samping tombol (bukan hanya tooltip). */
-const Why = ({ text, testId }) => (text ? <p className="text-fs-12 text-kn-text-2" data-testid={testId}>{text}</p> : null);
-
-function DecisionCell({ row, ctx }) {
-  const can = row.kind === "izin_kredit" ? ctx.canApproveOverride : ctx.canApproveProfile;
-  if (!can) return <span className="text-fs-12 text-kn-text-2">Dipantau</span>;
-  const off = ctx.combined || Boolean(row.blocked_reason) || ctx.busy === row.id;
-  return (
-    <div className="grid gap-1">
-      <div className="flex flex-wrap gap-1">
-        <button type="button" className="primary-button btn-sm" disabled={off} data-testid={`credit-desk-approve-${row.id}`}
-          onClick={() => ctx.onDecide(row, "approve")}><CheckCircle2 size={13} aria-hidden="true" />Setujui</button>
-        <button type="button" className="danger-button btn-sm" disabled={off} data-testid={`credit-desk-reject-${row.id}`}
-          onClick={() => ctx.onDecide(row, "reject")}><XCircle size={13} aria-hidden="true" />Tolak</button>
-      </div>
-      <Why text={row.blocked_reason} testId={`credit-desk-blocked-${row.id}`} />
-    </div>
-  );
-}
-
-function Head({ cols, action = true }) {
-  return (
-    <thead>
-      <tr>
-        {cols.map(([label, cls]) => <th key={label} className={cls || ""}>{label}</th>)}
-        {action && <th className="col-sticky-end">Aksi</th>}
-      </tr>
-    </thead>
-  );
-}
-
-// Cek layar CR-T5 (integrator, 1024 px): antrean Menunggu keputusan 761 px di kartu ±732 px (Ringkasan tertutup Aksi) —
-// lebar minimum Aksi 150 → 112 px (tombol boleh bertumpuk), sel pelanggan 150–170 → 130 px.
-function MenungguTable({ rows, ctx }) {
-  const showAction = ctx.canApproveOverride || ctx.canApproveProfile;
-  return (
-    <table className="data-table head-wrap" data-testid="credit-desk-table-menunggu_keputusan">
-      <Head cols={[["Jenis"], ["Pelanggan"], ["Nominal", "text-right"], ["Pengaju & umur"], ["Ringkasan"]]}
-        action={showAction} />
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} data-testid={`credit-desk-row-${r.id}`}>
-            <td><Pill meta={KIND[r.kind]} testId={`credit-desk-kind-${r.id}`} /></td>
-            <td className="min-w-[130px]"><CustomerCell row={r} ctx={ctx} /></td>
-            {/* tinjauan G3 (susulan 2) — nilai izin kredit tersamar → "Rp ••••", bukan "—" */}
-            <td className="text-right">{isMasked(r.amount) || r.amount > 0 ? <Money v={r.amount} strong /> : <span className="text-kn-text-2">—</span>}</td>
-            <td className="min-w-[110px]"><p>{r.requested_by || "—"}</p>
-              <p className="text-fs-12 text-kn-text-2">{r.age_days ? `${r.age_days} hari` : "hari ini"}</p></td>
-            <td className="min-w-[110px]"><p className="line-clamp-2 break-words">{r.summary}</p></td>
-            {showAction && <td className="col-sticky-end min-w-[112px]"><DecisionCell row={r} ctx={ctx} /></td>}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function DitahanTable({ rows, ctx }) {
-  return (
-    <table className="data-table head-wrap" data-testid="credit-desk-table-ditahan">
-      <Head cols={[["Jenis"], ["Pelanggan"], ["Pesanan"], ["Nilai", "text-right"], ["Alasan"]]} />
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} data-testid={`credit-desk-row-${r.id}`}>
-            <td><Pill meta={KIND[r.kind]} /></td>
-            <td className="min-w-[130px]"><CustomerCell row={r} ctx={ctx} /></td>
-            <td className="whitespace-nowrap">{r.order_number || "—"}</td>
-            <td className="text-right"><Money v={r.amount} strong /></td>
-            <td className="min-w-[110px]"><p className="break-words" data-testid={`credit-desk-reason-${r.id}`}>{r.message}</p>
-              {r.since && <p className="text-fs-12 text-kn-text-2">sejak {formatDate(r.since)}</p>}</td>
-            <td className="col-sticky-end min-w-[112px]">
-              {r.kind === "pesanan_ditahan" ? (
-                <div className="grid gap-1">
-                  <button type="button" className="secondary-button btn-sm" data-testid={`credit-desk-recheck-${r.id}`}
-                    disabled={ctx.combined || !r.recheck_available || ctx.busy === r.id} onClick={() => ctx.onRecheck(r)}>
-                    <RefreshCw size={13} aria-hidden="true" />Periksa ulang kredit
-                  </button>
-                  {!r.recheck_available && <Why text="Pesanan dilepas lewat keputusan izin kredit." />}
-                </div>
-              ) : <span className="text-fs-12 text-kn-text-2">Ajukan izin kredit dari kartu pelanggan</span>}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function JatuhTempoTable({ rows, ctx }) {
-  return (
-    <table className="data-table head-wrap" data-testid="credit-desk-table-jatuh_tempo">
-      <Head cols={[["Pelanggan"], ["Tagihan"], ["Total sisa", "text-right"], ["Telat terlama"]]} />
-      <tbody>
-        {rows.map((r) => {
-          const open = Boolean(ctx.expanded[r.id]);
-          return [
-            <tr key={r.id} data-testid={`credit-desk-row-${r.id}`}>
-              <td className="min-w-[130px]"><CustomerCell row={r} ctx={ctx} /></td>
-              <td className="min-w-[140px]">
-                <button type="button" className="link-button inline-flex items-center gap-1" aria-expanded={open}
-                  data-testid={`credit-desk-lines-${r.id}`} onClick={() => ctx.toggle(r.id)}>
-                  {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
-                  {r.line_count} tagihan
-                </button>
-                {r.next_due_date && <p className="text-fs-12 text-kn-text-2">terdekat {formatDate(r.next_due_date)}</p>}
-              </td>
-              <td className="text-right"><Money v={r.total_outstanding} strong /></td>
-              <td><LatePill days={r.max_days_late} /></td>
-              <td className="col-sticky-end min-w-[120px]">
-                <div className="flex flex-wrap gap-1">
-                  <button type="button" className="secondary-button btn-sm" data-testid={`credit-desk-copy-${r.id}`}
-                    disabled={ctx.busy === r.id} onClick={() => ctx.onCopyReminder(r)}>
-                    <Copy size={13} aria-hidden="true" />Salin pengingat
-                  </button>
-                  <button type="button" className="secondary-button btn-sm" data-testid={`credit-desk-promise-${r.id}`}
-                    disabled={ctx.combined || !ctx.canPromise} onClick={() => ctx.onPromise(r)}>
-                    <HandCoins size={13} aria-hidden="true" />Catat janji bayar
-                  </button>
-                </div>
-                {!ctx.canPromise && <Why text="Mencatat janji butuh akses ubah pesanan." />}
-              </td>
-            </tr>,
-            open && (
-              <tr key={`${r.id}-lines`} data-testid={`credit-desk-lines-table-${r.id}`}>
-                <td colSpan={5} className="bg-kn-neutral-soft">
-                  <ul className="grid gap-1 text-fs-12">
-                    {r.lines.map((ln) => (
-                      <li key={`${ln.order_id}:${ln.line_id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span className="font-semibold">{ln.order_number}</span>
-                        <span>{ln.label || "Tagihan"}</span>
-                        <span>jatuh tempo {formatDate(ln.due_date)}</span>
-                        <Money v={ln.outstanding} />
-                        <LatePill days={ln.days_late} />
-                      </li>
-                    ))}
-                  </ul>
-                </td>
-              </tr>
-            ),
-          ];
-        })}
-      </tbody>
-    </table>
-  );
-}
-
-function JanjiTable({ rows, ctx }) {
-  return (
-    <table className="data-table head-wrap" data-testid="credit-desk-table-janji_bayar">
-      <Head cols={[["Pelanggan"], ["Tanggal janji"], ["Nominal janji", "text-right"], ["Sudah dibayar", "text-right"],
-        ["Status"], ["Pencatat"]]} action={false} />
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} data-testid={`credit-desk-row-${r.id}`}>
-            <td className="min-w-[130px]"><CustomerCell row={r} ctx={ctx} /></td>
-            <td className="whitespace-nowrap">{formatDate(r.promise_date)}</td>
-            <td className="text-right"><Money v={r.promise_amount} strong /></td>
-            <td className="text-right"><Money v={r.paid_amount} /></td>
-            <td><PromiseStatusPill status={r.status} testId={`credit-desk-promise-status-${r.id}`} /></td>
-            <td className="min-w-[100px]"><p>{r.created_by || "—"}</p>
-              <p className="text-fs-12 text-kn-text-2">{formatDate(r.created_at)}</p></td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
+const kolomPelanggan = (ctx) => ({ key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 240, render: (r) => (
+  <button type="button" className="kn-tautan" title="Buka kartu pelanggan" data-testid={`credit-desk-open-${r.id}`}
+    onClick={(e) => { e.stopPropagation(); ctx.openCustomer(r); }}>
+    {r.customer_name || "—"}{ctx.combined ? ` · ${ctx.ptName(r.entity_id)}` : ""}</button>) });
 
 /** G2-fix (izin Minor 4) — judul kolom penolakan dari jendela riwayat PT (`riwayat_hari`, pengaturan
  *  `ar.meja_kredit_riwayat_hari`), bukan "90 hari" tertulis mati. PT berbeda jendela → judul umum. */
@@ -250,77 +49,130 @@ export function judulPenolakan(rows = []) {
   return hari.length === 1 ? `Penolakan ${hari[0]} hari` : "Penolakan (jendela riwayat PT)";
 }
 
-function KajiTable({ rows, ctx }) {
+/** Kolom tabel per antrean. */
+const KOLOM = {
+  menunggu_keputusan: (ctx) => [kolomPelanggan(ctx),
+    { key: "kind", header: "Jenis", mobile: "badge", render: (r) => <Jenis meta={KIND[r.kind]} testId={`credit-desk-kind-${r.id}`} /> },
+    { key: "summary", header: "Isi pengajuan", mobile: "subtitle", lebar: 300 },
+    { key: "requested_by", header: "Pengaju", priority: 1, lebar: 140 },
+    { key: "age_days", header: "Umur", priority: 2, render: (r) => (r.age_days ? `${r.age_days} hari` : "Hari ini") },
+    { key: "amount", header: "Nominal (Rp)", align: "right", mobile: "amount", render: (r) => nominal(r.amount) }],
+  ditahan: (ctx) => [kolomPelanggan(ctx),
+    { key: "kind", header: "Jenis", mobile: "badge", render: (r) => <Jenis meta={KIND[r.kind]} /> },
+    { key: "order_number", header: "Pesanan", mobile: "subtitle" },
+    { key: "message", header: "Alasan", lebar: 300, priority: 1,
+      render: (r) => <span title={r.message} data-testid={`credit-desk-reason-${r.id}`}>{r.message}</span> },
+    { key: "since", header: "Sejak", priority: 2, render: (r) => (r.since ? formatDate(r.since) : "") },
+    { key: "amount", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (r) => nominal(r.amount) }],
+  jatuh_tempo: (ctx) => [kolomPelanggan(ctx),
+    { key: "line_count", header: "Tagihan", mobile: "subtitle", render: (r) => <span data-testid={`credit-desk-lines-${r.id}`}>{r.line_count} tagihan</span> },
+    { key: "next_due_date", header: "Jatuh tempo terdekat", priority: 1, render: (r) => (r.next_due_date ? formatDate(r.next_due_date) : "") },
+    { key: "max_days_late", header: "Telat terlama", mobile: "badge", render: (r) => <Telat days={r.max_days_late} /> },
+    { key: "total_outstanding", header: "Total sisa (Rp)", align: "right", mobile: "amount", render: (r) => nominal(r.total_outstanding) }],
+  janji_bayar: (ctx) => [kolomPelanggan(ctx),
+    { key: "promise_date", header: "Tanggal janji", mobile: "subtitle", render: (r) => formatDate(r.promise_date) },
+    { key: "promise_amount", header: "Nominal janji (Rp)", align: "right", mobile: "amount", render: (r) => nominal(r.promise_amount) },
+    { key: "paid_amount", header: "Sudah dibayar (Rp)", align: "right", priority: 1, render: (r) => <Angka v={r.paid_amount} /> },
+    { key: "status", header: "Status", mobile: "badge",
+      render: (r) => <PromiseStatusPill status={r.status} testId={`credit-desk-promise-status-${r.id}`} /> },
+    { key: "created_by", header: "Pencatat", priority: 2 },
+    { key: "created_at", header: "Dicatat", priority: 3, render: (r) => formatDate(r.created_at) }],
+  kaji_ulang: (ctx, rows) => [kolomPelanggan(ctx),
+    { key: "kind", header: "Jenis", mobile: "subtitle", render: (r) => <Jenis meta={KIND[r.kind]} /> },
+    { key: "credit_limit", header: "Plafon (Rp)", align: "right", mobile: "amount",
+      render: (r) => (r.kind === "plafon" ? nominal(r.credit_limit) : "–") },
+    { key: "valid_until", header: "Berakhir", priority: 1, render: (r) => formatDate(r.valid_until) },
+    { key: "state", header: "Keadaan", mobile: "badge", render: (r) => (STATE[r.state]
+      ? <StatusBadge status="waiting" label={STATE[r.state].label} tone={STATE[r.state].tone} testId={`credit-desk-state-${r.id}`} /> : null) },
+    { key: "rejections_90d", header: judulPenolakan(rows), align: "right", priority: 2 }],
+  denda: (ctx) => [
+    { key: "number", header: "Nota", mobile: "subtitle", render: (r) => <b className="font-semibold">{r.number}</b> },
+    kolomPelanggan(ctx),
+    { key: "doc_number", header: "Pesanan", priority: 1 },
+    { key: "line_label", header: "Catatan", lebar: 260, priority: 3, render: (r) => (r.plan_void ? (
+      <span className="text-kn-warning-text" data-testid={`credit-desk-planvoid-${r.id}`} title={TEKS_JADWAL_DIGANTI}>
+        <FileWarning size={14} aria-hidden="true" className="mr-1 inline" />Jadwalnya sudah diganti, periksa dulu</span>) : r.line_label) },
+    { key: "days_late", header: "Telat (hari)", align: "right", priority: 2, render: (r) => r.days_late || "–" },
+    { key: "amount", header: "Nominal (Rp)", align: "right", mobile: "amount", render: (r) => nominal(r.amount) }],
+};
+const TEKS_JADWAL_DIGANTI = "Jadwal tagihannya sudah diganti rencana baru. Periksa agar hari telat tidak tertagih dua kali.";
+
+/** Tombol per baris: netral, paling banyak dua. Memutus izin/pengajuan hanya dari jendela "Tinjau". */
+function aksiBaris(queue, ctx) {
+  const sibuk = (r) => ctx.busy === r.id;
+  const pt = ctx.combined ? PETUNJUK_PT : undefined;
+  if (queue === "menunggu_keputusan") {
+    if (!ctx.canApproveOverride && !ctx.canApproveProfile) return undefined;
+    return (r) => <Button kecil testId={`credit-desk-review-${r.id}`} onClick={() => ctx.onReview(r)}>Tinjau</Button>;
+  }
+  if (queue === "ditahan") {
+    return (r) => (r.kind === "pesanan_ditahan" ? (
+      <Button kecil icon={RefreshCw} testId={`credit-desk-recheck-${r.id}`} sibuk={sibuk(r)} disabled={ctx.combined || !r.recheck_available}
+        title={pt || (r.recheck_available ? undefined : "Pesanan dilepas lewat keputusan izin kredit.")}
+        onClick={() => ctx.onRecheck(r)}>Periksa ulang</Button>) : null);
+  }
+  if (queue === "jatuh_tempo") {
+    return (r) => (<>
+      <Button kecil icon={Copy} testId={`credit-desk-copy-${r.id}`} sibuk={sibuk(r)} title="Salin naskah pengingat untuk dikirim ke pelanggan"
+        onClick={() => ctx.onCopyReminder(r)}>Pengingat</Button>
+      {ctx.canPromise && <Button kecil icon={HandCoins} testId={`credit-desk-promise-${r.id}`} disabled={ctx.combined} title={pt}
+        onClick={() => ctx.onPromise(r)}>Janji bayar</Button>}
+    </>);
+  }
+  if (queue === "denda" && (ctx.canIssue || ctx.canWaive)) {
+    return (r) => (<>
+      {ctx.canIssue && <Button kecil testId={`credit-desk-issue-${r.id}`} disabled={ctx.combined || sibuk(r)} title={pt} onClick={() => ctx.onIssue(r)}>Terbitkan</Button>}
+      {ctx.canWaive && <Button kecil testId={`credit-desk-waive-${r.id}`} disabled={ctx.combined || sibuk(r)} title={pt} onClick={() => ctx.onWaive(r)}>Bebaskan</Button>}
+    </>);
+  }
+  return undefined;
+}
+
+export function QueueTable({ queue, rows, ctx, ...rest }) {
+  if (!KOLOM[queue]) return null;
   return (
-    <table className="data-table head-wrap" data-testid="credit-desk-table-kaji_ulang">
-      <Head cols={[["Pelanggan"], ["Jenis"], ["Berakhir"], ["Keadaan"], [judulPenolakan(rows), "text-right"]]}
-        action={false} />
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} data-testid={`credit-desk-row-${r.id}`}>
-            <td className="min-w-[130px]"><CustomerCell row={r} ctx={ctx} /></td>
-            <td><Pill meta={KIND[r.kind]} />
-              {r.kind === "plafon" && r.credit_limit > 0 && <p className="text-fs-12 text-kn-text-2"><Money v={r.credit_limit} /></p>}</td>
-            <td className="whitespace-nowrap">{formatDate(r.valid_until)}</td>
-            <td><Pill meta={STATE[r.state]} testId={`credit-desk-state-${r.id}`} /></td>
-            <td className="text-right tabular-nums">{r.rejections_90d}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <ResponsiveTable testId={`credit-desk-table-${queue}`} rows={rows} rowTestId={(r) => `credit-desk-row-${r.id}`} cardFields={2}
+      columns={KOLOM[queue](ctx, rows)} actions={aksiBaris(queue, ctx)} onRowClick={ctx.onReview} {...rest} />
   );
 }
 
-function DendaTable({ rows, ctx }) {
+const Butir = ({ label, children }) => (
+  <div><p className="text-fs-12 text-kn-text-2">{label}</p><div className="text-fs-14 text-kn-text">{children}</div></div>
+);
+
+/** Isi jendela rincian satu baris antrean: isi pengajuan/tagihan di atas, keadaan kredit pelanggannya di bawah. */
+export function RincianAntrean({ queue, row, ctx }) {
+  const r = row;
   return (
-    <table className="data-table head-wrap" data-testid="credit-desk-table-denda">
-      <Head cols={[["Nota"], ["Pelanggan"], ["Nominal", "text-right"], ["Telat", "text-right"], ["Catatan"]]} />
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} data-testid={`credit-desk-row-${r.id}`}>
-            <td className="whitespace-nowrap"><p className="font-semibold">{r.number}</p>
-              <p className="text-fs-12 text-kn-text-2">{r.doc_number}</p></td>
-            <td className="min-w-[130px]"><CustomerCell row={r} ctx={ctx} /></td>
-            <td className="text-right"><Money v={r.amount} strong /></td>
-            <td className="text-right tabular-nums whitespace-nowrap">{r.days_late ? `${r.days_late} hari` : "—"}</td>
-            <td className="min-w-[140px]">
-              {r.plan_void ? (
-                <span className="inline-flex items-start gap-1 text-fs-12 text-kn-warning-text" data-testid={`credit-desk-planvoid-${r.id}`}>
-                  <FileWarning size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
-                  Jadwal tagihannya sudah diganti rencana baru — periksa agar hari telat tidak tertagih dua kali.
-                </span>
-              ) : <span className="text-fs-12 text-kn-text-2">{r.line_label || "—"}</span>}
-            </td>
-            <td className="col-sticky-end min-w-[112px]">
-              <div className="flex flex-wrap gap-1">
-                {ctx.canIssue && (
-                  <button type="button" className="primary-button btn-sm" data-testid={`credit-desk-issue-${r.id}`}
-                    disabled={ctx.combined || ctx.busy === r.id} onClick={() => ctx.onIssue(r)}>
-                    <Send size={13} aria-hidden="true" />Terbitkan
-                  </button>
-                )}
-                {ctx.canWaive && (
-                  <button type="button" className="secondary-button btn-sm" data-testid={`credit-desk-waive-${r.id}`}
-                    disabled={ctx.combined || ctx.busy === r.id} onClick={() => ctx.onWaive(r)}>
-                    <Ban size={13} aria-hidden="true" />Bebaskan
-                  </button>
-                )}
-                {!ctx.canIssue && !ctx.canWaive && <span className="text-fs-12 text-kn-text-2">Dipantau</span>}
-              </div>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="grid gap-4" data-testid={`credit-desk-detail-${r.id}`}>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {KIND[r.kind] && <Butir label="Jenis"><Jenis meta={KIND[r.kind]} /></Butir>}
+        <Butir label="PT">{ctx.ptName(r.entity_id)}</Butir>
+        {r.order_number && <Butir label="Pesanan">{r.order_number}</Butir>}
+        {(isMasked(r.amount) || r.amount > 0) && <Butir label="Nominal"><b className="tabular-nums">{formatCurrency(r.amount)}</b></Butir>}
+        {r.requested_by && <Butir label="Pengaju">{r.requested_by} · {r.age_days ? `${r.age_days} hari` : "hari ini"}</Butir>}
+        {r.total_outstanding !== undefined && <Butir label="Total sisa"><b className="tabular-nums">{formatCurrency(r.total_outstanding)}</b></Butir>}
+        {r.valid_until && <Butir label="Berakhir">{formatDate(r.valid_until)}</Butir>}
+        {r.promise_date && <Butir label="Janji bayar">{formatDate(r.promise_date)} · {formatCurrency(r.promise_amount)}</Butir>}
+        {r.doc_number && <Butir label="Pesanan">{r.doc_number}</Butir>}
+      </div>
+      {(r.summary || r.message) && <Butir label={queue === "menunggu_keputusan" ? "Isi pengajuan" : "Alasan"}>{r.summary || r.message}</Butir>}
+      {queue === "ditahan" && r.kind !== "pesanan_ditahan" && (
+        <p className="text-fs-13 text-kn-text-2">Ajukan izin kredit dari kartu pelanggan bila pesanan ini tetap akan dikirim.</p>)}
+      {r.plan_void && <p className="notice-bar warning text-fs-13">{TEKS_JADWAL_DIGANTI}</p>}
+      {queue === "jatuh_tempo" && (r.lines || []).length > 0 && (
+        <ResponsiveTable testId={`credit-desk-lines-table-${r.id}`} rows={r.lines} rowKey={(ln) => `${ln.order_id}:${ln.line_id}`} columns={[
+          { key: "order_number", header: "Pesanan", mobile: "title" },
+          { key: "label", header: "Tagihan", mobile: "subtitle", render: (ln) => ln.label || "Tagihan" },
+          { key: "due_date", header: "Jatuh tempo", render: (ln) => formatDate(ln.due_date) },
+          { key: "outstanding", header: "Sisa (Rp)", align: "right", mobile: "amount", render: (ln) => <Angka v={ln.outstanding} tebal /> },
+          { key: "days_late", header: "Umur", mobile: "badge", render: (ln) => <Telat days={ln.days_late} /> },
+        ]} />
+      )}
+      {r.customer_id && <CustomerExposureBox customerId={r.customer_id} selectedEntity={r.entity_id} />}
+      {r.blocked_reason && <p className="notice-bar warning text-fs-13" data-testid={`credit-desk-blocked-${r.id}`}>{r.blocked_reason}</p>}
+    </div>
   );
-}
-
-const TABLES = { menunggu_keputusan: MenungguTable, ditahan: DitahanTable, jatuh_tempo: JatuhTempoTable,
-  janji_bayar: JanjiTable, kaji_ulang: KajiTable, denda: DendaTable };
-
-export function QueueTable({ queue, rows, ctx }) {
-  const T = TABLES[queue];
-  return T ? <div className="table-wrap"><T rows={rows} ctx={ctx} /></div> : null;
 }
 
 const C = (key, header, type, get) => ({ key, header, ...(type ? { type } : {}), ...(get ? { get } : {}) });

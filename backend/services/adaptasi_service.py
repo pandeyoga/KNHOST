@@ -14,6 +14,8 @@ from typing import Any, Dict, List
 
 from fastapi import HTTPException
 
+from db import db
+
 logger = logging.getLogger(__name__)
 
 KUNCI_MODE = "inventory.mode_adaptasi"
@@ -22,6 +24,10 @@ GALAT_MATI = {"code": "MODE_ADAPTASI_MATI", "message": "Mode adaptasi tidak akti
 #: B-5 — pengganti peringatan selisih persediaan (pemantau harian & butir tutup buku `stok_cocok`) untuk PT bermode adaptasi.
 INFO_BELUM_DIBUKUKAN = ("Mode adaptasi — persediaan belum dibukukan: stok dicatat tanpa jurnal, nilainya masuk sekali lewat "
                         "true-up saldo awal saat keuangan mulai dipakai.")
+#: G1-I putaran 3 — mode sudah dimatikan (atau akan), tetapi saldo awal persediaannya belum dicatat: disebut penjelas
+#: selisih, pemantau harian, butir tutup buku, dan kartu pengaturan modenya.
+SALDO_AWAL_BELUM = ("Stok PT ini pernah dicatat dalam mode adaptasi (tanpa jurnal) dan saldo awal persediaannya belum "
+                    "dicatat. Catat lewat Tutup Buku, bagian Persediaan vs buku besar.")
 GALAT_MODE_TAK_TERBACA = {"code": "MODE_ADAPTASI_TAK_TERBACA",
                           "message": "Pengaturan mode adaptasi PT ini tidak bisa dibaca — coba lagi sebentar lagi."}
 GALAT_TUJUAN = {"code": "TUJUAN_KELUAR_TAK_TERBACA",
@@ -52,6 +58,72 @@ async def mode_aktif_ketat(entity_id: str) -> bool:
     except Exception as exc:  # noqa: BLE001 — penyimpanan pengaturan rusak/tak terbaca
         logger.warning("[adaptasi] %s tidak terbaca untuk %s: %s — koreksi ditolak", KUNCI_MODE, entity_id, exc)
         raise HTTPException(status_code=503, detail=dict(GALAT_MODE_TAK_TERBACA)) from exc
+
+
+async def penyesuaian_tanpa_jurnal(entity_id: str) -> bool:
+    """G1-I — SATU keputusan untuk semua penyesuaian nilai persediaan (jurnal yang kedua sisinya hanya persediaan dan
+    beban/pendapatan penyesuaian): opname, pendaftaran awal, koreksi roll, turun nilai & penghapusan BS, susut potong,
+    potong MDQ, scrap / turun mutu / nasib barang retur, bahan sample. PT mode adaptasi → `True`: stok dan mutasinya
+    tetap tercatat (mutasi bertanda `adaptasi`), buku besar tidak disentuh, supaya saldo awal masih bisa dicatat (K-06).
+    Pemanggil membacanya SEKALI saat dokumen diputus, sebelum mengubah stok (tak terbaca → 503), dan menyimpannya di
+    dokumen / rencana / mutasinya. Langkah yang diulang memakai keputusan tersimpan itu, dan pemosting `gl_service`
+    tidak membaca mode: mode yang berubah di antaranya tidak mengubah keputusan.
+    Biaya perbaikan, celup ulang, makloon, dan landed cost BUKAN penyesuaian: tetap berjurnal (keputusan pemilik), dan
+    tidak menutup pencatatan saldo awal pertama (`saldo_awal_pertama`)."""
+    return await mode_aktif_ketat(entity_id)
+
+
+async def saldo_awal_dicatat(entity_id: str, sejak: str = "") -> bool:
+    """Jurnal saldo awal persediaan (`inventory_opening`) PT ini yang masih berlaku sudah ada (`sejak` = hanya yang
+    dicatat pada / sesudah waktu itu)? Yang dibatalkan (void / sudah dibalik) tidak dihitung."""
+    q: Dict[str, Any] = {"entity_id": entity_id or "", "source_type": "inventory_opening",
+                         "status": {"$ne": "void"}, "reversed": {"$ne": True}}
+    if sejak:
+        q["created_at"] = {"$gte": sejak}
+    return bool(await db.journal_entries.find_one(q, {"_id": 0, "id": 1}))
+
+
+async def saldo_awal_pertama(entity_id: str) -> bool:
+    """PT ini masih berhak mencatat saldo awal persediaan PERTAMA walau sudah ada jurnal persediaan lain: punya mutasi
+    bertanda `adaptasi` (stoknya dicatat tanpa jurnal) dan belum pernah bersaldo awal. Sesudah dicatat → `False`, aturan
+    true-up biasa berlaku (`gl_service.assert_trueup_allowed`)."""
+    if not entity_id or await saldo_awal_dicatat(entity_id):
+        return False
+    return bool(await db.inventory_movements.find_one({"owner_entity_id": entity_id, "adaptasi": True},
+                                                      {"_id": 0, "id": 1}))
+
+
+async def catatan_saldo_awal(entity_id: str) -> Dict[str, Any]:
+    """Kartu pengaturan mode adaptasi satu PT: selama saldo awal persediaan belum dicatat → keterangan, tombol ke layar
+    pencatatannya, dan peringatan di konfirmasi saat mode dimatikan (tidak menahan). Tidak ada yang perlu dicatat →
+    `{}`."""
+    if not await saldo_awal_pertama(entity_id):
+        return {}
+    from services.gl_service import inventory_reconciliation
+    baris = next(iter((await inventory_reconciliation([entity_id]))["rows"]), None)
+    if not baris or baris["reconciled"]:
+        return {}
+    # Nominalnya tidak ditulis di sini (kartu pengaturan dibaca juga oleh yang tidak melihat keuangan); layar Tutup Buku
+    # menampilkan nilai stok, saldo buku, dan yang akan dicatat sebelum disimpan.
+    teks = f"Saldo awal persediaan {baris['entity_name']} belum dicatat."
+    return {"catatan": f"{teks} Nilai stoknya belum masuk buku.",
+            "catatan_aksi": {"label": "Catat saldo awal persediaan", "view": "closing",
+                             "preset": {"seksi": "persediaan"}},
+            "peringatan_ubah": {"nilai": False, "teks": (
+                f"{teks} Bila mode dimatikan sekarang, catat saldo awalnya segera sesudahnya; sebelum itu nilai "
+                "persediaan di neraca tidak sama dengan stok.")}}
+
+
+async def pembatalan_tanpa_jurnal(entity_id: str, *, asli_tanpa_jurnal: bool, waktu_asli: str) -> bool:
+    """G1-I putaran 3 — SATU keputusan untuk pembatalan dokumen penyesuaian persediaan (jenis di
+    `penyesuaian_tanpa_jurnal`): melihat BUKU, bukan tanda dokumen atau mode saat ini.
+      * dokumen asli berjurnal → `False`: jurnalnya selalu dibalik, juga saat mode adaptasi menyala;
+      * asli tanpa jurnal, saldo awal persediaan PT itu dicatat SESUDAH `waktu_asli` → `False`: nilai barangnya sudah
+        di luar saldo awal, jadi pembatalannya berjurnal dengan akun yang sama seperti dokumen biasa;
+      * selain itu → `True`: buku belum pernah melihat kejadiannya.
+    Pemakai sekarang: batal scrap retur (`return_service.reverse_writeoff`), satu-satunya jenis yang bisa dibatalkan
+    sesudah diterapkan. Pembatalan baru untuk jenis lain wajib memakai fungsi ini."""
+    return asli_tanpa_jurnal and not await saldo_awal_dicatat(entity_id, waktu_asli)
 
 
 async def wajib_aktif(entity_id: str) -> None:

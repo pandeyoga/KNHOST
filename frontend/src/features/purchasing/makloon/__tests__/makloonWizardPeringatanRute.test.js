@@ -79,3 +79,22 @@ test("Isi dari rute utama tanpa qty bahan → catatan rute + peringatan terpisah
   expect(q("wizard-route-note").textContent).not.toContain("tidak bisa dihitung");
   expect(q("wizard-route-warn").textContent).toContain("bukan 1:1");
 });
+
+// G1-H (X1-01) — jumlah bahan hasil hitungan rute membawa alasannya; jumlah yang diubah orang meminta alasan baru.
+test("prefill dengan jumlah bahan → alasan terisi; jumlah diubah → alasan otomatis dikosongkan", async () => {
+  const alasan = "Jumlah bahan dihitung otomatis dari rute “Celup”";
+  await mount(<MakloonWizard selectedEntity="ent_ksc"
+    prefill={{ ready: true, qty_ready: true, payload: { ...RENCANA.payload, material_qty: 109.37, manual_material_reason: alasan } }}
+    prContext={{ pr_id: "pr_1", pr_number: "PR-1", line_no: 1 }} onClose={() => {}} />);
+  expect(q("wizard-manual-material-reason").value).toBe(alasan);
+  const isi = async (id, v) => act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    setter.call(q(id), v);
+    q(id).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await isi("wizard-material-qty", "150");
+  expect(q("wizard-manual-material-reason").value).toBe("");
+  await isi("wizard-manual-material-reason", "roll utuh");
+  await isi("wizard-material-qty", "160");
+  expect(q("wizard-manual-material-reason").value).toBe("roll utuh");
+});

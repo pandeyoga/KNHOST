@@ -40,7 +40,9 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       # G5-C (KK-1) — pengeluaran kas kecil: Catat (dan Setujui) mengklaim dokumennya.
                       "petty_expenses",
                       # G5-C (KK-1) — klaim reimbursement: Bayar mengklaim dokumennya.
-                      "reimbursement_claims"]
+                      "reimbursement_claims",
+                      # G1-I — terima hasil perbaikan / celup ulang (`repair_order_service.receive`).
+                      "repair_orders"]
 
 
 @router.get("/saga-locks")
@@ -106,11 +108,41 @@ async def inspect_effects(collection: str, doc: Dict[str, Any]) -> List[Dict[str
             out.append({"collection": coll, "count": n,
                         "samples": [x.get("number") or x.get("bill_number") or x.get("shipment_no") or x.get("id")
                                     for x in sample]})
+    out = await _efek_uang(collection, doc, since) + out
     if mko:
         tertunda = await kiriman_setengah_jalan(doc["id"])
         if tertunda:
             out.append({"collection": "kiriman_setengah_jalan", "count": len(tertunda),
                         "samples": [f"langkah {t['seq']}: {t['grn_number']}" for t in tertunda]})
+    return out
+
+
+async def _efek_uang(collection: str, doc: Dict[str, Any], since: str) -> List[Dict[str, Any]]:
+    """G1-F putaran 2 (K1) — dokumen yang efeknya TIDAK merujuk id dokumen yang dikunci: pasangan antar-PT (jurnal
+    ber-`{pair}:{sisi}`, status kedua dokumen berubah sekaligus) dan pemakaian saldo kredit (kuncinya di pelanggan)."""
+    cari: List[tuple] = []
+    if collection == "customers":
+        reds = await db.store_credit_redemptions.find({"customer_id": doc["id"], "created_at": {"$gte": since}},
+                                                      {"_id": 0, "id": 1}).to_list(50)
+        cari = [("store_credit_redemptions", {"customer_id": doc["id"], "created_at": {"$gte": since}}),
+                ("journal_entries", {"source_id": {"$in": [r["id"] for r in reds]}})]
+    elif collection == "interco_returns":
+        d = await db.interco_returns.find_one({"id": doc["id"]}, {"_id": 0, "return_pair_id": 1}) or {}
+        cari = [("interco_returns", {"return_pair_id": d.get("return_pair_id"), "approved_at": {"$gte": since}}),
+                ("journal_entries", {"source_id": {"$regex": f"^{re.escape(d.get('return_pair_id') or '-')}:"},
+                                     "created_at": {"$gte": since}})]
+    elif collection == "interco_transactions":
+        d = await db.interco_transactions.find_one({"id": doc["id"]}, {"_id": 0, "pair_id": 1}) or {}
+        cari = [("interco_transactions", {"pair_id": d.get("pair_id"), "$or": [
+                    {"cancelled_at": {"$gte": since}}, {"confirmed_at": {"$gte": since}}]}),
+                ("journal_entries", {"source_id": {"$regex": f"^{re.escape(d.get('pair_id') or '-')}:"},
+                                     "created_at": {"$gte": since}})]
+    out: List[Dict[str, Any]] = []
+    for coll, q in cari:
+        rows = await db[coll].find(q, {"_id": 0, "id": 1, "number": 1}).to_list(50)
+        if rows:
+            out.append({"collection": coll, "count": len(rows),
+                        "samples": [r.get("number") or r.get("id") for r in rows[:5]]})
     return out
 
 
@@ -137,6 +169,7 @@ async def _locked_doc(collection: str, doc_id: str) -> Dict[str, Any]:
 @router.get("/saga-locks/{collection}/{doc_id}/inspect")
 async def inspect_saga_lock(collection: str, doc_id: str, request: Request) -> Dict[str, Any]:
     """GN-11 — apa yang sudah terjadi sebelum saga mati (efek hilir) + apakah kunci masih aktif."""
+    # tanpa-pagar: alat Administrator Sistem (`system_tools.configure`) untuk dokumen macet di PT mana pun
     await require_permission(request, "system_tools", "configure")
     doc = await _locked_doc(collection, doc_id)
     lock = doc[LOCK]
@@ -152,6 +185,7 @@ async def release_saga_lock(collection: str, doc_id: str, request: Request,
                             payload: Optional[Dict[str, Any]] = Body(None)) -> Dict[str, Any]:
     """GN-11 — lepas kunci hanya bila: tidak aktif (basi/ gagal), alasan tercatat, efek hilir yang sudah
     terposting diakui eksplisit, dan kunci yang dilepas = kunci yang diperiksa (fencing token/started_at)."""
+    # tanpa-pagar: alat Administrator Sistem (`system_tools.configure`) untuk dokumen macet di PT mana pun
     actor = await require_permission(request, "system_tools", "configure")
     payload = payload or {}
     doc = await _locked_doc(collection, doc_id)

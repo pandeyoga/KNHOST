@@ -61,7 +61,7 @@ export default function VendorBillPayments({ bill, canVoid, onAction, onError })
 
   return (
     <div className="rounded-md border border-kn-divider overflow-hidden" data-testid="vb-payments">
-      <div className="px-3 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold uppercase text-kn-text-2">Pembayaran</div>
+      <div className="px-3 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2">Pembayaran</div>
       {err && (
         <div className="px-3 pt-2">
           <ErrorNotice message={err} onDismiss={() => setErr("")} testId="vb-payments-error" />

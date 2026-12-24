@@ -12,11 +12,14 @@
  *    sama; pembuat templat & pengubah draf menjadi pembanding orang kedua (server).
  */
 import { useEffect, useState } from "react";
-import { CheckCircle2, Clock, Pencil, XCircle } from "lucide-react";
+import { Clock, Pencil, XCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
-import PaginationBar from "../../components/PaginationBar";
+import Button from "../../components/Button";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
 import { usePagedList } from "../../hooks/usePagedList";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPatch, moneyPost } from "../../utils/moneyRequest";
@@ -108,68 +111,32 @@ export default function JournalProposalsPanel({ refreshKey, entities = [], onCha
       <JournalDraftModal draft={ubah} onClose={() => setUbah(null)}
         onSaved={() => { setUbah(null); onNotice && onNotice("Draf jurnal diubah — setujui untuk memposting."); paged.refresh(); }} />
       {error ? <ErrorNotice message={error} onDismiss={() => setError(null)} testId="gl-proposals-error" /> : null}
-      {paged.error ? <ErrorNotice message={paged.error} onRetry={paged.refresh} testId="gl-proposals-load-error" /> : null}
-      {paged.loading ? (
-        <div className="grid gap-2" data-testid="gl-proposals-loading">{[0, 1, 2].map((i) => <div key={i} className="h-10 bg-kn-neutral-soft rounded animate-pulse" />)}</div>
-      ) : paged.items.length === 0 ? (
-        <div data-testid="gl-proposals-empty" className="py-12 text-center text-fs-12 text-kn-text-2">
-          Tidak ada jurnal manual yang menunggu persetujuan.
-        </div>
-      ) : (
-        <div className="overflow-auto rounded-md border border-kn-divider">
-          <table className="w-full text-fs-12">
-            <thead>
-              <tr className="text-left text-fs-12 font-bold uppercase text-kn-text-2 bg-kn-neutral-soft border-b border-kn-divider">
-                <th className="px-3 py-2">Tanggal</th>
-                <th className="px-3 py-2">Keterangan</th>
-                <th className="px-3 py-2 text-right">Nilai</th>
-                <th className="px-3 py-2">Diajukan</th>
-                <th className="px-3 py-2 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paged.items.map((p) => (
-                <tr key={p.id} data-testid={`gl-proposal-row-${p.id}`} className="border-b border-kn-divider last:border-0">
-                  <td className="px-3 py-2">{formatDate(p.payload?.date)}</td>
-                  <td className="px-3 py-2 max-w-[280px] truncate">{label(p)}
-                    {p.status === "draft" && <p className="text-fs-11 text-kn-text-2" data-testid={`gl-proposal-draf-${p.id}`}>
-                      Draf · {labelBerulang(p)}{p.nominal_mode === "perkiraan" ? " · sesuaikan nominal" : ""}</p>}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-semibold">{formatCurrency(p.total_debit)}</td>
-                  <td className="px-3 py-2 text-fs-12 text-kn-text-2">{p.proposed_by}<br />
-                    <span className="text-fs-12 text-kn-text-2">{formatDateTime(p.proposed_at)}</span></td>
-                  <td className="px-3 py-2 text-right">
-                    <div className="inline-flex gap-1">
-                      {p.status === "draft" && (
-                        <button type="button" className="secondary-button btn-sm" onClick={() => setUbah(p)} disabled={!!busy}
-                          data-testid={`gl-proposal-edit-${p.id}`}><Pencil size={12} /> Ubah</button>
-                      )}
-                      <button type="button" className="secondary-button btn-sm"
-                        onClick={() => approve(p)} disabled={!!busy} data-testid={`gl-proposal-approve-${p.id}`}>
-                        <CheckCircle2 size={12} /> Setujui
-                      </button>
-                      <button type="button" className="danger-button btn-sm"
-                        onClick={() => reject(p)} disabled={!!busy} data-testid={`gl-proposal-reject-${p.id}`}>
-                        <XCircle size={12} /> Tolak
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {!paged.loading && paged.items.length > 0 && (
-        <div className="mt-2">
-          <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
-            loading={paged.loading} onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize}
-            testId="gl-proposals-pager" label="usulan"
+      <ResponsiveTable testId="gl-proposals-table" rows={paged.items} loading={paged.loading} error={paged.error} onRetry={paged.refresh}
+        what="usulan jurnal" rowTestId={(p) => `gl-proposal-row-${p.id}`} empty="Tidak ada jurnal manual yang menunggu persetujuan."
+        columns={[
+          { key: "date", header: "Tanggal", mobile: "subtitle", render: (p) => formatDate(p.payload?.date) },
+          { key: "label", header: "Keterangan", mobile: "title", lebar: 340, render: (p) => <span title={label(p)}>{label(p)}</span> },
+          { key: "asal", header: "Asal", render: (p) => (p.status === "draft"
+            ? <span data-testid={`gl-proposal-draf-${p.id}`}>Draf · {labelBerulang(p)}{p.nominal_mode === "perkiraan" ? " · sesuaikan nominal" : ""}</span> : "Diajukan manual") },
+          { key: "proposed_by", header: "Diajukan oleh", render: (p) => <span title={formatDateTime(p.proposed_at)}>{p.proposed_by || "—"}, {formatDate(p.proposed_at)}</span> },
+          { key: "total_debit", header: "Nilai", align: "right", mobile: "amount", render: (p) => <b>{formatCurrency(p.total_debit)}</b> },
+        ]}
+        actions={(p) => (
+          <>
+            <Button kecil onClick={() => approve(p)} disabled={!!busy} testId={`gl-proposal-approve-${p.id}`}>Setujui</Button>
+            <RowMenu label={`Aksi lain ${label(p)}`} testId={`gl-proposal-menu-${p.id}`} items={[
+              p.status === "draft" && { key: "ubah", label: "Ubah draf", icon: Pencil, disabled: !!busy, onClick: () => setUbah(p), testId: `gl-proposal-edit-${p.id}` },
+              { key: "tolak", label: "Tolak", icon: XCircle, bahaya: true, disabled: !!busy, onClick: () => reject(p), testId: `gl-proposal-reject-${p.id}` },
+            ]} />
+          </>
+        )}
+        footer={paged.items.length > 0 && (
+          <PaginationBar {...propHalaman(paged)} testId="gl-proposals-pager" label="usulan"
             exportConfig={{ columns: PROPOSAL_CSV_COLUMNS, rows: paged.items, fetchAll: paged.fetchAll,
               filename: "usulan-jurnal-manual" }}
             exportSpec={{ dataset: "journal_proposals", label: "usulan-jurnal-manual",
               filters: [["status", "in", ["pending", "draft"]]], sort: [{ key: "proposed_at", dir: "desc" }] }} />
-        </div>
-      )}
+        )} />
     </div>
   );
 }

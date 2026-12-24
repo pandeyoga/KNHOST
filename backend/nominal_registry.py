@@ -154,6 +154,7 @@ ANTREAN.update({
     ("finance", "retur_ongkir_tagih"): ("harga_jual", "piutang"),
     ("finance", "retur_klaim_periksa"): ("harga_beli", "harga_pokok"),
     ("warehouse_admin", "retur_qc2_menunggu_kiriman"): None, ("warehouse_admin", "retur_qc2_kembalikan"): None,
+    ("sales_admin", "retur_belum_kembali"): None, ("me", "retur_belum_kembali"): None,   # G6-C — jumlah barang
 })
 #: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
@@ -193,6 +194,7 @@ SUMBER: Dict[str, List[Alternatif]] = {
         (("customer", "view"),),         # /customers/{id}/360 riwayat pesanan & harga khusus
         (("sales_force", "view"),),      # /sales/leaderboard
         (("manager_home", "view"),),     # /home/manager · /home/admin (KPI penjualan)
+        (("finance_amendment", "propose"),),   # G6-B — /amendments (nilai permintaan perubahan pesanan)
     ],
     # Izin biaya lama yang mendapat syarat tambahan "harga pokok" (M41 b) + layar yang sudah memakai `costing.view`.
     "harga_pokok": [(("costing", "view"),), (("od_pricing", "view_cost"),), (("ai", "view_margin"),),
@@ -225,7 +227,7 @@ PRASYARAT: Dict[Pasangan, str] = {
     # bernilai — izin tulis/setujui harga jual berlaku bersama izin lihat harga jual.
     # Tinjauan akhir G3 (I-4): `order.override` BUKAN prasyarat — override juga mengubah alamat, tanggal, termin, catatan,
     # qty, dan baris (pekerjaan inti Admin Sales); syarat lihat harga jual ditegakkan HANYA saat harga/diskon baris
-    # berubah (`so_override_service.apply` → `nominal.wajib_lihat`).
+    # berubah (G6-B: `permintaan_perubahan_service` → `nominal.wajib_lihat`).
     ("order", "approve"): "harga_jual", ("order", "approve_price_edit"): "harga_jual",
     ("price_approval", "create"): "harga_jual", ("price_approval", "update"): "harga_jual",
     ("price_approval", "approve"): "harga_jual", ("price_approval", "reject"): "harga_jual",
@@ -301,6 +303,9 @@ KUNCI_PENJUALAN = frozenset({
     # Putaran susulan (M36 d) — piutang buku besar PER PESANAN di alur pesanan (`/sales-orders/{id}/journey`).
     "ar_ledger",
 })
+#: G5-A — kartu angka beranda & laporan: penjualan hari ini/bulan ini dan uang masuk bulan ini (nama kuncinya tidak memuat
+#: kata uang, jadi tidak tertangkap `POLA_UANG`).
+KUNCI_KPI_PENJUALAN = KUNCI_PENJUALAN | frozenset({"today", "mtd", "collected_mtd"})
 #: Putaran susulan (M36 d, keputusan pemilik) — sisa tagihan & nominal kwitansi PER PESANAN ikut tersamar bila harga jual
 #: tersamar ("angka dalam satu rantai disamarkan bersama"): rekening koran, naskah pengingat, jadwal tagihan, daftar &
 #: pengingat tagih, nota kredit, baris per pesanan Meja Kredit. Angka per PELANGGAN (`credit.*`, eksposur, saldo, total
@@ -336,6 +341,13 @@ MEJA_KREDIT_BARIS_PELANGGAN = frozenset({"ubah_profil"})
 #: Penjualan Saya (G4-E, N2-b) — kunci uang layar "Penjualan Saya": total pesanan (harga jual) + outstanding/eksposur/total tagihan
 #: (piutang; M36 d: sisa tagihan satu rantai dengan harga jual). `jumlah` bukan uang (jumlah SO/pelanggan).
 KUNCI_PENJUALAN_SAYA = KUNCI_PENJUALAN | frozenset({"exposure", "total"})
+#: Gelombang besar G5-A (`services/dasbor_penjualan.py`) — kunci uang di kartu, tren, rincian, dan daftar dokumen.
+KUNCI_DASBOR_PENJUALAN = frozenset({"nilai", "banding", "selisih", "pct", "porsi_pct", "pesanan", "terkirim", "rata_rata",
+                                    "jumlah_nilai", "sample_terkirim"})
+#: G6-B — permintaan perubahan pesanan: selisih, nota otomatis (namanya memuat "note", dikecualikan pola), sisa bayar.
+#: Harga lama → baru di `changes[]` berkunci `from`/`to` disamarkan `permintaan_perubahan_service._saring_harga`.
+KUNCI_PERUBAHAN_PESANAN = KUNCI_PENJUALAN | frozenset({"delta", "note_amount", "note_net", "note_ppn", "due_before",
+                                                       "due_after", "overpaid_after", "gross_amount", "net_amount"})
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
@@ -361,7 +373,20 @@ KUNCI_HPP_GLOBAL = frozenset({
     "landed_cost_refs", "cogs_amount", "cogs", "wac", "margin", "margin_pct",
     "cogs_base", "cogs_landed",   # Tanya KN F0.4 — pecahan HPP di /finance/profitability
     "cogs_returned",              # PK-41 — HPP barang retur yang dikurangkan di /finance/profitability
+    # G6-C — nilai barang retur: pembagian HPP penyelesaian, turun grade, koreksi panjang, hapus-buku roll, klaim pemasok
+    "cogs_stock", "cogs_transit", "impairment_amount", "grade_impairment_amount", "grade_impairment_total", "adjust_amount",
+    "book_unit_before", "book_unit_after", "book_unit_cost", "writeoff_amount", "writeoff_total",
+    "wac_base", "wac_landed",
 })
+#: G6-C — nama umum yang berarti harga modal hanya di dalam objek ini: {kunci induk: kunci anak}.
+KUNCI_HPP_DI_DALAM: Dict[str, frozenset] = {
+    "pieces": frozenset({"value"}),                          # potongan roll cacat = jumlah × harga modal
+    "_writeoff_reversal_summary": frozenset({"amount"}),
+}
+#: G6-C — jalur tempat nama di atas berarti lain (bukan harga modal): {regex awal jalur: kunci yang tidak disentuh}.
+HPP_ARTI_LAIN: Dict[str, frozenset] = {
+    r"^/api/payment-variances(/|$)": frozenset({"writeoff_amount"}),   # sisa piutang pelanggan yang dihapus
+}
 #: G1-E (O3-4) — nama lain harga modal di respons barang & harga. Bersama `KUNCI_HPP_GLOBAL` DIBUANG dari SEMUA respons
 #: `/api` untuk pembaca tanpa kelompok "harga pokok" (`nominal.buang_hpp`, dipasang di `redaksi_respons`): layar baru
 #: tertutup sejak lahir, tidak bergantung pada rute yang ingat memanggil `strip_cost_fields`.
@@ -379,12 +404,49 @@ HPP_BELUM_DISARING: Dict[str, str] = {
     r"^/api/makloon": "biaya jasa & hasil makloon dibaca pelaksana SPK; belum diputuskan",
     r"^/api/production(/|$)": "biaya perintah kerja diisi pelaksana produksi; belum diputuskan",
 }
+#: G3-A (keputusan pemilik: petugas gudang melihat barang, jumlah, pelanggan, dan tujuan dari semua PT, BUKAN harga jual,
+#: harga modal, atau nilainya) — kunci uang yang disamarkan di respons pintu gudang dan rincian pesanan untuk peran yang
+#: bekerja per gudang (`nominal.samarkan_gudang`). Daftar tertulis, bukan pola nama: di gudang `total`, `balance`, dan
+#: `sisa` adalah jumlah barang. Kunci berisi objek = semua angka di dalamnya ikut tersamar.
+KUNCI_UANG_GUDANG = frozenset({
+    "price", "unit_price", "base_price", "list_price", "selling_price", "special_price", "original_price", "final_price",
+    "harga", "harga_jual", "harga_beli", "harga_satuan", "harga_bahan", "price_per_unit", "contract_price",
+    "contract_value_cap", "value_remaining", "value_called", "subtotal", "line_total", "total_amount", "grand_total",
+    "order_total", "total_harga", "total_nilai", "dpp", "dpp_amount", "ppn", "ppn_amount", "tax_amount", "discount_amount",
+    "discount_total", "amount", "paid", "paid_amount", "paid_recorded", "paid_titipan_pending", "required", "shortfall",
+    "outstanding", "book_value", "book_value_rolls", "claim_value_total", "claim_value", "material_value", "service_value",
+    "output_value", "service_amount", "service_cost", "planned_service_cost", "tariff", "tariff_rate", "tariff_total",
+    "tariff_plan", "tariff_original", "tariff_base_equivalent", "tariff_actual", "aux_total", "costing",
+    "amount_suggested", "absorbed_service_value", "cost_estimate", "actual_cost", "cost_allocated", "unit_cost_before",
+    "unit_cost_after", "value_before", "value_after", "delta_unit_cost", "delta_value", "gl_posting", "total_cost",
+    "rate", "unit_value", "interco_unit_price", "unit_cost_snapshot", "transfer_price", "grade_impairment_amount",
+    "shortfall_value", "output_unit_cost", "hpp_per_unit", "inventory_amount", "approved_amount", "net_amount",
+    "credit_amount", "refund_amount", "compensation_amount", "impairment_amount", "nilai_buku", "nilai_barang", "stock_value",
+    "debit", "credit",   # rencana jurnal di rincian retur
+    "ordered_value", "received_value", "returned_value", "cancelled_value", "payable_value", "estimated_value",   # rincian pesanan beli
+    "gross_total", "net_total", "net_ppn", "billed_total", "unbilled_total", "total_outstanding", "grir_balance",
+    "advance_balance", "total_spend", "po_total_value",   # kartu pemasok
+    "credit_limit", "revenue",
+    "global_price", "customer_price", "min_price", "floor_price", "effective_price",
+})
+#: Akhir jalur yang isinya hitungan dokumen per status untuk lencana tab (`paid`, `credit_settled` = berapa dokumen), bukan
+#: uang: tidak pernah disamarkan.
+HITUNGAN_DOKUMEN = "/status-counts"
+#: Jalur di luar pintu gudang yang hanya DIBACA orang gudang dan memuat harga: pesanan, data barang, kasir, pemasok. PT-nya
+#: tetap menurut penugasan. Permintaan pembelian, RFQ, antar-PT, dan produksi tidak ikut: harganya sebagian diisi di sana.
+UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/products", "/api/product-templates", "/api/sample-prices",
+                      "/api/pos/", "/api/supplier")
+#: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
+UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$")
 #: UAT 24 Okt (P2.5) — biaya kontrak/margin/pemasok Pesanan Khusus yang dibuang tanpa `od_pricing.view_cost` (kelompok
 #: harga pokok; dibaca `od_pricing_service`).
 KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "supplier_id", "supplier_name",
                             "contract_number", "contract_id", "harga_pokok", "rnd_supplier", "supplier_colors",
                             "partner_name", "unit_cost", "comparator_unit_price", "margin_actual_pct", "loss",
-                            "loss_lines", "revalidation_ref", "eta_warning"})
+                            "loss_lines", "revalidation_ref", "eta_warning",
+                            # G1-H (X1-04) — rincian biaya jalur makloon (bahan + jasa) dan keterangannya
+                            "cost_kind", "material_cost_unit", "service_cost_unit", "cost_incomplete", "cost_note",
+                            "cost_at_lock"})
 KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
 #: MN-T3 (K-18) — nominal kredit/piutang kartu pelanggan yang DIKOSONGKAN tanpa izin bagian ringkasan (kelompok piutang;
 #: dibaca `party_card`). Bagian kartu yang tertutup sama sekali tetap K-18; angka di bagian terbuka ikut redaktor.
@@ -452,13 +514,16 @@ KUNCI_BUTIR_REKON_WIP = KUNCI_REKON_WIP | frozenset({"value"})
 #: lain tersebut (kelompoknya sendiri), terlepas dari kelompok jenis induk (daftar periksa tutup buku).
 JENIS: Dict[str, Dict[str, Any]] = {
     "dokumen_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
+    "perubahan_pesanan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PERUBAHAN_PESANAN, "pola": True, "teks": True},  # G6-B
     "dasbor": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True, "di": ("orders",)},
     "pelacak": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True, "di": ("rows",)},
     "kartu_pelanggan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True,
                         "di": ("order_history", "document_history", "special_price_history", "sample_history",
                                "stats", "orders", "recent_orders")},
-    "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
+    "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_KPI_PENJUALAN, "pola": True, "teks": True},
     "penjualan_saya": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN_SAYA, "pola": True, "teks": True},
+    # Gelombang besar G5-A — Dasbor Penjualan: uang, persen perubahan, dan porsi (hitungan berkunci `angka`/`jumlah_…`).
+    "dasbor_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_DASBOR_PENJUALAN, "pola": True, "teks": True},
     "ekatalog": {"kelompok": ("harga_jual",), "kunci": frozenset({"harga"}), "pola": True, "teks": True},   # G8-A
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "perkiraan_hasil": {"kelompok": ("harga_pokok", "harga_beli"), "kunci": KUNCI_PERKIRAAN, "pola": False,
@@ -527,6 +592,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
 JALUR: List[Tuple[str, str]] = [
+    (r"^/api/sales-orders/[^/]+/(changes|change-preview|change-context)$", "perubahan_pesanan"),   # G6-B
+    (r"^/api/amendments(/|$)", "perubahan_pesanan"),
     (r"^/api/sales-orders(/|$)", "dokumen_penjualan"),
     (r"^/api/sample-orders/desk$", "meja:sample"),
     (r"^/api/sample-orders(/|$)", "dokumen_penjualan"),
@@ -584,6 +651,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/suppliers/[^/]+/card/penerimaan$", "kartu_penerimaan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/penjualan-saya(/|$)", "penjualan_saya"),   # G4-E (N2-b)
+    (r"^/api/penjualan(/|$)", "dasbor_penjualan"),   # Gelombang besar G5-A — Dasbor Penjualan
     (r"^/api/ekatalog(/|$)", "ekatalog"),               # G8-A — e-katalog, sisi sales
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/makloon-perkiraan(/|$)", "perkiraan_hasil"),   # G5-D (O12-4) — HPP perkiraan hasil jadi
@@ -702,6 +770,7 @@ def _e(*kelompok: str, tunda: str = "") -> Dict[str, Any]:
 EKSPOR: Dict[str, Dict[str, Any]] = {
     # harga jual (rantai pesanan: retur, nota kredit, faktur pajak, selisih bayar ikut — M36 d)
     "sales_orders": _e("harga_jual"), "sales_order_items": _e("harga_jual"), "sales_returns": _e("harga_jual"),
+    "crm_leads": _e("harga_jual"),   # G6-D: nilai perkiraan prospek
     "special_orders": _e("harga_jual"), "sales_finance": _e("harga_jual", "piutang"), "sales_report": _e("harga_jual"),
     "tax_invoices": _e("harga_jual"), "credit_notes": _e("harga_jual"), "design_sales": _e("harga_jual"),
     "payment_variance_decisions": _e("harga_jual", "piutang"),

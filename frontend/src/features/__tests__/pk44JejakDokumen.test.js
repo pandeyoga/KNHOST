@@ -113,6 +113,7 @@ test("PK44 — Penggajian membaca fokus payroll_run: rincian terbuka; 404 → pe
   expect(mockGet.mock.calls.map((c) => c[0])).toContain("/api/hr/payroll/runs/run1");
   expect(q("payroll-run-detail").textContent).toContain("KSC/PAY-00001");
   expect(clear).toHaveBeenCalled();
+  await act(async () => { q("payroll-run-detail-close").click(); });   // jendela rincian ditutup dulu (dirender di luar host)
   document.body.innerHTML = "";
   routeGet({ "/hr/payroll/runs": [], "/entities": [], "/hr/payroll/runs/hilang": { __status: 404 } });
   await mount(<PayrollRunsView currentUser={{ permissions: { hr: ["view"] } }} selectedEntity="ent_ksc"

@@ -7,6 +7,7 @@ Alur:
   Manager/Admin approve → stock_adjusted (rolls baru + rebuild_balance).
 Jenis return: retur | bs (Barang Sisa) | penggantian
 """
+import functools
 import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -343,11 +344,11 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
         else:
             unit_price = price_by_pid.get(pid, 0.0)
             line_net = round(qty * unit_price, 2)
-        # PK-27 (IV-08) — HPP balik = biaya saat dijual (potret surat jalan), bukan rata-rata produk saat ini.
-        unit_cost, _base, src = await return_unit_cost(ret, item)
         net += line_net
         # COGS reversal hanya bila barang benar-benar masuk stok (post_stock) & kondisi bukan rusak.
         if post_stock and item.get("condition", "ok") != "damaged":
+            # PK-27 (IV-08) — HPP balik = biaya saat dijual (potret surat jalan), bukan rata-rata produk saat ini.
+            unit_cost, _base, src = await return_unit_cost(ret, item)
             cogs += qty * unit_cost
             sources.append(src)
         lines.append({"product_id": pid, "product_name": item.get("product_name", ""),
@@ -369,6 +370,16 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
 
     return {"order": raw_order, "lines": lines, "net": net, "cogs": cogs, "ppn_rate": ppn_rate, "ppn": ppn,
             "gross": gross, "cogs_source": cogs_source_of(sources)}
+
+
+async def nilai_retur(ret: Dict[str, Any]) -> float:
+    """RT-03 (G1-F) — nilai retur yang akan dikembalikan ke pelanggan: nilai Nota Kredit termasuk PPN, dihitung
+    `_cn_figures` (rumus yang sama dengan penerbitan dan pratinjau keputusan). Baris retur hanya menyimpan jumlah barang,
+    bukan harga. Tidak menulis apa pun. Dokumen tanpa pesanan asal tidak punya harga acuan (dan tidak bisa terbit Nota
+    Kredit), jadi nilainya 0 — jangan sampai satu dokumen seperti itu menjatuhkan Meja Kerja."""
+    if not ret.get("order_id"):
+        return 0.0
+    return (await _cn_figures(ret, post_stock=False))["gross"]
 
 
 def _default_settlement(order: Dict[str, Any]) -> str:
@@ -544,11 +555,14 @@ async def create_return(
     cut_by_customer: bool = False,
     replacement_proof: bool = False,
     extra: Optional[Dict[str, Any]] = None,
+    tanpa_roll: bool = False,
 ) -> Dict[str, Any]:
     """
     Buat dokumen sales_return.
     items: [{product_id, product_name, quantity_returned, unit, reason, condition}]
     RQC — `flow` dipotret dari `returns.alur_dua_tahap` PT ini; `extra` digabung ke dokumen (mis. `precheck`).
+    G6-C — `tanpa_roll`: ada barang lama tanpa nomor roll; perjalanannya tidak bisa dilacak per roll, jadi memakai alur
+    lama (uang sesudah QC) walau sakelar dua tahap menyala.
     """
     order = await db.sales_orders.find_one({"id": order_id})
     if not order:
@@ -563,7 +577,7 @@ async def create_return(
     if not entity_id:
         entity_id = order.get("entity_id", "")
     from services import return_qc2_flow as _qc2, return_qc2_precheck as _rqp   # RQC — penanda alur (pemasangan)
-    flow = await _qc2.flow_for_new(entity_id)
+    flow = "" if tanpa_roll else await _qc2.flow_for_new(entity_id)
     if flow:
         _qc2.wajib_roll(items)
 
@@ -581,7 +595,8 @@ async def create_return(
     if flow:   # RQC — tanda per roll (form web = dipilih manual); langsung diajukan = gerbang yang sama dengan /submit
         await _rqp.tandai_roll(order_id, items, dari_pemeriksaan=bool((extra or {}).get("precheck")))
         if submit_now:
-            await _qc2.gerbang_ajukan({"flow": flow, "entity_id": entity_id, "items": items, "attachments": []})
+            await _qc2.gerbang_ajukan({"flow": flow, "entity_id": entity_id, "items": items,
+                                        "attachments": (extra or {}).get("attachments") or []})
     _flags = condition_flags_of(items, {"hangtag_missing": hangtag_missing, "cut_by_customer": cut_by_customer,
                                         "replacement_proof": replacement_proof})
     hangtag_missing, cut_by_customer = _flags["hangtag_missing"], _flags["cut_by_customer"]
@@ -1394,6 +1409,9 @@ async def release_quarantine(return_id: str, actor: str,
         raise ValueError("Tidak ada roll karantina untuk retur ini")
     _ret_doc = await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "number": 1, "entity_id": 1}) or {}
     ret_number = _ret_doc.get("number", return_id)
+    # G1-I — PT mode adaptasi: scrap & turun mutu tanpa jurnal, mutasinya bertanda (dibaca sebelum roll berubah)
+    from services.adaptasi_service import penyesuaian_tanpa_jurnal
+    adaptasi = {e: await penyesuaian_tanpa_jurnal(e) for e in {r.get("owner_entity_id") or "" for r in q_rolls}}
     dmap = {d.get("roll_id"): d for d in (decisions or []) if d.get("roll_id")}
     # INV-ATOMIC-01 — klaim retur sesudah roll karantina ditentukan, sebelum roll/JE/mutasi
     # ditulis: dua pelepasan karantina bersamaan tidak boleh menulis write-off ganda.
@@ -1442,7 +1460,11 @@ async def release_quarantine(return_id: str, actor: str,
             qty_wo = float(r.get("length_remaining", r.get("length", 0)) or 0)
             unit_cost = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
             wo_amount = round(qty_wo * unit_cost, 2)
-            if wo_amount > 0.01:
+            if wo_amount > 0.01 and adaptasi[r.get("owner_entity_id") or ""]:
+                roll_set.update({"writeoff_tanpa_jurnal": True, "writeoff_amount": wo_amount, "writeoff_at": now})
+                writeoff_total = round(writeoff_total + wo_amount, 2)
+                wo_note = f" · hapus nilai {rupiah(wo_amount)} tanpa jurnal (mode adaptasi)"
+            elif wo_amount > 0.01:
                 je = await gl_service.post_inventory_writeoff(
                     roll_id=r["id"], entity_id=r.get("owner_entity_id", ""),
                     amount=wo_amount, reason=notes or "scrap retur",
@@ -1465,7 +1487,7 @@ async def release_quarantine(return_id: str, actor: str,
                         roll_set["writeoff_je_id"] = prior.get("id")
                         roll_set["writeoff_je_number"] = prior.get("number")
                         roll_set["writeoff_amount"] = wo_amount
-            if roll_set.get("writeoff_je_id"):
+            if roll_set.get("writeoff_je_id") or roll_set.get("writeoff_tanpa_jurnal"):
                 # PK-27 (IV-02) — jurnal hapus-buku sudah mengeluarkan nilai roll dari 1-1300 → roll bernilai 0 di
                 # tulisan yang sama (status `damaged` tetap dinilai rekonsiliasi). Biaya sebelum scrap disimpan untuk
                 # batal scrap (`reverse_writeoff`).
@@ -1486,7 +1508,8 @@ async def release_quarantine(return_id: str, actor: str,
         if "writeoff_unit_cost" in roll_set:
             from services import roll_cost_history as _rch
             await _rch.record(r, 0.0, "scrap_writeoff", actor=actor, ref_type="sales_return", ref_id=return_id,
-                              ref_number=ret_number, note=f"jurnal hapus-buku {roll_set.get('writeoff_je_number') or ''}")
+                              ref_number=ret_number, note="tanpa jurnal (mode adaptasi)" if "writeoff_tanpa_jurnal" in
+                              roll_set else f"jurnal hapus-buku {roll_set.get('writeoff_je_number') or ''}")
         # UAT 23 Okt — kerugian turun grade dibanding grade SAAT DIJUAL: penyelesaian retur sudah menurunkan roll ke grade
         # QC (mis. A→B) sebelum release, sehingga dulu release B→B tidak pernah mencatat kerugian dan persediaan grade B
         # tetap bernilai seperti grade A.
@@ -1495,7 +1518,7 @@ async def release_quarantine(return_id: str, actor: str,
         if action != "scrap" and grade != sold_grade:
             from services import return_grade_impairment as _rgi
             imp = await _rgi.record({"id": return_id, "number": ret_number, "entity_id": _ret_doc.get("entity_id", "")},
-                                    r, sold_grade, grade, actor)
+                                    r, sold_grade, grade, actor, tanpa=adaptasi[r.get("owner_entity_id") or ""])
             if imp:
                 impairment_total = round(impairment_total + imp["amount"], 2)
         await db.inventory_movements.insert_one({
@@ -1510,6 +1533,7 @@ async def release_quarantine(return_id: str, actor: str,
  "qty_rolls": (1 if r["id"] else None), "ref_type": "sales_return", "ref_id": return_id,
             "notes": f"Release karantina retur → {new_status} (grade {grade}){regrade_note}{wo_note}",
             "source_document": return_id, "timestamp": now,
+            **({"adaptasi": True} if adaptasi[r.get("owner_entity_id") or ""] else {}),
         })
         combos.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
     for (pid, wid, eid) in combos:
@@ -1992,6 +2016,19 @@ async def settle_return(return_id: str, actor: str, outcome: str,
 
 # ─── R5.4 — REVERSAL / KOREKSI settle (settled → cancelled, GL-safe & append-only) ──
 
+def _saldo_terbitan_terkunci(fn):
+    """G1-F (UANG-01) — saldo kredit terbitan retur ini tidak bisa dipakai di sela pemeriksaan "belum dipakai" dan
+    pembatalannya: kunci saldo pelanggan dipegang selama `fn(return_id, actor, …)` berjalan (retur tanpa saldo kredit:
+    tanpa kunci)."""
+    @functools.wraps(fn)
+    async def jalan(return_id: str, actor: str, *args, **kwargs):
+        from services import store_credit_service as _sc
+        async with _sc.kunci_terbitan(return_id, actor):
+            return await fn(return_id, actor, *args, **kwargs)
+    return jalan
+
+
+@_saldo_terbitan_terkunci
 async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Dict[str, Any]:
     """R5.4 — Batalkan/koreksi penyelesaian retur jual yang salah, aman terhadap integritas GL.
 
@@ -2144,11 +2181,27 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
     if roll_ids:
         want = set(roll_ids)
         scrapped = [r for r in scrapped if r.get("id") in want]
-    targets = [r for r in scrapped if r.get("writeoff_je_id") and not r.get("writeoff_reversed")]
+    targets = [r for r in scrapped if (r.get("writeoff_je_id") or r.get("writeoff_tanpa_jurnal"))
+               and not r.get("writeoff_reversed")]
     if not targets:
         raise ValueError(
             "Tidak ada roll write-off (scrap) yang bisa dibatalkan untuk retur ini "
             "(hanya roll ber-status 'damaged' dengan jurnal write-off & belum dibalik).")
+
+    # G1-I — scrap mode adaptasi tidak punya jurnal. Batalnya melihat buku: saldo awal sudah dicatat sesudah scrap →
+    # berjurnal (`tanpa_asal`), diperiksa dulu sebelum apa pun berubah; belum → tetap tanpa jurnal.
+    from services.adaptasi_service import pembatalan_tanpa_jurnal
+    tanpa_jurnal: Dict[str, bool] = {}
+    tanpa_asal: Dict[str, Dict[str, Any]] = {}
+    for r in targets:
+        ent, asli = r.get("owner_entity_id") or "", bool(r.get("writeoff_tanpa_jurnal"))
+        tanpa_jurnal[r["id"]] = await pembatalan_tanpa_jurnal(ent, asli_tanpa_jurnal=asli,
+                                                              waktu_asli=r.get("writeoff_at") or "")
+        if asli and not tanpa_jurnal[r["id"]]:
+            lbl = f"{r.get('roll_no') or r['id']} (retur {ret.get('number', '')})"
+            lines = await gl_service.baris_batal_hapus_persediaan(ent, float(r.get("writeoff_amount") or 0), lbl)
+            await gl_service.preflight_entry(lines=lines, entity_id=ent, source_type="inventory_writeoff_reversal")
+            tanpa_asal[r["id"]] = {"entity_id": ent, "lines": lines, "label": lbl}
 
     # INV-ATOMIC-01 — klaim retur SESUDAH target ditentukan, SEBELUM JE dibalik/roll dipulihkan:
     # dua un-scrap bersamaan tidak boleh sama-sama membalik jurnal write-off.
@@ -2160,8 +2213,8 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
     total = 0.0
     for r in targets:
         rid = r["id"]
-        rev = await gl_service.reverse_document(
-            "inventory_writeoff", rid,
+        rev = None if tanpa_jurnal[rid] else await gl_service.reverse_document(
+            "inventory_writeoff", rid, tanpa_asal=tanpa_asal.get(rid),
             reason=reason or "Batalkan write-off (un-scrap) roll retur", actor_name=actor)
         rev_je = rev[0] if rev else {}
         qty = round(float(r.get("length_remaining", r.get("length", 0)) or 0), 2)
@@ -2196,7 +2249,7 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
             "ref_type": "sales_return", "ref_id": return_id, "source_document": return_id,
             "notes": f"Batalkan write-off (un-scrap) roll {r.get('roll_no') or rid} — "
                      f"kembali ke stok ({restore_status})",
-            "timestamp": now})
+            "timestamp": now, **({"adaptasi": True} if tanpa_jurnal[rid] else {})})
         total = round(total + float(r.get("writeoff_amount", 0) or 0), 2)
         detail.append({"roll_id": rid, "roll_no": r.get("roll_no", ""),
                        "reversal_je": rev_je.get("number", ""),

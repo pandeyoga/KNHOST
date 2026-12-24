@@ -8,7 +8,8 @@ dihitung dari jumlah yang dipesan. Sekarang sisanya ditutup:
 1. Penolak (versi pertama, §7 butir 9): status bukan `partially_shipped`; Faktur Pajak aktif yang bukan per Surat Jalan;
    nota amandemen / tagihan tambahan; pendapatan berjurnal per pesanan (jalur lama); Surat Jalan yang belum berjurnal;
    rencana cicilan buatan orang yang aktif (jadwalnya tidak ikut nilai baru); produk sama di dua baris; baris terkirim
-   melebihi pesanan; baris Pesanan Khusus belum terkirim penuh. → 409 berpesan, tanpa satu tulisan pun.
+   melebihi pesanan; baris Pesanan Khusus yang belum terkirim sama sekali atau barangnya masih dikerjakan order makloon /
+   produksi / PO (G1-H, `special_order_tutup_sisa`). → 409 berpesan, tanpa satu tulisan pun.
 2. Jumlah terkirim per produk = Σ `shipped_qty` tugas outbound pesanan (tugas `cancelled` diabaikan) — sumber yang sama
    dengan `fulfillment_status.recompute_so_status`.
 3. Tugas gudang terbuka: belum mengirim apa pun → `cancelled`; sudah mengirim sebagian → ditutup ke qty terkirimnya
@@ -77,8 +78,6 @@ PESAN_PRODUK_GANDA = ("Produk {produk} ada di lebih dari satu baris pesanan — 
                       "otomatis per baris. Minta Admin Sales merapikan pesanan dulu.")
 PESAN_LEBIH_KIRIM = ("Produk {produk} terkirim {kirim:g} {satuan}, lebih banyak dari yang dipesan ({pesan:g} "
                      "{satuan}). Rapikan pesanan lewat amandemen dulu.")
-PESAN_PESANAN_KHUSUS = ("Baris {produk} berasal dari Pesanan Khusus dan belum terkirim penuh. Batalkan sisa item itu "
-                        "lewat Batal item Pesanan Khusus, lalu tutup sisa.")
 PESAN_SELISIH = ("Nilai baru hasil hitung ulang ({hitung}) berbeda dari nilai yang sudah dibukukan per Surat Jalan "
                  "({buku}) lebih dari toleransi pembulatan. Tutup sisa tidak dijalankan — hubungi Finance untuk "
                  "memeriksa pesanan ini.")
@@ -141,7 +140,7 @@ async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[st
             out.append(PESAN_FAKTUR.format(nomor=f.get("number") or "-"))
             break
     nota = await db.credit_notes.find_one(
-        {"order_id": oid, "status": {"$ne": "void"},
+        {"order_id": oid, "status": {"$ne": "void"}, "source": {"$ne": "perubahan_pesanan"},   # G6-B — dokumen selisih saja
          "$or": [{"source": "amendment"}, {"amendment_id": {"$nin": [None, ""]}}]}, {"_id": 0, "number": 1})
     if nota:
         out.append(PESAN_NOTA.format(nomor=nota.get("number") or "-"))
@@ -170,7 +169,8 @@ async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[st
     jumlah_baris: Dict[str, int] = {}
     for it in items:
         jumlah_baris[it.get("product_id") or ""] = jumlah_baris.get(it.get("product_id") or "", 0) + 1
-    ganda_disebut = set()
+    from services import special_order_tutup_sisa as _odk
+    ganda_disebut, kurang_od = set(), []
     for it in items:
         pid = it.get("product_id") or ""
         if jumlah_baris[pid] > 1:
@@ -181,8 +181,9 @@ async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[st
         b, s = _base(it), shipped.get(pid, 0.0)
         if s > b + EPS:
             out.append(PESAN_LEBIH_KIRIM.format(produk=_nama(it), kirim=s, pesan=b, satuan=_satuan_dasar(it)))
-        elif it.get("special_order_item_id") and s + EPS < b:
-            out.append(PESAN_PESANAN_KHUSUS.format(produk=_nama(it)))
+        elif s + EPS < b and _odk.baris_pesanan_khusus(it):
+            kurang_od.append(it)
+    out += await _odk.penghalang(order, kurang_od, shipped)
     for pid, s in shipped.items():
         if s > EPS and pid not in jumlah_baris:
             out.append(PESAN_LEBIH_KIRIM.format(produk=pid or "-", kirim=s, pesan=0, satuan=""))
@@ -471,6 +472,7 @@ async def execute_close_remaining(order_id: str, actor: Dict[str, Any], reason: 
     sudah diperiksa pemanggil; penolak diperiksa LAGI di sini (keadaan bisa berubah selama permintaan menunggu).
     → dokumen pesanan sesudahnya + ringkasan (`advance_to_deposit`, `closed_value`, `released_qty`, `tasks_*`)."""
     from services import atomic_claim as _saga
+    from services import special_order_tutup_sisa as _odk
     from services.fulfillment_status import recompute_so_status
     from services.roll_service import release_order_rolls
     from services.sales_order_helpers import so_transition
@@ -504,6 +506,11 @@ async def execute_close_remaining(order_id: str, actor: Dict[str, Any], reason: 
         await _saga.mark_failed("sales_orders", order_id, f"tutup sisa terhenti sesudah tulisan pertama: {exc}")
         raise
     await recompute_so_status(order_id)   # `fulfillment` + status turunan (semua tugas kini terminal → shipped)
+    try:   # G1-H — pesanan khusus asalnya ikut "Dikirim"/"Selesai" dengan keterangan "ditutup, kurang x"
+        await _odk.catat_ditutup(claimed, {it.get("product_id") or "": _base(it) - plan["shipped"].get(it.get("product_id") or "", 0.0)
+                                           for it in claimed.get("items") or []}, name, reason)
+    except Exception as exc:  # noqa: BLE001 — sisa pesanan sudah tertutup
+        logger.warning("Status pesanan khusus sesudah tutup sisa %s gagal: %s", order_id, exc)
     hasil = await _pindah_kelebihan(order_id, actor, reason)
     await _sesudah(claimed, plan, actor, reason, request_id, released, tugas, hasil)
     out = await _load(order_id)
@@ -511,6 +518,7 @@ async def execute_close_remaining(order_id: str, actor: Dict[str, Any], reason: 
     # 2026-10 — dokumen pemenuhan (transfer/PR) TIDAK ikut ditutup otomatis (A3, di luar cakupan): disebut di respons.
     refs = {p.get("ref_number") for d in (claimed.get("fulfillment_decisions") or [])
             for p in (d.get("parts") or []) if p.get("ref_number")}
+    refs.update(await _odk.pr_terbuka(claimed))
     out.update({"closed_value": plan["remaining_value"], "released_qty": released,
                 "tasks_cancelled": tugas["cancelled"], "tasks_closed": tugas["closed"],
                 "open_fulfillment_refs": sorted(refs)})

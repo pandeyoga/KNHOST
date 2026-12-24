@@ -8,15 +8,17 @@ from typing import Any, Dict, FrozenSet, List, Tuple
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from pymongo import ReturnDocument
+import doc_status_registry as kamus_status
 from db import db
 from dependencies import require_permission, audit, current_user, permission_matrix
 from core_utils import new_id, now_iso, safe_doc
 from schemas import BarcodeGenerate, DocumentGenerate, GenericPatch, TemplatePayload
 from services.inventory_service import render_order_html
 from services.document_relations_service import build_relations, SUPPORTED as RELATION_TYPES
-from services import doc_refs_service as refs_svc
+from services import doc_events, doc_refs_service as refs_svc
+from services.data_scope import own_scoped, owner_ids
 from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
-from entity_scope import assert_entity_access, entity_ctx, resolve_scope_ids
+from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
 
 router = APIRouter(prefix="/api")
 
@@ -66,11 +68,13 @@ async def _assert_doc_entity(request: Request, doc_type: str, doc_id: str) -> No
     involved = {doc.get("entity_id"), doc.get("owner_entity_id"),
                 doc.get("source_entity_id"), doc.get("dest_entity_id")}
     involved = {e for e in involved if e}
-    if involved and not (involved & ids):
+    if ctx.lintas_pt_gudang and involved and not (involved & set(ctx.pt_tugas)):   # G3-A — PT lain: barangnya di gudangnya
+        await pastikan_akses({**doc, "entity_id": doc.get("entity_id") or sorted(involved & ids or involved)[0]}, coll, ctx)
+    elif involved and not (involved & ids):
         raise HTTPException(status_code=404,
                             detail="Dokumen tidak ditemukan untuk entitas ini")
     if not involved:
-        assert_entity_access(doc, coll, ctx)
+        await pastikan_akses(doc, coll, ctx)
     await owner_scope.pagari_jejak(ctx.user, coll, doc)
 
 
@@ -83,7 +87,9 @@ async def _assert_printable_entity(request: Request, source_id: str) -> None:
         if not doc:
             continue
         ent = doc.get("entity_id") or doc.get("owner_entity_id")
-        if ent and ent not in ids:
+        if ctx.lintas_pt_gudang:
+            await pastikan_akses(doc, coll, ctx)
+        elif ent and ent not in ids:
             raise HTTPException(status_code=404,
                                 detail="Dokumen tidak ditemukan untuk entitas ini")
         await owner_scope.pagari_jejak(ctx.user, coll, doc)
@@ -113,7 +119,9 @@ def _html_lama(content: Any, hit: FrozenSet[str]) -> HTMLResponse:
 async def _viewer_perms(actor: Dict[str, Any]) -> Dict[str, List[str]]:
     """PK-17 (K-18) — izin PERAN pembaca; dipakai `doc_refs_service.redact_node` menyembunyikan nominal dokumen
     yang modul sumbernya tidak boleh dilihat (izin `document.view` saja tidak membuka nilai uang)."""
-    return (await permission_matrix()).get(actor.get("role") or "") or {}
+    from services.nominal import izin_pembaca
+    role = actor.get("role") or ""
+    return izin_pembaca(role, (await permission_matrix()).get(role))
 
 
 @router.get("/documents/trace/{doc_type}/{doc_id}")
@@ -165,6 +173,41 @@ async def document_refs(doc_type: str, doc_id: str, request: Request) -> Dict[st
         return await refs_svc.refs_of(doc_type, doc_id, viewer_perms=await _viewer_perms(actor), pembaca=actor)
     except refs_svc.RefsError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+#: G2-B — jenis yang punya linimasa tetapi tidak ada di Jejak Dokumen: dibaca dengan izin modulnya sendiri.
+_IZIN_LINIMASA = {"logistics_delivery": ("logistics", "view"), "visit_plan": ("customer", "view"),
+                  "visit": ("customer", "view"), "lead": ("customer", "view")}
+
+
+@router.get("/documents/kejadian/{doc_type}/{doc_id}")
+async def document_events(doc_type: str, doc_id: str, request: Request) -> Dict[str, Any]:
+    """G2-B — linimasa satu dokumen: status dari/ke, kapan, oleh siapa, serta pemegang dan tenggatnya sekarang.
+
+    Pagar sama dengan Jejak Dokumen (`document.view`, PT, pemilik). Jenis di luar Jejak Dokumen memakai izin modulnya, dan
+    peran bercakupan sendiri hanya membuka yang ia pegang. Catatan mengikuti aturan nominal jejak."""
+    izin = _IZIN_LINIMASA.get(doc_type) or ("document", "view")
+    actor = await require_permission(request, *izin)
+    if doc_type not in kamus_status.JENIS:   # jenis tanpa status terdaftar: tidak ada linimasa, bukan kesalahan
+        if doc_type not in refs_svc.DOC_TYPES:
+            raise HTTPException(status_code=404, detail="Jenis dokumen tidak dikenal")
+        return {"doc_type": doc_type, "doc_id": doc_id, "kejadian": []}
+    meta = kamus_status.JENIS[doc_type]
+    doc = await db[meta["koleksi"]].find_one({"id": doc_id, **meta["saring"]}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
+    if doc_type in _IZIN_LINIMASA:
+        await pastikan_akses(doc, meta["koleksi"], await entity_ctx(request))
+        if own_scoped(actor) and kamus_status.pemegang(doc_type, doc)["pic_id"] not in (await owner_ids(actor) or []):
+            raise HTTPException(status_code=403, detail="Dokumen ini dipegang orang lain")
+    else:
+        await _assert_doc_entity(request, doc_type, doc_id)
+    out = await doc_events.linimasa(doc_type, doc)
+    perms = await _viewer_perms(actor)
+    for k in out["kejadian"]:
+        simpul = refs_svc.redact_node({"doc_type": doc_type, "note": k["note"], "amount": None}, perms)
+        k["note"] = "" if simpul.get("amount_hidden") else simpul["note"]
+    return out
 
 
 @router.get("/documents/trace-search")

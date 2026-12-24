@@ -107,8 +107,8 @@ GROUPS: List[Dict[str, Any]] = [
                  "atau lambat?",
      "sections": [_S("memilih-stok", "Memilih stok untuk pesanan"), _S("potong", "Potong & sisa potong"),
                   _S("laris-lambat", "Laris/lambat & pesan ulang"), _S("kerja-gudang", "Kerja gudang")]},
-    {"id": "persetujuan", "label": "Persetujuan, pengingat & dokumen", "order": 8,
-     "question": "Dokumen bernilai berapa naik ke siapa, siapa diingatkan, dan bagaimana dokumen saling merujuk?",
+    {"id": "persetujuan", "label": "Persetujuan", "order": 8,
+     "question": "Kapan sebuah dokumen perlu disetujui, dan berapa orang yang terlibat?",
      # KF-T6 — kunci `kontrol.*` diubah di tab Persetujuan › Kontrol dua orang; di sini dibagi per bidang (≤ 14).
      "sections": [_S("umum", "Persetujuan umum"), _S("rnd", "Persetujuan R&D"), _S("pemberitahuan", "Pemberitahuan"), _S("tenggat-pengingat", "Kapan pengingat dikirim"),
                   _S("rujukan-dokumen", "Rujukan antar dokumen"),
@@ -213,10 +213,28 @@ GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
 # kunci; batas 14).
 _sisip_sub_kft7("retur-koreksi", _S("retur-qc", "Retur: pemeriksaan & kiriman"), sesudah="retur")
 # ── akhir blok KF-T7 ──
+# G1-D — urutan kota pengambilan stok (`allocation.city_fallback_order`); "Memilih stok untuk pesanan" sudah 14 kunci.
+_sisip_sub_kft7("stok", _S("kota-pengambilan", "Kota pengambilan stok"), sesudah="memilih-stok")
 # BSK (Barang BS, spec §11) — nilai barang BS: makloon dinilai nol & persen nilai sesudah turun mutu (`config_catalog_bs.py`).
 _sisip_sub_kft7("stok", _S("bs", "Barang BS (sortir)"))
 # G8-A — tautan & PDF katalog untuk pelanggan: masa berlaku, batas artikel, batas buka (`config_catalog_ekatalog.py`).
 _sisip_sub_kft7("penjualan", _S("ekatalog", "E-katalog untuk pelanggan"))
+# G6-D — target & jarak kunjungan sales, usulan toko, prospek diam (`config_catalog_kunjungan.py`).
+_sisip_sub_kft7("penjualan", _S("kunjungan", "Kunjungan sales & prospek"))
+# G7-L6 — sub-judul yang bukan soal persetujuan (pemberitahuan, tenggat pengingat, meja kerja, rujukan dokumen, tanda
+# tangan) punya kelompok sendiri, tampil di Pengaturan › Dokumen & Notifikasi. Katalog boleh tetap menulis
+# `group="persetujuan"` (atau id lama `notifikasi`/`dokumen`) dengan sub-judul ini: `E()` memasukkannya ke kelompok baru.
+PINDAH_SUB = ("pemberitahuan", "tenggat-pengingat", "meja-kerja", "rujukan-dokumen", "tanda-tangan")
+_pers = next(g for g in GROUPS if g["id"] == "persetujuan")
+GROUPS.append({"id": "pengingat-dokumen", "label": "Pengingat & dokumen", "order": 15,
+               "question": "Siapa diingatkan dan kapan, serta bagaimana dokumen saling merujuk dan ditandatangani?",
+               "sections": [s for s in _pers["sections"] if s["id"] in PINDAH_SUB]})
+_pers["sections"] = [s for s in _pers["sections"] if s["id"] not in PINDAH_SUB]
+del _pers
+# G7-L6 — "Tanya KN: arti angka & hak lihat" sudah 14 kunci dan mencampur tiga urusan: pengenal gambar desain dan
+# peringatan otomatis diberi sub-judul sendiri.
+_sisip_sub_kft7("sistem", _S("tanya-kn-peringatan", "Tanya KN: peringatan otomatis"), sesudah="tanya-kn")
+_sisip_sub_kft7("sistem", _S("gambar-desain", "Pengenal gambar desain"), sesudah="tanya-kn-privasi")
 GROUP_IDS = {g["id"] for g in GROUPS}
 SECTION_IDS: Dict[str, Dict[str, Dict[str, Any]]] = {g["id"]: {x["id"]: x for x in g["sections"]} for g in GROUPS}
 
@@ -234,12 +252,12 @@ GROUP_ALIASES: Dict[str, Tuple[str, str]] = {
     "makloon": ("pembelian", "makloon"),
     "tampilan": ("sistem", "menu"),
     "amandemen": ("retur-koreksi", "koreksi"),
-    "dokumen": ("persetujuan", "rujukan-dokumen"),
+    "dokumen": ("pengingat-dokumen", "rujukan-dokumen"),
     "bank": ("bank-kasus", "bank"),
     "kasus": ("bank-kasus", "kasus"),
     "kontrabon": ("pembelian", "tagihan"),
     "antar-entitas": ("pajak-pembukuan", "antar-pt"),
-    "notifikasi": ("persetujuan", "pemberitahuan"),
+    "notifikasi": ("pengingat-dokumen", "pemberitahuan"),
     "asisten-analitik": ("sistem", "tanya-kn"),
     "retur": ("retur-koreksi", "retur"),
 }
@@ -275,6 +293,44 @@ def themes_for(key: str) -> List[str]:
 LIST_ITEMS = ("options", "roles", "int_asc", "text")
 #: KF-T4 — kunci teks yang nilainya rujukan ke master: Syarat Bayar · satuan · departemen SDM.
 REFS = ("payment_term", "uom", "department")
+
+#: G7-L6 — angka 0 yang artinya BUKAN nol (dari teks bantuan kuncinya): layar menulis kalimat ini, bukan "0" atau "Rp 0".
+#: Kunci yang nolnya memang nol (mis. masa tenggang 0 hari) tidak ditulis di sini.
+ARTI_NOL: Dict[str, str] = {
+    **{k: "Tanpa batas" for k in (
+        "ar.default_credit_limit", "payment.penalty_cap_pct", "payment.variance_writeoff_max_amount",
+        "pembayaran.titipan_batas_nominal", "kas.pd_terbuka_maks", "kas.batas_biaya_tanpa_tagihan",
+        "case.refund_max_amount", "sales.keep_max_age_days", "commission.default_margin_cap_pct",
+        "periode.max_days_after_close", "hr.bpjs.kes_ceiling", "hr.bpjs.jp_ceiling", "inventory.min_cut_qty",
+        "receiving.ocr_monthly_budget_usd", "ai.tindakan_maks_per_hari")},
+    **{k: "Tanpa pengingat" for k in (
+        "returns.supplier_reminder_days", "interco_payment.reminder_days", "pelanggan.hari_pengingat_sebelum",
+        "tagihan_biaya.pengingat_akhir_templat_hari", "makloon.peringatan_sebelum_tenggat_hari")},
+    **{k: "Tanpa tenggat" for k in ("pembayaran.titipan_tenggat_setor_hari", "tugas.tenggat_bawaan_hari")},
+    **{k: "Tidak dipakai" for k in ("amendment.approval_threshold_amount", "amendment.approval_threshold_pct")},
+    "amendment.require_note_above": "Tidak diwajibkan",
+    "payment.plan_required_above_amount": "Tidak diwajibkan",
+    "payment.default_dp_percent": "Tanpa uang muka",
+    "ar.denda_rate_pct_per_month": "Tanpa denda",
+    "ar.izin_kredit_masa_berlaku_hari": "Tidak kedaluwarsa",
+    "case.require_approval_above": "Tidak perlu disetujui",
+    "case.high_amount_threshold": "Tidak dipakai",
+    "interco_payment.cutoff_day": "Belum diatur",
+    "interco_payment.payment_day": "Akhir bulan",
+    "hr.potongan_telat_per_menit": "Tidak dipotong",
+    "hr.overtime.ambang_menit": "Semua dihitung",
+    "receiving.min_photo_short_side_px": "Tidak diperiksa",
+    "receiving.ocr_budget_warn_pct": "Tanpa pemberitahuan",
+    "ai.monthly_budget_usd": "Dimatikan",
+    "ai.template_cache_minutes": "Selalu dihitung ulang",
+}
+
+#: G7-L6 — hampir semua kunci gaji berisiko tinggi (alasan wajib), jadi tanda di setiap baris tidak berarti apa-apa.
+#: Tanda di daftar hanya untuk yang mengubah pajak atau potongan SEMUA karyawan sekaligus.
+RISIKO_NYATA_SDM = frozenset({
+    "hr.ter_enabled", "hr.pph21.ter_table", "hr.pph21.ptkp_to_ter", "hr.ptkp_table", "hr.pph21.pasal17_table",
+    "hr.jkk_classes", "hr.feature_toggles.bpjs_kesehatan", "hr.feature_toggles.bpjs_ketenagakerjaan",
+    "hr.feature_toggles.pph21", "hr.payroll_commission_mode", "hr.overtime.sumber"})
 
 _REGISTRY: Dict[str, Dict[str, Any]] = {}
 _ORDER: List[str] = []
@@ -370,6 +426,8 @@ def E(
     if group not in GROUP_IDS:
         raise ValueError(f"config_registry[{key}]: group tidak ada di GROUPS maupun GROUP_ALIASES")
     section = section or alias_section
+    if group == "persetujuan" and section in PINDAH_SUB:   # G7-L6
+        group = "pengingat-dokumen"
     if not section:
         raise ValueError(f"config_registry[{key}]: section (sub-judul) wajib diisi — KF-T4")
     if section not in SECTION_IDS[group]:
@@ -466,6 +524,9 @@ def E(
         "lengkap": bool(lengkap),
         "ref": ref,
         "edit_at": dict(edit_at) if edit_at else None,
+        # G7-L6 — hanya untuk tampilan: kalimat pengganti angka 0 ("Tanpa batas") dan tanda risiko di daftar.
+        "zero_label": ARTI_NOL.get(key, ""),
+        "tanda_risiko": risk == "high" and (group != "sdm" or key in RISIKO_NYATA_SDM),
     }
     _REGISTRY[key] = entry
     _ORDER.append(key)
@@ -1093,5 +1154,6 @@ import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan bi
 import config_catalog_uang_muka  # noqa: E402,F401  (G5-B — uang muka pemasok: potong otomatis)
 import config_catalog_pihak  # noqa: E402,F401  (G6-D — ID pihak di baris jurnal & cek harian buku pembantu)
 import config_catalog_pelanggan  # noqa: E402,F401  (PLG-T4 — pelanggan kembar: HP & NPWP)
+import config_catalog_kunjungan  # noqa: E402,F401  (G6-D — kunjungan sales: target, jarak, usulan toko; prospek diam)
 import config_catalog_ekatalog  # noqa: E402,F401  (G8-A — e-katalog: masa berlaku, batas artikel, batas buka)
 import config_catalog_bs  # noqa: E402,F401  (BSK — nilai barang BS: makloon dinilai nol, nilai sesudah turun mutu)

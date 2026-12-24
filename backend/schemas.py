@@ -430,6 +430,7 @@ class WMSTaskCreate(BaseModel):
     # BUKAN "0 roll" yang menyesatkan). Diisi manual saat memesan (rencana), atau
     # DIHITUNG dari roll nyata saat penerimaan/pengiriman/retur (lihat §U.D rencana).
     qty_rolls: Optional[int] = Field(None, ge=0)
+    owner_entity_id: str = ""   # G3-A — pemilik barang untuk tugas manual orang gudang (kosong = PT aktif)
 
 
 class ScannerScan(BaseModel):
@@ -503,6 +504,10 @@ class RollReconcilePreviewIn(BaseModel):
     items: List[ReconcileItemIn]
     entity_id: str = ""
     all_entities: bool = False
+    customer_id: str = ""        # G1-D — saran mengikuti aturan lot toko
+    fulfillment_city: str = ""   # G1-D — kota pilihan sales ("Lokasi"); rollnya didahulukan
+    fulfillment_method: str = ""   # G1-D — "ambil" = hanya stok kota itu
+    fulfillment_site_id: str = ""  # G1-D — tempat ambil
 
 
 class SalesOrderItemIn(BaseModel):
@@ -547,6 +552,15 @@ class CatalogueSpecIn(BaseModel):
     soft_product_id: str = ""
 
 
+class LotApprovalIn(BaseModel):
+    """G1-D — toko "wajib satu lot" menyetujui lot berbeda. `lots` kosong = lot yang sedang ditawarkan, lalu
+    sisanya langsung diisi; `lots` diisi = hanya dicatat (Ganti Roll: orang memilih rollnya sendiri)."""
+    product_id: str = ""
+    approved_by: str = ""                  # nama orang TOKO yang setuju (yang mencatat = pengguna yang masuk)
+    note: str = ""
+    lots: List[str] = Field(default_factory=list, max_length=50)
+
+
 class SalesOrderCreate(BaseModel):
     customer_id: str
     shipping_address_id: str = ""      # G2-A — kosong = alamat kirim utama; "ambil sendiri" tidak butuh alamat
@@ -569,7 +583,8 @@ class SalesOrderCreate(BaseModel):
     tax_override: str = ""                 # F6 — paksa mode pajak: "" (ikut entitas) | "non_ppn"
     tax_override_reason: str = ""          # PK-45 (K-33) — wajib (≥ 10 huruf) bila tax_override == "non_ppn"
     fulfillment_method: str = "kirim"      # "kirim" (dikirim) | "ambil" (Order Pengambilan di gudang)
-    fulfillment_site_id: str = ""          # UAT 24 Okt (P8/P9) — lokasi gudang penjualan (POS); kosong = lokasi akun/PT
+    fulfillment_site_id: str = ""          # UAT 24 Okt (P8/P9) — satu lokasi (tempat ambil / klien lama); kosong = ikut kota
+    fulfillment_city: str = ""             # G1-D — kota pilihan sales ("Lokasi"); kosong = kota lokasi pesanan
     pickup_date: str = ""                  # ISO date; wajib bila fulfillment_method=="ambil" (hold picking s/d tgl ini)
     delivery_date: str = ""                # ISO date OPSIONAL; request tgl pengiriman bila fulfillment_method=="kirim" (tak boleh di masa lalu)
     # REVISI SAMPEL — jenis pesanan dipilih SEBELUM checkout: "regular" (PO biasa) | "sample".
@@ -578,6 +593,9 @@ class SalesOrderCreate(BaseModel):
     sample_billing: str = ""               # "free" | "paid" — wajib bila order_type=="sample"
     catalogue: Optional[CatalogueSpecIn] = None   # L06 LN-060 — server menyusun baris dari komponen catalogue
     quality_class: str = ""   # BSK — "" = pesanan reguler | "bs" = Pesanan BS (services/bs_penjualan.py)
+    # G1-D — toko "wajib satu lot" dan tidak ada satu lot yang cukup: "split" | "approved_mix" | "wait" ("" = tanya dulu)
+    lot_choice: str = ""
+    lot_approval: Optional[LotApprovalIn] = None   # wajib bila lot_choice == "approved_mix"
 
 
 class AllocationPreviewItem(BaseModel):
@@ -591,6 +609,9 @@ class AllocationPreviewIn(BaseModel):
     items: List[AllocationPreviewItem]
     entity_id: str = ""          # entitas penjual; kosong → default/owner customer
     customer_id: str = ""        # opsional (konteks kota; tidak mengubah ATP)
+    fulfillment_city: str = ""   # G1-D — kota pilihan sales (urutan gudang di pratinjau lot)
+    fulfillment_method: str = ""   # G1-D — "ambil" = hanya stok kota itu
+    fulfillment_site_id: str = ""  # G1-D — tempat ambil
 
 
 class InterCompanyTransferItem(BaseModel):
@@ -638,14 +659,6 @@ class BarcodeGenerate(BaseModel):
     target_type: str
     target_id: str
     label_size: str = "80x50mm"
-
-
-WAREHOUSE_PRIORITY = {
-    "Jakarta": ["Jakarta", "Bandung", "Surabaya"],
-    "Bandung": ["Bandung", "Jakarta", "Surabaya"],
-    "Surabaya": ["Surabaya", "Bandung", "Jakarta"],
-    "Denpasar": ["Surabaya", "Jakarta", "Bandung"],
-}
 
 
 # ─── Transfer Schemas ────────────────────────────────────────────────────────
@@ -929,6 +942,8 @@ class SalesReturnDecision(BaseModel):
     ack_flags: bool = False
     ack_note: str = ""
     roll_qty_overrides: Dict[str, float] = {}
+    # G6-C — alasan tetap menerima retur yang lewat batas (`return_exception_service.periksa_batas`).
+    window_reason: str = ""
 
 
 # ─── R1 — Inspeksi & Settle (state machine + 4 outcome + partial) ────────────

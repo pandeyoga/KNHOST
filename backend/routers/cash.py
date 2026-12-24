@@ -42,6 +42,15 @@ def _cash_list_query(actor: Dict[str, Any], ctx, entity_id: Optional[str]) -> Di
     return {"status": {"$ne": "void"}, "$or": or_clauses}
 
 
+async def _nama_rekening(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """G7-L4 — kolom "Rekening" daftar: nama rekening kas/bank tiap transaksi (`account_name`; kosong = belum tertaut)."""
+    ids = list({t.get("account_id") for t in items if t.get("account_id")})
+    if not ids:
+        return items
+    nama = {a["id"]: a.get("name") or "" async for a in db.bank_accounts.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1})}
+    return [{**t, "account_name": t.get("account_name") or nama.get(t.get("account_id"), "")} for t in items]
+
+
 @router.get("/cash-transactions")
 async def list_cash_transactions(
     request: Request, entity_id: str = None, cash_type: str = None, direction: str = None
@@ -69,7 +78,7 @@ async def list_cash_transactions(
         total = await db.cash_transactions.count_documents(query)
         items = await db.cash_transactions.find(query, {"_id": 0}).sort(CASH_SORT) \
             .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
-        return envelope(items, total, page, page_size)
+        return envelope(await _nama_rekening(items), total, page, page_size)
     rows = await db.cash_transactions.find(query, {"_id": 0}).sort("txn_date", -1).to_list(CASH_UNPAGED_LIMIT)
     return rows
 
@@ -190,9 +199,9 @@ async def create_cash_transaction(payload: CashTransactionCreate, request: Reque
     if _cor.kunci_dicadangkan(kunci):
         raise HTTPException(status_code=400, detail=_cor.PESAN_KUNCI_DICADANGKAN)
     sidik = _cor.sidik_isian(payload.model_dump(), entity_id)
-    lama = await _cor.kiriman_ulang(entity_id, kunci, sidik)
+    kunci, lama = await _cor.kiriman_berlaku(entity_id, kunci, sidik)
     if lama is not None:
-        return _cor.jawab_diajukan(lama)
+        return _cor.jawab_diajukan(lama, diputar=True)
     # Kas & Bank 1 (Tugas 5) — kategori Transfer/Top-up ditutup untuk kas manual baru (Pindah Dana menggantikannya).
     # Hanya pintu manual ini; `create_cash` (dipakai Pindah Dana, `ref_type="fund_transfer"`) tidak dijaga.
     from services import cash_ledger as _cl

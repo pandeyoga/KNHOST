@@ -22,7 +22,7 @@ from db import db
 from dependencies import require_permission, current_user, audit
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
-from pagination import is_paged, get_page_params, fetch_page, envelope
+from pagination import is_paged, paged_with_counts
 from schemas import GenericPatch
 from schemas_hr_attendance import (
     HrShiftCreate, HrGeofenceCreate, HrDeviceCreate,
@@ -302,15 +302,17 @@ async def deactivate_device(dev_id: str, request: Request) -> Dict[str, Any]:
 @router.get("/hr/attendance")
 async def list_attendance(request: Request, entity_id: str = None, date_from: str = None,
                           date_to: str = None, employee_id: str = None,
-                          status: str = None):
+                          status: str = None, belum_absen: bool = False):
     """Kehadiran harian (scoped). Default: hari ini bila tanpa rentang tanggal.
-    T-03 Lapis 4 — opt-in paginasi (`?page=&page_size=`) → envelope; tanpa param → array (kompatibel)."""
+    T-03 Lapis 4 — opt-in paginasi (`?page=&page_size=`) → envelope; tanpa param → array (kompatibel).
+    G7-L5 — berhalaman: `q` (nama/kode/shift) + `counts` per status; `belum_absen=1` pada satu tanggal menambah daftar
+    karyawan yang belum absen hari itu."""
     await require_permission(request, "hr", "view")
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {}
     if employee_id:
         q["employee_id"] = employee_id
-    if status:
+    if status and not is_paged(request):
         q["status"] = status
     if date_from or date_to:
         rng: Dict[str, Any] = {}
@@ -323,9 +325,12 @@ async def list_attendance(request: Request, entity_id: str = None, date_from: st
         q["date"] = att.wib_today()
     q = resolve_list_scope("hr_attendance", q, ctx, entity_id)
     if is_paged(request):
-        page, page_size, _, _ = get_page_params(request, default_size=50)
-        items, total = await fetch_page(db.hr_attendance, q, page, page_size, sort_field="date", sort_dir=-1)
-        return envelope(items, total, page, page_size)
+        out = await paged_with_counts(request, db.hr_attendance, q, ("employee_name", "employee_code", "shift_name"),
+                                      status or "", sort_field="date")
+        if belum_absen and date_from and date_from == date_to:
+            emp_q = resolve_list_scope("hr_employees", {"id": employee_id} if employee_id else {}, ctx, entity_id)
+            out["belum_absen"] = await att.belum_absen(emp_q, date_from)
+        return out
     rows = await db.hr_attendance.find(q, {"_id": 0}).sort([("date", -1), ("clock_in", 1)]).to_list(3000)
     return rows
 

@@ -142,6 +142,6 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
     {["create", "edit"].includes(modal) && <FamilyForm template={modal === "edit" ? family : null} axisConfig={meta?.variant_axes} currentUser={currentUser} onClose={() => setModal("")} onSaved={async id => { setModal(""); setNotice("Induk produk tersimpan."); await load(); await open(id); }} />}
     {modal === "generate" && family && <GenerateVariants template={family} onClose={() => setModal("")} onDone={async r => { setModal(""); setNotice(`${r.created} SKU dibuat${r.skipped ? `; ${r.skipped} kombinasi sudah ada` : ""}.`); await refresh(); }} />}
     {modal === 'link' && family && <LinkExistingVariant template={family} onClose={() => setModal('')} onSaved={async () => { setModal(''); setNotice('SKU tertaut tanpa mengganti ID dan dokumennya.'); await refresh(); }} />}
-    {["variant", "new-variant"].includes(modal) && family && <VariantEditor template={family} product={modal === "variant" ? selected : null} onClose={() => setModal("")} onSaved={async () => { setModal(""); setNotice("SKU tersimpan."); await refresh(); }} />}
+    {["variant", "new-variant"].includes(modal) && family && <VariantEditor bolehSorot={can(currentUser?.permissions, "etalase", "update")} template={family} product={modal === "variant" ? selected : null} onClose={() => setModal("")} onSaved={async () => { setModal(""); setNotice("SKU tersimpan."); await refresh(); }} />}
   </div>;
 }

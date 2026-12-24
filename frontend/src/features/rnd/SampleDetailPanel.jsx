@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { OrderBriefPhotos, WantedColors, sampleColors } from "../../components/OrderBrief";   // G1-A
+import PerkiraanSelesai from "../../components/PerkiraanSelesai";   // G6-A
 import { RevisionBadge, sampleRevisionCount } from "../../components/RevisionProgress";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
@@ -275,6 +276,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
           ["Sample diterima", tanggalAtauBelum(sample.finished_at), "sample-detail-finished"],
           ["Diserahkan", sample.delivered_at ? `${tanggalAtauBelum(sample.delivered_at)}, ${deliverLabel(sample.delivered_to, deliverTargets)}${sample.delivered_to_name ? ` (${sample.delivered_to_name})` : ""}` : "Belum", "sample-detail-delivered"],
         ]} />
+        <PerkiraanSelesai jenis="sample" dok={sample} className="border-b border-kn-row py-1.5 max-sm:text-fs-14" onSaved={() => { load(); onChanged?.(); }} />
       </Bagian>
 
       <Bagian judul="Riwayat">

@@ -5,10 +5,12 @@ Tidak ada data mock: notifikasi dihitung dari kondisi nyata di
 kedaluwarsa). Dedupe berbasis `ref` agar tidak menumpuk duplikat.
 """
 import logging
+import re
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timezone, timedelta
 from db import db
 from core_utils import new_id, now_iso, safe_doc, rupiah
+from services.book_date import tanggal_buku
 from services.inventory_service import product_summary
 logger = logging.getLogger(__name__)
 
@@ -50,7 +52,7 @@ async def create_addressed(
 
     people = await aud.resolve_recipients(
         permission=permission, division=division, roles=roles,
-        entity_id=kw.get("entity_id"), also_users=also_users)
+        entity_id=kw.get("entity_id"), also_users=also_users, warehouse_id=kw.get("warehouse_id") or "")
     base_ref = str(kw.pop("ref", "") or "")
     skip = {str(x) for x in exclude_users if x}
     out: List[Dict[str, Any]] = []
@@ -71,9 +73,13 @@ async def create_notification(
     link: str = "", entity_id: Optional[str] = None, recipient_role: str = "all",
     recipient_user: Optional[str] = None, ref: str = "", dedupe: bool = True,
     dedupe_scope: str = "unread",
-    action_type: str = "", action_id: str = "", action_role: str = "",
+    action_type: str = "", action_id: str = "", action_role: str = "", doc_type: str = "", doc_id: str = "",
+    warehouse_id: str = "",
 ) -> Optional[Dict[str, Any]]:
     """Buat 1 notifikasi. Return None bila di-dedupe.
+
+    `doc_type`/`doc_id` (G2-B) = dokumen yang dibicarakan. Kosong = diturunkan dari `ref`/`action_id`
+    (`notification_doc_ref.rujukan`), jadi pemanggil lama tidak perlu diubah.
 
     `dedupe_scope`:
     - `"unread"` (default, perilaku lama) → dilewati bila masih ada notifikasi
@@ -88,10 +94,13 @@ async def create_notification(
       menagih lagi begitu pesannya dibaca — dan dua mesin kembali menagih dokumen
       yang sama tiap hari (kotak yang isinya berulang berhenti dibaca orang).
 
+    - `"terbuka"` (G2-B, giliran) → dilewati bila notifikasi yang sama masih belum SELESAI (`resolved_at` belum ada),
+      dibaca atau belum.
+
     `action_type`/`action_id`/`action_role` → aksi inline (mis. approve PO langsung
     dari kartu notifikasi). `action_role` = role minimum yang boleh aksi.
     """
-    day = now_iso()[:10]
+    day = tanggal_buku()   # G1-I (X1-13) — "sekali sehari" dihitung per hari WIB (dulu berganti pukul 07.00)
     dedupe_key = f"{notif_type}:{ref}:{day}" if ref else ""
     if dedupe and ref:
         if dedupe_scope == "day":
@@ -101,8 +110,14 @@ async def create_notification(
             if await db.notifications.find_one({"type": notif_type, "ref": ref},
                                                {"_id": 1}):
                 return None
+        elif dedupe_scope == "terbuka":
+            if await db.notifications.find_one({"type": notif_type, "ref": ref, "resolved_at": {"$exists": False}}, {"_id": 1}):
+                return None
         elif await _has_unread(notif_type, ref):
             return None
+    if not (doc_type and doc_id):
+        from services.notification_doc_ref import rujukan
+        doc_type, doc_id = await rujukan(notif_type, ref, action_id)
     doc = {
         "id": new_id("ntf"), "entity_id": entity_id,
         "recipient_role": recipient_role, "recipient_user": recipient_user,
@@ -110,7 +125,10 @@ async def create_notification(
         "severity": severity, "ref": ref, "dedupe_key": dedupe_key,
         "read": False, "created_at": now_iso(),
         "action_type": action_type, "action_id": action_id, "action_role": action_role,
+        "doc_type": doc_type, "doc_id": doc_id,
     }
+    if warehouse_id:   # G3-A — kabar pekerjaan gudang: petugas gudang itu menerimanya walau PT-nya bukan penugasannya
+        doc["warehouse_id"] = warehouse_id
     await db.notifications.insert_one(doc)
     clean = safe_doc(doc)
     try:  # DS-T5 — sinyal "data seketika" lonceng (spec §5.2-2, §11-6); best-effort, tidak menggagalkan notifikasi.
@@ -135,7 +153,7 @@ async def create_notification(
 
 
 async def resolve_action(action_type: str, action_id: str, *, outcome: str = "",
-                         actor: str = "") -> int:
+                         actor: str = "", kecuali_ref: str = "") -> int:
     """Tutup notifikasi AKSI yang permintaannya sudah diputus.
 
     MASALAH YANG DISELESAIKAN: notifikasi "menunggu persetujuan" tetap menyala di
@@ -147,13 +165,16 @@ async def resolve_action(action_type: str, action_id: str, *, outcome: str = "",
     `resolved_at`/`resolution` sehingga aksi inline hilang tetapi riwayat tetap
     bisa dibaca. Aman dipanggil berkali-kali (idempotent) dan tidak pernah
     menggagalkan alur pemanggilnya.
+
+    `kecuali_ref` (G2-B) — notifikasi ber-`ref` ini (tanpa akhiran `#<akun>`) tidak ikut ditutup.
     """
     if not action_type or not action_id:
         return 0
+    lewati = {"ref": {"$not": re.compile(f"^{re.escape(kecuali_ref)}(#|$)")}} if kecuali_ref else {}
     try:
         res = await db.notifications.update_many(
             {"action_type": action_type, "action_id": action_id,
-             "resolved_at": {"$exists": False}},
+             "resolved_at": {"$exists": False}, **lewati},
             {"$set": {"read": True, "read_at": now_iso(), "resolved_at": now_iso(),
                       "resolution": (outcome or "selesai")[:120], "resolved_by": actor}},
         )
@@ -205,7 +226,8 @@ async def generate_system_notifications() -> int:
     from services.nilai_pengaturan import nilai
     division = str(await value_of("notif.low_stock_division", {"entity_id": ""}) or "").strip()
     bawaan_qty = float(await nilai("inventory.low_stock_default_qty"))   # KF-T7 — barang tanpa titik pesan ulang
-    products = await db.products.find({"status": "active"}, {"_id": 0}).to_list(300)
+    # G1-I (X1-12) — BS kiloan tidak pernah dibeli ulang, jadi tidak diperingatkan
+    products = await db.products.find({"status": "active", "bs_kiloan": {"$ne": True}}, {"_id": 0}).to_list(300)
     for product in products:
         summary = await product_summary(product["id"])
         threshold = float(product.get("reorder_point") or 0) or bawaan_qty

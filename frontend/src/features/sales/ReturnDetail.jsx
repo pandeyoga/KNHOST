@@ -43,7 +43,8 @@ import { AttachmentThumb } from "../../components/AttachmentThumb";   // UAT 24 
 import MediaLightbox from "../../components/MediaLightbox";   // 23 Okt — detail & keputusan PER ROLL
 import Qc2ApprovalFields, { useQc2Approval } from "./returns/Qc2ApprovalFields";   // RQC-T12 — tanda & perkiraan ikut ACC
 import { Qc2GoodsStagePill, Qc2RollLocations } from "./returns/Qc2GoodsStage";
-import { isQc2 } from "./returns/qc2Labels";
+import { UANG_SELESAI_LABEL, isQc2 } from "./returns/qc2Labels";
+import InfoPengajuan from "./retur/InfoPengajuan";   // G6-C — permintaan toko & cara barang kembali
 import Qc2FatePanel from "./returns/Qc2FatePanel";   // RQC-T13 — nasib barang per roll
 
 const TERMINAL = ["refund_settled", "credit_settled", "nego_settled", "settled", "rejected", "cancelled"];
@@ -93,7 +94,7 @@ export default function ReturnDetail({
   // RQC-T12 — retur qc2: uang diproses Finance (`sales_return.post`); retur lama tetap `approve`.
   const qc2 = isQc2(ret);
   const canFin = qc2 ? can(perms, "sales_return", "post") : canApprove;
-  const qc2Appr = useQc2Approval(ret);
+  const qc2Appr = useQc2Approval({ ...ret, window_exception: enriched?.window_exception });
 
   // F3 — ambil detail Nota Kredit bila retur sudah menghasilkan credit note.
   useEffect(() => {
@@ -174,7 +175,10 @@ export default function ReturnDetail({
     }
   }
   const detailRet = enriched?.items?.length ? { ...ret, items: enriched.items } : ret;   // + nomor roll & SKU
-  const showShipment = ["approved", "inspecting"].includes(ret.status) || !!ret.return_shipment;
+  // G6-C — alur dua tahap: cara barang kembali sudah diisi di form pengajuan (`InfoPengajuan`), tidak ditanya lagi di sini.
+  const showShipment = !qc2 && (["approved", "inspecting"].includes(ret.status) || !!ret.return_shipment);
+  // uang selesai ≠ barang selesai; yang ditolak/dibatalkan hanya dikembalikan ke pelanggan (Meja Gudang), tidak dipindai masuk
+  const barangJalan = qc2 ? !!enriched?.goods_open && !["rejected", "cancelled"].includes(ret.status) : !isTerminal;
   const TABS = [
     { key: "ringkasan", label: "Ringkasan" },
     { key: "logistik", label: "Logistik & perjalanan" },
@@ -207,7 +211,7 @@ export default function ReturnDetail({
       {/* Di dalam jendela: tombol × sudah menutup; baris kembali hanya bila datang dari layar lain ("Kembali ke Meja …"). */}
       <DetailHeader onBack={dalamJendela && !origin ? undefined : onBack} backLabel="Kembali ke Daftar Retur" backTestId="return-back-btn"
         icon={RotateCcw} title={ret.number} titleTestId="return-number"
-        badges={<><ReturnTypeBadge type={ret.return_type} /><ReturnStatusPill status={ret.status} flow={ret.flow} /><Qc2GoodsStagePill ret={ret} /></>}
+        badges={<><ReturnTypeBadge type={ret.return_type} /><ReturnStatusPill status={ret.status} flow={ret.flow} goodsStage={ret.goods_stage} /><Qc2GoodsStagePill ret={ret} /></>}
         subtitle={<>
           Pesanan: <strong>{ret.order_number}</strong>
           {ret.customer_name && <> · Pelanggan: <strong>{ret.customer_name}</strong></>}
@@ -248,7 +252,7 @@ export default function ReturnDetail({
           )}
           {["refund_settled", "credit_settled", "nego_settled", "settled"].includes(ret.status) && (
             <div className="info-chip success" data-testid="return-outcome-chip">
-              <CheckCircle2 size={13} /> Selesai{ret.outcome ? `: ${OUTCOME_LABEL[ret.outcome] || ret.outcome}` : ""}
+              <CheckCircle2 size={13} /> {qc2 ? UANG_SELESAI_LABEL : "Selesai"}{ret.outcome ? `: ${OUTCOME_LABEL[ret.outcome] || ret.outcome}` : ""}
               {ret.settled_by ? ` · oleh ${ret.settled_by}` : ""}
             </div>
           )}
@@ -294,7 +298,8 @@ export default function ReturnDetail({
 
       {/* ── RINGKASAN: roll yang diretur + langkah yang sedang berjalan ── */}
       <div hidden={tab !== "ringkasan"} className="mt-3 space-y-3" data-testid="return-tabpanel-ringkasan">
-        {qc2Appr.active && canApprove && <Qc2ApprovalFields ret={detailRet} value={qc2Appr.value} onChange={qc2Appr.setValue} />}
+        <InfoPengajuan ret={ret} />
+        {qc2Appr.active && canApprove && <Qc2ApprovalFields ret={{ ...detailRet, window_exception: enriched?.window_exception }} value={qc2Appr.value} onChange={qc2Appr.setValue} />}
         <Qc2RollLocations ret={detailRet} />
         {qc2 && (fullView || canInspect) && <Qc2FatePanel ret={detailRet} currentUser={currentUser} onChanged={refetchReturn} />}
         {showShipment && <ReturnShipmentPanel ret={detailRet} canEdit={canScan && !isTerminal} onChanged={refetchReturn} />}
@@ -379,7 +384,7 @@ export default function ReturnDetail({
             )}
             {creditNote?.cogs_amount > 0 && (
               <div className="section-notes tabular-nums" data-testid="credit-note-cogs">
-                Pembalikan HPP (barang kembali ke stok): {formatCurrency(creditNote.cogs_amount)}
+                Pembalikan HPP ({isQc2(ret) && ret.goods_open ? "barang retur dalam perjalanan" : "barang kembali ke stok"}): {formatCurrency(creditNote.cogs_amount)}
               </div>
             )}
             <div className="section-notes text-muted">
@@ -393,7 +398,7 @@ export default function ReturnDetail({
       {/* ── LOGISTIK & PERJALANAN: biaya kirim, scan per roll antar-gudang ── */}
       <div hidden={tab !== "logistik"} className="mt-3 space-y-3" data-testid="return-tabpanel-logistik">
         {fullView && <ReturnLogisticsPanel key={`${ret.id}-${ret.status}`} ret={ret} onChanged={refetchReturn} />}
-        <ReturnTimelinePanel ret={ret} canEdit={canScan && !isTerminal} onChanged={refetchReturn} />
+        <ReturnTimelinePanel ret={ret} canEdit={canScan && barangJalan} onChanged={refetchReturn} />
       </div>
 
       {/* ── KEBIJAKAN & KEPUTUSAN: kelayakan, pengecualian, kompensasi, pengganti, disposisi ── */}

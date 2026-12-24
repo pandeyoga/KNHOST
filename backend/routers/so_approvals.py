@@ -8,6 +8,7 @@ Endpoint:
   POST /sales-orders/{id}/request-credit-approval    — minta approval kredit (over-limit)
   POST /sales-orders/{id}/approvals/{aid}/decide      — approver putuskan (approve|reject)
   POST /sales-orders/{id}/approvals/{aid}/evidence    — unggah bukti (multipart)
+  POST /sales-orders/{id}/lot-approval                — catat persetujuan toko atas lot berbeda (G1-D)
   GET  /approvals/queue                                — inbox approver (flat lintas SO)
 
 Koleksi detail tetap dipakai: price_approvals (pra_), credit_overrides (cro_).
@@ -21,10 +22,10 @@ from pymongo import ReturnDocument
 
 from db import db
 from dependencies import require_permission, require_any_permission, audit
-from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
+from core_utils import new_id, now_iso, safe_doc, strip_cost_fields, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_scope_ids
 from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
-from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision
+from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision, LotApprovalIn
 from services import so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
@@ -259,7 +260,7 @@ async def request_credit_approval(order_id: str, payload: SoCreditApprovalReques
     # bersamaan tidak boleh sama-sama lolos cek "belum ada entri kredit pending".
     from services import atomic_claim as _saga
     from services import credit_override_service as _cos
-    await _saga.claim("sales_orders", order_id, "so_request_credit_approval", actor=actor["name"])
+    await _saga.claim_terbaca("sales_orders", order, "so_request_credit_approval", actor=actor["name"])
     try:
         izin = await _cos.create(customer, order.get("entity_id", DEFAULT_ENTITY_ID), scope="pesanan", amount=amount,
                                  reason_code=(payload.reason_code or "").strip() or "cr_lain",
@@ -302,6 +303,19 @@ async def so_entry_kind(order: Dict[str, Any], entry: Dict[str, Any]) -> tuple:
     return kind, amount
 
 
+@router.post("/sales-orders/{order_id}/lot-approval")
+async def record_lot_approval(order_id: str, payload: LotApprovalIn, request: Request) -> Dict[str, Any]:
+    """G1-D (keputusan pemilik 7) — toko "wajib satu lot" setuju sisa pesanannya dari lot berbeda. Yang memutuskan toko;
+    pengguna yang masuk MENCATATNYA (nama orang toko wajib), lalu sisanya langsung dicoba dicadangkan dari stok."""
+    actor = await require_permission(request, "order", "update")
+    await owner_scope.ambil_dokumen(request, "sales_orders", order_id, aktor=actor, ubah=True, pt_aktif=True,
+                                    tidak_ada="Order tidak ditemukan")   # PT yang sedang aktif + pemilik pesanan
+    from services import alokasi_pesanan as ap, backorder_service
+    penyetuju = ap.periksa_penyetuju(payload.model_dump())
+    hasil = await backorder_service.setujui_lot(order_id, payload.product_id, penyetuju, actor, payload.lots)
+    return {**hasil, "order": strip_cost_fields(await _load_so(order_id, await entity_ctx(request)), actor.get("role"))}
+
+
 @router.post("/sales-orders/{order_id}/approvals/{approval_id}/decide")
 async def decide_approval(order_id: str, approval_id: str, payload: SoApprovalDecision, request: Request) -> Dict[str, Any]:
     # RBAC — keputusan approval butuh order.approve (sales TIDAK punya → 403).
@@ -342,9 +356,9 @@ async def decide_approval(order_id: str, approval_id: str, payload: SoApprovalDe
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO atas entri approval INI: dua penyetuju yang
     # menekan bersamaan tidak boleh sama-sama menulis harga/kredit + memutuskan entri.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order_id, f"so_approval_decide:{approval_id}",
-                      precondition={"pending_approvals": {"$elemMatch": {"id": approval_id, "status": "pending"}}},
-                      actor=actor["name"], detail="Entri approval sudah diputuskan pihak lain. Muat ulang layar.")
+    await _saga.claim_terbaca("sales_orders", order, f"so_approval_decide:{approval_id}",
+                              precondition={"pending_approvals": {"$elemMatch": {"id": approval_id, "status": "pending"}}},
+                              actor=actor["name"], detail="Entri approval sudah diputuskan pihak lain. Muat ulang layar.")
     try:
         return await _apply_decision(order_id, order, pa, entry, approval_id, new_status, payload, actor)
     finally:

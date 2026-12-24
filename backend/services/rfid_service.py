@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc
+from services.book_date import awal_hari
 
 # RF-17 — kandidat tag = SATU definisi stok fisik (roll_service) + roll yang sedang bergerak/diterima.
 from services.roll_service import PHYSICAL_ROLL_STATUSES as _PHYS  # noqa: E402
@@ -537,7 +538,7 @@ async def rfid_summary(scope_ids: List[str], warehouse_id: Optional[str]) -> Dic
     devices_total = await db.rfid_devices.count_documents(dev_q)
     devices_online = await db.rfid_devices.count_documents({**dev_q, "status": "online"})
 
-    today = now_iso()[:10]
+    today = awal_hari()   # G1-I (X1-13) — kartu "hari ini" sejak 00.00 WIB (hanya hitungan layar)
     read_q: Dict[str, Any] = {"timestamp": {"$gte": today}}
     if warehouse_id:
         read_q["warehouse_id"] = warehouse_id

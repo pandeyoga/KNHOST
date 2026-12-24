@@ -9,6 +9,7 @@ import Button from "../../../components/Button";
 import { DualName } from "../../../components/DualName";
 import OrderBriefPanel from "../../../components/OrderBrief";   // G1-A
 import QtyDual from "../../../components/QtyDual";      // FASE U — dua satuan
+import PerkiraanSelesai from "../../../components/PerkiraanSelesai";   // G6-A
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";   // FIX-6 × FIX-8 — penanda baris PO
 import DocRefsPanel from "../../documents/trace/DocRefsPanel";
@@ -168,6 +169,7 @@ export default function PODetailPanel({ po, currentUser, onAmend, onChanged, onO
         papan.colors && ["Warna", papan.colors],
         po.notes && ["Keterangan", po.notes],
       ]} />
+      <PerkiraanSelesai jenis="po" dok={po} className="border-b border-kn-row py-1.5 max-sm:text-fs-14" onSaved={() => onChanged?.()} />
 
       <Bagian judul={`Barang (${items.length})`} testId="po-detail-items">
         <ResponsiveTable testId="po-items" rows={items} rowKey={(_, i) => `b${i}`} columns={KOLOM_BARANG} rowTestId={(_, i) => `po-item-${i}`} empty="PO ini belum punya barang." />

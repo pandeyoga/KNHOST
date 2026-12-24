@@ -8,7 +8,7 @@ import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { askReason } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";   // GRG-T6 — `detail` galat kirim bisa objek {code, message}
-import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import useReceivingMode from "../../hooks/useReceivingMode";
 import { MATERIAL_FLOW_BADGE } from "../../constants/makloonVocab";
@@ -256,7 +256,8 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
     // MP-T4a (K-62/K-66) — kain langsung dari mitra ini ke mitra langkah berikut, tanpa singgah di gudang.
     const bisaTeruskan = canForward && s.status === "issued" && berikut?.status === "pending" && berikut.material_flow !== "service_only";
     const rumus = [...(s.estimate?.explain || []), ...((s.tariff_actual || s.tariff_plan)?.explain || [])];
-    const diMitra = Number(s.material_value || 0) - (s.material_returns || []).reduce((t, r) => t + Number(r.value || 0), 0)
+    // G3-A — nilai yang disembunyikan ditampilkan apa adanya, bukan dihitung jadi angka.
+    const diMitra = isMasked(s.material_value) ? s.material_value : Number(s.material_value || 0) - (s.material_returns || []).reduce((t, r) => t + Number(r.value || 0), 0)
       - (s.material_losses || []).filter((x) => x.status === "posted").reduce((t, x) => t + Number(x.value || 0), 0);
     return (
       <div key={s.seq} data-testid={`mko-step-${s.seq}`} className="space-y-2 py-3 text-fs-14">

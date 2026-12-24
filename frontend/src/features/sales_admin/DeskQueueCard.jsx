@@ -5,9 +5,9 @@
  * Rancang ulang meja gelombang 1 (spek 2026-11-25 §5.2, §5.5; pemilik 25 Nov):
  *  1. Ukuran TETAP di desktop (≥ 640 px): `DESK_CARD_CLASS` sama untuk kartu berisi, < 5 baris, kosong ("bersih" di
  *     tengah), memuat (kerangka) — kartu berdampingan tidak lagi naik-turun. Di HP tinggi mengikuti isi.
- *  2. Kepala satu baris: ikon · judul · jumlah · "tertua n hari" · ? (penjelasan antrean) · nilai (bukan untuk antrean
- *     jumlah dokumen). Bilah cari/saring/urut hanya bila ada baris. Kaki satu baris: pager · catatan baris terpotong ·
- *     "Memuat ulang…".
+ *  2. Kepala dua baris supaya judul utuh: ikon · judul · jumlah · ? (penjelasan antrean), lalu "Tertua n hari" · nilai (bukan
+ *     untuk antrean jumlah dokumen). Bilah cari/saring/urut hanya bila ada baris. Kaki satu baris: pager · catatan baris
+ *     terpotong · "Memuat ulang…". Antrean kosong tidak memakai kartu ini, tetapi satu baris di `DeskQueueGrid`.
  *  3. Baris RINGKAS (nomor · pihak | status · PT · umur | nilai · aksi) — keterangan & waktu masuk pindah ke pop-up
  *     `DeskRowDetail`. Seluruh baris bisa diklik/Enter → pop-up; tombol aksi: aksi di tempat (`inPlace`) langsung
  *     dijalankan, aksi pindah layar membuka pop-up dulu (aksinya di sana, bertanda ikon pindah layar).
@@ -16,8 +16,9 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Inbox } from "lucide-react";
-import { formatCurrency, formatQty, isMasked } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty, isMasked } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
+import Button from "../../components/Button";
 import { HelpTip } from "../../components/ListPageParts";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
@@ -39,14 +40,14 @@ export const DESK_ROW_CLASS = "sm:h-14";
 /**
  * Tinggi tetap kartu di desktop — dihitung dari tinggi NYATA bagian-bagiannya (R10), satu-satunya tempat angka ini:
  *   bingkai `section-card` (garis atas + bawah)                       1 + 1 =   2
- *   kepala `h-11`                                                             44
+ *   kepala `h-16` (judul + baris umur & nilai)                                64
  *   garis + bilah saring `TableFilterBar` (`py-2` 16 + kontrol `h-8` 32)  1 + 48 =  49
  *   garis + 5 baris × `sm:h-14` 56 (garis pemisah di dalam tinggi baris)  1 + 280 = 281
- *   kaki `h-9` (garisnya di dalam tinggi kaki)                                36
- *                                                                     jumlah = 412 px
+ *   kaki `h-11` (garisnya di dalam tinggi kaki)                               44
+ *                                                                     jumlah = 440 px
  * Tailwind memerlukan nama kelas utuh di sumber, jadi angkanya tertulis langsung — ubah bersama bila satu bagian berubah.
  */
-export const DESK_CARD_CLASS = "flex flex-col sm:h-[412px]";
+export const DESK_CARD_CLASS = "flex flex-col sm:h-[440px]";
 
 /** `inPlace` dari daftar jenis aksi yang dikerjakan di meja tanpa pindah layar. */
 export const inPlaceOf = (kinds) => (row) => kinds.includes(row?.action_kind);
@@ -72,6 +73,7 @@ const FOOT_PAGER = "[&_.kn-pager-wrap]:shrink-0 [&_.kn-pager]:flex-nowrap [&_.kn
 const kosong = (v) => v === null || v === undefined || v === "";
 
 function rowValueText(row, kind) {
+  if (row.value_text) return row.value_text;   // G6-C — antrean tanpa nilai uang boleh memberi keterangan singkat (mis. "Dijemput, 26 Des 2026")
   if (kind === "count" || kosong(row.value)) return "";
   if (kind === "qty") return `${formatQty(row.value)} ${row.unit || ""}`.trim();
   return formatCurrency(isMasked(row.value) ? row.value : Number(row.value) || 0);   // G3-C — "Rp ••••", bukan "Rp 0"
@@ -115,12 +117,12 @@ function SkeletonRows({ testId }) {
 export function DeskQueueCardSkeleton({ testPrefix = "desk", index = 0 }) {
   return (
     <section data-testid={`${testPrefix}-skeleton-${index}`} aria-busy="true" className={`section-card ${DESK_CARD_CLASS}`}>
-      <div className="flex h-11 shrink-0 items-center gap-2 px-3">
+      <div className="flex h-16 shrink-0 items-center gap-2 px-3">
         <div className="h-7 w-7 shrink-0 animate-pulse rounded-lg bg-kn-neutral-soft" />
         <div className="h-4 w-2/5 animate-pulse rounded bg-kn-neutral-soft" />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden border-t border-kn-divider"><SkeletonRows /></div>
-      <div className="h-9 shrink-0 border-t border-kn-divider" />
+      <div className="h-11 shrink-0 border-t border-kn-divider" />
     </section>
   );
 }
@@ -211,37 +213,35 @@ export default function DeskQueueCard({
 
   return (
     <section data-testid={`${p}-queue-${id}`} className={`section-card ${DESK_CARD_CLASS} !overflow-visible`}>
-      {/* Desktop: satu baris setinggi tetap. HP (< 640 px): boleh turun baris supaya judul tidak terjepit habis. */}
-      <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 sm:h-11 sm:flex-nowrap sm:py-0">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg" style={{ background: meta.bg }}>
-          <Icon size={15} style={{ color: meta.tone }} aria-hidden="true" />
-        </span>
-        <h3 className="min-w-0 truncate text-fs-14 font-semibold text-kn-text" title={queue?.label}>{queue?.label}</h3>
-        <span data-testid={`${p}-count-${id}`} className="shrink-0 rounded-full px-2 py-0.5 text-fs-12 font-medium tabular-nums"
-          style={{ background: meta.bg, color: meta.tone }}>
-          {count}
-        </span>
-        {count > 0 && (
-          <span data-testid={`${p}-oldest-${id}`} title="Umur baris tertua di antrean ini"
-            className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-fs-12 font-medium ${oldest.cls}`}>
-            tertua {oldest.label}
+      <header className="flex min-h-16 shrink-0 flex-col justify-center gap-0.5 px-3 py-1.5 sm:h-16">
+        <div className="flex min-w-0 items-center gap-2">
+          <Icon size={16} className="shrink-0" style={{ color: meta.tone }} aria-hidden="true" />
+          <h3 className="min-w-0 text-fs-14 font-semibold text-kn-text sm:truncate" title={queue?.label}>{queue?.label}</h3>
+          <span data-testid={`${p}-count-${id}`} className="shrink-0 rounded-full px-2 py-0.5 text-fs-12 font-medium tabular-nums"
+            style={{ background: meta.bg, color: meta.tone }}>
+            {count}
           </span>
-        )}
-        {queue?.hint && (
-          <span className="shrink-0"><HelpTip text={queue.hint} testId={`${p}-hint-${id}`} label={`Tentang antrean ${queue?.label || ""}`} /></span>
-        )}
-        {!isCount && !noTotal && (
-          <span data-testid={`${p}-total-${id}`} title={queue?.value_label || "Nilai"}
-            className="ml-auto max-w-[45%] shrink-0 truncate text-right text-fs-13 font-semibold tabular-nums text-kn-text">
-            {totalText}
+          {queue?.hint && (
+            <span className="shrink-0"><HelpTip text={queue.hint} testId={`${p}-hint-${id}`} label={`Tentang antrean ${queue?.label || ""}`} /></span>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 text-fs-12 text-kn-text-2 sm:flex-nowrap">
+          <span data-testid={`${p}-oldest-${id}`} title="Umur baris tertua di antrean ini" className="shrink-0 whitespace-nowrap">
+            {count > 0 ? `Tertua ${oldest.label}` : ""}
           </span>
-        )}
+          {!isCount && !noTotal && (
+            <span data-testid={`${p}-total-${id}`} title={queue?.value_label || "Nilai"}
+              className="min-w-0 text-right text-fs-13 font-semibold tabular-nums text-kn-text sm:truncate">
+              {totalText}
+            </span>
+          )}
+        </div>
       </header>
 
       {rows.length > 0 && (
         <div className="shrink-0 border-t border-kn-divider">
           <TableFilterBar compact f={f} testId={`${p}-q-${id}`} searchTestId={`${p}-search-${id}`}
-            onChange={onFilterChange} placeholder="Cari nomor / pihak / keterangan…" />
+            onChange={onFilterChange} placeholder="Cari nomor atau nama" />
         </div>
       )}
 
@@ -252,7 +252,7 @@ export default function DeskQueueCard({
           <div data-testid={`${p}-empty-${id}`}
             className="flex h-full flex-col items-center justify-center gap-1.5 px-3 py-7 text-center text-fs-12 text-kn-text-2">
             <Inbox size={20} className="text-kn-neutral" aria-hidden="true" />
-            Antrean ini bersih — tidak ada yang perlu ditindak.
+            Antrean ini bersih, tidak ada yang perlu dikerjakan.
           </div>
         ) : noMatch ? (
           <p data-testid={`${p}-search-empty-${id}`}
@@ -273,7 +273,7 @@ export default function DeskQueueCard({
       </div>
 
       <footer data-testid={`${p}-foot-${id}`}
-        className={`flex min-h-9 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-kn-divider px-3 py-1 sm:h-9 sm:flex-nowrap sm:py-0 ${FOOT_PAGER}`}>
+        className={`flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-kn-divider px-3 py-1 sm:h-11 sm:flex-nowrap sm:py-0 ${FOOT_PAGER}`}>
         {pg.pager}
         {/* Cek UI UAT v3 — antrean sangat panjang: server mengirim baris tertua dulu (maks. 200). */}
         {truncated && (
@@ -299,6 +299,9 @@ export default function DeskQueueCard({
   );
 }
 
+/** Tanggal "2026-12-19" di dalam kalimat dari server ditulis "19 Des 2026". */
+const tanggalBiasa = (t) => (typeof t === "string" ? t.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, (d) => formatDate(d)) : t);
+
 /**
  * Satu baris ringkas: nomor · pihak | status · PT · umur | nilai · aksi (kolom di ≥ 640 px; bertumpuk di HP).
  * Klik TETIKUS di mana saja pada baris membuka rincian (klik pada tombol/tautan/isian di dalamnya diabaikan). Baris
@@ -308,6 +311,8 @@ export default function DeskQueueCard({
 function QueueRow({ row, kind, busy, label, pt, testPrefix, onOpen, onAction }) {
   const rk = row.row_key || row.ref_id;   // satu pelanggan bisa punya beberapa baris (per SO) — testid tetap unik
   const tp = testPrefix;
+  const nama = row.number || (typeof row.title === "string" ? row.title : "") || "Rincian";   // tugas & opname tanpa nomor: judulnya jadi tombol
+  const kedua = tanggalBiasa(row.number ? (row._titleNode || row.title) : row.subtitle);
   const onClick = (e) => {
     // Tombol nomor & aksi, tautan judul (`_titleNode`), dan isian lain di dalam baris menangani kliknya sendiri.
     const hit = e.target.closest?.("button, a, input, select, textarea");
@@ -322,14 +327,14 @@ function QueueRow({ row, kind, busy, label, pt, testPrefix, onOpen, onAction }) 
             tombol, padding diimbangi margin negatif supaya nomor sejajar dengan nama pihak dan tinggi baris tetap. */}
         <div className="flex min-w-0">
           <button type="button" data-testid={`${tp}-number-${rk}`} className="link-button -mx-1 -my-0.5 min-w-0 max-w-full"
-            title={row.number} aria-haspopup="dialog" onClick={onOpen}>
-            <span className="min-w-0 truncate text-left text-fs-13 font-semibold text-kn-action">{row.number}</span>
+            title={nama} aria-haspopup="dialog" onClick={onOpen}>
+            <span className="min-w-0 truncate text-left text-fs-13 font-semibold text-kn-action">{nama}</span>
           </button>
         </div>
         {/* MN-T3 — `_titleNode` (opsional): judul sebagai tautan (mis. nama pelanggan → kartu pelanggan). */}
         <span data-testid={`${tp}-title-${rk}`} className="block truncate text-fs-13 text-kn-text"
-          title={typeof row.title === "string" ? row.title : undefined}>
-          {row._titleNode || row.title}
+          title={typeof kedua === "string" ? (row._judulUtuh || kedua) : undefined}>
+          {kedua}
         </span>
       </div>
       <div className="min-w-0">
@@ -352,10 +357,10 @@ function QueueRow({ row, kind, busy, label, pt, testPrefix, onOpen, onAction }) 
           {rowValueText(row, kind)}
         </span>
         {label && (
-          <button type="button" data-testid={`${tp}-action-${rk}`} className="secondary-button btn-sm shrink-0" disabled={busy}
+          <Button kecil sibuk={busy} testId={`${tp}-action-${rk}`} className="shrink-0"
             onClick={(e) => { e.stopPropagation(); onAction(); }}>
             {busy ? "Memproses…" : label}
-          </button>
+          </Button>
         )}
       </div>
     </div>

@@ -357,6 +357,26 @@ def _plus_days(iso_date: str, days: int) -> str:
 # ═══════════════════════════════════════════════════════════════════════════
 # 3. RESOLVER KONTRAK AKTIF (paling spesifik menang)
 # ═══════════════════════════════════════════════════════════════════════════
+def berlaku(r: Dict[str, Any], at: str = "") -> bool:
+    """Kontrak aktif dan masa berlakunya mencakup tanggal `at` (kosong = hari ini)."""
+    day = at or _today()
+    return r.get("status") == "active" and not (r.get("valid_from") and r["valid_from"] > day) \
+        and not (r.get("valid_to") and r["valid_to"] < day)
+
+
+async def milik_produk(product_id: str, *, process_type: str = "", entity_id: str = "",
+                       contract_type: str = "makloon") -> List[Dict[str, Any]]:
+    """G1-H (X1-02) — kontrak yang berlaku dan dibuat khusus untuk satu barang, di mitra mana pun, terbaru dulu."""
+    if not product_id:
+        return []
+    flt: Dict[str, Any] = {"contract_type": contract_type, "product_id": product_id, "status": "active"}
+    if entity_id:
+        flt["entity_id"] = {"$in": [entity_id, "", None]}
+    rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(100)
+    return [safe_doc(r) for r in rows if berlaku(r) and (not process_type or not r.get("process_type")
+                                                         or r["process_type"] == process_type)]
+
+
 async def resolve_active(*, partner_id: str, contract_type: str = "makloon",
                          process_type: str = "", product_id: str = "",
                          input_product_id: str = "", entity_id: str = "",
@@ -364,7 +384,6 @@ async def resolve_active(*, partner_id: str, contract_type: str = "makloon",
     """Kontrak aktif paling spesifik untuk (mitra × proses × produk) pada tanggal `at`."""
     if not partner_id:
         return None
-    day = at or _today()
     flt: Dict[str, Any] = {"contract_type": contract_type, "partner_id": partner_id,
                            "status": "active"}
     if entity_id:
@@ -372,9 +391,7 @@ async def resolve_active(*, partner_id: str, contract_type: str = "makloon",
     rows = await db[COLL].find(flt, {"_id": 0}).to_list(500)
     best, best_score = None, -1
     for r in rows:
-        if r.get("valid_from") and r["valid_from"] > day:
-            continue
-        if r.get("valid_to") and r["valid_to"] < day:
+        if not berlaku(r, at):
             continue
         if process_type and r.get("process_type") and r["process_type"] != process_type:
             continue

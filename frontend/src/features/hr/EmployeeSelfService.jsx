@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import apiErrorText from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
-import { IdCard, Clock, Wallet, CalendarDays, Building2, Briefcase, Phone, Mail, CreditCard, LogIn, LogOut, MapPin } from "lucide-react";
+import { CheckCircle2, LogIn, LogOut, MapPin } from "lucide-react";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
+import { AngkaDua, Kotak } from "../../components/Kotak";
+import OkNotice from "../../components/OkNotice";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { STATUS_PILL, fmtTime, fmtMin } from "./AttendanceView";
 import { MyPayslipCard } from "./MyPayslipCard";
@@ -18,18 +22,24 @@ const ptkpLabel = (v) => {
   const m = /^(TK|K)\/?(\d)$/i.exec(String(v || "").trim());
   if (!m) return v || "—";
   const kawin = m[1].toUpperCase() === "K";
-  return `${m[1].toUpperCase()}/${m[2]} — ${kawin ? "kawin" : "tidak kawin"}, ${m[2]} tanggungan`;
+  return `${m[1].toUpperCase()}/${m[2]} (${kawin ? "kawin" : "tidak kawin"}, ${m[2]} tanggungan)`;
 };
 
-function InfoRow({ icon: Icon, label, value }) {
+/** Pasangan nama–nilai; yang kosong tidak ditampilkan, kotak yang semuanya kosong tidak digambar. */
+function KotakData({ judul, items, testId }) {
+  const isi = items.filter((x) => x[1]);
+  if (isi.length === 0) return null;
   return (
-    <div className="flex items-start gap-2 py-1.5">
-      <Icon size={14} className="text-[#6B6B73] mt-0.5 shrink-0" />
-      <div className="min-w-0">
-        <p className="text-[10px] uppercase font-semibold text-[#9A9BA3]">{label}</p>
-        <p className="text-[12.5px] font-medium break-words" data-testid={`ess-${label.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{value || "—"}</p>
-      </div>
-    </div>
+    <Kotak judul={judul} testId={testId}>
+      <dl className="grid grid-cols-[minmax(0,140px)_minmax(0,1fr)] gap-x-3 gap-y-2 text-fs-13">
+        {isi.map(([nama, nilai]) => (
+          <Fragment key={nama}>
+            <dt className="text-kn-text-2">{nama}</dt>
+            <dd className="min-w-0 break-words font-medium text-kn-text" data-testid={`ess-${nama.toLowerCase().replace(/[^a-z]+/g, "-")}`}>{nilai}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </Kotak>
   );
 }
 
@@ -43,6 +53,9 @@ function getPosition() {
     );
   });
 }
+
+/** Jam masuk–keluar satu hari; belum absen keluar = kalimat, bukan tanda hubung ganda. */
+const jamAbsen = (r) => (r.clock_in && !r.clock_out ? `${fmtTime(r.clock_in)}, belum keluar` : `${fmtTime(r.clock_in)}–${fmtTime(r.clock_out)}`);
 
 function AttendanceClockCard() {
   const [me, setMe] = useState(null);
@@ -64,82 +77,57 @@ function AttendanceClockCard() {
     try {
       const r = await axios.post(`${API}/hr/attendance/${action}`, pos || {});
       setMsg(action === "clock-in"
-        ? `Clock-in berhasil pukul ${fmtTime(r.data.clock_in)} (${STATUS_PILL[r.data.status]?.label || r.data.status}).`
-        : `Clock-out berhasil pukul ${fmtTime(r.data.clock_out)} · kerja ${fmtMin(r.data.work_min)}.`);
+        ? `Absen masuk tercatat pukul ${fmtTime(r.data.clock_in)} (${STATUS_PILL[r.data.status]?.label || r.data.status}).`
+        : `Absen keluar tercatat pukul ${fmtTime(r.data.clock_out)}, kerja ${fmtMin(r.data.work_min)}.`);
       await load();
     } catch (e) { setErr(apiErrorText(e, "Gagal mencatat absen.")); }
     finally { setBusy(""); }
   }
 
   const today = me?.today;
-  const pill = today ? (STATUS_PILL[today.status] || STATUS_PILL.hadir) : null;
+  const nada = (st) => <span className={`status-pill ${(STATUS_PILL[st] || STATUS_PILL.hadir).cls}`}>{(STATUS_PILL[st] || STATUS_PILL.hadir).label}</span>;
+  const riwayat = (me?.recent || []).slice(0, 5);
   return (
-    <div className="section-card !p-4" data-testid="ess-attendance-card">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2"><Clock size={15} className="text-[#0058CC]" /><p className="text-[12px] font-bold">Absen Hari Ini</p></div>
-        {me?.shift?.name && <span className="text-[10.5px] text-[#6B6B73]">{me.shift.name} · {me.shift.jam_in}–{me.shift.jam_out}</span>}
-      </div>
-      {msg && <div className="notice-bar success !mb-2 !py-1.5" data-testid="ess-clock-notice"><span className="text-[11.5px]">{msg}</span></div>}
-      {err && <div className="notice-bar danger !mb-2 !py-1.5" data-testid="ess-clock-error"><span className="text-[11.5px]">{err}</span></div>}
+    <Kotak judul="Absen hari ini" testId="ess-attendance-card">
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="ess-clock-notice" />
+      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="ess-clock-error" />
       {loading ? (
-        <p className="text-[12px] text-[#6B6B73] py-3" data-testid="ess-clock-loading">Memuat...</p>
+        <p className="py-3 text-fs-13 text-kn-text-2" data-testid="ess-clock-loading">Memuat…</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 mb-3">
-            <div className="rounded-lg bg-[#F7F8FA] p-2.5">
-              <p className="text-[10px] uppercase font-semibold text-[#9A9BA3]">Masuk</p>
-              <p className="text-[16px] font-bold tabular-nums" data-testid="ess-clock-in-time">{fmtTime(today?.clock_in)}</p>
+          <AngkaDua kiri={["Masuk", fmtTime(today?.clock_in), "ess-clock-in-time"]} kanan={["Keluar", fmtTime(today?.clock_out), "ess-clock-out-time"]} />
+          {me?.shift?.name && <p className="mt-2 text-fs-12 text-kn-text-2">{me.shift.name}, {me.shift.jam_in}–{me.shift.jam_out}</p>}
+          {today && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-fs-12">
+              <span data-testid="ess-today-status">{nada(today.status)}</span>
+              {today.outside_geofence && <span className="flex items-center gap-1 text-kn-danger-text"><MapPin size={12} aria-hidden="true" /> di luar lokasi</span>}
+              {today.late_min > 0 && <span className="text-kn-warning-text">telat {fmtMin(today.late_min)}</span>}
             </div>
-            <div className="rounded-lg bg-[#F7F8FA] p-2.5">
-              <p className="text-[10px] uppercase font-semibold text-[#9A9BA3]">Keluar</p>
-              <p className="text-[16px] font-bold tabular-nums" data-testid="ess-clock-out-time">{fmtTime(today?.clock_out)}</p>
-            </div>
+          )}
+          <div className="mt-3">
+            {!today?.clock_in ? (
+              <Button jenis="utama" icon={LogIn} testId="ess-clock-in-button" sibuk={busy === "clock-in"} onClick={() => clock("clock-in")} className="w-full justify-center">Absen masuk</Button>
+            ) : !today?.clock_out ? (
+              <Button jenis="utama" icon={LogOut} testId="ess-clock-out-button" sibuk={busy === "clock-out"} onClick={() => clock("clock-out")} className="w-full justify-center">Absen keluar</Button>
+            ) : (
+              <p className="flex items-center justify-center gap-1.5 py-1.5 text-fs-13 font-semibold text-kn-success-text" data-testid="ess-clock-done">
+                <CheckCircle2 size={14} aria-hidden="true" /> Absensi hari ini lengkap</p>
+            )}
           </div>
-          {pill && (
-            <div className="flex items-center gap-2 mb-3 text-[11.5px]">
-              <span className={`status-pill ${pill.cls}`} data-testid="ess-today-status">{pill.label}</span>
-              {today?.outside_geofence && <span className="text-[#C0392B] flex items-center gap-1"><MapPin size={12} /> di luar lokasi</span>}
-              {today?.late_min > 0 && <span className="text-[#B7791F]">telat {fmtMin(today.late_min)}</span>}
-            </div>
-          )}
-          {!today?.clock_in ? (
-            <button data-testid="ess-clock-in-button" disabled={busy} onClick={() => clock("clock-in")} className="primary-button w-full justify-center"><LogIn size={14} /> {busy === "clock-in" ? "Memproses..." : "Clock In"}</button>
-          ) : !today?.clock_out ? (
-            <button data-testid="ess-clock-out-button" disabled={busy} onClick={() => clock("clock-out")} className="primary-button w-full justify-center"><LogOut size={14} /> {busy === "clock-out" ? "Memproses..." : "Clock Out"}</button>
-          ) : (
-            <p className="text-[11.5px] text-center text-[#1F9D55] font-semibold py-1.5" data-testid="ess-clock-done">✓ Absensi hari ini lengkap</p>
-          )}
-          {(me?.recent || []).length > 0 && (
-            <div className="mt-3 pt-2 border-t border-[#EFF0F2]">
-              <p className="text-[11px] uppercase font-semibold text-[#9A9BA3] mb-1">Riwayat Terakhir</p>
-              <div className="space-y-1 max-h-[120px] overflow-y-auto">
-                {(me.recent || []).slice(0, 7).map((r) => (
-                  <div key={r.id} className="flex items-center justify-between text-[11px]">
-                    <span className="text-[#6B6B73]">{formatDate(r.date)}</span>
-                    <span className="tabular-nums">{fmtTime(r.clock_in)}–{fmtTime(r.clock_out)}</span>
-                    <span className={`status-pill ${(STATUS_PILL[r.status] || STATUS_PILL.hadir).cls}`}>{(STATUS_PILL[r.status] || STATUS_PILL.hadir).label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+          {riwayat.length > 0 && (
+            <ul className="mt-3 border-t border-kn-divider pt-1 text-fs-12" aria-label="Riwayat absen terakhir">
+              {riwayat.map((r) => (
+                <li key={r.id} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 py-1">
+                  <span className="text-kn-text-2">{formatDate(r.date)}</span>
+                  <span className="tabular-nums">{jamAbsen(r)}</span>
+                  {nada(r.status)}
+                </li>
+              ))}
+            </ul>
           )}
         </>
       )}
-    </div>
-  );
-}
-
-function PlaceholderCard({ icon: Icon, label, hint, testId }) {
-  return (
-    <div className="section-card !p-4" data-testid={testId}>
-      <div className="flex items-center gap-2 mb-1">
-        <Icon size={15} className="text-[#0058CC]" />
-        <p className="text-[12px] font-bold">{label}</p>
-      </div>
-      <p className="text-[18px] font-bold tabular-nums">—</p>
-      <span className="status-pill pill-muted mt-1 inline-block">Segera hadir</span>
-      <p className="text-[10.5px] text-[#9A9BA3] mt-1">{hint}</p>
-    </div>
+    </Kotak>
   );
 }
 
@@ -173,46 +161,37 @@ export default function EmployeeSelfService({ currentUser }) {
   const totalAllowance = (emp?.allowances || []).reduce((s, a) => s + (parseFloat(a.amount) || 0), 0);
 
   return (
-    <div data-testid="ess-view">
+    <div data-testid="ess-view" className="view-container">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="ess-error" />
 
       {loading ? (
-        <div className="section-card"><div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="ess-loading">Memuat profil...</div></div>
+        <div className="section-card"><p className="py-12 text-center text-fs-13 text-kn-text-2" data-testid="ess-loading">Memuat profil…</p></div>
       ) : unlinked ? (
-        <div className="section-card"><div className="py-12 text-center text-fs-12 text-kn-text-2" data-testid="ess-unlinked">
-          <IdCard className="mx-auto mb-2 text-gray-300" size={28} />
-          <p>Akun ini belum ditautkan ke data karyawan. Minta Admin menautkannya di Akun &amp; Akses.</p>
-        </div></div>
+        <EmptyState testId="ess-unlinked" title="Akun ini belum ditautkan ke data karyawan." text="Minta Admin menautkannya di Akun & Akses." />
       ) : notFound ? (
-        <div className="section-card"><div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="ess-empty">
-          <IdCard className="mx-auto mb-2 text-gray-300" size={28} />
-          <p>Profil karyawan belum tersedia untuk akun Anda.</p>
-          <p className="text-[11px] mt-1">Hubungi admin HR untuk menautkan akun Anda ke data karyawan.</p>
-        </div></div>
+        <EmptyState testId="ess-empty" title="Profil karyawan belum tersedia untuk akun Anda." text="Minta HRD menautkan akun Anda ke data karyawan." />
       ) : emp && (
-        <div className="space-y-3">
-          {/* Identity header */}
-          <div className="section-card !p-5" data-testid="ess-profile-card">
-            <div className="flex items-center gap-4">
-              <div className="h-14 w-14 rounded-full grid place-items-center text-[18px] font-bold text-white" style={{ background: "linear-gradient(135deg,#004099,#0058CC)" }}>
+        <>
+          <section className="section-card" data-testid="ess-profile-card">
+            <div className="section-body flex items-center gap-3">
+              <div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-kn-action-soft text-fs-16 font-bold text-kn-action">
                 {(emp.name || "?").charAt(0).toUpperCase()}
               </div>
               <div className="min-w-0">
-                <h2 className="text-[16px] font-bold truncate" data-testid="ess-name">{emp.name}</h2>
-                <p className="text-[12px] text-[#6B6B73] flex items-center gap-1.5 flex-wrap">
-                  <span className="font-semibold text-[#0058CC]">{emp.code}</span>
-                  <span>· {emp.position_name || "—"}</span>
+                <h2 className="truncate text-fs-16 font-bold" data-testid="ess-name">{emp.name}</h2>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fs-13 text-kn-text-2">
+                  <span>{[emp.code, emp.position_name].filter(Boolean).join(" · ")}</span>
                   <EntityBadge entityId={emp.entity_id} />
                 </p>
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Live attendance (H1) + Cuti & Lembur (H3) + KPI Saya (H5) */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {/* Absen (H1) · cuti & lembur (H3) · KPI (H5, hanya bila ada nilainya) */}
+          <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
             <AttendanceClockCard />
             <MyLeaveCard />
-            <MyKpiCard />
+            <MyKpiCard hideWhenEmpty />
           </div>
 
           {/* PY-T5 — Slip Gaji Saya: kartu selebar halaman (ringkasan + riwayat per tahun + rincian komponen). */}
@@ -221,32 +200,18 @@ export default function EmployeeSelfService({ currentUser }) {
           {/* KM-T5 — "Capaian & Insentif Saya" di bawah kartu slip; tampil hanya bila capaian atau lembar berisi. */}
           <MyIncentiveCard hideWhenEmpty testId="ess-my-incentive" />
 
-          {/* Details */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="section-card">
-              <div className="section-head"><h2 className="text-[13px] font-bold">Data Kepegawaian</h2></div>
-              <div className="section-body">
-                <InfoRow icon={Building2} label="Departemen" value={emp.department_name} />
-                <InfoRow icon={Briefcase} label="Jabatan" value={emp.position_name} />
-                <InfoRow icon={IdCard} label="Tipe" value={EMP_TYPE_LABEL[emp.employment_type] || emp.employment_type} />
-                <InfoRow icon={CalendarDays} label="Tanggal Masuk" value={emp.join_date ? formatDate(emp.join_date) : emp.join_date} />
-                <InfoRow icon={Phone} label="Telepon" value={emp.phone} />
-                <InfoRow icon={Mail} label="Email" value={emp.email} />
-              </div>
-            </div>
-            <div className="section-card">
-              <div className="section-head"><h2 className="text-[13px] font-bold">Gaji & Bank</h2></div>
-              <div className="section-body">
-                <InfoRow icon={Wallet} label="Gaji Pokok" value={formatCurrency(emp.base_salary)} />
-                <InfoRow icon={Wallet} label="Total Tunjangan" value={formatCurrency(totalAllowance)} />
-                <InfoRow icon={CreditCard} label="Bank" value={emp.bank_name} />
-                <InfoRow icon={CreditCard} label="No Rekening" value={emp.bank_acc_no} />
-                <InfoRow icon={IdCard} label="NPWP" value={emp.npwp} />
-                <InfoRow icon={IdCard} label="Status PTKP" value={emp.ptkp_status ? ptkpLabel(emp.ptkp_status) : emp.ptkp_status} />
-              </div>
-            </div>
+          <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+            <KotakData judul="Data kepegawaian" items={[
+              ["Departemen", emp.department_name], ["Jabatan", emp.position_name],
+              ["Tipe", EMP_TYPE_LABEL[emp.employment_type] || emp.employment_type],
+              ["Tanggal masuk", emp.join_date ? formatDate(emp.join_date) : ""], ["Telepon", emp.phone], ["Email", emp.email]]} />
+            <KotakData judul="Gaji dan rekening" items={[
+              ["Gaji pokok", emp.base_salary ? formatCurrency(emp.base_salary) : ""],
+              ["Total tunjangan", totalAllowance ? formatCurrency(totalAllowance) : ""],
+              ["Bank", emp.bank_name], ["No rekening", emp.bank_acc_no], ["NPWP", emp.npwp],
+              ["Status PTKP", emp.ptkp_status ? ptkpLabel(emp.ptkp_status) : ""]]} />
           </div>
-        </div>
+        </>
       )}
 
       {/* PS-18 — KPI Saya: nilai milik SENDIRI (server menyaring; nilai rekan tidak pernah terkirim).
@@ -254,9 +219,7 @@ export default function EmployeeSelfService({ currentUser }) {
           Fase 3 · P6 (D-08) — satu kartu bertab (ronde sample R&D + pekerjaan DSR; dulu "Rapor Saya" di Permintaan
           Desain) dan tampil walau profil karyawan belum tertaut (angkanya dari akun, bukan data HR). */}
       {!loading && showMyDesignerKpi(currentUser) && (
-        <div className="mt-3">
-          <MyDesignerKpiSection currentUser={currentUser} />
-        </div>
+        <MyDesignerKpiSection currentUser={currentUser} />
       )}
     </div>
   );

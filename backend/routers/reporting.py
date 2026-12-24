@@ -19,11 +19,19 @@ from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
 from services import sales_ownership   # FASE E-8 (E8.4/US11) — "Pesanan Saya"
 from services import line_scope        # K-06 — corong pesanan memakai pagar lini yang sama dengan daftar
 from services.book_date import tanggal_buku
-from services.customer_activity import aktivitas_toko, saring_belanja   # PLG-T7 — satu definisi belanja
+from services import definisi_penjualan as penjualan   # G5-A — satu definisi angka penjualan
+from services.customer_activity import aktivitas_toko
 logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/api")
+
+
+async def _satuan_produk(pids: List[str]) -> Dict[str, str]:
+    """Satuan dasar tiap produk (aturan yang sama dengan kartu angka dasbor) → {produk: "yard" / "kg" / keterangan kosong}."""
+    from routers.dashboard import _units_for_products
+    unit_of, tanpa = await _units_for_products(pids)
+    return {**tanpa, **{p: u for p, u in unit_of.items() if u}}
 
 
 @router.get("/reports/stock-aging")
@@ -37,6 +45,7 @@ async def stock_aging(request: Request, days_threshold: int = 30,
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
     pids = list({b["product_id"] for b in balances})
     products = {p["id"]: p for p in await db.products.find({"id": {"$in": pids}}, {"_id": 0}).to_list(len(pids) + 1)}
+    satuan = await _satuan_produk(pids)   # G7-L7 — stok fisik ditulis bersama satuannya
     # T-04: mutasi terakhir per (produk, gudang) dalam SATU agregasi, bukan find_one per saldo.
     mv_scope = resolve_list_scope("inventory_movements", {"product_id": {"$in": pids}}, ctx, entity_id)
     last_by_key = {
@@ -71,6 +80,7 @@ async def stock_aging(request: Request, days_threshold: int = 30,
                 "warehouse_id": balance["warehouse_id"],
                 "warehouse_name": warehouse.get("name") or "Gudang tidak terdaftar",
                 "warehouse_city": warehouse.get("city", ""),
+                "unit": satuan.get(balance["product_id"], ""),
                 "on_hand_qty": balance.get("on_hand_qty", 0),
                 "available_qty": balance.get("available_qty", 0),
                 "reserved_qty": balance.get("reserved_qty", 0),
@@ -147,7 +157,9 @@ async def order_velocity(request: Request, days: int = 30,
     scope = sales_ownership.apply_scope(scope, actor)
     scope = line_scope.narrow(scope, actor, "", field=line_scope.LINES_FIELD)
     owner_scoped = sales_ownership.is_owner_locked(actor)
-    orders = await db.sales_orders.find(scope, {"_id": 0}).to_list(10000)
+    orders = await db.sales_orders.find(scope, {"_id": 0, "status": 1, "order_type": 1, "replacement_for_return": 1,
+                                                "grand_total": 1, "total_amount": 1, "ppn_amount": 1,
+                                                "created_at": 1}).to_list(None)
     # Build full day range
     all_days: Dict[str, Dict[str, Any]] = {}
     for i in range(days):
@@ -157,8 +169,8 @@ async def order_velocity(request: Request, days: int = 30,
         day = _wib_day(order.get("created_at", ""))
         if day in all_days:
             all_days[day]["count"] += 1
-            if order.get("status") not in NOT_SOLD:
-                all_days[day]["total_amount"] += _net(order)
+            if penjualan.dihitung(order):   # G5-A — angka Pesanan (satu definisi)
+                all_days[day]["total_amount"] += penjualan.nilai_pesanan(order)
             if order.get("status") == "cancelled":
                 all_days[day]["cancelled"] += 1
             if order.get("status") == "done":
@@ -167,7 +179,7 @@ async def order_velocity(request: Request, days: int = 30,
         "velocity": list(all_days.values()),
         "total_orders": len(orders),
         "avg_per_day": round(len(orders) / days, 1) if days > 0 else 0,
-        "total_revenue": round(sum(_net(o) for o in orders if o.get("status") not in NOT_SOLD), 0),
+        "total_revenue": round(sum(penjualan.nilai_pesanan(o) for o in orders if penjualan.dihitung(o)), 0),
         "period_days": days,
         # R5 — layar memberi label cakupan dari server (bukan menebak dari peran).
         "owner_scoped": owner_scoped,
@@ -190,36 +202,24 @@ async def top_customers(request: Request, limit: int = 10,
     ctx = await entity_ctx(request)
     # PLG-T7 — SATU definisi belanja (`customer_activity.saring_belanja`): tanpa draf/batal/kedaluwarsa/ditolak, sampel,
     # pengganti retur, dan toko walk-in bersama. Tanggal terakhir = belanja terakhir toko (WIB), sama dengan kartu pelanggan.
-    match = resolve_list_scope("sales_orders", saring_belanja(), ctx, entity_id)   # temuan lama #11
+    match = resolve_list_scope("sales_orders", {}, ctx, entity_id)   # temuan lama #11
     match = sales_ownership.apply_scope(match, actor)
     walk_in = [c["id"] async for c in db.customers.find({"shared_walk_in": True}, {"_id": 0, "id": 1})]
     # PLG-AKHIR (M1) — pesanan tanpa pelanggan bukan belanja toko (dulu `akt[None]` → KeyError 500 bila masuk 10 besar)
     match = {"$and": [match, {"customer_id": {"$nin": [*walk_in, None, ""]}}]}
-    pipeline = [
-        {"$match": match},
-        {"$group": {
-            "_id": "$customer_id",
-            "customer_name": {"$first": "$customer_name"},
-            "order_count": {"$sum": 1},
-            "total_revenue": {"$sum": NET_EXPR},
-            "last_order_date": {"$max": "$created_at"}
-        }},
-        {"$sort": {"total_revenue": -1}},
-        {"$limit": limit}
-    ]
-    result = await db.sales_orders.aggregate(pipeline).to_list(limit)
-    ids = [r["_id"] for r in result]
+    result = await penjualan.nilai_per_pelanggan(match, limit=limit)   # G5-A — angka Pesanan (satu definisi)
+    ids = [r["customer_id"] for r in result]
     hidup = {c["id"]: c.get("name") for c in await db.customers.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(ids) + 1)}   # nama toko kini, bukan potret SO
     akt = await aktivitas_toko(ids)
     return [
         {
-            "customer_id": r["_id"],
-            "customer_name": hidup.get(r["_id"]) or r["customer_name"],
-            "order_count": r["order_count"],
-            "total_revenue": round(r["total_revenue"], 0),
-            "last_order_date": (akt.get(r["_id"]) or {}).get("last_order_at") or (
-                tanggal_buku(r["last_order_date"]) if r.get("last_order_date") else None),
+            "customer_id": r["customer_id"],
+            "customer_name": hidup.get(r["customer_id"]) or r["customer_name"],
+            "order_count": r["jumlah"],
+            "total_revenue": round(r["nilai"], 0),
+            "last_order_date": (akt.get(r["customer_id"]) or {}).get("last_order_at") or (
+                tanggal_buku(r["terakhir"]) if r.get("terakhir") else None),
         }
         for r in result
     ]
@@ -228,11 +228,15 @@ async def top_customers(request: Request, limit: int = 10,
 @router.get("/reports/warehouse-utilization")
 async def warehouse_utilization(request: Request,
                                 entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
-    """Warehouse utilization: on_hand vs total capacity (stok per entitas pemilik)."""
+    """Isi gudang: stok fisik per satuan (PT dalam cakupan) dan rak terisi dibanding jumlah rak (rak dipakai bersama
+    semua PT). G3-A — `utilization_pct` = rak terisi ÷ jumlah rak; dulu jumlah kain ÷ `capacity` rak (beda satuan)."""
     await require_permission(request, "reports", "view")   # PR-T5 — dulu `warehouse.view`
     ctx = await entity_ctx(request)
     warehouses = await db.warehouses.find({}, {"_id": 0}).to_list(100)
+    from services.location_service import isi_rak
+    rak = await isi_rak(warehouses)
     result = []
+    satuan: Dict[str, str] = {}
     for warehouse in warehouses:
         total_capacity = 0.0
         for zone in warehouse.get("zones", []):
@@ -245,6 +249,12 @@ async def warehouse_utilization(request: Request,
             "inventory_balances", {"warehouse_id": warehouse["id"]}, ctx, entity_id)
         balances = await db.inventory_balances.find(bal_scope, {"_id": 0}).to_list(None)
         on_hand_total = sum(float(b.get("on_hand_qty", 0)) for b in balances)
+        baru = {b["product_id"] for b in balances} - satuan.keys()
+        satuan.update(await _satuan_produk(list(baru)) if baru else {})
+        per_satuan: Dict[str, float] = {}   # G7-L7 — yard dan kg tidak ditulis sebagai satu angka
+        for b in balances:
+            u = satuan.get(b["product_id"], "")
+            per_satuan[u] = round(per_satuan.get(u, 0.0) + float(b.get("on_hand_qty", 0)), 2)
         reserved_total = sum(float(b.get("reserved_qty", 0)) for b in balances)
         available_total = sum(float(b.get("available_qty", 0)) for b in balances)
         # Product count
@@ -252,16 +262,19 @@ async def warehouse_utilization(request: Request,
         products = await db.products.find(
             {"id": {"$in": product_ids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1}
         ).to_list(100)
-        utilization_pct = round(on_hand_total / total_capacity * 100, 1) if total_capacity > 0 else 0
+        isi = rak[warehouse["id"]]
+        utilization_pct = round(isi["rak_terisi"] / isi["rak_total"] * 100, 1) if isi["rak_total"] else 0
         result.append({
             "warehouse_id": warehouse["id"],
             "warehouse_name": warehouse["name"],
             "warehouse_city": warehouse.get("city", ""),
             "total_capacity": total_capacity,
             "on_hand_qty": on_hand_total,
+            "on_hand_by_unit": {u: q for u, q in per_satuan.items() if q > 0.004},
             "reserved_qty": reserved_total,
             "available_qty": available_total,
             "utilization_pct": utilization_pct,
+            **isi,
             "product_count": len(product_ids),
             "products": products[:5],
             "lat": warehouse.get("lat"),
@@ -270,16 +283,8 @@ async def warehouse_utilization(request: Request,
     return sorted(result, key=lambda x: x["utilization_pct"], reverse=True)
 
 
-# Temuan lama #11 — omzet = pesanan yang benar-benar terjual (bukan draft/reservasi/menunggu approval),
-# NETO (tanpa PPN), dan "hari ini" menurut WIB (dulu tanggal UTC: pesanan 00.00–07.00 WIB salah hari).
-NOT_SOLD = ["draft", "reserved", "waiting_approval", "rejected", "cancelled", "expired"]
-NET_EXPR = {"$subtract": [{"$ifNull": ["$grand_total", "$total_amount"]}, {"$ifNull": ["$ppn_amount", 0]}]}
-
-
-def _net(o: Dict[str, Any]) -> float:
-    return float(o.get("grand_total", o.get("total_amount", 0)) or 0) - float(o.get("ppn_amount") or 0)
-
-
+# Temuan lama #11 — "hari ini" menurut WIB (dulu tanggal UTC: pesanan 00.00–07.00 WIB salah hari). Saringan status dan
+# rumus nilainya: `services/definisi_penjualan.py` (G5-A — satu definisi angka Pesanan untuk semua layar).
 def _wib_start_utc(days_ago: int = 0) -> str:
     from services.analytics_time import now_wib
     d = (now_wib() - timedelta(days=days_ago)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -308,12 +313,7 @@ async def dashboard_summary(request: Request,
     # Today's orders
     orders_today = await db.sales_orders.count_documents({**so_base, "created_at": {"$gte": today}})
     # This month's revenue
-    pipeline_rev = [
-        {"$match": {**so_base, "created_at": {"$gte": month_ago}, "status": {"$nin": NOT_SOLD}}},
-        {"$group": {"_id": None, "total": {"$sum": NET_EXPR}}}
-    ]
-    rev_result = await db.sales_orders.aggregate(pipeline_rev).to_list(1)
-    monthly_revenue = rev_result[0]["total"] if rev_result else 0
+    monthly_revenue = (await penjualan.total_pesanan({"$and": [so_base, {"created_at": {"$gte": month_ago}}]}))["nilai"]
     # Pending approvals — K-06 (26 Okt 2026): populasi sama dengan daftar Pesanan (tanpa pesanan sample).
     pending_approvals = await db.sales_orders.count_documents(
         {**so_base, "status": "waiting_approval", "order_type": {"$ne": "sample"}})
@@ -328,6 +328,7 @@ async def dashboard_summary(request: Request,
     return {
         "orders_today": orders_today,
         "monthly_revenue": round(monthly_revenue, 0),
+        "revenue_label": "Pesanan 30 hari", "revenue_basis": penjualan.KETERANGAN[penjualan.PESANAN],
         "pending_approvals": pending_approvals,
         "low_stock_items": low_stock,
         "low_stock_label": low["label"],

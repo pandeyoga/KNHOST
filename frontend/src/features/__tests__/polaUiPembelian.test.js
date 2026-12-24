@@ -236,7 +236,7 @@ describe("Tagihan Supplier — kartu umur hutang menyaring, dropdown status", ()
     expect(lastList("/vendor-bills").status).toBe("posted");
 
     // Baris kartu umur membawa ringkasan saja — rincian diambil dari server saat dibuka.
-    await click(q("vb-summary-1-30"));
+    await pilih(q("vb-aging-filter"), "1-30");   // G7-L4: kelompok umur lengkap ada di saringan Umur
     expect(q("vb-status-filter").value).toBe("all");
     await click(q("vb-open-vb1"));
     expect(mockGet).toHaveBeenCalledWith("/api/vendor-bills/vb1");

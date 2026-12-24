@@ -14,6 +14,7 @@ Invarian (verify_data_integrity L4-PR):
 import re
 from typing import Any, Dict, List, Optional
 from db import db
+from services import pintu_status
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, timeline_entry, next_doc_number
 from services.config_service import evaluate_approval, compute_order_pricing
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
@@ -292,8 +293,8 @@ async def update_line_qty(pr_id: str, line_no: int, quantity: float, reason: str
                         "approval_required": True, "required_approval_role": appr["required_role"],
                         "approved_by": None, "approved_at": None})
             note += " — nilai naik, kembali menunggu persetujuan"
-    await db.purchase_requisitions.update_one(
-        {"id": pr_id}, {"$set": upd, "$push": {"timeline": timeline_entry(
+    await pintu_status.tulis(
+        "purchase_requisitions", {"id": pr_id}, {"$set": upd, "$push": {"timeline": timeline_entry(
             "line_qty_changed", note, actor.get("name", ""), reason.strip())}})
     # W2-REQ-07 — replan: reservasi PR (yang belum pindah ke MKO) dihitung ulang dari qty baru.
     from services import material_reservation_service as _mres
@@ -315,7 +316,7 @@ async def submit_requisition(pr_id: str) -> Dict[str, Any]:
     if new_status == "approved":
         sets["approved_by"] = "system (auto)"
         sets["approved_at"] = now_iso()
-    await db.purchase_requisitions.update_one({"id": pr_id}, {"$set": sets})
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets})
     if new_status == "approved":
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(pr_id)  # W2-REQ-07
@@ -349,7 +350,7 @@ async def approve_requisition(pr_id: str, actor: Dict[str, Any], notes: str = ""
     if _dcr["ditolak"]:
         raise ValueError(_dcr["pesan"])
     now = now_iso()
-    await db.purchase_requisitions.update_one({"id": pr_id}, {"$set": {
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": {
         "status": "approved", "approval_status": "approved",
         "approved_by": actor.get("name", "Admin"), "approved_at": now,
         "decision_notes": notes, "updated_at": now,
@@ -367,7 +368,7 @@ async def reject_requisition(pr_id: str, actor: Dict[str, Any], reason: str = ""
         raise ValueError(f"PR {pr['number']} sudah {pr['status']}")
     await _assert_policy(pr, actor, "reject")   # KP-T4 — Aturan Persetujuan
     now = now_iso()
-    await db.purchase_requisitions.update_one({"id": pr_id}, {"$set": {
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": {
         "status": "rejected", "approval_status": "rejected",
         "rejected_by": actor.get("name", "Admin"), "rejected_at": now,
         "reject_reason": reason, "updated_at": now,
@@ -391,7 +392,7 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
     if reason or actor_name:
         patch.update({"cancel_reason": (reason or "").strip()[:500], "cancelled_by": actor_name,
                       "cancelled_at": now})
-    await db.purchase_requisitions.update_one({"id": pr_id}, {"$set": patch})
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": patch})
     from services import material_reservation_service as _mres
     await _mres.release(pr_id, f"PR dibatalkan: {reason.strip()}" if reason and reason.strip() else "PR dibatalkan",
                         actor_name or "Sistem")  # W2-REQ-07
@@ -422,7 +423,7 @@ async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
 # ─── Reorder Point / Replenishment (Depth #2b) ───────────────────────────────
 
 async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) -> Dict[str, Any]:
-    """Saran replenishment: produk dgn reorder_point>0 yang proyeksi stok
+    """Saran replenishment: produk dgn titik pesan berlaku > 0 (`services/titik_pesan.py`) yang proyeksi stok
     (available + on_order + on_request) <= reorder_point. Menghindari double-order
     via on_order (PO terbuka) DAN double-request via on_request (PR terbuka belum
     jadi PO — R1-05). Baris menyertakan `on_request` & `existing_prs` untuk badge.
@@ -458,6 +459,9 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
     pr_q: Dict[str, Any] = {"status": {"$in": list(OPEN_PR_STATUSES)}}
     if entity_id and entity_id != "all":
         pr_q["entity_id"] = entity_id
+    # G1-H (X1-03) — dijumlah dalam satuan dasar (dulu 100 meter dijumlah sebagai 100 yard dengan Tersedia).
+    from services import uom_rules_service as uomr
+    prod_by_id, mesin = {p["id"]: p for p in products}, await uomr.load_engine(entity_id if entity_id != "all" else "")
     on_request: Dict[str, float] = {}
     existing_prs: Dict[str, List[str]] = {}
     async for pr in db.purchase_requisitions.find(pr_q, {"_id": 0, "number": 1, "items": 1}):
@@ -465,7 +469,11 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
             pid = it.get("product_id")
             if not pid:
                 continue
-            on_request[pid] = on_request.get(pid, 0.0) + float(it.get("quantity", 0) or 0)
+            try:
+                jml = await uomr.jumlah_dasar(it, prod_by_id.get(pid) or {}, engine=mesin)
+            except uomr.UomRuleError:   # PR lama bersatuan tanpa aturan: angka dokumennya, seperti sebelumnya
+                jml = float(it.get("quantity", 0) or 0)
+            on_request[pid] = on_request.get(pid, 0.0) + jml
             lst = existing_prs.setdefault(pid, [])
             if pr.get("number") and pr["number"] not in lst:
                 lst.append(pr["number"])
@@ -502,9 +510,14 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
         lead = int(resolved.get("lead_time_days", 0) or 0) or int(pref.get("lead_time_days", 0) or 0)
         return pref, pref_id, resolved, lead
 
+    # G1-I (X1-12) — titik pesan yang berlaku: milik barang, atau bawaan PT; BS kiloan tidak pernah disarankan.
+    from services import titik_pesan as _tp
+    bawaan = await _tp.bawaan(entity_id or "")
     rows = []
     rop_candidates = []
     for p in products:
+        if p.get("bs_kiloan"):
+            continue
         pid = p["id"]
         lc_orderable = rnd_gate.is_orderable(p)
         if lc_mode == "block" and not lc_orderable:
@@ -515,12 +528,11 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
         oo = round(on_order.get(pid, 0.0), 2)
         orq = round(on_request.get(pid, 0.0), 2)  # R1-05 — PR terbuka (belum jadi PO)
         projected = round(av + oo + orq, 2)
-        rop = float(p.get("reorder_point", 0) or 0)
+        rop, roq = _tp.berlaku(p, bawaan)
 
         if rop > 0:
             if projected > rop:
                 continue
-            roq = float(p.get("reorder_qty", 0) or 0)
             suggested = roq if roq > 0 else round(rop - projected, 2)
             if suggested <= 0:
                 suggested = round(max(rop - projected, 0.0), 2)
@@ -542,7 +554,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
                 "preferred_supplier_name": pref.get("name", p.get("supplier", "")),
                 "avg_daily_sold": round(avg_daily, 3),
                 "suggested_rop": suggested_rop,
-                "rop_source": "manual",
+                "rop_source": "manual" if _tp.sendiri(p) else "bawaan",
                 "lifecycle": rnd_gate.lifecycle_of(p),
                 "lifecycle_warning": (lc_mode == "warn" and not lc_orderable),
             })

@@ -4,17 +4,24 @@
  *  · `BudgetHistoryModal` — "Riwayat Pagu": GET /finance/budgets/{id}/history (terbaru dulu). Kolom Waktu · Oleh ·
  *    Perubahan · Alasan. Memuat / galat / kosong ("Belum ada perubahan.") dibedakan.
  *  · `BudgetEditModal` — ubah nominal pagu + "Alasan perubahan" (opsional) → masuk riwayat pagu (sebelum/sesudah).
+ *  · `BudgetDetailModal` (G7-L5) — rincian satu pagu: angka, dokumen penyumbang komitmen & realisasi, catatan, dan aksinya
+ *    (Riwayat, Ubah, Hapus) — dibuka dari klik baris.
  * Warna lewat token `kn-*`, huruf ≥ 12 px, tabel baku `data-table` di `table-wrap`.
  */
 import { useCallback, useEffect, useState } from "react";
-import { History, Pencil, X } from "lucide-react";
+import { History, Pencil, Trash2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import DetailModal from "../../components/DetailModal";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
 import FormModal from "../../components/FormModal";
 import MoneyInput from "../../components/MoneyInput";
 import ErrorNotice from "../../components/ErrorNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
+import { sourceLabel } from "./glSourceLabels";
+import { angkaRp } from "./ReportTable";
 
 const BULAN = ["Tahunan", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
   "Oktober", "November", "Desember"];
@@ -48,46 +55,61 @@ export function BudgetHistoryModal({ row, onClose }) {
   useEffect(() => { load(); }, [load]);
 
   return (
-    <DetailModal onClose={onClose} framed showClose={false} size="lg" label="Riwayat Pagu" testId="budget-history">
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div className="min-w-0">
-          <h3 className="modal-title flex items-center gap-1.5"><History size={16} /> Riwayat Pagu</h3>
-          <p className="modal-subtitle">
-            {row.label || row.key} ({row.key}) · {periodeText({ month: row.month, year: row.year || "" })}
-            {row.entity_name ? ` · ${row.entity_name}` : ""}
-          </p>
-        </div>
-        <button type="button" data-testid="budget-history-close" className="icon-button" onClick={onClose}
-          aria-label="Tutup"><X size={15} /></button>
-      </div>
+    <DetailPopup open onClose={onClose} testId="budget-history" title="Riwayat pagu"
+      subtitle={`${row.label || row.key} (${row.key}), ${periodeText({ month: row.month, year: row.year || "" })}${row.entity_name ? `, ${row.entity_name}` : ""}`}>
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="budget-history-error" />
-      {rows === null ? (
-        <div className="grid gap-2" data-testid="budget-history-loading">
-          {[0, 1, 2].map((i) => <div key={i} className="h-8 rounded bg-kn-neutral-soft animate-pulse" />)}
-        </div>
-      ) : rows.length === 0 ? (
-        !error && <p className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="budget-history-empty">
-          Belum ada perubahan.</p>
-      ) : (
-        <div className="table-wrap max-h-[50vh] overflow-auto">
-          <table className="data-table head-wrap" data-testid="budget-history-table">
-            <thead>
-              <tr><th>Waktu</th><th>Oleh</th><th>Perubahan</th><th>Alasan</th></tr>
-            </thead>
-            <tbody>
-              {rows.map((h) => (
-                <tr key={h.id} data-testid={`budget-history-row-${h.action}`}>
-                  <td className="whitespace-nowrap">{formatDateTime(h.at)}</td>
-                  <td>{h.by || "—"}</td>
-                  <td className="tabular-nums">{historyChange(h)}</td>
-                  <td>{h.reason || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {(rows === null || !error) && (
+        <ResponsiveTable testId="budget-history-table" rows={rows || []} loading={rows === null} rowTestId={(h) => `budget-history-row-${h.action}`}
+          empty={<EmptyState compact testId="budget-history-empty" title="Belum ada perubahan." />}
+          columns={[
+            { key: "at", header: "Waktu", mobile: "title", render: (h) => formatDateTime(h.at) },
+            { key: "by", header: "Oleh", mobile: "subtitle" },
+            { key: "ubah", header: "Perubahan", wrap: true, render: historyChange },
+            { key: "reason", header: "Alasan", wrap: true },
+          ]} />
       )}
-    </DetailModal>
+    </DetailPopup>
+  );
+}
+
+function DaftarDokumen({ judul, docs, kosong, testId }) {
+  return (
+    <section data-testid={testId}>
+      <h4 className="mb-1 text-fs-14 font-bold">{judul}</h4>
+      <ResponsiveTable rows={docs || []} rowKey={(d, i) => `${d.ref || d.source_type}-${i}`} empty={<EmptyState compact title={kosong} />}
+        columns={[
+          { key: "ref", header: "Dokumen", mobile: "title", render: (d) => d.ref || sourceLabel(d.source_type) },
+          { key: "jenis", header: "Jenis", mobile: "subtitle", render: (d) => (d.source_type ? sourceLabel(d.source_type) : "") },
+          { key: "amount", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (d) => angkaRp(d.amount) },
+        ]} />
+    </section>
+  );
+}
+
+export function BudgetDetailModal({ row, onClose, onEdit, onHistory, onDelete, lencana = null, akhiran = "" }) {
+  const angka = [["Anggaran", row.budget], ["Komitmen", row.committed], ["Realisasi", row.actual], ["Sisa", row.remaining]];
+  return (
+    <DetailPopup open onClose={onClose} testId="budget-detail" title={row.label || row.key} badges={lencana}
+      subtitle={`${row.key}, ${periodeText({ month: row.month, year: row.year || "" })}${row.entity_name ? `, ${row.entity_name}` : ""}`}
+      footer={(
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button jenis="bahaya" icon={Trash2} testId={`budget-detail-delete${akhiran}`} onClick={() => onDelete(row)}>Hapus</Button>
+          <Button icon={History} testId={`budget-detail-history${akhiran}`} onClick={() => onHistory(row)}>Riwayat</Button>
+          <Button jenis="utama" icon={Pencil} testId={`budget-detail-edit${akhiran}`} onClick={() => onEdit(row)}>Ubah pagu</Button>
+        </div>
+      )}>
+      <div className="space-y-4 text-fs-13">
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {angka.map(([label, v]) => (
+            <div key={label}><dt className="text-kn-text-2">{label}</dt>
+              <dd className={`text-fs-16 font-bold tabular-nums ${v < 0 ? "text-kn-danger-text" : ""}`}>{formatCurrency(v)}</dd></div>
+          ))}
+        </dl>
+        {row.note && <p><span className="text-kn-text-2">Catatan: </span>{row.note}</p>}
+        <DaftarDokumen testId={`budget-cdocs${akhiran}`} judul="Dokumen yang mengikat anggaran" docs={row.commitment_docs} kosong="Tidak ada pesanan atau pengajuan yang masih terbuka." />
+        <DaftarDokumen testId={`budget-adocs${akhiran}`} judul="Dokumen realisasi" docs={row.actual_docs} kosong="Belum ada realisasi." />
+      </div>
+    </DetailPopup>
   );
 }
 

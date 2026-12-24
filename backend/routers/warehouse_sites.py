@@ -78,7 +78,7 @@ async def get_site_receiving(site_id: str, request: Request, entity_id: Optional
     await require_permission(request, "warehouse", "view")
     from entity_scope import entity_ctx
     from services import site_receiving_service as srs
-    ent = entity_id or (await entity_ctx(request)).active_entity_id
+    ent = entity_id or (await entity_ctx(request)).pt_izin_gudang
     wh = await srs.receiving_warehouse(site_id, ent)
     return {"site_id": site_id, "warehouse": {k: wh.get(k) for k in ("id", "code", "name", "roles", "sharing_mode")}}
 

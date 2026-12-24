@@ -270,6 +270,10 @@ STATIK=(
   # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
   "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"
   "guard:ui_baku (INV-UI-15, layar memakai komponen baku)|python scripts/guardrails/verify_ui_baku.py"
+  # Des 2026 (unit G5-A) — satu definisi angka penjualan: penjumlahan nilai pesanan/terkirim baru di luar
+  # `services/definisi_penjualan.py` ditolak; yang bukan angka penjualan terdaftar dengan alasannya.
+  "guard:definisi_penjualan SELF-TEST (dua arah, 17 kasus)|python scripts/guardrails/verify_definisi_penjualan.py --self-test"
+  "guard:definisi_penjualan (INV-JUAL-01, angka penjualan dari satu modul)|python scripts/guardrails/verify_definisi_penjualan.py"
   "guard:view_aliases SELF-TEST (bukti-merah dua arah, 8 kasus)|python scripts/guardrails/verify_view_aliases.py --self-test"
   "guard:view_aliases (INV-NAV-02, alias layar tidak memutus pintu/hak)|python scripts/guardrails/verify_view_aliases.py"
   # KF-T4 — teks Pengaturan berbahasa awam: label ≤ 45, satuan, arti 0, glosarium, sub-judul ≤ 14 (0 pelanggaran,
@@ -337,6 +341,10 @@ STATIK=(
   # penulis `status` inventory_rolls di luar roll_state hanya boleh turun (baseline 0); berkas baru = MERAH.
   "guard:roll_status_writer SELF-TEST (bukti-merah dua arah, 14 kasus + ratchet)|python scripts/guardrails/verify_roll_status_writer.py --self-test"
   "guard:roll_status_writer (INV-ROLL-02, satu penulis status roll)|python scripts/guardrails/verify_roll_status_writer.py"
+  # G1-D (keputusan pemilik 7) — INV-LOT-01. Roll pesanan hanya dicadangkan lewat `services/alokasi_pesanan.py`, yang
+  # wajib menerima konteks pesanan (aturan lot toko); memanggil mesin roll langsung dari router/layanan lain = MERAH.
+  "guard:alokasi_pesanan SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_alokasi_pesanan.py --self-test"
+  "guard:alokasi_pesanan (INV-LOT-01, pencadangan roll pesanan satu pintu)|python scripts/guardrails/verify_alokasi_pesanan.py"
   # FASE P5 — baseline UX (loading/empty/chart) akhirnya jadi GATE. Sebelum ini
   # `ux_audit.py` hanya dijalankan manual, tak punya `--self-test`, dan angkanya tak
   # pernah dibuktikan: dari 22 "ERROR" yang dilaporkannya, 17 ternyata TUDUHAN PALSU
@@ -808,6 +816,10 @@ if [ $AUTH_READY -eq 1 ]; then
   # `created_at` — kelas cacat B1 lewat pintu belakang.
   run_gate "guard:status_history SELF-TEST (bukti-merah bentuk riwayat ke-dua)" "python scripts/guardrails/verify_status_history.py --self-test"
   run_gate "guard:status_history (INV-HIST-01, satu bentuk riwayat status)" "python scripts/guardrails/verify_status_history.py"
+  # INV-STATUS-01 (G2-B, 24 Des 2026) — status dokumen ditulis lewat `services/pintu_status.py` supaya kejadiannya tercatat;
+  # penulis lama di luar pintu dihitung per berkas dan hanya boleh berkurang. Label status layar = kamus server.
+  run_gate "guard:pintu_status SELF-TEST (bukti-merah penulis status di luar pintu)" "python scripts/guardrails/verify_pintu_status.py --self-test"
+  run_gate "guard:pintu_status (INV-STATUS-01, status dokumen lewat pintunya)" "python scripts/guardrails/verify_pintu_status.py"
   # D2 (2026-08-25) — POC PERILAKU untuk Papan PO Custom. Papan ini lahir sesi
   # 2026-08-24 dan hijau di seluruh gate, lalu audit mandiri menemukan 6 cacat yang
   # tak satu pun tertangkap: buktinya hanya penjaga statik/HTTP terhadap data demo

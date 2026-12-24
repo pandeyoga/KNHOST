@@ -13,8 +13,8 @@
   `return_rolls_service.assert_shipped_items` yang sama; dibuat lewat `return_service.create_return` di bawah
   `return_rolls_service.order_lock`.
 * `tandai_roll` — tanda per roll retur qc2 dari form web (tanpa data pemeriksaan): dipilih manual = label hilang.
-* `assert_precheck_complete` — gerbang ajukan: tiap roll dipindai/dipilih → foto per roll ≥ minimal → perkiraan bila
-  dipotong.
+* `assert_precheck_complete` — gerbang ajukan: tiap roll dipindai/dipilih → foto ≥ minimal → perkiraan bila dipotong.
+  G6-C: bukti ditanya satu kali, jadi foto untuk seluruh retur (tanpa `roll_id`) berlaku untuk tiap rollnya.
 """
 import copy
 import re
@@ -24,7 +24,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso
 from db import db
-from entity_scope import EntityContext, allowed_entities_for, assert_entity_access
+from entity_scope import EntityContext, allowed_entities_for, assert_entity_access, pastikan_akses
 from services import return_qc2_flow as qflow
 from services.return_qc2_flow import galat
 from services.return_rolls_service import ACTIVE, EPS, assert_shipped_items, order_lock, returnable
@@ -210,7 +210,7 @@ async def create_from_precheck(payload: Dict[str, Any], actor: Dict[str, Any], *
     items = {oid: _baris_retur(rows) for oid, rows in kelompok.items()}
     for oid in kelompok:   # semua diperiksa dulu — satu kelompok gagal = tidak ada retur yang lahir
         order = orders.get(oid) or {}
-        assert_entity_access(order, "sales_orders", ctx)   # gerbang yang sama dengan POST /sales-returns
+        await pastikan_akses(order, "sales_orders", ctx)   # gerbang yang sama dengan POST /sales-returns
         if order.get("status") not in SO_BOLEH_RETUR:
             raise HTTPException(status_code=400, detail=(
                 f"Retur hanya bisa dibuat dari pesanan yang sudah dikonfirmasi. Pesanan {order.get('number') or oid} "
@@ -256,15 +256,15 @@ async def assert_precheck_complete(ret: Dict[str, Any]) -> None:
     minimal = await foto_minimal(ret.get("entity_id", ""))
     foto: Dict[str, int] = {}
     for a in ret.get("attachments") or []:
-        if a.get("roll_id") and not a.get("is_deleted"):
-            foto[a["roll_id"]] = foto.get(a["roll_id"], 0) + 1
+        if not a.get("is_deleted"):
+            foto[a.get("roll_id") or ""] = foto.get(a.get("roll_id") or "", 0) + 1
     rids = [rid for it in ret.get("items") or [] for rid in it.get("roll_ids") or []]
     nos = {r["id"]: r.get("roll_no") or r["id"] async for r in db.inventory_rolls.find(
         {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1})}
     for it in ret.get("items") or []:
         for rid in it.get("roll_ids") or []:
             d = (it.get("roll_details") or {}).get(rid) or {}
-            n = foto.get(rid, 0)
+            n = foto.get(rid, 0) + foto.get("", 0)
             if not d.get("scan_method"):
                 kurang = "belum dipindai atau dipilih"
             elif n < minimal:

@@ -7,7 +7,7 @@
  *                   (sumber: ringkasan server `GET /design-requests` — hanya permintaan yang ditugaskan ke dia).
  *  · Admin Sample → antrean pesanan sample (SOS) per tahap + menunggu persetujuan bayar
  *                   (sumber: `GET /sample-orders/desk` — antrean yang sama dengan Meja Sample).
- * Peran lain tetap memakai panel lama (`KpiPanel` di MobileOpsApp).
+ * Peran lain memakai `RingkasHp`.
  */
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
@@ -91,7 +91,7 @@ export default function MobileRoleSummary({ kind, selectedEntity, onOpen, deskto
   const tiles = src.tiles(data);
   return (
     <>
-      <div className="px-4 pt-3 text-fs-16 font-semibold" data-testid="mo-role-kpi-title">{src.title}</div>
+      <div className="px-4 pt-3 kn-hp-title" data-testid="mo-role-kpi-title">{src.title}</div>
       <p className="px-4 text-fs-14 text-kn-text-2" data-testid="mo-role-kpi-source">{src.caption}</p>
       {err && <div className="notice-bar warning m-3" data-testid="mo-role-kpi-error"><span>{err}</span></div>}
       {tiles.length ? (

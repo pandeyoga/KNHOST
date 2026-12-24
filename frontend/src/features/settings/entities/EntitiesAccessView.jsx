@@ -22,10 +22,12 @@ import { useCallback, useEffect, useState } from "react";
 import { can } from "../../../config/roles";
 import { Building2, Users, ClipboardCheck, Plus, RefreshCw, UserCheck, ShieldCheck } from "lucide-react";
 
+import Button, { IconButton } from "../../../components/Button";
+import EmptyState from "../../../components/EmptyState";
 import ErrorNotice from "../../../components/ErrorNotice";
+import OkNotice from "../../../components/OkNotice";
 import PageTabs from "../../../components/PageTabs";
 import { HelpTip } from "../../../components/ListPageParts";
-import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";
 import EntityList from "./EntityList";
 import EntityWizard from "./EntityWizard";
 import EntityDetailDrawer from "./EntityDetailDrawer";
@@ -114,56 +116,20 @@ export default function EntitiesAccessView({ currentUser, selectedEntity, onNavi
     ? (nav.canOpen(PART_VIEW.accounts) ? () => nav.go(PART_VIEW.accounts) : undefined)
     : (tabs.some((t) => t.key === "accounts") ? () => setTab("accounts") : undefined);
 
-  // Pola UI 16 Nov (M43) — Peran & Hak Akses punya bilah daftarnya sendiri (cari · ? · muat ulang · + Buat Peran Baru);
-  // bilah atas layar ini tidak dirender di bagian itu supaya tombol muat ulang tidak sendirian di satu baris.
-  const ownToolbar = tab === "roles";
+  // G7-L6 — tiap bagian punya SATU bilah (ListToolbar); ikon ?, muat ulang, dan tombol utama menempel di bilah itu.
+  const bantuan = <HelpTip text={INTRO} testId="entities-access-intro" label="Tentang PT & hak akses" />;
+  const muatUlang = (
+    <IconButton icon={RefreshCw} label="Muat ulang" testId="entities-access-refresh" onClick={refreshAll} disabled={loading} />
+  );
   return (
     <div data-testid="entities-access-view">
-      <DesktopOnlyNotice testId="settings-desktop-notice" what="Pengaturan" />
-
-      {/* Fase 3 · P2 (L-01) — pil buatan sendiri → PageTabs baku (tingkat 2); testid `entities-access-tab-<key>` tetap.
-          KP-T9 — dibuka per bagian (`only`): tanpa bilah tab dalam, tombol tetap di bilahnya sendiri.
-          Pola UI 16 Nov (M43) — pita penjelas "Satu grup, beberapa PT …" pindah ke ikon ? di bilah yang sama. */}
-      {!part || !ownToolbar ? (
-        <div className="mb-3 flex flex-wrap items-center gap-1.5">
-          {!part && (
-            <div className="min-w-0 flex-1">
-              <PageTabs testId="entities-access-tabs" tabTestId={(k) => `entities-access-tab-${k}`} value={tab} onChange={setTab}
-                ariaLabel="Badan Usaha & Akses" tabs={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon }))} />
-            </div>
-          )}
-          <HelpTip text={INTRO} testId="entities-access-intro" label="Tentang PT & hak akses" />
-          <div className="ml-auto flex items-center gap-2">
-            {tab === "entities" && canCreateEntity && (
-              <button
-                type="button"
-                className="primary-button"
-                data-testid="entity-add-button"
-                onClick={() => setWizardOpen(true)}
-              >
-                <Plus size={14} /> Tambah PT
-              </button>
-            )}
-            {!ownToolbar && (
-              <button
-                type="button"
-                className="icon-button"
-                data-testid="entities-access-refresh"
-                aria-label="Muat ulang"
-                onClick={refreshAll}
-              >
-                <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-              </button>
-            )}
-          </div>
-        </div>
-      ) : null}
-
-      {flash && (
-        <div className="notice-bar success !py-1.5 mb-2" data-testid="entities-access-flash">
-          <span className="text-[11.5px]">{flash}</span>
-        </div>
+      {/* Fase 3 · P2 (L-01) — PageTabs baku (tingkat 2); testid `entities-access-tab-<key>` tetap. KP-T9 — dibuka per bagian
+          (`only`): tanpa bilah tab dalam. */}
+      {!part && (
+        <PageTabs testId="entities-access-tabs" tabTestId={(k) => `entities-access-tab-${k}`} value={tab} onChange={setTab}
+          ariaLabel="Badan Usaha & Akses" tabs={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon }))} />
       )}
+      <OkNotice message={flash} onDismiss={() => setFlash("")} testId="entities-access-flash" />
       <ErrorNotice
         message={error}
         onRetry={refreshAll}
@@ -179,6 +145,15 @@ export default function EntitiesAccessView({ currentUser, selectedEntity, onNavi
           onOpen={(id) => setDetailId(id)}
           onChanged={(msg) => { setFlash(msg); refreshAll(); }}
           onError={setError}
+          bantuan={bantuan}
+          aksi={(
+            <>
+              {muatUlang}
+              {canCreateEntity && (
+                <Button jenis="utama" icon={Plus} testId="entity-add-button" onClick={() => setWizardOpen(true)}>Tambah PT</Button>
+              )}
+            </>
+          )}
         />
       )}
 
@@ -189,14 +164,15 @@ export default function EntitiesAccessView({ currentUser, selectedEntity, onNavi
           selectedEntity={selectedEntity}
           onChanged={(msg) => { setFlash(msg); refreshAll(); }}
           onError={setError}
+          bantuan={bantuan}
+          muatUlang={muatUlang}
+          versi={reloadKey}
         />
       )}
 
       {part && !tab && (
-        <p className="section-card section-pad flex items-center gap-2 text-fs-13 text-kn-text-2" data-testid="entities-access-no-part">
-          <ShieldCheck size={14} aria-hidden="true" className="shrink-0 text-kn-text-2" />
-          Anda belum punya akses untuk membuka bagian ini. Minta Admin menambahkan akses &lsquo;{PART_MODULE[part]}&rsquo;.
-        </p>
+        <EmptyState kind="forbidden" testId="entities-access-no-part" title="Anda belum punya akses untuk membuka bagian ini."
+          text={`Minta Admin menambahkan akses ‘${PART_MODULE[part]}’.`} />
       )}
 
       {tab === "roles" && (
@@ -213,6 +189,9 @@ export default function EntitiesAccessView({ currentUser, selectedEntity, onNavi
           canManage={canEditRoles}
           onChanged={(msg) => { setFlash(msg); refreshAll(); }}
           onError={setError}
+          bantuan={bantuan}
+          muatUlang={muatUlang}
+          versi={reloadKey}
         />
       )}
 
@@ -222,6 +201,9 @@ export default function EntitiesAccessView({ currentUser, selectedEntity, onNavi
           selectedEntity={selectedEntity}
           canManage={canEditEntity}
           onError={setError}
+          bantuan={bantuan}
+          muatUlang={muatUlang}
+          versi={reloadKey}
         />
       )}
 

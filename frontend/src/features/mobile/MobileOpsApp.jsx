@@ -2,21 +2,20 @@ import { can } from "../../config/roles";
 import { homeViewOf } from "./mobileLayout";
 import { susunTab } from "./mobileTabs";
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, ExternalLink } from "lucide-react";
+import { BarChart3 } from "lucide-react";
+import Button from "../../components/Button";
 import axios, { API } from "../../services/apiClient";
 import TanyaKnView from "../tanya/TanyaKnView";
 import MobileShell from "./MobileShell";
 import MobileAccountMenu from "./MobileAccountMenu";
 import MobileApprovalInbox, { usePendingApprovals } from "./MobileApprovalInbox";
 import MobileRoleSummary, { roleSummaryKind } from "./MobileRoleSummary";
-import { formatCurrency, formatQty } from "../../utils/formatters";
-import { formatUnitTotals } from "../../utils/qtyByUnit";
-import { actorLabel } from "../../utils/actorLabel";
 import { apiErrorText, isForbiddenError } from "../../utils/apiError";
 import { canSeeMatrix } from "../approvals/inboxTabs";
-import { STAGE_META } from "../approvals/myApprovalsParts";   // R5 — lencana tahap sama dengan Matriks divisi desktop
 import { resolveDeepLinkTarget } from "../../config/navigationConfig";
-import { NoBreakNumbers, decisionTarget, linkView, stageText } from "./notifText";
+import RingkasHp from "./RingkasHp";
+import { tautanBaris, useAntreanHp } from "./persetujuanHp";
+import { decisionTarget, linkView } from "./notifText";
 import { notifDocTarget } from "../notifications/notifDocTarget";
 import { useLive } from "../../hooks/useLive";   // DS-T9 — antrean lintas tahap seketika
 
@@ -35,7 +34,6 @@ export const dedupQueue = (items, specials) => {
 // boleh ia putus). Kini hanya butir yang BISA diputus peran ini (`can_decide !== false`; server lama tanpa field →
 // tampil); jumlah yang menunggu peran lain disebut di catatan, dan lencana tab ikut angka yang sama.
 export const decidableQueue = (items, specials) => dedupQueue(items, specials).filter((it) => it.can_decide !== false);
-const stageBadge = (it) => STAGE_META[it.stage]?.label || it.stage_label || (it.stage ? stageText(it.stage) : "menunggu");
 
 /** Satu pengambil `/approvals/my-queue` untuk tab Persetujuan (daftar) DAN lencananya; `reload` = "Coba lagi".
  *  DS-T9 — ikut sinyal `approvals`: muat ulang sudah diam (data lama tetap tampil; galat hanya bila belum ada data). */
@@ -61,86 +59,6 @@ export const queueFullTarget = (it, role) => (canSeeMatrix(role)
 // ini (aturan menu yang sama: peran + izin server + hidden_views).
 export const canOpenFull = (to, role) => !!(to?.view && role && resolveDeepLinkTarget(to.view, role));
 
-function QueuePanel({ queue, specials, role, onOpenFull }) {
-  const { data: q, err, reload } = queue;
-  if (err && !q) return (
-    <div className="notice-bar warning m-3 text-xs" data-testid="mo-queue-error">
-      {err} <button type="button" className="ml-1 font-semibold underline" data-testid="mo-queue-retry" onClick={reload}>Coba lagi</button>
-    </div>
-  );
-  if (!q) return <div className="p-6 text-center text-sm"><Loader2 className="animate-spin inline" size={16} /> Memuat…</div>;
-  const all = q.items || q.queue || [];
-  const deduped = dedupQueue(all, specials);
-  const items = decidableQueue(all, specials);
-  const hidden = all.length - deduped.length;            // PO custom yang sudah ada di daftar keputusan HP
-  const others = deduped.length - items.length;          // menunggu peran lain (bukan keputusan Anda)
-  const othersText = others > 0 ? ` · ${others} dokumen lintas tahap menunggu peran lain` : "";
-  if (!items.length) return <div className="p-6 text-center text-sm text-[#6E6E73]" data-testid="mo-queue-empty">Tidak ada dokumen lain yang menunggu keputusan Anda{othersText}.</div>;
-  return (
-    <div className="space-y-2 p-3" data-testid="mo-queue-list">
-      {items.map((it, i) => {
-        const to = queueFullTarget(it, role);
-        return (
-          <div key={it.id || i} className="m-card p-3" data-testid={`mo-queue-${it.id || i}`}>
-            <div className="flex justify-between gap-2"><b className="min-w-0 break-words"><NoBreakNumbers text={it.doc_number || it.number || it.title || stageBadge(it)} /></b><span className="status-pill pill-warning shrink-0" data-testid={`mo-queue-stage-${it.id || i}`}>{stageBadge(it)}</span></div>
-            {/* Audit UI 24 Okt (HP manager › Antrean) — titik yatim "· Rp 0" & akun teknis ("system-seed") tidak tampil. */}
-            <div className="text-xs text-[#6E6E73] mt-1">{[it.customer_name || actorLabel(it.requester_name || it.requester, ""), Number(it.amount) > 0 ? formatCurrency(it.amount) : ""].filter(Boolean).join(" · ")}</div>
-            {onOpenFull && canOpenFull(to, role) && (
-              <button type="button" className="mt-2 inline-flex items-center gap-1 text-[12px] font-semibold text-[#0058CC]" data-testid={`mo-queue-open-${it.id || i}`}
-                onClick={() => onOpenFull(to.nav, to.view, to.preset ? { preset: to.preset } : undefined)}>Buka layar lengkap <ExternalLink size={12} /></button>
-            )}
-          </div>
-        );
-      })}
-      <p className="text-xs text-[#6E6E73] px-1" data-testid="mo-queue-note">{items.length} dokumen di atas menunggu keputusan Anda — diputus di layar lengkap{hidden > 0 ? ` · ${hidden} pesanan khusus sudah ada di daftar keputusan HP` : ""}{othersText}.</p>
-    </div>
-  );
-}
-
-/** Tab Persetujuan: yang bisa diputus di HP (harga/pesanan khusus) + antrean lintas tahap (dulu tab "Antrean"). */
-function ApprovalsTab({ canPrice, canSpecial, canQueue, focusId, pending, queue, queueCount, role, onOpenFull }) {
-  return (
-    <div data-testid="mo-approvals">
-      {(canPrice || canSpecial) && <MobileApprovalInbox canPrice={canPrice} canSpecial={canSpecial} focusId={focusId} pending={pending} />}
-      {canQueue && (
-        <section data-testid="mo-queue-section">
-          <h3 className="px-4 pt-3 text-[12px] font-semibold uppercase tracking-wide text-[#6E6E73]">
-            Antrean lintas tahap{queueCount > 0 && <span className="ml-1 tabular-nums" data-testid="mo-queue-count">({queueCount})</span>}
-          </h3>
-          <QueuePanel queue={queue} specials={pending?.specials} role={role} onOpenFull={onOpenFull} />
-        </section>
-      )}
-    </div>
-  );
-}
-
-function KpiPanel() {
-  const [d, setD] = useState(null);
-  useEffect(() => { axios.get(`${API}/dashboard`).then((r) => setD(r.data)).catch(() => setD({})); }, []);
-  if (!d) return <div className="p-6 text-center text-sm">Memuat…</div>;
-  // Audit UI HP (manager/Ringkas) — dulu menampilkan kunci mentah tingkat atas ("expired released 0");
-  // angka ringkas sebenarnya ada di `metrics`. Label Indonesia + satuan per kg/yard.
-  const m = d.metrics || {};
-  const nums = [
-    ["Pesanan aktif", m.active_orders, "pesanan"],
-    ["Stok tersedia", m.available_by_unit ? formatUnitTotals(m.available_by_unit, m.available_qty) : null],
-    ["Stok dipesan", m.reserved_by_unit ? formatUnitTotals(m.reserved_by_unit, m.reserved_qty) : null],
-    ["Roll tersedia", m.available_rolls, "roll"],
-    ["Produk", m.products, "SKU"],
-    ["Pelanggan", m.customers, "pelanggan"],
-    ["Gudang", m.warehouses, "gudang"],
-    ["Reservasi kedaluwarsa dilepas", d.expired_released, "baris"],
-  ].filter(([, v]) => v != null && v !== "");
-  return nums.length ? (
-    <div className="grid grid-cols-2 gap-2 p-3" data-testid="mo-kpi">
-      {nums.map(([k, v, unit]) => (
-        <div key={k} className="m-card p-3"><div className="text-[11px] text-[#6E6E73]">{k}</div>
-          <div className={`${typeof v === "number" ? "text-xl" : "text-[14px] leading-snug"} font-bold tabular-nums`}>{typeof v === "number" ? formatQty(v) : v}{unit ? <span className="ml-1 text-[11px] font-semibold text-[#6E6E73]">{unit}</span> : null}</div></div>
-      ))}
-    </div>
-  ) : <div className="p-8 text-center text-sm text-[#6E6E73]" data-testid="mo-kpi-empty">Belum ada angka ringkas untuk peran ini.</div>;
-}
-
 // PR-T7 — tab Tanya = izin `ai.view` (dulu daftar enam nama peran). Keputusan pesanan khusus (SORD) di HP = izin
 // `order.approve` (= `POST /special-orders/{id}/approve`). Keputusan pemilik K-11 (26 Okt) — Admin Sample TIDAK memutus
 // SORD di HP apa pun izin yang termuat — adalah TATA LETAK aplikasi HP-nya: kini dibaca dari halaman awal peran
@@ -160,6 +78,8 @@ export default function MobileOpsApp(props) {
   // Satu daftar keputusan HP untuk tab Persetujuan, dedup antrean & lencana "Putuskan di HP" di lonceng.
   const pending = usePendingApprovals({ canPrice, canSpecial });
   const queue = useCrossStageQueue(canQueue);
+  // Jumlah per jenis + isinya (sumber yang sama dengan Pusat Persetujuan): lencana tab, daftar, dan angka Ringkas.
+  const antrean = useAntreanHp(canQueue || canSpecial);
   const [focus, setFocus] = useState("");
   const [tab, setTab] = useState(props.initialTab);
   useEffect(() => { if (props.initialTab) setTab(props.initialTab); }, [props.initialTab]);
@@ -167,6 +87,17 @@ export default function MobileOpsApp(props) {
   const openFull = (navId, view, opts) => {
     if (onOpenFull) { onOpenFull(navId, view, opts); return; }
     props.onNavigate?.(navId, view); props.onForceDesktop?.();
+  };
+  /** Layar tempat satu baris Persetujuan diputus: dokumennya sendiri bila bisa, selain itu layarnya. `null` = bukan menu akun ini. */
+  const bukaLayar = (b) => {
+    if (!antrean.ringkas && b.row?.stage) {
+      const ke = queueFullTarget(b.row, user?.role);
+      return canOpenFull(ke, user?.role) ? () => openFull(ke.nav, ke.view, ke.preset ? { preset: ke.preset } : undefined) : null;
+    }
+    const link = tautanBaris(b);
+    if (link && props.onOpenDocument && resolveDeepLinkTarget(link.view, user?.role)) return () => props.onOpenDocument(link);
+    const ke = b.view ? resolveDeepLinkTarget(b.view, user?.role) : null;
+    return ke ? () => openFull(ke.navId, ke.view, ke.tab || b.preset ? { ...(ke.tab && { tab: ke.tab }), ...(b.preset && { preset: b.preset }) } : undefined) : null;
   };
   // Lonceng (L-09): dokumen yang ada di daftar Persetujuan HP → tab Persetujuan terfokus; tautan lain → layar penuh.
   const decideOf = (n) => decisionTarget(n, pending.prices, pending.specials);
@@ -189,16 +120,32 @@ export default function MobileOpsApp(props) {
     // K-12 (26 Okt) — Ringkas per peran: Desainer & Admin Sample melihat angka pekerjaannya; peran lain panel umum.
     kpi: { render: () => (roleSummaryKind(user?.role)
       ? <MobileRoleSummary kind={roleSummaryKind(user?.role)} selectedEntity={props.selectedEntity} onOpen={openFull} />
-      : <KpiPanel />) },
+      : (
+        <>
+          {/* G5-A — angka penjualan rinci satu ketukan dari Ringkas; menunya juga ada di Lainnya. */}
+          {can(perms, "sales_dashboard", "view") && (
+            <div className="px-3 pt-3">
+              <Button className="btn-touch w-full" icon={BarChart3} onClick={() => openFull("sales-dashboard", "sales-dashboard")}
+                testId="mobile-open-sales-dashboard">Dasbor Penjualan</Button>
+            </div>
+          )}
+          <RingkasHp selectedEntity={props.selectedEntity} role={user?.role} ringkas={antrean.ringkas} onOpen={openFull} />
+        </>
+      )) },
   };
   if (canPrice || canSpecial || canQueue) {
-    // R5 — lencana = SEMUA yang menunggu keputusan Anda di tab ini: harga & pesanan khusus (diputus di HP) + antrean
-    // lintas tahap yang bisa Anda putus (`decidableQueue`, angka yang sama dengan judul seksinya).
-    const queueCount = decidableQueue(queue.data?.items || queue.data?.queue, pending.specials).length;
-    const waiting = (pending.prices || []).length + (pending.specials || []).length + queueCount;
+    // Lencana = jumlah yang sama dengan daftarnya. Ringkasan tidak terbaca → harga & pesanan khusus + butir lintas tahap yang
+    // bisa diputus akun ini (`decidableQueue`); yang menunggu orang lain disebut di catatan bawah daftar.
+    const semua = queue.data?.items || queue.data?.queue || [];
+    const tahap = decidableQueue(semua, pending.specials);
+    const waiting = antrean.ringkas ? antrean.ringkas.total : (pending.prices || []).length + (pending.specials || []).length + tahap.length;
+    const orangLain = dedupQueue(semua, pending.specials).length - tahap.length;
     isi.queue = { badge: waiting, render: () => (
-      <ApprovalsTab canPrice={canPrice} canSpecial={canSpecial} canQueue={canQueue} focusId={focus} pending={pending}
-        queue={queue} queueCount={queueCount} role={user?.role} onOpenFull={openFull} />) };
+      <div data-testid="mo-approvals">
+        <MobileApprovalInbox user={user} canPrice={canPrice} canSpecial={canSpecial} focusId={focus} pending={pending} antrean={antrean}
+          tahap={tahap} gagalTahap={queue.data ? "" : queue.err} onUlangTahap={queue.reload} bukaLayar={bukaLayar}
+          catatan={!antrean.ringkas && orangLain > 0 ? `${orangLain} dokumen lintas tahap menunggu peran lain.` : ""} />
+      </div>) };
   }
   if (can(perms, "ai", "view")) {
     isi.tanya = { render: () => (

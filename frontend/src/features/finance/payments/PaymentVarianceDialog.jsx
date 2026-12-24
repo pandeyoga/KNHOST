@@ -297,7 +297,7 @@ export default function PaymentVarianceDialog({
                     </span>
                   </span>
                   <div className="w-40">
-                    <MoneyInput className="field !py-1 text-fs-12 tabular-nums" testId={`pv-alloc-input-${o.order_id}`}
+                    <MoneyInput className="field tabular-nums" testId={`pv-alloc-input-${o.order_id}`}
                       aria-label={`Nominal alokasi ${o.number || ""}`.trim()}
                       value={alloc[o.order_id] ?? ""} placeholder="0"
                       onChange={(t) => {

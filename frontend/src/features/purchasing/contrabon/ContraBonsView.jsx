@@ -12,15 +12,11 @@
  *   2. GR Belum Ditagih      — “barang mana yang sudah masuk tapi belum ditagih?”
  *   3. Jadwal Tukar Faktur   — “supplier mana yang datang hari apa, siap berapa?”
  *
- * Fase 4 · R2 — L-02: kepala halaman (ikon + h2 langsung di latar, "Muat ulang" sebelum tombol utama) →
- * `PageHeader` (tombol utama paling kanan); tab & isi dalam `.section-card`. L-01: pil biru buatan sendiri →
- * `PageTabs` (`cb-tab-*` tetap); saringan status (tab tingkat ke-3) → `FilterChips` (`cb-filter-status-*` tetap);
- * jumlah baris di posisi tetap.
+ * G7-L4 — empat kartu angka yang menyaring daftar, satu bilah saringan, tabel selebar layar; rincian kontrabon selalu
+ * jendela (dulu panel samping yang memotong tabel jadi setengah lebar).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  RefreshCw, Receipt, Plus, AlertTriangle, CheckCircle2, FilterX, Search,
-} from "lucide-react";
+import { RefreshCw, Receipt, Plus, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -28,7 +24,11 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import EntityGatedButton from "../../../components/EntityGatedButton";   // PK-42 (UX-05)
 import FocusNotice from "../../../components/FocusNotice";
 import useFocusDoc from "../../../hooks/useFocusDoc";
-import { KNSelect } from "../../../components/KNSelect";
+import { IconButton } from "../../../components/Button";
+import DetailModal from "../../../components/DetailModal";
+import ListToolbar from "../../../components/ListToolbar";
+import MetricRow from "../../../components/MetricRow";
+import SearchInput from "../../../components/SearchInput";
 import FilterSelect from "../../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
 import PageTabs from "../../../components/PageTabs";
 import { PageHeader } from "../../../components/ListPageParts";
@@ -46,10 +46,14 @@ import { STATUS_FILTERS } from "./contraBonApi";
 import { can } from "../../../config/roles";
 
 const TABS = [
-  { id: "list", label: "Daftar Kontrabon" },
-  { id: "unbilled", label: "GR Belum Ditagih" },
-  { id: "schedules", label: "Jadwal Tukar Faktur" },
+  { id: "list", label: "Daftar kontrabon" },
+  { id: "unbilled", label: "Barang belum ditagih" },
+  { id: "schedules", label: "Jadwal tukar faktur" },
 ];
+
+/** Saringan kartu "Menunggu tindakan" = diajukan + terverifikasi (definisi kartu itu di server). */
+const PERLU = "perlu";
+const STATUS_PERLU = ["submitted", "verified"];
 
 /** PK-17 (IA-09) — nilai kontrabon hanya untuk pemegang `vendor_bill.view`; server mengirim `null` bagi yang lain. */
 const moneyOrDash = (v) => (v === null || v === undefined ? "—" : formatCurrency(v));
@@ -124,7 +128,7 @@ export default function ContraBonsView({ currentUser, selectedEntity, entities =
     try {
       const [ls, sm, ct] = await Promise.all([
         axios.get(`${API}/contra-bons`, {
-          params: { ...(fStatus ? { status: fStatus } : {}), ...(q ? { q } : {}) },
+          params: { ...(fStatus && fStatus !== PERLU ? { status: fStatus } : {}), ...(q ? { q } : {}) },
         }),
         axios.get(`${API}/contra-bons/summary`),
         axios.get(`${API}/contra-bons/status-counts`),
@@ -169,7 +173,7 @@ export default function ContraBonsView({ currentUser, selectedEntity, entities =
     // UAT 24 Okt (audit UI tahap 2) — G1-16: mengirim notifikasi ke finance & manajer → konfirmasi dulu.
     if (!(await askConfirm({
       title: "Jalankan pengingat tukar faktur sekarang?",
-      message: "Notifikasi jadwal tukar faktur (H-n) & kontrabon yang menunggu terlalu lama dikirim ke Finance "
+      message: "Notifikasi jadwal tukar faktur (beberapa hari sebelumnya) dan kontrabon yang menunggu terlalu lama dikirim ke Finance "
         + "dan Manajer sekarang, tanpa menunggu jadwal harian 07:30 WIB.",
       confirmLabel: "Kirim Pengingat",
     }))) return;
@@ -179,7 +183,7 @@ export default function ContraBonsView({ currentUser, selectedEntity, entities =
         (k) => moneyPost(`${API}/contra-bons/run-reminder`, {}, k));
       const n = (r.data || {}).notifications || 0;
       notify(n
-        ? `Pengingat dijalankan: ${n} notifikasi terbit (jadwal tukar faktur H-n & kontrabon `
+        ? `Pengingat dijalankan: ${n} pemberitahuan terbit (jadwal tukar faktur dan kontrabon `
           + "yang menunggu terlalu lama)."
         : "Pengingat dijalankan — tidak ada yang perlu diingatkan hari ini (atau sudah "
           + "diingatkan sebelumnya hari ini).");
@@ -195,11 +199,14 @@ export default function ContraBonsView({ currentUser, selectedEntity, entities =
     setWizard({ presetSupplierId: supplierId });
   };
 
-  const statusOptions = useMemo(() => STATUS_FILTERS, []);
+  const statusOptions = useMemo(() => [STATUS_FILTERS[0], { value: PERLU, label: "Menunggu tindakan" }, ...STATUS_FILTERS.slice(1)], []);
   // Hitungan per status (server `status-counts`); "Semua" = total bila dikirim, bila tidak dijumlah dari per status.
-  const statusCount = (v) => (v ? counts[v] || 0 : counts.all ?? Object.entries(counts)
+  const statusCount = (v) => (v === PERLU ? STATUS_PERLU.reduce((n, x) => n + (counts[x] || 0), 0) : v ? counts[v] || 0 : counts.all ?? Object.entries(counts)
     .filter(([k]) => k !== "total").reduce((acc, [, n]) => acc + (Number(n) || 0), 0));
   const filterOn = !!(fStatus || q);
+  const tampil = fStatus === PERLU ? rows.filter((r) => STATUS_PERLU.includes(r.status)) : rows;
+  const kartu = (k) => ({ active: tab === "list" && fStatus === k,
+    ...(canSeeValue ? { onClick: () => { const sama = tab === "list" && fStatus === k; setTab("list"); setFStatus(sama ? "" : k); } } : {}) });
   // PK-44 (IA-04) — tautan dokumen membuka rincian kontrabon ber-id itu (tab Daftar).
   const fokus = useFocusDoc(focusDoc, "contra_bon", async (id) => {
     const r = await axios.get(`${API}/contra-bons/${id}`);
@@ -209,14 +216,12 @@ export default function ContraBonsView({ currentUser, selectedEntity, entities =
 
   return (
     <div className="view-container" data-testid="contra-bons-view">
-      <PageHeader icon={Receipt} title="Kontrabon · Tukar Faktur Supplier" testId="cb-head"
-        subtitle={"Banyak faktur satu supplier digabung jadi SATU tanda terima dan SATU pembayaran. Potongan retur "
-          + "beli, uang muka, denda, dan selisih 3-way ikut masuk sistem — tidak lagi dihitung di kertas."}
+      <PageHeader icon={Receipt} title="Kontrabon" testId="cb-head"
+        subtitle={"Banyak faktur satu pemasok digabung jadi satu tanda terima dan satu pembayaran. Satu faktur hanya boleh berada "
+          + "di satu kontrabon berjalan, dan satu nota debit atau uang muka hanya bisa dipotong sekali."}
         actions={(
           <>
-            <button type="button" className="secondary-button" data-testid="cb-refresh" onClick={refreshAll}>
-              <RefreshCw size={14} className={loading ? "spin" : ""} /> Muat ulang
-            </button>
+            <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="cb-refresh" onClick={refreshAll} />
             {canWrite && (
               <EntityGatedButton selectedEntity={selectedEntity} what="membuat kontrabon" className="primary-button"
                 data-testid="cb-new" onClick={() => openCreate("")}>
@@ -237,130 +242,57 @@ export default function ContraBonsView({ currentUser, selectedEntity, entities =
       )}
 
       {summary && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"
-          data-testid="cb-summary">
-          <div className="stat-card">
-            <p className="stat-label">Menunggu tindakan</p>
-            <p className="stat-value text-[#B26A00]" data-testid="cb-kpi-waiting">
-              {summary.waiting_count}
-            </p>
-            <p className="text-[11px] text-[#8E8E93]">
-              {moneyOrDash(summary.waiting_value)} diajukan / terverifikasi
-            </p>
-          </div>
-          <div className="stat-card">
-            <p className="stat-label">Dijadwalkan bayar</p>
-            <p className="stat-value text-[#0F6B52]" data-testid="cb-kpi-scheduled">
-              {summary.scheduled_count}
-            </p>
-            <p className="text-[11px] text-[#8E8E93] tabular-nums">{moneyOrDash(summary.scheduled_value)}</p>
-          </div>
-          <div className={`stat-card ${summary.due_soon_count ? "ring-1 ring-[#FFE0B2]" : ""}`}>
-            <p className="stat-label">Jatuh tempo ≤ 7 hari</p>
-            <p className="stat-value text-[#0058CC]" data-testid="cb-kpi-duesoon">
-              {summary.due_soon_count}
-            </p>
-            <p className="text-[11px] text-[#8E8E93] tabular-nums">{moneyOrDash(summary.due_soon_value)}</p>
-          </div>
-          <div className={`stat-card ${summary.disputed_count ? "ring-1 ring-[#F3C9C7]" : ""}`}>
-            <p className="stat-label">Sengketa</p>
-            <p className={`stat-value ${summary.disputed_count ? "text-[#C0392B]" : "text-[#1B7F4B]"}`}
-              data-testid="cb-kpi-disputed">{summary.disputed_count}</p>
-            <p className="text-[11px] text-[#8E8E93] tabular-nums">{moneyOrDash(summary.disputed_value)}</p>
-          </div>
-          <div className={`stat-card ${summary.overdue_count ? "ring-1 ring-[#F3C9C7]" : ""}`}>
-            <p className="stat-label">Lewat batas waktu</p>
-            <p className={`stat-value ${summary.overdue_count ? "text-[#C0392B]" : "text-[#1B7F4B]"}`}
-              data-testid="cb-kpi-overdue">{summary.overdue_count}</p>
-            <p className="text-[11px] text-[#8E8E93]">batas {summary.sla_days} hari</p>
-          </div>
-          <button className="stat-card text-left" data-testid="cb-kpi-unbilled"
-            onClick={() => setTab("unbilled")}>
-            <p className="stat-label">GR belum ditagih</p>
-            <p className="stat-value text-[#8C4A00]" data-testid="cb-kpi-unbilled-value">
-              {moneyOrDash(summary.unbilled_gr_value)}
-            </p>
-            <p className="text-[11px] text-[#8E8E93]">
-              {summary.unbilled_gr_po_count} PO
-              {summary.unbilled_gr_overdue ? ` · ${summary.unbilled_gr_overdue} tertunggak` : ""}
-            </p>
-          </button>
-        </div>
+        <MetricRow testId="cb-summary" items={[
+          { label: "Menunggu tindakan", value: <span data-testid="cb-kpi-waiting">{summary.waiting_count}</span>,
+            hint: <>{moneyOrDash(summary.waiting_value)}{summary.overdue_count ? <> · <span data-testid="cb-kpi-overdue" className="text-kn-danger-text">{summary.overdue_count} lewat batas {summary.sla_days} hari</span></> : ""}</>, ...kartu(PERLU) },
+          { label: "Dijadwalkan bayar", value: <span data-testid="cb-kpi-scheduled">{summary.scheduled_count}</span>,
+            hint: <>{moneyOrDash(summary.scheduled_value)}{summary.due_soon_count ? <> · <span data-testid="cb-kpi-duesoon">{summary.due_soon_count} jatuh tempo 7 hari ini</span></> : ""}</>,
+            ...kartu("scheduled_payment") },
+          { label: "Sengketa", value: <span data-testid="cb-kpi-disputed">{summary.disputed_count}</span>,
+            tone: summary.disputed_count ? "var(--kn-danger-text)" : undefined, hint: moneyOrDash(summary.disputed_value), ...kartu("disputed") },
+          { label: "Barang belum ditagih", value: <span data-testid="cb-kpi-unbilled-value">{moneyOrDash(summary.unbilled_gr_value)}</span>, testId: "cb-kpi-unbilled",
+            hint: `${summary.unbilled_gr_po_count} pesanan pembelian${summary.unbilled_gr_overdue ? ` · ${summary.unbilled_gr_overdue} tertunggak` : ""}`,
+            active: tab === "unbilled", onClick: () => setTab("unbilled") },
+        ]} />
       )}
 
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <PageTabs testId="cb-tabs" ariaLabel="Kontrabon" className="min-w-0" value={tab} onChange={setTab}
-            tabs={tabs.map((t) => ({ key: t.id, label: t.label, testId: `cb-tab-${t.id}` }))} />
-        </div>
-        <div className="section-body">
-          {tab === "list" && canSeeValue && (
-            <>
-              <div className="mb-3 grid grid-cols-1 gap-2 rounded-lg border border-[#E5E5EA] bg-[#FAFBFC] px-3 py-2"
-                data-testid="cb-filter-bar">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold text-[#6B6B73]">Status</span>
-                  <FilterSelect ariaLabel="Saring status kontrabon" className="min-w-0" testId="cb-filter-status"
-                    value={fStatus || "all"} onChange={(k) => setFStatus(k === "all" ? "" : k)}
-                    options={statusOptions.map((o) => ({ key: o.value || "all", label: o.label, count: statusCount(o.value) }))} />
-                </div>
-                <div className="flex flex-wrap items-end gap-3">
-                  <div className="w-full sm:w-[260px]">
-                    <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-                      Cari nomor / supplier
-                    </label>
-                    <div className="relative">
-                      <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-                      <input data-testid="cb-filter-q" className="input-field w-full pl-7" value={q}
-                        onChange={(e) => setQ(e.target.value)} placeholder="KSC/CB-00001 atau Solo Weave" />
-                    </div>
-                  </div>
-                  {filterOn && (
-                    <button type="button" className="secondary-button" data-testid="cb-filter-clear"
-                      onClick={() => { setFStatus(""); setQ(""); }}>
-                      <FilterX size={14} /> Bersihkan filter
-                    </button>
-                  )}
-                  <span className="ml-auto self-center text-[11px] text-[#6B6B73]" data-testid="cb-filter-count">
-                    {loading ? "Memuat…" : `${rows.length} kontrabon ditampilkan`}
-                  </span>
-                </div>
-              </div>
+      <PageTabs testId="cb-tabs" ariaLabel="Kontrabon" className="min-w-0" value={tab} onChange={setTab}
+        tabs={tabs.map((t) => ({ key: t.id, label: t.label, testId: `cb-tab-${t.id}` }))} />
+      <div>
+        {tab === "list" && canSeeValue && (
+          <>
+            <ListToolbar testId="cb-filter-bar"
+              count={<span data-testid="cb-filter-count">{loading && !rows.length ? "Memuat…" : `${tampil.length} kontrabon`}</span>}>
+              <SearchInput value={q} onChange={setQ} testId="cb-filter-q" placeholder="Cari nomor atau pemasok" />
+              <FilterSelect ariaLabel="Saring status kontrabon" testId="cb-filter-status"
+                value={fStatus || "all"} onChange={(k) => setFStatus(k === "all" ? "" : k)}
+                options={statusOptions.map((o) => ({ key: o.value || "all", label: o.label, count: statusCount(o.value) }))} />
+            </ListToolbar>
+            <ContraBonListTable rows={tampil} loading={loading && !rows.length} activeId={active?.id} perms={currentUser?.permissions}
+              onOpen={setActive} filtered={filterOn} onReset={() => { setFStatus(""); setQ(""); }} />
+          </>
+        )}
 
-              {/* UI/UX 2026-06 — tabel full-width saat detail belum dipilih (audit: sel wrap karena tabel dipaksa ½ lebar) */}
-              <div className={active ? "grid grid-cols-1 gap-4 xl:grid-cols-2" : "grid grid-cols-1 gap-4"}>
-                <ContraBonListTable rows={rows} loading={loading} activeId={active?.id} perms={currentUser?.permissions}
-                  onOpen={setActive} />
-                {active && (
-                  <ContraBonDetailPanel cb={active} meta={meta} currentUser={currentUser}
-                    entityLabel={entityShortById(entities, active.entity_id, "")}
-                    onClose={() => setActive(null)}
-                    onChanged={async (updated) => { setActive(updated); await loadList(); }}
-                    onError={fail} onNotify={notify} onOpenDocument={onOpenDocument} />
-                )}
-              </div>
-            </>
-          )}
+        {tab === "unbilled" && (
+          <UnbilledReceiptsTab data={unbilled} loading={loading && !unbilled} canWrite={canWrite} />
+        )}
 
-          {tab === "unbilled" && (
-            <UnbilledReceiptsTab data={unbilled} loading={loading} canWrite={canWrite}
-              onCreateFor={(sid) => openCreate(sid)} />
-          )}
-
-          {tab === "schedules" && (
-            <ExchangeSchedulesTab data={schedules} loading={loading} busy={busy} canWrite={canUpdate}
-              onEdit={(row) => setExchangeRow(row)} onCreateFor={(sid) => openCreate(sid)}
-              onRunReminder={runReminder} />
-          )}
-        </div>
+        {tab === "schedules" && (
+          <ExchangeSchedulesTab data={schedules} loading={loading && !schedules} busy={busy} canWrite={canUpdate}
+            onEdit={(row) => setExchangeRow(row)} onCreateFor={(sid) => openCreate(sid)}
+            onRunReminder={runReminder} />
+        )}
       </div>
 
-      <p className="flex items-start gap-1 text-[11px] text-[#9A9BA3]">
-        <AlertTriangle size={11} className="mt-[2px] shrink-0" />
-        Satu faktur hanya boleh berada di satu kontrabon berjalan, dan satu nota debit / uang muka
-        hanya boleh dipotong sekali — sistem menolak bila dilanggar. Toleransi 3-way, ambang
-        persetujuan, dan jadwal pengingat diatur di Pengaturan → Kontrabon.
-      </p>
+      {active && canSeeValue && (
+        <DetailModal open onClose={() => setActive(null)} size="lg" label={`Kontrabon ${active.number || ""}`} testId="cb-detail-modal">
+          <ContraBonDetailPanel cb={active} meta={meta} currentUser={currentUser}
+            entityLabel={entityShortById(entities, active.entity_id, "")}
+            onClose={() => setActive(null)}
+            onChanged={async (updated) => { setActive(updated); await loadList(); }}
+            onError={fail} onNotify={notify} onOpenDocument={onOpenDocument} />
+        </DetailModal>
+      )}
 
       {wizard && (
         <ContraBonCreateWizard suppliers={suppliers} presetSupplierId={wizard.presetSupplierId}

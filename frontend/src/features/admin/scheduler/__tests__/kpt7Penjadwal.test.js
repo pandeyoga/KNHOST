@@ -1,9 +1,10 @@
 // KP-T7 — Penjadwal & Notifikasi: job bersatuan menit diatur dalam menit (dulu selalu "jam" + `interval_hours` yang tidak
-// pernah dipakai), job teknis hanya-baca, kolom Penerima & Ambang untuk PT aktif dengan tautan Ubah ke Pusat Pengaturan,
+// pernah dipakai), job teknis hanya-baca, Penerima & Batas untuk PT aktif dengan tautan Ubah ke Pusat Pengaturan (G7-L6 —
+// dulu dua kolom tabel `JobPolicyCells`, kini dua baris di jendela rincian pengingat),
 // dan editor baku tabel penerima (pilihan peran ganda) + daftar peran berpilihan.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { ScheduleEditor, JobPolicyCells } from "../SchedulerParts";
+import { ScheduleEditor, PenerimaPengingat, BatasPengingat } from "../SchedulerParts";
 import SettingTableEditor from "../../../settings/config/SettingTableEditor";
 import SettingEditor from "../../../settings/config/SettingEditor";
 import { formatValue } from "../../../settings/config/configApi";
@@ -60,35 +61,37 @@ test("job bersatuan jam tetap 'jam' + interval_hours; job teknis hanya-baca", as
   expect(simpan).toHaveBeenCalledWith({ interval_hours: 4 });
   const kunci = await pasang(<ScheduleEditor job={{ id: "rfid_gate_txn_retry", kind: "interval",
     interval_unit: "menit", interval_value: 2, locked: true }} onSave={simpan} saving={false} />);
-  expect(q(kunci, "job-locked-rfid_gate_txn_retry").textContent).toBe("Jadwal teknis — tidak diubah dari layar.");
+  expect(q(kunci, "job-locked-rfid_gate_txn_retry").textContent).toBe("Jadwal teknis, tidak diubah dari layar.");
   expect(q(kunci, "job-interval-rfid_gate_txn_retry")).toBeNull();
   expect(q(kunci, "job-schedule-save-rfid_gate_txn_retry")).toBeNull();
 });
 
-test("U14 — kolom Penerima & Ambang terisi untuk Hutang Supplier; Ubah membuka kuncinya; tanpa nilai = —", async () => {
+const Kebijakan = (p) => <><PenerimaPengingat {...p} /><BatasPengingat {...p} /></>;
+
+test("U14 — Penerima & Batas terisi untuk Hutang Supplier; Ubah membuka kuncinya; tanpa nilai = kalimat", async () => {
   const ap = { id: "ap_due", recipients: "Manajer", recipient_key: "notif.reminder_recipients",
     thresholds: [{ key: "notif.ap_due_soon_days", label: "Ingatkan hutang jatuh tempo dalam (hari)", value: 7,
       unit: "hari", text: "7 hari", group: "notifikasi" },
     { key: "notif.max_alerts_per_run", label: "Paling banyak peringatan per sekali jalan", value: 40,
       unit: "peringatan", text: "40 peringatan", group: "notifikasi" }] };
-  const host = await pasang(<table><tbody><tr><JobPolicyCells job={ap} canEdit /></tr></tbody></table>);
+  const host = await pasang(<Kebijakan job={ap} canEdit />);
   expect(q(host, "job-recipients-ap_due").textContent).toBe("ManajerUbah");
-  expect(q(host, "job-thresholds-ap_due").textContent).toBe("7 hari · 40 peringatanUbah");
+  expect(q(host, "job-thresholds-ap_due").textContent).toBe(
+    "Ingatkan hutang jatuh tempo dalam (hari): 7 hari; Paling banyak peringatan per sekali jalan: 40 peringatanUbah");
   const dibuka = [];
   const dengar = (e) => dibuka.push(e.detail);
   window.addEventListener(CONFIG_EVENT, dengar);
   await act(async () => { q(host, "job-thresholds-ap_due-edit").click(); });
   await act(async () => { q(host, "job-recipients-ap_due-edit").click(); });
   window.removeEventListener(CONFIG_EVENT, dengar);
-  // KF-T4 — tautan membuka kelompok & sub-judul kunci itu sendiri (kelompok lama "notifikasi" kini Persetujuan).
-  expect(dibuka).toEqual([{ key: "notif.ap_due_soon_days", group: "persetujuan", section: "tenggat-pengingat" },
-    { key: "notif.reminder_recipients", group: "persetujuan", section: "pemberitahuan" }]);
-  const lihat = await pasang(<table><tbody><tr><JobPolicyCells job={ap} canEdit={false} /></tr></tbody></table>);
+  // KF-T4 — tautan membuka kelompok & sub-judul kunci itu sendiri (kelompok lama "notifikasi" kini Pengingat & dokumen, G7-L6).
+  expect(dibuka).toEqual([{ key: "notif.ap_due_soon_days", group: "pengingat-dokumen", section: "tenggat-pengingat" },
+    { key: "notif.reminder_recipients", group: "pengingat-dokumen", section: "pemberitahuan" }]);
+  const lihat = await pasang(<Kebijakan job={ap} canEdit={false} />);
   expect(q(lihat, "job-recipients-ap_due-edit")).toBeNull();
-  const kosong = await pasang(<table><tbody><tr><JobPolicyCells job={{ id: "ai_fact_sync", recipients: "",
-    thresholds: [] }} canEdit /></tr></tbody></table>);
-  expect(q(kosong, "job-recipients-ai_fact_sync").textContent).toBe("—");
-  expect(q(kosong, "job-thresholds-ai_fact_sync").textContent).toBe("—");
+  const kosong = await pasang(<Kebijakan job={{ id: "ai_fact_sync", recipients: "", thresholds: [] }} canEdit />);
+  expect(q(kosong, "job-recipients-ai_fact_sync").textContent).toBe("Tidak mengirim pemberitahuan");
+  expect(q(kosong, "job-thresholds-ai_fact_sync").textContent).toBe("Tidak memakai batas");
 });
 
 const PERAN = [{ value: "manager", label: "Manajer" }, { value: "warehouse", label: "Gudang" }];

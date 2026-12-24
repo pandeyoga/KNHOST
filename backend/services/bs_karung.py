@@ -51,7 +51,8 @@ def _dok_jenis(nama: str, sku: str, fabric_type: str = "", source: str = "system
     doc: Dict[str, Any] = {
         "id": new_id("prod"), "name": nama, "sku": sku, "bs_kiloan": True, "base_unit": "kg", "grade": "BS",
         "stage": "remnant", "lifecycle": "produksi", "category": KATEGORI, "status": "active", "is_active": True,
-        "harga_pokok": 0, "price": 0, "created_at": now_iso(), "updated_at": now_iso()}
+        "harga_pokok": 0, "price": 0, "reorder_point": 0, "reorder_qty": 0,   # BS tidak pernah dipesan ulang (X1-12)
+        "created_at": now_iso(), "updated_at": now_iso()}
     if fabric_type:
         doc["fabric_type"] = fabric_type
     return dr.stamp_domain_defaults(doc, strict=True, source=source)

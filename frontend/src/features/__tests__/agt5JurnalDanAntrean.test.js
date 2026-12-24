@@ -123,7 +123,9 @@ test("Pusat Persetujuan: baris 'Tindakan asisten menunggu orang kedua' membuka T
   const chip = q("approval-inbox-backlog-ai_card_second");
   expect(chip).not.toBeNull();
   expect(txt(chip)).toContain("Tindakan asisten menunggu orang kedua");
+  // G7-L7: memilih jenis menampilkan isinya di tempat; layarnya dibuka lewat "Buka layarnya".
   await click(chip);
+  await click(q("approval-inbox-queue-open"));
   expect(onNavigate).toHaveBeenCalled();
   const call = onNavigate.mock.calls[0];
   expect(call[1]).toBe("tanya-kn");

@@ -229,8 +229,8 @@ test("L-08: Saldo Cuti — Terpakai bukan merah, nol netral; tab = PageTabs (tes
   await click(q("leave-tab-balance"));
   await act(async () => {});
   expect(q("leave-balance-used-e1").className).not.toContain("C0392B");
-  expect(q("leave-balance-pending-e1").className).toContain("9A9BA3");
-  expect(q("leave-balance-remaining-e1").className).toContain("9A9BA3");    // sisa 0 tidak hijau
+  expect(q("leave-balance-pending-e1").className).toContain("text-kn-text-2");
+  expect(q("leave-balance-remaining-e1").className).toContain("text-kn-text-2");    // sisa 0 tidak hijau
 });
 
 test("L-02/L-08: Akun Sosmed ber-PageHeader + section-card; Kalender Konten: Saring (n) + PageTabs tampilan", async () => {

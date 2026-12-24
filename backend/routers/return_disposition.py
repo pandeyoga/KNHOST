@@ -6,7 +6,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from db import db
-from core_utils import new_id, now_iso
+from core_utils import COST_SAFE_ROLES, new_id, now_iso
 from dependencies import audit, require_any_permission, require_permission
 from entity_scope import entity_ctx, resolve_scope_ids
 from services import interco_return_service as icret
@@ -92,9 +92,9 @@ async def decide_supplier(return_id: str, payload: DecisionIn, request: Request)
 
 @router.get("/sales-returns/{return_id}/grade-impairments")
 async def grade_impairments(return_id: str, request: Request) -> Any:
-    await require_permission(request, "sales_return", "view")
+    user = await require_permission(request, "sales_return", "view")
     ret = await _ret(return_id, request)
-    return {**await rgi.list_for_return(return_id), "factors": await rgi.grade_factors(ret.get("entity_id", ""))}
+    return {**await rgi.list_for_return(return_id, (user.get("role") or "") in COST_SAFE_ROLES), "factors": await rgi.grade_factors(ret.get("entity_id", ""))}
 
 
 @router.get("/return-dispositions/inbox")

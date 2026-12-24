@@ -17,6 +17,7 @@ import KNSelect from "../../../components/KNSelect";
 import { ListToolbar, MetricRow, SearchInput } from "../../../components/ListPageParts";
 import { OrderBriefPhotos, WantedColors, sampleColors } from "../../../components/OrderBrief";   // G1-A
 import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
+import PerkiraanSelesai from "../../../components/PerkiraanSelesai";   // G6-A
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SaringHp from "../../../components/SaringHp";
 import StatusBadge from "../../../components/StatusBadge";
@@ -159,6 +160,7 @@ function DesignDetail({ id, meta, onBack }) {
           d.due_date && ["Tenggat", <span key="t" className={d.is_overdue ? "text-kn-danger-text" : ""}>{fmtDate(d.due_date)}{d.is_overdue ? " terlambat" : ""}</span>],
           (d.designs || []).length > 0 && ["Desain terkirim", d.designs.map((x) => x.code || x.title).join(", ")], d.reject_reason && ["Catatan revisi", d.reject_reason],
         ]} /></div>
+        <PerkiraanSelesai jenis="desain" dok={d} className="border-b border-kn-row py-1.5 max-sm:text-fs-14" testId="m-dsr-perkiraan" />
         {/* G1-A — warna lengkap (termasuk warna bebas) dan foto referensi tampil di HP (dulu hanya nama warna, tanpa foto). */}
         <WantedColors colors={d.color_targets} testId="m-dsr-colors" className="mt-3" />
         {(d.references || []).length > 0 && <div className="mt-3"><AttachmentGallery size={68} testId="m-dsr-ref"
@@ -319,6 +321,7 @@ function SampleDetail({ id, reasons, onBack }) {
           ["Tenggat", fmtDate(s.target_date)], s.design_code && ["Desain", s.design_code], s.cost_total > 0 && ["Biaya", formatCurrency(s.cost_total)],
           s.decision?.supplier_name && ["Pemenang", [s.decision.supplier_name, s.decision.price && formatCurrency(s.decision.price)].filter(Boolean).join(", "), "m-smp-winner"],
         ]} /></div>
+        <PerkiraanSelesai jenis="sample" dok={s} className="border-b border-kn-row py-1.5 max-sm:text-fs-14" testId="m-smp-perkiraan" />
         {/* G1-A — isi permintaan (warna, foto pesanan) terbaca di HP. */}
         <WantedColors colors={sampleColors(s)} testId="m-smp-colors" className="mt-3" />
         <div className="mt-2"><OrderBriefPhotos briefs={s.order_briefs} testId="m-smp-order" fileUrl={(fid) => `${API}/rnd/samples/${s.id}/order-references/${fid}`} /></div>

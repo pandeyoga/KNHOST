@@ -160,6 +160,7 @@ async def delete_payment_term(term_id: str, request: Request) -> Dict[str, Any]:
         res = await ems.revert("payment-terms", term_id, ctx)
         await audit(actor["name"], "payment_term_reverted", "payment_terms", term_id, res)
         return res
+    await ems._assert_termin_aman(doc, {"active": False})   # G1-F (SSOT-10) — termin bawaan tidak dinonaktifkan
     updated = await db.payment_terms.find_one_and_update(
         {"id": term_id}, {"$set": {"active": False, "updated_at": now_iso()}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)

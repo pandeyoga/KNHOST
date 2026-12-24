@@ -238,7 +238,7 @@ test("KA9 pemetaan sumber insentif", () => {
 
 test("KA9 tab Skema & Tarif terdaftar dan alias lama mengarah ke sana", () => {
   const kpi = HUB_TABS["hr-kpi-hub"];
-  expect(kpi.map((t) => t.view)).toEqual(["incentive-capaian", "incentive-sheets", "incentive-scheme", "incentive-setup", "cs-kpi"]);
+  expect(kpi.map((t) => t.view)).toEqual(["incentive-capaian", "incentive-sheets", "incentive-scheme", "incentive-setup", "incentive-rules", "cs-kpi"]);
   expect(kpi.find((t) => t.view === "incentive-scheme")).toMatchObject({ label: "Skema & Tarif", roles: ["admin", "manager", "finance"] });
   expect(resolveDeepLinkTarget("incentive-scheme", "manager")).toMatchObject({ view: "incentive-scheme", navId: "hr-kpi-hub" });
   expect(resolveDeepLinkTarget("incentive-rates", "manager")).toMatchObject({ view: "incentive-scheme", navId: "hr-kpi-hub" });
@@ -298,7 +298,8 @@ test("KA9 pohon tarif: kategori → artikel (ikut kategori / sendiri) → varian
   expect(mockPatch).toHaveBeenCalledWith("/api/incentive-rates/r_blu", { data: { per_unit_amount: 3900, margin_cap_pct: 40 } });
 
   // "Hapus tarif" artikel = tarif pengganti yang sebenarnya (server `fallback`, M6); alasan wajib
-  await klik(q(host, "rates-art-delete-t_mega"));
+  await klik(q(host, "rates-art-menu-t_mega"));                         // G7-L5: hapus ada di menu baris
+  await klik(q(document.body, "rates-art-delete-t_mega"));
   expect(mockReason.mock.calls[0][0].message.replace(/\u00a0/g, " ")).toBe("Sesudah dihapus, artikel ini memakai tarif kategori PT ini Rp 3.000. "
     + "Berlaku untuk pesanan yang dibuat sesudah dihapus.");
   expect(mockDelete).toHaveBeenCalledWith("/api/incentive-rates/r_mega", { params: { reason: "alasan uji" } });
@@ -314,7 +315,7 @@ test("KA9 pohon tarif: kategori → artikel (ikut kategori / sendiri) → varian
   await kirim(host, "rates-bulk-form");
   expect(mockPost).toHaveBeenLastCalledWith("/api/incentive-rates/bulk", { entity_id: "ent_kanda",
     template_ids: ["t_mega", "t_prg"], per_unit_amount: 3300, margin_cap_pct: null, reason: "Penyesuaian tarif Batik" });
-  expect(txt(q(host, "rates-notice"))).toBe("Tarif 2 artikel disimpan: 1 baru, 1 diubah.");
+  expect(txt(q(host, "rates-notice")).trim()).toBe("Tarif 2 artikel disimpan: 1 baru, 1 diubah.");
 });
 
 test("KA9 kategori tanpa tarif menulis 'Belum ada tarif' dan tombol Atur tarif kategori", async () => {
@@ -392,7 +393,7 @@ test("KA9 unggah Excel: pratinjau berstatus, Terapkan meminta alasan", async () 
     { baris: 2, template_id: "t_mega", per_unit_amount: 3600, margin_cap_pct: null },
     { baris: 4, product_id: "p_red", per_unit_amount: 3700, margin_cap_pct: 45 }], reason: "alasan uji" });
   expect(q(host, "rates-import")).toBeNull();
-  expect(txt(q(host, "rates-notice"))).toBe("Excel diterapkan: 1 tarif baru, 1 diubah.");
+  expect(txt(q(host, "rates-notice")).trim()).toBe("Excel diterapkan: 1 tarif baru, 1 diubah.");
 
   // baris bergalat → Terapkan mati dengan alasan tertulis
   mockPost.mockReset();

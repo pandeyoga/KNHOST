@@ -289,14 +289,28 @@ GRGBSK_FIX_KUNCI = 1
 BSK10_KUNCI_KONTROL = 2
 # RQC — `returns.alur_dua_tahap`, `returns.pemeriksaan_foto_min_per_roll`, `returns.ongkir_pelanggan_potong_retur`
 # (retur QC dua tahap), berizin `sales_return.policy` — hanya U04 (bukan `settings.manage`, U02 tetap).
-RQC_KUNCI = 3
+# G6-C — `returns.barang_kembali_terlambat_hari`, izin yang sama.
+RQC_KUNCI = 4
 # ADAPTASI P0 — `inventory.mode_adaptasi` & `inventory.tujuan_keluar_manual` (izin `inventory.configure`: U04 + U07) dan
 # `kontrol.barang_keluar_manual.min_orang` (aksi kontrol tanpa nominal, `settings.manage`: U04). ADAPTASI P1b memasang
 # titik aksi itu (posting BKL) → kuncinya aktif dan bisa diubah pemegang `settings.manage` (U02).
 ADP_KUNCI = 2
 ADP_KUNCI_KONTROL = 1
+# G1-I — `sales.boleh_harga_nol` (X1-18), `inventory.reorder.titik_bawaan` & `jumlah_bawaan` (X1-12), berizin
+# `settings.manage`: U02 + U04.
+GB1I_KUNCI = 3
+# G1-D — `allocation.city_fallback_order` (urutan kota pengambilan stok, dulu konstanta kode), berizin `settings.manage`;
+# `allocation.mode` dan `allocation.priority_order` ditandai tidak dipakai (mesin alokasi tidak pernah membacanya).
+GB1D_KUNCI = 1
+GB1D_TIDAK_DIPAKAI = 2
+# G6-A (gelombang besar) — lama bawaan delapan tahap pesanan khusus (`sales.special_order_lama_*`, izin `settings.manage`).
+LAMA_TAHAP_KUNCI = 8
+# G6-B (gelombang besar) — `amendment.perubahan_nilai_wajib_setuju` (keputusan pemilik 6), berizin `settings.manage`.
+GB6B_KUNCI = 1
 # G8-A — e-katalog: masa berlaku, batas artikel, batas buka per menit (izin `settings.manage`).
 G8A_KUNCI = 3
+# G6-D (gelombang besar) — target, jarak, usulan kunjungan, dan prospek diam (izin `settings.manage`).
+KUNJUNGAN_KUNCI = 6
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -341,7 +355,8 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + KB22_KUNCI_KONTROL + KB31_KUNCI + KB33_KUNCI_KONTROL + KB43_KUNCI_KONTROL + G2C1_KUNCI_KONTROL + G2A_KUNCI \
         + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL + G4E_KUNCI + G4B_KUNCI_KONTROL + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
-        + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI
+        + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
+        + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI + LAMA_TAHAP_KUNCI + GB6B_KUNCI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -389,7 +404,8 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + BSK1_KUNCI + BSK8_KUNCI + BSK10_KUNCI_KONTROL \
         + GRGBSK_FIX_KUNCI \
         + RQC_KUNCI \
-        + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI
+        + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
+        + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):
@@ -525,7 +541,8 @@ def test_U14_tab_pengaturan_mengikuti_izin_kuncinya():
         for g in groups:
             res |= {e["permission"][0] for e in registry.by_group(g) if not e["key"].startswith("commission.")}
         hitung[view] = res
-    # KF-T4 — delapan layar kelompok (+ Semua pengaturan); `settings-cfg-documents` / `settings-cfg-notify` jadi alias.
-    assert len(hitung) == 9
+    # KF-T4 — delapan layar kelompok (+ Semua pengaturan). G7-L6 — `settings-cfg-documents` kembali jadi layar sendiri
+    # (kelompok "Pengingat & dokumen"), jadi sembilan; `settings-cfg-notify` tetap alias.
+    assert len(hitung) == 10
     for view, res in hitung.items():
         assert set(VIEW_RESOURCE_OVERRIDES.get(view, [])) == res, view

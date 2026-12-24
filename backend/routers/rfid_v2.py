@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from db import db
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, resolve_list_scope
 from services import rfid_v2_health as health
 from services import rfid_v2_latch as latch
 from services import rfid_v2_radio as radio_mod
@@ -30,14 +30,14 @@ async def _binding_access(binding, ctx):
         name, doc = await sources.source_document(entry['source_ref'])
         if not doc:
             service.fail(404, 'SOURCE_NOT_FOUND', 'Dokumen sumber tidak tersedia untuk pemeriksaan akses.')
-        assert_entity_access(doc, name, ctx)
+        await pastikan_akses(doc, name, ctx)
 
 
 async def _decision_access(decision, ctx):
     for ref in (decision or {}).get('sources') or []:
         name, doc = await sources.source_document(ref)
         if doc:
-            assert_entity_access(doc, name, ctx)
+            await pastikan_akses(doc, name, ctx)
 
 
 async def _visible(rows, ctx, passage_rows=False):
@@ -91,7 +91,7 @@ async def _operator_device(request, device_id, write=False):
     # Registry cakupan memuat field gudang/lokasi inventory_rolls.
     assert_entity_access({'warehouse_id': dev.get('warehouse_id')}, 'inventory_rolls', ctx)
     from services.warehouse_scope_service import assert_usable
-    await assert_usable(dev['warehouse_id'], ctx.active_entity_id, action='mengoperasikan reader')
+    await assert_usable(dev['warehouse_id'], ctx.pt_izin_gudang, action='mengoperasikan reader')
     return actor, dev, ctx
 
 
@@ -169,7 +169,7 @@ async def bind_manifest(device_id: str, request: Request):
         name, doc = await sources.source_document(source)
         if not doc:
             service.fail(404, 'SOURCE_NOT_FOUND', 'Dokumen tidak ditemukan.')
-        assert_entity_access(doc, name, ctx)
+        await pastikan_akses(doc, name, ctx)
     return await service.bind_manifests(dev, body['logical_gate_id'], selected, body['direction'], actor)
 
 
@@ -209,7 +209,7 @@ async def _visible_sessions(rows, ctx):
         try:
             name, doc = await sources.source_document(row['source_ref'])
             if doc:
-                assert_entity_access(doc, name, ctx)
+                await pastikan_akses(doc, name, ctx)
             out.append(row)
         except HTTPException as exc:
             if exc.status_code not in (403, 404):

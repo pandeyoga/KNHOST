@@ -10,10 +10,12 @@ export function useSites() {
   useEffect(() => {
     if (_sitesCache) return undefined;
     let live = true;
-    axios.get(`${API}/warehouse-sites`).then((r) => {
-      _sitesCache = r.data?.sites || [];
-      if (live) setSites(_sitesCache);
-    }).catch(() => {});
+    (async () => {
+      try {
+        _sitesCache = (await axios.get(`${API}/warehouse-sites`)).data?.sites || [];
+        if (live) setSites(_sitesCache);
+      } catch { /* daftar lokasi gagal dimuat: dicoba lagi saat layar dibuka ulang */ }
+    })();
     return () => { live = false; };
   }, []);
   return sites;

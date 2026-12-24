@@ -1268,29 +1268,41 @@ E("makloon.bs_lanjut_langkah", group="pembelian", section="makloon-kirim", type=
 # ═══════════════════════════════════════════════════════════════════════════
 # RQC — retur QC dua tahap (spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §8; keputusan
 # pemilik 16 Des 2026 RQ-1…RQ-6). Sub-judul sendiri "Retur: pemeriksaan & kiriman" (sub-judul `retur` sudah 12 kunci).
-# `returns.alur_dua_tahap` dipotret ke dokumen saat retur dibuat (`sales_returns.flow`); bawaan mati = perilaku hari ini,
-# menyalakannya (global) = langkah rilis. Foto minimal bawaan 1 = keputusan pemilik RQ-1.
+# `returns.alur_dua_tahap` dipotret ke dokumen saat retur dibuat (`sales_returns.flow`). G6-C: bawaan NYALA (keputusan 8
+# gelombang besar, "alur ringkas menjadi satu-satunya"); kuncinya tetap ada sebagai katup per PT, bukan pilihan sehari-hari.
+# Retur yang sudah ada tidak berpindah alur. Foto minimal bawaan 1 = keputusan pemilik RQ-1.
 # ═══════════════════════════════════════════════════════════════════════════
-E("returns.alur_dua_tahap", group="retur-koreksi", section="retur-qc", type="bool", default=False,
+E("returns.alur_dua_tahap", group="retur-koreksi", section="retur-qc", type="bool", default=True,
   scopes=("global", "entity"), permission=("sales_return", "policy"), bertanggal=False, risk="high",
   requires_reason=True,
   label="Retur baru memakai pemeriksaan dua tahap",
-  help="Nyala: retur baru diperiksa sales di HP (pindai QR, foto, hangtag), diputus pemegang izin, uangnya diproses "
-       "Finance sebelum QC Rancamalang. Mati: alur lama (uang sesudah QC).",
+  help="Nyala (bawaan): retur diajukan sales satu kali isi, diputus pemegang izin, uangnya diproses Finance sebelum QC "
+       "Rancamalang. Mati: uang baru diproses sesudah QC. Form pengajuannya sama.",
   impact="Berlaku untuk retur yang dibuat sesudah diubah; retur yang sudah ada tetap selesai di alurnya sendiri.",
-  example="Nyala untuk satu PT → retur baru PT itu dimulai dari pemeriksaan awal di HP sales; retur lama tidak "
-          "berpindah",
+  example="Dimatikan untuk satu PT → retur baru PT itu menunggu QC selesai dulu sebelum uangnya diproses; retur lama "
+          "tidak berpindah",
   consumers=("services/return_qc2_flow.py:flow_for_new",))
 
 E("returns.pemeriksaan_foto_min_per_roll", group="retur-koreksi", section="retur-qc", type="int", default=1,
   min=0, max=10, step=1, unit="foto", scopes=("global", "entity"), permission=("sales_return", "policy"),
   bertanggal=False, risk="medium",
-  label="Foto minimal per roll saat pemeriksaan awal",
-  help="Jumlah foto tiap roll yang wajib diunggah sales sebelum retur diajukan. 0 = foto tidak wajib (tidak "
-       "disarankan; keputusan pemilik 16 Des: foto wajib).",
-  impact="Retur dengan roll yang fotonya kurang dari angka ini tidak bisa diajukan untuk persetujuan.",
-  example="1 → tiap roll retur wajib punya minimal satu foto sebelum diajukan",
+  label="Foto minimal saat mengajukan retur",
+  help="Jumlah foto yang wajib dilampirkan sales sebelum retur diajukan. Foto diminta satu kali untuk seluruh barang di "
+       "retur itu. 0 = foto tidak wajib (tidak disarankan; keputusan pemilik 16 Des: foto wajib).",
+  impact="Retur yang fotonya kurang dari angka ini tidak bisa diajukan untuk persetujuan.",
+  example="1 → retur tiga roll cukup satu foto; 2 → minimal dua foto",
   consumers=("services/return_qc2_precheck.py:foto_minimal",))
+
+# G6-C — di alur dua tahap uang pelanggan bisa keluar sebelum barangnya kembali; bawaan 7 hari = keputusan 24 Des 2026.
+E("returns.barang_kembali_terlambat_hari", group="retur-koreksi", section="retur-qc", type="int", default=7,
+  min=1, max=90, step=1, unit="hari", scopes=("global", "entity"), permission=("sales_return", "policy"),
+  bertanggal=False, risk="low",
+  label="Barang retur terlambat kembali sesudah",
+  help="Dihitung sejak tanggal rencana barang kembali, atau sejak retur disetujui bila itu lebih akhir.",
+  impact="Barang yang belum tiba di gudang sesudah hari ini ditandai terlambat di meja kerja Admin Sales dan sales pemilik "
+         "pelanggannya. Tidak mengubah uang retur.",
+  example="7 → rencana dijemput tanggal 1, mulai tanggal 9 barisnya bertanda terlambat",
+  consumers=("services/return_qc2_desk.py:not_back_rows",))
 
 # RQC-T6 — ongkir kiriman retur tanggungan pelanggan (alasan pelanggan, RQ-3c) dipotong dari pengembalian (RQ-3d); bawaan
 # nyala = keputusan pemilik 16 Des (P16).

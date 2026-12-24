@@ -320,6 +320,17 @@ E("sales.allow_order_discount", sensitif_baca=False,  # KF-T1 — dibaca layar s
   consumers=("services/config_service.py:compute_order_pricing", "utils/pricing.js"),
   risk="medium")
 
+# G1-I (X1-18) — keputusan 24 Des 2026: bawaan TIDAK (dulu harga Rp0 lolos tanpa peringatan). Sample tidak terkena.
+E("sales.boleh_harga_nol", sensitif_baca=False,  # dibaca layar checkout semua sales
+  group="penjualan", section="harga", type="bool", default=False,
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Boleh menjual dengan harga nol",
+  help="Bila mati, barang yang belum punya harga jual tidak bisa masuk pesanan; MD mengisi harganya dulu. Pesanan "
+       "Sample tidak terkena aturan ini.",
+  impact="Menyala: pesanan bernilai Rp 0 bisa dibuat dan dikirim, harga pokoknya dibebankan tanpa pendapatan.",
+  example="Mati · kain hasil impor belum diberi harga → pesanan ditolak dengan nama kainnya",
+  consumers=("services/harga_pesanan.py:boleh_harga_nol",), risk="high", requires_reason=True)
+
 E("sales.keep_max_age_days", group="penjualan", section="alur-pesanan", type="int", default=0,
   scopes=("global", "entity"),
   label="Batas hari pesanan menunggu verifikasi",
@@ -980,6 +991,26 @@ E("inventory.reorder.safety_days", group="stok", section="laris-lambat", type="d
   example="Jual 10 yard/hari · lead time 14 hari · safety 7 → titik pesan 210 yard",
   consumers=("services/purchase_requisition_service.py",), risk="medium")
 
+# ── G1-I (X1-12) — titik & jumlah pesan bawaan (dulu 300/500 ditulis ke setiap barang saat server menyala) ──
+E("inventory.reorder.titik_bawaan", group="stok", section="laris-lambat", type="decimal", default=300, min=0,
+  max=1000000, step=1, unit="satuan dasar", scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Titik pesan ulang bawaan",
+  help="Dipakai hanya untuk barang yang titik pesannya belum pernah diisi. Barang masuk Saran Beli bila stoknya, "
+       "ditambah yang sedang dipesan, tinggal sebanyak ini atau kurang. Barang yang titik pesannya tersimpan 0 tidak "
+       "dipantau dan tidak memakai angka ini. Isi 0 di sini = barang yang belum diisi juga tidak dipantau.",
+  impact="Barang yang muncul di Saran Beli bertambah atau berkurang. Peringatan stok menipis punya batas sendiri.",
+  example="300 → kain yang titik pesannya belum diisi disarankan dibeli saat stoknya tinggal 300 yard",
+  consumers=("services/titik_pesan.py:bawaan",), risk="medium")
+
+E("inventory.reorder.jumlah_bawaan", group="stok", section="laris-lambat", type="decimal", default=500, min=0,
+  max=1000000, step=1, unit="satuan dasar", scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Jumlah pesan ulang bawaan",
+  help="Jumlah yang diusulkan Saran Beli untuk barang yang titik pesannya belum pernah diisi. Barang bertitik pesan 0 "
+       "tidak dipantau, jadi tidak diusulkan. 0 = usulannya sebesar kekurangan stok terhadap titik pesan.",
+  impact="Mengubah jumlah usulan di Saran Beli untuk barang yang titik pesannya belum diisi.",
+  example="500 → kain yang perlu dibeli lagi diusulkan 500 yard",
+  consumers=("services/titik_pesan.py:bawaan",), risk="low")
+
 E("allocation.mode", group="stok", section="memilih-stok", type="enum", default="auto",
   options=({"value": "auto", "label": "Otomatis penuh"},
            {"value": "assisted", "label": "Diusulkan sistem, dikonfirmasi petugas"},
@@ -989,7 +1020,10 @@ E("allocation.mode", group="stok", section="memilih-stok", type="enum", default=
   help="Menentukan seberapa besar campur tangan petugas saat sistem memilih roll untuk pesanan.",
   impact="Mengubah alur kerja gudang: otomatis langsung terpilih, manual harus dipilih sendiri.",
   example="Diusulkan sistem → sistem mengusulkan 3 roll, petugas menyetujui atau menukar",
-  consumers=("services/config_service.py:get_allocation_policy", "services/roll_service.py"),
+  status="not_used",
+  not_used_reason=("Sistem selalu memilih stok sendiri. Untuk memilih roll dengan tangan, pakai Ganti Roll di detail "
+                   "pesanan atau beli per roll di kasir; aturannya di pengaturan 'Sales boleh memilih roll saat "
+                   "memesan'."),
   risk="medium")
 
 E("allocation.roll_pick_sales", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
@@ -1022,7 +1056,10 @@ E("allocation.priority_order", group="stok", section="memilih-stok", type="list"
        "efisiensi sisa.",
   impact="Mengubah roll mana yang dipilih lebih dulu: kesamaan lot, kedekatan gudang, atau efisiensi sisa.",
   example="PT pemilik stok, Lokasi gudang, Lot yang sama → utamakan gudang terdekat sebelum kesamaan lot",
-  consumers=("services/config_service.py:_sanitize_alloc", "services/roll_service.py"),
+  status="not_used",
+  not_used_reason=("Urutannya tetap: stok milik PT sendiri, aturan lot toko, lokasi, lalu yang masuk lebih dulu. Yang "
+                   "bisa diatur: 'Kebijakan campur lot', 'Preferensi gudang pengambilan', dan 'Urutan kota pengambilan "
+                   "stok'."),
   risk="medium",
   items="options",
   ordered=True,
@@ -1068,6 +1105,27 @@ E("allocation.location_pref", group="stok", section="memilih-stok", type="enum",
   example="Gudang terdekat pelanggan → ambil dari gudang Solo untuk pelanggan Yogyakarta",
   consumers=("services/config_service.py:get_allocation_policy", "services/roll_service.py"),
   risk="low")
+
+# G1-D — dulu konstanta `WAREHOUSE_PRIORITY` di `schemas.py` (nama kota dibandingkan mentah, jadi "Kota Bandung" jatuh ke
+# urutan umum Jakarta dulu). Bawaan = isi konstanta itu; nama kota diseragamkan `services/kota.py`.
+E("allocation.city_fallback_order", group="stok", section="kota-pengambilan", type="table", row_shape="list",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  default=[{"kota": "Jakarta", "cadangan": "Bandung, Surabaya"},
+           {"kota": "Bandung", "cadangan": "Jakarta, Surabaya"},
+           {"kota": "Surabaya", "cadangan": "Bandung, Jakarta"},
+           {"kota": "Denpasar", "cadangan": "Surabaya, Jakarta, Bandung"},
+           {"kota": "Kota lain", "cadangan": "Jakarta, Bandung, Surabaya"}],
+  columns=({"name": "kota", "label": "Kota pelanggan", "type": "text", "default": "", "width": "170px"},
+           {"name": "cadangan", "label": "Lalu ambil dari kota (berurutan, pisahkan koma)", "type": "text",
+            "default": ""}),
+  label="Urutan kota pengambilan stok",
+  help=("Bila stok di kota yang dipilih sales tidak cukup, sistem mengambil dari gudang di kota pelanggan, lalu dari "
+        "kota-kota di tabel ini menurut urutannya. Tulisan \"Kota\", \"Kab.\", dan huruf besar kecil tidak berpengaruh. "
+        "Baris \"Kota lain\" berlaku untuk kota yang tidak punya baris sendiri."),
+  impact="Mengubah gudang kota mana yang dipakai lebih dulu untuk pesanan baru dan pengisian kekurangan.",
+  example="Bandung · Jakarta, Surabaya → pelanggan Kota Bandung dilayani gudang Bandung, lalu Jakarta, lalu Surabaya",
+  consumers=("services/kota.py:baris_cadangan", "services/roll_service.py:_lengkapi_lokasi"),
+  related=("allocation.location_pref",), risk="medium")
 
 E("allocation.allow_intercompany", group="stok", section="memilih-stok", type="bool", default=True,
   scopes=("global", "entity"),
@@ -1253,8 +1311,9 @@ for _k, _label, _help in (   # KF-T4 — teks Lampiran A
     ("reorder", "tampilkan 'Sering dibeli pelanggan'", "Saat pelanggan dipilih, menampilkan barang yang pernah ia beli."),
     ("fbt", "Saran 'Sering dibeli bersama'",
      "Di keranjang, menampilkan barang yang sering dibeli bersamaan dengan isi keranjang."),
-    ("featured", "tampilkan 'Produk Unggulan'",
-     "Menampilkan produk yang ditandai MD atau manajer sebagai unggulan sampai tanggal akhirnya."),
+    ("featured", "tampilkan bagian sorotan",   # G5-B — dulu satu daftar "Produk Unggulan"
+     "Menampilkan bagian sorotan buatan sendiri (mis. Produk fokus, Baru datang) yang disusun di Penjualan › Sorotan "
+     "Etalase. Produk Terlaris punya sakelarnya sendiri."),
     ("recommendation", "tampilkan 'Rekomendasi pelanggan'",
      "Saat pelanggan dipilih, menampilkan produk berstok yang mirip (desain, motif, atau kategori) dengan "
      "pembeliannya."),

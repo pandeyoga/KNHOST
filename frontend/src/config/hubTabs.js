@@ -99,7 +99,7 @@ export const HUB_TABS = {
     // mereka (barang sudah diterima tapi faktur supplier belum datang).
     { view: "contra-bons",       label: "Kontrabon",             roles: ["admin", "manager", "warehouse"] },
     // PK-28 (IV-03) — sisa GR/IR per PO + umur + kliring. Finance lewat ROLE_NAV (lihat; kliring butuh accounting.manage).
-    { view: "gr-ir",             label: "GR/IR (Diterima Belum Ditagih)", roles: ["admin", "manager"] },
+    { view: "gr-ir",             label: "Barang Belum Ditagih", roles: ["admin", "manager"] },
     // S5 (pelatihan 18 Nov, permintaan pemilik "hutang piutang per pihak") — hutang dikelompokkan per pemasok + bayar
     // satu/beberapa tagihan (pasangan Piutang › Saldo & Umur). Finance di `roles` langsung (lihat & bayar, K-17).
     { view: "ap-by-supplier",    label: "Hutang per Pemasok",    roles: ["admin", "manager", "finance"] },
@@ -208,31 +208,24 @@ export const HUB_TABS = {
     { view: "cash-holdings",     label: "Titipan Sales",         roles: ["admin", "manager", "finance"] },
     // Kas & Bank 1 (Tugas 6) — pindah uang antar rekening satu PT (setor tunai, isi kas kecil, antar bank): `cash.*`.
     { view: "fund-transfers",    label: "Pindah Dana",           roles: ["admin", "manager", "finance"] },
-    // Kas & Bank 1 (Tugas 6) — alat pindah saldo kas ke akun buku besar per rekening (sekali per PT, `accounting.manage`).
-    // Tab TERSEMBUNYI (batas enam tab L3; alat sekali pakai): dibuka dari Rekening & Saldo, antrean persetujuan, dan
-    // Posting Gagal; bilah tab menyorot Rekening & Saldo.
-    { view: "kas-per-rekening",  label: "Akun per rekening",     roles: ["admin", "manager", "finance"], hidden: true, aliasOf: "bank-accounts" },
+    // G7-L4 — alat sekali pakai "Akun per Rekening" (`kas-per-rekening`) dan "Uang Muka Pemasok" (`uang-muka-pemasok`) pindah
+    // ke Pengaturan › Keuangan & Pajak. Alamatnya sama: tautan dari Rekening & Saldo, Kas Kecil, antrean persetujuan, dan
+    // Posting Gagal tetap membukanya.
     // Kas & Bank 3 (Tugas 4b) — opname kas (hitung fisik rekening tunai, selisih disetujui orang kedua; `cash.*`). Tab
     // TERSEMBUNYI (batas enam tab L3): dibuka dari kartu rekening tunai di Rekening & Saldo, Meja Keuangan ("Opname kas
     // jatuh tempo"), Pusat Persetujuan, notifikasi; bilah tab menyorot Rekening & Saldo.
     { view: "cash-counts",       label: "Opname Kas",            roles: ["admin", "manager", "finance"], hidden: true, aliasOf: "bank-accounts" },
-    // Kas & Bank 4 (Tugas 4b) — alat pindah saldo uang muka pemasok per PT ke akunnya sendiri (sekali per PT,
-    // `accounting.manage`). Tab TERSEMBUNYI (batas enam tab L3; alat sekali pakai, pola Akun per rekening): dibuka dari
-    // Kas Kecil › Uang muka terbuka, antrean persetujuan, dan Posting Gagal; bilah tab menyorot Kas Kecil.
-    { view: "uang-muka-pemasok", label: "Pindah saldo uang muka pemasok", roles: ["admin", "manager", "finance"], hidden: true, aliasOf: "petty-cash" },
   ],
   "tax-hub": [
     { view: "tax-invoices",      label: "Faktur Keluaran",       roles: ["admin", "manager"] },
     { view: "input-tax",         label: "Faktur Masukan",        roles: ["admin", "manager"] },
+    // G7-L5 — pencocokan PPN keluaran per masa (dulu tab di dalam Faktur Keluaran); tersembunyi bila Faktur Keluaran disembunyikan.
+    { view: "tax-output-recon",  label: "Pencocokan PPN",        roles: ["admin", "manager"], inheritsHiddenFrom: "tax-invoices" },
     { view: "cs-pajak",          label: "PPN & PPh",             roles: ["admin", "manager"] },
   ],
   "ledger": [
     { view: "general-ledger",    label: "Jurnal",                roles: ["admin", "manager"] },
     { view: "chart-of-accounts", label: "Bagan Akun",            roles: ["admin", "manager"] },
-    // G4-B T5 (keputusan pemilik B12) — jalan ke alat pindah saldo kas per rekening dari menu Akuntansi (peran ber-Akuntansi
-    // tanpa Kas & Bank). View yang SAMA dengan tab tersembunyi Kas & Bank › Akun per rekening (hub utamanya; dibuka dari
-    // Rekening & Saldo); syarat server tetap `accounting.manage`. Bilah tab mengikuti menu yang sedang dibuka (`hubForView`).
-    { view: "kas-per-rekening",  label: "Akun per Rekening",     roles: ["admin", "manager", "finance"] },
     // G6-A (VB-3) — templat jurnal berulang (akrual, beban dibayar di muka — M19): draf usulan jurnal tiap bulan.
     // Server: `accounting.view` (buat/ubah `accounting.create`).
     { view: "recurring-journals", label: "Jurnal Berulang",      roles: ["admin", "manager", "finance"] },
@@ -264,7 +257,9 @@ export const HUB_TABS = {
     { view: "hr-payroll-remittances", label: "Setoran & Pajak", roles: ["admin", "manager", "finance"] },
     // PY-T1 (K-37) — komponen gaji per PT + antrean masukan (lihat `hr.view`; ubah komponen `hr.manage_payroll`;
     // masukan `payroll.create` / sahkan & batal `payroll.approve`).
-    { view: "hr-pay-components", label: "Komponen & Masukan", roles: ["admin", "manager"] },
+    { view: "hr-pay-components", label: "Komponen Gaji", roles: ["admin", "manager"] },
+    // G7-L5 — antrean masukan bulanan (bonus, THR, potongan) dipisah dari daftar komponen; izin lihat sama.
+    { view: "hr-pay-inputs",     label: "Masukan Bulanan", roles: ["admin", "manager"], inheritsHiddenFrom: "hr-pay-components" },
     // FASE G-0 — "Setup Penggajian" DIHAPUS. Semua aturan BPJS/PPh21/lembur kini
     // hanya ada di Pusat Pengaturan (kelompok "SDM & Penggajian"). Manager tetap
     // berwenang mengubahnya lewat izin hr.manage_payroll — tidak ada wewenang hilang.
@@ -287,7 +282,9 @@ export const HUB_TABS = {
     // `sales_force.view` (katalog akses: modul Pengawasan Tim Sales & Kredit); alias `incentive-rates`/`incentive-schemes`.
     { view: "incentive-scheme",  label: "Skema & Tarif",         roles: ["admin", "manager", "finance"] },
     // KM-T1 — Meja Insentif: target per PT per jenis periode, komponen, definisi angka, pencocokan (`incentive.*`).
-    { view: "incentive-setup",   label: "Target & Aturan",       roles: ["admin", "manager", "finance"] },
+    // G7-L5 — target per sales dipisah dari aturannya (komponen, definisi angka, pencocokan); izin lihat sama.
+    { view: "incentive-setup",   label: "Target Sales",          roles: ["admin", "manager", "finance"] },
+    { view: "incentive-rules",   label: "Aturan Insentif",       roles: ["admin", "manager", "finance"], inheritsHiddenFrom: "incentive-setup" },
     { view: "cs-kpi",            label: "KPI Karyawan",          roles: ["admin", "manager"] },
   ],
   "analytics": [
@@ -302,8 +299,7 @@ export const HUB_TABS = {
   "document-center": [
     { view: "document-center", label: "Daftar Dokumen",  roles: ["admin", "sales", "manager", "warehouse"] },
     { view: "doc-trace",       label: "Jejak Dokumen",   roles: ["admin", "sales", "manager", "warehouse"] },
-    // 2026-10 — "Pusat Cetak" (menu terpisah) digabung ke sini: satu pintu dokumen.
-    { view: "documents",       label: "Cetak PDF & Label", roles: ["admin", "sales", "manager", "warehouse"] },
+    // G7-L7 — tab "Cetak PDF & Label" (`documents`) dilebur ke Daftar Dokumen: menu Lainnya › Buat label produk (alias viewAliases).
   ],
   // IA 2026-10 (B11) — dua dasbor keuangan dalam satu pintu. MN-T1 — "Beranda Keuangan": + Meja Keuangan sebagai tab
   // pertama "Meja Keuangan" (dulu menu lepas & butir Meja Peran). Finance lewat ROLE_NAV.
@@ -350,8 +346,8 @@ export const HUB_TABS = {
   // Bagian layar wadah yang dinaikkan menjadi tab hub (`settings-pt-*`, `settings-accounts`, `settings-role-check`,
   // `settings-attendance-devices`, `settings-whatsapp`) merender komponen yang sama dengan prop `only` (AppViewRouter) dan
   // membawa `inheritsHiddenFrom`: tersembunyi bila id wadah lamanya ada di `hidden_views` peran (navigationConfig).
-  // `roles` tiap tab = `roles` tab/bagian lamanya. "Cari Semua Pengaturan" (`settings-config`) tetap satu-satunya tempat
-  // cari lintas kelompok, riwayat, kesehatan, kunci proses & kebersihan data (Q6) — WAJIB di menu (audit_config_wiring).
+  // `roles` tiap tab = `roles` tab/bagian lamanya. `settings-config` = riwayat, kesehatan, kunci proses &
+  // kebersihan data (Q6) — WAJIB di menu (audit_config_wiring).
   "settings-company": [
     // Bagian "Badan Usaha" dan "Kesiapan" layar Badan Usaha & Akses (`entities-access` = alias ke Profil PT).
     { view: "settings-pt-profile",   label: "Profil PT",     roles: ["admin", "manager"], inheritsHiddenFrom: "entities-access" },
@@ -364,13 +360,15 @@ export const HUB_TABS = {
     { view: "settings-accounts",   label: "Akun",              roles: ["admin", "manager"], inheritsHiddenFrom: "entities-access" },
     { view: "permission-matrix",   label: "Peran & Hak Akses", roles: ["admin", "manager"], inheritsHiddenFrom: "entities-access" },
     { view: "settings-role-check", label: "Cek Peran",         roles: ["admin", "manager"], inheritsHiddenFrom: "entities-access" },
+    // G7-L6 — penempatan orang ke divisi R&D (dulu di bawah R&D & Desain); menulis tetap `rnd.manage_org`.
+    { view: "settings-rnd-team",   label: "Tim R&D",           roles: ["admin", "manager"], inheritsHiddenFrom: "settings-cfg-rnd" },
   ],
   "settings-approval": [
     // D-04 — manajer membaca aturan (dulu lewat Master per PT); tombol ubah hanya bagi izin settings.manage.
     { view: "approval-rules",    label: "Aturan Persetujuan",    roles: ["admin", "manager"] },
-    // Matriks approver R&D (DivisionsView bagian "matriks"); penempatan tim di Gudang, Pembelian & Produksi › R&D & Desain.
-    { view: "rnd-divisions",     label: "Persetujuan R&D",       roles: ["admin", "manager"] },
-    { view: "settings-cfg-approval", label: "Ketegasan, Pengingat & Dokumen", roles: ["admin", "manager"] },
+    // G7-L6 — tab "Persetujuan R&D" (`rnd-divisions`) digabung ke Aturan Persetujuan (alias viewAliases).
+    // Semua aturan yang memutuskan perlu-tidaknya persetujuan; pengingat & dokumen pindah ke Dokumen & Notifikasi.
+    { view: "settings-cfg-approval", label: "Kapan Perlu Persetujuan", roles: ["admin", "manager"] },
     // KF-T6 — satu tabel aturan "pengaju tidak boleh memutuskan sendiri" per PT (GET /api/kontrol/aturan).
     { view: "settings-dual-control", label: "Kontrol dua orang", roles: ["admin", "manager"] },
   ],
@@ -388,7 +386,7 @@ export const HUB_TABS = {
     { view: "grade-master",      label: "Grade Mutu",            roles: ["admin", "manager", "md", "sales_admin", "warehouse_admin", "md_quality", "qc"] },
     // KP-T9 — dulu hub ber-tab tunggal Pembelian & Produksi dan R&D (`settings-purchasing`, `settings-rnd` = alias).
     { view: "settings-cfg-purchasing", label: "Aturan Pembelian & Makloon", roles: ["admin", "manager"] },
-    // Aturan R&D (kelompok registri `rnd`) + penempatan tim R&D (bagian "tim" DivisionsView).
+    // Aturan R&D (kelompok registri `rnd`); penempatan tim di Pengguna & Hak Akses › Tim R&D.
     { view: "settings-cfg-rnd",  label: "R&D & Desain",          roles: ["admin", "manager"] },
   ],
   "settings-finance": [
@@ -397,6 +395,11 @@ export const HUB_TABS = {
     // D-02 — satu editor kategori (lapis global → PT + pemilih akun COA).
     { view: "expense-categories", label: "Kategori Beban",        roles: ["admin", "manager"] },
     { view: "bank-recon-rules",  label: "Bank",                  roles: ["admin", "manager"] },
+    // G7-L4 — dua alat pindah saldo sekali per PT (Kas & Bank 1 Tugas 6; Kas & Bank 4 Tugas 4b), dulu di Kas & Bank dan Buku
+    // Besar. Syarat server tetap `accounting.manage` (`VIEW_ACTION_REQUIREMENTS`), jadi peran Akuntansi tanpa Kas & Bank
+    // tetap sampai ke sini (keputusan pemilik B12).
+    { view: "kas-per-rekening",  label: "Akun per Rekening",     roles: ["admin", "manager", "finance"] },
+    { view: "uang-muka-pemasok", label: "Uang Muka Pemasok",     roles: ["admin", "manager", "finance"] },
   ],
   "settings-hr": [
     { view: "settings-cfg-hr",   label: "Aturan SDM & Penggajian", roles: ["admin", "manager"] },
@@ -416,7 +419,8 @@ export const HUB_TABS = {
     { view: "settings-whatsapp", label: "WhatsApp",              roles: ["admin", "manager"], inheritsHiddenFrom: "scheduler" },
     // KP-T5 — format nomor dokumen per jenis per PT (GET /api/doc-numbering = settings.view; ubah settings.manage).
     { view: "settings-doc-numbering", label: "Penomoran Dokumen", roles: ["admin", "manager"] },
-    // KF-T4 — tab "Aturan Dokumen" & "Penerima Notifikasi" dicabut: sub-judul di Persetujuan (alias viewAliases).
+    // G7-L6 — kelompok registri "Pengingat & dokumen" (dulu menumpang di Persetujuan).
+    { view: "settings-cfg-documents", label: "Aturan Pengingat & Dokumen", roles: ["admin", "manager"], inheritsHiddenFrom: "settings-cfg-approval" },
   ],
   "settings-system": [
     { view: "admin",             label: "Integrasi & Audit",     roles: ["admin"] },
@@ -426,7 +430,8 @@ export const HUB_TABS = {
     { view: "domain-registry",   label: "Kamus Aturan Kain",     roles: ["admin", "manager"] },
     { view: "client-dataset-import", label: "Impor Data Awal",   roles: ["admin"] },
     { view: "settings-cfg-system", label: "AI & Tampilan",       roles: ["admin", "manager"] },
-    // Q6 — Pusat Pengaturan penuh (cari lintas kelompok, kesehatan, riwayat, kunci proses, kebersihan data).
-    { view: "settings-config",   label: "Cari Semua Pengaturan", roles: ["admin", "manager"] },
+    // Q6 — riwayat, kesehatan, kunci proses, kebersihan data, dan daftar semua pengaturan. G7-L6 — mencarinya lewat
+    // kotak cari di atas semua halaman Pengaturan (`features/settings/cari/PengaturanCari.jsx`), jadi tab ini bernama isinya.
+    { view: "settings-config",   label: "Riwayat & Kesehatan", roles: ["admin", "manager"] },
   ],
 };

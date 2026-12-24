@@ -76,20 +76,20 @@ test("U15 — U1: banner 2 PT belum sinkron (jumlah aljabar 0), lencana di kedua
   for (const id of ["ent_a", "ent_b"]) {
     const pil = q(host, `recon-sync-${id}`);
     expect(pil.textContent).toBe("Tidak sinkron");
-    expect(pil.className).toContain("status-pill");
+    expect(pil.dataset.tone).toBe("warning");
     expect(pil.querySelector("svg")).not.toBeNull();
     expect(q(host, `recon-explain-${id}`).textContent).toBe("Jelaskan selisih");
   }
   expect(q(host, "recon-accounts-ent_a").textContent).toBe("1-1300, 1-1301");
   const head = [...q(host, "recon-table").querySelectorAll("th")].map((t) => t.textContent);
-  expect(head).toEqual(["PT", "Akun", "Nilai fisik (roll × HPP)", "Saldo buku besar", "Selisih", "Status", "Penjelasan"]);
-  expect(q(host, "recon-table").className).toContain("head-wrap");
-  // angka rupiah tidak terpatah
-  expect(q(host, "recon-diff-ent_b").className).toContain("whitespace-nowrap");
+  expect(head).toEqual(["PT", "Akun", "Nilai fisik (Rp)", "Saldo buku besar (Rp)", "Selisih (Rp)", "Status", "Aksi"]);
+  // G7-L5 — satu baris teks per PT (tabel baku); angka tidak terpatah
+  expect(q(host, "recon-diff-ent_b").closest("table").className).toContain("data-table");
   expect(q(host, "recon-diff-ent_b").textContent).toContain("5.000");
   // tombol: PT A aktif, tidak sinkron, boleh → aktif tanpa alasan
   expect(q(host, "recon-post-opening").disabled).toBe(false);
   expect(q(host, "recon-post-reason")).toBeNull();
+  await click(q(host, "recon-help"));
   expect(q(host, "recon-footnote").textContent).toContain("tersedia, dalam transfer gudang");
   expect(host.textContent).not.toMatch(/in_transit_transfer|Kenapa berselisih/);
 });
@@ -143,4 +143,37 @@ test("pembantu murni — banner, keadaan tombol, teks dialog", () => {
   expect(trueupButtonState("ent_b", U1.rows)).toEqual({ enabled: false, reason: PESAN_K06 });
   expect(trueupButtonState("all", U1.rows).reason).toBe(TEKS_PILIH_PT);
   expect(sp(trueupConfirmText(U1.rows[1]))).toContain("PT Uji B akan disamakan dengan nilai fisik roll (-Rp 5.000)");
+});
+
+// G1-I — saldo awal pertama sesudah mode adaptasi: rincian (stok, saldo buku per asal, yang dicatat) tampil dulu.
+const PERTAMA = { ...U1, rows: [{ ...U1.rows[0], saldo_awal_pertama: true }, U1.rows[1]] };
+const RINCI = { subledger_value: 10000000, gl_balance: 9995000, difference: 5000, gl_by_source: [
+  { source: "repair_cost", source_label: "Biaya perbaikan", net: 10015000 },
+  { source: "stock_count", source_label: "Selisih opname", net: -20000 }] };
+
+test("G1-I — saldo awal pertama: dialog memuat rincian sebelum disimpan", async () => {
+  mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/gl/inventory-reconciliation") ? PERTAMA
+    : url.endsWith("/gl/inventory-drift-explain") ? RINCI : [] }));
+  mockAsk.mockResolvedValue(null);
+  const { host } = await mount(tab("ent_a"));
+  await click(q(host, "recon-post-opening"));
+  const isi = (await mount(<p>{mockAsk.mock.calls[0][0].message}</p>)).host;
+  expect(teks(isi, "recon-opening-detail")).toContain("PT Uji A akan disamakan dengan nilai fisik roll (Rp 5.000)");
+  expect(teks(isi, "recon-opening-stok")).toBe("Nilai stok sekarangRp 10.000.000");
+  expect(teks(isi, "recon-opening-buku")).toBe("Saldo buku sekarangRp 9.995.000");
+  expect(teks(isi, "recon-opening-sumber-repair_cost")).toBe("Biaya perbaikanRp 10.015.000");
+  expect(teks(isi, "recon-opening-sumber-stock_count")).toBe("Selisih opname-Rp 20.000");
+  expect(teks(isi, "recon-opening-dicatat")).toBe("Dicatat sebagai saldo awalRp 5.000");
+  expect(mockPost).not.toHaveBeenCalled();
+});
+
+test("G1-I — rincian gagal dibaca: tidak ada dialog dan tidak ada yang dicatat", async () => {
+  mockGet.mockImplementation((url) => (url.endsWith("/gl/inventory-drift-explain") ? Promise.reject(new Error("putus"))
+    : Promise.resolve({ data: url.endsWith("/gl/inventory-reconciliation") ? PERTAMA : [] })));
+  const galat = jest.fn();
+  const { host } = await mount(tab("ent_a", { onError: galat }));
+  await click(q(host, "recon-post-opening"));
+  expect(galat).toHaveBeenCalled();
+  expect(mockAsk).not.toHaveBeenCalled();
+  expect(mockPost).not.toHaveBeenCalled();
 });

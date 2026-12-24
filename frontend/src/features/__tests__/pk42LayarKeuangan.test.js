@@ -315,7 +315,7 @@ test("U12: ARReceiptsHistory — 'Menampilkan 1–25 dari 30 penerimaan', tombol
   const st = q(host, "ar-history-status-r0");
   expect(st.textContent).toBe("Tercatat");
   expect(st.querySelector("svg")).not.toBeNull();
-  expect(q(host, "ar-history-table").className).toContain("data-table");
+  expect(q(host, "ar-history-table").querySelector("table.data-table")).not.toBeNull();
 });
 
 // ── UX-12 kas: daftar berhalaman + lencana tab dari server; tanggal WIB ────────────────────────────────────────────
@@ -328,14 +328,14 @@ test("Transaksi Kas: 50 per halaman di server, lencana tab dari summary.counts, 
     "/cash-transactions": { items, total: 501, page: 1, page_size: 50, has_more: true },
   });
   const { host } = await mount(<CashManagementView currentUser={ADMIN} selectedEntity="ent_ksc" />);
-  expect(q(host, "cash-filter-count-all").textContent).toBe("501");
-  expect(q(host, "cash-filter-count-kas_kecil").textContent).toBe("300");
-  expect(q(host, "cash-filter-count-kas_besar").textContent).toBe("201");
+  // G7-L4 — lencana tab menjadi jumlah di pilihan saringan (tetap dari server).
+  expect([...q(host, "cash-filter").options].filter((o) => o.value).map((o) => o.textContent))
+    .toEqual(["Semua kas (501)", "Kas Kecil (300)", "Kas Besar (201)"]);
   expect(norm(q(host, "cash-pager-info").textContent)).toBe("Menampilkan 1–50 dari 501 transaksi");
   expect(q(host, "cash-row-date-t1").textContent).toBe("23 Okt 2026");   // 22 Okt 18.47 UTC = 23 Okt 01.47 WIB
   const first = mockGet.mock.calls.filter(([u]) => u === "/api/cash-transactions");
   expect(first[0][1].params).toEqual(expect.objectContaining({ page: 1, page_size: 50, entity_id: "ent_ksc" }));
-  await click(q(host, "cash-filter-kas_besar"));
+  await click(q(host, "cash-besar-card"));   // kartu saldo = saringan jenis kas
   const last = mockGet.mock.calls.filter(([u]) => u === "/api/cash-transactions").pop();
   expect(last[1].params).toEqual(expect.objectContaining({ cash_type: "kas_besar", page: 1 }));
 });

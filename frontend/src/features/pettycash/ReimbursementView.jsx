@@ -15,15 +15,17 @@
  * (Pusat Persetujuan → "Diajukan").
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Ban, CheckCircle2, FolderOpen, HandCoins, HandHelping, Pencil, Plus, RefreshCw, RotateCcw, Send, Trash2, XCircle } from "lucide-react";
+import { Ban, CheckCircle2, HandCoins, HandHelping, Pencil, Plus, RefreshCw, RotateCcw, Send, Trash2, XCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
+import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import OkNotice from "../../components/OkNotice";
+import { ListToolbar, SearchInput } from "../../components/ListPageParts";
 import FilterSelect from "../../components/FilterSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import KNPager from "../../components/KNPager";
-import { SearchBox } from "../../components/ListControls";
 import DetailModal from "../../components/DetailModal";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
@@ -41,6 +43,7 @@ import { confirmMoney, reasonMoney, rupiahText } from "../../utils/moneyConfirm"
 import { askReason } from "../../services/confirmService";
 import { entityFullById, entityShortById } from "../../utils/entityLabel";
 import { can } from "../../config/roles";
+import { Angka } from "../finance/tabelUang";
 import BuktiKasModal from "../finance/buktikas/BuktiKasModal";   // G5-C (BK-1) — bukti kas kas yang terbit
 import { DokumenStatus, KasTerbit, LampiranBagian, Meta, RMB_STATUS, opsiKategori, useKategori } from "./kasKecilDokumenParts";
 
@@ -87,6 +90,7 @@ export default function ReimbursementView({ currentUser, selectedEntity = "all",
   const [state, setState] = useState("loading");
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+  const [galatBuka, setGalatBuka] = useState("");
   const [rincian, setRincian] = useState(null);
   const [form, setForm] = useState(null);
   const [bayar, setBayar] = useState(null);
@@ -112,7 +116,7 @@ export default function ReimbursementView({ currentUser, selectedEntity = "all",
   function flash(msg) { setToast(msg); setTimeout(() => setToast(""), 4000); }
   const buka = useCallback(async (id) => {
     try { setRincian((await axios.get(`${DASAR}/${id}`)).data); }
-    catch (e) { flash(apiErrorText(e, "Rincian klaim tidak bisa dimuat.")); }
+    catch (e) { setGalatBuka(apiErrorText(e, "Rincian klaim tidak bisa dimuat.")); }
   }, []);
 
   const counts = data?.status_counts || {};
@@ -125,79 +129,49 @@ export default function ReimbursementView({ currentUser, selectedEntity = "all",
 
   return (
     <div className="grid gap-3" data-testid="rmb-view">
-      {toast && <div className="notice-bar success" data-testid="rmb-toast"><span>{toast}</span><button type="button" onClick={() => setToast("")} aria-label="Tutup">×</button></div>}
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex min-w-0 items-center gap-2">
-            <HandHelping size={15} aria-hidden="true" className="text-kn-action" />
-            <h2 data-testid="rmb-title">Klaim reimbursement</h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" data-testid="rmb-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-              <RefreshCw size={14} className={state === "loading" ? "animate-spin" : ""} /></button>
+      <OkNotice message={toast} onDismiss={() => setToast("")} testId="rmb-toast" />
+      <ErrorNotice message={galatBuka} onDismiss={() => setGalatBuka("")} testId="rmb-open-error" />
+      <h2 className="sr-only" data-testid="rmb-title">Klaim reimbursement</h2>
+      <ListToolbar testId="rmb-toolbar" count={data ? <span data-testid="rmb-total">{data.total || 0} klaim</span> : null}
+        actions={(
+          <>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="rmb-refresh" onClick={load} />
             {canCreate && (
               <EntityGatedButton selectedEntity={selectedEntity} what="membuat klaim" hint={false}
                 aria-describedby="rmb-create-scope-note" data-testid="rmb-create-btn"
-                className="primary-button btn-sm whitespace-nowrap" onClick={() => setForm({})}>
-                <Plus size={14} aria-hidden="true" /> Buat klaim</EntityGatedButton>
+                className="primary-button whitespace-nowrap" onClick={() => setForm({})}>
+                <Plus size={16} aria-hidden="true" /> Buat klaim</EntityGatedButton>
             )}
-          </div>
-        </div>
-        <div className="section-body grid gap-3">
-          {canCreate && <EntityGateNote selectedEntity={selectedEntity} what="membuat klaim" testId="rmb-create-scope-note" />}
-          <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor, karyawan, uraian…"
-            testId="rmb-search" />
-          <FilterSelect testId="rmb-status" ariaLabel="Status klaim" value={status || "all"}
-            onChange={(k) => { setStatus(k === "all" ? "" : k); setPage(1); }}
-            options={[{ key: "all", label: "Semua", count: data ? semua : undefined },
-              ...URUT_STATUS.map((k) => ({ key: k, label: RMB_STATUS[k].label, count: data ? Number(counts[k]) || 0 : undefined })),
-              { key: "belum_dibayar", label: "Belum dibayar", count: data ? Number(counts.belum_dibayar) || 0 : undefined }]} />
-        </div>
-      </section>
+          </>)}>
+        <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor, karyawan, uraian" testId="rmb-search" />
+        <FilterSelect testId="rmb-status" ariaLabel="Status klaim" value={status || "all"}
+          onChange={(k) => { setStatus(k === "all" ? "" : k); setPage(1); }}
+          options={[{ key: "all", label: "Semua", count: data ? semua : undefined },
+            ...URUT_STATUS.map((k) => ({ key: k, label: RMB_STATUS[k].label, count: data ? Number(counts[k]) || 0 : undefined })),
+            { key: "belum_dibayar", label: "Belum dibayar", count: data ? Number(counts.belum_dibayar) || 0 : undefined }]} />
+      </ListToolbar>
+      {canCreate && <EntityGateNote selectedEntity={selectedEntity} what="membuat klaim" testId="rmb-create-scope-note" />}
 
-      {state === "error" && <ErrorNotice testId="rmb-error" message={error} onRetry={load} />}
-      {state !== "error" && (
-        <section className="section-card" data-testid="rmb-list">
-          <ResponsiveTable testId="rmb-table" rows={rows} rowKey="id" rowTestId={(r) => `rmb-row-${r.id}`}
-            loading={state === "loading" && !data} empty={<span data-testid="rmb-empty">{kosong}</span>}
-            onRowClick={(r) => buka(r.id)} stickyActions
-            columns={[
-              { key: "number", header: "Nomor", mobile: "title", render: (r) => (
-                <span className="block min-w-0">
-                  <span className="block whitespace-nowrap font-bold text-kn-action">{r.number}</span>
-                  <span className="block whitespace-nowrap text-fs-12 text-kn-text-2">{formatDate(r.created_at) || "—"}</span>
-                  {showEntity && r.entity_id && <span className="mt-0.5 block"><EntityBadge entityId={r.entity_id} /></span>}
-                </span>) },
-              { key: "karyawan", header: "Karyawan", mobile: "field", render: (r) => (
-                <span className="block min-w-0">
-                  <span className="block max-w-[200px] truncate font-semibold text-kn-text">{r.karyawan?.nama || "—"}</span>
-                  <span className="block max-w-[200px] truncate text-fs-12 text-kn-text-2">{r.cara_bayar_label || CARA_LABEL[r.cara_bayar] || "—"}</span>
-                </span>) },
-              { key: "total", header: "Jumlah", align: "right", mobile: "field", priority: 1,
-                render: (r) => <span className="tabular-nums font-semibold whitespace-nowrap">{formatCurrency(r.total)}</span> },
-              { key: "status", header: "Status", mobile: "badge", render: (r) => (
-                <span className="block">
-                  <DokumenStatus status={r.status} map={RMB_STATUS} testId={`rmb-row-status-${r.id}`} />
-                  {r.status === "disetujui" && r.hutang_label && (
-                    <span className="mt-0.5 block whitespace-nowrap text-fs-12 text-kn-text-2" data-testid={`rmb-row-hutang-${r.id}`}>{r.hutang_label}</span>)}
-                </span>) },
-            ]}
-            actions={(r) => (canPay && bolehBayarKlaim(r) ? (
-              <button type="button" data-testid={`rmb-pay-${r.id}`} className="primary-button btn-sm whitespace-nowrap"
-                onClick={() => setBayar(r)}><HandCoins size={13} aria-hidden="true" /> Bayar</button>
-            ) : (
-              <button type="button" data-testid={`rmb-open-${r.id}`} className="secondary-button btn-sm whitespace-nowrap"
-                onClick={() => buka(r.id)}><FolderOpen size={13} aria-hidden="true" /> Buka</button>
-            ))}
-            footer={data && data.total > 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-fs-12 text-kn-text-2">
-                <span data-testid="rmb-total">{data.total} klaim</span>
-                <KNPager page={page} pageSize={RMB_PAGE_SIZE} total={data.total} onChange={setPage} testId="rmb-pager" />
-              </div>
-            ) : null}
-          />
-        </section>
-      )}
+      <ResponsiveTable testId="rmb-table" rows={rows} rowKey="id" rowTestId={(r) => `rmb-row-${r.id}`} what="klaim reimbursement"
+        loading={state === "loading" && !data} error={state === "error" ? error : ""} onRetry={load} activeKey={rincian?.id}
+        filtered={Boolean(qDebounced || status)} onReset={() => { setQ(""); setStatus(""); setPage(1); }}
+        empty={<span data-testid="rmb-empty">{kosong}</span>} onRowClick={(r) => buka(r.id)}
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (r) => <span className="font-semibold text-kn-action">{r.number}</span> },
+          showEntity && { key: "entity_id", header: "PT", render: (r) => <EntityBadge entityId={r.entity_id} /> },
+          { key: "created_at", header: "Dibuat", render: (r) => formatDate(r.created_at) || "–" },
+          { key: "karyawan", header: "Karyawan", mobile: "subtitle", lebar: 200, render: (r) => r.karyawan?.nama || "–" },
+          { key: "cara_bayar", header: "Cara bayar", render: (r) => r.cara_bayar_label || CARA_LABEL[r.cara_bayar] || "–" },
+          { key: "total", header: "Jumlah (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.total} tebal /> },
+          { key: "status", header: "Status", mobile: "badge", render: (r) => <DokumenStatus status={r.status} map={RMB_STATUS} testId={`rmb-row-status-${r.id}`} /> },
+          { key: "hutang", header: "Pembayaran", render: (r) => (r.status === "disetujui" && r.hutang_label
+            ? <span data-testid={`rmb-row-hutang-${r.id}`}>{r.hutang_label}</span> : <span className="text-kn-text-2">–</span>) },
+        ]}
+        actions={(r) => (canPay && bolehBayarKlaim(r)
+          ? <Button kecil jenis="biasa" testId={`rmb-pay-${r.id}`} onClick={() => setBayar(r)}>Bayar</Button>
+          : <Button kecil jenis="teks" testId={`rmb-open-${r.id}`} onClick={() => buka(r.id)}>Buka</Button>)}
+        footer={data && data.total > 0
+          ? <KNPager page={page} pageSize={RMB_PAGE_SIZE} total={data.total} onChange={setPage} testId="rmb-pager" label="klaim" /> : null} />
 
       {rincian && (
         <DetailModal framed size="lg" label={`Rincian ${rincian.number || "klaim"}`} testId="rmb-detail-modal"
@@ -312,17 +286,17 @@ export function ReimbursementForm({ record = null, selectedEntity, currentUser, 
       <div className="grid gap-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
-            <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Uang dikeluarkan oleh</label>
+            <label className="text-fs-12 font-bold text-kn-text-2">Uang dikeluarkan oleh</label>
             <KNSelect data-testid="rmb-form-oleh" className="field" value={oleh} onValueChange={setOleh} options={opsiOleh} />
             {karyawanErr && <p className="text-fs-12 text-kn-danger-text" data-testid="rmb-form-oleh-error">{karyawanErr}</p>}
           </div>
           <div className="grid gap-1.5">
-            <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Cara bayar</label>
+            <label className="text-fs-12 font-bold text-kn-text-2">Cara bayar</label>
             <KNSelect data-testid="rmb-form-cara" className="field" value={cara} onValueChange={setCara} options={opsiCara} />
           </div>
           {cara === "slip_gaji" && (
             <div className="grid gap-1.5">
-              <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Periode slip gaji</label>
+              <label className="text-fs-12 font-bold text-kn-text-2">Periode slip gaji</label>
               <KNMonthPicker data-testid="rmb-form-periode" value={periode} onChange={setPeriode} />
               <p className="text-fs-12 text-kn-text-2">Sesudah disetujui, klaim masuk gaji periode ini.</p>
             </div>
@@ -350,7 +324,7 @@ export function ReimbursementForm({ record = null, selectedEntity, currentUser, 
           </div>
         </div>
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Catatan (opsional)</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Catatan (opsional)</label>
           <input className="field" data-testid="rmb-form-catatan" value={catatan} maxLength={500} onChange={(e) => setCatatan(e.target.value)} />
         </div>
         {aturan?.lampiran === "selalu" && (
@@ -397,13 +371,13 @@ export function BayarKlaimModal({ klaim, entities = [], onClose, onDone }) {
       submitTestId="rmb-pay-submit" submitDisabled={blocked} onSubmit={submit}>
       <div className="grid gap-3">
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Jenis kas</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Jenis kas</label>
           <KNSelect data-testid="rmb-pay-cashtype" className="field" value={cashType} onValueChange={setCashType} options={JENIS_KAS} />
         </div>
         <CashAccountField entityId={klaim.entity_id} cashType={cashType} value={accountId} onChange={setAccountId}
           onState={setAccState} onAccount={setAccount} testId="rmb-pay-account" />
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Tanggal</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Tanggal</label>
           <KNDatePicker data-testid="rmb-pay-date" value={tanggal} onChange={setTanggal} clearable={false} />
         </div>
         {blocked && accState !== "kosong" && (

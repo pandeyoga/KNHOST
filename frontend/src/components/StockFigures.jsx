@@ -19,6 +19,7 @@ import { ChevronRight, Info, MapPin, Globe2 } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import DetailModal from "./DetailModal";
 import QtyDual from "./QtyDual";
+import StokSales from "./StokSales";
 import { formatQty } from "../utils/formatters";
 
 const STATE_TEXT = { habis: "Habis", rendah: "Stok rendah", ada: "Tersedia" };
@@ -65,7 +66,7 @@ export function sumFigures(variants = []) {
   return acc;
 }
 
-/** Dua angka untuk satu KELUARGA produk (kartu katalog POS/HP). LOKAL = stok di lokasi jualan pilihan (`siteStock`
+/** Dua angka untuk satu KELUARGA produk (kartu katalog POS/HP). LOKAL = stok di kota jualan pilihan (`siteStock`
  *  dari `/pos/site-stock`, definisi tunggal yang sama) bila ada, selain itu `stock_figures.local`; GLOBAL =
  *  `stock_figures.global`. Mengembalikan {local, global, unit, localLabel, badge}. */
 export function figuresForGroup(group, { siteStock = null, siteName = "", entityName = "" } = {}) {
@@ -98,13 +99,15 @@ function FigureLine({ kind, fig, unit, label, big, testId }) {
   const Icon = kind === "local" ? MapPin : Globe2;
   const state = fig?.state || stateOf(fig?.qty);
   return (
-    <div className="flex items-baseline justify-between gap-2" data-testid={testId}>
-      <span className={`inline-flex min-w-0 items-center gap-1 ${big ? "text-[14px]" : "text-[12px]"} text-[#6B6B73]`}
+    // Kartu HP sempit: bila label dan angka tidak muat sebaris, angkanya turun ke baris sendiri. `grid-cols-1` di wadahnya
+    // menahan lebar baris selebar kartu, jadi tidak pernah terpotong.
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2" data-testid={testId}>
+      <span className={`inline-flex min-w-0 max-w-full items-center gap-1 ${big ? "text-[14px]" : "text-[12px]"} text-[#6B6B73]`}
         title={FIGURE_HINTS[kind]}>
         <Icon size={big ? 14 : 12} className="shrink-0" aria-hidden="true" />
         <span className="truncate">{label}</span>
       </span>
-      <span className={`shrink-0 text-right ${big ? "text-[16px]" : "text-[13px]"} ${kind === "local" ? STATE_CLS[state] : "text-[#1C1C1E]"}`}>
+      <span className={`ml-auto min-w-0 max-w-full text-right [&>span>span:last-child]:whitespace-nowrap ${big ? "text-[16px]" : "text-[13px]"} ${kind === "local" ? STATE_CLS[state] : "text-[#1C1C1E]"}`}>
         {fig ? <QtyDual rolls={fig.rolls ?? null} measure={fig.qty ?? 0} unit={unit} testId={testId ? `${testId}-qty` : ""} />
           : <span className="text-[#6B6B73]">—</span>}
       </span>
@@ -114,7 +117,7 @@ function FigureLine({ kind, fig, unit, label, big, testId }) {
 
 export default function StockFigures({
   local = null, global = null, unit = "", localLabel = "", globalLabel = "Total grup (semua PT)", productIds = [],
-  productLabels = {}, siteId = "", size = "md", title = "Tersedia", showState = false, testId = "stock-figures",
+  productLabels = {}, city = "", size = "md", title = "Tersedia", showState = false, testId = "stock-figures",
   className = "",
 }) {
   const [open, setOpen] = useState(false);
@@ -141,17 +144,17 @@ export default function StockFigures({
     <>
       {ids.length > 0 ? (
         <button type="button" data-testid={testId}
-          className={`grid w-full gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 text-left hover:border-[#0058CC] ${big ? "min-h-[48px]" : ""} ${className}`}
+          className={`grid w-full grid-cols-1 gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 text-left hover:border-[#0058CC] ${big ? "min-h-[48px]" : ""} ${className}`}
           aria-label={`${title}: lihat rincian stok`} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
           {body}
         </button>
       ) : (
-        <div data-testid={testId} className={`grid gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 ${className}`}>{body}</div>
+        <div data-testid={testId} className={`grid grid-cols-1 gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 ${className}`}>{body}</div>
       )}
       {open && (
         // Klik di dalam pop-up tidak boleh merambat ke baris/kartu induk (mis. baris papan stok yang bisa dibuka-tutup).
         <span onClick={(e) => e.stopPropagation()} role="presentation">
-          <StockFiguresDetail productIds={ids} productLabels={productLabels} siteId={siteId} big={big}
+          <StockFiguresDetail productIds={ids} productLabels={productLabels} city={city} big={big}
             onClose={() => setOpen(false)} testId={`${testId}-detail`} />
         </span>
       )}
@@ -177,7 +180,7 @@ function Qty({ rolls, qty, unit }) {
 }
 
 /** Panel rincian (pop-up baku DetailModal). Dipisah agar bisa dipakai layar yang membuka rincian sendiri. */
-export function StockFiguresDetail({ productIds = [], productLabels = {}, siteId = "", onClose, big = false,
+export function StockFiguresDetail({ productIds = [], productLabels = {}, city = "", onClose, big = false,
   testId = "stock-figures-detail" }) {
   const [pid, setPid] = useState(productIds[0] || "");
   const [data, setData] = useState(null);
@@ -186,11 +189,11 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, siteId
     if (!pid) return undefined;
     let alive = true;
     setData(null); setErr("");
-    axios.get(`${API}/stock/figures/${pid}`, { params: siteId ? { site_id: siteId } : {} })
+    axios.get(`${API}/stock/figures/${pid}`, { params: city ? { city } : {} })
       .then((r) => { if (alive) setData(r.data); })
       .catch((e) => { if (alive) setErr(e?.response?.data?.detail || "Rincian stok tidak bisa dimuat — coba lagi."); });
     return () => { alive = false; };
-  }, [pid, siteId]);
+  }, [pid, city]);
   const unit = data?.unit || "";
   const txt = big ? "text-[14px]" : "text-[12px]";
   const statusRows = useMemo(() => {
@@ -230,6 +233,13 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, siteId
                 <p className="text-[12px] text-[#6B6B73]">Stok Fisik <Qty rolls={data.on_hand?.global?.rolls} qty={data.on_hand?.global?.qty} unit={unit} /></p>
               </div>
             </div>
+
+            {/* G5-B (S11) — jawaban singkat untuk yang berjualan; rincian gudang di bawahnya tetap ada. */}
+            {data.sales && (
+              <Section title={`Untuk dijual ${(data.sales.pt || []).join(", ")}`.trim()} testId={`${testId}-sales`}>
+                <StokSales stok={{ sales: data.sales, unit }} rincian testId={`${testId}-stok`} />
+              </Section>
+            )}
 
             <Section title="Per status" hint={data.definitions?.on_hand} testId={`${testId}-status`}>
               <table className="w-full">

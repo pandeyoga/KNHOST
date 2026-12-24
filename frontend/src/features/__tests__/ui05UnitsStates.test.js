@@ -2,10 +2,9 @@
 // FE-12 status neraca belum diketahui, FE-13 tanda saldo kumulatif di tooltip.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import QCInspection, { quarantineTotals, formatTotals, unitOf } from "../wms/QCInspection";
 import TransferReceiptPanel from "../wms/transfer/TransferReceiptPanel";
-import { BalancedKpi } from "../finance/FinancialStatementsParts";
+import { statusNeraca } from "../finance/FinancialStatementsParts";
 import { forecastTooltip } from "../finance/CashFlowForecastView";
 
 jest.mock("../../services/apiClient", () => {
@@ -76,7 +75,7 @@ test("FE-11: GET penerimaan pertama gagal → error + Coba lagi (bukan Memuat se
 
 // ─── FE-12 ───────────────────────────────────────────────────────────────────
 test("FE-12: hanya true = Seimbang; false = Tidak Seimbang; belum diketahui/memuat netral", () => {
-  const txt = (props) => renderToStaticMarkup(<BalancedKpi {...props} />);
+  const txt = (props) => statusNeraca(props).teks;
   expect(txt({ balanced: true })).toContain("Seimbang");
   expect(txt({ balanced: true })).not.toContain("Tidak");
   expect(txt({ balanced: false })).toContain("Tidak Seimbang");

@@ -13,9 +13,13 @@
  * (gerbang di `IncentiveSchemeView`), simpan = `sales_force.update` (`canCurrent`, sama dengan izin endpoint).
  */
 import { useEffect, useState } from "react";
-import { Award, Plus, Save, Trash2 } from "lucide-react";
+import { Award, Plus, Trash2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button, { IconButton } from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import KNSelect from "../../components/KNSelect";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import ErrorNotice from "../../components/ErrorNotice";
 import { canCurrent } from "../../config/roles";
 import { bulanIni, pilihanBulan } from "./MyIncentiveCard";
@@ -114,16 +118,16 @@ export default function LegacySchemeEditor() {
         <h3 className="flex items-center gap-2"><Award size={14} className="text-kn-action" aria-hidden="true" />Jenjang komisi per sales</h3>
       </div>
       <div className="section-body space-y-3">
-        {notice && <div className="notice-bar success" data-testid="legacy-scheme-notice"><span className="text-fs-12">{notice}</span></div>}
+        {notice && <OkNotice message={notice} testId="legacy-scheme-notice" />}
         <ErrorNotice message={error} onRetry={loadScheme} onDismiss={() => setError("")} testId="legacy-scheme-error" />
         <div className="flex flex-wrap items-end gap-3">
-          <div className="w-[220px]"><label className="field-label">Sales</label>
+          <div className="w-full sm:w-[220px]"><label className="field-label">Sales</label>
             <KNSelect data-testid="legacy-scheme-sales" value={salesId} onValueChange={setSalesId} className="field"
               placeholder="Pilih sales" options={salesUsers.map((s) => ({ value: s.id, label: s.name }))} /></div>
-          <div className="w-[200px]"><label className="field-label">Bulan</label>
+          <div className="w-full sm:w-[200px]"><label className="field-label">Bulan</label>
             <KNSelect data-testid="legacy-scheme-month" value={period} onValueChange={(v) => v && setPeriod(v)} className="field"
               options={pilihanBulan(bulanIni())} /></div>
-          <div className="w-[220px]"><label className="field-label">Basis komisi</label>
+          <div className="w-full sm:w-[220px]"><label className="field-label">Basis komisi</label>
             <KNSelect data-testid="legacy-scheme-basis" value={scheme.basis} className="field" options={BASIS}
               onValueChange={(v) => setScheme((s) => ({ ...s, basis: v }))} /></div>
         </div>
@@ -133,28 +137,20 @@ export default function LegacySchemeEditor() {
           <p className="text-fs-13 text-kn-text-2" data-testid="legacy-scheme-nosales">Belum ada sales di PT ini.</p>
         ) : (
           <>
-            <div className="table-container">
-              <table className="data-table head-wrap" data-testid="legacy-scheme-tiers">
-                <thead><tr><th>Capaian minimum (%)</th><th>Rate komisi (%)</th><th className="text-right col-sticky-end">Aksi</th></tr></thead>
-                <tbody>
-                  {scheme.tiers.length === 0 ? (
-                    <tr><td colSpan={3} className="text-center text-fs-13 text-kn-text-2" data-testid="legacy-scheme-empty">Belum ada jenjang. Mesin memakai jenjang bawaan bila kosong.</td></tr>
-                  ) : scheme.tiers.map((t, i) => (
-                    <tr key={i} data-testid={`legacy-tier-${i}`}>
-                      <td><input type="number" min="0" step="1" className="field" disabled={!canUpdate} value={t.min_achievement}
-                        data-testid={`legacy-tier-min-${i}`} onChange={(e) => ubahJenjang(i, "min_achievement", e.target.value)} /></td>
-                      <td><input type="number" min="0" step="0.1" className="field" disabled={!canUpdate} value={t.rate}
-                        data-testid={`legacy-tier-rate-${i}`} onChange={(e) => ubahJenjang(i, "rate", e.target.value)} /></td>
-                      <td className="text-right col-sticky-end">
-                        {canUpdate ? <button type="button" className="icon-button" aria-label="Hapus jenjang" data-testid={`legacy-tier-remove-${i}`}
-                          onClick={() => setScheme((s) => ({ ...s, tiers: s.tiers.filter((_, k) => k !== i) }))}><Trash2 size={14} className="text-kn-danger-text" /></button>
-                          : <span className="text-fs-12 text-kn-text-2">—</span>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable testId="legacy-scheme-tiers" rows={scheme.tiers.map((t, i) => ({ ...t, urut: i + 1 }))} rowKey="urut" rowTestId={(_, i) => `legacy-tier-${i}`} what="jenjang"
+              empty={<EmptyState compact testId="legacy-scheme-empty" title="Belum ada jenjang." text="Selama kosong, komisi memakai jenjang bawaan." />}
+              columns={[
+                { key: "urut", header: "Jenjang", mobile: "title", render: (t) => `Jenjang ${t.urut}` },
+                { key: "min_achievement", header: "Capaian minimum (%)", align: "right", render: (t, i) => (
+                  <input type="number" min="0" step="1" className="field w-32 text-right" disabled={!canUpdate} value={t.min_achievement} aria-label={`Capaian minimum jenjang ${i + 1}`}
+                    data-testid={`legacy-tier-min-${i}`} onChange={(e) => ubahJenjang(i, "min_achievement", e.target.value)} />) },
+                { key: "rate", header: "Tarif komisi (%)", align: "right", render: (t, i) => (
+                  <input type="number" min="0" step="0.1" className="field w-32 text-right" disabled={!canUpdate} value={t.rate} aria-label={`Tarif komisi jenjang ${i + 1}`}
+                    data-testid={`legacy-tier-rate-${i}`} onChange={(e) => ubahJenjang(i, "rate", e.target.value)} />) },
+              ]}
+              actions={canUpdate ? ({ urut }) => (
+                <IconButton icon={Trash2} label={`Hapus jenjang ${urut}`} testId={`legacy-tier-remove-${urut - 1}`}
+                  onClick={() => setScheme((s) => ({ ...s, tiers: s.tiers.filter((_t, k) => k !== urut - 1) }))} />) : undefined} />
             {/* KA-9 — isian "Bonus per produk fokus" dicabut dari layar: tidak pernah dihitung mesin. Nilai tersimpan tidak
                 dihapus — dikirim ulang apa adanya saat jenjang disimpan. */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -167,10 +163,8 @@ export default function LegacySchemeEditor() {
             <div className="flex flex-wrap items-center gap-2">
               {canUpdate ? (
                 <>
-                  <button type="button" data-testid="legacy-tier-add" className="secondary-button btn-sm whitespace-nowrap"
-                    onClick={() => setScheme((s) => ({ ...s, tiers: [...s.tiers, { min_achievement: 0, rate: 0 }] }))}><Plus size={13} aria-hidden="true" /> Tambah jenjang</button>
-                  <button type="button" data-testid="legacy-scheme-save" disabled={saving || !salesId} onClick={save}
-                    className="primary-button btn-sm whitespace-nowrap"><Save size={13} aria-hidden="true" /> {saving ? "Menyimpan…" : "Simpan jenjang"}</button>
+                  <Button icon={Plus} testId="legacy-tier-add" onClick={() => setScheme((s) => ({ ...s, tiers: [...s.tiers, { min_achievement: 0, rate: 0 }] }))}>Tambah jenjang</Button>
+                  <Button jenis="utama" testId="legacy-scheme-save" disabled={saving || !salesId} onClick={save}>{saving ? "Menyimpan…" : "Simpan jenjang"}</Button>
                 </>
               ) : <span className="text-fs-12 text-kn-text-2" data-testid="legacy-scheme-why">{TEKS_TANPA_UBAH}</span>}
             </div>

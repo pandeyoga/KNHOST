@@ -26,7 +26,8 @@ from typing import Any, Dict
 import pytest
 
 from pembantu import pt_uji
-from pembantu_rqc import KSC, PRECHECK, ambil, buat_qc2, dunia_rqc, nyalakan_qc2, pindai, roll_pemeriksaan
+from pembantu_rqc import KSC, PRECHECK, ambil, buat_qc2, dunia_rqc, matikan_qc2, nyalakan_qc2, pindai, \
+    roll_pemeriksaan
 
 #: id retur yang dipakai uji lanjutan (U3–U5, U8 ← U1; U8 ← U6)
 BAG: Dict[str, str] = {}
@@ -239,6 +240,7 @@ async def test_RQC3_U6b_balapan_baca_sebelum_tulis(klien, h_sales, kepala_admin,
 # ═══ U7 — retur lama tidak tersentuh ════════════════════════════════════════════════════════════════════════════════
 async def test_RQC3_U7_retur_lama_tidak_boleh_ambil(klien, kepala_admin, db):
     eid = await pt_uji("RQC3L")
+    await matikan_qc2(eid)
     dl = await dunia_rqc(db, entity_id=eid)   # sakelar PT ini mati → alur lama
     r1 = dl["rolls"]["R1"]
     r = await klien.post("/api/sales-returns", headers=kepala_admin, json={

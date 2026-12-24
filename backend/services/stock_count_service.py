@@ -7,12 +7,13 @@ Kebijakan valuasi DEFAULT (menunggu konfirmasi pemilik buku, dicatat di IMPLEMEN
   - Biaya 0     : wajib `zero_cost_reason` eksplisit saat approve (else 409).
 """
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso
+from services import adaptasi_service
 from services.roll_service import PHYSICAL_ROLL_STATUSES, create_inbound_roll, rebuild_balance
 
 # Urutan potong kekurangan (risiko terendah dulu). Semua bucket fisik ikut — sama dengan scope expected.
@@ -40,6 +41,13 @@ async def scope_qty(product_id: str, warehouse_id: str, owner: str, bin_id: str 
         {"$match": _scope_q(product_id, warehouse_id, owner, bin_id)},
         {"$group": {"_id": None, "q": {"$sum": "$length_remaining"}}}]).to_list(1)
     return round(float(rows[0]["q"]) if rows else 0.0, 2)
+
+
+async def owners_in_scope(product_id: str, warehouse_id: str, bin_id: str = "") -> List[str]:
+    """G3-A — PT yang memiliki barang ini secara fisik di tempat hitung (gudang, atau satu rak bila `bin_id` diisi)."""
+    q = _scope_q(product_id, warehouse_id, "", bin_id)
+    q.pop("owner_entity_id")
+    return sorted(o for o in await db.inventory_rolls.distinct("owner_entity_id", q) if o)
 
 
 def valid_qty(v: Any) -> float:
@@ -72,7 +80,8 @@ async def surplus_unit_cost(product_id: str, warehouse_id: str, owner: str) -> T
     return 0.0, "tidak_ada"
 
 
-async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: str) -> Dict[str, Any]:
+async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: str,
+                    tanda: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """WM-08 — potong roll dengan CAS (length & status saat dibaca); balapan → baca ulang, bukan menimpa."""
     q = _scope_q(item["product_id"], warehouse_id, item["owner_entity_id"], item.get("bin_id") or "")
     applied, value, touched, rolls_out = 0.0, 0.0, set(), []
@@ -114,30 +123,46 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
                 "id": new_id("mov"), "product_id": item["product_id"], "warehouse_id": warehouse_id,
                 "owner_entity_id": item["owner_entity_id"], "movement_type": "cycle_count_adjustment",
                 "quantity": -take, "unit": r.get("unit", "meter"), "lot": r.get("lot", ""), "roll_id": r["id"],
-                "qty_rolls": 1, "source_document": ref, "unit_cost": cost, "timestamp": now_iso()})
+                "qty_rolls": 1, "source_document": ref, "unit_cost": cost, "timestamp": now_iso(), **(tanda or {})})
         if need - applied <= EPS:
             break
     return {"applied": applied, "value": round(value, 2), "touched_orders": sorted(touched), "rolls": rolls_out}
 
 
+async def jurnal_selisih(source_id: str, entity_id: str, amount_signed: float, label: str, *,
+                         tanpa: bool) -> Dict[str, Any]:
+    """Jurnal selisih opname satu baris → `{journal_id, tanpa_jurnal?}` (idempoten per `source_id`: jurnal percobaan
+    sebelumnya dikembalikan). `tanpa` = hasil `adaptasi_service.penyesuaian_tanpa_jurnal(PT)`."""
+    from services import gl_service as gl
+    if tanpa:
+        return {"journal_id": None, "tanpa_jurnal": True}
+    je = await gl.post_cycle_count_variance(source_id=source_id, entity_id=entity_id, amount_signed=amount_signed,
+                                            label=label)
+    if not je:   # sudah diposting pada percobaan sebelumnya (atau nilainya nol)
+        je = await db.journal_entries.find_one({"source_type": "cycle_count_variance", "source_id": source_id,
+                                                "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
+    return {"journal_id": (je or {}).get("id")}
+
+
 async def apply_line(session: Dict[str, Any], item: Dict[str, Any], diff: float, actor: str,
                      zero_cost_reason: str = "") -> Dict[str, Any]:
     """Terapkan selisih SATU baris hitung → roll + movement + jurnal. Hasil: requested/applied/unresolved."""
-    from services import gl_service as gl
     wh, owner = session["warehouse_id"], item["owner_entity_id"]
     ref = f"{session['id']}:{item['id']}"
     label = f"Opname {session.get('name', session['id'])} · {item.get('sku') or item['product_id']}"
+    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(owner)   # G1-I — dibaca SEBELUM roll diubah
     adj: Dict[str, Any] = {"requested": round(diff, 2), "at": now_iso(), "by": actor}
     if diff > 0:
         cost, basis = await surplus_unit_cost(item["product_id"], wh, owner)
         roll = await create_inbound_roll(item["product_id"], wh, owner, round(diff, 2), bin_id=item.get("bin_id") or None,
                                          acquired_via="cycle_count_adjustment", ref_id=session["id"],
-                                         created_by=actor, unit_cost=cost)
+                                         created_by=actor, unit_cost=cost,
+                                         movement_meta={"adaptasi": True} if tanpa else None)
         value = round(diff * cost, 2)
         adj.update({"applied": round(diff, 2), "unit_cost": cost, "cost_basis": basis, "value": value,
                     "roll_ids": [roll.get("id")], "zero_cost_reason": zero_cost_reason if cost <= 0 else ""})
     else:
-        res = await _shortage(item, wh, -diff, ref)
+        res = await _shortage(item, wh, -diff, ref, tanda={"adaptasi": True} if tanpa else {})
         adj.update({"applied": -res["applied"], "value": -res["value"], "rolls": res["rolls"],
                     "touched_orders": res["touched_orders"]})
         if res["touched_orders"]:
@@ -150,8 +175,7 @@ async def apply_line(session: Dict[str, Any], item: Dict[str, Any], diff: float,
                 pass
     await rebuild_balance(item["product_id"], wh, owner)
     adj["unresolved"] = round(adj["requested"] - adj["applied"], 2)
-    je = await gl.post_cycle_count_variance(source_id=ref, entity_id=owner, amount_signed=adj["value"], label=label)
-    adj["journal_id"] = (je or {}).get("id")
+    adj.update(await jurnal_selisih(ref, owner, adj["value"], label, tanpa=tanpa))
     adj["status"] = "applied" if abs(adj["unresolved"]) <= EPS else "exception"
     return adj
 

@@ -84,22 +84,22 @@ export default function PaymentScheduleModal({ cb, onClose, onSaved, onError }) 
 
       <div className="space-y-3">
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
             Tanggal rencana pembayaran (wajib)
           </label>
           <KNDatePicker data-testid="cb-schedule-date" value={when} onChange={setWhen} clearable={false} />
-          <p className="mt-1 text-[10px] text-[#8E8E93]">
+          <p className="mt-1 text-fs-12 text-kn-text-2">
             Tanggal ini yang dipakai KPI “jatuh tempo ≤ 7 hari” dan proyeksi arus kas.
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Cara bayar</label>
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Cara bayar</label>
             <KNSelect data-testid="cb-schedule-method" value={method} onValueChange={setMethod}
               options={payMethods.options} className="field" />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Rekening rencana
             </label>
             <KNSelect data-testid="cb-schedule-account" value={accountId}
@@ -108,7 +108,7 @@ export default function PaymentScheduleModal({ cb, onClose, onSaved, onError }) 
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Catatan</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Catatan</label>
           <textarea data-testid="cb-schedule-notes" className="textarea w-full" rows={2}
             value={notes} onChange={(e) => setNotes(e.target.value)}
             placeholder="Mis. dibayar bersama batch transfer Selasa pagi." />

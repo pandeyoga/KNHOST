@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services import storage_service as storage
 from services import fleet_service as fleet
@@ -166,7 +167,10 @@ async def _assert_driver_valid(driver_user_id: str, entity_id: str) -> None:
         raise ValueError("Sopir tidak ditugaskan di badan usaha pengiriman ini.")
 
 
-async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *,
+                          armada_bersama: bool = False) -> Dict[str, Any]:
+    """`armada_bersama` (G3-A) — petugas gudang memakai kendaraan PT mana pun: satu mobil mengangkut barang semua PT di
+    gudangnya. Sopir tetap harus ditugaskan di PT pengirimannya (tanpa itu ia tidak bisa membuka tugasnya)."""
     ids = [s for s in (payload.get("shipment_ids") or []) if s]
     if not ids:
         raise ValueError("Pilih minimal 1 Surat Jalan.")
@@ -222,7 +226,7 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
     vehicle_id = (payload.get("vehicle_id") or "").strip() if mode == "own_fleet" else ""
     vehicle_plate = (payload.get("vehicle_plate") or "").strip().upper() if mode == "own_fleet" else ""
     if vehicle_id:
-        v = await fleet.assert_assignable(vehicle_id, entity_id)
+        v = await fleet.assert_assignable(vehicle_id, "" if armada_bersama else entity_id)
         vehicle_plate = v["plate"]
     driver_user_id = (payload.get("driver_user_id") or "").strip() if mode == "own_fleet" else ""
     await _assert_driver_valid(driver_user_id, entity_id)
@@ -276,6 +280,8 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
         await db.shipments.update_many({"logistics_id": doc["id"]}, {"$set": {
             "logistics_id": None, "logistics_number": None, "logistics_status": None, "logistics_mode": None}})
         raise
+    from services.special_order_perkiraan import segarkan_so
+    await segarkan_so(order_ids_of(doc))   # G6-A — perkiraan tiba = tahap kirim pesanan khususnya
     return _enrich(safe_doc(doc))
 
 
@@ -534,6 +540,9 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
     upd["updated_at"] = now_iso()
     await db[COLL].update_one({"id": delivery_id}, {
         "$set": upd, "$push": {"timeline": _event("updated", actor_name, ", ".join(k for k in upd if k != "updated_at"))}})
+    if "eta" in upd:
+        from services.special_order_perkiraan import segarkan_so
+        await segarkan_so(order_ids_of(doc))
     return await get_delivery(delivery_id)
 
 
@@ -671,7 +680,7 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
         upd["fail_reason"] = ""
         note = note or "Dijadwalkan ulang setelah gagal kirim"
     # FIX-3b (STM-OUT-6) — CAS status asal: dua transisi bersamaan (diterima ↔ gagal) tidak saling menimpa.
-    res = await db[COLL].update_one({"id": delivery_id, "status": cur}, {
+    res = await pintu_status.tulis(COLL, {"id": delivery_id, "status": cur}, {
         "$set": upd, "$push": {"timeline": _event("status", actor_name, note, from_status=cur, to_status=to)}})
     if not res.modified_count:
         raise ValueError("Status pengiriman baru saja berubah oleh pengguna lain — muat ulang layar.")
@@ -719,7 +728,7 @@ async def pickup_handover(delivery_id: str, payload: Dict[str, Any], actor_name:
         raise ValueError("Nama pengambil wajib diisi.")
     pod = {"receiver_name": picker, "id_no": id_no, "received_at": now_iso(), "note": (payload.get("note") or "").strip(),
            "by": actor_name, "at": now_iso(), "verified_by_code": True}
-    res = await db[COLL].update_one({"id": delivery_id, "status": "prepared"}, {   # FIX-3b (STM-OUT-6) — CAS
+    res = await pintu_status.tulis(COLL, {"id": delivery_id, "status": "prepared"}, {   # FIX-3b (STM-OUT-6) — CAS
         "$set": {"status": "delivered", "delivered_at": now_iso(), "pod": pod, "updated_at": now_iso()},
         "$push": {"timeline": _event("status", actor_name,
                                      f"Diserahkan ke {picker}" + (f" (ID {id_no})" if id_no else "") + " — kode pickup tervalidasi",
@@ -777,8 +786,9 @@ async def set_my_route(ids: List[str], actor_id: str) -> int:
 
 
 async def list_drivers(entity_id: str) -> List[Dict[str, Any]]:
-    q = {"role": {"$in": roles_in_category("sopir")}, "status": {"$ne": "inactive"},   # PR-T4 — kategori kerja
-         "$or": [{"allowed_entity_ids": entity_id}, {"allowed_entity_ids": {"$in": [None, []]}}]}
+    q = {"role": {"$in": roles_in_category("sopir")}, "status": {"$ne": "inactive"}}   # PR-T4 — kategori kerja
+    if entity_id and entity_id != "all":   # G3-A — kosong = semua PT (meja kirim gudang)
+        q["$or"] = [{"allowed_entity_ids": entity_id}, {"allowed_entity_ids": {"$in": [None, []]}}]
     rows = await db.users.find(q, {"_id": 0, "id": 1, "name": 1, "phone": 1}).sort("name", 1).to_list(200)
     return [safe_doc(r) for r in rows]
 

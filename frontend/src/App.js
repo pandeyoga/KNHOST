@@ -16,20 +16,21 @@ import NotificationCenter from "./components/NotificationCenter";
 import { PAGE_META, breadcrumbFor, buildNavGroups, isComingSoonView, isHomeView, resolveActiveNavId, hubForView } from "./config/navigationConfig";
 import CommandPalette from "./components/CommandPalette";
 import useDeepLinks from "./hooks/useDeepLinks";
+import useBukaDokumen from "./hooks/useBukaDokumen";
 import useViewDeepLink from "./hooks/useViewDeepLink";
 import { useAppActions } from "./hooks/useAppActions";
 import useLiveAppSlices from "./hooks/useLiveAppSlices";   // DS-T8 — saluran seketika + lonceng ikut sinyal
-import { setActiveEntity } from "./services/apiClient";
+import usePilihanPt from "./hooks/usePilihanPt";
 import GuidedTour from "./components/GuidedTour";
 import AppViewRouter from "./AppViewRouter";
 import ErrorBoundary from "./components/ErrorBoundary";
+import OfflineBanner from "./features/mobile/OfflineBanner";
 import PeriodUnlockBanner from "./components/PeriodUnlockBanner";
 import ScopeReadOnlyBanner from "./components/ScopeReadOnlyBanner";
 import ArchivedReadOnlyBanner from "./components/ArchivedReadOnlyBanner";
 import { EntityScopeProvider } from "./context/EntityScopeContext";
 import { PageHelpButton, PageHelpProvider, judulPendek } from "./context/PageHelpContext";   // meja gelombang 1 — ? di samping judul
 import useMuatUlang from "./hooks/useMuatUlang";
-import { isGroupScope } from "./utils/writeScope";
 import PublicVerify from "./features/documents/PublicVerify";
 import { openNotifDocument } from "./features/notifications/notifDocTarget";
 import { setAccessContext, can } from "./config/roles";
@@ -57,8 +58,6 @@ function App() {
   const [uoms, setUoms] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [permissions, setPermissions] = useState({ matrix: {}, actions: [] });
-  const [auditLogs, setAuditLogs] = useState([]);
-  const [auditFilters, setAuditFilters] = useState({ actor: "", module: "", action: "", date_from: "", date_to: "" });
 
   // Guided Tour state
   const [activeTour, setActiveTour] = useState(null);
@@ -105,9 +104,6 @@ function App() {
   const [loading, setLoading] = useState(false);
 
   // Multi-Entity + Notification Center (Fase 0)
-  const [entities, setEntities] = useState([]);
-  const [entityContext, setEntityContext] = useState(() => JSON.parse(localStorage.getItem("kn_entity_ctx") || "null"));
-  const [selectedEntity, setSelectedEntity] = useState(() => localStorage.getItem("kn_entity") || "all");
   const [notifications, setNotifications] = useState([]);
   const [notifMeta, setNotifMeta] = useState({ page: 1, total: 0, has_more: false });
   const [unreadCount, setUnreadCount] = useState(0);
@@ -116,22 +112,18 @@ function App() {
   const [settings, setSettings] = useState({});
   const [paymentTerms, setPaymentTerms] = useState([]);
 
-  const onSelectEntity = (id) => {
-    if (id !== selectedEntity) {
-      // KN-D20 — keranjang & pelanggan hidup DI ATAS key remount, jadi tanpa ini keranjang
-      // PT lama terbawa ke PT baru dan distempel entity_id baru saat submit.
-      setCart([]);
-      setSelectedCustomer(null);
-      setSelectedAddress("");
-      setBreakdown(null);
-    }
-    setSelectedEntity(id);
-    localStorage.setItem("kn_entity", id);
-    setActiveEntity(id);  // sinkron header X-Entity-Id sebelum view anak re-fetch
-  };
-
-  // Pastikan header X-Entity-Id ter-set sejak awal (restore session / refresh).
-  useEffect(() => { setActiveEntity(selectedEntity || "all"); }, [selectedEntity]);
+  // G3-A — PT yang dilihat, atau semua PT di gudangnya bagi akun yang bekerja per gudang (hooks/usePilihanPt.js).
+  const {
+    entities, setEntities, entityContext, setEntityContext, selectedEntity, setSelectedEntity, onSelectEntity,
+    lingkupGudang, canSwitchEntity, switcherEntities, archivedEntities, groupScope, archivedActive,
+  } = usePilihanPt({ onGanti: () => {
+    // KN-D20 — keranjang & pelanggan hidup DI ATAS key remount, jadi tanpa ini keranjang
+    // PT lama terbawa ke PT baru dan distempel entity_id baru saat submit.
+    setCart([]);
+    setSelectedCustomer(null);
+    setSelectedAddress("");
+    setBreakdown(null);
+  } });
 
   // Auto-hide notice transien (mis. 'Login berhasil ...') agar tidak menetap permanen di TopBar.
   useEffect(() => {
@@ -143,23 +135,12 @@ function App() {
   // FASE E-8 · peran kustom · landing per peran — hooks/useSessionSync.js (diekstrak fase 3 · P1).
   const { rolesVersion } = useSessionSync({ token, user, setUser, setEntityContext, setEntities, setActiveView, setActiveNavId });
   const hp = useTampilanHp({ user, rolesVersion, activeView, activeNavId, handleNavSelect });   // aplikasi HP / layar bersama + tombol Kembali
+  const layarKe = useBukaDokumen((link) => { hp.keBersama(); openDocument(link); });   // G1-F — "Buka yang sudah ada"
   const loc = useLocationChoice();   // FIX-1 — cakupan lokasi kerja (header X-Location-Scope), dihapus saat logout
-
-  // Switcher: cross-entity (admin/manager) lihat SEMUA entitas aktif; single-entity terkunci.
-  const canSwitchEntity = entityContext
-    ? entityContext.can_switch_entity !== false
-    : entities.length > 1;
-  const allowedEntityIds = entityContext?.allowed_entity_ids || entities.map((e) => e.id);
-  const switcherEntities = canSwitchEntity
-    ? entities
-    : entities.filter((e) => allowedEntityIds.includes(e.id));
 
   // FASE E-3 (user story 7) — mode "Semua Entitas" = HANYA LIHAT. Pita peringatan
   // muncul selama mode itu aktif, dan berdenyut sekali lagi tiap kali server
   // menolak sebuah penyimpanan (event dari interseptor `apiClient`).
-  const groupScope = isGroupScope(selectedEntity) && canSwitchEntity;
-  const archivedEntities = entityContext?.archived_entities || [];
-  const archivedActive = archivedEntities.find((e) => e.id === selectedEntity);
   const [scopeFlash, setScopeFlash] = useState(0);
   useEffect(() => {
     const onBlocked = () => setScopeFlash((n) => n + 1);
@@ -170,10 +151,10 @@ function App() {
   // All async actions + side-effects live in this hook (SSOT for business logic).
   const actions = useAppActions({
     // values
-    user, token, auditFilters, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
+    user, token, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
     // setters
     setUser, setToken, setActiveView, setNotice,
-    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions, setAuditLogs,
+    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions,
     setSelectedCustomer, setSelectedAddress, setSelectedProduct, setBreakdown,
     setCart, setLastDocument, setLastLabel, setPreviewHtml,
     setActiveDetail, setLoading, setEntities, setNotifications, setUnreadCount,
@@ -211,7 +192,7 @@ function App() {
   });
   // Klasifikasi view (SSOT di navigationConfig): coming-soon & halaman landing role.
   const isComingSoon = isComingSoonView(activeView);
-  const showHomeWidgets = isHomeView(activeView);
+  const showHomeWidgets = isHomeView(activeView) && activeView !== "reports";   // G7-L7 — Analitik memuat angka ini di layarnya sendiri
 
   const nav = navGroups; // passed to new Sidebar (groups prop)
   // Poin 11 — highlight sidebar SELALU turunan dari activeView (cegah desync saat navigasi non-sidebar).
@@ -239,7 +220,7 @@ function App() {
   // MD → MobileMdApp · sales/Admin Sales → MobileSalesApp · gudang → MobileWarehouseApp · lainnya → MobileOpsApp.
   if (hp.tampilApp) {
     return (
-      <MobileAppSwitch user={user} token={token} entities={entities} selectedEntity={selectedEntity} onSelectEntity={onSelectEntity} locationChoice={loc.choice} onLocationChange={loc.setChoice}
+      <MobileAppSwitch key={layarKe} lingkupGudang={lingkupGudang} user={user} token={token} entities={entities} selectedEntity={selectedEntity} onSelectEntity={onSelectEntity} locationChoice={loc.choice} onLocationChange={loc.setChoice}
         notifications={notifications} unreadCount={unreadCount} notifProps={notifProps} onMarkAllRead={markAllNotificationsRead}
         onMarkRead={markNotificationRead} onPollNotifications={actions.loadNotifications}
         onOpenFull={hp.bukaLayar} onLogout={logout} onForceDesktop={hp.keDesktop} initialTab={hp.tabApp} onTabHp={hp.catatTab} onNavigate={handleNavSelect} wantsTanya={wantsTanya}
@@ -274,6 +255,7 @@ function App() {
       selectedEntity={selectedEntity}
       entities={switcherEntities}
       canSwitch={canSwitchEntity}
+      lingkupGudang={lingkupGudang}
       pickEntity={onSelectEntity}
     >
     <div className={`app-shell layout-grid ${sidebarCollapsed ? "sidebar-hidden" : ""}${hp.hp ? " app-hp" : ""}`}>
@@ -304,7 +286,7 @@ function App() {
           notice={notice}
           onCloseNotice={() => setNotice("")}
           entitySwitcher={<EntitySwitcher entities={switcherEntities} archived={canSwitchEntity ? archivedEntities : []} value={selectedEntity}
-            onChange={onSelectEntity} canSwitch={canSwitchEntity} homeEntityId={entityContext?.home_entity_id || ""}
+            onChange={onSelectEntity} canSwitch={canSwitchEntity} hanyaLokasi={lingkupGudang} homeEntityId={entityContext?.home_entity_id || ""}
             lokasi={showsLocationScope(user) ? { value: loc.choice, onChange: loc.setChoice, entityKey: selectedEntity, quiet: !can(user?.permissions || {}, "wms", "view") } : null} />}
           helpMenu={hp.isMobile ? null : helpMenu("topbar")}
           notificationCenter={
@@ -332,6 +314,8 @@ function App() {
         {/* M18 (pemilik 16 Nov: "popup muncul sembarangan") — rincian = PANEL TETAP di kanan; konten diberi ruang di
             layar lebar sehingga tabel tidak tertutup kartu melayang. */}
         <main id="main-content" className={`mx-auto w-full max-w-[1600px] px-4 pt-4 pb-24 md:px-5 md:pt-5 md:pb-24${activeDetail ? " xl:pr-[404px]" : ""}`}>
+          {/* G1-F (UANG-04) — pesanan/kwitansi yang terekam saat jaringan putus juga tampil di komputer, bukan di HP saja. */}
+          <OfflineBanner />
           {/* M8 (pemilik 16 Nov) — kartu angka beranda hanya yang relevan & bisa ditindak: "Jml Tersedia" (stok gudang) dan
               "Gudang" (jumlah gudang) dihapus dari beranda — stok ada di Stok & ATP, gudang di Operasi Gudang. */}
           {showHomeWidgets && <section data-testid="metrics-row" className="mb-4 grid gap-3 sm:grid-cols-3 no-print">
@@ -366,7 +350,7 @@ function App() {
           {/* U-04 — ErrorBoundary: satu layar rusak tidak mematikan seluruh aplikasi */}
           <ErrorBoundary resetKey={`${selectedEntity}:${loc.choice}:${activeView}`}>
           <AppViewRouter
-            key={`${selectedEntity}|${loc.choice}`}
+            key={`${selectedEntity}|${loc.choice}|${layarKe}`}
             hubInfo={hubInfo}
             activeView={activeView}
             onNavSelect={handleNavSelect}
@@ -387,9 +371,6 @@ function App() {
             templates={templates}
             permissions={permissions}
             previewHtml={previewHtml}
-            auditLogs={auditLogs}
-            auditFilters={auditFilters}
-            setAuditFilters={setAuditFilters}
             movements={movements}
             tasks={tasks}
             wmsInitialTab={wmsInitialTab}

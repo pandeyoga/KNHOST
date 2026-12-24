@@ -84,15 +84,17 @@ def is_test_doc(doc: Optional[Dict[str, Any]]) -> bool:
 async def warehouse_map() -> Dict[str, Dict[str, Any]]:
     """Semua gudang master + `counted` (dihitung di angka stok) + nama site. Dibaca segar tiap panggilan (≤ puluhan
     dokumen) — cache membuat gudang yang baru diubah/dinonaktifkan salah hitung sampai kedaluwarsa."""
-    sites = {s["id"]: s async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1, "code": 1,
-                                                                    "active": 1, "is_test": 1})}
+    from services.kota import kota_gudang   # G1-D — kota gudang = kota lokasinya (satu penyeragam)
+    sites = {s["id"]: s async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1,
+                                                                    "city_code": 1, "active": 1, "is_test": 1})}
     out: Dict[str, Dict[str, Any]] = {}
-    async for w in db.warehouses.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1, "city": 1, "active": 1,
+    async for w in db.warehouses.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1, "city": 1, "city_code": 1, "active": 1,
                                            "site_id": 1, "sharing_mode": 1, "is_test": 1}):
         if not w.get("id"):
             continue
         site = sites.get(w.get("site_id") or "") or {}
         w["site_name"] = site.get("name") or ""
+        w["kota"] = kota_gudang(w, sites)
         w["counted"] = w.get("active") is not False and not is_test_doc(w) and not is_test_doc(site)
         out[w["id"]] = w
     return out
@@ -235,11 +237,17 @@ async def _work_site_ids(user: Dict[str, Any]) -> Optional[List[str]]:
     from role_registry import category_of
     sites = [s for s in (user.get("location_site_ids") or []) if s]
     pos_site = (user.get("pos_site_id") or "").strip()
+    pos_sites = [pos_site] if pos_site else []
+    if user.get("pos_city") or pos_site:
+        # G1-D (keputusan pemilik Sales 8) — sales memilih KOTA: angka LOKAL = semua lokasi di kota itu. Data lama yang
+        # hanya menyimpan `pos_site_id` dibaca sebagai kota lokasi itu.
+        from services import kota as _kota
+        pos_sites = await _kota.lokasi_di_kota(user.get("pos_city") or await _kota.kota_dari_lokasi(pos_site)) or pos_sites
     # PR-T4 — lokasi jualan bawaan untuk yang MENJUAL: pemegang `order.create` yang bukan pengawas (dulu nama peran
     # sales/sales_admin).
     if category_of(user.get("role")) != "pengawas" and await has_permission(user, "order", "create"):
-        if pos_site:
-            return [pos_site]
+        if pos_sites:
+            return pos_sites
         return sites[:1] or None
     if sites:
         return sites
@@ -247,11 +255,12 @@ async def _work_site_ids(user: Dict[str, Any]) -> Optional[List[str]]:
     if whs:
         wm = await warehouse_map()
         return sorted({wm[w]["site_id"] for w in whs if w in wm and wm[w].get("site_id")}) or None
-    return [pos_site] if pos_site else None
+    return pos_sites or None
 
 
-async def viewer_scope(ctx: Any, site_id: str = "", entity_id: str = "") -> Dict[str, Any]:
-    """Cakupan LOKAL pengguna → {entity_ids, site_ids|None, warehouse_ids|None, label, basis}."""
+async def viewer_scope(ctx: Any, site_id: str = "", entity_id: str = "", city: str = "") -> Dict[str, Any]:
+    """Cakupan LOKAL pengguna → {entity_ids, site_ids|None, warehouse_ids|None, label, basis}. G1-D — `city` = semua
+    lokasi di kota itu (tanpa `site_id`)."""
     user = getattr(ctx, "user", None) or {}
     allowed = list(getattr(ctx, "allowed_entity_ids", None) or [])
     active = getattr(ctx, "active_entity_id", "") or ""
@@ -264,6 +273,9 @@ async def viewer_scope(ctx: Any, site_id: str = "", entity_id: str = "") -> Dict
     wm = await warehouse_map()
     if site_id:
         sites, basis = [site_id], "param"
+    elif city:
+        from services import kota as _kota
+        sites, basis = await _kota.lokasi_di_kota(city), "param"
     else:
         sites = await _work_site_ids(user)
         basis = "work_site" if sites else "none"
@@ -276,6 +288,11 @@ async def viewer_scope(ctx: Any, site_id: str = "", entity_id: str = "") -> Dict
     ent_names = await entity_names()
     site_names = sorted({w["site_name"] for w in wm.values() if (w.get("site_id") or "") in (sites or []) and w["site_name"]})
     ent_label = (", ".join(ent_names.get(e, e) for e in ents) if len(ents) <= 2 else f"{len(ents)} PT") or "—"
+    if sites and len(sites) > 1:   # G1-D — semua lokasi satu kota disebut dengan nama kotanya
+        from services import kota as _kota
+        for k in (await _kota.daftar_kota()).values():
+            if {s["id"] for s in k["sites"]} == set(sites):
+                site_names = [f"{k['name']} ({', '.join(site_names)})"] if site_names else [k["name"]]
     label = (" · ".join(site_names) + " · " if site_names else "") + ent_label
     return {"entity_ids": ents, "site_ids": sites, "warehouse_ids": whs, "label": label, "basis": basis,
             "site_names": site_names}
@@ -365,7 +382,8 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                         sources: Iterable[str] = ("po", "interco", "transfer", "makloon", "return")
                         ) -> List[Dict[str, Any]]:
     """Semua pasokan yang sedang berjalan per baris dokumen. Bendera per baris:
-    `in_atp` (dihitung ATP menurut `atp_policy`), `in_global` (pasokan baru bagi grup), `tentative` (draf)."""
+    `in_atp` (dihitung ATP menurut `atp_policy`), `in_global` (pasokan baru bagi grup), `tentative` (draf). Berapa yang
+    sudah milik pesanan dan berapa yang masih bebas: `services/pasokan_bebas.baris` (G5-B, per jumlah)."""
     from services.roll_service import OPEN_PO_STATUSES
     ids = [p for p in dict.fromkeys(product_ids or []) if p]
     idset = set(ids)
@@ -379,8 +397,7 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
     if "po" in want:
         async for po in db.purchase_orders.find({"status": {"$in": OPEN_PO_STATUSES}, **item_q},
                                                 {"_id": 0, "id": 1, "po_number": 1, "items": 1, "entity_id": 1,
-                                                 "warehouse_id": 1, "expected_delivery_date": 1, "source_so_ids": 1,
-                                                 "status": 1}):
+                                                 "warehouse_id": 1, "expected_delivery_date": 1, "status": 1}):
             for it in po.get("items") or []:
                 if not ok(it.get("product_id")):
                     continue
@@ -391,8 +408,7 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                              "doc_id": po.get("id", ""), "status": po.get("status", ""),
                              "product_id": it["product_id"], "owner_entity_id": po.get("entity_id") or "",
                              "warehouse_id": po.get("warehouse_id") or "", "eta": po.get("expected_delivery_date") or "",
-                             "qty": round(qty, 2), "bound_so": bool(po.get("source_so_ids") or it.get("source_so_id")),
-                             "in_atp": True, "in_global": True, "tentative": False})
+                             "qty": round(qty, 2), "in_atp": True, "in_global": True, "tentative": False})
     if "interco" in want:
         sts = INCOMING_INTERCO_CONFIRMED + (INCOMING_INTERCO_TENTATIVE if include_tentative else [])
         async for d in db.interco_transactions.find({"role": "buyer", "status": {"$in": sts}, **item_q},
@@ -415,8 +431,7 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                              "source_order_id": d.get("source_order_id") or "",
                              "source_order_number": d.get("source_order_number") or "",
                              "warehouse_id": "", "eta": d.get("due_date") or d.get("doc_date") or "",
-                             "qty": round(qty, 2), "bound_so": bool(d.get("source_order_id")),
-                             "in_atp": not tentative, "in_global": False, "tentative": tentative})
+                             "qty": round(qty, 2), "in_atp": not tentative, "in_global": False, "tentative": tentative})
     if "transfer" in want:
         rq: Dict[str, Any] = {"status": "in_transit_transfer", "transfer_ref.id": {"$nin": [None, ""]}}
         if ids:
@@ -439,8 +454,7 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                          "warehouse_id": t.get("dest_warehouse_id") or "",
                          "from_warehouse_id": t.get("source_warehouse_id") or a["from_wh"],
                          "eta": t.get("expected_arrival_date") or t.get("eta") or "",
-                         "qty": round(a["qty"], 2), "rolls": a["rolls"], "bound_so": False,
-                         "in_atp": False, "in_global": False, "tentative": False})
+                         "qty": round(a["qty"], 2), "rolls": a["rolls"], "in_atp": False, "in_global": False, "tentative": False})
     if "makloon" in want:
         # G1-D MK-0 (N10-02) — SPK "Sebagian" (langkah tengah sudah diterima, langkah berikut belum/sedang dikirim) tetap
         # pasokan yang akan datang; qty = estimasi hasil akhir (beruntun, N10-01) − yang sudah diterima; ETA dari satu
@@ -473,7 +487,7 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                          "owner_entity_id": m.get("entity_id") or "",
                          "warehouse_id": last.get("output_warehouse_id") or m.get("target_warehouse_id") or "",
                          "eta": eta, "eta_basis": eta_basis, "qty": round(m["_qty"], 2),
-                         "bound_so": False, "in_atp": False, "in_global": True, "tentative": False})
+                         "in_atp": False, "in_global": True, "tentative": False})
     if "return" in want:
         async for rt in db.sales_returns.find({"status": {"$in": RETURN_PENDING_STATUSES}, **item_q},
                                               {"_id": 0, "id": 1, "number": 1, "status": 1, "entity_id": 1,
@@ -494,8 +508,7 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                              "number": rt.get("number", ""), "doc_id": rt.get("id", ""), "status": rt.get("status", ""),
                              "product_id": it["product_id"], "owner_entity_id": rt.get("entity_id") or "",
                              "warehouse_id": rt.get("warehouse_id") or "", "eta": rt.get("expected_date") or "",
-                             "qty": round(qty, 2), "condition": it.get("condition") or "", "bound_so": False,
-                             "in_atp": False, "in_global": True, "tentative": False})
+                             "qty": round(qty, 2), "condition": it.get("condition") or "", "in_atp": False, "in_global": True, "tentative": False})
         # RQC-T5 (spec §11 M5) — retur qc2 yang uangnya sudah diproses: roll yang belum diterima gudang KN
         from services.return_qc2_transit import incoming_settled
         rows += await incoming_settled(item_q, ok)
@@ -549,14 +562,17 @@ async def atp_pair(product_id: str, segs: List[Dict[str, Any]], incoming: List[D
                        "atp": _atp.compute_atp(av_g, ig, dem_glob)}}
 
 
-async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Optional[List[str]] = None,
+                 city: str = "", customer_id: str = "") -> Dict[str, Any]:
     """Rincian satu produk saat angka diklik: per site/gudang, per PT, per status, transit (ke gudang tujuan),
-    akan datang, ATP. PT di luar `visible_entity_ids` tetap tampil sebagai ANGKA (tanpa dokumen roll/HPP)."""
+    akan datang, ATP. PT di luar `visible_entity_ids` tetap tampil sebagai ANGKA (tanpa dokumen roll/HPP).
+    `sales` (G5-B) = tiga angka untuk yang berjualan (`services/stok_sales.py`)."""
     prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}) or {}
     segs = await segments([product_id])
     wm = await warehouse_map()
     names = await entity_names()
-    incoming = await incoming_rows([product_id], include_tentative=True)
+    from services import pasokan_bebas, stok_sales
+    incoming = await pasokan_bebas.baris([product_id], include_tentative=True)
     tot_g = sum_segments(segs)
     tot_l = sum_segments([s for s in segs if in_local(s, scope)])
     visible = set(visible_entity_ids or [])
@@ -614,6 +630,7 @@ async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Opt
             "on_hand": {"local": {"qty": tot_l["on_hand_qty"], "rolls": tot_l["on_hand_rolls"]},
                         "global": {"qty": tot_g["on_hand_qty"], "rolls": tot_g["on_hand_rolls"]}},
             "by_site": sites_out, "by_entity": ents_out, "incoming": incoming, "atp": atp,
+            "sales": await stok_sales.tiga_angka(product_id, scope, segs, incoming, city=city, customer_id=customer_id),
             "definitions": DEFINITIONS}
 
 
@@ -648,6 +665,21 @@ async def available_by_owner(product_ids: Optional[Iterable[str]] = None,
         o = out.setdefault(k, {"qty": 0.0, "rolls": 0})
         o["qty"] = round(o["qty"] + max(s["available_qty"], 0.0), 4)
         o["rolls"] += s["available_rolls"]
+    return out
+
+
+async def available_by_warehouse(product_id: str) -> Dict[str, List[Dict[str, Any]]]:
+    """{PT pemilik: [{warehouse_id, warehouse_name, available_qty}]} Tersedia per gudang, terbanyak dulu — jumlahnya sama
+    persis dengan `available_by_owner`. G1-D (SO-01): dipakai layar pemenuhan, yang dulu membaca saldo mentah (gudang
+    nonaktif dan cadangan makloon ikut ditawarkan)."""
+    names = {wid: w.get("name") or wid for wid, w in (await warehouse_map()).items()}
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for s in sorted(await segments([product_id]), key=lambda x: (-x["available_qty"], x["warehouse_id"])):
+        qty = round(float(s["available_qty"]), 2)
+        if qty > EPS:
+            out.setdefault(s["owner_entity_id"], []).append({
+                "warehouse_id": s["warehouse_id"], "warehouse_name": names.get(s["warehouse_id"], s["warehouse_id"]),
+                "available_qty": qty})
     return out
 
 

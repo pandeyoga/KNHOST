@@ -13,6 +13,7 @@ import { askConfirm } from "@/services/confirmService";
 import { getStage, getSubStatus, stageMeta, subStatusLabel } from "../utils/soStatus";
 import { apiErrorText } from "../utils/apiError";
 import { makeCreateCustomer } from "../features/pos/customerCreateAction";
+import { tanyaPilihanLot } from "../features/pos/PilihanLot";
 import useIntentKey from "./useIntentKey";
 import { loadWmsSlice } from "./appSliceLoaders";
 import { moneyPost } from "../utils/moneyRequest";
@@ -46,9 +47,9 @@ export function useAppActions(state) {
   // PK-12 — setujui tagihan vendor dari notifikasi (memposting hutang) ber-Idempotency-Key.
   const billApproveIntent = useIntentKey("vbapn");
   const {
-    user, token, auditFilters, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
+    user, token, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
     setUser, setToken, setActiveView, setNotice,
-    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions, setAuditLogs,
+    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions,
     setSelectedCustomer, setSelectedAddress, setSelectedProduct, setBreakdown,
     setCart, setLastLabel, setPreviewHtml,   // C-1 — setLastDocument tidak dipakai lagi (cetak lewat /pdf/render)
     setActiveDetail, setLoading, setEntities, setNotifications, setUnreadCount,
@@ -116,7 +117,8 @@ export function useAppActions(state) {
         // FIX-1 (audit B1 UI-39) — login SELALU mulai dari PT BAWAAN akun. Dulu memakai `kn_entity` sisa sesi
         // sebelumnya: di HP bersama, sopir & Admin Gudang mendarat di "Kanda Fabric" milik petugas Soreang.
         const allowedIds = ec.allowed_entity_ids || [];
-        const def = ec.home_entity_id && (allowedIds.includes(ec.home_entity_id) || !ec.can_switch_entity)
+        // G3-A — akun yang bekerja per gudang tidak memilih PT: ia melihat semua PT di gudangnya.
+        const def = ec.lingkup_gudang ? "all" : ec.home_entity_id && (allowedIds.includes(ec.home_entity_id) || !ec.can_switch_entity)
           ? ec.home_entity_id : (allowedIds[0] || ec.entities?.[0]?.id || "all");
         setSelectedEntity?.(def);
         localStorage.setItem("kn_entity", def);
@@ -236,25 +238,21 @@ export function useAppActions(state) {
         // FASE F-6 — SATU izin tidak boleh menarik panggilan yang bukan wewenangnya.
         // Keputusan F-2 memberi `manager + user.view` (BACA) supaya kolom "akun tertaut"
         // di layar Karyawan tidak lagi kosong. Efek sampingnya: manajer ikut masuk blok
-        // ini lalu memanggil `/permissions` (butuh `permission.view`) & `/audit-logs`
-        // (butuh `audit.view`) → DUA 403 di konsol setiap kali beranda dimuat, ditelan
-        // `.catch()` menjadi "matriks izin kosong" & "tidak ada jejak audit". Persis
+        // ini lalu memanggil `/permissions` (butuh `permission.view`) → 403 di konsol setiap kali
+        // beranda dimuat, ditelan `.catch()` menjadi "matriks izin kosong". Persis
         // kelas "panel mati" yang diaudit F-2: layar diam, orangnya tak pernah tahu.
         // Obatnya sesuai doktrin repo: JANGAN memanggil yang tak boleh dipakai —
         // tiap panggilan dipagari IZINNYA SENDIRI, bukan izin tetangganya.
-        const [userResp, permissionResp, auditResp] = await Promise.all([
+        // G7-L6 — catatan audit tidak lagi ikut dimuat di sini (500 baris tiap masuk); layarnya memuat per halaman.
+        const [userResp, permissionResp] = await Promise.all([
           axios.get(`${API}/users`).catch(() => ({ data: [] })),
           can(myPerms, "permission", "view")
             ? axios.get(`${API}/permissions`).catch(() => ({ data: { matrix: {}, actions: [] } }))
             : Promise.resolve({ data: { matrix: {}, actions: [] } }),
-          can(myPerms, "audit", "view")
-            ? axios.get(`${API}/audit-logs`).catch(() => ({ data: [] }))
-            : Promise.resolve({ data: [] }),
         ]);
         setUsers(userResp.data || []);
         permVersion.current = permissionResp.data?.version ?? 0;
         setPermissions(permissionResp.data || { matrix: {}, actions: [] });
-        setAuditLogs(auditResp.data || []);
       }
 
       // UAT 24 Okt (P8) — pelanggan TIDAK lagi dipilih otomatis (dulu pelanggan pertama daftar): pemilik meminta
@@ -386,7 +384,10 @@ export function useAppActions(state) {
         entity_id: entityValue,
         order_discount_percent: 0,
         fulfillment_method: extra.fulfillment_method || "kirim",
-        fulfillment_site_id: extra.fulfillment_site_id || "",   // UAT 24 Okt (P8) — lokasi gudang penjualan (POS)
+        fulfillment_city: extra.fulfillment_city || "",         // G1-D — kota jualan ("Lokasi" di POS)
+        fulfillment_site_id: extra.fulfillment_site_id || "",   // satu lokasi: tempat ambil sendiri
+        lot_choice: extra.lot_choice || "",                     // G1-D — pilihan bila satu lot tidak cukup
+        lot_approval: extra.lot_approval || null,
         pickup_date: extra.pickup_date || "",
         delivery_date: extra.delivery_date || "",
         sales_team: Array.isArray(extra.sales_team) ? extra.sales_team : [],
@@ -427,7 +428,8 @@ export function useAppActions(state) {
           return base;
         }),
       };
-      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${cart.length} baris)` });
+      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${cart.length} baris)`,
+        baris: cart.map((i) => i.product.name) });
       if (r.queued) {
         // Offline (HP sales): pesanan antre dengan Idempotency-Key — dikirim sekali saat sinyal kembali.
         setNotice("Offline — pesanan tersimpan di HP dan akan dikirim otomatis saat sinyal kembali (tanpa dobel).");
@@ -466,6 +468,13 @@ export function useAppActions(state) {
         });
         if (ok) return submitOrder({ ...extra, confirm_makloon_override: true });
         setNotice("Pesanan dibatalkan — stok cadangan makloon tidak dipakai.");
+        return false;
+      }
+      // G1-D — aturan "wajib satu lot": tanya pilihannya (stok bisa berubah sesudah layar checkout dibuka), lalu kirim ulang.
+      if (["SINGLE_LOT_NOT_ENOUGH", "LOT_NEEDS_APPROVAL"].includes(detail?.code) && detail.options?.length) {
+        const isian = await tanyaPilihanLot(detail);
+        if (isian) return submitOrder({ ...extra, ...isian });
+        setNotice(`Pesanan belum dibuat. ${detail.message}`);
         return false;
       }
       // Sub-fase 1.7 — 409 mixed-lot terstruktur (detail object). UI dialog menangani konfirmasi;
@@ -687,17 +696,6 @@ export function useAppActions(state) {
     }
   };
 
-  const refreshAudit = async () => {
-    try {
-      const params = new URLSearchParams(Object.entries(auditFilters).filter(([, value]) => value));
-      const response = await axios.get(`${API}/audit-logs?${params.toString()}`);
-      setAuditLogs(response.data);
-      setNotice(`${response.data.length} audit/history record ditampilkan.`);
-    } catch (error) {
-      setNotice(error.response?.data?.detail || "Gagal mengambil audit/history.");
-    }
-  };
-
   const createInboundTask = async (payload) => {
     try {
       const response = await axios.post(`${API}/wms/tasks`, { ...payload, flow_type: "inbound", source_type: "supplier" });
@@ -855,7 +853,7 @@ export function useAppActions(state) {
     releaseReservation, markDelivered, generateDocument, generateLabel,
     approvePurchaseOrder,
     adminCreate, adminPatch, adminDelete, importMaster, exportMaster,
-    seedDemo, previewTemplate, refreshAudit,
+    seedDemo, previewTemplate,
     createInboundTask, createOutboundTasks, scanTask, advanceTask,
     loadNotifications, loadMoreNotifications,
     markNotificationRead, markAllNotificationsRead, generateNotifications,

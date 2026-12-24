@@ -157,7 +157,7 @@ async def put_warehouse_structure(warehouse_id: str, payload: StructurePayload, 
     await assert_supervisor(actor, "mengubah struktur gudang dan kapasitas bin")
     await location_scope.assert_warehouse(actor, warehouse_id, "menata struktur binnya")
     # E4.1 — menata bin di gudang badan usaha lain = ikut mengatur operasinya.
-    await whscope.assert_usable(warehouse_id, ctx.active_entity_id,
+    await whscope.assert_usable(warehouse_id, ctx.pt_izin_gudang,
                                action="menata struktur binnya")
     from services import warehouse_profile_service as whp   # PREP-C — bentuk simpan zona (rak/lantai)
     wh = await save_warehouse_structure(warehouse_id, whp.validate_zone_forms(payload.zones),
@@ -188,7 +188,7 @@ async def list_warehouses(request: Request, scope: str = Query("usable"),
         raise HTTPException(status_code=403,
                             detail="Hanya admin/manajer/gudang yang boleh melihat seluruh gudang.")
     return await whscope.list_for_entity(
-        ctx.active_entity_id,
+        ctx.pt_izin_gudang,   # G3-A — orang gudang: semua gudang, termasuk yang khusus satu PT
         include_unusable=want_all,
         # UAT 24 Okt (P9) — pemilih gudang (PO/PR/GRN/transfer…) dulu ikut menawarkan gudang NONAKTIF (WH-BDG dkk.).
         # Bawaan kini: daftar "usable" hanya gudang aktif; layar master (`scope=all`) tetap melihat semuanya.

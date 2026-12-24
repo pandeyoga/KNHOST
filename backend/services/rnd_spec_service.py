@@ -33,6 +33,11 @@ class RndError(ValueError):
     """Kesalahan alur R&D dengan pesan siap tampil (Bahasa Indonesia)."""
 
 
+class SkuBentrok(RndError):
+    """G1-H — kode SKU yang diminta sudah menjadi milik produk lain. Bukan data yang belum lengkap: keputusan sample yang
+    sekaligus meng-ACC ditolak di muka, sebelum kontrak lahir."""
+
+
 class IndukWajib(RndError):
     """KODE (R-12) — ACC spesifikasi tanpa induk artikel → 400 `INDUK_WAJIB`. Turunan `RndError` supaya keputusan sample
     yang sekaligus meng-ACC tetap tercatat (pesannya masuk `master_error`); router memakai `detail` berkode."""
@@ -80,6 +85,21 @@ async def _color_snapshot(color: Dict[str, Any]) -> Dict[str, Any]:
         return await warna_target(color) or {"color_id": "", "code": "", "name": "", "hex": ""}
     except ValueError as exc:
         raise RndError(str(exc)) from exc
+
+
+async def warna_diubah(kirim: Dict[str, Any], kini: Dict[str, Any]) -> Dict[str, Any]:
+    """G1-H (X1-06) — warna target yang diubah pada permintaan/spesifikasi. Pantone warna Pustaka milik Pustaka Warna: kode
+    yang diketik di sini ditolak dengan petunjuk (dulu diterima tanpa berbekas). Warna baru tetap diisi di sini."""
+    kirim, kini = dict(kirim or {}), kini or {}
+    ketik = " ".join(str(kirim.get("pantone_code") or "").upper().split())
+    if ketik and not any(kirim.get(k) for k in ("color_id", "code", "name", "hex")):
+        kirim = {**kini, "pantone_code": ketik}   # hanya Pantone yang dikirim → warnanya tetap
+    snap = await _color_snapshot(kirim)
+    tersimpan = kini.get("pantone_code") if kini.get("color_id") == snap["color_id"] else ""
+    if snap["color_id"] and ketik and ketik not in (snap["pantone_code"], tersimpan):
+        raise RndError(f"Kode Pantone warna {snap['code']} · {snap['name']} diubah di Pustaka Warna (Produk & Harga → Pustaka "
+                       "Warna), bukan di sini.")
+    return snap
 
 
 async def _design_snapshot(design_id: str, version: int = 0) -> Dict[str, Any]:
@@ -174,14 +194,10 @@ async def _assert_color_lock(color: Dict[str, Any], exclusive_customer_id: str, 
 
 
 # ─── CRUD ──────────────────────────────────────────────────────
-async def add_axis_values(template_id: str, values: Dict[str, Dict[str, Any]], actor: str = "") -> List[str]:
-    """UAT 24 Okt (P5.3) — tambahkan NILAI sumbu baru ke induk (mis. warna baru dari labdip ACC). Sumbu harus sudah
-    ada di induk; kode divalidasi unik. Opsi lama tidak pernah diubah (aturan katalog: hanya boleh menambah)."""
+def opsi_sumbu_baru(tpl: Dict[str, Any], values: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Nilai sumbu baru yang sah untuk induk `tpl`: {sumbu: opsi}. Hanya memeriksa (G1-H X1-05), tidak menulis."""
     import re as _re
-    tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0, "id": 1, "axes": 1, "name": 1})
-    if not tpl:
-        raise RndError("Induk produk tidak ditemukan.")
-    added: List[str] = []
+    baru: Dict[str, Dict[str, Any]] = {}
     for key, opt in (values or {}).items():
         axis = next((a for a in tpl.get("axes") or [] if a.get("key") == key), None)
         if not axis:
@@ -199,6 +215,19 @@ async def add_axis_values(template_id: str, values: Dict[str, Dict[str, Any]], a
         new_opt = {"code": code, "label": label, "value": str((opt or {}).get("value") or code)}
         if (opt or {}).get("hex"):
             new_opt["hex"] = str(opt["hex"]).upper()
+        baru[key] = new_opt
+    return baru
+
+
+async def add_axis_values(template_id: str, values: Dict[str, Dict[str, Any]], actor: str = "") -> List[str]:
+    """UAT 24 Okt (P5.3) — tambahkan NILAI sumbu baru ke induk (mis. warna baru dari labdip ACC). Sumbu harus sudah
+    ada di induk; kode divalidasi unik. Opsi lama tidak pernah diubah (aturan katalog: hanya boleh menambah)."""
+    tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0, "id": 1, "axes": 1, "name": 1})
+    if not tpl:
+        raise RndError("Induk produk tidak ditemukan.")
+    added: List[str] = []
+    for key, new_opt in opsi_sumbu_baru(tpl, values).items():
+        code = new_opt["code"]
         await db.product_templates.update_one(
             {"id": template_id, "axes": {"$elemMatch": {"key": key, "options.code": {"$ne": code}}}},
             {"$push": {"axes.$.options": new_opt}, "$set": {"updated_at": now_iso()}})
@@ -317,7 +346,7 @@ async def patch_spec(spec_id: str, payload: Dict[str, Any], actor: str = "") -> 
         merged = {**(cur.get("target") or {}), **(payload["target"] or {})}
         data["target"] = _clean_target(merged)
     if payload.get("color_target") is not None:
-        data["color_target"] = await _color_snapshot(payload["color_target"])
+        data["color_target"] = await warna_diubah(payload["color_target"], cur.get("color_target"))
         await _assert_color_lock(data["color_target"], cur.get("exclusive_customer_id") or "")
     if payload.get("design_id") is not None:
         data.update(await _design_snapshot(payload["design_id"],
@@ -375,15 +404,8 @@ async def _assert_role(actor: Dict[str, Any], policy_key: str, entity_id: str, w
         raise RndError(res["message"])
 
 
-async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """ACC spesifikasi → **produk lahir** berstatus `disetujui` (belum boleh dijual)."""
-    cur = await db[COLL].find_one({"id": spec_id}, {"_id": 0})
-    if not cur:
-        raise RndError("Spesifikasi tidak ditemukan.")
-    if cur.get("status") == 'approved' and cur.get('product_id'):
-        old = await db.products.find_one({'id': cur['product_id']}, {'_id': 0})
-        if old:
-            return {'spec': safe_doc(cur), 'product': safe_doc(old)}
+async def _rancang_produk(cur: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua pemeriksaan ACC spesifikasi dan rancangan produknya, TANPA menulis apa pun (G1-H X1-05)."""
     if cur.get("status") not in ("review", "draft"):
         raise RndError(f"Spesifikasi berstatus '{cur.get('status')}' tidak bisa disetujui lagi.")
     await _assert_role(actor, "spec_approval_roles", cur.get("entity_id", ""),
@@ -420,13 +442,12 @@ async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, A
             raise RndError(f"Induk {parent.get('name') or tid} masih berkode format lama — isi Kode SKU, atau pilih induk "
                            "artikel berkode baru (kode produk dibuat otomatis).")
         if await db.products.find_one({"sku": sku}, {"_id": 0, "id": 1}):
-            raise RndError(f"SKU '{sku}' sudah dipakai produk lain. Isi kode SKU yang berbeda.")
+            raise SkuBentrok(f"SKU '{sku}' sudah dipakai produk lain. Isi kode SKU yang berbeda.")
         from services import kode_produk_service as _kps   # KODE (Task 4) — kode lama produk lain bukan SKU baru
         _lama = await _kps.pemilik_kode_lama(sku)
         if _lama:
-            raise RndError(_kps.pesan_kode_lama(sku, _lama))
-    if cur.get("new_axis_values"):
-        await add_axis_values(tid, cur["new_axis_values"], actor_name)   # UAT 24 Okt (P5.3)
+            raise SkuBentrok(_kps.pesan_kode_lama(sku, _lama))
+    opsi_baru = opsi_sumbu_baru(parent, cur["new_axis_values"]) if cur.get("new_axis_values") else {}
     prod = _product_draft(cur, sku, name, payload.get("price") or cur.get("target_price") or 0)
     prod["template_id"] = tid
     if target_product:
@@ -435,13 +456,45 @@ async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, A
     prod['exclusivity'] = parent.get('exclusivity') or 'umum'
     prod['owner_sales_ids'] = parent.get('owner_sales_ids') or []
     prod['line_code'] = parent.get('line_code') or prod.get('line_code', '')
-    await pvs.prepare(prod, actor_name)
+    await pvs.prepare(prod, actor_name, opsi_baru=opsi_baru)
     check = dr.validate_product(prod)
     if check["errors"]:
         raise RndError("Spesifikasi belum lengkap untuk menjadi produk: " + " ".join(check["errors"]))
     prod["needs_review"] = check["needs_review"]
     prod["needs_review_reasons"] = check["needs_review_reasons"]
+    return {"prod": prod, "target_product": target_product, "tid": tid, "sku": sku, "name": name,
+            "tests_gap": tests_gap, "tests_override": tests_override}
+
+
+async def periksa_persetujuan(spec_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
+                              warna: Optional[Dict[str, Any]] = None) -> None:
+    """G1-H (X1-05) — apakah `approve_spec` akan berhasil dengan isian ini? Tidak menulis apa pun; galatnya sama. `warna` =
+    warna yang akan ditulis labdip pemenang ke spesifikasi sebelum ACC-nya."""
+    from services import product_variant_service as pvs
+    cur = await db[COLL].find_one({"id": spec_id}, {"_id": 0}) or {}
+    if warna:
+        cur["color_target"] = warna
+    await pvs.check_duplicate((await _rancang_produk(cur, payload, actor))["prod"])
+
+
+async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """ACC spesifikasi → **produk lahir** berstatus `disetujui` (belum boleh dijual)."""
+    cur = await db[COLL].find_one({"id": spec_id}, {"_id": 0})
+    if not cur:
+        raise RndError("Spesifikasi tidak ditemukan.")
+    if cur.get("status") == 'approved' and cur.get('product_id'):
+        old = await db.products.find_one({'id': cur['product_id']}, {'_id': 0})
+        if old:
+            return {'spec': safe_doc(cur), 'product': safe_doc(old)}
+    actor_name = (actor or {}).get("name", "")
+    r = await _rancang_produk(cur, payload, actor)
+    prod, target_product, sku, name = r["prod"], r["target_product"], r["sku"], r["name"]
+    tests_gap, tests_override = r["tests_gap"], r["tests_override"]
+    if cur.get("new_axis_values"):
+        await add_axis_values(r["tid"], cur["new_axis_values"], actor_name)   # UAT 24 Okt (P5.3)
+    from services import product_variant_service as pvs
     from services import atomic_claim as saga
+    from services import rnd_required_tests as rtests
     await saga.claim(COLL, spec_id, 'rnd_catalog_approve', precondition={'status': {'$in': ['draft', 'review']}}, actor=actor_name)
     try:
         prod = await pvs.save_product(prod, actor=actor_name, existing=target_product, entity_id=cur.get('entity_id', ''))

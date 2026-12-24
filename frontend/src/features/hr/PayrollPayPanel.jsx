@@ -6,18 +6,20 @@
  * (`{account_id, paid_date}`, ber-Idempotency-Key). Semua butuh izin `payroll.pay` — Finance memegangnya tanpa `hr.view`,
  * jadi layar ini tidak membuka karyawan maupun slip rinci.
  *
- * Tabel antrean: Nomor · Periode · Jenis · Karyawan · Total bersih · aksi (kolom lekat kanan, `col-sticky-end`: "Daftar
- * transfer", "Bayar"). "Semua PT" → Bayar mati dengan "Pilih satu PT dulu." tertulis; PT tanpa rekening gaji → Bayar mati
+ * Tabel antrean: Nomor · Periode · Jenis · Karyawan · Total bersih · aksi ("Daftar transfer", "Bayar"). "Semua PT" → Bayar mati dengan "Pilih satu PT dulu." tertulis; PT tanpa rekening gaji → Bayar mati
  * dengan pesan cara mengaturnya. `PayDialog` dipakai juga tombol Bayar di rincian Proses Gaji.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Banknote, ListChecks, Wallet } from "lucide-react";
+import { Wallet } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
 import KNDatePicker from "../../components/KNDatePicker";
 import KNPager from "../../components/KNPager";
 import KNSelect from "../../components/KNSelect";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { askConfirm } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, formatPeriod, todayWib } from "../../utils/formatters";
@@ -26,6 +28,7 @@ import { moneyPost } from "../../utils/moneyRequest";
 import useIntentKey from "../../hooks/useIntentKey";
 import { canCurrent } from "../../config/roles";
 import { useEntityScope } from "../../context/EntityScopeContext";
+import { JudulBagian } from "./hrShared";
 import TransferListPanel from "./TransferListPanel";
 import { runTypeLabel } from "./payrollUtils";
 
@@ -187,56 +190,32 @@ export default function PayrollPayPanel({ onPaid }) {
   const rows = data.items || [];
 
   return (
-    <div className="section-card" data-testid="pay-queue">
-      <div className="section-head flex-wrap gap-2">
-        <h2 className="flex items-center gap-2"><Banknote size={16} className="text-kn-action" aria-hidden="true" />Gaji siap dibayar</h2>
-      </div>
-      <div className="section-body space-y-2">
-        <p className="text-fs-12 text-kn-text-2">Penggajian yang sudah diposting dan menunggu dibayar. Bayar = satu kas keluar dari rekening berperuntukan Gaji sebesar total bersih.</p>
-        {alasan && rows.length > 0 && <p className="text-fs-12 text-kn-warning-text" data-testid="pay-queue-why">Bayar: {alasan}</p>}
-        {msg && <div className="notice-bar success" data-testid="pay-queue-msg"><span className="text-fs-12">{msg}</span>
-          <button type="button" className="icon-button" aria-label="Tutup" onClick={() => setMsg("")}>×</button></div>}
-      </div>
-      {state === "loading" ? (
-        <p className="section-pad text-fs-13 text-kn-text-2" role="status" data-testid="pay-queue-loading">Memuat antrean bayar…</p>
-      ) : state === "error" ? (
-        <div className="section-pad"><ErrorNotice testId="pay-queue-error" message={`Antrean bayar tidak bisa dimuat. ${err}`.trim()} onRetry={load} /></div>
-      ) : rows.length === 0 ? (
-        <p className="section-pad py-6 text-center text-fs-13 text-kn-text-2" data-testid="pay-queue-empty">{TEKS_ANTREAN_KOSONG}</p>
+    <section data-testid="pay-queue">
+      <JudulBagian judul="Gaji siap dibayar" bantuan="Penggajian yang sudah diposting dan menunggu dibayar. Bayar = satu kas keluar dari rekening berperuntukan Gaji sebesar total bersih." />
+      {alasan && rows.length > 0 && <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="pay-queue-why">Bayar: {alasan}</p>}
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="pay-queue-msg" />
+      {state === "ready" && rows.length === 0 ? (
+        <p className="text-fs-14 text-kn-text-2" data-testid="pay-queue-empty">{TEKS_ANTREAN_KOSONG}</p>
       ) : (
-        <>
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full" data-testid="pay-queue-table">
-              <thead><tr><th>Nomor</th><th>Periode</th><th>Jenis</th><th className="text-right">Karyawan</th>
-                <th className="text-right">Total bersih</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id} data-testid={`pay-queue-row-${r.id}`}>
-                    <td className="font-mono whitespace-nowrap">{r.number}</td>
-                    <td className="whitespace-nowrap">{formatPeriod(r.period)}</td>
-                    <td className="whitespace-nowrap">{runTypeLabel(r.run_type)}</td>
-                    <td className="text-right tabular-nums">{r.employees}</td>
-                    <td className="text-right tabular-nums whitespace-nowrap">{formatCurrency(r.net_total)}</td>
-                    <td className="col-sticky-end">
-                      <div className="flex justify-end gap-1.5">
-                        <button type="button" data-testid={`pay-queue-transfer-${r.id}`} onClick={() => setLihat(r.id)}
-                          className="secondary-button btn-sm whitespace-nowrap"><ListChecks size={13} aria-hidden="true" /> Daftar transfer</button>
-                        <button type="button" data-testid={`pay-queue-pay-${r.id}`} disabled={!!alasan}
-                          onClick={() => setBayar({ id: r.id, number: r.number, period: r.period, entity_id: r.entity_id,
-                            net: r.net_total, employees: r.employees, journal_date: r.journal_date })}
-                          className="primary-button btn-sm whitespace-nowrap"><Wallet size={13} aria-hidden="true" /> Bayar</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kn-divider px-3 py-2 text-fs-12 text-kn-text-2">
-            <span data-testid="pay-queue-count">{data.total} penggajian menunggu dibayar</span>
-            <KNPager page={page} pageSize={PAGE_SIZE} total={data.total} onChange={setPage} testId="pay-queue-pager" />
-          </div>
-        </>
+        <ResponsiveTable testId="pay-queue-table" rows={rows} loading={state === "loading"} what="antrean bayar" rowTestId={(r) => `pay-queue-row-${r.id}`}
+          error={state === "error" ? `Antrean bayar tidak bisa dimuat. ${err}`.trim() : ""} onRetry={load}
+          columns={[
+            { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => <b>{r.number}</b> },
+            { key: "period", header: "Periode", mobile: "title", render: (r) => formatPeriod(r.period) },
+            { key: "run_type", header: "Jenis", mobile: "subtitle", render: (r) => runTypeLabel(r.run_type) },
+            { key: "employees", header: "Karyawan", align: "right", mobile: "field" },
+            { key: "net_total", header: "Total bersih", align: "right", mobile: "amount", render: (r) => <b>{formatCurrency(r.net_total)}</b> },
+          ]}
+          actions={(r) => (
+            <span className="inline-flex items-center gap-1.5">
+              <Button kecil testId={`pay-queue-transfer-${r.id}`} onClick={() => setLihat(r.id)}>Daftar transfer</Button>
+              <Button kecil jenis="utama" testId={`pay-queue-pay-${r.id}`} disabled={!!alasan}
+                onClick={() => setBayar({ id: r.id, number: r.number, period: r.period, entity_id: r.entity_id,
+                  net: r.net_total, employees: r.employees, journal_date: r.journal_date })}>Bayar</Button>
+            </span>
+          )}
+          footer={data.total > PAGE_SIZE ? <KNPager page={page} pageSize={PAGE_SIZE} total={data.total} onChange={setPage} testId="pay-queue-pager" />
+            : <p className="text-fs-13 text-kn-text-2" data-testid="pay-queue-count">{data.total} penggajian menunggu dibayar</p>} />
       )}
       {lihat && <TransferListPanel runId={lihat} onClose={() => setLihat("")} />}
       <PayDialog open={!!bayar} run={bayar} pt={ptOf(bayar?.entity_id)} onClose={() => setBayar(null)}
@@ -244,6 +223,6 @@ export default function PayrollPayPanel({ onPaid }) {
           setMsg(`Gaji ${run.number} dibayar ${formatCurrency(run.transfer_total)} dari ${run.pay_account_name || "rekening gaji"} (kas ${run.cash_txn_number || ""}).`);
           setBayar(null); setLihat(run.id); load(); onPaid?.(run);
         }} />
-    </div>
+    </section>
   );
 }

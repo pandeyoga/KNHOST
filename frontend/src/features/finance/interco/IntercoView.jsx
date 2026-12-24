@@ -48,8 +48,9 @@ import IntercoMarginPanel from "./IntercoMarginPanel";
 // FASE E-7 (E7f) — pinjaman uang antar-PT (dokumen kembar + eliminasi non-dagang).
 import IntercoLoansPanel from "./IntercoLoansPanel";
 import IntercoChargesPanel from "./IntercoChargesPanel";   // KM-T4 — tagihan insentif antar-PT (tab Pinjaman Antar-PT)
-import { TransactionsPanel, BalancesPanel, SettlementsPanel } from "./IntercoPanels";
+import { AksiTransaksi, TransactionsPanel, BalancesPanel, SettlementsPanel } from "./IntercoPanels";
 import DetailModal from "../../../components/DetailModal";
+import { IconButton } from "../../../components/Button";
 import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";
 import { PageHeader, MetricRow } from "../../../components/ListPageParts";
 import { OPEN_STATUS_FILTER } from "./intercoApi";
@@ -57,7 +58,7 @@ import { OPEN_STATUS_FILTER } from "./intercoApi";
 const TABS = [
   { id: "transactions", label: "Daftar Transaksi", icon: ArrowRightLeft },
   { id: "balances",     label: "Saldo Antar-PT",   icon: Wallet },
-  { id: "settlements",  label: "Settlement",       icon: Layers },
+  { id: "settlements",  label: "Pelunasan",        icon: Layers },
   { id: "schedule",     label: "Jadwal Bayar",     icon: Layers },
   // G1-32 — "Retur Antar-PT" sama dengan judul halaman; sub-tab = arah retur.
   { id: "returns",      label: "Retur Keluar",     icon: Undo2 },
@@ -185,7 +186,7 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  const showMsg = (t) => { setMsg(t); setTimeout(() => setMsg(""), 4000); };
+  const showMsg = (t, ms = 4000) => { setMsg(t); setTimeout(() => setMsg(""), ms); };
 
   const LANGKAH_PESAN = {
     confirm: "dikonfirmasi — jurnal terbit di kedua buku PT",
@@ -285,6 +286,12 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
       isActive: tab === "margin", go: () => setTab("margin") },
   ];
 
+  // Tindakan transaksi: sama untuk baris daftar dan rincian; dari rincian, jendelanya ditutup dulu.
+  const aksiTransaksi = { onAdvance: advance, onCancel: setCancelDoc, onTax: setTaxDoc, onReturn: setReturnDoc, canWrite, canStep };
+  const tutupDulu = (fn) => (...a) => { setDetailId(null); fn(...a); };
+  const aksiRincian = { ...aksiTransaksi, onAdvance: tutupDulu(advance), onCancel: tutupDulu(setCancelDoc),
+    onTax: tutupDulu(setTaxDoc), onReturn: tutupDulu(setReturnDoc) };
+
   // PK-44 (IA-04) — tautan dokumen: pindah ke tab jenisnya; transaksi → rinciannya, lainnya → baris disorot.
   const [sorot, setSorot] = useState("");
   const fokus = useFocusDoc(focusDoc, Object.keys(FOCUS_TAB), async (id, fd) => {
@@ -315,19 +322,13 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
             { label: "Total retur antar-PT", value: returns.length, icon: Undo2, hint: "keluar & masuk" },
             { label: "Draf", value: returns.filter((r) => r.status === "draft").length, icon: Layers, hint: "menunggu persetujuan rekan" },
             { label: "Disetujui", value: returns.filter((r) => r.status === "approved").length, icon: CheckCircle2, hint: "barang belum kembali" },
-            { label: "Barang sudah kembali", value: returns.filter((r) => r.status === "completed").length, icon: CheckCircle2, tone: "#1B7F4B" },
+            { label: "Barang sudah kembali", value: returns.filter((r) => r.status === "completed").length, icon: CheckCircle2, tone: "var(--kn-success-text)" },
           ]} />
         </>
       ) : (
       <>
       <PageHeader icon={ArrowRightLeft} testId="interco-header"
-        title={<span data-testid="interco-title">Transaksi Antar-PT</span>} help={TEKS_ANTAR_PT}
-        actions={(
-          <button type="button" onClick={refresh} disabled={busy} data-testid="interco-refresh-btn" className="icon-button"
-            aria-label="Muat ulang" title="Muat ulang">
-            <RefreshCw size={14} className={busy ? "animate-spin" : ""} />
-          </button>
-        )} />
+        title={<span data-testid="interco-title">Transaksi Antar-PT</span>} help={TEKS_ANTAR_PT} />
 
       {/* Kartu angka = jalan cepat (pola UI §1.5): piutang → Saldo Antar-PT, utang → Jadwal Bayar, dokumen terbuka →
           Daftar Transaksi tersaring "Terbuka", margin → Rapor Margin. Tab di luar izin → kartu tanpa klik. */}
@@ -349,35 +350,34 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
 
       {/* Tab = pindah LAYAR (Daftar Transaksi, Saldo, Settlement, …), bukan saringan. Tetap bilah lama: berkas ini juga
           dirender sebagai tab hub `interco-returns`, jadi `PageTabs` di sini = tab tingkat ketiga (INV-UI-14). */}
-      <div className="border-b border-[#E5E5EA] flex gap-1 flex-wrap">
+      <div className="border-b border-kn-divider flex items-center gap-1 flex-wrap">
         {tabs.map((t) => {
           const I = t.icon;
           const active = tab === t.id;
           return (
             <button key={t.id} onClick={() => setTab(t.id)} data-testid={`interco-tab-${t.id}`}
-                    className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition ${
-                      active ? "border-[#0F172A] text-[#0F172A]"
-                             : "border-transparent text-[#6E6E73] hover:text-[#1D1D1F]"}`}>
+                    className={`inline-flex items-center gap-2 px-4 py-2.5 text-fs-13 font-medium border-b-2 transition ${
+                      active ? "border-kn-action text-kn-action"
+                             : "border-transparent text-kn-text-2 hover:text-kn-text"}`}>
               <I size={15} /> {t.label}
               {t.id === "returns" && returns.length > 0 && (
-                <span className="ml-1 px-1.5 py-0.5 rounded text-[10px] bg-[#F2F2F5] text-[#5A5A60]">
+                <span className="ml-1 px-1.5 py-0.5 rounded text-fs-12 bg-kn-neutral-soft text-kn-text-2">
                   {returns.length}
                 </span>
               )}
             </button>
           );
         })}
+        {!returnsMode && (
+          <span className="ml-auto pb-1"><IconButton icon={RefreshCw} label="Muat ulang" testId="interco-refresh-btn" disabled={busy} onClick={refresh} /></span>
+        )}
       </div>
 
       {tab === "transactions" && (
         <TransactionsPanel
           rows={rows} fStatus={fStatus} fRole={fRole}
           setFStatus={setFStatus} setFRole={setFRole}
-          onAdvance={advance} onView={(r) => setDetailId(r.id)}
-          onCancel={(r) => setCancelDoc(r)}
-          onTax={(r) => setTaxDoc(r)} onReturn={(r) => setReturnDoc(r)}
-          canWrite={canWrite}
-          canStep={canStep}
+          loading={busy && rows.length === 0} error={err && !busy && rows.length === 0 ? "Daftar transaksi belum bisa dimuat." : ""} onRetry={refresh} onView={(r) => setDetailId(r.id)} activeKey={detailId} {...aksiTransaksi}
           onCreate={canWrite ? () => setShowCreate(true) : undefined}
         />
       )}
@@ -472,7 +472,8 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
       {detailId && (
         <DetailModal onClose={() => setDetailId(null)}
           label="Rincian transaksi antar-PT" testId="interco-detail-modal">
-          <IntercoDetailPanel intercoId={detailId} currentUser={currentUser} onClose={() => setDetailId(null)} />
+          <IntercoDetailPanel intercoId={detailId} currentUser={currentUser} onClose={() => setDetailId(null)}
+            aksi={(doc) => <AksiTransaksi r={rows.find((x) => x.id === doc.id) || doc} {...aksiRincian} />} />
         </DetailModal>
       )}
       {cancelDoc && (
@@ -481,9 +482,9 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
           onCancelled={(res) => {
             setCancelDoc(null);
             const n = res?.reversed_journals || 0;
-            showMsg(n > 0
+            showMsg(res?.warning ? `Transaksi dibatalkan. ${res.warning}` : n > 0   // satu sisi belum terbalik (G1-F)
               ? `Transaksi dibatalkan — ${n} jurnal dibalik di kedua buku PT`
-              : "Draf transaksi dibatalkan");
+              : "Draf transaksi dibatalkan", res?.warning ? 15000 : 4000);
             refresh();
           }}
         />

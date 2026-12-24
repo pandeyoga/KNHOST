@@ -1,34 +1,43 @@
-"""2026-10 — OVERRIDE SO oleh Admin Sales · Manager · Admin, SEBELUM picking.
+"""2026-10 — mesin UBAH PESANAN sebelum barangnya disiapkan gudang.
 
-Header (alamat · metode · tanggal · termin · cara bayar & rekening tujuan [PM-T2] · catatan) dan baris (qty · tambah · hapus)
-langsung berlaku dan tercatat sebagai amandemen `auto_applied`. Harga/diskon TIDAK
-langsung berlaku: lahir amandemen menunggu pemegang izin `order.approve_price_edit`.
+G6-B — mesin ini hanya MENERAPKAN perubahan yang sudah boleh berlaku. Pintunya satu: `permintaan_perubahan_service`
+(siapa boleh mengajukan, apa yang menunggu persetujuan, dampak, nota otomatis, riwayat). Yang diterapkan: header (alamat ·
+metode · tanggal · termin · cara bayar & rekening tujuan [PM-T2] · catatan) dan baris (jumlah · tambah · hapus · harga ·
+diskon). Harga/diskon hanya bila datang bersama permintaan yang disetujui (`permintaan`).
 Reservasi mengikuti mesin yang ada (lepas sebagian / alokasi FEFO + backorder).
 """
+import logging
 from datetime import datetime
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import HTTPException
 
 from db import db
-from core_utils import now_iso, new_id, safe_doc
-from services import amendment_service as amd_svc
+from core_utils import now_iso, safe_doc
 from services import so_approvals
-from services.config_service import compute_order_pricing, get_allocation_policy
+from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
+from services import kota as _kota
+from services import alokasi_pesanan as ap   # G1-D — pencadangan pesanan lewat satu pintu berkonteks
+from services import pesanan_ganti_kota as ganti_kota   # G1-D — jadi ambil sendiri: roll kota lain dilepas
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
-from services.roll_service import (allocate_and_reserve_rolls, allocations_from_reserved_rolls,
-                                   pending_cuts, release_order_rolls_partial)
+from services.roll_service import (allocations_from_reserved_rolls, pending_cuts, record_reservation_movements,
+                                   release_order_rolls_partial)
 from services.so_status import stage_fields
 from services.book_date import tanggal_buku
 
 EDITABLE_STATUSES = ("draft", "reserved", "waiting_approval", "approved", "waiting_stock", "confirmed")
-HEADER_LABEL = {"shipping_address_id": "Alamat kirim", "fulfillment_method": "Metode pemenuhan",
+HEADER_LABEL = {"shipping_address_id": "Alamat kirim", "fulfillment_method": "Cara kirim",
                 "delivery_date": "Tanggal kirim", "pickup_date": "Tanggal ambil",
+                "fulfillment_site_id": "Tempat ambil",   # G1-D — satu lokasi di kota pesanan
                 "payment_term_code": "Termin bayar", "payment_method_code": "Cara bayar",
                 "receiving_account_id": "Rekening tujuan", "notes": "Catatan"}
+LABEL_CARA = {"kirim": "Dikirim", "ambil": "Ambil sendiri"}
 #: PM-T2 — dua field yang diperiksa BERSAMA (`payment_code_service.resolve_destination`, langkah 2–4 spesifikasi).
 BAYAR_FIELDS = ("payment_method_code", "receiving_account_id")
 PRICE_FIELDS = ("price", "discount_percent")
 EPS = 0.01
+logger = logging.getLogger(__name__)
 
 
 class OverrideError(Exception):
@@ -60,22 +69,19 @@ def lebih_longgar(lama: Dict[str, Any], baru: Dict[str, Any]) -> bool:
     return baru["dp_percent"] == lama["dp_percent"] and baru["net_days"] > lama["net_days"]
 
 
-async def lock_reason(order: Dict[str, Any]) -> str:
-    """'' bila SO masih boleh di-override; selain itu kalimat alasan terkunci."""
-    if order.get("order_type") == "sample":
-        return "Pesanan sample diurus Admin Sample — tidak lewat override SO."
-    if order.get("status") not in EDITABLE_STATUSES:
-        return f"Pesanan sudah di tahap '{order.get('status')}' — override hanya sebelum picking."
-    started = await db.wms_tasks.find_one(
-        {"order_id": order["id"], "flow_type": "outbound",
+async def gudang_mulai(order_id: str) -> bool:
+    """Gudang sudah mulai menyiapkan barang pesanan ini (tugas keluar berjalan atau ada yang sudah diambil)."""
+    return bool(await db.wms_tasks.find_one(
+        {"order_id": order_id, "flow_type": "outbound",
          "$or": [{"status": {"$nin": ["created", "scheduled", "cancelled"]}}, {"picked_qty": {"$gt": 0}}]},
-        {"_id": 0, "id": 1})
-    if started:
-        return "Gudang sudah mulai picking — SO terkunci."
-    issued, why = await amd_svc.is_issued(order)
-    if issued:
-        return f"Dokumen sudah terbit ({why}) — koreksi lewat amandemen/nota."
-    return ""
+        {"_id": 0, "id": 1}))
+
+
+async def lock_reason(order: Dict[str, Any]) -> str:
+    """'' bila SO masih boleh diubah; selain itu kalimat alasan terkunci. G6-B (keputusan pemilik 6) — batasnya "barangnya
+    belum disiapkan": uang muka atau faktur yang sudah terbit tidak lagi mengunci (selisihnya jadi nota otomatis)."""
+    from services import permintaan_perubahan_service as pps
+    return (await pps.hambatan(order) or {}).get("message", "")
 
 
 def _chg(name: str, field: str, label: str, old: Any, new: Any, pid: str = "") -> Dict[str, Any]:
@@ -118,8 +124,13 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
             patch["shipping_address"] = berpenerima(addr, cust)
             shown_old = (order.get("shipping_address") or {}).get("label") or old
             shown_new = addr.get("label") or new
-        elif f == "fulfillment_method" and new not in ("kirim", "ambil"):
-            raise OverrideError("Metode pemenuhan harus 'kirim' atau 'ambil'.")
+        elif f == "fulfillment_method":
+            if new not in LABEL_CARA:
+                raise OverrideError("Pilih dikirim atau ambil sendiri.")
+            shown_old, shown_new = LABEL_CARA.get(old or "kirim", old), LABEL_CARA[new]
+        elif f == "fulfillment_site_id":
+            nama = {s["id"]: s["name"] for k in (await _kota.daftar_kota()).values() for s in k["sites"]}
+            shown_old, shown_new = nama.get(old, ""), nama.get(new, "")
         elif f in ("delivery_date", "pickup_date"):
             _check_date(new, label)
         elif f == "payment_term_code":
@@ -128,6 +139,7 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
             if not term:
                 raise OverrideError("Termin bayar tidak dikenal.")
             patch["payment_term_name"] = term.get("name", new)
+            patch["payment_term_days"] = ems.hari_termin_dari(term)   # G1-F (SSOT-10) — potret hari ikut termin baru
             # PK-38 — termin lebih longgar dari yang sekarang butuh izin `order.release_unpaid` (403 sebelum apa pun).
             loosened = lebih_longgar(await current_term(order), term_shape(new, term))
             if loosened and not can_loosen_term:
@@ -142,7 +154,16 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
             diff[-1]["loosened"] = True   # PK-38 — baris amandemen menandai pelonggaran termin
     method = patch.get("fulfillment_method", order.get("fulfillment_method") or "kirim")
     if method == "ambil" and not patch.get("pickup_date", order.get("pickup_date")):
-        raise OverrideError("Order Pengambilan membutuhkan tanggal ambil.")
+        raise OverrideError("Pesanan yang diambil sendiri butuh tanggal ambil.")
+    if patch.get("fulfillment_method") or "fulfillment_site_id" in patch:   # G1-D — ambil sendiri butuh satu lokasi
+        try:
+            tempat = await _kota.tempat_pesanan(   # G6-B — tempat ambil yang dipilih menentukan kotanya
+                await _kota.kota_dari_lokasi(patch.get("fulfillment_site_id") or "") or order.get("fulfillment_city")
+                or await _kota.kota_dari_lokasi(order.get("fulfillment_site_id") or ""),
+                patch.get("fulfillment_site_id", order.get("fulfillment_site_id") or ""), ambil=method == "ambil")
+        except ValueError as exc:
+            raise OverrideError(str(exc))
+        patch["fulfillment_site_id"], patch["fulfillment_city"] = tempat["site_id"], tempat["city"]
     # G2-A — pesanan ambil sendiri boleh lahir tanpa alamat; begitu diganti dikirim, alamatnya wajib ada.
     if patch.get("fulfillment_method") == "kirim" and \
             kekurangan_alamat(patch.get("shipping_address") or order.get("shipping_address")):
@@ -220,16 +241,15 @@ async def _release(order_id: str, pid: str, qty: float) -> None:
         left = round(left - await release_order_rolls_partial(order_id, pid, wid, round(min(q, left), 2)), 2)
 
 
-async def _reserve(order: Dict[str, Any], pid: str, qty: float, policy: Dict[str, Any]) -> None:
-    await allocate_and_reserve_rolls(pid, round(qty, 2), order.get("customer_city", ""), order["entity_id"],
-                                     order["id"], allow_partial=True, policy=policy,
-                                     customer_id=order.get("customer_id", ""))
+async def _reserve(ctx: "ap.KonteksPesanan", order: Dict[str, Any], pid: str, qty: float) -> None:
+    """Tambah cadangan menurut aturan lot toko (G1-D); yang tidak boleh diambil jadi kekurangan bertanda `lot_hold`."""
+    await ap.cadangkan(ctx, pid, qty, sebagian=True, tunggu=bool(ap.penanda_lama(order, pid).get("lot_wait")))
 
 
 async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     pid = add["product_id"]
     if any(i.get("product_id") == pid for i in order.get("items") or []):
-        raise OverrideError("Produk sudah ada di pesanan — ubah qty barisnya.")
+        raise OverrideError("Barang ini sudah ada di pesanan. Ubah jumlah di barisnya.")
     prod = await db.products.find_one({"id": pid}, {"_id": 0})
     if not prod or prod.get("status") == "inactive":
         raise OverrideError("Produk tidak ditemukan atau nonaktif.")
@@ -242,13 +262,24 @@ async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str,
         cost = 0.0
     unit = prod.get("base_unit", "meter")
     qty = round(float(add["quantity"]), 2)
+    if qty <= 0:
+        raise OverrideError(f"{prod.get('name') or pid}: jumlah harus lebih dari nol.")
+    # G6-B — barang dari permintaan perubahan memakai harga, diskon, satuan, dan grade yang DISETUJUI, bukan harga daftar
+    # pada hari persetujuan.
+    beku = add.get("beku") or {}
+    harga = round(float(beku.get("price", rp.get("price", prod.get("price", 0))) or 0), 2)
+    if order.get("order_type") != "sample":   # G1-I (X1-18) — sama dengan membuat pesanan
+        from services import harga_pesanan
+        alasan = await harga_pesanan.alasan_tolak([{"product_name": prod.get("name"), "price": harga}], order["entity_id"])
+        if alasan:
+            raise OverrideError(alasan)
     return {"product_id": pid, "sku": prod.get("sku", ""), "product_name": prod.get("name", ""),
-            "quantity": qty, "unit": unit, "price": round(float(rp.get("price", prod.get("price", 0)) or 0), 2),
+            "quantity": qty, "unit": unit, "price": harga,
             "discount_percent": 0, "qty_rolls": None, "price_source": rp.get("source", "global"),
             "price_record_id": rp.get("record_id") or "", "base_unit": unit, "base_quantity": qty,
             "category": prod.get("category", ""), "line_code": str(prod.get("line_code") or "").strip().lower(),
             "unit_cost": round(cost or float(prod.get("harga_pokok") or 0), 2),
-            "added_by_override": actor.get("name", "")}
+            "added_by_override": actor.get("name", ""), **beku}
 
 
 async def _sync_line(order: Dict[str, Any], item: Dict[str, Any], warehouses: Dict[str, Any],
@@ -260,7 +291,7 @@ async def _sync_line(order: Dict[str, Any], item: Dict[str, Any], warehouses: Di
     item["backorder_qty"] = bo if bo >= EPS else 0.0
     allocs = allocations_from_reserved_rolls(item["product_id"], held, warehouses, status="allocated")
     for a in allocs:
-        a["allocation_explanation"] = f"Disesuaikan lewat override SO oleh {actor_name}."
+        a["allocation_explanation"] = f"Disesuaikan karena pesanan diubah oleh {actor_name}."
     return allocs
 
 
@@ -282,9 +313,9 @@ def _plan_lines(order: Dict[str, Any], lines: List[Dict[str, Any]]):
         q = ln.get("quantity")
         if q is not None and abs(float(q) - float(it.get("quantity") or 0)) > 0.0001:
             if float(q) <= 0:
-                raise OverrideError(f"{name}: qty harus lebih dari nol (pakai Hapus baris).")
+                raise OverrideError(f"{name}: jumlah harus lebih dari nol. Pakai Hapus bila barangnya tidak jadi.")
             if it.get("purchase_mode") == "roll":
-                raise OverrideError(f"{name}: baris per-roll — qty mengikuti roll yang dipilih (pakai Ganti Roll).")
+                raise OverrideError(f"{name} dibeli per roll, jadi jumlahnya mengikuti roll yang dipilih. Pakai Ganti Roll.")
             qty_plan[pid] = float(q)
             diff.append(_chg(name, "quantity", "Jumlah", float(it.get("quantity") or 0), float(q), pid))
         for f in PRICE_FIELDS:
@@ -322,22 +353,122 @@ async def _regen_tasks(order_id: str, actor_name: str) -> None:
                 {"$set": {"quantity": round(float(a.get("quantity") or 0), 2), "allocation_id": a.get("id"),
                           "updated_at": now_iso()},
                  "$push": {"status_history": _ots.history_entry(t["status"], actor_name, "override_qty",
-                                                                "qty disesuaikan lewat override SO")}})
+                                                                "jumlah disesuaikan karena pesanan diubah")}})
         else:
             await _ots.transition(t["id"], "cancel", "cancelled", actor_name=actor_name,
-                                  set_fields={"cancel_reason": "Alokasi dihapus lewat override SO",
+                                  set_fields={"cancel_reason": "Barang tidak lagi dipesan (pesanan diubah)",
                                               "cancelled_by": actor_name},
-                                  from_status=("created", "scheduled"), note="override SO", prev_status=t["status"])
+                                  from_status=("created", "scheduled"), note="pesanan diubah", prev_status=t["status"])
     new_ids = {a.get("id") for bucket in allocs.values() for a in bucket if a.get("id")}
     if new_ids:
         await create_outbound_tasks_for_order(order_id, actor_name, only_alloc_ids=new_ids)
 
 
-async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dict[str, Any]:
-    customer = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0}) or {}
-    policy = await get_allocation_policy(order["entity_id"], customer)
+async def _barang_baru(order: Dict[str, Any], qty_plan: Dict[str, Any], adds: List[Dict[str, Any]],
+                       actor: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G1-I — susun dan periksa SEMUA barang tambahan (ada, tidak kembar, jumlah, harga) serta harga pesanan sesudah
+    koreksi, sebelum klaim dan sebelum stok disentuh. Dulu diperiksa satu per satu sesudah stok dilepas/dipesan: barang
+    berharga nol membuat koreksi ditolak tetapi stok pesanan sudah terlepas atau terpesan tanpa baris pesanan."""
+    if not (qty_plan or adds):
+        return []
+    items = [{**i, **({"quantity": qty_plan[i["product_id"]]} if qty_plan.get(i["product_id"]) else {})}
+             for i in order.get("items") or [] if qty_plan.get(i["product_id"], 1) is not None]
+    baru: List[Dict[str, Any]] = []
+    for add in adds:
+        baru.append(await _new_item({**order, "items": items + baru}, add, actor))
+    await _hitung_harga(order, [dict(i) for i in items + baru])
+    return baru
+
+
+async def _hitung_harga(order: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    # TX-T1 — hitung ulang DARI potret pajak pesanan (aturan saat pesanan dibuat), bukan aturan hari ini.
+    return await compute_order_pricing(items, entity_id=order.get("entity_id") or "",
+                                       order_discount_percent=float(order.get("order_discount_percent") or 0),
+                                       tax_override=(order.get("tax_override") or None), snapshot=potret_dokumen(order))
+
+
+def _per_roll(rolls: List[Dict[str, Any]]) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    for r in rolls:
+        out[r["id"]] = round(out.get(r["id"], 0.0) + float(r.get("length_remaining") or 0), 2)
+    return out
+
+
+async def _pulihkan_stok(order: Dict[str, Any], pegang: Dict[str, Dict[str, float]]) -> None:
+    """G1-I — koreksi gagal di tengah: pesanan memegang lagi roll yang SAMA seperti semula (`pegang` = {barang: {roll:
+    panjang}}); lotnya sudah dipegang sebelumnya, jadi aturan lot toko tidak ditanyakan ulang. Roll yang sudah diambil
+    orang lain diganti menurut aturan lot, dan sisanya tercatat sebagai kekurangan. Gagal memulihkan dicatat di log
+    saja, supaya galat asalnya yang sampai ke pemakai."""
+    pulih, kurang_lagi = set(), set()
+    try:
+        ctx = await ap.dari_pesanan(order)
+        gudang = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+        for pid, semula in pegang.items():
+            kini = _per_roll(await _held(order["id"], pid))
+            if kini == semula:
+                continue
+            pulih.add(pid)
+            if kini:
+                await _release(order["id"], pid, sum(kini.values()) + 1)
+            for rid, qty in semula.items():
+                try:
+                    rolls = await ap.cadangkan_roll(ctx, pid, [{"roll_id": rid, "take_qty": qty}], campur=True)
+                    await record_reservation_movements(pid, rolls, order["id"], gudang)
+                except HTTPException as exc:
+                    logger.warning("[so_override] roll %s tidak bisa dipegang lagi oleh %s: %s", rid,
+                                   order.get("number"), exc.detail)
+            kurang = round(sum(semula.values()) - _qty(await _held(order["id"], pid)), 2)
+            if kurang > EPS:
+                kurang_lagi.add(pid)
+                await _reserve(ctx, order, pid, kurang)
+        if not pulih:
+            return
+        if order["status"] in ("approved", "confirmed"):
+            from services.roll_service import set_order_rolls_status
+            await set_order_rolls_status(order["id"], "committed")
+        items = [dict(i) for i in order.get("items") or []]
+        await ap.simpan_pesanan({"id": order["id"]}, {"$set": {"items": items, **await _susun_alokasi(
+            ctx, order, items, pulih, "sistem (koreksi dibatalkan)", kurang_lagi)}})
+        if order["status"] == "confirmed":
+            await _regen_tasks(order["id"], "Sistem")
+    except Exception as exc:  # noqa: BLE001
+        logger.error("[so_override] stok %s tidak pulih sesudah koreksi gagal: %s", order.get("number"), exc)
+
+
+async def _susun_alokasi(ctx: "ap.KonteksPesanan", order: Dict[str, Any], items: List[Dict[str, Any]], touched: set,
+                         nama: str, kekurangan: Optional[set] = None) -> Dict[str, Any]:
+    """Alokasi pesanan dari roll yang kini dipegang untuk barang `touched`, dan baris kekurangan untuk barang
+    `kekurangan` (bawaan = `touched`; lainnya tetap). `reserved_qty`/`backorder_qty` baris `items` ikut diperbarui."""
+    kekurangan = touched if kekurangan is None else kekurangan
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
-    touched = set()
+    allocations = [a for a in order.get("allocations") or [] if a.get("product_id") not in touched]
+    backorders = [b for b in order.get("backorders") or []
+                  if b.get("product_id") not in kekurangan or b.get("status") == "fulfilled"]
+    for it in items:
+        if it["product_id"] not in touched:
+            continue
+        allocations += await _sync_line(order, it, warehouses, nama)
+        if it["product_id"] in kekurangan and it["backorder_qty"] > EPS:
+            backorders.append(ap.baris_kekurangan(
+                it, order.get("entity_id"), ap.kota_kirim(order), it["reserved_qty"], it["backorder_qty"],
+                await ap.penanda_segar(ctx, order, it["product_id"], it["backorder_qty"])))
+    return {"allocations": allocations, "backorders": backorders,
+            "has_backorder": any(float(b.get("backorder_qty") or 0) > EPS for b in backorders),
+            "is_split_warehouse": len({a["warehouse_id"] for a in allocations}) > 1,
+            "has_mixed_lot": any(a.get("lot_mode") == "mixed" for a in allocations)}
+
+
+async def _apply_lines(order, items, by_pid, qty_plan, baru, actor, diff, dampak=(), hitung_ulang=()) -> Dict[str, Any]:
+    """`order` = pesanan dengan kepala BARU (cara kirim & tempat ambil yang sedang disimpan); `baru` = barang tambahan;
+    `dampak` = roll kota lain yang dilepas (`pesanan_ganti_kota.rencana`)."""
+    # grade wajib barang pengganti ikut dibaca konteks pesanan (barangnya belum ada di baris tersimpan)
+    ctx = await ap.dari_pesanan({**order, "items": [*items, *baru]})
+    touched = set(hitung_ulang)
+    await ganti_kota.lepas(order["id"], dampak)
+    for d in dampak:
+        if d["product_id"] not in qty_plan and d["needed_qty"] > EPS:   # baris yang jumlahnya diubah ditangani di bawah
+            await _reserve(ctx, order, d["product_id"], d["needed_qty"])
+        touched.add(d["product_id"])
     for pid, q in qty_plan.items():
         it = by_pid[pid]
         held = _qty(await _held(order["id"], pid))
@@ -352,43 +483,21 @@ async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dic
             if nb + EPS < held:
                 await _release(order["id"], pid, held - nb)
             elif nb > held + pend_ic + EPS:
-                await _reserve(order, pid, nb - held - pend_ic, policy)
+                await _reserve(ctx, order, pid, nb - held - pend_ic)
             it["quantity"], it["base_quantity"] = q, nb
         touched.add(pid)
-    for add in adds:
-        it = await _new_item({**order, "items": items}, add, actor)
+    for it in baru:
         items.append(it)
-        await _reserve(order, it["product_id"], it["base_quantity"], policy)
+        await _reserve(ctx, order, it["product_id"], it["base_quantity"])
         touched.add(it["product_id"])
         diff.append(_chg(it["product_name"], "add", "Tambah baris", 0, it["quantity"], it["product_id"]))
     if touched and order["status"] in ("approved", "confirmed"):
         # FIX-3b (STM-OUT-3) — roll tambahan untuk SO yang sudah disetujui ikut `committed` (dulu tetap `reserved`).
         from services.roll_service import set_order_rolls_status
         await set_order_rolls_status(order["id"], "committed")
-    allocations =[a for a in order.get("allocations") or [] if a.get("product_id") not in touched]
-    backorders = [b for b in order.get("backorders") or []
-                  if b.get("product_id") not in touched or b.get("status") == "fulfilled"]
-    for it in items:
-        if it["product_id"] not in touched:
-            continue
-        allocations += await _sync_line(order, it, warehouses, actor.get("name", ""))
-        if it["backorder_qty"] > EPS:
-            backorders.append({"id": new_id("bo"), "product_id": it["product_id"], "sku": it.get("sku", ""),
-                               "product_name": it.get("product_name", ""), "entity_id": order.get("entity_id"),
-                               "customer_city": order.get("customer_city", ""),
-                               "requested_qty": it["base_quantity"], "reserved_qty": it["reserved_qty"],
-                               "backorder_qty": it["backorder_qty"], "status": "waiting_stock",
-                               "created_at": now_iso(), "updated_at": now_iso()})
-    # TX-T1 — hitung ulang DARI potret pajak pesanan (aturan saat pesanan dibuat), bukan aturan hari ini.
-    priced = await compute_order_pricing(items, entity_id=order.get("entity_id") or "",
-                                         order_discount_percent=float(order.get("order_discount_percent") or 0),
-                                         tax_override=(order.get("tax_override") or None),
-                                         snapshot=potret_dokumen(order))
-    patch = {k: v for k, v in priced.items() if k != "settings"}
-    patch.update({"allocations": allocations, "backorders": backorders,
-                  "has_backorder": any(float(b.get("backorder_qty") or 0) > EPS for b in backorders),
-                  "is_split_warehouse": len({a["warehouse_id"] for a in allocations}) > 1,
-                  "has_mixed_lot": any(a.get("lot_mode") == "mixed" for a in allocations)})
+    susunan = await _susun_alokasi(ctx, order, items, touched, actor.get("name", ""))
+    priced = await _hitung_harga(order, items)
+    patch = {**{k: v for k, v in priced.items() if k != "settings"}, **susunan}
     if order["status"] in ("reserved", "waiting_stock"):
         total = sum(float(i.get("reserved_qty") or 0) for i in patch.get("items") or items)
         patch["status"] = "reserved" if total > EPS else "waiting_stock"
@@ -396,8 +505,13 @@ async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dic
 
 
 async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
-                can_loosen_term: bool = False) -> Dict[str, Any]:
+                can_loosen_term: bool = False, permintaan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Terapkan perubahan ke pesanan → `{order, changes, city_impact}`. `permintaan` (G6-B, dari `permintaan_perubahan_service.terapkan`):
+    `updated_at` pesanan yang dinilai (berubah = 409, tidak ada yang ditulis), `kunci_nilai` (nilai/termin ikut berubah),
+    `order_discount_percent`, `lepas_kota` (kota tujuan kirim bila roll di luarnya dilepas), `header_tambahan`, `riwayat` (tulisan jejak yang ikut tersimpan bersama perubahan), dan dua kait:
+    `sesudah_klaim(dokumen_terkunci)` sesudah pesanan terkunci tetapi sebelum stok disentuh, `gagal()` bila sesudahnya tidak jadi tersimpan."""
     from services import atomic_claim as saga
+    minta = permintaan or {}
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise OverrideError("Pesanan tidak ditemukan.")
@@ -405,95 +519,124 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
     if why:
         raise OverrideError(why)
     note = (body.get("note") or "").strip()
-    if len(note) < 5:
-        raise OverrideError("Alasan override wajib diisi (minimal 5 karakter).")
-    hdr_patch, diff = await _header(order, body.get("header") or {}, can_loosen_term=can_loosen_term)
+    hdr_patch, diff = await _header(order, {**(body.get("header") or {})}, can_loosen_term=can_loosen_term)
+    hdr_patch.update(minta.get("header_tambahan") or {})
     by_pid, qty_plan, price_changes, line_diff = _plan_lines(order, body.get("lines") or [])
     diff += line_diff
     adds = [a for a in body.get("add_items") or [] if float(a.get("quantity") or 0) > 0]
     price_changes = [c for c in price_changes if qty_plan.get(c["product_id"], 1) is not None]
-    if not (hdr_patch or qty_plan or adds or price_changes):
-        raise OverrideError("Tidak ada perubahan.")
+    diskon = minta.get("order_discount_percent")
+    if price_changes and permintaan is None:
+        raise OverrideError("Harga dan diskon diubah lewat Permintaan perubahan yang disetujui.")
+    if not (hdr_patch or qty_plan or adds or price_changes or diskon is not None):
+        raise OverrideError("Belum ada perubahan.")
     if sum(1 for p in by_pid if qty_plan.get(p, 1) is not None) + len(adds) == 0:
-        raise OverrideError("Pesanan minimal punya satu baris — batalkan SO bila semua dihapus.")
-    if qty_plan or adds or price_changes or "payment_term_code" in hdr_patch:
+        raise OverrideError("Pesanan minimal punya satu baris. Bila semuanya dihapus, batalkan pesanannya.")
+    if minta.get("kunci_nilai", bool(qty_plan or adds or "payment_term_code" in hdr_patch)):
         # G2-A T3 (10-DP-05, M4) — jumlah, baris, harga, dan termin mengubah nominal instruksi bayar yang sudah dikirim
         from services import payment_code_service as _pcs
         kunci = await _pcs.alasan_kunci_ubah(order)
         if kunci:
             raise OverrideError(kunci)
-    if price_changes:   # validasi dulu supaya tidak ada yang setengah jalan
-        # Tinjauan akhir G3 (I-4, M39 a) — mengubah harga/diskon baris butuh izin lihat harga jual; bagian override
-        # lain (alamat, tanggal, termin, catatan, qty, baris) tidak.
-        from services import nominal
-        await nominal.wajib_lihat(actor, "harga_jual", "mengubah harga atau diskon baris pesanan")
-        await amd_svc.preview("sales_order", order_id, price_changes, "admin_override_price")
 
     if hdr_patch.get("shipping_address"):
-        # G2-A — `customer_city` = domisili, tidak ikut alamat kirim; kota kirim dipakai mencari roll terdekat di bawah.
+        # G2-A — `customer_city` = domisili, tidak ikut alamat kirim; kota kirim dipakai mencari roll terdekat
+        # (`alokasi_pesanan.kota_kirim`).
         hdr_patch["shipping_city"] = hdr_patch["shipping_address"].get("city") or order.get("customer_city", "")
-        order["customer_city"] = hdr_patch["shipping_city"]
-    line_touch = bool(qty_plan or adds)
+    kepala = {**order, **hdr_patch}   # G1-D — roll dicari menurut cara kirim & tempat ambil yang BARU
+    if diskon is not None:
+        kepala["order_discount_percent"] = float(diskon)
+    dampak = await ganti_kota.rencana(order, kepala, qty_plan, minta.get("lepas_kota") or "")
+    if any(d["blocked"] for d in dampak):
+        raise OverrideError(" ".join(d["message"] for d in dampak if d["blocked"]))
+    hitung_ulang = ganti_kota.tanda_lot_basi(order, kepala)
+    line_touch = bool(qty_plan or adds or price_changes or dampak or hitung_ulang or diskon is not None)
+    baru = await _barang_baru(kepala, qty_plan, adds, actor)
     dropped_sp: List[Dict[str, Any]] = []
-    if hdr_patch or line_touch:
-        await saga.claim("sales_orders", order_id, "so_override",
-                         precondition={"status": order["status"]}, actor=actor.get("name", ""))
+    # G1-D — isi yang sudah diubah orang lain sejak dibaca di sini → 409 dan kunci dilepas; `sesudah_klaim` membandingkannya
+    # lagi dengan isi yang dinilai pengusul.
+    terkunci = await saga.claim_terbaca("sales_orders", order, "so_override", actor=actor.get("name", ""), precondition={
+        "status": order["status"], **({"updated_at": minta["updated_at"]} if minta.get("updated_at") else {})},
+        detail=minta.get("bila_berubah") or "")
+    patch = dict(hdr_patch)
+    pegang: Dict[str, Dict[str, float]] = {}
+    try:
+        if minta.get("sesudah_klaim"):
+            await minta["sesudah_klaim"](terkunci)
+        for pid in {*qty_plan, *(i["product_id"] for i in baru), *(d["product_id"] for d in dampak), *hitung_ulang}:
+            pegang[pid] = _per_roll(await _held(order_id, pid))
+        if line_touch:
+            items = [dict(i) for i in order.get("items") or []]
+            by_pid = {i["product_id"]: i for i in items}
+            for c in price_changes:
+                by_pid[c["product_id"]][c["field"]] = c["to"]
+            patch.update(await _apply_lines(kepala, items, by_pid, qty_plan, baru, actor, diff, dampak, hitung_ulang))
+            dampak = ganti_kota.hasil(dampak, items, patch["allocations"])
+            diff += [_chg(d["product_name"], "city_release", "Roll di kota lain dilepas",
+                          *ganti_kota.dari_menjadi(d), d["product_id"]) for d in dampak]
+            if _uang_masuk(order):   # baris uang muka jadwal tagihan ikut nilai baru (`billing_schedule_service._gabung`)
+                patch["dp_ikut_nilai"] = True
+            removed = [p for p, q in qty_plan.items() if q is None]
+            if removed:   # keputusan owner 2026-10-21 — entri harga khusus produk yang dihapus ikut batal
+                pa = [dict(p) for p in order.get("pending_approvals") or []]
+                dropped_sp = so_approvals.cancel_for_removed_products(
+                    pa, removed, f"Baris dihapus saat pesanan diubah: {note}", actor.get("name", ""))
+                if dropped_sp:
+                    patch["pending_approvals"] = pa
+                    patch.update(so_approvals.approval_fields({**order, **patch}, require_validation=False))
+                    for e in dropped_sp:
+                        diff.append(_chg(e.get("product_name") or e.get("product_id"), "special_price_cancelled",
+                                         "Pengajuan harga khusus dibatalkan (baris dihapus)",
+                                         e.get("previous_status"), "cancelled", e.get("product_id", "")))
+        now = now_iso()
+        patch.update({"updated_at": now, "last_override_at": now, "last_override_by": actor.get("name", "")})
+        patch.update(stage_fields({**order, **patch}))
+        jejak = minta.get("riwayat") or {}
+        ubah = saga.finish_set({**patch, **(jejak.get("$set") or {})})
+        ubah.update({k: v for k, v in jejak.items() if k != "$set"})
+        await ap.simpan_pesanan({"id": order_id}, ubah)
+    except Exception:
+        # galat sesudah pesanan tersimpan (merapikan roll tahanan) = perubahannya sudah berlaku: stok dan notanya tetap
+        cap = patch.get("last_override_at")
         try:
-            patch = dict(hdr_patch)
-            if line_touch:
-                items = [dict(i) for i in order.get("items") or []]
-                by_pid = {i["product_id"]: i for i in items}
-                patch.update(await _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff))
-                removed = [p for p, q in qty_plan.items() if q is None]
-                if removed:   # keputusan owner 2026-10-21 — entri harga khusus produk yang dihapus ikut batal
-                    pa = [dict(p) for p in order.get("pending_approvals") or []]
-                    dropped_sp = so_approvals.cancel_for_removed_products(
-                        pa, removed, f"Baris dihapus lewat override SO: {note}", actor.get("name", ""))
-                    if dropped_sp:
-                        patch["pending_approvals"] = pa
-                        patch.update(so_approvals.approval_fields({**order, **patch}, require_validation=False))
-                        for e in dropped_sp:
-                            diff.append(_chg(e.get("product_name") or e.get("product_id"), "special_price_cancelled",
-                                             "Pengajuan harga khusus dibatalkan (baris dihapus)",
-                                             e.get("previous_status"), "cancelled", e.get("product_id", "")))
-            now = now_iso()
-            patch.update({"updated_at": now, "last_override_at": now, "last_override_by": actor.get("name", "")})
-            patch.update(stage_fields({**order, **patch}))
-            await db.sales_orders.update_one({"id": order_id}, saga.finish_set(patch))
-        except Exception:
+            if not (cap and await db.sales_orders.find_one({"id": order_id, "last_override_at": cap}, {"_id": 1})):
+                await _pulihkan_stok(order, pegang)
+                if minta.get("gagal"):
+                    await minta["gagal"]()
+        finally:
             await saga.release("sales_orders", order_id)
-            raise
-        if dropped_sp:
-            await so_approvals.cancel_price_docs(db, dropped_sp, f"Baris dihapus lewat override SO: {note}",
-                                                 actor.get("name", ""))
-        if line_touch and order["status"] == "confirmed":
-            await _regen_tasks(order_id, actor.get("name", ""))
+        raise
+    if dropped_sp:
+        await so_approvals.cancel_price_docs(db, dropped_sp, f"Baris dihapus saat pesanan diubah: {note}",
+                                             actor.get("name", ""))
+    if line_touch and order["status"] == "confirmed":
+        await _regen_tasks(order_id, actor.get("name", ""))
+    await _sesudah_ubah(order, actor)
+    return {"order": safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})), "changes": diff,
+            "city_impact": dampak}
 
+
+def _uang_masuk(order: Dict[str, Any]) -> bool:
+    from services.customer_service import _order_paid
+    return _order_paid(order) > EPS
+
+
+async def _sesudah_ubah(order: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Turunan sesudah perubahan tersimpan; `order` = pesanan sebelum diubah."""
+    order_id = order["id"]
+    if _uang_masuk(order):   # lunas / sebagian dihitung lagi terhadap nilai baru
+        from services import ar_allocation_service as _aas
+        await _aas._segarkan(order_id)
     # CR-T3 — titik `pesanan_diubah` SESUDAH perubahan tersimpan, hanya bila nilai tagihan naik atau termin lebih
     # longgar: perubahan tetap berlaku; gagal diperiksa → "Tahan kredit".
-    if hdr_patch or line_touch:
-        from services import credit_gate as _cg
-        from services.customer_service import _order_grand_total
-        await _cg.after_order_changed(order_id, _order_grand_total(order), order.get("payment_term_code") or "", actor)
-        # G2-A T2 (10-CC-02) — jadwal tagihan + kode bayar ikut nilai/termin baru, tahan bayar disegarkan (tidak melempar)
-        from services import billing_schedule_service as _bss
-        from services import pay_hold_service as _phs
-        await _bss.kait_aman("override SO", _bss.on_order_changed, order_id, actor)
-        await _phs.segarkan_sesudah_ubah(order_id, actor, why="override SO")
-    fresh = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    event = None
-    if diff:
-        event = await amd_svc.record_event(fresh, "admin_override", "Override SO oleh Admin", diff, actor, note,
-                                           before_total=order.get("grand_total"),
-                                           after_total=fresh.get("grand_total"))
-    pending = await amd_svc.propose_price_edit(order_id, price_changes, actor, note) if price_changes else None
-    parts = [f"{len(diff)} perubahan langsung berlaku"] if diff else []
-    if pending:
-        parts.append(f"harga/diskon menunggu persetujuan ({pending['number']})")
-    await notify_sales(fresh, actor, f"{fresh.get('number')} diubah oleh {actor.get('name', 'Admin')}",
-                       "; ".join(parts) + f". Alasan: {note}")
-    return {"order": safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})),
-            "amendment": event, "price_amendment": pending, "changes": diff}
+    from services import credit_gate as _cg
+    from services.customer_service import _order_grand_total
+    await _cg.after_order_changed(order_id, _order_grand_total(order), order.get("payment_term_code") or "", actor)
+    # G2-A T2 (10-CC-02) — jadwal tagihan + kode bayar ikut nilai/termin baru, tahan bayar disegarkan (tidak melempar)
+    from services import billing_schedule_service as _bss
+    from services import pay_hold_service as _phs
+    await _bss.kait_aman("ubah pesanan", _bss.on_order_changed, order_id, actor)
+    await _phs.segarkan_sesudah_ubah(order_id, actor, why="pesanan diubah")
 
 
 async def notify_sales(order: Dict[str, Any], actor: Dict[str, Any], title: str, body: str) -> None:

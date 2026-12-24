@@ -65,7 +65,8 @@ describe("Kredit & Plafon (credit-overrides) — memutus hanya dengan credit_ove
     mockGet.mockResolvedValue({ data: baris });
     const host = await mount(<CreditOverridesPanel currentUser={user(role)} />);
     expect(ada(host, "override-row-co1")).toBe(true);
-    expect(ada(host, "override-approve-co1")).toBe(boleh);
-    expect(ada(host, "override-reject-co1")).toBe(boleh);
+    await act(async () => { host.querySelector('[data-testid="override-row-co1"]').click(); });   // G7-L4: tombol di jendela rincian
+    expect(ada(document.body, "override-approve-co1")).toBe(boleh);
+    expect(ada(document.body, "override-reject-co1")).toBe(boleh);
   });
 });

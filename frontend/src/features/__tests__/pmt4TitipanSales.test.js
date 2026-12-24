@@ -198,8 +198,8 @@ const DEP_OWN = { ...DEP_OTHER, id: "cdp_b", number: "KANDA/STT-00002", holder_u
 const HOLDERS = { items: [{ id: "cth_1", number: "KANDA/TTP-00001", receipt_number: "KANDA/AR-00001", customer_name: "Toko",
   received_at: "2026-11-10T03:00:00+00:00", amount: 300000, outstanding: 300000, status: "dipegang", overdue: true,
   holder_user_id: "u_sls" }], total: 1,
-  holders: [{ holder_user_id: "u_sls", holder_name: "Sales Satu", held_total: 300000, count: 1,
-    oldest_received_at: "2026-11-10T03:00:00+00:00", overdue_count: 1 }] };
+  holders: [{ holder_user_id: "u_sls", holder_name: "Sales Satu", held_total: 700000, count: 2,
+    belum_diajukan: 400000, belum_diajukan_count: 1, belum_diajukan_sejak: "2026-11-10T03:00:00+00:00", oldest_received_at: "2026-11-10T03:00:00+00:00", overdue_count: 1 }] };
 
 test("tab Titipan Sales: terima setoran → pop-up rekening + konfirmasi nominal · PT · rekening · penyetor", async () => {
   setAccessContext({ role: "finance", permissions: { cash_holding: ["view", "approve"], cash: ["view"] } });
@@ -209,9 +209,15 @@ test("tab Titipan Sales: terima setoran → pop-up rekening + konfirmasi nominal
   await mount(<CashHoldingsView currentUser={{ id: "u_fin" }} />);
   expect(q("cth-deposits-count").textContent).toMatch(/2 setoran/);
   expect(q("cth-receive-cdp_b").disabled).toBe(true);                       // setoran sendiri
-  expect(q("cth-deposit-own-cdp_b").textContent).toBe("Setoran Anda sendiri — diterima orang lain.");
+  await click(q("cth-deposit-row-cdp_b"));                                 // G7-L4: alasannya tertulis di rincian orangnya
+  expect(q("cth-rinci-setoran-cdp_b").textContent).toContain("Setoran Anda sendiri — diterima orang lain.");
   expect(q("cth-receive-why")).toBeNull();
+  // uang yang setorannya sudah diajukan tidak tampil dua kali: baris orangnya hanya sisa yang belum diajukan
   expect(q("cth-holder-row-u_sls").textContent).toContain("Sales Satu");
+  expect(q("cth-holder-row-u_sls").textContent).toContain("400.000");
+  expect(q("cth-holder-row-u_sls").textContent).not.toContain("700.000");
+  expect(q("cth-kpi-setoran").textContent).toMatch(/600\.000/);
+  expect(q("cth-kpi-dipegang").textContent).toMatch(/400\.000/);
   expect(q("cth-holder-overdue-u_sls").querySelector("svg")).not.toBeNull();
   await click(q("cth-receive-cdp_a"));
   expect(q("cth-receive-holder").textContent).toBe("Sales Satu");
@@ -232,11 +238,11 @@ test("tab Titipan Sales: terima setoran → pop-up rekening + konfirmasi nominal
   expect(q("cth-msg").textContent).toContain("diterima ke Kas Kecil Kanda");
   // rincian per orang
   await click(q("cth-holder-open-u_sls"));
-  expect(q("cth-holding-status-cth_1").textContent).toBe("Dipegang");
+  expect(q("cth-holding-row-cth_1").textContent).toContain("KANDA/TTP-00001");
   expect(q("cth-holding-overdue-cth_1").textContent).toBe("Lewat tenggat");
 });
 
-test("tab Titipan Sales: Semua PT → tombol mati beralasan; kosong → satu kalimat", async () => {
+test("tab Titipan Sales: Semua PT → tombol mati beralasan", async () => {
   setAccessContext({ role: "finance", permissions: { cash_holding: ["view", "approve"] } });
   routeGet({ "/cash-deposits": { items: [DEP_OTHER], total: 1, amount_total: 300000 },
     "/cash-holdings": { items: [], total: 0, holders: [] } });
@@ -244,7 +250,14 @@ test("tab Titipan Sales: Semua PT → tombol mati beralasan; kosong → satu kal
   expect(q("cth-receive-why").textContent).toBe("Pilih satu PT dulu");
   expect(q("cth-receive-cdp_a").disabled).toBe(true);
   expect(q("cth-reject-cdp_a").disabled).toBe(true);
-  expect(q("cth-holdings-empty").textContent).toBe("Tidak ada titipan tunai.");
+});
+
+test("tab Titipan Sales: kosong → satu kalimat, kepala tabel tetap ada", async () => {
+  setAccessContext({ role: "finance", permissions: { cash_holding: ["view", "approve"] } });
+  routeGet({ "/cash-deposits": { items: [], total: 0, amount_total: 0 }, "/cash-holdings": { items: [], total: 0, holders: [] } });
+  await mount(<CashHoldingsView currentUser={{ id: "u_fin" }} />);
+  expect(q("cth-table-empty").textContent).toContain("Tidak ada titipan tunai.");
+  expect(q("cth-table").querySelectorAll("thead th").length).toBeGreaterThan(5);
 });
 
 test("tab Titipan Sales: tanpa izin menerima → alasan tertulis", async () => {

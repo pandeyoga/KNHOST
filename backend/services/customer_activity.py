@@ -27,28 +27,21 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from db import db
 from services.book_date import tanggal_buku
+from services.definisi_penjualan import dihitung, saring_pesanan
 
 #: Isi kosong aktivitas pasangan (pelanggan `shared_walk_in`, atau belum ada belanja).
 KOSONG = {"first_order_at": "", "first_order_id": "", "last_order_at": "", "last_order_id": "",
           "last_order_number": "", "last_shipped_at": ""}
 
 
-def _mati() -> List[str]:
-    from services.customer_service import DEAD_STATUSES
-    return sorted(DEAD_STATUSES)
-
-
 def saring_belanja(extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Kueri Mongo pesanan yang dihitung belanja. `replacement_for_return: None` cocok untuk kolom kosong maupun tak ada
-    (pengganti retur diberi tautan dict SESUDAH `create_order`, lihat `return_replacement_service.create`)."""
-    return {"status": {"$nin": _mati()}, "order_type": {"$ne": "sample"}, "replacement_for_return": None,
-            **(extra or {})}
+    """Kueri Mongo pesanan yang dihitung belanja = saringan angka Pesanan (`definisi_penjualan`, G5-A: satu definisi)."""
+    return saring_pesanan(extra)
 
 
 def adalah_belanja(order: Dict[str, Any]) -> bool:
     """Padanan Python `saring_belanja` untuk satu dokumen pesanan."""
-    return (order.get("status") not in set(_mati()) and order.get("order_type") != "sample"
-            and not order.get("replacement_for_return"))
+    return dihitung(order)
 
 
 def tanggal_belanja(order: Dict[str, Any]) -> str:

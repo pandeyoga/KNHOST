@@ -12,6 +12,7 @@
  */
 import axios, { API } from "../../services/apiClient";
 import { docStatusLabel } from "../../utils/docStatus";
+import { formatDate } from "../../utils/formatters";
 import {
   AlertTriangle, ArrowLeftRight, BadgeCheck, CalendarClock, CheckCircle2,
   ClipboardCheck, FileSignature, PackageSearch, Printer, RotateCcw, Scale,
@@ -94,10 +95,6 @@ export const orderJourney = (orderId) =>
 
 export const issueTaxInvoice = (orderId, body = {}) =>
   axios.post(`${API}/sales-orders/${orderId}/tax-invoice`, body).then((r) => r.data);
-
-/** E8.3 — riwayat kunjungan MILIK SENDIRI + KPI ringkasnya (tanpa izin HR). */
-export const myVisitsHistory = (month = "") =>
-  axios.get(`${API}/hr/visits/mine`, { params: month ? { month } : {} }).then((r) => r.data);
 
 // ─── KAMUS TAMPILAN ANTREAN ─────────────────────────────────────────────────
 // `tone` dipakai untuk ikon & angka; `bg` untuk latar lencana ikon — keduanya token `var(--kn-*)` (ungu lama → `special`).
@@ -254,6 +251,7 @@ export function ageText(row) {
 /** Tanggal + jam WIB ringkas, mis. "06 Okt 14.05". */
 export function fmtWhen(iso) {
   if (!iso) return "-";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return formatDate(iso);   // tanggal saja (jatuh tempo): tanpa jam karangan
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
   return d.toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });

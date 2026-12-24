@@ -291,7 +291,7 @@ async def susun(lindungi_sejak: str) -> Rencana:
     # ── turunan pelanggan ─────────────────────────────────────────────────────
     for coll in ("customer_owner_history", "customer_balances", "customer_credit_profiles",
                  "customer_prices", "customer_claim_requests", "customer_dormancy_cases", "customer_feedbacks",
-                 "hr_visits", "crm_interactions", "payment_reports"):
+                 "hr_visits", "visit_plans", "crm_interactions", "payment_reports"):
         await r.tambah(coll, {"customer_id": c_in}, num_keys=("number",))
     await r.tambah("credit_profile_requests", {"customer_id": c_in})
     await r.tambah("data_hygiene_log", {"collection": "customers", "doc_id": c_in}, num_keys=())
@@ -300,6 +300,7 @@ async def susun(lindungi_sejak: str) -> Rencana:
     # ── jejak dokumen generik (penanda giliran, matriks persetujuan, amandemen, dokumen cetak) ──
     del_list = list(r.del_ids)
     await r.tambah("turn_marks", {"doc_id": {"$in": del_list}}, id_key="doc_id_x", num_keys=())
+    await r.tambah("doc_events", {"doc_id": {"$in": del_list}}, num_keys=())   # G2-B
     await r.tambah("approval_matrix_log", {"doc_id": {"$in": del_list}}, num_keys=())
     await r.tambah("doc_amendments", {"doc_id": {"$in": del_list}})
     await r.tambah("generated_documents", {"source_id": {"$in": del_list}}, num_keys=())

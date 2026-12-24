@@ -42,7 +42,7 @@ import DesignerKpiTable from "./DesignerKpiTable";
 import DesignerKpiTrendChart from "./DesignerKpiTrendChart";
 import DesignerSlaPanel from "./DesignerSlaPanel";
 import DesignScoreTrendChart from "./DesignScoreTrendChart";
-import { gradeFormula, num, PERIOD_OPTIONS } from "./designerMeta";
+import { gradeFormula, num, PERIOD_OPTIONS, pesanEskalasi } from "./designerMeta";
 
 const TABS = [
   { key: "score", label: "Nilai desainer", testId: "designer-kpi-tab-score" },
@@ -136,16 +136,7 @@ export default function DesignerKpiView({ currentUser, selectedEntity }) {
     setRunInfo(null);
     try {
       const run = await runSlaEscalation();
-      const created = Number(run?.created || 0);
-      setRunInfo({
-        ok: run?.status === "success",
-        message: run?.status === "success"
-          ? (created > 0
-            ? `${created} peringatan terkirim. ${run?.detail || ""}`
-            : `Tidak ada peringatan baru: ${run?.detail || "semua sudah dikirim hari ini"}. `
-              + "Satu ronde hanya diperingatkan sekali per hari.")
-          : `Peringatan belum terkirim: ${run?.error || "sebabnya tidak diketahui"}`,
-      });
+      setRunInfo({ ok: run?.status === "success", message: pesanEskalasi(run) });
       await load();
     } catch (e) {
       setRunInfo({ ok: false, message: errMsg(e, "Peringatan belum terkirim.") });

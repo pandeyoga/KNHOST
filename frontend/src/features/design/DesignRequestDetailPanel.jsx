@@ -10,6 +10,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker, { formatDateId } from "../../components/KNDatePicker";
 import { WantedColors } from "../../components/OrderBrief";   // G1-A
+import PerkiraanSelesai from "../../components/PerkiraanSelesai";   // G6-A
 import { designRequestRounds, RevisionBadge, ROUND_RESULT_STYLE } from "../../components/RevisionProgress";
 import StatusBadge from "../../components/StatusBadge";
 import { canCurrent } from "../../config/roles";
@@ -158,6 +159,7 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged }) {
           ["Diminta revisi", doc.revision_count ? `${doc.revision_count} kali` : "Belum pernah", "dsr-detail-revisions"],
           ...rounds.map((r) => [r.title, `${r.sub ? `${formatDateId(r.sub, "dd MMM yyyy")}, ` : ""}${(ROUND_RESULT_STYLE[r.result] || ROUND_RESULT_STYLE.draft).label}`, `dsr-round-${r.key}`]),
         ]} testId="dsr-rounds-progress" />
+        <PerkiraanSelesai jenis="desain" dok={doc} className="border-b border-kn-row py-1.5 max-sm:text-fs-14" onSaved={() => onChanged?.()} />
       </Bagian>
 
       <Bagian judul="Riwayat">

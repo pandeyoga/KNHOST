@@ -11,7 +11,13 @@ untuk memilih jalur `pesanan_lama`) dan menulis dua koleksi fakta beserta tanda 
     retur         nota kredit retur (negatif): `net_amount` nota, tanggal = `approved_at` retur (= tanggal jurnal
                   `post_sales_return`) atau `created_at` nota untuk penyelesaian per roll
     koreksi       nota kredit amandemen / batal item pesanan khusus yang berjurnal (negatif), tanggal `created_at` nota
+    koreksi_naik  nota debit amandemen yang sudah diakui buku besar (positif, G5-A): HANYA untuk dasbor penjualan, bukan
+                  dasar insentif/komisi
     pesanan_lama  pesanan berpendapatan tanpa surat jalan (atau berjurnal per pesanan lama), per baris pesanan
+  Dua pembaca, satu tabel (G5-A) — `untuk`: "" = keduanya; `insentif` = nota utuh seperti dibaca insentif sejak KM-T1 (satu
+  baris per sales, tanpa barang bila notanya beberapa barang); `dasbor` = pecahan nota yang sama per barang, bertanggal
+  menurut pengakuan buku besar (bagian yang belum terkirim ikut kiriman berikutnya), dan `koreksi_naik`. Insentif membaca
+  `BACA_INSENTIF`, dasbor dan INV-KM-1 membaca `definisi_penjualan.saring_fakta_terkirim`; jangan membaca tanpa saringan.
   Nilai bersih & alokasi per baris = `profitability_service._order_net_alloc`; pembagian ke sales = `analytics_facts._alloc`
   (Σ baris = nilai sumber sampai sen). Pemilik angka = `sales_attribution` pesanan (potret saat dibuat, K-21); pesanan
   tanpa potret memakai `analytics_facts.attribute_sales` mode tim (tim → sales pesanan → pembuat → pemilik toko PADA
@@ -30,9 +36,10 @@ Membangun ulang: `rebuild(date_from, entity_id)` menulis generasi baru per pesan
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from core_utils import from_cents, now_iso, to_cents
 from db import db
@@ -43,9 +50,16 @@ SHIP = "fact_shipment_sales"
 COLL = "fact_collections"
 STATE_IDS = (SHIP, COLL)
 BATCH = 200
+#: G5-A — versi bentuk baris omzet (2: kota, saluran, warna, sample; 3: `untuk`, koreksi naik, nota per barang). Naik →
+#: dibangun ulang penuh oleh tugas terjadwal, tidak di dalam permintaan pengguna.
+SKEMA = 3
+INSENTIF, DASBOR = "insentif", "dasbor"
+#: Baris yang dibaca insentif & komisi: semua kecuali pecahan milik dasbor.
+BACA_INSENTIF: Dict[str, Any] = {"untuk": {"$ne": DASBOR}}
 EPS = 0.005
 #: Jurnal yang membentuk omzet di buku (INV-KM-1). Antar-PT, jurnal manual, dan penutup berjenis sumber lain.
-REVENUE_SOURCES = ("shipment_revenue", "sales_order", "sales_return", "amendment_credit_note")
+REVENUE_SOURCES = ("shipment_revenue", "sales_order", "sales_return", "amendment_credit_note", "amendment_debit_note")
+NOTA_BATAL = ("void", "cancelled", "voided")
 REVENUE_KEY = "penjualan.pendapatan"
 _SO_FIELDS = {"_id": 0, "status_history": 0, "refs": 0, "verification": 0, "timeline": 0, "allocations": 0}
 
@@ -107,17 +121,47 @@ def _item_index(so: Dict[str, Any], item: Optional[Dict[str, Any]]) -> Optional[
     return None
 
 
+def bagi_bobot(total: float, bobot: List[float]) -> List[float]:
+    """Bagi `total` menurut `bobot` sampai sen, sisa pembulatan ke bobot terbesar: Σ hasil = `total`. Bobot boleh berlawanan
+    tanda (satu nota menaikkan barang A dan menurunkan B); bila jumlah bobot tidak bisa menjadi pembagi yang masuk akal,
+    dipakai besarnya saja."""
+    if not bobot:
+        return []
+    sen, jml = to_cents(total), sum(bobot)
+    campur = min(bobot) < 0 < max(bobot)
+    if jml <= EPS or (campur and abs(total) > 1.5 * jml):
+        bobot = [abs(b) for b in bobot]
+        jml = sum(bobot)
+    if jml <= 0:
+        bobot, jml = [1.0] * len(bobot), float(len(bobot))
+    out = [int(round(sen * b / jml)) for b in bobot]
+    out[max(range(len(bobot)), key=lambda i: abs(bobot[i]))] += sen - sum(out)
+    return [from_cents(x) for x in out]
+
+
 # ── Fakta omzet ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _isian_barang(it: Dict[str, Any], prod: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "product_id": it.get("product_id") or "", "sku": it.get("sku") or "", "category": it.get("category") or "",
+        # `category` = kategori pada baris pesanan (penyaring skema insentif, jangan diubah); `product_category` =
+        # kategori untuk dasbor penjualan, dilengkapi dari master barang seperti `fact_sales_lines`.
+        "product_category": it.get("category") or prod.get("category") or "",
+        "product_name": it.get("product_name") or prod.get("name") or "", "color": prod.get("color") or it.get("color") or "",
+        "base_unit": it.get("base_unit") or it.get("unit") or "", "line_code": str(it.get("line_code") or "").lower(),
+        "price_source": it.get("price_source") or ""}
+
+
 def _ship_rows(kind: str, src_id: str, src_no: str, so: Dict[str, Any], customer: Dict[str, Any],
                attrs: List[Tuple[str, float]], item: Optional[Dict[str, Any]], line_idx: Optional[int], *, net: float,
                qty: float, cost: float, date_wib: str, gen: str, built: str,
-               values: Optional[Dict[str, Optional[float]]] = None) -> List[Dict[str, Any]]:
+               values: Optional[Dict[str, Optional[float]]] = None,
+               barang: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    from services.analytics_facts import kota_pesanan, saluran
     splits = [sp for _, sp in attrs]
     nets, costs = _split(net, splits), _split(cost, splits)
     vals = values if values is not None else {f: _ratio_value(net, item, f)
                                               for f in ("list_price", "global_price", "floor_price")}
     parts = {f: (_split(v, splits) if v is not None else [None] * len(splits)) for f, v in vals.items()}
-    it = item or {}
     out = []
     for si, (sales_id, split) in enumerate(attrs):
         out.append({
@@ -127,8 +171,9 @@ def _ship_rows(kind: str, src_id: str, src_no: str, so: Dict[str, Any], customer
             "customer_id": so.get("customer_id") or "",
             "customer_name": so.get("customer_name") or (customer or {}).get("name") or "",
             "line_idx": line_idx, "sales_id": sales_id, "split": round(split, 6),
-            "product_id": it.get("product_id") or "", "sku": it.get("sku") or "", "category": it.get("category") or "",
-            "line_code": str(it.get("line_code") or "").lower(), "price_source": it.get("price_source") or "",
+            **_isian_barang(item or {}, barang or {}), "untuk": "",
+            "customer_city": kota_pesanan(so, customer or {}), "channel": saluran(customer or {}),
+            "is_sample": so.get("order_type") == "sample",
             "qty_base": round(qty * split, 4), "net": nets[si],
             "list_value": parts["list_price"][si], "global_value": parts["global_price"][si],
             "floor_value": parts["floor_price"][si], "cost": costs[si], "cost_known": abs(cost) > EPS,
@@ -159,7 +204,8 @@ def _revenue_date_legacy(so: Dict[str, Any]) -> Any:
 def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[str, Dict[str, Any]],
                   shipments: List[Dict[str, Any]], notes: List[Dict[str, Any]], returns: Dict[str, Dict[str, Any]],
                   legacy_date: Optional[str], gen: str = "", built: str = "",
-                  owner_at: Optional[str] = None) -> List[Dict[str, Any]]:
+                  owner_at: Optional[str] = None,
+                  products: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Baris `fact_shipment_sales` satu pesanan (fungsi murni atas dokumen yang sudah dimuat)."""
     from services import gl_service as gl
     from services.customer_service import DEAD_STATUSES
@@ -170,23 +216,30 @@ def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[s
     lines, alloc = _order_net_alloc(so)
     net_order = round(sum(alloc), 2)
     live = so.get("status") not in DEAD_STATUSES and gl.order_grand_total(so) > EPS
+
+    def _barang(x: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        return (products or {}).get((x or {}).get("product_id") or "") or {}
+
+    legacy_tgl = ""
+    kiriman: List[Tuple[Dict[str, Any], float, bool]] = []   # (surat jalan, porsi nilai pesanan, penutup)
     if live and (legacy_date is not None or (not shipments and so.get("status") in gl.REVENUE_STATUSES)):
-        d = legacy_date or _date(_revenue_date_legacy(so))
+        d = legacy_tgl = legacy_date or _date(_revenue_date_legacy(so))
         for li, it in enumerate(lines):
             if abs(alloc[li]) <= EPS:
                 continue
             qty = _f(it.get("base_quantity")) or _f(it.get("quantity"))
             rows += _ship_rows("pesanan_lama", so["id"], so.get("number") or "", so, customer, attrs, it,
                                _item_index(so, it), net=alloc[li], qty=qty,
-                               cost=round(_f(it.get("unit_cost")) * qty, 2), date_wib=d, gen=gen, built=built)
+                               cost=round(_f(it.get("unit_cost")) * qty, 2), date_wib=d, gen=gen, built=built,
+                               barang=_barang(it))
     elif live and shipments:
         done = 0.0
         last = len(shipments) - 1
         for i, sh in enumerate(shipments):
-            if i == last and so.get("status") in gl.FULLY_SHIPPED_STATUSES:
-                rev = round(net_order - done, 2)
-            else:
-                rev = round(min(net_order * gl.shipment_value_share(so, sh), net_order - done), 2)
+            penutup = i == last and so.get("status") in gl.FULLY_SHIPPED_STATUSES
+            porsi = gl.shipment_value_share(so, sh)
+            kiriman.append((sh, porsi, penutup))
+            rev = round(net_order - done if penutup else min(net_order * porsi, net_order - done), 2)
             if rev <= EPS:
                 continue
             done = round(done + rev, 2)
@@ -194,22 +247,124 @@ def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[s
             qty = _f(sh.get("qty"))
             rows += _ship_rows("kirim", sh["id"], sh.get("shipment_no") or "", so, customer, attrs, it,
                                _item_index(so, it), net=rev, qty=qty, cost=_shipment_cost(sh, it, qty),
-                               date_wib=_date(sh.get("created_at")), gen=gen, built=built)
+                               date_wib=_date(sh.get("created_at")), gen=gen, built=built, barang=_barang(it))
+
+    def _nota(cn: Dict[str, Any], r: Dict[str, Any], nilai: float, tgl: str, it: Optional[Dict[str, Any]] = None,
+              qty: float = 0.0) -> List[Dict[str, Any]]:
+        tanda = 1 if r["kind"] == "koreksi_naik" else -1
+        return _ship_rows(r["kind"], cn["id"], cn.get("number") or "", so, customer, attrs, it, None, net=tanda * nilai,
+                          qty=tanda * qty, cost=-r["cost"], date_wib=tgl, gen=gen, built=built, barang=_barang(it))
+    keadaan = _Keadaan(so)
     for cn in notes:
+        bagian = keadaan.bagian(cn)
         r = note_row_basis(cn, returns)
         if not r:
             continue
         pids = list(dict.fromkeys(ln.get("product_id") for ln in cn.get("lines") or [] if ln.get("product_id")))
         it = gl._order_item_for(so, pids[0]) if len(pids) == 1 else None
         qty = sum(_f(ln.get("quantity")) for ln in cn.get("lines") or []) if it else 0.0
-        rows += _ship_rows(r["kind"], cn["id"], cn.get("number") or "", so, customer, attrs, it,
-                           None, net=-r["net"], qty=-qty, cost=-r["cost"], date_wib=r["date"], gen=gen, built=built)
+        if r["kind"] != "koreksi_naik":   # nota utuh pada tanggal nota = dasar insentif; dasbor memecahnya di bawah
+            utuh = _nota(cn, r, r["net"], r["date"], it, qty)
+            satu = {b[0].get("product_id") for b in bagian} <= {(it or {}).get("product_id")}
+            if satu and not r["sisa"]:    # tidak ada yang perlu dipecah: satu baris untuk keduanya
+                rows += utuh
+                continue
+            rows += [{**x, "untuk": INSENTIF} for x in utuh]
+        for n, (tgl, nilai) in enumerate(_pengakuan(r, live, legacy_tgl, kiriman)):
+            for x in _nota(cn, r, nilai, tgl):
+                rows += _per_barang(x, bagian, f"{n}", _barang)
     return rows
 
 
+def _pengakuan(r: Dict[str, Any], live: bool, legacy_tgl: str,
+               kiriman: List[Tuple[Dict[str, Any], float, bool]]) -> List[Tuple[str, float]]:
+    """(tanggal, nilai) nota koreksi menurut buku besar (`credit_note_service.recognition_split`): bagian yang sudah terkirim
+    pada tanggal nota, sisanya bersama kiriman sesudahnya (`gl_service.post_shipment_revenue`; kiriman penutup mengambil
+    semua sisa). Yang belum terkirim belum diakui, jadi belum ada barisnya."""
+    out = [(r["date"], r["net"] - r["sisa"])]
+    sisa = r["sisa"]
+    if live and legacy_tgl and sisa > EPS:
+        out.append((legacy_tgl, sisa))
+        sisa = 0.0
+    for sh, porsi, penutup in kiriman:
+        if sisa <= EPS:
+            break
+        if str(sh.get("created_at") or "") <= r["sejak"]:
+            continue
+        ambil = sisa if penutup else round(min(r["net"] * porsi, sisa), 2)
+        out.append((_date(sh.get("created_at")), ambil))
+        sisa = round(sisa - ambil, 2)
+    return [(t, round(v, 2)) for t, v in out if v > EPS]
+
+
+def _per_barang(baris: Dict[str, Any], bagian: List[Tuple[Dict[str, Any], float, float]], urut: str,
+                barang: Callable[[Optional[Dict[str, Any]]], Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Satu baris nota milik satu sales → pecahan per barang untuk dasbor; Σ pecahan = barisnya sampai sen."""
+    dasar = {**baris, "untuk": DASBOR}
+    kunci = f"{baris['source_kind']}:{baris['source_id']}:{DASBOR}{urut}"
+    if not bagian:
+        return [{**dasar, "_id": f"{kunci}:{baris['sales_id']}"}]
+    bobot = [b for _, b, _ in bagian]
+    arah = -1 if baris["net"] < 0 else 1
+    return [{**dasar, "_id": f"{kunci}:{n}:{baris['sales_id']}", **_isian_barang(it, barang(it)), "net": net, "cost": biaya,
+             "qty_base": round(arah * qty * baris["split"], 4)}
+            for n, ((it, _b, qty), net, biaya) in enumerate(zip(bagian, bagi_bobot(baris["net"], bobot),
+                                                                bagi_bobot(baris["cost"], bobot)))]
+
+
+class _Keadaan:
+    """Isi pesanan sesudah nota-nota terdahulu (nota tidak mengubah pesanannya), untuk membagi satu nota ke barangnya.
+    `bagian(nota)` dipanggil berurutan menurut tanggal terbit."""
+
+    def __init__(self, so: Dict[str, Any]) -> None:
+        self.items = [dict(it) for it in so.get("items") or [] if isinstance(it, dict)]
+        self.per_barang = {it.get("product_id"): it for it in self.items}
+        self.diskon = _f(so.get("order_discount_percent"))
+
+    def _nilai(self) -> List[float]:
+        return [_f(it.get("quantity")) * _f(it.get("price") or it.get("unit_price"))
+                * (1 - _f(it.get("discount_percent")) / 100) * (1 - self.diskon / 100) for it in self.items]
+
+    def bagian(self, cn: Dict[str, Any]) -> List[Tuple[Dict[str, Any], float, float]]:
+        """[(baris barang, bobot nilai, jumlah barang)] satu nota; kosong = notanya tidak menyebut barang apa pun."""
+        if cn.get("status") in NOTA_BATAL:
+            return []
+        baris = [ln for ln in cn.get("lines") or [] if isinstance(ln, dict)]
+        kumpul: Dict[str, List[Any]] = {}
+
+        def _tambah(it: Dict[str, Any], nilai: float, qty: float) -> None:
+            x = kumpul.setdefault(it.get("product_id") or "", [it, 0.0, 0.0])
+            x[1] += nilai
+            x[2] += qty
+        if any(ln.get("field") for ln in baris):   # nota amandemen: sebelum → sesudah per barang
+            ubah = [(ln, self.per_barang.get(ln.get("product_id"))) for ln in baris]
+            for kolom in ("from", "to"):
+                for ln, it in ubah:
+                    if ln.get("field") == "order_discount_percent":
+                        self.diskon = _f(ln.get(kolom))
+                    elif it is not None:
+                        it[ln.get("field")] = _f(ln.get(kolom))
+                if kolom == "from":
+                    dulu = self._nilai()
+            arah = -1 if cn.get("kind") == "debit_note" else 1
+            for it, a, b in zip(self.items, dulu, self._nilai()):
+                if abs(a - b) > EPS:
+                    _tambah(it, arah * (a - b), 0.0)
+        else:                                      # nota retur / batal item: nilai baris notanya sendiri
+            for ln in baris:
+                it = self.per_barang.get(ln.get("product_id"))
+                qty = _f(ln.get("quantity"))
+                nilai = next((_f(ln[k]) for k in ("line_total", "subtotal") if ln.get(k) is not None),
+                             qty * _f(ln.get("unit_price") or ln.get("price") or (it or {}).get("price")))
+                if ln.get("product_id"):
+                    _tambah(it or ln, nilai, qty)
+        return [(it, v, q) for it, v, q in kumpul.values()]
+
+
 def note_row_basis(cn: Dict[str, Any], returns: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Jenis, nilai bersih (positif), biaya, dan tanggal nota kredit yang mendebit pendapatan; None = tidak ikut."""
-    if cn.get("status") in ("void", "cancelled", "voided"):
+    """Jenis, nilai bersih (positif), biaya, dan tanggal nota yang mengubah pendapatan; None = tidak ikut. `sisa` = bagian
+    yang belum diakui saat nota terbit karena barangnya belum terkirim (diakui kiriman sesudah `sejak`)."""
+    if cn.get("status") in NOTA_BATAL:
         return None
     if cn.get("return_id"):
         net = round(_f(cn.get("net_amount")), 2)
@@ -219,7 +374,15 @@ def note_row_basis(cn: Dict[str, Any], returns: Dict[str, Dict[str, Any]]) -> Op
             d = _date(cn.get("created_at"))
         else:
             d = _date((returns.get(cn["return_id"]) or {}).get("approved_at"), cn.get("created_at"))
-        return {"kind": "retur", "net": net, "cost": round(_f(cn.get("cogs_amount")), 2), "date": d}
+        return {"kind": "retur", "net": net, "cost": round(_f(cn.get("cogs_amount")), 2), "date": d, "sisa": 0.0, "sejak": ""}
+    sisa = round(_f(cn.get("deferred_net")), 2) if cn.get("source") == "amendment" else 0.0
+    sejak = str(cn.get("migrated_pk32_at") or cn.get("created_at") or "")
+    if cn.get("kind") == "debit_note":   # hanya yang sudah menjadi tagihan tambahan dan dijurnal (PK-32)
+        net = round(_f(cn.get("revenue_added_net")) + sisa, 2)
+        if cn.get("status") != "posted" or net <= EPS:
+            return None
+        return {"kind": "koreksi_naik", "net": net, "cost": 0.0, "date": _date(cn.get("issued_at"), cn.get("created_at")),
+                "sisa": sisa, "sejak": sejak}
     if (cn.get("kind") or "credit_note") != "credit_note":
         return None
     if cn.get("source") == "amendment" and cn.get("status") == "posted":
@@ -235,7 +398,8 @@ def note_row_basis(cn: Dict[str, Any], returns: Dict[str, Dict[str, Any]]) -> Op
     net = round(net, 2)
     if net <= EPS:
         return None
-    return {"kind": "koreksi", "net": net, "cost": 0.0, "date": _date(cn.get("created_at"))}
+    return {"kind": "koreksi", "net": net, "cost": 0.0, "date": _date(cn.get("created_at")), "sisa": min(sisa, net),
+            "sejak": sejak}
 
 
 # ── Fakta pencairan ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -301,7 +465,8 @@ async def _context(orders: List[Dict[str, Any]]) -> Dict[str, Any]:
     ids = [o["id"] for o in orders]
     cids = list({o.get("customer_id") for o in orders if o.get("customer_id")})
     customers = {c["id"]: c for c in await db.customers.find(
-        {"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1}).to_list(None)}
+        {"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1, "city": 1,
+                                "segment": 1, "type": 1}).to_list(None)}
     users = {u["id"]: u for u in await db.users.find({}, {"_id": 0, "id": 1, "name": 1, "role": 1}).to_list(None)}
     ships: Dict[str, List[Dict[str, Any]]] = {}
     async for s in db.shipments.find({"order_id": {"$in": ids}, "status": {"$nin": list(gl.SHIPMENT_DEAD)}},
@@ -310,6 +475,11 @@ async def _context(orders: List[Dict[str, Any]]) -> Dict[str, Any]:
     notes: Dict[str, List[Dict[str, Any]]] = {}
     async for cn in db.credit_notes.find({"order_id": {"$in": ids}}, {"_id": 0}).sort("created_at", 1):
         notes.setdefault(cn["order_id"], []).append(cn)
+    pids = list({it.get("product_id") for baris in (*(o.get("items") for o in orders),
+                                                    *(cn.get("lines") for v in notes.values() for cn in v))
+                 for it in baris or [] if isinstance(it, dict) and it.get("product_id")})
+    products = {p["id"]: p for p in await db.products.find(
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1, "color": 1, "category": 1}).to_list(None)}
     rids = list({cn["return_id"] for v in notes.values() for cn in v if cn.get("return_id")})
     returns = {r["id"]: r for r in await db.sales_returns.find(
         {"id": {"$in": rids}}, {"_id": 0, "id": 1, "approved_at": 1, "order_id": 1}).to_list(None)} if rids else {}
@@ -321,7 +491,7 @@ async def _context(orders: List[Dict[str, Any]]) -> Dict[str, Any]:
     receipts = {r["id"]: r for r in await db.ar_receipts.find(
         {"id": {"$in": rc_ids}}, {"_id": 0, "id": 1, "used_deposit": 1, "allocations": 1}).to_list(None)} if rc_ids else {}
     from services.atribusi_sales import pemilik_tanggal_pesanan
-    return {"customers": customers, "users": users, "ships": ships, "notes": notes, "returns": returns,
+    return {"customers": customers, "users": users, "products": products, "ships": ships, "notes": notes, "returns": returns,
             "legacy": legacy, "receipts": receipts, "pemilik": await pemilik_tanggal_pesanan(orders)}
 
 
@@ -329,6 +499,8 @@ async def rows_for(orders: List[Dict[str, Any]], gen: str = "") -> Tuple[List[Di
     """(baris omzet, baris pencairan) untuk sekelompok pesanan — tanpa menulis apa pun."""
     if not orders:
         return [], []
+    from services.kategori_rujukan import samakan_baris   # G1-F (SSOT-09) — kategori yang berganti nama = satu baris
+    await samakan_baris(orders)
     ctx = await _context(orders)
     built = now_iso()
     ship_rows: List[Dict[str, Any]] = []
@@ -339,7 +511,7 @@ async def rows_for(orders: List[Dict[str, Any]], gen: str = "") -> Tuple[List[Di
         ship_rows += shipment_rows(o, customer=cust, users=ctx["users"], shipments=ctx["ships"].get(o["id"], []),
                                    notes=ctx["notes"].get(o["id"], []), returns=ctx["returns"],
                                    legacy_date=ctx["legacy"][o["id"]] if o["id"] in ctx["legacy"] else None,
-                                   gen=gen, built=built, owner_at=pemilik)
+                                   gen=gen, built=built, owner_at=pemilik, products=ctx["products"])
         coll_rows += collection_rows(o, customer=cust, users=ctx["users"], receipts=ctx["receipts"], gen=gen,
                                      built=built, owner_at=pemilik)
     return ship_rows, coll_rows
@@ -347,8 +519,13 @@ async def rows_for(orders: List[Dict[str, Any]], gen: str = "") -> Tuple[List[Di
 
 async def _write(orders: List[Dict[str, Any]], gen: str) -> Tuple[int, int]:
     """Tulis generasi baru per `_id` LALU pensiunkan baris basi pesanan itu (gagal di tengah → baris lama tetap)."""
-    from pymongo import ReplaceOne
     ship_rows, coll_rows = await rows_for(orders, gen)
+    return await _tulis(orders, ship_rows, coll_rows)
+
+
+async def _tulis(orders: List[Dict[str, Any]], ship_rows: List[Dict[str, Any]],
+                 coll_rows: List[Dict[str, Any]]) -> Tuple[int, int]:
+    from pymongo import ReplaceOne
     ids = [o["id"] for o in orders]
     for name, rows in ((SHIP, ship_rows), (COLL, coll_rows)):
         if rows:
@@ -448,7 +625,7 @@ async def rebuild(date_from: Optional[str] = None, entity_id: Optional[str] = No
             for name in (SHIP, COLL):
                 await db[name].delete_many({**ent, "build_gen": {"$ne": gen}})
         await _mark(started, last_rebuild_at=now_iso(), last_rebuild_from=date_from or "",
-                    last_rebuild_entity=entity_id or "")
+                    last_rebuild_entity=entity_id or "", **({} if date_from or entity_id else {"skema": SKEMA}))
     except Exception as exc:
         for sid in STATE_IDS:
             await db.ai_fact_state.update_one({"id": sid}, {"$set": {
@@ -507,7 +684,8 @@ async def ensure_fresh(max_age_seconds: int = 60) -> str:
 
 async def job_incentive_fact_sync() -> Dict[str, Any]:
     from services.incentive_definitions import current_definition
-    res = await sync()
+    st = await db.ai_fact_state.find_one({"id": SHIP}, {"_id": 0, "skema": 1}) or {}
+    res = await (sync() if st.get("skema") == SKEMA else rebuild())   # G5-A — isian baris bertambah → bangun ulang sekali
     for e in await db.business_entities.find({}, {"_id": 0, "id": 1}).to_list(None):   # potret versi definisi PT
         await current_definition(e["id"])
     return {"scanned": res["orders"], "created": 0,
@@ -515,13 +693,108 @@ async def job_incentive_fact_sync() -> Dict[str, Any]:
                       f"{res['rows_collection']} baris pencairan diperbarui"}
 
 
+# ── Pencocokan fakta ↔ dokumen seluruh riwayat (G5-A) ─────────────────────────────────────────────────────────────────
+#: Berapa bulan pesanan dicocokkan tiap malam. Riwayat tiga tahun selesai satu putaran dalam 12 malam, lalu mengulang.
+BULAN_PER_MALAM = 3
+
+
+def _isi(rows: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    return {r["_id"]: {k: v for k, v in r.items() if k not in ("built_at", "build_gen")} for r in rows}
+
+
+async def cocokkan_bulan(bulan: str) -> Dict[str, int]:
+    """Samakan fakta dengan dokumennya untuk pesanan yang DIBUAT pada `bulan` (`YYYY-MM`, WIB): barisnya dihitung ulang dari
+    dokumen, yang berbeda ditulis ulang, dan baris bertanggal bulan itu yang pesanannya sudah terhapus dibuang. Menangkap
+    perubahan yang tidak bertanda waktu, yang tidak terlihat `sync()` maupun bangun ulang 90 hari."""
+    from services.analytics_time import wib_midnight_utc
+    a, z = _month_bounds(bulan)
+    besok = date.fromisoformat(z) + timedelta(days=1)
+    n = {"dicek": 0, "diperbaiki": 0, "dibuang": 0}
+    if not await _claim():
+        raise FaktaSibuk("Fakta insentif sedang dibangun ulang.")
+    try:
+        gen = f"gen_{now_iso()}"
+
+        async def _periksa(orders: List[Dict[str, Any]]) -> None:
+            ids = [o["id"] for o in orders]
+            baru = await rows_for(orders, gen)
+            beda: Set[str] = set()
+            for name, rows in zip((SHIP, COLL), baru):
+                lama = _isi([r async for r in db[name].find({"so_id": {"$in": ids}})])
+                harap = _isi(rows)
+                beda |= {(harap.get(k) or lama[k])["so_id"] for k in {*harap, *lama} if harap.get(k) != lama.get(k)}
+            if beda:
+                await _tulis([o for o in orders if o["id"] in beda], *([r for r in rows if r["so_id"] in beda] for rows in baru))
+            n["dicek"] += len(ids)
+            n["diperbaiki"] += len(beda)
+        batch: List[Dict[str, Any]] = []
+        async for o in db.sales_orders.find({"created_at": {"$gte": _utc_from_wib_date(a), "$lt": wib_midnight_utc(besok)}},
+                                            _SO_FIELDS):
+            batch.append(o)
+            if len(batch) >= BATCH:
+                await _periksa(batch)
+                batch = []
+        if batch:
+            await _periksa(batch)
+        for name in (SHIP, COLL):
+            ids = [i for i in await db[name].distinct("so_id", {"period": bulan}) if i]
+            for i in range(0, len(ids), BATCH):
+                sebagian = ids[i:i + BATCH]
+                ada = set(await db.sales_orders.distinct("id", {"id": {"$in": sebagian}}))
+                yatim = [x for x in sebagian if x not in ada]
+                if yatim:
+                    await db[name].delete_many({"so_id": {"$in": yatim}})
+                    n["dibuang"] += len(yatim) if name == SHIP else 0
+    finally:
+        await _release()
+    return n
+
+
+async def _bulan_awal() -> str:
+    """Bulan tertua yang punya pesanan atau baris fakta."""
+    so = await db.sales_orders.find_one({"created_at": {"$gt": ""}}, {"_id": 0, "created_at": 1}, sort=[("created_at", 1)])
+    f = await db[SHIP].find_one({"period": {"$gt": ""}}, {"_id": 0, "period": 1}, sort=[("period", 1)])
+    return min([x for x in (_date((so or {}).get("created_at"))[:7], (f or {}).get("period") or "") if x], default="")
+
+
+async def cocokkan_bergiliran(banyak: int = BULAN_PER_MALAM) -> Dict[str, Any]:
+    """Cocokkan `banyak` bulan berikutnya, dari bulan ini mundur ke bulan tertua lalu mengulang. Giliran disimpan di
+    `ai_fact_state.cocok_bulan` = bulan terakhir yang selesai."""
+    from services.analytics_time import now_wib
+    kini, awal = now_wib().strftime("%Y-%m"), await _bulan_awal()
+    st = await db.ai_fact_state.find_one({"id": SHIP}, {"_id": 0, "cocok_bulan": 1}) or {}
+    jml: Dict[str, Any] = {"dicek": 0, "diperbaiki": 0, "dibuang": 0, "bulan": []}
+    terakhir = st.get("cocok_bulan") or ""
+    while awal and len(jml["bulan"]) < banyak:
+        lanjut = bool(terakhir) and awal < terakhir <= kini
+        bulan = (date.fromisoformat(f"{terakhir}-01") - timedelta(days=1)).strftime("%Y-%m") if lanjut else kini
+        if bulan in jml["bulan"]:   # riwayatnya lebih pendek dari jatah semalam
+            break
+        for _ in range(30):         # penyusul 5 menit sedang memegang kunci → tunggu sampai semenit
+            try:
+                r = await cocokkan_bulan(bulan)
+                break
+            except FaktaSibuk:
+                await asyncio.sleep(2)
+        else:                       # malam berikutnya melanjutkan dari bulan yang sama
+            break
+        for k in r:
+            jml[k] += r[k]
+        jml["bulan"].append(bulan)
+        terakhir = bulan
+        await db.ai_fact_state.update_one({"id": SHIP}, {"$set": {"cocok_bulan": bulan}})
+    return jml
+
+
 async def job_incentive_fact_nightly() -> Dict[str, Any]:
     from services.analytics_time import now_wib
     since = (now_wib().date() - timedelta(days=90)).isoformat()
     res = await rebuild(since)
-    return {"scanned": res["orders"], "created": 0,
+    cocok = await cocokkan_bergiliran()   # G5-A — seluruh riwayat bergiliran, bukan hanya 90 hari
+    return {"scanned": res["orders"] + cocok["dicek"], "created": 0,
             "detail": f"Bangun ulang 90 hari ({since}): {res['orders']} pesanan → {res['rows_shipment']} baris omzet, "
-                      f"{res['rows_collection']} baris pencairan"}
+                      f"{res['rows_collection']} baris pencairan; pencocokan bulan {', '.join(cocok['bulan']) or '-'} "
+                      f"memperbaiki {cocok['diperbaiki']} pesanan, membuang {cocok['dibuang']}"}
 
 
 # ── Pencocokan (INV-KM-1, INV-KM-2) ──────────────────────────────────────────────────────────────────────────────────
@@ -568,7 +841,8 @@ async def book_revenue_by_order(entity_id: str, period: str) -> Dict[str, float]
 
 async def fact_revenue_by_order(entity_id: str, period: str) -> Dict[str, Dict[str, Any]]:
     out: Dict[str, Dict[str, Any]] = {}
-    async for r in db[SHIP].find({"entity_id": entity_id, "period": period},
+    from services.definisi_penjualan import saring_fakta_terkirim   # yang dicocokkan ke buku = angka Terkirim di dasbor
+    async for r in db[SHIP].find(saring_fakta_terkirim({"entity_id": entity_id, "period": period}),
                                  {"_id": 0, "so_id": 1, "so_number": 1, "net": 1}):
         d = out.setdefault(r["so_id"], {"so_number": r.get("so_number") or "", "net": 0.0})
         d["net"] = from_cents(to_cents(d["net"]) + to_cents(r.get("net")))

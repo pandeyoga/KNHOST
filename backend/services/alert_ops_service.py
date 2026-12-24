@@ -153,7 +153,7 @@ async def notify_po_arrival(task: Dict[str, Any]) -> int:
         "po_arrival_gudang", task.get("entity_id"),
         notif_type="po_arrival", ref=f"po_arrival_wh:{task.get('id', '')}",
         title=f"Penerimaan selesai: {po_number or prod_name}",
-        body=body, severity="info", link="operations", dedupe_scope="day",
+        body=body, severity="info", link="operations", dedupe_scope="day", warehouse_id=task.get("warehouse_id") or "",
     ))
 
     # Sales yang punya order pendingan atas produk ini perlu tahu barang sudah masuk.
@@ -230,6 +230,11 @@ async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
         body = (f"{pname} {qty_txt} untuk {order.get('customer_name', '')} sudah "
                 "ter-reservasi dari stok yang baru masuk. Lanjutkan proses kirim.")
         sev = "warning"
+    elif kind == "lot":   # G1-D — stoknya ada, tetapi dari lot lain; toko "wajib satu lot" harus setuju dulu
+        title = f"Tanyakan ke toko soal beda lot: {order.get('number', '')}"
+        body = (f"{pname} {qty_txt} untuk {order.get('customer_name', '')} sudah ada, tetapi lotnya berbeda dari kiriman "
+                "sebelumnya. Buka pesanan, lalu catat persetujuan toko supaya kainnya dicadangkan.")
+        sev = "warning"
     else:
         title = f"Stok pendingan tersedia: {order.get('number', '')}"
         body = (f"{pname} sudah tersedia {qty_txt} di gudang — order "
@@ -259,6 +264,8 @@ async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
 
 async def job_backorder_ready() -> Dict[str, Any]:
     """Pendingan yang stoknya sudah tersedia (siap dialokasikan)."""
+    from services.backorder_service import isi_yang_tertunda
+    tertunda = await isi_yang_tertunda()   # G1-D — pesanan yang terkunci saat barangnya tiba diisi lagi lebih dulu
     orders = await db.sales_orders.find(
         pending_stock_query(),   # R5 — dulu SO kedaluwarsa/selesai ber-penanda basi ikut dipindai
         {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1,
@@ -280,7 +287,8 @@ async def job_backorder_ready() -> Dict[str, Any]:
             created += await notify_backorder_ready(
                 o, pid, kind="stock_available", qty=min(avail, need))
     return {"created": created, "scanned": scanned,
-            "detail": f"{scanned} baris pendingan dipindai · {created} notifikasi stok tersedia"}
+            "detail": f"{scanned} baris pendingan dipindai · {created} notifikasi stok tersedia"
+                      + (f" · {tertunda} barang dicoba diisi lagi" if tertunda else "")}
 
 
 # ═══ JOB 12 — piutang jatuh tempo H-3 / H-1 / H / H+1 (ar_due_soon) ══════════

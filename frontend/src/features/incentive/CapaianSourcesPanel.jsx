@@ -6,19 +6,18 @@
  * atau `key`, `page`, `page_size`). Nomor dokumen membuka surat jalan (lewat pesanannya), nota kredit, kwitansi, atau
  * pesanan (L8) memakai tautan tunggal server (`doc_refs_service.link_of`).
  *
- * Pop-up rincian baku `DetailModal` (INV-UI-08/INV-UI-11: berkas baru tidak merakit lapisan sendiri; Esc, klik latar,
- * dan kunci gulir halaman diurus di sana). Kotak centang per baris + bilah "{n} dokumen dipilih · jumlah Rp … · rata-rata
+ * Pop-up rincian baku `DetailPopup` (Esc dan klik latar diurus di sana). Kotak centang per baris + bilah "{n} dokumen dipilih · jumlah Rp … · rata-rata
  * Rp …" (dihitung di layar).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import DetailModal from "../../components/DetailModal";
-import ErrorNotice from "../../components/ErrorNotice";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
 import KNPager from "../../components/KNPager";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { useAppNav } from "../../context/AppNavContext";
 import { apiErrorText } from "../../utils/apiError";
-import { NOMINAL_MASK_RP, formatCurrency, formatDate, isMasked, sumMoney } from "../../utils/formatters";
+import { NOMINAL_MASK_RP, formatCurrency, formatDate, formatDecimal, isMasked, sumMoney } from "../../utils/formatters";
 
 export const UKURAN_HALAMAN = 50;
 
@@ -75,61 +74,30 @@ export default function CapaianSourcesPanel({ request, onClose }) {
   const judul = judulPanel(request);
 
   return (
-    <DetailModal open onClose={onClose} size="lg" label={judul} testId="cap-src-modal" showClose={false}>
-      <div className="section-card flex max-h-[calc(100dvh-2rem)] flex-col" data-testid="cap-src-panel">
-        <div className="section-head">
-          <h2 className="min-w-0 break-words" data-testid="cap-src-title">{judul}</h2>
-          <button type="button" className="icon-button" aria-label="Tutup" title="Tutup (Esc)" data-testid="cap-src-close" onClick={onClose}>
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {state === "loading" ? (
-            <div className="section-pad text-fs-13 text-kn-text-2" role="status" data-testid="cap-src-loading">Memuat dokumen…</div>
-          ) : state === "error" ? (
-            <div className="section-pad"><ErrorNotice testId="cap-src-error" message={`Dokumen gagal dimuat. ${err}`.trim()} onRetry={load} /></div>
-          ) : items.length === 0 ? (
-            <div className="section-pad text-center text-fs-13 text-kn-text-2" data-testid="cap-src-empty">Tidak ada dokumen untuk angka ini.</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="data-table head-wrap w-full" data-testid="cap-src-table">
-                <thead><tr>
-                  <th className="w-8"><input type="checkbox" aria-label="Pilih semua dokumen di halaman ini" checked={semua} onChange={togelSemua} data-testid="cap-src-all" /></th>
-                  <th>Tanggal</th><th>Dokumen</th><th>Pelanggan</th><th>Pesanan</th><th>Jenis</th><th className="text-right">Nilai</th>
-                </tr></thead>
-                <tbody>
-                  {items.map((it) => {
-                    const k = kunciDokumen(it);
-                    return (
-                      <tr key={k} data-testid={`cap-src-row-${it.doc_id}`}>
-                        <td><input type="checkbox" aria-label={`Pilih ${it.doc_number || "dokumen"}`} checked={selected.has(k)} onChange={() => togel(k)} data-testid={`cap-src-check-${it.doc_id}`} /></td>
-                        <td className="whitespace-nowrap">{formatDate(it.date_wib)}</td>
-                        <td className="min-w-[120px] break-words">
-                          {it.link?.view ? (
-                            <button type="button" className="link-button font-mono text-left" data-testid={`cap-src-open-${it.doc_id}`} onClick={() => buka(it)}>{it.doc_number || "Buka dokumen"}</button>
-                          ) : <span className="font-mono">{it.doc_number || "—"}</span>}
-                        </td>
-                        <td className="min-w-[120px] break-words">{it.customer_name || "—"}</td>
-                        <td className="font-mono whitespace-nowrap">{it.so_number || "—"}</td>
-                        <td className="min-w-[96px]">{it.source_label}{Number(it.split) < 0.999 ? <span className="block text-fs-12 text-kn-text-2">porsi {Math.round(Number(it.split) * 1000) / 10} %</span> : null}</td>
-                        <td className="text-right tabular-nums">{formatCurrency(it.amount)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-        {state === "ready" && data && (
-          <div className="border-t border-kn-divider">
-            {pilihan && <div className="notice-bar info mx-3 mt-2" data-testid="cap-src-selection"><span className="text-fs-12">{pilihan}</span></div>}
-            <p className="px-3 pt-2 text-fs-13 font-semibold text-kn-text" data-testid="cap-src-sum">
-              Jumlah {formatCurrency(data.sum)} dari {data.total} dokumen</p>
-            <KNPager page={page} pageSize={UKURAN_HALAMAN} total={data.total} onChange={setPage} testId="cap-src-pager" />
-          </div>
-        )}
+    <DetailPopup open onClose={onClose} testId="cap-src-modal" maxWidth="max-w-4xl" title={judul}
+      footer={state === "ready" && data ? (
+        <div className="w-full">
+          <p className="text-fs-14 font-semibold text-kn-text" data-testid="cap-src-sum">Jumlah {formatCurrency(data.sum)} dari {data.total} dokumen</p>
+          {pilihan && <p className="text-fs-14 text-kn-text-2" data-testid="cap-src-selection">{pilihan}</p>}
+        </div>) : null}>
+      <div data-testid="cap-src-panel">
+        <ResponsiveTable testId="cap-src-table" rows={state === "ready" ? items : []} rowKey={kunciDokumen} rowTestId={(it) => `cap-src-row-${it.doc_id}`} what="dokumen"
+          loading={state === "loading"} error={state === "error" ? `Dokumen gagal dimuat. ${err}`.trim() : null} onRetry={load}
+          empty={<EmptyState compact testId="cap-src-empty" title="Tidak ada dokumen di balik angka ini." />}
+          columns={[
+            { key: "pilih", header: <input type="checkbox" aria-label="Pilih semua dokumen di halaman ini" checked={semua} onChange={togelSemua} data-testid="cap-src-all" />, mobileLabel: "Pilih", priority: 3, render: (it) => (
+              <input type="checkbox" aria-label={`Pilih ${it.doc_number || "dokumen"}`} checked={selected.has(kunciDokumen(it))} onChange={() => togel(kunciDokumen(it))} data-testid={`cap-src-check-${it.doc_id}`} />) },
+            { key: "date_wib", header: "Tanggal", mobile: "subtitle", render: (it) => formatDate(it.date_wib) },
+            { key: "doc_number", header: "Dokumen", mobile: "title", render: (it) => (it.link?.view
+              ? <button type="button" className="link-button" data-testid={`cap-src-open-${it.doc_id}`} onClick={() => buka(it)}>{it.doc_number || "Buka dokumen"}</button>
+              : it.doc_number) },
+            { key: "customer_name", header: "Pelanggan", lebar: 200, priority: 0 },
+            { key: "so_number", header: "Pesanan", priority: 1 },
+            { key: "source_label", header: "Jenis", priority: 2, render: (it) => `${it.source_label || "—"}${Number(it.split) < 0.999 ? `, porsi ${formatDecimal(Number(it.split) * 100, 1)} %` : ""}` },
+            { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (it) => <b>{formatCurrency(it.amount)}</b> },
+          ]}
+          footer={state === "ready" && data ? <KNPager page={page} pageSize={UKURAN_HALAMAN} total={data.total} onChange={setPage} testId="cap-src-pager" /> : null} />
       </div>
-    </DetailModal>
+    </DetailPopup>
   );
 }

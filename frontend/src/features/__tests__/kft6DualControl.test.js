@@ -95,7 +95,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-test("memuat aturan PT aktif: kelompok, label sumber, nominal '—' untuk aksi tanpa nominal", async () => {
+test("memuat aturan PT aktif: kelompok, label sumber, kalimat (bukan garis) untuk aksi tanpa nominal", async () => {
   mockGet.mockResolvedValue({ data: DATA() });
   await mount();
   expect(mockGet).toHaveBeenCalledWith("/api/kontrol/aturan", { params: { entity_id: "ent_ksc" } });
@@ -105,7 +105,8 @@ test("memuat aturan PT aktif: kelompok, label sumber, nominal '—' untuk aksi t
   expect(q("dual-source-setujui_po").textContent).toBe("Bawaan");
   expect(q("dual-source-transfer_gudang").textContent).toBe("Mengikuti semua PT");
   expect(q("dual-source-jurnal_manual").textContent).toBe("Aturan PT ini");
-  expect(q("dual-limit-transfer_gudang").textContent).toBe("—");
+  // G7-L6 — garis "—" diganti kalimat yang menyebut siapa yang memutuskan.
+  expect(q("dual-limit-transfer_gudang").textContent).toBe("Pengaju boleh memutuskan sendiri");
   expect(q("dual-save").disabled).toBe(true);
   expect(document.body.textContent).not.toContain("ent_ksc");
 });

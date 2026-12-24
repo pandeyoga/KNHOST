@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { X, Plus, PackageX, Loader2, Repeat } from "lucide-react";
 import { fetchSubstitutes, recToProduct } from "./posApi";
+import { hargaKartu } from "./PosHighlightStrips";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { onImageError, productImage } from "../../utils/productImage";
 
@@ -8,7 +9,7 @@ const REASON_LABEL = { kategori: "Kategori sama", grade: "Grade sama", populer: 
 const REASON_CLS = { kategori: "status-confirmed", grade: "status-waiting_approval", populer: "status-pill" };
 
 /** F-4b — Sheet alternatif (substitusi) saat produk OOS. */
-export function PosSubstitutesSheet({ product, entityId, onAdd, onClose }) {
+export function PosSubstitutesSheet({ product, entityId, onAdd, onClose, customerId = "" }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -16,12 +17,12 @@ export function PosSubstitutesSheet({ product, entityId, onAdd, onClose }) {
     if (!product) return;
     let on = true;
     setLoading(true);
-    fetchSubstitutes(product.id, entityId, 8)
+    fetchSubstitutes(product.id, entityId, 8, customerId)
       .then((d) => { if (on) setItems(d); })
       .catch(() => { if (on) setItems([]); })
       .finally(() => { if (on) setLoading(false); });
     return () => { on = false; };
-  }, [product, entityId]);
+  }, [product, entityId, customerId]);
 
   if (!product) return null;
 
@@ -58,7 +59,7 @@ export function PosSubstitutesSheet({ product, entityId, onAdd, onClose }) {
                       <span className={`status-pill ${REASON_CLS[p.match_reason] || "status-pill"} scale-90`}>{REASON_LABEL[p.match_reason] || p.match_reason}</span>
                     </div>
                     <p className="text-[11px] text-[#6B6B73]">{p.category} · {p.color}{p.grade ? ` · Grade ${p.grade}` : ""}</p>
-                    <p className="text-[11.5px] font-bold tabular-nums text-[#0058CC]">{formatCurrency(p.price)} <span className="font-normal text-[#126E2C]">· stok {formatQty(p.available_qty)}</span></p>
+                    <p className="text-[11.5px] font-bold tabular-nums text-[#0058CC]">{formatCurrency(hargaKartu(p))} <span className="font-normal text-[#126E2C]">· stok {formatQty(p.available_qty)}</span></p>
                   </div>
                   <button data-testid={`substitute-add-${p.product_id}`} className="primary-button px-3 py-2 text-[12px]" onClick={() => { onAdd(recToProduct(p), 1, p.base_unit); onClose(); }}>
                     <Plus size={13} /> Tambah

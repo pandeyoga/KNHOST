@@ -89,7 +89,7 @@ export default function IntercoTaxModal({ doc, onClose, onDone }) {
             <>
               <button type="button" onClick={() => setMode("cancel")} disabled={busy}
                       data-testid="interco-tax-open-cancel"
-                      className="secondary-button text-[#C0392B]">
+                      className="secondary-button text-kn-danger-text">
                 <Ban size={14} /> Batalkan Faktur
               </button>
               <button type="button" onClick={() => setMode("replace")} disabled={busy}
@@ -128,7 +128,7 @@ export default function IntercoTaxModal({ doc, onClose, onDone }) {
         </div>
 
         {state?.blocked_reason && (
-          <div className="flex items-start gap-2 rounded-lg bg-[#FFF4E5] px-3 py-2.5 text-[13px] text-[#8A5300]"
+          <div className="flex items-start gap-2 rounded-lg bg-kn-warning-soft px-3 py-2.5 text-fs-13 text-kn-warning-text"
                data-testid="interco-tax-blocked">
             <AlertTriangle size={15} className="mt-0.5 shrink-0" />
             <span>{state.blocked_reason}</span>
@@ -136,7 +136,7 @@ export default function IntercoTaxModal({ doc, onClose, onDone }) {
         )}
 
         {state?.needs_replacement && (
-          <div className="flex items-start gap-2 rounded-lg bg-[#FDEDE7] px-3 py-2.5 text-[13px] text-[#9B1C1C]"
+          <div className="flex items-start gap-2 rounded-lg bg-kn-danger-soft px-3 py-2.5 text-fs-13 text-kn-danger-text"
                data-testid="interco-tax-needs-replacement">
             <AlertTriangle size={15} className="mt-0.5 shrink-0" />
             <span>
@@ -157,8 +157,8 @@ export default function IntercoTaxModal({ doc, onClose, onDone }) {
         )}
 
         {!out && !state?.blocked_reason && (
-          <div className="rounded-lg border border-[#E5E5EA] bg-[#FAFBFC] p-3 space-y-2">
-            <label className="block text-xs font-medium text-[#3C3C43]">
+          <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3 space-y-2">
+            <label className="block text-fs-12 font-medium text-kn-neutral">
               NSFP resmi DJP (opsional — boleh diisi menyusul)
             </label>
             <input
@@ -166,9 +166,9 @@ export default function IntercoTaxModal({ doc, onClose, onDone }) {
               onChange={(e) => setNsfp(e.target.value)}
               placeholder="mis. 010.000-26.00000001"
               data-testid="interco-tax-nsfp-input"
-              className="w-full rounded-lg border border-[#E5E5EA] bg-white px-3 py-2 text-sm text-[#1D1D1F]"
+              className="w-full rounded-lg border border-kn-divider bg-white px-3 py-2 text-fs-13 text-kn-text"
             />
-            <p className="text-[11px] text-[#8E8E93]">
+            <p className="text-fs-12 text-kn-text-2">
               Tanpa NSFP, faktur tetap terbit dengan nomor internal — nomor seri resmi
               bisa ditambahkan setelah alokasi dari Coretax/e-Faktur.
             </p>
@@ -176,15 +176,15 @@ export default function IntercoTaxModal({ doc, onClose, onDone }) {
         )}
 
         {mode && (
-          <div className="rounded-lg border border-[#E5E5EA] bg-[#FAFBFC] p-3 space-y-2">
-            <label className="block text-xs font-medium text-[#3C3C43]">
+          <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3 space-y-2">
+            <label className="block text-fs-12 font-medium text-kn-neutral">
               Alasan {mode === "replace" ? "penggantian" : "pembatalan"} (wajib, minimal 5 huruf)
             </label>
             <textarea
               value={reason} rows={2}
               onChange={(e) => setReason(e.target.value)}
               data-testid="interco-tax-reason-input"
-              className="w-full rounded-lg border border-[#E5E5EA] bg-white px-3 py-2 text-sm text-[#1D1D1F]"
+              className="w-full rounded-lg border border-kn-divider bg-white px-3 py-2 text-fs-13 text-kn-text"
               placeholder="mis. ada retur sebagian sesudah faktur terbit"
             />
           </div>
@@ -196,9 +196,9 @@ export default function IntercoTaxModal({ doc, onClose, onDone }) {
 
 function Box({ label, value, testid }) {
   return (
-    <div className="rounded-lg border border-[#E5E5EA] bg-white p-3" data-testid={testid}>
-      <div className="text-[10px] uppercase tracking-wide text-[#8E8E93]">{label}</div>
-      <div className="mt-1 text-[15px] font-semibold text-[#1D1D1F] tabular-nums">{value}</div>
+    <div className="rounded-lg border border-kn-divider bg-white p-3" data-testid={testid}>
+      <div className="text-fs-12 text-kn-text-2">{label}</div>
+      <div className="mt-1 text-fs-16 font-semibold text-kn-text tabular-nums">{value}</div>
     </div>
   );
 }
@@ -209,23 +209,23 @@ function FakturCard({ title, doc, testid }) {
     recorded: "Tercatat", cancelled: "Dibatalkan",
   };
   return (
-    <div className="rounded-lg border border-[#E5E5EA] bg-white overflow-hidden" data-testid={testid}>
-      <div className="px-3 py-2 bg-[#F7F7F9] text-xs font-medium text-[#3C3C43]">{title}</div>
-      <div className="p-3 space-y-1 text-[13px]">
+    <div className="rounded-lg border border-kn-divider bg-white overflow-hidden" data-testid={testid}>
+      <div className="px-3 py-2 bg-kn-neutral-soft text-fs-12 font-medium text-kn-neutral">{title}</div>
+      <div className="p-3 space-y-1 text-fs-13">
         {doc ? (
           <>
-            <div className="font-semibold text-[#1D1D1F]">{doc.number}</div>
-            <div className="text-[#6E6E73]">Tanggal {fmtDate(doc.faktur_date)}</div>
-            <div className="text-[#6E6E73]">
+            <div className="font-semibold text-kn-text">{doc.number}</div>
+            <div className="text-kn-text-2">Tanggal {fmtDate(doc.faktur_date)}</div>
+            <div className="text-kn-text-2">
               DPP {formatCurrency(doc.dpp)} · PPN {formatCurrency(doc.ppn_amount)}
             </div>
-            <div className="text-[#6E6E73]">NSFP: {doc.nsfp || "belum diisi"}</div>
-            <span className="inline-flex mt-1 px-2 py-0.5 rounded text-[11px] bg-[#EAF2FF] text-[#0058CC]">
+            <div className="text-kn-text-2">NSFP: {doc.nsfp || "belum diisi"}</div>
+            <span className="inline-flex mt-1 px-2 py-0.5 rounded text-fs-12 bg-kn-action-soft text-kn-action">
               {STATUS_ID[doc.status] || doc.status}
             </span>
           </>
         ) : (
-          <span className="text-[#8E8E93]">Belum diterbitkan.</span>
+          <span className="text-kn-text-2">Belum diterbitkan.</span>
         )}
       </div>
     </div>

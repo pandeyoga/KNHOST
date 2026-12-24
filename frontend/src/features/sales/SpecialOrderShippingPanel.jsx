@@ -4,6 +4,7 @@ import { Loader2, Truck } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { formatQty } from "../../utils/formatters";
+import { PartialShipping } from "./SpecialOrderShared";
 
 const TASK_LABEL = { created: "Menunggu picking", scheduled: "Terjadwal", picking: "Picking", packing: "Packing", staging: "Staging", partially_shipped: "Terkirim sebagian", dispatched: "Surat Jalan terbit", escalated: "Eskalasi", cancelled: "Batal" };
 
@@ -27,9 +28,7 @@ export default function SpecialOrderShippingPanel({ order, currentUser, onUpdate
         <p className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]"><Truck size={12} /> Pengiriman ke pelanggan</p>
         {canPrepare && <button type="button" className="primary-button !py-1 text-[11px]" disabled={busy} onClick={prepare} data-testid="od-prepare-shipment-button">{busy ? <Loader2 size={12} className="spin" /> : <Truck size={12} />} Siapkan pengiriman</button>}
       </div>
-      <p className="text-[11px] text-[#6B6B73]">
-        Alur otomatis: hasil PO supplier / Order Makloon diterima gudang → stok direservasi ke SO {ch.so?.order_number || ch.so?.number || "(belum ada)"} → tugas Surat Jalan lahir → gudang pick &amp; dispatch → OD <b>Dikirim</b> → bukti terima → <b>Selesai</b>.
-      </p>
+      <PartialShipping order={order} />
       {order.shipping_error && <p className="mt-1 text-[11px] text-[#C0392B]" data-testid="od-shipping-error">{order.shipping_error}</p>}
       {err && <p className="mt-1 text-[11px] text-[#C0392B]">{err}</p>}
       <div className="mt-2 grid gap-2 sm:grid-cols-2">

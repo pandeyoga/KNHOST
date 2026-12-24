@@ -173,6 +173,7 @@ test("D-06 HP: antrean lintas tahap tanpa PO custom yang sudah ada di daftar kep
   expect(q(host, "mo-queue-pr1")).not.toBeNull();
   // R5 — lencana tab = pesanan khusus di HP (1) + antrean lintas tahap yang bisa diputus (sord_b, pr1).
   expect(q(host, "mobile-tab-btn-queue-badge").textContent).toBe("3");
+  await click(q(host, "mo-queue-buka-pr1"));                           // G7-L7: baris dibuka dulu, isinya terbaca, baru pintunya
   await click(q(host, "mo-queue-open-pr1"));
   expect(onOpenFull).toHaveBeenCalledWith("approval-inbox", "approval-inbox", { preset: { tab: "matrix" } });
 });
@@ -190,18 +191,20 @@ test("R5 HP: antrean lintas tahap hanya butir yang BISA diputus peran ini (can_d
   expect(q(host, "mo-queue-pr1")).not.toBeNull();
   expect(q(host, "mo-queue-sord_x")).toBeNull();
   expect(q(host, "mo-queue-pr2")).toBeNull();
-  expect(q(host, "mo-queue-stage-pr1").textContent).toBe("Permintaan Pembelian");   // label Matriks divisi desktop
-  expect(q(host, "mo-queue-count").textContent).toBe("(1)");
+  // G7-L7: jenisnya kini judul kelompok (dulu tertulis di tiap baris), jumlahnya di sebelah judul itu.
+  expect(q(host, "mo-jenis-purchase_request").textContent).toContain("Permintaan Pembelian");   // label Matriks divisi desktop
+  expect(q(host, "mo-jenis-jumlah-purchase_request").textContent).toBe("(1)");
   expect(q(host, "mobile-tab-btn-queue-badge").textContent).toBe("1");
-  expect(q(host, "mo-queue-note").textContent).toContain("1 dokumen di atas menunggu keputusan Anda");
+  expect(q(host, "mo-inbox-total").textContent).toContain("1");         // jumlah yang menunggu Anda pindah ke judul layar
   expect(q(host, "mo-queue-note").textContent).toContain("2 dokumen lintas tahap menunggu peran lain");
 
   // Peran yang tidak bisa memutus apa pun (kasus crawl: Finance melihat PR) → kosong, tanpa lencana.
   const FIN = { id: "u9", role: "finance", name: "Fina", permissions: { approval: ["view"] } };
   routeGet({ "/approvals/my-queue": { items: items.map((x) => ({ ...x, can_decide: false })) } });
   const fin = await mount(<MobileOpsApp user={FIN} onOpenFull={() => {}} />);
-  expect(q(fin.host, "mo-queue-empty").textContent).toContain("3 dokumen lintas tahap menunggu peran lain");
-  expect(q(fin.host, "mo-queue-count")).toBeNull();
+  expect(q(fin.host, "mo-inbox-empty")).not.toBeNull();
+  expect(q(fin.host, "mo-queue-note").textContent).toContain("3 dokumen lintas tahap menunggu peran lain");
+  expect(q(fin.host, "mo-jenis-purchase_request")).toBeNull();
   expect(q(fin.host, "mobile-tab-btn-queue-badge")).toBeNull();
 });
 

@@ -1,6 +1,6 @@
 /** SpecialOrderChainPanel — lini masa fase OD + rantai dokumen (OD ↔ Permintaan Desain ↔ Sample ↔ SKU ↔ PR ↔ SO) + referensi pelanggan. */
 import { useState } from "react";
-import { CheckCircle2, Circle, ExternalLink, Image as ImageIcon, Send, Upload } from "lucide-react";
+import { CheckCircle2, Circle, ExternalLink, Send, Upload } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ProductColorChip from "../../components/ProductColorChip";
 import AttachmentGallery from "../../components/AttachmentThumb";   // UAT 24 Okt (P17)
@@ -8,11 +8,14 @@ import { WantedColors } from "../../components/OrderBrief";   // G1-A
 import { openRnd } from "../rnd/rndDeepLink";
 import { SAMPLE_STATUS_META } from "../rnd/rndMeta";
 import { docStatus } from "./SpecialOrderShared";
+import { alamatFoto, fotoLain } from "./SpecialOrderItemsPanel";
+import Button from "../../components/Button";
 import { formatDate } from "../../utils/formatters";
 
 const TYPE_LABEL = { printing: "Kain printing", labdip: "Warna khusus (labdip)", handfeel: "Handfeel", proofing: "Proofing" };
 
-export default function SpecialOrderChainPanel({ order, canEdit, canRoute = canEdit, onChanged }) {
+/** `ringkas` — tahap per barang sudah tampil di atasnya (layar lacak): lini masa dokumen dilipat, dibuka bila perlu. */
+export default function SpecialOrderChainPanel({ order, canEdit, canRoute = canEdit, onChanged, ringkas = false }) {
   const ch = order.chain || {};
   const phases = ch.phases || [];
   const idx = Math.max(0, phases.findIndex(([k]) => k === ch.phase));
@@ -21,32 +24,34 @@ export default function SpecialOrderChainPanel({ order, canEdit, canRoute = canE
   const [msg, setMsg] = useState("");
   const routed = !!(order.design_request_id || (order.sample_ids || []).length);
   const approved = !["draft", "pending_approval", "cancelled"].includes(order.status);
+  const [pilihan, setPilihan] = useState(null);   // null = belum dipilih: ikut `ringkas`, yang baru diketahui sesudah data lacak datang
+  const buka = pilihan ?? !ringkas;
+  const foto = fotoLain(order);
 
   const upload = async (files) => {
     setBusy(true); setMsg("");
     try {
       for (const file of files) { const fd = new FormData(); fd.append("file", file); await axios.post(`${API}/special-orders/${order.id}/references`, fd); }
-      setMsg(`${files.length} referensi terunggah.`); onChanged?.();
+      setMsg(`${files.length} foto terunggah.`); onChanged?.();
     } catch (e) { setMsg(e.response?.data?.detail || "Unggah gagal."); } finally { setBusy(false); }
   };
   const route = async () => {
     setBusy(true); setMsg("");
-    try { await axios.post(`${API}/special-orders/${order.id}/route`); setMsg("Diteruskan ke Desainer / R&D."); onChanged?.(); }
+    try { await axios.post(`${API}/special-orders/${order.id}/route`); setMsg("Diteruskan ke desain dan R&D."); onChanged?.(); }
     catch (e) { setMsg(e.response?.data?.detail || "Gagal meneruskan."); } finally { setBusy(false); }
   };
 
   return (
     <div className="grid gap-3" data-testid="od-chain-panel">
+      {msg && <p className="text-fs-13 text-kn-action" role="status" data-testid="od-reference-msg">{msg}</p>}
       {/* M14/M15 (pemilik 16 Nov) — dulu 13 lencana tahap berderet mendatar + "Rantai dokumen" terpisah. Kini SATU lini
           masa VERTIKAL: tiap tahap = status (✓ selesai · ● berjalan · ○ belum), tanggal & pelaku / "menunggu sejak …",
           dokumen tahap itu (rantai dokumen dilebur ke sini), dan aksi HANYA di tahap yang berjalan. */}
       <section className="section-card !p-3" data-testid="od-chain">
         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-12 text-kn-text-2" data-testid="od-request-meta">
-          <span className="font-bold text-kn-text">Lini masa</span>
-          <span>Tipe: {(order.request_types || []).length === 0 ? <i>belum ditentukan (OD lama)</i>
-            : order.request_types.map((t) => TYPE_LABEL[t] || t).join(", ")}</span>
-          <span>· Detail: {order.detail_level === "full" ? "spesifikasi lengkap" : "hanya referensi"}</span>
-          {order.reference_notes ? <span>· {order.reference_notes}</span> : null}
+          <span className="text-fs-14 font-semibold text-kn-text">Dokumen tiap tahap</span>
+          {!ringkas && (order.request_types || []).length > 0 && <span>{order.request_types.map((t) => TYPE_LABEL[t] || t).join(", ")}</span>}
+          {ringkas && <Button jenis="teks" kecil testId="od-chain-toggle" aria-expanded={buka} onClick={() => setPilihan(!buka)}>{buka ? "Tutup" : "Lihat"}</Button>}
         </div>
         {order.spec && Object.values(order.spec).some((v) => (Array.isArray(v) ? v.length : v)) && (
           <p className="mb-2 text-fs-12 text-kn-text" data-testid="od-spec-summary">
@@ -55,32 +60,25 @@ export default function SpecialOrderChainPanel({ order, canEdit, canRoute = canE
         )}
         <WantedColors colors={order.spec?.color_targets} testId="od-spec-colors" className="mb-2" />
         {(order.routing_errors || []).length > 0 && <p className="mb-2 text-fs-12 text-kn-danger-text" data-testid="od-routing-errors">{order.routing_errors.join(" · ")}</p>}
-        <PhaseTimeline order={order} ch={ch} phases={phases} idx={idx} parallel={parallel}
+        {(buka || (approved && !routed && canRoute)) && <PhaseTimeline order={order} ch={ch} phases={phases} idx={idx} parallel={parallel}
           action={approved && !routed && canRoute ? (   /* POST /route → order.approve */
-            <button className="primary-button btn-sm" disabled={busy} data-testid="od-route-button" onClick={route}><Send size={12} /> Teruskan ke Desainer / R&amp;D</button>
-          ) : null} />
+            <Button jenis="utama" kecil icon={Send} sibuk={busy} testId="od-route-button" onClick={route}>Teruskan ke desain dan R&amp;D</Button>
+          ) : null} />}
       </section>
 
-      <section className="section-card !p-3" data-testid="od-references">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Referensi pelanggan · {(order.references || []).length}</p>
+      {(canEdit || foto.length > 0) && <section className="section-card !p-3" data-testid="od-references">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-fs-14 font-semibold text-kn-text">Foto dan berkas lain</p>
           {canEdit && (
-            <label className="secondary-button cursor-pointer !py-1 text-[11px]" data-testid="od-reference-upload-label">
-              <Upload size={12} /> Unggah foto / pattern / swatch
-              <input type="file" accept="image/*,.pdf" multiple className="hidden" data-testid="od-reference-upload" onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) upload(fs); e.target.value = ""; }} />
+            <label className="secondary-button btn-sm cursor-pointer" data-testid="od-reference-upload-label">
+              <Upload size={14} aria-hidden="true" /> {busy ? "Mengunggah…" : "Tambah foto"}
+              <input type="file" accept="image/*,.pdf" multiple className="hidden" disabled={busy} data-testid="od-reference-upload" onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) upload(fs); e.target.value = ""; }} />
             </label>
           )}
         </div>
-        {msg && <p className="mb-2 text-[11px] text-[#0058CC]" data-testid="od-reference-msg">{msg}</p>}
-        {(order.references || []).length === 0 ? (
-          <p className="flex items-center justify-center gap-1 rounded-lg border border-dashed border-[#D9D9DE] py-5 text-[11px] text-[#9A9BA3]"><ImageIcon size={14} /> belum ada referensi — unggah foto swatch / pattern dari pelanggan</p>
-        ) : (
-          /* UAT 24 Okt (P17) — referensi dibuka di lightbox halaman ini (dulu URL mentah di tab baru → 403 di PT lain). */
-          <AttachmentGallery size={88} showName testId="od-reference"
-            items={order.references.map((r) => ({ url: `${API}/special-orders/${order.id}/references/${r.id}`, filename: r.filename,
-              content_type: r.content_type, caption: r.caption }))} />
-        )}
-      </section>
+        {/* UAT 24 Okt (P17) — foto dibuka di halaman ini, bukan tab baru. Foto milik satu barang tampil di barangnya. */}
+        {foto.length > 0 && <div className="mt-2"><AttachmentGallery size={72} testId="od-reference" items={foto.map((r) => alamatFoto(order, r))} /></div>}
+      </section>}
     </div>
   );
 }
@@ -97,7 +95,7 @@ function phaseEvent(k, order, ch) {
   const hist = [...(order.status_history || [])].reverse().find((h) => h.status === k);
   if (hist) return { at: hist.timestamp || hist.at, by: hist.user_name || hist.user || "" };
   const samples = ch.samples || [];
-  if (k === "design" && ch.design_request) return { at: ch.design_request.created_at, by: ch.design_request.assigned_to_name || "" };
+  if (k === "design" && ch.design_request) return { at: ch.design_request.created_at, by: ch.design_request.assigned_name || "" };
   if (k === "sampling" && samples[0]) return { at: samples[0].created_at, by: "" };
   if (k === "sample_ready") { const s = samples.find((x) => x.finished_at || x.delivered_at); return s ? { at: s.finished_at || s.delivered_at, by: "" } : null; }
   if (k === "customer_review") { const d = (order.customer_decisions || []).slice(-1)[0]; return d ? { at: d.at || d.timestamp, by: d.by || d.user_name || "" } : null; }
@@ -109,7 +107,7 @@ function phaseEvent(k, order, ch) {
 function PhaseDocs({ k, order, ch }) {
   const samples = ch.samples || [];
   if (k === "design") {
-    if (!ch.design_request) return (order.request_types || []).includes("printing") ? <Doc muted>Permintaan desain lahir saat OD disetujui</Doc> : null;
+    if (!ch.design_request) return (order.request_types || []).includes("printing") ? <Doc muted>Dibuat saat pesanan disetujui</Doc> : null;
     return (
       <Doc testId="od-node-design">
         Permintaan desain <b className="font-mono">{ch.design_request.number}</b> · {ch.design_request.status_label || docStatus(ch.design_request.status)}
@@ -119,7 +117,7 @@ function PhaseDocs({ k, order, ch }) {
   }
   if (k === "sampling" || k === "sample_ready") {
     if (k === "sample_ready") return null;   // satu daftar sample di tahap sampling
-    if (!samples.length) return <Doc muted>{(order.request_types || []).includes("printing") ? "Proofing dibuat MD setelah desain ACC" : "Sample lahir saat OD disetujui"}</Doc>;
+    if (!samples.length) return <Doc muted>{(order.request_types || []).includes("printing") ? "Proofing dibuat MD setelah desain ACC" : "Dibuat saat pesanan disetujui"}</Doc>;
     return (
       <div data-testid="od-node-samples">
         {samples.map((x) => (

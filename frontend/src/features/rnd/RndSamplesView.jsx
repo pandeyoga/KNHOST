@@ -25,7 +25,8 @@ import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov �
 import { REVISION_FILTER_OPTIONS } from "../../components/RevisionProgress";
 import { useAppNav } from "../../context/AppNavContext";
 import useViewPreset from "../../hooks/useViewPreset";
-import { canWriteInScope, WRITE_BLOCK_HINT } from "../../utils/writeScope";
+import { WRITE_BLOCK_HINT } from "../../utils/writeScope";
+import { usePtBelumDipilih } from "../../components/EntityGatedButton";
 import SampleFormModal from "./SampleFormModal";
 import PicQueuePanel from "./PicQueuePanel";
 import SampleDetailPanel from "./SampleDetailPanel";
@@ -80,7 +81,7 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
   const canCreate = can(currentUser?.permissions, "rnd", "create");
   const canPic = can(currentUser?.permissions, "rnd", "assess");
   // UAT 24 Okt (audit UI tahap 2) — G5-63: mode "Semua badan usaha" hanya-lihat → tombol buat nonaktif.
-  const scopeWritable = canWriteInScope(selectedEntity);
+  const scopeWritable = !usePtBelumDipilih(selectedEntity || "all");
   const gallery = mode === "gallery";
   const serverPurpose = purposeParam(mode, purpose, galleryPurpose);
 

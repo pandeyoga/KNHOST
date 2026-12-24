@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, now_iso, rupiah
 from db import db
+from services import pintu_status
 from services import gl_service
 from services import return_qc2_flow as qflow   # RQC-T4 — cabang retur pemeriksaan dua tahap (`flow="qc2"`)
 from services import return_state as st
@@ -541,8 +542,8 @@ async def _apply(return_id: str, settlement_id: str, actor: Dict[str, Any]) -> D
         if final == st.REJECTED:
             upd.update({"rejected_by": actor.get("name", ""), "rejected_at": now,
                         "reject_reason": "Semua roll ditolak saat penyelesaian"})
-    await db.sales_returns.update_one({"id": return_id}, {**saga.finish_set(upd), **({"$push": _push} if _push else {})},
-                                      array_filters=[{"ev.id": settlement_id}])
+    await pintu_status.tulis("sales_returns", {"id": return_id}, {**saga.finish_set(upd), **({"$push": _push} if _push else {})},
+                                              array_filters=[{"ev.id": settlement_id}])
     if final and ret.get("status") == "approved" and not qflow.is_qc2(ret):   # RQC-T4 — SPK qc2 dipakai Rancamalang
         from services import inspection_service as ins
         await ins.close_unneeded_return_spk(return_id, actor, "Diselesaikan tanpa QC fisik (diskon dari foto/video / klaim ditolak)")
@@ -595,8 +596,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
             await _aas.reverse(source_id=cn["id"], date=now, actor=actor,
                                reason=f"nota kredit {cn.get('number', '')} dibatalkan · {reason}",
                                order_id=ret["order_id"])
-        await db.credit_notes.update_one({"id": cn["id"]}, {"$set": {"status": "void", "reversed": True, "reversed_at": now,
-                                                                  "reversal_reason": reason, "updated_at": now}})
+        await pintu_status.tulis("credit_notes", {"id": cn["id"]}, {"$set": {"status": "void", "reversed": True, "reversed_at": now,
+                                                                          "reversal_reason": reason, "updated_at": now}})
     if qc2:   # RQC-T5 — nilai dalam perjalanan: open/landed/lost → reversed (+ jurnalnya dibalik); tak melempar karena
         try:  # balapan/jurnal gagal. Galat tak terduga → kunci dilepas: langkah uang di atas idempoten, ulang meneruskan.
             for e in events:
@@ -653,7 +654,7 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
         upd.update({"status": st.CANCELLED, "reversed": True, "reversed_by": actor, "reversed_at": now, "reversal_reason": reason})
         from services import sales_return_transition as _srt
         _fin["$push"] = {"status_history": _srt.history_entry(st.CANCELLED, actor, reason, "roll_reverse")}
-    await db.sales_returns.update_one({"id": rid}, _fin)
+    await pintu_status.tulis("sales_returns", {"id": rid}, _fin)
     if qc2:   # RQC-T5 — keputusan "Diskon" terhapus → roll yang ditunggu berubah (penulis tunggal, INV-RQC-01)
         await qflow.refresh_goods_stage(rid)
     out = await db.sales_returns.find_one({"id": rid}, {"_id": 0})

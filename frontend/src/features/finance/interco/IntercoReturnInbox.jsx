@@ -30,32 +30,32 @@ function IncomingList({ rows, canAct, onDone }) {
     catch (e) { setMsg(errText(e)); }
     finally { setBusy(""); }
   };
-  if (!rows.length) return <p className="text-xs text-[#8E8E93]" data-testid="ic-inbox-incoming-empty">Tidak ada retur internal yang menunggu diterima.</p>;
+  if (!rows.length) return <p className="text-fs-12 text-kn-text-2" data-testid="ic-inbox-incoming-empty">Tidak ada retur internal yang menunggu diterima.</p>;
   return (
     <div className="space-y-2">
       {rows.map((r) => (
-        <div key={r.id} className="rounded-lg border border-[#E5E5EA] bg-white p-3 text-xs" data-testid={`ic-inbox-incoming-${r.id}`}>
+        <div key={r.id} className="rounded-lg border border-kn-divider bg-white p-3 text-fs-12" data-testid={`ic-inbox-incoming-${r.id}`}>
           <div className="flex flex-wrap items-center gap-2">
             <b className="font-mono">{r.number}</b>
-            <span className="text-[#6E6E73]">dari {r.buyer_entity_name} · kembar {r.counterpart_number} · {r.doc_date}</span>
-            <span className="rounded-full bg-[#FFF3DC] px-2 py-0.5 font-semibold text-[#9A6700]">{ST[r.status] || r.status}</span>
-            <span className="rounded-full bg-[#EAF2FF] px-2 py-0.5 text-[#0058CC]">Wajib diterima</span>
+            <span className="text-kn-text-2">dari {r.buyer_entity_name} · kembar {r.counterpart_number} · {r.doc_date}</span>
+            <span className="rounded-full bg-kn-warning-soft px-2 py-0.5 font-semibold text-kn-warning-text">{ST[r.status] || r.status}</span>
+            <span className="rounded-full bg-kn-action-soft px-2 py-0.5 text-kn-action">Wajib diterima</span>
             <b className="ml-auto">{formatCurrency(r.grand_total || 0)}</b>
           </div>
-          <p className="mt-1 text-[#3C3C43]">{(r.items || []).map((i) => `${i.product_name || i.sku} ${i.quantity} ${i.unit}`).join(" · ")}</p>
-          <p className="text-[#6E6E73]">Alasan: {r.reason}{r.source_sales_return_number ? ` · kasus ${r.source_sales_return_number}` : ""}
+          <p className="mt-1 text-kn-neutral">{(r.items || []).map((i) => `${i.product_name || i.sku} ${i.quantity} ${i.unit}`).join(" · ")}</p>
+          <p className="text-kn-text-2">Alasan: {r.reason}{r.source_sales_return_number ? ` · kasus ${r.source_sales_return_number}` : ""}
             {r.warehouse_transfer_code ? ` · tugas gudang ${r.warehouse_transfer_code} (${r.warehouse_transfer_status})` : ""}</p>
           {canAct && (
             <div className="mt-2 flex flex-wrap gap-2">
               {r.status === "draft" && <button type="button" data-testid={`ic-inbox-accept-${r.id}`} onClick={() => act(r, "approve")}
-                disabled={busy === r.id} className="primary-button !px-3 !py-1 text-xs"><Check size={12} /> Terima retur</button>}
+                disabled={busy === r.id} className="primary-button btn-sm"><Check size={12} /> Terima retur</button>}
               {r.status === "approved" && !r.warehouse_transfer_code && <button type="button" data-testid={`ic-inbox-task-${r.id}`} onClick={() => act(r, "warehouse-task")}
-                disabled={busy === r.id} className="secondary-button !px-3 !py-1 text-xs"><Truck size={12} /> Terbitkan tugas gudang</button>}
+                disabled={busy === r.id} className="secondary-button btn-sm"><Truck size={12} /> Terbitkan tugas gudang</button>}
             </div>
           )}
         </div>
       ))}
-      {msg && <p className="text-xs text-[#C62828]" data-testid="ic-inbox-msg">{msg}</p>}
+      {msg && <p className="text-fs-12 text-kn-danger-text" data-testid="ic-inbox-msg">{msg}</p>}
     </div>
   );
 }
@@ -66,10 +66,10 @@ function CaseCard({ c, canAct, onDone }) {
   const imgs = photos.filter((a) => (a.content_type || "").startsWith("image/"));
   const toggle = (id) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   return (
-    <div className="rounded-lg border border-[#E5E5EA] bg-white p-3" data-testid={`ic-inbox-case-${c.return_id}`}>
-      <p className="mb-1 text-xs font-semibold">Kasus {c.return_number} · batas retur supplier {c.supplier_window_days} hari dari terima</p>
+    <div className="rounded-lg border border-kn-divider bg-white p-3" data-testid={`ic-inbox-case-${c.return_id}`}>
+      <p className="mb-1 text-fs-12 font-semibold">Kasus {c.return_number} · batas retur supplier {c.supplier_window_days} hari dari terima</p>
       <div className="overflow-x-auto">
-        <table className="w-full text-[11px]"><tbody className="divide-y divide-[#F2F2F5]">
+        <table className="w-full text-fs-12"><tbody className="divide-y divide-kn-divider">
           {c.rows.map((r) => <DispositionRow key={r.roll_id} r={r} checked={sel.includes(r.roll_id)} onToggle={() => toggle(r.roll_id)} />)}
         </tbody></table>
       </div>
@@ -100,12 +100,12 @@ export default function IntercoReturnInbox({ entityId, canAct }) {
     <div className="section-card"><div className="section-body space-y-4" data-testid="ic-return-inbox">
       {err && <ErrorNotice message={err} onRetry={load} testId="ic-inbox-error" />}
       <div>
-        <h3 className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold"><Inbox size={15} /> Retur internal masuk ({data.counts.incoming || 0})</h3>
+        <h3 className="mb-2 inline-flex items-center gap-1.5 text-fs-13 font-semibold"><Inbox size={15} /> Retur internal masuk ({data.counts.incoming || 0})</h3>
         <IncomingList rows={data.incoming} canAct={canAct} onDone={load} />
       </div>
       <div>
-        <h3 className="mb-2 text-sm font-semibold">Roll menunggu keputusan ({data.counts.rolls || 0})</h3>
-        {!data.cases.length && <p className="text-xs text-[#8E8E93]" data-testid="ic-inbox-cases-empty">Tidak ada roll yang menunggu keputusan simpan / retur supplier / buang BS.</p>}
+        <h3 className="mb-2 text-fs-13 font-semibold">Roll menunggu keputusan ({data.counts.rolls || 0})</h3>
+        {!data.cases.length && <p className="text-fs-12 text-kn-text-2" data-testid="ic-inbox-cases-empty">Tidak ada roll yang menunggu keputusan simpan / retur supplier / buang BS.</p>}
         <div className="space-y-3">{data.cases.map((c) => <CaseCard key={c.return_id} c={c} canAct={canAct} onDone={load} />)}</div>
       </div>
     </div></div>

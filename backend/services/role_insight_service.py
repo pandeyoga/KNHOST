@@ -13,7 +13,7 @@ import role_registry as reg
 from services.custom_role_service import _HIDDEN, current_permissions, load_hidden_views, sync_registry
 
 TRAIT_TEXT = {"home_view": "Halaman awal", "data_scope": "Data yang terlihat", "kategori_kerja": "Kategori kerja",
-              "notify_like": "Notifikasi peran lain"}
+              "notify_like": "Notifikasi peran lain", "lingkup_kerja": "Lingkup kerja"}
 
 
 def _action_text(res: str, act: str) -> str:
@@ -57,8 +57,7 @@ def hypothetical_traits(rid: Optional[str], base: Optional[str],
             out[k] = [use_base] if k == "notify_like" else reg.traits_of(use_base)[k]
             follows.append(k)
         else:
-            out[k] = {"data_scope": "semua", "home_view": reg.PROFILE_HOME[0], "kategori_kerja": "",
-                      "notify_like": []}[k]
+            out[k] = reg.TRAIT_BLANK[k]
     if "home_view" in stored and not reg.home_allowed(out["home_view"], perms, out["kategori_kerja"] or ""):
         out["home_view"] = reg.PROFILE_HOME[0]   # sama dengan `apply_traits`: halaman awal tersimpan tanpa izin
     return out, follows, use_base if custom else ""
@@ -134,6 +133,7 @@ async def role_summary(rid: Optional[str], *, perms: Optional[Dict[str, Any]] = 
         "data_scope": {"value": t["data_scope"], "label": reg.DATA_SCOPE_LABEL.get(t["data_scope"], t["data_scope"])},
         "kategori": {"value": t["kategori_kerja"] or "",
                      "label": reg.WORK_CATEGORY_LABEL.get(t["kategori_kerja"] or "", t["kategori_kerja"])},
+        "lingkup": {"value": t["lingkup_kerja"], "label": reg.WORK_SCOPE_LABEL.get(t["lingkup_kerja"], "")},
         "cross_entity": cross,
         "approvals": await _approvals_of(rid, rank_label),
         "modules": modules,
@@ -141,7 +141,7 @@ async def role_summary(rid: Optional[str], *, perms: Optional[Dict[str, Any]] = 
         "follows_base": [f"{TRAIT_TEXT[k]} mengikuti {base_label}" for k in follows] if base_label else [],
         # G3-C (M39 b; 12-SW-07) — kelompok nominal yang tampil "Rp ••••" bagi peran ini + izin yang tidak berlaku
         # karena izin lihat nominal syaratnya tidak dipasang.
-        "nominal": peringatan_peran(perms or {}),
+        "nominal": peringatan_peran(perms or {}, t["lingkup_kerja"]),
     }
 
 
@@ -176,6 +176,8 @@ def _trait_value_text(key: str, value: Any) -> str:
         return reg.DATA_SCOPE_LABEL.get(value, value or "—")
     if key == "kategori_kerja":
         return reg.WORK_CATEGORY_LABEL.get(value or "", value or "—")
+    if key == "lingkup_kerja":
+        return reg.WORK_SCOPE_LABEL.get(value or "pt", value or "—")
     if key == "home_view":
         return (reg.HOME_BY_VIEW.get(value or "") or {}).get("label") or "—"
     names = [reg.role_label(v) for v in (value or [])]

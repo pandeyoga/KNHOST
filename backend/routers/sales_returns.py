@@ -10,7 +10,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, require_any_permission, audit, has_permission
 from core_utils import now_iso, new_id, strip_cost_fields, COST_SAFE_ROLES
-from entity_scope import entity_ctx, pt_dokumen, resolve_list_scope, resolve_scope_ids
+from entity_scope import cakupan_daftar, entity_ctx, pt_dokumen, resolve_scope_ids
 from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisionsIn,
                      ReturnInspectComplete, SalesReturnSettle, QuarantineReleaseInput,
                      RollOwnershipTransferInput, SalesToPurchaseReturnInput)
@@ -70,7 +70,7 @@ async def list_returns(
         q.update(opv.list_filter(status or ""))
     if order_id:    q["order_id"]    = order_id
     if return_type: q["return_type"] = return_type
-    q = resolve_list_scope("sales_returns", q, ctx, entity_id)
+    q = await cakupan_daftar("sales_returns", q, ctx, entity_id)
     q = line_scope.narrow(q, user, line, field=line_scope.LINES_FIELD)   # FASE L
     q = await _own_returns(q, user, mine)
 
@@ -114,7 +114,7 @@ async def sales_return_status_counts(request: Request,
     base: Dict[str, Any] = {"return_type": return_type} if return_type else {}
     if operator:
         base.update(opv.list_filter(""))   # F-11-layar — sama dengan daftar operator (RQC-T10: + qc2 per tahap barang)
-    base = resolve_list_scope("sales_returns", base, ctx, entity_id)
+    base = await cakupan_daftar("sales_returns", base, ctx, entity_id)
     base = line_scope.narrow(base, user, line, field=line_scope.LINES_FIELD)
     base = await _own_returns(base, user, mine)
     if q:
@@ -240,17 +240,19 @@ async def eligible_orders(request: Request, entity_id: Optional[str] = None) -> 
     `?page=&page_size=`. Validasi kumulatif klaim/roll tetap di pembuatan retur."""
     actor = await require_permission(request, "sales_return", "create")
     from services import sales_ownership
-    from services.return_rolls_service import ACTIVE, EPS
+    from services.return_rolls_service import ACTIVE, EPS, terkirim_tanpa_roll
     page, page_size, qs, _sort = get_page_params(request, default_size=20)
     shipped = {r["_id"]: float(r["q"] or 0) async for r in db.shipments.aggregate([
         {"$match": {"status": {"$ne": "cancelled"}}}, {"$unwind": "$rolls"},
         {"$group": {"_id": "$order_id", "q": {"$sum": "$rolls.length"}}}])}
+    for oid, qty in (await terkirim_tanpa_roll()).items():   # G6-C — kiriman lama tanpa roll tetap bisa diretur
+        shipped[oid] = shipped.get(oid, 0.0) + qty
     claimed = {r["_id"]: float(r["q"] or 0) async for r in db.sales_returns.aggregate([
         {"$match": {"status": {"$in": ACTIVE}}}, {"$unwind": "$items"},
         {"$group": {"_id": "$order_id", "q": {"$sum": "$items.quantity_returned"}}}])}
     open_ids = [oid for oid, qty in shipped.items() if oid and qty - claimed.get(oid, 0.0) > EPS]
     ctx = await entity_ctx(request)
-    query = resolve_list_scope("sales_orders", {"order_type": {"$ne": "sample"}, "id": {"$in": open_ids}}, ctx, entity_id)
+    query = await cakupan_daftar("sales_orders", {"order_type": {"$ne": "sample"}, "id": {"$in": open_ids}}, ctx, entity_id)
     query = sales_ownership.apply_scope(query, actor, None)
     query = line_scope.narrow(query, actor, "", field=line_scope.LINES_FIELD)
     query = merge_query(query, build_search(qs, ["number", "customer_name"]))
@@ -290,8 +292,11 @@ async def get_return(return_id: str, request: Request) -> Dict[str, Any]:
         for it in doc.get("items", []):
             if not it.get("sku"):
                 it["sku"] = _skus.get(it.get("product_id"), "")
+    doc["goods_open"] = qflow.goods_open(doc)   # G6-C — barang masih berjalan (pindai boleh walau uangnya selesai)
     if operator:   # F-11-layar — tanpa estimasi nilai & tanpa field uang tersimpan
         return opv.strip_money(doc)
+    from services import return_exception_service as rex
+    doc["window_exception"] = await rex.info_batas(doc, user)   # G6-C — dialog Setujui: lewat batas butuh alasan
     # UI/UX 2026-06 — NILAI per item untuk layar detail: harga diambil dari SO sumber.
     # SETELAH settle angka resminya adalah Nota Kredit; sebelum itu ini ESTIMASI
     # (dan diberi label demikian di layar) supaya pemutus tahu berapa rupiah yang
@@ -350,16 +355,16 @@ async def submit_return(return_id: str, request: Request) -> Dict[str, Any]:
 
 # ─── APPROVE (manager) : pending_approval → approved ─────────────────────────
 
-def _nilai_retur(ret: Dict[str, Any]) -> float:
-    """KF-T6 — nilai retur untuk `kontrol.retur_penjualan.batas_nominal` (Σ nilai baris)."""
-    total = 0.0
-    for it in ret.get("items") or []:
-        try:
-            total += float(it.get("line_total") or (float(it.get("quantity") or 0)
-                                                    * float(it.get("unit_price") or it.get("price") or 0)))
-        except (TypeError, ValueError):
-            continue
-    return round(total, 2)
+async def _nilai_retur(ret: Dict[str, Any], roll_qty_overrides: Optional[Dict[str, float]] = None) -> float:
+    """KF-T6 — nilai retur untuk `kontrol.retur_penjualan.batas_nominal`. RT-03 (G1-F): baris retur tidak menyimpan harga,
+    jadi nilainya dihitung `return_service.nilai_retur` (nilai Nota Kredit termasuk PPN). Kalau penyetuju mengoreksi
+    panjang di langkah yang sama, yang dinilai angka terbesar dari keduanya."""
+    nilai = await return_service.nilai_retur(ret)
+    if roll_qty_overrides:
+        from services.return_qc2_approval import _perkiraan_baru, roll_numbers
+        items, _ = _perkiraan_baru(ret, roll_qty_overrides, await roll_numbers(ret, extra=roll_qty_overrides), "", "", "")
+        nilai = max(nilai, await return_service.nilai_retur({**ret, "items": items}))
+    return nilai
 
 
 @router.post("/sales-returns/{return_id}/approve")
@@ -380,9 +385,13 @@ async def approve_return(
     if existing.get("status") == st.PENDING_APPROVAL:
         from services import dual_control as _dc
         await _dc.tolak_bila_pelaku_sama("retur_penjualan", existing, user, existing.get("entity_id", ""),
-                                         nominal=_nilai_retur(existing),
+                                         nominal=await _nilai_retur(
+                                             existing, payload.roll_qty_overrides if qflow.is_qc2(existing) else None),
                                          pengaju=[existing.get("created_by_id"), existing.get("created_by")])
     await _need_evidence(existing, "approve")
+    # G6-C — lewat batas: alasan & wewenang diperiksa sebelum putusan roll ikut tersimpan.
+    from services import return_exception_service as rex
+    lewat_batas = await rex.periksa_batas(existing, payload.window_reason, [d.dict() for d in payload.roll_decisions], user)
     if payload.roll_decisions:   # terima/tolak per roll di langkah ACC yang sama
         if not await has_permission(user, "sales_return", "decide_rolls"):
             from dependencies import denied   # PR-T6 (Z6)
@@ -400,6 +409,10 @@ async def approve_return(
     existing = await before_approve(existing, ack_flags=payload.ack_flags, ack_note=payload.ack_note,
                                     roll_qty_overrides=payload.roll_qty_overrides, actor=user)
     try:
+        if lewat_batas:
+            exc = await rex.catat_batas(existing, payload.window_reason, user)
+            await audit(user.get("name", ""), "sales_return_exception_decided", "sales_return", return_id,
+                        {"exception_id": exc["id"], "approve": True, "note": payload.window_reason})
         doc = await return_service.approve_return(
             return_id=return_id,
             approved_by=user.get("name", user.get("email", "")),
@@ -670,7 +683,7 @@ async def settle_return(
     if payload.return_warehouse_id:   # E4.1 — barang retur masuk ke gudang yang sah
         from services import warehouse_scope_service as whscope
         await whscope.assert_usable(payload.return_warehouse_id,
-                                   existing.get("entity_id") or ctx.active_entity_id,
+                                   "all" if ctx.lintas_pt_gudang else existing.get("entity_id") or ctx.active_entity_id,
                                    action="menerima barang retur di sini",
                                    field_label="Gudang retur")
     if payload.outcome == st.OUTCOME_NEGO and not (payload.payout or "").strip():
@@ -1122,7 +1135,7 @@ async def create_purchase_return_from_sales_return(
     if payload.warehouse_id:   # E4.1 — roll cacat keluar dari gudang yang sah
         from services import warehouse_scope_service as whscope
         await whscope.assert_usable(payload.warehouse_id,
-                                   existing.get("entity_id") or ctx.active_entity_id,
+                                   "all" if ctx.lintas_pt_gudang else existing.get("entity_id") or ctx.active_entity_id,
                                    action="mengembalikan barang dari sini")
     try:
         pr = await pr_svc.create_from_sales_return(
@@ -1335,7 +1348,7 @@ async def scan_return_journey(return_id: str, payload: JourneyScanPayload, reque
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
     await owner_scope.pagari(ret, "sales_returns", ctx)
     from services import warehouse_scope_service as whscope
-    ent = ret.get("entity_id") or ctx.active_entity_id
+    ent = "all" if ctx.lintas_pt_gudang else (ret.get("entity_id") or ctx.active_entity_id)
     await whscope.assert_usable(payload.warehouse_id, ent, action="menscan barang retur di sini", field_label="Gudang scan")
     if payload.stage == "dispatched":
         if not payload.to_warehouse_id:

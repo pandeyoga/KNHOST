@@ -13,18 +13,25 @@
  *  · Kartu angka = saringan cepat (klik → daftar tersaring; klik lagi → semua). Kartu gabungan "Aset / Beban" &
  *    "Kewajiban / Ekuitas" (tidak bisa ditindak) dicabut — jumlah per tipe kini di dropdown Tipe.
  *  · SATU bilah daftar: cari · tipe · lingkup · jumlah · muat ulang · + Tambah Akun.
+ *
+ * G7-L5 — satu tabel bertingkat menurut induk akun yang bisa dilipat (dulu satu tabel per tipe). Lencana yang sama di semua
+ * baris ("global", "Dipakai <PT>") dihapus: hanya yang berbeda ditulis (khusus PT, tidak dipakai, akun kontrol). Menyalakan /
+ * mematikan akun untuk satu PT, ubah, dan hapus ada di menu baris; klik baris = rincian & riwayat.
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  RefreshCw, Plus, BookOpen, Pencil, Trash2, X, Layers, Building2, ToggleLeft, ToggleRight, CheckCircle2, History,
-  PowerOff,
-} from "lucide-react";
+import { RefreshCw, Plus, BookOpen, Pencil, Trash2, Layers, Building2, History, Power, PowerOff } from "lucide-react";
 import { can } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
-import KNSelect from "../../components/KNSelect";
+import Button, { IconButton } from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import FilterSelect from "../../components/FilterSelect";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
+import TreeCell, { useTreeRows } from "../../components/TreeCell";
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
 import { entityShortById } from "../../utils/entityLabel";
@@ -35,8 +42,6 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { moneyDelete, moneyPatch } from "../../utils/moneyRequest";
 import { askConfirm } from "../../services/confirmService";
 
-// Dropdown bilah daftar selebar isinya (bukan selebar layar) — sama dengan contoh pola (Retur Pelanggan).
-const SELECT_CLS = "!h-auto !w-auto min-w-[150px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13";
 const GLOBAL_LABEL = "Template Global";
 
 /** Penjelasan lingkup (dulu bilah ungu permanen) — kini di ikon ? kepala halaman. */
@@ -45,8 +50,8 @@ export function teksLingkup(scopeEntityId, scopeLabel) {
     return `${GLOBAL_LABEL}: bagan akun bersama seluruh grup. Akun yang ditambah di sini dipakai semua PT. Pilih satu PT `
       + "di bilah atas untuk melihat bagan PT itu — akun khusus PT dan akun yang dimatikan hanya untuk PT itu.";
   }
-  return `Bagan ${scopeLabel}: akun berlencana "global" adalah warisan template grup (dipakai apa adanya); akun berlencana `
-    + `"khusus PT" hanya untuk ${scopeLabel}. Tombol "Dipakai ${scopeLabel}" menyalakan/mematikan akun hanya untuk PT ini — `
+  return `Bagan ${scopeLabel}: akun tanpa keterangan adalah warisan template grup (dipakai apa adanya); akun `
+    + `"khusus PT" hanya untuk ${scopeLabel}. Menu di ujung baris menyalakan/mematikan akun hanya untuk PT ini — `
     + "PT lain tidak terpengaruh, dan kode akun tetap bersama sehingga jurnal lama tetap sah. Template Global bisa dibuka "
     + "dari dropdown Lingkup di bilah daftar.";
 }
@@ -119,21 +124,20 @@ export default function ChartOfAccounts({ entities = [], currentUser, selectedEn
     };
   }, [accounts, scopeEntityId]);
 
-  const grouped = useMemo(() => {
+  const { urut, cocok } = useMemo(() => {
     const t = q.trim().toLowerCase();
     const pass = {
       postable: (a) => a.is_postable,
       inactive: (a) => a.is_active === false,
       override: (a) => Boolean(scopeEntityId) && a.entity_id === scopeEntityId,
     }[kind] || (() => true);
-    const rows = accounts.filter((a) => (!filterType || a.type === filterType) && pass(a)
-      && (!t || `${a.code} ${a.name}`.toLowerCase().includes(t)));
-    const g = {};
-    TYPE_ORDER.forEach((tp) => { g[tp] = []; });
-    rows.forEach((a) => { (g[a.type] = g[a.type] || []).push(a); });
-    TYPE_ORDER.forEach((tp) => g[tp].sort((x, y) => (x.code > y.code ? 1 : -1)));
-    return { g, count: rows.length };
+    const semua = [...accounts].sort((x, y) => (x.code > y.code ? 1 : -1));
+    return { urut: semua, cocok: semua.filter((a) => (!filterType || a.type === filterType) && pass(a)
+      && (!t || `${a.code} ${a.name}`.toLowerCase().includes(t))) };
   }, [accounts, filterType, q, kind, scopeEntityId]);
+  const pohon = useTreeRows(cocok, { idOf: (a) => a.code, parentOf: (a) => a.parent_code || "", all: urut });
+  const disaring = Boolean(q || filterType || kind);
+  const bersihkan = () => { setQ(""); setFilterType(""); setKind(""); };
 
   // Pelatihan 18 Nov (K01) — hapus akun dulu tanpa konfirmasi (sekali klik ikon sampah = akun hilang), dan di bagan PT
   // tombolnya juga tampil untuk akun warisan Template Global: klik → server diminta menghapus akun TEMPLATE (semua PT;
@@ -198,150 +202,76 @@ export default function ChartOfAccounts({ entities = [], currentUser, selectedEn
 
   return (
     <div data-testid="coa-view">
-      <DesktopOnlyNotice testId="coa-desktop-notice" what="Bagan Akun" />
+      <DesktopOnlyNotice testId="coa-desktop-notice" what="Bagan Akun" hint="Semua fungsi tetap bisa dipakai di HP." />
       <PageHeader icon={BookOpen} testId="coa-header" help={teksLingkup(scopeEntityId, scopeLabel)}
         title={<span data-testid="coa-title">Bagan Akun <span className="font-normal text-kn-text-2">· {scopeLabel}</span></span>} />
 
-      <MetricRow testId="coa-kpis" items={cards.map((c) => ({
+      <div className="mb-3"><MetricRow testId="coa-kpis" items={cards.map((c) => ({
         label: c.label, value: c.value, icon: c.icon, testId: `coa-kpi-${c.k}`,
         active: Boolean(c.kind) && kind === c.kind,
         onClick: () => setKind(kind === c.kind ? "" : c.kind),
-      }))} />
+      }))} /></div>
 
-      {notice && (
-        <div className="notice-bar success mt-3" data-testid="coa-notice">
-          <CheckCircle2 size={14} /> {notice}
-          <button type="button" onClick={() => setNotice("")} aria-label="Tutup"><X size={12} /></button>
-        </div>
-      )}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="coa-notice" />
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="coa-error" />
 
       <div className="mt-3">
-        <ListToolbar testId="coa-toolbar" count={loading ? null : `${grouped.count} akun`}
+        <ListToolbar testId="coa-toolbar" count={loading ? null : `${cocok.length} akun`}
           actions={(
             <>
-              <button type="button" data-testid="coa-refresh" className="icon-button" onClick={load} aria-label="Muat ulang"
-                title="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
-              {bolehUbah && (
-                <button type="button" data-testid="coa-add-toggle" className="primary-button whitespace-nowrap"
-                  onClick={() => setShowForm(true)}>
-                  <Plus size={14} /> Tambah Akun
-                </button>
-              )}
+              {pohon.adaInduk && <Button jenis="teks" onClick={pohon.gantiSemua} testId="coa-lipat-semua">{pohon.adaTerlipat ? "Buka semua" : "Lipat semua"}</Button>}
+              <IconButton icon={RefreshCw} label="Muat ulang" testId="coa-refresh" onClick={load} />
+              {bolehUbah && <Button jenis="utama" icon={Plus} testId="coa-add-toggle" onClick={() => setShowForm(true)}>Tambah akun</Button>}
             </>
           )}>
-          <SearchInput testId="coa-search" placeholder="Cari kode / nama akun…" value={q} onChange={setQ}
-            className="min-w-[200px] flex-1 sm:max-w-[300px]" />
-          <KNSelect data-testid="coa-filter-type" aria-label="Tipe akun" className={SELECT_CLS} value={filterType}
-            onValueChange={(v) => setFilterType(v || "")} placeholder="Semua tipe"
-            options={[{ value: "", label: `Semua tipe (${stats.total})` },
-              ...TYPE_ORDER.map((t) => ({ value: t, label: `${TYPE_META[t].label} (${stats.byType[t] || 0})` }))]} />
+          <SearchInput testId="coa-search" placeholder="Cari kode atau nama akun" value={q} onChange={setQ} />
+          <FilterSelect testId="coa-filter-type" ariaLabel="Tipe akun" value={filterType} onChange={(v) => setFilterType(v || "")}
+            options={[{ key: "", label: "Semua tipe", count: stats.total },
+              ...TYPE_ORDER.map((t) => ({ key: t, label: TYPE_META[t].label, count: stats.byType[t] || 0 }))]} />
           {/* M37 — satu PT di bilah atas: lingkup = PT itu; Template Global = satu pilihan di sini (bukan deret chip). */}
           {ptId && (
-            <KNSelect data-testid="coa-scope" aria-label="Lingkup" className={SELECT_CLS}
-              value={globalView ? "global" : "pt"} onValueChange={(v) => { setGlobalView(v === "global"); setKind(""); }}
-              options={[{ value: "pt", label: `Bagan ${ptLabel}` }, { value: "global", label: GLOBAL_LABEL }]} />
+            <FilterSelect testId="coa-scope" ariaLabel="Lingkup" value={globalView ? "global" : "pt"}
+              onChange={(v) => { setGlobalView(v === "global"); setKind(""); }}
+              options={[{ key: "pt", label: `Bagan ${ptLabel}` }, { key: "global", label: GLOBAL_LABEL }]} />
           )}
         </ListToolbar>
       </div>
 
-      <div className="section-card">
-        <div className="section-body">
-          {loading ? (
-            <div className="grid gap-2" data-testid="coa-loading">{[0, 1, 2, 3].map((i) => <div key={i} className="h-9 rounded bg-kn-neutral-soft animate-pulse" />)}</div>
-          ) : accounts.length === 0 ? (
-            <div data-testid="coa-empty" className="py-12 text-center text-fs-12 text-kn-text-2">
-              <BookOpen size={26} className="mx-auto mb-2 text-kn-neutral" />Belum ada akun.
-            </div>
-          ) : grouped.count === 0 ? (
-            <div data-testid="coa-empty-filter" className="py-8 text-center text-fs-12 text-kn-text-2">
-              Tidak ada akun yang cocok dengan saringan.
-            </div>
-          ) : (
-            <div className="space-y-4" data-testid="coa-groups">
-              {TYPE_ORDER.filter((t) => grouped.g[t] && grouped.g[t].length > 0).map((t) => (
-                <div key={t} data-testid={`coa-group-${t}`}>
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <span className={`text-[11px] font-bold uppercase tracking-wide rounded px-2 py-0.5 ${TYPE_META[t].tone}`}>{TYPE_META[t].label}</span>
-                    <span className="text-fs-12 text-kn-text-2">{grouped.g[t].length} akun</span>
-                  </div>
-                  {/* Audit UI 24 Okt (070 HP): tabel digulir di dalam kotak; kode akun tidak patah. */}
-                  <div className="overflow-x-auto rounded-md border border-[#EFF0F2]">
-                    <table className="w-full min-w-[560px] text-[12px]">
-                      <thead>
-                        <tr className="whitespace-nowrap border-b border-[#EFF0F2] bg-[#FAFBFC] text-left text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">
-                          <th className="w-[110px] px-3 py-1.5">Kode</th>
-                          <th className="px-3 py-1.5">Nama Akun</th>
-                          {scopeEntityId && <th className="w-[190px] px-3 py-1.5">Dipakai Entitas</th>}
-                          <th className="px-3 py-1.5 text-right">Jenis · Saldo Normal</th>
-                          <th className="w-[104px] px-3 py-1.5"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {grouped.g[t].map((a) => {
-                          const isOverride = scopeEntityId && a.entity_id === scopeEntityId;
-                          const usedHere = a.is_active !== false;
-                          return (
-                          <tr key={a.code + "|" + (a.entity_id || "g")} data-testid={`coa-row-${a.code}`} className={`border-b border-[#F5F5F7] last:border-0 ${a.is_postable ? "" : "bg-[#FAFBFC]"} ${scopeEntityId && !usedHere ? "opacity-60" : ""}`}>
-                            <td className="px-3 py-2 w-[110px]"><span className="whitespace-nowrap font-mono font-semibold text-[#3C3C43] tabular-nums">{a.code}</span></td>
-                            <td className="px-3 py-2">
-                              <span className={a.is_postable ? "text-[#1C1C1E]" : "font-bold text-[#3C3C43] uppercase text-[11px] tracking-wide"}>{a.name}</span>
-                              {a.is_active === false && !scopeEntityId && <span className="ml-2 text-fs-12 text-kn-danger-text">nonaktif</span>}
-                              {/* M37 — lencana baku (token), bukan ungu buatan sendiri. */}
-                              {isOverride && (
-                                <StatusBadge testId={`coa-badge-override-${a.code}`} tone="info" icon="tag" label="khusus PT"
-                                  className="ml-2" title={`Akun/penyesuaian khusus ${scopeLabel}`} />
-                              )}
-                              {scopeEntityId && !isOverride && (
-                                <StatusBadge testId={`coa-badge-global-${a.code}`} tone="neutral" icon="circle" label="global"
-                                  className="ml-2" title="Warisan Template Global (dipakai apa adanya)" />
-                              )}
-                              {/* PK-36 (IC-06) — akun kontrol: saldonya hanya berubah lewat dokumen buku pembantunya. */}
-                              {a.is_control && (
-                                <StatusBadge testId={`coa-badge-control-${a.code}`} tone="warning" icon="lock" label="Akun kontrol"
-                                  className="ml-2" title={`Hanya berubah lewat dokumen ${a.control_ledger_label || ""}`.trim()} />
-                              )}
-                            </td>
-                            {/* FASE E-4 (E4.4) — kolom "dipakai badan usaha ini" */}
-                            {scopeEntityId && (
-                              <td className="px-3 py-2 w-[190px]">
-                                <button type="button" data-testid={`coa-toggle-entity-active-${a.code}`}
-                                  disabled={togglingCode === a.code || !bolehUbah}
-                                  onClick={() => toggleEntityActive(a)}
-                                  title={usedHere
-                                    ? `Berhenti memakai akun ini di ${scopeLabel} (badan usaha lain tidak terpengaruh)`
-                                    : `Pakai akun ini di ${scopeLabel}`}
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                                    usedHere
-                                      ? "border-[#BDE5CC] bg-[#E6F6EC] text-[#1B7F4B] hover:border-[#1B7F4B]"
-                                      : "border-[#E5E5EA] bg-[#FAFBFC] text-[#8E8E93] hover:border-[#0058CC]"}`}>
-                                  {usedHere ? <ToggleRight size={13} /> : <ToggleLeft size={13} />}
-                                  {usedHere ? `Dipakai ${scopeLabel}` : `Tidak dipakai ${scopeLabel}`}
-                                </button>
-                              </td>
-                            )}
-                            <td className="whitespace-nowrap px-3 py-2 text-right text-[11px] text-[#6B6B73]">{a.is_postable ? "Detail" : "Kelompok"} · {a.normal_balance === "debit" ? "Debit" : "Kredit"}</td>
-                            <td className="px-3 py-2 w-[104px] text-right">
-                              <div className="inline-flex items-center gap-1">
-                                <button data-testid={`coa-detail-${a.code}`} className="icon-button" onClick={() => setDetailAcc(a)} aria-label="Detail akun" title="Detail & riwayat perubahan"><History size={13} /></button>
-                                {bolehUbah && <button data-testid={`coa-edit-${a.code}`} className="icon-button" onClick={() => setEditAcc(a)} aria-label="Ubah"><Pencil size={13} /></button>}
-                                {bolehUbah && (scopeEntityId ? isOverride : !a.system) && (
-                                  <button data-testid={`coa-delete-${a.code}`} className="icon-button text-[#C0392B]" onClick={() => removeAccount(a)} disabled={deletingCode === a.code} aria-label="Hapus"><Trash2 size={13} /></button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      <ResponsiveTable testId="coa-table" rows={pohon.rows} rowKey={(a) => `${a.code}|${a.entity_id || "g"}`} loading={loading} what="akun"
+        filtered={disaring} onReset={bersihkan} rowTestId={(a) => `coa-row-${a.code}`} onRowClick={setDetailAcc} activeKey={detailAcc ? `${detailAcc.code}|${detailAcc.entity_id || "g"}` : undefined}
+        rowClassName={(a) => `${a.is_postable ? "" : "font-bold"} ${a.is_active === false ? "text-kn-text-2" : ""}`.trim()}
+        empty={disaring ? undefined : <EmptyState testId="coa-empty" title="Belum ada akun." text="Akun pertama ditambah lewat Tambah akun." />}
+        columns={[
+          { key: "code", header: "Kode", mobile: "subtitle", lebar: 220,
+            render: (a) => <TreeCell pohon={pohon} row={a} testId={`coa-lipat-${a.code}`} label={a.name}><span className="tabular-nums text-kn-action">{a.code}</span></TreeCell> },
+          { key: "name", header: "Nama akun", mobile: "title", lebar: 420 },
+          { key: "type", header: "Tipe", mobile: "badge", render: (a) => TYPE_META[a.type]?.label || a.type },
+          { key: "normal_balance", header: "Saldo normal", mobile: "field", priority: 1, render: (a) => (a.normal_balance === "debit" ? "Debit" : "Kredit") },
+          { key: "ket", header: "Keterangan", mobile: "badge", render: (a) => {
+            const khusus = scopeEntityId && a.entity_id === scopeEntityId;
+            const isi = [
+              // PK-36 (IC-06) — akun kontrol: saldonya hanya berubah lewat dokumen buku pembantunya.
+              a.is_control && <StatusBadge key="k" testId={`coa-badge-control-${a.code}`} tone="warning" icon="lock" label="Akun kontrol"
+                title={`Hanya berubah lewat dokumen ${a.control_ledger_label || ""}`.trim()} />,
+              khusus && <StatusBadge key="o" testId={`coa-badge-override-${a.code}`} tone="info" icon="tag" label="khusus PT" title={`Akun/penyesuaian khusus ${scopeLabel}`} />,
+              a.is_active === false && <StatusBadge key="n" testId={`coa-badge-inactive-${a.code}`} tone="neutral" icon="circle"
+                label={scopeEntityId ? "Tidak dipakai" : "Nonaktif"} />,
+            ].filter(Boolean);
+            return isi.length ? <span className="inline-flex gap-1.5">{isi}</span> : <span aria-hidden="true" />;
+          } },
+        ]}
+        actions={(a) => (
+          <RowMenu label={`Aksi ${a.code} ${a.name}`} testId={`coa-menu-${a.code}`} items={[
+            { key: "detail", label: "Rincian dan riwayat", icon: History, onClick: () => setDetailAcc(a), testId: `coa-detail-${a.code}` },
+            bolehUbah && { key: "ubah", label: "Ubah akun", icon: Pencil, onClick: () => setEditAcc(a), testId: `coa-edit-${a.code}` },
+            // FASE E-4 (E4.4) — nyalakan/matikan akun hanya untuk PT yang dibuka.
+            bolehUbah && scopeEntityId && { key: "pakai", icon: a.is_active === false ? Power : PowerOff, disabled: togglingCode === a.code,
+              label: a.is_active === false ? `Pakai di ${scopeLabel}` : `Berhenti pakai di ${scopeLabel}`, onClick: () => toggleEntityActive(a),
+              testId: `coa-toggle-entity-active-${a.code}` },
+            bolehUbah && (scopeEntityId ? a.entity_id === scopeEntityId : !a.system) && { key: "hapus", label: "Hapus akun", icon: Trash2, bahaya: true,
+              disabled: deletingCode === a.code, onClick: () => removeAccount(a), testId: `coa-delete-${a.code}` },
+          ]} />
+        )} />
 
       <AddAccountModal open={showForm} scopeEntityId={scopeEntityId} scopeLabel={scopeLabel}
         parentOptions={parentOptions} onClose={() => setShowForm(false)}

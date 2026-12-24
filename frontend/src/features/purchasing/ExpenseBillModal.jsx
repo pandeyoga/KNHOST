@@ -208,7 +208,7 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
       </div>
       <div className="mt-3">
         <Field label="Catatan">
-          <textarea className="field min-h-[56px]" data-testid="expense-bill-notes" value={form.notes || ""} onChange={set("notes")} />
+          <textarea className="field" data-testid="expense-bill-notes" value={form.notes || ""} onChange={set("notes")} />
         </Field>
       </div>
     </FormModal>

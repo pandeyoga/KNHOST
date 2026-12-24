@@ -59,12 +59,12 @@ export default function IntercoCancelModal({ doc, onClose, onCancelled }) {
       )}>
       <div className="space-y-3">
         {!perluAlasan && (
-          <p className="text-[12px] text-[#6E6E73]" data-testid="interco-cancel-draft-note">
+          <p className="text-fs-12 text-kn-text-2" data-testid="interco-cancel-draft-note">
             Dokumen masih draf — belum ada jurnal, jadi tidak ada yang dibalik.
           </p>
         )}
         {perluAlasan && (
-          <div className="flex items-start gap-2 rounded-lg bg-[#FFF7E6] border border-[#FFE1A8] px-3 py-2.5 text-[12px] text-[#8A5A00]">
+          <div className="flex items-start gap-2 rounded-lg bg-kn-warning-soft border border-kn-divider px-3 py-2.5 text-fs-12 text-kn-warning-text">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" />
             <span>
               Transaksi ini sudah dikonfirmasi, jadi jurnalnya akan <b>dibalik di kedua
@@ -74,8 +74,8 @@ export default function IntercoCancelModal({ doc, onClose, onCancelled }) {
           </div>
         )}
         <div>
-          <label className="block text-xs font-medium text-[#3C3C43] mb-1">
-            Alasan pembatalan {perluAlasan ? <span className="text-[#C0392B]">*</span> : <span className="text-[#8E8E93]">(opsional)</span>}
+          <label className="block text-fs-12 font-medium text-kn-neutral mb-1">
+            Alasan pembatalan {perluAlasan ? <span className="text-kn-danger-text">*</span> : <span className="text-kn-text-2">(opsional)</span>}
           </label>
           <textarea
             data-testid="interco-cancel-reason"
@@ -86,14 +86,14 @@ export default function IntercoCancelModal({ doc, onClose, onCancelled }) {
             className="textarea w-full"
           />
           {kurang && (
-            <p className="text-[11px] text-[#C0392B] mt-1">
+            <p className="text-fs-12 text-kn-danger-text mt-1">
               Minimal 5 huruf supaya jejak koreksinya berguna saat diaudit.
             </p>
           )}
         </div>
         {err && (
           <div data-testid="interco-cancel-error"
-               className="rounded-lg bg-[#FDEDE7] border border-[#F7C3B4] text-[#9B1C1C] text-[12px] px-3 py-2">
+               className="rounded-lg bg-kn-danger-soft border border-kn-divider text-kn-danger-text text-fs-12 px-3 py-2">
             {err}
           </div>
         )}

@@ -1,5 +1,5 @@
 /**
- * AdminView — master data generik + Integrasi & Audit (dipakai ulang di beberapa hub lewat prop `only`).
+ * AdminView — master data generik (dipakai ulang di beberapa hub lewat prop `only`).
  *
  * Fase 3 · P2 (keputusan pemilik 26 Okt):
  *  · D-01 — tab "Template Dokumen" DICABUT: form terlengkapnya (`DocTemplateForm`) kini di Pengaturan › Dokumen &
@@ -9,20 +9,14 @@
  *  · D-05 — "Buat Pelanggan" (Impor/Ekspor & Status) membuka `CustomerFormModal` (form pelanggan LENGKAP yang sama
  *    dengan CRM/POS) — form 8 isian di sini dihapus.
  *  · L-01 — tab internal (pil) → `PageTabs`; testid `admin-tab-<id>-button` dipertahankan (tur).
- *  · Jejak audit diekstrak ke `AdminAuditList.jsx` (batas 500 baris).
+ *  · Integrasi & catatan audit dipisah ke `IntegrationsAuditView.jsx` (G7-L6).
  */
-import KNDatePicker from "@/components/KNDatePicker";
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { RefreshCw, Plus, Check, AlertTriangle, Filter } from "lucide-react";
+import { Plus, Check, AlertTriangle } from "lucide-react";
 import CategoryManager from "./CategoryManager";
 import { useMasterCustomers, MASTER_CUSTOMER_CSV } from "./useMasterCustomers";
 import ErrorNotice from "../../components/ErrorNotice";
 import PaginationBar from "../../components/PaginationBar";
-import IntegrationsPanel from "./IntegrationsPanel";
-import GeminiIntegrationPanel from "./GeminiIntegrationPanel";
-import OpenAiIntegrationPanel from "./OpenAiIntegrationPanel";
-import WhatsAppConnectionPanel from "./WhatsAppConnectionPanel";
-import AdminAuditList from "./AdminAuditList";
 import FormModal from "../../components/FormModal";
 import PageTabs from "../../components/PageTabs";
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
@@ -43,8 +37,8 @@ import { can } from "../../config/roles";
 // "Users" pindah ke "Badan Usaha & Akses". FASE E-4 — tab "Warehouse" pindah ke "Gudang (Master)". Fase 3 · P2 —
 // tab "Satuan (UOM)" & "Template Dokumen" pindah ke layar utamanya (lihat kepala berkas).
 const ALL_TABS = [
-  ["products", "Produk"], ["categories", "Kategori"], ["customers", "Pelanggan"], ["integrations", "Integrasi AI"], ["audit", "Jejak Audit"],
-];
+  ["products", "Produk"], ["categories", "Kategori"], ["customers", "Pelanggan"],
+];   // G7-L6 — integrasi & catatan audit pindah ke IntegrationsAuditView (alamat `admin`)
 const TAB_SINGULAR = { products: "Produk", customers: "Pelanggan" };
 const tabLabel = Object.fromEntries(ALL_TABS);
 const statusLabel = (row) => ((row.status || (row.active === false ? "inactive" : "active")) === "inactive" ? "Nonaktif" : "Aktif");
@@ -68,16 +62,11 @@ function CustomerCreditFact({ row }) {
 
 export default function AdminView({
   data,
-  auditLogs,
-  auditFilters,
-  setAuditFilters,
   onAdminPatch,
   onAdminDelete,
   onImportMaster,
   onExportMaster,
-  onRefreshAudit,
   onShowDetail,
-  onSeedDemo,
   onReload,   // FASE F — muat ulang data master setelah produk dirilis ke produksi
   currentUser,
   only,   // opsional: array tab id (mis. ["products"]) untuk embed master data di domain hub
@@ -240,12 +229,6 @@ export default function AdminView({
     setImportPreview(result);
     setImportLoading(false);
   };
-  const [modalBusy, setModalBusy] = useState(false);
-  const runAuditFilter = async () => {
-    setModalBusy(true);
-    try { onRefreshAudit(); setShowCreateForm(false); } finally { setModalBusy(false); }
-  };
-
   return (
     <div data-testid="admin-view">
       {!embedded && (
@@ -265,35 +248,14 @@ export default function AdminView({
       </section>
       )}
       {tab === "categories" && <CategoryManager onChanged={loadCategories} />}
-      {/* KP-T8 (KP-32) — kunci layanan luar & koneksi WhatsApp dijaga izin `integration.manage` (bukan `hr.manage_settings`). */}
-      {tab === "integrations" && (can(currentUser?.permissions, "integration", "manage")
-        ? <div className="grid gap-3"><IntegrationsPanel canManage /><WhatsAppConnectionPanel canManage /><GeminiIntegrationPanel /><OpenAiIntegrationPanel /></div>
-        : <p className="text-fs-12 text-kn-text-2" data-testid="integrations-denied">Anda belum punya akses untuk mengatur integrasi. Minta Admin menambahkan akses &apos;Pusat Pengaturan&apos;.</p>)}
-      {/* Audit UI 099 — "Reset Demo Data" (menghapus data) di zona berbahaya terpisah. */}
-      {!embedded && onSeedDemo && tab === "integrations" && (
-        <section className="section-card mt-3" data-testid="admin-danger-zone">
-          <div className="section-head">
-            <div className="min-w-0">
-              <span className="kicker !text-[#C0392B]">Zona berbahaya</span>
-              <h2>Reset data demo</h2>
-              <p className="text-[11.5px] text-[#6B6B73]">Menghapus seluruh data lalu mengisi ulang dengan data contoh. Hanya untuk lingkungan uji/demo — tidak bisa dibatalkan.</p>
-            </div>
-            <button data-testid="admin-seed-demo-button" onClick={onSeedDemo}
-              className="ml-auto secondary-button !text-[#C0392B] !border-[#F1CFCB] hover:!bg-[#FDF3F2]"
-              title="Hapus semua data & isi ulang dengan data demo (tidak bisa dibatalkan)">
-              <RefreshCw size={13} /> Reset Data Demo
-            </button>
-          </div>
-        </section>
-      )}
-      {tab !== "categories" && tab !== "integrations" && (
+      {tab !== "categories" && (
       <section className="flex flex-col gap-3">
         {/* FASE P4 — form master data = POP-UP; tombolnya di ATAS daftar. KODE — Produk: tanpa "Buat Produk". */}
         {tab === "products" && <p data-testid="admin-products-create-note" className="self-start text-fs-12 text-kn-text-2">
           Produk baru dibuat dari Induk Artikel — kode produk dibuat otomatis dari induknya.{" "}
           {onCreateFamily && can(currentUser?.permissions, "product", "create") && <button type="button"
             data-testid="admin-products-create-family" className="link-button" onClick={onCreateFamily}>Buat induk artikel</button>}</p>}
-        {tab !== "audit" && tab !== "products" && (
+        {tab !== "products" && (
           <button data-testid="toggle-admin-create-form-button" className="primary-button self-start"
             disabled={tab === "customers" && !canWrite} title={tab === "customers" && !canWrite ? writeBlockHint : undefined}
             onClick={() => setShowCreateForm(true)}>
@@ -310,16 +272,12 @@ export default function AdminView({
         <FormModal
           open={showCreateForm && tab !== "customers"}
           onClose={() => setShowCreateForm(false)}
-          title={tab === "audit" ? "Filter Jejak Audit" : editingProductId ? "Ubah Produk" : `Buat ${TAB_SINGULAR[tab] || "Data Master"}`}
-          subtitle={tab === "products" ? "Data induk produk. Harga di sini = harga dasar untuk pesanan BARU; pesanan yang sudah dibuat tidak berubah."
-            : "Persempit jejak audit berdasarkan pelaku, modul, aksi, dan rentang tanggal."}
-          icon={tab === "audit" ? Filter : Plus}
+          title={editingProductId ? "Ubah Produk" : `Buat ${TAB_SINGULAR[tab] || "Data Master"}`}
+          subtitle={tab === "products" ? "Data induk produk. Harga di sini = harga dasar untuk pesanan BARU; pesanan yang sudah dibuat tidak berubah." : ""}
+          icon={Plus}
           size="md"
           testId="admin-create-form"
-          onSubmit={tab === "audit" ? runAuditFilter : null}
-          submitLabel="Terapkan Filter"
-          busy={modalBusy}
-          submitTestId={tab === "audit" ? "refresh-audit-button" : ""}
+          onSubmit={null}
         >
           {tab === "products" && (
             <ProductMasterForm
@@ -337,38 +295,17 @@ export default function AdminView({
               removeConv={removeConv}
             />
           )}
-          {tab === "audit" && <div data-testid="audit-filter-panel" className="grid gap-2">
-            <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Pelaku
-              <input data-testid="audit-actor-filter-input" className="field" placeholder="nama / email pelaku" value={auditFilters.actor} onChange={(e) => setAuditFilters({ ...auditFilters, actor: e.target.value })} /></label>
-            <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Modul / entitas
-              <input data-testid="audit-module-filter-input" className="field" placeholder="mis. pengguna, pesanan" value={auditFilters.module} onChange={(e) => setAuditFilters({ ...auditFilters, module: e.target.value })} /></label>
-            <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Kunci aksi
-              <input data-testid="audit-action-filter-input" className="field" placeholder="mis. masuk, buat" value={auditFilters.action} onChange={(e) => setAuditFilters({ ...auditFilters, action: e.target.value })} /></label>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Dari tanggal
-                <KNDatePicker data-testid="audit-date-from-input" placeholder="Dari" value={auditFilters.date_from} onChange={(v) => setAuditFilters({ ...auditFilters, date_from: v })} /></label>
-              <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Sampai tanggal
-                <KNDatePicker data-testid="audit-date-to-input" placeholder="Sampai" min={auditFilters.date_from} value={auditFilters.date_to} onChange={(v) => setAuditFilters({ ...auditFilters, date_to: v })} /></label>
-            </div>
-          </div>}
         </FormModal>
         <div className="section-card">
           <div className="section-head flex items-center justify-between gap-2">
-            <h2>{tab === "audit" ? "Jejak Audit" : `Daftar ${tabLabel[tab] || "Data"}`}</h2>
-            {tab === "audit" && (
-              <button type="button" data-testid="toggle-admin-create-form-button" className="secondary-button text-[11px]" onClick={() => setShowCreateForm(true)}>
-                <Filter size={13} /> Filter
-              </button>
-            )}
-            {tab !== "audit" && (
-              <button type="button" data-testid="admin-toggle-import-export" className="secondary-button text-[11px]"
-                onClick={() => setShowImportExport((v) => !v)}>
-                {showImportExport ? "Tutup Impor / Ekspor" : "Impor / Ekspor CSV"}
-              </button>
-            )}
+            <h2>{`Daftar ${tabLabel[tab] || "Data"}`}</h2>
+            <button type="button" data-testid="admin-toggle-import-export" className="secondary-button text-[11px]"
+              onClick={() => setShowImportExport((v) => !v)}>
+              {showImportExport ? "Tutup Impor / Ekspor" : "Impor / Ekspor CSV"}
+            </button>
           </div>
           <div className="section-body">
-          {tab !== "audit" && showImportExport && <div data-testid="admin-import-export-panel" className="mb-3 grid gap-2 rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
+          {showImportExport && <div data-testid="admin-import-export-panel" className="mb-3 grid gap-2 rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
             <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Impor / Ekspor massal — {tabLabel[tab] || currentResource}</p>
             <p className="text-[10.5px] text-[#6B6B73]">Unggah CSV/XLSX untuk membuat atau memperbarui banyak baris sekaligus. Gunakan <b>Pratinjau (dry-run)</b> dulu untuk melihat dampaknya tanpa menyimpan.</p>
             {currentResource === "customers" && (
@@ -414,8 +351,6 @@ export default function AdminView({
               </div>
             )}
           </div>}
-          {tab === "audit" && <AdminAuditList auditLogs={auditLogs} scopeEntities={scopeEntities} onShowDetail={onShowDetail} />}
-          {tab !== "audit" && (
           <div className="grid gap-2">
             {tab === "products" && (
               <>
@@ -474,7 +409,7 @@ export default function AdminView({
                       {Number(row.gramasi) > 0 && <span className="status-pill pill-muted tabular-nums">{row.gramasi} gsm</span>}
                       {row.needs_review && (
                         <span data-testid={`admin-product-needs-review-${row.id}`} className="status-pill pill-warning">
-                          <AlertTriangle size={10} /> Perlu dilengkapi
+                          <AlertTriangle size={10} /> {Number(row.price) === 0 ? "Harga belum ada" : "Perlu dilengkapi"}
                         </span>
                       )}
                       {row.exclusivity === "sales_tertentu" && (
@@ -499,7 +434,6 @@ export default function AdminView({
                 exportConfig={{ columns: MASTER_CUSTOMER_CSV, rows: custList.items, fetchAll: custList.fetchAll, filename: "pelanggan" }} />
             )}
           </div>
-          )}
           </div>
         </div>
       </section>

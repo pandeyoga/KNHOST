@@ -13,13 +13,13 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso
 from db import db
+from services import pintu_status
 from dependencies import audit
 from entity_scope import EntityContext
 from services import dn_rules as R
 from services import grn_state as _grn_state   # FIX-6 — tabel transisi GRN (jejak status_history)
 from services.config_resolver import value_of
 from services.goods_receipt_service import _convert, cas, load, norm_dn, open_pos, require_status
-from pymongo import ReturnDocument
 from services.ocr_openai_client import OcrError, extract
 from services.ocr_sj_v2 import PROMPT_VERSION
 
@@ -519,7 +519,8 @@ async def read_grn(grn_id: str, expected_version: int, actor: Dict[str, Any], ct
                                "runs": (grn.get("extraction") or {}).get("runs", []) + runs + [
                                    {"run_id": run_id, "role": "primary", "status": "failed", "error_code": code,
                                     "at": now_iso()}]}}
-    doc = await db.goods_receipts.find_one_and_update(
+    doc = await pintu_status.ambil(
+        "goods_receipts",
         # KN-E26 — hasil yang sudah dibayar tetap disimpan walau penyapu sempat menandai run INI timeout.
         {"id": grn_id, "$or": [{"status": "reading"},
                                {"status": "review", "extraction.error_code": "OCR_TIMEOUT",
@@ -528,7 +529,7 @@ async def read_grn(grn_id: str, expected_version: int, actor: Dict[str, Any], ct
          # FIX-6 — jejak status_history (tabel transisi GRN `grn_state`, aksi `read_done`).
          "$push": {"status_history": _grn_state.history_entry("review", actor["name"], "hasil baca otomatis",
                                                               "read_done")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        projection={"_id": 0})
     if not doc:
         from services.goods_receipt_service import state_changed
         raise state_changed()

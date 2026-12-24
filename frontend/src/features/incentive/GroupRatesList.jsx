@@ -12,15 +12,20 @@
  * menolak 403 berkalimat); M6 — konfirmasi hapus menyebut tingkat pengganti per tingkat.
  */
 import { useCallback, useEffect, useState } from "react";
-import { History, Pencil, Trash2 } from "lucide-react";
+import { History, Trash2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import AuditHistoryPanel from "../../components/AuditHistoryPanel";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
 import { askReason } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency } from "../../utils/formatters";
+import { angkaRp } from "../finance/ReportTable";
 import { canCurrent } from "../../config/roles";
 import RateFormModal from "./RateFormModal";
 
@@ -91,46 +96,29 @@ export default function GroupRatesList({ bawaanBatas, bolehUbahGrup = true, dasa
     <div className="space-y-2" data-testid="group-rates">
       {!canCurrent("sales_force", "update") ? <p className="text-fs-12 text-kn-text-2" data-testid="group-rates-why">Mengubah tarif komisi butuh akses Ubah di modul Pengawasan Tim Sales & Kredit.</p>
         : bolehUbahGrup === false && <p className="text-fs-12 text-kn-text-2" data-testid="group-rates-locked">{TEKS_GRUP_TARIF_TERKUNCI}</p>}
-      {notice && <div className="notice-bar success" data-testid="group-rates-notice"><span className="text-fs-12">{notice}</span></div>}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="group-rates-notice" />
       {aksiErr && <ErrorNotice testId="group-rates-error" message={aksiErr} onDismiss={() => setAksiErr("")} />}
-      {state === "loading" ? (
-        <p className="text-fs-13 text-kn-text-2" role="status" data-testid="group-rates-loading">Memuat tarif Semua PT…</p>
-      ) : state === "error" ? (
+      {state === "error" ? (
         <ErrorNotice testId="group-rates-load-error" message={`Tarif Semua PT tidak bisa dimuat. ${err}`.trim()} onRetry={load} />
-      ) : rows.length === 0 && state === "ready" ? (
-        <p className="text-fs-13 text-kn-text-2" data-testid="group-rates-empty">Belum ada tarif Semua PT. Buat dari satu PT lewat pop-up tarif (Berlaku untuk: Semua PT).</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="data-table head-wrap w-full" data-testid="group-rates-table">
-            <thead><tr><th>Tingkat</th><th>Kategori / artikel / varian</th><th className="text-right">Tarif per satuan dasar</th>
-              <th className="text-right">Batas margin</th><th className="col-sticky-end"><span className="sr-only">Aksi</span></th></tr></thead>
-            <tbody>
-              {rows.map((d) => {
-                const t = sasaranTarif(d);
-                return (
-                  <tr key={d.id} data-testid={`group-rates-row-${d.id}`}>
-                    <td className="whitespace-nowrap">{TINGKAT_LABEL[t.tingkat]}
-                      {d.status !== "active" && <StatusBadge tone="neutral" label="Nonaktif" className="ml-1" />}</td>
-                    <td className="min-w-[160px] break-words"><span className="block font-semibold">{t.nama}</span>
-                      <span className="block text-fs-12 text-kn-text-2">{[t.kode, t.tingkat === "kategori" ? "" : d.category].filter(Boolean).join(" · ")}</span></td>
-                    <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(d.per_unit_amount)}</td>
-                    <td className="text-right tabular-nums">{Number(d.margin_cap_pct || 0) > 0 ? `${String(d.margin_cap_pct).replace(".", ",")} %` : "tidak dibatasi"}</td>
-                    <td className="col-sticky-end text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {canUpdate && <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid={`group-rates-edit-${d.id}`}
-                          onClick={() => buka(d)}><Pencil size={12} aria-hidden="true" />Ubah</button>}
-                        {canDelete && <button type="button" className="secondary-button btn-sm whitespace-nowrap text-kn-danger-text" data-testid={`group-rates-delete-${d.id}`}
-                          onClick={() => hapus(d)}><Trash2 size={12} aria-hidden="true" />Hapus tarif</button>}
-                        {canAudit && <button type="button" className="icon-button" aria-label={`Riwayat tarif ${t.sebutan}`} data-testid={`group-rates-history-${d.id}`}
-                          onClick={() => setRiwayat({ id: d.id, nama: t.sebutan })}><History size={13} /></button>}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId="group-rates-list" rows={state === "ready" ? rows : []} loading={state === "loading"} rowTestId={(d) => `group-rates-row-${d.id}`} what="tarif Semua PT"
+          empty={<EmptyState compact testId="group-rates-empty" title="Belum ada tarif Semua PT." text="Buat dari satu PT lewat isian tarif (Berlaku untuk: Semua PT)." />}
+          columns={[
+            { key: "nama", header: "Kategori, artikel, varian", mobile: "title", render: (d) => <b>{sasaranTarif(d).nama}</b> },
+            { key: "tingkat", header: "Tingkat", render: (d) => TINGKAT_LABEL[sasaranTarif(d).tingkat] },
+            { key: "kode", header: "Kode", mobile: "subtitle", render: (d) => { const t = sasaranTarif(d); return [t.kode, t.tingkat === "kategori" ? "" : d.category].filter(Boolean).join(" · "); } },
+            { key: "tarif", header: "Tarif per satuan dasar (Rp)", align: "right", mobile: "amount", render: (d) => <b>{angkaRp(d.per_unit_amount)}</b> },
+            { key: "batas", header: "Batas margin", align: "right", render: (d) => (Number(d.margin_cap_pct || 0) > 0 ? `${String(d.margin_cap_pct).replace(".", ",")} %` : "tidak dibatasi") },
+            { key: "status", header: "Status", mobile: "badge", render: (d) => (d.status === "active" ? <StatusBadge tone="success" icon="check" label="Aktif" /> : <StatusBadge tone="neutral" icon="ban" label="Nonaktif" />) },
+          ]}
+          actions={canUpdate || canDelete || canAudit ? (d) => (
+            <span className="inline-flex items-center gap-1.5">
+              {canUpdate && <Button kecil testId={`group-rates-edit-${d.id}`} onClick={() => buka(d)}>Ubah</Button>}
+              <RowMenu label={`Aksi lain tarif ${sasaranTarif(d).sebutan}`} testId={`group-rates-menu-${d.id}`} items={[
+                canAudit && { key: "riwayat", label: "Riwayat tarif", icon: History, testId: `group-rates-history-${d.id}`, onClick: () => setRiwayat({ id: d.id, nama: sasaranTarif(d).sebutan }) },
+                canDelete && { key: "hapus", label: "Hapus tarif", icon: Trash2, bahaya: true, testId: `group-rates-delete-${d.id}`, onClick: () => hapus(d) },
+              ]} />
+            </span>) : undefined} />
       )}
       <RateFormModal sasaran={sasaran} entityId="all" pt="Semua PT" bawaanBatas={bawaanBatas} semuaPtSaja dasarHarga={dasarHarga}
         onClose={() => setSasaran(null)} onSaved={async (pesan) => { setSasaran(null); setNotice(pesan); await load(); }} />

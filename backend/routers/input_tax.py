@@ -5,13 +5,14 @@ Sumber: Vendor Bill ber-PPN (posted/paid). NSFP supplier disimpan + dedupe.
 Rekap PPN Masukan vs Keluaran per periode → posisi kurang/lebih bayar.
 Lifecycle: recorded → cancelled.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Union
 from fastapi import APIRouter, HTTPException, Request
-from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
+from services import pintu_status
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, rupiah
+from pagination import is_paged, paged_with_counts
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc, resolve_scope_ids
 from schemas import InputTaxInvoiceCreate, InputTaxInvoiceCancel
 from services.input_tax_service import (
@@ -52,18 +53,24 @@ async def get_vat_summary(request: Request, period: str = None, entity_id: str =
 async def list_input_tax(
     request: Request, entity_id: str = None, status: str = None,
     period: str = None, supplier_id: str = None,
-) -> List[Dict[str, Any]]:
-    """Daftar Faktur Pajak Masukan (filter entitas/status/periode/supplier)."""
+) -> Union[List[Dict[str, Any]], Dict[str, Any]]:
+    """Daftar Faktur Pajak Masukan (filter entitas/status/periode/supplier).
+
+    G7-L5 — `?page=&page_size=&q=` → halaman dari server + `counts` per status; tanpa `page` tetap array."""
     await require_permission(request, "input_tax", "view")
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = {}
-    if status:
-        query["status"] = status
     if period:
         query["period"] = period
     if supplier_id:
         query["supplier_id"] = supplier_id
     query = resolve_list_scope("tax_invoices_in", query, ctx, entity_id)
+    if is_paged(request):
+        hal = await paged_with_counts(request, db.tax_invoices_in, query,
+                                      ("number", "nsfp", "supplier_name", "bill_number", "po_number"), status)
+        return {**hal, "items": [_hydrate(d) for d in hal["items"]]}
+    if status:
+        query["status"] = status
     docs = await db.tax_invoices_in.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
     return [_hydrate(d) for d in docs]
 
@@ -192,12 +199,12 @@ async def cancel_input_tax(fpm_id: str, payload: InputTaxInvoiceCancel, request:
     selesai = _saga.finish_set({"status": "cancelled", "cancel_reason": payload.reason.strip(),
                                 "cancelled_by": actor["name"], "cancelled_at": now_iso(), "updated_at": now_iso()})
     selesai["$unset"].update({"active_key": "", "nsfp_key": ""})   # PK-40 — NSFP & tagihan bebas dipakai lagi
-    updated = await db.tax_invoices_in.find_one_and_update(
-        {"id": fpm_id},
+    updated = await pintu_status.ambil(
+        "tax_invoices_in", {"id": fpm_id},
         {**selesai,
          "$push": {"timeline": timeline_entry("cancelled", "Faktur Masukan dibatalkan",
                                               actor["name"], payload.reason.strip())}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        projection={"_id": 0})
     await audit(actor["name"], "input_tax_cancelled", "input_tax", fpm_id,
                 {"number": d.get("number"), "reason": payload.reason})
     return _hydrate(safe_doc(updated))

@@ -19,6 +19,8 @@ Modul ini bebas-framework (tanpa FastAPI/Mongo) agar bisa diuji terisolasi.
 """
 from typing import Any, Dict, List, Optional
 
+import doc_status_registry
+
 
 class DomainValidationError(ValueError):
     """Pelanggaran aturan domain (dipetakan ke HTTP 400 oleh router)."""
@@ -589,12 +591,31 @@ LEAD_SOURCES: List[Dict[str, Any]] = [
     {"value": "exhibition", "label": "Pameran"},
     {"value": "other", "label": "Lainnya"},
 ]
-# `pill` = warna lencana layar; `asks_order` = layar menanyakan pesanan yang dihasilkan.
+# `pill` = warna lencana layar; `asks_order` = layar menanyakan pesanan yang dihasilkan; `asks_follow_up` = tanggalnya wajib di layar.
 VISIT_OUTCOMES: List[Dict[str, Any]] = [
     {"value": "order", "label": "Pesanan", "tone": "success", "asks_order": True},
-    {"value": "followup", "label": "Perlu ditindaklanjuti", "tone": "info", "lama": ["follow_up"]},
+    {"value": "followup", "label": "Perlu ditindaklanjuti", "tone": "info", "lama": ["follow_up"], "asks_follow_up": True},
     {"value": "no_order", "label": "Tanpa pesanan", "tone": "danger"},
     {"value": "other", "label": "Lainnya", "tone": "neutral"},
+]
+# G6-D — tujuan kunjungan (rencana mingguan & saat masuk) dan alasan prospek gagal.
+VISIT_PURPOSES: List[Dict[str, Any]] = [
+    {"value": "tawar", "label": "Tawarkan barang"},
+    {"value": "tagih", "label": "Tagih pembayaran"},
+    {"value": "sample", "label": "Antar atau ambil sample"},
+    {"value": "keluhan", "label": "Tangani keluhan"},
+    {"value": "hubungan", "label": "Jaga hubungan"},
+    {"value": "lainnya", "label": "Lainnya"},
+]
+LEAD_LOST_REASONS: List[Dict[str, Any]] = [
+    {"value": "harga", "label": "Harga tidak cocok"},
+    {"value": "stok", "label": "Barang atau warna tidak tersedia"},
+    {"value": "mutu", "label": "Mutu tidak cocok"},
+    {"value": "pesaing", "label": "Memilih pemasok lain"},
+    {"value": "syarat_bayar", "label": "Syarat bayar tidak cocok"},
+    {"value": "belum_butuh", "label": "Belum butuh"},
+    {"value": "tanpa_kabar", "label": "Tidak ada kabar"},
+    {"value": "lainnya", "label": "Lainnya"},
 ]
 
 
@@ -724,6 +745,12 @@ ENUMS: Dict[str, Dict[str, Any]] = {
     "visit_outcome": {"label": "Hasil Kunjungan Sales", "ps": "G1-C", "decision": "—",
                       "note": "`hr_visits.outcome`; kosong (antrean HP lama) = other",
                       "values": VISIT_OUTCOMES, "in_use": True},
+    "visit_purpose": {"label": "Tujuan Kunjungan Sales", "ps": "G6-D", "decision": "—",
+                      "note": "`visit_plans.purpose` dan `hr_visits.purpose`; kosong = tidak disebutkan",
+                      "values": VISIT_PURPOSES, "in_use": True},
+    "lead_lost_reason": {"label": "Alasan Prospek Gagal", "ps": "G6-D", "decision": "—",
+                         "note": "`crm_leads.lost_reason`; layar mewajibkan saat tahap Kalah, antrean lama boleh kosong",
+                         "values": LEAD_LOST_REASONS, "in_use": True},
 }
 
 
@@ -1121,6 +1148,17 @@ def _has_value(doc: Dict[str, Any], field: str) -> bool:
     return bool(str(val or "").strip())
 
 
+#: G1-I (X1-18) — alasan "perlu dilengkapi" kain jadi yang harga jualnya masih 0.
+ALASAN_HARGA_KOSONG = "Harga jual belum ada — isi supaya barang bisa dipesan."
+
+
+def _harga_terisi(doc: Dict[str, Any]) -> bool:
+    try:
+        return float(doc.get("price") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = None
                      ) -> Dict[str, Any]:
     """Validasi domain produk tekstil.
@@ -1190,6 +1228,10 @@ def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = N
                    f"'{stage_label}'" + (f" (jenis kain {fabric})" if fabric else "") + ".")
             warnings.append(msg)
             reasons.append(field)
+    # G1-I (X1-18) — kain jadi tanpa harga jual ditolak masuk pesanan, jadi harus terlihat di Data SKU sampai diisi
+    # (barang impor Excel BMM lahir berharga 0). SKU pesanan khusus tidak: harganya datang saat harga dikunci.
+    if stage == "finished" and "price" in merged and not merged.get("special_order_id") and not _harga_terisi(merged):
+        reasons.append(ALASAN_HARGA_KOSONG)
 
     return {
         "errors": errors,
@@ -1386,6 +1428,7 @@ def registry_snapshot() -> Dict[str, Any]:
             "D-22": "GSM+lebar wajib ≥ grey; yarn wajib yarn_count; knit tidak memblokir",
             "D-23": "Grade berubah via inspeksi QC atau override manager/admin beralasan",
         },
+        "doc_status": doc_status_registry.snapshot(),   # G2-B — jenis dokumen dan statusnya
     }
 
 

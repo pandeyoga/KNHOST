@@ -200,7 +200,7 @@ MASTER_TEMPLATE = r"""
     {% endif %}
     {% if cfg.footer_mode == 'image' and branding.footer_image_src %}<div class="footer-image"><img src="{{ branding.footer_image_src }}"/></div>{% endif %}
     <div class="doctitle">{{ doc.title }}</div>
-    <div class="docno">No. <b>{{ doc.number }}</b>{% if doc.date %} · {{ doc.date }}{% endif %}{% if doc.status %} · <span class="status-chip">{{ doc.status }}</span>{% endif %}</div>
+    <div class="docno">{% if doc.number %}No. <b>{{ doc.number }}</b>{% endif %}{% if doc.date %}{% if doc.number %} · {% endif %}{{ doc.date }}{% endif %}{% if doc.status %} · <span class="status-chip">{{ doc.status }}</span>{% endif %}</div>
 
     {% if doc.refs_block and doc.refs_block['items'] %}
     <div class="refs">

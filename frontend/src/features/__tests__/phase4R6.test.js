@@ -49,14 +49,14 @@ test("Jejak Audit: baris menyebut nomor dokumen dari server, bukan id teknis", a
     { id: "a2", action: "order_confirmed", actor: "Budi", entity_type: "sales_order", entity_id: "so_dead00000000",
       timestamp: "2026-10-26T01:00:00Z" },
   ];
-  const onShowDetail = jest.fn();
-  const { host, root } = await mount(<AdminAuditList auditLogs={logs} onShowDetail={onShowDetail} />);
+  // G7-L6 — daftar diambil sendiri dari server per halaman (dulu 500 baris lewat prop), rincian di jendela sendiri.
+  mockGet.mockImplementation(() => Promise.resolve({ data: { items: logs, total: 2, pilihan: {} } }));
+  const { host, root } = await mount(<AdminAuditList />);
   expect(q(host, "audit-row-doc-a1").textContent).toContain("Pesanan penjualan KSC/SO-00012");
   expect(q(host, "audit-row-doc-a2").textContent).toContain("Pesanan penjualan");
   expect(host.textContent).not.toMatch(/so_3ee0456e1a42|so_dead/);
   await act(async () => { q(host, "audit-row-a1").click(); });
-  const detail = onShowDetail.mock.calls[0][0];
-  expect(detail.facts).toEqual(expect.arrayContaining([{ label: "Nomor / nama", value: "KSC/SO-00012" }]));
+  expect(document.querySelector('[data-testid="audit-rincian"]').textContent).toContain("KSC/SO-00012");
   await act(async () => { root.unmount(); });
 });
 
@@ -158,7 +158,7 @@ test("Detail Badan Usaha: Kota teks bebas diganti pemilih wilayah; kota lama dit
 test("Tanya KN: sapaan HP ringkas (saran 2 kolom, terpotong ≤3 baris + tooltip teks lengkap)", async () => {
   const css = fs.readFileSync(path.join(__dirname, "../tanya/tanya.css"), "utf8");
   expect(css).toMatch(/\.tanya-page\.compact \.tanya-welcome-prompts \{ grid-template-columns: repeat\(2/);
-  expect(css).toMatch(/\.tanya-page\.compact \.tanya-welcome-mark \{ display: none; \}/);
+  expect(css).not.toMatch(/tanya-welcome-mark/);   // G7-L7: hiasan sapaan dicabut di semua ukuran, contoh pertanyaan langsung di bawah kotak tanya
   expect(css).not.toMatch(/\.tanya-page\.compact \.tanya-scroll > \.tanya-col \{ padding-bottom: 72px; \}/);
   const label = "Berapa uang masuk dari pelanggan minggu ini dan siapa yang jatuh tempo besok?";
   const { host, root } = await mount(<TanyaWelcome prompts={[{ label }]} onPick={() => {}} />);

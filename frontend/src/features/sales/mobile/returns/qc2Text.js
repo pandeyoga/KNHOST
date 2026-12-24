@@ -1,23 +1,5 @@
-// RQC-T11 — teks bersama layar HP retur qc2 (spec §12: kata `kurang` persis; tanda terima; tautan WhatsApp).
+// RQC-T11 — teks bersama layar HP retur qc2 (spec §12: pemegang, tahap barang, tanda terima, tautan WhatsApp).
 import { formatDateTime, formatQty } from "../../../../utils/formatters";
-
-/** Daftar kekurangan pemeriksaan awal satu roll (kata sama dengan `kurang` PERIKSA_AWAL_BELUM_LENGKAP). */
-export function rollIssues(roll, minFoto) {
-  const out = [];
-  if (!roll.scan_method) out.push("belum dipindai atau dipilih");
-  const n = (roll.photos || []).length;
-  if (n < Number(minFoto || 0)) out.push(`foto kurang (ada ${n}, minimal ${minFoto})`);
-  const est = Number(roll.est);
-  if (roll.cut && !(roll.est !== "" && roll.est != null && est > 0)) out.push("perkiraan panjang sisa belum diisi");
-  return out;
-}
-
-/** Pesan PERKIRAAN_DI_LUAR_BATAS (spec §12) bila perkiraan > panjang di Surat Jalan; "" bila wajar / belum diisi. */
-export function estBatasText(roll) {
-  const est = Number(roll.est);
-  if (!roll.cut || roll.est === "" || roll.est == null || (est > 0 && est <= Number(roll.shipped_qty) + 1e-6)) return "";
-  return `Perkiraan panjang ${roll.roll_no} harus lebih dari 0 dan tidak lebih dari ${formatQty(roll.shipped_qty)} ${roll.unit} (panjang di Surat Jalan).`;
-}
 
 export const HOLDERS = [["sales", "Saya sendiri"], ["armada", "Armada KN"], ["ekspedisi", "Ekspedisi"]];
 

@@ -38,10 +38,10 @@ MODES = ("delete", "dry_run", "off")
 
 RULES: List[Dict[str, Any]] = [
     {"key": "scheduler_runs", "coll": "sys_scheduler_runs", "field": "started_at",
-     "setting": "ops.scheduler_runs_retention_days", "default": 30, "where": {"status": {"$ne": "failed"}},
+     "setting": "ops.scheduler_runs_retention_days", "default": 30, "where": {"status": {"$nin": ["failed", "sebagian"]}},
      "keep_latest_by": "job_id", "label": "Riwayat job penjadwal (berhasil)"},
     {"key": "scheduler_runs_failed", "coll": "sys_scheduler_runs", "field": "started_at",
-     "setting": "ops.scheduler_runs_failed_retention_days", "default": 90, "where": {"status": "failed"},
+     "setting": "ops.scheduler_runs_failed_retention_days", "default": 90, "where": {"status": {"$in": ["failed", "sebagian"]}},
      "keep_latest_by": "job_id", "label": "Riwayat job penjadwal (gagal)"},
     {"key": "wa_outbox", "coll": "sys_wa_outbox", "field": "created_at",
      "setting": "ops.wa_outbox_retention_days", "default": 90, "where": {"status": {"$nin": ["queued", "pending"]}},
@@ -51,7 +51,7 @@ RULES: List[Dict[str, Any]] = [
 ]
 DELETABLE = frozenset(r["coll"] for r in RULES)
 PROTECTED = frozenset((
-    "audit_logs", "journal_entries", "gl_postings", "inventory_movements", "inventory_rolls", "roll_cost_history",
+    "audit_logs", "doc_events", "journal_entries", "gl_postings", "inventory_movements", "inventory_rolls", "roll_cost_history",
     "data_hygiene_log", "data_hygiene_runs", "approval_matrix_log", "rfid_tag_events", "ai_usage_log", "notifications",
     "sales_orders", "purchase_orders", "hr_payroll_runs", "migrations",
 ))

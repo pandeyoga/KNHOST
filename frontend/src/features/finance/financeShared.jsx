@@ -54,7 +54,8 @@ export const chartTooltip = {
 /**
  * KPI card: chip ikon + angka.
  * Fase 3 · P4 (L-08) — garis kiri warna-warni DIHAPUS (gaya baku = kartu berbingkai seperti `MetricRow`), dan nilai
- * nol tampil NETRAL abu (dulu "Rp 0" merah/hijau/ungu terbaca sebagai peringatan). `accent` kini hanya mewarnai ikon.
+ * nol tampil NETRAL abu (dulu "Rp 0" merah/hijau/ungu terbaca sebagai peringatan).
+ * G7-L5 — rupanya sama persis dengan kartu `MetricRow` (`.metric-card`); taruh di dalam `<div className="kn-metrics">`.
  */
 /** Pecah "Rp 1.234.567" menjadi awalan + angka utuh (tidak dipatah); nilai lain dikembalikan apa adanya. */
 export function kpiValueParts(value) {
@@ -74,36 +75,31 @@ export function kpiSubParts(sub) {
   return parts.map((p, i) => (i % 2 === 1 ? <span key={i} className="whitespace-nowrap">{p}</span> : p));
 }
 
-export function KpiCard({ label, value, icon: Icon, tone, sub, accent = "#6B219A", testId, onClick, actionLabel = "Lihat rincian" }) {
+export function KpiCard({ label, value, icon: Icon, tone, sub, testId, onClick, actionLabel = "Lihat rincian" }) {
   const zero = isZeroMetric(value);
+  const warna = !zero && /^text-(kn-[a-z0-9-]+)$/.exec(tone || "");   // kelas token → warna yang menang atas `.metric-value`
   return (
-    <div className="rounded-xl border border-[#EFF0F2] bg-white p-3.5" data-testid={testId}>
-      <div className="flex items-start gap-3">
-        {/* Audit UI 24 Okt (071–074/092 HP): nilai rupiah dulu `truncate` → "Rp 45.71…".
-            Di HP ikon disembunyikan & angka boleh turun baris — tidak pernah dipotong. */}
-        {Icon && (
-          <div className="hidden w-9 h-9 rounded-lg items-center justify-center shrink-0 sm:flex"
-               style={{ background: `${accent}14` }}>
-            <Icon size={17} style={{ color: accent }} />
+    <div className="metric-card" data-testid={testId}>
+      {Icon && <div className="metric-icon"><Icon size={15} aria-hidden="true" /></div>}
+      <div className="metric-body">
+        <div className="metric-label">{label}</div>
+        {/* Cek layar 14 Nov — angka tidak pernah dipatah di tengah ("Rp 155.000.0|00"): hanya awalan "Rp" yang boleh
+            turun baris; angkanya utuh satu baris. */}
+        <div className={`metric-value tabular-nums ${zero ? "metric-zero" : (tone || "")}`.trim()} style={warna ? { color: `var(--${warna[1]})` } : undefined}
+          data-testid={testId ? `${testId}-value` : undefined}>{kpiValueParts(value)}</div>
+        {(sub || onClick) && (
+          <div className="metric-hint">
+            {/* PK-41 — sub-teks tidak dipotong "…": angka rupiah di dalamnya utuh (kpiSubParts), teks lain turun baris. */}
+            {sub && <span data-testid={testId ? `${testId}-sub` : undefined}>{kpiSubParts(sub)}</span>}
+            {/* PK-44 (IA-11) — kartu bertujuan: tombol tautan baku (bukan seluruh kartu sebagai tombol buatan sendiri). */}
+            {onClick && (
+              <button type="button" className={`link-button${sub ? " ml-1.5" : ""}`} onClick={onClick}
+                data-testid={testId ? `${testId}-open` : undefined}>
+                {actionLabel} <ChevronRight size={12} aria-hidden="true" />
+              </button>
+            )}
           </div>
         )}
-        <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-          {/* Cek layar 14 Nov — angka tidak pernah dipatah di tengah ("Rp 155.000.0|00"): hanya awalan "Rp" yang boleh
-              turun baris; angkanya utuh satu baris. */}
-          <p className={`text-[15px] sm:text-[17px] font-bold tabular-nums ${zero ? "text-[#8E8E93]" : (tone || "text-[#1C1C1E]")}`}
-             data-testid={testId ? `${testId}-value` : undefined}>{kpiValueParts(value)}</p>
-          {/* PK-41 — sub-teks tidak lagi dipotong "…": angka rupiah di dalamnya utuh (kpiSubParts), teks lain turun baris. */}
-          {sub && <p className="text-[10px] text-[#9A9BA3] mt-0.5 break-words" title={typeof sub === "string" ? sub : undefined}
-                     data-testid={testId ? `${testId}-sub` : undefined}>{kpiSubParts(sub)}</p>}
-          {/* PK-44 (IA-11) — kartu bertujuan: tombol tautan baku (bukan seluruh kartu sebagai tombol buatan sendiri). */}
-          {onClick && (
-            <button type="button" className="link-button mt-1" onClick={onClick}
-              data-testid={testId ? `${testId}-open` : undefined}>
-              {actionLabel} <ChevronRight size={12} aria-hidden="true" />
-            </button>
-          )}
-        </div>
       </div>
     </div>
   );
@@ -111,10 +107,10 @@ export function KpiCard({ label, value, icon: Icon, tone, sub, accent = "#6B219A
 
 export function Panel({ title, icon: Icon, actions, children, testId, className = "" }) {
   return (
-    <div className={`rounded-xl border border-[#EFF0F2] bg-white ${className}`} data-testid={testId}>
-      <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-[#F2F2F5]">
-        {Icon && <Icon size={14} className="text-[#6B219A]" />}
-        <h4 className="text-[12px] font-bold text-[#1C1C1E]">{title}</h4>
+    <div className={`rounded-xl border border-kn-divider bg-white ${className}`} data-testid={testId}>
+      <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-kn-divider">
+        {Icon && <Icon size={14} className="text-kn-action" />}
+        <h4 className="text-fs-14 font-bold text-kn-text">{title}</h4>
         {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
       </div>
       <div className="p-3.5">{children}</div>
@@ -125,9 +121,9 @@ export function Panel({ title, icon: Icon, actions, children, testId, className 
 export function EmptyState({ icon: Icon, title, hint, testId }) {
   return (
     <div className="flex flex-col items-center justify-center text-center py-10" data-testid={testId}>
-      {Icon && <Icon size={22} className="text-[#C7C7CC] mb-2" />}
-      <p className="text-[12px] font-semibold text-[#1C1C1E]">{title}</p>
-      {hint && <p className="text-[11px] text-[#8E8E93] mt-1 max-w-sm">{hint}</p>}
+      {Icon && <Icon size={22} className="text-kn-text-2 mb-2" />}
+      <p className="text-fs-14 font-semibold text-kn-text">{title}</p>
+      {hint && <p className="text-fs-13 text-kn-text-2 mt-1 max-w-sm">{hint}</p>}
     </div>
   );
 }
@@ -135,7 +131,7 @@ export function EmptyState({ icon: Icon, title, hint, testId }) {
 export function Progress({ pct, color = "#6B219A" }) {
   const w = Math.max(0, Math.min(100, Number(pct || 0)));
   return (
-    <div className="h-1.5 rounded-full bg-[#F0F0F3] overflow-hidden">
+    <div className="h-1.5 rounded-full bg-kn-neutral-soft overflow-hidden">
       <div className="h-full rounded-full" style={{ width: `${w}%`, background: color }} />
     </div>
   );
@@ -143,12 +139,12 @@ export function Progress({ pct, color = "#6B219A" }) {
 
 export function Badge({ tone = "neutral", children, testId }) {
   const map = {
-    ok: "bg-[#EAF6EF] text-[#1B7F4B]", warning: "bg-[#FBF3E5] text-[#C77700]",
-    over: "bg-[#FDECEC] text-[#C0392B]", neutral: "bg-[#F2F2F5] text-[#6B6B73]",
-    purple: "bg-[#F3EAFB] text-[#6B219A]",
+    ok: "bg-kn-success-soft text-kn-success-text", warning: "bg-kn-warning-soft text-kn-warning-text",
+    over: "bg-kn-danger-soft text-kn-danger-text", neutral: "bg-kn-neutral-soft text-kn-text-2",
+    purple: "bg-kn-action-soft text-kn-action",
   };
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${map[tone] || map.neutral}`}
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-fs-12 font-bold ${map[tone] || map.neutral}`}
           data-testid={testId}>{children}</span>
   );
 }

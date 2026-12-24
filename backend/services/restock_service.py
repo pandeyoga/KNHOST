@@ -274,12 +274,18 @@ async def _default_warehouse(order: Dict[str, Any]) -> str:
     # aktif yang boleh dipakai PT itu, utamakan gudang penerimaan.
     from fastapi import HTTPException
     from services import site_receiving_service as srs
-    sid = order.get("fulfillment_site_id") or await srs.default_site_for_entity(order.get("entity_id"))
-    if sid:
+    from services import kota as _kota
+    # G1-D — sales memilih kota: tanpa lokasi pasti, coba tiap lokasi di kota pesanan sebelum lokasi bawaan PT.
+    coba = [order.get("fulfillment_site_id") or ""]
+    if not coba[0]:
+        di_kota = await _kota.lokasi_di_kota(order.get("fulfillment_city") or "")
+        bawaan = await srs.default_site_for_entity(order.get("entity_id"))
+        coba = [bawaan, *di_kota] if bawaan in di_kota else [*di_kota, bawaan]
+    for sid in dict.fromkeys(x for x in coba if x):
         try:
             return (await srs.receiving_warehouse(sid, order.get("entity_id")))["id"]
         except HTTPException:
-            pass
+            continue
     from services import warehouse_scope_service as whscope
     q: Dict[str, Any] = {"$and": [whscope.usable_query(order.get("entity_id")), {"active": {"$ne": False}}]}
     rows = await db.warehouses.find(q, {"_id": 0, "id": 1, "roles": 1, "sharing_mode": 1}).sort("code", 1).to_list(100)

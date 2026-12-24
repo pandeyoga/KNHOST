@@ -181,7 +181,8 @@ async def resolve_sales_return_policy(customer_id: str = "",
     Bila tak ada yang cocok → default sistem (window 30 hari, inspect wajib,
     window tidak dipaksa/hanya peringatan)."""
     policies = await _load_active_sales_policies(entity_id)
-    categories = [c for c in (categories or []) if c]
+    from services.kategori_rujukan import nama_kini   # G1-F (SSOT-09) — pesanan memotret nama kategori lama
+    categories = await nama_kini(c for c in (categories or []) if c)
 
     by_customer = [p for p in policies if p.get("scope") == "customer"
                    and p.get("scope_ref") == customer_id and customer_id]

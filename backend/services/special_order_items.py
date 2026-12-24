@@ -96,6 +96,7 @@ async def build_items(raw: List[Dict[str, Any]], entity_id: str, customer_id: st
             "description": (r.get("description") or "").strip() or f"Item {i}",
             "request_types": types, "quantity": qty, "unit": r.get("unit") or "meter",
             "target_price": float(r.get("target_price") or 0), **await rapikan_warna(r, types, f"Item {i}"),
+            "fabric_type": (r.get("fabric_type") or "").strip().lower(), "gramasi": r.get("gramasi"), "lebar": r.get("lebar"),
             "notes": (r.get("notes") or "").strip(), "source_product_id": "", "source_template_id": "",
             "source_design_id": "", "source_design_code": "", "source_label": "",
             "design_request_id": "", "sample_ids": [],
@@ -107,8 +108,11 @@ async def build_items(raw: List[Dict[str, Any]], entity_id: str, customer_id: st
             if not did:
                 raise ItemError(f"Item {i}: pilih artwork sumber.")
             d = await assert_artwork_usable(did, entity_id, customer_id)
-            item.update({"source_design_id": d["id"], "source_design_code": d.get("code", ""),
-                         "source_label": f"{d.get('code') or ''} {d.get('title') or ''}".strip()})
+            # G6-A — motif jadi di atas kain dasar yang sudah dipilih: kainnya ikut ke R&D dan dasar harga.
+            kain = await _parent_of(r) if (r.get("source_template_id") or r.get("source_product_id")) else {}
+            item.update({**kain, "source_design_id": d["id"], "source_design_code": d.get("code", ""),
+                         "source_label": " · ".join(x for x in (f"{d.get('code') or ''} {d.get('title') or ''}".strip(),
+                                                                kain.get("source_label", "")) if x)})
         item["subtotal"] = round(qty * item["target_price"], 2)
         out.append(item)
     return out

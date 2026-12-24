@@ -19,10 +19,10 @@ import math
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 
 from core_utils import now_iso
 from db import db
+from services import pintu_status
 from services import return_qc2_flow as qflow
 from services import return_state as st
 from services.return_qc2_flow import galat
@@ -120,9 +120,9 @@ async def _cek_batas(ret: Dict[str, Any], items: List[Dict[str, Any]], diubah: L
 
 
 async def _tulis(ret: Dict[str, Any], ops: Dict[str, Any]) -> Dict[str, Any]:
-    fresh = await db.sales_returns.find_one_and_update(
-        {"id": ret["id"], "status": st.PENDING_APPROVAL, "updated_at": ret.get("updated_at")}, ops,
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    fresh = await pintu_status.ambil(
+        "sales_returns", {"id": ret["id"], "status": st.PENDING_APPROVAL, "updated_at": ret.get("updated_at")}, ops,
+        projection={"_id": 0})
     if not fresh:
         raise HTTPException(status_code=409, detail=PESAN_BERUBAH)
     return fresh

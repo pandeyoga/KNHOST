@@ -94,22 +94,30 @@ async def _ar_orders(sc: engine.Scope, overdue_only: bool, limit: int,
     return out
 
 
+async def kota_pelanggan(nilai: List[Any]) -> List[str]:
+    """Semua tulisan kota di data pelanggan yang berarti kota yang sama ("Surabaya" → "Surabaya", "Kota Surabaya")."""
+    from services.kota import kunci_kota
+    cari = {kunci_kota(v) for v in nilai}
+    return sorted({k for k in await db.customers.distinct("city") if k and kunci_kota(k) in cari} | {str(v) for v in nilai})
+
+
 async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
     rt = args.get("record_type")
     sc = await engine.build_scope(user, ctx)
     filters = [f for f in (args.get("filters") or []) if f.get("values")]
+    kota = {i: await kota_pelanggan(f["values"]) for i, f in enumerate(filters) if f.get("dimension") == "customer_city"}
     used: set = set()
 
     def _fq(coll: str) -> Dict[str, Any]:
         """KN-E37 — terapkan `filters` ke kueri; dimensi yang tidak didukung ditolak jujur."""
         fields = _FILTER_FIELDS.get(coll, {})
         out: Dict[str, Any] = {}
-        for f in filters:
+        for i, f in enumerate(filters):
             fld = fields.get(f["dimension"])
             if not fld:
                 continue
             used.add(f["dimension"])
-            out[fld] = {"$nin" if f.get("op") == "not_in" else "$in": list(f["values"])}
+            out[fld] = {"$nin" if f.get("op") == "not_in" else "$in": list(kota.get(i) or f["values"])}
         return out
 
     limit = max(1, min(int(args.get("limit") or 20), cat.ROW_RETURN_LIMIT))
@@ -124,23 +132,24 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
             "goods_receipts": ("goods_receipt", "view"), "shipments": ("order", "view"), "stock_rolls": ("inventory", "view"),
             "low_stock": ("inventory", "view"), "slow_stock": ("inventory", "view"),
             "makloon_orders": ("makloon_order", "view"),
-            "makloon_perkiraan": ("makloon_estimate", "view")}.get(rt, ("order", "view"))
+            "makloon_perkiraan": ("makloon_estimate", "view"), "stok_barang": ("product", "view")}.get(rt, ("order", "view"))
     # G4-C R1 (I8-2) — tagihan jatuh tempo: salah satu izin lihat jenis hutang; baris disaring per jenis yang terlihat.
     perms = (perm, ("expense_bill", "view")) if rt == "vendor_bills_due" else (perm,)
     if not await sc.allowed(perms):
         raise engine.AnalyticsError("Daftar ini tidak tersedia untuk peran Anda.")
     if rt in ("sales_orders", "open_orders"):
-        q: Dict[str, Any] = {"entity_id": ents, "status": {"$nin": ["cancelled", "draft", "expired", "rejected"]}}
-        if rt == "open_orders":
-            q["status"] = {"$in": ["confirmed", "approved", "reserved", "waiting_stock", "partially_shipped"]}
+        from services.definisi_penjualan import nilai_pesanan, saring_pesanan   # G5-A — sama dengan metrik Pesanan
+        q: Dict[str, Any] = saring_pesanan({"entity_id": ents})
+        if rt == "open_orders":   # daftar kerja, bukan angka penjualan: sample dan pengganti retur juga harus dikirim
+            q = {"entity_id": ents, "status": {"$in": ["confirmed", "approved", "reserved", "waiting_stock", "partially_shipped"]}}
         if p:
             q["created_at"] = p.mongo_range()
         q.update(_fq("sales_orders"))
         q = apply_scope(q, user)
         async for o in db.sales_orders.find(q, {"_id": 0, "number": 1, "customer_name": 1, "status": 1, "created_at": 1,
-                                                "grand_total": 1, "ppn_amount": 1, "payment_status": 1}).sort("created_at", -1).limit(limit):
+                                                "grand_total": 1, "total_amount": 1, "ppn_amount": 1, "payment_status": 1}).sort("created_at", -1).limit(limit):
             rows.append({"number": o.get("number"), "customer": o.get("customer_name"), "status": o.get("status"),
-                         "date": str(o.get("created_at"))[:10], "net_sales": round(float(o.get("grand_total") or 0) - float(o.get("ppn_amount") or 0), 2),
+                         "date": str(o.get("created_at"))[:10], "net_sales": nilai_pesanan(o),
                          "payment_status": o.get("payment_status")})
         cols = [_txt("number", "Nomor"), _txt("customer", "Pelanggan"), _txt("status", "Status"), _txt("date", "Tanggal"),
                 _col("net_sales", "Nilai bersih", "idr"), _txt("payment_status", "Status bayar")]
@@ -242,8 +251,15 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
                 _col("qty", "Sisa", "qty"), _txt("unit", "Satuan"), _txt("received", "Diterima")]
         title = "Stok tidak bergerak > 90 hari" if rt == "slow_stock" else "Roll stok"
     elif rt == "low_stock":
-        prods = {p_["id"]: p_ async for p_ in db.products.find({"reorder_point": {"$gt": 0}, **sc.line_q},   # KN-E42
-                                                                {"_id": 0, "id": 1, "name": 1, "reorder_point": 1, "base_unit": 1})}
+        from services import titik_pesan as _tp   # G1-I (X1-12) — titik yang berlaku (barang / bawaan PT), tanpa BS kiloan
+        pt = sc.entity_ids[0] if len(sc.entity_ids) == 1 else ""
+        bw = await _tp.bawaan(pt)
+        prods = {}
+        async for p_ in db.products.find({"bs_kiloan": {"$ne": True}, **sc.line_q},   # KN-E42
+                                         {"_id": 0, "id": 1, "name": 1, "base_unit": 1, **_tp.KOLOM}):
+            titik = _tp.berlaku(p_, bw)[0]
+            if titik > 0:
+                prods[p_["id"]] = {**p_, "reorder_point": titik}
         agg = db.inventory_balances.aggregate([{"$match": {"owner_entity_id": ents, "product_id": {"$in": list(prods)}}},
                                                 {"$group": {"_id": "$product_id", "avail": {"$sum": "$available_qty"}}}])
         async for a in agg:
@@ -298,10 +314,35 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
                 _col("qty", "Qty bahan", "qty"), _txt("unit", "Satuan"), _col("factor", "Faktor ke jadi", "qty"),
                 _col("estimate", "Perkiraan jadi", "qty"), _txt("doc", "Dokumen")]
         title = "Perkiraan hasil jadi (stok · di mitra · PO bahan)"
+    elif rt == "stok_barang":
+        # G5-B (S11) — "berapa yang bisa dipesan, berapa yang akan datang": tiga angka yang SAMA dengan etalase
+        # (`stok_sales.tiga_angka`), per kota, lalu tiap kedatangan yang masih bebas.
+        from services import stok_sales
+        from services.catalog_access import visible_query
+        pids = [v for f in filters if f["dimension"] == "product" for v in f["values"]]
+        used.add("product")
+        if not pids:
+            raise engine.AnalyticsError("Sebutkan barangnya: saring dengan produk (cari dulu lewat find_entities).")
+        aktif = getattr(ctx, "active_entity_id", "") or ""
+        cakup = {"entity_ids": [aktif] if aktif and aktif != "all" else list(sc.entity_ids)}
+        async for b in db.products.find(visible_query(user, {"id": {"$in": pids[:10]}, **sc.line_q}),
+                                        {"_id": 0, "id": 1, "name": 1, "base_unit": 1}):
+            s = await stok_sales.satu_barang(b["id"], cakup)
+            sama = {"product": b["name"], "unit": b.get("base_unit") or ""}
+            rows.append({**sama, "part": "Jumlah", "available": s["tersedia"]["qty"], "reserved": s["dipesan"]["qty"],
+                         "incoming": s["akan_datang"]["qty"], "eta": s["akan_datang"]["perkiraan"], "doc": ""})
+            rows += [{**sama, "part": k["nama"], "available": k["tersedia"], "reserved": k["dipesan"],
+                      "incoming": k["akan_datang"], "eta": k["perkiraan"], "doc": ""} for k in s["per_kota"]]
+            rows += [{**sama, "part": f"Kedatangan ke {d['nama_kota']}", "available": None, "reserved": None,
+                      "incoming": d["qty_bebas"], "eta": d["perkiraan"], "doc": d["nomor"]} for d in s["kedatangan"]]
+        cols = [_txt("product", "Barang"), _txt("part", "Bagian"), _col("available", "Tersedia", "qty"), _col("reserved", "Dipesan", "qty"),
+                _col("incoming", "Akan datang, masih bebas", "qty"), _txt("eta", "Perkiraan tiba"), _txt("unit", "Satuan"), _txt("doc", "Nomor")]
+        title = "Info stok barang (tersedia, dipesan, akan datang)"
     elif rt == "pending_approvals":
         # KN-E31 — SO ikut pagar pemilik sales; PO hanya bila berhak purchase_order.view.
+        from services.approval_backlog_service import Q_SO_MENUNGGU_ACC
         srcs = [("sales_orders", "number", "Pesanan penjualan",
-                 apply_scope({"entity_id": ents, "status": "waiting_approval", **_fq("sales_orders")}, user))]
+                 apply_scope({"$and": [{"entity_id": ents, **_fq("sales_orders")}, Q_SO_MENUNGGU_ACC]}, user))]
         if await sc.allowed((("purchase_order", "view"),)):
             srcs.append(("purchase_orders", "po_number", "Purchase order",
                          {"entity_id": ents, "status": "waiting_approval", **_fq("purchase_orders")}))

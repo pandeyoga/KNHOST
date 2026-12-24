@@ -12,7 +12,6 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from pymongo import ReturnDocument
 from db import db
 from dependencies import has_permission, require_permission, audit
 from core_utils import now_iso, new_id, safe_doc, strip_cost_fields
@@ -23,18 +22,20 @@ from services import sales_ownership        # FASE E-8 (E8.4/US11) — "Pesanan 
 from services import owner_scope            # G1-E — PT + cakupan pemilik satu pintu
 from services import so_cancel_service      # BTP-2 — permintaan batal + persetujuan
 from services import line_scope             # FASE L — pagar & penyaring lini produk
+from services import definisi_penjualan as penjualan   # G5-A — satu definisi angka penjualan
 from services import alert_ops_service as _alerts   # R5 — satu definisi Backorder (status) & baris pendingan
 from pagination import (is_paged, get_page_params, build_search, merge_query,
                        fetch_page, envelope, parse_sort)
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
 from services.roll_service import (
     release_order_rolls, set_order_rolls_status,
-    preview_line_allocation, deliver_order_rolls, compute_roll_reconcile,
-    reserve_specific_rolls, allocations_from_reserved_rolls,
+    deliver_order_rolls, compute_roll_reconcile, allocations_from_reserved_rolls,
     record_reservation_movements, rebuild_balance,
 )
 from services.config_service import get_allocation_policy
 from services import so_approvals
+from services.kota import kunci_kota
+from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu pencadangan roll pesanan (aturan lot toko)
 from services.fulfillment_service import classify_lines
 from services.so_status import stage_fields
 from services.uom_service import to_base, load_fixed_factors
@@ -104,6 +105,18 @@ async def preview_allocation(payload: AllocationPreviewIn, request: Request) -> 
     return await classify_lines(items, entity_id)
 
 
+def _tempat(payload: Any) -> Dict[str, Any]:
+    """G1-D — kota pilihan, tempat ambil, dan cara ambil pada pratinjau: sama dengan yang dipakai saat pesanan disimpan."""
+    return ap.tempat(kunci_kota(payload.fulfillment_city), payload.fulfillment_site_id.strip(), payload.fulfillment_method)
+
+
+def _kota_pelanggan(customer: Optional[Dict[str, Any]]) -> str:
+    if not customer:
+        return ""
+    from services.customer_identity import alamat_utama   # PLG-T3
+    return (alamat_utama(customer) or {}).get("city") or customer.get("city", "")
+
+
 @router.post("/sales-orders/preview-lots")
 async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[str, Any]:
     """Mixed-Lot Confirmation (READ-ONLY) — rencana LOT per baris sebelum order dibuat.
@@ -117,16 +130,13 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
     # FASE E-0 (L21) — entitas dari konteks; payload divalidasi ∈ allowed.
     ctx = await entity_ctx(request)
     entity_id = resolve_requested_entity(ctx, payload.entity_id)
-    customer = None
-    if payload.customer_id:
-        customer = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0})
-        if not (payload.entity_id or "").strip() and (customer or {}).get("entity_id"):
-            entity_id = resolve_requested_entity(ctx, customer["entity_id"])
-    city = ""
-    if customer:
-        from services.customer_identity import alamat_utama   # PLG-T3
-        city = (alamat_utama(customer) or {}).get("city") or customer.get("city", "")
+    customer = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0}) if payload.customer_id else None
+    if not (payload.entity_id or "").strip() and (customer or {}).get("entity_id"):
+        entity_id = resolve_requested_entity(ctx, customer["entity_id"])
+    city = _kota_pelanggan(customer)
     policy = await get_allocation_policy(entity_id, customer)
+    lot_ctx = ap.dari_checkout(order_id="", entity_id=entity_id, customer_id=payload.customer_id, kota_pelanggan=city,
+                               kebijakan={**policy, **_tempat(payload)}, grade_wajib={})
     products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
     prod_names = {pid: p.get("name", pid) for pid, p in products.items()}
     fixed_factors = await load_fixed_factors()
@@ -139,8 +149,7 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
             bq = to_base(prod, float(it.quantity or 0), it.unit, fixed_factors) if prod else float(it.quantity or 0)
         except Exception:  # noqa: BLE001 — preview read-only
             bq = float(it.quantity or 0)
-        plan = await preview_line_allocation(it.product_id, bq, city, entity_id, policy,
-                                             customer_id=payload.customer_id)
+        plan = await ap.pratinjau(lot_ctx, it.product_id, bq)
         plan["product_name"] = prod_names.get(it.product_id, it.product_id)
         requires_any = requires_any or plan["requires_confirmation"]
         lines.append(plan)
@@ -149,6 +158,9 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
         "policy": {"lot_mode": policy.get("lot_mode"), "lot_selection": policy.get("lot_selection"),
                    "location_pref": policy.get("location_pref")},
         "requires_confirmation": requires_any,
+        # G1-D — toko "wajib satu lot" dan tidak ada satu lot yang cukup: pembuat pesanan harus memilih dulu
+        "requires_lot_choice": any(x["lot_blocked_qty"] > ap.EPS for x in lines),
+        **await lot_checkout.pilihan_layar(),
         "lines": lines,
     }
 
@@ -264,43 +276,31 @@ async def get_orders_stats(request: Request, entity_id: str = None,
         return _n < dt < _n + timedelta(hours=_jam)
     expiring_soon = sum(1 for order in reserved_orders if order.get("reservation_expires_at") and _exp(order))
 
-    # KN-D18 — omzet dihitung di SERVER atas SELURUH pesanan ter-scope (bukan 20 baris
-    # halaman pertama) dan memakai grand_total (setelah diskon & PPN) — sama dengan layar
-    # pesanan & buku besar; kartu dasbor tidak lagi menjumlah `total_amount` bruto.
-    _fulfilled = ["confirmed", "partially_picked", "picked", "partially_shipped", "shipped", "dispatched", "done"]
+    # KN-D18 — dihitung di SERVER atas SELURUH pesanan ter-scope (bukan 20 baris halaman pertama). G5-A (keputusan
+    # pemilik #2) — angkanya = Pesanan (`definisi_penjualan`: tanpa PPN, tanpa batal), sama dengan Dasbor Penjualan;
+    # dulu memakai total termasuk PPN dari status terpenuhi saja.
     _now = datetime.now(timezone.utc)
     revenue: Dict[str, Any] = {}
     periods: Dict[str, Any] = {}
-    _gt = {"$ifNull": ["$grand_total", "$total_amount"]}
     # G3-C — "pelanggan teratas" menurut omzet membocorkan peringkat nilai bila harga jual tersamar: urut jumlah pesanan.
     from services.nominal import tersembunyi_untuk
-    top_sort = ({"count": -1, "_id": 1} if "harga_jual" in await tersembunyi_untuk(actor)
-                else {"revenue": -1, "_id": 1})
+    top_urut = "jumlah" if "harga_jual" in await tersembunyi_untuk(actor) else "nilai"
     for key, days in (("7d", 7), ("30d", 30), ("90d", 90)):
         cutoff = (_now - timedelta(days=days)).isoformat()
         pscope = {**scope, "created_at": {"$gte": cutoff}}
-        agg = await db.sales_orders.aggregate([
-            {"$match": {**pscope, "status": {"$in": _fulfilled}}},
-            {"$group": {"_id": None, "count": {"$sum": 1}, "grand_total": {"$sum": _gt}}},
-        ]).to_list(1)
-        row = agg[0] if agg else {}
-        cnt = int(row.get("count", 0) or 0)
-        gt = round(float(row.get("grand_total", 0) or 0), 2)
+        jual = await penjualan.total_pesanan(pscope)
+        cnt, gt = jual["jumlah"], jual["nilai"]
         revenue[key] = {"count": cnt, "grand_total": gt}
         # G3 D4-ORDER-01 — seluruh widget periode dihitung di SERVER pada scope yang sama.
-        top = await db.sales_orders.aggregate([
-            {"$match": {**pscope, "status": {"$in": _fulfilled}}},
-            {"$group": {"_id": "$customer_id", "name": {"$first": "$customer_name"},
-                        "count": {"$sum": 1}, "revenue": {"$sum": _gt}}},
-            {"$sort": top_sort}, {"$limit": 5}]).to_list(5)
+        top = await penjualan.nilai_per_pelanggan(pscope, limit=5, urut=top_urut)
         by_status = {d["_id"]: d["n"] for d in await db.sales_orders.aggregate([
             {"$match": pscope}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]).to_list(100)}
         periods[key] = {
             "orders": sum(by_status.values()), "by_status": by_status,
             "fulfilled_count": cnt, "revenue": gt,
             "avg_order_value": round(gt / cnt, 2) if cnt else 0.0,
-            "top_customers": [{"customer_id": t["_id"], "name": t.get("name") or "", "count": t["count"],
-                               "revenue": round(float(t["revenue"] or 0), 2)} for t in top],
+            "top_customers": [{"customer_id": t["customer_id"], "name": t["customer_name"], "count": t["jumlah"],
+                               "revenue": t["nilai"]} for t in top],
         }
 
     return {
@@ -327,8 +327,8 @@ async def get_orders_stats(request: Request, entity_id: str = None,
         # (dulu + reserved + approved = "Belum diproses"). Populasi = daftar Pesanan (tanpa sample, cakupan sama).
         "pending_count": int((status_counts.get("waiting_approval") or {}).get("count", 0)),
         "pending_basis": "Pesanan berstatus Menunggu persetujuan · semua tanggal · tanpa pesanan sample",
-        "avg_basis": "rata-rata = revenue status terpenuhi ÷ jumlah pesanan terpenuhi pada periode yang sama",
-        "revenue_basis": "grand_total (setelah diskon & PPN) · status terpenuhi · seluruh pesanan ter-scope",
+        "avg_basis": penjualan.KETERANGAN["rata_rata"],
+        "revenue_basis": penjualan.KETERANGAN[penjualan.PESANAN],
     }
 
 
@@ -374,10 +374,17 @@ async def preview_roll_reconcile(payload: RollReconcilePreviewIn, request: Reque
     # Peran non-lintas-entitas yang meminta all_entities diturunkan diam-diam ke entitas sendiri
     # (dulu 403 → lembar pembulatan sales tidak pernah terbuka bila konteks lokal basi).
     all_ent = bool(payload.all_entities) and ctx.is_cross_entity
+    # G1-D — aturan lot toko + kota pilihan ikut menentukan roll yang disarankan (daftar roll ini masuk keranjang)
+    policy, city = None, ""
+    if payload.customer_id or payload.fulfillment_city:
+        await owner_scope.pagari_pelanggan(actor, payload.customer_id)
+        customer = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0}) if payload.customer_id else None
+        city = _kota_pelanggan(customer)
+        policy = {**await get_allocation_policy(selling, customer), **_tempat(payload)}
     out: List[Dict[str, Any]] = []
     for it in payload.items:
         target = float(it.base_quantity or it.quantity or 0)
-        rec = await compute_roll_reconcile(it.product_id, target, selling, all_entities=all_ent)
+        rec = await compute_roll_reconcile(it.product_id, target, selling, all_entities=all_ent, policy=policy, city=city)
         rec["can_exact_cut"] = can_cut  # W2-REQ-09 — potong roll hanya peran ber-izin
         out.append(rec)
     return out
@@ -581,7 +588,8 @@ async def mark_delivered(order_id: str, request: Request) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
+    from entity_scope import pastikan_akses   # S#074 IDOR; G3-A — petugas gudang: PT mana pun yang barangnya dari gudangnya
+    await pastikan_akses(order, "sales_orders", await entity_ctx(request))
     if order["status"] != "shipped":
         raise HTTPException(status_code=409,
                             detail=f"Hanya order 'shipped' yang bisa ditandai diterima (saat ini '{order['status']}').")
@@ -659,17 +667,19 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
         raise HTTPException(status_code=409, detail=str(exc))
     from services import bs_penjualan as _bsp   # BSK — karung utuh; baris kiloan: Σ berat = jumlah baris (422)
     await _bsp.periksa_ganti_roll(item, new_lines, [cur_by_id[i] for i in keep_ids])
+    lot_ctx = await ap.dari_pesanan(order)   # G1-D — lot roll yang dipertahankan = acuan; lot lain butuh persetujuan toko
+    lot_tetap = await ap.kelompok_roll(lot_ctx, [*keep_ids, *keep_pend])
+    await ap.periksa_roll(lot_ctx, product_id, [ln["roll_id"] for ln in new_lines], acuan=lot_tetap)
 
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll baru direservasi/roll lama dilepas;
     # dua "Ganti Roll" bersamaan pada baris yang sama tidak saling menimpa. Kunci dicabut finish_set.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order_id, "so_line_reallocate",
-                      precondition={"status": order["status"]}, actor=actor["name"])
+    await _saga.claim_terbaca("sales_orders", order, "so_line_reallocate",   # G1-D — hitungan dari isi lama ditolak
+                              precondition={"status": order["status"]}, actor=actor["name"])
     # Urutan aman: reserve roll BARU dulu (atomik, rollback internal saat gagal),
     # baru lepas roll lama — gagal di tengah tidak meninggalkan baris tanpa reservasi.
-    ref = {"type": "sales_order", "id": order_id}
     try:
-        newly = await reserve_specific_rolls(new_lines, ref, product_id=product_id) if new_lines else []
+        newly = await ap.cadangkan_roll(lot_ctx, product_id, new_lines, acuan=lot_tetap)
     except HTTPException:
         await _saga.release("sales_orders", order_id)   # belum ada tulisan turunan → aman dilepas
         raise
@@ -746,14 +756,8 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     allocations.extend(new_allocs)
     backorders = [b for b in order.get("backorders", []) if b.get("product_id") != product_id]
     if backorder_qty > 0.01:
-        backorders.append({
-            "id": new_id("bo"), "product_id": product_id, "sku": item.get("sku", ""),
-            "product_name": item.get("product_name", ""), "entity_id": order.get("entity_id"),
-            "customer_city": order.get("customer_city", ""),
-            "requested_qty": base_qty, "reserved_qty": reserved_qty,
-            "backorder_qty": backorder_qty, "status": "waiting_stock",
-            "created_at": now_iso(), "updated_at": now_iso(),
-        })
+        backorders.append(ap.baris_kekurangan(item, order.get("entity_id"), ap.kota_kirim(order), reserved_qty,
+                                              backorder_qty, await ap.penanda_segar(lot_ctx, order, product_id, backorder_qty)))
     update = {
         "items": order["items"], "allocations": allocations, "backorders": backorders,
         "has_backorder": any(float(b.get("backorder_qty", 0) or 0) > 0.01 for b in backorders),
@@ -765,8 +769,7 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     if order["status"] in ("reserved", "waiting_stock"):
         update["status"] = "reserved" if total_reserved > 0.01 else "waiting_stock"
     update.update(stage_fields({**order, **update}))
-    saved = await db.sales_orders.find_one_and_update(
-        {"id": order_id}, _saga.finish_set(update), projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    saved = await ap.simpan_pesanan({"id": order_id}, _saga.finish_set(update))
     await audit(actor["name"], "so_line_reallocated", "sales_order", order_id,
                 {"product_id": product_id, "kept": len(keep_ids), "new": len(newly),
                  "released": len(dropped), "reserved_qty": reserved_qty,
@@ -807,8 +810,8 @@ async def release_line_rolls(order_id: str, product_id: str, payload: SoReleaseR
     reason = payload.reason.strip()
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll dilepas + mutasi ditulis; tulisan akhir finish_set.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order_id, "so_rolls_release_partial",
-                      precondition={"status": order["status"]}, actor=actor["name"])
+    await _saga.claim_terbaca("sales_orders", order, "so_rolls_release_partial",
+                              precondition={"status": order["status"]}, actor=actor["name"])
     segments = set()
     released_qty = 0.0
     from services import roll_state as _rs   # FIX-10 (SSOT-1)
@@ -830,6 +833,7 @@ async def release_line_rolls(order_id: str, product_id: str, payload: SoReleaseR
     for wid, oid in segments:
         await rebuild_balance(product_id, wid, oid)
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
+    lot_ctx = await ap.dari_pesanan(order)
     reserved_qty = round(sum(float(r.get("length_remaining", 0) or 0) for r in kept), 2)
     base_qty = round(float(item.get("base_quantity") or item.get("quantity") or 0), 2)
     backorder_qty = round(base_qty - reserved_qty, 2)
@@ -848,14 +852,8 @@ async def release_line_rolls(order_id: str, product_id: str, payload: SoReleaseR
         allocations.extend(new_allocs)
     backorders = [b for b in order.get("backorders", []) if b.get("product_id") != product_id]
     if backorder_qty > 0.01:
-        backorders.append({
-            "id": new_id("bo"), "product_id": product_id, "sku": item.get("sku", ""),
-            "product_name": item.get("product_name", ""), "entity_id": order.get("entity_id"),
-            "customer_city": order.get("customer_city", ""),
-            "requested_qty": base_qty, "reserved_qty": reserved_qty,
-            "backorder_qty": backorder_qty, "status": "waiting_stock",
-            "created_at": now_iso(), "updated_at": now_iso(),
-        })
+        backorders.append(ap.baris_kekurangan(item, order.get("entity_id"), ap.kota_kirim(order), reserved_qty,
+                                              backorder_qty, await ap.penanda_segar(lot_ctx, order, product_id, backorder_qty)))
     entry = {
         "id": new_id("rel"), "product_id": product_id, "sku": item.get("sku", ""),
         "product_name": item.get("product_name", ""),
@@ -871,9 +869,7 @@ async def release_line_rolls(order_id: str, product_id: str, payload: SoReleaseR
         "updated_at": now_iso(),
     }
     update.update(stage_fields({**order, **update}))
-    saved = await db.sales_orders.find_one_and_update(
-        {"id": order_id}, {**_saga.finish_set(update), "$push": {"reservation_releases": entry}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    saved = await ap.simpan_pesanan({"id": order_id}, {**_saga.finish_set(update), "$push": {"reservation_releases": entry}})
     await audit(actor["name"], "so_rolls_released_partial", "sales_order", order_id,
                 {"product_id": product_id, "released": len(dropped), "kept": len(kept),
                  "qty": released_qty, "reserved_qty": reserved_qty, "backorder_qty": backorder_qty},
@@ -893,8 +889,8 @@ async def release_reservation(order_id: str, request: Request) -> Dict[str, Any]
         raise HTTPException(status_code=409, detail="Order tidak dalam status yang di-reserve")
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll dilepas; tulisan akhir mencabut kunci.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order_id, "release_reservation",
-                      precondition={"status": order["status"]}, actor=actor["name"])
+    order = await _saga.claim("sales_orders", order_id, "release_reservation",
+                              precondition={"status": order["status"]}, actor=actor["name"])
     # Release reservations di level ROLL (KN_15)
     await release_order_rolls(order_id)
     # Update order to draft status
@@ -907,10 +903,7 @@ async def release_reservation(order_id: str, request: Request) -> Dict[str, Any]
     }
     # F4 — sinkronkan stage/sub_status untuk status baru (draft → Reserved/...).
     update_data.update(stage_fields({**order, **update_data}))
-    order = await db.sales_orders.find_one_and_update(
-        {"id": order_id}, _saga.finish_set(update_data),
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
-    )
+    order = await ap.simpan_pesanan({"id": order_id}, _saga.finish_set(update_data))
     await audit(actor["name"], "reservation_released", "sales_order", order_id,
                 {"status": "draft", "note": "Reservasi dilepas manual"})
     return strip_cost_fields(order, actor.get("role"))

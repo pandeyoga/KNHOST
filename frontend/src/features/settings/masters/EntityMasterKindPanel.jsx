@@ -8,23 +8,30 @@
  * lamanya (`renderForm` / `fieldOptions`); Master per Badan Usaha cukup menautkan. Satu aturan lapisan, satu tempat.
  *
  * Yang dijaga (sama seperti sejak FASE E-4): setiap baris berlencana asal (Global / Badan usaha ini); baris global
- * yang ditimpa diredupkan; "Buat khusus <PT>" menyalin baris global; "Kembalikan ke global" melepas salinan; baris
+ * yang ditimpa diredupkan; "Buat khusus <PT>" menyalin baris global; "Ikuti semua PT" melepas salinan; baris
  * global hanya bisa diubah di mode Semua Badan Usaha (server menolak 409). Hak tulis per jenis dihitung SERVER
- * (`data.can`). L-03/L-06: ubah baris = pop-up `FormModal` (dulu sel tabel diketik langsung); tabel = `ResponsiveTable`
+ * (`data.can`). G7-L6 — satu bilah; klik baris membuka rinciannya; "Global" ditulis "Semua PT". L-03/L-06: ubah baris = pop-up `FormModal` (dulu sel tabel diketik langsung); tabel = `ResponsiveTable`
  * (kolom aksi menempel kanan, kartu di HP).
  *
  * Props: `kind` · `entities` · `selectedEntity` · `fieldOptions` ({ field: options } untuk isian `select`) ·
  *   `renderForm({ mode, values, setValues })` (isi form khusus; bawaan = isian `CREATE_FIELDS[kind]`) ·
- *   `rowActions(row)` (aksi tambahan, mis. Pratinjau) · `notice` (node di atas tabel) · `onChanged()` · `testId`
- *   · `includeInactive` (baris nonaktif ikut tampil supaya bisa diaktifkan lagi) · `showRibbon` · `hintOverride`.
+ *   `rowActions(row, diRincian)` (aksi tambahan, mis. Pratinjau) · `notice` (node di atas tabel) · `onChanged()` · `testId`
+ *   · `selKolom` ({ field: (row) => node } pengganti isi sel) · `saringBaris(row)` + `onLepasSaring()` · `bilahAwal` (isian di awal bilah, mis. pemilih jenis master) · `includeInactive` (baris nonaktif ikut tampil supaya bisa diaktifkan lagi) · `showRibbon` · `hintOverride`.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CheckCircle2, Copy, Globe, Info, Layers3, Pencil, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react";
+import { Copy, Pencil, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button, { IconButton } from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import FormModal from "../../../components/FormModal";
+import ListToolbar from "../../../components/ListToolbar";
+import { HelpTip } from "../../../components/ListPageParts";
+import OkNotice from "../../../components/OkNotice";
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import Rincian from "../Rincian";
 import useUomConversions from "../../../hooks/useUomConversions";   // FASE U
 import { uomSelectOptions } from "../../../utils/uomCatalog";        // FASE U
 import { entityShortById } from "../../../utils/entityLabel";
@@ -37,25 +44,19 @@ import { COLUMNS, CREATE_FIELDS, cellText, defaultsFor, parseFieldValue, toInput
 export const cleanHint = (t) => stripInternalCodes(String(t || "").replace(/`([^`]+)`/g, "$1"));
 const errText = (e, fb) => apiErrorText(e, fb) || fb;
 
-/** Pita konteks — pengguna harus tahu ia sedang mengubah milik siapa. */
+/** Satu kalimat "sedang mengubah milik siapa" (G7-L6; dulu pita berwarna selebar layar). Rinciannya di ikon ? bilah. */
 export function EntityScopeRibbon({ groupMode, entityLabel, testId = "em-scope-ribbon" }) {
   return (
-    <div data-testid={testId}
-      className={`flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-[12px] ${
-        groupMode ? "border-[#F5C97B] bg-[#FFF7E6] text-[#8C4A00]" : "border-[#D6E6FF] bg-[#F0F6FF] text-[#004099]"}`}>
-      {groupMode ? <Globe size={14} /> : <Building2 size={14} />}
-      <span>
-        {groupMode ? (
-          <>Anda berada di mode <b>Semua Badan Usaha</b>. Di sini Anda mengubah nilai <b>Global</b> — perubahannya
-            berlaku untuk <b>semua</b> badan usaha.</>
-        ) : (
-          <>Anda sedang mengatur <b>{entityLabel}</b>. Baris berlencana <b>Global</b> milik semua badan usaha dan tidak
-            bisa diubah dari sini — pakai <b>Buat khusus {entityLabel}</b> untuk membuat salinannya.</>
-        )}
-      </span>
-    </div>
+    <p className="cfg-pita" data-testid={testId}>
+      <span>{groupMode ? <>Yang diubah di sini berlaku untuk <b>semua PT</b>.</>
+        : <>Berlaku untuk <b>{entityLabel}</b>. Baris milik semua PT tidak bisa diubah dari sini.</>}</span>
+    </p>
   );
 }
+const bantuanLapisan = (groupMode, entityLabel) => (groupMode
+  ? "Baris di sini dipakai semua PT yang tidak punya baris sendiri."
+  : `Baris “Semua PT” dipakai ${entityLabel} selama belum punya baris sendiri. “Buat khusus ${entityLabel}” menyalin satu baris `
+    + "supaya bisa diubah tanpa memengaruhi PT lain; “Ikuti semua PT” melepas salinan itu.");
 
 /** Isian bawaan (dari `CREATE_FIELDS[kind]`). */
 export function MasterFields({ kind, values, setValues, fieldOptions = {} }) {
@@ -63,12 +64,12 @@ export function MasterFields({ kind, values, setValues, fieldOptions = {} }) {
   const optionsOf = (f) => fieldOptions[f.key]
     || (f.optionsFrom === "uom" ? uomSelectOptions({ dimensions: ["length", "weight", "count"] }) : (f.options || []));
   return (
-    <div className="grid gap-2.5 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
       {(CREATE_FIELDS[kind] || []).map((f) => {
         const type = fieldOptions[f.key] ? "select" : f.type;
         return (
-          <label key={f.key} className="grid gap-1 text-[11px] text-[#6B6B73]">
-            <span className="font-semibold">{f.label}{f.required && <span className="text-[#C0392B]"> *</span>}</span>
+          <label key={f.key} className="grid content-start gap-1">
+            <span className="form-label">{f.label}{f.required && <span className="text-kn-danger-text"> *</span>}</span>
             {type === "select" ? (
               <KNSelect data-testid={`em-form-${f.key}`} value={values[f.key] ?? ""} searchable={optionsOf(f).length > 12}
                 onValueChange={(v) => setValues({ ...values, [f.key]: v })} options={optionsOf(f)} placeholder="Pilih…" />
@@ -80,7 +81,7 @@ export function MasterFields({ kind, values, setValues, fieldOptions = {} }) {
                 value={toInputValue(f, values[f.key]) ?? ""} placeholder={f.placeholder || ""}
                 onChange={(e) => setValues({ ...values, [f.key]: parseFieldValue(f, e.target.value) })} />
             )}
-            {f.hint && <span className="text-[10px] text-[#8E8E93]" data-testid={`em-form-hint-${f.key}`}>{cleanHint(f.hint)}</span>}
+            {f.hint && <span className="text-fs-12 text-kn-text-2" data-testid={`em-form-hint-${f.key}`}>{cleanHint(f.hint)}</span>}
           </label>
         );
       })}
@@ -91,12 +92,12 @@ export function MasterFields({ kind, values, setValues, fieldOptions = {} }) {
 export default function EntityMasterKindPanel({
   kind, entities = [], selectedEntity = "all", fieldOptions = {}, renderForm = null, rowActions = null,
   notice: topNotice = null, onChanged, testId = "em-panel", showRibbon = false, hintOverride = "", headerExtra = null,
-  includeInactive = false,
+  includeInactive = false, bilahAwal = null, selKolom = {}, saringBaris = null, onLepasSaring,
 }) {
   const activeList = useMemo(
     () => (entities || []).filter((e) => e.status !== "inactive" && e.status !== "archived"), [entities]);
   const groupMode = !selectedEntity || selectedEntity === "all";
-  const entityLabel = groupMode ? "Semua Badan Usaha" : entityShortById(activeList, selectedEntity);
+  const entityLabel = groupMode ? "Semua PT" : entityShortById(activeList, selectedEntity);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -105,6 +106,7 @@ export default function EntityMasterKindPanel({
   const [busyId, setBusyId] = useState("");
   const [form, setForm] = useState(null);           // { mode: "create"|"edit", id, values, global }
   const [formErr, setFormErr] = useState("");
+  const [buka, setBuka] = useState(null);           // baris yang rinciannya terbuka
 
   // Keputusan owner 2026-10-21 — hak tulis per jenis master dihitung SERVER: data.can.{create,update,override,revert}.
   const canOp = (op) => !!data?.can?.[op];
@@ -123,14 +125,14 @@ export default function EntityMasterKindPanel({
   }, [kind, includeInactive]);
   useEffect(() => { loadRows(); }, [loadRows, selectedEntity]);
 
-  const flash = (msg) => { setNotice(msg); setTimeout(() => setNotice(""), 4000); };
+  const flash = (msg) => { setNotice(msg); setBuka(null); setTimeout(() => setNotice(""), 6000); };
   const changed = async () => { await loadRows(); onChanged?.(); };
 
   const rows = useMemo(() => {
     const all = data?.rows || [];
     const q = search.trim().toLowerCase();
-    return q ? all.filter((r) => JSON.stringify(r).toLowerCase().includes(q)) : all;
-  }, [data, search]);
+    return all.filter((r) => (!saringBaris || saringBaris(r)) && (!q || JSON.stringify(r).toLowerCase().includes(q)));
+  }, [data, search, saringBaris]);
   const columns = COLUMNS[kind] || [{ key: data?.name_field || "name", label: "Nama" }];
   const fields = CREATE_FIELDS[kind] || [];
   const nameOf = (row) => row.name || row.label || row.code || row.doc_type || row.document_type || "ini";
@@ -139,32 +141,32 @@ export default function EntityMasterKindPanel({
     // G5-26 — dulu satu klik langsung POST salinan.
     if (!(await askConfirm({
       title: `Buat salinan khusus ${entityLabel}?`,
-      message: `Baris global “${nameOf(row)}” disalin menjadi milik ${entityLabel}. `
-        + "Setelah itu perubahan global tidak lagi berlaku untuk badan usaha ini sampai salinannya dikembalikan ke global.",
+      message: `Baris “${nameOf(row)}” milik semua PT disalin menjadi milik ${entityLabel}. `
+        + `Sesudah itu perubahan baris semua PT tidak lagi berlaku untuk ${entityLabel} sampai salinannya dilepas.`,
       confirmLabel: "Buat salinan",
     }))) return;
     setBusyId(row.id); setError("");
     try {
       await axios.post(`${API}/entity-masters/${kind}/${row.id}/override`);
-      flash(`Salinan khusus ${entityLabel} dibuat — sekarang bisa diubah tanpa memengaruhi badan usaha lain.`);
+      flash(`Salinan khusus ${entityLabel} dibuat — sekarang bisa diubah tanpa memengaruhi PT lain.`);
       await changed();
-    } catch (e) { setError(errText(e, "Gagal membuat salinan khusus badan usaha.")); } finally { setBusyId(""); }
+    } catch (e) { setError(errText(e, "Gagal membuat salinan khusus PT.")); } finally { setBusyId(""); }
   }
 
   async function doRevert(row) {
     if (!(await askConfirm({
-      title: "Kembalikan ke nilai Global?",
-      message: `Salinan khusus “${nameOf(row)}” dilepas; badan usaha ini kembali memakai baris Global.`,
-      confirmLabel: "Kembalikan ke global",
+      title: "Ikuti baris semua PT?",
+      message: `Salinan khusus “${nameOf(row)}” dilepas; PT ini kembali memakai baris semua PT.`,
+      confirmLabel: "Ikuti semua PT",
     }))) return;
     setBusyId(row.id); setError("");
     try {
       const res = await axios.delete(`${API}/entity-masters/${kind}/${row.id}`);
       flash(res.data?.fell_back_to_global
-        ? "Override dilepas — nilainya kembali mengikuti baris Global."
-        : "Override dilepas. Tidak ada baris Global untuk kunci ini, jadi nilainya kini tidak diatur.");
+        ? "Salinan dilepas; nilainya kembali mengikuti baris semua PT."
+        : "Salinan dilepas. Tidak ada baris semua PT untuk hal ini, jadi nilainya kini tidak diatur.");
       await changed();
-    } catch (e) { setError(errText(e, "Gagal melepas override.")); } finally { setBusyId(""); }
+    } catch (e) { setError(errText(e, "Gagal melepas salinan khusus.")); } finally { setBusyId(""); }
   }
 
   const openCreate = () => { setFormErr(""); setForm({ mode: "create", values: defaultsFor(kind), global: false }); };
@@ -176,9 +178,9 @@ export default function EntityMasterKindPanel({
     if (!form) return;
     if (missing.length) { setFormErr(`Lengkapi dulu: ${missing.map((m) => m.label).join(", ")}.`); return; }
     if (form.mode === "create" && form.global && !groupMode && !(await askConfirm({
-      title: "Simpan sebagai baris Global?",
-      message: `Baris ini akan berlaku untuk SEMUA badan usaha, bukan hanya ${entityLabel}.`,
-      confirmLabel: "Simpan sebagai Global", danger: true,
+      title: "Simpan untuk semua PT?",
+      message: `Baris ini akan berlaku untuk SEMUA PT, bukan hanya ${entityLabel}.`,
+      confirmLabel: "Simpan untuk semua PT", danger: true,
     }))) return;
     setBusyId("form"); setFormErr("");
     try {
@@ -192,7 +194,7 @@ export default function EntityMasterKindPanel({
         const body = { ...form.values };
         if (form.global || groupMode) body.entity_id = "all";
         await axios.post(`${API}/entity-masters/${kind}`, body);
-        flash(form.global || groupMode ? "Baris baru dibuat sebagai Global — berlaku untuk semua badan usaha."
+        flash(form.global || groupMode ? "Baris baru dibuat untuk semua PT."
           : `Baris baru dibuat khusus ${entityLabel}.`);
       }
       setForm(null);
@@ -200,131 +202,107 @@ export default function EntityMasterKindPanel({
     } catch (e) { setFormErr(errText(e, "Gagal menyimpan baris master.")); } finally { setBusyId(""); }
   }
 
+  const asal = (r) => (r.entity_scope === "global" ? "Semua PT" : r.source_label || r.owner_label || entityLabel);
+  const lencanaAsal = (r) => (
+    <span title={r.is_overridden ? `${entityLabel} memakai baris khususnya sendiri` : undefined}>
+      <span data-testid={`em-source-${r.id}`} className={r.entity_scope === "global" ? "badge-muted" : "badge-purple"}>{asal(r)}</span>
+      {r.is_overridden && (
+        <span data-testid={`em-overridden-${r.id}`} className="badge-orange ml-1">tidak dipakai {entityLabel}</span>
+      )}
+    </span>
+  );
+  const judulHp = columns[0]?.key === "code" && columns[1] ? 1 : 0;   // di HP yang dibaca lebih dulu namanya, bukan kodenya
   const tableCols = [
     ...columns.map((c, i) => ({
-      key: c.key, header: c.label, align: c.align, mobile: i === 0 ? "title" : undefined, priority: i,
-      className: c.mono ? "font-mono text-[11px] text-[#6B6B73]" : "",
-      render: (r) => <span className="line-clamp-2">{cellText(c, r, formatCurrency)}</span>,
+      key: c.key, header: c.label, align: c.align, mobile: i === judulHp ? "title" : i < 2 ? "subtitle" : undefined, priority: i,
+      wrap: !!(c.list || c.wrap), render: (r) => (selKolom[c.key] ? selKolom[c.key](r) : cellText(c, r, formatCurrency)),
     })),
-    { key: "_source", header: "Asal", align: "center", mobile: "badge", render: (r) => (
-      <span>
-        <span data-testid={`em-source-${r.id}`} className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-bold ${
-          r.entity_scope === "global" ? "bg-[#F5F5F7] text-[#6B6B73]" : "bg-[#EFF4FF] text-[#0058CC]"}`}>{r.source_label}</span>
-        {r.is_overridden && (
-          <span data-testid={`em-overridden-${r.id}`} className="mt-0.5 block text-[9px] font-semibold text-[#8C4A00]">
-            ditimpa {entityLabel}
-          </span>
-        )}
-      </span>
-    ) },
+    { key: "_source", header: "Milik", mobile: "badge", render: lencanaAsal },
   ];
-  const actions = (r) => {
+  // Aksi satu baris. `di` = akhiran testid tombol yang sama di jendela rincian.
+  const tombol = (r, kecil, di = "") => {
     const isGlobal = r.entity_scope === "global";
     return (
-      <span className="inline-flex flex-wrap justify-end gap-1">
-        {rowActions ? rowActions(r) : null}
+      <>
         {manage && canOp("override") && isGlobal && !groupMode && !r.is_overridden && (
-          <button data-testid={`em-override-${r.id}`} className="secondary-button text-[11px]" disabled={busyId === r.id}
+          <Button kecil={kecil} icon={Copy} testId={`em-override-${r.id}${di}`} disabled={busyId === r.id}
             title={`Salin baris ini menjadi milik ${entityLabel}`} onClick={() => doOverride(r)}>
-            <Copy size={12} /> Buat khusus {entityLabel}
-          </button>
+            {kecil ? "Buat khusus" : `Buat khusus ${entityLabel}`}
+          </Button>
         )}
         {manage && canOp("revert") && !isGlobal && (
-          <button data-testid={`em-revert-${r.id}`} className="secondary-button text-[11px]" disabled={busyId === r.id}
-            title="Lepas override — kembali mengikuti nilai Global" onClick={() => doRevert(r)}>
-            <RotateCcw size={12} /> Kembalikan ke global
-          </button>
+          <Button kecil={kecil} icon={RotateCcw} testId={`em-revert-${r.id}${di}`} disabled={busyId === r.id}
+            title="Lepas salinan, kembali mengikuti baris semua PT" onClick={() => doRevert(r)}>Ikuti semua PT</Button>
         )}
         {manage && canOp("update") && r.can_edit_here && (
-          <button data-testid={`em-edit-${r.id}`} className="primary-button text-[11px]" onClick={() => openEdit(r)}>
-            <Pencil size={12} /> Ubah
-          </button>
+          <Button jenis={kecil ? "biasa" : "utama"} kecil={kecil} icon={Pencil} testId={`em-edit-${r.id}${di}`}
+            onClick={() => { setBuka(null); openEdit(r); }}>Ubah</Button>
         )}
-      </span>
+      </>
     );
   };
+  const actions = (r) => (
+    <span className="inline-flex flex-wrap justify-end gap-1.5 md:flex-nowrap">{rowActions ? rowActions(r) : null}{tombol(r, true)}</span>
+  );
 
   const hint = hintOverride || cleanHint(data?.hint);
+  const ringkas = data?.summary && !loading ? [`${rows.length} baris`,
+    data.summary.entity > 0 ? `${data.summary.entity} khusus PT` : ""].filter(Boolean).join(" · ") : "";
   return (
-    <div className="grid gap-3" data-testid={testId}>
-      {showRibbon && <EntityScopeRibbon groupMode={groupMode} entityLabel={entityLabel} />}
-      {notice && (
-        <div data-testid="em-notice"
-          className="flex items-center gap-2 rounded-md border border-[#BDE5CC] bg-[#E6F6EC] px-3 py-2 text-[12px] text-[#1B7F4B]">
-          <CheckCircle2 size={14} /><span>{notice}</span>
-          <button className="ml-auto" onClick={() => setNotice("")} aria-label="Tutup"><X size={13} /></button>
-        </div>
-      )}
+    <div className="grid gap-2" data-testid={testId}>
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="em-notice" />
       <ErrorNotice message={error} onRetry={loadRows} onDismiss={() => setError("")} testId="em-error" />
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex min-w-0 items-center gap-2">
-            <Layers3 size={15} className="text-[#0058CC]" />
-            <span className="kicker">{entityLabel}</span>
-            <h2 data-testid="em-rows-title">{data?.label || "Master"}</h2>
-          </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[#8E8E93]" />
-              <input data-testid="em-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari baris…"
-                className="h-8 w-[180px] rounded-md border border-[#E5E5EA] bg-white pl-7 pr-2 text-[12px] focus:border-[#0058CC] focus:outline-none" />
-            </div>
-            {headerExtra}
+      <ListToolbar testId="em-bilah" count={ringkas}
+        actions={(
+          <>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="em-refresh-rows" onClick={loadRows} disabled={loading} />
             {manage && canOp("create") && (
-              <button data-testid="em-toggle-create" className="secondary-button text-[11.5px]" onClick={openCreate}>
-                <Plus size={13} /> Baris baru
-              </button>
+              <Button jenis="utama" icon={Plus} testId="em-toggle-create" onClick={openCreate}>Baris baru</Button>
             )}
-            <button data-testid="em-refresh-rows" className="icon-button" onClick={loadRows} aria-label="Muat ulang">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            </button>
-          </div>
-        </div>
-        <div className="section-body grid gap-3">
-          {hint && (
-            <div className="flex items-start gap-2 rounded-md border border-[#D6E6FF] bg-[#F0F6FF] px-3 py-2 text-[11.5px] text-[#004099]">
-              <Info size={14} className="mt-0.5 shrink-0" /><span data-testid="em-hint">{hint}</span>
-            </div>
-          )}
-          {topNotice}
-          {data?.summary && !loading && (
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <span data-testid="em-summary-global" className="rounded bg-[#F5F5F7] px-2 py-1 font-semibold text-[#6B6B73]">
-                {data.summary.global} baris Global
-              </span>
-              <span data-testid="em-summary-entity" className="rounded bg-[#EFF4FF] px-2 py-1 font-semibold text-[#0058CC]">
-                {data.summary.entity} khusus badan usaha
-              </span>
-              {data.summary.overridden > 0 && (
-                <span data-testid="em-summary-overridden" className="rounded bg-[#FFF7E6] px-2 py-1 font-semibold text-[#8C4A00]">
-                  {data.summary.overridden} baris Global sedang ditimpa
-                </span>
-              )}
-            </div>
-          )}
-          <ResponsiveTable testId="em" rows={rows} rowKey="id" columns={tableCols} actions={actions} stickyActions
-            loading={loading} rowClassName={(r) => (r.is_overridden ? "opacity-55" : "")}
-            empty={<span data-testid="em-empty">{search ? `Tidak ada baris yang cocok dengan "${search}".`
-              : `Belum ada baris ${data?.label || "master"} untuk ${entityLabel}.`}</span>} />
-        </div>
-      </section>
+          </>
+        )}>
+        {bilahAwal}
+        <SearchInput value={search} onChange={setSearch} placeholder="Cari baris" testId="em-search" />
+        {headerExtra}
+        <HelpTip testId="em-hint" label={`Tentang ${data?.label || "master ini"}`}
+          text={[hint, bantuanLapisan(groupMode, entityLabel)].filter(Boolean).join(" ")} />
+      </ListToolbar>
+      {showRibbon && <EntityScopeRibbon groupMode={groupMode} entityLabel={entityLabel} />}
+      {topNotice}
+      <ResponsiveTable testId="em" rows={rows} rowKey="id" columns={tableCols} actions={actions} stickyActions what="baris"
+        loading={loading} onRowClick={setBuka} activeKey={buka?.id} rowClassName={(r) => (r.is_overridden ? "opacity-55" : "")}
+        filtered={!!search.trim() || !!saringBaris} onReset={() => { setSearch(""); onLepasSaring?.(); }}
+        empty={(search.trim() || saringBaris) ? null : <span data-testid="em-empty">Belum ada {data?.label || "master"} untuk {entityLabel}.</span>} />
+
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka ? String(nameOf(buka)) : ""} testId="em-rincian"
+        subtitle={data?.label || ""} badges={buka ? lencanaAsal(buka) : null} maxWidth="max-w-xl"
+        footer={buka ? <>{rowActions ? rowActions(buka, true) : null}{tombol(buka, false, "-rincian")}</> : null}>
+        {buka ? (
+          <Rincian isi={(fields.length ? fields : columns).map((f) => {
+            const kolom = columns.find((c) => c.key === f.key);
+            if (kolom) return [kolom.label, selKolom[f.key] ? selKolom[f.key](buka) : cellText(kolom, buka, formatCurrency)];
+            const v = buka[f.key];
+            const pilihan = (fieldOptions[f.key] || f.options || []).find((o) => String(o.value) === String(v));
+            return [f.label, v === true ? "Ya" : v === false ? "Tidak" : Array.isArray(v) ? v.join(", ") : pilihan?.label ?? v];
+          })} />
+        ) : null}
+      </DetailPopup>
 
       <FormModal open={!!form} onClose={() => setForm(null)} testId="em-create-form" icon={form?.mode === "edit" ? Pencil : Plus}
         size={renderForm ? "lg" : "md"}
         title={`${form?.mode === "edit" ? "Ubah" : "Baris Baru"} · ${data?.label || "Master"}`}
         subtitle={form?.mode === "edit"
-          ? (form?.values?.entity_scope === "global" ? "Baris Global — berlaku untuk semua badan usaha." : `Khusus ${form?.values?.owner_label || entityLabel}.`)
-          : (groupMode || form?.global ? "Berlaku Global — untuk semua badan usaha." : `Khusus ${entityLabel}.`)}
+          ? (form?.values?.entity_scope === "global" ? "Berlaku untuk semua PT." : `Khusus ${form?.values?.owner_label || entityLabel}.`)
+          : (groupMode || form?.global ? "Berlaku untuk semua PT." : `Khusus ${entityLabel}.`)}
         onSubmit={saveForm} submitLabel={busyId === "form" ? "Menyimpan…" : "Simpan baris"} busy={busyId === "form"}
         submitDisabled={missing.length > 0} error={formErr} submitTestId="em-form-save" cancelTestId="em-form-cancel">
         {form && (renderForm
           ? renderForm({ mode: form.mode, values: form.values, setValues })
           : <MasterFields kind={kind} values={form.values} setValues={setValues} fieldOptions={fieldOptions} />)}
         {form?.mode === "create" && !groupMode && (
-          <label data-testid="em-form-global-toggle" className="mt-3 flex cursor-pointer items-center gap-2 text-[11.5px] text-[#3A3A3C]">
+          <label data-testid="em-form-global-toggle" className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-2 text-fs-13">
             <input type="checkbox" checked={!!form.global} onChange={(e) => setForm((f) => ({ ...f, global: e.target.checked }))} />
-            <span>Jadikan <b>Global</b> — berlaku untuk semua badan usaha, bukan hanya {entityLabel}.
-              {form.global && <b className="ml-1 text-[#8C4A00]">Perubahan ini memengaruhi seluruh grup.</b>}</span>
+            <span>Berlaku untuk <b>semua PT</b>, bukan hanya {entityLabel}.</span>
           </label>
         )}
       </FormModal>

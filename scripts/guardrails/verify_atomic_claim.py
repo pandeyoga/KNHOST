@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _common import Guard, BACKEND, ROOT, G, R, X  # noqa: E402
+from _common import Guard, BACKEND, ROOT, G, R, X, buka_pintu_status  # noqa: E402
 import inventaris_multi_koleksi as inv  # noqa: E402
 
 # Baseline "BELUM DITINJAU" saat penjaga lahir (2026-09-05). Turunkan angka ini setiap
@@ -44,6 +44,9 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     # ── Tanya KN F1 (2026-09-27) ────────────────────────────────────────────────────────
     ("ai_analytics.py", "POST /schedules/{schedule_id}/run"): ("none", "laporan terjadwal manual: hasil template (ai_results baru, id acak) + riwayat run append-only + notifikasi log + $set last_run_* satu dokumen jadwal; tidak ada saldo/status bisnis; ulangan hanya membuat run baru"),
     ("ai_analytics.py", "POST /facts/rebuild"): ("none", "bangun ulang tabel turunan fact_sales_lines (delete_many+insert_many per SO, idempoten; ulangan menghasilkan baris identik) + audit append-only; tidak menyentuh dokumen bisnis/saldo"),
+    # ── G6-D (2026-12-24) — kunjungan & prospek ─────────────────────────────────────────
+    ("hr_tracking.py", "POST /hr/visits/{visit_id}/check-out"): ("service_cas", "find_one_and_update hr_visits berprasyarat status ongoing (kalah → 409) SEBELUM rencana kunjungan ditutup; visit_plans juga bersyarat status rencana", "kunjungan_service.selesai"),
+    ("crm_omnichannel.py", "PATCH /crm/leads/{lead_id}"): ("none", "satu dokumen crm_leads ($set isian + $push riwayat tahap); catatan kegiatan memakai id tetap + $setOnInsert sehingga ulangan tidak menggandakan; tidak ada saldo/stok/jurnal"),
     # ── Audit 2026-09-22 — 2 endpoint baru ditinjau ─────────────────────────────────────
     ("data_hygiene.py", "POST /data-hygiene/run"): ("none", "pembersihan master (kota/provinsi) per dokumen: update_one $set nilai ternormalisasi + log append-only + ringkasan run; idempoten (ulangan menulis nilai sama), tidak ada saldo/status bersama"),
     ("settings.py", "DELETE /payment-terms/{term_id}"): ("none", "DELETE: satu find_one_and_update payment_terms $set active=False (idempoten) ATAU revert baris khusus PT lewat entity_master_service (satu dokumen); tidak ada koleksi kedua ber-saldo"),
@@ -157,6 +160,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("wms.py", "POST /wms/tasks"): ("compensate", "POST: id tugas baru per permintaan; inbound manual → create_inbound_roll dalam try, except → rollback_task_shell menghapus tugas tanpa roll (kompensasi saga)"),
     ("outbound_picking.py", "POST /outbound/tasks/{task_id}/scan-pick"): ("cas", "FIX-3b: _ots.transition (outbound_task_state) = find_one_and_update wms_tasks berprasyarat status ∈ daftar-izin scan_pick + picked_qty sama seperti saat dibaca → 409 STATE_CHANGED bila kalah; SO status diturunkan sesudahnya (idempoten)"),
     # ── FIX-3b (9 Nov 2026) — batal perbaikan saat barang di luar (B2b FLW-OUT-11) ───────────
+    ("repair_orders.py", "POST /repair-orders/{ro_id}/receive"): ("service", "G1-I — klaim repair_orders (status sent) sesudah semua validasi + periksa jurnal, sebelum roll/mutasi susut/jurnal biaya; release bila belum ada roll yang berubah, selain itu mark_failed; status done + cabut kunci dalam satu tulisan (_push token)", "repair_order_service.receive"),
     ("repair_orders.py", "POST /repair-orders/{ro_id}/receive-back"): ("none", "FIX-3b: per roll update_one inventory_rolls berprasyarat repair_open = RO & status wip (CAS, ulangan = no-op) + mutasi hanya untuk roll yang benar-benar berubah; status dokumen lewat _push CAS status 'returning' (kalah → RepairError); tanpa saldo uang/jurnal"),
     ("outbound_picking.py", "POST /outbound/tasks/{task_id}/dispatch"): ("service", "klaim wms_tasks (status dispatchable) sesudah validasi qty, sebelum roll dikirim/surat jalan; release bila ship_order_rolls gagal; finish_set status+shipped_qty", "shipment_service.dispatch_task"),
     ("inbound_receiving_extra.py", "POST /inbound/tasks/{task_id}/qc-decision"): ("service", "klaim wms_tasks (status qc_pending) sesudah validasi qty/grade/disposisi, sebelum roll karantina dikonsumsi/retur/balance; mark_failed bila gagal; finish_set status+jejak QC", "qc_service.process_qc_decision"),
@@ -267,6 +271,8 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("makloon_daftar_kirim.py", "POST /makloon-orders/{mko_id}/steps/{seq}/issue-plan/check/cancel"): ("service_cas", "GRG-T4: find_one_and_update rfid_verify_sessions berprasyarat status open + tanpa saga_lock → cancelled (sedang diklaim `selesai` → 409); daftar update_one berprasyarat status loading + session_id → draft; ulangan → 409 CEK_MUAT_TIDAK_BERJALAN; tanpa stok/uang/jurnal", "makloon_cek_muat.batal_cek"),
     # RQC — retur QC dua tahap (uji: tests_mem/test_RQC1_pemeriksaan_awal.py U4/U5/U8).
     ("sales_returns_qc2.py", "POST /sales-returns-precheck"): ("none", "RQC-T1: id retur baru per permintaan (tanpa saldo/stok/jurnal); semua roll & kelompok diperiksa dulu (toko, PT & status pesanan, perkiraan, sakelar PT, batas klaim per SO) sebelum tulisan pertama; tiap retur per SO lahir lewat return_service.create_return di bawah kunci per SO return_create_locks `_id` = order_id (kembar → 400 'sedang disimpan', dilepas di finally) — dua sesi bersamaan atas roll yang sama tidak bisa sama-sama lolos batas klaim roll"),
+    # G6-C — ajukan retur satu kali isi (uji: tests_mem/test_GB_G6-C_retur_ringkas.py).
+    ("sales_returns_form.py", "POST /sales-returns-form"): ("none", "G6-C: id retur baru per permintaan (tanpa saldo/stok/jurnal); alasan, permintaan, alamat, foto, dan jumlah diperiksa dulu di bawah order_lock per pesanan, lalu SATU insert lewat return_service.create_return (kunci per SO return_create_locks `_id` = order_id, kembar → 400) — langsung menunggu persetujuan, jadi tidak ada retur setengah jadi; kiriman ulang diputar oleh Idempotency-Key; foto dihapus bila returnya tidak lahir"),
     # RQC-T3 — pemegang barang (uji: tests_mem/test_RQC3_pemegang.py U1, U5, U6 serentak → satu kejadian AMB).
     ("sales_returns_qc2.py", "POST /sales-returns/{return_id}/qc2/pickup"): ("service_cas", "RQC-T3: return_custody_service.pickup → journey.scan tahap picked_up: find_one_and_update sales_returns berprasyarat status + journey_rev (CAS) → kalah 409; roll yang sudah tidak di pelanggan → 409 BARANG_TIDAK_DI_TEMPAT; roll inventori tidak disentuh (belum masuk stok); refresh_goods_stage CAS goods_rev", "return_journey_service.scan"),
     ("sales_returns_qc2.py", "POST /sales-returns/{return_id}/qc2/return-to-customer"): ("service_cas", "RQC-T3: return_custody_service.return_to_customer → journey.scan tahap returned: CAS sales_returns berprasyarat status + journey_rev SEBELUM karantina retur roll itu dibalik (return_intake_service.reverse idempoten: hanya state received + CAS roll_state); kalah → 409 tanpa tulisan turunan", "return_journey_service.scan"),
@@ -302,7 +308,9 @@ RE_KEY = re.compile(r"^(POST|PUT|PATCH|DELETE) /")
 # `family_lock(` = context manager di product_variant_service yang MEMBUNGKUS
 # atomic_claim.claim() + release() (klaim per keluarga produk). Diakui sebagai klaim
 # + pencabut kunci yang sah — bukan allowlist per fungsi.
-RE_CLAIM = re.compile(r"atomic_claim|_saga\.claim\(|family_lock\(")
+# G1-D — `claim_terbaca(` (klaim + isi masih sama dengan yang dibaca) dan `claim_tunggu(` (klaim dengan coba lagi) = klaim.
+RE_CLAIM = re.compile(r"atomic_claim|_saga\.claim(_\w+)?\(|family_lock\(")
+RE_CLAIM_LINE = re.compile(r"(saga|atomic_claim)\.claim(_terbaca|_tunggu)?\(")
 # PK-33 — pencabut kunci lewat alias modul (`from services import atomic_claim as saga` → `saga.release(`) dan nama
 # kanoniknya (`atomic_claim.release(`) juga sah; dulu hanya `_saga.release(` yang dikenali.
 # FIX-10 — `claimed=True` (`cycle_count_state.transition`) & `_pst.finish_claimed(` (`putaway_state`) = tulisan akhir
@@ -348,7 +356,7 @@ def validation_after_claim(src: str) -> str | None:
     lines = src.splitlines()
     # PK-33 — `saga.claim(` (alias tanpa garis bawah) juga klaim; raise di dalam `try:` yang `finally:`-nya melepas
     # kunci (≤4 baris sesudah raise) juga sudah menangani kunci.
-    idx = next((i for i, l in enumerate(lines) if "saga.claim(" in l or "atomic_claim.claim(" in l), None)
+    idx = next((i for i, l in enumerate(lines) if RE_CLAIM_LINE.search(l)), None)
     if idx is None:
         return None
     for j in range(idx + 1, len(lines)):
@@ -369,7 +377,7 @@ def service_function_source(ref: str) -> str | None:
     f = BACKEND / "services" / f"{mod}.py"
     if not f.exists():
         return None
-    src = f.read_text(errors="ignore")
+    src = buka_pintu_status(f.read_text(errors="ignore"))
     tree = ast.parse(src)
     lines = src.splitlines()
     for n in tree.body:
@@ -384,7 +392,7 @@ def _router_index() -> tuple[dict, dict]:
     out: dict[tuple[str, str], str] = {}
     helpers: dict[tuple[str, str], list[str]] = {}
     for f in sorted((BACKEND / "routers").glob("*.py"), key=lambda p: p.name):
-        src = f.read_text(errors="ignore")
+        src = buka_pintu_status(f.read_text(errors="ignore"))
         try:
             tree = ast.parse(src)
         except SyntaxError:

@@ -52,7 +52,8 @@ jest.mock("../finance/TaxIssueDialog", () => () => null);
 jest.mock("../finance/payments/ReceivePaymentModal", () => ({ cashOnly, preselectOrderId }) => (
   <div data-testid="ar-receipt-modal" data-cash-only={String(Boolean(cashOnly))} data-order={preselectOrderId || ""} />));
 jest.mock("../sales/mobile/MobilePendingQueue", () => () => null);
-jest.mock("../sales/mobile/MobileAmendSheet", () => () => null);
+jest.mock("../orders/perubahan/PermintaanPerubahan", () => () => null);
+jest.mock("../finance/amendments/AmendmentTrailPanel", () => () => null);
 jest.mock("../sales/mobile/MobileOrderJourney", () => () => null);
 jest.mock("../orders/SoApprovalsPanel", () => () => null);
 jest.mock("../sales_admin/VerifyOrderDialog", () => () => null);
@@ -142,7 +143,7 @@ describe("Meja Keuangan — lapor_bayar", () => {
 
   test("tanpa izin payment_report.decide baris laporan tidak tampil (walau server mengirimnya)", async () => {
     await buka(PERMS_TANPA);
-    expect(q("fin-desk-bayar_sebelum_kirim-action-so9") || q("fin-desk-uang_masuk-action-so9")).not.toBeNull();
+    expect(q("fin-desk-belum_dibayar-action-so9")).not.toBeNull();
     expect(q("fin-desk-uang_masuk-action-lb1")).toBeNull();
     expect(document.body.textContent).not.toContain("LB-1");
   });

@@ -156,13 +156,13 @@ def teks_stok(tersedia: float, tanggal_datang: Iterable[str], hari_ini: str = ""
 async def stok_teks(ids: List[str]) -> Dict[str, Tuple[float, List[str]]]:
     """produk → (tersedia global, [tanggal datang barang yang belum terikat pesanan])."""
     from services.sales_stock_service import global_available_many
-    from services.stock_figures import incoming_rows
+    from services import pasokan_bebas
     if not ids:
         return {}
     ada = await global_available_many(ids)
     datang: Dict[str, List[str]] = {}
-    for r in await incoming_rows(ids, sources=("po", "makloon")):
-        if r.get("in_global") and not r.get("tentative") and not r.get("bound_so"):
+    for r in await pasokan_bebas.baris(ids):
+        if r["source"] in ("po", "makloon") and pasokan_bebas.bisa_dijanjikan(r):
             datang.setdefault(r["product_id"], []).append(str(r.get("eta") or ""))
     return {i: (float(ada.get(i) or 0), datang.get(i, [])) for i in ids}
 
@@ -224,7 +224,7 @@ async def sumber_bagian(kode: str, entity_id: str, customer_id: str) -> List[str
     """Id produk sebuah sorotan, berurutan (sumber yang sama dengan sorotan etalase kasir)."""
     from services import pos_recommendation_service as pr
     if kode == "unggulan":
-        return [r["product_id"] for r in await pr.featured(customer_id, limit=60)]
+        return [r["product_id"] for r in await pr.featured(customer_id, limit=60, entity_id=entity_id)]
     if kode == "terlaris":
         hari = int((await pr.highlights_config(entity_id))["best_sellers"]["window_days"])
         return [r["product_id"] for r in await pr.best_sellers([entity_id], limit=24, window_days=hari, customer_id=customer_id)]

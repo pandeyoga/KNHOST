@@ -73,7 +73,12 @@ async def family_lock(template_id, action="catalog_write", actor=""):
             await atomic_claim.release("product_templates", template_id)
 
 
-async def prepare(product, actor="System", *, allow_orphan_repair=False):
+#: Nama sehari-hari field identitas yang wajib sama dengan induk (pesan penolakan).
+NAMA_IDENTITAS = {"fabric_type": "Jenis kain", "base_unit": "Satuan", "stage": "Tahap"}
+
+
+async def prepare(product, actor="System", *, allow_orphan_repair=False, opsi_baru=None):
+    """`opsi_baru` (G1-H X1-05) = nilai sumbu yang AKAN ditambahkan ke induk: ikut diperiksa tanpa ditulis lebih dulu."""
     tid = str(product.get("template_id") or "").strip()
     parent = await db.product_templates.find_one({"id": tid}, {"_id": 0}) if tid else None
     if tid and not parent and not allow_orphan_repair:
@@ -82,9 +87,13 @@ async def prepare(product, actor="System", *, allow_orphan_repair=False):
         parent = await parent_from_product(product, actor)
     if parent.get("status") != "active":
         raise HTTPException(409, "Induk produk sudah diarsipkan.")
+    if opsi_baru:
+        parent = {**parent, "axes": [{**a, "options": [*(a.get("options") or []), opsi_baru[a["key"]]]}
+                                     if a.get("key") in opsi_baru else a for a in parent.get("axes") or []]}
     for field in ("fabric_type", "base_unit", "stage"):
         if parent.get(field) and product.get(field) and parent[field] != product[field]:
-            raise HTTPException(400, f"{field} varian harus sama dengan induknya.")
+            raise HTTPException(400, f"{NAMA_IDENTITAS[field]} barang ini ({product[field]}) harus sama dengan induknya "
+                                     f"({parent[field]}).")
     product["template_id"] = parent["id"]
     product["template_name"] = parent["name"]
     if parent.get('line_code'):

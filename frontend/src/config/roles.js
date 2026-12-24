@@ -283,7 +283,7 @@ export const ROLE_NAV = {
       // Keuangan: uang masuk, piutang, denda, kas, pajak keluaran
       "keuangan", "finance-tower", "ar-aging", "advance-report", "payment-plans", "finance-cases",
       "cash-bank", "cash-management",
-      "akuntansi", "tax-hub", "tax-invoices",
+      "akuntansi", "tax-hub", "tax-invoices", "tax-output-recon",
       "store-credit",
       // 2026-09 — hutang jatuh tempo (Meja Finance) → PO hanya-lihat
       "pembelian", "purchase-orders", "purchasing",
@@ -308,7 +308,7 @@ export const ROLE_NAV = {
       // organisasi, lacak lapangan, mesin absen, dan KPI karyawan tetap Admin/Manajer.
       "hr-people", "hr-employees",
       "hr-attendance-hub", "hr-attendance", "hr-leave", "hr-overtime",
-      "hr-payroll-runs", "hr-pay-components",
+      "hr-payroll-runs", "hr-pay-components", "hr-pay-inputs",
       "settings-hr", "settings-cfg-hr", "hr-attendance-setup", "hr-holidays",
     ],
     remove: [],
@@ -322,7 +322,7 @@ export const ROLE_NAV = {
       "rnd-hub", "rnd-specs", "rnd-samples", "rnd-revalidation", "rnd-labdip", "rnd-handfeel", "rnd-proofing", "rnd-reports",
       "designer-hub", "design-requests", "rnd-designs", "cs-design-gallery",
       // produk & harga
-      "penjualan", "products-pricing", "md-products", "product-templates", "md-categories", "color-library", "md-uoms",
+      "penjualan", "products-pricing", "md-products", "product-templates", "md-categories", "color-library", "md-uoms", "etalase",
       "cs-price-list", "products-pricing", "sales-orders", "orders", "internal-prices",
       // UAT 24 Okt (P7) — Perbaikan roll (repair / celup ulang) — satu-satunya tab Operasi Gudang untuk MD
       "wms-operations", "repair-orders",

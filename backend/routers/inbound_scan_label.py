@@ -10,6 +10,7 @@ from pymongo import ReturnDocument
 
 from core_utils import DEFAULT_ENTITY_ID, now_iso, safe_doc
 from db import db
+from services import pintu_status
 from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_scope_ids
 from schemas_scan_label import (ConfirmMeasureIn, LabelPatternIn, LabelPatternTestIn,
@@ -232,9 +233,9 @@ async def confirm_measure(roll_id: str, payload: ConfirmMeasureIn, request: Requ
     _t_ops: Dict[str, Any] = {"$set": t_upd}
     if t_inc:
         _t_ops["$inc"] = t_inc
-    task_after = await db.wms_tasks.find_one_and_update(
-        {"id": task["id"], "status": {"$in": ["waiting_goods", "receiving", "qc_check"]}}, _t_ops,
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    task_after = await pintu_status.ambil(
+        "wms_tasks", {"id": task["id"], "status": {"$in": ["waiting_goods", "receiving", "qc_check"]}}, _t_ops,
+        projection={"_id": 0})
     await audit(actor["name"], "inbound_confirm_measure", "inventory_roll", roll_id, variance,
                 "FASE SL — konfirmasi ukuran aktual vs label supplier")
     return {"roll": _roll_view(updated), "task": safe_doc(task_after)}

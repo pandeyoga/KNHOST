@@ -22,10 +22,14 @@
  * (`kode_produk_kunci` dari server; server menolak 409 `KODE_SUDAH_DIPAKAI`).
  */
 import { useCallback, useEffect, useState } from "react";
-import { X, Save, Loader2, Lock, History, ClipboardCheck,
+import { Save, Lock, History, ClipboardCheck,
   ShieldCheck, Building2, CalendarClock, Landmark, Network } from "lucide-react";
 
+import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import FormModal from "../../../components/FormModal";
+import OkNotice from "../../../components/OkNotice";
+import StatusBadge from "../../../components/StatusBadge";
 import LocationFields, { locationSummary } from "../../../components/LocationFields";
 import { formatDateId } from "../../../components/KNDatePicker";
 import { auditActionInfo } from "../../../config/auditLabels";
@@ -124,6 +128,8 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
 
   useEffect(() => { load(); }, [load]);
 
+  // Isian yang berbeda dari data tersimpan → ditanya sebelum jendela ditutup.
+  const berubah = !loading && !!entity && FORM_KEYS.some((k) => String(form[k] ?? "") !== String(entity[k] ?? ""));
   const prefixLocked = entity?.prefix_lock?.locked;
   const kodeKunci = entity?.kode_produk_kunci?.terkunci ? (entity.kode_produk_kunci.alasan || "Sudah dipakai kode artikel.") : "";
   const firstDoc = entity?.prefix_lock?.first_document;
@@ -203,7 +209,7 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
     setError("");
     try {
       await patchEntity(entityId, { doc_prefix: value.toUpperCase() });
-      setSaved("Kode dokumen diperbarui — nomor berikutnya memakai kode baru.");
+      setSaved("Kode dokumen diperbarui. Nomor berikutnya memakai kode baru.");
       await load();
       onChanged?.("Kode dokumen badan usaha diperbarui.");
     } catch (e) {
@@ -214,52 +220,35 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
   };
 
   return (
-    <div className="modal-overlay" data-testid="entity-detail-drawer"
-         onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
-      <div className="modal-card" style={{ maxWidth: 760, width: "95vw" }}>
-        <div className="flex items-start gap-2 border-b border-[#EFF0F2] px-4 py-3">
-          <Building2 size={16} className="mt-0.5 text-[#0058CC]" />
-          <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[13.5px] font-bold" data-testid="entity-detail-title">
-              {entity?.legal_name || entity?.short_name || "Badan Usaha"}
-            </h3>
-            <p className="flex flex-wrap items-center gap-2 text-[11px] text-[#6B6B73]">
-              <span data-testid="entity-detail-type">{entity?.type || "—"}</span>
-              <span className="font-mono" data-testid="entity-detail-prefix">
-                {entity?.doc_prefix}
-              </span>
-              {entity?.is_pkp ? (
-                <span className="inline-flex items-center gap-1 text-[#1B7F4B]">
-                  <ShieldCheck size={11} /> PKP
-                </span>
-              ) : <span>non-PKP</span>}
-              {entity?.status !== "active" && (
-                <span className="inline-flex items-center gap-1 rounded bg-[#FDF3E7] px-1.5 text-[10px] font-bold text-[#8C4A00]"
-                      data-testid="entity-detail-archived">
-                  <Lock size={9} /> Terarsip — tidak menerima transaksi baru
-                </span>
-              )}
-            </p>
-          </div>
-          <button type="button" className="icon-button" aria-label="Tutup"
-                  data-testid="entity-detail-close" onClick={onClose}>
-            <X size={14} />
-          </button>
+    // G7-L6 — jendela form baku: layar penuh di HP, Esc menutup, isian yang belum disimpan ditanya dulu.
+    <FormModal open onClose={onClose} testId="entity-detail" size="lg" icon={Building2} busy={busy} dirty={berubah}
+      title={entity?.legal_name || entity?.short_name || "PT"}
+      subtitle={(
+        <span className="flex flex-wrap items-center gap-2">
+          <span data-testid="entity-detail-type">{entity?.type || ""}</span>
+          <span className="font-mono" data-testid="entity-detail-prefix">{entity?.doc_prefix}</span>
+          {entity ? <StatusBadge tone={entity.is_pkp ? "success" : "neutral"} label={entity.is_pkp ? "PKP" : "non-PKP"} /> : null}
+          {entity && entity.status !== "active" ? (
+            <StatusBadge tone="warning" testId="entity-detail-archived" label="Terarsip, tidak menerima transaksi baru" />) : null}
+        </span>
+      )}
+      footer={({ tutup }) => (
+        <div className="kn-modal-actions">
+          <Button testId="entity-detail-cancel" onClick={tutup} disabled={busy}>Tutup</Button>
+          {!loading && canManage && entity?.status === "active" ? (
+            <Button jenis="utama" icon={Save} sibuk={busy} testId="entity-detail-save" onClick={save}>Simpan perubahan</Button>
+          ) : null}
         </div>
-
-        <div className="space-y-3 p-4" style={{ maxHeight: "64vh", overflowY: "auto" }}>
+      )}>
+        <div className="grid gap-3" data-testid="entity-detail-drawer">
           <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")}
                        testId="entity-detail-error" />
-          {saved && (
-            <div className="notice-bar success !py-1.5" data-testid="entity-detail-saved">
-              <span className="text-[11.5px]">{saved}</span>
-            </div>
-          )}
+          <OkNotice message={saved} onDismiss={() => setSaved("")} testId="entity-detail-saved" />
 
           {loading ? (
             <div className="grid gap-2" data-testid="entity-detail-loading">
               {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="h-9 animate-pulse rounded bg-[#F5F5F7]" />
+                <div key={i} className="h-9 animate-pulse rounded bg-kn-neutral-soft" />
               ))}
             </div>
           ) : (
@@ -267,12 +256,12 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
               {/* Identitas & kontak */}
               <div className="section-card">
                 <div className="section-body py-3">
-                  <p className="kicker mb-2">Identitas & kontak</p>
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <p className="mb-2 text-fs-14 font-bold text-kn-text">Identitas & kontak</p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {EDITABLE.filter(([key]) => PERSONAL_TYPES.includes(entity?.type)
                       || !PERSONAL_FIELDS.includes(key)).map(([key, label, hint]) => (
                       <div key={key} className="grid gap-1">
-                        <label className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+                        <label className="form-label">
                           {label}
                         </label>
                         <input
@@ -283,24 +272,24 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                           placeholder={key === "print_name" ? (entity?.legal_name || "") : undefined}
                           onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
                         />
-                        {hint && <p className="text-fs-12 text-kn-text-2" data-testid={`entity-detail-${key}-hint`}>{hint}</p>}
+                        {hint && <p className="text-fs-13 text-kn-text-2" data-testid={`entity-detail-${key}-hint`}>{hint}</p>}
                       </div>
                     ))}
                   </div>
                   <div className="mt-2 grid grid-cols-1 gap-1" data-testid="entity-detail-location">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Lokasi</p>
+                    <p className="form-label">Lokasi</p>
                     {canManage && entity?.status === "active" ? (
                       <LocationFields testId="entity-detail-loc" compact required={false} labelStyle="caps" value={pickLoc(form)}
                         onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
                     ) : (
-                      <p className="text-[12px] text-[#1C1C1E]" data-testid="entity-detail-location-text">
+                      <p className="text-fs-13 text-kn-text" data-testid="entity-detail-location-text">
                         {locationSummary(entity || {}) || "—"}
                       </p>
                     )}
                     {entity?.city && !entity?.city_code && !form.city_code && (
-                      <p className="text-[10.5px] text-[#8C4A00]" data-testid="entity-detail-location-legacy">
-                        Kota tersimpan “{entity.city}” masih teks lama (belum terverifikasi) — pilih provinsi &amp;
-                        kota dari daftar untuk memverifikasinya.
+                      <p className="text-fs-13 text-kn-warning-text" data-testid="entity-detail-location-legacy">
+                        Kota tersimpan “{entity.city}” belum memakai daftar wilayah. Pilih provinsi &amp; kota
+                        dari daftar.
                       </p>
                     )}
                   </div>
@@ -312,33 +301,27 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                 <div className="section-body py-3">
                   <div className="mb-2 flex items-center gap-2">
                     <ShieldCheck size={14} className="text-kn-action" />
-                    <p className="kicker !mb-0">Pajak</p>
+                    <p className="text-fs-14 font-bold text-kn-text">Pajak</p>
                   </div>
                   <p className="text-fs-13 text-kn-text" data-testid="entity-detail-tax-status">
                     Status: <b>{TAX_STATUS_LABEL[entity?.default_tax_mode] || "—"}</b>
                   </p>
-                  <p className="text-fs-12 text-kn-text-2" data-testid="entity-detail-tax-since">
+                  <p className="text-fs-13 text-kn-text-2" data-testid="entity-detail-tax-since">
                     {lastTax ? `Berlaku sejak ${formatDateId(lastTax.effective_date)} — ${lastTax.reason}`
                       : "Sejak PT dibuat (belum pernah diubah)."}
                   </p>
                   {pendingTax && (
-                    <p className="mt-1 flex flex-wrap items-center gap-2 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-12 text-kn-warning-text"
+                    <p className="mt-1 flex flex-wrap items-center gap-2 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-13 text-kn-warning-text"
                        data-testid="entity-detail-tax-pending">
                       <CalendarClock size={13} />
                       Akan menjadi {TAX_STATUS_LABEL[pendingTax.to] || pendingTax.to} mulai {formatDateId(pendingTax.effective_date)}
                       {canWrite && (
-                        <button type="button" className="link-button" data-testid="entity-detail-tax-cancel"
-                                disabled={busy} onClick={cancelPending}>
-                          Batalkan jadwal
-                        </button>
+                        <Button jenis="teks" kecil testId="entity-detail-tax-cancel" disabled={busy} onClick={cancelPending}>Batalkan jadwal</Button>
                       )}
                     </p>
                   )}
                   {canWrite && !pendingTax && (
-                    <button type="button" className="secondary-button mt-2" data-testid="entity-detail-tax-change"
-                            onClick={() => setTaxOpen(true)}>
-                      Ubah status PKP
-                    </button>
+                    <Button kecil className="mt-2" testId="entity-detail-tax-change" onClick={() => setTaxOpen(true)}>Ubah status PKP</Button>
                   )}
                 </div>
               </div>
@@ -348,7 +331,7 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                 <div className="section-body py-3">
                   <div className="mb-2 flex items-center gap-2">
                     <Landmark size={14} className="text-kn-action" />
-                    <p className="kicker !mb-0">Tahun buku &amp; mata uang</p>
+                    <p className="text-fs-14 font-bold text-kn-text">Tahun buku &amp; mata uang</p>
                   </div>
                   {[
                     { id: "fiscal", item: profile?.fiscalYear,
@@ -362,12 +345,9 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                     <div key={row.id} className="flex flex-wrap items-center gap-2 border-b border-kn-divider py-1.5 last:border-0"
                          data-testid={`entity-detail-profile-${row.id}`}>
                       <span className="text-fs-13 text-kn-text">{row.text}</span>
-                      <span className="text-fs-12 text-kn-text-2">({sourceText(row.source)})</span>
+                      <span className="text-fs-13 text-kn-text-2">({sourceText(row.source)})</span>
                       {canWrite && row.item?.can_edit && (
-                        <button type="button" className="link-button ml-auto" data-testid={`entity-detail-profile-${row.id}-edit`}
-                                onClick={() => setProfileEdit(row.item)}>
-                          Ubah
-                        </button>
+                        <span className="ml-auto"><Button jenis="teks" kecil testId={`entity-detail-profile-${row.id}-edit`} onClick={() => setProfileEdit(row.item)}>Ubah</Button></span>
                       )}
                     </div>
                   ))}
@@ -379,9 +359,9 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                 <div className="section-body py-3">
                   <div className="mb-2 flex items-center gap-2">
                     <Network size={14} className="text-kn-action" />
-                    <p className="kicker !mb-0">Grup &amp; konsolidasi</p>
+                    <p className="text-fs-14 font-bold text-kn-text">Grup &amp; konsolidasi</p>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div className="grid gap-1">
                       <label className="flex items-center gap-2 text-fs-13 text-kn-text">
                         <input type="checkbox" data-testid="entity-detail-is_group-input" disabled={!canWrite}
@@ -389,19 +369,19 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                                onChange={(e) => setForm((f) => ({ ...f, is_group: e.target.checked }))} />
                         PT induk (konsolidasi)
                       </label>
-                      <p className="text-fs-12 text-kn-text-2">
+                      <p className="text-fs-13 text-kn-text-2">
                         PT induk tidak ikut dijumlahkan sebagai baris di laporan konsolidasi dan tidak muncul di
                         pilihan PT pada tutup buku.
                       </p>
                     </div>
                     <div className="grid gap-1">
-                      <label className="kicker">Persen kepemilikan (%)</label>
+                      <label className="form-label">Persen kepemilikan (%)</label>
                       <input className="field" type="number" min="0.01" max="100" step="0.01"
                              data-testid="entity-detail-ownership_pct-input"
                              disabled={!canWrite || Boolean(form.is_group)}
                              value={form.ownership_pct ?? ""}
                              onChange={(e) => setForm((f) => ({ ...f, ownership_pct: e.target.value }))} />
-                      <p className="text-fs-12 text-kn-text-2">
+                      <p className="text-fs-13 text-kn-text-2">
                         Dipakai Konsolidasi Grup: bagian non-pengendali = laba dan ekuitas PT ini × (100 % − persen ini).
                       </p>
                     </div>
@@ -412,9 +392,9 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
               {/* KODE — kode PT di kode produk baru (terkunci sesudah dipakai satu kode artikel) */}
               <div className="section-card" data-testid="entity-detail-kode-produk">
                 <div className="section-body py-3">
-                  <p className="kicker mb-2">Kode produk</p>
+                  <p className="mb-2 text-fs-14 font-bold text-kn-text">Kode produk</p>
                   <div className="grid gap-1 sm:max-w-sm">
-                    <label className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]" htmlFor={`kode-produk-${entityId}`}>
+                    <label className="form-label" htmlFor={`kode-produk-${entityId}`}>
                       Kode PT di kode produk (2 huruf)
                     </label>
                     <input id={`kode-produk-${entityId}`} className="field font-mono uppercase" maxLength={2}
@@ -423,11 +403,11 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                            value={form.kode_produk ?? ""} placeholder="mis. KF"
                            onChange={(e) => setForm((f) => ({ ...f, kode_produk: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") }))} />
                     {kodeKunci ? (
-                      <p className="flex items-start gap-1 text-[11px] text-[#8C4A00]" data-testid="entity-detail-kode_produk-locked">
+                      <p className="flex items-start gap-1 text-fs-13 text-kn-warning-text" data-testid="entity-detail-kode_produk-locked">
                         <Lock size={11} className="mt-0.5 shrink-0" aria-hidden="true" />{kodeKunci}
                       </p>
                     ) : (
-                      <p className="text-fs-12 text-kn-text-2" data-testid="entity-detail-kode_produk-hint">
+                      <p className="text-fs-13 text-kn-text-2" data-testid="entity-detail-kode_produk-hint">
                         Dipakai di kode produk artikel yang didaftarkan PT ini, mis. <span className="font-mono"><b>KF</b>-WV26000001-L-ABC</span>.
                         {" "}{form.kode_produk ? "Terkunci sesudah dipakai satu kode artikel." : "Belum diisi — induk artikel baru untuk PT ini belum bisa dibuat."}
                       </p>
@@ -439,20 +419,20 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
               {/* Penomoran + kunci prefix */}
               <div className="section-card">
                 <div className="section-body py-3">
-                  <p className="kicker mb-2">Penomoran dokumen</p>
+                  <p className="mb-2 text-fs-14 font-bold text-kn-text">Penomoran dokumen</p>
                   {prefixLocked ? (
-                    <div className="flex items-start gap-1.5 rounded-md border border-[#F0C88A] bg-[#FEF7EC] p-2.5"
+                    <div className="flex items-start gap-1.5 rounded-md border border-kn-warning-text bg-kn-warning-soft p-2.5"
                          data-testid="entity-detail-prefix-locked">
-                      <Lock size={13} className="mt-0.5 shrink-0 text-[#8C4A00]" />
+                      <Lock size={13} className="mt-0.5 shrink-0 text-kn-warning-text" />
                       <div>
-                        <p className="text-[11.5px] font-bold text-[#1C1C1E]">
+                        <p className="text-fs-13 font-bold text-kn-text">
                           Kode dokumen <span className="font-mono">{entity?.doc_prefix}</span> terkunci
                         </p>
-                        <p className="text-[11px] text-[#3C3C43]">
+                        <p className="text-fs-13 text-kn-text">
                           {entity?.prefix_lock?.reason}
                         </p>
                         {firstDoc && (
-                          <p className="mt-1 text-[10.5px] text-[#6B6B73]"
+                          <p className="mt-1 text-fs-13 text-kn-text-2"
                              data-testid="entity-detail-first-doc">
                             Dokumen pertama: <b>{firstDoc.number}</b> ({firstDoc.label})
                             {firstDoc.created_at ? ` · ${fmtTime(firstDoc.created_at)}` : ""}
@@ -464,26 +444,21 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                     <div className="flex flex-wrap items-end gap-2"
                          data-testid="entity-detail-prefix-editable">
                       <div className="grid gap-1">
-                        <label className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
-                          Kode dokumen (masih bisa diubah — belum ada dokumen terbit)
+                        <label className="form-label">
+                          Kode dokumen (masih bisa diubah, belum ada dokumen terbit)
                         </label>
                         <input className="field font-mono" defaultValue={entity?.doc_prefix}
                                data-testid="entity-detail-prefix-input"
                                id={`prefix-${entityId}`} />
                       </div>
                       {canManage && (
-                        <button type="button" className="secondary-button"
-                                data-testid="entity-detail-prefix-save"
-                                disabled={busy}
-                                onClick={() => savePrefix(
-                                  document.getElementById(`prefix-${entityId}`)?.value || "")}>
-                          Simpan kode
-                        </button>
+                        <Button testId="entity-detail-prefix-save" disabled={busy}
+                          onClick={() => savePrefix(document.getElementById(`prefix-${entityId}`)?.value || "")}>Simpan kode</Button>
                       )}
                     </div>
                   )}
                   {/* G5-25 — dulu "Contoh nomor berikutnya: KSC/SO-00001" padahal sudah KSC/SO-00505 (bukan penghitung nyata). */}
-                  <p className="mt-2 text-[10.5px] text-[#6B6B73]">
+                  <p className="mt-2 text-fs-13 text-kn-text-2">
                     Format nomor dokumen:{" "}
                     <b className="font-mono">{entity?.doc_prefix}/SO-nnnnn</b> (nomor urut per jenis dokumen)
                   </p>
@@ -495,8 +470,8 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
                 <div className="section-body py-3">
                   <div className="mb-2 flex items-center gap-2">
                     <ClipboardCheck size={14} className="text-kn-special-text" />
-                    <p className="kicker !mb-0">Kesiapan</p>
-                    <span className="ml-auto text-fs-12 font-bold tabular-nums text-kn-text"
+                    <p className="text-fs-14 font-bold text-kn-text">Kesiapan</p>
+                    <span className="ml-auto text-fs-13 font-bold tabular-nums text-kn-text"
                           data-testid="entity-detail-readiness-percent">
                       {readiness?.percent ?? 0}% ({readiness?.ready ?? 0}/{readiness?.total ?? 0})
                     </span>
@@ -511,24 +486,24 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
               <div className="section-card">
                 <div className="section-body py-3">
                   <div className="mb-2 flex items-center gap-2">
-                    <History size={14} className="text-[#0058CC]" />
-                    <p className="kicker !mb-0">Riwayat perubahan</p>
+                    <History size={14} className="text-kn-action" />
+                    <p className="text-fs-14 font-bold text-kn-text">Riwayat perubahan</p>
                   </div>
                   {auditDenied ? (
-                    <p className="text-fs-12 text-kn-text-2" data-testid="entity-detail-audit-denied">
+                    <p className="text-fs-13 text-kn-text-2" data-testid="entity-detail-audit-denied">
                       Riwayat perubahan hanya bisa dibaca pemegang akses Riwayat Audit.
                     </p>
                   ) : audit.length === 0 ? (
-                    <p className="text-[11px] text-[#8E8E93]" data-testid="entity-detail-audit-empty">
-                      Belum ada perubahan tercatat untuk badan usaha ini.
+                    <p className="text-fs-13 text-kn-neutral" data-testid="entity-detail-audit-empty">
+                      Belum ada perubahan tercatat untuk PT ini.
                     </p>
                   ) : (
                     <div className="grid gap-1" data-testid="entity-detail-audit">
                       {audit.slice(0, 12).map((a) => (
-                        <p key={a.id} className="flex flex-wrap gap-2 border-b border-[#F5F5F7] py-1 text-[11px] last:border-0">
-                          <span className="font-semibold text-[#1C1C1E]" title={a.action}>{auditActionInfo(a.action).label}</span>
-                          <span className="text-[#6B6B73]">oleh {a.actor}</span>
-                          <span className="ml-auto text-[10px] text-[#9A9BA3] tabular-nums">
+                        <p key={a.id} className="flex flex-wrap gap-2 border-b border-kn-divider py-1 text-fs-13 last:border-0">
+                          <span className="font-semibold text-kn-text" title={a.action}>{auditActionInfo(a.action).label}</span>
+                          <span className="text-kn-text-2">oleh {a.actor}</span>
+                          <span className="ml-auto text-fs-13 text-kn-neutral tabular-nums">
                             {fmtTime(a.timestamp)}
                           </span>
                         </p>
@@ -561,18 +536,6 @@ export default function EntityDetailDrawer({ entityId, canManage, onClose, onCha
               onChanged?.("Pengaturan PT diperbarui.");
             }} />
         )}
-        {!loading && canManage && entity?.status === "active" && (
-          <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
-            <button type="button" className="secondary-button" data-testid="entity-detail-cancel" onClick={onClose}>Tutup</button>
-            <button type="button" className="primary-button"
-                    data-testid="entity-detail-save"
-                    disabled={busy} onClick={save}>
-              {busy ? <Loader2 size={13} className="animate-spin" />
-                    : <Save size={13} />} Simpan Perubahan
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+    </FormModal>
   );
 }
