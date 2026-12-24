@@ -358,6 +358,11 @@ async def post_receipt_void(receipt: Dict[str, Any], created_by: str = "system")
     if receipt.get("cash_holding_id"):   # PM-T4 — kwitansi titipan: pembalik jurnal titipannya (bukan kas)
         hasil.append(await gl.reverse_cash_holding(receipt["cash_holding_id"], label=label, created_by=created_by))
     hasil.append(await gl.reverse_deposit_only_receipt(receipt["id"], label=label, created_by=created_by))
+    # G6-B — uang muka lain pesanannya yang masih menunggu menutup piutang yang terbuka lagi oleh pembatalan ini
+    for oid in dict.fromkeys(a.get("order_id") for a in receipt.get("allocations") or [] if a.get("order_id")):
+        segar = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
+        if segar:
+            await gl.post_advance_reclass(segar)
     return next((je for je in hasil if isinstance(je, dict) and je.get("id")), None)
 
 

@@ -29,7 +29,7 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "acc_sample": ("services/approval_matrix_service.py:guard",),
     "po_custom": ("services/approval_matrix_service.py:guard",),
     "permintaan_pembelian": ("services/approval_matrix_service.py:guard", "services/purchase_requisition_service.py:approve_requisition"),
-    "harga_khusus": ("routers/price_approvals.py:approve_price_approval", "routers/price_approvals.py:reject_price_approval", "routers/so_approvals.py:decide_approval"),
+    "harga_khusus": ("routers/price_approvals.py:approve_price_approval", "routers/price_approvals.py:reject_price_approval", "routers/so_approvals.py:_putuskan"),
     "amandemen": ("services/amendment_service.py:decide",),
     "setujui_po": ("routers/purchase_orders.py:approve_purchase_order",),
     "po_tingkat_berikut": ("routers/purchase_orders.py:approve_purchase_order",),
@@ -58,7 +58,7 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "klaim_makloon": ("routers/makloon_orders.py:approve_claim",),
     "permintaan_internal": ("services/internal_request_service.py:convert",),
     "permintaan_desain": ("services/design_request_service.py:approve",),
-    "nilai_pesanan": ("routers/sales_orders_extra.py:approve_order",),
+    "nilai_pesanan": ("routers/sales_orders_extra.py:_setujui_pesanan",),
     "buka_kembali_tutup_buku": ("routers/closing.py:_reopen_dua_orang",),
     "jurnal_manual": ("routers/gl.py:create_journal", "services/journal_proposal_service.py:setujui"),
     "bayar_hutang": ("services/contra_bon_service.py:pay",),   # PK-38

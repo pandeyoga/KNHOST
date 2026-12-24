@@ -289,7 +289,8 @@ async def issue_tax_invoice(order_id: str, kode_transaksi: Optional[str],
     punya faktur per pesanan sekaligus faktur per surat jalan).
 
     G6-B — nilai pesanan dibaca sesudah kuncinya dipegang: faktur tidak memuat nilai lama selagi koreksi disetujui."""
-    async with kunci_pesanan(order_id, "terbit faktur"):
+    from services.shipment_service import TUNGGU_KIRIM
+    async with kunci_pesanan(order_id, "terbit faktur", tunggu=TUNGGU_KIRIM):
         return await _terbitkan(order_id, kode_transaksi, faktur_date, nsfp, actor_name)
 
 
