@@ -1044,6 +1044,10 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
     rows = []
     hold_extra = await inspection_hold_extras(docs) if key == "inspection_hold" else {}
     tautan = await _row_links(key, docs)
+    # Alasan sengketa disimpan sebagai kode; di layar yang tampil labelnya (sumber: daftar alasan yang sama dengan kontrabon).
+    kode = {d.get("dispute_reason_code") for d in docs if d.get("dispute_reason_code")} if key == "contra_bon_dispute" else set()
+    alasan = {r["code"]: r.get("label") or "" async for r in db.amendment_reasons.find(
+        {"code": {"$in": sorted(kode)}}, {"_id": 0, "code": 1, "label": 1})} if kode else {}
     terlihat = None
     if coll == "contra_bons" and actor:
         from nominal_registry import MASK
@@ -1063,6 +1067,8 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
             "entity_id": d.get("entity_id", ""),
             "since": since, "days_waiting": days_waiting(since),
         }
+        if d.get("dispute_reason_code") in kode:
+            row["note"] = " · ".join(x for x in (alasan.get(d["dispute_reason_code"], ""), d.get("dispute_note") or "") if x)
         if coll == "contra_bons" and actor and not await boleh_nominal(actor, d, terlihat=terlihat):
             # G1-E (IA-03) — aturan nominal yang SAMA dengan layar Kontrabon (PK-17 §5); penanda "••••" seperti kartu.
             row.update(amount=MASK, note=samarkan_teks(row["note"]), amount_hidden=True)

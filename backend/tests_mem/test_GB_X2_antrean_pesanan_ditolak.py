@@ -40,3 +40,16 @@ async def test_tanya_kn_memakai_antrean_yang_sama():
     import inspect
     from services import ai_tools
     assert "Q_SO_MENUNGGU_ACC" in inspect.getsource(ai_tools)
+
+
+async def test_alasan_sengketa_kontrabon_terbaca_bukan_kode(db):
+    from services import approval_backlog_service as abs_
+    kode = f"kode_{uuid.uuid4().hex[:6]}"
+    await db.amendment_reasons.insert_one({"id": kode, "code": kode, "label": "Jumlah barang tidak cocok",
+                                           "applies_to": ["contra_bon"], "status": "active"})
+    i = f"cb_x2_{uuid.uuid4().hex[:8]}"
+    await db.contra_bons.insert_one({"id": i, "number": i, "entity_id": "ent_ksc", "status": "disputed", "supplier_name": "PT Uji",
+                                     "dispute_reason_code": kode, "created_at": "2020-01-01T00:00:00+00:00", "totals": {}})
+    data = await abs_.queue_detail("contra_bon_dispute", "ent_ksc", 50)
+    baris = next(r for r in data["rows"] if r["id"] == i)
+    assert baris["note"] == "Jumlah barang tidak cocok"
