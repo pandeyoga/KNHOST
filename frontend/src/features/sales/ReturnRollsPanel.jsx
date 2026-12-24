@@ -11,6 +11,7 @@ import { Panel } from "../../components/DetailParts";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import QtyDual from "../../components/QtyDual";
 import { formatCurrency, formatQty } from "../../utils/formatters";
+import { tandaHangtag } from "./returns/qc2Labels";
 import { lengthAlt } from "../../utils/uom";   // 23 Okt — padanan yard↔meter
 
 const Badge = ({ tone, children, testId }) => {
@@ -31,7 +32,7 @@ function CondCell({ d, cond }) {
   return (
     <span className="inline-flex flex-wrap gap-1">
       <Badge tone={tone}>{label}</Badge>
-      {d.hangtag_missing && <Badge tone="warn">Hangtag hilang</Badge>}
+      {tandaHangtag(d) && <Badge tone="warn">{tandaHangtag(d)}</Badge>}
       {d.cut_by_customer && <Badge tone="bad">Sudah dipotong</Badge>}
     </span>
   );

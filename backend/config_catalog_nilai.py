@@ -134,7 +134,7 @@ for _k, _hari, _nama, _isi, _sebelum in (
       impact="Rencana pesanan khusus yang disetujui sesudah perubahan ikut berubah. Pesanan yang sudah berjalan tetap memakai "
              "rencana lamanya; perkiraan tahap yang belum diisi divisinya ikut berubah.",
       example=f"{_hari} → {_sebelum} 1 Agustus, perkiraan selesai {1 + _hari} Agustus",
-      consumers=("services/special_order_perkiraan.py:lama_tahap",), **_P)
+      consumers=("services/special_order_perkiraan.py:lama_tahap",), bertanggal=False, **_P)
 
 _KATALOG = ("services/sample_sale_service.py:catalogue_qty",)
 E("sales.sample_catalogue_base_qty", group="harga-diskon", section="pesanan-khusus", type="decimal", default=1, min=0.1,

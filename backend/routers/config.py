@@ -29,7 +29,7 @@ from schemas_config import (
 from services import config_health, config_simulator
 from services import config_resolver as resolver
 from services import config_scoped_rules as aturan_khusus   # KF-T5
-from services import titik_pesan
+from services import adaptasi_service, titik_pesan
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
@@ -302,6 +302,9 @@ async def read_effective(request: Request, group: str = "", q: str = "",
         catatan = await titik_pesan.catatan_pengaturan()
         for it in titik:
             it["catatan"] = catatan
+    for it in items:   # G1-I — saldo awal persediaan PT mode adaptasi belum dicatat: keterangan + peringatan
+        if it["key"] == adaptasi_service.KUNCI_MODE and entity_id:
+            it.update(await adaptasi_service.catatan_saldo_awal(entity_id))
     return {"groups": groups, "context": {**ctx, "scope": "global" if global_view else ""}, "items": items,
             "total": len(items)}
 

@@ -3,6 +3,7 @@ import { Repeat } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { canCurrent } from "../../config/roles";
 import { formatCurrency } from "../../utils/formatters";
+import { isQc2 } from "./returns/qc2Labels";
 
 // 23 Okt — formatter baku (dulu toLocaleString tanpa batas desimal → "Rp 20.998,967").
 const rp = (v) => formatCurrency(v);
@@ -23,7 +24,9 @@ export default function ReturnReplacementPanel({ ret, onChanged, onNavigate }) {
   // Dulu panel hanya tampil untuk tipe "penggantian" → Admin Sales tidak punya tombol [Buat pesanan pengganti] walau
   // antrean Meja Admin Sales "Retur tukar — buat pesanan pengganti" menunjuk retur ini.
   const perRoll = Object.keys(ret.roll_outcomes || {}).length > 0;
-  const isExchange = ret.return_type === "penggantian" || !!ret.exchange_pending || !!ret.replacement_order_id;
+  // G6-C — yang diputus Finance per roll, bukan yang diminta toko: "Ganti barang" yang diputus Refund tidak punya pengganti.
+  const isExchange = !!ret.exchange_pending || !!ret.replacement_order_id
+    || (ret.return_type === "penggantian" && !isQc2(ret) && !perRoll);
   useEffect(() => { if (isExchange) load(); }, [load, isExchange, ret.updated_at]);
   if (!isExchange || !pv) return null;
   const s = pv.summary || {};

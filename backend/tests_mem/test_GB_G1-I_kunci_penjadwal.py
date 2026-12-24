@@ -98,3 +98,23 @@ async def test_K4_U3_kunci_pindah_proses_lama_berhenti(sch, db, monkeypatch):
     d = await db.system_settings.find_one({"scope": sch.SETTINGS_SCOPE})
     assert d["lock"]["owner"] == "proses-baru:3"
     assert (sch._scheduler, sch._owns_lock, j.dijeda, antre) == (None, False, True, [1])
+
+
+@pytest.mark.parametrize("pemegang,trigger,jalan", [
+    ("proses-baru:3", "schedule", 0), ("proses-baru:3", "manual", 1), (None, "schedule", 1)],
+    ids=["terjadwal_kunci_milik_lain", "manual_tetap_jalan", "terjadwal_kunci_sendiri"])
+async def test_K4_U4_tugas_terjadwal_memeriksa_pemegang_kunci(sch, db, monkeypatch, pemegang, trigger, jalan):
+    """Putaran 3 butir 6 — proses yang bangun sesudah membeku tidak menjalankan tugas jatuh tempo sebelum detaknya."""
+    n = []
+
+    async def tugas():
+        n.append(1)
+        return {"created": 0, "scanned": 0, "detail": ""}
+    assert await sch._try_acquire_lock() is True
+    if pemegang:
+        await db.system_settings.update_one({"scope": sch.SETTINGS_SCOPE}, {"$set": {"lock.owner": pemegang}})
+    monkeypatch.setitem(sch.JOB_MAP, "config_apply_due", {**sch.JOB_MAP["config_apply_due"], "fn": tugas})
+    sebelum = await db.sys_scheduler_runs.count_documents({"job_id": "config_apply_due"})
+    r = await sch.run_job("config_apply_due", trigger=trigger, actor="uji")
+    assert (len(n), r["status"]) == (jalan, "success" if jalan else "dilewati")
+    assert await db.sys_scheduler_runs.count_documents({"job_id": "config_apply_due"}) == sebelum + jalan

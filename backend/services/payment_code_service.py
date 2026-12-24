@@ -51,7 +51,7 @@ CATATAN = {
     "tempo": "Instruksi bayar tersedia setelah barang dikirim.",
     "tanpa_cara": "Cara bayar pesanan ini belum ditentukan.",
     "bukan_bank": "Cara bayar pesanan ini tidak memakai rekening bank — instruksi transfer tidak dibuat.",
-    "tanpa_rekening": "Rekening tujuan belum dipilih — pilih lewat Edit / Override SO.",
+    "tanpa_rekening": "Rekening tujuan belum dipilih — pilih lewat Ubah pesanan.",
     "tidak_tampil": ("Rekening tujuan belum ditandai tampil di dokumen pelanggan — minta Finance mengaturnya di Kas & "
                      "Bank."),
     "lunas": "Semua tagihan berkode pesanan ini sudah dibayar.",

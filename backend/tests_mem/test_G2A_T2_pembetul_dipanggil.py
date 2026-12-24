@@ -25,6 +25,7 @@ import uuid
 import pytest
 
 from core_utils import now_iso
+from pembantu_ubah import nilai_langsung
 
 pytestmark = pytest.mark.anyio
 
@@ -205,9 +206,10 @@ async def test_G2A_T2_U6b_boleh_amandemen_instruksi_transfer_ikut_dan_sales_dibe
 
 async def test_G2A_T2_U7_override_jumlah_nominal_kode_ikut(klien, db, siap):
     so = await _pesan(klien, db, siap, transfer=False)
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=siap["h"], json={
-        "note": "Pelanggan hanya ambil 80 m", "header": {},
-        "lines": [{"product_id": siap["prd"], "quantity": 80}], "add_items": []})
+    async with nilai_langsung():   # G6-B — jadwal & kode bayarnya yang diuji, bukan persetujuan perubahannya
+        r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=siap["h"], json={
+            "note": "Pelanggan hanya ambil 80 m", "header": {},
+            "lines": [{"product_id": siap["prd"], "quantity": 80}], "add_items": []})
     assert r.status_code == 200, r.text
     cur = await _so(db, so["id"])
     assert cur["grand_total"] == 800_000, cur["grand_total"]

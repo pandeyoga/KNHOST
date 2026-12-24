@@ -7,6 +7,8 @@ sini: jenis retur (dari permintaan toko), alasan dokumen & penanggung ongkir (da
 
 * `isi_form(pesanan)` — semua yang dibutuhkan form dalam satu jawaban.
 * `cari_roll(kode)` — hasil pindai/ketik → pesanan milik pelaku yang rollnya masih bisa diretur.
+* Barang lama yang kirimannya tidak mencatat nomor roll (`unnumbered[]`) diisi jumlahnya saja; returnya memakai alur lama
+  (uang sesudah QC) karena tidak ada roll untuk dilacak.
 * `ajukan(isi)` — SATU permintaan = SATU retur yang langsung diajukan. Semua diperiksa dulu; yang salah tidak menyimpan apa
   pun. Karena utuh dalam satu permintaan, kiriman ulang (sinyal lemah, antrean HP) tidak pernah membuat retur setengah jadi.
 
@@ -36,10 +38,11 @@ from services.return_qc2_precheck import (
 from services.return_rolls_service import ACTIVE, EPS, assert_shipped_items, order_lock, returnable
 
 #: permintaan toko → (label, jenis retur). Jenis `bs` & `komplain` tetap terbaca di retur lama, tidak ditanyakan lagi.
+#: "Perbaikan" (`garansi`) belum punya jalur kerja, jadi tidak ditawarkan; dokumen yang terlanjur memakainya tetap terbaca
+#: dari labelnya sendiri (`customer_wish_label`).
 PERMINTAAN: Dict[str, Tuple[str, str]] = {
     "ganti_barang": ("Ganti barang", "penggantian"),
     "nota_kredit": ("Nota kredit", "retur"),
-    "perbaikan": ("Perbaikan", "garansi"),
 }
 #: cara barang kembali → (label, tanggal bawaan = hari ini + n)
 CARA_KEMBALI: Dict[str, Tuple[str, int]] = {
@@ -63,10 +66,17 @@ def _hari_ini() -> date:
     return date.fromisoformat(tanggal_buku())
 
 
-async def _foto_wajib(entity_id: str) -> int:
+async def _foto_wajib(entity_id: str, lewat_batas: bool) -> int:
+    """`lewat_batas` — pengecualian batas waktu butuh foto (LN-083); penyetuju memakainya dari form ini."""
     from services import return_evidence_service as bukti
-    wajib = (await bukti.policy(entity_id)).get("submit")
+    wajib = lewat_batas or (await bukti.policy(entity_id)).get("submit")
     return max(await foto_minimal(entity_id), 1 if wajib else 0)
+
+
+def _bisa_diretur(data: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+    """(roll bernomor per id, barang tanpa nomor roll per produk) yang masih punya sisa."""
+    return ({r["roll_id"]: r for r in data["rolls"] if r["roll_no"] and r["remaining"] > EPS},
+            {p["product_id"]: p for p in data["products"] if p["unnumbered"] > EPS})
 
 
 async def _kebijakan(order: Dict[str, Any]) -> Dict[str, Any]:
@@ -95,19 +105,22 @@ async def isi_form(order: Dict[str, Any], ctx: EntityContext) -> Dict[str, Any]:
     if not await owner_scope.milik(ctx.user, "customers", toko):   # toko sudah pindah sales → hanya alamat pesanan ini
         alamat = [a for a in alamat if a.get("id") == asal]
     kebijakan = await _kebijakan(order)
-    rolls = [r for r in (await returnable(order["id"]))["rolls"] if r["remaining"] > EPS]
+    rolls, lepas = _bisa_diretur(await returnable(order["id"]))
+    lewat = not kebijakan.get("within_window") or bool(kebijakan.get("blocked"))
     return {
         "order": {k: order.get(k) for k in ("id", "number", "customer_id", "customer_name", "entity_id", "created_at")},
         "customer": {**{k: toko.get(k) or "" for k in ("id", "name", "pic_name", "phone", "city")}, "addresses": alamat},
         "address_id": asal if any(a.get("id") == asal for a in alamat) else "",
-        "rolls": rolls,
+        "rolls": list(rolls.values()),
+        "unnumbered": [{**{k: p[k] for k in ("product_id", "product_name", "sku", "color", "unit")}, "remaining": p["unnumbered"]}
+                       for p in lepas.values()],
         "reasons": [{"value": a["value"], "label": a["label"], "ongkir_ditanggung": a["ongkir_ditanggung"],
                      "butuh_catatan": a["value"] == ALASAN_LAIN}
                     for a in await mr.complaint_reason_options(pt)],
         "wishes": [{"value": k, "label": PERMINTAAN[k][0]} for k in _permintaan_boleh(kebijakan)],
         "methods": [{"value": k, "label": label, "date": (_hari_ini() + timedelta(days=n)).isoformat()}
                     for k, (label, n) in CARA_KEMBALI.items()],
-        "photo_min": await _foto_wajib(pt), "photo_max": FOTO_MAKS,
+        "photo_min": await _foto_wajib(pt, lewat), "photo_max": FOTO_MAKS,
         "window": {"within": bool(kebijakan.get("within_window")), "blocked": bool(kebijakan.get("blocked")),
                    "deadline": kebijakan.get("deadline") or "", "days": kebijakan.get("window_days")},
     }
@@ -161,6 +174,24 @@ def _alasan_dokumen(items: List[Dict[str, Any]], alasan: Dict[str, Dict[str, Any
         jumlah[x["reason"]] = jumlah.get(x["reason"], 0.0) + float(x["quantity"])
     urut = list(jumlah)
     return min(urut, key=lambda k: (alasan[k]["ongkir_ditanggung"] == "pelanggan", -jumlah[k], urut.index(k)))
+
+
+def _susun_tanpa_roll(items: List[Dict[str, Any]], lepas: Dict[str, Dict[str, Any]],
+                      alasan: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Barang lama tanpa nomor roll → satu baris retur per produk, hanya jumlah."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for x in items:
+        p = lepas.get(x["product_id"])
+        if not p:
+            raise _tolak("Ada barang yang harus dipilih rollnya, atau sudah tidak bisa diretur. Muat ulang daftar barangnya.")
+        if p["product_id"] in out:
+            raise _tolak(f"{p['product_name']} tercantum dua kali.")
+        qty = round(float(x["quantity"]), 2)
+        if qty <= 0 or qty > p["unnumbered"] + EPS:
+            raise _tolak(f"Jumlah {p['product_name']} harus lebih dari 0 dan paling banyak {p['unnumbered']:g} {p['unit']}.")
+        out[p["product_id"]] = {"product_id": p["product_id"], "product_name": p["product_name"], "unit": p["unit"],
+                                "quantity_returned": qty, "reason": alasan[x["reason"]]["label"], "condition": "ok"}
+    return list(out.values())
 
 
 def _susun_barang(items: List[Dict[str, Any]], tersedia: Dict[str, Dict[str, Any]], alasan: Dict[str, Dict[str, Any]],
@@ -257,23 +288,27 @@ async def ajukan(isi: Dict[str, Any], order: Dict[str, Any], aktor: Dict[str, An
     _pastikan_status(order)
     pt, nama = order.get("entity_id") or "", aktor.get("name") or aktor.get("email") or ""
     items = isi.get("items") or []
-    if not items:
+    if not items or not all(x.get("roll_id") or x.get("product_id") for x in items):
         raise _tolak("Centang minimal satu barang yang dikembalikan.")
     alasan = await _alasan_sah(items, pt)
     if any(x["reason"] == ALASAN_LAIN for x in items) and not str(isi.get("notes") or "").strip():
         raise _tolak("Tulis alasannya di catatan.")
     minta = isi.get("wish") or ""
     if minta not in PERMINTAAN:
-        raise _tolak("Pilih yang diminta toko: ganti barang, nota kredit, atau perbaikan.")
-    if minta not in _permintaan_boleh(await _kebijakan(order)):
+        raise _tolak("Pilih yang diminta toko: ganti barang atau nota kredit.")
+    kebijakan = await _kebijakan(order)
+    if minta not in _permintaan_boleh(kebijakan):
         raise _tolak(f"Kebijakan retur toko ini tidak menerima permintaan {PERMINTAAN[minta][0].lower()}. "
                      "Pilih permintaan lain.")
     rencana = await _rencana_kembali(isi.get("return_plan") or {}, order, nama)
-    foto = _baca_foto(isi.get("photos") or [], await _foto_wajib(pt))
-    qc2 = bool(await qflow.flow_for_new(pt))
+    foto = _baca_foto(isi.get("photos") or [], await _foto_wajib(
+        pt, not kebijakan.get("within_window") or bool(kebijakan.get("blocked"))))
+    tanpa_roll = [x for x in items if not x.get("roll_id")]
+    qc2 = not tanpa_roll and bool(await qflow.flow_for_new(pt))
     async with order_lock(order["id"]):
-        tersedia = {r["roll_id"]: r for r in (await returnable(order["id"]))["rolls"] if r["remaining"] > EPS}
-        barang = _susun_barang(items, tersedia, alasan, qc2=qc2)
+        rolls, lepas = _bisa_diretur(await returnable(order["id"]))
+        barang = (_susun_barang([x for x in items if x.get("roll_id")], rolls, alasan, qc2=qc2)
+                  + _susun_tanpa_roll(tanpa_roll, lepas, alasan))
         await assert_shipped_items(order["id"], copy.deepcopy(barang))
         sesi = new_id("rqcs")
         lampiran: List[Dict[str, Any]] = []
@@ -287,7 +322,8 @@ async def ajukan(isi: Dict[str, Any], order: Dict[str, Any], aktor: Dict[str, An
             return await return_service.create_return(
                 order_id=order["id"], return_type=PERMINTAAN[minta][1], items=barang,
                 notes=str(isi.get("notes") or "").strip(), entity_id=pt, created_by=nama, submit_now=True,
-                complaint_code=_alasan_dokumen(items, alasan), extra={**tambahan, "attachments": lampiran})
+                complaint_code=_alasan_dokumen(items, alasan), extra={**tambahan, "attachments": lampiran},
+                tanpa_roll=bool(tanpa_roll), hangtag_missing=any(x.get("label_missing") for x in tanpa_roll))
         except Exception:
             for a in lampiran:   # returnya tidak lahir → fotonya tidak ditinggal
                 await storage.delete_object(a["path"])

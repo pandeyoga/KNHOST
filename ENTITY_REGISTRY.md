@@ -3925,13 +3925,17 @@ Satu pintu pengajuan untuk komputer dan HP; alur (`flow`) tetap dipotret dari `r
 punya field di bawah dan tetap terbaca.
 ```
 Field baru:
-  customer_wish        ganti_barang | nota_kredit | perbaikan (permintaan toko; keputusan tetap di pemutus/Finance)
+  customer_wish        ganti_barang | nota_kredit | perbaikan (permintaan toko; keputusan tetap di pemutus/Finance).
+                       `perbaikan` tidak ditawarkan lagi (belum punya jalur kerja); dokumen lama tetap terbaca
   customer_wish_label  teksnya saat diajukan
   return_plan          {cara dijemput|dikirim_toko|diantar_sales, cara_label, date YYYY-MM-DD, address_id,
                        address (potret alamat pelanggan; kosong bila bukan dijemput), set_by, set_at}
                        = RENCANA dari sales; kejadian nyata tetap di `return_shipment` / `roll_locations`
   items[].roll_details[rid].reason_code   kode alasan (master alasan keluhan)
   attachments[]        foto umum: berlaku untuk seluruh barang di retur itu
+  exceptions[]         kind "window" dibuat sekaligus diputus saat retur lewat batas disetujui (`window_reason` di approve,
+                       `return_exception_service.periksa_batas`/`catat_batas`); fotonya dari form
+Barang tanpa nomor roll: baris dengan jumlah saja (tanpa `roll_ids`), retur itu memakai alur lama (uang sesudah QC).
 Router:    routers/sales_returns_form.py — GET /api/sales-returns-form/pesanan/{order_id} · GET …/roll?code= · POST /api/sales-returns-form
 Service:   return_ringkas_service (isi_form · cari_roll · ajukan) → return_service / return_qc2_precheck yang sudah ada
 Layar:     features/sales/retur/AjukanRetur.jsx (dipakai komputer & HP) · InfoPengajuan.jsx (rincian & persetujuan)
@@ -3959,6 +3963,7 @@ Field baru (qc2 saja):
                        (+ returned_to_customer · not_returning · lost)
   ongkir_pelanggan[]   {id, manifest_id, manifest_number, amount, status terbuka|dipotong|perlu_ditagih|ditagih,
                        settlement_id, billed_ref, at}
+  (jawaban API, tidak disimpan) goods_open = barang masih harus diurus · window_exception = syarat retur lewat batas
   receipt_log[]        {receipt_no, channel cetak|wa, by, at}
   qc2_summary          {inspection_number, rolls_done, at} saat SPK QC retur ditutup
 Index:     (flow, goods_stage, entity_id)
@@ -6609,4 +6614,19 @@ Isian divisi: `perkiraan_selesai`, `perkiraan_alasan`, `perkiraan_at`, `perkiraa
              `target_date`, `expected_delivery_date`) TIDAK berubah; tanggal PO resmi tetap lewat amandemen.
 Baca:        GET `/api/special-orders/{id}/lacak` (tahap tiap barang) · GET `/api/special-orders?terlambat=true`.
 Pemberitahuan: `special_order_perkiraan` ke sales pemilik saat perkiraan mundur, beserta sebabnya.
+```
+
+### Permintaan perubahan pesanan — G6-B (24 Des 2026)
+
+```
+Dokumen:     `doc_amendments` dengan `jenis: "perubahan_pesanan"` (bukan koleksi baru). `lines[]`, `stock_impact`,
+             `payment_impact`, `invoice_impact` = dampak yang dilihat pengusul dan penyetuju; `payload.permintaan` = isi yang
+             diminta; `payload.dasar` = isi pesanan saat diajukan (berubah → tidak bisa disetujui); `extra_permission` =
+             izin kedua pemutus bila harganya ikut berubah; `attachments[]` = bukti unggahan; `city_result[]` = roll kota lain
+             yang benar-benar dilepas dan gantinya.
+Pesanan:     `sales_orders.applied_change_ids[]` — permintaan yang sudah berlaku, ditulis bersama perubahannya.
+Nota:        `credit_notes.source: "perubahan_pesanan"` = dokumen selisih terhadap faktur yang sudah terbit. Nilainya sudah ada
+             di pesanan, jadi nota ini tidak menambah tagihan, bayaran, atau jurnal.
+Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan, terapkan) memakai mesin
+             `so_override_service.apply` dan `amendment_service`. Rute: `routers/order_changes.py`; `/override` meneruskan ke sini.
 ```

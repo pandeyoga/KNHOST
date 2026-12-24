@@ -289,7 +289,8 @@ GRGBSK_FIX_KUNCI = 1
 BSK10_KUNCI_KONTROL = 2
 # RQC — `returns.alur_dua_tahap`, `returns.pemeriksaan_foto_min_per_roll`, `returns.ongkir_pelanggan_potong_retur`
 # (retur QC dua tahap), berizin `sales_return.policy` — hanya U04 (bukan `settings.manage`, U02 tetap).
-RQC_KUNCI = 3
+# G6-C — `returns.barang_kembali_terlambat_hari`, izin yang sama.
+RQC_KUNCI = 4
 # ADAPTASI P0 — `inventory.mode_adaptasi` & `inventory.tujuan_keluar_manual` (izin `inventory.configure`: U04 + U07) dan
 # `kontrol.barang_keluar_manual.min_orang` (aksi kontrol tanpa nominal, `settings.manage`: U04). ADAPTASI P1b memasang
 # titik aksi itu (posting BKL) → kuncinya aktif dan bisa diubah pemegang `settings.manage` (U02).
@@ -302,6 +303,10 @@ GB1I_KUNCI = 3
 # `allocation.mode` dan `allocation.priority_order` ditandai tidak dipakai (mesin alokasi tidak pernah membacanya).
 GB1D_KUNCI = 1
 GB1D_TIDAK_DIPAKAI = 2
+# G6-A (gelombang besar) — lama bawaan delapan tahap pesanan khusus (`sales.special_order_lama_*`, izin `settings.manage`).
+LAMA_TAHAP_KUNCI = 8
+# G6-B (gelombang besar) — `amendment.perubahan_nilai_wajib_setuju` (keputusan pemilik 6), berizin `settings.manage`.
+GB6B_KUNCI = 1
 # G8-A — e-katalog: masa berlaku, batas artikel, batas buka per menit (izin `settings.manage`).
 G8A_KUNCI = 3
 # G6-D (gelombang besar) — target, jarak, usulan kunjungan, dan prospek diam (izin `settings.manage`).
@@ -351,7 +356,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL + G4E_KUNCI + G4B_KUNCI_KONTROL + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
         + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
-        + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI
+        + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI + LAMA_TAHAP_KUNCI + GB6B_KUNCI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -400,7 +405,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + GRGBSK_FIX_KUNCI \
         + RQC_KUNCI \
         + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
-        + GB1D_KUNCI
+        + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

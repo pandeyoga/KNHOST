@@ -5,6 +5,9 @@
 * U3  sample gratis tetap boleh Rp0.
 * U4  sakelar PT "Boleh menjual dengan harga nol" → pesanan Rp0 jadi di PT itu saja.
 * U5  menambah barang berharga 0 ke pesanan yang sudah ada (koreksi admin) ikut ditolak.
+* U8  sample BERBAYAR Rp0 ditolak sebelum nomor diambil (sample gratis tetap boleh; harga diketik → jadi).
+* U9  diskon (baris, pesanan, atau gabungan) yang membuat harga akhir Rp0 ditolak di amandemen dan koreksi admin, dengan
+      sakelar diskon mati maupun menyala; usulan lama yang masih menunggu ikut ditolak saat disetujui.
 * U6  barang baru dari impor Excel BMM bertanda "harga jual belum ada" dan pemegang izin ubah produk diberi tahu; simpan
       produk tanpa mengisi harga tidak menghapus tandanya, mengisi harga menghapusnya.
 
@@ -138,3 +141,81 @@ async def test_G1I_X118_U7_dasbor_menandai_barang_berharga_pt(klien, db, sesi):
         p = {x["id"]: x for x in r.json()["products"]}
         assert [p[b["id"]].get("harga_pt_ada") for b in (ada, kosong, umum)] == harap, pt
         assert p[ada["id"]]["price"] == 0   # angkanya tidak berubah: harga dasar tetap harga umum
+
+
+async def test_G1I_X118_U8_sample_berbayar_harga_nol_ditolak(klien, db, kepala_admin):
+    cus, brg = await pelanggan(db, nama="Toko Harga Tujuh Jaya"), await _barang(db, KSC)
+    isi = _isi(cus, brg["id"], qty=2, order_type="sample", sample_billing="paid")
+    nomor = sorted(await db.number_sequences.find({}, {"_id": 0, "updated_at": 0}).to_list(None), key=str)
+    r = await klien.post("/api/sales-orders", headers=kepala_admin, json=isi)
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"] == f"Harga sample {brg['nama']} belum ada. Isi harga sample, atau pilih sample gratis."
+    assert await db.sales_orders.count_documents({"customer_id": cus["id"]}) == 0
+    assert sorted(await db.number_sequences.find({}, {"_id": 0, "updated_at": 0}).to_list(None), key=str) == nomor
+    isi["items"][0]["sample_price"] = 7_000
+    r = await klien.post("/api/sales-orders", headers=kepala_admin, json=isi)
+    assert r.status_code == 200, r.text
+    assert r.json()["items"][0]["price"] == 7_000
+    # Harga sample berbayar tidak bisa dinolkan belakangan lewat amandemen.
+    from services import amendment_service as amd
+    for ubah, diskon in (([{"product_id": brg["id"], "field": "price", "to": 0}], None), ([], 100)):
+        with pytest.raises(amd.AmendmentError) as e:
+            await amd.preview("sales_order", r.json()["id"], ubah, "", diskon)
+        assert "menjadi Rp0" in str(e.value)
+
+
+@pytest.mark.parametrize("menyala", [False, True], ids=["sakelar_mati", "sakelar_menyala"])
+async def test_G1I_X118_U9_diskon_sampai_nol_ditolak(klien, db, kepala_admin, menyala):
+    from services import amendment_service as amd
+    cus, brg = await pelanggan(db, nama=f"Toko Harga {uid('u')[-5:]}"), await _barang(db, KSC, 20_000)
+    r = await klien.post("/api/sales-orders", headers=kepala_admin, json=_isi(cus, brg["id"]))
+    assert r.status_code == 200, r.text
+    so = r.json()["id"]
+
+    async def sakelar(nilai: bool) -> None:
+        x = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [
+            {"key": k, "value": nilai, "scope_type": "entity", "scope_id": KSC, "reason": "uji harga akhir nol"}
+            for k in ("sales.allow_item_discount", "sales.allow_order_discount")]})
+        assert x.status_code == 200, x.text
+
+    def baris(persen: float):
+        return [{"product_id": brg["id"], "field": "discount_percent", "to": persen}]
+    if menyala:
+        await sakelar(True)
+    try:
+        for ubah, diskon in ((baris(100), None), ([], 100), (baris(99.99999), None), (baris(99.9), 99.99)):
+            with pytest.raises(amd.AmendmentError) as e:
+                await amd.preview("sales_order", so, ubah, "", diskon)
+            assert str(e.value) == (f"Harga akhir {brg['nama']} menjadi Rp0. Barang tidak bisa dijual Rp0: "
+                                    "kurangi diskonnya."), (ubah, diskon)
+        r = await klien.post(f"/api/sales-orders/{so}/override", headers=kepala_admin, json={
+            "note": "uji diskon penuh", "lines": [{"product_id": brg["id"], "discount_percent": 100}]})
+        assert r.status_code == 400 and "menjadi Rp0" in r.text, r.text
+        assert await db.doc_amendments.count_documents({"doc_id": so}) == 0
+        if menyala:
+            assert (await amd.preview("sales_order", so, baris(50), "", None))["impact"]["delta"] < 0
+    finally:
+        if menyala:
+            await sakelar(False)
+
+
+async def test_G1I_X118_U10_usulan_lama_diskon_penuh_ditolak_saat_disetujui(klien, db, kepala_admin):
+    """Usulan yang tersimpan sebelum aturan ini tidak lolos lewat persetujuan; baris yang memang Rp0 tidak menahan."""
+    from services import amendment_service as amd
+    cus, brg = await pelanggan(db, nama="Toko Harga Sepuluh Jaya"), await _barang(db, KSC, 20_000)
+    r = await klien.post("/api/sales-orders", headers=kepala_admin, json=_isi(cus, brg["id"]))
+    assert r.status_code == 200, r.text
+    so = r.json()["id"]
+    aktor = {"id": "usr_uji_pengusul", "name": "Pengusul Uji", "role": "sales_admin"}
+    d = await amd.propose_price_edit(so, [{"product_id": brg["id"], "field": "price", "to": 10_000}], aktor, "uji")
+    await db.doc_amendments.update_one({"id": d["id"]}, {"$set": {"changes": [{**d["changes"][0],
+        "field": "discount_percent", "from": 0, "to": 100}]}})
+    with pytest.raises(amd.AmendmentError) as e:
+        await amd.decide(d["id"], "approve", {"id": "usr_admin", "name": "Pemutus Uji", "role": "admin"})
+    assert "menjadi Rp0" in str(e.value)
+    assert (await db.doc_amendments.find_one({"id": d["id"]}))["status"] == "pending_approval"
+    await amd.decide(d["id"], "reject", {"id": "usr_admin", "name": "Pemutus Uji", "role": "admin"})
+    await db.sales_orders.update_one({"id": so}, {"$set": {"items.0.price": 0}})   # baris lama yang memang Rp0
+    order = await db.sales_orders.find_one({"id": so}, {"_id": 0})
+    from services.harga_pesanan import alasan_harga_akhir_nol
+    assert alasan_harga_akhir_nol(order["items"], 0, [{**order["items"][0], "quantity": 5}], 0) == ""

@@ -9,6 +9,7 @@ import { Panel } from "../../components/DetailParts";
 import KNSelect from "../../components/KNSelect";
 import { can } from "../../config/roles";
 import { formatQty } from "../../utils/formatters";
+import { isQc2 } from "./returns/qc2Labels";
 import { apiText, assignInspection, getInspection, inspectionsMeta, INS_STATUS_LABEL } from "../inspections/inspectionsApi";
 
 const COND = { ok: "Baik", minor: "Cacat ringan", damaged: "Rusak" };
@@ -47,7 +48,10 @@ export default function ReturnSpkPanel({ ret, currentUser, onOpenDocument, onCha
   const done = rows.filter((r) => r.grade).length;
   const locs = ret.roll_locations || {};
   const claimed = (ret.items || []).flatMap((it) => it.roll_ids || []);
-  const received = claimed.filter((rid) => (locs[rid] || {}).stage && locs[rid].stage !== "in_transit").length;
+  // G6-C — alur dua tahap: QC hanya di Rancamalang, dan roll yang masih dibawa kurir/sales belum sampai di mana pun.
+  const qc2 = isQc2(ret);
+  const received = claimed.map((rid) => locs[rid] || {})
+    .filter((l) => (qc2 ? ["received", "arrived"].includes(l.stage) && l.is_qc_area : l.stage && l.stage !== "in_transit")).length;
 
   if (!["approved", "inspecting", "inspected"].includes(ret.status) && !ret.inspection_id) return null;
 
@@ -107,8 +111,8 @@ export default function ReturnSpkPanel({ ret, currentUser, onOpenDocument, onCha
           )}
           {claimed.length > 0 && ret.status !== "inspected" && (
             <p className="text-[11.5px] text-[#6B6B73]" data-testid="return-spk-gate">
-              Roll diterima gudang: <b className="tabular-nums text-[#1C1C1E]">{received}/{claimed.length}</b> — QC per roll bisa diisi
-              begitu roll itu discan terima; SPK ditutup sesudah semua roll diperiksa.
+              {qc2 ? "Roll tiba di Rancamalang" : "Roll diterima gudang"}: <b className="tabular-nums text-[#1C1C1E]">{received}/{claimed.length}</b> — QC per roll bisa diisi
+              begitu roll itu {qc2 ? "tiba" : "discan terima"}; SPK ditutup sesudah semua roll diperiksa.
             </p>
           )}
           {rows.length > 0 && (
