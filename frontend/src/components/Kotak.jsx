@@ -1,0 +1,89 @@
+/**
+ * Kotak — bagian bersama layar ringkasan (beranda, profil saya, analitik): kotak berjudul, baris pekerjaan yang bisa diklik,
+ * pasangan nama–nilai, bilah kemajuan, dan pengganti angka selama memuat. Satu tempat supaya susunannya sama di semua layar.
+ */
+import { ChevronRight } from "lucide-react";
+import Button from "./Button";
+import HelpTip from "./HelpTip";
+
+/** Nilai kartu angka: selama memuat pertama kali tampil bilah berdenyut, bukan kartu kosong; muat ulang memakai angka lama. */
+export const angka = (memuat, nilai) => (memuat
+  ? <span role="status" aria-label="Memuat angka" className="inline-block h-6 w-24 animate-pulse rounded bg-kn-neutral-soft" />
+  : nilai);
+
+/** Kotak berjudul. `buka` = { label, onClick, testId } → tombol teks di kanan judul; `kanan` = isi lain (mis. pilihan bulan). */
+export function Kotak({ judul, bantuan, jumlah, buka, kanan, testId, className = "", children }) {
+  return (
+    <section data-testid={testId} className={`section-card min-w-0 ${className}`}>
+      <div className="section-head">
+        <h2 className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0">{judul}</span>
+          {jumlah !== undefined && <span className="font-normal tabular-nums text-kn-text-2">({jumlah})</span>}
+          {bantuan && <HelpTip text={bantuan} label={`Tentang ${typeof judul === "string" ? judul : "kotak ini"}`} />}
+        </h2>
+        {buka && <Button jenis="teks" kecil testId={buka.testId} onClick={buka.onClick}>{buka.label}</Button>}
+        {kanan || null}
+      </div>
+      <div className="section-body">{children}</div>
+    </section>
+  );
+}
+
+/** Satu pekerjaan: nama (+ keterangan) di kiri, jumlah atau nilainya di kanan; seluruh baris membuka layarnya. */
+export function BarisKerja({ nama, ket, nilai, nada = "text-kn-text", onClick, testId, title }) {
+  return (
+    <button type="button" data-testid={testId} onClick={onClick} title={title}
+      className="flex min-h-10 w-full min-w-0 items-center gap-2 border-b border-kn-divider py-1.5 text-left hover:bg-kn-neutral-soft max-sm:min-h-touch">
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-fs-13 text-kn-text">{nama}</span>
+        {ket && <span className="block truncate text-fs-12 text-kn-text-2">{ket}</span>}
+      </span>
+      <span className={`shrink-0 text-right text-fs-13 font-semibold tabular-nums ${nada}`}>{nilai}</span>
+      <ChevronRight size={14} className="shrink-0 text-kn-neutral" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** Pesan satu baris di dalam kotak: kosong (biasa) atau data gagal dibaca (merah, tidak pernah berbunyi kabar baik). */
+export function Pesan({ children, gagal = false, testId }) {
+  return <p data-testid={testId} className={`py-4 text-center text-fs-13 ${gagal ? "text-kn-danger-text" : "text-kn-text-2"}`}>{children}</p>;
+}
+
+/** Bilah kemajuan 0–100%. */
+export function BilahMaju({ persen, baik = true, className = "h-2" }) {
+  const lebar = Math.min(Math.max(Number(persen) || 0, 0), 100);
+  return (
+    <div className={`w-full overflow-hidden rounded-full bg-kn-neutral-soft ${className}`}>
+      <div className={`h-full rounded-full ${baik ? "bg-kn-success-text" : "bg-kn-warning-text"}`} style={{ width: `${lebar}%` }} />
+    </div>
+  );
+}
+
+/** Pasangan nama–nilai sebaris rapat (angka pendukung yang tidak perlu kartu sendiri). */
+export function AngkaPendukung({ items, testId }) {
+  return (
+    <dl data-testid={testId} className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
+      {items.filter(Boolean).map((x) => (
+        <div key={x.nama} data-testid={x.testId} className="min-w-0">
+          <dt className="text-fs-12 text-kn-text-2">{x.nama}</dt>
+          <dd className="text-fs-14 font-semibold tabular-nums text-kn-text">{x.nilai}</dd>
+          {x.ket && <dd className="text-fs-12 text-kn-text-2">{x.ket}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Dua angka berdampingan dalam kotak abu (mis. Masuk / Keluar). Tiap sisi = [nama, nilai, testId?]. */
+export function AngkaDua({ kiri, kanan }) {
+  return (
+    <dl className="grid grid-cols-2 gap-2">
+      {[kiri, kanan].map(([nama, nilai, testId]) => (
+        <div key={nama} className="rounded-lg bg-kn-neutral-soft p-2.5">
+          <dt className="text-fs-12 text-kn-text-2">{nama}</dt>
+          <dd className="text-fs-16 font-semibold tabular-nums text-kn-text" data-testid={testId}>{nilai}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
