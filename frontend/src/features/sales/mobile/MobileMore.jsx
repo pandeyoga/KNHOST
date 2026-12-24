@@ -29,7 +29,7 @@ import EkatalogView from "../ekatalog/EkatalogView";
 const MENU = [
   { id: "tanya", label: "Tanya KN", desc: "Laporan instan & tanya data penjualan Anda", icon: Sparkles },
   { id: "special-price", label: "Minta Harga Khusus", desc: "Ajukan harga nego pelanggan + bukti chat", icon: BadgePercent },
-  { id: "visits", label: "Kunjungan Sales", desc: "Check-in / check-out di lokasi pelanggan", icon: MapPin, roles: ["sales"] },
+  { id: "visits", label: "Kunjungan Sales", desc: "Rencana mingguan, masuk/keluar toko, tindak lanjut", icon: MapPin, roles: ["sales"] },
   { id: "internal", label: "Permintaan Internal (PIN)", desc: "Minta barang dari PT lain saat stok kurang", icon: ArrowLeftRight },
   { id: "price-status", label: "Harga Khusus Saya", desc: "Semua status (draf, menunggu, digantikan, diakhiri…) · ubah, kirim, lampiran", icon: BadgeCheck },
   { id: "sample-orders", label: "Pesanan Sample", desc: "Sample kain gratis / berbayar & statusnya", icon: Scissors },
@@ -112,11 +112,11 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
           {sub === "tanya" && <TanyaKnView selectedEntity={selectedEntity} entities={entities} />}
           {sub === "amendments" && <MobileAmendments orders={orders} user={user} onRefresh={onRefresh} />}
           {sub === "special-price" && <MobileSpecialPrice selectedEntity={selectedEntity} />}
-          {sub === "visits" && <MobileVisits />}
+          {sub === "visits" && <MobileVisits user={user} selectedEntity={selectedEntity} />}
           {sub === "collection" && <MobileCollectionTargets selectedEntity={selectedEntity} />}
           {sub === "order-dashboard" && <MobileOrderDashboard selectedEntity={selectedEntity} onOpenOrder={onOpenOrder} />}
           {sub === "stock" && <MobileStockAtp user={user} selectedEntity={selectedEntity} />}
-          {sub === "leads" && <MobileLeads />}
+          {sub === "leads" && <MobileLeads user={user} />}
           {sub === "crm" && <MobileCustomers selectedEntity={selectedEntity} user={user} onRefresh={onRefresh} onStartOrder={onStartOrder} />}
           {sub === "returns" && <MobileReturns user={user} initialOrder={subParam?.order || null} focusId={subParam?.id || null} />}
           {sub === "internal" && <MobileInternalRequests user={user} focusId={subParam?.id || null} />}
