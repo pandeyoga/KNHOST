@@ -22,6 +22,10 @@ menulis hasil hitungan dari bacaan lama menghapus perubahan orang lain yang sele
 hasil kunci (`order = await claim(…)`), atau `claim_terbaca(…)` yang menolak bila isinya sudah berbeda. Yang memang tidak
 menulis isi dari bacaan lama dicatat di `KUNCI_SAJA` beserta alasannya.
 
+Dan: roll yang ditunjuk orang selalu melewati pemeriksaan kota tempat ambil. `cadangkan_roll` (satu-satunya pintu roll
+pilihan) wajib memanggil `periksa_roll`, dan `periksa_roll` wajib memanggil `periksa_kota`, keduanya tanpa syarat (bukan di
+dalam `if`) — dulu persetujuan campur lot melewati seluruh pemeriksaan.
+
     python scripts/guardrails/verify_alokasi_pesanan.py
     python scripts/guardrails/verify_alokasi_pesanan.py --self-test   # bukti-merah dua arah
 """
@@ -157,6 +161,18 @@ def kunci_saja_basi() -> List[str]:
     return out
 
 
+def periksa_kota_roll(sumber: str) -> List[str]:
+    fungsi = {n.name: n for n in ast.parse(sumber).body if isinstance(n, ast.AsyncFunctionDef)}
+    out = []
+    for nama, wajib in (("cadangkan_roll", "periksa_roll"), ("periksa_roll", "periksa_kota")):
+        langsung = {n.value.value.func.id for n in (fungsi[nama].body if nama in fungsi else [])
+                    if isinstance(n, ast.Expr) and isinstance(n.value, ast.Await) and isinstance(n.value.value, ast.Call)
+                    and isinstance(n.value.value.func, ast.Name)}
+        if wajib not in langsung:
+            out.append(f"{PINTU}: `{nama}` tidak selalu memanggil `{wajib}` — roll kota lain bisa masuk ke pesanan ambil sendiri.")
+    return out
+
+
 def isian_berbawaan(sumber: str) -> List[str]:
     kelas = next((n for n in ast.walk(ast.parse(sumber)) if isinstance(n, ast.ClassDef) and n.name == "KonteksPesanan"), None)
     if kelas is None:
@@ -177,7 +193,8 @@ def periksa() -> List[str]:
         out += periksa_sumber(sumber, rel, BOLEH.get(rel, set()))
         out += periksa_kekurangan(sumber, rel) if "backorders" in sumber and rel != PINTU else []
         out += periksa_kunci(sumber, rel) if ".claim" in sumber else []
-    return out + kunci_saja_basi() + isian_berbawaan((BACKEND / PINTU).read_text(encoding="utf-8"))
+    pintu = (BACKEND / PINTU).read_text(encoding="utf-8")
+    return out + kunci_saja_basi() + periksa_kota_roll(pintu) + isian_berbawaan(pintu)
 
 
 def self_test() -> int:
@@ -211,6 +228,11 @@ def self_test() -> int:
         ("kunci dokumen lain", "async def f(o):\n    await saga.claim('wms_tasks', o, 'x')\n", 0),
     ]
     gagal += [n for n, src, harap in kunci if bool(periksa_kunci(src, "x.py")) != bool(harap)]
+    kota = "async def periksa_roll(c):\n    await periksa_kota(c)\nasync def cadangkan_roll(c, campur):\n    await periksa_roll(c)\n"
+    if periksa_kota_roll(kota):
+        gagal.append("pemeriksaan kota yang lengkap ikut dituduh")
+    if not periksa_kota_roll(kota.replace("    await periksa_roll(c)", "    if not campur:\n        await periksa_roll(c)")):
+        gagal.append("pemeriksaan kota bersyarat tidak tertangkap")
     if not isian_berbawaan("class KonteksPesanan:\n    order_id: str\n    customer_id: str = ''\n"):
         gagal.append("isian berbawaan tidak tertangkap")
     if isian_berbawaan("class KonteksPesanan:\n    order_id: str\n    customer_id: str\n"):
@@ -219,7 +241,7 @@ def self_test() -> int:
         gagal.append("kelas hilang tidak tertangkap")
     for n in gagal:
         print(f"  {R}✗{X} {n}")
-    print(f"{R}[SELF-TEST GAGAL]{X}" if gagal else f"{G}[SELF-TEST OK]{X} {len(kasus) + len(kekurangan) + len(kunci) + 3} kasus.")
+    print(f"{R}[SELF-TEST GAGAL]{X}" if gagal else f"{G}[SELF-TEST OK]{X} {len(kasus) + len(kekurangan) + len(kunci) + 5} kasus.")
     return 1 if gagal else 0
 
 

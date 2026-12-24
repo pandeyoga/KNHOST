@@ -10,6 +10,7 @@ from entity_scope import assert_entity_access, entity_ctx
 from schemas import SoOverrideIn
 from services import amendment_service as amd_svc
 from services import payment_code_service as _pcs
+from services import pesanan_ganti_kota
 from services import so_override_service as svc
 from services.customer_identity import alamat_aktif
 from services.wilayah_service import LOCATION_KEYS
@@ -40,6 +41,15 @@ async def override_context(order_id: str, request: Request) -> Dict[str, Any]:
             "current_term": await svc.current_term(order),
             # PM-T2 — pilihan cara bayar & rekening penerima PT pesanan untuk dua isian override (tanpa saldo).
             **await _pcs.receiving_options(order.get("entity_id") or "")}
+
+
+@router.post("/sales-orders/{order_id}/override-preview")
+async def override_preview(order_id: str, payload: SoOverrideIn, request: Request) -> Dict[str, Any]:
+    """G1-D — baca saja: roll di kota lain yang akan dilepas bila isian dialog ini disimpan (pesanan jadi ambil sendiri)."""
+    await require_permission(request, "order", "override")
+    order = await _order(order_id, request)
+    isi = payload.model_dump()
+    return {"city_impact": await pesanan_ganti_kota.pratinjau(order, isi["header"], isi["lines"])}
 
 
 @router.post("/sales-orders/{order_id}/override")
