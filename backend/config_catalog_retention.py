@@ -66,7 +66,7 @@ E("ops.deleted_photo_retention_days", group="sistem", section="penyimpanan-foto"
   unit="hari", scopes=_G, permission=("integration", "manage"), bertanggal=False,
   label="Masa simpan foto terhapus (hari)",
   help="Foto yang dihapus pengguna tidak langsung hilang dari Cloudflare. Fotonya disimpan dulu selama sekian hari, lalu "
-       "dibuang otomatis tiap malam.",
+       "dibuang otomatis tiap malam. Bukti uang dan persetujuan tidak pernah dibuang otomatis.",
   impact="Lebih pendek = tempat di Cloudflare lebih cepat kosong, tetapi foto yang terhapus tanpa sengaja lebih cepat hilang.",
   example="30 → foto yang dihapus 1 Maret masih bisa dikembalikan sampai 31 Maret",
   consumers=("services/penyimpanan_foto.py",), risk="medium")

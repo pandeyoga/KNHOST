@@ -8,7 +8,7 @@ from pathlib import Path
 from services.penyimpanan_jenis import JENIS, jenis_dari
 
 BACKEND = Path(__file__).resolve().parents[1]
-_PUT = re.compile(r"(?:storage_service|storage|st)\.put_object\(\s*([^,]+),")
+_PUT = re.compile(r"(?:(?:storage_service|storage|st)\.put_object|(?<!def )simpan_berkas)\(\s*([^,]+),")
 _AWALAN_TEKS = re.compile(r"""^f?["']([^"'{]+/)""")
 #: Awalan yang datang dari peubah: berkas → nilai yang mungkin (diperiksa masih benar di bawah).
 _LEWAT_PEUBAH = {
@@ -62,12 +62,18 @@ def test_penjaga_bisa_memerah():
     assert _awalan("services/x.py", teks, m) == ["kn7/jenis_baru/"] and jenis_dari("kn7/jenis_baru/x.jpg") is None
 
 
-def test_awalan_tidak_bertindihan_dan_data_pribadi_tetap_di_server():
+def test_awalan_tidak_bertindihan_dan_yang_bukan_foto_tetap_di_server():
     semua = [(a, j) for j in JENIS for a in j.awalan]
     assert all(a.endswith("/") for a, _ in semua)
     assert not [(a, b) for a, _ in semua for b, _ in semua if a != b and a.startswith(b)]
-    for p in ("kn7/customer-verification/", "kn7/visit/", "vendor_bills/", "petty_expenses/", "bank_statement_lines/",
-              "kn7/payment_reports/", "kn7/price_approvals/", "tax_remittances/", "initial_registration/", "doc_amendments/"):
-        assert jenis_dari(p + "x.jpg").boleh is False, p
     for p in ("exports/a.xlsx", "antrean/doc.jsonl", "rfid_archive/2026/x.gz", "hr/absen.jpg"):
         assert jenis_dari(p) is None, p
+
+
+def test_bukti_uang_dan_persetujuan_disimpan_terus():
+    for p in ("vendor_bills/", "petty_expenses/", "bank_statement_lines/", "cash_advance_settlements/", "reimbursement_claims/",
+              "supplier_prepayments/", "tax_remittances/", "kn7/payment_reports/", "kn7/price_approvals/", "kn7/so_approvals/",
+              "doc_amendments/"):
+        assert jenis_dari(p + "x.jpg").simpan_terus, p
+    for p in ("kn7/visit/", "kn7/customer-verification/", "kn7/product_media/", "initial_registration/"):
+        assert not jenis_dari(p + "x.jpg").simpan_terus, p

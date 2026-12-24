@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 from core_utils import new_id, now_iso
 from db import db
 from services import berkas_awan, penyimpanan_awan as awan, secret_box
-from services.penyimpanan_jenis import BOLEH, JENIS, PETA
+from services.penyimpanan_jenis import JENIS, PETA, SEMUA
 
 KUNCI_MASA_SIMPAN = "ops.deleted_photo_retention_days"
 #: Pengaturan dibaca proses lain paling lama `UMUR_CACHE` detik sekali; sesudah ini tidak ada lagi unggahan ke bucket lama.
@@ -67,7 +67,7 @@ async def lihat() -> Dict[str, Any]:
     from services.config_resolver import value_of
     cfg = await awan.pengaturan(segar=True)
     r = await berkas_awan.ringkasan()
-    pilihan = cfg.get("jenis") if cfg.get("jenis") is not None else list(BOLEH)
+    pilihan = cfg.get("jenis") if cfg.get("jenis") is not None else list(SEMUA)
     rahasia = cfg.get("secret_access_key") or ""
     terbaca = True
     try:
@@ -80,11 +80,10 @@ async def lihat() -> Dict[str, Any]:
         "pengaman_kunci": secret_box.available(), "lengkap": awan.lengkap(cfg), "aktif": bool(cfg.get("aktif")),
         "pernah_hidup": bool(cfg.get("pernah_hidup")), "teruji_pada": cfg.get("teruji_pada", ""),
         "lama_simpan_hari": int(await value_of(KUNCI_MASA_SIMPAN)),
-        "jenis": [{"id": j.id, "nama": j.nama, "boleh": j.boleh, "dipilih": j.boleh and j.id in pilihan,
+        "jenis": [{"id": j.id, "nama": j.nama, "dipilih": j.id in pilihan,
                    **(r["per_jenis"].get(j.id) or {})} for j in JENIS],
         "pemindahan": {**r["jumlah"], "berjalan": r["berjalan"], "gagal_jumlah": r["gagal_jumlah"]},
-        "gagal": [{"berkas": g["path"].rsplit("/", 1)[-1], "jenis": PETA[g["jenis"]].nama if g["jenis"] in PETA else "",
-                   "sebab": g["sebab"]} for g in r["gagal"]],
+        "gagal": [{**g, "jenis": PETA[g["jenis"]].nama if g["jenis"] in PETA else "Lainnya"} for g in r["gagal"]],
     }
 
 
@@ -104,9 +103,8 @@ def _periksa_isian(patch: Dict[str, Any]) -> Dict[str, Any]:
             raise KesalahanPenyimpanan(f"{nama} tidak sah. Salin utuh dari Cloudflare, tanpa spasi.")
     if patch.get("jenis") is not None:
         minta = list(dict.fromkeys(patch["jenis"]))
-        salah = [PETA[j].nama if j in PETA else j for j in minta if j not in BOLEH]
-        if salah:
-            raise KesalahanPenyimpanan(f"Jenis ini tetap disimpan di server: {', '.join(salah)}.")
+        if any(j not in PETA for j in minta):
+            raise KesalahanPenyimpanan("Jenis foto tidak dikenal. Muat ulang halaman lalu coba lagi.")
         isi["jenis"] = minta
     return isi
 
@@ -252,7 +250,7 @@ async def nyalakan(aktif: bool, oleh: str) -> bool:
     if not cfg.get("teruji_pada"):
         raise KesalahanPenyimpanan("Tekan Uji sambungan dulu. Penyimpanan bisa dihidupkan sesudah ujinya lulus.", 409)
     await _simpan(cfg.get("rev", ""), {"aktif": True, "pernah_hidup": True,
-                                       "jenis": cfg.get("jenis") if cfg.get("jenis") is not None else list(BOLEH)}, oleh)
+                                       "jenis": cfg.get("jenis") if cfg.get("jenis") is not None else list(SEMUA)}, oleh)
     return True
 
 

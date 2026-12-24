@@ -13,7 +13,7 @@ from services import berkas_awan as ba
 from services import penyimpanan_awan as awan
 from services import penyimpanan_foto as foto
 from services import storage_service as st
-from services.penyimpanan_jenis import BOLEH
+from services.penyimpanan_jenis import SEMUA, SIMPAN_TERUS
 
 pytestmark = pytest.mark.anyio
 FOTO = b"\xff\xd8\xff" + b"isi foto barang" * 50
@@ -119,6 +119,60 @@ async def test_hapus_masuk_terhapus_lalu_dibuang_sesudah_masa_simpan(r2, db):
         await st.get_object(p)
 
 
+async def test_bukti_uang_yang_dihapus_tidak_pernah_dibuang_otomatis(r2, db, tmp_path):
+    assert set(SIMPAN_TERUS) == {"bukti_uang", "laporan_bayar", "persetujuan"}
+    await _hidupkan()
+    bukti = ["petty_expenses/pkk1/a.jpg", "kn7/payment_reports/b.jpg", "kn7/so_approvals/so1/apr1/c.jpg", "doc_amendments/am1/d.jpg"]
+    pribadi = ["kn7/visit/v1/e.jpg", "kn7/customer-verification/c1/f.jpg"]
+    for p in bukti + pribadi:
+        await st.put_object(p, FOTO, "image/jpeg")
+        assert r2.isi(p) == FOTO and not (tmp_path / p).exists()
+        assert await st.delete_object(p) is True
+    await db[ba.KOLEKSI].update_many({}, {"$set": {"dihapus_pada": "2020-01-01T00:00:00+00:00"}})
+    assert (await ba.bersihkan_terhapus(14))["dibuang"] == len(pribadi)
+    assert set(r2.ember["foto-kn"]) == {"terhapus/" + p for p in bukti}
+
+
+async def test_hapus_berkas_yang_masih_di_server_diarsipkan_dulu(r2, db, tmp_path):
+    lama = await _isi_lama(tmp_path, 3)
+    await _hidupkan()
+    a, b, c = lama
+    assert await st.delete_object(a) is True
+    assert r2.ember["foto-kn"] == {"terhapus/" + a: lama[a]} and not (tmp_path / a).exists()
+    r2.mati = True                                                 # putus: berkas server menunggu sampai arsipnya terbukti ada
+    assert await st.delete_object(b) is True and (tmp_path / b).is_file()
+    r2.mati = False
+    await _sewa_habis(db)
+    await ba.jalankan()
+    assert r2.isi("terhapus/" + b) == lama[b] and not (tmp_path / b).exists()
+    jenis = [j for j in SEMUA if j != ba.jenis_dari(c).id]         # jenis yang dikeluarkan pemilik: tidak dikirim ke mana pun
+    await foto.simpan({"jenis": jenis}, "Uji")
+    assert await st.delete_object(c) is True
+    assert not (tmp_path / c).exists() and r2.isi("terhapus/" + c) is None
+
+
+async def test_unggahan_baru_di_path_yang_sedang_dihapus_tidak_ikut_terhapus(r2, db, tmp_path):
+    await _hidupkan()
+    p, baru = "vendor_bills/v1/att1.jpg", FOTO + b"baru"
+    await st.put_object(p, FOTO, "image/jpeg")
+    asli = awan.salin
+
+    async def _salin_lambat(cfg, dari, ke):
+        hasil = await asli(cfg, dari, ke)
+        awan.salin = asli
+        await st.put_object(p, baru, "image/jpeg")
+        return hasil
+    awan.salin = _salin_lambat
+    try:
+        await st.delete_object(p)
+    finally:
+        awan.salin = asli
+    assert (await st.get_object(p))[0] == baru
+    await _sewa_habis(db)
+    await ba.jalankan()
+    assert r2.isi(p) == baru and (await st.get_object(p))[0] == baru
+
+
 async def test_terhapus_dikembalikan_bila_catatan_berkata_masih_dipakai(r2, db):
     """Basis data dipulihkan dari cadangan sebelum foto dihapus: fotonya kembali, tidak ikut terbuang."""
     await _hidupkan()
@@ -194,9 +248,9 @@ async def _isi_lama(tmp_path, n=7):
         out[p] = FOTO + str(i).encode()
         (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / p).write_bytes(out[p])
-    tetap = tmp_path / "vendor_bills/v/b.pdf"
+    tetap = tmp_path / "exports/laporan.xlsx"                      # bukan foto: tidak pernah ikut
     tetap.parent.mkdir(parents=True)
-    tetap.write_bytes(b"%PDF-bukti")
+    tetap.write_bytes(b"PK-laporan")
     return out
 
 
@@ -209,7 +263,7 @@ async def test_pindahkan_lalu_kosongkan(r2, db, tmp_path):
     assert await foto.pindahkan() == 7
     assert await _belum() == 0                                     # sudah tercatat di antrean
     await ba.tunggu_latar()
-    assert r2.ember["foto-kn"] == lama                             # isinya sama persis, bukti uang tidak ikut
+    assert r2.ember["foto-kn"] == lama                             # isinya sama persis, berkas Pusat Export tidak ikut
     assert all((tmp_path / p).read_bytes() == d for p, d in lama.items())   # langkah ini tidak menghapus apa pun
     v = await foto.lihat()
     assert (v["pemindahan"]["terkirim"], v["pemindahan"]["menunggu"], v["pemindahan"]["di_server"]) == (7, 0, 7)
@@ -218,7 +272,7 @@ async def test_pindahkan_lalu_kosongkan(r2, db, tmp_path):
     assert r2.panggilan.count("put_object") == 7 + 1               # +1 dari uji sambungan
     assert await foto.kosongkan() == 7
     await ba.tunggu_latar()
-    assert not any((tmp_path / p).exists() for p in lama) and (tmp_path / "vendor_bills/v/b.pdf").is_file()
+    assert not any((tmp_path / p).exists() for p in lama) and (tmp_path / "exports/laporan.xlsx").is_file()
     for p, d in lama.items():
         assert (await st.get_object(p))[0] == d
     v = await foto.lihat()
@@ -292,7 +346,7 @@ async def test_cloudflare_mati_di_tengah_lalu_dilanjutkan(r2, db, tmp_path):
 async def test_dua_pekerja_tidak_mengirim_berkas_yang_sama(r2, db, tmp_path):
     lama = await _isi_lama(tmp_path, 12)
     await _hidupkan()
-    await ba.isi_antrean(list(BOLEH))
+    await ba.isi_antrean(list(SEMUA))
 
     async def _proses_lain():
         ba._JALAN.clear()                                          # tanda "sedang berjalan" hanya berlaku per proses
@@ -316,11 +370,12 @@ async def test_dihapus_selagi_dikirim_tidak_muncul_lagi(r2, db, tmp_path):
     lama = await _isi_lama(tmp_path, 1)
     p = next(iter(lama))
     await _hidupkan()
-    await ba.isi_antrean(list(BOLEH))
+    await ba.isi_antrean(list(SEMUA))
     cfg, baris = await awan.pengaturan(), await ba._klaim({"_id": p})
     asli = awan.taruh
 
     async def _taruh_lambat(cfg, kunci, data, jenis):
+        awan.taruh = asli
         await st.delete_object(kunci)                              # pengguna menghapus tepat sebelum kirimannya mendarat
         await asli(cfg, kunci, data, jenis)
     awan.taruh = _taruh_lambat
@@ -363,11 +418,13 @@ async def _skenario(nama, r2, db, tmp_path):
             await st.put_object(baru, FOTO + b"u", "image/jpeg")
             await ba.jalankan(pekerja=1)
         return baru, FOTO + b"u", _dua_langkah
-    await ba.isi_antrean(list(BOLEH))
+    if nama == "hapus_di_server":                                  # belum pernah dikirim: arsipnya dibuat dari server
+        return p, d, lambda: st.delete_object(p)
+    await ba.isi_antrean(list(SEMUA))
     if nama == "pindah":
         return p, d, lambda: ba.jalankan(pekerja=1)
     await ba.jalankan(pekerja=1)
-    await ba.minta_kosongkan(list(BOLEH))
+    await ba.minta_kosongkan(list(SEMUA))
     if nama == "kosongkan":
         return p, d, lambda: ba.jalankan(pekerja=1)
     await ba.jalankan(pekerja=1)
@@ -375,7 +432,7 @@ async def _skenario(nama, r2, db, tmp_path):
 
 
 @pytest.mark.parametrize("sesudah", [False, True])
-@pytest.mark.parametrize("nama", ["unggah", "unggah_putus", "pindah", "kosongkan", "hapus"])
+@pytest.mark.parametrize("nama", ["unggah", "unggah_putus", "pindah", "kosongkan", "hapus", "hapus_di_server"])
 async def test_mati_di_langkah_mana_pun_berkas_tidak_hilang(r2, db, tmp_path, nama, sesudah, monkeypatch):
     await _telusuri(r2, db, tmp_path, nama, sesudah, monkeypatch)
 
@@ -430,7 +487,7 @@ async def _telusuri(r2, db, tmp_path, nama, sesudah, monkeypatch):
         if tersimpan:
             assert _di_mana(), ket + " → hilang sesudah dilanjutkan"
             assert (await st.get_object(p))[0] == d, ket
-        if nama == "hapus":
+        if nama.startswith("hapus"):
             assert _di_mana() == ["terhapus"], ket
         assert await db[ba.KOLEKSI].count_documents({"status": {"$in": ["menunggu", "hapus"]}}) == 0, ket
 

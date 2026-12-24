@@ -62,14 +62,13 @@ async def test_izin_dan_mode_semua_pt(klien, sesi, akun, kepala_admin, r2):
 async def test_bawaan(klien, kepala_admin, r2):
     j = (await klien.get(URL, headers=kepala_admin)).json()
     assert (j["aktif"], j["lengkap"], j["punya_rahasia"], j["lama_simpan_hari"]) == (False, False, False, 30)
-    pilih = {x["id"] for x in j["jenis"] if x["dipilih"]}
-    assert "foto_barang" in pilih and not pilih & {"kunjungan", "bukti_uang", "persetujuan", "verifikasi_toko"}
+    assert len(j["jenis"]) == 15 and all(x["dipilih"] for x in j["jenis"])   # semua ikut, termasuk bukti uang dan foto toko
     assert r2.panggilan == []
 
 
 @pytest.mark.parametrize("isi", [{"account_id": "abc"}, {"account_id": "https://x.r2.cloudflarestorage.com"}, {"bucket": "Foto KN"},
                                  {"bucket": "a"}, {"access_key_id": "ada spasi"}, {"secret_access_key": "pendek"},
-                                 {"jenis": ["kunjungan"]}, {"jenis": ["karangan"]}, {}])
+                                 {"jenis": ["karangan"]}, {}])
 async def test_isian_tidak_sah(klien, kepala_admin, r2, isi):
     r = await klien.put(URL, headers=kepala_admin, json=isi)
     assert r.status_code == 400 and isinstance(r.json()["detail"], str), r.text

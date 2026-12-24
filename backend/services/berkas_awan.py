@@ -5,7 +5,8 @@
 1. Berkas di server HANYA dihapus sesudah isi yang sama persis (ukuran dan MD5) baru saja terbukti ada di Cloudflare,
    atau karena pengguna memang menghapusnya.
 2. Berkas di Cloudflare tidak pernah langsung dihapus: disalin dulu ke `terhapus/`, dipastikan utuh, baru aslinya dibuang.
-   Isi `terhapus/` dibuang sesudah masa simpannya, dan hanya bila catatannya berkata berkas itu memang dihapus.
+   Salinan di server yang belum terkirim juga diarsipkan ke sana. Isi `terhapus/` dibuang sesudah masa simpannya, dan
+   hanya bila catatannya berkata berkas itu memang dihapus; bukti uang dan persetujuan tidak dibuang otomatis.
 3. Setiap langkah dicatat SEBELUM dikerjakan di `sys_berkas_awan` (satu baris per berkas, `_id` = path). Proses yang mati
    di tengah meninggalkan baris yang bisa diambil lagi; setiap langkah aman diulang.
 
@@ -32,7 +33,7 @@ from core_utils import new_id, now_iso
 from db import db
 from services import penyimpanan_awan as awan
 from services import storage_service as st
-from services.penyimpanan_jenis import BOLEH, jenis_dari
+from services.penyimpanan_jenis import SEMUA, SIMPAN_TERUS, jenis_dari
 
 logger = logging.getLogger("berkas_awan")
 
@@ -86,6 +87,11 @@ def _hapus_lokal_bila_sama(kunci: str, stat: os.stat_result) -> bool:
     return True
 
 
+def _dipilih(cfg: Dict[str, Any], jenis: str) -> bool:
+    """Berkas jenis ini boleh dikirim ke Cloudflare sekarang."""
+    return bool(cfg.get("aktif")) and jenis in (cfg.get("jenis") or [])
+
+
 # ═══ simpan ═════════════════════════════════════════════════════════════════════
 async def tulis(path: str, data: bytes, jenis_isi: str) -> Optional[Dict[str, Any]]:
     """Simpan unggahan baru. None = bukan urusan Cloudflare; `storage_service` menyimpannya di server seperti biasa."""
@@ -94,7 +100,7 @@ async def tulis(path: str, data: bytes, jenis_isi: str) -> Optional[Dict[str, An
         return None
     kunci = kunci_dari(path)
     j = jenis_dari(kunci)
-    if not j or not j.boleh or j.id not in (cfg.get("jenis") or []):
+    if not j or not _dipilih(cfg, j.id):
         return None
     ukuran, md5, kini = len(data), awan.md5_hex(data), now_iso()
     baris = {"_id": kunci, "path": kunci, "jenis": j.id, "ukuran": ukuran, "md5": md5, "asal": "langsung",
@@ -143,8 +149,8 @@ async def baca(path: str) -> Optional[bytes]:
         return None
     kunci = kunci_dari(path)
     j = jenis_dari(kunci)
-    if not (j and j.boleh) and not await db[KOLEKSI].find_one({"_id": kunci}, {"_id": 1}):
-        return None   # jenis yang selalu tinggal di server tidak dicari ke luar
+    if not j and not await db[KOLEKSI].find_one({"_id": kunci}, {"_id": 1}):
+        return None   # bukan foto: selalu tinggal di server, tidak dicari ke luar
     for k in (kunci, awan.TERHAPUS + kunci):
         try:
             return await awan.ambil(cfg, k)
@@ -163,7 +169,7 @@ async def hapus(path: str) -> Optional[bool]:
     kunci = kunci_dari(path)
     j, kini = jenis_dari(kunci), now_iso()
     lama = await db[KOLEKSI].find_one({"_id": kunci}, {"status": 1})
-    if not lama and not (j and j.boleh):
+    if not lama and not j:
         return None
     if (lama or {}).get("status") != "dihapus":
         await db[KOLEKSI].update_one({"_id": kunci}, {
@@ -171,7 +177,10 @@ async def hapus(path: str) -> Optional[bool]:
                      "coba_lagi_pada": kini, "diperbarui_pada": kini},
             "$setOnInsert": {"path": kunci, "jenis": j.id if j else "", "ukuran": 0, "md5": "", "asal": "langsung",
                              "di_server": False, "dibuat_pada": kini}}, upsert=True)
-    ada = await asyncio.to_thread(st._delete_sync, path)
+    if _dipilih(cfg, j.id if j else ""):   # salinan di server ikut masuk `terhapus/` dulu (`_hapus_satu`)
+        ada = await asyncio.to_thread(st._abs_path(path).is_file)
+    else:
+        ada = await asyncio.to_thread(st._delete_sync, path)
     try:
         baris = await _klaim({"_id": kunci, "status": "hapus"})
         if baris:
@@ -285,11 +294,25 @@ async def _kosongkan_satu(cfg: Dict[str, Any], baris: Dict[str, Any]) -> None:
 
 
 async def _hapus_satu(cfg: Dict[str, Any], baris: Dict[str, Any]) -> None:
+    """Arsipkan ke `terhapus/`, buang aslinya, baru hapus salinan di server. Mati di langkah mana pun, sisanya diulang."""
     kunci = baris["_id"]
-    await asyncio.to_thread(st._delete_sync, kunci)   # proses mungkin mati sesudah mencatat, sebelum menghapus di server
-    if await awan.kepala(cfg, kunci, pasti=True):
-        await awan.salin(cfg, kunci, awan.TERHAPUS + kunci)
+    arsip = awan.TERHAPUS + kunci
+    lokal = await asyncio.to_thread(_baca_lokal, kunci)
+    info = await awan.kepala(cfg, kunci, pasti=True)
+    ukuran, md5 = (len(lokal[0]), awan.md5_hex(lokal[0])) if lokal else (0, "")
+    if lokal and _dipilih(cfg, baris.get("jenis") or "") and not await awan.sama(cfg, kunci, info, ukuran, md5):   # belum sempat terkirim: arsipnya dari server
+        if not await awan.sama(cfg, arsip, await awan.kepala(cfg, arsip, pasti=True), ukuran, md5):
+            await awan.taruh(cfg, arsip, lokal[0], st.MIME_BY_EXT.get(st.ext_of(kunci), "application/octet-stream"))
+            if not await awan.sama(cfg, arsip, await awan.kepala(cfg, arsip, pasti=True), ukuran, md5):
+                raise GagalBerkas(SEBAB_TIDAK_SAMA)
+    elif info:
+        await awan.salin(cfg, kunci, arsip)
+    if not await db[KOLEKSI].find_one({"_id": kunci, "klaim": baris["klaim"], "status": "hapus"}, {"_id": 1}):
+        return   # path ini baru saja dipakai lagi untuk unggahan lain: jangan sentuh berkas barunya
+    if info:
         await awan.buang(cfg, kunci)
+    if lokal:
+        await asyncio.to_thread(_hapus_lokal_bila_sama, kunci, lokal[1])
     await _tutup(baris, {"status": "dihapus", "dihapus_pada": now_iso(), "di_server": False, "galat": "", "percobaan": 0})
 
 
@@ -362,7 +385,7 @@ def _pindai() -> List[Tuple[str, str, int]]:
             p = Path(folder) / n
             kunci = p.relative_to(dasar).as_posix()
             j = jenis_dari(kunci)
-            if j and j.boleh and not n.startswith("."):
+            if j and not n.startswith("."):
                 try:
                     out.append((kunci, j.id, p.stat().st_size))
                 except OSError:
@@ -421,7 +444,7 @@ async def minta_kosongkan(jenis: List[str]) -> int:
 
 async def ringkasan() -> Dict[str, Any]:
     """Angka untuk layar: per jenis, per keadaan, dan yang bermasalah beserta sebabnya."""
-    per: Dict[str, Dict[str, int]] = {j: {"server": 0, "server_ukuran": 0, "belum_pindah": 0, "awan": 0, "awan_ukuran": 0} for j in BOLEH}
+    per: Dict[str, Dict[str, int]] = {j: {"server": 0, "server_ukuran": 0, "belum_pindah": 0, "awan": 0, "awan_ukuran": 0} for j in SEMUA}
     isi = await di_server()
     for j, n in (_PINDAI.get("belum") or {}).items():
         per[j]["belum_pindah"] = n
@@ -445,16 +468,18 @@ async def ringkasan() -> Dict[str, Any]:
                 jumlah["di_server_ukuran"] += g["ukuran"]
                 jumlah["kosongkan"] += g["n"] if k.get("kosongkan") else 0
     saring = {"galat": {"$nin": ["", None]}, "status": {"$in": ["menunggu", "terkirim", "tidak_ada"]}}
-    gagal = [{"path": r["path"], "jenis": r["jenis"], "sebab": r["galat"], "percobaan": r.get("percobaan", 0)}
-             async for r in db[KOLEKSI].find(saring).sort([("diperbarui_pada", -1)]).limit(50)]
-    return {"per_jenis": per, "jumlah": jumlah, "gagal": gagal, "gagal_jumlah": await db[KOLEKSI].count_documents(saring),
+    # Dikelompokkan per jenis dan sebab. Nama berkas tidak dikirim: sebagian memuat nama orang atau pelanggan.
+    gagal = [{"jenis": g["_id"].get("jenis"), "sebab": g["_id"].get("galat"), "jumlah": g["n"]} async for g in db[KOLEKSI].aggregate(
+        [{"$match": saring}, {"$group": {"_id": {"jenis": "$jenis", "galat": "$galat"}, "n": {"$sum": 1}}}])]
+    gagal.sort(key=lambda g: (-g["jumlah"], str(g["jenis"])))
+    return {"per_jenis": per, "jumlah": jumlah, "gagal": gagal, "gagal_jumlah": sum(g["jumlah"] for g in gagal),
             "berjalan": bool(_JALAN.get("ya"))}
 
 
 # ═══ tugas harian: isi `terhapus/` ══════════════════════════════════════════════
 async def bersihkan_terhapus(hari: int) -> Dict[str, int]:
     """Buang isi `terhapus/` yang lewat masa simpan, dan kembalikan berkas yang catatannya berkata masih dipakai (basis
-    data pernah dipulihkan dari cadangan). Berkas tanpa catatan dibiarkan."""
+    data pernah dipulihkan dari cadangan). Bukti uang dan persetujuan, serta berkas tanpa catatan, tidak pernah dibuang."""
     cfg = await awan.pernah_dipakai()
     hasil = {"dibuang": 0, "dikembalikan": 0, "tanpa_catatan": 0}
     if not cfg:
@@ -471,7 +496,8 @@ async def bersihkan_terhapus(hari: int) -> Dict[str, int]:
                 continue   # masih ada di server; tombol pindahkan mengirimnya lagi
             await awan.salin(cfg, k, kunci)
             hasil["dikembalikan"] += 1
-    async for baris in db[KOLEKSI].find({"status": "dihapus", "dihapus_pada": {"$lt": batas}}):
+    async for baris in db[KOLEKSI].find({
+            "status": "dihapus", "dihapus_pada": {"$lt": batas}, "jenis": {"$nin": list(SIMPAN_TERUS)}}):
         kunci = baris["_id"]
         if await awan.kepala(cfg, kunci, pasti=True):   # kiriman yang mendarat sesudah dihapus: lewat `terhapus/` dulu
             await db[KOLEKSI].update_one({"_id": kunci, "status": "dihapus"}, {
