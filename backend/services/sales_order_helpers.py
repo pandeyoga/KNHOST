@@ -7,7 +7,6 @@ identical to the originals; only their home moved.
 """
 from typing import Any, Dict, List
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 from db import db
 from dependencies import audit
 from core_utils import now_iso, safe_doc, strip_cost_fields
@@ -328,11 +327,9 @@ async def so_transition(
     update_data.update(stage_fields({**order, **update_data}))
     # INV-ATOMIC-01 — CAS: tulisan akhir berprasyarat status yang tadi dibaca, dan sekaligus
     # mencabut `saga_lock` bila endpoint pemanggil mengklaimnya (T-01 Opsi B).
-    order = await db.sales_orders.find_one_and_update(
-        {"id": order_id, "status": {"$in": expected_from}},
-        {"$set": update_data, "$unset": {"saga_lock": ""}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
-    )
+    from services import alokasi_pesanan as ap   # G1-D — batal / tutup sisa: roll tahanan lot ikut dilepas
+    order = await ap.simpan_pesanan({"id": order_id, "status": {"$in": expected_from}},
+                                    {"$set": update_data, "$unset": {"saga_lock": ""}})
     if not order:
         raise HTTPException(status_code=409, detail={
             "code": "INVALID_TRANSITION",

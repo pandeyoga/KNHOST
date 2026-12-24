@@ -43,15 +43,24 @@ def _satuan(item: Dict[str, Any]) -> str:
     return item.get("base_unit") or item.get("unit") or ""
 
 
+async def pilihan_layar() -> Dict[str, Any]:
+    """Pilihan lot untuk layar pembuatan pesanan: hanya yang boleh dipakai pelakunya, plus kalimat bila ada yang tidak."""
+    catat = await ap.boleh_mencatat()
+    return {"lot_options": [ap.opsi(k) for k in KUNCI if catat or k != "approved_mix"],
+            "lot_note": "" if catat else f"Toko setuju campur lot? {ap.MINTA_SALES[0].upper()}{ap.MINTA_SALES[1:]}."}
+
+
 async def _tolak(lines: List[Dict[str, Any]], kunci: Iterable[str]) -> HTTPException:
     from services.field_visibility import pelaku_boleh_lihat
-    kunci, sebut = list(kunci), await pelaku_boleh_lihat("lot")
+    sebut, catat = await pelaku_boleh_lihat("lot"), await ap.boleh_mencatat()
+    kunci = [k for k in kunci if catat or k != "approved_mix"]
     bagian = [f"{x['product_name']} {x['requested_qty']:g} {x['unit']}: lot terbesar yang ada "
               f"{x['largest_lot']['lot'] + ' ' if sebut else ''}({x['largest_lot']['qty']:g} {x['unit']})" for x in lines]
-    cara = ", ".join(_CARA[k] for k in kunci[:-1]) + (" atau " if len(kunci) > 1 else "") + _CARA[kunci[-1]]
+    cara = f" Pilih: {', '.join(_CARA[k] for k in kunci[:-1])}{' atau ' if len(kunci) > 1 else ''}{_CARA[kunci[-1]]}." if kunci else ""
+    cara += "" if catat else f" Untuk campur lot, {ap.MINTA_SALES}."
     return HTTPException(status_code=409, detail={
         "code": "SINGLE_LOT_NOT_ENOUGH", "lines": lines, "options": [ap.opsi(k) for k in kunci],
-        "message": f"Toko ini wajib satu lot per kiriman. {'; '.join(bagian)}. Pilih: {cara}."})
+        "message": f"Toko ini wajib satu lot per kiriman. {'; '.join(bagian)}.{cara}"})
 
 
 async def gerbang(ctx: ap.KonteksPesanan, items: List[Dict[str, Any]], payload: Any, *, per_roll: Iterable[str],
@@ -61,6 +70,8 @@ async def gerbang(ctx: ap.KonteksPesanan, items: List[Dict[str, Any]], payload: 
     pilihan = (payload.lot_choice or "").strip().lower() if ctx.wajib_satu else ""
     if pilihan and pilihan not in KUNCI:
         raise HTTPException(status_code=400, detail="Pilihan lot tidak dikenal.")
+    if pilihan == "approved_mix" and not await ap.boleh_mencatat():
+        raise HTTPException(status_code=403, detail=f"Anda belum punya akses untuk mencatatnya, {ap.MINTA_SALES}.")
     penyetuju = ap.periksa_penyetuju(payload.lot_approval.model_dump() if payload.lot_approval else None) \
         if pilihan == "approved_mix" else {}
     if not ctx.wajib_satu and payload.confirm_mixed_lot:

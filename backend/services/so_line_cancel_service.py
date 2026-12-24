@@ -18,6 +18,7 @@ from core_utils import new_id, now_iso
 from services import config_service
 from services.tax_config_service import potret_dokumen
 from services.amendment_service import is_issued
+from services import alokasi_pesanan as ap   # G1-D — kekurangan berubah: roll tahanan lot ikut dirapikan
 from services.roll_service import rebuild_balance
 from services.so_status import stage_fields
 
@@ -119,7 +120,7 @@ async def cancel_line(order: Dict[str, Any], od_item_id: str, reason: str, actor
              "released_qty": released, "released_rolls": len(rolls), "cancelled_tasks": tasks.modified_count,
              "grand_total_before": order.get("grand_total"), "grand_total_after": patch.get("grand_total"),
              "by": who, "at": stamp, "reason": reason}
-    await db.sales_orders.update_one({"id": order["id"]}, {**_saga.finish_set(patch), "$push": {"line_cancellations": entry}})
+    await ap.simpan_pesanan({"id": order["id"]}, {**_saga.finish_set(patch), "$push": {"line_cancellations": entry}})
     if dropped_sp:
         await so_approvals.cancel_price_docs(db, dropped_sp, f"Item Pesanan Khusus dibatalkan: {reason}", who)
     if issued:   # keputusan owner 2026-10-21 — SO terbit → nota kredit menunggu Finance

@@ -503,6 +503,8 @@ class RollReconcilePreviewIn(BaseModel):
     all_entities: bool = False
     customer_id: str = ""        # G1-D — saran mengikuti aturan lot toko
     fulfillment_city: str = ""   # G1-D — kota pilihan sales ("Lokasi"); rollnya didahulukan
+    fulfillment_method: str = ""   # G1-D — "ambil" = hanya stok kota itu
+    fulfillment_site_id: str = ""  # G1-D — tempat ambil
 
 
 class SalesOrderItemIn(BaseModel):
@@ -605,6 +607,8 @@ class AllocationPreviewIn(BaseModel):
     entity_id: str = ""          # entitas penjual; kosong → default/owner customer
     customer_id: str = ""        # opsional (konteks kota; tidak mengubah ATP)
     fulfillment_city: str = ""   # G1-D — kota pilihan sales (urutan gudang di pratinjau lot)
+    fulfillment_method: str = ""   # G1-D — "ambil" = hanya stok kota itu
+    fulfillment_site_id: str = ""  # G1-D — tempat ambil
 
 
 class InterCompanyTransferItem(BaseModel):

@@ -19,20 +19,12 @@ async def _entity_names() -> Dict[str, str]:
     return {e["id"]: e.get("short_name") or e.get("legal_name") or e["id"] for e in rows}
 
 
-async def _own_by_warehouse(product_id: str, entity_id: str) -> List[Dict[str, Any]]:
-    # G1-D (SO-01) — rincian = definisi yang sama dengan totalnya (`own_available`); dulu saldo mentah.
-    from services.stock_figures import available_by_warehouse
-    return (await available_by_warehouse(product_id)).get(entity_id, [])
-
-
 async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_for: str = "") -> List[Dict[str, Any]]:
-    """Trial 22 Okt (E5) — roll TERSEDIA per sumber untuk dipilih (seperti pilih roll di pesanan), FIFO.
+    """Trial 22 Okt (E5) — roll TERSEDIA PT lain untuk dipilih (seperti pilih roll di pesanan), FIFO. Roll PT penjual
+    sendiri datang dari `alokasi_pesanan.stok_layak` (kelayakan yang sama dengan pencadangannya).
     UAT 24 Okt (P10.6) — `usable_for` = PT pembeli: tiap roll diberi tanda `usable` (gudangnya boleh dipakai pembeli →
     bisa langsung berganti pemilik) beserta lokasinya; roll di gudang khusus penjual harus dipindah dulu."""
-    from services import warehouse_scope_service as _whs
     from services.stock_figures import counted_warehouse_ids
-    whs = {w["id"]: w async for w in db.warehouses.find({}, {"_id": 0})}
-    sites = {s["id"]: s.get("name", "") async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1})}
     rows = await db.inventory_rolls.find(
         {"product_id": product_id, "owner_entity_id": entity_id, "status": "available",
          "active_movement": None, "warehouse_id": {"$in": sorted(await counted_warehouse_ids())},   # G1-D (SO-01)
@@ -40,6 +32,21 @@ async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_fo
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "grade": 1, "length_remaining": 1, "length_reserved": 1,
          "warehouse_id": 1, "unit": 1, "received_date": 1, "created_at": 1},
     ).sort([("received_date", 1), ("created_at", 1)]).to_list(limit)
+    return await _tampil_roll(rows, usable_for)
+
+
+async def _roll_sendiri(rolls: List[Dict[str, Any]], limit: int = 60) -> List[Dict[str, Any]]:
+    """Roll layak PT penjual (`stok_layak`) dalam bentuk daftar pilihan, FIFO."""
+    isian = ("id", "roll_no", "lot", "grade", "warehouse_id", "unit", "received_date", "created_at", "length_reserved")
+    urut = sorted(rolls, key=lambda r: (r.get("received_date") or "", r.get("created_at") or ""))[:limit]
+    return await _tampil_roll([{**{k: r[k] for k in isian if k in r},
+                                "length_remaining": r.get("physical_length", r["length_remaining"])} for r in urut])
+
+
+async def _tampil_roll(rows: List[Dict[str, Any]], usable_for: str = "") -> List[Dict[str, Any]]:
+    from services import warehouse_scope_service as _whs
+    whs = {w["id"]: w async for w in db.warehouses.find({}, {"_id": 0})}
+    sites = {s["id"]: s.get("name", "") async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1})}
     out = []
     for r in rows:
         w = whs.get(r.get("warehouse_id")) or {}
@@ -59,13 +66,20 @@ async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_fo
     return out
 
 
-async def _lot_toko(ctx, product_id: str, qty: float) -> Any:
-    """G1-D — {usable_qty, blocked_qty} untuk toko "wajib satu lot"; None = tidak ada aturan yang membatasi."""
+async def _periksa_roll_sendiri(order: Dict[str, Any], lines_in: List[Dict[str, Any]], opts: Dict[str, Any]) -> None:
+    """G1-D — roll stok sendiri yang ditunjuk orang tetapi tidak layak untuk pesanan ini: tolak dengan sebab sebenarnya."""
     from services import alokasi_pesanan as ap
-    if not ctx.wajib_satu:
-        return None
-    plan = await ap.pratinjau(ctx, product_id, qty)
-    return {"usable_qty": plan["reserved_qty"], "blocked_qty": plan["lot_blocked_qty"]}
+    ctx = await ap.dari_pesanan(order)
+    baris = {ln["product_id"]: ln for ln in opts["lines"]}
+    for raw in lines_in or []:
+        ln = baris.get(raw.get("product_id")) or {}
+        ada = {r["id"] for r in ln.get("own_rolls") or []}
+        for rid in [str(x) for x in raw.get("stock_roll_ids") or [] if x and str(x) not in ada] if ln else []:
+            sebab = await ap.sebab_tidak_layak(ctx, ln["product_id"], rid)
+            if sebab:
+                r = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "roll_no": 1}) or {}
+                raise FulfillmentError(f"{ln['product_name'] or ln['product_id']}: roll {r.get('roll_no') or rid} {sebab}. "
+                                       "Pilih roll lain.")
 
 
 async def _periksa_lot(order: Dict[str, Any], plan: List[Dict[str, Any]]) -> None:
@@ -84,7 +98,8 @@ async def _periksa_lot(order: Dict[str, Any], plan: List[Dict[str, Any]]) -> Non
             raise FulfillmentError(
                 f"{nm}: toko ini wajib satu lot. " + (f"Roll pilihan berasal dari lot berbeda{sebut}. " if lots else
                                                        f"Yang boleh dipakai sekarang {boleh:g}, sisanya dari lot lain. ")
-                + "Catat dulu persetujuan toko di detail pesanan.", code="LOT_NEEDS_APPROVAL")
+                + ("Catat dulu persetujuan toko di detail pesanan." if await ap.boleh_mencatat() else
+                   f"{ap.MINTA_SALES[0].upper()}{ap.MINTA_SALES[1:]} dulu."), code="LOT_NEEDS_APPROVAL")
 
 
 def _planned(order: Dict[str, Any]) -> Dict[str, float]:
@@ -106,12 +121,13 @@ async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
     from services import interco_price_service as ips
     planned = _planned(order)
     from services import alokasi_pesanan as ap   # G1-D — toko "wajib satu lot": yang boleh dipakai ≠ semua yang tersedia
-    ctx = await ap.dari_pesanan(order)
+    ctx, catat = await ap.dari_pesanan(order), await ap.boleh_mencatat()
     usable_all = await fds._usable_stock_by_entity([b["product_id"] for b in kurang], buyer)   # P10.6 (agregat penuh)
     lines = []
     for b in kurang:
         pid = b["product_id"]
         by = (await availability(pid, buyer)).get("by_entity") or {}
+        own = await ap.stok_layak(ctx, pid, b["backorder_qty"])
         others = sorted([{"entity_id": e, "entity_name": names.get(e, e), "available": round(q, 2)}
                          for e, q in by.items() if e and e != buyer and q > EPS], key=lambda r: -r["available"])
         for o in others:
@@ -128,10 +144,13 @@ async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
             "incoming_claimed_by_older": round(float(b.get("incoming_claimed_by_older") or 0), 2),
             "supply_is_forecast": True,
             "promise_date": b.get("promise_date") or "", "coverage": b.get("coverage", ""),
-            "own_available": round(float(by.get(buyer, 0.0)), 2),
-            "own_by_warehouse": await _own_by_warehouse(pid, buyer),
-            "own_rolls": await _rolls_for(pid, buyer),
-            "own_lot": await _lot_toko(ctx, pid, b["backorder_qty"]),
+            # G1-D — aturan kelayakan roll = pencadangannya: yang ditawarkan di sini adalah yang akan didapat.
+            "own_available": own["available"], "own_by_warehouse": own["by_warehouse"],
+            "own_rolls": await _roll_sendiri(own["rolls"]),
+            # toko "wajib satu lot": yang boleh dipakai sekarang & yang menunggu persetujuan toko; None = tidak dibatasi
+            "own_lot": {"usable_qty": own["usable_qty"], "blocked_qty": own["lot_blocked_qty"],
+                        "can_record": catat} if ctx.wajib_satu else None,
+            "stock_elsewhere": own["stock_elsewhere"], "city_note": own["city_note"],
             "other_entities": others,
             "proposal": (items.get(pid) or {}).get("fulfillment_proposal") or [],
             "planned_qty": planned.get(pid, 0.0),
@@ -283,6 +302,7 @@ async def decide_plan(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict
                       note: str = "") -> Dict[str, Any]:
     order = await fds._order(order_id)
     opts = await plan_options(order)
+    await _periksa_roll_sendiri(order, lines_in, opts)
     plan = _validate(lines_in, opts)
     await _periksa_lot(order, plan)
     await _assert_prices(plan, order.get("entity_id") or "")

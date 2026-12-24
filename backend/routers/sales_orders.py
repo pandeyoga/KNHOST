@@ -486,9 +486,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     order_id = new_id("so")
     # Sub-fase 1.7 — resolve allocation policy (system→customer→order override)
     alloc_policy = await get_allocation_policy(entity_id, customer)
-    # UAT 24 Okt (P9.6) + G1-D — alokasi roll: semua lokasi di KOTA pesanan dulu, lalu kota cadangan, lalu FIFO.
+    # UAT 24 Okt (P9.6) + G1-D — alokasi roll: KOTA pesanan dulu (ambil sendiri: hanya kota itu), lalu kota cadangan;
+    # umur lot menentukan di dalam satu kota.
     tempat = await _tempat_pesanan(payload, actor, entity_id)
-    alloc_policy = {**(alloc_policy or {}), "_site_id": tempat["site_id"], "_kota": tempat["city"]}
+    alloc_policy = {**(alloc_policy or {}), **ap.tempat(tempat["city"], tempat["site_id"], fulfillment_method)}
     # SALES REVAMP V2 — peta item mode "Beli per Roll" (pilihan roll eksplisit) per produk.
     roll_mode_map: Dict[str, List[Dict[str, Any]]] = {}
     rounding_map: Dict[str, Dict[str, Any]] = {}

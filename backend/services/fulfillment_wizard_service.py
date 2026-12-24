@@ -25,6 +25,8 @@ async def analyze(so_id: str, scope_ids: List[str]) -> Dict[str, Any]:
                  async for e in db.business_entities.find(
                      {}, {"_id": 0, "id": 1, "legal_name": 1, "short_name": 1, "name": 1})}
 
+    from services import alokasi_pesanan as ap
+    ctx = await ap.dari_pesanan(so)
     items_out: List[Dict[str, Any]] = []
     needs_interco: Dict[str, List[Dict[str, Any]]] = {}
     needs_procurement: List[Dict[str, Any]] = []
@@ -34,8 +36,8 @@ async def analyze(so_id: str, scope_ids: List[str]) -> Dict[str, Any]:
         qty = round(float(it.get("base_quantity") or it.get("quantity") or 0), 2)
         unit = it.get("base_unit") or it.get("unit", "")
         avail = await stock_figures.available_by_warehouse(pid)
-        own_rows = avail.get(buyer, [])
-        own_total = round(sum(r["available_qty"] for r in own_rows), 2)
+        own = await ap.stok_layak(ctx, pid, qty)   # G1-D — stok sendiri = yang benar-benar bisa dicadangkan pesanan ini
+        own_rows, own_total = own["by_warehouse"], own["available"]
         others = []
         for ent, rows in avail.items():
             if ent == buyer:

@@ -85,7 +85,7 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
             if saring_lot:
                 picked, tahan = await ap.saring_roll(ctx, product_id, picked, need)
                 await _tahan_untuk_pesanan(order, tahan)
-            allocs = await _reserve_picked(ctx, product_id, owner_entity_id, picked, need)
+            allocs, _info = await _reserve_picked(ctx, product_id, owner_entity_id, picked, need), {}
             picked = []   # roll pilihan dipakai sekali (baris backorder berikutnya → FIFO bila masih kurang)
         else:
             # `cap` = jumlah yang diputuskan orang → penanda "tunggu satu lot" tidak menahannya; aturan lot tetap.
@@ -95,9 +95,11 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
         # G1-D — sisa yang hanya ada di lot lain (dihitung sesudah pencadangan ini). Toko yang memilih menunggu satu lot
         # tidak ditanya lagi, tetapi juga tidak menghentikan antrean pesanan berikutnya.
         sisa = round(float(bo.get("backorder_qty", 0) or 0) - got, 2)
-        menunggu = bool(bo.get("lot_wait"))
+        # `menunggu` = kekurangan pesanan INI, bukan stok habis: antrean berikutnya tetap dilayani (menunggu satu lot, atau
+        # ambil sendiri dan sisanya ada di kota lain).
+        menunggu = bool(bo.get("lot_wait")) or bool(_info.get("stock_elsewhere"))
         tahanan = (ap.tahanan_lot(await ap.pratinjau(ctx, product_id, sisa))
-                   if ctx.wajib_satu and sisa > EPS and not menunggu else None)
+                   if ctx.wajib_satu and sisa > EPS and not bo.get("lot_wait") else None)
         if _beda_tahanan(bo.get("lot_hold"), tahanan):
             penanda_berubah = True
             bo["lot_hold"] = tahanan
@@ -131,14 +133,10 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
     if terhalang:
         await _kabari_tahanan_lot(order, product_id, terhalang)
     if order_got <= EPS:
-        if penanda_berubah:
-            await db.sales_orders.update_one({"id": order["id"]}, {"$set": {"backorders": order["backorders"],
-                                                                            "updated_at": now_iso()}})
+        if penanda_berubah or saring_lot:
+            await ap.simpan_pesanan({"id": order["id"]}, {"$set": {"backorders": order["backorders"], "updated_at": now_iso()}})
         return out
     still_bo = any(float(b.get("backorder_qty", 0) or 0) > EPS for b in order.get("backorders", []))
-    if not any(float(b.get("backorder_qty", 0) or 0) > EPS for b in order.get("backorders", []) if b.get("product_id") == product_id):
-        from services.roll_service import lepas_tahanan_lot
-        await lepas_tahanan_lot(order["id"], product_id)   # G1-D — kekurangan barang ini terisi: roll tahanan dilepas
     prev_status = order.get("status")
     # Decouple status dari backorder (Sub-fase 1.6.1)
     new_status = "reserved" if prev_status == "waiting_stock" else prev_status
@@ -146,9 +144,7 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
                "has_backorder": still_bo, "status": new_status, "updated_at": now_iso()}
     from services.so_status import stage_fields
     _bo_set.update(stage_fields({**order, **_bo_set}))
-    await db.sales_orders.update_one(
-        {"id": order["id"]},
-        {"$set": _bo_set, "$push": {"allocations": {"$each": new_allocs}}})
+    await ap.simpan_pesanan({"id": order["id"]}, {"$set": _bo_set, "$push": {"allocations": {"$each": new_allocs}}})
     if prev_status == "waiting_stock" and new_status == "reserved":
         # Trial 22 Okt (E8) — SO backorder murni yang sudah diperiksa Admin Sales dilepas otomatis saat stok tiba.
         from services import so_release_service as _rel
@@ -268,6 +264,11 @@ async def setujui_lot(order_id: str, product_id: str, penyetuju: Dict[str, str],
                            if b.get("product_id") == product_id and b.get("status") != "fulfilled"), 2)
         minta = [x for x in dict.fromkeys(str(x).strip() for x in lots or []) if x]
         pilih_sendiri = bool(minta)
+        if minta:   # nomor lot dari luar harus lot nyata barang ini (milik PT pesanan)
+            nyata = await ap.lot_barang(ctx, product_id)
+            asing = [x for x in minta if x not in nyata]
+            if asing:
+                raise _HE(status_code=400, detail=f"Nomor lot {', '.join(asing)} tidak ada pada barang ini.")
         if not minta:
             minta = await ap.lot_menunggu(ctx, product_id, kurang) if kurang > EPS else []
             if not minta:   # stoknya sudah diambil pesanan lain sejak ditandai: pakai lot yang tadi ditawarkan
@@ -283,7 +284,7 @@ async def setujui_lot(order_id: str, product_id: str, penyetuju: Dict[str, str],
         catat = ap.catatan_persetujuan(product_id, baru, penyetuju, actor, "pesanan")
         if baru:
             upd["$push"] = {"lot_approvals": catat}
-        await db.sales_orders.update_one({"id": order_id, f"{_saga.LOCK}.token": token}, upd)
+        await ap.simpan_pesanan({"id": order_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
         await _saga.release("sales_orders", order_id, token)
     if baru:

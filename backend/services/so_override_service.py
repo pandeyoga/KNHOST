@@ -16,7 +16,7 @@ from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
 from services import kota as _kota
 from services import alokasi_pesanan as ap   # G1-D — pencadangan pesanan lewat satu pintu berkonteks
-from services.roll_service import (allocations_from_reserved_rolls, lepas_tahanan_lot, pending_cuts,
+from services.roll_service import (allocations_from_reserved_rolls, pending_cuts,
                                    release_order_rolls_partial)
 from services.so_status import stage_fields
 from services.book_date import tanggal_buku
@@ -378,8 +378,6 @@ async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dic
             backorders.append(ap.baris_kekurangan(
                 it, order.get("entity_id"), order.get("customer_city", ""), it["reserved_qty"], it["backorder_qty"],
                 await ap.penanda_segar(ctx, order, it["product_id"], it["backorder_qty"])))
-        else:
-            await lepas_tahanan_lot(order["id"], it["product_id"])   # G1-D — tidak ada lagi yang menunggu persetujuan lot
     # TX-T1 — hitung ulang DARI potret pajak pesanan (aturan saat pesanan dibuat), bukan aturan hari ini.
     priced = await compute_order_pricing(items, entity_id=order.get("entity_id") or "",
                                          order_discount_percent=float(order.get("order_discount_percent") or 0),
@@ -459,7 +457,7 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
             now = now_iso()
             patch.update({"updated_at": now, "last_override_at": now, "last_override_by": actor.get("name", "")})
             patch.update(stage_fields({**order, **patch}))
-            await db.sales_orders.update_one({"id": order_id}, saga.finish_set(patch))
+            await ap.simpan_pesanan({"id": order_id}, saga.finish_set(patch))
         except Exception:
             await saga.release("sales_orders", order_id)
             raise
