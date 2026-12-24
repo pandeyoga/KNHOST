@@ -54,12 +54,12 @@ export default function RoundActionModal({ mode, sampleId, round, types, measure
           <>
             {nAttach ? <p className="text-fs-14 text-kn-text-2" data-testid="round-attach-hint">{nAttach} foto atau berkas bukti sudah diunggah.</p>
               : <Hint tone="warn" testId="round-attach-hint">Belum ada bukti. Unggah foto atau berkas hasilnya dulu di ronde ini, baru setor.</Hint>}
-            <Field label="Dikerjakan oleh">
+            <Field label="Dikerjakan oleh *">
               <KNSelect data-testid="round-performer-select" className="field" value={performer} placeholder="Pilih yang mengerjakan sample"
                 options={performers.map((u) => ({ value: u.id, label: u.name }))} onValueChange={setPerformer} />
               <span className="mt-1 block text-fs-12 text-kn-text-2" data-testid="round-performer-hint">Orang yang mengerjakan samplenya. Nama Anda tercatat sebagai yang mengisi.</span>
             </Field>
-            <Field label="Catatan hasil">
+            <Field label="Catatan hasil *">
               <textarea className="field" rows={3} data-testid="round-note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: warna sedikit lebih tua dari target, handfeel bagus" />
             </Field>
             <Bagian judul="Hasil ukur dan biaya">
