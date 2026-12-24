@@ -162,8 +162,9 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
   };
 
   const approveSession = async () => {
+    let hasil;
     try {
-      await axios.post(`${API}/cycle-count/sessions/${selectedSession.id}/approve`,
+      hasil = await axios.post(`${API}/cycle-count/sessions/${selectedSession.id}/approve`,
         // FIX-3a (FRM-09 #10) — tanpa alasan bawaan teks tetap; bila diisi server menuntut ≥ 5 huruf (K-14).
         { reason: approveReason.trim(), zero_cost_reason: zeroCostReason.trim() }, { headers });
     } catch (e) {
@@ -172,7 +173,8 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
     }
     await loadSession(selectedSession.id);
     await loadSessions();
-    setMsg("Cycle count disetujui — stok & jurnal selisih telah dibuat");
+    const { recount, message } = hasil?.data || {};   // G3-A — opname per roll: yang belum selesai disebut di sini juga
+    setMsg(recount?.length ? message : ["Opname disetujui. Stok dan jurnal selisihnya sudah dicatat.", message].filter(Boolean).join(" "));
   };
 
   const rejectSession = async () => {
@@ -189,8 +191,8 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
   };
 
   const uncountedItems = (selectedSession?.items || []).filter(i => i.status !== "counted");
-  const canSubmit = selectedSession?.status === "open" &&
-    (selectedSession?.items || []).length > 0 && uncountedItems.length === 0;
+  const canSubmit = selectedSession?.status === "open" && uncountedItems.length === 0 &&
+    ((selectedSession?.items || []).length > 0 || (selectedSession?.roll_count?.scans || []).length > 0);   // G3-A — per roll juga, sama dengan HP
   const canApprove = can(storedPerms(), "inventory", "approve_count") && selectedSession?.status === "submitted";   // Sisir lanjutan gerbang peran (2026-10-21)
   const canReopen = can(storedPerms(), "inventory", "approve_count") && ["submitted", "rejected"].includes(selectedSession?.status);
 
@@ -405,7 +407,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
                   </div>
                 )}
 
-                <CatatanOpname session={selectedSession} testId="cc-catatan" />
+                <CatatanOpname session={selectedSession} testId="cc-catatan" onBuka={(s) => loadSession(s.id).catch((e) => setErr(apiErrorText(e, "Opname lanjutannya belum bisa dibuka.")))} />
                 {!selectedSession.roll_count && <OpnamePerPt rows={selectedSession.per_pt} testId="cc-per-pt" />}
 
                 {(selectedSession.exceptions || []).length > 0 && (

@@ -30,7 +30,8 @@ import { actorLabel } from "../../utils/actorLabel";
 import { docStatusLabel } from "../../utils/docStatus";
 import { CAN_DECIDE } from "./approvalInboxData";
 import InfoPengajuan from "../sales/retur/InfoPengajuan";   // G6-C
-import OpnamePerPt from "../inventory/OpnamePerPt";   // G3-A — hasil opname per PT
+import OpnamePerPt, { CatatanOpname, jumlahPt } from "../inventory/OpnamePerPt";   // G3-A — hasil opname per PT
+import { setujuiOpname } from "../inventory/temuanOpname";
 import Qc2ApprovalFields, { useQc2Approval } from "../sales/returns/Qc2ApprovalFields";   // RQC-T12
 
 // Jenis → izin tombol keputusan: satu peta di `approvalInboxData.js`; diekspor ulang agar impor lama tetap berlaku.
@@ -60,9 +61,11 @@ async function submitDecision(it, decision, notes, extra) {
       { decision, notes });
   if (k === "po")
     return axios.post(`${API}/purchase-orders/${it.id}/${decision === "approve" ? "approve" : "reject"}`);
-  if (k === "cycle")
-    return axios.post(`${API}/cycle-count/sessions/${it.id}/${decision}`,
-      { reason: notes || (decision === "approve" ? "Disetujui sesuai hasil cycle count" : "") });
+  if (k === "cycle") {
+    if (decision !== "approve") return axios.post(`${API}/cycle-count/sessions/${it.id}/${decision}`, { reason: notes });
+    const data = await setujuiOpname(it.id, notes || "Disetujui sesuai hasil cycle count");
+    return data && { data, kabar: data.recount?.length ? `${it.title} belum selesai. ${data.message}` : [`${it.title} disetujui.`, data.message].filter(Boolean).join(" ") };
+  }
   if (k === "amendment")
     return axios.post(`${API}/amendments/${it.id}/decision`, { action: decision, note: notes || "" });
   if (k === "credit")
@@ -207,13 +210,17 @@ function DetailBody({ item, doc }) {
   }
 
   if (k === "cycle") {
+    // G3-A — angka, kalimat, dan tabelnya dari satu hasil: `per_pt` + `tindak_lanjut` server.
     const disc = doc?.discrepancies || [];
+    const pt = doc?.per_pt || []; const sisa = doc?.tindak_lanjut || {}; const satuan = doc?.roll_count ? "roll" : "barang";
+    const [dihitung, selisih] = pt.length ? [jumlahPt(pt, "dihitung"), jumlahPt(pt, "selisih")] : [doc?.items?.length || 0, disc.length];
+    const beres = !selisih && !disc.length && !["salah_tempat", "belum_ketemu", "tertahan"].some((x) => jumlahPt(pt, x)) && !sisa.kode && !sisa.belum_ketemu;
     return (
       <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Info label="Gudang">{doc?.warehouse_name}</Info>
-          <Info label="Item Dihitung">{doc?.items?.length || 0}</Info>
-          <Info label="Selisih Ditemukan">{disc.length}</Info>
+          <Info label="Sudah dihitung" testId="decision-cycle-dihitung">{fmtN(dihitung)} {satuan}</Info>
+          <Info label="Selisih" testId="decision-cycle-selisih">{fmtN(selisih)} {satuan}</Info>
         </div>
         <MiniTable testId="decision-items" rows={disc} cols={[
           { h: "Produk", render: (r) => r.product_name || r.product_id || "—" },
@@ -228,9 +235,10 @@ function DetailBody({ item, doc }) {
               </span>
             ) },
         ]} />
-        <OpnamePerPt rows={doc?.per_pt} testId="decision-per-pt" />
-        {disc.length === 0 && (
-          <p className="text-fs-12 text-kn-success-text">Tidak ada selisih — stok fisik cocok dengan sistem.</p>
+        <OpnamePerPt rows={pt} selalu={Boolean(doc?.roll_count)} testId="decision-per-pt" />
+        <CatatanOpname session={doc} testId="decision-catatan" />
+        {beres && dihitung > 0 && (
+          <p className="text-fs-12 text-kn-success-text">Tidak ada selisih. Stok fisik cocok dengan sistem.</p>
         )}
       </>
     );
@@ -302,8 +310,9 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
     if (decision === "reject" && !notes.trim() && k !== "po") return;
     setBusy(decision); setErr("");
     try {
-      await submitDecision(item, decision, notes.trim(), decision === "approve" && qc2.active ? qc2.payload() : undefined);
-      onDecided(`${item.title} ${decision === "approve" ? "disetujui" : "ditolak"}.`);
+      const hasil = await submitDecision(item, decision, notes.trim(), decision === "approve" && qc2.active ? qc2.payload() : undefined);
+      if (hasil === null) { setBusy(""); return; }   // dibatalkan di kotak alasannya
+      onDecided(hasil.kabar || `${item.title} ${decision === "approve" ? "disetujui" : "ditolak"}.`);
     } catch (e) {
       setErr(apiErrorText(e, "Gagal menyimpan keputusan."));
       setBusy("");

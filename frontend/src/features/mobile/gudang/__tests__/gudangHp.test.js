@@ -5,6 +5,7 @@ import http from "axios";
 import MobileWarehouseApp from "../../MobileWarehouseApp";
 import { LAYAR_HP, layarHpUntuk } from "../../layarHp";
 import { setAccessContext } from "../../../../config/roles";
+import { EntityScopeProvider } from "../../../../context/EntityScopeContext";
 
 const mockGet = jest.fn(); const mockPost = jest.fn();
 jest.mock("../../../../services/apiClient", () => ({ __esModule: true, API: "/api", setLocationScope: () => {},
@@ -13,6 +14,7 @@ jest.mock("../../../../services/live/liveClient", () => ({ __esModule: true, liv
 jest.mock("../../../sales/mobile/MobilePwa", () => ({ MobilePushBanner: () => null, MobilePushCard: () => null, MobileInstallCard: () => null, syncPushSubscription: () => {}, dropPushSubscription: async () => {} }));
 jest.mock("../../../../services/confirmService", () => ({ ...jest.requireActual("../../../../services/confirmService"), askReason: async () => "sudah dicek", askConfirm: async () => true, askChoice: async () => "" }));
 jest.mock("../../../documents/DocumentActionsBar", () => () => null);
+jest.mock("../../../../components/ProductSelect", () => ({ onSelect, triggerTestId }) => <button data-testid={triggerTestId} onClick={() => onSelect({ id: "p1" })} />);
 jest.mock("../../pindai/tanda", () => ({ tandaPindai: () => {} }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,7 +41,7 @@ beforeEach(() => {
 let host; let root;
 const pasang = async (user, props = {}) => {
   setAccessContext(user); host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
-  await act(async () => { root.render(<MobileWarehouseApp user={user} entities={[]} {...props} />); }); await tunggu();
+  await act(async () => { root.render(<EntityScopeProvider entities={props.entities}><MobileWarehouseApp user={user} entities={[]} {...props} /></EntityScopeProvider>); }); await tunggu();
 };
 const tunggu = async () => { for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve(); }); };
 afterEach(async () => { await act(async () => { root?.unmount(); }); document.body.innerHTML = ""; setAccessContext(null); });
@@ -190,4 +192,51 @@ test("Opname di HP: persetujuan yang gagal menyebut sebabnya dan Hitung ulang bi
   expect(teks("hp-opname-galat")).toContain("KTN-1 (50→40)"); expect(teks("hp-opname-catatan")).toContain("sebagian stok sudah disesuaikan");
   await klik("hp-opname-ulang");
   expect(mockPost.mock.calls.map(([u]) => u)).toEqual(["/api/cycle-count/sessions/cc9/approve", "/api/cycle-count/sessions/cc9/reopen"]);
+});
+
+describe("Opname di HP: kode yang tidak dikenal", () => {   // G3-A putaran 4
+  const sesi = { id: "cc7", name: "Opname A7", status: "open", warehouse_id: "w1", warehouse_name: "Woven", items: [], tindak_lanjut: { belum_ketemu: 0, kode: 1, tertahan: 0, label: 0, kalimat: "1 kode tidak dikenal belum diisi produk dan PT-nya." } };
+  const kode = { id: "s1", code: "LBL-9", kinds: ["unknown"], bin_id: "", measured_qty: 12 };
+  const isi = (x = {}, baris = {}) => {
+    const s = { ...sesi, ...x };
+    jawab["/api/cycle-count/sessions"] = [s]; jawab["/api/cycle-count/sessions/cc7"] = s;
+    jawab["/api/cycle-count/sessions/cc7/roll-reconcile"] = { enabled: true, expected_rolls: 0, scanned_rolls: 0, labels: {}, lines: [{ ...kode, ...baris }], missing: [], per_pt: [], tindak_lanjut: s.tindak_lanjut };
+    mockPost.mockResolvedValue({ data: {} });
+  };
+  const PTS = [{ id: "ent_ksc", short_name: "KSC", legal_name: "PT KSC" }, { id: "ent_kanda", short_name: "Kanda", legal_name: "PT Kanda" }];
+
+  test("petugas mengisi produk, PT, dan panjangnya di HP", async () => {
+    isi(); await pasang(staf, { initialTab: "opname", entities: PTS }); await klik("hp-opname-cc7-buka");
+    expect(teks("hp-opname-catatan")).toContain("1 kode tidak dikenal");
+    await klik("hp-opname-isi-LBL-9"); expect(teks("hp-temuan")).toContain("LBL-9");
+    await klik("hp-temuan-simpan"); expect(teks("hp-temuan-galat")).toContain("produk"); expect(mockPost).not.toHaveBeenCalled();
+    await klik("hp-temuan-produk"); await klik("hp-temuan-pt");
+    await act(async () => { [...document.querySelectorAll('[role="option"]')].find((o) => /Kanda/.test(o.textContent)).click(); }); await tunggu();
+    expect(q("hp-temuan-panjang").value).toBe("12");
+    await klik("hp-temuan-simpan");
+    expect(mockPost.mock.calls).toEqual([["/api/cycle-count/sessions/cc7/roll-scans/s1/temuan", { product_id: "p1", owner_entity_id: "ent_kanda", qty: 12 }]]);
+    expect(q("hp-temuan")).toBeNull();
+  });
+
+  test("salah pindai ditutup dengan alasan; hasil yang isinya hanya kode tetap bisa dikirim", async () => {
+    isi(); await pasang(staf, { initialTab: "opname", entities: PTS }); await klik("hp-opname-cc7-buka");
+    await klik("hp-opname-isi-LBL-9"); await klik("hp-temuan-bukan-roll");
+    expect(mockPost.mock.calls[0]).toEqual(["/api/cycle-count/sessions/cc7/roll-scans/s1/temuan", { bukan_roll: true, alasan: "sudah dicek" }]);
+    expect(q("hp-opname-kirim").disabled).toBe(false);
+  });
+
+  test("sesudah dikirim: penyetuju masih bisa melengkapi, petugas tidak", async () => {
+    isi({ status: "submitted" }); await pasang(admin, { initialTab: "opname", entities: PTS }); await klik("hp-opname-cc7-buka"); expect(q("hp-opname-isi-LBL-9")).not.toBeNull();
+    await act(async () => { root.unmount(); }); document.body.innerHTML = "";
+    await pasang(staf, { initialTab: "opname", entities: PTS }); await klik("hp-opname-pilah-setuju"); await klik("hp-opname-cc7-buka"); expect(q("hp-opname-isi-LBL-9")).toBeNull();
+  });
+
+  test("disetujui: sisanya menjadi opname lanjutan yang bisa dibuka dari sini", async () => {
+    const lanjut = { ...sesi, id: "cc8", name: "Hitung ulang A7", status: "open" };
+    isi({ status: "approved_with_exceptions", lanjutan: { id: "cc8", name: "Hitung ulang A7", status: "open" }, tindak_lanjut: { ...sesi.tindak_lanjut, kalimat: "1 kode belum diisi: dilanjutkan di opname Hitung ulang A7." } });
+    jawab["/api/cycle-count/sessions/cc8"] = lanjut; jawab["/api/cycle-count/sessions/cc8/roll-reconcile"] = jawab["/api/cycle-count/sessions/cc7/roll-reconcile"];
+    await pasang(staf, { initialTab: "opname", entities: PTS }); await klik("hp-opname-pilah-selesai"); await klik("hp-opname-cc7-buka");
+    expect(teks("hp-opname-catatan")).toContain("dilanjutkan di opname"); await klik("hp-opname-catatan-buka");
+    expect(document.body.textContent).toContain("Hitung ulang A7"); expect(q("hp-opname-pindai")).not.toBeNull();
+  });
 });
