@@ -92,9 +92,10 @@ async def _tagih_sales(sales_id: str, entity_id: Optional[str], cust_rows: List[
 
 async def sales_home(sales_id: str, entity_id: Optional[str] = None,
                      allowed: Optional[Dict[str, Any]] = None,
-                     actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     actor: Optional[Dict[str, Any]] = None, bagian: str = "") -> Dict[str, Any]:
     """Performa Saya — komisi MTD (akrual+proyeksi), target & capaian, customer+kredit,
-    penagihan, order terbaru. TANPA biaya/HPP.
+    penagihan, order terbaru. TANPA biaya/HPP. `bagian` (G5-D): "utama" = tanpa isi `history`, "riwayat" = `history` saja
+    (grafik 6 bulan, hitungan terpanjang di layar ini), kosong = semuanya (bentuk lama).
 
     KM-T5 — `incentive_mode` = sakelar insentif PT (`hr.payroll_commission_mode`). PT bermode `sheet` / `off`: mesin
     komisi TIDAK dipanggil (`commission` = None, `history` = []); layar menampilkan kartu "Capaian & Insentif Saya"
@@ -103,6 +104,8 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
     period = _current_month()
     mode = await ipay.mode_pt(entity_id or "")
     tanpa_mesin = mode in ipay.TANPA_MESIN
+    if bagian == "riwayat":
+        return {"history": [] if tanpa_mesin else await sf.commission_history(sales_id, "month", period, 6, entity_id)}
     comm: Optional[Dict[str, Any]] = None
     from services.ar_aging_service import piutang_per_pesanan
     piutang = await piutang_per_pesanan(_scope_pt(entity_id), sales_id=sales_id)   # G5-D — sekali untuk KPI dan papan tagih
@@ -112,7 +115,7 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
     else:
         comm = await sf.compute_commission(sales_id, period, entity_id, kpi=kpi)
         kpi = comm["kpi"]
-        history = await sf.commission_history(sales_id, "month", period, 6, entity_id, kini=comm)
+        history = [] if bagian == "utama" else await sf.commission_history(sales_id, "month", period, 6, entity_id, kini=comm)
         day, dim = _month_progress()
         projection = round(comm["total_incentive"] / day * dim, 2) if day else comm["total_incentive"]
 
@@ -555,12 +558,30 @@ async def _incentive_payout(board: List[Dict[str, Any]], period: str, entity_id:
     return payout, LABEL_BELUM_DIBAYAR if murni else LABEL_CAMPURAN
 
 
+async def _stok_beranda(entity_id: Optional[str]) -> Dict[str, Any]:
+    """`low_stock` + `reorder` beranda admin.
+
+    K-04 (keputusan pemilik 26 Okt, permintaan D2) — KPI "Stok Rendah" = definisi TUNGGAL `low_stock_summary` (per produk × badan
+    usaha, 0 < Tersedia < 100) = Dasbor Manajer & Operasi Gudang. Dulu = jumlah saran reorder (di bawah ROP) — konsep lain; daftar
+    saran reorder tetap dikirim sebagai `reorder` (papan "Stok Perlu Reorder")."""
+    from services.stock_availability import available_index, low_stock_summary
+    pt = [entity_id] if entity_id and entity_id != "all" else None
+    idx = await available_index(None, pt)   # G5-D — stok tersedia dibaca sekali untuk saran pesan ulang dan stok rendah
+    low = await low_stock_summary(pt, limit=8, idx=idx)
+    items = (await reorder_suggestions(entity_id, idx=idx)).get("items", [])
+    return {"low_stock": {"count": low["count"], "items": low["items"], "label": low["label"], "threshold": low["threshold"]},
+            "reorder": {"count": len(items), "items": items[:8]}}
+
+
 async def admin_home(entity_id: Optional[str] = None,
                      allowed: Optional[Dict[str, Any]] = None,
-                     actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     actor: Optional[Dict[str, Any]] = None, bagian: str = "") -> Dict[str, Any]:
     """Admin Control Tower — penjualan hari/MTD, AR aging ringkas, approval pending,
-    low-stock/reorder, ringkasan payout insentif."""
+    low-stock/reorder, ringkasan payout insentif. `bagian` (G5-D): "utama" = tanpa stok, "stok" = `low_stock` + `reorder` saja,
+    kosong = semuanya (bentuk lama)."""
     period = _current_month()
+    if bagian == "stok":
+        return await _stok_beranda(entity_id)
     from services.ar_aging_service import piutang_per_pesanan
     piutang = await piutang_per_pesanan(_scope_pt(entity_id))   # G5-D — sekali untuk papan sales dan kartu piutang
     board = await sf.leaderboard(period, entity_id, piutang=piutang)
@@ -578,14 +599,11 @@ async def admin_home(entity_id: Optional[str] = None,
     live = {"status": {"$nin": list(DEAD_STATUSES)}}
     # G5-A (keputusan pemilik #2) — angka Pesanan: tanpa PPN, tanpa batal/draf/sample; sama dengan Dasbor Penjualan.
     from services.definisi_penjualan import total_pesanan
-    from services.stock_availability import available_index, low_stock_summary
-    pt = [entity_id] if entity_id and entity_id != "all" else None
-    idx = await available_index(None, pt)   # G5-D — stok tersedia dibaca sekali untuk saran pesan ulang dan stok rendah
     # G5-D — bagian-bagian beranda tidak saling bergantung: diminta bersamaan, bukan berurutan.
-    jual_hari, jual_bulan, approvals, waiting_boards, reorder, low = await asyncio.gather(
+    jual_hari, jual_bulan, approvals, waiting_boards, stok = await asyncio.gather(
         total_pesanan({**scope, "created_at": _today_range()}), total_pesanan({**scope, "created_at": _month_range()}),
-        approval_backlog(entity_id), _waiting_boards(entity_id, HOME_BOARD_KEYS, allowed, actor), reorder_suggestions(entity_id, idx=idx),
-        low_stock_summary(pt, limit=8, idx=idx))
+        approval_backlog(entity_id), _waiting_boards(entity_id, HOME_BOARD_KEYS, allowed, actor),
+        asyncio.sleep(0, {}) if bagian == "utama" else _stok_beranda(entity_id))
     # G5-D (SKL-04) — hanya pesanan yang punya pembayaran sejak awal bulan (dulu 20.000 pesanan TERTUA: hasilnya selalu 0
     # di data besar). Batasnya dilonggarkan dua hari untuk beda zona waktu; bulannya tetap diputuskan `_in_period`.
     sejak = (datetime.fromisoformat(f"{period}-01") - timedelta(days=2)).strftime("%Y-%m-%d")
@@ -605,11 +623,6 @@ async def admin_home(entity_id: Optional[str] = None,
     # ia punya papannya sendiri — lengkap dengan UMUR TUNGGU tiap dokumen.
     special_orders_waiting = waiting_boards[0]
 
-    reorder_items = reorder.get("items", [])
-    # K-04 (keputusan pemilik 26 Okt, permintaan D2) — KPI "Stok Rendah" = definisi TUNGGAL `low_stock_summary`
-    # (per produk × badan usaha, 0 < Tersedia < 100) = Dasbor Manajer & Operasi Gudang. Dulu = jumlah saran reorder
-    # (di bawah ROP) — konsep lain; daftar saran reorder tetap dikirim sebagai `reorder` (papan "Stok Perlu Reorder").
-
     payout, payout_label = await _incentive_payout(board, period, entity_id)
 
     top_overdue = ar_all["by_sales"][:5]
@@ -628,9 +641,7 @@ async def admin_home(entity_id: Optional[str] = None,
         "approvals": approvals,
         "special_orders_waiting": special_orders_waiting,
         "waiting_boards": waiting_boards,
-        "low_stock": {"count": low["count"], "items": low["items"], "label": low["label"],
-                      "threshold": low["threshold"]},
-        "reorder": {"count": len(reorder_items), "items": reorder_items[:8]},
+        **stok,
         "incentive_payout": round(payout, 2),
         "incentive_payout_label": payout_label,   # KM-T5 — "Belum dibayar" (Lembar Insentif) / "Estimasi bulan ini"
         "leaderboard_top": board[:5],

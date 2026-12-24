@@ -80,13 +80,17 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
+  const [riwayat, setRiwayat] = useState(null);   // G5-D — grafik 6 bulan menyusul; null = masih dihitung
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await axios.get(`${API}/home/sales`, { headers: { Authorization: `Bearer ${token}` } });
+      const minta = (bagian) => axios.get(`${API}/home/sales`, { headers: { Authorization: `Bearer ${token}` }, params: { bagian } });
+      const res = await minta("utama");
       setData(res.data);
       setError("");
+      setLoading(false);
+      await minta("riwayat").then((r) => setRiwayat(r.data?.history || [])).catch(() => setRiwayat([]));
     } catch (e) {
       setError(apiErrorText(e, "Beranda gagal dimuat. Coba lagi."));
     } finally {
@@ -104,7 +108,7 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
   const comm = data?.commission || {};
   const target = data?.target || {};
   const kpi = data?.kpi || {};
-  const history = (data?.history || []).map((h) => ({ period: formatPeriod(h.period, { short: true }), incentive: h.total_incentive ?? h.commission ?? 0 }));
+  const history = (riwayat || []).map((h) => ({ period: formatPeriod(h.period, { short: true }), incentive: h.total_incentive ?? h.commission ?? 0 }));
   const boardsUnreadable = !loading && (!data || !!error);
   const boards = selectWaitingBoards(data, boardsUnreadable);
   const pelanggan = useDaftarLokal(data?.customers || [], ["name"], { pageSize: 10 });
@@ -190,7 +194,7 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
                 <Line type="linear" dataKey="incentive" stroke="var(--kn-action)" strokeWidth={2} dot={{ r: 2 }} />
               </LineChart>
             </ResponsiveContainer>
-          ) : <Pesan>Belum ada komisi dalam 6 bulan terakhir. Komisi terbentuk saat pembayaran pelanggan masuk.</Pesan>}
+          ) : !riwayat ? <Pesan>Memuat…</Pesan> : <Pesan>Belum ada komisi dalam 6 bulan terakhir. Komisi terbentuk saat pembayaran pelanggan masuk.</Pesan>}
         </Kotak>
       )}
 

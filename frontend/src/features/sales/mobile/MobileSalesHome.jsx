@@ -54,13 +54,17 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
+  const [riwayat, setRiwayat] = useState(null);   // G5-D — grafik 6 bulan menyusul; null = masih dihitung
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await axios.get(`${API}/home/sales`);
+      const minta = (bagian) => axios.get(`${API}/home/sales`, { params: { bagian } });
+      const res = await minta("utama");
       setData(res.data);
       setError("");
+      setLoading(false);
+      await minta("riwayat").then((r) => setRiwayat(r.data?.history || [])).catch(() => setRiwayat([]));
     } catch (e) {
       setError(e.response?.data?.detail || "Gagal memuat performa. Coba lagi.");
     } finally {
@@ -81,7 +85,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
   const recent = data?.recent_orders || [];
   const collections = data?.collections || [];
   const customers = data?.customers || [];
-  const history = (data?.history || []).map((h) => ({ period: (h.period || "").slice(5), incentive: h.total_incentive ?? h.commission ?? 0 }));
+  const history = (riwayat || []).map((h) => ({ period: (h.period || "").slice(5), incentive: h.total_incentive ?? h.commission ?? 0 }));
   const boardsUnreadable = !loading && (!data || !!error);
   // UAT 24 Okt (audit UI tahap 2) — G2-23: untuk peran SALES, papan "PO Custom — menunggu keputusan" dulu berisi
   // pesanan pelanggan rekan yang hanya bisa diputus Manajer. Keputusan pemilik K-11 (26 Okt): sales hanya melihat
@@ -212,7 +216,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
         <h3 className="mb-2 text-[13px] font-bold">Tren Komisi (6 bulan)</h3>
         {/* Audit UI 24 Okt (HP Beranda) — grafik datar bernilai 0 dulu berlabel "0k" lima kali & sumbu bulan "05…10";
             kini: tanpa komisi → pesan kosong; sumbu Y ringkas (rb/jt), sumbu X nama bulan. */}
-        {loading ? <div className="h-28 animate-pulse rounded bg-[#F1F2F4]" /> : history.some((h) => Number(h.incentive) > 0) ? (
+        {!riwayat && !error ? <div className="h-28 animate-pulse rounded bg-[#F1F2F4]" /> : history.some((h) => Number(h.incentive) > 0) ? (
           <ResponsiveContainer width="100%" height={130}>
             <LineChart data={history} margin={{ top: 4, right: 6, left: -10, bottom: 0 }}>
               <XAxis dataKey="period" tick={{ fontSize: 10 }} tickFormatter={monthLabel} />
