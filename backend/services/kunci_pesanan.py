@@ -74,14 +74,14 @@ async def _coba(order_id: str, token: str, aksi: str) -> bool:
     return bool(res.modified_count or res.upserted_id is not None)
 
 
-async def _ambil(order_id: str, token: str, aksi: str, tunggu: float) -> None:
+async def _ambil(order_id: str, token: str, aksi: str, tunggu: float, sebutan: str) -> None:
     batas = asyncio.get_running_loop().time() + tunggu
     while not await _coba(order_id, token, aksi):
         if asyncio.get_running_loop().time() >= batas:
             lain = await db[KOLEKSI].find_one({"_id": order_id}) or {}
             raise HTTPException(status_code=409, detail={
                 "code": "SAGA_IN_PROGRESS",
-                "message": f"Pesanan ini sedang dikerjakan orang lain ({lain.get('aksi') or 'proses lain'}). "
+                "message": f"{sebutan} sedang dikerjakan orang lain ({lain.get('aksi') or 'proses lain'}). "
                            "Tunggu sebentar lalu coba lagi."})
         await asyncio.sleep(JEDA)
 
@@ -99,8 +99,12 @@ async def _jaga(milik: Dict[str, str]) -> None:
 
 
 @asynccontextmanager
-async def kunci_pesanan(order_ids: Union[str, Iterable[str]], aksi: str, *, tunggu: float = TUNGGU):
-    """Pegang satu atau beberapa pesanan selama blok berjalan. `aksi` = kata kerja yang dibaca orang yang menunggu."""
+async def kunci_pesanan(order_ids: Union[str, Iterable[str]], aksi: str, *, tunggu: Optional[float] = None,
+                        sebutan: str = "Pesanan ini"):
+    """Pegang satu atau beberapa pesanan selama blok berjalan. `aksi` = kata kerja yang dibaca orang yang menunggu.
+    Selain pesanan (saldo awal persediaan satu PT, saldo awal rekening): id berawalan jenisnya, dan `sebutan` mengganti
+    kata "Pesanan ini" di kalimat penolakannya."""
+    tunggu = TUNGGU if tunggu is None else tunggu
     diminta = [order_ids] if isinstance(order_ids, str) else list(order_ids)
     baru = sorted({o for o in diminta if o and not dipegang(o)})
     if not baru:
@@ -111,7 +115,7 @@ async def kunci_pesanan(order_ids: Union[str, Iterable[str]], aksi: str, *, tung
     penjaga = None
     try:
         for oid in baru:
-            await _ambil(oid, token, aksi, tunggu)
+            await _ambil(oid, token, aksi, tunggu, sebutan)
             milik[oid] = token
         penjaga = asyncio.create_task(_jaga(milik))
         pegangan = _Pegangan(milik, _dipegang.get())
